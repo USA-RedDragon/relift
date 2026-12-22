@@ -157,9 +157,9 @@ TEST(ldn_lan_host_and_station_find_each_other_and_join_over_loopback)
     net.node_count_max = 4;
     CHECK_EQ(host->create(host, &sec, &hu, &net, "adv", 3), 0);
     CHECK(wait_nodes(&hw, 1));
-    uint32_t ip, mask;
-    CHECK(host->address(host, &ip, &mask));
-    CHECK_EQ(ip, 0x7f000001u);
+    rl_net_iface iface;
+    CHECK(host->iface(host, &iface));
+    CHECK_EQ(iface.ip, 0x7f000001u);
     CHECK_EQ(hw.info.ldn.nodes[0].ipv4, 0x7f000001u);
 
     ldn_scan_filter f;

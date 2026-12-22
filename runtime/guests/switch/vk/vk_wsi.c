@@ -17,6 +17,11 @@
 
 static uint64_t g_offscreen_surfaces;
 
+uint64_t vkf_virtual_surface(void)
+{
+    return OFFSCREEN_SURFACE_TAG | __atomic_add_fetch(&g_offscreen_surfaces, 1, __ATOMIC_RELAXED);
+}
+
 bool vkf_offscreen(void)
 {
     const rl_vk_surface_provider *p = vkf.cfg.surfaces;
@@ -40,12 +45,12 @@ uint64_t vkh_vkCreateViSurfaceNN(rl_ctx *restrict c, uint8_t *mem)
     uint64_t window = vkf_g64(&k, gi + offsetof(VkViSurfaceCreateInfoNN, window));
     uint64_t surface = 0;
     int32_t r = VK_SUCCESS;
-    if (sp->offscreen) {
-        surface = OFFSCREEN_SURFACE_TAG | __atomic_add_fetch(&g_offscreen_surfaces, 1, __ATOMIC_RELAXED);
-    } else {
+    if (sp->create) {
         void *gipa;
         memcpy(&gipa, &vkf.gipa, sizeof gipa);
         r = sp->create(sp->user, inst, gipa, window, &surface);
+    } else {
+        surface = vkf_virtual_surface();
     }
     if (r >= 0)
         vkf_s64(&k, gout, surface);
@@ -62,11 +67,16 @@ uint64_t vkh_vkDestroySurfaceKHR(rl_ctx *restrict c, uint8_t *mem)
     VkInstance inst = vkf_first(&k, VKG_KIND_VkInstance, c->x[0]);
     if (!inst)
         return vkf_bad_handle(&k, VKG_vkDestroySurfaceKHR, c->x[0]);
-    PFN_vkDestroySurfaceKHR fn = VKF_FN(k.fns, vkDestroySurfaceKHR);
-    if (!fn)
-        return vkf_no_fn(&k, VKG_vkDestroySurfaceKHR);
-    if (!vkf_offscreen())
+    if (!vkf_offscreen()) {
+        PFN_vkDestroySurfaceKHR fn = VKF_FN(k.fns, vkDestroySurfaceKHR);
+        if (!fn)
+            return vkf_no_fn(&k, VKG_vkDestroySurfaceKHR);
         fn(inst, (VkSurfaceKHR)(uintptr_t)c->x[1], NULL);
+    }
+    uint64_t surface = c->x[1];
+    const rl_vk_surface_provider *sp = vkf.cfg.surfaces;
+    if (surface && sp && sp->release)
+        sp->release(sp->user, inst, surface);
     return vkf_end(&k);
 }
 
@@ -86,13 +96,14 @@ uint64_t vkh_vkGetPhysicalDeviceSurfaceSupportKHR(rl_ctx *restrict c, uint8_t *m
     VkPhysicalDevice pd = vkf_first(&k, VKG_KIND_VkPhysicalDevice, c->x[0]);
     if (!pd)
         return vkf_bad_handle(&k, VKG_vkGetPhysicalDeviceSurfaceSupportKHR, c->x[0]);
+    bool offscreen = vkf_offscreen();
     PFN_vkGetPhysicalDeviceSurfaceSupportKHR fn = VKF_FN(k.fns, vkGetPhysicalDeviceSurfaceSupportKHR);
-    if (!fn)
+    if (!offscreen && !fn)
         return vkf_no_fn(&k, VKG_vkGetPhysicalDeviceSurfaceSupportKHR);
     VkBool32 *out = vkf_ptr(&k, c->x[3]);
     VkResult r = VK_ERROR_INITIALIZATION_FAILED;
     if (out) {
-        if (vkf_offscreen()) {
+        if (offscreen) {
             *out = VK_TRUE;
             r = VK_SUCCESS;
         } else {

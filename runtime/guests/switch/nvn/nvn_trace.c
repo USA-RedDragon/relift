@@ -53,6 +53,7 @@
 #define MAX_COPIES 512u
 #define BUF_CAP (64ull << 20)
 #define IMG_CAP (512ull << 20)
+#define NONFINITE_FILES 64u
 
 /** @brief Makes the folder path; one that already exists is left as it is. */
 static void make_dir(const char *path)
@@ -70,6 +71,7 @@ typedef struct tex_entry {
     bool image;
     uint8_t view[17];
     char pre[40], post[40];
+    int64_t nonfinite;
 } tex_entry;
 
 typedef struct buf_entry {
@@ -85,6 +87,7 @@ typedef struct rt_entry {
     vimg *v;
     uint32_t level;
     char pre[40], post[40];
+    int64_t nonfinite;
 } rt_entry;
 
 static struct {
@@ -93,6 +96,12 @@ static struct {
     uint64_t from, frames, done, wide_seen;
     bool gbuffer, skip;
     uint64_t instances;
+    bool nonfinite;
+    struct {
+        const vimg *v;
+        uint64_t count;
+    } nf_last[MAX_CACHE];
+    uint32_t n_nf_last, nf_files;
     FILE *out;
     uint64_t cmd;
     char frame_dir[512];
@@ -265,6 +274,11 @@ void nvn_trace_image_read(const char *key, uint32_t pc, uint32_t handle, uint32_
 
 void nvn_trace_image_gone(const vimg *v)
 {
+    for (uint32_t i = 0; i < tr.n_nf_last; ++i)
+        if (tr.nf_last[i].v == v) {
+            tr.nf_last[i] = tr.nf_last[--tr.n_nf_last];
+            break;
+        }
     for (uint32_t i = 0; i < tr.ncache && i < MAX_CACHE; i++)
         if (tr.cache[i].v == v)
             tr.cache[i].v = NULL;
@@ -421,11 +435,10 @@ static void dump_image(replay *r, vimg *v, bool cacheable, char *name)
     staging s;
     if (!nvn_vk_staging_new(&s, alloc))
         return;
-    if (!nvn_vk_flush(r)) {
+    if (!nvn_vk_flush(r) || !nvn_vk_begin_report(r, "trace image readback")) {
         nvn_vk_staging_free(&s);
         return;
     }
-    nvn_vk_begin(r);
     nvn_vk_barrier(g.cb);
     uint64_t per = bytes / layers;
     VkBufferImageCopy bic[MAX_COPIES];
@@ -464,6 +477,92 @@ static void dump_image(replay *r, vimg *v, bool cacheable, char *name)
     }
 }
 
+static uint32_t half_bits_nonfinite(uint16_t h) { return (h & 0x7c00u) == 0x7c00u; }
+
+uint64_t nvn_trace_nonfinite(VkFormat f, const void *p, uint64_t bytes)
+{
+    const uint8_t *b = p;
+    uint32_t comps, size;
+    switch (f) {
+    case VK_FORMAT_R16_SFLOAT: comps = 1; size = 2; break;
+    case VK_FORMAT_R16G16_SFLOAT: comps = 2; size = 2; break;
+    case VK_FORMAT_R16G16B16A16_SFLOAT: comps = 4; size = 2; break;
+    case VK_FORMAT_R32_SFLOAT: comps = 1; size = 4; break;
+    case VK_FORMAT_R32G32_SFLOAT: comps = 2; size = 4; break;
+    case VK_FORMAT_R32G32B32_SFLOAT: comps = 3; size = 4; break;
+    case VK_FORMAT_R32G32B32A32_SFLOAT: comps = 4; size = 4; break;
+    case VK_FORMAT_B10G11R11_UFLOAT_PACK32: {
+        uint64_t n = 0;
+        for (uint64_t i = 0; i + 4 <= bytes; i += 4) {
+            uint32_t w;
+            memcpy(&w, b + i, 4);
+            n += ((w >> 6) & 31u) == 31u || ((w >> 17) & 31u) == 31u || ((w >> 27) & 31u) == 31u;
+        }
+        return n;
+    }
+    default: return UINT64_MAX;
+    }
+    uint64_t texel = (uint64_t)comps * size, n = 0;
+    for (uint64_t i = 0; i + texel <= bytes; i += texel) {
+        bool bad = false;
+        for (uint32_t c = 0; c < comps && !bad; c++) {
+            if (size == 2) {
+                uint16_t h;
+                memcpy(&h, b + i + 2 * c, 2);
+                bad = half_bits_nonfinite(h);
+            } else {
+                uint32_t w;
+                memcpy(&w, b + i + 4 * c, 4);
+                bad = (w & 0x7f800000u) == 0x7f800000u;
+            }
+        }
+        n += bad;
+    }
+    return n;
+}
+
+static void check_image(replay *r, vimg *v, char *name, int64_t *count)
+{
+    name[0] = 0;
+    *count = -1;
+    if (v->aspect != VK_IMAGE_ASPECT_COLOR_BIT || v->decoded || v->d.target == NVN_TARGET_3D ||
+        nvn_trace_nonfinite(v->format, NULL, 0) == UINT64_MAX)
+        return;
+    uint32_t layers;
+    uint64_t bytes = image_bytes(v, &layers);
+    if (!bytes || bytes > IMG_CAP)
+        return;
+    staging s;
+    if (!nvn_vk_staging_new(&s, bytes))
+        return;
+    if (!nvn_vk_flush(r) || !nvn_vk_begin(r)) {
+        nvn_vk_staging_free(&s);
+        return;
+    }
+    nvn_vk_barrier(g.cb);
+    VkBufferImageCopy copy = { .imageSubresource = { .aspectMask = v->aspect, .layerCount = layers },
+                               .imageExtent = { v->d.width, v->d.height, 1 } };
+    VK(vkCmdCopyImageToBuffer)(g.cb, v->image, VK_IMAGE_LAYOUT_GENERAL, s.buf, 1, &copy);
+    nvn_vk_barrier(g.cb);
+    if (nvn_vk_flush(r)) {
+        uint64_t c = nvn_trace_nonfinite(v->format, s.map, bytes);
+        *count = (int64_t)c;
+        uint32_t k = 0;
+        while (k < tr.n_nf_last && tr.nf_last[k].v != v)
+            k++;
+        uint64_t last = k < tr.n_nf_last ? tr.nf_last[k].count : 0;
+        if (k == tr.n_nf_last && k < MAX_CACHE)
+            tr.nf_last[tr.n_nf_last++].v = v;
+        if (k < MAX_CACHE)
+            tr.nf_last[k].count = c;
+        if (c > last && tr.nf_files < NONFINITE_FILES) {
+            tr.nf_files++;
+            put_file("imgs", "raw", s.map, bytes, name);
+        }
+    }
+    nvn_vk_staging_free(&s);
+}
+
 static bool is_target(const vimg *v)
 {
     for (uint32_t i = 0; i < tr.nrt; i++)
@@ -472,9 +571,16 @@ static bool is_target(const vimg *v)
     return false;
 }
 
+static bool images_nonfinite(void)
+{
+    const char *imgs = getenv("RELIFT_NVN_TRACE_IMAGES");
+    return imgs && !strcmp(imgs, "nonfinite");
+}
+
 void nvn_trace_arm(const char *dir, uint64_t from)
 {
     tr.parsed = true;
+    tr.nonfinite = images_nonfinite();
     snprintf(tr.dir, sizeof tr.dir, "%s", dir);
     tr.from = from;
     tr.frames = tr.done + 1;
@@ -525,6 +631,7 @@ void nvn_trace_present(replay *r)
         tr.gbuffer = getenv("RELIFT_NVN_TRACE_GBUFFER") != NULL;
         const char *instances = getenv("RELIFT_NVN_TRACE_INSTANCES");
         tr.instances = instances ? strtoull(instances, NULL, 10) : 0;
+        tr.nonfinite = images_nonfinite();
         const char *w = getenv("RELIFT_NVN_TRACE_WATCH");
         char *end = NULL;
         if (w && (watch_at = strtoull(w, &end, 16), end && *end == ':'))
@@ -573,6 +680,8 @@ void nvn_trace_present(replay *r)
     tr.cmd = 0;
     tr.nseen = 0;
     tr.ncache = 0;
+    tr.n_nf_last = 0;
+    tr.nf_files = 0;
     nvn_trace_active = tr.out != NULL;
     if (nvn_trace_active)
         rl_log(RL_LOG_INFO, "nvn", "tracing frame %llu into %s", (unsigned long long)g.presents, tr.frame_dir);
@@ -754,20 +863,25 @@ void nvn_trace_begin(replay *r, const char *kind)
             dump_range(st->vb[i].addr, st->vb[i].size, tr.vb[i]);
     collect_buffers(st, stages);
     for (uint32_t i = 0; i < tr.nbuf && !nvn_trace_ring_on; i++)
-        dump_range(tr.buf[i].addr, tr.buf[i].size, tr.buf[i].pre);
+        if (!tr.nonfinite || !tr.buf[i].storage)
+            dump_range(tr.buf[i].addr, tr.buf[i].size, tr.buf[i].pre);
     if (!compute) {
         for (uint32_t i = 0; i < st->ncolor; i++)
             if (st->color[i].v) {
                 tr.rt[tr.nrt].v = st->color[i].v;
                 tr.rt[tr.nrt].level = st->color[i].level;
+                tr.rt[tr.nrt].nonfinite = -1;
+                tr.rt[tr.nrt].pre[0] = tr.rt[tr.nrt].post[0] = 0;
                 tr.nrt++;
             }
         if (st->depth.v) {
             tr.rt[tr.nrt].v = st->depth.v;
             tr.rt[tr.nrt].level = st->depth.level;
+            tr.rt[tr.nrt].nonfinite = -1;
+            tr.rt[tr.nrt].pre[0] = tr.rt[tr.nrt].post[0] = 0;
             tr.nrt++;
         }
-        for (uint32_t i = 0; i < tr.nrt && !nvn_trace_ring_on; i++)
+        for (uint32_t i = 0; i < tr.nrt && !nvn_trace_ring_on && !tr.nonfinite; i++)
             dump_image(r, tr.rt[i].v, false, tr.rt[i].pre);
     }
 }
@@ -792,7 +906,8 @@ void nvn_trace_texture(replay *r, vimg *v, uint32_t id, uint32_t slot, uint32_t 
     e->sampler = sampler;
     e->image = image;
     memcpy(e->view, view, 17);
-    if (!nvn_trace_ring_on)
+    e->nonfinite = -1;
+    if (!nvn_trace_ring_on && !tr.nonfinite)
         dump_image(r, v, !image && !is_target(v), e->pre);
 }
 
@@ -832,11 +947,20 @@ void nvn_trace_end(replay *r, const nvn_trace_cmd *c)
     if (!nvn_trace_ring_on) {
         nvn_vk_flush(r);
         for (uint32_t i = 0; i < tr.nbuf; i++)
-            dump_range(tr.buf[i].addr, tr.buf[i].size, tr.buf[i].post);
-        for (uint32_t i = 0; i < tr.nrt; i++)
-            dump_image(r, tr.rt[i].v, false, tr.rt[i].post);
-        for (uint32_t i = 0; i < tr.ntex; i++)
-            dump_image(r, tr.tex[i].v, !tr.tex[i].image && !is_target(tr.tex[i].v), tr.tex[i].post);
+            if (!tr.nonfinite || !tr.buf[i].storage)
+                dump_range(tr.buf[i].addr, tr.buf[i].size, tr.buf[i].post);
+        if (tr.nonfinite) {
+            for (uint32_t i = 0; i < tr.nrt; i++)
+                check_image(r, tr.rt[i].v, tr.rt[i].post, &tr.rt[i].nonfinite);
+            for (uint32_t i = 0; i < tr.ntex; i++)
+                if (tr.tex[i].image)
+                    check_image(r, tr.tex[i].v, tr.tex[i].post, &tr.tex[i].nonfinite);
+        } else {
+            for (uint32_t i = 0; i < tr.nrt; i++)
+                dump_image(r, tr.rt[i].v, false, tr.rt[i].post);
+            for (uint32_t i = 0; i < tr.ntex; i++)
+                dump_image(r, tr.tex[i].v, !tr.tex[i].image && !is_target(tr.tex[i].v), tr.tex[i].post);
+        }
     }
     out("{\"i\":%llu,\"frame\":%llu,\"kind\":\"%s\"", (unsigned long long)tr.cmd++,
             (unsigned long long)g.presents, tr.kind);
@@ -913,6 +1037,8 @@ void nvn_trace_end(replay *r, const nvn_trace_cmd *c)
                     tr.rt[i].level);
             json_file("pre", tr.rt[i].pre);
             json_file("post", tr.rt[i].post);
+            if (tr.rt[i].nonfinite >= 0)
+                out(",\"nonfinite\":%lld", (long long)tr.rt[i].nonfinite);
             out("}");
         }
         out("]");
@@ -970,6 +1096,8 @@ void nvn_trace_end(replay *r, const nvn_trace_cmd *c)
                 (double)sc->maxAnisotropy, (double)sc->minLod, (double)sc->maxLod,
                 sc->compareEnable ? (unsigned)sc->compareOp + 1 : 0u, si.reduction);
         }
+        if (e->nonfinite >= 0)
+            out(",\"nonfinite\":%lld", (long long)e->nonfinite);
         out("}");
     }
     out("],\"push\":{");

@@ -14,6 +14,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 void rl_settings_declare_runtime(void);
 
@@ -35,7 +36,7 @@ static void be32(buf *b, uint32_t v)
 }
 
 /** @brief A TrueType font of 1000 units per em: glyph 1 is a square from (100, 0) to (500, 400), advance 600. */
-static size_t make_font(uint8_t *out)
+static size_t make_font_with_component(uint8_t *out, bool composite)
 {
     buf t[7];
     memset(t, 0, sizeof t);
@@ -66,6 +67,18 @@ static size_t make_font(uint8_t *out)
     be16(cmap, 0);
     be16(cmap, 0);
     be16(cmap, 0);
+    be16(loca, 0);
+    if (composite) {
+        be16(glyf, 0xffff);
+        be16(glyf, 100);
+        be16(glyf, 0);
+        be16(glyf, 500);
+        be16(glyf, 400);
+        be16(glyf, 2);
+        be16(glyf, 1);
+        be16(glyf, 0);
+    }
+    be16(loca, (uint16_t)(glyf->n / 2));
     be16(glyf, 1);
     be16(glyf, 100);
     be16(glyf, 0);
@@ -108,8 +121,6 @@ static size_t make_font(uint8_t *out)
     be16(hmtx, 0);
     be16(hmtx, 600);
     be16(hmtx, 100);
-    be16(loca, 0);
-    be16(loca, 0);
     be16(loca, (uint16_t)(glyf->n / 2));
     be32(maxp, 0x5000);
     be16(maxp, 2);
@@ -133,6 +144,8 @@ static size_t make_font(uint8_t *out)
     memcpy(out, dir.d, dir.n);
     return at;
 }
+
+static size_t make_font(uint8_t *out) { return make_font_with_component(out, false); }
 
 static uint8_t g_font[4096];
 static bool g_shown, g_hidden;
@@ -203,6 +216,49 @@ TEST(text_entry_answers_from_the_setting_without_a_panel)
     CHECK(!g_shown);
 }
 
+TEST(text_entry_rejects_incomplete_initial_code_point)
+{
+    setup();
+    rl_text_entry_set_host(NULL);
+    const char initial[] = { 'A', (char)0xe3, '\0', 'x', '\0' };
+    rl_text_entry_args a = { .initial = initial };
+    CHECK_EQ(rl_text_entry_open(&a, done, NULL), RL_TEXT_ENTRY_ANSWERED);
+    CHECK(!strcmp(g_text, "A"));
+}
+
+TEST(text_entry_label_truncates_before_a_partial_code_point)
+{
+    setup();
+    rl_text_entry_add_font(g_font, make_font(g_font));
+    rl_text_entry_set_host(&g_host);
+    char header[514];
+    memset(header, 'A', sizeof header - 4);
+    memcpy(header + sizeof header - 4, "\xe5\x90\x8d", 4);
+    rl_text_entry_args a = { .header = header };
+    CHECK_EQ(rl_text_entry_open(&a, done, NULL), RL_TEXT_ENTRY_SHOWN);
+    CHECK_EQ(strlen(rl_te.header), sizeof header - 4);
+    rl_text_entry_close(NULL);
+}
+
+TEST(text_entry_default_pads_whole_characters_within_both_limits)
+{
+    setup();
+    rl_settings_set("text_entry.default", "é");
+    rl_text_entry_args a = { .min_chars = 3 };
+    CHECK_EQ(rl_text_entry_open(&a, done, NULL), RL_TEXT_ENTRY_ANSWERED);
+    CHECK(!strcmp(g_text, "ééé"));
+    rl_settings_set("text_entry.default", "a名");
+    a.min_chars = RL_TEXT_ENTRY_MAX;
+    a.max_chars = 3;
+    CHECK_EQ(rl_text_entry_open(&a, done, NULL), RL_TEXT_ENTRY_ANSWERED);
+    CHECK(!strcmp(g_text, "a名名"));
+    a.max_chars = 0;
+    CHECK_EQ(rl_text_entry_open(&a, done, NULL), RL_TEXT_ENTRY_ANSWERED);
+    CHECK_EQ(rl_te_chars(g_text), 1 + (RL_TEXT_ENTRY_MAX - 2) / 3);
+    CHECK_EQ(strlen(g_text), 1 + 3 * (rl_te_chars(g_text) - 1));
+}
+
+
 TEST(text_entry_answers_with_the_initial_text_then_the_default)
 {
     setup();
@@ -214,19 +270,55 @@ TEST(text_entry_answers_with_the_initial_text_then_the_default)
     CHECK(!strcmp(g_text, "Player"));
 }
 
-TEST(text_entry_default_satisfies_a_numeric_pad_and_the_fewest_characters)
+TEST(text_entry_numeric_answers_require_explicit_decimal_digits)
 {
     setup();
-    rl_text_entry_args a = { .header = "Enter a 4-digit passcode.", .min_chars = 4, .max_chars = 4, .numeric = true };
+    rl_text_entry_args a = { .header = "Digits", .min_chars = 4, .max_chars = 4, .numeric = true };
+    const char *invalid[] = { "", "2a34", "012", "01234", "0098x" };
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        rl_settings_set("text_entry.text", invalid[i]);
+        CHECK_EQ(rl_text_entry_open(&a, done, NULL), RL_TEXT_ENTRY_ANSWERED);
+        CHECK(!g_confirmed);
+        CHECK(!*g_text);
+        a.initial = "9876";
+    }
+    rl_settings_set("text_entry.text", "");
     CHECK_EQ(rl_text_entry_open(&a, done, NULL), RL_TEXT_ENTRY_ANSWERED);
-    CHECK(!strcmp(g_text, "1234"));
-    /* Text mode: the default is padded to the fewest characters, and a long enough one stays as it is. */
-    a = (rl_text_entry_args){ .header = "Name", .min_chars = 8 };
+    CHECK(!g_confirmed);
+    CHECK(!*g_text);
+    rl_settings_set("text_entry.text", "0098");
+    CHECK_EQ(rl_text_entry_open(&a, done, NULL), RL_TEXT_ENTRY_ANSWERED);
+    CHECK(g_confirmed);
+    CHECK(!strcmp(g_text, "0098"));
+    rl_settings_set("text_entry.text", "");
+}
+
+TEST(text_entry_default_satisfies_the_fewest_characters)
+{
+    setup();
+    rl_text_entry_args a = { .header = "Name", .min_chars = 8 };
     CHECK_EQ(rl_text_entry_open(&a, done, NULL), RL_TEXT_ENTRY_ANSWERED);
     CHECK_EQ(strlen(g_text), 8u);
     a.min_chars = 2;
     CHECK_EQ(rl_text_entry_open(&a, done, NULL), RL_TEXT_ENTRY_ANSWERED);
     CHECK(!strcmp(g_text, "Player"));
+}
+
+TEST(text_entry_numeric_panel_accepts_only_ascii_digits)
+{
+    setup();
+    rl_text_entry_add_font(g_font, make_font(g_font));
+    rl_text_entry_set_host(&g_host);
+    rl_text_entry_args a = { .header = "Digits", .initial = "0x7", .min_chars = 4, .max_chars = 4, .numeric = true };
+    CHECK_EQ(rl_text_entry_open(&a, done, NULL), RL_TEXT_ENTRY_SHOWN);
+    rl_text_entry_input("-3\xc3\xa9");
+    rl_text_entry_key(RL_TEXT_ENTRY_KEY_CONFIRM);
+    CHECK_EQ(g_done, 0);
+    rl_text_entry_input("A59");
+    rl_text_entry_key(RL_TEXT_ENTRY_KEY_CONFIRM);
+    CHECK_EQ(g_done, 1);
+    CHECK(g_confirmed);
+    CHECK(!strcmp(g_text, "0735"));
 }
 
 TEST(text_entry_panel_edits_and_confirms)
@@ -284,6 +376,130 @@ TEST(text_entry_taps_hit_the_buttons_of_either_layout)
     CHECK(!g_confirmed);
 }
 
+static rl_text_entry_status g_replacement_status;
+
+static bool cancelled_show(bool shown)
+{
+    rl_text_entry_close(NULL);
+    rl_text_entry_set_host(NULL);
+    rl_text_entry_args replacement = { .initial = "replacement" };
+    g_replacement_status = rl_text_entry_open(&replacement, done, &replacement);
+    if (shown)
+        g_shown = true;
+    return shown;
+}
+
+static bool cancelled_show_failure(void) { return cancelled_show(false); }
+static bool cancelled_show_success(void) { return cancelled_show(true); }
+
+TEST(text_entry_closed_during_failed_show_does_not_answer)
+{
+    setup();
+    rl_text_entry_add_font(g_font, make_font(g_font));
+    const rl_text_entry_host host = { cancelled_show_failure, hide, NULL };
+    rl_text_entry_set_host(&host);
+    rl_text_entry_args a = { .initial = "answer" };
+    rl_text_entry_status status = rl_text_entry_open(&a, done, NULL);
+    CHECK_EQ(g_done, 0);
+    CHECK_EQ(status, RL_TEXT_ENTRY_CLOSED);
+    CHECK_EQ(g_replacement_status, RL_TEXT_ENTRY_BUSY);
+    CHECK_EQ(g_done, 0);
+    CHECK(!rl_text_entry_active());
+}
+
+static void hide_shown_panel(void)
+{
+    if (g_shown)
+        g_hidden = true;
+}
+
+TEST(text_entry_closed_during_successful_show_hides_after_show)
+{
+    setup();
+    rl_text_entry_add_font(g_font, make_font(g_font));
+    const rl_text_entry_host host = { cancelled_show_success, hide_shown_panel, NULL };
+    rl_text_entry_set_host(&host);
+    rl_text_entry_args a = { 0 };
+    rl_text_entry_status status = rl_text_entry_open(&a, done, NULL);
+    CHECK_EQ(g_done, 0);
+    CHECK_EQ(status, RL_TEXT_ENTRY_CLOSED);
+    CHECK_EQ(g_replacement_status, RL_TEXT_ENTRY_BUSY);
+    CHECK(g_hidden);
+    CHECK(!rl_text_entry_active());
+    CHECK_EQ(g_done, 0);
+}
+
+static pthread_mutex_t guest_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t progress_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t progress = PTHREAD_COND_INITIALIZER;
+static bool callback_entered, close_returned, close_timed_out;
+
+static void guest_done(void *user, bool confirmed, const char *text)
+{
+    pthread_mutex_lock(&progress_lock);
+    callback_entered = true;
+    pthread_cond_signal(&progress);
+    struct timespec until;
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += 3;
+    while (!close_returned && !pthread_cond_timedwait(&progress, &progress_lock, &until))
+        ;
+    close_timed_out = !close_returned;
+    pthread_mutex_unlock(&progress_lock);
+    if (close_timed_out)
+        return;
+    pthread_mutex_lock(&guest_lock);
+    done(user, confirmed, text);
+    pthread_mutex_unlock(&guest_lock);
+}
+
+static void *close_other_user(void *other)
+{
+    pthread_mutex_lock(&guest_lock);
+    pthread_mutex_lock(&progress_lock);
+    while (!callback_entered)
+        pthread_cond_wait(&progress, &progress_lock);
+    pthread_mutex_unlock(&progress_lock);
+    rl_text_entry_close(other);
+    pthread_mutex_lock(&progress_lock);
+    close_returned = true;
+    pthread_cond_signal(&progress);
+    pthread_mutex_unlock(&progress_lock);
+    pthread_mutex_unlock(&guest_lock);
+    return NULL;
+}
+
+TEST(text_entry_callback_can_take_a_concurrent_callers_lock)
+{
+    setup();
+    int other;
+    pthread_t thread;
+    callback_entered = close_returned = close_timed_out = false;
+    CHECK_EQ(pthread_create(&thread, NULL, close_other_user, &other), 0);
+    rl_text_entry_args a = { 0 };
+    CHECK_EQ(rl_text_entry_open(&a, guest_done, NULL), RL_TEXT_ENTRY_ANSWERED);
+    CHECK_EQ(pthread_join(thread, NULL), 0);
+    CHECK(!close_timed_out);
+    CHECK_EQ(g_done, 1);
+}
+
+
+static void self_closing_callback(void *user, bool confirmed, const char *text)
+{
+    rl_text_entry_close(user);
+    done(user, confirmed, text);
+}
+
+TEST(text_entry_callback_can_close_its_own_request)
+{
+    setup();
+    int owner;
+    rl_text_entry_args a = { 0 };
+    CHECK_EQ(rl_text_entry_open(&a, self_closing_callback, &owner), RL_TEXT_ENTRY_ANSWERED);
+    CHECK_EQ(g_done, 1);
+    CHECK(!rl_text_entry_active());
+}
+
 TEST(text_entry_close_drops_the_entry_without_an_answer)
 {
     setup();
@@ -335,4 +551,37 @@ TEST(text_entry_prompt_wraps_whole_above_the_field)
     CHECK(pl.field[1] > pl.strip_y);
     CHECK(pl.field[1] + pl.field[3] <= pl.keyboard_top);
     rl_text_entry_key(RL_TEXT_ENTRY_KEY_CONFIRM);
+}
+
+TEST(ttf_rejects_component_translated_outside_the_parent_raster)
+{
+    size_t n = make_font_with_component(g_font, true);
+    rl_ttf f;
+    CHECK(rl_ttf_init(&f, g_font, n));
+    rl_ttf_bitmap b;
+    CHECK(rl_ttf_render(&f, 0, 100, 0, &b));
+    free(b.px);
+    g_font[f.glyf + 14] = 100;
+    bool ok = rl_ttf_render(&f, 0, 100, 0, &b);
+    free(b.px);
+    CHECK(!ok);
+}
+
+TEST(ttf_enforces_table_extents_and_raster_bounds)
+{
+    for (int which = 0; which < 4; which++) {
+        size_t n = make_font(g_font);
+        rl_ttf f;
+        if (which < 2)
+            g_font[12 + 16 * (which ? 5 : 1) + 15] = which ? 4 : 10;
+        CHECK(rl_ttf_init(&f, g_font, n));
+        if (which == 2)
+            g_font[f.glyf + 8] = 0;
+        if (which == 3)
+            g_font[f.loca + 5] = 13;
+        rl_ttf_bitmap b;
+        bool ok = rl_ttf_render(&f, 1, 100, 0, &b);
+        free(b.px);
+        CHECK(!ok);
+    }
 }

@@ -22,6 +22,7 @@
  * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
+#define RL_SMS_CART_STORAGE
 #include "sms.h"
 
 #include <stdlib.h>
@@ -255,7 +256,7 @@ int sms_init(sms *m, const sms_config *cfg, const uint8_t *rom, size_t rom_len)
     sms_vdp_reset(&m->vdp, mode, 2, pal);
     m->tms.on_frame = frame_edge;
     m->tms.user = m;
-    sms_tms_reset(&m->tms);
+    sms_tms_reset(&m->tms, pal);
     sms_psg_reset(&m->psg, is_gg(m));
     /* coverage: sms/modes sys.mark3 */
     m->fm = m->system == SMS_SYSTEM_MS && m->region == SMS_REGION_NTSC_J;
@@ -341,9 +342,9 @@ static uint8_t cart_read(const sms *m, uint16_t a, uint8_t data)
 
 static void cart_ram_write(sms *m, uint32_t addr, uint8_t data)
 {
-    uint8_t *p = &m->cart_ram[cart_ram_offset(cart_ram(m), addr)];
-    if (*p != data) {
-        *p = data;
+    const size_t offset = cart_ram_offset(cart_ram(m), addr);
+    if (m->cart_ram[offset] != data) {
+        m->cart_ram[offset] = data;
         m->cart_ram_dirty = true;
     }
 }

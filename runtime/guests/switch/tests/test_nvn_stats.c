@@ -127,6 +127,108 @@ TEST(nvn_stats_writes_procs_and_commands_with_gap_flags)
     nvn_stats_reset(NULL, false);
 }
 
+static uint64_t stats_builder_loader(rl_ctx *c, uint8_t *mem)
+{
+    static const char *const names[] = { "nvnProgramBuilderGetShaderCount", "nvnProgramBuilderGetSampleShading",
+                                        "nvnProgramBuilderGetShaders", "nvnProgramBuilderGetSubroutineLinkageCount",
+                                        "nvnProgramBuilderGetRayTracingModuleCount" };
+    const char *name = (const char *)(mem + c->x[0]);
+    c->x[0] = 0;
+    for (unsigned i = 0; i < sizeof names / sizeof *names; i++)
+        if (!strcmp(name, names[i]))
+            c->x[0] = t_code(i + 1);
+    return c->x[30];
+}
+
+static uint64_t stats_builder_getter(rl_ctx *c, uint8_t *mem)
+{
+    for (unsigned i = 0; i < 5; i++)
+        if (c->pc == t_code(i + 1)) {
+            c->x[0] = rl_ld64(mem, c->x[0] + 8 * i);
+            break;
+        }
+    return c->x[30];
+}
+
+static void stats_builder_case(unsigned unsupported, const char *expected, const char *absent)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), builder = heap + 0x100, prog = heap + 0x200;
+    uint8_t *mem = t_mem();
+    c->sp = heap + 0x80000;
+    uint64_t addrs[6];
+    rl_fn fns[6] = { stats_builder_loader };
+    for (unsigned i = 0; i < 6; i++) {
+        addrs[i] = t_code(i);
+        if (i)
+            fns[i] = stats_builder_getter;
+    }
+    t_guest_fns(addrs, fns, 6);
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    uint64_t free_pc = 0x9000000;
+    CHECK_EQ(h->start(h->user, &free_pc), 0);
+    rl_dispatch_view(c);
+    h->defined(h->user, "nvnBootstrapLoaderInternal", t_code(0));
+    const char *path = temp_path("builder.tsv");
+    nvn_stats_reset(path, true);
+    uint64_t ret;
+    CHECK_EQ(nvn_proc_call(c, mem, "nvnProgramInitializeFromBuilder", (uint64_t[]){ prog, builder }, 2, &ret), RL_OK);
+    CHECK_EQ(ret, 1);
+    CHECK(nvn_stats_write());
+    bool plain = strstr(slurp(path), "note\tprogram.builder.programs\t1\n") && !strstr(slurp(path), expected);
+    rl_st64(mem, builder + 8 * unsupported, 3);
+    CHECK_EQ(nvn_proc_call(c, mem, "nvnProgramInitializeFromBuilder", (uint64_t[]){ prog + 8, builder }, 2, NULL), RL_PENDING);
+    CHECK(nvn_stats_write());
+    const char *lines = slurp(path);
+    CHECK(strstr(lines, expected));
+    CHECK(plain);
+    CHECK(strstr(lines, "note\tprogram.builder.programs\t2\n"));
+    CHECK(!strstr(lines, absent));
+    nvn_stats_reset(NULL, false);
+    remove(path);
+}
+
+TEST(nvn_stats_builder_counts_rejected_linkage)
+{
+    stats_builder_case(3, "note\tprogram.builder.linkage\t1\n", "note\tprogram.builder.modules\t");
+}
+
+TEST(nvn_stats_builder_counts_rejected_modules)
+{
+    stats_builder_case(4, "note\tprogram.builder.modules\t1\n", "note\tprogram.builder.linkage\t");
+}
+
+TEST(nvn_stats_counts_only_non_null_extended_stage_data)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), prog = heap + 0x100, ext = heap + 0x200, code = heap + 0x1000;
+    uint8_t *mem = t_mem();
+    static const uint8_t stop[12] = { 0x47, 0x79, 0, 0, 0xf0, 0xff, 0xff, 0xff, 0xff, 0xff, 0x83, 0x03 };
+    rl_st32(mem, code, 1u | 4u << 5 | 1u << 10);
+    memcpy(mem + code + 0x80, stop, sizeof stop);
+    rl_st64(mem, ext, code);
+    const char *path = temp_path("extended.tsv");
+    nvn_stats_reset(path, true);
+    c->x[0] = prog;
+    c->x[30] = RET;
+    CHECK_EQ(nvnh_nvnProgramInitialize(c, mem), RET);
+    CHECK_EQ(c->x[0], 1);
+    for (unsigned i = 0; i < 2; i++) {
+        c->x[0] = prog;
+        c->x[1] = 1;
+        c->x[2] = ext;
+        c->x[30] = RET;
+        if (i)
+            rl_st64(mem, ext + 16, heap + 0x300);
+        CHECK_EQ(nvnh_nvnProgramSetShadersExt(c, mem), i ? RL_PENDING : RET);
+    }
+    CHECK(nvn_stats_write());
+    CHECK(strstr(slurp(path), "note\tprogram.set_shaders_ext.stages\t2\n"));
+    CHECK(strstr(slurp(path), "note\tprogram.set_shaders_ext.extras\t1\n"));
+    nvn_stats_reset(NULL, false);
+    remove(path);
+}
+
 TEST(nvn_stats_off_counts_nothing)
 {
     nvn_stats_reset(NULL, false);

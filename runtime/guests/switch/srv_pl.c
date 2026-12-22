@@ -124,10 +124,16 @@ static rl_result font_type(rl_ipc_req *r, uint32_t *t)
         rl_log(RL_LOG_INFO, "pl", "the game asked for the %s font", type_names[*t]);
     }
     if (!g_pl.present[*t]) {
+        const char *own = getenv("RELIFT_FONTS"), *fallback = getenv("RELIFT_FONTS_FALLBACK");
+        char name[32], paths[1024];
+        snprintf(name, sizeof name, "fonts/%u.ttf", *t);
+        if (fallback && *fallback)
+            snprintf(paths, sizeof paths, "%s/%u.ttf", fallback, *t);
+        else
+            rl_asset_paths(name, paths, sizeof paths);
         (void)rl_report_unknown(0x504C00ull ^ *t, "pl",
-                                "the game needs the %s shared font, and neither the player's system data "
-                                "(relift import --system-data <dir>) nor relift's open fallback has it",
-                                type_names[*t]);
+                                "the game needs the %s shared font; player system files: %s; fallback paths: %s",
+                                type_names[*t], own && *own ? own : "not imported", paths[0] ? paths : name);
         return SF_RESULT_NOT_SUPPORTED;
     }
     return KR_SUCCESS;

@@ -9,6 +9,8 @@
 #ifndef RELIFT_LDN_H
 #define RELIFT_LDN_H
 
+#include <relift/net.h>
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -202,7 +204,7 @@ typedef void ldn_change_fn(void *ctx, const ldn_network_info *info, bool connect
 typedef struct ldn_backend ldn_backend;
 struct ldn_backend {
     /** @brief The process's address and subnet mask on the local network; false when it has none. */
-    bool (*address)(ldn_backend *b, uint32_t *ip, uint32_t *mask);
+    bool (*iface)(ldn_backend *b, rl_net_iface *out);
     /** @brief Fills up to max networks that match filter; returns how many. May block about a second. */
     int (*scan)(ldn_backend *b, uint16_t channel, const ldn_scan_filter *filter, ldn_network_info *out, int max);
     /** @brief Hosts a network as node 0; reports it through the change callback. Returns an ldn result. */
@@ -237,7 +239,7 @@ void rl_ldn_set_backend_factory(ldn_backend_factory *f);
  * @brief The network the process is in, for the socket layer: true with its info (info may be NULL), the
  * process's address and subnet mask while it hosts or has joined one; false otherwise.
  */
-bool rl_ldn_route(ldn_network_info *info, uint32_t *ip, uint32_t *mask);
+bool rl_ldn_route(ldn_network_info *info, rl_net_iface *iface);
 
 /** @brief True when a network info's fields pass filter (the scan rules of nn::ldn). */
 bool rl_ldn_filter_match(const ldn_scan_filter *filter, const ldn_network_info *info);

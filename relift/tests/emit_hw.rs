@@ -822,6 +822,46 @@ fn start(r: &mut Rng) -> Start {
 }
 
 #[test]
+fn odd_width_ram_does_not_copy_the_host_integer_representation() {
+    let mut b = Builder::new(file(), Width::W16, 0x100);
+    let addr = b.get(Reg(2));
+    let v = b.io_load(addr, Width::new(24), Endian::Little, IoKind::Any);
+    b.io_store(addr, v, Endian::Little, IoKind::Any);
+    let block = b.finish(
+        1,
+        Exit {
+            next: Next::Const(0x101),
+            flow: Flow::Jump,
+        },
+    );
+    let function = Function {
+        entry: block.pc,
+        name: "odd".into(),
+        guest_name: None,
+        span: 1,
+        insts: BTreeMap::from([(
+            block.pc,
+            Insn::Lifted {
+                block: &block,
+                raw: 0,
+            },
+        )]),
+        tables: BTreeMap::new(),
+        pads: Default::default(),
+        guesses: Default::default(),
+        entries: Default::default(),
+    };
+    let out = emit(&Hw, &[function], &[], &Options::default());
+    let shard = out
+        .files
+        .iter()
+        .find(|f| f.name.starts_with("shard"))
+        .unwrap();
+    assert!(shard.text.contains("rl_ld8(") && shard.text.contains("rl_st8("));
+    assert!(!shard.text.contains("memcpy("));
+}
+
+#[test]
 fn section_13_blocks_match_the_interpreter() {
     let Some(cc) = relift_build::find_tool("clang") else {
         relift_build::skip_test("no clang on PATH");

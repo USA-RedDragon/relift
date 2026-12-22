@@ -272,7 +272,7 @@ TEST(shared_memory_below_the_host_page)
 TEST(shared_memory_neighbors_at_4k_pages)
 {
     rl_ctx *c = boot_pages(0x1000);
-    if (hos.vm.host_page > 0x1000)
+    if (!T_PREREQUISITE("4 KiB host pages", hos.vm.host_page <= 0x1000))
         return;
     uint64_t heap = t_heap(c, 0x200000);
     hos_shmem *a = rl_hos_shmem_create(0x1000, HOS_PERM_R);
@@ -459,7 +459,7 @@ TEST(compact_layout_36_bit_agrees)
 
 TEST(compact_layout_39_bit_agrees)
 {
-    if (rl_cfg()->address_bits == 36)
+    if (!T_PREREQUISITE("39-bit guest address space", rl_cfg()->address_bits != 36))
         return;
     rl_hos_config cfg;
     rl_hos_default_config(&cfg);
@@ -469,7 +469,7 @@ TEST(compact_layout_39_bit_agrees)
 
 TEST(compact_layout_keeps_the_console_alias_for_physical_memory)
 {
-    if (rl_cfg()->address_bits == 36)
+    if (!T_PREREQUISITE("39-bit guest address space", rl_cfg()->address_bits != 36))
         return;
     rl_switch_declare_settings();
     CHECK_EQ(rl_settings_set("kernel.layout", "compact"), RL_SETTING_OK);
@@ -489,7 +489,7 @@ TEST(compact_layout_keeps_the_console_alias_for_physical_memory)
 
 TEST(console_layout_keeps_the_console_regions)
 {
-    if (rl_cfg()->address_bits == 36)
+    if (!T_PREREQUISITE("39-bit guest address space", rl_cfg()->address_bits != 36))
         return;
     rl_ctx *c = boot_layout(3, "console");
     CHECK(c && !hos.compact);

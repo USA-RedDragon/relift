@@ -10,6 +10,9 @@
 #ifndef RELIFT_INPUT_NAMES_H
 #define RELIFT_INPUT_NAMES_H
 
+/** @brief Maximum comma-separated alternatives in one port or menu binding. */
+#define RL_INPUT_BINDING_LIMIT 8
+
 #define RL_INPUT_NAMES(X) \
     X(GAMEPAD, "south", 0) \
     X(GAMEPAD, "east", 1) \
@@ -29,6 +32,11 @@
     X(GAMEPAD, "dpad_left", 15) \
     X(GAMEPAD, "guide", 16) \
     X(GAMEPAD, "misc", 17) \
+    X(GAMEPAD, "touchpad", 18) \
+    X(GAMEPAD, "right_paddle1", 19) \
+    X(GAMEPAD, "left_paddle1", 20) \
+    X(GAMEPAD, "right_paddle2", 21) \
+    X(GAMEPAD, "left_paddle2", 22) \
     X(AXIS, "left_x", 0) \
     X(AXIS, "left_y", 1) \
     X(AXIS, "right_x", 2) \

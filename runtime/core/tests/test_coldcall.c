@@ -14,6 +14,7 @@
 
 #include <relift/abi_core.h>
 #include <relift/coldcall.h>
+#include <relift/host_x86.h>
 
 #include "core.h"
 
@@ -32,7 +33,7 @@ static void wipe_hook(rl_ctx *c)
     g_hook_runs++;
     __asm__ volatile("vzeroall" ::: "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7", "xmm8", "xmm9",
                      "xmm10", "xmm11", "xmm12", "xmm13", "xmm14", "xmm15");
-    if (__builtin_cpu_supports("avx512f"))
+    if (rl_x86_vector_features() & RL_X86_AVX512F)
         __asm__ volatile(".rept 16\n"
                          "vpxord %%zmm16, %%zmm16, %%zmm16\n"
                          ".endr\n"
@@ -89,7 +90,7 @@ static void call_with_ymm(rl_ctx *c, const uint8_t *in, uint8_t *out, const uint
 
 TEST(coldcall_rl_preempt_keeps_every_ymm_register_and_argument_register)
 {
-    if (!__builtin_cpu_supports("avx")) {
+    if (!(rl_x86_vector_features() & RL_X86_AVX)) {
         printf("    (no AVX on this host: skipped)\n");
         return;
     }
@@ -144,7 +145,7 @@ static void call_with_zmm(rl_ctx *c, const uint8_t *in, uint8_t *out, const uint
 
 TEST(coldcall_rl_preempt_keeps_the_avx512_registers)
 {
-    if (!__builtin_cpu_supports("avx512f")) {
+    if (!(rl_x86_vector_features() & RL_X86_AVX512F)) {
         printf("    (no AVX-512 on this host: skipped)\n");
         return;
     }

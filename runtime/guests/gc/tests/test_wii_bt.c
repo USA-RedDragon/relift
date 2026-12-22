@@ -1,6 +1,7 @@
 /** @file test_wii_bt.c
  * @brief USB transfers from the guest Bluetooth stack's perspective.
  */
+#include "input_wire.h"
 #include "runner.h"
 #include "wii_bt.h"
 #include <string.h>
@@ -190,6 +191,26 @@ TEST(wii_bt_outgoing_link_l2cap_hid_and_flow_control)
     rl_input_publish(&s);
     rl_wii_bt_tick(bt, 5);
     CHECK(rl_wii_bt_transfer(bt, 0x82, p, sizeof p) == 12 && p[9] == 0x30 && p[11] == 8);
+
+    uint8_t mode[] = {2, 32, 8, 0, 4, 0, 65, 0, 0xa2, 0x12, 4, 0x32};
+    CHECK_EQ(rl_wii_bt_transfer(bt, 2, mode, sizeof mode), sizeof mode);
+    CHECK(rl_wii_bt_transfer(bt, 0x82, p, sizeof p) == 14 && p[9] == 0x22);
+    CHECK(rl_ports_set_script(input_wire_script));
+    static const uint8_t expected[][20] = {
+        {2, 32, 16, 0, 12, 0, 0x88, 0, 0xa1, 0x32, 0, 0, 128, 128, 128, 128, 154, 3, 255, 255},
+        {2, 32, 16, 0, 12, 0, 0x88, 0, 0xa1, 0x32, 0, 2, 255, 128, 128, 128, 154, 3, 255, 255},
+        {2, 32, 16, 0, 12, 0, 0x88, 0, 0xa1, 0x32, 0, 0x0a, 1, 128, 128, 128, 154, 3, 255, 255},
+        {2, 32, 16, 0, 12, 0, 0x88, 0, 0xa1, 0x32, 0, 0, 128, 128, 128, 128, 154, 3, 255, 255},
+    };
+    for (unsigned i = 0; i < sizeof expected / sizeof *expected; ++i) {
+        input_wire_publish(i);
+        rl_ports_script_frame(i);
+        rl_wii_bt_tick(bt, 10 + 5 * i);
+        CHECK_EQ(rl_wii_bt_transfer(bt, 0x82, p, sizeof p), sizeof expected[i]);
+        for (unsigned j = 0; j < sizeof expected[i]; ++j)
+            CHECK_EQ(p[j], expected[i][j]);
+        CHECK_EQ(rl_wii_bt_transfer(bt, 0x82, p, sizeof p), 0);
+    }
     status[9] = 0x10;
     status[10] = 1;
     CHECK(rl_wii_bt_transfer(bt, 2, status, sizeof status) == 11);

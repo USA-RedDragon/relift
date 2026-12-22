@@ -1,0 +1,17 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+layout(local_size_x = 64) in;
+layout(buffer_reference, std430) buffer W { uint w[]; };
+layout(push_constant) uniform Bank { W a; W o; };
+void main() {
+    uint g = gl_GlobalInvocationID.x;
+    uint v = a.w[g];
+    uint lane = gl_SubgroupInvocationID;
+    o.w[4u * g + 0u] = subgroupShuffle(v, (lane * 7u + 3u) & 31u);
+    o.w[4u * g + 1u] = subgroupShuffleXor(v, 17u);
+    o.w[4u * g + 2u] = subgroupAdd(v);
+    o.w[4u * g + 3u] = subgroupBallot((v & 1u) != 0u).x;
+}

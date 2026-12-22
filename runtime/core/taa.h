@@ -14,11 +14,11 @@
 /** @brief TAA started on one device. */
 typedef struct rl_taa rl_taa;
 
-/** @brief Starts TAA on device; NULL when the device cannot run it (the log says why). */
-rl_taa *rl_taa_new(const rl_post_device *device);
+/** @brief Starts TAA, SGSR 2 or SMAA T2x on device; NULL when the device cannot run it (the log says why). */
+rl_taa *rl_taa_new(const rl_post_device *device, uint32_t choice);
 
-/** @brief Whether in has what TAA needs: depth and motion vectors, the rectangles at the origin. */
-bool rl_taa_takes(const rl_upscale_inputs *in);
+/** @brief Whether the inputs support this mode. A missing frame invalidates its history. */
+bool rl_taa_takes(rl_taa *t, const rl_upscale_inputs *in);
 
 /**
  * @brief Records one frame into cmd: writes in->out over in->out_rect from in's color, depth and motion vectors and

@@ -17,9 +17,6 @@
  * the guest has not mapped; a region in device-only memory stays undecoded,
  * with a log line. Memory the CPU does not cache is copied out in one pass
  * first (a decoder reading it in small loads runs several times slower).
- * Staging prefers host-cached memory for the same reason. Copies between two such images copy the substitute
- * texels; copies from such an image to a buffer would need an encoder and
- * are dropped, with a log line. Linear images keep their format.
  */
 #include "vkf.h"
 #include <relift/finish.h>
@@ -58,7 +55,8 @@ typedef struct upload {
 
 /** @brief The uploads of one command buffer since it was begun. */
 typedef struct cb_uploads {
-    uint64_t pool;
+    uint64_t pool, last_walk;
+    VkResult error;
     chunk *chunks;
     uint32_t nchunks, cchunks;
     upload *ups;
@@ -69,7 +67,8 @@ typedef struct cb_uploads {
 
 /** @brief The memory a buffer is bound to. */
 typedef struct binding {
-    uint64_t memory, offset;
+    uint64_t memory, offset, size;
+    bool gpu_writable;
 } binding;
 
 enum { CHUNK_SIZE = 4 << 20, STAGE_ALIGN = 16 };
@@ -81,7 +80,7 @@ static void grow(void **p, uint32_t *cap, uint32_t n, size_t size)
     *cap = *cap ? *cap * 2 : 8;
     *p = realloc(*p, *cap * size);
     if (!*p)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("vk", "cannot allocate image tracking storage");
 }
 
 static vkf_image *image_of(vkf_dev *d, uint64_t image)
@@ -150,11 +149,15 @@ uint64_t vkh_vkCreateImage(rl_ctx *restrict c, uint8_t *mem)
             rl_log(RL_LOG_WARN, "vk", "vkCreateImage: a linear image of format %d keeps its format on the host", (int)ci->format);
         f = NULL;
     }
+    if (ci && (f || ci->format != guest.format) && (ci->usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) {
+        c->x[0] = (uint32_t)vkf_result(&k, VKG_vkCreateImage, VK_ERROR_FORMAT_NOT_SUPPORTED);
+        return vkf_end(&k);
+    }
     vkf_image *im = NULL;
     if (f) {
         im = calloc(1, sizeof *im);
         if (!im)
-            rl_finish_exit(RL_EXIT_SOFTWARE);
+            rl_stop("vk", "cannot allocate image record");
         *im = (vkf_image){ .f = f, .extent = ci->extent, .mips = ci->mipLevels, .layers = ci->arrayLayers };
         im->guest_bytes = guest_bytes(im);
         substitute_formats(&k, ci, f);
@@ -187,8 +190,10 @@ void vkf_image_destroyed(vkf_call *k)
     vkf_image *im = vkf_map_get(d->images, h);
     vkf_map_put(d->images, h, NULL);
     pthread_mutex_unlock(&d->decode_lock);
-    if (!im)
+    if (!im) {
+        vkf_mem_forget_writer(d, h, true);
         return;
+    }
     if (im->memory) {
         VKF_FN(k->fns, vkFreeMemory)((VkDevice)k->obj->host, im->memory, NULL);
         vkf_decode_note_image(-1, -(int64_t)im->host_bytes, -(int64_t)im->guest_bytes);
@@ -268,6 +273,30 @@ static VkResult bind_own(vkf_call *k, VkDevice dev, VkImage img, vkf_image *im)
     return VK_SUCCESS;
 }
 
+static void note_image_binding(vkf_call *k, VkDevice dev, const VkBindImageMemoryInfo *bi)
+{
+    const VkBindImagePlaneMemoryInfo *plane = NULL;
+    for (const VkBaseInStructure *b = bi->pNext; b; b = b->pNext)
+        if (b->sType == VK_STRUCTURE_TYPE_BIND_IMAGE_PLANE_MEMORY_INFO)
+            plane = (const VkBindImagePlaneMemoryInfo *)b;
+    VkDeviceSize size;
+    if (plane) {
+        VkImagePlaneMemoryRequirementsInfo pi = { .sType = VK_STRUCTURE_TYPE_IMAGE_PLANE_MEMORY_REQUIREMENTS_INFO,
+                                                   .planeAspect = plane->planeAspect };
+        VkImageMemoryRequirementsInfo2 qi = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2,
+                                               .pNext = &pi, .image = bi->image };
+        VkMemoryRequirements2 req = { .sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2 };
+        VKF_FN(k->fns, vkGetImageMemoryRequirements2)(dev, &qi, &req);
+        size = req.memoryRequirements.size;
+    } else {
+        VkMemoryRequirements req;
+        VKF_FN(k->fns, vkGetImageMemoryRequirements)(dev, bi->image, &req);
+        size = req.size;
+    }
+    vkf_mem_gpu_write(k->obj->dev, (uint64_t)(uintptr_t)bi->memory, bi->memoryOffset, size,
+                      (uint64_t)(uintptr_t)bi->image, true);
+}
+
 uint64_t vkh_vkBindImageMemory(rl_ctx *restrict c, uint8_t *mem)
 {
     vkf_call k;
@@ -277,8 +306,12 @@ uint64_t vkh_vkBindImageMemory(rl_ctx *restrict c, uint8_t *mem)
         return vkf_bad_handle(&k, VKG_vkBindImageMemory, c->x[0]);
     VkImage img = (VkImage)(uintptr_t)c->x[1];
     vkf_image *im = image_of(k.obj->dev, c->x[1]);
-    VkResult r = im ? bind_own(&k, dev, img, im)
-                    : VKF_FN(k.fns, vkBindImageMemory)(dev, img, (VkDeviceMemory)(uintptr_t)c->x[2], c->x[3]);
+    VkDeviceMemory memory = (VkDeviceMemory)(uintptr_t)c->x[2];
+    VkResult r = im ? bind_own(&k, dev, img, im) : VKF_FN(k.fns, vkBindImageMemory)(dev, img, memory, c->x[3]);
+    if (!im && r == VK_SUCCESS && k.obj->dev->decoding) {
+        VkBindImageMemoryInfo bi = { .image = img, .memory = memory, .memoryOffset = c->x[3] };
+        note_image_binding(&k, dev, &bi);
+    }
     c->x[0] = (uint32_t)vkf_result(&k, VKG_vkBindImageMemory, r);
     return vkf_end(&k);
 }
@@ -305,8 +338,12 @@ uint64_t vkh_vkBindImageMemory2(rl_ctx *restrict c, uint8_t *mem)
         else
             rest[m++] = bi[i];
     }
-    if (r >= 0 && m)
+    if (r >= 0 && m) {
         r = fn(dev, m, rest);
+        if (r == VK_SUCCESS && k.obj->dev->decoding)
+            for (uint32_t i = 0; i < m; i++)
+                note_image_binding(&k, dev, &rest[i]);
+    }
     c->x[0] = (uint32_t)vkf_result(&k, VKG_vkBindImageMemory2, r);
     return vkf_end(&k);
 }
@@ -355,7 +392,7 @@ static cb_uploads *uploads_of(vkf_dev *d, VkCommandBuffer cb, uint64_t pool)
     if (!u) {
         u = calloc(1, sizeof *u);
         if (!u)
-            rl_finish_exit(RL_EXIT_SOFTWARE);
+            rl_stop("vk", "cannot allocate command buffer upload list");
         u->pool = pool;
         vkf_map_put(d->uploads, (uint64_t)(uintptr_t)cb, u);
     }
@@ -436,8 +473,8 @@ static VkBuffer record_uploads(vkf_call *k, VkCommandBuffer cb, uint64_t buffer,
     vkf_dev *d = k->obj->dev;
     VkDevice dev = (VkDevice)k->obj->parent->host;
     const vkf_decode_format *f = im->f;
-    uint64_t *at = vkf_alloc(k, (n + 1) * sizeof *at), total = 0;
-    VkExtent3D *ext = vkf_alloc(k, (n + 1) * sizeof *ext);
+    uint64_t *at = vkf_alloc(k, ((size_t)n + 1) * sizeof *at), total = 0;
+    VkExtent3D *ext = vkf_alloc(k, ((size_t)n + 1) * sizeof *ext);
     for (uint32_t i = 0; i < n; i++) {
         ext[i] = clip(im, &in[i].imageSubresource, in[i].imageOffset, in[i].imageExtent);
         uint64_t bytes = (uint64_t)ext[i].width * ext[i].height * ext[i].depth * in[i].imageSubresource.layerCount * f->texel_bytes;
@@ -449,6 +486,11 @@ static VkBuffer record_uploads(vkf_call *k, VkCommandBuffer cb, uint64_t buffer,
         return NULL;
     pthread_mutex_lock(&d->decode_lock);
     cb_uploads *u = uploads_of(d, cb, k->obj->pool);
+    if (k->obj->begin_flags & VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT) {
+        u->error = VK_ERROR_FEATURE_NOT_PRESENT;
+        pthread_mutex_unlock(&d->decode_lock);
+        return NULL;
+    }
     VkBuffer buf = NULL;
     uint64_t base = 0;
     uint8_t *p = stage(k, dev, u, total, &buf, &base);
@@ -479,10 +521,12 @@ static VkBuffer record_uploads(vkf_call *k, VkCommandBuffer cb, uint64_t buffer,
         out[*m].imageExtent = ext[i];
         (*m)++;
     }
-    pthread_mutex_unlock(&d->decode_lock);
-    if (!p)
-        rl_log(RL_LOG_ERROR, "vk", "vkCmdCopyBufferToImage: no host staging memory for %llu decoded bytes; the copy is dropped",
+    if (!p) {
+        u->error = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+        rl_log(RL_LOG_ERROR, "vk", "vkCmdCopyBufferToImage: no host staging memory for %llu decoded bytes",
                (unsigned long long)total);
+    }
+    pthread_mutex_unlock(&d->decode_lock);
     return p ? buf : NULL;
 }
 
@@ -514,7 +558,6 @@ static bool depth_uploads(vkf_call *k, VkCommandBuffer cb, uint64_t buffer, uint
     if (nd) {
         if (rl_once(0x4432345550000000ull))
             rl_log(RL_LOG_INFO, "vk", "depth uploads to format %d images are converted to D32 float at submit", (int)guest);
-        __atomic_store_n(&k->obj->dev->decoding, true, __ATOMIC_RELAXED);
         *stg = record_uploads(k, cb, buffer, &tmp, din, nd, dout, dm);
     }
     return true;
@@ -719,15 +762,25 @@ uint64_t vkh_vkCmdCopyImage2(rl_ctx *restrict c, uint8_t *mem)
     return vkf_end(&k);
 }
 
-/** @brief Logs once a depth-aspect read back of an image whose 24-bit depth reaches the host as D32 (its texels go out as D32 float). */
-static void depth_readback(vkf_call *k, uint64_t img, const VkImageSubresourceLayers *s)
+static bool substituted_depth(vkf_call *k, uint64_t img, const VkImageSubresourceLayers *s)
 {
     VkFormat guest;
-    VkExtent3D e;
+    VkExtent3D extent;
     uint32_t mips, layers;
-    if (k->obj->dev->depth24 && (s->aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT) && vkf_depth_image_of(img, &guest, &e, &mips, &layers) &&
-        rl_once(0x4433325244000000ull))
-        rl_log(RL_LOG_WARN, "vk", "a depth read back of a format %d image gives D32 float texels, not the console's 24-bit ones", (int)guest);
+    return k->obj->dev->depth24 && (s->aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT) &&
+           vkf_depth_image_of(img, &guest, &extent, &mips, &layers);
+}
+
+static void unsupported_readback(vkf_call *k, VkCommandBuffer cb, uint64_t img, const char *cmd)
+{
+    vkf_dev *d = k->obj->dev;
+    pthread_mutex_lock(&d->decode_lock);
+    cb_uploads *u = uploads_of(d, cb, k->obj->pool);
+    if (u->error == VK_SUCCESS)
+        u->error = VK_ERROR_FORMAT_NOT_SUPPORTED;
+    pthread_mutex_unlock(&d->decode_lock);
+    rl_log(RL_LOG_WARN, "vk", "%s: image 0x%llx uses a substituted format without a guest-format readback conversion",
+           cmd, (unsigned long long)img);
 }
 
 uint64_t vkh_vkCmdCopyImageToBuffer(rl_ctx *restrict c, uint8_t *mem)
@@ -737,14 +790,16 @@ uint64_t vkh_vkCmdCopyImageToBuffer(rl_ctx *restrict c, uint8_t *mem)
     VkCommandBuffer cb = vkf_first(&k, VKG_KIND_VkCommandBuffer, c->x[0]);
     if (!cb)
         return vkf_bad_handle(&k, VKG_vkCmdCopyImageToBuffer, c->x[0]);
-    vkf_split_out(&k);
-    if (image_of(k.obj->dev, c->x[1])) {
-        drop_once("vkCmdCopyImageToBuffer", 3, "reading an image in a decoded format back would need an encoder");
+    uint64_t img = c->x[1];
+    const VkBufferImageCopy *rg = vkf_ptr(&k, c->x[5]);
+    bool unsupported = image_of(k.obj->dev, img) != NULL;
+    for (uint32_t i = 0; !unsupported && rg && i < (uint32_t)c->x[4]; i++)
+        unsupported = substituted_depth(&k, img, &rg[i].imageSubresource);
+    if (unsupported) {
+        unsupported_readback(&k, cb, img, "vkCmdCopyImageToBuffer");
         return vkf_end(&k);
     }
-    const VkBufferImageCopy *rg = vkf_ptr(&k, c->x[5]);
-    for (uint32_t i = 0; rg && i < (uint32_t)c->x[4]; i++)
-        depth_readback(&k, c->x[1], &rg[i].imageSubresource);
+    vkf_split_out(&k);
     VKF_FN(k.fns, vkCmdCopyImageToBuffer)(cb, (VkImage)(uintptr_t)c->x[1], (VkImageLayout)(uint32_t)c->x[2],
                                           (VkBuffer)(uintptr_t)c->x[3], (uint32_t)c->x[4], vkf_ptr(&k, c->x[5]));
     return vkf_end(&k);
@@ -757,19 +812,22 @@ uint64_t vkh_vkCmdCopyImageToBuffer2(rl_ctx *restrict c, uint8_t *mem)
     VkCommandBuffer cb = vkf_first(&k, VKG_KIND_VkCommandBuffer, c->x[0]);
     if (!cb)
         return vkf_bad_handle(&k, VKG_vkCmdCopyImageToBuffer2, c->x[0]);
-    vkf_split_out(&k);
     PFN_vkCmdCopyImageToBuffer2 fn = VKF_FN(k.fns, vkCmdCopyImageToBuffer2);
     if (!fn)
         return vkf_no_fn(&k, VKG_vkCmdCopyImageToBuffer2);
-    VkCopyImageToBufferInfo2 *info = vkg_ain_VkCopyImageToBufferInfo2(&k, c->x[1], 1);
-    if (info && image_of(k.obj->dev, (uint64_t)(uintptr_t)info->srcImage)) {
-        drop_once("vkCmdCopyImageToBuffer2", 3, "reading an image in a decoded format back would need an encoder");
-        return vkf_end(&k);
-    }
-    for (uint32_t i = 0; info && info->pRegions && i < info->regionCount; i++)
-        depth_readback(&k, (uint64_t)(uintptr_t)info->srcImage, &info->pRegions[i].imageSubresource);
-    if (info)
+    const VkCopyImageToBufferInfo2 *info = vkg_ain_VkCopyImageToBufferInfo2(&k, c->x[1], 1);
+    if (info) {
+        uint64_t img = (uint64_t)(uintptr_t)info->srcImage;
+        bool unsupported = image_of(k.obj->dev, img) != NULL;
+        for (uint32_t i = 0; !unsupported && info->pRegions && i < info->regionCount; i++)
+            unsupported = substituted_depth(&k, img, &info->pRegions[i].imageSubresource);
+        if (unsupported) {
+            unsupported_readback(&k, cb, img, "vkCmdCopyImageToBuffer2");
+            return vkf_end(&k);
+        }
+        vkf_split_out(&k);
         fn(cb, info);
+    }
     return vkf_end(&k);
 }
 
@@ -810,17 +868,27 @@ static uint64_t now_ns(void)
     return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
 }
 
-static void run_upload(vkf_call *k, VkDevice dev, const upload *up)
+static VkResult run_upload(vkf_call *k, VkDevice dev, const upload *up, bool waits, const char *call)
 {
     vkf_dev *d = k->obj->dev;
     const binding *b = vkf_map_get(d->buffers, up->buffer);
+    if (!b || !b->memory || up->offset > b->size || up->src_bytes > b->size - up->offset || up->offset > UINT64_MAX - b->offset) {
+        rl_log(RL_LOG_WARN, "vk", "%s: decoded upload buffer 0x%llx has no valid bound source range",
+               call, (unsigned long long)up->buffer);
+        return VK_ERROR_MEMORY_MAP_FAILED;
+    }
     bool unmap = false, cached = false;
-    const uint8_t *src = b ? vkf_mem_bytes(k, dev, b->memory, b->offset + up->offset, up->src_bytes, &unmap, &cached) : NULL;
-    if (!src) {
-        if (rl_once(0x55504C4F41440000ull | (b ? 1u : 0u)))
-            rl_log(RL_LOG_WARN, "vk", "an upload to an image in a decoded format reads %s; its texels stay unset",
-                   b ? "memory the CPU cannot reach" : "a buffer with no memory bound");
-        return;
+    const uint8_t *src = NULL;
+    VkResult r = b->gpu_writable ? VK_ERROR_FEATURE_NOT_PRESENT
+                               : vkf_mem_upload_bytes(k, dev, b->memory, b->offset + up->offset, up->src_bytes, &src, &unmap, &cached);
+    if (r != VK_SUCCESS) {
+        const char *why = "source bytes cannot be CPU mapped";
+        if (r == VK_ERROR_FEATURE_NOT_PRESENT)
+            why = waits ? "a semaphore wait can order GPU writes to these source bytes; CPU decode precedes the wait"
+                        : "source bytes can be written by the GPU; CPU decode cannot order those writes";
+        rl_log(RL_LOG_WARN, "vk", "%s: decoded upload buffer 0x%llx memory 0x%llx: %s",
+               call, (unsigned long long)up->buffer, (unsigned long long)b->memory, why);
+        return r;
     }
     uint64_t t0 = now_ns();
     if (!cached) {
@@ -839,28 +907,73 @@ static void run_upload(vkf_call *k, VkDevice dev, const upload *up)
     vkf_decode_region(up->f, src, up->row_pitch, up->slice_pitch, up->w, up->h, up->slices, up->dst);
     vkf_decode_note(up->src_bytes, (uint64_t)up->w * up->h * up->slices * up->f->texel_bytes, now_ns() - t0);
     vkf_mem_bytes_done(k, dev, b->memory, unmap);
+    return VK_SUCCESS;
 }
 
-static void run_cb(vkf_call *k, VkDevice dev, VkCommandBuffer cb, unsigned depth)
+typedef struct upload_walk {
+    cb_uploads *local[16];
+    cb_uploads **stack;
+    size_t n, cap;
+} upload_walk;
+
+static bool push_upload(upload_walk *walk, vkf_dev *d, VkCommandBuffer cb)
 {
-    cb_uploads *u = vkf_map_get(k->obj->dev->uploads, (uint64_t)(uintptr_t)cb);
-    if (!u)
-        return;
-    for (uint32_t i = 0; i < u->nups; i++)
-        run_upload(k, dev, &u->ups[i]);
-    for (uint32_t i = 0; depth < 2 && i < u->nsecs; i++)
-        run_cb(k, dev, u->secs[i], depth + 1);
+    cb_uploads *u = vkf_map_get(d->uploads, (uint64_t)(uintptr_t)cb);
+    if (!u || u->last_walk == d->upload_walk || !(u->error || u->nups || u->nsecs))
+        return true;
+    if (walk->n == walk->cap) {
+        if (walk->cap > SIZE_MAX / 2 / sizeof *walk->stack)
+            return false;
+        cb_uploads **storage;
+        if (walk->stack == walk->local) {
+            storage = malloc(2 * sizeof walk->local);
+            if (storage)
+                memcpy(storage, walk->local, sizeof walk->local);
+        } else {
+            storage = realloc(walk->stack, 2 * walk->cap * sizeof *walk->stack);
+        }
+        if (!storage)
+            return false;
+        walk->stack = storage;
+        walk->cap *= 2;
+    }
+    u->last_walk = d->upload_walk;
+    walk->stack[walk->n++] = u;
+    return true;
 }
 
-void vkf_decode_uploads(vkf_call *k, VkDevice dev, const VkCommandBuffer *cbs, uint32_t n)
+VkResult vkf_decode_uploads(vkf_call *k, VkDevice dev, const VkCommandBuffer *cbs, uint32_t n, bool waits, const char *call)
 {
     vkf_dev *d = k->obj->dev;
     if (!d->decoding || !cbs)
-        return;
+        return VK_SUCCESS;
+    upload_walk walk = {0};
+    walk.stack = walk.local;
+    walk.cap = sizeof walk.local / sizeof *walk.local;
+    VkResult r = VK_SUCCESS;
     pthread_mutex_lock(&d->decode_lock);
-    for (uint32_t i = 0; i < n; i++)
-        run_cb(k, dev, cbs[i], 0);
+    if (d->upload_walk == UINT64_MAX)
+        r = VK_ERROR_OUT_OF_HOST_MEMORY;
+    else
+        d->upload_walk++;
+    for (uint32_t i = 0; i < n && r == VK_SUCCESS; i++) {
+        if (!push_upload(&walk, d, cbs[i]))
+            r = VK_ERROR_OUT_OF_HOST_MEMORY;
+        while (walk.n && r == VK_SUCCESS) {
+            const cb_uploads *u = walk.stack[--walk.n];
+            if (u->error)
+                r = u->error;
+            for (uint32_t j = 0; j < u->nups && r == VK_SUCCESS; j++)
+                r = run_upload(k, dev, &u->ups[j], waits, call);
+            for (uint32_t j = 0; j < u->nsecs && r == VK_SUCCESS; j++)
+                if (!push_upload(&walk, d, u->secs[j]))
+                    r = VK_ERROR_OUT_OF_HOST_MEMORY;
+        }
+    }
     pthread_mutex_unlock(&d->decode_lock);
+    if (walk.stack != walk.local)
+        free(walk.stack);
+    return r;
 }
 
 static void free_uploads(const vkf_fns *fns, VkDevice dev, cb_uploads *u, bool all)
@@ -878,6 +991,7 @@ static void free_uploads(const vkf_fns *fns, VkDevice dev, cb_uploads *u, bool a
     u->nchunks = keep;
     u->nups = 0;
     u->nsecs = 0;
+    u->error = VK_SUCCESS;
     if (!all)
         return;
     free(u->chunks);
@@ -932,15 +1046,27 @@ void vkf_pool_reset_hook(vkf_call *k)
     pthread_mutex_unlock(&d->decode_lock);
 }
 
-static void put_binding(vkf_dev *d, uint64_t buffer, uint64_t memory, uint64_t offset)
+void vkf_decode_buffer(vkf_dev *d, uint64_t buffer, uint64_t size, bool gpu_writable)
 {
-    binding *b = malloc(sizeof *b);
+    binding *b = calloc(1, sizeof *b);
     if (!b)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
-    *b = (binding){ memory, offset };
+        rl_stop("vk", "cannot allocate decode buffer binding");
     pthread_mutex_lock(&d->decode_lock);
-    free(vkf_map_get(d->buffers, buffer));
+    *b = (binding){ .size = size, .gpu_writable = gpu_writable };
     vkf_map_put(d->buffers, buffer, b);
+    pthread_mutex_unlock(&d->decode_lock);
+}
+
+static void put_binding(vkf_dev *d, uint64_t buffer, uint64_t memory, uint64_t offset, bool succeeded)
+{
+    pthread_mutex_lock(&d->decode_lock);
+    binding *b = vkf_map_get(d->buffers, buffer);
+    if (b && succeeded) {
+        b->memory = memory;
+        b->offset = offset;
+        if (b->gpu_writable)
+            vkf_mem_gpu_write(d, memory, offset, b->size, buffer, false);
+    }
     pthread_mutex_unlock(&d->decode_lock);
 }
 
@@ -948,7 +1074,7 @@ void vkf_buffer_bound(vkf_call *k)
 {
     vkf_dev *d = k->obj->dev;
     if ((d->decoding || d->depth24) && (int32_t)(uint32_t)k->c->x[0] >= 0 && k->c->x[1])
-        put_binding(d, k->c->x[1], k->c->x[2], k->c->x[3]);
+        put_binding(d, k->c->x[1], k->c->x[2], k->c->x[3], true);
 }
 
 void vkf_buffers_bound(vkf_call *k)
@@ -956,12 +1082,12 @@ void vkf_buffers_bound(vkf_call *k)
     vkf_dev *d = k->obj->dev;
     uint32_t n = (uint32_t)k->c->x[1];
     uint64_t g = k->c->x[2];
-    if (!(d->decoding || d->depth24) || (int32_t)(uint32_t)k->c->x[0] < 0 || !g)
+    if (!d->decoding || !g)
         return;
     for (uint32_t i = 0; i < n; i++) {
         uint64_t e = g + i * (uint64_t)sizeof(VkBindBufferMemoryInfo);
         put_binding(d, vkf_g64(k, e + offsetof(VkBindBufferMemoryInfo, buffer)), vkf_g64(k, e + offsetof(VkBindBufferMemoryInfo, memory)),
-                    vkf_g64(k, e + offsetof(VkBindBufferMemoryInfo, memoryOffset)));
+                    vkf_g64(k, e + offsetof(VkBindBufferMemoryInfo, memoryOffset)), (int32_t)(uint32_t)k->c->x[0] >= 0);
     }
 }
 
@@ -971,7 +1097,10 @@ void vkf_buffer_destroyed(vkf_call *k)
     if (!(d->decoding || d->depth24) || !k->c->x[1])
         return;
     pthread_mutex_lock(&d->decode_lock);
-    free(vkf_map_get(d->buffers, k->c->x[1]));
+    binding *b = vkf_map_get(d->buffers, k->c->x[1]);
+    if (b && b->gpu_writable)
+        vkf_mem_forget_writer(d, k->c->x[1], false);
+    free(b);
     vkf_map_put(d->buffers, k->c->x[1], NULL);
     pthread_mutex_unlock(&d->decode_lock);
 }

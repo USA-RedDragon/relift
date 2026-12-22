@@ -89,6 +89,10 @@ typedef struct nvn_sched_ops {
  * place) into *items and *n. Returns 0, or the handle that names no command set in *bad.
  */
 int nvn_sched_flatten(const nvn_cmdset *s, nvn_sched_item **items, uint32_t *n, uint64_t *bad);
+int nvn_sched_select(const nvn_cmdset *s, nvn_sched_item **items, uint32_t *n, uint64_t *bad,
+                     bool (*keep)(const nvn_cmd *));
+int nvn_sched_extend(const nvn_cmdset *s, nvn_sched_item **items, uint32_t *n, uint32_t *cap,
+                     uint64_t *bad, uint32_t *budget);
 
 /** @brief Whether s holds an unfinished run of queue. */
 bool nvn_sched_queue_busy(const nvn_sched *s, uint64_t queue);

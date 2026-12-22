@@ -126,21 +126,13 @@ pub fn is_command(bytes: &[u8]) -> Result<bool, String> {
         .any(|e| e.kind == ExportKind::Func && e.name == "_start"))
 }
 
-fn quote(name: &str) -> String {
-    let mut o = String::from("\"");
-    for b in name.bytes() {
-        match b {
-            b'"' => o.push_str("\\\""),
-            b'\\' => o.push_str("\\\\"),
-            0x20..=0x7E => o.push(char::from(b)),
-            _ => {
-                let _ = write!(o, "\\{b:03o}");
-            }
-        }
-    }
-    o.push('"');
-    o
+#[cfg(test)]
+#[test]
+fn c_literal_preserves_combining_mark_and_trigraph() {
+    assert_eq!(quote("e\u{301}??/9"), r#""e\314\201\077\077/9""#);
 }
+
+use relift_guest::c_string as quote;
 
 /// The C file of the gates. `module` is the lifted module's C symbol.
 #[must_use]

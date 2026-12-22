@@ -19,7 +19,7 @@ TEST(nvn_a_replay_reads_its_take_and_not_later_writes)
     static uint8_t mem[16 * 65536];
     nvn_test_guest_memory(mem, sizeof mem);
     const uint64_t pg = hos.vm.host_page;
-    if (pg * 8 > sizeof mem)
+    if (!T_PREREQUISITE("host pages fit the capture fixture", pg <= sizeof mem / 8))
         return;
     nvn_capture_written_hook(test_dirty);
     dirty_lo = dirty_hi = 0;
@@ -72,7 +72,7 @@ TEST(nvn_a_replay_view_is_live_until_the_guest_writes_after_its_take)
     static uint8_t mem[16 * 65536];
     nvn_test_guest_memory(mem, sizeof mem);
     const uint64_t pg = hos.vm.host_page;
-    if (pg * 4 > sizeof mem)
+    if (!T_PREREQUISITE("host pages fit the capture fixture", pg <= sizeof mem / 4))
         return;
     nvn_capture_force(1);
     nvn_capture_written_hook(test_dirty);

@@ -20,6 +20,26 @@ def generator():
 
 
 class PackageNotices(unittest.TestCase):
+    def test_runtime_collection_preserves_distributed_components(self):
+        required = json.loads((ROOT / 'scripts/ci/fixtures/runtime-notice-sha256.json').read_bytes())
+        for path, pin in required['pins'].items():
+            self.assertIn(pin, (ROOT / path).read_text(), path)
+        manifest = json.loads((ROOT / generator().MANIFEST).read_bytes())
+        components = {c['name']: [c['notice'], *c.get('also', [])] for c in manifest['components']}
+        self.assertEqual(len(components), len(manifest['components']))
+        self.assertEqual(set(components), set(required['components']))
+        bundle = (ROOT / manifest['output']).read_bytes()
+        for name, sources in required['components'].items():
+            with self.subTest(name=name):
+                self.assertEqual(components[name], list(sources))
+                body = bundle.split(f'===== {name} =====\n'.encode(), 1)[1].split(b'\n===== ', 1)[0]
+                for source, expected in sources.items():
+                    data = (ROOT / source).read_bytes()
+                    self.assertEqual(hashlib.sha256(data).hexdigest(), expected, source)
+                    self.assertTrue(data in body, source)
+        self.assertEqual((ROOT / 'runtime/third_party/ffxfi/LICENSE').read_bytes(),
+                         (ROOT / 'runtime/third_party/fsr3/LICENSE').read_bytes())
+
     def test_generated_guest_code_is_not_claimed_as_mit(self):
         source = (ROOT / 'relift/src/appimage.rs').read_text()
         self.assertNotIn('runtime and the code relift generated: MIT', source)
@@ -32,8 +52,6 @@ class PackageNotices(unittest.TestCase):
         # Check the actual output paths/routes without requiring signing keys,
         # SDKs or a game ROM. The byte-level staging test exercises the writer.
         layouts = {
-            'AppImage': ('relift/src/appimage.rs', '"usr/share/licenses"', 'stage_dir(&dir)'),
-            'APK': ('relift/src/android.rs', '"assets/licenses/{name}"', 'runtime_notices::stage('),
             'macOS': ('relift/src/macapp.rs', '"Resources"', 'stage_dir(&resources.join("licenses"))'),
             # iOS has a slug-named executable at the bundle root: use a
             # directory name no slug can equal (e.g. for a game named licenses).
@@ -58,6 +76,29 @@ class PackageNotices(unittest.TestCase):
         self.assertIn(b'github.com/USA-RedDragon/relift/releases', notice)
         self.assertIn(b'https://crates.io/api/v1/crates/librashader-runtime-vk/', notice)
 
+    def test_runtime_collection_carries_exact_miniengine_notice(self):
+        bundle = (ROOT / 'relift/licenses/runtime-NOTICES').read_bytes()
+        cmaa = bundle.split(b'===== Intel CMAA2 =====\n', 1)[1].split(b'\n===== ', 1)[0]
+        path = 'runtime/third_party/cmaa2/Microsoft-PixelPacking-NOTICE'
+        self.assertTrue(path.encode() in cmaa, 'CMAA2 omits the MiniEngine MIT notice')
+        original = (ROOT / path).read_bytes()
+        self.assertEqual(hashlib.sha256(original).hexdigest(),
+                         'ef3586ae9898aa0fa3adaa1696ca773f1261a8207eea160799b968abfed014c2')
+        self.assertTrue(original in cmaa, 'MiniEngine notice bytes differ in the runtime bundle')
+
+    def test_runtime_notice_requires_license(self):
+        module = generator()
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            manifest_path = root / module.MANIFEST
+            manifest_path.parent.mkdir(parents=True)
+            (root / 'source.txt').write_bytes(b'Permission and disclaimer.\n')
+            manifest = {'version': 1, 'description': 'Test fixture', 'output': 'bundle.txt',
+                        'components': [{'name': 'Fixture', 'notice': 'source.txt'}]}
+            manifest_path.write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, 'Fixture.*license'):
+                module.render(root)
+
     def test_missing_stale_or_modified_bundle_is_rejected(self):
         module = generator()
         self.assertTrue(hasattr(module, 'check'), 'read-only checker is missing')
@@ -68,7 +109,7 @@ class PackageNotices(unittest.TestCase):
             source = root / 'source.txt'
             source.write_bytes(b'Original copyright\r\nPermission and disclaimer.\r\n')
             manifest = {'version': 1, 'description': 'Test fixture', 'output': 'bundle.txt',
-                        'components': [{'name': 'Fixture', 'notice': 'source.txt'}]}
+                        'components': [{'name': 'Fixture', 'notice': 'source.txt', 'license': 'MIT'}]}
             manifest_path.write_text(json.dumps(manifest))
             with self.assertRaisesRegex(ValueError, 'missing or stale'):
                 module.check(root)

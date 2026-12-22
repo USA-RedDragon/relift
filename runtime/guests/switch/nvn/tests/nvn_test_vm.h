@@ -11,6 +11,7 @@ static inline void nvn_test_guest_memory(uint8_t *mem, size_t size)
 {
     if (!hos.vm.host_page)
         hos.vm.host_page = 4096;
+    rl_set_mem_base(mem);
     hos.vm.base = mem;
     hos.vm.size = size;
 }

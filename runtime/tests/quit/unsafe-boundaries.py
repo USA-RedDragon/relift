@@ -12,10 +12,17 @@ flags = ["clang", "-std=c11", "-D_GNU_SOURCE", "-DRL_BUILDING_RUNTIME", "-DRL_ST
 
 def run(root, name, sources, *args):
     exe = root / name
-    subprocess.run(flags + sources + ["core/finish.c", "core/window.c", "core/prefetch.c", "-lm", "-pthread", "-o", exe],
+    subprocess.run(flags + sources + ["-DRL_DEV_RUN", "core/report.c", "core/crash.c", "core/finish.c", "core/window.c", "core/prefetch.c", "-lm", "-pthread", "-o", exe],
                    cwd=runtime, check=True, timeout=30)
-    return subprocess.run([exe, *args], cwd=root, timeout=2, capture_output=True,
-                          env={**os.environ, "LC_ALL": "C", "RELIFT_INPUT_SCRIPT": ""})
+    reports = root / (args[0] if args else 'signal')
+    reports.mkdir()
+    result = subprocess.run([exe, *args], cwd=root, timeout=2, capture_output=True,
+                            env={**os.environ, "LC_ALL": "C", "RELIFT_INPUT_SCRIPT": "", "RELIFT_REPORT_DIR": str(reports)})
+    files = list(reports.glob('relift-stop-*.txt'))
+    assert len(files) == 1, (result, files)
+    expected = 'kind: emergency\nsummary: execve failed' if args else 'kind: signal stop\nsummary: relift: GameCube'
+    assert expected in files[0].read_text(), files[0].read_text()
+    return result
 
 
 with tempfile.TemporaryDirectory() as directory:

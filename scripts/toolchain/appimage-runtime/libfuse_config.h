@@ -1,0 +1,1 @@
+/* Static libfuse on musl intentionally uses unversioned ELF symbols. */

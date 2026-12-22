@@ -311,14 +311,9 @@ TEST(nvn_trace_ring_keeps_the_last_presents_lines_until_asked)
     CHECK_EQ(nftw(dir, remove_one, 16, FTW_DEPTH | FTW_PHYS), 0);
 }
 
-/**
- * The child of nvn_a_pool_without_a_host_device_is_mapped_at_its_guest_address: run with no Vulkan driver, so the pool
- * takes the fallback, it checks that the pool's bytes are mapped at its guest address and stop being so when it is
- * finalized. Without RL_NODEV_CHILD it is a test that passes.
- */
 TEST(nvn_pool_without_a_device_child)
 {
-    if (!getenv("RL_NODEV_CHILD"))
+    if (!T_PREREQUISITE("RL_NODEV_CHILD is set", getenv("RL_NODEV_CHILD") != NULL))
         return;
     rl_ctx *c = t_boot(NULL);
     uint64_t heap = t_heap(c, 0x200000), memory = heap + 0x10000;
@@ -329,6 +324,15 @@ TEST(nvn_pool_without_a_device_child)
     CHECK(!nvn_gpu_mapped(memory + 0x10000, 1));
     CHECK(!nvn_gpu_mapped(memory + 0xfff0, 0x20));
     CHECK_EQ(nvn_gpu_guest(memory + 0x40), memory + 0x40);
+    uint64_t reads = nvn_gpu_mapped_reads();
+    CHECK(nvn_gpu_mapped(memory + 0x100, 0xff00));
+    CHECK(nvn_gpu_mapped(memory + 0xffff, 0));
+    CHECK_EQ(nvn_gpu_mapped_reads(), reads);
+    CHECK(!nvn_gpu_mapped(memory + 0x10000, 0));
+    CHECK(!nvn_gpu_mapped(memory + 0xfff0, 0x20));
+    CHECK(!nvn_gpu_mapped(memory + 1, UINT64_MAX));
+    CHECK(!nvn_gpu_mapped(memory - 1, 1));
+    CHECK(nvn_gpu_mapped_reads() > reads);
     c->x[0] = heap;
     nvnh_nvnMemoryPoolFinalize(c, t_mem());
     CHECK(!nvn_gpu_mapped(memory, 32));
@@ -364,14 +368,11 @@ TEST(nvn_a_pool_without_a_host_device_is_mapped_at_its_guest_address)
  * @brief A texture registered as a texture but bound as a storage image by a dispatch is traced as an image: the
  * trace never reuses its cached "pre" dump for "post", so what the dispatch wrote shows as different bytes.
  */
-TEST(nvn_trace_dumps_a_storage_image_bound_from_a_texture_descriptor_again_after)
+static void trace_written_storage_image(bool count_nonfinite)
 {
     rl_ctx *c = t_boot(NULL);
-    if (!nvn_vk_ready()) {
-        printf("  skipped: no host Vulkan device\n");
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+    if (!T_NEED_NVN_READY())
         return;
-    }
     CHECK(nvn_texset());
     uint64_t heap = t_heap(c, 0x1000000);
     uint64_t hp = hos.vm.host_page;
@@ -382,8 +383,12 @@ TEST(nvn_trace_dumps_a_storage_image_bound_from_a_texture_descriptor_again_after
     memset(&st, 0, sizeof st);
     nvn_gfx_init(&st);
     replay r = { .c = c, .mem = m, .st = &st };
-    nvn_tex_desc d = { .target = 1, .format = 37, .width = 8, .height = 8, .depth = 1, .levels = 1, .flags = 1u << 4,
-                       .stride = 64, .swizzle = { 2, 3, 4, 5 }, .pool = pool, .offset = 0 };
+    nvn_tex_desc d = { .target = 1, .format = count_nonfinite ? 10 : 37, .width = 8, .height = 8, .depth = 1,
+                       .levels = 1, .flags = 1u << 4, .stride = 64, .swizzle = { 2, 3, 4, 5 }, .pool = pool };
+    if (count_nonfinite) {
+        rl_st32(m, at, 0x7fc00001);
+        rl_st32(m, at + 64 + 4, 0xff800000);
+    }
     CHECK(nvn_tex_layout(&d));
     uint64_t tex = heap + 0x800000;
     CHECK(nvn_texture_record(tex, &d, NULL));
@@ -392,12 +397,11 @@ TEST(nvn_trace_dumps_a_storage_image_bound_from_a_texture_descriptor_again_after
     c->x[3] = 0;
     nvnh_nvnTexturePoolRegisterTexture(c, m);
     char dir[PATH_MAX];
-    const char *base = getenv("TMPDIR");
-    snprintf(dir, sizeof dir, "%s/relift-trace-XXXXXX", base && *base ? base : "/tmp");
-    CHECK(mkdtemp(dir) != NULL);
+    CHECK(t_mkdtemp(dir, sizeof dir, "relift-trace-XXXXXX"));
     char spec[PATH_MAX + 16];
     snprintf(spec, sizeof spec, "%s:0", dir);
-    setenv("RELIFT_NVN_TRACE", spec, 1);
+    CHECK_EQ(setenv("RELIFT_NVN_TRACE", spec, 1), 0);
+    CHECK_EQ(setenv("RELIFT_NVN_TRACE_IMAGES", count_nonfinite ? "nonfinite" : "", 1), 0);
     nvn_trace_present(NULL);
     CHECK(nvn_trace_active);
     nvn_trace_begin(&r, "dispatch");
@@ -405,7 +409,9 @@ TEST(nvn_trace_dumps_a_storage_image_bound_from_a_texture_descriptor_again_after
     CHECK_EQ(nvn_texset_image(&r, 7, &slot, &kind, &dim), RL_OK);
     vimg *v = nvn_vk_image(&r, tex);
     CHECK(v != NULL);
-    if (v) {
+    if (v && count_nonfinite)
+        CHECK_EQ(v->format, VK_FORMAT_R32_SFLOAT);
+    if (v && !count_nonfinite) {
         /* What a dispatch's storage store does: the device image changes. */
         nvn_vk_begin(&r);
         nvn_vk_barrier(g.cb);
@@ -418,6 +424,11 @@ TEST(nvn_trace_dumps_a_storage_image_bound_from_a_texture_descriptor_again_after
     nvn_trace_cmd tc = { .groups = { 1, 1, 1 } };
     tc.keys[NVN_STAGE_COMPUTE] = "feedc0de";
     nvn_trace_end(&r, &tc);
+    if (count_nonfinite) {
+        nvn_trace_begin(&r, "dispatch");
+        CHECK_EQ(nvn_texset_image(&r, 7, &slot, &kind, &dim), RL_OK);
+        nvn_trace_end(&r, &tc);
+    }
     nvn_trace_present(NULL);
     char path[PATH_MAX + 64];
     snprintf(path, sizeof path, "%s/frame-0/trace.jsonl", dir);
@@ -425,15 +436,56 @@ TEST(nvn_trace_dumps_a_storage_image_bound_from_a_texture_descriptor_again_after
     char *line = slurp(path, &n);
     CHECK(line != NULL);
     if (line) {
+        char *second = strchr(line, '\n');
+        if (second)
+            *second++ = 0;
         CHECK(strstr(line, "\"image\":1") != NULL);
         const char *t = strstr(line, "\"textures\"");
         char pre[64], post[64];
-        CHECK(t != NULL && field(t, "pre", pre, sizeof pre) != NULL && field(t, "post", post, sizeof post) != NULL);
-        CHECK(strcmp(pre, post) != 0);
+        if (count_nonfinite) {
+            CHECK(t != NULL && strstr(t, "\"nonfinite\":2") != NULL);
+            CHECK(t != NULL && field(t, "pre", pre, sizeof pre) == NULL);
+            CHECK(t != NULL && field(t, "post", post, sizeof post) != NULL);
+            CHECK(second != NULL && strstr(second, "\"nonfinite\":2") != NULL);
+            CHECK(second != NULL && field(second, "post", post, sizeof post) == NULL);
+        } else {
+            CHECK(t != NULL && strstr(t, "\"nonfinite\"") == NULL);
+            CHECK(t != NULL && field(t, "pre", pre, sizeof pre) != NULL && field(t, "post", post, sizeof post) != NULL);
+            CHECK(strcmp(pre, post) != 0);
+        }
         free(line);
     }
     CHECK_EQ(nftw(dir, remove_one, 16, FTW_DEPTH | FTW_PHYS), 0);
+    unsetenv("RELIFT_NVN_TRACE_IMAGES");
     unsetenv("RELIFT_NVN_TRACE");
+}
+
+TEST(nvn_trace_dumps_a_storage_image_bound_from_a_texture_descriptor_again_after)
+{
+    trace_written_storage_image(false);
+}
+
+TEST(nvn_trace_counts_nonfinite_storage_texels_in_the_trace)
+{
+    trace_written_storage_image(true);
+}
+
+TEST(nvn_trace_counts_each_float16_and_packed_texel_only_once)
+{
+    uint16_t h[8] = { 0x8000, 0x7bff, 0, 0x3c00, 0x7c00, 0x7e01, 0xfc00, 0 };
+    CHECK_EQ(nvn_trace_nonfinite(VK_FORMAT_R16G16B16A16_SFLOAT, h, sizeof h), 1);
+    uint32_t packed[3] = { 0, 31u << 6, (31u << 27) | (31u << 17) | (1u << 22) };
+    CHECK_EQ(nvn_trace_nonfinite(VK_FORMAT_B10G11R11_UFLOAT_PACK32, packed, sizeof packed), 2);
+    CHECK_EQ(nvn_trace_nonfinite(VK_FORMAT_R8G8B8A8_UNORM, packed, sizeof packed), UINT64_MAX);
+    CHECK_EQ(nvn_trace_nonfinite(VK_FORMAT_R16_SFLOAT, h, sizeof h), 3);
+}
+
+TEST(nvn_trace_counts_float32_texels_not_components)
+{
+    const uint32_t pixels[] = { 0x3f800000u, 0x7f800000u, 0x7fc00001u, 0xff800000u, 0x7f7fffffu, 0x80000000u };
+    CHECK_EQ(nvn_trace_nonfinite(VK_FORMAT_R32_SFLOAT, pixels, sizeof pixels), 3);
+    CHECK_EQ(nvn_trace_nonfinite(VK_FORMAT_R32G32_SFLOAT, pixels, sizeof pixels), 2);
+    CHECK_EQ(nvn_trace_nonfinite(VK_FORMAT_R32G32_SFLOAT, pixels, 3 * sizeof pixels[0]), 1);
 }
 
 /**
@@ -444,11 +496,8 @@ TEST(nvn_trace_dumps_a_storage_image_bound_from_a_texture_descriptor_again_after
 TEST(nvn_trace_texture_entry_carries_its_sampler_state)
 {
     rl_ctx *c = t_boot(NULL);
-    if (!nvn_vk_ready()) {
-        printf("  skipped: no host Vulkan device\n");
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+    if (!T_NEED_NVN_READY())
         return;
-    }
     CHECK(nvn_texset());
     uint64_t heap = t_heap(c, 0x1000000);
     uint64_t hp = hos.vm.host_page;

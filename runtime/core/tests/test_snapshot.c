@@ -10,6 +10,7 @@
 #include "gdbstub.h"
 #include "snapshot.h"
 
+#include <relift/ports.h>
 #include <relift/settings.h>
 
 #include <dirent.h>
@@ -171,6 +172,35 @@ TEST(snapshot_request_writes_every_listed_file_after_the_window)
         tail |= strstr(line, "a line the log tail must hold") != NULL;
     fclose(f);
     CHECK(tail);
+    teardown();
+}
+
+TEST(snapshot_redacts_text_entry_values)
+{
+    setup();
+    CHECK(g_root[0]);
+    CHECK(rl_ports_set_script("1:set:text_entry.text=private-scripted-answer"));
+    rl_ports_script_frame(1);
+    CHECK(!strcmp(rl_setting_str("text_entry.text"), "private-scripted-answer"));
+    CHECK_EQ(rl_settings_set("text_entry.default", "private-default-answer"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("debug.snapshot", "1"), RL_SETTING_OK);
+    rl_snapshot_request();
+    rl_snapshot_present();
+    rl_snapshot_present();
+    char path[1400], line[1024];
+    snprintf(path, sizeof path, "%s/settings.txt", rl_snapshot_last_dir());
+    FILE *f = fopen(path, "r");
+    CHECK(f);
+    bool text = false, def = false;
+    while (fgets(line, sizeof line, f)) {
+        CHECK(!strstr(line, "private-scripted-answer"));
+        CHECK(!strstr(line, "private-default-answer"));
+        if (strstr(line, "text_entry.text = <redacted> (set)")) text = true;
+        if (strstr(line, "text_entry.default = <redacted> (set)")) def = true;
+    }
+    fclose(f);
+    CHECK(text);
+    CHECK(def);
     teardown();
 }
 

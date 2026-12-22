@@ -3,6 +3,7 @@
  */
 #include "xess.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 _Static_assert(sizeof(xe_image) == 48 && sizeof(xe_frame) == 360 && sizeof(xe_init) == 64, "XeSS Vulkan ABI");
@@ -58,39 +59,86 @@ typedef struct xe_feature {
     struct xe_feature *next;
 } xe_feature;
 
-static bool combine_features(void **head, const void *existing, char *why, size_t size)
+typedef struct xe_field { uint32_t type, core, first, count; } xe_field;
+static const xe_field fields[] = {
+    { 1000059000, 0, 0, 55 }, { 49, 0, 0, 12 }, { 51, 0, 0, 47 }, { 53, 0, 0, 15 },
+    { 1000083000, 49, 0, 4 },
+    { 1000177000, 51, 2, 3 },
+    { 1000082000, 51, 7, 2 },
+    { 1000225002, 53, 7, 2 },
+    { 1000314007, 53, 9, 1 },
+    { 1000280000, 53, 13, 1 },
+    { 1000351000, 0, 0, 1 },
+    { 1000506000, 0, 0, 2 },
+    { 1000248000, 0, 0, 1 }, { 1000294001, 0, 0, 1 },
+    { 1000302001, 0, 0, 1 }, { 1000476000, 0, 0, 1 },
+};
+
+static const xe_field *field(uint32_t type)
 {
-    /* sType, equivalent Vulkan core structure, first VkBool32 in it, number of VkBool32s. */
-    static const struct { uint32_t type, core, first, count; } fields[] = {
-        { 1000059000, 0, 0, 55 }, { 49, 0, 0, 12 }, { 51, 0, 0, 47 }, { 53, 0, 0, 15 },
-        { 1000083000, 49, 0, 4 }, /* 16-bit storage */
-        { 1000177000, 51, 2, 3 }, /* 8-bit storage */
-        { 1000082000, 51, 7, 2 }, /* float16/int8 */
-        { 1000225002, 53, 7, 2 }, /* subgroup size control */
-        { 1000314007, 53, 9, 1 }, /* synchronization2 */
-        { 1000280000, 53, 13, 1 }, /* integer dot product */
-        { 1000351000, 0, 0, 1 }, /* mutable descriptor type */
-        { 1000506000, 0, 0, 2 }, /* cooperative matrix */
-    };
-    xe_feature *first = NULL, **tail = &first;
-    for (xe_feature *node = *head; node; node = node->next) {
-        size_t i = 0;
-        while (i < sizeof fields / sizeof fields[0] && fields[i].type != node->type)
-            i++;
-        if (i == sizeof fields / sizeof fields[0]) {
-            snprintf(why, size, "unknown XeSS device feature structure %u", node->type);
+    for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++)
+        if (fields[i].type == type)
+            return &fields[i];
+    return NULL;
+}
+
+typedef struct xe_owned {
+    struct xe_owned *previous;
+    xe_feature header;
+    uint32_t flags[];
+} xe_owned;
+
+void rl_xess_discard(xe_candidate *candidate)
+{
+    while (candidate->nodes) {
+        xe_owned *node = candidate->nodes;
+        candidate->nodes = node->previous;
+        free(node);
+    }
+    free(candidate->extensions);
+    candidate->extensions = NULL;
+}
+
+static bool copy_features(xe_candidate *candidate, const xe_feature *src, void **out, char *why, size_t size)
+{
+    xe_feature *head = NULL, **tail = &head;
+    for (; src; src = src->next) {
+        const xe_field *f = field(src->type);
+        if (!f) {
+            snprintf(why, size, "unknown XeSS device feature structure %u", src->type);
             return false;
         }
+        xe_owned *node = malloc(sizeof *node + f->count * sizeof(uint32_t));
+        if (!node) {
+            snprintf(why, size, "cannot allocate XeSS features");
+            return false;
+        }
+        node->previous = candidate->nodes;
+        candidate->nodes = node;
+        node->header = (xe_feature){ src->type, NULL };
+        memcpy(node->flags, src + 1, f->count * sizeof(uint32_t));
+        *tail = &node->header;
+        tail = &node->header.next;
+    }
+    *out = head;
+    return true;
+}
+
+static bool combine_features(void **head, const void *existing, char *why, size_t size)
+{
+    xe_feature *first = NULL, **tail = &first;
+    for (xe_feature *node = *head; node; node = node->next) {
+        const xe_field *f = field(node->type);
         const xe_feature *old = existing;
-        while (old && old->type != node->type && old->type != fields[i].core)
+        while (old && old->type != node->type && old->type != f->core)
             old = old->next;
         if (!old) {
             *tail = node;
             tail = &node->next;
             continue;
         }
-        uint32_t offset = old->type == node->type ? 0 : fields[i].first;
-        for (uint32_t j = 0; j < fields[i].count; j++) {
+        uint32_t offset = old->type == node->type ? 0 : f->first;
+        for (uint32_t j = 0; j < f->count; j++) {
             uint32_t wanted, enabled;
             memcpy(&wanted, (const char *)(node + 1) + j * 4, 4);
             memcpy(&enabled, (const char *)(old + 1) + (offset + j) * 4, 4);
@@ -105,7 +153,7 @@ static bool combine_features(void **head, const void *existing, char *why, size_
     return true;
 }
 
-bool rl_xess_device(const xe_requirements *req, rl_vkdev_build *b, char *why, size_t size)
+bool rl_xess_device(const xe_requirements *req, rl_vkdev_build *b, xe_candidate *candidate, char *why, size_t size)
 {
     const char *const *names = NULL;
     uint32_t n = 0;
@@ -115,24 +163,42 @@ bool rl_xess_device(const xe_requirements *req, rl_vkdev_build *b, char *why, si
         return false;
     }
     uint32_t count = b->nexts;
-    if (!merge(b->exts, &count, b->max_exts, names, n, why, size))
+    candidate->extensions = calloc(b->max_exts, sizeof *candidate->extensions);
+    if (!candidate->extensions) {
+        snprintf(why, size, "cannot allocate XeSS extensions");
         return false;
-    /* Let XeSS patch the actual writable chain, not a second set of duplicate Vulkan feature structs. */
-    void *features = (void *)(uintptr_t)b->pnext;
+    }
+    if (count)
+        memcpy(candidate->extensions, b->exts, count * sizeof *b->exts);
+    if (!merge(candidate->extensions, &count, b->max_exts, names, n, why, size))
+        goto fail;
+
+    bool independent = false;
+    for (const xe_feature *node = b->pnext; node; node = node->next)
+        independent |= !field(node->type);
+    void *features = NULL;
+    if (!independent && !copy_features(candidate, b->pnext, &features, why, size))
+        goto fail;
     rc = req->features(b->instance, b->phys, &features);
-    if (rc == -4 && b->pnext) { /* INVALID_ARGUMENT: try the SDK's independent-chain form. */
+    if (rc == -4 && b->pnext && !independent) {
+        independent = true;
         features = NULL;
         rc = req->features(b->instance, b->phys, &features);
-        if (rc >= 0 && !combine_features(&features, b->pnext, why, size))
-            return false;
     }
     if (rc < 0) {
         snprintf(why, size, "xessVKGetRequiredDeviceFeatures failed (%d)", rc);
-        return false;
+        goto fail;
     }
+    if (!copy_features(candidate, features, &features, why, size) ||
+        (independent && !combine_features(&features, b->pnext, why, size)))
+        goto fail;
+    b->exts = candidate->extensions;
     b->nexts = count;
     b->pnext = features;
     return true;
+fail:
+    rl_xess_discard(candidate);
+    return false;
 }
 
 xe_api rl_xess_api(void)

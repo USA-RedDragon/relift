@@ -7,6 +7,17 @@
 
 #include <relift/camfind.h>
 
+TEST(camfind_sparse_scores_every_seventh_position_in_row_order)
+{
+    float a[RL_CAMFIND_W * RL_CAMFIND_H], b[RL_CAMFIND_W * RL_CAMFIND_H];
+    for (uint32_t i = 0; i < RL_CAMFIND_W * RL_CAMFIND_H; ++i) {
+        a[i] = i % 7 ? 0.25f : 0.5f;
+        b[i] = 0.5f;
+    }
+    CHECK_EQ(rl_camfind_score_sparse(NULL, NULL, 0, a, b, 0.0f), 1.0);
+    CHECK(rl_camfind_score(NULL, NULL, 0, a, b, 0.0f) < 0.15);
+}
+
 #include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -162,6 +173,8 @@ TEST(camfind_holds_a_small_move_over_a_steep_surface)
     printf("    camfind steep surface, camera moved 0.03: view-projection %.3f, still camera %.3f\n", right, still);
     CHECK(right > 0.95);
     CHECK(1 - right <= 0.5 * (1 - still));
+    CHECK(rl_camfind_score_sparse(vp1, vp0, f, d1, d0, 2e-5f) >
+          rl_camfind_score_sparse(NULL, NULL, f, d1, d0, 2e-5f));
 }
 TEST(camfind_takes_a_view_projection_far_from_the_origin)
 {

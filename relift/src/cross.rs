@@ -116,10 +116,13 @@ impl Build {
     }
 
     /// The compiler command.
-    #[must_use]
-    pub fn cc(&self) -> Vec<String> {
+    ///
+    /// # Errors
+    ///
+    /// The compiler path is not valid UTF-8.
+    pub fn cc(&self) -> Result<Vec<String>, BoxError> {
         match self {
-            Self::Android(a) => vec![a.ndk.clang.display().to_string()],
+            Self::Android(a) => Ok(vec![relift_build::compiler_path(&a.ndk.clang)?]),
             Self::Ios(i) => i.cc(),
         }
     }
@@ -164,7 +167,7 @@ impl Build {
                 if mac && i.deps.sdl3_lib.as_os_str().is_empty() && !with_vk {
                     return Ok(Extras::default());
                 }
-                let mut e = crate::runtime_link::ios_extras(rt, &i.deps, with_vk)?;
+                let mut e = crate::runtime_link::ios_extras(rt, &i.deps, i.target, with_vk)?;
                 if mac {
                     e.host
                         .retain(|p| !p.ends_with("ios_sdl3.c") && !p.ends_with("data_sdl3.c"));

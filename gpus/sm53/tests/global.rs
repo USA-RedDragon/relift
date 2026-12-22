@@ -72,6 +72,207 @@ fn ops(words: &[u32]) -> Vec<u32> {
     v
 }
 
+#[test]
+fn generic_memory_uses_three_distinct_spaces() {
+    let mut b = CODE_MAGIC.to_le_bytes().to_vec();
+    b.resize(CODE_HEADER_LEN, 0);
+    let access = |op, d| {
+        word(
+            op,
+            Src::None,
+            &[
+                ("SrcPred", 7),
+                ("Dest", d),
+                ("SrcA", 2),
+                ("E", 1),
+                ("LsSize", 4),
+                ("Imm32", 0xffff_fffc),
+            ],
+        )
+    };
+    for w in [0, access(Op::Ld, 4), access(Op::St, 4), EXIT] {
+        b.extend(w.to_le_bytes());
+    }
+    let p = Program::parse(&b).expect("compute");
+    let l = relift_gpu_sm53::lower::program(&p).expect("generic lowering");
+    assert_eq!(
+        l.code[0].as_ref().unwrap().to_string(),
+        "LD.MAXWELL.E R4, [R2.64-0x4]"
+    );
+    assert_eq!(
+        l.code[1].as_ref().unwrap().to_string(),
+        "ST.MAXWELL.E [R2.64-0x4], R4"
+    );
+    let s = translated(&p);
+    assert!(s.interface.host.inexact.is_empty());
+    let ops = ops(&s.spirv);
+    assert!(ops.contains(&CONVERT_U_TO_PTR));
+    assert!(ops.iter().filter(|&&o| o == 250).count() >= 4);
+    for tag in [0xff00_0000, 0xfe00_0000] {
+        assert!(s.spirv.contains(&tag));
+    }
+}
+
+#[test]
+fn data_cache_invalidate_uses_coherent_accesses() {
+    let mut b = CODE_MAGIC.to_le_bytes().to_vec();
+    b.resize(CODE_HEADER_LEN, 0);
+    let iv = word(
+        Op::Cctl,
+        Src::None,
+        &[("SrcA", 255), ("Cache", 0), ("CctlOp", 6), ("E", 1)],
+    );
+    for w in [0, iv, ldg(4, 2, 4), stg(4, 2, 4), 0, EXIT, NOP, NOP] {
+        b.extend(w.to_le_bytes());
+    }
+    let p = Program::parse(&b).expect("compute");
+    let s = translated(&p);
+    let ops = ops(&s.spirv);
+    assert!(ops.contains(&225));
+    assert!(ops.contains(&227));
+    assert!(ops.contains(&228));
+    assert!(s.interface.host.inexact.is_empty());
+}
+
+#[test]
+fn local_invalidate_prevents_reusing_a_local_load() {
+    let mut b = CODE_MAGIC.to_le_bytes().to_vec();
+    b.resize(CODE_HEADER_LEN, 0);
+    let iv = word(Op::Cctll, Src::None, &[("SrcA", 255), ("CctlOp", 6)]);
+    let access = |op, d| word(op, Src::None, &[("Dest", d), ("SrcA", 255), ("LsSize", 4)]);
+    for w in [
+        0,
+        access(Op::Stl, 3),
+        iv,
+        access(Op::Ldl, 4),
+        0,
+        stg(4, 2, 4),
+        EXIT,
+        NOP,
+    ] {
+        b.extend(w.to_le_bytes());
+    }
+    let s = translated(&Program::parse(&b).expect("compute"));
+    let mut at = 5;
+    let mut volatile = Vec::new();
+    while at < s.spirv.len() {
+        let len = (s.spirv[at] >> 16) as usize;
+        let opcode = s.spirv[at] & 0xffff;
+        if matches!((opcode, len), (61, 5) | (62, 4)) && s.spirv[at + len - 1] == 1 {
+            volatile.push(opcode);
+        }
+        at += len;
+    }
+    assert_eq!(volatile, [62, 61]);
+    assert!(!ops(&s.spirv).contains(&225));
+}
+
+#[test]
+fn unsupported_cache_operations_and_address_predicates_do_not_fall_through() {
+    use relift_gpu_sm53::Inst;
+    use relift_gpu_sm53::lower::{Lowered, lower};
+    for (op, fields) in [
+        (Op::Cctl, &[("SrcA", 2), ("CctlOp", 0)][..]),
+        (Op::Cctl, &[("SrcA", 255), ("CctlOp", 6), ("Cache", 1)]),
+        (Op::Cctll, &[("SrcA", 2), ("CctlOp", 3)]),
+        (Op::Cctlt, &[("CctltOp", 2)]),
+        (Op::Cctlt, &[("CctltOp", 3)]),
+        (Op::Ld, &[("SrcPred", 1), ("LsSize", 4)]),
+        (Op::St, &[("SrcPred", 2), ("LsSize", 4)]),
+    ] {
+        let i = Inst::decode(word(op, Src::None, fields), 8).unwrap();
+        assert_eq!(i.op(), op);
+        assert!(matches!(lower(&i), Lowered::Stop(_)));
+    }
+}
+
+#[test]
+fn texture_invalidation_reloads_the_descriptor_not_just_image_data() {
+    let query = word(
+        Op::Txq,
+        Src::None,
+        &[
+            ("Dest", 4),
+            ("SrcA", 2),
+            ("TidB", 8),
+            ("TexQuery", 1),
+            ("WMask", 3),
+        ],
+    );
+    let reads = |s: &relift_gpu_nv::translate::Shader| {
+        let mut at = 5;
+        let mut images = Vec::new();
+        let mut loads = 0;
+        while at < s.spirv.len() {
+            let w = &s.spirv[at..];
+            match w[0] & 0xffff {
+                25 => images.push(w[1]),
+                61 if images.contains(&w[1]) && w[0] >> 16 == 5 && w[4] == 1 => loads += 1,
+                _ => {}
+            }
+            at += (w[0] >> 16) as usize;
+        }
+        loads
+    };
+    let control = translated(&program(5, &[query, NOP, query]));
+    assert_eq!(reads(&control), 0);
+    let register = ENCODINGS
+        .iter()
+        .find(|e| e.op == Op::Cctlt && e.form.field("SrcC").is_some())
+        .unwrap()
+        .bits;
+    for iv in [
+        word(Op::Cctlt, Src::None, &[("CctltOp", 0)]),
+        word(Op::Cctlt, Src::None, &[("CctltOp", 1), ("TsIdx13", 0)]),
+        register | (2 << 39) | (7 << 16) | 1,
+    ] {
+        let s = translated(&program(5, &[query, iv, query]));
+        assert!(reads(&s) >= 2);
+        assert!(s.interface.host.inexact.iter().any(|r| r.contains("CCTLT")));
+        assert!(!ops(&s.spirv).contains(&225));
+    }
+    assert!(relift_gpu_sm53::lower::program(&program(5, &[register])).is_err());
+}
+
+#[test]
+fn opaque_local_base_roundtrip_requires_initialization_and_no_local_users() {
+    let base = |op| ENCODINGS.iter().find(|e| e.op == op).unwrap().bits;
+    let set = base(Op::Setlmembase) | 2 << 8;
+    let get = base(Op::Getlmembase) | 4;
+    let mov = word(
+        Op::Mov,
+        Src::Imm32,
+        &[("Dest", 2), ("QuadMask", 15), ("Imm32", 0x100)],
+    );
+    let p = program(5, &[mov, set, mov, get, stg(4, 8, 0)]);
+    let lowered = relift_gpu_sm53::lower::program(&p).expect("isolated token transfer");
+    assert_eq!(
+        lowered.code[1].as_ref().unwrap().to_string(),
+        "MOV.LMEMBASE R16, R2"
+    );
+    assert_eq!(
+        lowered.code[3].as_ref().unwrap().to_string(),
+        "MOV.LMEMBASE R4, R16"
+    );
+    let s = translated(&p);
+    assert!(s.interface.global_store);
+    assert!(
+        s.interface
+            .host
+            .inexact
+            .iter()
+            .any(|x| x.contains("LMEMBASE"))
+    );
+    let local = word(
+        Op::Ldl,
+        Src::None,
+        &[("Dest", 4), ("SrcA", 255), ("LsSize", 4)],
+    );
+    for code in [&[get, set][..], &[set, local, get]] {
+        assert!(relift_gpu_sm53::lower::program(&program(5, code)).is_err());
+    }
+}
+
 /// `IADD.CC Rd, Ra, c[0][off]`.
 fn iadd_cc(d: u64, a: u64, off: u64) -> u64 {
     word(
@@ -128,6 +329,61 @@ fn stg(d: u64, a: u64, off: u64) -> u64 {
             ("Imm24", off),
         ],
     )
+}
+
+#[test]
+fn maxwell_cas_emits_compare_exchange() {
+    let args = (8 << 20) | (7 << 16) | (2 << 8) | 4;
+    let mov = |d, x| {
+        word(
+            Op::Mov,
+            Src::Imm32,
+            &[("Dest", d), ("QuadMask", 15), ("Imm32", x)],
+        )
+    };
+    for (top, extra) in [
+        (0xeef1_u64, 0),
+        (0xee40, 0),
+        (0xea80, (8 << 36) | (3 << 33)),
+        (0xead0, (6 << 39) | (3 << 33)),
+    ] {
+        let mut p = program(
+            5,
+            &[
+                mov(8, 17),
+                mov(9, 39),
+                top << 48 | args | extra,
+                stg(4, 2, 4),
+            ],
+        );
+        if top == 0xee40 {
+            p.sph = None;
+        }
+        let s = translated(&p);
+        let mut constants = std::collections::HashMap::new();
+        let mut old = Vec::new();
+        let mut stored = false;
+        let mut words = &s.spirv[5..];
+        while !words.is_empty() {
+            let (i, rest) = words.split_at((words[0] >> 16) as usize);
+            words = rest;
+            match i[0] & 0xffff {
+                43 if i.len() == 4 => {
+                    constants.insert(i[2], i[3]);
+                }
+                230 => {
+                    assert_eq!(constants[&i[4]], if top == 0xee40 { 2 } else { 1 });
+                    assert_eq!((constants[&i[7]], constants[&i[8]]), (39, 17));
+                    old.push(i[2]);
+                }
+                234 => panic!("{top:x}: unexpected OpAtomicIAdd"),
+                245 if i[3..].iter().step_by(2).all(|id| old.contains(id)) => old.push(i[2]),
+                62 if old.contains(&i[2]) => stored = true,
+                _ => {}
+            }
+        }
+        assert!(stored, "{top:x}: missing compare-exchange result");
+    }
 }
 
 /// A fragment load from fragment slot 0 (c[0] 0x510): the carry pair

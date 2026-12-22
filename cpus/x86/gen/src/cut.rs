@@ -307,7 +307,7 @@ impl Cpu for X86 {
         if let Some((_, rule)) = rule {
             g.used_cut.insert("UNDEF");
             return Some(
-                relift_sail::parse::parse_expr(rule)
+                g.m.parse_expr(rule)
                     .map_err(relift_sail::eval::err)
                     .and_then(|e| g.eval(&e, width)),
             );
@@ -1217,4 +1217,36 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
     };
     g.used_cut.insert("CONFIG");
     Ok(Some(v))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Cpu, Gen, V, X86};
+    use relift_sail::model::Model;
+
+    #[test]
+    fn undefined_shrd_rule_uses_the_owning_models_precedence() {
+        for (precedence, expected) in [(6, 0), (8, 1)] {
+            let mut m = Model::default();
+            m.load_text(&format!(
+                "infixl {precedence} +\n\
+                 overload operator + = {{add_int}}\n\
+                 overload operator - = {{sub_int}}\n\
+                 overload operator ^ = {{xor_vec}}\n\
+                 register os : int\n\
+                 register clamped : int\n\
+                 register wide : bits(16)"
+            ));
+            let mut g = Gen::<X86>::new(&m, 0, 0);
+            g.calls.push(("exec_shrd".into(), 1));
+            g.set_reg("os", V::Int(8));
+            g.set_reg("clamped", V::Int(2));
+            g.set_reg("wide", V::Bits(16, 1 << 5));
+            let value = X86::undefined(&mut g, Some(1)).unwrap().unwrap();
+            assert!(
+                matches!(value, V::Bits(1, bit) if bit == expected),
+                "infixl {precedence} +: {value:?}"
+            );
+        }
+    }
 }

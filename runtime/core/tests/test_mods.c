@@ -42,7 +42,7 @@ static void declare(void)
     rl_settings_declare(g_defs, 3);
 }
 static const uint16_t g_excl[] = {1, 2};
-static const rl_mods g_mods = {RL_MODS_ABI_V1, sizeof(rl_mod), 3, g_list, 1, g_excl};
+static const rl_mods g_mods = {RL_MODS_ABI_V2, sizeof(rl_mod), 3, g_list, 1, g_excl, 0, NULL};
 
 static uint8_t g_mem[4];
 
@@ -118,6 +118,58 @@ TEST(mods_refuse_a_different_stride_before_reading_records)
     CHECK_EQ(rl_mods_attach(&wrong, NULL, NULL, NULL), -1);
 }
 
+TEST(mods_reject_unmet_requirements_before_publishing_or_writing)
+{
+    static const rl_mod_requirement edge[] = {{1, 0}};
+    rl_mods table = g_mods;
+    table.requirement_count = 1;
+    table.requirements = edge;
+    declare();
+    rl_mods_reset();
+    g_mem[1] = 42;
+    CHECK_EQ(rl_mods_choose(&table, NULL), -1);
+    CHECK_EQ(rl_mods_attach(&table, NULL, write_mem, NULL), -1);
+    CHECK_EQ(g_mem[1], 42);
+    CHECK_EQ(ab(), 0u);
+    CHECK(!rl_setting_bool("mod.a"));
+    CHECK_EQ(rl_settings_set("mod.a", "true"), RL_SETTING_OK);
+    CHECK_EQ(rl_mods_choose(&table, NULL), 0);
+    CHECK_EQ(ab(), 3u);
+    rl_mods_reset();
+}
+
+TEST(mods_reject_stale_or_invalid_requirements)
+{
+    static const rl_mod_requirement bad[] = {{1, 3}};
+    rl_mods table = g_mods;
+    table.abi = UINT32_C(0x524d0001); /* v1 has no requirements tail. */
+    CHECK_EQ(rl_mods_choose(&table, NULL), -1);
+    table = g_mods;
+    table.requirement_count = 1;
+    CHECK_EQ(rl_mods_choose(&table, NULL), -1);
+    table.requirements = bad;
+    CHECK_EQ(rl_mods_choose(&table, NULL), -1);
+}
+
+TEST(mods_reject_invalid_exclusive_tables_before_start)
+{
+    static const uint16_t outside[] = {1, 3}, self[] = {1, 1};
+    rl_mods table = g_mods;
+    declare();
+    rl_mods_reset();
+    g_mem[1] = 42;
+    table.exclusive = outside;
+    CHECK_EQ(rl_mods_attach(&table, NULL, write_mem, NULL), -1);
+    CHECK_EQ(g_mem[1], 42);
+    CHECK_EQ(ab(), 0u);
+    table.exclusive = self;
+    CHECK(!rl_mods_valid_layout(&table));
+    table.exclusive = NULL;
+    CHECK(!rl_mods_valid_layout(&table));
+    table.exclusive_count = 0;
+    CHECK(rl_mods_valid_layout(&table));
+}
+
 TEST(mods_defaults_publish_their_flags)
 {
     bool on[3];
@@ -164,7 +216,7 @@ static const rl_setting_def g_live_defs[] = {
     {.key = "mod.b", .type = RL_SETTING_BOOL, .apply = RL_APPLY_FRAME},
     {.key = "mod.c", .type = RL_SETTING_BOOL, .apply = RL_APPLY_FRAME},
 };
-static const rl_mods g_live_mods = {RL_MODS_ABI_V1, sizeof(rl_mod), 3, g_live_list, 1, g_excl};
+static const rl_mods g_live_mods = {RL_MODS_ABI_V2, sizeof(rl_mod), 3, g_live_list, 1, g_excl, 0, NULL};
 
 static void read_mem(void *user, uint64_t addr, uint8_t *bytes, uint32_t size)
 {
@@ -229,6 +281,91 @@ TEST(live_mods_switch_at_the_frame_boundary_and_restore_the_game_bytes)
     rl_mods_reset();
 }
 
+TEST(live_mods_reject_orphaned_hooks_without_changing_requested_settings)
+{
+    static const rl_mod_requirement edge[] = {{1, 0}};
+    rl_mods table = g_live_mods;
+    table.requirement_count = 1;
+    table.requirements = edge;
+    rl_settings_reset();
+    rl_mods_reset();
+    rl_settings_declare(g_live_defs, 3);
+    CHECK_EQ(rl_mods_attach(&table, read_mem, write_mem, NULL), 0);
+    CHECK_EQ(rl_settings_set("mod.b", "true"), RL_SETTING_OK);
+    rl_settings_frame();
+    CHECK_EQ(rl_mods_frame(), 0u);
+    CHECK_EQ(ab(), 0u);
+    CHECK_EQ(rl_mods_frame(), 0u);
+#if defined(RL_DEBUG_STUB)
+    char log[4096];
+    rl_log_tail(log, sizeof log, 2);
+    const char *line = strstr(log, "mod.b requires mod.a");
+    CHECK(line && !strstr(line + 1, "mod.b requires mod.a"));
+#endif
+    CHECK_EQ(rl_settings_set("mod.a", "true"), RL_SETTING_OK);
+    rl_settings_frame();
+    CHECK_EQ(rl_mods_frame(), 2u);
+    CHECK_EQ(rl_settings_set("mod.a", "false"), RL_SETTING_OK);
+    rl_settings_frame();
+    CHECK_EQ(rl_mods_frame(), 0u);
+    CHECK_EQ(ab(), 3u);
+    CHECK(!rl_setting_bool("mod.a"));
+    CHECK_EQ(rl_settings_set("mod.b", "false"), RL_SETTING_OK);
+    rl_settings_frame();
+    CHECK_EQ(rl_mods_frame(), 2u);
+    CHECK_EQ(ab(), 0u);
+    rl_mods_reset();
+}
+
+TEST(live_mods_excluding_a_transitive_requirement_reject_the_whole_frame_once)
+{
+    /* Hidden is launcher metadata: its mod and setting have ordinary indices in the generated tables. */
+    static const rl_mod list[] = {
+        {"mod.a", 1, g_da, 1, NULL},
+        {"mod.b", 1, g_db, 1, g_hooks},
+        {"mod.hidden", 0, NULL, 1, NULL},
+        {"mod.other", 0, NULL, 1, NULL},
+    };
+    static const rl_setting_def defs[] = {
+        {.key = "mod.hidden", .type = RL_SETTING_BOOL, .apply = RL_APPLY_FRAME},
+        {.key = "mod.other", .type = RL_SETTING_BOOL, .apply = RL_APPLY_FRAME},
+    };
+    static const rl_mod_requirement edges[] = {{0, 1}, {1, 2}};
+    static const uint16_t exclusive[] = {2, 3};
+    static const rl_mods table = {RL_MODS_ABI_V2, sizeof(rl_mod), 4, list, 1, exclusive, 2, edges};
+    rl_settings_reset();
+    rl_mods_reset();
+    rl_settings_declare(g_live_defs, 2);
+    rl_settings_declare(defs, 2);
+    g_mem[0] = 7, g_mem[1] = 8;
+    CHECK_EQ(rl_settings_set("mod.other", "true"), RL_SETTING_OK);
+    CHECK_EQ(rl_mods_attach(&table, read_mem, write_mem, NULL), 0);
+    rl_settings_frame();
+    CHECK_EQ(rl_settings_set("mod.a", "true"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("mod.b", "true"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("mod.hidden", "true"), RL_SETTING_OK);
+    for (int frame = 0; frame < 3; frame++) {
+        rl_settings_frame();
+        CHECK_EQ(rl_mods_frame(), 0u);
+        CHECK_EQ(rl_mods_words()[0], UINT64_C(8));
+        CHECK(g_mem[0] == 7 && g_mem[1] == 8);
+        CHECK(rl_setting_bool("mod.hidden"));
+    }
+#if defined(RL_DEBUG_STUB)
+    char log[4096];
+    rl_log_tail(log, sizeof log, 12);
+    const char *line = strstr(log, "mod.hidden stays off");
+    CHECK(line && !strstr(line + 1, "mod.hidden stays off"));
+    CHECK(strstr(log, "mod.b requires mod.hidden"));
+#endif
+    CHECK_EQ(rl_settings_set("mod.other", "false"), RL_SETTING_OK);
+    rl_settings_frame();
+    CHECK_EQ(rl_mods_frame(), 4u);
+    CHECK_EQ(rl_mods_words()[0], UINT64_C(7));
+    CHECK(g_mem[0] == 1 && g_mem[1] == 3);
+    rl_mods_reset();
+}
+
 TEST(a_live_mod_beside_an_exclusive_one_stays_off)
 {
     rl_settings_reset();
@@ -274,7 +411,7 @@ TEST(a_thousand_live_mods_are_chosen_and_switched)
         defs[k] = (rl_setting_def){.key = keys[k], .type = RL_SETTING_BOOL, .def_int = k % 3 == 0};
         list[k] = (rl_mod){keys[k], 0, NULL, k % 2, NULL};
     }
-    const rl_mods many = {RL_MODS_ABI_V1, sizeof(rl_mod), MANY, list, 0, NULL};
+    const rl_mods many = {RL_MODS_ABI_V2, sizeof(rl_mod), MANY, list, 0, NULL, 0, NULL};
     rl_settings_reset();
     rl_mods_reset();
     rl_settings_declare(defs, MANY);
@@ -291,6 +428,23 @@ TEST(a_thousand_live_mods_are_chosen_and_switched)
     CHECK(!rl_mod_on(1) && rl_mod_on(0) && rl_mod_on(996));
     rl_mods_reset();
     CHECK(!rl_mod_on(0) && !rl_mod_on(999));
+}
+
+TEST(mods_readers_keep_flags_across_many_publications)
+{
+    declare();
+    CHECK_EQ(rl_mods_choose(&g_mods, NULL), 0);
+    const uint64_t *words = rl_mods_words();
+    const rl_mod_snapshot *snapshot = rl_mods_snapshot();
+    CHECK(words && snapshot);
+    CHECK_EQ(words[0], 2u);
+    CHECK(rl_mod_snapshot_on(snapshot, 1));
+    for (int i = 0; i < 256; ++i)
+        rl_mods_reset();
+    CHECK(!rl_mod_on(1));
+    CHECK_EQ(rl_mod_snapshot_count(snapshot), 3u);
+    CHECK(rl_mod_snapshot_on(snapshot, 1));
+    CHECK_EQ(words[0], 2u);
 }
 
 enum { FLIP_MODS = 200 };
@@ -325,7 +479,7 @@ TEST(a_snapshot_never_mixes_the_flags_of_two_live_switches)
         defs[k] = (rl_setting_def){.key = keys[k], .type = RL_SETTING_BOOL, .apply = RL_APPLY_FRAME};
         list[k] = (rl_mod){keys[k], 0, NULL, 1, NULL};
     }
-    const rl_mods many = {RL_MODS_ABI_V1, sizeof(rl_mod), FLIP_MODS, list, 0, NULL};
+    const rl_mods many = {RL_MODS_ABI_V2, sizeof(rl_mod), FLIP_MODS, list, 0, NULL, 0, NULL};
     rl_settings_reset();
     rl_mods_reset();
     rl_settings_declare(defs, FLIP_MODS);

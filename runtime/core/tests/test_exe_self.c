@@ -15,6 +15,7 @@
 #include <string.h>
 #include <unistd.h>
 #if !defined(_WIN32)
+#include <sys/stat.h>
 #include <sys/wait.h>
 #endif
 
@@ -93,6 +94,96 @@ TEST(exe_self_runs_the_program_after_its_file_was_deleted)
     CHECK_EQ(run(copy, "exe_self_deleted_child", "RL_EXE_SELF_COPY"), 0);
     unlink(copy);
     rmdir(dir);
+}
+
+TEST(exe_asset_from_launch_dir_child)
+{
+    if (!getenv("RL_EXE_ASSET_LINK_CHILD"))
+        return;
+    CHECK_EQ(chdir("/"), 0);
+    size_t n = 0;
+    char *data = rl_asset_load("relift-symlink-test.asset", &n);
+    CHECK_EQ(n, 4);
+    CHECK(data && n == 4 && memcmp(data, "link", 4) == 0);
+    free(data);
+}
+
+TEST(exe_asset_resolves_relative_launch_link_after_chdir)
+{
+    char exe[PATH_MAX], dir[PATH_MAX], cwd[PATH_MAX];
+    if (!T_CHECK_SETUP(rl_exe_path(exe, sizeof exe) && getcwd(cwd, sizeof cwd) &&
+                       t_mkdtemp(dir, sizeof dir, "relift-link-XXXXXX")))
+        return;
+    if (!T_CHECK_SETUP(chdir(dir) == 0)) {
+        rmdir(dir);
+        return;
+    }
+    FILE *f = fopen("relift-symlink-test.asset", "wb");
+    if (T_CHECK_SETUP(f != NULL)) {
+        CHECK_EQ(fwrite("link", 1, 4, f), 4);
+        CHECK_EQ(fclose(f), 0);
+        if (T_CHECK_SETUP(symlink(exe, "tests-link") == 0)) {
+            CHECK_EQ(run("./tests-link", "exe_asset_from_launch_dir_child", "RL_EXE_ASSET_LINK_CHILD"), 0);
+            unlink("tests-link");
+        }
+        unlink("relift-symlink-test.asset");
+    }
+    CHECK_EQ(chdir(cwd), 0);
+    CHECK_EQ(rmdir(dir), 0);
+}
+
+TEST(exe_asset_link_child)
+{
+    const char *root = getenv("RL_TEST_ASSET_LINK_ROOT");
+    if (!root)
+        return;
+    if (chdir(root) != 0)
+        _exit(125);
+    size_t size = 0;
+    void *asset = rl_asset_load("link-fixture.bin", &size);
+    bool match = asset && size == 4 && memcmp(asset, "link", 4) == 0;
+    free(asset);
+    _exit(match ? RAN : 1);
+}
+
+static int asset_from_link(const char *root, const char *link, bool relative)
+{
+    fflush(stdout);
+    fflush(stderr);
+    pid_t pid = fork();
+    if (pid < 0)
+        return -1;
+    if (pid == 0) {
+        if (chdir(root) != 0 || setenv("RELIFT_TEST_ONE", "exe_asset_link_child", 1) != 0 ||
+            setenv("RL_TEST_ASSET_LINK_ROOT", root, 1) != 0)
+            _exit(125);
+        const char *exe = relative ? "./launcher/run" : link;
+        char *argv[] = { (char *)exe, NULL };
+        execv(exe, argv);
+        _exit(126);
+    }
+    int status;
+    if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status))
+        return -1;
+    return WEXITSTATUS(status);
+}
+
+TEST(exe_asset_lookup_preserves_absolute_and_relative_symlink_launch_dirs)
+{
+    T_SCOPED_DIR(root);
+    CHECK(t_scoped_dir_make(&root, "relift-link-XXXXXX"));
+    char exe[PATH_MAX], link[PATH_MAX + 32];
+    CHECK(rl_exe_path(exe, sizeof exe));
+    CHECK_EQ(mkdirat(root.fd, "launcher", 0700), 0);
+    snprintf(link, sizeof link, "%s/launcher/run", root.path);
+    CHECK_EQ(symlink(exe, link), 0);
+    int fd = openat(root.fd, "launcher/link-fixture.bin", O_WRONLY | O_CREAT | O_EXCL, 0600);
+    CHECK(fd >= 0);
+    ssize_t wrote = write(fd, "link", 4);
+    CHECK_EQ(close(fd), 0);
+    CHECK_EQ(wrote, 4);
+    CHECK_EQ(asset_from_link(root.path, link, false), RAN);
+    CHECK_EQ(asset_from_link(root.path, link, true), RAN);
 }
 
 #endif

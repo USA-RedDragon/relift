@@ -175,6 +175,12 @@ impl Frontend for Sms {
         &["relift/z80/abi.h", "relift/sms/run.h"]
     }
 
+    fn entry_return(&self, at: &Block) -> Option<Block> {
+        let mut b = self.lift(&[0xC9, 0, 0, 0], at.pc).ok()?;
+        b.len = at.len;
+        Some(b)
+    }
+
     fn home(&self, reg: Reg) -> Home {
         self.inner.home(reg)
     }

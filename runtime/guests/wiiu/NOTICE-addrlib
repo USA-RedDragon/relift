@@ -1,0 +1,6 @@
+AMD Addrlib provenance for surface.c
+
+The Wii U Latte surface rules come from the R600 implementation in
+libraries/addrlib as vendored by decaf-emu, upstream Addrlib revision
+194162c47469ce620dd2470eb767ff5e42f5954a. The full AMD MIT permission
+and disclaimer are in LICENSE at that revision of decaf-emu/addrlib.

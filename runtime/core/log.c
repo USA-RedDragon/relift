@@ -6,6 +6,7 @@
  */
 #include "core.h"
 #include "gdbstub.h"
+#include "number.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -18,6 +19,9 @@
 #else
 #include <pthread.h>
 #include <unistd.h>
+#if defined(__linux__) || defined(__ANDROID__)
+#include <sys/auxv.h>
+#endif
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
 #include <mach/mach.h>
@@ -94,16 +98,41 @@ static void read_log_level(void)
     __atomic_store_n(&g_level_read, true, __ATOMIC_RELEASE);
 }
 
+static uint32_t env_u32(const char *name)
+{
+    const char *v = getenv(name);
+    if (!v)
+        return 0;
+    uint64_t parsed;
+    char error[160];
+    if (!rl_number_u64(name, v, 0, 0, UINT32_MAX, &parsed, error, sizeof error)) {
+        fprintf(stderr, "relift: %s\n", error);
+        exit(2);
+    }
+    return (uint32_t)parsed;
+}
+
 void rl_config_load(void)
 {
-    const char *v;
     g_cfg.strict = env_flag("RELIFT_STRICT");
     g_cfg.trace_os = env_flag("RELIFT_TRACE_OS");
     read_log_level();
-    v = getenv("RELIFT_HOST_PAGE");
-    g_cfg.host_page = v ? (uint32_t)strtoul(v, NULL, 0) : 0;
-    v = getenv("RELIFT_ADDRESS_BITS");
-    g_cfg.address_bits = v ? (uint32_t)strtoul(v, NULL, 0) : 0;
+    g_cfg.host_page = env_u32("RELIFT_HOST_PAGE");
+    if (g_cfg.host_page && (g_cfg.host_page < rl_os_page_size() ||
+                            (g_cfg.host_page & (g_cfg.host_page - 1)))) {
+        fprintf(stderr, "relift: invalid RELIFT_HOST_PAGE (expected 0 or a power of two from %u to 2147483648)\n",
+                rl_os_page_size());
+        exit(2);
+    }
+    const char *address_bits = getenv("RELIFT_ADDRESS_BITS");
+    uint64_t parsed;
+    char error[160];
+    if (address_bits && (!rl_number_u64("RELIFT_ADDRESS_BITS", address_bits, 0, 0, UINT32_MAX,
+                                       &parsed, error, sizeof error) || (parsed != 36 && parsed != 39))) {
+        fprintf(stderr, "relift: invalid RELIFT_ADDRESS_BITS (expected 36 or 39)\n");
+        exit(2);
+    }
+    g_cfg.address_bits = address_bits ? (uint32_t)parsed : 0;
     g_cfg.loaded = true;
 }
 
@@ -227,7 +256,7 @@ uint64_t rl_clock_ns(void)
         freq = q.QuadPart;
     }
     QueryPerformanceCounter(&c);
-    return (uint64_t)(((rl_u128)(uint64_t)c.QuadPart * 1000000000u) / (uint64_t)freq);
+    return rl_muldiv64((uint64_t)c.QuadPart, 1000000000u, (uint64_t)freq);
 #else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -249,14 +278,14 @@ uint64_t rl_ns_to_ticks(uint64_t ns)
 {
     const rl_guest_desc *guest = rl_core_guest();
     uint32_t denominator = guest->tick_hz_denominator ? guest->tick_hz_denominator : 1u;
-    return (uint64_t)(((rl_u128)ns * guest->tick_hz) / (1000000000ull * denominator));
+    return rl_muldiv64(ns, guest->tick_hz, 1000000000ull * denominator);
 }
 
 uint64_t rl_ticks_to_ns(uint64_t ticks)
 {
     const rl_guest_desc *guest = rl_core_guest();
     uint32_t denominator = guest->tick_hz_denominator ? guest->tick_hz_denominator : 1u;
-    return (uint64_t)(((rl_u128)ticks * 1000000000u * denominator) / guest->tick_hz);
+    return rl_muldiv64(ticks, 1000000000ull * denominator, guest->tick_hz);
 }
 
 uint64_t rl_os_memory_bytes(void)
@@ -318,6 +347,10 @@ bool rl_exe_path(char *buf, size_t n)
     uint32_t size = sizeof raw;
     if (_NSGetExecutablePath(raw, &size) != 0 || !realpath(raw, path))
         return false;
+#elif defined(__wasi__)
+    /* a WebAssembly module has no executable file or folder */
+    (void)path;
+    return false;
 #else
     ssize_t len = readlink("/proc/self/exe", path, sizeof path - 1);
     if (len <= 0)
@@ -356,6 +389,45 @@ bool rl_exe_dir(char *buf, size_t n)
     return true;
 }
 
+static char g_launch_dir[4096];
+
+#if defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)
+__attribute__((constructor)) static void capture_launch_dir(void)
+{
+#if defined(__APPLE__)
+    char raw[4096];
+    uint32_t size = sizeof raw;
+    if (_NSGetExecutablePath(raw, &size) != 0)
+        return;
+    const char *name = raw;
+#else
+    const char *name = (const char *)getauxval(AT_EXECFN);
+#endif
+    if (!name || !*name)
+        return;
+    int len;
+    if (*name == '/') {
+        len = snprintf(g_launch_dir, sizeof g_launch_dir, "%s", name);
+    } else {
+        char cwd[sizeof g_launch_dir];
+        if (!getcwd(cwd, sizeof cwd))
+            return;
+        while (name[0] == '.' && name[1] == '/')
+            name += 2;
+        len = snprintf(g_launch_dir, sizeof g_launch_dir, "%s/%s", cwd, name);
+    }
+    if (len <= 0 || (size_t)len >= sizeof g_launch_dir) {
+        g_launch_dir[0] = 0;
+        return;
+    }
+    char *slash = strrchr(g_launch_dir, '/');
+    if (slash)
+        slash[slash == g_launch_dir] = 0;
+    else
+        g_launch_dir[0] = 0;
+}
+#endif
+
 static rl_asset_loader g_asset_loader;
 
 void rl_set_asset_loader(rl_asset_loader fn) { g_asset_loader = fn; }
@@ -380,16 +452,43 @@ static void *read_whole_file(const char *path, size_t *len)
     return data;
 }
 
-void *rl_asset_load(const char *name, size_t *len)
+static void *asset_paths(const char *name, size_t *len, char *list, size_t size)
 {
     static const char *const roots[] = { "%s/%s", "%s/../share/relift/%s", "%s/../Resources/%s" };
-    char exe[1024], path[4096];
-    if (rl_exe_dir(exe, sizeof exe))
+    char exe[4096], path[4096];
+    const char *dirs[] = { g_launch_dir, rl_exe_dir(exe, sizeof exe) ? exe : "" };
+    size_t used = 0;
+    if (size)
+        list[0] = 0;
+    for (size_t d = 0; d < sizeof dirs / sizeof *dirs; d++) {
+        if (!dirs[d][0] || (d && !strcmp(dirs[0], dirs[d])))
+            continue;
         for (size_t i = 0; i < sizeof roots / sizeof *roots; i++) {
-            snprintf(path, sizeof path, roots[i], exe, name);
-            void *data = read_whole_file(path, len);
-            if (data)
-                return data;
+            int n = snprintf(path, sizeof path, roots[i], dirs[d], name);
+            if (n < 0 || (size_t)n >= sizeof path)
+                continue;
+            if (len) {
+                void *data = read_whole_file(path, len);
+                if (data)
+                    return data;
+            }
+            if (used + 1 < size) {
+                int written = snprintf(list + used, size - used, "%s%s", used ? ", " : "", path);
+                if (written > 0)
+                    used += (size_t)written >= size - used ? size - used - 1 : (size_t)written;
+            }
         }
-    return g_asset_loader ? g_asset_loader(name, len) : NULL;
+    }
+    return NULL;
+}
+
+void *rl_asset_load(const char *name, size_t *len)
+{
+    void *data = asset_paths(name, len, NULL, 0);
+    return data ? data : g_asset_loader ? g_asset_loader(name, len) : NULL;
+}
+
+void rl_asset_paths(const char *name, char *list, size_t size)
+{
+    (void)asset_paths(name, NULL, list, size);
 }

@@ -20,12 +20,20 @@
 #if !defined(__clang__) && !defined(__GNUC__)
 #error "relift/abi_core.h needs clang or a gcc-compatible compiler (zig cc is clang)"
 #endif
-#if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
-#error "relift supports little-endian hosts only"
+#if !defined(__BYTE_ORDER__) || !defined(__ORDER_LITTLE_ENDIAN__) || !defined(__ORDER_BIG_ENDIAN__)
+#error "relift needs compiler byte order macros"
+#elif __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+#define RL_HOST_BE 0
+#elif __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#define RL_HOST_BE 1
+#else
+#error "unsupported host byte order"
 #endif
-#if UINTPTR_MAX != UINT64_MAX && !defined(__wasm32__)
-#error "relift supports 64-bit native hosts and wasm32"
+#if UINTPTR_MAX != UINT64_MAX && !defined(__wasm32__) && \
+    !((defined(__powerpc__) || defined(__PPC__)) && UINTPTR_MAX == UINT32_MAX)
+#error "relift supports 64-bit native hosts, PPC32 and wasm32"
 #endif
+_Static_assert(_Alignof(uint64_t) == 8, "host ABI needs 8-byte aligned uint64_t");
 
 /**
  * @brief Marks a runtime entry point declared in a runtime header.
@@ -37,7 +45,9 @@
  * where the runtime is linked statically into the program (shipped builds) to
  * make it empty on Windows.
  */
-#if defined(_WIN32) && !defined(RL_STATIC_RUNTIME)
+#if defined(RL_EMBED_HEADER)
+#define RL_RUNTIME_API
+#elif defined(_WIN32) && !defined(RL_STATIC_RUNTIME)
 #if defined(RL_BUILDING_RUNTIME)
 #define RL_RUNTIME_API __declspec(dllexport)
 #else
@@ -61,7 +71,7 @@
 #endif
 
 /** @brief Contract version. A hot-loaded unit with a different value is refused. */
-#define RL_ABI_VERSION 20u
+#define RL_ABI_VERSION 22u
 
 /** @brief Lifted function return on a CPU without a link register: normal return to the caller. A CPU with one returns where its return went instead (docs/abi.md section 5.4). */
 #define RL_OK 0
@@ -88,19 +98,64 @@ enum rl_pending_kind {
      * reached the return address the entry was given, by a system call that ends it (a signal
      * handler's return). The thread entry returns RL_OK to its caller.
      */
-    RL_PEND_RETURN = 5
+    RL_PEND_RETURN = 5,
+    /** @brief An identity-mapped run-time code fault awaiting guest exception dispatch; pc is the instruction,
+     * sp is the fault address, and code is nonzero for writes. */
+    RL_PEND_RTCODE_FAULT = 6
 };
 
 /** @brief pend.sp value that no guest frame can match (the CPU layers keep guest stack pointers aligned). */
 #define RL_SP_NONE UINT64_MAX
 
-/** @brief 128-bit unsigned integer (clang and gcc extension; zig cc supports it on every target). */
+/** @brief Wide guest value. Hosts without native 128-bit arithmetic keep two numerical halves. */
+#ifdef __SIZEOF_INT128__
 __extension__ typedef unsigned __int128 rl_u128;
+#else
+typedef struct rl_u128 {
+    uint64_t lo, hi;
+} rl_u128;
+#endif
+_Static_assert(sizeof(rl_u128) == 16, "wide value size");
+
+/** @brief Low 64 bits of floor((a*b+c)/d), with a full-width numerator. d must be nonzero. */
+static inline uint64_t rl_muladddiv64(uint64_t a, uint64_t b, uint64_t c, uint64_t d)
+{
+#ifdef __SIZEOF_INT128__
+    return (uint64_t)(((rl_u128)a * b + c) / d);
+#else
+    /* Four 32x32 products. Carry the middle column before shifting it. */
+    uint64_t al = (uint32_t)a, ah = a >> 32, bl = (uint32_t)b, bh = b >> 32;
+    uint64_t low = al * bl, x = ah * bl, y = al * bh;
+    uint64_t mid = (low >> 32) + (uint32_t)x + (uint32_t)y;
+    uint64_t hi = ah * bh + (x >> 32) + (y >> 32) + (mid >> 32);
+    uint64_t lo = (mid << 32) | (uint32_t)low;
+    lo += c;
+    hi += lo < c;
+    if (!hi)
+        return lo / d;
+    /* Discard high quotient digits; feed in one low bit per step. */
+    uint64_t rem = hi % d;
+    for (unsigned i = 0; i < 64; i++) {
+        uint64_t carry = rem >> 63;
+        rem = (rem << 1) | (lo >> 63);
+        lo <<= 1;
+        if (carry || rem >= d) {
+            rem -= d;
+            lo |= 1;
+        }
+    }
+    return lo;
+#endif
+}
+
+/** @brief Low 64 bits of floor(a*b/d), with nonzero d. */
+static inline uint64_t rl_muldiv64(uint64_t a, uint64_t b, uint64_t d) { return rl_muladddiv64(a, b, 0, d); }
 
 /**
  * @brief A pointer member of a CPU context, padded to the 8-byte slot it fills
  * on a 64-bit host so that every offset in rl_ctx (which lifted code and the
- * layout assertions fix) is the same on wasm32. Read and written as `name`.
+ * layout assertions fix) is the same on PPC32 and wasm32. Read and written as `name`,
+ * never as the integer member (the pointer occupies the first bytes even on big endian).
  */
 #define RL_PTR(type, name) \
     union {                \
@@ -215,11 +270,6 @@ static inline int rl_time_spent(rl_time *t) { return __atomic_load_n(&t->budget,
  */
 RL_RUNTIME_API RL_COLD_CALL void rl_preempt(rl_ctx *c);
 
-/**
- * @brief The on flags of the bundled mods (relift/mods.h) in the newest snapshot, bit i of word i / 64 for mod i, or
- * NULL before the mods are chosen. Valid until at least 64 newer snapshots are published: a lifted function with
- * alternative instructions reads the flags it needs from it once, at its start, so one call runs one combination.
- */
 RL_RUNTIME_API const uint64_t *rl_mods_words(void);
 
 #if defined(__APPLE__)
@@ -313,16 +363,17 @@ extern RL_RUNTIME_API uint8_t *rl_addr_tbl[RL_SLOT_COUNT];
 #endif
 /** @brief The window map of rl_dispatch_windows, NULL without windows. */
 extern RL_RUNTIME_API uint32_t *rl_code_win;
-/** @brief The compact dispatch index of guest address a under code windows; UINT64_MAX when a's window has no code. */
-static inline uint64_t rl_code_index(uint64_t a)
+static inline uint64_t rl_code_index_in(const uint32_t *map, uint64_t a)
 {
     if (RL_UNLIKELY(a >> RL_CODE_WIN_BITS))
         return UINT64_MAX;
-    uint32_t e = rl_code_win[a >> RL_CODE_WIN_SHIFT];
+    uint32_t e = map[a >> RL_CODE_WIN_SHIFT];
     if (RL_UNLIKELY(!e))
         return UINT64_MAX;
     return ((uint64_t)(e - 1) << RL_CODE_WIN_SHIFT) | (a & ((1ull << RL_CODE_WIN_SHIFT) - 1));
 }
+
+static inline uint64_t rl_code_index(uint64_t a) { return rl_code_index_in(rl_code_win, a); }
 
 /**
  * @brief Write marks (docs/abi.md section 2.1): a guest that declares them (rl_guest_desc.write_marks) gets one byte per

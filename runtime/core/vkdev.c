@@ -2,7 +2,9 @@
  * @file vkdev.c
  * @brief The core's shared Vulkan device (vkdev.h).
  */
+#include "gpucaps.h"
 #include "vkdev.h"
+#include "metalfx.h"
 #include <relift/finish.h>
 
 #include <relift/settings.h>
@@ -20,6 +22,7 @@
 #include "present.h"
 
 #include <assert.h>
+#include <ctype.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -45,7 +48,7 @@ static pthread_mutex_t g_queue = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_guest_queue = PTHREAD_MUTEX_INITIALIZER;
 static rlvk_dev g_dev;
 /* Like the queue locks, loss belongs to the singleton, not a copy of its dispatch table. */
-static atomic_bool g_device_lost;
+static atomic_bool g_device_lost, g_device_ready;
 /* A tracked shadow fault cannot take the pthread reader (it may have
  * interrupted its writer). Close admission, then drain short byte merges
  * before publishing loss. The high bit stays set for the process lifetime. */
@@ -70,8 +73,11 @@ static pthread_rwlock_t g_readback = PTHREAD_RWLOCK_INITIALIZER;
 rlvk_result rl_vkdev_result(rlvk_result result)
 {
     if (result == RLVK_ERROR_DEVICE_LOST && !rl_vkdev_lost()) {
-        if (pthread_rwlock_wrlock(&g_readback))
-            abort();
+        int err = pthread_rwlock_wrlock(&g_readback);
+        if (err) {
+            rl_log(RL_LOG_ERROR, "vulkan", "cannot serialize device loss with readback (rwlock error %d)", err);
+            rl_stop("vulkan", "cannot serialize device loss with readback (rwlock error %d)", err);
+        }
         atomic_fetch_or_explicit(&shadow_state, SHADOW_CLOSED, memory_order_acq_rel);
         while (atomic_load_explicit(&shadow_state, memory_order_acquire) != SHADOW_CLOSED) {
         }
@@ -208,6 +214,7 @@ static void *RLVK_CALL checked_gdpa(rlvk_handle dev, const char *name)
 }
 
 static bool g_tried, g_ok;
+static int g_probe_status = -1;
 /* Retired resources belong to the process-wide device, not the caller that
  * could not prove completion. Insertion cannot fail under memory pressure. */
 static pthread_mutex_t g_reaper_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -215,6 +222,7 @@ static rlvk_retired *g_reaper;
 static bool g_reaper_registered;
 /* Device creation runs once under g_lock. Keep vendor requirements alive through vkCreateDevice. */
 static xe_requirements g_xe;
+static xe_candidate g_xe_candidate;
 static bool g_xe_enabled;
 static char g_xe_why[256];
 static bool g_f4_enabled;
@@ -250,6 +258,13 @@ static bool fail(const char *what, rlvk_result r)
 {
     rl_vkdev_result(r);
     rl_log(RL_LOG_WARN, "vulkan", "the core's Vulkan device is off: %s failed (VkResult %d)", what, (int)r);
+    return false;
+}
+
+static bool unavailable(const char *why)
+{
+    g_probe_status = 0;
+    rl_log(RL_LOG_WARN, "vulkan", "the core's Vulkan device is off: %s", why);
     return false;
 }
 
@@ -328,6 +343,9 @@ static uint32_t instance_exts(rlvk_gipa_fn gipa, const char *out[MAX_INSTANCE_EX
         if (!all)
             count = first;
         *surfaces = all;
+        if (all && count < MAX_INSTANCE_EXTS && rl_setting_enum("picture.hdr") &&
+            listed(e, n, "VK_EXT_swapchain_colorspace"))
+            out[count++] = "VK_EXT_swapchain_colorspace";
     }
     for (uint32_t w = 0; w < g_nwant_inst && count < MAX_INSTANCE_EXTS; w++) {
         bool have = false;
@@ -336,6 +354,19 @@ static uint32_t instance_exts(rlvk_gipa_fn gipa, const char *out[MAX_INSTANCE_EX
         if (!have && listed(e, n, g_want_inst[w]))
             out[count++] = g_want_inst[w];
     }
+#ifdef __ANDROID__
+    if (*surfaces && listed(e, n, "VK_KHR_get_surface_capabilities2")) {
+        const char *optional[] = { "VK_KHR_get_surface_capabilities2", "VK_KHR_surface_maintenance1",
+                                   "VK_EXT_surface_maintenance1" };
+        for (unsigned i = 0; i < 3 && count < MAX_INSTANCE_EXTS; ++i) {
+            uint32_t j = 0;
+            while (j < count && strcmp(out[j], optional[i]))
+                ++j;
+            if (j == count && listed(e, n, optional[i]))
+                out[count++] = optional[i];
+        }
+    }
+#endif
     free(e);
     return count;
 }
@@ -380,6 +411,10 @@ static bool make_instance(rlvk_dev *d)
         .enabledExtensionCount = n,
         .ppEnabledExtensionNames = exts,
     };
+#ifdef RL_HAS_METALFX
+    rl_metal_export metal_queue = RL_METAL_QUEUE_EXPORT;
+    ci.pNext = &metal_queue;
+#endif
     rlvk_result r = create(&ci, NULL, &d->instance);
     if (r != RLVK_SUCCESS && g_xe_enabled && n != core_count) {
         snprintf(g_xe_why, sizeof g_xe_why, "vkCreateInstance rejected XeSS extensions (%d)", r);
@@ -387,6 +422,8 @@ static bool make_instance(rlvk_dev *d)
         ci.enabledExtensionCount = n = core_count;
         r = create(&ci, NULL, &d->instance);
     }
+    if (r == RLVK_ERROR_INCOMPATIBLE_DRIVER)
+        return unavailable("no compatible Vulkan driver");
     if (r != RLVK_SUCCESS)
         return fail("vkCreateInstance", r);
     for (uint32_t i = 0; i < n; i++)
@@ -409,22 +446,6 @@ static bool make_instance(rlvk_dev *d)
     }
 #undef RLVK_LOAD_S
     return true;
-}
-
-/** @brief The physical devices' names pick_device saw, for rl_vkdev_device_names. */
-#define NAMES_MAX 8
-static char g_names[NAMES_MAX][128];
-static uint32_t g_nnames;
-static pthread_mutex_t g_names_lock = PTHREAD_MUTEX_INITIALIZER;
-
-uint32_t rl_vkdev_device_names(char (*out)[128], uint32_t max)
-{
-    pthread_mutex_lock(&g_names_lock);
-    uint32_t n = g_nnames;
-    for (uint32_t i = 0; i < n && i < max; i++)
-        memcpy(out[i], g_names[i], sizeof g_names[i]);
-    pthread_mutex_unlock(&g_names_lock);
-    return n;
 }
 
 /** @brief Hands the hardware profile the facts of d's GPU (relift/hwprofile.h). */
@@ -487,17 +508,36 @@ bool rl_vkdev_allow_fallback(const char *name)
     return false;
 }
 
+bool rl_vkdev_name_matches(const char *name, const char *want)
+{
+    for (;;) {
+        size_t i = 0;
+        while (want[i] && name[i] && tolower((unsigned char)name[i]) == tolower((unsigned char)want[i]))
+            i++;
+        if (!want[i])
+            return true;
+        if (!*name++)
+            return false;
+    }
+}
+
 static bool pick_device(rlvk_dev *d)
 {
     rlvk_props_fn props = (rlvk_props_fn)d->gipa(d->instance, "vkGetPhysicalDeviceProperties");
     uint32_t n = 0;
     rlvk_result r = d->vkEnumeratePhysicalDevices(d->instance, &n, NULL);
-    if (r != RLVK_SUCCESS || !n)
+    if (r != RLVK_SUCCESS)
         return fail("vkEnumeratePhysicalDevices", r);
+    if (!n)
+        return unavailable("no Vulkan physical device");
     rlvk_handle *devs = calloc(n, sizeof *devs);
     if (!devs)
         return fail("allocation", 0);
     r = d->vkEnumeratePhysicalDevices(d->instance, &n, devs);
+    if (r != RLVK_SUCCESS) {
+        free(devs);
+        return fail("vkEnumeratePhysicalDevices", r);
+    }
     int best = 12;
     uint32_t need = RLVK_QUEUE_COMPUTE_BIT;
     for (uint32_t i = 0; i < g_nreq; i++)
@@ -514,7 +554,7 @@ static bool pick_device(rlvk_dev *d)
                    want);
             want = NULL;
         }
-        for (uint32_t i = 0; r >= RLVK_SUCCESS && i < n; i++) {
+        for (uint32_t i = 0; i < n; i++) {
             uint32_t nf = 0;
             d->vkGetPhysicalDeviceQueueFamilyProperties(devs[i], &nf, NULL);
             rlvk_queue_family_properties fam[16];
@@ -523,11 +563,9 @@ static bool pick_device(rlvk_dev *d)
             rlvk_device_properties p = { 0 };
             if (props)
                 props(devs[i], &p);
-            pthread_mutex_lock(&g_names_lock);
-            if (!pass && g_nnames < NAMES_MAX && p.deviceName[0])
-                snprintf(g_names[g_nnames++], sizeof g_names[0], "%s", p.deviceName);
-            pthread_mutex_unlock(&g_names_lock);
-            if (want && *want && !strstr(p.deviceName, want))
+            if (!pass)
+                rl_gpu_caps_add(p.deviceName);
+            if (want && *want && !rl_vkdev_name_matches(p.deviceName, want))
                 continue;
             for (uint32_t f = 0; f < nf; f++) {
                 if ((fam[f].queueFlags & need) != need || !fam[f].queueCount)
@@ -546,7 +584,7 @@ static bool pick_device(rlvk_dev *d)
     }
     free(devs);
     if (!d->phys)
-        return fail("finding a device with a compute queue", r);
+        return unavailable("no Vulkan physical device has the required queues");
     d->vkGetPhysicalDeviceMemoryProperties(d->phys, &d->mem);
     return true;
 }
@@ -567,6 +605,42 @@ typedef struct features2 {
 
 static present_feature g_present_wait_feat = { 1000248000, NULL, 1 };
 static present_feature g_present_id_feat = { 1000294001, &g_present_wait_feat, 1 };
+
+#ifdef __ANDROID__
+static bool add_present_fences(rlvk_dev *d, rl_vkdev_build *b)
+{
+    static present_feature maintenance;
+    const char *ext = NULL;
+    bool properties = d->instance_api >= RLVK_API_VERSION_1_1;
+    for (uint32_t i = 0; i < d->ninstance_exts; ++i) {
+        const char *s = d->instance_exts[i];
+        if (!strcmp(s, "VK_KHR_get_physical_device_properties2"))
+            properties = true;
+        if (!strcmp(s, "VK_KHR_surface_maintenance1") && has_device_ext(d, d->phys, "VK_KHR_swapchain_maintenance1"))
+            ext = "VK_KHR_swapchain_maintenance1";
+        if (!ext && !strcmp(s, "VK_EXT_surface_maintenance1") && has_device_ext(d, d->phys, "VK_EXT_swapchain_maintenance1"))
+            ext = "VK_EXT_swapchain_maintenance1";
+    }
+    if (!d->surfaces || !properties || !ext)
+        return false;
+    for (const present_feature *l = b->pnext; l; l = l->next)
+        if (l->sType == 1000275000)
+            return l->enabled && rl_vkdev_add_ext(b, ext);
+    typedef void(RLVK_CALL * features2_fn)(rlvk_handle, features2 *);
+    features2_fn get = (features2_fn)d->gipa(d->instance, "vkGetPhysicalDeviceFeatures2");
+    if (!get)
+        get = (features2_fn)d->gipa(d->instance, "vkGetPhysicalDeviceFeatures2KHR");
+    if (!get)
+        return false;
+    maintenance = (present_feature){ 1000275000, NULL, 0 };
+    features2 f = { .sType = 1000059000, .next = &maintenance };
+    get(d->phys, &f);
+    if (!maintenance.enabled || !rl_vkdev_add_ext(b, ext))
+        return false;
+    rl_vkdev_chain(b, &maintenance);
+    return true;
+}
+#endif
 
 /** @brief Whether the device has both present extensions with their features, and adds them to b when so. */
 static bool add_present_wait(rlvk_dev *d, rl_vkdev_build *b)
@@ -599,7 +673,7 @@ static bool add_present_wait(rlvk_dev *d, rl_vkdev_build *b)
     return true;
 }
 
-void rl_vkdev_merge_features(rlvk_device_create_info *ci)
+static void *merge_features(rlvk_device_create_info *ci, uint32_t *original)
 {
     /* VkPhysicalDeviceFeatures2 and pEnabledFeatures are mutually exclusive. A hook can supply the former
      * anywhere in the chain, including behind present-wait or low-latency features added after it. */
@@ -614,14 +688,19 @@ void rl_vkdev_merge_features(rlvk_device_create_info *ci)
         uint32_t flags[55]; /* VkPhysicalDeviceFeatures, as in rl_vkdev_build */
         uint8_t *features = (uint8_t *)p + sizeof node;
         memcpy(flags, features, sizeof flags);
+        if (original)
+            memcpy(original, flags, sizeof flags);
         const uint32_t *want = ci->pEnabledFeatures;
         for (unsigned i = 0; i < 55; i++)
             flags[i] |= want[i];
         memcpy(features, flags, sizeof flags);
         ci->pEnabledFeatures = NULL;
-        break;
+        return features;
     }
+    return NULL;
 }
+
+void rl_vkdev_merge_features(rlvk_device_create_info *ci) { merge_features(ci, NULL); }
 
 /** @brief A native provider can request a device extension and prepend a persistent feature chain.
  * Standard loaders have no such hook. Neither path establishes 4.x support until the provider query. */
@@ -677,6 +756,16 @@ static bool prepare_fg(rlvk_dev *d, rl_vkdev_build *b, uint32_t which)
     return true;
 }
 
+rlvk_result rl_vkdev_attempt(rlvk_dev *d, rlvk_device_create_info ci)
+{
+    uint32_t original[55];
+    void *merged = merge_features(&ci, original);
+    rlvk_result result = d->vkCreateDevice(d->phys, &ci, NULL, &d->device);
+    if (result != RLVK_SUCCESS && merged)
+        memcpy(merged, original, sizeof original);
+    return result;
+}
+
 static bool make_device(rlvk_dev *d)
 {
     float prio[2] = { 1.0f, 1.0f };
@@ -694,6 +783,8 @@ static bool make_device(rlvk_dev *d)
     d->surfaces = d->surfaces && has_device_ext(d, d->phys, "VK_KHR_swapchain");
     if (d->surfaces)
         exts[n++] = "VK_KHR_swapchain";
+    if (d->surfaces && rl_setting_enum("picture.hdr") && has_device_ext(d, d->phys, "VK_EXT_hdr_metadata"))
+        exts[n++] = "VK_EXT_hdr_metadata";
     /* Core features: logicOp (index 8 of VkPhysicalDeviceFeatures) when the device has it; hooks add their own. */
     uint32_t have[55] = { 0 }, want[55] = { 0 };
     typedef void(RLVK_CALL * features_fn)(rlvk_handle, void *);
@@ -703,7 +794,8 @@ static bool make_device(rlvk_dev *d)
         want[8] = have[8];
     }
     d->has_logic_op = want[8] != 0;
-    rl_vkdev_build b = { .gipa = d->gipa, .instance = d->instance, .phys = d->phys, .family = d->family };
+    rl_vkdev_build b = { .gipa = d->gipa, .instance = d->instance, .phys = d->phys, .family = d->family,
+                         .instance_api = d->instance_api };
     b.exts = exts;
     b.nexts = n;
     b.max_exts = MAX_DEVICE_EXTS;
@@ -712,7 +804,23 @@ static bool make_device(rlvk_dev *d)
     for (uint32_t i = 0; i < g_nreq; i++)
         if (g_req[i].hook && !g_req[i].hook(g_req[i].user, &b))
             return fail(g_req[i].who, 0);
+#ifdef __ANDROID__
+    d->hardware_buffers = d->surfaces &&
+        has_device_ext(d, d->phys, "VK_ANDROID_external_memory_android_hardware_buffer") &&
+        has_device_ext(d, d->phys, "VK_EXT_queue_family_foreign") &&
+        rl_vkdev_add_ext(&b, "VK_ANDROID_external_memory_android_hardware_buffer") &&
+        rl_vkdev_add_ext(&b, "VK_EXT_queue_family_foreign");
+    bool timing = d->surfaces && has_device_ext(d, d->phys, "VK_GOOGLE_display_timing") &&
+                  rl_vkdev_add_ext(&b, "VK_GOOGLE_display_timing");
+#endif
+#ifdef RL_HAS_METALFX
+    if (has_device_ext(d, d->phys, "VK_EXT_metal_objects"))
+        rl_vkdev_add_ext(&b, "VK_EXT_metal_objects");
+#endif
     bool present_wait = add_present_wait(d, &b);
+#ifdef __ANDROID__
+    d->present_fences = add_present_fences(d, &b);
+#endif
     rl_gpu_floor_build(d, &b);
     rl_lowlat_build(d, &b);
     const rl_vkdev_build core = b;
@@ -728,7 +836,7 @@ static bool make_device(rlvk_dev *d)
     uint32_t without_xess_want[55];
     memcpy(without_xess_want, want, sizeof want);
     if (g_xe_enabled)
-        g_xe_enabled = rl_xess_device(&g_xe, &b, g_xe_why, sizeof g_xe_why);
+        g_xe_enabled = rl_xess_device(&g_xe, &b, &g_xe_candidate, g_xe_why, sizeof g_xe_why);
     rlvk_device_create_info ci = {
         .sType = RLVK_ST_DEVICE_CREATE_INFO,
         .pNext = b.pnext,
@@ -736,10 +844,9 @@ static bool make_device(rlvk_dev *d)
         .queueCreateInfoCount = 1,
         .pQueueCreateInfos = &q,
         .enabledExtensionCount = b.nexts,
-        .ppEnabledExtensionNames = exts,
+        .ppEnabledExtensionNames = b.exts,
     };
-    rl_vkdev_merge_features(&ci);
-    rlvk_result r = d->vkCreateDevice(d->phys, &ci, NULL, &d->device);
+    rlvk_result r = rl_vkdev_attempt(d, ci);
     while (r != RLVK_SUCCESS &&
            (g_xe_enabled || g_fg_enabled[0] || g_fg_enabled[1] || (g_f4_enabled && (b.pnext != core.pnext || b.nexts != core.nexts)))) {
         /* Optional SDK requirements must not stop the game opening a device. Drop the lowest-ranked request first
@@ -747,6 +854,7 @@ static bool make_device(rlvk_dev *d)
         if (g_xe_enabled) {
             snprintf(g_xe_why, sizeof g_xe_why, "vkCreateDevice rejected XeSS requirements (%d)", r);
             g_xe_enabled = false;
+            rl_xess_discard(&g_xe_candidate);
             b = without_xess;
             memcpy(want, without_xess_want, sizeof want);
         } else if (g_fg_enabled[0] || g_fg_enabled[1]) {
@@ -765,13 +873,13 @@ static bool make_device(rlvk_dev *d)
         ci.pNext = b.pnext;
         ci.pEnabledFeatures = want;
         ci.enabledExtensionCount = b.nexts;
-        rl_vkdev_merge_features(&ci);
-        r = d->vkCreateDevice(d->phys, &ci, NULL, &d->device);
+        ci.ppEnabledExtensionNames = b.exts;
+        r = rl_vkdev_attempt(d, ci);
     }
     if (r != RLVK_SUCCESS)
         return fail("vkCreateDevice", r);
     for (uint32_t i = 0; i < b.nexts; i++)
-        g_dev_exts[i] = exts[i];
+        g_dev_exts[i] = b.exts[i];
     d->device_exts = g_dev_exts;
     d->ndevice_exts = b.nexts;
     d->device_pnext = b.pnext;
@@ -797,6 +905,11 @@ static bool make_device(rlvk_dev *d)
 #undef RLVK_LOAD_W
     d->checked_WaitSemaphores = (rlvk_result(RLVK_CALL *)(rlvk_handle, const void *, uint64_t))d->vkGetDeviceProcAddr(
         d->device, "vkWaitSemaphores");
+#ifdef __ANDROID__
+    if (timing)
+        d->refresh_duration = (rlvk_result(RLVK_CALL *)(rlvk_handle, rlvk_handle, uint64_t *))
+            d->vkGetDeviceProcAddr(d->device, "vkGetRefreshCycleDurationGOOGLE");
+#endif
     if (present_wait) {
         d->checked_WaitForPresentKHR = (rlvk_result(RLVK_CALL *)(rlvk_handle, rlvk_handle, uint64_t, uint64_t))
             d->vkGetDeviceProcAddr(d->device, "vkWaitForPresentKHR");
@@ -823,7 +936,7 @@ void rl_vkdev_require(const char *who, uint32_t api_version, uint32_t queue_flag
                          "the device (guest layers at startup)"
                        : "but too many layers registered");
         pthread_mutex_unlock(&g_lock);
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("vulkan", "%s asked for Vulkan device requirements too late or beyond capacity", who);
     }
     g_req[g_nreq++] = (require){ who, api_version, queue_flags, hook, user };
     pthread_mutex_unlock(&g_lock);
@@ -836,7 +949,7 @@ void rl_vkdev_want_instance_ext(const char *who, const char *name)
         rl_log(RL_LOG_ERROR, "vulkan", "%s asked for the instance extension %s %s", who, name,
                g_tried ? "after the device was made: it came too late" : "but too many were asked for");
         pthread_mutex_unlock(&g_lock);
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("vulkan", "%s asked for the instance extension %s too late or beyond capacity", who, name);
     }
     g_want_inst[g_nwant_inst++] = name;
     pthread_mutex_unlock(&g_lock);
@@ -950,11 +1063,9 @@ void rl_vkdev_retire(rlvk_retired *entry, void (*destroy)(rlvk_retired *))
     pthread_mutex_unlock(&g_reaper_lock);
 }
 
-bool rl_vkdev_integrated(void)
+const char *rl_vkdev_active_name(void)
 {
-    if (getenv("RELIFT_TEST_INTEGRATED_GPU"))
-        return true;
-    return rl_vkdev_made() && g_dev.type == 1;
+    return atomic_load_explicit(&g_device_ready, memory_order_acquire) ? g_dev.name : "";
 }
 
 const rlvk_dev *rl_vkdev(void)
@@ -963,7 +1074,8 @@ const rlvk_dev *rl_vkdev(void)
     if (!g_tried) {
         g_tried = true;
         g_dev.gipa = (rlvk_gipa_fn)rl_hostlib_vulkan_gipa();
-        g_ok = g_dev.gipa ? make_instance(&g_dev) && pick_device(&g_dev) && make_device(&g_dev) : fail("loading Vulkan", 0);
+        g_ok = g_dev.gipa ? make_instance(&g_dev) && pick_device(&g_dev) && make_device(&g_dev)
+                          : unavailable("no Vulkan loader");
         if (g_ok && rl_window_backend_current() == rl_offscreen_backend())
             rl_offscreen_wsi(&g_dev);
         if (g_ok)
@@ -973,6 +1085,8 @@ const rlvk_dev *rl_vkdev(void)
             rl_capture_vulkan_up();
         if (g_ok)
             profile_gpu(&g_dev);
+        if (g_ok)
+            rl_gpu_caps_set_integrated(g_dev.type == 1);
         g_dev.debug_utils = g_ok && g_debug_utils;
         if (g_dev.debug_utils)
             rl_log(RL_LOG_INFO, "vulkan", "a capture tool is loaded: VK_EXT_debug_utils on, for command labels and object names");
@@ -986,10 +1100,18 @@ const rlvk_dev *rl_vkdev(void)
             rl_log(RL_LOG_WARN, "vulkan",
                    "NO SWAPCHAINS: the window shows frames copied through host memory, many times slower than a "
                    "swapchain, because the device has no VK_KHR_swapchain");
+        atomic_store_explicit(&g_device_ready, g_ok, memory_order_release);
+        if (g_ok)
+            rl_gpu_caps_set_active(g_dev.name);
     }
     const rlvk_dev *d = g_ok ? &g_dev : NULL;
     pthread_mutex_unlock(&g_lock);
     return d;
+}
+
+int rl_vkdev_probe(void)
+{
+    return rl_vkdev() ? 1 : g_probe_status;
 }
 
 void rl_vkdev_queue_lock(void)
@@ -1077,8 +1199,11 @@ void rl_vkdev_read_end(void) { pthread_rwlock_unlock(&g_readback); }
 
 rlvk_result rl_vkdev_read_begin(const rlvk_dev *d, const rlvk_buf *b)
 {
-    if (pthread_rwlock_rdlock(&g_readback))
-        abort();
+    int err = pthread_rwlock_rdlock(&g_readback);
+    if (err) {
+        rl_log(RL_LOG_ERROR, "vulkan", "cannot acquire the readback lock (rwlock error %d)", err);
+        rl_stop("vulkan", "cannot acquire the readback lock (rwlock error %d)", err);
+    }
     if (rl_vkdev_lost()) {
         rl_vkdev_read_end();
         return RLVK_ERROR_DEVICE_LOST;

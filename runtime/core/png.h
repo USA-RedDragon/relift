@@ -19,6 +19,13 @@
 RL_RUNTIME_API bool rl_png_write_rgb(const char *path, uint32_t w, uint32_t h, const uint8_t *px, size_t stride,
                                      bool bgra);
 
+/** @brief As above, with optional unitless PNG pixel densities (pixel width/height = density_y/density_x). */
+RL_RUNTIME_API bool rl_png_write_rgb_aspect(const char *path, uint32_t w, uint32_t h, const uint8_t *px, size_t stride,
+                                            bool bgra, uint32_t density_x, uint32_t density_y);
+
+/** @brief Writes packed RGB8 pixels (three bytes each) whose rows are stride bytes apart. */
+RL_RUNTIME_API bool rl_png_write_rgb24(const char *path, uint32_t w, uint32_t h, const uint8_t *px, size_t stride);
+
 /**
  * @brief Writes a w by h picture of RGBA pixels whose rows are stride bytes apart to path as an 8-bit RGBA PNG, keeping
  * alpha. premultiplied: the colours are multiplied by alpha (as relift's overlays draw them) and are divided back, so

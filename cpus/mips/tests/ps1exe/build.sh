@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")"
 if [ "$#" -eq 0 ]; then
-    set -- t kern libc jt jt2 jt3 fp irq vb vb2 card bu cd gpu spu spu1 spu2 spu3 spu4 spurel spurel1 spurel2 spurel3 spurel4 sio mdec
+    set -- t kern libc jt jt2 jt3 fp irq vb vb2 card card2 card4 card5 bu cardctl cd gpu spu spu1 spu2 spu3 spu4 spurel spurel1 spurel2 spurel3 spurel4 sio sio1 mdec
 fi
 for n do
 g=""

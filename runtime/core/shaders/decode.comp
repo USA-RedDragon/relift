@@ -17,11 +17,24 @@ layout(binding = 2, std140) uniform Params {
     ivec2 origin;
     ivec2 size;
     uint transfer;
+    float detail;
+    uint tile;
 } pc;
 
 const uint SQRT = 1u;
 const uint FROM_SRGB = 2u;
 const uint TO_SRGB = 3u;
+
+float luma(vec3 rgb)
+{
+    return dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+}
+
+float decodedLuma(ivec2 p)
+{
+    vec3 rgb = max(texelFetch(picture, p, 0).rgb, vec3(0.0));
+    return luma(rgb * rgb);
+}
 
 void main()
 {
@@ -30,8 +43,20 @@ void main()
         return;
     vec4 c = texelFetch(picture, g, 0);
     c.rgb = max(c.rgb, vec3(0.0));
-    if (pc.transfer == SQRT)
+    if (pc.transfer == SQRT) {
         c.rgb *= c.rgb;
+        if (pc.detail != 0.0) {
+            ivec2 lo = ivec2(0), hi = pc.size - 1;
+            if (pc.tile != 0u) {
+                int tile = int(pc.tile);
+                lo = g / tile * tile;
+                hi = min(hi, lo + tile - 1);
+            }
+            float neighbours = decodedLuma(max(lo, g - ivec2(1, 0))) + decodedLuma(min(hi, g + ivec2(1, 0)))
+                             + decodedLuma(max(lo, g - ivec2(0, 1))) + decodedLuma(min(hi, g + ivec2(0, 1)));
+            c.rgb += (pc.detail * 0.125) * (4.0 * luma(c.rgb) - neighbours);
+        }
+    }
     else if (pc.transfer == FROM_SRGB)
         c.rgb = mix(pow((c.rgb + 0.055) / 1.055, vec3(2.4)), c.rgb / 12.92, lessThanEqual(c.rgb, vec3(0.04045)));
     else if (pc.transfer == TO_SRGB)

@@ -55,7 +55,11 @@ fn a_program_names_each_form_that_stops_once() {
         names,
         [
             ("MOV", 8, "MOV32I with a lane mask other than 0xf"),
-            ("AL2P", 40, "no semantic check yet")
+            (
+                "AL2P",
+                40,
+                "AL2P with predicate, output address or vector size"
+            )
         ]
     );
 }
@@ -89,6 +93,484 @@ fn sm86_text(l: &Lowered) -> String {
         Lowered::Exact(i) => i.to_string(),
         Lowered::Pseudo(i) => format!("pseudo {i}"),
         Lowered::Stop(r) => format!("stop: {r}"),
+    }
+}
+
+#[test]
+fn maxwell_gradients() {
+    let fields = (7 << 51) | (3 << 31) | (3 << 28) | (8 << 20) | (7 << 16) | (2 << 8) | 4;
+    for (base, want) in [
+        (
+            0xde00_0000_0000_0000_u64 | (12 << 36),
+            "TXD R6, R4, R2, R8, 0x2, 0xc, ARRAY_2D, 0x3",
+        ),
+        (0xde40_0000_0000_0000, "TXD.B R6, R4, R2, R8, ARRAY_2D, 0x3"),
+    ] {
+        let word = base | fields;
+        let read = |w| lower(&Inst::decode(w, 8).unwrap());
+        assert_eq!(sm86_text(&read(word)), want);
+        assert!(matches!(read(word | (1 << 50)), Lowered::Stop(_)));
+        assert!(matches!(read(word ^ (1 << 51)), Lowered::Stop(_)));
+    }
+}
+
+#[test]
+fn maxwell_fetch_handles() {
+    let fields = (7 << 51) | (5 << 31) | (2 << 28) | (8 << 20) | (7 << 16) | (2 << 8) | 4;
+    for (base, want) in [
+        (
+            0xdc00_0000_0000_0000_u64 | (12 << 36) | (1 << 35),
+            "TLD.LZ.AOFFI R6, R4, R2, R8, 0x2, 0xc, 2D, 0x5",
+        ),
+        (
+            0xdec0_0000_0000_0000 | (1 << 38),
+            "TLD4.B.G R6, R4, R2, R8, 2D, 0x5",
+        ),
+    ] {
+        let read = |w| lower(&Inst::decode(w, 8).unwrap());
+        assert_eq!(sm86_text(&read(base | fields)), want);
+        assert!(matches!(
+            read((base | fields) ^ (1 << 51)),
+            Lowered::Stop(_)
+        ));
+    }
+}
+
+#[test]
+fn maxwell_integer_products() {
+    let common = (7 << 16) | (2 << 8) | 1;
+    let c = 4 << 39;
+    let b = 3 << 20;
+    for (base, want) in [
+        (0x5a00_0000_0000_0000_u64 | c, "R3, R4"),
+        (0x3400_0000_0000_0000 | c, "0x3, R4"),
+        (0x4a00_0000_0000_0000 | c, "c[0x0][0xc], R4"),
+        (0x5200_0000_0000_0000 | c, "R4, c[0x0][0xc]"),
+        (0x1000_0000_0000_0000, "0x3, R1"),
+        (0x5c38_0000_0000_0000, "R3, RZ"),
+        (0x3838_0000_0000_0000, "0x3, RZ"),
+        (0x4c38_0000_0000_0000, "c[0x0][0xc], RZ"),
+        (0x1f00_0000_0000_0000, "0x3, RZ"),
+    ] {
+        let i = Inst::decode(base | common | b, 8).unwrap();
+        assert_eq!(sm86_text(&lower(&i)), format!("IMAD.U32 R1, R2, {want}"));
+    }
+    for flag in [47, 49, 50, 51, 54] {
+        let i = Inst::decode(0x5a00_0000_0000_0000 | common | b | c | (1 << flag), 8).unwrap();
+        assert!(matches!(lower(&i), Lowered::Stop(_)));
+    }
+}
+
+#[test]
+fn maxwell_funnel_shift() {
+    let args = (4 << 39) | (3 << 20) | (7 << 16) | (2 << 8) | 1;
+    for (bits, want) in [
+        (0x5bf8_0000_0000_0000_u64, "SHF.L.U32.HI R1, R2, R3, R4"),
+        (
+            0x5cf8_0000_0000_0000 | (3 << 37) | (1 << 48),
+            "SHF.R.S64.HI R1, R2, R3, R4",
+        ),
+        (
+            0x36f8_0000_0000_0000 | (2 << 37) | (1 << 50) | (1 << 25),
+            "SHF.L.U64.W.HI R1, R2, 0x23, R4",
+        ),
+        (
+            0x38f8_0000_0000_0000 | (1 << 50),
+            "SHF.R.U32.W R1, R2, 0x3, R4",
+        ),
+    ] {
+        let read = |w| lower(&Inst::decode(w, 8).unwrap());
+        assert_eq!(sm86_text(&read(bits | args)), want);
+        assert!(matches!(read(bits | args | (1 << 49)), Lowered::Stop(_)));
+        assert!(matches!(read(bits | args | (1 << 47)), Lowered::Stop(_)));
+    }
+}
+
+#[test]
+fn maxwell_byte_permutation() {
+    let args = (4 << 39) | (3 << 20) | (7 << 16) | (2 << 8) | 1;
+    for (bits, want) in [
+        (0x5bc0_0000_0000_0000_u64, "R3, R4"),
+        (0x36c0_0000_0000_0000, "0x3, R4"),
+        (0x4bc0_0000_0000_0000, "c[0x0][0xc], R4"),
+        (0x53c0_0000_0000_0000, "R4, c[0x0][0xc]"),
+    ] {
+        for (mode, suffix) in ["", ".F4E", ".B4E", ".RC8", ".ECL", ".ECR", ".RC16"]
+            .iter()
+            .enumerate()
+        {
+            let i = Inst::decode(bits | args | ((mode as u64) << 48), 8).unwrap();
+            assert_eq!(
+                sm86_text(&lower(&i)),
+                format!("PRMT{suffix} R1, R2, {want}")
+            );
+        }
+        assert!(matches!(
+            lower(&Inst::decode(bits | args | (7 << 48), 8).unwrap()),
+            Lowered::Stop(_)
+        ));
+    }
+}
+
+#[test]
+fn maxwell_mov_small() {
+    let word = 0x3898_0000_0007_0001_u64 | (15 << 39) | (5 << 20);
+    let read = |w| sm86_text(&lower(&Inst::decode(w, 8).unwrap()));
+    assert_eq!(read(word), "MOV R1, 0x5");
+    assert_eq!(read(word | (1 << 56)), "MOV R1, 0xfff80005");
+    assert!(read(word ^ (1 << 39)).starts_with("stop:"));
+}
+
+#[test]
+fn maxwell_double_arithmetic() {
+    let args = (7 << 16) | (2 << 8) | 6;
+    for (opc, src, want) in [
+        (0x5c70_u64, 4, "DADD R6, R2, R4"),
+        (0x3870, 0x3ff00, "DADD R6, R2, 1"),
+        (0x4c70, 4, "DADD R6, R2, c[0x0][0x10]"),
+        (0x5c80, 4, "DMUL R6, R2, R4"),
+        (0x3880, 0x3ff00, "DMUL R6, R2, 1"),
+        (0x4c80, 4, "DMUL R6, R2, c[0x0][0x10]"),
+        (0x5b70, 4, "DFMA R6, R2, R4, R8"),
+        (0x3670, 0x3ff00, "DFMA R6, R2, 1, R8"),
+        (0x4b70, 4, "DFMA R6, R2, c[0x0][0x10], R8"),
+        (0x5370, 4, "DFMA R6, R2, R8, c[0x0][0x10]"),
+    ] {
+        let rc = if want.starts_with("DFMA") { 8 << 39 } else { 0 };
+        let w = (opc << 48) | rc | (src << 20) | args;
+        let read = |w| lower(&Inst::decode(w, 8).unwrap());
+        assert_eq!(sm86_text(&read(w)), want);
+        assert!(matches!(read(w | (1 << 47)), Lowered::Stop(_)));
+    }
+}
+
+#[test]
+fn maxwell_double_minmax() {
+    for (base, src, want) in [
+        (0x5c50_u64, 4, "R4"),
+        (0x3950, 0x3ff00, "-1"),
+        (0x4c50, 4, "c[0x0][0x10]"),
+    ] {
+        let word = (base << 48) | (11 << 39) | (src << 20) | (7 << 16) | (2 << 8) | 6;
+        let read = |w| lower(&Inst::decode(w, 8).unwrap());
+        assert_eq!(
+            sm86_text(&read(word)),
+            format!("pseudo DMNMX R6, R2, {want}, !P3")
+        );
+        assert!(matches!(read(word | (1 << 47)), Lowered::Stop(_)));
+    }
+}
+
+#[test]
+fn maxwell_divide_check() {
+    for (base, src, want) in [
+        (0x5c88_u64, 5, "R5"),
+        (0x3888, 0x3f800, "1"),
+        (0x4c88, 0x4001, "c[0x1][0x4]"),
+    ] {
+        let word = (base << 48) | (src << 20) | (7 << 16) | (4 << 8) | (6 << 3);
+        let read = |w| lower(&Inst::decode(w, 8).unwrap());
+        assert_eq!(
+            sm86_text(&read(word)),
+            format!("pseudo FCHK.DIVIDE P6, R4, {want}")
+        );
+        assert_eq!(
+            sm86_text(&read(word | (1 << 48))),
+            format!("pseudo FCHK.DIVIDE P6, -R4, {want}")
+        );
+        for mode in 1..64 {
+            assert!(matches!(read(word | (mode << 39)), Lowered::Stop(_)));
+        }
+    }
+}
+
+#[test]
+fn maxwell_double_predicates() {
+    for (base, src, want) in [
+        (0x5b84_u64, 4, "R4"),
+        (0x3684, 0x3ff00, "1"),
+        (0x4b84, 4, "c[0x0][0x10]"),
+    ] {
+        let word = (base << 48) | (7 << 39) | (src << 20) | (7 << 16) | (2 << 8) | 6;
+        let read = |w| lower(&Inst::decode(w, 8).unwrap());
+        assert_eq!(
+            sm86_text(&read(word)),
+            format!("DSETP.GT.AND P0, P6, R2, {want}, PT")
+        );
+        assert!(matches!(read(word | (3 << 45)), Lowered::Stop(_)));
+    }
+}
+
+#[test]
+fn maxwell_dset_sources() {
+    for (base, src, want) in [
+        (0x5904_u64, 4, "R4"),
+        (0x3204, 0x3ff00, "1"),
+        (0x4904, 4, "c[0x0][0x10]"),
+    ] {
+        let word = (base << 48) | (7 << 39) | (src << 20) | (7 << 16) | (2 << 8) | 6;
+        let read = |w| lower(&Inst::decode(w, 8).unwrap());
+        assert_eq!(
+            sm86_text(&read(word)),
+            format!("pseudo DSET.GT.AND R6, R2, {want}, PT")
+        );
+        assert!(matches!(read(word | (1 << 47)), Lowered::Stop(_)));
+    }
+}
+
+#[test]
+fn maxwell_packed_samples() {
+    for (base, name, dim) in [
+        (0xd030_u64, "TEX", 1),
+        (0xd230, "TLD", 0),
+        (0xdf80, "TLD4", 1),
+    ] {
+        let word = (base << 48) | (8 << 36) | (6 << 28) | (4 << 20) | (7 << 16) | (2 << 8) | 1;
+        let Lowered::Exact(s) = lower(&Inst::decode(word, 8).unwrap()) else {
+            panic!("{name} packed result stopped")
+        };
+        assert_eq!(s.mnemonic, name);
+        assert!(s.has("SCR") && s.has("F16.RN"));
+        assert_eq!((s.fields.rd, s.fields.rc, s.fields.mask), (1, 6, 15));
+        assert_eq!((s.fields.tex.dim, s.fields.tex.f16), (dim, 1));
+    }
+}
+
+#[test]
+fn maxwell_surface_images() {
+    let args = (3 << 33) | (7 << 16) | (2 << 8) | 4;
+    let bound = 8 << 36;
+    let reg = 6 << 39;
+    for (base, want) in [
+        (
+            0xeb08_0000_0000_0000_u64 | bound | (15 << 20),
+            "SULD.P.2D.IGN R4, [R2], 0x2, 0x8",
+        ),
+        (
+            0xeb00_0000_0000_0000 | reg | (15 << 20),
+            "SULD.P.2D.IGN R4, [R2], R6",
+        ),
+        (
+            0xeb28_0000_0000_0000 | bound | (15 << 20),
+            "SUST.P.2D.IGN [R2], R4, 0x2, 0x8",
+        ),
+        (
+            0xeb58_0000_0000_0000 | bound,
+            "SURED.D.2D.ADD.IGN [R2], R4, 0x2, 0x8",
+        ),
+        (
+            0xea00_0000_0000_0000 | bound | (8 << 20),
+            "SUATOM.D.2D.ADD.IGN R4, [R2], R8, 0x2, 0x8",
+        ),
+        (
+            0xea70_0000_0000_0000 | reg | (8 << 20),
+            "SUATOM.D.2D.ADD.IGN R4, [R2], R8, R6",
+        ),
+        (
+            0xeb80_0000_0000_0000 | reg | (8 << 20),
+            "SUATOM.D.2D.ADD.IGN R4, [R2], R8, R6",
+        ),
+    ] {
+        let i = Inst::decode(base | args, 8).unwrap();
+        let l = lower(&i);
+        assert_eq!(sm86_text(&l), want);
+        let Lowered::Exact(s) = l else { unreachable!() };
+        assert_eq!(s.fields.ra, 2);
+        if s.mnemonic == "SUATOM" {
+            assert_eq!((s.fields.rd, s.fields.rb), (4, 8));
+        }
+        if s.mnemonic == "SULD" {
+            assert_eq!(s.fields.rd, 4);
+        }
+    }
+}
+
+#[test]
+fn maxwell_raw_images() {
+    for (base, name, reg) in [
+        (0xeb18_u64, "SULD", false),
+        (0xeb10, "SULD", true),
+        (0xeb38, "SUST", false),
+        (0xeb30, "SUST", true),
+    ] {
+        for size in 0..7 {
+            let handle = if reg { 6 << 39 } else { 8 << 36 };
+            let word = (base << 48) | handle | (3 << 33) | (size << 20) | (7 << 16) | (2 << 8) | 4;
+            let read = |w| lower(&Inst::decode(w, 8).unwrap());
+            let Lowered::Exact(op) = read(word) else {
+                panic!("{name} size {size} stopped")
+            };
+            assert_eq!(op.mnemonic, name);
+            assert!(op.has("D"));
+            assert_eq!(op.fields.tex.ty, u8::try_from(size).unwrap());
+            assert!(matches!(read(word | (1 << 23)), Lowered::Stop(_)));
+        }
+    }
+}
+
+#[test]
+fn maxwell_geometry_io() {
+    for (word, want) in [
+        (0xefa0_7000_0047_0201_u64, "IADD3 R1, R2, 0x4, RZ"),
+        (0xefa0_7000_7ff7_0201, "IADD3 R1, R2, 0xffffffff, RZ"),
+        (0xefd0_0000_0007_0201, "ISBERD R1, [R2]"),
+        (0xfbe0_0080_0ff7_0201, "OUT.EMIT R1, R2, RZ"),
+        (
+            0xebe0_0184_0037_0201,
+            "OUT.EMIT_THEN_CUT R1, R2, c[0x1][0xc]",
+        ),
+        (0xfbe0_0080_0037_0201, "OUT.EMIT R1, R2, R3"),
+        (0xf6e0_0100_0007_0201, "OUT.CUT R1, R2, 0x0"),
+        (0xf6e0_0180_0037_0201, "OUT.EMIT_THEN_CUT R1, R2, 0x3"),
+    ] {
+        assert_eq!(sm86_text(&lower(&Inst::decode(word, 8).unwrap())), want);
+    }
+}
+
+#[test]
+fn maxwell_video_predicate() {
+    let word = 0x50f4_0000_0000_0000_u64
+        | (1 << 43)
+        | (7 << 39)
+        | (6 << 36)
+        | (6 << 28)
+        | (5 << 20)
+        | (7 << 16)
+        | (4 << 8)
+        | 15;
+    let read = |w| sm86_text(&lower(&Inst::decode(w, 8).unwrap()));
+    assert_eq!(read(word), "ISETP.LT.U32.AND P1, PT, R4, R5, PT");
+    assert_eq!(read(word | (3 << 48)), "ISETP.LT.AND P1, PT, R4, R5, PT");
+    assert!(read(word | (1 << 48)).starts_with("stop:"));
+}
+
+#[test]
+fn maxwell_stop_reasons() {
+    for (op, src) in forms() {
+        if let Row::Stop { reason } = row(op, src) {
+            assert_ne!(reason, "no semantic check yet", "{op:?} {src:?}");
+            let enc = ENCODINGS
+                .iter()
+                .find(|e| e.op == op && e.src == src)
+                .unwrap();
+            let inst = Inst::decode(enc.bits, 8).unwrap();
+            assert_eq!(lower(&inst), Lowered::Stop(reason));
+        }
+    }
+}
+
+#[test]
+fn maxwell_cas_operands() {
+    let args = (8 << 20) | (7 << 16) | (2 << 8) | 4;
+    let read = |w| sm86_text(&lower(&Inst::decode(w | args, 8).unwrap()));
+    assert_eq!(
+        read(0xeef1_0000_c000_0000),
+        "ATOMG.E.CAS.STRONG.GPU PT, R4, [R2.64+0xc], R8, R9"
+    );
+    assert_eq!(
+        read(0xeef3_ffff_8000_0000),
+        "ATOMG.E.CAS.64.STRONG.GPU PT, R4, [R2.64-0x8], R8, R10"
+    );
+    assert_eq!(
+        read(0xee40_0000_c000_0000),
+        "ATOMS.CAS R4, [R2+0xc], R8, R9"
+    );
+    assert_eq!(
+        read(0xee4f_ffff_c000_0000),
+        "ATOMS.CAS R4, [R2-0x4], R8, R9"
+    );
+    for top in [
+        0xee00_u64, 0xee20, 0xee50, 0xee60, 0xee70, 0xeef0, 0xeef5, 0xeef9, 0xeefd,
+    ] {
+        assert!(read(top << 48).starts_with("stop:"));
+    }
+}
+
+#[test]
+fn maxwell_cas_rejects_incomplete_tuples() {
+    for (top, ra, rb, rd) in [
+        (0xeef1_u64, 254_u64, 8_u64, 4_u64),
+        (0xeef1, 2, 254, 4),
+        (0xeef3, 2, 252, 4),
+        (0xeef3, 2, 8, 254),
+        (0xee40, 2, 254, 4),
+        (0xee40, 2, 255, 4),
+    ] {
+        let w = top << 48 | rb << 20 | 7 << 16 | ra << 8 | rd;
+        assert!(
+            matches!(lower(&Inst::decode(w, 8).unwrap()), Lowered::Stop(_)),
+            "{w:016x}"
+        );
+    }
+}
+
+#[test]
+fn maxwell_bound_surface_cas_never_becomes_add() {
+    let args = (3 << 33) | (8 << 20) | (7 << 16) | (2 << 8) | 4;
+    let bound = 0xea80_0000_0000_0000_u64 | (8 << 36);
+    let indirect = 0xead0_0000_0000_0000_u64 | (6 << 39);
+    for (base, op, text) in [
+        (
+            bound,
+            Op::SuatomCas,
+            "SUATOM.D.2D.CAS.IGN R4, [R2], R8, 0x2, 0x8",
+        ),
+        (
+            bound | (1 << 51),
+            Op::SuatomCas,
+            "SUATOM.D.2D.CAS.S32.IGN R4, [R2], R8, 0x2, 0x8",
+        ),
+        (
+            indirect,
+            Op::SuatomCasB,
+            "SUATOM.D.2D.CAS.IGN R4, [R2], R8, R6",
+        ),
+        (
+            indirect | (1 << 36),
+            Op::SuatomCasB,
+            "SUATOM.D.2D.CAS.S32.IGN R4, [R2], R8, R6",
+        ),
+    ] {
+        let i = Inst::decode(base | args, 8).unwrap();
+        assert_eq!(i.op(), op);
+        assert_eq!(sm86_text(&lower(&i)), text);
+    }
+    for base in [
+        0xeac0_u64 << 48,
+        0xeac8 << 48,
+        bound | (2 << 51),
+        indirect | (2 << 36),
+        bound | (1 << 30),
+        indirect | (254 << 20),
+    ] {
+        assert!(matches!(
+            lower(&Inst::decode(base | args, 8).unwrap()),
+            Lowered::Stop(_)
+        ));
+    }
+}
+
+#[test]
+fn maxwell_formatted_atomics_never_become_raw_word_operations() {
+    for top in [0xeb40_u64, 0xeb48, 0xea60, 0xea68] {
+        let i = Inst::decode((top << 48) | (7 << 16), 8).unwrap();
+        assert!(matches!(lower(&i), Lowered::Stop(_)), "{top:x}");
+    }
+}
+
+#[test]
+fn maxwell_form_masks_are_disjoint() {
+    for (n, a) in ENCODINGS.iter().enumerate() {
+        for b in &ENCODINGS[n + 1..] {
+            assert_ne!(
+                (a.bits ^ b.bits) & a.mask & b.mask,
+                0,
+                "{:?} and {:?} overlap at {:#018x}",
+                a.form,
+                b.form,
+                a.bits | b.bits
+            );
+        }
     }
 }
 
@@ -716,7 +1198,19 @@ fn compare_and_conversion_forms_lower_by_their_fields() {
             "stop: IMNMX with an extended mode or the condition code",
         ),
         (
+            maxwell(Op::S2r, Src::None, &[("Dest", 3), ("SReg", 17)]),
+            "S2R R3, SR_INVOCATION_ID",
+        ),
+        (
+            maxwell(Op::S2r, Src::None, &[("Dest", 3), ("SReg", 29)]),
+            "S2R R3, SR_INVOCATION_INFO",
+        ),
+        (
             maxwell(Op::S2r, Src::None, &[("Dest", 3), ("SReg", 30)]),
+            "MOV R3, 0x3f800000",
+        ),
+        (
+            maxwell(Op::S2r, Src::None, &[("Dest", 3), ("SReg", 31)]),
             "MOV R3, 0x3f800000",
         ),
         (

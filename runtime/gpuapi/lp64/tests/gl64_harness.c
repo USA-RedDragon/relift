@@ -10,6 +10,7 @@
 #include "../tg64.h"
 
 #include <stdint.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -249,6 +250,7 @@ static int resolve_names(const char *offered)
 /** @brief The guest debug callback the harness registers: a host function at a thunk slot, as lifted code would be. */
 static uint32_t debug_seen;
 static char debug_text[256];
+static uint64_t debug_last_user;
 
 static uint64_t debug_guest_fn(rl_ctx *c, uint8_t *m);
 
@@ -317,6 +319,7 @@ static uint64_t debug_guest_fn(rl_ctx *c, uint8_t *m)
 #endif
     if (id == 77 && user) {
         debug_seen++;
+        debug_last_user = user;
         snprintf(debug_text, sizeof debug_text, "%s", (const char *)m + text);
     }
     return 0;
@@ -495,6 +498,113 @@ static int errno_out(void)
     return bad ? 11 : 0;
 }
 
+extern bool gl64_capture_window, gl64_reject_frame, gl64_reject_open;
+extern uint32_t gl64_fallback_height;
+extern unsigned gl64_presented_count;
+extern uint8_t gl64_presented_pixel[4];
+
+enum deferred_egl_object { DEFER_NONE, DEFER_CONTEXT, DEFER_READ_SURFACE };
+
+static int swap_readback(bool capture, enum deferred_egl_object deferred)
+{
+    enum { draw = 0x3059, read = 0x305a, config_id = 0x3028,
+           read_fbo = 0x8ca8, read_fbo_binding = 0x8caa, pbo = 0x88eb, pbo_binding = 0x88ed,
+           pack_row_length = 0x0d02, pack_skip_rows = 0x0d03 };
+    gaddr d = EGLC("eglGetCurrentDisplay"), ctx = EGLC("eglGetCurrentContext");
+    gaddr previous = EGLC("eglGetCurrentSurface", I(draw));
+    gaddr cfg_id = galloc(4), cfg = galloc(8), count = galloc(4);
+    if (!EGLC("eglQueryContext", I(d), I(ctx), I(config_id), I(cfg_id)))
+        return 1;
+    int32_t attrs[] = {config_id, (int32_t)rd32(cfg_id), EGL_SURFACE_TYPE_, EGL_PBUFFER_BIT_, EGL_NONE_};
+    if (!EGLC("eglChooseConfig", I(d), I(ints(attrs, sizeof attrs / 4)), I(cfg), I(1), I(count)) || rd32(count) != 1)
+        return 2;
+    gl64_capture_window = capture;
+    gaddr saved = EGLC("eglGetDisplay", I(0x1234));
+    gaddr window = EGLC("eglCreateWindowSurface", I(saved), I(rd64(cfg)), I(0x42), I(0));
+    if (!window || !EGLC("eglMakeCurrent", I(d), I(window), I(previous), I(ctx)))
+        return 3;
+    GLC("glClearColor", F(1.0f), F(0.0f), F(0.0f), F(1.0f));
+    GLC("glClear", I(GL_COLOR_BUFFER_BIT));
+    uint32_t fb = gen("glGenFramebuffers", 1), b = gen("glGenBuffers", 1);
+    GLC("glBindFramebuffer", I(read_fbo), I(fb));
+    GLC("glBindBuffer", I(pbo), I(b));
+    GLC("glBufferData", I(pbo), I(32), I(0), I(0x88e4));
+    GLC("glPixelStorei", I(pack_row_length), I(1000));
+    GLC("glPixelStorei", I(pack_skip_rows), I(5));
+    if (GL0("glGetError"))
+        return 4;
+    GLC("glEnable", I(0xffffffffu));
+    if (deferred == DEFER_CONTEXT && !EGLC("eglDestroyContext", I(d), I(ctx)))
+        return 5;
+    if (deferred == DEFER_READ_SURFACE && !EGLC("eglDestroySurface", I(d), I(previous)))
+        return 6;
+    bool swap = EGLC("eglSwapBuffers", I(d), I(window));
+    uint32_t error = (uint32_t)GL0("glGetError");
+    bool kept = EGLC("eglGetCurrentContext") == ctx && EGLC("eglGetCurrentSurface", I(draw)) == window &&
+                EGLC("eglGetCurrentSurface", I(read)) == previous;
+    gaddr value = galloc(4);
+    const uint32_t params[] = {read_fbo_binding, pbo_binding, pack_row_length, pack_skip_rows};
+    const uint32_t want[] = {fb, b, 1000, 5};
+    for (unsigned i = 0; i < sizeof params / sizeof *params; i++) {
+        GLC("glGetIntegerv", I(params[i]), I(value));
+        kept = kept && rd32(value) == want[i];
+    }
+    bool invalid = EGLC("eglSwapBuffers", I(d), I(0));
+    uint32_t egl_error = (uint32_t)EGLC("eglGetError");
+    const uint8_t red[] = {255, 0, 0, 255};
+    printf("swap %d presented %u (%u,%u,%u,%u) state %d GL error %#x invalid swap %d EGL error %#x\n",
+           swap, gl64_presented_count, gl64_presented_pixel[0], gl64_presented_pixel[1],
+           gl64_presented_pixel[2], gl64_presented_pixel[3], kept, error, invalid, egl_error);
+    bool pixels = capture ? gl64_presented_count == 1 && !memcmp(gl64_presented_pixel, red, sizeof red)
+                          : gl64_presented_count == 0;
+    bool rejected = true;
+    if (capture && deferred == DEFER_NONE) {
+        gl64_reject_frame = true;
+        rejected = !EGLC("eglSwapBuffers", I(d), I(window)) && gl64_presented_count == 1;
+        printf("rejected frame reported as failure %d\n", rejected);
+    }
+    bool released = true;
+    if (deferred == DEFER_CONTEXT) {
+        released = EGLC("eglMakeCurrent", I(d), I(0), I(0), I(0)) && !EGLC("eglGetCurrentContext") &&
+                   !EGLC("eglDestroyContext", I(d), I(ctx)) && EGLC("eglGetError") == 0x3006;
+    } else if (deferred == DEFER_READ_SURFACE) {
+        released = EGLC("eglReleaseThread") && !EGLC("eglGetCurrentSurface", I(read)) &&
+                   !EGLC("eglDestroySurface", I(d), I(previous)) && EGLC("eglGetError") == 0x300d;
+    }
+    if (deferred != DEFER_NONE)
+        printf("deferred object freed at unbind: %d\n", released);
+    return !(swap && pixels && kept && error == 0x0500 && !invalid && egl_error == 0x300d && released && rejected);
+}
+
+static int fallback_size(void)
+{
+    gaddr d = EGLC("eglGetDisplay", I(0x1234));
+    gaddr ctx = EGLC("eglGetCurrentContext"), id = galloc(4);
+    if (!EGLC("eglQueryContext", I(d), I(ctx), I(0x3028), I(id)))
+        return 1;
+    int32_t attrs[] = {0x3028, (int32_t)rd32(id), EGL_SURFACE_TYPE_, EGL_PBUFFER_BIT_, EGL_NONE_};
+    gaddr cfgs = galloc(8), n = galloc(4), w = galloc(4), h = galloc(4);
+    if (!EGLC("eglChooseConfig", I(d), I(ints(attrs, sizeof attrs / 4)), I(cfgs), I(1), I(n)) || !rd32(n))
+        return 1;
+    gl64_fallback_height = 300;
+    gaddr s = EGLC("eglCreateWindowSurface", I(d), I(rd64(cfgs)), I(0), I(0));
+    if (!s || !EGLC("eglMakeCurrent", I(d), I(s), I(s), I(ctx)) ||
+        !EGLC("eglQuerySurface", I(d), I(s), I(EGL_WIDTH_), I(w)) ||
+        !EGLC("eglQuerySurface", I(d), I(s), I(EGL_HEIGHT_), I(h)) || !EGLC("eglSwapBuffers", I(d), I(s)))
+        return 2;
+    gl64_capture_window = gl64_reject_open = true;
+    bool failed = !EGLC("eglCreateWindowSurface", I(d), I(rd64(cfgs)), I(0x42), I(0));
+    printf("headless fallback %ux%u, rejected open reported as failure %d\n", rd32(w), rd32(h), failed);
+    return !(rd32(w) == 400 && rd32(h) == 300 && failed);
+}
+
+#define FLUSH_ARG(x) I(x)
+#define FLUSH_HOST_GET (void (*)(unsigned, unsigned, void **))tg64_dlsym("libGL.so.1", "glGetBufferPointerv", "glXGetProcAddressARB")
+#include "../../tests/gl_flush.h"
+#define TEST_DEBUG_FN DEBUG_FN
+#define TEST_DEBUG_HOST_GET (void (*)(unsigned, void **))tg64_dlsym("libGL.so.1", "glGetPointerv", "glXGetProcAddressARB")
+#include "../../tests/gl_contexts.h"
+
 int main(int argc, char **argv)
 {
     mem = mmap(NULL, WINDOW, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
@@ -514,10 +624,24 @@ int main(int argc, char **argv)
         return egl_extensions();
     if (argc > 2 && strcmp(argv[1], "--egl-names") == 0)
         return egl_names(argv[2]);
+    if (argc > 1 && strcmp(argv[1], "--fallback-size") == 0)
+        return fallback_size();
     if (argc > 1 && strcmp(argv[1], "--window-size") == 0)
         return window_size();
     if (argc > 1 && strcmp(argv[1], "--debug-output") == 0)
         return debug_output();
+    if (argc > 1 && strcmp(argv[1], "--flush-invalid") == 0)
+        return invalid_map_flush();
+    if (argc > 1 && strcmp(argv[1], "--map-contexts") == 0)
+        return separate_buffer_maps();
+    if (argc > 1 && strcmp(argv[1], "--debug-contexts") == 0)
+        return separate_debug_callbacks();
+    if (argc > 1 && strcmp(argv[1], "--swap-readback") == 0)
+        return swap_readback(true, DEFER_NONE);
+    if (argc > 1 && strcmp(argv[1], "--swap-destroyed-context") == 0)
+        return swap_readback(true, DEFER_CONTEXT);
+    if (argc > 1 && strcmp(argv[1], "--swap-destroyed-read-surface") == 0)
+        return swap_readback(true, DEFER_READ_SURFACE);
     scenario(argc > 1 ? argv[1] : NULL);
     return window_default_config() ? 0 : 4;
 }

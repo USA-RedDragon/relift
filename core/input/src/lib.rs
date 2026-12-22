@@ -13,7 +13,7 @@ mod model;
 mod names;
 mod native;
 
-pub use bind::{BindingTarget, Bindings, Device, Half, HostInput, KeyBindingSetting};
+pub use bind::{BindingTarget, Bindings, Device, Half, HostInput, KeyBindingSetting, MAX_CHORD};
 pub use cdecl::{declarations_c, extras_c_file};
 pub use error::Error;
 pub use json::input_section;

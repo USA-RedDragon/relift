@@ -13,10 +13,10 @@ the AppImage, the APK and its library, and the iOS app. A title that a host
 shows to people (an app label, the desktop entry name) is the program's own
 title, kept apart from the file name.
 
-| Host | `relift build` output |
+| Host | `relift build` output for eligible release builds |
 |---|---|
-| Linux | the program and `<project>.AppImage` beside it |
-| macOS | `<project>.app`, signed, optionally notarized |
+| Linux | the program, plus `<project>.AppImage` beside it when AppImage packaging is enabled and `appimagetool` is available |
+| macOS | the program, plus a signed `<project>.app` when desktop packaging is enabled; notarization is optional |
 | Windows | the release executable and any runtime DLLs |
 | WebAssembly (`--target wasm32-wasip1`) | a local `.wasm` module for a browser or standalone runtime; [supported inputs](#webassembly-output) |
 | Android (`--target android-arm64` or `android-x64`) | a signed APK |
@@ -71,21 +71,26 @@ scripts/ci/ps4.sh
 
 The script verifies download checksums, builds the shader compiler and runs
 native tests with stand-ins for console calls. It then links a synthetic
-GameCube program into `gamecube.elf` using the OpenOrbis startup code and
-libraries. Flipper uses Rust's FreeBSD target for the x86-64 calling
-convention, without the Rust standard library. Rust panics abort. The
-prebuilt `alloc` library still references exception handling routines, so
-the host links OpenOrbis `libunwind` and aborts if a foreign exception
-reaches its Rust personality callback. The link test does not run the ELF
-or require a console.
+GameCube program into `gamecube.elf`, using source-built startup code, OpenOrbis
+musl and libunwind, and LLVM compiler-rt builtins. The pinned OpenOrbis SDK
+still supplies headers, the linker script and the five import libraries.
+Flipper uses Rust's FreeBSD target for the x86-64 calling convention, without
+the Rust standard library. Rust panics abort. The prebuilt `alloc` library still
+references exception handling routines, so the host links the source-built
+libunwind and aborts if a foreign exception reaches its Rust personality
+callback. The check relinks the same objects against the pinned SDK runtime
+archives and compares link inputs, retained members, imports and external
+symbols. It does not run the ELF or require a console.
 
 The script prints the paths to `librelift-ps4.a`, `libopengnm.a` and
 `librelift_gpu_flipperc.a`. To link your own program, replace the synthetic
 unit and DOL in `runtime/hosts/ps4/tests/link.c` with your lifted units and
 DOL. Build the units with `RL_CODE_WINDOWS` and `RL_CODE_WIN_BITS=32` and
-pass the program to `rl_gc_main`. The build stages its common notices in
-`$BUILD/licenses/`. There is no PS4 launcher, installable package or deployment
-step at this stage.
+pass the program to `rl_gc_main`. The build stages common notices and the exact
+source-runtime notice in `$BUILD/licenses/`. `$BUILD/ps4-runtime/dist/` contains
+the verified runtime files, the same notice and a checksummed source kit. See
+`scripts/toolchain/ps4-runtime/README.md` for a rebuild without the SDK.
+There is no PS4 launcher, installable package or deployment step at this stage.
 
 The external tools are [OpenOrbis](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain)
 (GPL-3.0 toolchain), [opengnm](https://github.com/PS4-OpenGNM/opengnm) and
@@ -129,9 +134,9 @@ generated one.
 
 ## Linux: AppImage
 
-On Linux `relift build` also writes `<project>.AppImage` beside the program:
-one executable that runs on a mainstream distribution with nothing installed
-but glibc and the system's graphics stack. It holds the program, the shared
+An eligible Linux release build can write `<project>.AppImage` beside the
+program: one executable that runs on a mainstream distribution with nothing
+installed but glibc and the system's graphics stack. It holds the program, the shared
 libraries it needs that a distribution cannot be relied on to have (SDL3), a
 desktop file and icon, the self-description (`relift info <game>.AppImage`
 reads it without running the game) and the license of everything bundled
@@ -141,15 +146,35 @@ Switch game's romfs and DLC go inside as plain images (`romfs.img`); saves,
 settings and the SD card go to `$XDG_DATA_HOME/<game>` (default
 `~/.local/share/<game>`), never into the AppImage.
 
-It needs `appimagetool` on `PATH` (or `toolchain.appimagetool`); without it
-the build prints how to get it and still finishes. The AppImage runtime (the
-start of the file; MIT, from github.com/AppImage/type2-runtime) is pinned by
-release tag and SHA-256 in `relift/src/appimage_runtime.rs`. The first
-packaging build fetches it into `<cache>/sdk/appimage-runtime/<tag>/<arch>`,
-checks the hash and moves it into place in one step; later builds, on any
-number of processes at once, use the cached file with no network. On a
-machine with no network, copy that file there from another. Its license is
-listed in `BUNDLED.txt` and shipped as `type2-runtime-LICENSE`. Test and
+Packaging uses an explicitly configured `toolchain.appimagetool`, the
+launcher-provided tool, `appimagetool` on `PATH`, or a verified cache entry, in
+that order. The Builder asks before downloading this optional tool. On Linux
+x86-64 or ARM64, set `RELIFT_APPIMAGETOOL_DOWNLOAD=1` for a CLI build to allow
+a download of the pinned tool if none is available locally. The CLI tries
+the configured release mirror, then upstream. Only the pinned SHA-256 is
+accepted, and it is checked again on reuse. On an offline machine, place the
+matching upstream asset at `<cache>/sdk/appimagetool/<version>/appimagetool-linux-<host>.AppImage`
+(`x64` or `arm64`) and make it executable. `RELIFT_APPIMAGE_CACHE_ONLY=1`
+blocks both AppImage tool and runtime downloads. Resource preflight never
+fetches either, even when the build may download it later.
+
+Without the tool, `package.appimage = "auto"` prints a hint and skips the
+AppImage, while `"always"` fails the build. `"never"` skips packaging. Relift
+builds the AppImage runtime (the executable at the start of the file) from AppImage/type2-runtime
+20251108. The first packaging build fetches the architecture's stub from
+relift's release mirror, if configured, or GitHub Releases. It checks the
+stub against `scripts/toolchain/appimage-runtime/SHA256SUMS` before placing it
+in `<cache>/sdk/appimage-runtime/<tag>/<arch>`. Later builds use the same
+verified cached file without network access. For an offline machine, copy
+the matching `runtime-<arch>` asset to that cache path as `<arch>`.
+
+The stub is separate from the application and statically links libraries,
+including LGPL-2.1 libfuse. `usr/share/licenses/<game>/appimage-runtime-NOTICES.txt`
+carries their full license texts and the source offer. The
+[AppImage runtime toolchain release](https://github.com/USA-RedDragon/relift/releases/tag/toolchain-appimage-runtime-v0.0.0)
+provides both stubs, the upstream source archive, checksums and the corresponding
+source and link inputs. Start with `RELINK.md` in the relinking archive to
+relink the stub or replace it without changing the appended SquashFS. Test and
 corpus runs that exercise the program, not the package, set
 `RELIFT_PACKAGE_APPIMAGE=never`. `package.appimage` is `auto` (the default),
 `always` (a missing tool fails the build) or `never`.

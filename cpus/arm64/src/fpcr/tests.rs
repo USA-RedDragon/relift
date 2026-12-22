@@ -81,12 +81,11 @@ impl Prog {
     }
 
     fn constant(&self) -> bool {
-        let block = |pc: u64| {
-            let w = *self.words.get(&pc)?;
-            lift_for_emit(w, pc, &Cpu::new(Features::ALL, Va::BITS39))
-                .ok()
-                .map(Arc::new)
-        };
+        self.constant_with(test_lift)
+    }
+
+    fn constant_with(&self, lift: impl Fn(u64, u32) -> Option<Arc<relift_ir::Block>>) -> bool {
+        let block = |pc: u64| lift(pc, *self.words.get(&pc)?);
         let slot = |_: u64| None;
         let table = |_: u64| None;
         let is_entry = |a: u64| self.entries.contains(&a);
@@ -115,6 +114,45 @@ impl Prog {
         };
         prove(&code, &callers, &self.sites()).constant
     }
+}
+
+fn test_lift(pc: u64, word: u32) -> Option<Arc<relift_ir::Block>> {
+    lift_for_emit(word, pc, &Cpu::new(Features::ALL, Va::BITS39))
+        .ok()
+        .map(Arc::new)
+}
+
+#[test]
+fn proof_rejects_missing_ir_on_a_reachable_path() {
+    let entry = 0x1000;
+    let mut p = Prog::default();
+    p.func(entry, &[NOP, MSR_FPCR_X0, RET]);
+    p.escaped.insert(entry);
+    assert!(!p.constant_with(|pc, w| (pc != entry).then(|| test_lift(pc, w)).flatten()));
+}
+
+#[test]
+fn proof_rejects_an_fpcr_write_missing_from_its_lift() {
+    let entry = 0x1000;
+    let mut p = Prog::default();
+    p.func(entry, &[MSR_FPCR_X0, RET]);
+    p.escaped.insert(entry);
+    assert!(!p.constant_with(|pc, w| test_lift(pc, if pc == entry { NOP } else { w })));
+}
+
+#[test]
+fn a_proven_undefined_trap_ends_the_path_before_the_write() {
+    use crate::frontend::Arm64;
+    use relift_guest::Frontend;
+
+    let entry = 0x1000;
+    let mut p = Prog::default();
+    p.func(entry, &[0, MSR_FPCR_X0, RET]);
+    p.escaped.insert(entry);
+    let frontend = Arm64 {
+        cpu: Cpu::new(Features::ALL, Va::BITS39),
+    };
+    assert!(p.constant_with(|pc, word| frontend.lift(&word.to_le_bytes(), pc).ok().map(Arc::new)));
 }
 
 const SWITCH_STACK: u32 = 0x910002df;

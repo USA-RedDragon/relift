@@ -39,9 +39,9 @@ dependencies = [
 
 [[package]]
 name = "hashbrown"
-version = "0.17.1"
+version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
+checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
 name = "itoa"
@@ -109,7 +109,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "relift-gpu-flipper"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "hashbrown",
  "libm",
@@ -119,14 +119,14 @@ dependencies = [
 
 [[package]]
 name = "relift-gpu-flipperc"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "relift-gpu-flipper",
 ]
 
 [[package]]
 name = "relift-gpu-nv"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "serde_json",
  "zstd",

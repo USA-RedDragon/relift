@@ -217,7 +217,8 @@ bool nvn_tex_layout_block(nvn_tex_desc *d, uint32_t block_h)
     if (d->flags & (FLAG_LINEAR | FLAG_LINEAR_RENDER_TARGET)) {
         d->align = d->flags & FLAG_LINEAR_RENDER_TARGET ? 128 : 32;
         uint64_t stride = d->stride ? d->stride : align_up((uint64_t)div_up(w, bw) * bpb, d->align);
-        d->size = stride * div_up(h, bh) * depth * layers;
+        d->layer_stride = stride * div_up(h, bh) * depth;
+        d->size = d->layer_stride * layers;
         d->block_h = d->block_d = 0;
         return true;
     }
@@ -460,8 +461,7 @@ uint64_t nvnh_nvnTextureInitialize(rl_ctx *c, const uint8_t *mem)
     rc = read_storage(c, mem, builder, &d, &dsize, &dalign);
     if (rc != RL_OK)
         return (uint64_t)rc;
-    uint64_t pool_size = 0, pool_memory = nvn_pool_memory(d.pool, &pool_size);
-    d.storage = pool_size ? pool_memory + d.offset : 0;
+    d.storage = nvn_tex_storage(&d);
     bool recorded = nvn_texture_record(tex, &d, nvn_generation() == 1 ? mem + builder : NULL);
     if (nvn_pool_log_on())
         rl_log(RL_LOG_INFO, "nvn-pool",
@@ -1047,6 +1047,14 @@ typedef struct descriptor_table {
 
 static descriptor_table *tables[2];
 static uint64_t selected[2];
+static uint64_t registration_gen[2] = { 1, 1 };
+
+static void registration_changed(bool sampler)
+{
+    __atomic_add_fetch(&registration_gen[sampler], 1, __ATOMIC_RELEASE);
+}
+
+
 static struct {
     /* A switch can dirty the same slot repeatedly before the next bindless draw. */
     uint64_t textures[1u << 14], samplers[1u << 6];
@@ -1149,6 +1157,7 @@ void nvn_texset_select_pools(uint64_t texture_pool, uint64_t sampler_pool)
         /* Also clear slots present only in the previous pool. */
         dirty_table(k, table_for(k, selected[k], false));
         selected[k] = pool;
+        registration_changed(k);
         dirty_table(k, table_for(k, pool, false));
     }
     nvn_valid_touch();
@@ -1170,6 +1179,8 @@ static void discard_table(bool sampler, uint64_t pool)
             nvn_texset_touch_rare();
         }
         *link = p->next;
+        if (pool == selected[sampler])
+            registration_changed(sampler);
         free(p->tex);
         free(p->sampler);
         free(p->view);
@@ -1213,13 +1224,35 @@ int nvn_tex_snapshot_on(void) { return snap_on < 0 ? 1 : snap_on; }
 
 void nvn_tex_snapshot_force(int on) { snap_on = on; }
 
+static _Thread_local uint64_t registration_reads;
+
+uint64_t nvn_registration_reads(void) { return registration_reads; }
+
 bool nvn_tex_registered_desc(uint32_t id, nvn_tex_desc *out)
 {
+    static _Thread_local struct tex_answer {
+        uint64_t gen;
+        uint32_t id;
+        bool present;
+        nvn_tex_desc desc;
+    } answers[64];
+    struct tex_answer *a = &answers[id & 63];
+    if (a->id == id && a->gen == __atomic_load_n(&registration_gen[0], __ATOMIC_ACQUIRE)) {
+        if (a->present)
+            *out = a->desc;
+        return a->present;
+    }
+    registration_reads++;
     pthread_mutex_lock(&reg_lock);
     descriptor_table *table = table_for(false, selected[0], false);
     bool got = table && id < table->ntex && table->tex[id] && table->has_desc[id];
     if (got)
         *out = table->desc[id];
+    a->gen = __atomic_load_n(&registration_gen[0], __ATOMIC_RELAXED);
+    a->id = id;
+    a->present = got;
+    if (got)
+        a->desc = *out;
     pthread_mutex_unlock(&reg_lock);
     return got;
 }
@@ -1283,8 +1316,11 @@ static bool reg_apply(const reg_job *j)
         table->desc[id] = j->snap;
     if (!same_snap)
         reg_serial_bump(id);
-    if (selected[0] == j->pool)
+    if (selected[0] == j->pool) {
+        if (!same_snap)
+            registration_changed(false);
         note_pending(0, id);
+    }
     pthread_mutex_unlock(&reg_lock);
     return true;
 }
@@ -1441,11 +1477,29 @@ uint64_t nvn_sampler_address(uint32_t id)
 
 bool nvn_sampler_registered(uint32_t id, uint8_t out[128])
 {
+    static _Thread_local struct sampler_answer {
+        uint64_t gen;
+        uint32_t id;
+        bool present;
+        uint8_t bytes[128];
+    } answers[64];
+    struct sampler_answer *a = &answers[id & 63];
+    if (a->id == id && a->gen == __atomic_load_n(&registration_gen[1], __ATOMIC_ACQUIRE)) {
+        if (a->present)
+            memcpy(out, a->bytes, 128);
+        return a->present;
+    }
+    registration_reads++;
     pthread_mutex_lock(&reg_lock);
     descriptor_table *table = table_for(true, selected[1], false);
     bool found = table && id < table->nsampler && table->sampler[id].present;
     if (found)
         memcpy(out, table->sampler[id].bytes, 128);
+    a->gen = __atomic_load_n(&registration_gen[1], __ATOMIC_RELAXED);
+    a->id = id;
+    a->present = found;
+    if (found)
+        memcpy(a->bytes, out, 128);
     pthread_mutex_unlock(&reg_lock);
     return found;
 }
@@ -1492,8 +1546,10 @@ static bool sampler_apply(uint64_t pool, uint32_t id, const uint8_t builder[128]
     if (builder)
         memcpy(table->sampler[id].bytes, builder, 128);
     nvn_valid_touch_by(1);
-    if (selected[1] == pool)
+    if (selected[1] == pool) {
+        registration_changed(true);
         note_pending(1, id);
+    }
     pthread_mutex_unlock(&reg_lock);
     return true;
 }
@@ -1613,39 +1669,96 @@ static uint64_t view_offset(rl_ctx *c, const uint8_t *mem, bool builder)
 uint64_t nvnh_nvnTextureBuilderGetViewOffset(rl_ctx *c, const uint8_t *mem) { return view_offset(c, mem, true); }
 uint64_t nvnh_nvnTextureGetViewOffset(rl_ctx *c, const uint8_t *mem) { return view_offset(c, mem, false); }
 
-static uint64_t texels(rl_ctx *c, const uint8_t *mem, bool write, const char *proc)
+static uint64_t texels(rl_ctx *c, const uint8_t *mem, bool write, bool strided, const char *proc)
 {
-    nvn_tex_desc dd;
-    const nvn_tex_desc *d = nvn_texture_desc(c->x[0], &dd) ? &dd : NULL;
-    if (!d)
-        return (uint64_t)rl_guest_fatal(c, "nvn", "%s on 0x%llx, not a texture", proc, (unsigned long long)c->x[0]);
-    uint64_t view = c->x[1], region = c->x[2], data = c->x[3];
+    nvn_tex_desc d;
+    uint64_t tex = c->x[0], view = c->x[1], region = c->x[2], data = c->x[3];
+    uint64_t row_pitch = strided ? c->x[4] : 0, slice_pitch = strided ? c->x[5] : 0;
+    if (!nvn_texture_desc(tex, &d))
+        return (uint64_t)rl_guest_fatal(c, "nvn", "%s on 0x%llx, not a texture", proc, (unsigned long long)tex);
     uint32_t level, layer;
     int rc = view_base(c, mem, view, &level, &layer);
     if (rc != RL_OK)
         return (uint64_t)rc;
     nvn_region r;
+    nvn_guest_view guest = nvn_guest(mem);
+    if (!nvn_guest_access(guest, region, sizeof r, RL_VM_R))
+        return (uint64_t)rl_guest_fatal(c, "nvn", "%s: unreadable copy region", proc);
     memcpy(&r, mem + region, sizeof r);
-    uint64_t storage = nvn_tex_storage(d);
-    if (!storage || !nvn_tex_guest_transfer(d, mem, storage, level, layer, &r, data, write))
-        return (uint64_t)rl_guest_fatal(c, "nvn", "%s: region %d,%d,%d %dx%dx%d of level %u layer %u is outside texture 0x%llx",
-                                        proc, r.x, r.y, r.z, r.width, r.height, r.depth, level, layer,
-                                        (unsigned long long)c->x[0]);
-    uint32_t bpb = 0, bw = 1, bh = 1;
+    uint64_t storage = nvn_tex_storage(&d), absolute;
+    uint32_t bpb, bw, bh;
+    if (!storage || !nvn_guest_range(guest, storage, d.size, &absolute) ||
+        !nvn_tex_format(d.format, &bpb, &bw, &bh) || level >= NVN_TEX_MAX_LEVELS ||
+        level >= (d.levels ? d.levels : 1) || r.x < 0 || r.y < 0 || r.z < 0 ||
+        r.width < 0 || r.height < 0 || r.depth < 0)
+        goto invalid;
+    if (!r.width || !r.height || !r.depth)
+        return nvn_ret(c);
+    uint64_t bytes = (uint64_t)div_up((uint32_t)r.width, bw) * bpb;
+    uint32_t rows = div_up((uint32_t)r.height, bh), slices = (uint32_t)r.depth;
+    if (!row_pitch)
+        row_pitch = bytes;
+    if (row_pitch < bytes || row_pitch > UINT64_MAX / rows)
+        goto invalid;
+    if (!slice_pitch)
+        slice_pitch = row_pitch * rows;
+    uint64_t used = (rows - 1) * row_pitch + bytes;
+    if (slices > 1 && (slice_pitch < used || slice_pitch > (UINT64_MAX - used) / (slices - 1)))
+        goto invalid;
+    uint64_t span = (slices - 1) * slice_pitch + used;
+    if (!nvn_guest_access(guest, data, span, write ? RL_VM_R : RL_VM_W))
+        goto invalid;
+    if (d.target == TARGET_3D) {
+        if (layer || !nvn_tex_guest_transfer(&d, mem, storage, level, 0, &r, data, write, row_pitch, slice_pitch))
+            goto invalid;
+    } else {
+        uint32_t layers = d.target == TARGET_CUBEMAP ? 6 : d.depth ? d.depth : 1;
+        uint64_t first = (uint64_t)layer + (uint32_t)r.z;
+        if (first + slices > layers)
+            goto invalid;
+        nvn_region one = r;
+        one.z = 0;
+        one.depth = 1;
+        for (uint32_t z = 0; z < slices; ++z)
+            if (!nvn_tex_guest_transfer(&d, mem, storage, level, (uint32_t)first + z, &one,
+                                        data + z * slice_pitch, write, row_pitch, slice_pitch))
+                goto invalid;
+    }
     if (write) {
-        nvn_mark_dirty(nvn_guest(mem), storage, d->size);
-    } else if (nvn_tex_format(d->format, &bpb, &bw, &bh))
-        nvn_mark_dirty(nvn_guest(mem), data,
-                  (uint64_t)(((uint32_t)r.width + bw - 1) / bw) * (((uint32_t)r.height + bh - 1) / bh) * bpb *
-                      (uint32_t)r.depth);
+        nvn_mark_dirty(guest, storage, d.size);
+    } else if (row_pitch == bytes && slice_pitch == used) {
+        nvn_mark_dirty(guest, data, span);
+    } else {
+        for (uint32_t z = 0; z < slices; ++z)
+            for (uint32_t y = 0; y < rows; ++y)
+                nvn_mark_dirty(guest, data + z * slice_pitch + y * row_pitch, bytes);
+    }
     return nvn_ret(c);
+invalid:
+    return (uint64_t)rl_guest_fatal(c, "nvn", "%s: invalid region %d,%d,%d %dx%dx%d or strides at level %u layer %u of texture 0x%llx",
+                                    proc, r.x, r.y, r.z, r.width, r.height, r.depth, level, layer,
+                                    (unsigned long long)tex);
 }
 
-/** @brief nvnTextureWriteTexels(const NVNtexture *, const NVNtextureView *, const NVNcopyRegion *, const void *data). */
-uint64_t nvnh_nvnTextureWriteTexels(rl_ctx *c, const uint8_t *mem) { return texels(c, mem, true, "nvnTextureWriteTexels"); }
+uint64_t nvnh_nvnTextureWriteTexels(rl_ctx *c, const uint8_t *mem)
+{
+    return texels(c, mem, true, false, "nvnTextureWriteTexels");
+}
 
-/** @brief nvnTextureReadTexels(const NVNtexture *, const NVNtextureView *, const NVNcopyRegion *, void *data). */
-uint64_t nvnh_nvnTextureReadTexels(rl_ctx *c, const uint8_t *mem) { return texels(c, mem, false, "nvnTextureReadTexels"); }
+uint64_t nvnh_nvnTextureWriteTexelsStrided(rl_ctx *c, const uint8_t *mem)
+{
+    return texels(c, mem, true, true, "nvnTextureWriteTexelsStrided");
+}
+
+uint64_t nvnh_nvnTextureReadTexels(rl_ctx *c, const uint8_t *mem)
+{
+    return texels(c, mem, false, false, "nvnTextureReadTexels");
+}
+
+uint64_t nvnh_nvnTextureReadTexelsStrided(rl_ctx *c, const uint8_t *mem)
+{
+    return texels(c, mem, false, true, "nvnTextureReadTexelsStrided");
+}
 
 /** @brief nvnTextureFlushTexels(const NVNtexture *, const NVNtextureView *, const NVNcopyRegion *): the storage is guest memory. */
 uint64_t nvnh_nvnTextureFlushTexels(rl_ctx *c, const uint8_t *mem)
@@ -1693,6 +1806,14 @@ bool nvn_copy_plan_of(const nvn_region *sr, const nvn_region *dr, uint32_t flags
     out->dst[1][1] = dr->y + dr->height;
     out->linear = (flags & NVN_COPY_LINEAR_FILTER) && color;
     return true;
+}
+bool nvn_copy_reinterprets(uint32_t sf, uint32_t df)
+{
+    if ((sf == NVN_FORMAT_DEPTH32F) == (df == NVN_FORMAT_DEPTH32F))
+        return false;
+    uint32_t other = sf == NVN_FORMAT_DEPTH32F ? df : sf, bpb, bw, bh;
+    return other != 50 && other != 53 && other != 54 && nvn_tex_format(other, &bpb, &bw, &bh) && bpb == 4 &&
+           bw == 1 && bh == 1;
 }
 
 #ifdef NVN_SPEC_CHECK

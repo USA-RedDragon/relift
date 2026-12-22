@@ -1,13 +1,27 @@
 //! The subcommands, as a clap-derive tree that configulator adds the global
 //! settings flags to.
 
+use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use clap::{Parser, Subcommand};
 
+/// Release scripts strip `cli-v` from the tag. Cargo tracks this input via `option_env!`.
+pub(crate) const VERSION: &str = match option_env!("RELIFT_CLI_VERSION") {
+    Some(version) => version,
+    None => "dev",
+};
+
 /// relift: executable and library compatibility through static recompilation.
 #[derive(Parser, Debug)]
-#[command(name = "relift", version, propagate_version = true)]
+#[command(
+    name = "relift",
+    version = VERSION,
+    propagate_version = true,
+    after_help = "Use `relift --licenses` to print the notices bundled with this CLI."
+)]
 pub struct Cli {
     /// Print only the final summary and errors.
     ///
@@ -23,8 +37,71 @@ pub struct Cli {
     /// Add one JSON line to stderr per progress event, alongside diagnostics.
     #[arg(long, global = true, value_parser = ["json"])]
     pub progress: Option<String>,
+    /// Bind a local original for this invocation. Repeat before the command for each slot.
+    #[arg(long, num_args = 2, value_names = ["SLOT", "PATH"], allow_hyphen_values = true)]
+    original: Vec<OsString>,
     #[command(subcommand)]
     pub command: Command,
+}
+
+static ORIGINALS: OnceLock<BTreeMap<String, PathBuf>> = OnceLock::new();
+
+/// Absolute native paths for this CLI invocation. Library callers without a CLI have no overrides.
+pub fn originals() -> &'static BTreeMap<String, PathBuf> {
+    static EMPTY: BTreeMap<String, PathBuf> = BTreeMap::new();
+    ORIGINALS.get().unwrap_or(&EMPTY)
+}
+
+fn original_slot(key: &str) -> bool {
+    fn indexed(value: &str, name: &str) -> bool {
+        value
+            .strip_prefix(name)
+            .and_then(|s| s.strip_prefix('['))
+            .and_then(|s| s.strip_suffix(']'))
+            .is_some_and(|s| s.parse::<usize>().is_ok_and(|n| n.to_string() == s))
+    }
+
+    let Some((table, field)) = key.split_once('.') else {
+        return false;
+    };
+    if table == "game" {
+        return matches!(field, "rom" | "program" | "disc" | "import_dir");
+    }
+    (table == "library" || indexed(table, "library"))
+        && (matches!(field, "root" | "abi" | "trust-roots") || indexed(field, "peers"))
+}
+
+impl Cli {
+    fn original_bindings(&self) -> Result<BTreeMap<String, PathBuf>, String> {
+        if !self.original.is_empty() && matches!(self.command, Command::Import { .. }) {
+            return Err("--original cannot be used with import".into());
+        }
+        let mut bindings = BTreeMap::new();
+        for pair in self.original.chunks(2) {
+            let [key, path] = pair else {
+                return Err("--original requires a slot and path".into());
+            };
+            let key = key.to_str().ok_or("--original slot must be UTF-8")?;
+            if !original_slot(key) {
+                return Err(format!("invalid --original slot {key:?}"));
+            }
+            if path.is_empty() {
+                return Err(format!("empty --original path for {key}"));
+            }
+            let path = std::path::absolute(path).map_err(|e| format!("--original {key}: {e}"))?;
+            if bindings.insert(key.to_owned(), path).is_some() {
+                return Err(format!("duplicate --original slot {key}"));
+            }
+        }
+        Ok(bindings)
+    }
+
+    /// Validate the complete selection before making any paths visible to build workers.
+    pub fn install_originals(&self) -> Result<(), String> {
+        ORIGINALS
+            .set(self.original_bindings()?)
+            .map_err(|_| "original inputs already installed".into())
+    }
 }
 
 /// One `relift` action.
@@ -49,11 +126,17 @@ pub enum Command {
     /// game partition or an RVZ/WIA with plaintext partition data.
     Import {
         /// Import an AArch64 ELF shared object or x64 PE DLL as a library.
-        #[arg(long = "as", value_parser = ["library"], requires = "abi", conflicts_with_all = ["update", "program", "system_data", "sysroot"])]
+        #[arg(long = "as", value_parser = ["library"], requires = "abi", conflicts_with_all = ["update", "program", "system_data", "replace_system_data", "sysroot", "guest"])]
         product: Option<String>,
         /// TOML signature manifest for --as library.
         #[arg(long, requires = "product")]
         abi: Option<PathBuf>,
+        #[arg(
+            long,
+            value_name = "GUEST",
+            help = "Select a guest instead of detecting it"
+        )]
+        guest: Option<String>,
         /// A supported executable, library or decrypted console input.
         #[arg(value_name = "INPUT")]
         dump: PathBuf,
@@ -65,12 +148,13 @@ pub enum Command {
         /// title id in hex); the import lists them when it must choose.
         #[arg(long, value_name = "TITLE_ID")]
         program: Option<String>,
-        /// A folder of the player's own decrypted system data, exported
-        /// with switch-tools from their console: the shared font titles
-        /// (0100000000000810 to 0100000000000814), one folder per title id.
-        /// Its fonts are decoded into the import for pl:u.
+        /// A folder of decrypted shared-font titles exported from your Switch,
+        /// or a folder containing dsp_coef.bin dumped from your Wii.
         #[arg(long, value_name = "DIR")]
         system_data: Option<PathBuf>,
+        /// Allow a different Wii DSP coefficient table to replace the cached one.
+        #[arg(long, requires = "system_data")]
+        replace_system_data: bool,
         /// For a dynamically linked Linux program: the arm64 Linux root file
         /// system, or a cross toolchain's sysroot, that holds its program
         /// interpreter and libraries. They are found the way the interpreter
@@ -115,6 +199,12 @@ pub enum Command {
         /// a release build stops at it.
         #[arg(long)]
         dev: bool,
+        /// Count executed code and write a raw LLVM profile below the program.
+        #[arg(long, conflicts_with_all = ["profile_use", "dev"])]
+        profile_generate: bool,
+        /// Compile with a merged LLVM profile, raw profile or folder of raw profiles.
+        #[arg(long, value_name = "FILE", conflicts_with = "dev")]
+        profile_use: Option<PathBuf>,
     },
     /// Serve a packaged WebAssembly game from the current folder on loopback.
     ServeWeb {
@@ -206,6 +296,9 @@ pub enum Command {
         /// Print the description as a JSON Schema document.
         #[arg(long)]
         json: bool,
+        /// Print the configuration reference table for docgen.
+        #[arg(long, hide = true, conflicts_with_all = ["json", "guest", "resources"])]
+        markdown: bool,
         /// Describe the per-game settings of this guest's games instead
         /// (`switch`, `gbc`, `nds`, ...), as a JSON Schema.
         #[arg(long)]
@@ -389,7 +482,7 @@ pub enum ModsAction {
     /// compiles against relift's mod headers for the game's CPU, with every
     /// warning an error; every `relift_setting_*` read names a declared
     /// setting of its type and every declared setting is read; hooks and
-    /// `RL_ADDR` name pinned modules and patches pinned build ids; and the
+    /// `RL_ADDR` name valid modules. On Switch, patches name pinned build ids and the
     /// site lock `mods.lock` lists exactly the mods' hook and patch sites,
     /// for the pinned build ids.
     Check {
@@ -397,10 +490,9 @@ pub enum ModsAction {
         #[arg(long)]
         no_compile: bool,
     },
-    /// The checks that need the game: everything `check` does, then the
-    /// fingerprint of each hook and patch site in `mods.lock` against the
-    /// dump's bytes, then a full build (which checks each hook lands on an
-    /// instruction of a function the analysis found).
+    /// Run `check`, then verify Switch site fingerprints against the dump or
+    /// GB hook offsets against the cartridge (`--original game.rom <file>` or
+    /// the existing import). A full build checks instruction placement.
     Verify {
         /// The decrypted dump to import first, as `relift import` takes it;
         /// default: the project's existing import.
@@ -414,4 +506,111 @@ pub enum ModsAction {
         #[arg(long)]
         no_build: bool,
     },
+}
+
+#[test]
+fn cli_and_info_report_the_release_or_dev() {
+    let expected = option_env!("RELIFT_CLI_VERSION").unwrap_or("dev");
+    let version = Cli::try_parse_from(["relift", "--version"]).unwrap_err();
+    assert_eq!(version.to_string(), format!("relift {expected}\n"));
+    assert_eq!(crate::info::linux_document("test").relift.version, expected);
+}
+
+#[cfg(test)]
+mod original_tests {
+    use super::*;
+
+    #[test]
+    fn original_pairs_are_repeatable_and_before_the_verb() {
+        let cli = Cli::try_parse_from([
+            "relift",
+            "--original",
+            "game.rom",
+            "a b=c",
+            "--original",
+            "library[2].peers[0]",
+            "-peer",
+            "build",
+        ])
+        .unwrap();
+        assert_eq!(
+            cli.original_bindings().unwrap(),
+            BTreeMap::from([
+                (
+                    "game.rom".into(),
+                    std::env::current_dir().unwrap().join("a b=c")
+                ),
+                (
+                    "library[2].peers[0]".into(),
+                    std::env::current_dir().unwrap().join("-peer")
+                ),
+            ])
+        );
+        assert!(Cli::try_parse_from(["relift", "build", "--original", "game.rom", "x"]).is_err());
+        assert!(Cli::try_parse_from(["relift", "--original", "game.rom", "build"]).is_err());
+    }
+
+    #[test]
+    fn reject_bad_originals_before_dispatch() {
+        for key in [
+            "",
+            "game.rom ",
+            "game.unknown",
+            "library[01].root",
+            "library.peers[-1]",
+            "library.peers[0].root",
+            "library[].abi",
+            "library[+2].abi",
+        ] {
+            let cli = Cli::try_parse_from(["relift", "--original", key, "file", "build"]).unwrap();
+            assert!(cli.original_bindings().is_err(), "{key:?}");
+        }
+        let duplicate = Cli::try_parse_from([
+            "relift",
+            "--original",
+            "game.rom",
+            "a",
+            "--original",
+            "game.rom",
+            "b",
+            "build",
+        ])
+        .unwrap();
+        assert!(
+            duplicate
+                .original_bindings()
+                .unwrap_err()
+                .contains("duplicate")
+        );
+        let empty = Cli::try_parse_from(["relift", "--original", "game.rom", "", "build"]).unwrap();
+        assert!(empty.original_bindings().is_err());
+        let import =
+            Cli::try_parse_from(["relift", "--original", "game.rom", "a", "import", "b"]).unwrap();
+        assert!(import.original_bindings().is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_original_keys_require_utf8() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let raw = OsStr::from_bytes(b"/native-\xff");
+        let parse = |key: &OsStr, path: &OsStr| {
+            Cli::try_parse_from([
+                OsStr::new("relift"),
+                OsStr::new("--original"),
+                key,
+                path,
+                OsStr::new("build"),
+            ])
+            .unwrap()
+            .original_bindings()
+        };
+        assert_eq!(
+            parse(OsStr::new("game.rom"), raw).unwrap()["game.rom"].as_os_str(),
+            raw
+        );
+        assert!(parse(raw, OsStr::new("path")).is_err());
+    }
 }

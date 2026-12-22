@@ -49,13 +49,15 @@ struct Row {
     label: String,
     stage: String,
     started: Duration,
+    last_event: Duration,
     metrics: Option<Metrics>,
     throttle: Throttle,
 }
 
 /// A command's unthrottled progress stream, timed with the reporter's clock.
 pub trait Observer<W>: Send {
-    /// `None` marks the end of the stage.
+    /// Open-ended stages showing elapsed time repeat their latest metrics
+    /// after a quiet interval. `None` marks the end of the stage.
     fn event(
         &mut self,
         out: &mut W,
@@ -127,13 +129,14 @@ impl<W: Write> Reporter<W> {
     }
 
     fn notify(&mut self, row: usize) {
-        if let (Some(observer), Some(r)) = (&mut self.observer, self.rows.get(row)) {
+        if let (Some(observer), Some(r)) = (&mut self.observer, self.rows.get_mut(row)) {
+            r.last_event = self.clock.elapsed();
             observer.event(
                 &mut self.out,
                 &r.label,
                 &r.stage,
                 r.metrics.as_ref(),
-                self.clock.elapsed(),
+                r.last_event,
             );
         }
     }
@@ -168,6 +171,7 @@ impl<W: Write> Reporter<W> {
             label: label.to_string(),
             stage: String::new(),
             started: now,
+            last_event: now,
             metrics: None,
             throttle: Throttle::new(LINE_PERCENT, LINE_SECONDS, now),
         });
@@ -183,11 +187,24 @@ impl<W: Write> Reporter<W> {
 
     /// Starts `stage` on `row`; the stage's time starts now.
     pub fn begin(&mut self, row: usize, stage: &str) {
+        self.start(row, stage, Metrics::default());
+    }
+
+    /// Show an initial status immediately, even in a plain log. The observer
+    /// receives a single start event with the same metrics as the display.
+    pub fn begin_with(&mut self, row: usize, stage: &str, metrics: Metrics) {
+        self.start(row, stage, metrics);
+        if self.mode == Mode::Plain {
+            self.plain_line(row);
+        }
+    }
+
+    fn start(&mut self, row: usize, stage: &str, metrics: Metrics) {
         let now = self.clock.elapsed();
         if let Some(r) = self.rows.get_mut(row) {
             r.stage = stage.to_string();
             r.started = now;
-            r.metrics = Some(Metrics::default());
+            r.metrics = Some(metrics);
             r.throttle = Throttle::new(LINE_PERCENT, LINE_SECONDS, now);
         }
         self.notify(row);
@@ -196,7 +213,8 @@ impl<W: Write> Reporter<W> {
 
     /// Makes a plain reporter write a line for the running stage of `row` at
     /// least every `every` (instead of every 10 seconds), for a long stage
-    /// whose log should show it moving.
+    /// whose log should show it moving. Also sets the quiet interval for
+    /// observer heartbeats; zero forces plain output but disables heartbeats.
     pub fn every(&mut self, row: usize, every: Duration) {
         let now = self.clock.elapsed();
         if let Some(r) = self.rows.get_mut(row) {
@@ -224,8 +242,24 @@ impl<W: Write> Reporter<W> {
 
     /// Lets the reporter act on the passage of time: a live reporter
     /// refreshes its elapsed times, a plain one writes a line for a stage
-    /// that has been quiet for 10 seconds.
+    /// that is due. Observer heartbeats wait a full interval after each
+    /// measurement, independently of when plain lines were printed.
     pub fn tick(&mut self) {
+        if let Some(observer) = &mut self.observer {
+            let now = self.clock.elapsed();
+            for r in &mut self.rows {
+                let Some(m) = &r.metrics else { continue };
+                let interval = r.throttle.interval();
+                if m.elapsed
+                    && m.total.is_none()
+                    && !interval.is_zero()
+                    && now.saturating_sub(r.last_event) >= interval
+                {
+                    r.last_event = now;
+                    observer.event(&mut self.out, &r.label, &r.stage, Some(m), now);
+                }
+            }
+        }
         match self.mode {
             Mode::Live => self.redraw(false),
             Mode::Plain => {
@@ -417,6 +451,14 @@ fn pad(s: &str, width: usize) -> String {
 }
 
 fn counts(m: &Metrics, percent: bool) -> Line {
+    if m.total.is_none()
+        && m.unit.is_empty()
+        && m.done == 0
+        && m.unlifted.is_none()
+        && let Some(note) = &m.note
+    {
+        return Line::new().text(note);
+    }
     let num = |n: u64| if m.bytes { bytes(n) } else { count(n) };
     let mut l = Line::new();
     match m.total {

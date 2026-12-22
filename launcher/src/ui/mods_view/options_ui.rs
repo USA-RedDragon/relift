@@ -135,12 +135,47 @@ impl ModsView {
         if from >= self.catalog.len() || to >= self.catalog.len() || from == to {
             return;
         }
+        let prior = match self.prior_order.as_ref() {
+            Some(prior) => prior,
+            None => {
+                let sidecar = if self.browser.is_some() {
+                    None
+                } else {
+                    match crate::options::order_snapshot(&self.model.project) {
+                        Ok(sidecar) => sidecar,
+                        Err(e) => {
+                            self.note = e.to_string();
+                            return;
+                        }
+                    }
+                };
+                self.prior_order.insert(PriorOrder {
+                    names: self.catalog.iter().map(|m| m.name.clone()).collect(),
+                    sidecar,
+                })
+            }
+        };
         let m = self.catalog.remove(from);
         self.catalog.insert(to, m);
-        if let Err(e) = crate::options::save_order(&self.model.project, &self.catalog) {
+        let restored = self.catalog.iter().map(|m| &m.name).eq(&prior.names);
+        let save = if self.browser.is_some() {
+            Ok(())
+        } else if restored {
+            crate::options::restore_order(&self.model.project, prior.sidecar.as_deref())
+        } else {
+            crate::options::save_order(&self.model.project, &self.catalog)
+        };
+        if let Err(e) = save {
+            let m = self.catalog.remove(to);
+            self.catalog.insert(from, m);
             self.note = e.to_string();
+        } else {
+            self.note.clear();
+            self.bundled_focus = self.bundled_focus.map(|f| if f == from { to } else { f });
         }
-        self.bundled_focus = self.bundled_focus.map(|f| if f == from { to } else { f });
+        if self.catalog.iter().map(|m| &m.name).eq(&prior.names) {
+            self.prior_order = None;
+        }
     }
 
     fn changed_count(&self, m: &Bundled) -> usize {
@@ -154,13 +189,34 @@ impl ModsView {
         let width = ui.available_width();
         let options = !m.options.is_empty();
         let changed = self.changed_count(&m);
-        let side = trailing(phone);
+        let fixed = self.bundled_only() && !self.browser_order();
+        let side = if fixed {
+            if options {
+                slot(phone)
+            } else {
+                0.
+            }
+        } else {
+            trailing(phone)
+        };
         let text_w = width - 33. - side - 8.;
-        let name = ui
-            .painter()
-            .layout_no_wrap(m.label.clone(), bold(13.), tone_ink());
+        let name = ui.painter().layout(
+            m.label.clone(),
+            bold(13.),
+            tone_ink(),
+            if self.bundled_only() {
+                text_w
+            } else {
+                f32::INFINITY
+            },
+        );
+        let inline = self.bundled_only() && changed > 0 && (phone || name.size().x + 90. > text_w);
         let desc = ui.painter().layout(
-            m.description.clone(),
+            if inline {
+                format!("{changed} changed · {}", m.description)
+            } else {
+                m.description.clone()
+            },
             egui::FontId::proportional(12.),
             tone_mut(),
             text_w,
@@ -199,7 +255,14 @@ impl ModsView {
             .galley(pos2(left, top), name.clone(), tone_ink());
         ui.painter()
             .galley(pos2(left, top + name.size().y + 3.), desc, tone_mut());
-        let label_rect = Rect::from_min_max(r.min, pos2(r.right() - side, r.bottom()));
+        // Navigation treats touching edges as overlap. Keep horizontal moves on
+        // this row even when the next toggle spans the full width.
+        let hit = if self.bundled_only() {
+            r.shrink2(vec2(0., 1.))
+        } else {
+            r
+        };
+        let label_rect = hit.with_max_x(r.right() - side);
         if button(ui, label_rect, &format!("Toggle {}", m.label), Role::Toggle) {
             if let Some(v) = &mut self.values {
                 if let Err(e) = v.toggle(&m) {
@@ -225,7 +288,7 @@ impl ModsView {
                     tone_accent(),
                 );
             }
-            if changed > 0 && !phone {
+            if changed > 0 && !phone && !inline {
                 ui.painter().text(
                     pos2(left + name.size().x + 10., top + 7.),
                     Align2::LEFT_CENTER,
@@ -239,6 +302,9 @@ impl ModsView {
                 self.options = Some(i);
                 self.from = Some(ui.make_persistent_id((Role::Button, label.as_str())));
             }
+        }
+        if fixed {
+            return None;
         }
         let last = self.catalog.len();
         let mut moved = None;
@@ -258,10 +324,19 @@ impl ModsView {
                 ui.spacing_mut().button_padding = vec2(10., 4.);
                 ui.spacing_mut().item_spacing = vec2(6., 6.);
                 if phone {
-                    ui.add_enabled_ui(i != 0, |ui| earlier = small(ui, "Move earlier", tone_ink()));
-                    ui.add_enabled_ui(i + 1 != last, |ui| {
-                        later = small(ui, "Move later", tone_ink())
-                    });
+                    let action = |ui: &mut Ui, label, up| {
+                        if self.browser_order() {
+                            order_action(ui, label, up)
+                        } else {
+                            small(ui, label, tone_ink())
+                        }
+                    };
+                    ui.add_enabled_ui(i != 0, |ui| earlier = action(ui, "Move earlier", true));
+                    ui.add_enabled_ui(i + 1 != last, |ui| later = action(ui, "Move later", false));
+                    if self.browser_order() {
+                        ui.end_row();
+                        ui.add_space(33.);
+                    }
                 }
                 // The CLI has no way to replace or drop a mod the game ships with.
                 ui.add_enabled_ui(false, |ui| {
@@ -324,7 +399,19 @@ impl ModsView {
             .map(|o| o.label.clone())
             .collect();
         well(ui, |ui| {
-            if pending.is_empty() {
+            if self.bundled_only() && m.options.iter().all(|o| !o.live) {
+                let heading = if pending.is_empty() {
+                    "No pending changes"
+                } else {
+                    "Applies next launch"
+                };
+                ui.label(RichText::new(heading).font(bold(15.)));
+                ui.label(
+                    RichText::new("Changes apply the next time you launch. No rebuild needed.")
+                        .size(13.)
+                        .color(tone_mut()),
+                );
+            } else if pending.is_empty() {
                 ui.label(RichText::new("No pending changes").font(bold(15.)));
                 ui.label(RichText::new(idle_note()).small().color(tone_mut()));
             } else {
@@ -349,7 +436,15 @@ impl ModsView {
         let mut done = false;
         ui.horizontal(|ui| {
             ui.add_enabled_ui(changed > 0, |ui| {
-                reset = action(ui, "Reset all to defaults");
+                reset = ui
+                    .add(
+                        egui::Button::new(
+                            RichText::new("Reset all to defaults").font(typography::reset_all()),
+                        )
+                        .min_size(vec2(0., 44.)),
+                    )
+                    .nav()
+                    .clicked();
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 done = primary(ui, "Done");
@@ -372,6 +467,29 @@ impl ModsView {
             .values
             .as_ref()
             .map_or_else(|| o.default.clone(), |v| v.get(o).clone());
+        if self.bundled_only() && matches!(o.kind, Kind::Bool) && !o.live {
+            let mut checked = current == Value::Bool(true);
+            let response = ui
+                .scope(|ui| {
+                    ui.spacing_mut().icon_width = 20.;
+                    ui.spacing_mut().interact_size.y = 44.;
+                    ui.checkbox(&mut checked, RichText::new(&o.label).font(bold(14.)))
+                })
+                .inner;
+            response.register(Role::Toggle);
+            if response.changed() {
+                self.set(o, checked.into());
+            }
+            if !o.text.is_empty() {
+                ui.label(RichText::new(&o.text).small().color(tone_mut()));
+            }
+            ui.label(
+                RichText::new(format!("Default: {} · Next launch", label(o, &o.default)))
+                    .small()
+                    .color(tone_mut()),
+            );
+            return;
+        }
         let changed = current != o.default;
         let line = ui.label(RichText::new(&o.label).font(bold(14.))).rect;
         if changed {
@@ -408,7 +526,13 @@ impl ModsView {
                             } else {
                                 name.clone()
                             })
-                            .font(bold(13.)),
+                            .font(
+                                if matches!(&o.kind, Kind::Choice(_)) {
+                                    typography::enum_choice(on)
+                                } else {
+                                    bold(13.)
+                                },
+                            ),
                         )
                         .min_size(vec2(0., 40.));
                         if on {
@@ -466,7 +590,13 @@ impl ModsView {
                 .small()
                 .color(tone_mut()),
             );
-            if changed && link(ui, &format!("Reset to {default}")) {
+            if changed
+                && link(
+                    ui,
+                    &format!("Reset to {default}"),
+                    typography::Link::OptionReset,
+                )
+            {
                 next = Some(o.default.clone());
             }
         });
@@ -491,6 +621,7 @@ pub(in crate::ui) mod tests {
         ModsView {
             model: Mods::open(Path::new("none"), dir, "switch", None).unwrap(),
             live: vec![],
+            has_build: true,
             bundled: true,
             title: "Game".into(),
             focus: None,
@@ -498,9 +629,12 @@ pub(in crate::ui) mod tests {
             from: None,
             restore: None,
             reasons: vec![],
+            prior_order: None,
             values: crate::options::Values::open(dir).ok(),
+            switches: Default::default(),
             options: None,
             catalog,
+            browser: None,
             picker: None,
             note: String::new(),
         }
@@ -544,6 +678,128 @@ pub(in crate::ui) mod tests {
         let o = m.options[0].clone();
         v.set(&o, Value::from("1"));
         assert_eq!(v.options_header(&m).2, "1 changed from default");
+    }
+
+    #[test]
+    fn bundled_order_tracks_saved_moves_across_receipt_refresh_and_undo() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut v = view(dir.path());
+        v.catalog.reverse(); // Opening order need not match inventory order.
+        for reasons in [vec![], vec!["Bundled mods changed".to_owned()]] {
+            v.reasons.clone_from(&reasons);
+            let prior = (v.finish_label(), v.summary());
+            v.move_bundled(0, 1);
+            assert_eq!(v.finish_label(), "Review rebuild");
+            v.reasons.clone_from(&reasons); // The project supplies receipt reasons each frame.
+            assert_eq!(v.summary().0, "Rebuild required");
+            assert_eq!(v.summary().1.matches("Bundled mods changed").count(), 1);
+            v.move_bundled(1, 0);
+            assert_eq!((v.finish_label(), v.summary()), prior);
+            assert_eq!(v.reasons, reasons);
+        }
+    }
+
+    #[test]
+    fn discard_restores_the_opening_bundled_order() {
+        for original in [None, Some(&b"[ \"g\", \"s\" ]\n"[..])] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut v = view(dir.path());
+            let order = dir.path().join(".relift-mods/bundled-order.json");
+            if let Some(bytes) = original {
+                std::fs::create_dir_all(order.parent().unwrap()).unwrap();
+                crate::fixture_file(&order, bytes).unwrap();
+                crate::options::apply_order(
+                    &mut v.catalog,
+                    &crate::options::load_order(dir.path()),
+                );
+            }
+            let opening = v.catalog.clone();
+            v.move_bundled(0, 1);
+            assert_ne!(v.catalog, opening);
+            assert_eq!(v.finish_label(), "Review rebuild");
+            assert!(order.is_file());
+
+            let ctx = egui::Context::default();
+            crate::ui::install_fonts(&ctx);
+            let mut frame = |events| {
+                ctx.run_ui(
+                    egui::RawInput {
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        ui.set_max_width(720.);
+                        v.show(ui, false, &[]);
+                    },
+                )
+            };
+            let out = frame(vec![]);
+            let pos = out
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == "Discard changes" => {
+                        Some(t.pos + t.galley.rect.center().to_vec2())
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            let press = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(vec![egui::Event::PointerMoved(pos), press(true)]);
+            frame(vec![press(false)]);
+            let out = frame(vec![]);
+
+            assert_eq!(std::fs::read(&order).ok().as_deref(), original);
+            assert_eq!(v.catalog, opening);
+            assert_eq!(v.finish_label(), "Done");
+            let labels = out
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if matches!(t.galley.text(), "Shadows" | "Grass") => {
+                        Some(t.galley.text())
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(
+                labels,
+                opening.iter().map(|m| m.label.as_str()).collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[test]
+    fn failed_bundled_order_save_keeps_catalog_focus_and_pending_status() {
+        for pending in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut v = view(dir.path());
+            if pending {
+                v.move_bundled(0, 1);
+            }
+            v.bundled_focus = Some(0);
+            let catalog = v.catalog.clone();
+            let prior = (v.finish_label(), v.summary());
+            let file = dir.path().join(".relift-mods/bundled-order.json");
+            if pending {
+                std::fs::remove_file(&file).unwrap();
+            }
+            std::fs::create_dir_all(&file).unwrap(); // Block saving even as root.
+            v.move_bundled(0, 1);
+            assert!(!v.note.is_empty());
+            assert_eq!(v.catalog, catalog);
+            assert_eq!(v.bundled_focus, Some(0));
+            assert_eq!((v.finish_label(), v.summary()), prior);
+            std::fs::remove_dir(file).unwrap();
+            v.move_bundled(0, 1);
+            assert!(v.note.is_empty());
+            assert_eq!(v.rebuild_pending(), !pending);
+        }
     }
 
     #[test]

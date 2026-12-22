@@ -13,6 +13,7 @@
 static VkDevice dev; static VkPhysicalDevice pd; static VkQueue q; static VkCommandPool cp;
 static VkPhysicalDeviceMemoryProperties mp; static VkPipelineCache pcache;
 static int W = 64, H = 64, blend = 0, has_mesh = 0, have_target = 0, sgsize = 0;
+static VkColorComponentFlags color_mask = 0xf;
 static PFN_vkCmdDrawMeshTasksEXT draw_mesh; static PFN_vkCmdDrawMeshTasksNV draw_mesh_nv; static int nv;
 
 static uint32_t memtype(uint32_t bits, VkMemoryPropertyFlags f) {
@@ -181,12 +182,14 @@ static VkPipeline graphics(VkShaderStageFlagBits *stg, const char **files, int n
     VkPipelineRasterizationStateCreateInfo rs = { VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO };
     rs.lineWidth = 1; rs.cullMode = VK_CULL_MODE_NONE;
     VkPipelineMultisampleStateCreateInfo ms = { VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, 0, 0, VK_SAMPLE_COUNT_1_BIT };
-    VkPipelineColorBlendAttachmentState cba = { 0 }; cba.colorWriteMask = 0xf;
+    VkPipelineColorBlendAttachmentState cba = { 0 }; cba.colorWriteMask = color_mask;
     if (blend) {
         cba.blendEnable = 1;
-        cba.srcColorBlendFactor = VK_BLEND_FACTOR_ONE; cba.dstColorBlendFactor = VK_BLEND_FACTOR_CONSTANT_COLOR;
+        cba.srcColorBlendFactor = blend == 2 ? VK_BLEND_FACTOR_SRC_ALPHA : VK_BLEND_FACTOR_ONE;
+        cba.dstColorBlendFactor = blend == 2 ? VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : VK_BLEND_FACTOR_CONSTANT_COLOR;
         cba.colorBlendOp = VK_BLEND_OP_ADD;
-        cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE; cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_CONSTANT_ALPHA;
+        cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        cba.dstAlphaBlendFactor = blend == 2 ? VK_BLEND_FACTOR_ZERO : VK_BLEND_FACTOR_CONSTANT_ALPHA;
         cba.alphaBlendOp = VK_BLEND_OP_ADD;
     }
     VkPipelineColorBlendStateCreateInfo cbs = { VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, 0, 0, 0, 0, 1, &cba,
@@ -310,7 +313,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(a[0], "bind")) binds[nbinds++] = (Bind){ atoi(a[1]), atoi(a[2]), atoi(a[3]), !strcmp(a[4], "ssbo") };
         else if (!strcmp(a[0], "push")) { for (int i = 1; i < k; i++) pushc[i - 1] = strtoul(a[i], 0, 0); }
         else if (!strcmp(a[0], "pushf")) { size_t sz; void *d = rdfile(a[1], &sz); memcpy(pushc, d, sz > 128 ? 128 : sz); free(d); }
-        else if (!strcmp(a[0], "blend")) blend = !strcmp(a[1], "on");
+        else if (!strcmp(a[0], "blend")) blend = !strcmp(a[1], "src-alpha") ? 2 : !strcmp(a[1], "on");
+        else if (!strcmp(a[0], "color-mask")) color_mask = strtoul(a[1], 0, 0) & 0xf;
         else if (!strcmp(a[0], "subgroup")) sgsize = atoi(a[1]);
         else if (!strcmp(a[0], "group")) {
             if (!have_target) { make_target(); have_target = 1; }

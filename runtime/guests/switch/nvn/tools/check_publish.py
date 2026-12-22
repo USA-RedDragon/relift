@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Audit both builds with the LLVM IR reader matching clang and opt."""
+"""Audit both builds with a matching clang, opt and LLVM development kit (LLVM 18–23)."""
 from pathlib import Path
 import shlex
 import subprocess

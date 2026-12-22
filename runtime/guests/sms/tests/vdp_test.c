@@ -184,3 +184,38 @@ TEST(vdp_lines_below_the_picture_hold_nothing_from_earlier_frames)
     CHECK_EQ(v.pixels[200 * SMS_VDP_W + 3], 0);
     CHECK_EQ(v.pixels[230 * SMS_VDP_W + 3], 0x15);
 }
+
+TEST(vdp_tile_bulk_matches_single_dot_catch_up)
+{
+    static sms_vdp dot;
+    for (unsigned variant = 0; variant < 16; variant++) {
+        reset(SMS_VDP_MS);
+        v.display = variant != 7;
+        v.video_mode = variant & 8 ? 0 : 8;
+        v.name_table = 14;
+        v.sprite_attr = 0x7e;
+        v.revision = 1 + (variant & 1);
+        v.hscroll = variant == 6 ? 3 : 8 * variant;
+        v.vscroll = 219;
+        v.vscroll_lock = variant & 2;
+        v.left_clip = variant & 4;
+        for (unsigned i = 0; i < sizeof v.vram; i++)
+            v.vram[i] = (uint8_t)(i * 79 + (i >> 6));
+        v.vram[0x3f00] = 0xd0;
+        for (unsigned i = 0; i < 32; i++)
+            v.cram[i] = (uint16_t)i;
+        dot = v;
+        for (unsigned line = 0; line < 10; line++) {
+            uint64_t pos = line_pos(line);
+            sms_vdp_run(&v, pos + 18);
+            sms_vdp_run(&v, pos + 511);
+            for (unsigned h = 0; h < 512; h++)
+                sms_vdp_run(&dot, pos + h);
+            for (unsigned x = 0; x < SMS_VDP_W; x++) {
+                unsigned i = line * SMS_VDP_W + x;
+                CHECK_EQ(v.pixels[i], dot.pixels[i]);
+            }
+            CHECK_EQ(v.collision, dot.collision);
+        }
+    }
+}

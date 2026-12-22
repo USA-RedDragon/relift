@@ -1,0 +1,170 @@
+{
+  "manifest": {
+    "version": "1.0.0",
+    "target": "wasm32-wasip1",
+    "clang": "bin/clang",
+    "wasm_ld": "bin/wasm-ld",
+    "sysroot": "sysroot",
+    "resource_dir": "resource",
+    "files": [
+      {
+        "path": "bin/clang",
+        "size": 17,
+        "sha256": "3e1177df276a4933b34cd7f796fd463c358f834bb664c3b26e750ea323ff6527"
+      },
+      {
+        "path": "bin/wasm-ld",
+        "size": 17,
+        "sha256": "3e1177df276a4933b34cd7f796fd463c358f834bb664c3b26e750ea323ff6527"
+      },
+      {
+        "path": "sysroot/include/example.h",
+        "size": 17,
+        "sha256": "3e1177df276a4933b34cd7f796fd463c358f834bb664c3b26e750ea323ff6527"
+      },
+      {
+        "path": "resource/example.h",
+        "size": 17,
+        "sha256": "3e1177df276a4933b34cd7f796fd463c358f834bb664c3b26e750ea323ff6527"
+      },
+      {
+        "path": "docs/LICENSE.txt",
+        "size": 17,
+        "sha256": "3e1177df276a4933b34cd7f796fd463c358f834bb664c3b26e750ea323ff6527"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "docs/LICENSE.txt",
+      "text": "Fixture license.\n"
+    }
+  ],
+  "cases": [
+    {
+      "name": "valid",
+      "append": [],
+      "extra_files": [],
+      "symlink_dirs": [],
+      "expected": true
+    },
+    {
+      "name": "conflict",
+      "append": [
+        {
+          "path": "docs/LICENSE.txt",
+          "size": 9,
+          "sha256": "9d6f965ac832e40a5df6c06afe983e3b449c07b843ff51ce76204de05c690d11"
+        }
+      ],
+      "extra_files": [],
+      "symlink_dirs": [],
+      "expected": false
+    },
+    {
+      "name": "exact-duplicate",
+      "append": [
+        {
+          "path": "docs/LICENSE.txt",
+          "size": 17,
+          "sha256": "3e1177df276a4933b34cd7f796fd463c358f834bb664c3b26e750ea323ff6527"
+        }
+      ],
+      "extra_files": [],
+      "symlink_dirs": [],
+      "expected": true
+    },
+    {
+      "name": "leading-dot",
+      "append": [
+        {
+          "path": "./docs/LICENSE.txt",
+          "size": 17,
+          "sha256": "3e1177df276a4933b34cd7f796fd463c358f834bb664c3b26e750ea323ff6527"
+        }
+      ],
+      "extra_files": [],
+      "symlink_dirs": [],
+      "expected": false
+    },
+    {
+      "name": "double-slash",
+      "append": [
+        {
+          "path": "docs//LICENSE.txt",
+          "size": 17,
+          "sha256": "3e1177df276a4933b34cd7f796fd463c358f834bb664c3b26e750ea323ff6527"
+        }
+      ],
+      "extra_files": [],
+      "symlink_dirs": [],
+      "expected": false
+    },
+    {
+      "name": "nested-dot",
+      "append": [
+        {
+          "path": "docs/./LICENSE.txt",
+          "size": 17,
+          "sha256": "3e1177df276a4933b34cd7f796fd463c358f834bb664c3b26e750ea323ff6527"
+        }
+      ],
+      "extra_files": [],
+      "symlink_dirs": [],
+      "expected": false
+    },
+    {
+      "name": "case-only",
+      "append": [
+        {
+          "path": "docs/license.txt",
+          "size": 17,
+          "sha256": "3e1177df276a4933b34cd7f796fd463c358f834bb664c3b26e750ea323ff6527"
+        }
+      ],
+      "extra_files": [
+        {
+          "path": "docs/license.txt",
+          "text": "Fixture license.\n"
+        }
+      ],
+      "symlink_dirs": [],
+      "expected": false
+    },
+    {
+      "name": "missing-case-variant",
+      "append": [
+        {
+          "path": "docs/license.txt",
+          "size": 17,
+          "sha256": "3e1177df276a4933b34cd7f796fd463c358f834bb664c3b26e750ea323ff6527"
+        }
+      ],
+      "extra_files": [],
+      "symlink_dirs": [],
+      "expected": false
+    },
+    {
+      "name": "symlink-directory",
+      "append": [],
+      "extra_files": [],
+      "symlink_dirs": [
+        "docs"
+      ],
+      "expected": false
+    },
+    {
+      "name": "non-notice-conflict",
+      "append": [
+        {
+          "path": "bin/clang",
+          "size": 9,
+          "sha256": "9d6f965ac832e40a5df6c06afe983e3b449c07b843ff51ce76204de05c690d11"
+        }
+      ],
+      "extra_files": [],
+      "symlink_dirs": [],
+      "expected": false
+    }
+  ]
+}

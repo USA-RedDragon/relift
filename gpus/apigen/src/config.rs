@@ -14,7 +14,7 @@ pub struct Extra {
     /// Where CI downloads it from.
     pub url: String,
     /// Its sha256, lowercase hex.
-    pub sha256: String,
+    pub sha256: Option<String>,
     /// The registry's `api` attribute of the features to read (`glx`).
     pub api: String,
     /// The features to read.
@@ -60,7 +60,7 @@ pub struct Config {
     /// Where CI downloads vk.xml from.
     pub registry_url: String,
     /// sha256 of vk.xml, lowercase hex; the generator refuses any other file.
-    pub registry_sha256: String,
+    pub registry_sha256: Option<String>,
     /// Core versions (`VK_VERSION_1_0`); the features they depend on follow.
     pub features: Vec<String>,
     /// Extensions the guest can see.
@@ -85,6 +85,17 @@ pub struct Config {
     /// Command name to a runtime function returning a `VkResult`, called
     /// before the host call: an error result ends the call with it.
     pub check: BTreeMap<String, String>,
+}
+
+fn pin(t: &toml::Table) -> Result<Option<String>, Error> {
+    t.get("sha256")
+        .map(|v| {
+            v.as_str()
+                .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                .map(str::to_ascii_lowercase)
+                .ok_or_else(|| Error("registry sha256 must be a string of 64 hex digits".into()))
+        })
+        .transpose()
 }
 
 fn strings(t: &toml::Table, key: &str, out: &mut Vec<String>) -> Result<(), Error> {
@@ -161,8 +172,8 @@ impl Config {
             if let Some(v) = get("url") {
                 self.registry_url = v;
             }
-            if let Some(v) = get("sha256") {
-                self.registry_sha256 = v.to_lowercase();
+            if let Some(v) = pin(r)? {
+                self.registry_sha256 = Some(v);
             }
             if let Some(v) = get("file") {
                 self.registry_file = v;
@@ -179,7 +190,7 @@ impl Config {
                     let mut x = Extra {
                         file: get("file"),
                         url: get("url"),
-                        sha256: get("sha256").to_lowercase(),
+                        sha256: pin(e)?,
                         api: get("api"),
                         hand: e
                             .get("hand")
@@ -263,14 +274,27 @@ mod tests {
     use super::Config;
 
     #[test]
+    fn invalid_registry_pins_are_not_absent() {
+        for section in ["[registry]", "[[registry.extra]]"] {
+            for pin in ["true", "0", "''", "'ab'", &format!("'{}'", "x".repeat(64))] {
+                let mut c = Config::default();
+                assert!(
+                    c.merge(&format!("{section}\nsha256 = {pin}")).is_err(),
+                    "{section} {pin}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn files_merge() {
         let mut c = Config::default();
         c.merge(
-            "[registry]\ntag = \"v1\"\nsha256 = \"AB\"\n[api]\nfeatures = [\"VK_VERSION_1_0\"]\nextensions = [\"A\"]\n[hooks.before]\nvkQueueSubmit = \"f\"\n[hooks.check]\nvkCreateImage = \"g\"\n",
+            "[registry]\ntag = \"v1\"\nsha256 = \"ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB\"\n[api]\nfeatures = [\"VK_VERSION_1_0\"]\nextensions = [\"A\"]\n[hooks.before]\nvkQueueSubmit = \"f\"\n[hooks.check]\nvkCreateImage = \"g\"\n",
         )
         .unwrap();
         c.merge("[api]\nextensions = [\"B\", \"A\"]\n").unwrap();
-        assert_eq!(c.registry_sha256, "ab");
+        assert_eq!(c.registry_sha256, Some("ab".repeat(32)));
         assert_eq!(c.extensions, ["A", "B"]);
         assert_eq!(c.before["vkQueueSubmit"], "f");
         assert_eq!(c.check["vkCreateImage"], "g");

@@ -11,6 +11,7 @@
 #define RELIFT_NVN_WATCH_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /** @brief A watch on one range: the whole host pages inside it. Zeroed means not watching. */
@@ -107,6 +108,9 @@ bool nvn_watch_internal(bool on);
  * once all 4 are after since, older ones may be lost and the page counts.
  */
 bool nvn_watch_cpu_after(uint64_t addr, uint64_t size, uint64_t since);
+#if defined(RL_CHECKS)
+bool nvn_watch_cpu_after_visits(uint64_t addr, uint64_t size, uint64_t since, uint64_t *visited);
+#endif
 /**
  * @brief True when the guest CPU faulted on any host page [addr, addr + size) touches, whole or in part, after the
  * write stamp since, wherever in the page the write was: the page was opened and an exactly watched range on it
@@ -144,6 +148,10 @@ uint32_t nvn_watch_log_read(uint64_t *cursor, uint64_t *map_gen, uint64_t (*out)
 void nvn_watch_stats(uint64_t *faults, uint64_t *starts);
 /** @brief Running counts: protection calls of the write tracking by the layer's threads, by guest threads, and faults. */
 void nvn_watch_prot_counts(uint64_t out[3]);
+bool nvn_watch_uffd_active(void);
+void nvn_watch_uffd_stats(uint64_t out[3]);
+void nvn_watch_scan(void);
+void nvn_watch_report(char *out, size_t size, double frames);
 
 /**
  * @brief Mirror tracking: the layer keeps a device copy of guest pages and needs the pages the guest wrote since it

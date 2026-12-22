@@ -57,6 +57,9 @@ pub const CP0_SYNC: &str = "n64.cp0_sync";
 /// address.
 pub const ICACHE: &str = "n64.icache";
 
+/// `jr ra`, the return of an o32 function.
+pub const JR_RA: u32 = 0x03E0_0008;
+
 /// The bytes of an instruction cache line.
 pub const ICACHE_LINE: u64 = 32;
 
@@ -410,6 +413,14 @@ impl Frontend for N64 {
 
     fn stack_pointer(&self) -> Option<Reg> {
         Some(regs::gpr(29))
+    }
+
+    /// A hook at a function's entry that returns runs `jr ra; nop` at the
+    /// entry: a computed jump to the return address, which closes the host
+    /// frame of the call.
+    fn entry_return(&self, at: &Block) -> Option<Block> {
+        let b = self.lift_at(at.pc, JR_RA, 0).ok()?;
+        Some(b)
     }
 
     fn preserved(&self) -> Vec<Reg> {

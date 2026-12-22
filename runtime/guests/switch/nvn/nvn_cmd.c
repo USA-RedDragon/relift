@@ -13,6 +13,8 @@
  */
 #include "nvn_priv.h"
 #include "nvn_sched.h"
+#include "nvn_capture.h"
+#include "vkf.h"
 #include "nvn_async.h"
 
 #include <pthread.h>
@@ -43,6 +45,7 @@ typedef struct nvn_cmdbuf {
     uint64_t ctl_memory, ctl_size;
     uint64_t callback, callback_data;
     uint32_t row_stride, image_stride, recording_mode;
+    uint64_t recording_epoch;
     bool recording;
     /** @brief The bytes of the added command memory the recordings since nvnCommandBufferAddCommandMemory took. */
     uint64_t consumed;
@@ -402,6 +405,8 @@ static const nvn_snap_rule snap_rules[] = {
     { NVN_CMD_BIND_SEPARATE_TEXTURES, 4, 3, 8 },
     { NVN_CMD_BIND_SEPARATE_SAMPLERS, 4, 3, 8 },
     { NVN_CMD_BIND_IMAGES, 4, 3, 8 },
+    { NVN_CMD_DRAW_TEXTURE, 2, ONE, 16 },
+    { NVN_CMD_DRAW_TEXTURE, 3, ONE, 16 },
     { NVN_CMD_SET_VIEWPORTS, 3, 2, 16 },
     { NVN_CMD_UPDATE_UNIFORM_BUFFER, 5, 4, 1 },
     { NVN_CMD_PUSH_COMPUTE_CONSTANTS, 4, 3, 1 },
@@ -442,13 +447,8 @@ static const nvn_snap_rule snap_rules[] = {
 };
 #undef ONE
 
-/** @brief Copies n guest bytes at a into b's byte store; the value a recorded command keeps instead of a. */
-static bool snap(nvn_cmdbuf *b, const uint8_t *mem, uint64_t a, uint64_t n, uint64_t *out)
+static bool snap_data(nvn_cmdbuf *b, const uint8_t *data, uint64_t n, uint64_t *out)
 {
-    if (!a) {
-        *out = 0;
-        return true;
-    }
     uint64_t size = n;
     n = (n + 7) & ~7ull;
     if (n > 0x10000 || b->nbytes + n > 0x7fffffffu)
@@ -463,11 +463,20 @@ static bool snap(nvn_cmdbuf *b, const uint8_t *mem, uint64_t a, uint64_t n, uint
         b->bytes = nb;
         b->capbytes = cap;
     }
-    memcpy(b->bytes + b->nbytes, mem + a, size);
+    if (size)
+        memcpy(b->bytes + b->nbytes, data, size);
     if (size != n)
         memset(b->bytes + b->nbytes + size, 0, n - size);
     *out = NVN_SNAP | b->nbytes;
     b->nbytes += (uint32_t)n;
+    return true;
+}
+
+static bool snap(nvn_cmdbuf *b, const uint8_t *mem, uint64_t addr, uint64_t size, uint64_t *out)
+{
+    if (addr)
+        return snap_data(b, mem + addr, size, out);
+    *out = 0;
     return true;
 }
 
@@ -526,14 +535,18 @@ static int reserve_memory(rl_ctx *c, const uint8_t *mem, nvn_cmdbuf *b, bool con
     rl_v128 v[8];
     memcpy(x, c->x, sizeof x);
     memcpy(v, c->v, sizeof v);
+    uint64_t serial = b->o.serial, epoch = b->recording_epoch;
     int rc = nvn_guest_call(c, mem, b->callback, args, 4, NULL);
     if (rc != RL_OK)
         return rc;
     memcpy(c->x, x, sizeof x);
     memcpy(c->v, v, sizeof v);
-    if (cb_of(c) != b)
+    nvn_cmdbuf *live = cb_of(c);
+    if (!live || live->o.serial != serial)
         return rl_guest_fatal(c, "nvn", "memory callback destroyed its command buffer");
-    room = control ? b->ctl_size - b->ctl_used : b->cmd_size - b->cmd_used;
+    if (live->recording_epoch != epoch)
+        return rl_guest_fatal(c, "nvn", "memory callback replaced its command recording");
+    room = control ? live->ctl_size - live->ctl_used : live->cmd_size - live->cmd_used;
     if (room < need)
         return rl_guest_fatal(c, "nvn", "memory callback supplied too little %s memory", control ? "control" : "command");
     return RL_OK;
@@ -806,6 +819,7 @@ uint64_t nvnh_nvnCommandBufferBeginRecording(rl_ctx *c, const uint8_t *mem)
     nvn_cmdbuf *b = cb_of(c);
     if (!b)
         return not_cb(c, "nvnCommandBufferBeginRecording");
+    b->recording_epoch++;
     b->recording = true;
     b->descriptor = b->segment = false;
     b->used0 = b->cmd_used;
@@ -892,6 +906,7 @@ uint64_t nvnh_nvnCommandBufferEndRecording(rl_ctx *c, const uint8_t *mem)
                 memcpy(s->bytes, b->bytes, b->nbytes);
         }
     }
+    b->recording_epoch++;
     b->recording = false;
     b->consumed += empty ? 0 : s->span;
     b->n = 0;
@@ -977,14 +992,14 @@ static int command_words(rl_ctx *c, const uint8_t *mem, nvn_cmdbuf *b, uint64_t 
  * For example a stencil setter checks space for both faces but emits one word per selected face.
  * NVN2 brackets a clear with recording-mode words; NVN1 checks 14 words and writes 12.
  */
-static int account_command(rl_ctx *c, const uint8_t *mem, nvn_cmdbuf *b, uint32_t op)
+static int account_command(rl_ctx *c, const uint8_t *mem, nvn_cmdbuf *b, uint32_t op, const uint64_t *x)
 {
     uint64_t bytes;
     switch (op) {
     case NVN_CMD_SET_STENCIL_REF:
     case NVN_CMD_SET_STENCIL_MASK:
     case NVN_CMD_SET_STENCIL_VALUE_MASK:
-        return command_words(c, mem, b, 8, 4 * ((c->x[1] & 1) + ((c->x[1] >> 1) & 1)));
+        return command_words(c, mem, b, 8, 4 * ((x[1] & 1) + ((x[1] >> 1) & 1)));
     case NVN_CMD_CLEAR_COLOR:
     case NVN_CMD_CLEAR_COLORI:
     case NVN_CMD_CLEAR_COLORUI: {
@@ -1004,6 +1019,11 @@ static int account_command(rl_ctx *c, const uint8_t *mem, nvn_cmdbuf *b, uint32_
         b->descriptor = false;
         return control_record(c, mem, b, 16);
     }
+    case NVN_CMD_RESOLVE_DEPTH_BUFFER:
+        return command_words(c, mem, b, 196, 4);
+    case NVN_CMD_SET_SUBPIXEL_PRECISION_BIAS:
+        bytes = 16 * 4;
+        break;
     case NVN_CMD_SET_PATCH_SIZE:
     case NVN_CMD_SET_RASTERIZER_DISCARD:
         bytes = 4;
@@ -1027,11 +1047,13 @@ static int account_command(rl_ctx *c, const uint8_t *mem, nvn_cmdbuf *b, uint32_
         bytes = 24;
         break;
     case NVN_CMD_DRAW_ARRAYS_INSTANCED:
-        return command_words(c, mem, b, 32, (uint32_t)c->x[4] ? 28 : 24);
+        return command_words(c, mem, b, 32, (uint32_t)x[4] ? 28 : 24);
     case NVN_CMD_DRAW_ELEMENTS_INSTANCED:
-        return command_words(c, mem, b, 52, (uint32_t)(c->x[5] | c->x[6]) ? 48 : 44);
+        return command_words(c, mem, b, 52, (uint32_t)(x[5] | x[6]) ? 48 : 44);
     case NVN_CMD_SET_DEPTH_BOUNDS:
-        return command_words(c, mem, b, 16, (uint8_t)c->x[1] ? 16 : 4);
+        return command_words(c, mem, b, 16, (uint8_t)x[1] ? 16 : 4);
+    case NVN_CMD_DRAW_TEXTURE:
+        return nvn_generation() == 1 ? command_words(c, mem, b, 208, 176) : command_words(c, mem, b, 188, 188);
     case NVN_CMD_DRAW_ARRAYS:
         bytes = 16;
         break;
@@ -1043,19 +1065,23 @@ static int account_command(rl_ctx *c, const uint8_t *mem, nvn_cmdbuf *b, uint32_
     return command_words(c, mem, b, bytes, bytes);
 }
 
-uint64_t nvn_cmd_record(rl_ctx *c, const uint8_t *mem, uint32_t op)
+static bool snap_arg(nvn_cmdbuf *b, const uint8_t *mem, const nvn_cmdset *owned,
+                     uint64_t value, uint64_t size, uint64_t *out)
 {
-    if (op == NVN_CMD_EVALUATE_DLSS && nvn_dlss_game())
-        return nvn_dlss_evaluate(c, mem);
-    if (op == NVN_CMD_BIND_PROGRAM)
-        nvn_program_bound(c->x[1]);
-    nvn_cmdbuf *b = cb_of(c);
-    if (!b)
-        return (uint64_t)rl_guest_fatal(c, "nvn", "%s on 0x%llx, not a command buffer", nvn_cmd_name(op),
-                                        (unsigned long long)c->x[0]);
-    int rc = account_command(c, mem, b, op);
+    if (!owned || !value)
+        return snap(b, mem, value, size, out);
+    uint64_t offset = value & ~NVN_SNAP;
+    if (!(value & NVN_SNAP) || offset > owned->nbytes || size > owned->nbytes - offset)
+        return false;
+    return snap_data(b, size ? owned->bytes + offset : NULL, size, out);
+}
+
+static int append_command(rl_ctx *c, const uint8_t *mem, nvn_cmdbuf *b, nvn_cmd packet, const nvn_cmdset *owned)
+{
+    uint32_t op = packet.op;
+    int rc = account_command(c, mem, b, op, packet.x);
     if (rc != RL_OK)
-        return (uint64_t)rc;
+        return rc;
     if (b->n == b->cap) {
         uint32_t cap = b->cap ? b->cap * 2 : 64;
         nvn_cmdset *nc = NULL;
@@ -1066,50 +1092,132 @@ uint64_t nvn_cmd_record(rl_ctx *c, const uint8_t *mem, uint32_t op)
         if (!nc && cap)
             nc = realloc(b->record, sizeof *nc + (size_t)cap * sizeof(nvn_cmd));
         if (!nc)
-            return (uint64_t)rl_guest_fatal(c, "nvn", "out of memory recording %s", nvn_cmd_name(op));
+            return rl_guest_fatal(c, "nvn", "out of memory recording %s", nvn_cmd_name(op));
         b->record = nc;
         b->cap = cap;
     }
-    nvn_cmd *e = &b->record->cmds[b->n++];
-    e->op = op;
-    nvn_stats_cmd(op, NVN_STATS_REC);
-    for (unsigned i = 0; i < 8; i++) {
-        e->x[i] = c->x[i];
-        e->d[i] = c->v[i].d[0];
+    if (!owned) {
+        if (op == NVN_CMD_WAIT_EVENT || op == NVN_CMD_SIGNAL_EVENT)
+            packet.x[1] = nvn_event_word(packet.x[1]);
+        if (op == NVN_CMD_COPY_BUFFER_TO_TEXTURE || op == NVN_CMD_COPY_TEXTURE_TO_BUFFER) {
+            packet.x[NVN_COPY_ROW_STRIDE_ARG] = b->row_stride;
+            packet.x[NVN_COPY_IMAGE_STRIDE_ARG] = b->image_stride;
+        }
+    } else if (op == NVN_CMD_DEBUG && packet.x[2]) {
+        const char *text = nvn_cmd_bytes(owned, packet.x[2]);
+        const char *end = text ? memchr(text, 0, owned->nbytes - (packet.x[2] & ~NVN_SNAP)) : NULL;
+        if (!end || !snap_arg(b, mem, owned, packet.x[2], (uint64_t)(end - text) + 1, &packet.x[2]))
+            return rl_guest_fatal(c, "nvn", "CopyCommands: invalid saved debug label");
     }
-    e->edit = nvn_record_edit(e);
     for (size_t i = 0; i < sizeof snap_rules / sizeof snap_rules[0]; i++) {
         const nvn_snap_rule *r = &snap_rules[i];
         if (r->op != op)
             continue;
-        uint64_t count = r->count_reg == 0xffu ? 1 : (uint64_t)(uint32_t)c->x[r->count_reg];
-        if (!snap(b, mem, c->x[r->reg], count * r->elem, &e->x[r->reg]))
-            return (uint64_t)rl_guest_fatal(c, "nvn", "%s: cannot keep %llu bytes of argument %u", nvn_cmd_name(op),
-                                            (unsigned long long)(count * r->elem), r->reg);
+        uint64_t count = r->count_reg == 0xffu ? 1 : (uint64_t)(uint32_t)packet.x[r->count_reg];
+        if (!snap_arg(b, mem, owned, packet.x[r->reg], count * r->elem, &packet.x[r->reg]))
+            return rl_guest_fatal(c, "nvn", "%s: cannot keep %llu bytes of argument %u", nvn_cmd_name(op),
+                                  (unsigned long long)(count * r->elem), r->reg);
     }
-    if (op == NVN_CMD_WAIT_EVENT || op == NVN_CMD_SIGNAL_EVENT)
-        e->x[1] = nvn_event_word(c->x[1]);
-    if (op == NVN_CMD_COPY_BUFFER_TO_TEXTURE || op == NVN_CMD_COPY_TEXTURE_TO_BUFFER) {
-        e->x[NVN_COPY_ROW_STRIDE_ARG] = b->row_stride;
-        e->x[NVN_COPY_IMAGE_STRIDE_ARG] = b->image_stride;
+    uint64_t list = 0;
+    uint32_t views = 0;
+    if (op == NVN_CMD_SET_RENDER_TARGETS) {
+        list = packet.x[3];
+        views = (uint32_t)packet.x[1];
+    } else if (op == NVN_CMD_EVALUATE_DLSS) {
+        list = packet.x[2];
+        views = NVN_DLSS_PARAM_TEXTURES;
     }
-    if (op == NVN_CMD_SET_RENDER_TARGETS && (e->x[3] & NVN_SNAP))
-        for (uint32_t i = 0; i < (uint32_t)c->x[1]; i++) {
-            uint64_t at = (e->x[3] & ~NVN_SNAP) + 8u * i, view, kept;
-            memcpy(&view, b->bytes + at, 8);
-            if (!snap(b, mem, view, NVN_VIEW_BYTES, &kept))
-                return (uint64_t)rl_guest_fatal(c, "nvn", "%s: cannot keep texture view %u", nvn_cmd_name(op), i);
-            memcpy(b->bytes + at, &kept, 8);
+    if (list & NVN_SNAP)
+        for (uint32_t i = 0; i < views; i++) {
+            uint64_t at = (list & ~NVN_SNAP) + (op == NVN_CMD_SET_RENDER_TARGETS ? 8u * i : nvn_dlss_texture_offsets[i] + 8u);
+            uint64_t view, saved;
+            memcpy(&view, b->bytes + at, sizeof view);
+            if (!snap_arg(b, mem, owned, view, NVN_VIEW_BYTES, &saved))
+                return rl_guest_fatal(c, "nvn", "%s: cannot keep texture view %u", nvn_cmd_name(op), i);
+            memcpy(b->bytes + at, &saved, sizeof saved);
         }
-    if (op == NVN_CMD_EVALUATE_DLSS && (e->x[2] & NVN_SNAP))
-        for (uint32_t i = 0; i < NVN_DLSS_PARAM_TEXTURES; i++) {
-            uint64_t at = (e->x[2] & ~NVN_SNAP) + nvn_dlss_texture_offsets[i] + 8u, view, kept;
-            memcpy(&view, b->bytes + at, 8);
-            if (!snap(b, mem, view, NVN_VIEW_BYTES, &kept))
-                return (uint64_t)rl_guest_fatal(c, "nvn", "%s: cannot keep texture view %u", nvn_cmd_name(op), i);
-            memcpy(b->bytes + at, &kept, 8);
+    b->record->cmds[b->n++] = packet;
+    nvn_stats_cmd(op, NVN_STATS_REC);
+    return RL_OK;
+}
+
+uint64_t nvn_cmd_record(rl_ctx *c, const uint8_t *mem, uint32_t op)
+{
+    if (op == NVN_CMD_EVALUATE_DLSS && nvn_dlss_game())
+        return nvn_dlss_evaluate(c, mem);
+    if (op == NVN_CMD_BIND_PROGRAM)
+        nvn_program_bound(c->x[1]);
+    nvn_cmdbuf *b = cb_of(c);
+    if (!b)
+        return not_cb(c, nvn_cmd_name(op));
+    nvn_cmd packet = { .op = op };
+    for (unsigned i = 0; i < 8; i++) {
+        packet.x[i] = c->x[i];
+        packet.d[i] = c->v[i].d[0];
+    }
+    packet.edit = nvn_record_edit(&packet);
+    int rc = append_command(c, mem, b, packet, NULL);
+    return rc == RL_OK ? nvn_ret(c) : (uint64_t)rc;
+}
+
+static bool copy_handle(const uint8_t *mem, uint64_t addr, uint64_t *handle)
+{
+    uint64_t start;
+    if (!nvn_guest_range(nvn_guest(mem), addr, sizeof *handle, &start))
+        return false;
+    pthread_mutex_lock(&vkf_placement_lock);
+    hos_lock();
+    bool readable = nvn_vm_contains(start, sizeof *handle);
+    for (uint64_t pos = start; readable && pos < start + sizeof *handle;) {
+        rl_vm_block block = nvn_vm_query(pos);
+        readable = (block.perm & RL_VM_R) != 0;
+        pos = block.addr + block.size;
+    }
+    if (readable)
+        *handle = rl_ld64(mem, addr);
+    hos_unlock();
+    pthread_mutex_unlock(&vkf_placement_lock);
+    return readable;
+}
+
+uint64_t nvnh_nvnCommandBufferCopyCommands(rl_ctx *c, const uint8_t *mem)
+{
+    nvn_cmdbuf *b = cb_of(c);
+    if (!b)
+        return not_cb(c, "nvnCommandBufferCopyCommands");
+    uint32_t count = (uint32_t)c->x[1], limit = 1024 * 1024;
+    uint64_t addr = c->x[2];
+    if (count > limit || 8ull * count > UINT64_MAX - addr)
+        return (uint64_t)rl_guest_fatal(c, "nvn", "CopyCommands: invalid handle list size");
+    nvn_sched_item *items = NULL;
+    uint32_t n = 0, cap = 0, budget = limit - count;
+    int rc = RL_OK;
+    for (uint32_t i = 0; i < count && rc == RL_OK; i++) {
+        uint64_t handle = 0, bad = 0;
+        const nvn_cmdset *set = copy_handle(mem, addr + 8ull * i, &handle) ? nvn_cmdset_acquire(handle) : NULL;
+        if (!set) {
+            rc = rl_guest_fatal(c, "nvn", "CopyCommands: unreadable or invalid source %u (0x%llx)", i,
+                                (unsigned long long)handle);
+            break;
         }
-    return nvn_ret(c);
+        int flat = nvn_sched_extend(set, &items, &n, &cap, &bad, &budget);
+        nvn_cmdset_release(set);
+        if (flat < 0)
+            rc = rl_guest_fatal(c, "nvn", "CopyCommands: command expansion exceeded memory or traversal limits");
+        else if (flat)
+            rc = rl_guest_fatal(c, "nvn", "CopyCommands: invalid nested handle 0x%llx", (unsigned long long)bad);
+    }
+    uint32_t byte_start = b->nbytes;
+    for (uint32_t i = 0; i < n && rc == RL_OK; i++) {
+        nvn_cmd packet = *items[i].e;
+        packet.x[0] = c->x[0];
+        rc = append_command(c, mem, b, packet, items[i].s);
+        if (rc == RL_OK && b->nbytes - byte_start > 128u * 1024 * 1024)
+            rc = rl_guest_fatal(c, "nvn", "CopyCommands: copied arguments exceed 128 MiB");
+    }
+    nvn_sched_items_release(items, n);
+    free(items);
+    return rc == RL_OK ? nvn_ret(c) : (uint64_t)rc;
 }
 
 const nvn_cmdset *nvn_cmdset_of(uint64_t handle)
@@ -1247,39 +1355,51 @@ static bool deferred_op(uint32_t op)
  * returns, so a replay on the render thread that read them later bound the next frame's handles (missing geometry).
  * The reference recompiler takes them at submit the same way (design only).
  */
-static void deferred_take(nvn_deferred_snap *snap, const uint8_t *mem, const nvn_cmdset *s)
+void nvn_deferred_drop(nvn_deferred_snap *snap)
 {
-    nvn_sched_item *items = NULL;
-    uint32_t n = 0;
-    uint64_t bad = 0;
-    memset(snap, 0, sizeof *snap);
-    if (nvn_sched_flatten(s, &items, &n, &bad))
-        return;
-    uint32_t want = 0;
-    uint64_t bytes = 0;
-    for (uint32_t i = 0; i < n; i++)
-        if (deferred_op(items[i].e->op) && items[i].e->x[3] && items[i].e->x[4] && items[i].e->x[3] <= 0x1000u) {
-            want++;
-            bytes += items[i].e->x[3] * 16;
-        }
-    if (want && (snap->e = malloc(want * sizeof *snap->e)) && (snap->at = malloc(want * sizeof *snap->at)) &&
-        (snap->bytes = malloc(bytes))) {
-        uint64_t off = 0;
-        for (uint32_t i = 0; i < n; i++) {
-            const nvn_cmd *e = items[i].e;
-            if (!deferred_op(e->op) || !e->x[3] || !e->x[4] || e->x[3] > 0x1000u)
-                continue;
-            uint64_t len = e->x[3] * 16;
-            memcpy(snap->bytes + off, mem + nvn_gpu_guest(e->x[4]), len);
-            snap->e[snap->n] = e;
-            snap->at[snap->n++] = off;
-            off += len;
-        }
-    }
-    nvn_sched_items_release(items, n);
-    free(items);
+    if (snap->refs)
+        nvn_sched_items_release(snap->refs, snap->n);
+    free(snap->refs);
+    free(snap->e);
+    free(snap->at);
+    free(snap->bytes);
+    *snap = (nvn_deferred_snap){ 0 };
 }
 
+static bool capture_deferred(const nvn_cmd *e)
+{
+    return deferred_op(e->op) && e->x[3] && e->x[4] && e->x[3] <= 0x1000u;
+}
+
+void nvn_deferred_take(nvn_deferred_snap *snap, const uint8_t *mem, const nvn_cmdset *s)
+{
+    *snap = (nvn_deferred_snap){ 0 };
+    uint64_t bad;
+    if (nvn_sched_select(s, &snap->refs, &snap->n, &bad, capture_deferred) || !snap->n)
+        return;
+    uint64_t bytes = 0;
+    for (uint32_t i = 0; i < snap->n; i++)
+        bytes += snap->refs[i].e->x[3] * 16;
+    if (bytes > SIZE_MAX || !(snap->e = malloc((size_t)snap->n * sizeof *snap->e)) ||
+        !(snap->at = malloc((size_t)snap->n * sizeof *snap->at)) || !(snap->bytes = malloc((size_t)bytes))) {
+        nvn_deferred_drop(snap);
+        return;
+    }
+    uint64_t offset = 0;
+    for (uint32_t i = 0; i < snap->n; i++) {
+        const nvn_cmd *e = snap->refs[i].e;
+        uint64_t len = e->x[3] * 16;
+        const void *data = nvn_rd("deferred bind snapshot", mem, nvn_gpu_guest(e->x[4]), len);
+        if (!data) {
+            nvn_deferred_drop(snap);
+            return;
+        }
+        memcpy(snap->bytes + offset, data, len);
+        snap->e[i] = e;
+        snap->at[i] = offset;
+        offset += len;
+    }
+}
 
 static void async_submit_run(void *arg)
 {
@@ -1287,9 +1407,7 @@ static void async_submit_run(void *arg)
     nvn_deferred_now = a->snap.n ? &a->snap : NULL;
     int rc = nvn_vk_run(a->c, a->mem, a->queue, a->s);
     nvn_deferred_now = NULL;
-    free(a->snap.e);
-    free(a->snap.at);
-    free(a->snap.bytes);
+    nvn_deferred_drop(&a->snap);
     for (uint32_t i = 0; i < a->s->n; i++)
         if (a->s->cmds[i].op == NVN_CMD_FENCE_SYNC)
             nvn_sync_queue_mark(a->s->cmds[i].x[1], -1);
@@ -1325,7 +1443,7 @@ int nvn_cmd_submit(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t handl
             a->mem = mem;
             a->queue = queue;
             a->s = s;
-            deferred_take(&a->snap, mem, s);
+            nvn_deferred_take(&a->snap, mem, s);
             for (uint32_t i = 0; i < s->n; i++)
                 if (s->cmds[i].op == NVN_CMD_FENCE_SYNC)
                     nvn_sync_queue_mark(s->cmds[i].x[1], 1);
@@ -1335,9 +1453,7 @@ int nvn_cmd_submit(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t handl
                 if (s->cmds[i].op == NVN_CMD_FENCE_SYNC)
                     nvn_sync_queue_mark(s->cmds[i].x[1], -1);
             free(a->c);
-            free(a->snap.e);
-            free(a->snap.at);
-            free(a->snap.bytes);
+            nvn_deferred_drop(&a->snap);
         }
         free(a);
         nvn_async_drain();

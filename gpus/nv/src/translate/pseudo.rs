@@ -38,6 +38,9 @@ pub const I2F_INEG: &str = "INEG";
 /// [`xmad`]); its modifiers are [`XMAD_MODS`].
 pub const XMAD: &str = "XMAD";
 
+/// BPT.TRAP.MXFAULT pc, word: also report this Maxwell fault to the runtime.
+pub const MXFAULT: &str = "MXFAULT";
+
 /// The modifiers of [`XMAD`]: signed A and B halves, the high half of A
 /// and of B, the product shifted left 16 bits, the result's high half
 /// replaced by B's low half, and the C modes (none is the whole C).
@@ -49,6 +52,15 @@ pub const XMAD_MODS: [&str; 10] = [
 const TURNS_PER_RADIAN: u32 = 0x3e22_f983;
 
 pub(crate) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
+    if i.mnemonic == "MOV" && i.has("LMEMBASE") {
+        let [Operand::Reg(dst, _), Operand::Reg(src, _)] = i.ops.as_slice() else {
+            return Some(bad("MOV.LMEMBASE register transfer"));
+        };
+        c.inexact("LMEMBASE: opaque token transfer needs SM53 hardware confirmation".into());
+        let value = c.load_reg(*src);
+        c.store_reg(*dst, value);
+        return Some(Ok(()));
+    }
     if i.mnemonic == "IPA" && (i.has(IPA_MUL) || i.has(IPA_SAT)) {
         return Some(ipa(c, i));
     }
@@ -60,6 +72,15 @@ pub(crate) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
     }
     if i.mnemonic == "I2F" && (i.has(I2F_IABS) || i.has(I2F_INEG)) {
         return Some(i2f(c, i));
+    }
+    if matches!(
+        i.mnemonic,
+        "VABSDIFF4" | "VADD" | "VMAD" | "VSET" | "VABSDIFF" | "VSHL" | "VSHR"
+    ) {
+        return Some(video_word(c, i));
+    }
+    if i.mnemonic == "IMADSP" {
+        return Some(imadsp(c, i));
     }
     if i.mnemonic == XMAD {
         return Some(xmad(c, i));
@@ -85,8 +106,10 @@ pub(crate) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
     if i.mnemonic == "IADD3" && i.mods.iter().any(|m| IADD3_MODS.contains(m)) {
         return Some(iadd3(c, i));
     }
-    if i.mnemonic == "HADD2" && (i.has(HADD2_MRG_H0) || i.has(HADD2_MRG_H1)) {
-        return Some(hadd2_merge(c, i));
+    if matches!(i.mnemonic, "HADD2" | "HMUL2" | "HFMA2")
+        && (i.has(HADD2_MRG_H0) || i.has(HADD2_MRG_H1))
+    {
+        return Some(half_merge(c, i));
     }
     if i.mnemonic == "FRND" && i.has(FRND_SAT) {
         return Some(frnd_sat(c, i));
@@ -250,6 +273,10 @@ fn ipa(c: &mut Ctx, i: &Inst) -> Res<()> {
 /// the `BRX` plus 8 (the next slot, the scheduling word included), plus the offset, plus the register.
 pub const BRX_MAXWELL: &str = "MAXWELL";
 
+/// BRX with a runtime target. The register is followed by the fault word
+/// and optional condition. The entire guest is a dispatch region.
+pub const MX_DISPATCH: &str = "MXDISPATCH";
+
 /// The byte address of instruction `k` of Maxwell code: bundles of 32 bytes, a scheduling word and then three
 /// instructions of 8 (the lowering keeps instruction `k` at index `k`).
 #[must_use]
@@ -405,6 +432,13 @@ pub const Y_DIRECTION: &str = "YDIR";
 /// The specialization constant id of a Maxwell program's `SR_Y_DIRECTION`: the bits of 1.0 (upper-left window
 /// origin) or -1.0 (lower-left) (see [`Y_DIRECTION`]).
 pub const Y_DIRECTION_SPEC: u32 = 0x402;
+
+/// Maxwell generic LD/ST: distinguish the shared and local windows from global memory.
+pub const MAXWELL_WINDOW: &str = "MAXWELL";
+/// GPU virtual base of the 16 MiB local window (default 0xff000000).
+pub const MAXWELL_LOCAL_WINDOW_SPEC: u32 = 7;
+/// GPU virtual base of the 16 MiB shared window (default 0xfe000000).
+pub const MAXWELL_SHARED_WINDOW_SPEC: u32 = 8;
 
 fn y_direction(c: &mut Ctx, i: &Inst) -> Res<()> {
     if i.ops.len() != 1 || i.mods.len() != 1 {
@@ -573,17 +607,19 @@ pub const IADD_FLAGS: &str = "CCF";
 
 fn iadd_flags(c: &mut Ctx, i: &Inst) -> Res<()> {
     use crate::spirv::op;
-    for m in &i.mods {
-        if !matches!(*m, IADD_FLAGS | "X") {
-            return bad(format!("IADD3.CCF.{m}"));
-        }
-    }
-    if i.ops.len() != 4 {
-        return bad("IADD3.CCF form");
-    }
     let x = i.has("X");
-    let a = c.usrc(&i.ops[1])?;
-    let b = c.usrc(&i.ops[2])?;
+    let [_, a, b, _, rest @ ..] = i.ops.as_slice() else {
+        return bad("IADD3.CCF form");
+    };
+    let a = c.usrc(a)?;
+    let a = match (i.mods.as_slice(), rest) {
+        ([IADD_FLAGS, "ISCADD"], [Operand::Hex(shift)]) if *shift < 32 => {
+            c.sh(op::SHIFT_LEFT_LOGICAL, a, *shift as u32)
+        }
+        ([IADD_FLAGS] | [IADD_FLAGS, "X"], []) => a,
+        _ => return bad("IADD3.CCF form"),
+    };
+    let b = c.usrc(b)?;
     let mut d = c.ib(op::I_ADD, a, b);
     let cin = c.load_pred(CC_C, false);
     if x {
@@ -642,6 +678,82 @@ fn iadd_flags(c: &mut Ctx, i: &Inst) -> Res<()> {
 /// secondary `op` with C: 0 to 3 merge the result's low 16 or 8 bits into C's high half, low half, byte 0 or
 /// byte 2, 4 adds C, 5 and 6 take the minimum or maximum with C, signed where `flags` bit 1 (DFormat) is set.
 pub const VMNMX: &str = "VMNMX";
+
+fn video_word(c: &mut Ctx, i: &Inst) -> Res<()> {
+    use crate::spirv::{glsl, op};
+    let [d, a, b, z] = i.ops.as_slice() else {
+        return bad("video accumulation form");
+    };
+    let a = c.usrc(a)?;
+    let b = c.usrc(b)?;
+    let z = c.usrc(z)?;
+    let u = c.u32t();
+    let v = match i.mnemonic {
+        "VADD" => c.ib(op::I_ADD, a, b),
+        "VMAD" => c.ib(op::I_MUL, a, b),
+        "VSET" => {
+            let yes = super::int::icmp(c, i.mods.first().copied().unwrap_or(""), false, a, b)?;
+            c.b2u(yes)
+        }
+        "VABSDIFF4" => {
+            let mut sum = c.kc(0);
+            for k in [0, 8, 16, 24] {
+                let x = c.sh(op::SHIFT_RIGHT_LOGICAL, a, k);
+                let y = c.sh(op::SHIFT_RIGHT_LOGICAL, b, k);
+                let x = c.and_k(x, 255);
+                let y = c.and_k(y, 255);
+                let hi = c.ext(u, glsl::U_MAX, &[x, y]);
+                let lo = c.ext(u, glsl::U_MIN, &[x, y]);
+                let diff = c.ib(op::I_SUB, hi, lo);
+                sum = c.ib(op::I_ADD, sum, diff);
+            }
+            sum
+        }
+        "VABSDIFF" => {
+            let hi = c.ext(u, glsl::U_MAX, &[a, b]);
+            let lo = c.ext(u, glsl::U_MIN, &[a, b]);
+            c.ib(op::I_SUB, hi, lo)
+        }
+        "VSHL" | "VSHR" => {
+            let shift = c.and_k(b, 31);
+            let opc = if i.mnemonic == "VSHL" {
+                op::SHIFT_LEFT_LOGICAL
+            } else {
+                op::SHIFT_RIGHT_LOGICAL
+            };
+            let result = c.ib(opc, a, shift);
+            if i.has("W") {
+                result
+            } else {
+                let valid = c.icmp_op(op::I_EQUAL, b, shift);
+                let zero = c.kc(0);
+                c.bpick(valid, result, zero)
+            }
+        }
+        _ => return bad("video opcode"),
+    };
+    let sum = c.ib(op::I_ADD, v, z);
+    c.store_dst(d, sum)
+}
+
+fn imadsp(c: &mut Ctx, i: &Inst) -> Res<()> {
+    use crate::spirv::op;
+    let mask = match i.mods.as_slice() {
+        ["U24"] => 0xff_ffff,
+        ["U16H0"] => 0xffff,
+        _ => return bad("IMADSP mode"),
+    };
+    let [d, a, b, z] = i.ops.as_slice() else {
+        return bad("IMADSP form");
+    };
+    let a = c.usrc(a)?;
+    let b = c.usrc(b)?;
+    let b = c.and_k(b, mask);
+    let z = c.usrc(z)?;
+    let product = c.ib(op::I_MUL, a, b);
+    let sum = c.ib(op::I_ADD, product, z);
+    c.store_dst(d, sum)
+}
 
 fn vmnmx(c: &mut Ctx, i: &Inst) -> Res<()> {
     use crate::spirv::{glsl, op};
@@ -753,13 +865,16 @@ fn iadd3(c: &mut Ctx, i: &Inst) -> Res<()> {
     c.store_dst(&i.ops[0], r)
 }
 
-/// The modifiers of a Maxwell `HADD2` that writes one half of its destination and keeps the other (`OFmt` MRG_H0
+/// Maxwell arithmetic or comparison with a binary32 constant broadcast.
+pub const HALF_CBUF_F32: &str = "CBUF_F32";
+
+/// The modifiers of Maxwell half arithmetic that writes one half of its destination and keeps the other (`OFmt` MRG_H0
 /// and MRG_H1): the low half of the two-half result into the low half (`MRG_H0`), or the high half into the high
 /// half (`MRG_H1`), as Ryujinx's `GetHalfPacked` merges them. The destination is read before it is written.
 pub const HADD2_MRG_H0: &str = "MRG_H0";
 pub const HADD2_MRG_H1: &str = "MRG_H1";
 
-fn hadd2_merge(c: &mut Ctx, i: &Inst) -> Res<()> {
+fn half_merge(c: &mut Ctx, i: &Inst) -> Res<()> {
     let d = Ctx::dst_reg(&i.ops[0])?;
     if d == 255 {
         return Ok(());
@@ -770,7 +885,7 @@ fn hadd2_merge(c: &mut Ctx, i: &Inst) -> Res<()> {
     plain
         .mods
         .retain(|m| *m != HADD2_MRG_H0 && *m != HADD2_MRG_H1);
-    super::int::inst(c, &plain).unwrap_or_else(|| bad("pseudo HADD2"))?;
+    super::int::inst(c, &plain).unwrap_or_else(|| bad("pseudo half arithmetic"))?;
     let new = c.load_reg(d);
     let (keep, take) = if h0 {
         (c.and_k(old, 0xffff_0000), c.and_k(new, 0xffff))

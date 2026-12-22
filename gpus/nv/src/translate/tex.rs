@@ -79,7 +79,7 @@
 //! NVIDIA's compiler emits it), so its handle's array view is used when the
 //! sampling instructions name the array dimension. Buffer textures, TLD.CL, TXD.LC, TXQ sample positions,
 //! uniform register handles with an offset, SUQUERY other than the
-//! compression status, SUATOM.CAS and wrapping INC and DEC are not
+//! compression status and wrapping INC and DEC are not
 //! translated; sparse fault predicates read as resident. Host images are
 //! never compressed, so SUQUERY `COMP_STATUS` reads 0, what the hardware
 //! returns for an uncompressed surface.
@@ -169,6 +169,7 @@ pub enum Dim {
     ArrayCube = 6,
     Ms2 = 7,
     ArrayMs2 = 8,
+    Buffer = 9,
 }
 
 /// Binding of the sampled-image array of `kind` and `dim`.
@@ -215,6 +216,7 @@ impl Dim {
             Dim::D2 | Dim::Array2 | Dim::Ms2 | Dim::ArrayMs2 => 1,
             Dim::D3 => 2,
             Dim::Cube | Dim::ArrayCube => 3,
+            Dim::Buffer => 5,
         }
     }
     fn arrayed(self) -> bool {
@@ -242,7 +244,7 @@ impl Dim {
     /// Coordinates besides the array index.
     fn coords(self) -> usize {
         match self {
-            Dim::D1 | Dim::Array1 => 1,
+            Dim::D1 | Dim::Array1 | Dim::Buffer => 1,
             Dim::D2 | Dim::Array2 | Dim::Ms2 | Dim::ArrayMs2 => 2,
             Dim::D3 | Dim::Cube | Dim::ArrayCube => 3,
         }
@@ -254,7 +256,7 @@ impl Dim {
     /// Components of the size query result.
     fn size_len(self) -> usize {
         match self {
-            Dim::D1 => 1,
+            Dim::D1 | Dim::Buffer => 1,
             Dim::D2 | Dim::Cube | Dim::Ms2 | Dim::Array1 => 2,
             Dim::D3 | Dim::Array2 | Dim::ArrayCube | Dim::ArrayMs2 => 3,
         }
@@ -286,6 +288,7 @@ pub(crate) struct Prep {
     starts: Vec<bool>,
     imm: Vec<Option<(u8, u32)>>,
     vars: BTreeMap<u32, u32>,
+    dim_specs: BTreeMap<(u32, u32), u32>,
     /// The private variable that holds the numeric kind of each bound
     /// handle's texture, filled once at the program's entry
     /// ([`Ctx::kind_prologue`]).
@@ -770,6 +773,9 @@ fn cbuf_load(i: &Inst) -> Option<CbufLoad> {
 /// and every RET at the instruction after any direct CALL: more paths than
 /// run, which only makes a value known on all of them rarer.
 fn successors(code: &Code) -> Option<Vec<Vec<usize>>> {
+    if code.insts.iter().any(|i| i.has(super::pseudo::MX_DISPATCH)) {
+        return None;
+    }
     let insts = &code.insts;
     let brx = cfg::brx_cases(code);
     let n = insts.len();
@@ -887,6 +893,9 @@ impl Prep {
             }),
             ..Prep::default()
         };
+        if insts.iter().any(|i| i.has(super::pseudo::MX_DISPATCH)) {
+            p.starts.fill(true);
+        }
         p.starts[0] = true;
         for (k, i) in insts.iter().enumerate() {
             for o in &i.ops {
@@ -919,6 +928,9 @@ impl Prep {
             }
             if i.guard.is_none() {
                 let mov = match (i.mnemonic, i.ops.as_slice()) {
+                    ("MOV", [Operand::Reg(d, _), v @ Operand::Reg(255, _)]) if plain_reg(v) => {
+                        Some((*d, 0))
+                    }
                     ("MOV", [Operand::Reg(d, _), v]) => imm_of(v).map(|v| (*d, v)),
                     ("MOV", [Operand::Reg(d, _), v, m]) if imm_of(m) == Some(0xf) => {
                         imm_of(v).map(|v| (*d, v))
@@ -1567,6 +1579,42 @@ fn texref(c: &Ctx) -> Res<Option<(u32, u32)>> {
 type KindFetch<'a> = dyn Fn(&mut Ctx, Kind, &[u32]) -> Res<u32> + 'a;
 
 impl Ctx {
+    fn texture_dim_spec(&mut self, key: (u32, u32), default: Dim) -> u32 {
+        if let Some(&value) = self.tex.dim_specs.get(&key) {
+            return value;
+        }
+        let id = TEXTURE_DIM_SPEC + self.iface.texture_dims.len() as u32;
+        self.iface.texture_dims.insert(key, id);
+        let value = self.m.spec_u32(default as u32, id);
+        self.tex.dim_specs.insert(key, value);
+        value
+    }
+
+    fn texture_1d_or_buffer(
+        &mut self,
+        dim: u32,
+        mut f: impl FnMut(&mut Ctx, Dim) -> Res<u32>,
+    ) -> Res<u32> {
+        let [buf, image, merge] = [(); 3].map(|_| self.m.id());
+        let target = self.m.c_u32(Dim::Buffer as u32);
+        let b = self.boolt();
+        let is_buffer = self.m.emit(op::I_EQUAL, b, &[dim, target]);
+        self.m.emit_void(op::SELECTION_MERGE, &[merge, 0]);
+        self.m
+            .emit_void(op::BRANCH_CONDITIONAL, &[is_buffer, buf, image]);
+        self.m.emit_void(op::LABEL, &[buf]);
+        let vbuf = f(self, Dim::Buffer)?;
+        let bpred = self.m.block();
+        self.m.emit_void(op::BRANCH, &[merge]);
+        self.m.emit_void(op::LABEL, &[image]);
+        let vimg = f(self, Dim::D1)?;
+        let ipred = self.m.block();
+        self.m.emit_void(op::BRANCH, &[merge]);
+        self.m.emit_void(op::LABEL, &[merge]);
+        let ty = self.tx_uvec4();
+        Ok(self.m.emit(op::PHI, ty, &[vbuf, bpred, vimg, ipred]))
+    }
+
     /// The [`Dim`] of the texture whose id handle `h` holds, from the
     /// runtime's table ([`TEXTURE_DIMS_BINDING`]).
     fn texture_dim_of(&mut self, h: u32) -> u32 {
@@ -1763,15 +1811,22 @@ impl Ctx {
 
     fn descriptor(&mut self, binding: u32, ty: u32, index: u32, nonuniform: bool) -> u32 {
         let key = vec![u32::MAX, binding, ty, index, u32::from(nonuniform)];
-        if let Some(v) = self.m.recall(&key) {
+        let reload = self.mem.volatile_headers && binding != SAMPLER_BINDING;
+        if !reload && let Some(v) = self.m.recall(&key) {
             return v;
         }
         let ptr = self.descriptor_ptr(binding, ty, index, nonuniform);
-        let v = self.m.emit(op::LOAD, ty, &[ptr]);
+        let v = if reload {
+            self.m.emit(op::LOAD, ty, &[ptr, 1])
+        } else {
+            self.m.emit(op::LOAD, ty, &[ptr])
+        };
         if nonuniform {
             self.m.deco(v, NON_UNIFORM, &[]);
         }
-        self.m.remember(key, v);
+        if !reload {
+            self.m.remember(key, v);
+        }
         v
     }
 
@@ -1788,6 +1843,7 @@ impl Ctx {
         match d {
             Dim::D1 | Dim::Array1 => self.cap(43),
             Dim::ArrayCube => self.cap(45),
+            Dim::Buffer => self.cap(46),
             _ => {}
         }
         self.m.t_image([
@@ -1806,7 +1862,9 @@ impl Ctx {
         let ty = self.texture_type(k, d);
         let idx = self.tx_opk(op::BITWISE_AND, h, 0xf_ffff);
         let idx = self.clamp_texture_id(idx);
-        if nonuniform {
+        if d == Dim::Buffer {
+            self.cap(if nonuniform { 5311 } else { 5304 });
+        } else if nonuniform {
             self.cap(5307);
         }
         self.descriptor(texture_binding(k, d), ty, idx, nonuniform)
@@ -2191,6 +2249,8 @@ impl Ctx {
     }
 }
 
+mod txa;
+
 pub(crate) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
     Some(match i.mnemonic {
         "TEX" => tex(c),
@@ -2198,6 +2258,7 @@ pub(crate) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
         "TLD4" => tld4(c),
         "TMML" => tmml(c),
         "TXD" => txd(c),
+        "TXA" => txa::address(c),
         "TXQ" => txq(c),
         "SULD" | "SUST" | "SUATOM" | "SURED" => surface(c, i),
         "SUQUERY" => suquery(c, i),
@@ -2522,23 +2583,42 @@ fn tld(c: &mut Ctx) -> Res<()> {
         let m = c.tx_as_i32(m);
         args.push((m, i32t));
     }
-    let tag = format!("TLD {d:?} {mask} {nu} {konst_arg:?}");
-    let v = c.kinded(key, true, tag, &args, &|c, k, p| {
-        let img = c.texture(k, d, p[0], nu);
-        let mut a = vec![img, p[1], mask];
-        let mut rest = p[2..].iter().copied();
-        if !ms {
-            a.extend(rest.next());
-        }
-        a.extend(konst_arg);
-        if ms {
-            a.extend(rest.next());
-        }
-        let st = c.sampled_type(k);
-        let t = c.m.t_vec(st, 4);
-        let r = c.m.emit(op::IMAGE_FETCH, t, &a);
-        Ok(c.texel_bits(r, k))
-    })?;
+    let fetch = |c: &mut Ctx, d| {
+        let tag = format!("TLD {d:?} {mask} {nu} {konst_arg:?}");
+        c.kinded(key, true, tag, &args, &|c, k, p| {
+            let img = c.texture(k, d, p[0], nu);
+            let st = c.sampled_type(k);
+            let t = c.m.t_vec(st, 4);
+            let r = if d == Dim::Buffer {
+                let ix = match konst_arg {
+                    Some(offset) => c.m.emit(op::I_ADD, i32t, &[p[1], offset]),
+                    None => p[1],
+                };
+                c.m.emit(op::IMAGE_FETCH, t, &[img, ix])
+            } else {
+                let mut a = vec![img, p[1], mask];
+                let mut rest = p[2..].iter().copied();
+                if !ms {
+                    a.extend(rest.next());
+                }
+                a.extend(konst_arg);
+                if ms {
+                    a.extend(rest.next());
+                }
+                c.m.emit(op::IMAGE_FETCH, t, &a)
+            };
+            Ok(c.texel_bits(r, k))
+        })
+    };
+    let v = if d == Dim::D1 && c.uniform_texel_buffers {
+        let sel = match key {
+            Some(k) => c.texture_dim_spec(k, Dim::D1),
+            None => c.texture_dim_of(h),
+        };
+        c.texture_1d_or_buffer(sel, fetch)?
+    } else {
+        fetch(c, d)?
+    };
     c.no_fault();
     let f16 = u32::from(tx.f16);
     if f16 == 3 {
@@ -2814,11 +2894,13 @@ fn txq(c: &mut Ctx) -> Res<()> {
     };
     c.cap(50);
     let v = match key.map(|k| (k, c.tex.dim(k))) {
+        Some((k, Some(Dim::D1))) if c.uniform_texel_buffers => {
+            let sel = c.texture_dim_spec(k, Dim::D1);
+            c.texture_1d_or_buffer(sel, |c, dim| Ok(txq_of(c, dim, h, nu, lod)))?
+        }
         Some((_, Some(d))) => txq_of(c, d, h, nu, lod),
         Some((k, None)) => {
-            let next = TEXTURE_DIM_SPEC + c.iface.texture_dims.len() as u32;
-            let id = *c.iface.texture_dims.entry(k).or_insert(next);
-            let sel = c.m.spec_u32(Dim::D2 as u32, id);
+            let sel = c.texture_dim_spec(k, Dim::D2);
             txq_by_dim(c, sel, h, nu, lod)
         }
         None => {
@@ -2833,19 +2915,25 @@ fn txq(c: &mut Ctx) -> Res<()> {
 /// TXQ of the texture at `h` viewed as the dimension `sel` names (a [`Dim`]
 /// value; any other value reads as 2D).
 fn txq_by_dim(c: &mut Ctx, sel: u32, h: u32, nu: bool, lod: Option<u32>) -> u32 {
+    query_by_dim(c, sel, |c, d| txq_of(c, d, h, nu, lod))
+}
+
+fn query_by_dim(c: &mut Ctx, sel: u32, query: impl Fn(&mut Ctx, Dim) -> u32) -> u32 {
     let t = c.tx_uvec4();
     let merge = c.m.id();
-    let labels: Vec<u32> = ALL_DIMS.iter().map(|_| c.m.id()).collect();
+    let count = ALL_DIMS.len() - usize::from(!c.uniform_texel_buffers);
+    let dims = &ALL_DIMS[..count];
+    let labels: Vec<u32> = dims.iter().map(|_| c.m.id()).collect();
     let mut sw = vec![sel, labels[Dim::D2 as usize]];
-    for (d, l) in ALL_DIMS.iter().zip(&labels) {
+    for (d, l) in dims.iter().zip(&labels) {
         sw.extend([*d as u32, *l]);
     }
     c.m.emit_void(op::SELECTION_MERGE, &[merge, 0]);
     c.m.emit_void(op::SWITCH, &sw);
     let mut phi = Vec::new();
-    for (d, l) in ALL_DIMS.iter().zip(&labels) {
+    for (d, l) in dims.iter().zip(&labels) {
         c.m.emit_void(op::LABEL, &[*l]);
-        let v = txq_of(c, *d, h, nu, lod);
+        let v = query(c, *d);
         phi.extend([v, *l]);
         c.m.emit_void(op::BRANCH, &[merge]);
     }
@@ -2854,7 +2942,7 @@ fn txq_by_dim(c: &mut Ctx, sel: u32, h: u32, nu: bool, lod: Option<u32>) -> u32 
 }
 
 /// Every texture dimension, in [`Dim`]'s order.
-const ALL_DIMS: [Dim; 9] = [
+const ALL_DIMS: [Dim; 10] = [
     Dim::D1,
     Dim::D2,
     Dim::D3,
@@ -2864,6 +2952,7 @@ const ALL_DIMS: [Dim; 9] = [
     Dim::ArrayCube,
     Dim::Ms2,
     Dim::ArrayMs2,
+    Dim::Buffer,
 ];
 
 /// TXQ of the texture at `h` viewed as `d`: the size at `lod` (TEX_HEADER_DIMENSION)
@@ -2875,6 +2964,15 @@ fn txq_of(c: &mut Ctx, d: Dim, h: u32, nu: bool, lod: Option<u32>) -> u32 {
     let b = c.boolt();
     let zero = c.m.c_u32(0);
     let one = c.m.c_u32(1);
+    if d == Dim::Buffer {
+        return if lod.is_some() {
+            let size = c.m.emit(op::IMAGE_QUERY_SIZE, i, &[img]);
+            let width = c.m.emit(op::BITCAST, u, &[size]);
+            c.tx_uvec4_of([width, one, zero, one])
+        } else {
+            c.tx_uvec4_of([zero, zero, one, zero])
+        };
+    }
     if let Some(lod) = lod {
         let n = d.size_len();
         let st = if n == 1 { i } else { c.m.t_vec(i, n as u32) };
@@ -3024,7 +3122,6 @@ fn surface(c: &mut Ctx, i: &Inst) -> Res<()> {
     let w = c.fields;
     let tx = w.tex;
     let key = match tx.handle {
-        _ if i.has("CAS") => return bad(format!("{} handle form", i.mnemonic)),
         Handle::Reg => None,
         Handle::Bound { bank, offset } => Some((bank, offset)),
         _ => return bad(format!("{} handle form", i.mnemonic)),
@@ -3041,6 +3138,7 @@ fn surface(c: &mut Ctx, i: &Inst) -> Res<()> {
     let h = match key {
         Some((bank, off)) => {
             c.iface.textures.insert((bank, off));
+            c.iface.bound_images.insert((bank, off));
             c.load_cbuf(bank, i64::from(off))?
         }
         None => {
@@ -3267,6 +3365,7 @@ fn surface(c: &mut Ctx, i: &Inst) -> Res<()> {
     }
     let signed = ty == 1;
     let opc = match aop {
+        _ if i.has("CAS") => op::ATOMIC_COMPARE_EXCHANGE,
         0 => op::ATOMIC_I_ADD,
         1 if signed => op::ATOMIC_S_MIN,
         1 => op::ATOMIC_U_MIN,
@@ -3289,7 +3388,12 @@ fn surface(c: &mut Ctx, i: &Inst) -> Res<()> {
     }
     let data = reg_at(c, rb, 0)?;
     let scope = c.m.c_u32(1);
-    let r = c.m.emit(opc, u, &[tp, scope, zero, data]);
+    let r = if opc == op::ATOMIC_COMPARE_EXCHANGE {
+        let replacement = reg_at(c, rb, 1)?;
+        c.m.emit(opc, u, &[tp, scope, zero, zero, replacement, data])
+    } else {
+        c.m.emit(opc, u, &[tp, scope, zero, data])
+    };
     if !red && rd != 255 {
         c.store_reg(rd, r);
     }

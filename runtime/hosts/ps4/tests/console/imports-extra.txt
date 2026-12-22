@@ -1,0 +1,3 @@
+# Extra imports of the on-console test only (not of relift's PS4 host).
+libkernel sceKernelDlsym
+libkernel pthread_join

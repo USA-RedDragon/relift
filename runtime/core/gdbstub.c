@@ -780,8 +780,9 @@ static int break_set(uint64_t a, bool on)
     for (int i = 0; i < MAX_BREAKS; i++) {
         if (G.bp[i].on && G.bp[i].guest == a) {
             if (!on) {
+                if (!rl_gdbtrap_try_disarm(G.bp[i].host, G.bp[i].orig))
+                    return 16;
                 G.bp[i].on = false;
-                rl_gdbtrap_disarm(G.bp[i].host, G.bp[i].orig);
             }
             return 0;
         }
@@ -798,7 +799,8 @@ static int break_set(uint64_t a, bool on)
     breakpoint *b = &G.bp[free_slot];
     b->guest = a;
     b->host = (uint8_t *)(uintptr_t)h.fn->fn;
-    b->orig = rl_gdbtrap_arm(b->host);
+    if (!rl_gdbtrap_try_arm(b->host, &b->orig))
+        return 16;
     b->on = true;
     return 0;
 }
@@ -1314,11 +1316,29 @@ static void trace_start(const char *pats)
     for (uint32_t i = 0; i < p.n; i++)
         if (!n || p.items[n - 1].host != p.items[i].host)
             p.items[n++] = p.items[i];
-    for (uint32_t i = 0; i < n; i++)
-        p.items[i].orig = rl_gdbtrap_arm(p.items[i].host);
+    for (uint32_t i = 0; i < n; i++) {
+        if (!rl_gdbtrap_try_arm(p.items[i].host, &p.items[i].orig)) {
+            rl_log(RL_LOG_WARN, "trace", "thread rendezvous failed; stopping trace installation");
+            n = i;
+            break;
+        }
+    }
     G.tp = p.items;
     G.ntp = n;
     rl_log(RL_LOG_INFO, "trace", "tracing the entry of %u functions (debug.trace_fn %s)", n, pats);
+}
+
+static void install_traps(const char *trace)
+{
+    rl_report_prepare();
+    g_traps = rl_gdbtrap_install(&g_hooks);
+    if (!trace || !*trace)
+        return;
+    if (g_traps)
+        trace_start(trace);
+    else
+        rl_log(RL_LOG_ERROR, "trace", "debug.trace_fn requires atomic code replacement and host trap stepping; "
+                                     "unsupported on this host, nothing is traced");
 }
 
 bool rl_gdb_start(const rl_gdb_cpu *cpu, const rl_gdb_guest *guest)
@@ -1335,12 +1355,7 @@ bool rl_gdb_start(const rl_gdb_cpu *cpu, const rl_gdb_guest *guest)
     G.cpu = cpu;
     G.guest = guest;
     if (port <= 0) {
-        g_traps = rl_gdbtrap_install(&g_hooks);
-        if (g_traps)
-            trace_start(tr);
-        else
-            rl_log(RL_LOG_ERROR, "trace",
-                   "debug.trace_fn: function traps work only on Linux (x86-64 or 64-bit Arm); nothing is traced");
+        install_traps(tr);
         return g_traps;
     }
     int fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -1356,9 +1371,7 @@ bool rl_gdb_start(const rl_gdb_cpu *cpu, const rl_gdb_guest *guest)
         return false;
     }
     G.listen_fd = fd;
-    g_traps = rl_gdbtrap_install(&g_hooks);
-    if (g_traps && trace)
-        trace_start(tr);
+    install_traps(tr);
     pthread_t th;
     if (pthread_create(&th, NULL, server, NULL) != 0) {
         close(fd);

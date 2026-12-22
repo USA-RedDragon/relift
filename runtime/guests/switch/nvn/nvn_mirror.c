@@ -1,5 +1,6 @@
 #define NVN_COMMIT_LAND
 #include "nvn_memory.h"
+#include <relift/finish.h>
 /**
  * @file nvn_mirror.c
  * @brief Memory pools as device buffers the layer keeps equal to guest memory, for hosts that cannot import guest
@@ -134,10 +135,37 @@ typedef struct pinfo {
     bool chained, refresh_shadow;
 } pinfo;
 
+typedef struct pending_unit {
+    pinfo last, *earlier;
+    uint32_t count, capacity;
+} pending_unit;
+
+enum { RESIDENCY_BLOCK = 64 * 1024, RESIDENCY_ARENA = 16 };
+
+typedef struct mirror_transfer {
+    staging stage;
+    VkCommandPool pool;
+    VkFence fence;
+} mirror_transfer;
+
+typedef struct mirror_residency {
+    rlvk_retired retired;
+    mirror_transfer pending;
+    VkBuffer buffer;
+    VkDeviceSize stride, allocation;
+    uint32_t count, type, bound;
+    VkDeviceMemory *arenas;
+    uint8_t *loaded;
+    bool unusable, late;
+} mirror_residency;
+
+static uint32_t resident_buffers;
+
 typedef struct mirror {
     uint64_t guest, size, gpu;
     VkBuffer buf;
     VkDeviceMemory mem;
+    mirror_residency *residency;
     /** @brief CPU_UNCACHED pool: a successful guest wait makes its pending bytes visible. */
     bool uncached;
     /** @brief Whether the device bytes were set to zero, which pages never written by the guest rely on. */
@@ -154,7 +182,7 @@ typedef struct mirror {
     uint64_t *shadow_ver;
     bool shadowed;
     /** @brief On demand: per unit, its pending piece (sh.pend says which are). */
-    pinfo *pi;
+    pending_unit *pi;
 } mirror;
 
 /**
@@ -182,6 +210,7 @@ typedef struct bank {
 typedef struct upload_chunk {
     staging s;
     uint64_t used;
+    uint32_t owner;
 } upload_chunk;
 
 /** @brief A byte range of a mirror the device may have written; all when noted by nvn_mirror_written_all. */
@@ -527,10 +556,9 @@ static void merge_bytes(const uint8_t *dst, const uint8_t *gpu, const uint8_t *b
  * dropped (counted), and a chained one takes zeros as its base, as the fresh page it meets reads. Runs in the fault
  * hook under the page's claim: signal safe.
  */
-static void land_unit(nvn_track_shadow *s, uint64_t u, const uint8_t *dst, int cause)
+static void land_one(nvn_track_shadow *s, uint64_t u, const uint8_t *dst, int cause, pinfo *p)
 {
     mirror *m = (mirror *)((uint8_t *)s - offsetof(mirror, sh));
-    pinfo *p = &m->pi[u];
     bank *b = &mi.banks[p->bank];
     /* A pending piece lands before an upload or a new base reads the shadow. A clean covering replacement
      * needs neither: it inherits the obligation to install the device bytes. Even discarded guest mappings
@@ -544,8 +572,6 @@ static void land_unit(nvn_track_shadow *s, uint64_t u, const uint8_t *dst, int c
             memset(mi.banks[p->next_bank].base + p->next_rb, 0, p->next_len);
             p->chained = false;
         }
-        __atomic_store_n(&s->pend[u], 0, __ATOMIC_RELEASE);
-        __atomic_sub_fetch(&b->live, 1, __ATOMIC_ACQ_REL);
         __atomic_add_fetch(&mi.chk.dropped_bytes, p->len, __ATOMIC_RELAXED);
         return;
     }
@@ -571,21 +597,86 @@ static void land_unit(nvn_track_shadow *s, uint64_t u, const uint8_t *dst, int c
         memcpy(mi.banks[p->next_bank].base + p->next_rb, dst + p->next_in, p->next_len);
         p->chained = false;
     }
-    __atomic_store_n(&s->pend[u], 0, __ATOMIC_RELEASE);
-    __atomic_sub_fetch(&b->live, 1, __ATOMIC_ACQ_REL);
     __atomic_add_fetch(&mi.chk.land[cause], 1, __ATOMIC_RELAXED);
     __atomic_add_fetch(&mi.chk.landed_bytes, n, __ATOMIC_RELAXED);
     __atomic_add_fetch(&mi.stat_down, n, __ATOMIC_RELAXED);
 }
 
+static void land_unit(nvn_track_shadow *s, uint64_t u, const uint8_t *dst, int cause)
+{
+    mirror *m = (mirror *)((uint8_t *)s - offsetof(mirror, sh));
+    pending_unit *unit = &m->pi[u];
+    bank *b = &mi.banks[unit->last.bank];
+    uint32_t count = unit->count;
+    for (uint32_t i = 0; i < count; i++)
+        land_one(s, u, dst, cause, &unit->earlier[i]);
+    land_one(s, u, dst, cause, &unit->last);
+    unit->count = 0;
+    __atomic_store_n(&s->pend[u], 0, __ATOMIC_RELEASE);
+    __atomic_sub_fetch(&b->live, count + 1, __ATOMIC_ACQ_REL);
+}
+
+static void mirror_transfer_release(mirror_transfer *t)
+{
+    if (t->pool)
+        VK(vkDestroyCommandPool)(g.dev, t->pool, NULL);
+    if (t->fence)
+        VK(vkDestroyFence)(g.dev, t->fence, NULL);
+    if (t->stage.buf)
+        nvn_vk_staging_free(&t->stage);
+}
+
+static void residency_release(rlvk_retired *retired)
+{
+    mirror_residency *res = (void *)retired;
+    mirror_transfer_release(&res->pending);
+    if (res->late) {
+        nvn_import buffer = { .buf = res->buffer };
+        nvn_vk_unimport_late(&buffer);
+    } else {
+        VK(vkDestroyBuffer)(g.dev, res->buffer, NULL);
+    }
+    for (uint32_t a = 0; a < (res->count + RESIDENCY_ARENA - 1) / RESIDENCY_ARENA; ++a) {
+        if (!res->arenas[a])
+            continue;
+        if (res->late) {
+            nvn_import allocation = { .memory = res->arenas[a] };
+            nvn_vk_unimport_late(&allocation);
+        } else {
+            VK(vkFreeMemory)(g.dev, res->arenas[a], NULL);
+        }
+    }
+    free(res->arenas);
+    free(res->loaded);
+    free(res);
+}
+
+static void residency_close(mirror *m, bool late)
+{
+    mirror_residency *res = m->residency;
+    if (!res)
+        return;
+    m->buf = NULL;
+    m->residency = NULL;
+    res->late = late;
+    __atomic_sub_fetch(&resident_buffers, 1, __ATOMIC_RELEASE);
+    if (res->pending.fence)
+        rl_vkdev_retire(&res->retired, residency_release);
+    else
+        residency_release(&res->retired);
+}
+
 /** @brief Frees m and its shadow (taken from the tracker's hook first) and its device objects. */
 static void mirror_destroy(mirror *m)
 {
+    residency_close(m, false);
     if (m->shadowed)
         nvn_track_shadow_set(m->guest, m->size, NULL);
     unreserve(m->sh.bytes, m->size);
     free(m->sh.state);
     free(m->sh.pend);
+    for (uint64_t u = 0; m->pi && u * PAGE < m->size; u++)
+        free(m->pi[u].earlier);
     free(m->pi);
     free(m->shadow_ver);
     if (m->buf)
@@ -609,6 +700,51 @@ bool nvn_mirror_make_at(uint64_t guest, uint64_t size, const nvn_import *again, 
     if (!again || !again->mem_opaque || !nvn_vk_address_replay())
         return false;
     return mirror_make(guest, size, again, out);
+}
+
+static bool residency_open(mirror *m, VkBufferCreateInfo info)
+{
+    if (!g.sparse_mirrors || __atomic_load_n(&g.sparse_mirrors_wide, __ATOMIC_ACQUIRE) ||
+        m->size <= RESIDENCY_BLOCK * RESIDENCY_ARENA || m->size > UINT32_MAX || (m->size & 3) ||
+        !g.fns.f[VKG_vkQueueBindSparse])
+        return false;
+    info.flags |= VK_BUFFER_CREATE_SPARSE_BINDING_BIT | VK_BUFFER_CREATE_SPARSE_RESIDENCY_BIT;
+    VkBuffer buffer = NULL;
+    if (VK(vkCreateBuffer)(g.dev, &info, NULL, &buffer) != VK_SUCCESS)
+        return false;
+    VkMemoryRequirements req;
+    VK(vkGetBufferMemoryRequirements)(g.dev, buffer, &req);
+    int32_t type = nvn_vk_mem_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    VkDeviceSize stride = req.alignment > RESIDENCY_BLOCK ? req.alignment : RESIDENCY_BLOCK;
+    mirror_residency *res = NULL;
+    if (type >= 0 && req.alignment && stride % req.alignment == 0 && stride <= 1024 * 1024 &&
+        req.size >= m->size && req.size <= UINT32_MAX + (uint64_t)stride) {
+        res = calloc(1, sizeof *res);
+        if (res) {
+            res->buffer = buffer;
+            res->stride = stride;
+            res->allocation = req.size;
+            res->count = (uint32_t)((req.size + stride - 1) / stride);
+            res->type = (uint32_t)type;
+            res->loaded = calloc(res->count, 1);
+            res->arenas = calloc((res->count + RESIDENCY_ARENA - 1) / RESIDENCY_ARENA, sizeof *res->arenas);
+        }
+    }
+    VkBufferDeviceAddressInfo address = { .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = buffer };
+    if (!res || !res->loaded || !res->arenas || !(m->gpu = VK(vkGetBufferDeviceAddress)(g.dev, &address))) {
+        if (res) {
+            free(res->arenas);
+            free(res->loaded);
+            free(res);
+        }
+        VK(vkDestroyBuffer)(g.dev, buffer, NULL);
+        return false;
+    }
+    m->buf = buffer;
+    m->residency = res;
+    m->cleared = true;
+    __atomic_add_fetch(&resident_buffers, 1, __ATOMIC_RELEASE);
+    return true;
 }
 
 /** @brief A mirror; with again, at again's device address by its opaque capture addresses (nvn_mirror_make_at). */
@@ -664,6 +800,13 @@ static bool mirror_make(uint64_t guest, uint64_t size, const nvn_import *again, 
                                         VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                                         VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
                                         (g.transform_feedback ? NVN_BUFFER_USAGE_XFB | NVN_BUFFER_USAGE_XFB_COUNTER : 0) };
+    uint64_t buf_opaque = 0, mem_opaque = 0;
+    if (!again && g.sparse_mirrors) {
+        pthread_mutex_lock(&mi.lock);
+        if (residency_open(m, bci))
+            goto publish;
+        pthread_mutex_unlock(&mi.lock);
+    }
     if (VK(vkCreateBuffer)(g.dev, &bci, NULL, &m->buf) != VK_SUCCESS) {
         m->buf = NULL;
         mirror_destroy(m);
@@ -687,14 +830,13 @@ static bool mirror_make(uint64_t guest, uint64_t size, const nvn_import *again, 
                                  .pNext = &fl,
                                  .allocationSize = again && req.size <= size ? size : req.size,
                                  .memoryTypeIndex = (uint32_t)t };
-    if (t < 0 || VK(vkAllocateMemory)(g.dev, &mai, NULL, &m->mem) != VK_SUCCESS ||
+    if (t < 0 || nvn_memsites_allocate(NVN_MEM_MIRROR, &mai, &m->mem) != VK_SUCCESS ||
         VK(vkBindBufferMemory)(g.dev, m->buf, m->mem, 0) != VK_SUCCESS) {
         mirror_destroy(m);
         return false;
     }
     VkBufferDeviceAddressInfo ai = { .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = m->buf };
     m->gpu = VK(vkGetBufferDeviceAddress)(g.dev, &ai);
-    uint64_t buf_opaque = 0, mem_opaque = 0;
     if (again) {
         VkDeviceMemoryOpaqueCaptureAddressInfo mo = {
             .sType = VK_STRUCTURE_TYPE_DEVICE_MEMORY_OPAQUE_CAPTURE_ADDRESS_INFO,
@@ -704,6 +846,7 @@ static bool mirror_make(uint64_t guest, uint64_t size, const nvn_import *again, 
         mem_opaque = VK(vkGetDeviceMemoryOpaqueCaptureAddress)(g.dev, &mo);
     }
     pthread_mutex_lock(&mi.lock);
+publish:;
     bool ok = m->gpu && grow((void **)&mi.v, mi.n, &mi.cap, sizeof *mi.v);
     if (ok && !mi.n) {
         /* the first mirror: its pages are all to be copied, so map changes count from now, and past the changes
@@ -854,7 +997,9 @@ static void mirror_free(nvn_import *im, bool late)
         untrack(m);
         /* Device idle covers submitted work, not a fill or upload in the open batch. A kept mirror loses its
          * guest tracking now, but its buffer and allocation follow the same retirement rule as a kept import. */
-        if (late) {
+        if (late && m->residency) {
+            residency_close(m, true);
+        } else if (late) {
             nvn_vk_unimport_late(im);
             m->buf = NULL;
             m->mem = NULL;
@@ -885,9 +1030,11 @@ bool nvn_mirror_buffer(const void *buf)
 static bool stage_alloc(uint64_t n, VkBuffer *buf, uint64_t *off, uint8_t **map)
 {
     n = (n + 15) & ~15ull;
+    uint32_t owner = g.slot + 1;
     for (uint32_t i = 0; i < mi.nchunks; i++) {
         upload_chunk *c = &mi.chunks[i];
-        if (c->s.size - c->used >= n) {
+        if ((!c->owner || c->owner == owner) && c->s.size - c->used >= n) {
+            c->owner = owner;
             *buf = c->s.buf;
             *off = c->used;
             *map = c->s.map + c->used;
@@ -906,6 +1053,7 @@ static bool stage_alloc(uint64_t n, VkBuffer *buf, uint64_t *off, uint8_t **map)
     }
     mi.stat_chunks++;
     mi.nchunks++;
+    c->owner = owner;
     c->used = n;
     *buf = c->s.buf;
     *off = 0;
@@ -972,14 +1120,18 @@ void nvn_mirror_wrote_sites(char *out, size_t size, double frames)
 
 uint64_t nvn_mirror_takes(void) { return __atomic_load_n(&mi.stat_takes, __ATOMIC_RELAXED); }
 
-void nvn_mirror_flushed(void)
+void nvn_mirror_stage_retire(uint32_t slot)
 {
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
+    uint32_t idle = 0;
     for (uint32_t i = 0; i < mi.nchunks;) {
         upload_chunk *c = &mi.chunks[i];
-        c->used = 0;
-        if (c->s.size > SLICE || i >= KEEP_CHUNKS) {
+        if (c->owner == slot + 1) {
+            c->owner = 0;
+            c->used = 0;
+        }
+        if (!c->owner && (c->s.size > SLICE || idle++ >= KEEP_CHUNKS)) {
             nvn_vk_staging_free(&c->s);
             memmove(c, c + 1, (mi.nchunks - i - 1) * sizeof *c);
             mi.nchunks--;
@@ -1080,6 +1232,173 @@ static void stage_copy(mirror *m, uint8_t *map, uint64_t guest, uint64_t len, bo
     }
 }
 
+static bool residency_seed(mirror *m, const VkSparseMemoryBind *binding)
+{
+    mirror_transfer t = { 0 };
+    VkCommandBuffer cb = NULL;
+    bool ok = false, pending = false;
+    uint64_t off = binding->resourceOffset, bytes = binding->size;
+    if (bytes > m->size - off)
+        bytes = m->size - off;
+    VkCommandPoolCreateInfo pi = { .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .queueFamilyIndex = g.family };
+    VkFenceCreateInfo fi = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
+    if (!nvn_vk_staging_new(&t.stage, bytes) || VK(vkCreateCommandPool)(g.dev, &pi, NULL, &t.pool) != VK_SUCCESS ||
+        VK(vkCreateFence)(g.dev, &fi, NULL, &t.fence) != VK_SUCCESS)
+        goto done;
+    VkCommandBufferAllocateInfo ai = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+                                      .commandPool = t.pool, .commandBufferCount = 1 };
+    VkCommandBufferBeginInfo bi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+                                    .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT };
+    if (VK(vkAllocateCommandBuffers)(g.dev, &ai, &cb) != VK_SUCCESS || VK(vkBeginCommandBuffer)(cb, &bi) != VK_SUCCESS)
+        goto done;
+    uint64_t first = m->guest + off;
+    nvn_track_pend_land(first, bytes, NVN_LAND_SYNC);
+    for (uint64_t i = 0; i < bytes;) {
+        uint64_t page = NVN_VM_HOST_PAGE;
+        uint64_t n = page - (first + i) % page;
+        if (n > bytes - i)
+            n = bytes - i;
+        if (nvn_vm_host_prot(first + i) & PROT_READ)
+            stage_copy(m, t.stage.map + i, first + i, n, true);
+        else
+            memset(t.stage.map + i, 0, n);
+        i += n;
+    }
+    VkBufferCopy copy = { .dstOffset = off, .size = bytes };
+    VK(vkCmdCopyBuffer)(cb, t.stage.buf, m->buf, 1, &copy);
+    nvn_vk_barrier(cb);
+    if (VK(vkEndCommandBuffer)(cb) != VK_SUCCESS)
+        goto done;
+    VkSparseBufferMemoryBindInfo range = { .buffer = m->buf, .bindCount = 1, .pBinds = binding };
+    VkBindSparseInfo bind = { .sType = VK_STRUCTURE_TYPE_BIND_SPARSE_INFO, .bufferBindCount = 1, .pBufferBinds = &range };
+    VkSubmitInfo submit = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cb };
+    for (unsigned phase = 0; phase < 2; ++phase) {
+        rl_vkdev_guest_queue_lock();
+        VkResult rc = phase ? VK(vkQueueSubmit)(g.queue, 1, &submit, t.fence) :
+                              VK(vkQueueBindSparse)(g.queue, 1, &bind, t.fence);
+        rl_vkdev_guest_queue_unlock();
+        if (rl_vkdev_result(rc) != VK_SUCCESS)
+            goto done;
+        pending = rl_vkdev_result(VK(vkWaitForFences)(g.dev, 1, &t.fence, VK_TRUE, 10000000000ull)) != VK_SUCCESS;
+        if (pending || (!phase && VK(vkResetFences)(g.dev, 1, &t.fence) != VK_SUCCESS))
+            goto done;
+    }
+    mi.stat_up += bytes;
+    mi.why.up_fresh += bytes;
+    rl_gpumem_count(RL_GPUMEM_MIRROR_UPLOAD_BYTES, bytes);
+    ok = true;
+done:
+    if (pending)
+        m->residency->pending = t;
+    else
+        mirror_transfer_release(&t);
+    return ok;
+}
+
+static bool residency_back(mirror *m, uint64_t offset, uint64_t size)
+{
+    mirror_residency *res = m->residency;
+    if (!res)
+        return true;
+    if (res->unusable || offset > m->size || size > m->size - offset)
+        return false;
+    if (!size)
+        return true;
+    uint32_t first = (uint32_t)(offset / res->stride);
+    uint32_t last = (uint32_t)((offset + size - 1) / res->stride);
+    for (uint32_t i = first; i <= last; ++i) {
+        if (res->loaded[i])
+            continue;
+        if (NVN_OWNER("first use of a sparse mirror range"))
+            return false;
+        uint32_t arena = res->bound / RESIDENCY_ARENA, slot = res->bound % RESIDENCY_ARENA;
+        if (!res->arenas[arena]) {
+            uint32_t left = res->count - res->bound;
+            VkMemoryAllocateFlagsInfo flags = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO,
+                                                .flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT };
+            VkMemoryAllocateInfo info = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .pNext = &flags,
+                                          .allocationSize = (left < RESIDENCY_ARENA ? left : RESIDENCY_ARENA) * res->stride,
+                                          .memoryTypeIndex = res->type };
+            VkDeviceMemory memory = NULL;
+            if (nvn_memsites_allocate(NVN_MEM_MIRROR, &info, &memory) != VK_SUCCESS)
+                goto failed;
+            res->arenas[arena] = memory;
+        }
+        VkDeviceSize at = (uint64_t)i * res->stride, remaining = res->allocation - at;
+        VkSparseMemoryBind binding = { .resourceOffset = at,
+                                       .size = remaining < res->stride ? remaining : res->stride,
+                                       .memory = res->arenas[arena], .memoryOffset = slot * res->stride };
+        if (!residency_seed(m, &binding))
+            goto failed;
+        res->loaded[i] = 1;
+        ++res->bound;
+    }
+    return true;
+failed:
+    res->unusable = true;
+    snprintf(mi.fail, sizeof mi.fail, "could not initialize sparse mirror at 0x%llx+0x%llx",
+             (unsigned long long)(m->guest + offset), (unsigned long long)size);
+    return false;
+}
+
+bool nvn_mirror_back(const void *buffer, uint64_t guest, uint64_t size)
+{
+    if (!__atomic_load_n(&resident_buffers, __ATOMIC_ACQUIRE))
+        return true;
+    pthread_mutex_lock(&mi.lock);
+    mirror *m = by_buf(buffer);
+    bool ok = !m || !m->residency || (guest >= m->guest && residency_back(m, guest - m->guest, size));
+    pthread_mutex_unlock(&mi.lock);
+    return ok;
+}
+
+bool nvn_mirror_sparse_anywhere(void)
+{
+    if (!g.sparse_mirrors || __atomic_load_n(&g.sparse_mirrors_wide, __ATOMIC_ACQUIRE))
+        return true;
+    if (NVN_OWNER("unbounded use of sparse mirrors"))
+        return false;
+    pthread_once(&mi_once, mi_init);
+    pthread_mutex_lock(&mi.lock);
+    bool ok = true;
+    for (uint32_t i = 0; ok && i < mi.n; ++i)
+        ok = residency_back(mi.v[i], 0, mi.v[i]->size);
+    if (ok)
+        __atomic_store_n(&g.sparse_mirrors_wide, true, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&mi.lock);
+    return ok;
+}
+
+static uint64_t residency_run(const mirror *m, uint64_t off, uint64_t size, bool *resident)
+{
+    mirror_residency *res = m->residency;
+    *resident = true;
+    if (!res || !size)
+        return size;
+    uint64_t i = off / res->stride;
+    *resident = res->loaded[i] != 0;
+    do {
+        ++i;
+        if (i * res->stride >= off + size)
+            return size;
+    } while ((res->loaded[i] != 0) == *resident);
+    return i * res->stride - off;
+}
+
+bool nvn_mirror_resident(const void *buffer, uint64_t guest, uint64_t size)
+{
+    pthread_once(&mi_once, mi_init);
+    pthread_mutex_lock(&mi.lock);
+    const mirror *m = by_buf(buffer);
+    bool ok = m && guest >= m->guest && guest - m->guest <= m->size && size <= m->size - (guest - m->guest);
+    if (ok && m->residency) {
+        bool resident;
+        ok = !m->residency->unusable && residency_run(m, guest - m->guest, size, &resident) == size && resident;
+    }
+    pthread_mutex_unlock(&mi.lock);
+    return ok;
+}
+
 /**
  * @brief Copies n guest bytes at guest into m: staged, then a copy command in the batch being recorded. keep: the bytes
  * are uploaded again after a CPU write, so their units get a shadow (see the file comment).
@@ -1092,13 +1411,14 @@ static void upload_piece(sync_ctx *c, mirror *m, uint64_t guest, uint64_t n, boo
         VkBuffer sb;
         uint64_t so;
         uint8_t *map;
-        if (!stage_alloc(len, &sb, &so, &map) || !nvn_vk_begin(c->r)) {
+        if (!nvn_vk_begin(c->r) || !stage_alloc(len, &sb, &so, &map)) {
             if (!mi.fail[0])
                 snprintf(mi.fail, sizeof mi.fail, "a batch could not be started for the upload");
             c->ok = false;
             return;
         }
         stage_copy(m, map, guest, len, shadow);
+        nvn_xfb_stride_written(guest, len);
         if (c->nreg && (c->sb != sb || c->dst != m->buf || c->nreg == REGIONS))
             copies_out(c);
         c->sb = sb;
@@ -1140,7 +1460,7 @@ static void zero_shadow(mirror *m, uint64_t u)
     m->shadow_ver[u] = ++mi.up_seq;
 }
 
-static void upload_run(sync_ctx *c, mirror *m, uint64_t a, uint64_t b, bool fresh)
+static void upload_resident(sync_ctx *c, mirror *m, uint64_t a, uint64_t b, bool fresh)
 {
     if (!fresh) {
         upload_piece(c, m, a, b - a, true);
@@ -1160,6 +1480,17 @@ static void upload_run(sync_ctx *c, mirror *m, uint64_t a, uint64_t b, bool fres
             e = e + PAGE < b ? e + PAGE : b;
         upload_piece(c, m, s, e - s, false);
         p = e;
+    }
+}
+
+static void upload_run(sync_ctx *c, mirror *m, uint64_t a, uint64_t b, bool fresh)
+{
+    while (a < b && c->ok) {
+        bool resident;
+        uint64_t bytes = residency_run(m, a - m->guest, b - a, &resident);
+        if (resident)
+            upload_resident(c, m, a, a + bytes, fresh && !m->residency);
+        a += bytes;
     }
 }
 
@@ -1280,6 +1611,17 @@ bool nvn_mirror_sync(replay *r, bool may_flush)
     uint64_t epoch = nvn_track_epoch();
     bool ok = true;
     mi.fail[0] = 0;
+    if (__atomic_load_n(&resident_buffers, __ATOMIC_ACQUIRE)) {
+        for (uint32_t i = 0; i < mi.n; ++i) {
+            mirror_residency *res = mi.v[i]->residency;
+            if (res && res->unusable) {
+                snprintf(mi.fail, sizeof mi.fail, "sparse mirror backing failed at 0x%llx",
+                         (unsigned long long)mi.v[i]->guest);
+                pthread_mutex_unlock(&mi.lock);
+                return false;
+            }
+        }
+    }
     mi.check = check_mode();
     if (mi.check == 2 && mi.check_first[0]) {
         snprintf(mi.fail, sizeof mi.fail, "%s (RELIFT_NVN_MEM_CHECK=stop)", mi.check_first);
@@ -1615,14 +1957,17 @@ uint64_t nvn_mirror_written_pages_address(void)
     return a;
 }
 
-void nvn_mirror_marks_take(void (*each)(uint64_t gpu_page, void *user), void *user)
+bool nvn_mirror_marks_take(void (*each)(uint64_t gpu_page, void *user), void *user)
 {
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
     uint32_t *bits = mi.pages_map ? malloc(WRITTEN_PAGE_BITS / 8) : NULL;
     if (mi.pages_map) {
-        if (!bits || rl_vkdev_read_begin(NULL, NULL) != RLVK_SUCCESS)
-            abort();
+        if (!bits || rl_vkdev_read_begin(NULL, NULL) != RLVK_SUCCESS) {
+            free(bits);
+            pthread_mutex_unlock(&mi.lock);
+            return false;
+        }
         for (uint32_t w = 0; w < WRITTEN_PAGE_BITS / 32; w++)
             bits[w] = __atomic_exchange_n(&mi.pages_map[w], 0u, __ATOMIC_ACQ_REL);
         rl_vkdev_read_end();
@@ -1634,6 +1979,7 @@ void nvn_mirror_marks_take(void (*each)(uint64_t gpu_page, void *user), void *us
     }
     free(bits);
     pthread_mutex_unlock(&mi.lock);
+    return true;
 }
 
 void nvn_mirror_written_marked(void)
@@ -1655,7 +2001,7 @@ static void note_marked_pages(void)
 {
     uint32_t *bits = nvn_vk_snapshot(mi.pages_map, WRITTEN_PAGE_BITS / 8);
     if (!bits)
-        abort();
+        rl_stop("nvn", "cannot capture the committed mirror write bitmap");
     /* compared only as the batch's own wait lands it; an early landing (readback_change) has no batch named */
     bool proof = nvn_vk_wr_proof_on() && nvn_vk_wr_proof_seq(), anywhere = false;
     uint64_t marked = 0, outside = 0, first_out = 0;
@@ -1774,9 +2120,13 @@ static int chain_or_land(mirror *m, uint64_t off, uint64_t n, uint64_t rb)
     if (!m->sh.pend || !__atomic_load_n(&m->sh.pend[u], __ATOMIC_ACQUIRE))
         return -1;
     if (nvn_track_pend_claim(guest)) {
-        pinfo *p = &m->pi[u];
-        bool chain = __atomic_load_n(&m->sh.pend[u], __ATOMIC_ACQUIRE) && !p->chained && in <= p->in &&
-                     in + n >= (uint64_t)p->in + p->len && !nvn_track_page_dirty(guest);
+        pending_unit *unit = &m->pi[u];
+        pinfo *p = &unit->last;
+        bool chain = __atomic_load_n(&m->sh.pend[u], __ATOMIC_ACQUIRE) && !p->chained && !nvn_track_page_dirty(guest);
+        bool covers = in <= p->in && in + n >= (uint64_t)p->in + p->len;
+        if (chain && (!covers || unit->count))
+            chain = p->bank == mi.rec_bank && (covers || grow((void **)&unit->earlier, unit->count, &unit->capacity,
+                                                               sizeof *unit->earlier));
         if (chain) {
             p->chained = true;
             p->next_bank = (uint8_t)mi.rec_bank;
@@ -1856,7 +2206,7 @@ static void bank_drain(uint32_t b)
     for (uint32_t i = 0; i < mi.n && __atomic_load_n(&mi.banks[b].live, __ATOMIC_ACQUIRE); i++) {
         mirror *m = mi.v[i];
         for (uint64_t u = 0; m->sh.pend && u * PAGE < m->size; u++)
-            if (__atomic_load_n(&m->sh.pend[u], __ATOMIC_ACQUIRE) && m->pi[u].bank == b)
+            if (__atomic_load_n(&m->sh.pend[u], __ATOMIC_ACQUIRE) && m->pi[u].last.bank == b)
                 nvn_track_pend_land(m->guest + u * PAGE, unit_size(m, u), NVN_LAND_REUSE);
     }
 }
@@ -1991,7 +2341,16 @@ bool nvn_mirror_record_readback(VkCommandBuffer cb)
                 break;
             }
             span *s = &mi.pending[mi.cursor];
-            uint64_t len = s->len - mi.cursor_off;
+            bool resident;
+            uint64_t len = residency_run(s->m, s->off + mi.cursor_off, s->len - mi.cursor_off, &resident);
+            if (!resident) {
+                mi.cursor_off += len;
+                if (mi.cursor_off == s->len) {
+                    ++mi.cursor;
+                    mi.cursor_off = 0;
+                }
+                continue;
+            }
             if (len > cap - at)
                 len = cap - at;
             if (at == first)
@@ -2217,7 +2576,8 @@ static void register_piece(mirror *m, uint64_t off, uint64_t n, uint64_t rb, uin
         nvn_track_pend_land(guest, n, NVN_LAND_RECORD);
     if (!nvn_track_pend_claim(guest))
         return;
-    pinfo *p = &m->pi[u];
+    pending_unit *unit = &m->pi[u];
+    pinfo *p = &unit->last;
     if (k != BASE_CHAINED && __atomic_load_n(&m->sh.pend[u], __ATOMIC_ACQUIRE)) {
         /* pending again since the landing above (it cannot be: registrations hold mi.lock): land it once more */
         nvn_track_pend_release(guest, false);
@@ -2226,9 +2586,13 @@ static void register_piece(mirror *m, uint64_t off, uint64_t n, uint64_t rb, uin
             return;
     }
     if (__atomic_load_n(&m->sh.pend[u], __ATOMIC_ACQUIRE)) {
-        /* still pending since the record chained over it: superseded */
-        __atomic_sub_fetch(&mi.banks[p->bank].live, 1, __ATOMIC_ACQ_REL);
-        __atomic_add_fetch(&mi.chk.superseded_bytes, p->len, __ATOMIC_RELAXED);
+        if (off % PAGE <= p->in && off % PAGE + n >= (uint64_t)p->in + p->len) {
+            __atomic_sub_fetch(&mi.banks[p->bank].live, 1, __ATOMIC_ACQ_REL);
+            __atomic_add_fetch(&mi.chk.superseded_bytes, p->len, __ATOMIC_RELAXED);
+        } else {
+            p->chained = false;
+            unit->earlier[unit->count++] = *p;
+        }
         k = BASE_WHOLE;
     } else if (k == BASE_CHAINED) {
         /* the older piece landed after the record and wrote this piece's base */
@@ -2525,7 +2889,7 @@ static void apply_segments(uint32_t count)
     uint8_t *bytes = b ? b->landed : malloc(end);
     const uint8_t *map = b ? b->rb.map : mi.rb.map;
     if (!bytes || rl_vkdev_read_begin(NULL, NULL) != RLVK_SUCCESS)
-        abort();
+        rl_stop("nvn", "cannot capture committed mirror readback bytes");
     for (uint32_t i = 0; i < count; i++) {
         const segment *s = &mi.seg[i];
         memcpy(bytes + s->rb, map + s->rb, s->len);
@@ -2759,8 +3123,22 @@ static void readback_change(uint64_t addr, uint64_t size, int content)
             pthread_mutex_unlock(&mi.lock);
             return;
         }
+        uint64_t generation = mi.live_gen;
         pthread_mutex_unlock(&mi.lock);
-        rl_host_yield();
+        int depth = hos_lock_drop();
+        bool leave = depth && !nvn_core_left();
+        if (leave)
+            nvn_core_leave();
+        bool waiting;
+        do {
+            rl_host_yield();
+            pthread_mutex_lock(&mi.lock);
+            waiting = mi.rec_live && mi.live_gen == generation && !mi.rec_fence;
+            pthread_mutex_unlock(&mi.lock);
+        } while (waiting);
+        if (leave)
+            nvn_core_return();
+        hos_lock_retake(depth);
     }
 }
 

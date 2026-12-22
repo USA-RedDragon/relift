@@ -1253,6 +1253,24 @@ mod tests {
     const ALL: Cpu = Cpu::new(Features::ALL, Va::BITS39);
     const RET: u32 = 0xd65f_03c0;
 
+    #[test]
+    fn compares_and_min_max_lifted_for_the_emitter_raise_flags() {
+        for (insn, word) in [
+            ("fcmp s1, s0", 0x1e20_2020),
+            ("fcmpe d1, d0", 0x1e60_2030),
+            ("fcmeq v0.4s, v1.4s, v2.4s", 0x4e22_e420),
+            ("fmax s0, s1, s0", 0x1e20_4820),
+            ("fminnm d0, d1, d0", 0x1e60_7820),
+        ] {
+            let block = crate::lift::lift_for_emit(word, 0x1000, &ALL).expect("instruction lifts");
+            assert!(crate::flags::raises(&block), "{insn} ({word:#010x})");
+            assert!(
+                block.insts.iter().any(|i| matches!(&i.op, Op::Intrinsic(call) if call.name == crate::lift::system::FP_RAISE)),
+                "{insn} ({word:#010x}) emits no FPSR raise"
+            );
+        }
+    }
+
     /// fegetenv: mrs x1, fpcr; mrs x2, fpsr; stp w1, w2, [x0]; mov w0, #0.
     const GETENV: [u32; 5] = [0xd53b_4401, 0xd53b_4422, 0x2900_0801, 0x5280_0000, RET];
     /// fesetenv: mov x1, #0; mov x2, #0; cmn x0, #1; b.eq 1f; ldp w1, w2,

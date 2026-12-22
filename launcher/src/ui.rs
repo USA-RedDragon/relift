@@ -170,27 +170,106 @@ fn bold(size: f32) -> egui::FontId {
     egui::FontId::new(size, egui::FontFamily::Name("heading".into()))
 }
 
+fn control(size: f32) -> egui::FontId {
+    egui::FontId::new(size, egui::FontFamily::Name("control".into()))
+}
+
+mod typography;
+
+fn secondary_button(label: &str, phone: bool) -> egui::Button<'_> {
+    outlined_button(label, typography::secondary(phone))
+}
+
+fn outlined_button(label: &str, font: egui::FontId) -> egui::Button<'_> {
+    egui::Button::new(RichText::new(label).font(font).color(tone_ink()))
+        .fill(tone_paper())
+        .stroke(egui::Stroke::new(1., tone_line()))
+}
+
+fn system_font_face(family: &str, style: &str) -> Option<Vec<u8>> {
+    crate::platform::font_face(family, style)
+}
+
+fn system_heading_face() -> Option<Vec<u8>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        Some(include_bytes!("../web/assets/fonts/NotoSans-Bold.ttf").to_vec())
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        system_font_face("Noto Sans", "Bold")
+    }
+}
+
 fn install_fonts(ctx: &Context) {
+    install_fonts_from(ctx, (!cfg!(test)).then(system_heading_face).flatten());
+}
+
+fn install_fonts_from(ctx: &Context, face: Option<Vec<u8>>) {
     let mut fonts = egui::FontDefinitions::default();
     let mut names = fonts.families[&egui::FontFamily::Proportional].clone();
-    // Resolve the platform face once. Fall back to the bundled fonts without fontconfig.
-    // Tests use the bundled fonts so measured layouts match on every host.
-    if let Some(bytes) = (!cfg!(test))
-        .then(|| {
-            relift_proc::command("fc-match")
-                .args(["-f", "%{file}", "Noto Sans:bold"])
-                .output()
-                .ok()
-                .filter(|o| o.status.success())
-                .and_then(|o| std::fs::read(String::from_utf8(o.stdout).ok()?).ok())
-        })
-        .flatten()
+    let mut numbers = names.clone();
+    if let Some(bytes) = face
+        .as_ref()
+        .and_then(|_| system_font_face("Noto Sans", "Regular"))
     {
+        fonts.font_data.insert(
+            "step-number".into(),
+            egui::FontData::from_owned(bytes).into(),
+        );
+        numbers.insert(0, "step-number".into());
+    }
+    fonts
+        .families
+        .insert(egui::FontFamily::Name("step-number".into()), numbers);
+    let mut control_names = names.clone();
+    if let Some(bytes) = face
+        .as_ref()
+        .and_then(|_| system_font_face("Segoe UI", "Semibold"))
+    {
+        // The browser reference uses light hinting. Keep the advances but
+        // avoid thickening stems to make every subpixel position identical.
+        let tweak = egui::FontTweak {
+            hinting_target: egui::epaint::text::HintingTarget::Smooth(
+                egui::epaint::text::SmoothHinting {
+                    light: true,
+                    symmetric_rendering: false,
+                    preserve_linear_metrics: true,
+                },
+            ),
+            ..Default::default()
+        };
+        fonts.font_data.insert(
+            "control".into(),
+            egui::FontData::from_owned(bytes).tweak(tweak).into(),
+        );
+        control_names.insert(0, "control".into());
+    }
+    fonts
+        .families
+        .insert(egui::FontFamily::Name("control".into()), control_names);
+    let prefer_platform_face = face.is_some();
+    if let Some(bytes) = face {
         fonts
             .font_data
             .insert("heading".into(), egui::FontData::from_owned(bytes).into());
         names.insert(0, "heading".into());
     }
+    let mut builder_names = names.clone();
+    if let Some(bytes) = prefer_platform_face
+        .then(|| system_font_face("Segoe UI", "Bold"))
+        .flatten()
+    {
+        fonts.font_data.insert(
+            "builder-title".into(),
+            egui::FontData::from_owned(bytes).into(),
+        );
+        builder_names.insert(0, "builder-title".into());
+    }
+    fonts.families.insert(
+        egui::FontFamily::Name("builder-title".into()),
+        builder_names,
+    );
     fonts
         .families
         .insert(egui::FontFamily::Name("heading".into()), names);
@@ -247,7 +326,13 @@ fn gear_in(p: &egui::Painter, c: egui::Pos2, color: Color32) {
     p.add(egui::Shape::closed_line(ring, stroke));
     p.circle_stroke(c, 3.5, stroke);
 }
-fn download(p: &egui::Painter, c: egui::Pos2, scale: f32, percent: Option<u64>) {
+fn activity_icon(
+    p: &egui::Painter,
+    c: egui::Pos2,
+    scale: f32,
+    percent: Option<u64>,
+    building: bool,
+) {
     let v = |x, y| c + egui::vec2(x, y) * scale;
     let s = egui::Stroke::new(1.5 * scale, tone_accent());
     p.circle_stroke(
@@ -266,12 +351,20 @@ fn download(p: &egui::Painter, c: egui::Pos2, scale: f32, percent: Option<u64>) 
     } else {
         p.circle_filled(v(0., -10.), scale, tone_accent());
     }
-    p.line_segment([v(0., -6.), v(0., 3.)], s);
-    p.add(egui::Shape::line(
-        vec![v(-4., -1.), v(0., 3.), v(4., -1.)],
-        s,
-    ));
-    p.line_segment([v(-4., 5.), v(4., 5.)], s);
+    if building {
+        p.line_segment([v(-4., 5.), v(2., -1.)], s);
+        p.add(egui::Shape::line(
+            vec![v(-2., -4.), v(1., -5.), v(5., -1.), v(3., 1.), v(-1., -3.)],
+            s,
+        ));
+    } else {
+        p.line_segment([v(0., -6.), v(0., 3.)], s);
+        p.add(egui::Shape::line(
+            vec![v(-4., -1.), v(0., 3.), v(4., -1.)],
+            s,
+        ));
+        p.line_segment([v(-4., 5.), v(4., 5.)], s);
+    }
 }
 fn glyph(p: &egui::Painter, c: egui::Pos2, view: LibraryView) {
     let s = egui::Stroke::new(1.4, tone_accent());
@@ -405,17 +498,21 @@ mod keyboard;
 mod mods_view;
 pub use gamepad::Gamepads;
 mod navigation;
+pub mod padmap;
 pub use navigation::Navigate;
 use navigation::{Register, Role};
 mod addons_view;
 mod preferences;
+mod update_consent;
 mod updates;
 #[cfg(target_os = "linux")]
 pub(crate) use upgrade_view::update_receipt;
 mod upgrade_view;
-pub use settings_view::default_components_root;
+pub use settings_view::{default_components_root, default_library_root};
+mod licenses;
 mod queue_view;
 mod resources_view;
+mod run_view;
 mod settings_view;
 
 pub(crate) fn game_profile(id: &str) -> Option<std::path::PathBuf> {
@@ -428,9 +525,11 @@ pub(crate) fn game_profile(id: &str) -> Option<std::path::PathBuf> {
             .join(id),
     )
 }
-mod source_view;
+pub(crate) mod source_view;
+mod storage_view;
 
 pub struct Launcher {
+    services: crate::platform::Services,
     upgrade: crate::upgrade::Updates,
     check_updates: bool,
     update_from_start: bool,
@@ -450,6 +549,7 @@ pub struct Launcher {
     /// The Queue screen is showing (the header's Queue button opens it).
     queue_open: bool,
     preferences_open: bool,
+    licenses: licenses::Page,
     defaults: preferences::BuildDefaults,
     draft: Option<preferences::Draft>,
     addons: addons_view::Addons,
@@ -463,6 +563,7 @@ pub struct Launcher {
 impl Default for Launcher {
     fn default() -> Self {
         Self {
+            services: Default::default(),
             upgrade: crate::upgrade::Updates::new(std::path::PathBuf::new(), None),
             check_updates: false,
             update_from_start: false,
@@ -479,6 +580,7 @@ impl Default for Launcher {
             action: 0,
             queue_open: false,
             preferences_open: false,
+            licenses: licenses::Page::default(),
             defaults: Default::default(),
             draft: None,
             addons: Default::default(),
@@ -491,25 +593,129 @@ impl Default for Launcher {
 }
 
 impl Launcher {
+    /// Whether a built program is running: the controller then belongs to it, not to the launcher.
+    pub fn program_running(&self) -> bool {
+        self.source
+            .as_ref()
+            .is_some_and(source_view::SourceView::program_started)
+    }
+    /// Platform services every new Source step reads and picks files through.
+    pub fn set_services(&mut self, services: crate::platform::Services) {
+        self.services = services;
+    }
+
+    fn new_source(&self) -> source_view::SourceView {
+        source_view::SourceView::with_services(self.services.clone())
+    }
+
+    fn show_source(
+        &mut self,
+        ui: &mut egui::Ui,
+        body: egui::Rect,
+        lib: &dyn LibrarySource,
+        queue: &mut dyn QueueSink,
+    ) {
+        let Some(source) = &mut self.source else {
+            return;
+        };
+        source.relift.clone_from(&self.relift);
+        source.defaults.clone_from(&self.defaults);
+        source.library = self
+            .library_root
+            .clone()
+            .or_else(settings_view::default_library_root);
+        source.poll_tools(&mut self.components);
+        #[cfg(target_os = "linux")]
+        source.poll_loader(ui.ctx(), &mut self.components);
+        source.show(ui, body, queue, &self.components);
+        if std::mem::take(&mut source.components_requested) {
+            self.queue_view.open_tab(components_view::Tab::Get);
+            self.queue_open = true;
+        } else if source.open_addons() {
+            self.preferences_open = true;
+            self.addons.open();
+        } else if source.closed {
+            if source.project_mods() {
+                if let Some(id) = source.replacement.take() {
+                    if let Some(entry) = lib.entries().into_iter().find(|entry| entry.id == id) {
+                        self.project_action(&entry, QueueEvent::Rebuild(id), lib, queue);
+                        return;
+                    }
+                }
+            }
+            self.source = None;
+            // A game's Mods go back to that game, not to the whole Library.
+            self.expanded = self.updates.take_return();
+        } else if let Some(new) = source.navigate() {
+            self.builds
+                .push_front(self.source.take().expect("current build"));
+            if new {
+                self.source = Some(self.new_source());
+            }
+        }
+    }
+
     pub fn show(
         &mut self,
         root: &mut egui::Ui,
         lib: &dyn LibrarySource,
         queue: &mut dyn QueueSink,
     ) {
+        if let Some(id) = queue.take_stored_launch() {
+            match crate::web_library::open(self.services.files.as_ref(), &id) {
+                Ok(game) => {
+                    let mut source = self.new_source();
+                    source.run_stored(game);
+                    self.source = Some(source);
+                    self.queue_open = false;
+                    self.expanded = None;
+                }
+                Err(error) => eprintln!("Cannot open stored build: {error}"),
+            }
+        }
         let ctx = root.ctx().clone();
         let ctx = &ctx;
+        self.components.tick();
+        let late_archive = root
+            .is_enabled()
+            .then(|| queue.late_archive(&mut self.components, None))
+            .flatten();
+        if let Some((id, offer)) = &late_archive {
+            egui::Modal::new(egui::Id::new(("late-archive", id.0))).show(ctx, |ui| {
+                ui.heading("Download build tools");
+                ui.label(format!(
+                    "{} · relift {} · {}",
+                    offer.title(),
+                    offer.version,
+                    crate::downloads::bytes(offer.size)
+                ));
+                ui.label("This build needs this library to continue.");
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel build").clicked() {
+                        queue.cancel_job(*id);
+                    }
+                    if ui.button("Download and continue").clicked() {
+                        queue.late_archive(&mut self.components, Some((*id, offer.clone())));
+                    }
+                });
+            });
+        }
+        let consent =
+            late_archive.is_some() || (self.check_updates && self.upgrade.needs_consent());
         if !self.preferences_open {
             self.draft = None;
         }
         let focus = navigation::begin(ctx, self.selected);
+        self.licenses.restore_settings_focus(ctx);
         let shortcuts = root.is_enabled()
+            && !consent
             && !keyboard::active(ctx)
             && ctx.current_pass_index() == 0
             && !egui::Popup::is_any_open(ctx)
             && !self.queue_view.confirming()
             && !self.confirming_uninstall()
-            && !self.source.as_ref().is_some_and(|s| s.confirming());
+            && !self.source.as_ref().is_some_and(|s| s.confirming())
+            && self.updates.bulk.is_none();
         if shortcuts {
             let pressed = |k| ctx.input(|i| i.key_pressed(k));
             if pressed(Key::F2) {
@@ -519,7 +725,7 @@ impl Launcher {
             } else if self.queue_open && (pressed(Key::PageUp) || pressed(Key::PageDown)) {
                 self.queue_view.switch(pressed(Key::PageDown));
                 navigation::focus_tab(ctx);
-            } else if pressed(Key::PageDown) {
+            } else if !self.licenses.showing() && pressed(Key::PageDown) {
                 self.queue_open = true;
                 self.queue_view.open_tab(components_view::Tab::Queue);
                 queue.send(QueueEvent::OpenQueue);
@@ -529,33 +735,34 @@ impl Launcher {
                 && (pressed(Key::PageUp)
                     || ctx.input(|i| i.modifiers.command && i.key_pressed(Key::N)))
             {
-                self.source = Some(Default::default());
+                self.source = Some(self.new_source());
             }
         }
-        self.components.tick();
+        if !consent {
+            self.resume_build_settings();
+        }
         self.check_releases(ctx, queue.pending() > 0 || queue.playing());
         if self.components.checking() || self.components.queue().unfinished() > 0 {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
         let mut entries: Vec<Entry> = Vec::new();
+        let mut library_empty = true;
         if self.source.is_none() {
-            entries = lib
-                .entries()
-                .into_iter()
-                .filter(|e| {
-                    self.search.is_empty()
-                        || e.title.to_lowercase().contains(&self.search.to_lowercase())
-                })
-                .collect();
-
+            let library = lib.entries();
+            library_empty = library.is_empty();
             self.updates.tick(
                 ctx,
                 lib,
-                &entries,
+                &library,
                 self.relift.as_deref(),
                 &self.components,
                 queue,
             );
+            let search = self.search.to_lowercase();
+            entries = library
+                .into_iter()
+                .filter(|e| search.is_empty() || e.title.to_lowercase().contains(&search))
+                .collect();
             self.selected = self.selected.min(entries.len().saturating_sub(1));
             if let Some(id) = &self.expanded {
                 if let Some(index) = entries.iter().position(|entry| &entry.id == id) {
@@ -579,7 +786,7 @@ impl Launcher {
                     apply_theme(ctx);
                 }
                 if ctx.cumulative_pass_nr() == 0 {
-                    self.keys(ctx, &entries, queue);
+                    self.keys(ctx, &entries, lib, queue);
                 }
             }
         }
@@ -597,15 +804,121 @@ impl Launcher {
         let narrow = root.available_width() < NARROW_WIDTH;
         let frame = egui::Frame::new().fill(tone_paper());
         egui::CentralPanel::default().frame(frame).show(root, |ui| {
+            if consent {
+                ui.disable();
+                ui.set_opacity(1.);
+            }
             let mut viewport = ui.max_rect();
-            navigation::footer(
-                ui,
-                &mut viewport,
-                self.source.is_none() && !self.queue_open && !self.preferences_open,
-                self.queue_open,
-            );
+            if let Some(source) = self.source.as_mut().filter(|s| s.game_only()) {
+                source.show(ui, viewport, queue, &self.components);
+                return;
+            }
+            if self.licenses.showing() && !self.queue_open {
+                let guest = self
+                    .source
+                    .as_ref()
+                    .and_then(source_view::SourceView::selected_guest);
+                self.licenses.show(ui, &self.components, guest);
+                return;
+            }
+            if !consent {
+                if self.preferences_open && self.upgrade.open && !self.queue_open {
+                    if navigation::active(ctx) {
+                        let area = update_consent::reserve_hints(&mut viewport);
+                        let action = if ctx
+                            .memory(|m| m.has_focus(upgrade_view::automatic_update_control()))
+                        {
+                            "Toggle"
+                        } else {
+                            "Select"
+                        };
+                        update_consent::paint_hints(ui.painter(), area, action, "Back");
+                    }
+                } else {
+                    navigation::footer(
+                        ui,
+                        &mut viewport,
+                        self.source.is_none()
+                            && !self.queue_open
+                            && !self.preferences_open
+                            && self.updates.bulk.is_none(),
+                        self.queue_open,
+                    );
+                }
+            }
+            let overlay = self.queue_open || self.preferences_open || self.updates.bulk.is_some();
+            let phone = viewport.width() <= 730.;
+            let card_height =
+                if viewport.height() < 350. || !crate::platform::profile::CURRENT.plain_review {
+                    None
+                } else if !overlay {
+                    self.source
+                        .as_ref()
+                        .and_then(|s| s.browser_card_height(phone))
+                } else if self.queue_open
+                    && self.updates.bulk.is_none()
+                    && self.queue_view.getting_components()
+                {
+                    Some(if phone { 648. } else { 596. })
+                } else {
+                    None
+                };
+            if let Some(card_height) = card_height {
+                let gutter = if phone { 8. } else { 22. };
+                let top = viewport.top() + if phone { 22. } else { 36. };
+                let width = (viewport.width() - 2. * gutter).clamp(1., 1006.);
+                let height = (viewport.bottom() - top - 22.).clamp(1., card_height);
+                let paper = tone_paper();
+                let backdrop = if DARK.get() {
+                    Color32::from_rgb(14, 15, 18)
+                } else {
+                    Color32::from_rgb(238, 240, 244)
+                };
+                let painter = ui.painter();
+                painter.rect_filled(viewport, 0, backdrop);
+                viewport = egui::Rect::from_center_size(
+                    egui::pos2(viewport.center().x, top + height / 2.),
+                    Vec2::new(width, height),
+                );
+                painter.rect(
+                    viewport,
+                    15,
+                    paper,
+                    egui::Stroke::new(1., tone_line()),
+                    egui::StrokeKind::Inside,
+                );
+                ui.set_clip_rect(ui.clip_rect().intersect(viewport.shrink(1.)));
+            }
             let p = ui.painter().clone();
-            let overlay = self.queue_open || self.preferences_open;
+            // Web 4's recovery header has the relift brand, not the Library toolbar.
+            if !overlay
+                && self
+                    .source
+                    .as_ref()
+                    .is_some_and(|s| s.memory_recovery(queue))
+            {
+                let inset = if narrow { 14. } else { 24. };
+                let h = if narrow { 58. } else { 66. };
+                let left = viewport.left() + inset;
+                let mid = viewport.top() + h / 2.;
+                mark(&p, egui::pos2(left + 16., mid), 32.);
+                p.text(
+                    egui::pos2(left + 44., mid),
+                    egui::Align2::LEFT_CENTER,
+                    "relift",
+                    bold(21.),
+                    tone_ink(),
+                );
+                let line = viewport.top() + h;
+                p.hline(viewport.x_range(), line, egui::Stroke::new(1., tone_soft()));
+                self.show_source(
+                    ui,
+                    egui::Rect::from_min_max(egui::pos2(viewport.left(), line), viewport.max),
+                    lib,
+                    queue,
+                );
+                return;
+            }
             let h: f32 = if narrow { 57. } else { 65. } - if overlay { 4. } else { 0. };
             let mid = viewport.top() + h.floor() / 2. + 0.5;
             let line = viewport.top() + h;
@@ -649,9 +962,16 @@ impl Launcher {
                 {
                     if self.queue_open {
                         self.queue_open = false;
+                        self.updates.deferred_settings = None;
+                        if let Some(source) = &mut self.source {
+                            source.cancel_cli_offer();
+                        }
                         if !self.preferences_open {
                             return;
                         }
+                    } else if self.updates.bulk.is_some() {
+                        self.close_runtime_review(ctx);
+                        return;
                     } else if self.updates.runtime.take().is_some()
                         || self.updates.graphics.take().is_some()
                     {
@@ -677,6 +997,10 @@ impl Launcher {
                     }
                 }
                 let body = egui::Rect::from_min_max(egui::pos2(left, line + 1.), viewport.max);
+                if self.updates.bulk.is_some() {
+                    self.runtime_update_review(ui, body, queue);
+                    return;
+                }
                 if !self.queue_open {
                     self.preferences(ui, body);
                     return;
@@ -686,6 +1010,7 @@ impl Launcher {
                     .queue_view
                     .show(ui, body, queue, &mut self.components, &games)
                 {
+                    Some(queue_view::Outcome::Leave) => self.queue_open = false,
                     Some(queue_view::Outcome::NewBuild) => {
                         self.queue_open = false;
                         if let Some(old) = self
@@ -695,7 +1020,7 @@ impl Launcher {
                         {
                             self.builds.push_front(old);
                         }
-                        self.source = Some(Default::default());
+                        self.source = Some(self.new_source());
                     }
                     Some(queue_view::Outcome::Details(id)) => {
                         let at = self.builds.iter().position(|b| b.job_id() == Some(id));
@@ -708,6 +1033,12 @@ impl Launcher {
                             }
                         }
                     }
+                    Some(queue_view::Outcome::Forget(id)) => {
+                        self.builds.retain(|view| view.job_id() != Some(id));
+                        if self.source.as_ref().and_then(|s| s.job_id()) == Some(id) {
+                            self.source = None;
+                        }
+                    }
                     None => {}
                 }
                 if !self.queue_open {
@@ -716,27 +1047,33 @@ impl Launcher {
                 return;
             }
             if building {
+                let (offset, width, padding) = if narrow {
+                    (37., 59., 5.)
+                } else {
+                    (99.5, 73., 10.)
+                };
                 let back = egui::Rect::from_center_size(
-                    at(left + if narrow { 78. } else { 150. }),
-                    egui::vec2(84., 40.),
+                    at(left + offset + width / 2.),
+                    egui::vec2(width, 40.),
                 );
-                // Left-aligned just after the brand, so a game's title never runs under it.
+                let back_label = format!(
+                    "‹ {}",
+                    self.source
+                        .as_ref()
+                        .and_then(|s| s.back_label())
+                        .unwrap_or_else(|| "Library".into())
+                );
                 p.text(
-                    back.center() - egui::vec2(23., 0.),
+                    egui::pos2(back.left() + padding, back.center().y),
                     egui::Align2::LEFT_CENTER,
-                    format!(
-                        "‹ {}",
-                        self.source
-                            .as_ref()
-                            .and_then(|s| s.back_label())
-                            .unwrap_or_else(|| "Library".into())
-                    ),
-                    bold(14.),
-                    tone_mut(),
+                    &back_label,
+                    control(if narrow { 13. } else { 14. }),
+                    tone_ink(),
                 );
-                if button(ui, back, "Library", Role::Header)
+                if button(ui, back, &back_label, Role::Header)
                     || (ui.is_enabled()
                         && ctx.input(|i| i.key_pressed(Key::Escape))
+                        && !self.program_running()
                         && !self
                             .source
                             .as_ref()
@@ -746,7 +1083,11 @@ impl Launcher {
                     if self.source.as_mut().is_some_and(|s| s.up()) {
                         return;
                     }
-                    if self.source.as_ref().is_some_and(|s| s.project_mods()) {
+                    if self.source.as_ref().is_some_and(|s| {
+                        s.project_mods()
+                            || s.library_rebuild_review()
+                            || (s.replacement.is_some() && !s.submitted())
+                    }) {
                         self.source = None;
                         self.expanded = self.updates.take_return();
                         return;
@@ -772,15 +1113,45 @@ impl Launcher {
                     .filter(|s| *s > 0)
                     .map(|s| components_view::percent(t.got, s))
             });
-            let label = match (count, pct) {
-                (0, _) => "Queue".to_owned(),
-                (_, None) => format!("Queue · {count}"),
-                (_, Some(pct)) => format!("Queue · {count} · {pct}%"),
+            let pending = queue.pending();
+            let builds = if cfg!(target_arch = "wasm32") {
+                0
+            } else {
+                pending
             };
-            let extra = if narrow || count == 0 {
+            let active = (builds > 0 && count == 0)
+                .then(|| {
+                    queue
+                        .jobs()
+                        .into_iter()
+                        .find(|job| job.state() == &crate::JobState::Active)
+                })
+                .flatten();
+            let build_percent = active
+                .as_ref()
+                .and_then(|job| job.progress.stage.as_ref())
+                .and_then(crate::jobs::Stage::fraction)
+                .map(|f| (f * 100.).floor() as u64);
+            let label = if builds > 0 {
+                let unit = if builds == 1 { "build" } else { "builds" };
+                let suffix = if count > 0 {
+                    pct.map_or_else(String::new, |n| format!(" · {n}% ↓"))
+                } else {
+                    build_percent.map_or_else(String::new, |n| format!(" · {n}%"))
+                };
+                format!("Queue · {builds} {unit}{suffix}")
+            } else {
+                match (count, pct) {
+                    (0, _) => "Queue".to_owned(),
+                    (_, None) => format!("Queue · {count}"),
+                    (_, Some(pct)) => format!("Queue · {count} · {pct}%"),
+                }
+            };
+            let indicator = pct.or(build_percent);
+            let extra = if narrow || count + builds == 0 {
                 0.
             } else {
-                p.layout_no_wrap(label.clone(), bold(13.), tone_accent())
+                p.layout_no_wrap(label.clone(), control(14.), tone_accent())
                     .size()
                     .x
                     - 40.
@@ -788,12 +1159,18 @@ impl Launcher {
             let settings = settings - extra;
             let q = q - extra / 2.;
             gear(&p, at(settings));
-            if self.upgrade.offer.is_some()
+            let launcher_update = self.upgrade.offer.is_some()
                 && matches!(
                     self.upgrade.state,
                     crate::upgrade::Phase::Offer
                         | crate::upgrade::Phase::Failed
                         | crate::upgrade::Phase::Ready
+                );
+            if launcher_update
+                || upgrade_view::has_actionable_component_offer(
+                    ui.ctx(),
+                    &self.upgrade,
+                    &self.components,
                 )
             {
                 p.circle_filled(at(settings) + egui::vec2(12., -12.), 4.5, tone_accent());
@@ -825,7 +1202,7 @@ impl Launcher {
                 },
             );
             if narrow {
-                download(&p, at(q), 1.65, pct);
+                activity_icon(&p, at(q), 1.65, indicator, active.is_some());
                 if !building {
                     p.circle_filled(at(new), 22., tone_accent());
                     for d in [egui::vec2(7., 0.), egui::vec2(0., 7.)] {
@@ -837,12 +1214,18 @@ impl Launcher {
                 }
             } else {
                 p.rect_filled(qr, 8, tone_soft());
-                download(&p, at(q - 24. - extra / 2.), 1., pct);
+                activity_icon(
+                    &p,
+                    at(q - 24. - extra / 2.),
+                    1.,
+                    indicator,
+                    active.is_some(),
+                );
                 p.text(
                     at(q + 15.),
                     egui::Align2::CENTER_CENTER,
                     label,
-                    bold(13.),
+                    control(14.),
                     tone_accent(),
                 );
                 if !building {
@@ -851,17 +1234,17 @@ impl Launcher {
                         at(new),
                         egui::Align2::CENTER_CENTER,
                         "+ New build",
-                        bold(13.),
+                        control(14.),
                         tone_paper(),
                     );
                 }
             }
-            if queue.pending() > 0 {
+            if pending > 0 && (narrow || builds == 0) {
                 p.circle_filled(qr.right_top(), 10., tone_accent());
                 p.text(
                     qr.right_top(),
                     egui::Align2::CENTER_CENTER,
-                    queue.pending(),
+                    pending,
                     bold(11.),
                     tone_paper(),
                 );
@@ -872,40 +1255,18 @@ impl Launcher {
                 self.queue_view.open_tab(components_view::Tab::Queue);
                 return;
             }
-            if let Some(source) = &mut self.source {
-                source.relift.clone_from(&self.relift);
-                source.defaults.clone_from(&self.defaults);
-                source.library = self
-                    .library_root
-                    .clone()
-                    .or_else(settings_view::default_library_root);
-                source.show(
+            if self.source.is_some() {
+                self.show_source(
                     ui,
                     egui::Rect::from_min_max(egui::pos2(left, line), viewport.max),
+                    lib,
                     queue,
-                    &self.components,
                 );
-                if std::mem::take(&mut source.components_requested) {
-                    self.queue_view.open_tab(components_view::Tab::Get);
-                    self.queue_open = true;
-                } else if source.open_addons() {
-                    self.preferences_open = true;
-                    self.addons.open();
-                } else if source.closed {
-                    self.source = None;
-                    // A game's Mods go back to that game, not to the whole Library.
-                    self.expanded = self.updates.take_return();
-                } else if let Some(new) = source.navigate() {
-                    self.builds
-                        .push_front(self.source.take().expect("current build"));
-                    if new {
-                        self.source = Some(Default::default());
-                    }
-                }
                 return;
             }
+            crate::platform::test_run_target("New build", nr);
             if button(ui, nr, "New build", Role::Header) {
-                self.source = Some(Default::default());
+                self.source = Some(self.new_source());
             }
             let inset = if narrow { 11. } else { 19. };
             let cy = line + if narrow { 32. } else { 36. };
@@ -980,8 +1341,15 @@ impl Launcher {
                 viewport.max - egui::vec2(inset, 12.),
             );
             ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+                if self.runtime_update_notice(ui, queue) {
+                    return;
+                }
                 if entries.is_empty() {
-                    self.empty(ui);
+                    if library_empty {
+                        self.empty(ui);
+                    } else {
+                        ui.label(RichText::new("No matching games").color(tone_mut()));
+                    }
                     return;
                 }
 
@@ -995,6 +1363,12 @@ impl Launcher {
                 });
             });
         });
+        if consent && root.is_enabled() {
+            if let Some(yes) = update_consent::show(ctx, self.upgrade.preference_error.is_some()) {
+                let _ = self.upgrade.automatic(yes);
+                ctx.request_repaint();
+            }
+        }
     }
 
     fn toggle_menu(&mut self, index: usize, entry: &Entry) {
@@ -1003,7 +1377,13 @@ impl Launcher {
         self.expanded = (self.expanded.as_ref() != Some(&entry.id)).then(|| entry.id.clone());
     }
 
-    fn keys(&mut self, ctx: &Context, entries: &[Entry], queue: &mut dyn QueueSink) {
+    fn keys(
+        &mut self,
+        ctx: &Context,
+        entries: &[Entry],
+        lib: &dyn LibrarySource,
+        queue: &mut dyn QueueSink,
+    ) {
         let count = entries.len();
         let (right, left, enter) = ctx.input(|i| {
             (
@@ -1030,7 +1410,9 @@ impl Launcher {
             if enter {
                 let menu = self.updates.menu(id);
                 let event = menu[self.action.min(menu.len() - 1)].1(id.clone());
-                self.project_action(id.clone(), event, queue);
+                if let Some(entry) = entries.iter().find(|entry| &entry.id == id) {
+                    self.project_action(entry, event, lib, queue);
+                }
                 self.expanded = None;
             }
             return;
@@ -1071,7 +1453,7 @@ impl Launcher {
                 .nav()
                 .clicked()
             {
-                self.source = Some(Default::default());
+                self.source = Some(self.new_source());
             }
         });
     }
@@ -1084,6 +1466,7 @@ impl Launcher {
         queue: &mut dyn QueueSink,
     ) {
         let narrow = ui.available_width() < NARROW_WIDTH;
+        let pad = navigation::pad_active(ui.ctx());
         let gap = if narrow { 4. } else { 12. };
         let columns = if narrow {
             3.0
@@ -1095,7 +1478,7 @@ impl Launcher {
             .max(20.);
         let art = (width - 12.).min(116.);
         let height = (art * 4. / 3.).round();
-        let cell = Vec2::new(width, height + if narrow { 55. } else { 61. });
+        let cell = Vec2::new(width, height + if narrow { 69. } else { 74. });
         let columns = columns as usize;
         for (row, games) in entries.chunks(columns).enumerate() {
             ui.horizontal_top(|ui| {
@@ -1117,16 +1500,16 @@ impl Launcher {
                     if self.expanded.as_ref() == Some(&e.id) || tile.has_focus() {
                         ui.painter().rect_filled(rect, 8., tone_soft());
                     }
-                    let sel = i == self.selected;
+                    let badge = self.updates.badge(&e.id);
                     let p = ui.painter();
                     let cover = egui::Rect::from_min_size(
-                        rect.min + Vec2::new((width - art) / 2., 0.),
+                        rect.min + Vec2::new((width - art) / 2., 4.),
                         Vec2::new(art, height),
                     );
                     paint_cover(ui, cover, lib, &e.id);
-                    if sel && !navigation::active(ui.ctx()) {
+                    if badge == Some("Update") {
                         p.rect_stroke(
-                            cover,
+                            cover.expand(2.),
                             8.,
                             egui::Stroke::new(2., tone_accent()),
                             egui::StrokeKind::Outside,
@@ -1143,46 +1526,56 @@ impl Launcher {
                     text.wrap.max_rows = 2;
                     let galley = p.layout_job(text);
                     p.galley(
-                        rect.center_top() + egui::vec2(0., height + 10.),
+                        rect.center_top() + egui::vec2(0., height + 14.),
                         galley,
                         tone_ink(),
                     );
-                    if let Some(label) = self.updates.badge(&e.id) {
+                    if let Some(label) = badge {
                         p.text(
-                            rect.center_bottom() - egui::vec2(0., 2.),
-                            egui::Align2::CENTER_BOTTOM,
+                            rect.center_top()
+                                + egui::vec2(
+                                    0.,
+                                    height + 14. + if narrow { 11. } else { 12. } * 2.7 + 5.,
+                                ),
+                            egui::Align2::CENTER_TOP,
                             label,
                             bold(11.),
                             tone_accent(),
                         );
                     }
-                    let side = if narrow { 38. } else { 42. };
-                    let menu = egui::Rect::from_min_size(
-                        cover.right_top() + egui::vec2(-side - 4., 10.),
-                        Vec2::splat(side),
-                    );
-                    let more = ui
-                        .interact(
-                            menu,
-                            ui.make_persistent_id(("manage", &e.id)),
-                            Sense::click(),
-                        )
-                        .on_hover_cursor(egui::CursorIcon::PointingHand);
-                    let active =
-                        more.hovered() || more.has_focus() || self.expanded.as_ref() == Some(&e.id);
-                    p.circle_filled(
-                        menu.center(),
-                        side / 2.,
-                        if active {
-                            tone_accent()
-                        } else {
-                            Color32::from_rgba_unmultiplied(18, 25, 35, 223)
-                        },
-                    );
-                    for y in [-6.5, 0., 6.5] {
-                        p.circle_filled(menu.center() + egui::vec2(0., y), 1.9, Color32::WHITE);
-                    }
-                    if more.clicked() {
+                    let more_clicked = if !pad || tile.has_focus() {
+                        let side = if narrow { 38. } else { 42. };
+                        let menu = egui::Rect::from_min_size(
+                            cover.right_top() + egui::vec2(-side - 4., 10.),
+                            Vec2::splat(side),
+                        );
+                        let more = ui
+                            .interact(
+                                menu,
+                                ui.make_persistent_id(("manage", &e.id)),
+                                Sense::click(),
+                            )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        let active = more.hovered()
+                            || more.has_focus()
+                            || self.expanded.as_ref() == Some(&e.id);
+                        p.circle_filled(
+                            menu.center(),
+                            side / 2.,
+                            if active {
+                                tone_accent()
+                            } else {
+                                Color32::from_rgba_unmultiplied(18, 25, 35, 223)
+                            },
+                        );
+                        for y in [-6.5, 0., 6.5] {
+                            p.circle_filled(menu.center() + egui::vec2(0., y), 1.9, Color32::WHITE);
+                        }
+                        more.clicked()
+                    } else {
+                        false
+                    };
+                    if more_clicked {
                         self.toggle_menu(i, e);
                     } else if tile.clicked() {
                         self.selected = i;
@@ -1192,12 +1585,18 @@ impl Launcher {
                 }
             });
             if let Some(game) = games.iter().find(|e| self.expanded.as_ref() == Some(&e.id)) {
-                self.actions(ui, game, queue);
+                self.actions(ui, game, lib, queue);
             }
         }
     }
 
-    fn actions(&mut self, ui: &mut egui::Ui, game: &Entry, queue: &mut dyn QueueSink) {
+    fn actions(
+        &mut self,
+        ui: &mut egui::Ui,
+        game: &Entry,
+        lib: &dyn LibrarySource,
+        queue: &mut dyn QueueSink,
+    ) {
         egui::Frame::new()
             .fill(tone_soft())
             .corner_radius(8)
@@ -1224,7 +1623,9 @@ impl Launcher {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().button_padding = egui::vec2(8., 6.);
                     for (i, (name, event)) in self.updates.menu(&game.id).iter().enumerate() {
-                        let mut button = egui::Button::new(RichText::new(*name).font(bold(13.)));
+                        let mut button = egui::Button::new(
+                            RichText::new(*name).font(typography::compact_action()),
+                        );
                         if self.action == i {
                             button = button.stroke(egui::Stroke::new(1., tone_accent()));
                         }
@@ -1234,7 +1635,7 @@ impl Launcher {
                             self.action = i;
                         }
                         if item.clicked() {
-                            self.project_action(game.id.clone(), event(game.id.clone()), queue);
+                            self.project_action(game, event(game.id.clone()), lib, queue);
                             self.expanded = None;
                         }
                     }
@@ -1334,7 +1735,7 @@ impl Launcher {
                 }
             });
             if self.expanded.as_ref() == Some(&e.id) {
-                self.actions(ui, e, queue);
+                self.actions(ui, e, lib, queue);
             }
         }
     }
@@ -1344,6 +1745,80 @@ impl Launcher {
 mod tests {
     use super::*;
     use crate::queue::Recorder;
+
+    #[test]
+    fn empty_library_keeps_its_onboarding_message() {
+        for (width, dark) in [(1280., false), (390., true)] {
+            let labels = shelf_text(&(), "", width, dark);
+            assert!(labels
+                .iter()
+                .any(|(text, _)| text == "Your library is empty"));
+            assert!(labels
+                .iter()
+                .any(|(text, _)| text == "Builds you finish appear here."));
+            assert!(!labels.iter().any(|(text, _)| text == "No matching games"));
+            assert_eq!(
+                labels
+                    .iter()
+                    .filter(|(text, _)| text == "+ New build")
+                    .count(),
+                1 + usize::from(width >= NARROW_WIDTH)
+            );
+        }
+    }
+
+    #[test]
+    fn filtered_library_shows_the_top_aligned_no_matches_message() {
+        for (width, dark) in [(1280., false), (390., true)] {
+            let labels = shelf_text(&Two, "no matches", width, dark);
+            let (_, pos) = labels
+                .iter()
+                .find(|(text, _)| text == "No matching games")
+                .unwrap_or_else(|| panic!("{labels:?}"));
+            assert!(pos.x < 40. && pos.y < 160., "{pos:?}");
+            assert!(!labels
+                .iter()
+                .any(|(text, _)| text == "Your library is empty"));
+            assert_eq!(
+                labels
+                    .iter()
+                    .filter(|(text, _)| text == "+ New build")
+                    .count(),
+                usize::from(width >= NARROW_WIDTH)
+            );
+        }
+    }
+
+    fn shelf_text(
+        lib: &dyn LibrarySource,
+        search: &str,
+        width: f32,
+        dark: bool,
+    ) -> Vec<(String, egui::Pos2)> {
+        let mut launcher = Launcher {
+            dark,
+            search: search.into(),
+            ..Default::default()
+        };
+        let ctx = Context::default();
+        let draw = || egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                Vec2::new(width, 645.),
+            )),
+            ..Default::default()
+        };
+        let mut queue = Recorder::default();
+        let _ = ctx.run_ui(draw(), |ui| launcher.show(ui, lib, &mut queue));
+        ctx.run_ui(draw(), |ui| launcher.show(ui, lib, &mut queue))
+            .shapes
+            .into_iter()
+            .filter_map(|s| match s.shape {
+                egui::Shape::Text(text) => Some((text.galley.text().to_owned(), text.pos)),
+                _ => None,
+            })
+            .collect()
+    }
 
     fn frame(
         l: &mut Launcher,
@@ -1488,7 +1963,7 @@ mod tests {
         }
         let image = art(&first);
         assert_eq!(image.rect.size(), Vec2::splat(116.));
-        assert_eq!(image.rect.center(), egui::pos2(91., 215.5));
+        assert_eq!(image.rect.center(), egui::pos2(91., 219.5));
         assert_eq!(
             image.brush.as_ref().unwrap().uv,
             egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.))
@@ -1731,6 +2206,8 @@ mod tests {
             let labels = frame(None);
             for expected in [
                 "App settings",
+                "Licenses",
+                "Licenses for relift, fonts and downloads",
                 "Offline components",
                 "Installed components",
                 "Simultaneous downloads",
@@ -1781,7 +2258,7 @@ mod tests {
             let labels = frame(vec![]);
             let pos = labels["Components"];
             assert!(pos.x < 80., "Components starts the builder header: {pos:?}");
-            assert!(pos.x < labels["Step 1 of 6"].x);
+            assert!(pos.x < labels["Step 1 of 7"].x);
             for pressed in [true, false] {
                 frame(vec![
                     egui::Event::PointerMoved(pos),
@@ -1862,6 +2339,48 @@ mod tests {
     }
 
     #[test]
+    fn queue_header_summarizes_real_build_count_and_known_stage_progress() {
+        struct Running(crate::BuildQueue);
+        impl QueueSink for Running {
+            fn send(&mut self, _: QueueEvent) {}
+            fn pending(&self) -> usize {
+                1
+            }
+            fn jobs(&self) -> Vec<crate::Job> {
+                self.0.jobs().to_vec()
+            }
+        }
+        let mut queue = Running(crate::BuildQueue::new());
+        let id = queue.0.enqueue("sample", "", &[], &[]);
+        queue.0.start_next();
+        let mut launcher = Launcher::default();
+        let ctx = Context::default();
+        for (total, expected) in [
+            ("null", "Queue · 1 build"),
+            ("100", "Queue · 1 build · 45%"),
+        ] {
+            let progress = &mut queue.0.job_mut(id).unwrap().progress;
+            assert!(progress.event(&format!(
+                r#"{{"row":"rom","stage":"compile","done":45,"total":{total}}}"#
+            )));
+            let _ = ctx.run_ui(Default::default(), |ui| launcher.show(ui, &(), &mut queue));
+            let frame = ctx.run_ui(Default::default(), |ui| launcher.show(ui, &(), &mut queue));
+            let labels: Vec<_> = frame
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(text) => Some(text.galley.text()),
+                    _ => None,
+                })
+                .collect();
+            assert!(
+                labels.contains(&expected) && !labels.contains(&"1"),
+                "{labels:?}"
+            );
+        }
+    }
+
+    #[test]
     fn library_shows_download_count_and_known_progress() {
         let mut launcher = Launcher::default();
         let q = launcher.components.queue();
@@ -1909,6 +2428,88 @@ mod tests {
         }
     }
 
+    #[test]
+    fn browser_library_enter_runs_the_saved_build_without_a_worker_build() {
+        use crate::platform::{
+            BuildCall, BuildInput, Builder, Files, MemFiles, PendingBuild, Player, Playing,
+            Services,
+        };
+        use std::{path::Path, sync::Arc};
+        struct Offline;
+        impl Builder for Offline {
+            fn start(&self, _: BuildCall) -> Box<dyn PendingBuild> {
+                panic!("unexpected rebuild")
+            }
+        }
+        impl Playing for Offline {
+            fn frame(&mut self) -> Option<crate::platform::Frame> {
+                None
+            }
+            fn keys(&mut self, _: u32) {}
+            fn stop(&mut self) {}
+        }
+        impl Player for Offline {
+            fn start(&self, program: Vec<u8>, files: Vec<(String, Vec<u8>)>) -> Box<dyn Playing> {
+                assert_eq!(program, b"\0asm saved");
+                assert_eq!(
+                    files,
+                    vec![
+                        (".relift-mods/options.json".to_owned(), b"{}".to_vec()),
+                        ("licenses/runtime-NOTICES".to_owned(), b"license".to_vec())
+                    ]
+                );
+                Box::new(Offline)
+            }
+        }
+        let files = Arc::new(MemFiles::default());
+        let project = Path::new("input/chosen");
+        files
+            .write(&project.join(".relift-mods/options.json"), b"{}")
+            .unwrap();
+        let call = BuildCall {
+            kind: crate::platform::BuildKind::Game,
+            input: BuildInput::Project(vec![(
+                "relift.toml".into(),
+                b"[game]\nguest='nds'".to_vec(),
+            )]),
+            guest: Some("nds".into()),
+            originals: Default::default(),
+            jobs: 1,
+        };
+        crate::web_library::Pending::capture(files.as_ref(), project, "Chosen", &call)
+            .publish(
+                files.as_ref(),
+                Path::new("chosen.wasm"),
+                b"\0asm saved",
+                Some(b"license"),
+            )
+            .unwrap();
+        files.remove(Path::new("input")).unwrap();
+        let mut backend = crate::Backend::new(vec![], None);
+        backend.use_builder(Arc::new(Offline), files.clone());
+        let mut launcher = Launcher::default();
+        launcher.set_services(Services {
+            files,
+            player: Some(Arc::new(Offline)),
+            builder: Some(Arc::new(Offline)),
+            ..Default::default()
+        });
+        let ctx = Context::default();
+        for events in [vec![key(Key::Enter)], vec![]] {
+            let lib = backend.entries_snapshot();
+            assert_eq!(lib.0[0].title, "Chosen");
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| launcher.show(ui, &lib, &mut backend),
+            );
+        }
+        assert!(launcher.program_running());
+        assert!(backend.jobs().is_empty());
+    }
+
     fn key(k: Key) -> egui::Event {
         egui::Event::Key {
             key: k,
@@ -1916,6 +2517,183 @@ mod tests {
             pressed: true,
             repeat: false,
             modifiers: Default::default(),
+        }
+    }
+
+    #[test]
+    fn browser_build_settings_reselects_source_for_the_chosen_entry() {
+        use crate::platform::{
+            BuildCall, BuildInput, BuildKind, Builder, Files, MemFiles, PendingBuild, Services,
+        };
+        use std::{path::Path, sync::Arc};
+
+        struct NoBuild;
+        impl Builder for NoBuild {
+            fn start(&self, _: BuildCall) -> Box<dyn PendingBuild> {
+                panic!("opening settings must not start a build")
+            }
+        }
+        let files = Arc::new(MemFiles::default());
+        let project = Path::new("input/picked");
+        let recipe = format!(
+            "[game]\nguest='nds'\ntitle='Pixels'\nrom='pixels.nds'\nrom_sha256='{}'\n",
+            crate::web_library::hash(b"original")
+        );
+        files
+            .write(&project.join("relift.toml"), recipe.as_bytes())
+            .unwrap();
+        files
+            .write(&project.join("pixels.nds"), b"original")
+            .unwrap();
+        files.write(&project.join("c/palette.c"), b"blue").unwrap();
+        let call = BuildCall {
+            kind: BuildKind::Game,
+            input: BuildInput::project(files.as_ref(), project).unwrap(),
+            guest: Some("nds".into()),
+            originals: [("game.rom".into(), "pixels.nds".into())].into(),
+            jobs: 1,
+        };
+        crate::web_library::Pending::capture(files.as_ref(), project, "Pixels", &call)
+            .publish(files.as_ref(), Path::new("Pixels.wasm"), b"old", None)
+            .unwrap()
+            .try_recv()
+            .unwrap()
+            .unwrap();
+        files.remove(project).unwrap();
+        let mut backend = crate::Backend::new(vec![], None);
+        backend.use_builder(Arc::new(NoBuild), files.clone());
+        let lib = backend.entries_snapshot();
+        let id = lib.0[0].id.clone();
+        assert!(lib.project(&id).is_none());
+        let mut launcher = Launcher::default();
+        launcher.set_services(Services {
+            files: files.clone(),
+            builder: Some(Arc::new(NoBuild)),
+            ..Default::default()
+        });
+        let mut queue = Recorder::default();
+        for k in [Key::X, Key::ArrowRight, Key::ArrowRight, Key::Enter] {
+            frame(&mut launcher, &lib, 900., &mut queue, vec![key(k)]);
+        }
+        assert_eq!(queue.0, [QueueEvent::BuildSettings(id.clone())]);
+        assert_eq!(
+            crate::web_library::open(files.as_ref(), &id)
+                .unwrap()
+                .program,
+            b"old"
+        );
+        assert!(
+            launcher.source.is_some(),
+            "Build settings dismissed the menu without opening Source"
+        );
+        let ctx = Context::default();
+        for events in [vec![], vec![key(Key::Escape)]] {
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    launcher.show(ui, &lib, &mut queue);
+                },
+            );
+        }
+        assert!(launcher.source.is_none());
+        assert_eq!(
+            launcher.expanded,
+            Some(id),
+            "Back must return to the selected entry"
+        );
+        assert_eq!(launcher.updates.take_return(), None);
+        let chosen = lib.0[0].id.clone();
+        let fresh = launcher.new_source();
+        launcher.project_action(
+            &lib.0[0],
+            QueueEvent::BuildSettings(chosen.clone()),
+            &lib,
+            &mut queue,
+        );
+        let settings = launcher.source.take().unwrap();
+        launcher.project_action(
+            &lib.0[0],
+            QueueEvent::Rebuild(chosen.clone()),
+            &lib,
+            &mut queue,
+        );
+        assert!(launcher.source.is_some(), "Rebuild must reopen Source");
+        // Navigation state must not be used as replacement authority.
+        launcher.updates.take_return();
+        let picked = Path::new("input/fresh");
+        files
+            .write(&picked.join("relift.toml"), recipe.as_bytes())
+            .unwrap();
+        files
+            .write(&picked.join("pixels.nds"), b"original")
+            .unwrap();
+        #[derive(Default)]
+        struct Sink(Vec<(Option<String>, crate::BuildRequest)>);
+        impl QueueSink for Sink {
+            fn send(&mut self, _: QueueEvent) {}
+            fn submit(&mut self, r: &crate::BuildRequest) -> Result<crate::JobId, String> {
+                self.0.push((None, r.clone()));
+                Ok(crate::JobId(1))
+            }
+            fn submit_replacement(
+                &mut self,
+                id: &str,
+                r: &crate::BuildRequest,
+            ) -> Result<crate::JobId, String> {
+                self.0.push((Some(id.to_owned()), r.clone()));
+                Err("replacement rejected".into())
+            }
+        }
+        for (mut source, target) in [
+            (settings, Some(chosen.clone())),
+            (launcher.source.take().unwrap(), Some(chosen)),
+            (fresh, None),
+        ] {
+            let ctx = Context::default();
+            install_fonts(&ctx);
+            let mut sink = Sink::default();
+            let body = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900., 600.));
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(body),
+                    dropped_files: vec![egui::DroppedFile {
+                        path: Some(picked.to_owned()),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+                |ui| source.show(ui, body, &mut sink, &launcher.components),
+            );
+            source.prepare_web_review(picked);
+            let pos = egui::pos2(810., 563.);
+            let press = |pressed| egui::Event::PointerButton {
+                pos,
+                pressed,
+                button: egui::PointerButton::Primary,
+                modifiers: Default::default(),
+            };
+            for events in [
+                vec![egui::Event::PointerMoved(pos)],
+                vec![press(true), press(false)],
+            ] {
+                let _ = ctx.run_ui(
+                    egui::RawInput {
+                        events,
+                        screen_rect: Some(body),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        source.show(ui, body, &mut sink, &launcher.components);
+                    },
+                );
+            }
+            assert_eq!(sink.0.len(), 1, "target {target:?}");
+            assert_eq!(sink.0[0].0, target);
+            assert_eq!(sink.0[0].1.source.as_deref(), Some(picked));
+            assert_eq!(source.submitted(), target.is_none());
         }
     }
 
@@ -2004,9 +2782,9 @@ mod tests {
         frame(&mut launcher, &game, 900., &mut q, vec![key(Key::Enter)]);
         assert!(launcher.source.as_ref().unwrap().project_mods());
         launcher.source = None;
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = web_time::Instant::now() + std::time::Duration::from_secs(5);
         while launcher.updates.reasons("a").is_empty() {
-            assert!(std::time::Instant::now() < deadline);
+            assert!(web_time::Instant::now() < deadline);
             frame(&mut launcher, &game, 900., &mut q, vec![]);
             std::thread::yield_now();
         }
@@ -2053,5 +2831,19 @@ mod tests {
             };
             assert!(frame(&mut l, &Two, 700.0, &mut Recorder::default(), vec![]) > 0);
         }
+    }
+
+    #[test]
+    fn a_new_build_uses_the_launchers_services() {
+        use std::sync::Arc;
+        let files = crate::platform::MemFiles::default();
+        let mut l = Launcher::default();
+        l.set_services(crate::platform::Services {
+            files: Arc::new(files),
+            picker: Arc::new(crate::platform::NoPicker),
+            ..Default::default()
+        });
+        let source = l.new_source();
+        assert!(source.uses_files_of(&l.services));
     }
 }

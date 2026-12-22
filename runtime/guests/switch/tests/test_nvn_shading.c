@@ -95,3 +95,79 @@ TEST(nvn_a_program_bound_again_after_its_code_changed_is_staged_by_the_new_bytes
     CHECK_EQ(st.code[0], b);
     call(c, nvnh_nvnProgramFinalize, prog, 0, 0);
 }
+
+TEST(nvn_mesh_masked_binds_use_the_current_pipeline)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000) + 0x10000;
+    uint64_t data = heap + 0x800, task = heap + 0x1000, mesh = heap + 0x2000, frag = heap + 0x3000;
+    uint64_t tc = heap + 0x4000, mc = heap + 0x5000;
+    uint8_t *m = t_mem();
+    memset(m + heap, 0, 0x6000);
+    sph_program(m, task, 1);
+    sph_program(m, mesh, 3);
+    sph_program(m, frag, 5);
+    rl_st32(m, tc, 0x98761234);
+    rl_st32(m, mc, 0x98761234);
+    m[tc + 0x56] = NVN_STAGE_TASK;
+    m[tc + 0x58] = 16;
+    m[mc + 0x56] = NVN_STAGE_MESH;
+    m[mc + 0x58] = 32;
+    m[mc + 0x5f] = 3;
+    m[mc + 0x60] = 96;
+    m[mc + 0x62] = 32;
+    char first[65], second[65], alone[65];
+    nvn_mesh_signature(alone, NULL, m + mc, m + mesh, NULL);
+    nvn_mesh_signature(first, m + tc, m + mc, m + mesh, NULL);
+    uint64_t handles[] = { heap, heap + 0x100, heap + 0x200, heap + 0x300 };
+    uint64_t codes[] = { task, mesh, frag, mesh };
+    uint64_t controls[] = { tc, mc, 0, mc };
+    for (unsigned i = 0; i < 4; i++) {
+        if (i == 3) {
+            m[mc + 0x60] = 48;
+            nvn_mesh_signature(second, m + tc, m + mc, m + mesh, NULL);
+        }
+        rl_st64(m, data, codes[i]);
+        rl_st64(m, data + 8, controls[i]);
+        CHECK_EQ(call(c, nvnh_nvnProgramInitialize, handles[i], 0, 0), RET);
+        CHECK_EQ(call(c, nvnh_nvnProgramSetShaders, handles[i], 1, data), RET);
+        CHECK_EQ(c->x[0], 1u);
+    }
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    replay r = { .st = &st, .mem = m, .c = c };
+    nvn_cmd bind = { .op = NVN_CMD_BIND_PROGRAM, .x = { 0, handles[0], 1u << NVN_STAGE_TASK } };
+    CHECK_EQ(nvn_draw_cmd(&r, &bind), RL_OK);
+    CHECK_EQ(st.code[NVN_STAGE_TASK], task);
+    CHECK_EQ(st.consts[NVN_STAGE_TASK].signature[0], 0);
+    bind.x[1] = handles[2];
+    bind.x[2] = 1u << 1;
+    CHECK_EQ(nvn_draw_cmd(&r, &bind), RL_OK);
+    bind.x[1] = handles[1];
+    bind.x[2] = 1u << NVN_STAGE_MESH;
+    CHECK_EQ(nvn_draw_cmd(&r, &bind), RL_OK);
+    CHECK_EQ(st.code[NVN_STAGE_MESH], mesh);
+    CHECK_EQ(strcmp(st.consts[NVN_STAGE_TASK].signature, first), 0);
+    CHECK_EQ(strcmp(st.consts[NVN_STAGE_MESH].signature, first), 0);
+    CHECK_EQ(strcmp(st.consts[1].signature, first), 0);
+    memset(m + tc, 0, 0x100);
+    memset(m + mc, 0, 0x100);
+    bind.x[1] = handles[3];
+    CHECK_EQ(nvn_draw_cmd(&r, &bind), RL_OK);
+    CHECK_EQ(strcmp(st.consts[NVN_STAGE_TASK].signature, second), 0);
+    CHECK_EQ(strcmp(st.consts[NVN_STAGE_MESH].signature, second), 0);
+    CHECK_EQ(strcmp(st.consts[1].signature, second), 0);
+    bind.x[1] = 0;
+    bind.x[2] = 1u << NVN_STAGE_TASK;
+    CHECK_EQ(nvn_draw_cmd(&r, &bind), RL_OK);
+    bind.x[1] = handles[1];
+    bind.x[2] = 1u << NVN_STAGE_MESH;
+    CHECK_EQ(nvn_draw_cmd(&r, &bind), RL_OK);
+    CHECK_EQ(strcmp(st.consts[NVN_STAGE_MESH].signature, alone), 0);
+    CHECK_EQ(strcmp(st.consts[1].signature, alone), 0);
+    bind.x[1] = 0;
+    CHECK_EQ(nvn_draw_cmd(&r, &bind), RL_OK);
+    CHECK_EQ(st.consts[1].signature[0], 0);
+    for (unsigned i = 0; i < 4; i++)
+        call(c, nvnh_nvnProgramFinalize, handles[i], 0, 0);
+}

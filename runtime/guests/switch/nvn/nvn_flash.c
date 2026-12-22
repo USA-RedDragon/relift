@@ -178,9 +178,14 @@ static bool fimg_make(replay *r, fimg *img, uint32_t w, uint32_t h)
         memset(img, 0, sizeof *img);
         return false;
     }
+    if (!nvn_vk_begin_report(r, "flash image initialization")) {
+        VK(vkDestroyImage)(g.dev, img->image, NULL);
+        VK(vkFreeMemory)(g.dev, img->memory, NULL);
+        *img = (fimg){ 0 };
+        return false;
+    }
     img->w = w;
     img->h = h;
-    nvn_vk_begin(r);
     VkImageMemoryBarrier ib = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
                                 .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
                                 .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
@@ -256,8 +261,10 @@ void nvn_flash_thumbs(replay *r, const char *what)
 {
     if (!fl.on || !fl.npending)
         return;
-    if (!nvn_vk_recording() && r)
-        nvn_vk_begin(r);
+    if (!nvn_vk_recording() && !nvn_vk_begin_report(r, "flash thumbnails")) {
+        fl.npending = 0;
+        return;
+    }
     uint32_t slot = (uint32_t)(g.presents % NVN_TRACE_RING);
     if (fl.thumb_frame[slot] != g.presents) {
         fl.thumb_frame[slot] = g.presents;
@@ -329,7 +336,8 @@ void nvn_flash_present_record(replay *r, VkImage src, const uint32_t rect[4], ui
         return;
     if (!fl.sig_buf.buf && !nvn_vk_readback_new(&fl.sig_buf, (uint64_t)RL_JUMP_SIG * 4))
         return;
-    nvn_vk_begin(r);
+    if (!nvn_vk_begin_report(r, "flash present"))
+        return;
     nvn_vk_barrier(g.cb);
     VkImageCopy ic = { .srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
                        .srcOffset = { (int32_t)rect[0], (int32_t)rect[1], 0 },
@@ -362,7 +370,10 @@ static bool save_png(replay *r, const fimg *img, uint32_t rows, const char *path
     uint64_t bytes = (uint64_t)img->w * rows * 4;
     if (!nvn_vk_readback_new(&s, bytes))
         return false;
-    nvn_vk_begin(r);
+    if (!nvn_vk_begin_report(r, "flash PNG readback")) {
+        nvn_vk_staging_free(&s);
+        return false;
+    }
     nvn_vk_barrier(g.cb);
     VkBufferImageCopy bic = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .imageExtent = { img->w, rows, 1 } };
     VK(vkCmdCopyImageToBuffer)(g.cb, img->image, VK_IMAGE_LAYOUT_GENERAL, s.buf, 1, &bic);
@@ -373,6 +384,16 @@ static bool save_png(replay *r, const fimg *img, uint32_t rows, const char *path
     nvn_vk_staging_free(&s);
     return ok;
 }
+
+#ifdef RL_NVN_BEGIN_TEST
+#include "nvn_begin_check.h"
+
+void nvn_flash_test_save_png(replay *r)
+{
+    const fimg img = { .image = (VkImage)(uintptr_t)1, .w = 16, .h = 16 };
+    (void)save_png(r, &img, 16, "flash-probe.png");
+}
+#endif
 
 /** @brief Writes the thumbnail records of frame (one JSON line each) to path. */
 static bool save_thumbs(uint64_t frame, const char *path)

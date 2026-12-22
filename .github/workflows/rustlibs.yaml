@@ -1,0 +1,37 @@
+name: Linux x86-64 Rust link inputs
+
+on:
+  push:
+    tags: ["cli-v*"]
+  workflow_call:
+    inputs:
+      components:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  archives:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        component: ${{ fromJSON(inputs.components || '["xlate","flipper","rtcode-arm64","rtcode-x86"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - name: Build and verify the static library
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: bash scripts/ci/build-rustlib.sh "$COMPONENT" "$RUNNER_TEMP/rustlib"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rustlib-${{ matrix.component }}-linux-x64
+          path: ${{ runner.temp }}/rustlib/*
+          if-no-files-found: error
+          retention-days: 1

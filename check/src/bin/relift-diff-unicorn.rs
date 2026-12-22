@@ -213,6 +213,9 @@ impl UnicornEngine {
 }
 
 impl Engine for UnicornEngine {
+    fn ignored_registers(&self) -> &[&str] {
+        &["nzcv", "tpidr_el0", "tpidrro_el0"]
+    }
     fn run(&mut self, state: &State, pager: &mut Pager<'_>, limit: u64) -> Outcome {
         match UnicornEngine::run_in(state, pager, limit) {
             Ok(outcome) => outcome,

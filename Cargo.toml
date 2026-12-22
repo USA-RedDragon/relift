@@ -1,10 +1,10 @@
 [workspace]
 resolver = "2"
-members = ["core/*", "cpus/*", "gpus/*", "cpus/arm64/gen", "cpus/arm32/analyze", "cpus/arm32/gen", "cpus/mips/gen", "cpus/spu/gen", "cpus/rsp/gen", "cpus/sm83/gen", "cpus/z80/gen", "cpus/x86/gen", "cpus/x86/rt", "cpus/x86/templates/*", "guests/*/*", "override/*", "relift", "testguest", "cpus/ppc/gen"]
-exclude = ["check", "guests/gb/devices", "cpus/rtcode", "gpus/flipperc", "gpus/r700c", "gpus/xlate"]
+members = ["core/*", "cpus/*", "gpus/*", "cpus/arm64/gen", "cpus/arm32/analyze", "cpus/arm32/gen", "cpus/mips/gen", "cpus/spu/gen", "cpus/rsp/gen", "cpus/sm83/gen", "cpus/z80/gen", "cpus/x86/gen", "cpus/x86/rt", "cpus/x86/templates/*", "guests/*/*", "override/*", "relift", "relift/defaults", "relift/keyguard", "testguest", "cpus/ppc/gen"]
+exclude = ["check", "guests/gb/devices", "cpus/rtcode", "gpus/flipperc", "gpus/r700c", "gpus/screenfx", "gpus/xlate"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.0.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/USA-RedDragon/relift"
@@ -17,6 +17,7 @@ unsafe_code = "forbid"
 relift-analyze = { path = "core/analyze" }
 relift-build = { path = "core/build" }
 relift-cache = { path = "core/cache" }
+relift-cli-defaults = { path = "relift/defaults" }
 relift-cpu-arm64 = { path = "cpus/arm64" }
 relift-cpu-arm32 = { path = "cpus/arm32" }
 relift-cpu-arm32-analyze = { path = "cpus/arm32/analyze" }
@@ -54,10 +55,13 @@ relift-nds = { path = "guests/nds/guest" }
 relift-nds-analyze = { path = "guests/nds/analyze" }
 relift-nds-formats = { path = "guests/nds/formats" }
 relift-sms = { path = "guests/sms/guest" }
+relift-sms-analyze = { path = "guests/sms/analyze" }
 relift-sms-formats = { path = "guests/sms/formats" }
 relift-emit = { path = "core/emit" }
+relift-emit-check = { path = "core/emit-check" }
 relift-guest = { path = "core/guest" }
 relift-info = { path = "core/info" }
+relift-http = { path = "core/http" }
 relift-input = { path = "core/input" }
 relift-liftcache = { path = "core/liftcache" }
 relift-ir = { path = "core/ir" }
@@ -91,7 +95,9 @@ clap = { version = "=4.6.10", features = ["derive"] }
 configulator-rs = "=0.5.3"
 cpp_demangle = "=0.6.0"
 encoding_rs = "=0.8.44"
+bzip2 = { version = "=0.6.1", default-features = false, features = ["bzip2-sys", "static"] }
 lzma-rs = { version = "=0.3.0", default-features = false }
+lzma-rust2 = { version = "=0.16.5", default-features = false, features = ["std", "xz"] }
 lz4_flex = { version = "=0.14.2", default-features = false, features = ["safe-decode", "safe-encode", "std"] }
 jpeg-decoder = { version = "=0.3.2", default-features = false }
 image-webp = "=0.2.5"
@@ -102,22 +108,29 @@ roxmltree = "=0.21.3"
 serde = { version = "=1.0.230", features = ["derive"] }
 # The in-process code generator of relift-rtjit (Jacob 2026-12-05: shipped
 # for the JIT tier, never on iOS); the versions wasmtime already locks.
-cranelift-codegen = { version = "=0.138.2", default-features = false, features = ["std", "unwind", "host-arch"] }
-cranelift-frontend = { version = "=0.138.2", default-features = false, features = ["std"] }
+cranelift-codegen = { version = "=0.138.1", default-features = false, features = ["std", "unwind", "host-arch"] }
+cranelift-frontend = { version = "=0.138.1", default-features = false, features = ["std"] }
 serde_json = "=1.0.157"
 uds_windows = "=1.2.1"
 cms = "=0.2.3"
-der = { version = "=0.8.3", features = ["derive", "std", "pem"] }
+der = { version = "=0.7.10", features = ["derive", "std", "pem"] }
 rsa = { version = "=0.10.0", default-features = false, features = ["std", "encoding", "pkcs1v15"] }
-x509-cert = "=0.3.2"
+x509-cert = "=0.2.5"
 sha1 = "=0.11.0"
 sha2 = "=0.11.3"
+flate2 = { version = "=1.1.11", default-features = false, features = ["zlib-rs"] }
+tar = { version = "=0.4.46", default-features = false }
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "=0.8.5"
+ureq = { version = "=3.5.0", default-features = false, features = ["rustls-no-provider"] }
+tempfile = "=3.27.0"
+zip = { version = "=9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 skera = { version = "=0.10.0", default-features = false }
 skrifa = "=0.50.0"
 target-lexicon = "=0.13.6"
 toml = "=1.2.3"
 wasm-encoder = { version = "=0.264.0", default-features = false }
-wasmparser = { version = "=0.264.0", default-features = false, features = ["std", "validate", "features", "simd"] }
+wasmparser = { version = "=0.261.0", default-features = false, features = ["std", "validate", "features", "simd"] }
 wasmtime = { version = "=50.0.5", default-features = false, features = ["cranelift", "runtime", "std"] }
 write-fonts = "=0.56.0"
 zstd = { version = "=0.14.5", default-features = false }
@@ -133,6 +146,9 @@ opt-level = 2
 
 # The crates that analyze and lift a game run on every `relift build`; at
 # opt-level 0 the analysis of one small Game Boy ROM took 106 s against 4 s.
+[profile.dev.package.relift-analyze]
+opt-level = 2
+
 [profile.dev.package.relift-gb-analyze]
 opt-level = 3
 

@@ -20,7 +20,7 @@ static const rl_setting_def g_defs[] = {
         .env = "RELIFT_VK_KEEP_ATTACHMENTS",
         .choices = g_keep,
         .nchoices = 3,
-        .audience = RL_AUDIENCE_ADVANCED,
+        .audience = RL_AUDIENCE_DEBUG,
         .choice_labels = g_keep_labels,
     },
     {
@@ -32,7 +32,7 @@ static const rl_setting_def g_defs[] = {
         .env = "RELIFT_VK_DECODE_BC",
         .choices = g_keep,
         .nchoices = 3,
-        .audience = RL_AUDIENCE_ADVANCED,
+        .audience = RL_AUDIENCE_DEBUG,
         .choice_labels = g_keep_labels,
     },
 };

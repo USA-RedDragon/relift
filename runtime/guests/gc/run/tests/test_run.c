@@ -9,6 +9,7 @@
 #include "gxvk.h"
 #include "ppc.h"
 #include "runner.h"
+#include "stop_report.h"
 #include <unistd.h>
 #include "vkdev.h"
 
@@ -318,6 +319,15 @@ TEST(gc_lifted_access_and_bus_aliases_observe_unwritten_copy_bytes)
         for (unsigned i = 0; i < 32; ++i)
             CHECK_EQ(dst[i], path == 3 && (i == 15 || i == 16) ? 0x55 : 0xa0 + i);
     }
+    memset(dst, 0, 32);
+    CHECK(rl_wstamp_defer(w, addr, 32, put_copy, dst));
+    CHECK_EQ(rl_gc_psq_read(vm.base, addr + 13), UINT64_C(0xbdb5d5f600000000));
+    memset(dst, 0, 32);
+    CHECK(rl_wstamp_defer(w, addr, 32, put_copy, dst));
+    rl_gc_psq_write(vm.base, addr + 13, UINT64_C(0x3ff0000000000000));
+    CHECK_EQ(dst[12], 0xac);
+    CHECK_EQ(rl_gc_psq_read(vm.base, addr + 13), UINT64_C(0x3ff0000000000000));
+    CHECK_EQ(dst[17], 0xb1);
     /* A card DMA large enough for stdio to pass the caller's memory to
      * the kernel directly must not return EFAULT on protected MEM1. */
     char dir[PATH_MAX], path[PATH_MAX + 32];
@@ -1200,6 +1210,18 @@ TEST(gc_run_a_level_irq_reentered_after_rfi_does_not_grow_the_host_stack)
     rl_gc_run_clock(NULL);
     rl_sched_destroy(s);
     rl_gc_destroy(m);
+}
+
+static void bad_supervisor(void)
+{
+    rl_gc_run_attach(rl_gc_create());
+    rl_ctx c = {0};
+    rl_ppc_sup(&c, g_space, 999, 0, 1);
+}
+
+TEST(gc_run_stop_report)
+{
+    check_stop_report(bad_supervisor, "gc", "unknown supervisor operation 999");
 }
 
 TEST(gc_run_the_decrementer_and_time_base_count_at_the_bus_clock_over_four)

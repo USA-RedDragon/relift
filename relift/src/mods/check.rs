@@ -7,13 +7,16 @@
 //! `relift_setting_*` read names a declared setting of the type read and
 //! every declared setting is read, hooks and `RL_ADDR` name pinned modules,
 //! patches name pinned build ids, and the site lock (`mods.lock`) lists
-//! exactly the hook and patch sites the mods have.
+//! exactly the hook and patch sites the mods have. GB and DS projects have
+//! no Switch pins or lock. DS instructions need halfword alignment; GB
+//! instructions can start at any ROM byte. Placement requires a build.
 //!
 //! `verify` needs the player's own dump: it imports it (refused when it is
 //! not the pinned game), checks each site's fingerprint in the lock against
 //! the dump's bytes, and builds the project, which checks every hook lands on
 //! an instruction of a function the analysis found. `--update` writes the
-//! fingerprints instead of checking them.
+//! fingerprints instead of checking them. GB verifies the cartridge and
+//! hook offsets instead of Switch site fingerprints.
 //!
 //! A fingerprint is the SHA-256 of the module's bytes from
 //! [`WINDOW`] bytes before a site to [`WINDOW`] bytes after it (clipped to
@@ -79,6 +82,12 @@ pub struct Project {
     pub declared: Vec<String>,
     /// The bundled mods.
     pub bundled: Vec<Bundled>,
+}
+
+impl Project {
+    fn cartridge_hooks(&self) -> bool {
+        matches!(self.guest.as_str(), "gb" | "nds")
+    }
 }
 
 /// One place a mod changes: a hook, or a patch's written range.
@@ -293,7 +302,11 @@ pub fn load(dir: &Path) -> Result<Project, BoxError> {
         .unwrap_or_default();
     let modules = pinned(&game)?;
     let declared = game_settings::read(&manifest)?;
-    let bundled = bundled::read(&game, dir, title_id)?;
+    let bundled = match guest.as_str() {
+        "gb" => super::guest::GuestMods::read(&game, dir, super::cpus::SM83, &["rom"])?.bundled,
+        "nds" => bundled::read_for(&game, dir, title_id, &super::cpus::ARM32)?,
+        _ => bundled::read(&game, dir, title_id)?,
+    };
     let mut settings = declared.clone();
     settings.extend(super::info_section(&[], &bundled).1);
     Ok(Project {
@@ -320,7 +333,7 @@ pub fn list(json: bool) -> Result<(), BoxError> {
                 serde_json::json!({
                     "name": m.name, "label": m.label, "description": m.description,
                     "key": m.key(), "hash": m.hash, "after": m.after, "exclusive": m.exclusive,
-                    "hidden": m.hidden,
+                    "requires": m.requires, "hidden": m.hidden,
                 })
             })
             .collect();
@@ -418,6 +431,14 @@ pub fn sites(p: &Project) -> Result<Vec<Site>, String> {
     Ok(out)
 }
 
+fn nds_module(name: &str) -> bool {
+    matches!(name, "arm9" | "arm7")
+        || name
+            .strip_prefix("ov")
+            .or_else(|| name.strip_prefix("arm7_ov"))
+            .is_some_and(|id| id.parse::<u32>().is_ok_and(|n| n.to_string() == id))
+}
+
 /// The checks that need no game data, each problem as one message.
 ///
 /// `lock` is the lock's text (`None` when there is none); with `compile`,
@@ -429,17 +450,23 @@ pub fn offline(
     compile: Option<(&[String], &Path)>,
 ) -> Vec<String> {
     let mut errors = Vec::new();
-    if p.guest != "switch" && p.bundled.iter().any(|b| b.source.is_some()) {
+    let nds = p.guest == "nds";
+    if !p.cartridge_hooks() && p.guest != "switch" && p.bundled.iter().any(|b| b.source.is_some()) {
         errors.push(format!(
             "relift.toml: mod sources hook A64 code, which the {} guest does not have",
             p.guest
         ));
     }
     let names: Vec<&str> = p.modules.iter().map(|m| m.name.as_str()).collect();
-    let relift = game_settings::switch_section(Vec::new()).runtime;
+    let relift = crate::guest_settings::settings_for(&p.guest).unwrap_or_default();
     let mut read: BTreeSet<String> = BTreeSet::new();
     for b in &p.bundled {
-        if !b.patches.is_empty()
+        if p.cartridge_hooks() && !b.patches.is_empty() {
+            errors.push(format!(
+                "mods.bundled {}: a bundled patch is for Switch games",
+                b.name
+            ));
+        } else if !b.patches.is_empty()
             && !b.patches.iter().any(|patch| {
                 p.modules
                     .iter()
@@ -458,10 +485,30 @@ pub fn offline(
                     .join(", ")
             ));
         }
-        let Some(s) = &b.source else { continue };
-        for h in &s.scanned.hooks {
-            if !names.contains(&h.module.as_str()) {
-                errors.push(format!(
+        for s in b.units() {
+            for h in &s.scanned.hooks {
+                // GuestMods::read already validated the GB module and its RL_ADDR uses.
+                if p.guest == "gb" {
+                    continue;
+                }
+                if nds {
+                    if !nds_module(&h.module) {
+                        errors.push(format!(
+                            "mods.bundled {}: {}:{}: {} names module {}, not a Nintendo DS module",
+                            b.name,
+                            s.file,
+                            h.line,
+                            h.kind.macro_name(),
+                            h.module
+                        ));
+                    }
+                    if h.offset % 2 != 0 {
+                        errors.push(format!("mods.bundled {}: {}:{}: {} at {}+{:#x} is not aligned to an ARM or Thumb instruction", b.name, s.file, h.line, h.kind.macro_name(), h.module, h.offset));
+                    }
+                    continue;
+                }
+                if !names.contains(&h.module.as_str()) {
+                    errors.push(format!(
                     "mods.bundled {}: {}:{}: {} names module {}, which relift.toml does not pin (it pins {})",
                     b.name,
                     s.file,
@@ -470,38 +517,43 @@ pub fn offline(
                     h.module,
                     names.join(", ")
                 ));
+                }
+                if h.offset % 4 != 0 {
+                    errors.push(format!(
+                        "mods.bundled {}: {}:{}: {} at {}+{:#x} is not on a 4-byte A64 instruction",
+                        b.name,
+                        s.file,
+                        h.line,
+                        h.kind.macro_name(),
+                        h.module,
+                        h.offset
+                    ));
+                }
             }
-            if h.offset % 4 != 0 {
-                errors.push(format!(
-                    "mods.bundled {}: {}:{}: {} at {}+{:#x} is not on a 4-byte A64 instruction",
-                    b.name,
-                    s.file,
-                    h.line,
-                    h.kind.macro_name(),
-                    h.module,
-                    h.offset
-                ));
-            }
-        }
-        for a in &s.scanned.addrs {
-            if !names.contains(&a.module.as_str()) {
-                errors.push(format!(
+            for a in &s.scanned.addrs {
+                if nds {
+                    if !nds_module(&a.module) {
+                        errors.push(format!("mods.bundled {}: {}:{}: RL_ADDR names module {}, not a Nintendo DS module", b.name, s.file, a.line, a.module));
+                    }
+                } else if p.guest != "gb" && !names.contains(&a.module.as_str()) {
+                    errors.push(format!(
                     "mods.bundled {}: {}:{}: RL_ADDR names module {}, which relift.toml does not pin",
                     b.name, s.file, a.line, a.module
                 ));
+                }
             }
+            errors.extend(
+                game_settings::check_source_with(&s.file, &s.text, &p.settings, &relift)
+                    .into_iter()
+                    .map(|e| format!("mods.bundled {}: {e}", b.name)),
+            );
+            read.extend(
+                game_settings::reads_in(&s.text)
+                    .into_iter()
+                    .filter_map(|r| r.key),
+            );
+            read.extend(owned_by_name(&p.settings, &b.name, &s.text));
         }
-        errors.extend(
-            game_settings::check_source_with(&s.file, &s.text, &p.settings, &relift)
-                .into_iter()
-                .map(|e| format!("mods.bundled {}: {e}", b.name)),
-        );
-        read.extend(
-            game_settings::reads_in(&s.text)
-                .into_iter()
-                .filter_map(|r| r.key),
-        );
-        read.extend(owned_by_name(&p.settings, &b.name, &s.text));
     }
     let overrides = dir.join("overrides");
     if let Err(e) = game_settings::check_dir(&overrides, &p.settings) {
@@ -526,19 +578,21 @@ pub fn offline(
             ));
         }
     }
-    match sites(p) {
-        Err(e) => errors.push(e),
-        Ok(sites) => errors.extend(check_lock(p, &sites, lock)),
+    if !p.cartridge_hooks() {
+        match sites(p) {
+            Err(e) => errors.push(e),
+            Ok(sites) => errors.extend(check_lock(p, &sites, lock)),
+        }
     }
     if let Some((cc, runtime)) = compile {
         for (k, b) in p.bundled.iter().enumerate() {
-            if let Some(s) = &b.source
-                && let Err(e) = compile_source(cc, runtime, k, &p.modules, s)
-            {
-                errors.push(format!(
-                    "mods.bundled {}: {} does not compile:\n{e}",
-                    b.name, s.file
-                ));
+            for s in b.units() {
+                if let Err(e) = compile_source(cc, runtime, k, p, s) {
+                    errors.push(format!(
+                        "mods.bundled {}: {} does not compile:\n{e}",
+                        b.name, s.file
+                    ));
+                }
             }
         }
     }
@@ -612,30 +666,52 @@ fn compile_source(
     cc: &[String],
     runtime: &Path,
     index: usize,
-    modules: &[Pinned],
+    p: &Project,
     s: &bundled::ModSource,
 ) -> Result<(), String> {
-    let bases: Vec<(String, u64)> = modules
-        .iter()
-        .enumerate()
-        .map(|(k, m)| (m.name.clone(), 0x80_0000_0000 + ((k as u64) << 32)))
-        .collect();
-    let shown = std::path::absolute(&s.path).unwrap_or_else(|_| s.path.clone());
-    let unit = hooks::unit_c(
-        index,
-        "relift/arm64/mod.h",
-        relift_switch::WRITE_MARKS,
-        &bases,
-        &shown.display().to_string(),
-        &s.scanned.c,
-    );
+    let nds = p.guest == "nds";
+    let (cpu, marks, includes) = match p.guest.as_str() {
+        "gb" => (super::cpus::SM83, false, crate::gb::GB_LAYERS.lifted_inc),
+        "nds" => (
+            super::cpus::ARM32,
+            false,
+            &[
+                "core/include",
+                "cpus/arm32/include",
+                "guests/nds/run/include",
+            ][..],
+        ),
+        "switch" => (
+            super::cpus::A64,
+            relift_switch::WRITE_MARKS,
+            crate::switch::build::SWITCH_LAYERS.lifted_inc,
+        ),
+        other => return Err(format!("unsupported hook guest {other}")),
+    };
+    let bases: Vec<(String, u64)> = if p.guest == "gb" {
+        vec![("rom".into(), 0)]
+    } else if nds {
+        s.scanned
+            .addrs
+            .iter()
+            .map(|a| (a.module.clone(), 0x0200_0000))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    } else {
+        p.modules
+            .iter()
+            .enumerate()
+            .map(|(k, m)| (m.name.clone(), 0x80_0000_0000 + ((k as u64) << 32)))
+            .collect()
+    };
+    let unit = hooks::unit_c(index, cpu.header, marks, &bases, &s.file, &s.scanned.c);
     let (prog, pre) = cc.split_first().ok_or("no C compiler")?;
     let mut cmd = relift_proc::command(prog);
     cmd.args(pre)
         .args(["-std=c11", "-O2", "-ffp-contract=off", "-Wall", "-Werror"])
         .args(
-            crate::switch::build::SWITCH_LAYERS
-                .lifted_inc
+            includes
                 .iter()
                 .map(|i| format!("-I{}", runtime.join(i).display())),
         )
@@ -643,7 +719,11 @@ fn compile_source(
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
-    if cfg!(target_arch = "x86_64") {
+    if p.cartridge_hooks() {
+        // Match the runtime flags in layers.rs. The generated CPU header includes
+        // libc before a helper's own feature-test macros can take effect.
+        cmd.args(["-D_GNU_SOURCE", "-D_DARWIN_C_SOURCE"]);
+    } else if cfg!(target_arch = "x86_64") {
         cmd.arg("-mcx16");
     }
     let mut child = cmd.spawn().map_err(|e| format!("{prog}: {e}"))?;
@@ -660,7 +740,10 @@ fn compile_source(
     }
 }
 
-fn read_lock(dir: &Path) -> Result<Option<String>, BoxError> {
+fn read_lock(dir: &Path, p: &Project) -> Result<Option<String>, BoxError> {
+    if p.cartridge_hooks() {
+        return Ok(None);
+    }
     match std::fs::read_to_string(dir.join(LOCK)) {
         Ok(t) => Ok(Some(t)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -688,13 +771,13 @@ fn fail(ui: &mut Ui, errors: &[String]) -> BoxError {
 pub fn run_check(settings: &Settings, no_compile: bool, ui: &mut Ui) -> Result<(), BoxError> {
     let dir = Path::new(".");
     let p = load(dir)?;
-    let lock = read_lock(dir)?;
+    let lock = read_lock(dir, &p)?;
     let cc = if no_compile {
         None
     } else {
         Some(crate::build::c_compiler(&settings.toolchain)?)
     };
-    let runtime: PathBuf = crate::build::runtime_dir(settings);
+    let runtime: PathBuf = crate::build::runtime_dir(settings)?;
     let errors = offline(
         dir,
         &p,
@@ -705,8 +788,19 @@ pub fn run_check(settings: &Settings, no_compile: bool, ui: &mut Ui) -> Result<(
         return Err(fail(ui, &errors));
     }
     let sources = p.bundled.iter().filter(|b| b.source.is_some()).count();
+    let sites = if p.cartridge_hooks() {
+        let count: usize = p
+            .bundled
+            .iter()
+            .flat_map(Bundled::units)
+            .map(|s| s.scanned.hooks.len())
+            .sum();
+        format!("{count} hooks")
+    } else {
+        format!("{} sites in {LOCK}", sites(&p).map_or(0, |s| s.len()))
+    };
     ui.summary(&Line::new().paint(Paint::Green, "checked").text(format!(
-        " {} mods ({sources} with C{}), {} settings, {} sites in {LOCK}",
+        " {} mods ({sources} with C{}), {} settings, {sites}",
         p.bundled.len(),
         if no_compile {
             ", not compiled"
@@ -714,7 +808,6 @@ pub fn run_check(settings: &Settings, no_compile: bool, ui: &mut Ui) -> Result<(
             ", each compiled"
         },
         p.declared.len(),
-        sites(&p).map_or(0, |s| s.len()),
     )));
     Ok(())
 }
@@ -788,9 +881,19 @@ pub fn run_verify(
 ) -> Result<(), BoxError> {
     let dir = Path::new(".");
     let p = load(dir)?;
-    let lock_text = read_lock(dir)?;
+    if p.guest == "gb" {
+        if update {
+            return Err("--update writes Switch site fingerprints, not GB cartridge pins".into());
+        }
+        if game.is_some() {
+            return Err(
+                "use --original game.rom <file> for a GB cartridge instead of --game".into(),
+            );
+        }
+    }
+    let lock_text = read_lock(dir, &p)?;
     let cc = crate::build::c_compiler(&settings.toolchain)?;
-    let runtime = crate::build::runtime_dir(settings);
+    let runtime = crate::build::runtime_dir(settings)?;
     let errors: Vec<String> = offline(
         dir,
         &p,
@@ -803,6 +906,35 @@ pub fn run_verify(
     if !errors.is_empty() {
         return Err(fail(ui, &errors));
     }
+    if p.guest == "gb" {
+        let len = crate::gb::mod_rom_len(settings)?;
+        for b in &p.bundled {
+            for s in b.units() {
+                for h in &s.scanned.hooks {
+                    if h.offset >= len {
+                        return Err(format!(
+                            "mods.bundled {}: {}:{}: hook at rom+{:#x} is outside the cartridge",
+                            b.name, s.file, h.line, h.offset
+                        )
+                        .into());
+                    }
+                }
+            }
+        }
+        if !no_build {
+            crate::build::run_build(settings, &[], &[], false, ui)?;
+        }
+        ui.summary(&Line::new().paint(Paint::Green, "verified").text(format!(
+            " {} mods against the GB cartridge{}",
+            p.bundled.len(),
+            if no_build {
+                "; not built (--no-build)"
+            } else {
+                ""
+            }
+        )));
+        return Ok(());
+    }
     if p.guest != "switch" {
         return Err(format!(
             "fingerprints are for Switch projects; this is a {} project",
@@ -811,7 +943,18 @@ pub fn run_verify(
         .into());
     }
     if let Some(dump) = game {
-        crate::import::run(settings, dump, None, None, None, (None, &[]), ui)?;
+        crate::import::run(
+            settings,
+            crate::import::Source {
+                path: dump,
+                guest: None,
+            },
+            None,
+            None,
+            None,
+            (None, &[]),
+            ui,
+        )?;
     }
     let import = crate::build::import_dir(settings)?;
     let (loaded, _) = crate::build::load_slots(&import)?;

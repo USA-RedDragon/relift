@@ -13,3 +13,20 @@ pub use relift_cpu_x86_rt::{decode, regs, regs64};
 
 pub use frontend::X86;
 pub use frontend64::{Abi, X64};
+
+use relift_guest::IntrinsicSig;
+
+/// `base` followed by every floating-point intrinsic (`lift::fp::FNS`),
+/// each taking its operands and then the control register: the list a
+/// frontend gives, so code written at run time can call them as lifted code
+/// does.
+fn with_fp(base: &[IntrinsicSig]) -> Vec<IntrinsicSig> {
+    base.iter()
+        .copied()
+        .chain(lift::fp::FNS.iter().map(|f| IntrinsicSig {
+            name: f.name,
+            args: f.args + 1,
+            result: true,
+        }))
+        .collect()
+}

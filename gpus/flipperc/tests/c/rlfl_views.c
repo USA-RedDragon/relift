@@ -32,7 +32,7 @@ _Static_assert(sizeof(rlfl_draw_v1) == 512 &&
 
 typedef struct probe {
   uint8_t *ram;
-  unsigned queries, attempts, finishes;
+  unsigned queries, attempts, finishes, reports;
   uint64_t epoch;
   const float *vertices;
   const uint32_t *regs;
@@ -51,6 +51,13 @@ static uint64_t query(void *user, const rlfl_view_key_v1 *key) {
         key->format == 4);
   p->epoch = key->binding_epoch;
   return TOKEN;
+}
+
+static uint32_t landing(void *user, uint32_t *address) {
+  probe *p = user;
+  CHECK(p->attempts == 1 && p->reports++ == 0);
+  *address = TEX;
+  return PIXELS * 2;
 }
 
 static int draw(void *user, const rlfl_draw_v1 *d) {
@@ -109,12 +116,15 @@ int main(int argc, char **argv) {
   {
     rlfl_texture_views_v1 cfg = {RLFL_TEXTURE_VIEWS_V1, sizeof cfg, &p, query,
                                  draw};
+    CHECK(rlfl_set_retry_landing_v1(g, landing) == -1);
     CHECK(rlfl_set_texture_views_v1(g, &cfg) == 0);
+    CHECK(rlfl_set_retry_landing_v1(g, landing) == 0);
   }
   uint8_t stream[32];
   for (size_t n; (n = fread(stream, 1, sizeof stream, f));)
     CHECK(rlfl_write(g, stream, n) == 0);
   CHECK(!ferror(f) && p.queries == 1 && p.attempts == 2 && p.finishes == 1);
+  CHECK(p.reports == 1);
   fclose(f);
   rlfl_free(g);
   free(ram);

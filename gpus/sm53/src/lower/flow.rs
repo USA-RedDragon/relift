@@ -11,9 +11,11 @@
 //! to a `BSSY` on the barrier of its stack depth with the same target, which
 //! tells the SM86 translator where the guest's lanes come together again.
 //!
-//! A pop that more than one push reaches, a push at two stack depths, a
-//! condition code test, and any call, return or indirect jump stop with
-//! their reason. An unguarded `KIL` ends its path, as Ryujinx's decoder and
+//! `CAL`/`JCAL` push the next instruction before branching; `PRET` and
+//! `PLONGJMP` push their target without branching. `RET` and `LONGJMP`
+//! consume their respective tokens. Shared returns use a selector, with
+//! the guard tested before the selector jump. A push at two stack depths
+//! or an unresolved target stops. An unguarded `KIL` ends its path, as Ryujinx's decoder and
 //! the program walk take it; the SM86 `KILL` it lowers to demotes and goes
 //! on, so the pass marks the instruction after it, when nothing else
 //! reaches that, to end the invocation (see [`Flow::kil_exits`]).
@@ -44,19 +46,31 @@ enum Kind {
     Sync,
     Brk,
     Cont,
+    Ret,
+    Longjmp,
 }
 
 /// What the pass found: which instructions run, where each pop goes and
 /// which barrier each push uses.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Flow {
+    /// Private temporary for isolated, initialized LMEMBASE transfers only.
+    pub lmem_token: Option<u8>,
+    /// Any instruction can be entered with a live stack. Do not specialize
+    /// even another table: a jump can bypass its producers.
+    pub dispatch: bool,
     /// Per instruction index: whether control reaches it.
     pub reached: Vec<bool>,
-    /// The target instruction index of each `SYNC`, `BRK` and `CONT`.
+    /// Target of a pop with a single continuation.
     pub pops: BTreeMap<usize, usize>,
-    /// The barrier (stack depth) and target index of each `SSY`, `PBK` and
-    /// `PCNT`.
+    /// Barrier (stack depth) and target index of each push.
     pub pushes: BTreeMap<usize, (u8, usize)>,
+    /// Call site to callee; the corresponding push names the return site.
+    pub calls: BTreeMap<usize, usize>,
+    /// Guarded shared returns branch to an out-of-line selector jump.
+    pub return_jumps: BTreeMap<usize, usize>,
+    /// Absolute address of the first bundle when supplied by the caller.
+    pub base: Option<u32>,
     /// Indices after an unguarded `KIL` that nothing else reaches: each
     /// lowers to an unguarded `EXIT`, so that the demoted invocation ends
     /// where the Maxwell thread did. An index may be one past the code.
@@ -214,7 +228,19 @@ pub fn cc_reads(code: &[u8], reached: &[bool]) -> (u32, bool) {
         if i.guard() == Some((7, true))
             || !matches!(
                 i.op(),
-                Op::Bra | Op::Exit | Op::Kil | Op::Sync | Op::Brk | Op::Cont | Op::Csetp | Op::Cset
+                Op::Bra
+                    | Op::Brx
+                    | Op::Jmp
+                    | Op::Jmx
+                    | Op::Exit
+                    | Op::Kil
+                    | Op::Sync
+                    | Op::Brk
+                    | Op::Cont
+                    | Op::Ret
+                    | Op::Longjmp
+                    | Op::Csetp
+                    | Op::Cset
             )
         {
             continue;
@@ -243,12 +269,6 @@ pub const BANK_WINDOW: usize = 0x200;
 
 /// The cases of the `BRX` at instruction `k`: where it can jump, from the words of the bank window.
 ///
-/// The jump goes to the register plus the address after the `BRX` plus its offset. The register comes from the
-/// bank. When the four instructions before it are the table form (`MOV`/`IADD32I` aside: `IMNMX.U32 R, R, bound`,
-/// `SHL R, R, 2`, `LDC R, c[1][R + offset]`) the cases are the bound + 1 words at `offset` and any of them that is
-/// not an instruction of the code stops. Otherwise (the register was loaded earlier) every word of the window that
-/// is a nonzero valid target is a case, which holds every address the bank can give and no address it cannot.
-///
 /// # Errors
 ///
 /// The reason the cases are not known.
@@ -257,17 +277,35 @@ pub fn brx_cases(
     k: usize,
     bank: &[u8],
 ) -> Result<Vec<usize>, &'static str> {
+    table_cases(insts, k, bank, None)
+}
+
+fn table_cases(
+    insts: &[Option<Inst>],
+    k: usize,
+    bank: &[u8],
+    code_base: Option<u32>,
+) -> Result<Vec<usize>, &'static str> {
     let Some(i) = insts[k].as_ref() else {
         return Err("no Maxwell form matches a reachable word");
     };
     let imm = ((i.get("Imm24").unwrap_or(0) << 40) as i64) >> 40;
-    let base = offset(k) as i64 + 8 + imm;
+    let base = if i.op() == Op::Jmx {
+        i.get("Imm32").unwrap() as i64 - i64::from(code_base.ok_or("JMX needs a guest code base")?)
+    } else {
+        offset(k) as i64 + 8 + imm
+    };
     let word = |w: usize| -> Option<u32> {
         bank.get(4 * w..4 * w + 4)
             .map(|b| u32::from_le_bytes(b.try_into().expect("four")))
     };
     let target = |w: u32| -> Option<usize> {
         let a = i64::from(w) + base;
+        let a = if i.op() == Op::Jmx {
+            i64::from(a as u32)
+        } else {
+            a
+        };
         if a < 0 || a % 8 != 0 {
             return None;
         }
@@ -279,7 +317,10 @@ pub fn brx_cases(
         let get = |d: usize| k.checked_sub(d).and_then(|j| insts[j].as_ref());
         let (ld, shl, mn) = (get(1)?, get(2)?, get(3)?);
         let reg = i.get("SrcA")?;
-        let ok = ld.op() == Op::Ldc
+        let ok = [ld, shl, mn].iter().all(|x| x.guard() == Some((7, false)))
+            && reg != 255
+            && ld.op() == Op::Ldc
+            && ld.get("LsSize") == Some(4)
             && ld.get("Dest") == Some(reg)
             && ld.get("CbufSlot") == Some(1)
             && ld.get("AddressMode") == Some(0)
@@ -291,6 +332,7 @@ pub fn brx_cases(
             && mn.get("Dest") == shl.get("SrcA")
             && mn.get("SrcA") == mn.get("Dest")
             && mn.get("Signed") == Some(0)
+            && mn.get("Imm20").is_some()
             && mn.get("SrcPred") == Some(7)
             && mn.get("SrcPredInv") == Some(0);
         ok.then(|| {
@@ -301,29 +343,13 @@ pub fn brx_cases(
         })
     })();
     let mut cases = Vec::new();
-    match table {
-        Some((off, bound)) => {
-            if off % 4 != 0 || off / 4 + bound + 1 > BANK_WINDOW / 4 {
-                return Err("BRX table outside the constant bank window");
-            }
-            for e in 0..=bound {
-                let w = word(off / 4 + e).ok_or("BRX table outside the constant bank window")?;
-                cases.push(
-                    target(w).ok_or("BRX table entry that is not an instruction of the code")?,
-                );
-            }
-        }
-        None => {
-            for w in 0..BANK_WINDOW / 4 {
-                // A zero word is no address: a bank is mostly zeros and floats, which a jump never reads.
-                if let Some(t) = word(w).filter(|v| *v != 0).and_then(target) {
-                    cases.push(t);
-                }
-            }
-            if cases.is_empty() {
-                return Err("BRX with no target in the constant bank window");
-            }
-        }
+    let (off, bound) = table.ok_or("BRX without a proven constant bank table")?;
+    if off % 4 != 0 || off / 4 + bound + 1 > BANK_WINDOW / 4 {
+        return Err("BRX table outside the constant bank window");
+    }
+    for e in 0..=bound {
+        let w = word(off / 4 + e).ok_or("BRX table outside the constant bank window")?;
+        cases.push(target(w).ok_or("BRX table entry that is not an instruction of the code")?);
     }
     cases.sort_unstable();
     cases.dedup();
@@ -372,19 +398,47 @@ pub fn flow(code: &[u8]) -> Result<Flow, Stop> {
 }
 
 /// The pass over `code` as [`flow`], with the program's constant bank 1 window (see [`BANK_WINDOW`]) when it is
-/// known: a `BRX` goes exactly to the cases the bank gives it, and stops without it.
+/// known. A proven table restricts the cases; otherwise use runtime dispatch.
 ///
 /// # Errors
 ///
-/// As [`flow`], and a `BRX` whose cases the bank does not give.
+/// As [`flow`].
 pub fn flow_with(code: &[u8], bank: Option<&[u8]>) -> Result<Flow, Stop> {
+    flow_at(code, bank, None)
+}
+
+/// Normalize an absolute target to an instruction index in this program.
+pub(super) fn absolute(i: &Inst, base: Option<u32>) -> Result<usize, &'static str> {
+    let base = base.ok_or("absolute target needs a guest code base")?;
+    let at = i
+        .get("Imm32")
+        .ok_or("no absolute immediate")?
+        .checked_sub(u64::from(base))
+        .ok_or("absolute target before the code")?;
+    if at & 7 != 0 {
+        return Err("unaligned absolute target");
+    }
+    Ok(index(if is_sched(at) { at + 8 } else { at }))
+}
+
+pub(super) fn flow_at(code: &[u8], bank: Option<&[u8]>, base: Option<u32>) -> Result<Flow, Stop> {
     let insts: Vec<Option<Inst>> = slots(code).map(|s| Inst::decode(s.word, s.at)).collect();
     let n = insts.len();
+    let dispatch = || {
+        Ok(Flow {
+            base,
+            reached: vec![true; n],
+            dispatch: true,
+            ..Flow::default()
+        })
+    };
     let mut f = Flow {
+        base,
         reached: vec![false; n],
         ..Flow::default()
     };
     let mut kil_ends = Vec::new();
+    let mut producers: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
     let mut seen: HashSet<(usize, Vec<(usize, Kind)>)> = HashSet::new();
     let mut work: Vec<(usize, Vec<(usize, Kind)>)> = vec![(0, Vec::new())];
     let past = |k: usize| Stop {
@@ -393,6 +447,7 @@ pub fn flow_with(code: &[u8], bank: Option<&[u8]>) -> Result<Flow, Stop> {
         src: Src::None,
         reason: "control runs past the code",
     };
+    let mut entries = BTreeSet::new();
     while let Some((k, stack)) = work.pop() {
         if !seen.insert((k, stack.clone())) {
             continue;
@@ -427,12 +482,26 @@ pub fn flow_with(code: &[u8], bank: Option<&[u8]>) -> Result<Flow, Stop> {
             continue;
         }
         match i.op() {
-            Op::Ssy | Op::Pbk | Op::Pcnt => {
+            Op::Ssy | Op::Pbk | Op::Pcnt | Op::Pret | Op::Cal | Op::Jcal | Op::Plongjmp => {
                 if i.get("Ca") == Some(1) {
                     return Err(stop(i, "push of a target in a constant bank"));
                 }
-                let t = branch_target(i.at, i.word)
-                    .ok_or_else(|| stop(i, "push target outside the code"))?;
+                if i.get("Inc") == Some(0) {
+                    return Err(stop(i, "call or pre-return with .NOINC"));
+                }
+                let t = if i.op() == Op::Jcal {
+                    absolute(i, base).map_err(|why| stop(i, why))?
+                } else {
+                    branch_target(i.at, i.word)
+                        .ok_or_else(|| stop(i, "push target outside the code"))?
+                };
+                let t = if matches!(i.op(), Op::Cal | Op::Jcal) {
+                    f.calls.insert(k, t);
+                    next[0].0 = t;
+                    k + 1
+                } else {
+                    t
+                };
                 let depth = stack.len();
                 if depth >= BARRIERS {
                     return Err(stop(i, "control stack deeper than the SM86 barriers"));
@@ -446,36 +515,43 @@ pub fn flow_with(code: &[u8], bank: Option<&[u8]>) -> Result<Flow, Stop> {
                 let kind = match i.op() {
                     Op::Ssy => Kind::Sync,
                     Op::Pbk => Kind::Brk,
+                    Op::Pret | Op::Cal | Op::Jcal => Kind::Ret,
+                    Op::Plongjmp => Kind::Longjmp,
                     _ => Kind::Cont,
                 };
-                next[0].1.push((t, kind));
+                next[0].1.push((k, kind));
             }
-            Op::Sync | Op::Brk | Op::Cont => {
+            Op::Sync | Op::Brk | Op::Cont | Op::Ret | Op::Longjmp => {
                 if !modeled {
                     return Err(stop(i, "pop on a clip state test"));
                 }
                 let want = match i.op() {
                     Op::Sync => Kind::Sync,
                     Op::Brk => Kind::Brk,
+                    Op::Ret => Kind::Ret,
+                    Op::Longjmp => Kind::Longjmp,
                     _ => Kind::Cont,
                 };
                 let mut rest = stack.clone();
-                let t = loop {
+                let producer = loop {
                     match rest.pop() {
-                        Some((t, kind)) if kind == want => break t,
+                        Some((site, kind)) if kind == want => break site,
                         Some(_) => {}
                         None => return Err(stop(i, "pop with no push of its kind")),
                     }
                 };
+                producers.entry(k).or_default().insert(producer);
+                let t = f.pushes[&producer].1;
                 let sources = f.pop_sources.entry(k).or_default();
                 sources.insert((rest.len(), t));
                 f.pop_rest
                     .entry(k)
                     .or_default()
-                    .push((t, rest.iter().map(|e| e.0).collect()));
+                    .push((t, rest.iter().map(|e| f.pushes[&e.0].1).collect()));
                 if let Some(x) = f.pops.insert(k, t)
                     && x != t
                     && guarded
+                    && !matches!(i.op(), Op::Ret | Op::Longjmp)
                 {
                     return Err(stop(
                         i,
@@ -487,20 +563,27 @@ pub fn flow_with(code: &[u8], bank: Option<&[u8]>) -> Result<Flow, Stop> {
                 }
                 next.push((t, rest));
             }
-            Op::Bra => {
+            Op::Bra | Op::Jmp | Op::Jmx if i.op() != Op::Jmx || i.get("SrcA") == Some(255) => {
                 if !modeled {
                     return Err(stop(i, "branch on a clip state test"));
                 }
                 if i.get("Ca") == Some(1) || i.get("Lmt") == Some(1) || i.get("U") == Some(1) {
                     return Err(stop(i, "BRA with .CA, .LMT or .U"));
                 }
-                let t = branch_target(i.at, i.word)
-                    .ok_or_else(|| stop(i, "branch target outside the code"))?;
+                let t = if i.op() == Op::Bra {
+                    branch_target(i.at, i.word)
+                        .ok_or_else(|| stop(i, "branch target outside the code"))?
+                } else {
+                    absolute(i, base).map_err(|why| stop(i, why))?
+                };
                 if !guarded {
                     next.clear();
                 }
                 next.push((t, stack.clone()));
             }
+            Op::Bpt if i.get("Bpt") != Some(5) => next.clear(),
+            Op::Ide | Op::Rtt | Op::Stp => next.clear(),
+            Op::Idp if !guarded => next.clear(),
             Op::Exit if i.get("Ccc") == Some(CC_FCSM_TR) => {}
             Op::Exit => {
                 if !modeled {
@@ -522,34 +605,18 @@ pub fn flow_with(code: &[u8], bank: Option<&[u8]>) -> Result<Flow, Stop> {
                     kil_ends.push(k);
                 }
             }
-            Op::Cal | Op::Ret | Op::Pret | Op::Jcal => {
-                return Err(stop(i, "subroutine call or return"));
-            }
-            Op::Brx => {
-                if guarded || !cc_t || i.get("Ca") == Some(1) || i.get("Lmt") == Some(1) {
-                    return Err(stop(
-                        i,
-                        "indirect jump that is guarded, on a condition code test, .CA or .LMT",
-                    ));
+            Op::Pexit | Op::Getcrsptr | Op::Setcrsptr => return dispatch(),
+            Op::Jmx if base.is_none() => return Err(stop(i, "JMX needs a guest code base")),
+            Op::Brx | Op::Jmx => {
+                if guarded {
+                    return dispatch();
                 }
-                let Some(bank) = bank else {
-                    return Err(stop(
-                        i,
-                        "indirect jump that needs the program's constant bank 1 (not in the program's bytes)",
-                    ));
+                let Some(cases) = bank.and_then(|bytes| table_cases(&insts, k, bytes, base).ok())
+                else {
+                    return dispatch();
                 };
-                let cases = brx_cases(&insts, k, bank).map_err(|why| stop(i, why))?;
                 f.brx.insert(k, cases.clone());
                 next = cases.into_iter().map(|t| (t, stack.clone())).collect();
-            }
-            Op::Jmp | Op::Jmx => {
-                return Err(stop(
-                    i,
-                    "indirect jump (its targets are in a constant bank)",
-                ));
-            }
-            Op::Longjmp | Op::Plongjmp | Op::Pexit | Op::Sam | Op::Ram | Op::Rtt | Op::Bpt => {
-                return Err(stop(i, "control instruction with no counterpart"));
             }
             _ => {}
         }
@@ -557,7 +624,15 @@ pub fn flow_with(code: &[u8], bank: Option<&[u8]>) -> Result<Flow, Stop> {
             if t >= n {
                 return Err(past(t));
             }
+            if t != k + 1 {
+                entries.insert(t);
+            }
             work.push((t, s));
+        }
+    }
+    for &k in f.brx.keys() {
+        if entries.range(k - 2..=k).next().is_some() {
+            return dispatch();
         }
     }
     let sources = std::mem::take(&mut f.pop_sources);
@@ -568,12 +643,12 @@ pub fn flow_with(code: &[u8], bank: Option<&[u8]>) -> Result<Flow, Stop> {
             multi.insert(k, targets);
         }
     }
-    // Pops that share a target share a selector register (a push writes one): group them.
     let mut group: BTreeMap<usize, usize> = BTreeMap::new();
     let mut slots: Vec<BTreeSet<usize>> = Vec::new();
-    for (k, targets) in &multi {
+    for k in multi.keys() {
+        let sites = &producers[k];
         let hit: Vec<usize> = (0..slots.len())
-            .filter(|g| !slots[*g].is_disjoint(targets))
+            .filter(|g| !slots[*g].is_disjoint(sites))
             .collect();
         let g = match hit.first() {
             Some(&g) => g,
@@ -593,27 +668,31 @@ pub fn flow_with(code: &[u8], bank: Option<&[u8]>) -> Result<Flow, Stop> {
                 }
             }
         }
-        slots[g].extend(targets.iter().copied());
+        slots[g].extend(sites.iter().copied());
         group.insert(*k, g);
     }
     for (&k, targets) in &multi {
         let g = group[&k];
-        // One register serves a pop only while no entry of its group sits below the one it pops with another
-        // target: then the last write is the top entry.
-        for (t, rest) in f.pop_rest.get(&k).into_iter().flatten() {
-            if rest.iter().any(|r| slots[g].contains(r) && r != t) {
-                return Err(stop(
-                    insts[k].as_ref().expect("a reached pop"),
-                    "pop whose stack holds other entries of its own selector group",
-                ));
-            }
-        }
         f.selected.insert(k, (g, targets.iter().copied().collect()));
     }
-    for (k, (_, t)) in &f.pushes {
-        if let Some(g) = slots.iter().position(|s| s.contains(t)) {
-            f.selecting.insert(*k);
-            f.push_slot.insert(*k, g);
+    for (g, sites) in slots.iter().enumerate() {
+        for &k in sites {
+            f.selecting.insert(k);
+            f.push_slot.insert(k, g);
+        }
+    }
+    if !slots.is_empty() {
+        for (k, stack) in seen {
+            if let Some(&g) = f.push_slot.get(&k)
+                && stack
+                    .iter()
+                    .any(|(site, _)| slots[g].contains(site) && f.pushes[site].1 != f.pushes[&k].1)
+            {
+                return Err(stop(
+                    insts[k].as_ref().expect("a reached push"),
+                    "push would overwrite a live reconvergence selector",
+                ));
+            }
         }
     }
     f.pop_sources = sources;
@@ -622,5 +701,28 @@ pub fn flow_with(code: &[u8], bank: Option<&[u8]>) -> Result<Flow, Stop> {
             f.kil_exits.insert(k + 1);
         }
     }
+    if insts.iter().flatten().any(|i| i.op() == Op::Setlmembase) {
+        f.lmem_token = isolated_lmem_token(&insts, &f.reached, code);
+    }
     Ok(f)
+}
+
+/// Do not guess the initial base, address units, or its interaction with
+/// local memory and calls. Only allow a straight-line transfer with an
+/// unconditional SET before every GET, no local users and no selectors.
+fn isolated_lmem_token(insts: &[Option<Inst>], reached: &[bool], code: &[u8]) -> Option<u8> {
+    let mut initialized = false;
+    for (inst, &live) in insts.iter().zip(reached) {
+        if !live {
+            continue;
+        }
+        match inst.as_ref()?.op() {
+            Op::Setlmembase => initialized = true,
+            Op::Getlmembase if initialized => {}
+            Op::Mov | Op::Nop | Op::Ldg | Op::Stg | Op::Exit => {}
+            _ => return None,
+        }
+    }
+    let token = highest_register(code) + 8;
+    (initialized && token < 255).then_some(token as u8)
 }

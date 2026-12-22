@@ -1,8 +1,10 @@
 //! The A64 [`Frontend`]: lifting through [`crate::lift`] and the A64 half of
 //! the lifted-code ABI (`runtime/cpus/arm64/include/relift/arm64/abi.h`).
 
-use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure, ReturnLink, WasmIntrinsic};
-use relift_ir::{Block, CryptoOp, FpOp, FpRound, Reg, RegFile, Width};
+use relift_guest::{
+    Frontend, Home, IntrinsicSig, LiftFailure, Module, ReturnLink, SectionKind, WasmIntrinsic,
+};
+use relift_ir::{Block, CryptoOp, Flow, FpOp, FpRound, Reg, RegFile, Width};
 
 use crate::cpu::Cpu;
 use crate::lift::{self, sail, system};
@@ -30,14 +32,21 @@ static INTRINSICS: &[IntrinsicSig] = &[
     sig(system::CACHE_MAINT, 1, false),
     sig(system::WFE, 0, false),
     sig(system::SEV, 0, false),
+    sig(system::BTI_FAULT, 3, true),
     sig(system::SVC_SITE, 1, false),
     sig(system::MRS_FPSR, 1, true),
     sig(system::MSR_FPSR, 0, false),
+    sig(system::MSR_FPCR, 1, false),
     sig(system::FP_RAISE, 1, false),
     sig(lift::sm4::SBOX, 1, true),
+    sig("arm64.vfaddp32x2", 3, true),
+    sig("arm64.vfaddp32x4", 3, true),
+    sig("arm64.vfaddp64x2", 3, true),
     sig("arm64.vfadd32x4", 3, true),
     sig("arm64.vfsub32x4", 3, true),
     sig("arm64.vfmul32x4", 3, true),
+    sig("arm64.vfdiv32x4", 3, true),
+    sig("arm64.vfmuladd32x4", 4, true),
     sig("arm64.vfadd64x2", 3, true),
     sig("arm64.vfsub64x2", 3, true),
     sig("arm64.vfmul64x2", 3, true),
@@ -125,10 +134,29 @@ impl Frontend for Arm64 {
         if self.undefined_word(bytes).is_some() {
             return Ok(system::undefined(pc));
         }
-        lift::lift_for_emit(word, pc, &self.cpu).map_err(|e| LiftFailure {
+        let mut block = lift::lift_for_emit(word, pc, &self.cpu).map_err(|e| LiftFailure {
             insn: u64::from(word),
             message: e.to_string(),
-        })
+        })?;
+        if word == 0x9400_0002 && crate::literal::captures_pc(bytes) {
+            block.exit.flow = Flow::Jump;
+        }
+        Ok(block)
+    }
+
+    fn lift_in_module(&self, module: &Module, pc: u64) -> Result<Block, LiftFailure> {
+        let bytes = module.bytes_at(pc).unwrap_or(&[]);
+        if !bytes.starts_with(&0x9400_0002_u32.to_le_bytes()) {
+            return self.lift(bytes, pc);
+        }
+        let available = module.sections.iter().find_map(|s| {
+            if s.kind != SectionKind::Code {
+                return None;
+            }
+            let left = s.size.checked_sub(pc.checked_sub(s.addr)?)?;
+            usize::try_from(left).ok().filter(|&n| n != 0)
+        });
+        self.lift(&bytes[..bytes.len().min(available.unwrap_or(4))], pc)
     }
 
     fn abi_headers(&self) -> &'static [&'static str] {
@@ -424,7 +452,7 @@ mod tests {
     use super::*;
     use crate::cpu::Va;
     use crate::decode::Features;
-    use relift_ir::{Flow, Next};
+    use relift_ir::Next;
 
     const ARM64: Arm64 = Arm64 {
         cpu: Cpu::new(Features::ALL, Va::BITS39),

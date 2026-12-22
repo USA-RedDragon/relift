@@ -5,10 +5,11 @@ use super::components_view::{self as cv, Confirm, Tab};
 use super::source_view::build::{percent, status, time_left};
 use super::source_view::tone_error;
 use super::*;
+use crate::jobs::BuildPause;
 use crate::manager::Manager;
 use crate::{Job, JobId, JobState};
 use egui::{vec2, Sense, Stroke};
-use std::time::Instant;
+use web_time::Instant;
 
 /// What one queue row says, in plain words.
 #[derive(Debug, PartialEq)]
@@ -33,27 +34,31 @@ pub(super) fn describe(job: &Job, now: Instant) -> Row {
         note,
     };
     match job.state() {
-        JobState::Waiting => plain("Waiting for its turn", None),
+        JobState::Waiting => plain("Queued", None),
         JobState::Cancelling => plain("Stopping build", None),
         JobState::Cancelled => plain("Cancelled", None),
         JobState::Failed(message) => plain("Build failed", Some(message.clone())),
-        JobState::Done => plain("Build complete", elapsed(p.finished.unwrap_or(now))),
+        JobState::Done => plain("Complete", elapsed(p.finished.unwrap_or(now))),
         JobState::Active => {
             let importing = job
                 .request
                 .as_ref()
                 .and_then(|r| r.commands.get(p.command))
                 .is_some_and(|c| c.first().is_some_and(|a| a == "import"));
-            let name = if importing {
+            let name = if p.pause == BuildPause::Held {
+                "Paused"
+            } else if importing {
                 "Importing source"
             } else {
                 p.stage
                     .as_ref()
                     .and_then(|s| status(&s.stage))
-                    .unwrap_or("Building program")
+                    .unwrap_or("Building")
             };
             let fraction = p.stage.as_ref().and_then(crate::jobs::Stage::fraction);
-            let eta = time_left(job, now);
+            let eta = (p.pause == BuildPause::Running)
+                .then(|| time_left(job, now))
+                .flatten();
             Row {
                 headline: fraction
                     .map_or_else(|| name.to_string(), |f| format!("{name} · {}%", percent(f))),
@@ -83,17 +88,21 @@ pub(super) fn ordered(jobs: &[Job]) -> (Vec<&Job>, Vec<&Job>) {
     (live, over)
 }
 
-fn outlined(label: &str) -> egui::Button<'_> {
-    egui::Button::new(RichText::new(label).font(bold(13.)).color(tone_ink()))
-        .fill(tone_paper())
-        .stroke(Stroke::new(1., tone_line()))
+fn row_button(ui: &mut egui::Ui, id: &str, label: &str, width: f32, phone: bool) -> egui::Response {
+    ui.push_id(id, |ui| {
+        ui.add_sized([width, 44.], secondary_button(label, phone))
+            .nav()
+    })
+    .inner
 }
 
 /// What the Queue screen asks the launcher to do.
 #[derive(Debug, PartialEq)]
 pub(super) enum Outcome {
     Details(JobId),
+    Forget(JobId),
     NewBuild,
+    Leave,
 }
 
 #[derive(Default)]
@@ -102,6 +111,7 @@ pub(super) struct QueueView {
     ask: Option<Confirm>,
     tab: Tab,
     focused: bool,
+    move_focus: Option<JobId>,
 }
 
 /// The answer to a confirmation dialog.
@@ -255,6 +265,10 @@ impl QueueView {
         };
         self.focused = true;
     }
+    pub(super) fn getting_components(&self) -> bool {
+        self.tab == Tab::Get
+    }
+
     pub(super) fn confirming(&self) -> bool {
         self.confirm.is_some() || self.ask.is_some()
     }
@@ -318,6 +332,7 @@ impl QueueView {
         );
         match self.tab {
             Tab::Queue => {
+                navigation::rows(ui.ctx());
                 ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
                     ui.style_mut().spacing.scroll = egui::style::ScrollStyle::solid();
                     egui::ScrollArea::vertical()
@@ -341,7 +356,7 @@ impl QueueView {
                                     |ui| {
                                         let new = ui.add_sized(
                                             [if phone { 91. } else { 112. }, 44.],
-                                            cv::outlined("+ New build"),
+                                            secondary_button("+ New build", phone),
                                         );
                                         if !std::mem::replace(&mut self.focused, true) {
                                             new.request_focus();
@@ -357,13 +372,38 @@ impl QueueView {
                                 ui.label(RichText::new("No builds queued.").color(tone_mut()));
                                 ui.add_space(7.);
                             }
+                            if !jobs.is_empty() {
+                                ui.add_space(5.);
+                            }
+                            let mut previous_waiting = false;
+                            let restore = self.move_focus.take();
                             for job in live.iter().chain(over.iter()) {
                                 ui.separator();
-                                Self::row(ui, phone, job, now, queue, &mut outcome, &mut asked);
+                                let waiting = *job.state() == JobState::Waiting;
+                                let move_up = waiting && previous_waiting;
+                                let moved = ui
+                                    .push_id(job.id(), |ui| {
+                                        Self::row(
+                                            ui,
+                                            phone,
+                                            (job, move_up, restore == Some(job.id())),
+                                            now,
+                                            queue,
+                                            &mut outcome,
+                                            &mut asked,
+                                        )
+                                    })
+                                    .inner;
+                                if moved && navigation::active(ui.ctx()) {
+                                    self.move_focus = Some(job.id());
+                                }
+                                previous_waiting = waiting;
                             }
                             ui.separator();
                             ui.add_space(9.);
-                            cv::downloads(ui, phone, mgr, &mut self.ask, &mut goto);
+                            if cv::downloads(ui, phone, mgr, &mut self.ask, &mut goto) {
+                                outcome = Some(Outcome::Leave);
+                            }
                             ui.add_space(18.);
                         });
                 });
@@ -429,12 +469,12 @@ impl QueueView {
     fn row(
         ui: &mut egui::Ui,
         phone: bool,
-        job: &Job,
+        (job, move_up, restore): (&Job, bool, bool),
         now: Instant,
         queue: &mut dyn QueueSink,
         outcome: &mut Option<Outcome>,
         asked: &mut Option<JobId>,
-    ) {
+    ) -> bool {
         let row = describe(job, now);
         let title = job.request.as_ref().map_or(job.game(), |r| {
             r.commands
@@ -451,7 +491,7 @@ impl QueueView {
         let targets = job.request.as_ref().map_or("", |r| r.targets.as_str());
         let name = |ui: &mut egui::Ui| {
             ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 2.;
+                ui.spacing_mut().item_spacing.y = if phone { 6. } else { 4. };
                 ui.label(RichText::new(title).font(bold(15.)));
                 if !targets.is_empty() {
                     ui.label(RichText::new(targets).size(12.).color(tone_mut()));
@@ -460,7 +500,7 @@ impl QueueView {
         };
         let status = |ui: &mut egui::Ui| {
             ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 4.;
+                ui.spacing_mut().item_spacing.y = if phone { 8. } else { 6. };
                 let color = if matches!(job.state(), JobState::Failed(_)) {
                     tone_error()
                 } else {
@@ -483,16 +523,26 @@ impl QueueView {
                     let mut bar = rail;
                     if let Some(f) = row.fraction {
                         bar.set_width(rail.width() * f as f32);
+                        ui.painter()
+                            .with_clip_rect(bar)
+                            .rect_filled(rail, 5, tone_accent());
                     } else {
-                        let t = ui.input(|i| i.time) as f32;
+                        let active = job.progress.pause != BuildPause::Held;
+                        let t = if active {
+                            ui.input(|i| i.time) as f32
+                        } else {
+                            0.
+                        };
                         bar.set_width(rail.width() * 0.18);
                         bar = bar.translate(vec2(
                             (rail.width() - bar.width()) * (0.5 + 0.5 * (t * 3.).sin()),
                             0.,
                         ));
-                        ui.ctx().request_repaint();
+                        if active {
+                            ui.ctx().request_repaint();
+                        }
+                        ui.painter().rect_filled(bar, 5, tone_accent());
                     }
-                    ui.painter().rect_filled(bar, 5, tone_accent());
                 }
                 let line = [row.note.as_deref(), row.eta.as_deref()]
                     .into_iter()
@@ -504,82 +554,96 @@ impl QueueView {
                 }
             });
         };
-        let mut buttons = |ui: &mut egui::Ui| match job.state() {
-            JobState::Waiting | JobState::Active => {
-                if ui
-                    .add_sized([128., 44.], outlined("Cancel build"))
-                    .nav()
-                    .clicked()
-                {
-                    *asked = Some(job.id());
+        let mut moved = false;
+        let mut buttons = |ui: &mut egui::Ui| {
+            ui.spacing_mut().item_spacing.x = 10.;
+            let first = match job.state() {
+                JobState::Active if queue.can_pause_job(job.id()) => {
+                    let paused = job.progress.pause != BuildPause::Running;
+                    Some((
+                        "pause",
+                        if paused { "Resume" } else { "Pause" },
+                        if paused { 66. } else { 52. },
+                    ))
                 }
-                if ui
-                    .add_sized([88., 44.], outlined("Details"))
-                    .nav()
-                    .clicked()
-                {
-                    *outcome = Some(Outcome::Details(job.id()));
+                JobState::Waiting if move_up => Some(("move-up", "Move up", 70.)),
+                JobState::Done => Some(("details", "View result", 83.)),
+                _ => None,
+            };
+            if let Some((action, label, width)) = first {
+                let button = row_button(ui, action, label, if phone { width } else { 96. }, phone);
+                if restore {
+                    button.request_focus();
                 }
-            }
-            JobState::Done => {
-                let launch = job.progress.executable.as_deref().is_some();
-                if launch
-                    && ui
-                        .add_sized(
-                            [100., 44.],
-                            egui::Button::new(RichText::new("Launch").color(tone_paper()))
-                                .fill(tone_accent()),
-                        )
-                        .nav()
-                        .clicked()
-                {
-                    if let Some((id, _)) = job
-                        .progress
-                        .executable
-                        .as_deref()
-                        .and_then(|p| queue.register_output(p))
-                    {
-                        queue.send(QueueEvent::Launch(id));
+                if button.clicked() {
+                    match job.state() {
+                        JobState::Active => {
+                            queue.pause_job(job.id(), job.progress.pause == BuildPause::Running)
+                        }
+                        JobState::Waiting => moved = queue.move_job_up(job.id()),
+                        _ => *outcome = Some(Outcome::Details(job.id())),
                     }
                 }
-                if ui
-                    .add_sized([88., 44.], outlined("Details"))
-                    .nav()
-                    .clicked()
-                {
-                    *outcome = Some(Outcome::Details(job.id()));
+            } else if !phone {
+                ui.add_space(106.);
+            }
+            let (label, width) = match job.state() {
+                JobState::Active => ("Cancel build", 94.),
+                JobState::Waiting => ("Remove", 66.),
+                JobState::Done => ("Dismiss", 63.),
+                JobState::Failed(_) | JobState::Cancelled => ("Details", 66.),
+                JobState::Cancelling => return,
+            };
+            let button = row_button(ui, label, label, if phone { width } else { 120. }, phone);
+            if restore && first.is_none() {
+                button.request_focus();
+            }
+            if button.clicked() {
+                match job.state() {
+                    JobState::Active => *asked = Some(job.id()),
+                    JobState::Waiting => {
+                        if queue.remove_job(job.id()) {
+                            *outcome = Some(Outcome::Forget(job.id()));
+                        }
+                    }
+                    JobState::Done => {
+                        if queue.dismiss_job(job.id()) {
+                            *outcome = Some(Outcome::Forget(job.id()));
+                        }
+                    }
+                    _ => *outcome = Some(Outcome::Details(job.id())),
                 }
             }
-            JobState::Failed(_) | JobState::Cancelled => {
-                if ui
-                    .add_sized([88., 44.], outlined("Details"))
-                    .nav()
-                    .clicked()
-                {
-                    *outcome = Some(Outcome::Details(job.id()));
-                }
-            }
-            JobState::Cancelling => {}
         };
         if phone {
+            ui.add_space(8.);
             name(ui);
+            ui.add_space(6.);
             status(ui);
+            ui.add_space(5.);
             ui.horizontal(|ui| buttons(ui));
+            ui.add_space(8.);
         } else {
-            ui.horizontal(|ui| {
-                let space = (ui.available_width() - 284.).max(280.);
-                let column = space * 0.56;
-                ui.allocate_ui(vec2(column, 46.), |ui| {
-                    ui.set_width(column);
-                    name(ui)
-                });
-                ui.add_space(8.);
-                ui.allocate_ui(vec2(space - column, 46.), status);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.horizontal(|ui| buttons(ui))
-                });
-            });
+            ui.allocate_ui_with_layout(
+                vec2(ui.available_width(), 64.),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 24.;
+                    let space = (ui.available_width() - 274.).max(280.);
+                    let column = space * (5. / 9.);
+                    ui.allocate_ui(vec2(column, 44.), |ui| {
+                        ui.set_width(column);
+                        name(ui);
+                    });
+                    ui.allocate_ui(vec2(space - column, 44.), |ui| {
+                        ui.set_width(space - column);
+                        status(ui);
+                    });
+                    buttons(ui);
+                },
+            );
         }
+        moved
     }
 }
 
@@ -604,7 +668,7 @@ mod tests {
         active(&mut q);
         let id = q.enqueue("b", "", &["relift".into()], &[]);
         let row = describe(q.job(id).unwrap(), Instant::now());
-        assert_eq!(row.headline, "Waiting for its turn");
+        assert_eq!(row.headline, "Queued");
         assert_eq!((row.fraction, row.eta, row.note), (None, None, None));
     }
 
@@ -629,6 +693,11 @@ mod tests {
         let now = Instant::now();
         let job = q.job_mut(id).unwrap();
         job.request = Some(crate::BuildRequest {
+            cache_namespace: None,
+            source: None,
+            originals: Default::default(),
+            kind: crate::platform::BuildKind::Game,
+            web_jobs: 0,
             library: None,
             inputs: None,
             title: "test".into(),
@@ -694,7 +763,7 @@ mod tests {
         p.finished = Some(now);
         q.complete(a).unwrap();
         let row = describe(q.job(a).unwrap(), now);
-        assert_eq!(row.headline, "Build complete");
+        assert_eq!(row.headline, "Complete");
         assert_eq!(row.note.as_deref(), Some("35 sec elapsed"));
         let b = active(&mut q);
         q.fail(b, "exit status 3: no clang").unwrap();
@@ -713,8 +782,184 @@ mod tests {
         fn jobs(&self) -> Vec<Job> {
             self.0.jobs().to_vec()
         }
+        fn move_job_up(&mut self, id: JobId) -> bool {
+            self.0.move_up(id).unwrap()
+        }
+        fn remove_job(&mut self, id: JobId) -> bool {
+            self.0.remove(id).is_ok()
+        }
+        fn dismiss_job(&mut self, id: JobId) -> bool {
+            self.0.dismiss(id).is_ok()
+        }
+        fn can_pause_job(&self, id: JobId) -> bool {
+            self.0.job(id).is_some_and(Job::can_pause)
+        }
+        fn pause_job(&mut self, id: JobId, on: bool) {
+            self.0.job_mut(id).unwrap().progress.pause = if on {
+                BuildPause::Held
+            } else {
+                BuildPause::Running
+            };
+        }
         fn cancel_job(&mut self, id: JobId) {
             let _ = self.0.request_cancel(id);
+        }
+    }
+
+    fn drive_rows(
+        sink: &mut Sink,
+        width: f32,
+        drive: impl FnOnce(&mut dyn FnMut(&[egui::Event]) -> egui::FullOutput),
+    ) {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let mut view = QueueView::default();
+        let mut mgr = Manager::default();
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 900.));
+        drive(&mut |events| {
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(rect),
+                    events: events.to_vec(),
+                    ..Default::default()
+                },
+                |ui| {
+                    view.show(ui, rect, sink, &mut mgr, &[]);
+                },
+            )
+        });
+    }
+
+    fn matching_buttons(out: &egui::FullOutput, label: &str) -> Vec<egui::Pos2> {
+        out.shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => {
+                    Some(text.pos + text.galley.size() / 2.)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn click(frame: &mut dyn FnMut(&[egui::Event]) -> egui::FullOutput, at: egui::Pos2) {
+        for pressed in [true, false] {
+            frame(&[
+                egui::Event::PointerMoved(at),
+                egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                },
+            ]);
+        }
+    }
+
+    #[test]
+    fn queue_header_buttons_match_row_button_font() {
+        for width in [1280., 390.] {
+            let mut sink = Sink(BuildQueue::new());
+            active(&mut sink.0);
+            drive_rows(&mut sink, width, |frame| {
+                frame(&[]);
+                let out = frame(&[]);
+                for label in ["+ New build", "+ Add", "Cancel build"] {
+                    let font = out.shapes.iter().find_map(|shape| match &shape.shape {
+                        egui::Shape::Text(text) if text.galley.text() == label => {
+                            Some(text.galley.job.sections[0].format.font_id.clone())
+                        }
+                        _ => None,
+                    });
+                    assert_eq!(
+                        font,
+                        Some(control(if width == 390. { 13. } else { 15. })),
+                        "{label} at {width}"
+                    );
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn move_up_swaps_only_adjacent_waiting_jobs() {
+        for width in [1280., 390.] {
+            let mut sink = Sink(BuildQueue::new());
+            let live = active(&mut sink.0);
+            let first = sink.0.enqueue("First queued", "", &[], &[]);
+            let second = sink.0.enqueue("Second queued", "", &[], &[]);
+            drive_rows(&mut sink, width, |frame| {
+                frame(&[]);
+                let moves = matching_buttons(&frame(&[]), "Move up");
+                assert_eq!(moves.len(), 1, "one movable row at {width}");
+                click(frame, moves[0]);
+            });
+            assert_eq!(sink.0.active().unwrap().id(), live);
+            assert_eq!(
+                sink.0.waiting().map(Job::id).collect::<Vec<_>>(),
+                [second, first]
+            );
+        }
+    }
+
+    #[test]
+    fn remove_waiting_build_does_not_open_a_cancel_dialog() {
+        let mut sink = Sink(BuildQueue::new());
+        let live = active(&mut sink.0);
+        let waiting = sink.0.enqueue("Waiting build", "", &[], &[]);
+        drive_rows(&mut sink, 390., |frame| {
+            frame(&[]);
+            let remove = matching_buttons(&frame(&[]), "Remove");
+            assert_eq!(remove.len(), 1);
+            click(frame, remove[0]);
+            assert!(!text_of(&frame(&[])).contains("Cancel this build?"));
+        });
+        assert!(sink.0.job(waiting).is_none());
+        assert_eq!(sink.0.active().unwrap().id(), live);
+    }
+
+    #[test]
+    fn dismiss_removes_the_completed_row_without_changing_other_jobs_or_outputs() {
+        for width in [1280., 390.] {
+            let output = tempfile::NamedTempFile::new().unwrap();
+            let mut sink = Sink(BuildQueue::new());
+            let done = active(&mut sink.0);
+            sink.0.job_mut(done).unwrap().progress.executable = Some(output.path().into());
+            sink.0.complete(done).unwrap();
+            let live = active(&mut sink.0);
+            drive_rows(&mut sink, width, |frame| {
+                frame(&[]);
+                let dismiss = matching_buttons(&frame(&[]), "Dismiss");
+                assert_eq!(
+                    dismiss.len(),
+                    1,
+                    "only the finished row may be dismissed at {width}"
+                );
+                click(frame, dismiss[0]);
+                assert!(matching_buttons(&frame(&[]), "Dismiss").is_empty());
+            });
+            assert!(sink.0.job(done).is_none());
+            assert_eq!(sink.0.active().unwrap().id(), live);
+            assert!(output.path().exists());
+        }
+    }
+
+    #[test]
+    fn pause_and_resume_controls_follow_the_live_job_at_both_widths() {
+        for width in [1280., 390.] {
+            let mut sink = Sink(BuildQueue::new());
+            active(&mut sink.0);
+            sink.0.enqueue("Waiting build", "", &[], &[]);
+            drive_rows(&mut sink, width, |frame| {
+                frame(&[]);
+                let pause = matching_buttons(&frame(&[]), "Pause");
+                assert_eq!(pause.len(), 1, "only the live build shows Pause at {width}");
+                click(frame, pause[0]);
+                let resume = matching_buttons(&frame(&[]), "Resume");
+                assert_eq!(resume.len(), 1);
+                click(frame, resume[0]);
+                assert_eq!(matching_buttons(&frame(&[]), "Pause").len(), 1);
+            });
         }
     }
 
@@ -723,6 +968,11 @@ mod tests {
         let mut q = BuildQueue::new();
         let id = active(&mut q);
         q.job_mut(id).unwrap().request = Some(crate::BuildRequest {
+            cache_namespace: None,
+            source: None,
+            originals: Default::default(),
+            kind: crate::platform::BuildKind::Game,
+            web_jobs: 0,
             library: None,
             inputs: None,
             title: "LANE CHECK".into(),
@@ -889,6 +1139,52 @@ mod tests {
     }
 
     #[test]
+    fn completed_manual_downloads_offer_continue_only_after_success() {
+        use crate::downloads::{FileTransport, Item, State};
+        let dir = tempfile::tempdir().unwrap();
+        let asset = dir.path().join("asset");
+        crate::fixture_file(&asset, b"real local transfer").unwrap();
+        let mut mgr = Manager::new(
+            Some(dir.path().join("components")),
+            None,
+            std::sync::Arc::new(FileTransport),
+        );
+        let mut view = QueueView::default();
+        let draw = |view: &mut QueueView, mgr: &mut Manager| frames(view, mgr, Tab::Queue, 2);
+        assert!(!draw(&mut view, &mut mgr).contains("Continue"));
+        let item = |url: &std::path::Path, name: &str| Item {
+            name: name.into(),
+            url: url.display().to_string(),
+            size: None,
+            sha256: None,
+            mirrors: vec![],
+            dest: dir.path().join(name),
+        };
+        mgr.queue().add(item(&asset, "component"));
+        let until_idle = |view: &mut QueueView, mgr: &mut Manager| {
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            while mgr.queue().unfinished() != 0 {
+                assert!(std::time::Instant::now() < end);
+                mgr.tick();
+                std::thread::yield_now();
+            }
+            draw(view, mgr)
+        };
+        let completed = until_idle(&mut view, &mut mgr);
+        assert_eq!(mgr.views()[0].state, State::Done);
+        assert!(
+            completed.contains("Downloads complete") && completed.contains("Continue"),
+            "{completed}"
+        );
+        mgr.queue().add(item(&dir.path().join("missing"), "broken"));
+        let failed = until_idle(&mut view, &mut mgr);
+        assert!(
+            failed.contains("1 download failed") && !failed.contains("Continue"),
+            "{failed}"
+        );
+    }
+
+    #[test]
     fn get_components_without_a_published_release_says_so_and_offers_no_download() {
         let mut view = QueueView::default();
         let mut mgr = Manager::default();
@@ -945,10 +1241,77 @@ mod tests {
     }
 
     #[test]
+    fn components_put_the_two_cli_actions_together_without_preselecting_downloads() {
+        let (dir, index) = crate::manager::tests::release("cli-actions-layout");
+        let mut mgr = Manager::new(
+            Some(dir.join("root")),
+            Some(&index),
+            std::sync::Arc::new(crate::FileTransport),
+        );
+        mgr.set_host("linux-x64");
+        for size in [vec2(1280., 800.), vec2(390., 844.)] {
+            let ctx = egui::Context::default();
+            install_fonts(&ctx);
+            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            let mut view = QueueView::default();
+            view.open_tab(Tab::Get);
+            let mut output = egui::FullOutput::default();
+            for _ in 0..3 {
+                output = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(rect),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        view.show(
+                            ui,
+                            rect,
+                            &mut crate::queue::Recorder::default(),
+                            &mut mgr,
+                            &[],
+                        );
+                    },
+                );
+            }
+            let text_position = |label| {
+                output
+                    .shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        egui::Shape::Text(t) if t.galley.text() == label => {
+                            Some(t.visual_bounding_rect().center())
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("{label}: {}", text_of(&output)))
+            };
+            let install = text_position("Install relift CLI only");
+            let releases = text_position("Get launcher releases…");
+            if size.x < 600. {
+                assert!(
+                    releases.y - install.y >= 44. && (install.x - releases.x).abs() < 4.,
+                    "narrow actions must stack: {install:?} {releases:?}"
+                );
+            } else {
+                assert!(
+                    (install.y - releases.y).abs() < 4. && install.x < releases.x,
+                    "wide actions must share a row: {install:?} {releases:?}"
+                );
+            }
+            text_position(
+                "Choose what you want to build and where it will run. Shared tools download once.",
+            );
+        }
+        assert!(!mgr.selection.cli && mgr.views().is_empty());
+    }
+
+    #[test]
     fn published_cli_card_and_apple_requirements_follow_the_catalog() {
         let (dir, index) = crate::manager::tests::release("ui-apple");
         let path = dir.join("runtime-gb-v1.0.0").join("manifest.json");
-        let data = std::fs::read_to_string(&path).unwrap().replace("linux-x64", "ios-arm64");
+        let data = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("linux-x64", "ios-arm64");
         crate::fixture_file(path, data).unwrap();
         let mut mgr = Manager::new(
             Some(dir.join("root")),
@@ -964,6 +1327,24 @@ mod tests {
         ] {
             assert!(text.contains(label), "{label} missing: {text}");
         }
+    }
+
+    #[test]
+    fn cli_prerelease_card_is_labeled_preview() {
+        let (dir, index) = crate::manager::tests::release("ui-cli-preview");
+        let tag = "cli-v2.0.0-beta.1";
+        let files = [("relift-linux-x64", 4, "a".repeat(64))];
+        let files: Vec<_> = files.iter().map(|(n, s, h)| (*n, *s, h.as_str())).collect();
+        let manifest = crate::releases::testing::manifest(tag, (20, 20, 20), &[], &files);
+        std::fs::create_dir_all(dir.join(tag)).unwrap();
+        crate::fixture_file(dir.join(tag).join("manifest.json"), &manifest).unwrap();
+        let entry = crate::releases::testing::entry(tag, &format!("{tag}/"), &files, &manifest);
+        crate::fixture_file(&index, serde_json::to_vec(&[entry]).unwrap()).unwrap();
+        let mut mgr = Manager::desktop(Some(dir.join("root")), Some(&index), true);
+        mgr.set_host("linux-x64");
+        let text = frames(&mut QueueView::default(), &mut mgr, Tab::Get, 3);
+        assert!(text.contains("relift CLI · Preview"), "{text}");
+        assert!(!text.contains("relift CLI · Stable"), "{text}");
     }
 
     #[test]

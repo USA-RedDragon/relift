@@ -10,6 +10,8 @@
  */
 #include "nds_int.h"
 
+#include <relift/pad.h>
+
 enum { KEY_MASK = 0x3FF, CNT_IRQ = 0x4000, CNT_AND = 0x8000 };
 
 static uint16_t released(const rl_nds *m) { return (uint16_t)(~m->pad.in.keys & KEY_MASK); }
@@ -61,11 +63,28 @@ void nds_keypad_write(rl_nds *m, unsigned cpu, uint32_t v, uint32_t mask, uint64
     evaluate(m, cpu, now);
 }
 
+/** @brief Publishes the keys the game reads as the pad hooks see it (select and start as minus and plus). */
+static void publish(const rl_nds_input *in)
+{
+    static const uint32_t map[10] = {RL_PAD_A,  RL_PAD_B,    RL_PAD_MINUS, RL_PAD_PLUS, RL_PAD_RIGHT,
+                                     RL_PAD_LEFT, RL_PAD_UP, RL_PAD_DOWN,  RL_PAD_R,    RL_PAD_L};
+    rl_pad_state s = {.connected = true};
+    for (unsigned i = 0; i < 10; i++)
+        if (in->keys & (1u << i))
+            s.buttons |= map[i];
+    if (in->x)
+        s.buttons |= RL_PAD_X;
+    if (in->y)
+        s.buttons |= RL_PAD_Y;
+    rl_pad_publish(0, &s);
+}
+
 void rl_nds_set_input(rl_nds *m, const rl_nds_input *in)
 {
     uint16_t before = m->pad.in.keys;
     m->pad.in = *in;
     m->pad.in.keys &= KEY_MASK;
+    publish(&m->pad.in);
     if (m->pad.in.keys == before)
         return;
     for (unsigned cpu = 0; cpu < 2; cpu++)

@@ -9,6 +9,8 @@
 
 use std::fmt::Write as _;
 
+use super::cpus::HookCpu;
+
 /// Where a hook runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
@@ -106,9 +108,6 @@ pub fn a64_register(name: &str) -> bool {
         _ => false,
     }
 }
-
-/// The arguments a binding may name by position (x0 to x7, v0 to v7).
-const ARGS: u32 = 8;
 
 fn ident(s: &str) -> bool {
     let mut c = s.chars();
@@ -239,7 +238,7 @@ fn split(s: &str) -> Vec<String> {
 }
 
 /// Checks one binding of a hook of kind `kind`; returns its name.
-fn binding(b: &str, kind: Kind, is_reg: &dyn Fn(&str) -> bool) -> Result<String, String> {
+fn binding(b: &str, kind: Kind, cpu: &HookCpu) -> Result<String, String> {
     let open = b
         .find('(')
         .filter(|_| b.ends_with(')'))
@@ -269,14 +268,31 @@ fn binding(b: &str, kind: Kind, is_reg: &dyn Fn(&str) -> bool) -> Result<String,
         return Err(format!("{mac}: {name:?} is not a C identifier"));
     }
     match mac {
-        "RL_REG" if !is_reg(&parts[0]) => Err(format!("RL_REG: {:?} is not a register", parts[0])),
+        "RL_REG" if !(cpu.is_reg)(&parts[0]) => Err(format!(
+            "RL_REG: {:?} is not a register of {}",
+            parts[0], cpu.label
+        )),
         "RL_ARG" | "RL_FARG" if kind != Kind::Entry => Err(format!(
             "{mac} binds an argument, which only RL_HOOK_ENTRY has"
         )),
-        "RL_ARG" | "RL_FARG" if !parts[0].parse::<u32>().is_ok_and(|n| n < ARGS) => Err(format!(
-            "{mac}: the index is 0 to {} (arguments in registers)",
-            ARGS - 1
+        "RL_ARG" | "RL_FARG" | "RL_RET" if !cpu.ret => Err(format!(
+            "{mac}: {} code has no calling convention; bind registers by name with RL_REG",
+            cpu.label
         )),
+        "RL_ARG" | "RL_FARG" => {
+            let n = if mac == "RL_ARG" { cpu.args } else { cpu.fargs };
+            match parts[0].parse::<u32>() {
+                Ok(i) if i < n => Ok(name),
+                _ if n == 0 => Err(format!(
+                    "{mac}: {} passes no floating-point arguments in registers",
+                    cpu.label
+                )),
+                _ => Err(format!(
+                    "{mac}: the index is 0 to {} (arguments in registers)",
+                    n - 1
+                )),
+            }
+        }
         "RL_RET" if kind != Kind::Return => {
             Err("RL_RET binds the result, which only RL_HOOK_RETURN has".to_string())
         }
@@ -349,7 +365,8 @@ fn addrs(file: &str, src: &str) -> Result<Vec<Addr>, Vec<String>> {
 }
 
 /// Scans the source `src` (named `file` in messages) for its hooks and
-/// their `RL_ADDR` uses, and adds each body's bindings. Binding registers are checked with `is_reg`.
+/// their `RL_ADDR` uses, and adds each body's bindings, checked against
+/// the registers and calling convention of `cpu`.
 ///
 /// # Errors
 ///
@@ -357,7 +374,7 @@ fn addrs(file: &str, src: &str) -> Result<Vec<Addr>, Vec<String>> {
 /// module that is not an identifier, an offset that is not a hex or decimal
 /// number, a bad binding, no body), two hooks of one kind at one offset,
 /// `rl_return` outside `RL_HOOK_ENTRY`, or a malformed `RL_ADDR`.
-pub fn scan(file: &str, src: &str, is_reg: &dyn Fn(&str) -> bool) -> Result<Scanned, String> {
+pub fn scan(file: &str, src: &str, cpu: &HookCpu) -> Result<Scanned, String> {
     let b = src.as_bytes();
     let mut hooks: Vec<Hook> = Vec::new();
     let (addrs, mut errors) = match addrs(file, src) {
@@ -450,7 +467,7 @@ pub fn scan(file: &str, src: &str, is_reg: &dyn Fn(&str) -> bool) -> Result<Scan
         let mut names: Vec<String> = Vec::new();
         let mut bad = false;
         for a in &args[2..] {
-            match binding(a, kind, is_reg) {
+            match binding(a, kind, cpu) {
                 Ok(n) if names.contains(&n) => {
                     fail(format!("{mac}: two bindings are named {n}"));
                     bad = true;
@@ -530,7 +547,54 @@ pub fn unit_c(
     for (name, base) in bases.iter().filter(|(n, _)| ident(n)) {
         let _ = writeln!(t, "#define RL_MOD_BASE_{name} UINT64_C({base:#x})");
     }
-    let _ = write!(t, "#include <{cpu_header}>\n#line 1 {path:?}\n{c}");
+    // The CPU header pulls in libc. Let a leading feature-test definition
+    // (possibly guarded by e.g. #ifndef _WIN32) precede it. Never split a
+    // conditional, a continued directive, or a comment across the include.
+    let mut depth = 0usize;
+    let mut at = 0;
+    let mut prefix = 0;
+    let mut feature = false;
+    for line in c.split_inclusive('\n') {
+        let s = line.trim();
+        if !line.ends_with('\n') || s.ends_with('\\') || s.contains("/*") {
+            break;
+        }
+        if !s.is_empty() && !s.starts_with("//") {
+            let Some(directive) = s.strip_prefix('#') else {
+                break;
+            };
+            let mut words = directive.split_whitespace();
+            match words.next() {
+                Some("ifdef" | "ifndef" | "if") => depth += 1,
+                Some("endif") if depth > 0 => depth -= 1,
+                Some("else" | "elif") if depth > 0 => {}
+                Some("define") => {
+                    feature |= matches!(
+                        words.next(),
+                        Some(
+                            "_POSIX_C_SOURCE"
+                                | "_GNU_SOURCE"
+                                | "_DARWIN_C_SOURCE"
+                                | "_XOPEN_SOURCE"
+                        )
+                    );
+                }
+                _ => break,
+            }
+        }
+        at += line.len();
+        if depth == 0 && feature {
+            prefix = at;
+            feature = false;
+        }
+    }
+    let path = relift_guest::c_string(path);
+    let (before, rest) = c.split_at(prefix);
+    if !before.is_empty() {
+        let _ = write!(t, "#line 1 {path}\n{before}");
+    }
+    let line = before.lines().count() + 1;
+    let _ = write!(t, "#include <{cpu_header}>\n#line {line} {path}\n{rest}");
     t
 }
 
@@ -538,8 +602,23 @@ pub fn unit_c(
 mod tests {
     use super::*;
 
+    #[test]
+    fn feature_prefix_keeps_guards_and_line_numbers() {
+        let unit = |src: &str| unit_c(0, "cpu.h", false, &[], "mod.c", src);
+        let guard = "#ifndef _WIN32\n#define _POSIX_C_SOURCE 200809L\n#endif\n";
+        let out = unit(&format!("{guard}#include <fcntl.h>\n"));
+        assert!(out.contains(&format!("{guard}#include <cpu.h>\n#line 4 \"mod.c\"\n")));
+        for src in [
+            "#ifndef _WIN32\n#define _POSIX_C_SOURCE 200809L\n#include <fcntl.h>\n#endif\n",
+            "#define _POSIX_C_SOURCE \\\n200809L\n",
+            "/*\n#define _POSIX_C_SOURCE 200809L\n*/\n",
+        ] {
+            assert!(unit(src).ends_with(&format!("#include <cpu.h>\n#line 1 \"mod.c\"\n{src}")));
+        }
+    }
+
     fn scan_a64(src: &str) -> Result<Scanned, String> {
-        scan("m.c", src, &a64_register)
+        scan("m.c", src, &super::super::cpus::A64)
     }
 
     #[test]
@@ -576,7 +655,7 @@ mod tests {
         let e = scan_a64("RL_HOOK(main, 16);").expect_err("no body");
         assert!(e.contains("is followed by its body"), "{e}");
         let e = scan_a64("RL_HOOK(main, 16, RL_REG(x31, int, a)) {}").expect_err("bad reg");
-        assert!(e.contains("\"x31\" is not a register"), "{e}");
+        assert!(e.contains("\"x31\" is not a register of A64"), "{e}");
         let e = scan_a64("RL_HOOK(main, 16, RL_ARG(0, int, a)) {}").expect_err("arg");
         assert!(e.contains("only RL_HOOK_ENTRY has"), "{e}");
         let e = scan_a64("RL_HOOK_ENTRY(main, 16, RL_ARG(8, int, a)) {}").expect_err("arg 8");
@@ -643,6 +722,32 @@ mod tests {
             "{e}"
         );
         assert!(scan_a64("RL_HOOK(main, 0x10) {}\nRL_HOOK_ENTRY(main, 16) {}").is_ok());
+    }
+
+    #[test]
+    fn cpu_hook_profiles_do_not_share_registers_or_argument_conventions() {
+        let red_cpu = HookCpu {
+            label: "red",
+            is_reg: |name| name == "red",
+            args: 1,
+            fargs: 0,
+            ..super::super::cpus::A64
+        };
+        let blue_cpu = HookCpu {
+            label: "blue",
+            is_reg: |name| name == "blue",
+            ..super::super::cpus::Z80
+        };
+        let red = "RL_HOOK(main, 16, RL_REG(red, int, value)) {}";
+        let blue = "RL_HOOK(main, 16, RL_REG(blue, int, value)) {}";
+        assert!(scan("m.c", red, &red_cpu).is_ok());
+        assert!(scan("m.c", blue, &blue_cpu).is_ok());
+        assert!(scan("m.c", blue, &red_cpu).is_err());
+        assert!(scan("m.c", red, &blue_cpu).is_err());
+        let arg = "RL_HOOK_ENTRY(main, 16, RL_ARG(0, int, value)) {}";
+        assert!(scan("m.c", arg, &red_cpu).is_ok());
+        let err = scan("m.c", arg, &blue_cpu).unwrap_err();
+        assert!(err.contains("blue code has no calling convention"), "{err}");
     }
 
     #[test]

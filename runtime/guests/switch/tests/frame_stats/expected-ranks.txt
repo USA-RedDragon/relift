@@ -1,0 +1,2 @@
+frames 1-201: frame time median 101.00 p95 191.00 p99 199.00 worst 200.00 ms
+frames 1-201: 9.95 frames/s, process 2.00 cores, presenting thread 0.500 ms per frame, memory 12 MiB, host input 34 events

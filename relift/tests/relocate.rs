@@ -17,15 +17,68 @@ fn tools() -> bool {
 }
 
 fn link_tree(from: &Path, to: &Path) {
+    link_tree_using(from, to, &|a, b| std::fs::hard_link(a, b));
+}
+
+fn link_tree_using(from: &Path, to: &Path, link: &impl Fn(&Path, &Path) -> std::io::Result<()>) {
     std::fs::create_dir_all(to).expect("the copy dir is creatable");
     for e in std::fs::read_dir(from).expect("the dir reads").flatten() {
         let (a, b) = (e.path(), to.join(e.file_name()));
         if a.is_dir() {
-            link_tree(&a, &b);
-        } else {
-            std::fs::hard_link(&a, &b).expect("the file links");
+            link_tree_using(&a, &b, link);
+        } else if let Err(error) = link(&a, &b) {
+            use std::io::ErrorKind;
+            assert!(
+                matches!(
+                    error.kind(),
+                    ErrorKind::CrossesDevices
+                        | ErrorKind::PermissionDenied
+                        | ErrorKind::Unsupported
+                ),
+                "{} -> {}: {error}",
+                a.display(),
+                b.display()
+            );
+            copy_link_target(&a, &b).expect("the link target is copied");
         }
     }
+}
+
+fn copy_link_target(from: &Path, to: &Path) -> std::io::Result<()> {
+    let source = std::fs::File::open(from)?;
+    let metadata = source.metadata()?;
+    let mut dest = relift_cache::StreamWriter::new(to)?;
+    relift_cache::copy_stream(source, &mut dest)?;
+    dest.finish()?;
+    relift_cache::resume_partial(to, metadata.len())?
+        .set_times(std::fs::FileTimes::new().set_modified(metadata.modified()?))?;
+    std::fs::set_permissions(to, metadata.permissions())
+}
+
+#[test]
+fn cache_tree_copies_files_when_hard_links_are_unavailable() {
+    use std::io::ErrorKind;
+    let root = tiny::scratch("relocate-link-unavailable");
+    let source = root.join("a/sub");
+    std::fs::create_dir_all(&source).unwrap();
+    let source_file = source.join("demo");
+    relift_cache::write_if_changed(&source_file, b"cached bytes").unwrap();
+    let original = std::fs::metadata(&source_file).unwrap().modified().unwrap();
+    for kind in [
+        ErrorKind::CrossesDevices,
+        ErrorKind::PermissionDenied,
+        ErrorKind::Unsupported,
+    ] {
+        let dest = root.join(format!("{kind:?}"));
+        link_tree_using(&root.join("a"), &dest, &|_, _| Err(kind.into()));
+        let dest = dest.join("sub/demo");
+        assert_eq!(std::fs::read(&dest).unwrap(), b"cached bytes");
+        assert_eq!(
+            std::fs::metadata(&dest).unwrap().modified().unwrap(),
+            original
+        );
+    }
+    std::fs::remove_dir_all(&root).unwrap();
 }
 
 fn copy_tree(from: &Path, to: &Path) {

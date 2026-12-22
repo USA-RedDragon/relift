@@ -16,4 +16,7 @@
 void fsr1_ref(const uint32_t *src, uint32_t sw, const rl_upscale_rect *in, uint32_t *dst, uint32_t dw,
               const rl_upscale_rect *out, float stops);
 
+/** @brief RCAS without EASU, on tightly packed RGB888. */
+void rcas_ref(const uint8_t *src, uint8_t *dst, uint32_t w, uint32_t h, float stops);
+
 #endif

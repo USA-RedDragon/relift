@@ -238,13 +238,11 @@ fn many_software_hmmas_bound_the_inlined_step_count() {
             ..Options::default()
         };
         let s = translate_with(&p, &opts).unwrap();
-        // Drivers that inline even DontInline must see only one fused
-        // step per HMMA, not four outputs times two K steps.
         let ops = spirv_ops(&s.spirv);
-        let calls = ops.iter().filter(|&&op| op == 57).count();
-        assert_eq!(calls, 768 + 1, "no second site for nonfinite inputs");
-        assert!(!ops.contains(&247), "no divergent special-value branch");
-        assert!(ops.contains(&246), "missing loop over fused steps");
+        let count = |code| ops.iter().filter(|&&op| op == code).count();
+        assert_eq!(count(57), 2, "one HMMA site and one fused-step site");
+        assert_eq!(count(247), 1, "only the run's dispatch selection");
+        assert_eq!(count(246), 2, "one run loop and one fused-step loop");
         assert_eq!(
             ops.contains(&115),
             native_f16,
@@ -277,8 +275,8 @@ fn hmma_f16() {
     assert!(HostProfile::nvidia().native_f16);
     assert_eq!(
         calls(&spirv),
-        3 + 8 + 4 + 1,
-        "a call per HMMA, the steps in one helper per shape, and the float step's call of the decoded one"
+        2 + 8 + 4 + 1,
+        "one site per shape, the steps per shape, and the float step's call of the decoded one"
     );
     let mut host = HostProfile::nvidia();
     host.native_f16 = false;
@@ -287,7 +285,7 @@ fn hmma_f16() {
         ..Options::default()
     };
     let s = translate_with(&program(&words), &opts).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(calls(&s.spirv), 3 + 8 + 4);
+    assert_eq!(calls(&s.spirv), 2 + 8 + 4);
     assert_eq!(narrow_warp_path(&words), WarpPath::Shared);
     let mut host = HostProfile::nvidia();
     host.coop_hmma = true;
@@ -503,6 +501,20 @@ fn hmma_of_one_shape_share_one_helper() {
         s2 - s1 < 200,
         "one more HMMA of a shape is a call, not a copy of its steps: {s1} {s2}"
     );
+}
+
+#[test]
+fn hmma_software_run_uses_one_call_site() {
+    let one = w(0x000f_ee00_0000_08ff, 0x0000_0008_040e_723c);
+    let ops = |n| {
+        let spv = check(&vec![one; n], &["HMMA.16816.F16 R14, R4, R8, RZ"]);
+        common::validate(&spv);
+        spirv_ops(&spv)
+    };
+    let count = |ops: &[u32], op| ops.iter().filter(|&&got| got == op).count();
+    let (single, run) = (ops(1), ops(9));
+    assert_eq!(count(&run, 57), count(&single, 57), "software helper sites");
+    assert_eq!(count(&run, 246), count(&single, 246) + 1, "run loop");
 }
 
 fn spirv_ops(words: &[u32]) -> Vec<u32> {

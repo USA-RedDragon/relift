@@ -5,6 +5,7 @@
  * per-user folder per host system.
  */
 #include "runner.h"
+#include "core.h"
 
 #include <relift/override.h>
 #include <relift/settings.h>
@@ -84,6 +85,38 @@ static char *write_tmp(const char *text)
     return path;
 }
 
+TEST(settings_screenfx_strength_is_live_and_bounded_when_component_is_present)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    const char *const key = "picture.screen_shader_strength";
+    const rl_setting_def *strength = rl_settings_def(key);
+#if RL_HAVE_SCREENFX
+    CHECK(strength != NULL);
+    if (!strength)
+        return;
+    CHECK(rl_settings_def("picture.screen_shader") != NULL);
+    CHECK_EQ(strength->type, RL_SETTING_INT);
+    CHECK_EQ(strength->apply, RL_APPLY_LIVE);
+    CHECK_EQ(strength->audience, RL_AUDIENCE_DEBUG);
+    CHECK_EQ(strength->min_int, 0);
+    CHECK_EQ(strength->max_int, 100);
+    CHECK_EQ(strength->step_int, 5);
+    CHECK_EQ(rl_setting_int(key), 100);
+    CHECK_EQ(rl_settings_set(key, "0"), RL_SETTING_OK);
+    CHECK_EQ(rl_setting_int(key), 0);
+    CHECK_EQ(rl_settings_set(key, "65"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set(key, "-5"), RL_SETTING_INVALID);
+    CHECK_EQ(rl_settings_set(key, "66"), RL_SETTING_INVALID);
+    CHECK_EQ(rl_settings_set(key, "105"), RL_SETTING_INVALID);
+    CHECK_EQ(rl_setting_int(key), 65);
+#else
+    CHECK(strength == NULL);
+    CHECK(rl_settings_def("picture.screen_shader") == NULL);
+#endif
+    rl_settings_reset();
+}
+
 TEST(settings_named_picture_techniques_preserve_old_values)
 {
     rl_settings_reset();
@@ -124,6 +157,50 @@ TEST(settings_picture_backend_slots_are_stable)
     CHECK_EQ(rl_setting_choice("picture.hdr", "hdr10"), 1);
     CHECK_EQ(rl_setting_int("picture.hdr_peak"), 1000);
     CHECK_EQ(rl_setting_int("picture.hdr_paper_white"), 203);
+    rl_settings_reset();
+}
+
+static unsigned runtime_pipeline_requests;
+
+static bool count_runtime_pipeline_request(char *path, size_t size)
+{
+    (void)path;
+    (void)size;
+    runtime_pipeline_requests++;
+    return false;
+}
+
+TEST(settings_runtime_watchers_are_installed_once_per_reset)
+{
+    runtime_pipeline_requests = 0;
+    rl_pipeline_list_register(count_runtime_pipeline_request);
+    for (unsigned i = 0; i < 2; i++) {
+        rl_settings_reset();
+        CHECK(!rl_settings_def("picture.aa"));
+        for (unsigned j = 0; j < 20; j++)
+            rl_settings_declare_runtime();
+        CHECK(rl_settings_def("picture.aa"));
+        CHECK_EQ(rl_settings_set("video.save_pipeline_list", "press"), RL_SETTING_OK);
+        CHECK_EQ(runtime_pipeline_requests, i + 1);
+        CHECK_EQ(rl_settings_set("picture.aa", "smaa"), RL_SETTING_OK);
+        CHECK_EQ(rl_settings_set("video.weak_laptop", "press"), RL_SETTING_OK);
+        CHECK_EQ(rl_setting_enum("picture.aa"), 0u);
+    }
+    rl_pipeline_list_register(NULL);
+    rl_settings_reset();
+}
+
+TEST(settings_reset_allows_runtime_settings_to_be_declared_again)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK(rl_settings_def("picture.upscaler") != NULL);
+    rl_settings_declare_runtime();
+    CHECK(rl_settings_def("picture.upscaler") != NULL);
+    rl_settings_reset();
+    CHECK(rl_settings_def("picture.upscaler") == NULL);
+    rl_settings_declare_runtime();
+    CHECK(rl_settings_def("picture.upscaler") != NULL);
     rl_settings_reset();
 }
 
@@ -257,6 +334,51 @@ TEST(settings_later_file_wins_and_a_missing_file_is_skipped)
     CHECK_EQ(rl_setting_int("scale"), 5);
 }
 
+TEST(settings_scalar_environment_errors_name_bad_values_and_constraints)
+{
+    static const rl_setting_def defs[] = {
+        { .key = "test.mode", .type = RL_SETTING_ENUM, .choices = g_modes, .nchoices = 3, .env = "RL_TEST_MODE" },
+        { .key = "test.bool", .type = RL_SETTING_BOOL, .env = "RL_TEST_BOOL" },
+        { .key = "test.int", .type = RL_SETTING_INT, .min_int = 1, .max_int = 9, .def_int = 1, .env = "RL_TEST_INT" },
+        { .key = "test.float", .type = RL_SETTING_FLOAT, .min_float = 0, .max_float = 1, .env = "RL_TEST_FLOAT" },
+    };
+    static const struct { const char *value, *constraint; } cases[] = {
+        { "medium", "off, low, high" }, { "maybe", "true or false" }, { "17", "1 to 9" }, { "2.125", "0 to 1" },
+    };
+    rl_settings_reset();
+    CHECK_EQ(rl_settings_declare(defs, sizeof defs / sizeof defs[0]), 4);
+    for (size_t i = 0; i < sizeof defs / sizeof defs[0]; ++i) {
+        char err[256] = "";
+        CHECK_EQ(setenv(defs[i].env, cases[i].value, 1), 0);
+        CHECK(rl_setting_env_error(defs[i].key, err, sizeof err));
+        CHECK_EQ(unsetenv(defs[i].env), 0);
+        CHECK(strstr(err, cases[i].value) != NULL);
+        CHECK(strstr(err, cases[i].constraint) != NULL);
+    }
+}
+
+TEST(settings_dump_redacts_the_free_text_player_name)
+{
+    static const rl_setting_def player = { .key = "user.name", .type = RL_SETTING_STRING };
+    rl_settings_reset();
+    CHECK_EQ(rl_settings_declare(&player, 1), 1);
+    CHECK_EQ(rl_settings_set("user.name", "private-player-id-for-test"), RL_SETTING_OK);
+    CHECK(!strcmp(rl_setting_str("user.name"), "private-player-id-for-test"));
+    FILE *out = tmpfile();
+    CHECK(out != NULL);
+    rl_settings_dump(out);
+    rewind(out);
+    char line[1024];
+    bool redacted = false, leaked = false;
+    while (fgets(line, sizeof line, out)) {
+        redacted |= strstr(line, "user.name = <redacted> (set)") != NULL;
+        leaked |= strstr(line, "private-player-id-for-test") != NULL;
+    }
+    fclose(out);
+    CHECK(redacted);
+    CHECK(!leaked);
+}
+
 TEST(settings_environment_overrides_every_layer)
 {
     fresh();
@@ -373,6 +495,11 @@ TEST(settings_user_dir_per_host_system)
     CHECK(rl_settings_dir_for(out, sizeof out, RL_DIR_WINDOWS, "game", "C:\\Users\\u", NULL, NULL));
     CHECK(!strcmp(out, "C:\\Users\\u\\AppData\\Roaming\\game"));
     CHECK(!rl_settings_dir_for(out, sizeof out, RL_DIR_WINDOWS, "game", NULL, NULL, NULL));
+    CHECK(rl_settings_dir_for(out, sizeof out, RL_DIR_WINDOWS_LOCAL, "relift", "C:\\Users\\u", NULL, "D:\\Data"));
+    CHECK(!strcmp(out, "D:\\Data\\relift"));
+    CHECK(rl_settings_dir_for(out, sizeof out, RL_DIR_WINDOWS_LOCAL, "relift", "C:\\Users\\u", NULL, "relative"));
+    CHECK(!strcmp(out, "C:\\Users\\u\\AppData\\Local\\relift"));
+    CHECK(!rl_settings_dir_for(out, sizeof out, RL_DIR_WINDOWS_LOCAL, "relift", NULL, NULL, NULL));
     CHECK(!rl_settings_dir_for(out, 8, RL_DIR_XDG, "game", "/home/u", NULL, NULL));
     CHECK(!rl_settings_dir_for(out, sizeof out, RL_DIR_XDG, "../x", "/home/u", NULL, NULL));
     CHECK(!rl_settings_dir_for(out, sizeof out, RL_DIR_XDG, "", "/home/u", NULL, NULL));
@@ -552,7 +679,7 @@ TEST(game_defaults_replace_the_declared_default_and_lose_to_the_player)
     CHECK_EQ(rl_settings_game_defaults(late, 4), 4);
     CHECK_EQ(rl_setting_float("gain"), 0.75);
     CHECK(!strcmp(rl_setting_str("name"), "game"));
-    CHECK(!strcmp(rl_setting_binding("jump"), "gamepad:south,key:z"));
+    CHECK(!strcmp(rl_setting_binding("jump"), "key:x"));
     char buf[4096];
     rl_settings_schema_json(buf, sizeof buf);
     CHECK(strstr(buf, "\"key\":\"mode\"") && strstr(buf, "\"default\":\"high\",\"choices\""));
@@ -573,6 +700,32 @@ TEST(game_defaults_replace_the_declared_default_and_lose_to_the_player)
     rl_settings_reset();
     CHECK_EQ(rl_settings_declare(g_defs, NDEFS), (int)NDEFS);
     CHECK_EQ(rl_setting_enum("mode"), 1u);
+}
+
+TEST(game_menu_binding_default_survives_user_override_and_reset)
+{
+    static const char *const defaults[] = { "input.menu", "gamepad:back&gamepad:start@1s", "bind.p1.jump", "key:x" };
+    static const rl_setting_def port = { .key = "bind.p1.jump", .type = RL_SETTING_BINDING, .def_str = "key:z" };
+    rl_settings_reset();
+    CHECK_EQ(rl_settings_game_defaults(defaults, 2), 2);
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_declare(&port, 1), 1);
+    char *path = write_tmp("{}");
+    CHECK(path != NULL);
+    char *argv[] = { "x", "--relift-settings", path, NULL };
+    rl_settings_args(3, argv);
+    CHECK(rl_settings_save("input.menu", "key:f5"));
+    CHECK(!strcmp(rl_setting_binding("input.menu"), "key:f5"));
+    char text[128];
+    CHECK(rl_setting_has_game_default("input.menu"));
+    CHECK(!rl_setting_has_game_default("bind.p1.jump"));
+    CHECK(rl_setting_text("input.menu", RL_SOURCE_DEFAULT, text, sizeof text));
+    CHECK(!strcmp(text, defaults[1]));
+    CHECK(rl_settings_save("input.menu", NULL));
+    CHECK(!strcmp(rl_setting_binding("input.menu"), defaults[1]));
+    CHECK(!strcmp(rl_setting_binding("bind.p1.jump"), "key:z"));
+    unlink(path);
+    rl_settings_reset();
 }
 
 TEST(a_game_places_a_runtime_setting_on_its_own_page_before_or_after_it_is_declared)
@@ -710,6 +863,11 @@ TEST(render_resolution_is_a_core_setting_any_guest_reads)
     unsetenv("RELIFT_RENDER_RESOLUTION");
     rl_settings_declare_runtime();
     CHECK_EQ(rl_render_resolution_lines(), 0u);
+    CHECK_EQ(rl_setting_int("video.render_resolution"), 0);
+    CHECK_EQ(rl_settings_set("video.render_resolution", "-2"), RL_SETTING_INVALID);
+    CHECK_EQ(rl_settings_set("video.render_resolution", "-1"), RL_SETTING_OK);
+    CHECK_EQ(rl_setting_int("video.render_resolution"), -1);
+    CHECK_EQ(rl_render_resolution_lines(), 0u);
     CHECK_EQ(rl_settings_set("video.render_resolution", "1080"), RL_SETTING_OK);
     CHECK_EQ(rl_render_resolution_lines(), 1080u);
     setenv("RELIFT_RENDER_RESOLUTION", "720", 1);
@@ -815,6 +973,38 @@ TEST(settings_game_file_over_the_all_games_file)
     free(oldx);
 }
 
+TEST(settings_registry_audits_player_facing_workarounds)
+{
+    static const rl_setting_def bad = {
+        .key = "test.workaround", .type = RL_SETTING_BOOL, .description = "A workaround for a host bug",
+    };
+    static const rl_setting_def good = {
+        .key = "picture.test", .type = RL_SETTING_BOOL, .description = "It changes the picture from the console's",
+    };
+    static const rl_setting_def fixes[] = {
+        { .key = "test.fix_player", .type = RL_SETTING_BOOL, .kind = RL_SETTING_FIX },
+        { .key = "test.fix_advanced", .type = RL_SETTING_BOOL, .kind = RL_SETTING_FIX, .audience = RL_AUDIENCE_ADVANCED },
+        { .key = "test.fix_debug", .type = RL_SETTING_BOOL, .kind = RL_SETTING_FIX, .audience = RL_AUDIENCE_DEBUG },
+    };
+    char reason[256];
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_check_rules(reason, sizeof reason), 0u);
+    rl_settings_declare(&bad, 1);
+    rl_settings_declare(&good, 1);
+    CHECK_EQ(rl_settings_check_rules(reason, sizeof reason), 1u);
+    CHECK(strstr(reason, bad.key));
+    CHECK_EQ(rl_settings_check_rules(NULL, 0), 1u);
+    CHECK_EQ(rl_settings_declare(&fixes[0], 1), -1);
+    CHECK_EQ(rl_settings_declare(&fixes[1], 1), -1);
+    CHECK_EQ(rl_settings_declare(&fixes[2], 1), 1);
+    CHECK(rl_settings_def(fixes[0].key) == NULL);
+    CHECK(rl_settings_def(fixes[1].key) == NULL);
+    CHECK(rl_settings_def(fixes[2].key) != NULL);
+    CHECK_EQ(rl_settings_check_rules(NULL, 0), 1u);
+    rl_settings_reset();
+}
+
 TEST(settings_registry_lists_its_declarations)
 {
     fresh();
@@ -849,16 +1039,32 @@ TEST(settings_android_has_no_all_games_layer)
     CHECK(rl_settings_game_file(game, sizeof game));
     CHECK(rl_settings_user_file(user, sizeof user));
     CHECK(!strcmp(game, user));
+    char app_dir[512], watched[600];
+    CHECK(rl_settings_user_dir(app_dir, sizeof app_dir, "relift"));
+    snprintf(watched, sizeof watched, "%s/settings.json", app_dir);
+    CHECK(!strcmp(watched, game));
+    rl_settings_declare_runtime();
+    const char *companion = "display.second_screen_black";
+    const rl_setting_def *def = rl_settings_def(companion);
+    CHECK(def != NULL);
+    CHECK_EQ(def->scope, RL_SCOPE_GAME);
+    CHECK_EQ(def->hosts, RL_HOST_ANDROID);
+    CHECK(!rl_setting_bool(companion));
+    CHECK(rl_settings_save(companion, "true"));
+    CHECK(strstr(slurp(watched), "\"display.second_screen_black\": true") != NULL);
     /* an all-games save is the app's own (per game) save, and only one file is read */
     CHECK(rl_settings_save_all("scale", "7"));
     CHECK_EQ(rl_setting_source_of("scale"), RL_SOURCE_GAME);
     char *argv[] = { "x", NULL };
     fresh();
     rl_settings_set_app("relift");
-    CHECK_EQ(rl_settings_args(1, argv), 1);
+    CHECK_EQ(rl_settings_args(1, argv), 2);
     CHECK_EQ(rl_setting_source_of("scale"), RL_SOURCE_GAME);
+    CHECK(rl_setting_bool(companion));
+    CHECK(rl_settings_save(companion, "false"));
+    CHECK(!rl_setting_bool(companion));
     char gdir[700];
-    snprintf(gdir, sizeof gdir, "%s/.local/share/relift/games", home);
+    snprintf(gdir, sizeof gdir, "%s/games", app_dir);
     CHECK(access(gdir, F_OK) != 0);
     unlink(user);
     char dir[600];

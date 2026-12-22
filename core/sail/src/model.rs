@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 
-use crate::ast::{Clause, Typ};
-use crate::parse::Parser;
+use crate::ast::{Clause, Expr, Typ};
+use crate::parse::{Infix, Parser};
 
 /// A `val` signature: parameter and return types, and the extern name.
 #[derive(Clone, Debug, PartialEq)]
@@ -54,6 +54,7 @@ pub struct Model {
     /// choices, which the generator must not inline silently.
     pub stubs: std::collections::HashSet<String>,
     parsed: RefCell<HashMap<String, Parsed>>,
+    infix: Infix,
     /// The `$relift patch` and `$relift relax` lines of the overlays
     /// loaded, with the number of function texts each changed.
     pub patched: Vec<(String, usize)>,
@@ -499,7 +500,9 @@ impl Model {
                     _ => 'n',
                 };
                 if let [_, n, op, ..] = f[..] {
-                    crate::parse::declare_infix(op, n.parse().ok()?, assoc);
+                    self.infix.insert(op.into(), (n.parse().ok()?, assoc));
+                    self.parsed.get_mut().clear();
+                    self.sigs.get_mut().clear();
                 }
                 Some(())
             }
@@ -804,7 +807,7 @@ impl Model {
         let raws = self.funcs.get(name)?;
         let res = raws
             .iter()
-            .map(|raw| parse_clause(raw))
+            .map(|raw| parse_clause_with(raw, Some(&self.infix)))
             .collect::<Result<Vec<_>, _>>()
             .map(Rc::new);
         self.parsed
@@ -820,11 +823,19 @@ impl Model {
         }
         let raw = self.vals.get(name)?;
         let out = Some(Rc::new(Sig {
-            fun: parse_sig_type(raw, name),
+            fun: parse_sig_type(raw, name, &self.infix),
             extern_: extern_of(raw),
         }));
         self.sigs.borrow_mut().insert(name.to_string(), out.clone());
         out
+    }
+
+    pub fn parse_expr(&self, text: &str) -> Result<Expr, String> {
+        Parser::new(text, Some(&self.infix))?.expr(0)
+    }
+
+    pub(crate) fn parse_typ(&self, text: &str) -> Result<Typ, String> {
+        Parser::new(text, Some(&self.infix))?.typ()
     }
 
     /// Parses every function, in name order: the number that parsed, and the
@@ -868,7 +879,11 @@ fn braced(it: &str) -> Option<&str> {
 }
 
 pub fn parse_clause(raw: &str) -> Result<Clause, String> {
-    let mut p = Parser::new(raw)?;
+    parse_clause_with(raw, None)
+}
+
+fn parse_clause_with(raw: &str, infix: Option<&Infix>) -> Result<Clause, String> {
+    let mut p = Parser::new(raw, infix)?;
     p.expect("function")?;
     if p.peek_text() == "clause" {
         p.skip()?;
@@ -934,7 +949,7 @@ fn strip_effects(s: &str) -> String {
     out
 }
 
-fn parse_sig_type(raw: &str, name: &str) -> Option<(Vec<Typ>, Typ)> {
+fn parse_sig_type(raw: &str, name: &str, infix: &Infix) -> Option<(Vec<Typ>, Typ)> {
     let i = match name.strip_prefix("op") {
         Some(sym) if raw.contains("operator") && !sym.is_empty() => {
             let o = raw.find("operator")? + "operator".len();
@@ -974,7 +989,7 @@ fn parse_sig_type(raw: &str, name: &str) -> Option<(Vec<Typ>, Typ)> {
             }
         }
     }
-    let mut p = Parser::new(&body).ok()?;
+    let mut p = Parser::new(&body, Some(infix)).ok()?;
     match p.typ().ok()? {
         Typ::Fun(ps, r) => Some((ps, *r)),
         t => Some((Vec::new(), t)),

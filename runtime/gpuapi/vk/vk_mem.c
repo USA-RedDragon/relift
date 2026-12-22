@@ -30,6 +30,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+typedef struct vkf_writer {
+    uint64_t offset, size, object;
+    bool image;
+    struct vkf_writer *next;
+} vkf_writer;
+
 /** @brief One VkDeviceMemory. */
 typedef struct vkf_mem {
     /** @brief The handle. */
@@ -51,6 +57,8 @@ typedef struct vkf_mem {
     /** @brief True while the guest has it mapped. */
     bool mapped;
     bool shared;
+    bool externally_writable;
+    vkf_writer *writers;
     /** @brief Tracked shadow: the guest pages, also mapped at shm.host (NULL host when untracked). */
     rl_shm shm;
     /** @brief Tracked shadow: one byte per chunk, nonzero while the guest may access the chunk. */
@@ -95,7 +103,7 @@ uint64_t vkf_va_alloc(uint64_t size, uint64_t align)
             g_used_cap = g_used_cap ? g_used_cap * 2 : 64;
             g_used = realloc(g_used, g_used_cap * sizeof *g_used);
             if (!g_used)
-                rl_finish_exit(RL_EXIT_SOFTWARE);
+                rl_stop("vk", "cannot allocate used address ranges");
         }
         uint32_t i = 0;
         while (i < g_used_n && g_used[i].addr < out)
@@ -294,11 +302,12 @@ static uint32_t dedicated_type_bits(vkf_call *k, VkDevice dev, const VkMemoryAll
  */
 static int import_type(const vkf_dev *d, uint32_t t, uint32_t accept)
 {
-    if (accept & (1u << t))
+    const uint32_t required = d->type_flags[t] | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    if ((accept & (1u << t)) && (d->type_flags[t] & required) == required)
         return (int)t;
     const uint32_t amd = 0xc0u;
-    for (uint32_t i = 0; i < 32; i++)
-        if ((accept & (1u << i)) && (d->type_flags[i] & d->type_flags[t]) == d->type_flags[t] &&
+    for (uint32_t i = 0; i < d->type_count; i++)
+        if ((accept & (1u << i)) && (d->type_flags[i] & required) == required &&
             !(d->type_flags[i] & amd & ~d->type_flags[t]))
             return (int)i;
     return -1;
@@ -343,11 +352,14 @@ uint64_t vkh_vkAllocateMemory(rl_ctx *restrict c, uint8_t *mem)
     ai->memoryTypeIndex = d->host_type[ai->memoryTypeIndex];
     vkf_mem *r = calloc(1, sizeof *r);
     if (!r)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("vk", "cannot allocate device memory record");
     r->size = ai->allocationSize;
     r->flags = d->type_flags[ai->memoryTypeIndex];
     r->mode = d->map_mode;
     r->shared = d->shared;
+    for (const VkBaseInStructure *node = ai->pNext; node; node = node->pNext)
+        if (node->sType != VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO)
+            r->externally_writable = true;
     bool visible = r->flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
     if (visible && r->mode == RL_VK_MAP_PLACED) {
         uint64_t align = d->placed_align ? d->placed_align : 4096;
@@ -526,7 +538,7 @@ static void track_add(vkf_mem *r)
         g_tracked_cap = g_tracked_cap ? g_tracked_cap * 2 : 64;
         g_tracked = realloc(g_tracked, g_tracked_cap * sizeof *g_tracked);
         if (!g_tracked)
-            rl_finish_exit(RL_EXIT_SOFTWARE);
+            rl_stop("vk", "cannot allocate tracked mapping list");
     }
     uint32_t i = 0;
     while (i < g_tracked_n && g_tracked[i]->va < r->va)
@@ -649,8 +661,10 @@ static void unmap_one(vkf_dev *d, vkf_mem *r, void *dev)
             .flags = VK_MEMORY_UNMAP_RESERVE_BIT_EXT,
             .memory = (VkDeviceMemory)(uintptr_t)r->handle,
         };
+        pthread_mutex_lock(&vkf_placement_lock);
         VKF_FN(&d->fns, vkUnmapMemory2KHR)(dev, &ui);
         vkf_vm_set(r->va, r->va_size, RL_VM_NONE, RL_VM_KEEP);
+        pthread_mutex_unlock(&vkf_placement_lock);
     } else if (r->mode == RL_VK_MAP_SHADOW) {
         if (dev) {
             sync_range(r, 0, VK_WHOLE_SIZE, true);
@@ -677,6 +691,11 @@ static void release_one(vkf_dev *d, vkf_mem *r, bool host_alive, void *dev)
         vkf_va_free(r->va);
     }
     free(r->base);
+    while (r->writers) {
+        vkf_writer *writer = r->writers;
+        r->writers = writer->next;
+        free(writer);
+    }
     free(r);
 }
 
@@ -738,6 +757,7 @@ uint64_t vkh_vkMapMemory(rl_ctx *restrict c, uint8_t *mem)
                 .size = VK_WHOLE_SIZE,
             };
             void *p = NULL;
+            pthread_mutex_lock(&vkf_placement_lock);
             res = VKF_FN(k.fns, vkMapMemory2KHR)(dev, &mi, &p);
             if (res >= 0 && p != mem + r->va) {
                 rl_log(RL_LOG_ERROR, "vk", "placed map landed at %p, not guest 0x%llx", p, (unsigned long long)r->va);
@@ -745,6 +765,7 @@ uint64_t vkh_vkMapMemory(rl_ctx *restrict c, uint8_t *mem)
             }
             if (res >= 0)
                 vkf_vm_set(r->va, r->va_size, RL_VM_RW, RL_VM_KEEP);
+            pthread_mutex_unlock(&vkf_placement_lock);
         }
     } else if (r->mode == RL_VK_MAP_SHADOW) {
         void *p = NULL;
@@ -820,18 +841,27 @@ static int ranges(rl_ctx *c, uint8_t *mem, int cmd, bool flush)
     if (!dev)
         return vkf_bad_handle(&k, cmd, c->x[0]);
     uint32_t n = (uint32_t)c->x[1];
-    const VkMappedMemoryRange *rg = vkg_ain_VkMappedMemoryRange(&k, c->x[2], n);
+    VkMappedMemoryRange *rg = vkg_ain_VkMappedMemoryRange(&k, c->x[2], n);
+    if (n && !rg) {
+        c->x[0] = (uint32_t)vkf_result(&k, cmd, VK_ERROR_INITIALIZATION_FAILED);
+        return vkf_end(&k);
+    }
     vkf_dev *d = k.obj->dev;
-    if (flush)
-        for (uint32_t i = 0; i < n; i++) {
-            vkf_mem *r = mem_of(d, (uint64_t)(uintptr_t)rg[i].memory);
-            if (r)
-                sync_range(r, rg[i].offset, rg[i].size, true);
-        }
-    VkResult res = flush ? VKF_FN(k.fns, vkFlushMappedMemoryRanges)(dev, n, rg)
-                         : VKF_FN(k.fns, vkInvalidateMappedMemoryRanges)(dev, n, rg);
+    uint32_t host_count = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        vkf_mem *r = mem_of(d, (uint64_t)(uintptr_t)rg[i].memory);
+        if (r && r->mode == RL_VK_MAP_IMPORT && r->va)
+            continue;
+        if (r && flush)
+            sync_range(r, rg[i].offset, rg[i].size, true);
+        rg[host_count++] = rg[i];
+    }
+    VkResult res = VK_SUCCESS;
+    if (host_count)
+        res = flush ? VKF_FN(k.fns, vkFlushMappedMemoryRanges)(dev, host_count, rg)
+                    : VKF_FN(k.fns, vkInvalidateMappedMemoryRanges)(dev, host_count, rg);
     if (!flush && res >= 0)
-        for (uint32_t i = 0; i < n; i++) {
+        for (uint32_t i = 0; i < host_count; i++) {
             vkf_mem *r = mem_of(d, (uint64_t)(uintptr_t)rg[i].memory);
             if (r)
                 sync_range(r, rg[i].offset, rg[i].size, false);
@@ -866,22 +896,83 @@ static void shadow_sync(vkf_call *k, bool to_host)
     pthread_mutex_unlock(&d->lock);
 }
 
-const uint8_t *vkf_mem_bytes(vkf_call *k, VkDevice dev, uint64_t memory, uint64_t off, uint64_t size, bool *unmap, bool *cached)
+void vkf_mem_gpu_write(vkf_dev *d, uint64_t memory, uint64_t offset, uint64_t size, uint64_t object, bool image)
+{
+    pthread_mutex_lock(&d->lock);
+    vkf_mem *r = vkf_map_get(d->mems, memory);
+    if (r && offset < r->size && size) {
+        if (size > r->size - offset)
+            size = r->size - offset;
+        vkf_writer *w = r->writers;
+        for (; w; w = w->next)
+            if (w->object == object && w->image == image && w->offset == offset && w->size == size)
+                break;
+        if (!w) {
+            w = malloc(sizeof *w);
+            if (!w)
+                rl_stop("vk", "cannot allocate memory writer record");
+            *w = (vkf_writer){ offset, size, object, image, r->writers };
+            r->writers = w;
+        }
+    }
+    pthread_mutex_unlock(&d->lock);
+}
+
+static void forget_writer(uint64_t key, void *value, void *user)
+{
+    (void)key;
+    vkf_mem *r = value;
+    const vkf_writer *match = user;
+    for (vkf_writer **link = &r->writers; *link;) {
+        vkf_writer *w = *link;
+        if (w->object == match->object && w->image == match->image) {
+            *link = w->next;
+            free(w);
+        } else {
+            link = &w->next;
+        }
+    }
+}
+
+void vkf_mem_forget_writer(vkf_dev *d, uint64_t object, bool image)
+{
+    vkf_writer match = { .object = object, .image = image };
+    pthread_mutex_lock(&d->lock);
+    vkf_map_each(d->mems, forget_writer, &match);
+    pthread_mutex_unlock(&d->lock);
+}
+
+VkResult vkf_mem_upload_bytes(vkf_call *k, VkDevice dev, uint64_t memory, uint64_t off, uint64_t size,
+                              const uint8_t **out, bool *unmap, bool *cached)
 {
     *unmap = false;
-    vkf_mem *r = mem_of(k->obj->dev, memory);
-    if (!r || off > r->size || size > r->size - off)
-        return NULL;
+    vkf_dev *d = k->obj->dev;
+    pthread_mutex_lock(&d->lock);
+    vkf_mem *r = vkf_map_get(d->mems, memory);
+    if (!r || off > r->size || size > r->size - off) {
+        pthread_mutex_unlock(&d->lock);
+        return VK_ERROR_MEMORY_MAP_FAILED;
+    }
+    bool writable = r->externally_writable;
+    for (const vkf_writer *w = r->writers; w && !writable; w = w->next)
+        writable = size && off < w->offset + w->size && w->offset < off + size;
+    pthread_mutex_unlock(&d->lock);
+    if (writable)
+        return VK_ERROR_FEATURE_NOT_PRESENT;
     *cached = (r->flags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) || r->mode == RL_VK_MAP_SHADOW;
-    if (r->va && (r->mapped || r->mode == RL_VK_MAP_IMPORT))
-        return vkf.cfg.vm->base + r->va + off;
+    if (r->va && (r->mapped || r->mode == RL_VK_MAP_IMPORT)) {
+        *out = vkf.cfg.vm->base + r->va + off;
+        return VK_SUCCESS;
+    }
     if (!(r->flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT))
-        return NULL;
+        return VK_ERROR_MEMORY_MAP_FAILED;
     void *p = NULL;
-    if (VKF_FN(k->fns, vkMapMemory)(dev, (VkDeviceMemory)(uintptr_t)memory, off, size, 0, &p) < 0)
-        return NULL;
-    *unmap = true;
-    return p;
+    VkResult result = VKF_FN(k->fns, vkMapMemory)(dev, (VkDeviceMemory)(uintptr_t)memory, off, size, 0, &p);
+    if (result == VK_SUCCESS) {
+        *out = p;
+        *unmap = true;
+    }
+    return result;
 }
 
 void vkf_mem_bytes_done(vkf_call *k, VkDevice dev, uint64_t memory, bool unmap)
@@ -904,6 +995,12 @@ uint64_t vkh_vkCreateBuffer(rl_ctx *restrict c, uint8_t *mem)
         return vkf_bad_handle(&k, VKG_vkCreateBuffer, c->x[0]);
     VkBufferCreateInfo *ci = vkg_ain_VkBufferCreateInfo(&k, c->x[1], 1);
     uint64_t gout = c->x[3];
+    const VkBufferUsageFlags read_only = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT |
+                                        VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
+                                        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+    bool gpu_writable = ci && ((ci->usage & ~read_only) ||
+        (ci->flags & (VK_BUFFER_CREATE_SPARSE_BINDING_BIT | VK_BUFFER_CREATE_SPARSE_RESIDENCY_BIT | VK_BUFFER_CREATE_SPARSE_ALIASED_BIT)) ||
+        ci->pNext);
     if (ci && k.obj->dev->map_mode == RL_VK_MAP_IMPORT) {
         VkExternalMemoryBufferCreateInfo *e = NULL;
         for (VkBaseOutStructure *b = (VkBaseOutStructure *)ci->pNext; b; b = b->pNext)
@@ -923,6 +1020,8 @@ uint64_t vkh_vkCreateBuffer(rl_ctx *restrict c, uint8_t *mem)
     }
     VkBuffer b = NULL;
     VkResult r = VKF_FN(k.fns, vkCreateBuffer)(dev, ci, NULL, &b);
+    if (r == VK_SUCCESS && ci && k.obj->dev->decoding)
+        vkf_decode_buffer(k.obj->dev, (uint64_t)(uintptr_t)b, ci->size, gpu_writable);
     if (r >= 0 && gout)
         vkf_s64(&k, gout, (uint64_t)(uintptr_t)b);
     c->x[0] = (uint32_t)vkf_result(&k, VKG_vkCreateBuffer, r);

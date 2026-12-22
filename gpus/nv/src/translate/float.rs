@@ -48,6 +48,7 @@ pub(crate) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
         "FMNMX" => fmnmx(c, i),
         "FSEL" => fsel(c, i),
         "FSETP" => fsetp(c, i),
+        "FCHK" if i.has("DIVIDE") => fchk(c, i),
         "FSET" => fset(c, i),
         "FRND" => frnd(c, i),
         "FSWZADD" => fswzadd(c, i),
@@ -791,6 +792,27 @@ fn cmp_parts(i: &Inst) -> Res<(&'static str, &'static str)> {
         (Some(c), Some(b)) => Ok((c, b)),
         _ => bad(format!("{} form", i.mnemonic)),
     }
+}
+
+fn fchk(c: &mut Ctx, i: &Inst) -> Res<()> {
+    c.inexact("FCHK.DIVIDE: conservative exponent bounds need SM53 hardware confirmation".into());
+    let exponent = |c: &mut Ctx, o: &crate::Operand| -> Res<u32> {
+        let v = c.fsrc_bits(o)?;
+        let hi = c.sh(op::SHIFT_RIGHT_LOGICAL, v, 23);
+        Ok(c.and_k(hi, 255))
+    };
+    let a = exponent(c, &i.ops[1])?;
+    let b = exponent(c, &i.ops[2])?;
+    let a25 = c.sh(op::I_SUB, a, 25);
+    let b1 = c.sh(op::I_SUB, b, 1);
+    let exceptional_a = c.cmp_k(op::U_GREATER_THAN, a25, 254 - 25);
+    let exceptional_b = c.cmp_k(op::U_GREATER_THAN, b1, 252 - 1);
+    let exceptional = c.lor(exceptional_a, exceptional_b);
+    let diff = c.ib(op::I_SUB, a, b);
+    let biased = c.sh(op::I_ADD, diff, 125);
+    let extreme = c.cmp_k(op::U_GREATER_THAN, biased, 126 + 125);
+    let slow = c.lor(exceptional, extreme);
+    c.store_pdst(&i.ops[0], slow)
 }
 
 fn fsetp(c: &mut Ctx, i: &Inst) -> Res<()> {

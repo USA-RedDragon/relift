@@ -2,9 +2,9 @@
 
 Usage: wasm-runtime-pack.py GUEST RUNTIME_DIR DEVICES_A OUT_DIR VERSION [ZIG]
 Writes OUT_DIR/relift-runtime-GUEST-wasm32/ with include/ (the headers the lifted C
-includes), lib/librelift_runtime.a, lib/<devices>.a and manifest.json
+includes), lib/librelift_runtime.a, lib/<devices>.a (GB only) and manifest.json
 (guest, version, target, path, size, sha256 per file), then OUT_DIR/relift-runtime-GUEST-wasm32.tar.zst.
-Only the gb guest is described so far; others add a row to GUESTS.
+Use - for DEVICES_A on all guests except gb.
 """
 import hashlib
 import json
@@ -14,24 +14,80 @@ import sys
 import tempfile
 from pathlib import Path
 
+CONSOLE = {
+    'roster': ['console-sources.txt'],
+    'defines': ['-D_GNU_SOURCE', '-D_WASI_EMULATED_MMAN', '-D_WASI_EMULATED_SIGNAL', '-D_WASI_EMULATED_GETPID'],
+    'link_libs': ['wasi-emulated-getpid', 'wasi-emulated-mman', 'wasi-emulated-signal'],
+    'include_extra': [],
+}
+CONSOLE_SOURCES = [
+    'host/wasm/support.c', 'host/wasm/fiber.c', 'host/wasm/channel.c',
+    'core/desc.c', 'core/dispatch.c', 'core/crash.c', 'core/sched.c',
+    'core/sync.c', 'core/finish.c', 'core/thread.c',
+]
+
 GUESTS = {
+    # Embedded Linux/AArch64 products compile their runtime into bridge.c.
+    'library': {
+        'defines': ['-DRL_EMBED_HEADER="core/embed/checked.h"', '-fno-strict-aliasing'],
+        'include': ['core/include', 'cpus/arm64/include'],
+        'include_extra': ['core/embed', 'cpus/arm64/embed', 'guests/linux/embed'],
+    },
     'gb': {
-        'defines': ['-DRL_GB_LIFTED_ONLY'],
+        'roster': ['console-sources.txt', 'console-gb-sources.txt'],
+        'defines': ['-DRL_GB_LIFTED_ONLY', '-D_GNU_SOURCE', '-D_WASI_EMULATED_MMAN', '-D_WASI_EMULATED_GETPID', '-D_WASI_EMULATED_SIGNAL', '-D_WASI_EMULATED_PROCESS_CLOCKS'],
+        'link_libs': ['wasi-emulated-mman', 'wasi-emulated-getpid', 'wasi-emulated-signal', 'wasi-emulated-process-clocks'],
         'include': ['core', 'core/include', 'cpus/sm83', 'cpus/sm83/include', 'guests/gb', 'guests/gb/exact', 'guests/gb/exact/include'],
-        'sources': ['core/desc.c', 'core/dispatch.c', 'core/crash.c', 'core/finish.c', 'core/thread.c', 'cpus/sm83/sm83.c', 'guests/gb/exact/exact.c',
-                    'host/wasm/channel.c', 'host/wasm/gb.c', 'host/wasm/support.c'],
         'include_extra': ['host/wasm'],
+    },
+    'gba': {
+        **CONSOLE,
+        'include': ['core', 'core/include', 'cpus/arm32', 'cpus/arm32/include',
+                    'guests/gba', 'guests/gba/ppu', 'guests/gba/run', 'guests/gba/run/include'],
+        'sources': [*CONSOLE_SOURCES, 'cpus/arm32/arm32.c', 'cpus/arm32/cp15.c',
+                    'guests/gba/run/cpu.c', 'host/wasm/gba.c'],
+        'globs': ['guests/gba/*.c', 'guests/gba/ppu/*.c', 'guests/gba/bios/*.c'],
+    },
+    'n64': {
+        **CONSOLE,
+        'include': ['core', 'core/include', 'cpus/mips', 'cpus/mips/include',
+                    'cpus/rsp', 'cpus/rsp/include', 'guests/n64', 'guests/n64/run', 'guests/n64/run/include'],
+        'sources': [*CONSOLE_SOURCES, 'cpus/mips/mips.c', 'cpus/mips/cache.c', 'cpus/mips/fpu.c',
+                    'cpus/mips/guard.c', 'cpus/mips/softfloat.c', 'cpus/mips/tlb.c',
+                    'cpus/rsp/pipe.c', 'cpus/rsp/rsp.c', 'guests/n64/run/cpu.c', 'host/wasm/n64.c'],
+        'globs': ['guests/n64/*.c'],
+    },
+    # Checked against relift/src/{wasm_c,nds}.rs in test_wasm_runtime_release.py.
+    'nds': {
+        'defines': ['-DRL_WASM_JSPI'],
+        'link_libs': ['wasi-emulated-getpid'],
+        'include': ['core/include', 'core', 'cpus/arm32/include', 'cpus/arm32',
+                    'guests/nds', 'guests/nds/run', 'guests/nds/run/include'],
+        'include_extra': [],
+        'roster': ['nds-sources.txt'],
+        'globs': ['guests/nds/*.c'],
     },
 }
 
 guest, runtime, devices, out, version = sys.argv[1:6]
 zig = sys.argv[6] if len(sys.argv) > 6 else 'zig'
 spec = GUESTS[guest]
-runtime, devices, out = Path(runtime).resolve(), Path(devices).resolve(), Path(out).resolve()
+if (devices == '-') != (guest != 'gb'):
+    raise SystemExit('DEVICES_A must be an archive for gb and - for all other guests')
+runtime, out = Path(runtime).resolve(), Path(out).resolve()
+devices = None if devices == '-' else Path(devices).resolve()
 name = f'relift-runtime-{guest}-wasm32'
 root = out / name
 shutil.rmtree(root, ignore_errors=True)
 (root / 'lib').mkdir(parents=True)
+
+stager = Path(__file__).resolve().parents[1] / 'stage-runtime-notices.sh'
+if not stager.is_file():
+    raise SystemExit(f'missing {stager}; apply the runtime-notices packaging dependency')
+subprocess.run(['bash', str(stager), str(root / 'licenses')], check=True)
+notice = root / 'licenses/runtime-NOTICES'
+if not notice.is_file() or notice.stat().st_size == 0:
+    raise SystemExit(f'missing or empty packaged notice: {notice}')
 
 for inc in spec['include'] + spec['include_extra']:
     for h in (runtime / inc).rglob('*.h'):
@@ -39,18 +95,26 @@ for inc in spec['include'] + spec['include_extra']:
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(h, dest)
 
-flags = ['-target', 'wasm32-wasi', '-mtail-call', '-std=gnu11', '-O2', '-ffp-contract=off', *spec['defines']]
+flags = ['-target', 'wasm32-wasi', '-mcpu=generic', '-mtail-call', '-std=gnu11', '-O2', '-ffp-contract=off', *spec['defines']]
+# Zig defaults to DWARF, including absolute SDK header paths. Also remap __FILE__.
+flags += ['-g0', f'-ffile-prefix-map={runtime}=/relift/src/runtime']
 flags += ['-I' + str(runtime / i) for i in spec['include'] + spec['include_extra']]
 with tempfile.TemporaryDirectory() as tmp:
     objects = []
-    for i, src in enumerate(spec['sources']):
+    wasm_host = Path(__file__).resolve().parents[2] / 'runtime/host/wasm'
+    sources = [runtime / src for name in spec.get('roster', [])
+               for src in (wasm_host / name).read_text().splitlines()]
+    sources.extend(runtime / src for src in spec.get('sources', []))
+    for pattern in spec.get('globs', []):
+        sources.extend(sorted(runtime.glob(pattern)))
+    for i, src in enumerate(sources):
         obj = Path(tmp) / f'{i:02d}-{Path(src).stem}.o'
-        subprocess.run([zig, 'cc', *flags, '-c', str(runtime / src), '-o', str(obj)], check=True)
+        subprocess.run([zig, 'cc', *flags, '-c', str(src), '-o', str(obj)], check=True)
         objects.append(str(obj))
-    subprocess.run([zig, 'ar', 'rcs', str(root / 'lib/librelift_runtime.a'), *objects], check=True)
-shutil.copyfile(devices, root / 'lib' / devices.name)
-stager = Path(__file__).resolve().parents[1] / 'stage-runtime-notices.sh'
-subprocess.run(['bash', str(stager), str(root / 'licenses')], check=True)
+    if objects:
+        subprocess.run([zig, 'ar', 'rcs', str(root / 'lib/librelift_runtime.a'), *objects], check=True)
+if devices is not None:
+    shutil.copyfile(devices, root / 'lib' / devices.name)
 
 files = []
 for p in sorted(root.rglob('*')):
@@ -59,7 +123,10 @@ for p in sorted(root.rglob('*')):
         files.append({'path': str(p.relative_to(root)), 'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()})
 (root / 'manifest.json').write_text(json.dumps({
     'guest': guest, 'version': version, 'target': 'wasm32-wasip1',
-    'include': 'include', 'include_dirs': spec['include'] + spec['include_extra'], 'runtime': 'lib/librelift_runtime.a', 'devices': 'lib/' + devices.name,
+    'include': 'include', 'include_dirs': spec['include'] + spec['include_extra'],
+    'link_libs': spec.get('link_libs', []),
+    **({'runtime': 'lib/librelift_runtime.a'} if objects else {}),
+    **({'devices': 'lib/' + devices.name} if devices is not None else {}),
     'defines': spec['defines'], 'files': files}, indent=1) + '\n')
 subprocess.run(f'tar --sort=name --mtime=@0 --owner=0 --group=0 -cf - -C {out} {name} | zstd -q -f -T2 -3 -o {out}/{name}.tar.zst', shell=True, check=True)
 print(out / f'{name}.tar.zst', (out / f'{name}.tar.zst').stat().st_size)

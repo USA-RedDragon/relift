@@ -6,7 +6,10 @@
  * one that finds no lifted code and stops the program.
  */
 #include "cpu.h"
+#include "nds_int.h"
 #include "runner.h"
+#include "stop_report.h"
+#include <relift/settings.h>
 
 #include <string.h>
 
@@ -31,6 +34,7 @@ static const rl_guest_desc test_guest = {
 static struct {
     uint32_t boot_sp9, boot_lr7, boot_mode9;
     int exits;
+    unsigned static_hits, overlay_hits;
     bool other_bytes;
     /** @brief count mode: each CPU counts r0 to COUNT_N with a sync point per round, then halts. */
     bool count;
@@ -125,6 +129,7 @@ static uint64_t arm9_main(rl_ctx *c, uint8_t *mem)
 {
     if (rl_nds_cpu_enter(c, 0, 0))
         return rl_nds_cpu_variant(c, ENTRY9, 0)(c, mem);
+    T.static_hits++;
     if (T.count) {
         if (count_body(c, mem, ENTRY9, RL_NDS_ARM9) != RL_OK)
             return RL_PENDING;
@@ -139,6 +144,7 @@ static uint64_t arm9_other(rl_ctx *c, uint8_t *mem)
 {
     if (rl_nds_cpu_enter(c, 2, 0))
         return rl_nds_cpu_variant(c, ENTRY9, 0)(c, mem);
+    T.overlay_hits++;
     T.other_bytes = true;
     return arm9_body(c, mem);
 }
@@ -194,7 +200,128 @@ static void make_program(void)
         g_fns[u] = (rl_nds_fn){at[u], 0, CODE_LEN, fns[u]};
         g_nds_units[u] = (rl_nds_unit){cpus[u], &g_units[u], blobs[u], &g_fns[u], 1, "test", NULL, NULL, 0};
     }
-    g_prog = (rl_nds_program){g_rom, sizeof g_rom, g_nds_units, 3, "test", NULL, 0, NULL};
+    g_prog = (rl_nds_program){g_rom, sizeof g_rom, g_nds_units, 3, "test", NULL, 0, NULL, NULL};
+}
+
+static struct {
+    unsigned mode, polls, owner;
+    uint64_t received, switches;
+    uint32_t word, counter;
+} P;
+
+static bool poll_line(void *user, unsigned y, uint32_t *out)
+{
+    (void)out;
+    rl_nds_run *r = user;
+    if (!y)
+        P.owner = 1 + rl_sched_index(rl_sched_current(r->s));
+    return false;
+}
+
+enum { FIFO_WAIT, REG_COUNTER, STORE_LOOP, SYNC_WAIT, VCOUNT_WAIT, DISP_WAIT, IME_ON };
+
+static void signal_ipc(rl_sched *s, rl_event *e, uint64_t when)
+{
+    (void)s;
+    nds_ipc_write(e->opaque, RL_NDS_ARM9, 0x180, 0x100, 0xffff, when);
+}
+
+static uint64_t poll_send(rl_ctx *c, uint8_t *mem)
+{
+    rl_nds_arm *a = c->machine;
+    rl_nds_cpu_write(c, mem, FCNT, 2, 0x8000);
+    for (unsigned t = 64; t < 6400; t += 64) {
+        rl_sched_stall(a->k, t - rl_sched_now(a->k));
+        c->data_open = 0;
+        (void)rl_nds_cpu_read(c, mem, FCNT, 2);
+    }
+    rl_nds_cpu_write(c, mem, FSEND, 4, 0x12345678);
+    rl_nds_cpu_cp_write(c, RL_CP15_KEY(0, 7, 0, 4), 0, 1);
+    return RL_OK;
+}
+
+static uint64_t poll_recv(rl_ctx *c, uint8_t *mem)
+{
+    rl_nds_arm *a = c->machine;
+    uint32_t addr = FCNT;
+    if (P.mode == SYNC_WAIT)
+        addr = 0x04000180;
+    if (P.mode == VCOUNT_WAIT)
+        addr = 0x04000006;
+    if (P.mode == DISP_WAIT)
+        addr = 0x04000004;
+    rl_nds_cpu_write(c, mem, FCNT, 2, 0x8000);
+    do {
+        P.polls++;
+        c->data_open = 0;
+        c->r[0] = (uint32_t)rl_nds_cpu_read(c, mem, addr, 2);
+        c->time.budget--;
+        if (c->time.budget <= 0 && rl_sync(c, mem, ENTRY7 + 4u) != RL_OK)
+            return RL_PENDING;
+        if (P.mode == REG_COUNTER)
+            c->r[3]++;
+        if (P.mode == STORE_LOOP)
+            rl_nds_cpu_write(c, mem, 0x03800100, 4, 0x77);
+        c->time.budget -= 5;
+        if (c->time.budget <= 0 && rl_sync(c, mem, ENTRY7) != RL_OK)
+            return RL_PENDING;
+    } while ((addr == FCNT ? (c->r[0] & 0x100) : !(c->r[0] & (P.mode == DISP_WAIT ? 2u : 1u))) && P.polls < 2000);
+    P.counter = c->r[3];
+    P.received = rl_sched_now(a->k);
+    P.word = addr == FCNT ? (uint32_t)rl_nds_cpu_read(c, mem, FRECV, 4) : c->r[0];
+    rl_nds_cpu_write(c, mem, HALTCNT, 1, 0x80);
+    return RL_OK;
+}
+
+static void run_poll(unsigned mode, bool reference)
+{
+    static rl_nds_run r;
+    memset(&P, 0, sizeof P);
+    P.mode = mode;
+    CHECK_EQ(rl_core_init(&test_guest, rl_arm32_cpu()), 0);
+    make_rom(0x90);
+    make_program();
+    g_fns[0].fn = poll_send;
+    g_fns[1].fn = poll_recv;
+    CHECK_EQ(rl_nds_run_init(&r, &g_prog), 0);
+    r.max_ticks = reference ? 100000 : 0;
+    rl_event event = {.fire = signal_ipc, .opaque = r.m};
+    if (mode == SYNC_WAIT)
+        rl_sched_post(r.s, &event, 5601);
+    if (mode == IME_ON)
+        nds_irq_write(r.m, RL_NDS_ARM7, 0x208, 1, 0xffffffff, 0);
+    r.m->disp.eng[0].dispcnt |= 8;
+    nds_disp_set_3d(r.m, poll_line, &r);
+    CHECK_EQ(rl_nds_run_start(&r), 0);
+    P.switches = rl_sched_get_stats(r.s)->switches;
+    if (mode == SYNC_WAIT || mode == VCOUNT_WAIT)
+        CHECK_EQ(P.word, 1);
+    else if (mode == DISP_WAIT)
+        CHECK(P.word & 2);
+    else
+        CHECK_EQ(P.word, 0x12345678);
+    rl_nds_run_free(&r);
+}
+
+TEST(nds_idle_status_keeps_the_poll_phase_and_observer_cpu)
+{
+    for (unsigned mode = FIFO_WAIT; mode <= IME_ON; mode++) {
+        run_poll(mode, true);
+        uint64_t tick = P.received, switches = P.switches;
+        unsigned polls = P.polls, counter = P.counter, owner = P.owner;
+        CHECK_EQ(owner, 1 + RL_NDS_ARM7);
+        CHECK(polls > 100);
+        run_poll(mode, false);
+        CHECK_EQ(P.received, tick);
+        CHECK_EQ(P.counter, counter);
+        CHECK_EQ(P.owner, owner);
+        if (mode != REG_COUNTER && mode != STORE_LOOP && mode != IME_ON) {
+            CHECK(P.switches < switches / 4);
+            CHECK(P.polls < polls / 4);
+        } else {
+            CHECK_EQ(P.polls, polls);
+        }
+    }
 }
 
 static int run_mode(rl_nds_run *r, uint8_t first9, bool count)
@@ -216,12 +343,398 @@ static int run_mode(rl_nds_run *r, uint8_t first9, bool count)
 static int run_once(rl_nds_run *r, uint8_t first9) { return run_mode(r, first9, false); }
 
 #if !defined(_WIN32)
-#include "nds_int.h"
 #include <relift/window.h>
 #include <sched.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <sys/wait.h>
+
+#include <relift/frame.h>
+#include <relift/nds/modal.h>
+#include <relift/ports.h>
+
+static unsigned modal_calls;
+static uint16_t resumed_keys;
+static bool modal_resumed;
+
+static void check_modal(void *userdata, uint32_t *pixels, const rl_nds_input *held)
+{
+    rl_nds_arm *arm = userdata;
+    CHECK_EQ(rl_nds_frames(arm->run->m), 0);
+    if (modal_calls++ == 0) {
+        CHECK_EQ(held->keys, RL_NDS_KEY_START);
+        CHECK(held->touch);
+        CHECK_EQ(held->touch_x, 255);
+        CHECK_EQ(held->touch_y, 0);
+        pixels[0] = 63;
+        pixels[256 * 384 - 1] = 63u << 12;
+        return;
+    }
+    CHECK_EQ(rl_script_frame(), 0);
+    CHECK_EQ(pixels[0], 63);
+    CHECK_EQ(pixels[256 * 384 - 1], 63u << 12);
+    CHECK_EQ(held->keys, 0);
+    CHECK(held->x && !held->touch);
+}
+
+static bool draw_modal(void *userdata, uint32_t *pixels, const rl_nds_input *held)
+{
+    check_modal(userdata, pixels, held);
+    return modal_calls == 1;
+}
+
+static uint64_t arm9_modal(rl_ctx *c, uint8_t *mem)
+{
+    rl_nds_modal_run(draw_modal, c->machine);
+    modal_resumed = true;
+    if (modal_calls && !rl_window_backend_current()) {
+        rl_nds_arm *arm = c->machine;
+        while (!rl_nds_frames(arm->run->m) && rl_sched_now(arm->k) < 2 * RL_NDS_FRAME_TICKS) {
+            c->time.budget = 0;
+            if (rl_sync(c, mem, ENTRY9) != RL_OK)
+                return RL_PENDING;
+        }
+        resumed_keys = arm->run->m->pad.in.keys;
+    }
+    return modal_calls ? RL_OK : arm9_body(c, mem);
+}
+
+static uint64_t arm7_battery(rl_ctx *c, uint8_t *mem);
+
+static void run_modal(bool window, bool scripted)
+{
+    make_rom(0x90);
+    make_program();
+    g_fns[0].fn = arm9_modal;
+    if (scripted)
+        g_fns[1].fn = arm7_battery;
+    modal_calls = 0;
+    resumed_keys = 0;
+    modal_resumed = false;
+    rl_ports_script_reset();
+    if (scripted)
+        CHECK(rl_ports_set_script("p0+p1:p1.start,p0+p1:touch.press,p0+p1:touch.x=1,p0+p1:touch.y=-1,"
+                                  "p1+p3:p1.x,1+1:p1.a"));
+    else
+        CHECK_EQ(unsetenv("RELIFT_INPUT_SCRIPT"), 0);
+    char *argv[] = {"nds", "--no-save", "--relift-set", window ? "video=sdl3" : "video=headless",
+                    "--relift-set", "video.nds_layout=stacked"};
+    CHECK_EQ(rl_nds_main(&g_prog, sizeof argv / sizeof *argv, argv), scripted ? 1 : 0);
+}
+
+TEST(nds_modal_samples_entry_and_owns_both_screens_until_resume)
+{
+    run_modal(false, true);
+    CHECK_EQ(modal_calls, 2);
+    CHECK_EQ(rl_frame_count(), 5);
+    CHECK_EQ(rl_script_frame(), 1);
+    CHECK_EQ(resumed_keys, RL_NDS_KEY_A);
+    CHECK(modal_resumed);
+}
+
+
+static uint64_t arm_frames(rl_ctx *c, uint8_t *mem)
+{
+    rl_nds_arm *arm = c->machine;
+    while (rl_sched_now(arm->k) < 201ull * RL_NDS_FRAME_TICKS) {
+        c->time.budget = 0;
+        if (rl_sync(c, mem, c->pc) != RL_OK)
+            return RL_PENDING;
+    }
+    return RL_OK;
+}
+
+TEST(nds_png_frames_writes_all_200_requested_frames)
+{
+    char dir[PATH_MAX], list[1024], path[PATH_MAX + 32];
+    CHECK(t_mkdtemp(dir, sizeof dir, "nds-png-frames.XXXXXX"));
+    size_t used = 0;
+    for (unsigned i = 1; i <= 200; i++)
+        used += (size_t)snprintf(list + used, sizeof list - used, "%s%u", i == 1 ? "" : ",", i);
+    make_rom(0x90);
+    make_program();
+    g_fns[0].fn = arm_frames;
+    g_fns[1].fn = arm_frames;
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (pid == 0) {
+        char *argv[] = {"nds", "--headless", "--no-save", "--png-dir", dir, "--png-frames", list};
+        _exit(rl_nds_main(&g_prog, sizeof argv / sizeof *argv, argv));
+    }
+    int status = 0;
+    CHECK_EQ(waitpid(pid, &status, 0), pid);
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(WEXITSTATUS(status), 1);
+    for (unsigned i = 1; i <= 200; i++) {
+        snprintf(path, sizeof path, "%s/frame%06u.png", dir, i);
+        FILE *f = fopen(path, "rb");
+        CHECK(f != NULL);
+        unsigned char signature[8];
+        CHECK_EQ(fread(signature, 1, sizeof signature, f), sizeof signature);
+        CHECK(memcmp(signature, "\x89PNG\r\n\x1a\n", sizeof signature) == 0);
+        CHECK_EQ(fclose(f), 0);
+        remove(path);
+    }
+    CHECK_EQ(rmdir(dir), 0);
+}
+
+TEST(nds_png_frames_rejects_garbage)
+{
+    make_rom(0x90);
+    make_program();
+    g_prog.rom_len = 0;
+    char *argv[] = {"nds", "--png-frames", "1junk2"};
+    CHECK_EQ(rl_nds_main(&g_prog, 3, argv), 2);
+}
+
+TEST(nds_png_frames_rejects_invalid_lists)
+{
+    const char *values[] = {"", "garbage", "1;2", "1 2", " 1", "1 ", ",1", "1,", "1,,2", "-1", "-0",
+                            "+1", "1,-1", "0x10", "4294967296", "18446744073709551616"};
+    make_rom(0x90);
+    make_program();
+    g_prog.rom_len = 0;
+    for (size_t i = 0; i < sizeof values / sizeof *values; i++) {
+        char *argv[] = {"nds", "--png-frames", (char *)values[i]};
+        CHECK_EQ(rl_nds_main(&g_prog, 3, argv), 2);
+    }
+}
+
+TEST(nds_png_frames_accepts_decimal_lists_and_boundaries)
+{
+    const char *values[] = {"0", "1", "4294967295", "0000000000000000000000000000000000000001",
+                            "0,1,4294967295", "000,01,0004294967295", "1,1"};
+    make_rom(0x90);
+    make_program();
+    g_prog.rom_len = 0;
+    for (size_t i = 0; i < sizeof values / sizeof *values; i++) {
+        char *argv[] = {"nds", "--png-frames", (char *)values[i]};
+        CHECK_EQ(rl_nds_main(&g_prog, 3, argv), 1);
+    }
+}
+
+TEST(nds_png_frames_error_names_option_and_range)
+{
+    int fds[2];
+    CHECK_EQ(pipe(fds), 0);
+    make_rom(0x90);
+    make_program();
+    g_prog.rom_len = 0;
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (pid == 0) {
+        close(fds[0]);
+        if (dup2(fds[1], STDERR_FILENO) < 0)
+            _exit(3);
+        close(fds[1]);
+        char *argv[] = {"nds", "--png-frames", "1;2"};
+        _exit(rl_nds_main(&g_prog, 3, argv));
+    }
+    close(fds[1]);
+    int status = 0;
+    CHECK_EQ(waitpid(pid, &status, 0), pid);
+    char output[2048];
+    ssize_t n = read(fds[0], output, sizeof output - 1);
+    CHECK(n > 0);
+    output[n] = 0;
+    close(fds[0]);
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(WEXITSTATUS(status), 2);
+    CHECK(strstr(output, "--png-frames") != NULL);
+    CHECK(strstr(output, "0..4294967295") != NULL);
+}
+
+TEST(nds_png_frames_rejects_numbers_above_uint32)
+{
+    make_rom(0x90);
+    make_program();
+    g_prog.rom_len = 0;
+    char *argv[] = {"nds", "--png-frames", "4294967296"};
+    CHECK_EQ(rl_nds_main(&g_prog, 3, argv), 2);
+}
+
+TEST(nds_frame_options_reject_numbers_above_uint32)
+{
+    make_rom(0x90);
+    make_program();
+    g_prog.rom_len = 0;
+    char *frames[] = {"nds", "--frames", "4294967296"};
+    char *every[] = {"nds", "--png-every", "4294967296"};
+    char *space[] = {"nds", "--frames", " 1"};
+    CHECK_EQ(rl_nds_main(&g_prog, 3, frames), 2);
+    CHECK_EQ(rl_nds_main(&g_prog, 3, every), 2);
+    CHECK_EQ(rl_nds_main(&g_prog, 3, space), 2);
+}
+
+TEST(nds_peek_rejects_garbage)
+{
+    make_rom(0x90);
+    make_program();
+    g_prog.rom_len = 0;
+    char *argv[] = {"nds", "--peek", "garbage"};
+    CHECK_EQ(rl_nds_main(&g_prog, 3, argv), 2);
+}
+
+TEST(nds_peek_rejects_invalid_addresses)
+{
+    const char *values[] = {"", "-1", "-0", "+1", " 1", "1 ", "12junk", "0x", "09", "4294967296",
+                            "0x100000000", "18446744073709551616"};
+    make_rom(0x90);
+    make_program();
+    g_prog.rom_len = 0;
+    for (size_t i = 0; i < sizeof values / sizeof *values; i++) {
+        char *argv[] = {"nds", "--peek", (char *)values[i]};
+        CHECK_EQ(rl_nds_main(&g_prog, 3, argv), 2);
+    }
+}
+
+TEST(nds_peek_accepts_address_boundaries)
+{
+    const char *values[] = {"0", "0x0", "4294967295", "0xffffffff", "037777777777"};
+    make_rom(0x90);
+    make_program();
+    g_prog.rom_len = 0;
+    for (size_t i = 0; i < sizeof values / sizeof *values; i++) {
+        char *argv[] = {"nds", "--peek", (char *)values[i]};
+        CHECK_EQ(rl_nds_main(&g_prog, 3, argv), 1);
+    }
+}
+
+TEST(nds_max_ticks_rejects_garbage)
+{
+    make_rom(0x90);
+    make_program();
+    g_prog.rom_len = 0;
+    char *argv[] = {"nds", "--max-ticks", "garbage"};
+    CHECK_EQ(rl_nds_main(&g_prog, 3, argv), 2);
+}
+
+TEST(nds_max_ticks_rejects_invalid_values)
+{
+    const char *values[] = {"", "-1", "-0", "+1", " 1", "1 ", "12junk", "0x", "09",
+                            "18446744073709551616", "0x10000000000000000"};
+    make_rom(0x90);
+    make_program();
+    g_prog.rom_len = 0;
+    for (size_t i = 0; i < sizeof values / sizeof *values; i++) {
+        char *argv[] = {"nds", "--max-ticks", (char *)values[i]};
+        CHECK_EQ(rl_nds_main(&g_prog, 3, argv), 2);
+    }
+}
+
+TEST(nds_max_ticks_accepts_boundaries)
+{
+    const char *values[] = {"0", "1", "0x10", "18446744073709551614", "0xfffffffffffffffe",
+                            "18446744073709551615", "0xffffffffffffffff"};
+    make_rom(0x90);
+    make_program();
+    g_prog.rom_len = 0;
+    for (size_t i = 0; i < sizeof values / sizeof *values; i++) {
+        char *argv[] = {"nds", "--max-ticks", (char *)values[i]};
+        CHECK_EQ(rl_nds_main(&g_prog, 3, argv), 1);
+    }
+}
+
+TEST(nds_invalid_rtc_time_fails_runner_start)
+{
+    make_rom(0x90);
+    make_program();
+    rl_nds_declare_settings();
+    CHECK_EQ(rl_settings_set("rtc.time", "2024-257-01 00:00:00"), RL_SETTING_OK);
+    char *argv[] = {"nds", "--headless", "--no-save"};
+    CHECK_EQ(rl_nds_main(&g_prog, 3, argv), 2);
+}
+
+TEST(nds_max_ticks_uint64_max_does_not_stop_immediately)
+{
+    make_rom(0x90);
+    make_program();
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (pid == 0) {
+        char *argv[] = {"nds", "--headless", "--no-save", "--max-ticks", "18446744073709551615"};
+        _exit(rl_nds_main(&g_prog, 5, argv));
+    }
+    int status = 0;
+    CHECK_EQ(waitpid(pid, &status, 0), pid);
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(WEXITSTATUS(status), 0);
+}
+
+TEST(nds_peek_reports_address_boundaries)
+{
+    char dir[PATH_MAX], path[PATH_MAX + 32];
+    CHECK(t_mkdtemp(dir, sizeof dir, "nds-peek-boundary.XXXXXX"));
+    snprintf(path, sizeof path, "%s/output", dir);
+    make_rom(0x90);
+    make_program();
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (pid == 0) {
+        if (!freopen(path, "w", stdout))
+            _exit(3);
+        char *argv[] = {"nds", "--headless", "--no-save", "--peek", "0", "--peek", "0xffffffff"};
+        int rc = rl_nds_main(&g_prog, 7, argv);
+        fflush(stdout);
+        _exit(rc);
+    }
+    int status = 0;
+    CHECK_EQ(waitpid(pid, &status, 0), pid);
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(WEXITSTATUS(status), 0);
+    FILE *f = fopen(path, "r");
+    CHECK(f != NULL);
+    bool zero = false, max = false;
+    char line[256];
+    while (fgets(line, sizeof line, f)) {
+        zero |= strncmp(line, "peek 0x00000000 = ", 18) == 0;
+        max |= strncmp(line, "peek 0xffffffff = ", 18) == 0;
+    }
+    CHECK_EQ(fclose(f), 0);
+    CHECK_EQ(remove(path), 0);
+    CHECK_EQ(rmdir(dir), 0);
+    CHECK(zero);
+    CHECK(max);
+}
+
+TEST(nds_peek_reports_every_requested_address)
+{
+    char dir[PATH_MAX], path[PATH_MAX + 32];
+    CHECK(t_mkdtemp(dir, sizeof dir, "nds-peek.XXXXXX"));
+    snprintf(path, sizeof path, "%s/output", dir);
+    make_rom(0x90);
+    make_program();
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (pid == 0) {
+        if (!freopen(path, "w", stdout))
+            _exit(3);
+        char *argv[43] = {"nds", "--headless", "--no-save"};
+        for (size_t i = 0; i < 20; i++) {
+            argv[3 + i * 2] = "--peek";
+            argv[4 + i * 2] = "0x02000000";
+        }
+        int rc = rl_nds_main(&g_prog, 43, argv);
+        fflush(stdout);
+        _exit(rc);
+    }
+    int status = 0;
+    CHECK_EQ(waitpid(pid, &status, 0), pid);
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(WEXITSTATUS(status), 0);
+    FILE *f = fopen(path, "r");
+    CHECK(f != NULL);
+    unsigned count = 0;
+    char line[256];
+    while (fgets(line, sizeof line, f))
+        if (!strncmp(line, "peek ", 5))
+            count++;
+    fclose(f);
+    remove(path);
+    CHECK_EQ(rmdir(dir), 0);
+    CHECK_EQ(count, 20);
+}
 
 static atomic_bool backup_live, background_returned;
 static char battery_path[PATH_MAX + 16];
@@ -275,6 +788,138 @@ static uint64_t arm7_battery(rl_ctx *c, uint8_t *mem)
 
 static int test_window_init(void) { return 0; }
 static void test_window_wake(void) {}
+
+TEST(nds_modal_skips_unattended_headless)
+{
+    run_modal(false, false);
+    CHECK_EQ(modal_calls, 0);
+    CHECK(modal_resumed);
+}
+
+static bool wait_for_a(void *user, uint32_t *pixels, const rl_nds_input *held)
+{
+    (void)user;
+    (void)pixels;
+    return !(held->keys & RL_NDS_KEY_A);
+}
+
+static uint64_t arm9_wait(rl_ctx *c, uint8_t *mem)
+{
+    (void)c;
+    (void)mem;
+    rl_nds_modal_run(wait_for_a, NULL);
+    _exit(42);
+}
+
+static const char *modal_script;
+
+static void modal_timeout(void)
+{
+    alarm(3);
+    make_rom(0x90);
+    make_program();
+    g_fns[0].fn = arm9_wait;
+    rl_ports_script_reset();
+    if (!rl_ports_set_script(modal_script))
+        _exit(43);
+    char *argv[] = {"nds", "--no-save", "--headless", "--frames", "1", "--max-ticks", "1000000"};
+    rl_nds_main(&g_prog, sizeof argv / sizeof *argv, argv);
+    _exit(44);
+}
+
+TEST(nds_modal_headless_exhaustion_and_stuck_release_are_bounded)
+{
+    modal_script = "p0+p1:p1.b";
+    check_stop_report(modal_timeout, "nds", "headless modal timed out waiting for completion");
+    modal_script = "0+1:p1.a";
+    check_stop_report(modal_timeout, "nds", "headless modal timed out waiting for release");
+}
+
+static unsigned modal_presents;
+static bool close_modal;
+
+static rl_window *modal_open(const char *title, uint32_t width, uint32_t height)
+{
+    (void)title;
+    (void)width;
+    (void)height;
+    static rl_window win;
+    win.b = rl_window_backend_current();
+    return &win;
+}
+
+static void modal_size(rl_window *win, uint32_t *width, uint32_t *height)
+{
+    (void)win;
+    *width = 256;
+    *height = 384;
+}
+
+static void modal_present(rl_window *win, const uint8_t *rgb, uint32_t width, uint32_t height, uint32_t sw, uint32_t sh)
+{
+    if (close_modal && modal_presents == 1)
+        rl_window_emit(win, RL_WINDOW_CLOSE);
+    (void)sw;
+    (void)sh;
+    if (!modal_presents++) {
+        CHECK_EQ(modal_calls, 1);
+        CHECK_EQ(width, 256);
+        CHECK_EQ(height, 384);
+        CHECK_EQ(rgb[0], 255);
+        CHECK_EQ(rgb[256 * 384 * 3 - 1], 255);
+    }
+}
+
+static void modal_close(rl_window *win) { (void)win; }
+static void modal_loop(bool (*done)(void *), void *user)
+{
+    while (!done(user))
+        sched_yield();
+}
+
+static void run_modal_window(void)
+{
+    static const rl_window_backend backend = {
+        .name = "test-nds-modal", .init = test_window_init, .run = modal_loop, .wake = test_window_wake,
+        .open = modal_open, .size = modal_size, .present_rgb = modal_present, .close = modal_close,
+    };
+    const char *video = getenv(RL_WINDOW_ENV);
+    char *saved_video = video ? strdup(video) : NULL;
+    CHECK(!video || saved_video);
+    CHECK_EQ(unsetenv(RL_WINDOW_ENV), 0);
+    rl_window_set_backend(&backend);
+    run_modal(true, true);
+    rl_window_set_backend(NULL);
+    if (saved_video) {
+        int restored = setenv(RL_WINDOW_ENV, saved_video, 1);
+        free(saved_video);
+        CHECK_EQ(restored, 0);
+    }
+    CHECK(modal_presents > 0);
+    CHECK_EQ(modal_calls, 2);
+    CHECK(modal_resumed);
+}
+
+
+TEST(nds_modal_first_window_picture_is_from_arm9_entry)
+{
+    run_modal_window();
+}
+
+TEST(nds_modal_window_close_while_draining_exits_instead_of_resuming)
+{
+    pid_t child = fork();
+    CHECK(child >= 0);
+    if (!child) {
+        close_modal = true;
+        run_modal_window();
+        _exit(42);
+    }
+    int status;
+    CHECK_EQ(waitpid(child, &status, 0), child);
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(WEXITSTATUS(status), 0);
+}
 
 static void test_window_run(bool (*done)(void *), void *user)
 {
@@ -347,6 +992,51 @@ TEST(nds_shutdown_flushes_a_background_save_pending_before_the_first_tick)
 }
 #endif
 
+#if defined(__linux__)
+static unsigned until_spawn_failure;
+static rl_arm32_fetch_fn *installed_fetch;
+void __real_rl_arm32_set_fetch_hook(rl_arm32_fetch_fn *);
+void __wrap_rl_arm32_set_fetch_hook(rl_arm32_fetch_fn *);
+void __wrap_rl_arm32_set_fetch_hook(rl_arm32_fetch_fn *fn)
+{
+    installed_fetch = fn;
+    __real_rl_arm32_set_fetch_hook(fn);
+}
+int __real_rl_sched_spawn(rl_sched_cpu *, rl_sched_body *, void *);
+int __wrap_rl_sched_spawn(rl_sched_cpu *, rl_sched_body *, void *);
+int __wrap_rl_sched_spawn(rl_sched_cpu *k, rl_sched_body *body_fn, void *arg)
+{
+    if (until_spawn_failure && !--until_spawn_failure)
+        return -1;
+    return __real_rl_sched_spawn(k, body_fn, arg);
+}
+
+static int64_t previous_fetch(rl_ctx *c, uint32_t addr, unsigned width, unsigned seq)
+{
+    (void)c;
+    (void)addr;
+    (void)width;
+    (void)seq;
+    return 77;
+}
+
+TEST(nds_second_fiber_failure_preserves_previous_hooks)
+{
+    static rl_nds_run r;
+    rl_arm32_set_fetch_hook(previous_fetch);
+    until_spawn_failure = 2;
+    CHECK_EQ(run_once(&r, 0x90), -1);
+    CHECK_EQ(until_spawn_failure, 0);
+    CHECK(installed_fetch == previous_fetch);
+    CHECK_EQ(rl_arm32_fetch_slow(r.cpu[0].c, ENTRY9, 2, 0), 77);
+    CHECK(!rl_dispatch_find(ENTRY9) && !rl_dispatch_find(ENTRY7) && !rl_dispatch_image());
+    rl_nds_run_free(&r);
+    CHECK_EQ(run_once(&r, 0x90), 0);
+    CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM9, RESULT, 4), 0x1235u);
+    rl_nds_run_free(&r);
+}
+#endif
+
 TEST(nds_run_boots_both_cpus_and_trades_words_over_the_fifo)
 {
     static rl_nds_run r;
@@ -368,8 +1058,117 @@ TEST(nds_run_entry_with_other_bytes_goes_on_in_the_unit_lifted_from_them)
     static rl_nds_run r;
     CHECK_EQ(run_once(&r, 0x55), 0);
     CHECK(T.other_bytes);
+    CHECK_EQ(T.static_hits, 0);
+    CHECK_EQ(T.overlay_hits, 1);
     CHECK_EQ(r.cpu[RL_NDS_ARM9].stats.variants, 1);
     CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM9, RESULT, 4), 0x1235u);
+    rl_nds_run_free(&r);
+}
+
+TEST(nds_direct_call_checks_mode_even_after_an_overlay_cache_hit)
+{
+    static rl_nds_run r;
+    CHECK_EQ(run_once(&r, 0x55), 0);
+    rl_ctx *c = r.cpu[RL_NDS_ARM9].c;
+    c->t = 0;
+    CHECK_EQ(rl_nds_cpu_enter(c, 2, 0), 0);
+    CHECK(rl_nds_cpu_entered(c, 2, 0));
+    CHECK_EQ(rl_nds_cpu_enter(c, 0, 0), 1);
+    CHECK(rl_nds_cpu_variant(c, ENTRY9, 0) == arm9_other);
+    c->t = 1;
+    CHECK(!rl_nds_cpu_entered(c, 2, 0));
+    CHECK_EQ(rl_nds_cpu_enter(c, 2, 0), 1);
+    CHECK(rl_nds_cpu_variant(c, ENTRY9, 1) != arm9_other);
+    rl_nds_run_free(&r);
+}
+
+TEST(nds_thumb_overlay_direct_alias_rejects_identical_arm_bytes)
+{
+    static rl_nds_run r;
+    CHECK_EQ(rl_core_init(&test_guest, rl_arm32_cpu()), 0);
+    make_rom(0x90);
+    make_program();
+    g_fns[2].at |= 1u;
+    g_blob9b[0] = g_blob9[0];
+    CHECK_EQ(rl_nds_run_init(&r, &g_prog), 0);
+    rl_ctx *c = r.cpu[RL_NDS_ARM9].c;
+    c->t = 1;
+    CHECK_EQ(rl_nds_cpu_enter(c, 0, 0), 1);
+    CHECK(rl_nds_cpu_variant(c, ENTRY9, c->t) == arm9_other);
+    CHECK_EQ(rl_nds_cpu_enter(c, 2, 0), 0);
+    CHECK(rl_nds_cpu_entered(c, 2, 0));
+    c->t = 0;
+    CHECK(!rl_nds_cpu_entered(c, 2, 0));
+    CHECK_EQ(rl_nds_cpu_enter(c, 2, 0), 1);
+    CHECK(rl_nds_cpu_variant(c, ENTRY9, c->t) == arm9_main);
+    rl_nds_run_free(&r);
+}
+
+static uint64_t cold_return(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    if (c->pc != ENTRY9 + 4)
+        return RL_PENDING;
+    T.static_hits++;
+    return RL_OK;
+}
+
+static uint64_t hot_return(rl_ctx *c, uint8_t *mem)
+{
+    if (!rl_nds_cpu_entered(c, 2, 0) && rl_nds_cpu_enter(c, 2, 0))
+        return rl_nds_cpu_variant(c, ENTRY9 + 4, c->t)(c, mem);
+    T.overlay_hits++;
+    return RL_OK;
+}
+
+TEST(nds_return_with_identical_cmp_but_different_branch_uses_resident_cold_range)
+{
+    static rl_nds_run r;
+    CHECK_EQ(rl_core_init(&test_guest, rl_arm32_cpu()), 0);
+    make_rom(0x90);
+    make_program();
+    memset(&T, 0, sizeof T);
+
+    /* Only one unit has a hot return at BL's successor. The other can
+     * resume there through its cold copy. Both start with CMP r0, #0. */
+    uint8_t resident[12], other[8];
+    put32(resident, 0xeb000010);
+    put32(resident + 4, 0xe3500000);
+    put32(resident + 8, 0x0a000008);
+    put32(other, 0xe3500000);
+    put32(other + 4, 0x0a000000);
+    put32(g_rom + 0x2c, sizeof resident);
+    memcpy(g_rom + 0x200, resident, sizeof resident);
+    rl_fn_entry fragment = {ENTRY9 + 4, 0, RL_FN_FRAGMENT, cold_return};
+    rl_unit cold = {.fns = &fragment, .fn_count = 1};
+    rl_nds_run_bytes run = {ENTRY9, 0, sizeof resident, 0};
+    g_nds_units[0].blob = resident;
+    g_fns[0].len = sizeof resident;
+    g_nds_units[0].cold = &cold;
+    g_nds_units[0].runs = &run;
+    g_nds_units[0].run_count = 1;
+    g_nds_units[2].blob = other;
+    g_fns[2] = (rl_nds_fn){ENTRY9 + 4, 0, sizeof other, hot_return};
+    CHECK_EQ(rl_nds_run_init(&r, &g_prog), 0);
+    rl_nds_arm *arm = &r.cpu[RL_NDS_ARM9];
+    rl_ctx *c = arm->c;
+    rl_fn resume = arm->table[(ENTRY9 + 4 - arm->lo) >> RL_ARM32_CODE_SHIFT];
+    CHECK(resume == hot_return);
+    CHECK_EQ(resume(c, NULL), RL_OK);
+    CHECK_EQ(T.overlay_hits, 0);
+    CHECK_EQ(T.static_hits, 1);
+    CHECK_EQ(arm->stats.colds, 1);
+
+    /* Swap only the branch, warm the fast path, then restore it. */
+    rl_nds_write(r.m, RL_NDS_ARM9, ENTRY9 + 8, 4, 0x0a000000);
+    CHECK_EQ(resume(c, NULL), RL_OK);
+    CHECK(rl_nds_cpu_entered(c, 2, 0));
+    rl_nds_write(r.m, RL_NDS_ARM9, ENTRY9 + 8, 4, 0x0a000008);
+    CHECK(!rl_nds_cpu_entered(c, 2, 0));
+    CHECK_EQ(resume(c, NULL), RL_OK);
+    CHECK_EQ(T.overlay_hits, 1);
+    CHECK_EQ(T.static_hits, 2);
+    CHECK_EQ(arm->stats.colds, 2);
     rl_nds_run_free(&r);
 }
 

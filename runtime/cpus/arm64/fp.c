@@ -13,6 +13,8 @@
  */
 #include <relift/arm64/abi.h>
 #include <relift/coldcall.h>
+#include <relift/finish.h>
+#include <relift/host_x86.h>
 
 #include "fp.h"
 #include "arm64.h"
@@ -1326,8 +1328,7 @@ int rl_fp_host_fma;
 
 __attribute__((constructor)) static void find_host_fma(void)
 {
-    __builtin_cpu_init();
-    rl_fp_host_fma = __builtin_cpu_supports("fma") ? 1 : 0;
+    rl_fp_host_fma = (rl_x86_vector_features() & RL_X86_FMA) != 0;
 }
 #endif
 
@@ -1425,7 +1426,7 @@ void rl_fp_mxcsr_bad(int fz, uint32_t csr)
             "[relift error fp] lifted code ran with MXCSR 0x%08x under FPCR.FZ %d: a runtime entry or exit left the mode "
             "wrong\n",
             csr, fz);
-    abort();
+    rl_check_fail("fp", "lifted code ran with MXCSR inconsistent with FPCR.FZ");
 }
 
 uint32_t rl_host_get_fpcr(void)

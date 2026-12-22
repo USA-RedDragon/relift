@@ -110,6 +110,7 @@ const LINUX_LAYERS_I386: Layers = Layers {
     ],
     lifted_opt: LIFTED_OPT,
     cache: "linux-runtime-i386",
+    rt_defines: |_| vec!["-DRL_LINUX_I386_GPU_THUNKS".into()],
     cx16: false,
     share_lifted: true,
     skip: &[
@@ -219,9 +220,45 @@ fn quote(s: &str) -> String {
 }
 
 /// The guest path of the executable: where the program was imported from.
-fn guest_path(path: &Path) -> Result<String, BoxError> {
-    let source = crate::paths::canonical(path)?;
-    Ok(source.to_string_lossy().replace('\\', "/"))
+fn guest_path(path: &Path) -> Result<Vec<u8>, BoxError> {
+    let bytes = crate::paths::canonical(path)?
+        .into_os_string()
+        .into_encoded_bytes();
+    #[cfg(windows)]
+    let bytes = bytes
+        .into_iter()
+        .map(|b| if b == b'\\' { b'/' } else { b })
+        .collect();
+    Ok(bytes)
+}
+
+fn write_guest_path(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => quote(text),
+        Err(_) => toml::Value::Array(
+            bytes
+                .iter()
+                .map(|&b| toml::Value::Integer(b.into()))
+                .collect(),
+        )
+        .to_string(),
+    }
+}
+
+fn read_guest_path(value: &toml::Value) -> Result<Vec<u8>, BoxError> {
+    match value {
+        toml::Value::String(text) => Ok(text.as_bytes().into()),
+        toml::Value::Array(bytes) => bytes
+            .iter()
+            .map(|b| {
+                b.as_integer()
+                    .and_then(|n| u8::try_from(n).ok())
+                    .filter(|&b| b != 0)
+                    .ok_or_else(|| "guest path arrays must contain bytes in 1..=255".into())
+            })
+            .collect(),
+        _ => Err("guest path must be a string or byte array".into()),
+    }
 }
 
 pub(crate) fn sha_hex(bytes: &[u8]) -> String {
@@ -255,11 +292,13 @@ pub fn import(
         Some(d) => Some(guest_path(d)?),
         None => None,
     };
-    if let Some(r) = &root
-        && let Some(rest) = exec.strip_prefix(r.trim_end_matches('/'))
-        && rest.starts_with('/')
-    {
-        exec = rest.to_string();
+    if let Some(r) = &root {
+        let end = r.iter().rposition(|&b| b != b'/').map_or(0, |i| i + 1);
+        if let Some(rest) = exec.strip_prefix(&r[..end])
+            && rest.starts_with(b"/")
+        {
+            exec = rest.to_vec();
+        }
     }
     let dynamic = object.interpreter.is_some()
         || object
@@ -273,10 +312,14 @@ pub fn import(
                 path.display()
             )
         })?;
-        let origin = sysroot::normalize(&exec);
-        let origin = origin
-            .rsplit_once('/')
-            .map_or("/", |(d, _)| if d.is_empty() { "/" } else { d });
+        let origin = exec
+            .iter()
+            .rposition(|&b| b == b'/')
+            .map_or(&b"/"[..], |i| &exec[..i.max(1)]);
+        let origin = std::str::from_utf8(origin)
+            .map_err(|_| "the Linux sysroot loader requires a UTF-8 executable directory")?;
+        let origin = sysroot::normalize(origin);
+        let origin = origin.as_str();
         let root =
             Sysroot::new(dir)?.with_overlay(origin, path.parent().unwrap_or(Path::new(".")))?;
         let extra = sysroot::expand_extra(&root, extra, object.machine)?;
@@ -318,9 +361,9 @@ pub fn import(
     if mods.exists() {
         std::fs::remove_dir_all(&mods)?;
     }
-    let mut manifest = format!("exec_path = {}\n", quote(&exec));
+    let mut manifest = format!("exec_path = {}\n", write_guest_path(&exec));
     if dynamic && let Some(r) = &root {
-        manifest.push_str(&format!("sysroot = {}\n", quote(r)));
+        manifest.push_str(&format!("sysroot = {}\n", write_guest_path(r)));
     }
     let all_wrapped = with_split(settings, object.machine, &closure)?;
     if !all_wrapped.is_empty() {
@@ -375,7 +418,7 @@ pub fn import(
         "# The project file, written by relift import.\n\n[game]\nguest = \"linux\"\ntitle = {}\nimport_dir = {}\nprogram = {}\nprogram_sha256 = \"{sha}\"\n{kind}",
         quote(&title),
         quote(&out.display().to_string()),
-        quote(&exec),
+        write_guest_path(&exec),
     );
     let wrote = crate::projectfile::write_stub(Path::new(crate::projectfile::FILE), &text)?;
     ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
@@ -408,21 +451,89 @@ pub(crate) struct Project {
     wrapped: Vec<String>,
     pub(crate) inputs: Vec<Input>,
     data: Vec<program::Data>,
-    exec_path: String,
+    exec_path: Vec<u8>,
     title: String,
     /// The import's sysroot, the guest's root file system.
-    root: Option<String>,
+    root: Option<Vec<u8>>,
     /// `game.cpu`: the CPU the program is lifted for.
     pub(crate) cpu: relift_linux::cpu::GuestCpu,
 }
 
+/// Check bound executable inputs before CPU selection creates a cache directory.
+///
+/// # Errors
+/// Returns the project reader's error for an absent or mismatched input.
+pub fn preflight_original() -> Result<(), BoxError> {
+    let originals = crate::cli::originals();
+    if originals.is_empty() {
+        return Ok(());
+    }
+    match crate::guests::of_project()?.map(|g| g.key) {
+        Some("linux") => project().map(drop),
+        _ if !originals.contains_key("game.program") => Ok(()),
+        Some("macos") => crate::macos::preflight_original(),
+        _ => Err("game.program requires a Linux or macOS project".into()),
+    }
+}
+
+pub(crate) fn read_program(
+    g: &toml::Table,
+    original: Option<&Path>,
+    dir: Option<&Path>,
+) -> Result<Vec<u8>, BoxError> {
+    let path = match original {
+        Some(p) if p.is_absolute() => p.to_path_buf(),
+        Some(_) => return Err("game.program binding must be absolute".into()),
+        None => dir
+            .ok_or("relift.toml has no game.import_dir")?
+            .join(PROGRAM_FILE),
+    };
+    let bytes =
+        std::fs::read(&path).map_err(|e| format!("game.program {}: {e}", path.display()))?;
+    if let Some(pin) = g.get("program_sha256") {
+        let expected = pin
+            .as_str()
+            .ok_or("game.program_sha256 must be a SHA-256 string")?;
+        if !expected.eq_ignore_ascii_case(&sha_hex(&bytes)) {
+            return Err(format!("{} does not match game.program_sha256", path.display()).into());
+        }
+    }
+    Ok(bytes)
+}
+
 pub(crate) fn project() -> Result<Project, BoxError> {
     let g = project_table().ok_or("relift.toml has no [game]")?;
+    load_project(&g, crate::cli::originals())
+}
+
+fn load_project(
+    g: &toml::Table,
+    originals: &std::collections::BTreeMap<String, PathBuf>,
+) -> Result<Project, BoxError> {
+    if let Some(slot) = originals
+        .keys()
+        .find(|key| !matches!(key.as_str(), "game.program" | "game.import_dir"))
+    {
+        return Err(format!("{slot} is not applicable to a Linux project").into());
+    }
+    let original = originals.get("game.program").map(PathBuf::as_path);
     let s = |k: &str| g.get(k).and_then(|v| v.as_str()).map(String::from);
-    let dir = PathBuf::from(s("import_dir").ok_or("relift.toml has no game.import_dir")?);
-    let path = dir.join(PROGRAM_FILE);
-    let bytes = std::fs::read(&path)
-        .map_err(|e| format!("{}: {e}; run relift import again", path.display()))?;
+    let dir = originals
+        .get("game.import_dir")
+        .cloned()
+        .or_else(|| s("import_dir").map(PathBuf::from));
+    let bytes = read_program(g, original, dir.as_deref())?;
+    // A selected directory supplies its own program when none was picked separately.
+    let dynamic = if !originals.is_empty() {
+        let object = elf::parse(&bytes).map_err(|e| format!("game.program: {e}"))?;
+        object.interpreter.is_some()
+            || object
+                .dynamic
+                .as_ref()
+                .is_some_and(|d| !d.needed.is_empty())
+    } else {
+        false
+    };
     let title = s("title").unwrap_or_else(|| "program".into());
     let cpu = match s("cpu") {
         None => relift_linux::cpu::GuestCpu::CortexA57,
@@ -438,18 +549,45 @@ pub(crate) fn project() -> Result<Project, BoxError> {
     }];
     let mut data = Vec::new();
     let mut wrapped = Vec::new();
-    let mut exec_path = s("program").unwrap_or_else(|| "/program".into());
+    let mut exec_path = g
+        .get("program")
+        .map(read_guest_path)
+        .transpose()?
+        .unwrap_or_else(|| b"/program".to_vec());
     let mut root = None;
-    let list = dir.join(MODULES_FILE);
-    if list.exists() {
-        let text = std::fs::read_to_string(&list)?;
+    if dynamic && original.is_some() {
+        let dir = dir.as_deref().ok_or(
+            "dynamic game.program needs the imported Linux sysroot modules (game.import_dir)",
+        )?;
+        let cached = dir.join(PROGRAM_FILE);
+        let previous = std::fs::read(&cached).map_err(|e| {
+            format!(
+                "cannot associate Linux modules with game.program: {}: {e}",
+                cached.display()
+            )
+        })?;
+        if previous != inputs[0].bytes {
+            return Err("Linux modules belong to a different game.program".into());
+        }
+    }
+    if (original.is_none() || dynamic)
+        && let Some(dir) = dir.as_deref()
+        && (dynamic || dir.join(MODULES_FILE).try_exists()?)
+    {
+        let list = dir.join(MODULES_FILE);
+        let text =
+            std::fs::read_to_string(&list).map_err(|e| format!("{}: {e}", list.display()))?;
         let t: toml::Table = text
             .parse()
             .map_err(|e| format!("{}: {e}", list.display()))?;
-        if let Some(p) = t.get("exec_path").and_then(|v| v.as_str()) {
-            exec_path = p.into();
+        if let Some(p) = t.get("exec_path") {
+            let p = read_guest_path(p)?;
+            if dynamic && g.contains_key("program") && exec_path != p {
+                return Err("modules.toml exec_path does not match the guest game.program".into());
+            }
+            exec_path = p;
         }
-        root = t.get("sysroot").and_then(|v| v.as_str()).map(String::from);
+        root = t.get("sysroot").map(read_guest_path).transpose()?;
         if let Some(w) = t.get("wrapped").and_then(|v| v.as_array()) {
             wrapped = w
                 .iter()
@@ -506,6 +644,15 @@ pub(crate) fn project() -> Result<Project, BoxError> {
             }
         }
     }
+    if dynamic {
+        check_modules(&inputs, &wrapped)?;
+    }
+    if dynamic && inputs.len() == 1 {
+        return Err(
+            "missing Linux interpreter or libraries in modules.toml for dynamic game.program"
+                .into(),
+        );
+    }
     Ok(Project {
         wrapped,
         inputs,
@@ -515,6 +662,46 @@ pub(crate) fn project() -> Result<Project, BoxError> {
         root,
         cpu,
     })
+}
+
+/// Check the guest paths from the imported closure, not paths on the build host.
+fn check_modules(inputs: &[Input], wrapped: &[String]) -> Result<(), BoxError> {
+    let main = elf::parse(&inputs[0].bytes).map_err(|e| format!("game.program: {e}"))?;
+    let modules = &inputs[1..];
+    if let Some(path) = main.interpreter.as_deref() {
+        let path = sysroot::normalize(path);
+        if !modules
+            .iter()
+            .any(|m| m.role == Role::Interpreter && m.paths.contains(&path))
+        {
+            return Err(format!("missing Linux interpreter {path} in modules.toml").into());
+        }
+    }
+    for module in modules {
+        let object = elf::parse(&module.bytes).map_err(|e| format!("{}: {e}", module.name))?;
+        if object.machine != main.machine {
+            return Err(format!(
+                "{} does not match the game.program architecture",
+                module.name
+            )
+            .into());
+        }
+    }
+    if let Some(dynamic) = main.dynamic {
+        for need in dynamic.needed {
+            if !wrapped.contains(&need)
+                && !modules.iter().any(|m| {
+                    m.name == need
+                        || m.paths
+                            .iter()
+                            .any(|p| p == &need || p.rsplit('/').next() == Some(need.as_str()))
+                })
+            {
+                return Err(format!("missing Linux dependency {need} in modules.toml").into());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The sonames of the libraries the runtime wraps, for an i386 program
@@ -544,7 +731,7 @@ fn manifests_of(
     machine: Machine,
 ) -> Result<Vec<relift_linux::thunks::Wrapped>, BoxError> {
     use relift_linux::thunks::{Lp64, manifests, manifests64};
-    let rt = crate::build::runtime_dir(settings);
+    let rt = crate::build::runtime_dir(settings)?;
     Ok(match machine {
         Machine::X86 => manifests(&rt)?,
         Machine::X86_64 => manifests64(&rt, Lp64::X86_64)?,
@@ -582,7 +769,7 @@ fn wrapped_libs(
         return Ok(Vec::new());
     }
     let all = manifests_of(settings, machine)?;
-    let wanted: Vec<_> = relift_linux::thunks::wanted(&all, sonames)
+    let mut wanted: Vec<_> = relift_linux::thunks::wanted(&all, sonames)
         .into_iter()
         .cloned()
         .collect();
@@ -596,6 +783,14 @@ fn wrapped_libs(
             sonames.join(", ")
         )
         .into());
+    }
+    if machine == Machine::X86
+        && wanted.iter().any(|l| l.name == "egl")
+        && !wanted.iter().any(|l| l.name == "gl")
+        && let Some(gl) = all.into_iter().find(|l| l.name == "gl")
+    {
+        wanted.push(gl);
+        wanted.sort_by(|a, b| a.soname.cmp(&b.soname));
     }
     Ok(wanted)
 }
@@ -635,17 +830,25 @@ fn thunk_sources(
         );
         return out;
     }
-    let dir = rt.join("guests/linux/thunks");
+    let dir = rt.join("gpuapi/i386");
     let mut out = vec![dir.join("tg.c")];
-    for hand in ["gl", "sdl2"] {
-        if wrapped.iter().any(|w| w.name == hand) {
-            out.push(dir.join(format!("{hand}_hand.c")));
-        }
+    let has = |name: &str| wrapped.iter().any(|w| w.name == name);
+    if has("gl") || has("egl") {
+        out.push(dir.join("gl_hand.c"));
+    }
+    if has("gl") {
+        out.push(dir.join("glx_hand.c"));
+    }
+    if has("egl") {
+        out.push(dir.join("egl_hand.c"));
+    }
+    if has("vulkan") {
+        out.push(dir.join("vulkan_hand.c"));
     }
     out.extend(
         wrapped
             .iter()
-            .map(|w| dir.join(format!("gen/{0}/tg_{0}.c", w.name))),
+            .map(|w| rt.join(relift_linux::thunks::i386_table_source(&w.name))),
     );
     out
 }
@@ -763,6 +966,7 @@ fn emit_cold<T: lift::Target>(
             trampoline: lifted.trampoline,
             preempt_resume: true,
             count_insns: true,
+            hooks: emit.hooks_in(&from),
             ..relift_emit::Options::default()
         },
         &mut |_, _| {},
@@ -817,6 +1021,120 @@ fn emit_cold<T: lift::Target>(
         unit,
         map: sym,
     })
+}
+
+/// The name a hook gives a Linux module: `main` for the executable,
+/// otherwise the file name with punctuation replaced by underscores.
+fn module_name(p: &program::Placed) -> String {
+    if p.role == Role::Main {
+        return "main".into();
+    }
+    let mut name: String = p
+        .name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    if name.starts_with(|c: char| c.is_ascii_digit()) {
+        name.insert(0, '_');
+    }
+    name
+}
+
+pub(crate) fn discover_elf<W: std::io::Write + Send, R>(
+    ui: &mut relift_progress::Reporter<W>,
+    rows: &[usize],
+    work: impl FnOnce(&mut dyn FnMut(lift::Progress)) -> R,
+) -> R {
+    use crate::ui::Discovery;
+    use lift::Progress::{Analyze, Cached, Discovered};
+    use relift_analyze::Progress::{Found, Lifted};
+
+    // A new continuation may restart discovery for any module. Only the
+    // final layouts have a program-wide count; earlier counts are per pass.
+    let row = ui.row("ELF");
+    let pass = |i: usize, round: usize| format!("module {}, pass {}", i + 1, round + 1);
+    crate::ui::discover_events(
+        ui,
+        row,
+        "discover",
+        "",
+        |mut send| work(&mut send),
+        |ui, event| match event {
+            Analyze(i, round, Found { entries, explored }) => {
+                Discovery::new(entries as u64, "entries")
+                    .note(format!("{explored} explored, {}", pass(i, round)))
+                    .render(ui, row)
+            }
+            Analyze(i, round, Lifted { done, .. }) => {
+                Discovery::new(done as u64, "functions outlined")
+                    .note(pass(i, round))
+                    .render(ui, row)
+            }
+            Cached(i, round, functions) => Discovery::new(functions as u64, "cached functions")
+                .note(pass(i, round))
+                .render(ui, row),
+            Discovered { functions, cached } => {
+                let mut summary = noun(functions as u64, "function");
+                if cached != 0 {
+                    summary.push_str(&format!(
+                        ", {cached} of {} cached",
+                        noun(rows.len() as u64, "module")
+                    ));
+                }
+                ui.done(row, Line::new().text(summary));
+                for &module in rows {
+                    ui.begin(module, "lift");
+                }
+            }
+        },
+    )
+}
+
+#[test]
+fn linux_discovery_reports_each_pass_then_only_the_final_layout() {
+    use relift_progress::{ManualClock, Mode, Reporter, Verbosity};
+    let clock = ManualClock::new();
+    let mut ui = Reporter::new(
+        Vec::new(),
+        Box::new(clock.clone()),
+        Mode::Plain,
+        false,
+        120,
+        Verbosity::Normal,
+    );
+    let rows = [ui.row("main"), ui.row("lib")];
+    discover_elf(&mut ui, &rows, |on| {
+        clock.advance(std::time::Duration::from_secs(5));
+        on(lift::Progress::Analyze(
+            0,
+            0,
+            relift_analyze::Progress::Found {
+                entries: 19,
+                explored: 8,
+            },
+        ));
+        clock.advance(std::time::Duration::from_secs(5));
+        on(lift::Progress::Cached(1, 1, 3));
+        on(lift::Progress::Discovered {
+            functions: 23,
+            cached: 1,
+        });
+    });
+    ui.done(rows[0], Line::new().text("emitted"));
+    let log = std::str::from_utf8(ui.sink()).unwrap();
+    for msg in [
+        "discovering code",
+        "19 entries",
+        "8 explored",
+        "module 2, pass 2",
+        "3 cached functions",
+        "23 functions",
+        "1 of 2 modules cached",
+        "emitted",
+    ] {
+        assert!(log.contains(msg), "{msg} missing: {log}");
+    }
+    assert!(!log.contains('%'));
 }
 
 /// What a build made.
@@ -875,6 +1193,33 @@ pub fn build(
     let mut program =
         program::place_with(p.inputs, p.data, &wrapped).map_err(|e| format!("{}: {e}", p.title))?;
     program.root = p.root.clone();
+    let named_modules: Vec<_> = program
+        .modules
+        .iter()
+        .map(|p| (module_name(p), p.image.base, p.image.bytes.len() as u64))
+        .collect();
+    let names: Vec<_> = named_modules.iter().map(|(n, _, _)| n.as_str()).collect();
+    let mods = crate::mods::guest::read_project(crate::mods::cpus::A64, &names)?;
+    if !mods.is_empty() {
+        if machine != Machine::Aarch64 {
+            return Err("Linux bundled code hooks support only AArch64".into());
+        }
+        let distinct: BTreeSet<_> = names.iter().copied().collect();
+        if distinct.len() != names.len() {
+            return Err("Linux bundled hooks need unambiguous module names".into());
+        }
+    }
+    let bases: Vec<_> = named_modules
+        .iter()
+        .map(|(n, b, _)| (n.clone(), *b))
+        .collect();
+    let hook_src = |entry, insts: &[(u64, bool)]| {
+        mods.hooks_of(entry, insts, &|m, off| {
+            let (_, base, size) = named_modules.iter().find(|(n, _, _)| n == m)?;
+            (off < *size).then(|| base.checked_add(off)).flatten()
+        })
+    };
+    program.bundled_mods = !mods.is_empty();
     let placed = &program.modules;
     // The image id names the lifted code, so it covers the CPU it was lifted for.
     let mut all = format!("{:?}", p.cpu).into_bytes();
@@ -903,9 +1248,6 @@ pub fn build(
     })?;
     let placed = &program.modules;
     let rows: Vec<usize> = placed.iter().map(|m| ui.row(&m.name)).collect();
-    for &row in &rows {
-        ui.begin(row, "lift");
-    }
     let failed: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
     let write = |i: usize, f: relift_emit::File| {
         let udir = cdir.join("unit").join(i.to_string());
@@ -919,6 +1261,9 @@ pub fn build(
         }
     };
     let emit = lift::Emit {
+        hooks: program
+            .bundled_mods
+            .then_some(&hook_src as relift_emit::HookSource<'_>),
         redirects: Default::default(),
         force_trampoline: settings.emit.trampoline,
         cold: settings.emit.cold,
@@ -929,13 +1274,16 @@ pub fn build(
         }),
     };
     relift_proc::memlog::phase("load");
-    let results = lift::lift_program_taking(
-        &mut program.modules,
-        (program.arch, p.cpu),
-        id,
-        &emit,
-        &write,
-    )
+    let results = discover_elf(ui, &rows, |on| {
+        lift::lift_program_taking_progress(
+            &mut program.modules,
+            (program.arch, p.cpu),
+            id,
+            &emit,
+            &write,
+            on,
+        )
+    })
     .map_err(|e| format!("{}: {e}", p.title))?;
     let placed = &program.modules;
     if let Some(e) = failed
@@ -1023,6 +1371,7 @@ pub fn build(
             )),
         );
     }
+    mods.check_placed()?;
     relift_proc::memlog::phase("cold emit");
     if relift_proc::memlog::stop() {
         return Err("stopped after the lift (RELIFT_MEM_LOG=stop)".into());
@@ -1050,11 +1399,21 @@ pub fn build(
         }
     }
     prog.extend(thunk_sources(
-        &crate::build::runtime_dir(settings),
+        &crate::build::runtime_dir(settings)?,
         &program.wrapped,
         program.arch,
     ));
+    if let Some(table) = mods.table_c(&bases) {
+        prog.extend(mods.write_units(&cdir.join("mods"), &bases, false)?);
+        let path = cdir.join("mod_settings.c");
+        relift_cache::write_if_changed(
+            &path,
+            format!("{table}\n{}", mods.settings_c()).as_bytes(),
+        )?;
+        prog.push(path);
+    }
     let mut doc = crate::info::linux_document(&p.title);
+    doc.mods.bundled = mods.bundled_keys();
     crate::kind::stamp(&mut doc)?;
     crate::cpu::stamp(&mut doc, settings, cross.is_none())?;
     let info_c = cdir.join(crate::info::C_FILE);
@@ -1073,7 +1432,7 @@ pub fn build(
     }
     // The run-time code engine: A64 and IA-32 programs link it; x86-64
     // and PowerPC Linux programs have none yet (no glue, no library).
-    let rt = crate::build::runtime_dir(settings);
+    let rt = crate::build::runtime_dir(settings)?;
     let engine = match program.arch {
         relift_linux::cpu::Arch::Aarch64 => Some((
             relift_rtcode::glue::c_glue(
@@ -1136,6 +1495,162 @@ pub fn run(settings: &Settings, args: &[String], ui: &mut Ui) -> Result<i32, Box
         .env("RELIFT_SELF_WRITE_LOG", &log)
         .status()?;
     Ok(status.code().unwrap_or(128))
+}
+
+#[cfg(test)]
+mod original_tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn an_imported_guest_path_keeps_a_literal_backslash() {
+        let dir = std::env::temp_dir().join(format!("relift-path-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(r"guest\name");
+        relift_cache::write_if_changed(&path, &[]).unwrap();
+        let guest = guest_path(&path).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(
+            AsRef::<[u8]>::as_ref(&guest).ends_with(br"/guest\name"),
+            "{guest:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_imported_guest_path_keeps_non_utf8_bytes() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let dir = std::env::temp_dir().join(format!("relift-byte-path-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(std::ffi::OsStr::from_bytes(b"guest\xff"));
+        relift_cache::write_if_changed(&path, &[]).unwrap();
+        let guest = guest_path(&path).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(
+            AsRef::<[u8]>::as_ref(&guest).ends_with(b"/guest\xff"),
+            "{guest:?}"
+        );
+    }
+
+    fn dynamic_elf() -> Vec<u8> {
+        let mut elf = vec![0u8; 128];
+        elf[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+        elf[16] = 2;
+        elf[18] = 62;
+        elf[20] = 1;
+        elf[32] = 64;
+        elf[52] = 64;
+        elf[54] = 56;
+        elf[56] = 1;
+        elf[64] = 3;
+        elf[72] = 120;
+        elf[96] = 8;
+        elf[120..].copy_from_slice(b"/lib/ld\0");
+        elf
+    }
+
+    #[test]
+    fn dynamic_original_needs_the_interpreter_at_its_guest_path() {
+        let elf = dynamic_elf();
+        let main = Input {
+            name: "example".into(),
+            role: Role::Main,
+            paths: Vec::new(),
+            bytes: elf,
+        };
+        let err = check_modules(&[main], &[]).unwrap_err();
+        assert!(err.to_string().contains("/lib/ld"));
+    }
+
+    #[test]
+    fn dynamic_original_reads_modules_from_the_bound_import_dir() {
+        let dir = std::env::temp_dir().join(format!("relift-modules-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(MODULES_DIR)).unwrap();
+        let elf = dynamic_elf();
+        let picked = dir.join("picked");
+        relift_cache::write_if_changed(&picked, &elf).unwrap();
+        relift_cache::write_if_changed(&dir.join(PROGRAM_FILE), &elf).unwrap();
+        relift_cache::write_if_changed(&dir.join(MODULES_DIR).join("ld"), &elf).unwrap();
+        let modules = format!(
+            "exec_path='/bin/demo'\n[[module]]\nname='ld'\nfile='ld'\nrole='interpreter'\npaths=['/lib/ld']\nsha256='{}'",
+            sha_hex(&elf)
+        );
+        relift_cache::write_if_changed(&dir.join(MODULES_FILE), modules.as_bytes()).unwrap();
+        let game = "import_dir='obsolete'\nprogram='/bin/demo'"
+            .parse()
+            .unwrap();
+        let originals = [
+            ("game.program".into(), picked),
+            ("game.import_dir".into(), dir.clone()),
+        ]
+        .into();
+        let dir_only = [("game.import_dir".into(), dir.clone())].into();
+        for bindings in [&originals, &dir_only] {
+            let p = load_project(&game, bindings).unwrap();
+            assert_eq!(p.inputs.len(), 2);
+            assert_eq!(p.inputs[1].paths, ["/lib/ld"]);
+            for (bad, message) in [
+                (
+                    modules.replace("/bin/demo", "/bin/other"),
+                    "exec_path does not match",
+                ),
+                (
+                    modules.replace("/lib/ld", "/bad/ld"),
+                    "missing Linux interpreter",
+                ),
+            ] {
+                relift_cache::write_if_changed(&dir.join(MODULES_FILE), bad.as_bytes()).unwrap();
+                let error = load_project(&game, bindings).err().expect(message);
+                assert!(error.to_string().contains(message), "{error}");
+                relift_cache::write_if_changed(&dir.join(MODULES_FILE), modules.as_bytes())
+                    .unwrap();
+            }
+        }
+        relift_cache::write_if_changed(&dir.join(MODULES_DIR).join("ld"), b"changed").unwrap();
+        let error = load_project(&game, &originals).err().unwrap();
+        assert!(error.to_string().contains("changed since the import"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn static_original_ignores_old_modules_and_keeps_guest_path() {
+        let dir = std::env::temp_dir().join(format!("relift-original-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("picked");
+        let mut elf = vec![0u8; 120];
+        elf[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+        elf[16] = 2;
+        elf[18] = 62;
+        elf[20] = 1;
+        elf[32] = 64;
+        elf[52] = 64;
+        elf[54] = 56;
+        elf[56] = 1;
+        elf[64] = 1;
+        elf[68] = 5;
+        elf[96] = 120;
+        elf[104] = 120;
+        relift_cache::write_if_changed(&path, &elf).unwrap();
+        relift_cache::write_if_changed(&dir.join(PROGRAM_FILE), b"stale").unwrap();
+        relift_cache::write_if_changed(&dir.join(MODULES_FILE), b"[[module]]\nrole='data'")
+            .unwrap();
+        let mut game: toml::Table = "program='/usr/bin/example'".parse().unwrap();
+        game.insert("program_sha256".into(), sha_hex(&elf).to_uppercase().into());
+        let originals = [("game.program".into(), path)].into();
+        let p = load_project(&game, &originals).unwrap();
+        assert_eq!(p.inputs[0].bytes, elf);
+        game.insert("import_dir".into(), dir.to_str().unwrap().into());
+        let p = load_project(&game, &originals).unwrap();
+        assert_eq!(p.exec_path, b"/usr/bin/example");
+        assert_eq!(p.inputs.len(), 1);
+        assert!(p.data.is_empty());
+        game.insert("program_sha256".into(), sha_hex(b"stale").into());
+        let error = load_project(&game, &originals).err().unwrap();
+        assert!(error.to_string().contains("game.program_sha256"));
+        assert_eq!(std::fs::read(dir.join(PROGRAM_FILE)).unwrap(), b"stale");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
 
 #[cfg(test)]
@@ -1220,24 +1735,29 @@ mod thunk_tests {
         let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
         assert!(thunk_sources(&rt, &[], relift_linux::cpu::Arch::I386).is_empty());
         assert!(thunk_sources(&rt, &[lib("gl")], relift_linux::cpu::Arch::Ppc).is_empty());
-        let z = thunk_sources(&rt, &[lib("z")], relift_linux::cpu::Arch::I386);
-        let names: Vec<_> = z
+        let sources = thunk_sources(
+            &rt,
+            &[lib("egl"), lib("gl"), lib("vulkan")],
+            relift_linux::cpu::Arch::I386,
+        );
+        let names: Vec<_> = sources
             .iter()
             .map(|p| p.strip_prefix(&rt).unwrap().display().to_string())
             .collect();
         assert_eq!(
             names,
             [
-                "guests/linux/thunks/tg.c",
-                "guests/linux/thunks/gen/z/tg_z.c"
+                "gpuapi/i386/tg.c",
+                "gpuapi/i386/gl_hand.c",
+                "gpuapi/i386/glx_hand.c",
+                "gpuapi/i386/egl_hand.c",
+                "gpuapi/i386/vulkan_hand.c",
+                "gpuapi/egl/gen/i386/egl.c",
+                "gpuapi/gl/gen/i386/gl.c",
+                "gpuapi/vk/gen/i386/vki.c",
             ]
         );
-        let both = thunk_sources(&rt, &[lib("gl"), lib("z")], relift_linux::cpu::Arch::I386);
-        assert!(both.iter().any(|p| p.ends_with("gl_hand.c")));
-        let sdl = thunk_sources(&rt, &[lib("sdl2")], relift_linux::cpu::Arch::I386);
-        assert!(sdl.iter().any(|p| p.ends_with("sdl2_hand.c")));
-        assert!(sdl.iter().all(|p| p.is_file()));
-        for f in z.iter().chain(&both) {
+        for f in sources {
             assert!(f.is_file(), "{}", f.display());
         }
     }

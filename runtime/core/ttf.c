@@ -7,6 +7,7 @@
  */
 #include "ttf.h"
 
+#include <float.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,7 +19,7 @@ static uint16_t u16(const rl_ttf *f, size_t o) { return o + 2 <= f->n ? (uint16_
 static int16_t s16(const rl_ttf *f, size_t o) { return (int16_t)u16(f, o); }
 static uint32_t u32(const rl_ttf *f, size_t o) { return (uint32_t)u16(f, o) << 16 | u16(f, o + 2); }
 
-static uint32_t table(const rl_ttf *f, const char tag[4])
+static uint32_t table_extent(const rl_ttf *f, const char tag[4], size_t *extent)
 {
     uint16_t count = u16(f, 4);
     for (uint32_t i = 0; i < count; i++) {
@@ -27,11 +28,17 @@ static uint32_t table(const rl_ttf *f, const char tag[4])
             return 0;
         if (!memcmp(f->d + rec, tag, 4)) {
             uint32_t off = u32(f, rec + 8), len = u32(f, rec + 12);
-            return (size_t)off + len <= f->n ? off : 0;
+            if (off > f->n || len > f->n - off)
+                return 0;
+            if (extent)
+                *extent = len;
+            return off;
         }
     }
     return 0;
 }
+
+static uint32_t table(const rl_ttf *f, const char tag[4]) { return table_extent(f, tag, NULL); }
 
 /* ---- CFF (the Compact Font Format table of an OpenType font, Adobe TN 5176; charstrings, TN 5177) */
 
@@ -237,8 +244,8 @@ bool rl_ttf_init(rl_ttf *f, const uint8_t *data, size_t n)
         if (!cff_init(f, cff))
             return false;
     } else {
-        f->glyf = table(f, "glyf");
-        f->loca = table(f, "loca");
+        f->glyf = table_extent(f, "glyf", &f->glyf_size);
+        f->loca = table_extent(f, "loca", &f->loca_size);
         if (!f->glyf || !f->loca)
             return false;
     }
@@ -327,7 +334,7 @@ void rl_ttf_metrics(const rl_ttf *f, float px, float *ascent, float *descent)
 /** @brief The bytes of glyph g: offset and length in the font, false for none. */
 static bool glyph_span(const rl_ttf *f, uint32_t g, size_t *off, size_t *len)
 {
-    if (g >= f->nglyphs)
+    if (g >= f->nglyphs || ((size_t)g + 2) * (f->loca_long ? 4 : 2) > f->loca_size)
         return false;
     size_t a, b;
     if (f->loca_long) {
@@ -337,7 +344,7 @@ static bool glyph_span(const rl_ttf *f, uint32_t g, size_t *off, size_t *len)
         a = (size_t)u16(f, f->loca + (size_t)g * 2) * 2;
         b = (size_t)u16(f, f->loca + (size_t)g * 2 + 2) * 2;
     }
-    if (b <= a || f->glyf + b > f->n)
+    if (b < a || b > f->glyf_size)
         return false;
     *off = f->glyf + a;
     *len = b - a;
@@ -350,7 +357,7 @@ typedef struct sink {
     int32_t w, h;
     float m[6];
     /** @brief Only measure: bb grows to hold every point (control points included). */
-    bool bounds;
+    bool bounds, invalid;
     float bb[4];
 } sink;
 
@@ -382,19 +389,17 @@ static void acc_line(sink *s, float x0, float y0, float x1, float y1)
         x -= y0 * dxdy;
         y0 = 0;
     }
-    int32_t yend = (int32_t)ceilf(y1);
-    if (yend > s->h)
-        yend = s->h;
+    if (y0 >= s->h || y1 <= 0)
+        return;
+    int32_t yend = (int32_t)ceilf(fminf(y1, (float)s->h));
     for (int32_t y = (int32_t)y0; y < yend; y++) {
         float *row = s->acc + (size_t)y * (size_t)s->w;
         float dy = fminf((float)y + 1, y1) - fmaxf((float)y, y0);
         float xnext = x + dxdy * dy;
         float d = dy * dir;
         float xa = fminf(x, xnext), xb = fmaxf(x, xnext);
-        xa = fmaxf(xa, 0);
-        xb = fminf(xb, (float)s->w - 2);
-        if (xa > xb)
-            xa = xb;
+        xa = fmaxf(0, fminf(xa, (float)s->w - 2));
+        xb = fmaxf(0, fminf(xb, (float)s->w - 2));
         float xaf = floorf(xa);
         int32_t ia = (int32_t)xaf;
         int32_t ib = (int32_t)ceilf(xb);
@@ -426,10 +431,18 @@ static void acc_line(sink *s, float x0, float y0, float x1, float y1)
     }
 }
 
-static void map(const sink *s, float x, float y, float *ox, float *oy)
+static void map(sink *s, float x, float y, float *ox, float *oy)
 {
     *ox = s->m[0] * x + s->m[2] * y + s->m[4];
     *oy = s->m[1] * x + s->m[3] * y + s->m[5];
+    if (!isfinite(*ox) || !isfinite(*oy)) {
+        s->invalid = true;
+    } else if (!s->bounds) {
+        float ex = 8 * FLT_EPSILON * (fabsf(s->m[4]) + s->w);
+        float ey = 8 * FLT_EPSILON * (fabsf(s->m[5]) + s->h);
+        if (*ox < -ex || *ox > s->w - 2 + ex || *oy < -ey || *oy > s->h + ey)
+            s->invalid = true;
+    }
 }
 
 static void line(sink *s, float x0, float y0, float x1, float y1)
@@ -437,6 +450,8 @@ static void line(sink *s, float x0, float y0, float x1, float y1)
     float a, b, c, d;
     map(s, x0, y0, &a, &b);
     map(s, x1, y1, &c, &d);
+    if (s->invalid)
+        return;
     if (s->bounds) {
         grow(s, a, b);
         grow(s, c, d);
@@ -451,6 +466,8 @@ static void quad(sink *s, float x0, float y0, float cx, float cy, float x1, floa
     map(s, x0, y0, &a, &b);
     map(s, cx, cy, &c, &d);
     map(s, x1, y1, &e, &g);
+    if (s->invalid)
+        return;
     float ddx = a - 2 * c + e, ddy = b - 2 * d + g;
     int n = 1 + (int)sqrtf(sqrtf(ddx * ddx + ddy * ddy) * 3);
     if (n > 16)
@@ -466,51 +483,63 @@ static void quad(sink *s, float x0, float y0, float cx, float cy, float x1, floa
 }
 
 /** @brief Draws the contours of a simple glyph at off. */
-static bool simple(const rl_ttf *f, size_t off, int16_t ncont, sink *s)
+static bool simple(const rl_ttf *f, size_t off, size_t end, int16_t ncont, sink *s)
 {
     size_t ends = off + 10;
-    uint16_t npts = (uint16_t)(u16(f, ends + (size_t)(ncont - 1) * 2) + 1);
+    if ((size_t)ncont * 2 + 2 > end - ends)
+        return false;
+    uint32_t npts = 1u + u16(f, ends + (size_t)(ncont - 1) * 2);
     if (npts > POINTS_MAX)
         return false;
     size_t p = ends + (size_t)ncont * 2;
+    if (u16(f, p) > end - p - 2)
+        return false;
     p += 2 + u16(f, p);
     uint8_t *fl = malloc(npts);
     float *xs = malloc(npts * sizeof *xs), *ys = malloc(npts * sizeof *ys);
     bool ok = fl && xs && ys;
     for (uint32_t i = 0; ok && i < npts;) {
-        if (p >= f->n) {
+        if (p >= end) {
             ok = false;
             break;
         }
         uint8_t v = f->d[p++];
         uint32_t rep = 1;
         if (v & 8) {
-            rep += p < f->n ? f->d[p++] : 0;
+            if (p == end) {
+                ok = false;
+                break;
+            }
+            rep += f->d[p++];
         }
-        while (rep-- && i < npts)
+        if (rep > npts - i) {
+            ok = false;
+            break;
+        }
+        while (rep--)
             fl[i++] = v;
     }
-    int32_t at = 0;
-    for (uint32_t i = 0; ok && i < npts; i++) {
-        if (fl[i] & 2) {
-            int32_t dv = p < f->n ? f->d[p++] : 0;
-            at += (fl[i] & 16) ? dv : -dv;
-        } else if (!(fl[i] & 16)) {
-            at += s16(f, p);
-            p += 2;
+    for (unsigned axis = 0; axis < 2 && ok; axis++) {
+        int32_t at = 0;
+        float *coords = axis ? ys : xs;
+        for (uint32_t i = 0; i < npts; i++) {
+            bool small = fl[i] & (2u << axis), same = fl[i] & (16u << axis);
+            size_t count = small ? 1 : same ? 0 : 2;
+            if (count > end - p) {
+                ok = false;
+                break;
+            }
+            if (small)
+                at += same ? f->d[p] : -f->d[p];
+            else if (!same)
+                at += s16(f, p);
+            p += count;
+            if (at < s16(f, off + 2 + axis * 2) || at > s16(f, off + 6 + axis * 2)) {
+                ok = false;
+                break;
+            }
+            coords[i] = (float)at;
         }
-        xs[i] = (float)at;
-    }
-    at = 0;
-    for (uint32_t i = 0; ok && i < npts; i++) {
-        if (fl[i] & 4) {
-            int32_t dv = p < f->n ? f->d[p++] : 0;
-            at += (fl[i] & 32) ? dv : -dv;
-        } else if (!(fl[i] & 32)) {
-            at += s16(f, p);
-            p += 2;
-        }
-        ys[i] = (float)at;
     }
     uint32_t first = 0;
     for (int32_t c = 0; ok && c < ncont; c++) {
@@ -573,16 +602,24 @@ static bool simple(const rl_ttf *f, size_t off, int16_t ncont, sink *s)
 static bool outline(const rl_ttf *f, uint32_t g, sink *s, int depth)
 {
     size_t off, len;
-    if (!glyph_span(f, g, &off, &len) || len < 10)
+    if (!glyph_span(f, g, &off, &len) || (len && len < 10))
+        return false;
+    if (!len)
         return true;
+    size_t end = off + len;
     int16_t ncont = s16(f, off);
     if (ncont >= 0)
-        return ncont == 0 || simple(f, off, ncont, s);
+        return ncont == 0 || simple(f, off, end, ncont, s);
     if (depth >= COMPOSITE_DEPTH)
         return false;
     size_t p = off + 10;
     for (;;) {
+        if (end - p < 4)
+            return false;
         uint16_t flags = u16(f, p), sub = u16(f, p + 2);
+        size_t transform = flags & 8 ? 2 : flags & 0x40 ? 4 : flags & 0x80 ? 8 : 0;
+        if (end - p < (flags & 1 ? 8u : 6u) + transform)
+            return false;
         p += 4;
         float dx, dy;
         if (flags & 1) {
@@ -619,10 +656,10 @@ static bool outline(const rl_ttf *f, uint32_t g, sink *s, int depth)
         child.m[3] = m[1] * c + m[3] * d;
         child.m[4] = m[0] * dx + m[2] * dy + m[4];
         child.m[5] = m[1] * dx + m[3] * dy + m[5];
-        if (!outline(f, sub, &child, depth + 1))
+        if (!outline(f, sub, &child, depth + 1) || child.invalid)
             return false;
-        if (!(flags & 0x20) || p >= f->n)
-            return true;
+        if (!(flags & 0x20))
+            return !(flags & 0x100) || (end - p >= 2 && u16(f, p) <= end - p - 2);
     }
 }
 
@@ -633,6 +670,8 @@ static void cubic(sink *s, float x0, float y0, float c1x, float c1y, float c2x, 
     map(s, c1x, c1y, &c, &d);
     map(s, c2x, c2y, &e, &g);
     map(s, x1, y1, &h, &i);
+    if (s->invalid)
+        return;
     if (s->bounds) {
         grow(s, a, b);
         grow(s, c, d);
@@ -924,7 +963,7 @@ bool rl_ttf_render(const rl_ttf *f, uint32_t g, float px, float dx, rl_ttf_bitma
         b.bb[0] = b.bb[1] = 1e30f;
         b.bb[2] = b.bb[3] = -1e30f;
         b.m[0] = b.m[3] = 1;
-        if (g >= f->nglyphs || !cff_outline(f, g, &b) || b.bb[0] > b.bb[2])
+        if (g >= f->nglyphs || !cff_outline(f, g, &b) || b.invalid || b.bb[0] > b.bb[2])
             return false;
         x0 = b.bb[0] * k + dx;
         y0 = b.bb[1] * k;
@@ -939,6 +978,8 @@ bool rl_ttf_render(const rl_ttf *f, uint32_t g, float px, float dx, rl_ttf_bitma
         x1 = (float)s16(f, off + 6) * k + dx;
         y1 = (float)s16(f, off + 8) * k;
     }
+    if (!(x0 >= -1e9f && x0 <= x1 && x1 <= 1e9f && y0 >= -1e9f && y0 <= y1 && y1 <= 1e9f))
+        return false;
     int32_t left = (int32_t)floorf(x0), right = (int32_t)ceilf(x1) + 1;
     int32_t top = (int32_t)floorf(-y1), bottom = (int32_t)ceilf(-y0) + 1;
     if (right - left > 4096 || bottom - top > 4096 || right <= left || bottom <= top)
@@ -955,7 +996,7 @@ bool rl_ttf_render(const rl_ttf *f, uint32_t g, float px, float dx, rl_ttf_bitma
     s.m[5] = -(float)top;
     bool ok = f->cff ? cff_outline(f, g, &s) : outline(f, g, &s, 0);
     uint32_t w = (uint32_t)(right - left), h = (uint32_t)s.h;
-    uint8_t *bm = ok ? malloc((size_t)w * h) : NULL;
+    uint8_t *bm = ok && !s.invalid ? malloc((size_t)w * h) : NULL;
     if (bm) {
         for (uint32_t y = 0; y < h; y++) {
             float sum = 0;

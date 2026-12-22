@@ -258,3 +258,49 @@ TEST(render_resolution_caps_the_display_the_console_reports)
     CHECK_EQ(rl_am_render_lines(), 0u);
     rl_settings_reset();
 }
+
+TEST(match_window_follows_the_picture_without_changing_the_setting)
+{
+    env e = { 0 };
+    unsetenv("RELIFT_RENDER_RESOLUTION");
+    boot(&e, "docked");
+    const char *key = "video.render_resolution";
+    hos.cfg.program_id = UINT64_C(0x04007ef01f8ae000);
+    CHECK_EQ(rl_setting_int(key), 0);
+    CHECK_EQ(rl_settings_set(key, "-1"), RL_SETTING_OK);
+    static const struct {
+        uint32_t width, height, picture, lines;
+    } resize[] = {
+        { 0, 0, 0, 1440 },        { 960, 540, 540, 720 },   { 1280, 720, 720, 720 },
+        { 1280, 900, 720, 720 },  { 1281, 900, 721, 1080 }, { 1282, 900, 721, 1080 },
+        { 1600, 900, 900, 1080 }, { 1080, 1920, 608, 720 }, { 3840, 2160, 2160, 1440 },
+        { 2560, 720, 720, 720 },  { 0, 1080, 0, 1440 },     { 1920, 0, 0, 1440 },
+    };
+    for (size_t i = 0; i < sizeof resize / sizeof resize[0]; i++) {
+        rl_render_window_size_set(resize[i].width, resize[i].height);
+        CHECK_EQ(rl_render_window_lines(), resize[i].picture);
+        CHECK_EQ(rl_am_render_lines(), resize[i].lines);
+    }
+    rl_render_window_size_set(2560, 1440);
+    rl_am_set_operation_mode(false);
+    CHECK_EQ(rl_am_render_lines(), 1080u);
+    hos.cfg.program_id = UINT64_C(0x0400486024dec000);
+    rl_render_window_size_set(1280, 720);
+    CHECK_EQ(rl_am_render_lines(), 0u);
+    rl_am_set_operation_mode(true);
+    rl_render_window_size_set(1920, 1080);
+    CHECK_EQ(rl_am_render_lines(), 1152u);
+    CHECK_EQ(rl_setting_int(key), -1);
+    hos.cfg.program_id = UINT64_C(0x04007ef01f8ae000);
+    CHECK_EQ(rl_settings_set(key, "1080"), RL_SETTING_OK);
+    rl_render_window_size_set(1080, 1920);
+    CHECK_EQ(rl_am_render_lines(), 1080u);
+    CHECK_EQ(rl_settings_set(key, "900"), RL_SETTING_OK);
+    rl_render_window_size_set(1600, 900);
+    CHECK_EQ(rl_am_render_lines(), 720u);
+    CHECK_EQ(rl_settings_set(key, "0"), RL_SETTING_OK);
+    rl_render_window_size_set(960, 540);
+    CHECK_EQ(rl_am_render_lines(), 1440u);
+    rl_render_window_size_set(0, 0);
+    rl_settings_reset();
+}

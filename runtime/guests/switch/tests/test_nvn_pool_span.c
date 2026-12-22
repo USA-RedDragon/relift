@@ -3,6 +3,7 @@
  * @brief Pool span waits (RELIFT_NVN_POOL_SPAN): a pool initialize or finalize waits for the queued items that may
  * reach its span, not for the whole queue.
  */
+#include "nvn/nvn.h"
 #include "nvn/nvn_async.h"
 #include "nvn/nvn_module.h"
 #include "nvn/nvn_priv.h"
@@ -280,6 +281,62 @@ TEST(nvn_pool_span_texture_wait_skips_queued_work_on_other_textures)
     nvn_cmdset_release(sb);
     nvn_cmdset_release(sd);
     tex_span_teardown(c, heap);
+}
+
+static void record_draw_texture_span(rl_ctx *c, uint64_t heap, uint32_t id, const nvn_cmdset **set)
+{
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    uint64_t free_code = 0x9000000ull, dst = heap + 0x400, rect = heap + 0x3000, handle = 0;
+    CHECK_EQ(h->start(h->user, &free_code), 0);
+    rl_dispatch_view(c);
+    CHECK_EQ(nvn_proc_call(c, t_mem(), "nvnCommandBufferInitialize", (uint64_t[]){dst, heap}, 2, NULL), RL_OK);
+    CHECK_EQ(nvn_proc_call(c, t_mem(), "nvnCommandBufferBeginRecording", &dst, 1, NULL), RL_OK);
+    CHECK_EQ(nvn_proc_call(c, t_mem(), "nvnCommandBufferDrawTexture", (uint64_t[]){dst, id, rect, rect + 16}, 4, NULL), RL_OK);
+    CHECK_EQ(nvn_proc_call(c, t_mem(), "nvnCommandBufferEndRecording", &dst, 1, &handle), RL_OK);
+    *set = nvn_cmdset_acquire(handle);
+}
+
+static void draw_texture_span(bool target)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000), lo, hi;
+    CHECK(tex_span_setup(c, heap, &lo, &hi));
+    const nvn_cmdset *rect = NULL;
+    record_draw_texture_span(c, heap, target ? 301 : 300 | (5u << 20), &rect);
+    CHECK(rect);
+    span_begin();
+    const uint64_t target_rows[][4] = { { NVN_CMD_SET_RENDER_TARGETS, 0, 0, 0 } };
+    nvn_cmdset *first = span_set(target ? 1 : 2, target ? target_rows : other_rows);
+    nvn_cmdset *last = span_set(2, other_rows);
+    CHECK(first && last);
+    if (target)
+        first->cmds[0].x[4] = heap + 0x800;
+    span_job before = { .ms = 40 }, setup = { .ms = 40 }, draw = { .ms = 60 }, after = { .ms = 300 };
+    if (target)
+        CHECK(nvn_async_post_submit("nvnQueueSubmitCommands", span_job_run, &before, QUEUE, last));
+    CHECK(nvn_async_post_submit("nvnQueueSubmitCommands", span_job_run, &setup, QUEUE, first));
+    CHECK(nvn_async_post_submit("nvnQueueSubmitCommands", span_job_run, &draw, QUEUE, rect));
+    CHECK(nvn_async_post_submit("nvnQueueSubmitCommands", span_job_run, &after, target ? QUEUE + 1 : QUEUE, last));
+    nvn_span_wait w;
+    nvn_async_wait_span("nvnMemoryPoolFinalize", lo, hi, 0, &w);
+    bool found = atomic_load(&draw.done), extra = atomic_load(&after.done);
+    span_end();
+    nvn_cmdset_release(first);
+    nvn_cmdset_release(rect);
+    nvn_cmdset_release(last);
+    tex_span_teardown(c, heap);
+    CHECK(w.narrow && w.texture && found && !extra);
+    CHECK(!strcmp(w.ended_by, target ? "carried" : "named"));
+}
+
+TEST(nvn_draw_texture_span_confines_explicit_sampled_source)
+{
+    draw_texture_span(false);
+}
+
+TEST(nvn_draw_texture_span_identifies_active_render_target)
+{
+    draw_texture_span(true);
 }
 
 TEST(nvn_pool_span_texture_wait_waits_for_work_binding_a_texture_in_the_span)

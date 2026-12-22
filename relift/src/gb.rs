@@ -21,9 +21,7 @@ use crate::layers::{Layers, compile_layers};
 use crate::settings::Settings;
 use crate::ui::Ui;
 
-/// Optimize each compiled bank for size: in exact mode the device library
-/// still does the work at each access and boundary.
-const LIFTED_OPT: &str = "-Os";
+use relift_cli_defaults::GB_LIFTED_OPT as LIFTED_OPT;
 
 /// The ROM's file name in the import directory.
 const ROM_FILE: &str = "rom.gb";
@@ -139,21 +137,35 @@ struct Project {
     model: String,
 }
 
+pub(crate) fn check_original(settings: &Settings) -> Result<(), BoxError> {
+    project(settings).map(drop)
+}
+
+/// The verified cartridge bounds for SM83 hook offsets, before lifting.
+pub(crate) fn mod_rom_len(settings: &Settings) -> Result<u64, BoxError> {
+    let p = project(settings)?;
+    relift_gb_formats::Header::parse(&p.rom)?;
+    Ok(p.rom.len() as u64)
+}
+
 fn project(settings: &Settings) -> Result<Project, BoxError> {
-    let t = crate::projectfile::merged(Path::new("relift.toml"))?;
+    let t = crate::cartridge::manifest()?;
     let g = t.get("game").ok_or("relift.toml has no [game]")?;
     let s = |k: &str| g.get(k).and_then(|v| v.as_str()).map(String::from);
-    let dir = crate::import::import_dir_of(settings, g.as_table())?;
-    let rom = std::fs::read(dir.join(ROM_FILE)).map_err(|e| {
-        format!(
-            "{}: {e}; run relift import again",
-            dir.join(ROM_FILE).display()
-        )
-    })?;
+    let import_dir = || crate::import::import_dir_of(settings, g.as_table());
+    let dir = crate::cli::originals()
+        .is_empty()
+        .then(import_dir)
+        .transpose()?;
+    let input = crate::cartridge::Input::read(g, ROM_FILE, dir.as_deref())?;
+    input.verify(&input.bytes)?;
     Ok(Project {
-        rom,
-        dir,
-        source: s("rom").map(PathBuf::from).unwrap_or_default(),
+        rom: input.bytes,
+        dir: match dir {
+            Some(dir) => dir,
+            None => import_dir()?,
+        },
+        source: input.source,
         model: s("model").unwrap_or_else(|| "cgb".into()),
     })
 }
@@ -192,8 +204,8 @@ fn device_library_name(msvc: bool) -> &'static str {
     }
 }
 
-/// The device library, built with cargo from `guests/gb/devices` into the
-/// cache the first time and whenever its sources change. It holds rustyboi's
+/// Runtime components carry the device library for each supported target.
+/// Source checkouts build it with Cargo into the cache. It holds rustyboi's
 /// CPU interpreter: a development program runs unlifted code on it, and a
 /// release program runs code written at run time (the runtime decides).
 fn device_library(
@@ -201,6 +213,14 @@ fn device_library(
     rt: &Path,
     triple: Option<&str>,
 ) -> Result<PathBuf, BoxError> {
+    let target = triple.unwrap_or(env!("RELIFT_TARGET"));
+    let prebuilt = rt
+        .join("lib")
+        .join(target)
+        .join(device_library_name(target.ends_with("-msvc")));
+    if prebuilt.try_exists()? {
+        return Ok(prebuilt);
+    }
     let manifest = rt
         .join("..")
         .join("guests")
@@ -264,6 +284,7 @@ pub struct Built {
     pub title: String,
     /// The build for another target, when there is one.
     pub cross: Option<cross::Build>,
+    pub(crate) screenfx_llvm: bool,
 }
 
 /// `relift build` of the Game Boy project in the working directory, with
@@ -285,8 +306,21 @@ pub fn build(
     build_for(settings, mods, release, target, false, ui)
 }
 
-pub(crate) fn build_wasi(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
-    build_for(settings, &[], true, None, true, ui).map(|_| ())
+pub(crate) fn build_wasi(
+    settings: &Settings,
+    mods: &[PathBuf],
+    release: bool,
+    ui: &mut Ui,
+) -> Result<(), BoxError> {
+    build_for(settings, mods, release, None, true, ui).map(|_| ())
+}
+
+// The launcher and standalone viewer select the data root from this export.
+fn wasi_save_marker(original: [u8; 32]) -> String {
+    let hex: String = original.iter().map(|b| format!("{b:02x}")).collect();
+    format!(
+        "\n__attribute__((export_name(\"relift_save_v1_gb_{hex}\"))) void rl_gb_save_id(void) {{}}\n"
+    )
 }
 
 fn build_for(
@@ -307,6 +341,7 @@ fn build_for(
     let cross = target
         .map(|t| cross::Build::prepare(settings, t, &name, 0))
         .transpose()?;
+    let marker = wasi.then(|| wasi_save_marker(relift_switch_formats::sha256(&p.rom)));
     let (rom, hack, mods_section) = crate::mods::rom::patched(p.rom, mods, false, ui, false)?;
     let out = match &cross {
         Some(c) => host_out.with_file_name(c.name()),
@@ -328,7 +363,6 @@ fn build_for(
         )
     ));
     let row = ui.row("rom");
-    ui.begin(row, "analyze");
     let learn = p.dir.join(LEARNED_FILE);
     let learned = if release {
         relift_gb::program::Learned::default()
@@ -338,7 +372,9 @@ fn build_for(
             .unwrap_or_default()
     };
     let seen = &learned.rom;
-    let report = match relift_gb_analyze::analyze_with(&rom, seen) {
+    let report = match crate::ui::discover(ui, row, "analyze", "in ROM", |_| {
+        relift_gb_analyze::analyze_with(&rom, seen)
+    }) {
         Ok(r) => {
             ui.done(
                 row,
@@ -368,6 +404,18 @@ fn build_for(
     };
     ui.begin(row, "lift");
     let image_id = relift_switch_formats::sha256(&rom);
+    let mods = crate::mods::guest::read_project(crate::mods::cpus::SM83, &["rom"])?;
+    let hook_src = |unit: u32, entry, insts: &[(u64, bool)]| {
+        mods.hooks_of(entry, insts, &|module, off| {
+            if module != "rom" || off >= rom.len() as u64 {
+                return None;
+            }
+            if off < 0x4000 {
+                return (unit == relift_gb::program::FIXED).then_some(off);
+            }
+            (u64::from(unit) == off / 0x4000).then_some(0x4000 + off % 0x4000)
+        })
+    };
     let lifted = match &report {
         Some(r) => {
             let keys = relift_gb::program::every_unit(&rom);
@@ -380,7 +428,14 @@ fn build_for(
                 .into_iter()
                 .collect();
             let ram = relift_gb::program::complete_ram_slots(&ram, relift_gb_analyze::MAX_KEYS);
-            let mut l = relift_gb::program::lift_superset(&rom, r, &ram, image_id, &keys);
+            let mut l = relift_gb::program::lift_with_hooks(
+                &rom,
+                r,
+                &ram,
+                image_id,
+                &keys,
+                (!mods.is_empty()).then_some(&hook_src as relift_gb::program::Hooks<'_>),
+            );
             let live: Vec<_> = r
                 .ram_ops
                 .live
@@ -404,6 +459,7 @@ fn build_for(
         }
         None => relift_gb::program::lift_nothing(image_id),
     };
+    mods.check_placed()?;
     let mut files = Vec::new();
     let mut unlifted_list = String::new();
     for u in &lifted.unlifted {
@@ -455,10 +511,13 @@ fn build_for(
     let mut prog = Vec::new();
     relift_cache::write_if_changed(&cdir.join("rom.bin"), &rom)?;
     for (n, text) in [
-        ("rom.c", relift_gb::program::rom_c(&rom)),
+        (
+            "rom.c",
+            relift_gb::program::rom_c(&rom) + marker.as_deref().unwrap_or_default(),
+        ),
         (
             "program.c",
-            relift_gb::program::program_c(
+            relift_gb::program::program_c_with_mods(
                 &lifted.units,
                 &lifted.sleds,
                 &lifted.ram,
@@ -477,12 +536,22 @@ fn build_for(
                         learn.display().to_string()
                     },
                 },
+                !mods.is_empty(),
             ),
         ),
     ] {
         let path = cdir.join(n);
         relift_cache::write_if_changed(&path, text.as_bytes())?;
         prog.push(path);
+    }
+    let mut game_settings = crate::game_settings::read(Path::new("relift.toml"))?;
+    game_settings.extend(mods.settings());
+    mods.check_settings(&game_settings)?;
+    prog.extend(mods.write_program_units(&cdir, &[("rom".into(), 0)], false)?);
+    // The browser compiles the emitted C itself, including the hook table and
+    // the setting declarations that gate each bundled hook.
+    if wasi {
+        prog.push(crate::wasm_c::write_settings(&cdir, &game_settings)?);
     }
     if wasi && !crate::wasm_c::can_compile() {
         ui.summary(&Line::new().text(crate::wasm_c::stopped_at_c(&out)));
@@ -491,10 +560,11 @@ fn build_for(
             source: p.source,
             title: name,
             cross: None,
+            screenfx_llvm: false,
         });
     }
     if wasi {
-        let runtime = crate::build::runtime_dir(settings);
+        let runtime = crate::build::runtime_dir(settings)?;
         let lib = device_library(settings, &runtime, Some("wasm32-wasip1"))?;
         let zig = crate::build::tool(&settings.toolchain.zig, "zig")
             .ok_or("wasm32-wasip1 needs zig cc")?;
@@ -504,55 +574,34 @@ fn build_for(
             "cc",
             "-target",
             "wasm32-wasi",
+            "-mcpu=generic",
             "-mtail-call",
             "-std=gnu11",
             "-O2",
             "-ffp-contract=off",
-            "-DRL_GB_LIFTED_ONLY",
+            "-D_WASI_EMULATED_MMAN",
+            "-D_GNU_SOURCE",
             "-I.",
         ]);
-        for inc in [
-            "core",
-            "core/include",
-            "cpus/sm83",
-            "cpus/sm83/include",
-            "guests/gb",
-            "guests/gb/exact",
-            "guests/gb/exact/include",
-        ] {
+        cc.args(lifted_only(release));
+        for inc in WASI_INCLUDE {
             cc.arg("-I").arg(runtime.join(inc));
         }
-        for src in [
-            "core/desc.c",
-            "core/dispatch.c",
-            "core/crash.c",
-            "core/finish.c",
-            "core/thread.c",
-            "cpus/sm83/sm83.c",
-            "guests/gb/exact/exact.c",
-            "host/wasm/channel.c",
-            "host/wasm/gb.c",
-            "host/wasm/support.c",
-        ] {
-            cc.arg(runtime.join(src));
-        }
-        let status = cc
-            .current_dir(&out)
-            .args(files)
-            .args(prog)
-            .arg(lib)
-            .arg("-o")
-            .arg(&exe)
-            .status()?;
-        if !status.success() {
-            return Err(format!("zig cc for wasm32-wasip1 failed: {status}").into());
-        }
+        let sources = crate::wasm_c::console_sources(&runtime)
+            .chain(wasi_platform_sources(&runtime))
+            .chain(files)
+            .chain(prog)
+            .collect::<Vec<_>>();
+        cc.current_dir(&out)
+            .args(["-lwasi-emulated-mman", "-lwasi-emulated-signal"]);
+        crate::wasm_c::link(&mut cc, &out, &sources, &[lib], &exe)?;
         ui.summary(&Line::new().text(format!("output: {}", exe.display())));
         return Ok(Built {
             exe,
             source: p.source,
             title: name,
             cross: None,
+            screenfx_llvm: false,
         });
     }
     let platform = if is_color(&rom) { "gbc" } else { "gb" };
@@ -562,7 +611,8 @@ fn build_for(
     {
         ports.add_port(t)?;
     }
-    let game_settings = crate::game_settings::read(Path::new("relift.toml"))?;
+    let mut mods_section = mods_section;
+    mods_section.bundled = mods.bundled_keys();
     let mut doc = crate::info::handheld_document(
         &name,
         &rom,
@@ -607,7 +657,7 @@ fn build_for(
             .as_bytes(),
     )?;
     prog.push(settings_c);
-    compile(
+    let screenfx_llvm = compile(
         settings,
         &out,
         &cdir,
@@ -635,12 +685,30 @@ fn build_for(
         source: p.source,
         title: doc.identity.title(&[]).unwrap_or(&name).to_string(),
         cross,
+        screenfx_llvm,
     })
+}
+
+pub(crate) const WASI_INCLUDE: &[&str] = &[
+    "core",
+    "core/include",
+    "cpus/sm83",
+    "cpus/sm83/include",
+    "guests/gb",
+    "guests/gb/exact",
+    "guests/gb/exact/include",
+    "host/wasm",
+];
+
+pub(crate) fn wasi_platform_sources(runtime: &Path) -> impl Iterator<Item = PathBuf> {
+    include_str!("../../runtime/host/wasm/console-gb-sources.txt")
+        .lines()
+        .map(|src| runtime.join(src))
 }
 
 /// The Game Boy runtime: compiled from a copy in the cache, with the
 /// device library the program links.
-const GB_LAYERS: Layers = Layers {
+pub(crate) const GB_LAYERS: Layers = Layers {
     dirs: &["core", "cpus/sm83", "guests/gb/exact"],
     files: &[
         "guests/gb/gameid.c",
@@ -651,7 +719,22 @@ const GB_LAYERS: Layers = Layers {
         "core",
         "cpus/sm83",
         "guests/gb",
-        "host",
+        "host/android_display.c",
+        "host/code_failure.h",
+        "host/code_lock.h",
+        "host/code_park.h",
+        "host/code_swap.h",
+        "host/code_threads.h",
+        "host/code_trap.h",
+        "host/metalfx.m",
+        "host/menu_rmlui.cpp",
+        "host/android_sdl3.c",
+        "host/apple_availability.c",
+        "host/audio_sdl3.c",
+        "host/data_sdl3.c",
+        "host/ios_sdl3.c",
+        "host/opus_libopus.c",
+        "host/window_sdl3.c",
         "third_party/renderdoc",
     ],
     lifted_inc: &[
@@ -676,6 +759,11 @@ const GB_LAYERS: Layers = Layers {
     rt_defines: lifted_only,
     libraries: Some(devices),
     ..Layers::BASE
+};
+
+const GB_WINDOWS_LAYERS: Layers = Layers {
+    lifted_extra_flags: &[],
+    ..GB_LAYERS
 };
 
 /// A release program's runtime runs lifted code, and the interpreter only
@@ -704,13 +792,18 @@ fn compile(
     prog: &[PathBuf],
     (release, cross): (bool, Option<&cross::Build>),
     ui: &mut Ui,
-) -> Result<(), BoxError> {
+) -> Result<bool, BoxError> {
+    let layers = if cfg!(windows) && cross.is_none() {
+        &GB_WINDOWS_LAYERS
+    } else {
+        &GB_LAYERS
+    };
     compile_layers(
         settings,
         out,
         cdir,
         (lifted, prog),
-        (&GB_LAYERS, &[]),
+        (layers, &[]),
         (release, cross),
         ui,
     )
@@ -731,6 +824,31 @@ pub fn run(settings: &Settings, ui: &mut Ui) -> Result<i32, BoxError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wasi_save_marker_uses_the_original_rom_digest() {
+        let marker = wasi_save_marker([0x0a; 32]);
+        assert!(marker.contains(&format!(
+            "export_name(\"relift_save_v1_gb_{}\")",
+            "0a".repeat(32)
+        )));
+        assert_ne!(marker, wasi_save_marker([0x0b; 32]));
+    }
+
+    #[test]
+    fn wasi_links_the_guest_touchpad_with_the_gb_host() {
+        let runtime = Path::new("runtime");
+        for src in ["host/wasm/gb.c", "guests/gb/touchpad.c"] {
+            let path = runtime.join(src);
+            assert_eq!(
+                wasi_platform_sources(runtime)
+                    .filter(|source| *source == path)
+                    .count(),
+                1,
+                "{src}"
+            );
+        }
+    }
 
     #[test]
     fn gb_lifted_c_uses_size_optimization_and_machine_outlining() {
@@ -789,6 +907,25 @@ mod tests {
                 .iter()
                 .any(|f| f == "-gline-tables-only")
         );
+    }
+
+    #[test]
+    fn packaged_devices_select_the_exact_target_without_cargo_sources() {
+        let settings = configulator::Configulator::<Settings>::new()
+            .load()
+            .unwrap();
+        let root = std::env::temp_dir().join(format!("gb-devices-{}", std::process::id()));
+        let rt = root.join("runtime");
+        for triple in [None, Some("aarch64-linux-android")] {
+            let target = triple.unwrap_or(env!("RELIFT_TARGET"));
+            let dir = rt.join("lib").join(target);
+            std::fs::create_dir_all(&dir).unwrap();
+            let lib = dir.join(device_library_name(target.ends_with("-msvc")));
+            relift_cache::write_if_changed(&lib, b"!<arch>\n").unwrap();
+            assert_eq!(device_library(&settings, &rt, triple).unwrap(), lib);
+        }
+        assert!(device_library(&settings, &rt, Some("wasm32-wasip1")).is_err());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -3,6 +3,7 @@
  * @brief Shader modules made from a build's tables (nvn_module.c): what a module learns from its translation's
  * interface records.
  */
+#include "gdbstub.h"
 #include "nvn/nvn_module.h"
 #include "nvn/nvn_pipe.h"
 #include "nvn/nvn_priv.h"
@@ -43,9 +44,7 @@ static int rm_entry(const char *path, const struct stat *st, int flag, struct FT
 
 static bool make_scratch(char dir[PATH_MAX])
 {
-    const char *base = getenv("TMPDIR");
-    snprintf(dir, PATH_MAX, "%s/relift-rlspi-XXXXXX", base && *base ? base : "/tmp");
-    return mkdtemp(dir) != NULL;
+    return t_mkdtemp(dir, PATH_MAX, "relift-rlspi-XXXXXX");
 }
 
 /** An empty compute program (SPIR-V 1.0, one invocation a group). */
@@ -100,7 +99,9 @@ static bool write_tables_with_records(const char *dir, const nvn_iface_rec recs[
         { "table.rlspv", spv, sizeof spv }, { "table.rlspi", spi, sizeof spi } };
     for (int i = 0; i < 2; i++) {
         char path[PATH_MAX + 16];
-        snprintf(path, sizeof path, "%s/%s", dir, files[i].name);
+        int written = snprintf(path, sizeof path, "%s/%s", dir, files[i].name);
+        if (written < 0 || (size_t)written >= sizeof path)
+            return false;
         FILE *f = fopen(path, "wb");
         if (!f)
             return false;
@@ -120,10 +121,8 @@ TEST(nvn_word_mask_and_gs_compute_records_are_read_as_their_own_kinds)
     CHECK(make_scratch(dir));
     const nvn_iface_rec recs[2] = { { NVN_IFACE_WORD_MASK, 0, 0, 0 }, { NVN_IFACE_GS_COMPUTE, 8, 3, 7u | 2u << 8 } };
     CHECK(write_tables_with_records(dir, recs));
-    setenv("RELIFT_NVN_SHADERS", dir, 1);
-    if (!nvn_vk_ready()) {
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
-        printf("  skipped: no host Vulkan device\n");
+    CHECK_EQ(setenv("RELIFT_NVN_SHADERS", dir, 1), 0);
+    if (!T_NEED_NVN_READY()) {
         nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
         return;
     }
@@ -152,10 +151,8 @@ TEST(nvn_programs_that_read_handles_from_registers_say_so)
     char dir[PATH_MAX];
     CHECK(make_scratch(dir));
     CHECK(write_handle_tables(dir));
-    setenv("RELIFT_NVN_SHADERS", dir, 1);
-    if (!nvn_vk_ready()) {
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
-        printf("  skipped: no host Vulkan device\n");
+    CHECK_EQ(setenv("RELIFT_NVN_SHADERS", dir, 1), 0);
+    if (!T_NEED_NVN_READY()) {
         nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
         return;
     }
@@ -164,16 +161,15 @@ TEST(nvn_programs_that_read_handles_from_registers_say_so)
         snprintf(key + 2 * i, 3, "%02x", 0xa0 + i);
     nvn_module *reg = nvn_module_get(key, (int)NVN_STAGE_COMPUTE, why, sizeof why);
     if (!reg)
-        printf("  %s\n", why);
+        t_note("  %s\n", why);
     CHECK(reg != NULL);
     for (int i = 0; i < 32; i++)
         snprintf(key + 2 * i, 3, "%02x", 0xb0 + i);
     nvn_module *bound = nvn_module_get(key, (int)NVN_STAGE_COMPUTE, why, sizeof why);
-    CHECK(bound != NULL);
-    if (!reg || !bound) {
-        printf("  %s\n", why);
+    if (!bound) {
+        t_note("  %s\n", why);
         nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
-        return;
+        CHECK(false);
     }
     CHECK(reg->register_handles);
     CHECK(!bound->register_handles);
@@ -186,10 +182,8 @@ TEST(nvn_module_handles_are_destroyed_after_their_pipelines_and_remade_on_demand
     char dir[PATH_MAX];
     CHECK(make_scratch(dir));
     CHECK(write_handle_tables(dir));
-    setenv("RELIFT_NVN_SHADERS", dir, 1);
-    if (!nvn_vk_ready()) {
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
-        printf("  skipped: no host Vulkan device\n");
+    CHECK_EQ(setenv("RELIFT_NVN_SHADERS", dir, 1), 0);
+    if (!T_NEED_NVN_READY()) {
         nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
         return;
     }
@@ -201,10 +195,6 @@ TEST(nvn_module_handles_are_destroyed_after_their_pipelines_and_remade_on_demand
             snprintf(key + 2 * i, 3, "%02x", 0xa0 + 0x10 * e + i);
         m[e] = nvn_module_get(key, (int)NVN_STAGE_COMPUTE, why, sizeof why);
         CHECK(m[e] != NULL);
-    }
-    if (!m[0] || !m[1]) {
-        nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
-        return;
     }
     CHECK(m[0]->id && m[1]->id && m[0]->id != m[1]->id);
     /* a module nobody used holds a handle until the idle sweep */
@@ -294,10 +284,8 @@ TEST(nvn_pipe_a_program_keeps_its_pipelines_in_its_group_cache_file)
     char dir[PATH_MAX];
     CHECK(make_scratch(dir));
     CHECK(write_handle_tables(dir));
-    setenv("RELIFT_NVN_SHADERS", dir, 1);
-    if (!nvn_vk_ready()) {
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
-        printf("  skipped: no host Vulkan device\n");
+    CHECK_EQ(setenv("RELIFT_NVN_SHADERS", dir, 1), 0);
+    if (!T_NEED_NVN_READY()) {
         nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
         return;
     }
@@ -398,10 +386,8 @@ TEST(nvn_pipe_two_closers_of_a_group_never_write_or_destroy_its_cache_twice)
     char dir[PATH_MAX];
     CHECK(make_scratch(dir));
     CHECK(write_handle_tables(dir));
-    setenv("RELIFT_NVN_SHADERS", dir, 1);
-    if (!nvn_vk_ready()) {
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
-        printf("  skipped: no host Vulkan device\n");
+    CHECK_EQ(setenv("RELIFT_NVN_SHADERS", dir, 1), 0);
+    if (!T_NEED_NVN_READY()) {
         nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
         return;
     }
@@ -559,7 +545,11 @@ static bool write_one_table(const char *dir, const uint32_t *words, size_t bytes
         { "table.rlspv", spv, 12 + 48 + frame_n }, { "table.rlspi", spi, sizeof spi } };
     for (int i = 0; i < 2; i++) {
         char path[PATH_MAX + 16];
-        snprintf(path, sizeof path, "%s/%s", dir, files[i].name);
+        int written = snprintf(path, sizeof path, "%s/%s", dir, files[i].name);
+        if (written < 0 || (size_t)written >= sizeof path) {
+            ok = false;
+            break;
+        }
         FILE *f = fopen(path, "wb");
         if (!f) {
             ok = false;
@@ -570,6 +560,318 @@ static bool write_one_table(const char *dir, const uint32_t *words, size_t bytes
     }
     free(spv);
     return ok;
+}
+
+#include "mesh_trace_fixture.h"
+
+static bool mesh_trace_iface(const char *dir, uint8_t key, uint32_t bank, bool trace)
+{
+    uint8_t spi[84] = "RLSPI006";
+    spi[8] = 1;
+    for (unsigned i = 0; i < 32; i++)
+        spi[12 + i] = (uint8_t)(key + i);
+    spi[48] = trace ? 2 : 1;
+    put_le(spi + 52, NVN_IFACE_MESH, 4);
+    put_le(spi + 56, bank, 4);
+    if (trace) {
+        put_le(spi + 68, NVN_IFACE_TRACE, 4);
+        put_le(spi + 72, 48, 4);
+    }
+    char path[PATH_MAX + 16];
+    snprintf(path, sizeof path, "%s/table.rlspi", dir);
+    FILE *f = fopen(path, "wb");
+    if (!f)
+        return false;
+    bool ok = fwrite(spi, trace ? 84 : 68, 1, f) == 1;
+    return fclose(f) == 0 && ok;
+}
+
+static void mesh_trace_classify(bool supported, uint32_t stage, uint32_t bank, bool trace, uint32_t binding)
+{
+    if (!T_NEED_NVN_READY() || !T_NEED_FEATURE("task and mesh shaders", g.mesh_shader))
+        return;
+    const uint32_t *src = stage == NVN_STAGE_TASK ? trace_task_words : trace_mesh_words;
+    size_t size = stage == NVN_STAGE_TASK ? sizeof trace_task_words : sizeof trace_mesh_words;
+    uint32_t words[(sizeof trace_task_words + sizeof trace_mesh_words) / 4];
+    memcpy(words, src, size);
+    for (size_t i = 5; i < size / 4; i += words[i] >> 16)
+        if (words[i] == 0x40047 && words[i + 2] == 33)
+            words[i + 3] = binding;
+    char dir[PATH_MAX], key[65], why[256] = "";
+    CHECK(make_scratch(dir));
+    const uint8_t key0 = 0x3b;
+    for (unsigned i = 0; i < 32; i++)
+        snprintf(key + 2 * i, 3, "%02x", key0 + i);
+    CHECK(write_one_table(dir, words, size, key0));
+    CHECK(mesh_trace_iface(dir, key0, bank, trace));
+    CHECK_EQ(nvn_shader_added_read(dir), 1u);
+    nvn_module *m = nvn_module_get(key, (int)stage, why, sizeof why);
+    CHECK(m != NULL);
+    if (m) {
+        CHECK_EQ(m->other_sets, !supported);
+        CHECK_EQ(m->trace_words, trace ? 48u : 0u);
+        CHECK(!m->mesh_buffer);
+    }
+    CHECK_EQ(nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS), 0);
+}
+
+TEST(nvn_mesh_trace_native_task_binding) {
+    mesh_trace_classify(true, NVN_STAGE_TASK, NVN_STAGE_TASK | 0x100u, true, NVN_TRACE_BINDING);
+}
+TEST(nvn_mesh_trace_native_mesh_binding) {
+    mesh_trace_classify(true, NVN_STAGE_MESH, NVN_STAGE_MESH | 0x100u, true, NVN_TRACE_BINDING);
+}
+TEST(nvn_mesh_trace_rejects_missing_trace_record) {
+    mesh_trace_classify(false, NVN_STAGE_MESH, NVN_STAGE_MESH | 0x100u, false, NVN_TRACE_BINDING);
+}
+TEST(nvn_mesh_trace_rejects_wrong_binding) {
+    mesh_trace_classify(false, NVN_STAGE_MESH, NVN_STAGE_MESH | 0x100u, true, NVN_TRACE_BINDING + 1);
+}
+TEST(nvn_mesh_trace_rejects_compute_mesh_route) {
+    mesh_trace_classify(false, NVN_STAGE_MESH, NVN_STAGE_MESH, true, NVN_TRACE_BINDING);
+}
+TEST(nvn_mesh_trace_rejects_mismatched_stage_metadata) {
+    mesh_trace_classify(false, NVN_STAGE_MESH, NVN_STAGE_TASK | 0x100u, true, NVN_TRACE_BINDING);
+}
+
+#include "nvn_mesh_trace_spv.h"
+
+static bool add_trace_program(const char *dir, const char key[65], const uint32_t *words, size_t bytes,
+                              const nvn_iface_rec *recs, uint32_t count)
+{
+    uint8_t spv[60] = "RLSPV002", spi[52 + 2 * 16] = "RLSPI006";
+    if (count > 2)
+        return false;
+    spv[8] = spi[8] = 1;
+    for (unsigned i = 0; i < 32; i++) {
+        unsigned v;
+        if (sscanf(key + 2 * i, "%2x", &v) != 1)
+            return false;
+        spv[12 + i] = spi[12 + i] = (uint8_t)v;
+    }
+    uint8_t frame[12] = { 0x28, 0xb5, 0x2f, 0xfd, 0xa0 };
+    put_le(frame + 5, bytes, 4);
+    put_le(frame + 9, (bytes << 3) | 1, 3);
+    put_le(spv + 44, sizeof spv, 8);
+    put_le(spv + 52, bytes + sizeof frame, 4);
+    put_le(spv + 56, bytes / 4, 4);
+    put_le(spi + 48, count, 4);
+    for (unsigned i = 0; i < count; i++) {
+        put_le(spi + 52 + 16 * i, recs[i].kind, 4);
+        put_le(spi + 56 + 16 * i, recs[i].bank, 4);
+        put_le(spi + 60 + 16 * i, recs[i].offset, 4);
+        put_le(spi + 64 + 16 * i, recs[i].spec, 4);
+    }
+    char vp[PATH_MAX + 16], ip[PATH_MAX + 16];
+    snprintf(vp, sizeof vp, "%s/table.rlspv", dir);
+    snprintf(ip, sizeof ip, "%s/table.rlspi", dir);
+    FILE *v = fopen(vp, "wb"), *i = fopen(ip, "wb");
+    bool ok = v && i && fwrite(spv, sizeof spv, 1, v) == 1 && fwrite(frame, sizeof frame, 1, v) == 1 &&
+              fwrite(words, bytes, 1, v) == 1 && fwrite(spi, 52 + 16 * count, 1, i) == 1;
+    if (v)
+        ok = fclose(v) == 0 && ok;
+    if (i)
+        ok = fclose(i) == 0 && ok;
+    return ok && nvn_shader_added_read(dir) == 1;
+}
+
+static bool trace_test_key(uint8_t *mem, uint64_t code, uint8_t tag, char key[65])
+{
+    static const uint8_t bra_self[12] = { 0x47, 0x79, 0, 0, 0xf0, 0xff, 0xff, 0xff, 0xff, 0xff, 0x83, 0x03 };
+    memset(mem + code, 0, 32);
+    mem[code] = tag;
+    memcpy(mem + code + 16, bra_self, sizeof bra_self);
+    uint64_t bytes;
+    return nvn_shader_key(mem, code, key, &bytes) && bytes == 32;
+}
+
+#include "nvn_fault_spv.h"
+
+static void maxwell_fault_report(uint64_t word, const char *expected)
+{
+    CHECK_EQ(setenv("RELIFT_NVN_GPU_TRACE", "0", 1), 0);
+    if (!T_NEED_NVN_READY())
+        return;
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), code = heap + 0x1000, ctl = heap + 0x2000;
+    uint8_t *mem = t_mem();
+    nvn_gfx st = { 0 };
+    nvn_gfx_init(&st);
+    replay r = { .c = c, .mem = mem, .st = &st };
+    char dir[PATH_MAX], key[65];
+    CHECK(make_scratch(dir));
+    CHECK(trace_test_key(mem, code, 0x57, key));
+    st.code[NVN_STAGE_COMPUTE] = code;
+    st.control[NVN_STAGE_COMPUTE] = ctl;
+    put_le(mem + ctl + 4, NVN_CONTROL_V1_FORMAT, 4);
+    for (uint32_t i = 0; i < 3; ++i)
+        put_le(mem + ctl + 0x748 + i * 4, 1, 4);
+    nvn_iface_rec rec = { NVN_IFACE_TRACE, NVN_STAGE_COMPUTE * (16u + 16u * 16384u) + 16u, 0, 0 };
+    uint32_t spv[sizeof fault_spv / sizeof(uint32_t)];
+    memcpy(spv, fault_spv, sizeof spv);
+    for (size_t i = 0; i < sizeof spv / sizeof *spv; ++i) {
+        if (spv[i] == 0xcde000c0)
+            spv[i] = (uint32_t)word;
+        else if (spv[i] == 0xe3a000ab)
+            spv[i] = (uint32_t)(word >> 32);
+    }
+    CHECK(add_trace_program(dir, key, spv, sizeof spv, &rec, 1));
+    const nvn_cmd cmd = { .op = NVN_CMD_DISPATCH_COMPUTE, .x = { 0, 32, 1, 1 } };
+    CHECK_EQ(nvn_draw_cmd(&r, &cmd), RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
+#if defined(RL_DEBUG_STUB)
+    char tail[16384];
+    rl_log_tail(tail, sizeof tail, 64);
+    CHECK(strstr(tail, expected));
+#else
+    (void)expected;
+#endif
+}
+
+TEST(nvn_maxwell_fault_reports_without_trace)
+{
+    maxwell_fault_report(0xe3a000abcde000c0ull, "BPT.TRAP at pc 0x28 (word 0xe3a000abcde000c0)");
+}
+
+TEST(nvn_maxwell_fault_debug)
+{
+    maxwell_fault_report(0xe3a0000000000080ull, "BPT.PAUSE without debugger at pc 0x28 (word 0xe3a0000000000080)");
+}
+
+TEST(nvn_maxwell_fault_interrupt)
+{
+    maxwell_fault_report(0xe390000000000000ull, "privileged IDE.EN at pc 0x28 (word 0xe390000000000000)");
+}
+
+TEST(nvn_maxwell_fault_stop)
+{
+    maxwell_fault_report(0xeea0000080000000ull, "privileged STP.WAIT at pc 0x28 (word 0xeea0000080000000)");
+}
+
+static void native_trace_draw(bool traced)
+{
+    CHECK_EQ(setenv("RELIFT_NVN_GPU_TRACE", "1", 1), 0);
+    if (!T_NEED_NVN_READY() || !T_NEED_FEATURE("task and mesh shaders", g.mesh_shader))
+        return;
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), pool = heap + 0x100, tex = heap + 0x200;
+    uint8_t *mem = t_mem();
+    nvn_gfx st = { 0 };
+    nvn_gfx_init(&st);
+    st.geometry_mode = 1;
+    replay r = { .c = c, .mem = mem, .st = &st };
+    char dir[PATH_MAX], keys[3][65];
+    CHECK(make_scratch(dir));
+    const struct { uint32_t stage; const uint32_t *words; size_t bytes; } programs[] = {
+        { NVN_STAGE_TASK, traced ? native_trace_task_traced : native_trace_task_plain,
+          traced ? sizeof native_trace_task_traced : sizeof native_trace_task_plain },
+        { NVN_STAGE_MESH, traced ? native_trace_mesh_traced : native_trace_mesh_plain,
+          traced ? sizeof native_trace_mesh_traced : sizeof native_trace_mesh_plain },
+        { 1, native_trace_frag, sizeof native_trace_frag },
+    };
+    for (unsigned i = 0; i < sizeof programs / sizeof *programs; i++) {
+        uint32_t stage = programs[i].stage;
+        uint64_t code = heap + 0x1000 + 32 * i;
+        st.code[stage] = code;
+        CHECK(trace_test_key(mem, code, (uint8_t)(0x40u | stage), keys[i]));
+        nvn_iface_rec recs[] = { { NVN_IFACE_MESH, stage | 0x100u, 0, 0 },
+                                 { NVN_IFACE_TRACE, stage * (16u + 16u * 16384u) + 48u, 0, 0 } };
+        uint32_t count = stage == 1 ? 0 : traced ? 2 : 1;
+        CHECK(add_trace_program(dir, keys[i], programs[i].words, programs[i].bytes, recs, count));
+        char why[256] = "";
+        nvn_module *module = nvn_module_get(keys[i], (int)stage, why, sizeof why);
+        CHECK(module != NULL);
+        CHECK(!module->other_sets);
+        CHECK_EQ(module->trace_words, count == 2 ? recs[1].bank : 0);
+    }
+    CHECK_EQ(nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS), 0);
+    CHECK(nvn_pool_make(pool, heap + 0x20000, 0x20000, 0));
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 8, .height = 8, .depth = 1, .levels = 1, .pool = pool };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    vimg *v = nvn_vk_image(&r, tex);
+    CHECK(v && v->view);
+    st.ncolor = 1;
+    st.color[0] = (rt){ .v = v, .view = v->view, .format = v->format, .layers = 1 };
+    VkRect2D area = { { 0, 0 }, { 8, 8 } };
+    CHECK_EQ(nvn_vk_clear_image(&r, v, 0, 0, 1, area, (uint8_t[16]){ 0 }, "mesh trace fixture"), RL_OK);
+    const nvn_cmd cmd = { .op = NVN_CMD_DRAW_MESH_TASKS, .x = { 0, 0, 1 } };
+    CHECK_EQ(nvn_draw_cmd(&r, &cmd), RL_OK);
+#if defined(RL_DEBUG_STUB)
+    char tail[16384], task_hit[96], mesh_hit[96];
+    rl_log_tail(tail, sizeof tail, 64);
+    snprintf(task_hit, sizeof task_hit, "program %.8s pc 0x0012 R0 = 0x13579bdf", keys[0]);
+    snprintf(mesh_hit, sizeof mesh_hit, "program %.8s pc 0x0034 R0 = 0x2468ace0", keys[1]);
+    CHECK((strstr(tail, task_hit) != NULL) == traced);
+    CHECK((strstr(tail, mesh_hit) != NULL) == traced);
+    if (!traced)
+        CHECK(strstr(tail, "gpu-trace") == NULL);
+#endif
+    uint8_t *px = nvn_vk_read_rgba8(&r, v);
+    CHECK(px != NULL);
+    unsigned red = 0;
+    for (unsigned i = 0; i < 64; i++) {
+        CHECK_EQ(px[i * 4 + 1], 0);
+        CHECK_EQ(px[i * 4 + 2], 0);
+        CHECK(px[i * 4] == 0 || px[i * 4] == 255);
+        CHECK_EQ(px[i * 4 + 3], px[i * 4]);
+        if (px[i * 4]) {
+            red++;
+            CHECK_EQ(i, 3 * 8 + 3);
+        }
+    }
+    CHECK_EQ(red, 1u);
+    free(px);
+}
+
+TEST(nvn_native_mesh_trace_writes_both_stage_regions) { native_trace_draw(true); }
+TEST(nvn_native_mesh_without_trace_has_the_same_color_output) { native_trace_draw(false); }
+
+TEST(nvn_trained_table_keeps_cold_shaders_available_by_key)
+{
+    static const uint8_t frame[] = { 0x28, 0xb5, 0x2f, 0xfd, 0x20, 4, 33, 0, 0, 3, 2, 35, 7 };
+    uint8_t table[152] = { 0 };
+    memcpy(table, "RLSPV002", 8);
+    put_le(table + 8, 2, 4);
+    table[12] = 0x10;
+    table[60] = 0x20;
+    put_le(table + 44, 124, 8);
+    put_le(table + 92, 108, 8);
+    put_le(table + 52, sizeof frame, 4);
+    put_le(table + 100, sizeof frame, 4);
+    put_le(table + 56, 1, 4);
+    put_le(table + 104, 1, 4);
+    memcpy(table + 108, frame, sizeof frame);
+    memcpy(table + 124, frame, sizeof frame);
+    memcpy(table + 140, "RLWARM01", 8);
+    put_le(table + 148, 1, 4);
+    char dir[PATH_MAX], path[PATH_MAX + 16];
+    CHECK(make_scratch(dir));
+    snprintf(path, sizeof path, "%s/table.rlspv", dir);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    if (!f)
+        return;
+    CHECK_EQ(fwrite(table, 1, sizeof table, f), sizeof table);
+    CHECK_EQ(fclose(f), 0);
+    setenv("RELIFT_NVN_TABLES", dir, 1);
+    uint32_t count = 0;
+    CHECK(nvn_shader_trained_count(&count));
+    CHECK_EQ(count, 1u);
+    CHECK_EQ(nvn_shader_count(), 2u);
+    char key[65];
+    CHECK(nvn_shader_key_at(0, key));
+    CHECK(!strncmp(key, "20", 2));
+    CHECK(nvn_shader_key_at(1, key));
+    CHECK(!strncmp(key, "10", 2));
+    uint32_t index = 0;
+    CHECK(nvn_shader_index(key, &index));
+    CHECK_EQ(index, 1u);
+    size_t words = 0;
+    uint32_t *spv = nvn_shader_spirv(key, &words);
+    CHECK(spv && words == 1 && *spv == 0x07230203u);
+    free(spv);
+    nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
 }
 
 #if defined(__linux__) && !defined(__ANDROID__)
@@ -615,10 +917,8 @@ TEST(nvn_storage_slot_arrays_of_every_stage_are_their_own)
     char dir[PATH_MAX];
     CHECK(make_scratch(dir));
     CHECK(write_one_table(dir, slot_vertex, sizeof slot_vertex, 0xd0));
-    setenv("RELIFT_NVN_SHADERS", dir, 1);
-    if (!nvn_vk_ready()) {
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
-        printf("  skipped: no host Vulkan device\n");
+    CHECK_EQ(setenv("RELIFT_NVN_SHADERS", dir, 1), 0);
+    if (!T_NEED_NVN_READY()) {
         nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
         return;
     }
@@ -627,7 +927,7 @@ TEST(nvn_storage_slot_arrays_of_every_stage_are_their_own)
         snprintf(key + 2 * i, 3, "%02x", 0xd0 + i);
     nvn_module *m = nvn_module_get(key, 1, why, sizeof why);
     if (!m)
-        printf("  %s\n", why);
+        t_note("  %s\n", why);
     CHECK(m != NULL);
     if (m) {
         CHECK(m->slot_array);
@@ -652,10 +952,8 @@ TEST(nvn_a_compute_base_binding_becomes_a_slot_of_the_compute_layout)
     char dir[PATH_MAX];
     CHECK(make_scratch(dir));
     CHECK(write_one_table(dir, words, sizeof words, 0xe0));
-    setenv("RELIFT_NVN_SHADERS", dir, 1);
-    if (!nvn_vk_ready()) {
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
-        printf("  skipped: no host Vulkan device\n");
+    CHECK_EQ(setenv("RELIFT_NVN_SHADERS", dir, 1), 0);
+    if (!T_NEED_NVN_READY()) {
         nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
         return;
     }
@@ -664,7 +962,7 @@ TEST(nvn_a_compute_base_binding_becomes_a_slot_of_the_compute_layout)
         snprintf(key + 2 * i, 3, "%02x", 0xe0 + i);
     nvn_module *m = nvn_module_get(key, (int)NVN_STAGE_COMPUTE, why, sizeof why);
     if (!m)
-        printf("  %s\n", why);
+        t_note("  %s\n", why);
     CHECK(m != NULL);
     if (m) {
         CHECK_EQ(m->ncbase, 1u);
@@ -782,7 +1080,9 @@ TEST(nvn_pool_index_counts_boundary_starts_before_splitting_a_unit)
     for (unsigned i = 0; i < N; i++)
         pc[i] = (nvn_pool_piece){ address[i], 1, 0, NULL, i };
     /* The first unit has only one interior start. Spend the sole child table on the second. */
-    for (unsigned room = TOP; room <= TOP + MID + LOW; room += room == TOP ? MID : LOW) {
+    const unsigned rooms[] = { TOP, TOP + MID, TOP + MID + LOW };
+    for (unsigned j = 0; j < sizeof rooms / sizeof *rooms; j++) {
+        unsigned room = rooms[j];
         CHECK_EQ(nvn_pool_table_words(w, pc, N, N, room), room);
         CHECK_EQ(w[FIRST], 2u);
         CHECK_EQ(w[3], N - 2u);
@@ -987,11 +1287,10 @@ TEST(nvn_the_pool_index_reaches_the_byte_the_storage_slot_search_reached)
     nvn_pool_piece *pc = calloc(2 * N, sizeof *pc);
     uint32_t first = NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * 2 * N;
     uint32_t *w = calloc(first + NVN_POOL_INDEX_WORDS, 4);
-    CHECK(pc && w);
     if (!pc || !w) {
         free(pc);
         free(w);
-        return;
+        CHECK(false);
     }
     uint32_t dropped, np = nvn_pool_pieces(sp, n, 128u << 20, 64, pc, 2 * N, &dropped);
     CHECK_EQ(dropped, 0u);
@@ -1111,12 +1410,11 @@ TEST(nvn_the_page_table_answers_exactly_as_the_pool_search_does)
     uint32_t first = NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * CAP;
     uint32_t *w = calloc(first + NVN_POOL_INDEX_WORDS + NVN_POOL_PAGE_WORDS, 4);
     nvn_pool_pt *st = calloc(1, sizeof *st);
-    CHECK(pc && w && st);
     if (!pc || !w || !st) {
         free(pc);
         free(w);
         free(st);
-        return;
+        CHECK(false);
     }
     /* align 1: a piece starts where its span does */
     uint32_t dropped, np = nvn_pool_pieces(sp, n, 128u << 20, 1, pc, CAP, &dropped);
@@ -1201,12 +1499,11 @@ TEST(nvn_the_page_table_answers_as_the_search_on_fragmented_pieces)
     uint32_t first = NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * np;
     uint32_t *w = calloc(first + NVN_POOL_INDEX_WORDS + NVN_POOL_PAGE_WORDS, 4);
     nvn_pool_pt *st = calloc(1, sizeof *st);
-    CHECK(pc && w && st);
     if (!pc || !w || !st) {
         free(pc);
         free(w);
         free(st);
-        return;
+        CHECK(false);
     }
     pt_fragmented_pieces(pc);
     nvn_pool_table_words(w, pc, np, np, NVN_POOL_INDEX_WORDS);
@@ -1294,12 +1591,11 @@ TEST(nvn_the_page_cache_answers_as_the_search_on_fragmented_pieces)
     uint32_t first = NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * np;
     uint32_t *w = calloc(first + NVN_POOL_INDEX_WORDS + NVN_POOL_PAGE_WORDS, 4);
     nvn_pool_pt *st = calloc(1, sizeof *st);
-    CHECK(pc && w && st);
     if (!pc || !w || !st) {
         free(pc);
         free(w);
         free(st);
-        return;
+        CHECK(false);
     }
     pt_fragmented_pieces(pc);
     nvn_pool_table_words(w, pc, np, np, NVN_POOL_INDEX_WORDS);
@@ -1386,13 +1682,12 @@ TEST(nvn_a_page_table_updated_after_map_and_unmap_answers_as_one_written_whole)
     size_t words = (size_t)first + NVN_POOL_INDEX_WORDS + NVN_POOL_PAGE_WORDS;
     uint32_t *w = calloc(words, 4), *full = calloc(words, 4);
     nvn_pool_pt *st = calloc(1, sizeof *st);
-    CHECK(pc && w && full && st);
     if (!pc || !w || !full || !st) {
         free(pc);
         free(w);
         free(full);
         free(st);
-        return;
+        CHECK(false);
     }
     uint64_t written = 0, whole = 0;
     uint32_t np = pt_pieces(st, sp, n, pc, CAP, w);
@@ -1472,10 +1767,8 @@ TEST(nvn_a_program_that_searches_the_pools_binds_the_pool_table)
     char dir[PATH_MAX];
     CHECK(make_scratch(dir));
     CHECK(write_one_table(dir, words, sizeof words, 0xa0));
-    setenv("RELIFT_NVN_SHADERS", dir, 1);
-    if (!nvn_vk_ready()) {
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
-        printf("  skipped: no host Vulkan device\n");
+    CHECK_EQ(setenv("RELIFT_NVN_SHADERS", dir, 1), 0);
+    if (!T_NEED_NVN_READY()) {
         nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
         return;
     }
@@ -1484,7 +1777,7 @@ TEST(nvn_a_program_that_searches_the_pools_binds_the_pool_table)
         snprintf(key + 2 * i, 3, "%02x", 0xa0 + i);
     nvn_module *m = nvn_module_get(key, (int)NVN_STAGE_VERTEX, why, sizeof why);
     if (!m)
-        printf("  %s\n", why);
+        t_note("  %s\n", why);
     CHECK(m != NULL);
     if (m) {
         CHECK(m->pools);
@@ -1501,10 +1794,8 @@ TEST(nvn_a_geometry_program_that_writes_layer_draws_layered_and_feeds_the_fragme
     char dir[PATH_MAX];
     CHECK(make_scratch(dir));
     CHECK(write_one_table(dir, layer_geometry, sizeof layer_geometry, 0xd0));
-    setenv("RELIFT_NVN_SHADERS", dir, 1);
-    if (!nvn_vk_ready()) {
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
-        printf("  skipped: no host Vulkan device\n");
+    CHECK_EQ(setenv("RELIFT_NVN_SHADERS", dir, 1), 0);
+    if (!T_NEED_NVN_READY()) {
         nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
         return;
     }
@@ -1513,7 +1804,7 @@ TEST(nvn_a_geometry_program_that_writes_layer_draws_layered_and_feeds_the_fragme
         snprintf(key + 2 * i, 3, "%02x", 0xd0 + i);
     nvn_module *gs = nvn_module_get(key, 2, why, sizeof why);
     if (!gs)
-        printf("  %s\n", why);
+        t_note("  %s\n", why);
     CHECK(gs != NULL);
     if (gs) {
         CHECK(gs->writes_layer);
@@ -1535,10 +1826,8 @@ static void check_fragment_reads(const uint32_t *w, size_t n, bool flat, bool pr
     char dir[PATH_MAX];
     CHECK(make_scratch(dir));
     CHECK(write_one_table(dir, w, n, 0x40));
-    setenv("RELIFT_NVN_SHADERS", dir, 1);
-    if (!nvn_vk_ready()) {
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
-        printf("  skipped: no host Vulkan device\n");
+    CHECK_EQ(setenv("RELIFT_NVN_SHADERS", dir, 1), 0);
+    if (!T_NEED_NVN_READY()) {
         nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
         return;
     }
@@ -1547,11 +1836,12 @@ static void check_fragment_reads(const uint32_t *w, size_t n, bool flat, bool pr
         snprintf(key + 2 * i, 3, "%02x", 0x40 + i);
     nvn_module *m = nvn_module_get(key, 1, why, sizeof why);
     if (!m)
-        printf("  %s\n", why);
+        t_note("  %s\n", why);
     CHECK(m != NULL);
     if (m) {
         CHECK_EQ(m->flat_inputs, flat);
         CHECK_EQ(m->reads_primitive_id, primid);
+        CHECK(!m->reads_frag_coord);
     }
     nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
 }
@@ -1564,6 +1854,14 @@ TEST(nvn_a_fragment_programs_flat_inputs_and_primitive_id_read_are_known)
 TEST(nvn_a_fragment_program_with_only_smooth_inputs_has_no_flat_inputs)
 {
     check_fragment_reads(smooth_fragment, sizeof smooth_fragment, false, false);
+}
+
+#include "../vk/tests/test_nvn_a2c_spv.h"
+
+TEST(nvn_ssaa_ignores_disabled_alpha_to_coverage_coordinates)
+{
+    (void)flat_vert_spv;
+    check_fragment_reads(fragment_a2c_spv, sizeof fragment_a2c_spv, true, false);
 }
 
 TEST(nvn_a_geometry_program_runs_after_every_primitive_it_takes)

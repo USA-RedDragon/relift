@@ -1,0 +1,15 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_KHR_shader_subgroup_basic : require
+layout(local_size_x = 128) in;
+layout(buffer_reference, std430) buffer Words { uint values[]; };
+layout(push_constant) uniform Banks { Words output_words; };
+void main() {
+    uint lane = gl_SubgroupInvocationID;
+    uint index = gl_SubgroupID * gl_SubgroupSize + lane;
+    uint shuffle = subgroupShuffle(index + 1u, lane ^ 3u);
+    uint out_index = 2u * index;
+    output_words.values[out_index] = gl_SubgroupSize;
+    output_words.values[out_index + 1u] = shuffle;
+}

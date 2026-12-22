@@ -234,6 +234,7 @@ void rl_gc_set_rtc(rl_gc *m, uint64_t unix_s) { m->rtc_base = unix_s > 946684800
 
 void rl_gc_set_scanout(rl_gc *m, rl_gc_scanout_fn *fn, void *user)
 {
+    m->due = 0;
     m->scanout = fn;
     m->scanout_user = user;
 }
@@ -514,6 +515,7 @@ static uint32_t mirror(const rl_gc *m, uint32_t a)
 
 uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n)
 {
+    m->due = 0;
     a = mirror(m, a);
     if (m->model == RL_GC_WII && n == 4 && (a & 0x3f7ffe03) == 0x0d000000 && (a >> 30 == 0 || a >> 30 == 3)) {
         return rl_gc_hw_read(m, a & 511);
@@ -611,6 +613,7 @@ bool rl_gc_widescreen(const rl_gc *m)
 
 void rl_gc_set_now(rl_gc *m, uint64_t tb)
 {
+    m->due = 0;
     uint64_t before = m->now, field = tb / rl_gc_ticks(m, RL_GC_VI_FIELD);
     m->now = tb;
     if (m->model == RL_GC_WII) {
@@ -658,6 +661,28 @@ void rl_gc_set_now(rl_gc *m, uint64_t tb)
     if (!scanout_fits(m, base, span) || (!(control & 4) && !scanout_fits(m, odd, span)))
         return;
     m->scanout(m->scanout_user, field, base, odd, width, height, stride);
+}
+
+void rl_gc_advance(rl_gc *m, uint64_t tb)
+{
+    if (tb >= m->now && tb < m->due) {
+        m->now = tb;
+        return;
+    }
+    rl_gc_set_now(m, tb);
+    if (m->model == RL_GC_WII)
+        return;
+    uint64_t due = rl_gc_audio_due(m);
+    if (m->di.done && m->di.done < due)
+        due = m->di.done;
+    if (m->si.next && m->si.next < due)
+        due = m->si.next;
+    if (m->scanout) {
+        uint64_t field = (tb / RL_GC_VI_FIELD + 1) * RL_GC_VI_FIELD;
+        if (field < due)
+            due = field;
+    }
+    m->due = due;
 }
 
 static void set_stored_u32(rl_gc *m, uint32_t a, uint32_t v)
@@ -717,12 +742,14 @@ static inline void gather_bytes(rl_gc *m, const uint8_t *b, unsigned n)
 
 void rl_gc_gather(rl_gc *m, unsigned n, uint32_t value)
 {
+    m->due = 0;
     uint8_t b[4] = {(uint8_t)value, (uint8_t)(value >> 8), (uint8_t)(value >> 16), (uint8_t)(value >> 24)};
     gather_bytes(m, b, n);
 }
 
 void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
 {
+    m->due = 0;
     a = mirror(m, a);
     if (m->model == RL_GC_WII && n == 4 && (a & 0x3f7ffe03) == 0x0d000000 && (a >> 30 == 0 || a >> 30 == 3)) {
         rl_gc_hw_write(m, a & 511, v);

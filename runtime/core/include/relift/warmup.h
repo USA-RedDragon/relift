@@ -126,7 +126,7 @@ RL_RUNTIME_API void rl_warmup_view(uint32_t width, uint32_t height);
 /**
  * @brief Moves the screen's time on to now_ns, draws it when it changed and returns it (premultiplied RGBA8, the
  * view's size, rows packed) with the changed rectangle in dirty (empty when nothing changed); NULL when it shows
- * nothing. Same contract as rl_touchpad_pixels.
+ * nothing.
  */
 RL_RUNTIME_API const uint8_t *rl_warmup_pixels(uint64_t now_ns, uint32_t *width, uint32_t *height, int32_t dirty[4]);
 /** @brief The rectangle the screen last drew on (x0, y0, x1, y1: one past the last), empty when it shows nothing. */

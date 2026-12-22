@@ -17,7 +17,7 @@
 //!
 //! * a strong GPU or system access: always, at Device scope;
 //! * any other access except `.CONSTANT` loads, in a program with a GPU or
-//!   system fence: at Device scope;
+//!   system fence or a Maxwell data cache invalidate: at Device scope;
 //! * a strong CTA access, or a weak one in a program with a barrier or a
 //!   CTA fence (`.CTA`, `.SM`, `.VC`), in a program that writes global
 //!   memory (a weak access can only meet a write of its own workgroup
@@ -90,6 +90,10 @@ impl Order {
 /// accesses (see the module docs).
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Plan {
+    /// Bypass descriptor reuse even on loop back edges across CCTLT.
+    pub(crate) volatile_headers: bool,
+    /// Never reuse a local-memory value across a Maxwell CCTLL.IVALL.
+    pub(super) volatile_local: bool,
     /// Scope of weak accesses that must be coherent.
     weak: Option<u32>,
     /// Scope of CTA-strong accesses that must be coherent.
@@ -121,21 +125,30 @@ impl Ctx {
     }
 
     pub(crate) fn mem_plan(&mut self, insts: &[Inst]) {
-        let device_fence = insts
-            .iter()
-            .any(|i| i.mnemonic == "MEMBAR" && !i.has("CTA") && !i.has("SM") && !i.has("VC"));
+        let device_fence = insts.iter().any(|i| {
+            (i.mnemonic == "MEMBAR" && !i.has("CTA") && !i.has("SM") && !i.has("VC"))
+                || super::warp::invalidate_data(i)
+        });
         let local_sync = insts
             .iter()
             .any(|i| i.mnemonic == "BAR" || i.mnemonic == "MEMBAR");
         let writes = insts.iter().any(writes_global);
         let cta = self.cta_scope();
+        let volatile_local = insts.iter().any(super::warp::invalidate_local);
+        let volatile_headers = insts
+            .iter()
+            .any(|i| i.mnemonic == "CCTLT" && i.has("MAXWELL"));
         self.mem = if device_fence {
             Plan {
+                volatile_headers,
+                volatile_local,
                 weak: Some(SCOPE_DEVICE),
                 cta: Some(SCOPE_DEVICE),
             }
         } else {
             Plan {
+                volatile_headers,
+                volatile_local,
                 weak: (local_sync && writes).then_some(cta),
                 cta: writes.then_some(cta),
             }

@@ -250,9 +250,10 @@ fn global_fadd(c: &mut Ctx, addr: u32, x: u8) -> u32 {
     let scope = c.m.c_u32(SCOPE_DEVICE);
     let sem = c.m.c_u32(0);
     let old = c.global_op(addr, f, true, &mut |c, ptr| {
-        vec![c.m.emit(ATOMIC_F_ADD, f, &[ptr, scope, sem, xf])]
+        let old = c.m.emit(ATOMIC_F_ADD, f, &[ptr, scope, sem, xf]);
+        vec![c.m.emit(op::BITCAST, u, &[old])]
     });
-    c.m.emit(op::BITCAST, u, &[old[0]])
+    old[0]
 }
 
 fn write_old(c: &mut Ctx, d: u8, old: &[u32]) -> Res<()> {

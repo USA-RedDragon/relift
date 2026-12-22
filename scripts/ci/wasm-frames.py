@@ -15,6 +15,8 @@ import subprocess
 import sys
 import zlib
 
+from wasm_host_packets import video_packets
+
 relift, work, rom, guest, width, height, frames, first, last, bit = sys.argv[1:11]
 relift = str(Path(relift).resolve())
 rom = str(Path(rom).resolve())
@@ -68,15 +70,7 @@ chan.mkdir(exist_ok=True)
 subprocess.run(['wasmtime', '--dir', '%s::/relift' % chan, str(work / 'program.wasm')], cwd=work,
                stdin=subprocess.DEVNULL, check=True)
 data = (chan / 'out').read_bytes()
-frames_out, pos = [], 0
-while pos + 12 <= len(data):
-    kind, n = data[pos:pos + 1], struct.unpack('<I', data[pos + 4:pos + 8])[0]
-    if pos + 8 + n > len(data):
-        break
-    assert kind == b'V', kind
-    w, h = struct.unpack('<HH', data[pos + 8:pos + 12])
-    frames_out.append((w, h, data[pos + 12:pos + 8 + n]))
-    pos += 8 + n
+frames_out = video_packets(data)
 assert len(frames_out) >= frames, (len(frames_out), frames)
 for i in range(frames):
     ew, eh, expected = read_png(shots / ('frame%06d.png' % (i + 1)))

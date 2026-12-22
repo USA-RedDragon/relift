@@ -530,7 +530,7 @@ void nvn_pipe_set_dynamic(VkCommandBuffer cb, const nvn_pipe_key *k)
             VK(vkCmdSetAlphaToCoverageEnableEXT)(cb, v[0]);
     }
     if (g.dynamic_depth_clamp) {
-        v[0] = k->depth_clamp;
+        v[0] = k->depth_clamp == 1;
         if (nvn_dyn_changed(NVN_DYN_DEPTH_CLAMP, v, sizeof v[0]))
             VK(vkCmdSetDepthClampEnableEXT)(cb, v[0]);
     }
@@ -591,10 +591,11 @@ typedef struct state {
     /** @brief The stages whose module handles fill_state acquired until release_modules. */
     nvn_shader_id held[NVN_STAGES];
     VkPipelineVertexInputStateCreateInfo vi;
+    nvn_divisor_state rates;
     VkPipelineInputAssemblyStateCreateInfo ia;
     VkPipelineTessellationStateCreateInfo ts;
     int swizzle_axes[16 * 4];
-    VkShaderModule swizzled;
+    VkShaderModule swizzled, spans;
     struct {
         VkStructureType sType;
         const void *pNext;
@@ -620,6 +621,12 @@ typedef struct state {
         const void *pNext;
         int provokingVertexMode;
     } provoking;
+    struct {
+        VkStructureType sType;
+        const void *pNext;
+        VkFlags flags;
+        VkBool32 depthClipEnable;
+    } depth_clip;
     VkSampleMask sample_mask;
     VkSampleLocationEXT locations[16];
     VkPipelineSampleLocationsStateCreateInfoEXT sl;
@@ -702,6 +709,8 @@ static void dyn_states(state *s, bool bounds, bool palette)
 /** @brief Drops the module handles s holds: the modules are destroyed when no other pipeline creation holds them. */
 static void release_modules(state *s)
 {
+    if (s->spans)
+        VK(vkDestroyShaderModule)(g.dev, s->spans, NULL);
     if (s->swizzled)
         VK(vkDestroyShaderModule)(g.dev, s->swizzled, NULL);
     for (uint32_t i = 0; i < NVN_STAGES; i++)
@@ -725,10 +734,44 @@ bool nvn_pipe_dynamic_count(const nvn_pipe_key *k)
 }
 
 /** @brief Fills s for k, holding the module handle of every stage; false (nothing held) when one cannot be made. */
+bool nvn_vertex_input(const nvn_pipe_key *k, nvn_divisor_state *rates, VkPipelineVertexInputStateCreateInfo *vi)
+{
+    if (k->nbind > NVN_VERTEX_BUFFERS + NVN_VERTEX_ATTRIBS || k->nattr > NVN_VERTEX_ATTRIBS)
+        return false;
+    rates->sType = (VkStructureType)1000190001;
+    rates->pNext = NULL;
+    rates->count = 0;
+    rates->entries = rates->data;
+    for (uint32_t i = 0; i < k->nbind; ++i) {
+        const nvn_vertex_binding *b = &k->bind[i];
+        rates->bindings[i] = (VkVertexInputBindingDescription){ b->binding, b->stride,
+            b->divisor ? VK_VERTEX_INPUT_RATE_INSTANCE : VK_VERTEX_INPUT_RATE_VERTEX };
+        if (b->divisor > 1) {
+            if (b->divisor > g.max_vertex_divisor)
+                return false;
+            rates->data[rates->count].binding = b->binding;
+            rates->data[rates->count++].divisor = b->divisor;
+        }
+    }
+    *vi = (VkPipelineVertexInputStateCreateInfo){ .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
+        .pNext = rates->count ? rates : NULL, .vertexBindingDescriptionCount = k->nbind,
+        .pVertexBindingDescriptions = rates->bindings, .vertexAttributeDescriptionCount = k->nattr,
+        .pVertexAttributeDescriptions = k->attr };
+    return true;
+}
+
 static bool fill_state(state *s, const nvn_pipe_key *k)
 {
     memset(s->held, 0, sizeof s->held);
-    s->swizzled = NULL;
+    s->swizzled = s->spans = NULL;
+    if (!nvn_vertex_input(k, &s->rates, &s->vi))
+        return false;
+    for (uint32_t i = 0; i < NVN_STAGES; ++i)
+        if (k->mods[i] && (g.subgroup_rejected & stage_bits[i])) {
+            rl_log(RL_LOG_ERROR, "nvn", "required subgroup %u exceeds the invocation budget for stage 0x%x",
+                   g.subgroup.width, stage_bits[i]);
+            return false;
+        }
     if (k->last_viewport >= 16 || (k->last_viewport && !g.multi_viewport))
         return false;
     uint32_t count = k->last_viewport + 1u, axes[16];
@@ -755,16 +798,20 @@ static bool fill_state(state *s, const nvn_pipe_key *k)
                 s->held[i] = k->mods[i];
         }
     s->ns = 0;
+    if (nvn_subpixel_active(k)) {
+        s->spans = nvn_subpixel_shader(nvn_subpixel_affine(k));
+        if (!s->spans) {
+            release_modules(s);
+            return false;
+        }
+        s->si[2] = (VkSpecializationInfo){ 4, k->spec_map[2], 4 * sizeof(uint32_t), k->spec[2] };
+        s->stages[s->ns++] = nvn_pipe_stage((nvn_subgroup_policy){ 0 }, stage_bits[2], s->spans, &s->si[2]);
+    }
     for (uint32_t i = 0; i < NVN_STAGES; i++)
         if (k->mods[i] && stage_bits[i]) {
             s->si[i] = (VkSpecializationInfo){ k->nspec[i], k->spec_map[i], 4u * k->nspec[i], k->spec[i] };
-            s->stages[s->ns++] = nvn_pipe_stage(g.warp32, stage_bits[i], handle[i], k->nspec[i] ? &s->si[i] : NULL);
+            s->stages[s->ns++] = nvn_pipe_stage(g.subgroup, stage_bits[i], handle[i], k->nspec[i] ? &s->si[i] : NULL);
         }
-    s->vi = (VkPipelineVertexInputStateCreateInfo){ .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
-                                                    .vertexBindingDescriptionCount = k->nbind,
-                                                    .pVertexBindingDescriptions = k->bind,
-                                                    .vertexAttributeDescriptionCount = k->nattr,
-                                                    .pVertexAttributeDescriptions = k->attr };
     s->ia = (VkPipelineInputAssemblyStateCreateInfo){ .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
                                                       .topology = (VkPrimitiveTopology)k->topology,
                                                       .primitiveRestartEnable = k->primitive_restart };
@@ -809,8 +856,15 @@ static bool fill_state(state *s, const nvn_pipe_key *k)
                                                       .polygonMode = (VkPolygonMode)k->polygon,
                                                       .cullMode = VK_CULL_MODE_NONE,
                                                       .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
-                                                      .depthClampEnable = k->depth_clamp,
+                                                      .depthClampEnable = k->depth_clamp == 1,
                                                       .lineWidth = 1.0f };
+    if (k->depth_clamp == 2) {
+        s->depth_clip.sType = (VkStructureType)1000102001;
+        s->depth_clip.pNext = s->rs.pNext;
+        s->depth_clip.flags = 0;
+        s->depth_clip.depthClipEnable = VK_FALSE;
+        s->rs.pNext = &s->depth_clip;
+    }
     s->sample_mask = k->sample_mask;
     s->ms = (VkPipelineMultisampleStateCreateInfo){ .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
                                                      .rasterizationSamples = k->samples ? (VkSampleCountFlagBits)k->samples
@@ -888,7 +942,7 @@ static bool fill_state(state *s, const nvn_pipe_key *k)
 typedef struct vi_key {
     uint32_t topology, primitive_restart, nattr, nbind;
     VkVertexInputAttributeDescription attr[NVN_VERTEX_ATTRIBS];
-    VkVertexInputBindingDescription bind[NVN_VERTEX_BUFFERS + NVN_VERTEX_ATTRIBS];
+    nvn_vertex_binding bind[NVN_VERTEX_BUFFERS + NVN_VERTEX_ATTRIBS];
 } vi_key;
 
 typedef struct stage_key {
@@ -953,7 +1007,7 @@ static void stage_of(const nvn_pipe_key *k, uint32_t s, stage_key *o)
     nvn_spec_sort(&o->nspec, o->map, o->val);
     if (s == 0) {
         o->polygon = k->polygon;
-        o->depth_clamp = g.dynamic_depth_clamp ? 0 : k->depth_clamp;
+        o->depth_clamp = g.dynamic_depth_clamp && k->depth_clamp != 2 ? 0 : k->depth_clamp;
         o->conservative = k->conservative_raster;
         o->negative_one_to_one = k->negative_one_to_one;
         o->conservative_dilate = k->conservative_dilate;
@@ -1445,7 +1499,10 @@ static void maybe_save(void)
 }
 
 /** @brief A key with geometry or tessellation programs, which the pre-raster library (the vertex program alone) leaves out. */
-static bool extra_stages(const nvn_pipe_key *k) { return k->mods[2] || k->mods[3] || k->mods[4]; }
+static bool extra_stages(const nvn_pipe_key *k)
+{
+    return k->mods[2] || k->mods[3] || k->mods[4] || nvn_subpixel_active(k);
+}
 
 bool nvn_pipe_stats_on(void)
 {
@@ -1720,7 +1777,7 @@ VkPipeline nvn_pipe_graphics_packed(const uint8_t *pk, uint32_t len, const char 
         if (P.gpl) {
             nvn_pipe_key head;
             memcpy(&head, pk, offsetof(nvn_pipe_key, attr));
-            if (!extra_stages(&head)) {
+            if (!head.mods[2] && !head.mods[3] && !head.mods[4]) {
                 t_record_draw = false;
                 return t_gfx_memo[i].p;
             }
@@ -1867,6 +1924,11 @@ static VkPipeline graphics_made(const nvn_pipe_key *k)
 static VkPipeline compute_in(table *t, VkPipelineLayout layout, nvn_shader_id m, uint32_t n,
                              const VkSpecializationMapEntry *map, const uint32_t *vals)
 {
+    if (g.subgroup_rejected & VK_SHADER_STAGE_COMPUTE_BIT) {
+        NVN_OWNER_LOG(RL_LOG_ERROR, "nvn", "required compute subgroup %u exceeds the invocation budget",
+                      g.subgroup.width);
+        return NULL;
+    }
     if (!nvn_vk_range_worker())
         maybe_save();
     stage_key sk;
@@ -1886,7 +1948,7 @@ static VkPipeline compute_in(table *t, VkPipelineLayout layout, nvn_shader_id m,
     }
     VkSpecializationInfo si = { n, map, 4u * n, vals };
     VkComputePipelineCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
-                                       .stage = nvn_pipe_stage(g.warp32, VK_SHADER_STAGE_COMPUTE_BIT, handle, &si),
+                                       .stage = nvn_pipe_stage(g.subgroup, VK_SHADER_STAGE_COMPUTE_BIT, handle, &si),
                                        .layout = layout };
     /* RELIFT_PIPE_STATS: the driver's statistics of compute pipelines too (logged at their first dispatch) */
     bool cstats = g.pipe_exec;
@@ -2164,17 +2226,18 @@ void nvn_pipe_cache_uuid_for_test(const uint8_t *uuid)
 }
 
 /** @brief The folder that holds every driver's cache folder. */
-static void cache_root(char *dir, size_t n)
+static bool cache_root(char *dir, size_t n)
 {
     const char *env = getenv("RELIFT_PIPELINE_CACHE");
     if (env && *env) {
-        snprintf(dir, n, "%s", env);
-    } else if (rl_settings_app() && rl_settings_user_dir(dir, n, rl_settings_app())) {
-        size_t l = strlen(dir);
-        snprintf(dir + l, n - l, "/pipeline-cache");
-    } else {
-        snprintf(dir, n, "%s", nvn_shader_dir());
+        return snprintf(dir, n, "%s", env) < (int)n;
     }
+    if (rl_settings_app() && rl_settings_user_dir(dir, n, rl_settings_app())) {
+        size_t l = strlen(dir);
+        return snprintf(dir + l, n - l, "/pipeline-cache") < (int)(n - l);
+    }
+    const char *shaders = nvn_shader_dir();
+    return shaders && snprintf(dir, n, "%s", shaders) < (int)n;
 }
 
 /** @brief The host driver's pipelineCacheUUID as 32 hex digits. */
@@ -2196,12 +2259,24 @@ static void cache_uuid_hex(char hex[33])
 static bool cache_path(char *out, size_t n)
 {
     char dir[1024], hex[33];
-    cache_root(dir, sizeof dir);
+    if (!cache_root(dir, sizeof dir))
+        return false;
     cache_uuid_hex(hex);
     size_t l = strlen(dir);
     snprintf(dir + l, sizeof dir - l, "/%s", hex);
     nvn_mkdirs(dir);
     return snprintf(out, n, "%s/pipeline-cache.bin", dir) < (int)n;
+}
+
+static bool legacy_path(char *path, size_t n, const char *name)
+{
+    const char *env = getenv("RELIFT_PIPELINE_CACHE");
+    const char *root = nvn_shader_legacy_dir();
+    if ((env && *env) || rl_settings_app() || !root)
+        return false;
+    char hex[33];
+    cache_uuid_hex(hex);
+    return snprintf(path, n, "%s/%s/%s", root, hex, name) < (int)n;
 }
 
 #define PROG_MAGIC "RLPLP002"
@@ -2246,7 +2321,8 @@ static void group_locks_init(void)
 static bool group_path(uint32_t i, char *out, size_t n)
 {
     char dir[1100], hex[33];
-    cache_root(dir, sizeof dir);
+    if (!cache_root(dir, sizeof dir))
+        return false;
     cache_uuid_hex(hex);
     size_t l = strlen(dir);
     snprintf(dir + l, sizeof dir - l, "/%s/programs", hex);
@@ -2262,6 +2338,12 @@ static void *group_read(uint32_t i, size_t *len)
     *len = 0;
     char path[1200];
     FILE *f = group_path(i, path, sizeof path) ? fopen(path, "rb") : NULL;
+    if (!f) {
+        char name[32];
+        snprintf(name, sizeof name, "programs/%02x.bin", i);
+        if (legacy_path(path, sizeof path, name))
+            f = fopen(path, "rb");
+    }
     if (!f)
         return NULL;
     if (g_group_hook)
@@ -2556,7 +2638,8 @@ static bool is_uuid_name(const char *s);
 static void cache_mark_used(void)
 {
     char root[1024], hex[33];
-    cache_root(root, sizeof root);
+    if (!cache_root(root, sizeof root))
+        return;
     cache_uuid_hex(hex);
     uint64_t top = 0;
     DIR *dp = opendir(root);
@@ -2593,7 +2676,8 @@ static bool is_uuid_name(const char *s)
 static void cache_prune(void)
 {
     char root[1024];
-    cache_root(root, sizeof root);
+    if (!cache_root(root, sizeof root))
+        return;
     char old[1100];
     snprintf(old, sizeof old, "%s/pipeline-cache.bin", root);
     remove(old);
@@ -2746,11 +2830,16 @@ static void cache_load(void **data, size_t *len)
     *data = NULL;
     *len = 0;
     char path[1100], why[400];
-    if (!cache_path(path, sizeof path))
-        return;
-    if (cache_read(path, data, len, why, sizeof why))
-        cache_mark_used();
-    else if (strcmp(why, "no cache file"))
+    if (cache_path(path, sizeof path)) {
+        if (cache_read(path, data, len, why, sizeof why)) {
+            cache_mark_used();
+            return;
+        }
+        if (strcmp(why, "no cache file"))
+            rl_log(RL_LOG_WARN, "nvn", "discarded the pipeline cache %s: %s", path, why);
+    }
+    if (legacy_path(path, sizeof path, "pipeline-cache.bin") && !cache_read(path, data, len, why, sizeof why) &&
+        strcmp(why, "no cache file"))
         rl_log(RL_LOG_WARN, "nvn", "discarded the pipeline cache %s: %s", path, why);
 }
 
@@ -2839,7 +2928,10 @@ static nvn_pipe_rec *keys_read(const char *path, uint32_t *count, bool *same, ch
         why[0] = 0;
     FILE *f = fopen(path, "rb");
     if (!f) {
-        snprintf(why, why_n, "no keys file");
+        if (errno == ENOENT)
+            snprintf(why, why_n, "no keys file");
+        else
+            snprintf(why, why_n, "cannot open keys file: %s", strerror(errno));
         return NULL;
     }
     uint8_t head[KEYS_HEAD];
@@ -2898,12 +2990,18 @@ static void keys_load(void)
     P.old = NULL;
     P.nold = 0;
     char path[1100];
-    if (!keys_path(path, sizeof path))
-        return;
     uint32_t count;
     bool same;
-    char why[300];
-    nvn_pipe_rec *r = keys_read(path, &count, &same, why, sizeof why);
+    char why[300] = "no keys file";
+    nvn_pipe_rec *r = keys_path(path, sizeof path) ? keys_read(path, &count, &same, why, sizeof why) : NULL;
+    if (!r && !strcmp(why, "no keys file") && legacy_path(path, sizeof path, "pipeline-keys.bin"))
+        r = keys_read(path, &count, &same, why, sizeof why);
+    if (!r && !strcmp(why, "no keys file")) {
+        char uuid[33];
+        cache_uuid_hex(uuid);
+        if (snprintf(path, sizeof path, "%s/pipelines-%s.bin", nvn_shader_table_dir(), uuid) < (int)sizeof path)
+            r = keys_read(path, &count, &same, why, sizeof why);
+    }
     if (r && same) {
         P.old = r;
         P.nold = count;

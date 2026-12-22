@@ -36,6 +36,8 @@ make -C runtime charter
 
 Any test or headless run you start sets `RELIFT_AUDIO=null`, so a CI machine or a laptop does not open an audio device.
 
+On Linux, run isolated desktop tests with `scripts/ci/private-desktop.py -- <test command>` rather than bare `dbus-run-session`. Start the test compositor or X server inside that command. The wrapper creates a private runtime directory and session bus, and waits for all descendants to be reaped before returning, including D-Bus services and detached helpers. Service activation is disabled unless you pass `--service-dir <directory>` before `--`; use a directory containing only the service files the test needs. Use a scratch home or browser profile for tests that write user preferences.
+
 ## Check a change
 
 `scripts/ci/all.sh` runs every CI job that your machine can run, in parallel, with the same scripts the workflows call, and prints each job's time. Give it job names (or shell patterns such as `cross-*`) to run only those:
@@ -107,7 +109,7 @@ A PR should say what it changes, how you verified it (the jobs you ran, the test
 - **Exact behavior.** relift reproduces the console, not a game. No per-game hacks, hints, tables or annotations: find and fix the general cause.
 - **Zero interpreted guest instructions at run time.** When discovery misses code, the program stops with a named report; it never falls back to an interpreter. Never invent a value a game uses. If you infer a value, label it `inferred` in its doc comment and cite the source (a datasheet, a hardware test, a public document).
 - **No game names** in code, tests, commits or docs, and no game data (see below).
-- **No code comments** except doc comments and a comment on a genuinely confusing detail. No lint or build-check suppression: fix the cause.
+- **No code comments** except doc comments and a comment on a genuinely confusing detail. The pull request check flags added ordinary comment lines for maintainer review; it cannot infer who wrote them or which details need an explanation. It skips files marked `linguist-generated` or `linguist-vendored` and leaves existing lines alone. Use `python3 scripts/ci/no_comments.py --all` to inventory the tracked tree. No lint or build-check suppression: fix the cause.
 - **Funnels and charter.** Subprocesses go through `relift_proc::command`, file writes through `relift-cache`, and `unsafe` only in rostered crates.
 - **Host rules.** No JIT, no writable and executable memory, no `dlopen`-only path in a release build. iOS must stay possible even though it is the lowest priority.
 - **Every CI job finishes in under 15 minutes** (`timeout-minutes: 15`). Split or speed up a slow job.
@@ -121,8 +123,8 @@ The docs site builds from the README, the `docs` folder and the `README.md` of e
 Facts that come from the repository (a settings table, a crate table, a file excerpt, a command's usage) sit inside docgen markers, `<!-- docgen:... -->`. Never edit the text inside a marker by hand. Change the source and run:
 
 ```sh
-go run github.com/USA-RedDragon/docgen@v0.2.4 update
-go run github.com/USA-RedDragon/docgen@v0.2.4 check -diff
+go run github.com/USA-RedDragon/docgen@v0.2.9 update
+go run github.com/USA-RedDragon/docgen@v0.2.9 check -diff
 ```
 
 Write plain US English, with no em-dashes and no filler words. Describe code by what it does. A folder's `README.md` says what the folder holds and how to test it; update it when your change makes it wrong. [Tooling and checks](docs/project/tooling.md) has more on the docs build.

@@ -1,0 +1,98 @@
+# relift PS4 imports: one "<library> <symbol>" per line, the exact functions relift's PS4 code
+# (and the libc it links) calls. Generated stub libraries come from sdk/gen_stubs.py.
+# Library names are the SCE module names (libkernel, libSceGnmDriver, ...); the symbol is the
+# exported function name as the dynamic linker sees it. A token of the form nid:<NID> is taken
+# verbatim as the symbol.
+# Sources: psdevwiki.com PS4 Libkernel page (export list: sceKernel*, pthread_*, FreeBSD
+# wrappers such as _open and __error), Sony's public naming convention (sceGnm* in
+# libSceGnmDriver, sceVideoOut* in libSceVideoOut, scePad* in libScePad, sceUserService* in
+# libSceUserService); membership checked against the undefined dynamic symbols of the
+# OpenOrbis-linked gamecube.elf as a black box (names only).
+libSceGnmDriver sceGnmDrawIndex
+libSceGnmDriver sceGnmDrawIndexIndirect
+libSceGnmDriver sceGnmDrawIndexIndirectCountMulti
+libSceGnmDriver sceGnmDrawIndexIndirectMulti
+libSceGnmDriver sceGnmDrawIndexOffset
+libSceGnmDriver sceGnmDrawIndirect
+libSceGnmDriver sceGnmDrawIndirectMulti
+libSceGnmDriver sceGnmDrawInitDefaultHardwareState350
+libSceGnmDriver sceGnmInsertWaitFlipDone
+libSceGnmDriver sceGnmSetEmbeddedPsShader
+libSceGnmDriver sceGnmSetEmbeddedVsShader
+libSceGnmDriver sceGnmSubmitCommandBuffers
+libSceGnmDriver sceGnmSubmitDone
+libScePad scePadClose
+libScePad scePadGetHandle
+libScePad scePadInit
+libScePad scePadOpen
+libScePad scePadReadState
+libSceUserService sceUserServiceGetInitialUser
+libSceUserService sceUserServiceInitialize
+libSceVideoOut sceVideoOutAddFlipEvent
+libSceVideoOut sceVideoOutClose
+libSceVideoOut sceVideoOutGetBufferLabelAddress
+libSceVideoOut sceVideoOutGetFlipStatus
+libSceVideoOut sceVideoOutOpen
+libSceVideoOut sceVideoOutRegisterBuffers
+libSceVideoOut sceVideoOutSetBufferAttribute
+libSceVideoOut sceVideoOutSetFlipRate
+libSceVideoOut sceVideoOutSubmitFlip
+libSceVideoOut sceVideoOutUnregisterBuffers
+libkernel __error
+libkernel __getcwd
+libkernel __tls_get_addr
+libkernel _exit
+libkernel _fcntl
+libkernel _fstat
+libkernel _ioctl
+libkernel _nanosleep
+libkernel _open
+libkernel _read
+libkernel _readv
+libkernel _write
+libkernel _writev
+libkernel clock_gettime
+libkernel close
+libkernel cpuset_getaffinity
+libkernel dup2
+libkernel fcntl
+libkernel fstat
+libkernel getpid
+libkernel getrlimit
+libkernel lseek
+libkernel madvise
+libkernel mkdir
+libkernel mmap
+libkernel mprotect
+libkernel munmap
+libkernel open
+libkernel poll
+libkernel pthread_create
+libkernel pthread_mutex_lock
+libkernel pthread_mutex_unlock
+libkernel pthread_rwlock_rdlock
+libkernel pthread_rwlock_unlock
+libkernel pthread_rwlock_wrlock
+libkernel pthread_sigmask
+libkernel raise
+libkernel rmdir
+libkernel sceKernelAllocateDirectMemory
+libkernel sceKernelAvailableDirectMemorySize
+libkernel sceKernelCreateEqueue
+libkernel sceKernelDeleteEqueue
+libkernel sceKernelGetDirectMemorySize
+libkernel sceKernelGetModuleInfo
+libkernel sceKernelGetModuleList
+libkernel sceKernelIsNeoMode
+libkernel sceKernelMapDirectMemory
+libkernel sceKernelMapNamedFlexibleMemory
+libkernel sceKernelMunmap
+libkernel sceKernelReleaseDirectMemory
+libkernel sceKernelReserveVirtualRange
+libkernel sceKernelUsleep
+libkernel sceKernelWaitEqueue
+libkernel sigaction
+libkernel signal
+libkernel stat
+libkernel unlink
+libkernel write

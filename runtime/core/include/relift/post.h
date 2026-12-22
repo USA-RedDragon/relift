@@ -10,6 +10,8 @@
 #ifndef RELIFT_POST_H
 #define RELIFT_POST_H
 
+#define RL_HAS_SMAA_T2X 1
+
 #include <relift/abi_core.h>
 
 #include <stdbool.h>
@@ -29,8 +31,18 @@ enum {
     RL_POST_AA_MSAA2X,
     RL_POST_AA_MSAA4X,
     RL_POST_AA_MSAA8X,
-    RL_POST_AA_SMAA_T2X
+    RL_POST_AA_SMAA_T2X,
+    RL_POST_AA_SSAA15,
+    RL_POST_AA_SSAA2,
+    RL_POST_AA_SSAA4
 };
+
+/** @brief Publishes whether the current renderer supports geometry supersampling. */
+RL_RUNTIME_API void rl_post_ssaa_support(bool supported);
+/** @brief Whether geometry supersampling is available on this renderer. */
+RL_RUNTIME_API bool rl_post_ssaa_supported(void);
+/** @brief Twice the selected raster ratio, or zero if unavailable or not selected. */
+RL_RUNTIME_API uint32_t rl_post_ssaa_scale(void);
 
 /** @brief Supported render-target sample counts, ORed together by the current renderer (zero on teardown). */
 RL_RUNTIME_API void rl_post_msaa_samples(uint32_t mask);
@@ -57,6 +69,7 @@ enum { RL_POST_SAMPLE_NEAREST, RL_POST_SAMPLE_LINEAR, RL_POST_SAMPLE_SHARP };
  * is fit (rl_window_set_fit) or whole multiples (not fit).
  */
 RL_RUNTIME_API bool rl_post_integer(bool fit);
+RL_RUNTIME_API void rl_post_set_pixel_art(bool pixel_art);
 
 /**
  * @brief How a window samples a src_w by src_h picture drawn at dst_w by dst_h, after picture.filter: nearest at
@@ -78,6 +91,8 @@ typedef struct rl_post_device {
     uint64_t queue;
     /** @brief Its queue family. */
     uint32_t queue_family;
+    /** @brief Arm ASR shader and extended storage-image features are enabled. */
+    bool asr_supported;
     /** @brief The device's PFN_vkGetDeviceProcAddr. */
     void *get_device_proc_addr;
 } rl_post_device;

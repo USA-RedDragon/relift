@@ -388,7 +388,7 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
                 end.union(u);
             }
             let mut live = s.gets.with(&end.without(&s.sets));
-            if s.guard {
+            if s.guard || env.hooks_at(pcs[k]).is_some() {
                 live.union(&p.dirty_in[k]);
             }
             for &a in &pre[k] {

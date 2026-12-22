@@ -37,7 +37,12 @@
 
 static rl_n64_run *g_run;
 
-rl_n64_run *rl_n64_run_current(void) { return g_run; }
+rl_n64_run *rl_n64_run_current(void)
+{
+    rl_n64_run *binding = __atomic_load_n(&g_run, __ATOMIC_ACQUIRE);
+    rl_startup_read_barrier();
+    return binding;
+}
 
 static rl_n64 *machine(rl_ctx *c) { return c->machine; }
 
@@ -278,13 +283,14 @@ int rl_n64_run_rsp(rl_n64_run *r, const rl_rsp_image *const *images, uint32_t co
     if (!rl_rsp_images_ok(images, count, why, n))
         return -1;
     uint8_t *sp = rl_n64_spmem(r->m);
-    r->rsp = rl_rsp_create(sp, sp + 0x1000, images, count, &g_rsp_bus, r->m);
-    if (!r->rsp) {
+    rl_rsp *rsp = rl_rsp_create(sp, sp + 0x1000, images, count, &g_rsp_bus, r->m);
+    if (!rsp) {
         snprintf(why, n, "out of memory for the RSP");
         return -1;
     }
-    rl_rsp_set_dump(r->rsp, r->dump);
-    rl_n64_set_rsp(r->m, &g_rsp_ops, r->rsp);
+    rl_rsp_set_dump(rsp, r->dump);
+    r->rsp = rsp;
+    rl_n64_set_rsp(r->m, &g_rsp_ops, rsp);
     return 0;
 }
 
@@ -334,6 +340,16 @@ static void boot_cpu(rl_ctx *c, uint32_t cic, bool pal, uint32_t ra)
     c->fcr31 = 0;
 }
 
+static void publish_run(void *data)
+{
+    rl_n64_run *r = data;
+    rl_mips_set_bus(&g_bus);
+    rl_mips_set_cache_hook(cache_hook);
+    rl_mips_set_dline_hook(dline_hook);
+    rl_mips_set_lookup_hook(sp_lookup);
+    __atomic_store_n(&g_run, r, __ATOMIC_RELEASE);
+}
+
 int rl_n64_run_init(rl_n64_run *r, rl_n64 *m, uint32_t cic, uint32_t entry)
 {
     memset(r, 0, sizeof *r);
@@ -348,17 +364,12 @@ int rl_n64_run_init(rl_n64_run *r, rl_n64 *m, uint32_t cic, uint32_t entry)
     rl_thread_bind(r->t);
     r->c = r->t->ctx;
     r->c->machine = m;
-    g_run = r;
     rl_sched_set_irq(r->k, irq_enter);
     rl_sched_set_irq_return(r->k, rl_mips_irq_return);
-    rl_mips_set_bus(&g_bus);
-    rl_mips_set_cache_hook(cache_hook);
-    rl_mips_set_dline_hook(dline_hook);
     rl_n64_set_dcache(m, r->c->dcache);
     rl_n64_code_set_stub(m, entry_check);
     r->timer.fire = timer_fire;
     r->timer.opaque = r;
-    rl_mips_set_lookup_hook(sp_lookup);
     if (rl_n64_pif_boot(m)) {
         boot_cpu(r->c, cic, rl_n64_is_pal(m), 0xA4001554u);
         r->entry = sext(BOOT_CODE);
@@ -371,6 +382,15 @@ int rl_n64_run_init(rl_n64_run *r, rl_n64 *m, uint32_t cic, uint32_t entry)
     rl_mips_set_count(r->c, 0);
     rl_mips_cp0_sync(r->c);
     post_timer(r);
+    rl_startup *tx = rl_startup_current();
+    if (tx) {
+        if (rl_startup_defer(tx, publish_run, NULL, r) != 0) {
+            rl_n64_run_free(r);
+            return -1;
+        }
+    } else {
+        publish_run(r);
+    }
     return 0;
 }
 
@@ -380,10 +400,12 @@ void rl_n64_run_free(rl_n64_run *r)
         rl_sched_cancel(r->s, &r->timer);
         rl_sched_destroy(r->s);
     }
-    rl_mips_set_bus(NULL);
-    rl_mips_set_cache_hook(NULL);
-    rl_mips_set_dline_hook(NULL);
-    rl_mips_set_lookup_hook(NULL);
+    if (g_run == r) {
+        rl_mips_set_bus(NULL);
+        rl_mips_set_cache_hook(NULL);
+        rl_mips_set_dline_hook(NULL);
+        rl_mips_set_lookup_hook(NULL);
+    }
     if (r->m)
         rl_n64_set_dcache(r->m, NULL);
     if (r->rsp) {
@@ -392,7 +414,12 @@ void rl_n64_run_free(rl_n64_run *r)
         r->rsp = NULL;
     }
     if (g_run == r)
-        g_run = NULL;
+        __atomic_store_n(&g_run, NULL, __ATOMIC_RELEASE);
+    if (r->t && rl_thread_current() == r->t)
+        rl_thread_bind(NULL);
+    rl_thread_free(r->t);
+    r->t = NULL;
+    r->c = NULL;
     r->s = NULL;
     r->k = NULL;
 }

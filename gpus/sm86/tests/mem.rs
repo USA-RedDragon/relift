@@ -427,18 +427,22 @@ fn on(words: &[[u8; 16]], host: HostProfile) -> relift_gpu_nv::translate::Shader
     translate_with(&relift_gpu_sm86::program::parse(&b), &o).unwrap_or_else(|e| panic!("{e}"))
 }
 
+fn instructions(words: &[u32]) -> impl Iterator<Item = &[u32]> {
+    let mut tail = &words[5..];
+    std::iter::from_fn(move || {
+        let n = (*tail.first()? >> 16) as usize;
+        let (inst, rest) = tail.split_at(n.max(1));
+        tail = rest;
+        Some(inst)
+    })
+}
+
 /// The instructions with `opcode`, as whole words.
 fn insts(words: &[u32], opcode: u32) -> Vec<Vec<u32>> {
-    let mut v = Vec::new();
-    let mut k = 5;
-    while k < words.len() {
-        let n = ((words[k] >> 16) as usize).max(1);
-        if words[k] & 0xffff == opcode {
-            v.push(words[k..k + n].to_vec());
-        }
-        k += n;
-    }
-    v
+    instructions(words)
+        .filter(|i| i[0] & 0xffff == opcode)
+        .map(<[u32]>::to_vec)
+        .collect()
 }
 
 /// The value of the 32-bit OpConstant `id`.
@@ -479,12 +483,12 @@ fn cta_strong_loads_are_atomic_only_beside_global_writes() {
             .iter()
             .filter(|i| aligned(i))
             .count(),
-        1
+        2
     );
     let st = ordered(stg(SIZE_32, 4, 8, 2), ORDER_STRONG_SM);
     let s = on(&[ld, st], HostProfile::nvidia());
-    assert_eq!(insts(&s.spirv, OP_ATOMIC_LOAD).len(), 1);
-    assert_eq!(insts(&s.spirv, OP_ATOMIC_STORE).len(), 1);
+    assert_eq!(insts(&s.spirv, OP_ATOMIC_LOAD).len(), 2);
+    assert_eq!(insts(&s.spirv, OP_ATOMIC_STORE).len(), 2);
     assert_eq!(atomic_scopes(&s.spirv), [SCOPE_WORKGROUP]);
     assert!(s.interface.host.inexact.is_empty());
 }
@@ -497,7 +501,7 @@ fn cta_strong_loads_are_atomic_only_beside_global_writes() {
 fn gpu_strong_accesses_are_device_atomics() {
     let ld = ordered(ldg(SIZE_32, 2, 4, 0), ORDER_STRONG_GPU);
     let s = on(&[ld], HostProfile::nvidia());
-    assert_eq!(insts(&s.spirv, OP_ATOMIC_LOAD).len(), 1);
+    assert_eq!(insts(&s.spirv, OP_ATOMIC_LOAD).len(), 2);
     assert_eq!(atomic_scopes(&s.spirv), [SCOPE_DEVICE]);
     let ld64 = ordered(ldg(SIZE_64, 2, 4, 0), ORDER_STRONG_GPU);
     let s = on(&[ld64], HostProfile::nvidia());
@@ -797,8 +801,21 @@ fn a_fragment_store_through_a_storage_slot_base_writes_the_slot_descriptor() {
     );
     assert_eq!(slots_of(&s), vec![4]);
     assert!(!has_psb(&s));
+    assert!(s.interface.bound_stores);
     assert!(!s.interface.global_store);
-    assert!(spirv_ops(&s.spirv).contains(&62), "no store");
+
+    let stores = insts(&s.spirv, OP_ATOMIC_STORE);
+    assert_eq!(stores.len(), 1, "expected one descriptor atomic store");
+    assert_eq!(constant(&s.spirv, stores[0][2]), Some(SCOPE_DEVICE));
+    let chains = insts(&s.spirv, 65);
+    let slot = chains
+        .iter()
+        .find(|chain| chain[2] == stores[0][1])
+        .expect("store must target a descriptor access chain");
+    let decos = insts(&s.spirv, DECORATE);
+    assert!(decos.iter().any(|d| d[1..] == [slot[3], DECO_BINDING, 64]));
+    assert!(decos.iter().any(|d| d[1..] == [slot[3], 34, 1]));
+    assert_eq!(constant(&s.spirv, slot[4]), Some(4));
 }
 
 /// A register pair made from slot 5's base words with LEA and IADD3.X
@@ -893,6 +910,75 @@ const LDG_R23_UR4_M4: &str = "817917ff04fcffff00a91e0c00a40e00";
 const IMAD_WIDE_R10_C0_270: &str = "25760a00009c00000b008e0700ca0f00";
 /// `LDG.E.U16 R9, [R10.64+0x6]`.
 const LDG_U16_R9_R10_6: &str = "8179090a0406000000151e0c00a80e00";
+
+#[test]
+fn a_negative_displacement_is_combined_with_the_uniform_slot_base_constant() {
+    let words = |imm, displacement| {
+        let mut add = hex_word(UIADD3_UR4_UP0_24);
+        add[4] = imm;
+        let mut load = hex_word(LDG_R23_UR4_M4);
+        load[5..8].copy_from_slice(&i32::to_le_bytes(displacement)[..3]);
+        [uldc64(4, 0x110), add, hex_word(UIADD3X_UR5_UP0), load]
+    };
+    let in_slot = staged(
+        SPH_VERTEX,
+        &words(0x28, -0x24),
+        &[
+            "ULDC.64",
+            "UIADD3 UR4, UP0, UR4, 0x28",
+            "UIADD3.X",
+            "[UR4+-0x24]",
+        ],
+    );
+    assert_eq!(slots_of(&in_slot), vec![0]);
+    assert!(!searches(&in_slot));
+    assert!(!has_psb(&in_slot));
+
+    let below = staged(
+        SPH_VERTEX,
+        &words(0x24, -0x28),
+        &[
+            "ULDC.64",
+            "UIADD3 UR4, UP0, UR4, 0x24",
+            "UIADD3.X",
+            "[UR4+-0x28]",
+        ],
+    );
+    assert!(searches(&below));
+    assert!(slots_of(&below).is_empty());
+}
+
+#[test]
+fn a_negative_displacement_with_an_unbounded_index_falls_back() {
+    let mut add = hex_word(UIADD3_UR4_UP0_24);
+    add[4] = 0x28;
+    let load = word(
+        0x181,
+        4,
+        &[
+            (16, 8, 4),
+            (24, 8, 5),
+            (32, 6, 4),
+            (40, 24, 0xff_ffdc),
+            (72, 1, 1),
+            (73, 3, 6),
+            (81, 3, 7),
+            (91, 1, 1),
+        ],
+    );
+    let shader = staged(
+        SPH_VERTEX,
+        &[uldc64(4, 0x110), add, hex_word(UIADD3X_UR5_UP0), load],
+        &[
+            "ULDC.64",
+            "UIADD3 UR4, UP0, UR4, 0x28",
+            "UIADD3.X",
+            "[R5.U32+UR4+-0x24]",
+        ],
+    );
+    assert!(searches(&shader));
+    assert!(slots_of(&shader).is_empty());
+}
 
 fn compute_bases(s: &relift_gpu_nv::translate::Shader) -> Vec<u32> {
     s.interface.compute_bases.iter().copied().collect()
@@ -1341,15 +1427,12 @@ fn graphics_accesses_off_the_slot_routes_search_the_pools_not_the_slots() {
     assert!(spirv_ops(&s.spirv).contains(&234));
 }
 
-/// Compute programs keep the buffer device address for an address no
-/// route proves: no slot or pool search.
 #[test]
-fn compute_accesses_off_the_routes_keep_the_address() {
+fn compute_accesses_off_the_routes_search_the_pools() {
     let s = run(&[ldg(SIZE_S16, 2, 4, 2)], &["S16"]);
     assert!(s.interface.storage_slots.is_empty());
-    assert!(!s.interface.pools);
-    assert!(has_psb(&s));
-    assert!(!spirv_ops(&s.spirv).contains(&247));
+    assert!(s.interface.pools);
+    assert!(searches_pools(&s));
 }
 
 /// Whether the program searches the pool table: the table and the array
@@ -1440,11 +1523,18 @@ fn graphics_accesses_have_a_sparse_page_fallback() {
     assert!(insts(&s.spirv, 128).iter().any(|a| a[3] == k || a[4] == k));
 }
 
-/// Graphics accesses share one page cache: each access first checks the
-/// run the last walk kept (its high word, first low word and length: an
-/// unsigned `d < len` compare) and walks only off it, so two loads keep
-/// one walk loop and one descriptor access each, and the cache's locals
-/// are declared once for the program, not per access.
+#[test]
+fn a_graphics_page_miss_uses_an_inline_sparse_search() {
+    for stage in [SPH_FRAGMENT, SPH_VERTEX] {
+        let s = staged(stage, &[ldg(SIZE_32, 2, 4, 0)], &[""]);
+        let calls = insts(&s.spirv, 57);
+        assert_eq!(calls.len(), 1);
+        let functions = insts(&s.spirv, 54);
+        let sparse_search = functions.iter().find(|f| f[2] == calls[0][3]).unwrap();
+        assert_eq!(sparse_search[3] & 3, 1, "sparse page search must inline");
+    }
+}
+
 #[test]
 fn graphics_accesses_share_one_page_cache() {
     let one = staged(SPH_FRAGMENT, &[ldg(SIZE_32, 2, 4, 0)], &[""]);
@@ -1456,14 +1546,68 @@ fn graphics_accesses_share_one_page_cache() {
     assert_eq!(insts(&one.spirv, 246).len(), 2);
     assert_eq!(insts(&two.spirv, 246).len(), 3, "one shared sparse search");
     assert_eq!(pool_piece_chains(&two), 2);
-    // OpVariable Function: the cache adds 5 for the program, none a site
-    let vars = |s: &relift_gpu_nv::translate::Shader| {
-        insts(&s.spirv, 59).iter().filter(|v| v[3] == 7).count()
+
+    let code: Vec<_> = instructions(&two.spirv).collect();
+    let opcode = |i: &[u32]| i[0] & 0xffff;
+    let def = |op, id| code.iter().copied().find(|i| opcode(i) == op && i[2] == id);
+    let block = |label| {
+        let at = code
+            .iter()
+            .position(|i| opcode(i) == 248 && i[1] == label)
+            .unwrap();
+        code[at + 1..]
+            .iter()
+            .copied()
+            .take_while(move |i| !matches!(opcode(i), 248 | 56))
     };
-    let per_site = vars(&two) - vars(&one);
-    // the cached answer, the walk's own locals, the loaded word
-    let site_locals = 3 + 7 + 1;
-    assert_eq!(per_site, site_locals, "the cache's 5 locals are shared");
+    let checks: Vec<_> = code
+        .windows(2)
+        .filter_map(|pair| {
+            let [merge, branch] = [pair[0], pair[1]];
+            if opcode(merge) != 247 || opcode(branch) != 250 {
+                return None;
+            }
+            let both = def(167, branch[1])?;
+            let high = def(170, both[3])?;
+            let within = def(176, both[4])?;
+            let low = def(130, within[3])?;
+            Some((merge[1], branch[2], [high[4], low[4], within[4]]))
+        })
+        .collect();
+    let [
+        (first_merge, first_hit, first_tag),
+        (_, second_hit, second_tag),
+    ] = checks.as_slice()
+    else {
+        panic!("expected one page cache check per load");
+    };
+    assert_eq!(constant(&two.spirv, first_tag[2]), Some(0));
+
+    let offset = block(*second_hit).find(|i| opcode(i) == 128).unwrap();
+    let slot = block(*second_hit).find(|i| opcode(i) == 62).unwrap();
+    let [high, low, len] = *second_tag;
+    let shared = [high, low, len, slot[2], offset[4]];
+    let first_walk_cache: std::collections::BTreeSet<_> = block(*first_merge)
+        .take_while(|i| opcode(i) == 245)
+        .filter(|phi| {
+            phi[3..].as_chunks::<2>().0.iter().any(|in_edge| {
+                in_edge[1] == *first_hit && constant(&two.spirv, in_edge[0]) == Some(0)
+            }) && phi[3..]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .any(|in_edge| in_edge[1] != *first_hit && def(169, in_edge[0]).is_some())
+        })
+        .map(|i| i[2])
+        .collect();
+    assert_eq!(first_walk_cache.len(), 5);
+    assert_eq!(
+        shared
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>(),
+        first_walk_cache,
+        "second load must reuse the first load's cached tag, slot and offset"
+    );
 }
 
 /// Graphics accesses no route takes search the pools in every kind of
@@ -1552,7 +1696,7 @@ fn stores_and_atomics_through_built_addresses_mark_where_memory_is_mirrored() {
         .collect();
     fragment.extend(&compute);
     let mut seen = [false; 2];
-    for (code, graphics) in [(compute, false), (fragment, true)] {
+    for code in [compute, fragment] {
         let mut b = code;
         finish(&mut b);
         let p = relift_gpu_sm86::program::parse(&b);
@@ -1571,14 +1715,10 @@ fn stores_and_atomics_through_built_addresses_mark_where_memory_is_mirrored() {
             if mirrored {
                 assert!(i.marks_written_pages, "{name}");
                 assert_eq!(i.unmarked_stores, 0, "{name}");
-                assert_eq!(marks, if graphics { 8 } else { 4 }, "{name} page marks");
+                assert_eq!(marks, 8, "{name} page marks");
             } else {
                 assert!(!i.marks_written_pages, "{name}");
-                let paths = if graphics {
-                    UNMARKED_ADDRESS | UNMARKED_POOL
-                } else {
-                    UNMARKED_ADDRESS
-                };
+                let paths = UNMARKED_ADDRESS | UNMARKED_POOL;
                 assert_eq!(i.unmarked_stores, paths, "{name}");
                 assert_eq!(marks, 0, "{name} page marks");
             }
@@ -2191,4 +2331,43 @@ fn compute_word_stores_through_a_base_set_the_written_word_mask() {
     let s = on(&words, HostProfile::nvidia());
     assert!(!s.interface.word_mask);
     assert_eq!(spirv_ops(&s.spirv).iter().filter(|&&o| o == 241).count(), 0);
+}
+
+#[test]
+fn mesh_atomics_at_a_base_plus_a_bank_word_record_their_range() {
+    let mut header = [0u32; 32];
+    header[0] = 0x000d_0c81;
+    header[1] = 0x10;
+    header[4] = 0xff00_0000;
+    header[12] = 0x7701_f000;
+    header[13] = 0x0000_f000;
+    let mut code: Vec<u8> = header.iter().flat_map(|w| w.to_le_bytes()).collect();
+    for word in [
+        UMOV_UR6_1,
+        ULDC64_UR4_C1_0,
+        "b97a080000e80100000a000000c40f00",
+        UIMAD_WIDE_UR4,
+        UIMAD_UR6_UR9,
+        UIADD3_UR6_UR5_UR6,
+        MOV_R7_UR6,
+        MOV_R6_UR4,
+        ATOMG_R84_R6,
+        RED_R6_M_C,
+    ] {
+        code.extend(hex_word(word));
+    }
+    finish(&mut code);
+    let program = relift_gpu_sm86::program::parse(&code);
+    assert_eq!(program.stage(), relift_gpu_nv::program::Stage::Mesh);
+    assert!(text(&program)[2].contains("c[0x0][0x7a0]"));
+    let shader = translate(&program).unwrap();
+    assert!(shader.interface.global_store);
+    assert!(!shader.interface.unranged_stores);
+    let ranges: Vec<_> = shader
+        .interface
+        .store_ranges
+        .iter()
+        .map(|(source, &range)| (source.c0, source.bank, source.offset, range))
+        .collect();
+    assert_eq!(ranges, vec![(0x7a0, 1, 0, (-15, 15))]);
 }

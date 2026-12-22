@@ -5,8 +5,8 @@
 //! each instruction set. It is built for this computer (`native`, with its
 //! widest vectors), for `x86-64-v3` (AVX2 and FMA, the diagnostic copies'
 //! baseline) and for plain `x86-64` (SSE2 only), and the three programs
-//! must print the same lines byte for byte. Skipped with a note when clang
-//! is not on `PATH`; x86-64 hosts only.
+//! must print the same lines byte for byte. Skipped with a note when neither
+//! Zig nor clang is on `PATH`; x86-64 hosts only.
 
 mod tiny;
 
@@ -23,8 +23,11 @@ fn tools() -> bool {
         eprintln!("not run: needs an x86-64 host");
         return false;
     }
-    if relift_build::find_tool("clang").is_none() {
-        relift_build::skip_test("no clang on PATH");
+    if ["zig", "clang"]
+        .iter()
+        .all(|tool| relift_build::find_tool(tool).is_none())
+    {
+        relift_build::skip_test("no Zig or clang on PATH");
         return false;
     }
     true
@@ -83,20 +86,45 @@ fn the_guest_computes_the_same_for_every_host_cpu() {
         return;
     }
     let cpus = [
-        ("this-computer", "-march=native"),
-        ("x86-64-v3", "-march=x86-64-v3"),
-        ("x86-64", "-march=x86-64 "),
+        ("this-computer", "-march=native", "-mcpu=native"),
+        ("x86-64-v3", "-march=x86-64-v3", "-mcpu=x86_64_v3"),
+        ("x86-64", "-march=x86-64", "-mcpu=x86_64"),
     ];
     let hosts: Vec<PathBuf> = std::thread::scope(|s| {
         let jobs: Vec<_> = cpus
             .iter()
-            .map(|(cpu, _)| s.spawn(move || build(&format!("cpu-exact-{cpu}"), cpu)))
+            .map(|(cpu, _, _)| s.spawn(move || build(&format!("cpu-exact-{cpu}"), cpu)))
             .collect();
         jobs.into_iter().map(|j| j.join().unwrap()).collect()
     });
-    for (host, (cpu, flag)) in hosts.iter().zip(cpus) {
+    for (host, (cpu, clang_flag, zig_flag)) in hosts.iter().zip(cpus) {
         let ninja = std::fs::read_to_string(host.join("build.ninja")).unwrap();
-        assert!(ninja.contains(flag), "{cpu}: {flag} on the compile lines");
+        let cc = ninja.lines().find_map(|l| l.strip_prefix("cc = ")).unwrap();
+        let zig = cc.ends_with(" cc") || cc.contains(" cc ");
+        let expected = if zig { zig_flag } else { clang_flag };
+        let mut count = 0;
+        for (edge, flags) in ninja.lines().zip(ninja.lines().skip(1)) {
+            if edge.starts_with("build obj/lifted/") && edge.contains(": cc ") {
+                let cpu_flags: Vec<_> = flags
+                    .split_ascii_whitespace()
+                    .filter(|f| f.starts_with("-march=") || f.starts_with("-mcpu="))
+                    .collect();
+                assert_eq!(cpu_flags, [expected], "{cpu}: {edge}");
+                count += 1;
+            }
+        }
+        assert!(count > 0, "{cpu}: no lifted compile lines");
+        if zig {
+            let link = ninja
+                .lines()
+                .find_map(|l| l.strip_prefix("  libs = "))
+                .unwrap();
+            let cpu_flags: Vec<_> = link
+                .split_ascii_whitespace()
+                .filter(|f| f.starts_with("-march=") || f.starts_with("-mcpu="))
+                .collect();
+            assert_eq!(cpu_flags, [expected], "{cpu}: {cc} link arguments");
+        }
     }
     let outs: Vec<String> = hosts.iter().map(|h| run(h)).collect();
     let base = &outs[0];
@@ -118,7 +146,7 @@ fn the_guest_computes_the_same_for_every_host_cpu() {
     ] {
         assert_ne!(hash_of(base, a, op), hash_of(base, b, op), "{op} m{a} m{b}");
     }
-    for (out, (cpu, _)) in outs.iter().zip(cpus).skip(1) {
+    for (out, (cpu, _, _)) in outs.iter().zip(cpus).skip(1) {
         let differ: Vec<String> = base
             .lines()
             .zip(out.lines())

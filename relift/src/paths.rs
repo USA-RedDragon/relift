@@ -18,7 +18,7 @@ pub fn canonical(path: impl AsRef<Path>) -> io::Result<PathBuf> {
     Ok(plain(p))
 }
 
-fn plain(p: PathBuf) -> PathBuf {
+pub(crate) fn plain(p: PathBuf) -> PathBuf {
     match p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
         // MAX_PATH counts UTF-16 units, including the terminating NUL.
         Some(rest) if is_drive_path(rest) && rest.encode_utf16().count() < 260 => {
@@ -67,6 +67,10 @@ pub fn enter_pwd() -> io::Result<()> {
         Some(dir) => std::env::set_current_dir(dir),
         None => Ok(()),
     }
+}
+
+pub(crate) fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
 }
 
 #[cfg(test)]

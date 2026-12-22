@@ -6,8 +6,8 @@
 //! the game sees, so LDG/STG become physical storage buffer accesses,
 //! except those whose address is a driver storage buffer slot's base plus
 //! an offset, which go through the slot's descriptor (see [`slots`]).
-//! Generic `LD`/`ST`/`ATOM` are treated as global: the shared and local
-//! windows of the generic address space are not modeled, so they are
+//! Maxwell generic `LD`/`ST` check both windows before a global access
+//! (see [`scratch`]). Other generic accesses are treated as global and
 //! listed in `HostReport::inexact`. How global accesses are ordered is in
 //! [`order`]. The asynchronous copy LDGSTS is a load and a store done at
 //! once, so its barriers (LDGDEPBAR, DEPBAR) have nothing to wait for.
@@ -21,6 +21,7 @@ mod atomic;
 mod atomic64;
 mod clock;
 pub(crate) mod lanes;
+pub(crate) mod mxsync;
 pub(crate) mod order;
 pub(crate) mod pools;
 pub(crate) mod readonly;
@@ -81,6 +82,9 @@ pub(crate) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
         return Some(r);
     }
     if matches!(i.mnemonic, "LD" | "ST") {
+        if i.has(super::pseudo::MAXWELL_WINDOW) {
+            return Some(scratch::generic(c, i));
+        }
         c.generic(i);
     }
     Some(match i.mnemonic {
@@ -181,6 +185,12 @@ impl Ctx {
     /// access makes from it go through a storage buffer slot when `a` is a
     /// slot base plus an offset (see [`slots`]).
     pub(crate) fn global_address(&mut self, a: &Addr) -> Res<u32> {
+        let addr = self.address_sum(a);
+        Ok(self.route_address(a, addr))
+    }
+
+    /// Establish the global-access metadata only on the global path.
+    fn route_address(&mut self, a: &Addr, addr: u32) -> u32 {
         self.route = self.slot_route(a);
         self.sum = if self.route.is_none()
             && matches!(
@@ -213,6 +223,14 @@ impl Ctx {
             }
             _ => None,
         };
+        if self.pos_capture && self.route.is_none() {
+            self.poscap_remap(addr)
+        } else {
+            addr
+        }
+    }
+
+    fn address_sum(&mut self, a: &Addr) -> u32 {
         let mut parts = Vec::new();
         if let Some(u) = a.ureg {
             let lo = self.load_ureg(u);
@@ -235,10 +253,7 @@ impl Ctx {
         for &p in &parts[1..] {
             acc = self.addr_add(acc, p);
         }
-        if self.pos_capture && self.route.is_none() {
-            acc = self.poscap_remap(acc);
-        }
-        Ok(acc)
+        acc
     }
 
     /// A physical storage buffer pointer to `ty` at 64-bit address `addr`.
@@ -543,7 +558,7 @@ pub(crate) fn mods_of(i: &Inst) -> Res<Mods> {
     };
     for m in &i.mods {
         match *m {
-            "E" | "EF" | "EL" | "LU" | "EU" | "NA" | "BYPASS" => {}
+            "E" | "EF" | "EL" | "LU" | "EU" | "NA" | "BYPASS" | super::pseudo::MAXWELL_WINDOW => {}
             "U8" => r.size = Size::U8,
             "S8" => r.size = Size::S8,
             "U16" => r.size = Size::U16,
@@ -573,13 +588,17 @@ fn vec_ty(c: &mut Ctx, n: u32) -> u32 {
 }
 
 fn ldg(c: &mut Ctx, i: &Inst) -> Res<()> {
+    let a = addr_operand(i, 1)?;
+    let addr = c.global_address(&a)?;
+    ldg_at(c, i, addr)
+}
+
+fn ldg_at(c: &mut Ctx, i: &Inst, addr: u32) -> Res<()> {
     let m = mods_of(i)?;
     if i.ops.len() != 2 || !matches!(i.ops[0], Operand::Reg(..)) {
         return bad(format!("{} form", i.mnemonic));
     }
     let d = Ctx::dst_reg(&i.ops[0])?;
-    let a = addr_operand(i, 1)?;
-    let addr = c.global_address(&a)?;
     if m.size.sub() {
         // the word holding the bytes, read whole
         c.note_load_range(-3, 3);
@@ -648,10 +667,14 @@ pub(crate) fn reg_at(i: &Inst, n: usize, k: usize) -> Res<u8> {
 }
 
 fn stg(c: &mut Ctx, i: &Inst) -> Res<()> {
-    let m = mods_of(i)?;
-    let s = reg_at(i, 2, 1)?;
     let a = addr_operand(i, 0)?;
     let addr = c.global_address(&a)?;
+    stg_at(c, i, addr)
+}
+
+fn stg_at(c: &mut Ctx, i: &Inst, addr: u32) -> Res<()> {
+    let m = mods_of(i)?;
+    let s = reg_at(i, 2, 1)?;
     let n = m.size.words();
     let mut parts = Vec::new();
     for k in 0..n {

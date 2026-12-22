@@ -38,8 +38,35 @@ static VKAPI_ATTR void VKAPI_CALL launch_probe(VkCommandBuffer cb, const VkCuLau
     assert(*(const size_t *)p[3] == 4 && *(const uint32_t *)p[1] == 0xabcde);
     launches++;
 }
+static int modules;
+static VKAPI_ATTR VkResult VKAPI_CALL module_probe(VkDevice d, const VkCuModuleCreateInfoNVX *info,
+                                                  const VkAllocationCallbacks *alloc, VkCuModuleNVX *out)
+{
+    const VkCuModuleTexturingModeCreateInfoNVX *mode = info->pNext;
+    assert(d && !alloc && mode && mode->sType == VK_STRUCTURE_TYPE_CU_MODULE_TEXTURING_MODE_CREATE_INFO_NVX);
+    assert(!mode->pNext && mode->use64bitTexturing == VK_TRUE);
+    assert(info->dataSize == 4 && *(const uint32_t *)info->pData == 0xabcde);
+    *out = (VkCuModuleNVX)(uintptr_t)456;
+    ++modules;
+    return VK_SUCCESS;
+}
+static const uint32_t *stage_view;
+
+static VKAPI_ATTR VkResult VKAPI_CALL stage_map(VkDevice device, VkDeviceMemory memory, VkDeviceSize offset,
+                                               VkDeviceSize size, VkMemoryMapFlags flags, void **out)
+{
+    VkResult rc = vkMapMemory(device, memory, offset, size, flags, out);
+    if (rc == VK_SUCCESS)
+        stage_view = *out;
+    return rc;
+}
+
 static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL probe_proc(VkDevice d, const char *name)
 {
+    if (!strcmp(name, "vkMapMemory"))
+        return (PFN_vkVoidFunction)stage_map;
+    if (!strcmp(name, "vkCreateCuModuleNVX"))
+        return (PFN_vkVoidFunction)module_probe;
     if (!strcmp(name, "vkCmdCuLaunchKernelNVX"))
         return (PFN_vkVoidFunction)launch_probe;
     if (!strcmp(name, "vkCreateDescriptorSetLayout"))
@@ -107,7 +134,9 @@ static void lifted(VkCommandBuffer cb, void *user)
     uint64_t r;
     assert(vkprobe_call_record(a, (uint64_t)(uintptr_t)cb, (uint64_t)buf, N, 3, 7, &r) == VKPROBE_ARGUMENT);
     assert(!vkprobe_vk_bind(a, VK_OBJECT_TYPE_COMMAND_BUFFER, (uint64_t)(uintptr_t)cb));
+    int before = modules;
     assert(!vkprobe_call_record(a, (uint64_t)(uintptr_t)cb, (uint64_t)buf, N, 3, 7, &r) && !r);
+    assert(modules == before + 1);
 }
 static VkPipeline npipe;
 static VkPipelineLayout nlayout;
@@ -215,7 +244,9 @@ int main(void)
     assert(!vkprobe_vk_bind(a, VK_OBJECT_TYPE_INSTANCE, (uint64_t)(uintptr_t)inst));
     assert(!vkprobe_vk_bind(a, VK_OBJECT_TYPE_DEVICE, (uint64_t)(uintptr_t)dev));
     assert(vkprobe_vk_bind(a, VK_OBJECT_TYPE_DEVICE, 1) == VKPROBE_BUSY);
-    assert(!vkprobe_call_setup(a, (uint64_t)(uintptr_t)dev, &r));
+    uint64_t token = vkprobe_vk_device_token(a);
+    assert(token && token != (uintptr_t)dev);
+    assert(!vkprobe_call_setup(a, token, &r));
     if (r) {
         printf("setup = %lu\n", (unsigned long)r);
         return 1;
@@ -227,7 +258,7 @@ int main(void)
                          "vkGetImageViewAddressNVX"};
     for (size_t i = 0; i < sizeof nvx / sizeof nvx[0]; ++i)
         assert(vkprobe_vk_proc(a, nvx[i]));
-    assert(!vkprobe_call_via(a, gdpa, (uint64_t)(uintptr_t)dev, &r) && r == 1);
+    assert(!vkprobe_call_via(a, gdpa, token, &r) && r == 1);
     native_pipeline();
     uint32_t want_[N], got[N];
     run(native, NULL);
@@ -259,6 +290,9 @@ int main(void)
     VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, 0, 0, 0, 0, 1, &cb};
     CHECK(vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE));
     CHECK(vkQueueWaitIdle(queue));
+    assert(stage_view);
+    for (unsigned i = 0; i < N; ++i)
+        assert(stage_view[i] == 2 * i);
     assert(!vkprobe_call_sum(a, N, &r) && r == (uint64_t)N * (N - 1));
     assert(!vkprobe_call_own(a, vkprobe_vk_proc(a, "vkGetInstanceProcAddr"), &r));
     if (r != 100) {

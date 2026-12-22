@@ -2,12 +2,12 @@
 """Exercise actual teardown through deferred swap retry, not a fake destroy."""
 from test_vk_readback import between, preamble, run, swap
 
-helpers = between(swap, 'static void shot_free(', 'static void retire_semaphores(')
+helpers = between(swap, 'static void shot_free(', 'static void host_release(')
 free = between(swap, 'static void swap_free(', '    for (uint32_t i = 0; i < s->n; i++)')
 retry = between(swap, 'static void retry_swaps(', 'uint64_t vkh_vkCreateSwapchainKHR(')
 run(preamble.replace('bool shared;', 'bool shared; struct vkf_swap *deferred_swaps;')
     .replace('typedef struct { object *dobj;', '''typedef struct vkf_swap {
-    struct vkf_swap *deferred_next; int host, nretired, host_n;
+    struct vkf_swap *deferred_next; int host, host_n;
     object *dobj;''') + '''
 typedef device vkf_dev;
 static pthread_mutex_t g_lock=PTHREAD_MUTEX_INITIALIZER;

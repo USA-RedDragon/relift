@@ -40,6 +40,8 @@ static void slot_set(rl_n64 *m, uint64_t a, rl_fn f)
 {
     if (in_sp(a))
         m->code.sp_slots[(a - SP_LO) >> 2] = f;
+    else if (rl_startup_current())
+        rl_startup_set(rl_startup_current(), a, f);
     else
         rl_dispatch_set(a, f);
 }
@@ -48,7 +50,8 @@ static rl_fn slot_find(rl_n64 *m, uint64_t a)
 {
     if (in_sp(a))
         return (a & 3u) ? NULL : m->code.sp_slots[(a - SP_LO) >> 2];
-    return rl_dispatch_find(a);
+    rl_startup *tx = rl_startup_current();
+    return tx ? rl_startup_find(tx, a) : rl_dispatch_find(a);
 }
 
 rl_fn rl_n64_code_sp_slot(rl_n64 *m, uint64_t pc) { return in_sp(pc) ? slot_find(m, pc) : NULL; }
@@ -56,22 +59,22 @@ rl_fn rl_n64_code_sp_slot(rl_n64 *m, uint64_t pc) { return in_sp(pc) ? slot_find
 int rl_n64_code_init(rl_n64 *m, const rl_unit *const *units, uint32_t unit_count, const rl_n64_code *code,
                      uint32_t count)
 {
-    m->code.units = units;
-    m->code.unit_count = unit_count;
-    m->code.code = code;
-    m->code.count = count;
-    m->code.state = calloc(count ? count : 1, 1);
-    m->code.sp_runs = calloc(count ? count : 1, sizeof *m->code.sp_runs);
-    if (!m->code.state || !m->code.sp_runs)
+    const rl_cpu_desc *cpu = rl_core_cpu();
+    if (!cpu || m->code.state)
         return -1;
+    uint8_t *state = calloc(count ? count : 1, sizeof *state);
+    uint32_t *sp_runs = calloc(count ? count : 1, sizeof *sp_runs);
+    if (!state || !sp_runs)
+        goto reject;
+    uint32_t sp_count = 0;
     uint64_t lo = UINT64_MAX, hi = 0;
     for (uint32_t i = 0; i < count; i++) {
         if (code[i].unit >= unit_count)
-            return -1;
+            goto reject;
         if (in_sp(code[i].link)) {
             if (code[i].link + code[i].len > SP_HI)
-                return -1;
-            m->code.sp_runs[m->code.sp_count++] = i;
+                goto reject;
+            sp_runs[sp_count++] = i;
             continue;
         }
         if (code[i].link < lo)
@@ -81,18 +84,36 @@ int rl_n64_code_init(rl_n64 *m, const rl_unit *const *units, uint32_t unit_count
     }
     for (uint32_t k = 0; k < unit_count; k++) {
         const rl_unit *u = units[k];
-        if (u->abi_version != RL_ABI_VERSION || u->ctx_size != rl_core_cpu()->ctx_size) {
+        if (u->abi_version != RL_ABI_VERSION || u->ctx_size != cpu->ctx_size) {
             rl_log(RL_LOG_ERROR, "n64", "unit %s was built for another runtime", u->name ? u->name : "?");
-            return -1;
+            goto reject;
         }
-        if (k == 0)
-            rl_dispatch_set_image(u->image_id);
-        if (u->map_count && rl_fn_maps_register(u->maps, u->map_count) != 0)
-            return -1;
     }
-    if (hi > lo && rl_dispatch_reserve(lo, hi) != 0)
-        return -1;
+    rl_startup *tx = rl_startup_current();
+    bool standalone = !tx;
+    if (standalone)
+        tx = rl_startup_begin();
+    if (rl_startup_flat(tx, lo, hi, NULL, 0, unit_count ? units[0]->image_id : NULL) != 0 ||
+        rl_startup_maps(tx, units, unit_count) != 0) {
+        if (standalone)
+            rl_startup_abort(tx);
+        goto reject;
+    }
+    if (standalone && rl_startup_commit(tx) != 0)
+        goto reject;
+    m->code.units = units;
+    m->code.unit_count = unit_count;
+    m->code.code = code;
+    m->code.count = count;
+    m->code.state = state;
+    m->code.sp_runs = sp_runs;
+    m->code.sp_count = sp_count;
     return 0;
+
+reject:
+    free(state);
+    free(sp_runs);
+    return -1;
 }
 
 void rl_n64_code_set_stub(rl_n64 *m, rl_fn entry_stub)

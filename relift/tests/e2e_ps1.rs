@@ -159,6 +159,41 @@ fn imports_mode2_cue_with_index_01_through_the_common_cli() {
 }
 
 #[test]
+fn disc_import_pins_boot_and_all_external_bytes() {
+    for (suffix, files) in [
+        ("iso", vec![("disc.iso", iso())]),
+        ("cue", vec![
+            ("disc.cue", b"FILE \"data.bin\" BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:00:00\nFILE \"audio.bin\" BINARY\nTRACK 02 AUDIO\nINDEX 01 00:00:00\n".to_vec()),
+            ("data.bin", raw(2, 0)),
+            ("audio.bin", vec![0; 2352]),
+        ]),
+    ] {
+        let scratch = Scratch::new(&format!("pin-{suffix}"));
+        for (name, bytes) in &files {
+            relift_cache::write_if_changed(&scratch.0.join(name), bytes).unwrap();
+        }
+        let src = format!("disc.{suffix}");
+        relift(&scratch.0, &["import", &src]);
+        let manifest = scratch.0.join("relift.toml");
+        let before = std::fs::read_to_string(&manifest).unwrap();
+        for (name, bytes) in files.iter().filter(|(name, _)| !name.ends_with(".cue")) {
+            let mut changed = bytes.clone();
+            changed[0] ^= 1;
+            relift_cache::write_if_changed(&scratch.0.join(name), &changed).unwrap();
+            let (success, text) = relift_output(&scratch.0, &["import", &src]);
+            assert!(!success && text.contains("disc content"), "{name}: {text}");
+            assert_eq!(std::fs::read_to_string(&manifest).unwrap(), before);
+            relift_cache::write_if_changed(&scratch.0.join(name), bytes).unwrap();
+        }
+        relift(&scratch.0, &["import", &src]);
+        let game: toml::Table = before.parse().unwrap();
+        for key in ["program_sha256", "disc_sha256"] {
+            assert_eq!(game["game"][key].as_str().unwrap().len(), 64);
+        }
+    }
+}
+
+#[test]
 fn cue_import_names_missing_files_and_does_not_write_a_project() {
     let scratch = Scratch::new("cue-files");
     let data = scratch.0.join("data track.bin");

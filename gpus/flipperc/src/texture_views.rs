@@ -98,11 +98,36 @@ pub unsafe extern "C" fn rlfl_set_texture_views_v1(
         Some(cfg)
     };
     g.views = config;
+    g.retry_landing = None;
     g.advance_epoch();
     0
 }
 
+/// Returns the covering MEM1 byte count, or zero if unknown.
+pub type RlflRetryLandingV1 = unsafe extern "C" fn(*mut c_void, *mut u32) -> u32;
+
+/// Attach optional landing metadata to the current provider, not its successors.
+///
+/// # Safety
+/// `g` is NULL or live outside `rlfl_write`. The callback must follow the
+/// lifetime, coverage and non-reentrancy contract in rlfl.h.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlfl_set_retry_landing_v1(
+    g: *mut Rlfl,
+    callback: Option<RlflRetryLandingV1>,
+) -> c_int {
+    let Some(g) = (unsafe { g.as_mut() }) else {
+        return -1;
+    };
+    if g.views.is_none() {
+        return -1;
+    }
+    g.retry_landing = callback;
+    0
+}
+
 pub(super) struct Provider {
+    pub(super) retry_landing: Option<RlflRetryLandingV1>,
     pub(super) config: RlflTextureViewsV1,
     pub(super) epoch: u64,
     pub(super) mem1_len: usize,
@@ -111,6 +136,13 @@ pub(super) struct Provider {
 impl TextureViews for Provider {
     fn mem1_len(&self) -> usize {
         self.mem1_len
+    }
+
+    fn retry_landing(&mut self) -> Option<core::ops::Range<u32>> {
+        let callback = self.retry_landing?;
+        let mut start = u32::MAX;
+        let len = unsafe { callback(self.config.user, &mut start) };
+        Some(start..start.checked_add(len)?)
     }
 
     fn query(&mut self, view: TextureView) -> Option<NonZeroU64> {

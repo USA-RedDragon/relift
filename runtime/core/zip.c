@@ -5,31 +5,15 @@
  */
 #include "zip.h"
 
-#include <pthread.h>
+#include "crc32.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-static uint32_t crc_table[256];
-
-static void crc_init(void)
-{
-    for (uint32_t n = 0; n < 256; n++) {
-        uint32_t c = n;
-        for (int k = 0; k < 8; k++)
-            c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-        crc_table[n] = c;
-    }
-}
-
 uint32_t rl_zip_crc32(const uint8_t *p, size_t n)
 {
-    static pthread_once_t once = PTHREAD_ONCE_INIT;
-    pthread_once(&once, crc_init);
-    uint32_t c = 0xFFFFFFFFu;
-    for (size_t i = 0; i < n; i++)
-        c = crc_table[(c ^ p[i]) & 0xFF] ^ (c >> 8);
-    return c ^ 0xFFFFFFFFu;
+    return rl_crc32(0, p, n);
 }
 
 static void le16(uint8_t *p, uint32_t v)

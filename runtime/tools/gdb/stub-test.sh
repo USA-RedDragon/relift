@@ -28,6 +28,27 @@ if nm "$build/gdb-stub/off.o" | grep 'rl_gdb' | grep -v ' T rl_gdb_start$' | gre
     echo "stub-test: gdbstub.c built with RL_NO_DEBUG_STUB still defines rl_gdb symbols besides rl_gdb_start"; exit 1
 fi
 
+case "$(uname -s)-$(uname -m)" in
+Linux-x86_64 | Linux-aarch64)
+    ${CC:-cc} -std=c11 -D_GNU_SOURCE -DRL_BUILDING_RUNTIME -I"$core/include" -I"$core" -ffunction-sections \
+        -DRL_DEV_RUN "$here/tests/trap-test.c" "$core/gdbtrap.c" "$core/report.c" -Wl,--gc-sections,--wrap=mmap,--wrap=mprotect,--wrap=mremap -o "$build/gdb-stub/trap-test"
+    "$build/gdb-stub/trap-test"
+    ${CC:-cc} -std=c11 -D_GNU_SOURCE -DRL_BUILDING_RUNTIME -I"$core/include" -I"$core" -pthread -ffunction-sections \
+        "$here/park-test.c" "$core/thread.c" "$core/dispatch.c" -Wl,--gc-sections,--wrap=nanosleep -o "$build/gdb-stub/park-test"
+    for scenario in create wait exit timeout foreign capacity fork fork-exclusive; do
+        "$build/gdb-stub/park-test" "$scenario"
+    done
+    wrap=-Wl,--wrap=open,--wrap=mprotect,--wrap=mremap
+    ;;
+Darwin-arm64 | Darwin-x86_64) wrap= ;;
+*) wrap=skip ;;
+esac
+if [ "$wrap" != skip ]; then
+    ${CC:-cc} -std=c11 -D_GNU_SOURCE -D_DARWIN_C_SOURCE -DRL_BUILDING_RUNTIME -I"$core/include" -I"$core" -pthread \
+        "$here/tests/trap-race.c" "$core/gdbtrap.c" $wrap -o "$build/gdb-stub/trap-race"
+    "$build/gdb-stub/trap-race"
+fi
+
 # The stub speaks AArch64 registers, so the debugger must know that target. A distribution's plain gdb is often
 # built for the host only (Ubuntu's: `set architecture aarch64` is an undefined item) and gdb-multiarch is the one
 # that knows it. GDB=<program> overrides the search.

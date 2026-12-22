@@ -154,7 +154,7 @@ static void hold_bus(rl_ps1 *m, uint32_t ch, uint64_t n)
 }
 
 /** @brief A transfer of n words on channel ch has moved its data: the CPU waits for its duration, and it completes at the cycle it ends. */
-static void took(rl_ps1 *m, uint32_t ch, uint64_t n)
+static void took(rl_ps1 *m, uint32_t ch, uint64_t n, uint64_t header_cycles)
 {
     if (!m->k) {
         done(m, ch);
@@ -166,7 +166,7 @@ static void took(rl_ps1 *m, uint32_t ch, uint64_t n)
         rl_sched_cancel(m->s, e);
     e->fire = finish;
     e->opaque = m;
-    rl_sched_post(m->s, e, rl_sched_now(m->k) + chop_cpu_cycles(m, ch, n));
+    rl_sched_post(m->s, e, rl_sched_now(m->k) + header_cycles + chop_cpu_cycles(m, ch, n));
 }
 
 /** @brief The end of a transfer: CHCR's start bits clear, DICR's flag for the channel when its enable is set. */
@@ -194,7 +194,7 @@ static void run_otc(rl_ps1 *m)
     for (uint32_t i = 0; i < n; i++, a -= 4u)
         ram_put(m, a, i + 1u == n ? 0xFFFFFFu : (a - 4u) & 0xFFFFFFu);
     d->madr = a & 0xFFFFFFu;
-    took(m, 6, n);
+    took(m, 6, n, 0);
 }
 
 /** @brief Reads a word from the port into RAM at a, moved by the port's offset when it has one. */
@@ -235,7 +235,7 @@ static void slice(rl_ps1 *m, uint32_t ch)
         d->bcr = (d->bcr & 0xFFFFu) | ba << 16;
         if (ba == 0) {
             m->dma_slicing[ch] = false;
-            took(m, ch, bs);
+            took(m, ch, bs, 0);
             break;
         }
         hold_bus(m, ch, bs);
@@ -283,7 +283,7 @@ static void run_block(rl_ps1 *m, uint32_t ch)
             rl_sched_stall(m->k, extra);
         }
     }
-    took(m, ch, n);
+    took(m, ch, n, 0);
 }
 
 /** @brief A linked-list transfer (sync mode 2, the GPU's): each node's header gives the next node and the word count. */
@@ -293,18 +293,19 @@ static void run_list(rl_ps1 *m, uint32_t ch)
     ps1_dma *d = &m->dma[ch];
     const rl_ps1_dma_port *p = &m->dma_port[ch];
     uint32_t a = d->madr & 0xFFFFFCu;
-    uint64_t words = 0;
+    uint64_t words = 0, headers = 0;
     for (uint32_t guard = 0; guard < 0x100000u; guard++) {
         uint32_t head = ram_word(m, a);
         for (uint32_t i = 1; i <= head >> 24; i++)
             p->write(p->user, ram_word(m, a + 4u * i));
         words += 1u + (head >> 24);
+        headers += (head >> 24) ? 15u : 10u;
         if (head & 0x800000u)
             break;
         a = head & 0xFFFFFCu;
     }
     d->madr = 0xFFFFFFu;
-    took(m, ch, words);
+    took(m, ch, words, headers);
 }
 
 /** @brief Starts channel ch when its CHCR asks for it and DPCR enables it. */

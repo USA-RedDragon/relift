@@ -74,6 +74,7 @@ pub struct Fpsr {
     /// The program start.
     starts: BTreeSet<u64>,
     fns: Vec<region::Func>,
+    returned: BTreeMap<u64, BTreeSet<u64>>,
     names: BTreeMap<u64, Named>,
     modules: Vec<String>,
     /// Per module: its directory and shard files with their functions.
@@ -90,6 +91,7 @@ pub struct ModuleFlags {
     index: usize,
     base: u64,
     live: BTreeSet<u64>,
+    returned: BTreeMap<u64, BTreeSet<u64>>,
     via: BTreeMap<u64, u64>,
     resume: BTreeSet<u64>,
     start: Option<u64>,
@@ -200,6 +202,7 @@ impl Fpsr {
             escaped_names: BTreeSet::new(),
             starts: BTreeSet::new(),
             fns: Vec::new(),
+            returned: BTreeMap::new(),
             names: BTreeMap::new(),
             modules: placed.iter().map(|p| p.name.clone()).collect(),
             shards: Vec::new(),
@@ -332,6 +335,7 @@ impl Fpsr {
             index: i,
             base: module.base,
             live: BTreeSet::new(),
+            returned: BTreeMap::new(),
             via: BTreeMap::new(),
             resume: BTreeSet::new(),
             start: None,
@@ -378,7 +382,10 @@ impl Fpsr {
             let need: Vec<&Outline> = need.iter().map(|e| &layout.functions[e]).collect();
             let lifted = relift_analyze::each_lifted(fe, module, &need, |_, f| f.clone());
             let views: Vec<flags::Function<'_>> = lifted.iter().map(|f| view(f, &raw)).collect();
-            m.live = flags::live_fpsr_reads(&views).into_iter().collect();
+            let census = flags::fpsr_read_census(&views);
+            m.live = census.live;
+            m.live.extend(census.returned.keys().copied());
+            m.returned = census.returned;
         }
         for (taken, u) in uses {
             self.escaped.extend(taken);
@@ -550,6 +557,7 @@ impl Fpsr {
 
     /// Takes the summaries of every function of the module `m` started.
     pub fn end_module(&mut self, m: ModuleFlags, fns: Vec<FnFlags>) {
+        self.returned.extend(m.returned);
         for f in fns {
             self.names.insert(
                 f.entry,
@@ -610,11 +618,12 @@ impl Fpsr {
             });
         }
         self.resolve_escaped_names();
-        let p = region::Program {
+        let mut p = region::Program {
             fns: std::mem::take(&mut self.fns),
             escaped: std::mem::take(&mut self.escaped),
             starts: std::mem::take(&mut self.starts),
         };
+        p.resolve_return_observations(&self.returned, self.defs.values().flatten().copied());
         let d = region::decide(&p);
         let wide = d.program_wide();
         let windows = self.fenv.then(|| {

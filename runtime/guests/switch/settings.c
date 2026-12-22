@@ -7,6 +7,7 @@
 #include "hid_priv.h"
 #include "services.h"
 #include "am.h"
+#include "nfc.h"
 #include "vk.h"
 
 #include <relift/arm64/pac.h>
@@ -19,6 +20,8 @@ static const char *const g_memory[] = { "auto", "import", "mirror", "placed" };
 static const char *const g_pac_choices[] = { "fast", "qarma5" };
 static const char *const g_net_modes[] = { "off", "lan" };
 static const char *const g_console_modes[] = { "handheld", "docked" };
+static const char *const g_nfc_tap[] = { "Tap" };
+static const char *const g_nfc_remove[] = { "Remove" };
 static const char *const g_console_mode_labels[] = { "Handheld mode", "TV mode (docked)" };
 static const char *const g_console_mode_help[] = {
     "Lighter on the GPU. The picture the game draws for the console's own screen",
@@ -79,7 +82,7 @@ static const rl_setting_def g_defs[] = {
         .def_int = 1,
         .page = "Graphics",
         .order = 60,
-        .help = "Keeps the game's 60 Hz in step with the screen, so no picture shows twice",
+        .help = "Keeps motion smooth by matching the game to the screen",
     },
     {
         .key = "nvn.memory",
@@ -95,7 +98,7 @@ static const rl_setting_def g_defs[] = {
         .env = "RELIFT_NVN_MEMORY",
         .choices = g_memory,
         .nchoices = 4,
-        .audience = RL_AUDIENCE_ADVANCED,
+        .audience = RL_AUDIENCE_DEBUG,
         .choice_labels = g_ui_nvn_memory_labels,
     },
     {
@@ -107,7 +110,7 @@ static const rl_setting_def g_defs[] = {
         .env = "RELIFT_KERNEL_LAYOUT",
         .choices = g_layout,
         .nchoices = 2,
-        .audience = RL_AUDIENCE_ADVANCED,
+        .audience = RL_AUDIENCE_DEBUG,
         .choice_labels = g_ui_kernel_layout_labels,
     },
     {
@@ -229,7 +232,51 @@ static const rl_setting_def g_defs[] = {
         .help = "The language the game shows",
         .choice_labels = g_language_labels,
     },
+    {
+        .key = "nfc.tag",
+        .type = RL_SETTING_STRING,
+        .label = "Synthetic NFC tag",
+        .description = "Path to a relift synthetic NFC fixture. Use Tap tag to present the selected fixture.",
+        .env = "RELIFT_NFC_TAG",
+        .apply = RL_APPLY_LIVE,
+        .page = "NFC",
+        .order = 10,
+    },
+    {
+        .key = "nfc.tap",
+        .type = RL_SETTING_ACTION,
+        .label = "Tap tag",
+        .description = "Present the selected synthetic fixture to the virtual reader.",
+        .choices = g_nfc_tap,
+        .nchoices = 1,
+        .page = "NFC",
+        .order = 20,
+    },
+    {
+        .key = "nfc.remove",
+        .type = RL_SETTING_ACTION,
+        .label = "Remove tag",
+        .description = "Remove the current tag from the virtual reader.",
+        .choices = g_nfc_remove,
+        .nchoices = 1,
+        .page = "NFC",
+        .order = 30,
+    },
 };
+
+static void nfc_setting_changed(void *user, const char *key)
+{
+    (void)user;
+    if (!key)
+        return;
+    if (!strcmp(key, "nfc.tap")) {
+        const char *path = rl_setting_str("nfc.tag");
+        if (!*path || !rl_nfc_tap(path))
+            rl_log(RL_LOG_WARN, "nfp", "could not load the selected synthetic NFC fixture");
+    } else if (!strcmp(key, "nfc.remove")) {
+        rl_nfc_remove();
+    }
+}
 
 void rl_switch_apply_pac_settings(void)
 {
@@ -242,6 +289,7 @@ void rl_switch_declare_settings(void)
     rl_settings_declare_runtime();
     rl_vk_declare_settings();
     rl_settings_declare(g_defs, sizeof g_defs / sizeof g_defs[0]);
+    rl_settings_watch(nfc_setting_changed, NULL);
     rl_render_sizes_register(rl_switch_render_sizes);
     rl_touchpad_declare(rl_switch_touchpad());
 }

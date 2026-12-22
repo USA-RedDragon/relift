@@ -13,7 +13,7 @@ pub(super) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
         "SGXT" | "USGXT" => sgxt(c, i),
         "BFE" => bfe(c, i),
         "BFI" => bfi(c, i),
-        "PSETP" => psetp(c, i),
+        "PSET" | "PSETP" => pset(c, i),
         "BMSK" | "UBMSK" => bmsk(c, i),
         "FLO" | "UFLO" => flo(c, i),
         "POPC" | "UPOPC" => popc(c, i),
@@ -324,12 +324,25 @@ fn pred_bits(c: &mut Ctx, uni: bool) -> u32 {
 }
 
 fn p2r(c: &mut Ctx, i: &Inst) -> Res<()> {
-    if i.ops.len() != 4 {
+    let [_, _, base, selector, rest @ ..] = i.ops.as_slice() else {
         return bad("P2R form");
+    };
+    let a = c.usrc(base)?;
+    let mut mask = c.usrc(selector)?;
+    let mut bits = pred_bits(c, false);
+    match rest {
+        [] => {}
+        [Operand::Hex(byte @ 0..=3)] => {
+            let shift = c.kc(8 * *byte as u32);
+            let low = c.kc(0xff);
+            let pr = c.kc(0x7f);
+            mask = c.ib(op::BITWISE_AND, mask, low);
+            mask = c.ib(op::SHIFT_LEFT_LOGICAL, mask, shift);
+            bits = c.ib(op::BITWISE_AND, bits, pr);
+            bits = c.ib(op::SHIFT_LEFT_LOGICAL, bits, shift);
+        }
+        _ => return bad("P2R byte select"),
     }
-    let bits = pred_bits(c, false);
-    let a = c.usrc(&i.ops[2])?;
-    let mask = c.usrc(&i.ops[3])?;
     let nm = c.inot(mask);
     let keep = c.ib(op::BITWISE_AND, a, nm);
     let set = c.ib(op::BITWISE_AND, bits, mask);
@@ -473,21 +486,35 @@ fn bfi(c: &mut Ctx, i: &Inst) -> Res<()> {
     c.store_dst(&i.ops[0], r)
 }
 
-/// PSETP (a pseudo-instruction of a Maxwell front end): `PSETP.opAB.opC Pd, Pd2, A, B, C`:
-/// `Pd = (A opAB B) opC C` and `Pd2 = (!(A opAB B)) opC C`.
-fn psetp(c: &mut Ctx, i: &Inst) -> Res<()> {
-    let [ab, cc] = i.mods.as_slice() else {
-        return bad("PSETP form");
-    };
-    if i.ops.len() != 5 {
-        return bad("PSETP operands");
+/// PSET materializes `(A opAB B) opC C` in a register. PSETP writes that predicate
+/// and a second predicate with the intermediate result inverted before opC.
+fn pset(c: &mut Ctx, i: &Inst) -> Res<()> {
+    let pair = i.mnemonic == "PSETP";
+    let mut mods = i.mods.as_slice();
+    let start = if pair { 2 } else { 1 };
+    let mut count = start + 3;
+    if !pair {
+        mods = mods.strip_prefix(&["BF"]).unwrap_or(mods);
+        if let Some(rest) = mods.strip_suffix(&[super::super::pseudo::CC_ZERO]) {
+            mods = rest;
+            count += 1;
+        }
     }
-    let a = c.pred_operand(&i.ops[2])?;
-    let b = c.pred_operand(&i.ops[3])?;
-    let pc = c.pred_operand(&i.ops[4])?;
+    let [ab, cc] = mods else {
+        return bad("PSET/PSETP form");
+    };
+    if i.ops.len() != count {
+        return bad("PSET/PSETP operands");
+    }
+    let a = c.pred_operand(&i.ops[start])?;
+    let b = c.pred_operand(&i.ops[start + 1])?;
+    let pc = c.pred_operand(&i.ops[start + 2])?;
     let r = c.bool_op(ab, a, b)?;
-    let nr = c.not(r);
     let p = c.bool_op(cc, r, pc)?;
+    if !pair {
+        return super::arith::set_result(c, i, p);
+    }
+    let nr = c.not(r);
     let q = c.bool_op(cc, nr, pc)?;
     c.store_pdst(&i.ops[0], p)?;
     c.store_pdst(&i.ops[1], q)

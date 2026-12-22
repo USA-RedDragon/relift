@@ -156,17 +156,31 @@ pub struct Project {
     pub guest: String,
     pub root: PathBuf,
     pub abi: PathBuf,
+    #[serde(default)]
+    peers: Vec<PathBuf>,
+    #[serde(rename = "trust-roots")]
+    trust_roots: Option<PathBuf>,
+    #[serde(skip)]
+    pub(crate) prefix: String,
     #[serde(rename = "mods")]
     pub locked_mod: Option<PathBuf>,
     #[serde(skip)]
     multiple: bool,
     #[serde(skip)]
     pub mods: Vec<PathBuf>,
+    #[serde(skip)]
+    pub(crate) mod_rows: Vec<crate::mods::Row>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Built {
     pub mods: Vec<PathBuf>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    mod_rows: Vec<crate::mods::Row>,
     hashes: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    originals: BTreeMap<String, PathBuf>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    extra_hashes: Vec<String>,
 }
 impl Project {
     pub fn open(path: &Path) -> io::Result<Self> {
@@ -185,7 +199,7 @@ impl Project {
         #[derive(serde::Deserialize)]
         #[serde(untagged)]
         enum Libraries {
-            One(Project),
+            One(Box<Project>),
             Many(Vec<Project>),
         }
         #[derive(serde::Deserialize)]
@@ -195,13 +209,20 @@ impl Project {
         }
         let doc: Doc = toml::from_str(&fs::read_to_string(path.join("relift.toml"))?)
             .map_err(io::Error::other)?;
+        let array = matches!(&doc.library, Libraries::Many(_));
         let mut libs = match doc.library {
-            Libraries::One(one) => vec![one],
+            Libraries::One(one) => vec![*one],
             Libraries::Many(many) => many,
         };
         let multiple = libs.len() > 1;
         let mut names = std::collections::BTreeSet::new();
-        for lib in &mut libs {
+        for (index, lib) in libs.iter_mut().enumerate() {
+            // Slot numbering follows manifest order, even for a one-element array.
+            lib.prefix = if array {
+                format!("library[{index}]")
+            } else {
+                "library".into()
+            };
             lib.multiple = multiple;
             if doc.game.is_some()
                 || !names.insert(lib.namespace.clone())
@@ -213,9 +234,14 @@ impl Project {
             lib.path = path.canonicalize()?;
             lib.root = lib.path.join(&lib.root);
             lib.abi = lib.path.join(&lib.abi);
+            for peer in &mut lib.peers {
+                *peer = lib.path.join(peer.as_path());
+            }
+            lib.trust_roots = lib.trust_roots.as_ref().map(|p| lib.path.join(p));
             lib.locked_mod = lib.locked_mod.as_ref().map(|m| lib.path.join(m));
             if let Some(built) = lib.built()? {
                 lib.mods = built.mods;
+                lib.mod_rows = built.mod_rows;
                 lib.mods.retain(|p| Some(p) != lib.locked_mod.as_ref());
             }
         }
@@ -251,6 +277,11 @@ impl Project {
             args.extend(["--mods".into(), path.to_owned()]);
         }
         Ok(crate::BuildRequest {
+            cache_namespace: None,
+            source: None,
+            originals: Default::default(),
+            kind: crate::platform::BuildKind::Library,
+            web_jobs: 0,
             library: Some(self.clone()),
             inputs: None,
             title: self.namespace.clone(),
@@ -262,20 +293,48 @@ impl Project {
             runtime: "Library".into(),
         })
     }
-    pub(crate) fn capture(&self, cli: &Path) -> io::Result<Built> {
+    pub(crate) fn capture(
+        &self,
+        cli: &Path,
+        resolved: &BTreeMap<String, PathBuf>,
+    ) -> io::Result<Built> {
+        let mut originals = BTreeMap::new();
+        let mut effective = |field: &str, declared: &Path| {
+            let key = format!("{}.{field}", self.prefix);
+            if let Some(path) = resolved.get(&key) {
+                originals.insert(key, path.clone());
+                path.clone()
+            } else {
+                declared.to_owned()
+            }
+        };
         let mut files = vec![
-            self.root.clone(),
+            effective("root", &self.root),
             cli.to_owned(),
-            self.abi.clone(),
+            effective("abi", &self.abi),
             self.path.join("relift.toml"),
         ];
-        if self.active_mods().next().is_some() {
+        if self
+            .active_mods()
+            .any(|path| !path.is_dir() && path.extension().is_none_or(|ext| ext != "c"))
+        {
             files.push(self.path.join("mods.lock"));
         }
         files.extend(self.active_mods().cloned());
-        let hashes = files
+        // Preserve legacy positions, including mods and mods.lock.
+        let legacy_len = files.len();
+        for (index, peer) in self.peers.iter().enumerate() {
+            files.push(effective(&format!("peers[{index}]"), peer));
+        }
+        if let Some(roots) = &self.trust_roots {
+            files.push(effective("trust-roots", roots));
+        }
+        let mut hashes: Vec<String> = files
             .iter()
             .map(|file| {
+                if file.is_dir() {
+                    return crate::mods::digest(file, None);
+                }
                 use sha2::{Digest, Sha256};
                 let mut hash = Sha256::new();
                 let mut f = fs::File::open(file)
@@ -293,6 +352,9 @@ impl Project {
             .collect::<io::Result<_>>()?;
         Ok(Built {
             mods: self.mods.clone(),
+            mod_rows: self.mod_rows.clone(),
+            originals,
+            extra_hashes: hashes.split_off(legacy_len),
             hashes,
         })
     }
@@ -300,7 +362,8 @@ impl Project {
         let Some(previous) = self.built()? else {
             return Ok(None);
         };
-        let now = self.capture(cli)?;
+        // Recheck the exact files used by the build, not the recipe placeholders.
+        let now = self.capture(cli, &previous.originals)?;
         if now == previous {
             return Ok(None);
         }
@@ -315,6 +378,7 @@ impl Project {
                 Some(1) => "relift updated",
                 Some(2) => "Interface changed",
                 Some(3) => "Project changed",
+                _ if previous.extra_hashes != now.extra_hashes => "Library changed",
                 _ => "Mods changed",
             },
         ))
@@ -343,9 +407,9 @@ mod tests {
         let project = Project::open(&p).unwrap();
         let mut backend = crate::Backend::new(vec![p.clone()], Some(cli.clone()));
         let id = backend.submit(&project.request().unwrap()).unwrap();
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        let until = web_time::Instant::now() + std::time::Duration::from_secs(120);
         while backend.pending() > 0 {
-            assert!(std::time::Instant::now() < until);
+            assert!(web_time::Instant::now() < until);
             std::thread::park_timeout(std::time::Duration::from_millis(50));
         }
         assert_eq!(*backend.job(id).unwrap().state(), crate::JobState::Done);
@@ -382,8 +446,8 @@ mod tests {
         let req = project.request().unwrap();
         assert_eq!(req.commands[0][..2], ["build", "--mods"]);
         assert!(req.host_dir.is_none());
-        let receipt = project.capture(&cli).unwrap();
-        assert_eq!(receipt, project.capture(&cli).unwrap());
+        let receipt = project.capture(&cli, &BTreeMap::new()).unwrap();
+        assert_eq!(receipt, project.capture(&cli, &BTreeMap::new()).unwrap());
         for name in [
             "relift",
             "adder.dll",
@@ -392,9 +456,115 @@ mod tests {
             "mods.lock",
         ] {
             file(p.join(name), b"changed").unwrap();
-            assert_ne!(receipt, project.capture(&cli).unwrap(), "{name}");
+            assert_ne!(
+                receipt,
+                project.capture(&cli, &BTreeMap::new()).unwrap(),
+                "{name}"
+            );
             file(p.join(name), b"initial").unwrap();
         }
+    }
+    #[test]
+    fn library_receipt_pins_c_files_and_folder_contents_without_a_redirect_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        file(
+            root.join("relift.toml"),
+            b"[library]\nnamespace='adder'\nguest='windows'\nroot='adder.dll'\nabi='abi.toml'\n",
+        )
+        .unwrap();
+        fs::create_dir(root.join("filters")).unwrap();
+        for name in [
+            "relift",
+            "adder.dll",
+            "abi.toml",
+            "filters/edge.c",
+            "limit.c",
+        ] {
+            file(root.join(name), b"initial").unwrap();
+        }
+        let cli = root.join("relift");
+        let mut project = Project::open(root).unwrap();
+        project.mods = [root.join("limit.c"), root.join("filters")].to_vec();
+        let before = project.capture(&cli, &BTreeMap::new()).unwrap();
+        file(root.join("filters/edge.c"), b"changed").unwrap();
+        assert_ne!(before, project.capture(&cli, &BTreeMap::new()).unwrap());
+    }
+
+    #[test]
+    fn receipt_tracks_only_the_selected_namespace_and_effective_files_after_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        file(
+            p.join("relift.toml"),
+            br#"
+            [[library]]
+            namespace='zulu'
+            guest='windows'
+            root='missing.dll'
+            abi='missing.toml'
+            peers=['missing-peer.dll','local.dll']
+            trust-roots='missing.pem'
+            [[library]]
+            namespace='alpha'
+            guest='windows'
+            root='alpha.dll'
+            abi='alpha.toml'
+        "#,
+        )
+        .unwrap();
+        let cli = p.join("relift");
+        file(&cli, b"cli").unwrap();
+        file(p.join("local.dll"), b"local").unwrap();
+        let project = Project::all(p).unwrap().remove(0);
+        let mut picked = BTreeMap::new();
+        for key in ["root", "abi", "peers[0]", "trust-roots"] {
+            let path = p.join(key);
+            file(&path, b"picked").unwrap();
+            picked.insert(format!("library[0].{key}"), path);
+        }
+        picked.insert("library[1].root".into(), p.join("absent"));
+        let receipt = project.capture(&cli, &picked).unwrap();
+        assert!(!receipt.originals.contains_key("library[1].root"));
+        fs::create_dir_all(project.output()).unwrap();
+        file(project.output().join("abi.json"), b"{}").unwrap();
+        project.publish(&receipt).unwrap();
+        let reopened = Project::all(p).unwrap().remove(0);
+        assert_eq!(reopened.reason(&cli).unwrap(), None);
+        for (name, reason) in [
+            ("root", "Library changed"),
+            ("abi", "Interface changed"),
+            ("peers[0]", "Library changed"),
+            ("local.dll", "Library changed"),
+            ("trust-roots", "Library changed"),
+        ] {
+            let path = p.join(name);
+            let original = fs::read(&path).unwrap();
+            file(&path, b"changed").unwrap();
+            assert_eq!(reopened.reason(&cli).unwrap(), Some(reason), "{name}");
+            file(&path, original).unwrap();
+        }
+    }
+    #[test]
+    fn legacy_receipts_still_compare_without_new_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        file(
+            p.join("relift.toml"),
+            b"[library]\nnamespace='adder'\nguest='windows'\nroot='adder.dll'\nabi='abi.toml'\n",
+        )
+        .unwrap();
+        let cli = p.join("relift");
+        for name in ["relift", "adder.dll", "abi.toml"] {
+            file(p.join(name), b"old").unwrap();
+        }
+        let project = Project::open(p).unwrap();
+        let current = project.capture(&cli, &BTreeMap::new()).unwrap();
+        let legacy = serde_json::json!({ "mods": [], "hashes": current.hashes });
+        file(project.receipt(), serde_json::to_vec(&legacy).unwrap()).unwrap();
+        assert_eq!(project.reason(&cli).unwrap(), None);
+        file(p.join("abi.toml"), b"new").unwrap();
+        assert_eq!(project.reason(&cli).unwrap(), Some("Interface changed"));
     }
     #[test]
     fn every_namespace_has_its_own_rebuild_and_locked_mod() {

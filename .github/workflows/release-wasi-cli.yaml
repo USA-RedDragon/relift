@@ -1,0 +1,115 @@
+name: Release the WASI CLI
+
+on:
+  push:
+    tags: ["cli-wasi-v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-wasi-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  MIRROR_BASE: ${{ vars.MIRROR_BASE }}
+
+jobs:
+  build:
+    if: github.repository == 'USA-RedDragon/relift'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check the WASI CLI tag and derive the binary version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/ci/release-extras.sh verify-tag "$GITHUB_REF_NAME"
+          python3 -IB - "$GITHUB_REF_NAME" <<'PY' >> "$GITHUB_ENV"
+          import runpy, sys
+          component, _, version = runpy.run_path('scripts/ci/release_manifest.py')['parse_tag'](sys.argv[1])
+          if component != 'cli-wasi':
+              sys.exit('expected a WASI CLI tag')
+          print(f'RELIFT_CLI_VERSION={version}')
+          PY
+      - name: Install the pinned Rust toolchain and WASI target
+        run: |
+          rustup toolchain install
+          rustup target add wasm32-wasip1
+      - uses: ./.github/actions/install-zig
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: release-wasip1
+      - name: Build the WASI CLI with notices from its locked dependency graph
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'off'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+          CARGO_PROFILE_RELEASE_DEBUG: '0'
+          CARGO_PROFILE_RELEASE_STRIP: debuginfo
+        run: |
+          : "${MIRROR_BASE:?}"
+          cargo fetch --locked
+          mkdir dist
+          export RELIFT_RUST_TOOLCHAIN_NOTICE_DIR="$RUNNER_TEMP/rust-toolchain-notices"
+          python3 -IB scripts/ci/refresh_rust_toolchain_notices.py "$RUNNER_TEMP/rust-src.tar.xz" "$RELIFT_RUST_TOOLCHAIN_NOTICE_DIR" --download
+          python3 -IB scripts/ci/rust_notices.py --wasi dist/relift-cli-LICENSE.txt
+          export RELIFT_CLI_RUST_NOTICES="$PWD/dist/relift-cli-LICENSE.txt"
+          python3 -B launcher/web/tools/test_wasi_cli_build.py "$PWD/target"
+          cp target/wasm32-wasip1/release/relift.wasm dist/relift-wasm32-wasip1.wasm
+          python3 -I scripts/ci/release_manifest.py --tag "$GITHUB_REF_NAME" --dir dist \
+            --abi-header runtime/core/include/relift/abi_core.h --mirror-base "$MIRROR_BASE" \
+            --github-base "https://github.com/$GITHUB_REPOSITORY/releases/download"
+      - name: Scan every WASI CLI release file before handoff
+        run: bash scripts/ci/keyguard.sh dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: wasi-cli-release
+          path: dist
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MANIFEST_PUBLIC_KEY_HEX: ${{ vars.MANIFEST_PUBLIC_KEY_HEX }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: wasi-cli-release
+          path: dist
+      - name: Sign the WASI CLI manifest
+        env:
+          MANIFEST_SIGNING_KEY: ${{ secrets.MANIFEST_SIGNING_KEY }}
+        run: |
+          : "${MANIFEST_SIGNING_KEY:?}" "${MANIFEST_PUBLIC_KEY_HEX:?}"
+          scripts/ci/release-extras.sh sign dist
+      - name: Verify, scan, mirror and read back the WASI CLI release
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          : "${R2_ACCOUNT_ID:?}" "${R2_ACCESS_KEY_ID:?}" "${R2_SECRET_ACCESS_KEY:?}" "${R2_BUCKET:?}"
+          python3 -I scripts/ci/release_manifest.py verify-wasi "$GITHUB_REF_NAME" dist
+          scripts/ci/release-extras.sh upload "$GITHUB_REF_NAME" dist
+      - name: Publish the verified WASI CLI assets
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=(--latest=false)
+          if [[ $GITHUB_REF_NAME == cli-wasi-v*-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag "${flags[@]}" \
+            --notes 'WASI CLI for the browser launcher. The native CLI, runtimes and launcher have separate releases.' \
+            relift-wasm32-wasip1.wasm relift-cli-LICENSE.txt manifest.json manifest.json.sig SHA256SUMS

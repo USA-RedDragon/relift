@@ -18,16 +18,25 @@
     {"name": "ares · Z80", "notice": "cpus/z80/NOTICE-ares", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},
     {"name": "relift runtime", "notice": "LICENSE", "license": "MIT and third-party terms", "links": [["relift runtime source", "https://github.com/USA-RedDragon/relift/tree/main/runtime"]]},
     {"name": "NVIDIA FXAA", "notice": "runtime/third_party/fxaa/LICENSE", "group": "Other game notices", "license": "BSD 3-Clause"},
-    {"name": "Intel CMAA2", "notice": "runtime/third_party/cmaa2/LICENSE", "group": "Other game notices", "license": "Apache 2.0"},
+    {"name": "Intel CMAA2", "notice": "runtime/third_party/cmaa2/LICENSE", "group": "Other game notices", "license": "Apache 2.0; Microsoft MiniEngine pixel packing: MIT", "also": ["runtime/third_party/cmaa2/Microsoft-PixelPacking-NOTICE"]},
     {"name": "SMAA", "notice": "runtime/third_party/smaa/LICENSE", "group": "Other game notices", "license": "MIT"},
+    {"name": "AMD FidelityFX Contrast Adaptive Sharpening", "notice": "runtime/third_party/cas/LICENSE", "also": ["runtime/third_party/cas/NOTICE"], "group": "Other game notices", "license": "MIT"},
     {"name": "AMD FidelityFX Super Resolution 1", "notice": "runtime/third_party/fsr1/LICENSE", "group": "Other game notices", "license": "MIT"},
     {"name": "AMD FidelityFX Super Resolution 2", "notice": "runtime/third_party/fsr2/LICENSE", "group": "Other game notices", "license": "MIT"},
     {"name": "AMD FidelityFX Super Resolution 3", "notice": "runtime/third_party/fsr3/LICENSE", "group": "Other game notices", "license": "MIT"},
+    {"name": "Arm Accuracy Super Resolution", "notice": "runtime/third_party/asr/LICENSE", "also": ["runtime/third_party/asr/NOTICE"], "group": "Other game notices", "license": "MIT"},
     {"name": "NVIDIA Image Scaling", "notice": "runtime/third_party/nis/LICENSE", "group": "Other game notices", "license": "MIT"},
     {"name": "Snapdragon Game Super Resolution", "notice": "runtime/third_party/sgsr/LICENSE", "group": "Other game notices", "license": "BSD 3-Clause"},
     {"name": "RenderDoc", "notice": "runtime/third_party/renderdoc/LICENSE", "group": "Other game notices", "license": "MIT"},
+    {"name": "libuv", "notice": "runtime/third_party/libuv/NOTICE", "group": "WebAssembly runtime", "license": "MIT and additional permissive terms", "links": [["libuv v1.52.1 source", "https://github.com/libuv/libuv/tree/1cfa32ff59c076ffb6ed735bbc8c18361558661f"]], "also": ["runtime/third_party/libuv/LICENSE", "runtime/third_party/libuv/LICENSE-extra"]},
+    {"name": "uvwasi", "notice": "runtime/third_party/uvwasi/NOTICE", "group": "WebAssembly runtime", "license": "MIT", "links": [["uvwasi v0.0.23 source", "https://github.com/nodejs/uvwasi/tree/20f283510c0e3fcde421669244e58611b36fe885"]], "also": ["runtime/third_party/uvwasi/LICENSE"]},
     {"name": "Zstandard", "notice": "runtime/third_party/zstd/LICENSE", "group": "Other game notices", "license": "BSD 3-Clause"},
     {"name": "dav1d", "notice": "runtime/host/dav1d/NOTICE", "group": "Other game notices", "license": "BSD 2-Clause"},
-    {"name": "AppImage type 2 runtime", "notice": "relift/licenses/type2-runtime-LICENSE", "group": "Other game notices", "license": "MIT and third-party terms"}
+    {"name": "AppImage type 2 runtime", "notice": "relift/licenses/type2-runtime-LICENSE", "group": "Other game notices", "license": "MIT and third-party terms"},
+    {"name": "libvpx-1.17.0", "notice": "relift/licenses/upstream/libvpx-LICENSE", "license": "See libvpx-LICENSE and libvpx-PATENTS", "also": ["relift/licenses/upstream/libvpx-PATENTS"]},
+    {"name": "opus-1.6.1", "notice": "relift/licenses/upstream/opus-COPYING", "license": "See opus-COPYING"},
+    {"name": "RmlUi-6.3", "notice": "relift/licenses/upstream/RmlUi-LICENSE", "license": "MIT"},
+    {"name": "bcdec", "notice": "runtime/gpuapi/vk/NOTICE", "license": "MIT"},
+    {"name": "AMD FidelityFX Frame Interpolation and Optical Flow", "notice": "runtime/third_party/ffxfi/NOTICE", "license": "MIT (same license as FidelityFX Super Resolution 3)"}
   ]
 }

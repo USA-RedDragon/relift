@@ -3,12 +3,13 @@
  */
 #include "gc_int.h"
 #include "wii_ax.h"
+#include <stdlib.h>
 #include <string.h>
 
 /* PB offsets in words, in the expanded layout. Guest variants omit fields;
  * never cast RAM to a host structure or write across a missing wire field. */
 enum {
-    PB_LINK = 0, PB_SRC_TYPE = 4, PB_MIX_CTL = 6, PB_RUN = 8, PB_STREAM = 9,
+    PB_LINK = 0, PB_SRC_TYPE = 4, PB_SRC_BANK = 5, PB_MIX_CTL = 6, PB_RUN = 8, PB_STREAM = 9,
     PB_MIX = 10, PB_ITD = 34, PB_DPOP = 41, PB_UPDATES = 53, PB_ENV = 58,
     PB_LOOP = 60, PB_FORMAT = 61, PB_START = 62, PB_END = 64, PB_CUR = 66,
     PB_COEF = 68, PB_GAIN = 84, PB_PRED = 85, PB_Y1 = 86, PB_Y2 = 87,
@@ -48,6 +49,55 @@ static void set_pair(uint16_t *w, unsigned i, uint32_t v)
 static int32_t signed16(uint16_t w)
 {
     return w <= INT16_MAX ? w : (int32_t)w - 65536;
+}
+
+enum {
+    AX_SRC_BANKS = 3, AX_SRC_PHASES = 128, AX_SRC_TAPS = 4,
+    AX_SRC_ROW_BYTES = AX_SRC_TAPS * 2, AX_SRC_BANK_BYTES = AX_SRC_PHASES * AX_SRC_ROW_BYTES,
+};
+
+void rl_wii_ax_load_disc_coef(rl_gc *m, const char *disc)
+{
+    static const char name[] = "dsp_coef.bin";
+    m->dsp_coef_loaded = false;
+    const char *sep = strrchr(disc, '/');
+#if defined(_WIN32)
+    const char *back = strrchr(disc, '\\');
+    if (back && (!sep || back > sep))
+        sep = back;
+#endif
+    size_t prefix = sep ? (size_t)(sep + 1 - disc) : 0;
+    if (prefix > SIZE_MAX - sizeof name)
+        return;
+    char *path = malloc(prefix + sizeof name);
+    if (!path)
+        return;
+    memcpy(path, disc, prefix);
+    memcpy(path + prefix, name, sizeof name);
+    rl_wii_ax_load_coef(m, path);
+    free(path);
+}
+
+bool rl_wii_ax_load_coef(rl_gc *m, const char *path)
+{
+    FILE *file = fopen(path, "rb");
+    if (!file)
+        return false;
+    uint8_t image[sizeof m->dsp_coef];
+    bool exact = fread(image, 1, sizeof image, file) == sizeof image && fgetc(file) == EOF && !ferror(file);
+    fclose(file);
+    if (!exact)
+        return false;
+    for (unsigned row = 0; row < AX_SRC_BANKS * AX_SRC_BANK_BYTES; row += AX_SRC_ROW_BYTES) {
+        int32_t sum = 0;
+        for (unsigned i = 0; i < AX_SRC_TAPS; i++)
+            sum += signed16(get16(image + row + i * 2));
+        if (sum < 0x4000 || sum > 0xc000)
+            return false;
+    }
+    memcpy(m->dsp_coef, image, sizeof image);
+    m->dsp_coef_loaded = true;
+    return true;
 }
 
 static int32_t sat16(int64_t v)
@@ -194,6 +244,15 @@ static void push_history(uint16_t hist[4], int32_t sample)
     hist[3] = (uint16_t)sample;
 }
 
+static int32_t polyphase(const uint8_t *bank, const uint16_t hist[4], uint32_t phase)
+{
+    const uint8_t *row = bank + (phase >> 9) * AX_SRC_ROW_BYTES;
+    int64_t sum = 0;
+    for (unsigned i = 0; i < AX_SRC_TAPS; i++)
+        sum += (int64_t)signed16(hist[i]) * signed16(get16(row + i * 2));
+    return sat16(fixed_floor(sum, 15));
+}
+
 static int32_t interpolate(const uint16_t hist[4], uint32_t phase)
 {
     const int32_t a = signed16(hist[0]);
@@ -303,10 +362,15 @@ static bool render(rl_gc *m, rl_wii_ax *ax, pb_layout layout, uint16_t *w, unsig
 {
     if (w[PB_RUN] != 1)
         return true;
-    /* Table SRC needs external coefficients; linear and bypass do not. */
+    const uint8_t *bank = NULL;
+    if (w[PB_SRC_TYPE] == 0) {
+        if (!m->dsp_coef_loaded || w[PB_SRC_BANK] >= AX_SRC_BANKS)
+            return false;
+        bank = m->dsp_coef + w[PB_SRC_BANK] * AX_SRC_BANK_BYTES;
+    }
     /* No positive ITD enabling oracle or legacy short-HPF semantics yet. */
     if ((w[PB_FORMAT] != 10 && w[PB_FORMAT] != 0x19 && w[PB_FORMAT] != 0) ||
-        w[PB_ITD] || (w[PB_SRC_TYPE] != 1 && w[PB_SRC_TYPE] != 2) ||
+        w[PB_ITD] || w[PB_SRC_TYPE] > 2 ||
         (w[PB_MIX_CTL + 1] & ~0x1fu) || (!layout.biquad && w[PB_BIQUAD]) ||
         (w[PB_REMOTE] && w[PB_REMOTE_IIR] && (!layout.biquad || w[PB_REMOTE_IIR] > 2)))
         return false;
@@ -314,8 +378,6 @@ static bool render(rl_gc *m, rl_wii_ax *ax, pb_layout layout, uint16_t *w, unsig
     uint32_t phase = w[PB_FRAC];
     const bool bypass = w[PB_SRC_TYPE] == 2;
     const uint32_t ratio = pair(w, PB_RATIO);
-    if (!bypass && ratio > 4u * 65536)
-        return false;
     /* Loading a PB into the accelerator masks the explicit predictor write;
      * the accelerator's own frame-header fetch retains the entire byte. */
     w[PB_PRED] &= 0x7f;
@@ -334,7 +396,7 @@ static bool render(rl_gc *m, rl_wii_ax *ax, pb_layout layout, uint16_t *w, unsig
                 push_history(w + PB_HIST, next);
                 phase -= 65536;
             }
-            samples[i] = interpolate(w + PB_HIST, phase);
+            samples[i] = bank ? polyphase(bank, w + PB_HIST, phase) : interpolate(w + PB_HIST, phase);
         }
     }
     w[PB_FRAC] = (uint16_t)phase;

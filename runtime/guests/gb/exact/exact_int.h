@@ -92,30 +92,6 @@ typedef struct rl_gbx_ram_fn {
     rl_fn fn;
 } rl_gbx_ram_fn;
 
-/**
- * @brief Registers fn as the lifted instruction at RAM address pc for the
- * opcode key op (see rl_gbx_ram_fn); dispatch there runs it when the opcode
- * fetched is op, and the interpreter otherwise. Returns 0 or -1.
- */
-int rl_gbx_add_ram(uint16_t pc, uint16_t op, rl_fn fn);
-
-/**
- * @brief Registers fn as the HALT-bug form of the instruction at pc of the
- * window bank bank (UINT32_MAX for the fixed window): what the boundary runs
- * when the opcode there was fetched with pc left on it. Returns 0 or -1.
- */
-int rl_gbx_add_halt_bug(uint32_t bank, uint16_t pc, rl_fn fn);
-
-/**
- * @brief Registers fn as the instruction with opcode op at pc of the window
- * bank bank (UINT32_MAX for the fixed window) lifted with its operands read
- * as it runs, for when the CPU fetched op there from a bus the OAM DMA held
- * or a speed switch left; op plus 0x100 for a fetch that did not move the
- * program counter, lifted at pc - 1 (pc may then be 0x8000, after a HALT or
- * STOP at the window's end). Returns 0 or -1.
- */
-int rl_gbx_add_live(uint32_t bank, uint16_t pc, uint16_t op, rl_fn fn);
-
 /** @brief The key of a rl_gbx_seen: kind, the ROM bank mapped in the window (0 elsewhere) and pc. */
 #define RL_GBX_SEEN_KEY(kind, bank, pc) ((uint64_t)(kind) << 32 | (uint64_t)(bank) << 16 | (uint64_t)(pc))
 
@@ -142,24 +118,12 @@ const rl_gbx_seen *rl_gbx_seen_get(size_t *n);
  */
 typedef int rl_gbx_poll_fn(void *user, rl_ctx *c, uint16_t pc);
 
-/** @brief The machine the lifted code runs on: binds h, the ROM and the units, fills the dispatch table. Returns 0 or -1. */
-int rl_gbx_init(rlgbd *h, const uint8_t *rom, size_t rom_len, bool dmg, bool mbc1);
-/** @brief Registers a unit of the window bank bank (UINT32_MAX for the fixed window). Returns 0 or -1. */
-int rl_gbx_add_unit(const rl_unit *u, uint32_t bank);
+struct rl_gb_program;
+int rl_gbx_stage(rl_startup *tx, rlgbd *h, const struct rl_gb_program *p, bool dmg);
+void rl_gbx_ready(void);
 /** @brief The bank of a rl_gb_sled that is a RAM range the program fills from a ROM bank it chooses as it runs (rl_gbx_add_sled). */
 #define RL_GB_RT_RANGE (UINT32_MAX - 4u)
 
-/**
- * @brief Registers [start, end) of the window bank bank (UINT32_MAX for the
- * fixed window) as a run of nop instructions, or, for the bank
- * RL_GB_RT_RANGE, as RAM addresses whose code the program fills from a ROM
- * bank it chooses as it runs, which a release build runs on the
- * interpreter: dispatch there runs each one
- * at its own boundary in one loop, where no lifted function is. A run at RAM
- * addresses (bank ignored) is the instruction for opcode 0 there. Call after
- * the units. Returns 0 or -1.
- */
-int rl_gbx_add_sled(uint32_t bank, uint16_t start, uint16_t end);
 /** @brief Sets the boundary callback. */
 void rl_gbx_set_poll(rl_gbx_poll_fn *fn, void *user);
 /** @brief Runs the guest from pc with the registers in c until the poll callback ends it; returns its status. */

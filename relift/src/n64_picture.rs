@@ -2,7 +2,8 @@
 //! by `runtime/guests/n64/picture.c`) and the developer's defaults for them
 //! in `relift.toml`. The declared defaults are the console's picture; the
 //! developer picks another as the program's default, and a run can still
-//! override every key.
+//! override every key. Setting only render resolution or overscan crop
+//! leaves console mode unchanged.
 //!
 //! ```toml
 //! [n64.picture]
@@ -10,9 +11,6 @@
 //! downscale_steps = 2
 //! divot = false
 //! ```
-//!
-//! Setting any key but `mode` makes the default mode `custom`; `mode =
-//! "console"` keeps the console's picture whatever the other keys say.
 
 use relift_info::{Apply, Setting, SettingKind};
 use serde_json::Value;
@@ -45,14 +43,14 @@ pub fn settings() -> Vec<Setting> {
             Value::Bool(default),
             SettingKind::Bool,
         );
-        d.ui.audience = relift_info::Audience::Advanced;
+        d.ui.audience = relift_info::Audience::Debug;
         d
     };
     vec![
         s(
             "mode",
             "Picture",
-            "Console: the console's picture at its own resolution, every other picture setting ignored. Custom: the picture the other picture settings describe, which changes the picture from the console's",
+            "Console: use console accuracy settings. Custom: use the configured accuracy settings. Render resolution and overscan crop apply in both modes.",
             Value::String("console".into()),
             choices(&["console", "custom"]),
         ),
@@ -174,8 +172,9 @@ fn value_text(s: &Setting, v: &toml::Value) -> Result<String, String> {
 }
 
 /// The developer's picture defaults in `game_toml` (its `[n64.picture]`
-/// table) as `name=value` texts for the program, in declaration order, with
-/// `mode=custom` first when another key is set and `mode` is not.
+/// table) as `name=value` texts for the program, in declaration order.
+/// When an accuracy key is set without `mode`, prepend `mode=custom`.
+/// `upscale` and `crop_overscan` apply in either mode without selecting it.
 ///
 /// # Errors
 ///
@@ -209,7 +208,11 @@ pub fn defaults(game_toml: &str) -> Result<Vec<String>, BoxError> {
             out.push(format!("{name}={text}"));
         }
     }
-    if !out.is_empty() && !table.contains_key("mode") {
+    if table
+        .keys()
+        .any(|key| !matches!(key.as_str(), "mode" | "upscale" | "crop_overscan"))
+        && !table.contains_key("mode")
+    {
         out.insert(0, "mode=custom".into());
     }
     Ok(out)
@@ -298,6 +301,12 @@ mod tests {
         assert_eq!(by("downscale_steps"), Value::from(2));
         assert_eq!(by("divot"), Value::Bool(false));
         assert_eq!(by("vi_aa"), Value::Bool(true));
+    }
+
+    #[test]
+    fn player_picture_settings_keep_console_mode() {
+        let d = defaults("[n64.picture]\nupscale = \"2x\"\ncrop_overscan = 4\n").unwrap();
+        assert_eq!(d, ["upscale=2x", "crop_overscan=4"]);
     }
 
     #[test]

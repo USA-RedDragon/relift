@@ -78,6 +78,142 @@ static size_t sizes(rl_render_size *out, size_t max)
     return 3;
 }
 
+TEST(auto_tune_window_leaves_match_window_in_control)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_render_sizes_register(sizes);
+    rl_auto_tune_reset();
+    CHECK_EQ(rl_settings_set("video.render_resolution", "-1"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("video.auto_resolution", "true"), RL_SETTING_OK);
+    rl_auto_verdict v = RL_AUTO_WAIT;
+    for (int i = 0; i < RL_AUTO_WINDOWS; i++)
+        v = rl_auto_tune_window(20.0f, 200.0f, 45.0f);
+    CHECK_EQ(rl_setting_int("video.render_resolution"), RL_RENDER_MATCH_WINDOW);
+    CHECK_EQ(v, RL_AUTO_WAIT);
+    rl_render_sizes_register(NULL);
+    rl_settings_reset();
+}
+
+static void interrupted(const char *key, const char *pause, const char *resume, bool report)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_render_sizes_register(sizes);
+    rl_auto_tune_reset();
+    CHECK_EQ(rl_settings_set("video.auto_resolution", "true"), RL_SETTING_OK);
+    for (int i = 1; i < RL_AUTO_WINDOWS; i++)
+        CHECK_EQ(rl_auto_tune_window(20.0f, 200.0f, 45.0f), RL_AUTO_WAIT);
+    CHECK_EQ(rl_settings_set(key, pause), RL_SETTING_OK);
+    if (report)
+        CHECK_EQ(rl_auto_tune_window(20.0f, 200.0f, 45.0f), RL_AUTO_WAIT);
+    CHECK_EQ(rl_settings_set(key, resume), RL_SETTING_OK);
+    for (int i = 1; i < RL_AUTO_WINDOWS; i++)
+        CHECK_EQ(rl_auto_tune_window(20.0f, 200.0f, 45.0f), RL_AUTO_WAIT);
+    CHECK_EQ(rl_render_resolution_lines(), 0u);
+    CHECK_EQ(rl_auto_tune_window(20.0f, 200.0f, 45.0f), RL_AUTO_LIGHTER);
+    CHECK_EQ(rl_render_resolution_lines(), 1080u);
+    rl_render_sizes_register(NULL);
+    rl_settings_reset();
+}
+
+TEST(auto_tune_window_discards_samples_across_match)
+{
+    interrupted("video.render_resolution", "-1", "0", true);
+    interrupted("video.render_resolution", "-1", "0", false);
+}
+
+TEST(auto_tune_window_discards_samples_across_disable)
+{
+    interrupted("video.auto_resolution", "false", "true", true);
+    interrupted("video.auto_resolution", "false", "true", false);
+}
+
+static size_t match_during_query(rl_render_size *out, size_t max)
+{
+    rl_settings_set("video.render_resolution", "-1");
+    return sizes(out, max);
+}
+
+TEST(auto_tune_window_does_not_overwrite_match_selected_during_a_verdict)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_render_sizes_register(sizes);
+    rl_auto_tune_reset();
+    CHECK_EQ(rl_settings_set("video.auto_resolution", "true"), RL_SETTING_OK);
+    for (int i = 1; i < RL_AUTO_WINDOWS; i++)
+        CHECK_EQ(rl_auto_tune_window(20.0f, 200.0f, 45.0f), RL_AUTO_WAIT);
+    rl_render_sizes_register(match_during_query);
+    CHECK_EQ(rl_auto_tune_window(20.0f, 200.0f, 45.0f), RL_AUTO_WAIT);
+    CHECK_EQ(rl_setting_int("video.render_resolution"), RL_RENDER_MATCH_WINDOW);
+    rl_render_sizes_register(NULL);
+    rl_settings_reset();
+}
+
+static size_t resume_during_query(rl_render_size *out, size_t max)
+{
+    rl_render_sizes_register(sizes);
+    rl_settings_set("video.auto_resolution", "false");
+    rl_settings_set("video.auto_resolution", "true");
+    rl_auto_tune_window(0, 0, 0);
+    return sizes(out, max);
+}
+
+TEST(auto_tune_window_rejects_a_stale_report_after_reentry)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_render_sizes_register(sizes);
+    rl_auto_tune_reset();
+    CHECK_EQ(rl_settings_set("video.auto_resolution", "true"), RL_SETTING_OK);
+    for (int i = 1; i < RL_AUTO_WINDOWS; i++)
+        CHECK_EQ(rl_auto_tune_window(20, 200, 45), RL_AUTO_WAIT);
+    rl_render_sizes_register(resume_during_query);
+    CHECK_EQ(rl_auto_tune_window(20, 200, 45), RL_AUTO_WAIT);
+    for (int i = 1; i < RL_AUTO_WINDOWS; i++)
+        CHECK_EQ(rl_auto_tune_window(20, 200, 45), RL_AUTO_WAIT);
+    CHECK_EQ(rl_auto_tune_window(20, 200, 45), RL_AUTO_LIGHTER);
+    rl_render_sizes_register(NULL);
+    rl_settings_reset();
+}
+
+static void expect_busy_step(rl_auto_verdict verdict)
+{
+    for (int i = 1; i < RL_AUTO_WINDOWS; i++)
+        CHECK_EQ(rl_auto_tune_window(20, 200, 45), RL_AUTO_WAIT);
+    CHECK_EQ(rl_auto_tune_window(20, 200, 45), verdict);
+}
+
+static void tune_from_watcher(void *user, const char *key)
+{
+    bool *called = user;
+    if (*called || strcmp(key, "video.render_resolution"))
+        return;
+    *called = true;
+    CHECK_EQ(rl_render_resolution_lines(), 1080u);
+    expect_busy_step(RL_AUTO_LIGHTER);
+}
+
+TEST(auto_tune_window_counts_steps_taken_inside_a_watcher)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_render_sizes_register(sizes);
+    rl_auto_tune_reset();
+    CHECK_EQ(rl_settings_set("video.auto_resolution", "true"), RL_SETTING_OK);
+    bool called = false;
+    CHECK_EQ(rl_settings_watch(tune_from_watcher, &called), 0);
+    expect_busy_step(RL_AUTO_LIGHTER);
+    CHECK(called);
+    CHECK_EQ(rl_render_resolution_lines(), 720u);
+    CHECK_EQ(rl_settings_set("video.render_resolution", "0"), RL_SETTING_OK);
+    expect_busy_step(RL_AUTO_KEEP);
+    CHECK_EQ(rl_render_resolution_lines(), 0u);
+    rl_render_sizes_register(NULL);
+    rl_settings_reset();
+}
+
 TEST(auto_tune_window_moves_the_render_resolution_one_size)
 {
     rl_settings_reset();

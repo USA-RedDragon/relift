@@ -13,14 +13,14 @@ int32_t sceVideoOutOpen(int32_t user, int32_t bus, int32_t i, const void *p)
     return 1;
 }
 int32_t sceVideoOutClose(int32_t h) { assert(h == 1); ++closed; return 0; }
-size_t sceKernelGetDirectMemorySize(void) { return sizeof pixels; }
-int32_t sceKernelAllocateDirectMemory(off_t start, off_t end, size_t n, size_t align, int32_t type, off_t *off)
+int64_t sceKernelGetDirectMemorySize(void) { return sizeof pixels; }
+int32_t sceKernelAllocateDirectMemory(int64_t start, int64_t end, size_t n, size_t align, int32_t type, int64_t *off)
 {
     assert(!start && end == sizeof pixels && n == sizeof pixels && align == 16384 && type == 3);
     *off = 0;
     return 0;
 }
-int32_t sceKernelMapDirectMemory(void **p, size_t n, int32_t prot, int32_t flags, off_t off, size_t align)
+int32_t sceKernelMapDirectMemory(void **p, size_t n, int32_t prot, int32_t flags, int64_t off, size_t align)
 {
     assert(n == sizeof pixels && prot == 0x33 && !flags && !off && align == 16384);
     if (fail_map) return -1;
@@ -33,13 +33,13 @@ int32_t sceKernelMunmap(void *p, size_t n)
     ++unmapped;
     return 0;
 }
-int32_t sceKernelReleaseDirectMemory(off_t off, size_t n)
+int32_t sceKernelReleaseDirectMemory(int64_t off, size_t n)
 {
     assert(!off && n == sizeof pixels && closed > released);
     ++released;
     return 0;
 }
-void sceVideoOutSetBufferAttribute(void *a, uint32_t fmt, uint32_t tiling, uint32_t aspect, uint32_t w, uint32_t h, uint32_t pitch)
+void sceVideoOutSetBufferAttribute(OrbisVideoOutBufferAttribute *a, uint32_t fmt, uint32_t tiling, uint32_t aspect, uint32_t w, uint32_t h, uint32_t pitch)
 {
     assert(a && fmt == ORBIS_VIDEO_OUT_PIXEL_FORMAT_A8B8G8R8_SRGB && tiling == ORBIS_VIDEO_OUT_TILING_MODE_LINEAR);
     assert(!aspect && w == 1280 && h == 720 && pitch == w);

@@ -114,7 +114,7 @@ fn relocate(b: &mut Block, word: u32, patched: bool) -> Result<(), &'static str>
 /// # Errors
 /// Invalid REL, unsupported executable relocation or malformed instruction.
 pub fn lift_rel(file: &[u8]) -> Result<Lifted, &'static str> {
-    lift_profile(file, Gekko::default(), &BTreeMap::new())
+    lift_profile(file, Gekko::default(), &BTreeMap::new(), &mut |_, _| {})
 }
 
 /// Like [`lift_rel`], with the other modules of the disc (`modules`, by id):
@@ -123,13 +123,14 @@ pub fn lift_rel_among(
     file: &[u8],
     modules: &BTreeMap<u32, Vec<u8>>,
 ) -> Result<Lifted, &'static str> {
-    lift_profile(file, Gekko::default(), modules)
+    lift_profile(file, Gekko::default(), modules, &mut |_, _| {})
 }
 
 pub(crate) fn lift_profile(
     file: &[u8],
     mut fe: Gekko,
     modules: &BTreeMap<u32, Vec<u8>>,
+    on: &mut dyn FnMut(&str, usize),
 ) -> Result<Lifted, &'static str> {
     let rel = Rel::parse(file)?;
     let mut image = file.to_vec();
@@ -232,7 +233,7 @@ pub(crate) fn lift_profile(
         pads: Vec::new(),
     };
     fe.relocatable = true;
-    let mut analysis = relift_analyze::discover(&fe, &m);
+    let mut analysis = super::discover(&fe, &m, on);
     // A function imported only by another REL need not have a local reference.
     loop {
         let gaps = uncovered(&m, &analysis);
@@ -249,6 +250,7 @@ pub(crate) fn lift_profile(
         if more.functions.is_empty() {
             break;
         }
+        on(&m.name, more.functions.len());
         analysis.functions.extend(more.functions);
     }
     for f in analysis.functions.values_mut() {

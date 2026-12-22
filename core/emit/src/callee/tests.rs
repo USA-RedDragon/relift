@@ -350,6 +350,138 @@ fn a_register_kept_across_a_call_is_loaded_before_it() {
 }
 
 #[test]
+fn plain_hook_only_invalidates_the_leaf_proof_at_a_nonempty_exact_key() {
+    let code = Code::new(&[(0x100, &[NOP, RET])]);
+    let fns = code.functions();
+    let t = targets(&fns, &[]);
+    let mut opts = Options::default();
+    let hook = || crate::Hook {
+        name: "observe".into(),
+        may_return: false,
+    };
+    opts.hooks.insert(0x102, vec![hook()]);
+    opts.hooks.insert(crate::alt_key(0x104, 1), vec![hook()]);
+    opts.hooks.insert(0x104, vec![]);
+    assert!(crate::program(&Saved, &fns[0], &t, &opts, true).leaf);
+    opts.hooks.insert(0x104, vec![hook()]);
+    assert!(!crate::program(&Saved, &fns[0], &t, &opts, true).leaf);
+}
+
+#[test]
+fn plain_hook_cache_key_frames_the_hook_list() {
+    let hook = crate::Hook {
+        name: "observe_the_previous_value".into(),
+        may_return: false,
+    };
+    let mut opts = Options::default();
+    opts.hooks.insert(0x204, vec![hook]);
+    let salt = reuse::salt(&Saved, &opts);
+    let name = b"observe_the_previous_value";
+    let offset = salt
+        .windows(name.len())
+        .position(|part| part == name)
+        .unwrap();
+    assert_eq!(salt[offset - 1], name.len() as u8);
+    assert_eq!(salt[offset - 2], 1);
+}
+
+fn plain_hook_shards() -> [String; 2] {
+    use crate::tests::{Mem, emit_with_store_opts};
+
+    let code = Code::new(&[
+        (0x100, &[branch(0x02, 0, 0x40), word(0x05, 0, 1), RET]),
+        (0x200, &[word(0x04, 0, 41), word(0x04, 0, 7), RET]),
+    ]);
+    let fns = code.functions();
+    let store = Mem::default();
+    let mut hooked = Options::default();
+    hooked.hooks.insert(
+        0x204,
+        vec![crate::Hook {
+            name: "observe_and_set_r1".into(),
+            may_return: false,
+        }],
+    );
+    [Options::default(), hooked].map(|opts| {
+        let normal = emit(&Saved, &fns, &[], &opts);
+        for warm in [false, true] {
+            let files = emit_with_store_opts(&Saved, &fns, &[], &store, &opts);
+            assert_eq!(
+                *store.reused.lock().unwrap(),
+                [(0x100, warm), (0x200, warm)]
+            );
+            assert_eq!(files, normal.files);
+        }
+        normal.files[1].text.clone()
+    })
+}
+
+#[test]
+fn plain_hook_at_a_join_observes_r0_on_both_paths() {
+    use crate::tests::{Mem, emit_with_store_opts};
+
+    let code = Code::new(&[(
+        0x100,
+        &[branch(0x07, 1, 2), word(0x04, 0, 41), word(0x04, 0, 7), RET],
+    )]);
+    let fns = code.functions();
+    let mut opts = Options::default();
+    opts.hooks.insert(
+        0x108,
+        vec![crate::Hook {
+            name: "observe".into(),
+            may_return: false,
+        }],
+    );
+    let normal = emit(&Saved, &fns, &[], &opts);
+    let store = Mem::default();
+    for warm in [false, true] {
+        let files = emit_with_store_opts(&Saved, &fns, &[], &store, &opts);
+        assert_eq!(*store.reused.lock().unwrap(), [(0x100, warm)]);
+        assert_eq!(files, normal.files);
+    }
+    let s = &normal.files[1].text;
+    let (entry, paths) = s.split_once("L_100:").expect("entry");
+    assert!(entry.contains("uint64_t r0 = rl_e_ld64(&c->x[0]);"), "{s}");
+    let (paths, join) = paths.split_once("L_108:").expect("join");
+    let (_, fallthrough) = paths.split_once("goto L_108;").expect("taken edge");
+    assert!(fallthrough.contains("r0 = UINT64_C(0x29);"), "{s}");
+    let (stores, _) = join.split_once("(void)observe(c, mem);").expect("hook");
+    assert!(stores.contains("c->x[0] = r0;"), "{s}");
+}
+
+#[test]
+fn plain_hook_observes_the_write_its_instruction_overwrites() {
+    let [stock, hooked] = plain_hook_shards();
+    let write = "r0 = UINT64_C(0x29);";
+    let call = "(void)observe_and_set_r1(c, mem);";
+    assert!(!stock.contains(write) && !stock.contains(call), "{stock}");
+    let (before, after) = hooked.split_once(call).expect("plain hook");
+    let (_, callee) = before.split_once("L_200:").expect("callee entry");
+    assert!(
+        callee
+            .split_once(write)
+            .is_some_and(|(_, rest)| rest.contains("c->x[0] = r0;")),
+        "r0 = 41 must reach the hook via context: {callee}"
+    );
+    let (reload, _) = after.split_once("r0 = UINT64_C(0x7);").expect("overwrite");
+    assert!(reload.contains("r0 = rl_e_ld64(&c->x[0]);"), "{reload}");
+}
+
+#[test]
+fn plain_hook_can_change_a_register_the_callee_otherwise_preserves() {
+    let [stock, hooked] = plain_hook_shards();
+    for (s, reload) in [(&stock, false), (&hooked, true)] {
+        let (before, after) = s.split_once("rc = F_200(c, mem);").expect("direct call");
+        if !reload {
+            assert!(before.contains("uint64_t r1 = rl_e_ld64(&c->x[1]);"));
+        }
+        let (caller, _) = after.split_once("L_104:").expect("next instruction");
+        assert_eq!(caller.contains("r1 = rl_e_ld64(&c->x[1]);"), reload, "{s}");
+    }
+}
+
+#[test]
 fn a_changed_callee_proof_changes_the_reuse_key_of_its_callers() {
     let code = Code::new(&[(0x100, &[RET])]);
     let fns = code.functions();

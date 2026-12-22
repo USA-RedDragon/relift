@@ -81,7 +81,7 @@ pub(super) fn field(response: &mut Response, label: &str, value: &mut String) {
             let primary = txt == "Done";
             let mut button = egui::Button::new(
                 RichText::new(txt)
-                    .font(bold(if width < 360. { 13. } else { 15. }))
+                    .font(super::typography::keyboard_key(width < 360.))
                     .color(if primary { tone_paper() } else { tone_ink() }),
             );
             if primary {

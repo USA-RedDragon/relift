@@ -890,6 +890,144 @@ fn fragment_outputs_take_four_registers_per_target() {
 }
 
 #[test]
+fn fragment_partial_exports_supply_typed_defaults() {
+    use std::collections::BTreeMap;
+
+    for (kind, one) in [
+        (Kind::Float, 1.0f32.to_bits()),
+        (Kind::Uint, 1),
+        (Kind::Sint, 1),
+    ] {
+        let mut b = sph(2, 5, &[(18, 0x5)]);
+        for (reg, value) in [0.25f32, 0.125, 0.75, 0.5].into_iter().enumerate() {
+            b.extend(word(
+                0x002,
+                4,
+                &[
+                    (16, 8, reg as u64),
+                    (32, 32, value.to_bits().into()),
+                    (72, 4, 0xf),
+                ],
+            ));
+        }
+        exit_and_halt(&mut b);
+        let p = relift_gpu_sm86::program::parse(&b);
+        let o = Options {
+            color_kinds: [(0, kind)].into(),
+            ..Options::default()
+        };
+        let s = translate_with(&p, &o).unwrap_or_else(|e| panic!("{e}"));
+        if kind == Kind::Float {
+            dump("fragment_partial_exports", &s.spirv);
+        }
+        assert_eq!(s.interface.color_targets, [0].into());
+        assert!(!s.interface.writes_sample_mask);
+
+        let (mut constants, mut bitcasts, mut components, mut defaults) = (
+            BTreeMap::new(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+        );
+        let mut output = None;
+        let mut w = &s.spirv[5..];
+        while !w.is_empty() {
+            let (i, rest) = w.split_at((w[0] >> 16) as usize);
+            match i[0] & 0xffff {
+                43 => {
+                    constants.insert(i[2], i[3]);
+                }
+                59 if i[3] == 3 => output = Some(i[2]),
+                65 if Some(i[3]) == output => {
+                    components.insert(i[2], constants[&i[4]]);
+                }
+                124 => {
+                    bitcasts.insert(i[2], i[3]);
+                }
+                62 if components.contains_key(&i[1]) => {
+                    let value = bitcasts.get(&i[2]).copied().unwrap_or(i[2]);
+                    defaults.insert(components[&i[1]], constants.get(&value).copied());
+                }
+                _ => {}
+            }
+            w = rest;
+        }
+        assert_eq!(
+            defaults,
+            [
+                (0, Some(0.25f32.to_bits())),
+                (1, Some(0)),
+                (2, Some(0.75f32.to_bits())),
+                (3, Some(one))
+            ]
+            .into(),
+            "{kind:?}"
+        );
+    }
+}
+
+#[test]
+fn partial_fragment_exports_write_typed_defaults() {
+    use relift_gpu_spvi::{Denorm, Env, Memory, Module, Run, io_key};
+
+    let mut b = sph(2, 5, &[(18, 0x5205)]);
+    for (reg, bits) in [
+        (0, 0.25f32.to_bits()),
+        (2, 0.75f32.to_bits()),
+        (5, (-7i32) as u32),
+        (8, 9),
+        (10, 11),
+    ] {
+        b.extend(word(
+            0x002,
+            4,
+            &[(16, 8, reg), (32, 32, u64::from(bits)), (72, 4, 0xf)],
+        ));
+    }
+    exit_and_halt(&mut b);
+    let program = relift_gpu_sm86::program::parse(&b);
+    let opts = Options {
+        color_kinds: [(2, Kind::Sint), (3, Kind::Uint)].into(),
+        ..Options::default()
+    };
+    let shader = translate_with(&program, &opts).unwrap_or_else(|e| panic!("{e}"));
+    let module = Module::parse(&shader.spirv);
+    let base = 0x20_000u64;
+    let env = Env {
+        denorm: Denorm::Preserve,
+        canonical_nan: false,
+        mul_zero_positive: false,
+        uniforms: Default::default(),
+        arrays: Default::default(),
+        images: Default::default(),
+        log_stores: false,
+        local_id: [0; 3],
+        group_id: [0; 3],
+        local_index: 0,
+        subgroup_size: 32,
+        fold_identity: false,
+        io: (0..4)
+            .map(|t| (io_key(3, t, false), base + 16 * u64::from(t)))
+            .collect(),
+    };
+    let mut run = Run::new(
+        &module,
+        &env,
+        Memory {
+            regions: vec![(base, vec![0x55; 64])],
+        },
+    );
+    run.main();
+    let mut bits = |t: u64| -> [u32; 4] {
+        std::array::from_fn(|c| run.mem.read(base + 16 * t + 4 * c as u64, 4) as u32)
+    };
+    assert_eq!(bits(0).map(f32::from_bits), [0.25, 0.0, 0.75, 1.0]);
+    assert_eq!(bits(1), [0x5555_5555; 4]);
+    assert_eq!(bits(2), [0, (-7i32) as u32, 0, 1]);
+    assert_eq!(bits(3), [9, 0, 11, 1]);
+}
+
+#[test]
 fn vertex_system_values() {
     let mut b = sph(1, 1, &[(18, 0x3)]);
     b.extend(word(
@@ -1764,6 +1902,30 @@ fn iadd_imm(dst: u64, a: u64, v: u32) -> [u8; 16] {
             (84, 3, 7),
         ],
     )
+}
+
+#[test]
+fn register_values_join_with_a_phi() {
+    let mut b = Vec::new();
+    b.extend(mov_imm(1, 5));
+    b.extend(bra(1, 4, Some(0)));
+    b.extend(iadd_imm(1, 1, 3));
+    b.extend(bra(3, 5, None));
+    b.extend(iadd_imm(1, 1, 7));
+    b.extend(iadd_imm(2, 1, 1));
+    exit_and_halt(&mut b);
+    let p = relift_gpu_sm86::program::parse(&b);
+    let s = translate(&p).unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        spirv_count(&s.spirv, 245) > 0,
+        "no OpPhi at the register join"
+    );
+    let mut k = 5;
+    while k < s.spirv.len() {
+        let len = (s.spirv[k] >> 16) as usize;
+        assert_ne!((s.spirv[k] & 0xffff == 59).then(|| s.spirv[k + 3]), Some(7));
+        k += len;
+    }
 }
 
 /// Within a block, registers are SSA values: a register written and read

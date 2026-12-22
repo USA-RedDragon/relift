@@ -7,14 +7,18 @@
 #define _POSIX_C_SOURCE 200809L
 #include <relift/finish.h>
 #include "gameid.h"
+#include "wav.h"
 #include "gbmain.h"
 #include "exact_int.h"
 #include "frame_pacing.h"
 #include "sm83.h"
 
 #include <relift/audio.h>
+#include <relift/frame.h>
 #include <relift/pacing.h>
+#include <relift/pad.h>
 #include <relift/ports.h>
+#include <relift/post.h>
 #include <relift/settings.h>
 #include <relift/touchpad.h>
 #include <relift/window.h>
@@ -229,25 +233,9 @@ static void audio_drain(host *H)
     }
 }
 
-static void le32(uint8_t *p, uint32_t v)
-{
-    for (int i = 0; i < 4; i++)
-        p[i] = (uint8_t)(v >> (8 * i));
-}
-
 static bool wav_write(const host *H)
 {
-    uint32_t bytes = (uint32_t)(H->wav_frames * 4);
-    uint8_t h[44] = "RIFFxxxxWAVEfmt \x10\0\0\0\1\0\2\0xxxxxxxx\4\0\x10\0data";
-    le32(h + 4, 36 + bytes);
-    le32(h + 24, RLGBD_AUDIO_RATE);
-    le32(h + 28, RLGBD_AUDIO_RATE * 4);
-    le32(h + 40, bytes);
-    FILE *f = fopen(H->wav, "wb");
-    bool ok = f && fwrite(h, 1, 44, f) == 44 && (!bytes || fwrite(H->wav_pcm, 1, bytes, f) == bytes);
-    if (f && fclose(f) != 0)
-        ok = false;
-    return ok;
+    return rl_wav_write(H->wav, RLGBD_AUDIO_RATE, 2, H->wav_pcm, H->wav_frames);
 }
 
 static void save_if_asked(host *H)
@@ -266,8 +254,24 @@ static void audio_pace(host *H)
     }
 }
 
+static void publish_pad(uint8_t mask)
+{
+    static const struct {
+        uint8_t bit;
+        uint32_t button;
+    } map[] = {{RLGBD_BTN_A, RL_PAD_A},         {RLGBD_BTN_B, RL_PAD_B},       {RLGBD_BTN_SELECT, RL_PAD_MINUS},
+               {RLGBD_BTN_START, RL_PAD_PLUS}, {RLGBD_BTN_RIGHT, RL_PAD_RIGHT}, {RLGBD_BTN_LEFT, RL_PAD_LEFT},
+               {RLGBD_BTN_UP, RL_PAD_UP},       {RLGBD_BTN_DOWN, RL_PAD_DOWN}};
+    rl_pad_state st = {.connected = true};
+    for (size_t i = 0; i < sizeof map / sizeof map[0]; i++)
+        if (mask & map[i].bit)
+            st.buttons |= map[i].button;
+    rl_pad_publish(0, &st);
+}
+
 static void on_frame(host *H)
 {
+    rl_frame_presented();
     audio_drain(H);
     if (H->png_dir && H->png_every && H->frames % H->png_every == 0) {
         char path[4096];
@@ -284,6 +288,7 @@ static void on_frame(host *H)
             if (rl_ports_read(H->pad[i]) > 0.5f)
                 mask |= (uint8_t)(1u << i);
         rlgbd_set_buttons(H->h, mask);
+        publish_pad(mask);
     }
     if (H->frames % SAVE_EVERY == 0)
         save_now(H);
@@ -335,7 +340,7 @@ static int poll(void *user, rl_ctx *c, uint16_t pc)
 {
     host *H = user;
     if (H->ref && check_step(H, c, pc))
-        return 70;
+        return (int)rl_stop_code(c, "gb", "check diverged after %llu steps at pc %04x", (unsigned long long)H->checked, pc);
     if (H->in_case) {
         int v = rlgbd_case_poll(H->h, pc);
         if (v == RLGBD_CASE_NEED_REGS) {
@@ -392,7 +397,7 @@ static int verdict_report(host *H, int code)
 {
     int ret = 0;
     if (H->diverged) {
-        ret = 70;
+        ret = H->exit_code;
     } else if (H->in_case && H->verdict == RLGBD_CASE_CONTINUE) {
         printf("relift-gb: fail: the run stopped before a verdict (status %d)\n", code);
         ret = 1;
@@ -537,13 +542,33 @@ typedef struct run_args {
     host *H;
     rl_ctx *c;
     uint8_t *mem;
-    int ret;
+    bool dmg;
 } run_args;
 
 static int run_body(void *arg)
 {
     run_args *a = arg;
     host *H = a->H;
+    rl_startup *tx = rl_startup_begin();
+    if (rl_gbx_stage(tx, H->h, H->p, a->dmg) != 0) {
+        rl_startup_abort(tx);
+        fprintf(stderr, "relift-gb: a lifted unit or instruction was refused\n");
+        return 1;
+    }
+    struct rl_thread *t = rl_thread_alloc();
+    if (!t) {
+        rl_startup_abort(tx);
+        return 1;
+    }
+    if (rl_startup_commit(tx) != 0) {
+        rl_thread_free(t);
+        return 1;
+    }
+    a->c = t->ctx;
+    rl_gbx_ready();
+    rl_gbx_log_interpreted(H->interp_log != NULL);
+    rl_gbx_log_entries(H->learn != NULL);
+    rl_gbx_set_poll(poll, H);
     const rl_window_backend *b = rl_window_backend_current();
     if (b) {
         H->win = b->open(H->p->title && *H->p->title ? H->p->title : "relift", 160 * 4, 144 * 4);
@@ -592,12 +617,34 @@ static const char *arg_value(int argc, char **argv, int *i)
     return argv[++*i];
 }
 
+static bool frame_arg(int argc, char **argv, int *i, uint32_t *out)
+{
+    const char *option = argv[*i];
+    const char *s = arg_value(argc, argv, i);
+    uint32_t n = 0;
+    if (!*s)
+        goto invalid;
+    for (; *s; s++) {
+        if (*s < '0' || *s > '9')
+            goto invalid;
+        uint32_t digit = (uint32_t)(*s - '0');
+        if (n > (UINT32_MAX - digit) / 10)
+            goto invalid;
+        n = n * 10 + digit;
+    }
+    *out = n;
+    return true;
+invalid:
+    fprintf(stderr, "relift-gb: %s requires an integer from 0 to 4294967295\n", option);
+    return false;
+}
+
 static char *append(char *spec, const char *line)
 {
     size_t a = spec ? strlen(spec) : 0, b = strlen(line);
     char *s = realloc(spec, a + b + 2);
     if (!s)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("gb", "could not grow the case specification");
     memcpy(s + a, line, b);
     s[a + b] = '\n';
     s[a + b + 1] = 0;
@@ -655,8 +702,10 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
             model = arg_value(argc, argv, &i);
         else if (!strcmp(a, "--headless"))
             headless = true;
-        else if (!strcmp(a, "--frames"))
-            H.stop_frames = (uint32_t)strtoul(arg_value(argc, argv, &i), NULL, 10);
+        else if (!strcmp(a, "--frames")) {
+            if (!frame_arg(argc, argv, &i, &H.stop_frames))
+                return 2;
+        }
         else if (!strcmp(a, "--case"))
             case_file = arg_value(argc, argv, &i);
         else if (!strcmp(a, "--show"))
@@ -667,8 +716,10 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
             H.png = arg_value(argc, argv, &i);
         else if (!strcmp(a, "--png-dir"))
             H.png_dir = arg_value(argc, argv, &i);
-        else if (!strcmp(a, "--png-every"))
-            H.png_every = (uint32_t)strtoul(arg_value(argc, argv, &i), NULL, 10);
+        else if (!strcmp(a, "--png-every")) {
+            if (!frame_arg(argc, argv, &i, &H.png_every))
+                return 2;
+        }
         else if (!strcmp(a, "--wav"))
             H.wav = arg_value(argc, argv, &i);
         else if (!strcmp(a, "--no-audio"))
@@ -718,6 +769,11 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
     static const rl_guest_desc guest = {.name = "gb", .page_size = 0x1000, .address_bits = 16, .tick_hz = RLGBD_DOT_HZ};
     if (rl_core_init(&guest, rl_sm83_cpu()) != 0)
         return 1;
+    rl_frame_reset();
+    rl_mods_reset();
+    if (rl_mods_attach(p->mods, NULL, NULL, NULL) != 0)
+        return 1;
+    publish_pad(0);
     char *spec = NULL;
     if (case_file) {
         size_t n = 0;
@@ -773,36 +829,6 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
             rlgbd_case_open(H.ref, spec);
         H.in_case = true;
     }
-    bool mbc1 = p->rom_len > 0x147 && p->rom[0x147] >= 1 && p->rom[0x147] <= 3;
-    if (rl_gbx_init(H.h, p->rom, p->rom_len, dmg, mbc1) != 0)
-        return 1;
-    rl_gbx_log_interpreted(H.interp_log != NULL);
-    rl_gbx_log_entries(H.learn != NULL);
-    for (uint32_t i = 0; i < p->unit_count; i++)
-        if (rl_gbx_add_unit(p->units[i].unit, p->units[i].bank) != 0) {
-            fprintf(stderr, "relift-gb: a lifted unit was refused\n");
-            return 1;
-        }
-    for (uint32_t i = 0; i < p->ram_count; i++)
-        if (rl_gbx_add_ram(p->ram[i].pc, p->ram[i].op, p->ram[i].fn) != 0) {
-            fprintf(stderr, "relift-gb: a RAM instruction was refused\n");
-            return 1;
-        }
-    for (uint32_t i = 0; i < p->halt_bug_count; i++)
-        if (rl_gbx_add_halt_bug(p->halt_bug[i].bank, p->halt_bug[i].pc, p->halt_bug[i].fn) != 0) {
-            fprintf(stderr, "relift-gb: a HALT-bug form was refused\n");
-            return 1;
-        }
-    for (uint32_t i = 0; i < p->live_count; i++)
-        if (rl_gbx_add_live(p->live[i].bank, p->live[i].pc, p->live[i].op, p->live[i].fn) != 0) {
-            fprintf(stderr, "relift-gb: a live ROM instruction was refused\n");
-            return 1;
-        }
-    for (uint32_t i = 0; i < p->sled_count; i++)
-        if (rl_gbx_add_sled(p->sleds[i].bank, p->sleds[i].start, p->sleds[i].end) != 0) {
-            fprintf(stderr, "relift-gb: a nop sled was refused\n");
-            return 1;
-        }
     /* --case clears H.save; --frames still runs with battery persistence. */
     load_save(&H);
     if (rl_touchpad_wanted())
@@ -812,15 +838,20 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
         H.pad[i] = rl_ports_find("p1", g_buttons[i]);
     if (headless)
         rl_settings_set("video", "headless");
-    struct rl_thread *t = rl_thread_alloc();
-    if (!t)
-        return 1;
     static uint8_t mem[0x10000];
-    rl_gbx_set_poll(poll, &H);
     rl_window_set_events(on_window, &H);
-    run_args ra = {.H = &H, .c = t->ctx, .mem = mem};
+    run_args ra = {.H = &H, .dmg = dmg, .mem = mem};
+    rl_post_set_pixel_art(true);
     int code = rl_window_main(run_body, &ra);
+    rl_post_set_pixel_art(false);
     rl_window_set_events(NULL, NULL);
+    if (!ra.c) {
+        free(spec);
+        free(H.saved);
+        rlgbd_free(H.ref);
+        rlgbd_free(H.h);
+        return code;
+    }
     int ret = H.reported ? H.case_ret : verdict_report(&H, code);
     if (H.exit_code == RL_EXIT_SOFTWARE)
         ret = H.exit_code;

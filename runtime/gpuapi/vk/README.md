@@ -211,8 +211,11 @@ exact), in pipelines with static bias and for `vkCmdSetDepthBias`, whose
 values each command buffer keeps and gives again at each render pass,
 subpass and dynamic rendering begin. Depth-aspect copies from a buffer go
 through the decode path below (24-bit words to float, at submit); stencil
-copies are unchanged. Depth-aspect copies to a buffer give D32 float texels,
-not packed 24-bit ones, and are logged once.
+copies are unchanged. Each format is substituted independently. Substituted
+formats do not advertise transfer-source or blit-source support, and image
+creation rejects transfer-source usage. A depth-aspect copy from a substituted
+image to a buffer fails at submit with `VK_ERROR_FORMAT_NOT_SUPPORTED` rather
+than returning D32 float texels in place of packed 24-bit depth.
 
 ### Storage image formats
 
@@ -258,9 +261,12 @@ that executes it) the region is decoded with bcdec (`bcdec.c`, MIT, see
 guest's mapping of its memory, or a host mapping of host-visible memory the
 guest has not mapped. A buffer in device-only memory cannot be read and its
 region is left undecoded, with a log line. Image-to-image copies between two
-such images copy the stand-in texels (the extent clipped to the mip level);
-copies from one to a buffer would need an encoder and are dropped with a log
-line, as are copies between such an image and one of another format. Clears
+such images copy the stand-in texels (the extent clipped to the mip level).
+Decoded optimal images do not advertise transfer-source or blit-source
+support, and image creation rejects transfer-source usage. Copies from a
+decoded image to a buffer would need an encoder, so they fail at submit with
+`VK_ERROR_FORMAT_NOT_SUPPORTED`. Copies between a decoded image and
+one of another format are dropped with a log line. Clears
 and blits to compressed images are not allowed by Vulkan.
 
 The `vk.decode_bc` setting (`RELIFT_VK_DECODE_BC`) chooses: `auto` decodes the
@@ -311,7 +317,9 @@ device (spike 0.5; `RELIFT_VK_MAP=placed|import|shadow` forces one):
    M2) and the host page; buffers get the matching external-memory flag.
    A dedicated buffer allocation drops the dedication when the host does not
    require it and is imported; dedicated image and exported allocations fall
-   back to shadow.
+   back to shadow. Direct imports require a host-coherent type. The layer
+   excludes these guest pages from host flush and invalidate calls, while
+   forwarding the other mapped ranges in the same batch.
 3. Shadow: the guest gets its own pages, plus a third copy of the bytes both
    sides held at the last synchronization. Map copies host to guest; every
    submit and present moves the bytes the guest changed to the host; every
@@ -538,9 +546,10 @@ hand-written lifted module whose only import is `vkGetInstanceProcAddr`, loaded
 by `rl_switch_main` with the hook, which creates a `vi` stray layer and sets
 its size over IPC, then an instance, a `VK_NN_vi_surface` surface, a device and
 a swapchain, clears and presents `RELIFT_DEMO_FRAMES` frames (60 by default)
-and reads the last one back through mapped memory. `make test` runs it
-headless (`RELIFT_VIDEO=headless`); `make VIDEO=sdl3 BUILD=build/video vk-present`
-shows it in a window.
+and reads the last one back through mapped memory. `make test` runs it both
+headless (`RELIFT_VIDEO=headless`) and on the virtual display (`make
+vk-present-offscreen`). `make VIDEO=sdl3 BUILD=build/video vk-present` shows
+it in a window.
 
 ## Regenerating
 

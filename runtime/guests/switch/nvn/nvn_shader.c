@@ -38,25 +38,17 @@
  * after the table: the table stays the source of truth, and an added table of another translator or device is never
  * read.
  *
- * Nothing in the program names the build machine's folders. The table folder
- * is $RELIFT_NVN_TABLES when set (what the launchers of a packaged app and
- * the mobile entries set), else the shader folder. The shader folder is
- * $RELIFT_NVN_SHADERS when set (the launchers and mobile entries point it at
- * the user's own data folder), else "shaders" beside the executable, which is
- * where relift build puts it next to the program. The build finds every
- * program in the game's files and translates it, so a program the table
- * lacks is a stop with a report: the scan did not find it. A development
- * run with $RELIFT_NVN_RECORD set also writes each program the game sets to
- * <shader folder>/programs/<key>.bin, a tool for finding what the scan
- * misses; the host device's capabilities go to <shader folder>/device.json
- * for the build to translate for.
  */
 #include "nvn_priv.h"
 #include "nvn_capture.h"
 
+#include "driver_cache.h"
 #include <relift/appinfo.h>
 #include <relift/datacheck.h>
 #include <relift/settings.h>
+#if defined(__ANDROID__) && defined(RL_HOST_VIDEO)
+#include <relift/android.h>
+#endif
 
 #include "zstd.h"
 
@@ -80,21 +72,59 @@
 static const uint8_t bra_self[12] = { 0x47, 0x79, 0, 0, 0xf0, 0xff, 0xff, 0xff, 0xff, 0xff, 0x83, 0x03 };
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+static char *g_device;
+
+void nvn_shader_set_device(const char *json)
+{
+    pthread_mutex_lock(&g_lock);
+    free(g_device);
+    g_device = json ? strdup(json) : NULL;
+    pthread_mutex_unlock(&g_lock);
+}
+
+char *nvn_shader_device(void)
+{
+    pthread_mutex_lock(&g_lock);
+    char *copy = g_device ? strdup(g_device) : NULL;
+    pthread_mutex_unlock(&g_lock);
+    return copy;
+}
 
 #define TABLE_HEAD 12u
+#define TABLE_HEAD_DICT 16u
 #define TABLE_ENTRY 40u
 #define TABLE_ENTRY_ZSTD 48u
+#define MAX_TABLE_DICT (256u << 10)
 
-static char g_default_dir[1100];
+static char g_default_dir[900], g_shipped_dir[1100];
 static pthread_once_t g_default_once = PTHREAD_ONCE_INIT;
+static pthread_once_t g_shipped_once = PTHREAD_ONCE_INIT;
 
 static void default_dir(void)
 {
+#if defined(__ANDROID__)
+#if defined(RL_HOST_VIDEO)
+    const char *files = rl_android_files_dir();
+    if (files && *files && snprintf(g_default_dir, sizeof g_default_dir, "%s/shaders", files) >= (int)sizeof g_default_dir)
+        g_default_dir[0] = 0;
+#endif
+#else
+    char user[sizeof g_default_dir];
+    const char *game = rl_driver_cache_game();
+    if (rl_settings_local_user_dir(user, sizeof user, "relift") &&
+        snprintf(g_default_dir, sizeof g_default_dir, "%s/%s/shaders", user, game ? game : "switch") >=
+            (int)sizeof g_default_dir)
+        g_default_dir[0] = 0;
+#endif
+}
+
+static void shipped_dir(void)
+{
     char exe[1024];
     if (rl_exe_dir(exe, sizeof exe))
-        snprintf(g_default_dir, sizeof g_default_dir, "%s/shaders", exe);
+        snprintf(g_shipped_dir, sizeof g_shipped_dir, "%s/shaders", exe);
     else
-        snprintf(g_default_dir, sizeof g_default_dir, "shaders");
+        snprintf(g_shipped_dir, sizeof g_shipped_dir, "shaders");
 }
 
 const char *nvn_shader_dir(void)
@@ -103,16 +133,38 @@ const char *nvn_shader_dir(void)
     if (d && *d)
         return d;
     pthread_once(&g_default_once, default_dir);
-    return g_default_dir;
+    return g_default_dir[0] ? g_default_dir : NULL;
+}
+
+const char *nvn_shader_legacy_dir(void)
+{
+#if defined(__ANDROID__)
+    return NULL;
+#else
+    const char *override = getenv("RELIFT_NVN_SHADERS");
+    if (override && *override)
+        return NULL;
+    pthread_once(&g_shipped_once, shipped_dir);
+    return strcmp(g_shipped_dir, "shaders") ? g_shipped_dir : NULL;
+#endif
 }
 
 const char *nvn_shader_table_dir(void)
 {
     const char *made = nvn_xlate_table_dir();
-    if (made)
-        return made;
+    return made ? made : nvn_shader_base_dir();
+}
+
+const char *nvn_shader_base_dir(void)
+{
     const char *d = getenv("RELIFT_NVN_TABLES");
-    return d && *d ? d : nvn_shader_dir();
+    if (d && *d)
+        return d;
+    d = getenv("RELIFT_NVN_SHADERS");
+    if (d && *d)
+        return d;
+    pthread_once(&g_shipped_once, shipped_dir);
+    return g_shipped_dir;
 }
 
 static int hexv(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; }
@@ -138,8 +190,13 @@ typedef struct table {
     uint64_t *at;
     /** @brief Frame order for warm-up, and its inverse for early registration credits. */
     uint32_t *order, *rank;
+    uint32_t trained;
+    bool scoped;
     /** @brief Bytes per entry: 48 for a compressed table, else 40. */
     uint32_t entry;
+    uint32_t header;
+    size_t body;
+    ZSTD_DDict *dictionary;
     bool zstd;
 } table;
 
@@ -311,12 +368,6 @@ static char *read_text(const char *path)
     return b;
 }
 
-/**
- * @brief Checks the table folder's table.device against this run's device.json (nvn_fit_compare), with g_lock held:
- * false, with the report in g_stamp_why, when the tables' device offered something this one lacks, unless
- * RELIFT_NVN_TABLE_DEVICE=allow, which logs a warning instead. A folder without table.device, or a run that wrote no
- * device.json, is not checked. A sampler descriptor layout mismatch always stops the run.
- */
 static bool device_check_locked(const char *dir)
 {
     char path[1200];
@@ -335,9 +386,7 @@ static bool device_check_locked(const char *dir)
                record);
         return true;
     }
-    char mine_path[1200];
-    snprintf(mine_path, sizeof mine_path, "%s/device.json", nvn_shader_dir());
-    char *mine = read_text(mine_path);
+    const char *mine = g_device;
     if (!mine) {
         free(theirs);
         return true;
@@ -348,17 +397,17 @@ static bool device_check_locked(const char *dir)
         nvn_fit_compare(theirs, mine, fit);
     if (!fit || fit->layout_mismatch) {
         snprintf(g_stamp_why, sizeof g_stamp_why,
-                 "cannot use the shader tables in %s: %s. Rebuild them with relift shaders for this run's %s",
-                 dir, fit ? fit->missing : "not enough memory to check the descriptor layout", path);
+                 "cannot use the shader tables in %s: %s. Rebuild them with relift shaders for this run's device.json",
+                 dir, fit ? fit->missing : "not enough memory to check the descriptor layout");
         rl_log(RL_LOG_ERROR, "nvn", "%s", g_stamp_why);
         ok = false;
     } else if (fit->missing_count) {
         snprintf(g_stamp_why, sizeof g_stamp_why,
                  "the shader tables in %s (%s) were made for %s, which offers what this device, %s, lacks: %s. The "
-                 "driver refuses or crashes on programs that use it. Make the tables for this run's %s (relift "
+                 "driver refuses or crashes on programs that use it. Make the tables for this run's device.json (relift "
                  "shaders, or the on-device translation), or run on the driver the tables were made for; "
                  "RELIFT_NVN_TABLE_DEVICE=allow runs them anyway, for a deliberate test",
-                 dir, record, fit->table_device, fit->this_device, fit->missing, mine_path);
+                 dir, record, fit->table_device, fit->this_device, fit->missing);
         const char *allow = getenv("RELIFT_NVN_TABLE_DEVICE");
         if (allow && !strcmp(allow, "allow"))
             rl_log(RL_LOG_WARN, "nvn", "%s (allowed by RELIFT_NVN_TABLE_DEVICE=allow)", g_stamp_why);
@@ -372,7 +421,6 @@ static bool device_check_locked(const char *dir)
     }
     free(fit);
     free(theirs);
-    free(mine);
     return ok;
 }
 
@@ -477,19 +525,19 @@ static int compare_frame(const void *a, const void *b)
 
 /** @brief The sorted directory remains searchable. Walk its payloads in disk order, which puts the
  * project's likely programs first. Older tables already store their frames in key order. */
-static void warm_order(table *t, uint32_t n)
+static bool warm_order(table *t, uint32_t n)
 {
     uint32_t i = 1;
     while (i < n && t->at[i - 1] <= t->at[i])
         i++;
     if (i >= n)
-        return;
+        return true;
     warm_frame *frames = calloc(n, sizeof *frames);
     uint32_t *order = calloc(n, 2 * sizeof *order);
     if (!frames || !order) {
         free(frames);
         free(order);
-        return;
+        return false;
     }
     for (i = 0; i < n; i++)
         frames[i] = (warm_frame){ t->at[i], i };
@@ -501,6 +549,32 @@ static void warm_order(table *t, uint32_t n)
         t->rank[frames[i].index] = i;
     }
     free(frames);
+    return true;
+}
+
+static void warm_scope(table *t, size_t head, uint32_t n)
+{
+    if (!t->zstd || t->len - head < 12)
+        return;
+    size_t end = t->len - 12;
+    const uint8_t *tail = t->all + end;
+    bool scoped = !memcmp(tail, "RLWARM01", 8);
+    if (!scoped && memcmp(tail, "RLPREF01", 8))
+        return;
+    uint64_t last = head;
+    for (uint32_t i = 0; i < n; i++) {
+        const uint8_t *e = t->head + t->header + (size_t)i * t->entry;
+        uint64_t size = ((uint64_t)le32(e + 40) + 3) & ~UINT64_C(3);
+        if (t->at[i] < head || t->at[i] > end || size > end - t->at[i])
+            return;
+        if (t->at[i] + size > last)
+            last = t->at[i] + size;
+    }
+    uint32_t trained = le32(tail + 8);
+    if (last == end && trained <= n) {
+        t->scoped = scoped;
+        t->trained = trained;
+    }
 }
 
 /** @brief Opens the picked table file with extension ext (magic) once; whole
@@ -513,20 +587,38 @@ static table *open_table(table *t, const char *ext, const char *magic, bool whol
     char path[1100];
     table_path(path, sizeof path, ext);
     FILE *f = fopen(path, "rb");
-    uint8_t h[TABLE_HEAD];
+    uint8_t h[TABLE_HEAD_DICT];
     if (!f)
         return NULL;
     bool read = fread(h, 1, TABLE_HEAD, f) == TABLE_HEAD;
-    bool zstd = read && !strcmp(magic, "RLSPV001") && !memcmp(h, "RLSPV002", 8);
+    bool spv = read && !strcmp(magic, "RLSPV001");
+    bool dict_version = spv && !memcmp(h, "RLSPV003", 8);
+    bool zstd = dict_version || (spv && !memcmp(h, "RLSPV002", 8));
     if (!read || (!zstd && memcmp(h, magic, 8))) {
         rl_log(RL_LOG_ERROR, "nvn", "%s is not a shader table", path);
         fclose(f);
         return NULL;
     }
     uint32_t n = le32(h + 8);
+    uint32_t dictionary_len = 0;
+    t->header = dict_version ? TABLE_HEAD_DICT : TABLE_HEAD;
+    if (dict_version) {
+        if (fread(h + TABLE_HEAD, 1, 4, f) != 4 || (dictionary_len = le32(h + TABLE_HEAD)) > MAX_TABLE_DICT) {
+            rl_log(RL_LOG_ERROR, "nvn", "%s has an invalid shader table dictionary length", path);
+            fclose(f);
+            return NULL;
+        }
+    }
     t->zstd = zstd;
     t->entry = zstd ? TABLE_ENTRY_ZSTD : TABLE_ENTRY;
-    size_t hb = TABLE_HEAD + (size_t)n * t->entry;
+    size_t padded_dict = (dictionary_len + 3u) & ~3u;
+    if (n > (SIZE_MAX - t->header - padded_dict) / t->entry) {
+        fclose(f);
+        return NULL;
+    }
+    size_t directory_end = t->header + (size_t)n * t->entry;
+    size_t hb = directory_end + padded_dict;
+    t->body = hb;
     if (whole) {
         if (!seek(f, 0) || fseek(f, 0, SEEK_END) != 0) {
             fclose(f);
@@ -556,7 +648,7 @@ static table *open_table(table *t, const char *ext, const char *magic, bool whol
         t->at = malloc(((size_t)n + 1) * sizeof *t->at);
         uint64_t at = hb;
         for (uint32_t i = 0; t->at && zstd && i < n; i++)
-            t->at[i] = le64(t->head + TABLE_HEAD + (size_t)i * t->entry + 32);
+            t->at[i] = le64(t->head + t->header + (size_t)i * t->entry + 32);
         for (uint32_t i = 0; t->at && !zstd && i < n; i++) {
             const uint8_t *e = t->head + TABLE_HEAD + (size_t)i * TABLE_ENTRY;
             if (le32(e + 32) != (uint32_t)at) {
@@ -573,6 +665,20 @@ static table *open_table(table *t, const char *ext, const char *magic, bool whol
             t->head = NULL;
             fclose(f);
             return NULL;
+        }
+        if (dictionary_len) {
+            const uint8_t *dictionary = t->head + directory_end;
+            if (ZSTD_getDictID_fromDict(dictionary, dictionary_len))
+                t->dictionary = ZSTD_createDDict(dictionary, dictionary_len);
+            if (!t->dictionary) {
+                free(t->at);
+                free(t->head);
+                t->at = NULL;
+                t->head = NULL;
+                fclose(f);
+                rl_log(RL_LOG_ERROR, "nvn", "%s has an invalid shader table dictionary", path);
+                return NULL;
+            }
         }
         /* Map the immutable table once. File-backed pages are reclaimable; a heap copy would keep even
          * multi-gigabyte tables in anonymous memory. Fault them in before the first draw, not on a shader miss. */
@@ -598,6 +704,8 @@ static table *open_table(table *t, const char *ext, const char *magic, bool whol
 #endif
         fclose(f);
         if (!t->all) {
+            ZSTD_freeDDict(t->dictionary);
+            t->dictionary = NULL;
             free(t->at);
             free(t->head);
             t->at = NULL;
@@ -605,9 +713,12 @@ static table *open_table(table *t, const char *ext, const char *magic, bool whol
             rl_log(RL_LOG_ERROR, "nvn", "cannot map %s", path);
             return NULL;
         }
-        for (size_t pos = 0; pos < t->len; pos += 4096)
-            (void)((volatile const uint8_t *)t->all)[pos];
-        warm_order(t, n);
+        warm_scope(t, hb, n);
+        if (!t->scoped)
+            for (size_t pos = 0; pos < t->len; pos += 4096)
+                (void)((volatile const uint8_t *)t->all)[pos];
+        if (!warm_order(t, n))
+            t->trained = 0;
     }
     t->n = n;
     return t;
@@ -627,7 +738,7 @@ static const uint8_t *table_find(const table *t, const char *key)
     uint32_t lo = 0, hi = t->n;
     while (lo < hi) {
         uint32_t mid = lo + (hi - lo) / 2;
-        const uint8_t *e = t->head + TABLE_HEAD + (size_t)mid * t->entry;
+        const uint8_t *e = t->head + t->header + (size_t)mid * t->entry;
         int c = memcmp(e, k, 32);
         if (!c)
             return e;
@@ -742,22 +853,46 @@ int nvn_shader_added_read(const char *dir)
     snprintf(path, sizeof path, "%s/%s.rlspi", dir, base);
     uint8_t *ifc = read_all(path, &in);
     int listed = 0;
-    bool ok = v && ifc && vn >= TABLE_HEAD && in >= TABLE_HEAD && !memcmp(v, "RLSPV002", 8) &&
+    bool dict_version = v && vn >= TABLE_HEAD_DICT && !memcmp(v, "RLSPV003", 8);
+    size_t header = dict_version ? TABLE_HEAD_DICT : TABLE_HEAD;
+    bool ok = v && ifc && vn >= header && in >= TABLE_HEAD && (dict_version || !memcmp(v, "RLSPV002", 8)) &&
               !memcmp(ifc, "RLSPI006", 8);
     uint32_t nv = ok ? le32(v + 8) : 0, ni = ok ? le32(ifc + 8) : 0;
-    ok = ok && TABLE_HEAD + (size_t)nv * TABLE_ENTRY_ZSTD <= vn && TABLE_HEAD + (size_t)ni * TABLE_ENTRY <= in;
+    ok = ok && nv <= (vn - header) / TABLE_ENTRY_ZSTD && ni <= (in - TABLE_HEAD) / TABLE_ENTRY;
+    size_t directory_end = ok ? header + (size_t)nv * TABLE_ENTRY_ZSTD : 0;
     size_t recs = TABLE_HEAD + (size_t)ni * TABLE_ENTRY;
+    size_t body = directory_end;
+    ZSTD_DDict *dict = NULL;
+    ZSTD_DCtx *ctx = NULL;
+    if (ok && dict_version) {
+        uint32_t bytes = le32(v + TABLE_HEAD);
+        size_t pad = ((size_t)bytes + 3) & ~(size_t)3;
+        ok = bytes <= MAX_TABLE_DICT && pad <= vn - body;
+        if (ok && bytes) {
+            if (ZSTD_getDictID_fromDict(v + directory_end, bytes))
+                dict = ZSTD_createDDict(v + directory_end, bytes);
+            ctx = dict ? ZSTD_createDCtx() : NULL;
+            ok = ctx != NULL;
+        }
+        if (ok)
+            body += pad;
+    }
     for (uint32_t i = 0; ok && i < nv; i++) {
-        const uint8_t *e = v + TABLE_HEAD + (size_t)i * TABLE_ENTRY_ZSTD;
+        const uint8_t *e = v + header + (size_t)i * TABLE_ENTRY_ZSTD;
         uint64_t at = le64(e + 32);
         uint32_t stored = le32(e + 40), words = le32(e + 44);
+        uint64_t bytes = 4ull * words;
         added *a = calloc(1, sizeof *a);
         if (!a)
             break;
         hex_of(e, a->key);
-        a->words = malloc((size_t)words * 4 + 4);
-        size_t got = a->words && at + stored <= vn ? ZSTD_decompress(a->words, (size_t)words * 4, v + at, stored) : 0;
-        if (!a->words || ZSTD_isError(got) || got != (size_t)words * 4) {
+        bool fits = bytes <= SIZE_MAX - 4 && at >= body && at <= vn && stored <= vn - at;
+        a->words = fits ? malloc((size_t)bytes + 4) : NULL;
+        size_t got = 0;
+        if (a->words)
+            got = dict ? ZSTD_decompress_usingDDict(ctx, a->words, (size_t)bytes, v + at, stored, dict)
+                       : ZSTD_decompress(a->words, (size_t)bytes, v + at, stored);
+        if (!a->words || ZSTD_isError(got) || got != bytes) {
             rl_log(RL_LOG_ERROR, "nvn", "%s/table.rlspv: translation %s does not read", dir, a->key);
             free(a->words);
             free(a);
@@ -782,6 +917,8 @@ int nvn_shader_added_read(const char *dir)
         }
         listed += added_put(a);
     }
+    ZSTD_freeDCtx(ctx);
+    ZSTD_freeDDict(dict);
     free(v);
     free(ifc);
     snprintf(path, sizeof path, "%s/%s", dir, native ? "failed-native.txt" : "failed.txt");
@@ -915,13 +1052,16 @@ void nvn_shader_tables_reopen(void)
     pthread_mutex_unlock(&g_lock);
 }
 
-static const uint8_t *spirv_entry(const char *key)
+static const uint8_t *spirv_entry(const char *key, table *snapshot)
 {
     nvn_xlate_wait();
     pthread_mutex_lock(&g_lock);
     table *t = open_table(&g_spv, "rlspv", "RLSPV001", false);
+    const uint8_t *entry = t ? table_find(t, key) : NULL;
+    if (entry && snapshot)
+        *snapshot = *t;
     pthread_mutex_unlock(&g_lock);
-    return t ? table_find(t, key) : NULL;
+    return entry;
 }
 
 static bool has_sph(const uint8_t *b)
@@ -982,9 +1122,20 @@ static void make_dir(const char *p)
 void nvn_mkdirs(const char *dir)
 {
     char p[1024];
-    snprintf(p, sizeof p, "%s", dir);
+    int n = snprintf(p, sizeof p, "%s", dir);
+    if (n <= 0 || n >= (int)sizeof p)
+        return;
+#if defined(_WIN32)
+    for (char *s = p; *s; s++)
+        if (*s == '\\')
+            *s = '/';
+#endif
     for (char *s = p + 1; *s; s++)
         if (*s == '/') {
+#if defined(_WIN32)
+            if ((s == p + 2 && p[1] == ':') || (s == p + 1 && p[0] == '/'))
+                continue;
+#endif
             *s = 0;
             make_dir(p);
             *s = '/';
@@ -1109,7 +1260,9 @@ static const uint8_t *key_bytes(const uint8_t *mem, uint64_t code, uint64_t star
     uint64_t bank;
     if (nvn_generation() != 1 || !v1_has_brx(mem, start, len) || !(bank = bank_of_code(code)))
         return mem + start;
-    if (!nvn_worker_read(bank, BANK_WINDOW))
+    if (bank >= start && bank - start >= len && bank - start <= MAX_PROGRAM_BYTES)
+        len += (bank - start - len) / 32 * 32;
+    if (!nvn_worker_read(start, len) || !nvn_worker_read(bank, BANK_WINDOW))
         return NULL;
     uint8_t *b = malloc((size_t)len + BANK_WINDOW + 12);
     if (!b)
@@ -1191,9 +1344,16 @@ bool nvn_stage_memo_on(void)
 
 bool nvn_shader_key(const uint8_t *mem, uint64_t code, char key[65], uint64_t *len)
 {
+    return nvn_shader_key_stage(mem, code, key, len, NULL);
+}
+
+bool nvn_shader_key_stage(const uint8_t *mem, uint64_t code, char key[65], uint64_t *len, int *stage)
+{
     if (!shader_readable(code))
         return false;
     uint64_t start;
+    if (stage && nvn_generation() != 1)
+        *stage = nvn_shader_stage(mem, code);
     if (nvn_stage_memo_on() && code && nvn_generation() != 1) {
         pthread_mutex_lock(&g_keys.mu);
         key_entry *e = key_find(code);
@@ -1207,6 +1367,10 @@ bool nvn_shader_key(const uint8_t *mem, uint64_t code, char key[65], uint64_t *l
     }
     if (!program_span(mem, code, &start, len))
         return false;
+    if (stage && nvn_generation() == 1) {
+        *stage = 5;
+        nvn_v1_sph(mem + start, stage);
+    }
     uint8_t *owned;
     size_t n;
     const uint8_t *bytes = key_bytes(mem, code, start, *len, &n, &owned);
@@ -1249,7 +1413,17 @@ bool nvn_shader_key(const uint8_t *mem, uint64_t code, char key[65], uint64_t *l
     return true;
 }
 
-bool nvn_shader_note(const uint8_t *mem, uint64_t code, char key[65])
+void nvn_shader_variant(char key[65], const char signature[65])
+{
+    if (!signature || !*signature)
+        return;
+    char pair[128];
+    memcpy(pair, key, 64);
+    memcpy(pair + 64, signature, 64);
+    rl_data_sha256(pair, sizeof pair, key);
+}
+
+static bool note_code(const uint8_t *mem, uint64_t code, char key[65], char raw[65], const char signature[65])
 {
     if (!shader_readable(code))
         return false;
@@ -1261,19 +1435,21 @@ bool nvn_shader_note(const uint8_t *mem, uint64_t code, char key[65])
     const uint8_t *bytes = key_bytes(mem, code, start, len, &n, &owned);
     if (!bytes)
         return false;
-    rl_data_sha256(bytes, n, key);
-    bool in_table = spirv_entry(key) != NULL;
+    rl_data_sha256(bytes, n, raw);
+    memcpy(key, raw, 65);
+    nvn_shader_variant(key, signature);
+    bool in_table = spirv_entry(key, NULL) != NULL;
     if (!in_table && !nvn_shader_added_has(key))
         nvn_shader_pending_note(key, bytes, n);
     const char *record = getenv("RELIFT_NVN_RECORD");
-    if (!record || !*record || in_table) {
+    const char *dir = nvn_shader_dir();
+    if (!record || !*record || in_table || !dir) {
         free(owned);
         return true;
     }
-    const char *dir = nvn_shader_dir();
     char sub[1024], bin[1100];
     snprintf(sub, sizeof sub, "%s/programs", dir);
-    snprintf(bin, sizeof bin, "%s/%s.bin", sub, key);
+    snprintf(bin, sizeof bin, "%s/%s.bin", sub, raw);
     pthread_mutex_lock(&g_lock);
     if (!exists(bin)) {
         nvn_mkdirs(sub);
@@ -1294,11 +1470,11 @@ bool nvn_shader_note(const uint8_t *mem, uint64_t code, char key[65])
 /** @brief Bytes of a GLSLC control section a record keeps: its header (the NVN1 constant words end at 0x708). */
 #define RECORD_CONTROL_BYTES 0x800u
 
-static void copy_control(const uint8_t *mem, const char key[65], uint64_t control);
+static void copy_control(const uint8_t *mem, const char key[65], const char raw[65], uint64_t control);
 
-void nvn_shader_note_control(const uint8_t *mem, const char key[65], uint64_t control)
+static void note_control(const uint8_t *mem, const char key[65], const char raw[65], uint64_t control)
 {
-    copy_control(mem, key, control);
+    copy_control(mem, key, raw, control);
 #ifdef RL_NVN_XLATE
     pthread_mutex_lock(&g_pending.mu);
     bool missing = pending_find_locked(key) != NULL;
@@ -1308,7 +1484,27 @@ void nvn_shader_note_control(const uint8_t *mem, const char key[65], uint64_t co
 #endif
 }
 
-static void copy_control(const uint8_t *mem, const char key[65], uint64_t control)
+bool nvn_shader_register(const uint8_t *mem, uint64_t code, char key[65], uint64_t control, const char signature[65])
+{
+    char raw[65];
+    if (!note_code(mem, code, key, raw, signature))
+        return false;
+    note_control(mem, key, raw, control);
+    return true;
+}
+
+bool nvn_shader_note(const uint8_t *mem, uint64_t code, char key[65])
+{
+    char raw[65];
+    return note_code(mem, code, key, raw, NULL);
+}
+
+void nvn_shader_note_control(const uint8_t *mem, const char key[65], uint64_t control)
+{
+    note_control(mem, key, key, control);
+}
+
+static void copy_control(const uint8_t *mem, const char key[65], const char raw[65], uint64_t control)
 {
     if (!control)
         return;
@@ -1342,8 +1538,13 @@ static void copy_control(const uint8_t *mem, const char key[65], uint64_t contro
     if (!rec)
         return;
     const char *dir = nvn_shader_dir();
-    char bin[1100];
-    snprintf(bin, sizeof bin, "%s/programs/%.64s.ctl", dir, key);
+    if (!dir)
+        return;
+    char bin[1200];
+    if (nvn_generation() == 1 && strcmp(raw, key))
+        snprintf(bin, sizeof bin, "%s/programs/%.64s.%.64s.ctl", dir, raw, key);
+    else
+        snprintf(bin, sizeof bin, "%s/programs/%.64s.ctl", dir, raw);
     pthread_mutex_lock(&g_lock);
     if (!exists(bin)) {
         FILE *f = fopen(bin, "wb");
@@ -1387,7 +1588,8 @@ static uint32_t *spv_override(const char *key, size_t *words)
 
 uint32_t *nvn_shader_spirv(const char *key, size_t *words)
 {
-    const uint8_t *e = spirv_entry(key);
+    table t;
+    const uint8_t *e = spirv_entry(key, &t);
     *words = 0;
     uint32_t *ov = spv_override(key, words);
     if (ov)
@@ -1406,16 +1608,29 @@ uint32_t *nvn_shader_spirv(const char *key, size_t *words)
         }
         return w;
     }
-    uint64_t at = g_spv.at[(size_t)(e - g_spv.head - TABLE_HEAD) / g_spv.entry];
-    uint32_t n = g_spv.zstd ? le32(e + 44) : le32(e + 36);
-    uint32_t stored = g_spv.zstd ? le32(e + 40) : 4 * n;
-    uint32_t *w = malloc((size_t)n * 4);
-    bool ok = w && at <= g_spv.len && stored <= g_spv.len - at;
-    if (ok && g_spv.zstd) {
-        size_t got = ZSTD_decompress(w, (size_t)n * 4, g_spv.all + at, stored);
-        ok = !ZSTD_isError(got) && got == (size_t)n * 4;
+    uint64_t at = t.at[(size_t)(e - t.head - t.header) / t.entry];
+    uint32_t n = t.zstd ? le32(e + 44) : le32(e + 36);
+    uint64_t bytes = 4ull * n;
+    uint64_t stored = t.zstd ? le32(e + 40) : bytes;
+    bool in_bounds = bytes <= SIZE_MAX && at >= t.body && at <= t.len && stored <= t.len - at;
+    uint32_t *w = in_bounds ? malloc((size_t)bytes) : NULL;
+    bool ok = w != NULL;
+    if (ok && t.zstd) {
+        size_t got = 0;
+        if (t.dictionary) {
+            ZSTD_DCtx *ctx = ZSTD_createDCtx();
+            if (ctx) {
+                got = ZSTD_decompress_usingDDict(ctx, w, (size_t)bytes, t.all + at, (size_t)stored, t.dictionary);
+                ZSTD_freeDCtx(ctx);
+            } else {
+                ok = false;
+            }
+        } else {
+            got = ZSTD_decompress(w, (size_t)bytes, t.all + at, (size_t)stored);
+        }
+        ok = ok && !ZSTD_isError(got) && got == bytes;
     } else if (ok) {
-        memcpy(w, g_spv.all + at, stored);
+        memcpy(w, t.all + at, (size_t)stored);
     }
     if (!ok) {
         free(w);
@@ -1498,7 +1713,7 @@ uint32_t nvn_shader_iface(const char *key, nvn_iface_rec *out, uint32_t max)
     pthread_mutex_unlock(&g_lock);
     const uint8_t *e = t ? table_find(t, key) : NULL;
     if (!e) {
-        const added *a = spirv_entry(key) ? NULL : added_find(key);
+        const added *a = spirv_entry(key, NULL) ? NULL : added_find(key);
         if (!a || !a->words)
             return 0;
         for (uint32_t i = 0; out && i < a->nrecs && i < max; i++)
@@ -1516,29 +1731,67 @@ uint32_t nvn_shader_iface(const char *key, nvn_iface_rec *out, uint32_t max)
     return count;
 }
 
-bool nvn_shader_find_kernel(uint32_t name_hash, char key[65])
+bool nvn_shader_find_kernel(const char *name, char key[65])
 {
-    pthread_mutex_lock(&g_lock);
-    table *t = open_table(&g_iface, "rlspi", "RLSPI006", true);
-    pthread_mutex_unlock(&g_lock);
-    if (!t)
+    if (!name || !*name)
         return false;
+    size_t len = strlen(name);
+    if (len > UINT32_MAX)
+        return false;
+    pthread_mutex_lock(&g_lock);
+    const table *opened = open_table(&g_iface, "rlspi", "RLSPI006", true);
+    const table snapshot = opened ? *opened : (table){0};
+    pthread_mutex_unlock(&g_lock);
+    if (!snapshot.all)
+        return false;
+    const table *t = &snapshot;
+    const uint8_t *found = NULL;
+    uint32_t name_hash = nvn_kernel_name_hash(name);
     size_t recs = TABLE_HEAD + (size_t)t->n * TABLE_ENTRY, room = (t->len - recs) / 16;
     for (uint32_t i = 0; i < t->n; i++) {
         const uint8_t *e = t->all + TABLE_HEAD + (size_t)i * TABLE_ENTRY;
         uint32_t first = le32(e + 32), count = le32(e + 36);
         if (first > room || count > room - first)
-            continue;
+            return false;
         for (uint32_t j = 0; j < count; j++) {
             const uint8_t *r = t->all + recs + 16 * ((size_t)first + j);
-            if (le32(r) == NVN_IFACE_KERNEL_NAME && le32(r + 4) == name_hash) {
-                for (int b = 0; b < 32; b++)
-                    snprintf(key + 2 * b, 3, "%02x", e[b]);
-                return true;
+            if (le32(r) != NVN_IFACE_KERNEL_NAME || le32(r + 4) != name_hash)
+                continue;
+            if (le32(r + 12) != 1)
+                continue;
+            if (le32(r + 8) != len)
+                continue;
+            size_t chunks = len / 12 + (len % 12 != 0);
+            if (chunks > count - j - 1)
+                return false;
+            bool match = true;
+            for (size_t n = 0; n < chunks; n++) {
+                const uint8_t *part = r + 16 * (n + 1);
+                if (le32(part) != NVN_IFACE_KERNEL_BYTES)
+                    return false;
+                size_t left = len - n * 12;
+                if (memcmp(part + 4, name + n * 12, left < 12 ? left : 12))
+                    match = false;
+            }
+            if (match) {
+                if (found && memcmp(found, e, 32))
+                    return false;
+                found = e;
             }
         }
     }
-    return false;
+    if (found)
+        hex_of(found, key);
+    return found != NULL;
+}
+
+bool nvn_shader_resolve_kernel(const char *name, char key[65], char *why, size_t why_n)
+{
+    if (!nvn_shader_stamp_check(why, why_n))
+        return false;
+    if (nvn_shader_find_kernel(name, key))
+        return true;
+    return nvn_xlate_missing_kernel(name, key, why, why_n);
 }
 
 bool nvn_shader_image_arrays(uint64_t *used)
@@ -1583,12 +1836,31 @@ uint32_t nvn_shader_count(void)
     return t ? t->n : 0;
 }
 
+uint32_t nvn_shader_prefix(void)
+{
+    pthread_mutex_lock(&g_lock);
+    uint32_t prefix = g_spv.scoped ? 0 : g_spv.trained;
+    pthread_mutex_unlock(&g_lock);
+    return prefix;
+}
+
+bool nvn_shader_trained_count(uint32_t *count)
+{
+    nvn_xlate_wait();
+    pthread_mutex_lock(&g_lock);
+    table *t = open_table(&g_spv, "rlspv", "RLSPV001", false);
+    bool scoped = t && t->scoped;
+    *count = scoped ? t->trained : 0;
+    pthread_mutex_unlock(&g_lock);
+    return scoped;
+}
+
 bool nvn_shader_index(const char *key, uint32_t *index)
 {
     pthread_mutex_lock(&g_lock);
     const uint8_t *e = g_spv.head ? table_find(&g_spv, key) : NULL;
     if (e) {
-        uint32_t i = (uint32_t)((size_t)(e - (g_spv.head + TABLE_HEAD)) / g_spv.entry);
+        uint32_t i = (uint32_t)((size_t)(e - (g_spv.head + g_spv.header)) / g_spv.entry);
         *index = g_spv.rank ? g_spv.rank[i] : i;
     }
     pthread_mutex_unlock(&g_lock);
@@ -1606,7 +1878,7 @@ bool nvn_shader_key_at(uint32_t i, char key[65])
     static const char hex[] = "0123456789abcdef";
     if (t->order)
         i = t->order[i];
-    const uint8_t *e = t->head + TABLE_HEAD + (size_t)i * t->entry;
+    const uint8_t *e = t->head + t->header + (size_t)i * t->entry;
     for (int j = 0; j < 32; j++) {
         key[2 * j] = hex[e[j] >> 4];
         key[2 * j + 1] = hex[e[j] & 15];
@@ -1623,7 +1895,7 @@ bool nvn_shader_table_hash(char hex[65])
     pthread_mutex_unlock(&g_lock);
     if (!t)
         return false;
-    size_t hb = TABLE_HEAD + (size_t)t->n * t->entry;
+    size_t hb = t->body;
     char stamp[64] = "";
     read_stamp(stamp, sizeof stamp);
     uint8_t *buf = malloc(hb + sizeof stamp);

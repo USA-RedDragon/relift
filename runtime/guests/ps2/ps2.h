@@ -58,6 +58,7 @@ RL_RUNTIME_API bool rl_ee_load_elf(rl_ee *m, const uint8_t *bytes, size_t len, u
  * program's Exit ends the process through rl_process_exit with its code.
  */
 RL_RUNTIME_API int rl_ee_run(rl_ee *m, uint32_t entry);
+RL_RUNTIME_API int rl_ee_run_unit(rl_ee *m, uint32_t entry, const rl_unit *unit);
 
 /** @brief The machine of the running guest thread (for the kernel). */
 RL_RUNTIME_API rl_ee *rl_ee_current(void);

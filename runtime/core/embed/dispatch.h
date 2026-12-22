@@ -18,9 +18,16 @@ int embed_access(rl_ctx *c, uint64_t a, size_t size, int write, size_t align)
             return 1;
 #endif
         if (contains(t->stack, t->stack + STACK, a, size) || contains(t->scratch, t->scratch + t->length, a, size) ||
-            contains(t->tp, t->tp + t->tls_size, a, size) ||
-            contains(t->image->heap_lo, t->image->heap_top, a, size))
+            contains(t->tp, t->tp + t->tls_size, a, size))
             return 1;
+        embed_image *im = t->image;
+        if (contains(im->heap_lo, im->heap_top, a, size)) {
+#ifdef EMBED_WIN64
+            if (a < im->mapped_hi && a + size > im->mapped_lo)
+                im->touch_heap(im->vk, im->mem, a, size);
+#endif
+            return 1;
+        }
         for (size_t i = 0; i < t->image->count; ++i) {
             const embed_segment *s = &t->image->regions[i];
             if ((!write || s->writable) && contains(s->lo, s->hi, a, size))

@@ -1,0 +1,24 @@
+[package]
+name = "relift-http"
+description = "Native HTTP client for relift downloads"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "0"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rustls.workspace = true
+ureq.workspace = true
+
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "android")))'.dependencies]
+rustls-native-certs.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

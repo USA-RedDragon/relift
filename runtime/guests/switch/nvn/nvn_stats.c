@@ -19,6 +19,18 @@
 
 static const char *const kind_names[] = { "impl", "zero", "recorded", "missing", "driver" };
 
+static const char *const note_names[NVN_NOTE_COUNT] = {
+    [NVN_NOTE_BUILDER_PROGRAMS] = "program.builder.programs",
+    [NVN_NOTE_BUILDER_LINKAGE] = "program.builder.linkage",
+    [NVN_NOTE_BUILDER_MODULES] = "program.builder.modules",
+    [NVN_NOTE_SET_EXT_STAGES] = "program.set_shaders_ext.stages",
+    [NVN_NOTE_SET_EXT_EXTRAS] = "program.set_shaders_ext.extras",
+    [NVN_NOTE_VERTEX_IN_VERTEX] = "geometry.vertex_in_vertex",
+    [NVN_NOTE_VERTEX_IN_MESH] = "geometry.vertex_in_mesh",
+    [NVN_NOTE_MESH_IN_VERTEX] = "geometry.mesh_in_vertex",
+    [NVN_NOTE_MESH_IN_MESH] = "geometry.mesh_in_mesh",
+};
+
 static struct {
     int on;
     char *path;
@@ -29,6 +41,7 @@ static struct {
     uint8_t kind[RL_NVN_SLOTS];
     const char *slot_name[RL_NVN_SLOTS];
     uint64_t ops[OPS][NVN_STATS_EVENTS];
+    uint64_t notes[NVN_NOTE_COUNT];
     uint32_t ndriver;
     char *driver[MAX_DRIVER];
     uint64_t driver_lookups[MAX_DRIVER];
@@ -80,6 +93,7 @@ void nvn_stats_reset(const char *path, bool on)
     memset(st.kind, 0, sizeof st.kind);
     memset(st.slot_name, 0, sizeof st.slot_name);
     memset(st.ops, 0, sizeof st.ops);
+    memset(st.notes, 0, sizeof st.notes);
     memset(st.driver_lookups, 0, sizeof st.driver_lookups);
     st.nrestart = 0;
     st.restart_other = 0;
@@ -145,9 +159,17 @@ uint64_t nvn_stats_restart_count(uint32_t index)
 void nvn_stats_prepare(nvn_effect *e)
 {
     uint32_t op = e->stat.op, ev = e->stat.event;
-    uint64_t *counter = e->kind == NVN_STAT_CALL ? (op < RL_NVN_SLOTS ? &st.calls[op] : NULL) :
-        (op < OPS && ev < NVN_STATS_EVENTS && nvn_stats_on() ? &st.ops[op][ev] : NULL);
-    *e = (nvn_effect){ .kind = NVN_COUNT, .count = { counter, 1 } };
+    uint64_t delta = 1;
+    uint64_t *counter = NULL;
+    if (e->kind == NVN_STAT_CALL)
+        counter = op < RL_NVN_SLOTS ? &st.calls[op] : NULL;
+    else if (e->kind == NVN_STAT_NOTE) {
+        if (op < NVN_NOTE_COUNT && ev && nvn_stats_on())
+            counter = &st.notes[op];
+        delta = ev;
+    } else if (op < OPS && ev < NVN_STATS_EVENTS && nvn_stats_on())
+        counter = &st.ops[op][ev];
+    *e = (nvn_effect){ .kind = NVN_COUNT, .count = { counter, delta } };
 }
 
 void nvn_stats_call(uint32_t slot)
@@ -193,6 +215,16 @@ uint64_t nvn_stats_calls(uint32_t slot)
     return slot < RL_NVN_SLOTS ? __atomic_load_n(&st.calls[slot], __ATOMIC_RELAXED) : 0;
 }
 
+void nvn_stats_note(nvn_stat_note note, uint32_t delta)
+{
+    if ((unsigned)note >= NVN_NOTE_COUNT || !delta)
+        return;
+    if (nvn_spec_guard((nvn_effect){ .kind = NVN_STAT_NOTE, .stat = { note, delta } }))
+        return;
+    if (nvn_stats_on())
+        __atomic_fetch_add(&st.notes[note], delta, __ATOMIC_RELAXED);
+}
+
 void nvn_stats_print(FILE *f)
 {
     fprintf(f, "# relift NVN stats for %s\n", nvn_version_name());
@@ -214,6 +246,11 @@ void nvn_stats_print(FILE *f)
     if (st.restart_other)
         fprintf(f, "restart\tother\t%llu\n", (unsigned long long)st.restart_other);
     pthread_mutex_unlock(&st.lock);
+    for (unsigned i = 0; i < NVN_NOTE_COUNT; i++) {
+        uint64_t count = __atomic_load_n(&st.notes[i], __ATOMIC_RELAXED);
+        if (count)
+            fprintf(f, "note\t%s\t%llu\n", note_names[i], (unsigned long long)count);
+    }
     for (uint32_t op = 0; op < OPS; op++) {
         uint64_t n[NVN_STATS_EVENTS], any = 0;
         for (uint32_t e = 0; e < NVN_STATS_EVENTS; e++)
@@ -246,6 +283,7 @@ uint64_t nvn_spec_stats(void)
     SNAP(st.on);
     SNAP(st.calls);
     SNAP(st.ops);
+    SNAP(st.notes);
     SNAP(st.lookups);
     SNAP(st.kind);
     SNAP(st.driver_lookups);

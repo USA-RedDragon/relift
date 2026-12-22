@@ -33,6 +33,7 @@ pub struct ModulePlan {
     pub swaps: Vec<Swap>,
     /// Each mod's hooks in the module.
     pub hooks: Vec<Vec<PlannedHook>>,
+    pub(crate) cold: Cold,
 }
 
 /// A hook of a bundled mod's source, placed in one module.
@@ -510,22 +511,7 @@ pub fn merge(
     }
     out.mods = mods.into_iter().collect();
     for (&pc, ws) in &words {
-        let mut keys = Vec::new();
-        for (n, (word, i)) in ws.iter().enumerate() {
-            let key = if n == 0 {
-                pc
-            } else {
-                relift_emit::alt_key(pc, n as u64)
-            };
-            out.insts.insert(key, (i.clone(), raw(word)));
-            keys.push((word.clone(), key));
-        }
-        if let Some(t) = trees.get(&pc) {
-            let c = choice(t, &keys, &out.mods);
-            if c != relift_emit::Choice::Key(pc) {
-                out.at.insert(pc, c);
-            }
-        }
+        out.add_words(pc, ws, trees.get(&pc));
         if !orig.insts.contains_key(&pc) {
             out.extra.insert(pc);
         }
@@ -535,6 +521,116 @@ pub fn merge(
     out.pads.retain(|p| words.contains_key(p));
     out.base = Some(orig);
     Ok(out)
+}
+
+impl Merged {
+    fn add_words(&mut self, pc: u64, ws: &[(Vec<u8>, Insn)], tree: Option<&Tree>) {
+        let mut keys = Vec::new();
+        for (n, (word, i)) in ws.iter().enumerate() {
+            let key = if n == 0 {
+                pc
+            } else {
+                relift_emit::alt_key(pc, n as u64)
+            };
+            self.insts.insert(key, (i.clone(), raw(word)));
+            keys.push((word.clone(), key));
+        }
+        if let Some(t) = tree {
+            let c = choice(t, &keys, &self.mods);
+            if c != relift_emit::Choice::Key(pc) {
+                self.at.insert(pc, c);
+            }
+        }
+    }
+
+    fn alternatives(&self) -> relift_emit::Alternatives {
+        let (prologue, cond) = prologue(&self.mods);
+        relift_emit::Alternatives {
+            at: self.at.clone(),
+            prologue,
+            cond,
+            extra: self.extra.clone(),
+        }
+    }
+}
+
+fn emit_insn((i, raw): &(Insn, u64)) -> relift_emit::Insn<'_> {
+    match i {
+        Insn::Lifted(block) => relift_emit::Insn::Lifted { block, raw: *raw },
+        Insn::Failed(e) => relift_emit::Insn::Failed(e),
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Cold {
+    pub hooks: BTreeMap<u64, Vec<relift_emit::Hook>>,
+    pub alternatives: BTreeMap<u64, relift_emit::Alternatives>,
+    words: BTreeMap<u64, BTreeMap<u64, (Insn, u64)>>,
+}
+
+impl Cold {
+    pub fn apply<'a>(&'a self, f: &mut relift_emit::Function<'a>) {
+        if let Some(words) = self.words.get(&f.entry) {
+            f.insts
+                .extend(words.iter().map(|(&key, i)| (key, emit_insn(i))));
+        }
+    }
+}
+
+impl ModulePlan {
+    pub(crate) fn cold_copy(
+        &self,
+        fe: &dyn Frontend,
+        module: &Module,
+        analysis: &Analysis,
+        list: &[Bundled],
+    ) -> Result<Cold, BoxError> {
+        let writes = Writes {
+            image: &module.image,
+            base: module.base,
+            per_mod: &self.per_mod,
+            list,
+        };
+        let mut cold = Cold::default();
+        for s in &self.swaps {
+            let mut m = Merged {
+                mods: s.mods.clone(),
+                ..Merged::default()
+            };
+            for (&pc, i) in &analysis.functions[&s.entry].insts {
+                if !s.mods.is_empty()
+                    && let Some(tree) = writes.tree(pc, fe.granule())
+                {
+                    let mut ws = vec![tree.pick(&|_| false).to_vec()];
+                    tree.words(&mut ws);
+                    let words: Vec<_> = ws
+                        .into_iter()
+                        .map(|w| {
+                            let insn = lift(fe, module, pc, &w);
+                            (w, insn)
+                        })
+                        .collect();
+                    m.add_words(pc, &words, Some(&tree));
+                } else {
+                    m.insts.insert(pc, (i.clone(), 0));
+                }
+            }
+            for (key, hooks) in hooks_of(self, list, s, &m)? {
+                let placed = cold.hooks.entry(key).or_default();
+                for hook in hooks {
+                    if !placed.contains(&hook) {
+                        placed.push(hook);
+                    }
+                }
+            }
+            if !m.at.is_empty() {
+                cold.alternatives.insert(s.entry, m.alternatives());
+                cold.words
+                    .insert(s.entry, m.insts.split_off(&relift_emit::ALT_KEY));
+            }
+        }
+        Ok(cold)
+    }
 }
 
 fn choice(t: &Tree, keys: &[(Vec<u8>, u64)], mods: &[usize]) -> relift_emit::Choice {
@@ -580,9 +676,9 @@ fn prologue(mods: &[usize]) -> (String, Vec<String>) {
 /// The hooks of the mods in `mods` in the function `m` at `entry`, by
 /// instruction key.
 fn hooks_of(
-    v: &Variants<'_>,
-    mods: &[usize],
-    entry: u64,
+    plan: &ModulePlan,
+    list: &[Bundled],
+    swap: &Swap,
     m: &Merged,
 ) -> Result<BTreeMap<u64, Vec<relift_emit::Hook>>, BoxError> {
     let mut out: BTreeMap<u64, Vec<relift_emit::Hook>> = BTreeMap::new();
@@ -593,14 +689,17 @@ fn hooks_of(
             .filter(|&k| relift_emit::key_pc(k) == pc)
             .collect()
     };
-    for &k in mods {
-        for h in v.plan.hooks.get(k).into_iter().flatten() {
+    let entry = swap.entry;
+    let mut mods: Vec<_> = swap.mods.iter().chain(&swap.hooked).copied().collect();
+    mods.sort_unstable();
+    for k in mods {
+        for h in plan.hooks.get(k).into_iter().flatten() {
             let (keys, may_return): (Vec<u64>, bool) = match h.kind {
                 Kind::At if m.insts.contains_key(&h.addr) => (keys_at(h.addr), false),
                 Kind::At if h.fns.contains(&entry) => {
                     return Err(format!(
                         "mods.bundled {}: {}: with the mods' patches, {:#x} is no longer an instruction of the function at {entry:#x}",
-                        v.list[k].name, h.at, h.addr
+                        list[k].name, h.at, h.addr
                     )
                     .into());
                 }
@@ -671,17 +770,8 @@ pub fn emit(v: &Variants<'_>, dir: &Path) -> Result<(Vec<PathBuf>, Vec<SwapC>), 
     };
     for s in &v.plan.swaps {
         let m = merge(v.fe, v.module, v.known, &w, s.entry)?;
-        let insts: BTreeMap<u64, relift_emit::Insn<'_>> = m
-            .insts
-            .iter()
-            .map(|(&k, (i, r))| {
-                let e = match i {
-                    Insn::Lifted(b) => relift_emit::Insn::Lifted { block: b, raw: *r },
-                    Insn::Failed(e) => relift_emit::Insn::Failed(e),
-                };
-                (k, e)
-            })
-            .collect();
+        let insts: BTreeMap<u64, relift_emit::Insn<'_>> =
+            m.insts.iter().map(|(&k, i)| (k, emit_insn(i))).collect();
         let last = m
             .insts
             .iter()
@@ -704,9 +794,7 @@ pub fn emit(v: &Variants<'_>, dir: &Path) -> Result<(Vec<PathBuf>, Vec<SwapC>), 
             guesses: BTreeMap::new(),
             entries: BTreeMap::new(),
         }];
-        let mut chained: Vec<usize> = s.mods.iter().chain(&s.hooked).copied().collect();
-        chained.sort_unstable();
-        let hooks = hooks_of(v, &chained, s.entry, &m)?;
+        let hooks = hooks_of(v.plan, v.list, s, &m)?;
         let mut ovs: Vec<relift_emit::Override> = Vec::new();
         for t in targets(&m) {
             if let Some(o) = v.overrides.iter().find(|o| o.entry == t) {
@@ -724,18 +812,9 @@ pub fn emit(v: &Variants<'_>, dir: &Path) -> Result<(Vec<PathBuf>, Vec<SwapC>), 
                 });
             }
         }
-        let (pro, cond) = prologue(&m.mods);
         let mut alternatives = BTreeMap::new();
         if !m.at.is_empty() {
-            alternatives.insert(
-                s.entry,
-                relift_emit::Alternatives {
-                    at: m.at.clone(),
-                    prologue: pro,
-                    cond,
-                    extra: m.extra.clone(),
-                },
-            );
+            alternatives.insert(s.entry, m.alternatives());
         }
         let d = dir.join(format!("{:x}", s.entry));
         let mut write = |emitted: relift_emit::Output, d: &Path| -> Result<(), BoxError> {
@@ -829,13 +908,15 @@ mod tests {
             label: name.into(),
             description: String::new(),
             default: false,
+            requires: Vec::new(),
             exclusive: exclusive.iter().map(|s| s.to_string()).collect(),
             after: Vec::new(),
             patches: Vec::new(),
             source: None,
+            helpers: Vec::new(),
             hash: String::new(),
             live: false,
-            extra_memory_mib: 0,
+            extra_memory_mib: relift_switch::program::ModMemory::Fixed(0),
             hidden: false,
         }
     }

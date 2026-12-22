@@ -17,6 +17,7 @@ static void on_signal(int sig)
 int main(void)
 {
     /* Force the eventfd write in land_copy -> rendezvous to return EBADF. */
+    rl_report_prepare();
     renderer.request = eventfd(0, EFD_CLOEXEC);
     if (renderer.request < 0 || close(renderer.request) || !rl_at_runtime_finish(sink))
         return 2;

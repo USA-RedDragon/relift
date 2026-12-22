@@ -16,6 +16,7 @@
 #include "hos.h"
 #include "services.h"
 
+#include <relift/post.h>
 #include <relift/settings.h>
 
 #include <stdio.h>
@@ -80,9 +81,18 @@ size_t rl_switch_render_sizes(rl_render_size *out, size_t max)
 
 uint32_t rl_am_display_cap(void)
 {
+    if (rl_post_ssaa_scale())
+        return 0;
     size_t n;
     const size_entry *l = current_list(&n);
-    uint32_t want = rl_render_resolution_lines();
+    int64_t want = rl_setting_int("video.render_resolution");
+    if (want == RL_RENDER_MATCH_WINDOW) {
+        uint32_t picture = rl_render_window_lines();
+        for (size_t i = n; picture && i > 1; i--)
+            if (l[i - 1].lines >= picture)
+                return l[i - 1].lines;
+        return 0;
+    }
     if (!n || !want || want >= l[0].lines)
         return 0;
     for (size_t i = 1; i < n; i++)

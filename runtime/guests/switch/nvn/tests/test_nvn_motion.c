@@ -6,7 +6,99 @@
 #include "nvn_vk.h"
 #include "runner.h"
 
+#include <relift/settings.h>
+#include <stdlib.h>
 #include <string.h>
+
+TEST(nvn_motion_keeps_scene_across_color_targets_until_depth_changes)
+{
+    CHECK_EQ(setenv("RELIFT_NVN_LEAN", "0", 1), 0);
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("video.frame_generation", "off"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("picture.upscaler", "fsr2"), RL_SETTING_OK);
+    vimg color = { .d = { .width = 64, .height = 64 } }, smaller = { .d = { .width = 32, .height = 32 } };
+    vimg depth = { .aspect = VK_IMAGE_ASPECT_DEPTH_BIT }, other = { .aspect = VK_IMAGE_ASPECT_DEPTH_BIT };
+    nvn_gfx gs = { .ncolor = 1, .color = { { .v = &color } }, .depth = { .v = &depth } };
+    replay r = { .st = &gs };
+    uint32_t count = 3;
+    bool bytecount = false;
+    CHECK_EQ(nvn_motion_draw(&r, true, VK_COMPARE_OP_LESS, false, &bytecount, &count), RL_OK);
+    gs.color[0].v = &smaller;
+    CHECK_EQ(nvn_motion_draw(&r, true, VK_COMPARE_OP_LESS, false, &bytecount, &count), RL_OK);
+    CHECK_EQ(rl_settings_set("picture.upscaler", "bilinear"), RL_SETTING_OK);
+    CHECK(nvn_motion_active());
+    CHECK_EQ(rl_settings_set("picture.upscaler", "fsr2"), RL_SETTING_OK);
+    gs.depth.v = &other;
+    CHECK_EQ(nvn_motion_draw(&r, true, VK_COMPARE_OP_LESS, false, &bytecount, &count), RL_OK);
+    CHECK_EQ(rl_settings_set("picture.upscaler", "bilinear"), RL_SETTING_OK);
+    CHECK(!nvn_motion_active());
+}
+
+TEST(nvn_motion_camera_limits_tracking_to_complete_aligned_rows)
+{
+    CHECK_EQ(nvn_motion_live_rows(64, false, 1, 2, 16), UINT64_MAX);
+    CHECK_EQ(nvn_motion_live_rows(64, true, 1, 2, 16), 0u);
+    CHECK_EQ(nvn_motion_live_rows(64, true, 2, 2, 16), 0x1eu);
+    CHECK_EQ(nvn_motion_live_rows(4, true, 2, 2, 16), 0u);
+    CHECK_EQ(nvn_motion_live_rows(64, true, 2, 2, 17), 0u);
+    CHECK_EQ(nvn_motion_live_rows(64, true, 2, 2, 960), UINT64_C(0xf) << 60);
+}
+
+TEST(nvn_motion_camera_samples_one_in_eight_after_first_sixteen)
+{
+    unsigned compared = 0;
+    for (uint32_t i = 0; i < 40; ++i) {
+        compared += nvn_camera_compare_draw(false, i);
+        CHECK(nvn_camera_compare_draw(true, i));
+    }
+    CHECK_EQ(compared, 19u);
+    CHECK(nvn_camera_compare_draw(false, 16));
+    CHECK(!nvn_camera_compare_draw(false, 17));
+    CHECK(nvn_camera_compare_draw(false, 24));
+}
+
+TEST(nvn_motion_camera_counts_three_of_last_eight_informative_checks)
+{
+    nvn_camera_votes window = { 0 };
+    nvn_camera_key a = { .bank = 2, .off = 32 }, b = { .bank = 2, .off = 48 };
+    CHECK(!nvn_camera_vote(&window, a, true, 0.9, 0.5));
+    CHECK(!nvn_camera_vote(&window, b, true, 0.9, 0.5));
+    CHECK(!nvn_camera_vote(&window, a, true, 0.9, 0.5));
+    for (size_t i = 0; i < 12; ++i) {
+        CHECK(!nvn_camera_vote(&window, b, false, 0.9, 0.5));
+        CHECK(!nvn_camera_vote(&window, b, true, 0.96, 0.95));
+    }
+    CHECK(nvn_camera_vote(&window, a, true, 0.9, 0.5));
+
+    window = (nvn_camera_votes){ 0 };
+    CHECK(!nvn_camera_vote(&window, a, true, 0.9, 0.5));
+    for (size_t i = 0; i < 7; ++i)
+        CHECK(!nvn_camera_vote(&window, b, true, 0.65, 0.65));
+    CHECK(!nvn_camera_vote(&window, a, true, 0.9, 0.5));
+    CHECK(!nvn_camera_vote(&window, a, true, 0.9, 0.5));
+    CHECK(nvn_camera_vote(&window, a, true, 0.9, 0.5));
+}
+
+TEST(nvn_motion_camera_does_not_pool_votes_from_different_programs)
+{
+    nvn_camera_votes window = { 0 };
+    nvn_camera_key a = { .program = 0x1000, .bank = 2, .off = 32 };
+    nvn_camera_key b = { .program = 0x2000, .bank = 2, .off = 32 };
+    CHECK(!nvn_camera_vote(&window, a, true, 0.9, 0.5));
+    CHECK(!nvn_camera_vote(&window, b, true, 0.9, 0.5));
+    CHECK(!nvn_camera_vote(&window, a, true, 0.9, 0.5));
+    CHECK(nvn_camera_vote(&window, a, true, 0.9, 0.5));
+}
+
+TEST(nvn_motion_camera_snapshots_held_program_whichever_draws_first)
+{
+    CHECK_EQ(nvn_camera_draw_action(true, 0x1000, false, 0, 0x2000), NVN_CAMERA_IGNORE);
+    CHECK_EQ(nvn_camera_draw_action(true, 0x1000, false, 0, 0x1000), NVN_CAMERA_SNAPSHOT);
+    CHECK_EQ(nvn_camera_draw_action(true, 0x1000, true, 0x1000, 0x2000), NVN_CAMERA_IGNORE);
+    CHECK_EQ(nvn_camera_draw_action(true, 0x1000, true, 0x1000, 0x1000), NVN_CAMERA_COMPARE);
+    CHECK_EQ(nvn_camera_draw_action(false, 0, false, 0, 0x2000), NVN_CAMERA_SNAPSHOT);
+    CHECK_EQ(nvn_camera_draw_action(false, 0, true, 0x2000, 0x1000), NVN_CAMERA_IGNORE);
+}
 
 TEST(nvn_motion_log_unset_or_zero_logs_nothing)
 {
@@ -21,8 +113,13 @@ TEST(nvn_motion_keeps_the_scene_for_optical_flow_while_seeking_a_camera)
 {
     /* Camera discovery must not be an input: both camera and optical-flow fields need this snapshot. */
     CHECK(nvn_motion_watch_ui(true, false));
-    CHECK(!nvn_motion_watch_ui(true, true));
     CHECK(!nvn_motion_watch_ui(false, false));
+}
+
+TEST(nvn_motion_r158_watches_for_exact_hud_after_an_upscaler)
+{
+    CHECK(nvn_motion_watch_ui(true, true));
+    CHECK(nvn_motion_watch_ui(false, true));
 }
 
 TEST(nvn_motion_ui_replay_accumulates_coverage_not_squared_alpha)

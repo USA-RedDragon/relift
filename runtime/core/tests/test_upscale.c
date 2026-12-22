@@ -14,6 +14,7 @@
 #include "dlss.h"
 #include "hostlib.h"
 #include "fsr1_ref.h"
+#include "postgpu.h"
 #include "upscale_ref.h"
 
 #include <relift/post.h>
@@ -73,6 +74,8 @@ static bool run(uint32_t choice, const uint8_t *rgb, uint32_t w, uint32_t h, uin
 {
     rl_settings_reset();
     rl_settings_declare_runtime();
+    if (rl_settings_set("picture.aa", "off") != RL_SETTING_OK)
+        return false;
     test_stage t = { .choice = choice, .ow = ow, .oh = oh };
     rl_post_set_upscaler(&g_stage, &t);
     uint32_t gw = 0, gh = 0;
@@ -219,6 +222,43 @@ TEST(upscale_reference_reads_only_the_input_rectangle)
     CHECK(memcmp(a, b, sizeof a) == 0);
 }
 
+TEST(upscale_pixel_art_auto_preserves_the_native_picture)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_post_set_pixel_art(true);
+    int sample = rl_post_sampling(160, 144, 240, 216);
+    bool auto_pass = rl_post_gpu_wanted();
+    bool set = rl_settings_set("picture.upscaler", "bilinear") == RL_SETTING_OK;
+    bool explicit_pass = rl_post_gpu_wanted();
+    rl_post_set_pixel_art(false);
+    rl_settings_reset();
+    CHECK_EQ(sample, RL_POST_SAMPLE_SHARP);
+    CHECK(!auto_pass);
+    CHECK(set && explicit_pass);
+}
+
+TEST(upscale_window_defaults_to_the_picture_rectangle)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    if (!have_vulkan())
+        return;
+    rl_post_gpu *p = rl_post_gpu_new();
+    CHECK(p != NULL);
+    if (!p)
+        return;
+    uint32_t w = 0, h = 0;
+    rl_post_gpu_target(80, 50);
+    bool up = rl_post_gpu_plan(p, 32, 20, &w, &h);
+    rl_post_gpu_target(0, 0);
+    rl_post_gpu_free(p);
+    CHECK(up);
+    CHECK_EQ(w, 80);
+    CHECK_EQ(h, 50);
+    rl_settings_reset();
+}
+
 TEST(upscale_window_runs_relifts_choice_at_the_scale_setting)
 {
     if (!have_vulkan())
@@ -226,6 +266,7 @@ TEST(upscale_window_runs_relifts_choice_at_the_scale_setting)
     static const uint8_t ramp[6] = { 0, 0, 0, 255, 255, 255 };
     rl_settings_reset();
     rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("picture.aa", "off"), RL_SETTING_OK);
     uint32_t w = 0, h = 0;
     CHECK(rl_post_apply(ramp, 2, 1, &w, &h) == ramp);
     CHECK(rl_settings_set("picture.upscaler", "game") == RL_SETTING_OK);
@@ -391,7 +432,7 @@ TEST(upscale_auto_picks_by_gpu_class)
     CHECK_EQ(rl_upscale_pick(DISCRETE, 0x10de, true, &why), RL_UPSCALE_DLSS);
     CHECK(strstr(why, "DLSS") != NULL);
     CHECK_EQ(rl_upscale_pick(DISCRETE, 0x10de, false, &why), RL_UPSCALE_FSR2);
-    CHECK_EQ(rl_upscale_pick(DISCRETE, 0x1002, false, &why), RL_UPSCALE_FSR2);
+    CHECK_EQ(rl_upscale_pick(DISCRETE, 0x1002, false, &why), RL_UPSCALE_FSR3);
     CHECK_EQ(rl_upscale_pick(DISCRETE, 0x8086, false, &why), RL_UPSCALE_FSR2);
     CHECK_EQ(rl_upscale_pick(INTEGRATED, 0x1002, false, &why), RL_UPSCALE_TAA);
     CHECK_EQ(rl_upscale_pick(INTEGRATED, 0x8086, false, &why), RL_UPSCALE_TAA);

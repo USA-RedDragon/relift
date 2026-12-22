@@ -247,20 +247,7 @@ pub fn ensure(cache_root: &Path) -> Result<PathBuf, BoxError> {
 }
 
 fn unpack(tarball: &Path, into: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(into).map_err(|e| format!("{}: {e}", into.display()))?;
-    let out = relift_proc::command("tar")
-        .arg("-xzf")
-        .arg(tarball)
-        .arg("-C")
-        .arg(into)
-        .arg("--strip-components=1")
-        .output()
-        .map_err(|e| format!("tar: {e}"))?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-    }
+    crate::archive::unpack_tar(tarball, into, 1).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

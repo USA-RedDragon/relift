@@ -2,6 +2,8 @@
 //! `--screenshot <file.png>` also writes the first settled frame and exits.
 //! `--build-settings <project>` opens that project's Build settings first.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 #[cfg(target_os = "android")]
@@ -23,6 +25,97 @@ struct Gfx {
     queue: wgpu::Queue,
     renderer: Renderer,
     state: egui_winit::State,
+    #[cfg(target_arch = "wasm32")]
+    last_game_paint: Option<(f32, Vec<egui::epaint::ClippedShape>)>,
+}
+
+/// The default backends, or OpenGL alone when the default finds no adapter
+/// (a browser with WebGPU exposed but no device behind it). The probe asks
+/// without a surface, so the canvas keeps the context type the fallback needs.
+async fn instance() -> wgpu::Instance {
+    let first = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    if first
+        .request_adapter(&wgpu::RequestAdapterOptions::default())
+        .await
+        .is_ok()
+    {
+        return first;
+    }
+    let mut gl = wgpu::InstanceDescriptor::new_without_display_handle();
+    gl.backends = wgpu::Backends::GL;
+    wgpu::Instance::new(gl)
+}
+
+impl Gfx {
+    fn resize(&mut self, size: winit::dpi::PhysicalSize<u32>) {
+        self.config.width = size.width.max(1);
+        self.config.height = size.height.max(1);
+        self.surface.configure(&self.device, &self.config);
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.last_game_paint = None;
+        }
+    }
+
+    async fn new(window: Arc<Window>, ctx: egui::Context, shot: bool) -> Result<Self, String> {
+        let instance = instance().await;
+        let surface = instance
+            .create_surface(window.clone())
+            .map_err(|e| format!("could not create the surface: {e}"))?;
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                compatible_surface: Some(&surface),
+                ..Default::default()
+            })
+            .await
+            .map_err(|e| format!("could not find a graphics adapter: {e}"))?;
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor {
+                required_limits: adapter.limits(),
+                ..Default::default()
+            })
+            .await
+            .map_err(|e| format!("could not open the graphics device: {e}"))?;
+        let size = window.inner_size();
+        let mut config = surface
+            .get_default_config(&adapter, size.width.max(1), size.height.max(1))
+            .ok_or("the graphics adapter does not support this surface")?;
+        let caps = surface.get_capabilities(&adapter);
+        if let Some(format) = relift_launcher::platform::window::SURFACE_FORMATS
+            .into_iter()
+            .find(|f| caps.formats.contains(f))
+        {
+            config.format = format;
+        }
+        if shot {
+            config.usage |= wgpu::TextureUsages::COPY_SRC;
+        }
+        surface.configure(&device, &config);
+        let renderer = Renderer::new(
+            &device,
+            config.format,
+            RendererOptions {
+                dithering: relift_launcher::platform::window::DITHERING,
+                ..RendererOptions::default()
+            },
+        );
+        let state = egui_winit::State::new(ctx, egui::ViewportId::ROOT, &*window, None, None, None);
+        eprintln!("adapter: {:?}", adapter.get_info());
+        let path = relift_launcher::platform::present::GpuPath::of(adapter.get_info().backend);
+        relift_launcher::platform::present::record(path);
+        eprintln!("{}", path.diagnostics());
+        Ok(Self {
+            window,
+            surface,
+            config,
+            device,
+            queue,
+            renderer,
+            state,
+            #[cfg(target_arch = "wasm32")]
+            last_game_paint: None,
+        })
+    }
 }
 
 #[derive(Default, PartialEq, Eq)]
@@ -103,6 +196,8 @@ impl Close {
     }
 }
 
+type GfxInit = Result<Gfx, String>;
+
 struct App {
     #[cfg(target_os = "android")]
     native_keys: std::collections::VecDeque<egui::Key>,
@@ -110,6 +205,10 @@ struct App {
     pads: Option<relift_launcher::Gamepads>,
     close: Close,
     gfx: Option<Gfx>,
+    // Keep the window alive until its start-up result can be consumed on redraw,
+    // even when it could not acquire a graphics surface.
+    opening: Option<Arc<Window>>,
+    slot: Rc<RefCell<Option<GfxInit>>>,
     ctx: egui::Context,
     launcher: Launcher,
     backend: Backend,
@@ -123,57 +222,41 @@ impl App {
         self.launcher.dark = self
             .theme
             .unwrap_or_else(|| el.system_theme() == Some(winit::window::Theme::Dark));
-        let attrs = Window::default_attributes()
-            .with_title("relift")
-            .with_inner_size(self.size);
-        let window = Arc::new(el.create_window(attrs).expect("window"));
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let surface = instance.create_surface(window.clone()).expect("surface");
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            compatible_surface: Some(&surface),
-            ..Default::default()
-        }))
-        .expect("adapter");
-        eprintln!("adapter: {:?}", adapter.get_info());
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-                .expect("device");
-        let size = window.inner_size();
-        let mut config = surface
-            .get_default_config(&adapter, size.width.max(1), size.height.max(1))
-            .expect("config");
-        let caps = surface.get_capabilities(&adapter);
-        if let Some(format) = [FORMAT, wgpu::TextureFormat::Rgba8Unorm]
-            .into_iter()
-            .find(|f| caps.formats.contains(f))
-        {
-            config.format = format;
-        }
-        if self.shot.is_some() {
-            config.usage |= wgpu::TextureUsages::COPY_SRC;
-        }
-        surface.configure(&device, &config);
-        let renderer = Renderer::new(&device, config.format, RendererOptions::default());
-        let state = egui_winit::State::new(
-            self.ctx.clone(),
-            egui::ViewportId::ROOT,
-            &*window,
-            None,
-            None,
-            None,
+        let attrs = relift_launcher::platform::window::attributes(
+            Window::default_attributes().with_title("relift"),
+            self.size,
         );
-        self.gfx = Some(Gfx {
-            window,
-            surface,
-            config,
-            device,
-            queue,
-            renderer,
-            state,
+        let window = Arc::new(el.create_window(attrs).expect("window"));
+        self.opening = Some(window.clone());
+        let (slot, ctx, shot) = (self.slot.clone(), self.ctx.clone(), self.shot.is_some());
+        relift_launcher::platform::window::spawn_local(async move {
+            let gfx = Gfx::new(window.clone(), ctx, shot).await;
+            *slot.borrow_mut() = Some(gfx);
+            window.request_redraw();
         });
     }
 
     fn redraw(&mut self, el: &ActiveEventLoop) {
+        if self.gfx.is_none() {
+            let result = self.slot.borrow_mut().take();
+            match result {
+                None => return,
+                Some(Ok(mut gfx)) => {
+                    gfx.resize(gfx.window.inner_size());
+                    self.gfx = Some(gfx);
+                    self.opening = None;
+                }
+                Some(Err(error)) => {
+                    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+                    self.launcher.components.shutdown();
+                    relift_launcher::platform::window::graphics_unavailable(&error);
+                    #[cfg(target_arch = "wasm32")]
+                    self.launcher.components.shutdown();
+                    el.exit();
+                    return;
+                }
+            }
+        }
         let Some(g) = self.gfx.as_mut() else { return };
         if self.close == Close::Stopping && self.backend.pending() == 0 {
             el.exit();
@@ -184,14 +267,13 @@ impl App {
         #[cfg(target_os = "android")]
         crate::ui::gamepad::android_input(&self.ctx, &mut raw, self.native_keys.pop_front());
         if let Some(pads) = &mut self.pads {
-            pads.poll(&self.ctx, &mut raw);
+            pads.poll(&self.ctx, &mut raw, self.launcher.program_running());
         }
+        #[cfg(target_arch = "wasm32")]
+        let input_changed = !raw.events.is_empty();
         let (launcher, backend) = (&mut self.launcher, &mut self.backend);
         backend.extra_libraries = launcher.extra_libraries().map(Into::into);
-        backend.select_cli(&launcher.components);
-        if launcher.relift.as_deref() != backend.cli() {
-            launcher.relift = backend.cli().map(Into::into);
-        }
+        sync_cli(launcher, backend);
         let out = self.ctx.run_ui(raw, |ui| {
             let lib = backend.entries_snapshot();
             if self.close != Close::Open {
@@ -203,19 +285,53 @@ impl App {
         });
         g.state
             .handle_platform_output(&g.window, out.platform_output);
+        #[cfg(target_arch = "wasm32")]
+        {
+            // Keep the RAF tick for controller polling and async UI work, but
+            // do not tessellate or present an unchanged game view. Frame and
+            // overlay contents change through textures_delta; geometry and UI
+            // changes (including fullscreen) change the shapes or scale.
+            use relift_launcher::platform::picture::same_shapes;
+            if launcher.program_running() {
+                let unchanged = g.last_game_paint.as_ref().is_some_and(|(scale, shapes)| {
+                    *scale == out.pixels_per_point && same_shapes(shapes, &out.shapes)
+                });
+                if unchanged && !input_changed && out.textures_delta.is_empty() {
+                    g.window.request_redraw();
+                    return;
+                }
+                if !unchanged {
+                    g.last_game_paint = Some((out.pixels_per_point, out.shapes.clone()));
+                }
+            } else {
+                g.last_game_paint = None;
+            }
+        }
         for (id, delta) in &out.textures_delta.set {
             g.renderer.update_texture(&g.device, &g.queue, *id, delta);
         }
-        let prims = self.ctx.tessellate(out.shapes, out.pixels_per_point);
+        let mut prims = self.ctx.tessellate(out.shapes, out.pixels_per_point);
         let sd = ScreenDescriptor {
             size_in_pixels: [g.config.width, g.config.height],
             pixels_per_point: out.pixels_per_point,
         };
+        relift_launcher::platform::picture::prepare(
+            &mut prims,
+            &mut g.renderer,
+            &g.device,
+            &g.queue,
+            g.config.format,
+            &sd,
+        );
         let frame = match g.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f)
             | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             _ => {
                 g.surface.configure(&g.device, &g.config);
+                #[cfg(target_arch = "wasm32")]
+                {
+                    g.last_game_paint = None;
+                }
                 g.window.request_redraw();
                 return;
             }
@@ -318,7 +434,7 @@ impl App {
 
 impl ApplicationHandler for App {
     fn resumed(&mut self, el: &ActiveEventLoop) {
-        if self.gfx.is_none() {
+        if self.gfx.is_none() && self.opening.is_none() {
             self.init(el);
         }
     }
@@ -326,6 +442,8 @@ impl ApplicationHandler for App {
     #[cfg(target_os = "android")]
     fn suspended(&mut self, _: &ActiveEventLoop) {
         self.gfx = None;
+        self.opening = None;
+        self.slot.borrow_mut().take();
         self.ctx = egui::Context::default();
     }
 
@@ -360,9 +478,13 @@ impl ApplicationHandler for App {
             }
             WindowEvent::Resized(s) => {
                 if let Some(g) = self.gfx.as_mut() {
-                    g.config.width = s.width.max(1);
-                    g.config.height = s.height.max(1);
-                    g.surface.configure(&g.device, &g.config);
+                    g.resize(s);
+                }
+            }
+            #[cfg(target_arch = "wasm32")]
+            WindowEvent::Occluded(false) => {
+                if let Some(g) = self.gfx.as_mut() {
+                    g.last_game_paint = None;
                 }
             }
             WindowEvent::RedrawRequested => self.redraw(el),
@@ -373,12 +495,33 @@ impl ApplicationHandler for App {
 
 #[cfg(not(target_os = "android"))]
 fn main() {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(result) =
+        relift_launcher::screenfx_install_command(std::env::args_os().skip(1), || {
+            relift_launcher::Manager::desktop(
+                relift_launcher::default_components_root(),
+                None,
+                false,
+            )
+        })
+    {
+        match result {
+            Ok(path) => println!("Installed ScreenFX: {}", path.display()),
+            Err(why) => {
+                eprintln!("Could not install ScreenFX: {why}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     // Keep this before staging, backend creation, downloads, and the window loop:
     // the standalone Windows executable has no adjacent license directory.
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--licenses")) {
         use std::io::Write;
         let mut out = std::io::stdout().lock();
         for (name, text) in [
+            ("NOTICE", include_str!("../NOTICE")),
+            ("COPYING", include_str!("../COPYING")),
             ("FONT-NOTICES", include_str!("../licenses/FONT-NOTICES")),
             (
                 "verbatimfonttexts/UFL.txt",
@@ -402,6 +545,13 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        if let Err(e) = out.write_all(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/launcher-dependency-notices.txt"
+        ))) {
+            eprintln!("Could not print licenses: {e}");
+            std::process::exit(1);
+        }
         return;
     }
     #[cfg(target_os = "linux")]
@@ -423,7 +573,15 @@ fn android_main(app: winit::platform::android::activity::AndroidApp) {
     crate::android::stop();
 }
 
+fn sync_cli(launcher: &mut Launcher, backend: &mut Backend) {
+    backend.select_cli(&launcher.components);
+    if launcher.relift.as_deref() != backend.cli() {
+        launcher.relift = backend.cli().map(Into::into);
+    }
+}
+
 fn run(#[cfg(target_os = "android")] app: winit::platform::android::activity::AndroidApp) {
+    relift_launcher::platform::window::prepare();
     let mut args = std::env::args().skip(1);
     let mut preview = false;
     let (mut components_dir, mut components_index) = (None::<std::path::PathBuf>, None::<String>);
@@ -470,7 +628,14 @@ fn run(#[cfg(target_os = "android")] app: winit::platform::android::activity::An
             _ => {}
         }
     }
-    let backend = Backend::new(paths, cli);
+    let profile = relift_launcher::platform::profile::CURRENT;
+    let cli = cli.or_else(|| profile.cli.map(Into::into));
+    let mut backend = Backend::startup(
+        paths,
+        cli,
+        profile.library,
+        relift_launcher::default_library_root(),
+    );
     for j in &jobs {
         let inv: Vec<String> = j.split(' ').map(String::from).collect();
         backend.enqueue(&inv.join(" "), "cli", &inv);
@@ -506,24 +671,40 @@ fn run(#[cfg(target_os = "android")] app: winit::platform::android::activity::An
     };
     #[cfg(not(target_os = "android"))]
     let el = EventLoop::new().expect("event loop");
+    // Web redraws are already paced by requestAnimationFrame. Poll would
+    // additionally spin winit's scheduler between them.
+    #[cfg(target_arch = "wasm32")]
+    el.set_control_flow(ControlFlow::Wait);
+    #[cfg(not(target_arch = "wasm32"))]
     el.set_control_flow(ControlFlow::Poll);
     let mut launcher = Launcher::default();
-    launcher.relift = backend.cli().map(Into::into);
+    let services = relift_launcher::platform::services();
+    if let Some(builder) = services.builder.clone() {
+        backend.use_builder(builder, services.files.clone());
+    }
+    let native_components = services.builder.is_none() && profile.cli.is_none();
+    launcher.set_services(services);
     launcher.library_root = backend.paths().first().cloned();
     let index = components_index.or_else(|| {
         std::env::var("RELIFT_COMPONENTS_INDEX")
             .ok()
             .filter(|v| !v.is_empty())
     });
-    let root = components_dir.or_else(relift_launcher::default_components_root);
-    launcher.components = relift_launcher::Manager::desktop(root, index.as_deref(), preview);
+    if native_components {
+        let root = components_dir.or_else(relift_launcher::default_components_root);
+        launcher.components = relift_launcher::Manager::desktop(root, index.as_deref(), preview);
+    }
     launcher.restore_preferences();
+    // --build-settings needs the installed CLI before the first redraw.
+    sync_cli(&mut launcher, &mut backend);
+    if native_components {
+        launcher.start_checks(index.as_deref());
+    }
     if let Some(project) = &build_settings {
         launcher.open_build_settings(project);
     }
-    launcher.start_checks(index.as_deref());
 
-    let mut app = App {
+    let app = App {
         #[cfg(target_os = "android")]
         native_keys: Default::default(),
         theme: dark,
@@ -535,6 +716,8 @@ fn run(#[cfg(target_os = "android")] app: winit::platform::android::activity::An
         }),
         close: Close::Open,
         gfx: None,
+        opening: None,
+        slot: Rc::default(),
         ctx: egui::Context::default(),
         launcher,
         backend,
@@ -542,14 +725,49 @@ fn run(#[cfg(target_os = "android")] app: winit::platform::android::activity::An
         size,
         frames: 0,
     };
-    el.run_app(&mut app).expect("run");
-    // Downloads stop here and keep their partial files, so the next start resumes them.
-    app.launcher.components.shutdown();
+    if let Some(mut app) = relift_launcher::platform::window::run(el, app) {
+        // Downloads stop here and keep their partial files, so the next start resumes them.
+        app.launcher.components.shutdown();
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::Close;
+
+    #[test]
+    fn startup_selects_the_installed_cli_before_the_first_frame() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("relift-cli-linux-x64/1.0.0");
+        std::fs::create_dir_all(&dir).unwrap();
+        relift_cache::write_if_changed(
+            &dir.join("component.json"),
+            br#"{"size":3,"kind":"cli","title":"CLI"}"#,
+        )
+        .unwrap();
+        let exe = dir.join("relift-linux-x64");
+        let startup = |cli| {
+            let mut backend = super::Backend::new(vec![], cli);
+            let mut launcher = super::Launcher::default();
+            launcher.components =
+                relift_launcher::Manager::desktop(Some(root.path().into()), None, false);
+            launcher.components.set_host("linux-x64");
+            super::sync_cli(&mut launcher, &mut backend);
+            assert_eq!(launcher.relift.as_deref(), backend.cli());
+            launcher.relift
+        };
+        assert_eq!(startup(None), None);
+        relift_cache::write_if_changed(&exe, b"cli").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(startup(None), None);
+            std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        assert_eq!(startup(None), Some(exe));
+        let custom = std::env::current_exe().unwrap();
+        assert_eq!(startup(Some(custom.clone())), Some(custom));
+    }
 
     #[test]
     fn quit_is_destructive_and_enter_keeps_the_build() {

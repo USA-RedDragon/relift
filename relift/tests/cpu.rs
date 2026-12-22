@@ -48,6 +48,76 @@ fn compile_lines<'a>(ninja: &'a str, src: &str) -> Vec<&'a str> {
         .collect()
 }
 
+fn assert_cpu_flag(ninja: &str, clang_flag: &str, zig_flag: &str) {
+    let cc = ninja
+        .lines()
+        .find_map(|line| line.strip_prefix("cc = "))
+        .expect("the build names its C compiler");
+    let flag = if cc.ends_with(" cc") {
+        zig_flag
+    } else {
+        clang_flag
+    };
+    let baseline = if cc.ends_with(" cc") {
+        "-mcpu=x86_64"
+    } else {
+        "-march=x86-64"
+    };
+    let mut count = 0;
+    for pair in ninja.lines().collect::<Vec<_>>().windows(2) {
+        let [build, flags] = pair else { unreachable!() };
+        if !build.starts_with("build ") || !build.contains(": cc ") {
+            continue;
+        }
+        let startup = ["core/cpucheck.c", "core/finish.c"]
+            .iter()
+            .any(|s| build.contains(s));
+        if startup {
+            assert!(!flags.split_ascii_whitespace().any(|f| f == "-mcx16"));
+            assert_eq!(
+                flags.contains("-DRL_CPU_CHECK"),
+                build.contains("core/cpucheck.c")
+            );
+        }
+        let expected = if startup { baseline } else { flag };
+        let actual: Vec<_> = flags
+            .split_ascii_whitespace()
+            .filter(|f| f.starts_with("-mcpu=") || f.starts_with("-march="))
+            .collect();
+        assert_eq!(actual, [expected], "{build}: {flags}");
+        count += 1;
+    }
+    assert!(count > 0);
+    if cc.ends_with(" cc") {
+        let link = ninja
+            .lines()
+            .find_map(|line| line.strip_prefix("  libs = "))
+            .expect("the executable link arguments");
+        assert!(
+            link.split_ascii_whitespace().any(|word| word == flag),
+            "{cc} must receive {flag} when linking: {link}"
+        );
+    }
+}
+
+#[test]
+fn android_rejects_explicit_desktop_cpu_tuning() {
+    let root = tiny::scratch("cpu-android");
+    for (target, cpu) in [
+        ("android-arm64", "cortex-a76"),
+        ("android-x64", "x86-64-v3"),
+        ("android-arm64", "native"),
+    ] {
+        let out = tiny::relift(&root, &["build", "--target", target, "--cpu", cpu]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{err}");
+        assert!(
+            err.contains("--cpu") && err.contains(target) && err.contains("baseline"),
+            "{err}"
+        );
+    }
+}
+
 #[test]
 fn the_cpu_choice_reaches_the_compile_lines_the_document_and_the_start_check() {
     if !cfg!(target_arch = "x86_64") {
@@ -69,21 +139,9 @@ fn the_cpu_choice_reaches_the_compile_lines_the_document_and_the_start_check() {
     );
     let host = built(&root, &cache, &project, &["--cpu", "modern-pc"], &[]);
     let ninja = std::fs::read_to_string(host.join("build.ninja")).unwrap();
-    assert!(
-        ninja.contains("-march=x86-64-v3"),
-        "the flag is on the compile lines"
-    );
-    let lines: Vec<&str> = ninja.lines().collect();
-    let check = lines
-        .iter()
-        .position(|l| l.contains("core/cpucheck.c"))
-        .expect("the start check is compiled");
-    let check_flags = lines[check..]
-        .iter()
-        .find(|l| l.trim_start().starts_with("flags"))
-        .expect("the check's flags");
-    assert!(!check_flags.contains("-march="), "{check_flags}");
-    assert!(check_flags.contains("-DRL_CPU_CHECK"), "{check_flags}");
+    assert_cpu_flag(&ninja, "-march=x86-64-v3", "-mcpu=x86_64_v3");
+    assert!(ninja.contains("core/cpucheck.c"));
+    assert!(ninja.contains("core/finish.c"));
     assert!(!compile_lines(&ninja, "crash.c").is_empty());
     let exe = exe(&host);
     let doc = section::read(&std::fs::read(&exe).unwrap())
@@ -127,6 +185,29 @@ fn the_cpu_choice_reaches_the_compile_lines_the_document_and_the_start_check() {
     );
     assert!(err.contains("lacks avx2, bmi2,"), "{err}");
     assert!(err.contains("relift build --cpu NAME"), "{err}");
+    if std::env::var_os("RELIFT_TEST_QEMU_CPU").is_some_and(|value| value == "1") {
+        let qemu = relift_build::find_tool("qemu-x86_64").expect("qemu-x86_64 on PATH");
+        let tuned = built(&root, &cache, &project, &["--cpu", "x86-64-v3"], &[]);
+        assert_eq!(tuned, host);
+        for args in [&[][..], &["--relift-info"][..]] {
+            let run = relift_proc::command(&qemu)
+                .args(["-cpu", "Nehalem"])
+                .arg(&exe)
+                .args(args)
+                .env("RELIFT_VIDEO", "headless")
+                .output()
+                .unwrap();
+            let err = String::from_utf8_lossy(&run.stderr);
+            assert_eq!(run.status.code(), Some(1), "{args:?}: {err}");
+            assert!(
+                err.contains("x86-64-v3")
+                    && err.contains("lacks ")
+                    && err.contains("avx2")
+                    && err.contains("relift build --cpu NAME"),
+                "{args:?}: {err}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -146,7 +227,7 @@ fn a_build_for_this_computer_names_it_and_runs() {
     assert!(out.status.success());
     let host = built(&root, &cache, &project, &[], &[]);
     let ninja = std::fs::read_to_string(host.join("build.ninja")).unwrap();
-    assert!(ninja.contains("-march=native"));
+    assert_cpu_flag(&ninja, "-march=native", "-mcpu=native");
     let exe = exe(&host);
     let doc = section::read(&std::fs::read(&exe).unwrap())
         .unwrap()
@@ -200,10 +281,7 @@ fn lifted_objects(host: &Path) -> Vec<(PathBuf, std::time::SystemTime)> {
 
 /// The VEX or EVEX encoded vector instructions (AVX and later) of the
 /// objects, as llvm-objdump writes them: a `v` mnemonic on xmm, ymm or zmm
-/// registers. The runtime's own scalar fused multiply-adds
-/// (`vfmadd231ss`, `vfmadd231sd`: inline assembly in `relift/arm64/abi.h`)
-/// are left out: they run only after the run-time check `rl_fp_host_fma`
-/// finds FMA3, so they are in every build, whatever its CPU.
+/// registers.
 fn avx_instructions(objdump: &Path, objs: &[(PathBuf, std::time::SystemTime)]) -> Vec<String> {
     let mut found = Vec::new();
     for (p, _) in objs {
@@ -217,9 +295,10 @@ fn avx_instructions(objdump: &Path, objs: &[(PathBuf, std::time::SystemTime)]) -
                 continue;
             };
             let mnemonic = insn.split_whitespace().next().unwrap_or_default();
-            let guarded = matches!(mnemonic, "vfmadd231ss" | "vfmadd231sd");
+            let runtime_guarded_fma =
+                matches!(mnemonic, "vfmadd231ss" | "vfmadd231sd" | "vfmadd231ps");
             let avx = mnemonic.starts_with('v')
-                && !guarded
+                && !runtime_guarded_fma
                 && ["%xmm", "%ymm", "%zmm"].iter().any(|r| l.contains(r));
             if avx {
                 found.push(format!("{}: {}", p.display(), l.trim()));
@@ -311,6 +390,45 @@ fn another_cpu_compiles_every_lifted_object_again(ninja: bool) {
     );
     let again = built(&root, &cache, &project, &["--cpu", "x86-64"], &env);
     assert_eq!(again, host, "one build folder");
+    if ninja {
+        let plan = std::fs::read_to_string(host.join("build.ninja")).unwrap();
+        assert_cpu_flag(&plan, "-march=x86-64", "-mcpu=x86_64");
+        if std::env::var_os("RELIFT_TEST_QEMU_CPU").is_some_and(|value| value == "1") {
+            let qemu = relift_build::find_tool("qemu-x86_64").expect("qemu-x86_64 on PATH");
+            let exe = exe(&host);
+            let dump = relift_proc::command(&objdump)
+                .args(["-d", "--no-show-raw-insn"])
+                .arg(&exe)
+                .output()
+                .unwrap();
+            assert!(dump.status.success());
+            let disassembly = String::from_utf8_lossy(&dump.stdout);
+            assert!(disassembly.contains("rl_cpu_message"));
+            for line in disassembly.lines() {
+                assert!(!line.contains("%ymm") && !line.contains("%zmm"), "{line}");
+            }
+            let native = relift_proc::command(&exe)
+                .env("RELIFT_VIDEO", "headless")
+                .output()
+                .expect("the baseline executable runs natively");
+            assert!(native.status.success(), "{:?}", native.status);
+            assert!(!native.stdout.is_empty());
+            for cpu in ["qemu64", "Nehalem", "Haswell,fma=on", "Haswell,fma=off"] {
+                let run = relift_proc::command(&qemu)
+                    .args(["-cpu", cpu])
+                    .arg(&exe)
+                    .env("RELIFT_VIDEO", "headless")
+                    .output()
+                    .expect("the baseline executable runs in QEMU");
+                assert!(
+                    run.status.success(),
+                    "{cpu}: {}",
+                    String::from_utf8_lossy(&run.stderr)
+                );
+                assert_eq!(run.stdout, native.stdout, "{cpu}");
+            }
+        }
+    }
     let b = lifted_objects(&host);
     assert_eq!(
         a.iter().map(|(p, _)| p).collect::<Vec<_>>(),

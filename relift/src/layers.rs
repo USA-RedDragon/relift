@@ -32,7 +32,7 @@ fn c_files(dir: &Path) -> Result<Vec<PathBuf>, BoxError> {
 pub(crate) struct Layers {
     pub(crate) command: Option<CommandTarget>,
     pub(crate) dirs: &'static [&'static str],
-    /// Single runtime files compiled besides the directories `dirs`.
+    pub(crate) source_manifest: &'static str,
     pub(crate) files: &'static [&'static str],
     /// The runtime directories copied into the cache before the build
     /// ([`crate::build::mirror_runtime`]), so the compile commands name
@@ -41,6 +41,7 @@ pub(crate) struct Layers {
     /// compiles the runtime where it is.
     pub(crate) mirror: &'static [&'static str],
     pub(crate) lifted_inc: &'static [&'static str],
+    pub(crate) extra_inc: Option<PathBuf>,
     pub(crate) rt_inc: &'static [&'static str],
     pub(crate) lifted_opt: &'static str,
     /// The optimization of lifted code in a release build, when it is not
@@ -59,6 +60,8 @@ pub(crate) struct Layers {
     /// in the shared cache, so a program that lifts the same libraries
     /// again compiles none of them.
     pub(crate) share_lifted: bool,
+    /// Place cold copies beyond the small-model runtime on x86-64 ELF.
+    pub(crate) far_cold: bool,
     /// Whether a release build uses [`crate::build::release_compiler`]
     /// (or the host's C compiler, as a dev build does).
     pub(crate) release_compiler: bool,
@@ -81,6 +84,7 @@ pub(crate) struct Layers {
     /// host or the cross target's triple and by whether the build is a
     /// release one; a program older than one of them is linked again.
     pub(crate) libraries: Option<Libraries>,
+    pub(crate) windows_system_libs: &'static [&'static str],
     /// Compiles the guest adds to the runtime object.
     pub(crate) runtime_extra: Option<RuntimeExtra>,
     /// Runtime files, as paths below the runtime root, that the layers do
@@ -122,7 +126,7 @@ fn guest_opt(_: &Path, _: &Path) -> Option<&'static str> {
 
 /// Standalone command without a mobile application's packaging or backends.
 pub(crate) struct CommandTarget {
-    pub(crate) cc: Vec<String>,
+    pub(crate) compiler: crate::build::Compiler,
     pub(crate) os: &'static str,
     pub(crate) libs: Vec<String>,
     pub(crate) program: String,
@@ -133,10 +137,12 @@ impl Layers {
     pub(crate) const BASE: Layers = Layers {
         command: None,
         dirs: &[],
+        source_manifest: "",
         files: &[],
         mirror: &[],
         lifted_inc: &[],
         rt_inc: &[],
+        extra_inc: None,
         lifted_opt: "-O1",
         release_lifted_opt: None,
         lifted_extra_flags: &[],
@@ -144,6 +150,7 @@ impl Layers {
         cache: "",
         cx16: false,
         share_lifted: false,
+        far_cold: false,
         release_compiler: true,
         cross_vk: false,
         game_backends: true,
@@ -152,6 +159,7 @@ impl Layers {
         rt_defines: no_defines,
         file_opt: guest_opt,
         libraries: None,
+        windows_system_libs: &[],
         runtime_extra: None,
         skip: &[],
     };
@@ -190,14 +198,19 @@ impl Layers {
 }
 
 /// The runtime sources of `layers` below the runtime root `rt`: the C and
-/// assembly files of each directory, sorted, then the single files.
 pub(crate) fn runtime_sources(rt: &Path, layers: &Layers) -> Result<Vec<PathBuf>, BoxError> {
     let mut out = Vec::new();
     for layer in layers.dirs {
         out.extend(c_files(&rt.join(layer))?);
     }
     out.retain(|f| !layers.skip.iter().any(|s| f.ends_with(s)));
-    out.extend(layers.files.iter().map(|f| rt.join(f)));
+    out.extend(
+        layers
+            .source_manifest
+            .lines()
+            .chain(layers.files.iter().copied())
+            .map(|f| rt.join(f)),
+    );
     Ok(out)
 }
 
@@ -211,10 +224,10 @@ pub(crate) fn compile_layers(
     (layers, extra_libs): (&Layers, &[PathBuf]),
     (release, cross): (bool, Option<&cross::Build>),
     ui: &mut Ui,
-) -> Result<(), BoxError> {
+) -> Result<bool, BoxError> {
     let row = ui.row("");
     ui.begin(row, "tools");
-    let rt_real = crate::build::runtime_dir(settings);
+    let rt_real = crate::build::runtime_dir(settings)?;
     let croot = crate::paths::canonical(cache_root(settings)?)?;
     let mirrored = !layers.mirror.is_empty();
     let rt = if mirrored {
@@ -228,14 +241,33 @@ pub(crate) fn compile_layers(
     };
     let root = mirrored.then(|| croot.clone());
     let inc = |p: &str| format!("-I{}", rt.join(p).display());
-    let command = layers.command.as_ref();
-    let cc = match cross {
-        None if let Some(c) = command => c.cc.clone(),
-        Some(c) => c.cc(),
-        None if release && layers.release_compiler => crate::build::release_compiler(settings)?,
-        None => crate::build::c_compiler(&settings.toolchain)?,
+    let extra_inc = || {
+        layers
+            .extra_inc
+            .iter()
+            .map(|p| format!("-I{}", p.display()))
     };
-    let zig = cc.len() > 1;
+    let command = layers.command.as_ref();
+    use crate::build::Compiler;
+    let selected = match cross {
+        Some(c) => Some(Compiler::plain(c.cc()?)),
+        None if command.is_some() => None,
+        None if release && layers.release_compiler => {
+            Some(Compiler::plain(crate::build::release_compiler(settings)?))
+        }
+        None => Some(Compiler::plain(crate::build::c_compiler(
+            &settings.toolchain,
+        )?)),
+    };
+    let Compiler {
+        args: cc,
+        env: cc_env,
+    } = selected
+        .as_ref()
+        .or_else(|| command.map(|c| &c.compiler))
+        .ok_or("missing compiler")?;
+    let cc = cc.clone();
+    let zig = cc.get(1).is_some_and(|arg| arg == "cc");
     let cx16 = layers.cx16 && cross.is_none() && cfg!(target_arch = "x86_64");
     let pic = cross.filter(|c| c.pic()).map(|_| "-fPIC".to_string());
     let cpu_flags: Vec<String> = match cross {
@@ -263,6 +295,7 @@ pub(crate) fn compile_layers(
         .lifted_flags(&base, release, cross.is_some(), settings.emit.line_tables)
         .into_iter()
         .chain(layers.lifted_inc.iter().map(|p| inc(p)))
+        .chain(extra_inc())
         .chain(static_rt.clone())
         .chain((layers.lifted_defines)(release))
         .collect();
@@ -272,6 +305,9 @@ pub(crate) fn compile_layers(
         None => crate::runtime_link::extras(&rt, &croot)?,
     };
     extras.vk.clear();
+    if command.is_none() {
+        extras.with_screenfx(&croot, cross)?;
+    }
     if layers.game_backends {
         ui.note(&Line::new().text(extras.note()));
     }
@@ -293,6 +329,7 @@ pub(crate) fn compile_layers(
                 .map(String::from),
         )
         .chain(layers.rt_inc.iter().map(|p| inc(p)))
+        .chain(extra_inc())
         .chain(extras.defines())
         .chain(static_rt.clone())
         .chain((!release && cross.is_none()).then(|| "-DRL_DEV_RUN".to_string()))
@@ -306,14 +343,21 @@ pub(crate) fn compile_layers(
         out.join("obj").join(tag).join(stem).with_extension("o")
     };
     // ld64.lld cannot partial-link Mach-O objects (-r).
-    let shared = command.map_or(
-        match cross {
-            Some(cross::Build::Ios(i)) => i.xcode.link.is_empty(),
-            Some(cross::Build::Android(_)) => true,
-            None => !cfg!(windows),
-        },
-        |c| c.os == "android",
-    );
+    let shared = cc_env.is_empty()
+        && command.map_or(
+            match cross {
+                Some(cross::Build::Ios(i)) => i.xcode.link.is_empty(),
+                Some(cross::Build::Android(_)) => true,
+                None => !cfg!(windows),
+            },
+            |c| c.os == "android",
+        );
+    let far = layers.far_cold && crate::build::COLD_FAR && cross.is_none() && command.is_none();
+    let is_cold = |path: &Path| {
+        path.strip_prefix(cdir)
+            .is_ok_and(|r| r.components().any(|c| c.as_os_str() == "cold"))
+    };
+    let far = far && lifted.iter().any(|s| is_cold(s));
     let (kept, lifted): (Vec<&PathBuf>, Vec<&PathBuf>) = lifted.iter().partition(|f| {
         layers.share_lifted && shared && f.file_name().is_some_and(|n| n != "unit.c")
     });
@@ -326,6 +370,12 @@ pub(crate) fn compile_layers(
         .filter(|f| f.as_str() != "-gline-tables-only")
         .cloned()
         .chain(["-g0".to_string()])
+        .chain(
+            relift_build::FAR_CFLAGS
+                .split_whitespace()
+                .filter(|_| far)
+                .map(String::from),
+        )
         .collect();
     let mut compiles: Vec<Compile> = lifted
         .iter()
@@ -333,10 +383,7 @@ pub(crate) fn compile_layers(
             src: (*s).clone(),
             obj: obj(s, "lifted"),
             flags: {
-                let flags = if s
-                    .strip_prefix(cdir)
-                    .is_ok_and(|r| r.components().any(|c| c.as_os_str() == "cold"))
-                {
+                let flags = if is_cold(s) {
                     &cold_flags
                 } else {
                     &lifted_flags
@@ -395,11 +442,7 @@ pub(crate) fn compile_layers(
         .map(|s| Compile {
             src: s.clone(),
             obj: if shared { rt_obj(s) } else { obj(s, "rt") },
-            flags: if cross.is_none() && crate::cpu::is_check_source(s) {
-                crate::cpu::check_flags(&rt_flags, &cpu_flags, true)
-            } else {
-                rt_flags.clone()
-            },
+            flags: rt_flags.clone(),
             pool: None,
             stage: 0,
         })
@@ -419,12 +462,28 @@ pub(crate) fn compile_layers(
             static_rt,
         })?);
     }
+    if cross.is_none() {
+        crate::cpu::apply_runtime_cpu(&mut rt_plan_compiles, &cpu_flags, true);
+    }
+    let archived = zig.then(|| rt_plan_compiles.iter().map(|c| c.obj.clone()).collect());
+    let options = relift_build::BuildOptions {
+        env: cc_env,
+        archived: archived.as_ref(),
+    };
     let libraries = match layers.libraries {
         Some(build) => build(settings, &rt_real, cross.map(cross::Build::triple), release)?,
         None => Vec::new(),
     };
     ui.begin(row, "compile");
-    let mut link: Vec<String> = Vec::new();
+    let link_cpu = crate::cpu::zig_link_flags(&cc, &cpu_flags);
+    let mut link = link_cpu.clone();
+    let mut link_inputs = extra_libs.to_vec();
+    if far {
+        let script = out.join("cold.ld");
+        relift_cache::write_if_changed(&script, relift_build::COLD_SCRIPT.as_bytes())?;
+        link.extend(["-T".into(), script.display().to_string()]);
+        link_inputs.push(script);
+    }
     let mut n = 0;
     // The shared entries this build links, held (their locks) until the
     // program is linked: another build's prune takes an entry no build
@@ -446,7 +505,11 @@ pub(crate) fn compile_layers(
             asm: extras.assembler(),
             compiles: rt_plan_compiles,
             output: rt_o.clone(),
-            link_flags: ["-r", "-nostdlib"].map(String::from).into(),
+            link_flags: ["-r", "-nostdlib"]
+                .map(String::from)
+                .into_iter()
+                .chain(link_cpu)
+                .collect(),
             link_inputs: vec![],
             pools,
             root: root.clone(),
@@ -455,7 +518,7 @@ pub(crate) fn compile_layers(
             ui,
             row,
             &[(plan, rt_dir.clone())],
-            ninja.as_deref(),
+            (ninja.as_deref(), options),
             jobs,
             "",
         )?;
@@ -479,10 +542,11 @@ pub(crate) fn compile_layers(
         let mut entries = Vec::new();
         let stamp = now_secs();
         for (dir, files) in groups {
-            let cold = dir
-                .strip_prefix(cdir)
-                .is_ok_and(|r| r.components().any(|c| c.as_os_str() == "cold"));
-            let flags = if cold { &cold_flags } else { &lifted_flags };
+            let flags = if is_cold(dir) {
+                &cold_flags
+            } else {
+                &lifted_flags
+            };
             entries.push(shared_lifted(&cc, flags, &store, dir, files, stamp)?);
         }
         n += build_shared(
@@ -533,20 +597,30 @@ pub(crate) fn compile_layers(
         None if zig || cfg!(target_vendor = "apple") => &["-lc++"],
         None => &["-lstdc++"],
     };
+    let windows_system_libs =
+        if command.map_or(cross.is_none() && cfg!(windows), |c| c.os == "windows") {
+            layers.windows_system_libs
+        } else {
+            &[]
+        };
     let plan = Plan {
         cc: cc.clone(),
         asm: extras.assembler(),
         compiles,
-        output: exe,
-        link_inputs: extra_libs.to_vec(),
+        output: exe.clone(),
+        link_inputs,
         link_flags: link
             .into_iter()
             .chain(extra_libs.iter().map(|l| l.display().to_string()))
             .chain(resources)
             .chain(libraries.iter().map(|l| l.display().to_string()))
             .chain(libs)
+            .chain(windows_system_libs.iter().map(|l| (*l).to_string()))
             .chain(cxx_libs.iter().map(|l| (*l).to_string()))
             .chain(extras.libs())
+            .chain(crate::build::program_build_id(
+                cross.is_none() && command.is_none(),
+            ))
             .collect(),
         pools,
         root,
@@ -555,13 +629,21 @@ pub(crate) fn compile_layers(
         ui,
         row,
         &[(plan, out.to_path_buf())],
-        ninja.as_deref(),
+        (ninja.as_deref(), options),
         jobs,
         "",
     )?;
     drop(held);
+    let screenfx_llvm = crate::runtime_notices::screenfx_llvm(
+        extras.screenfx.is_some(),
+        cross.map_or(env!("RELIFT_TARGET"), cross::Build::triple),
+        zig,
+    );
+    if cross.is_none() && command.is_none() && extras.window.is_some() {
+        crate::runtime_notices::beside(&exe, screenfx_llvm)?;
+    }
     ui.done(row, Line::new().text(noun(n as u64, "file")));
-    Ok(())
+    Ok(screenfx_llvm)
 }
 
 /// One entry of the shared lifted store, ready to build: the compiles of
@@ -570,6 +652,7 @@ pub(crate) fn compile_layers(
 /// of it until it is built.
 struct SharedEntry {
     cc: Vec<String>,
+    link_cpu: Vec<String>,
     compiles: Vec<Compile>,
     objects: Vec<PathBuf>,
     output: PathBuf,
@@ -682,6 +765,7 @@ fn shared_lifted(
     let output = entry.join("module.o");
     Ok(SharedEntry {
         cc: cc.to_vec(),
+        link_cpu: crate::cpu::zig_link_flags(cc, flags),
         compiles,
         objects,
         output,
@@ -883,7 +967,7 @@ fn objects_dir(store: &Path) -> PathBuf {
 
 /// The names `#include` lines of the C text `text` name, with whether each
 /// is quoted (`"x.h"`) rather than angled (`<x.h>`).
-fn includes(text: &[u8]) -> Vec<(String, bool)> {
+pub(crate) fn includes(text: &[u8]) -> Vec<(String, bool)> {
     let mut out = Vec::new();
     for line in text.split(|&b| b == b'\n') {
         let Ok(line) = std::str::from_utf8(line) else {
@@ -1131,7 +1215,11 @@ fn build_shared<W: std::io::Write>(
             .map(|e| relift_build::Link {
                 output: e.output.clone(),
                 inputs: e.objects.clone(),
-                flags: ["-r", "-nostdlib"].map(String::from).into(),
+                flags: ["-r", "-nostdlib"]
+                    .map(String::from)
+                    .into_iter()
+                    .chain(e.link_cpu.iter().cloned())
+                    .collect(),
             })
             .collect(),
         pools,
@@ -1226,16 +1314,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&store);
     }
 
-    /// A fake C compiler: logs `start <source> <time>` and `end <source>
-    /// <time>` to `log`, sleeps a second for a source named `slow*` and a
-    /// tenth of one for the rest, then writes the object (and its depfile);
-    /// a link (`@rsp`) writes its output at once.
+    /// A fake C compiler logs starts and ends in order, then writes the
+    /// object and depfile. If configured, two FIFOs exchange start notices
+    /// so the slow compile cannot finish before b2 has started.
     #[cfg(unix)]
     fn fake_cc(dir: &Path, log: &Path) -> String {
         use std::os::unix::fs::PermissionsExt as _;
         let cc = dir.join("fakecc");
         let script = format!(
-            r#"#!/bin/sh
+            r#"#!/usr/bin/env bash
 case "$1" in -###|-print-resource-dir) exit 1;; esac
 out=; src=; dep=
 while [ $# -gt 0 ]; do
@@ -1247,9 +1334,24 @@ while [ $# -gt 0 ]; do
   shift
 done
 if [ -z "$src" ]; then : > "$out"; exit 0; fi
-echo "start $(basename "$src") $(date +%s.%N)" >> {log}
-case "$(basename "$src")" in slow*) sleep 1;; *) sleep 0.1;; esac
-echo "end $(basename "$src") $(date +%s.%N)" >> {log}
+name=${{src##*/}}
+dir=${{0%/*}}
+wait_for_compile() {{
+    IFS= read -r -t 20 event < "$dir/$1" && [ "$event" = start ] || {{
+        printf 'compile barrier timed out: %s waiting for %s\n' "$name" "$1" >&2
+        exit 1
+    }}
+}}
+if [ "$name" = b2.c ]; then wait_for_compile slow-start; fi
+printf 'start %s\n' "$name" >> "{log}"
+case "$name" in
+    slow_a.c)
+        printf 'start\n' > "$dir/slow-start"
+        wait_for_compile b2-start
+        ;;
+    b2.c) printf 'start\n' > "$dir/b2-start" ;;
+esac
+printf 'end %s\n' "$name" >> "{log}"
 [ -n "$dep" ] && echo "$out: $src" > "$dep"
 echo obj > "$out"
 "#,
@@ -1260,18 +1362,16 @@ echo obj > "$out"
         cc.display().to_string()
     }
 
-    /// The start and end time of each source in a fake compiler's log.
+    /// The start and end positions of each source in a fake compiler's log.
     #[cfg(unix)]
-    fn spans(log: &Path) -> std::collections::BTreeMap<String, (f64, f64)> {
+    fn spans(log: &Path) -> std::collections::BTreeMap<String, (usize, usize)> {
         let mut out = std::collections::BTreeMap::new();
-        for l in std::fs::read_to_string(log).unwrap().lines() {
-            let mut w = l.split(' ');
-            let (Some(what), Some(name), Some(t)) = (w.next(), w.next(), w.next()) else {
-                continue;
-            };
-            let t: f64 = t.parse().unwrap();
-            let e = out.entry(name.to_string()).or_insert((0.0, 0.0));
-            if what == "start" { e.0 = t } else { e.1 = t }
+        for (at, line) in std::fs::read_to_string(log).unwrap().lines().enumerate() {
+            let (what, name) = line.split_once(' ').unwrap();
+            let e = out
+                .entry(name.to_string())
+                .or_insert((usize::MAX, usize::MAX));
+            if what == "start" { e.0 = at } else { e.1 = at }
         }
         out
     }
@@ -1288,6 +1388,23 @@ echo obj > "$out"
         std::fs::create_dir_all(&base).unwrap();
         let log = base.join("log");
         let cc = vec![fake_cc(&base, &log)];
+        use std::io::BufRead as _;
+        use std::process::Stdio;
+
+        let mut keeper = relift_proc::command("bash")
+            .args([
+                "-ec",
+                "mkfifo slow-start b2-start; exec 3<>slow-start 4<>b2-start; printf 'ready\\n'; read -r || :",
+            ])
+            .current_dir(&base)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut reader = std::io::BufReader::new(keeper.stdout.take().unwrap());
+        let mut ready = String::new();
+        reader.read_line(&mut ready).unwrap();
+        assert_eq!(ready, "ready\n");
         let store = base.join("store");
         let mut entries = Vec::new();
         for (unit, files) in [
@@ -1317,7 +1434,9 @@ echo obj > "$out"
         );
         let row = ui.row("");
         ui.begin(row, "compile");
-        build_shared(&entries, &base.join("graph"), (ninja, 2), (&mut ui, row)).unwrap();
+        let built = build_shared(&entries, &base.join("graph"), (ninja, 2), (&mut ui, row));
+        assert!(keeper.wait().unwrap().success());
+        built.unwrap();
         let out = String::from_utf8_lossy(ui.sink()).into_owned();
         assert!(
             out.lines()
@@ -1330,14 +1449,14 @@ echo obj > "$out"
         );
         let s = spans(&log);
         assert_eq!(s.len(), 5, "{s:?}");
-        let slow = s["slow_a.c"];
-        for b in ["b1.c", "b2.c"] {
-            let (start, end) = s[b];
-            assert!(
-                start < slow.1 && end > slow.0,
-                "{b} ran while slow_a.c did: {s:?}"
-            );
-        }
+        assert!(
+            s.values()
+                .all(|&(start, end)| start < end && end < usize::MAX),
+            "{s:?}"
+        );
+        let (slow_start, slow_end) = s["slow_a.c"];
+        let (b2_start, _) = s["b2.c"];
+        assert!(slow_start < b2_start && b2_start < slow_end, "{s:?}");
         for e in &entries {
             assert!(e.output.exists(), "{}", e.output.display());
         }

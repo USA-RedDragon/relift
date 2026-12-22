@@ -31,7 +31,7 @@ static int64_t install(int64_t h, bool cloexec, uint8_t records)
     if (h < 0)
         return h;
     for (int i = 0; i < LX_MAX_FDS; i++)
-        if (lx.fds[i].host < 0) {
+        if (lx.fds[i].host < 0 && !lx.fds[i].virt && !lx.fds[i].vdir) {
             lx.fds[i] = (lx_fd){ .host = (int)h, .cloexec = cloexec, .records = records };
             return i;
         }

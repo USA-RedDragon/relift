@@ -82,7 +82,7 @@ def capture():
 #define vkGetFenceStatus(...) result
 #define vkResetFences(...) (++releases)
 #define vkf_capture_flush() ((void)0)
-''' + between(swap, 'static void shot_free(', 'static void retire_semaphores(') + '''
+''' + between(swap, 'static void shot_free(', 'static void host_release(') + '''
 static bool shot(vkf_swap *s) {
     void *fence=mapped, *cb=mapped, *mem=mapped, *buf=mapped;
     bool ok = false;
@@ -135,7 +135,7 @@ int main(void) {
 
 
 def capture_reuse():
-    tail = between(swap[swap.index('static void capture(vkf_swap *s, VkQueue q, uint32_t i, uint64_t frame)\n{'):],
+    tail = between(swap[swap.index('static void capture(vkf_swap *s, VkQueue q, uint32_t i, uint64_t frame, uint64_t at)\n{'):],
                    '    VkSubmitInfo si =', '    vkf_capture_job job = {').split('\n', 1)[1]
     acquire = between(swap, '        if (s->cap_img == i + 1) {', '        uint32_t hi = 0;')
     run(preamble + """

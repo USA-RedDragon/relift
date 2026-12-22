@@ -43,6 +43,8 @@ typedef struct rl_ffxfi_frame_in {
     bool hudless_encoded;
     /** @brief Optional premultiplied linear UI view, composited over the interpolated scene. */
     uint64_t ui;
+    uint64_t alternate_ui;
+    rl_upscale_image alternate_out;
     /**
      * @brief The frame before (its HUD-less one when hudless is given), or a zero handle: then the colour of the
      * previous dispatch, kept in a copy.

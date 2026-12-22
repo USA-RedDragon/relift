@@ -7,6 +7,7 @@
  */
 #include "tc.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -662,12 +663,13 @@ static bool cal_is(const cal *c, uint32_t y, uint32_t mo, uint32_t d, uint32_t h
            c->wday == wd && c->yday == yd && strcmp(c->name, name) == 0 && c->dst == dst && c->gmt_offset == off;
 }
 
+#ifndef _WIN32
 TEST(time_zone_follows_the_host_zone)
 {
-#ifndef _WIN32
     FILE *f = fopen("/usr/share/zoneinfo/America/Chicago", "rb");
-    if (!f)
+    if (!T_PREREQUISITE("host America/Chicago zoneinfo", f || (errno != ENOENT && errno != ENOTDIR)))
         return;
+    CHECK(f != NULL);
     fclose(f);
     env e = boot_in("America/Chicago");
     libnx_time u;
@@ -698,15 +700,14 @@ TEST(time_zone_follows_the_host_zone)
     CHECK_EQ(rc_of(call_buf(&e, u.zone, 4, name, sizeof name, 'b', rule, RULE_SIZE)), 0);
     c = calendar_of(&e, u.zone, 100, 1768478400, rule, &ok);
     CHECK(cal_is(&c, 2026, 1, 15, 12, 0, 0, 4, 14, "UTC", 0, 0));
-#endif
 }
 
 TEST(time_zone_loads_real_names_from_the_host_zoneinfo)
 {
-#ifndef _WIN32
     FILE *f = fopen("/usr/share/zoneinfo/Asia/Tokyo", "rb");
-    if (!f)
+    if (!T_PREREQUISITE("host Asia/Tokyo zoneinfo", f || (errno != ENOENT && errno != ENOTDIR)))
         return;
+    CHECK(f != NULL);
     fclose(f);
     env e = boot_in("America/Chicago");
     libnx_time u;
@@ -725,8 +726,8 @@ TEST(time_zone_loads_real_names_from_the_host_zoneinfo)
     CHECK_EQ(rc_of(call_buf(&e, u.zone, 4, name, sizeof name, 'b', rule, RULE_SIZE)), 0);
     c = calendar_of(&e, u.zone, 100, 1768478400, rule, &ok);
     CHECK(ok && c.hour == 6 && c.gmt_offset == -21600);
-#endif
 }
+#endif
 
 TEST(time_zone_loads_the_gmt_rule_scarlet_asks_for)
 {

@@ -200,11 +200,9 @@ out:
 TEST(nvn_astc_gpu_decodes_every_footprint_as_the_cpu_decoder_does)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_astc_gpu_on());
-    if (!nvn_astc_gpu_on())
-        return;
     enum { N = 36864 };
     static uint8_t blocks[16 * N];
     uint64_t total = 0;
@@ -215,12 +213,12 @@ TEST(nvn_astc_gpu_decodes_every_footprint_as_the_cpu_decoder_does)
                 random_block(blocks + 16 * i);
             uint32_t first = 0, bad = compare(footprints[f][0], footprints[f][1], srgb, blocks, N, &first);
             if (bad)
-                printf("    %ux%u %s: %u texels differ, first in block %u\n", footprints[f][0], footprints[f][1],
+                t_note("    %ux%u %s: %u texels differ, first in block %u\n", footprints[f][0], footprints[f][1],
                        srgb ? "sRGB" : "UNORM", bad, first);
             failed += bad != 0;
             total += N;
         }
-    printf("    %llu random blocks over 14 footprints, UNORM and sRGB: %u of 28 footprint-encodings differ\n",
+    t_note("    %llu random blocks over 14 footprints, UNORM and sRGB: %u of 28 footprint-encodings differ\n",
            (unsigned long long)total, failed);
     CHECK_EQ(failed, 0u);
 }
@@ -228,8 +226,9 @@ TEST(nvn_astc_gpu_decodes_every_footprint_as_the_cpu_decoder_does)
 TEST(nvn_astc_gpu_decodes_a_partial_image_with_layers_and_levels_as_the_cpu_decoder_does)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !nvn_astc_gpu_on())
+    if (!T_NEED_NVN(&probes))
         return;
+    CHECK(nvn_astc_gpu_on());
     const uint32_t bw = 6, bh = 5, w = 37, h = 23, layers = 2;
     uint32_t lw[2] = { w, w >> 1 }, lh[2] = { h, h >> 1 };
     uint32_t nb[2], at[2], total = 0;
@@ -243,8 +242,7 @@ TEST(nvn_astc_gpu_decodes_a_partial_image_with_layers_and_levels_as_the_cpu_deco
     uint8_t *smap = NULL, *dmap = NULL;
     CHECK(host_buffer(16ull * total, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, &src, &sm, &smap));
     CHECK(host_buffer(4ull * w * h * layers * 2, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &dst, &dm, &dmap));
-    if (!smap || !dmap)
-        return;
+    CHECK(smap && dmap);
     for (uint32_t i = 0; i < total; i++)
         random_block(smap + 16 * i);
     VkImage img = 0;
@@ -274,7 +272,7 @@ TEST(nvn_astc_gpu_decodes_a_partial_image_with_layers_and_levels_as_the_cpu_deco
             nvn_astc_image(bw, bh, false, lw[l], lh[l], smap + 16ull * (at[l] + nb[l] * k), want);
             bad += memcmp(dmap + out_at[l] + 4ull * lw[l] * lh[l] * k, want, 4ull * lw[l] * lh[l]) != 0;
         }
-    printf("    37x23 image of 6x5 blocks, 2 layers, 2 levels: %u of 4 level-layers differ from the CPU decoder\n", bad);
+    t_note("    37x23 image of 6x5 blocks, 2 layers, 2 levels: %u of 4 level-layers differ from the CPU decoder\n", bad);
     CHECK_EQ(bad, 0u);
     VK(vkDestroyImage)(g.dev, img, NULL);
     VK(vkFreeMemory)(g.dev, im, NULL);
@@ -296,8 +294,9 @@ static VkResult count_reset(VkDevice device, VkDescriptorPool descriptors, VkDes
 TEST(nvn_astc_gpu_reports_no_room_past_a_batchs_decodes_and_room_again_after_release)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !nvn_astc_gpu_on())
+    if (!T_NEED_NVN(&probes))
         return;
+    CHECK(nvn_astc_gpu_on());
     nvn_astc_gpu_slot(1);
     nvn_astc_gpu_release(1);
     CHECK(nvn_astc_gpu_room(4096));
@@ -307,8 +306,7 @@ TEST(nvn_astc_gpu_reports_no_room_past_a_batchs_decodes_and_room_again_after_rel
     VkDeviceMemory sm = 0;
     uint8_t *smap = NULL;
     CHECK(host_buffer(16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, &src, &sm, &smap));
-    if (!smap)
-        return;
+    CHECK(smap);
     random_block(smap);
     VkImage img = 0;
     VkDeviceMemory im = 0;
@@ -347,11 +345,19 @@ typedef struct rig {
     replay r;
 } rig;
 
+static bool native_astc(uint32_t format)
+{
+    VkImageAspectFlags aspect;
+    VkFormatProperties props;
+    VK(vkGetPhysicalDeviceFormatProperties)(g.phys, nvn_vk_format(format, &aspect), &props);
+    return (props.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) != 0;
+}
+
 TEST(nvn_a_guest_astc_texture_uploaded_on_a_host_without_astc_holds_the_cpu_decoders_texels)
 {
     static rig k;
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     nvn_test_guest_memory(k.mem, sizeof k.mem);
     memset(&k, 0, sizeof k);
@@ -362,6 +368,8 @@ TEST(nvn_a_guest_astc_texture_uploaded_on_a_host_without_astc_holds_the_cpu_deco
     CHECK(nvn_pool_make(gpool, 0, sizeof k.mem, 0x2a1));
     nvn_tex_desc d = { .target = 1, .format = 123, .width = 200, .height = 120, .depth = 1, .levels = 4, .pool = gpool,
                        .offset = 0x10000 };
+    if (!T_NEED_FEATURE("ASTC decode fallback", !native_astc(d.format)))
+        return;
     CHECK(nvn_tex_layout(&d));
     uint32_t bpb = 0, bw = 0, bh = 0;
     CHECK(nvn_tex_format(d.format, &bpb, &bw, &bh));
@@ -373,11 +381,7 @@ TEST(nvn_a_guest_astc_texture_uploaded_on_a_host_without_astc_holds_the_cpu_deco
     CHECK(v != NULL);
     if (!v)
         return;
-    if (!v->decoded) {
-        printf("    the host samples ASTC itself: nothing is decoded, skipped\n");
-        CHECK(nvn_vk_flush(&k.r));
-        return;
-    }
+    CHECK(v->decoded);
     CHECK(v->astc_store);
     uint64_t at[4], total = 0;
     for (uint32_t l = 0; l < 4; l++) {
@@ -405,7 +409,7 @@ TEST(nvn_a_guest_astc_texture_uploaded_on_a_host_without_astc_holds_the_cpu_deco
         nvn_astc_image(bw, bh, false, w, h, guest_blocks, want);
         bad += memcmp(out.map + at[l], want, 4ull * w * h) != 0;
     }
-    printf("    200x120 %ux%u ASTC texture, 4 levels, made and uploaded as a game's: %u of 4 levels differ from the CPU "
+    t_note("    200x120 %ux%u ASTC texture, 4 levels, made and uploaded as a game's: %u of 4 levels differ from the CPU "
            "decoder\n", bw, bh, bad);
     CHECK_EQ(bad, 0u);
 }
@@ -418,7 +422,7 @@ TEST(nvn_a_guest_astc_texture_on_a_host_with_astc_keeps_the_guests_blocks)
 {
     static rig k;
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     nvn_test_guest_memory(k.mem, sizeof k.mem);
     memset(&k, 0, sizeof k);
@@ -429,6 +433,8 @@ TEST(nvn_a_guest_astc_texture_on_a_host_with_astc_keeps_the_guests_blocks)
     CHECK(nvn_pool_make(gpool, 0, sizeof k.mem, 0x2a1));
     nvn_tex_desc d = { .target = 1, .format = 123, .width = 200, .height = 120, .depth = 1, .levels = 4, .pool = gpool,
                        .offset = 0x10000 };
+    if (!T_NEED_FEATURE("native ASTC sampling", native_astc(d.format)))
+        return;
     CHECK(nvn_tex_layout(&d));
     uint32_t bpb = 0, bw = 0, bh = 0;
     CHECK(nvn_tex_format(d.format, &bpb, &bw, &bh));
@@ -439,11 +445,7 @@ TEST(nvn_a_guest_astc_texture_on_a_host_with_astc_keeps_the_guests_blocks)
     CHECK(v != NULL);
     if (!v)
         return;
-    if (v->decoded) {
-        printf("    the host does not sample ASTC: decoded, skipped\n");
-        CHECK(nvn_vk_flush(&k.r));
-        return;
-    }
+    CHECK(!v->decoded);
     uint64_t at[4], total = 0, lsize[4];
     for (uint32_t l = 0; l < 4; l++) {
         uint32_t w = d.width >> l, h = d.height >> l;
@@ -470,7 +472,7 @@ TEST(nvn_a_guest_astc_texture_on_a_host_with_astc_keeps_the_guests_blocks)
         CHECK(nvn_tex_read(&d, k.mem + d.offset, l, 0, &rg, guest_blocks));
         bad += memcmp(out.map + at[l], guest_blocks, lsize[l]) != 0;
     }
-    printf("    200x120 %ux%u ASTC texture, 4 levels, kept as ASTC (VkFormat %d): %u of 4 levels differ from the guest's "
+    t_note("    200x120 %ux%u ASTC texture, 4 levels, kept as ASTC (VkFormat %d): %u of 4 levels differ from the guest's "
            "blocks\n", bw, bh, (int)v->format, bad);
     CHECK_EQ(bad, 0u);
     nvn_vk_staging_free(&out);
@@ -523,7 +525,7 @@ TEST(nvn_decoded_astc_moves_between_memories_by_use_with_the_cpu_decoders_texels
 {
     static rig k;
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_texset_layout());
     nvn_test_guest_memory(k.mem, sizeof k.mem);
@@ -535,6 +537,8 @@ TEST(nvn_decoded_astc_moves_between_memories_by_use_with_the_cpu_decoders_texels
     CHECK(nvn_pool_make(gpool, 0, sizeof k.mem, 0x2a1));
     nvn_tex_desc d = { .target = 1, .format = 123, .width = 200, .height = 120, .depth = 1, .levels = 4, .pool = gpool,
                        .offset = 0x40000 };
+    if (!T_NEED_FEATURE("ASTC decode fallback", !native_astc(d.format)))
+        return;
     CHECK(nvn_tex_layout(&d));
     CHECK(d.offset + d.size <= sizeof k.mem);
     for (uint64_t i = 0; i < d.size; i += 16)
@@ -550,10 +554,7 @@ TEST(nvn_decoded_astc_moves_between_memories_by_use_with_the_cpu_decoders_texels
     CHECK(v != NULL);
     if (!v)
         return;
-    if (!v->decoded) {
-        printf("    the host samples ASTC itself: nothing is decoded, skipped\n");
-        return;
-    }
+    CHECK(v->decoded);
     VkMemoryRequirements req;
     VK(vkGetImageMemoryRequirements)(g.dev, v->image, &req);
     bool outside = nvn_vk_mem_type_outside(req.memoryTypeBits) >= 0;
@@ -584,7 +585,7 @@ TEST(nvn_decoded_astc_moves_between_memories_by_use_with_the_cpu_decoders_texels
     CHECK(nvn_vk_image(&k.r, tex) == v);
     CHECK(!v->sysmem);
     CHECK_EQ(levels_differing(&k, v, &d), 0u);
-    printf("    decoded ASTC 200x120, 4 levels: system memory %s; texels equal the CPU decoder's after the sync, the move "
+    t_note("    decoded ASTC 200x120, 4 levels: system memory %s; texels equal the CPU decoder's after the sync, the move "
            "to the device, the demotion and the move back\n",
            outside ? "exists" : "absent (nothing moves)");
 }
@@ -598,7 +599,7 @@ TEST(nvn_a_guest_astc_texture_made_again_with_the_same_blocks_is_copied_not_deco
 {
     static rig k;
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     nvn_test_guest_memory(k.mem, sizeof k.mem);
     memset(&k, 0, sizeof k);
@@ -609,6 +610,8 @@ TEST(nvn_a_guest_astc_texture_made_again_with_the_same_blocks_is_copied_not_deco
     CHECK(nvn_pool_make(gpool, 0, sizeof k.mem, 0x2a1));
     nvn_tex_desc a = { .target = 1, .format = 123, .width = 200, .height = 120, .depth = 1, .levels = 4, .pool = gpool,
                        .offset = 0x10000 };
+    if (!T_NEED_FEATURE("ASTC decode fallback", !native_astc(a.format)))
+        return;
     CHECK(nvn_tex_layout(&a));
     nvn_tex_desc b = a, c = a;
     b.offset = 0x40000;
@@ -628,10 +631,7 @@ TEST(nvn_a_guest_astc_texture_made_again_with_the_same_blocks_is_copied_not_deco
     nvn_vk_astc_reused(&r0, &rb0);
     vimg *va = nvn_vk_image(&k.r, ta);
     CHECK(va != NULL);
-    if (!va || !va->decoded) {
-        printf("    the host samples ASTC itself: nothing is decoded, skipped\n");
-        return;
-    }
+    CHECK(va->decoded);
     nvn_vk_astc_reused(&r1, &rb1);
     CHECK_EQ(r1 - r0, 0u);
     vimg *vb = nvn_vk_image(&k.r, tb);
@@ -647,7 +647,7 @@ TEST(nvn_a_guest_astc_texture_made_again_with_the_same_blocks_is_copied_not_deco
     CHECK_EQ(r2 - r0, 1u);
     if (vc)
         CHECK_EQ(levels_differing(&k, vc, &c), 0u);
-    printf("    two 200x120 ASTC textures with the same blocks: the second copied (%llu reused), a third with other "
+    t_note("    two 200x120 ASTC textures with the same blocks: the second copied (%llu reused), a third with other "
            "blocks decoded\n", (unsigned long long)(r2 - r0));
 }
 
@@ -695,11 +695,9 @@ static bool bc3_image(VkCommandBuffer cb, bool srgb, uint32_t w, uint32_t h, VkI
 TEST(nvn_astc_kept_as_bc3_holds_the_decoders_colours_within_the_blocks_box)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_astc_bc_on());
-    if (!nvn_astc_bc_on())
-        return;
     enum { NX = 64, NY = 32, N = NX * NY };
     static uint8_t blocks[16 * N];
     for (uint32_t i = 0; i < N; i++) {
@@ -755,7 +753,7 @@ TEST(nvn_astc_kept_as_bc3_holds_the_decoders_colours_within_the_blocks_box)
                     box_bad += v < lo[c] - (c == 3 ? 0 : 8) || v > hi[c] + (c == 3 ? 0 : 8);
             }
     }
-    printf("    %u flat and %u random 4x4 ASTC blocks as BC3: %u flat texel channels off, %u outside the box\n", N / 2,
+    t_note("    %u flat and %u random 4x4 ASTC blocks as BC3: %u flat texel channels off, %u outside the box\n", N / 2,
            N / 2, flat_bad, box_bad);
     CHECK_EQ(flat_bad, 0u);
     CHECK_EQ(box_bad, 0u);
@@ -775,7 +773,7 @@ TEST(nvn_gpu_compress_textures_keeps_a_large_astc_texture_as_bc3_and_leaves_a_sm
 {
     static rig k;
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     nvn_test_guest_memory(k.mem, sizeof k.mem);
     memset(&k, 0, sizeof k);
@@ -786,6 +784,8 @@ TEST(nvn_gpu_compress_textures_keeps_a_large_astc_texture_as_bc3_and_leaves_a_sm
     CHECK(nvn_pool_make(gpool, 0, sizeof k.mem, 0x2a1));
     nvn_tex_desc b = { .target = 1, .format = 125, .width = 512, .height = 512, .depth = 1, .levels = 2, .pool = gpool,
                        .offset = 0x10000 };
+    if (!T_NEED_FEATURE("ASTC decode fallback", !native_astc(b.format)))
+        return;
     CHECK(nvn_tex_layout(&b));
     nvn_tex_desc s = b, o = b;
     s.width = s.height = 64;
@@ -809,17 +809,11 @@ TEST(nvn_gpu_compress_textures_keeps_a_large_astc_texture_as_bc3_and_leaves_a_sm
     CHECK(rl_settings_set("gpu.compress_textures", "false") == RL_SETTING_OK);
     vimg *vo = nvn_vk_image(&k.r, off);
     CHECK(vb && vs && vo);
-    if (!vb || !vs || !vo)
+    CHECK(vb->decoded);
+    if (!T_NEED_FEATURE("BC3 texture compression", nvn_astc_bc_supported()))
         return;
-    if (!vb->decoded) {
-        printf("    the host samples ASTC itself: nothing is decoded, skipped\n");
-        return;
-    }
-    if (!nvn_astc_bc_on()) {
-        printf("    the host samples no BC3: skipped\n");
-        return;
-    }
-    printf("    512x512 6x6 ASTC: %llu bytes as BC3 against %llu as RGBA8 (setting off), 64x64 stays %llu\n",
+    CHECK(nvn_astc_bc_on());
+    t_note("    512x512 6x6 ASTC: %llu bytes as BC3 against %llu as RGBA8 (setting off), 64x64 stays %llu\n",
            (unsigned long long)vb->memory_size, (unsigned long long)vo->memory_size,
            (unsigned long long)vs->memory_size);
     CHECK(vb->format == VK_FORMAT_BC3_UNORM_BLOCK);
@@ -837,8 +831,9 @@ TEST(nvn_astc_gpu_decode_leaves_the_bound_state_cache_clear)
 {
     static rig k;
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !nvn_astc_gpu_on())
+    if (!T_NEED_NVN(&probes))
         return;
+    CHECK(nvn_astc_gpu_on());
     memset(&k, 0, sizeof k);
     k.r.c = &k.c;
     k.r.mem = k.mem;
@@ -847,8 +842,7 @@ TEST(nvn_astc_gpu_decode_leaves_the_bound_state_cache_clear)
     VkDeviceMemory sm = 0;
     uint8_t *smap = NULL;
     CHECK(host_buffer(16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, &src, &sm, &smap));
-    if (!smap)
-        return;
+    CHECK(smap);
     random_block(smap);
     CHECK(nvn_vk_begin(&k.r));
     VkImage img = 0;

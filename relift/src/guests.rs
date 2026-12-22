@@ -124,7 +124,13 @@ pub const GUESTS: &[Guest] = &[
         label: "Nintendo DS",
         input: "a cartridge image",
         dev_build: true,
-        package: Package::Cross,
+        // The DS executable embeds its cartridge and banner, so the Linux
+        // packager needs the same host assets as the Game Boy guests.
+        package: if cfg!(target_os = "linux") {
+            Package::Always
+        } else {
+            Package::Cross
+        },
         sysroot: false,
         is_input: crate::nds::is_rom,
         import: |s, p, _, ui| crate::nds::import(s, p, ui),
@@ -179,6 +185,7 @@ pub const GUESTS: &[Guest] = &[
                 source: PathBuf::new(),
                 title: String::new(),
                 cross: None,
+                screenfx_llvm: false,
             })
         },
         run: crate::linux::run,
@@ -200,6 +207,7 @@ pub const GUESTS: &[Guest] = &[
                 source: PathBuf::new(),
                 title: String::new(),
                 cross: None,
+                screenfx_llvm: false,
             })
         },
         run: crate::macos::run,
@@ -261,10 +269,30 @@ pub fn by_key(key: &str) -> Option<&'static Guest> {
 
 /// The guest of the project in the working directory (`[game] guest` of
 /// its `relift.toml`); `None` for a Switch project.
-#[must_use]
-pub fn of_project() -> Option<&'static Guest> {
-    let t: toml::Table = std::fs::read_to_string("relift.toml").ok()?.parse().ok()?;
-    by_key(t.get("game")?.get("guest")?.as_str()?)
+pub fn of_project() -> Result<Option<&'static Guest>, BoxError> {
+    let manifest = crate::projectfile::FILE;
+    let text = match std::fs::read_to_string(manifest) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("{manifest}: {e}").into()),
+    };
+    let project: toml::Table = text.parse().map_err(|e| format!("{manifest}: {e}"))?;
+    let Some(game) = project.get("game") else {
+        return Ok(None);
+    };
+    let game = game.as_table().ok_or("relift.toml: game must be a table")?;
+    let Some(key) = game.get("guest") else {
+        return Ok(None);
+    };
+    let key = key
+        .as_str()
+        .ok_or("relift.toml: game.guest must be a string")?;
+    if key == "switch" {
+        return Ok(None);
+    }
+    by_key(key)
+        .map(Some)
+        .ok_or_else(|| format!("{manifest}: unknown guest {key:?}").into())
 }
 
 /// The guest whose input `path` is; `None` for a Switch dump.
@@ -308,6 +336,32 @@ mod tests {
         ];
         fs::remove_dir(dir).unwrap();
         assert_eq!(found, [true; 5]);
+    }
+
+    #[test]
+    fn rejects_unknown_project_guest() {
+        if std::env::var_os("RELIFT_TEST_UNKNOWN_GUEST").is_some() {
+            let result = format!("{:?}", of_project().map(|_| ()));
+            assert!(result.contains("unknown guest"), "{result}");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("relift-unknown-guest-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        relift_cache::write_if_changed(
+            &dir.join("relift.toml"),
+            b"[game]\nguest = \"not-a-guest\"\n",
+        )
+        .unwrap();
+        let status = relift_proc::command(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg("guests::tests::rejects_unknown_project_guest")
+            .arg("--nocapture")
+            .env("RELIFT_TEST_UNKNOWN_GUEST", "1")
+            .current_dir(&dir)
+            .status()
+            .unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(status.success());
     }
 
     #[test]

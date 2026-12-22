@@ -12,9 +12,14 @@ use sha2::{Digest, Sha256};
 use crate::{cli::Command, import::BoxError, projectfile, settings::Settings};
 
 mod generate;
+mod mod_sources;
 mod process;
+mod query;
 mod redirect;
+const SHARD_BYTES: usize = 1 << 20;
+mod target;
 mod trust;
+use target::Target;
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -27,6 +32,9 @@ struct Project {
     mods: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     peers: Vec<PathBuf>,
+    // Original module names are part of the guest ABI, even if staged under other names.
+    #[serde(skip)]
+    declared_images: Vec<PathBuf>,
     #[serde(
         default,
         rename = "trust-roots",
@@ -41,6 +49,10 @@ struct Project {
 #[serde(deny_unknown_fields)]
 struct Api {
     namespace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    version: Option<String>,
     exports: BTreeMap<String, String>,
     #[serde(default)]
     imports: BTreeMap<String, String>,
@@ -64,6 +76,12 @@ enum Input {
 }
 
 impl Project {
+    fn image_path<'a>(&'a self, index: usize, local: &'a Path) -> &'a Path {
+        self.declared_images
+            .get(index)
+            .map_or(local, PathBuf::as_path)
+    }
+
     fn load(&self) -> Result<(Api, Vec<u8>, Input, relift_guest::ModulePlan), BoxError> {
         let api: Api = toml::from_str(&fs::read_to_string(&self.abi)?)?;
         if !matches!(self.guest.as_str(), "linux" | "windows")
@@ -144,19 +162,51 @@ impl Project {
     }
 }
 
-fn projects(value: &toml::Value) -> Result<BTreeMap<String, Project>, BoxError> {
+fn projects(
+    value: &toml::Value,
+    originals: &BTreeMap<String, PathBuf>,
+) -> Result<BTreeMap<String, Project>, BoxError> {
     let entries = value
         .as_array()
         .map_or(std::slice::from_ref(value), Vec::as_slice);
     let mut out = BTreeMap::new();
-    for entry in entries {
-        let project: Project = entry.clone().try_into()?;
+    let mut pending = originals.clone();
+    for (index, entry) in entries.iter().enumerate() {
+        let mut project: Project = entry.clone().try_into()?;
+        if !originals.is_empty() {
+            project.declared_images = std::iter::once(&project.root)
+                .chain(&project.peers)
+                .cloned()
+                .collect();
+        }
+        // Slot numbers follow the declaration, before sorting by namespace.
+        let prefix = if value.is_array() {
+            format!("library[{index}]")
+        } else {
+            String::from("library")
+        };
+        let mut bind = |field: &str, path: &mut PathBuf| {
+            if let Some(local) = pending.remove(&format!("{prefix}.{field}")) {
+                *path = local;
+            }
+        };
+        bind("root", &mut project.root);
+        bind("abi", &mut project.abi);
+        for (i, peer) in project.peers.iter_mut().enumerate() {
+            bind(&format!("peers[{i}]"), peer);
+        }
+        if let Some(roots) = &mut project.trust_roots {
+            bind("trust-roots", roots);
+        }
         if !identifier(&project.namespace) {
             return Err(format!("invalid library namespace {}", project.namespace).into());
         }
         if let Some(previous) = out.insert(project.namespace.clone(), project) {
             return Err(format!("duplicate library namespace {}", previous.namespace).into());
         }
+    }
+    if let Some(slot) = pending.keys().next() {
+        return Err(format!("unknown library --original slot {slot}").into());
     }
     if out.is_empty() {
         return Err("expected at least one library".into());
@@ -168,7 +218,8 @@ fn projects(value: &toml::Value) -> Result<BTreeMap<String, Project>, BoxError> 
 ///
 /// # Errors
 /// Invalid product, input, signature, or failed host tool.
-pub fn dispatch(cmd: &Command, settings: &Settings) -> Result<bool, BoxError> {
+pub fn dispatch(cli: &crate::cli::Cli, settings: &Settings) -> Result<bool, BoxError> {
+    let cmd = &cli.command;
     let path = Path::new(projectfile::FILE);
     let table = if path.exists() {
         projectfile::merged(path)?
@@ -197,12 +248,21 @@ pub fn dispatch(cmd: &Command, settings: &Settings) -> Result<bool, BoxError> {
             namespace: api.namespace,
             mods: None,
             peers: Vec::new(),
+            declared_images: Vec::new(),
             trust_roots: None,
             crl_hosts: Vec::new(),
         };
         project.load()?;
         projectfile::write_stub(path, &format!("[library]\n{}", toml::to_string(&project)?))?;
         return Ok(true);
+    }
+    if table.contains_key("library")
+        && matches!(cmd, Command::Build { .. })
+        && (crate::pgo::requested(settings) || !settings.build.hot.as_os_str().is_empty())
+    {
+        return Err(
+            "profile and hot-list builds are for Switch projects, not library projects".into(),
+        );
     }
     let Some(lib) = table.get("library") else {
         if matches!(
@@ -222,8 +282,46 @@ pub fn dispatch(cmd: &Command, settings: &Settings) -> Result<bool, BoxError> {
     if table.contains_key("game") {
         return Err("cannot mix [game] and [library]".into());
     }
-    let projects = projects(lib)?;
+    if let Command::Mods {
+        action: crate::cli::ModsAction::Preview { guest, mods, .. },
+    } = cmd
+        && matches!(guest.as_str(), "windows" | "linux")
+    {
+        let rows = mods
+            .iter()
+            .map(|path| {
+                mod_sources::read(path)?;
+                Ok(serde_json::json!({"code": true, "data": false}))
+            })
+            .collect::<Result<Vec<_>, BoxError>>()?;
+        println!("{}", serde_json::to_string(&rows)?);
+        return Ok(true);
+    }
+    let projects = projects(lib, crate::cli::originals())?;
     match cmd {
+        Command::Settings { guest: Some(_), .. } => {
+            return Err(
+                "library exports and imports use an interface TOML, not per-game settings".into(),
+            );
+        }
+        Command::Settings {
+            json,
+            resources,
+            source,
+            ..
+        } => {
+            if resources.is_empty() {
+                query::describe(*json)?;
+            } else if resources.iter().all(|t| t == "host") {
+                query::resources(settings, &projects, source.as_deref())?;
+            } else {
+                for name in resources.iter().filter(|name| *name != "host") {
+                    Target::select(std::slice::from_ref(name), &[])?;
+                }
+                return crate::resources::describe(settings, resources, source.as_deref())
+                    .map(|()| true);
+            }
+        }
         Command::RefreshTrust { library, offline } => {
             let project = projects.get(library).ok_or("unknown library")?;
             let dir = std::env::current_dir()?.join("build/library").join(library);
@@ -256,8 +354,24 @@ pub fn dispatch(cmd: &Command, settings: &Settings) -> Result<bool, BoxError> {
             target,
             mods,
             dev,
+            apple_sdk,
             ..
-        } if target.is_empty() && !dev && cfg!(target_os = "linux") => {
+        } => {
+            if *dev {
+                return Err(
+                    "library --dev: incremental executable runner requires a program entry point"
+                        .into(),
+                );
+            }
+            if apple_sdk.is_some() {
+                return Err("library --apple-sdk: library builds do not use an Apple SDK".into());
+            }
+            let target = if matches!(target.as_slice(),[name] if name=="host") {
+                &[][..]
+            } else {
+                target.as_slice()
+            };
+            let host = Target::select(target, crate_type)?;
             let project = match library {
                 Some(name) => projects
                     .get(name)
@@ -267,7 +381,16 @@ pub fn dispatch(cmd: &Command, settings: &Settings) -> Result<bool, BoxError> {
             };
             let mut paths = Vec::from_iter(project.mods.iter().cloned());
             paths.extend_from_slice(mods);
-            build(settings, project, crate_type, &paths)?
+            let mut ui = crate::ui::open(settings, cli);
+            build(
+                settings,
+                project,
+                crate_type,
+                &paths,
+                (host, !target.is_empty()),
+                &mut ui,
+            )?;
+            ui.complete();
         }
         Command::Run { .. } => {
             return Err(
@@ -276,7 +399,7 @@ pub fn dispatch(cmd: &Command, settings: &Settings) -> Result<bool, BoxError> {
         }
         _ => {
             return Err(
-                "library projects support info and native Linux build without --dev".into(),
+                "library projects support info, native library build and wasm32-wasip1 C emission without --dev".into(),
             );
         }
     }
@@ -293,22 +416,61 @@ fn build(
     project: &Project,
     kinds: &[String],
     mods: &[PathBuf],
+    (target, explicit): (Target, bool),
+    ui: &mut crate::ui::Ui,
 ) -> Result<(), BoxError> {
+    let wasi = target == Target::Wasi;
     let (api, bytes, placed, plan) = project.load()?;
     let ns = &api.namespace;
     let win = project.guest == "windows";
     let x64 = win
         || matches!(&placed, Input::Elf(p) if relift_linux::cpu::Arch::of(p.object.machine) == Some(relift_linux::cpu::Arch::X64));
-    if !mods.is_empty() && !x64 {
+    if wasi && x64 {
+        return Err("wasm32-wasip1 C emission requires a Linux AArch64 library".into());
+    }
+    if target.extern_shared() && x64 {
+        return Err(format!(
+            "{} library output requires a Linux AArch64 guest",
+            target.name()
+        )
+        .into());
+    }
+    let mut redirect_paths = Vec::new();
+    let mut mod_sources = Vec::new();
+    for path in mods {
+        match mod_sources::read(path)? {
+            mod_sources::ModInput::Redirect(path) => redirect_paths.push(path),
+            mod_sources::ModInput::Sources(sources) => mod_sources.extend(sources),
+        }
+    }
+    if !redirect_paths.is_empty() && !x64 {
         return Err("entry redirects require an x86-64 library".into());
     }
-    let redirects = redirect::resolve(mods, &bytes, &api, &placed)?;
+    if wasi && !mod_sources.is_empty() {
+        return Err("C source mods require native library builds".into());
+    }
+    let redirects = redirect::resolve(&redirect_paths, &bytes, &api, &placed)?;
     let cpu = if x64 { "x64" } else { "arm64" };
-    let dir = std::env::current_dir()?.join("build/library").join(ns);
+    let dir = if wasi {
+        crate::build::project_out(settings)?
+            .1
+            .with_file_name("wasm32-wasip1")
+    } else {
+        let mut dir = std::env::current_dir()?.join("build/library").join(ns);
+        if explicit {
+            dir.push(target.name());
+        }
+        dir
+    };
     fs::create_dir_all(&dir)?;
-    let lock = relift_cache::lock_file(&dir.join("build.lock"))?;
-    lock.lock()?;
-    let work = dir.join("obj");
+    let _lock = if crate::wasm_c::can_compile() {
+        let lock = relift_cache::lock_file(&dir.join("build.lock"))?;
+        lock.lock()?;
+        Some(lock)
+    } else {
+        None
+    };
+    let work = dir.join(if wasi { "c" } else { "obj" });
     fs::create_dir_all(&work)?;
     let manifest = toml::to_string(&api)?;
     let hash = crate::linux::sha_hex(manifest.as_bytes());
@@ -331,19 +493,23 @@ fn build(
         Input::Elf(placed) => {
             let arch = relift_linux::cpu::Arch::of(placed.object.machine)
                 .ok_or("unsupported ELF machine")?;
-            let results = lift::lift_program(
-                std::slice::from_ref(&**placed),
-                (arch, relift_linux::cpu::GuestCpu::CortexA57),
-                image,
-                &lift::Emit {
-                    redirects: redirects.keys().copied().collect(),
-                    force_trampoline: true,
-                    cold: false,
-                    shard_bytes: 1 << 20,
-                    cache: None,
-                },
-                &sink,
-            )?;
+            let results = crate::linux::discover_elf(ui, &[], |on| {
+                lift::lift_program_progress(
+                    std::slice::from_ref(&**placed),
+                    (arch, relift_linux::cpu::GuestCpu::CortexA57),
+                    image,
+                    &lift::Emit {
+                        redirects: redirects.keys().copied().collect(),
+                        force_trampoline: true,
+                        cold: false,
+                        shard_bytes: SHARD_BYTES,
+                        cache: None,
+                        hooks: None,
+                    },
+                    &sink,
+                    on,
+                )
+            })?;
             for result in results {
                 for pc in redirects.keys() {
                     if !result.layout.functions.contains_key(pc) {
@@ -370,12 +536,21 @@ fn build(
         }
         Input::Pe(images) => {
             for (index, img) in images.iter().enumerate() {
-                let result = relift_windows::lift::lift_redirected(
-                    img,
-                    index,
-                    image,
-                    &sink,
-                    &redirects.keys().copied().collect(),
+                let row = ui.row(&img.name);
+                let result = crate::windows::discover_pe(ui, row, |on| {
+                    relift_windows::lift::lift_redirected_with(
+                        img,
+                        index,
+                        image,
+                        &sink,
+                        &redirects.keys().copied().collect(),
+                        on,
+                    )
+                });
+                ui.done(
+                    row,
+                    relift_progress::Line::new()
+                        .text(relift_progress::noun(result.functions as u64, "function")),
                 );
                 for pc in redirects.keys() {
                     if index == 0 && !result.entries.contains(pc) {
@@ -430,6 +605,7 @@ fn build(
     if win && (api.vulkan || plan.provided.iter().any(|k| k.starts_with("vulkan!"))) {
         public.push(format!("{ns}_vk_bind"));
         public.push(format!("{ns}_vk_proc"));
+        public.push(format!("{ns}_vk_device_token"));
         public.push(format!("{ns}_vk_retire"));
     }
     if x64 {
@@ -445,10 +621,13 @@ fn build(
         work.join("exports.map"),
         format!("{{ global: {}; local: *; }};\n", public.join("; ")),
     )?;
-    let file = project.root.file_name().map_or_else(
-        || "library.dll".into(),
-        |f| f.to_string_lossy().into_owned(),
-    );
+    let file = project
+        .image_path(0, &project.root)
+        .file_name()
+        .map_or_else(
+            || "library.dll".into(),
+            |f| f.to_string_lossy().into_owned(),
+        );
     let (header, c) = generate::render(
         &api,
         &plan,
@@ -463,8 +642,13 @@ fn build(
     sources.push(work.join("bridge.c"));
     put(work.join("image.c"), generate::data(&plan)?)?;
     sources.push(work.join("image.c"));
+    if wasi {
+        println!("Library C written to {} (not linked)", work.display());
+        return Ok(());
+    }
     sources.sort();
-    let rt = crate::build::runtime_dir(settings).canonicalize()?;
+    sources.extend(mod_sources);
+    let rt = crate::build::runtime_dir(settings)?.canonicalize()?;
     if x64 {
         sources.push(rt.join("cpus/x64/fp.c"));
         sources.push(rt.join("cpus/x64/cpuid.c"));
@@ -475,7 +659,7 @@ fn build(
         "-std=gnu11".into(),
         "-Wno-constant-conversion".into(),
         "-O2".into(),
-        "-fPIC".into(),
+        "-g0".into(),
         "-fno-strict-aliasing".into(),
         "-fvisibility=hidden".into(),
         format!("-I{}", rt.join("core/include").display()),
@@ -520,11 +704,13 @@ fn build(
         flags.push(format!("-I{}", rt.join("gpuapi/vk/gen/win64").display()));
         flags.push(format!("-I{}", rt.join("guests/windows/embed").display()));
     }
-    if cfg!(target_arch = "x86_64") {
+    if target != Target::Windows {
+        flags.push("-fPIC".into());
+    }
+    if target.arch() == "x86_64" {
         flags.push("-mcx16".into());
     }
-    let cc = crate::build::tool(&settings.toolchain.clang, "clang").ok_or("clang not found")?;
-    let ninja = crate::build::tool(&settings.toolchain.ninja, "ninja");
+    let ninja = query::tool(&settings.toolchain.ninja, "ninja");
     let compiles = sources
         .into_iter()
         .enumerate()
@@ -536,8 +722,8 @@ fn build(
             stage: 0,
         })
         .collect();
-    let host = relift_build::Plan {
-        cc: vec![cc.display().to_string()],
+    let mut host = relift_build::Plan {
+        cc: vec![],
         asm: None,
         compiles,
         output: work.join("joined.o"),
@@ -546,23 +732,102 @@ fn build(
         pools: vec![],
         root: None,
     };
-    let want = |s: &str| kinds.is_empty() || kinds.iter().any(|k| k == s);
-    relift_build::elf_library(
-        &host,
-        &work,
-        ninja.as_deref(),
-        settings.jobs,
-        ns,
-        want("shared"),
-        want("static"),
-    )?;
+    let shared = kinds.is_empty() || kinds.iter().any(|kind| kind == "shared");
+    let archive =
+        target == Target::Linux && (kinds.is_empty() || kinds.iter().any(|kind| kind == "static"));
+    let static_link: &[&str] = if target == Target::Linux {
+        &["-lm", "-pthread"]
+    } else {
+        &[]
+    };
+    let products = if target == Target::Linux {
+        let (compiler, zig) = query::compiler(settings).ok_or("no clang or zig on PATH")?;
+        #[cfg(unix)]
+        let compiler = if compiler.to_str().is_none() {
+            use std::os::unix::{ffi::OsStrExt, fs::symlink};
+            let id = crate::linux::sha_hex(compiler.as_os_str().as_bytes());
+            let alias = work.join(format!("compiler-{id}"));
+            match symlink(&compiler, &alias) {
+                Ok(()) => (),
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::AlreadyExists
+                        && fs::read_link(&alias)? == compiler => {}
+                Err(e) => return Err(e.into()),
+            }
+            alias
+        } else {
+            compiler
+        };
+        host.cc.push(
+            compiler
+                .into_os_string()
+                .into_string()
+                .map_err(|_| "non-UTF8 build directory")?,
+        );
+        if zig {
+            host.cc.push("cc".into());
+        }
+        let arch = target.arch();
+        if host.cc.get(1).is_some_and(|arg| arg == "cc") {
+            let cpu = if arch == "x86_64" {
+                "x86_64"
+            } else {
+                "generic"
+            };
+            host.cc.extend([
+                "-target".into(),
+                format!("{arch}-linux-gnu"),
+                format!("-mcpu={cpu}"),
+            ]);
+        } else {
+            let cpu = if arch == "x86_64" {
+                "-march=x86-64"
+            } else {
+                "-mcpu=generic"
+            };
+            host.cc.push(cpu.into());
+        }
+        relift_build::elf_library(
+            &host,
+            &work,
+            ninja.as_deref(),
+            settings.jobs,
+            ns,
+            shared,
+            archive,
+        )?;
+        vec![
+            (format!("lib{ns}.so"), "shared", shared),
+            (format!("lib{ns}.a"), "static", archive),
+        ]
+    } else {
+        let products = target.shared_plan(settings, &work, ns, &public, &mut host)?;
+        let archived = host.cc.get(1).is_some_and(|arg| arg == "cc").then(|| {
+            host.compiles
+                .iter()
+                .map(|compile| compile.obj.clone())
+                .collect()
+        });
+        let options = relift_build::BuildOptions {
+            env: &[],
+            archived: archived.as_ref(),
+        };
+        relift_build::build_with_env(
+            &host,
+            &work,
+            ninja.as_deref(),
+            settings.jobs,
+            options,
+            &mut |_| {},
+        )?;
+        target.validate_shared(&host.output, ns, &public)?;
+        products
+    };
     let mut artifacts = BTreeMap::new();
-    let static_link = ["-lm", "-pthread"];
-    for (ext, kind) in [("so", "shared"), ("a", "static")] {
-        let name = format!("lib{ns}.{ext}");
-        if want(kind) {
+    for (name, kind, publish) in products {
+        if publish {
             fs::rename(work.join(&name), dir.join(&name))?;
-            let link: &[&str] = if kind == "static" { &static_link } else { &[] };
+            let link: &[&str] = if kind == "static" { static_link } else { &[] };
             artifacts.insert(name, serde_json::json!({"kind": kind, "link": link}));
         } else if dir.join(&name).exists() {
             fs::remove_file(dir.join(&name))?;
@@ -585,10 +850,10 @@ fn build(
     });
     let report = serde_json::json!({
         "abi": api, "abi_sha256": hash, "guest": project.guest, "redirects": redirects,
-        "inventory": plan.exports, "host": std::env::consts::ARCH,
+        "inventory": plan.exports, "host": target.arch(), "target": target.name(),
         "pe_images": pe_images, "code_slots": code_slots,
         "artifacts": artifacts, "capabilities": capabilities,
-        "products": {"static": want("static"), "shared": want("shared")},
+        "products": {"static": archive, "shared": shared},
         "relocations": if win {vec!["DIR64"]} else {vec!["RELATIVE","JUMP_SLOT","GLOB_DAT","TLS_TPREL64"]},
         "tls": if win {"image-sized static TLS and callbacks"} else {"initial-exec, 64 KiB"},
         "host_services": plan.provided, "unlifted": unlifted,
@@ -601,4 +866,82 @@ fn build(
     put(dir.join("abi.json"), serde_json::to_vec_pretty(&report)?)?;
     println!("library: {}", dir.display());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn originals_relocate_declared_inputs_without_changing_the_recipe() {
+        let doc: toml::Table = toml::from_str(
+            "[library]\nguest='windows'\nnamespace='app'\nroot='app.dll'\nabi='api.toml'\n\
+             peers=['a.dll','b.dll']\ntrust-roots='roots.pem'\nmods='local'",
+        )
+        .unwrap();
+        let recipe = &doc["library"];
+        let before = recipe.clone();
+        let inputs = BTreeMap::from([
+            ("library.root".into(), PathBuf::from("stage/0")),
+            ("library.abi".into(), PathBuf::from("stage/1")),
+            ("library.peers[1]".into(), PathBuf::from("stage/2")),
+            ("library.trust-roots".into(), PathBuf::from("stage/3")),
+        ]);
+        let loaded = projects(recipe, &inputs).unwrap();
+        let app = &loaded["app"];
+        assert_eq!(app.root, Path::new("stage/0"));
+        assert_eq!(app.abi, Path::new("stage/1"));
+        assert_eq!(
+            app.peers,
+            [PathBuf::from("a.dll"), PathBuf::from("stage/2")]
+        );
+        assert_eq!(app.trust_roots.as_deref(), Some(Path::new("stage/3")));
+        assert_eq!(app.mods.as_deref(), Some(Path::new("local")));
+        assert_eq!(app.image_path(0, &app.root), Path::new("app.dll"));
+        assert_eq!(app.image_path(2, &app.peers[1]), Path::new("b.dll"));
+        assert_eq!(recipe, &before);
+    }
+
+    #[test]
+    fn array_slots_use_manifest_order_not_namespace_order() {
+        let doc: toml::Table = toml::from_str(
+            "[[library]]\nguest='linux'\nnamespace='z'\nroot='z.so'\nabi='z.toml'\n\
+             [[library]]\nguest='windows'\nnamespace='a'\nroot='a.dll'\nabi='a.toml'\npeers=['b.dll']",
+        )
+        .unwrap();
+        let inputs = BTreeMap::from([
+            ("library[0].abi".into(), PathBuf::from("other.toml")),
+            ("library[1].peers[0]".into(), PathBuf::from("peer")),
+        ]);
+        let loaded = projects(&doc["library"], &inputs).unwrap();
+        assert_eq!(loaded["z"].abi, Path::new("other.toml"));
+        assert_eq!(loaded["a"].abi, Path::new("a.toml"));
+        assert_eq!(loaded["a"].peers, [PathBuf::from("peer")]);
+    }
+
+    #[test]
+    fn only_exact_declared_input_slots_are_accepted() {
+        let doc: toml::Table = toml::from_str(
+            "[[library]]\nguest='windows'\nnamespace='app'\nroot='app.dll'\nabi='a.toml'\npeers=['b.dll']",
+        )
+        .unwrap();
+        for bad in [
+            "game.rom",
+            "library.abi",
+            "library[1].root",
+            "library[0].peers[1]",
+            "library[0].peers[00]",
+            "library[0].trust-roots",
+            "library[0].mods",
+        ] {
+            let inputs = BTreeMap::from([
+                ("library[0].root".into(), PathBuf::from("valid")),
+                (bad.into(), PathBuf::from("unknown")),
+            ]);
+            let Err(err) = projects(&doc["library"], &inputs) else {
+                panic!("accepted undeclared slot {bad}");
+            };
+            assert!(err.to_string().contains(bad));
+        }
+    }
 }

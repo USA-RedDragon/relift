@@ -10,6 +10,13 @@
 //! // coverage: n64/registers 0x04400000
 //! ```
 //!
+//! A `coverage-test:` mark, in a test, names the ids that test exercises; a
+//! table with `# evidence: tests` reads code with no test as partial:
+//!
+//! ```text
+//! // coverage-test: gc/modes gx.cmd.61
+//! ```
+//!
 //! A region holds a dispatch table that an extractor parses, such as a C
 //! `switch` whose case labels are syscall numbers:
 //!
@@ -48,6 +55,9 @@ pub struct Mark {
     pub file: String,
     /// The line, from 1.
     pub line: usize,
+    /// A `coverage-test:` mark: a test that exercises the ids, not code
+    /// that handles them.
+    pub test: bool,
 }
 
 /// One `coverage:region` of a file: the lines between the region line and
@@ -161,7 +171,7 @@ impl Sources {
             let Some(text) = s.text(&rel) else {
                 continue;
             };
-            if !text.contains("coverage:") {
+            if !text.contains("coverage:") && !text.contains("coverage-test:") {
                 // Keep memory low: most files hold no mark.
                 s.files.borrow_mut().remove(&rel);
                 continue;
@@ -222,19 +232,23 @@ impl Sources {
                 }
                 continue;
             }
-            if let Some(rest) = mark_text(line, "coverage:")
+            let kind = ["coverage:", "coverage-test:"]
+                .into_iter()
+                .find_map(|k| mark_text(line, k).map(|r| (k, r)));
+            if let Some((key, rest)) = kind
                 && let Some((table, ids)) = table_and_rest(rest)
             {
                 let ids: Vec<String> = ids.split_whitespace().map(str::to_string).collect();
                 if ids.is_empty() {
                     self.problems
-                        .push(format!("{rel}:{n}: coverage mark for {table} names no id"));
+                        .push(format!("{rel}:{n}: {key} mark for {table} names no id"));
                 }
                 self.marks.push(Mark {
                     table: table.to_string(),
                     ids,
                     file: rel.to_string(),
                     line: n,
+                    test: key == "coverage-test:",
                 });
             }
             if let Some((_, _, body)) = &mut open {

@@ -358,6 +358,7 @@ static inline uint64_t rl_ldapr(const uint8_t *mem, uint64_t a, unsigned size)
  * the load saw (the ABA case a value compare alone passes). Plain stores do not bump it. A store-exclusive holds the slot lock (bit 0) from its generation check to the end of its swap.
  */
 RL_RUNTIME_API extern uint32_t rl_excl_gen[RL_EXCL_GENS];
+RL_RUNTIME_API extern uint32_t rl_excl_open[RL_EXCL_GENS];
 
 /**
  * @brief Dev counters of the exclusive monitor (`-DRL_EXCL_STATS`; off in every shipped build): [0] store-exclusive
@@ -455,6 +456,57 @@ static inline void rl_excl_unlock(uint64_t a, uint32_t gen, int wrote)
     __atomic_store_n(rl_excl_slot(a), gen + (wrote ? 2u : 0u), __ATOMIC_RELEASE);
 }
 
+static inline uint32_t *rl_excl_open_slot(uint64_t a)
+{
+    return &rl_excl_open[(a >> 4) & (RL_EXCL_GENS - 1u)];
+}
+
+static inline void rl_excl_store_load_fence(void)
+{
+#if defined(__x86_64__) || defined(__i386__)
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+#else
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+#endif
+}
+
+static inline void rl_excl_after_write(uint64_t a)
+{
+#ifndef RL_EXCL_VALUE_ONLY
+    rl_excl_store_load_fence();
+    if (__atomic_load_n(rl_excl_open_slot(a), __ATOMIC_RELAXED))
+        rl_excl_bump(a);
+#else
+    (void)a;
+#endif
+}
+
+static inline void rl_excl_unregister(rl_excl *m)
+{
+#ifndef RL_EXCL_VALUE_ONLY
+    if (m->gen & 1u) {
+        __atomic_fetch_sub(rl_excl_open_slot(m->addr), 1u, __ATOMIC_RELEASE);
+        m->gen &= ~1u;
+    }
+#else
+    (void)m;
+#endif
+}
+
+static inline void rl_excl_register(rl_excl *m, uint64_t a)
+{
+#ifndef RL_EXCL_VALUE_ONLY
+    uint32_t *slot = rl_excl_open_slot(a);
+    if (!(m->gen & 1u) || rl_excl_open_slot(m->addr) != slot) {
+        rl_excl_unregister(m);
+        __atomic_fetch_add(slot, 1u, __ATOMIC_SEQ_CST);
+        rl_excl_store_load_fence();
+    }
+    m->gen = rl_excl_gen_of(a) | 1u;
+#endif
+    m->addr = a;
+}
+
 /** @brief STLR/STLRB/STLRH: sequentially consistent store of size bytes (1, 2, 4, 8) at a naturally aligned address. */
 static inline void rl_stlr_raw_(uint8_t *mem, uint64_t a, unsigned size, uint64_t v)
 {
@@ -473,7 +525,7 @@ static inline void rl_stlr(uint8_t *mem, uint64_t a, unsigned size, uint64_t v)
 {
     a = RL_TBI(a);
     rl_stlr_raw_(mem, a, size, v);
-    rl_excl_bump(a);
+    rl_excl_after_write(a);
 }
 
 /** @brief DMB or DSB with a full (ISH, OSH, NSH, SY) domain and both access types. */
@@ -503,14 +555,14 @@ static inline uint64_t rl_ldx(rl_excl *m, const uint8_t *mem, uint64_t a, unsign
     const void *p = mem + a;
     int o = ord ? __ATOMIC_SEQ_CST : __ATOMIC_RELAXED;
     uint64_t v;
-    m->gen = rl_excl_gen_of(a);
+    m->size = 0;
+    rl_excl_register(m, a);
     switch (size) {
     case 1: v = __atomic_load_n((const uint8_t *)p, o); break;
     case 2: v = __atomic_load_n((const uint16_t *)p, o); break;
     case 4: v = __atomic_load_n((const uint32_t *)p, o); break;
     default: v = __atomic_load_n((const uint64_t *)p, o); break;
     }
-    m->addr = a;
     m->lo = v;
     m->hi = 0;
     m->size = size;
@@ -532,13 +584,15 @@ static inline uint32_t rl_stx(rl_excl *m, uint8_t *mem, uint64_t a, unsigned siz
         rl_excl_stats_tick();
 #endif
     if (!held) {
+        rl_excl_unregister(m);
         RL_EXCL_COUNT(1);
         return 1;
     }
 #ifndef RL_EXCL_VALUE_ONLY
     uint32_t gen = rl_excl_lock(a);
-    if (gen != m->gen) {
+    if (gen != (m->gen & ~1u)) {
         rl_excl_unlock(a, gen, 0);
+        rl_excl_unregister(m);
         RL_EXCL_COUNT(2);
         return 1;
     }
@@ -554,6 +608,7 @@ static inline uint32_t rl_stx(rl_excl *m, uint8_t *mem, uint64_t a, unsigned siz
 #ifndef RL_EXCL_VALUE_ONLY
     rl_excl_unlock(a, gen, ok);
 #endif
+    rl_excl_unregister(m);
     RL_EXCL_COUNT(ok ? 4 : 3);
     return !ok;
 }
@@ -564,10 +619,10 @@ static inline uint64_t rl_ldxp64(rl_excl *m, const uint8_t *mem, uint64_t a, uin
     a = RL_TBI(a);
     const uint64_t *p = (const uint64_t *)(const void *)(mem + a);
     int o = ord ? __ATOMIC_SEQ_CST : __ATOMIC_RELAXED;
-    m->gen = rl_excl_gen_of(a);
+    m->size = 0;
+    rl_excl_register(m, a);
     uint64_t lo = __atomic_load_n(p, o);
     uint64_t h = __atomic_load_n(p + 1, __ATOMIC_RELAXED);
-    m->addr = a;
     m->lo = lo;
     m->hi = h;
     m->size = 16;
@@ -584,12 +639,15 @@ static inline uint32_t rl_stxp64(rl_excl *m, uint8_t *mem, uint64_t a, uint64_t 
     uint32_t held = m->size == 16 && m->addr == a;
     rl_u128 e = ((rl_u128)m->hi << 64) | m->lo;
     m->size = 0;
-    if (!held)
+    if (!held) {
+        rl_excl_unregister(m);
         return 1;
+    }
 #ifndef RL_EXCL_VALUE_ONLY
     uint32_t gen = rl_excl_lock(a);
-    if (gen != m->gen) {
+    if (gen != (m->gen & ~1u)) {
         rl_excl_unlock(a, gen, 0);
+        rl_excl_unregister(m);
         return 1;
     }
     RL_EXCL_WINDOW_HOOK();
@@ -598,6 +656,7 @@ static inline uint32_t rl_stxp64(rl_excl *m, uint8_t *mem, uint64_t a, uint64_t 
 #ifndef RL_EXCL_VALUE_ONLY
     rl_excl_unlock(a, gen, ok);
 #endif
+    rl_excl_unregister(m);
     return !ok;
 }
 
@@ -605,7 +664,11 @@ static inline uint32_t rl_stxp64(rl_excl *m, uint8_t *mem, uint64_t a, uint64_t 
 #define RL_LDXP32_SIZE 8u
 
 /** @brief CLREX, and the monitor clear on every runtime entry that models an exception return (svc). */
-static inline void rl_clrex(rl_excl *m) { m->size = 0; }
+static inline void rl_clrex(rl_excl *m)
+{
+    m->size = 0;
+    rl_excl_unregister(m);
+}
 
 /*
  * FEAT_LSE atomics (LDADD, LDCLR, LDEOR, LDSET, LDSMAX, LDSMIN, LDUMAX,
@@ -684,7 +747,7 @@ static inline uint64_t rl_atomic(uint8_t *mem, uint64_t a, unsigned size, int op
 {
     a = RL_TBI(a);
     uint64_t old = rl_atomic_raw_(mem, a, size, op, v, ord);
-    rl_excl_bump(a);
+    rl_excl_after_write(a);
     return old;
 }
 
@@ -719,7 +782,7 @@ static inline rl_u128 rl_atomic128(uint8_t *mem, uint64_t a, int op, rl_u128 v, 
 {
     a = RL_TBI(a);
     rl_u128 old = rl_atomic128_raw_(mem, a, op, v, ord);
-    rl_excl_bump(a);
+    rl_excl_after_write(a);
     return old;
 }
 
@@ -741,7 +804,7 @@ static inline uint64_t rl_cas(uint8_t *mem, uint64_t a, unsigned size, uint64_t 
 {
     a = RL_TBI(a);
     uint64_t old = rl_cas_raw_(mem, a, size, expected, v, ord);
-    rl_excl_bump(a);
+    rl_excl_after_write(a);
     return old;
 }
 
@@ -759,7 +822,7 @@ static inline rl_u128 rl_cas128(uint8_t *mem, uint64_t a, rl_u128 expected, rl_u
 {
     a = RL_TBI(a);
     rl_u128 old = rl_cas128_raw_(mem, a, expected, v, ord);
-    rl_excl_bump(a);
+    rl_excl_after_write(a);
     return old;
 }
 
@@ -1433,6 +1496,17 @@ RL_FP_INLINE int rl_fp_flags_fixup(uint64_t u, unsigned bits, int tiny)
 #define RL_FP_NEEDS_SLOW_(U, u, r, tiny) (rl_fp_nan_fixup() && RL_UNLIKELY((r) != (r)))
 #endif
 
+RL_FP_INLINE int rl_fp_qnan_take(unsigned bits, uint32_t fpcr, uint64_t a, uint64_t b, uint64_t *u)
+{
+    const uint64_t m = bits == 32 ? 0x7FFFFFFFu : 0x7FFFFFFFFFFFFFFFull, inf = bits == 32 ? 0x7F800000u : 0x7FF0000000000000ull;
+    const uint64_t q = bits == 32 ? 0x00400000u : 0x0008000000000000ull;
+    const int na = (a & m) > inf, nb = (b & m) > inf;
+    if ((fpcr & RL_FPCR_DN) || (na && !(a & q)) || (nb && !(b & q)) || !(na || nb))
+        return 0;
+    *u = na ? a : b;
+    return 1;
+}
+
 /** @brief Whether the bits v of a binary32 or binary64 (bits wide) are a nonzero denormal. */
 RL_FP_INLINE int rl_fz_denorm(unsigned bits, uint64_t v)
 {
@@ -1617,6 +1691,12 @@ RL_FP_INLINE int rl_fz_slow(unsigned bits, int tiny, uint64_t a, uint64_t b, uin
                 RL_FP_OPAQUE(u_);                                                      \
                 return u_;                                                             \
             }                                                                          \
+            uint64_t qn_;                                                              \
+            if (rl_fp_qnan_take(sizeof(U) * 8, fpcr, a, b, &qn_)) {                     \
+                u_ = (U)qn_;                                                           \
+                RL_FP_OPAQUE(u_);                                                      \
+                return u_;                                                             \
+            }                                                                          \
         }                                                                              \
         return fpsr ? slow(a, b, fpcr, fpsr) : slow##_cold_fpcr(a, b, fpcr);           \
     }
@@ -1680,7 +1760,8 @@ typedef double rl_vf64x2 __attribute__((vector_size(16)));
         Vu nz_ = (Vu)(ma_ != 0) & (Vu)(mb_ != 0);                                                            \
         Vu ea_ = ma_ >> frac_, eb_ = mb_ >> frac_;                                                           \
         Vu t_ = (op) == RL_FZ_MUL ? (Vu)(ea_ + eb_ < ((Vu){} + ((bits) == 32 ? 128u : 1024u)))              \
-                                  : (Vu)(ea_ < ((Vu){} + frac_ + 2)) & (Vu)(eb_ < ((Vu){} + frac_ + 2));     \
+                : (op) == RL_FZ_DIV ? (Vu)(ea_ + ((Vu){} + ((bits) == 32 ? 125u : 1021u)) < eb_)              \
+                                   : (Vu)(ea_ < ((Vu){} + frac_ + 2)) & (Vu)(eb_ < ((Vu){} + frac_ + 2));     \
         Vu p_ = den_ | (nz_ & t_);                                                                           \
         RL_VFP_ANY_(Vu, p_) != 0;                                                                            \
     })
@@ -1756,6 +1837,7 @@ RL_VFP_BINOP(rl_vfadd32x4, rl_fadd32, float, rl_vf32x4, rl_vu32x4, uint32_t, 4, 
 RL_VFP_BINOP(rl_vfsub32x4, rl_fsub32, float, rl_vf32x4, rl_vu32x4, uint32_t, 4, x - y, 0, RL_FZ_ADD, "fsub %0.4s, %1.4s, %2.4s")
 /** @brief FMUL .4S, inline fast path. */
 RL_VFP_BINOP(rl_vfmul32x4, rl_fmul32, float, rl_vf32x4, rl_vu32x4, uint32_t, 4, x * y, 1, RL_FZ_MUL, "fmul %0.4s, %1.4s, %2.4s")
+RL_VFP_BINOP(rl_vfdiv32x4, rl_fdiv32, float, rl_vf32x4, rl_vu32x4, uint32_t, 4, x / y, 1, RL_FZ_DIV, "fdiv %0.4s, %1.4s, %2.4s")
 /** @brief FADD .2D, inline fast path. */
 RL_VFP_BINOP(rl_vfadd64x2, rl_fadd64, double, rl_vf64x2, rl_vu64x2, uint64_t, 2, x + y, 0, RL_FZ_ADD, "fadd %0.2d, %1.2d, %2.2d")
 /** @brief FSUB .2D, inline fast path. */
@@ -1767,6 +1849,38 @@ RL_VFP_BINOP(rl_vfmul64x2, rl_fmul64, double, rl_vf64x2, rl_vu64x2, uint64_t, 2,
 #undef RL_VFP_PRE_
 #undef RL_VFP_POST_
 #undef RL_VFP_ANY_
+
+/** @brief FADDP .4S: add adjacent pairs of a, then b, with the even lane first for NaN propagation. */
+RL_FP_INLINE rl_u128 rl_vfaddp32x4(rl_u128 a, rl_u128 b, uint32_t fpcr)
+{
+    rl_vu32x4 x, y;
+    memcpy(&x, &a, 16);
+    memcpy(&y, &b, 16);
+    rl_vu32x4 even = __builtin_shufflevector(x, y, 0, 2, 4, 6);
+    rl_vu32x4 odd = __builtin_shufflevector(x, y, 1, 3, 5, 7);
+    memcpy(&a, &even, 16);
+    memcpy(&b, &odd, 16);
+    return rl_vfadd32x4(a, b, fpcr);
+}
+
+/** @brief FADDP .2S: add the low pair from each register; zero the upper half. */
+RL_FP_INLINE rl_u128 rl_vfaddp32x2(rl_u128 a, rl_u128 b, uint32_t fpcr)
+{
+    return rl_vfaddp32x4((uint64_t)a | (b << 64), 0, fpcr);
+}
+
+/** @brief FADDP .2D: the low lane of each operand plus its high lane. */
+RL_FP_INLINE rl_u128 rl_vfaddp64x2(rl_u128 a, rl_u128 b, uint32_t fpcr)
+{
+    rl_vu64x2 x, y;
+    memcpy(&x, &a, 16);
+    memcpy(&y, &b, 16);
+    rl_vu64x2 even = __builtin_shufflevector(x, y, 0, 2);
+    rl_vu64x2 odd = __builtin_shufflevector(x, y, 1, 3);
+    memcpy(&a, &even, 16);
+    memcpy(&b, &odd, 16);
+    return rl_vfadd64x2(a, b, fpcr);
+}
 
 /**
  * @brief FMADD/FMLA single, scalar or one lane, inline fast path: addend +
@@ -1920,6 +2034,60 @@ RL_FP_INLINE uint64_t rl_fmuladd64(uint64_t addend, uint64_t a, uint64_t b, uint
         u = fpcr == 0 && fpsr == 0 ? rl_fp64_muladd_cold(addend, a, b) : rl_fp64_muladd(addend, a, b, fpcr, fpsr);
     RL_FP_OPAQUE(u);
     return u;
+}
+
+RL_FP_INLINE rl_u128 rl_vfmuladd32x4(rl_u128 addend, rl_u128 a, rl_u128 b, uint32_t fpcr)
+{
+    rl_u128 out;
+#if RL_FP_HOST_INSN
+    rl_vf32x4 x, y, z;
+    memcpy(&x, &a, 16);
+    memcpy(&y, &b, 16);
+    memcpy(&z, &addend, 16);
+    __asm__ volatile("fmla %0.4s, %1.4s, %2.4s" : "+w"(z) : "w"(x), "w"(y));
+    memcpy(&out, &z, 16);
+    (void)fpcr;
+    return out;
+#else
+    uint32_t la[4], lb[4], lc[4], lr[4];
+    memcpy(la, &a, 16);
+    memcpy(lb, &b, 16);
+    memcpy(lc, &addend, 16);
+#if defined(__x86_64__) && !RL_FP_MXCSR
+    if (RL_LIKELY(rl_fp_host_fma && rl_fp_fastz(fpcr, 0))) {
+        int packed = 1;
+        for (unsigned i = 0; i < 4; i++) {
+            if ((la[i] & 0x7fffffff) >= 0x7f800000 || (lb[i] & 0x7fffffff) >= 0x7f800000 ||
+                (lc[i] & 0x7fffffff) >= 0x7f800000 ||
+                ((fpcr & RL_FPCR_FZ) && rl_fz_pre_fma(32, lc[i], la[i], lb[i]))) {
+                packed = 0;
+                break;
+            }
+        }
+        if (RL_LIKELY(packed)) {
+            rl_vf32x4 x, y, z;
+            memcpy(&x, &a, 16);
+            memcpy(&y, &b, 16);
+            memcpy(&z, &addend, 16);
+            __asm__ volatile("vfmadd231ps %2, %1, %0" : "+x"(z) : "x"(x), "x"(y));
+            memcpy(lr, &z, 16);
+#if defined(RL_FP_FLAGS)
+            for (unsigned i = 0; i < 4; i++)
+                packed &= (lr[i] & 0x7fffffff) != 0x00800000;
+#endif
+            if (RL_LIKELY(packed)) {
+                memcpy(&out, lr, 16);
+                RL_FP_OPAQUE(out);
+                return out;
+            }
+        }
+    }
+#endif
+    for (unsigned i = 0; i < 4; i++)
+        lr[i] = rl_fmuladd32(lc[i], la[i], lb[i], fpcr, 0);
+    memcpy(&out, lr, 16);
+    return out;
+#endif
 }
 
 /**

@@ -9,10 +9,32 @@
  */
 #include "nds_int.h"
 
+static void poll_catch_up(rl_nds *m)
+{
+    rl_sched_cpu *k = m->cpu[RL_NDS_ARM7];
+    uint64_t now = nds_now(m, RL_NDS_ARM7), limit = nds_now(m, RL_NDS_ARM9);
+    uint64_t period = m->poll7.period;
+    if (m->irq[RL_NDS_ARM7].ime || nds_dma_live(m, RL_NDS_ARM7))
+        return;
+    while (now < limit || (now == limit && nds_ram_first(m, RL_NDS_ARM7))) {
+        if (now >= m->disp.t0 + NDS_HBLANK_TICKS || rl_sched_clock(k)->budget <= (int64_t)(period / 2) ||
+            rl_sched_next_event(m->sched) <= now + period || nds_io_read(m, RL_NDS_ARM7, m->poll7.addr, 2, now) != m->poll7.value)
+            break;
+        rl_sched_sync(m->sched, rl_device_bit(&m->d_io.dev) | rl_device_bit(&m->d_disp.dev), now);
+        nds_charge(m, RL_NDS_ARM7, period);
+        now += period;
+    }
+}
+
 void nds_order(rl_nds *m, unsigned cpu)
 {
     if (!m->sched || (m->pair && rl_sched_order_free(m->cpu[cpu ^ 1u], m->cpu[cpu])))
         return;
+    if (cpu == RL_NDS_ARM9 && m->poll7.period) {
+        poll_catch_up(m);
+        if (rl_sched_order_free(m->cpu[RL_NDS_ARM7], m->cpu[RL_NDS_ARM9]))
+            return;
+    }
     rl_sched_order(m->cpu[cpu]);
 }
 

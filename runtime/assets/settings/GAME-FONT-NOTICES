@@ -1,0 +1,14 @@
+Relift game fallback font notices
+=================================
+
+Relift may distribute subsets or static instances of Noto Sans CJK Sans2.004
+(JP, KR, SC and TC) as game fallback fonts. The copyright from their font
+name records is © 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font
+Name 'Source'. The font software is under the SIL Open Font License 1.1;
+see NotoCJK-LICENSE for the complete upstream license.
+
+Upstream: https://github.com/notofonts/noto-cjk/tree/Sans2.004
+License: https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/LICENSE
+
+These notices apply to Relift's fallback font software, not to any console
+fonts the user imports. See FONT-NOTICES for the separate launcher fonts.

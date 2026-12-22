@@ -6,7 +6,7 @@
 //! enters initializers and `main` through computed calls, so no return may
 //! rely on the host stack.
 
-use relift_analyze::{Insn, discover};
+use relift_analyze::{Insn, Progress, discover_with};
 use relift_emit::{File, Options};
 use relift_guest::{Frontend, LiftFailure, Module};
 
@@ -90,8 +90,24 @@ pub fn lift_images<F: Target>(
     image_id: [u8; 32],
     sink: &Sink<'_>,
 ) -> Vec<Lifted> {
+    lift_images_with(fe, modules, image_id, sink, &|_, _| {})
+}
+
+/// As [`lift_images`], reporting analyzer events with the image index.
+/// Events from different images may arrive concurrently.
+pub fn lift_images_with<F: Target>(
+    fe: &F,
+    modules: &[Module],
+    image_id: [u8; 32],
+    sink: &Sink<'_>,
+    on: &(dyn Fn(usize, Progress) + Sync),
+) -> Vec<Lifted> {
     let indexed: Vec<usize> = (0..modules.len()).collect();
-    relift_proc::workers::parallel(&indexed, |&i| lift_one(fe, &modules[i], i, image_id, sink))
+    relift_proc::workers::parallel(&indexed, |&i| {
+        lift_one(fe, &modules[i], i, image_id, sink, &mut |event| {
+            on(i, event)
+        })
+    })
 }
 
 fn lift_one<F: Target>(
@@ -100,8 +116,9 @@ fn lift_one<F: Target>(
     index: usize,
     image_id: [u8; 32],
     sink: &Sink<'_>,
+    on: &mut dyn FnMut(Progress),
 ) -> Lifted {
-    let analysis = discover(fe, module);
+    let analysis = discover_with(fe, module, on);
     let granule = fe.granule();
     let funcs: Vec<&relift_analyze::Function> = analysis.functions.values().collect();
     let mut unlifted = Vec::new();
@@ -188,5 +205,41 @@ fn lift_one<F: Target>(
         functions: funcs.len(),
         instructions,
         unlifted,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use relift_guest::{Root, RootKind, Section, SectionKind};
+    use std::sync::Mutex;
+
+    #[test]
+    fn discovery_reports_each_image_in_the_parallel_lift() {
+        let modules = [0x1000, 0x2000].map(|base| Module {
+            name: format!("image-{base}"),
+            base,
+            image: vec![0xc3],
+            sections: vec![Section {
+                addr: base,
+                size: 1,
+                kind: SectionKind::Code,
+            }],
+            roots: vec![Root {
+                addr: base,
+                kind: RootKind::Entry,
+                name: None,
+            }],
+            pads: vec![],
+        });
+        let seen = Mutex::new([0; 2]);
+        let observe = |index: usize, event| {
+            if let relift_analyze::Progress::Found { explored, .. } = event {
+                seen.lock().unwrap()[index] = explored;
+            }
+        };
+        let results = lift_images_with(&X64, &modules, [0; 32], &|_, _| {}, &observe);
+        assert_eq!(results.len(), 2);
+        assert_eq!(seen.into_inner().unwrap(), [1, 1]);
     }
 }

@@ -180,6 +180,24 @@ static void rcas(const float *work, uint32_t ow, uint32_t oh, int x, int y, floa
         out[i] = (lobe * b[i] + lobe * d[i] + lobe * h[i] + lobe * f[i] + e[i]) * rcpL;
 }
 
+void rcas_ref(const uint8_t *src, uint8_t *dst, uint32_t w, uint32_t h, float stops)
+{
+    size_t n = (size_t)w * h * 3;
+    float *work = malloc(n * sizeof(float));
+    if (!work)
+        return;
+    for (size_t i = 0; i < n; i++)
+        work[i] = src[i] / 255.0f;
+    for (uint32_t y = 0; y < h; y++)
+        for (uint32_t x = 0; x < w; x++) {
+            float c[3];
+            rcas(work, w, h, (int)x, (int)y, exp2f(-stops), c);
+            for (int i = 0; i < 3; i++)
+                *dst++ = (uint8_t)lrintf(sat(c[i]) * 255.0f);
+        }
+    free(work);
+}
+
 void fsr1_ref(const uint32_t *src, uint32_t sw, const rl_upscale_rect *in, uint32_t *dst, uint32_t dw,
               const rl_upscale_rect *out, float stops)
 {

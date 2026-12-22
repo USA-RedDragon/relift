@@ -138,6 +138,7 @@ void ps1_vblank_attach(rl_ps1 *m)
 }
 
 uint64_t rl_ps1_vblanks(const rl_ps1 *m) { return m->vblanks; }
+uint64_t rl_ps1_vblank_cycle(const rl_ps1 *m) { return m->vblank_last; }
 
 void rl_ps1_set_vblank_hook(rl_ps1 *m, void (*hook)(void *user, uint64_t count), void *user)
 {

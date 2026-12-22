@@ -295,6 +295,10 @@ for m in re.finditer(r"readonly struct Inst(\w+)\n    \{\n(.*?)\n    \}", dec, r
         fields.append((name, kind, parts))
     structs[m.group(1)] = fields
 
+guard = [("Pred", "Int", [(16, 7)]), ("PredInv", "Bool", [(0, 0x80000)])]
+structs["Longjmp"] = guard + structs["Longjmp"]
+structs["Lepc"] = [("Dest", "Int", [(0, 255)])] + guard
+
 rows = re.findall(r'Add\("([01x]{64})",\s*InstName\.(\w+),\s*InstEmit\.(\w+)(?:,\s*([^)]*))?\)', table)
 ents = []
 ops = []
@@ -320,8 +324,15 @@ for pat, name, emit, props in rows:
         src = {"": "None", "R": "Reg", "I": "Imm", "C": "CBuf", "Rc": "RegCBuf", "32i": "Imm32"}[suf]
     if op not in ops:
         ops.append(op)
+    if op == "Suatom":
+        pat = "1110101000" + "x" * 54
+    elif op == "SuatomCas":
+        ents.append(("1110101010" + "x" * 54, op, src, form))
+        pat = "111010101100" + "x" * 52
+    elif op == "Txd":
+        pat = "1101111000" + "x" * 54
     ents.append((pat, op, src, form))
-envy = [("1110111011001", "Ldg", "Ldg"), ("11101011010", "Sured", "Sured"), ("11101010011", "Suatom", "Suatom")]
+envy = [("1110111011001", "Ldg", "Ldg"), ("111010110100", "Sured", "Sured"), ("111010100110", "Suatom", "Suatom")]
 for top, op, form in envy:
     ents.append((top + "x" * (64 - len(top)), op, "None", form))
 

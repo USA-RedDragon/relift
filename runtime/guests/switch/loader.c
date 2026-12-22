@@ -9,6 +9,7 @@
 #include "hos.h"
 #include "am.h"
 #include "hos_mods.h"
+#include "owncode.h"
 #include "services.h"
 
 #include <relift/arm64/native.h>
@@ -155,6 +156,9 @@ uint64_t rl_switch_native_bank(uint64_t *code_free, const rl_fn_entry *entries, 
         rl_vm_map_host_file(&hos.vm, base, image, RL_NATIVE_BANK_SIZE, NULL, 0) != 0)
         return 0;
     rl_vm_kernel_write(&hos.vm, base + RL_NATIVE_BANK_SIZE, &slots, sizeof slots);
+    uintptr_t host = (uintptr_t)hos.vm.base + base;
+    if (!rl_own_code_add(host, host + RL_NATIVE_BANK_SIZE))
+        return 0;
     *code_free = base + 2 * RL_NATIVE_BANK_SIZE;
     return base;
 }
@@ -175,7 +179,7 @@ static int load_module(const rl_switch_module *m, bool native)
 }
 
 /** @brief Maps a module's native island, fills its slots, adds its trap sites and sends its text to the native entry. */
-static int load_native(const rl_switch_module *m, const rl_switch_native_module *n)
+static int load_native(rl_startup *tx, const rl_switch_module *m, const rl_switch_native_module *n)
 {
     uint64_t at = m->base + n->island_off;
     rl_arm64_native_slots s;
@@ -206,8 +210,15 @@ static int load_native(const rl_switch_module *m, const rl_switch_native_module 
     }
     rl_vm_kernel_write(&hos.vm, at + n->slots_off, &s, sizeof s);
     rl_arm64_native_set_exit(at + n->exit_off);
+    uintptr_t host = (uintptr_t)hos.vm.base;
+    uintptr_t text = host + m->base + m->text_off, island = host + at;
+    if ((m->text_size && !rl_own_code_add(text, text + m->text_size)) ||
+        (n->island_code_size && !rl_own_code_add(island, island + n->island_code_size))) {
+        rl_log(RL_LOG_ERROR, "loader", "module %s: native code range registry is full", m->name);
+        return -1;
+    }
     for (uint64_t a = m->base + m->text_off; a < m->base + m->text_off + m->text_size; a += 4)
-        if (rl_dispatch_set(a, rl_arm64_native_enter) != 0)
+        if (rl_startup_set(tx, a, rl_arm64_native_enter) != 0)
             return -1;
     rl_log(RL_LOG_INFO, "loader", "module %s runs natively at 0x%llx: %u trap sites, island 0x%llx bytes", m->name,
            (unsigned long long)m->base, n->site_count, (unsigned long long)n->island_size);
@@ -347,7 +358,7 @@ static uint64_t hook_import(const char *name)
 }
 
 /** @brief Tells the hooks the module's definitions and replaces those they name; returns the number replaced or -1. */
-static int replace_exports(const rl_switch_module *m, const dyn_info *d, uint64_t *code_free)
+static int replace_exports(rl_startup *tx, const rl_switch_module *m, const dyn_info *d, uint64_t *code_free)
 {
     rl_fn_entry *e = NULL;
     uint32_t n = 0;
@@ -403,7 +414,11 @@ static int replace_exports(const rl_switch_module *m, const dyn_info *d, uint64_
             return -1;
     }
     const rl_unit *list[1] = { u };
-    return rl_units_register(list, 1) == 0 ? (int)n : -1;
+    int rc = rl_startup_units(tx, list, 1);
+    if (!g_native)
+        free(e);
+    free(u);
+    return rc == 0 ? (int)n : -1;
 }
 
 /** @brief True when a module of p other than m defines name: the guest's own loader binds those. */
@@ -475,19 +490,22 @@ static int resolve_imports(const rl_switch_program *p, const rl_switch_module *m
     return n;
 }
 
-static int link_module(const rl_switch_program *p, uint32_t i, uint64_t *code_free)
+static void mark_hooked(void *flag) { *(uint8_t *)flag = 1; }
+
+static int link_module(rl_startup *tx, const rl_switch_program *p, uint32_t i, uint64_t *code_free)
 {
     const rl_switch_module *m = &p->modules[i];
     dyn_info d;
     if (!g_nhooks || !dyn_of(m, &d))
         return 0;
-    int replaced = replace_exports(m, &d, code_free);
+    int replaced = replace_exports(tx, m, &d, code_free);
     if (replaced < 0) {
         rl_log(RL_LOG_ERROR, "loader", "module %s: replacing its functions failed", m->name);
         return -1;
     }
-    if (replaced && i < RL_SWITCH_HOOKED_MODULES)
-        rl_switch_hooked[i] = 1;
+    if (replaced && i < RL_SWITCH_HOOKED_MODULES &&
+        rl_startup_defer(tx, mark_hooked, NULL, &rl_switch_hooked[i]) != 0)
+        return -1;
     int imported = resolve_imports(p, m, &d);
     if (replaced || imported)
         rl_log(RL_LOG_INFO, "loader", "module %s: hooks replaced functions: %d, resolved imports: %d", m->name,
@@ -594,7 +612,7 @@ static int run_program(void *arg)
     const rl_switch_program *p = ((main_args *)arg)->p;
     rl_hos_config cfg;
     uint64_t lo = UINT64_MAX, hi = 0, top = 0;
-    rl_ctx *c;
+    rl_ctx *c = NULL;
     rl_result rc;
     int ret;
     if (!p || !p->modules || p->module_count == 0) {
@@ -648,9 +666,28 @@ static int run_program(void *arg)
         if (!rl_mods_valid_layout(p->mods))
             return 1;
         for (uint32_t i = 0; i < p->mods->count; i++) {
-            if (!p->mod_memory_mib[i] || !rl_setting_bool(p->mods->mods[i].key))
+            const rl_switch_mod_budget *budget = &p->mod_memory_mib[i];
+            if ((!budget->mib && !budget->key) || !rl_setting_bool(p->mods->mods[i].key))
                 continue;
-            uint64_t extra = (uint64_t)p->mod_memory_mib[i] << 20;
+            uint32_t mib = budget->mib;
+            if (budget->key) {
+                const rl_setting_def *def = rl_settings_def(budget->key);
+                if (!def || (def->type != RL_SETTING_FLOAT && def->type != RL_SETTING_INT)) {
+                    rl_log(RL_LOG_ERROR, "loader", "unknown numeric memory setting: %s", budget->key);
+                    return 1;
+                }
+                double value = def->type == RL_SETTING_FLOAT ? rl_setting_float(budget->key)
+                                                            : (double)rl_setting_int(budget->key);
+                uint32_t j = 0;
+                while (j < budget->count && value > budget->steps[j].through)
+                    j++;
+                if (j == budget->count) {
+                    rl_log(RL_LOG_ERROR, "loader", "memory table does not cover %s", budget->key);
+                    return 1;
+                }
+                mib = budget->steps[j].mib;
+            }
+            uint64_t extra = (uint64_t)mib << 20;
             if (extra > INT64_MAX - cfg.total_memory) {
                 rl_log(RL_LOG_ERROR, "loader", "application memory exceeds the signed resource limit");
                 return 1;
@@ -676,35 +713,32 @@ static int run_program(void *arg)
         rl_log(RL_LOG_ERROR, "loader", "cannot start the process (address space type %u)", p->address_space_type);
         return 1;
     }
+    rl_startup *tx = rl_startup_begin();
+    if (!tx)
+        goto failed;
     if (lo < hos.lay.code_start || hi > hos.lay.code_end) {
         rl_log(RL_LOG_ERROR, "loader", "modules span 0x%llx-0x%llx but the code region is 0x%llx-0x%llx",
                (unsigned long long)lo, (unsigned long long)hi, (unsigned long long)hos.lay.code_start,
                (unsigned long long)hos.lay.code_end);
-        return 1;
+        goto failed;
     }
     uint64_t code_free = align_up(hi);
     for (uint32_t h = 0; h < g_nhooks; h++)
         if (g_hooks[h]->start && g_hooks[h]->start(g_hooks[h]->user, &code_free) != 0) {
             rl_log(RL_LOG_ERROR, "loader", "hook %s failed to start", g_hooks[h]->name ? g_hooks[h]->name : "?");
-            return 1;
+            goto failed;
         }
-    if (rl_dispatch_reserve(lo, hi) != 0) {
-        rl_log(RL_LOG_ERROR, "loader", "cannot allocate the dispatch table");
-        return 1;
+    uint32_t unit_count = p->units ? p->unit_count : 0;
+    if (rl_startup_flat(tx, lo, hi, p->units, unit_count, p->image_id) != 0) {
+        rl_log(RL_LOG_ERROR, "loader", "cannot register static units in the dispatch table");
+        goto failed;
     }
-    rl_dispatch_set_image(p->image_id);
-    if (p->units && p->unit_count) {
-        if (rl_units_register(p->units, p->unit_count) != 0) {
-            rl_log(RL_LOG_ERROR, "loader", "a static unit was refused");
-            return 1;
-        }
-    } else if (!g_native) {
+    if (!unit_count && !g_native)
         rl_log(RL_LOG_WARN, "loader", "no static units are linked into this program");
-    }
     for (uint32_t i = 0; i < p->module_count; i++)
         if (load_module(&p->modules[i], g_native != NULL) != 0 ||
-            (g_native && load_native(&p->modules[i], &g_native[i]) != 0))
-            return 1;
+            (g_native && load_native(tx, &p->modules[i], &g_native[i]) != 0))
+            goto failed;
     if (g_native) {
         uint64_t glo = (uint64_t)(uintptr_t)hos.vm.map_start, ghi = glo + hos.vm.map_len;
         if (rl_arm64_native_guard(glo, ghi) == 0)
@@ -718,8 +752,8 @@ static int run_program(void *arg)
                    anon);
     }
     for (uint32_t i = 0; i < p->module_count; i++)
-        if (link_module(p, i, &code_free) != 0)
-            return 1;
+        if (link_module(tx, p, i, &code_free) != 0)
+            goto failed;
     attach_mods(p);
     report_program(p);
     if (p->code_map_count) {
@@ -728,29 +762,40 @@ static int run_program(void *arg)
 #else
         rl_fn cold_first = NULL;
 #endif
-        if (rl_code_maps_register(p->code_maps, p->code_map_count, cold_first) != 0) {
+        if (rl_startup_code_maps(tx, p->code_maps, p->code_map_count, cold_first) != 0) {
             rl_log(RL_LOG_ERROR, "loader", "the code maps disagree with the lifted units");
-            return 1;
+            goto failed;
         }
     }
     if (p->mods && rl_mods_attach(p->mods, read_mod, write_mod, NULL) != 0)
-        return 1;
+        goto failed;
     rl_mods_set_memory(mod_memory);
     c = rl_hos_attach_thread(p->main_prio, p->main_core);
     if (!c) {
         rl_log(RL_LOG_ERROR, "loader", "cannot attach the main thread");
-        return 1;
+        goto failed;
     }
     rc = rl_hos_map_main_stack(cfg.main_stack_size, &top);
     if (rc != KR_SUCCESS) {
         rl_log(RL_LOG_ERROR, "loader", "cannot map the main stack (0x%llx bytes): result 0x%x",
                (unsigned long long)cfg.main_stack_size, rc);
-        return 1;
+        goto failed;
+    }
+    if (rl_startup_commit(tx) != 0) {
+        tx = NULL;
+        goto failed;
     }
     ret = rl_hos_run_main(p->entry, top);
     if (ret != RL_OK && rl_common(c)->pend.kind == RL_PEND_EXIT_PROCESS)
         return (int)rl_common(c)->pend.code;
     return 0;
+
+failed:
+    if (c)
+        rl_hos_detach_thread();
+    rl_startup_abort(tx);
+    rl_hos_shutdown();
+    return 1;
 }
 
 static bool is_added(const rl_switch_hook *h)

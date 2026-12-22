@@ -16,11 +16,108 @@ def signature(values):
     return result
 
 
+def import_symbol(namespace, field):
+    if (re.fullmatch(r'[a-zA-Z0-9_]*', namespace) and re.fullmatch(r'[a-zA-Z0-9_]*', field)
+            and not namespace.endswith('_') and '__' not in namespace):
+        return f'rlw_{namespace}__{field}'
+    return f'rlw0_{namespace.encode().hex()}_{field.encode().hex()}'
+
+
+def function_imports(module):
+    data = Path(module).read_bytes()
+    if data[:8] != b'\0asm\x01\0\0\0':
+        raise ValueError('invalid wasm header')
+    pos, end = 8, len(data)
+
+    def byte():
+        nonlocal pos
+        if pos == end:
+            raise ValueError('truncated wasm import section')
+        value = data[pos]
+        pos += 1
+        return value
+
+    def leb(bits=32, signed=False):
+        kind = f'{"i" if signed else "u"}{bits}'
+        limit = 1 << (bits - signed)
+        value = 0
+        for shift in range(0, bits, 7):
+            if pos == end:
+                raise ValueError(f'truncated wasm {kind} LEB128')
+            b = byte()
+            value |= (b & 127) << shift
+            if b & 128:
+                continue
+            if signed and b & 64:
+                value -= 1 << (shift + 7)
+            if (-limit if signed else 0) <= value < limit:
+                return value
+            break
+        raise ValueError(f'wasm {kind} LEB128 overflow')
+
+    def name():
+        nonlocal pos
+        size = leb()
+        if size > end - pos:
+            raise ValueError('truncated wasm import name')
+        value = data[pos:pos + size].decode('utf-8')
+        pos += size
+        return value
+
+    def valtype():
+        if byte() in (0x63, 0x64):
+            leb(33, signed=True)
+
+    def limits():
+        flags = leb()
+        width = 64 if flags & 4 else 32
+        leb(width)
+        if flags & 1:
+            leb(width)
+
+    while pos < end:
+        section = byte()
+        size = leb()
+        section_end = pos + size
+        if section_end > end:
+            kind = 'import section' if section == 2 else 'section'
+            raise ValueError(f'truncated wasm {kind}')
+        if section != 2:
+            pos = section_end
+            continue
+        end = section_end
+        imports = []
+        for _ in range(leb()):
+            pair = name(), name()
+            kind = byte()
+            if kind == 0:
+                leb()
+                imports.append(pair)
+            elif kind == 1:
+                valtype()
+                limits()
+            elif kind == 2:
+                limits()
+            elif kind == 3:
+                valtype()
+                byte()
+            elif kind == 4:
+                byte()
+                leb()
+            else:
+                raise ValueError('unknown wasm import kind')
+        if pos != end:
+            raise ValueError('invalid wasm import section length')
+        return imports
+    return []
+
+
 def metadata(module):
+    pairs = function_imports(module)
     types, functions, exports = {}, {}, {}
     imports, wrappers = [], []
     dump = subprocess.run(['wasm-objdump', '-x', module], check=True,
-                          text=True, stdout=subprocess.PIPE).stdout
+                          encoding='utf-8', stdout=subprocess.PIPE).stdout
     for line in dump.splitlines():
         if line.startswith('Elem['):
             break
@@ -30,17 +127,19 @@ def metadata(module):
         elif match := re.match(r' - func\[(\d+)\] sig=(\d+)', line):
             index, ty = map(int, match.groups())
             functions[index] = types[ty]
-            if ' <- ' not in line:
+            if index >= len(pairs):
                 continue
-            namespace, name = line.split(' <- ')[1].strip().rsplit('.', 1)
             if index != len(imports):
                 raise ValueError('non-contiguous function imports')
+            namespace, name = pairs[index]
             imports.append([name, *functions[index], namespace])
-            symbol = re.sub(r'[^a-zA-Z0-9]', '_', namespace + '__' + name)
-            wrappers.append(f'RL_LIFTED(rlw_{symbol}){{return invoke(c,{index});}}\n')
+            symbol = import_symbol(namespace, name)
+            wrappers.append(f'RL_LIFTED({symbol}){{return invoke(c,{index});}}\n')
         elif match := re.match(r' - func\[(\d+)\].* -> "([^"]+)"$', line):
             index, name = match.groups()
             exports[name] = [int(index), *functions[int(index)]]
+    if len(imports) != len(pairs):
+        raise ValueError('function import signatures missing from objdump')
     if not imports or not exports:
         raise ValueError('expected wasm-bindgen function imports and exports')
     for entry in [*imports, *exports.values()]:

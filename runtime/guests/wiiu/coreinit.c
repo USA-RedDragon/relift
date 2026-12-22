@@ -90,7 +90,7 @@ static uint32_t heap_alloc_locked(heap *h, uint32_t size, uint32_t align)
         h->cap = h->cap ? 2 * h->cap : 64;
         h->blk = realloc(h->blk, h->cap * sizeof *h->blk);
         if (!h->blk)
-            rl_finish_exit(RL_EXIT_SOFTWARE);
+            rl_stop("wiiu", "cannot grow heap block table");
     }
     h->blk[h->nblk++] = (struct blk){(uint32_t)at, size, 1};
     h->bump = (uint32_t)at + size;
@@ -185,7 +185,7 @@ static void put(out *o, const char *s, size_t n)
         o->cap = (o->n + n + 1) * 2;
         o->p = realloc(o->p, o->cap);
         if (!o->p)
-            rl_finish_exit(RL_EXIT_SOFTWARE);
+            rl_stop("wiiu", "cannot grow formatted output buffer");
     }
     memcpy(o->p + o->n, s, n);
     o->n += n;
@@ -569,7 +569,7 @@ static uint64_t mem_destroy_exp(rl_ctx *c, uint8_t *mem)
 static uint64_t os_get_title_id(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
-    uint64_t id = RL_WIIU_TITLE_ID;
+    uint64_t id = rl_wiiu_title_id();
     c->r[3] = id >> 32;
     c->r[4] = (uint32_t)id;
     return c->lr;
@@ -638,11 +638,11 @@ static uint64_t rl_wiiu_dyn_dispatch(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief Binds the pool of dynamic stubs to rl_wiiu_dyn_dispatch; before any guest thread runs. */
-int rl_wiiu_dyn_init(void)
+int rl_wiiu_dyn_init(rl_startup *tx)
 {
     g_ndyn = 0;
     for (uint32_t i = 0; i < DYN_POOL; i++)
-        if (rl_dispatch_set(DYN_STUB_BASE + 4 * i, rl_wiiu_dyn_dispatch) != 0)
+        if (rl_startup_set(tx, DYN_STUB_BASE + 4 * i, rl_wiiu_dyn_dispatch) != 0)
             return -1;
     return 0;
 }
@@ -793,6 +793,8 @@ rl_fn rl_wiiu_coreinit_find(const char *name)
     rl_fn t = rl_wiiu_threads_find(name);
     if (!t)
         t = rl_wiiu_gx2_find(name);
+    if (!t)
+        t = rl_wiiu_ax_find(name);
     if (!t)
         t = rl_wiiu_sys_find(name);
     if (t)

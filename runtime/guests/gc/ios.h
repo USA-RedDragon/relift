@@ -10,6 +10,7 @@ void rl_wii_ios_destroy(rl_gc *m);
 typedef struct rl_ios_bus {
     void *ctx;
     const char *nand_root;
+    bool widescreen;
     uint64_t (*milliseconds)(void *);
     /** @brief The time base (bus clock / 4), for reply times; NULL replies at once. */
     uint64_t (*ticks)(void *);

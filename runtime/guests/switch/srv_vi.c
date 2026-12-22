@@ -30,7 +30,7 @@ enum { VI_TYPE_APPLICATION = 0, VI_TYPE_MANAGER = 1, VI_TYPE_SYSTEM = 2 };
 
 static const char *const display_names[VI_DISPLAYS] = { "Default", "External", "Edid", "Internal", "Null" };
 
-static uint32_t res_w = 1280, res_h = 720;
+static uint32_t res_w, res_h;
 
 static pthread_mutex_t vsync_lock = PTHREAD_MUTEX_INITIALIZER;
 static hos_revent *vsync_ev;
@@ -66,6 +66,12 @@ void vi_get_resolution(uint32_t *w, uint32_t *h)
 {
     *w = __atomic_load_n(&res_w, __ATOMIC_RELAXED);
     *h = __atomic_load_n(&res_h, __ATOMIC_RELAXED);
+    if (!*w || !*h) {
+        bool docked = rl_am_is_docked();
+        *w = docked ? 1920 : 1280;
+        *h = docked ? 1080 : 720;
+        rl_am_cap_display(w, h);
+    }
 }
 
 static int64_t host_ns(void)
@@ -125,6 +131,15 @@ int64_t vi_vsync_after(int64_t t)
     return r;
 }
 
+int64_t vi_vsync_interval(int64_t prev, uint32_t interval)
+{
+    pthread_mutex_lock(&clock_lock);
+    clock_start();
+    int64_t r = vi_clock_interval(&vsync_clock, prev, interval);
+    pthread_mutex_unlock(&clock_lock);
+    return r;
+}
+
 int64_t vi_vsync_period(void)
 {
     pthread_mutex_lock(&clock_lock);
@@ -141,6 +156,16 @@ int64_t vi_vsync_turn(int64_t now, int64_t *last)
     int64_t at = vi_clock_at(&vsync_clock, vi_clock_turn(&vsync_clock, now, last));
     pthread_mutex_unlock(&clock_lock);
     return at;
+}
+
+void vi_host_panel(int64_t t, int64_t tick)
+{
+    if (hos_fixed())
+        return;
+    pthread_mutex_lock(&clock_lock);
+    clock_start();
+    vi_clock_panel_flip(&vsync_clock, t, tick);
+    pthread_mutex_unlock(&clock_lock);
 }
 
 void vi_host_flip(int64_t t)
@@ -242,7 +267,9 @@ static void *vsync_main(void *arg)
         int64_t done = mono_ns();
         if (woke)
             rl_trace('V', (uint64_t)next, (uint64_t)woke, (uint64_t)done);
-        next = vi_vsync_after(done > next ? done : next);
+        next = vi_vsync_interval(next, 1);
+        if (next <= done)
+            next = vi_vsync_after(done);
     }
 }
 

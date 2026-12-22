@@ -10,6 +10,7 @@
  */
 #include "runner.h"
 
+#include "fsr1_ref.h"
 #include "fxaa_ref.h"
 #include "png.h"
 #include "hostlib.h"
@@ -204,6 +205,7 @@ TEST(post_off_a_window_shows_the_frame_it_was_given)
 {
     rl_settings_reset();
     rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("picture.aa", "off"), RL_SETTING_OK);
     static uint8_t rgb[W * H * 3];
     scene(rgb);
     rl_window win = { .b = &g_fake };
@@ -227,6 +229,7 @@ TEST(post_with_every_option_off_gives_the_frame_itself)
 {
     rl_settings_reset();
     rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("picture.aa", "off"), RL_SETTING_OK);
     static uint8_t rgb[W * H * 3];
     scene(rgb);
     CHECK(apply(rgb) == rgb);
@@ -326,6 +329,93 @@ TEST(post_cmaa2_matches_intels_shader_on_three_pictures)
     }
 }
 
+/** @brief Scalar reference for AMD's CasSetup and CasFilter (ffx_cas.h, MIT), no scaling, exact math,
+ * green coefficients. The window's sRGB bytes become linear before filtering. */
+static void cas_reference(const uint8_t *src, uint8_t *dst, float strength)
+{
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+            int p = y * W + x;
+            int taps[] = { p, y ? p - W : p, x ? p - 1 : p, x + 1 < W ? p + 1 : p, y + 1 < H ? p + W : p };
+            float lo = 1, hi = 0, v[5][3];
+            for (int i = 0; i < 5; i++) {
+                for (int c = 0; c < 3; c++) {
+                    float s = src[taps[i] * 3 + c] / 255.0f;
+                    v[i][c] = s <= 0.04045f ? s / 12.92f : powf((s + 0.055f) / 1.055f, 2.4f);
+                }
+                lo = fminf(lo, v[i][1]);
+                hi = fmaxf(hi, v[i][1]);
+            }
+            float weight = hi > 0 ? -sqrtf(fminf(lo, 1 - hi) / hi) / (8 - 3 * strength) : 0;
+            for (int c = 0; c < 3; c++) {
+                float sum = v[1][c] + v[2][c] + v[3][c] + v[4][c];
+                float l = (v[0][c] + weight * sum) / (1 + 4 * weight);
+                l = fminf(1, fmaxf(0, l));
+                float s = l <= 0.0031308f ? l * 12.92f : 1.055f * powf(l, 1.0f / 2.4f) - 0.055f;
+                dst[3 * p + c] = (uint8_t)lroundf(s * 255);
+            }
+        }
+    }
+}
+
+TEST(post_cas_matches_reference_alone_and_after_smaa)
+{
+    if (!have_vulkan())
+        return;
+    static uint8_t src[W * H * 3], want[W * H * 3], before[W * H * 3];
+    for (size_t i = 0; i < sizeof src; i++)
+        src[i] = (uint8_t)((i * 13 + i / 31) % 256);
+    memset(src, 0, W * 9);
+    for (int aa = 0; aa < 2; aa++) {
+        CHECK(rl_settings_set("picture.aa", aa ? "smaa" : "off") == RL_SETTING_OK);
+        CHECK(rl_settings_set("picture.sharpening", "off") == RL_SETTING_OK);
+        memcpy(before, apply(src), sizeof before);
+        CHECK(rl_settings_set("picture.sharpening", "cas") == RL_SETTING_OK);
+        CHECK(rl_settings_set("picture.sharpness", "0") == RL_SETTING_OK);
+        CHECK(memcmp(apply(src), before, sizeof before) == 0);
+        for (int s = 1; s <= 2; s++) {
+            CHECK(rl_settings_set("picture.sharpness", s == 1 ? "50" : "100") == RL_SETTING_OK);
+            CHECK(rl_post_gpu_wanted());
+            cas_reference(before, want, s * 0.5f);
+            const uint8_t *got = apply(src);
+            CHECK(got && memcmp(got, before, sizeof before) != 0);
+            int worst = 0;
+            for (size_t i = 0; i < sizeof src; i++) {
+                int d = abs((int)got[i] - (int)want[i]);
+                worst = d > worst ? d : worst;
+            }
+            printf("    CAS (SMAA %d, strength %.1f) vs reference: max error %d\n", aa, s * 0.5, worst);
+            CHECK(worst <= 1);
+        }
+    }
+    rl_settings_reset();
+}
+
+TEST(post_rcas_matches_the_fsr1_reference_without_scaling)
+{
+    if (!have_vulkan())
+        return;
+    CHECK_EQ(rl_settings_set("picture.aa", "off"), RL_SETTING_OK);
+    static uint8_t src[W * H * 3], want[W * H * 3];
+    for (size_t i = 0; i < sizeof src; i++)
+        src[i] = (uint8_t)(30 + (i * 7 + i / 13) % 190);
+    CHECK(rl_settings_set("picture.sharpening", "rcas") == RL_SETTING_OK);
+    for (int s = 0; s < 2; s++) {
+        CHECK(rl_settings_set("picture.sharpness", s ? "100" : "50") == RL_SETTING_OK);
+        rcas_ref(src, want, W, H, s ? 0.0f : 1.0f);
+        const uint8_t *got = apply(src);
+        CHECK(got && memcmp(got, src, sizeof src) != 0);
+        int worst = 0;
+        for (size_t i = 0; i < sizeof src; i++) {
+            int d = abs((int)got[i] - (int)want[i]);
+            worst = d > worst ? d : worst;
+        }
+        printf("    RCAS vs reference: max error %d\n", worst);
+        CHECK(worst <= 1);
+    }
+    rl_settings_reset();
+}
+
 TEST(post_fxaa_keeps_a_flat_picture_byte_for_byte)
 {
     if (!have_vulkan())
@@ -406,6 +496,7 @@ TEST(post_colour_vision_matches_the_c_reference_alone_and_after_fxaa)
     for (int mode = 1; mode <= 3; mode++) {
         rl_settings_reset();
         rl_settings_declare_runtime();
+        CHECK_EQ(rl_settings_set("picture.aa", "off"), RL_SETTING_OK);
         scene(in);
         for (size_t i = 0; i < sizeof in; i += 3)
             cv_ref(in + i, want + i, mode);
@@ -431,12 +522,14 @@ TEST(post_colour_vision_keeps_greys_and_is_off_by_default)
 {
     rl_settings_reset();
     rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("picture.aa", "off"), RL_SETTING_OK);
     static uint8_t rgb[W * H * 3];
     for (size_t i = 0; i < sizeof rgb; i++)
         rgb[i] = (uint8_t)(i / 3 % 251);
     CHECK_EQ(rl_setting_enum("picture.colour_vision"), RL_POST_CV_OFF);
     CHECK(apply(rgb) == rgb);
     if (have_vulkan()) {
+        CHECK_EQ(rl_settings_set("picture.aa", "off"), RL_SETTING_OK);
         CHECK(rl_settings_set("picture.colour_vision", "protan") == RL_SETTING_OK);
         const uint8_t *out = apply(rgb);
         CHECK(out != rgb);
@@ -689,6 +782,7 @@ TEST(post_grade_is_off_by_default_and_neutral_numbers_change_nothing)
 {
     rl_settings_reset();
     rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("picture.aa", "off"), RL_SETTING_OK);
     rl_grade_drop();
     static uint8_t in[W * H * 3];
     scene(in);
@@ -711,6 +805,7 @@ TEST(post_grade_matches_the_c_reference_for_built_in_looks_and_a_mods_grade)
     for (int look = 0; look < 4; look++) {
         rl_settings_reset();
         rl_settings_declare_runtime();
+        CHECK_EQ(rl_settings_set("picture.aa", "off"), RL_SETTING_OK);
         rl_grade_drop();
         rl_grade g;
         rl_grade_neutral(&g);
@@ -761,6 +856,9 @@ TEST(post_grade_ask_lapses_after_thirty_frames)
 {
     rl_settings_reset();
     rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("picture.aa", "off"), RL_SETTING_OK);
+    CHECK(rl_settings_set("picture.upscaler", "off") == RL_SETTING_OK);
+    CHECK(!rl_post_gpu_wanted());
     rl_frame_reset();
     rl_grade g;
     rl_grade_neutral(&g);

@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use relift_analyze::{Insn, discover};
+use relift_analyze::{Insn, Progress, discover_with};
 use relift_cpu_x86::X64;
 use relift_emit::{File, Options};
 use relift_guest::{Frontend, LiftFailure, Module};
@@ -217,9 +217,38 @@ pub fn lift_redirected(
     sink: &Sink<'_>,
     redirects: &BTreeSet<u64>,
 ) -> Lifted {
+    lift_redirected_with(img, index, image_id, sink, redirects, &mut |_, _| {})
+}
+
+/// As [`lift_module`], reporting analyzer events with the one-based discovery
+/// pass. Each reanalysis starts its counts over with the expanded root set.
+pub fn lift_module_with(
+    img: &Image,
+    index: usize,
+    image_id: [u8; 32],
+    sink: &Sink<'_>,
+    on: &mut dyn FnMut(usize, Progress),
+) -> Lifted {
+    lift_redirected_with(img, index, image_id, sink, &BTreeSet::new(), on)
+}
+
+/// As [`lift_redirected`], reporting analyzer events with the one-based pass.
+pub fn lift_redirected_with(
+    img: &Image,
+    index: usize,
+    image_id: [u8; 32],
+    sink: &Sink<'_>,
+    redirects: &BTreeSet<u64>,
+    on: &mut dyn FnMut(usize, Progress),
+) -> Lifted {
     let fe = X64::WIN64;
+    let mut pass = 0;
+    let mut analyze = |module: &Module| {
+        pass += 1;
+        discover_with(&fe, module, &mut |event| on(pass, event))
+    };
     let mut module = program::module(img);
-    let mut analysis = discover(&fe, &module);
+    let mut analysis = analyze(&module);
     // A chained fragment is reached through its parent's code. One that no
     // discovered function holds is rooted after all when it holds code
     // (reached only through a path discovery does not follow), and named;
@@ -244,7 +273,7 @@ pub fn lift_redirected(
                 kind: relift_guest::RootKind::Unwind,
                 name: None,
             }));
-        analysis = discover(&fe, &module);
+        analysis = analyze(&module);
     }
     let paged = page_entries(&analysis, &module);
     if !paged.is_empty() {
@@ -255,7 +284,7 @@ pub fn lift_redirected(
                 kind: relift_guest::RootKind::Pointer,
                 name: None,
             }));
-        analysis = discover(&fe, &module);
+        analysis = analyze(&module);
     }
     drop_collisions(&mut analysis);
     let mut escaping = program::escapes(img);
@@ -310,6 +339,7 @@ pub fn lift_redirected(
             module_base: img.base(),
             image_id,
             trampoline: true,
+            entry_guard: true,
             preempt_resume: false,
             ..Options::default()
         },
@@ -335,6 +365,20 @@ pub fn lift_redirected(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn discovery_reports_both_passes_when_a_fragment_needs_rooting() {
+        let bytes = crate::program::tests::chained_pe_with(false);
+        let img = Image::parse("chained.dll", bytes).expect("parses");
+        let mut passes = BTreeSet::new();
+        let mut observe = |pass: usize, event| {
+            if let relift_analyze::Progress::Found { explored: 1, .. } = event {
+                passes.insert(pass);
+            }
+        };
+        let _ = lift_module_with(&img, 0, [0; 32], &|_, _| {}, &mut observe);
+        assert_eq!(passes, BTreeSet::from([1, 2]));
+    }
 
     /// A chained fragment its parent reaches is lifted inside the parent;
     /// one that nothing reaches is lifted on its own and named, never left

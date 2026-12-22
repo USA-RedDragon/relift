@@ -51,6 +51,146 @@ fn native_output() -> String {
 }
 
 #[test]
+fn gx2_flip_presents_both_screens() {
+    let out = run_rpx_env(
+        "screens-combined",
+        include_bytes!("fixture/screens.rpx"),
+        &[
+            ("RELIFT_WIIU_FRAMES", "1"),
+            ("RELIFT_WIIU_TEST_SCREENS", "1"),
+            ("RELIFT_WIIU_SEPARATE_WINDOWS", "0"),
+            ("RELIFT_VIDEO", "sdl3"),
+        ],
+    );
+    assert!(
+        out.contains("GX2 presenter: blue 1280x720 TV and red 854x480 DRC"),
+        "GX2 flip never submitted both screens to the presenter: {out}"
+    );
+}
+
+#[test]
+fn gx2_flip_presents_two_desktop_windows_by_default() {
+    let out = run_rpx_env(
+        "screens",
+        include_bytes!("fixture/screens.rpx"),
+        &[
+            ("RELIFT_WIIU_FRAMES", "1"),
+            ("RELIFT_WIIU_TEST_SCREENS", "1"),
+            ("RELIFT_WIIU_SEPARATE_WINDOWS", ""),
+            ("RELIFT_VIDEO", "sdl3"),
+        ],
+    );
+    assert!(
+        out.contains("GX2 presenter: distinct blue TV and red GamePad windows"),
+        "GX2 flip did not draw two desktop windows: {out}"
+    );
+}
+
+#[test]
+fn wiiu_window_mode_is_loaded_from_a_runtime_settings_file() {
+    let settings = tmp("wiiu-window-setting").join("settings.json");
+    relift_cache::write_if_changed(&settings, br#"{"video.wiiu_separate_windows": false}"#)
+        .expect("writes settings");
+    let (ok, out, err) = run_rpx_status_args(
+        "screens-runtime-setting",
+        include_bytes!("fixture/screens.rpx"),
+        &[
+            ("RELIFT_WIIU_FRAMES", "1"),
+            ("RELIFT_WIIU_TEST_SCREENS", "1"),
+            ("RELIFT_WIIU_SEPARATE_WINDOWS", ""),
+            ("RELIFT_VIDEO", "sdl3"),
+        ],
+        None,
+        &[
+            "--relift-settings",
+            settings.to_str().expect("a UTF-8 path"),
+        ],
+    );
+    assert!(ok, "fixture failed: {out}{err}");
+    assert!(
+        out.contains("GX2 presenter: blue 1280x720 TV and red 854x480 DRC"),
+        "runtime settings did not combine the outputs: {out}{err}"
+    );
+}
+
+#[test]
+fn gx2_flip_combines_screens_when_no_second_display_exists() {
+    let out = run_rpx_env(
+        "screens-physical-display",
+        include_bytes!("fixture/screens.rpx"),
+        &[
+            ("RELIFT_WIIU_FRAMES", "1"),
+            ("RELIFT_WIIU_TEST_SCREENS", "physical"),
+            ("RELIFT_WIIU_SEPARATE_WINDOWS", ""),
+            ("RELIFT_VIDEO", "sdl3"),
+        ],
+    );
+    assert!(
+        out.contains("GX2 presenter: blue 1280x720 TV and red 854x480 DRC"),
+        "a non-desktop output split across physical displays: {out}"
+    );
+}
+
+#[test]
+fn gx2_flip_keeps_resident_colors_on_an_rgb_only_output() {
+    let lib = r700_lib();
+    let Some(log) = run_gx2_frame(
+        "blend-rgb-only",
+        include_bytes!("fixture/gx2_blend/gx2_blend.rpx"),
+        &[
+            ("RELIFT_WIIU_FRAMES", "2"),
+            (
+                "RELIFT_WIIU_CONTENT",
+                concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixture/gx2_blend"),
+            ),
+            ("RELIFT_WIIU_TEST_SCREENS", "rgb-only"),
+            ("RELIFT_WIIU_SEPARATE_WINDOWS", ""),
+            ("RELIFT_WIIU_DUMP", ""),
+            ("RELIFT_VIDEO", "sdl3"),
+        ],
+        &lib,
+    ) else {
+        return;
+    };
+    assert!(
+        log.contains("GX2 RGB-only GamePad received distinct GPU-drawn colors"),
+        "the RGB-only GamePad did not receive GPU-drawn scanout: {log}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn native_close_exits_a_guest_that_never_polls_procui() {
+    let rpx = include_bytes!("fixture/no_procui.rpx");
+    let program = Program::load(rpx).expect("loads the non-ProcUI fixture");
+    assert!(
+        !program
+            .imports()
+            .iter()
+            .any(|(import, _)| import.module == "proc_ui")
+    );
+    let (ok, out, err) = run_rpx_status(
+        "no-procui",
+        rpx,
+        &[
+            ("RELIFT_WIIU_TEST_SCREENS", "close"),
+            ("RELIFT_WIIU_SEPARATE_WINDOWS", ""),
+            ("RELIFT_WIIU_FRAMES", ""),
+            ("RELIFT_VIDEO", "sdl3"),
+        ],
+        None,
+    );
+    assert!(
+        out.contains("Closing TV while the guest is still running"),
+        "fixture never reached native close: {out}{err}"
+    );
+    assert!(
+        ok,
+        "native close did not exit successfully before the test alarm: {out}{err}"
+    );
+}
+
+#[test]
 fn the_rpx_lifts_with_every_instruction() {
     let p = Program::load(RPX).expect("loads");
     let l = lift(&p);
@@ -131,6 +271,16 @@ fn run_rpx_status(
     env: &[(&str, &str)],
     r700: Option<&std::path::Path>,
 ) -> (bool, String, String) {
+    run_rpx_status_args(name, rpx, env, r700, &[])
+}
+
+fn run_rpx_status_args(
+    name: &str,
+    rpx: &[u8],
+    env: &[(&str, &str)],
+    r700: Option<&std::path::Path>,
+    args: &[&str],
+) -> (bool, String, String) {
     let p = Program::load(rpx).expect("loads");
     let l = lift(&p);
     assert!(l.failed.is_empty(), "{:?}", l.failed);
@@ -193,7 +343,18 @@ fn run_rpx_status(
         .arg(&bin);
     run(&mut cc);
     let mut cmd = relift_proc::command(&bin);
-    cmd.arg(dir.join(format!("{name}.rlwu")));
+    cmd.arg(dir.join(format!("{name}.rlwu")))
+        .args(args)
+        .args([
+            "--relift-set",
+            "picture.aa=off",
+            "--relift-set",
+            "picture.upscaler=off",
+        ])
+        .env("HOME", &dir)
+        .env("XDG_DATA_HOME", &dir)
+        .env("XDG_CONFIG_HOME", &dir)
+        .env("RELIFT_VIDEO", "headless");
     for (k, v) in env {
         cmd.env(k, v);
     }

@@ -15,7 +15,15 @@ grep 'unsupported import notify' denied.err
 "$RELIFT" info
 if "$RELIFT" run 2>run.err; then exit 1; fi
 grep 'header' run.err
-"$RELIFT" build --crate-type shared,static
+"$RELIFT" build --crate-type shared,static --progress json 2>progress.log || { cat progress.log >&2; exit 1; }
+grep -q 'discovering code' progress.log
+python3 - <<'PY'
+import json
+events = [json.loads(line) for line in open('progress.log') if line.startswith('{')]
+rows = [e for e in events if e['stage'] == 'discover']
+assert rows and rows[0]['done'] == 0 and rows[-1]['done'] is None, events
+assert any(e['done'] for e in rows) and all(e['total'] is None for e in rows), events
+PY
 cd build/library/demo
 nm -D --defined-only libdemo.so
 readelf -d libdemo.so | grep NEEDED

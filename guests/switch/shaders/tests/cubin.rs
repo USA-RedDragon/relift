@@ -266,6 +266,31 @@ fn kernel_is_linked_with_its_callee() {
 }
 
 #[test]
+fn relocations_cannot_patch_outside_their_section_or_instruction() {
+    let mut expected = linked();
+    expected[4..8].copy_from_slice(&sections().0[4..8]);
+    for invalid in [0x80u64, 0x0f, u64::MAX] {
+        let mut image = elf(86);
+        let shoff = u64::from_le_bytes(image[0x28..0x30].try_into().unwrap()) as usize;
+        let rela_header = shoff + 6 * 0x40;
+        let rela_start = u64::from_le_bytes(
+            image[rela_header + 0x18..rela_header + 0x20]
+                .try_into()
+                .unwrap(),
+        ) as usize;
+        image[rela_start..rela_start + 8].copy_from_slice(&invalid.to_le_bytes());
+        let (_, kernels, _) = cubin::cubin(&image).unwrap();
+        assert_eq!(kernels[0].code, expected, "offset {invalid:#x}");
+        assert!(
+            kernels[0]
+                .unresolved
+                .iter()
+                .any(|s| s.ends_with("(relocation type 56)"))
+        );
+    }
+}
+
+#[test]
 fn an_entry_without_its_own_attributes_is_no_kernel() {
     // The driver's trap handler and its other entry points are marked as
     // entries but have no .nv.info.<name>: no launch starts them.

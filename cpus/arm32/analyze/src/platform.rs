@@ -75,6 +75,17 @@ pub trait Platform {
     /// What BIOS call `number` does.
     fn bios_call(&self, number: u8) -> BiosCall;
 
+    fn bios_copy(
+        &self,
+        call: BiosCall,
+        src: u32,
+        dst: u32,
+        control: u32,
+    ) -> Option<(u32, u32, u32)> {
+        let _ = (call, src, dst, control);
+        None
+    }
+
     /// The copy an immediate DMA transfer makes: source, destination and
     /// length in bytes; `None` when it makes none discovery can prove.
     fn dma(&self, d: &Dma) -> Option<(u32, u32, u32)>;

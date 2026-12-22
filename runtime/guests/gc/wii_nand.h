@@ -13,7 +13,7 @@ typedef struct rl_wii_attr {
 
 /** NULL root selects RELIFT_SAVE (default save) plus /wii. Game ID in guest
  * numeric order. */
-rl_wii_nand *rl_wii_nand_mount(const char *root, uint32_t game_id);
+rl_wii_nand *rl_wii_nand_mount(const char *root, uint32_t game_id, bool wide);
 void rl_wii_nand_free(rl_wii_nand *n);
 int rl_wii_nand_create(rl_wii_nand *n, const char *path, bool dir, const rl_wii_attr *a);
 int rl_wii_nand_getattr(rl_wii_nand *n, const char *path, rl_wii_attr *a);

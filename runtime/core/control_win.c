@@ -123,8 +123,10 @@ bool rl_ctl_io_write(int id, const void *buf, size_t n)
     if (id < 0 || id >= RL_CTL_CLIENTS || !g_conn[id])
         return false;
     const char *p = buf;
-    int waited = 0;
+    ULONGLONG started = GetTickCount64();
     while (n) {
+        if (GetTickCount64() - started >= 1000)
+            return false;
         DWORD put = 0;
         if (!WriteFile(g_pipe[id], p, (DWORD)(n > 65536 ? 65536 : n), &put, NULL))
             return false;
@@ -134,8 +136,6 @@ bool rl_ctl_io_write(int id, const void *buf, size_t n)
             continue;
         }
         Sleep(1);
-        if (++waited > 1000)
-            return false;
     }
     return true;
 }
@@ -145,7 +145,6 @@ void rl_ctl_io_close_client(int id)
     if (id < 0 || id >= RL_CTL_CLIENTS || g_pipe[id] == INVALID_HANDLE_VALUE)
         return;
     if (g_conn[id]) {
-        FlushFileBuffers(g_pipe[id]);
         DisconnectNamedPipe(g_pipe[id]);
         g_conn[id] = false;
     }

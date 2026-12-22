@@ -14,6 +14,7 @@ android-sdk = ""
 android-ndk = ""
 codesign-identity = ""
 codesign-keychain = ""
+llvm-profdata = ""
 
 [emit]
 shard-kib = 4096
@@ -41,3 +42,10 @@ ios-id = ""
 ios-identity = ""
 ios-data = "bundle"
 ios-profile = ""
+
+[build]
+profile = ""
+profile-generate = false
+hot = ""
+hot-cover = 0.95
+profile-scope = "all"

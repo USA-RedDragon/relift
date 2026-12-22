@@ -79,7 +79,7 @@ int main(int argc, char **argv) {{
 "#
     );
     relift_cache::write_if_changed(&source, code.as_bytes())?;
-    let cc = build.cc();
+    let cc = build.cc()?;
     let output = relift_proc::command(&cc[0])
         .args(&cc[1..])
         .args(&build.xcode.link)

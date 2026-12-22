@@ -65,11 +65,11 @@ static bool lifted_bytes(uint64_t addr, uint64_t size)
     return any;
 }
 
-int lx_code_init(const rl_linux_program *p)
+int lx_code_init(rl_startup *tx, const rl_linux_program *p)
 {
-    if (rl_cw_init(&lx.vm) != 0)
+    rl_startup_watch *watch = rl_startup_watch_begin(tx, &lx.vm, lifted_bytes);
+    if (!watch)
         return -1;
-    rl_cw_set_verify(lifted_bytes);
     for (uint32_t k = 0; k < p->module_count; k++) {
         const rl_linux_module *m = &p->modules[k];
         if (m->role != RL_LINUX_MAIN && m->role != RL_LINUX_INTERPRETER)
@@ -79,11 +79,10 @@ int lx_code_init(const rl_linux_program *p)
             if (!seg_exec(s) || !s->mem_size)
                 continue;
             uint64_t lo = lx_page_down(s->addr), hi = lx_page_up(s->addr + s->mem_size);
-            if (rl_cw_set(lo, hi - lo, RL_CW_FILE) != 0)
+            if (rl_startup_watch_file(watch, lo, hi - lo) != 0)
                 return -1;
         }
     }
-    rl_rtcode_apply_interpret();
     return 0;
 }
 

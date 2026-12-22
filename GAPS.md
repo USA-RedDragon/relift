@@ -16,12 +16,12 @@ These areas have active work. Open an issue and wait for the maintainer before c
 
 | Area | Where |
 |---|---|
-| Native launcher and browser tools | `launcher/`, `runtime/host/wasm/`, `scripts/toolchain/llvm-wasm/` |
-| Wii guest | `guests/gc/`, `runtime/guests/gc/` (Wii import, IOS, input, saves and audio) |
-| GameCube GPU path | `gpus/flipper/`, `gpus/flipperc/`, `runtime/guests/gc/gxvk.c` |
-| Switch NVN command replay | `runtime/guests/switch/nvn/`, `runtime/guests/switch/vk/` |
-| License notices and packaging checks | `relift/licenses/`, `launcher/licenses/`, `scripts/ci/package_notices.py` and the release workflows |
-| Clean-room rewrites: PowerPC estimates, PS2 FPU, PS1 SPU voice and GBA bus contention | `cpus/ppc/src/fpcore.rs`, `cpus/mips/gen/r5900-fpu.sail`, `runtime/guests/ps1/spu_voice.c`, `runtime/guests/gba/contend.c` |
+| Native launcher builds, process control and updates | `launcher/src/`, `launcher/tests/` |
+| Nintendo DS browser builds and gameplay | `launcher/web/`, `runtime/host/wasm/`, `runtime/guests/nds/` |
+| Managed build tools and native library output | `relift/src/library.rs`, `relift/src/resources.rs`, `relift/src/xlate.rs`, `core/build/`, `launcher/src/components/` |
+| Runtime packages, notices and package checks | `relift/licenses/`, `launcher/licenses/`, `scripts/ci/package_notices.py` and the release workflows |
+
+Also coordinate before editing [PowerPC estimates](cpus/ppc/SPEC.md), the R5900 multiply, divide and root arithmetic fragments in `cpus/mips/gen/r5900-fpu.sail`, PS1 SPU voice code or [GBA bus contention](runtime/guests/gba/NOTICE). Read the code and notices for the provenance of those implementations and their calibration data. The separate [Mednafen development oracle](check/oracle/mednafen/README.md) retains its GPL-2.0-or-later patch.
 
 ## Index
 
@@ -29,9 +29,9 @@ These areas have active work. Open an issue and wait for the maintainer before c
 |---|---|
 | [1. Guests](#1-guests) | Open work on existing guests, including WebAssembly and macOS |
 | [2. CPU and GPU translators](#2-cpu-and-gpu-translators) | Instruction lifting, shader translation and graphics APIs |
-| [3. Runtime and hosts](#3-runtime-and-hosts) | Native hosts (including PS4 for GameCube), browser support, presentation and packaging |
-| [4. Player features](#4-player-features) | Anti-aliasing, upscalers, save states, input and the launcher |
-| [5. Tooling, CI and docs](#5-tooling-ci-and-docs) | Test ROMs, CI time limits, shell and host checks, package notices, commands and docs |
+| [3. Runtime and hosts](#3-runtime-and-hosts) | Native hosts (including PS4 for GameCube), browser gameplay, presentation and packaging |
+| [4. Player features](#4-player-features) | Anti-aliasing, upscalers, save states, input, settings, menus and the launcher |
+| [5. Tooling, CI and docs](#5-tooling-ci-and-docs) | Test ROMs, CI and package checks, build tools, commands and docs |
 | [6. New guests](#6-new-guests) | NES, Genesis / Mega Drive, Super NES, Nintendo 3DS and Dreamcast |
 
 ---
@@ -59,17 +59,18 @@ These areas have active work. Open an issue and wait for the maintainer before c
 #### Thread suspend (small)
 
 - Missing: SVC `0x32` (`SetThreadActivity`) falls through to the unknown-SVC handler. A program cannot pause and resume another thread through the guest kernel.
+- Why: A program that pauses a worker cannot control when it becomes runnable again.
 - Where: `runtime/guests/switch/svc.c`, `runtime/guests/switch/ksched.c` and the kernel thread state.
 - Read first: Switchbrew's SVC entry and the scheduler's runnable and wait states.
 - Verify: an SVC test pauses another thread before and during a wait and shows it only runs after resume. Check invalid handles and activity values too.
 
 #### Runtime loading of NRO modules (large)
 
-- Missing: the NRO format reader exists, but there is no `ldr:ro` IPC service or shipped path that maps a newly loaded module to ahead-of-time lifted code.
+- Missing: The importer can identify NRO content and distinguish a loader-service declaration from a module that may need loading. There is no `ldr:ro` IPC service that maps predeclared modules to their ahead-of-time lifted code or manages their lifetime.
 - Why: an executable that loads plugins through the SDK cannot call them.
 - Where: `runtime/guests/switch/sm.c`, `runtime/guests/switch/services.c`, `runtime/guests/switch/loader.c`, `guests/switch/formats` and the Switch build path.
 - Read first: Switchbrew's loader service and the existing NRO parser. Agree on the build manifest for known modules before writing the service.
-- Verify: build a synthetic executable and NRO together, then register, map, call and unload it over IPC. An unlisted module must give a clear result without interpreting its code.
+- Verify: Build a synthetic executable and declared NRO together. Register, map, call and unload the module over IPC. Reject an unlisted module without interpreting its code.
 
 #### Open fallback for the extension font (small)
 
@@ -82,6 +83,7 @@ These areas have active work. Open an issue and wait for the maintainer before c
 #### Texture comparison on copied objects (small, check first)
 
 - Missing: the NVN1 replacement compares descriptors found by object address; a copied object without a registered descriptor stops with "not a texture". NVN2 keeps the driver's own comparison. Check that copying the object is supported before changing NVN1.
+- Why: Only a supported copy should produce the same comparison as the console.
 - Where: `runtime/guests/switch/nvn/nvn_tex.c` (`nvnh_nvnTextureCompare`, `tex_of`).
 - Read first: the driver's comparison and the texture registration rules.
 - Verify: compare an initialized texture against itself, a copy and a distinct texture; compare the results with hardware.
@@ -89,6 +91,7 @@ These areas have active work. Open an issue and wait for the maintainer before c
 #### Shader end detection (small, check first)
 
 - Missing: `nvnProgramSetShaders` stops if it cannot find the end of a stage. A bad pool address and a valid shader the scan cannot end need separate checks. Check which case can occur with a valid input.
+- Why: A valid shader should not stop at setup, and a bad pointer should not be mistaken for a scan error.
 - Where: `runtime/guests/switch/nvn/nvn_prog.c` (`set_stages`) and `runtime/guests/switch/nvn/nvn_shader.c`.
 - Read first: stage GPU-address translation and `nvn_shader_note`.
 - Verify: capture the stage address and mapped range at a reproducible stop. Add a test for the actual failure and keep a named stop for malformed shaders.
@@ -96,6 +99,7 @@ These areas have active work. Open an issue and wait for the maintainer before c
 #### Picture in the top-left of a larger surface (small, check first)
 
 - Missing: the presenter scales to a destination rectangle. Test whether it fills a larger surface when a program renders a smaller picture and requests a full-surface destination.
+- Why: A correct guest image can still occupy the wrong part of the window.
 - Where: `runtime/guests/switch/srv_vi.c`, `runtime/guests/switch/nvn`, `runtime/core/present.c`.
 - Read first: VI's reported dimensions and the source crop and destination rectangle handed to the presenter.
 - Verify: reproduce in both console modes; log both rectangles and add a test for the stage passing the wrong dimensions.
@@ -171,6 +175,7 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 #### Speed of a large Switch 2 program (large, check first)
 
 - Missing: the memory mirror and RenderDoc trigger are already in the tree. Measure one in-engine scene before assigning work to GPU replay, shaders or the CPU.
+- Why: The slow stage is not known until the same workload has been measured on both sides.
 - Where: `runtime/guests/switch/nvn`, `runtime/core/present.c` and `runtime/README.md` (RenderDoc capture).
 - Read first: the NVN per-stage timing and the fixed-step pacing settings.
 - Verify: use the same input, scene, resolution and graphics options for paired runs. Compare frame time and picture output; prerendered video is not an engine workload.
@@ -178,17 +183,18 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 #### Dull specular highlights on characters (small, check first)
 
 - Missing: there is no isolated draw that shows whether specular lighting differs from hardware. Establish that first, then check the shader instructions, texture interpretation and render state.
+- Why: A specular difference can start in the shader inputs or render state, not necessarily in the translated arithmetic.
 - Where: `runtime/guests/switch/nvn/nvn_draw.c`, `gpus/nv` and `gpus/sm86`.
 - Read first: the draw's captured shader inputs and render targets.
 - Verify: compare the same draw with hardware, isolate the first differing value and add a shader or draw test for it.
 
 #### A moved or bare build binary loses its data (small)
 
-- Missing: the shader lookup can return no table without a startup error when it cannot open the file. A moved executable needs a supported way to locate its required data, or an early message naming what to move. A pipeline cache is optional; it must not be treated as required data.
+- Missing: Shader tables already get stamp and ABI checks when opened, but an unopened table can still be reported as absent without an early startup error. Check which required side files can be found or named when a build is moved. A pipeline cache is optional.
 - Why: a built program can get far enough to open a window before the missing data becomes clear.
 - Where: `runtime/guests/switch/loader.c`, `runtime/guests/switch/nvn/nvn_shader.c` (`open_table`), `relift/src/build.rs`.
 - Read first: asset paths for a normal package and the shader table's fallback search.
-- Verify: run a built program from a different working directory, then move only the executable and remove each side file in turn. Required files should be found or named at startup; removing only a cache should still work.
+- Verify: Start a fixture from another working directory. Move only the executable, then restore it and remove each side file in turn. Compare diagnostics for missing and incompatible required files. Removing only a cache must still work.
 
 #### Console-only values (small to medium, needs a capture)
 
@@ -220,6 +226,7 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 #### Super Game Boy presentation and input (small to medium)
 
 - Missing: `sgb` and `sgb2` select hardware models in the device library, but the host bridge gives it one button state and exposes the handheld frame. Prove the packet-level behavior first; there is no host path for the border or SGB multiplayer.
+- Why: A handheld image and one controller do not exercise the console presentation and multiplayer path.
 - Where: `guests/gb/devices/src/lib.rs`, `runtime/guests/gb/gbdev.c` and `runtime/guests/gb/exact/gbmain.c`.
 - Read first: Pan Docs on SGB packets and the `samesuite_sgb` CI cases.
 - Verify: test a palette packet, a visible border and an independent second controller against known answers, not just post-boot register state.
@@ -237,6 +244,7 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 #### Sound unit: sample alignment over a full program run (small, check first)
 
 - Missing: register scripts check the mixer but do not check whether sample timing stays aligned with the oracle across a full run.
+- Why: A small clock error can accumulate even if short mixer tests pass.
 - Where: `runtime/guests/gba/apu.c`, `runtime/guests/gba/run/gbamain.c`, `runtime/guests/gba/tests/test_apu.c`, `check/oracle/nba`.
 - Read first: the sample clock and WAV recording path on both sides.
 - Verify: replay the same inputs at the same guest cycles and identify the first mismatch without realigning in the middle.
@@ -300,12 +308,13 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 - Verify: independent host pad inputs in SI tests; accessory commands and saved data read back in a synthetic ROM.
 - **Good first issue:** wire standard pads 2 to 4 (small).
 
-#### Boot variants and checksums (small)
+#### Cartridge checksums and high-level boot state (small)
 
-- Missing: the checksum seed table covers 6101, 6102, 6103 and 6106; 6105 and 7102 do not get a checksum check. The unknown-IPL3 fallback uses a high-level boot state. The 6105 challenge is not answered.
-- Where: `guests/n64/formats/src/cic.rs`, `runtime/guests/n64/machine.c` and `runtime/guests/n64/pif.c`.
-- Read first: n64brew's CIC and boot pages.
-- Verify: synthetic checksum headers and separate tests for the IPL3 entry state and challenge reply.
+- Missing: The cartridge checksum table covers 6101, 6102, 6103 and 6106. Other header variants are not checked. The high-level startup state for unrecognized boot code needs independent hardware coverage.
+- Why: Header checks and startup state are separate. A valid cartridge can pass one and still fail the other.
+- Where: `guests/n64/formats/src/cic.rs` and `runtime/guests/n64/machine.c`.
+- Read first: The cartridge header layout and the runtime's initial register and memory state.
+- Verify: Add a synthetic checksum fixture with a known header answer and check that a changed payload fails validation. Separately compare the high-level startup state with a console observation.
 - **Good first issue:** a measured checksum variant.
 
 #### RDP exactness and timing (large; coordinate)
@@ -337,6 +346,7 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 #### Wi-Fi (large)
 
 - Missing: firmware contains a calibration block and the interrupt bit exists, but the ARM7 decoder excludes the Wi-Fi MMIO window. There is no device to probe or exchange packets with.
+- Why: Programs that use the wireless registers cannot reach the expected device behavior.
 - Where: `runtime/guests/nds/mem.c` (`decode7`), `runtime/guests/nds/io.c`, `runtime/guests/nds/sysreg.c`, `runtime/guests/nds/firmware.c`.
 - Read first: GBATEK's wireless communication section; agree on a transport before adding peers.
 - Verify: match RF-less register and interrupt behavior first, then public Wi-Fi tests and a two-peer exchange.
@@ -369,27 +379,30 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 #### Cartridge slot accessories (small to medium)
 
 - Missing: Slot-2 addresses are decoded but return open-bus results instead of reaching an accessory. No rumble or RAM expansion is attached.
+- Why: A program reading an expansion accessory sees open bus instead of a device reply.
 - Where: `runtime/guests/nds/mem.c` and the bus paths for both CPUs.
 - Read first: GBATEK's Slot-2 section, including bus ownership.
 - Verify: a synthetic ROM detects the chosen accessory, checks reads and writes from the owning CPU, and still sees the empty-slot result with it disabled.
 
 ### Master System, Game Gear and SG-1000
 
-#### Code discovery (large)
+#### Extend static code discovery (large)
 
-- Missing: `relift build` still needs `RELIFT_SMS_TRACE` and refuses to build without one. There is no static SMS analyzer.
-- Why: a player cannot build a ROM on its own.
-- Where: `relift/src/sms.rs`, `guests/sms/guest/src/code.rs`; add a static analyzer alongside the existing guest code.
-- Read first: the Game Boy analyzer, SMS Power's mapper and memory pages, and `cpus/z80/README.md`.
-- Verify: build without a trace and compare discovery with oracle traces in `check/` only. Cover bank numbers from RAM, computed jumps, RAM copies and return-address tricks; check for false code overlapping executed instructions.
+- Current: an ordinary build uses static discovery; an oracle trace is optional. Tests already cover a RAM-derived bank number and code copied into RAM.
+- Missing: broader proof that discovery finds all reached code without relying on a trace, including computed jumps and reused return addresses.
+- Why: a missed target stops the built program. A false code range can overlap instructions that actually execute.
+- Where: `relift/src/sms.rs`, `guests/sms/analyze` and `guests/sms/guest/src/code.rs`.
+- Read first: the existing discovery tests and the console's bank and memory rules.
+- Verify: build without a trace; compare with a separate oracle run. Check that the discovered set includes the executed locations without overlapping them incorrectly.
 
 #### Discovering RAM opcode variants without a trace (medium)
 
-- Missing: the trace build already emits alternate opcode forms for a RAM address and selects a form by matching the current bytes; operands are read live. An unrecorded form stops. Teach static discovery to find runtime patch sites whose resulting opcode bytes can be determined at build time.
-- Why: a ROM that patches a routine cannot be built without an oracle trace of every form it will execute.
-- Where: `guests/sms/guest/src/program.rs` (`lift`, `same_opcodes`) and `runtime/guests/sms/run/run.c` (`ram_matches`).
-- Read first: the existing RAM groups and the GBA RAM variants (`rl_gba_cpu_variant`).
-- Verify: a synthetic ROM changes an opcode twice and matches the oracle without feeding its trace to the build. An unknown variant must still stop, never interpret.
+- Current: static discovery follows code copied to RAM. Builds can also use traces to emit alternate opcode forms at a RAM address; the runtime selects by current bytes and reads operands live.
+- Missing: add a no-trace discovery test for a routine that changes opcode forms at run time. Add analysis for any build-time-determinable patch site the test shows is missed.
+- Why: copied code is not proof that discovery follows later writes that change an opcode. An unknown form still stops.
+- Where: `guests/sms/analyze`, `guests/sms/guest/src/program.rs` (`lift`, `same_opcodes`) and `runtime/guests/sms/run/run.c` (`ram_matches`).
+- Read first: the copied RAM fixture and the GBA RAM variants (`rl_gba_cpu_variant`).
+- Verify: a synthetic ROM changes an opcode twice and matches the oracle without feeding its trace to the build. An unknown variant must stop, never interpret.
 
 #### More mappers, SC-3000 and peripherals (medium)
 
@@ -406,9 +419,10 @@ Coordinate with the Linux and x86 work. The corpus runs in CI for both x86 and x
 #### C++ exception corpus in auto mode (small, check first)
 
 - Missing: current CI includes static C++ programs. Check whether auto mode discovers every indirect target in the exception case and compare its output with cold mode.
+- Why: A static fixture that starts in one mode can still miss a target needed to catch an exception.
 - Where: `guests/linux/guest/corpus/cxx_exceptions`, `core/analyze` and `guests/linux/guest/src/lift.rs`.
 - Read first: how discovery finds table bounds and how `scripts/ci/tests-i386-corpus.sh` selects programs for both architectures.
-- Verify: `TARGET=x86_64-linux-musl RELIFT_CHECK_MODES=auto sh guests/linux/guest/corpus/check.sh <out> <work> cxx_exceptions.static`. If it fails, isolate the missing target and add a small regression test.
+- Verify: Run the static C++ exception fixture in both auto and cold mode. Compare exit status and output against the native answer, and isolate any indirect target missed by auto discovery in a small regression test.
 
 #### More dynamic x86 corpus answers (small each)
 
@@ -429,6 +443,7 @@ Coordinate with the Linux and x86 work. The corpus runs in CI for both x86 and x
 #### GDB server for x86 and x86-64 programs (small to medium)
 
 - Missing: `lx_arch_gdb` returns `NULL` for i386 and x86-64; the arm64 path supplies a register description. The x86 programs therefore cannot expose their guest registers to GDB.
+- Why: A debugger cannot reliably present the guest's registers or stop at the expected address without its architecture description.
 - Where: `runtime/guests/linux/arch_i386.c`, `runtime/guests/linux/arch_x64.c`, `runtime/core/gdbstub.c`.
 - Read first: the arm64 register description and `scripts/ci/gdb-linux.sh`.
 - Verify: stop and inspect a known guest register and PC, single-step, then continue in an i386 and an x86-64 program.
@@ -472,6 +487,7 @@ The Windows guest lifts an x86-64 EXE and its own DLLs to PE images. It uses the
 #### Direct3D 11 beyond the corpus triangle (large)
 
 - Missing: the triangle proves the basic API path. Programs with guest-owned COM implementations, deferred contexts, flip-model presentation or other graphics and input libraries need their own forwarding and lifetime checks. An unconverted guest callback can still reach the safety net.
+- Why: The triangle does not check how a larger program owns or releases its graphics objects.
 - Where: `guests/windows/thunkgen`, `runtime/guests/windows/calls.c`, `guests/windows/guest/corpus/d3d11.c`.
 - Read first: the Windows callback and COM metadata; tie the first change to a small reproducer rather than an estimate of the method count.
 - Verify: add one synthetic COM callback and presentation case at a time, compare with native Windows on the same provider, and require zero safety-net calls for supported paths.
@@ -487,6 +503,7 @@ The Windows guest lifts an x86-64 EXE and its own DLLs to PE images. It uses the
 #### Running Windows binaries on a Windows arm64 host (large)
 
 - Missing: the Windows guest accepts x86-64 PE input and produces `x86_64-windows-gnu` output. Its call stubs assume the Windows x64 ABI. A native Windows arm64 host path needs different ABI bridges; a 32-bit PE frontend is separate work.
+- Why: A cross-built x86-64 output does not check the arm64 host ABI or its runtime.
 - Where: `relift/src/windows.rs`, `guests/windows/guest/src`, `runtime/guests/windows/thunk_x64.S`.
 - Read first: the Windows ABI and the arm64 host plan.
 - Verify: first run the callback and DLL corpus on native Windows arm64; compare arguments, returns and observable output with native runs.
@@ -494,6 +511,7 @@ The Windows guest lifts an x86-64 EXE and its own DLLs to PE images. It uses the
 #### `emit.fp-mxcsr-entry` on Windows (small)
 
 - Missing: Windows builds refuse this opt-in setting because exception handlers have not been checked when entered with guest MXCSR state.
+- Why: A caller cannot select the same entry floating-point mode on every supported host.
 - Where: `relift/src/build.rs` (`fp_mxcsr_os_refusal`), `runtime/core/crash_win.c`.
 - Read first: the floating-point environment section of `docs/abi.md`.
 - Verify: a faulting lifted call with a nondefault MXCSR, followed by checking the handler's expected host state and restored guest state. Test on Windows before removing the refusal.
@@ -520,37 +538,37 @@ The Windows guest lifts an x86-64 EXE and its own DLLs to PE images. It uses the
 
 ### PlayStation
 
-#### PAL, scanline timing and timers (large)
+#### PlayStation scanline and timer checks on hardware (medium)
 
-- Missing: the GPU draws and an NTSC frame event raises VBlank. It does not adapt that event to PAL, schedule individual lines or drive root timers from GPU dot clock and HBlank. A graphics test that compares pixels alone cannot check this.
+- Missing: More console comparisons for PAL, NTSC, interlace and video-driven timer interrupts. The runtime already schedules lines and fields and drives timers from HBlank and the GPU dot clock.
 - Why: PAL timing, video-driven timer interrupts and some interlaced behavior can be wrong even when a still frame matches.
 - Where: `runtime/guests/ps1/vblank.c`, `runtime/guests/ps1/timers.c`, `runtime/guests/ps1/gpu.c`.
-- Read first: the PSX-SPX video/timer sections and `docs/coverage/ps1/notes.tsv`; the note saying VBlank never fires predates the NTSC event.
-- Verify: compare a homebrew log of NTSC and PAL retrace and root-counter interrupts with console cycle counts.
+- Read first: The PSX-SPX video and timer sections and `runtime/guests/ps1/tests/test_video_timing.c`.
+- Verify: Capture PAL and NTSC retrace and root-counter interrupts on a console, including a field or mode transition, and compare cycle counts rather than pixels alone.
 
 #### CD audio and drive timing (medium)
 
-- Missing: the drive has a timed command path, but 8-bit XA plays as silence and some drive events and status behavior are not modeled. The SPU produces a sample stream; the PS-EXE run layer does not send it to a host audio sink.
+- Missing: More console coverage for drive-event timing and status, plus end-to-end PCM parity. The runtime already decodes 8-bit XA and the windowed PS-EXE run path sends SPU samples to the host audio sink.
 - Why: a disc program can start and display a picture without the right sound or interrupt timing.
-- Where: `runtime/guests/ps1/cdrom.c`, `runtime/guests/ps1/cdaudio.c`, `runtime/guests/ps1/spu.c`, `runtime/guests/ps1/run/run.c`.
+- Where: `runtime/guests/ps1/cdrom.c`, `runtime/guests/ps1/cdaudio.c`, `runtime/guests/ps1/spu.c`, and `runtime/guests/ps1/run/ps1main.c`.
 - Read first: PSX-SPX and the CD/SPU rows of `docs/coverage/ps1`; use `check/oracle/mednafen` for comparisons, not as a substitute for console timing.
-- Verify: compare XA PCM and IRQ logs from a synthetic disc, then show the lifted executable sends the same samples to a test audio sink.
+- Verify: Run a synthetic disc and compare its timed commands, status and IRQs with console output. Compare decoded XA samples and check that the lifted program sends those samples to a test audio sink.
 
 #### DMA bus sharing and priority (medium)
 
-- Missing: DMA can move a block or pace device-ready slices and signal completion. The CPU stalls during bus holds, even for code it could run from cache or scratchpad, and channel enable bits do not model arbitration or chopping.
+- Missing: Arbitration between channels and cycle-level CPU interleaving during DMA. The runtime can pace device-ready transfers and account for the aggregate CPU windows of SyncMode 0 chopping, but it does not model the CPU running from cache or scratchpad during individual bus holds.
 - Why: timing-sensitive code can see a different order of DMA completion, CPU work and IRQs.
 - Where: `runtime/guests/ps1/dma.c` (`hold_bus`, `try_start`), `runtime/guests/ps1/mem.c` and the R3000A run layer.
 - Read first: PSX-SPX's DMA chopping rules and the console logs named in `docs/coverage/ps1/suites.tsv`.
-- Verify: compare a console trace of overlapping channels and a CPU loop in scratchpad, checking both transferred words and completion cycles.
+- Verify: Compare a console trace with overlapping channels and a CPU loop in scratchpad. Check transferred words, channel order, CPU progress and completion cycles, not just the existing chopping-delay result.
 
-#### PS-EXE coverage through the CLI (medium)
+#### Public PS-EXE corpus in CI (medium)
 
-- Missing: the guest crate and C run layer lift and start a PS-EXE, but there is no `relift import/build/run` entry for it. Public `ps1-tests` captures feed selected unit tests when supplied; CI does not run the public test programs as lifted executables.
-- Why: a contributor cannot use the normal CLI to reproduce the same PS-EXE run and device checks.
+- Missing: CI does not run a public PS-EXE corpus as lifted executables. The CLI already imports, builds and runs PS-EXE inputs and has synthetic end-to-end tests.
+- Why: Public fixtures can check device behavior not exercised by the synthetic CLI tests.
 - Where: `guests/ps1/guest/src/program.rs`, `runtime/guests/ps1/run`, `relift/src/guests.rs` and `docs/coverage/ps1/suites.tsv`.
 - Read first: the existing PS-EXE and device test runners, and the public suite's license.
-- Verify: import, build and run a small homebrew PS-EXE through the CLI; use a pinned public case with a console answer as the first CI fixture.
+- Verify: Pin a suitably licensed public PS-EXE with a recorded console answer. Import, build and run it through the CLI and fail CI on a timeout or wrong output.
 
 ### PlayStation 2
 
@@ -647,7 +665,7 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 - Missing: both template tables still lack AES rounds and key assist, carry-less multiply, GFNI, AVX2 gathers, SSE4.2 string compares, reciprocal estimates and some FMA encodings (other FMA encodings have templates). The lifter handles ordinary string operations and some system forms separately. The generator's `cpus/x86/gen/missing*.txt` lists are not a list of everything that stops at run time.
 - Why: binaries built for a newer CPU can hit `NoTemplate` even with no run-time feature selection. The shipped CPUID mask does not advertise AES-NI, PCLMULQDQ, GFNI or FMA; the Sail feature flags are not the advertised mask.
 - Where: `cpus/x86/src/lift/{mod.rs,hand.rs,generated,generated64}`, `cpus/x86/src/{features,profile}.rs`, `runtime/cpus/{x86,x64}/cpuid.c`, `cpus/x86/gen`.
-- Read first: `cpus/x86/gen/README.md` and the native known-answer runners in `cpus/x86/gen/kat`. The generator notes explain why the AES rounds need a helper rather than a huge template.
+- Read first: The missing lists in `cpus/x86/gen/missing.txt` and `cpus/x86/gen/missing64.txt`, and the generator notes in `cpus/x86/README.md`. Check the form and its exception behavior against the architecture manual before adding semantics.
 - Verify: compare the new forms in both modes against native known answers and run `scripts/ci/tests-x86.sh`. If adding a CPUID bit, first check that the whole advertised family lifts and add a fixture that selects it.
 
 ### PowerPC 750: the data cache is not modeled (medium)
@@ -682,13 +700,13 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 - Read first: the DSP upload/mail protocol in `runtime/guests/gc/dsp.c` and hardware documentation on DSP memory and DMA.
 - Verify: upload a synthetic program not handled by the high-level tasks. Compare its mail, DMA completion and samples with a console record and confirm the DSP code was lifted ahead of execution.
 
-### MIPS R3000A: load-delay rules on hardware and instruction fetch timing (medium)
+### MIPS R3000A: hardware checks for load delay and instruction fetch timing (medium)
 
-- Missing: delayed loads, including GTE transfers, lift and have rule-based tests; the cross-block and exception cases are not checked against a console recording in those tests. The runtime has data-bus access charges and a cache-control/isolation path, but not instruction fetch hit, miss and uncached timing.
+- Missing: Hardware comparisons for load delays across blocks and exceptions, and for the instruction cache and fetch costs already modeled by the PlayStation runtime.
 - Why: the old or new register value can select a different branch, and fetch time changes when devices and interrupts are seen.
 - Where: `cpus/mips/src/r3000a/lift/{mod,rt}.rs`, `cpus/mips/tests/r3000a_delay.rs`, `runtime/guests/ps1/{mem.c,run/run.c}`.
 - Read first: the PSX hardware notes on load delay and the instruction cache; `rl_ps1_access_cycles` is for data accesses, not a fetch model.
-- Verify: compare CPU register logs around a delayed load, a branch and an exception on hardware; compare cycle counts for warm, cold and uncached runs of the same synthetic loop.
+- Verify: Run public or synthetic fixtures on a console and in relift. Compare register values across block and exception boundaries, and the timing of cached and uncached instruction fetches.
 
 ### MIPS R5900: real COP0, TLB and cache effects (large, coordinate)
 
@@ -706,13 +724,21 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 - Read first: the VU instruction and pipeline documentation; `cpus/mips/tests/r5900_vu0.rs` covers macro mode, not micro mode.
 - Verify: use synthetic uploads for VU0 and VU1, including a paired upper/lower instruction, branch delay and busy-to-idle transition; compare registers and memory on hardware and check that the uploaded code runs as lifted code.
 
-### SM53: Maxwell lowering coverage (large; coordinate)
+### SM53: Maxwell cases inside decoded forms (large; coordinate)
 
-- Missing: many Maxwell instruction forms still have a stop row in `gpus/sm53/LOWERING.md`. `lower_in` stops on those rows before building an SM86 instruction or a pseudo-instruction.
-- Why: a reachable unlowered instruction prevents a Switch shader from running.
-- Where: `gpus/sm53/src/lower`, especially `gpus/sm53/src/lower/table.rs` and `gpus/sm53/src/lower/mod.rs`.
-- Read first: the lowering table and the tests for the next form you want to add.
-- Verify: check a synthetic shader on both GPUs, then update the lowering-table test (`RELIFT_BLESS=1 cargo test -p relift-gpu-sm53 --test lowering`) with the evidence.
+All 293 decoded forms have lowering entries: 185 exact, 26 exact and pseudo, 82 pseudo, and **zero whole-form stops**. That count is not a claim that every operand combination works. [LOWERING.md](gpus/sm53/LOWERING.md) records the cases by form; the remaining stops include:
+
+- **Control and synchronization:** clip-state tests other than the lowered `EXIT.FCSM_TR` case, unsupported combined tests and guards, `.CA`/`.LMT`/`.U` branch modes where listed, bank targets, missing base for absolute jumps, invalid indirect destinations, `.NOINC` on call/return forms, `.KEEPREFCOUNT`, unresolved or ambiguous stack pops and pushes at multiple depths, and partial barriers, `ARV`, `SCAN`, `SYNCALL` or non-`PT` `SYNC` on `BAR`.
+- **Flags and integer arithmetic:** affected `.CC`, `.X` and predicate operands; reading or writing the condition code with `P2R`/`R2P`; negated `IADD` with carry, `.PO` and `.SAT`; `ISCADD` with `.CC` and a negated operand or with `AvgMode 3`; unsupported select, negation, saturation and extended modes on multiply, min/max and video operations; `LEA` negation of A and unsupported flag or predicate outputs; `SHR.BREV`; reserved boolean and permutation modes.
+- **Floating-point arithmetic and conversions:** affected `.CC` operations and constant offsets from `0x8000`; double constant compares; cross-format `F2F` and `F2F.F32.F32` without integer rounding; non-F32 sources for `F2I`, F16/F64 results or 64-bit sources for `I2F`, and `.ABS`/`.NEG` on its smaller sources; unsupported integer narrowing, mixed-sign saturation and odd halfword selects in `I2I`; `.FMZ` on the affected single-precision and half forms, and the unsupported F32 source swizzles, merges, immediate or constant variants and reserved half modes listed per form.
+- **Registers, interpolation and memory:** partial `MOV` lane masks, `MUFU.RCP64H`/`RSQ64H`, unmodeled `S2R`/`CS2R` registers including `GLOBALTIMER`, unsupported indexed, offset, sample or `.SC` `IPA` forms, a source predicate other than `PT` or non-flat constant interpolation, and register-based attribute addresses on `ALD`/`AST`. Also unsupported `CCTL`/`CCTLL`/`CCTLT` modes, `MEMBAR` invalidation, indexed/segmented `LDC`, `LD.CV`, `ST.WT`, generic load/store size 7 or extra predicate, 32-bit or `RZ` addresses on `LDG`/`STG`, and negative shared offsets with no base register.
+- **Atomics and surfaces:** global atomic type 4, 32-bit addresses, `RZ` bases and `SAFEADD`; `RED` offsets with bit 19 set; shared 64-bit or `SAFEADD` operations; CAS `RZ` modes, `CAST`, generic aliases, shared 64-bit operations and overflowing tuples. Surface operations reject the listed formatted or reserved aliases, byte addressing, unsupported cache modes, non-32-bit image atomics, `INC`/`DEC`, sparse or trap modes, incomplete CAS pairs and partial formatted-store masks.
+- **Textures:** affected `.NDV`, `.LC` and `.CL` modes, 3D arrays, sparse results, array LOD modes, `TEXS` depth compares with an explicit LOD or an array and an empty `TEXS` write mask, unsupported `TXD` dimensions and dynamic offsets, and `TXQ` queries other than header dimensions.
+- **Explicit execution faults:** `BPT` trap-like modes report the source PC and word; `IDE`/`STP` report a privilege fault under the current policy. Some modes still need GM20B hardware confirmation. These lower to fault operations rather than remaining untranslated.
+
+Use the form's individual row when filing a gap, and add a synthetic case to `gpus/sm53/tests/lowering.rs` or `flow.rs`. Compare with hardware before treating a reserved encoding as supported.
+
+- Where: `gpus/sm53/src/lower/table.rs`, `gpus/sm53/src/lower/mod.rs` and the row for the affected form. Regenerate the table with `RELIFT_BLESS=1 cargo test -p relift-gpu-sm53 --test lowering` after changing a row.
 
 ### SM86 translator: guarantees the host cannot match (large; coordinate)
 
@@ -748,9 +774,11 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 
 ## 3. Runtime and hosts
 
+Every runtime stop that exits with status 70 now writes a stop report. The [stop guard](scripts/ci/runtime-stops.py) checks the exit paths, and child-process tests check the reports. The address-table guard-slot gap below limits how much address detail a report can contain, not whether one is written.
+
 ### Switch NVN: a target-less draw that something observes (small, needs a source)
 
-- Missing: a draw with no color or depth target and no viewport stops if a shader writes memory, a counter query is open or transform feedback is active. The draw is skipped when none can observe it.
+- Missing: A console example of a draw with no target, viewport or scissor that has an observable effect. The replacement stops when it cannot infer a render area from any of the three.
 - Why: the default render area of a fresh console queue is needed to run the draw without guessing, which could change counter results.
 - Where: `runtime/guests/switch/nvn/nvn_draw.c` (`nvn_draw_unobservable`, `draw`) and `runtime/guests/switch/nvn/nvn_vk.c` (rendering setup).
 - Read first: the queue initialization command stream, or a hardware trace of a fresh queue.
@@ -808,7 +836,7 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 
 - Missing: the CLI and launcher have Linux arm64 build targets, but the cross workflow has no Linux arm64 runtime run. Lifting an arm64 guest on another architecture does not test this host.
 - Why: bugs in the arm64 host's fault handling, fibers or memory mappings can escape the normal tests.
-- Where: `.github/workflows/{cross,ci}.yaml`, `runtime/Makefile`.
+- Where: `.github/workflows/runtime.yaml`, `scripts/ci/runtime-tests.sh`, and the runtime Makefile.
 - Read first: the native runtime test job and `test-portable`.
 - Verify: run the portable and applicable layer tests and one built fixture on a Linux arm64 runner.
 - **Good first issue.**
@@ -823,11 +851,11 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 
 ### Variable refresh rate presentation: check real display timing (medium)
 
-- Missing: the common Vulkan presenter can select relaxed FIFO and switch from a fixed display grid to ready-driven presentation, but that choice does not prove the display varied its refresh. Check the common path and the NVN route separately and establish fixed-refresh fallback behavior.
+- Missing: Real display timing proof for variable refresh presentation. The runtime chooses an advertised present mode and the fixed-grid path can select FIFO for pacing. Timing fallback and mode selection tests do not check physical scanout.
 - Why: changing the host cadence should avoid unnecessary repeats without changing guest timing or image output.
 - Where: `runtime/core/present.c` (`pick_mode`, `display_period`), `runtime/gpuapi/vk/vk_swap.c`, `runtime/guests/switch/nvn`.
 - Read first: the `video.present_mode` choices and the host feedback in `runtime/core/present.c`; guest-facing FIFO is not evidence of the host display mode.
-- Verify: compare presented-frame intervals and guest frame hashes with adaptive sync on and off, at two source rates and on a fixed-refresh display.
+- Verify: Measure flip intervals and dropped or doubled frames on fixed-refresh and variable-refresh hardware, with frame generation on and off. Check exported timing when supported and fallback on a driver without present feedback.
 
 ### Android and iOS: distribution packages, not just local builds (medium each)
 
@@ -839,11 +867,11 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 
 ### Android x86-64 and iOS simulator in CI (small each)
 
-- Missing: the command accepts `android-x64` and `ios-sim-arm64`, but the cross matrix only schedules Android and iOS arm64 device targets. The simulator target is defined in the cross script; its Android table needs an x86-64 row too.
+- Missing: CI matrix entries to build the existing Android x86-64 and iOS simulator targets, and run their fixtures where an appropriate emulator or simulator is available.
 - Why: a host that accepts a target name should not silently drift into an unbuildable target.
 - Where: `.github/workflows/cross.yaml`, `scripts/ci/gbcross.sh`, `runtime/tools/cross/gbcross.py`.
 - Read first: the Android and iOS target tables and the release guard.
-- Verify: each job cross-builds a public fixture and passes the release guard under 15 minutes. Add an emulator or simulator launch where the runner can do it.
+- Verify: Run the cross-build smoke for each existing target row and inspect the architecture. Where the runner can start the fixture, check its output against the native reference without requiring a physical mobile device.
 - **Good first issue.**
 
 ### Cross builds for the Switch and Linux guests (medium each)
@@ -856,19 +884,20 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 
 ### WebAssembly output: guests outside the current target list (large)
 
-- Missing: `wasm32-wasip1` builds Game Boy, GBA, N64, a static x86-64 Linux project and a standalone `input.wasm` command. Other guest projects, including DS, are rejected at target selection. This is relift's output target, not the frontend that reads a Wasm guest.
+- Current: `wasm32-wasip1` accepts Game Boy, Game Boy Advance, Nintendo DS and Nintendo 64 cartridge projects, static x86-64 Linux projects and `input.wasm`. All four cartridge guests support mods in browser builds. The non-cartridge routes do not support `--mods`.
+- Missing: runnable WebAssembly output for guests outside that list. Browser mod support for the four cartridge guests does not extend the target list.
 - Why: those inputs cannot be distributed for Wasmtime or the browser runner.
 - Where: `relift/src/build.rs` (`run_build`), `relift/src/wasm_c.rs`, `runtime/host/wasm`, `.github/workflows/cross.yaml`.
-- Read first: the linked C path and the existing fiber and frame-channel adapters. The DS needs two guest CPUs and two screens; do not assume it fits the Game Boy host.
-- Verify: run a synthetic input in Wasmtime and in the browser, comparing output or frame hashes and testing input where applicable. Keep the existing cases green.
+- Read first: the linked C path and the existing fiber and frame-channel adapters. The Nintendo DS has two CPUs and two screens; do not assume it fits the Game Boy host.
+- Verify: compile a synthetic fixture for one unsupported guest and compare its output or frame hashes with the native build. Cover unsupported host features with a clear error.
 
-### Browser runner: audio, input and data at run time (medium each)
+### Browser runner: integrated audio and input checks (medium)
 
-- Missing: the checked-in browser runner opens an already-built module. Its worker recognizes video messages and sends keyboard masks, but ignores the C channel's audio messages and exposes no save files beyond its two channel endpoints. The command path has only standard descriptors. There is no package fetch, build step or persistent storage in this page; the Wasm LLVM toolchain and Node worker check are separate.
+- Missing: end-to-end coverage of sound and input in the standalone browser viewer. It already has audio, Gamepad input, prebuilt module loading and browser saves. Tests with browser API doubles, a mod file test in Chromium and the Nintendo DS save journey cover different paths.
 - Why: a program can draw in the browser yet be silent, lack controller input or lose data when it is reopened. A successful command or worker build does not test those paths.
-- Where: `runtime/host/wasm/index.html` (`run`, `stream`, worker `video` and `path_open`), `runtime/host/wasm/channel.c`, `scripts/ci/wasm-browser.mjs`.
+- Where: `runtime/host/wasm/index.html` (`run`, `stream`, worker `video` and `path_open`), `runtime/host/wasm/channel.c`, `scripts/ci/wasm-browser.mjs`, `launcher/web/tests/mod-file-browser.mjs`.
 - Read first: the `V`, `A` and `K` channel messages and the cross-origin isolation check. Keep running an existing build separate from building or importing a project in the browser.
-- Verify: use the actual browser page with a synthetic fixture; check a known audio sequence after user activation, a real or simulated Gamepad input, and save readback after a page reload. Check both command and worker error paths without isolation.
+- Verify: start a packaged fixture in a supported browser. Check that a real user gesture enables audio, that keyboard and Gamepad input are sampled and released correctly, and that sound and input remain correct after a pause and resume.
 
 ### PS4 host for GameCube: pixel-engine feedback and a console build (medium)
 
@@ -878,40 +907,77 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 - Read first: the desktop GX renderer's feedback and bounding-box handling, then the PS4 adapter tests and `runtime/hosts/ps4/build.sh`.
 - Verify: package a lifted synthetic DOL and run it on the console. Compare pixel-engine counters and bounding boxes, a known frame, pad input and audio with the desktop result. Keep the synthetic cross-link check.
 
-### Library mode: targets and resources outside native Linux (medium per target)
+### Library mode: load tests, settings and resources (medium per target)
 
-- Missing: native Linux library projects already build typed static and shared products. The CLI only takes the ordinary library build path with no explicit target and no `--dev`; library projects do not answer `settings` or `settings --resources`.
+- Missing: Native client execution checks for the macOS dynamic library and Windows DLL, and an explicit contract for settings and resources when a library is loaded by another program. Linux ELF and WASI C emission are separate existing paths.
 - Why: an input library has no main and must be built for the consumer's ABI, not launched or treated as an executable project.
 - Where: `relift/src/library.rs` (`dispatch`), `relift/src/library/generate.rs`.
 - Read first: `docs/start/03-first-library.md`, the Counter fixture under `guests/linux/guest/library` and its generated header.
-- Verify: use a synthetic typed library with a constructor, a callback and a finalizer; link and run both products on each claimed target and check that unsupported targets fail before the build.
+- Verify: Build a fixture library, load it from a native client on each target and check its exported calls and resource lookup outside the build directory. Check that multiple clients or instances do not pick up one another's settings.
 
-### License notices: carry them in each distributed package (medium)
+### Nintendo DS gameplay in the browser (medium, coordinate first)
 
-- Missing: the scoped runtime notice set is staged by the AppImage and APK packagers. The macOS and iOS program `.app` packagers and standalone WASI output do not stage that set or an equivalent selected for what they link. The PS4 cross-link checks a synthetic ELF, not a distribution package or its notices. Do not read the source notice list as a complete inventory of linked components or of input rights.
-- Why: someone who receives only the package needs the license texts for the components in it, not a pointer to a checkout they do not have.
-- Where: `relift/licenses/runtime-notices.json`, `scripts/ci/package_notices.py`, `relift/src/{appimage,android,macapp,ios,wasm_c}.rs`, `runtime/hosts/ps4/build.sh`.
-- Read first: the manifest's stated scope and each target's link and staging steps. Keep relift's own license, linked dependencies' terms and the rights in the input separate.
-- Verify: build a public synthetic input per covered target, extract the actual output and compare its complete notice texts with the selected sources by bytes. Make a missing or altered notice fail the check. For the browser, also check the notice can be reached from the distributed files.
+- Missing: A sustained gameplay run from the production browser build, with bounded browser memory and no custom engine stack flags. The short DS browser fixture already checks frames and save reload; it does not establish gameplay timing or memory use for a large program.
+- Why: A short fixture can miss deep guest calls and peak memory during startup or play.
+- Where: `runtime/host/wasm/nds.c`, `runtime/guests/nds/run/`, `launcher/web/`.
+- Read first: [Nintendo DS coverage](docs/reference/coverage.md) and [packaging](docs/guides/packaging.md).
+- Verify: Drive a repeatable input sequence into gameplay with the normal browser settings. Compare frames and save data to the native run, and report frame times and peak browser process memory separately from load time. Add a redistributable regression fixture for any fixed stack or memory failure.
 
----
+
+### Linux arm64: run the launcher natively (medium)
+
+- Missing: A repeatable native arm64 smoke test of the graphical launcher and its AppImage on Linux. Cross-build and headless checks do not exercise the display, AppImage mount, or starting a built program on arm64.
+- Why: A correct package architecture does not prove that a player can open or use it.
+- Where: `.github/workflows/launcher.yaml`, `launcher/`, and `launcher/tests/`.
+- Read first: [the launcher release guide](launcher/RELEASES.md).
+- Verify: On an arm64 Linux host, launch the AppImage without an extraction override, build and open a synthetic project, then reopen it offline. Record package, display, and process results separately.
+
+
+### Matched SDK inputs for portable builds (medium per target)
+
+- Missing: Preflight and fixtures for matched target headers, libraries and SDK tools, especially Windows MSVC x64 and arm64 and user-supplied Apple SDKs. The managed Zig route covers SDK-free targets; it does not supply these SDKs, their libraries or signing tools.
+- Why: A build can find a compiler and still select headers or libraries for the wrong target.
+- Where: `relift/src/resources.rs`, `relift/src/apple/portable.rs`, `relift/src/cross.rs`, `launcher/`.
+- Read first: [packaging](docs/guides/packaging.md).
+- Verify: Cross-build a small fixture with each supported SDK and inspect its imports and target. Reject mismatched headers or libraries before linking. Run the result on the matching host. Use user-supplied SDKs where redistribution is not allowed.
+
+
+### Desktop launcher package checks on native hosts (medium per host)
+
+- Missing: Repeatable coverage for the desktop architectures and package paths not covered by existing native smoke tests. A headless start, Rosetta run or Wine run does not establish native graphical behavior or update rollback on the corresponding hardware.
+- Why: A package can start under a compatibility layer without working on a fresh machine of the target architecture.
+- Where: `launcher/tests/`, `.github/workflows/launcher.yaml`.
+- Read first: [the launcher release guide](launcher/RELEASES.md).
+- Verify: On the uncovered native hosts, install a test package, open the launcher, build and run a synthetic project, and check update and rollback separately. Record the OS, architecture, and exact package tested.
+
+
+### Packaging and clean-host checks (medium per package)
+
+- Missing: Repeatable package-level checks for the guest build formats that are not exercised end to end on a clean host. Testing a launcher AppImage or an unpackaged game binary is not a check of the guest AppImage.
+- Why: A launcher can build and run a project locally while the distribution package omits data, runtime libraries or notices.
+- Where: `relift/src/`, `launcher/tests/`, and `scripts/ci/`.
+- Read first: [packaging](docs/guides/packaging.md) and [the licensing guide](docs/project/license.md).
+- Verify: Package a synthetic project; start it on a clean supported host and check first frame, save reload, bundled data and license notices. Check failure when a required file is missing. Keep this separate from publishing real release assets.
+
 
 ## 4. Player features
 
-### Player-selected multisample anti-aliasing (medium)
+### Player-selected multisample anti-aliasing on more renderers (medium)
 
-- Missing: the window's post filters are FXAA, SMAA 1x and CMAA2. The settings name 2x, 4x and 8x MSAA, but the menu's sample-count check is not wired to a renderer. This is separate from the NVN guest's own multisample targets, which already draw at the guest's sample count.
-- Why: MSAA needs to happen while drawing the scene, not on the finished picture. An option should be available only where the renderer can apply it correctly.
-- Where: `runtime/core/post.c`, `runtime/core/menu.c`, `runtime/core/include/relift/post.h`; see `runtime/guests/switch/vk/tests/test_nvn_msaa.c` for guest-requested MSAA.
-- Verify: a synthetic scene and a device that supports the sample count. Check the actual sample count and the resolve; compare shown pixels with the option on and off. Off must leave the picture unchanged.
+- Current: GameCube has a renderer path for player-selected MSAA. The menu checks the renderer's supported sample counts. Window post filters such as FXAA, SMAA 1x and CMAA2 are a separate path. So are guest-requested NVN multisample targets.
+- Missing: extend player-selected MSAA to additional renderers only where it can change the actual sample count without changing guest-visible results.
+- Why: MSAA needs to happen while drawing the scene, not on the finished picture. A selectable option should match an actual renderer capability.
+- Where: `runtime/core/post_caps.c`, `runtime/core/menu.c` and the selected guest renderer; see `runtime/guests/gc/tests/test_gxvk.c` for player-selected MSAA and `runtime/guests/switch/vk/tests/test_nvn_msaa.c` for guest-requested MSAA.
+- Verify: measure the actual sample count and resolve on supporting hardware, compare shown pixels with the option on and off, and test the unsupported-choice response.
 
-### Upscalers: reserved choices and real host coverage (medium, coordinate first)
+### Upscalers: real host coverage (medium, coordinate first)
 
-- State: the window stage has spatial filters, including FSR 1, NIS and SGSR 1. The in-frame path can use TAA, FSR 2, FSR 3.1 and the vendor libraries for DLSS, FSR 4 and XeSS when the device and scene inputs allow it. The translated guest DLSS is a separate path.
-- Missing: Arm ASR, SGSR 2, MetalFX Spatial and Temporal, and SMAA T2x have names and build guards, not backends in this tree. Implement and check one at a time. For each vendor backend already wired, record a run on supported hardware that shows which method actually ran; a fallback image does not prove that the requested method worked.
+- Current: the window stage has spatial filters including FSR 1, NIS and SGSR 1. The in-frame path can use TAA, SMAA T2x, SGSR 2, Arm ASR, FSR 2, FSR 3.1 and vendor libraries for DLSS, FSR 4 and XeSS when the device and scene inputs allow it. MetalFX Spatial and Temporal have a backend and availability checks. Translated guest DLSS is a separate path.
+- Missing: for each vendor backend, record a run on supported hardware that confirms which method ran and which result it produced. A fallback image does not establish that the requested method worked.
+- Why: a fallback picture can hide an unavailable or incorrectly selected backend.
 - Where: `runtime/core/upscale.c`, `runtime/core/vendorup.c`, `runtime/core/sceneup.c`, `runtime/guests/switch/nvn/nvn_dlss.c`.
-- Read first: the existing scene inputs, fallback rules and the license of the proposed backend. The temporal path needs valid depth, motion and jitter; the window's final image alone is not enough.
-- Verify: `runtime/core/tests/test_upscale.c`, `runtime/core/tests/test_upscale_images.c` and `runtime/core/tests/test_vendorup.c`; on supported and unsupported hosts check the reported active method, then run a frame sequence through resize and history reset. Check that an unfiltered option stays unchanged.
+- Read first: the existing scene inputs and fallback rules. A temporal backend needs valid depth, motion and jitter, not just the finished picture.
+- Verify: use `runtime/core/tests/test_upscale.c`, `runtime/core/tests/test_upscale_images.c` and `runtime/core/tests/test_vendorup.c`; on supported and unsupported hosts check the reported active method, then run a sequence through resize and history reset. Check that an unfiltered option stays unchanged.
 
 ### Save states (large)
 
@@ -924,6 +990,7 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 ### Mouse and stick capture in input settings (small to medium)
 
 - Missing: the SDL3 settings already capture keys, pad buttons and triggers and save the new binding. The binding model also accepts mouse controls and stick axes, but the capture handler does not offer mouse buttons, mouse look or the full stick axes. They still need manual bindings where the guest exposes them.
+- Why: Players should not need to edit a file to bind a control the input model already accepts.
 - Where: `runtime/host/window_sdl3.c` (`bind_event`), `runtime/core/menu.c`, `runtime/core/ports.c`, `core/input/src/native.rs`.
 - Read first: [Input ports and bindings](docs/reference/input.md). Agree how to tell a deliberate movement from stick drift or the pointer moving to a menu control.
 - Verify: extend the menu input tests; use a synthetic program to check capture, cancel, persistence after restart, and that the captured event does not also reach the guest.
@@ -931,12 +998,41 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 ### Library projects in the native launcher (medium, coordinate first)
 
 - State: the native launcher has a library, per-project settings, component downloads and a build queue. It reads build metadata without running the input.
-- Missing: native library projects build for the current host through extra-library settings but do not have the executable project's target and resource selection flow. Agree on the CLI's supported library targets and resources before exposing them here.
+- Missing: Target, output and resource choices for library projects in the native launcher. The launcher already queues a library build, but uses one fixed build target. The CLI supports native Linux ELF, macOS arm64 dynamic libraries and Windows x64 DLLs, and can emit C for Linux AArch64 library inputs targeting WASI.
+- Why: The consumer's ABI, not the current launcher host, decides which library product is useful.
 - Where: `launcher/src/ui/source_view/`, `launcher/src/addons.rs`, `launcher/src/backend.rs`.
 - Read first: [Use an arm64 library from a host C application](docs/start/03-first-library.md), which states the current CLI and launcher limits.
-- Verify: use synthetic executable and library inputs. Have a host consumer link the produced library; the launcher must not offer to run it as an executable. Reopen the launcher and check that the project and its settings are still present.
+- Verify: Open a synthetic library project in the launcher, select an available target and build it. Check that target-specific output choices match the CLI, that unsupported choices have a reason, and that the resulting client uses the selected resources.
 
 ---
+
+### Settings that save without taking effect (medium, one group at a time)
+
+- Missing: Some settings can be saved in the launcher or pause menu without a corresponding effect on the selected guest or renderer. Both interfaces should offer only applicable player choices; correctness workarounds should remain debug overrides.
+- Why: Persisted settings are not useful if they leave the game unchanged or imply a capability the host lacks.
+- Where: `relift/src/game_settings.rs`, `runtime/core/settings.c`, `runtime/core/menu.c`, and the affected guest renderer.
+- Read first: [configuration](docs/reference/configuration.md) and [debug settings](docs/reference/debug-settings.md).
+- Verify: For each changed group, check both interfaces with supported and unsupported configurations. Change and reload each offered value, assert the actual effect or documented restart, and check that debug overrides still parse without appearing in either player interface.
+
+
+### A project-defined pause menu (medium, coordinate first)
+
+- Missing: A project can change the existing menu's style, labels and assets. It cannot supply a replacement layout with working controls wired to the same settings, input and resume actions.
+- Why: A project can match the game's presentation without reimplementing settings persistence or leaving the player stuck in a menu.
+- Where: `relift/src/menu_theme.rs`, `runtime/core/menu.c`, `runtime/core/menu_draw.c`, and `runtime/host/menu_rmlui.cpp`.
+- Read first: [configuration](docs/reference/configuration.md) and [input](docs/reference/input.md).
+- Verify: Use a synthetic project with a different layout and a working setting. Open, navigate, change the setting and resume with keyboard and controller. Check the shipped menu still works with no replacement and when a replacement cannot load.
+
+
+### Pause menu shortcuts shown to the player (small)
+
+- Current: the menu uses the active controller shortcut and supports a disabled controller binding; `menu_names_the_current_controller_shortcuts_in_plain_words` covers these cases.
+- Missing: cover the full shortcut hints and their actions end to end for the standard and project-themed menu, including configured keyboard shortcuts and a disabled controller shortcut.
+- Why: a displayed shortcut should work when another program takes the controller's Guide button, and a disabled shortcut should not be offered as a fallback.
+- Where: `runtime/core/menu.c`, `runtime/core/menu_draw.c`, `runtime/core/menu_wire.c`.
+- Read first: [input](docs/reference/input.md).
+- Verify: show the hints with default, custom and disabled bindings, then open the menu using the shown keys or buttons. Check both the standard and project-themed menu.
+
 
 ## 5. Tooling, CI and docs
 
@@ -945,54 +1041,68 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 #### Game Boy corpus growth (small)
 
 - Missing: CI runs 42 selected cases from public suites, not the complete suites. Add coverage for behavior those cases miss.
+- Why: A regression outside the selected cases can pass all current shards.
 - Where: `runtime/guests/gb/devtests/ci_cases.toml`, `runtime/guests/gb/devtests/ci_corpus.py`, `scripts/ci/gb-corpus.sh`.
+- Read first: The selected case manifest and each suite's license and expected result format.
 - Verify: add one licensed case that checks behavior the subset misses. Check it fails on a wrong answer and the affected split passes on a cold runner under 15 minutes.
 - **Good first issue.**
 
 #### GBA public suites in CI (medium)
 
 - Missing: there are synthetic GBA end-to-end cases, including the web smoke fixture, and a NanoBoyAdvance oracle harness. There is no CI corpus of fetched public GBA suites run through relift.
+- Why: Public suites can exercise timing and device cases not covered by synthetic smoke tests.
 - Where: `relift/tests/e2e_gba.rs`, `check/oracle/nba/`, `scripts/ci/gb-corpus.sh` as a model.
 - Read first: check each suite's license and pin fetched files by hash.
 - Verify: define a pass and fail signal for each ROM, including timeout and wrong output. Check the job catches a failure.
 
 #### N64 public suites in CI (medium)
 
-- Missing: CI runs synthetic CPU, RSP and RDP/VI cases, including a frame compared with ares, but does not fetch and run a public N64 ROM corpus.
+- Missing: A CI job for suitably licensed public Nintendo 64 test ROMs. The synthetic fixture compares a frame to a recorded ares hash, and some public RSP answers are tested without running the ROM itself.
+- Why: Tests built from individual expected answers do not exercise the public suite as a whole program.
 - Where: `relift/tests/e2e_n64.rs`, `check/oracle/ares/`, `scripts/ci/tests-relift-e2e.sh`.
-- Verify: start with one licensed suite. Check memory or picture hashes against recorded reference results and make wrong results fail the job.
+- Read first: The suite inventory and pinned reference answers in `docs/coverage/n64/`.
+- Verify: Pin the chosen test ROMs and expected hashes and run the relift builds to the same fixed frame in CI.
 
 #### Nintendo DS public suites in CI (medium)
 
 - Missing: CI runs the repository's timing and main RAM arbitration ROM builds. It does not run a broader fetched public DS suite.
+- Why: A fetched suite can exercise combinations of CPU and device behavior beyond the local timing fixtures.
 - Where: `scripts/ci/nds-timing-sdk.sh`, `relift/tests/e2e_nds_timing.rs`, `.github/workflows/ci.yaml`.
+- Read first: The suite inventory in `docs/coverage/nds/` and the existing pass signals.
 - Verify: run one suitably licensed, hash-pinned suite with a stable pass signal. Do not add it to a job that already needs most of its time limit.
 
 #### Master System family public ROMs (small)
 
 - Missing: `z80-sst` and `z80-zexdoc` test the CPU; synthetic Master System and SG-1000 cartridges test parts of the machine. There is no job for a public VDP or Master System ROM suite.
+- Why: Correct Z80 results alone do not establish console video or device behavior.
 - Where: `scripts/ci/`, `relift/tests/e2e_sms.rs`, `relift/tests/e2e_sg.rs`.
+- Read first: The Master System family suite inventory in `docs/coverage/sms/`.
 - Verify: one licensed, hash-pinned ROM with a known memory, frame or audio result; show a wrong answer fails.
 
 ### CI jobs
 
 #### Enforce the 15-minute job limit (small)
 
-- Missing: jobs normally set `timeout-minutes: 15`, but the workflow checks do not enforce the project rule for new or changed jobs. The rare LLVM browser toolchain rebuild is the documented exception, not the browser runtime or launcher tests.
+- Missing: A repository-wide check for explicit job timeouts at or below 15 minutes. The release-workflow check covers only its named workflows and does not identify the existing long LLVM build exception by exact job.
+- Why: An unbounded or oversized job can miss the project CI budget without failing a check.
 - Where: `scripts/ci/workflows.sh`, `scripts/ci/workflow-pins-test.sh`, `.github/workflows/llvm-wasm.yaml`.
-- Verify: the check rejects a missing timeout or a value over 15 on an ordinary job but accepts the named toolchain exception. Split any job that runs past 15 minutes on a cold runner.
+- Read first: `scripts/ci/release-workflows-test.sh` and the documented LLVM build exception.
+- Verify: Make the check fail for an absent timeout and an over-limit timeout in a fixture workflow, and allow only the named browser LLVM `build` job while that exception remains. Measure cold jobs separately; passing a timeout check does not prove a job finishes within it.
 - **Good first issue.**
 
 #### Compile the SDL3 audio host for Windows and Android (small)
 
 - Missing: the Linux and macOS runtime jobs syntax-check `runtime/host/audio_sdl3.c` and the libopus host shim. The Android host guard checks only the Android window and display sources; it does not cover the audio source. The regular cross matrix does not check this backend for Windows or Android.
+- Why: Host-specific declarations and compiler flags can break audio even when the common tests pass.
 - Where: `runtime/Makefile` (`host-check`), `scripts/ci/runtime-tests.sh`, `scripts/ci/android-host-check.sh`, `.github/workflows/cross.yaml`.
+- Read first: The native `host-check` rule and the target header setup in the cross harness.
 - Verify: syntax-check with the target's headers and flags; a planted target-specific error must fail the job.
 - **Good first issue.**
 
 #### ShellCheck over `scripts/ci` (small)
 
 - Missing: the workflow check calls actionlint with `-shellcheck=` and does not run ShellCheck over `scripts/ci/*.sh`.
+- Why: Workflow validation does not catch standalone shell quoting mistakes.
 - Where: `scripts/ci/workflows.sh`, `.github/workflows/ci.yaml`.
 - Read first: pin ShellCheck by version and SHA-256 in `scripts/ci/lib.sh`, as for the other tools. Fix what it finds rather than hiding the warnings.
 - Verify: the check passes and fails on a planted quoting error.
@@ -1000,22 +1110,28 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 
 #### Check license notices in the final packages (medium, coordinate first)
 
-- Missing: workflow checks already verify the scoped runtime notice text and launcher font texts. The launcher APK and AppImage notice tests exercise staging copy steps, not the final packages. A successful copy does not show that the signed or packed download retained the full text.
+- Missing: Byte checks for the full notice inventory in the built packages. The launcher AppImage already extracts and checks its runtime notice, but that is not coverage of all the AppImage notices or of the other package formats.
+- Why: Staging the notice is not enough if the exported package drops or changes it.
 - Where: `scripts/ci/workflows.sh`, `scripts/ci/test_launcher_notices.py`, `launcher/android/package.sh`, `launcher/appimage.sh`, `.github/workflows/launcher.yaml`.
-- Verify: inspect the final test packages without installing them. Compare each included notice byte for byte with its reviewed source; a missing or truncated notice must fail. Start with the two launcher formats and reuse the packages already built by the workflows.
+- Read first: The scoped manifest and [the licensing guide](docs/project/license.md).
+- Verify: Inspect the unpacked output of each covered package job and compare each notice against the expected inventory. Use a fixture with a missing or changed notice to check the failure path.
 
 ### Commands
 
 #### `relift check` and `relift where` (small to medium)
 
 - Missing: both parse and stop with "not implemented yet". `relift-check` is a separate checker; keep its dependencies out of the release CLI. `where` could join the addresses and symbols already used by reports and analysis.
+- Why: These commands currently advertise entry points that cannot check an input or resolve an address.
 - Where: `relift/src/cli.rs`, `relift/src/main.rs`, `relift/src/report.rs`, `check/README.md`.
+- Read first: The CLI command definitions and the module and symbol data already used by reports.
 - Verify: add CLI cases for a known address, no match and a module-relative address. For `check`, state the checker and fixture used and test that a mismatch gives a failing exit status.
 
 #### `relift coverage` and `relift diff` beyond Switch (medium)
 
 - Missing: `coverage` builds its rows from the Switch project loader and `diff` uses the Switch live-run harness. Other guests have their own discovery tools. Start by exposing one more guest through `coverage`; live comparison is a separate step.
+- Why: Contributors need the same discovery diagnostics and comparison tools for other guests.
 - Where: `relift/src/coverage.rs`, `relift/src/switch/diff.rs`, the guest's `tools` and discovery code.
+- Read first: The existing Switch coverage rows and the next guest's discovery output; start with a common field that can be checked.
 - Verify: use a synthetic input with known entries and one unresolved transfer. Check module-relative addresses and JSON output; for `diff`, catch a deliberate mismatch.
 
 ### Documentation
@@ -1023,18 +1139,49 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 #### Generate the native input port table (small)
 
 - Missing: the input reference's hand-written table omits Nintendo 64 and the Master System family, which already have declarations in code.
+- Why: A hand-written table can drift as guests add ports.
 - Where: `docs/reference/input.md`, `core/input/src/native.rs`, `.docgen.yaml`, `scripts/ci/docs.sh`.
+- Read first: The source declarations and the existing docgen markers in the input reference.
 - Verify: have docgen read the declarations and generate the table. Change a fixture or declaration and show `check -diff` catches the stale table. Run `scripts/ci/all.sh docs`; do not edit generated marker bodies.
 - **Good first issue.**
 
 #### Missing pages and stale statements (small each; good first issues)
 
-- Missing: Nintendo DS has no guest README. The docs outline already links Nintendo 64 and the Master System family; add the DS page and consider links to the Z80 and RSP CPU pages. The checker overview lists only a subset of its oracles. The launcher release guide describes both old first-page-only component discovery and the new paged behavior; keep the latter.
+- Missing: An individual Nintendo DS guest page on the docs site, appropriate Z80 and RSP links, and the missing VR4300 checker table row. Some N64 RDP and audio, ARMv5TE, Vulkan build and console import statements also lag behind the code.
+- Why: A missing page or an outdated claim can send a contributor to the wrong code.
 - Stale statements to fix: the Nintendo 64 README says RDP and audio are absent; the ARM32 README says no guest uses ARMv5TE; the Vulkan forwarding README says a Switch build does not compile it or the host code; the first-console-import guide lists Switch and the two Game Boy families as if those are the only console inputs.
 - Where: `guests/nds/`, `guests/n64/README.md`, `cpus/arm32/README.md`, `runtime/gpuapi/vk/README.md`, `docs/start/03-first-game.md`, `docs/nav.md`, `check/README.md`, `launcher/RELEASES.md`.
-- Verify: check each statement against the build or the source. Run `scripts/ci/all.sh docs` for links, generated facts and the site build.
+- Read first: The docs navigation and the current guest, checker and runtime entry points.
+- Verify: Confirm each corrected statement against the relevant source or a fixture. Run the generated-docs check and build the site; open all changed pages and check their links.
 
 ---
+
+### A matched native profiling toolchain (medium)
+
+- Missing: Managed selection can locate a matching profile reader, but it does not provide a complete native Clang, instrumentation runtime and `llvm-profdata` set for each desktop host. The browser compiler is a separate component.
+- Why: A user should be able to generate, merge and use profiles without guessing which LLVM versions work together.
+- Where: `relift/src/pgo.rs`, `launcher/src/components/`, `scripts/ci/native-tool-pins.json`.
+- Read first: [configuration](docs/reference/configuration.md) and [the launcher release guide](launcher/RELEASES.md).
+- Verify: In a clean host environment, generate a profile with the selected compiler and runtime, merge it with the matching reader and use it in a second build. Check required shared libraries and reject an incompatible profile tool.
+
+
+### Android build tools from official SDK downloads (medium)
+
+- Missing: The offline archive verifier does not install an Android SDK or JDK. A launcher-managed setup needs exact host-specific pins, explicit acceptance of the matching SDK terms and a checked install from the official source.
+- Why: The offline pin list cannot tell whether a player has accepted those terms or whether the installed SDK is complete.
+- Where: `scripts/ci/android_toolchain_pins.py`, `launcher/src/components/`, and `relift/src/android.rs`.
+- Read first: [packaging](docs/guides/packaging.md) and `scripts/ci/android_toolchain_pins.md`.
+- Verify: Reject a declined or outdated consent, a changed archive and an incomplete staging tree. On each enabled host, build and verify a synthetic APK using the selected SDK, NDK and JDK. Do not mirror SDK packages without redistribution rights.
+
+
+### Prebuilt Rust runtime link inputs (medium per target, coordinate first)
+
+- Missing: Cover the build targets and feature combinations that still compile Rust link inputs from source. Treat managed Rust archives, native C runtime kits and standalone library output as separate products.
+- Why: Installing an ordinary C build toolchain should be enough for a managed build with matching prebuilt inputs.
+- Where: `relift/src/xlate.rs`, `relift/src/runtime_link.rs`, `launcher/src/components/`, and `.github/workflows/release-runtime.yaml`.
+- Read first: [packaging](docs/guides/packaging.md) and [the launcher release guide](launcher/RELEASES.md).
+- Verify: Build a synthetic project on a clean path without Cargo using the exact target and feature set. Refuse an archive for a different target or release. Check browser and native archives separately.
+
 
 ## 6. New guests
 
@@ -1045,6 +1192,8 @@ The Game Boy guest is a model for a small hardware-register guest. See `cpus/sm8
 ### NES (large)
 
 - Missing: no 2A03 CPU model or NES guest.
+- Why: The CPU and device timing are prerequisites for a lifted NES program.
+- Where: Start with `cpus/` and `guests/`; keep machine devices separate from CPU translation.
 - Plan: a 6502 model with the 2A03's behavior, iNES and NES 2.0 import, and runtime devices for the PPU, APU, pads and cartridge mapper. Agree which unofficial opcodes and which mapper the first test needs.
 - Read first: nesdev's CPU, PPU timing, APU and mapper references.
 - Verify: CPU known-answer cases, then a licensed public test ROM and frame hashes against a reference.
@@ -1052,6 +1201,8 @@ The Game Boy guest is a model for a small hardware-register guest. See `cpus/sm8
 ### Sega Genesis and Mega Drive (large)
 
 - Missing: no 68000 lifter or Genesis guest. The Z80 lifter and runtime already exist.
+- Why: The existing Z80 support is only one part of the machine.
+- Where: Start with `cpus/` and `guests/`; see `runtime/guests/sms/` for the existing Sega 8-bit path.
 - Plan: start with a 68000 model and cartridge import; add the VDP, audio and bus arbitration. Show how to find Z80 code uploaded at run time without interpreting it.
 - Read first: the 68000 programmer's manual, the Sega hardware references and ares as an oracle.
 - Verify: licensed 68000 known-answer cases and a public test ROM, with frame and audio hashes against a reference.
@@ -1059,6 +1210,8 @@ The Game Boy guest is a model for a small hardware-register guest. See `cpus/sm8
 ### Super NES (large)
 
 - Missing: no 65816 or SPC700 lifter and no Super NES guest.
+- Why: Both CPUs and their shared timing determine the output of a running machine.
+- Where: Start with `cpus/` and `guests/`; use the existing two-CPU guests as structural references.
 - Plan: model both CPUs and the ordered machine that runs them. Start with a simple cartridge, PPU and sound DSP; leave cartridge coprocessors for later.
 - Read first: the SNES development wiki, the console hardware references and `runtime/guests/nds/order.c` for an ordered machine with two CPUs.
 - Verify: licensed CPU cases for both processors, then frame and audio hashes from a public or synthetic test ROM.
@@ -1066,6 +1219,8 @@ The Game Boy guest is a model for a small hardware-register guest. See `cpus/sm8
 ### Nintendo 3DS (large)
 
 - Missing: no ARMv6K/ARM11 profile and no 3DS guest.
+- Why: The current ARM32 profiles and Nintendo DS devices do not supply a 3DS machine.
+- Where: `cpus/arm32/`, `guests/`, and the shared runtime interfaces.
 - Plan: a guest with kernel objects and services like Switch, plus an ARM11 profile and a PICA200 graphics path. Start with a small CPU and service test before graphics.
 - Read first: 3dbrew and the existing ARM32 profiles. Treat copyleft reference code as a source of facts only.
 - Verify: CPU known-answer tests and a public homebrew test program with a recorded result.
@@ -1073,4 +1228,8 @@ The Game Boy guest is a model for a small hardware-register guest. See `cpus/sm8
 ### Dreamcast (large, no plan yet)
 
 - Missing: no SH-4 lifter, PowerVR path or Dreamcast guest.
+- Why: A first milestone needs to separate CPU lifting from basic machine startup and graphics work.
+- Where: Start with the guest inventory in `docs/coverage/planned.tsv` and the existing CPU and guest interfaces.
+- Read first: The SH-4 architecture manual and public Dreamcast hardware references.
+- Verify: Agree on the first milestone before writing a port. Name a synthetic instruction fixture and a boot result that can be compared with a reference.
 - Plan: propose the CPU description, the first input format and one public program that can run before graphics. Use a hardware reference or a licensed oracle for the first comparison.

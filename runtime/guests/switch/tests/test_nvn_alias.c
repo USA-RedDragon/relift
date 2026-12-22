@@ -10,16 +10,18 @@
 #include "nvn/nvn_watch.h"
 #include "tc.h"
 
+#include <relift/settings.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <pthread.h>
 #include <string.h>
+#include <time.h>
 
 /** @brief nvn_vk_retire_superseded with no superseded image kept for reuse (the retire rule alone). */
-static uint32_t retire_keeping_none(uint64_t idle)
+static uint32_t retire_keeping_none(replay *r, uint64_t idle)
 {
     nvn_vk_supersede_keep_set(0);
-    uint32_t n = nvn_vk_retire_superseded(idle);
+    uint32_t n = nvn_vk_retire_superseded(r, idle);
     nvn_vk_supersede_keep_set(UINT64_MAX);
     return n;
 }
@@ -27,12 +29,9 @@ static uint32_t retire_keeping_none(uint64_t idle)
 /** @brief Bytes the render target and the glyph texture share: one 64x64 RGBA8 or 128x128 R8 pitch-linear image. */
 #define SPAN 0x4000u
 
-/** @brief Whether a host Vulkan device is up; without one the test is skipped (it fails with RELIFT_VK_REQUIRE set). */
 static bool have_device(void)
 {
-    bool up = nvn_vk_ready();
-    if (!up)
-        printf("  skipped: no host Vulkan device\n");
+    bool up = T_NEED_NVN_READY();
     return up;
 }
 
@@ -118,11 +117,245 @@ static bool glyphs_seen(pair *p)
     return v && nvn_vk_refresh(&p->r, v) && nvn_vk_store_plain(&p->r, v) && nvn_vk_flush(&p->r);
 }
 
-TEST(nvn_alias_refill_preserves_the_guest_write_and_reuses_the_device_bytes)
+TEST(nvn_spec_scan_leaves_kernel_writes_for_the_owner)
+{
+    setenv("RELIFT_NVN_UFFD_WATCH", "1", 1);
+    rl_ctx *c = t_boot(NULL);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (t_heap(c, 0x400000) + 0x40000 + hp - 1) / hp * hp;
+    nvn_watch w;
+    CHECK(nvn_watch_start_exact(&w, at, hp));
+    CHECK(cpu_fill(at, 1, 42));
+    if (nvn_watch_uffd_active()) {
+        uint64_t before[3], after[3];
+        nvn_rctx *worker = nvn_vk_rctx_new();
+        CHECK(worker != NULL);
+        nvn_watch_uffd_stats(before);
+        nvn_vk_rctx_use(worker);
+        nvn_watch_scan();
+        nvn_vk_rctx_use(NULL);
+        nvn_watch_uffd_stats(after);
+        CHECK_EQ(before[0], after[0]);
+        const char *why = NULL;
+        CHECK(nvn_vk_rctx_failed(worker, &why));
+        nvn_vk_rctx_free(worker);
+    }
+    CHECK(nvn_watch_cpu_changed(&w));
+    nvn_watch_release(at, hp);
+}
+
+TEST(nvn_spec_idle_check_leaves_changed_watch_for_the_owner)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (t_heap(c, 0x400000) + 0x40000 + hp - 1) / hp * hp;
+    vimg v = { .storage = at, .alias_epoch = g.alias_epoch + 1, .d = { .target = 1, .size = hp } };
+    nvn_rctx *worker = nvn_vk_rctx_new();
+    CHECK(worker != NULL);
+    CHECK(nvn_watch_start_exact(&v.watch, at, hp));
+    CHECK(cpu_fill(at, 1, 42));
+    uint64_t why[3];
+    nvn_watch_why(why);
+    nvn_vk_rctx_use(worker);
+    bool idle = nvn_vk_image_idle(&v);
+    nvn_vk_rctx_use(NULL);
+    nvn_vk_rctx_free(worker);
+    CHECK(!idle);
+    nvn_watch_why(why);
+    CHECK_EQ(why[2], 0);
+    CHECK(!nvn_vk_image_idle(&v));
+    nvn_watch_why(why);
+    CHECK_EQ(why[2], 1);
+    nvn_watch_release(at, hp);
+}
+
+TEST(nvn_alias_samples_cpu_glyph_added_after_an_earlier_draw_before_present)
 {
     rl_ctx *c = t_boot(NULL);
     bool up = have_device();
     CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    static pair p;
+    CHECK(pair_make(&p, c, t_heap(c, 0x200000)));
+    CHECK(cpu_fill(p.at, SPAN, 17));
+    CHECK(made_over(&p));
+    vimg *v = nvn_vk_image(&p.r, p.glyphs);
+    CHECK(v && nvn_vk_refresh(&p.r, v) && nvn_vk_flush(&p.r));
+    CHECK(cpu_fill(p.at + 4096, 32, 91));
+    CHECK(!nvn_vk_refresh_quiet(v));
+    CHECK(!nvn_vk_image_idle(v));
+    CHECK(nvn_vk_refresh(&p.r, v) && nvn_vk_store_plain(&p.r, v) && nvn_vk_flush(&p.r));
+    CHECK(holds(p.at + 4096, 32, 91));
+}
+
+typedef struct arm_lock_trial {
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+    uint64_t at, ns;
+    bool warm, go, done;
+} arm_lock_trial;
+
+static void *arm_trial_thread(void *arg)
+{
+    arm_lock_trial *t = arg;
+    nvn_vk_arm_aliases(t->at, SPAN);
+    pthread_mutex_lock(&t->mu);
+    t->warm = true;
+    pthread_cond_broadcast(&t->cv);
+    while (!t->go)
+        pthread_cond_wait(&t->cv, &t->mu);
+    pthread_mutex_unlock(&t->mu);
+    uint64_t start = rl_clock_ns();
+    nvn_vk_arm_aliases(t->at, SPAN);
+    t->ns = rl_clock_ns() - start;
+    pthread_mutex_lock(&t->mu);
+    t->done = true;
+    pthread_cond_broadcast(&t->cv);
+    pthread_mutex_unlock(&t->mu);
+    return NULL;
+}
+
+TEST(nvn_armed_alias_memo_skips_the_lock_but_rearms_new_writers)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    static pair p;
+    CHECK(pair_make(&p, c, t_heap(c, 0x200000)));
+    CHECK(cpu_fill(p.at, SPAN, 17));
+    vimg *target = nvn_vk_image(&p.r, p.rt);
+    CHECK(target);
+    nvn_vk_written(target);
+    CHECK(nvn_vk_flush(&p.r));
+    nvn_vk_arm_aliases(p.at, SPAN);
+    CHECK(target->alias_armed);
+
+    uint64_t fresh_at = p.at + SPAN;
+    nvn_vk_arm_aliases(fresh_at, SPAN);
+    uint64_t other = p.rt + 0x400;
+    nvn_tex_desc d = target->d;
+    d.offset = SPAN;
+    d.storage = 0;
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(other, &d, NULL));
+    CHECK(cpu_fill(fresh_at, SPAN, 49));
+    vimg *new_target = nvn_vk_image(&p.r, other);
+    CHECK(new_target);
+    CHECK(!new_target->alias_armed);
+    nvn_vk_written(new_target);
+    CHECK(nvn_vk_flush(&p.r));
+    nvn_vk_arm_aliases(fresh_at, SPAN);
+    CHECK(new_target->alias_armed && !new_target->armed_idle);
+    uint8_t *pixels = nvn_vk_read_rgba8(&p.r, new_target);
+    CHECK(pixels);
+    uint8_t expected[SPAN];
+    for (unsigned i = 0; i < SPAN; i++)
+        expected[i] = pattern(49, i);
+    CHECK(!memcmp(pixels, expected, sizeof expected));
+    free(pixels);
+
+    arm_lock_trial t = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .at = p.at };
+    pthread_t worker;
+    CHECK_EQ(pthread_create(&worker, NULL, arm_trial_thread, &t), 0);
+    pthread_mutex_lock(&t.mu);
+    while (!t.warm)
+        pthread_cond_wait(&t.cv, &t.mu);
+    nvn_lock();
+    struct timespec until;
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_nsec += 50000000;
+    if (until.tv_nsec >= 1000000000) {
+        until.tv_sec++;
+        until.tv_nsec -= 1000000000;
+    }
+    t.go = true;
+    pthread_cond_broadcast(&t.cv);
+    while (!t.done && pthread_cond_timedwait(&t.cv, &t.mu, &until) == 0) {
+    }
+    bool while_locked = t.done;
+    nvn_unlock();
+    pthread_mutex_unlock(&t.mu);
+    CHECK_EQ(pthread_join(worker, NULL), 0);
+    pthread_cond_destroy(&t.cv);
+    pthread_mutex_destroy(&t.mu);
+    t_note("alias arm: %llu ns while the replay lock was held; fresh target %u exact bytes\n",
+           (unsigned long long)t.ns, SPAN);
+    CHECK(while_locked);
+}
+
+static PFN_vkAllocateDescriptorSets alias_alloc_sets;
+static unsigned alias_set_attempts;
+
+static VkResult VKAPI_PTR alias_fail_direct_fill(VkDevice dev, const VkDescriptorSetAllocateInfo *info,
+                                                VkDescriptorSet *sets)
+{
+    if (++alias_set_attempts == 2)
+        return VK_ERROR_OUT_OF_POOL_MEMORY;
+    return alias_alloc_sets(dev, info, sets);
+}
+
+static void same_mirror_alias(bool fail_fill)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    static pair p;
+    CHECK(pair_make(&p, c, t_heap(c, 0x200000)));
+    CHECK(cpu_fill(p.at, SPAN, 0x39));
+    void *buffer = NULL;
+    uint64_t off = 0;
+    CHECK(nvn_guest_buffer(p.at, SPAN, &buffer, &off) && nvn_mirror_buffer(buffer));
+    vimg *src = nvn_vk_image(&p.r, p.rt);
+    CHECK(src && made_over(&p));
+    vimg *dst = nvn_vk_image(&p.r, p.glyphs);
+    CHECK(dst && nvn_vk_flush(&p.r));
+    CHECK(nvn_vk_begin(&p.r));
+    const uint8_t rgba[] = { 0x13, 0x57, 0x9b, 0xdf };
+    const VkClearColorValue color = { .float32 = { 0x13 / 255.f, 0x57 / 255.f, 0x9b / 255.f, 0xdf / 255.f } };
+    const VkImageSubresourceRange range = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    nvn_vk_barrier(g.cb);
+    VK(vkCmdClearColorImage)(g.cb, src->image, VK_IMAGE_LAYOUT_GENERAL, &color, 1, &range);
+    nvn_vk_barrier(g.cb);
+    nvn_vk_written(src);
+    uint64_t serial = nvn_vk_submitted(), epoch = nvn_vk_flush_epoch();
+    alias_alloc_sets = VK(vkAllocateDescriptorSets);
+    alias_set_attempts = 0;
+    if (fail_fill)
+        g.fns.f[VKG_vkAllocateDescriptorSets] = (void (*)(void))alias_fail_direct_fill;
+    ++g.presents;
+    vimg *bound = nvn_vk_image(&p.r, p.glyphs);
+    g.fns.f[VKG_vkAllocateDescriptorSets] = (void (*)(void))alias_alloc_sets;
+    CHECK(bound == dst);
+    if (fail_fill) {
+        CHECK(alias_set_attempts >= 2);
+        CHECK(nvn_vk_submitted() > serial);
+    } else {
+        CHECK_EQ(nvn_vk_submitted(), serial);
+        CHECK_EQ(nvn_vk_flush_epoch(), epoch);
+    }
+    CHECK(nvn_vk_reading_guest(p.at, SPAN));
+    for (uint64_t i = 0; i < SPAN; ++i)
+        CHECK_EQ(t_mem()[p.at + i], rgba[i % 4]);
+    CHECK(cpu_fill(p.at, SPAN, 0x8f));
+    CHECK(nvn_vk_store_plain(&p.r, dst) && nvn_vk_flush(&p.r));
+    CHECK(nvn_vk_reading_guest(p.at, SPAN));
+    for (uint64_t i = 0; i < SPAN; ++i)
+        CHECK_EQ(t_mem()[p.at + i], rgba[i % 4]);
+}
+
+TEST(nvn_same_mirror_alias_preserves_rgba_bytes_without_an_intermediate_submit) { same_mirror_alias(false); }
+TEST(nvn_same_mirror_alias_settles_when_direct_fill_fails) { same_mirror_alias(true); }
+
+TEST(nvn_alias_refill_preserves_the_guest_write_and_reuses_the_device_bytes)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     static pair p;
@@ -332,8 +565,7 @@ TEST(nvn_rt_view_no_targets_uses_scissor_far_corner)
 TEST(nvn_color_reduction_preserves_neighboring_colors_on_the_target_and_its_alias)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     static pair p;
@@ -383,8 +615,7 @@ TEST(nvn_color_reduction_preserves_neighboring_colors_on_the_target_and_its_alia
 TEST(nvn_tiled_cache_flushes_end_rendering_before_an_alias_read)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     static pair p;
@@ -451,11 +682,53 @@ TEST(nvn_tiled_cache_flushes_end_rendering_before_an_alias_read)
     nvn_stats_reset(NULL, false);
 }
 
+TEST(nvn_virtual_unmap_reloads_gpu_written_texture)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (!T_FIXTURE(have_device()))
+        return;
+    static pair p;
+    uint64_t heap = t_heap(c, 0x200000);
+    CHECK(pair_make(&p, c, heap));
+    static const int32_t ints[] = { 4096 };
+    static const uint8_t device[] = { 0 };
+    static const struct rl_nvn_layout l = { .nints = 1, .ints = ints, .int_device = device, .pool_page_info = 0 };
+    rl_nvn_set_layout(&l);
+    uint64_t virt = heap + 0x200, req = heap + 0x400;
+    CHECK(nvn_pool_make(virt, 0, 0x10000, 0x2a1));
+    memset(t_mem() + req, 0, 0x28);
+    rl_st64(t_mem(), req, heap + 0x100);
+    rl_st64(t_mem(), req + 24, 0x10000);
+    c->x[0] = virt; c->x[1] = 1; c->x[2] = req;
+    CHECK_EQ(nvnh_nvnMemoryPoolMapVirtual(c, t_mem()), 0);
+    CHECK_EQ(c->x[0], 1);
+    p.dglyphs.pool = virt;
+    CHECK(made_over(&p));
+    CHECK(cpu_fill(p.at, SPAN, 17));
+    vimg *v = nvn_vk_image(&p.r, p.glyphs);
+    CHECK(v && nvn_vk_flush(&p.r));
+    CHECK(cpu_fill(p.at, SPAN, 41));
+    nvn_vk_written(v);
+    rl_st64(t_mem(), req, 0);
+    c->x[0] = virt; c->x[1] = 1; c->x[2] = req;
+    CHECK_EQ(nvnh_nvnMemoryPoolMapVirtual(c, t_mem()), 0);
+    CHECK_EQ(c->x[0], 1);
+    CHECK(holds(p.at, SPAN, 17));
+    CHECK_EQ(nvn_pool_gpu(virt), 0);
+    CHECK(cpu_fill(p.at, SPAN, 91));
+    rl_st64(t_mem(), req, heap + 0x100);
+    c->x[0] = virt; c->x[1] = 1; c->x[2] = req;
+    CHECK_EQ(nvnh_nvnMemoryPoolMapVirtual(c, t_mem()), 0);
+    CHECK_EQ(c->x[0], 1);
+    CHECK(glyphs_seen(&p));
+    CHECK(holds(p.at, SPAN, 91));
+    rl_nvn_set_layout(NULL);
+}
+
 TEST(nvn_a_cpu_write_after_the_last_draw_of_an_alias_keeps_the_cpu_bytes)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     static pair p;
@@ -479,8 +752,7 @@ TEST(nvn_a_cpu_write_after_the_last_draw_of_an_alias_keeps_the_cpu_bytes)
 TEST(nvn_a_draw_into_an_alias_after_a_cpu_write_still_reaches_the_other_image)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     static pair p;
@@ -503,8 +775,7 @@ TEST(nvn_a_draw_into_an_alias_after_a_cpu_write_still_reaches_the_other_image)
 TEST(nvn_a_read_of_another_part_of_a_reused_render_target_keeps_the_cpu_bytes)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     static pair p;
@@ -529,8 +800,7 @@ TEST(nvn_a_read_of_another_part_of_a_reused_render_target_keeps_the_cpu_bytes)
 TEST(nvn_a_render_target_nothing_is_made_over_is_not_watched)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     static pair p;
@@ -552,8 +822,7 @@ TEST(nvn_a_render_target_nothing_is_made_over_is_not_watched)
 TEST(nvn_a_buffer_the_cpu_fills_over_a_drawn_target_keeps_the_cpu_bytes_when_read)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     static pair p;
@@ -577,8 +846,7 @@ TEST(nvn_a_buffer_the_cpu_fills_over_a_drawn_target_keeps_the_cpu_bytes_when_rea
 TEST(nvn_a_target_drawn_over_a_cpu_texture_made_before_it_keeps_the_cpu_bytes)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     static pair p;
@@ -603,8 +871,7 @@ TEST(nvn_a_target_drawn_over_a_cpu_texture_made_before_it_keeps_the_cpu_bytes)
 TEST(nvn_a_cpu_write_after_a_second_draw_over_pages_the_cpu_wrote_before_keeps_the_cpu_bytes)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     static pair p;
@@ -630,8 +897,7 @@ TEST(nvn_a_cpu_write_after_a_second_draw_over_pages_the_cpu_wrote_before_keeps_t
 TEST(nvn_a_target_left_idle_for_some_presents_is_watched_until_its_next_draw)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     static pair p;
@@ -768,14 +1034,13 @@ static void present_costs(rl_ctx *c, int gpu, uint64_t out[3], uint64_t wbs[3])
 TEST(nvn_superseded_write_backs_make_no_protection_calls_with_nothing_to_do)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     uint64_t gpu[3], cpu[3], gw[3], cw[3];
     present_costs(c, 1, gpu, gw);
     present_costs(c, 0, cpu, cw);
-    printf("  rule protection calls a present: gpu moves %llu %llu %llu, cpu copies %llu %llu %llu\n",
+    t_note("  rule protection calls a present: gpu moves %llu %llu %llu, cpu copies %llu %llu %llu\n",
            (unsigned long long)gpu[0], (unsigned long long)gpu[1], (unsigned long long)gpu[2],
            (unsigned long long)cpu[0], (unsigned long long)cpu[1], (unsigned long long)cpu[2]);
     /* nothing armed, or armed and idle: no call on either path */
@@ -806,8 +1071,7 @@ static void *host_writer(void *arg)
 TEST(nvn_a_relift_host_thread_write_supersedes_an_armed_image_on_a_cpu_device)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     static pair p;
@@ -868,7 +1132,7 @@ static bool superseded_read(rl_ctx *c, bool retire, uint8_t *out, uint32_t *reti
         return false;
     g.presents += 200;
     if (retire) {
-        *retired = retire_keeping_none(100);
+        *retired = retire_keeping_none(&p.r, 100);
         if (!nvn_vk_flush(&p.r))
             return false;
         nvn_vk_retire_images();
@@ -882,15 +1146,14 @@ static bool superseded_read(rl_ctx *c, bool retire, uint8_t *out, uint32_t *reti
 TEST(nvn_a_texture_read_after_its_superseded_image_went_gets_what_the_alias_model_gave_before)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     static uint8_t kept[SPAN], freed[SPAN];
     uint32_t none = 0, gone = 0;
     CHECK(superseded_read(c, false, kept, &none));
     CHECK(superseded_read(c, true, freed, &gone));
-    printf("    superseded texture: %u image(s) retired, bytes read %s\n", gone,
+    t_note("    superseded texture: %u image(s) retired, bytes read %s\n", gone,
            memcmp(kept, freed, SPAN) ? "DIFFER" : "the same as with the image kept");
     CHECK(gone >= 1u);
     CHECK(!memcmp(kept, freed, SPAN));
@@ -899,8 +1162,7 @@ TEST(nvn_a_texture_read_after_its_superseded_image_went_gets_what_the_alias_mode
 TEST(nvn_a_superseded_read_with_alias_lists_kept_gets_the_same_bytes)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     static uint8_t kept[SPAN], freed[SPAN];
@@ -922,8 +1184,7 @@ TEST(nvn_a_superseded_read_with_alias_lists_kept_gets_the_same_bytes)
 TEST(nvn_alias_lists_stay_current_through_a_supersede)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     nvn_vk_alias_keep_force(1);
@@ -954,7 +1215,7 @@ TEST(nvn_alias_lists_stay_current_through_a_supersede)
     CHECK(nvn_vk_image(&p.r, p.rt) == rt && nvn_vk_image(&p.r, p.low) == lo);
     uint64_t lists0, steps0;
     nvn_vk_alias_counts(&lists0, &steps0);
-    CHECK(retire_keeping_none(100) == 1u);
+    CHECK(retire_keeping_none(&p.r, 100) == 1u);
     CHECK(nvn_vk_flush(&p.r));
     CHECK(nvn_vk_alias_lists_check() == 0u);
     CHECK(lo->naliases == 1u && lo->aliases[0] == rt);
@@ -963,7 +1224,7 @@ TEST(nvn_alias_lists_stay_current_through_a_supersede)
     CHECK(nvn_vk_image(&p.r, p.low) == lo);
     uint64_t lists1, steps1;
     nvn_vk_alias_counts(&lists1, &steps1);
-    printf("    after the supersede: %llu alias lists made, %llu sync steps\n", (unsigned long long)(lists1 - lists0),
+    t_note("    after the supersede: %llu alias lists made, %llu sync steps\n", (unsigned long long)(lists1 - lists0),
            (unsigned long long)(steps1 - steps0));
     CHECK(lists1 == lists0);
     CHECK(steps1 > steps0);

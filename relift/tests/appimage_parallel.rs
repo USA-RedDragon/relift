@@ -93,6 +93,28 @@ fn parallel_builds_package_with_the_pinned_runtime() {
         let head = std::fs::read(&found[0]).unwrap();
         assert_eq!(&head[..4], b"\x7fELF");
         assert_eq!(&head[8..11], b"AI\x02", "a type 2 AppImage");
+        for (notice, expected) in [
+            (
+                "usr/share/licenses/tiny/appimage-runtime-NOTICES.txt",
+                include_bytes!("../licenses/appimage-runtime/appimage-runtime-NOTICES.txt")
+                    .as_slice(),
+            ),
+            (
+                "usr/share/licenses/tiny/runtime-NOTICES",
+                include_bytes!("../licenses/runtime-NOTICES").as_slice(),
+            ),
+        ] {
+            let extraction = relift_proc::command(found[0].canonicalize().unwrap())
+                .args(["--appimage-extract", notice])
+                .current_dir(&host)
+                .output()
+                .unwrap();
+            assert!(extraction.status.success(), "could not extract {notice}");
+            assert!(
+                std::fs::read(host.join("squashfs-root").join(notice)).unwrap() == expected,
+                "wrong notice bytes in {notice}"
+            );
+        }
         let left = std::fs::read_dir(host.join("appimage")).map_or(0, Iterator::count);
         assert_eq!(left, 0, "no scratch left in {}", host.display());
         let folder = relift::appimage_runtime::path(cache, arch);

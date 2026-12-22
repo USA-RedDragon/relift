@@ -212,6 +212,7 @@ int64_t lx_fork(rl_ctx *c, const uint64_t a[6])
     rl_log_fork(RL_FORK_CHILD);
     rl_vm_fork(&lx.vm, RL_FORK_CHILD);
     lx_threads_fork(RL_FORK_CHILD);
+    lx_io_fork_child();
     lx.pid = hio_pid();
     lx.next_tid = lx.pid + 1;
     lx_thread *me = lx_cur();
@@ -322,8 +323,14 @@ static int64_t sys_execve(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             envp[ne++] = envp[i];
         else
             free(envp[i]);
-    static int keep[LX_MAX_FDS][2];
+    envp[ne] = NULL;
+    int keep[LX_MAX_FDS][2];
     int n = lx_fs_exec_fds(keep, LX_MAX_FDS);
+    if (n < 0) {
+        free_strings(argv);
+        free_strings(envp);
+        return n;
+    }
     size_t cap = 256 + (size_t)n * 6;
     char *state = malloc(cap);
     if (!state) {

@@ -376,6 +376,24 @@ fn unchecked_table(mask: Option<u16>) -> Module {
 }
 
 #[test]
+fn jump_table_targets_are_read_from_a_packed_section() {
+    let mut m = unchecked_table(Some(3));
+    let addr = BASE + 0x1000;
+    m.image[4..8].copy_from_slice(&word(0x04, 0, addr as u16));
+    m.sections.truncate(1);
+    m.sections.push(Section {
+        addr,
+        size: 32,
+        kind: SectionKind::PackedReadOnly(0x30),
+    });
+    let a = discover(&Toy, &m);
+    assert_eq!(
+        a.functions[&BASE].tables[&(BASE + 0x1c)],
+        [BASE + 0x20, BASE + 0x24, BASE + 0x28, BASE + 0x2c]
+    );
+}
+
+#[test]
 fn a_jump_table_without_a_check_takes_its_size_from_the_index_mask() {
     let a = discover(&Toy, &unchecked_table(Some(3)));
     let f = &a.functions[&BASE];
@@ -914,6 +932,22 @@ fn a_jump_table_body_that_stores_through_another_register_is_left_alone() {
     );
     let a = discover(&Toy, &m);
     assert!(!a.functions[&BASE].tables.contains_key(&(BASE + 0x30)));
+
+    let mut m = m;
+    m.sections.push(Section {
+        addr: table,
+        size: 23,
+        kind: SectionKind::ReadOnly,
+    });
+    let a = discover(&Toy, &m);
+    assert!(!a.functions[&BASE].tables.contains_key(&(BASE + 0x30)));
+
+    m.sections.last_mut().unwrap().size = 24;
+    let a = discover(&Toy, &m);
+    assert_eq!(
+        a.functions[&BASE].tables.get(&(BASE + 0x30)),
+        Some(&vec![BASE + 0x3c, BASE + 0x40, BASE + 0x44])
+    );
 }
 
 #[test]

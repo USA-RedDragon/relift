@@ -77,8 +77,11 @@ static bool same_user(int fd)
 bool rl_ctl_io_open(const char *path, char *err, size_t err_size)
 {
     init_fds();
-    if (strlen(path) >= sizeof g_path) {
-        say(err, err_size, "the path is too long for a socket: %s", path);
+    size_t len = strlen(path);
+    if (len >= sizeof g_path) {
+        if (err && err_size)
+            snprintf(err, err_size, "path too long for a socket (%zu bytes; at most %zu bytes): %s", len,
+                     sizeof g_path - 1, path);
         return false;
     }
     char dir[sizeof g_path];

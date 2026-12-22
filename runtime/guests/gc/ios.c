@@ -54,7 +54,7 @@ static uint8_t *span(rl_wii_ios *s,uint32_t addr,size_t n)
 }
 static rl_wii_nand *storage(rl_wii_ios *s)
 {
-    if(!s->nand) s->nand=rl_wii_nand_mount(s->bus.nand_root,(uint32_t)s->title);
+    if(!s->nand) s->nand=rl_wii_nand_mount(s->bus.nand_root,(uint32_t)s->title,s->bus.widescreen);
     return s->nand;
 }
 static int open_path(rl_wii_ios *s,uint32_t addr,uint32_t mode)

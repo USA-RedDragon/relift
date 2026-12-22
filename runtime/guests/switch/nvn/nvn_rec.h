@@ -179,6 +179,7 @@ typedef struct nvn_rec_stats {
 void nvn_rec_stats_get(nvn_rec_stats *out);
 /** @brief Every 300 presents, logs the recorder's counts per present and what drained it most (when it ran). */
 void nvn_rec_report(uint64_t presents);
+void nvn_rec_drain_summary(char *top, size_t cap, const uint64_t *now, const uint64_t *before);
 
 /**
  * @brief Test hook: sets the switch (-1 reads RELIFT_NVN_RECORDER, 0 off, 1 on, 2 check) and, in check mode, whether

@@ -9,10 +9,22 @@ use configulator::{
 };
 
 use relift::cli::{Cli, Command};
-use relift::settings::Settings;
+use relift::settings::{ENV_PREFIX, ENV_SEPARATOR, FLAG_SEPARATOR, Settings};
+
+mod cli_notices;
 
 fn main() -> ExitCode {
+    if cli_notices::requested(std::env::args_os().skip(1)) {
+        return match cli_notices::write(std::io::stdout().lock()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("relift: could not print licenses: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     relift_proc::arenas::limit();
+    relift_proc::raise_nofile_limit();
     if let Err(e) = relift::paths::enter_pwd() {
         eprintln!("relift: PWD: {e}");
         return ExitCode::FAILURE;
@@ -21,20 +33,26 @@ fn main() -> ExitCode {
         eprintln!("relift: {e}");
         return ExitCode::FAILURE;
     }
-    let loaded = Configulator::<Settings>::new()
+    let config = Configulator::<Settings>::new()
         .with_cli_command(Cli::command())
         .with_file(FileOptions {
             paths: vec![relift::projectfile::FILE.into()],
             ..FileOptions::new(serde_loader(relift::projectfile::settings_from_str))
         })
         .with_environment_variables(EnvironmentVariableOptions {
-            prefix: "RELIFT_".into(),
-            separator: "_".into(),
+            prefix: ENV_PREFIX.into(),
+            separator: ENV_SEPARATOR.into(),
         })
         .with_cli_flags(CLIFlagOptions {
-            separator: ".".into(),
-        })
-        .load_with_matches();
+            separator: FLAG_SEPARATOR.into(),
+        });
+    // Configulator's default argument reader requires every path to be UTF-8.
+    let loaded = config.command().and_then(|command| {
+        let matches = command
+            .try_get_matches_from(std::env::args_os().skip(1))
+            .map_err(ConfigulatorError::CLIError)?;
+        config.with_matches(matches).load_with_matches()
+    });
 
     let (mut settings, matches) = match loaded {
         Ok(loaded) => loaded,
@@ -52,8 +70,67 @@ fn main() -> ExitCode {
         Ok(cli) => cli,
         Err(e) => e.exit(),
     };
+    if let Err(e) = cli.install_originals() {
+        eprintln!("relift: {e}");
+        return ExitCode::FAILURE;
+    }
+    if let Command::Build {
+        profile_generate,
+        profile_use,
+        ..
+    } = &cli.command
+    {
+        if *profile_generate {
+            settings.build.profile_generate = true;
+            settings.build.profile.clear();
+        }
+        if let Some(path) = profile_use {
+            settings.build.profile_generate = false;
+            settings.build.profile.clone_from(path);
+            if let Err(e) = settings.resolve_paths() {
+                eprintln!("relift: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    if let Err(e) = relift::linux::preflight_original() {
+        eprintln!("relift: {e}");
+        return ExitCode::FAILURE;
+    }
+    let explicit_cpu = matches.value_source("cpu") == Some(clap::parser::ValueSource::CommandLine);
+    if let Command::Build { target, .. } = &cli.command
+        && explicit_cpu
+        && !target.iter().any(|name| name == "host")
+    {
+        for android in target
+            .iter()
+            .filter_map(|name| relift::android::target(name))
+        {
+            let (baseline, alias) = match android.abi {
+                "arm64-v8a" => ("generic", "any-arm64"),
+                _ => ("x86-64", "any-pc"),
+            };
+            if settings.cpu != baseline && settings.cpu != alias {
+                eprintln!(
+                    "relift build: {} uses the ABI baseline; omit --cpu {} or use --cpu {alias}",
+                    android.name, settings.cpu
+                );
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    if let Command::Build { target, dev, .. } = &cli.command
+        && let Err(e) = relift::pgo::preflight(&settings, target, *dev)
+    {
+        eprintln!("relift build: {e}");
+        return ExitCode::FAILURE;
+    }
+    if let Err(e) = relift::cartridge::preflight(&settings) {
+        eprintln!("relift: {e}");
+        return ExitCode::FAILURE;
+    }
     relift_proc::workers::set_jobs(settings.jobs);
-    match relift::library::dispatch(&cli.command, &settings) {
+    match relift::library::dispatch(&cli, &settings) {
         Ok(true) => return ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("relift {}: {e}", cli.command.name());
@@ -61,8 +138,10 @@ fn main() -> ExitCode {
         }
         Ok(false) => {}
     }
-    let cpu_note = if matches!(cli.command, Command::Build { .. }) {
-        match relift::build::keep_cpu(&mut settings) {
+    let cpu_note = if let Command::Build { target, .. } = &cli.command
+        && (target.is_empty() || target.iter().any(|name| name == "host"))
+    {
+        match relift::build::keep_cpu(&mut settings, explicit_cpu) {
             Ok(note) => note,
             Err(e) => {
                 eprintln!("relift: {e}");
@@ -79,18 +158,28 @@ fn main() -> ExitCode {
     let result = match &cli.command {
         Command::Import {
             dump,
+            guest,
             update,
             program,
             system_data,
+            replace_system_data,
             sysroot,
             extra,
             ..
         } => relift::import::run(
             &settings,
-            dump,
+            relift::import::Source {
+                path: dump,
+                guest: guest.as_deref(),
+            },
             update.as_deref(),
             program.as_deref(),
-            system_data.as_deref(),
+            system_data
+                .as_deref()
+                .map(|directory| relift::import::SystemData {
+                    directory,
+                    replace: *replace_system_data,
+                }),
             (sysroot.as_deref(), extra),
             &mut ui,
         ),
@@ -216,9 +305,13 @@ fn main() -> ExitCode {
         Command::Settings { resources, source, .. } if !resources.is_empty() => {
             relift::resources::describe(&settings, resources, source.as_deref())
         }
+        Command::Settings { markdown: true, .. } => {
+            relift::settings::describe_markdown();
+            Ok(())
+        }
         Command::Settings { json, guest, .. } => match guest {
             Some(g) => relift::guest_settings::describe(g),
-            None => relift::settings::describe(*json),
+            None => relift::settings::describe(&settings, *json),
         },
         Command::RefreshTrust { .. } => Err("refresh-trust requires a library project".into()),
         Command::Info { binary } => relift::build::run_info(&settings, binary.as_deref()),
@@ -251,6 +344,10 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(e) => {
+            if let Some(missing) = e.downcast_ref::<relift::MissingArchive>() {
+                eprintln!("relift-rustlib-required {}", missing.0);
+                return ExitCode::from(79);
+            }
             ui.error(&format!("relift {}: {e}", cli.command.name()));
             ExitCode::FAILURE
         }

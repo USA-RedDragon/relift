@@ -156,7 +156,7 @@ drop_types = ["VkAllocationCallbacks"]
 [hooks.before]
 vkQueueSubmit = "vkf_queue_enter"
 vkQueueSubmit2 = "vkf_queue_enter"
-vkQueueBindSparse = "vkf_queue_enter"
+vkQueueBindSparse = "vkf_sparse_enter"
 vkQueuePresentKHR = "vkf_shadow_flush"
 vkQueueWaitIdle = "vkf_queue_wait_enter"
 vkDeviceWaitIdle = "vkf_queue_wait_enter"

@@ -234,6 +234,17 @@ pub fn resumes(
                     .is_some_and(|f| f.instructions.contains_key(l))
         });
     }
+    let published: BTreeSet<_> = out.iter().flat_map(|m| m.keys().copied()).collect();
+    for (k, f, c) in &scans {
+        for (back, _) in &c.calls {
+            if published.contains(back)
+                && f.instructions.contains_key(back)
+                && !reports[*k].functions.contains_key(back)
+            {
+                out[*k].entry(*back).or_insert(f.entry);
+            }
+        }
+    }
     out
 }
 
@@ -261,6 +272,39 @@ mod tests {
             returns: true,
             linked: BTreeSet::new(),
         }
+    }
+
+    #[test]
+    fn matching_overlay_call_returns_keep_their_own_function_entries() {
+        type Image<'a> = (u32, &'a [u32], &'a [(u32, u32)]);
+        let images: &[Image<'_>] = &[
+            (0x100, &[0xE12F_FF33, 0xE12F_FF1E], &[]),
+            (
+                0xfc,
+                &[0xE1A0_0000, 0xEB00_003E, 0xE12F_FF1E],
+                &[(0x100, 0x200)],
+            ),
+            (0x100, &[0xE1A0_0000, 0xE12F_FF1E], &[]),
+        ];
+        let reports = images
+            .iter()
+            .map(|&(entry, code, edges)| {
+                let f = function(entry, code, edges);
+                let mut r = Report::default();
+                r.functions.insert(f.entry, f);
+                r
+            })
+            .collect::<Vec<_>>();
+        let reports = reports.iter().collect::<Vec<_>>();
+        let found = resumes(&reports, &|i, pc| {
+            let (entry, code, _) = images[i];
+            let offset = pc.checked_sub(entry)? / 4;
+            code.get(offset as usize).copied()
+        });
+        let back = Loc::rom(0x104, false);
+        assert_eq!(found[0].get(&back), Some(&Loc::rom(0x100, false)));
+        assert_eq!(found[1].get(&back), Some(&Loc::rom(0xfc, false)));
+        assert_eq!(found[2].get(&back), None);
     }
 
     #[test]

@@ -210,7 +210,8 @@ static void finish(swkbd *k, uint32_t close, const char *text)
     uint8_t buf[SWKBD_REPLY_SIZE];
     uint64_t bytes;
     reply(k, buf, &close, 4, text, &bytes);
-    rl_log(RL_LOG_INFO, "am", "software keyboard: %s \"%s\"", close == CLOSE_ENTERED ? "entered" : "canceled", text);
+    rl_log(RL_LOG_INFO, "am", "software keyboard: %s, %zu UTF-8 bytes, mode %u",
+           close == CLOSE_ENTERED ? "entered" : "canceled", strlen(text), k->cfg.mode);
     am_applet_push_out(k->applet, buf, sizeof buf);
     am_applet_exit(k->applet, KR_SUCCESS);
 }
@@ -321,12 +322,8 @@ static void swkbd_start(am_applet *a)
             if (am_storage_read(work, k->cfg.initial_offset, u, (uint64_t)n * 2))
                 utf16_to_utf8(u, n, k->initial, sizeof k->initial);
         }
-        rl_log(RL_LOG_INFO, "am",
-               "software keyboard: library version 0x%x, header \"%s\", sub \"%s\", guide \"%s\", initial \"%s\", %u "
-               "to %u characters, %s, text check %s, cancel %s",
-               version, k->cfg.header, k->cfg.sub, k->cfg.guide, k->initial, k->cfg.min_chars, k->cfg.max_chars,
-               k->cfg.utf8 ? "UTF-8" : "UTF-16", k->cfg.text_check ? "on" : "off",
-               k->cfg.disable_cancel ? "off" : "on");
+        rl_log(RL_LOG_INFO, "am", "software keyboard: opening in mode %u, %zu initial UTF-8 bytes", k->cfg.mode,
+               strlen(k->initial));
     }
     free(common);
     free(config);
@@ -366,15 +363,16 @@ static void swkbd_interactive(am_applet *a)
         memcpy(u, buf + 4, sizeof u);
         utf16_to_utf8(u, SWKBD_STRING_SIZE / 2, k->message, sizeof k->message);
     }
-    rl_log(RL_LOG_INFO, "am", "software keyboard: text check %u, message \"%s\"", verdict, k->message);
+    rl_log(RL_LOG_INFO, "am", "software keyboard: text check %u, %zu message UTF-8 bytes, mode %u", verdict,
+           strlen(k->message), k->cfg.mode);
     if (verdict == CHECK_ACCEPT) {
         finish(k, CLOSE_ENTERED, k->text);
         return;
     }
     if (verdict == CHECK_SILENT)
         k->message[0] = 0;
-    if (!k->panel && k->refused_once) {
-        finish(k, verdict == CHECK_CONFIRM ? CLOSE_ENTERED : CLOSE_CANCELED, k->text);
+    if (!k->panel && (k->refused_once || verdict == CHECK_CONFIRM)) {
+        finish(k, CLOSE_CANCELED, k->text);
         return;
     }
     k->refused_once = true;

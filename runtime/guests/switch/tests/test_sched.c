@@ -13,6 +13,7 @@
 
 #include "nvn/nvn_priv.h"
 #include "nvn/nvn_async.h"
+#include "nvn/nvn_vk.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -20,7 +21,10 @@
 #define HAS_LISTENERS 0x40000000u
 #define SLEEP_FLAG_NS 10000000ull
 
+enum device_wait { CREATE_POOL, DEVICE_READY, PRESENT_ACTIVE };
+
 static struct {
+    enum device_wait wait;
     uint32_t handles[16];
     int flag[8];
     int32_t cpu[8];
@@ -28,7 +32,7 @@ static struct {
     uint32_t counter;
     char trace[64];
     int ntrace;
-    uint64_t event;
+    uint64_t event, storage;
     uint64_t mutex;
     uint64_t gen;
     int iters;
@@ -192,6 +196,22 @@ static uint64_t w_host_wait(rl_ctx *c, uint8_t *mem)
     return RL_OK;
 }
 
+static uint64_t w_host_sleeps(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    int i = idx_of(c);
+    hos_thread *t = hos_current();
+    hos_sched_leave();
+    bool none = true;
+    for (int k = 0; k < 20; k++) {
+        hos_sleep_thread(1000000);
+        none = none && t->cur_core < 0;
+    }
+    hos_sched_return();
+    S.ok[i] = none && t->cur_core >= 0;
+    return RL_OK;
+}
+
 static uint64_t w_lock(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
@@ -235,6 +255,49 @@ static uint64_t w_nvn_drainer(rl_ctx *c, uint8_t *mem)
     if (nvn_async_post_at("nvnQueueSubmitCommands", job_until_flag, NULL))
         nvn_async_drain();
     S.ok[i] = 1;
+    return RL_OK;
+}
+
+static void wait_for_pool_peer(void)
+{
+    set(&S.flag[3], 1);
+    job_until_flag(NULL);
+}
+
+static void replay_until_flag(void *arg)
+{
+    (void)arg;
+    if (S.wait == CREATE_POOL) {
+        pthread_once(&g.once, wait_for_pool_peer);
+    } else if (S.wait == DEVICE_READY) {
+        nvn_lock();
+        wait_for_pool_peer();
+        nvn_unlock();
+    } else {
+        nvn_present_lock();
+        pthread_mutex_unlock(&g.lock);
+        wait_for_pool_peer();
+        pthread_mutex_lock(&g.lock);
+        nvn_present_unlock();
+    }
+}
+
+static uint64_t w_device_wait(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    int i = idx_of(c);
+    if (!nvn_async_post_at("nvnQueueSubmitCommands", replay_until_flag, NULL))
+        return RL_OK;
+    if (!host_wait_flag(&S.flag[3]))
+        return RL_OK;
+    if (S.wait == PRESENT_ACTIVE) {
+        nvn_present_lock();
+        nvn_present_unlock();
+        S.ok[i] = !nvn_core_left();
+    } else if (S.wait == DEVICE_READY)
+        S.ok[i] = nvn_vk_ready() && !nvn_core_left();
+    else
+        S.ok[i] = nvn_pool_make(S.event, S.storage, 0x40000, 0x24) && !nvn_core_left();
     return RL_OK;
 }
 
@@ -323,14 +386,13 @@ static uint64_t w_hold(rl_ctx *c, uint8_t *mem)
     return RL_OK;
 }
 
-enum { F_COUNT, F_FLAG, F_WAIT_EVENT, F_PING, F_PONG, F_MIGRATE, F_YIELD, F_FLAG_SLEEP, F_HOST_WAIT, F_LOCK, F_SLEEP_FLAG, F_RET_TWICE, F_NVN_HOLDER, F_NVN_WAITER, F_WAIT_EVENT_TID, F_ROUNDS, F_OVERLAP, F_HOLD, F_NVN_DRAINER, F_FLAG2, F_N };
+enum { F_COUNT, F_FLAG, F_WAIT_EVENT, F_PING, F_PONG, F_MIGRATE, F_YIELD, F_FLAG_SLEEP, F_HOST_WAIT, F_LOCK, F_SLEEP_FLAG, F_RET_TWICE, F_NVN_HOLDER, F_NVN_WAITER, F_WAIT_EVENT_TID, F_ROUNDS, F_OVERLAP, F_HOLD, F_NVN_DRAINER, F_FLAG2, F_DEVICE_WAIT, F_HOST_SLEEP, F_N };
 
-static rl_ctx *setup(uint64_t *heap)
+static rl_ctx *setup_guest(rl_ctx *c, uint64_t *heap)
 {
-    rl_ctx *c = t_boot(NULL);
     static rl_fn const fns[F_N] = { w_count,     w_flag, w_wait_event,     w_ping,     w_pong, w_migrate,
                                     w_yield,     w_flag_then_sleep, w_host_wait, w_lock, w_sleep_then_flag, w_ret_twice,
-                                    w_nvn_holder, w_nvn_waiter, w_wait_event_tid, w_rounds, w_overlap, w_hold, w_nvn_drainer, w_flag2 };
+                                    w_nvn_holder, w_nvn_waiter, w_wait_event_tid, w_rounds, w_overlap, w_hold, w_nvn_drainer, w_flag2, w_device_wait, w_host_sleeps };
     uint64_t addrs[F_N];
     for (uint32_t k = 0; k < F_N; k++)
         addrs[k] = t_code(k);
@@ -342,6 +404,8 @@ static rl_ctx *setup(uint64_t *heap)
     S.gen = *heap + 0x300;
     return c;
 }
+
+static rl_ctx *setup(uint64_t *heap) { return setup_guest(t_boot(NULL), heap); }
 
 static uint32_t spawn(rl_ctx *c, uint64_t heap, uint32_t fn, int i, int32_t prio, int32_t core)
 {
@@ -738,6 +802,16 @@ TEST(a_thread_in_a_host_wait_leaves_its_core_to_the_others)
     CHECK_EQ(S.cpu[1], 0);
 }
 
+TEST(a_service_sleep_inside_a_host_wait_takes_no_core_until_the_wait_returns)
+{
+    uint64_t heap;
+    rl_ctx *c = setup(&heap);
+    uint32_t a = spawn(c, heap, F_HOST_SLEEP, 0, 44, 0);
+    CHECK_EQ(start(c, a), 0);
+    CHECK_EQ(join(c, heap, a), 0);
+    CHECK_EQ(S.ok[0], 1);
+}
+
 TEST(a_guest_thread_that_waits_for_the_nvn_lock_leaves_its_core)
 {
     uint64_t heap;
@@ -753,6 +827,34 @@ TEST(a_guest_thread_that_waits_for_the_nvn_lock_leaves_its_core)
     CHECK_EQ(S.ok[0], 1);
     CHECK_EQ(S.ok[1], 1);
 }
+
+static void check_device_wait(enum device_wait wait)
+{
+    CHECK_EQ(setenv("RELIFT_NVN_PRESENT_YIELD", "1", 1), 0);
+    CHECK_EQ(setenv("RELIFT_NVN_ASYNC_REPLAY", "1", 1), 0);
+    CHECK_EQ(setenv("RELIFT_NVN_MEMORY", "mirror", 1), 0);
+    uint64_t heap;
+    rl_ctx *c = t_boot(NULL);
+    if (wait == DEVICE_READY && !T_NEED_NVN_READY())
+        return;
+    setup_guest(c, &heap);
+    S.wait = wait;
+    S.storage = heap + 0x40000;
+    uint32_t a = spawn(c, heap, F_DEVICE_WAIT, 0, 44, 1), b = spawn(c, heap, F_FLAG2, 1, 30, 1);
+    CHECK_EQ(start(c, a), 0);
+    CHECK(host_wait_flag(&S.flag[3]));
+    CHECK_EQ(start(c, b), 0);
+    CHECK_EQ(join(c, heap, a), 0);
+    CHECK_EQ(join(c, heap, b), 0);
+    nvn_async_drain();
+    CHECK_EQ(S.ok[0], 1);
+    CHECK_EQ(S.ok[1], 1);
+    CHECK_EQ(S.ok[2], 1);
+}
+
+TEST(a_guest_thread_waiting_for_replay_to_create_a_pool_leaves_its_core) { check_device_wait(CREATE_POOL); }
+TEST(a_guest_thread_waiting_for_device_readiness_leaves_its_core) { check_device_wait(DEVICE_READY); }
+TEST(a_guest_thread_waiting_for_an_active_present_leaves_its_core) { check_device_wait(PRESENT_ACTIVE); }
 
 TEST(a_guest_thread_that_drains_the_render_queue_leaves_its_core)
 {

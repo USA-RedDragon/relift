@@ -7,6 +7,75 @@
 
 mod support;
 
+#[test]
+fn wasi_thread_spawn_links_to_the_native_bridge_and_runs_the_child() {
+    if !support::have_clang() {
+        return;
+    }
+    let dir = support::scratch("wasm-wasi-thread-spawn");
+    let wat = dir.join("t.wat");
+    let wasm = dir.join("t.wasm");
+    relift_cache::write_if_changed(
+        &wat,
+        br#"(module
+        (import "env" "memory" (memory 1 1 shared))
+        (import "wasi" "thread-spawn" (func $spawn (param i32) (result i32)))
+        (func (export "wasi_thread_start") (param $tid i32) (param $addr i32)
+          (i32.atomic.store (local.get $addr) (local.get $tid))
+          (drop (memory.atomic.notify (local.get $addr) (i32.const 1))))
+        (func (export "run") (result i32) (local $tid i32)
+          (local.set $tid (call $spawn (i32.const 4)))
+          (drop (memory.atomic.wait32 (i32.const 4) (i32.const 0) (i64.const 2000000000)))
+          (i32.and (i32.gt_s (local.get $tid) (i32.const 0))
+            (i32.eq (local.get $tid) (i32.atomic.load (i32.const 4))))))"#,
+    )
+    .expect("writes module");
+    let Ok(out) = relift_proc::command("wat2wasm")
+        .arg("--enable-threads")
+        .arg(&wat)
+        .arg("-o")
+        .arg(&wasm)
+        .output()
+    else {
+        return;
+    };
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let built = relift_wasm::build(&std::fs::read(wasm).expect("module"), "t").expect("lift");
+    assert!(built.failed.is_empty(), "{:?}", built.failed);
+    let exe = support::build_with_sources(
+        &dir,
+        &built,
+        &[],
+        &["guests/wasm/run/threads.c"],
+        r#"
+#include <assert.h>
+#include <wasm.h>
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new_import(&t_module, 1, 1, &mem);
+    assert(c && !rl_wasm_instantiate(c, mem));
+    int run = rl_wasm_export_index(&t_module, "run", RL_WASM_FUNC);
+    uint64_t result = 0;
+    assert(run >= 0 && !rl_wasm_call(c, mem, (uint32_t)run, NULL, &result));
+    assert(result == 1);
+    rl_wasm_free(c, mem);
+}
+"#,
+    );
+    let output = relift_proc::command(exe).output().expect("runs");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 const WAT: &str = r#"
 (module
   (memory 1 1 shared)

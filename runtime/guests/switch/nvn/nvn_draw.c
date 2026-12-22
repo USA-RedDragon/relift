@@ -40,11 +40,14 @@
 #include "nvn_async.h"
 #include "nvn_attr.h"
 #include "nvn_capture.h"
+#include "nvn_depth.h"
 #include "nvn_crumb.h"
 #include "nvn_gs_table.h"
 #include "nvn_mesh_grid_spv.h"
 #include "nvn_index.h"
 #include "nvn_module.h"
+#include "nvn_ssaa.h"
+#include "nvn_draw_texture_spv.h"
 #include "vkdev.h"
 #include "nvn_pipe.h"
 #include <relift/progconst.h>
@@ -221,6 +224,21 @@ void nvn_draw_mirror_storage(const nvn_module *m, uint64_t gpu, uint64_t size, i
  * program whose built-address or binding stores mark them; every mirror, for one that stores through built addresses
  * without marks.
  */
+static int shader_residency(replay *r, nvn_module *const *modules, unsigned count)
+{
+    if (!g.sparse_mirrors || __atomic_load_n(&g.sparse_mirrors_wide, __ATOMIC_ACQUIRE))
+        return RL_OK;
+    for (unsigned i = 0; i < count; ++i) {
+        nvn_module *m = modules[i];
+        if (!m || !(m->external || m->ncbase || m->cbase_table || nvn_span_module_wide(m)))
+            continue;
+        if (nvn_mirror_sparse_anywhere())
+            return RL_OK;
+        return nvn_vk_range_worker() ? RL_PENDING : nvn_vk_stop(r, "cannot back sparse shader inputs: %s", nvn_mirror_failure());
+    }
+    return RL_OK;
+}
+
 static void mirror_program(const nvn_module *m, uint32_t stage)
 {
     if (m->marks_pages || (m->bound_store && m->bound_marked))
@@ -409,6 +427,7 @@ typedef struct fixed_push {
          * PUSH_FIRST_TASKS (draw_mesh_gpu); 0 for every other draw.
          */
         uint64_t first_tasks;
+        float raster_viewport[4];
         /**
          * @brief A geometry program run as compute (gscomp.rs), whose push words from offset 32 are not a mesh
          * program's: the device addresses of the vertex pass's records (PUSH_GS_RECORDS), of the primitive vertex
@@ -425,16 +444,37 @@ typedef struct fixed_push {
      * @brief A compute program's written-word mask (PUSH_WORD_MASK): its device address, then the low word of the
      * guest GPU address of its window's first byte and the window's size in bytes. A size of 0 marks nothing.
      */
-    uint64_t word_mask;
-    uint32_t word_window[2];
+    union {
+        struct {
+            uint64_t word_mask;
+            uint32_t word_window[2];
+        };
+        struct {
+            uint32_t divisors[VERTEX_PULL_SLOTS], instance_base;
+        };
+    };
+    nvn_vertex_range vertex_ranges[VERTEX_PULL_SLOTS];
 } fixed_push;
+_Static_assert(offsetof(fixed_push, raster_viewport) == 32, "conservative raster viewport");
 _Static_assert(offsetof(fixed_push, gs_out) == 56, "PUSH_GS_OUT");
 _Static_assert(offsetof(fixed_push, word_mask) == 64, "PUSH_WORD_MASK");
 _Static_assert(offsetof(fixed_push, word_window) == 72, "PUSH_WORD_WINDOW");
+_Static_assert(offsetof(fixed_push, vertex_ranges) == PUSH_VERTEX_RANGES, "PUSH_VERTEX_RANGES");
+_Static_assert(sizeof(fixed_push) == 128, "minimum Vulkan push constant space");
 
 typedef nvn_module module;
 
 typedef nvn_pipe_key pipe_key;
+
+uint32_t nvn_xfb_input_why(uint32_t mode, const nvn_pipe_key *key)
+{
+    if (nvn_prim_expands(mode))
+        return NVN_XFB_AUTO_DEMOTE_INDEXED;
+    for (uint32_t i = 0; i < key->nint; i++)
+        if (!key->ints[i].per_instance)
+            return NVN_XFB_AUTO_DEMOTE_INDEXED;
+    return NVN_XFB_AUTO_DEVICE;
+}
 
 static struct {
     VkDescriptorSetLayout set_layout[5], cset_layout[5];
@@ -444,8 +484,7 @@ static struct {
     VkBuffer mbuf;
     VkDeviceMemory mmem;
     /**
-     * @brief GPU trace (RELIFT_NVN_GPU_TRACE): the compute layout's set 3 with the trace buffer, the buffer (host
-     * visible, read after each traced dispatch) and its set; trace_on once the layout has the set.
+     * @brief Set 3 carries shader fault headers and optional GPU trace records. Only the latter require trace_on.
      */
     VkDescriptorSetLayout tset_layout;
     VkDescriptorPool tpool;
@@ -657,8 +696,12 @@ static module *module_of(replay *r, uint64_t code, int stage)
     return module_keyed(r, code, stage, key);
 }
 
-static module *module_keyed(replay *r, uint64_t code, int stage, const char key[65])
+static module *module_keyed(replay *r, uint64_t code, int stage, const char raw[65])
 {
+    char key[65];
+    memcpy(key, raw, sizeof key);
+    if ((unsigned)stage < NVN_STAGES)
+        nvn_shader_variant(key, r->st->consts[stage].signature);
     /** @brief The module each stage took last, reused while the program key is the same (RELIFT_NVN_STAGE_MEMO). */
     static _Thread_local struct {
         char key[65];
@@ -718,10 +761,16 @@ static module *module_keyed(replay *r, uint64_t code, int stage, const char key[
     if (!m && !nvn_vk_range_worker()) {
         char noted[65];
         nvn_shader_note(r->mem, code, noted);
-        nvn_vk_stop(r,
-                    "program %s (at 0x%llx): %s; a program missing from the table is recorded in %s/programs for the next "
-                    "relift build (%s/failed.txt names programs the translator refused)",
-                    key, (unsigned long long)code, why, nvn_shader_dir(), nvn_shader_dir());
+        const char *shaders = nvn_shader_dir();
+        if (shaders)
+            nvn_vk_stop(r,
+                        "program %s (at 0x%llx): %s; a program missing from the table is recorded in %s/programs for the next "
+                        "relift build (%s/failed.txt names programs the translator refused)",
+                        key, (unsigned long long)code, why, shaders, nvn_shader_table_dir());
+        else
+            nvn_vk_stop(r, "program %s (at 0x%llx): %s; set RELIFT_NVN_SHADERS to enable recording", key,
+                        (unsigned long long)code, why);
+
     } else if (m && m->global_store) {
         if (!store_deferred(m, stage)) {
             nvn_vk_mark_program(m->key, stage);
@@ -750,11 +799,15 @@ static bool slot_pool(uint32_t i);
 static bool slot_mstatus(uint32_t i);
 
 /** @brief Binds the batch slot's pool table (set NVN_POOL_SET) where the layout has it. */
-static void bind_pools(VkPipelineBindPoint at, VkPipelineLayout layout, VkDescriptorSetLayout has)
+static bool bind_pools(VkPipelineBindPoint at, VkPipelineLayout layout, VkDescriptorSetLayout has)
 {
-    VkDescriptorSet s = has ? nvn_pools_set(d.slot) : NULL;
-    if (s)
-        nvn_cmd_bind_sets(at, layout, NVN_POOL_SET, 1, &s);
+    if (!has)
+        return true;
+    VkDescriptorSet s = nvn_pools_set(d.slot);
+    if (!s)
+        return false;
+    nvn_cmd_bind_sets(at, layout, NVN_POOL_SET, 1, &s);
+    return true;
 }
 
 static bool layouts(void)
@@ -800,7 +853,8 @@ static bool layouts(void)
     if (!(d.set_layout[2] = nvn_texset_layout()))
         return false;
     const char *gpu_trace = getenv("RELIFT_NVN_GPU_TRACE");
-    if (gpu_trace && *gpu_trace && strcmp(gpu_trace, "0")) {
+    d.trace_on = gpu_trace && *gpu_trace && strcmp(gpu_trace, "0");
+    {
         VkDescriptorSetLayoutBinding tb = { NVN_TRACE_BINDING, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
                                             VK_SHADER_STAGE_ALL, NULL };
         VkDescriptorSetLayoutCreateInfo ti = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
@@ -808,14 +862,12 @@ static bool layouts(void)
                                                .pBindings = &tb };
         if (VK(vkCreateDescriptorSetLayout)(g.dev, &ti, NULL, &d.tset_layout) != VK_SUCCESS)
             return false;
-        d.trace_on = true;
     }
-    /* set 3: the trace buffer in a GPU trace, else the empty set before the pools */
-    d.set_layout[3] = d.trace_on ? d.tset_layout : nvn_empty_layout();
+    d.set_layout[3] = d.tset_layout;
     d.set_layout[4] = nvn_pools_layout();
     VkPushConstantRange fixed = { FIXED_STAGES, 0, sizeof(fixed_push) };
     VkPipelineLayoutCreateInfo pli = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-                                       .setLayoutCount = d.set_layout[3] && d.set_layout[4] ? 5 : d.trace_on ? 4 : 3,
+                                       .setLayoutCount = d.set_layout[4] ? 5 : 4,
                                        .pSetLayouts = d.set_layout,
                                        .pushConstantRangeCount = 1,
                                        .pPushConstantRanges = &fixed };
@@ -1133,6 +1185,7 @@ static bool integer_layout(VkFormat f, uint32_t *n, uint32_t *bytes, bool *sign)
     case VK_FORMAT_R32G32_UINT: case VK_FORMAT_R32G32_SINT: *n = 2, *bytes = 4; break;
     case VK_FORMAT_R32G32B32_UINT: case VK_FORMAT_R32G32B32_SINT: *n = 3, *bytes = 4; break;
     case VK_FORMAT_R32G32B32A32_UINT: case VK_FORMAT_R32G32B32A32_SINT: *n = 4, *bytes = 4; break;
+    case VK_FORMAT_A2B10G10R10_UINT_PACK32: *n = 4, *bytes = 1; break;
     default: return false;
     }
     *sign = f == VK_FORMAT_R8_SINT || f == VK_FORMAT_R8G8_SINT || f == VK_FORMAT_R8G8B8_SINT ||
@@ -1161,6 +1214,14 @@ void nvn_expand_integer(const uint8_t *src, uint64_t stride, VkFormat f, uint64_
     for (uint64_t v = 0; v < n; v++) {
         const uint8_t *p = src + v * stride;
         uint32_t w[4] = { 0, 0, 0, 1 };
+        if (f == VK_FORMAT_A2B10G10R10_UINT_PACK32) {
+            uint32_t word;
+            memcpy(&word, p, sizeof word);
+            for (uint32_t j = 0; j < 4; ++j)
+                w[j] = word >> (10 * j) & (j == 3 ? 3u : 1023u);
+            memcpy(out + 4 * v, w, sizeof w);
+            continue;
+        }
         for (uint32_t c = 0; c < comps; c++) {
             uint32_t x;
             if (bytes == 1) {
@@ -1176,6 +1237,18 @@ void nvn_expand_integer(const uint8_t *src, uint64_t stride, VkFormat f, uint64_
         }
         memcpy(out + 4 * v, w, sizeof w);
     }
+}
+
+uint32_t nvn_vertex_pull_spec(VkFormat f, uint32_t slot, uint32_t offset)
+{
+    uint32_t count, bytes;
+    bool sign;
+    if (slot >= VERTEX_PULL_SLOTS || offset > UINT16_MAX || !integer_layout(f, &count, &bytes, &sign))
+        return 0;
+    bool packed = f == VK_FORMAT_A2B10G10R10_UINT_PACK32;
+    uint32_t log = packed || bytes == 4 ? 2u : bytes == 2 ? 1u : 0u;
+    return count | log << 3 | (uint32_t)sign << 5 | slot << 7 |
+           (uint32_t)packed << 9 | offset << 16;
 }
 
 /** @brief NVNblendFunc (1 ZERO, 2 ONE, ...) to a blend factor; -1 for one the layer does not map. */
@@ -1358,6 +1431,13 @@ static int stencil_ops(replay *r, uint64_t face, VkStencilOpState *s)
  */
 static int a2c_spec(replay *r, const module *frag, pipe_key *k)
 {
+    if (frag && frag->pixld_count && nvn_pipe_raster_samples(k) > 1) {
+        if (k->nspec[1] == MAX_SPECS)
+            return nvn_vk_stop(r, "program %s has no room for its raster sample count", frag->key);
+        k->spec_map[1][k->nspec[1]] = (VkSpecializationMapEntry){ PIXLD_COUNT_SPEC, 4 * k->nspec[1], 4 };
+        k->spec[1][k->nspec[1]++] = nvn_pipe_raster_samples(k);
+        nvn_spec_sort(&k->nspec[1], k->spec_map[1], k->spec[1]);
+    }
     if (k->alpha_to_coverage && !nvn_a2c_native(k->alpha_to_coverage) && (!frag || !frag->a2c)) {
         static _Atomic uint32_t said;
         if (!nvn_vk_range_worker() && atomic_fetch_add(&said, 1) < 8)
@@ -1596,34 +1676,28 @@ static bool may_draw_lines(const nvn_gfx *st, const pipe_key *k)
            k->topology == VK_PRIMITIVE_TOPOLOGY_LINE_STRIP_WITH_ADJACENCY;
 }
 
-/* Count recorded draws, not fixed-state builds: a memo hit skips those, a shadow check builds twice. */
-static void note_conservative_draw(const pipe_key *k, const nvn_gfx *st)
-{
-    if (k->conservative_raster && k->conservative_dilate != st->conservative_dilate &&
-        NVN_S1_ADD(dilation_clamped) == 0)
-        NVN_OWNER_LOG(RL_LOG_WARN, "nvn", "conservative dilation requested %g px, applied %g px (host maximum %g, step %g)",
-               0.25 * st->conservative_dilate, 0.25 * k->conservative_dilate, g.conservative_extra_max, g.conservative_step);
-    if (!k->conservative_raster || (!g.conservative_degenerate_triangles && g.conservative_base == 0) ||
-        (k->topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST && k->topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP &&
-         k->topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN))
-        return;
-    if (NVN_S1_ADD(conservative_fallback) == 0)
-        NVN_OWNER_LOG(RL_LOG_WARN, "nvn", "using host conservative triangle coverage: base overestimation %.9g px, "
-               "degenerateTrianglesRasterized %u; post-snap coverage may include extra pixels",
-               g.conservative_base, (unsigned)g.conservative_degenerate_triangles);
-}
-
 static bool line_width_supported(float width)
 {
     return width == 1.0f || (g.wide_lines && width > 0 && width >= g.line_min && width <= g.line_max &&
                             (g.line_step == 0 || fmodf(width - g.line_min, g.line_step) == 0));
 }
 
-int nvn_draw_fixed_state(replay *r, pipe_key *k)
+typedef struct draw_modes {
+    uint32_t origin;
+    bool negative_one_to_one;
+} draw_modes;
+
+static draw_modes draw_modes_current(void)
+{
+    return (draw_modes){ .origin = nvn_device_origin_mode(), .negative_one_to_one = nvn_device_depth_mode() == 0 };
+}
+
+static int draw_fixed_state(replay *r, pipe_key *k, draw_modes modes)
 {
     nvn_gfx *st = r->st;
     int rc;
     NVN_S1_ADD(fixed);
+    k->negative_one_to_one = modes.negative_one_to_one;
     k->ncolor = st->ncolor;
     for (uint32_t i = 0; i < st->ncolor; i++) {
         k->color[i] = st->color[i].v ? st->color[i].format : VK_FORMAT_UNDEFINED;
@@ -1653,7 +1727,7 @@ int nvn_draw_fixed_state(replay *r, pipe_key *k)
         if ((uint32_t)mode > 2)
             return nvn_vk_stop(r, "polygon mode %u", (uint32_t)mode);
         k->cull = (uint32_t)cull & 3;
-        bool ccw = ((uint32_t)front & 1) != (nvn_device_origin_mode() != NVN_ORIGIN_UPPER_LEFT);
+        bool ccw = ((uint32_t)front & 1) != (modes.origin != NVN_ORIGIN_UPPER_LEFT);
         k->front = ccw ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
         k->polygon = (uint32_t)mode == 0 ? VK_POLYGON_MODE_POINT
                      : (uint32_t)mode == 1 ? VK_POLYGON_MODE_LINE
@@ -1743,34 +1817,7 @@ int nvn_draw_fixed_state(replay *r, pipe_key *k)
     if (!k->rasterizer_discard && !line_width_supported(st->line_width) && may_draw_lines(st, k))
         return nvn_vk_stop(r, "line width %g is not representable on this host (wideLines %u, range %g..%g, step %g)",
                            st->line_width, (unsigned)g.wide_lines, g.line_min, g.line_max, g.line_step);
-    k->conservative_raster = st->conservative_raster && !k->rasterizer_discard;
-    k->conservative_dilate = 0;
-    if (k->conservative_raster) {
-        if (!nvn_conservative_control_is_post_snap(st->conservative_control))
-            return nvn_vk_stop(r, "conservative raster control 0x%x needs pre-snap coverage", st->conservative_control);
-        if (!g.conservative_raster)
-            return nvn_vk_stop(r, "conservative coverage requires VK_EXT_conservative_rasterization");
-        bool lines = may_draw_lines(st, k);
-        bool points = k->topology == VK_PRIMITIVE_TOPOLOGY_POINT_LIST || st->code[2] || k->mesh_mode == 1;
-        /* Keep conservative edge contact for filled triangles even when the host may also cover snapped
-         * degenerates or expand the footprint. Do not relax checks for unknown, point or line output. */
-        if ((g.conservative_base != 0 && (points || lines)) || k->polygon != VK_POLYGON_MODE_FILL)
-            return nvn_vk_stop(r, "conservative post-snap coverage with host overestimation %g and polygon mode %u",
-                               g.conservative_base, k->polygon);
-        if ((points || lines) && !g.conservative_points_lines)
-            return nvn_vk_stop(r, "the host cannot rasterize points or lines conservatively");
-        if (((st->code[2] || k->mesh_mode == 1) && g.conservative_degenerate_triangles) ||
-            (lines && g.conservative_degenerate_lines))
-            return nvn_vk_stop(r, "host conservative rasterization covers degenerate primitives in post-snap mode");
-        /* Select the largest guest quarter-pixel step the host can represent without exceeding the request. */
-        k->conservative_dilate = st->conservative_dilate;
-        while (k->conservative_dilate) {
-            float extra = 0.25f * (float)k->conservative_dilate;
-            if (extra <= g.conservative_extra_max && (g.conservative_step == 0 || fmodf(extra, g.conservative_step) == 0))
-                break;
-            k->conservative_dilate--;
-        }
-    }
+
     k->sample_mask = st->sample_mask & ((1u << positions) - 1u);
     if (st->last_viewport && !g.multi_viewport)
         return nvn_vk_stop(r, "indexed viewports need multiViewport");
@@ -1789,15 +1836,16 @@ int nvn_draw_fixed_state(replay *r, pipe_key *k)
                    "VK_EXT_provoking_vertex with provokingVertexLast: the first vertex provokes");
         }
     }
-    k->depth_clamp = st->depth_clamp;
-    k->depth_bounds = st->depth_bounds && k->depth != VK_FORMAT_UNDEFINED;
-    if (k->depth_bounds && !g.depth_bounds)
-        return nvn_vk_stop(r, "depth bounds test, which the host device does not have");
+    if (!nvn_depth_plan(k, st, g.depth_clamp, g.depth_bounds, g.depth_clip_enable, g.depth_zero_one))
+        return nvn_vk_stop(r, "cannot preserve depth clamp %u and bounds %u on this host (format %u, depth write %u, "
+                           "stencil %u, samples %u)", st->depth_clamp, st->depth_bounds, k->depth, k->depth_write,
+                           k->stencil_test, k->samples);
     if ((rc = nvn_shading_rate_state(r, st, raster ? raster : drawn, &k->shading_rate)) != RL_OK)
         return rc;
-    k->negative_one_to_one = nvn_device_depth_mode() == 0;
-    return RL_OK;
+    return nvn_subpixel_plan(r, k);
 }
+
+int nvn_draw_fixed_state(replay *r, pipe_key *k) { return draw_fixed_state(r, k, draw_modes_current()); }
 
 /**
  * @brief The binding of attributes whose format is NVN_FORMAT_NONE (the
@@ -1843,7 +1891,7 @@ static int vertex_state(replay *r, const module *vs, pipe_key *k, fixed_push *fp
     nvn_gfx *st = r->st;
     uint32_t streams = 0;
     bool real15 = false, def = false;
-    uint32_t int_streams = 0;
+    uint32_t int_streams = 0, divisors[NVN_VERTEX_BUFFERS] = { 0 };
     int rc;
     for (uint32_t i = 0; i < NVN_VERTEX_ATTRIBS && i < 32; i++) {
         if (!(vs->inputs & (1u << i)))
@@ -1863,7 +1911,7 @@ static int vertex_state(replay *r, const module *vs, pipe_key *k, fixed_push *fp
         if (fo[0] == 0) {
             def = true;
             if (!(streams & (1u << DEFAULT_BINDING)))
-                k->bind[k->nbind++] = (VkVertexInputBindingDescription){ DEFAULT_BINDING, 0,
+                k->bind[k->nbind++] = (nvn_vertex_binding){ DEFAULT_BINDING, 0,
                                                                          VK_VERTEX_INPUT_RATE_VERTEX };
             streams |= 1u << DEFAULT_BINDING;
             k->attr[k->nattr++] = (VkVertexInputAttributeDescription){ i, DEFAULT_BINDING,
@@ -1871,13 +1919,22 @@ static int vertex_state(replay *r, const module *vs, pipe_key *k, fixed_push *fp
             continue;
         }
         VkFormat f = vertex_format(fo[0]);
-        if (f == VK_FORMAT_UNDEFINED || f == VK_FORMAT_A2B10G10R10_UINT_PACK32)
+        if (f == VK_FORMAT_UNDEFINED)
             return nvn_vk_stop(r, "vertex attribute %u has format %u, which the float input cannot take", i, fo[0]);
         if ((uint32_t)stream >= NVN_VERTEX_BUFFERS || !nvn_vertex_stream_known(st->stream_state, (uint32_t)stream))
             return nvn_vk_stop(r, "vertex attribute %u reads stream %u, which no bind on this queue wrote (%u bound)", i,
                                (uint32_t)stream, st->nstreams);
+        uint32_t s = (uint32_t)stream;
+        if (!((streams | int_streams) & (1u << s)) || (def && s == DEFAULT_BINDING)) {
+            uint64_t div;
+            rc = sgetter(r, &st->dec.div[s], st->gen_streams[s], "nvnVertexStreamStateGetDivisor", st->streams[s], 8,
+                         NULL, 0, 0, NULL, &div);
+            if (rc != RL_OK)
+                return rc;
+            divisors[s] = (uint32_t)div;
+        }
         bool sign = false;
-        VkFormat sf = integer_format(f) ? scaled_format(f, &sign) : VK_FORMAT_UNDEFINED;
+        VkFormat sf = integer_format(f) && divisors[s] <= 1 ? scaled_format(f, &sign) : VK_FORMAT_UNDEFINED;
         if (sf != VK_FORMAT_UNDEFINED) {
             if (sign)
                 fp->scaled_signed |= 1u << i;
@@ -1894,7 +1951,7 @@ static int vertex_state(replay *r, const module *vs, pipe_key *k, fixed_push *fp
             k->ints[k->nint].stream = (uint32_t)stream;
             k->ints[k->nint].offset = fo[1];
             k->ints[k->nint++].format = f;
-            k->bind[k->nbind++] = (VkVertexInputBindingDescription){ b, 16, VK_VERTEX_INPUT_RATE_VERTEX };
+            k->bind[k->nbind++] = (nvn_vertex_binding){ b, 16, VK_VERTEX_INPUT_RATE_VERTEX };
             k->ints[k->nint - 1].per_instance = k->nbind - 1;
             k->attr[k->nattr++] = (VkVertexInputAttributeDescription){ i, b, VK_FORMAT_R32G32B32A32_SFLOAT, 0 };
             int_streams |= 1u << stream;
@@ -1907,28 +1964,27 @@ static int vertex_state(replay *r, const module *vs, pipe_key *k, fixed_push *fp
     }
     if (def && real15)
         return nvn_vk_stop(r, "a disabled vertex attribute and stream %u in one draw", DEFAULT_BINDING);
+    if (def)
+        streams &= ~(1u << DEFAULT_BINDING);
     for (uint32_t s = 0; s < NVN_VERTEX_BUFFERS; s++) {
-        if (!((streams | int_streams) & (1u << s)) || (def && s == DEFAULT_BINDING))
+        if (!((streams | int_streams) & (1u << s)))
             continue;
-        uint64_t stride = 0, div = 0;
+        uint64_t stride = 0;
+        uint32_t div = divisors[s];
         if ((rc = sgetter(r, &st->dec.stride[s], st->gen_streams[s], "nvnVertexStreamStateGetStride", st->streams[s], 8,
-                          NULL, 0, 0, NULL, &stride)) != RL_OK ||
-            (rc = sgetter(r, &st->dec.div[s], st->gen_streams[s], "nvnVertexStreamStateGetDivisor", st->streams[s], 8,
-                          NULL, 0, 0, NULL, &div)) != RL_OK)
+                          NULL, 0, 0, NULL, &stride)) != RL_OK)
             return rc;
-        if ((uint32_t)div > 1)
-            return nvn_vk_stop(r, "vertex stream %u with divisor %u", s, (uint32_t)div);
         for (uint32_t j = 0; j < k->nint; j++)
             if (k->ints[j].stream == s) {
                 k->ints[j].stride = (uint32_t)stride;
                 uint32_t bi = k->ints[j].per_instance;
-                k->ints[j].per_instance = div != 0;
+                k->ints[j].per_instance = (uint32_t)div;
                 if (div)
-                    k->bind[bi].inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
+                    k->bind[bi].divisor = 1;
             }
         if (streams & (1u << s))
-            k->bind[k->nbind++] = (VkVertexInputBindingDescription){
-                s, (uint32_t)stride, div ? VK_VERTEX_INPUT_RATE_INSTANCE : VK_VERTEX_INPUT_RATE_VERTEX
+            k->bind[k->nbind++] = (nvn_vertex_binding){
+                s, (uint32_t)stride, div
             };
     }
     return RL_OK;
@@ -2066,11 +2122,16 @@ static bool c1_direct_on(void)
  * after whatever the batch wrote before, as the console's GPU does, and the CPU waits for nothing; else the bytes are
  * read now, after every batch that may write them finished, and copied (bank_of).
  */
+static bool bank_direct_ok(uint64_t size)
+{
+    return size >= UBO_BYTES || (size && g.uniform_range_align && size % g.uniform_range_align == 0);
+}
+
 int nvn_draw_c1_bank(replay *r, const nvn_consts *k, VkDescriptorBufferInfo *bi)
 {
     void *pool;
     uint64_t off;
-    if (k->addr && k->size && c1_direct_on() && nvn_guest_buffer(k->addr, k->size, &pool, &off) &&
+    if (k->addr && bank_direct_ok(k->size) && c1_direct_on() && nvn_guest_buffer(k->addr, k->size, &pool, &off) &&
         off % g.uniform_align == 0) {
         *bi = (VkDescriptorBufferInfo){ (VkBuffer)pool, off, k->size > UBO_BYTES ? UBO_BYTES : k->size };
         nvn_stat_add(&c1_direct, 1);
@@ -2108,7 +2169,7 @@ static int nvn_ubo_bind(replay *r, uint32_t s, uint32_t b, uint64_t addr, uint64
         rl_prog_const_apply(key, b + 3, patched, (size_t)n);
         return bank_of(r, patched, n, bi);
     }
-    if (addr && size && !(r->st->ubo_patched[s] & 1u << b) && nvn_guest_buffer(nvn_gpu_guest(addr), size, &pool, &off) &&
+    if (addr && bank_direct_ok(size) && !(r->st->ubo_patched[s] & 1u << b) && nvn_guest_buffer(nvn_gpu_guest(addr), size, &pool, &off) &&
         off % 256 == 0) {
         *bi = (VkDescriptorBufferInfo){ (VkBuffer)pool, off, size > UBO_BYTES ? UBO_BYTES : size };
         return RL_OK;
@@ -2761,6 +2822,20 @@ void nvn_draw_texrep_report(double frames)
     trep.calls = trep.same = trep.handles = 0;
 }
 
+#define NVN_IMAGE_OFFSETS_FROM_INTERFACE UINT32_MAX
+
+static bool bound_image(const module *m, const nvn_iface_rec *handle, uint32_t lo, uint32_t hi)
+{
+    if (lo != NVN_IMAGE_OFFSETS_FROM_INTERFACE)
+        return handle->offset >= lo && handle->offset < hi;
+    for (uint32_t i = 0; i < m->nrecs; ++i) {
+        const nvn_iface_rec *image = &m->recs[i];
+        if (image->kind == NVN_IFACE_BOUND_IMAGE && image->bank == handle->bank && image->offset == handle->offset)
+            return true;
+    }
+    return false;
+}
+
 static int bind_textures_from(replay *r, const module *m, uint32_t bank_no, const uint8_t *src, uint8_t *bank, uint32_t len,
                               uint32_t *n, VkSpecializationMapEntry *map, uint32_t *vals, uint32_t img_lo, uint32_t img_hi)
 {
@@ -2773,7 +2848,7 @@ static int bind_textures_from(replay *r, const module *m, uint32_t bank_no, cons
         const nvn_iface_rec *h = &m->recs[i];
         if (h->kind != NVN_IFACE_TEXTURE || h->bank != bank_no)
             continue;
-        if (h->offset + 4 > len || (h->offset >= img_lo && h->offset < img_hi) || nh == 32)
+        if (h->offset > len || len - h->offset < 4 || bound_image(m, h, img_lo, img_hi) || nh == 32)
             whole = false;
         else
             memcpy(&hs[nh++], src + h->offset, 4);
@@ -2809,12 +2884,12 @@ static int bind_textures_from(replay *r, const module *m, uint32_t bank_no, cons
             continue;
         if (h->bank != bank_no)
             continue;
-        if (h->offset + 4 > len)
+        if (h->offset > len || len - h->offset < 4)
             return nvn_vk_stop(r, "program %s reads a texture handle at c[%u][0x%x], past the %u bytes bound", m->key,
                                h->bank, h->offset, len);
         uint32_t handle, kind, dim;
         memcpy(&handle, src + h->offset, 4);
-        bool image = h->offset >= img_lo && h->offset < img_hi;
+        bool image = bound_image(m, h, img_lo, img_hi);
         uint32_t slot;
         int rc = image ? nvn_texset_image(r, handle, &slot, &kind, &dim) : nvn_texset_bind(r, handle, &kind, &dim, &slot);
         if (rc != RL_OK)
@@ -3455,18 +3530,30 @@ uint32_t nvn_draw_viewports(const nvn_gfx *st, VkRect2D area, uint32_t origin, V
     return st->last_viewport + 1u;
 }
 
-static void dynamic_state(replay *r, VkRect2D area, const nvn_pipe_key *k)
+void nvn_draw_push_fixed(const void *data, uint32_t bytes)
+{
+    nvn_cmd_push(d.layout, FIXED_STAGES, bytes, data);
+}
+
+static void apply_dynamic_state(replay *r, VkRect2D area, const nvn_pipe_key *k, bool full_viewport,
+                                uint32_t origin)
 {
     nvn_gfx *st = r->st;
     VkViewport vp[16];
     VkRect2D sc[16];
     VkRect2D guest = area;
-    bool native = nvn_motion_native_area(&guest);
-    uint32_t count = nvn_draw_viewports(st, guest, nvn_device_origin_mode(), vp, sc);
+    bool native = !nvn_subpixel_active(k) && nvn_motion_native_area(&guest);
+    uint32_t count = nvn_draw_viewports(st, guest, origin, vp, sc);
     if (native)
         nvn_motion_native_scale(vp, sc, count);
-    else
+    else if (!full_viewport && !nvn_subpixel_active(k))
         nvn_motion_jitter_viewports(st, vp, count, k->depth_test);
+    if (!native && !nvn_vk_range_worker())
+        nvn_ssaa_viewports(vp, sc, count);
+    if (full_viewport) {
+        vp[0] = (VkViewport){ .width = area.extent.width, .height = area.extent.height, .maxDepth = 1 };
+        count = 1;
+    }
     uint32_t vf = count, ve = 0, sf = count, se = 0;
     for (uint32_t i = 0; i < count; i++) {
         if (nvn_dyn_changed((nvn_dyn)(NVN_DYN_VIEWPORT + i), vp + i, sizeof *vp)) {
@@ -3513,13 +3600,16 @@ static void dynamic_state(replay *r, VkRect2D area, const nvn_pipe_key *k)
         VK(vkCmdSetBlendConstants)(g.cb, st->blend_color);
     nvn_draw_line_width(st);
     if (st->depth_bounds && g.depth_bounds) {
-        float lo = st->depth_bounds_range[0], hi = st->depth_bounds_range[1];
-        lo = lo < 0.0f ? 0.0f : lo > 1.0f ? 1.0f : lo;
-        hi = hi < 0.0f ? 0.0f : hi > 1.0f ? 1.0f : hi;
+        float lo = nvn_depth_bound(st->depth_bounds_range[0]), hi = nvn_depth_bound(st->depth_bounds_range[1]);
         float bounds[2] = { lo, hi };
         if (nvn_dyn_changed(NVN_DYN_DEPTH_BOUNDS, bounds, sizeof bounds))
             VK(vkCmdSetDepthBounds)(g.cb, lo, hi);
     }
+}
+
+static void dynamic_state(replay *r, VkRect2D area, const nvn_pipe_key *k)
+{
+    apply_dynamic_state(r, area, k, false, nvn_device_origin_mode());
 }
 
 void nvn_widen_indices(const uint8_t *src, uint32_t n, bool restart, uint32_t marker, uint16_t *dst)
@@ -3552,7 +3642,7 @@ typedef struct draw_data {
     const pipe_key *k;
     module *const *mods;
     bool indexed, has_def;
-    uint32_t itype, first, count, nb;
+    uint32_t itype, first, count, nb, pulled_ints;
     uint32_t binding[NVN_VERTEX_BUFFERS];
     /** @brief The Vulkan index type the uploaded indices have (8-bit indices are widened to 16 bits). */
     VkIndexType ivk;
@@ -3583,8 +3673,119 @@ VkBuffer nvn_draw_pool_span(uint64_t addr, uint64_t n, uint64_t align, VkDeviceS
     return (VkBuffer)buf;
 }
 
-int nvn_draw_stage_integer(replay *r, uint32_t s, uint32_t offset, uint32_t stride, VkFormat format, uint64_t n,
-                           uint64_t *off)
+void nvn_vertex_divisors(pipe_key *k, uint32_t base, bool split)
+{
+    uint32_t original = k->nbind, keep = 0;
+    for (uint32_t i = 0; i < original; ++i) {
+        nvn_vertex_binding b = k->bind[i];
+        if (b.divisor <= 1 || (!split && b.divisor <= g.max_vertex_divisor && (!base || g.divisor_first_instance))) {
+            k->bind[keep++] = b;
+            continue;
+        }
+        for (uint32_t j = 0; j < k->nattr; ++j) {
+            VkVertexInputAttributeDescription *a = &k->attr[j];
+            if (a->binding != b.binding)
+                continue;
+            uint32_t n = k->nint++;
+            k->ints[n].stream = b.binding;
+            k->ints[n].stride = b.stride;
+            k->ints[n].offset = a->offset;
+            k->ints[n].format = a->format;
+            k->ints[n].per_instance = b.divisor;
+            a->binding = NVN_VERTEX_BUFFERS + n;
+            a->offset = 0;
+        }
+    }
+    if (keep != original) {
+        memset(k->bind + keep, 0, (original - keep) * sizeof k->bind[0]);
+        k->nbind = keep;
+        for (uint32_t j = 0; j < k->nint; ++j)
+            if (!integer_format(k->ints[j].format))
+                k->bind[k->nbind++] = (nvn_vertex_binding){ NVN_VERTEX_BUFFERS + j, 16, 1 };
+    }
+}
+
+static uint32_t vertex_pull_state(const nvn_gfx *st, const module *vs, pipe_key *k, fixed_push *fp)
+{
+    if (!g.bda || !vs->vertex_pulls || !k->nint || nvn_vk_range_worker())
+        return 0;
+    uint32_t streams[VERTEX_PULL_SLOTS], bias[VERTEX_PULL_SLOTS], used = 0, pulled = 0;
+    fp->instance_base = st->inst_base;
+    for (uint32_t j = 0; j < k->nint && k->nspec[0] < MAX_SPECS; ++j) {
+        if (!integer_format(k->ints[j].format))
+            continue;
+        uint32_t b = NVN_VERTEX_BUFFERS + j, a = 0;
+        while (a < k->nattr && k->attr[a].binding != b)
+            ++a;
+        if (a == k->nattr || !(vs->vertex_pulls & (1u << k->attr[a].location)))
+            continue;
+        uint32_t stream = k->ints[j].stream, slot = 0;
+        while (slot < used && streams[slot] != stream)
+            ++slot;
+        if (slot == VERTEX_PULL_SLOTS || k->ints[j].offset > UINT16_MAX)
+            continue;
+        if (slot == used) {
+            uint64_t start = st->vb[stream].addr, length = st->vb[stream].size;
+            if (!start || !length || length > UINT32_MAX - 3u || length > UINT64_MAX - start ||
+                !nvn_gpu_mapped(start, length))
+                continue;
+            void *buffer;
+            uint64_t guest = nvn_gpu_guest(start), offset, before, rest;
+            if (!nvn_guest_buffer_rest(guest, &buffer, &offset, &before, &rest) || !buffer)
+                continue;
+            bias[slot] = offset & 3u;
+            uint64_t span = (length + bias[slot] + 3) & ~3ull;
+            if (before < bias[slot] || rest < span - bias[slot])
+                continue;
+            if (g.sparse_mirrors && nvn_mirror_buffer(buffer) &&
+                !nvn_mirror_resident(buffer, guest - bias[slot], span))
+                continue;
+            VkBufferDeviceAddressInfo ai = { .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = buffer };
+            uint64_t base = VK(vkGetBufferDeviceAddress)(g.dev, &ai);
+            if (!base || (base & 3u) || offset > UINT64_MAX - base || length > UINT64_MAX - (base + offset))
+                continue;
+            uint64_t addr = base + offset - bias[slot];
+            fp->vertex_ranges[slot] = (nvn_vertex_range){ { (uint32_t)addr, (uint32_t)(addr >> 32) },
+                                                         k->ints[j].stride, (uint32_t)length + bias[slot] };
+            fp->divisors[slot] = k->ints[j].per_instance;
+            streams[used++] = stream;
+        }
+        uint32_t spec = nvn_vertex_pull_spec(k->ints[j].format, slot, k->ints[j].offset + bias[slot]);
+        if (!spec)
+            continue;
+        uint32_t n = k->nspec[0]++;
+        k->spec_map[0][n] = (VkSpecializationMapEntry){ VERTEX_PULL_SPEC + k->attr[a].location, 4 * n, 4 };
+        k->spec[0][n] = spec;
+        pulled |= 1u << j;
+        for (uint32_t i = 0; i < k->nbind; ++i)
+            if (k->bind[i].binding == b)
+                k->bind[i].stride = 0;
+    }
+    if (pulled)
+        nvn_spec_sort(&k->nspec[0], k->spec_map[0], k->spec[0]);
+    return pulled;
+}
+
+static uint32_t vertex_width(VkFormat f)
+{
+    if (f >= VK_FORMAT_R8_UNORM && f < VK_FORMAT_R8G8B8_UNORM)
+        return f < VK_FORMAT_R8G8_UNORM ? 1 : 2;
+    if (f >= VK_FORMAT_R8G8B8_UNORM && f <= VK_FORMAT_A2B10G10R10_SINT_PACK32)
+        return f < VK_FORMAT_R8G8B8A8_UNORM ? 3 : 4;
+    if (f >= VK_FORMAT_R16_UNORM && f <= VK_FORMAT_R16G16B16A16_SFLOAT)
+        return 2 * (1 + (f - VK_FORMAT_R16_UNORM) / 7);
+    if (f >= VK_FORMAT_R32_UINT && f <= VK_FORMAT_R32G32B32A32_SFLOAT)
+        return 4 * (1 + (f - VK_FORMAT_R32_UINT) / 3);
+    if (f == VK_FORMAT_B10G11R11_UFLOAT_PACK32 || f == VK_FORMAT_E5B9G9R9_UFLOAT_PACK32)
+        return 4;
+    if ((f >= VK_FORMAT_R4G4B4A4_UNORM_PACK16 && f <= VK_FORMAT_A1R5G5B5_UNORM_PACK16) ||
+        f == VK_FORMAT_A4B4G4R4_UNORM_PACK16 || f == (VkFormat)1000470000)
+        return 2;
+    return 0;
+}
+
+static int stage_integer(replay *r, uint32_t s, uint32_t offset, uint32_t stride, VkFormat format, uint64_t n,
+                         uint32_t divisor, uint64_t *off)
 {
     const nvn_gfx *st = r->st;
     if (!n) {
@@ -3593,14 +3794,19 @@ int nvn_draw_stage_integer(replay *r, uint32_t s, uint32_t offset, uint32_t stri
     }
     uint32_t comps, bytes;
     bool sign;
-    if (!integer_layout(format, &comps, &bytes, &sign))
-        return nvn_vk_stop(r, "invalid integer vertex attribute format %u", (unsigned)format);
+    bool integer = integer_layout(format, &comps, &bytes, &sign);
+    uint32_t width = integer ? comps * bytes : vertex_width(format);
+    if (!width || (!integer && divisor < 2))
+        return nvn_vk_stop(r, "invalid vertex attribute format %u", (unsigned)format);
     /* Prove the last element fits before multiplying, allocating or making a
      * pointer. A zero stride reads the same element for every instance. */
-    uint64_t first_end = (uint64_t)offset + comps * bytes, size = st->vb[s].size;
-    if (first_end > size || (stride && n - 1 > (size - first_end) / stride) || n > SIZE_MAX / 16)
+    uint64_t first_end = (uint64_t)offset + width, size = st->vb[s].size;
+    uint64_t last = n - 1;
+    if (divisor > 1 && last >= st->inst_base)
+        last = st->inst_base + (last - st->inst_base) / divisor;
+    if (first_end > size || (stride && last > (size - first_end) / stride) || n > SIZE_MAX / 16)
         return nvn_vk_stop(r, "integer vertex attribute exceeds stream %u", s);
-    uint64_t span = first_end + (n - 1) * stride;
+    uint64_t span = first_end + last * stride;
     if (!nvn_gpu_mapped(st->vb[s].addr, span))
         return nvn_vk_stop(r, "integer vertex attribute in stream %u is outside its pool", s);
     uint64_t guest = nvn_gpu_guest(st->vb[s].addr);
@@ -3609,10 +3815,26 @@ int nvn_draw_stage_integer(replay *r, uint32_t s, uint32_t offset, uint32_t stri
     const uint8_t *attr = nvn_rd("integer vertex attributes", r->mem, guest, span);
     if (!attr)
         return RL_PENDING;
+    if (!integer) {
+        uint8_t *dst = nvn_vk_reserve_upload(r, n * 16, 16, off);
+        if (!dst)
+            return nvn_vk_stop(r, "the upload arena is full");
+        for (uint64_t i = st->inst_base; i < n; ++i) {
+            uint64_t src = st->inst_base + (i - st->inst_base) / divisor;
+            memcpy(dst + i * 16, attr + offset + src * stride, width);
+        }
+        return RL_OK;
+    }
     uint32_t *w = malloc(n * 16);
     if (!w)
         return nvn_vk_stop(r, "out of memory expanding an integer vertex attribute");
-    nvn_expand_integer(attr + offset, stride, format, n, w);
+    nvn_expand_integer(attr + offset, stride, format, last + 1, w);
+    if (divisor > 1) {
+        for (uint64_t i = n; i-- > st->inst_base + 1ull;) {
+            uint64_t src = st->inst_base + (i - st->inst_base) / divisor;
+            memcpy(w + 4 * i, w + 4 * src, 16);
+        }
+    }
     bool ok = nvn_vk_upload_bytes(r, w, n * 16, 0, 16, off);
     free(w);
     if (!ok)
@@ -3620,8 +3842,14 @@ int nvn_draw_stage_integer(replay *r, uint32_t s, uint32_t offset, uint32_t stri
     return RL_OK;
 }
 
+int nvn_draw_stage_integer(replay *r, uint32_t s, uint32_t offset, uint32_t stride, VkFormat format, uint64_t n,
+                           uint64_t *off)
+{
+    return stage_integer(r, s, offset, stride, format, n, 0, off);
+}
+
 /** @brief Puts a draw's vertices, indices and constant banks into the batch being recorded (an nvn_vk_stage step). */
-static int stage_draw(replay *r, void *arg)
+static int stage_vertices(replay *r, void *arg)
 {
     if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_MIRROR);
@@ -3751,9 +3979,30 @@ static int stage_draw(replay *r, void *arg)
             dd->ivk = itype == 1 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32;
         }
     }
-    if (kp->nint) {
-        uint64_t nv = (uint64_t)first + count;
-        if (indexed) {
+    uint32_t cpu_ints = 0;
+    for (uint32_t j = 0; j < kp->nint; ++j)
+        if (!(dd->pulled_ints & (1u << j)))
+            cpu_ints |= 1u << j;
+    if (dd->pulled_ints) {
+        static const uint32_t dummy[4] = { 0 };
+        uint64_t off;
+        if (!nvn_vk_upload_bytes(r, (const uint8_t *)dummy, sizeof dummy, 0, 16, &off))
+            return nvn_vk_stop(r, "the upload arena is full");
+        for (uint32_t j = 0; j < kp->nint; ++j) {
+            if (dd->pulled_ints & (1u << j)) {
+                uint32_t s = kp->ints[j].stream;
+                dd->int_off[j] = off;
+                nvn_memrep_bind(st->vb[s].addr, st->vb[s].size, RL_GPUMEM_LOAD);
+            }
+        }
+    }
+    if (cpu_ints) {
+        bool per_vertex = false;
+        for (uint32_t j = 0; j < kp->nint; ++j)
+            if ((cpu_ints & (1u << j)) && !kp->ints[j].per_instance)
+                per_vertex = true;
+        uint64_t nv = per_vertex ? (uint64_t)first + count : 0;
+        if (indexed && per_vertex) {
             if (!nvn_vk_reading_guest(index_guest, index_bytes))
                 return nvn_vk_stop(r, "the host device failed a submit");
             const uint8_t *ip = nvn_rd("indices scanned", r->mem, index_guest, index_bytes);
@@ -3773,20 +4022,52 @@ static int stage_draw(replay *r, void *arg)
         if (nv > (16u << 20))
             return nvn_vk_stop(r, "a draw reads %llu vertices of an integer attribute", (unsigned long long)nv);
         for (uint32_t j = 0; j < kp->nint; j++) {
+            if (!(cpu_ints & (1u << j)))
+                continue;
             uint32_t s = kp->ints[j].stream;
             if (!st->vb[s].addr)
                 return nvn_vk_stop(r, "vertex stream %u has no buffer bound", s);
             uint64_t n = kp->ints[j].per_instance ? (uint64_t)st->inst_base + st->inst_count : nv;
-            int rc = nvn_draw_stage_integer(r, s, kp->ints[j].offset, kp->ints[j].stride, kp->ints[j].format, n,
-                                            &dd->int_off[j]);
+            int rc = stage_integer(r, s, kp->ints[j].offset, kp->ints[j].stride, kp->ints[j].format, n,
+                                   kp->ints[j].per_instance, &dd->int_off[j]);
             if (rc != RL_OK)
                 return rc;
         }
     }
     if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_STREAMS);
+    return RL_OK;
+}
+
+static int stage_draw(replay *r, void *arg)
+{
+    int rc = stage_vertices(r, arg);
+    if (rc != RL_OK)
+        return rc;
+    draw_data *dd = arg;
     return write_constants(r, dd->mods, 0, d.set_layout, dd->sets);
 }
+
+#ifdef NVN_INDEX_TEST
+int nvn_test_vertex_stage(replay *r, pipe_key *k, uint32_t push[32], uint64_t indices, uint32_t mask)
+{
+    fixed_push fp = { 0 };
+    module vs = { .inputs = 1, .vertex_pulls = mask };
+    int rc = vertex_state(r, &vs, k, &fp);
+    if (rc != RL_OK)
+        return rc;
+    nvn_vertex_divisors(k, r->st->inst_base, false);
+    draw_data dd = { .k = k, .indexed = true, .iaddr = indices, .itype = 2, .count = 2,
+                     .pulled_ints = vertex_pull_state(r->st, &vs, k, &fp) };
+    memcpy(push, &fp, sizeof fp);
+    rc = nvn_vk_stage(r, stage_vertices, &dd, "a vertex staging test");
+    if (rc == RL_OK && k->nint && !integer_format(k->ints[0].format)) {
+        for (uint32_t i = 0; i < r->st->inst_count && i < 8; ++i)
+            push[i] = rl_ld32(g.arena.map, dd.int_off[0] + 16ull * (r->st->inst_base + i));
+    }
+    return rc;
+}
+#endif
 
 /**
  * @brief Whether draws run now: nvnCommandBufferSetRenderEnable(false) skips them, and a conditional render enable
@@ -4002,6 +4283,8 @@ static int render_enabled(replay *r, bool *run, bool gpu)
         VkBuffer pb = NULL;
         uint64_t po = 0;
         bool dec = ok && nvn_counters_cond_gpu(at, other, st->render_mode == NVN_RENDER_IF_EQUAL, &pb, &po);
+        if (!dec && nvn_vk_lost_text())
+            return nvn_vk_stop(r, "checking a conditional render");
         if (!ok)
             cgs.other_unknown++;
         else if (!dec)
@@ -4392,9 +4675,12 @@ static void note_last(const char *kind, module *const *mods, uint32_t n);
 static const char *last_text(void);
 static bool trace_buffer(void);
 static void trace_report(const replay *r, const char *key, uint32_t stage, uint32_t words);
+static int shader_report(replay *r, const module *m, uint32_t stage);
 /** @brief Bytes of the GPU trace buffer: room for a program of 16383 instructions. */
 /** @brief Words of each stage's region of the GPU trace buffer (the translator's TRACE_STAGE_WORDS). */
 #define TRACE_STAGE_WORDS (16u + 16u * 16384u)
+/** @brief A stage header without trace slots is a mandatory shader fault channel. */
+#define FAULT_WORDS(stage) ((stage) * TRACE_STAGE_WORDS + 16u)
 /** @brief Word of the GPU trace buffer where the handle condition's texture id bitmap starts (the translator's TRACE_IDS_AT). */
 #define TRACE_IDS_AT (NVN_STAGES * TRACE_STAGE_WORDS)
 /** @brief Words of the texture id bitmap: a bit for each of the 2^20 texture ids (the translator's TRACE_IDS_WORDS). */
@@ -4405,15 +4691,9 @@ static void trace_report(const replay *r, const char *key, uint32_t stage, uint3
  */
 #define TRACE_BUF_BYTES (4u * (TRACE_IDS_AT + TRACE_IDS_WORDS))
 
-/**
- * @brief RELIFT_NVN_STATE_MEMO=1: the pipeline key fixed_state, a2c_spec and vertex_state make, and the vertex scale
- * masks, kept by everything they read: the key as the programs left it, the vertex and fragment modules, and the draw
- * state those three read (render targets, the state objects' bytes, vertex attribute and stream state, the fixed
- * function scalars and the shading rate state, compared whole). The device's capabilities and origin and depth modes
- * are fixed for a run. A draw whose inputs equal a kept entry takes its key without the getter calls.
- */
 typedef struct state_memo {
-    bool valid;
+    bool valid, xfb_on;
+    draw_modes modes;
     const module *vs, *fs;
     uint32_t ncolor;
     rt color[MAX_RT], depth;
@@ -4433,7 +4713,7 @@ static bool state_memo_on(void)
 #define STATE_MEMO_WAYS 8u
 
 /** @brief The memo entry for these inputs (valid when they matched one), or a slot to fill; NULL when the memo is off. */
-static state_memo *state_memo_find(const nvn_gfx *st, const pipe_key *k, module *const *mods)
+static state_memo *state_memo_find(const nvn_gfx *st, const pipe_key *k, module *const *mods, draw_modes modes)
 {
     if (!state_memo_on() || st->shading.image)
         return NULL;
@@ -4443,7 +4723,9 @@ static state_memo *state_memo_find(const nvn_gfx *st, const pipe_key *k, module 
         return NULL;
     for (uint32_t i = 0; i < STATE_MEMO_WAYS; i++) {
         state_memo *m = &ways[i];
-        if (m->valid && m->vs == mods[0] && m->fs == mods[1] && m->ncolor == st->ncolor &&
+        if (m->valid && m->xfb_on == st->xfb.on && m->modes.origin == modes.origin &&
+            m->modes.negative_one_to_one == modes.negative_one_to_one &&
+            m->vs == mods[0] && m->fs == mods[1] && m->ncolor == st->ncolor &&
             !memcmp(m->color, st->color, sizeof m->color) && !memcmp(&m->depth, &st->depth, sizeof m->depth) &&
             !memcmp(m->mid, &st->nattribs, sizeof m->mid) && !memcmp(m->tail, &st->depth_clamp, sizeof m->tail) &&
             !memcmp(&m->before, k, sizeof *k))
@@ -4451,6 +4733,8 @@ static state_memo *state_memo_find(const nvn_gfx *st, const pipe_key *k, module 
     }
     state_memo *m = &ways[next++ % STATE_MEMO_WAYS];
     m->valid = false;
+    m->xfb_on = st->xfb.on;
+    m->modes = modes;
     m->vs = mods[0];
     m->fs = mods[1];
     m->ncolor = st->ncolor;
@@ -4662,7 +4946,8 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
     nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pv);
     nvn_pipe_set_dynamic(g.cb, &kv);
     nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, 0, 3, dd.sets);
-    bind_pools(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, d.set_layout[4]);
+    if (!bind_pools(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, d.set_layout[4]))
+        return nvn_vk_stop(r, "cannot make the required pool descriptor set");
     nvn_cmd_push(d.layout, FIXED_STAGES, sizeof vfp, &vfp);
     dynamic_state(r, area, &kv);
     for (uint32_t i = 0; i < dd.nb; i++)
@@ -4680,7 +4965,8 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
     nvn_vk_end_rendering();
     nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, pg);
     nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_COMPUTE, d.layout, 0, 3, dd.sets);
-    bind_pools(VK_PIPELINE_BIND_POINT_COMPUTE, d.layout, d.set_layout[4]);
+    if (!bind_pools(VK_PIPELINE_BIND_POINT_COMPUTE, d.layout, d.set_layout[4]))
+        return nvn_vk_stop(r, "cannot make the required pool descriptor set");
     nvn_cmd_push(d.layout, FIXED_STAGES, sizeof gfp, &gfp);
     VK(vkCmdDispatch)(g.cb, (uint32_t)((threads + 63) / 64), 1, 1);
     nvn_vk_barrier(g.cb);
@@ -4692,7 +4978,8 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
     if (kp.shading_rate)
         nvn_shading_rate_bind(st);
     nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, 0, 3, dd.sets);
-    bind_pools(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, d.set_layout[4]);
+    if (!bind_pools(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, d.set_layout[4]))
+        return nvn_vk_stop(r, "cannot make the required pool descriptor set");
     nvn_cmd_push(d.layout, FIXED_STAGES, sizeof pfp, &pfp);
     dynamic_state(r, area, &kp);
     VK(vkCmdDraw)(g.cb, (uint32_t)(slots * out_corners), 1, 0, 0);
@@ -4704,9 +4991,37 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
     return RL_OK;
 }
 
+static bool begin_draw_targets(replay *r, VkRect2D *area, bool layered, const nvn_pipe_key *k, nvn_depth_mask *mask,
+                               const nvn_module *fs)
+{
+    nvn_gfx *st = r->st;
+    rt original = st->depth;
+    if (mask)
+        st->depth = (rt){ .v = &mask->image, .view = mask->image.view, .layers = 1, .format = k->depth };
+    uint32_t writes = (1u << st->ncolor) - 1;
+    if (!mask && (k->depth_write || k->stencil_test))
+        writes |= 1u << MAX_RT;
+    nvn_vk_pass_next_writes(writes);
+    bool enabled = !mask && k->depth_test && !k->stencil_test && !k->alpha_to_coverage && !k->samples &&
+                   !st->counting && !st->xfb.on && !nvn_subpixel_active(k);
+    bool opened = nvn_vk_begin_geometry(r, area, layered, enabled ? fs : NULL);
+    if (mask)
+        st->depth = original;
+    return opened;
+}
+
+typedef struct vertex_indirect {
+    VkBuffer buf, cnt, index;
+    VkDeviceSize off, count_off, index_off;
+    uint32_t max, stride;
+} vertex_indirect;
+
+enum { DRAW_INDIRECT_CPU = -27 };
+
 /** @brief A draw: mode, then indexed (index type, index address, base vertex) or not (first vertex), and count. */
-static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t iaddr, int32_t base, uint32_t first,
-                uint32_t count, uint64_t args, uint32_t first_index)
+static int draw_record_one(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t iaddr, int32_t base,
+                           uint32_t first, uint32_t count, uint64_t args, uint32_t first_index, nvn_depth_mask *mask,
+                           const vertex_indirect *ind)
 {
     nvn_gfx *st = r->st;
     AMARK("draw: before draw()");
@@ -4716,7 +5031,7 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
     if (cond != RL_OK || !run)
         return cond;
     /* Compute geometry and memory capture both advance firstInstance per draw. */
-    if (st->inst_count && st->inst_count - 1 > UINT32_MAX - st->inst_base)
+    if (!ind && st->inst_count && st->inst_count - 1 > UINT32_MAX - st->inst_base)
         return nvn_vk_stop(r, "%u instances from firstInstance %u exceed the 32-bit instance range",
                            st->inst_count, st->inst_base);
     if (indexed) {
@@ -4746,7 +5061,7 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
     /* The owner checked the feature snapshot before posting. Do not re-enter live
      * hooks here: a setting can change while this segment is still disposable. */
     bool worker = nvn_vk_range_worker();
-    if (!worker) {
+    if (!worker && !ind) {
         if (st->ncolor >= 4)
             nvn_stat_add(&nvn_trace_wide_draws, 1);
         nvn_scene_draw(r);
@@ -4769,7 +5084,9 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
         if (prc != RL_OK)
             return prc;
     }
-    int rc;
+    int rc = shader_residency(r, mods, 5);
+    if (rc != RL_OK)
+        return rc;
     if (mods[1] && mods[1]->alpha_test) {
         uint64_t func = NVN_ALPHA_ALWAYS;
         if (st->have_color_state &&
@@ -4787,14 +5104,32 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
     }
     if (!mods[0])
         return nvn_vk_stop(r, "draw without a vertex program");
-    if (mods[3] || mods[4])
-        return nvn_vk_stop(r, "draw with tessellation programs (control %s, evaluation %s, geometry %s, mode %u)",
-                           mods[3] ? mods[3]->key : "none", mods[4] ? mods[4]->key : "none",
-                           mods[2] ? mods[2]->key : "none", mode);
+    if (mode == NVN_DRAW_PATCHES) {
+        if (!g.tessellation_shader)
+            return nvn_vk_stop(r, "patch draw on a host without tessellation shaders");
+        if (!mods[3] || !mods[4])
+            return nvn_vk_stop(r, "patch draw without a tessellation %s program", mods[3] ? "evaluation" : "control");
+        if (k.patch_points < 1 || k.patch_points > 32)
+            return nvn_vk_stop(r, "patch draw with %u input vertices (expected 1 to 32)", k.patch_points);
+        if (st->tess[0].present || st->tess[1].present) {
+            uint32_t layout = nvn_tess_parameters(st->tess[0], st->tess[1]);
+            if (layout == UINT32_MAX)
+                return nvn_vk_stop(r, "invalid GLSLC tessellation layout for %s", mods[4]->key);
+            k.mods[4] = nvn_module_tess_for(mods[4], layout);
+            if (!k.mods[4])
+                return nvn_vk_stop(r, "cannot create tessellation layout 0x%x for %s", layout, mods[4]->key);
+        }
+    } else if (mods[3] || mods[4]) {
+        return nvn_vk_stop(r, "tessellation programs bound for non-patch primitive mode %u", mode);
+    }
     if (mods[2] && (rc = geometry_draw(r, mods[2], mode)) != RL_OK)
         return rc;
     const module *last = nvn_module_last_stage(mods);
     bool gsc = mods[2] && mods[2]->gs_row_words;
+    if (ind && (xp || gsc || (mods[0]->driver & 1u) || mods[0]->vertex_pulls ||
+                (last && last->xfb_record) ||
+                (indexed && k.primitive_restart && (st->restart_index & nvn_index_mask(itype)) != nvn_index_mask(itype))))
+        return DRAW_INDIRECT_CPU;
     if (!graphics_reports(r, mods, !gsc))
         return nvn_vk_stop(r, "cannot order graphics stores after counter reports");
     /* Before the draw's stage allocates descriptors: a native capture writes
@@ -4822,12 +5157,13 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
     if (bytecount && NVN_OWNER("draw from a transform feedback byte count"))
         return RL_PENDING;
     st->xfb.bc.on = false;
-    uint32_t demote = bytecount ? nvn_xfb_demote_why(indexed, gsc, nvn_trace_active, last && last->xfb_record,
-                                                     nvn_objmotion_on())
+    uint32_t demote = bytecount ? nvn_xfb_demote_why(indexed, gsc, nvn_trace_active,
+                                                     st->xfb.on || (last && last->xfb_record),
+                                                     nvn_objmotion_on() || (st->ncolor == 1 && nvn_motion_ui_active(st->color[0].v)))
                                 : NVN_XFB_AUTO_DEVICE;
     if (bytecount && demote != NVN_XFB_AUTO_DEVICE) {
         nvn_xfb_auto_demoted(demote);
-        if ((rc = nvn_xfb_read_count(r, st->xfb.bc.w0, st->xfb.bc.w1, &count)) != RL_OK)
+        if ((rc = nvn_xfb_read_count(r, st->xfb.bc.control, &count)) != RL_OK)
             return rc;
         bytecount = false;
     }
@@ -4841,7 +5177,8 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
     };
     if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_LINK);
-    state_memo *sm = state_memo_find(st, &k, mods);
+    draw_modes modes = draw_modes_current();
+    state_memo *sm = state_memo_find(st, &k, mods, modes);
     if (sm && sm->valid) {
         k = sm->after;
         fp.scaled_unsigned = sm->scaled_unsigned;
@@ -4851,7 +5188,7 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
     } else {
         pipe_key k0 = k;
         fixed_push fp0 = fp;
-        rc = nvn_draw_fixed_state(r, &k);
+        rc = draw_fixed_state(r, &k, modes);
         if (ph.on > 0 || NVN_ATTR_ON())
             ph_mark(PH_FIXED);
         if (rc == RL_OK)
@@ -4863,7 +5200,7 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
         if (shadow_mode() == 2) {
             /* check: the same key from the getters alone, byte for byte; the draw takes the getters' */
             shadow_bypass = true;
-            rc = nvn_draw_fixed_state(r, &k0);
+            rc = draw_fixed_state(r, &k0, modes);
             if (rc == RL_OK)
                 rc = a2c_spec(r, mods[1], &k0);
             if (rc == RL_OK)
@@ -4886,9 +5223,25 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
             sm->valid = true;
         }
     }
+    if (ind && (k.nint || nvn_subpixel_active(&k)))
+        return DRAW_INDIRECT_CPU;
+    if (ind && !g.divisor_first_instance) {
+        for (uint32_t i = 0; i < k.nbind; i++)
+            if (k.bind[i].divisor > 1)
+                return DRAW_INDIRECT_CPU;
+    }
+    if (bytecount && (demote = nvn_xfb_input_why(mode, &k)) != NVN_XFB_AUTO_DEVICE) {
+        nvn_xfb_auto_demoted(demote);
+        if ((rc = nvn_xfb_read_count(r, st->xfb.bc.control, &count)) != RL_OK)
+            return rc;
+        bytecount = false;
+    }
     /* Geometry consumes ordered corners. Feedback sees the same order even under last-vertex provoking
      * (tools/prim_gl); rotating these lists for flat shading would permute the captured words. */
+    nvn_vertex_divisors(&k, st->inst_base, st->inst_count > 1 && (gsc || (st->xfb.on && last && last->xfb_record)));
     bool ordered = xp && (mods[2] || (st->xfb.on && last && last->xfb_mask));
+    if (mask && (gsc || last->writes_layer || st->depth.layers > 1))
+        return nvn_vk_stop(r, "depth bounds snapshot for a layered or compute geometry draw");
     if (xp) {
         nvn_prim_draw pd = { .fill = mods[2] || k.rasterizer_discard || k.polygon == VK_POLYGON_MODE_FILL,
                              .flat_inputs = !mods[2] && !k.rasterizer_discard && mods[1] && mods[1]->flat_inputs,
@@ -4907,12 +5260,17 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
             k.primitive_restart = 0;
     }
     if (!worker) {
-        nvn_motion_draw(r, k.depth_test, k.depth_func, k.blend[0].blendEnable, count);
+        rc = nvn_motion_draw(r, k.depth_test, k.depth_func, k.blend[0].blendEnable, &bytecount, &count);
+        if (rc != RL_OK)
+            return rc;
         if (k.depth_test)
             nvn_motion_draw_shape(r, mods[0] ? mods[0]->key : NULL, indexed ? iaddr : 0, count,
                                   indexed ? base : (int32_t)first);
     }
     if (gsc) {
+        if (!worker)
+            for (uint32_t i = 0; i < st->ncolor; i++)
+                nvn_motion_ui_written(st->color[i].v);
         /* Keep c0's guest base instance and the full staged attribute span. Only the stash draw advances
          * firstInstance. Each instance completes all its primitives before the next one starts. */
         for (uint32_t i = 0; i < st->inst_count; i++) {
@@ -4922,6 +5280,7 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
         }
         return RL_OK;
     }
+    uint32_t pulled_ints = vertex_pull_state(st, mods[0], &k, &fp);
     if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_VERTEX_KEY);
     k.capture_stats = g.pipe_exec && nvn_pipe_stats_wants(mods[1] ? mods[1]->key : NULL);
@@ -4929,7 +5288,7 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
      * draw whose batch is not recorded with the recorder looks it up at the bind, below. */
     if (nvn_rec_pipe_failed())
         return nvn_vk_stop(r, "the host driver cannot make a pipeline for a draw (the command recorder made it)");
-    bool split_pipe = !k.capture_stats && ph.on <= 1 && nvn_rec_split_pipe_on();
+    bool split_pipe = !k.capture_stats && !nvn_subpixel_active(&k) && ph.on <= 1 && nvn_rec_split_pipe_on();
     VkPipeline p = split_pipe ? NULL : nvn_pipe_graphics(&k);
     if (k.capture_stats)
         nvn_pipe_stats_log(p, mods[0] ? mods[0]->key : NULL, mods[1] ? mods[1]->key : NULL);
@@ -4949,7 +5308,8 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
     uint32_t trace_words = 0;
     for (uint32_t s = 0; s < 5; s++)
         if (mods[s] && mods[s]->trace_words) {
-            if (!d.trace_on || mods[s]->trace_words * 4u > TRACE_BUF_BYTES)
+            if ((!d.trace_on && mods[s]->trace_words != FAULT_WORDS(s)) ||
+                mods[s]->trace_words > TRACE_BUF_BYTES / 4u)
                 return nvn_vk_stop(r, "program %s is a trace-mode translation: run with RELIFT_NVN_GPU_TRACE=1 "
                                    "(programs of up to 16383 instructions)", mods[s]->key);
             traced = true;
@@ -4962,8 +5322,11 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
         return nvn_vk_stop(r, "cannot make or clear the GPU trace buffer");
     if (traced)
         memset(d.tbuf.map, 0, 4u * trace_words);
-    draw_data dd = { .k = &k, .mods = mods, .indexed = indexed, .itype = itype, .first = first, .count = count,
-                     .base = base, .iaddr = iaddr, .xmode = xp ? mode : 0, .xrestart = indexed && st->primitive_restart, .xmarker = st->restart_index,
+    if (mask && !nvn_depth_snapshot(r, mask, k.depth))
+        return nvn_vk_stop(r, "cannot snapshot stored depth for the depth bounds test");
+    draw_data dd = { .k = &k, .mods = mods, .indexed = indexed && !ind, .itype = itype, .first = first, .count = count,
+                     .pulled_ints = pulled_ints, .base = base, .iaddr = iaddr, .xmode = xp ? mode : 0,
+                     .xrestart = indexed && st->primitive_restart, .xmarker = st->restart_index,
                      .xguest_last = !ordered && st->provoking_last, .xhost_last = !ordered && k.provoking_last };
     if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_PIPELINE);
@@ -4977,7 +5340,8 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
         return rc;
     if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_STAGE);
-    mark_stage_writes(r, st, mods, 0, 4, true);
+    if (!bytecount)
+        mark_stage_writes(r, st, mods, 0, 4, true);
     AMARK("draw: mark stage writes");
     if (nvn_pool_use_on()) {
         for (uint32_t s = 0; s < NVN_VERTEX_BUFFERS; s++)
@@ -5017,15 +5381,30 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
                            "counters %d, transform feedback %d; vs %s fs %s): it needs the console's default viewport",
                            fx, st->counting, st->xfb.on, mods[0] ? mods[0]->key : "-", mods[1] ? mods[1]->key : "-");
     }
-    {
-        /* every color target may be written; depth and stencil only by a depth write or a stencil test */
-        uint32_t writes = (1u << st->ncolor) - 1;
-        if (k.depth_write || k.stencil_test)
-            writes |= 1u << MAX_RT;
-        nvn_vk_pass_next_writes(writes);
+    if (ind) {
+        if (!nvn_vk_begin(r))
+            return nvn_vk_stop(r, "cannot begin an indirect draw");
+        nvn_vk_end_rendering();
+        nvn_vk_barrier(g.cb);
     }
-    if (!nvn_vk_begin_rendering_layered(r, &area, last->writes_layer))
+    if (!begin_draw_targets(r, &area, last->writes_layer, &k, mask, mods[1]))
         return stop_no_targets(r);
+    if (bytecount) {
+        if (!nvn_vk_xfb_count(st, st->xfb.bc.control, &st->xfb.bc.buf, &st->xfb.bc.off, &st->xfb.bc.stride)) {
+            nvn_xfb_auto_demoted(NVN_XFB_AUTO_NO_STRIDE);
+            nvn_vk_end_rendering();
+            if ((rc = nvn_xfb_read_count(r, st->xfb.bc.control, &count)) != RL_OK)
+                return rc;
+            bytecount = false;
+            dd.count = count;
+            if ((rc = nvn_vk_stage(r, stage_draw, &dd, "a feedback draw")) != RL_OK ||
+                (rc = nvn_counters_prepare(r)) != RL_OK)
+                return rc;
+            if (!begin_draw_targets(r, &area, last->writes_layer, &k, mask, mods[1]))
+                return stop_no_targets(r);
+        }
+        mark_stage_writes(r, st, mods, 0, 4, true);
+    }
     uint32_t gs_instances = mods[2] ? (mods[2]->gs_invocations ? mods[2]->gs_invocations : 1) : 0;
     uint32_t counted = nvn_counters_begin_draw(st, gs_instances, mods[3] != NULL || mods[4] != NULL, xd.n != 0);
     if (xp)
@@ -5051,13 +5430,38 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
         nvn_shading_rate_bind(st);
     AMARK("record: pipe dynamic state");
     nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, 0, 3, dd.sets);
-    bind_pools(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, d.set_layout[4]);
+    if (!bind_pools(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, d.set_layout[4]))
+        return nvn_vk_stop(r, "cannot make the required pool descriptor set");
     if (traced)
         nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, NVN_TRACE_SET, 1, &d.tset);
     AMARK("record: bind sets+pools");
-    nvn_cmd_push(d.layout, FIXED_STAGES, sizeof fp, &fp);
+    if (nvn_subpixel_active(&k)) {
+        VkViewport vp[16];
+        VkRect2D clips[16];
+        VkRect2D guest = area;
+        if (nvn_motion_native_area(&guest))
+            return nvn_vk_stop(r, "conservative spans require an unscaled render target");
+        nvn_draw_viewports(st, area, modes.origin, vp, clips);
+        if (vp[0].x != 0 || vp[0].width != area.extent.width || fabsf(vp[0].height) != area.extent.height ||
+            vp[0].y != (vp[0].height < 0 ? area.extent.height : 0) || area.extent.width > 16384 || area.extent.height > 2048)
+            return nvn_vk_stop(r, "conservative spans require a full viewport up to 16384 x 2048");
+        if (nvn_subpixel_affine(&k) && area.extent.height > 1024)
+            return nvn_vk_stop(r, "conservative interpolated spans require a viewport height up to 1024");
+        memcpy(fp.raster_viewport, vp, sizeof fp.raster_viewport);
+    }
+    nvn_draw_push_fixed(&fp, sizeof fp);
     AMARK("record: push");
-    dynamic_state(r, area, &k);
+    if (mask) {
+        uint32_t compare[2], ref[2];
+        memcpy(compare, st->stencil_value_mask, sizeof compare);
+        memcpy(ref, st->stencil_ref, sizeof ref);
+        st->stencil_value_mask[0] = st->stencil_value_mask[1] = 1;
+        st->stencil_ref[0] = st->stencil_ref[1] = 1;
+        apply_dynamic_state(r, area, &k, false, modes.origin);
+        memcpy(st->stencil_value_mask, compare, sizeof compare);
+        memcpy(st->stencil_ref, ref, sizeof ref);
+    } else
+        apply_dynamic_state(r, area, &k, false, modes.origin);
     AMARK("record: dynamic_state");
     for (uint32_t i = 0; i < dd.nb; i++)
         nvn_cmd_bind_vertex(dd.binding[i], dd.vbuf[i], dd.offs[i]);
@@ -5073,7 +5477,9 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
         nvn_label_draw(r, g.cb, "draw", keys);
     }
     nvn_xfb_draw_begin(g.cb, &xd);
-    if (indexed || xp)
+    if (ind && indexed)
+        nvn_cmd_bind_index(ind->index, ind->index_off, itype == 1 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
+    else if (indexed || xp)
         nvn_cmd_bind_index(dd.ibuf, dd.ioff, dd.ivk);
     AMARK("record: label+xfb+index");
     uint32_t stream = dd.nb ? dd.binding[0] : 0;
@@ -5094,7 +5500,15 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
     nvn_cond_begin(st);
     /* Primitive IDs restart for every instance. Give each instance its own region in capture scratch. */
     bool each = xd.mem && st->inst_count > 1;
-    for (uint32_t inst = 0; inst < (each ? st->inst_count : 1); inst++) {
+    if (ind && indexed && ind->cnt)
+        VK(vkCmdDrawIndexedIndirectCount)(g.cb, ind->buf, ind->off, ind->cnt, ind->count_off, ind->max, ind->stride);
+    else if (ind && ind->cnt)
+        VK(vkCmdDrawIndirectCount)(g.cb, ind->buf, ind->off, ind->cnt, ind->count_off, ind->max, ind->stride);
+    else if (ind && indexed)
+        VK(vkCmdDrawIndexedIndirect)(g.cb, ind->buf, ind->off, ind->max, ind->stride);
+    else if (ind)
+        VK(vkCmdDrawIndirect)(g.cb, ind->buf, ind->off, ind->max, ind->stride);
+    for (uint32_t inst = 0; !ind && inst < (each ? st->inst_count : 1); inst++) {
         uint32_t n = each ? 1 : st->inst_count, at = st->inst_base + inst;
         if (each) {
             fp.xfb_scratch = xd.scratch + (uint64_t)inst * xd.slots * xd.mem->xfb_record;
@@ -5111,18 +5525,28 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
     }
     nvn_crumb_after(crumb);
     nvn_cond_end(st);
-    note_conservative_draw(&k, st);
+
     AMARK("record: cond+draw");
     nvn_vk_pass_drew(mods[0] ? mods[0]->key : NULL, mods[1] ? mods[1]->key : NULL, xp ? dd.xcount : count);
     AMARK("record: pass drew");
+    bool ui_target = !worker && st->ncolor == 1 && nvn_motion_ui_active(st->color[0].v);
+    bool ui_reads_target = ui_target && nvn_texset_draw_reads(st->color[0].v, false);
+    if (!worker) {
+        bool copy = !k.depth_test && !k.stencil_test && !k.blend[0].blendEnable && !k.rasterizer_discard &&
+                    !bytecount && !st->cond_buf && mods[1] && st->inst_count == 1 && (count == 3 || count == 6) &&
+                    st->ncolor == 1;
+        for (uint32_t i = 0; i < st->ncolor; i++)
+            nvn_motion_ui_copy(st->color[i].v, copy);
+    }
     nvn_texset_uses_recorded();
     AMARK("record: texset uses");
     nvn_xfb_draw_end(g.cb, &xd);
     nvn_counters_end(counted);
     /* The original draw has finished. Replay only side-effect-free UI geometry, with the same
      * descriptors, push constants, vertex/index bindings, dynamic state and conditional rendering. */
-    if (!worker && !k.depth_test && !k.stencil_test && st->ncolor == 1 && nvn_motion_ui_active(st->color[0].v) &&
-        !traced && !st->xfb.on && !last->writes_layer && mods[1]) {
+    bool ui_kept = false;
+    if (ui_target && !ui_reads_target && !k.depth_test && !k.stencil_test && !k.rasterizer_discard &&
+        !traced && !bytecount && !st->xfb.on && !last->writes_layer && mods[1]) {
         bool writes = false;
         for (uint32_t i = 0; i < NVN_STAGES; i++)
             writes |= mods[i] && nvn_draw_module_writes(mods[i]);
@@ -5145,9 +5569,13 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
                 nvn_cond_end(st);
                 VK(vkCmdEndRendering)(g.cb);
                 nvn_vk_barrier(g.cb);
+                ui_kept = true;
             }
         }
     }
+    if (!worker && !ui_kept && !k.rasterizer_discard)
+        for (uint32_t i = 0; i < st->ncolor; i++)
+            nvn_motion_ui_missed(st->color[i].v);
     if (!worker && k.depth_test && st->ncolor && st->color[0].v && !traced && nvn_objmotion_on()) {
         /* per-object motion: the same draw again with the vertex program's position capture variant, rasterizer
          * discard and no other stage; it writes only relift's scratch (nvn_objmotion.c), so nothing is marked */
@@ -5198,15 +5626,15 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
             else
                 VK(vkCmdDraw)(g.cb, count, 1, first, st->inst_base);
             /* RELIFT_GPU_PROFILE_DRAWS: the capture's own time, apart from the game's draws */
-            nvn_gpuprof_draw("objcap", NULL, 0, 0, count);
+            nvn_gpuprof_draw("objcap", NULL, 0, 0, count, false);
         }
     }
     if (traced) {
         if (!nvn_vk_flush(r))
             return nvn_vk_stop(r, "the host device failed the traced draw (%s)", last_text());
         for (uint32_t s = 0; s < 5; s++)
-            if (mods[s] && mods[s]->trace_words)
-                trace_report(r, mods[s]->key, s, mods[s]->trace_words);
+            if (mods[s] && mods[s]->trace_words && (rc = shader_report(r, mods[s], s)) != RL_OK)
+                return rc;
     }
     if (xd.mem && (rc = nvn_xfb_draw_finish(r, &xd)) != RL_OK)
         return rc;
@@ -5225,6 +5653,31 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
             ph.draws++;
     }
     return RL_OK;
+}
+
+static int draw_record_inner(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t iaddr, int32_t base,
+                       uint32_t first, uint32_t count, uint64_t args, uint32_t first_index)
+{
+    const nvn_gfx *st = r->st;
+    if (!st->depth_bounds || g.depth_bounds || st->rasterizer_discard || !st->depth.v ||
+        !(nvn_vk_guest_aspect(st->depth.v) & VK_IMAGE_ASPECT_DEPTH_BIT))
+        return draw_record_one(r, mode, indexed, itype, iaddr, base, first, count, args, first_index, NULL, NULL);
+    if (NVN_OWNER("stored depth bounds scratch"))
+        return RL_PENDING;
+    nvn_depth_mask mask = { 0 };
+    int rc = draw_record_one(r, mode, indexed, itype, iaddr, base, first, count, args, first_index, &mask, NULL);
+    if (mask.image.image && !nvn_depth_release(r, &mask))
+        return nvn_vk_stop(r, "cannot finish the depth bounds snapshot draw");
+    return rc;
+}
+
+static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t iaddr, int32_t base,
+                       uint32_t first, uint32_t count, uint64_t args, uint32_t first_index)
+{
+    r->depth_storage_graphics = true;
+    int rc = draw_record_inner(r, mode, indexed, itype, iaddr, base, first, count, args, first_index);
+    r->depth_storage_graphics = false;
+    return nvn_untile_depth_commit(r, rc);
 }
 
 const nvn_module *nvn_draw_module(replay *r, uint32_t s) { return module_of(r, r->st->code[s], (int)s); }
@@ -5512,8 +5965,8 @@ static int mesh_alpha(replay *r, pipe_key *k, module *frag)
  * an indirect draw converted on the device (mesh_ind_convert) and drawn by vkCmdDrawMeshTasksIndirect(Count)EXT,
  * each draw's first task read from the converted array by DrawIndex, c[0]'s first task 0.
  */
-static int draw_mesh_native(replay *r, module *const *mods, pipe_key *k, uint32_t first, uint32_t count,
-                            const mesh_ind *ind)
+static int draw_mesh_native(replay *r, module *const *mods, pipe_key *k, uint32_t first, VkExtent3D grid,
+                            const mesh_ind *ind, uint32_t groups)
 {
     if (NVN_OWNER("native mesh commands have no recorder encoding"))
         return RL_PENDING;
@@ -5535,6 +5988,7 @@ static int draw_mesh_native(replay *r, module *const *mods, pipe_key *k, uint32_
     if (traced)
         memset(d.tbuf.map, 0, 4u * TRACE_IDS_AT);
     mesh_data dd = { .mods = mods, .first = first, .layouts = d.set_layout, .ind = ind };
+    uint64_t written_pages = nvn_mirror_written_pages_address();
     if ((rc = nvn_vk_stage(r, stage_mesh, &dd, "a mesh draw")) != RL_OK)
         return rc;
     VkRect2D area;
@@ -5548,12 +6002,13 @@ static int draw_mesh_native(replay *r, module *const *mods, pipe_key *k, uint32_
     if (k->shading_rate)
         nvn_shading_rate_bind(st);
     nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, 0, 3, dd.sets);
-    bind_pools(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, d.set_layout[4]);
+    if (!bind_pools(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, d.set_layout[4]))
+        return nvn_vk_stop(r, "cannot make the required pool descriptor set");
     fixed_push fp = {
         .point_size = st->point_size,
         .alpha_ref = st->alpha_ref,
-        .written_pages = nvn_mirror_written_pages_address(),
-        .first_tasks = ind ? nvn_mesh_ind_first_tasks() : 0,
+        .written_pages = written_pages,
+        .first_tasks = ind && !ind->grid ? nvn_mesh_ind_first_tasks() : 0,
     };
     if (traced)
         nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, NVN_TRACE_SET, 1, &d.tset);
@@ -5561,13 +6016,16 @@ static int draw_mesh_native(replay *r, module *const *mods, pipe_key *k, uint32_
     dynamic_state(r, area, k);
     nvn_cond_begin(st);
     if (!ind)
-        g.draw_mesh_tasks(g.cb, count, 1, 1);
+        g.draw_mesh_tasks(g.cb, grid.width, grid.height, grid.depth);
     else
         nvn_mesh_ind_draw(g.cb, ind);
     nvn_cond_end(st);
     nvn_counters_end(counted);
-    /* The pass stays open as after an ordinary draw (nvn_vk_mesh_drew); a traced draw ends it for its flush. */
-    nvn_vk_mesh_drew(mods[NVN_STAGE_MESH] ? mods[NVN_STAGE_MESH]->key : NULL, mods[1] ? mods[1]->key : NULL, count);
+    if (!nvn_vk_range_worker())
+        for (uint32_t i = 0; i < st->ncolor; i++)
+            nvn_motion_ui_written(st->color[i].v);
+    nvn_vk_mesh_drew(mods[NVN_STAGE_MESH] ? mods[NVN_STAGE_MESH]->key : NULL, mods[1] ? mods[1]->key : NULL, groups);
+    nvn_texset_uses_recorded();
     if (traced) {
         nvn_vk_end_rendering();
         if (!nvn_vk_flush(r))
@@ -5693,6 +6151,7 @@ static int draw_mesh_compute(replay *r, module *const *mods, pipe_key *k, const 
                                   k->spec[NVN_STAGE_MESH])))
         return NVN_PENDING();
     mesh_data dd = { .mods = mods, .first = first, .layouts = d.mset_layout };
+    fixed_push cfp = { .written_pages = nvn_mirror_written_pages_address() };
     if ((rc = nvn_vk_stage(r, stage_mesh, &dd, "a mesh draw")) != RL_OK)
         return rc;
     if (*nvn_vk_mesh_status_count() >= MESH_STATUS_SLOTS && !nvn_vk_flush(r))
@@ -5706,8 +6165,8 @@ static int draw_mesh_compute(replay *r, module *const *mods, pipe_key *k, const 
     VK(vkCmdUpdateBuffer)(g.cb, d.mbuf, 0, sizeof hdr, hdr);
     nvn_vk_barrier(g.cb);
     nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_COMPUTE, d.mlayout, 0, 4, sets);
-    bind_pools(VK_PIPELINE_BIND_POINT_COMPUTE, d.mlayout, d.mset_layout[4]);
-    fixed_push cfp = { .written_pages = nvn_mirror_written_pages_address() };
+    if (!bind_pools(VK_PIPELINE_BIND_POINT_COMPUTE, d.mlayout, d.mset_layout[4]))
+        return nvn_vk_stop(r, "cannot make the required pool descriptor set");
     nvn_cmd_push(d.mlayout, VK_SHADER_STAGE_COMPUTE_BIT, sizeof cfp, &cfp);
     if (task) {
         uint32_t tx, ty;
@@ -5732,11 +6191,12 @@ static int draw_mesh_compute(replay *r, module *const *mods, pipe_key *k, const 
     if (kg.shading_rate)
         nvn_shading_rate_bind(st);
     nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_GRAPHICS, d.mlayout, 0, 4, sets);
-    bind_pools(VK_PIPELINE_BIND_POINT_GRAPHICS, d.mlayout, d.mset_layout[4]);
+    if (!bind_pools(VK_PIPELINE_BIND_POINT_GRAPHICS, d.mlayout, d.mset_layout[4]))
+        return nvn_vk_stop(r, "cannot make the required pool descriptor set");
     fixed_push fp = {
         .point_size = st->point_size,
         .alpha_ref = st->alpha_ref,
-        .written_pages = nvn_mirror_written_pages_address(),
+        .written_pages = cfp.written_pages,
     };
     nvn_cmd_push(d.mlayout, FIXED_STAGES, sizeof fp, &fp);
     dynamic_state(r, area, &kg);
@@ -5752,27 +6212,25 @@ static int draw_mesh_compute(replay *r, module *const *mods, pipe_key *k, const 
         VK(vkCmdDrawIndirect)(g.cb, d.mbuf, 4ull * MESH_H_DRAW, 1, 16);
     }
     nvn_crumb_after(crumb);
-    note_conservative_draw(&kg, st);
+    nvn_vk_mesh_drew(mesh->key, mods[1] ? mods[1]->key : NULL, count);
+    nvn_texset_uses_recorded();
     nvn_counters_end(counted);
+    if (!nvn_vk_range_worker())
+        for (uint32_t i = 0; i < st->ncolor; i++)
+            nvn_motion_ui_written(st->color[i].v);
     nvn_vk_end_rendering();
     return RL_OK;
 }
 
-/**
- * @brief One draw of count task workgroups (mesh workgroups without a task program) from workgroup first, on the
- * programs bound to stages 6 and 7 and the fragment program: by VK_EXT_mesh_shader when the build translated them
- * for it, else by compute passes and an indirect draw. With ind, the draws of an indirect command's records on the
- * device instead (first and count unused), or, when they cannot be (ind->why says why), nothing.
- */
-static int draw_mesh(replay *r, uint32_t first, uint32_t count, mesh_ind *ind)
+static int draw_mesh_grid_inner(replay *r, uint32_t first, VkExtent3D grid, mesh_ind *ind, bool xyz)
 {
     nvn_gfx *st = r->st;
     bool run;
     int rc = nvn_draw_render_enabled_gpu(r, &run);
-    if (rc != RL_OK || !run || (!count && !ind))
+    if (rc != RL_OK || !run || (!ind && (!grid.width || !grid.height || !grid.depth)))
         return rc;
-    /* A state the draw stops on goes to the CPU path, which stops only when a record draws something. */
-#define MESH_IND_STOP(...) (ind ? (ind->why = MESH_IND_STATE, RL_OK) : nvn_vk_stop(r, __VA_ARGS__))
+    bool convert_1d = ind && !xyz;
+#define MESH_IND_STOP(...) (convert_1d ? (ind->why = MESH_IND_STATE, RL_OK) : nvn_vk_stop(r, __VA_ARGS__))
     if (!nvn_geometry_mode_draws(st->geometry_mode, true))
         return MESH_IND_STOP("a mesh draw in geometry processing mode %u, which does not run the mesh pipeline",
                              st->geometry_mode);
@@ -5799,7 +6257,9 @@ static int draw_mesh(replay *r, uint32_t first, uint32_t count, mesh_ind *ind)
                              mesh->key);
     if ((rc = mesh_alpha(r, &k, mods[1])) != RL_OK)
         return rc;
-    if (ind) {
+    if (xyz && !mi.native)
+        return nvn_vk_stop(r, "3D mesh grids require a native mesh program");
+    if (convert_1d) {
         bool traced = (task && task->trace_words) || mesh->trace_words || (mods[1] && mods[1]->trace_words);
         ind->why = !mi.native               ? MESH_IND_COMPUTE
                    : traced                 ? MESH_IND_TRACE
@@ -5812,6 +6272,8 @@ static int draw_mesh(replay *r, uint32_t first, uint32_t count, mesh_ind *ind)
             return RL_OK;
     }
 #undef MESH_IND_STOP
+    if ((rc = shader_residency(r, mods, NVN_STAGES)) != RL_OK)
+        return rc;
     if (!graphics_reports(r, mods, mi.native))
         return nvn_vk_stop(r, "cannot order mesh stores after counter reports");
     note_last("mesh draw", mods, NVN_STAGES);
@@ -5835,6 +6297,7 @@ static int draw_mesh(replay *r, uint32_t first, uint32_t count, mesh_ind *ind)
             note->c1[s].slot[j].size = st->gstorage[s][j].size;
         }
     }
+    uint32_t groups = grid.width;
     if (mi.native) {
         if (!g.mesh_shader)
             return nvn_vk_stop(r, "mesh program %s was translated for VK_EXT_mesh_shader, which the host device lacks",
@@ -5842,24 +6305,73 @@ static int draw_mesh(replay *r, uint32_t first, uint32_t count, mesh_ind *ind)
         if (mods[1] && !(k.mods[1] = nvn_module_fragment_for(mesh, mods[1])))
             return nvn_vk_stop(r, "cannot make the fragment program %s for the varyings the mesh program writes",
                                mods[1]->key);
-        if (ind)
+        if (ind) {
             ind->task = task != NULL;
-        rc = draw_mesh_native(r, mods, &k, ind ? 0 : first, count, ind);
+        } else {
+            const uint32_t *limits = task ? g.task_limits : g.mesh_limits;
+            if (grid.width > limits[1] || grid.height > limits[2] || grid.depth > limits[3] ||
+                grid.depth > limits[0] / grid.width / grid.height)
+                return nvn_vk_stop(r, "%s grid %ux%ux%u exceeds workgroup limits (%ux%ux%u, total %u)",
+                                   task ? "task" : "mesh", grid.width, grid.height, grid.depth,
+                                   limits[1], limits[2], limits[3], limits[0]);
+            groups = grid.width * grid.height * grid.depth;
+        }
+        rc = draw_mesh_native(r, mods, &k, ind ? 0 : first, grid, ind, groups);
     } else {
-        /* The compute back end runs passes before its draw; only the native draw is gated on the device. */
         if (st->cond_buf && ((rc = nvn_draw_render_enabled(r, &run)) != RL_OK || !run))
             return rc;
-        rc = draw_mesh_compute(r, mods, &k, &mi, task ? &ti : NULL, first, count);
+        rc = draw_mesh_compute(r, mods, &k, &mi, task ? &ti : NULL, first, grid.width);
     }
     if (rc == RL_OK)
         mark_stage_writes(r, st, mods, 1, NVN_STAGES - 1, mi.native);
     if (!nvn_vk_range_worker() && rc == RL_OK && nvn_trace_active) {
-        nvn_trace_cmd tc = { .first = first, .count = count };
+        nvn_trace_cmd tc = { .first = first, .count = groups, .groups = { grid.width, grid.height, grid.depth } };
         for (uint32_t s = 0; s < NVN_STAGES; s++)
             tc.keys[s] = mods[s] ? mods[s]->key : NULL;
         nvn_trace_end(r, &tc);
     }
     return rc;
+}
+
+static int draw_mesh_grid(replay *r, uint32_t first, VkExtent3D grid, mesh_ind *ind, bool xyz)
+{
+    r->depth_storage_graphics = true;
+    int rc = draw_mesh_grid_inner(r, first, grid, ind, xyz);
+    r->depth_storage_graphics = false;
+    return nvn_untile_depth_commit(r, rc);
+}
+
+static int draw_mesh(replay *r, uint32_t first, uint32_t count, mesh_ind *ind)
+{
+    return draw_mesh_grid(r, first, (VkExtent3D){ count, 1, 1 }, ind, false);
+}
+
+static int draw_mesh_grid_indirect(replay *r, uint64_t addr, uint64_t count_addr, int32_t max, int32_t stride,
+                                   bool counted)
+{
+    bool run;
+    int rc = nvn_draw_render_enabled_gpu(r, &run);
+    if (rc != RL_OK || !run || max <= 0)
+        return rc;
+    if (NVN_OWNER("a native indirect mesh grid"))
+        return RL_PENDING;
+    if (!g.mesh_shader || !g.draw_mesh_indirect || (max > 1 && !g.multi_draw_indirect) ||
+        (uint32_t)max > g.max_draw_indirect || (uint32_t)max > MESH_IND_CAP ||
+        (counted && !g.draw_mesh_indirect_count))
+        return nvn_vk_stop(r, "the host cannot draw %d %sindirect mesh grids", max, counted ? "counted " : "");
+    if (stride <= 0)
+        stride = 12;
+    if (stride < 12 || stride % 4)
+        return nvn_vk_stop(r, "indirect mesh grid stride %d is not a four-byte aligned XYZ record", stride);
+    mesh_ind ind = { .max = (uint32_t)max, .stride = (uint32_t)stride, .grid = true };
+    uint64_t bytes = (uint64_t)(ind.max - 1) * ind.stride + 12;
+    if (!nvn_gpu_mapped(addr, bytes) || !(ind.src = nvn_draw_pool_span(addr, bytes, 4, &ind.src_off)))
+        return nvn_vk_stop(r, "indirect mesh grid at 0x%llx is not in an aligned device buffer", (unsigned long long)addr);
+    if (counted && (!count_addr || !nvn_gpu_mapped(count_addr, 4) ||
+                    !(ind.cnt = nvn_draw_pool_span(count_addr, 4, 4, &ind.cnt_off))))
+        return nvn_vk_stop(r, "indirect mesh grid count at 0x%llx is not in an aligned device buffer",
+                           (unsigned long long)count_addr);
+    return draw_mesh_grid(r, 0, (VkExtent3D){ 0 }, &ind, true);
 }
 
 /**
@@ -5874,11 +6386,23 @@ static bool mesh_gpu_indirect_on(void)
     return nvn_flag("RELIFT_NVN_MESH_GPU_INDIRECT", &on, &is_ab) != 0;
 }
 
+static bool mesh_ind_held(uint64_t indirect, uint64_t count_addr, uint32_t max, uint32_t stride)
+{
+    if (nvn_vk_range_worker())
+        return false;
+    uint64_t at = nvn_gpu_guest(indirect), size = (uint64_t)max * stride;
+    uint64_t count = count_addr ? nvn_gpu_guest(count_addr) : 0;
+    if (nvn_counters_report_due(at, size) || (count_addr && nvn_counters_report_due(count, 4)))
+        return false;
+    return nvn_vk_unsettled(at, size) || nvn_mirror_owed_at(at, size) ||
+           (count_addr && (nvn_vk_unsettled(count, 4) || nvn_mirror_owed_at(count, 4)));
+}
+
 /** @brief Why ind cannot be drawn on the device before the programs are looked at, else MESH_IND_GPU. */
 static int mesh_ind_plan(uint64_t indirect, uint64_t count_addr, uint32_t max, uint32_t stride, mesh_ind *ind)
 {
     *ind = (mesh_ind){ .max = max, .stride = stride };
-    if (!mesh_gpu_indirect_on())
+    if (!mesh_gpu_indirect_on() && !mesh_ind_held(indirect, count_addr, max, stride))
         return MESH_IND_OFF;
     if (!g.draw_mesh_indirect || !g.bda || !g.multi_draw_indirect)
         return MESH_IND_HOST;
@@ -6001,7 +6525,7 @@ static bool compute_layouts(void)
     d.cset_layout[4] = d.set_layout[4];
     VkPushConstantRange pages = { VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(fixed_push) };
     VkPipelineLayoutCreateInfo pli = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-                                       .setLayoutCount = d.cset_layout[3] && d.set_layout[4] ? 5 : d.trace_on ? 4 : 3,
+                                       .setLayoutCount = d.set_layout[4] ? 5 : 4,
                                        .pSetLayouts = d.cset_layout,
                                        .pushConstantRangeCount = 1,
                                        .pPushConstantRanges = &pages };
@@ -6214,15 +6738,18 @@ static int stage_dispatch(replay *r, void *arg)
     return RL_OK;
 }
 
-bool nvn_compute_table(const nvn_gfx *st, const uint32_t groups[3], uint32_t nubo, uint32_t nssbo, uint32_t ntex,
-                       uint32_t nimg, uint32_t end, uint8_t c0[NVN_BANK2_BYTES], uint32_t *img_lo,
+bool nvn_compute_table(const nvn_gfx *st, const uint32_t groups[3], uint32_t nubo, uint32_t nssbo,
+                       nvn_compute_handles h, uint32_t end, uint8_t c0[NVN_BANK2_BYTES], uint32_t *img_lo,
                        uint32_t *table_end)
 {
     memset(c0, 0, NVN_BANK2_BYTES);
     memcpy(c0 + NVN_C0_GROUPS, groups, 12);
-    uint32_t at = 0x10, handles = 8 * (ntex + nimg), buffers = 16 * (nubo + nssbo);
-    if (nubo > NVN_UBO_SLOTS || nssbo > NVN_STORAGE_SLOTS || ntex > NVN_IMAGE_SLOTS || nimg > NVN_IMAGE_SLOTS ||
-        at + buffers + handles > end || end - at - buffers - handles > NVN_PUSH_BYTES || end > NVN_BANK2_BYTES ||
+    if (nubo > NVN_UBO_SLOTS || nssbo > NVN_STORAGE_SLOTS || h.textures > NVN_IMAGE_SLOTS ||
+        h.images > NVN_IMAGE_SLOTS || h.separate_textures > NVN_SEPARATE_SLOTS || h.separate_samplers > NVN_SEPARATE_SLOTS)
+        return false;
+    uint32_t at = 0x10, buffers = 16 * (nubo + nssbo);
+    uint32_t handles = 8 * (h.textures + h.separate_textures + h.separate_samplers + h.images);
+    if (at + buffers + handles > end || end - at - buffers - handles > NVN_PUSH_BYTES || end > NVN_BANK2_BYTES ||
         (end > at + buffers + handles && st->push_used[NVN_STAGE_COMPUTE] & ~1u))
         return false;
     uint32_t pushed = end - at - buffers - handles;
@@ -6238,10 +6765,15 @@ bool nvn_compute_table(const nvn_gfx *st, const uint32_t groups[3], uint32_t nub
         memcpy(c0 + at, &st->storage[i].addr, 8);
         memcpy(c0 + at + 8, &size, 4);
     }
-    for (uint32_t i = 0; i < ntex; i++, at += 8)
-        memcpy(c0 + at, st->bank2[NVN_STAGE_COMPUTE] + NVN_BANK2_TEXTURES + 8 * i, 4);
+    const uint8_t *bank = st->bank2[NVN_STAGE_COMPUTE];
+    for (uint32_t i = 0; i < h.textures; i++, at += 8)
+        memcpy(c0 + at, bank + NVN_BANK2_TEXTURES + 8 * i, 4);
+    memcpy(c0 + at, bank + NVN_BANK2_SEPARATE_TEXTURES, 8 * h.separate_textures);
+    at += 8 * h.separate_textures;
+    memcpy(c0 + at, bank + NVN_BANK2_SEPARATE_SAMPLERS, 8 * h.separate_samplers);
+    at += 8 * h.separate_samplers;
     *img_lo = at;
-    for (uint32_t i = 0; i < nimg; i++, at += 8)
+    for (uint32_t i = 0; i < h.images; i++, at += 8)
         memcpy(c0 + at, &st->image[NVN_STAGE_COMPUTE][i], 4);
     *table_end = at;
     return true;
@@ -6508,6 +7040,41 @@ static void trace_name(uint32_t id, char *s, size_t n)
         snprintf(s, n, "R%u", id);
 }
 
+/** @brief Decode the original Maxwell word, not the common trap used to report it. */
+static const char *shader_fault_name(uint32_t lo, uint32_t hi)
+{
+    if (hi >> 20 == 0xe3a) {
+        static const char *const modes[] = {
+            "BPT.DRAIN_ILLEGAL", "BPT.CAL without debugger", "BPT.PAUSE without debugger", "BPT.TRAP",
+            "BPT.INT without debugger", "BPT.DRAIN", "illegal BPT mode 6", "illegal BPT mode 7",
+        };
+        return modes[(lo >> 6) & 7];
+    }
+    if (hi >> 20 == 0xe39)
+        return lo & 0x20 ? "privileged IDE" : "privileged IDE.EN";
+    if (hi >> 19 == 0x1dd4)
+        return lo & 0x80000000u ? "privileged STP.WAIT" : "privileged STP";
+    if (hi >> 20 == 0xe36)
+        return "RTT without trap context";
+    return "illegal instruction";
+}
+
+/** @brief Check the mandatory shader fault header before any optional trace reporting. */
+static int shader_report(replay *r, const module *m, uint32_t stage)
+{
+    uint32_t base = stage * TRACE_STAGE_WORDS, fault[4];
+    if (m->trace_words >= base + 5u) {
+        if (!nvn_vk_read_bytes(fault, d.tbuf.map + 4ull * (base + 1u), sizeof fault))
+            return nvn_vk_stop(r, "cannot read shader fault status for program %s", m->key);
+        if (fault[0])
+            return nvn_vk_stop(r, "Maxwell %s at pc 0x%x (word 0x%08x%08x) in program %s stage %u",
+                               shader_fault_name(fault[2], fault[3]), fault[1], fault[3], fault[2], m->key, stage);
+    }
+    if (d.trace_on && m->trace_words > FAULT_WORDS(stage))
+        trace_report(r, m->key, stage, m->trace_words);
+    return RL_OK;
+}
+
 /**
  * @brief Logs what a traced dispatch of program key found: each instruction with hits, in program order, with the
  * first hit's value, sources and invocation, and which hit came first in time (the lowest sequence number).
@@ -6684,7 +7251,7 @@ static void memrep_compute(const nvn_gfx *st, const module *m, const uint8_t *c0
 /** @brief Hands the dispatch about to be recorded to the differential capture (nvn_diff.c) with its binding table. */
 static void diff_begin(replay *r, const module *m, const uint32_t groups[3], VkBuffer ibuf, VkDeviceSize ioff,
                        const uint8_t *c0, uint32_t nubo, uint32_t nssbo, const VkSpecializationMapEntry *map,
-                       const uint32_t *vals, uint32_t n)
+                       const uint32_t *vals, uint32_t n, bool cuda)
 {
     const nvn_gfx *st = r->st;
     nvn_diff_range rg[NVN_STORAGE_SLOTS + NVN_UBO_SLOTS + 32];
@@ -6710,12 +7277,12 @@ static void diff_begin(replay *r, const module *m, const uint32_t groups[3], VkB
                             .ioff = ioff,
                             .c0 = c0,
                             .c0_bytes = NVN_BANK2_BYTES,
-                            .c1_guest = k->addr,
-                            .c1_size = k->size,
+                            .c1_guest = cuda ? 0 : k->addr,
+                            .c1_size = cuda ? 0 : k->size,
                             .spec_map = map,
                             .spec_vals = vals,
                             .nspec = n,
-                            .push = st->push_used[NVN_STAGE_COMPUTE] ? st->push[NVN_STAGE_COMPUTE][0] : NULL,
+                            .push = !cuda && st->push_used[NVN_STAGE_COMPUTE] ? st->push[NVN_STAGE_COMPUTE][0] : NULL,
                             .range = rg,
                             .nrange = nr };
     fixed_push fp = { .written_pages = nvn_mirror_written_pages_address() };
@@ -6967,8 +7534,17 @@ static bool dispatch_reports(replay *r, const module *m, const uint8_t *c0, cons
     return true;
 }
 
-static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer ibuf, VkDeviceSize ioff)
+#ifdef RL_NVN_BEGIN_TEST
+#include "nvn_begin_check.h"
+static _Thread_local bool test_dispatch_begin_only;
+#endif
+
+static int dispatch_from_inner(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer ibuf, VkDeviceSize ioff)
 {
+#ifdef RL_NVN_BEGIN_TEST
+    if (test_dispatch_begin_only)
+        goto dispatch_begin;
+#endif
     /* A direct dispatch with no invocations neither reads nor writes guest memory.
      * Indirect counts are not known here and must retain the normal ordering. */
     if (!ibuf && (!x || !y || !z))
@@ -6994,6 +7570,9 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         return NVN_PENDING();
     if (m->other_sets)
         return nvn_vk_stop(r, "compute program %s uses a guest memory set, which the layer does not bind yet", m->key);
+    int sparse_rc = shader_residency(r, &m, 1);
+    if (sparse_rc != RL_OK)
+        return sparse_rc;
     note_last("dispatch", &m, 1);
     bool scene = nvn_scene_wants(m->key);
     {
@@ -7001,7 +7580,10 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         cm[NVN_STAGE_COMPUTE] = m;
         check_slots(st, cm, NVN_STAGE_COMPUTE, NVN_STAGE_COMPUTE);
     }
-    if (m->trace_words && (!d.trace_on || m->trace_words * 4u > TRACE_BUF_BYTES))
+    if (m->trace_words && NVN_OWNER("a GPU trace buffer"))
+        return RL_PENDING;
+    if (m->trace_words && ((!d.trace_on && m->trace_words != FAULT_WORDS(NVN_STAGE_COMPUTE)) ||
+                           m->trace_words > TRACE_BUF_BYTES / 4u))
         return nvn_vk_stop(r, "compute program %s is a trace-mode translation of %u trace words: run with "
                            "RELIFT_NVN_GPU_TRACE=1 (programs up to %u words)", m->key, m->trace_words,
                            TRACE_BUF_BYTES / 4u);
@@ -7012,7 +7594,8 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
     const nvn_control_layout cl = nvn_control_layout_of(nvn_rd("compute control header", r->mem, ctl, 8));
     const uint8_t *ctlw = nvn_rd("compute control", r->mem, ctl, cl.bytes);
     uint8_t c0[NVN_BANK2_BYTES];
-    uint32_t nubo, nssbo, ntex = 0, nimg = 0, end = 0, img_lo = 0, at = 0, groups_at, storage_at;
+    uint32_t nubo, nssbo, img_lo = 0, at = 0, groups_at, storage_at;
+    nvn_compute_handles handles = { 0 };
     if (cl.gen == 1) {
         /* The Switch 1 driver fills every slot; the dispatch reads the ones the program reaches. */
         nvn_compute_table_v1(st, (uint32_t[3]){ x, y, z }, c0);
@@ -7022,16 +7605,16 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
     } else {
         nubo = ctlw[0xb1];
         nssbo = ctlw[0xb2];
-        ntex = ctlw[0xb3];
-        nimg = ctlw[0xb6];
-        end = ctlw[0xba] | ctlw[0xbb] << 8;
-        if (!nvn_compute_table(st, (uint32_t[3]){ x, y, z }, nubo, nssbo, ntex, nimg, end, c0, &img_lo, &at))
+        handles = (nvn_compute_handles){ ctlw[0xb3], ctlw[0xb4], ctlw[0xb5], ctlw[0xb6] };
+        uint32_t end = ctlw[0xba] | ctlw[0xbb] << 8;
+        if (!nvn_compute_table(st, (uint32_t[3]){ x, y, z }, nubo, nssbo, handles, end, c0, &img_lo, &at))
             return nvn_vk_stop(r,
-                               "compute program %s has a driver table of %u, %u, %u and %u entries ending at 0x%x, "
-                               "with constants pushed in slots 0x%x",
-                               m->key, nubo, nssbo, ntex, nimg, end, st->push_used[NVN_STAGE_COMPUTE]);
+                               "compute program %s: invalid driver table ending at 0x%x (%u uniform, %u storage, "
+                               "%u texture, %u separate texture, %u separate sampler, %u image)",
+                               m->key, end, nubo, nssbo, handles.textures, handles.separate_textures,
+                               handles.separate_samplers, handles.images);
         groups_at = NVN_C0_GROUPS;
-        storage_at = end - 8 * (ntex + nimg) - 16 * nssbo;
+        storage_at = img_lo - 8 * (handles.textures + handles.separate_textures + handles.separate_samplers) - 16 * nssbo;
     }
     if (m->global_store)
         reach_note(c0, st);
@@ -7120,13 +7703,21 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         if ((rc = bind_textures(r, m, 2, bank2, NVN_BANK2_BYTES, &n, map, vals, NVN_BANK2_IMAGES,
                                 NVN_BANK2_IMAGES + 8 * NVN_V1_COMPUTE_IMAGES)) != RL_OK)
             return rc;
-    } else if ((rc = bind_textures(r, m, 0, c0, sizeof c0, &n, map, vals, img_lo, at)) != RL_OK)
-        return rc;
+        if ((m->driver & (1u << 2)) && (rc = nvn_separate_handles(r, NVN_STAGE_COMPUTE)) != RL_OK)
+            return rc;
+    } else {
+        if ((rc = bind_textures(r, m, 0, c0, sizeof c0, &n, map, vals, img_lo, at)) != RL_OK)
+            return rc;
+        rc = nvn_compute_resolve_separate(r, c0, handles, img_lo);
+        if (rc != RL_OK)
+            return rc;
+    }
     if ((rc = bind_user_textures(r, m, NVN_STAGE_COMPUTE, &n, map, vals)) != RL_OK)
         return rc;
     if (scene) {
         bool done;
-        if ((rc = nvn_scene_replace(r, &done)) != RL_OK || done)
+        uint32_t push_bytes = cl.gen == 1 ? 0 : storage_at - 0x10 - 16 * nubo;
+        if ((rc = nvn_scene_replace(r, &done, push_bytes)) != RL_OK || done)
             return rc;
     }
     cph_mark(CPH_TEXTURES);
@@ -7206,15 +7797,23 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
     if (dispatch_log_wants(m->key))
         dispatch_log(m, c0, (uint32_t[3]){ x, y, z }, ibuf != NULL, vals);
     if (nvn_diff_on())
-        diff_begin(r, m, (uint32_t[3]){ x, y, z }, ibuf, ioff, c0, nubo, nssbo, map, vals, n);
-    if (ibuf)
-        nvn_vk_begin(r);
-    else
-        nvn_vk_begin_dispatch(r);
+        diff_begin(r, m, (uint32_t[3]){ x, y, z }, ibuf, ioff, c0, nubo, nssbo, map, vals, n, false);
+#ifdef RL_NVN_BEGIN_TEST
+dispatch_begin:
+#endif
+    if (!(ibuf ? nvn_vk_begin(r) : nvn_vk_begin_dispatch(r))) {
+        nvn_vk_begin_error(r, NULL);
+        return RL_PENDING;
+    }
+#ifdef RL_NVN_BEGIN_TEST
+    if (test_dispatch_begin_only)
+        return RL_OK;
+#endif
     cph_mark(CPH_WRITES);
     nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, p);
     nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_COMPUTE, d.clayout, 0, 3, dd.sets);
-    bind_pools(VK_PIPELINE_BIND_POINT_COMPUTE, d.clayout, d.cset_layout[4]);
+    if (!bind_pools(VK_PIPELINE_BIND_POINT_COMPUTE, d.clayout, d.cset_layout[4]))
+        return nvn_vk_stop(r, "cannot make the required pool descriptor set");
     if (m->trace_words)
         nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_COMPUTE, d.clayout, NVN_TRACE_SET, 1, &d.tset);
     nvn_cmd_push(d.clayout, VK_SHADER_STAGE_COMPUTE_BIT, sizeof fp, &fp);
@@ -7237,7 +7836,9 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
     if (m->trace_words) {
         if (!nvn_vk_flush(r))
             return nvn_vk_stop(r, "the host device failed the traced dispatch of %s", m->key);
-        trace_report(r, m->key, NVN_STAGE_COMPUTE, m->trace_words);
+        int report = shader_report(r, m, NVN_STAGE_COMPUTE);
+        if (report != RL_OK)
+            return report;
     }
     if (nvn_gpuprof_on()) {
         char k[48];
@@ -7262,9 +7863,13 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
     return RL_OK;
 }
 
-int nvn_cuda_dispatch(replay *r, const char *key, const uint8_t *params, uint32_t nparams, const uint32_t grid[3],
+static int cuda_dispatch_inner(replay *r, const char *key, const uint8_t *params, uint32_t nparams, const uint32_t grid[3],
                       const uint32_t block[3], uint32_t dynamic_shared)
 {
+#ifdef RL_NVN_BEGIN_TEST
+    if (test_dispatch_begin_only)
+        goto dispatch_begin;
+#endif
     char why[256] = "";
     count_command();
     if (!compute_layouts())
@@ -7275,6 +7880,9 @@ int nvn_cuda_dispatch(replay *r, const char *key, const uint8_t *params, uint32_
     if (m->other_sets || m->user)
         return nvn_vk_stop(r, "CUDA kernel %s reads %s, which the CUDA launch does not bind yet", key,
                            m->other_sets ? "a guest memory set" : "a constant bank of its module");
+    int sparse_rc = shader_residency(r, &m, 1);
+    if (sparse_rc != RL_OK)
+        return sparse_rc;
     note_last("cuda launch", &m, 1);
     uint8_t c0[NVN_BANK2_BYTES];
     memset(c0, 0, sizeof c0);
@@ -7309,12 +7917,17 @@ int nvn_cuda_dispatch(replay *r, const char *key, const uint8_t *params, uint32_
     }
     if (rl_gpumem_on())
         memrep_compute(r->st, m, c0, 0, 0);
+    const bool capture = nvn_diff_on();
+    if (capture)
+        nvn_diff_dispatch_reset();
     if (m->register_handles)
         hl_note(m, NVN_STAGE_COMPUTE, 4);
     int rc = m->register_handles ? nvn_texset_sync_registered(r) : RL_OK;
     if (rc != RL_OK)
         return rc;
     if ((rc = bind_handle_sources(r, m, NVN_STAGE_COMPUTE, c0, sizeof c0, NULL)) != RL_OK)
+        return rc;
+    if ((rc = bind_textures(r, m, 0, c0, sizeof c0, &n, map, vals, NVN_IMAGE_OFFSETS_FROM_INTERFACE, 0)) != RL_OK)
         return rc;
     nvn_spec_sort(&n, map, vals);
     VkPipeline p = nvn_pipe_compute(m->id, n, map, vals);
@@ -7338,6 +7951,7 @@ int nvn_cuda_dispatch(replay *r, const char *key, const uint8_t *params, uint32_
         }
     }
     dispatch_data dd = { .m = m, .c0 = c0, .c0_at = { 0 } };
+    fixed_push fp = { .written_pages = nvn_mirror_written_pages_address() };
     if ((rc = nvn_vk_stage(r, stage_dispatch, &dd, "a CUDA launch")) != RL_OK)
         return rc;
     for (uint32_t j = 0; m->stores_guest && j < m->ncbase; j++) {
@@ -7352,18 +7966,55 @@ int nvn_cuda_dispatch(replay *r, const char *key, const uint8_t *params, uint32_
     pool_store_dispatch(r->st, m, c0, 0);
     if (nvn_pool_use_on())
         pool_use_dispatch(r->st, m, c0, 0, 0);
-    nvn_vk_begin_dispatch(r);
+    if (capture)
+        diff_begin(r, m, grid, NULL, 0, c0, 0, 0, map, vals, n, true);
+#ifdef RL_NVN_BEGIN_TEST
+dispatch_begin:
+#endif
+    if (!nvn_vk_begin_dispatch(r)) {
+        nvn_vk_begin_error(r, NULL);
+        return RL_PENDING;
+    }
+#ifdef RL_NVN_BEGIN_TEST
+    if (test_dispatch_begin_only)
+        return RL_OK;
+#endif
     nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, p);
     nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_COMPUTE, d.clayout, 0, 3, dd.sets);
-    bind_pools(VK_PIPELINE_BIND_POINT_COMPUTE, d.clayout, d.cset_layout[4]);
-    fixed_push fp = { .written_pages = nvn_mirror_written_pages_address() };
+    if (!bind_pools(VK_PIPELINE_BIND_POINT_COMPUTE, d.clayout, d.cset_layout[4]))
+        return nvn_vk_stop(r, "cannot make the required pool descriptor set");
     nvn_cmd_push(d.clayout, VK_SHADER_STAGE_COMPUTE_BIT, sizeof fp, &fp);
     uint64_t crumb = crumb_dispatch(r, m, p, grid[0], grid[1], grid[2], 0);
     VK(vkCmdDispatch)(g.cb, grid[0], grid[1], grid[2]);
     nvn_crumb_after(crumb);
     nvn_vk_dispatched();
     nvn_texset_uses_recorded();
+    if (capture)
+        nvn_diff_dispatch_end(r);
     return RL_OK;
+}
+
+#ifdef RL_NVN_BEGIN_TEST
+int nvn_draw_test_dispatch_begin(replay *r, unsigned kind)
+{
+    test_dispatch_begin_only = true;
+    const uint32_t dims[3] = { 1, 1, 1 };
+    int rc = kind == 2 ? cuda_dispatch_inner(r, "test", NULL, 0, dims, dims, 0)
+                       : dispatch_from_inner(r, 1, 1, 1, kind ? (VkBuffer)(uintptr_t)1 : NULL, 0);
+    test_dispatch_begin_only = false;
+    return rc;
+}
+#endif
+
+int nvn_cuda_dispatch(replay *r, const char *key, const uint8_t *params, uint32_t nparams, const uint32_t grid[3],
+                      const uint32_t block[3], uint32_t dynamic_shared)
+{
+    return nvn_untile_depth_commit(r, cuda_dispatch_inner(r, key, params, nparams, grid, block, dynamic_shared));
+}
+
+static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer ibuf, VkDeviceSize ioff)
+{
+    return nvn_untile_depth_commit(r, dispatch_from_inner(r, x, y, z, ibuf, ioff));
 }
 
 static int dispatch(replay *r, uint32_t x, uint32_t y, uint32_t z) { return dispatch_from(r, x, y, z, NULL, 0); }
@@ -7388,21 +8039,10 @@ static int dispatch_indirect(replay *r, uint64_t indirect)
     return dispatch_from(r, 0, 0, 0, (VkBuffer)buf, off);
 }
 
-/**
- * @brief The stage of the program at code whose GLSLC control section is at ctl (0 for none): the stage byte of the
- * section when it names the task or mesh stage (their SPH types are the vertex and tessellation evaluation ones, and
- * only the section tells them apart), else the SPH's.
- */
-static int stage_of(const replay *r, uint64_t code, uint64_t ctl)
+static int stage_of(const replay *r, uint64_t code, const nvn_consts *metadata)
 {
-    if (ctl && nvn_generation() != 1) {
-        const uint8_t *p = nvn_rd("program control stage byte", r->mem, ctl + NVN_GLSLC_STAGE_BYTE, 1);
-        if (!p)
-            return -1;
-        uint8_t s = *p;
-        if (s == NVN_STAGE_TASK || s == NVN_STAGE_MESH)
-            return s;
-    }
+    if (metadata->mesh_stage)
+        return metadata->mesh_stage;
     /* the stage SetShaders found with the program's key, as a draw takes the key (module_of): no walk of the code */
     int kept = !nvn_vk_range_worker() && nvn_set_key_on() ? nvn_set_key_stage(code) : -1;
     if (kept >= 0)
@@ -7416,7 +8056,8 @@ static int bind_program(replay *r, const nvn_cmd *e)
     uint32_t n = 0, mask = (uint32_t)e->x[2] & 0xffu;
     const nvn_consts *consts = NULL;
     const uint64_t *control = NULL;
-    const uint64_t *code = e->x[1] ? nvn_program_code(e->x[1], &n, &consts, &control) : NULL;
+    const nvn_tess_layout *tess = NULL;
+    const uint64_t *code = e->x[1] ? nvn_program_code(e->x[1], &n, &consts, &control, &tess) : NULL;
     if (e->x[1] && !code)
         return nvn_vk_stop(r, "nvnCommandBufferBindProgram: 0x%llx is not a program", (unsigned long long)e->x[1]);
     if (mask & (1u << 1))
@@ -7424,19 +8065,43 @@ static int bind_program(replay *r, const nvn_cmd *e)
     /* each code's stage once per bind, not once per stage bit */
     int stage[NVN_PROGRAM_STAGES];
     for (uint32_t i = 0; i < n && i < NVN_PROGRAM_STAGES; i++)
-        stage[i] = mask ? stage_of(r, code[i], control ? control[i] : 0) : -1;
+        stage[i] = mask ? stage_of(r, code[i], &consts[i]) : -1;
     for (uint32_t s = 0; s < NVN_STAGES; s++) {
         if (!(mask & (1u << s)))
             continue;
         r->st->code[s] = 0;
         r->st->consts[s] = (nvn_consts){ 0 };
         r->st->control[s] = 0;
+        if (s == 3 || s == 4)
+            r->st->tess[s - 3] = (nvn_tess_layout){ 0 };
         for (uint32_t i = 0; i < n; i++)
-            if ((i < NVN_PROGRAM_STAGES ? stage[i] : stage_of(r, code[i], control ? control[i] : 0)) == (int)s) {
+            if ((i < NVN_PROGRAM_STAGES ? stage[i] : stage_of(r, code[i], &consts[i])) == (int)s) {
                 r->st->code[s] = code[i];
                 r->st->consts[s] = consts[i];
                 r->st->control[s] = control[i];
+                if (s == 3 || s == 4)
+                    r->st->tess[s - 3] = tess[i];
             }
+    }
+    if (nvn_generation() != 1 && (mask & ((1u << NVN_STAGE_TASK) | (1u << NVN_STAGE_MESH) | (1u << 1)))) {
+        nvn_gfx *st = r->st;
+        bool bind_task = (mask & (1u << NVN_STAGE_TASK)) && st->code[NVN_STAGE_TASK];
+        bool bind_mesh = (mask & (1u << NVN_STAGE_MESH)) && st->code[NVN_STAGE_MESH];
+        const nvn_mesh_state *src = bind_task || bind_mesh ? nvn_program_mesh(e->x[1]) : NULL;
+        if (bind_task && src)
+            memcpy(st->mesh_state.task, src->task, sizeof src->task);
+        if (!st->code[NVN_STAGE_TASK]) {
+            st->mesh_state.task[0] = 32;
+            st->mesh_state.task[1] = 0;
+        }
+        if (bind_mesh && src)
+            memcpy(st->mesh_state.mesh, src->mesh, sizeof src->mesh);
+        char key[65] = { 0 };
+        if (st->code[NVN_STAGE_MESH])
+            nvn_mesh_key(&st->mesh_state, key);
+        for (unsigned s = 0; s < NVN_STAGES; s++)
+            if (st->code[s] && (s == NVN_STAGE_TASK || s == NVN_STAGE_MESH || s == 1))
+                memcpy(st->consts[s].signature, key, sizeof key);
     }
     return RL_OK;
 }
@@ -7656,8 +8321,7 @@ static int bind_deferred(replay *r, const nvn_cmd *e)
 
 /**
  * @brief The separate texture or separate sampler (the e->op) of stage x1, slot x2: the handle x3 goes where the
- * driver writes it in the stage's c[2] and the slot is marked bound. A compute stage's separate handles go to a
- * place of the driver's dispatch table the layer does not know, so they stop.
+ * driver writes it in the stage's c[2] and the slot is marked bound.
  */
 static int bind_separate(replay *r, const nvn_cmd *e)
 {
@@ -7665,9 +8329,6 @@ static int bind_separate(replay *r, const nvn_cmd *e)
     uint32_t s = (uint32_t)e->x[1], slot = (uint32_t)e->x[2], h = (uint32_t)e->x[3];
     if (s >= NVN_STAGES || slot >= NVN_SEPARATE_SLOTS)
         return nvn_vk_stop(r, "separate %s of stage %u slot %u", sampler ? "sampler" : "texture", s, slot);
-    if (s == NVN_STAGE_COMPUTE)
-        return nvn_vk_stop(r, "separate %s bound for the compute stage, whose dispatch table the layer knows no place for them in",
-                           sampler ? "sampler" : "texture");
     uint32_t at = (sampler ? NVN_BANK2_SEPARATE_SAMPLERS : NVN_BANK2_SEPARATE_TEXTURES) + 8u * slot;
     memcpy(r->st->bank2[s] + at, &h, 4);
     r->st->bank2_dirty |= 1u << s;
@@ -7828,22 +8489,20 @@ static void palette_seen(const uint8_t pal[16])
     rl_log(RL_LOG_INFO, "nvn", "shading-rate palette %s (index 0 first): %s", text, host);
 }
 
-/** @brief nvn_separate_handles: the bound separate texture words get their slots, the bound sampler ids their sampler. */
-int nvn_separate_handles(replay *r, uint32_t s)
+static int resolve_separate(replay *r, uint32_t s, uint8_t *textures, uint32_t ntex, uint32_t nsamp)
 {
     nvn_gfx *st = r->st;
-    for (uint32_t i = 0; i < NVN_SEPARATE_SLOTS; i++) {
-        uint8_t *word = st->bank2_host[s] + NVN_BANK2_SEPARATE_TEXTURES + 8u * i;
-        if (st->separate_bound[s][0][i / 32] & 1u << (i % 32)) {
+    for (uint32_t i = 0; i < ntex || i < nsamp; i++) {
+        if (i < ntex && st->separate_bound[s][0][i / 32] & 1u << (i % 32)) {
             uint32_t handle, slot;
             memcpy(&handle, st->bank2[s] + NVN_BANK2_SEPARATE_TEXTURES + 8u * i, 4);
             int rc = nvn_texset_separate_texture(r, handle, &slot);
             if (rc != RL_OK)
                 return rc;
             slot = slot == UINT32_MAX ? 0 : (handle & 0xfff00000u) | slot;
-            memcpy(word, &slot, 4);
+            memcpy(textures + 8u * i, &slot, 4);
         }
-        if (st->separate_bound[s][1][i / 32] & 1u << (i % 32)) {
+        if (i < nsamp && st->separate_bound[s][1][i / 32] & 1u << (i % 32)) {
             uint32_t handle;
             memcpy(&handle, st->bank2[s] + NVN_BANK2_SEPARATE_SAMPLERS + 8u * i, 4);
             int rc = nvn_texset_sampler(r, handle >> 20);
@@ -7852,6 +8511,18 @@ int nvn_separate_handles(replay *r, uint32_t s)
         }
     }
     return RL_OK;
+}
+
+int nvn_separate_handles(replay *r, uint32_t s)
+{
+    return resolve_separate(r, s, r->st->bank2_host[s] + NVN_BANK2_SEPARATE_TEXTURES, NVN_SEPARATE_SLOTS,
+                            NVN_SEPARATE_SLOTS);
+}
+
+int nvn_compute_resolve_separate(replay *r, uint8_t *c0, nvn_compute_handles h, uint32_t image_offset)
+{
+    uint32_t start = image_offset - 8 * (h.separate_textures + h.separate_samplers);
+    return resolve_separate(r, NVN_STAGE_COMPUTE, c0 + start, h.separate_textures, h.separate_samplers);
 }
 
 /**
@@ -7874,7 +8545,18 @@ int nvn_separate_handles(replay *r, uint32_t s)
  * other kind has the console run its stages with the pipeline off, which relift does not model, so it stops; any
  * other mode stops at its first draw.
  */
-bool nvn_geometry_mode_draws(uint32_t mode, bool mesh) { return mesh ? mode == 1 || mode == 2 : mode == 0; }
+bool nvn_geometry_mode_draws(uint32_t mode, bool mesh)
+{
+    if (mode > 2)
+        return false;
+    static const nvn_stat_note pairing[2][2] = {
+        { NVN_NOTE_VERTEX_IN_VERTEX, NVN_NOTE_VERTEX_IN_MESH },
+        { NVN_NOTE_MESH_IN_VERTEX, NVN_NOTE_MESH_IN_MESH },
+    };
+    bool mesh_mode = mode != 0;
+    nvn_stats_note(pairing[mesh][mesh_mode], 1);
+    return mesh == mesh_mode;
+}
 
 uint32_t nvn_conservative_control(uint32_t cur, uint32_t mode, uint32_t n)
 {
@@ -7970,6 +8652,44 @@ void nvn_draw_indirect_report(double frames)
     cmds_was = cmds;
 }
 
+static int try_vertex_indirect(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t index,
+                               uint64_t args, uint64_t count, uint32_t max, uint32_t stride)
+{
+    const nvn_gfx *st = r->st;
+    uint32_t size = indexed ? 20u : 16u;
+    if (!max || max > g.max_draw_indirect || !g.indirect_first_instance || nvn_vk_range_worker() ||
+        (max > 1 && !g.multi_draw_indirect) || (count && (!g.draw_indirect_count || stride < size || stride % 4)) ||
+        (indexed && (itype < 1 || itype > 2)) || st->xfb.on || st->xfb.bc.on || st->counting ||
+        st->depth_bounds || nvn_trace_active || nvn_objmotion_on() || nvn_pool_use_on() ||
+        (st->ncolor == 1 && nvn_motion_ui_active(st->color[0].v)) || nvn_prim_expands(mode))
+        return DRAW_INDIRECT_CPU;
+    uint64_t bytes = (uint64_t)(max - 1) * stride + size;
+    uint64_t ag = nvn_gpu_guest(args), cg = count ? nvn_gpu_guest(count) : 0;
+    if ((!nvn_vk_unsettled(ag, bytes) && (!count || !nvn_vk_unsettled(cg, 4))) ||
+        nvn_counters_report_due(ag, bytes) || (count && nvn_counters_report_due(cg, 4)) ||
+        !nvn_gpu_mapped(args, bytes) || (count && !nvn_gpu_mapped(count, 4)))
+        return DRAW_INDIRECT_CPU;
+    vertex_indirect ind = { .max = max, .stride = count ? stride : size };
+    ind.buf = nvn_draw_pool_span(args, bytes, 4, &ind.off);
+    if (!ind.buf)
+        return DRAW_INDIRECT_CPU;
+    if (count && (!(indexed ? g.fns.f[VKG_vkCmdDrawIndexedIndirectCount] : g.fns.f[VKG_vkCmdDrawIndirectCount]) ||
+                  !(ind.cnt = nvn_draw_pool_span(count, 4, 4, &ind.count_off))))
+        return DRAW_INDIRECT_CPU;
+    if (nvn_vk_unsaved_over(ag, bytes, NULL, 0) || (count && nvn_vk_unsaved_over(cg, 4, NULL, 0)))
+        return DRAW_INDIRECT_CPU;
+    if (indexed && (!nvn_gpu_mapped(index, 1u << itype) ||
+                    !(ind.index = nvn_draw_pool_span(index, 1u << itype, 1u << itype, &ind.index_off))))
+        return DRAW_INDIRECT_CPU;
+    nvn_memrep_bind(args, bytes, RL_GPUMEM_LOAD);
+    if (count)
+        nvn_memrep_bind(count, 4, RL_GPUMEM_LOAD);
+    r->depth_storage_graphics = true;
+    int rc = draw_record_one(r, mode, indexed, itype, index, 0, 0, 0, args, 0, NULL, &ind);
+    r->depth_storage_graphics = false;
+    return rc == DRAW_INDIRECT_CPU ? rc : nvn_untile_depth_commit(r, rc);
+}
+
 /**
  * @brief nvnCommandBufferDrawArraysIndirect(cb, mode, indirect), DrawElementsIndirect(cb, mode, type, index, indirect),
  * MultiDrawArraysIndirectCount(cb, mode, indirect, parameter, max, stride) and MultiDrawElementsIndirectCount(cb, mode,
@@ -7988,6 +8708,9 @@ static int draw_indirect(replay *r, uint32_t mode, bool indexed, uint32_t itype,
     nvn_stat_add(&ind_cmds, 1);
     uint32_t stride = nvn_indirect_stride(indexed, (int64_t)stride_in);
     uint32_t size = indexed ? 20u : 16u;
+    int device = try_vertex_indirect(r, mode, indexed, itype, index, indirect, count_addr, max, stride);
+    if (device != DRAW_INDIRECT_CPU)
+        return device;
     uint32_t n = max;
     if (count_addr) {
         if (!nvn_gpu_mapped(count_addr, 4)) {
@@ -8121,10 +8844,136 @@ int nvn_draw_range_cmd(replay *r, const nvn_cmd *e)
     }
 }
 
+typedef struct texture_rect_push {
+    float dst[4], src[4];
+    uint32_t image, sampler;
+} texture_rect_push;
+
+typedef struct texture_rect_stage {
+    texture_rect_push push;
+    uint32_t handle;
+} texture_rect_stage;
+
+static int stage_draw_texture(replay *r, void *user)
+{
+    texture_rect_stage *stage = user;
+    uint32_t kind, dim;
+    int rc = nvn_texset_bind(r, stage->handle, &kind, &dim, &stage->push.image);
+    if (rc != RL_OK)
+        return rc;
+    if (kind || dim != 1)
+        return nvn_vk_stop(r, "DrawTexture needs a floating-point 2D texture (kind %u, dimension %u)", kind, dim);
+    return RL_OK;
+}
+
+static nvn_shader_id rect_shader(const uint32_t *words, size_t size)
+{
+    VkShaderModuleCreateInfo info = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+                                      .codeSize = size, .pCode = words };
+    VkShaderModule shader;
+    if (VK(vkCreateShaderModule)(g.dev, &info, NULL, &shader) != VK_SUCCESS)
+        return 0;
+    nvn_shader_id id = nvn_module_wrap(shader);
+    if (!id)
+        VK(vkDestroyShaderModule)(g.dev, shader, NULL);
+    return id;
+}
+
+static bool rect_modules(nvn_shader_id *ids)
+{
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static nvn_shader_id vertex, fragment;
+    pthread_mutex_lock(&lock);
+    if (!vertex)
+        vertex = rect_shader(nvn_rect_vert_spv, sizeof nvn_rect_vert_spv);
+    if (!fragment)
+        fragment = rect_shader(nvn_rect_frag_spv, sizeof nvn_rect_frag_spv);
+    ids[0] = vertex;
+    ids[1] = fragment;
+    pthread_mutex_unlock(&lock);
+    return ids[0] && ids[1];
+}
+
+static bool rect_argument(const nvn_cmdset *s, uint64_t arg, float dst[4])
+{
+    uint64_t size = 4 * sizeof *dst;
+    if (!s || s->nbytes < size || (arg & ~NVN_SNAP) > s->nbytes - size)
+        return false;
+    const void *data = nvn_cmd_bytes(s, arg);
+    if (!data)
+        return false;
+    memcpy(dst, data, size);
+    return isfinite(dst[0]) && isfinite(dst[1]) && isfinite(dst[2]) && isfinite(dst[3]);
+}
+
+static int draw_texture_rect(replay *r, const nvn_cmd *e)
+{
+    bool run;
+    int rc = nvn_draw_render_enabled_gpu(r, &run);
+    if (rc != RL_OK || !run)
+        return rc;
+    texture_rect_stage rect = { .handle = (uint32_t)e->x[1] };
+    rect.push.sampler = rect.handle >> 20;
+    if (!rect_argument(r->s, e->x[2], rect.push.dst) || !rect_argument(r->s, e->x[3], rect.push.src))
+        return nvn_vk_stop(r, "DrawTexture needs two finite rectangles");
+    if (rect.push.dst[0] == rect.push.dst[2] || rect.push.dst[1] == rect.push.dst[3])
+        return RL_OK;
+    pipe_key key = { .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP };
+    if (!layouts() || !rect_modules(key.mods))
+        return nvn_vk_stop(r, "cannot prepare the DrawTexture shaders and pipeline layout");
+    rc = nvn_draw_fixed_state(r, &key);
+    if (rc != RL_OK)
+        return rc;
+    key.cull = VK_CULL_MODE_NONE;
+    key.polygon = VK_POLYGON_MODE_FILL;
+    key.primitive_restart = key.bias_enable = 0;
+    key.last_viewport = 0;
+    key.viewport_swizzle = NVN_VIEWPORT_SWIZZLE_IDENTITY;
+    if (r->st->depth_bounds && !g.depth_bounds && key.depth != VK_FORMAT_UNDEFINED && !key.rasterizer_discard)
+        return nvn_vk_stop(r, "DrawTexture depth bounds require native depth bounds testing");
+    VkPipeline pipe = nvn_pipe_graphics(&key);
+    if (!pipe)
+        return nvn_vk_stop(r, "cannot create the DrawTexture pipeline: %s", nvn_pipe_why());
+    rc = nvn_vk_stage(r, stage_draw_texture, &rect, "DrawTexture");
+    if (rc == RL_OK)
+        rc = nvn_counters_prepare(r);
+    if (rc != RL_OK)
+        return rc;
+    nvn_vk_pass_next_writes(1u | ((key.depth_write || key.stencil_test) ? 1u << MAX_RT : 0));
+    VkRect2D area;
+    if (!nvn_vk_begin_rendering(r, &area))
+        return stop_no_targets(r);
+    uint32_t counted = nvn_counters_begin_draw(r->st, 0, false, false);
+    nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+    nvn_pipe_set_dynamic(g.cb, &key);
+    if (key.shading_rate)
+        nvn_shading_rate_bind(r->st);
+    apply_dynamic_state(r, area, &key, true, nvn_device_origin_mode());
+    nvn_motion_native_area(&area);
+    bool upper_left = nvn_device_origin_mode() == NVN_ORIGIN_UPPER_LEFT;
+    for (unsigned i = 0; i < 4; i += 2) {
+        rect.push.dst[i] = 2.0f * (rect.push.dst[i] / (float)area.extent.width) - 1.0f;
+        float y = 2.0f * (rect.push.dst[i + 1] / (float)area.extent.height) - 1.0f;
+        rect.push.dst[i + 1] = upper_left ? y : -y;
+    }
+    VkDescriptorSet textures = nvn_texset();
+    nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, 2, 1, &textures);
+    nvn_cmd_push(d.layout, FIXED_STAGES, sizeof rect.push, &rect.push);
+    nvn_cond_begin(r->st);
+    VK(vkCmdDraw)(g.cb, 4, 1, 0, 0);
+    nvn_cond_end(r->st);
+    nvn_vk_pass_drew(NULL, NULL, 4);
+    nvn_texset_uses_recorded();
+    nvn_counters_end(counted);
+    return RL_OK;
+}
+
 int nvn_draw_cmd(replay *r, const nvn_cmd *e)
 {
     nvn_gfx *st = r->st;
     switch (e->op) {
+    case NVN_CMD_DRAW_TEXTURE:
+        return draw_texture_rect(r, e);
     case NVN_CMD_BIND_UNIFORM_BUFFERS:
     case NVN_CMD_BIND_STORAGE_BUFFERS:
     case NVN_CMD_BIND_VERTEX_BUFFERS:
@@ -8266,8 +9115,6 @@ int nvn_draw_cmd(replay *r, const nvn_cmd *e)
         st->compute_overlap = (uint32_t)e->x[1];
         return RL_OK;
     case NVN_CMD_SET_DEPTH_CLAMP:
-        if ((e->x[1] & 0xff) && !g.depth_clamp)
-            return nvn_vk_stop(r, "depth clamp, which the host device does not have");
         st->depth_clamp = (e->x[1] & 0xff) != 0;
         return RL_OK;
     case NVN_CMD_SET_DEPTH_RANGE:
@@ -8326,6 +9173,12 @@ int nvn_draw_cmd(replay *r, const nvn_cmd *e)
         return RL_OK;
     case NVN_CMD_SET_RASTERIZER_DISCARD:
         st->rasterizer_discard = (e->x[1] & 0xff) != 0;
+        return RL_OK;
+    case NVN_CMD_SET_SUBPIXEL_PRECISION_BIAS:
+        if ((uint32_t)e->x[1] > 8 || (uint32_t)e->x[2] > 8)
+            return nvn_vk_stop(r, "invalid conservative raster precision bias (%u,%u)", (uint32_t)e->x[1], (uint32_t)e->x[2]);
+        st->subpixel_x = (uint32_t)e->x[1];
+        st->subpixel_y = (uint32_t)e->x[2];
         return RL_OK;
     case NVN_CMD_SET_CONSERVATIVE_RASTER_ENABLE:
         st->conservative_raster = (e->x[1] & 0xff) != 0;
@@ -8412,12 +9265,13 @@ int nvn_draw_cmd(replay *r, const nvn_cmd *e)
     case NVN_CMD_RESET_COUNTER:
         return nvn_counters_reset(r, (uint32_t)e->x[1]);
     case NVN_CMD_DRAW_MESH_TASKS_3D:
+        return draw_mesh_grid(r, 0, (VkExtent3D){ (uint32_t)e->x[1], (uint32_t)e->x[2], (uint32_t)e->x[3] }, NULL, true);
     case NVN_CMD_DRAW_MESH_TASKS_3D_INDIRECT:
+        return draw_mesh_grid_indirect(r, e->x[1], 0, 1, 12, false);
     case NVN_CMD_MULTI_DRAW_MESH_TASKS_3D_INDIRECT:
+        return draw_mesh_grid_indirect(r, e->x[1], 0, (int32_t)e->x[2], (int32_t)e->x[3], false);
     case NVN_CMD_MULTI_DRAW_MESH_TASKS_3D_INDIRECT_COUNT:
-        return nvn_vk_stop(r, "%s(0x%llx, 0x%llx, 0x%llx, 0x%llx, 0x%llx)", nvn_cmd_name(e->op),
-                           (unsigned long long)e->x[1], (unsigned long long)e->x[2], (unsigned long long)e->x[3],
-                           (unsigned long long)e->x[4], (unsigned long long)e->x[5]);
+        return draw_mesh_grid_indirect(r, e->x[1], e->x[2], (int32_t)e->x[3], (int32_t)e->x[4], true);
     default:
         {
             int rc = nvn_draw_range_cmd(r, e);

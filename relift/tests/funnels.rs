@@ -36,24 +36,54 @@ const FUNNELED: [(&str, &str); 6] = [
 /// names its owning crate.
 #[test]
 fn clippy_toml_disallows_every_funneled_path() {
-    let toml = read(&PathBuf::from(ROOT).join("clippy.toml"));
+    let config: toml::Table = read(&PathBuf::from(ROOT).join("clippy.toml"))
+        .parse()
+        .unwrap();
+    let rules = config["disallowed-methods"].as_array().unwrap();
     for (path, owner) in FUNNELED {
-        let line = toml
-            .lines()
-            .find(|l| l.contains(&format!("path = \"{path}\"")))
-            .unwrap_or_else(|| panic!("clippy.toml no longer disallows {path}"));
-        let owner_ident = owner.replace('-', "_");
+        let matches: Vec<_> = rules
+            .iter()
+            .filter(|rule| rule.get("path").and_then(toml::Value::as_str) == Some(path))
+            .collect();
+        assert_eq!(matches.len(), 1, "expected one active rule for {path}");
+        let reason = matches[0]["reason"].as_str().unwrap();
         assert!(
-            line.contains("reason = ") && line.contains(&owner_ident),
-            "clippy.toml disallows {path} without a reason naming {owner_ident}: {line}"
+            reason.contains(&owner.replace('-', "_")),
+            "{path}: expected {owner} in {reason}"
         );
     }
+}
+
+fn owns_opt_out(source: &str, function: &str) -> bool {
+    let code = support::code_only(source);
+    let code = code.split_whitespace().collect::<Vec<_>>().join(" ");
+    code.contains(&format!(
+        "#[expect( clippy::{LINT}, reason = )] {function}("
+    ))
+}
+
+#[test]
+fn moving_an_opt_out_within_its_crate_is_not_allowed() {
+    let source = format!("#[expect( clippy::{LINT}, reason = \"test\" )] fn other() {{}}");
+    assert_eq!(tokens(&source, LINT), 1);
+    assert!(!owns_opt_out(&source, "fn open_for_write"));
 }
 
 /// Only the owning crates opt out, once each, and no crate carries its own
 /// `clippy.toml` that would shadow the root one.
 #[test]
 fn only_the_funnel_functions_opt_out() {
+    for (file, function) in [
+        ("core/cache/src/lib.rs", "fn open_for_write"),
+        ("core/proc/src/lib.rs", "pub fn command"),
+        ("core/proc/src/memlog.rs", "fn reset_peak"),
+    ] {
+        let source = read(&PathBuf::from(ROOT).join(file));
+        assert!(
+            owns_opt_out(&source, function),
+            "expected the opt-out on {file}: {function}"
+        );
+    }
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     let all = members();
     for member in &all {

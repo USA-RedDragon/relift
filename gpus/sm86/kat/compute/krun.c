@@ -51,6 +51,7 @@
  * device has them.
  */
 #include <vulkan/vulkan.h>
+#include "../../../../runtime/guests/switch/nvn/nvn_subgroup.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -252,18 +253,42 @@ int main(int argc, char **argv) {
     size_t sn; char *spec = slurp(argv[1], &sn);
     spec = realloc(spec, sn + 1); spec[sn] = 0;
     const char *spv = 0;
+    int texbuf = 0;
     for (char *l = spec; l; l = strchr(l, '\n') ? strchr(l, '\n') + 1 : 0) {
         char a[512];
         if (sscanf(l, "spv %511s", a) == 1) spv = strdup(a);
+        texbuf |= !strncmp(l, "texbuf ", 7);
     }
     if (!spv) { fprintf(stderr, "no spv line\n"); return 1; }
     size_t cn; void *code = slurp(spv, &cn);
     int fma = has_ext("VK_KHR_shader_fma");
     if (contains(code, cn, "SPV_KHR_fma") && !fma) { fprintf(stderr, "needs VK_KHR_shader_fma\n"); return 77; }
 
-    VkPhysicalDeviceVulkan12Features s12 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
+    const char *robust2 = 0;
+    VkPhysicalDeviceRobustness2FeaturesEXT sr2 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT };
+    if (texbuf) {
+        if (has_ext("VK_KHR_robustness2")) robust2 = "VK_KHR_robustness2";
+        else if (has_ext("VK_EXT_robustness2")) robust2 = "VK_EXT_robustness2";
+    }
+    VkPhysicalDeviceVulkan12Features s12 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, robust2 ? &sr2 : 0 };
     VkPhysicalDeviceFeatures2 s2 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &s12 };
     vkGetPhysicalDeviceFeatures2(pd, &s2);
+    if (texbuf) {
+        VkFormatProperties fp;
+        vkGetPhysicalDeviceFormatProperties(pd, VK_FORMAT_R32_SFLOAT, &fp);
+        if (!(fp.bufferFeatures & VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT)) {
+            fprintf(stderr, "needs R32_SFLOAT uniform texel buffers\n");
+            return 77;
+        }
+        if (!s12.shaderUniformTexelBufferArrayDynamicIndexing || !s12.shaderUniformTexelBufferArrayNonUniformIndexing) {
+            fprintf(stderr, "needs dynamic and nonuniform indexing of uniform texel buffer arrays\n");
+            return 77;
+        }
+        if (!sr2.robustBufferAccess2) {
+            fprintf(stderr, "needs robustBufferAccess2 for out-of-bounds texel fetches\n");
+            return 77;
+        }
+    }
     float prio = 1;
     VkDeviceQueueCreateInfo qi = { VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, 0, 0, 0, 1, &prio };
     VkPhysicalDeviceVulkan12Features f12 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
@@ -271,6 +296,8 @@ int main(int argc, char **argv) {
     f12.descriptorIndexing = 1;
     f12.runtimeDescriptorArray = 1;
     f12.shaderSampledImageArrayNonUniformIndexing = 1;
+    f12.shaderUniformTexelBufferArrayDynamicIndexing = texbuf;
+    f12.shaderUniformTexelBufferArrayNonUniformIndexing = texbuf;
     f12.shaderStorageImageArrayNonUniformIndexing = s12.shaderStorageImageArrayNonUniformIndexing;
     f12.shaderStorageBufferArrayNonUniformIndexing = 1;
     f12.descriptorBindingPartiallyBound = 1;
@@ -286,6 +313,11 @@ int main(int argc, char **argv) {
     f2.features.imageCubeArray = s2.features.imageCubeArray;
     f2.features.shaderResourceMinLod = s2.features.shaderResourceMinLod;
     const char *exts[8]; uint32_t nexts = 0;
+    VkPhysicalDeviceRobustness2FeaturesEXT fr2 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT, 0, 1 };
+    if (robust2) {
+        f2.features.robustBufferAccess = 1;
+        exts[nexts++] = robust2; fr2.pNext = f12.pNext; f12.pNext = &fr2;
+    }
     if (has_ext("VK_KHR_portability_subset")) exts[nexts++] = "VK_KHR_portability_subset";
     VkPhysicalDeviceShaderClockFeaturesKHR fck = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_CLOCK_FEATURES_KHR };
     fck.shaderSubgroupClock = 1; fck.shaderDeviceClock = 1;
@@ -305,6 +337,37 @@ int main(int argc, char **argv) {
     if (has_ext("VK_KHR_shader_clock")) { exts[nexts++] = "VK_KHR_shader_clock"; fck.pNext = f12.pNext; f12.pNext = &fck; }
     if (fma) { exts[nexts++] = "VK_KHR_shader_fma"; ffma.pNext = f12.pNext; f12.pNext = &ffma; }
     if (has_ext("VK_KHR_shader_maximal_reconvergence")) { exts[nexts++] = "VK_KHR_shader_maximal_reconvergence"; fmr.pNext = f12.pNext; f12.pNext = &fmr; }
+    unsigned expected_width = 0;
+    for (const char *line = spec; line; ) {
+        if (sscanf(line, "subgroup %u", &expected_width) == 1)
+            break;
+        const char *end = strchr(line, '\n');
+        line = end ? end + 1 : NULL;
+    }
+    uint32_t required_width = 0;
+    uint64_t capacity = 0;
+    if (expected_width) {
+        VkPhysicalDeviceVulkan13Features support = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
+        VkPhysicalDeviceFeatures2 features = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &support };
+        vkGetPhysicalDeviceFeatures2(pd, &features);
+        VkPhysicalDeviceVulkan13Properties p13 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_PROPERTIES };
+        VkPhysicalDeviceVulkan11Properties p11 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_PROPERTIES, &p13 };
+        VkPhysicalDeviceProperties2 properties = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &p11 };
+        vkGetPhysicalDeviceProperties2(pd, &properties);
+        nvn_subgroup_policy selected = nvn_subgroup_select(&support, &p13, p11.subgroupSupportedStages);
+        required_width = nvn_subgroup_required(selected, VK_SHADER_STAGE_COMPUTE_BIT);
+        uint32_t actual_width = required_width;
+        if (!actual_width && (!support.subgroupSizeControl || p13.minSubgroupSize == p13.maxSubgroupSize))
+            actual_width = p11.subgroupSize;
+        if (!(p11.subgroupSupportedStages & VK_SHADER_STAGE_COMPUTE_BIT) || actual_width != expected_width) {
+            fprintf(stderr, "needs subgroup %u; compatible device width is %u\n", expected_width, actual_width);
+            return 77;
+        }
+        f13.subgroupSizeControl = required_width != 0;
+        f13.computeFullSubgroups = required_width != 0;
+        capacity = nvn_subgroup_budget(required_width, &p13);
+        printf("subgroup %u (%s)\n", actual_width, required_width ? "required" : "fixed");
+    }
     VkDeviceCreateInfo dci = { VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &f2, 0, 1, &qi, 0, 0, nexts, exts };
     CK(vkCreateDevice(pd, &dci, 0, &dev));
     vkGetDeviceQueue(dev, 0, 0, &q);
@@ -322,6 +385,7 @@ int main(int argc, char **argv) {
     int segshift = -1;
     Img imgs[8]; int ni = 0;
     VkWriteDescriptorSet writes[64]; VkDescriptorImageInfo infos[64]; int nw = 0;
+    Buf texels[16]; VkBufferView texviews[16]; int ntex = 0;
     char *save = 0; const char *dump = 0; const char *texdims = 0;
     Buf tracebuf = {0}; unsigned long tb_bpp = 0;
     for (char *l = strtok_r(spec, "\n", &save); l; l = strtok_r(0, "\n", &save)) {
@@ -345,6 +409,25 @@ int main(int argc, char **argv) {
         else if (sscanf(l, "image %63s %lu %lu %lu %lu %511s", c, &x, &y, &z, &u, a) == 6) {
             int ty = -1; for (int k = 0; k < 7; k++) if (!strcmp(c, TYPES[k])) ty = k;
             imgs[ni++] = mkimage(ty, x, y, z, u, a);
+        } else if (!strncmp(l, "texbuf ", 7)) {
+            if (sscanf(l, "texbuf %lu %lu %lu", &x, &y, &z) != 3 || (x != 10 && x != 20 && x != 30) ||
+                y >= COUNT || !z || ntex >= 16 || nw >= 64) {
+                fprintf(stderr, "bad texbuf line: %s\n", l);
+                return 1;
+            }
+            VkPhysicalDeviceProperties p;
+            vkGetPhysicalDeviceProperties(pd, &p);
+            if (z > p.limits.maxTexelBufferElements) {
+                fprintf(stderr, "needs %lu texel buffer elements (device maximum %u)\n", z, p.limits.maxTexelBufferElements);
+                return 77;
+            }
+            Buf tbuf = mkbuf(z * sizeof(float), VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT);
+            for (unsigned long k = 0; k < z; k++) ((float *)tbuf.map)[k] = 2.0f * k + 1;
+            VkBufferViewCreateInfo bvi = { VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO, 0, 0, tbuf.b, VK_FORMAT_R32_SFLOAT, 0, tbuf.n };
+            texels[ntex] = tbuf;
+            CK(vkCreateBufferView(dev, &bvi, 0, &texviews[ntex]));
+            writes[nw++] = (VkWriteDescriptorSet){ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, 0, 0, x, y, 1,
+                VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, 0, 0, &texviews[ntex++] };
         } else if (sscanf(l, "view %lu %lu", &x, &y) == 2) {
             infos[nw] = (VkDescriptorImageInfo){ 0, mkview(&imgs[ni - 1], x), VK_IMAGE_LAYOUT_GENERAL };
             writes[nw] = (VkWriteDescriptorSet){ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, 0, 0, x, y, 1, x >= 32 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &infos[nw], 0, 0 };
@@ -435,7 +518,8 @@ int main(int argc, char **argv) {
         VkDescriptorType ty = k == 0 ? VK_DESCRIPTOR_TYPE_SAMPLER : k < 32 ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         if (k >= 32 && (k - 32) % 8 == 1) continue;
         if (k >= 32 && (k - 32) % 8 >= 6) continue;
-        if (k >= 1 && k < 32 && (k - 1) % 10 >= 7) continue;
+        if (texbuf && (k == 10 || k == 20 || k == 30)) ty = VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER;
+        else if (!texbuf && k >= 1 && k < 32 && (k - 1) % 10 >= 7) continue;
         tb[nt] = (VkDescriptorSetLayoutBinding){ k, ty, COUNT, VK_SHADER_STAGE_ALL, 0 };
         tf[nt++] = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
     }
@@ -467,13 +551,27 @@ int main(int argc, char **argv) {
     const char *cpath = getenv("KRUN_CACHE");
     VkPipelineCache pc = 0;
     if (cpath) { VkPipelineCacheCreateInfo pci = { VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO }; CK(vkCreatePipelineCache(dev, &pci, 0, &pc)); }
+    VkPipelineShaderStageRequiredSubgroupSizeCreateInfo subgroup = {
+        VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO, NULL, required_width
+    };
+    if (required_width) {
+        uint64_t xy = (uint64_t)sdata[0] * sdata[1];
+        if (!xy || !sdata[2] || xy > capacity / sdata[2]) {
+            fprintf(stderr, "local size %u x %u x %u exceeds subgroup %u invocation budget\n",
+                    sdata[0], sdata[1], sdata[2], required_width);
+            return 77;
+        }
+        cpi.stage.pNext = &subgroup;
+        if (sdata[0] % required_width == 0)
+            cpi.stage.flags |= VK_PIPELINE_SHADER_STAGE_CREATE_REQUIRE_FULL_SUBGROUPS_BIT;
+    }
     VkPipeline pipe; CK(vkCreateComputePipelines(dev, pc, 1, &cpi, 0, &pipe));
     if (cpath) { size_t cs = 0; CK(vkGetPipelineCacheData(dev, pc, &cs, 0)); void *cd = malloc(cs); CK(vkGetPipelineCacheData(dev, pc, &cs, cd)); FILE *cf = fopen(cpath, "wb"); fwrite(cd, 1, cs, cf); fclose(cf); }
 
-    VkDescriptorPoolSize ps[5] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 37 }, { VK_DESCRIPTOR_TYPE_SAMPLER, COUNT },
+    VkDescriptorPoolSize ps[6] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 37 }, { VK_DESCRIPTOR_TYPE_SAMPLER, COUNT },
         { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 32 * COUNT }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 80 * COUNT },
-        { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, MAXB + 19 } };
-    VkDescriptorPoolCreateInfo dpi = { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, 0, 0, 4, 5, ps };
+        { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, MAXB + 19 }, { VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, 3 * COUNT } };
+    VkDescriptorPoolCreateInfo dpi = { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, 0, 0, 4, texbuf ? 6 : 5, ps };
     VkDescriptorPool dp; CK(vkCreateDescriptorPool(dev, &dpi, 0, &dp));
     VkDescriptorSetAllocateInfo dai = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, 0, dp, 4, sl };
     VkDescriptorSet ds[4]; CK(vkAllocateDescriptorSets(dev, &dai, ds));
@@ -562,6 +660,12 @@ int main(int argc, char **argv) {
     if (tracebuf.out) {
         FILE *f = fopen(tracebuf.out, "wb");
         fwrite(tracebuf.map, 1, tracebuf.n, f); fclose(f);
+    }
+    for (int k = 0; k < ntex; k++) {
+        vkDestroyBufferView(dev, texviews[k], 0);
+        vkUnmapMemory(dev, texels[k].m);
+        vkDestroyBuffer(dev, texels[k].b, 0);
+        vkFreeMemory(dev, texels[k].m, 0);
     }
     return 0;
 }

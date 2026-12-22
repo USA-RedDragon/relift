@@ -17,6 +17,7 @@
 #include <string.h>
 
 static rl_gc *g_m;
+static rl_gc *registered_machine;
 static rl_gc_run_stats g_stats;
 /* The scheduler's CPU, when the program runs on one (rl_gc_main); tests
  * without one count the time base by the guest clock. */
@@ -93,13 +94,39 @@ typedef struct code_fn {
     uint32_t next;
 } code_fn;
 
-static code_fn *g_fns;
-static uint32_t g_fn_count;
+typedef struct {
+    uint32_t count;
+    uint32_t bucket[4096];
+    code_fn fns[];
+} code_index;
 
-/* Repeated entries into traced exception vectors must check guest bytes on
- * every call. Index candidates, not the result of that check. One-based
- * links keep an empty table valid before init and fit in code_fn padding. */
-static uint32_t g_bucket[4096];
+static code_index *committed_code;
+static _Thread_local code_index *loading_code;
+
+static code_index *current_code(void) { return loading_code ? loading_code : committed_code; }
+
+static void publish_code(void *data)
+{
+    free(committed_code);
+    committed_code = data;
+    __atomic_store_n(&registered_machine, g_m, __ATOMIC_RELEASE);
+    loading_code = NULL;
+}
+
+static void discard_code(void *data)
+{
+    loading_code = NULL;
+    free(data);
+}
+
+static void code_slot(uint64_t addr, rl_fn fn)
+{
+    rl_startup *tx = rl_startup_current();
+    if (tx)
+        rl_startup_set(tx, addr, fn);
+    else
+        rl_dispatch_set(addr, fn);
+}
 
 static uint32_t bucket(uint64_t target)
 {
@@ -137,45 +164,55 @@ static const rl_gc_code_region *region_of(const rl_fn_entry *e, const rl_gc_code
 
 int rl_gc_code_init(const rl_unit *const *units, uint32_t count, const rl_gc_code_region *traced, uint32_t traced_count)
 {
-    uint32_t n = 0;
+    uint64_t n = 0;
     for (uint32_t u = 0; u < count; u++)
         n += units[u]->fn_count;
-    memset(g_bucket, 0, sizeof g_bucket);
-    g_fn_count = 0;
-    free(g_fns);
-    g_fns = calloc(n ? n : 1, sizeof *g_fns);
-    if (!g_fns)
+    if (n > UINT32_MAX || n > (SIZE_MAX - sizeof(code_index)) / sizeof(code_fn))
         return -1;
+    code_index *index = calloc(1, sizeof *index + n * sizeof(code_fn));
+    if (!index)
+        return -1;
+    rl_startup *tx = rl_startup_current();
+    if (tx) {
+        if (rl_startup_defer(tx, publish_code, discard_code, index) != 0) {
+            free(index);
+            return -1;
+        }
+        loading_code = index;
+    } else {
+        publish_code(index);
+    }
     for (uint32_t u = 0; u < count; u++)
         for (uint32_t i = 0; i < units[u]->fn_count; i++) {
-            code_fn *f = &g_fns[g_fn_count];
+            code_fn *f = &index->fns[index->count];
             f->e = &units[u]->fns[i];
             const rl_gc_code_region *r = region_of(f->e, traced, traced_count);
             f->traced = r != NULL;
             if (r) {
                 f->hash = fnv(r->bytes + (f->e->guest_addr - r->addr), extent(f->e));
-                rl_dispatch_set(f->e->guest_addr, NULL);
-                g_fn_count++;
+                code_slot(f->e->guest_addr, NULL);
+                index->count++;
             } else if (hash_of(f->e, &f->hash))
-                g_fn_count++;
+                index->count++;
         }
     /* Prepend in reverse so duplicate targets keep registration order. */
-    for (uint32_t i = g_fn_count; i > 0; i--) {
-        code_fn *f = &g_fns[i - 1];
+    for (uint32_t i = index->count; i > 0; i--) {
+        code_fn *f = &index->fns[i - 1];
         uint32_t slot = bucket(f->e->guest_addr);
-        f->next = g_bucket[slot];
-        g_bucket[slot] = i;
+        f->next = index->bucket[slot];
+        index->bucket[slot] = i;
     }
     return 0;
 }
 
 void rl_gc_code_invalidate(uint32_t lo, uint32_t n)
 {
-    for (uint32_t i = 0; i < g_fn_count; i++) {
-        const rl_fn_entry *e = g_fns[i].e;
+    code_index *index = current_code();
+    for (uint32_t i = 0; index && i < index->count; i++) {
+        const rl_fn_entry *e = index->fns[i].e;
         uint64_t end = e->guest_addr + (e->guest_size ? e->guest_size : 4u);
         if (e->guest_addr < (uint64_t)lo + n && end > lo)
-            rl_dispatch_set(e->guest_addr, NULL);
+            code_slot(e->guest_addr, NULL);
     }
 }
 
@@ -189,7 +226,7 @@ static rl_fn miss(rl_ctx *c, uint64_t target)
 {
     /* Do not put a REL in the static dispatch table: every indirect entry
      * (including an rfi) must observe OSUnlink and address reuse. */
-    rl_fn rel = target <= UINT32_MAX ? rl_gc_rel_find((uint32_t)target) : NULL;
+    rl_fn rel = target <= UINT32_MAX ? rl_gc_rel_on(g_m, (uint32_t)target) : NULL;
     if (rel) {
         c->pc = target;
         return rel;
@@ -197,13 +234,14 @@ static rl_fn miss(rl_ctx *c, uint64_t target)
     /* BS2 supplies the optional report callback outside lifted code. */
     if (target == 0x81300000 && !memcmp(rl_gc_mem1(g_m) + 0x1300000, "\x4e\x80\x00\x20", 4))
         return report_return;
-    for (uint32_t link = g_bucket[bucket(target)]; link; link = g_fns[link - 1].next) {
+    code_index *index = current_code();
+    for (uint32_t link = index ? index->bucket[bucket(target)] : 0; link; link = index->fns[link - 1].next) {
         uint32_t i = link - 1;
-        const code_fn *f = &g_fns[i];
+        const code_fn *f = &index->fns[i];
         uint64_t h;
         if (f->e->guest_addr == target && hash_of(f->e, &h) && h == f->hash) {
             if (!f->traced)
-                rl_dispatch_set(target, f->e->fn);
+                code_slot(target, f->e->fn);
             return f->e->fn;
         }
     }
@@ -217,7 +255,8 @@ static rl_fn miss(rl_ctx *c, uint64_t target)
      * a physical address would see the difference. */
     if (target < RL_GC_MEM1_SIZE) {
         uint64_t alias = RL_GC_MEM1_CACHED | target;
-        rl_fn fn = rl_dispatch_find(alias);
+        rl_startup *tx = rl_startup_current();
+        rl_fn fn = tx ? rl_startup_find(tx, alias) : rl_dispatch_find(alias);
         if (!fn)
             fn = miss(c, alias);
         if (fn) {
@@ -266,12 +305,16 @@ static uint64_t sup(rl_ctx *c, uint8_t *mem, unsigned op, uint64_t a)
         rl_gc_code_invalidate(RL_GC_MEM1_CACHED, RL_GC_MEM1_SIZE);
         return 0;
     default:
-        rl_log(RL_LOG_ERROR, "gc", "unknown supervisor operation %u", op);
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("gc", "unknown supervisor operation %u", op);
     }
 }
 
-rl_gc *rl_gc_run_machine(void) { return g_m; }
+rl_gc *rl_gc_run_machine(void)
+{
+    rl_gc *binding = __atomic_load_n(&registered_machine, __ATOMIC_ACQUIRE);
+    rl_startup_read_barrier();
+    return binding;
+}
 
 const rl_gc_run_stats *rl_gc_run_get_stats(void) { return &g_stats; }
 
@@ -314,7 +357,7 @@ static bool idle_trace(void)
 
 void rl_gc_psq_clock(void)
 {
-    rl_gc_set_now(g_m, tb_raw());
+    rl_gc_advance(g_m, tb_raw());
 }
 
 uint64_t rl_gc_cpu_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
@@ -687,6 +730,8 @@ int64_t rl_gc_msr_written_v2(rl_ctx *c, int64_t budget, uint64_t msr)
 void rl_gc_run_attach(rl_gc *m)
 {
     g_m = m;
+    if (!rl_startup_current())
+        __atomic_store_n(&registered_machine, m, __ATOMIC_RELEASE);
     g_k = NULL;
     g_boot_ns = rl_guest_clock_ns();
     g_tb_offset = 0;

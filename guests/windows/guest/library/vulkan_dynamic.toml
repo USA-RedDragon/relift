@@ -1,6 +1,8 @@
 vulkan = true
 namespace = "vkprobe"
 [exports]
+token_word = "u64(u64)"
+persistent_map = "u64(u64,u64,u64)"
 listen = "u64(u64,u64)"
 emit = "u64(u64,u64,u64)"
 unlisten = "u64(u64,u64)"

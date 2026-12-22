@@ -1,0 +1,17 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_nonuniform_qualifier : require
+layout(local_size_x = 64) in;
+layout(buffer_reference, std430) buffer W { uint w[]; };
+layout(push_constant) uniform Bank { W a; W o; };
+layout(set = 2, binding = 10) uniform samplerBuffer tb[4];
+void main() {
+    uint g = gl_GlobalInvocationID.x;
+    uint v = a.w[g];
+    uint i = v & 1u;
+    int x = int((v >> 4) & 0xffffu);
+    o.w[4u * g] = floatBitsToUint(texelFetch(tb[nonuniformEXT(i)], x).x);
+    o.w[4u * g + 1u] = uint(textureSize(tb[nonuniformEXT(i)]));
+    o.w[4u * g + 2u] = floatBitsToUint(texelFetch(tb[1], x + 3).x);
+    o.w[4u * g + 3u] = v;
+}

@@ -1,12 +1,3 @@
-/**
- * @file picture.c
- * @brief The picture settings (n64.picture.*): how the renderer draws and
- * scans out, each one a parallel-rdp option. Their declared defaults are the
- * console's picture; a program replaces them with its developer's choices
- * (relift.toml [n64.picture]) before declaring them, and a run overrides them
- * like any setting. With n64.picture.mode at "console" every other key is
- * ignored and the picture is the console's.
- */
 #include "n64_int.h"
 
 #include <relift/settings.h>
@@ -19,7 +10,7 @@ static const char *const g_upscales[] = {"1x", "2x", "4x", "8x", "auto"};
 static const char *const g_deinterlace[] = {"bob", "weave"};
 
 #define BOOL_DEF(k, l, d, v) {.key = "n64.picture." k, .type = RL_SETTING_BOOL, .label = l, .description = d, .def_int = v, \
-                              .audience = RL_AUDIENCE_ADVANCED}
+                              .audience = RL_AUDIENCE_DEBUG}
 
 static const char *const g_ui_n64_picture_mode_labels[] = { "Console", "Custom" };
 static const char *const g_ui_n64_picture_upscale_labels[] = { "Original", "2x", "4x", "8x", "Fit the screen" };
@@ -30,13 +21,11 @@ static const rl_setting_def g_console[] = {
         .key = "n64.picture.mode",
         .type = RL_SETTING_ENUM,
         .label = "Picture",
-        .description = "Console: the console's picture at its own resolution, every other picture setting ignored. "
-                       "Custom: the picture the other picture settings describe, which changes the picture from the console's",
+        .description = "Console: use console accuracy settings. Custom: use the configured accuracy settings. "
+                       "Render resolution and overscan crop apply in both modes.",
         .choices = g_modes,
         .nchoices = 2,
-        .page = "Picture",
-        .order = 10,
-        .help = "Console: the console's picture. Custom: the settings below",
+        .audience = RL_AUDIENCE_DEBUG,
         .choice_labels = g_ui_n64_picture_mode_labels,
     },
     {
@@ -61,7 +50,7 @@ static const rl_setting_def g_console[] = {
         .min_int = 0,
         .max_int = 3,
         .step_int = 1,
-        .audience = RL_AUDIENCE_ADVANCED,
+        .audience = RL_AUDIENCE_DEBUG,
     },
     BOOL_DEF("super_sampled_readback", "Super-sampled read back",
              "The game reads back the upscaled framebuffer averaged to its own resolution, not one drawn at it. On, it "
@@ -119,7 +108,7 @@ static const rl_setting_def g_console[] = {
                        "picture from the console's",
         .choices = g_deinterlace,
         .nchoices = 2,
-        .audience = RL_AUDIENCE_ADVANCED,
+        .audience = RL_AUDIENCE_DEBUG,
         .choice_labels = g_ui_n64_picture_deinterlace_labels,
     },
 };
@@ -205,9 +194,13 @@ void rl_n64_declare_picture(const char *const *defaults)
 
 void rl_n64_picture_get(rl_n64_picture *out)
 {
+    uint32_t upscale = rl_setting_enum("n64.picture.upscale");
+    uint32_t scale = upscale == 4 ? rl_n64_auto_upscale(__atomic_load_n(&g_screen_h, __ATOMIC_RELAXED)) : 1u << upscale;
+    uint32_t crop = (uint32_t)rl_setting_int("n64.picture.crop_overscan");
     if (rl_setting_enum("n64.picture.mode") == 0) {
         *out = (rl_n64_picture){
-            .upscale = 1,
+            .upscale = scale,
+            .crop_overscan = crop,
             .readback_dither = true,
             .native_tex_rect = true,
             .vi_aa = true,
@@ -219,9 +212,8 @@ void rl_n64_picture_get(rl_n64_picture *out)
         };
         return;
     }
-    uint32_t upscale = rl_setting_enum("n64.picture.upscale");
     *out = (rl_n64_picture){
-        .upscale = upscale == 4 ? rl_n64_auto_upscale(__atomic_load_n(&g_screen_h, __ATOMIC_RELAXED)) : 1u << upscale,
+        .upscale = scale,
         .downscale_steps = (uint32_t)rl_setting_int("n64.picture.downscale_steps"),
         .super_sampled_readback = rl_setting_bool("n64.picture.super_sampled_readback"),
         .readback_dither = rl_setting_bool("n64.picture.readback_dither"),
@@ -233,7 +225,7 @@ void rl_n64_picture_get(rl_n64_picture *out)
         .dither_filter = rl_setting_bool("n64.picture.dither_filter"),
         .divot = rl_setting_bool("n64.picture.divot"),
         .gamma_dither = rl_setting_bool("n64.picture.gamma_dither"),
-        .crop_overscan = (uint32_t)rl_setting_int("n64.picture.crop_overscan"),
+        .crop_overscan = crop,
         .weave = rl_setting_enum("n64.picture.deinterlace") == 1,
     };
 }

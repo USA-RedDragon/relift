@@ -9,6 +9,7 @@
 #include "gpu3d.h"
 #include "nds.h"
 #include "nds_dev.h"
+#include "slot1.h"
 
 /** @brief A tick that never comes. */
 #define NDS_NEVER UINT64_MAX
@@ -401,6 +402,10 @@ struct rl_nds {
     /** @brief The scheduler has these two CPUs only (nds_order may skip a call while the other is ahead). */
     bool pair;
     rl_sched_cpu *cpu[2];
+    struct {
+        uint64_t period;
+        uint32_t addr, value;
+    } poll7;
 
     rl_arm32_cp15 cp15;
     rl_arm32_tcm tcm;
@@ -443,6 +448,10 @@ struct rl_nds {
     nds_dma dma[2];
     nds_keypad pad;
     nds_cart cart;
+    /** @brief Optional AUXSPI backend; its lifetime spans cartridge resets. */
+    rl_nds_slot1_device slot1;
+    bool slot1_selected;
+    rl_event slot1_ireq;
     nds_spi spi;
     nds_rtc rtc;
     nds_sound snd;

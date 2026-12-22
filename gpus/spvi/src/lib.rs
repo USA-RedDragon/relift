@@ -68,7 +68,10 @@ enum Ty {
     Ptr(u32),
     /// A storage or sampled image, or a sampled image (image and sampler):
     /// two registers, as a pointer ([`code`]'s image tag and the element).
-    Image,
+    Image {
+        dim: u32,
+        arrayed: bool,
+    },
     Other,
 }
 
@@ -361,7 +364,10 @@ impl Module {
             let op = (w[i] & 0xffff) as u16;
             let a = &w[i + 1..i + n];
             i += n;
-            if (41..=51).contains(&op) || op == OP_VARIABLE || op == OP_FUNCTION_PARAMETER {
+            if (41..=OP_SPEC_CONSTANT_OP).contains(&op)
+                || op == OP_VARIABLE
+                || op == OP_FUNCTION_PARAMETER
+            {
                 m.id_ty[a[1] as usize] = a[0];
             }
             match op {
@@ -393,8 +399,18 @@ impl Module {
                 OP_TYPE_POINTER => {
                     m.types.insert(a[0], Ty::Ptr(a[2]));
                 }
-                25 | 27 => {
-                    m.types.insert(a[0], Ty::Image);
+                25 => {
+                    m.types.insert(
+                        a[0],
+                        Ty::Image {
+                            dim: a[2],
+                            arrayed: a[4] != 0,
+                        },
+                    );
+                }
+                27 => {
+                    let image = m.ty(a[1]).clone();
+                    m.types.insert(a[0], image);
                 }
                 op if (19..=39).contains(&op) => {
                     m.types.insert(a[0], Ty::Other);

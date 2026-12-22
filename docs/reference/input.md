@@ -157,11 +157,12 @@ add controls. Extra ports and controls are marked in the self-description
 
 ## Bindings
 
-A binding is a comma separated list of host inputs: `gamepad:south`,
-`gamepad2:left_x-`, `key:z`, `mouse:left`, `mouse:look_x`. Names come from
-`runtime/core/include/relift/input_names.h`. A bare `gamepad` is the pad of
-the control's port (`pN` reads pad N, any other port reads pad 1; `gamepadN`
-names a pad). A `+` or `-` suffix keeps one half of a range.
+A binding is a comma-separated list of up to eight alternatives, such as
+`gamepad:south`, `gamepad2:left_x-`, `key:z`, `mouse:left`, or `mouse:look_x`.
+Names come from `runtime/core/include/relift/input_names.h`. A bare
+`gamepad` is the pad of the control's port (`pN` reads pad N, any other
+port reads pad 1; `gamepadN` names a pad). A `+` or `-` suffix keeps one
+half of a range.
 
 The key binding setting type is `bind.<port id>.<control id>`; its value is
 the list. A launcher passes it like any setting; the runtime applies it with
@@ -253,12 +254,33 @@ entries.
 | `input.left_stick_dead_zone` | 0 to 50: how far in percent the left stick moves from center before the game sees it, the stick read as a pair (a circle, so it never snaps to an axis); 0 leaves it as the controller reports it. The game's own dead zone still follows | `0` |
 | `input.right_stick_dead_zone` | 0 to 50: the same for the right stick | `0` |
 | `input.measure_dead_zones` | A button: press it, move both sticks all the way around for 3 seconds, then let go for 2 seconds; each stick's dead zone is set 2 points past the farthest point it rested at | |
-| `input.pad_background` | `true`, `false`: controllers play the game while another window has the focus (desktop); the keyboard and mouse still need the game's window | `false` |
+| `input.pad_background` | `true`, `false`: on SDL window paths that receive background joystick events, allow controller input while the game window is unfocused; this does not enable background keyboard or mouse input | `false` |
 
+### Opening the menu
+
+| Setting | Values | Default |
+| --- | --- | --- |
 | `menu.shortcut` | `f1`, `f1_insert`, `f1_insert_escape`: the keys that open and close relift's menu while the game runs (F1 always; Insert; Esc as a PC game's pause menu, which inside the menu still goes back) | `f1` |
 | `menu.pad_button` | `home`, `none`, `paddle_left`, `paddle_right`: the controller button that opens and closes the menu (a back button of a pad that has them); `none` leaves every button to the game | `home` |
+| `input.menu` | Additional bindings that open and close the pause sheet in an SDL game window. Separate alternatives with commas and join up to four simultaneous inputs with `&`, such as `gamepad:left_shoulder&gamepad:right_paddle1`. Unnumbered pad inputs in a chord must be held on the same controller. Append `@250ms` or `@1s` to fire once after a hold (1 ms to 60 s). | Empty |
 
-A game may set other defaults for them in its `[defaults]` table.
+F1, a controller's Guide/Home button or a PlayStation touchpad click opens the menu by default. On SDL, when Steam Input owns a controller's Guide button, hold Back and Start on that controller for one second to open the pause sheet instead. The automatic hold applies only with `menu.pad_button = "home"` and no explicit `input.menu`; ordinary Back and Start presses still reach the game. `input.menu` adds alternatives to the standard menu shortcuts; a configured binding toggles the pause sheet once, whether the sheet is open or closed.
+
+To add Back and Start pressed together, put this in the project's `relift.toml`:
+
+```toml
+[defaults.input]
+menu = "gamepad:back&gamepad:start"
+```
+
+To require both buttons to be held for one second instead:
+
+```toml
+[defaults.input]
+menu = "gamepad:back&gamepad:start@1s"
+```
+
+A player's setting overrides the project's default. Resetting the setting returns to the project's default, or to no additional binding if the project declares none.
 
 ## Mouse
 

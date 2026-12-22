@@ -20,7 +20,7 @@ relift build
 relift run
 ```
 
-`relift build` makes a shipped build: the runtime is linked in, no code is loaded at run time, and the program is packaged for this host ([Package a game for each host](../guides/packaging.md)). `relift run` builds a development build when it needs one and runs it.
+`relift build` makes a release build: the runtime is linked in, and no guest code is loaded at run time. Eligible builds can also produce a package when packaging is enabled and the host tools are available. See [Package a game for each host](../guides/packaging.md) for the requirements. `relift run` builds a development build when it needs one and runs it on supported hosts.
 
 Both commands keep their artifacts in the cache directory. The cache can be copied to another path, and the next build reuses it ([Use relift](../guides/usage.md#projects-and-the-cache)).
 

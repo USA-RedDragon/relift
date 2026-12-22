@@ -41,7 +41,8 @@ pub(crate) fn check_range(offset: u64, len: usize, size: u64, what: &str) -> Res
 pub fn read_vec(s: &dyn Storage, offset: u64, len: u64) -> Result<Vec<u8>> {
     let len = usize::try_from(len)
         .map_err(|_| Error::Format(format!("read of {len:#x} bytes does not fit in memory")))?;
-    let mut v = vec![0u8; len];
+    check_range(offset, len, s.size(), "storage")?;
+    let mut v = crate::bytes::buffer(len, "storage")?;
     s.read_at(offset, &mut v)?;
     Ok(v)
 }
@@ -214,6 +215,11 @@ impl Storage for SubStorage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_impossible_lengths_before_allocating() {
+        assert!(read_vec(&MemStorage(Vec::new()), 1, u64::MAX).is_err());
+    }
 
     #[test]
     fn a_positional_read_fills_the_buffer_from_its_offset() {

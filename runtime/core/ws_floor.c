@@ -5,6 +5,7 @@
 #include "ws_floor.h"
 
 #include "core.h"
+#include "number.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -12,13 +13,18 @@
 uint64_t rl_ws_floor_mb(uint64_t ram_mb, const char *env)
 {
     uint64_t mb = ram_mb / 4 < 4096 ? ram_mb / 4 : 4096;
-    if (env && *env) {
-        if (*env >= '0' && *env <= '9')
-            mb = strtoull(env, NULL, 10);
-        else if (!strcmp(env, "off") || !strcmp(env, "no") || !strcmp(env, "false"))
+    if (env) {
+        if (!strcmp(env, "off") || !strcmp(env, "no") || !strcmp(env, "false"))
             mb = 0;
+        else {
+            char error[160];
+            if (!rl_number_u64("RELIFT_WS_FLOOR_MB", env, 10, 0, UINT64_MAX, &mb, error, sizeof error)) {
+                fprintf(stderr, "relift: %s\n", error);
+                exit(2);
+            }
+        }
     }
-    return mb > ram_mb / 2 ? ram_mb / 2 : mb;
+    return mb;
 }
 
 #if defined(_WIN32)
@@ -51,7 +57,14 @@ int rl_ws_floor_start(void)
     SIZE_T lo = 0, hi = 0;
     DWORD flags = 0;
     GetProcessWorkingSetSizeEx(GetCurrentProcess(), &lo, &hi, &flags);
-    SIZE_T want = (SIZE_T)mb << 20, room = (SIZE_T)256 << 20;
+    SIZE_T room = (SIZE_T)256 << 20;
+    uint64_t max_mb = (uint64_t)((SIZE_MAX - room) >> 20);
+    if (mb > max_mb) {
+        fprintf(stderr, "relift: invalid RELIFT_WS_FLOOR_MB (expected 0..%llu on this host)\n",
+                (unsigned long long)max_mb);
+        exit(2);
+    }
+    SIZE_T want = (SIZE_T)mb << 20;
     SIZE_T top = hi > want + room ? hi : want + room;
     if (SetProcessWorkingSetSizeEx(GetCurrentProcess(), want, top,
                                    QUOTA_LIMITS_HARDWS_MIN_DISABLE | QUOTA_LIMITS_HARDWS_MAX_DISABLE)) {

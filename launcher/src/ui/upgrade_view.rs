@@ -1,5 +1,5 @@
 //! Release consent lives in Settings and shares Activity's download workers.
-use super::{addons_view::primary, bold, tone_mut, Launcher, Navigate};
+use super::{addons_view::primary, bold, tone_mut, Launcher, Navigate, Register, Role};
 use crate::{
     upgrade::{Phase, Updates, CURRENT},
     DownloadState, Manager,
@@ -25,7 +25,8 @@ pub(crate) fn update_receipt(
 
 impl Launcher {
     pub fn start_checks(&mut self, index: Option<&str>) {
-        if let Some(root) = super::settings_view::data_dir() {
+        if crate::upgrade::SUPPORTED {
+            let root = super::settings_view::data_dir().unwrap_or_default();
             self.upgrade = Updates::new(root, index);
             if let Err(e) = self.upgrade.resume(CURRENT) {
                 self.upgrade.error = e.to_string();
@@ -63,50 +64,161 @@ impl Launcher {
             self.preferences_open = true;
             self.update_from_start = true;
         }
-        if u.open && !self.components.installed().0.is_empty() {
-            self.components.discover();
-        }
         if u.checking() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
     }
     pub(super) fn release_settings(&mut self, ui: &mut Ui, phone: bool) {
         super::navigation::rows(ui.ctx());
-        let pad = if phone {
-            8.
-        } else {
-            (ui.available_width() * 0.04).min(50.)
-        };
-        ui.horizontal_top(|ui|{
-   ui.spacing_mut().item_spacing.x=0.;ui.add_space(pad);
-   ui.vertical(|ui|{
-   ui.set_width(ui.available_width()-pad);ui.spacing_mut().item_spacing=egui::vec2(8.,8.);ui.spacing_mut().interact_size.y=44.;
-   if phone {ui.spacing_mut().button_padding.x=9.;ui.style_mut().text_styles.insert(egui::TextStyle::Button,egui::FontId::proportional(13.));}
-   let u=&mut self.upgrade;
-   ui.horizontal(|ui|{
-     ui.label(RichText::new("Updates").font(bold(if phone{19.}else{26.})));
-     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-      if ui.add_enabled(u.can_check(),egui::Button::new("Check now")).nav().clicked(){u.check();self.components.refresh();}
-     });
-   });
-   ui.label(RichText::new(format!("{} · Stable releases",u.status)).color(tone_mut()));
-   let mut auto=u.auto;
-   super::components_view::check_box(ui,&mut auto,"Check automatically",ui.available_width().min(240.));
-   if auto!=u.auto{if let Err(e)=u.automatic(auto){u.error=e.to_string();}}
-   ui.label(RichText::new("Checks only. You choose what to download and when to install it.").size(13.).color(tone_mut()));
-   #[cfg(target_os="linux")]
-   if let Some(app)=&mut self.appimage{app.portable(ui);}
-   if let Err(e)=release(ui,u,&mut self.components,phone){u.error=e.to_string();}
-   if let Err(e)=component_rows(ui,u,&mut self.components,phone){u.error=e.to_string();}
-   if !u.error.is_empty() && (u.offer.is_none() || u.state!=Phase::Failed){ui.colored_label(super::source_view::tone_error(),&u.error);}
-   ui.add_space(16.);ui.label(RichText::new("Direct downloads come from relift’s GitHub Releases. The launcher, CLI and runtimes update separately.").size(13.).color(tone_mut()));
-   });});
+        let u = &mut self.upgrade;
+        let width = ui.available_width();
+        ui.spacing_mut().item_spacing = egui::vec2(8., 0.);
+        ui.spacing_mut().interact_size.y = 44.;
+        ui.horizontal(|ui| {
+            ui.set_width(width);
+            ui.label(RichText::new("Updates").font(bold(if phone { 19. } else { 28. })));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if phone {
+                    ui.spacing_mut().button_padding.x = 8.;
+                }
+                let button = super::outlined_button(
+                    "Check now",
+                    super::control(if phone { 13. } else { 15. }),
+                );
+                if ui.add_enabled(u.can_check(), button).nav().clicked() {
+                    u.check();
+                }
+            });
+        });
+        ui.add_space(6.);
+        updates_copy(
+            ui,
+            &u.status,
+            15.,
+            22.,
+            if u.check_failed {
+                super::source_view::tone_error()
+            } else {
+                tone_mut()
+            },
+        );
+        ui.add_space(10.);
+        if automatic_checkbox(ui, u.auto()).clicked() {
+            let _ = u.automatic(!u.auto());
+        }
+        if let Some(error) = &u.preference_error {
+            ui.colored_label(super::source_view::tone_error(), error);
+        }
+        ui.add_space(4.);
+        updates_copy(
+            ui,
+            "Checks only. You choose what to download and when to install it.",
+            13.,
+            19.,
+            tone_mut(),
+        );
+        ui.add_space(18.);
+        let (line, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.), egui::Sense::hover());
+        ui.painter().hline(
+            line.x_range(),
+            line.center().y,
+            egui::Stroke::new(1., super::tone_line()),
+        );
+        ui.add_space(18.);
+        updates_copy(ui, "Check now checks GitHub once for launcher updates. It doesn’t change your automatic check setting.", 13., 19., tone_mut());
+        ui.spacing_mut().item_spacing.y = 8.;
+        #[cfg(target_os = "linux")]
+        if let Some(app) = &mut self.appimage {
+            ui.add_space(16.);
+            app.portable(ui);
+        }
+        if let Err(e) = release(ui, u, &mut self.components, phone) {
+            u.error = e.to_string();
+        }
+        if let Err(e) = component_rows(ui, u, &mut self.components, phone) {
+            u.error = e.to_string();
+        }
+        if !u.error.is_empty() && (u.offer.is_none() || u.state != Phase::Failed) {
+            ui.colored_label(super::source_view::tone_error(), &u.error);
+        }
         if !self.upgrade.open && self.update_from_start {
             self.update_from_start = false;
             self.preferences_open = false;
         }
     }
 }
+fn updates_copy(ui: &mut Ui, text: &str, size: f32, line: f32, color: egui::Color32) {
+    let mut job = egui::text::LayoutJob::simple(
+        text.to_owned(),
+        egui::FontId::proportional(size),
+        color,
+        ui.available_width(),
+    );
+    job.sections[0].format.line_height = Some(line);
+    ui.label(job);
+}
+
+pub(super) fn automatic_update_control() -> egui::Id {
+    egui::Id::new("automatic-launcher-updates")
+}
+
+pub(super) fn focus_automatic_update(ctx: &egui::Context) {
+    ctx.data_mut(|data| data.insert_temp(automatic_update_control(), true));
+}
+
+fn automatic_checkbox(ui: &mut Ui, on: bool) -> egui::Response {
+    use super::{control, tone_accent, tone_ink, tone_paper, tone_soft, DARK};
+    use egui::{pos2, vec2, Align2, Color32, Rect, Sense, Stroke, StrokeKind};
+
+    let label = "Check for launcher updates automatically";
+    let id = automatic_update_control();
+    let (_, rect) = ui.allocate_space(vec2(ui.available_width(), 44.));
+    let response = ui.interact(rect, id, Sense::click());
+    if ui.ctx().data_mut(|data| data.remove_temp::<bool>(id)) == Some(true) {
+        response.request_focus();
+    }
+    response.register(Role::Toggle);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), on, label)
+    });
+    let p = ui.painter();
+    if response.has_focus() && super::navigation::active(ui.ctx()) {
+        p.rect_stroke(rect, 8, Stroke::new(6., tone_soft()), StrokeKind::Outside);
+    }
+    let square = Rect::from_center_size(rect.left_center() + vec2(10., 0.), vec2(20., 20.));
+    let outline = Color32::from_gray(if DARK.get() { 133 } else { 118 });
+    let surface = if DARK.get() {
+        Color32::from_gray(59)
+    } else {
+        tone_paper()
+    };
+    p.rect(
+        square,
+        3,
+        if on { tone_accent() } else { surface },
+        Stroke::new(1., if on { tone_accent() } else { outline }),
+        StrokeKind::Inside,
+    );
+    if on {
+        p.add(egui::Shape::line(
+            [vec2(4., 10.), vec2(8., 14.), vec2(16., 6.)]
+                .into_iter()
+                .map(|v| square.min + v)
+                .collect(),
+            Stroke::new(2., tone_paper()),
+        ));
+    }
+    p.text(
+        pos2(rect.left() + 30., rect.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        control(14.),
+        tone_ink(),
+    );
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 fn heading(ui: &mut Ui, phone: bool, name: &str, current: &str, version: &str) {
     ui.add_space(8.);
     ui.separator();
@@ -138,6 +250,33 @@ fn heading(ui: &mut Ui, phone: bool, name: &str, current: &str, version: &str) {
             }
         });
     });
+}
+
+pub(super) fn has_actionable_component_offer(
+    ctx: &egui::Context,
+    updates: &Updates,
+    manager: &Manager,
+) -> bool {
+    let offers = manager.upgrades();
+    if offers.is_empty() {
+        return false;
+    }
+    let active = manager.views();
+    offers.iter().any(|(_, component)| {
+        let id = component.id();
+        let version = &component.version;
+        if let Some(item) = active.iter().find(|item| {
+            manager.component_of(item.id) == Some(component)
+                && item.state != DownloadState::Cancelled
+        }) {
+            return matches!(item.state, DownloadState::Failed(_));
+        }
+        let deferred = egui::Id::new(("deferred", &id, version));
+        !updates.hidden(&id, version)
+            && !ctx
+                .data(|data| data.get_temp::<bool>(deferred))
+                .unwrap_or_default()
+    })
 }
 
 fn component_rows(
@@ -249,6 +388,9 @@ fn component_rows(
     }
     Ok(())
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod consent_tests;
 
 #[test]
 fn failed_verification_explains_the_failure_above_retry() {

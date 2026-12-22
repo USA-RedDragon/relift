@@ -34,6 +34,7 @@ compare() {
         wanted "$(basename "$want" .out)" || continue
         name=$(basename "$want")
         got=$1/$name
+        err=$1/${name%.out}.err
         if cmp -s "$want" "$got"; then
             echo "ok   $2 ${name%.out}"
         else
@@ -43,15 +44,19 @@ compare() {
         fi
         nets=0
         [ -f "$here/expected/${name%.out}.net" ] && nets=$(cat "$here/expected/${name%.out}.net")
-        if ! grep -q " $nets calls\? through the safety net" "$1/${name%.out}.err"; then
+        if ! grep -q " $nets calls\? through the safety net" "$err"; then
             echo "FAIL $2 ${name%.out}: safety net used or no stats line"
-            grep 'relift' "$1/${name%.out}.err" | head -5
+            grep 'relift' "$err" | head -5
+            fail=1
+        fi
+        if [ "${name%.out}" = jitrewrite ] && ! grep -Fq 'relift: rtcode: compiler verifier on' "$err"; then
+            echo "FAIL $2 jitrewrite: no verified compiled trace"
             fail=1
         fi
         if [ -f "$here/expected/${name%.out}.rt" ]; then
             want=$(cat "$here/expected/${name%.out}.rt")
             got=$(sed -n 's/.* \([0-9][0-9]*\) entries into run-time code, \([0-9][0-9]*\) pages of run-time code.*/\1 \2/p' \
-                "$1/${name%.out}.err" | tail -1)
+                "$err" | tail -1)
             if [ "$got" != "$want" ]; then
                 echo "FAIL $2 ${name%.out}: run-time code entries and pages ${got:-not reported}, $want expected"
                 fail=1
@@ -59,7 +64,7 @@ compare() {
         fi
         if [ -f "$here/expected/${name%.out}.query" ]; then
             most=$(cat "$here/expected/${name%.out}.query")
-            got=$(sed -n 's/.* \([0-9][0-9]*\) address queries.*/\1/p' "$1/${name%.out}.err" | tail -1)
+            got=$(sed -n 's/.* \([0-9][0-9]*\) address queries.*/\1/p' "$err" | tail -1)
             if [ -z "$got" ] || [ "$got" -gt "$most" ]; then
                 echo "FAIL $2 ${name%.out}: ${got:-no} address queries, at most $most expected"
                 fail=1
@@ -67,8 +72,17 @@ compare() {
         fi
     done
 }
-RELIFT_STATS=1 "$here/run.sh" "$work/lifted/bin" "$work/wine"
+RELIFT_STATS=1 RELIFT_CHECK_HOST_MAPS=1 "$here/run.sh" "$work/lifted/bin" "$work/wine"
 compare "$work/wine" wine
+if wanted jitregions && [ "$(uname -s)" = Linux ]; then
+    status=0
+    (cd "$work/wine/work" && RELIFT_TEST_NX=1 WINEDEBUG=-all timeout 60 wine "$work/lifted/bin/jitregions.exe") \
+        >"$work/wine/nx.out" 2>"$work/wine/nx.err" || status=$?
+    if [ "$status" != 70 ] || ! grep -Fq 'refusing to execute unlifted code' "$work/wine/nx.err"; then
+        echo "FAIL wine jitregions: non-executable target (exit $status)"
+        fail=1
+    fi
+fi
 if [ -n "${WINVM_DIR:-}" ] && [ -n "${VM_SCRIPTS:-}" ]; then
     RELIFT_STATS=1 "$here/vm-run.sh" "$work/lifted/bin" "$work/vm" lifted
     compare "$work/vm" vm

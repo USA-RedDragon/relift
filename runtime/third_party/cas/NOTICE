@@ -1,0 +1,6 @@
+AMD FidelityFX Contrast Adaptive Sharpening, MIT (LICENSE is the notice in the header).
+ffx_cas.h is ffx-cas/ffx_cas.h from https://github.com/GPUOpen-Effects/FidelityFX-CAS
+at 9fabcc9a2c45f958aff55ddfda337e74ef894b7f, unchanged, SHA-256
+3224935584202390ca9bc0149a45973ad2269f4d874abb2ff13625263fc036e0.
+The window shader (runtime/core/shaders/cas.comp) uses CasSetup and the
+no-scaling CasFilter with the MIT ffx_a.h from ../fsr1.

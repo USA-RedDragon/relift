@@ -35,6 +35,7 @@ static VkBool32 report_message(VkDebugReportFlagsEXT flags, VkDebugReportObjectT
                                 layer ? t.scratch : 0, message ? t.scratch + prefix : 0, vk->report_user};
             fesetenv(FE_DFL_ENV);
             rc = enter(&t, vk->report_pc, args, &result);
+            vk_publish(vk, a->image.mem);
         }
         if (fresh) {
             int status = notify(a, depth, EMBED_THREAD_DETACH, host);

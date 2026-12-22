@@ -1,0 +1,18 @@
+Arm Accuracy Super Resolution (Arm ASR) Generic Library, MIT (see LICENSE).
+https://github.com/arm/accuracy-super-resolution-generic-library
+Revision 0501f490bd9946a2e1806b5363d7ab8a9a6a5e0a
+
+Only include/gpu (excluding CPU and HLSL headers) and the six GLSL passes
+from src/backends/vk/shaders/fsr2/glsl are included, under gpu and shaders
+respectively. All vendored shader sources are unchanged. No SDK binaries are required.
+
+Regenerate runtime/core/asr_data.h with python3 runtime/core/shaders/gen_asr.py
+(glslc and spirv-val). The generator selects Balanced, native half arithmetic
+and jitter cancellation. It makes the depth-clip conversion to FFXM_MIN16_F
+explicit for glslc, moves constant buffers to set 1, matches Arm's
+RG16F exposure allocation, and writes the four fragment passes' attachments
+with compute image stores in the same formats. The lock and luminance passes
+already use compute. The host dispatch shares relift's FSR 2 conventions for
+camera, motion, exposure, moved-surface mask and history reset. The Balanced
+preset uses packed RGB history and separate signed temporal reactivity instead
+of FSR 2's RGBA history and luma history.

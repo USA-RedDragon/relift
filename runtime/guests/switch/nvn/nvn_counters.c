@@ -48,6 +48,7 @@ static struct qslot {
     VkQueryPool occ, stats, xfb;
     bool xfb_tried, has_xfb[BATCH];
     uint32_t pending;
+    uint32_t ended;
     /** @brief Queries the completion read, which the slot's next batch resets first. */
     uint32_t dirty;
     nvn_gfx *owner[BATCH];
@@ -392,8 +393,8 @@ static void complete(uint32_t s)
     static uint64_t occ[BATCH], stats[BATCH][STATS], ts[EVENTS + 1];
     uint32_t np = qs[s].pending, n = rps[s].n;
     uint64_t seen = rl_guest_clock_ns();
-    bool ok = true;
-    if (np)
+    bool ok = np <= qs[s].ended;
+    if (ok && np)
         ok = VK(vkGetQueryPoolResults)(g.dev, qs[s].occ, 0, np, sizeof occ[0] * np, occ, sizeof occ[0],
                                        VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) == VK_SUCCESS;
     /* The statistics in runs of slots that had the query (a slot without one never becomes available: WAIT on it
@@ -717,8 +718,6 @@ static uint64_t occ_value(void)
 
 int nvn_counters_reset(replay *r, uint32_t type)
 {
-    if (type == 15)
-        return nvn_vk_stop(r, "nvnCommandBufferResetCounter: ZCull statistics are unsupported");
     if (type == 0 || type >= NVN_COUNTERS)
         return RL_OK;
     nvn_gfx *st = r->st;
@@ -762,9 +761,11 @@ void nvn_counters_close(VkCommandBuffer cb)
         VK(vkCmdWriteTimestamp)(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, rps[rec].pool, rps[rec].n);
 }
 
+bool nvn_counters_need_submit(void) { return rps[rec].n || qs[rec].pending; }
+
 void nvn_counters_submitted(uint64_t value)
 {
-    if (!rps[rec].n && !qs[rec].pending)
+    if (!nvn_counters_need_submit())
         return;
     uint64_t cg = 0, cn = 0;
     bool cal = rps[rec].n && nvn_vk_calibrate(&cg, &cn);
@@ -803,7 +804,7 @@ void nvn_counters_abandon(void)
     rps[rec].queued = false;
     rps[rec].claimed = false;
     rps[rec].done = false;
-    qs[rec].pending = 0;
+    qs[rec].pending = qs[rec].ended = 0;
     pthread_mutex_unlock(&rq.mu);
 }
 
@@ -1154,6 +1155,7 @@ void nvn_counters_slot(uint32_t slot)
 
 void nvn_counters_batch_begin(VkCommandBuffer cb)
 {
+    qs[rec].ended = 0;
     if (!qs[rec].dirty)
         return;
     VK(vkCmdResetQueryPool)(cb, qs[rec].occ, 0, qs[rec].dirty);
@@ -1235,12 +1237,22 @@ int nvn_counters_report(replay *r, uint32_t type, uint64_t addr)
     nvn_gfx *st = r->st;
     if (type < NVN_COUNTERS)
         __atomic_fetch_add(&reports_by_type[type], 1, __ATOMIC_RELAXED);
+    if (type == NVN_COUNTER_ZCULL) {
+        if (t_cc)
+            return nvn_vk_range_fail("ZCull receipts require serial replay");
+        const uint32_t words[4] = { 0 };
+        uint64_t at = nvn_gpu_guest(addr);
+        nvn_guest_view view = nvn_guest(r->mem);
+        if (!nvn_guest_access(view, at, sizeof words, RL_VM_W))
+            return nvn_vk_stop(r, "invalid destination for a ZCull receipt");
+        if (!nvn_vk_flush(r) || !nvn_vk_reading_guest(at, sizeof words))
+            return nvn_vk_stop(r, "the host device failed a submit");
+        nvn_span_touch(at, sizeof words);
+        nvn_replay_write(NVN_RW_REPORT, view, at, words, sizeof words);
+        return RL_OK;
+    }
     bool counted = type != 0 && type != NVN_COUNTER_TIMESTAMP_TOP;
     if (counted) {
-        /* The hardware has four ZCull statistics. Their guest layout is not established: never write a
-         * scalar value/timestamp pair over what may be a different record. */
-        if (type == 15)
-            return nvn_vk_stop(r, "nvnCommandBufferReportCounter: unsupported ZCull statistics report layout");
         if (type >= NVN_COUNTERS)
             return nvn_vk_stop(r, "nvnCommandBufferReportCounter of counter type %u, which the layer does not count",
                                type);
@@ -1318,6 +1330,8 @@ void nvn_counters_close_query(void)
     if (qs[rec].has_stats[oq.slot])
         VK(vkCmdEndQuery)(g.cb, qs[rec].stats, oq.slot);
     VK(vkCmdEndQuery)(g.cb, qs[rec].occ, oq.slot);
+    if (oq.slot == qs[rec].ended)
+        qs[rec].ended++;
 }
 
 void nvn_counters_list_draw(nvn_gfx *st) { st->counter_list |= STATS_TYPES & ((1u << NVN_COUNTERS) - 1u); }
@@ -1421,6 +1435,8 @@ void nvn_counters_publish_draws(nvn_counters_ctx *c, const nvn_gfx *from, nvn_gf
         qs[rec].has_xfb[s] = c->has_xfb[i];
     }
     qs[rec].pending = base + c->pending;
+    if (base == qs[rec].ended)
+        qs[rec].ended += c->pending - (uint32_t)c->oq.open;
     if (c->oq.open) {
         oq.open = true;
         oq.tess = c->oq.tess;
@@ -1689,10 +1705,11 @@ static void cond_compute(uint32_t e, uint32_t n, uint64_t other, bool equal)
     /* The predicate is read by conditional rendering (stage 0x40000, access 0x100000). */
     VkMemoryBarrier rb = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
                            .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
-                           .dstAccessMask = (VkAccessFlags)0x100000 | VK_ACCESS_SHADER_READ_BIT };
+                           .dstAccessMask = (VkAccessFlags)0x100000 | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_HOST_READ_BIT };
     VK(vkCmdPipelineBarrier)(g.cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                             (VkPipelineStageFlags)0x40000 | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &rb, 0, NULL,
-                             0, NULL);
+                             (VkPipelineStageFlags)0x40000 | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                                 VK_PIPELINE_STAGE_HOST_BIT,
+                             0, 1, &rb, 0, NULL, 0, NULL);
 }
 
 /** @brief A free entry of the slot recorded into, or UINT32_MAX. */
@@ -1719,6 +1736,10 @@ static bool report_slots(uint32_t sl, int i, uint32_t *from, uint32_t *to)
         if (!s->ev[j].report && s->ev[j].st == e->st && s->ev[j].type == e->type) {
             *from = s->ev[j].slot;
             *to = e->slot;
+            if (*to > qs[sl].ended) {
+                nvn_vk_missing_signal("query pool", (uintptr_t)qs[sl].occ, "query", *to - 1, qs[sl].ended);
+                return false;
+            }
             for (uint32_t q = *from; q < *to; q++)
                 if (qs[sl].owner[q] != e->st)
                     return false;
@@ -1936,6 +1957,22 @@ int nvn_counters_cond_gpu_check(replay *r, const uint64_t *values, uint32_t n, u
     return 0;
 }
 
+static bool saw_wait;
+
+static VkResult reject_query_wait(VkDevice dev, VkQueryPool pool, uint32_t first, uint32_t count,
+                                  size_t bytes, void *data, VkDeviceSize stride, VkQueryResultFlags flags)
+{
+    (void)dev;
+    (void)pool;
+    (void)first;
+    (void)count;
+    (void)bytes;
+    (void)data;
+    (void)stride;
+    saw_wait = (flags & VK_QUERY_RESULT_WAIT_BIT) != 0;
+    return VK_NOT_READY;
+}
+
 int nvn_counters_cond_gpu_exact_check(const uint8_t *mem, uint64_t addr)
 {
     if (!g.cond_render || !g.query_ok)
@@ -1946,6 +1983,38 @@ int nvn_counters_cond_gpu_exact_check(const uint8_t *mem, uint64_t addr)
     memset(&st, 0, sizeof st);
     nvn_gfx_init(&st);
     replay r = { .mem = mem, .st = &st };
+    void (*saved)(void) = g.fns.f[VKG_vkGetQueryPoolResults];
+    saw_wait = false;
+    g.fns.f[VKG_vkGetQueryPoolResults] = (void (*)(void))reject_query_wait;
+    qs[rec].pending = 1;
+    complete(rec);
+    qs[rec].dirty = 0;
+    g.fns.f[VKG_vkGetQueryPoolResults] = saved;
+    if (saw_wait) {
+        nvn_unlock();
+        return 34;
+    }
+    if (!nvn_vk_begin(&r) || nvn_counters_reset(&r, 1) != RL_OK ||
+        nvn_counters_begin(&st, false, false) != 0 || nvn_counters_report(&r, 1, addr) != RL_OK)
+        rc = 30;
+    if (!rc) {
+        event *report = &rps[rec].ev[rps[rec].n - 1];
+        report->slot = 2;
+        qs[rec].owner[1] = &st;
+        VkBuffer buf;
+        uint64_t offset;
+        if (nvn_counters_cond_gpu(addr, 0, true, &buf, &offset)) {
+            nvn_unlock();
+            return 31;
+        }
+        const char *why = nvn_vk_lost_text();
+        if (!why || !strstr(why, "query pool 0x") || !strstr(why, "query 1"))
+            rc = 32;
+        report->slot = 1;
+        nvn_vk_test_clear_lost();
+        if (!nvn_vk_flush(&r))
+            rc = 33;
+    }
     /* The predicate is the console's comparison of two 64-bit counters: a sum that carries into the high half is
      * neither 0 nor its low half. */
     static const struct {

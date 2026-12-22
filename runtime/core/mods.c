@@ -4,6 +4,7 @@
  * writes and the live switch at frame boundaries (relift/mods.h).
  */
 #include "core.h"
+#include "mod_file.h"
 
 #include <stdarg.h>
 
@@ -32,6 +33,7 @@ bool rl_mods_default_dir(char *out, size_t cap)
 
 /** @brief One published set of on flags: immutable once published. */
 struct rl_mod_snapshot {
+    size_t refs;
     uint32_t count;
     uint64_t words[];
 };
@@ -39,14 +41,55 @@ struct rl_mod_snapshot {
 /** @brief The newest snapshot. Every change publishes a new one with one atomic swap; readers take the pointer once. */
 static struct rl_mod_snapshot *_Atomic g_snap;
 
-/**
- * @brief Replaced snapshots are freed only after this many newer ones were published, so a reader that took a pointer
- * just before a swap still reads a live snapshot (a reader holds one for the length of a call).
- */
-enum { SNAP_KEEP = 64 };
-static struct rl_mod_snapshot *g_retired[SNAP_KEEP];
-static uint32_t g_retired_at;
 static pthread_mutex_t g_pub = PTHREAD_MUTEX_INITIALIZER;
+static pthread_once_t g_once = PTHREAD_ONCE_INIT;
+static pthread_key_t g_public, g_lifted;
+static bool g_keys_ready;
+
+static void unpin(rl_mod_snapshot *s)
+{
+    if (s && !--s->refs)
+        free(s);
+}
+
+static void thread_unpin(void *ptr)
+{
+    pthread_mutex_lock(&g_pub);
+    unpin(ptr);
+    pthread_mutex_unlock(&g_pub);
+}
+
+static void create_keys(void)
+{
+    if (pthread_key_create(&g_public, thread_unpin))
+        return;
+    if (pthread_key_create(&g_lifted, thread_unpin)) {
+        pthread_key_delete(g_public);
+        return;
+    }
+    g_keys_ready = true;
+}
+
+static const rl_mod_snapshot *pin(pthread_key_t *key)
+{
+    pthread_once(&g_once, create_keys);
+    if (!g_keys_ready)
+        return NULL;
+    rl_mod_snapshot *held = pthread_getspecific(*key);
+    if (held == atomic_load_explicit(&g_snap, memory_order_acquire))
+        return held;
+    pthread_mutex_lock(&g_pub);
+    rl_mod_snapshot *next = atomic_load_explicit(&g_snap, memory_order_relaxed);
+    if (pthread_setspecific(*key, next)) {
+        pthread_mutex_unlock(&g_pub);
+        return NULL;
+    }
+    if (next)
+        ++next->refs;
+    unpin(held);
+    pthread_mutex_unlock(&g_pub);
+    return next;
+}
 
 /** @brief The mods of rl_mods_attach, the guest layer's memory access and the game's own bytes under each data. */
 static struct {
@@ -57,9 +100,10 @@ static struct {
     void *user;
     uint8_t **orig;
     bool *on;
+    const rl_mod_requirement *last_missing;
 } g_live = { .lock = PTHREAD_MUTEX_INITIALIZER };
 
-const rl_mod_snapshot *rl_mods_snapshot(void) { return atomic_load_explicit(&g_snap, memory_order_acquire); }
+const rl_mod_snapshot *rl_mods_snapshot(void) { return pin(&g_public); }
 
 bool rl_mod_snapshot_on(const rl_mod_snapshot *s, uint32_t index)
 {
@@ -68,37 +112,54 @@ bool rl_mod_snapshot_on(const rl_mod_snapshot *s, uint32_t index)
 
 uint32_t rl_mod_snapshot_count(const rl_mod_snapshot *s) { return s ? s->count : 0; }
 
-bool rl_mod_on(uint32_t index) { return rl_mod_snapshot_on(rl_mods_snapshot(), index); }
+bool rl_mod_on(uint32_t index)
+{
+    pthread_mutex_lock(&g_pub);
+    bool on = rl_mod_snapshot_on(atomic_load_explicit(&g_snap, memory_order_relaxed), index);
+    pthread_mutex_unlock(&g_pub);
+    return on;
+}
 
 const uint64_t *rl_mods_words(void)
 {
-    const rl_mod_snapshot *s = rl_mods_snapshot();
+    const rl_mod_snapshot *s = pin(&g_lifted);
     return s ? s->words : NULL;
 }
 
 /** @brief Publishes the flags of on (count of them) as a new snapshot, swapped in at once. Callers hold g_live.lock or run at start. */
 static int publish_flags(uint32_t count, const bool *on)
 {
-    uint32_t words = (count + 63u) / 64u;
+    uint32_t words = count / 64u + (count % 64u != 0);
     struct rl_mod_snapshot *n = calloc(1, sizeof *n + (words ? words : 1) * sizeof n->words[0]);
     if (!n)
         return -1;
+    n->refs = 1;
     n->count = count;
     for (uint32_t i = 0; i < count; i++)
         if (on && on[i])
             n->words[i >> 6] |= UINT64_C(1) << (i & 63u);
     pthread_mutex_lock(&g_pub);
     struct rl_mod_snapshot *old = atomic_exchange_explicit(&g_snap, n, memory_order_acq_rel);
-    if (old) {
-        free(g_retired[g_retired_at]);
-        g_retired[g_retired_at] = old;
-        g_retired_at = (g_retired_at + 1) % SNAP_KEEP;
-    }
+    unpin(old);
     pthread_mutex_unlock(&g_pub);
     return 0;
 }
 
-static int publish_on(const rl_mods *m, const bool *on) { return publish_flags(m->count, on); }
+static _Atomic(const rl_mods *) file_mods;
+
+const char *rl_mod_file_key(uint32_t index)
+{
+    const rl_mods *m = atomic_load(&file_mods);
+    return m && index < m->count ? m->mods[index].key : NULL;
+}
+
+static int publish_on(const rl_mods *m, const bool *on)
+{
+    int rc = publish_flags(m->count, on);
+    if (!rc)
+        atomic_store(&file_mods, m);
+    return rc;
+}
 
 /** @brief Report the settings of an enabled mod after resolving every settings layer. */
 static void log_mod(const rl_mod *mod)
@@ -119,8 +180,24 @@ static void log_mod(const rl_mod *mod)
 
 bool rl_mods_valid_layout(const rl_mods *m)
 {
-    if (m->abi == RL_MODS_ABI_V1 && m->mod_size == sizeof(rl_mod))
+    if (m->abi == RL_MODS_ABI_V2 && m->mod_size == sizeof(rl_mod) && (!m->count || m->mods) &&
+        (!m->exclusive_count || m->exclusive) && (!m->requirement_count || m->requirements)) {
+        for (uint32_t k = 0; k < m->exclusive_count; k++) {
+            uint16_t x = m->exclusive[2 * k], y = m->exclusive[2 * k + 1];
+            if (x >= m->count || y >= m->count || x == y) {
+                rl_log(RL_LOG_ERROR, "mods", "invalid bundled mod exclusive pair; rebuild with relift build");
+                return false;
+            }
+        }
+        for (uint32_t k = 0; k < m->requirement_count; k++) {
+            const rl_mod_requirement *r = &m->requirements[k];
+            if (r->mod >= m->count || r->dependency >= m->count || r->mod == r->dependency) {
+                rl_log(RL_LOG_ERROR, "mods", "invalid bundled mod requirement; rebuild with relift build");
+                return false;
+            }
+        }
         return true;
+    }
     /* Legacy tables have no identity field. Use the executable that contains the stale object. */
     char path[4096];
     const char *name = rl_exe_path(path, sizeof path) ? path : rl_app_title(NULL, 0);
@@ -128,6 +205,24 @@ bool rl_mods_valid_layout(const rl_mods *m)
     rl_log(RL_LOG_ERROR, "mods", "bundled mod ABI mismatch; rebuild project '%s' with relift build",
            base ? base + 1 : (name ? name : "unknown"));
     return false;
+}
+
+/* Check every direct edge against the complete candidate set, not declaration order. */
+static bool requirements_met(const rl_mods *m, const bool *on, const rl_mod_requirement **last)
+{
+    for (uint32_t k = 0; k < m->requirement_count; k++) {
+        const rl_mod_requirement *r = &m->requirements[k];
+        if (on[r->mod] && !on[r->dependency]) {
+            /* A rejected live request stays pending until the player fixes it. Log once, not every frame. */
+            if (!last || *last != r)
+                rl_log(RL_LOG_ERROR, "mods", "%s requires %s; enable the dependency or disable the mod",
+                       m->mods[r->mod].key, m->mods[r->dependency].key);
+            if (last)
+                *last = r;
+            return false;
+        }
+    }
+    return true;
 }
 
 int rl_mods_choose(const rl_mods *m, bool *on)
@@ -145,14 +240,14 @@ int rl_mods_choose(const rl_mods *m, bool *on)
         local[i] = rl_setting_bool(m->mods[i].key);
     for (uint32_t k = 0; k < m->exclusive_count; k++) {
         uint16_t x = m->exclusive[2 * k], y = m->exclusive[2 * k + 1];
-        if (x < m->count && y < m->count && local[x] && local[y]) {
+        if (local[x] && local[y]) {
             rl_log(RL_LOG_ERROR, "mods", "%s and %s are exclusive; turn one of them off", m->mods[x].key,
                    m->mods[y].key);
             free(local);
             return -1;
         }
     }
-    if (publish_on(m, local) != 0) {
+    if (!requirements_met(m, local, NULL) || publish_on(m, local) != 0) {
         free(local);
         return -1;
     }
@@ -202,6 +297,7 @@ static void forget(void)
     free(g_live.on);
     g_live.on = NULL;
     g_live.m = NULL;
+    g_live.last_missing = NULL;
 }
 
 int rl_mods_attach(const rl_mods *m, rl_mod_read_fn *read, rl_mod_write_fn *write, void *user)
@@ -247,7 +343,9 @@ uint32_t rl_mods_frame(void)
         return 0;
     }
     bool *want = malloc((m->count ? m->count : 1) * sizeof *want);
-    const char **refused = malloc((m->count ? m->count : 1) * sizeof *refused);
+    struct refusal {
+        const char *drop, *keep;
+    } *refused = malloc((m->count ? m->count : 1) * sizeof *refused);
     if (!want || !refused) {
         free(want);
         free(refused);
@@ -263,6 +361,7 @@ uint32_t rl_mods_frame(void)
         }
     }
     if (!changed) {
+        g_live.last_missing = NULL;
         free(want);
         free(refused);
         pthread_mutex_unlock(&g_live.lock);
@@ -271,14 +370,26 @@ uint32_t rl_mods_frame(void)
     uint32_t nrefused = 0;
     for (uint32_t k = 0; k < m->exclusive_count; k++) {
         uint16_t x = m->exclusive[2 * k], y = m->exclusive[2 * k + 1];
-        if (x >= m->count || y >= m->count || !want[x] || !want[y])
+        if (!want[x] || !want[y])
             continue;
         uint16_t drop = g_live.on[x] ? y : g_live.on[y] ? x : y;
-        rl_log(RL_LOG_WARN, "mods", "%s stays off: it is exclusive with %s, which is on", m->mods[drop].key,
-               m->mods[drop == x ? y : x].key);
         want[drop] = false;
-        refused[nrefused++] = m->mods[drop].key;
+        refused[nrefused++] = (struct refusal){m->mods[drop].key, m->mods[drop == x ? y : x].key};
     }
+    /* Exclusive resolution can itself remove a prerequisite. Never partially apply the batch. */
+    const rl_mod_requirement *previous = g_live.last_missing;
+    bool valid = requirements_met(m, want, &g_live.last_missing);
+    if (valid || previous != g_live.last_missing)
+        for (uint32_t i = 0; i < nrefused; i++)
+            rl_log(RL_LOG_WARN, "mods", "%s stays off: it is exclusive with %s, which is on", refused[i].drop,
+                   refused[i].keep);
+    if (!valid) {
+        free(want);
+        free(refused);
+        pthread_mutex_unlock(&g_live.lock);
+        return 0;
+    }
+    g_live.last_missing = NULL;
     uint32_t switched = 0;
     for (uint32_t i = 0; i < m->count; i++)
         if (want[i] != g_live.on[i])
@@ -299,7 +410,7 @@ uint32_t rl_mods_frame(void)
     }
     pthread_mutex_unlock(&g_live.lock);
     for (uint32_t i = 0; i < nrefused; i++)
-        rl_settings_set(refused[i], "false");
+        rl_settings_set(refused[i].drop, "false");
     free(want);
     free(refused);
     return switched;
@@ -310,6 +421,7 @@ void rl_mods_reset(void)
     pthread_mutex_lock(&g_live.lock);
     forget();
     publish_flags(0, NULL);
+    atomic_store(&file_mods, NULL);
     pthread_mutex_unlock(&g_live.lock);
 }
 

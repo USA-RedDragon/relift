@@ -96,7 +96,7 @@ static void statfs_record(const mh_volume *x, uint8_t out[STATFS_SIZE])
 
 int mac_getfsstat(uint64_t buf, uint64_t size, uint64_t r[2])
 {
-    if (buf && !rl_vm_contains(&mac.vm, buf, size))
+    if (buf && !mac_user_span(buf, size, RL_VM_W))
         return MAC_EFAULT;
     int64_t got = mh_native_getfsstat(buf ? mac_host(buf) : NULL, buf ? size : 0);
     if (got != MH_NOT_NATIVE) {
@@ -122,7 +122,7 @@ int mac_getfsstat(uint64_t buf, uint64_t size, uint64_t r[2])
     uint8_t rec[STATFS_SIZE];
     for (uint64_t i = 0; i < k; i++) {
         statfs_record(&v[i], rec);
-        rl_vm_kernel_write(&mac.vm, buf + i * STATFS_SIZE, rec, STATFS_SIZE);
+        memcpy(mac_host(buf + i * STATFS_SIZE), rec, STATFS_SIZE);
     }
     free(v);
     r[0] = k;
@@ -151,7 +151,8 @@ static int attr_reply(const char *path, const char *host, uint64_t al_at, uint64
                       uint64_t r[2])
 {
     uint8_t al[24];
-    rl_vm_kernel_read(&mac.vm, al, al_at, sizeof al);
+    if (!mac_copyin(al, al_at, sizeof al))
+        return MAC_EFAULT;
     uint16_t count;
     uint32_t cmn, vol, dir, file, fork;
     memcpy(&count, al, 2);
@@ -233,9 +234,9 @@ static int attr_reply(const char *path, const char *host, uint64_t al_at, uint64
         uint32_t t = (uint32_t)k;
         memcpy(b, &t, 4);
     }
-    if (!rl_vm_contains(&mac.vm, buf, k))
+    if (!mac_user_span(buf, k, RL_VM_W))
         return MAC_EFAULT;
-    rl_vm_kernel_write(&mac.vm, buf, b, k);
+    memcpy(mac_host(buf), b, k);
     r[0] = 0;
     return 0;
 }
@@ -248,8 +249,9 @@ int mac_getattrlist(const uint64_t a[8], uint64_t r[2])
     const char *host = mac_host_path(path, hp, sizeof hp);
     if (host == path) {
         uint8_t al[24];
-        rl_vm_kernel_read(&mac.vm, al, a[1], sizeof al);
-        if (!rl_vm_contains(&mac.vm, a[2], a[3]))
+        if (!mac_copyin(al, a[1], sizeof al))
+            return MAC_EFAULT;
+        if (!mac_user_span(a[2], a[3], RL_VM_W))
             return MAC_EFAULT;
         int64_t got = mh_native_getattrlist(host, al, mac_host(a[2]), a[3], a[4]);
         if (got != MH_NOT_NATIVE) {
@@ -271,8 +273,9 @@ int mac_fgetattrlist(const uint64_t a[8], uint64_t r[2])
         return attr_reply(f->path, mac.prog->exec_path, a[1], a[2], a[3], a[4], r);
     if (strcmp(f->path, MAC_CACHE_GUEST_PATH) != 0) {
         uint8_t al[24];
-        rl_vm_kernel_read(&mac.vm, al, a[1], sizeof al);
-        if (!rl_vm_contains(&mac.vm, a[2], a[3]))
+        if (!mac_copyin(al, a[1], sizeof al))
+            return MAC_EFAULT;
+        if (!mac_user_span(a[2], a[3], RL_VM_W))
             return MAC_EFAULT;
         int64_t got = mh_native_fgetattrlist(f->host, al, mac_host(a[2]), a[3], a[4]);
         if (got != MH_NOT_NATIVE) {
@@ -291,7 +294,7 @@ int mac_fstatfs(uint64_t fd, uint64_t buf)
     if (fd >= MAC_FDS || !mac.fds[fd].used)
         return MAC_EBADF;
     const mac_fd *f = &mac.fds[fd];
-    if (!rl_vm_contains(&mac.vm, buf, STATFS_SIZE))
+    if (!mac_user_span(buf, STATFS_SIZE, RL_VM_W))
         return MAC_EFAULT;
     bool cache = !strcmp(f->path, MAC_CACHE_GUEST_PATH);
     if (!cache && !f->mem) {
@@ -312,7 +315,7 @@ int mac_fstatfs(uint64_t fd, uint64_t buf)
         return (int)-rc;
     uint8_t rec[STATFS_SIZE];
     statfs_record(&v, rec);
-    rl_vm_kernel_write(&mac.vm, buf, rec, STATFS_SIZE);
+    memcpy(mac_host(buf), rec, STATFS_SIZE);
     return 0;
 }
 
@@ -332,15 +335,15 @@ int mac_getdirentries64(uint64_t fd, uint64_t buf, uint64_t size, uint64_t basep
         return MAC_ENOTDIR;
     bool flag = size >= 1024;
     uint64_t room = flag ? size - 4 : size;
-    if (room > (1u << 20) || !rl_vm_contains(&mac.vm, buf, size))
+    if ((basep && !mac_user_span(basep, 8, RL_VM_W)) || !mac_user_span(buf, size, RL_VM_W))
         return MAC_EFAULT;
     int64_t base = 0;
     int64_t got = mh_native_getdirentries(h, mac_host(buf), size, &base);
     if (got != MH_NOT_NATIVE) {
         if (got < 0)
             return (int)-got;
-        if (basep)
-            rl_vm_kernel_write(&mac.vm, basep, &base, 8);
+        if (basep && !mac_copyout(basep, &base, 8))
+            return MAC_EFAULT;
         r[0] = (uint64_t)got;
         return 0;
     }
@@ -395,14 +398,14 @@ int mac_getdirentries64(uint64_t fd, uint64_t buf, uint64_t size, uint64_t basep
     }
     mh_dir_seek(h, resume);
     base = eof && used == 0 ? 0x7fffffff : start;
-    rl_vm_kernel_write(&mac.vm, buf, out, used);
+    memcpy(mac_host(buf), out, used);
     free(out);
     if (flag) {
         uint32_t f = eof ? 1u : 0u;
-        rl_vm_kernel_write(&mac.vm, buf + size - 4, &f, 4);
+        memcpy(mac_host(buf + size - 4), &f, 4);
     }
-    if (basep)
-        rl_vm_kernel_write(&mac.vm, basep, &base, 8);
+    if (basep && !mac_copyout(basep, &base, 8))
+        return MAC_EFAULT;
     r[0] = used;
     return 0;
 }
@@ -419,7 +422,8 @@ int mac_getattrlistbulk(const uint64_t a[8], uint64_t r[2])
     enum { RETURNED = 0x80000000u, FILEID = 0x02000000u, LINKCOUNT = 0x1u };
     const uint32_t cmn_ok = RETURNED | FILEID | ATTR_CMN_OBJTYPE | ATTR_CMN_DEVID | ATTR_CMN_NAME;
     uint8_t al[24] = { 0 };
-    rl_vm_kernel_read(&mac.vm, al, a[1], sizeof al);
+    if (!mac_copyin(al, a[1], sizeof al))
+        return MAC_EFAULT;
     uint32_t w[5];
     memcpy(w, al + 4, sizeof w);
     uint64_t fd = a[0], buf = a[2], size = a[3], opts = a[4];
@@ -436,7 +440,7 @@ int mac_getattrlistbulk(const uint64_t a[8], uint64_t r[2])
     int h = mac.fds[fd].host;
     if (h < 0)
         return MAC_ENOTDIR;
-    if (size > (1u << 20) || !rl_vm_contains(&mac.vm, buf, size))
+    if (!mac_user_span(buf, size, RL_VM_W))
         return MAC_EFAULT;
     int64_t native = mh_native_getattrlistbulk(h, al, mac_host(buf), size, opts);
     if (native != MH_NOT_NATIVE) {
@@ -542,7 +546,7 @@ int mac_getattrlistbulk(const uint64_t a[8], uint64_t r[2])
         return MAC_ERANGE;
     }
     mh_dir_seek(h, resume);
-    rl_vm_kernel_write(&mac.vm, buf, out, used);
+    memcpy(mac_host(buf), out, used);
     free(out);
     r[0] = count;
     return 0;

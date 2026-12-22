@@ -39,6 +39,7 @@ typedef struct rl_gc_rel {
 void rl_gc_rel_set(const rl_gc_rel *modules, uint32_t count);
 /** @brief Resolve a PC against the guest's live OSLink list. Never caches a dispatch slot. */
 rl_fn rl_gc_rel_find(uint32_t pc);
+rl_fn rl_gc_rel_on(rl_gc *m, uint32_t pc);
 
 /** @brief What a built program gives rl_gc_main. */
 typedef struct rl_gc_program {

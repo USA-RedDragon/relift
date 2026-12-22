@@ -585,7 +585,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
     }
 
     fn eval_text(&mut self, t: &str) -> R<V> {
-        let e = crate::parse::parse_expr(t).map_err(err)?;
+        let e = self.m.parse_expr(t).map_err(err)?;
         self.eval(&e, None)
     }
 
@@ -833,27 +833,24 @@ impl<'m, C: Cpu> Gen<'m, C> {
                 Ok(V::Unit)
             }
             Expr::While(c, body) => {
-                for _ in 0..100_000 {
-                    if self.guard.dead {
-                        break;
-                    }
+                while !self.guard.dead {
                     let c = self.eval(c, None)?;
-                    if !self.cbool(&c)? {
-                        return Ok(V::Unit);
+                    if self.guard.dead || !self.cbool(&c)? {
+                        break;
                     }
                     self.eval(body, None)?;
                 }
                 Ok(V::Unit)
             }
             Expr::Repeat(body, c) => {
-                for _ in 0..100_000 {
+                while !self.guard.dead {
+                    self.eval(body, None)?;
                     if self.guard.dead {
                         break;
                     }
-                    self.eval(body, None)?;
                     let c = self.eval(c, None)?;
-                    if self.cbool(&c)? {
-                        return Ok(V::Unit);
+                    if self.guard.dead || self.cbool(&c)? {
+                        break;
                     }
                 }
                 Ok(V::Unit)
@@ -1248,7 +1245,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
             if let Some(fields) = self.m.structs.get(n) {
                 let mut f = Vec::new();
                 for (k, ft) in fields.clone() {
-                    let t = crate::parse::parse_typ(&ft).unwrap_or(Typ::Id("?".into()));
+                    let t = self.m.parse_typ(&ft).unwrap_or(Typ::Id("?".into()));
                     let w = self.type_width(&t);
                     f.push((k, self.undef_of(&t, w)));
                 }
@@ -1316,7 +1313,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
             && let Some((ty, _)) = self.m.registers.get(n)
         {
             let ty = ty.clone();
-            if let Ok(t) = crate::parse::parse_typ(&ty) {
+            if let Ok(t) = self.m.parse_typ(&ty) {
                 if let Some(w) = self.type_width(&t) {
                     return Some(w);
                 }

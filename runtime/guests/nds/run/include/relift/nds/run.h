@@ -26,22 +26,30 @@ RL_RUNTIME_API int rl_nds_cpu_enter(rl_ctx *c, uint32_t unit, uint32_t fn);
 
 /**
  * @brief What the entry checks of lifted code read; rl_ctx.machine points at it. seen holds per function
- * (first[unit] + fn) the code epoch plus one at its last good entry check, 0 for none.
+ * (first[unit] + fn) the epoch and mode stamp at its last good entry check, 0 for none.
  */
 typedef struct rl_nds_enter_view {
     /** @brief Per unit, the index of its first function in seen. */
     const uint32_t *first;
-    /** @brief Per function, the code epoch plus one at its last good entry check. */
+    /** @brief Per function, the epoch and mode stamp at its last good entry check. */
     const uint64_t *seen;
     /** @brief The machine's code epoch. */
     const uint64_t *epoch;
 } rl_nds_enter_view;
 
-/** @brief The fast half of rl_nds_cpu_enter: 1 when function fn of unit passed its check since memory last changed. */
-static inline int rl_nds_cpu_entered(const rl_ctx *c, uint32_t unit, uint32_t fn)
+/** @brief An epoch hit must also match the caller's execution state, even for a direct call. */
+static inline uint64_t rl_nds_entry_stamp(const rl_ctx *c)
 {
     const rl_nds_enter_view *v = (const rl_nds_enter_view *)c->machine;
-    return v->seen[v->first[unit] + fn] == *v->epoch + 1u;
+    return ((*v->epoch + 1u) << 1) | c->t;
+}
+
+/** @brief The fast half of rl_nds_cpu_enter: 1 when function fn of unit passed its check since memory last changed. */
+static inline int rl_nds_cpu_entered(rl_ctx *c, uint32_t unit, uint32_t fn)
+{
+    c->poll = 0;
+    const rl_nds_enter_view *v = (const rl_nds_enter_view *)c->machine;
+    return v->seen[v->first[unit] + fn] == rl_nds_entry_stamp(c);
 }
 /**
  * @brief After rl_nds_cpu_enter returned 1 at pc: the lifted function of

@@ -14,6 +14,7 @@ struct Machine {
     segments: Vec<(u32, Vec<u8>)>,
     external: Option<(u32, u32)>,
     irq_entry: Option<(u32, u32)>,
+    irq_vector: Option<u32>,
     writable: bool,
 }
 
@@ -24,6 +25,7 @@ impl Machine {
             segments: vec![(BASE, vec![0; 0x1000])],
             external: None,
             irq_entry: None,
+            irq_vector: None,
             writable: false,
         }
     }
@@ -94,12 +96,35 @@ impl Platform for Machine {
         self.irq_entry
     }
 
-    fn irq_vector(&self, _: u32) -> bool {
-        false
+    fn irq_vector(&self, addr: u32) -> bool {
+        self.irq_vector == Some(addr)
     }
 
-    fn bios_call(&self, _: u8) -> BiosCall {
-        BiosCall::Returns
+    fn bios_call(&self, number: u8) -> BiosCall {
+        match number {
+            0 => BiosCall::NoReturn,
+            0x0b => BiosCall::CpuSet,
+            _ => BiosCall::Returns,
+        }
+    }
+
+    fn bios_copy(
+        &self,
+        call: BiosCall,
+        src: u32,
+        dst: u32,
+        control: u32,
+    ) -> Option<(u32, u32, u32)> {
+        if call != BiosCall::CpuSet || control & (1 << 24) != 0 {
+            return None;
+        }
+        let count = control & 0x1f_ffff;
+        let unit = if control & (1 << 26) == 0 { 2 } else { 4 };
+        let end = src.wrapping_add(count * 4);
+        if src & 0x0e00_0000 == 0 || end & 0x0e00_0000 == 0 {
+            return None;
+        }
+        Some((src & !(unit - 1), dst & !(unit - 1), count * unit))
     }
 
     fn dma(&self, _: &Dma) -> Option<(u32, u32, u32)> {
@@ -793,6 +818,103 @@ fn a_callback_only_an_earlier_run_of_its_wrapper_called_is_a_function() {
     );
 }
 
+const FALSE_SVC_CONDITIONS: &[(u32, u32)] = &[
+    (0x0F00_0000, 0xE3A0_3001),
+    (0x9F00_0000, 0xE3A0_3001),
+    (0x8F00_0000, 0xE3A0_3000),
+    (0xAF00_0000, 0xE3E0_3000),
+    (0xBF00_0000, 0xE3A0_3001),
+    (0xCF00_0000, 0xE3A0_3000),
+    (0xDF00_0000, 0xE3A0_3001),
+];
+
+#[test]
+fn predicated_bios_reset_keeps_a_feasible_fallthrough() {
+    for &(reset, false_input) in FALSE_SVC_CONDITIONS {
+        for (input, executes) in [(0xE1A0_3003, true), (false_input, false)] {
+            let mut m = Machine::new(Profile::V5te);
+            m.arm(BASE, &[input, 0xE353_0000, reset, A_BX_LR]);
+            let r = m.run(Options::default(), arm(BASE));
+            assert!(
+                found(&r, arm(BASE + 12)),
+                "SVC {reset:#x}, input {input:#x}"
+            );
+            assert_eq!(
+                r.swis.len(),
+                usize::from(executes),
+                "SVC {reset:#x}, input {input:#x}"
+            );
+        }
+    }
+}
+
+#[test]
+fn predicated_bios_copy_infers_ram_only_when_execution_is_feasible() {
+    let src = BASE + 0x180;
+    let dst = BASE + 0x2000;
+    for &(reset, false_input) in FALSE_SVC_CONDITIONS {
+        let svc = reset | 0x000B_0000;
+        for (input, executes) in [(false_input, false), (0xE1A0_3003, true)] {
+            let mut m = Machine::new(Profile::V5te);
+            m.arm(
+                BASE,
+                &[
+                    a_ldr_lit(0, BASE, BASE + 0x100),
+                    a_ldr_lit(1, BASE + 4, BASE + 0x104),
+                    0xE3A0_2002,
+                    input,
+                    0xE353_0000,
+                    svc,
+                    A_BX_LR,
+                ],
+            );
+            m.arm(BASE + 0x100, &[src, dst]);
+            m.arm(src, &[A_BX_LR]);
+            let r = m.run(Options::default(), arm(BASE));
+            assert!(found(&r, arm(BASE + 24)), "SVC {svc:#x}, input {input:#x}");
+            assert_eq!(
+                r.swis.len(),
+                usize::from(executes),
+                "SVC {svc:#x}, input {input:#x}"
+            );
+            assert_eq!(
+                r.copies.len(),
+                usize::from(executes),
+                "SVC {svc:#x}, input {input:#x}"
+            );
+            if let Some(copy) = r.copies.first() {
+                assert_eq!(
+                    (copy.kind, copy.src, copy.dst),
+                    (CopyKind::CpuSet, Some(src), dst)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn an_installed_irq_handler_uses_the_pointers_thumb_bit() {
+    let mut m = Machine::new(Profile::V5te);
+    let vector = BASE + 0x1000;
+    let handler = BASE + 0x202;
+    m.irq_vector = Some(vector);
+    m.arm(
+        BASE,
+        &[
+            a_ldr_lit(0, BASE, BASE + 0x100),
+            a_ldr_lit(1, BASE + 4, BASE + 0x104),
+            0xE580_1000,
+            A_BX_LR,
+        ],
+    );
+    m.arm(BASE + 0x100, &[vector, handler | 1]);
+    m.thumb(handler, &[T_MOVS_R0_1, T_BX_LR]);
+    let r = m.run(Options::default(), arm(BASE));
+    assert_eq!(r.irq_handlers, [thumb(handler)]);
+    assert_eq!(r.functions[&thumb(handler)].origin, Origin::Irq);
+    assert!(found(&r, thumb(handler + 2)));
+}
+
 #[test]
 fn vectors_a_boot_copies_to_a_mirror_of_the_irq_entry_are_an_interrupt_root() {
     let mut m = Machine::new(Profile::V5te);
@@ -919,6 +1041,112 @@ fn code_a_boot_stores_over_its_own_copy_before_jumping_there_is_found() {
         r.instructions().keys().any(|l| l.addr == done),
         "the code the boot stored runs on to {done:#x}"
     );
+}
+
+#[test]
+fn signed_guards_rebase_a_halfword_switch() {
+    let mut m = Machine::new(Profile::V5te);
+    m.writable = true;
+    m.arm(
+        BASE,
+        &[
+            0xE353_0007,
+            0xCA00_0009,
+            0xE253_1005,
+            0x4A00_0007,
+            0xE08F_1081,
+            0xE1D1_10B4,
+            0xE08F_F001,
+            0x0008_0004,
+            0x0014_000C,
+            A_BX_LR,
+            A_BX_LR,
+            A_BX_LR,
+            A_BX_LR,
+            A_BX_LR,
+        ],
+    );
+    let off = m.run(Options::default(), arm(BASE));
+    assert!(off.functions[&arm(BASE)].tables.is_empty());
+    let r = m.run(all(), arm(BASE));
+    let tables = &r.functions[&arm(BASE)].tables;
+    assert_eq!(tables.len(), 1);
+    assert_eq!(
+        tables[0].targets,
+        [arm(BASE + 36), arm(BASE + 40), arm(BASE + 44)]
+    );
+    assert!(!r.instructions().contains_key(&arm(BASE + 52)));
+    assert!(r.unresolved.iter().any(|u| u.at == arm(BASE + 24)));
+    m.arm(BASE + 12, &[0x4AFF_FFFF]);
+    assert!(
+        m.run(all(), arm(BASE)).functions[&arm(BASE)]
+            .tables
+            .is_empty()
+    );
+    m.arm(BASE + 12, &[0x4A00_0007]);
+    m.arm(BASE + 8, &[0xE252_1005]);
+    assert!(
+        m.run(all(), arm(BASE)).functions[&arm(BASE)]
+            .tables
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_constant_register_bounds_a_halfword_switch() {
+    let mut m = Machine::new(Profile::V5te);
+    m.writable = true;
+    m.arm(
+        BASE,
+        &[
+            0xE3A0_3001, // mov r3, #1
+            0xE152_0003, // cmp r2, r3
+            0x8A00_0005, // bhi default
+            0xE08F_1082, // add r1, pc, r2, lsl #1
+            0xE1D1_10B4, // ldrh r1, [r1, #4]
+            0xE08F_F001, // add pc, pc, r1
+            0x0004_0000, // offsets from BASE + 28
+            A_BX_LR,
+            A_BX_LR,
+            A_BX_LR, // default
+        ],
+    );
+    let off = m.run(Options::default(), arm(BASE));
+    assert!(off.functions[&arm(BASE)].tables.is_empty());
+    let unknown = m.run(all(), arm(BASE + 4));
+    assert!(unknown.functions[&arm(BASE + 4)].tables.is_empty());
+    let r = m.run(all(), arm(BASE));
+    let tables = &r.functions[&arm(BASE)].tables;
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].targets, [arm(BASE + 28), arm(BASE + 32)]);
+    assert!(!r.instructions().contains_key(&arm(BASE + 24)));
+}
+
+#[test]
+fn a_conditional_return_bounds_a_halfword_switch() {
+    let mut m = Machine::new(Profile::V5te);
+    m.writable = true;
+    m.arm(
+        BASE,
+        &[
+            A_PUSH_R4_LR,
+            0xE350_0001, // cmp r0, #1
+            0x88BD_8010, // pophi {r4, pc}
+            0xE08F_1080, // add r1, pc, r0, lsl #1
+            0xE1D1_10B4, // ldrh r1, [r1, #4]
+            0xE08F_F001, // add pc, pc, r1
+            0x0008_0000, // offsets from BASE + 28
+            A_MOV_R0_1,
+            A_POP_R4_PC,
+            0xE3A0_0002,
+            A_POP_R4_PC,
+        ],
+    );
+    let r = m.run(all(), arm(BASE));
+    let code = r.instructions();
+    assert!(code.contains_key(&arm(BASE + 28)));
+    assert!(code.contains_key(&arm(BASE + 36)));
+    assert!(!code.contains_key(&arm(BASE + 24)));
 }
 
 #[test]
@@ -1349,6 +1577,40 @@ fn table_copies_stop_at_a_total_size() {
         .sum();
     assert!(total <= 1 << 20, "{total:#x} bytes of table copies");
     assert!(r.limits.contains(&Limit::TableCopies));
+}
+
+#[test]
+fn a_counter_in_ram_its_callers_keep_incrementing_ends_discovery() {
+    let mut m = Machine::new(Profile::V5te);
+    let pool = BASE + 0x180;
+    let cnt = OTHER;
+    let inc = BASE + 0x100;
+    m.arm(
+        BASE,
+        &[
+            A_PUSH_R4_LR,
+            a_ldr_lit(0, BASE + 4, pool),
+            0xE3A0_1004,
+            0xE580_1000,
+            a_bl(BASE + 16, inc),
+            a_bl(BASE + 20, inc),
+            a_bl(BASE + 24, inc),
+            A_POP_R4_PC,
+        ],
+    );
+    m.arm(pool, &[cnt]);
+    m.arm(
+        inc,
+        &[
+            a_ldr_lit(0, inc, pool),
+            0xE590_1000,
+            0xE281_1004,
+            0xE580_1000,
+            A_BX_LR,
+        ],
+    );
+    let r = m.run(all(), arm(BASE));
+    assert!(r.functions.contains_key(&arm(inc)));
 }
 
 #[test]

@@ -253,6 +253,183 @@ fn scope_fields(img: &Image, field: u32) -> Vec<(u32, u64)> {
     out
 }
 
+struct EhBytes<'a>(&'a [u8]);
+
+impl<'a> EhBytes<'a> {
+    fn at(image: &'a [u8], rva: u32) -> Option<Self> {
+        (rva != 0).then_some(Self(image.get(rva as usize..)?))
+    }
+
+    fn take<const N: usize>(&mut self) -> Option<[u8; N]> {
+        let (value, rest) = self.0.split_first_chunk()?;
+        self.0 = rest;
+        Some(*value)
+    }
+
+    fn byte(&mut self) -> Option<u8> {
+        Some(self.take::<1>()?[0])
+    }
+
+    fn rva(&mut self) -> Option<u32> {
+        Some(u32::from_le_bytes(self.take()?))
+    }
+
+    fn compressed(&mut self) -> Option<u32> {
+        let tag = self.byte()?;
+        let extra = tag.trailing_ones();
+        if extra >= 4 {
+            return self.rva();
+        }
+        let mut bits = u32::from(tag);
+        for i in 1..=extra {
+            bits |= u32::from(self.byte()?) << (i * 8);
+        }
+        Some(bits >> (extra + 1))
+    }
+}
+
+fn fh4_funclets(bytes: &[u8], info: u32) -> Option<Vec<u32>> {
+    let mut header = EhBytes::at(bytes, info)?;
+    let flags = header.byte()?;
+    if flags & 0x80 != 0 || flags & 0x18 == 0 {
+        return None;
+    }
+    if flags & 4 != 0 {
+        header.compressed()?;
+    }
+    let mut remaining = 65_536u32;
+    let mut count = |src: &mut EhBytes<'_>| {
+        let count = src.compressed()?;
+        remaining = remaining.checked_sub(count)?;
+        Some(count)
+    };
+    let mut roots = Vec::new();
+    if flags & 8 != 0 {
+        let mut unwind = EhBytes::at(bytes, header.rva()?)?;
+        for _ in 0..count(&mut unwind)? {
+            match unwind.compressed()? & 3 {
+                0 => (),
+                3 => roots.push(unwind.rva()?),
+                _ => {
+                    roots.push(unwind.rva()?);
+                    unwind.compressed()?;
+                }
+            }
+        }
+    }
+    if flags & 16 != 0 {
+        let mut tries = EhBytes::at(bytes, header.rva()?)?;
+        for _ in 0..count(&mut tries)? {
+            for _ in 0..3 {
+                tries.compressed()?;
+            }
+            let mut catches = EhBytes::at(bytes, tries.rva()?)?;
+            for _ in 0..count(&mut catches)? {
+                let fields = catches.byte()?;
+                let continuations = (fields >> 4) & 3;
+                if fields & 0xc0 != 0 || continuations == 3 {
+                    return None;
+                }
+                if fields & 1 != 0 {
+                    catches.compressed()?;
+                }
+                if fields & 2 != 0 {
+                    catches.rva()?;
+                }
+                if fields & 4 != 0 {
+                    catches.compressed()?;
+                }
+                roots.push(catches.rva()?);
+                for _ in 0..continuations {
+                    if fields & 8 != 0 {
+                        catches.rva()?;
+                    } else {
+                        catches.compressed()?;
+                    }
+                }
+            }
+        }
+    }
+    header.rva()?;
+    Some(roots)
+}
+
+fn cpp_funclets(img: &Image, bytes: &[u8]) -> BTreeSet<u64> {
+    let base = img.pe.image_base;
+    let mut seen = BTreeSet::new();
+    let mut out = BTreeSet::new();
+    let word = |bytes: &[u8], offset: usize| -> Option<u32> {
+        let raw = bytes.get(offset..offset.checked_add(4)?)?;
+        Some(u32::from_le_bytes(raw.try_into().ok()?))
+    };
+    let table = |rva: u32, count: u32, stride: usize| {
+        let offset = rva as usize;
+        (rva != 0 && count <= 4096)
+            .then(|| bytes.get(offset..offset.checked_add(count as usize * stride)?))
+            .flatten()
+    };
+    let mut add = |rva: u32| {
+        if rva != 0
+            && let Some(addr) = base.checked_add(u64::from(rva))
+            && img.is_code(addr)
+        {
+            out.insert(addr);
+        }
+    };
+    for (_, _, data) in img.handlers() {
+        let Some(info) = word(bytes, data as usize).filter(|rva| *rva >= 4096 && seen.insert(*rva))
+        else {
+            continue;
+        };
+        if !matches!(
+            word(bytes, info as usize).map(|v| v & 0x1fff_ffff),
+            Some(0x1993_0520..=0x1993_0522)
+        ) {
+            if let Some(roots) = fh4_funclets(bytes, info)
+                && roots.iter().all(|&rva| {
+                    rva != 0
+                        && base
+                            .checked_add(u64::from(rva))
+                            .is_some_and(|addr| img.is_code(addr))
+                })
+            {
+                roots.into_iter().for_each(&mut add);
+            }
+            continue;
+        }
+        let Some(header) = table(info, 1, 40) else {
+            continue;
+        };
+        if let Some(entries) = table(
+            word(header, 8).unwrap_or(0),
+            word(header, 4).unwrap_or(0),
+            8,
+        ) {
+            for entry in entries.as_chunks::<8>().0 {
+                add(word(entry, 4).unwrap_or(0));
+            }
+        }
+        if let Some(tries) = table(
+            word(header, 16).unwrap_or(0),
+            word(header, 12).unwrap_or(0),
+            20,
+        ) {
+            for entry in tries.as_chunks::<20>().0 {
+                if let Some(catches) = table(
+                    word(entry, 16).unwrap_or(0),
+                    word(entry, 12).unwrap_or(0),
+                    20,
+                ) {
+                    for catch in catches.as_chunks::<20>().0 {
+                        add(word(catch, 12).unwrap_or(0));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The code addresses `img` hands out as values: its entry point, its
 /// exports, its TLS callbacks, the language handlers of its exception table
 /// with the filters and termination handlers of their scope tables, and the
@@ -277,6 +454,7 @@ pub fn escapes(img: &Image) -> BTreeSet<u64> {
         out.insert(base + u64::from(h));
     }
     out.extend(scope_handlers(img).into_iter().map(|(_, va)| va));
+    out.extend(cpp_funclets(img, &bytes));
     for (rva, ty) in pe.relocations() {
         let o = rva as usize;
         if ty == REL_DIR64
@@ -366,6 +544,12 @@ pub fn module(img: &Image) -> Module {
     }
     for (_, h, _) in img.handlers() {
         add(base + u64::from(h), RootKind::Pointer, None);
+    }
+    for (_, addr) in scope_handlers(img) {
+        add(addr, RootKind::Pointer, None);
+    }
+    for addr in cpp_funclets(img, &bytes) {
+        add(addr, RootKind::Pointer, None);
     }
     for (rva, ty) in pe.relocations() {
         if ty != REL_DIR64 {
@@ -539,6 +723,100 @@ pub(crate) mod tests {
             chained_fragments(&img),
             [(0x1_4000_1010, 0x1_4000_1011, 0x1_4000_1000)]
         );
+    }
+
+    #[test]
+    fn seh_filter_without_pdata_is_a_module_root() {
+        let mut data = chained_pe_with(false);
+        let put = |data: &mut [u8], rva: usize, word: u32| {
+            let offset = rva - 0xe00;
+            data[offset..offset + 4].copy_from_slice(&word.to_le_bytes());
+        };
+        data[0x320] = 0x01 | (1 << 3);
+        data[0x260] = 0xc3;
+        for (rva, word) in [
+            (0x1208, 0x1120),
+            (0x1124, 0x1040),
+            (0x1128, 1),
+            (0x112c, 0x1000),
+            (0x1130, 0x1010),
+            (0x1134, 0x1060),
+            (0x1138, 0x100f),
+        ] {
+            put(&mut data, rva, word);
+        }
+        let img = Image::parse("leaf.dll", data).expect("valid PE");
+        let addr = img.pe.image_base + 0x1060;
+        assert!(escapes(&img).contains(&addr));
+        assert!(module(&img).roots.iter().any(|root| root.addr == addr));
+    }
+
+    #[test]
+    fn fh3_catch_and_cleanup_without_pdata_are_roots() {
+        let mut data = chained_pe_with(false);
+        data[0x320] = 0x01 | (3 << 3);
+        data[0x260] = 0xc3;
+        data[0x270] = 0xc3;
+        let put = |data: &mut [u8], rva: usize, word: u32| {
+            let offset = rva - 0xe00;
+            data[offset..offset + 4].copy_from_slice(&word.to_le_bytes());
+        };
+        for (rva, word) in [
+            (0x1208, 0x1120),
+            (0x1124, 0x1040),
+            (0x1128, 0x1240),
+            (0x1240, 0x1993_0522),
+            (0x1244, 1),
+            (0x1248, 0x1280),
+            (0x124c, 1),
+            (0x1250, 0x1290),
+            (0x1280, u32::MAX),
+            (0x1284, 0x1070),
+            (0x129c, 1),
+            (0x12a0, 0x12b0),
+            (0x12bc, 0x1060),
+        ] {
+            put(&mut data, rva, word);
+        }
+        let img = Image::parse("catch.dll", data.clone()).expect("valid PE");
+        for rva in [0x1060, 0x1070] {
+            let addr = img.pe.image_base + rva;
+            assert!(escapes(&img).contains(&addr));
+            assert!(module(&img).roots.iter().any(|root| root.addr == addr));
+        }
+        put(&mut data, 0x129c, u32::MAX);
+        let invalid = Image::parse("invalid.dll", data).expect("valid PE");
+        assert!(!escapes(&invalid).contains(&(invalid.pe.image_base + 0x1060)));
+    }
+
+    #[test]
+    fn fh4_catches_and_cleanups_are_roots_but_continuations_are_not() {
+        let mut data = chained_pe_with(false);
+        data[0x320] = 0x01 | (3 << 3);
+        for offset in [0x260, 0x270, 0x280] {
+            data[offset] = 0xc3;
+        }
+        for (offset, bytes) in [
+            (0x408, &[0x20, 0x11, 0, 0][..]),
+            (0x324, &[0x40, 0x10, 0, 0]),
+            (0x328, &[0x40, 0x12, 0, 0]),
+            (0x440, &[0x18, 0x80, 0x12, 0, 0, 0x90, 0x12, 0, 0]),
+            (0x480, &[2, 6, 0x70, 0x10, 0, 0]),
+            (0x490, &[2, 0, 0, 0, 0xb0, 0x12, 0, 0]),
+            (0x4b0, &[2, 0x18, 0x60, 0x10, 0, 0, 0x80, 0x10, 0, 0]),
+        ] {
+            data[offset..offset + bytes.len()].copy_from_slice(bytes);
+        }
+        let img = Image::parse("compressed.dll", data.clone()).expect("valid PE");
+        let roots = module(&img).roots;
+        for (rva, expected) in [(0x1060, true), (0x1070, true), (0x1080, false)] {
+            let addr = img.pe.image_base + rva;
+            assert_eq!(escapes(&img).contains(&addr), expected, "{rva:#x}");
+            assert_eq!(roots.iter().any(|root| root.addr == addr), expected);
+        }
+        data[0x4b1] = 0xc0;
+        let invalid = Image::parse("invalid.dll", data).expect("valid PE");
+        assert!(!escapes(&invalid).contains(&(invalid.pe.image_base + 0x1070)));
     }
 
     fn relift_objfile_tiny() -> Vec<u8> {

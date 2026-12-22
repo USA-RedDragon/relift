@@ -56,7 +56,8 @@ one argument to `_start`'s libc. Without those flags the command gets standard
 streams but no preopens or environment. This is native code, not a sandbox.
 
 `relift build` produces a host executable. For standalone cross commands use
-`relift build --target windows-x64` or `--target macos-arm64` with Zig, or
+`relift build --target windows-x64`, `--target windows-arm64` or
+`--target macos-arm64` with Zig, or
 `--target android-arm64` / `--target android-x64` with the Android NDK.
 The printed output is the command itself (a PIE on Android, not an APK).
 Run it on the destination with the same flags, omitting `relift run --`.

@@ -6,9 +6,6 @@
  * byte for byte the ones the build machine makes for the same programs and device description. It reads and writes
  * only the paths given here and opens no network connection.
  *
- * A run: rlx_new with the game's programs (the package's programs.rlsp, or a build's shader folder) and the bytes of
- * the device.json the runtime wrote, then rlx_write_tables from a worker thread while the compile screen shows the
- * progress, then rlx_free. Every call catches a translator panic and reports it as an error.
  */
 #ifndef RELIFT_RLX_H
 #define RELIFT_RLX_H
@@ -22,7 +19,7 @@ extern "C" {
 #endif
 
 /** @brief The ABI version this header describes; rlx_abi() of the library must equal it. */
-#define RLX_ABI 3
+#define RLX_ABI 5
 
 /** @brief A device's translator and the programs it translates. */
 typedef struct rlx rlx;
@@ -42,6 +39,9 @@ typedef struct rlx_built {
  * rlx_write_tables. Returning 0 stops the work.
  */
 typedef int (*rlx_progress)(void *user, uint32_t done, uint32_t total);
+
+typedef void (*rlx_kernel_bytes)(void *user, const char key[65], const uint8_t *code, size_t code_len);
+int rlx_named_kernel(const rlx *x, const char *name, rlx_kernel_bytes out, void *user, char *why, size_t why_len);
 
 /** @brief The library's ABI version (RLX_ABI). */
 uint32_t rlx_abi(void);
@@ -70,6 +70,18 @@ void rlx_free(rlx *x);
 /** @brief The number of programs the translator has. */
 uint32_t rlx_programs(const rlx *x);
 
+#define rlx_program_key rlx_abi_4_required_program_key
+#define rlx_lease_acquire rlx_abi_4_required_lease_acquire
+#define rlx_lease_release rlx_abi_4_required_lease_release
+#define rlx_lease_verify rlx_abi_5_required_verify
+
+typedef struct rlx_lease rlx_lease;
+rlx_lease *rlx_lease_acquire(const rlx *x, const char *dir);
+void rlx_lease_verify(const rlx_lease *lease);
+void rlx_lease_release(rlx_lease *lease);
+
+int rlx_program_key(const rlx *x, uint8_t *out);
+
 /**
  * @brief Translates one program (its SPH, if any, then its code: len bytes at code) as a table holds it. On success 0
  * and *words is the SPIR-V module of *n_words words, freed with rlx_words_free; on a refusal or an error -1 with the
@@ -97,13 +109,7 @@ int rlx_write_one(const rlx *x, const uint8_t *code, size_t len, const uint8_t *
 int rlx_write_one_math(const rlx *x, const uint8_t *code, size_t len, const uint8_t *control, size_t control_len,
                        const char *dir, bool native, char *why, size_t why_len);
 
-/**
- * @brief Translates every program of x on threads worker threads (0 for one per CPU) and writes in the folder dir
- * (made if missing) table.rlspv, table.rlspi, table.stamp, table.device (the device description) and failed.txt.
- * progress may be NULL; a stopped run leaves the old tables. out may be NULL. 0 on success, else -1 with the reason
- * in why.
- */
-int rlx_write_tables(const rlx *x, const char *dir, uint32_t threads, rlx_progress progress, void *user,
+int rlx_write_tables(const rlx *x, const char *dir, bool immutable, uint32_t threads, rlx_progress progress, void *user,
                      rlx_built *out, char *why, size_t why_len);
 
 #ifdef __cplusplus

@@ -41,6 +41,7 @@
  * Neither decoding nor the timing of background Vulkan calls can separate two producer barriers.
  */
 #include "nvn_rec.h"
+#include <relift/finish.h>
 #include <relift/thread_name.h>
 #include "nvn_vk.h"
 #include "nvn_pipe.h"
@@ -280,8 +281,13 @@ static void *recorder_main(void *arg)
             __atomic_thread_fence(__ATOMIC_SEQ_CST);
             if (__atomic_load_n(&R.waiting, __ATOMIC_RELAXED))
                 wake_waiters();
+#if defined(__ANDROID__) && defined(__aarch64__)
+            const int spin_limit = 24000;
+#else
+            const int spin_limit = 4000;
+#endif
             int spins = 0;
-            while (__atomic_load_n(&R.head, __ATOMIC_ACQUIRE) == t && spins < 4000) {
+            while (__atomic_load_n(&R.head, __ATOMIC_ACQUIRE) == t && spins < spin_limit) {
                 relax();
                 spins++;
             }
@@ -404,8 +410,7 @@ void nvn_rec_sync(void)
 static void seg_fault(const char *what)
 {
     /* Fatal invariant violation: avoid the shared diagnostic ring and tee. */
-    fprintf(stderr, "nvn: %s while recording a segment of a replay range: the range was split where it must not be\n",
-            what);
+    rl_emergency_report(what);
     abort();
 }
 
@@ -417,13 +422,17 @@ void nvn_rec_external(VkCommandBuffer cb)
      * the input and output barriers: the second cannot be elided as a duplicate of the first. */
     nvn_vk_command_note();
 #ifdef RL_CHECKS
-    if (nvn_rec_busy && cb == R.cb && producer() && getenv("NVN_DIFF_TRACE"))
-        abort();
+    if (nvn_rec_busy && cb == R.cb && producer() && getenv("NVN_DIFF_TRACE")) {
+        static const char why[] = "external command buffer recording during NVN differential trace";
+        rl_check_fail("nvn", why);
+    }
 #endif
     if (nvn_rec_busy && cb == R.cb && producer())
         stop();
     else
         nvn_rec_other(cb);
+    if (cb == g.cb)
+        nvn_dyn_reset();
 }
 
 void nvn_rec_other(VkCommandBuffer cb)
@@ -511,8 +520,10 @@ void nvn_rec_start(VkCommandBuffer cb)
     }
 #ifdef RL_CHECKS
     if (getenv("NVN_DIFF_TRACE")) {
-        if (!R.thread_ok)
-            abort();
+        if (!R.thread_ok) {
+            static const char why[] = "NVN differential trace requires the command recorder thread";
+            rl_check_fail("nvn", why);
+        }
         ring = true;
     }
 #endif
@@ -942,6 +953,17 @@ static void canon(void *p, uint32_t n, size_t stride, size_t tail)
         a->cb = cb, a->a1 = a1, a->a2 = a2, a->a3 = a3, a->a4 = a4, a->a5 = a5;                                        \
         give(VKG_##name, x_##name, a, sizeof *a);                                                                      \
     }
+#define V6(name, T1, T2, T3, T4, T5, T6)                                                                               \
+    typedef struct { VkCommandBuffer cb; T1 a1; T2 a2; T3 a3; T4 a4; T5 a5; T6 a6; } A_##name;                         \
+    V_RUN(name, a->cb, a->a1, a->a2, a->a3, a->a4, a->a5, a->a6)                                                       \
+    static void t_##name(VkCommandBuffer cb, T1 a1, T2 a2, T3 a3, T4 a4, T5 a5, T6 a6)                                  \
+    {                                                                                                                  \
+        A_##name *a = take(cb, sizeof(A_##name), true);                                                                 \
+        if (!a) { FN(name)(cb, a1, a2, a3, a4, a5, a6); return; }                                                        \
+        memset(a, 0, sizeof *a);                                                                                        \
+        a->cb = cb, a->a1 = a1, a->a2 = a2, a->a3 = a3, a->a4 = a4, a->a5 = a5, a->a6 = a6;                             \
+        give(VKG_##name, x_##name, a, sizeof *a);                                                                       \
+    }
 #define V7(name, T1, T2, T3, T4, T5, T6, T7)                                                                           \
     typedef struct { VkCommandBuffer cb; T1 a1; T2 a2; T3 a3; T4 a4; T5 a5; T6 a6; T7 a7; } A_##name;                  \
     V_RUN(name, a->cb, a->a1, a->a2, a->a3, a->a4, a->a5, a->a6, a->a7)                                                \
@@ -959,6 +981,8 @@ V4(vkCmdDraw, uint32_t, uint32_t, uint32_t, uint32_t)
 V5(vkCmdDrawIndexed, uint32_t, uint32_t, uint32_t, int32_t, uint32_t)
 V4(vkCmdDrawIndirect, VkBuffer, VkDeviceSize, uint32_t, uint32_t)
 V4(vkCmdDrawIndexedIndirect, VkBuffer, VkDeviceSize, uint32_t, uint32_t)
+V6(vkCmdDrawIndirectCount, VkBuffer, VkDeviceSize, VkBuffer, VkDeviceSize, uint32_t, uint32_t)
+V6(vkCmdDrawIndexedIndirectCount, VkBuffer, VkDeviceSize, VkBuffer, VkDeviceSize, uint32_t, uint32_t)
 V3(vkCmdDispatch, uint32_t, uint32_t, uint32_t)
 V2(vkCmdDispatchIndirect, VkBuffer, VkDeviceSize)
 V3(vkCmdBindIndexBuffer, VkBuffer, VkDeviceSize, VkIndexType)
@@ -2510,6 +2534,7 @@ bool nvn_rec_ext_wrapped(void)
 #define T(name) [VKG_##name] = (void (*)(void))t_##name
 void (*const nvn_rec_thunks[VKG_COUNT])(void) = {
     T(vkCmdDraw), T(vkCmdDrawIndexed), T(vkCmdDrawIndirect), T(vkCmdDrawIndexedIndirect), T(vkCmdDispatch),
+    T(vkCmdDrawIndirectCount), T(vkCmdDrawIndexedIndirectCount),
     T(vkCmdDispatchIndirect), T(vkCmdBindPipeline), T(vkCmdBindIndexBuffer), T(vkCmdFillBuffer), T(vkCmdEndRendering),
     T(vkCmdWriteTimestamp), T(vkCmdBeginQuery), T(vkCmdEndQuery), T(vkCmdResetQueryPool), T(vkCmdCopyQueryPoolResults),
     T(vkCmdSetStencilWriteMask), T(vkCmdSetStencilReference), T(vkCmdSetStencilCompareMask), T(vkCmdSetStencilOp),
@@ -2568,13 +2593,44 @@ void nvn_rec_sync_call(unsigned cmd)
     if (!producer())
         return;
 #ifdef RL_CHECKS
-    if (nvn_rec_busy && getenv("NVN_DIFF_TRACE") && vkg_cmds[cmd].name && !strncmp(vkg_cmds[cmd].name, "vkCmd", 5))
-        abort();
+    if (nvn_rec_busy && getenv("NVN_DIFF_TRACE") && vkg_cmds[cmd].name && !strncmp(vkg_cmds[cmd].name, "vkCmd", 5)) {
+        static const char why[] = "synchronous Vulkan command during NVN differential trace";
+        rl_check_fail("nvn", why);
+    }
 #endif
     if (nvn_rec_sync_cmds[cmd] == NVN_REC_STOP)
         stop();
     else
         drain_for(cmd);
+}
+
+void nvn_rec_drain_summary(char *top, size_t cap, const uint64_t *now, const uint64_t *before)
+{
+    if (!cap)
+        return;
+    top[0] = 0;
+    size_t at = 0;
+    bool seen[VKG_COUNT + 16] = { 0 };
+    for (int k = 0; k < 24; k++) {
+        unsigned best = 0;
+        uint64_t bn = 0;
+        for (unsigned i = 0; i < VKG_COUNT + 16; i++) {
+            uint64_t n = now[i] - before[i];
+            if (n > bn && !seen[i])
+                best = i, bn = n;
+        }
+        if (bn < 30)
+            break;
+        seen[best] = true;
+        const char *name = best < VKG_COUNT       ? vkg_cmds[best].name
+                           : best == DRAIN_OTHER  ? "another command buffer"
+                           : best == DRAIN_BIG    ? "a call made at once"
+                           : best == DRAIN_END    ? "end of batch"
+                                                  : "label or upscaler";
+        at += (size_t)snprintf(top + at, cap - at, "%s%s %.1f", k ? ", " : "", name, (double)bn / 300);
+        if (at >= cap)
+            break;
+    }
 }
 
 void nvn_rec_report(uint64_t presents)
@@ -2587,30 +2643,8 @@ void nvn_rec_report(uint64_t presents)
     d.batches -= last.batches, d.calls -= last.calls, d.direct -= last.direct, d.drains -= last.drains;
     d.waits -= last.waits, d.others -= last.others, d.mismatches -= last.mismatches;
     last = R.st;
-    /* The three causes that drained most. */
-    char top[160] = "";
-    size_t at = 0;
-    uint64_t taken[3] = { 0 };
-    for (int k = 0; k < 3; k++) {
-        unsigned best = 0;
-        uint64_t bn = 0;
-        for (unsigned i = 0; i < VKG_COUNT + 16; i++) {
-            uint64_t n = drain_by[i] - last_by[i];
-            if (n > bn && (k < 1 || i != taken[0]) && (k < 2 || i != taken[1]))
-                best = i, bn = n;
-        }
-        if (!bn)
-            break;
-        taken[k] = best;
-        const char *name = best < VKG_COUNT       ? vkg_cmds[best].name
-                           : best == DRAIN_OTHER  ? "another command buffer"
-                           : best == DRAIN_BIG    ? "a call made at once"
-                           : best == DRAIN_END    ? "end of batch"
-                                                  : "label or upscaler";
-        at += (size_t)snprintf(top + at, sizeof top - at, "%s%s %.1f", k ? ", " : "", name, (double)bn / 300);
-        if (at >= sizeof top)
-            break;
-    }
+    char top[640];
+    nvn_rec_drain_summary(top, sizeof top, drain_by, last_by);
     memcpy(last_by, drain_by, sizeof last_by);
     static uint64_t last_sets, last_pools, last_pipes;
     uint64_t pipes = pipes_made - last_pipes;

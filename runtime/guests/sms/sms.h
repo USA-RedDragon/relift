@@ -121,6 +121,9 @@ typedef struct sms {
     uint32_t rom_size;
     uint8_t ram[0x2000];
     /** @brief The cartridge RAM: 32 KiB on the Sega mapper, 8 KiB on the Codemasters one. */
+#if defined(__clang__) && !defined(RL_SMS_CART_STORAGE)
+    __attribute__((unavailable("use the mapped cartridge accessors")))
+#endif
     uint8_t cart_ram[0x8000];
     uint32_t cart_ram_mask;
     bool cart_ram_dirty;

@@ -172,8 +172,8 @@ pub struct Unresolved {
     pub detail: String,
 }
 
-/// A jump table: the targets of a computed jump for every index the
-/// bounds check before it lets through.
+/// A jump table enumerated over the guarded range. A signed rebase that
+/// can overflow also leaves an unresolved edge at the jump.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Table {
     /// The computed jump.

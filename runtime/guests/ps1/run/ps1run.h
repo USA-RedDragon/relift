@@ -76,6 +76,7 @@ typedef struct rl_ps1_run {
 
 /** @brief Binds m to a new scheduler CPU and guest thread and sets the registers of the program x starts with. Returns 0 or -1. */
 RL_RUNTIME_API int rl_ps1_run_init(rl_ps1_run *r, rl_ps1 *m, const rl_ps1_exe *x);
+RL_RUNTIME_API int rl_ps1_run_unit(rl_ps1_run *r, rl_ps1 *m, const rl_ps1_exe *x, const rl_unit *unit);
 /** @brief Runs the program until it ends or stops. Returns RL_OK or RL_PENDING. */
 RL_RUNTIME_API int rl_ps1_run_start(rl_ps1_run *r);
 /** @brief Frees what rl_ps1_run_init made (not the machine). */

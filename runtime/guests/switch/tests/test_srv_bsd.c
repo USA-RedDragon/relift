@@ -218,8 +218,6 @@ TEST(bsd_stream_sockets_talk_over_loopback)
     call(f, q);
     r = op_fd(f, CMD_FCNTL, l, 3);
     CHECK(ret_of(&r) & O_NONBLOCK_FL);
-    if (!(ret_of(&r) & O_NONBLOCK_FL))
-        return;
     q = tc_new(CMD_ACCEPT);
     tc_put32(&q, (uint32_t)l);
     q.nb = 1;

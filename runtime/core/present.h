@@ -20,6 +20,7 @@
 #include <stdint.h>
 
 typedef struct rl_present rl_present;
+bool rl_present_screenfx_available(void);
 
 /** @brief Choices of the runtime's `video.present_mode` setting, as rl_setting_enum returns them. */
 enum {
@@ -37,6 +38,7 @@ enum {
  * when offered, else FIFO, which every surface has. avail holds the n modes the surface offers.
  */
 int32_t rl_present_mode_choose(uint32_t choice, int32_t base, const int32_t *avail, uint32_t n);
+int32_t rl_present_grid_mode(uint32_t choice, bool grid, bool variable, const int32_t *modes, uint32_t n);
 /**
  * @brief How long a frame handed over at now_ns waits for the frame limit (frames a second, 0 for none) after the
  * last one at last_ns (0 for none); a 2% slack keeps a game paced at the limit from ever waiting.
@@ -136,6 +138,8 @@ typedef struct rl_present_slot {
     /** @brief Its VkFormat (R8G8B8A8_UNORM or _SRGB, as the swapchain is encoded): copy the guest picture's bytes into it. */
     int32_t format;
     uint32_t index;
+    bool fg_hud_refused;
+    uint64_t fg_hud_field;
 } rl_present_slot;
 
 /**
@@ -153,6 +157,17 @@ void rl_present_set_shown_hook(void (*fn)(int64_t shown_ns));
  * swapchain: the newest ready slot replaces an older one the presenter has not taken yet.
  */
 bool rl_present_slot_begin(rl_present *p, uint32_t width, uint32_t height, rl_present_slot *out);
+#ifdef __ANDROID__
+/** @brief Publish an Android surface generation with respect to direct apply.
+ * background: 1 on pause, 0 on resume, -1 for a resize/display change only. */
+void rl_present_window_changed(rl_window *win, int background);
+/** Report the lifetime of an app-owned black companion window, not a guest display. */
+void rl_present_companion(bool visible);
+/** @brief Fixed rate the guest requests, zero for unconstrained presentation. */
+void rl_present_source_rate(rl_present *p, uint32_t hz);
+/** @brief Receives a host display timeline sample and its measured refresh interval. */
+void rl_present_set_panel_hook(void (*fn)(int64_t, int64_t));
+#endif
 /** @brief Like rl_present_slot_begin but never waits for a free slot. On false, busy distinguishes a full
  * queue (skip this picture) from a failure to make the image or a stopped presenter. */
 bool rl_present_slot_try_begin(rl_present *p, uint32_t width, uint32_t height, rl_present_slot *out, bool *busy);

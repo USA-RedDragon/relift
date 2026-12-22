@@ -32,15 +32,15 @@ TEST(nvn_scratch_does_not_use_inherited_paths)
     CHECK_EQ(fclose(f), 0);
     CHECK_EQ(unlink(file), 0);
 
-    if (!outside)
-        return; /* The shell regression additionally checks the caller directory. */
-    DIR *dir = opendir(outside);
-    CHECK(dir != NULL);
-    int entries = 0;
-    for (struct dirent *e; (e = readdir(dir));)
-        entries += strcmp(e->d_name, ".") && strcmp(e->d_name, "..");
-    CHECK_EQ(closedir(dir), 0);
-    CHECK_EQ(entries, 0);
+    if (outside) {
+        DIR *dir = opendir(outside);
+        CHECK(dir != NULL);
+        int entries = 0;
+        for (struct dirent *e; (e = readdir(dir));)
+            entries += strcmp(e->d_name, ".") && strcmp(e->d_name, "..");
+        CHECK_EQ(closedir(dir), 0);
+        CHECK_EQ(entries, 0);
+    }
 }
 
 static char scratch[PATH_MAX];

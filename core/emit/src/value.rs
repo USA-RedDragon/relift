@@ -222,6 +222,65 @@ pub(crate) fn inlined(b: &Block, vec: &[bool]) -> Vec<Option<String>> {
         .collect()
 }
 
+/// Count uses after the C carry idiom has replaced the wide comparison.
+/// Only pure integer operations can disappear. Keep effects as roots even
+/// when nothing reads their result. Count exits and consumers that can
+/// expand an operand more than once as multiple uses.
+pub(crate) fn integer_uses(b: &Block) -> Vec<u8> {
+    let mut uses = vec![0u8; b.insts.len()];
+    match b.exit.next {
+        relift_ir::Next::Select { cond: v, .. } | relift_ir::Next::Dynamic(v) => {
+            uses[v.index()] = 2
+        }
+        relift_ir::Next::Const(_) => {}
+    }
+    for (i, inst) in b.insts.iter().enumerate().rev() {
+        let pure = matches!(
+            inst.op,
+            Op::Bin(..)
+                | Op::Cmp(..)
+                | Op::Un(..)
+                | Op::Ext(..)
+                | Op::Extract(..)
+                | Op::Concat(..)
+                | Op::Select(..)
+        );
+        if !pure {
+            uses[i] = 2;
+        } else if uses[i] == 0 {
+            continue;
+        }
+        let single = match inst.op {
+            Op::Bin(op, ..) => matches!(
+                op,
+                BinOp::Add | BinOp::Sub | BinOp::And | BinOp::Or | BinOp::Xor | BinOp::Mul
+            ),
+            Op::Set(..) | Op::Load { .. } => true,
+            _ => pure,
+        };
+        let mut read = |v: Value| {
+            let count = &mut uses[v.index()];
+            *count = count.saturating_add(if single { 1 } else { 2 });
+        };
+        if let Some((_, x, y, ..)) = carry_operands(b, &inst.op) {
+            read(x);
+            read(y);
+        } else {
+            for v in inst.op.operands() {
+                read(v);
+            }
+        }
+    }
+    uses
+}
+
+fn carry_operands(b: &Block, op: &Op) -> Option<(ExtKind, Value, Value, bool, u32)> {
+    let Op::Cmp(CmpOp::Eq | CmpOp::Ne, x, y) = *op else {
+        return None;
+    };
+    carry_test(b, x, y).or_else(|| carry_test(b, y, x))
+}
+
 /// The C local of value `v`.
 pub(crate) fn val(v: Value) -> String {
     format!("v{}", v.0)
@@ -423,9 +482,7 @@ pub(crate) fn emit_op(
             };
             fit(&e, w)
         }
-        Op::Cmp(op @ (CmpOp::Eq | CmpOp::Ne), x, y)
-            if let Some(e) = carry_test(b, *x, *y).or_else(|| carry_test(b, *y, *x)) =>
-        {
+        Op::Cmp(op, ..) if let Some(e) = carry_operands(b, &inst.op) => {
             let (ext, x, y, sub, n) = e;
             let (vx, vy) = (val(x), val(y));
             let name = match (ext, sub) {

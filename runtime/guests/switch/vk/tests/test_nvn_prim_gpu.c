@@ -340,7 +340,7 @@ static const vtx pentagon[5] = {
 TEST(nvn_prim_polygon_draws_as_its_fan_with_the_first_vertex_flat_color)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     static rig k;
     CHECK(rig_up(&k));
@@ -388,7 +388,7 @@ static const vtx quads[8] = {
 TEST(nvn_prim_quads_split_along_v0_v2_and_take_v0s_flat_color_first)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     static rig k;
     CHECK(rig_up(&k));
@@ -429,7 +429,7 @@ TEST(nvn_prim_quads_split_along_v0_v2_and_take_v0s_flat_color_first)
 TEST(nvn_prim_quad_strip_and_restarted_polygons_cover_what_their_triangles_do)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     static rig k;
     CHECK(rig_up(&k));
@@ -481,7 +481,7 @@ TEST(nvn_prim_quad_strip_and_restarted_polygons_cover_what_their_triangles_do)
 TEST(nvn_prim_restart_by_an_arbitrary_marker_draws_what_split_draws_do)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     static rig k;
     CHECK(rig_up(&k));
@@ -546,7 +546,7 @@ TEST(nvn_prim_restart_by_an_arbitrary_marker_draws_what_split_draws_do)
 TEST(nvn_prim_line_loop_draws_its_strip_and_closes)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     static rig k;
     CHECK(rig_up(&k));

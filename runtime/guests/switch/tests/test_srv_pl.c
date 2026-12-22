@@ -159,37 +159,37 @@ TEST(pl_staged_executable_does_not_delete_a_replacement_directory)
         CHECK(f != NULL);
         CHECK(fputs(dir, f) >= 0);
         CHECK_EQ(fclose(f), 0);
-        return;
-    }
-    char tmpdir[4096], info[4200], saved[4200], exe[4300], replacement[4096], marker[4200];
-    CHECK(t_mkdtemp(tmpdir, sizeof tmpdir, "staged-swap-XXXXXX"));
-    const char *tmp = getenv("TMPDIR");
-    char *old = tmp ? strdup(tmp) : NULL;
-    CHECK_EQ(setenv("TMPDIR", tmpdir, 1), 0);
-    int result = t_run_staged_exe(__func__);
-    if (old) {
-        CHECK_EQ(setenv("TMPDIR", old, 1), 0);
-        free(old);
     } else {
-        CHECK_EQ(unsetenv("TMPDIR"), 0);
+        char tmpdir[4096], info[4200], saved[4200], exe[4300], replacement[4096], marker[4200];
+        CHECK(t_mkdtemp(tmpdir, sizeof tmpdir, "staged-swap-XXXXXX"));
+        const char *tmp = getenv("TMPDIR");
+        char *old = tmp ? strdup(tmp) : NULL;
+        CHECK_EQ(setenv("TMPDIR", tmpdir, 1), 0);
+        int result = t_run_staged_exe(__func__);
+        if (old) {
+            CHECK_EQ(setenv("TMPDIR", old, 1), 0);
+            free(old);
+        } else {
+            CHECK_EQ(unsetenv("TMPDIR"), 0);
+        }
+        snprintf(info, sizeof info, "%s/path", tmpdir);
+        FILE *f = fopen(info, "r");
+        CHECK(f != NULL);
+        CHECK(fgets(replacement, sizeof replacement, f) != NULL);
+        CHECK_EQ(fclose(f), 0);
+        snprintf(marker, sizeof marker, "%s/marker", replacement);
+        snprintf(saved, sizeof saved, "%s/original", tmpdir);
+        snprintf(exe, sizeof exe, "%s/test", saved);
+        CHECK_EQ(access(exe, F_OK), 0);
+        CHECK_EQ(access(marker, F_OK), 0);
+        CHECK_EQ(result, -1);
+        CHECK_EQ(unlink(marker), 0);
+        CHECK_EQ(rmdir(replacement), 0);
+        CHECK_EQ(unlink(exe), 0);
+        CHECK_EQ(rmdir(saved), 0);
+        CHECK_EQ(unlink(info), 0);
+        CHECK_EQ(rmdir(tmpdir), 0);
     }
-    snprintf(info, sizeof info, "%s/path", tmpdir);
-    FILE *f = fopen(info, "r");
-    CHECK(f != NULL);
-    CHECK(fgets(replacement, sizeof replacement, f) != NULL);
-    CHECK_EQ(fclose(f), 0);
-    snprintf(marker, sizeof marker, "%s/marker", replacement);
-    snprintf(saved, sizeof saved, "%s/original", tmpdir);
-    snprintf(exe, sizeof exe, "%s/test", saved);
-    CHECK_EQ(access(exe, F_OK), 0);
-    CHECK_EQ(access(marker, F_OK), 0);
-    CHECK_EQ(result, -1);
-    CHECK_EQ(unlink(marker), 0);
-    CHECK_EQ(rmdir(replacement), 0);
-    CHECK_EQ(unlink(exe), 0);
-    CHECK_EQ(rmdir(saved), 0);
-    CHECK_EQ(unlink(info), 0);
-    CHECK_EQ(rmdir(tmpdir), 0);
 }
 
 /* Exhaust descriptors only in this test process, then check the creation failure path. */

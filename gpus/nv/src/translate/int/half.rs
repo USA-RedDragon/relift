@@ -10,6 +10,7 @@
 //! rounding it again to half precision cannot double-round.
 
 use crate::spirv::op;
+use crate::translate::pseudo::HALF_CBUF_F32;
 use crate::translate::{Ctx, FIX_ZERO_SIGN, Res, bad};
 use crate::{Inst, Operand, Swz};
 
@@ -210,7 +211,70 @@ fn mods(i: &Inst) -> Res<Mods> {
     Ok(r)
 }
 
+/// Return two binary32 bit patterns. A scalar swizzle reads the whole
+/// word once, with the sign modifiers on bit 31, not on the half lanes.
+fn wide_lanes(c: &mut Ctx, o: &Operand, ftz: bool) -> Res<[u32; 2]> {
+    match o {
+        Operand::Reg(_, m) | Operand::CBuf { mods: m, .. } if m.swz == Swz::F32 => {
+            let (mut v, _) = c.raw(o)?;
+            if m.abs {
+                v = c.and_k(v, 0x7fff_ffff);
+            }
+            if m.neg {
+                v = c.sh(op::BITWISE_XOR, v, 0x8000_0000);
+            }
+            if ftz {
+                v = c.flush_in(v);
+            }
+            Ok([v; 2])
+        }
+        _ => {
+            let (lo, hi) = c.hlanes(o)?;
+            Ok([c.f16_to_f32(lo, ftz), c.f16_to_f32(hi, ftz)])
+        }
+    }
+}
+
+/// The mixed-precision path does a binary32 multiply or fused operation
+/// before packing (Ryujinx EmitHfma2/GetHalfPacked). Neither a native half
+/// operation nor half_product (which assumes an exact product) works here.
+fn mixed_product(c: &mut Ctx, i: &Inst) -> Res<()> {
+    use crate::translate::float::Round;
+    Ctx::mods_ok(i, &[HALF_CBUF_F32, "F32", "FTZ", "FMZ", "SAT"])?;
+    let ftz = i.has("FTZ") || i.has("FMZ");
+    let a = wide_lanes(c, &i.ops[1], ftz)?;
+    let b = wide_lanes(c, &i.ops[2], ftz)?;
+    let z = i.ops.get(3).map(|o| wide_lanes(c, o, ftz)).transpose()?;
+    let mut result = [0; 2];
+    for k in 0..2 {
+        let mut r = match z {
+            Some(z) => c.ffma_exact(a[k], b[k], z[k], Round::Nearest, ftz),
+            None => c.fmul_exact(a[k], b[k], Round::Nearest, ftz, 0),
+        };
+        if i.has("FMZ") {
+            let x = c.and_k(a[k], 0x7fff_ffff);
+            let y = c.and_k(b[k], 0x7fff_ffff);
+            let xz = c.cmp_k(op::I_EQUAL, x, 0);
+            let yz = c.cmp_k(op::I_EQUAL, y, 0);
+            let zero = c.lor(xz, yz);
+            let addend = z.map_or_else(|| c.kc(0), |z| z[k]);
+            r = c.bpick(zero, addend, r);
+        }
+        r = c.sat_bits(r, i.has("SAT"));
+        if i.has("F32") {
+            return c.store_dst(&i.ops[0], r);
+        }
+        result[k] = c.f32_to_f16(r, 0, ftz);
+    }
+    let hi = c.sh(op::SHIFT_LEFT_LOGICAL, result[1], 16);
+    let packed = c.ib(op::BITWISE_OR, hi, result[0]);
+    c.store_dst(&i.ops[0], packed)
+}
+
 fn arith(c: &mut Ctx, i: &Inst) -> Res<()> {
+    if i.has(HALF_CBUF_F32) {
+        return mixed_product(c, i);
+    }
     let md = mods(i)?;
     let kind = if i.mnemonic == "HADD2" {
         0
@@ -395,6 +459,7 @@ fn cmp_parts(i: &Inst) -> Res<(&'static str, &'static str, bool, bool, bool)> {
             "FTZ" => ftz = true,
             "BF" => bf = true,
             "H_AND" => h_and = true,
+            HALF_CBUF_F32 => (),
             "AND" | "OR" | "XOR" => bop = Some(*m),
             m => cmp = Some(m),
         }
@@ -406,6 +471,14 @@ fn cmp_parts(i: &Inst) -> Res<(&'static str, &'static str, bool, bool, bool)> {
 }
 
 fn lane_compare(c: &mut Ctx, i: &Inst, at: usize, cmp: &str, ftz: bool) -> Res<(u32, u32)> {
+    if i.has(HALF_CBUF_F32) {
+        let a = wide_lanes(c, &i.ops[at], ftz)?;
+        let b = wide_lanes(c, &i.ops[at + 1], ftz)?;
+        return Ok((
+            c.fcompare_exact(cmp, a[0], b[0], ftz)?,
+            c.fcompare_exact(cmp, a[1], b[1], ftz)?,
+        ));
+    }
     let a = c.hlanes(&i.ops[at])?;
     let b = c.hlanes(&i.ops[at + 1])?;
     let mut rs = Vec::new();

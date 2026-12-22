@@ -37,6 +37,8 @@
 #include <relift/hud.h>
 #include <relift/hwprofile.h>
 #include <relift/jitter.h>
+#include <relift/mod_save.h>
+#include <relift/mod_file.h>
 #include <relift/override.h>
 #include <relift/pad_audio.h>
 #include <relift/pad.h>
@@ -64,6 +66,10 @@ typedef struct rl_hook_result {
     /** @brief The lowest guest stack address rl_stack_alloc handed out in this body, 0 before the first. */
     uint64_t sp;
 } rl_hook_result;
+
+#ifndef RL_MOD_BEFORE_HOOK
+#define RL_MOD_BEFORE_HOOK(ctx) ((void)0)
+#endif
 
 #ifndef RL_MOD_ID
 #define RL_MOD_ID 0
@@ -124,16 +130,14 @@ static _Thread_local uint8_t *rl_hm;
     };                                                                                                                 \
     static void RL_MOD_NAME(RL_MOD_ID, kind, mod, off, _w)(struct RL_MOD_NAME(RL_MOD_ID, kind, mod, off, _b) * rl_b)   \
     {                                                                                                                  \
-        rl_ctx *rl_hc = rl_b->rl_c;                                                                                    \
-        uint8_t *rl_hm = rl_b->rl_m;                                                                                   \
-        (void)rl_hc;                                                                                                   \
-        (void)rl_hm;                                                                                                   \
+        (void)rl_b;                                                                                                    \
         RL_MOD_EACH(RL_MOD_BACK_, ~, __VA_ARGS__)                                                            \
     }                                                                                                                  \
-    static void RL_MOD_NAME(RL_MOD_ID, kind, mod, off, _body)(rl_ctx * rl_hc, uint8_t * rl_hm, rl_hook_result * rl_hr); \
+    static void RL_MOD_NAME(RL_MOD_ID, kind, mod, off, _body)(rl_hook_result *rl_hr);                                \
     int RL_MOD_NAME(RL_MOD_ID, kind, mod, off, )(rl_ctx * rl_c_, uint8_t * rl_m_);                                     \
     int RL_MOD_NAME(RL_MOD_ID, kind, mod, off, )(rl_ctx * rl_c_, uint8_t * rl_m_)                                      \
     {                                                                                                                  \
+        RL_MOD_BEFORE_HOOK(rl_c_);                                                                                     \
         if (!rl_mod_on(RL_MOD_ID))                                                                                     \
             return 0;                                                                                                  \
         rl_hook_result r = { 0, 0, 0, 0, 0, 0 };                                                                        \
@@ -141,12 +145,12 @@ static _Thread_local uint8_t *rl_hm;
         uint8_t *rl_m_was_ = rl_hm;                                                                                    \
         rl_hc = rl_c_;                                                                                                 \
         rl_hm = rl_m_;                                                                                                 \
-        RL_MOD_NAME(RL_MOD_ID, kind, mod, off, _body)(rl_c_, rl_m_, &r);                                               \
+        RL_MOD_NAME(RL_MOD_ID, kind, mod, off, _body)(&r);                                                           \
         rl_hc = rl_c_was_;                                                                                             \
         rl_hm = rl_m_was_;                                                                                             \
         return rl_mod_finish_(rl_c_, &r);                                                                              \
     }                                                                                                                  \
-    static void RL_MOD_NAME(RL_MOD_ID, kind, mod, off, _body)(rl_ctx * rl_hc, uint8_t * rl_hm, rl_hook_result * rl_hr)
+    static void RL_MOD_NAME(RL_MOD_ID, kind, mod, off, _body)(rl_hook_result *rl_hr)
 
 /** @brief The bindings at the start of a hook's body; `relift build` adds it after the body's `{`. */
 #define RL_MOD_BIND_(kind, ...) RL_MOD_BIND2_(kind, RL_MOD_1ST_(__VA_ARGS__, ~), RL_MOD_2ND_(__VA_ARGS__, ~, ~), __VA_ARGS__)

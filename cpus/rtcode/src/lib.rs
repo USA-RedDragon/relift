@@ -6,6 +6,13 @@
 //! generates `rl_rtcode_load`, `rl_rtcode_store` and `rl_rtcode_intrinsic`
 //! from the same frontend (`relift_rtcode::glue`).
 
+/// The compiled tier on hosts with an executable-mapping implementation.
+#[cfg(all(target_arch = "x86_64", windows))]
+pub mod jit;
+
+#[cfg(all(target_arch = "x86_64", windows))]
+mod profile;
+
 use std::collections::HashMap;
 use std::ffi::{CString, c_char, c_void};
 use std::sync::OnceLock;
@@ -22,12 +29,14 @@ type Cpu = relift_cpu_arm64::frontend::Arm64;
 /// The CPU frontend the program was lifted with.
 #[cfg(feature = "x86")]
 type Cpu = relift_cpu_x86::X86;
+#[cfg(feature = "x64-win")]
+type Cpu = relift_cpu_x86::X64;
 
 /// The longest instruction of the CPU in bytes.
 #[cfg(feature = "arm64")]
 const MAX_LEN: usize = 4;
 /// The longest instruction of the CPU in bytes.
-#[cfg(feature = "x86")]
+#[cfg(any(feature = "x86", feature = "x64-win"))]
 const MAX_LEN: usize = 15;
 
 /// The CPU the program was lifted for: a Cortex-A57 with 39 address bits,
@@ -45,6 +54,11 @@ fn frontend() -> Cpu {
 #[cfg(feature = "x86")]
 fn frontend() -> Cpu {
     relift_cpu_x86::X86
+}
+
+#[cfg(feature = "x64-win")]
+fn frontend() -> Cpu {
+    relift_cpu_x86::X64::WIN64
 }
 
 /// `RL_OK` of `abi_core.h`: the host entry went on normally.
@@ -88,14 +102,60 @@ const PRISTINE: u32 = 4;
 /// `RL_RTCODE_CHECKED` of `core.h`.
 const CHECKED: u32 = 8;
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn attach_host_compiler(engine: Engine) -> Engine {
+    match jit::Jit::new() {
+        Some(jit) => {
+            #[cfg(not(test))]
+            let jit = if profile::enabled() {
+                let mut jit = jit;
+                jit.enable_profile();
+                jit
+            } else {
+                jit
+            };
+            engine.with_compiler(Box::new(jit))
+        }
+        None => engine,
+    }
+}
+
+#[cfg(not(all(windows, target_arch = "x86_64")))]
+fn attach_host_compiler(engine: Engine) -> Engine {
+    engine
+}
+
+static ENGINE: OnceLock<Engine> = OnceLock::new();
+
+#[cfg(windows)]
+#[unsafe(no_mangle)]
+pub extern "C" fn rl_rtcode_profile_dump() {
+    #[cfg(target_arch = "x86_64")]
+    if let Some(engine) = ENGINE.get() {
+        profile::dump(engine);
+    }
+}
+
 fn engine() -> &'static Engine {
-    static E: OnceLock<Engine> = OnceLock::new();
-    E.get_or_init(|| {
-        Engine::new(Box::new(FrontendDecoder {
+    ENGINE.get_or_init(|| {
+        let engine = Engine::new(Box::new(FrontendDecoder {
             frontend: frontend(),
             max_len: MAX_LEN,
-        }))
+        }));
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        let engine = if profile::enabled() {
+            engine.with_profile()
+        } else {
+            engine
+        };
+        attach_host_compiler(engine)
     })
+}
+
+/// Guest instructions retired as compiled host code, excluding faulting instructions.
+#[unsafe(no_mangle)]
+pub extern "C" fn rl_rtcode_compiled_insns() -> u64 {
+    engine().stats.native_insns.load(Ordering::Relaxed)
 }
 
 /// Each listed intrinsic's id (its index, as the generated C numbers it)
@@ -185,6 +245,13 @@ struct Run {
 }
 
 impl Host for Run {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    fn compiles(&mut self) -> bool {
+        // Only the Windows identity-mapped runtime opts in. Other guests
+        // keep their established interpreter path even on a Windows host.
+        self.mem.mem.is_null()
+    }
+
     fn page_size(&self) -> u64 {
         // SAFETY: no arguments.
         unsafe { rl_rtcode_page_size() }

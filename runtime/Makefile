@@ -48,9 +48,22 @@ TARGET ?=
 OPT ?= -O2
 AUDIO ?= null
 VIDEO ?= none
+SPIRV_TOOLS ?= 0
+ifeq ($(SPIRV_TOOLS),1)
+ifeq ($(shell pkg-config --exists SPIRV-Tools-shared && printf yes),)
+$(error SPIRV_TOOLS=1 requires SPIRV-Tools-shared)
+endif
+TEST_SPIRV_CFLAGS := -DRL_TEST_SPIRV_TOOLS $(shell pkg-config --cflags SPIRV-Tools-shared)
+TEST_SPIRV_LIBS := $(shell pkg-config --libs SPIRV-Tools-shared)
+endif
 
 TARGET_FLAGS := $(if $(TARGET),-target $(TARGET),)
 MACHINE := $(if $(TARGET),$(TARGET),$(shell $(CC) -dumpmachine))
+ifneq ($(filter x86_64%,$(MACHINE)),)
+CPU_FLAGS ?= $(if $(findstring zig,$(CC)),-mcpu=x86_64,-march=x86-64)
+else ifneq ($(filter aarch64% arm64%,$(MACHINE)),)
+CPU_FLAGS ?= -mcpu=generic
+endif
 
 ifneq ($(findstring x86_64,$(MACHINE)),)
 ARCH_FLAGS := -mcx16
@@ -75,11 +88,11 @@ ARCH_FLAGS += -fno-sanitize=undefined
 endif
 
 WARN := -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes -Wmissing-prototypes
-CFLAGS_BASE := -std=c11 $(OPT) -g $(WARN) $(TARGET_FLAGS) $(ARCH_FLAGS) $(if $(WINDOWS),-DRL_STATIC_RUNTIME,-fPIC) \
+CFLAGS_BASE := -std=c11 $(OPT) -g $(WARN) $(TARGET_FLAGS) $(CPU_FLAGS) $(ARCH_FLAGS) $(if $(WINDOWS),-DRL_STATIC_RUNTIME,-fPIC) \
 	-fvisibility=hidden -fno-omit-frame-pointer -D_GNU_SOURCE -D_DARWIN_C_SOURCE -DRL_BUILDING_RUNTIME -DRL_CHECKS \
 	-MMD -MP
 LDLIBS := $(if $(or $(WINDOWS),$(ANDROID)),,-lpthread) $(if $(WINDOWS),,-lm) $(if $(WINDOWS),-lws2_32)
-HOST_SRCS :=
+HOST_SRCS := host/fault_access.c
 ifeq ($(AUDIO),real)
 HOST_SRCS += host/audio_sdl3.c host/opus_libopus.c
 CFLAGS_BASE += -DRL_HOST_AUDIO -DRL_HOST_OPUS $(shell pkg-config --cflags opus sdl3)
@@ -88,9 +101,12 @@ endif
 ifeq ($(VIDEO),sdl3)
 HOST_SRCS += host/window_sdl3.c $(if $(ANDROID),host/android_sdl3.c host/android_display.c)
 CFLAGS_BASE += -DRL_HOST_VIDEO $(shell pkg-config --cflags sdl3)
-LDLIBS += $(shell pkg-config --libs sdl3) $(if $(ANDROID),-llog -landroid)
+LDLIBS += $(shell pkg-config --libs sdl3) $(if $(ANDROID),-llog)
 else ifneq ($(VIDEO),none)
 $(error VIDEO must be none or sdl3)
+endif
+ifeq ($(ANDROID),1)
+LDLIBS += @tools/cross/android.rsp
 endif
 # Android: ADRENOTOOLS_DIR=<cache>/sdk/adrenotools/aarch64-android (tools/cross/android_deps.py)
 # lets video.gpu_driver load a custom Vulkan driver package.
@@ -102,8 +118,10 @@ endif
 ifneq ($(APPLE),)
 MOLTENVK_DIR ?= $(firstword $(patsubst %/lib/libMoltenVK.dylib,%,$(wildcard /opt/homebrew/opt/molten-vk/lib/libMoltenVK.dylib /usr/local/opt/molten-vk/lib/libMoltenVK.dylib)))
 ifneq ($(MOLTENVK_DIR),)
-CFLAGS_BASE += -DRL_VULKAN_LINKED
-LDLIBS += -L$(MOLTENVK_DIR)/lib -Wl,-rpath,$(MOLTENVK_DIR)/lib -lMoltenVK
+CFLAGS_BASE += -DRL_VULKAN_LINKED -DRL_HAS_METALFX
+METALFX_OBJ := $(BUILD)/obj/host/metalfx.o
+LDLIBS += -L$(MOLTENVK_DIR)/lib -Wl,-rpath,$(MOLTENVK_DIR)/lib -lMoltenVK \
+          -framework Foundation -framework Metal -weak_framework MetalFX
 endif
 endif
 # The NVIDIA program translator (gpus/xlate) the NVN2 layer makes its shader
@@ -160,7 +178,7 @@ RUNNER_INC := -Icore/tests
 
 CORE_SRCS := $(wildcard core/*.c) $(HOST_SRCS)
 CORE_ASM := $(wildcard core/*.S)
-CORE_HDRS := $(wildcard core/include/relift/*.h core/*.h)
+CORE_HDRS := $(wildcard core/include/relift/*.h core/*.h host/code_*.h)
 ARM64_SRCS := $(wildcard cpus/arm64/*.c)
 ARM64_ASM := $(wildcard cpus/arm64/*.S)
 ARM64_HDRS := $(CORE_HDRS) $(wildcard cpus/arm64/include/relift/arm64/*.h cpus/arm64/*.h)
@@ -233,7 +251,7 @@ PS2_SRCS := $(wildcard guests/ps2/*.c)
 PS2_HDRS := $(R5900_HDRS) $(wildcard guests/ps2/*.h guests/ps2/include/relift/ps2/*.h)
 PS1R_SRCS := $(wildcard guests/ps1/run/*.c)
 PS1R_HDRS := $(R3000A_HDRS) $(PS1_HDRS) $(wildcard guests/ps1/run/*.h guests/ps1/run/include/relift/ps1/*.h)
-N64R_INC := $(MIPS_INC) -Icpus/rsp -Iguests/n64 -Iguests/n64/run -Iguests/n64/run/include
+N64R_INC := $(MIPS_INC) -Icpus/rsp -Icpus/rsp/include -Iguests/n64 -Iguests/n64/run -Iguests/n64/run/include
 N64R_SRCS := $(wildcard guests/n64/run/*.c)
 N64R_HDRS := $(MIPS_HDRS) $(RSP_HDRS) $(N64_HDRS) $(wildcard guests/n64/run/*.h guests/n64/run/include/relift/n64/*.h)
 NDSR_INC := $(NDS_INC) -Iguests/nds/run -Iguests/nds/run/include
@@ -249,6 +267,9 @@ SCHED_SRCS := core/sched.c core/finish.c
 RUNNER_SRCS := core/tests/runner.c
 RUNNER_HDRS := core/tests/runner.h
 CORE_TEST_SRCS := $(filter-out $(RUNNER_SRCS),$(wildcard core/tests/*.c))
+ifeq ($(VIDEO),sdl3)
+CORE_TEST_SRCS += host/tests/test_window_sdl3.c
+endif
 ARM64_TEST_SRCS := $(wildcard cpus/arm64/tests/*.c)
 SM83_TEST_SRCS := $(wildcard cpus/sm83/tests/*.c)
 Z80_TEST_SRCS := $(wildcard cpus/z80/tests/*.c)
@@ -295,7 +316,7 @@ VK_CHECK_SRCS := guests/switch/nvn/tools/compile_check.c
 
 obj = $(patsubst %.S,$(BUILD)/obj/%.o,$(patsubst %.c,$(BUILD)/obj/%.o,$(1)))
 CORE_ASM_OBJS := $(call obj,$(CORE_ASM))
-CORE_OBJS := $(call obj,$(CORE_SRCS)) $(CORE_ASM_OBJS)
+CORE_OBJS := $(call obj,$(CORE_SRCS)) $(CORE_ASM_OBJS) $(METALFX_OBJ)
 FIBER_OBJS := $(call obj,$(FIBER_SRCS) $(FIBER_ASM))
 SCHED_OBJS := $(call obj,$(SCHED_SRCS)) $(FIBER_OBJS)
 ARM64_ASM_OBJS := $(call obj,$(ARM64_ASM))
@@ -448,7 +469,7 @@ NDSR_TESTS := $(BUILD)/nds_run_tests
 NDS_TESTS := $(BUILD)/nds_tests
 VK_PRESENT := $(BUILD)/vk_present
 VK_CHECK := $(BUILD)/relift_compile_check
-TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(VK_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(WIIU_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(GC_TESTS) $(GCR_TESTS) $(SMS_PSG_SCRIPT) $(SMS_YM2413_SCRIPT) $(NDS_TESTS) $(NDSR_TESTS) $(VK_PRESENT)
+TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(BUILD)/warm_tests $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(VK_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(WIIU_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(GC_TESTS) $(GCR_TESTS) $(SMS_PSG_SCRIPT) $(SMS_YM2413_SCRIPT) $(NDS_TESTS) $(NDSR_TESTS) $(VK_PRESENT)
 CRASH_OBJS := $(call obj,core/crash.c core/crash_posix.c core/crash_win.c) $(FIBER_OBJS)
 CRASH_TEST_OBJS := $(call obj,core/tests/crash/crash_test.c)
 CRASH_TEST := $(BUILD)/crash_test$(EXE)
@@ -483,17 +504,33 @@ all: $(MIPS_FPU_CASES) $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB
 libs: $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC) $(SHARED) $(GC_LIB) $(GCR_LIB)
 portable: $(PORTABLE)
 
-$(filter-out $(CORE_ASM_OBJS),$(CORE_OBJS)): $(BUILD)/obj/%.o: %.c $(CORE_HDRS)
+.PHONY: cross-gb cross-gba cross-sms cross-n64 cross-nds cross-tests-gb cross-tests-gba cross-tests-sms cross-tests-n64 cross-tests-nds
+cross-gb: $(CORE_LIB) $(SM83_LIB) $(GB_LIB) $(GBX_LIB)
+cross-gba: $(CORE_LIB) $(ARM32_LIB) $(GBA_LIB) $(GBAR_LIB)
+cross-sms: $(CORE_LIB) $(Z80_LIB) $(SMS_LIB) $(SMSR_LIB)
+cross-n64: $(CORE_LIB) $(MIPS_LIB) $(RSP_LIB) $(N64_LIB) $(N64R_LIB)
+cross-nds: $(CORE_LIB) $(ARM32_LIB) $(NDS_LIB) $(NDSR_LIB)
+cross-tests-gb: $(SM83_TESTS) $(GB_TESTS)
+cross-tests-gba: $(ARM32_TESTS) $(GBA_TESTS) $(GBAR_TESTS)
+cross-tests-sms: $(Z80_TESTS) $(SMS_TESTS)
+cross-tests-n64: $(MIPS_TESTS) $(RSP_TESTS) $(N64_TESTS) $(N64R_TESTS)
+cross-tests-nds: $(ARM32_TESTS) $(NDS_TESTS) $(NDSR_TESTS)
+
+$(BUILD)/obj/host/metalfx.o: host/metalfx.m $(CORE_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(CORE_INC) $(CFLAGS) -c $< -o $@
+
+$(filter-out $(CORE_ASM_OBJS) $(METALFX_OBJ),$(CORE_OBJS)): $(BUILD)/obj/%.o: %.c $(CORE_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(CORE_INC) $(CFLAGS) -c $< -o $@
 
 $(CORE_ASM_OBJS): $(BUILD)/obj/%.o: %.S
 	@mkdir -p $(dir $@)
-	$(CC) $(TARGET_FLAGS) -g -c $< -o $@
+	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) -g -c $< -o $@
 
 $(ARM64_ASM_OBJS): $(BUILD)/obj/%.o: %.S
 	@mkdir -p $(dir $@)
-	$(CC) $(TARGET_FLAGS) -g -c $< -o $@
+	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) -g -c $< -o $@
 
 $(filter-out $(ARM64_ASM_OBJS),$(ARM64_OBJS)): $(BUILD)/obj/%.o: %.c $(ARM64_HDRS)
 	@mkdir -p $(dir $@)
@@ -761,11 +798,11 @@ $(VK_DEMO_OBJS): $(BUILD)/obj/%.o: %.c $(VK_HDRS) $(RUNNER_HDRS) $(SWITCH_TEST_H
 
 # These tests locate checked-in reference images next to their source. Give
 # them an absolute __FILE__ so launching the test binary needs no specific cwd.
-CORE_FIXTURE_OBJS := $(call obj,core/tests/test_post.c core/tests/test_svgr.c)
+CORE_FIXTURE_OBJS := $(call obj,core/tests/test_post.c core/tests/test_svgr.c core/tests/test_upscale_images.c)
 $(CORE_FIXTURE_OBJS): Makefile
 $(RUNNER_OBJS) $(CORE_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(CORE_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS_BASE) $(CORE_INC) $(RUNNER_INC) $(CFLAGS) -c $(if $(filter $@,$(CORE_FIXTURE_OBJS)),"$(abspath $<)",$<) -o $@
+	$(CC) $(CFLAGS_BASE) $(CORE_INC) $(RUNNER_INC) $(CFLAGS) $(TEST_SPIRV_CFLAGS) -c $(if $(filter $@,$(CORE_FIXTURE_OBJS)),"$(abspath $<)",$<) -o $@
 
 $(ARM64_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(ARM64_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
@@ -812,7 +849,7 @@ $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LI
 	$(AR) rcs $@ $^
 
 $(SHARED): $(RT_OBJS)
-	$(CC) $(TARGET_FLAGS) $(SHLIB_LDFLAGS) $^ -o $@ $(LDLIBS)
+	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $(SHLIB_LDFLAGS) $^ -o $@ $(LDLIBS)
 
 # Test a lifted entry in the executable with either a runtime DSO or a monolithic link.
 ifeq ($(and $(findstring linux,$(MACHINE)),$(if $(ANDROID),,1)),1)
@@ -831,7 +868,15 @@ switch-prefetch-test: $(BUILD)/switch_prefetch_split $(BUILD)/switch_prefetch_mo
 	$(BUILD)/switch_prefetch_split cancel
 	$(BUILD)/switch_prefetch_monolithic
 
-test: switch-prefetch-test
+$(BUILD)/switch_nvn_warm_memory: guests/switch/tests/warmup/memory.c guests/switch/nvn/nvn_warm.c core/prefetch.c $(SWITCH_HDRS) $(CORE_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(VK_INC) $(CFLAGS) -ffunction-sections -fdata-sections $< core/prefetch.c -Wl,--gc-sections,--wrap=fopen -o $@ $(LDLIBS)
+
+.PHONY: switch-nvn-warm-memory-test
+switch-nvn-warm-memory-test: $(BUILD)/switch_nvn_warm_memory
+	$(BUILD)/switch_nvn_warm_memory
+
+test: switch-prefetch-test switch-nvn-warm-memory-test
 endif
 
 # Each layer's tests link that layer and the ones below it, nothing above.
@@ -841,6 +886,9 @@ $(BUILD)/obj/core/vkacct_test.o: core/vkacct.c $(CORE_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(CORE_INC) $(CFLAGS) -DRL_VKACCT_TESTING -c $< -o $@
 $(CORE_TESTS): $(CORE_TEST_OBJS) $(RUNNER_OBJS) $(filter-out $(call obj,core/vkacct.c),$(CORE_OBJS)) $(BUILD)/obj/core/vkacct_test.o
+ifneq ($(findstring linux,$(MACHINE)),)
+$(CORE_TESTS): TEST_LDFLAGS += -Wl,--build-id=0x0123456789abcdef1029384756abcdefabcdef01
+endif
 $(ARM64_TESTS): $(ARM64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM64_OBJS)
 $(SM83_TESTS): $(SM83_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SM83_OBJS)
 $(Z80_TESTS): $(Z80_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(Z80_OBJS)
@@ -849,6 +897,24 @@ $(X64_TESTS): $(X64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X64_OBJS)
 $(ARM32_TESTS): $(ARM32_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS)
 $(MIPS_TESTS): $(MIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MIPS_OBJS)
 $(PPC_TESTS): $(PPC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PPC_OBJS)
+ifneq ($(findstring linux,$(MACHINE)),)
+$(BUILD)/obj/guests/macos/tests/test_macos.o: override CFLAGS += -DRL_MAC_TEST_WRAP_PROTECT
+TEST_WRAP_LDLIBS_$(LINUX_TESTS) := -Wl,--wrap=calloc
+TEST_WRAP_LDLIBS_$(MACOS_TESTS) := -Wl,--wrap=calloc -Wl,--wrap=mprotect
+TEST_WRAP_LDLIBS_$(WIIU_TESTS) := -Wl,--wrap=rl_wiiu_threads_init
+TEST_WRAP_LDLIBS_$(NDSR_TESTS) := -Wl,--wrap=rl_sched_spawn,--wrap=rl_arm32_set_fetch_hook
+TEST_WRAP_LDLIBS_$(PS1_TESTS) := -Wl,--wrap=rl_sched_attach
+PS2_START_TEST := $(call obj,guests/ps2/tests/test_startup.c)
+$(PS2_START_TEST): $(BUILD)/obj/%.o: %.c $(PS2_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(PS2_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(BUILD)/ps2_start_tests: $(PS2_START_TEST) $(RUNNER_OBJS) $(CORE_OBJS) $(R5900_OBJS) $(PS2_OBJS)
+	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $^ -o $@ $(LDLIBS) $(TEST_SPIRV_LIBS) -Wl,--wrap=rl_thread_alloc
+TEST_WRAP_LDLIBS_$(N64R_TESTS) := -Wl,--wrap=rl_window_main,--wrap=rl_rsp_images_ok
+TEST_WRAP_LDLIBS_$(GBAR_TESTS) := -Wl,--wrap=rl_window_main
+TEST_WRAP_LDLIBS_$(SMS_TESTS) := -Wl,--wrap=rl_thread_alloc
+TEST_WRAP_LDLIBS_$(GCR_TESTS) := -Wl,--wrap=rl_wii_ios_init
+endif
 $(RSP_TESTS): $(RSP_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(RSP_OBJS)
 # Inject thread creation failures only in the Switch tests' copy of VI.
 # Overriding pthread_create in the executable bypasses ASan's interceptor.
@@ -863,20 +929,46 @@ $(INDEX_TEST_OBJS): $(BUILD)/obj/guests/switch/tests/%.o: guests/switch/nvn/%.c 
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(VK_INC) $(CFLAGS) -DNVN_INDEX_TEST -include guests/switch/tests/nvn_index_test.h -c $< -o $@
 
-SWITCH_TEST_REPLACED := $(call obj,guests/switch/srv_vi.c guests/switch/nvn/nvn_prim.c guests/switch/nvn/nvn_draw.c)
-$(SWITCH_TESTS): $(SWITCH_TEST_OBJS) $(RUNNER_OBJS) $(filter-out $(SWITCH_TEST_REPLACED),$(RT_OBJS)) $(VI_TEST_OBJ) $(INDEX_TEST_OBJS) | check-hid-snapshot
+NVN_SCHED_TEST_OBJ := $(BUILD)/obj/guests/switch/tests/nvn_sched_alloc.o
+$(NVN_SCHED_TEST_OBJ): guests/switch/nvn/nvn_sched.c $(VK_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(VK_INC) $(CFLAGS) -Drealloc=nvn_sched_test_realloc -c $< -o $@
+
+SWITCH_TEST_REPLACED := $(call obj,guests/switch/srv_vi.c guests/switch/nvn/nvn_prim.c guests/switch/nvn/nvn_draw.c guests/switch/nvn/nvn_sched.c)
+$(SWITCH_TESTS): $(SWITCH_TEST_OBJS) $(RUNNER_OBJS) $(filter-out $(SWITCH_TEST_REPLACED),$(RT_OBJS)) $(VI_TEST_OBJ) $(INDEX_TEST_OBJS) $(NVN_SCHED_TEST_OBJ) | check-hid-snapshot
+$(BUILD)/warm_tests: $(BUILD)/obj/warm_tests.o $(RUNNER_OBJS) $(filter-out %/nvn_warm.o,$(RT_OBJS))
+$(BUILD)/obj/warm_tests.o: guests/switch/tests/warmup/worker.c guests/switch/nvn/nvn_warm.c $(VK_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(VK_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 # Only switch_vk_tests links the object table built with the lookup hook.
 NVN_OBJ_SRC := guests/switch/nvn/nvn_obj.c
 NVN_OBJ_HOOK_OBJS := $(BUILD)/obj/guests/switch/nvn/nvn_obj_test_hook.o
-$(NVN_OBJ_HOOK_OBJS): $(NVN_OBJ_SRC) guests/switch/nvn/tests/nvn_obj_test_hook.h $(VK_HDRS)
+$(NVN_OBJ_HOOK_OBJS): $(NVN_OBJ_SRC) guests/switch/nvn/nvn_obj_test_hook.h $(VK_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(VK_INC) $(CFLAGS) -DRL_NVN_OBJ_TEST_HOOK -c $< -o $@
-$(VK_TESTS): $(VK_TEST_OBJS) $(call obj,guests/switch/tests/nvn_scratch.c) $(RUNNER_OBJS) $(filter-out $(call obj,$(NVN_OBJ_SRC)),$(RT_OBJS)) $(NVN_OBJ_HOOK_OBJS)
+NVN_BEGIN_SRCS := $(addprefix guests/switch/nvn/,nvn_astc_bc.c nvn_draw.c nvn_diff.c nvn_flash.c nvn_msaa.c nvn_trace.c nvn_untile.c nvn_vk.c)
+NVN_BEGIN_OBJS := $(patsubst %.o,%_begin_test.o,$(call obj,$(NVN_BEGIN_SRCS)))
+$(call obj,guests/switch/nvn/tests/test_nvn_begin.c): CFLAGS_BASE += -DRL_NVN_BEGIN_TEST
+$(NVN_BEGIN_OBJS): $(BUILD)/obj/%_begin_test.o: %.c $(VK_HDRS) guests/switch/nvn/nvn_begin_check.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(VK_INC) $(CFLAGS) -DRL_NVN_BEGIN_TEST -c $< -o $@
+VK_TEST_REPLACED := $(call obj,$(NVN_OBJ_SRC) $(NVN_BEGIN_SRCS))
+$(VK_TESTS): $(VK_TEST_OBJS) $(call obj,guests/switch/tests/nvn_scratch.c guests/switch/tests/helpers.c) $(TC_OBJS) $(RUNNER_OBJS) $(filter-out $(VK_TEST_REPLACED),$(RT_OBJS)) $(NVN_OBJ_HOOK_OBJS) $(NVN_BEGIN_OBJS)
 $(GB_TESTS): $(GB_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GB_OBJS)
 $(GBA_TESTS): $(GBA_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GBA_OBJS)
 $(LINUX_TESTS): $(LINUX_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM64_OBJS) $(LINUX_OBJS)
 $(MACOS_TESTS): $(MACOS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM64_OBJS) $(MACOS_OBJS)
 $(LINUX_I386_TESTS): $(LINUX_I386_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(LINUX_I386_OBJS)
+I386_GPU_PROBE_SRCS := guests/linux/tests/gpu/i386.c guests/linux/thunks.c \
+	gpuapi/i386/tg.c gpuapi/i386/egl_hand.c gpuapi/i386/gl_hand.c gpuapi/i386/glx_hand.c gpuapi/i386/vulkan_hand.c \
+	gpuapi/egl/gen/i386/egl.c gpuapi/gl/gen/i386/gl.c gpuapi/vk/gen/i386/vki.c
+$(BUILD)/linux_i386_gpu_tests: $(I386_GPU_PROBE_SRCS) $(CORE_OBJS) $(filter-out $(call i386obj,guests/linux/thunks.c),$(LINUX_I386_OBJS))
+	$(CC) $(filter-out -MMD -MP -Wmissing-prototypes,$(CFLAGS_BASE)) -Wno-unused-function $(LINUX_I386_INC) $(CFLAGS) -DRL_LINUX_I386_GPU_THUNKS $^ -o $@ $(LDLIBS) -ldl
+
+.PHONY: test-linux-i386-gpu
+test-linux-i386-gpu: $(BUILD)/linux_i386_gpu_tests
+	RELIFT_VIDEO=headless $<
+
 $(LINUX_X64_TESTS): $(LINUX_X64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(LINUX_X64_OBJS)
 $(LINUX_PPC_TESTS): $(LINUX_PPC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(LINUX_PPC_OBJS)
 $(MACOS_X64_TESTS): $(MACOS_X64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MACOS_X64_OBJS)
@@ -885,11 +977,11 @@ $(SMS_PSG_SCRIPT): $(BUILD)/obj/guests/sms/tests/tool/psg_script.o $(SMS_OBJS)
 $(SMS_YM2413_SCRIPT): $(BUILD)/obj/guests/sms/tests/tool/ym2413_script.o $(SMS_OBJS)
 $(GBAR_TESTS): $(GBAR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(GBA_OBJS) $(GBAR_OBJS)
 $(N64_TESTS): $(N64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(N64_OBJS)
-$(WIIU_TESTS): $(WIIU_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS)
+$(WIIU_TESTS): $(WIIU_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PPC_OBJS) $(WIIU_OBJS)
 # GNU-compatible linker fault injection, only in the PS1 test binary.
 ifneq ($(findstring linux,$(MACHINE)),)
 $(BUILD)/obj/guests/ps1/tests/test_main.o: override CFLAGS += -DRL_PS1_TEST_WRAP_SAVE -DRL_PS1_TEST_WRAP_CLOCK
-$(PS1_TESTS): LDLIBS += -Wl,--wrap=rl_file_save_end,--wrap=rl_clock_ns,--wrap=rl_sleep_ns,--wrap=rl_audio_count_drop
+TEST_WRAP_LDLIBS_$(PS1_TESTS) += -Wl,--wrap=rl_file_save_end_checked,--wrap=rl_clock_ns,--wrap=rl_sleep_ns,--wrap=rl_audio_count_drop
 endif
 $(PS1_TESTS): $(PS1_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PS1_OBJS) $(PS1R_OBJS) $(R3000A_OBJS)
 $(R3000A_TESTS): $(R3000A_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(R3000A_OBJS)
@@ -900,14 +992,14 @@ $(NDS_TESTS): $(NDS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(NDS_O
 $(NDSR_TESTS): $(NDSR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(NDS_OBJS) $(NDSR_OBJS)
 $(GBDEV_LOCKSTEP): $(GBDEV_OBJS) $(CORE_OBJS) $(GB_OBJS)
 	$(if $(GBDEV_LIB),,$(error set GBDEV_LIB to librelift_gb_devices.a))
-	$(CC) $(TARGET_FLAGS) $^ $(GBDEV_LIB) -o $@ $(LDLIBS) -lm -ldl
+	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $^ $(GBDEV_LIB) -o $@ $(LDLIBS) -lm -ldl
 
 gbdev-lockstep: $(GBDEV_LOCKSTEP)
 	$(GBDEV_LOCKSTEP) --frames $(GBDEV_FRAMES) $(GBDEV_ROMS)
 
 $(GBCMP): $(GBCMP_OBJS)
 	$(if $(GBORACLE_LIB),,$(error set GBORACLE_LIB to librelift_gb_oracle.a))
-	$(CC) $(TARGET_FLAGS) $^ $(GBORACLE_LIB) -o $@ $(LDLIBS) -lm -ldl
+	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $^ $(GBORACLE_LIB) -o $@ $(LDLIBS) -lm -ldl
 
 gb-devcmp: $(GBCMP)
 	$(GBCMP) --model $(GBCMP_MODEL) --frames $(GBCMP_FRAMES) $(GBCMP_ROMS)
@@ -916,7 +1008,7 @@ $(VK_PRESENT): $(VK_DEMO_OBJS) $(TC_OBJS) $(RT_OBJS)
 
 # The shader table compile check (relift shaders --check-compile): not part of `all`, built on request.
 $(VK_CHECK): $(VK_CHECK_OBJS) $(RT_OBJS)
-	$(CC) $(TARGET_FLAGS) $^ -o $@ $(LDLIBS)
+	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $^ -o $@ $(LDLIBS)
 
 compile-check: $(VK_CHECK)
 
@@ -942,15 +1034,20 @@ host-check:
 compile-check-test: $(VK_CHECK)
 	@mkdir -p $(BUILD)/compile-check-work
 	$(abspath $(VK_CHECK)) --self-test --work $(abspath $(BUILD))/compile-check-work; rc=$$?; \
-		if [ $$rc -eq 77 ]; then echo "compile-check self-test skipped: no host Vulkan"; else exit $$rc; fi
+		if [ $$rc -eq 77 ]; then echo "compile-check self-test skipped: no host Vulkan"; exit 0; fi; \
+		if [ $$rc -ne 0 ]; then exit $$rc; fi; \
+		cmp "$(BUILD)/compile-check-work/shaders/device.json" "$(BUILD)/compile-check-work/selftest-table/table.device"
 
 # The FPU slow path as a filter for relift-check's differential run against ares
 # (relift-check --oracle ares lift --fp-corpus --c-slow-path FILE).
 $(MIPS_FPU_CASES): $(MIPS_TOOL_OBJS) $(MIPS_OBJS) $(CORE_OBJS)
-	$(CC) $(TARGET_FLAGS) $^ -o $@ $(LDLIBS)
+	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $^ -o $@ $(LDLIBS)
 
+ifneq ($(origin LDLIBS),command line)
+test_wrap_ldlibs = $(TEST_WRAP_LDLIBS_$@)
+endif
 $(TESTS):
-	$(CC) $(TARGET_FLAGS) $^ -o $@ $(LDLIBS)
+	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $^ -o $@ $(TEST_LDFLAGS) $(LDLIBS) $(test_wrap_ldlibs) $(if $(filter $(RUNNER_OBJS),$^),$(TEST_SPIRV_LIBS))
 
 # The crash test links only the crash handler and the fibers, the fiber
 # tests the fibers and the scheduler, so both also build on Windows; so does
@@ -960,16 +1057,16 @@ $(CRASH_TEST_OBJS) $(FIBER_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(CORE_HDRS) core/t
 	$(CC) $(CFLAGS_BASE) -mno-omit-leaf-frame-pointer $(CORE_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 
 $(CRASH_TEST): $(CRASH_TEST_OBJS) $(CRASH_OBJS)
-$(FIBER_TESTS): $(FIBER_TEST_OBJS) $(SCHED_OBJS) $(CRASH_OBJS)
+$(FIBER_TESTS): $(FIBER_TEST_OBJS) $(SCHED_OBJS) $(CRASH_OBJS) $(if $(APPLE),$(CORE_OBJS))
 $(CRASH_TEST) $(FIBER_TESTS):
-	$(CC) $(TARGET_FLAGS) $(sort $^) -o $@ $(LDLIBS) $(if $(WINDOWS),,-lm)
+	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $(sort $^) -o $@ $(LDLIBS) $(if $(WINDOWS),,-lm)
 
 $(SCHED_BENCH_OBJS): $(BUILD)/obj/%.o: %.c $(CORE_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(CORE_INC) $(CFLAGS) -c $< -o $@
 
 $(SCHED_BENCH): $(SCHED_BENCH_OBJS) $(if $(WINDOWS),$(SCHED_OBJS),$(CORE_OBJS))
-	$(CC) $(TARGET_FLAGS) $^ -o $@ $(LDLIBS)
+	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $^ -o $@ $(LDLIBS)
 
 sched-bench: $(SCHED_BENCH)
 	$(abspath $(SCHED_BENCH))
@@ -978,16 +1075,104 @@ test-portable: $(PORTABLE)
 	$(abspath $(CRASH_TEST))
 	$(abspath $(FIBER_TESTS))
 
-TEST_RUN := $(CRASH_TEST) $(FIBER_TESTS) $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(WIIU_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(NDS_TESTS) $(NDSR_TESTS) $(GC_TESTS) $(GCR_TESTS)
+MEDIA_GUESTS := gb gba n64 nds sms
+MEDIA_STRIP := --gc-sections
+ifneq ($(findstring darwin,$(MACHINE)),)
+MEDIA_STRIP := -dead_strip
+endif
+MEDIA_INC_gb := $(GBX_INC)
+MEDIA_INC_gba := $(GBAR_INC)
+MEDIA_INC_n64 := $(N64R_INC)
+MEDIA_INC_nds := $(NDSR_INC)
+MEDIA_INC_sms := $(SMSR_INC)
+MEDIA_HDRS_gb := $(GBX_HDRS)
+MEDIA_HDRS_gba := $(GBAR_HDRS)
+MEDIA_HDRS_n64 := $(N64R_HDRS)
+MEDIA_HDRS_nds := $(NDSR_HDRS)
+MEDIA_HDRS_sms := $(SMSR_HDRS)
+MEDIA_CONVERT_gba := guests/gba/ppu/ppu_present.c
+MEDIA_CONVERT_nds := guests/nds/disp.c
+MEDIA_SRC_gb := guests/gb/exact/gbmain.c
+MEDIA_SRC_gba := guests/gba/run/gbamain.c
+MEDIA_SRC_n64 := guests/n64/run/n64main.c
+MEDIA_SRC_nds := guests/nds/run/ndsmain.c
+MEDIA_SRC_sms := guests/sms/run/smsmain.c
+
+define media_capture
+$(BUILD)/media_$(1): tests/media_capture.c $(CORE_LIB) $(MEDIA_SRC_$(1)) $(MEDIA_CONVERT_$(1)) $(MEDIA_HDRS_$(1))
+	@mkdir -p $$(dir $$@)
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS_BASE)) $(MEDIA_INC_$(1)) $(CFLAGS) -ffunction-sections -fdata-sections \
+		-D CAPTURE_$(shell printf '%s' $(1) | tr '[:lower:]' '[:upper:]') $$< $(MEDIA_CONVERT_$(1)) $(CORE_LIB) \
+		-Wl,$(MEDIA_STRIP) -o $$@ $(LDLIBS)
+endef
+$(foreach guest,$(MEDIA_GUESTS),$(eval $(call media_capture,$(guest))))
+
+.PHONY: test-media
+test-media: $(addprefix $(BUILD)/media_,$(MEDIA_GUESTS))
+	$(PYTHON) tests/media_capture.py $(BUILD) $(BUILD)/media-captures
+
+ifeq ($(and $(findstring linux,$(MACHINE)),$(if $(ANDROID),,1)),1)
+test: test-media
+endif
+
+TEST_RUN := $(CRASH_TEST) $(FIBER_TESTS) $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(BUILD)/warm_tests $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(WIIU_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(NDS_TESTS) $(NDSR_TESTS) $(GC_TESTS) $(GCR_TESTS)
 
 TEST_READ_ONLY_CWD := sh core/tests/read-only-cwd.sh
+
+.PHONY: test-gc
+test-gc: export RELIFT_VIDEO := headless
+test-gc: $(GC_TESTS) $(GCR_TESTS)
+	$(TEST_READ_ONLY_CWD) "$(abspath $(GC_TESTS))"
+	$(TEST_READ_ONLY_CWD) "$(abspath $(GCR_TESTS))"
+
+.PHONY: test-core-runner-results
+test-core-runner-results: $(CORE_TESTS)
+	sh core/tests/runner-results.sh $(abspath $(CORE_TESTS))
+
+.PHONY: test-notice-parser
+test-notice-parser:
+	$(PYTHON) -I host/wasm/build-notice-parser.py --check
+
+test: test-core-runner-results test-notice-parser
+
+ifeq ($(and $(findstring linux,$(MACHINE)),$(if $(ANDROID),,1)),1)
+.PHONY: test-console-close
+
+test: test-console-close test-wasm-measure
+
+.PHONY: test-wasm-measure
+test-wasm-measure: $(CORE_LIB)
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS_BASE)) $(CORE_INC) -Ihost/wasm $(CFLAGS) host/wasm/tests/test_menu_measure.c host/wasm/channel.c $(CORE_LIB) -o $(BUILD)/wasm_measure $(LDLIBS) -ldl
+	@dir=$$(mktemp -d "$(abspath $(BUILD))/measure.XXXXXXXX") || exit 1; \
+	trap 'rm -rf "$$dir"' EXIT; XDG_DATA_HOME="$$dir" $(BUILD)/wasm_measure > /dev/null
+
+test-console-close: $(BUILD)/console_close_test
+	$(abspath $<)
+	$(abspath $<) overlap
+
+$(BUILD)/console_close_test: core/tests/console/close.c core/tests/console/direct.h core/tests/console/windows.h core/window.c core/finish.c
+	@mkdir -p $(dir $@)
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS_BASE)) -D_WIN32 -DRL_STATIC_RUNTIME -Icore/tests/console -Icore/include \
+		-ffunction-sections -Wl,--gc-sections -pthread $< core/finish.c -o $@
+
+.PHONY: test-host-wasi
+
+test-host-wasi:
+	@mkdir -p $(BUILD)/wasi-output
+	sh cpus/wasm/tests/wasi-iovs.sh $(abspath $(BUILD))/wasi-output
+	$(CC) $(filter-out $(WARN) -MMD -MP,$(CFLAGS_BASE)) $(CORE_INC) -Icpus/wasm -Icpus/wasm/include \
+		-Ithird_party/uvwasi/include -Ithird_party/uvwasi/src -ffunction-sections -fdata-sections \
+		-Wl,--gc-sections cpus/wasm/tests/wasi_outputs.c cpus/wasm/wasi.c \
+		third_party/uvwasi/src/*.c $$(pkg-config --cflags --libs libuv) -o $(BUILD)/wasi-output/wasi-outputs
+	cd $(BUILD)/wasi-output && printf x | ./wasi-outputs
+endif
 
 test: export RELIFT_VIDEO := headless
 test: $(TESTS) $(CRASH_TEST) $(FIBER_TESTS)
 	@for t in $(abspath $(TEST_RUN)); do \
 		echo "$$t"; $(TEST_READ_ONLY_CWD) "$$t" || { rc=$$?; echo "test binary failed: $$t (exit $$rc)"; exit $$rc; }; \
 	done
-	$(MAKE) --no-print-directory test-core-fixtures test-core-driver-cache vk-tests vk-present compile-check-test
+	$(MAKE) --no-print-directory test-core-fixtures test-core-driver-cache vk-tests vk-present vk-present-offscreen compile-check-test
 
 .PHONY: test-core-driver-cache
 test-core-driver-cache: $(CORE_TESTS)
@@ -997,36 +1182,112 @@ test-core-driver-cache: $(CORE_TESTS)
 # Run the fixture consumers outside the source tree so relative paths cannot accidentally work.
 test-core-fixtures: $(CORE_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(CORE_TESTS))" \
-		post_cmaa2_matches_intels_shader_on_three_pictures svgr_draws_every_controller_picture_like_rsvg_convert
+		post_cmaa2_matches_intels_shader_on_three_pictures svgr_draws_every_controller_picture_like_rsvg_convert upscale_asr_matches_arm_balanced_after_sixteen_frames
 
 # These fault probes exercise the real writer on Linux, using GNU linker wrapping and a test-only Win32 shim.
 ifneq ($(findstring linux,$(MACHINE)),)
 ifeq ($(TARGET),)
+.PHONY: test-nds-wasm-flush
+test-nds-wasm-flush:
+	CC="$(CC)" sh host/wasm/tests/nds-save-flush.sh
+
+test: test-nds-wasm-flush
+
+.PHONY: test-mod-file
+test-mod-file:
+	CC="$(CC)" sh tests/mod-file.sh
+
+test: test-mod-file
+
+.PHONY: test-nds-rtc
+test-nds-rtc:
+	$(PYTHON) guests/nds/run/tests/test_rtc_time.py
+
+test: test-nds-rtc
+
+.PHONY: test-frame-options
+test-frame-options:
+	python3 guests/gb/tests/test_frame_options.py
+	python3 guests/gc/tests/test_frame_options.py
+
+ifeq ($(and $(findstring linux,$(MACHINE)),$(if $(or $(ANDROID),$(TARGET)),,1)),1)
+.PHONY: test-stop-reports
+test-stop-reports: $(CORE_LIB)
+	CC="$(CC)" $(PYTHON) guests/gb/tests/test_stop_report.py "$(abspath $(CORE_LIB))"
+	CC="$(CC)" sh guests/wasm/tests/stop.sh
+
+test: test-stop-reports
+endif
+
+test: test-frame-options
+
+NUMBER_PERF_FLAGS := -D_GNU_SOURCE -std=c11 -Wall -Wextra -Werror -ffunction-sections -fdata-sections $(CORE_INC)
+NUMBER_PERF_TESTS := $(addprefix $(BUILD)/test_number_,perf vkacct ws_floor ffx)
+$(BUILD)/test_number_perf: core/perf.c core/tests/number_perf/test_number_perf.c core/include/number.h
+	@mkdir -p $(dir $@)
+	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $(NUMBER_PERF_FLAGS) $(filter %.c,$^) -pthread -Wl,--gc-sections -o $@
+$(BUILD)/test_number_vkacct: core/vkacct.c core/tests/number_perf/test_number_vkacct.c core/include/number.h
+	@mkdir -p $(dir $@)
+	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $(NUMBER_PERF_FLAGS) $(filter %.c,$^) -pthread -ldl -Wl,--gc-sections -o $@
+$(BUILD)/test_number_ws_floor: core/ws_floor.c core/tests/number_perf/test_number_ws_floor.c core/include/number.h
+	@mkdir -p $(dir $@)
+	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $(NUMBER_PERF_FLAGS) $(filter %.c,$^) -pthread -Wl,--gc-sections -o $@
+$(BUILD)/test_number_ffx: core/ffx.c core/finish.c core/tests/number_perf/test_number_ffx.c core/include/number.h
+	@mkdir -p $(dir $@)
+	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $(NUMBER_PERF_FLAGS) $(filter %.c,$^) -Wl,--gc-sections,--wrap=calloc,--wrap=malloc -lm -o $@
+.PHONY: number-perf-test
+number-perf-test: $(NUMBER_PERF_TESTS)
+	@set -eu; for t in $(abspath $(NUMBER_PERF_TESTS)); do "$$t"; done
+
+test: number-perf-test
+
+.PHONY: number-present-capture-test
+number-present-capture-test:
+	$(PYTHON) core/tests/number_present_capture/run.py
+
+test: number-present-capture-test
+
 .PHONY: filesave-fault-test
 FILESAVE_SHIM := tests/filesave/win32-shim
 FILESAVE_PROBE_FLAGS := -std=c11 -D_POSIX_C_SOURCE=200809L -ffunction-sections -fdata-sections -Wl,--gc-sections
 $(BUILD)/filesave-fault-posix: tests/filesave/posix.c core/filesave.c $(CORE_HDRS)
 	@mkdir -p $(dir $@)
-	$(CC) $(FILESAVE_PROBE_FLAGS) $(CORE_INC) $(CFLAGS) \
+	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $(FILESAVE_PROBE_FLAGS) $(CORE_INC) $(CFLAGS) \
 		$(addprefix -Xlinker --wrap=,fopen fwrite fflush fclose malloc open fsync close rename syscall link unlink) $(filter %.c,$^) -o $@
 $(BUILD)/filesave-fault-win32: tests/filesave/win32.c core/filesave.c $(CORE_HDRS) $(wildcard $(FILESAVE_SHIM)/*.h)
 	@mkdir -p $(dir $@)
-	$(CC) $(FILESAVE_PROBE_FLAGS) $(CORE_INC) $(CFLAGS) -D_WIN32 -DRL_STATIC_RUNTIME -I$(FILESAVE_SHIM) \
+	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $(FILESAVE_PROBE_FLAGS) $(CORE_INC) $(CFLAGS) -D_WIN32 -DRL_STATIC_RUNTIME -I$(FILESAVE_SHIM) \
 		-Wl,--wrap=malloc,--wrap=fdopen,--wrap=fwrite,--wrap=fflush,--wrap=fclose $(filter %.c,$^) -o $@
 FILESAVE_EINTR_WRAP := mkdir stat fopen fwrite fflush fread fclose open fsync close rename link unlink
 $(BUILD)/filesave-eintr-linux: tests/filesave/eintr.c core/filesave.c $(CORE_HDRS)
 	@mkdir -p $(dir $@)
-	$(CC) $(FILESAVE_PROBE_FLAGS) $(CORE_INC) $(CFLAGS) \
+	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $(FILESAVE_PROBE_FLAGS) $(CORE_INC) $(CFLAGS) \
 		$(addprefix -Xlinker --wrap=,$(FILESAVE_EINTR_WRAP) syscall) $(filter %.c,$^) -o $@
 $(BUILD)/filesave-eintr-darwin: tests/filesave/eintr.c tests/filesave/darwin.c core/filesave.c $(CORE_HDRS)
 	@mkdir -p $(dir $@)
-	$(CC) $(FILESAVE_PROBE_FLAGS) $(CORE_INC) $(CFLAGS) -DFILESAVE_DARWIN_SHIM \
+	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $(FILESAVE_PROBE_FLAGS) $(CORE_INC) $(CFLAGS) -DFILESAVE_DARWIN_SHIM \
 		$(addprefix -Xlinker --wrap=,$(FILESAVE_EINTR_WRAP) fcntl) $(filter-out core/filesave.c,$(filter %.c,$^)) -o $@
 filesave-fault-test: $(BUILD)/filesave-fault-posix $(BUILD)/filesave-fault-win32 $(BUILD)/filesave-eintr-linux $(BUILD)/filesave-eintr-darwin
 	@set -eu; work=$$(mktemp -d "$(abspath $(BUILD))/filesave-fault.XXXXXX"); \
 		trap 'rmdir "$$work"' EXIT; cd "$$work"; \
 		for t in $(abspath $^); do echo "$$t"; "$$t"; done
 test: filesave-fault-test
+
+.PHONY: wav-tap-test
+$(BUILD)/wav_tap_test: tests/wav_tap.c $(CORE_LIB) $(CORE_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS_BASE)) $(CORE_INC) $(CFLAGS) $< $(CORE_LIB) \
+		-Wl,--wrap=fwrite,--wrap=fclose,--wrap=rl_wav_max_frames,--wrap=rl_wav_write_pcm,--wrap=rl_log,--wrap=rename,--wrap=sem_wait,--wrap=fsync -o $@ $(LDLIBS)
+wav-tap-test: $(BUILD)/wav_tap_test
+	@set -eu; ulimit -c 0; work=$$(mktemp -d "$(abspath $(BUILD))/wav-tap.XXXXXX"); \
+		trap 'rm -rf -- "$$work"' EXIT; cd "$$work"; \
+		for t in header_failure short_45 short_47 short_48 short_51 short_63 sigxfsz riff_limit playback_limit \
+			checkpoint_crash checkpoint_cost checkpoint_recovery warning_io slow_recorder one_shot_crash \
+			one_shot_before_replace one_shot_after_replace replaced_recording worker_recovery_budget \
+			worker_checkpoint_failure worker_first_checkpoint_failure publication_sync_failure; do \
+			mkdir "$$t"; (cd "$$t"; "$(abspath $<)" "$$t"); \
+		done
+test: wav-tap-test
 endif
 endif
 
@@ -1044,41 +1305,127 @@ switch-scratch-test: $(SWITCH_TESTS)
 
 test: switch-scratch-test
 
-.PHONY: vk-regression-tests vk-device-isolation
-vk-regression-tests:
+.PHONY: test-menu-sdl3
+# Headless SDL input tests use a virtual controller and do not need a GPU or a desktop session.
+test-menu-sdl3: $(CORE_LIB)
+ifeq ($(shell uname -s),Linux)
+	CC="$(CC)" $(PYTHON) host/tests/test_stop.py "$(abspath $(CORE_LIB))"
+endif
+	CC="$(CC)" $(PYTHON) host/tests/test_menu_notices.py
+	$(CC) $(CFLAGS_BASE) $(CORE_INC) $(CFLAGS) $$(pkg-config --cflags sdl3) host/tests/test_menu_sdl3.c $(CORE_LIB) -o $(BUILD)/menu_sdl3_tests $(LDLIBS) -ldl $$(pkg-config --libs sdl3)
+	DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null DBUS_SYSTEM_BUS_ADDRESS=unix:path=/dev/null $(abspath $(BUILD))/menu_sdl3_tests
+
+$(BUILD)/switch_wait_win.exe: guests/switch/tests/win/wait.c guests/switch/kobj.c core/timed_wake.c $(SWITCH_HDRS)
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS_BASE) $(SWITCH_INC) $(CFLAGS) -static -pthread $< core/timed_wake.c -o $@
+
+.PHONY: vk-regression-tests vk-forward-fixtures vk-device-isolation
+VK_FORWARD_TESTS := $(addprefix $(BUILD)/vk_forward_,$(addsuffix $(EXE),multiple_queues capture_setup overlay_resize))
+VK_FORWARD_FIXTURES := $(addprefix $(BUILD)/vk_forward_,$(addsuffix $(EXE),callback_ownership shared_lease split_attachments \
+    host_images window_lifetime cache_import image_readback))
+$(BUILD)/vk_forward_host_images$(EXE): gpuapi/vk/vk_swap.c
+$(BUILD)/vk_forward_window_lifetime$(EXE): guests/switch/vk/vk_window.c guests/switch/vk/vk_wsi.c guests/switch/srv_vi.c gpuapi/vk/tests/call_fixture.h
+$(BUILD)/vk_forward_cache_import$(EXE): gpuapi/vk/vk_mem.c gpuapi/vk/tests/call_fixture.h
+$(BUILD)/vk_forward_image_readback$(EXE): gpuapi/vk/vk_image.c gpuapi/vk/vk_format.c gpuapi/vk/vk_props.c gpuapi/vk/tests/call_fixture.h
+$(BUILD)/vk_forward_callback_ownership$(EXE): gpuapi/vk/vk_cb.c
+$(BUILD)/vk_forward_shared_lease$(EXE): gpuapi/vk/vk_share.c
+$(BUILD)/vk_forward_split_attachments$(EXE): gpuapi/vk/vk_pass.c gpuapi/vk/vk_split.c
+vk-forward-fixtures: $(VK_FORWARD_FIXTURES)
+	@set -e; for test in $(abspath $(VK_FORWARD_FIXTURES)); do "$$test"; done
+
+ifeq ($(shell uname -s),Linux)
+vk-regression-tests: $(CORE_LIB)
+endif
+vk-regression-tests: vk-forward-fixtures $(VK_FORWARD_TESTS)
+ifeq ($(shell uname -s),Linux)
+	CC="$(CC)" $(PYTHON) gpuapi/vk/tests/test_stop.py "$(abspath $(CORE_LIB))"
+endif
+	@set -e; for test in $(abspath $(VK_FORWARD_TESTS)); do "$$test"; done
+	@set -e; for mode in create marker reset; do "$(abspath $(BUILD))/vk_forward_multiple_queues$(EXE)" "$$mode"; done
 	CC="$(CC)" $(PYTHON) core/tests/test_vk_capture_faults.py
+
+VK_FORWARD_COMMA := ,
+VK_FORWARD_STRIP := $(if $(APPLE),-Wl$(VK_FORWARD_COMMA)-dead_strip,-Wl$(VK_FORWARD_COMMA)--gc-sections)
+$(BUILD)/vk_forward_multiple_queues$(EXE): gpuapi/vk/vk_submit.c
+$(BUILD)/vk_forward_capture_setup$(EXE): gpuapi/vk/vk_swap.c
+$(BUILD)/vk_forward_overlay_resize$(EXE): gpuapi/vk/vk_overlay.c gpuapi/vk/vk_overlay.h
+$(BUILD)/vk_forward_%$(EXE): gpuapi/vk/tests/%.c gpuapi/vk/vkf.h core/finish.c
+	@mkdir -p $(BUILD)
+	$(CC) -std=c11 -D_GNU_SOURCE $(TARGET_FLAGS) $(CPU_FLAGS) $(ARCH_FLAGS) $(WARN) $(VK_INC) \
+		-ffunction-sections -fdata-sections $< core/finish.c -o $@ $(LDFLAGS) $(VK_FORWARD_STRIP) $(LDLIBS)
 
 # Explicit Linux integration test; requires Vulkan headers, loader and an ICD.
 vk-device-isolation:
 	@mkdir -p $(BUILD)
-	$(CC) -std=gnu11 $(CORE_INC) -ffunction-sections -fdata-sections \
+	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) -std=gnu11 $(CORE_INC) -ffunction-sections -fdata-sections \
 		-Wl,--gc-sections core/tests/vulkan/test_vk_devices.c -lvulkan -lpthread -o $(BUILD)/vk_device_isolation
 	timeout 30 $(abspath $(BUILD))/vk_device_isolation
 
-.PHONY: nvn-guards
-nvn-guards:
+.PHONY: nvn-cuda-abi-test
+nvn-cuda-abi-test: $(SWITCH_TESTS)
+	bash guests/switch/tests/cuda-abi.sh "$(abspath $(SWITCH_TESTS))"
+
+.PHONY: nvn-guards check-vk-outcomes
+check-vk-outcomes:
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) guests/switch/tests/test_audit_vk_skips.py
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) guests/switch/tests/audit_vk_skips.py
+
+nvn-guards: check-vk-outcomes
 	CC="$(CC)" python3 guests/switch/tests/check_nvn_memory.py
 	python3 guests/switch/tests/audit_nvn_commands.py
 	python3 guests/switch/tests/test_nvn_commands.py
 
+ifeq ($(and $(findstring linux,$(MACHINE)),$(if $(or $(ANDROID),$(TARGET)),,1)),1)
+GXVK_TOKEN_TEST := $(BUILD)/gc_gxvk_token
+GXVK_TOKEN_OBJS := $(call obj,guests/gc/tests/test_gxvk_token.c)
+GXVK_FLIPPERC := $(or $(FLIPPERC_LIB),$(BUILD)/gxvk-flipperc/release/librelift_gpu_flipperc.a)
+GXVK_WRAP := rl_fault_installed rl_fault_add_hook rl_vm_host_access rl_vm_host_watch
+GXVK_RUN = $(PYTHON) guests/gc/tests/run_gxvk_token.py "$(abspath $(GXVK_TOKEN_TEST))" \
+	"$(abspath ../gpus/flipper/src/testdata/lesson08-frame1.fifo)"
+
+ifeq ($(FLIPPERC_LIB),)
+.PHONY: gxvk-flipperc-refresh
+gxvk-flipperc-refresh:
+$(GXVK_FLIPPERC): gxvk-flipperc-refresh
+	cd .. && cargo build --locked --release --manifest-path gpus/flipperc/Cargo.toml \
+		--target-dir "$(abspath $(BUILD)/gxvk-flipperc)"
+endif
+
+$(GXVK_TOKEN_OBJS): $(BUILD)/obj/%.o: %.c $(GC_HDRS) Makefile
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(GC_INC) $(CFLAGS) -c $< -o $@
+
+$(GXVK_TOKEN_TEST): $(GXVK_TOKEN_OBJS) $(CORE_OBJS) $(filter-out $(call obj,guests/gc/gxvk.c),$(GC_OBJS)) $(GXVK_FLIPPERC)
+	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $^ -o $@ $(LDFLAGS) $(LDLIBS) $(addprefix -Wl$(VK_FORWARD_COMMA)--wrap=,$(GXVK_WRAP))
+endif
+
 # The forwarding layer tests on each host Vulkan device (RELIFT_VK_DEVICE set: that one only).
-vk-tests: $(VK_TESTS) $(SWITCH_TESTS) vk-regression-tests nvn-guards
+vk-tests: $(VK_TESTS) $(SWITCH_TESTS) $(GXVK_TOKEN_TEST) vk-regression-tests nvn-guards
 	sh guests/switch/tests/nvn-path-isolation.sh "$(abspath $(SWITCH_TESTS))"
 	sh guests/switch/tests/nvn-path-isolation.sh "$(abspath $(VK_TESTS))"
 	@if [ -n "$$RELIFT_VK_REQUIRE" ]; then sh core/tests/vk-choice.sh $(abspath $(SWITCH_TESTS)) $(abspath $(VK_TESTS)); fi
-	@if [ -n "$$RELIFT_VK_DEVICE" ]; then echo "$(VK_TESTS) on $$RELIFT_VK_DEVICE"; $(TEST_READ_ONLY_CWD) "$(abspath $(VK_TESTS))"; \
-	else devs=$$(RELIFT_VK_LIST_DEVICES=1 $(abspath $(VK_TESTS)) 2>/dev/null); \
+	@if [ "$$(uname -s)" = Linux ] && [ -n "$$RELIFT_VK_REQUIRE" ]; then sh core/tests/vk-no-icd.sh $(abspath $(VK_TESTS)); fi
+	@run_device() { \
+		echo "$(VK_TESTS) on $$RELIFT_VK_DEVICE"; \
+		$(TEST_READ_ONLY_CWD) "$(abspath $(VK_TESTS))" $(if $(GXVK_TOKEN_TEST),&& $(GXVK_RUN)); \
+	}; \
+	if [ -n "$$RELIFT_VK_DEVICE" ]; then run_device; \
+	else devs=$$(RELIFT_VK_LIST_DEVICES=1 $(abspath $(VK_TESTS)) 2>/dev/null) || exit $$?; \
 		if [ -z "$$devs" ]; then $(TEST_READ_ONLY_CWD) "$(abspath $(VK_TESTS))"; \
 		else printf '%s\n' "$$devs" | sort -u | while IFS= read -r d; do \
-			echo "$(VK_TESTS) on $$d"; RELIFT_VK_DEVICE="$$d" $(TEST_READ_ONLY_CWD) "$(abspath $(VK_TESTS))" || exit $$?; done; fi; fi
+			RELIFT_VK_DEVICE="$$d" run_device || exit $$?; done; fi; fi
 
 # The synthetic Vulkan program: a window with VIDEO=sdl3 and a display,
 # headless surfaces otherwise (make test always runs headless, RELIFT_VIDEO=headless).
 # Exit 77 means no host Vulkan (skipped).
-vk-present: $(VK_PRESENT)
-	@mkdir -p $(BUILD)/vk_present-sdmc
-	RELIFT_SDMC=$(abspath $(BUILD))/vk_present-sdmc $(abspath $(VK_PRESENT)); rc=$$?; \
-		if [ $$rc -eq 77 ]; then echo "vk_present skipped: no host Vulkan"; else exit $$rc; fi
+vk-present vk-present-offscreen: $(VK_PRESENT)
+	@mkdir -p $(BUILD)/$@-sdmc
+	RELIFT_SDMC=$(abspath $(BUILD))/$@-sdmc $(abspath $(VK_PRESENT)); rc=$$?; \
+		if [ $$rc -eq 77 ]; then echo "$@ skipped: no host Vulkan"; else exit $$rc; fi
+
+.PHONY: vk-present-offscreen
+vk-present-offscreen: export RELIFT_VIDEO := offscreen
+vk-present-offscreen: export RELIFT_DEMO_FRAMES := 12
 
 # Each object also depends on every header its compile read (the -MMD lists
 # next to it), so a header outside a rule's *_HDRS still rebuilds it.
@@ -1096,6 +1443,19 @@ charter:
 # MoltenVK on macOS, ...), one line, for test harnesses built outside make.
 print-ldlibs:
 	@echo $(LDLIBS)
+
+GBX_TESTS := $(BUILD)/gb_exact_tests
+GBX_TEST_OBJ := $(call obj,guests/gb/exact/tests/test_register.c)
+$(GBX_TEST_OBJ): $(BUILD)/obj/%.o: %.c guests/gb/exact/exact.c $(GBX_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(GBX_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+
+ifneq ($(findstring linux,$(MACHINE)),)
+TEST_WRAP_LDLIBS_$(GBX_TESTS) := -Wl,--wrap=rl_thread_alloc,--wrap=rl_gbx_run
+endif
+$(GBX_TESTS): $(GBX_TEST_OBJ) $(RUNNER_OBJS) $(CORE_OBJS) $(SM83_OBJS) $(GB_OBJS) $(filter-out $(call obj,guests/gb/exact/exact.c),$(GBX_OBJS)) $(GBDEV_LIB)
+	$(if $(GBDEV_LIB),,$(error set GBDEV_LIB to librelift_gb_devices.a with interpreter support))
+	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $^ -o $@ $(LDLIBS) $(test_wrap_ldlibs) $(TEST_SPIRV_LIBS)
 
 gdb-test: $(SWITCH_TESTS) $(GBAR_TESTS) $(N64R_TESTS)
 	CC="$(CC)" sh tools/gdb/test.sh $(BUILD)

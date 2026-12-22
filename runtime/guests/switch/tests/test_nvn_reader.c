@@ -45,8 +45,6 @@ TEST(nvn_reader_since_sees_dirty_pages_and_later_captures_against_a_take)
 {
     uint64_t t1 = 0, at = rd_setup(&t1), hp = hos.vm.host_page, p = at + 4 * hp;
     CHECK(at != 0);
-    if (!at)
-        return;
     CHECK_EQ(nvn_track_since(at, 32 * hp, t1), 0u);
     uint8_t v = 0x5b;
     /* a guest store dirties the page: written after t1 */
@@ -73,8 +71,6 @@ TEST(nvn_reader_stats_count_reads_newer_than_their_take_kept_differing_and_late)
 {
     uint64_t t1 = 0, at = rd_setup(&t1), hp = hos.vm.host_page;
     CHECK(at != 0);
-    if (!at)
-        return;
     const char *site = NVN_RD_SITE("reader test");
     uint64_t c0[8] = { 0 }, c1[8];
     nvn_rd_stats_force(1);

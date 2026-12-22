@@ -33,7 +33,9 @@ const CALLBACKS: &str = include_str!("../../runtime/guests/windows/callbacks.txt
 const WIN32_CALLBACKS: &str = include_str!("../../runtime/guests/windows/gen/win32-callbacks.txt");
 
 /// The runtime files of `relift_win.dll`, below the runtime root.
-const RUNTIME: [&str; 27] = [
+const RUNTIME: [&str; 30] = [
+    "cpus/x64/rtcode.c",
+    "core/rtcode.c",
     "cpus/x64/x64.c",
     "cpus/x64/strings.c",
     "cpus/x86/fp.c",
@@ -54,6 +56,7 @@ const RUNTIME: [&str; 27] = [
     "core/fiber_x86_64_win.S",
     "core/crash_win.c",
     "core/fault.c",
+    "host/fault_access.c",
     "core/vm.c",
     "core/codewatch.c",
     "core/dirty.c",
@@ -130,6 +133,33 @@ fn own_dlls(dir: &Path, first: &Pe) -> Vec<(String, Vec<u8>)> {
     out
 }
 
+fn image_pins<'a>(
+    game: Option<&toml::Table>,
+    mut files: impl Iterator<Item = (&'a str, &'a [u8])>,
+) -> Result<(String, String), BoxError> {
+    use sha2::{Digest, Sha256};
+    let primary = files.next().ok_or("the import lists no program")?;
+    let program = relift_switch_formats::hex(&Sha256::digest(primary.1));
+    let mut hash = Sha256::new();
+    for (name, bytes) in std::iter::once(primary).chain(files) {
+        hash.update((name.len() as u64).to_le_bytes());
+        hash.update(name.as_bytes());
+        hash.update((bytes.len() as u64).to_le_bytes());
+        hash.update(bytes);
+    }
+    let import = relift_switch_formats::hex(&hash.finalize());
+    for (key, actual) in [("program_sha256", &program), ("import_sha256", &import)] {
+        if let Some(pin) = game.and_then(|g| g.get(key))
+            && !pin
+                .as_str()
+                .is_some_and(|expected| expected.eq_ignore_ascii_case(actual))
+        {
+            return Err(format!("Windows import does not match game.{key}").into());
+        }
+    }
+    Ok((program, import))
+}
+
 /// `relift import` of the program whose `.exe` is at `path`.
 ///
 /// # Errors
@@ -145,16 +175,21 @@ pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxEr
     let img = Image::parse(&name, bytes.clone())?;
     let dir = path.parent().unwrap_or(Path::new("."));
     let dlls = own_dlls(dir, &img.pe);
+    let files = || {
+        std::iter::once((name.as_str(), bytes.as_slice()))
+            .chain(dlls.iter().map(|(n, b)| (n.as_str(), b.as_slice())))
+    };
+    let (program_sha, import_sha) = image_pins(project_table().as_ref(), files())?;
     let out = crate::import::import_dir(settings, Path::new("."))?;
     std::fs::create_dir_all(&out)?;
     let mut list = String::new();
-    for (n, b) in std::iter::once((name.clone(), bytes.clone())).chain(dlls.iter().cloned()) {
-        relift_cache::write_if_changed(&out.join(&n), &b)?;
+    for (n, b) in files() {
+        relift_cache::write_if_changed(&out.join(n), b)?;
         let _ = writeln!(list, "{n}");
     }
     relift_cache::write_if_changed(&out.join(MODULES_FILE), list.as_bytes())?;
     let text = format!(
-        "# The project file, written by relift import.\n\n[game]\nguest = \"windows\"\ntitle = {}\nimport_dir = {}\n\n[package]\nappimage = \"never\"\n",
+        "# The project file, written by relift import.\n\n[game]\nguest = \"windows\"\ntitle = {}\nimport_dir = {}\nprogram_sha256 = \"{program_sha}\"\nimport_sha256 = \"{import_sha}\"\n\n[package]\nappimage = \"never\"\n",
         quote(name.trim_end_matches(".exe")),
         quote(&out.display().to_string()),
     );
@@ -171,11 +206,15 @@ pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxEr
 
 fn project_images() -> Result<(String, Vec<Image>), BoxError> {
     let g = project_table().ok_or("relift.toml has no [game]")?;
-    let dir = PathBuf::from(
-        g.get("import_dir")
-            .and_then(|v| v.as_str())
-            .ok_or("relift.toml has no game.import_dir")?,
-    );
+    let dir = crate::cli::originals()
+        .get("game.import_dir")
+        .cloned()
+        .or_else(|| g.get("import_dir")?.as_str().map(PathBuf::from))
+        .ok_or("relift.toml has no game.import_dir")?;
+    read_images(&dir, &g)
+}
+
+fn read_images(dir: &Path, g: &toml::Table) -> Result<(String, Vec<Image>), BoxError> {
     let title = g
         .get("title")
         .and_then(|v| v.as_str())
@@ -188,15 +227,18 @@ fn project_images() -> Result<(String, Vec<Image>), BoxError> {
         let b = std::fs::read(dir.join(n)).map_err(|e| format!("{n}: {e}"))?;
         images.push(Image::parse(n, b)?);
     }
-    if images.is_empty() {
-        return Err("the import lists no program".into());
-    }
+    image_pins(
+        Some(g),
+        images
+            .iter()
+            .map(|image| (image.name.as_str(), image.file.as_slice())),
+    )?;
     Ok((title, images))
 }
 
-fn zig() -> Result<PathBuf, BoxError> {
-    relift_build::find_tool("zig")
-        .ok_or_else(|| "zig is not on PATH; the Windows guest builds with zig cc".into())
+struct Tools {
+    zig: PathBuf,
+    ninja: Option<PathBuf>,
 }
 
 /// Writes a ninja file compiling `compile` (C and assembly, each with its
@@ -207,7 +249,7 @@ fn zig() -> Result<PathBuf, BoxError> {
 /// the tool's output.
 fn plan(
     dir: &Path,
-    zig: &Path,
+    zig: String,
     compile: &[(PathBuf, Vec<String>)],
     link: &[String],
     exe: &Path,
@@ -229,12 +271,7 @@ fn plan(
         })
         .collect();
     relift_build::Plan {
-        cc: vec![
-            zig.display().to_string(),
-            "cc".into(),
-            "-target".into(),
-            TARGET.into(),
-        ],
+        cc: vec![zig, "cc".into(), "-target".into(), TARGET.into()],
         asm: None,
         compiles,
         output: exe.to_path_buf(),
@@ -247,15 +284,27 @@ fn plan(
 
 fn ninja(
     dir: &Path,
-    zig: &Path,
+    tools: &Tools,
     compile: &[(PathBuf, Vec<String>)],
     link: &[String],
     exe: &Path,
+    archive: &Path,
 ) -> Result<(), BoxError> {
-    let p = plan(dir, zig, compile, link, exe);
-    let tool = relift_build::find_tool("ninja");
+    let mut p = plan(
+        dir,
+        relift_build::compiler_path(&tools.zig)?,
+        compile,
+        link,
+        exe,
+    );
+    p.link_inputs.push(archive.to_path_buf());
     let jobs = u32::try_from(relift_proc::workers::jobs()).unwrap_or(u32::MAX);
-    relift_build::build(&p, dir, tool.as_deref(), jobs)
+    let archived = p.compiles.iter().map(|c| c.obj.clone()).collect();
+    let options = relift_build::BuildOptions {
+        env: &[],
+        archived: Some(&archived),
+    };
+    relift_build::build_with_env(&p, dir, tools.ninja.as_deref(), jobs, options, &mut |_| {})
         .map_err(|e| format!("the Windows build of {} failed: {e}", exe.display()).into())
 }
 
@@ -298,6 +347,10 @@ fn flags(rt: &Path, release: bool) -> Flags {
         .chain(lifted_common.iter())
         .map(|s| s.to_string())
         .chain(["core/include", "cpus/x64/include"].iter().map(|p| inc(p)))
+        .chain([
+            "-include".into(),
+            rt.join("guests/windows/guard.h").display().to_string(),
+        ])
         .collect();
     Flags {
         runtime,
@@ -337,8 +390,9 @@ fn fp_exports(abi: &str) -> String {
 
 /// Builds `relift_win.dll` and its import library in `dir`.
 fn build_runtime(
+    settings: &Settings,
     dir: &Path,
-    zig: &Path,
+    tools: &Tools,
     rt: &Path,
     f: &Flags,
     funcs: &[table::Func],
@@ -355,14 +409,21 @@ fn build_runtime(
     let exports = dir.join("exports.S");
     relift_cache::write_if_changed(&exports, fp_exports(&abi).as_bytes())?;
     compile.push((exports, f.runtime.clone()));
+    let glue = dir.join("rtcode-glue.c");
+    let source = relift_rtcode::glue::c_glue(&relift_cpu_x86::X64::WIN64, &[]);
+    relift_cache::write_if_changed(&glue, source.as_bytes())?;
+    compile.push((glue, f.runtime.clone()));
+    let triple = Some("x86_64-pc-windows-gnullvm");
+    let engine = crate::rtcode::library(settings, rt, triple, "x64-win")?;
     let dll = dir.join(RUNTIME_DLL);
     let lib = dir.join("librelift_win.a");
-    let link = vec![
+    let mut link = vec![
         "-shared".to_string(),
         format!("-Wl,--out-implib,{}", lib.display()),
-        "-lntdll".into(),
+        engine.display().to_string(),
     ];
-    ninja(dir, zig, &compile, &link, &dll)?;
+    link.extend(crate::xlate::system_libs(triple));
+    ninja(dir, tools, &compile, &link, &dll, &engine)?;
     Ok((dll, lib))
 }
 
@@ -376,7 +437,7 @@ struct Part {
 /// guest image; `program` is the program's guest address range.
 fn build_part(
     dir: &Path,
-    zig: &Path,
+    tools: &Tools,
     f: &Flags,
     img: &Image,
     (units, lifted_files, escaping): (&[String], &[PathBuf], &std::collections::BTreeSet<u64>),
@@ -413,7 +474,7 @@ fn build_part(
         "-Wl,--entry=rl_win_stubs".into(),
         implib.display().to_string(),
     ];
-    ninja(dir, zig, &compile, &link, &host)?;
+    ninja(dir, tools, &compile, &link, &host, implib)?;
     let host_bytes = std::fs::read(&host)?;
     let host_pe = Pe::parse(&host_bytes).map_err(|e| format!("{}: {e}", host.display()))?;
     let stub_sec = host_pe
@@ -461,6 +522,34 @@ fn export_va(pe: &Pe, name: &str) -> Option<u64> {
         .map(|e| pe.image_base + u64::from(e.rva))
 }
 
+pub(crate) fn discover_pe(
+    ui: &mut Ui,
+    row: usize,
+    work: impl FnOnce(&mut dyn FnMut(usize, relift_analyze::Progress)) -> lift::Lifted,
+) -> lift::Lifted {
+    crate::ui::discover(ui, row, "analyze", "", |send| {
+        let mut visits = 0;
+        work(&mut |pass, event| {
+            let (note, first) = match event {
+                relift_analyze::Progress::Found { explored, entries } => {
+                    visits += 1;
+                    (format!("pass {pass}, {entries} known"), explored == 1)
+                }
+                relift_analyze::Progress::Lifted { done, .. } => {
+                    (format!("pass {pass}, {done} lifted"), false)
+                }
+            };
+            let unit = if visits == 1 {
+                "entry visit"
+            } else {
+                "entry visits"
+            };
+            let update = crate::ui::Discovery::new(visits, unit).note(note);
+            send(if first { update.milestone() } else { update });
+        })
+    })
+}
+
 /// `relift build` of the project in the working directory.
 ///
 /// # Errors
@@ -483,20 +572,21 @@ pub fn build(settings: &Settings, release: bool, ui: &mut Ui) -> Result<Built, B
         all.extend_from_slice(&relift_switch_formats::sha256(&img.file));
     }
     let id = relift_switch_formats::sha256(&all);
-    let rt = crate::build::runtime_dir(settings);
-    let zig = zig()?;
+    let rt = crate::build::runtime_dir(settings)?;
+    let tools = Tools {
+        zig: crate::build::tool(&settings.toolchain.zig, "zig")
+            .ok_or("the Windows guest builds with zig cc; configure Zig or install it")?,
+        ninja: crate::build::tool(&settings.toolchain.ninja, "ninja"),
+    };
     let f = flags(&rt, release);
     let funcs = table::parse_callbacks(&format!("{CALLBACKS}\n{WIN32_CALLBACKS}"))?;
-    let (dll, implib) = build_runtime(&out.join("rt"), &zig, &rt, &f, &funcs)?;
+    let (dll, implib) = build_runtime(settings, &out.join("rt"), &tools, &rt, &f, &funcs)?;
     let (mut functions, mut instructions, mut unlifted, mut stubs) = (0, 0, 0, 0);
     let mut parts: Vec<(Vec<String>, Vec<PathBuf>, std::collections::BTreeSet<u64>)> = Vec::new();
     let mut next = images[0].base();
     let mut built: Vec<Part> = Vec::new();
-    #[expect(
-        clippy::needless_range_loop,
-        reason = "the loop rebases images in order against the previous one"
-    )]
-    for i in 0..images.len() {
+    let rows: Vec<_> = images.iter().map(|image| ui.row(&image.name)).collect();
+    for (i, row) in rows.into_iter().enumerate() {
         if i > 0 {
             images[i].rebase(next)?;
         }
@@ -514,7 +604,9 @@ pub fn build(settings: &Settings, release: bool, ui: &mut Ui) -> Result<Built, B
                     .get_or_insert_with(|| format!("{}: {e}", cdir.join(&file.name).display()));
             }
         };
-        let l = lift::lift_module(&images[i], i, id, &write);
+        let l = discover_pe(ui, row, |on| {
+            lift::lift_module_with(&images[i], i, id, &write, on)
+        });
         if let Some(e) = failed
             .into_inner()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -531,6 +623,7 @@ pub fn build(settings: &Settings, release: bool, ui: &mut Ui) -> Result<Built, B
             .filter(|n| n.ends_with(".c"))
             .map(|n| cdir.join(n))
             .collect();
+        ui.done(row, Line::new().text(noun(l.functions as u64, "function")));
         functions += l.functions;
         instructions += l.instructions;
         unlifted += l.unlifted.len();
@@ -572,7 +665,7 @@ pub fn build(settings: &Settings, release: bool, ui: &mut Ui) -> Result<Built, B
         );
         let part = build_part(
             &dir,
-            &zig,
+            &tools,
             &f,
             &images[i],
             (&units, &files, &l.escaping),
@@ -592,7 +685,7 @@ pub fn build(settings: &Settings, release: bool, ui: &mut Ui) -> Result<Built, B
             let dir = out.join("m").join(i.to_string());
             built[i] = build_part(
                 &dir,
-                &zig,
+                &tools,
                 &f,
                 &images[i],
                 (units, files, escaping),
@@ -624,6 +717,7 @@ pub fn build(settings: &Settings, release: bool, ui: &mut Ui) -> Result<Built, B
         source: PathBuf::new(),
         title,
         cross: None,
+        screenfx_llvm: false,
     })
 }
 
@@ -650,6 +744,61 @@ pub fn run(settings: &Settings, args: &[String], ui: &mut Ui) -> Result<i32, Box
 mod tests {
     use super::*;
 
+    #[test]
+    fn cached_windows_images_require_the_program_pin() {
+        check_cached_pin("program_sha256");
+    }
+
+    #[test]
+    fn cached_windows_images_require_the_module_pin() {
+        check_cached_pin("import_sha256");
+    }
+
+    fn check_cached_pin(pin: &str) {
+        let dir = std::env::temp_dir().join(format!("relift-win-{pin}-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let mut exe = vec![0u8; 512];
+        exe[..2].copy_from_slice(b"MZ");
+        exe[0x3c] = 0x80;
+        exe[0x80..0x84].copy_from_slice(b"PE\0\0");
+        exe[0x84..0x86].copy_from_slice(&pe::MACHINE_AMD64.to_le_bytes());
+        exe[0x94] = 240;
+        exe[0x98..0x9a].copy_from_slice(&0x20bu16.to_le_bytes());
+        exe[0xd4..0xd8].copy_from_slice(&512u32.to_le_bytes());
+        let sha = crate::linux::sha_hex(&exe);
+        let mut bytes = Vec::new();
+        for name in ["app.exe", "lib.dll"] {
+            bytes.extend_from_slice(&(name.len() as u64).to_le_bytes());
+            bytes.extend_from_slice(name.as_bytes());
+            bytes.extend_from_slice(&(exe.len() as u64).to_le_bytes());
+            bytes.extend_from_slice(&exe);
+        }
+        let import = crate::linux::sha_hex(&bytes);
+        let g: toml::Table = format!(
+            "program_sha256='{}'\nimport_sha256='{import}'",
+            sha.to_uppercase()
+        )
+        .parse()
+        .unwrap();
+        relift_cache::write_if_changed(&dir.join(MODULES_FILE), b"app.exe\nlib.dll\n").unwrap();
+        relift_cache::write_if_changed(&dir.join("app.exe"), &exe).unwrap();
+        relift_cache::write_if_changed(&dir.join("lib.dll"), &exe).unwrap();
+        assert_eq!(read_images(&dir, &g).unwrap().1.len(), 2);
+        exe.push(1);
+        relift_cache::write_if_changed(
+            &dir.join(if pin == "program_sha256" {
+                "app.exe"
+            } else {
+                "lib.dll"
+            }),
+            &exe,
+        )
+        .unwrap();
+        let result = read_images(&dir, &g);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(result.is_err_and(|e| e.to_string().contains(pin)));
+    }
+
     fn runtime_root() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime")
     }
@@ -668,7 +817,7 @@ mod tests {
         let srcs: Vec<(PathBuf, Vec<String>)> = (0..4000)
             .map(|i| (PathBuf::from(format!("/c/shard{i:05}.c")), flags.clone()))
             .collect();
-        let p = plan(dir, Path::new("/zig"), &srcs, &[], Path::new("/b/x.dll"));
+        let p = plan(dir, "/zig".into(), &srcs, &[], Path::new("/b/x.dll"));
         let t = relift_build::ninja_file(&p, dir);
         assert!(
             t.contains("rule link\n  command = $cc @$out.rsp -o $out $libs\n  rspfile = $out.rsp\n  rspfile_content = $in\n"),

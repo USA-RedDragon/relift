@@ -293,14 +293,14 @@ TEST(native_execution_is_offered_exactly_on_arm64_linux_and_android_hosts)
 
 TEST(native_kat_svc_tpidr_counters_ctr_fpcr_and_x18_across_a_trap)
 {
-    if (!rl_arm64_native_host())
+    if (!T_PREREQUISITE("native ARM64 execution", rl_arm64_native_host()))
         return;
     static char out[1 << 16];
     int status = 0;
     CHECK_EQ(run_native(false, out, sizeof out, &status), 0);
     CHECK(WIFEXITED(status));
     if (!WIFEXITED(status) || WEXITSTATUS(status))
-        fprintf(stderr, "%s", out);
+        t_note("%s", out);
     CHECK_EQ(WEXITSTATUS(status), 0);
     CHECK(strstr(out, "runs natively at 0x1008000000") != NULL);
     CHECK(strstr(out, "INFO native") != NULL);
@@ -311,7 +311,7 @@ TEST(native_kat_svc_tpidr_counters_ctr_fpcr_and_x18_across_a_trap)
 
 TEST(native_code_runs_from_file_pages_and_no_guest_page_is_writable_and_executable)
 {
-    if (!rl_arm64_native_host())
+    if (!T_PREREQUISITE("native ARM64 execution", rl_arm64_native_host()))
         return;
     static char out[1 << 16];
     int status = 0;
@@ -348,7 +348,7 @@ static bool file_offset_of(const void *a, char *path, size_t n, unsigned long lo
 
 TEST(native_code_maps_name_the_library_file_and_offset_the_guest_text_came_from)
 {
-    if (!rl_arm64_native_host())
+    if (!T_PREREQUISITE("native ARM64 execution", rl_arm64_native_host()))
         return;
     static char out[1 << 16];
     int status = 0;
@@ -362,7 +362,7 @@ TEST(native_code_maps_name_the_library_file_and_offset_the_guest_text_came_from)
     snprintf(want, sizeof want, "executable guest mapping 0x%llx-0x%llx r-xp offset 0x%llx %s",
              (unsigned long long)ORIGIN + BASE, (unsigned long long)ORIGIN + BASE + 0x1000, off, path);
     if (!strstr(out, want))
-        fprintf(stderr, "want: %s\n%s\n", want, out);
+        t_note("want: %s\n%s\n", want, out);
     CHECK(strstr(out, want) != NULL);
     snprintf(want, sizeof want, "executable guest mapping 0x%llx-0x%llx r-xp offset 0x%llx %s",
              (unsigned long long)ORIGIN + BASE + 0x4000, (unsigned long long)ORIGIN + BASE + 0x8000, ioff, path);
@@ -372,7 +372,7 @@ TEST(native_code_maps_name_the_library_file_and_offset_the_guest_text_came_from)
 
 TEST(native_counter_reads_follow_the_guest_clock_so_a_stopped_clock_shows_no_tick)
 {
-    if (!rl_arm64_native_host())
+    if (!T_PREREQUISITE("native ARM64 execution", rl_arm64_native_host()))
         return;
     static char out[1 << 16];
     int status = 0;
@@ -385,13 +385,13 @@ TEST(native_counter_reads_follow_the_guest_clock_so_a_stopped_clock_shows_no_tic
 
 TEST(native_code_spinning_without_a_system_call_gives_its_core_to_a_woken_thread_of_higher_priority)
 {
-    if (!rl_arm64_native_host())
+    if (!T_PREREQUISITE("native ARM64 execution", rl_arm64_native_host()))
         return;
     static char out[1 << 16];
     int status = 0;
     CHECK_EQ(run_program_native(&g_spin_program, spin_native, false, 20, out, sizeof out, &status), 0);
     if (!strstr(out, "PASS spin"))
-        fprintf(stderr, "%s\n", out);
+        t_note("%s\n", out);
     CHECK(WIFEXITED(status));
     CHECK_EQ(WEXITSTATUS(status), 0);
     CHECK(strstr(out, "PASS spin") != NULL);
@@ -400,7 +400,7 @@ TEST(native_code_spinning_without_a_system_call_gives_its_core_to_a_woken_thread
 
 TEST(a_host_system_call_from_guest_code_stops_the_program_naming_its_address)
 {
-    if (!rl_arm64_native_host())
+    if (!T_PREREQUISITE("native ARM64 execution", rl_arm64_native_host()))
         return;
     static char out[1 << 16];
     int status = 0;
@@ -413,14 +413,14 @@ TEST(a_host_system_call_from_guest_code_stops_the_program_naming_its_address)
 
 TEST(native_x18_survives_a_write_fault_on_a_write_stamped_page_and_a_wrong_expectation_is_caught)
 {
-    if (!rl_arm64_native_host())
+    if (!T_PREREQUISITE("native ARM64 execution", rl_arm64_native_host()))
         return;
     static char out[1 << 16];
     int status = 0;
     g_run_hook = &g_wf_hook; /* added in each child, never in this process */
     CHECK_EQ(run_program_native(&g_wf_program, wf_native, false, 20, out, sizeof out, &status), 0);
     if (!strstr(out, "PASS wfault"))
-        fprintf(stderr, "%s\n", out);
+        t_note("%s\n", out);
     CHECK(strstr(out, "PASS wfault") != NULL);
     CHECK(strstr(out, "FAIL wfault") == NULL);
     CHECK(strstr(out, "INFO stamp ") != NULL); /* the guest's store took a write fault the tracker stamped */
@@ -453,7 +453,7 @@ static uint64_t qm_entry(rl_ctx *c, uint8_t *mem, void *user)
 
 TEST(svc_query_memory_reports_neither_native_island_nor_slots_as_code)
 {
-    if (!rl_arm64_native_host())
+    if (!T_PREREQUISITE("native ARM64 execution", rl_arm64_native_host()))
         return;
     static char out[1 << 16];
     int status = 0;
@@ -501,7 +501,7 @@ static uint64_t nvn_layout_entry(rl_ctx *c, uint8_t *mem, void *user)
 
 TEST(native_nvn_layout_finds_the_sdk_settings_word_and_storage_function)
 {
-    if (!rl_arm64_native_host())
+    if (!T_PREREQUISITE("native ARM64 execution", rl_arm64_native_host()))
         return;
     static const struct rl_nvn_layout layout = {.settings_hook = BASE + 0x2100, .storage_class = BASE + 0x80};
     static const struct rl_nvn_driver driver = {.generation = 2, .layout = &layout};
@@ -524,7 +524,7 @@ TEST(native_nvn_layout_finds_the_sdk_settings_word_and_storage_function)
     rl_nvn_set_driver(NULL);
     CHECK_EQ(rc, 0);
     if (!strstr(out, "PASS native NVN layout"))
-        fprintf(stderr, "%s", out);
+        t_note("%s", out);
     CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
     CHECK(strstr(out, "PASS native NVN layout") != NULL);
 }
@@ -565,7 +565,7 @@ static uint64_t check_export(rl_ctx *c, uint8_t *mem, void *user)
 
 TEST(native_rtld_export_calls_host_override)
 {
-    if (!rl_arm64_native_host())
+    if (!T_PREREQUISITE("native ARM64 execution", rl_arm64_native_host()))
         return;
     static char out[1 << 16];
     static uint8_t image[sizeof hooke_image];
@@ -598,7 +598,7 @@ TEST(native_rtld_export_calls_host_override)
     g_run_nhooks = 0;
     CHECK_EQ(rc, 0);
     if (!strstr(out, "PASS native export"))
-        fprintf(stderr, "%s", out);
+        t_note("%s", out);
     CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
     CHECK(strstr(out, "PASS native export") != NULL);
 }
@@ -682,7 +682,7 @@ static uint64_t clobber_hook(rl_ctx *c, uint8_t *mem, void *user)
 
 TEST(native_a_guest_that_clobbers_every_caller_saved_register_leaves_the_host_and_callee_saved_state_intact)
 {
-    if (!rl_arm64_native_host())
+    if (!T_PREREQUISITE("native ARM64 execution", rl_arm64_native_host()))
         return;
     static char out[1 << 16];
     int status = 0;
@@ -699,7 +699,7 @@ TEST(native_a_guest_that_clobbers_every_caller_saved_register_leaves_the_host_an
     g_run_nhooks = 0;
     CHECK_EQ(rc, 0);
     if (!strstr(out, "PASS clobber bad"))
-        fprintf(stderr, "%s", out);
+        t_note("%s", out);
     CHECK(strstr(out, "PASS clobber good") != NULL);
     CHECK(strstr(out, "PASS clobber bad") != NULL);
     CHECK(strstr(out, "FAIL clobber") == NULL);
@@ -747,7 +747,7 @@ static uint64_t hook_add(rl_ctx *c, uint8_t *mem, void *user)
 
 TEST(native_entry_sites_run_the_host_call_table_in_both_modes_and_refuse_an_invalid_index)
 {
-    if (!rl_arm64_native_host())
+    if (!T_PREREQUISITE("native ARM64 execution", rl_arm64_native_host()))
         return;
     int calls = 0;
     rl_arm64_native_hook tab[2] = {{hook_add, &calls, 1}, {hook_add, &calls, 0}};
@@ -804,7 +804,7 @@ TEST(native_bank_calls_count_separately_from_patched_sites)
 
 TEST(native_trap_hits_are_counted_per_site)
 {
-    if (!rl_arm64_native_host())
+    if (!T_PREREQUISITE("native ARM64 execution", rl_arm64_native_host()))
         return;
     rl_arm64_native_site sites[2] = {
         {RL_NATIVE_CTR, 3, 0x7100, 0x7110},
@@ -824,7 +824,7 @@ TEST(native_trap_hits_are_counted_per_site)
 
 TEST(native_trap_counts_by_site_kind)
 {
-    if (!rl_arm64_native_host())
+    if (!T_PREREQUISITE("native ARM64 execution", rl_arm64_native_host()))
         return;
     rl_arm64_native_site sites[3] = {
         {RL_NATIVE_CTR, 3, 0x400, 0x4000},
@@ -889,7 +889,7 @@ static size_t count_of(const char *s, const char *needle)
 
 TEST(native_patched_entry_island_runs_an_entry_hook_displaced_word_once_then_f_plus_4_and_returns_to_x30)
 {
-    if (!rl_arm64_native_host())
+    if (!T_PREREQUISITE("native ARM64 execution", rl_arm64_native_host()))
         return;
     static char out[1 << 16];
     int status = 0;
@@ -903,7 +903,7 @@ TEST(native_patched_entry_island_runs_an_entry_hook_displaced_word_once_then_f_p
 
 TEST(native_patched_entry_island_runs_a_replacement_hook_and_returns_to_x30_without_running_f)
 {
-    if (!rl_arm64_native_host())
+    if (!T_PREREQUISITE("native ARM64 execution", rl_arm64_native_host()))
         return;
     static char out[1 << 16];
     int status = 0;
@@ -935,7 +935,7 @@ static int entry_trap_is_refused(void)
 
 TEST(native_loader_validates_the_entry_hook_table_and_rejects_an_absent_or_short_one)
 {
-    if (!rl_arm64_native_host())
+    if (!T_PREREQUISITE("native ARM64 execution", rl_arm64_native_host()))
         return;
     rl_arm64_native_hook ok[1] = {{hook_say, NULL, 0}};
     rl_arm64_native_hook nofn[1] = {{NULL, NULL, 0}};
@@ -950,7 +950,7 @@ TEST(native_loader_validates_the_entry_hook_table_and_rejects_an_absent_or_short
 #if defined(__aarch64__) && !defined(_WIN32) && !defined(__APPLE__)
 TEST(native_loader_leaves_no_stale_hook_after_a_new_or_failed_set_native)
 {
-    if (!rl_arm64_native_host())
+    if (!T_PREREQUISITE("native ARM64 execution", rl_arm64_native_host()))
         return;
     rl_arm64_native_hook ok[1] = {{hook_add, NULL, 1}};
     CHECK_EQ(rl_switch_set_native(hooke_native, 1, ORIGIN, ok, 1), 0);

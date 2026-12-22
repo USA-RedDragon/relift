@@ -41,7 +41,9 @@ if platform.system() == 'Linux':
     with tempfile.TemporaryDirectory() as temp:
         for case in ('nvn_guest_ranges', 'nvn_report_ranges'):
             exe = str(Path(temp) / case)
-            sources = [str(runtime / 'core/dirty.c')] if case == 'nvn_guest_ranges' else []
+            sources = [str(runtime / 'core/thread.c')]
+            if case == 'nvn_guest_ranges':
+                sources.append(str(runtime / 'core/dirty.c'))
             subprocess.run([arg for arg in cc if arg != '-fsyntax-only'] + [
                 '-O2', '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections',
                 str(here / f'nvn_runtime/{case}.c'), str(here.parent / 'nvn/nvn_memory.c'), *sources, '-o', exe],

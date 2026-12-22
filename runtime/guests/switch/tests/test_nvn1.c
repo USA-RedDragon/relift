@@ -116,6 +116,42 @@ static uint64_t maxwell(uint64_t op, int32_t offset)
     return op << 52 | ((uint64_t)(uint32_t)offset & 0xffffff) << 20 | 7ull << 16 | 0xf;
 }
 
+TEST(nvn1_maxwell_fault_extent_matches_translation)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t p = t_heap(c, 0x200000), start, len;
+    uint8_t *m = t_mem();
+    memset(m + p, 0, 64);
+    rl_st64(m, p + 40, maxwell(0xe30, 0));
+    const uint64_t words[] = { 0xe3a00000000000c0ull, 0x53f8000000070000ull, 0x53d8000000070000ull,
+                               0xe360000000000000ull, 0xe390000000000020ull, 0xeea0000080000000ull,
+                               0xe3a0000000000080ull, 0x53f8000000000000ull, 0xe3a0000000000140ull };
+    for (unsigned i = 0; i < sizeof words / sizeof *words; ++i) {
+        rl_st64(m, p + 24, words[i]);
+        CHECK(nvn_v1_program(m, p, &start, &len));
+        CHECK_EQ(len, i < 7 ? 32u : 64u);
+    }
+}
+
+TEST(nvn1_pre_return_and_long_jump_include_the_continuation)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t p = t_heap(c, 0x200000);
+    uint8_t *m = t_mem();
+    memset(m + p, 0, 0x1000);
+    rl_st32(m, p, 0x12345678);
+    rl_st32(m, p + 0x30, 1 | 3 << 5 | 5 << 10);
+    uint64_t code = p + 0x30 + 0x50;
+    rl_st64(m, code + 40, maxwell(0xe30, 0));
+    for (unsigned op = 0xe27; op <= 0xe28; op++) {
+        rl_st64(m, code + 8, maxwell(op, 24) | (op == 0xe27 ? 64 : 0));
+        rl_st64(m, code + 16, maxwell(op == 0xe27 ? 0xe32 : 0xe31, 0));
+        uint64_t start = 0, len = 0;
+        CHECK(nvn_v1_program(m, p, &start, &len));
+        CHECK_EQ(len, 0x50 + 64);
+    }
+}
+
 TEST(nvn1_programs_are_their_sph_and_reachable_code)
 {
     rl_ctx *c = t_boot(NULL);
@@ -132,6 +168,11 @@ TEST(nvn1_programs_are_their_sph_and_reachable_code)
     CHECK(nvn_v1_program(m, p, &start, &len));
     CHECK_EQ(start, p + 0x30);
     CHECK_EQ(len, 0x50 + 64);
+    rl_st64(m, code + 8, maxwell(0xe24, 24) | (1u << 19));
+    rl_st64(m, code + 16, maxwell(0xe30, 0));
+    CHECK(nvn_v1_program(m, p, &start, &len));
+    CHECK_EQ(len, 0x50 + 32);
+    rl_st64(m, code + 8, maxwell(0xe24, 24));
     int stage = -1;
     CHECK(nvn_v1_sph(m + start, &stage));
     CHECK_EQ(stage, 1);
@@ -142,6 +183,20 @@ TEST(nvn1_programs_are_their_sph_and_reachable_code)
     rl_st32(m, p, 0);
     rl_st64(m, p + 8, maxwell(0xe24, -0x100));
     CHECK(!nvn_v1_program(m, p, &start, &len));
+}
+
+TEST(nvn1_a_distant_branch_can_return_to_the_first_bundle)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t p = t_heap(c, 0x200000);
+    uint8_t *m = t_mem();
+    uint64_t start, len;
+    rl_st32(m, p, 0);
+    rl_st64(m, p + 8, maxwell(0xe24, 0x10000 - 8));
+    rl_st64(m, p + 0x10008, maxwell(0xe24, -0x10008));
+    CHECK(nvn_v1_program(m, p, &start, &len));
+    CHECK_EQ(start, p);
+    CHECK_EQ(len, 0x10020);
 }
 
 TEST(nvn1_a_program_without_a_code_header_is_the_code_its_walk_reaches)
@@ -208,6 +263,50 @@ TEST(nvn1_a_programs_constant_bank_is_where_its_control_section_says)
     CHECK_EQ(k.addr, 0);
 }
 
+TEST(nvn1_feedback_layout_survives_control_reuse)
+{
+    uint8_t m[0x800] = { 0 };
+    rl_st32(m, 0, 0x98761234);
+    m[0xdc] = 32;
+    m[0x4dc] = 3;
+    m[0x6dc] = 12;
+    m[0x6e8] = 1;
+    m[0x6ec] = 1;
+    nvn_consts a = nvn_v1_consts(m, 0, 0);
+    m[0x4dc] = 4;
+    m[0x6dc] = 16;
+    nvn_consts b = nvn_v1_consts(m, 0, 0);
+    CHECK(strcmp(a.signature, b.signature) != 0);
+    char key[65];
+    memset(key, '0', 64);
+    key[64] = 0;
+    nvn_shader_variant(key, a.signature);
+    CHECK_EQ(strcmp(key, "c47e7780f9e6a4634ac5eae3fbc0957d216a5ea457f39ce55e00f708b64d4477"), 0);
+}
+
+TEST(nvn_mesh_signature_matches_the_translator)
+{
+    uint8_t ctl[0xe0] = { 0 }, task[0xe0] = { 0 }, sph[128] = { 0 }, primitive[128] = { 0 };
+    rl_st32(sph, 0, 0xc81);
+    sph[19] = 255;
+    ctl[0x56] = 7;
+    ctl[0x58] = 32;
+    ctl[0x5f] = 3;
+    ctl[0x60] = 96;
+    ctl[0x62] = 32;
+    task[0x56] = 6;
+    task[0x58] = 16;
+    char key[65];
+    nvn_mesh_signature(key, task, ctl, sph, NULL);
+    CHECK_EQ(strcmp(key, "a27e94787c8f22c51c104a2fea8e80834c61664860518d4c14cb763218d4486f"), 0);
+    task[0x58] = 32;
+    nvn_mesh_signature(key, task, ctl, sph, NULL);
+    CHECK_EQ(strcmp(key, "61214d287e655bcd17c764bad02b0560b28e0450e130ddc4adb74cbb5a10fb29"), 0);
+    char other[65];
+    nvn_mesh_signature(other, task, ctl, sph, primitive);
+    CHECK(strcmp(other, key) != 0);
+}
+
 TEST(nvn1_the_key_of_a_program_with_a_brx_covers_its_bank_window)
 {
     rl_ctx *c = t_boot(NULL);
@@ -232,6 +331,10 @@ TEST(nvn1_the_key_of_a_program_with_a_brx_covers_its_bank_window)
     CHECK(strcmp(plain, keyed) != 0);
     CHECK(nvn_shader_key(m, p, again, &len));
     CHECK_EQ(strcmp(keyed, again), 0);
+    rl_st64(m, code + 40, maxwell(0xe30, 0));
+    CHECK(nvn_shader_key(m, p, again, &len));
+    CHECK(strcmp(keyed, again) != 0);
+    rl_st64(m, code + 40, maxwell(0xe24, -8));
     /* A bank whose table differs is another program. */
     rl_st32(m, bank + 0x80, 0x1610);
     CHECK(nvn_shader_key(m, p, other, &len));
@@ -318,6 +421,31 @@ TEST(nvn1_programs_follow_pushes_and_conditional_ends)
     CHECK_EQ(len, 128);
     rl_st64(m, code + 8, maxwell(0xe24, 1));
     CHECK(!nvn_v1_program(m, p, &start, &len));
+}
+
+TEST(nvn_callback_page_failure_does_not_publish_the_thunk_bank)
+{
+    rl_ctx *c = t_boot(NULL);
+    const rl_switch_hook *hook = rl_nvn_switch_hook();
+    const uint64_t start = 0x9000000ull;
+    uint64_t code = start;
+    CHECK_EQ(rl_hos_reserve_at(start + HOS_PAGE, HOS_PAGE), 0);
+    CHECK_EQ(hook->start(hook->user, &code), -1);
+    CHECK(!rl_dispatch_find(start));
+    CHECK(!rl_nvn_proc("nvnBootstrapLoader"));
+    rl_startup *tx = rl_startup_begin();
+    CHECK(tx);
+    code = start + 2 * HOS_PAGE;
+    CHECK_EQ(hook->start(hook->user, &code), 0);
+    CHECK(hook->import(hook->user, "nvnBootstrapLoader"));
+    CHECK(!rl_nvn_proc("nvnBootstrapLoader") && !rl_dispatch_find(start + 2 * HOS_PAGE));
+    rl_startup_abort(tx);
+    CHECK(!rl_nvn_proc("nvnBootstrapLoader") && !rl_dispatch_find(start + 2 * HOS_PAGE));
+    code = start + 16 * HOS_PAGE;
+    CHECK_EQ(hook->start(hook->user, &code), 0);
+    rl_dispatch_view(c);
+    CHECK(rl_dispatch_find(start + 16 * HOS_PAGE));
+    CHECK(rl_nvn_proc("nvnBootstrapLoader"));
 }
 
 TEST(nvn1_hook_serves_both_consoles)
@@ -438,7 +566,9 @@ TEST(nvn_set_key_a_bind_takes_the_setshaders_stage_without_walking_the_code)
     /* the guest CPU rewrites the SPH to a vertex one: the next bind reads the stage again from the bytes */
     rl_st32(m, p + 0x30, 1 | 3 << 5 | 1 << 10);
     CHECK_EQ(nvn_shader_stage(m, p), 0);
+    w0 = nvn_v1_walks();
     CHECK_EQ(nvn_set_key_stage(p), 0);
+    CHECK_EQ(nvn_v1_walks(), w0 + 1);
     w0 = nvn_v1_walks();
     CHECK_EQ(nvn_set_key_stage(p), 0);
     CHECK_EQ(nvn_v1_walks(), w0);

@@ -19,7 +19,8 @@ pub(super) fn place(
         .chain(&project.peers)
         .enumerate()
     {
-        let file = path
+        let file = project
+            .image_path(i, path)
             .file_name()
             .and_then(|s| s.to_str())
             .ok_or("invalid PE path")?;

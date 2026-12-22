@@ -32,4 +32,13 @@
  */
 void rl_spirv_check(const uint32_t *w, size_t n, const char *what);
 
+typedef enum rl_spirv_status {
+    RL_SPIRV_VALID,
+    RL_SPIRV_INVALID,
+    RL_SPIRV_UNCHECKED,
+} rl_spirv_status;
+
+typedef rl_spirv_status (*rl_spirv_validator)(const uint32_t *w, size_t n, const char *cmd, char *msg, size_t cap);
+void rl_spirv_set_validator(rl_spirv_validator fn);
+
 #endif

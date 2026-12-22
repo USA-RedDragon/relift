@@ -93,7 +93,7 @@ fn is_cue(path: &Path) -> bool {
         .is_some_and(|s| s.eq_ignore_ascii_case("cue"))
 }
 
-fn cue(path: &Path, check_files: bool) -> io::Result<(PathBuf, Format, u64)> {
+fn cue_text(path: &Path) -> io::Result<String> {
     let mut text = String::new();
     open_file(path)?
         .take(MAX_CUE + 1)
@@ -101,6 +101,40 @@ fn cue(path: &Path, check_files: bool) -> io::Result<(PathBuf, Format, u64)> {
     if text.len() as u64 > MAX_CUE {
         return Err(bad("CUE sheet is too large"));
     }
+    Ok(text)
+}
+
+/// Hash the external source in full, including the exact CUE and every
+/// referenced file in CUE order. Fixed-width track digests frame the tracks.
+pub(super) fn content_sha(path: &Path) -> io::Result<String> {
+    use relift_switch_formats::{Sha256Writer, hex, sha256};
+    fn file_sha(path: &Path) -> io::Result<[u8; 32]> {
+        let mut digest = Sha256Writer::default();
+        relift_cache::copy_stream(open_file(path)?, &mut digest)?;
+        Ok(digest.finish())
+    }
+    if !is_cue(path) {
+        return file_sha(path).map(|sha| hex(&sha));
+    }
+    use std::io::Write as _;
+    let text = cue_text(path)?;
+    let mut digest = Sha256Writer::default();
+    digest.write_all(b"relift-ps1-cue-v1")?;
+    digest.write_all(&sha256(text.as_bytes()))?;
+    for line in text.lines() {
+        if let Some(("FILE", rest)) = line.trim().split_once(char::is_whitespace) {
+            let name = cue_file(rest.trim()).ok_or_else(|| bad("invalid CUE BINARY FILE line"))?;
+            let track = path.with_file_name(name);
+            let sha = file_sha(&track)
+                .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", track.display())))?;
+            digest.write_all(&sha)?;
+        }
+    }
+    Ok(hex(&digest.finish()))
+}
+
+fn cue(path: &Path, check_files: bool) -> io::Result<(PathBuf, Format, u64)> {
+    let text = cue_text(path)?;
     let mut file = None;
     let mut mode = None;
     let mut boot = None;

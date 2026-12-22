@@ -5,18 +5,12 @@
 #include <relift/datacheck.h>
 
 #include "core.h"
+#include "data_sha256.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-
-typedef struct sha256 {
-    uint32_t h[8];
-    uint8_t buf[64];
-    uint64_t len;
-    size_t fill;
-} sha256;
 
 static const uint32_t K[64] = {
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -31,7 +25,7 @@ static const uint32_t K[64] = {
 
 static uint32_t ror(uint32_t x, unsigned n) { return (x >> n) | (x << (32 - n)); }
 
-static void block(sha256 *s, const uint8_t *p)
+static void block(rl_data_sha256_state *s, const uint8_t *p)
 {
     uint32_t w[64];
     for (int i = 0; i < 16; i++)
@@ -66,7 +60,7 @@ static void block(sha256 *s, const uint8_t *p)
 
 static void blocks_portable(uint32_t h[8], const uint8_t *p, size_t n)
 {
-    sha256 s;
+    rl_data_sha256_state s;
     memcpy(s.h, h, sizeof s.h);
     for (; n; n--, p += 64)
         block(&s, p);
@@ -182,7 +176,7 @@ static void blocks(uint32_t h[8], const uint8_t *p, size_t n)
     blocks_portable(h, p, n);
 }
 
-static void sha_init(sha256 *s)
+void rl_data_sha256_init(rl_data_sha256_state *s)
 {
     static const uint32_t iv[8] = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
                                     0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
@@ -191,7 +185,7 @@ static void sha_init(sha256 *s)
     s->fill = 0;
 }
 
-static void sha_add(sha256 *s, const uint8_t *p, size_t n)
+void rl_data_sha256_add(rl_data_sha256_state *s, const uint8_t *p, size_t n)
 {
     s->len += n;
     if (s->fill) {
@@ -215,46 +209,65 @@ static void sha_add(sha256 *s, const uint8_t *p, size_t n)
     s->fill = n;
 }
 
-static void sha_hex(sha256 *s, char hex[65])
+void rl_data_sha256_final(rl_data_sha256_state *s, uint8_t out[32])
 {
     uint64_t bits = s->len * 8;
     uint8_t pad = 0x80;
-    sha_add(s, &pad, 1);
+    rl_data_sha256_add(s, &pad, 1);
     pad = 0;
     while (s->fill != 56)
-        sha_add(s, &pad, 1);
+        rl_data_sha256_add(s, &pad, 1);
     uint8_t l[8];
     for (int i = 0; i < 8; i++)
         l[i] = (uint8_t)(bits >> (56 - 8 * i));
-    sha_add(s, l, 8);
-    for (int i = 0; i < 8; i++)
-        snprintf(hex + 8 * i, 9, "%08x", s->h[i]);
+    rl_data_sha256_add(s, l, 8);
+    for (int i = 0; i < 32; i++)
+        out[i] = (uint8_t)(s->h[i / 4] >> (24 - 8 * (i % 4)));
+}
+
+static void sha_hex(const uint8_t digest[32], char hex[65])
+{
+    for (size_t i = 0; i < 32; i++)
+        snprintf(hex + 2 * i, 3, "%02x", (unsigned)digest[i]);
 }
 
 void rl_data_sha256(const void *data, size_t n, char hex[65])
 {
-    sha256 s;
-    sha_init(&s);
-    sha_add(&s, data, n);
-    sha_hex(&s, hex);
+    rl_data_sha256_state s;
+    rl_data_sha256_init(&s);
+    rl_data_sha256_add(&s, data, n);
+    uint8_t digest[32];
+    rl_data_sha256_final(&s, digest);
+    sha_hex(digest, hex);
 }
 
-int rl_data_sha256_file(const char *path, char hex[65])
+int rl_data_sha256_stream(const char *path, uint8_t out[32], uint64_t *size)
 {
     FILE *f = fopen(path, "rb");
     if (!f)
         return -1;
-    sha256 s;
-    sha_init(&s);
+    rl_data_sha256_state s;
+    rl_data_sha256_init(&s);
     static _Thread_local uint8_t buf[1 << 16];
     size_t got;
     while ((got = fread(buf, 1, sizeof buf, f)) > 0)
-        sha_add(&s, buf, got);
+        rl_data_sha256_add(&s, buf, got);
     int bad = ferror(f);
     fclose(f);
     if (bad)
         return -1;
-    sha_hex(&s, hex);
+    *size = s.len;
+    rl_data_sha256_final(&s, out);
+    return 0;
+}
+
+int rl_data_sha256_file(const char *path, char hex[65])
+{
+    uint8_t digest[32];
+    uint64_t size;
+    if (rl_data_sha256_stream(path, digest, &size))
+        return -1;
+    sha_hex(digest, hex);
     return 0;
 }
 

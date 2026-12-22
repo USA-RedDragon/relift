@@ -1,0 +1,297 @@
+"""Exercise the browser pack release, substituting only the build tools and notices."""
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+import unittest.mock
+
+CI = Path(__file__).resolve().parent
+ROOT = CI.parents[1]
+
+
+def cli_array(source, marker):
+    body = source.split(marker, 1)[1].split(']', 1)[0]
+    return re.findall(r'"([^"]+)"', body)
+
+
+class RuntimeRelease(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name)
+        self.ci = self.root / 'scripts/ci'
+        self.ci.mkdir(parents=True)
+        for name in ('release-components.sh', 'release_manifest.py', 'wasm-runtime-pack.py', 'check_wasm_archive.py'):
+            shutil.copyfile(CI / name, self.ci / name)
+        (self.ci.parent / 'stage-runtime-notices.sh').write_text(
+            'mkdir -p "$1"; echo notice > "$1/runtime-NOTICES"\n')
+        self.runtime = self.root / 'runtime'
+        host = self.runtime / 'host/wasm'
+        host.mkdir(parents=True)
+        for name in ('console-sources.txt', 'console-gb-sources.txt', 'nds-sources.txt'):
+            shutil.copyfile(ROOT / 'runtime/host/wasm' / name, host / name)
+        abi = self.runtime / 'core/include/relift/abi_core.h'
+        abi.parent.mkdir(parents=True)
+        abi.write_text('#define RL_ABI_VERSION 4u\n')
+        self.tool('zig', '''
+case $1 in
+  cc) echo "$*" >> "$PWD/commands"; while [ "$1" != -o ]; do shift; done; : > "$2" ;;
+  ar) echo archive > "$3" ;;
+  *) exit 1 ;;
+esac
+''')
+        self.tool('cargo', 'exit 1\n')
+        self.tool('llvm-strip', 'exit 0\n')
+
+    def tool(self, name, script):
+        path = self.root / name
+        path.write_text('#!/bin/sh\nset -eu\n' + script)
+        path.chmod(0o755)
+
+    def release(self, guest, pack_guest=None):
+        pack_guest = pack_guest or guest
+        out = self.root / 'out'
+        out.mkdir()
+        (out / 'manifest.json').write_text('{"targets":["linux-x64"]}')
+        (out / f'runtime-{guest}.tar.zst').write_bytes(b'source')
+        env = dict(os.environ, PATH=f'{self.root}:{os.environ["PATH"]}', RUNNER_TEMP=str(self.root),
+                   LLVM_STRIP=str(self.root / 'llvm-strip'))
+        subprocess.run(['bash', self.ci / 'release-components.sh', 'runtime-wasm',
+                        f'runtime-{guest}-v1.2.3-vendor.1', out], cwd=self.root, env=env, check=True)
+        release = json.loads((out / 'manifest.json').read_text())
+        self.assertEqual(release['targets'], ['linux-x64'])
+        archive = f'runtime-{guest}-wasm32.tar.zst'
+        assets = {a['name']: a for a in release['assets']}
+        self.assertEqual(assets[archive]['target'], 'wasm32-wasip1')
+        pack = json.loads(subprocess.check_output(['tar', '--zstd', '-xOf', out / archive,
+                                                  f'relift-runtime-{pack_guest}-wasm32/manifest.json']))
+        self.assertEqual(pack['guest'], pack_guest)
+        self.assertEqual(pack['version'], '1.2.3-vendor.1')
+        self.assertEqual(pack['target'], 'wasm32-wasip1')
+        paths = {entry['path'] for entry in pack['files']}
+        if pack_guest != 'library':
+            self.assertIn(pack['runtime'], paths)
+        self.assertIn('licenses/runtime-NOTICES', paths)
+        return pack
+
+    def test_linux_stages_header_only_library_pack_without_cargo_or_zig(self):
+        self.tool('zig', 'exit 1\n')
+        for rel in ['core/embed/checked.h', 'cpus/arm64/embed/regs.h', 'guests/linux/embed/hooks.h']:
+            path = self.runtime / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('/* fixture header */\n')
+        pack = self.release('linux', 'library')
+        self.assertNotIn('runtime', pack)
+        self.assertNotIn('devices', pack)
+        self.assertEqual(pack['link_libs'], [])
+        self.assertEqual({file['path'] for file in pack['files']}, {
+            'include/core/include/relift/abi_core.h', 'include/core/embed/checked.h',
+            'include/cpus/arm64/embed/regs.h', 'include/guests/linux/embed/hooks.h',
+            'licenses/runtime-NOTICES',
+        })
+
+    def test_native_gb_archive_contains_target_specific_devices(self):
+        shutil.copyfile(ROOT / 'LICENSE', self.root / 'LICENSE')
+        shutil.copytree(ROOT / 'guests/gb/devices', self.root / 'guests/gb/devices')
+        (self.runtime / 'core/core.h').touch()
+        (self.runtime / 'guests/gb').mkdir(parents=True)
+        (self.runtime / 'guests/gb/bus.c').touch()
+        subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
+        subprocess.run(['git', 'add', 'runtime'], cwd=self.root, check=True)
+        self.tool('cargo', '''
+while [ "$1" != --target ]; do shift; done
+lib=$CARGO_TARGET_DIR/$2/release
+mkdir -p "$lib"
+echo "$2" > "$lib/librelift_gb_devices.a"
+''')
+        out = self.root / 'out'
+        env = dict(os.environ, PATH=f'{self.root}:{os.environ["PATH"]}',
+                   RUNNER_TEMP=str(self.root))
+        subprocess.run(['bash', self.ci / 'release-components.sh', 'runtime',
+                        'runtime-gb-v1.2.3', out], cwd=self.root, env=env, check=True)
+        triples = {
+            'linux-x64': 'x86_64-unknown-linux-gnu', 'linux-arm64': 'aarch64-unknown-linux-gnu',
+            'windows-x64': 'x86_64-pc-windows-gnullvm', 'windows-arm64': 'aarch64-pc-windows-gnullvm',
+            'macos-x64': 'x86_64-apple-darwin', 'macos-arm64': 'aarch64-apple-darwin',
+            'android-arm64': 'aarch64-linux-android', 'android-x64': 'x86_64-linux-android',
+            'ios-arm64': 'aarch64-apple-ios', 'ios-sim-arm64': 'aarch64-apple-ios-sim',
+        }
+        manifest = json.loads((out / 'manifest.json').read_text())
+        self.assertEqual(len(manifest['assets']), len(triples))
+        for asset in manifest['assets']:
+            target = asset['target']
+            self.assertEqual(asset['name'], f'runtime-gb-{target}.tar.zst')
+            archive = out / asset['name']
+            triple = triples.pop(target)
+            path = f'runtime/lib/{triple}/librelift_gb_devices.a'
+            members = subprocess.check_output(['tar', '--zstd', '-tf', archive], text=True).splitlines()
+            self.assertEqual([p for p in members if p.endswith('.a')], [path])
+            self.assertEqual(subprocess.check_output(['tar', '--zstd', '-xOf', archive, path]),
+                             f'{triple}\n'.encode())
+            self.assertEqual(subprocess.check_output(['tar', '--zstd', '-xOf', archive,
+                                                      'runtime/lib/runtime-NOTICES']), b'notice\n')
+
+    def browser_rustflags(self):
+        self.tool('cargo', '''
+lib=$CARGO_TARGET_DIR/wasm32-wasip1/release
+mkdir -p "$lib"
+printf '%s\\n%s' "$CARGO_TARGET_DIR" "${CARGO_ENCODED_RUSTFLAGS-}" > "$PWD/rust-flags"
+echo devices > "$lib/librelift_gb_devices.a"
+''')
+        self.release('gb')
+        target, flags = (self.root / 'rust-flags').read_text().split('\n', 1)
+        return target, flags.split('\x1f')
+
+    def test_browser_plain_rustflags_split_only_on_spaces(self):
+        with unittest.mock.patch.dict(os.environ, RUSTFLAGS='--cfg   feature="a\tb\nc" --cfg after\n'):
+            os.environ.pop('CARGO_ENCODED_RUSTFLAGS', None)
+            _, args = self.browser_rustflags()
+        self.assertEqual(args[:-4], ['--cfg', 'feature="a\tb\nc"', '--cfg', 'after\n'])
+
+    def test_browser_build_remaps_private_roots(self):
+        cargo_home = self.root / 'cargo home'
+        with unittest.mock.patch.dict(os.environ, CARGO_HOME=str(cargo_home),
+                                      CARGO_ENCODED_RUSTFLAGS='-Copt-level=3'):
+            target, args = self.browser_rustflags()
+        self.assertIn('-Copt-level=3', args)
+        for path in (self.root, cargo_home, target):
+            self.assertTrue(any(arg.startswith(f'--remap-path-prefix={path}=') for arg in args), path)
+        self.check_debug_paths()
+
+    def check_debug_paths(self):
+        commands = (self.root / 'commands').read_text().splitlines()
+        self.assertTrue(commands)
+        for command in commands:
+            self.assertIn('-mcpu=generic', command.split())
+            self.assertIn('-mtail-call', command.split())
+            self.assertIn('-g0', command.split())
+            self.assertIn(f'-ffile-prefix-map={self.runtime}=', command)
+
+    def test_browser_devices_reject_unstripped_private_paths(self):
+        for prefix in ('/tmp/', '/home/'):
+            with self.subTest(prefix=prefix):
+                path = self.root / 'bad.a'
+                path.write_bytes(b'object ' + prefix.encode() + b'private')
+                result = subprocess.run(['python3', '-I', self.ci / 'check_wasm_archive.py', path],
+                                        capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(prefix, result.stderr)
+
+    def test_browser_devices_are_stripped_before_packaging(self):
+        self.tool('cargo', '''
+lib=$CARGO_TARGET_DIR/wasm32-wasip1/release
+mkdir -p "$lib"
+printf 'devices /tmp/private' > "$lib/librelift_gb_devices.a"
+''')
+        self.tool('llvm-strip', '''
+[ "$1" = --strip-debug ]
+printf devices > "$2"
+''')
+        with unittest.mock.patch.dict(os.environ, LLVM_STRIP=str(self.root / 'llvm-strip')):
+            pack = self.release('gb')
+        archive = self.root / 'out/runtime-gb-wasm32.tar.zst'
+        member = 'relift-runtime-gb-wasm32/' + pack['devices']
+        self.assertEqual(subprocess.check_output(['tar', '--zstd', '-xOf', archive, member]), b'devices')
+
+    def test_gb_still_builds_and_ships_devices(self):
+        self.tool('cargo', '''
+lib=$CARGO_TARGET_DIR/wasm32-wasip1/release
+mkdir -p "$lib"
+echo devices > "$lib/librelift_gb_devices.a"
+''')
+        pack = self.release('gb')
+        self.assertEqual(pack['devices'], 'lib/librelift_gb_devices.a')
+        self.assertIn(pack['devices'], {entry['path'] for entry in pack['files']})
+        self.assertEqual(pack['link_libs'], ['wasi-emulated-mman', 'wasi-emulated-getpid',
+                                             'wasi-emulated-signal', 'wasi-emulated-process-clocks'])
+        self.assertIn('-DRL_GB_LIFTED_ONLY', pack['defines'])
+        self.assertNotIn('-DRL_WASM_JSPI', pack['defines'])
+        host = self.runtime / 'host/wasm'
+        expected = [source for name in ('console-sources.txt', 'console-gb-sources.txt')
+                    for source in (host / name).read_text().splitlines()]
+        commands = (self.root / 'commands').read_text().splitlines()
+        actual = [str(Path(c.split(' -c ')[1].split(' -o ')[0]).relative_to(self.runtime)) for c in commands]
+        self.assertEqual(len(set(actual)), len(actual))
+        self.assertEqual(actual, expected)
+
+    def test_gba_matches_cli_without_cargo(self):
+        self.check_console('gba')
+
+    def test_n64_matches_cli_without_cargo(self):
+        self.check_console('n64')
+
+    def check_console(self, guest):
+        cli = (ROOT / f'relift/src/{guest}.rs').read_text()
+        wasm = (ROOT / 'relift/src/wasm_c.rs').read_text()
+        plan = cli.split('const WASI_RUNTIME:', 1)[1].split('};', 1)[0]
+        compile_wasi = cli.split('fn compile_wasi(', 1)[1].split('host: crate::wasm_c::Host::Console,', 1)[1]
+        self.assertIn('runtime: &WASI_RUNTIME,', compile_wasi.split('}', 1)[0])
+        console = wasm.split('Host::Console => {', 1)[1].split('Host::Jspi =>', 1)[0]
+        self.assertIn('inputs.extend(browser_shared(runtime));', console)
+        flags = cli_array(console, 'cc.args([')
+        shared = wasm.split('fn browser_shared(', 1)[1].split('\n}', 1)[0]
+        sources = (self.runtime / 'host/wasm/console-sources.txt').read_text().splitlines()
+        sources += cli_array(shared, 'console_sources(runtime).chain(')
+        sources += cli_array(plan, 'sources: &[')
+        for pattern in cli_array(plan, 'globs: &['):
+            for path in sorted((ROOT / 'runtime').glob(pattern)):
+                relative = path.relative_to(ROOT / 'runtime')
+                sources.append(str(relative))
+                (self.runtime / relative).parent.mkdir(parents=True, exist_ok=True)
+                (self.runtime / relative).touch()
+        for src in sources:
+            self.assertTrue((ROOT / 'runtime' / src).is_file(), src)
+        pack = self.release(guest)
+        self.assertNotIn('devices', pack)
+        self.assertEqual(pack['link_libs'], [f[2:] for f in flags if f.startswith('-l')])
+        self.assertEqual(pack['defines'], [f for f in flags if f.startswith('-D')])
+        self.assertEqual(pack['include_dirs'], cli_array(plan, 'include: &['))
+        self.check_debug_paths()
+        commands = (self.root / 'commands').read_text().splitlines()
+        for command in commands:
+            self.assertEqual([arg for arg in command.split() if arg.startswith('-D')], pack['defines'])
+            self.assertEqual([arg for arg in command.split() if arg.startswith('-I')],
+                             [f'-I{self.runtime / inc}' for inc in pack['include_dirs']])
+        self.assertEqual([str(Path(c.split(' -c ')[1].split(' -o ')[0]).relative_to(self.runtime))
+                          for c in commands], sources)
+
+    def test_nds_matches_cli_without_cargo(self):
+        nds = (ROOT / 'relift/src/nds.rs').read_text()
+        wasm = (ROOT / 'relift/src/wasm_c.rs').read_text()
+        roster = 'host/wasm/nds-sources.txt'
+        self.assertIn(f'include_str!("../../runtime/{roster}")', nds)
+        sources = (ROOT / 'runtime' / roster).read_text().splitlines()
+        for pattern in cli_array(nds, 'globs: &['):
+            for path in sorted((ROOT / 'runtime').glob(pattern)):
+                relative = path.relative_to(ROOT / 'runtime')
+                sources.append(str(relative))
+                (self.runtime / relative).parent.mkdir(parents=True, exist_ok=True)
+                (self.runtime / relative).touch()
+        self.assertIn('guests/nds/mem.c', sources)
+        # The WASI host reaches save.c even if neither source list names its dependency.
+        self.assertIn('core/filesave.c', sources)
+        for src in sources:
+            self.assertTrue((ROOT / 'runtime' / src).is_file(), src)
+        pack = self.release('nds')
+        self.check_debug_paths()
+        self.assertNotIn('devices', pack)
+        self.assertEqual(pack['link_libs'], ['wasi-emulated-getpid'])
+        self.assertIn('host: crate::wasm_c::Host::Jspi', nds)
+        defines = [f for f in cli_array(wasm, 'Host::Jspi => cc.args([') if f.startswith('-D')]
+        self.assertEqual(pack['defines'], defines)
+        self.assertEqual(pack['include_dirs'], cli_array(nds, 'rt_inc: &['))
+        commands = (self.root / 'commands').read_text().splitlines()
+        for command in commands:
+            self.assertEqual([arg for arg in command.split() if arg.startswith('-D')], defines)
+            self.assertEqual([arg for arg in command.split() if arg.startswith('-I')],
+                             [f'-I{self.runtime / inc}' for inc in pack['include_dirs']])
+        self.assertEqual([str(Path(c.split(' -c ')[1].split(' -o ')[0]).relative_to(self.runtime))
+                          for c in commands], sources)
+
+
+if __name__ == '__main__':
+    unittest.main()

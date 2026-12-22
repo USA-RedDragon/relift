@@ -458,7 +458,7 @@ const fn names(op: Op) -> &'static str {
 }
 
 /// Every encoding, in Ryujinx's order, then the three from envytools.
-pub static ENCODINGS: [Encoding; 297] = [
+pub static ENCODINGS: [Encoding; 298] = [
     enc(
         b"1110111110100xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
         Op::Al2p,
@@ -1930,7 +1930,7 @@ pub static ENCODINGS: [Encoding; 297] = [
         Form::SuatomB,
     ),
     enc(
-        b"11101010x0xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        b"1110101000xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
         Op::Suatom,
         Src::None,
         Form::Suatom,
@@ -1948,7 +1948,13 @@ pub static ENCODINGS: [Encoding; 297] = [
         Form::SuatomCasB,
     ),
     enc(
-        b"1110101x1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        b"1110101010xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        Op::SuatomCas,
+        Src::None,
+        Form::SuatomCas,
+    ),
+    enc(
+        b"111010101100xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
         Op::SuatomCas,
         Src::None,
         Form::SuatomCas,
@@ -2110,7 +2116,7 @@ pub static ENCODINGS: [Encoding; 297] = [
         Form::Txa,
     ),
     enc(
-        b"110111100xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        b"1101111000xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
         Op::Txd,
         Src::None,
         Form::Txd,
@@ -2230,13 +2236,13 @@ pub static ENCODINGS: [Encoding; 297] = [
         Form::Ldg,
     ),
     enc(
-        b"11101011010xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        b"111010110100xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
         Op::Sured,
         Src::None,
         Form::Sured,
     ),
     enc(
-        b"11101010011xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        b"111010100110xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
         Op::Suatom,
         Src::None,
         Form::Suatom,

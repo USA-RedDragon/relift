@@ -7,6 +7,11 @@ typedef struct {
 static void *map_arg(EMBED_FRAME *f, uint64_t addr, size_t n, int write)
 {
     rl_ctx *c = ((embed_frame *)f)->ctx;
+#ifdef EMBED_VULKAN
+    embed_image *im = c->thread->image;
+    if (contains(im->heap_lo, im->heap_top, addr, n))
+        return vk_host_ptr(im, addr, n);
+#endif
     return embed_access(c, addr, n, write, 1) ? c->thread->image->mem + addr : NULL;
 }
 
@@ -109,6 +114,9 @@ static uint64_t gate(rl_ctx *c, uint8_t *mem)
 #endif
     uint64_t value = 0;
     embed_host guest = save_host();
+#ifdef EMBED_VULKAN
+    vk_publish(im->vk, mem);
+#endif
     restore_host(&c->thread->caller);
     int rc = im->callbacks[i](im->user, imp->name, &call.frame, &value);
     restore_host(&guest);

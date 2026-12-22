@@ -8,6 +8,7 @@
 #include "tc.h"
 
 #include <relift/settings.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -105,7 +106,7 @@ static uint64_t start_meter(void) {
 static bool meter(uint64_t seq, unsigned submits, unsigned maps) {
   uint64_t added = nvn_vk_submitted() - seq;
   unsigned w = __atomic_load_n(&waits, __ATOMIC_RELAXED);
-  printf("meter submits=%lu waits=%u bitmaps=%u\n", added, w, bitmaps);
+  t_note("meter submits=%" PRIu64 " waits=%u bitmaps=%u\n", added, w, bitmaps);
   return added == submits && w == 0 && bitmaps == maps;
 }
 static void probe(bool mirror, int kind) {
@@ -113,7 +114,8 @@ static void probe(bool mirror, int kind) {
   CHECK(t_scoped_dir_make(&scratch, "relift-xfb-replay-XXXXXX"));
   const char *dir = scratch.path;
   char path[4120];
-  snprintf(path, sizeof path, "%s/table.rlspv", dir);
+  int n = snprintf(path, sizeof path, "%s/table.rlspv", dir);
+  CHECK(n >= 0 && (size_t)n < sizeof path);
   CHECK_EQ(setenv("RELIFT_NVN_SHADERS", dir, 1), 0);
   rl_ctx *c = t_boot(NULL);
   CHECK_EQ(rl_settings_set("nvn.memory", mirror ? "mirror" : "auto"),
@@ -121,15 +123,12 @@ static void probe(bool mirror, int kind) {
   uint64_t heap = t_heap(c, 0x400000), hp = hos.vm.host_page;
   uint64_t at = (heap + 0x40000 + hp - 1) / hp * hp, pool = heap + 0x200,
            code = heap + 0x2000;
+  if (!T_NEED_NVN_READY() || !T_NEED_FEATURE("byte-count draw and pipeline statistics",
+                                            g.xfb_draw_stride_limit >= 24 && g.query_ok))
+    return;
   CHECK(nvn_pool_make(pool, at, 4 * hp, 0));
   uint64_t gpu = nvn_pool_gpu(pool), ctrl = gpu + 0x400;
-  bool available = g.xfb_draw_stride_limit >= 24 && g.query_ok && gpu != at;
-  CHECK(available || !getenv("RELIFT_VK_REQUIRE"));
-  if (!available) {
-    printf("  skipped: no Vulkan byte-count draw, pipeline stats or pool "
-           "backing\n");
-    return;
-  }
+  CHECK(gpu != at);
   CHECK_EQ(nvn_mirror_guest(at, 4 * hp), mirror);
   static const uint8_t end[16] = {0x47, 0x79, 0,    0,    0xf0, 0xff,
                                   0xff, 0xff, 0xff, 0xff, 0x83, 0x03};
@@ -201,7 +200,7 @@ static void probe(bool mirror, int kind) {
   CHECK(nvn_vk_flush(&r));
   CHECK(nvn_vk_reading_guest(guest, 64));
   meter(seq, 0, 0);
-  printf("final=%u gap=%u ts=%lu count=%u\n", rl_ld32(t_mem(), guest),
+  t_note("final=%u gap=%u ts=%" PRIu64 " count=%u\n", rl_ld32(t_mem(), guest),
          rl_ld32(t_mem(), guest + 32), rl_ld64(t_mem(), guest + 8),
          rl_ld32(t_mem(), at + 0x804));
   CHECK_EQ(rl_ld32(t_mem(), guest), 73);

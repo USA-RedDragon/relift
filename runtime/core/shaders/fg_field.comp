@@ -12,7 +12,11 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(binding = 0) uniform texture2D motion_img;
 layout(binding = 1) uniform texture2D depth_img;
+#ifdef RL_METALFX_INPUTS
+layout(binding = 2, rg16f) uniform writeonly image2D motion_out;
+#else
 layout(binding = 2, rgba16f) uniform writeonly image2D field;
+#endif
 layout(binding = 4, r32f) uniform writeonly image2D depth_out;
 
 /**
@@ -61,5 +65,9 @@ void main()
         nearness = (pc.flags & INVERTED) != 0 ? d : 1.0 - d;
     }
     imageStore(depth_out, g, vec4(raw));
+#ifdef RL_METALFX_INPUTS
+    imageStore(motion_out, g, vec4(mv, 0.0, 0.0));
+#else
     imageStore(field, g, vec4(mv / vec2(pc.size), nearness, 1.0));
+#endif
 }

@@ -114,3 +114,25 @@ fn reports_what_stops_it() {
         Err(ParseError::Unknown { at: 8, .. }) | Ok(_)
     ));
 }
+#[test]
+fn a_never_taken_branch_cannot_reach_an_invalid_target() {
+    let b = program(0, &[[branch(BRA | 1 << 19, 8, 0x7000), EXIT, NOP]]);
+    assert_eq!(Program::parse(&b).unwrap().code.len(), 32);
+}
+#[test]
+fn a_long_bounded_walk_is_not_rejected_for_its_size() {
+    let mut b = program(0, &[]);
+    let mut bundle = [0u8; 32];
+    for slot in bundle[8..].as_chunks_mut::<8>().0 {
+        *slot = NOP.to_le_bytes();
+    }
+    for _ in 0..=(1 << 20) / 3 {
+        b.extend(bundle);
+    }
+    let end = b.len();
+    b[end - 8..].copy_from_slice(&EXIT.to_le_bytes());
+    assert_eq!(
+        Program::parse(&b).unwrap().code.len(),
+        end - CODE_HEADER_LEN
+    );
+}

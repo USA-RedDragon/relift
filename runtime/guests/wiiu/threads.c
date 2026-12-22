@@ -100,6 +100,7 @@ static int g_cv_ready;
 static wthr g_thr[MAX_THREADS];
 static wthr *g_core[CORES];
 static uint64_t g_seq;
+static uint64_t g_ax_wake_generation;
 static uint16_t g_next_id = 1;
 static uint8_t *g_mem;
 static uint32_t g_sysinfo;
@@ -374,7 +375,7 @@ static uint64_t os_resume_thread(rl_ctx *c, uint8_t *mem)
                 t->st = ST_READY;
                 t->seq = ++g_seq;
                 if (rl_thread_spawn(t->rt, thread_body) != 0)
-                    rl_finish_exit(RL_EXIT_SOFTWARE);
+                    rl_stop("wiiu", "cannot spawn host thread on resume");
                 rl_thread_detach(t->rt);
             }
             pthread_cond_broadcast(&g_cv);
@@ -466,7 +467,8 @@ static uint64_t os_exit_thread(rl_ctx *c, uint8_t *mem)
 
 static uint64_t os_yield_thread(rl_ctx *c, uint8_t *mem)
 {
-    (void)mem;
+    if (rl_wiiu_ax_pump(c, mem) != RL_OK)
+        return RL_PENDING;
     pthread_mutex_lock(&g_lock);
     resched(cur(), 1);
     pthread_mutex_unlock(&g_lock);
@@ -475,13 +477,26 @@ static uint64_t os_yield_thread(rl_ctx *c, uint8_t *mem)
 
 static uint64_t os_sleep_ticks(rl_ctx *c, uint8_t *mem)
 {
-    (void)mem;
-    uint64_t ticks = (uint64_t)arg(c, 0) << 32 | arg(c, 1);
-    uint64_t until = now_ns() + ticks * 1000000000ull / RL_WIIU_TICK_HZ;
+    int64_t ticks = (int64_t)((uint64_t)arg(c, 0) << 32 | arg(c, 1));
+    if (ticks <= 0)
+        return c->lr;
+    unsigned __int128 deadline = now_ns() + (unsigned __int128)ticks * 1000000000u / RL_WIIU_TICK_HZ;
+    uint64_t until = deadline > UINT64_MAX ? UINT64_MAX : (uint64_t)deadline;
     wthr *t = cur();
+    for (;;) {
+        if (rl_wiiu_ax_pump(c, mem) != RL_OK)
+            return RL_PENDING;
+        uint64_t now = now_ns();
+        if (now >= until)
+            break;
+        uint64_t audio = rl_wiiu_ax_wait_ns();
+        if (!audio)
+            continue;
+        pthread_mutex_lock(&g_lock);
+        block(t, audio < until - now ? now + audio : until);
+        pthread_mutex_unlock(&g_lock);
+    }
     pthread_mutex_lock(&g_lock);
-    while (now_ns() < until)
-        block(t, until);
     resched(t, 0);
     pthread_mutex_unlock(&g_lock);
     return c->lr;
@@ -756,6 +771,42 @@ static uint64_t os_cas(rl_ctx *c, uint8_t *mem)
 
 /* ---- message queues ---- */
 
+void rl_wiiu_ax_deadline_changed(void)
+{
+    pthread_mutex_lock(&g_lock);
+    ++g_ax_wake_generation;
+    if (g_cv_ready)
+        pthread_cond_broadcast(&g_cv);
+    pthread_mutex_unlock(&g_lock);
+}
+
+static bool queue_waiting(uint32_t q, bool sending)
+{
+    uint32_t used = ld(q + Q_USED);
+    return sending ? used >= ld(q + Q_SIZE) : used == 0;
+}
+
+
+static int wait_for_message(rl_ctx *c, uint8_t *mem, wthr *t, uint32_t q, bool sending)
+{
+    pthread_mutex_unlock(&g_lock);
+    int result = rl_wiiu_ax_pump(c, mem);
+    pthread_mutex_lock(&g_lock);
+    if (result != RL_OK || !queue_waiting(q, sending))
+        return result;
+
+    uint64_t observed = g_ax_wake_generation;
+    pthread_mutex_unlock(&g_lock);
+    uint64_t now = now_ns(), delay = rl_wiiu_ax_wait_ns();
+    pthread_mutex_lock(&g_lock);
+
+    if (delay && observed == g_ax_wake_generation && queue_waiting(q, sending)) {
+        uint64_t until = delay == UINT64_MAX ? 0 : delay > UINT64_MAX - now ? UINT64_MAX : now + delay;
+        block(t, until);
+    }
+    return RL_OK;
+}
+
 static uint64_t os_init_queue(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
@@ -781,17 +832,19 @@ static uint64_t os_init_queue_ex(rl_ctx *c, uint8_t *mem)
 
 static uint64_t os_send_message(rl_ctx *c, uint8_t *mem)
 {
-    (void)mem;
     uint32_t q = arg(c, 0), m = arg(c, 1), flags = arg(c, 2);
     wthr *t = cur();
     uint32_t ok = 1;
     pthread_mutex_lock(&g_lock);
-    while (ld(q + Q_USED) >= ld(q + Q_SIZE)) {
+    while (queue_waiting(q, true)) {
         if (!(flags & OS_MESSAGE_BLOCKING)) {
             ok = 0;
             break;
         }
-        block(t, 0);
+        if (wait_for_message(c, mem, t, q, true) != RL_OK) {
+            pthread_mutex_unlock(&g_lock);
+            return RL_PENDING;
+        }
     }
     if (ok) {
         uint32_t size = ld(q + Q_SIZE), first = ld(q + Q_FIRST), used = ld(q + Q_USED);
@@ -808,18 +861,21 @@ static uint64_t os_send_message(rl_ctx *c, uint8_t *mem)
     return c->lr;
 }
 
-static uint64_t message_take(rl_ctx *c, int remove)
+static uint64_t message_take(rl_ctx *c, uint8_t *mem, int remove)
 {
     uint32_t q = arg(c, 0), m = arg(c, 1), flags = arg(c, 2);
     wthr *t = cur();
     uint32_t ok = 1;
     pthread_mutex_lock(&g_lock);
-    while (!ld(q + Q_USED)) {
+    while (queue_waiting(q, false)) {
         if (!(flags & OS_MESSAGE_BLOCKING)) {
             ok = 0;
             break;
         }
-        block(t, 0);
+        if (wait_for_message(c, mem, t, q, false) != RL_OK) {
+            pthread_mutex_unlock(&g_lock);
+            return RL_PENDING;
+        }
     }
     if (ok) {
         uint32_t size = ld(q + Q_SIZE), first = ld(q + Q_FIRST);
@@ -838,16 +894,14 @@ static uint64_t message_take(rl_ctx *c, int remove)
 
 static uint64_t os_receive_message(rl_ctx *c, uint8_t *mem)
 {
-    (void)mem;
-    return message_take(c, 1);
+    return message_take(c, mem, 1);
 }
 
 static uint64_t os_peek_message(rl_ctx *c, uint8_t *mem)
 {
-    (void)mem;
     /* OSPeekMessage(queue, message): never blocks. */
     c->r[5] = 0;
-    return message_take(c, 0);
+    return message_take(c, mem, 0);
 }
 
 /* ---- time ---- */

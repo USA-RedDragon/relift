@@ -27,15 +27,11 @@ int main(int argc, char **argv)
     fclose(f);
     if (rl_core_init(&guest, rl_r5900_cpu()) != 0)
         return 3;
-    rl_units_reset();
-    const rl_unit *list[] = {&rl_unit_ps2};
-    if (rl_units_register(list, 1) != 0)
-        return 4;
     rl_ee *m = rl_ee_create();
     uint32_t entry = 0;
     if (!m || !rl_ee_load_elf(m, bytes, len, &entry))
         return 5;
-    int r = rl_ee_run(m, entry);
+    int r = rl_ee_run_unit(m, entry, &rl_unit_ps2);
     fflush(stdout);
     fprintf(stderr, "ps2run: the program returned (%d) without Exit\n", r);
     return 6;

@@ -1,4 +1,5 @@
-//! Global stores whose address is a c[0] base plus an offset affine in the
+//! Synthetic compute programs: clock reads, workgroup reductions and
+//! global stores whose address is a c[0] base plus an offset affine in the
 //! workgroup and thread ids record that shape (`Interface::store_affine`),
 //! so a runtime knows the bytes a dispatch writes from its workgroup counts.
 //! The programs carry the carry pair as Maxwell's `IADD.CC` and `IADD.X` in a
@@ -31,7 +32,10 @@ fn word(k: usize, x: &I) -> u64 {
         .iter()
         .find(|e| (e.op, e.src) == (x.op, x.src))
         .expect("an encoding");
-    let mut fields = vec![("Pred", 7)];
+    let mut fields = Vec::new();
+    if e.form.field("Pred").is_some() {
+        fields.push(("Pred", 7));
+    }
     fields.extend(x.fields.iter().copied());
     if let Some(t) = x.to {
         let off = offset(t) as i64 - (offset(k) as i64 + 8);
@@ -225,6 +229,217 @@ fn sparse_element_store(first: Vec<I>) -> Program {
 
 fn ids() -> Vec<I> {
     vec![s2r(38, CTAID_X), s2r(1, TID_X)]
+}
+
+fn op_count(words: &[u32], op: u32) -> usize {
+    let mut n = 0;
+    let mut k = 5;
+    while k < words.len() {
+        n += usize::from(words[k] & 0xffff == op);
+        let len = (words[k] >> 16) as usize;
+        assert_ne!(len, 0);
+        k += len;
+    }
+    n
+}
+
+#[test]
+fn bar_red_then_b2r_result() {
+    let red = |kind| {
+        i(
+            Op::Bar,
+            Src::None,
+            &[
+                ("BarOp", 2),
+                ("BarRedOp", kind),
+                ("AFixBar", 1),
+                ("BFixBar", 1),
+                ("SrcA", 6),
+                ("SrcPred", 3),
+                ("SrcPredInv", 1),
+            ],
+        )
+    };
+    let result = |d, p| {
+        i(
+            Op::B2r,
+            Src::None,
+            &[("Mode", 1), ("SrcA", 255), ("Dest", d), ("DestPred", p)],
+        )
+    };
+    for (kind, name, dest, pred, expected) in [
+        (0, "POPC", 5, 7, "B2R.RESULT R5"),
+        (1, "AND", 255, 2, "B2R.RESULT RZ, P2"),
+        (2, "OR", 255, 4, "B2R.RESULT RZ, P4"),
+    ] {
+        let p = compute(vec![red(kind), result(dest, pred)]);
+        let l = relift_gpu_sm53::lower::program(&p).expect("BAR.RED with result read");
+        let mut text = l.code.iter().flatten().map(ToString::to_string);
+        assert_eq!(text.next().unwrap(), format!("BAR.RED.{name} 0x6, !P3"));
+        assert_eq!(text.next().unwrap(), expected);
+        let s = relift_gpu_nv::translate::translate(&l).unwrap();
+        assert_eq!(op_count(&s.spirv, 224), 3);
+        assert_eq!(op_count(&s.spirv, 234), 1);
+    }
+    for (mut op, field) in [
+        (red(0), ("Imm12", 32)),
+        (red(0), ("BarRedOp", 3)),
+        (red(0), ("AFixBar", 0)),
+        (red(0), ("BFixBar", 0)),
+        (red(0), ("SrcA", 16)),
+        (result(4, 7), ("Mode", 3)),
+        (result(4, 7), ("SrcA", 5)),
+        (i(Op::B2r, Src::None, &[("Mode", 2)]), ("SrcA", 4)),
+    ] {
+        op.fields.push(field);
+        assert!(relift_gpu_sm53::lower::program(&compute(vec![op])).is_err());
+    }
+}
+
+#[test]
+fn named_barrier_state_roundtrip() {
+    let write = |mode, id, src| {
+        i(
+            Op::R2b,
+            Src::None,
+            &[("Mode", mode), ("Name", id), ("SrcB", src)],
+        )
+    };
+    let read = |mode, id, dst| {
+        i(
+            Op::B2r,
+            Src::None,
+            &[("Mode", mode), ("SrcA", id), ("Dest", dst), ("DestPred", 7)],
+        )
+    };
+    let mut skip = write(0, 5, 3);
+    skip.fields.push(("PredInv", 1));
+    let mut seq = vec![
+        s2r(1, TID_X),
+        shl(2, 1, 4),
+        iadd32i(3, 1, 31),
+        write(0, 5, 1),
+        write(0, 15, 3),
+        skip,
+        write(2, 5, 3),
+        write(1, 15, 1),
+        read(0, 5, 4),
+        read(0, 15, 5),
+        read(2, 255, 6),
+        read(1, 255, 7),
+    ];
+    seq.extend(base_pair(32, 2, 0x18));
+    seq.push(stg(4, 32, 6, 0));
+    let l = relift_gpu_sm53::lower::program(&compute(seq)).unwrap();
+    let s = relift_gpu_nv::translate::translate(&l).unwrap();
+    assert!(
+        s.interface
+            .host
+            .inexact
+            .iter()
+            .any(|x| x.contains("named barrier"))
+    );
+    assert_eq!(op_count(&s.spirv, 224), 0);
+    assert!(relift_gpu_sm53::lower::program(&compute(vec![write(3, 5, 1)])).is_err());
+}
+
+#[test]
+fn active_mask_save_restore_feeds_vote() {
+    let mut seq = vec![
+        s2r(1, TID_X),
+        shl(2, 1, 2),
+        i(Op::Sam, Src::None, &[]),
+        i(Op::Ram, Src::None, &[]),
+        i(
+            Op::Vote,
+            Src::None,
+            &[("Dest", 4), ("SrcPred", 7), ("VpDest", 7)],
+        ),
+    ];
+    seq.extend(base_pair(32, 2, 0x18));
+    seq.push(stg(4, 32, 4, 0));
+    let l = relift_gpu_sm53::lower::program(&compute(seq)).unwrap();
+    let s = relift_gpu_nv::translate::translate(&l).unwrap();
+    assert!(
+        s.interface
+            .host
+            .inexact
+            .iter()
+            .any(|x| x.contains("active mask"))
+    );
+}
+
+#[test]
+fn cs2r_clock_reads_one_word_per_instruction_and_checks_host_features() {
+    use relift_gpu_nv::translate::{ClockPath, DeviceCaps, HostProfile, Options, translate_with};
+
+    let clock = |d, sr| i(Op::Cs2r, Src::None, &[("Dest", d), ("SReg", sr)]);
+    for sr in [0x52, 0x53] {
+        let p = compute(vec![clock(3, sr)]);
+        assert!(relift_gpu_sm53::lower::program(&p).is_err());
+    }
+    let mut again = clock(3, 0x51);
+    again.fields.extend([("Pred", 0), ("PredInv", 1)]);
+    let p = compute(vec![clock(3, 0x51), clock(2, 0x50), again]);
+    let l = relift_gpu_sm53::lower::program(&p).expect("single-word clock reads");
+    let text: Vec<_> = l
+        .code
+        .iter()
+        .flatten()
+        .take(3)
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(
+        text,
+        [
+            "S2R R3, SR_CLOCKHI",
+            "S2R R2, SR_CLOCKLO",
+            "@!P0 S2R R3, SR_CLOCKHI"
+        ]
+    );
+    for (ext, device, subgroup, path, reads) in [
+        (true, 1, 1, ClockPath::Device, 3),
+        (true, 0, 1, ClockPath::Subgroup, 3),
+        (true, 0, 0, ClockPath::Counter, 0),
+        (false, 1, 1, ClockPath::Counter, 0),
+    ] {
+        let mut caps = DeviceCaps::default();
+        if ext {
+            caps.extensions.insert("VK_KHR_shader_clock".into());
+        }
+        caps.values.insert("shaderDeviceClock".into(), device);
+        caps.values.insert("shaderSubgroupClock".into(), subgroup);
+        let host = HostProfile::from_device("clock test", &caps);
+        let s = translate_with(
+            &l,
+            &Options {
+                host,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(s.interface.host.clock, path);
+        assert_eq!(op_count(&s.spirv, 5056), reads);
+    }
+}
+
+#[test]
+fn cs2r_thread_and_workgroup_ids_feed_the_same_store_addresses() {
+    let shader = |op| {
+        let mut reads = ids();
+        for read in &mut reads {
+            read.op = op;
+        }
+        let p = sparse_element_store(reads);
+        let l = relift_gpu_sm53::lower::program(&p).expect("lower ID reads");
+        relift_gpu_nv::translate::translate(&l).expect("translate ID reads")
+    };
+    let cs = shader(Op::Cs2r);
+    assert_eq!(cs.spirv, shader(Op::S2r).spirv);
+    assert_eq!(
+        affine(&cs.interface),
+        vec![(0x18, [256, 0, 0, 32, 0, 0], (0, 0x1c, 0, 0x1f))]
+    );
 }
 
 #[test]

@@ -96,6 +96,30 @@ TEST(gpumem_splits_time_by_where_the_memory_lives)
     CHECK(has(&l, "pool D (device-local, 1.0 MiB): 4.0 KiB bound, store"));
 }
 
+TEST(gpumem_reports_counted_zero_duration_commands_once)
+{
+    start();
+    uint64_t key = 1;
+    const char *name = "device buffer";
+    rl_gpumem_where where = RL_GPUMEM_DEVICE;
+    uint32_t use = RL_GPUMEM_LOAD;
+    interval("zero interval", 0, 1, &key, &name, &where, &use);
+    interval("zero interval", 0, 1, &key, &name, &where, &use);
+    interval("timed interval", 3e6, 1, &key, &name, &where, &use);
+    lines l = { 0 };
+    rl_gpumem_report(2, take, &l);
+    CHECK(has(&l, "0.00 ms    1.0 per present  zero interval:"));
+    CHECK(has(&l, "1.50 ms    0.5 per present  timed interval:"));
+    unsigned seen = 0;
+    for (int i = 0; i < l.n; i++)
+        seen += strstr(l.text[i], "zero interval:") != NULL;
+    CHECK_EQ(seen, 1);
+    l.n = 0;
+    interval("zero interval", 0, 1, &key, &name, &where, &use);
+    rl_gpumem_report(2, take, &l);
+    CHECK(has(&l, "0.00 ms    0.5 per present  zero interval:"));
+}
+
 TEST(gpumem_disabled_timestamps_drop_state_and_stop_collection)
 {
     start();

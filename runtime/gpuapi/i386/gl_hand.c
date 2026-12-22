@@ -13,6 +13,7 @@
  * the copy's address. Debug output calls back into guest code.
  */
 #include "tg.h"
+#include "../gl/debug_state.h"
 
 #include <pthread.h>
 #include <stdbool.h>
@@ -36,8 +37,31 @@ enum {
     TG_GL_MAP_COHERENT_BIT = 0x80,
 };
 
+void tg_gl_context_create(tg_gl_api api, void *display, void *context, void *share)
+{
+    if (!gl_register_context(api, display, context, share))
+        tg_fail("GL context creation", "could not register the share group");
+}
+
+void tg_gl_context_bind(tg_gl_api api, void *display, void *context)
+{
+    if (!gl_bind_context(api, display, context))
+        tg_fail("GL context binding", "could not retain the current context");
+}
+
+void tg_gl_context_destroy(tg_gl_api api, void *display, void *context)
+{
+    gl_destroy_context(api, display, context);
+}
+
+void tg_gl_context_terminate(tg_gl_api api, void *display)
+{
+    gl_terminate_contexts(api, display);
+}
+
 /** @brief One mapped buffer: the guest's copy of a host mapping. */
 typedef struct tg_gl_map {
+    const gl_share_group *group;
     /** @brief The buffer object name, 0 for a free entry. */
     uint32_t name;
     /** @brief The access, as glMapBufferRange's bits. */
@@ -50,7 +74,8 @@ typedef struct tg_gl_map {
     uint32_t size;
 } tg_gl_map;
 
-static tg_gl_map tg_gl_maps[64];
+static tg_gl_map *tg_gl_maps;
+static size_t tg_gl_map_count;
 static pthread_mutex_t tg_gl_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /** @brief The host GL function name. */
@@ -113,13 +138,38 @@ uint32_t tg_gl_unptr(tg_call *k, const void *h, const char *fn)
     tg_fail(fn, "GL gave a pointer outside guest memory");
 }
 
-/** @brief The entry of buffer name (a free one for 0); NULL when there is none. Called with the lock held. */
-static tg_gl_map *tg_gl_find(uint32_t name)
+static tg_gl_map *tg_gl_find(const gl_share_group *group, uint32_t name)
 {
-    for (size_t i = 0; i < sizeof tg_gl_maps / sizeof tg_gl_maps[0]; i++)
-        if (tg_gl_maps[i].name == name)
+    for (size_t i = 0; i < tg_gl_map_count; i++)
+        if (tg_gl_maps[i].group == group && tg_gl_maps[i].name == name)
             return &tg_gl_maps[i];
     return NULL;
+}
+
+static const gl_share_group *tg_gl_group(void)
+{
+    const gl_context *ctx = gl_active_context();
+    return ctx ? ctx->group : NULL;
+}
+
+static void gl_retire_group(const gl_share_group *group)
+{
+    pthread_mutex_lock(&tg_gl_lock);
+    for (size_t i = 0; i < tg_gl_map_count; i++) {
+        tg_gl_map *m = &tg_gl_maps[i];
+        if (m->group == group) {
+            tg_guest_free(m->guest, m->size ? (size_t)m->size : 1);
+            *m = (tg_gl_map){0};
+        }
+    }
+    pthread_mutex_unlock(&tg_gl_lock);
+}
+
+static void *tg_gl_live_map(uint32_t object, const char *getter)
+{
+    void *p = NULL;
+    ((void (*)(unsigned, unsigned, void **))tg_gl_fn(getter))(object, TG_GL_BUFFER_MAP_POINTER, &p);
+    return p;
 }
 
 /** @brief glMapBuffer's access as glMapBufferRange's bits. */
@@ -144,28 +194,46 @@ static uint32_t tg_gl_map_in(tg_call *k, uint32_t name, void *p, uint64_t size, 
         tg_fail(fn, "a mapped target with no bound buffer");
     if (size > UINT32_MAX)
         tg_fail(fn, "a mapping larger than the guest's address space");
+    const gl_share_group *group = tg_gl_group();
+    if (!group)
+        tg_fail(fn, "no current GL share group");
     pthread_mutex_lock(&tg_gl_lock);
-    tg_gl_map *m = tg_gl_find(0);
-    if (!m)
-        tg_fail(fn, "too many mapped buffers");
+    tg_gl_map *m = tg_gl_find(group, name);
+    if (m)
+        tg_guest_free(m->guest, m->size ? (size_t)m->size : 1);
+    else
+        m = tg_gl_find(NULL, 0);
+    if (!m) {
+        size_t old = tg_gl_map_count, grow = old ? old : 8;
+        if (grow > SIZE_MAX / sizeof *m - old)
+            tg_fail(fn, "out of host memory for GL mappings");
+        tg_gl_maps = realloc(tg_gl_maps, (old + grow) * sizeof *m);
+        if (!tg_gl_maps)
+            tg_fail(fn, "out of host memory for GL mappings");
+        tg_gl_map_count = old + grow;
+        m = &tg_gl_maps[old];
+        memset(m, 0, grow * sizeof *m);
+    }
     uint32_t g = tg_guest_alloc(size ? (size_t)size : 1);
     if (!g)
         tg_fail(fn, "out of guest memory");
     if ((bits & TG_GL_MAP_READ_BIT) && size)
         memcpy(k->mem + g, p, (size_t)size);
-    *m = (tg_gl_map){name, bits, p, g, (uint32_t)size};
+    *m = (tg_gl_map){group, name, bits, p, g, (uint32_t)size};
     pthread_mutex_unlock(&tg_gl_lock);
     return g;
 }
 
 /** @brief Ends the guest copy of buffer name before the host unmaps it: written back unless the access only reads. */
-static void tg_gl_map_out(tg_call *k, uint32_t name)
+static void tg_gl_map_out(tg_call *k, uint32_t name, const void *live)
 {
     pthread_mutex_lock(&tg_gl_lock);
-    tg_gl_map *m = name ? tg_gl_find(name) : NULL;
+    tg_gl_map *m = name ? tg_gl_find(tg_gl_group(), name) : NULL;
+    if (m && m->host != live)
+        m = NULL;
     tg_gl_map done = m ? *m : (tg_gl_map){0};
     if (m)
-        m->name = 0;
+        *m = (tg_gl_map){0};
     pthread_mutex_unlock(&tg_gl_lock);
     if (!done.name)
         return;
@@ -175,20 +243,25 @@ static void tg_gl_map_out(tg_call *k, uint32_t name)
 }
 
 /** @brief Copies [offset, offset+length) of buffer name's guest copy to the host mapping (an explicit flush). */
-static void tg_gl_map_flush(tg_call *k, uint32_t name, uint64_t offset, uint64_t length)
+static void tg_gl_map_flush(tg_call *k, uint32_t name, const void *live, uint64_t offset, uint64_t length)
 {
     pthread_mutex_lock(&tg_gl_lock);
-    tg_gl_map *m = name ? tg_gl_find(name) : NULL;
-    if (m && offset <= m->size && length <= m->size - offset)
+    tg_gl_map *m = name ? tg_gl_find(tg_gl_group(), name) : NULL;
+    if (m && m->host != live)
+        m = NULL;
+    const uint32_t required = TG_GL_MAP_WRITE_BIT | TG_GL_MAP_FLUSH_EXPLICIT_BIT;
+    if (m && (m->access & required) == required && offset <= m->size && length <= m->size - offset)
         memcpy(m->host + offset, k->mem + m->guest + offset, (size_t)length);
     pthread_mutex_unlock(&tg_gl_lock);
 }
 
 /** @brief The guest copy of buffer name, 0 when it is not mapped through the thunks. */
-static uint32_t tg_gl_map_ptr(uint32_t name)
+static uint32_t tg_gl_map_ptr(uint32_t name, const void *live)
 {
     pthread_mutex_lock(&tg_gl_lock);
-    tg_gl_map *m = name ? tg_gl_find(name) : NULL;
+    tg_gl_map *m = name ? tg_gl_find(tg_gl_group(), name) : NULL;
+    if (m && m->host != live)
+        m = NULL;
     uint32_t g = m ? m->guest : 0;
     pthread_mutex_unlock(&tg_gl_lock);
     return g;
@@ -269,7 +342,8 @@ static uint64_t tg_gl_unmap_target(rl_ctx *c, uint8_t *mem, const char *fn)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     uint32_t target = tg_arg32(k, 0);
-    tg_gl_map_out(k, tg_gl_bound(target, fn));
+    const char *getter = strstr(fn, "ARB") ? "glGetBufferPointervARB" : "glGetBufferPointerv";
+    tg_gl_map_out(k, tg_gl_bound(target, fn), tg_gl_live_map(target, getter));
     unsigned char r = ((unsigned char (*)(unsigned))tg_gl_fn(fn))(target);
     tg_i386_set_eax(c, r);
     return tg_end(k, 0);
@@ -284,7 +358,8 @@ static uint64_t tg_gl_unmap_named(rl_ctx *c, uint8_t *mem, const char *fn)
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     uint32_t name = tg_arg32(k, 0);
-    tg_gl_map_out(k, name);
+    const char *getter = strstr(fn, "EXT") ? "glGetNamedBufferPointervEXT" : "glGetNamedBufferPointerv";
+    tg_gl_map_out(k, name, tg_gl_live_map(name, getter));
     unsigned char r = ((unsigned char (*)(unsigned))tg_gl_fn(fn))(name);
     tg_i386_set_eax(c, r);
     return tg_end(k, 0);
@@ -299,7 +374,7 @@ uint64_t tgh_glFlushMappedBufferRange(rl_ctx *c, uint8_t *mem)
     tg_begin(k, c, mem);
     uint32_t target = tg_arg32(k, 0);
     intptr_t offset = tg_gl_word(k, 4), length = tg_gl_word(k, 8);
-    tg_gl_map_flush(k, tg_gl_bound(target, "glFlushMappedBufferRange"), (uint64_t)offset, (uint64_t)length);
+    tg_gl_map_flush(k, tg_gl_bound(target, "glFlushMappedBufferRange"), tg_gl_live_map(target, "glGetBufferPointerv"), (uint64_t)offset, (uint64_t)length);
     ((void (*)(unsigned, intptr_t, intptr_t))tg_gl_fn("glFlushMappedBufferRange"))(target, offset, length);
     return tg_end(k, 0);
 }
@@ -311,7 +386,8 @@ static uint64_t tg_gl_flush_named(rl_ctx *c, uint8_t *mem, const char *fn)
     tg_begin(k, c, mem);
     uint32_t name = tg_arg32(k, 0);
     intptr_t offset = tg_gl_word(k, 4), length = tg_gl_word(k, 8);
-    tg_gl_map_flush(k, name, (uint64_t)offset, (uint64_t)length);
+    const char *getter = strstr(fn, "EXT") ? "glGetNamedBufferPointervEXT" : "glGetNamedBufferPointerv";
+    tg_gl_map_flush(k, name, tg_gl_live_map(name, getter), (uint64_t)offset, (uint64_t)length);
     ((void (*)(unsigned, intptr_t, intptr_t))tg_gl_fn(fn))(name, offset, length);
     return tg_end(k, 0);
 }
@@ -329,7 +405,7 @@ static uint64_t tg_gl_pointer(rl_ctx *c, uint8_t *mem, const char *fn, bool name
     ((void (*)(unsigned, unsigned, void **))tg_gl_fn(fn))(what, pname, &hp);
     uint32_t g = 0;
     if (pname == TG_GL_BUFFER_MAP_POINTER && hp) {
-        g = tg_gl_map_ptr(named ? what : tg_gl_bound(what, fn));
+        g = tg_gl_map_ptr(named ? what : tg_gl_bound(what, fn), hp);
         if (!g)
             tg_fail(fn, "a buffer mapped outside the thunks");
     }
@@ -376,98 +452,57 @@ uint64_t tgh_glCreateSyncFromCLeventARB(rl_ctx *c, uint8_t *mem)
     tg_fail("glCreateSyncFromCLeventARB", "an OpenCL context and event (relift forwards no OpenCL)");
 }
 
-/*
- * Debug output, as on the 64-bit guests: on the guest's thread the guest callback runs at once; a message from a
- * thread of the driver's own is queued and given to the guest callback by the guest's next GL call as it ends.
- */
-
-/** @brief The guest's debug callback and user value. */
-static uint32_t tg_gl_dbg_fn, tg_gl_dbg_user;
-
-/** @brief A queued message. */
-typedef struct tg_gl_dbg_msg {
-    struct tg_gl_dbg_msg *next;
-    uint32_t source, type, id, severity;
-    int32_t length;
-    char text[];
-} tg_gl_dbg_msg;
-
-static tg_gl_dbg_msg *tg_gl_dbg_head, **tg_gl_dbg_tail = &tg_gl_dbg_head;
-static uint32_t tg_gl_dbg_queued;
-
-/** @brief Gives one message to the guest callback (cdecl, seven words) on the guest thread of call k. */
-static void tg_gl_dbg_give(tg_call *k, uint32_t source, uint32_t type, uint32_t id, uint32_t severity, int32_t length,
-                           const char *text)
+static void tg_gl_dbg_give(tg_call *k, gl_dbg_target target, uint32_t source, uint32_t type, uint32_t id,
+                            uint32_t severity, int32_t length, const char *text)
 {
-    uint32_t fn = __atomic_load_n(&tg_gl_dbg_fn, __ATOMIC_ACQUIRE);
-    if (!fn)
-        return;
     size_t n = length >= 0 ? (size_t)length : strlen(text);
     uint32_t g = tg_guest_alloc(n + 1);
     if (!g)
         return;
     memcpy(k->mem + g, text, n);
     k->mem[g + n] = 0;
-    const uint32_t slots[7] = {source, type, id, severity, (uint32_t)length, g,
-                               __atomic_load_n(&tg_gl_dbg_user, __ATOMIC_ACQUIRE)};
-    tg_i386_call_guest(k->c, k->mem, fn, slots, 7, NULL);
+    const uint32_t slots[7] = {source, type, id, severity, (uint32_t)length, g, (uint32_t)target.user};
+    tg_i386_call_guest(k->c, k->mem, (uint32_t)target.fn, slots, 7, NULL);
     tg_guest_free(g, n + 1);
 }
 
 static void tg_gl_dbg_drain(tg_call *k)
 {
-    if (!__atomic_load_n(&tg_gl_dbg_queued, __ATOMIC_ACQUIRE))
-        return;
-    pthread_mutex_lock(&tg_gl_lock);
-    tg_gl_dbg_msg *m = tg_gl_dbg_head;
-    tg_gl_dbg_head = NULL;
-    tg_gl_dbg_tail = &tg_gl_dbg_head;
-    __atomic_store_n(&tg_gl_dbg_queued, 0, __ATOMIC_RELEASE);
-    pthread_mutex_unlock(&tg_gl_lock);
-    while (m) {
-        tg_gl_dbg_msg *next = m->next;
-        tg_gl_dbg_give(k, m->source, m->type, m->id, m->severity, m->length, m->text);
+    const gl_context *ctx = gl_active_context();
+    uintptr_t cookie = 0;
+    gl_dbg_target target;
+    gl_dbg_msg *m = gl_dbg_detach(ctx, &cookie, &target);
+    while (m && ctx == gl_active_context() && gl_dbg_live(ctx, cookie)) {
+        gl_dbg_msg *next = m->next;
+        tg_gl_dbg_give(k, target, m->source, m->type, m->id, m->severity, m->length, m->text);
         free(m);
         m = next;
     }
+    gl_dbg_free_messages(m);
 }
 
-/** @brief The host callback the driver calls. */
 static void tg_gl_dbg_tramp(unsigned source, unsigned type, unsigned id, unsigned severity, int length, const char *message,
-                            const void *user)
+                              const void *cookie)
 {
-    (void)user;
-    if (!message)
-        return;
     tg_call *k = tg_current_or_null();
-    if (k) {
-        tg_gl_dbg_give(k, source, type, id, severity, length, message);
-        return;
-    }
-    size_t n = length >= 0 ? (size_t)length : strlen(message);
-    tg_gl_dbg_msg *m = malloc(sizeof *m + n + 1);
-    if (!m)
-        return;
-    *m = (tg_gl_dbg_msg){NULL, source, type, id, severity, (int32_t)n};
-    memcpy(m->text, message, n);
-    m->text[n] = 0;
-    pthread_mutex_lock(&tg_gl_lock);
-    *tg_gl_dbg_tail = m;
-    tg_gl_dbg_tail = &m->next;
-    __atomic_store_n(&tg_gl_dbg_queued, 1, __ATOMIC_RELEASE);
-    pthread_mutex_unlock(&tg_gl_lock);
+    gl_dbg_target target;
+    if (gl_dbg_receive((uintptr_t)cookie, k ? gl_active_context() : NULL, source, type, id, severity, length, message, &target))
+        tg_gl_dbg_give(k, target, source, type, id, severity, length, message);
 }
 
-/** @brief glDebugMessageCallback and glDebugMessageCallbackARB: callback, userParam. */
+typedef void (*gl_debug_proc)(unsigned, unsigned, unsigned, unsigned, int, const char *, const void *);
+
 static uint64_t tg_gl_dbg_set(rl_ctx *c, uint8_t *mem, const char *fn)
 {
     tg_call kk, *k = &kk;
     tg_begin(k, c, mem);
     uint32_t gfn = tg_arg32(k, 0), user = tg_arg32(k, 4);
-    __atomic_store_n(&tg_gl_dbg_user, user, __ATOMIC_RELEASE);
-    __atomic_store_n(&tg_gl_dbg_fn, gfn, __ATOMIC_RELEASE);
-    tg_set_drain(tg_gl_dbg_drain);
-    ((void (*)(void *, const void *))tg_gl_fn(fn))(gfn ? (void *)tg_gl_dbg_tramp : NULL, NULL);
+    uintptr_t cookie;
+    if (!gl_dbg_replace(gl_active_context(), gfn, user, &cookie))
+        tg_fail(fn, "could not register GL debug output");
+    if (cookie)
+        tg_set_drain(tg_gl_dbg_drain);
+    ((void (*)(gl_debug_proc, const void *))tg_gl_fn(fn))(cookie ? tg_gl_dbg_tramp : NULL, (const void *)cookie);
     return tg_end(k, 0);
 }
 

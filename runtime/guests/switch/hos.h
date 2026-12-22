@@ -287,6 +287,8 @@ typedef struct hos_sched {
     uint64_t stat_start_ns, handovers, preempts, late_ns, sum_late_ns;
     /** @brief Longest preemption delay seen (ns). */
     uint64_t late_max_ns;
+    uint64_t park_spin_ns;
+    int32_t park_spinners_max;
 } hos_sched;
 
 /** @brief Guest thread (KThread). */
@@ -309,6 +311,7 @@ struct hos_thread {
     int32_t active_core;
     /** @brief Core the thread holds and runs guest code on, -1 while it holds none. */
     int32_t cur_core;
+    unsigned host_wait_depth;
     /** @brief In the scheduler's queues: started and not blocked. */
     bool runnable;
     /** @brief When the thread last stopped being selected on a core (ns). */
@@ -337,6 +340,10 @@ struct hos_thread {
     bool attached;
     /** @brief Wakes this thread; used with hos.lock. */
     pthread_cond_t cv;
+    int park, sleeping;
+#if defined(_WIN32)
+    struct rl_timed_wake *timed_wake;
+#endif
     /** @brief Set by the waker. */
     bool woken;
     /** @brief enum hos_wait_kind of the current wait. */
@@ -375,6 +382,8 @@ struct hos_thread {
     int64_t block_ns;
     /** @brief When hos_wake woke the current hos_block (host monotonic ns), set only while hos_block_span is. */
     int64_t wake_ns;
+    uint64_t block_owner, wake_id, wake_lr;
+    int64_t signal_ns;
 };
 
 /** @brief Most guest views of one shared memory object at a time. */
@@ -583,6 +592,7 @@ RL_RUNTIME_API rl_result rl_hos_map_segment(uint64_t addr, uint64_t size, uint32
 RL_RUNTIME_API rl_result rl_hos_reserve_at(uint64_t addr, uint64_t size);
 /** @brief Reserves size bytes aligned to align above every region of the layout, inaccessible; *addr receives the start. */
 RL_RUNTIME_API rl_result rl_hos_reserve(uint64_t size, uint64_t align, uint64_t *addr);
+rl_result rl_hos_reserve_code_top(uint64_t floor, uint64_t size, uint64_t *addr);
 /** @brief Maps reserved pages with core permission perm (state NORMAL), or back to inaccessible for RL_VM_NONE; returns rl_vm_set's result. */
 RL_RUNTIME_API int rl_hos_reserved_set(uint64_t addr, uint64_t size, uint32_t perm, int content);
 /** @brief Maps the main thread stack in the stack region; *top receives its top. */
@@ -629,6 +639,8 @@ uint64_t hos_wakes(void);
 void hos_lock(void);
 /** @brief Unlocks the kernel; the outermost unlock of a host thread then issues the host wakes it queued (hos_signal). */
 void hos_unlock(void);
+int hos_lock_drop(void);
+void hos_lock_retake(int depth);
 /**
  * @brief Wakes the host thread of t (a pthread_cond_signal of t->cv). With
  * hos.lock held it is queued, and issued after the lock is let go, so t does
@@ -639,6 +651,9 @@ void hos_signal(hos_thread *t);
 void hos_signal_now(void);
 /** @brief pthread_cond_wait on hos.lock after hos_signal_now, so no queued wake waits for this thread's sleep. */
 void hos_cv_wait(pthread_cond_t *cv);
+void hos_park(hos_thread *t, int *round);
+uint64_t hos_host_wakes(void);
+uint64_t hos_lock_waits(void);
 
 /** @brief Adds o to the handle table (adds a reference). Lock held. */
 rl_result hos_handle_add(hos_kobj *o, uint32_t *out);
@@ -737,6 +752,7 @@ void hos_fs_init(void);
 void hos_fs_shutdown(void);
 /** @brief Fixed step: moves the guest clock ns forward (the token's holder). */
 void hos_fs_charge(uint64_t ns);
+void hos_fs_mod_frame(uint64_t ns);
 /** @brief Fixed step: a timer or a wait deadline is due at the guest clock's time. */
 bool hos_fs_due(void);
 /** @brief Fixed step: runs the timers and ends the waits that are due, in deadline order. Lock not held; the caller holds the token or is the clock. */

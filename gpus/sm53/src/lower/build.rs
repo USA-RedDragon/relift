@@ -8,9 +8,9 @@
 
 use relift_gpu_nv::fields::{Cbuf, CbufIndex, Fields, Handle, Tex};
 use relift_gpu_nv::translate::pseudo::{
-    CC_ZERO, FCMP as FCMP_OP, FRND_SAT, HADD2_MRG_H0, HADD2_MRG_H1, I2F_IABS, I2F_INEG,
-    I2I_MAXWELL, IADD_FLAGS, ICMP as ICMP_OP, IPA_MUL, IPA_SAT, MUFU_SAT, RRO_EX2, RRO_SINCOS,
-    VMNMX, XMAD, cc_test_pred,
+    CC_ZERO, FCMP as FCMP_OP, FRND_SAT, HADD2_MRG_H0, HADD2_MRG_H1, HALF_CBUF_F32, I2F_IABS,
+    I2F_INEG, I2I_MAXWELL, IADD_FLAGS, ICMP as ICMP_OP, IPA_MUL, IPA_SAT, MUFU_SAT, RRO_EX2,
+    RRO_SINCOS, VMNMX, XMAD, cc_test_pred,
 };
 use relift_gpu_nv::{CBank, Inst as Inst86, Operand, RegMods};
 
@@ -133,44 +133,121 @@ fn src_b(i: &Inst, neg: bool, abs: bool) -> Result<Operand, &'static str> {
 /// The lowering of `i`, if its form has one; `None` for a form the table
 /// stops. The control forms need the program's control-flow pass `f`.
 pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
+    if let Some(fl) = f.filter(|fl| fl.dispatch) {
+        if matches!(i.op(), Op::Getcrsptr | Op::Setcrsptr) {
+            let (op, r) = if i.op() == Op::Getcrsptr {
+                ("MXGETCRS", "Dest")
+            } else {
+                ("MXSETCRS", "SrcA")
+            };
+            let mut p = inst(i, op);
+            p.mods.push(relift_gpu_nv::translate::pseudo::MX_DISPATCH);
+            p.ops.extend([reg(i.get(r)?), Operand::Hex(i.word)]);
+            return Some(Lowered::Pseudo(p));
+        }
+        let token = match i.op() {
+            Op::Ssy | Op::Sync => Some(0),
+            Op::Pbk | Op::Brk => Some(1),
+            Op::Pcnt | Op::Cont => Some(2),
+            Op::Pret | Op::Cal | Op::Jcal | Op::Ret => Some(3),
+            Op::Plongjmp | Op::Longjmp => Some(4),
+            Op::Pexit => Some(5),
+            _ => None,
+        };
+        if let Some(kind) = token {
+            return Some(runtime_stack(i, fl, kind).map_or_else(Lowered::Stop, Lowered::Pseudo));
+        }
+    }
+    if matches!(i.op(), Op::Bpt | Op::Ide | Op::Idp | Op::Rtt | Op::Stp) {
+        if i.op() == Op::Bpt && i.get("Bpt") == Some(5) {
+            return Some(Lowered::Pseudo(with(inst(i, "MEMBAR"), &["GPU"])));
+        }
+        let mut p = with(
+            inst(i, "BPT"),
+            &["TRAP", relift_gpu_nv::translate::pseudo::MXFAULT],
+        );
+        p.ops.extend([Operand::Hex(i.at), Operand::Hex(i.word)]);
+        return Some(Lowered::Pseudo(p));
+    }
     let r = match (i.op(), i.enc.src) {
         (Op::Nop | Op::Depbar, _) => Ok(inst(i, "NOP")),
-        (Op::Bra, _) => bra(i, f),
-        (Op::Brx, _) => brx(i, f),
+        (Op::Getcrsptr | Op::Setcrsptr | Op::Pexit, _) => {
+            Err("control stack operation outside the dispatch pass")
+        }
+        (Op::Jmx, _) if i.get("SrcA") == Some(RZ) => bra(i, f),
+        (Op::Bra | Op::Jmp, _) => bra(i, f),
+        (Op::Brx | Op::Jmx, _) => brx(i, f),
         (Op::Exit, _) => exit(i, f),
         (Op::Kil, _) => kil(i, f),
-        (Op::Ssy | Op::Pbk, _) => push(i, f),
-        (Op::Sync | Op::Brk, _) => pop(i, f),
+        (Op::Ssy | Op::Pbk | Op::Pcnt | Op::Pret | Op::Plongjmp, _) => push(i, f),
+        (Op::Cal | Op::Jcal, _) => call(i, f),
+        (Op::Lepc, _) => lepc(i, f),
+        (Op::Sync | Op::Brk | Op::Cont | Op::Ret | Op::Longjmp, _) => pop(i, f),
         (Op::Fmul, _) => fmul(i),
         (Op::Fadd, _) => fadd(i),
         (Op::Ffma, _) => ffma(i),
         (Op::Mufu, _) => return Some(mufu(i)),
         (Op::Rro, _) => return Some(rro(i)),
+        (Op::Imad | Op::Imul, _) => integer_product(i),
+        (Op::ShfL | Op::ShfR, _) => funnel_shift(i),
+        (Op::Prmt, _) => byte_permute(i),
+        (Op::Dadd | Op::Dmul | Op::Dfma, _) => double_arithmetic(i),
+        (Op::Dmnmx, _) => {
+            return Some(double_minmax(i).map_or_else(Lowered::Stop, Lowered::Pseudo));
+        }
+        (Op::Dsetp, _) => double_predicates(i),
+        (Op::Dset, _) => {
+            return Some(double_predicates(i).map_or_else(Lowered::Stop, Lowered::Pseudo));
+        }
+        (Op::Hmul2 | Op::Hfma2, Src::CBuf | Src::RegCBuf) => {
+            return Some(mixed_product(i).map_or_else(Lowered::Stop, Lowered::Pseudo));
+        }
+        (Op::Hset2, Src::CBuf) => {
+            return Some(half_compare(i).map_or_else(Lowered::Stop, Lowered::Pseudo));
+        }
+        (Op::Hmul2 | Op::Hfma2, _) => half_product(i),
+        (Op::Hset2, _) => half_compare(i),
+        (Op::Al2p | Op::Isberd | Op::Out, _) => geometry_io(i),
+        (Op::Pixld, _) => return Some(pixel_input(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
+        (Op::Imadsp, _) => return Some(imadsp(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
+        (Op::Vadd | Op::Vmad | Op::Vset | Op::Vabsdiff | Op::Vshl | Op::Vshr, _) => {
+            return Some(video_word(i).map_or_else(Lowered::Stop, Lowered::Pseudo));
+        }
+        (Op::Vabsdiff4, _) => {
+            return Some(video_sad(i).map_or_else(Lowered::Stop, Lowered::Pseudo));
+        }
+        (Op::Vsetp, _) => video_predicate(i),
+        (Op::Txd | Op::TxdB, _) => txd(i),
+        (Op::Mov, Src::Imm) => mov(i, "MOV with a lane mask other than 0xf", || int_b(i)),
         (Op::Mov, Src::Imm32) => mov32i(i),
         (Op::Mov, Src::CBuf) => mov_c(i),
         (Op::Mov, Src::Reg) => mov_r(i),
         (Op::Fmnmx, _) => fmnmx(i),
         (Op::Fsetp, _) => fsetp(i),
+        (Op::Fchk, _) => return Some(fchk(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::Fset, _) => fset(i, f),
         (Op::Iset, _) => return Some(iset(i, f).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::Sel, _) => sel(i),
         (Op::Imnmx, _) => imnmx(i),
         (Op::Hadd2, _) => return Some(hadd2(i)),
-        (Op::Tld4, _) => tld4(i),
+        (Op::Tld4 | Op::Tld4B, _) => tld4(i),
         (Op::Lop3, _) => lop3(i),
+        (Op::P2r, _) => return Some(p2r(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::R2p, _) => r2p(i),
         (Op::Shfl, _) => shfl(i),
         (Op::Fswzadd, _) => fswzadd(i),
         (Op::Hsetp2, _) => hsetp2(i),
         (Op::Bfe, _) => return Some(bfe(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::Bfi, _) => return Some(bfi(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
-        (Op::Psetp, _) => return Some(psetp(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
+        (Op::Pset | Op::Psetp, _) => {
+            return Some(pset(i, f).map_or_else(Lowered::Stop, Lowered::Pseudo));
+        }
         (Op::Isetp, _) => isetp(i),
         (Op::Ldc, _) => ldc(i),
         (Op::Shl, _) => shl(i),
         (Op::Shr, _) => shr(i),
         (Op::Lop, _) => lop(i),
-        (Op::S2r, _) => {
+        (Op::S2r | Op::Cs2r, _) => {
             return Some(match s2r(i) {
                 Ok(p) if p.has(relift_gpu_nv::translate::pseudo::Y_DIRECTION) => Lowered::Pseudo(p),
                 r => r.map_or_else(Lowered::Stop, Lowered::Exact),
@@ -181,39 +258,76 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::F2i, _) => f2i(i),
         (Op::F2f, _) => return Some(f2f(i)),
         (Op::Ast, _) => ast(i),
-        (Op::Texs, _) => texs(i),
+        (Op::Texs | Op::TexsF16, _) => texs(i),
         (Op::Tex, _) => tex(i, false),
         (Op::TexB, _) => tex(i, true),
-        (Op::Tld4s, _) => tld4s(i),
-        (Op::Tlds, _) => tlds(i),
-        (Op::TldB, _) => tld_b(i),
+        (Op::Tld4s | Op::Tld4sF16, _) => tld4s(i),
+        (Op::Tlds | Op::TldsF16, _) => tlds(i),
+        (Op::Tld | Op::TldB, _) => tld(i),
         (Op::Tmml, _) => tmml(i, false),
         (Op::TmmlB, _) => tmml(i, true),
+        (Op::Txa, _) => return Some(txa(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::Txq, _) => txq(i, false),
         (Op::TxqB, _) => txq(i, true),
         (Op::Ald, _) => ald(i),
         (Op::Ipa, _) => return Some(ipa(i)),
-        (Op::Iadd, _) => {
-            return Some(match iadd(i, f) {
+        (Op::Iadd | Op::Iscadd, _) => {
+            let add = if i.op() == Op::Iadd { iadd } else { iscadd };
+            return Some(match add(i, f) {
                 Ok(p) if p.has(IADD_FLAGS) => Lowered::Pseudo(p),
                 r => r.map_or_else(Lowered::Stop, Lowered::Exact),
             });
         }
-        (Op::Iscadd, _) => iscadd(i, f),
         (Op::Fcmp, _) => return Some(fcmp(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::Icmp, _) => return Some(icmp(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::I2i, _) => return Some(i2i(i, f).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::Iadd3, _) => return Some(iadd3(i)),
-        (Op::Csetp, _) => return Some(csetp(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
+        (Op::Cset | Op::Csetp, _) => {
+            return Some(cset(i).map_or_else(Lowered::Stop, Lowered::Pseudo));
+        }
+        (Op::Getlmembase | Op::Setlmembase, _) => {
+            let Some(token) = f.and_then(|flow| flow.lmem_token) else {
+                return Some(Lowered::Stop(
+                    "LMEMBASE needs a straight-line initialized token without local address consumers",
+                ));
+            };
+            let mut p = with(inst(i, "MOV"), &["LMEMBASE"]);
+            let temp = reg(u64::from(token));
+            p.ops = if i.op() == Op::Getlmembase {
+                vec![reg(i.get("Dest")?), temp]
+            } else {
+                vec![temp, reg(i.get("SrcA")?)]
+            };
+            return Some(Lowered::Pseudo(p));
+        }
         (Op::Ldl, _) => local(i, false),
         (Op::Stl, _) => local(i, true),
         (Op::Lea, _) => lea(i, false),
         (Op::LeaHi, _) => lea(i, true),
+        (Op::Ld | Op::St, _) => {
+            return Some(generic(i).map_or_else(Lowered::Stop, Lowered::Pseudo));
+        }
         (Op::Ldg, _) => ldg(i),
         (Op::Xmad, _) => return Some(xmad(i)),
         (Op::Stg, _) => stg(i),
-        (Op::SustB, _) => sust_b(i),
-        (Op::SuredB, _) => sured_b(i),
+        (
+            Op::SustD
+            | Op::SustDB
+            | Op::SuldD
+            | Op::SuldDB
+            | Op::SustB
+            | Op::Sust
+            | Op::SuldB
+            | Op::Suld
+            | Op::SuredB
+            | Op::Sured
+            | Op::Suatom
+            | Op::SuatomCas
+            | Op::SuatomCasB
+            | Op::SuatomB
+            | Op::SuatomB2,
+            _,
+        ) => surface(i),
         (Op::Vote, _) => vote(i),
         (Op::Flo, _) => flo(i),
         (Op::Popc, _) => popc(i),
@@ -221,8 +335,47 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::Sts, _) => shared(i, true),
         (Op::Atoms, _) => atoms(i),
         (Op::Atom, _) => atom(i),
+        (Op::AtomCas | Op::AtomsCas, _) => cas(i),
         (Op::Red, _) => red(i),
         (Op::Bar, _) => bar(i),
+
+        (Op::Cctlt, _) => {
+            let mut p = inst(i, "CCTLT");
+            match (i.get("CctltOp")?, i.get("TsIdx13")) {
+                (0, Some(_)) => p.mods.extend(["MAXWELL", "IVALL"]),
+                (1, idx) => {
+                    p.mods.extend(["MAXWELL", "IVTH"]);
+                    p.ops.push(match idx {
+                        Some(n) => Operand::Hex(n),
+                        None => reg(i.get("SrcC")?),
+                    });
+                }
+                _ => return Some(Lowered::Stop("reserved CCTLT form")),
+            }
+            return Some(Lowered::Pseudo(p));
+        }
+        (Op::Cctl | Op::Cctll, _) => {
+            let local = i.op() == Op::Cctll;
+            return Some(
+                if i.get("CctlOp") == Some(6)
+                    && i.get("Cache") == Some(0)
+                    && i.get("SrcA") == Some(RZ)
+                    && i.get(if local { "Imm22" } else { "Imm30" }) == Some(0)
+                {
+                    Lowered::Pseudo(with(inst(i, i.op().name()), &["MAXWELL", "IVALL"]))
+                } else if local {
+                    Lowered::Stop("CCTLL other than local IVALL")
+                } else {
+                    Lowered::Stop("CCTL other than data-cache IVALL")
+                },
+            );
+        }
+        (Op::B2r, _) if i.get("Mode") == Some(1) => b2r(i),
+        (Op::B2r | Op::R2b, _) => {
+            return Some(bar_state(i).map_or_else(Lowered::Stop, Lowered::Pseudo));
+        }
+        (Op::Sam, _) => return Some(Lowered::Pseudo(inst(i, "MXSAM"))),
+        (Op::Ram, _) => return Some(Lowered::Pseudo(inst(i, "MXRAM"))),
         (Op::Membar, _) => membar(i),
         (Op::Vmnmx, _) => return Some(vmnmx(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         _ => return None,
@@ -286,11 +439,6 @@ fn cc_pred(f: Option<&Flow>) -> Result<u8, &'static str> {
         None => Err("condition code carry outside a program"),
     }
 }
-
-/// The stop of a carry write in a program that reads the zero, sign or overflow flag: Ryujinx's `SetIaddFlags`
-/// sets all four flags from an add, and the lowering keeps only the carry.
-const CARRY_WITH_ZNV: &str =
-    "condition code carry write in a program that reads the zero, sign or overflow flag";
 
 /// The predicate operand that holds the condition code test `Ccc` of `i`, `None` for `T` (see `flow::cc_read`);
 /// `!PT` for `F`.
@@ -403,8 +551,16 @@ fn iscadd(i: &Inst, fl: Option<&Flow>) -> Res {
     if avg != 0 && cc_out {
         return Err("ISCADD with a negated operand and a condition code carry");
     }
-    if cc_out && fl.is_some_and(|w| w.cc_znv) {
-        return Err(CARRY_WITH_ZNV);
+    if cc_out && let Some(flow) = fl.filter(|w| w.cc_znv) {
+        let mut p = with(inst(i, "IADD3"), &[IADD_FLAGS, "ISCADD"]);
+        p.ops.extend([
+            reg(f(i, "Dest")),
+            reg(f(i, "SrcA")),
+            int_b(i)?,
+            Operand::Hex(u64::from(flow.cc_tests)),
+            Operand::Hex(f(i, "Imm5")),
+        ]);
+        return Ok(p);
     }
     let out = if cc_out { cc_pred(fl)? } else { PT as u8 };
     let mut p = inst(i, "LEA");
@@ -524,6 +680,49 @@ fn ls_size(v: u64) -> Result<&'static str, &'static str> {
     })
 }
 
+/// Generic addresses use a signed 32-bit displacement, not LDG/STG's 24 bits.
+/// The extra predicate after the address/data is not the instruction guard.
+fn generic(i: &Inst) -> Res {
+    if f(i, "SrcPred") != PT {
+        return Err("generic access with a source predicate");
+    }
+    if f(i, "CacheOp") == 3 {
+        return Err("generic LD.CV or ST.WT");
+    }
+    let load = i.op() == Op::Ld;
+    let wide = f(i, "E") != 0;
+    let size = ls_size(f(i, "LsSize"))?;
+    let mut p = with(
+        inst(i, if load { "LD" } else { "ST" }),
+        &[
+            relift_gpu_nv::translate::pseudo::MAXWELL_WINDOW,
+            if wide { "E" } else { "" },
+            size,
+        ],
+    );
+    let ra = f(i, "SrcA");
+    let base = if ra == RZ {
+        "RZ".to_string()
+    } else if wide {
+        format!("R{ra}.64")
+    } else {
+        format!("R{ra}")
+    };
+    let offset = i64::from(f(i, "Imm32") as i32);
+    let addr = Operand::Sym(match offset {
+        0 => format!("[{base}]"),
+        o if o < 0 => format!("[{base}-{:#x}]", -o),
+        o => format!("[{base}+{o:#x}]"),
+    });
+    let data = reg(f(i, "Dest"));
+    p.ops = if load {
+        vec![data, addr]
+    } else {
+        vec![addr, data]
+    };
+    Ok(p)
+}
+
 /// The SM86 address `[Ra.64+offset]` of a Maxwell global access: a
 /// register pair (`.E`) plus Imm24 sign-extended. A 32-bit address (no
 /// `.E`) and an RZ base stop.
@@ -581,20 +780,109 @@ fn stg(i: &Inst) -> Res {
 /// SM86's names of the surface dimensions, by Maxwell's `SuDim` (the same order in both encodings).
 const SURF_DIMS: [&str; 6] = ["1D", "1D_BUFFER", "1D_ARRAY", "2D", "2D_ARRAY", "3D"];
 
-/// The address, data and handle operands and fields of a bindless surface access: coordinates from `SrcA` on, data
-/// from `Dest` on, the handle in `SrcC`, as SM86 takes them from `Ra`, `Rb` and `Rc`. `.TRAP` stops (the host has no
-/// trap on an out-of-bounds access); `.IGN` and the default keep SM86's value of the same field.
-fn surface_b(i: &Inst, p: &mut Inst86, dim: &mut u8) -> Result<(), &'static str> {
-    let d = f(i, "Dim");
-    let Some(name) = SURF_DIMS.get(d as usize) else {
-        return Err("a surface dimension SM86 does not have");
-    };
-    *dim = d as u8;
-    let (ra, data, h) = (f(i, "SrcA"), f(i, "Dest"), f(i, "SrcC"));
-    if h == RZ {
-        return Err("a surface handle in RZ");
+fn surface(i: &Inst) -> Res {
+    let cas = matches!(i.op(), Op::SuatomCas | Op::SuatomCasB);
+    if (matches!(i.op(), Op::Sured | Op::Suatom) && matches!(i.word >> 52, 0xeb4 | 0xea6))
+        || (cas && i.word >> 52 == 0xeac)
+    {
+        return Err("formatted surface atomic without a raw integer type");
     }
-    p.mods.push(name);
+    let load = matches!(i.op(), Op::Suld | Op::SuldB | Op::SuldD | Op::SuldDB);
+    let store = matches!(i.op(), Op::Sust | Op::SustB | Op::SustD | Op::SustDB);
+    let red = matches!(i.op(), Op::Sured | Op::SuredB);
+    let name = if load {
+        "SULD"
+    } else if store {
+        "SUST"
+    } else if red {
+        "SURED"
+    } else {
+        "SUATOM"
+    };
+    let dim = f(i, "Dim") as u8;
+    let dim_name = SURF_DIMS
+        .get(usize::from(dim))
+        .ok_or("a surface dimension SM86 does not have")?;
+    let formatted = i.get("Rgba").is_some();
+    let mut p = with(
+        inst(i, name),
+        &[if formatted { "P" } else { "D" }, dim_name],
+    );
+    let ty = f(i, "Size") as u8;
+    let atom = f(i, "Op") as u8;
+    if f(i, "DestPred2") != 0 || f(i, "DestPred") != 0 {
+        return Err("surface access with a sparse result");
+    }
+    if load || store {
+        if f(i, "CacheOp") != 0 {
+            return Err(if store {
+                "SUST with a cache operation other than .WB"
+            } else {
+                "SULD cache operation"
+            });
+        }
+        if formatted {
+            if f(i, "Rgba") != 15 {
+                return Err(if store {
+                    "SUST.P of fewer than four components"
+                } else {
+                    "SULD.P of fewer than four components"
+                });
+            }
+        } else {
+            if f(i, "Ba") != 0 {
+                return Err("byte-addressed surface");
+            }
+            let size = ["U8", "S8", "U16", "S16", "", "64", "128"]
+                .get(ty as usize)
+                .ok_or("surface UB128")?;
+            if !size.is_empty() {
+                p.mods.push(size);
+            }
+        }
+    } else {
+        if ty > 1 {
+            return Err(if red {
+                "SURED of a type other than U32 or S32"
+            } else {
+                "SUATOM type"
+            });
+        }
+        if f(i, "Ba") != 0 {
+            return Err(if red {
+                "SURED with .BA"
+            } else {
+                "SUATOM with .BA"
+            });
+        }
+        p.mods.push(match atom {
+            _ if cas && f(i, "SrcB") == RZ - 1 => return Err("SUATOM.CAS pair past R254"),
+            _ if cas => "CAS",
+            0 => "ADD",
+            1 => "MIN",
+            2 => "MAX",
+            5 => "AND",
+            6 => "OR",
+            7 => "XOR",
+            8 => "EXCH",
+            3 | 4 if red => return Err("SURED .INC or .DEC"),
+            _ => return Err("unsupported surface atomic operation"),
+        });
+        if ty == 1 {
+            p.mods.push("S32");
+        }
+    }
+    surface_clamp(i, &mut p)?;
+    let ra = f(i, "SrcA");
+    let data = if store || red {
+        f(i, "Dest")
+    } else {
+        f(i, "SrcB")
+    };
+    let rd = if store || red { RZ } else { f(i, "Dest") };
+    if !store && !red {
+        p.ops.push(reg(rd));
+    }
     p.ops.push(if ra == RZ {
         Operand::Sym("[???255]".to_string())
     } else {
@@ -605,16 +893,41 @@ fn surface_b(i: &Inst, p: &mut Inst86, dim: &mut u8) -> Result<(), &'static str>
             stride: 0,
         }
     });
-    p.ops.push(reg(data));
-    p.ops.push(reg(h));
+    if !load {
+        p.ops.push(reg(data));
+    }
+    let h = f(i, "SrcC");
+    let handle = if let Some(tid) = i.get("TidB") {
+        p.ops
+            .extend([Operand::Hex(u64::from(TEXTURE_BANK)), Operand::Hex(tid)]);
+        Handle::Bound {
+            bank: TEXTURE_BANK,
+            offset: 4 * tid as u32,
+        }
+    } else {
+        if h == RZ {
+            return Err("a surface handle in RZ");
+        }
+        p.ops.push(reg(h));
+        Handle::Reg
+    };
     p.fields = Fields {
         ra: ra as u8,
         rb: data as u8,
         rc: h as u8,
-        rd: RZ as u8,
+        rd: rd as u8,
+        mask: f(i, "Rgba") as u8,
+        tex: Tex {
+            handle,
+            dim,
+            atom,
+            ty,
+            fault: PT as u8,
+            ..Tex::default()
+        },
         ..Fields::default()
     };
-    Ok(())
+    Ok(p)
 }
 
 /// The SM86 modifier of a surface clamp, after the dimension and type modifiers.
@@ -627,84 +940,18 @@ fn surface_clamp(i: &Inst, p: &mut Inst86) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// `SUST.P` with the handle in a register (`SUST.B`): SM86 `SUST.P` of the same dimension with a register handle.
-/// Ryujinx's `EmitSust` (bindless) stores the components of the RGBA mask from `Dest` on at the coordinates from
-/// `SrcA` on (x, y, then the layer) through the image whose handle is in `SrcC`, converted to the image's format; the
-/// SM86 translator's formatted store does the same with `Rb` and `Rc`. All four components only; `.TRAP` and cache
-/// operations other than `.WB` stop.
-fn sust_b(i: &Inst) -> Res {
-    if f(i, "Rgba") != 15 {
-        return Err("SUST.P of fewer than four components");
-    }
-    if f(i, "CacheOp") != 0 {
-        return Err("SUST with a cache operation other than .WB");
-    }
-    let mut p = with(inst(i, "SUST"), &["P"]);
-    let mut dim = 0;
-    surface_b(i, &mut p, &mut dim)?;
-    surface_clamp(i, &mut p)?;
-    p.fields.mask = 15;
-    p.fields.tex = Tex {
-        handle: Handle::Reg,
-        dim,
-        fault: PT as u8,
-        ..Tex::default()
-    };
-    Ok(p)
-}
-
-/// `SURED` with the handle in a register (`SURED.B`): SM86 `SURED.D` of the same dimension, operation and type with a
-/// register handle. Ryujinx's `EmitSured` (bindless) applies the operation with the data register `Dest` to the
-/// 32-bit texel at the coordinates from `SrcA` on of the image whose handle is in `SrcC`, and keeps no result; the SM86
-/// translator does the same atomically through a texel pointer. ADD, MIN, MAX, AND, OR and XOR on U32 and S32 only:
-/// INC, DEC, the other types and `.BA` (a byte x coordinate) stop.
-fn sured_b(i: &Inst) -> Res {
-    let (op, name) = match f(i, "Op") {
-        0 => (0, "ADD"),
-        1 => (1, "MIN"),
-        2 => (2, "MAX"),
-        5 => (5, "AND"),
-        6 => (6, "OR"),
-        7 => (7, "XOR"),
-        _ => return Err("SURED .INC or .DEC"),
-    };
-    let ty = f(i, "Size");
-    if ty > 1 {
-        return Err("SURED of a type other than U32 or S32");
-    }
-    if f(i, "Ba") != 0 {
-        return Err("SURED with .BA");
-    }
-    let mut p = with(inst(i, "SURED"), &["D"]);
-    let mut dim = 0;
-    surface_b(i, &mut p, &mut dim)?;
-    p.mods.push(name);
-    if ty == 1 {
-        p.mods.push("S32");
-    }
-    surface_clamp(i, &mut p)?;
-    p.fields.tex = Tex {
-        handle: Handle::Reg,
-        dim,
-        atom: op,
-        ty: ty as u8,
-        fault: PT as u8,
-        ..Tex::default()
-    };
-    Ok(p)
-}
-
 /// `BRA` on the condition code test T: SM86 `BRA` to the same instruction under the same guard, with the test's
 /// predicate (see `flow::cc_read`) as the branch's own condition: it branches where the guard and the test hold,
 /// as Ryujinx's `Bra` branches on `GetCondition`. The test `F` never branches (a `NOP`).
 fn bra(i: &Inst, flow_info: Option<&Flow>) -> Res {
-    let _ = flow_info;
     let cond = cc_cond(i)?;
     if f(i, "Ca") != 0 || f(i, "Lmt") != 0 || f(i, "U") != 0 {
         return Err("BRA with .CA, .LMT or .U");
     }
-    let Some(t) = flow::branch_target(i.at, i.word) else {
-        return Err("branch target outside the code");
+    let t = if i.op() == Op::Bra {
+        flow::branch_target(i.at, i.word).ok_or("branch target outside the code")?
+    } else {
+        flow::absolute(i, flow_info.and_then(|fl| fl.base))?
     };
     if cond == Some(pred(PT, true)) {
         return Ok(inst(i, "NOP"));
@@ -722,10 +969,11 @@ fn bra(i: &Inst, flow_info: Option<&Flow>) -> Res {
 /// way it does for an SM86 `BRX` (the instruction after it and the code nothing else reaches), which the
 /// control-flow pass has already walked into, so the cases' own stacks of reconvergence points are known.
 fn brx(i: &Inst, flow_info: Option<&Flow>) -> Res {
-    if flow_info.is_none_or(|w| !w.brx.contains_key(&flow::index(i.at))) {
+    let dispatch = flow_info.is_some_and(|w| w.dispatch);
+    if !dispatch && flow_info.is_none_or(|w| !w.brx.contains_key(&flow::index(i.at))) {
         return Err("BRX outside the control-flow pass");
     }
-    if f(i, "Ca") != 0 || f(i, "Lmt") != 0 || f(i, "Ccc") != 15 {
+    if f(i, "Ca") != 0 || f(i, "Lmt") != 0 || (!dispatch && f(i, "Ccc") != 15) {
         return Err("BRX with .CA, .LMT or a condition code test");
     }
     let mut p = with(
@@ -733,8 +981,20 @@ fn brx(i: &Inst, flow_info: Option<&Flow>) -> Res {
         &[relift_gpu_nv::translate::pseudo::BRX_MAXWELL],
     );
     p.fields.ra = f(i, "SrcA") as u8;
-    p.fields.offset = ((f(i, "Imm24") << 40) as i64) >> 40;
+    p.fields.offset = if i.op() == Op::Jmx {
+        let base = flow_info
+            .and_then(|fl| fl.base)
+            .ok_or("JMX needs a guest code base")?;
+        f(i, "Imm32") as i64 - i64::from(base) - i.at as i64 - 8
+    } else {
+        ((f(i, "Imm24") << 40) as i64) >> 40
+    };
     p.ops.push(reg(f(i, "SrcA")));
+    if dispatch {
+        p.mods.push(relift_gpu_nv::translate::pseudo::MX_DISPATCH);
+        p.ops.push(Operand::Hex(i.word));
+        p.ops.extend(cc_cond(i)?);
+    }
     Ok(p)
 }
 
@@ -751,7 +1011,11 @@ fn exit(i: &Inst, fl: Option<&Flow>) -> Res {
     if cond == Some(pred(PT, true)) {
         return Ok(inst(i, "NOP"));
     }
-    let p = inst(i, "EXIT");
+    let mut p = inst(i, "EXIT");
+    if fl.is_some_and(|w| w.dispatch) {
+        p.ops.extend(cond);
+        return Ok(p);
+    }
     if let (Some(c), Some(_), Some(t)) = (&cond, &p.guard, fl.and_then(|w| w.tail_exit)) {
         // Guard and test both: a branch on the test, under the guard, to the EXIT the lowering adds past the code.
         let mut b = inst(i, "BRA");
@@ -772,9 +1036,71 @@ fn kil(i: &Inst, fl: Option<&Flow>) -> Res {
     guard_with(inst(i, "KILL"), cond)
 }
 
+/// A dynamic stack operation carries the guest word for fault reporting,
+/// the token kind, and (for pushes) the continuation and next PC.
+fn runtime_stack(i: &Inst, fl: &Flow, kind: u64) -> Res {
+    if matches!(
+        i.op(),
+        Op::Sync | Op::Brk | Op::Cont | Op::Ret | Op::Longjmp
+    ) {
+        let mut p = inst(i, "MXPOP");
+        p.ops.extend([Operand::Hex(i.word), Operand::Hex(kind)]);
+        p.ops.extend(cc_cond(i)?);
+        return Ok(p);
+    }
+    if i.get("Ca") == Some(1) || i.get("Inc") == Some(0) {
+        return Err("control push with .CA or .NOINC");
+    }
+    let t = if i.op() == Op::Jcal {
+        flow::absolute(i, fl.base)?
+    } else {
+        flow::branch_target(i.at, i.word).ok_or("invalid control push target")?
+    };
+    let fall = flow::index(i.at) + 1;
+    let (ret, next) = if matches!(i.op(), Op::Cal | Op::Jcal) {
+        (fall, t)
+    } else {
+        (t, fall)
+    };
+    if ret >= fl.reached.len() || next >= fl.reached.len() {
+        return Err("control push target outside the code");
+    }
+    let mut p = inst(i, "MXPUSH");
+    p.mods.push(relift_gpu_nv::translate::pseudo::MX_DISPATCH);
+    p.ops.extend([
+        Operand::Hex(i.word),
+        Operand::Hex(flow::offset(ret) | kind),
+        Operand::Hex(flow::offset(next)),
+    ]);
+    Ok(p)
+}
+
+/// Provisional: needs SM53 hardware confirmation of both PC bias and
+/// register width. Do not reuse SM86 LEPC, which writes two registers
+/// and addresses the synthetic instruction stream rather than guest code.
+fn lepc(i: &Inst, info: Option<&Flow>) -> Res {
+    let base = info
+        .and_then(|fl| fl.base)
+        .ok_or("LEPC needs a guest code base")?;
+    let mut p = inst(i, "MOV");
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(Operand::Hex(u64::from(base) + i.at));
+    Ok(p)
+}
+
+/// The callee edge of a call, paired with its push in `program_in`.
+fn call(i: &Inst, f: Option<&Flow>) -> Res {
+    let k = flow::index(i.at);
+    let f = f.ok_or("call outside the control-flow pass")?;
+    let t = f.calls.get(&k).ok_or("call without a callee")?;
+    let mut p = inst(i, "BRA");
+    p.ops.push(target(*t));
+    Ok(p)
+}
+
 /// `SSY` and `PBK`: SM86 `BSSY` on the barrier of the push's stack depth,
 /// to the same target.
-fn push(i: &Inst, f: Option<&Flow>) -> Res {
+pub(super) fn push(i: &Inst, f: Option<&Flow>) -> Res {
     let k = flow::index(i.at);
     let Some(&(b, t)) = f.and_then(|f| f.pushes.get(&k)) else {
         return Err("push outside the control-flow pass");
@@ -796,10 +1122,26 @@ fn push(i: &Inst, f: Option<&Flow>) -> Res {
     Ok(p)
 }
 
-/// `SYNC` and `BRK`: SM86 `BRA` to the one target the pass found.
+/// A selector holds an absolute offset, so cancel the implicit next PC
+/// of BRX at the actual jump site (possibly past the guest code).
+pub(super) fn selector_jump(site: usize, r: u8) -> Inst86 {
+    let mut p = with(
+        Inst86::new("BRX"),
+        &[relift_gpu_nv::translate::pseudo::BRX_MAXWELL],
+    );
+    p.fields.ra = r;
+    p.fields.offset = -((flow::offset(site) + 8) as i64);
+    p.ops.push(reg(u64::from(r)));
+    p
+}
+
+/// A pop branches directly to its unique target or dispatches through
+/// the selector written by the push. BRX itself takes no predicate.
 fn pop(i: &Inst, f: Option<&Flow>) -> Res {
     let k = flow::index(i.at);
-    if let Some((depth, _)) = f.and_then(|f| f.selected.get(&k)) {
+    let t = if let Some(&site) = f.and_then(|f| f.return_jumps.get(&k)) {
+        site
+    } else if let Some((depth, _)) = f.and_then(|f| f.selected.get(&k)) {
         // A pop more than one push reaches: jump through the depth's selector, which each of those pushes wrote
         // with its target's address (the cases are exactly their targets, so no other value is ever there).
         let base = f
@@ -811,18 +1153,10 @@ fn pop(i: &Inst, f: Option<&Flow>) -> Res {
         if i.get("Ccc").is_some_and(|c| c != 15) {
             return Err("pop on a condition code test that more than one push reaches");
         }
-        let r = u64::from(base) + *depth as u64;
-        let mut p = with(
-            inst(i, "BRX"),
-            &[relift_gpu_nv::translate::pseudo::BRX_MAXWELL],
-        );
-        p.fields.ra = r as u8;
-        p.fields.offset = -((flow::offset(k) + 8) as i64);
-        p.ops.push(reg(r));
-        return Ok(p);
-    }
-    let Some(&t) = f.and_then(|f| f.pops.get(&k)) else {
-        return Err("pop outside the control-flow pass");
+        return Ok(selector_jump(k, base + *depth as u8));
+    } else {
+        *f.and_then(|f| f.pops.get(&k))
+            .ok_or("pop outside the control-flow pass")?
     };
     let cond = cc_cond(i)?;
     if cond == Some(pred(PT, true)) {
@@ -977,6 +1311,479 @@ fn mov(i: &Inst, name: &'static str, src: impl FnOnce() -> Result<Operand, &'sta
     Ok(p)
 }
 
+fn integer_product(i: &Inst) -> Res {
+    if f(i, "WriteCC") != 0
+        || f(i, "X") != 0
+        || f(i, "Sat") != 0
+        || f(i, "Hilo") != 0
+        || f(i, "AvgMode") != 0
+    {
+        return Err("integer multiply with flags, carry, saturation, high product or negation");
+    }
+    let (b, c) = match (i.op(), i.enc.src) {
+        (Op::Imul, _) => (int_b(i)?, reg(RZ)),
+        (_, Src::Imm32) => (int_b(i)?, reg(f(i, "Dest"))),
+        (_, Src::RegCBuf) => (reg(f(i, "SrcC")), cbuf_of(i, false, false)?),
+        _ => (int_b(i)?, reg(f(i, "SrcC"))),
+    };
+    let mut p = with(inst(i, "IMAD"), &["U32"]);
+    p.ops.extend([reg(f(i, "Dest")), reg(f(i, "SrcA")), b, c]);
+    Ok(p)
+}
+
+fn funnel_shift(i: &Inst) -> Res {
+    let left = i.op() == Op::ShfL;
+    let mode = f(i, "XModeShf");
+    if mode >= 2 || f(i, "WriteCC") != 0 || (left && mode != 0) {
+        return Err("SHF with carry, condition codes or reserved left .HI");
+    }
+    let width = match f(i, "MaxShift") {
+        0 => "U32",
+        2 => "U64",
+        3 => "S64",
+        _ => return Err("reserved SHF width"),
+    };
+    let count = if i.enc.src == Src::Imm {
+        Operand::Hex(f(i, "Imm6"))
+    } else {
+        reg(f(i, "SrcB"))
+    };
+    let mut p = with(
+        inst(i, "SHF"),
+        &[
+            if left { "L" } else { "R" },
+            width,
+            if f(i, "M") != 0 { "W" } else { "" },
+            if left || mode == 1 { "HI" } else { "" },
+        ],
+    );
+    p.ops.extend([
+        reg(f(i, "Dest")),
+        reg(f(i, "SrcA")),
+        count,
+        reg(f(i, "SrcC")),
+    ]);
+    Ok(p)
+}
+
+fn byte_permute(i: &Inst) -> Res {
+    let mode = match f(i, "PMode") {
+        0 => "",
+        1 => "F4E",
+        2 => "B4E",
+        3 => "RC8",
+        4 => "ECL",
+        5 => "ECR",
+        6 => "RC16",
+        _ => return Err("reserved PRMT mode"),
+    };
+    let (selector, high) = if i.enc.src == Src::RegCBuf {
+        (reg(f(i, "SrcC")), cbuf_of(i, false, false)?)
+    } else {
+        (int_b(i)?, reg(f(i, "SrcC")))
+    };
+    let mut p = with(inst(i, "PRMT"), &[mode]);
+    p.ops
+        .extend([reg(f(i, "Dest")), reg(f(i, "SrcA")), selector, high]);
+    Ok(p)
+}
+
+fn double_arithmetic(i: &Inst) -> Res {
+    let mut p = with(inst(i, i.op().name()), &modes(i, "Ftz", "")?);
+    let a = reg_m(f(i, "SrcA"), f(i, "NegA") != 0, f(i, "AbsA") != 0);
+    p.ops.extend([reg(f(i, "Dest")), a]);
+    let neg_c = f(i, "NegC") != 0;
+    if i.enc.src == Src::RegCBuf {
+        p.ops.extend([reg(f(i, "SrcC")), cbuf_of(i, neg_c, false)?]);
+    } else {
+        p.ops.push(double_b(i)?);
+        if i.op() == Op::Dfma {
+            p.ops.push(reg_m(f(i, "SrcC"), neg_c, false));
+        }
+    }
+    Ok(p)
+}
+
+fn double_b(i: &Inst) -> Result<Operand, &'static str> {
+    let neg = f(i, "NegB") != 0;
+    let abs = f(i, "AbsB") != 0;
+    if i.enc.src != Src::Imm {
+        return src_b(i, neg, abs);
+    }
+    let bits = (f(i, "Imm20") as u32) << 12;
+    let mut value = bits;
+    if bits & 0x7fff_ffff <= 0x7ff0_0000 {
+        if abs {
+            value &= 0x7fff_ffff;
+        }
+        if neg {
+            value ^= 0x8000_0000;
+        }
+    }
+    Ok(Operand::F64Hi(value))
+}
+
+fn double_minmax(i: &Inst) -> Res {
+    if f(i, "WriteCC") != 0 {
+        return Err("DMNMX with condition codes");
+    }
+    let mut p = inst(i, "DMNMX");
+    let a = reg_m(f(i, "SrcA"), f(i, "NegA") != 0, f(i, "AbsA") != 0);
+    p.ops
+        .extend([reg(f(i, "Dest")), a, double_b(i)?, src_pred(i)]);
+    Ok(p)
+}
+
+fn double_predicates(i: &Inst) -> Res {
+    let cmp = FCMP[f(i, "FComp") as usize];
+    if matches!(cmp, "F" | "T") {
+        return Err("DSETP constant comparison");
+    }
+    let bop = BOOL
+        .get(f(i, "Bop") as usize)
+        .ok_or("DSETP boolean operation")?;
+    if f(i, "WriteCC") != 0 {
+        return Err("DSET with condition codes");
+    }
+    let mut p = with(inst(i, i.op().name()), &[cmp, bop]);
+    if i.op() == Op::Dset {
+        if f(i, "BVal") != 0 {
+            p.mods.push("BF");
+        }
+        p.ops.push(reg(f(i, "Dest")));
+    } else {
+        p.ops.extend([
+            pred(f(i, "DestPred"), false),
+            pred(f(i, "DestPredInv"), false),
+        ]);
+    }
+    p.ops.extend([
+        reg_m(f(i, "SrcA"), f(i, "NegA") != 0, f(i, "AbsA") != 0),
+        double_b(i)?,
+        src_pred(i),
+    ]);
+    Ok(p)
+}
+
+/// Tag the scalar explicitly: an unmarked SM86 cbuf operand contains two halves.
+fn half_constant(i: &Inst, neg: bool, abs: bool) -> Result<Operand, &'static str> {
+    let mut constant = cbuf_of(i, neg, abs)?;
+    if let Operand::CBuf { mods, .. } = &mut constant {
+        mods.swz = relift_gpu_nv::Swz::F32;
+    }
+    Ok(constant)
+}
+
+fn mixed_reg(n: u64, neg: bool, abs: bool, swz: u64) -> Result<Operand, &'static str> {
+    if swz == 1 {
+        return Ok(Operand::Reg(
+            n as u8,
+            RegMods {
+                neg,
+                abs,
+                swz: relift_gpu_nv::Swz::F32,
+                ..RegMods::default()
+            },
+        ));
+    }
+    hreg(n, neg, abs, swz)
+}
+
+/// In both constant forms nvdisasm puts the field named NegA on the
+/// second factor. SrcC and its swizzle move together to B in the RC form.
+fn mixed_product(i: &Inst) -> Res {
+    let flush = match f(i, "Fmz") {
+        0 => "",
+        1 => "FTZ",
+        2 => "FMZ",
+        _ => return Err("reserved half flush mode"),
+    };
+    let format = ["", "F32", HADD2_MRG_H0, HADD2_MRG_H1][f(i, "OFmt") as usize];
+    let sat = if f(i, "Sat") != 0 { "SAT" } else { "" };
+    let mut p = with(inst(i, i.op().name()), &[HALF_CBUF_F32, format, flush, sat]);
+    let a = mixed_reg(f(i, "SrcA"), false, f(i, "AbsA") != 0, f(i, "ASwizzle"))?;
+    p.ops.extend([reg(f(i, "Dest")), a]);
+    let neg_b = f(i, "NegA") != 0;
+    let neg_c = f(i, "NegC") != 0;
+    let other = |neg| mixed_reg(f(i, "SrcC"), neg, false, f(i, "CSwizzle"));
+    if i.enc.src == Src::RegCBuf {
+        p.ops
+            .extend([other(neg_b)?, half_constant(i, neg_c, false)?]);
+    } else {
+        p.ops.push(half_constant(i, neg_b, f(i, "AbsB") != 0)?);
+        if i.op() == Op::Hfma2 {
+            p.ops.push(other(neg_c)?);
+        }
+    }
+    Ok(p)
+}
+
+fn half_product(i: &Inst) -> Res {
+    let fused = i.op() == Op::Hfma2;
+    let full = i.enc.src == Src::Imm32;
+    let (swz, neg_c, fmz) = if fused && full {
+        (
+            (i.word >> 53) & 3,
+            (i.word >> 52) & 1 != 0,
+            (i.word >> 55) & 3,
+        )
+    } else {
+        (f(i, "ASwizzle"), f(i, "NegC") != 0, f(i, "Fmz"))
+    };
+    if fmz > 1 || f(i, "OFmt") > 1 {
+        return Err("half product with FMZ, reserved flush mode or merge output");
+    }
+    let mut p = with(
+        inst(i, i.op().name()),
+        &[
+            if fmz == 1 { "FTZ" } else { "" },
+            if f(i, "Sat") != 0 { "SAT" } else { "" },
+            if f(i, "OFmt") == 1 { "F32" } else { "" },
+        ],
+    );
+    let a = hreg(f(i, "SrcA"), f(i, "NegA") != 0, f(i, "AbsA") != 0, swz)?;
+    let b = match i.enc.src {
+        Src::Reg => hreg(f(i, "SrcB"), false, f(i, "AbsB") != 0, f(i, "BSwizzle"))?,
+        Src::Imm => himm(i),
+        Src::Imm32 => Operand::F16x2((i.word >> 36) as u16, (i.word >> 20) as u16),
+        _ => return Err("half product with a broadcast binary32 constant"),
+    };
+    p.ops.extend([reg(f(i, "Dest")), a, b]);
+    if fused {
+        let c = if full { f(i, "Dest") } else { f(i, "SrcC") };
+        p.ops.push(hreg(c, neg_c, false, f(i, "CSwizzle"))?);
+    }
+    Ok(p)
+}
+
+fn half_compare(i: &Inst) -> Res {
+    let b = match i.enc.src {
+        Src::Reg => hreg(
+            f(i, "SrcB"),
+            f(i, "NegB") != 0,
+            f(i, "AbsB") != 0,
+            f(i, "BSwizzle"),
+        )?,
+        Src::Imm => himm(i),
+        Src::CBuf => half_constant(i, f(i, "NegB") != 0, false)?,
+        _ => return Err("invalid HSET2 source"),
+    };
+    let bop = BOOL
+        .get(f(i, "Bop") as usize)
+        .ok_or("HSET2 boolean operation")?;
+    let mut p = with(
+        inst(i, "HSET2"),
+        &[
+            FCMP[f(i, "Cmp") as usize],
+            if f(i, "Ftz") != 0 { "FTZ" } else { "" },
+            if f(i, "Bval") != 0 { "BF" } else { "" },
+            bop,
+        ],
+    );
+    let source = if i.enc.src == Src::CBuf {
+        p.mods.push(HALF_CBUF_F32);
+        mixed_reg
+    } else {
+        hreg
+    };
+    let a = source(
+        f(i, "SrcA"),
+        f(i, "NegA") != 0,
+        f(i, "AbsA") != 0,
+        f(i, "ASwizzle"),
+    )?;
+    p.ops.extend([reg(f(i, "Dest")), a, b, src_pred(i)]);
+    Ok(p)
+}
+
+fn geometry_io(i: &Inst) -> Res {
+    let d = reg(f(i, "Dest"));
+    let ra = f(i, "SrcA");
+    let a = reg(ra);
+    match i.op() {
+        Op::Al2p => {
+            if f(i, "DestPred") != PT || f(i, "AlSize") != 0 || f(i, "Aio") != 0 {
+                return Err("AL2P with predicate, output address or vector size");
+            }
+            let mut p = inst(i, "IADD3");
+            let off = sext(f(i, "Imm11"), 11) as u32;
+            p.ops.extend([d, a, Operand::Hex(u64::from(off)), reg(RZ)]);
+            Ok(p)
+        }
+        Op::Isberd => {
+            if f(i, "AlSize") | f(i, "IBase") | f(i, "O") | f(i, "P") != 0 {
+                return Err("ISBERD other than map access");
+            }
+            let mut p = inst(i, "ISBERD");
+            p.ops.extend([
+                d,
+                Operand::Mem {
+                    base: Some(Box::new(a)),
+                    ubase: None,
+                    offset: 0,
+                    stride: 0,
+                },
+            ]);
+            p.fields.ra = ra as u8;
+            p.fields.rd = f(i, "Dest") as u8;
+            Ok(p)
+        }
+        _ => {
+            let modifier = match f(i, "OutType") {
+                1 => "EMIT",
+                2 => "CUT",
+                3 => "EMIT_THEN_CUT",
+                _ => return Err("reserved OUT operation"),
+            };
+            let stream = match i.enc.src {
+                Src::Reg | Src::CBuf => int_b(i)?,
+                Src::Imm if f(i, "Imm20") < 4 => int_b(i)?,
+                _ => return Err("OUT geometry stream outside 0..3"),
+            };
+            let mut p = with(inst(i, "OUT"), &[modifier]);
+            p.ops.extend([d, a, stream]);
+            Ok(p)
+        }
+    }
+}
+
+fn pixel_input(i: &Inst) -> Res {
+    let mode = match f(i, "PixMode") {
+        0 => "MSCOUNT",
+        1 => "COVMASK",
+        2 => "COVERED",
+        3 => "OFFSET",
+        4 => "CENTROID_OFFSET",
+        5 => "MY_INDEX",
+        _ => return Err("reserved PIXLD mode"),
+    };
+    let mut p = with(inst(i, "PIXLD"), &[mode]);
+    p.ops.extend([
+        reg(f(i, "Dest")),
+        pred(f(i, "DestPred"), false),
+        reg(f(i, "SrcA")),
+        Operand::Int(f(i, "Imm8") as i8 as i64),
+    ]);
+    Ok(p)
+}
+
+fn imadsp(i: &Inst) -> Res {
+    if f(i, "ASelect") != 0 || f(i, "CSelect") != 0 || f(i, "BSelect") & 1 != 0 {
+        return Err("IMADSP outside U32 by U24 or U16H0 plus U32");
+    }
+    let mut p = integer_product(i)?;
+    p.mnemonic = "IMADSP";
+    p.mods.clear();
+    p.mods
+        .push(if f(i, "BSelect") == 2 { "U16H0" } else { "U24" });
+    Ok(p)
+}
+
+fn video_word(i: &Inst) -> Res {
+    if f(i, "BVideo") == 0
+        || f(i, "ASelect") != 6
+        || f(i, "BSelect") != 6
+        || f(i, "WriteCC") != 0
+        || f(i, "Sat") != 0
+        || f(i, "AvgMode") != 0
+        || f(i, "VideoScale") != 0
+        || f(i, "DFormat") != 0
+        || (i.op() != Op::Vmad && f(i, "VideoOp") != 4)
+    {
+        return Err("video operation outside plain U32 register accumulation");
+    }
+    let mut p = inst(i, i.op().name());
+    if i.op() == Op::Vset {
+        p.mods.push(ICMP[f(i, "VComp") as usize]);
+    }
+    if f(i, "Mv") != 0 {
+        p.mods.push("W");
+    }
+    p.ops.extend([
+        reg(f(i, "Dest")),
+        reg(f(i, "SrcA")),
+        reg(f(i, "SrcB")),
+        reg(f(i, "SrcC")),
+    ]);
+    Ok(p)
+}
+
+fn video_sad(i: &Inst) -> Res {
+    if f(i, "Asel4") != 4
+        || f(i, "Bsel4") != 4
+        || f(i, "LaneMask4") != 15
+        || f(i, "VRed") != 1
+        || f(i, "WriteCC") | f(i, "Sat") | f(i, "SrcAFmt") | f(i, "SrcBFmt") | f(i, "DFormat") != 0
+    {
+        return Err("VABSDIFF4 outside unsigned identity reduction");
+    }
+    let mut p = inst(i, "VABSDIFF4");
+    p.ops.extend([
+        reg(f(i, "Dest")),
+        reg(f(i, "SrcA")),
+        reg(f(i, "SrcB")),
+        reg(f(i, "SrcC")),
+    ]);
+    Ok(p)
+}
+
+fn video_predicate(i: &Inst) -> Res {
+    let a = f(i, "ASelect");
+    if f(i, "BVideo") == 0 || a != f(i, "BSelect") || a & 7 != 6 {
+        return Err("VSETP without matching word operands");
+    }
+    let bop = BOOL
+        .get(f(i, "BoolOp") as usize)
+        .ok_or("VSETP boolean operation")?;
+    let mut p = with(
+        inst(i, "ISETP"),
+        &[
+            ICMP[f(i, "VComp") as usize],
+            if a == 6 { "U32" } else { "" },
+            bop,
+        ],
+    );
+    p.ops.extend([
+        pred(f(i, "DestPred"), false),
+        pred(f(i, "DestPredInv"), false),
+        reg(f(i, "SrcA")),
+        reg(f(i, "SrcB")),
+        src_pred(i),
+    ]);
+    Ok(p)
+}
+
+fn txd(i: &Inst) -> Res {
+    if f(i, "Lc") != 0 || f(i, "DestPred") != PT {
+        return Err("TXD with .LC or a sparse predicate");
+    }
+    let Some(dim @ (0 | 1 | 4 | 5)) = tex_dim(f(i, "Dim")) else {
+        return Err("TXD dimension other than 1D or 2D or their arrays");
+    };
+    let rd = f(i, "Dest");
+    let rd2 = rd2_of(rd).ok_or("TXD writing past R254")?;
+    let aoffi = f(i, "Toff") != 0;
+    tex_inst(
+        i,
+        TexInst {
+            name: "TXD",
+            scr: false,
+            bindless: i.op() == Op::TxdB,
+            mods: &[if aoffi { "AOFFI" } else { "" }],
+            rd,
+            rd2,
+            ra: f(i, "SrcA"),
+            rb: f(i, "SrcB"),
+            dim: Some((dim, &DIMS)),
+            mask: f(i, "WMask") as u8,
+            tex: Tex {
+                aoffi,
+                ..Tex::default()
+            },
+        },
+    )
+}
+
 /// `MOV32I Rd, imm`: SM86 `MOV Rd, imm`.
 fn mov32i(i: &Inst) -> Res {
     mov(i, "MOV32I with a lane mask other than 0xf", || {
@@ -1002,6 +1809,19 @@ fn mov_r(i: &Inst) -> Res {
 /// The source predicate of `i`.
 fn src_pred(i: &Inst) -> Operand {
     pred(f(i, "SrcPred"), f(i, "SrcPredInv") != 0)
+}
+
+fn fchk(i: &Inst) -> Res {
+    if f(i, "ChkModeF") != 0 {
+        return Err("reserved FCHK mode");
+    }
+    let mut p = with(inst(i, "FCHK"), &["DIVIDE"]);
+    p.ops.extend([
+        pred(f(i, "DestPred"), false),
+        reg_m(f(i, "SrcA"), f(i, "NegA") != 0, f(i, "AbsA") != 0),
+        src_b(i, f(i, "NegB") != 0, f(i, "AbsB") != 0)?,
+    ]);
+    Ok(p)
 }
 
 /// `FMNMX`: SM86 `FMNMX` with the same operands, their negation and
@@ -1401,7 +2221,12 @@ fn tex_inst(i: &Inst, t: TexInst<'_>) -> Res {
     if t.bindless {
         p.mods.push("B");
     }
+    let half = matches!(i.op(), Op::TexsF16 | Op::TldsF16 | Op::Tld4sF16);
     p.mods.extend(t.mods.iter().filter(|m| !m.is_empty()));
+    if half {
+        p.mods
+            .insert(if t.name == "TLD4" { 2 } else { 1 }, "F16.RN");
+    }
     if f(i, "Nodep") != 0 {
         p.mods.push("NODEP");
     }
@@ -1442,7 +2267,7 @@ fn tex_inst(i: &Inst, t: TexInst<'_>) -> Res {
         p.ops.push(Operand::Sym(n.to_string()));
         dim = d;
     }
-    if t.mask != 0xf || txq {
+    if t.mask != 0xf || txq || t.name == "TXA" {
         p.ops.push(Operand::Hex(u64::from(t.mask)));
     }
     p.fields = Fields {
@@ -1454,6 +2279,7 @@ fn tex_inst(i: &Inst, t: TexInst<'_>) -> Res {
         tex: Tex {
             handle,
             dim,
+            f16: u8::from(half),
             fault: if txq { 0 } else { PT as u8 },
             ..t.tex
         },
@@ -1604,7 +2430,7 @@ fn tld4(i: &Inst) -> Res {
         TexInst {
             name: "TLD4",
             scr: false,
-            bindless: false,
+            bindless: i.op() == Op::Tld4B,
             mods: &[COMP[usize::from(comp)], off, if dc { "DC" } else { "" }],
             rd,
             rd2,
@@ -1726,7 +2552,7 @@ fn tlds(i: &Inst) -> Res {
 /// `TLD.B`: SM86 `TLD.B` with the same dimension, LOD mode (LZ or LL),
 /// offsets and sample; both read the layer and coordinates from `Ra` on
 /// and the handle, LOD, offsets and sample from `Rb` on. `.CL` stops.
-fn tld_b(i: &Inst) -> Res {
+fn tld(i: &Inst) -> Res {
     if f(i, "Cl") != 0 || f(i, "DestPred") != PT {
         return Err("TLD with .CL or a sparse predicate");
     }
@@ -1744,7 +2570,7 @@ fn tld_b(i: &Inst) -> Res {
         TexInst {
             name: "TLD",
             scr: false,
-            bindless: true,
+            bindless: i.op() == Op::TldB,
             mods: &[
                 lname,
                 if aoffi { "AOFFI" } else { "" },
@@ -1799,6 +2625,28 @@ fn tmml(i: &Inst, bindless: bool) -> Res {
             rb: if bindless { f(i, "SrcB") } else { RZ },
             dim: Some((dim, &DIMS)),
             mask,
+            tex: Tex::default(),
+        },
+    )
+}
+
+/// TXA has a bound handle but no explicit dimension. Keep the four-bit
+/// result mask even when full: no dimension operand separates it from TidB.
+fn txa(i: &Inst) -> Res {
+    let rd = f(i, "Dest");
+    tex_inst(
+        i,
+        TexInst {
+            name: "TXA",
+            scr: false,
+            bindless: false,
+            mods: &[if f(i, "Ndv") != 0 { "NDV" } else { "" }],
+            rd,
+            rd2: (rd + 2).min(RZ),
+            ra: f(i, "SrcA"),
+            rb: RZ,
+            dim: None,
+            mask: f(i, "WMask") as u8,
             tex: Tex::default(),
         },
     )
@@ -2154,20 +3002,47 @@ fn r2p(i: &Inst) -> Res {
     Ok(p)
 }
 
-/// `PSETP`: the pseudo-instruction `PSETP.opAB.opC Pd, Pd2, A, B, C`.
-fn psetp(i: &Inst) -> Res {
+fn p2r(i: &Inst) -> Res {
+    if f(i, "Ccpr") != 0 {
+        return Err("P2R from the condition code");
+    }
+    let mut p = inst(i, "P2R");
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(Operand::Sym("PR".into()));
+    p.ops.push(reg(f(i, "SrcA")));
+    p.ops.push(int_b(i)?);
+    p.ops.push(Operand::Hex(f(i, "ByteSel")));
+    Ok(p)
+}
+
+/// PSET and PSETP share both boolean operations and all three predicate sources.
+fn pset(i: &Inst, flow_info: Option<&Flow>) -> Res {
     let (Some(ab), Some(cc)) = (
         BOOL.get(f(i, "BoolOpAB") as usize),
         BOOL.get(f(i, "BoolOpC") as usize),
     ) else {
-        return Err("PSETP with an invalid boolean operation");
+        return Err("PSET/PSETP with an invalid boolean operation");
     };
-    let mut p = with(inst(i, "PSETP"), &[ab, cc]);
-    p.ops.push(pred(f(i, "DestPred"), false));
-    p.ops.push(pred(f(i, "DestPredInv"), false));
+    let mut p = if i.op() == Op::Pset {
+        let bf = if f(i, "BVal") != 0 { "BF" } else { "" };
+        let mut p = with(inst(i, "PSET"), &[bf, ab, cc]);
+        p.ops.push(reg(f(i, "Dest")));
+        p
+    } else {
+        let mut p = with(inst(i, "PSETP"), &[ab, cc]);
+        p.ops.push(pred(f(i, "DestPred"), false));
+        p.ops.push(pred(f(i, "DestPredInv"), false));
+        p
+    };
     p.ops.push(pred(f(i, "Src2Pred"), f(i, "Src2PredInv") != 0));
     p.ops.push(pred(f(i, "Src1Pred"), f(i, "Src1PredInv") != 0));
-    p.ops.push(pred(f(i, "SrcPred"), f(i, "SrcPredInv") != 0));
+    p.ops.push(src_pred(i));
+    if i.op() == Op::Pset
+        && let Some(mask) = cc_zero(i, flow_info)?
+    {
+        p.mods.push(CC_ZERO);
+        p.ops.push(Operand::Hex(u64::from(mask)));
+    }
     Ok(p)
 }
 
@@ -2343,12 +3218,13 @@ const WSCALE_Z: u64 = 31;
 /// `SR_Y_DIRECTION`, 1.0 or -1.0 by the draw's window origin (envydis's special register 0x12).
 const Y_DIRECTION_SR: u64 = 0x12;
 
-/// The SM86 name of a Maxwell special register that both read the same way (Ryujinx's `SReg` numbers, envydis's
-/// `sreg` names): the lane, the thread and workgroup ids and the lane masks. A warp is 32 lanes on both, so the
-/// lane id and masks are the same bits.
+/// The SM86 name of a shared Maxwell special register: graphics invocation identifiers, the lane, the thread
+/// and workgroup ids, and the lane masks. A warp is 32 lanes on both, so the lane id and masks are the same bits.
 fn sreg86(n: u64) -> Option<&'static str> {
     Some(match n {
         0 => "SR_LANEID",
+        17 => "SR_INVOCATION_ID",
+        29 => "SR_INVOCATION_INFO",
         33 => "SR_TID.X",
         34 => "SR_TID.Y",
         35 => "SR_TID.Z",
@@ -2364,11 +3240,17 @@ fn sreg86(n: u64) -> Option<&'static str> {
     })
 }
 
-/// `S2R` of a W scale factor: `MOV` of 1.0; of `SR_Y_DIRECTION` the pseudo-instruction `S2R.YDIR` (see
+/// `S2R` and `CS2R` of a W scale factor: `MOV` of 1.0; of `SR_Y_DIRECTION` the pseudo-instruction `S2R.YDIR` (see
 /// `relift_gpu_nv::translate::pseudo::Y_DIRECTION`); of the lane, thread and workgroup ids and the lane masks
 /// SM86 `S2R` of the same register ([`sreg86`]). Other registers stop.
 fn s2r(i: &Inst) -> Res {
-    if let Some(name) = sreg86(f(i, "SReg")) {
+    let name = match (i.enc.op, f(i, "SReg")) {
+        (Op::Cs2r, 0x50) => Some("SR_CLOCKLO"),
+        (Op::Cs2r, 0x51) => Some("SR_CLOCKHI"),
+        (Op::Cs2r, 0x52 | 0x53) => return Err("CS2R GLOBALTIMER requires device-wide nanoseconds"),
+        (_, sr) => sreg86(sr),
+    };
+    if let Some(name) = name {
         let mut p = inst(i, "S2R");
         p.ops.push(reg(f(i, "Dest")));
         p.ops.push(Operand::Sym(name.into()));
@@ -2383,6 +3265,9 @@ fn s2r(i: &Inst) -> Res {
         return Ok(p);
     }
     if !matches!(f(i, "SReg"), WSCALE_XY | WSCALE_Z) {
+        if i.enc.op == Op::Cs2r {
+            return Err("CS2R of a counter or unmodeled special register");
+        }
         return Err("S2R of a special register no draw value is known for");
     }
     let mut p = inst(i, "MOV");
@@ -2568,17 +3453,34 @@ fn iadd3(i: &Inst) -> Lowered {
 /// `CSETP Pd, Pd2, CC.test, Ps`: the pseudo-instruction `PSETP.AND.bop Pd, Pd2, T, PT, Ps` with the test's
 /// predicate T (see `flow::cc_read`): `Pd = T bop Ps`, `Pd2 = !T bop Ps`, as Ryujinx's Csetp combines
 /// `GetCondition` and its negation with the source predicate. `.CC` stops.
-fn csetp(i: &Inst) -> Res {
+fn cset(i: &Inst) -> Res {
+    let pair = i.op() == Op::Csetp;
     if f(i, "WriteCC") != 0 {
-        return Err("CSETP that writes the condition code");
+        return Err(if pair {
+            "CSETP that writes the condition code"
+        } else {
+            "CSET that writes the condition code"
+        });
     }
     let Some(bop) = BOOL.get(f(i, "Bop") as usize) else {
-        return Err("CSETP with an invalid boolean operation");
+        return Err(if pair {
+            "CSETP with an invalid boolean operation"
+        } else {
+            "CSET with an invalid boolean operation"
+        });
     };
     let t = cc_cond(i)?.unwrap_or(pred(PT, false));
-    let mut p = with(inst(i, "PSETP"), &["AND", bop]);
-    p.ops.push(pred(f(i, "DestPred"), false));
-    p.ops.push(pred(f(i, "DestPredInv"), false));
+    let mut p = if pair {
+        let mut p = with(inst(i, "PSETP"), &["AND", bop]);
+        p.ops.push(pred(f(i, "DestPred"), false));
+        p.ops.push(pred(f(i, "DestPredInv"), false));
+        p
+    } else {
+        let bf = if f(i, "BVal") != 0 { "BF" } else { "" };
+        let mut p = with(inst(i, "PSET"), &[bf, "AND", bop]);
+        p.ops.push(reg(f(i, "Dest")));
+        p
+    };
     p.ops.push(t);
     p.ops.push(pred(PT, false));
     p.ops.push(src_pred(i));
@@ -2797,6 +3699,48 @@ fn atom(i: &Inst) -> Res {
     Ok(p)
 }
 
+/// SM53 ptxas emits a packed comparator then replacement for `atom.cas`,
+/// and uses Rd directly as the old value. Even a literal zero is packed:
+/// NAK's SM50 encoder warns that the separate RZ modes are unreliable.
+fn cas(i: &Inst) -> Res {
+    if f(i, "BcRz") != 0 || f(i, "AtomsBcRz") != 0 {
+        return Err("CAS without a packed operand pair");
+    }
+    let rd = f(i, "Dest");
+    let rb = f(i, "SrcB");
+    let (mut p, words) = if i.op() == Op::AtomCas {
+        if f(i, "SrcA") == RZ - 1 {
+            return Err("CAS address pair past R254");
+        }
+        let wide = i.word & (1 << 49) != 0;
+        let ty = if wide { "64" } else { "" };
+        let mut p = with(inst(i, "ATOMG"), &["E", "CAS", ty, "STRONG.GPU"]);
+        p.ops.push(pred(PT, false));
+        p.ops.push(reg(rd));
+        p.ops.push(atom_addr(i, sext(i.word >> 28, 20))?);
+        (p, if wide { 2 } else { 1 })
+    } else {
+        match (i.word >> 52) & 7 {
+            4 => {}
+            5 => return Err("a 64-bit shared atomic"),
+            0..=3 => return Err("ATOMS.CAST or CAST.SPIN"),
+            _ => return Err("generic ATOM, not shared CAS"),
+        }
+        let addr = scratch_addr(f(i, "SrcA"), 4 * sext(i.word >> 30, 22))
+            .ok_or("shared CAS at a negative address")?;
+        let mut p = with(inst(i, "ATOMS"), &["CAS"]);
+        p.ops.push(reg(rd));
+        p.ops.push(Operand::Sym(addr));
+        (p, 1)
+    };
+    if rb + 2 * words > RZ || (rd != RZ && rd + words > RZ) {
+        return Err("CAS register tuple past R254");
+    }
+    p.ops.push(reg(rb));
+    p.ops.push(reg(rb + words));
+    Ok(p)
+}
+
 /// `RED.E.op.type [Ra+imm], Rb`: SM86 `RED.E.op.type.STRONG.GPU [Ra.64+imm], Rb`, the atomic without its result
 /// (Ryujinx's Red; nouveau's `emitRED`: operation at 23, type at 20, data register at 0, as Ryujinx's fields).
 /// Ryujinx adds Imm20 unsigned where Atom sign-extends it, so an offset with bit 19 set stops.
@@ -2834,12 +3778,69 @@ fn atoms(i: &Inst) -> Res {
     Ok(p)
 }
 
+/// Plain B2R takes an eight-bit selector. R2B uses a four-bit name in
+/// every mode; WARP and RESULT reads have no index (SM53 nvdisasm).
+fn bar_state(i: &Inst) -> Res {
+    let mode = match f(i, "Mode") {
+        0 => "",
+        1 => "RESULT",
+        2 => "WARP",
+        _ => return Err("reserved barrier transfer mode"),
+    };
+    if i.op() == Op::R2b {
+        let mut p = with(inst(i, "MXR2B"), &[mode]);
+        p.ops
+            .extend([Operand::Hex(f(i, "Name")), reg(f(i, "SrcB"))]);
+        return Ok(p);
+    }
+    let mut p = with(inst(i, "MXB2R"), &[mode]);
+    p.ops.push(reg(f(i, "Dest")));
+    if mode.is_empty() {
+        p.ops.push(Operand::Hex(f(i, "SrcA")));
+    } else if f(i, "SrcA") != RZ {
+        return Err("B2R.WARP with an explicit selector");
+    }
+    Ok(p)
+}
+
+/// SM53 B2R.RESULT has no barrier ID. The value is the last reduction's
+/// result, not a snapshot of a named barrier or the warp arrival mask.
+fn b2r(i: &Inst) -> Res {
+    if f(i, "Mode") != 1 || f(i, "SrcA") != RZ {
+        return Err("B2R without the reduction-result selector");
+    }
+    let mut p = with(inst(i, "B2R"), &["RESULT"]);
+    p.ops.push(reg(f(i, "Dest")));
+    if f(i, "DestPred") != PT {
+        p.ops.push(pred(f(i, "DestPred"), false));
+    }
+    Ok(p)
+}
+
 /// `BAR.SYNC a`: SM86 `BAR.SYNC a`, a barrier of the whole workgroup (Ryujinx's Bar; the translator's BAR). The
 /// barrier id is the immediate at 8 when bit 44 is set (Ryujinx's AFixBar, envydis's `U08_08`), else the register
 /// SrcA; the thread count is the immediate at 20 when bit 43 is set (BFixBar, envydis's `U12_20`), else the
 /// register there, RZ for none. envydis's `sync` is BarOp 0 with bit 39 set, which the source predicate PT gives.
-/// A thread count, the other operations (ARV, RED, SCAN, SYNCALL) and a source predicate other than PT stop.
+/// `BAR.RED` uses the immediate zero count for a whole workgroup and reduces
+/// the source predicate; `B2R.RESULT` retrieves its result later.
 fn bar(i: &Inst) -> Res {
+    if f(i, "BarOp") == 2 {
+        if f(i, "AFixBar") == 0 || f(i, "SrcA") >= 16 {
+            return Err("BAR.RED without an immediate barrier ID in 0..16");
+        }
+        if f(i, "BFixBar") == 0 || f(i, "Imm12") != 0 {
+            return Err("BAR.RED without a zero immediate thread count");
+        }
+        let kind = match f(i, "BarRedOp") {
+            0 => "RED.POPC",
+            1 => "RED.AND",
+            2 => "RED.OR",
+            _ => return Err("reserved BAR.RED operation"),
+        };
+        let mut p = with(inst(i, "BAR"), &[kind]);
+        p.ops.extend([Operand::Hex(f(i, "SrcA")), src_pred(i)]);
+        return Ok(p);
+    }
     if f(i, "BarOp") != 0 || f(i, "BarRedOp") != 0 {
         return Err("BAR other than SYNC");
     }

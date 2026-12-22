@@ -1,0 +1,11 @@
+shaders = 3
+shader0 = copy.slang
+alias0 = hqx_refpass
+filter_linear0 = false
+shader1 = hq2x-halphon.slang
+filter_linear1 = false
+scale_type1 = source
+scale1 = 2.0
+shader2 = copy.slang
+filter_linear2 = false
+scale_type2 = viewport

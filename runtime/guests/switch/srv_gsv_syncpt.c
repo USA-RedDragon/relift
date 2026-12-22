@@ -19,6 +19,33 @@
 #define SLOTS_MAX 256u
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_notify_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_notify_cv = PTHREAD_COND_INITIALIZER;
+static uint64_t g_generation;
+
+uint64_t rl_gsv_counter_generation(void)
+{
+    pthread_mutex_lock(&g_notify_mu);
+    uint64_t n = g_generation;
+    pthread_mutex_unlock(&g_notify_mu);
+    return n;
+}
+
+void rl_gsv_counter_wait_change(uint64_t generation)
+{
+    pthread_mutex_lock(&g_notify_mu);
+    while (generation == g_generation)
+        pthread_cond_wait(&g_notify_cv, &g_notify_mu);
+    pthread_mutex_unlock(&g_notify_mu);
+}
+
+void rl_gsv_counter_notify(void)
+{
+    pthread_mutex_lock(&g_notify_mu);
+    ++g_generation;
+    pthread_cond_broadcast(&g_notify_cv);
+    pthread_mutex_unlock(&g_notify_mu);
+}
 static uint64_t g_counter[COUNTERS_MAX];
 static bool g_counter_used[COUNTERS_MAX];
 
@@ -37,31 +64,30 @@ typedef struct syncpt_session {
 
 static syncpt_session *g_sessions;
 
-static bool reached(uint32_t id, uint64_t value, bool wide, bool nv_held)
+static void fire_slot(slot *t)
 {
-    if (id >= NV_SYNCPOINTS) {
-        if (id - NV_SYNCPOINTS >= COUNTERS_MAX)
-            return false;
-        uint64_t have = g_counter[id - NV_SYNCPOINTS];
-        return wide ? have >= value : (int32_t)((uint32_t)have - (uint32_t)value) >= 0;
+    if (!t->pending)
+        return;
+    bool ready = false;
+    if (t->id < NV_SYNCPOINTS) {
+        ready = nv_sync_valid(t->id) && nv_sync_expired(t->id, (uint32_t)t->value);
+    } else if (t->id - NV_SYNCPOINTS < COUNTERS_MAX) {
+        uint64_t have = g_counter[t->id - NV_SYNCPOINTS];
+        ready = t->wide ? have >= t->value : (int32_t)((uint32_t)have - (uint32_t)t->value) >= 0;
     }
-    if (!nv_held)
-        nv_lock();
-    bool ok = nv_sync_valid(id) && nv_sync_expired(id, (uint32_t)value);
-    if (!nv_held)
-        nv_unlock();
-    return ok;
+    if (ready) {
+        t->pending = false;
+        rl_hos_event_signal(t->ev);
+    }
 }
 
-static void fire_pending(bool nv_held)
+static void fire_pending(bool nv)
 {
     for (syncpt_session *s = g_sessions; s; s = s->next)
         for (uint32_t i = 0; i < SLOTS_MAX; i++) {
             slot *t = &s->slots[i];
-            if (t->pending && reached(t->id, t->value, t->wide, nv_held)) {
-                t->pending = false;
-                rl_hos_event_signal(t->ev);
-            }
+            if ((t->id < NV_SYNCPOINTS) == nv)
+                fire_slot(t);
         }
 }
 
@@ -70,6 +96,7 @@ void rl_gsv_syncpt_changed(void)
     pthread_mutex_lock(&g_mu);
     fire_pending(true);
     pthread_mutex_unlock(&g_mu);
+    rl_gsv_counter_notify();
 }
 
 uint32_t rl_gsv_counter_new(void)
@@ -112,6 +139,22 @@ uint64_t rl_gsv_counter_get(uint32_t id)
     return v;
 }
 
+bool rl_gsv_counter_reached(uint32_t id, uint64_t value)
+{
+    if (id < NV_SYNCPOINTS) {
+        nv_lock();
+        bool ok = nv_sync_valid(id) && nv_sync_expired(id, (uint32_t)value);
+        nv_unlock();
+        return ok;
+    }
+    if (id - NV_SYNCPOINTS >= COUNTERS_MAX)
+        return false;
+    pthread_mutex_lock(&g_mu);
+    bool ok = g_counter_used[id - NV_SYNCPOINTS] && g_counter[id - NV_SYNCPOINTS] >= value;
+    pthread_mutex_unlock(&g_mu);
+    return ok;
+}
+
 void rl_gsv_counter_signal(uint32_t id, uint64_t value)
 {
     if (id < NV_SYNCPOINTS || id - NV_SYNCPOINTS >= COUNTERS_MAX)
@@ -121,6 +164,7 @@ void rl_gsv_counter_signal(uint32_t id, uint64_t value)
         g_counter[id - NV_SYNCPOINTS] = value;
     fire_pending(false);
     pthread_mutex_unlock(&g_mu);
+    rl_gsv_counter_notify();
 }
 
 /** @brief Ping (0): answers the u64 it gets (the SDK sends the system tick). */
@@ -206,6 +250,9 @@ static rl_result syncpt_request_slot_event(rl_ipc_req *r)
     } in;
     if (!rl_srv_in(r, &in, 20))
         return SF_RESULT_INVALID_HEADER;
+    bool nv = ~in.counter < NV_SYNCPOINTS;
+    if (nv)
+        nv_lock();
     pthread_mutex_lock(&g_mu);
     slot *t = slot_of(r, in.slot);
     if (t) {
@@ -214,9 +261,11 @@ static rl_result syncpt_request_slot_event(rl_ipc_req *r)
         t->value = in.value;
         t->wide = in.mode == 1;
         t->pending = true;
-        fire_pending(false);
+        fire_slot(t);
     }
     pthread_mutex_unlock(&g_mu);
+    if (nv)
+        nv_unlock();
     return t ? KR_SUCCESS : SF_RESULT_INVALID_HEADER;
 }
 

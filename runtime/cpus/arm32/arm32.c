@@ -194,6 +194,7 @@ const char *rl_arm32_mode_name(uint32_t m)
 uint64_t rl_arm32_return(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
+    c->poll = 0;
     c->depth--;
     g_stats.returns++;
     return RL_OK;
@@ -226,9 +227,36 @@ int rl_arm32_call_guest(rl_ctx *c, uint8_t *mem, uint32_t pc, uint32_t ret)
         return rl_guest_fatal(c, "arm32", "%u host frames are open at once", depth);
     }
     int r = enter(c, mem, pc);
+    if (r == RL_PENDING && c->depth == depth)
+        r = rl_arm32_call_pending(c, ret);
     if (r == RL_OK && c->depth != depth)
         return rl_guest_fatal(c, "arm32", "the code at 0x%08x left without returning to 0x%08x", pc, ret);
     return r;
+}
+
+/** @brief Where a guest function a hook calls returns to: an address no code is lifted at. */
+#define HOOK_CALL_RETURN 0xFFFFFFF0u
+
+uint32_t rl_arm32_hook_call(rl_ctx *c, uint32_t fn, uint32_t sp, const uint32_t *args, unsigned n)
+{
+    unsigned char saved[offsetof(rl_ctx, pend)];
+    memcpy(saved, c, sizeof saved);
+    for (unsigned i = 0; i < 4; i++)
+        c->r[i] = i < n ? args[i] : 0;
+    c->t = (uint8_t)(fn & 1u);
+    c->r[14] = HOOK_CALL_RETURN | (fn & 1u);
+    c->r[13] = sp & ~7u;
+    int r = rl_arm32_call_guest(c, NULL, fn & (c->t ? ~1u : ~3u), HOOK_CALL_RETURN);
+    if (r != RL_OK) {
+        if (c->pend.kind != RL_PEND_EXIT_PROCESS)
+            rl_guest_fatal(c, "mods", "the guest function 0x%x that a hook called (rl_call) did not return; a call from a hook must return", fn);
+        uint32_t code = c->pend.code;
+        c->pend.kind = RL_PEND_NONE;
+        rl_process_exit(code);
+    }
+    uint32_t r0 = c->r[0];
+    memcpy(c, saved, sizeof saved);
+    return r0;
 }
 
 int rl_arm32_run(rl_ctx *c, uint8_t *mem, uint64_t pc)
@@ -237,7 +265,7 @@ int rl_arm32_run(rl_ctx *c, uint8_t *mem, uint64_t pc)
         c->depth = 0;
         int r = enter(c, mem, (uint32_t)pc);
         rl_pending *p = &rl_common(c)->pend;
-        if (r == RL_OK || p->kind != RL_PEND_REDIRECT)
+        if (r == RL_OK || (p->kind != RL_PEND_REDIRECT && p->kind != RL_PEND_RETURN))
             return r;
         g_stats.redirects++;
         pc = p->pc;

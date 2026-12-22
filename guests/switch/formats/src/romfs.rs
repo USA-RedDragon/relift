@@ -1,5 +1,6 @@
 //! RomFS: the read-only file tree of a game's data.
 
+use std::collections::HashSet;
 use std::io::Write;
 use std::path::Path;
 
@@ -57,20 +58,14 @@ impl Romfs {
         let mut files = Vec::new();
         let mut dirs = Vec::new();
         let mut stack = vec![(0u32, String::new())];
-        let mut visited = 0usize;
-        let limit = dirs_t.len() / 0x18 + 1;
+        let mut seen_dirs = HashSet::from([0u32]);
+        let mut seen_files = HashSet::new();
         while let Some((d, prefix)) = stack.pop() {
-            visited += 1;
-            if visited > limit {
-                return malformed("romfs: directory loop");
-            }
             let at = d as usize;
             let mut child_file = u32_at(&dirs_t, at + 0xC, "romfs dir")?;
-            let mut seen = 0usize;
             while child_file != NONE {
-                seen += 1;
-                if seen > files_t.len() / 0x20 + 1 {
-                    return malformed("romfs: file loop");
+                if !seen_files.insert(child_file) {
+                    return malformed("romfs: repeated file record");
                 }
                 let f = child_file as usize;
                 let name = name_at(&files_t, f + 0x20, f + 0x1C, "romfs file")?;
@@ -90,11 +85,9 @@ impl Romfs {
                 child_file = u32_at(&files_t, f + 4, "romfs file")?;
             }
             let mut child = u32_at(&dirs_t, at + 8, "romfs dir")?;
-            let mut seen = 0usize;
             while child != NONE {
-                seen += 1;
-                if seen > limit {
-                    return malformed("romfs: directory loop");
+                if !seen_dirs.insert(child) {
+                    return malformed("romfs: repeated directory record");
                 }
                 let c = child as usize;
                 let name = name_at(&dirs_t, c + 0x18, c + 0x14, "romfs dir")?;

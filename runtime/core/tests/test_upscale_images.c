@@ -17,6 +17,9 @@
 #include "ffxfi.h"
 #include "hostlib.h"
 #include "scenein.h"
+#include "vkdev.h"
+#include "metalfx.h"
+#include "png.h"
 
 #include <relift/sceneup.h>
 #include <relift/settings.h>
@@ -37,6 +40,7 @@ static struct {
     bool tried, ok;
     VkInstance inst;
     VkPhysicalDevice phys;
+    bool asr_supported;
     VkDevice dev;
     VkQueue queue;
     VkCommandPool pool;
@@ -53,6 +57,8 @@ static struct {
 #undef T_FIELD
 } T;
 
+static bool metal_test_interop;
+
 static bool start(void)
 {
     if (T.tried)
@@ -62,8 +68,15 @@ static bool start(void)
     if (!gipa)
         return false;
     PFN_vkCreateInstance create = (PFN_vkCreateInstance)gipa(NULL, "vkCreateInstance");
-    VkApplicationInfo app = { .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .apiVersion = VK_API_VERSION_1_1 };
+    VkApplicationInfo app = { .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .apiVersion = VK_API_VERSION_1_2 };
     VkInstanceCreateInfo ii = { .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app };
+#ifdef RL_HAS_METALFX
+    rl_metal_export queue_export = RL_METAL_QUEUE_EXPORT;
+    if (metal_test_interop)
+        ii.pNext = &queue_export;
+#else
+    (void)metal_test_interop;
+#endif
     if (!create || create(&ii, NULL, &T.inst) != VK_SUCCESS)
         return false;
     PFN_vkEnumeratePhysicalDevices en = (PFN_vkEnumeratePhysicalDevices)gipa(T.inst, "vkEnumeratePhysicalDevices");
@@ -96,7 +109,31 @@ static bool start(void)
                 exts[nexts++] = want[k];
                 break;
             }
+#ifdef RL_HAS_METALFX
+    if (metal_test_interop && nexts < 64) {
+        uint32_t count = 512;
+        if (ext_fn(T.phys, NULL, &count, have) >= 0)
+            for (uint32_t i = 0; i < count; i++)
+                if (!strcmp(have[i].extensionName, "VK_EXT_metal_objects")) {
+                    exts[nexts++] = "VK_EXT_metal_objects";
+                    break;
+                }
+    }
+#endif
+    VkPhysicalDeviceShaderFloat16Int8Features half = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES
+    };
+    VkPhysicalDeviceFeatures2 available = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &half };
+    if (props.apiVersion >= VK_API_VERSION_1_2) {
+        ((PFN_vkGetPhysicalDeviceFeatures2)gipa(T.inst, "vkGetPhysicalDeviceFeatures2"))(T.phys, &available);
+        T.asr_supported = half.shaderFloat16 && available.features.shaderInt16 &&
+                         available.features.shaderStorageImageExtendedFormats &&
+                         available.features.shaderStorageImageWriteWithoutFormat;
+        feat.shaderInt16 = T.asr_supported;
+        half.shaderInt8 = VK_FALSE;
+    }
     VkDeviceCreateInfo di = { .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+                              .pNext = T.asr_supported ? &half : NULL,
                               .enabledExtensionCount = nexts,
                               .ppEnabledExtensionNames = exts,
                               .queueCreateInfoCount = 1,
@@ -296,6 +333,7 @@ static rl_post_device device(void)
     rl_post_device d = { .instance = (uint64_t)(uintptr_t)T.inst,
                          .physical_device = (uint64_t)(uintptr_t)T.phys,
                          .device = (uint64_t)(uintptr_t)T.dev,
+                         .asr_supported = T.asr_supported,
                          .queue = (uint64_t)(uintptr_t)T.queue };
     memcpy(&d.get_device_proc_addr, &T.gdpa, sizeof T.gdpa);
     return d;
@@ -322,6 +360,108 @@ static void scene(uint32_t *px, uint32_t w, uint32_t h)
             uint32_t r = disc ? 250 : x * 255 / w, g = disc ? 30 : ((x ^ y) & 4 ? 200 : 40), b = y * 255 / h;
             px[y * w + x] = r | g << 8 | b << 16 | 0xff000000u;
         }
+}
+
+static void metalfx_png(const char *name, const uint32_t *pixels, uint32_t w, uint32_t h)
+{
+    const char *dir = getenv("RELIFT_TEST_METALFX_DIR");
+    if (dir) {
+        char path[1024];
+        int n = snprintf(path, sizeof path, "%s/%s.png", dir, name);
+        CHECK(n > 0 && (size_t)n < sizeof path);
+        CHECK(rl_png_write_rgb(path, w, h, (const uint8_t *)pixels, (size_t)w * 4, false));
+    }
+}
+
+static void metalfx_compare(uint32_t choice, bool fallback)
+{
+    metal_test_interop = !fallback;
+    bool ready = start();
+    metal_test_interop = false;
+    CHECK(ready);
+    if (!T.ok)
+        return;
+    enum { W = 240, H = 160, OW = W * 2, OH = H * 2 };
+    static uint32_t src[W * H], fsr[OW * OH], got[OW * OH];
+    scene(src, W, H);
+    img color = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    img out = image(OW, OH, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    fill(&color, src);
+    fill(&out, NULL);
+    rl_post_device d = device();
+    rl_upscale_inputs in = { .color = view_of(&color), .out = view_of(&out),
+                            .in = { 0, 0, W, H }, .out_rect = { 0, 0, OW, OH } };
+    rl_upscaler *u = rl_upscaler_new(&d, RL_UPSCALE_FSR1, RL_UPSCALE_IMAGES);
+    CHECK(run_stage(u, &in));
+    read_back(&out, fsr);
+    rl_upscaler_free(u);
+    fill(&out, NULL);
+    img depth = { 0 }, motion = { 0 };
+    if (choice == RL_UPSCALE_METALFX_TEMPORAL) {
+        static float z[W * H];
+        static uint32_t mv[W * H];
+        for (size_t i = 0; i < W * H; i++)
+            z[i] = 0.5f;
+        depth = image(W, H, VK_FORMAT_R32_SFLOAT, 4);
+        motion = image(W, H, VK_FORMAT_R16G16_SFLOAT, 4);
+        fill(&depth, z);
+        fill(&motion, mv);
+        in.depth = view_of(&depth);
+        in.motion = view_of(&motion);
+        in.motion_scale[0] = in.motion_scale[1] = 1.0f;
+    }
+    u = rl_upscaler_new(&d, choice, RL_UPSCALE_IMAGES);
+    CHECK(run_stage(u, &in));
+    CHECK_EQ(rl_upscale_effective(), fallback ? RL_UPSCALE_FSR1 : choice);
+    read_back(&out, got);
+    uint32_t different = 0;
+    for (size_t i = 0; i < OW * OH; i++)
+        different += (got[i] & 0xffffffu) != (fsr[i] & 0xffffffu);
+    printf("    %s vs FSR1: %u/%u RGB pixels differ\n", rl_upscale_name(choice), different, OW * OH);
+    if (fallback)
+        CHECK_EQ(memcmp(got, fsr, sizeof got), 0);
+    else {
+        CHECK(different > OW * OH / 20);
+        metalfx_png("fsr1", fsr, OW, OH);
+        metalfx_png(rl_upscale_name(choice), got, OW, OH);
+    }
+    CHECK((got[OH / 3 * OW + OW / 2] & 255) > 230);
+    CHECK((got[OH / 3 * OW + 12] & 255) < 30);
+    rl_upscaler_free(u);
+    if (depth.image) {
+        image_free(&depth);
+        image_free(&motion);
+    }
+    image_free(&color);
+    image_free(&out);
+}
+
+TEST(upscale_images_metalfx_spatial_matches_scene_not_fsr1)
+{
+    if (!getenv("RELIFT_TEST_METALFX")) {
+        t_skip("requires an opted-in MetalFX Mac");
+        return;
+    }
+    metalfx_compare(RL_UPSCALE_METALFX_SPATIAL, false);
+}
+
+TEST(upscale_images_metalfx_temporal_matches_scene_not_fsr1)
+{
+    if (!getenv("RELIFT_TEST_METALFX")) {
+        t_skip("requires an opted-in MetalFX Mac");
+        return;
+    }
+    metalfx_compare(RL_UPSCALE_METALFX_TEMPORAL, false);
+}
+
+TEST(upscale_images_metalfx_without_interop_matches_fsr1)
+{
+    if (!start()) {
+        t_skip("requires Vulkan readback");
+        return;
+    }
+    metalfx_compare(RL_UPSCALE_METALFX_SPATIAL, true);
+    metalfx_compare(RL_UPSCALE_METALFX_TEMPORAL, true);
 }
 
 TEST(upscale_images_spatial_choices_run_on_images)
@@ -427,12 +567,18 @@ static float smooth(float x, float y)
     return 0.5f + 0.2f * sinf(tau * x / 13.0f) + 0.2f * cosf(tau * y / 11.0f);
 }
 
+static void check_bilinear_corners(const uint32_t *frame, const uint32_t *got, uint32_t w, uint32_t h)
+{
+    uint32_t dw = 2 * w, dh = 2 * h;
+    CHECK_EQ(got[0], frame[0]);
+    CHECK_EQ(got[dw - 1], frame[w - 1]);
+    CHECK_EQ(got[(dh - 1) * dw], frame[(h - 1) * w]);
+    CHECK_EQ(got[dh * dw - 1], frame[h * w - 1]);
+}
+
 /**
- * @brief Spatial choice from a W by H frame of smooth() drawn with the jitter (jx, jy) the way DLSS takes it (a render
- * pixel's center shows the picture at the center minus the jitter) to twice its size, the stage given the jitter
- * times jsign; the mean channel difference from smooth() at the output pixels' centers, away from the edges.
  */
-static double spatial_jittered(uint32_t choice, float jx, float jy, float jsign)
+static double spatial_jittered(rl_upscaler *u, float jx, float jy, float jsign)
 {
     enum { W = 48, H = 32, DW = 2 * W, DH = 2 * H };
     static uint32_t frame[W * H], got[DW * DH];
@@ -444,16 +590,16 @@ static double spatial_jittered(uint32_t choice, float jx, float jy, float jsign)
     img color = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4), dst = image(DW, DH, VK_FORMAT_R8G8B8A8_UNORM, 4);
     fill(&color, frame);
     fill(&dst, NULL);
-    rl_post_device d = device();
-    rl_upscaler *u = rl_upscaler_new(&d, choice, RL_UPSCALE_IMAGES);
-    double err = 999.0;
+    double err = INFINITY;
     rl_upscale_inputs ui = { .color = { .handle = (uint64_t)(uintptr_t)color.view, .width = W, .height = H },
                              .jitter = { jsign * jx, jsign * jy },
                              .in = { 0, 0, W, H },
                              .out = { .handle = (uint64_t)(uintptr_t)dst.view, .width = DW, .height = DH },
                              .out_rect = { 0, 0, DW, DH } };
-    if (u && run_stage(u, &ui)) {
+    if (run_stage(u, &ui)) {
         read_back(&dst, got);
+        if (rl_upscaler_choice(u) == RL_UPSCALE_BILINEAR && jx == 0.0f && jy == 0.0f)
+            check_bilinear_corners(frame, got, W, H);
         double sum = 0.0;
         uint32_t n = 0;
         for (uint32_t y = 6; y + 6 < DH; y++)
@@ -462,7 +608,6 @@ static double spatial_jittered(uint32_t choice, float jx, float jy, float jsign)
                             255.0 * (double)smooth(((float)x + 0.5f) / 2.0f, ((float)y + 0.5f) / 2.0f));
         err = sum / n;
     }
-    rl_upscaler_free(u);
     image_free(&color);
     image_free(&dst);
     return err;
@@ -475,12 +620,21 @@ TEST(upscale_spatial_choices_take_out_the_jitter_inside_a_frame)
     static const uint32_t choices[] = { RL_UPSCALE_BILINEAR, RL_UPSCALE_SHARP_BILINEAR, RL_UPSCALE_LANCZOS,
                                         RL_UPSCALE_FSR1, RL_UPSCALE_NIS, RL_UPSCALE_SGSR };
     static const float jit[][2] = { { 0.25f, -0.1667f }, { -0.375f, 0.2778f }, { 0.4375f, -0.4630f } };
-    for (size_t c = 0; c < sizeof choices / sizeof choices[0]; c++)
+    rl_post_device d = device();
+    for (size_t c = 0; c < sizeof choices / sizeof choices[0]; c++) {
+        rl_upscaler *u = rl_upscaler_new(&d, choices[c], RL_UPSCALE_IMAGES);
+        CHECK(u != NULL);
+        double still = spatial_jittered(u, 0.0f, 0.0f, 1.0f);
+        CHECK(isfinite(still));
         for (size_t j = 0; j < sizeof jit / sizeof jit[0]; j++) {
-            double still = spatial_jittered(choices[c], 0.0f, 0.0f, 1.0f);
-            double taken = spatial_jittered(choices[c], jit[j][0], jit[j][1], 1.0f);
-            double left = spatial_jittered(choices[c], jit[j][0], jit[j][1], 0.0f);
-            double turned = spatial_jittered(choices[c], jit[j][0], jit[j][1], -1.0f);
+            rl_upscaler *fresh = j == 0 ? rl_upscaler_new(&d, choices[c], RL_UPSCALE_IMAGES) : u;
+            CHECK(fresh != NULL);
+            double taken = spatial_jittered(fresh, jit[j][0], jit[j][1], 1.0f);
+            if (j == 0)
+                rl_upscaler_free(fresh);
+            double left = spatial_jittered(u, jit[j][0], jit[j][1], 0.0f);
+            double turned = spatial_jittered(u, jit[j][0], jit[j][1], -1.0f);
+            CHECK(isfinite(taken) && isfinite(left) && isfinite(turned));
             printf("    %s jitter %+.4f,%+.4f: mean difference %.2f taken out, %.2f left in, %.2f turned (%.2f "
                    "without jitter)\n",
                    rl_upscale_name(choices[c]), (double)jit[j][0], (double)jit[j][1], taken, left, turned, still);
@@ -488,6 +642,8 @@ TEST(upscale_spatial_choices_take_out_the_jitter_inside_a_frame)
             CHECK(left < turned);
             CHECK(taken < still + 1.5);
         }
+        rl_upscaler_free(u);
+    }
 }
 
 /**
@@ -749,6 +905,56 @@ TEST(upscale_fsr3_keeps_contrast_on_animated_strands_without_object_motion)
     image_free(&mv);
 }
 
+TEST(upscale_asr_matches_arm_balanced_after_sixteen_frames)
+{
+    const uint32_t choice = RL_UPSCALE_ASR;
+    CHECK(rl_upscale_temporal(choice));
+    if (!start())
+        return;
+    rl_post_device d = device();
+    rl_upscaler *u = rl_upscaler_new(&d, choice, RL_UPSCALE_IMAGES);
+    CHECK(u != NULL);
+    CHECK_EQ(rl_upscaler_choice(u), T.asr_supported ? choice : RL_UPSCALE_FSR2);
+    rl_upscaler_free(u);
+    d.asr_supported = false;
+    u = rl_upscaler_new(&d, choice, RL_UPSCALE_IMAGES);
+    CHECK(u != NULL);
+    CHECK_EQ(rl_upscaler_choice(u), RL_UPSCALE_FSR2);
+    rl_upscaler_free(u);
+    if (!T.asr_supported)
+        return;
+    enum { W = 64, H = 48 };
+    uint32_t src[W * H], got[W * H];
+    uint8_t ref[W * H * 4];
+    for (int ramp = 0; ramp < 2; ramp++) {
+        for (uint32_t i = 0; i < W * H; i++)
+            src[i] = ramp ? 0xff000000u | (i % W) * 4 | (i / W) * 5 << 8 | (255 - (i % W) * 2) << 16 : 0xff2050c8u;
+        char path[1024];
+        const char *slash = strrchr(__FILE__, '/');
+        snprintf(path, sizeof path, "%.*s/data/asr/%s.raw", (int)(slash ? slash - __FILE__ : 0), __FILE__,
+                 ramp ? "ramp" : "flat");
+        FILE *fp = fopen(path, "rb");
+        CHECK(fp != NULL);
+        if (!fp)
+            return;
+        size_t size = fread(ref, 1, sizeof ref, fp);
+        fclose(fp);
+        CHECK_EQ(size, sizeof ref);
+        CHECK(temporal_run(choice, src, W, H, got));
+        int worst = 0;
+        double sum = 0;
+        for (int i = 0; i < W * H; i++)
+            for (int k = 0; k < 3; k++) {
+                int diff = abs((int)((got[i] >> (8 * k)) & 255) - ref[4 * i + k]);
+                worst = diff > worst ? diff : worst;
+                sum += diff;
+            }
+        printf("    ASR %s vs Arm fragment SDK: max %d, mean %.4f\n", ramp ? "ramp" : "flat", worst, sum / (3 * W * H));
+        CHECK(sum / (3 * W * H) < 0.5);
+        CHECK(worst <= 16);
+    }
+}
+
 TEST(upscale_fsr3_keeps_still_pictures_at_ratio_one)
 {
     if (!start())
@@ -887,6 +1093,27 @@ static void takes_camera_motion(uint32_t choice, const char *name)
     CHECK(made < 0.7 * turned);
 }
 
+TEST(upscale_images_metalfx_temporal_tracks_motion)
+{
+    if (!getenv("RELIFT_TEST_METALFX")) {
+        t_skip("requires an opted-in MetalFX Mac");
+        return;
+    }
+    metal_test_interop = true;
+    bool ready = start();
+    metal_test_interop = false;
+    CHECK(ready);
+    if (!ready)
+        return;
+    const uint32_t choice = RL_UPSCALE_METALFX_TEMPORAL;
+    double correct = temporal_moving(choice, 240, 160, 1, 1, 1);
+    CHECK_EQ(rl_upscale_effective(), choice);
+    double reversed = temporal_moving(choice, 240, 160, 1, 1, -1);
+    CHECK_EQ(rl_upscale_effective(), choice);
+    printf("    MetalFX 2x mean channel error: motion %.2f, reversed %.2f\n", correct, reversed);
+    CHECK(correct < reversed);
+}
+
 TEST(upscale_fsr2_makes_the_camera_motion_from_depth)
 {
     if (start())
@@ -969,6 +1196,37 @@ TEST(sceneup_srgb_roundtrip_stages_linear_colour_and_preserves_alpha)
     image_free(&dst);
 }
 
+TEST(upscale_restores_the_replaced_pass_luma_stencil_after_decode)
+{
+    if (!start())
+        return;
+    enum { W = 8, H = 4 };
+    uint32_t enc[W * H], got[W * H];
+    for (unsigned i = 0; i < W * H; i++)
+        enc[i] = 0xff606060u;
+    enc[W + 3] = 0xff808080u;
+    img color = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4), dst = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    fill(&color, enc);
+    fill(&dst, NULL);
+    rl_post_device d = device();
+    rl_upscaler *u = rl_upscaler_new(&d, RL_UPSCALE_BILINEAR, RL_UPSCALE_IMAGES);
+    CHECK(u != NULL);
+    if (u) {
+        rl_upscale_inputs ui = { .color = view_of(&color), .in = { 0, 0, W, H }, .out = view_of(&dst),
+                                 .out_rect = { 0, 0, W, H }, .color_transfer = RL_UPSCALE_TRANSFER_SQRT,
+                                 .scene_detail = 2.5f, .scene_tile = 4 };
+        CHECK(run_stage(u, &ui));
+        read_back(&dst, got);
+        double dark = 96.0 * 96.0 / 255, light = 128.0 * 128.0 / 255, step = (light - dark) * 2.5 / 8;
+        CHECK(abs((int)(got[W + 3] & 255) - (int)lrint(light + 3 * step)) <= 1);
+        CHECK(abs((int)(got[W + 2] & 255) - (int)lrint(dark - step)) <= 1);
+        CHECK(abs((int)(got[W + 4] & 255) - (int)lrint(dark)) <= 1);
+        rl_upscaler_free(u);
+    }
+    image_free(&color);
+    image_free(&dst);
+}
+
 TEST(upscale_decodes_a_square_root_colour_into_the_output)
 {
     if (!start())
@@ -1021,6 +1279,94 @@ static void takes_dlss_conventions(uint32_t choice, const char *name)
            name, W, H, 2 * W, 2 * H, still, still_flip, moving, moving_flip);
     CHECK(still < 0.7 * still_flip);
     CHECK(moving < 0.7 * moving_flip);
+}
+
+/** @brief An odd-size reset after a different render size must match a cold start, without sampling the padding. */
+TEST(upscale_sgsr2_resets_on_a_padded_dynamic_render_rectangle)
+{
+    if (!T_NEED_VK(rl_vkdev_probe()) || !T_CHECK_SETUP(start()))
+        return;
+    enum { W = 19, H = 15, DW = 31, DH = 23 };
+    uint32_t pixels[W * H], first[DW * DH], second[DW * DH], reset[DW * DH], mv[W * H] = { 0 };
+    float depth[W * H];
+    scene(pixels, W, H);
+    for (int i = 0; i < W * H; i++) {
+        depth[i] = 0.5f;
+        if (i % W >= 13 || i / W >= 9)
+            pixels[i] = 0xffff00ffu;
+    }
+    img src = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4), dst = image(DW, DH, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    img z = image(W, H, VK_FORMAT_R32_SFLOAT, 4), motion = image(W, H, VK_FORMAT_R16G16_SFLOAT, 4);
+    fill(&src, pixels);
+    fill(&dst, NULL);
+    fill(&z, depth);
+    fill(&motion, mv);
+    rl_post_device d = device();
+    rl_upscaler *u = rl_upscaler_new(&d, RL_UPSCALE_SGSR2, RL_UPSCALE_IMAGES);
+    CHECK(u != NULL);
+    if (u) {
+        rl_upscale_inputs in = { .color = view_of(&src), .out = view_of(&dst), .depth = view_of(&z),
+                                 .depth_inverted = true, .motion = view_of(&motion), .motion_scale = { 1, 1 },
+                                 .in = { 0, 0, 13, 9 }, .out_rect = { 0, 0, DW, DH }, .jitter = { 0.375f, -0.25f } };
+        CHECK(run_stage(u, &in));
+        CHECK_EQ(rl_upscale_effective(), RL_UPSCALE_SGSR2);
+        read_back(&dst, first);
+        in.in.width = W;
+        in.in.height = H;
+        CHECK(run_stage(u, &in));
+        read_back(&dst, second);
+        CHECK(memcmp(first, second, sizeof first) != 0);
+        for (int i = 0; i < W * H; i++)
+            if (i % W >= 13 || i / W >= 9)
+                pixels[i] = 0xff00ff00u;
+        fill(&src, pixels);
+        in.in.width = 13;
+        in.in.height = 9;
+        in.reset = true;
+        CHECK(run_stage(u, &in));
+        read_back(&dst, reset);
+        CHECK(memcmp(first, reset, sizeof first) == 0);
+        in.depth.handle = 0;
+        CHECK(run_stage(u, &in));
+        CHECK_EQ(rl_upscale_effective(), RL_UPSCALE_SGSR);
+        rl_upscaler_free(u);
+    }
+    image_free(&motion);
+    image_free(&z);
+    image_free(&dst);
+    image_free(&src);
+}
+
+TEST(upscale_sgsr2_keeps_still_pictures_at_ratio_one)
+{
+    if (!T_NEED_VK(rl_vkdev_probe()) || !T_CHECK_SETUP(start()))
+        return;
+    int flat, ramp;
+    still_pictures(RL_UPSCALE_SGSR2, "sgsr2", &flat, &ramp);
+    CHECK(flat <= 2);
+    CHECK(ramp <= 3);
+}
+
+TEST(upscale_sgsr2_makes_the_camera_motion_from_depth)
+{
+    if (T_NEED_VK(rl_vkdev_probe()) && T_CHECK_SETUP(start()))
+        takes_camera_motion(RL_UPSCALE_SGSR2, "sgsr2");
+}
+
+TEST(upscale_sgsr2_takes_the_jitter_and_motion_vectors_as_dlss_gives_them)
+{
+    if (!T_NEED_VK(rl_vkdev_probe()) || !T_CHECK_SETUP(start()))
+        return;
+    CHECK(!strcmp(rl_upscale_name(RL_UPSCALE_SGSR2), "sgsr2"));
+    CHECK(rl_upscale_temporal(RL_UPSCALE_SGSR2));
+    CHECK_EQ(rl_upscale_spatial(RL_UPSCALE_SGSR2), RL_UPSCALE_SGSR);
+    takes_dlss_conventions(RL_UPSCALE_SGSR2, "sgsr2");
+}
+
+TEST(upscale_asr_takes_the_jitter_and_motion_vectors_as_dlss_gives_them)
+{
+    if (start() && T.asr_supported)
+        takes_dlss_conventions(RL_UPSCALE_ASR, "asr");
 }
 
 TEST(upscale_fsr2_takes_the_jitter_and_motion_vectors_as_dlss_gives_them)
@@ -1334,8 +1680,10 @@ TEST(upscale_auto_runs_the_choice_for_its_device_class)
     CHECK(u != NULL);
     if (u) {
         uint32_t c = rl_upscaler_choice(u);
-        if (p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
-            CHECK(c == RL_UPSCALE_DLSS || c == RL_UPSCALE_FALLBACK_TEMPORAL);
+        if (p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU && p.vendorID == 0x1002)
+            CHECK(c == RL_UPSCALE_FSR3 || c == RL_UPSCALE_FSR2 || c == RL_UPSCALE_TAA);
+        else if (p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
+            CHECK(c == RL_UPSCALE_DLSS || c == RL_UPSCALE_FALLBACK_TEMPORAL || c == RL_UPSCALE_TAA);
         else
             CHECK_EQ(c, RL_UPSCALE_TAA);
     }
@@ -1353,6 +1701,86 @@ TEST(upscale_vendor_fallback_reports_the_recorded_choice)
     still_pictures(RL_UPSCALE_FSR4, "FSR 4 fallback", &a, &b);
     CHECK_EQ(rl_upscale_effective(), RL_UPSCALE_FSR2);
     CHECK_EQ(a, 0);
+}
+
+/** @brief SMAAResolvePS's point reprojection and velocity rejection on actual neighbourhood-blended frames.
+ * A second instance reset every frame supplies the unaccumulated subsamples. */
+TEST(upscale_smaa_t2x_resolves_exactly_two_jittered_samples)
+{
+    if (!T_NEED_VK(rl_vkdev_probe()) || !T_CHECK_SETUP(start()))
+        return;
+    enum { W = 63, H = 39, N = W * H };
+    static uint32_t src[N], prev[N], cur[N], got[N];
+    static float depth[N], motion[N * 2];
+    rl_post_device d = device();
+    rl_upscaler *u = rl_upscaler_new(&d, RL_UPSCALE_SMAA_T2X, RL_UPSCALE_IMAGES);
+    CHECK(u != NULL);
+    CHECK(rl_upscale_temporal(RL_UPSCALE_SMAA_T2X));
+    CHECK_EQ(rl_upscale_native_aa(RL_POST_AA_SMAA_T2X), RL_UPSCALE_SMAA_T2X);
+    CHECK_EQ(rl_upscale_spatial(RL_UPSCALE_SMAA_T2X), RL_UPSCALE_BILINEAR);
+    rl_upscaler *single = rl_upscaler_new(&d, RL_UPSCALE_SMAA_T2X, RL_UPSCALE_IMAGES);
+    CHECK(single != NULL);
+    img color = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4), dst = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    img dep = image(W, H, VK_FORMAT_R32_SFLOAT, 4), mv = image(W, H, VK_FORMAT_R32G32_SFLOAT, 8);
+    fill(&dst, NULL);
+    fill(&dep, depth);
+    rl_upscale_inputs ui = { .color = view_of(&color), .out = view_of(&dst), .depth = view_of(&dep),
+                             .motion = view_of(&mv), .motion_scale = { 1, 1 }, .pre_exposure = 1,
+                             .in = { 0, 0, W, H }, .out_rect = { 0, 0, W, H } };
+    fill(&color, src);
+    fill(&mv, motion);
+    CHECK(run_stage(u, &ui));
+    CHECK_EQ(rl_upscale_effective(), RL_UPSCALE_SMAA_T2X);
+    int worst = 0, blended = 0, softened = 0;
+    for (int frame = 0; frame < 6; frame++) {
+        scene(src, W, H);
+        int dx = frame < 3 ? -2 : 0;
+        for (int i = 0; i < N; i++) {
+            src[i] ^= (uint32_t)(frame * 41);
+            motion[2 * i] = (float)dx;
+        }
+        fill(&color, src);
+        fill(&mv, motion);
+        ui.jitter[0] = ui.jitter[1] = frame % 2 ? -0.25f : 0.25f;
+        ui.reset = true;
+        CHECK(run_stage(single, &ui));
+        read_back(&dst, cur);
+        ui.reset = frame == 5;
+        CHECK(run_stage(u, &ui));
+        read_back(&dst, got);
+            for (int i = 0; i < N; i++) {
+            bool use = !ui.reset && frame != 0 && frame != 3 && i % W + dx >= 0;
+            softened += (cur[i] & 0xffffff) != (src[i] & 0xffffff);
+            for (int shift = 0; shift < 24; shift += 8) {
+                int a = (cur[i] >> shift) & 255;
+                int b = use ? (prev[i + dx] >> shift) & 255 : a;
+                int diff = abs((int)((got[i] >> shift) & 255) - (a + b + 1) / 2);
+                worst = diff > worst ? diff : worst;
+                blended += use && abs(a - b) > 16;
+            }
+        }
+        memcpy(prev, cur, sizeof prev);
+    }
+    printf("    SMAA T2x: %d softened pixels, %d mixed channels, resolve error %d\n", softened, blended, worst);
+    CHECK(softened > 100 && blended > 100 && worst <= 1);
+    ui.motion.handle = 0;
+    ui.jitter[0] = ui.jitter[1] = 0;
+    CHECK(run_stage(u, &ui));
+    CHECK_EQ(rl_upscale_effective(), RL_UPSCALE_BILINEAR);
+    read_back(&dst, got);
+    CHECK(memcmp(got, src, sizeof got) == 0);
+    rl_upscaler_free(single);
+    rl_upscaler_free(u);
+    image_free(&color);
+    image_free(&dep);
+    image_free(&mv);
+    image_free(&dst);
+}
+
+TEST(upscale_smaa_t2x_takes_the_jitter_and_motion_vectors_as_dlss_gives_them)
+{
+    if (T_NEED_VK(rl_vkdev_probe()) && T_CHECK_SETUP(start()))
+        takes_dlss_conventions(RL_UPSCALE_SMAA_T2X, "smaa_t2x");
 }
 
 TEST(upscale_taa_keeps_still_pictures_at_ratio_one)
@@ -2010,8 +2438,8 @@ static bool fg_one(const uint32_t *prev, const uint32_t *cur, const float *mv, c
     uint64_t field = rl_fg_latest();
     to_transfer_src(a.image);
     to_transfer_src(b.image);
-    rl_fg_frame fp = { (uint64_t)(uintptr_t)a.image, VK_FORMAT_R8G8B8A8_UNORM, w, h };
-    rl_fg_frame fc = { (uint64_t)(uintptr_t)b.image, VK_FORMAT_R8G8B8A8_UNORM, w, h };
+    rl_fg_frame fp = { (uint64_t)(uintptr_t)a.image, VK_FORMAT_R8G8B8A8_UNORM, w, h, 0 };
+    rl_fg_frame fc = { (uint64_t)(uintptr_t)b.image, VK_FORMAT_R8G8B8A8_UNORM, w, h, 0 };
     uint64_t out[RL_FG_MADE_MAX] = { 0 };
     rl_post_device dev_fg = device();
     begin();
@@ -2056,8 +2484,8 @@ static bool fg_flow_run(uint32_t (*p)(int, int), int w, int h, int step, int fra
         to_transfer_src(cur->image);
         if (k == 0)
             continue;
-        rl_fg_frame fp = { (uint64_t)(uintptr_t)prev->image, VK_FORMAT_R8G8B8A8_UNORM, (uint32_t)w, (uint32_t)h };
-        rl_fg_frame fc = { (uint64_t)(uintptr_t)cur->image, VK_FORMAT_R8G8B8A8_UNORM, (uint32_t)w, (uint32_t)h };
+        rl_fg_frame fp = { (uint64_t)(uintptr_t)prev->image, VK_FORMAT_R8G8B8A8_UNORM, (uint32_t)w, (uint32_t)h, 0 };
+        rl_fg_frame fc = { (uint64_t)(uintptr_t)cur->image, VK_FORMAT_R8G8B8A8_UNORM, (uint32_t)w, (uint32_t)h, 0 };
         begin();
         ok = rl_fg_make(&dev, (uint64_t)(uintptr_t)T.cb, RL_FG_FLOW, &fp, &fc, 1, NULL, out);
         submit();
@@ -2091,7 +2519,7 @@ TEST(framegen_external_library_contract)
         images[i] = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4);
         fill(&images[i], pixels);
         to_transfer_src(images[i].image);
-        frames[i] = (rl_fg_frame){ (uint64_t)(uintptr_t)images[i].image, VK_FORMAT_R8G8B8A8_UNORM, W, H };
+        frames[i] = (rl_fg_frame){ (uint64_t)(uintptr_t)images[i].image, VK_FORMAT_R8G8B8A8_UNORM, W, H, 0 };
     }
     for (int i = 0; i < 2; i++) {
         uint64_t out[RL_FG_MADE_MAX] = { 0 };
@@ -2142,7 +2570,7 @@ TEST(framegen_dlss_library_gets_the_real_inputs)
         frames[i] = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4);
         fill(&frames[i], pixels);
         to_transfer_src(frames[i].image);
-        fr[i] = (rl_fg_frame){ (uint64_t)(uintptr_t)frames[i].image, VK_FORMAT_R8G8B8A8_UNORM, W, H };
+        fr[i] = (rl_fg_frame){ (uint64_t)(uintptr_t)frames[i].image, VK_FORMAT_R8G8B8A8_UNORM, W, H, 0 };
     }
     /* A reversed-depth perspective with focal lengths 1.5 and 2 and near plane 0.1, the camera still. */
     const float vp[16] = { 1.5f, 0, 0, 0, 0, 2.0f, 0, 0, 0, 0, 0, 0.1f, 0, 0, 1, 0 };
@@ -2205,6 +2633,7 @@ typedef struct ho_run {
     const ho_kind *kind;
     /** @brief Game frame k's previous frame is frame prev[k] (NULL: k - 1), to break the pair chain. */
     const int *prev;
+    bool require_hud;
     bool made[8];
     rl_fg_vendor_frame got[8];
     uint32_t got_n;
@@ -2337,8 +2766,9 @@ static bool ho_play(ho_run *r)
         if (!k)
             continue;
         uint32_t p = r->prev ? (uint32_t)r->prev[k] : k - 1;
-        rl_fg_frame fp = { (uint64_t)(uintptr_t)fr[p].image, fr[p].format, HO_W, HO_H };
-        rl_fg_frame fc = { (uint64_t)(uintptr_t)fr[k].image, fr[k].format, HO_W, HO_H };
+        rl_fg_frame fp = { (uint64_t)(uintptr_t)fr[p].image, fr[p].format, HO_W, HO_H, 0 };
+        rl_fg_frame fc = { (uint64_t)(uintptr_t)fr[k].image, fr[k].format, HO_W, HO_H,
+                           kind == HO_NO_HUDLESS && r->require_hud ? rl_fg_latest() : 0 };
         uint64_t out[RL_FG_MADE_MAX] = { 0 };
         begin();
         r->made[k] = rl_fg_make(&dev, (uint64_t)(uintptr_t)T.cb, rl_fg_latest(), &fp, &fc, 1, NULL, out);
@@ -2484,6 +2914,18 @@ TEST(framegen_dlss_without_a_frame_before_its_ui_hands_no_hudless)
     CHECK(!(r.got[1].flags & RL_FG_VF_HUDLESS) && !r.got[1].hudless);
 }
 
+TEST(framegen_dlss_refuses_a_pair_with_an_unavailable_required_hud)
+{
+    if (!getenv("RELIFT_TEST_VENDOR_LOG") || !getenv("RELIFT_TEST_FG_FRAMES"))
+        return;
+    static ho_run r;
+    static const ho_kind kinds[] = { HO_CAMERA, HO_NO_HUDLESS, HO_NO_HUDLESS };
+    r = (ho_run){ .swapchain_format = VK_FORMAT_R8G8B8A8_UNORM, .n = 3, .kind = kinds, .require_hud = true };
+    CHECK(ho_play(&r));
+    CHECK(!r.made[1] && !r.made[2]);
+    CHECK_EQ(r.got_n, 0);
+}
+
 TEST(framegen_optical_flow_follows_a_pan_past_32_px)
 {
     if (!start())
@@ -2562,8 +3004,8 @@ TEST(framegen_with_fidelityfx_moves_a_square_halfway_from_the_games_motion)
         to_transfer_src(cur->image);
         if (k == 0)
             continue;
-        rl_fg_frame fp = { (uint64_t)(uintptr_t)prev->image, VK_FORMAT_R8G8B8A8_UNORM, W, H };
-        rl_fg_frame fc = { (uint64_t)(uintptr_t)cur->image, VK_FORMAT_R8G8B8A8_UNORM, W, H };
+        rl_fg_frame fp = { (uint64_t)(uintptr_t)prev->image, VK_FORMAT_R8G8B8A8_UNORM, W, H, 0 };
+        rl_fg_frame fc = { (uint64_t)(uintptr_t)cur->image, VK_FORMAT_R8G8B8A8_UNORM, W, H, 0 };
         begin();
         ok = rl_fg_make(&dev, (uint64_t)(uintptr_t)T.cb, field, &fp, &fc, 1, NULL, out);
         submit();
@@ -2599,7 +3041,10 @@ TEST(framegen_with_fidelityfx_moves_a_square_halfway_from_the_games_motion)
  * over the top rows. *hud_wrong counts bar pixels of the made frame that are not the bar, *bg_wrong background pixels
  * off the half-way pan.
  */
-static bool fg_hud_pass(int *hud_wrong, int *bg_wrong, bool separate, bool camera, bool linear, uint32_t *reference, bool shadow)
+typedef enum hud_case { HUD_EXISTING, HUD_NEARER, HUD_UNAVAILABLE } hud_case;
+
+static bool fg_hud_pass(int *hud_wrong, int *bg_wrong, bool separate, bool camera, bool linear, uint32_t *reference,
+                        bool shadow, hud_case check)
 {
     enum { W = 128, H = 64, SHIFT = 6, FRAMES_RUN = 6, BAR = 8 };
     static uint32_t bgpx[W * H], px[2][W * H], got[W * H];
@@ -2608,7 +3053,7 @@ static bool fg_hud_pass(int *hud_wrong, int *bg_wrong, bool separate, bool camer
     img up = image(W, H, linear ? VK_FORMAT_B10G11R11_UFLOAT_PACK32 : VK_FORMAT_R8G8B8A8_UNORM, 4);
     img m = image(W, H, VK_FORMAT_R32G32_SFLOAT, 8), d = image(W, H, VK_FORMAT_R32_SFLOAT, 4);
     rl_post_device dev = device();
-    uint64_t out[RL_FG_MADE_MAX] = { 0 };
+    uint64_t out[RL_FG_MADE_MAX] = { 0 }, hud_fields[2] = { 0 };
     bool ok = true;
     int shift = 0;
     for (int k = 0; k < FRAMES_RUN && ok; k++) {
@@ -2666,7 +3111,7 @@ static bool fg_hud_pass(int *hud_wrong, int *bg_wrong, bool separate, bool camer
         in.camera_motion = camera;
         if (separate) {
             token = rl_fg_scene_capture(&dev, (uint64_t)(uintptr_t)T.cb, &in.out, in.out_rect);
-            if (shadow) {
+            if (shadow && (check != HUD_UNAVAILABLE || k != 0)) {
                 rl_upscale_image ui;
                 if (!rl_fg_ui_target(token, (uint64_t)(uintptr_t)T.cb, &ui)) {
                     submit();
@@ -2677,7 +3122,7 @@ static bool fg_hud_pass(int *hud_wrong, int *bg_wrong, bool separate, bool camer
                 static uint16_t rgba[W * H * 4];
                 for (int y = 16; y < 48; y++)
                     for (int x = 24; x < 104; x++)
-                        rgba[(y * W + x) * 4 + 3] = 0x2a66; /* half(0.05) */
+                        rgba[(y * W + x) * 4 + 3] = check == HUD_NEARER && !(k & 1) ? 0x3800 : 0x2a66;
                 img layer = { .image = (VkImage)(uintptr_t)ui.image, .w = W, .h = H, .bpp = 8 };
                 fill(&layer, rgba);
                 begin();
@@ -2702,17 +3147,41 @@ static bool fg_hud_pass(int *hud_wrong, int *bg_wrong, bool separate, bool camer
         if (!ok)
             break;
         uint64_t field = rl_fg_latest();
+        hud_fields[k & 1] = check != HUD_EXISTING && (check != HUD_UNAVAILABLE || k) ? field : 0;
         to_transfer_src(cur->image);
         if (k == 0)
             continue;
-        rl_fg_frame fp = { (uint64_t)(uintptr_t)prev->image, VK_FORMAT_R8G8B8A8_UNORM, W, H };
-        rl_fg_frame fc = { (uint64_t)(uintptr_t)cur->image, VK_FORMAT_R8G8B8A8_UNORM, W, H };
+        rl_fg_frame fp = { (uint64_t)(uintptr_t)prev->image, VK_FORMAT_R8G8B8A8_UNORM, W, H, hud_fields[(k + 1) & 1] };
+        rl_fg_frame fc = { (uint64_t)(uintptr_t)cur->image, VK_FORMAT_R8G8B8A8_UNORM, W, H, hud_fields[k & 1] };
         begin();
-        ok = rl_fg_make(&dev, (uint64_t)(uintptr_t)T.cb, field, &fp, &fc, 1, NULL, out);
+        const float phases[3] = { 0.26f, 0.5f, 0.74f };
+        ok = rl_fg_make(&dev, (uint64_t)(uintptr_t)T.cb, field, &fp, &fc, check == HUD_NEARER ? 3 : 1,
+                        check == HUD_NEARER ? phases : NULL, out);
         submit();
+        if (check == HUD_UNAVAILABLE)
+            break;
     }
     *hud_wrong = *bg_wrong = 0;
-    if (ok) {
+    if (ok && check == HUD_NEARER) {
+        static uint32_t next[W * H], midway[W * H];
+        read_src((VkImage)(uintptr_t)out[0], W, H, got);
+        read_src((VkImage)(uintptr_t)out[1], W, H, midway);
+        read_src((VkImage)(uintptr_t)out[2], W, H, next);
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) {
+                size_t i = y * W + x;
+                if (x >= 24 && x < 104 && y >= 16 && y < 48) {
+                    for (unsigned ch = 0; ch < 24; ch += 8) {
+                        unsigned a = (got[i] >> ch) & 255, b = (next[i] >> ch) & 255;
+                        *hud_wrong += b && !(a < b);
+                    }
+                } else {
+                    *bg_wrong += got[i] != next[i];
+                }
+                *hud_wrong += midway[i] != next[i];
+            }
+    }
+    if (ok && check == HUD_EXISTING) {
         read_src((VkImage)(uintptr_t)out[0], W, H, got);
         if (reference && !shadow)
             memcpy(reference, got, sizeof got);
@@ -2755,16 +3224,34 @@ TEST(framegen_translucent_shadow_preserves_interpolated_background)
     static uint32_t reference[128 * 64];
     int hud, bg;
     fg_fresh("2x");
-    CHECK(fg_hud_pass(&hud, &bg, true, true, true, reference, false));
+    CHECK(fg_hud_pass(&hud, &bg, true, true, true, reference, false, HUD_EXISTING));
     fg_fresh("2x");
-    CHECK(fg_hud_pass(&hud, &bg, true, true, true, reference, true));
+    CHECK(fg_hud_pass(&hud, &bg, true, true, true, reference, true, HUD_EXISTING));
     CHECK_EQ(bg, 0);
     CHECK_EQ(hud, 0);
 }
 
+TEST(framegen_r158_composes_the_nearer_hud)
+{
+    CHECK(start());
+    int hud, bg;
+    fg_fresh("2x");
+    CHECK(fg_hud_pass(&hud, &bg, true, true, true, NULL, true, HUD_NEARER));
+    CHECK_EQ(bg, 0);
+    CHECK_EQ(hud, 0);
+}
+
+TEST(framegen_r158_refuses_a_pair_with_an_unavailable_hud)
+{
+    CHECK(start());
+    int hud, bg;
+    fg_fresh("2x");
+    CHECK(!fg_hud_pass(&hud, &bg, true, true, true, NULL, true, HUD_UNAVAILABLE));
+}
+
 static bool fg_hud_run_format(int *hud_wrong, int *bg_wrong, bool separate, bool camera, bool linear)
 {
-    return fg_hud_pass(hud_wrong, bg_wrong, separate, camera, linear, NULL, false);
+    return fg_hud_pass(hud_wrong, bg_wrong, separate, camera, linear, NULL, false, HUD_EXISTING);
 }
 
 static bool fg_hud_run(int *hud_wrong, int *bg_wrong, bool separate, bool camera)
@@ -2920,8 +3407,8 @@ static void check_fg_memory(uint32_t w, uint32_t h)
     free(px);
     to_transfer_src(a.image);
     to_transfer_src(b.image);
-    rl_fg_frame prev = { (uint64_t)(uintptr_t)a.image, VK_FORMAT_R8G8B8A8_UNORM, w, h };
-    rl_fg_frame cur = { (uint64_t)(uintptr_t)b.image, VK_FORMAT_R8G8B8A8_UNORM, w, h };
+    rl_fg_frame prev = { (uint64_t)(uintptr_t)a.image, VK_FORMAT_R8G8B8A8_UNORM, w, h, 0 };
+    rl_fg_frame cur = { (uint64_t)(uintptr_t)b.image, VK_FORMAT_R8G8B8A8_UNORM, w, h, 0 };
     rl_post_device dev = device();
     PFN_vkGetDeviceProcAddr proc = fg_proc;
     memcpy(&dev.get_device_proc_addr, &proc, sizeof proc);
@@ -3114,6 +3601,7 @@ TEST(motion_camera_resamples_a_dynamic_resolution_depth_to_the_picture)
 static struct {
     VkDescriptorPool allocated[64];
     uint32_t nallocated;
+    bool fail_sets, missing_image;
     VkDescriptorPool reset[64];
     uint32_t nreset;
 } seen;
@@ -3123,7 +3611,8 @@ static VkResult VKAPI_PTR watch_allocate(VkDevice dev, const VkDescriptorSetAllo
     PFN_vkAllocateDescriptorSets real = (PFN_vkAllocateDescriptorSets)T.gdpa(dev, "vkAllocateDescriptorSets");
     if (seen.nallocated < 64)
         seen.allocated[seen.nallocated++] = ai->descriptorPool;
-    return real(dev, ai, sets);
+    VkResult result = real(dev, ai, sets);
+    return seen.fail_sets ? VK_ERROR_OUT_OF_POOL_MEMORY : result;
 }
 
 static VkResult VKAPI_PTR watch_reset(VkDevice dev, VkDescriptorPool pool, VkDescriptorPoolResetFlags flags)
@@ -3204,6 +3693,8 @@ static bool record_in_slot(rl_upscaler *u, uint32_t slot, bool camera, VkDescrip
         if (!rl_upscale_reprojection(eye, eye, ui.reproject))
             return false;
     }
+    if (seen.missing_image)
+        ui.color.image = 0;
     uint32_t before = seen.nallocated;
     rl_upscaler_slot(u, slot);
     begin();
@@ -3246,6 +3737,52 @@ static void reap_leaves_the_other_batch_alone(uint32_t choice, bool camera)
     for (uint32_t i = 0; i < nfirst; i++)
         first_reset = first_reset || pool_in(seen.reset, seen.nreset, first[i]);
     CHECK(first_reset);
+    rl_upscaler_free(u);
+}
+
+TEST(upscale_retries_a_failed_slot_allocation)
+{
+    if (!start())
+        return;
+    memset(&seen, 0, sizeof seen);
+    rl_post_device d = watched_device();
+    rl_upscaler *u = rl_upscaler_new(&d, RL_UPSCALE_NEAREST, RL_UPSCALE_IMAGES);
+    CHECK(u != NULL);
+    VkDescriptorPool held[16];
+    uint32_t count = 0;
+    seen.fail_sets = true;
+    bool recorded = record_in_slot(u, 3, false, held, &count);
+    seen.fail_sets = false;
+    uint32_t before = seen.nallocated;
+    CHECK(!recorded);
+    CHECK(record_in_slot(u, 3, false, held, &count));
+    CHECK(seen.nallocated > before);
+    rl_upscaler_free(u);
+}
+
+TEST(upscale_late_fallback_retires_with_the_recording_slot)
+{
+    if (!start())
+        return;
+    memset(&seen, 0, sizeof seen);
+    rl_post_device d = watched_device();
+    rl_vendor_status(RL_VENDOR_XESS, d.device, NULL);
+    rl_upscaler *u = rl_upscaler_new(&d, RL_UPSCALE_XESS, RL_UPSCALE_IMAGES);
+    CHECK(u != NULL);
+    VkDescriptorPool held[16];
+    uint32_t count = 0;
+    seen.missing_image = true;
+    bool ok = record_in_slot(u, 3, false, held, &count);
+    seen.missing_image = false;
+    rl_vendor_status(RL_VENDOR_XESS, 0, NULL);
+    CHECK(ok);
+    seen.nreset = 0;
+    rl_upscaler_retire_slot(u, 0);
+    for (uint32_t i = 0; i < count; i++)
+        CHECK(!pool_in(seen.reset, seen.nreset, held[i]));
+    seen.nreset = 0;
+    rl_upscaler_retire_slot(u, 3);
+    CHECK(seen.nreset > 0 && pool_in(held, count, seen.reset[0]));
     rl_upscaler_free(u);
 }
 

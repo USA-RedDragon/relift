@@ -84,19 +84,23 @@ are described in `docs/guides/usage.md`.
 
 ## Shaders at launch
 
-The build translates every GPU program of a game to SPIR-V (`shaders/table.rlspv`), so the translation never runs
-while the game does. A host Vulkan driver still compiles each SPIR-V stage to its GPU's code, and a driver that
-does that when a pipeline is first made would stall the first draw of each pipeline during play. The runtime does
-that compile at launch instead. Before the first replay takes the NVN lock, workers finish the pipelines recorded
-on earlier launches, or the shader table if there are no records. A pass lasting more than a second shows the
+The build translates all discovered GPU programs to SPIR-V (`shaders/table.rlspv`), including programs in
+archives the shader scan or a trusted project extractor can read. The host Vulkan driver still compiles each
+SPIR-V stage for its GPU. Workers can do that ahead of play, using pipelines recorded on earlier launches and
+programs from the table. Without records, the first submit waits for the priority prefix, or the full table
+if there is no prefix. The remaining programs compile in the background between frames.
+A project can set [`warmup = "trained"`](shaders/README.md) to limit this work to
+its trained program keys and recorded pipelines, even on a cold launch. The rest of the AOT table stays
+available at registration or first use. A pass lasting more than a second shows the
 **Compiling shaders** screen. The window keeps presenting its progress without waiting for a game frame.
 `RELIFT_PIPELINE_WARM_WAIT=0` starts the game immediately instead; a draw can then stall to compile a pipeline
-the workers have not reached.
+the workers have not reached. `RELIFT_PIPELINE_WARM=all` explicitly warms the whole table, even with a trained
+profile.
 
 Where the host driver has `VK_EXT_graphics_pipeline_library` with fast linking (the NVIDIA driver and lavapipe do), a game's pipeline is made from four libraries: vertex input, pre-rasterization shaders, fragment
-shader and fragment output. The launch warm-up makes a pre-rasterization library of every vertex program and a
-fragment library of every fragment program with the specialization constants a draw starts from, and a compute
-pipeline of every compute program the game has registered, on one worker thread per processor (fewer when the
+shader and fragment output. The launch warm-up makes pre-rasterization and
+fragment libraries for selected graphics programs with the specialization constants a draw starts from, and
+compute pipelines when the workgroup sizes are known. It uses one worker thread per processor (fewer when the
 available memory is short: a driver's compile of a large program was measured at 2.4 GiB). A draw links the four
 libraries it needs, which the driver does without compiling a stage. State that changes from draw to draw (culling,
 depth and stencil tests and operations, depth bias, rasterizer discard) is dynamic state, so it is no part of any

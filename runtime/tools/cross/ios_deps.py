@@ -5,7 +5,7 @@ games link, into the layout relift reads:
 
   <cache>/sdk/sdl3/<arm64-ios|arm64-ios-sim>/{include,lib/libSDL3.a}
   <cache>/sdk/opus/<arm64-ios|arm64-ios-sim>/{include,lib/libopus.a}
-  <cache>/sdk/moltenvk/arm64-ios/{lib/libMoltenVK.a,share/licenses/LICENSE}
+  <cache>/sdk/moltenvk/<arm64-ios|arm64-ios-sim>/{lib/libMoltenVK.a,share/licenses/LICENSE}
 
   python3 -I ios_deps.py --cache DIR [--target ios-arm64] [--work DIR]
 
@@ -27,10 +27,8 @@ MIN_IOS = "15.0"
 MOLTENVK_VERSION = "1.4.2"
 MOLTENVK_URL = f"https://github.com/KhronosGroup/MoltenVK/releases/download/v{MOLTENVK_VERSION}/MoltenVK-ios.tar"
 MOLTENVK_SHA256 = "b5d947b1660e6e9fed40b9cd2387e160aaab9e80b775c0cef7e14059405178c1"
-MOLTENVK_MEMBERS = {
-    "MoltenVK/MoltenVK/static/MoltenVK.xcframework/ios-arm64/libMoltenVK.a": "lib/libMoltenVK.a",
-    "MoltenVK/LICENSE": "share/licenses/LICENSE",
-}
+MOLTENVK_SIM_URL = f"https://github.com/KhronosGroup/MoltenVK/releases/download/v{MOLTENVK_VERSION}/MoltenVK-all.tar"
+MOLTENVK_SIM_SHA256 = "562a15a29bc358446a56a4091c5f7e08f604184187c1d34f712148b61ef17276"
 
 TARGETS = {
     "ios-arm64": ("iphoneos", "arm64-ios"),
@@ -57,7 +55,7 @@ def unpack(tar, into):
 
 def cmake(src, build, prefix, sdk, extra):
     for cmd in (
-        ["cmake", "-S", src, "-B", build, "-G", "Ninja", "-DCMAKE_SYSTEM_NAME=iOS", f"-DCMAKE_OSX_SYSROOT={sdk}", "-DCMAKE_OSX_ARCHITECTURES=arm64", f"-DCMAKE_OSX_DEPLOYMENT_TARGET={MIN_IOS}", "-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_INSTALL_PREFIX={prefix}", "-DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO"] + extra,
+        ["cmake", "-S", src, "-B", build, "-G", "Ninja", "-DCMAKE_SYSTEM_NAME=iOS", f"-DCMAKE_OSX_SYSROOT={sdk}", "-DCMAKE_OSX_ARCHITECTURES=arm64", f"-DCMAKE_OSX_DEPLOYMENT_TARGET={MIN_IOS}", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_C_FLAGS=-mcpu=generic", "-DCMAKE_CXX_FLAGS=-mcpu=generic", "-DCMAKE_ASM_FLAGS=-mcpu=generic", f"-DCMAKE_INSTALL_PREFIX={prefix}", "-DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO"] + extra,
         ["ninja", "-C", build, "install"],
     ):
         r = subprocess.run(cmd, capture_output=True, text=True)
@@ -65,11 +63,19 @@ def cmake(src, build, prefix, sdk, extra):
             sys.exit(f"{' '.join(cmd[:2])} failed:\n{r.stdout[-2000:]}{r.stderr[-2000:]}")
 
 
-def moltenvk(p, dl, out):
-    tar = p.fetch(MOLTENVK_URL, MOLTENVK_SHA256, dl)
+def moltenvk(p, dl, out, sdk):
+    if sdk == "iphonesimulator":
+        url, digest, slice_name = MOLTENVK_SIM_URL, MOLTENVK_SIM_SHA256, "ios-arm64_x86_64-simulator"
+    else:
+        url, digest, slice_name = MOLTENVK_URL, MOLTENVK_SHA256, "ios-arm64"
+    tar = p.fetch(url, digest, dl)
+    members = (
+        (f"MoltenVK/MoltenVK/static/MoltenVK.xcframework/{slice_name}/libMoltenVK.a", "lib/libMoltenVK.a"),
+        ("MoltenVK/LICENSE", "share/licenses/LICENSE"),
+    )
     shutil.rmtree(out, ignore_errors=True)
     with tarfile.open(tar) as t:
-        for name, rel in MOLTENVK_MEMBERS.items():
+        for name, rel in members:
             m = t.getmember(name)
             if not m.isfile():
                 sys.exit(f"{tar}: {name} is not a file")
@@ -118,12 +124,9 @@ def main():
             if not os.path.exists(os.path.join(dst, k)):
                 sys.exit(f"{dst}: the install made no {k}")
     print(f"SDL3 {p.SDL_VERSION} -> {sdl_out}\nlibopus {p.OPUS_VERSION} -> {opus_out}")
-    if args.target == "ios-arm64":
-        mvk_out = os.path.join(args.cache, "sdk", "moltenvk", sdk_dir)
-        moltenvk(p, dl, mvk_out)
-        print(f"MoltenVK {MOLTENVK_VERSION} -> {mvk_out}")
-    else:
-        print("MoltenVK: no simulator build is pinned; Switch games build for ios-arm64")
+    mvk_out = os.path.join(args.cache, "sdk", "moltenvk", sdk_dir)
+    moltenvk(p, dl, mvk_out, sdk)
+    print(f"MoltenVK {MOLTENVK_VERSION} -> {mvk_out}")
 
 
 if __name__ == "__main__":

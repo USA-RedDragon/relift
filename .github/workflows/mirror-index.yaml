@@ -1,0 +1,42 @@
+name: Publish the R2 discovery index
+on:
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: Complete list of public component tags to keep, separated by spaces
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.repository == 'USA-RedDragon/relift' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: relift-r2-root-index
+      cancel-in-progress: false
+    env:
+      MANIFEST_PUBLIC_KEY_HEX: ${{ vars.MANIFEST_PUBLIC_KEY_HEX }}
+      MIRROR_BASE: ${{ vars.MIRROR_BASE }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify public GitHub releases and their immutable R2 copies
+        env:
+          RELEASE_TAGS: ${{ inputs.tags }}
+        run: python3 -EB scripts/ci/mirror_index.py stage "$RUNNER_TEMP/mirror-index"
+      - name: Sign the exact index bytes
+        env:
+          MANIFEST_SIGNING_KEY: ${{ secrets.MANIFEST_SIGNING_KEY }}
+        run: bash scripts/ci/release-extras.sh sign-file "$RUNNER_TEMP/mirror-index/index.json"
+      - name: Make and verify the index checksums
+        run: python3 -EB scripts/ci/mirror_index.py seal "$RUNNER_TEMP/mirror-index"
+      - name: Scan and publish the root bundle, then read it back
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: bash scripts/ci/mirror-index-publish.sh "$RUNNER_TEMP/mirror-index"

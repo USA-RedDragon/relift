@@ -11,7 +11,9 @@ export TMPDIR="$scratch" HOME="$scratch" XDG_CACHE_HOME="$scratch" XDG_DATA_HOME
 export VK_DRIVER_FILES=${VK_DRIVER_FILES:-/usr/share/vulkan/icd.d/lvp_icd.json} LP_NUM_THREADS=1
 export RELIFT_VIDEO=headless RELIFT_AUDIO=null RELIFT_WARM_THREADS=1 MESA_SHADER_CACHE_DISABLE=true
 export PYTHONDONTWRITEBYTECODE=1
-if (( $# == 0 )); then
+if [[ ${1:-} == --static && $# == 1 ]]; then
+    set --
+elif (( $# == 0 )); then
     set -- "$scratch/normal" "$scratch/forced"
     for dir in "$@"; do
         flags=-g0

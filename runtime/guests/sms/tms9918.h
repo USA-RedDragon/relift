@@ -4,9 +4,6 @@
  * eight registers, the frame interrupt, the graphics 1 and 2, text and
  * multicolor modes and the sprites, run in catch-up form.
  *
- * Time is the chip's own clock (684 counts per line, 262 lines, three per
- * CPU T-state). A position p is the work the chip does at count p since
- * power on, as for the Master System VDP (vdp.h).
  */
 #ifndef RELIFT_SMS_TMS9918_H
 #define RELIFT_SMS_TMS9918_H
@@ -14,9 +11,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/** @brief Counts per line and lines per frame. */
 #define SMS_TMS_LINE 684u
-#define SMS_TMS_LINES 262u
 /** @brief The picture: 256 by 192. */
 #define SMS_TMS_W 256u
 #define SMS_TMS_H 192u
@@ -60,6 +55,7 @@ typedef struct sms_tms {
     bool frame_enable;
     bool frame_pending;
     bool irq_level;
+    bool pal;
     uint32_t vcounter;
     uint32_t hcounter;
     uint64_t pos;
@@ -71,7 +67,8 @@ typedef struct sms_tms {
 } sms_tms;
 
 /** @brief Power on. */
-void sms_tms_reset(sms_tms *t);
+void sms_tms_reset(sms_tms *t, bool pal);
+uint32_t sms_tms_lines(const sms_tms *t);
 /** @brief Does the work of every position up to and including last. */
 void sms_tms_run(sms_tms *t, uint64_t last);
 /** @brief The first position, at or after the next one, whose work raises the interrupt output, or UINT64_MAX. */

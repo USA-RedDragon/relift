@@ -7,6 +7,7 @@
 #define RELIFT_GBA_MAIN_H
 
 #include <relift/abi_core.h>
+#include <relift/mods.h>
 
 #include <stddef.h>
 #include <stdint.h>
@@ -33,6 +34,8 @@ typedef struct rl_gba_program {
     /** @brief Every lifted function in work RAM, sorted by at and unit: where code that finds other bytes than it was lifted from goes on. */
     const rl_gba_variant *variants;
     uint32_t variant_count;
+    /** @brief Optional hook-only bundled mod table. */
+    const rl_mods *mods;
 } rl_gba_program;
 
 /**

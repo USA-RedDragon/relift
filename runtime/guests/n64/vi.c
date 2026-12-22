@@ -31,6 +31,8 @@
  */
 #include "n64_int.h"
 
+#include <relift/frame.h>
+
 /** @brief The NTSC and PAL video clocks, in Hz. */
 #define VIDEO_HZ_NTSC 48681818u
 #define VIDEO_HZ_PAL 49656530u
@@ -127,8 +129,10 @@ static void scan_out(rl_n64 *m)
 static void frame(rl_n64 *m)
 {
     m->stats.frames++;
+    rl_frame_presented();
     if (m->vi.hook)
         m->vi.hook(m->vi.hook_user, m);
+    rl_n64_pad_refresh(m);
 }
 
 /** @brief The line that starts at m->vi.next: counter, interrupt, frame; sets the start of the next. */

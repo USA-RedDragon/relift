@@ -1,0 +1,26 @@
+[package]
+name = "relift-keyguard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Checks distribution files for forbidden Wii common-key fingerprints"
+
+[package.metadata.relift]
+band = "3"
+
+[dependencies]
+flate2.workspace = true
+relift-proc.workspace = true
+sha2.workspace = true
+tar.workspace = true
+tempfile.workspace = true
+zip.workspace = true
+zstd.workspace = true
+
+[dev-dependencies]
+relift-cache.workspace = true
+
+[lints]
+workspace = true

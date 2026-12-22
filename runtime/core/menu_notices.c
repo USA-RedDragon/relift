@@ -1,7 +1,7 @@
 /** @file menu_notices.c
  * @brief Readers for sections of the package's runtime-NOTICES aggregate.
  */
-#include "menu_int.h"
+#include "menu_notices.h"
 #include "menu_notice_sha256.h"
 
 #include <stdlib.h>
@@ -167,41 +167,7 @@ static bool runtime_artifact(const char *p)
     return false;
 }
 
-/* A document's Rust inventories have distinct, known headings; their text fences are opaque. */
-static const struct { const char *heading, *kind; } inventories[] = {
-    { "## Relift CLI Rust dependencies", "Inventory: cargo" },
-    { "## Relift launcher Rust dependencies", "Inventory: cargo" },
-    { "## Relift launcher npm dependencies", "Inventory: npm" },
-    { "## Rust standard library and runtime", "Inventory: rust-toolchain" },
-};
-
-static char *skip_inventory(char *p, const char *end, const char *kind)
-{
-    while (p < end && *p == '\n')
-        p++;
-    char *e = line_end(p, end);
-    if (!is_line(p, e, kind))
-        return NULL;
-    size_t fence = 0;
-    for (p = e + 1; p < end; p = e + 1) {
-        e = line_end(p, end);
-        size_t ticks = strspn(p, "`");
-        if (fence) {
-            if (ticks == fence && p + ticks == e)
-                fence = 0;
-        } else if (ticks >= 3 && is_line(p + ticks, e, "text")) {
-            fence = ticks;
-        } else if (starts(p, e, "## ") || starts(p, e, k_component) || is_line(p, e, k_md_close)) {
-            return p;
-        } else if (starts(p, e, "<!-- relift:") || (ticks >= 3 && p + ticks == e) ||
-                   is_line(p, e, k_md_open)) {
-            return NULL;
-        }
-    }
-    return fence ? NULL : p;
-}
-
-static bool component_id(const char *p, const char *e)
+static bool frame_id(const char *p, const char *e)
 {
     static const char chars[] = "abcdefghijklmnopqrstuvwxyz0123456789.-";
     if (p == e || *p == '.' || *p == '-')
@@ -212,28 +178,210 @@ static bool component_id(const char *p, const char *e)
     return true;
 }
 
+typedef struct {
+    const char *id, *sha;
+    size_t id_len, len;
+} notice_frame;
+
+static bool digest_hex(const char *p)
+{
+    for (size_t i = 0; i < 64; i++)
+        if (!strchr("0123456789abcdef", p[i]))
+            return false;
+    return true;
+}
+
+static bool parse_frame(const char *p, const char *e, notice_frame *frame)
+{
+    const char *s = memchr(p, ' ', (size_t)(e - p));
+    if (!s || !frame_id(p, s))
+        return false;
+    *frame = (notice_frame){ .id = p, .id_len = (size_t)(s - p) };
+    s++;
+    if (s == e || *s < '1' || *s > '9')
+        return false;
+    for (; s < e && *s >= '0' && *s <= '9'; s++) {
+        frame->len = frame->len * 10 + (*s - '0');
+        if (frame->len >= RL_NOTICES_LIMIT)
+            return false;
+    }
+    if (e - s != 69 || *s != ' ' || memcmp(s + 65, " -->", 4) || !digest_hex(s + 1))
+        return false;
+    frame->sha = s + 1;
+    return true;
+}
+
+static char *frame_payload(char *body, const char *end, const notice_frame *frame)
+{
+    if (frame->len >= (size_t)(end - body))
+        return NULL;
+    char *p = body + frame->len;
+    rl_notice text = { .body = body };
+    if (p[-1] != '\n' || !finish(&text, p) || !notice_sha_matches(body, frame->len, frame->sha))
+        return NULL;
+    return p;
+}
+
+static char *frame_end(char *p, const char *end, const char *marker, const notice_frame *frame)
+{
+    char *e = line_end(p, end);
+    size_t len = strlen(marker);
+    if ((size_t)(e - p) != len + frame->id_len + 4 || !starts(p, e, marker) ||
+        memcmp(p + len, frame->id, frame->id_len) || memcmp(e - 4, " -->", 4))
+        return NULL;
+    return e + 1;
+}
+
+static char *fenced_payload(char *p, const char *end, const notice_frame *frame, char **body)
+{
+    char *e = line_end(p, end);
+    size_t ticks = strspn(p, "`");
+    if (ticks < 3 || !is_line(p + ticks, e, "text"))
+        return NULL;
+    *body = e + 1;
+    p = frame_payload(*body, end, frame);
+    if (!p)
+        return NULL;
+    e = line_end(p, end);
+    return (size_t)(e - p) == ticks && strspn(p, "`") == ticks ? e + 1 : NULL;
+}
+
+static const char k_original[] = "<!-- relift:original ";
+static const char k_cargo[] = "<!-- relift:cargo-identities-v1 ";
+static const char k_cargo_end[] = "<!-- relift:end-cargo-identities-v1 ";
+static const char k_rust_text[] = "<!-- relift:rust-text ";
+
+/* These annotations identify original ZIP members, not the page's display copies. */
+static bool original_annotation(const char *p, const char *e)
+{
+    p += sizeof k_original - 1;
+    const char *id_end = memchr(p, ' ', (size_t)(e - p));
+    if (!id_end || !frame_id(p, id_end))
+        return false;
+    p = id_end + 1;
+    const char *source_end = memchr(p, ' ', (size_t)(e - p));
+    if (!source_end || p == source_end)
+        return false;
+    for (; p < source_end; p++)
+        if ((unsigned char)*p <= ' ' || *p == '<' || *p == '>')
+            return false;
+    p++;
+    if (p == e || *p < '1' || *p > '9')
+        return false;
+    for (; p < e && *p >= '0' && *p <= '9'; p++) {}
+    if (e - p < 71 || *p != ' ' || !digest_hex(p + 1) || p[65] != ' ' || memcmp(e - 4, " -->", 4))
+        return false;
+    for (p += 66; p < e - 4; p++)
+        if (!strchr("abcdefghijklmnopqrstuvwxyz0123456789+.-", *p))
+            return false;
+    return true;
+}
+
+static char *skip_cargo_frame(char *p, char *e, const char *end, const char *id)
+{
+    notice_frame frame;
+    if (!id || !parse_frame(p + sizeof k_cargo - 1, e, &frame) ||
+        strlen(id) != frame.id_len || memcmp(frame.id, id, frame.id_len))
+        return NULL;
+    p = e + 1;
+    e = line_end(p, end);
+    if (!is_line(p, e, "<!--"))
+        return NULL;
+    const char *body = e + 1;
+    p = frame_payload(e + 1, end, &frame);
+    if (!p || !starts(p, end, "-->\n"))
+        return NULL;
+    for (const char *s = body; s < p; s++)
+        if (starts(s, p, "<!--") || starts(s, p, "-->"))
+            return NULL;
+    return frame_end(p + 4, end, k_cargo_end, &frame);
+}
+
+static char *skip_rust_text(char *p, char *e, const char *end)
+{
+    notice_frame frame;
+    if (!parse_frame(p + sizeof k_rust_text - 1, e, &frame))
+        return NULL;
+    p = e + 1;
+    e = line_end(p, end);
+    if (!starts(p, e, "### ") || (size_t)(e - p - 4) != frame.id_len)
+        return NULL;
+    for (size_t i = 0; i < frame.id_len; i++)
+        if (frame.id[i] != (p[i + 4] == ' ' ? '-' : p[i + 4]))
+            return NULL;
+    p = e + 1;
+    if (p == end || *p++ != '\n')
+        return NULL;
+    e = line_end(p, end);
+    if (e - p <= 9 || !starts(p, e, "Sources: ") || memchr(p, '\r', (size_t)(e - p)))
+        return NULL;
+    p = e + 1;
+    if (p == end || *p++ != '\n')
+        return NULL;
+    char *body;
+    return fenced_payload(p, end, &frame, &body);
+}
+
+/* Skipped inventory frames never become in-game rows. Their payload is opaque. */
+static const struct { const char *heading, *kind, *cargo_id; } inventories[] = {
+    { "## Relift CLI Rust dependencies", "Inventory: cargo", "cli-cargo-identities" },
+    { "## Relift launcher Rust dependencies", "Inventory: cargo", "launcher-cargo-identities" },
+    { "## Relift launcher npm dependencies", "Inventory: npm", NULL },
+    { "## Rust standard library and runtime", "Inventory: rust-toolchain", NULL },
+};
+
+static char *skip_inventory(char *p, const char *end, const char *kind, const char *cargo_id)
+{
+    while (p < end && *p == '\n')
+        p++;
+    char *e = line_end(p, end);
+    if (!is_line(p, e, kind))
+        return NULL;
+    bool saw_cargo = false, saw_table = false;
+    size_t fence = 0;
+    for (p = e + 1; p < end; p = e + 1) {
+        e = line_end(p, end);
+        size_t ticks = strspn(p, "`");
+        if (fence) {
+            if (ticks == fence && p + ticks == e)
+                fence = 0;
+        } else if (ticks >= 3 && is_line(p + ticks, e, "text")) {
+            fence = ticks;
+        } else if (starts(p, e, "## ") || starts(p, e, k_component) || is_line(p, e, k_md_close)) {
+            break;
+        } else if (is_line(p, e, "| Name | Version | License expression | Release targets | Full texts |")) {
+            if (cargo_id && !saw_cargo)
+                return NULL;
+            saw_table = true;
+        } else if (starts(p, e, k_cargo)) {
+            if (saw_table || saw_cargo || !(p = skip_cargo_frame(p, e, end, cargo_id)))
+                return NULL;
+            saw_cargo = true;
+            e = p - 1;
+        } else if (starts(p, e, k_rust_text)) {
+            if (!saw_table || !(p = skip_rust_text(p, e, end)))
+                return NULL;
+            e = p - 1;
+        } else if (starts(p, e, k_original)) {
+            if (!saw_table || !original_annotation(p, e))
+                return NULL;
+        } else if (starts(p, e, "<!-- relift:") || (ticks >= 3 && p + ticks == e) ||
+                   is_line(p, e, k_md_open)) {
+            return NULL;
+        }
+    }
+    return fence || (cargo_id && (!saw_cargo || !saw_table)) ? NULL : p;
+}
+
 static char *parse_component(rl_notices *n, char *p, const char *end, const char **id)
 {
     char *e = line_end(p, end);
-    const char *slug = p + sizeof k_component - 1;
-    const char *s = memchr(slug, ' ', (size_t)(e - slug));
-    if (!s || !component_id(slug, s))
+    notice_frame frame;
+    if (!parse_frame(p + sizeof k_component - 1, e, &frame))
         return NULL;
-    size_t slug_len = (size_t)(s++ - slug), len = 0;
-    if (s == e || *s < '1' || *s > '9')
-        return NULL;
-    for (; s < e && *s >= '0' && *s <= '9'; s++) {
-        len = len * 10 + (*s - '0');
-        if (len >= RL_NOTICES_LIMIT)
-            return NULL;
-    }
-    if (e - s != 69 || *s != ' ' || memcmp(s + 65, " -->", 4))
-        return NULL;
-    const char *sha = s + 1;
-
     p = e + 1;
     e = line_end(p, end);
-    if ((size_t)(e - p) != slug_len + 3 || !starts(p, e, "## ") || memcmp(p + 3, slug, slug_len))
+    if ((size_t)(e - p) != frame.id_len + 3 || !starts(p, e, "## ") || memcmp(p + 3, frame.id, frame.id_len))
         return NULL;
     *id = line_value(p + 3, e);
     rl_notice doc = { .group = !strcmp(*id, "screen-shaders") ? NOTICE_SHADERS :
@@ -257,26 +405,13 @@ static char *parse_component(rl_notices *n, char *p, const char *end, const char
     const char *source = values[3], *artifacts = values[4];
     if (p == end || *p++ != '\n')
         return NULL;
-    e = line_end(p, end);
-    size_t ticks = strspn(p, "`");
-    if (ticks < 3 || !is_line(p + ticks, e, "text"))
+    char *body;
+    p = fenced_payload(p, end, &frame, &body);
+    if (!p || !(p = frame_end(p, end, k_component_end, &frame)))
         return NULL;
-    doc.body = e + 1;
-    if (len >= (size_t)(end - doc.body))
-        return NULL;
-    p = (char *)doc.body + len;
-    e = line_end(p, end);
-    if (p[-1] != '\n' || !finish(&doc, p) || (size_t)(e - p) != ticks || strspn(p, "`") != ticks ||
-        !notice_sha_matches(doc.body, len, sha))
-        return NULL;
-    p = e + 1;
-    e = line_end(p, end);
-    size_t marker_len = sizeof k_component_end - 1;
-    if ((size_t)(e - p) != marker_len + slug_len + 4 || !starts(p, e, k_component_end) ||
-        memcmp(p + marker_len, slug, slug_len) || memcmp(e - 4, " -->", 4))
-        return NULL;
+    doc.body = body;
     if (runtime_artifact(artifacts)) {
-        doc.body_len = normalize_newlines((char *)doc.body, doc.body, len);
+        doc.body_len = normalize_newlines(body, body, frame.len);
         if (https(source)) {
             doc.first_link = n->nlinks;
             doc.nlinks = 1;
@@ -284,7 +419,7 @@ static char *parse_component(rl_notices *n, char *p, const char *end, const char
         }
         n->items[n->count++] = doc;
     }
-    return e + 1;
+    return p;
 }
 
 static int compare_ids(const void *a, const void *b)
@@ -334,6 +469,10 @@ static bool parse_markdown(rl_notices *n, char *data, const char *end)
         } else if (page && is_line(p, e, k_md_close)) {
             closed = true;
             p = e + 1;
+        } else if (!next_inventory && starts(p, e, k_original)) {
+            if (!original_annotation(p, e))
+                goto done;
+            p = e + 1;
         } else if (!next_inventory && starts(p, e, k_component)) {
             p = parse_component(n, p, end, &ids[nids++]);
             if (!p)
@@ -346,7 +485,7 @@ static bool parse_markdown(rl_notices *n, char *data, const char *end)
             if (i == sizeof inventories / sizeof *inventories)
                 goto done;
             next_inventory = i + 1;
-            p = skip_inventory(e + 1, end, inventories[i].kind);
+            p = skip_inventory(e + 1, end, inventories[i].kind, inventories[i].cargo_id);
             if (!p)
                 goto done;
         }

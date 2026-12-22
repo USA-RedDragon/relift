@@ -18,8 +18,13 @@ struct rl_quit_dispatch {
     void *user;
 };
 struct rl_quit_dispatch rl_quit_begin(uint32_t code);
-/** @brief Snapshot the live listener and its argument together. */
-rl_window_event_fn *rl_quit_listener(void **user);
+struct rl_quit_dispatch rl_quit_begin_close(void);
+struct rl_quit_event {
+    struct rl_quit_event *next;
+    uintptr_t owner;
+};
+struct rl_quit_dispatch rl_quit_begin_event(struct rl_quit_event *event);
+void rl_quit_end_event(struct rl_quit_event *event);
 /** @brief Release dispatch after the listener (or intercepted exit) returns. */
 void rl_quit_end(void);
 /** @brief End the process without invoking guest code. */

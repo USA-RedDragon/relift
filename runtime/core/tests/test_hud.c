@@ -9,6 +9,8 @@
 #include <relift/hud.h>
 
 #include <math.h>
+#include <pthread.h>
+#include <time.h>
 
 enum {
     HUD_ROOT = 0x1000,
@@ -114,6 +116,101 @@ static void planned(float ratio, rl_hud_move out[16])
 }
 
 static int near(float a, float b) { return fabsf(a - b) < 0.5f; }
+
+static pthread_mutex_t pane_gate = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t pane_changed = PTHREAD_COND_INITIALIZER;
+static bool in_callback, contender_ready, contender_done, contender_overlapped;
+
+static void hold_callback(void)
+{
+    pthread_mutex_lock(&pane_gate);
+    in_callback = true;
+    pthread_cond_broadcast(&pane_changed);
+    while (!contender_ready)
+        pthread_cond_wait(&pane_changed, &pane_gate);
+    struct timespec deadline;
+    timespec_get(&deadline, TIME_UTC);
+    deadline.tv_nsec += 200000000;
+    if (deadline.tv_nsec >= 1000000000) {
+        deadline.tv_nsec -= 1000000000;
+        ++deadline.tv_sec;
+    }
+    while (!contender_done && pthread_cond_timedwait(&pane_changed, &pane_gate, &deadline) == 0)
+        ;
+    contender_overlapped = contender_done;
+    pthread_mutex_unlock(&pane_gate);
+}
+
+static rl_hud_class held_classify(uint64_t key, uint64_t group)
+{
+    hold_callback();
+    return classify(key, group);
+}
+
+static int held_alive(uint64_t key, uint64_t group)
+{
+    hold_callback();
+    return alive(key, group);
+}
+
+static void *contend(void *tick)
+{
+    pthread_mutex_lock(&pane_gate);
+    while (!in_callback)
+        pthread_cond_wait(&pane_changed, &pane_gate);
+    contender_ready = true;
+    pthread_cond_broadcast(&pane_changed);
+    pthread_mutex_unlock(&pane_gate);
+    if (tick) {
+        rl_hud_tick();
+    } else {
+        rl_hud_shape s = shape(4.0f / 3.0f);
+        rl_hud_set_shape(&s);
+    }
+    pthread_mutex_lock(&pane_gate);
+    contender_done = true;
+    pthread_cond_broadcast(&pane_changed);
+    pthread_mutex_unlock(&pane_gate);
+    return NULL;
+}
+
+static void reset_contention(void)
+{
+    in_callback = contender_ready = contender_done = contender_overlapped = false;
+    start();
+}
+
+TEST(hud_shape_change_waits_for_pane_placement)
+{
+    reset_contention();
+    const rl_hud_game game = { held_classify, alive, NULL };
+    rl_hud_setup(&game);
+    rl_hud_shape s = shape(2.4f);
+    CHECK(rl_hud_set_shape(&s));
+    pthread_t worker;
+    CHECK_EQ(pthread_create(&worker, NULL, contend, NULL), 0);
+    place(HUD_ROOT, 0, HUD_LAYOUT, 0, 0, 3840, 2160, 0);
+    CHECK_EQ(pthread_join(worker, NULL), 0);
+    CHECK(contender_done && !contender_overlapped);
+    rl_hud_reset();
+}
+
+TEST(hud_second_tick_waits_for_the_frame_plan)
+{
+    reset_contention();
+    const rl_hud_game game = { classify, held_alive, NULL };
+    rl_hud_setup(&game);
+    rl_hud_shape s = shape(2.4f);
+    CHECK(rl_hud_set_shape(&s));
+    place(HUD_ROOT, 0, HUD_LAYOUT, 0, 0, 3840, 2160, 0);
+    rl_frame_presented();
+    pthread_t worker;
+    CHECK_EQ(pthread_create(&worker, NULL, contend, &s), 0);
+    rl_hud_tick();
+    CHECK_EQ(pthread_join(worker, NULL), 0);
+    CHECK(contender_done && !contender_overlapped);
+    rl_hud_reset();
+}
 
 TEST(hud_at_the_design_shape_moves_nothing)
 {

@@ -101,8 +101,18 @@ pub fn build(dir: &Path, built: &Built, main: &str) -> PathBuf {
 /// As [`build`], with more lifted modules in the program, each in a folder
 /// of its own named by its prefix.
 pub fn build_with(dir: &Path, built: &Built, extra: &[(&str, &Built)], main: &str) -> PathBuf {
+    build_with_sources(dir, built, extra, &[], main)
+}
+
+pub fn build_with_sources(
+    dir: &Path,
+    built: &Built,
+    extra: &[(&str, &Built)],
+    native_sources: &[&str],
+    main: &str,
+) -> PathBuf {
     let rt = runtime();
-    let mut sources = Vec::new();
+    let mut sources: Vec<_> = native_sources.iter().map(|src| rt.join(src)).collect();
     for (prefix, b) in extra {
         let sub = dir.join(prefix);
         std::fs::create_dir_all(&sub).expect("makes the module folder");
@@ -136,8 +146,12 @@ pub fn build_with(dir: &Path, built: &Built, extra: &[(&str, &Built)], main: &st
             sources.push(rt.join("guests/wasm").join(src));
         }
     }
-    sources.push(rt.join("cpus/wasm/wasm.c"));
-    sources.push(rt.join("cpus/wasm/wasi.c"));
+    sources.extend(
+        relift_wasm::NATIVE_RUNTIME_SOURCES
+            .lines()
+            .chain([relift_wasm::wasi::NATIVE_BRIDGE_SOURCE])
+            .map(|src| rt.join(src)),
+    );
     let exe = dir.join("prog");
     let mut cmd = relift_proc::command("clang");
     let opt = std::env::var("RELIFT_WASM_OPT").unwrap_or_else(|_| "-O1".into());

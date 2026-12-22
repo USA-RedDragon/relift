@@ -215,6 +215,6 @@ mod tests {
             entry: crate::program::Entry::Main,
         };
         let c = crate::program::program_c(&p, &lifted);
-        assert!(c.contains("rams, 0u, &rl_unit_sms_open }"), "{c}");
+        assert!(c.contains("rams, 0u, &rl_unit_sms_open, NULL }"), "{c}");
     }
 }

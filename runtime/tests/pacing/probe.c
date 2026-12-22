@@ -206,10 +206,14 @@ bool rl_window_present_rgb_shown(rl_window *window, const uint8_t *rgb, uint32_t
     return true;
 }
 #elif defined(PROBE_NDS)
-static const uint64_t frame_ns = 16715279;
+/* DS LCD: 355 dots per line, 263 lines, six ARM7 cycles per dot. */
+static const uint64_t frame_ns = 355ull * 263 * 6 * 1000000000 / 33513982;
 static const uint32_t queue_limit = 1636;
 static const uint32_t pixels[256 * 384];
 static jmp_buf stopped;
+static uint64_t presented;
+void rl_frame_presented(void) { presented++; }
+uint64_t rl_frame_count(void) { return presented; }
 static void frame(void)
 {
     if (!setjmp(stopped))
@@ -279,7 +283,7 @@ static void run_frame(const char *name, uint64_t now, uint64_t span)
     (void)span;
 #endif
     frame();
-    event("deadline", fixture.next_ns);
+    event("deadline", fixture.frame_clock.deadline_ns);
     putchar('\n');
 }
 
@@ -292,6 +296,12 @@ static void deadlines(void)
     run_frame("past-reset-boundary-by-one", t + 7 * s + 1, s);
     run_frame("clock-jumps-back", t, s);
     run_frame("clock-jumps-forward", t + 100 * s, s);
+#ifdef PROBE_NDS
+    /* The first fractional nanosecond carries on frame nine, even after re-anchoring. */
+    run_frame("frame-7", t + 101 * s, s);
+    run_frame("frame-8", t + 102 * s, s);
+    run_frame("frame-9", t + 103 * s, s);
+#endif
 #ifdef PROBE_N64
     t += 100 * s;
     run_frame("short-vi", t + s, s / 2);

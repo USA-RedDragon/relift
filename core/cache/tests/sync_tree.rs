@@ -40,3 +40,34 @@ fn a_synced_tree_is_rewritten_only_where_it_differs() {
     assert!(!b.join("x.c").exists());
     assert_eq!(std::fs::read(b.join("inc/y.h")).expect("reads"), b"three");
 }
+
+#[cfg(unix)]
+#[test]
+fn sync_skips_source_links_and_refuses_destination_file_links() {
+    let top = scratch("sync-tree-file-link");
+    let (source, dest, outside) = (top.join("source"), top.join("dest"), top.join("outside"));
+    std::fs::create_dir(&source).unwrap();
+    write_if_changed(&outside, b"outside").unwrap();
+    std::os::unix::fs::symlink(&outside, source.join("leak.h")).unwrap();
+    assert_eq!(sync_tree(&source, &dest, &c_or_dir).unwrap(), 0);
+    write_if_changed(&source.join("real.h"), b"outside").unwrap();
+    std::os::unix::fs::symlink(&outside, dest.join("real.h")).unwrap();
+    assert_eq!(
+        sync_tree(&source, &dest, &c_or_dir).unwrap_err().kind(),
+        std::io::ErrorKind::InvalidInput
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_staging_directory_must_not_be_a_symlink() {
+    let top = scratch("sync-tree-staging-link");
+    let (source, dest, untouched) = (top.join("source"), top.join("dest"), top.join("untouched"));
+    std::fs::create_dir(&source).unwrap();
+    std::fs::create_dir(&untouched).unwrap();
+    std::os::unix::fs::symlink(&untouched, &dest).unwrap();
+    assert_eq!(
+        sync_tree(&source, &dest, &c_or_dir).unwrap_err().kind(),
+        std::io::ErrorKind::InvalidInput
+    );
+}

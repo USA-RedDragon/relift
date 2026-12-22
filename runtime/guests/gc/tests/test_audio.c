@@ -199,3 +199,37 @@ TEST(gc_aram_transfers_both_ways_and_interrupts_after_the_last_line)
     CHECK_EQ(ram[0x240], 0);
     rl_gc_destroy(m);
 }
+
+TEST(gc_advance_matches_set_now_at_every_tick_around_device_deadlines)
+{
+    rl_gc *a = rl_gc_create(), *b = rl_gc_create();
+    CHECK(a != NULL && b != NULL);
+    rl_audio_set_backend(rl_audio_null_backend());
+    rl_gc *ms[2] = {a, b};
+    for (int i = 0; i < 2; i++) {
+        rl_gc_write(ms[i], RL_GC_PI_INTMR, 4, 0x20);
+        rl_gc_write(ms[i], AI + 12, 4, 4);
+        rl_gc_write(ms[i], AI, 4, 0x27);
+        rl_gc_write(ms[i], DSP + 0x36, 2, 0x8003);
+    }
+    for (uint64_t tb = 1; tb < 30000; tb++) {
+        rl_gc_set_now(a, tb);
+        rl_gc_advance(b, tb);
+        CHECK_EQ(a->now, b->now);
+        CHECK(b->due > tb);
+        CHECK_EQ(a->dsp_control, b->dsp_control);
+        CHECK_EQ(a->aid_next, b->aid_next);
+        CHECK_EQ(a->ais_phase, b->ais_phase);
+        CHECK_EQ(rl_gc_external(a), rl_gc_external(b));
+        CHECK_EQ(memcmp(a->stored + 0x6c00, b->stored + 0x6c00, 16), 0);
+        if (tb == 12001) {
+            for (int i = 0; i < 2; i++) {
+                rl_gc_write(ms[i], AI, 4, 0x0e);
+                rl_gc_write(ms[i], AI, 4, 0x27);
+            }
+        }
+    }
+    rl_gc_destroy(a);
+    rl_gc_destroy(b);
+    rl_audio_set_backend(NULL);
+}

@@ -13,6 +13,35 @@
 
 #include <string.h>
 
+#if defined(__x86_64__)
+#include <cpuid.h>
+
+TEST(vfp_host_fma_detection_and_fused_rounding)
+{
+    unsigned a, b, c, d, xcr0_lo = 0, xcr0_hi;
+    const unsigned required = bit_FMA | bit_AVX | bit_OSXSAVE;
+    int supported = 0;
+    if (__get_cpuid(1, &a, &b, &c, &d) && (c & required) == required) {
+        __asm__ volatile("xgetbv" : "=a"(xcr0_lo), "=d"(xcr0_hi) : "c"(0));
+        supported = (xcr0_lo & 6u) == 6u;
+    }
+    CHECK_EQ(rl_fp_host_fma, supported);
+
+    const uint32_t va[4] = {0x3fc00000, 0x3fc00000, 0x3fc00000, 0x3fc00000};
+    const uint32_t vb[4] = {0x4b000001, 0x4b000001, 0x4b000001, 0x4b000001};
+    const uint32_t vc[4] = {0xbf800000, 0xbf800000, 0xbf800000, 0xbf800000};
+    rl_u128 aa, bb, cc;
+    memcpy(&aa, va, 16);
+    memcpy(&bb, vb, 16);
+    memcpy(&cc, vc, 16);
+    rl_u128 result = rl_vfmuladd32x4(cc, aa, bb, 0);
+    uint32_t got[4];
+    memcpy(got, &result, 16);
+    for (unsigned i = 0; i < 4; i++)
+        CHECK_EQ(got[i], 0x4b400000u);
+}
+#endif
+
 static uint64_t g_rng = 0x452821E638D01377ull;
 
 static uint64_t next(void)
@@ -99,6 +128,38 @@ static uint64_t pick64(void)
 CHECK_VOP(vfp_flags_fadd32x4, rl_vfadd32x4, rl_fp32_add, uint32_t, 4, pick32)
 CHECK_VOP(vfp_flags_fsub32x4, rl_vfsub32x4, rl_fp32_sub, uint32_t, 4, pick32)
 CHECK_VOP(vfp_flags_fmul32x4, rl_vfmul32x4, rl_fp32_mul, uint32_t, 4, pick32)
+CHECK_VOP(vfp_flags_fdiv32x4, rl_vfdiv32x4, rl_fp32_div, uint32_t, 4, pick32)
 CHECK_VOP(vfp_flags_fadd64x2, rl_vfadd64x2, rl_fp64_add, uint64_t, 2, pick64)
 CHECK_VOP(vfp_flags_fsub64x2, rl_vfsub64x2, rl_fp64_sub, uint64_t, 2, pick64)
 CHECK_VOP(vfp_flags_fmul64x2, rl_vfmul64x2, rl_fp64_mul, uint64_t, 2, pick64)
+
+TEST(vfp_flags_fmuladd32x4)
+{
+    rl_arm64_set_fp_flags(1);
+    static const uint32_t modes[] = { 0, RL_FPCR_FZ, RL_FPCR_DN, 1u << 22 };
+    for (unsigned f = 0; f < sizeof modes / sizeof *modes; f++) {
+        uint32_t mode = modes[f];
+        for (unsigned i = 0; i < N; i++) {
+            uint32_t a[4], b[4], c[4], want[4], got[4], want_flags = 0;
+            for (unsigned lane = 0; lane < 4; lane++) {
+                a[lane] = pick32();
+                b[lane] = pick32();
+                c[lane] = i & 1 ? pick32() : a[lane] ^ 0x80000000u;
+                want[lane] = rl_fp32_muladd(c[lane], a[lane], b[lane], mode, &want_flags);
+            }
+            rl_u128 va, vb, vc;
+            memcpy(&va, a, 16);
+            memcpy(&vb, b, 16);
+            memcpy(&vc, c, 16);
+            rl_host_set_fpcr(mode);
+            rl_fp_host_clear();
+            rl_u128 result = rl_vfmuladd32x4(vc, va, vb, mode);
+            uint32_t flags = rl_fp_host_flags();
+            rl_host_set_fpcr(0);
+            memcpy(got, &result, 16);
+            CHECK_EQ(memcmp(got, want, 16), 0);
+            CHECK_EQ(flags & 0x1f, want_flags & 0x1f);
+        }
+    }
+    rl_arm64_set_fp_flags(0);
+}

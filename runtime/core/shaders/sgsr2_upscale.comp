@@ -1,0 +1,80 @@
+#version 450
+/**
+ * @file sgsr2_upscale.comp
+ * @brief Snapdragon Game Super Resolution 2, two-pass compute variant, adapted from Qualcomm's sgsr2_upscale.comp.
+ * Copyright (c) 2024, Qualcomm Innovation Center, Inc. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause (runtime/third_party/sgsr/LICENSE)
+ */
+#include "sgsr2.glsl"
+layout(binding = 0) uniform texture2D motion_depth;
+layout(binding = 1) uniform utexture2D packed_color;
+layout(binding = 3) uniform texture2D history_img;
+layout(binding = 4, rgba16f) uniform writeonly image2D history_out;
+layout(binding = 5) uniform writeonly image2D scene_out;
+
+float fast_lanczos(float base)
+{
+    float y = base - 1.0;
+    return (0.75 * y + y * y) * y * y;
+}
+
+vec3 decode(ivec2 p)
+{
+    uint v = texelFetch(packed_color, clamp(p, ivec2(0), pc.render - 1), 0).x;
+    return vec3(v >> 21, (v >> 10) & 2047, v & 1023) / vec3(2047.5, 2047.5, 1023.5) - vec3(0, 0.5, 0.5);
+}
+
+void main()
+{
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, pc.display))) return;
+    vec2 uv = (vec2(p) + 0.5) / pc.display;
+    vec2 src = uv * pc.render + pc.jitter;
+    ivec2 center = clamp(ivec2(src), ivec2(0), pc.render - 1);
+    vec2 pos = clamp(src, vec2(0.5), vec2(pc.render) - 0.5);
+    vec4 mda = textureLod(sampler2D(motion_depth, clamp_sampler), pos / pc.display, 0.0);
+    vec2 prev = uv - 0.5 * mda.xy;
+    bool reset = (pc.flags & RESET) != 0 || any(notEqual(prev, clamp(prev, 0.0, 1.0)));
+    vec3 history = reset ? vec3(0.0) : textureLod(sampler2D(history_img, clamp_sampler), prev, 0.0).rgb;
+    float speed = length(mda.xy * pc.display);
+    vec2 scale = vec2(pc.display) / pc.render;
+    float box_scale = min(20.0, pow(scale.x * scale.y, 3.0));
+    float bias = reset ? 1.0 : mix(min(scale.x, 1.99), 1.0, 0.25 * mda.z);
+    float curve = mix(-2.0, -3.0, clamp(speed * 0.02, 0.0, 1.0));
+    vec4 sum = vec4(0.0);
+    vec3 low = vec3(1.0), high = vec3(-1.0), mean = vec3(0.0), moment = vec3(0.0);
+    float total = 0.0;
+    const ivec2 taps[9] = ivec2[](ivec2(0,1), ivec2(1,0), ivec2(-1,0), ivec2(0,0), ivec2(0,-1),
+                                   ivec2(1,1), ivec2(-1,1), ivec2(1,-1), ivec2(-1,-1));
+    int count = abs(mda.x) + abs(mda.y) > 1e-6 ? 5 : 9;
+    for (int i = 0; i < count; i++) {
+        vec3 color = decode(center + taps[i]);
+        vec2 offset = vec2(center + taps[i]) + 0.5 - src;
+        float d2 = dot(offset, offset);
+        sum += vec4(color, 1.0) * fast_lanczos(min(d2 * bias * bias * 0.25, 1.0));
+        float weight = exp(d2 * curve);
+        low = min(low, color);
+        high = max(high, color);
+        mean += color * weight;
+        moment += color * color * weight;
+        total += weight;
+    }
+    mean /= total;
+    vec3 sigma = sqrt(abs(moment / total - mean * mean));
+    vec3 current = sum.w > 1.192e-7 ? clamp(sum.rgb / sum.w, low - 0.05, high + 0.05) : mean;
+    float weight = max(sum.w / 3.0, 0.0);
+    float blend = clamp(speed * 0.05, 0.0, 1.0);
+    float base = 1.0 - mda.z;
+    base = min(base, mix(base, weight * 10.0, clamp(speed * 10.0, 0.0, 1.0)));
+    base = min(base, mix(base, weight, blend));
+    vec3 radius = sigma * mix(box_scale, 1.0, max(mda.z, blend));
+    vec3 clipped = clamp(history, max(low, mean - radius), min(high, mean + radius));
+    if (any(notEqual(clipped, history))) base = min(base, 0.1);
+    float alpha = reset ? 1.0 : weight / max(1.192e-7, base + weight);
+    vec3 c = mix(clipped, current, alpha);
+    imageStore(history_out, p, vec4(c, 0.0));
+    vec3 rgb = clamp(vec3(c.x - c.z + c.y, c.x + c.z, c.x - c.z - c.y), 0.0, 1.0);
+    float peak = max(max(rgb.r, rgb.g), rgb.b);
+    float inverse = mda.w > 4000.0 ? mda.w : pc.exposure / max(1.0 - peak, pc.exposure / 65504.0);
+    imageStore(scene_out, p, vec4(rgb * inverse, 1.0));
+}

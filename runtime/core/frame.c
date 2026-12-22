@@ -17,6 +17,15 @@
 #include <string.h>
 
 static uint64_t g_last_ns;
+static uint64_t g_frame_time_ns;
+
+void rl_set_frame_time_ns(uint64_t ns) { __atomic_store_n(&g_frame_time_ns, ns, __ATOMIC_RELEASE); }
+
+static uint64_t frame_time_ns(void)
+{
+    uint64_t ns = __atomic_load_n(&g_frame_time_ns, __ATOMIC_ACQUIRE);
+    return ns ? ns : rl_guest_clock_ns();
+}
 static uint32_t g_seconds_bits;
 static uint64_t g_frames;
 static uint32_t g_cap_bits;
@@ -39,12 +48,14 @@ void rl_frame_presented(void)
 {
     rl_settings_frame();
     rl_mods_frame();
-    uint64_t now = rl_guest_clock_ns();
+    uint64_t now = frame_time_ns();
     uint64_t prev = __atomic_exchange_n(&g_last_ns, now, __ATOMIC_ACQ_REL);
+#ifndef __wasi__
     rl_fps_frame(now);
     rl_vkacct_tick(RL_VKACCT_FROM_GUEST);
     rl_perf_guest_frame();
     rl_control_start();
+#endif
     __atomic_fetch_add(&g_frames, 1, __ATOMIC_RELAXED);
     if (prev && now > prev)
         __atomic_store_n(&g_seconds_bits, bits_of((float)((double)(now - prev) * 1e-9)), __ATOMIC_RELAXED);
@@ -129,7 +140,7 @@ void rl_frame_picture(uint32_t *width, uint32_t *height)
     *height = (uint32_t)(v >> 32);
 }
 
-double rl_time_seconds(void) { return (double)rl_guest_clock_ns() * 1e-9; }
+double rl_time_seconds(void) { return (double)frame_time_ns() * 1e-9; }
 
 void rl_frame_reset(void)
 {

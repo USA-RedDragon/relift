@@ -17,6 +17,7 @@
 #include "nvn_untile_spv.h"
 #include "spirvval.h"
 
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -283,6 +284,136 @@ const char *nvn_untile_refusal(const vimg *v)
     return "layout alignment or 3D small texels";
 }
 
+enum { MOVE_HISTORY_CAP = 64 };
+
+typedef struct move_history_entry {
+    uint64_t seq, order, guest, device, bytes, span, span_size;
+    uint32_t width, height, level, layer;
+    bool tile;
+} move_history_entry;
+
+typedef struct move_page_change {
+    uint64_t order, guest, size;
+    int content;
+} move_page_change;
+
+static atomic_flag page_history_busy = ATOMIC_FLAG_INIT;
+static move_page_change page_history[MOVE_HISTORY_CAP];
+static unsigned page_history_next, page_history_size;
+static uint64_t history_order;
+static bool page_history_dropped;
+
+static pthread_once_t move_history_once = PTHREAD_ONCE_INIT;
+static pthread_mutex_t move_history_lock = PTHREAD_MUTEX_INITIALIZER;
+static move_history_entry move_history[MOVE_HISTORY_CAP];
+static unsigned move_history_next, move_history_size;
+static bool move_history_on;
+
+static void move_history_init(void)
+{
+    const char *env = getenv("RELIFT_NVN_HANG_LOG");
+    __atomic_store_n(&move_history_on, env && *env && strcmp(env, "0"), __ATOMIC_RELEASE);
+}
+
+static bool move_history_enabled(void)
+{
+    pthread_once(&move_history_once, move_history_init);
+    return __atomic_load_n(&move_history_on, __ATOMIC_ACQUIRE);
+}
+
+static void move_history_note(move_history_entry entry)
+{
+    pthread_mutex_lock(&move_history_lock);
+    entry.order = __atomic_add_fetch(&history_order, 1, __ATOMIC_RELAXED);
+    move_history[move_history_next] = entry;
+    move_history_next = (move_history_next + 1u) % MOVE_HISTORY_CAP;
+    if (move_history_size < MOVE_HISTORY_CAP)
+        ++move_history_size;
+    pthread_mutex_unlock(&move_history_lock);
+}
+
+void nvn_untile_note_page_change(uint64_t guest, uint64_t size, int content)
+{
+    if (!size || content == RL_VM_KEEP || !__atomic_load_n(&move_history_on, __ATOMIC_ACQUIRE))
+        return;
+    if (atomic_flag_test_and_set_explicit(&page_history_busy, memory_order_acquire)) {
+        __atomic_store_n(&page_history_dropped, true, __ATOMIC_RELAXED);
+        return;
+    }
+    uint64_t order = __atomic_add_fetch(&history_order, 1, __ATOMIC_RELAXED);
+    page_history[page_history_next] = (move_page_change){ order, guest, size, content };
+    page_history_next = (page_history_next + 1u) % MOVE_HISTORY_CAP;
+    if (page_history_size < MOVE_HISTORY_CAP)
+        ++page_history_size;
+    atomic_flag_clear_explicit(&page_history_busy, memory_order_release);
+}
+
+static bool history_overlap(uint64_t a, uint64_t na, uint64_t b, uint64_t nb)
+{
+    return na && nb && (a < b ? b - a < na : a - b < nb);
+}
+
+void nvn_untile_report_lost(void)
+{
+    if (!move_history_enabled())
+        return;
+    move_history_entry snapshot[MOVE_HISTORY_CAP];
+    pthread_mutex_lock(&move_history_lock);
+    unsigned count = move_history_size;
+    unsigned oldest = (move_history_next + MOVE_HISTORY_CAP - count) % MOVE_HISTORY_CAP;
+    for (unsigned i = 0; i < count; ++i)
+        snapshot[i] = move_history[(oldest + i) % MOVE_HISTORY_CAP];
+    pthread_mutex_unlock(&move_history_lock);
+    uint64_t finished = nvn_vk_finished();
+    unsigned pending = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        const move_history_entry *entry = &snapshot[i];
+        if (entry->seq <= finished)
+            continue;
+        ++pending;
+        const char *status = !entry->span_size ? " (NO SPAN)" :
+            entry->guest < entry->span || entry->guest - entry->span > entry->span_size ||
+            entry->bytes > entry->span_size - (entry->guest - entry->span) ? " (PAST ITS SPAN)" : "";
+        rl_log(RL_LOG_ERROR, "nvn", "hang log: batch %llu %s %ux%u level %u layer %u: guest 0x%llx+0x%llx at device 0x%llx; pool span 0x%llx+0x%llx%s",
+               (unsigned long long)entry->seq, entry->tile ? "write-back" : "upload", entry->width, entry->height,
+               entry->level, entry->layer, (unsigned long long)entry->guest, (unsigned long long)entry->bytes,
+               (unsigned long long)entry->device, (unsigned long long)entry->span,
+               (unsigned long long)entry->span_size, status);
+    }
+    rl_log(RL_LOG_ERROR, "nvn", "hang log: %u moves in unfinished batches (history holds the last %u)", pending,
+           MOVE_HISTORY_CAP);
+    move_page_change changes[MOVE_HISTORY_CAP];
+    if (atomic_flag_test_and_set_explicit(&page_history_busy, memory_order_acquire)) {
+        rl_log(RL_LOG_ERROR, "nvn", "hang log: page-change history unavailable during a concurrent change");
+        return;
+    }
+    unsigned nc = page_history_size;
+    oldest = (page_history_next + MOVE_HISTORY_CAP - nc) % MOVE_HISTORY_CAP;
+    for (unsigned i = 0; i < nc; ++i)
+        changes[i] = page_history[(oldest + i) % MOVE_HISTORY_CAP];
+    atomic_flag_clear_explicit(&page_history_busy, memory_order_release);
+    unsigned matches = 0;
+    for (unsigned i = 0; i < nc; ++i) {
+        const move_page_change *change = &changes[i];
+        unsigned hits = 0;
+        for (unsigned j = 0; j < count; ++j) {
+            const move_history_entry *entry = &snapshot[j];
+            if (entry->seq > finished && entry->order < change->order &&
+                history_overlap(entry->guest, entry->bytes, change->guest, change->size))
+                ++hits;
+        }
+        if (hits) {
+            ++matches;
+            const char *kind = change->content == NVN_MOVE_KEPT_RELEASE ? "kept import released" :
+                               change->content == RL_VM_DISCARD ? "discard" : "fresh pages";
+            rl_log(RL_LOG_ERROR, "nvn", "hang log: %s 0x%llx+0x%llx overlaps %u unfinished moves", kind,
+                   (unsigned long long)change->guest, (unsigned long long)change->size, hits);
+        }
+    }
+    rl_log(RL_LOG_ERROR, "nvn", "hang log: %u page changes overlap unfinished moves%s", matches,
+           __atomic_load_n(&page_history_dropped, __ATOMIC_RELAXED) ? " (some changes were concurrent)" : "");
+}
+
 /** @brief nvn_untile_move with the storage's first byte at device address addr. */
 static bool move_at(replay *r, vimg *v, uint64_t addr, bool tile)
 {
@@ -303,9 +434,15 @@ static bool move_at(replay *r, vimg *v, uint64_t addr, bool tile)
         levels = NVN_TEX_MAX_LEVELS;
     if (U.ndead[U.cur] + levels * layers > DEAD_MAX && !nvn_vk_flush(r))
         return false;
-    if (levels * layers > DEAD_MAX)
+    if (levels * layers > DEAD_MAX || !nvn_vk_begin_report(r, NULL))
         return false;
-    nvn_vk_begin(r);
+    const bool report_moves = move_history_enabled();
+    uint64_t span = 0, span_size = 0, before, rest, off;
+    void *buf;
+    if (report_moves && nvn_guest_buffer_rest(v->storage, &buf, &off, &before, &rest)) {
+        span = v->storage - before;
+        span_size = before + rest;
+    }
     nvn_vk_barrier(g.cb);
     nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
     for (uint32_t l = 0; l < levels; l++) {
@@ -354,6 +491,15 @@ static bool move_at(replay *r, vimg *v, uint64_t addr, bool tile)
             nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_COMPUTE, U.pl, 0, 1, &set);
             nvn_cmd_push(U.pl, VK_SHADER_STAGE_COMPUTE_BIT, sizeof pc, &pc);
             uint32_t gx = wl >= 3 ? (w * bpb + 3) / 4 : w;
+            if (report_moves) {
+                uint64_t bytes = gbh ? (uint64_t)((dl + gbd - 1u) / gbd) * pc.block_rows * gobs_w * 512u * gbh * gbd
+                                     : (uint64_t)dl * h * pc.pitch;
+                move_history_note((move_history_entry){ .seq = nvn_vk_submitted() + 1u,
+                                                        .guest = v->storage + (base - addr), .device = base,
+                                                        .bytes = bytes, .span = span, .span_size = span_size,
+                                                        .width = w, .height = h,
+                                                        .level = l, .layer = k, .tile = tile });
+            }
             VK(vkCmdDispatch)(g.cb, (gx + 7) / 8, (h + 7) / 8, dl);
         }
     }
@@ -368,6 +514,7 @@ static bool move_at(replay *r, vimg *v, uint64_t addr, bool tile)
  * color twin of the same size, levels and layers in the unsigned integer format of its texel size, and the twin moves
  * to or from the guest storage like any color image (move_at). No CPU pass, no wait for the device.
  */
+
 typedef struct nvn_depth_twin {
     vimg tw;
     VkBuffer buf;
@@ -405,6 +552,9 @@ void nvn_untile_depth_free(vimg *v)
         VK(vkDestroyBuffer)(g.dev, t->buf, NULL);
     if (t->mem)
         VK(vkFreeMemory)(g.dev, t->mem, NULL);
+    for (uint32_t i = 0; i < t->tw.nkept; ++i)
+        VK(vkDestroyImageView)(g.dev, t->tw.kept[i].view, NULL);
+    free(t->tw.kept);
     if (t->tw.image)
         VK(vkDestroyImage)(g.dev, t->tw.image, NULL);
     if (t->tw.memory)
@@ -451,6 +601,7 @@ static nvn_depth_twin *depth_twin(replay *r, vimg *v)
     VkImageSubresourceRange rr = nvn_vk_image_range(v);
     VkImageCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
                              .imageType = VK_IMAGE_TYPE_2D,
+                             .flags = bpb == 4 ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT | VK_IMAGE_CREATE_EXTENDED_USAGE_BIT : 0,
                              .format = t->tw.format,
                              .extent = { v->d.width, v->d.height ? v->d.height : 1, 1 },
                              .mipLevels = rr.levelCount,
@@ -484,7 +635,7 @@ static nvn_depth_twin *depth_twin(replay *r, vimg *v)
         ok = (t->mem = device_memory(req)) && VK(vkBindBufferMemory)(g.dev, t->buf, t->mem, 0) == VK_SUCCESS;
     }
     v->dtwin = t;
-    if (!ok || !nvn_vk_begin(r)) {
+    if (!ok || !nvn_vk_begin_report(r, NULL)) {
         nvn_untile_depth_free(v);
         return NULL;
     }
@@ -527,7 +678,7 @@ static void depth_copy(vimg *v, nvn_depth_twin *t, bool to_twin)
 static bool depth_move(replay *r, vimg *v, uint64_t addr, bool tile)
 {
     nvn_depth_twin *t = addr && addr % 4 == 0 ? depth_twin(r, v) : NULL;
-    if (!t || !nvn_vk_begin(r))
+    if (!t || !nvn_vk_begin_report(r, NULL))
         return false;
     if (tile) {
         depth_copy(v, t, true);
@@ -536,12 +687,56 @@ static bool depth_move(replay *r, vimg *v, uint64_t addr, bool tile)
         depth_write_backs++;
         return true;
     }
-    if (!move_at(r, &t->tw, addr, false))
+    if (!move_at(r, &t->tw, addr, false) || !nvn_vk_begin_report(r, NULL))
         return false;
-    nvn_vk_begin(r);
     depth_copy(v, t, false);
     depth_uploads++;
     return true;
+}
+
+vimg *nvn_untile_depth_storage(replay *r, vimg *v)
+{
+    if (v->d.format != 52 || v->format != VK_FORMAT_D32_SFLOAT || v->aspect != VK_IMAGE_ASPECT_DEPTH_BIT ||
+        (v->d.target != 1 && v->d.target != 4))
+        return NULL;
+    VkFormatProperties fp;
+    VK(vkGetPhysicalDeviceFormatProperties)(g.phys, VK_FORMAT_R32_SFLOAT, &fp);
+    if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT))
+        return NULL;
+    nvn_depth_twin *t = depth_twin(r, v);
+    return t ? &t->tw : NULL;
+}
+
+bool nvn_untile_depth_prepare(replay *r, vimg *v)
+{
+    if (!r || !v->dtwin || (r->depth_storage_graphics && r->st && r->st->depth.v == v))
+        return false;
+    for (uint32_t i = 0; i < r->ndepth_storage; ++i)
+        if (r->depth_storage[i] == v)
+            return true;
+    if (r->ndepth_storage == sizeof r->depth_storage / sizeof r->depth_storage[0] || !nvn_vk_begin(r))
+        return false;
+    depth_copy(v, v->dtwin, true);
+    r->depth_storage[r->ndepth_storage++] = v;
+    return true;
+}
+
+int nvn_untile_depth_commit(replay *r, int code)
+{
+    if (!r || !r->ndepth_storage)
+        return code;
+    uint32_t count = r->ndepth_storage;
+    r->ndepth_storage = 0;
+    if (code != RL_OK)
+        return code;
+    if (!nvn_vk_begin(r))
+        return nvn_vk_stop(r, "cannot commit a depth storage image");
+    for (uint32_t i = 0; i < count; ++i) {
+        vimg *v = r->depth_storage[i];
+        depth_copy(v, v->dtwin, false);
+        nvn_vk_written(v);
+    }
+    return RL_OK;
 }
 
 bool nvn_untile_move(replay *r, vimg *v, bool tile)
@@ -558,19 +753,37 @@ bool nvn_untile_write_back(replay *r, vimg *v)
 {
     void *buf;
     uint64_t off;
-    if (!movable(v) || !nvn_guest_buffer(v->storage, v->d.size, &buf, &off))
+    bool depth = v->aspect == VK_IMAGE_ASPECT_DEPTH_BIT;
+    if ((!depth && !movable(v)) || !nvn_guest_buffer(v->storage, v->d.size, &buf, &off))
         return false;
     bool mirror = nvn_mirror_buffer(buf);
     if (mirror && !nvn_mirror_sync(r, false))
         return false;
     VkBufferDeviceAddressInfo ai = { .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = (VkBuffer)buf };
     uint64_t a = VK(vkGetBufferDeviceAddress)(g.dev, &ai);
-    if (!a || !move_at(r, v, a + off, true))
+    if (!a || !(depth ? depth_move(r, v, a + off, true) : move_at(r, v, a + off, true)))
         return false;
     nvn_vk_mark_write_range(v->storage, v->d.size);
     if (mirror)
         nvn_mirror_written_guest(v->storage, v->d.size);
     return true;
+}
+
+uint64_t nvn_untile_mirror_address(const vimg *v)
+{
+    void *buffer;
+    uint64_t offset, before, rest;
+    if (!movable(v) || !nvn_guest_buffer_rest(v->storage, &buffer, &offset, &before, &rest) ||
+        rest < v->d.size || !nvn_mirror_resident(buffer, v->storage, v->d.size))
+        return 0;
+    VkBufferDeviceAddressInfo info = { .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = buffer };
+    uint64_t address = VK(vkGetBufferDeviceAddress)(g.dev, &info);
+    return address && (address + offset) % 4 == 0 ? address + offset : 0;
+}
+
+bool nvn_untile_from_mirror(replay *r, vimg *v, uint64_t address)
+{
+    return address && address == nvn_untile_mirror_address(v) && move_at(r, v, address, false);
 }
 
 bool nvn_untile_keep_buffer(VkBuffer buf, VkDeviceMemory mem)
@@ -751,14 +964,13 @@ static bool packed_at(replay *r, vimg *v, uint64_t addr)
         uint32_t dl = volume ? (d->depth >> l ? d->depth >> l : 1) : 1;
         total += (uint64_t)((w + bw - 1) / bw) * ((h + bh - 1) / bh) * dl * bpb * layers;
     }
-    if (U.ndead_bufs[U.cur] == PACKED_MAX && !nvn_vk_flush(r))
+    if ((U.ndead_bufs[U.cur] == PACKED_MAX && !nvn_vk_flush(r)) || !nvn_vk_begin_report(r, NULL))
         return false;
     VkBuffer buf;
     uint64_t boff;
     uint64_t dst = packed_new(total, &buf, &boff);
     if (!dst)
         return false;
-    nvn_vk_begin(r);
     nvn_vk_barrier(g.cb);
     nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
     VkBufferImageCopy bic[NVN_TEX_MAX_LEVELS];
@@ -1232,6 +1444,29 @@ static bool check_depth_case(nvn_tex_desc d, uint32_t seed)
     dev_buf_free(&lin);
     return ok;
 }
+
+#ifdef RL_NVN_BEGIN_TEST
+#include "nvn_begin_check.h"
+
+bool nvn_untile_test_begin(nvn_begin_untile_case which)
+{
+    replay r = { 0 };
+    nvn_tex_desc d = { .target = 1, .format = which == BEGIN_DEPTH_TWIN_UPLOAD ? 50 : 37,
+                       .width = 16, .height = 16, .depth = 1, .levels = 1 };
+    if (!ready() || !nvn_tex_layout(&d))
+        return false;
+    vimg v = { .d = d };
+    v.format = nvn_vk_format(d.format, &v.aspect);
+    const uint64_t address = 0x10000;
+    if (which == BEGIN_UNTILE)
+        (void)move_at(&r, &v, address, false);
+    else if (which == BEGIN_PACKED)
+        (void)packed_at(&r, &v, address);
+    else
+        (void)depth_move(&r, &v, address, false);
+    return r.begin_failed;
+}
+#endif
 
 int nvn_untile_check(uint32_t seed)
 {

@@ -44,7 +44,7 @@ static void diff_require(bool ok, const char *why)
     if (!ok) {
         fprintf(stderr, "NVN_DIFF_TRACE: %s (command %u, batch call %llu)\n", why, diff.cmd,
                 (unsigned long long)diff.calls);
-        abort();
+        rl_check_fail("nvn", why);
     }
 }
 
@@ -490,6 +490,10 @@ static void diff_record(uint32_t id, const void *p, size_t n, bool buffers)
     D_FIVE(vkCmdDrawIndexed)
     D_BUFFER_FOUR(vkCmdDrawIndirect)
     D_BUFFER_FOUR(vkCmdDrawIndexedIndirect)
+    D_CASE(vkCmdDrawIndirectCount, D_HANDLE(BUFFER, a->a1); D_PUT(a->a2); D_HANDLE(BUFFER, a->a3);
+           D_PUT(a->a4); D_PUT(a->a5); D_PUT(a->a6))
+    D_CASE(vkCmdDrawIndexedIndirectCount, D_HANDLE(BUFFER, a->a1); D_PUT(a->a2); D_HANDLE(BUFFER, a->a3);
+           D_PUT(a->a4); D_PUT(a->a5); D_PUT(a->a6))
     D_THREE(vkCmdDispatch)
     D_CASE(vkCmdDispatchIndirect, D_HANDLE(BUFFER, a->a1); D_PUT(a->a2))
     D_CASE(vkCmdBindIndexBuffer, D_HANDLE(BUFFER, a->a1); D_PUT(a->a2); D_PUT(a->a3))

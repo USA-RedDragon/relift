@@ -745,6 +745,7 @@ struct State {
     float logo_inset = 0, logo_least = 0, logo_step = 0, logo_gap = 0;
     int help_shadow = 0;
     bool help_fit = false;
+    bool live_backdrop = false;
     std::vector<Spin> spinners;
     std::string version;
     bool spins = false;
@@ -893,6 +894,8 @@ void configure(State &s)
             s.enter_labels.push_back({ w[1], rest(l, 2) });
         else if (w[0] == "help_fit")
             s.help_fit = true;
+        else if (w[0] == "live_backdrop" && w.size() == 1)
+            s.live_backdrop = true;
         else if (w[0] == "help_shadow" && w.size() >= 2)
             s.help_shadow = std::clamp(std::atoi(w[1].c_str()), 0, 32);
         else if (w[0] == "format" && w.size() >= 3)
@@ -1864,9 +1867,11 @@ int p_next_page(const rl_menu_model *m, int dir)
     return pages[(i + pages.size() + (dir > 0 ? 1 : pages.size() - 1)) % pages.size()];
 }
 
+bool p_live_backdrop() { return S().ready && S().live_backdrop; }
+
 const rl_menu_presenter k_rmlui = {
     "rmlui", p_portrait, p_draw_pause, p_draw_settings, p_hit, p_slider_at, p_pause_hint_lines, p_reset, p_spins,
-    p_next_page, p_filters, true, p_enter_does, true,
+    p_next_page, p_filters, true, p_enter_does, true, nullptr, p_live_backdrop,
 };
 
 const char *const k_compact_keys[] = { "rshift", "rctrl" };

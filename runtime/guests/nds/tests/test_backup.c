@@ -10,6 +10,7 @@
 
 #include "nds_int.h"
 
+#include <relift/settings.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -38,6 +39,23 @@ static void wren(nds_backup *b)
 {
     static const uint8_t c[1] = {0x06};
     cmd(b, c, 1, NULL);
+}
+
+TEST(the_eeprom8k_game_default_selects_two_address_bytes_before_the_first_command)
+{
+    ndst *t = ndst_new();
+    const char *const defaults[] = {"save.type", "eeprom8k"};
+    CHECK_EQ(rl_settings_game_defaults(defaults, 1), 1);
+    rl_nds_declare_settings();
+    CHECK_EQ(rl_nds_save_set(t->m, rl_setting_str("save.type")), 0);
+    CHECK_EQ(rl_nds_save_len(t->m), 8192);
+    nds_backup *b = &t->m->cart.bk;
+    CHECK_EQ(b->addr_bytes, 2);
+    wren(b);
+    const uint8_t wr[] = {0x02, 0x12, 0x34, 0xA5, 0x5A};
+    cmd(b, wr, sizeof wr, NULL);
+    CHECK_EQ(rl_nds_save_data(t->m)[0x1234], 0xA5);
+    CHECK_EQ(rl_nds_save_data(t->m)[0x1235], 0x5A);
 }
 
 TEST(eeprom_64k_reads_writes_and_wraps_pages_with_two_address_bytes)

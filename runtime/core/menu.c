@@ -7,6 +7,7 @@
 #include <relift/appinfo.h>
 #include <relift/frame.h>
 #include <relift/framegen.h>
+#include "framegen.h"
 #include "vendorup.h"
 #include <relift/audio.h>
 #include <relift/menu.h>
@@ -18,6 +19,7 @@
 #include <relift/ports.h>
 #include <relift/input.h>
 #include <relift/settings.h>
+#include "metalfx.h"
 #include <relift/upscale.h>
 #include <relift/window.h>
 
@@ -27,7 +29,13 @@
 #include <relift/textentry.h>
 #include "png.h"
 #include "present.h"
-#include "vkdev.h"
+#if RL_HAVE_SCREENFX
+#include <rlsfx.h>
+#endif
+
+#define SCREENFX_PRESET "picture.screen_shader"
+#define SCREENFX_STRENGTH "picture.screen_shader_strength"
+#include "gpucaps.h"
 #include "warmup_int.h"
 
 #include <math.h>
@@ -42,8 +50,9 @@ typedef rl_menu_pitem pitem;
 
 /* ---- model */
 
-static rl_menu_model g = { .lock = PTHREAD_MUTEX_INITIALIZER, .cond = PTHREAD_COND_INITIALIZER, .host_bit = RL_HOST_DESKTOP,
-        .keyboard = true, .dark = true, .player = 1, .page = 0, .home = true, .notice_page = -1, .notice_link = -1 };
+static rl_menu_model g = { .lock = PTHREAD_MUTEX_INITIALIZER, .cond = PTHREAD_COND_INITIALIZER,
+        .host_bit = RL_HOST_DESKTOP, .caps = RL_CAP_ALL, .keyboard = true, .dark = true, .player = 1,
+        .page = 0, .home = true, .notice_page = -1, .notice_link = -1 };
 
 /** @brief What draws the menu. */
 static const rl_menu_presenter *pr = &rl_menu_default_presenter;
@@ -112,9 +121,9 @@ static bool guest_in(const char *list)
 static bool shown_here(const rl_setting_def *d)
 {
     char names[2][128];
-    if (d && !strcmp(d->key, CARD_KEY) && rl_vkdev_device_names(names, 2) < 2)
+    if (d && !strcmp(d->key, CARD_KEY) && rl_gpu_names(names, 2) < 2)
         return false;
-    return d && (!d->hosts || (d->hosts & g.host_bit)) && (!d->guests || !*d->guests || guest_in(d->guests));
+    return d && (!d->hosts || (d->hosts & g.host_bit)) && (d->needs & ~g.caps) == 0 && (!d->guests || !*d->guests || guest_in(d->guests));
 }
 
 /** @brief The pages of the sidebar in the mockups' order; others the schema names come before Advanced. */
@@ -133,7 +142,9 @@ static const char *sub_of(const char *page)
     static char out[160];
     static const struct {
         const char *p, *s;
-    } fixed[] = { { "Controls", "Keys and controllers" }, { "About", "Version, build details" },
+    } fixed[] = { { "Graphics", "Upscaling, anti-aliasing" }, { "Picture", "Color, FPS counter" },
+                  { "Sound", "Volume, audio output" }, { "Network", "Local play" }, { "Storage", "Save data" },
+                  { "Controls", "Keys and controllers" }, { "About", "Version, build details" },
                   { "Licenses", "Third-party notices" },
                   { "Advanced", "For troubleshooting" } };
     for (size_t i = 0; i < sizeof fixed / sizeof fixed[0]; i++)
@@ -248,7 +259,7 @@ static const char *choice_word(const rl_setting_def *d, uint32_t i)
 static bool in_frame_stage(void)
 {
     rl_scene_upscale scene;
-    return rl_upscale_window_off() || rl_scene_upscale_asked(&scene);
+    return rl_upscale_window_off() || rl_upscale_has_network() || rl_scene_upscale_asked(&scene);
 }
 
 /** @brief Keep every radio visible. A saved value can outlive its GPU or library. */
@@ -287,18 +298,13 @@ const char *rl_menu_choice_unavailable(const rl_setting_def *d, uint32_t i, char
     if (!strcmp(d->key, "picture.dlss_model") && !strcmp(d->choices[i], "j"))
         return "DLSS preset J is not built in";
 #endif
-    if (!strcmp(d->key, "picture.sharpening")) {
-#ifndef RL_HAS_CAS
-        if (i == RL_POST_SHARPEN_CAS)
-            return "the CAS pass is not built in";
+#ifdef __wasm__
+    if (!strcmp(d->key, "picture.sharpening") && i)
+        return "window sharpening is not built in";
 #endif
-#ifndef RL_HAS_RCAS
-        if (i == RL_POST_SHARPEN_RCAS)
-            return "standalone RCAS is not built in";
-#endif
-        return NULL;
-    }
     bool aa = !strcmp(d->key, "picture.aa");
+    if (aa && i >= RL_POST_AA_SSAA15 && i <= RL_POST_AA_SSAA4)
+        return rl_post_ssaa_supported() ? NULL : "this renderer cannot supersample geometry";
     if (aa && i >= RL_POST_AA_MSAA2X && i <= RL_POST_AA_MSAA8X)
         return rl_post_msaa_supported(2u << (i - RL_POST_AA_MSAA2X)) ? NULL : "unsupported sample count for this renderer";
     if (!aa && strcmp(d->key, "picture.upscaler"))
@@ -337,10 +343,32 @@ const char *rl_menu_choice_unavailable(const rl_setting_def *d, uint32_t i, char
     return NULL;
 }
 
+/** @brief A method from the hardware profile is not a choice the player saved. */
+static bool profile_upscaler(const rl_setting_def *d)
+{
+    return !strcmp(d->key, "picture.upscaler") && rl_settings_origin(d->key) == RL_SETTING_FROM_PROFILE;
+}
+
 /** @brief Prefer the actual recorded stage over the GPU policy; never change the saved Auto value. */
 void rl_menu_choice_title(const rl_setting_def *d, uint32_t i, char *out, size_t size)
 {
     const char *name = choice_word(d, i);
+    if (!strcmp(d->key, "video.frame_generation") && i == RL_FG_AUTO) {
+        uint32_t multiplier = rl_fg_auto_multiplier();
+        if (multiplier)
+            snprintf(out, size, "Auto (%ux)", multiplier);
+        else
+            snprintf(out, size, "Auto (match screen)");
+        return;
+    }
+    if (!strcmp(d->key, "picture.filter") && i == RL_POST_FILTER_DEFAULT) {
+        int filter = rl_post_auto_filter();
+        const char *sample = filter == RL_POST_SAMPLE_NEAREST ? "nearest neighbor" :
+                             filter == RL_POST_SAMPLE_SHARP ? "sharp bilinear" :
+                             filter == RL_POST_SAMPLE_LINEAR ? "bilinear" : "fit screen";
+        snprintf(out, size, "Auto (%s)", sample);
+        return;
+    }
     if (!strcmp(d->key, "video.frame_generation_method") && !i) {
         const char *method = "Off";
         if (rl_setting_enum("video.frame_generation")) {
@@ -350,7 +378,7 @@ void rl_menu_choice_title(const rl_setting_def *d, uint32_t i, char *out, size_t
 #elif defined(RL_HAS_FSR3_FG)
             method = "FSR 3 Frame Generation";
 #else
-            method = "relift motion interpolation";
+            method = "relift";
 #endif
         }
         snprintf(out, size, "Auto (%s)", method);
@@ -388,9 +416,10 @@ void rl_menu_choice_title(const rl_setting_def *d, uint32_t i, char *out, size_t
         snprintf(out, size, "Auto (Off in window)");
         return;
     }
-    uint32_t actual = rl_upscale_auto_stage();
+    bool profile = profile_upscaler(d);
+    uint32_t actual = profile ? rl_setting_enum(d->key) : rl_upscale_auto_stage();
 #ifdef RL_UPSCALE_VENDOR_STATUS
-    if (rl_setting_enum(d->key) == RL_UPSCALE_AUTO && actual != RL_UPSCALE_GAME &&
+    if ((profile || rl_setting_enum(d->key) == RL_UPSCALE_AUTO) && actual != RL_UPSCALE_GAME &&
         rl_upscale_effective() != RL_UPSCALE_AUTO)
         actual = rl_upscale_effective();
 #endif
@@ -405,7 +434,7 @@ void rl_menu_choice_title(const rl_setting_def *d, uint32_t i, char *out, size_t
     if (actual == RL_UPSCALE_AUTO)
         snprintf(out, size, "Auto (waiting for GPU)");
     else
-        snprintf(out, size, "Auto (%s on this GPU)", choice_word(d, actual));
+        snprintf(out, size, "Auto (%s on this GPU)", rl_settings_upscale_caption(actual));
 }
 
 static int choice_index(const rl_setting_def *d, const char *v)
@@ -424,6 +453,24 @@ static struct {
     char v[128];
 } g_starts[STARTS_MAX];
 static int g_nstarts;
+
+static bool msaa_choice(const rl_setting_def *d, const char *value)
+{
+    if (strcmp(d->key, "picture.aa"))
+        return false;
+    int i = choice_index(d, value);
+    return i >= RL_POST_AA_MSAA2X && i <= RL_POST_AA_MSAA8X;
+}
+
+static bool msaa_start(const rl_setting_def *d, const char *now)
+{
+    if (msaa_choice(d, now))
+        return true;
+    for (int i = 0; i < g_nstarts; i++)
+        if (g_starts[i].d == d)
+            return msaa_choice(d, g_starts[i].v);
+    return false;
+}
 
 /** @brief Whether d (a next-start setting) now differs from what the game started with. */
 static bool pending_change(const rl_setting_def *d)
@@ -447,7 +494,7 @@ static void note_starts(void)
     size_t n = rl_settings_count();
     for (size_t i = 0; i < n; i++) {
         const rl_setting_def *d = rl_settings_def_at(i);
-        if (d && d->apply == RL_APPLY_START)
+        if (d && (d->apply == RL_APPLY_START || !strcmp(d->key, "picture.aa")))
             pending_change(d);
     }
 }
@@ -464,6 +511,8 @@ static void add_pill(row *r, int k)
         r->pills[r->npills++] = k;
 }
 
+static bool confirm_action(const char *key) { return !strcmp(key, "app.restart") || !strcmp(key, "app.quit"); }
+
 static void sentence(char *out, size_t n, const char *s)
 {
     snprintf(out, n, "%s", s ? s : "");
@@ -474,6 +523,12 @@ typedef struct output_caps {
     uint32_t count;
     char names[CHOICES_MAX][128];
 } output_caps;
+
+static uint32_t rl_audio_outputs(char (*names)[128], uint32_t max)
+{
+    const rl_audio_backend *b = rl_audio_backend_current();
+    return b && b->outputs ? b->outputs(names, max) : 0;
+}
 
 static output_caps output_capabilities(uint32_t max)
 {
@@ -503,7 +558,7 @@ static uint32_t host_choices(const char *key, char (*v)[128], char (*l)[128], ui
     /* the graphics cards: Automatic (the first that can present), then each device by name */
     snprintf(v[0], 128, "%s", "");
     snprintf(l[0], 128, "%s", "Automatic");
-    n = 1 + rl_vkdev_device_names(v + 1, max - 1);
+    n = 1 + rl_gpu_names(v + 1, max - 1);
     n = n > max ? max : n;
     for (uint32_t i = 1; i < n; i++)
         snprintf(l[i], 128, "%s", v[i]);
@@ -519,6 +574,20 @@ static uint32_t host_choices(const char *key, char (*v)[128], char (*l)[128], ui
  */
 static uint32_t runtime_choices(const char *key, char (*v)[128], char (*l)[128], uint32_t max)
 {
+#if RL_HAVE_SCREENFX
+    if (!strcmp(key, SCREENFX_PRESET) && max && rl_present_screenfx_available()) {
+        v[0][0] = 0;
+        snprintf(l[0], 128, "Off");
+        uint32_t n = rlsfx_look_count();
+        if (n >= max)
+            n = max - 1;
+        for (uint32_t i = 0; i < n; i++) {
+            snprintf(v[i + 1], 128, "relift:%s", rlsfx_look_name(i));
+            snprintf(l[i + 1], 128, "%s", rlsfx_look_label(i));
+        }
+        return n + 1;
+    }
+#endif
     if (strcmp(key, RENDER_KEY))
         return 0;
     rl_render_size sizes[CHOICES_MAX];
@@ -526,6 +595,11 @@ static uint32_t runtime_choices(const char *key, char (*v)[128], char (*l)[128],
     for (size_t i = 0; i < n; i++) {
         snprintf(v[i], 128, "%u", sizes[i].console ? 0u : sizes[i].lines);
         snprintf(l[i], 128, "%s", sizes[i].label ? sizes[i].label : "");
+    }
+    if (n && n < max && n < CHOICES_MAX) {
+        snprintf(v[n], 128, "%d", RL_RENDER_MATCH_WINDOW);
+        snprintf(l[n], 128, "Match window");
+        n++;
     }
     return (uint32_t)n;
 }
@@ -575,6 +649,20 @@ static bool shown_when_holds(const rl_setting_def *d)
  * NULL when d is not locked. */
 static const char *locked_note_of(const rl_setting_def *d, char *out, size_t cap)
 {
+    if (d && !strcmp(d->key, "picture.taa_sharpness")) {
+        uint32_t up = rl_setting_enum("picture.upscaler");
+        if (up == RL_UPSCALE_AUTO)
+            up = rl_upscale_auto_stage();
+        if (up != RL_UPSCALE_TAA && rl_upscale_native_aa(rl_setting_enum("picture.aa")) != RL_UPSCALE_TAA)
+            return "Choose relift TAA under Upscaling to turn on sharpening.";
+    }
+    if (d && !strcmp(d->key, "picture.upscale_scale")) {
+        uint32_t up = rl_setting_enum("picture.upscaler");
+        if (in_frame_stage())
+            return "This game scales the scene before drawing its menus.";
+        if (up <= RL_UPSCALE_OFF || rl_upscale_temporal(up))
+            return "Choose a single-image upscaler first.";
+    }
     if (!d || !d->locked_when || !*d->locked_when)
         return NULL;
     const char *c = d->locked_when, *n = d->locked_note ? d->locked_note : "";
@@ -611,6 +699,64 @@ static void number_text(const rl_setting_def *d, double x, char *out, size_t cap
     snprintf(out, cap, "%.*f%s", decimals, x, end);
 }
 
+/** @brief The same list drives the summary, radio rows and direction shortcuts without rewriting saved values. */
+typedef struct {
+    char id[CHOICES_MAX][128], label[CHOICES_MAX][128];
+    uint32_t count;
+} picker;
+
+static void choices(const rl_setting_def *d, picker *p)
+{
+    if (d->type == RL_SETTING_ENUM) {
+        p->count = d->nchoices < CHOICES_MAX ? d->nchoices : CHOICES_MAX;
+        for (uint32_t i = 0; i < p->count; i++) {
+            uint32_t choice = rl_settings_choice_at(d->key, i);
+            sentence(p->id[i], sizeof p->id[i], d->choices[choice]);
+            rl_menu_choice_title(d, choice, p->label[i], sizeof p->label[i]);
+        }
+    } else if ((p->count = runtime_choices(d->key, p->id, p->label, CHOICES_MAX))) {
+        return;
+    } else if (g.graphics && d->type == RL_SETTING_BOOL) {
+        p->count = 2;
+        for (uint32_t i = 0; i < 2; i++) {
+            sentence(p->id[i], 128, i ? "true" : "false");
+            sentence(p->label[i], 128, i ? "On" : "Off");
+        }
+    } else if (g.graphics && (d->type == RL_SETTING_INT || d->type == RL_SETTING_FLOAT)) {
+        bool integer = d->type == RL_SETTING_INT;
+        double lo = integer ? (double)d->min_int : d->min_float;
+        double hi = integer ? (double)d->max_int : d->max_float;
+        double step = integer ? (double)d->step_int : d->step_float;
+        if (step <= 0)
+            step = integer ? fmax(1, ceil((hi - lo) / 20)) : (hi - lo) / 20;
+        if (step <= 0 || (hi - lo) / step >= CHOICES_MAX)
+            return;
+        p->count = (uint32_t)floor((hi - lo) / step + 1e-6) + 1;
+        for (uint32_t i = 0; i < p->count; i++) {
+            double x = lo + i * step;
+            snprintf(p->id[i], 128, "%g", x);
+            if (!integer && lo == 0 && hi == 1)
+                snprintf(p->label[i], 128, "%d%%", (int)lround(100 * x));
+            else if (integer && lo == 0 && hi == 100)
+                snprintf(p->label[i], 128, "%d%%", (int)x);
+            else
+                number_text(d, x, p->label[i], 128);
+        }
+    } else {
+        p->count = host_choices(d->key, p->id, p->label, CHOICES_MAX);
+    }
+}
+
+static int picked_index(const rl_setting_def *d, const picker *p, const char *value)
+{
+    if (!strcmp(d->key, RENDER_KEY))
+        return runtime_choice_index(p->id, p->count, value);
+    for (uint32_t i = 0; i < p->count; i++)
+        if (!strcmp(p->id[i], value) || (d->type == RL_SETTING_FLOAT && fabs(atof(p->id[i]) - atof(value)) < 1e-6))
+            return (int)i;
+    return -1;
+}
+
 /** @brief Fills r for the setting d on a page. */
 static void setting_row(row *r, const rl_setting_def *d)
 {
@@ -620,11 +766,30 @@ static void setting_row(row *r, const rl_setting_def *d)
     sentence(r->title, sizeof r->title, d->label && *d->label ? d->label : d->key);
     char v[256];
     rl_setting_text(d->key, RL_SOURCE_ENV, v, sizeof v);
+    if (g.graphics && d->page && !strcmp(d->page, "Graphics") &&
+        (d->type == RL_SETTING_BOOL || d->type == RL_SETTING_INT || d->type == RL_SETTING_FLOAT)) {
+        picker p;
+        choices(d, &p);
+        if (p.count) {
+            int i = picked_index(d, &p, v);
+            r->kind = K_STRCHOICE;
+            sentence(r->sub, sizeof r->sub, i >= 0 ? p.label[i] : v);
+            sentence(r->sub2, sizeof r->sub2, d->help);
+            goto badges;
+        }
+    }
     char rv[CHOICES_MAX][128], rl[CHOICES_MAX][128];
     uint32_t rn = runtime_choices(d->key, rv, rl, CHOICES_MAX);
     if (rn) {
         r->kind = K_STRCHOICE;
-        sentence(r->sub, sizeof r->sub, rl[runtime_choice_index((const char(*)[128])rv, rn, v)]);
+        int i = -1;
+        if (!strcmp(d->key, RENDER_KEY))
+            i = runtime_choice_index((const char(*)[128])rv, rn, v);
+        else
+            for (uint32_t j = 0; j < rn; j++)
+                if (!strcmp(rv[j], v))
+                    i = (int)j;
+        sentence(r->sub, sizeof r->sub, i >= 0 ? rl[i] : "Custom preset");
         sentence(r->sub2, sizeof r->sub2, d->help);
         if (d->scope == RL_SCOPE_DEVICE && all_layer())
             add_pill(r, PL_ALL);
@@ -640,6 +805,8 @@ static void setting_row(row *r, const rl_setting_def *d)
             sentence(r->sub, sizeof r->sub, v);
             break;
         }
+        if (profile_upscaler(d))
+            i = RL_UPSCALE_AUTO;
         const char *notice = !g.launcher && !strcmp(d->key, "picture.upscaler")
                                  ? rl_upscale_fallback_notice((uint32_t)i)
                                  : NULL;
@@ -651,6 +818,8 @@ static void setting_row(row *r, const rl_setting_def *d)
         const char *reason = rl_menu_choice_unavailable(d, (uint32_t)i, why, sizeof why);
         if (reason)
             snprintf(r->sub2, sizeof r->sub2, "Unavailable: %s", reason);
+        else if (g.graphics && d->choice_help && d->choice_help[i])
+            sentence(r->sub2, sizeof r->sub2, d->choice_help[i]);
         else
             sentence(r->sub2, sizeof r->sub2, d->help);
         break;
@@ -664,7 +833,8 @@ static void setting_row(row *r, const rl_setting_def *d)
             rl_input_measure_status(st, sizeof st);
             sentence(r->sub, sizeof r->sub, st);
         } else {
-            sentence(r->sub, sizeof r->sub, d->nchoices ? d->choices[0] : "Press");
+            sentence(r->sub, sizeof r->sub, g.armed_key == d->key ? "Press again" :
+                 d->nchoices ? d->choices[0] : "Press");
         }
         sentence(r->sub2, sizeof r->sub2, d->help);
         break;
@@ -713,15 +883,44 @@ static void setting_row(row *r, const rl_setting_def *d)
         break;
     }
     }
+badges:
     if (d->scope == RL_SCOPE_DEVICE && all_layer())
         add_pill(r, PL_ALL);
-    if (d->apply == RL_APPLY_START && !g.launcher)
+    if (!g.launcher && (d->apply == RL_APPLY_START || msaa_start(d, v)))
         add_pill(r, pending_change(d) ? PL_PENDING : PL_NEXT);
     char note[96];
-    if (locked_note_of(d, note, sizeof note)) {
+    const char *why_locked = locked_note_of(d, note, sizeof note);
+    if (why_locked) {
         r->locked = true;
-        if (*note)
-            snprintf(r->value, sizeof r->value, "%s", note);
+        sentence(r->value, sizeof r->value, why_locked);
+        if (g.graphics) {
+            sentence(r->sub, sizeof r->sub, !strcmp(d->key, "picture.taa_sharpness") ?
+                     (rl_wu_has_font() ? "AMD RCAS · Off" : "AMD RCAS: Off") : "Unavailable");
+            sentence(r->sub2, sizeof r->sub2, why_locked);
+        }
+    }
+}
+
+static void screenfx_row(row *r, const char *key)
+{
+    bool preset = !strcmp(key, SCREENFX_PRESET);
+    const rl_setting_def *d = rl_settings_def(key);
+    if (!d || !rl_present_screenfx_available()) {
+        *r = (row){ .kind = K_PLAIN, .col = -1, .locked = true };
+        sentence(r->title, sizeof r->title, preset ? "ScreenFX preset" : "Strength");
+        if (preset)
+            sentence(r->sub, sizeof r->sub, "Unavailable");
+        return;
+    }
+    setting_row(r, d);
+    if (!preset) {
+        r->stack_value = true;
+        char current[256] = "";
+        rl_setting_text(SCREENFX_PRESET, RL_SOURCE_ENV, current, sizeof current);
+        if (!*current) {
+            r->locked = true;
+            sentence(r->sub, sizeof r->sub, "Choose a preset to adjust strength");
+        }
     }
 }
 
@@ -729,6 +928,7 @@ typedef struct entry {
     int32_t order;
     const rl_setting_def *d;
     const rl_menu_extra *x;
+    const char *screenfx;
 } entry;
 
 static int by_order(const void *a, const void *b)
@@ -743,6 +943,13 @@ static bool owner_on(const rl_setting_def *d)
 {
     if (!shown_when_holds(d))
         return false;
+    if (d->type == RL_SETTING_ENUM) {
+        bool any = false;
+        for (uint32_t i = 0; i < d->nchoices && !any; i++)
+            any = rl_setting_choice_available(d->key, i);
+        if (!any)
+            return false;
+    }
     if (!d->owner || !*d->owner)
         return true;
     char key[160];
@@ -756,19 +963,32 @@ static int page_rows(const char *page, row *rows, int max)
     entry e[ROWS_MAX];
     int n = 0;
     size_t count = rl_settings_count();
+    bool picture = !g.launcher && !strcmp(page, "Picture");
     for (size_t i = 0; i < count && n < ROWS_MAX; i++) {
         const rl_setting_def *d = rl_settings_def_at(i);
         const char *p = page_of(d);
         char sv[1][128], sl[1][128];
         if (p && !strcmp(p, page) && strncmp(d->key, "bind.", 5) &&
             (strcmp(d->key, RENDER_KEY) || runtime_choices(d->key, sv, sl, 1)) &&
-            (strcmp(d->key, "video.weak_laptop") || rl_vkdev_integrated()) &&
-            (strcmp(d->key, "video.save_pipeline_list") || rl_pipeline_list_available()) && owner_on(d))
-            e[n++] = (entry){ d->order, d, NULL };
+            (strcmp(d->key, "video.weak_laptop") || rl_gpu_integrated()) &&
+            (strcmp(d->key, "video.save_pipeline_list") || rl_pipeline_list_available()) && owner_on(d)) {
+            int32_t order = d->order;
+            if (picture) {
+                if (!strcmp(d->key, "picture.grade"))
+                    order = -4;
+                else if (!strcmp(d->key, "overlay.fps"))
+                    order = -1;
+            }
+            e[n++] = (entry){ .order = order, .d = d };
+        }
+    }
+    if (picture && n + 2 <= ROWS_MAX) {
+        e[n++] = (entry){ .order = -3, .screenfx = SCREENFX_PRESET };
+        e[n++] = (entry){ .order = -2, .screenfx = SCREENFX_STRENGTH };
     }
     for (uint32_t i = 0; i < g.nextras && n < ROWS_MAX; i++)
         if (g.extras[i].page && !strcmp(g.extras[i].page, page))
-            e[n++] = (entry){ g.extras[i].order, NULL, &g.extras[i] };
+            e[n++] = (entry){ .order = g.extras[i].order, .x = &g.extras[i] };
     qsort(e, (size_t)n, sizeof e[0], by_order);
     int k = 0;
     const char *section = NULL;
@@ -783,7 +1003,9 @@ static int page_rows(const char *page, row *rows, int max)
         }
         section = s;
         row *r = &rows[k++];
-        if (e[i].d) {
+        if (e[i].screenfx) {
+            screenfx_row(r, e[i].screenfx);
+        } else if (e[i].d) {
             setting_row(r, e[i].d);
         } else {
             memset(r, 0, sizeof *r);
@@ -896,6 +1118,34 @@ static void control_word(const char *id, char *out, size_t n)
     key_word(id, out, n);
 }
 
+const char *rl_menu_pad_shortcut(void)
+{
+    if (rl_menu_opens_with(RL_MENU_PAD_HOME, false))
+        return "Home or touchpad click";
+    if (rl_menu_opens_with(RL_MENU_PAD_PADDLE_LEFT, false))
+        return "Back left button";
+    if (rl_menu_opens_with(RL_MENU_PAD_PADDLE_RIGHT, false))
+        return "Back right button";
+    return NULL;
+}
+
+const char *rl_menu_extra_shortcut(const char **action)
+{
+    const char *binding = rl_setting_binding("input.menu");
+    if (!binding || !*binding)
+        return NULL;
+    if (!strcmp(binding, "gamepad:back&gamepad:start@1s")) {
+        *action = "held for 1 second";
+        return "Minus + Plus";
+    }
+    if (!strcmp(binding, "gamepad:back&gamepad:start")) {
+        *action = "pressed together";
+        return "Minus + Plus";
+    }
+    *action = "also opens this";
+    return "Configured shortcut";
+}
+
 static int controls_rows(row *rows, int max)
 {
     int k = 0;
@@ -958,9 +1208,16 @@ static int controls_rows(row *rows, int max)
         r->kind = K_PLAIN;
         r->col = 1;
         sentence(r->title, sizeof r->title, "Settings button");
-        sentence(r->sub, sizeof r->sub,
-                 g.host_bit == RL_HOST_DESKTOP ? "F1, or the controller's Home button" : "The controller's Home button");
-        sentence(r->sub2, sizeof r->sub2, "Hold Minus and Plus for 1 second on pads with no Home button");
+        const char *pad = rl_menu_pad_shortcut();
+        if (g.keyboard && pad)
+            snprintf(r->sub, sizeof r->sub, "F1, %s", pad);
+        else
+            sentence(r->sub, sizeof r->sub, g.keyboard ? "F1" : pad ? pad : "No built-in controller shortcut");
+        const char *action = NULL, *extra = rl_menu_extra_shortcut(&action);
+        if (extra)
+            snprintf(r->sub2, sizeof r->sub2, "%s %s", extra, action);
+        else if (rl_menu_opens_with(RL_MENU_PAD_HOME, false))
+            sentence(r->sub2, sizeof r->sub2, "If Steam uses Home, choose another controller menu button.");
     }
     if (k < max && rl_settings_def("system.console_mode") && g.host_bit == RL_HOST_DESKTOP) {
         row *r = &rows[k++];
@@ -1006,41 +1263,38 @@ static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max,
     rl_setting_text(d->key, RL_SOURCE_ALL_GAMES, allv, sizeof allv);
     rl_setting_source src = rl_setting_source_of(d->key);
     const char *picked = to_all ? allv : v;
-    char cv[CHOICES_MAX][128], cl[CHOICES_MAX][128];
-    uint32_t n = 0;
-    if (d->type == RL_SETTING_ENUM) {
-        n = d->nchoices < CHOICES_MAX ? d->nchoices : CHOICES_MAX;
-        for (uint32_t i = 0; i < n; i++) {
-            snprintf(cv[i], sizeof cv[i], "%s", d->choices[i]);
-            rl_menu_choice_title(d, i, cl[i], sizeof cl[i]);
-        }
-    } else if (!(n = runtime_choices(d->key, cv, cl, CHOICES_MAX))) {
-        n = host_choices(d->key, cv, cl, CHOICES_MAX);
-    }
+    picker p;
+    choices(d, &p);
+    uint32_t n = p.count;
+    char (*cv)[128] = p.id, (*cl)[128] = p.label;
+    int active = picked_index(d, &p, !to_all && profile_upscaler(d) ? "auto" : picked);
     snprintf(title, tn, "%s", to_all ? "Default for all games" : d->label);
     char intro[LINE_LEN];
     if (to_all)
         snprintf(intro, sizeof intro, "Used by every game that doesn't choose its own.");
     else
         snprintf(intro, sizeof intro, "%s%s", d->help ? d->help : "", d->help && *d->help ? "." : "");
-    if (*intro && k < max)
+    if (!g.graphics && *intro && k < max)
         note_row(&rows[k++], K_NOTE, intro, NULL);
     const char *allword = allv;
     for (uint32_t i = 0; i < n; i++)
         if (!strcmp(cv[i], allv))
             allword = cl[i];
+    row inherited = { 0 };
     if (layer && k < max) {
-        row *r = &rows[k++];
+        row *r = g.graphics ? &inherited : &rows[k++];
         memset(r, 0, sizeof *r);
         r->kind = K_RADIO;
         r->col = -1;
         r->null_value = true;
         sentence(r->title, sizeof r->title, "Same as all games");
         snprintf(r->sub, sizeof r->sub, "%s, the default for all games", allword);
-        r->selected = src != RL_SOURCE_GAME && src != RL_SOURCE_ENV;
+        r->selected = !g.graphics && src != RL_SOURCE_GAME && src != RL_SOURCE_ENV;
     }
     int def = d->type == RL_SETTING_ENUM ? (int)d->def_int : !strcmp(d->key, RENDER_KEY) ? 0 : -1;
     for (uint32_t i = 0; i < n && k < max; i++) {
+        if (d->type == RL_SETTING_ENUM && !rl_setting_choice_available(d->key, i))
+            continue;
         row *r = &rows[k++];
         memset(r, 0, sizeof *r);
         r->kind = K_RADIO;
@@ -1048,27 +1302,43 @@ static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max,
         r->to_all = to_all;
         sentence(r->id, sizeof r->id, cv[i]);
         sentence(r->title, sizeof r->title, cl[i]);
-        if (d->choice_help && d->type == RL_SETTING_ENUM && i < d->nchoices && d->choice_help[i])
-            sentence(r->sub, sizeof r->sub, d->choice_help[i]);
+        uint32_t choice = rl_settings_choice_at(d->key, i);
+        if (d->choice_help && d->type == RL_SETTING_ENUM && choice < d->nchoices && d->choice_help[choice])
+            sentence(r->sub, sizeof r->sub, d->choice_help[choice]);
         char why[256];
-        const char *reason = d->type == RL_SETTING_ENUM ? rl_menu_choice_unavailable(d, i, why, sizeof why) : NULL;
+        const char *reason = d->type == RL_SETTING_ENUM ? rl_menu_choice_unavailable(d, choice, why, sizeof why) : NULL;
         if (reason) {
             r->locked = true;
-            snprintf(r->sub, sizeof r->sub, "Unavailable: %s", reason);
+            snprintf(r->sub, sizeof r->sub, "%s%s", g.graphics ? "" : "Unavailable: ", reason);
+            if (g.graphics && r->sub[0] >= 'a' && r->sub[0] <= 'z')
+                r->sub[0] -= 'a' - 'A';
             snprintf(r->value, sizeof r->value, "Unavailable: %s", reason);
         }
-        bool runtime = !strcmp(d->key, RENDER_KEY);
-        bool mine = runtime ? (int)i == runtime_choice_index((const char(*)[128])cv, n, picked) : !strcmp(cv[i], picked);
-        r->selected = mine && (to_all || !layer || src == RL_SOURCE_GAME || src == RL_SOURCE_ENV);
-        if (!to_all && !strcmp(cv[i], v)) {
-            const char *notice = !g.launcher && !strcmp(d->key, "picture.upscaler") ? rl_upscale_fallback_notice(i) : NULL;
-            if (notice)
+        if (!r->sub[0] && g.graphics)
+            sentence(r->sub, sizeof r->sub, d->help);
+        bool mine = (int)i == active;
+        r->selected = mine && (g.graphics || to_all || !layer || src == RL_SOURCE_GAME || src == RL_SOURCE_ENV);
+        if (!to_all && mine) {
+            const char *notice = !g.launcher && !strcmp(d->key, "picture.upscaler") ? rl_upscale_fallback_notice(choice) : NULL;
+            if (notice && !r->locked)
                 sentence(r->sub, sizeof r->sub, notice);
             else
                 add_pill(r, PL_USE);
-        } else if ((int)i == def)
+        } else if ((int)choice == def)
             add_pill(r, PL_DEFAULT);
     }
+    if (g.graphics) {
+        const char *current = active >= 0 ? cl[active] : picked;
+        const char *when = g.launcher ? "Applies when the game starts." :
+                           d->apply == RL_APPLY_START ? "Applies next start." :
+                           !strcmp(d->key, "picture.aa") &&
+                               (rl_post_msaa_supported(2) || rl_post_msaa_supported(4) || rl_post_msaa_supported(8)) ?
+                                   "Forced MSAA changes apply next start." :
+                           "Changes apply right away.";
+        snprintf(g.summary, sizeof g.summary, "Current: %.128s %s %s", current, rl_wu_has_font() ? "·" : "-", when);
+    }
+    if (g.graphics && layer && k < max)
+        rows[k++] = inherited;
     if (layer && k < max) {
         row *r = &rows[k++];
         memset(r, 0, sizeof *r);
@@ -1077,7 +1347,7 @@ static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max,
         sentence(r->title, sizeof r->title, "Default for all games");
         snprintf(r->sub, sizeof r->sub, "%s. Used by every game that doesn't choose its own", allword);
     }
-    if (k < max && !g.launcher)
+    if (!g.graphics && k < max && !g.launcher)
         note_row(&rows[k++], K_NOTE,
                  d->apply == RL_APPLY_LIVE ? "Changes right away." : "Takes effect next start.", NULL);
     return k;
@@ -1132,6 +1402,7 @@ static int build(row *rows, int max, char *title, size_t tn, bool *two_col_ok)
         g.page = 0;
     *two_col_ok = false;
     g.nfilters = 0;
+    g.graphics = pr == &rl_menu_default_presenter && !*g.sub && !strcmp(names[g.page], "Graphics");
     if (*g.choice_key) {
         const rl_setting_def *d = rl_settings_def(g.choice_key);
         if (d)
@@ -1149,7 +1420,11 @@ static int build(row *rows, int max, char *title, size_t tn, bool *two_col_ok)
     }
     const char *p = names[g.page];
     snprintf(title, tn, "%s", page_title(p));
-    *two_col_ok = true;
+    if (g.graphics)
+        sentence(g.summary, sizeof g.summary, g.launcher ? "Changes apply when the game starts." :
+                 rl_wu_has_font() ? "Changes apply right away unless marked “Next start.”" :
+                                    "Changes apply right away unless marked \"Next start.\"");
+    *two_col_ok = !g.graphics;
     if (!strcmp(p, "Controls"))
         return controls_rows(rows, max);
     if (!strcmp(p, "About"))
@@ -1189,6 +1464,8 @@ static int filtered(row *rows, int n)
 
 static bool focusable(const row *r)
 {
+    if ((r->kind == K_RADIO || g.graphics || (r->d && !strcmp(r->d->key, SCREENFX_STRENGTH))) && r->locked)
+        return false;
     return r->kind != K_NOTE && r->kind != K_LABEL && r->kind != K_BANNER && r->kind != K_HERO &&
            r->kind != K_BINDHEAD && r->kind != K_PICTURE && !(r->kind == K_PLAIN && !r->d);
 }
@@ -1210,7 +1487,9 @@ static void queue(const char *key, const char *val, bool all)
 /** @brief Ends an edit step and forgets the cards' layout (a view change; lock held). */
 static void view_changed(void)
 {
+    g.armed_key = NULL;
     g.editing = false;
+    g.layout_count = 0;
     g.grid_cols = g.grid_per_page = 0;
     g.notice_reader = g.notice_drag = g.notice_dragged = false;
     g.notice_focus = 0;
@@ -1233,6 +1512,7 @@ static bool license_page(void)
 
 static void close_screen(int next)
 {
+    g.leave_armed = false;
     g.down = false;
     g.state = RL_MENU_CLOSED;
     g.dialog = false;
@@ -1312,13 +1592,28 @@ static void open_choice(const char *key, bool all)
 {
     snprintf(g.choice_key, sizeof g.choice_key, "%s", key);
     g.choice_all = all;
-    g.focus = 0;
+    g.choice_focus = g.focus;
+    g.choice_scroll = g.scroll;
+    g.focus = g.graphics ? -1 : 0;
     g.scroll = 0;
     g.sidebar = false;
 }
 
+static void close_choice(void)
+{
+    g.focus = g.graphics || !strcmp(g.choice_key, SCREENFX_PRESET) ? g.choice_focus : 0;
+    g.scroll = g.graphics ? g.choice_scroll : 0;
+    g.choice_key[0] = 0;
+}
+
+static void flush(void);
+
 static void activate(const row *r, int index)
 {
+    const char *armed = g.armed_key;
+    g.armed_key = NULL;
+    if (r->locked)
+        return;
     switch (r->kind) {
     case K_ENUM:
     case K_STRCHOICE:
@@ -1332,7 +1627,25 @@ static void activate(const row *r, int index)
         break;
     case K_EXTRA:
     case K_BUTTON:
-        if (r->d && r->d->type == RL_SETTING_ACTION) {
+        if (r->d && r->d->type == RL_SETTING_ACTION && confirm_action(r->d->key)) {
+            if (armed != r->d->key) {
+                g.armed_key = r->d->key;
+                break;
+            }
+            const rl_menu_host *h = g.host;
+            bool restart = !strcmp(r->d->key, "app.restart");
+            if (!h || (restart ? !h->restart : !h->leave))
+                break;
+            queue(r->d->key, "press", false);
+            close_screen(RL_MENU_NEXT_RESUME);
+            flush();
+            pthread_mutex_unlock(&g.lock);
+            if (restart)
+                h->restart();
+            else
+                h->leave();
+            pthread_mutex_lock(&g.lock);
+        } else if (r->d && r->d->type == RL_SETTING_ACTION) {
             queue(r->d->key, "press", false);
             if (r->d->def_str && *r->d->def_str) {
                 snprintf(g.sub, sizeof g.sub, "%s", r->d->def_str);
@@ -1396,13 +1709,18 @@ static void activate(const row *r, int index)
         }
         break;
     case K_RADIO: {
-        if (r->locked)
-            return;
         const char *key = g.choice_key;
+        if (r->selected && !r->to_all && !strcmp(key, "picture.upscaler") &&
+            rl_settings_origin(key) == RL_SETTING_FROM_PROFILE) {
+            close_choice();
+            break;
+        }
         if (r->null_value)
             queue(key, NULL, false);
         else
             queue(key, r->id, r->to_all);
+        if ((g.graphics || !strcmp(key, SCREENFX_PRESET)) && !g.choice_all)
+            close_choice();
         break;
     }
     case K_ALLNAV:
@@ -1435,7 +1753,7 @@ static void flush(void)
                               : rl_settings_save(todo[i].key, todo[i].null ? NULL : todo[i].val);
         rl_setting_text(todo[i].key, RL_SOURCE_ENV, now, sizeof now);
         const rl_setting_def *d = rl_settings_def(todo[i].key);
-        if (ok && d && d->apply == RL_APPLY_START && strcmp(before, now)) {
+        if (ok && d && (d->apply == RL_APPLY_START || msaa_choice(d, before) || msaa_choice(d, now)) && strcmp(before, now)) {
             restart = d;
             int c = d->type == RL_SETTING_ENUM ? choice_index(d, now) : -1;
             snprintf(word, sizeof word, "%s", c >= 0 ? choice_word(d, (uint32_t)c) : "the new setting");
@@ -1471,9 +1789,9 @@ static int pause_items(pitem *it)
     if (rl_settings_def("system.console_mode"))
         it[n++] = (pitem){ rl_setting_enum("system.console_mode") == 1 ? "Switch to Handheld mode" : "Switch to TV mode",
                            "F2", PI_CONSOLE };
-    if (g.host_bit == RL_HOST_DESKTOP && rl_settings_def("video.fullscreen"))
+    if (g.host_bit == RL_HOST_DESKTOP && (g.caps & RL_CAP_FULLSCREEN) && rl_settings_def("video.fullscreen"))
         it[n++] = (pitem){ rl_setting_bool("video.fullscreen") ? "Leave fullscreen" : "Fullscreen", "F11", PI_FULL };
-    it[n++] = (pitem){ "Leave game", "", PI_LEAVE };
+    it[n++] = (pitem){ g.leave_armed ? "Press again to leave" : "Leave game", "", PI_LEAVE };
     if (!g.keyboard)
         for (int i = 0; i < n; i++)
             it[i].key = "";
@@ -1482,6 +1800,8 @@ static int pause_items(pitem *it)
 
 static void pause_choose(int id)
 {
+    if (id != PI_LEAVE)
+        g.leave_armed = false;
     switch (id) {
     case PI_RESUME:
         close_screen(RL_MENU_NEXT_RESUME);
@@ -1502,6 +1822,10 @@ static void pause_choose(int id)
         queue("video.fullscreen", rl_setting_bool("video.fullscreen") ? "false" : "true", false);
         break;
     case PI_LEAVE: {
+        if (!g.leave_armed) {
+            g.leave_armed = true;
+            break;
+        }
         const rl_menu_host *h = g.host;
         close_screen(RL_MENU_NEXT_RESUME);
         pthread_mutex_unlock(&g.lock);
@@ -1555,6 +1879,7 @@ static int view_rows(row *rows, char *title, size_t tn, bool *two_ok)
 {
     *two_ok = false;
     if (portrait() && g.home && !*g.choice_key && !*g.sub) {
+        g.graphics = false;
         snprintf(title, tn, "Settings");
         return home_rows(rows, ROWS_MAX);
     }
@@ -1568,6 +1893,13 @@ static void remember_focus(row *rows, int n)
     for (int i = 0; i < n && g.nfocus < ROWS_MAX; i++)
         if (focusable(&rows[i]))
             g.focusable[g.nfocus++] = i;
+    if (g.graphics && *g.choice_key && g.focus < 0) {
+        for (int i = 0; i < n; i++)
+            if (focusable(&rows[i]) && (rows[i].selected || (rows[i].npills && rows[i].pills[0] == PL_USE))) {
+                g.focus = i;
+                break;
+            }
+    }
     bool ok = false;
     for (int i = 0; i < g.nfocus; i++)
         ok |= g.focusable[i] == g.focus;
@@ -1590,6 +1922,14 @@ static void render(void)
         int n = view_rows(rows, title, sizeof title, &two);
         remember_focus(rows, n);
         pr->draw_settings(&g, rows, n, title, two);
+        snprintf(g.layout_title, sizeof g.layout_title, "%s", title);
+        g.layout_count = n;
+        for (int i = 0; i < n; i++) {
+            g.row_layout[i].x = rows[i].x;
+            g.row_layout[i].y = rows[i].y;
+            g.row_layout[i].w = rows[i].w;
+            g.row_layout[i].h = rows[i].h;
+        }
     }
     cv->x0 = cv->y0 = 0;
     cv->x1 = (int32_t)cv->w;
@@ -1667,6 +2007,14 @@ void rl_menu_set_extras(const rl_menu_extra *rows, uint32_t count)
     after();
 }
 
+void rl_menu_set_caps(uint32_t caps)
+{
+    pthread_mutex_lock(&g.lock);
+    g.caps = caps;
+    g.dirty = true;
+    pthread_mutex_unlock(&g.lock);
+}
+
 void rl_menu_set_host_kind(uint32_t host_bit, bool keyboard)
 {
     pthread_mutex_lock(&g.lock);
@@ -1725,6 +2073,7 @@ void rl_menu_open(int what, bool launcher)
     g.from_pause = false;
     g.changed_start = false;
     g.pause_focus = PI_SETTINGS;
+    g.leave_armed = false;
     g.focus = 0;
     g.sidebar = false;
     g.home = true;
@@ -1773,6 +2122,14 @@ static int current_rows(row *rows, bool *two)
 {
     char title[192];
     int n = view_rows(rows, title, sizeof title, two);
+    if (n == g.layout_count && !strcmp(g.layout_title, title)) {
+        for (int i = 0; i < n; i++) {
+            rows[i].x = g.row_layout[i].x;
+            rows[i].y = g.row_layout[i].y;
+            rows[i].w = g.row_layout[i].w;
+            rows[i].h = g.row_layout[i].h;
+        }
+    }
     remember_focus(rows, n);
     return n;
 }
@@ -1783,14 +2140,18 @@ static void back(void)
         if (g.dlg_kind == DLG_CAPTURE)
             g.capture = false;
         g.dialog = false;
+    } else if (g.editing) {
+        if (g.edit_changed)
+            queue(g.edit_key, g.edit_has_value ? g.edit_value : NULL, false);
+        g.editing = false;
     } else if (*g.choice_key) {
         if (g.choice_all) {
             g.choice_all = false;
+            g.focus = 0;
+            g.scroll = 0;
         } else {
-            g.choice_key[0] = 0;
+            close_choice();
         }
-        g.focus = 0;
-        g.scroll = 0;
     } else if (*g.sub) {
         g.sub[0] = 0;
         view_changed();
@@ -2001,10 +2362,35 @@ static void dialog_choose(int i)
  * @brief An edit step's change of number row r: dir steps of one (or of its setting's step), never to a value the
  * presenter makes unavailable (RL_MENU_ENTER_NONE).
  */
+static void begin_edit(const rl_setting_def *d)
+{
+    if (!d)
+        return;
+    snprintf(g.edit_key, sizeof g.edit_key, "%s", d->key);
+    g.edit_has_value = rl_settings_save_layer_text(d->key, g.edit_value, sizeof g.edit_value);
+    g.edit_changed = false;
+    g.editing = true;
+}
+
 static void edit_step(const row *r, int dir)
 {
-    const rl_setting_def *d = r->d;
-    if (!d || d->type != RL_SETTING_INT) {
+    const rl_setting_def *d = spun(r);
+    if (d && d->type == RL_SETTING_ENUM) {
+        char v[256], why[256];
+        rl_setting_text(d->key, RL_SOURCE_ENV, v, sizeof v);
+        int i = choice_index(d, v), count = (int)d->nchoices;
+        for (int tried = 0; tried < count; tried++) {
+            i = ((i < 0 ? 0 : i) + (dir < 0 ? count - 1 : 1)) % count;
+            if (rl_setting_choice_available(d->key, (uint32_t)i) &&
+                !rl_menu_choice_unavailable(d, (uint32_t)i, why, sizeof why)) {
+                queue(d->key, d->choices[i], false);
+                break;
+            }
+        }
+        return;
+    }
+    d = r->d;
+    if ((r->kind == K_SLIDER && !pr->enter_does) || !d || d->type != RL_SETTING_INT) {
         if (d)
             slider_step(d, dir, 0);
         return;
@@ -2095,9 +2481,13 @@ void rl_menu_nav(int nav)
     if (owner != RL_OWNER_MENU && !(owner == RL_OWNER_BIND && (nav == RL_MENU_BACK || nav == RL_MENU_CLEAR)))
         return;
     pthread_mutex_lock(&g.lock);
+    if (nav != RL_MENU_ACCEPT)
+        g.armed_key = NULL;
     if (g.state == RL_MENU_PAUSE) {
         pitem it[6];
         int n = pause_items(it);
+        if (nav != RL_MENU_ACCEPT)
+            g.leave_armed = false;
         if (nav == RL_MENU_UP)
             g.pause_focus = g.pause_focus > 0 ? g.pause_focus - 1 : 0;
         else if (nav == RL_MENU_DOWN)
@@ -2142,14 +2532,17 @@ void rl_menu_nav(int nav)
             back();
         } else if (g.editing) {
             const row *r = g.focus >= 0 && g.focus < n ? &rows[g.focus] : NULL;
-            if (nav == RL_MENU_ACCEPT || nav == RL_MENU_BACK || !r)
+            if (nav == RL_MENU_ACCEPT || nav == RL_MENU_BACK || !r || r->locked)
                 g.editing = false;
             else if (nav == RL_MENU_NEXT || nav == RL_MENU_PREV) {
                 g.editing = false;
                 g.filter = (g.filter + (nav == RL_MENU_NEXT ? 1 : g.nfilters)) % (g.nfilters + 1);
                 g.focus = 0;
-            } else if (nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT)
+            } else if (nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT) {
+                int before = g.ntodo;
                 edit_step(r, nav == RL_MENU_LEFT ? -1 : 1);
+                g.edit_changed |= g.ntodo != before;
+            }
             wake();
         } else if ((nav == RL_MENU_NEXT || nav == RL_MENU_PREV) && *g.sub && g.nfilters) {
             g.filter = (g.filter + (nav == RL_MENU_NEXT ? 1 : g.nfilters)) % (g.nfilters + 1);
@@ -2178,38 +2571,52 @@ void rl_menu_nav(int nav)
         } else {
             const row *r = g.focus >= 0 && g.focus < n ? &rows[g.focus] : NULL;
             int enter = r && pr->enter_does ? pr->enter_does(&g, r) : RL_MENU_ENTER_DEFAULT;
+            const rl_setting_def *spin = r ? spun(r) : NULL;
             if (g.grid_cols > 0 && *g.sub && (nav == RL_MENU_UP || nav == RL_MENU_DOWN))
                 move_in_grid(nav == RL_MENU_UP ? -g.grid_cols : g.grid_cols);
             else if (g.grid_cols > 0 && *g.sub && (nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT))
                 move_in_grid(nav == RL_MENU_LEFT ? -1 : 1);
-            else if (nav == RL_MENU_ACCEPT && r && enter == RL_MENU_ENTER_EDIT)
-                g.editing = true;
+            else if (nav == RL_MENU_ACCEPT && r && !r->locked &&
+                     (enter == RL_MENU_ENTER_EDIT || (enter == RL_MENU_ENTER_DEFAULT &&
+                      (r->kind == K_SLIDER || (spin && spin->type == RL_SETTING_ENUM)))))
+                begin_edit(spin ? spin : r->d);
             else if (nav == RL_MENU_ACCEPT && r && enter == RL_MENU_ENTER_TOGGLE)
                 queue(r->d->key, atoll(r->value) > 0 ? "0" : "1", false);
             else if (nav == RL_MENU_UP)
                 move_focus(-1);
             else if (nav == RL_MENU_DOWN)
                 move_focus(1);
-            else if ((nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT) && r && spun(r)) {
-                /* a spinner: the choice before or after, round the ends */
-                const rl_setting_def *d = spun(r);
-                if (d->type == RL_SETTING_BOOL) {
-                    queue(d->key, nav == RL_MENU_LEFT ? "false" : "true", false);
-                } else {
+            else if ((nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT) && g.graphics && *g.choice_key)
+                move_focus(nav == RL_MENU_LEFT ? -1 : 1);
+            else if ((nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT) && r && g.graphics && r->kind == K_STRCHOICE) {
+                picker p;
+                choices(r->d, &p);
+                if (p.count) {
                     char v[256];
-                    rl_setting_text(d->key, RL_SOURCE_ENV, v, sizeof v);
-                    int i = choice_index(d, v), nc = (int)d->nchoices;
-                    for (int tried = 0; tried < nc; tried++) {
-                        i = ((i < 0 ? 0 : i) + (nav == RL_MENU_LEFT ? nc - 1 : 1)) % nc;
-                        char why[256];
-                        if (!rl_menu_choice_unavailable(d, (uint32_t)i, why, sizeof why)) {
-                            queue(d->key, d->choices[i], false);
-                            break;
-                        }
+                    rl_setting_text(r->d->key, RL_SOURCE_ENV, v, sizeof v);
+                    int i = picked_index(r->d, &p, v), count = (int)p.count;
+                    i = (i + (nav == RL_MENU_LEFT ? count - 1 : 1)) % count;
+                    queue(r->d->key, p.id[i], false);
+                }
+            } else if ((nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT) && r && g.graphics && r->kind == K_ENUM && !r->locked) {
+                const rl_setting_def *d = r->d;
+                char v[256];
+                rl_setting_text(d->key, RL_SOURCE_ENV, v, sizeof v);
+                int count = (int)d->nchoices, i = 0;
+                while (i < count && strcmp(d->choices[rl_settings_choice_at(d->key, (uint32_t)i)], v))
+                    i++;
+                for (int tries = 0; tries < count; tries++) {
+                    i = (i + (nav == RL_MENU_LEFT ? count - 1 : 1)) % count;
+                    char why[256];
+                    uint32_t choice = rl_settings_choice_at(d->key, (uint32_t)i);
+                    if (!rl_menu_choice_unavailable(d, choice, why, sizeof why)) {
+                        queue(d->key, d->choices[choice], false);
+                        break;
                     }
                 }
-            } else if ((nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT) && r && r->kind == K_SLIDER)
-                slider_step(r->d, nav == RL_MENU_LEFT ? -1 : 1, 0);
+            }
+            else if ((nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT) && r && spin && spin->type == RL_SETTING_BOOL && g.compact)
+                queue(spin->key, nav == RL_MENU_LEFT ? "false" : "true", false);
             else if ((nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT) && r && r->kind == K_TABS) {
                 int p = g.player + (nav == RL_MENU_LEFT ? -1 : 1);
                 char key[32];
@@ -2271,14 +2678,20 @@ void rl_menu_pointer(int phase, float x, float y)
     bool two;
     int n = g.state == RL_MENU_SETTINGS && !licenses ? current_rows(rows, &two) : 0;
     if (phase == 0) {
+        if (g.state == RL_MENU_PAUSE && kind != H_PAUSE)
+            g.leave_armed = false;
+        if (kind != H_ROW || index < 0 || index >= n || !rows[index].d || rows[index].d->key != g.armed_key)
+            g.armed_key = NULL;
         g.down = true;
         g.down_kind = kind;
         g.down_index = index;
     }
     bool cards = g.grid_cols > 0 && *g.sub;
-    bool slide = !cards && g.down && g.down_kind == H_ROW && g.down_index >= 0 && g.down_index < n && rows[g.down_index].kind == K_SLIDER;
-    if (slide && phase <= 2) {
+    bool slide = !cards && g.down && g.down_kind == H_ROW && g.down_index >= 0 && g.down_index < n &&
+                 rows[g.down_index].kind == K_SLIDER && !rows[g.down_index].locked;
+    if (slide && phase <= 2 && rows[g.down_index].w > 0) {
         const row *r = &rows[g.down_index];
+        g.editing = false;
         float f = pr->slider_at(&g, r, x);
         slider_step(r->d, 0, f < 0 ? 0 : f > 1 ? 1 : f);
         g.focus = g.down_index;
@@ -2287,8 +2700,10 @@ void rl_menu_pointer(int phase, float x, float y)
         if (g.state == RL_MENU_PAUSE && kind == H_PAUSE) {
             pitem it[6];
             int np = pause_items(it);
-            if (index < np)
+            if (index < np) {
+                g.pause_focus = index;
                 pause_choose(it[index].id);
+            }
         } else if (kind == H_DLG) {
             dialog_choose(index);
         } else if (kind == H_TOP) {
@@ -2394,7 +2809,7 @@ void rl_menu_capture(const char *token)
     after();
 }
 
-const uint8_t *rl_menu_pixels(uint32_t *width, uint32_t *height, int32_t dirty[4])
+const uint8_t *rl_menu_pixels_for_vulkan(const char *adapter, uint32_t *width, uint32_t *height, int32_t dirty[4])
 {
     pthread_mutex_lock(&g.lock);
     dirty[0] = dirty[1] = dirty[2] = dirty[3] = 0;
@@ -2417,6 +2832,10 @@ const uint8_t *rl_menu_pixels(uint32_t *width, uint32_t *height, int32_t dirty[4
         pthread_mutex_unlock(&g.lock);
         return NULL;
     }
+    if (strcmp(g.adapter, adapter)) {
+        snprintf(g.adapter, sizeof g.adapter, "%s", adapter);
+        g.dirty = true;
+    }
     if (g.dirty) {
         render();
         g.dirty = false;
@@ -2428,9 +2847,18 @@ const uint8_t *rl_menu_pixels(uint32_t *width, uint32_t *height, int32_t dirty[4
     return px;
 }
 
+const uint8_t *rl_menu_pixels(uint32_t *width, uint32_t *height, int32_t dirty[4])
+{
+    return rl_menu_pixels_for_vulkan(rl_gpu_active_name(), width, height, dirty);
+}
+
 bool rl_menu_hold(uint32_t ms)
 {
     pthread_mutex_lock(&g.lock);
+    if (g.state != RL_MENU_CLOSED && pr->live_backdrop && pr->live_backdrop()) {
+        pthread_mutex_unlock(&g.lock);
+        return false;
+    }
     if (g.state != RL_MENU_CLOSED && !g.dirty) {
         struct timespec t;
         clock_gettime(CLOCK_REALTIME, &t);
@@ -2703,7 +3131,8 @@ int rl_menu_test_values_at_right(void)
     bool two;
     int n = g.state == RL_MENU_SETTINGS ? view_rows(rows, t, sizeof t, &two) : 0, at_right = 0;
     for (int i = 0; i < n; i++)
-        at_right += rows[i].kind != K_SLIDER && rows[i].value[0];
+        at_right += g.graphics ? rows[i].kind == K_ENUM || rows[i].kind == K_STRCHOICE
+                               : rows[i].kind != K_SLIDER && rows[i].value[0];
     pthread_mutex_unlock(&g.lock);
     return at_right;
 }
@@ -2734,6 +3163,7 @@ void rl_menu_reset(void)
     view_changed();
     g.notice_page = -1;
     g.host_bit = RL_HOST_DESKTOP;
+    g.caps = RL_CAP_ALL;
     g.keyboard = true;
     g.dark = true;
     g.name[0] = g.line[0] = 0;
@@ -2742,6 +3172,7 @@ void rl_menu_reset(void)
     g.down = false;
     g.state = RL_MENU_CLOSED;
     g.launcher = g.from_pause = g.changed_start = false;
+    g.armed_key = NULL;
     g.page = 0;
     g.home = true;
     g.sidebar = false;

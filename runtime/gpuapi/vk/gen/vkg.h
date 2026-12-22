@@ -1585,6 +1585,7 @@ void vkf_queue_unlock(vkf_call *k);
 void vkf_queue_wait_enter(vkf_call *k);
 void vkf_semaphores_wait_enter(vkf_call *k);
 void vkf_shadow_flush(vkf_call *k);
+void vkf_sparse_enter(vkf_call *k);
 void vkf_split_in(vkf_call *k);
 void vkf_split_out(vkf_call *k);
 void vkf_queue_wait_return(vkf_call *k, VkResult r);

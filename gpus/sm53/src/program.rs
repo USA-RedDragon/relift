@@ -8,8 +8,8 @@
 //! decoder (MIT) follows it. A target on a scheduling word (GLSLC emits
 //! them) runs from the bundle's first instruction.
 
-use crate::bundle::{BUNDLE, slots};
-use crate::form::{Op, classify};
+use crate::bundle::BUNDLE;
+use crate::form::Op;
 use relift_gpu_nv::program::Stage;
 
 /// The first word of a code header.
@@ -22,8 +22,6 @@ pub const COMPUTE_MAGIC: u32 = 0x1234_5679;
 pub const COMPUTE_HEADER_LEN: usize = 0x100;
 /// Bytes in a Maxwell SPH.
 pub const SPH_LEN: usize = 0x50;
-/// The most instructions a walk visits.
-const MAX_CODE: usize = 1 << 20;
 
 /// A Maxwell shader program header (20 words).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,8 +72,6 @@ pub enum ParseError {
     OutOfBounds { at: u64 },
     /// The branch at `at` targets a negative or unaligned offset.
     BadTarget { at: u64, target: i64 },
-    /// The walk visited more instructions than any program has.
-    TooLong,
 }
 
 impl std::fmt::Display for ParseError {
@@ -89,7 +85,6 @@ impl std::fmt::Display for ParseError {
             ParseError::BadTarget { at, target } => {
                 write!(f, "the branch at {at:#x} targets {target:#x}")
             }
-            ParseError::TooLong => f.write_str("more instructions than a program holds"),
         }
     }
 }
@@ -103,7 +98,7 @@ pub struct Program {
     /// The code, from its first bundle through the last one control reaches.
     pub code: Vec<u8>,
     /// Control leaves through an indirect or absolute jump (BRX, JMP, JMX,
-    /// JCAL, LONGJMP, PLONGJMP) whose targets the walk does not know, so
+    /// JCAL) whose targets the walk does not know, so
     /// the extent may be short.
     pub indirect: bool,
 }
@@ -161,17 +156,22 @@ fn target(at: u64, w: u64) -> i64 {
 /// BRA and EXIT the condition code test T.
 fn always(op: Op, w: u64) -> bool {
     let pt = (w >> 16) & 0xf == 7;
-    let cc = !matches!(op, Op::Bra | Op::Exit) || w & 0x1f == 0xf;
+    let cc = !matches!(op, Op::Bra | Op::Exit | Op::Ret | Op::Longjmp) || w & 0x1f == 0xf;
     pt && cc
 }
 
 /// One past the last code byte control reaches, rounded up to a bundle, and
 /// whether an indirect jump leaves the walk.
 fn extent(code: &[u8]) -> Result<(usize, bool), ParseError> {
-    let words: Vec<u64> = slots(code).map(|s| s.word).collect();
+    let bundles = code.as_chunks::<BUNDLE>().0;
     let word_at = |at: u64| -> Result<u64, ParseError> {
-        let k = (at / BUNDLE as u64) as usize * 3 + ((at % BUNDLE as u64) / 8) as usize - 1;
-        words.get(k).copied().ok_or(ParseError::OutOfBounds { at })
+        let pos = usize::try_from(at).map_err(|_| ParseError::OutOfBounds { at })?;
+        let bundle = bundles
+            .get(pos / BUNDLE)
+            .ok_or(ParseError::OutOfBounds { at })?;
+        Ok(u64::from_le_bytes(
+            bundle.as_chunks::<8>().0[pos % BUNDLE / 8],
+        ))
     };
     let mut seen = std::collections::HashSet::new();
     let mut todo = vec![8u64];
@@ -182,37 +182,38 @@ fn extent(code: &[u8]) -> Result<(usize, bool), ParseError> {
             if !seen.insert(at) {
                 break;
             }
-            if seen.len() > MAX_CODE {
-                return Err(ParseError::TooLong);
-            }
             let w = word_at(at)?;
-            let e = classify(w).ok_or(ParseError::Unknown { at, word: w })?;
+            let inst = crate::Inst::decode(w, at).ok_or(ParseError::Unknown { at, word: w })?;
             end = end.max(at + 8);
             let next = if (at + 8).is_multiple_of(BUNDLE as u64) {
                 at + 16
             } else {
                 at + 8
             };
-            match e.op {
-                Op::Bra | Op::Ssy | Op::Pbk | Op::Pcnt | Op::Cal => {
+            match inst.op() {
+                Op::Bra if inst.guard() == Some((7, true)) => {}
+                Op::Bra | Op::Ssy | Op::Pbk | Op::Pcnt | Op::Cal | Op::Pret | Op::Plongjmp => {
                     let t = target(at, w);
                     if t < 0 || t & 7 != 0 {
                         return Err(ParseError::BadTarget { at, target: t });
                     }
                     let t = t as u64;
                     todo.push(if crate::bundle::is_sched(t) { t + 8 } else { t });
-                    if e.op == Op::Bra && always(e.op, w) {
+                    if inst.op() == Op::Bra && always(inst.op(), w) {
                         break;
                     }
                 }
-                Op::Exit | Op::Brk | Op::Cont | Op::Sync | Op::Ret | Op::Kil => {
-                    if always(e.op, w) {
+                Op::Bpt if inst.get("Bpt") != Some(5) => break,
+                Op::Ide | Op::Rtt | Op::Stp => break,
+                Op::Idp if inst.guard() == Some((7, false)) => break,
+                Op::Exit | Op::Brk | Op::Cont | Op::Sync | Op::Ret | Op::Kil | Op::Longjmp => {
+                    if always(inst.op(), w) {
                         break;
                     }
                 }
-                Op::Brx | Op::Jmp | Op::Jmx | Op::Longjmp | Op::Plongjmp => {
+                Op::Brx | Op::Jmp | Op::Jmx => {
                     indirect = true;
-                    if always(e.op, w) {
+                    if always(inst.op(), w) {
                         break;
                     }
                 }

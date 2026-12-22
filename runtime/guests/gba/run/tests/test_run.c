@@ -10,6 +10,7 @@
  */
 #include "cpu.h"
 #include "runner.h"
+#include "stop_report.h"
 
 static const rl_guest_desc test_guest = {
     .name = "gba-run-test",
@@ -21,6 +22,7 @@ static const rl_guest_desc test_guest = {
 static struct {
     int handler_runs;
     bool handler_div;
+    bool handler_exit;
     uint32_t div_r0;
     uint32_t handler_mode;
     uint32_t handler_lr;
@@ -36,6 +38,8 @@ static struct {
 
 static uint64_t handler(rl_ctx *c, uint8_t *mem)
 {
+    if (hs.handler_exit)
+        return rl_pend_exit_process(c, 0);
     hs.handler_runs++;
     hs.handler_mode = c->m;
     hs.handler_lr = c->r[14];
@@ -156,6 +160,19 @@ static int boot(rl_fn main_fn)
     if (!g)
         return -1;
     return rl_gba_run_init(&run, g);
+}
+
+static void interrupt_exit(void)
+{
+    if (boot(swi_main) == 0) {
+        hs.handler_exit = true;
+        rl_gba_run_start(&run);
+    }
+}
+
+TEST(gba_run_stop_report)
+{
+    check_stop_report(interrupt_exit, "gba", "an interrupt handler inside a BIOS call did not return");
 }
 
 TEST(gba_run_boots_in_system_mode_at_the_cartridge)

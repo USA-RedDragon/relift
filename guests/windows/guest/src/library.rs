@@ -54,6 +54,9 @@ pub const SERVICES: &[&str] = &[
     "kernel32!GetEnvironmentStringsW",
     "kernel32!FreeEnvironmentStringsW",
     "kernel32!GetACP",
+    "kernel32!GetLocaleInfoEx",
+    "kernel32!FormatMessageA",
+    "kernel32!FormatMessageW",
     "kernel32!GetOEMCP",
     "kernel32!HeapCreate",
     "kernel32!HeapDestroy",
@@ -64,11 +67,17 @@ pub const SERVICES: &[&str] = &[
     "kernel32!InitializeConditionVariable",
     "kernel32!DecodePointer",
     "kernel32!EncodePointer",
+    "kernel32!RaiseException",
+    "kernel32!RtlUnwindEx",
     "kernel32!RtlLookupFunctionEntry",
     "kernel32!RtlPcToFileHeader",
     "kernel32!CreateThread",
     "kernel32!CloseHandle",
+    "kernel32!CreateMutexA",
+    "kernel32!WaitForSingleObject",
+    "kernel32!ReleaseMutex",
     "kernel32!CreateFileW",
+    "kernel32!CreateProcessW",
     "kernel32!ReadFile",
     "kernel32!GetFileSize",
     "kernel32!GetFileSizeEx",
@@ -223,6 +232,12 @@ pub const SERVICES: &[&str] = &[
     "crypt32!CryptMsgClose",
     "crypt32!CertCloseStore",
     "crypt32!CryptDecodeObjectEx",
+    "version!GetFileVersionInfoA",
+    "version!GetFileVersionInfoExW",
+    "version!GetFileVersionInfoSizeA",
+    "version!GetFileVersionInfoSizeExW",
+    "version!VerQueryValueA",
+    "version!VerQueryValueW",
 ];
 
 /// The service an import names: the CRT (`ucrtbase`, `vcruntime140`, the
@@ -245,6 +260,8 @@ pub fn service_key(dll: &str, symbol: &str) -> Option<String> {
         "crypt32"
     } else if dll == "wintrust.dll" {
         "wintrust"
+    } else if dll == "version.dll" {
+        "version"
     } else if dll.starts_with("msvcp140") {
         "msvcp"
     } else if dll == "advapi32.dll" || dll.starts_with("api-ms-win-core-registry-") {

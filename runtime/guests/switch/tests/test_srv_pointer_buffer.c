@@ -30,7 +30,7 @@ TEST(every_service_has_a_pointer_buffer)
         uint16_t pbs;
         memcpy(&pbs, r.data, 2);
         if (pbs == 0)
-            fprintf(stderr, "service %s answers pointer buffer size 0\n", name);
+            t_note("service %s answers pointer buffer size 0\n", name);
         CHECK(pbs != 0);
         tc_close(c, s.move[0]);
     }

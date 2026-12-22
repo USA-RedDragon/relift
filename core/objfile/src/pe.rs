@@ -246,51 +246,57 @@ impl Pe {
         let opt_size = usize::from(u16_at(b, fh + 16).ok_or_else(bad)?);
         let characteristics = u16_at(b, fh + 18).ok_or_else(bad)?;
         let opt = fh + 20;
-        if u16_at(b, opt) != Some(0x20B) {
+        let st = opt.checked_add(opt_size).ok_or_else(bad)?;
+        let header = b.get(opt..st).ok_or_else(bad)?;
+        if u16_at(header, 0) != Some(0x20B) {
             return err("not a PE32+ (64-bit) image");
         }
-        let entry = u32_at(b, opt + 16).ok_or_else(bad)?;
-        let image_base = u64_at(b, opt + 24).ok_or_else(bad)?;
-        let section_alignment = u32_at(b, opt + 32).ok_or_else(bad)?;
-        let file_alignment = u32_at(b, opt + 36).ok_or_else(bad)?;
-        let size_of_image = u32_at(b, opt + 56).ok_or_else(bad)?;
-        let size_of_headers = u32_at(b, opt + 60).ok_or_else(bad)?;
-        let subsystem = u16_at(b, opt + 68).ok_or_else(bad)?;
-        let dll_characteristics = u16_at(b, opt + 70).ok_or_else(bad)?;
+        let entry = u32_at(header, 16).ok_or_else(bad)?;
+        let image_base = u64_at(header, 24).ok_or_else(bad)?;
+        let section_alignment = u32_at(header, 32).ok_or_else(bad)?;
+        let file_alignment = u32_at(header, 36).ok_or_else(bad)?;
+        let size_of_image = u32_at(header, 56).ok_or_else(bad)?;
+        let size_of_headers = u32_at(header, 60).ok_or_else(bad)?;
+        let subsystem = u16_at(header, 68).ok_or_else(bad)?;
+        let dll_characteristics = u16_at(header, 70).ok_or_else(bad)?;
         let mut stack_heap = [0u64; 4];
         for (i, v) in stack_heap.iter_mut().enumerate() {
-            *v = u64_at(b, opt + 72 + 8 * i).ok_or_else(bad)?;
+            *v = u64_at(header, 72 + 8 * i).ok_or_else(bad)?;
         }
-        let ndirs = (u32_at(b, opt + 108).ok_or_else(bad)? as usize).min(16);
+        let ndirs = u32_at(header, 108).ok_or_else(bad)? as usize;
+        if ndirs > (header.len() - 112) / 8 {
+            return Err(bad());
+        }
         let mut dirs = Vec::with_capacity(16);
         for i in 0..16 {
             if i < ndirs {
-                let o = opt + 112 + 8 * i;
+                let o = 112 + 8 * i;
                 dirs.push((
-                    u32_at(b, o).ok_or_else(bad)?,
-                    u32_at(b, o + 4).ok_or_else(bad)?,
+                    u32_at(header, o).ok_or_else(bad)?,
+                    u32_at(header, o + 4).ok_or_else(bad)?,
                 ));
             } else {
                 dirs.push((0, 0));
             }
         }
-        let st = opt + opt_size;
+        let table_end = st.checked_add(40 * nsec).ok_or_else(bad)?;
+        let table = b.get(st..table_end).ok_or_else(bad)?;
         let mut sections = Vec::with_capacity(nsec);
-        for i in 0..nsec {
-            let s = st + 40 * i;
-            let name_b = b.get(s..s + 8).ok_or_else(bad)?;
+        for s in table.as_chunks::<40>().0 {
+            let name_b = &s[..8];
             let end = name_b.iter().position(|&c| c == 0).unwrap_or(8);
             let name = String::from_utf8_lossy(&name_b[..end]).into_owned();
-            let vsize = u32_at(b, s + 8).ok_or_else(bad)?;
-            let rva = u32_at(b, s + 12).ok_or_else(bad)?;
-            let raw_size = u32_at(b, s + 16).ok_or_else(bad)? as usize;
-            let raw_off = u32_at(b, s + 20).ok_or_else(bad)? as usize;
-            let chars = u32_at(b, s + 36).ok_or_else(bad)?;
+            let vsize = u32_at(s, 8).ok_or_else(bad)?;
+            let rva = u32_at(s, 12).ok_or_else(bad)?;
+            let raw_size = u32_at(s, 16).ok_or_else(bad)? as usize;
+            let raw_off = u32_at(s, 20).ok_or_else(bad)? as usize;
+            let chars = u32_at(s, 36).ok_or_else(bad)?;
             let raw = if raw_size == 0 || chars & SCN_BSS != 0 && raw_off == 0 {
                 Vec::new()
             } else {
-                b.get(raw_off..raw_off + raw_size)
-                    .or_else(|| b.get(raw_off..))
+                raw_off
+                    .checked_add(raw_size)
+                    .and_then(|end| b.get(raw_off..end))
                     .ok_or_else(|| Error(format!("section {name} lies outside the file")))?
                     .to_vec()
             };
@@ -695,6 +701,22 @@ mod tests {
         put32(&mut f, 0x2404, 12);
         put32(&mut f, 0x2408, 0x0000_A050);
         f
+    }
+
+    #[test]
+    fn directories_must_fit_the_optional_header() {
+        let mut f = tiny();
+        let pe = u32_at(&f, 0x3c).unwrap() as usize;
+        f[pe + 6..pe + 8].copy_from_slice(&0u16.to_le_bytes());
+        f[pe + 20..pe + 22].copy_from_slice(&112u16.to_le_bytes());
+        assert!(Pe::parse(&f).is_err());
+    }
+
+    #[test]
+    fn initialized_sections_must_fit_the_file() {
+        let mut f = tiny();
+        f.pop();
+        assert!(Pe::parse(&f).is_err());
     }
 
     #[test]

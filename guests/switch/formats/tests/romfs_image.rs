@@ -114,6 +114,47 @@ fn a_tree_read_in_place_is_the_same_image() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[cfg(unix)]
+#[test]
+fn tree_walker_rejects_a_directory_symlink() {
+    let root = scratch("symlink");
+    std::fs::create_dir(root.join("real")).unwrap();
+    std::os::unix::fs::symlink("real", root.join("alias")).unwrap();
+    let err = romfs_image::walk(&root).expect_err("symlinks are not RomFS directories");
+    assert!(err.to_string().contains("alias"), "{err}");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn romfs_rejects_shared_directory_records() {
+    let mut bytes = image_bytes(&[], &["a/x".into(), "b".into()]);
+    let at = romfs_table_start(&bytes);
+    let a = word_at(&bytes, at + 8) as usize;
+    let b = word_at(&bytes, at + a + 4) as usize;
+    let x = word_at(&bytes, at + a + 8);
+    bytes[at + b + 8..at + b + 12].copy_from_slice(&x.to_le_bytes());
+    assert!(Romfs::open(Arc::new(MemStorage(bytes))).is_err());
+}
+
+#[test]
+fn romfs_rejects_shared_file_records() {
+    let mut bytes = image_bytes(&[("a/file".into(), b"payload".to_vec())], &["b".into()]);
+    let at = romfs_table_start(&bytes);
+    let a = word_at(&bytes, at + 8) as usize;
+    let b = word_at(&bytes, at + a + 4) as usize;
+    let file = word_at(&bytes, at + a + 12);
+    bytes[at + b + 12..at + b + 16].copy_from_slice(&file.to_le_bytes());
+    assert!(Romfs::open(Arc::new(MemStorage(bytes))).is_err());
+}
+
+fn romfs_table_start(bytes: &[u8]) -> usize {
+    usize::try_from(u64::from_le_bytes(bytes[0x18..0x20].try_into().unwrap())).unwrap()
+}
+
+fn word_at(bytes: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
+}
+
 #[test]
 fn the_layout_refuses_clashing_names() {
     let f = |p: &str| (p.to_string(), 1u64);
@@ -179,6 +220,16 @@ fn a_nup_map_serves_the_extracted_trees_image() {
     b.push(0);
     relift_cache::write_if_changed(&blob, &b).unwrap();
     assert!(romfs_image::open(&out.join(MAP_NAME)).is_err());
+
+    b.pop();
+    let extent = map.pieces.iter().find(|p| p.source == 1).unwrap();
+    b[usize::try_from(extent.at).unwrap()] ^= 1;
+    relift_cache::write_if_changed(&blob, &b).unwrap();
+    let repaired =
+        romfs_image::write_nup(&n, &nup_path, &t.romfs, &t.romfs_dirs, &out, &mut |_| {}).unwrap();
+    assert_eq!(repaired.written, 1, "repair just the damaged blob");
+    let mapped = romfs_image::open(&out.join(MAP_NAME)).unwrap();
+    assert_eq!(read_all(&*mapped).unwrap(), read_all(&*from_tree).unwrap());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

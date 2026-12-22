@@ -29,8 +29,11 @@
  * and ends the run (gbx_missed).
  */
 #include "exact_int.h"
+#include "gbmain.h"
 #include "crash.h"
 #include "sm83.h"
+
+#include <relift/sm83/hook.h>
 #include "gdbstub.h"
 
 #include <stdio.h>
@@ -54,7 +57,20 @@ static const uint8_t g_len[256] = {
     2, 1, 1, 1, 1, 1, 2, 1, 2, 1, 3, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 2, 1, 2, 1, 3, 1, 1, 1, 2, 1,
 };
 
+#ifdef RL_GB_LIFTED_ONLY
+#define RT_RANGES 256u
+
+typedef struct rt_range {
+    uint16_t start, end;
+} rt_range;
+
+#endif
+
 typedef struct gbx {
+#ifdef RL_GB_LIFTED_ONLY
+    rt_range ranges[RT_RANGES];
+    uint32_t range_count;
+#endif
     rlgbd *h;
     bool dmg, mbc1;
     const uint8_t *rom;
@@ -111,14 +127,6 @@ typedef struct rt_slot {
 
 static rt_slot g_rt[RT_CACHE];
 
-#define RT_RANGES 256u
-
-typedef struct rt_range {
-    uint16_t start, end;
-} rt_range;
-
-static rt_range g_rt_range[RT_RANGES];
-static uint32_t g_rt_ranges;
 static uint8_t g_boot[0x10000 - 0xC000];
 #endif
 
@@ -339,21 +347,21 @@ static uint64_t window_fn(rl_ctx *c, uint8_t *mem) { RL_MUSTTAIL return find(c->
 
 static uint64_t sled_fn(rl_ctx *c, uint8_t *mem);
 
-int rl_gbx_add_ram(uint16_t pc, uint16_t op, rl_fn fn)
+static int add_ram(gbx *g, uint16_t pc, uint16_t op, rl_fn fn)
 {
     if (pc < WINDOW_END || !fn)
         return -1;
     uint32_t i = pc - WINDOW_END;
-    for (uint32_t k = 0; k < G.ram_n[i]; k++)
-        if (G.ram[i][k].op == op)
+    for (uint32_t k = 0; k < g->ram_n[i]; k++)
+        if (g->ram[i][k].op == op)
             return 0;
     if (op >= 0x200)
         return -1;
-    rl_gbx_ram_fn *t = realloc(G.ram[i], (G.ram_n[i] + 1u) * sizeof *t);
+    rl_gbx_ram_fn *t = realloc(g->ram[i], (g->ram_n[i] + 1u) * sizeof *t);
     if (!t)
         return -1;
-    t[G.ram_n[i]++] = (rl_gbx_ram_fn){.op = op, .fn = fn};
-    G.ram[i] = t;
+    t[g->ram_n[i]++] = (rl_gbx_ram_fn){.op = op, .fn = fn};
+    g->ram[i] = t;
     return 0;
 }
 
@@ -412,7 +420,7 @@ uint16_t rl_gb_ram_key(rl_ctx *c)
     return G.ram_key;
 }
 
-int rl_gbx_add_halt_bug(uint32_t bank, uint16_t pc, rl_fn fn)
+static int add_halt_bug(gbx *g, uint32_t bank, uint16_t pc, rl_fn fn)
 {
     if (!fn)
         return -1;
@@ -421,12 +429,12 @@ int rl_gbx_add_halt_bug(uint32_t bank, uint16_t pc, rl_fn fn)
     if (bank == UINT32_MAX) {
         if (pc >= WINDOW)
             return -1;
-        t = &G.hb_fixed;
+        t = &g->hb_fixed;
         i = pc;
     } else {
         if (bank >= BANKS || pc < WINDOW || pc >= WINDOW_END)
             return -1;
-        t = &G.hb[bank];
+        t = &g->hb[bank];
         i = pc - WINDOW;
     }
     if (!*t) {
@@ -438,29 +446,29 @@ int rl_gbx_add_halt_bug(uint32_t bank, uint16_t pc, rl_fn fn)
     return 0;
 }
 
-int rl_gbx_add_live(uint32_t bank, uint16_t pc, uint16_t op, rl_fn fn)
+static int add_live(gbx *g, uint32_t bank, uint16_t pc, uint16_t op, rl_fn fn)
 {
     uint32_t b = bank == UINT32_MAX ? BANKS : bank;
     bool edge = pc == WINDOW_END && op >= 0x100;
     if (!fn || op >= 0x200 || b > BANKS || (pc >= WINDOW_END && !edge) || (b == BANKS) != (pc < WINDOW))
         return -1;
     uint32_t i = pc < WINDOW ? pc : pc - WINDOW;
-    if (!G.live[b]) {
-        G.live[b] = calloc(WINDOW + 1, sizeof *G.live[b]);
-        G.live_n[b] = calloc(WINDOW + 1, 1);
-        if (!G.live[b] || !G.live_n[b])
+    if (!g->live[b]) {
+        g->live[b] = calloc(WINDOW + 1, sizeof *g->live[b]);
+        g->live_n[b] = calloc(WINDOW + 1, 1);
+        if (!g->live[b] || !g->live_n[b])
             return -1;
     }
-    for (uint32_t k = 0; k < G.live_n[b][i]; k++)
-        if (G.live[b][i][k].op == op)
+    for (uint32_t k = 0; k < g->live_n[b][i]; k++)
+        if (g->live[b][i][k].op == op)
             return 0;
-    if (G.live_n[b][i] == UINT8_MAX)
+    if (g->live_n[b][i] == UINT8_MAX)
         return -1;
-    rl_gbx_ram_fn *t = realloc(G.live[b][i], (G.live_n[b][i] + 1u) * sizeof *t);
+    rl_gbx_ram_fn *t = realloc(g->live[b][i], (g->live_n[b][i] + 1u) * sizeof *t);
     if (!t)
         return -1;
-    t[G.live_n[b][i]++] = (rl_gbx_ram_fn){.op = op, .fn = fn};
-    G.live[b][i] = t;
+    t[g->live_n[b][i]++] = (rl_gbx_ram_fn){.op = op, .fn = fn};
+    g->live[b][i] = t;
     return 0;
 }
 
@@ -508,80 +516,91 @@ static rl_fn halt_bug_at(uint16_t pc)
     return NULL;
 }
 
-int rl_gbx_add_sled(uint32_t bank, uint16_t start, uint16_t end)
+static int add_sled(rl_startup *tx, gbx *g, uint32_t bank, uint16_t start, uint16_t end)
 {
     if (start >= end)
         return 0;
     if (bank == RL_GB_RT_RANGE) {
 #ifdef RL_GB_LIFTED_ONLY
-        if (start < WINDOW_END || g_rt_ranges >= RT_RANGES)
+        if (start < WINDOW_END || g->range_count >= RT_RANGES)
             return -1;
-        g_rt_range[g_rt_ranges++] = (rt_range){start, end};
+        g->ranges[g->range_count++] = (rt_range){start, end};
 #endif
         return 0;
     }
     if (start >= WINDOW_END) {
         for (uint32_t a = start; a < end; a++)
-            if (rl_gbx_add_ram((uint16_t)a, 0, sled_fn) != 0)
+            if (add_ram(g, (uint16_t)a, 0, sled_fn) != 0)
                 return -1;
         return 0;
     }
     if (bank == UINT32_MAX) {
         if (end > WINDOW)
             return -1;
-        uint32_t n = 0;
-        rl_fn_entry *e = calloc(end - start, sizeof *e);
-        rl_unit *u = calloc(1, sizeof *u);
-        if (!e || !u) {
-            free(e);
-            free(u);
-            return -1;
-        }
         for (uint32_t a = start; a < end; a++)
-            if (!rl_dispatch_find(a))
-                e[n++] = (rl_fn_entry){.guest_addr = a, .guest_size = 1, .flags = RL_FN_FRAGMENT | RL_FN_MAY_UNWIND, .fn = sled_fn};
-        u->abi_version = RL_ABI_VERSION;
-        u->ctx_size = sizeof(rl_ctx);
-        u->fn_count = n;
-        u->fns = e;
-        u->name = "gb-sled";
-        const rl_unit *list[] = {u};
-        return n ? rl_units_register(list, 1) : 0;
+            if (!rl_startup_find(tx, a) && rl_startup_set(tx, a, sled_fn) != 0)
+                return -1;
+        return 0;
     }
     if (bank >= BANKS || start < WINDOW || end > WINDOW_END)
         return -1;
-    if (!G.banks[bank]) {
-        G.banks[bank] = calloc(WINDOW, sizeof(rl_fn));
-        if (!G.banks[bank])
+    if (!g->banks[bank]) {
+        g->banks[bank] = calloc(WINDOW, sizeof(rl_fn));
+        if (!g->banks[bank])
             return -1;
     }
     for (uint32_t a = start; a < end; a++)
-        if (!G.banks[bank][a - WINDOW])
-            G.banks[bank][a - WINDOW] = sled_fn;
+        if (!g->banks[bank][a - WINDOW])
+            g->banks[bank][a - WINDOW] = sled_fn;
     return 0;
 }
 
-int rl_gbx_add_unit(const rl_unit *u, uint32_t bank)
+static int add_unit(rl_startup *tx, gbx *g, const rl_unit *u, uint32_t bank)
 {
     if (bank == UINT32_MAX)
-        return rl_units_register(&u, 1);
+        return rl_startup_units(tx, &u, 1);
     if (bank >= BANKS)
         return -1;
-    if (!G.banks[bank]) {
-        G.banks[bank] = calloc(WINDOW, sizeof(rl_fn));
-        if (!G.banks[bank])
+    if (rl_startup_maps(tx, &u, 1) != 0)
+        return -1;
+    if (!g->banks[bank]) {
+        g->banks[bank] = calloc(WINDOW, sizeof(rl_fn));
+        if (!g->banks[bank])
             return -1;
     }
+    rl_fn *slots = g->banks[bank];
     for (uint32_t i = 0; i < u->fn_count; i++) {
         const rl_fn_entry *e = &u->fns[i];
         uint64_t end = e->guest_addr + ((e->flags & RL_FN_RANGE) && e->guest_size > 1 ? e->guest_size : 1);
         for (uint64_t a = e->guest_addr; a < end; a++)
-            if (a >= WINDOW && a < WINDOW_END && !G.banks[bank][a - WINDOW])
-                G.banks[bank][a - WINDOW] = e->fn;
+            if (a >= WINDOW && a < WINDOW_END && !slots[a - WINDOW])
+                slots[a - WINDOW] = e->fn;
     }
-    G.bank_units[bank] = u;
-    return u->map_count ? rl_fn_maps_register(u->maps, u->map_count) : 0;
+    g->bank_units[bank] = u;
+    return 0;
 }
+
+static uint8_t hook_peek(rl_ctx *c, uint16_t a)
+{
+    (void)c;
+    return rlgbd_peek(G.h, a);
+}
+
+static void hook_poke(rl_ctx *c, uint16_t a, uint8_t v)
+{
+    (void)c;
+    (void)rlgbd_poke(G.h, a, v);
+}
+
+static int hook_call(rl_ctx *c, uint8_t *mem, uint16_t fn)
+{
+    (void)mem;
+    return rl_guest_fatal(c, "mods",
+                          "rl_call of 0x%04x: a Game Boy hook runs inside an open instruction of the device library, which cannot run a guest function",
+                          fn);
+}
+
+static const rl_sm83_hook_ops g_hook_ops = {.peek = hook_peek, .poke = hook_poke, .call = hook_call};
 
 /** @brief The dispatch miss: lifted RAM code for the open instruction, else unlifted. */
 static uint64_t miss_fn(rl_ctx *c, uint8_t *mem)
@@ -591,33 +610,51 @@ static uint64_t miss_fn(rl_ctx *c, uint8_t *mem)
     RL_MUSTTAIL return unlifted(c, mem);
 }
 
-int rl_gbx_init(rlgbd *h, const uint8_t *rom, size_t rom_len, bool dmg, bool mbc1)
+static void clear_banks(gbx *g)
 {
     for (uint32_t i = 0; i < BANKS; i++)
-        free(G.banks[i]);
+        free(g->banks[i]);
     for (uint32_t i = 0; i < BANKS; i++)
-        free(G.hb[i]);
+        free(g->hb[i]);
     for (uint32_t i = 0; i <= BANKS; i++) {
-        for (uint32_t k = 0; G.live[i] && k < WINDOW; k++)
-            free(G.live[i][k]);
-        free(G.live[i]);
-        free(G.live_n[i]);
+        for (uint32_t k = 0; g->live[i] && k <= WINDOW; k++)
+            free(g->live[i][k]);
+        free(g->live[i]);
+        free(g->live_n[i]);
     }
-    free(G.hb_fixed);
+    free(g->hb_fixed);
     for (uint32_t i = 0; i < 0x10000 - WINDOW_END; i++)
-        free(G.ram[i]);
-    free(G.seen);
-    memset(&G, 0, sizeof G);
-    G.h = h;
-    G.rom = rom;
-    G.rom_len = rom_len;
-    G.dmg = dmg;
-    G.mbc1 = mbc1;
-#ifdef RL_GB_LIFTED_ONLY
-    rt_reset();
-#endif
-    if (rl_dispatch_reserve(0, 0x10000) != 0)
+        free(g->ram[i]);
+    free(g->seen);
+}
+
+static void discard_banks(void *data)
+{
+    clear_banks(data);
+    free(data);
+}
+
+static void publish_banks(void *data)
+{
+    clear_banks(&G);
+    G = *(gbx *)data;
+    free(data);
+    rl_sm83_set_miss(miss_fn);
+    rl_sm83_set_hook_ops(&g_hook_ops);
+}
+
+int rl_gbx_stage(rl_startup *tx, rlgbd *h, const rl_gb_program *p, bool dmg)
+{
+    gbx *g = calloc(1, sizeof *g);
+    if (!g || rl_startup_defer(tx, publish_banks, discard_banks, g) != 0) {
+        free(g);
         return -1;
+    }
+    g->h = h;
+    g->rom = p->rom;
+    g->rom_len = p->rom_len;
+    g->dmg = dmg;
+    g->mbc1 = p->rom_len > 0x147 && p->rom[0x147] >= 1 && p->rom[0x147] <= 3;
     static rl_fn_entry window[WINDOW];
     static rl_unit unit;
     for (uint32_t i = 0; i < WINDOW; i++)
@@ -629,11 +666,34 @@ int rl_gbx_init(rlgbd *h, const uint8_t *rom, size_t rom_len, bool dmg, bool mbc
     unit.fns = window;
     unit.name = "gb-window";
     const rl_unit *list[] = {&unit};
-    rl_sm83_set_miss(miss_fn);
+    if (rl_startup_flat(tx, 0, 0x10000, list, 1, NULL) != 0)
+        return -1;
+    for (uint32_t i = 0; i < p->unit_count; i++)
+        if (add_unit(tx, g, p->units[i].unit, p->units[i].bank) != 0)
+            return -1;
+    for (uint32_t i = 0; i < p->ram_count; i++)
+        if (add_ram(g, p->ram[i].pc, p->ram[i].op, p->ram[i].fn) != 0)
+            return -1;
+    for (uint32_t i = 0; i < p->halt_bug_count; i++)
+        if (add_halt_bug(g, p->halt_bug[i].bank, p->halt_bug[i].pc, p->halt_bug[i].fn) != 0)
+            return -1;
+    for (uint32_t i = 0; i < p->live_count; i++)
+        if (add_live(g, p->live[i].bank, p->live[i].pc, p->live[i].op, p->live[i].fn) != 0)
+            return -1;
+    for (uint32_t i = 0; i < p->sled_count; i++)
+        if (add_sled(tx, g, p->sleds[i].bank, p->sleds[i].start, p->sleds[i].end) != 0)
+            return -1;
+    return 0;
+}
+
+void rl_gbx_ready(void)
+{
+#ifdef RL_GB_LIFTED_ONLY
+    rt_reset();
+#endif
     rl_report_set_guest(&g_report_guest);
     rl_report_info("guest", "gb");
     rl_report_module("rom0", 0, WINDOW, NULL);
-    return rl_units_register(list, 1);
 }
 
 static uint8_t lib_ime(void)
@@ -1075,7 +1135,6 @@ int rl_gb_trap(rl_ctx *c, uint8_t *mem, uint32_t code)
 static void rt_reset(void)
 {
     memset(g_rt, 0, sizeof g_rt);
-    g_rt_ranges = 0;
     for (uint32_t a = 0xC000; a < 0x10000; a++)
         g_boot[a - 0xC000] = G.h ? rlgbd_peek(G.h, (uint16_t)a) : 0;
 }
@@ -1105,8 +1164,8 @@ static bool rom_holds(const uint8_t *b, size_t n)
  */
 static bool rt_written(uint16_t pc)
 {
-    for (uint32_t i = 0; i < g_rt_ranges; i++)
-        if (pc >= g_rt_range[i].start && pc < g_rt_range[i].end)
+    for (uint32_t i = 0; i < G.range_count; i++)
+        if (pc >= G.ranges[i].start && pc < G.ranges[i].end)
             return true;
     uint8_t b[RT_BYTES];
     uint64_t k = 0xCBF29CE484222325ull;

@@ -11,6 +11,8 @@ use relift_switch_formats::nup::UpdateSelect;
 use crate::settings::Settings;
 use crate::ui::Ui;
 
+mod snapshot;
+
 /// The error type of a subcommand.
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -44,8 +46,10 @@ pub fn cache_root(settings: &Settings) -> Result<PathBuf, BoxError> {
 /// Checks the dump `game` was read from against the `[game]` pin of the
 /// project file `manifest`, if it has one.
 fn check_pin_of(manifest: &Path, game: &Game) -> Result<(), BoxError> {
-    let Ok(text) = std::fs::read_to_string(manifest) else {
-        return Ok(());
+    let text = match std::fs::read_to_string(manifest) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
     };
     let pin: toml::Table = text
         .parse()
@@ -75,14 +79,18 @@ fn check_pin_of(manifest: &Path, game: &Game) -> Result<(), BoxError> {
 ///
 /// As [`import_dir`].
 pub fn import_dir_of(settings: &Settings, game: Option<&toml::Table>) -> Result<PathBuf, BoxError> {
-    match game
+    if let Some(dir) = crate::cli::originals().get("game.import_dir") {
+        return Ok(snapshot::current(dir.clone())?);
+    }
+    let out = match game
         .and_then(|g| g.get("import_dir"))
         .and_then(|d| d.as_str())
     {
-        Some(d) if Path::new(d).is_absolute() => Ok(PathBuf::from(d)),
-        Some(d) => Ok(cache_root(settings)?.join(d)),
-        None => import_dir(settings, Path::new(".")),
-    }
+        Some(d) if Path::new(d).is_absolute() => PathBuf::from(d),
+        Some(d) => cache_root(settings)?.join(d),
+        None => import_dir(settings, Path::new("."))?,
+    };
+    Ok(snapshot::current(out)?)
 }
 
 /// The path and table hash of `dump` for `relift.toml`, when it is a
@@ -107,22 +115,103 @@ pub fn import_dir_value(settings: &Settings, dir: &Path) -> Result<String, BoxEr
     })
 }
 
+pub(crate) fn cache_project_name(project: &Path) -> std::io::Result<Option<String>> {
+    Ok(crate::paths::canonical(project)?
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned()))
+}
+
+/// Resolve the cache slot for a canonical project. The first project with a
+/// basename keeps the legacy layout; colliding names use a distinct path slot.
+/// Readers such as the resource probe do not claim a slot.
+pub(crate) fn project_cache_slot(
+    cache: &Path,
+    project: &Path,
+    name: &str,
+    claim: bool,
+) -> Result<PathBuf, BoxError> {
+    let legacy = Path::new("projects").join(name);
+    if cfg!(target_os = "wasi") {
+        return Ok(legacy);
+    }
+    let project = crate::paths::canonical(project)?;
+    let canonical = project.as_os_str().as_encoded_bytes();
+    let origins = cache.join("project-origins");
+    let marker = origins.join(name);
+    let _guard = if claim {
+        std::fs::create_dir_all(&origins)?;
+        let guard = relift_cache::lock_file(&cache.join(".project-origins.lock"))?;
+        guard.lock()?;
+        Some(guard)
+    } else {
+        None
+    };
+    let previous = match std::fs::read(&marker) {
+        Ok(bytes) => Some(bytes),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) if !claim && e.kind() == std::io::ErrorKind::NotADirectory => return Ok(legacy),
+        Err(e) => return Err(e.into()),
+    };
+    if !claim && previous.is_none() {
+        return Ok(legacy);
+    }
+    let root = crate::paths::canonical(cache)?;
+    let root = root.as_os_str().as_encoded_bytes();
+    let recipe = std::fs::read(project.join(crate::projectfile::FILE))
+        .ok()
+        .map(|bytes| relift_switch_formats::sha256(&bytes));
+    if let Some(bytes) = previous {
+        let mut fields = bytes.splitn(3, |&b| b == 0);
+        let owner = fields.next().unwrap_or_default();
+        if owner != canonical {
+            let collision = Path::new("project-collisions").join(relift_switch_formats::hex(
+                &relift_switch_formats::sha256(canonical),
+            ));
+            let moved_cache = fields.next().is_some_and(|old| old != root);
+            let same_recipe = recipe.is_some() && fields.next() == recipe.as_ref().map(|r| &r[..]);
+            let moved_project = || {
+                std::str::from_utf8(owner)
+                    .is_ok_and(|old| matches!(Path::new(old).try_exists(), Ok(false)))
+            };
+            if !same_recipe
+                || cache.join(&collision).try_exists()?
+                || !(moved_cache || moved_project())
+            {
+                return Ok(collision);
+            }
+        }
+    }
+    if claim {
+        let mut bytes = [canonical, &[0], root, &[0]].concat();
+        if let Some(digest) = recipe {
+            bytes.extend_from_slice(&digest);
+        }
+        relift_cache::write_if_changed(&marker, &bytes)?;
+    }
+    Ok(legacy)
+}
+
 /// The import directory of the project in `project`.
 ///
 /// # Errors
 ///
 /// As [`cache_root`], or the project directory has no name.
 pub fn import_dir(settings: &Settings, project: &Path) -> Result<PathBuf, BoxError> {
-    let abs = crate::paths::canonical(project)?;
-    let name = abs
-        .file_name()
-        .ok_or("the project directory has no name")?
-        .to_string_lossy()
-        .into_owned();
-    Ok(cache_root(settings)?
-        .join("projects")
-        .join(name)
-        .join("import"))
+    let name = cache_project_name(project)?.ok_or("the project directory has no name")?;
+    let cache = cache_root(settings)?;
+    let slot = project_cache_slot(&cache, project, &name, true)?;
+    Ok(cache.join(slot).join("import"))
+}
+
+pub struct Source<'a> {
+    pub path: &'a Path,
+    pub guest: Option<&'a str>,
+}
+
+/// Console system files supplied as part of import.
+pub struct SystemData<'a> {
+    pub directory: &'a Path,
+    pub replace: bool,
 }
 
 /// Run the import of the decrypted `dump` (a `.nup` or a dump directory)
@@ -136,20 +225,37 @@ pub fn import_dir(settings: &Settings, project: &Path) -> Result<PathBuf, BoxErr
 /// line.
 pub fn run(
     settings: &Settings,
-    dump: &Path,
+    Source { path: dump, guest }: Source<'_>,
     update: Option<&str>,
     program: Option<&str>,
-    system_data: Option<&Path>,
+    system_data: Option<SystemData<'_>>,
     (sysroot, extra): (Option<&Path>, &[String]),
     ui: &mut Ui,
 ) -> Result<(), BoxError> {
-    let guest = crate::guests::of_input(dump);
+    let guest = match guest {
+        None => crate::guests::of_input(dump),
+        Some("switch") if crate::guests::of_input(dump).is_none() => None,
+        Some("switch") => return Err("source does not match guest `switch`".into()),
+        Some(key) => {
+            let guest =
+                crate::guests::by_key(key).ok_or_else(|| format!("unknown guest `{key}`"))?;
+            if !(guest.is_input)(dump) {
+                return Err(format!("source does not match guest `{key}`").into());
+            }
+            Some(guest)
+        }
+    };
     if sysroot.is_some() && !guest.is_some_and(|g| g.sysroot) {
         return Err("--sysroot is for a dynamically linked Linux program".into());
     }
+    if system_data.as_ref().is_some_and(|data| data.replace)
+        && !guest.is_some_and(|g| g.key == "gc")
+    {
+        return Err("--replace-system-data is only for Wii DSP coefficient tables".into());
+    }
     if let Some(guest) = guest {
         let what = guest.input;
-        if system_data.is_some() || program.is_some() {
+        if program.is_some() || (system_data.is_some() && guest.key != "gc") {
             let has = what
                 .strip_suffix(" ROM")
                 .or_else(|| what.strip_suffix(" image"))
@@ -161,6 +267,9 @@ pub fn run(
         }
         if update.is_some() {
             return Err(format!("--update is for Switch dumps; {what} has no updates").into());
+        }
+        if let Some(data) = system_data {
+            return crate::gc::import_with_system_data(settings, dump, Some(data), ui);
         }
         return (guest.import)(settings, dump, (sysroot, extra), ui);
     }
@@ -176,12 +285,12 @@ pub fn run(
     };
     let project = Path::new(".");
     let out = import_dir(settings, project)?;
-    std::fs::create_dir_all(&out)?;
+    let snapshot = snapshot::Stage::new(&cache_root(settings)?)?;
     let title = format!("relift import: {}", dump.display());
     let mut titled = false;
     let rows = [ui.row("exefs"), ui.row("romfs"), ui.row("dlc")];
     let mut stage = Stage::default();
-    let report = import_with(dump, &out, &opts, &mut |event| match event {
+    let report = import_with(dump, snapshot.path(), &opts, &mut |event| match event {
         Event::Begin {
             stage: name,
             files,
@@ -246,8 +355,10 @@ pub fn run(
     check_pin_of(&project.join(crate::projectfile::FILE), &game)?;
     let fonts = match system_data {
         Some(sd) => {
-            let (found, missing) =
-                crate::switch::fonts::import(sd, &out.join(crate::switch::fonts::DIR))?;
+            let (found, missing) = crate::switch::fonts::import(
+                sd.directory,
+                &snapshot.path().join(crate::switch::fonts::DIR),
+            )?;
             let names = |v: &[relift_switch_formats::bfttf::FontType]| {
                 v.iter().map(|t| t.name()).collect::<Vec<_>>().join(", ")
             };
@@ -255,16 +366,38 @@ pub fn run(
                 ui.note(&Line::new().paint(Paint::Yellow, "warning").text(format!(
                     ": --system-data: no {} font in {}",
                     names(&missing),
-                    sd.display()
+                    sd.directory.display()
                 )));
             }
             format!(", {} system font(s) ({})", found.len(), names(&found))
         }
-        None => String::new(),
+        None => {
+            let previous = snapshot::current(out.clone())?.join(crate::switch::fonts::DIR);
+            if previous.is_dir() {
+                relift_cache::sync_tree(
+                    &previous,
+                    &snapshot.path().join(crate::switch::fonts::DIR),
+                    &|_| true,
+                )?;
+            }
+            String::new()
+        }
     };
     let manifest = project.join("relift.toml");
-    let wrote_manifest = crate::projectfile::write_stub(&manifest, &game.to_toml())?;
-    crate::projectfile::write_local(project, game.to_local_toml().as_deref())?;
+    let local = game.to_local_toml();
+    relift_cache::write_if_changed(
+        &snapshot.path().join(crate::info::IMPORT_SOURCE),
+        local.as_deref().unwrap_or_default().as_bytes(),
+    )?;
+    let mut wrote_manifest = false;
+    let out = snapshot.publish(&out, |first| {
+        check_pin_of(&manifest, &game).map_err(std::io::Error::other)?;
+        if first {
+            crate::projectfile::write_local(project, local.as_deref())?;
+        }
+        wrote_manifest = crate::projectfile::write_stub(&manifest, &game.to_toml())?;
+        Ok(())
+    })?;
     ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
         " title {:016x} v{}, {}, {}, {} DLC{}, {} written into {}{}, {}",
         report.program_id,

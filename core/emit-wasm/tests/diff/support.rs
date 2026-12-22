@@ -12,102 +12,13 @@ use wasmtime::{
     Module, Ref, RefType, Store, Table, TableType, TypedFunc, Val,
 };
 
-/// A memory image whose `Debug` names its first bytes and a hash, so a
-/// failure message stays short.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Bytes(pub Vec<u8>);
-
-impl std::fmt::Debug for Bytes {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let h = self.0.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
-            (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
-        });
-        write!(f, "{} bytes, hash {h:016x}", self.0.len())
-    }
-}
-
-/// The first offsets where `a` and `b` differ, for failure messages.
-pub fn diff_bytes(a: &Bytes, b: &Bytes) -> String {
-    let d: Vec<String> =
-        a.0.iter()
-            .zip(&b.0)
-            .enumerate()
-            .filter(|(_, (x, y))| x != y)
-            .take(8)
-            .map(|(i, (x, y))| format!("{i:#x}: {x:02x} vs {y:02x}"))
-            .collect();
-    d.join(", ")
-}
-
-/// How many cases a test runs: a small sample by default, the full run
-/// when `RELIFT_WASM_CHECK=full`.
-pub fn scale(ci: u64, full: u64) -> u64 {
-    match std::env::var("RELIFT_WASM_CHECK") {
-        Ok(v) if v == "full" => full,
-        _ => ci,
-    }
-}
-
-/// The seed: `RELIFT_WASM_SEED`, else 1.
-pub fn seed() -> u64 {
-    std::env::var("RELIFT_WASM_SEED")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(1)
-}
-
-/// A small deterministic generator.
-pub struct Rng(u64);
-
-impl Rng {
-    pub fn new(label: &str, seed: u64) -> Rng {
-        let mut h = 0xcbf2_9ce4_8422_2325u64 ^ seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        for b in label.bytes() {
-            h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
-        }
-        Rng(h | 1)
-    }
-    pub fn next(&mut self) -> u64 {
-        let mut x = self.0;
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        self.0 = x;
-        x.wrapping_mul(0x2545_f491_4f6c_dd1d)
-    }
-    pub fn below(&mut self, n: u64) -> u64 {
-        self.next() % n.max(1)
-    }
-    pub fn chance(&mut self, p: f64) -> bool {
-        (self.next() >> 11) as f64 / (1u64 << 53) as f64 <= p
-    }
-    pub fn pick<T: Copy>(&mut self, xs: &[T]) -> T {
-        xs[self.below(xs.len() as u64) as usize]
-    }
-    pub fn wide(&mut self) -> u128 {
-        (u128::from(self.next()) << 64) | u128::from(self.next())
-    }
-    /// A value of width `w` biased to edge cases.
-    pub fn value(&mut self, w: Width) -> u128 {
-        let m = w.mask();
-        let v = match self.below(8) {
-            0 => 0,
-            1 => m,
-            2 => 1u128 << (w.bits() - 1),
-            3 => (1u128 << (w.bits() - 1)).wrapping_sub(1),
-            4 => self.below(17).into(),
-            _ => self.wide(),
-        };
-        v & m
-    }
-}
+pub use relift_emit_check::ops::hash_intrinsic;
+pub use relift_emit_check::{Bytes, Rng, WINDOW, diff_bytes, scale, seed};
 
 /// The context address tests use.
 pub const CTX: i32 = 0x100;
 /// The guest memory bias: guest address 0 sits at this offset.
 pub const BIAS: i32 = 0x1_0000;
-/// The guest memory window a test may touch, from guest address 0.
-pub const WINDOW: usize = 0x1_0000;
 /// Pages of linear memory.
 pub const PAGES: u64 = 3;
 /// The table slot of the miss entry.
@@ -366,14 +277,6 @@ fn div128(alo: i64, ahi: i64, blo: i64, bhi: i64, op: i32, bits: i32) -> (i64, i
     };
     let r = relift_ir::interp::eval_bin(o, a, b, w);
     (r as u64 as i64, (r >> 64) as u64 as i64)
-}
-
-/// The result of the test intrinsic `t.hash` on `args`.
-pub fn hash_intrinsic(args: &[u128]) -> u128 {
-    args.iter()
-        .fold(0x1234_5678_9abc_def0_1122_3344_5566_7788u128, |h, a| {
-            (h ^ a).wrapping_mul(0x0000_0100_0000_0000_0000_0000_0000_013b)
-        })
 }
 
 /// `rt.sync`: runs the device model's sync, then either enters a taken

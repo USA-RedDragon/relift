@@ -16,7 +16,7 @@ std = ["dep:serde_json", "dep:zstd"]
 
 [dependencies]
 serde_json = { workspace = true, optional = true }
-zstd = { workspace = true, optional = true }
+zstd = { workspace = true, optional = true, features = ["zdict_builder"] }
 
 [lints]
 workspace = true

@@ -11,6 +11,8 @@
 #include "cards.h"
 #include "ps1.h"
 
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -71,6 +73,24 @@ static uint8_t xfer(rl_ps1 *m, uint8_t b, bool *acked)
     if (acked)
         *acked = a;
     return in;
+}
+
+TEST(card_format_inserted_preserves_frames_36_through_1023)
+{
+    rl_ps1 *m = machine();
+    CHECK(m);
+    uint8_t data[RL_PS1_CARD_SIZE];
+    memset(data, 0x55, sizeof data);
+    rl_ps1_set_card(m, 0, data);
+    CHECK(rl_ps1_card_format_inserted(m, 0));
+    CHECK_EQ(data[0], 'M');
+    CHECK_EQ(data[1], 'C');
+    CHECK_EQ(data[128], 0xA0u);
+    CHECK_EQ(data[35u * 128], 0xFFu);
+    for (size_t i = 36u * 128; i < sizeof data; i++)
+        CHECK_EQ(data[i], 0x55u);
+    CHECK_EQ(rl_ps1_card_writes(m, 0), 1u);
+    rl_ps1_destroy(m);
 }
 
 static void select_port(rl_ps1 *m, uint32_t port) { rl_ps1_write(m, CTRL, 2, 0x1003u | (port ? 0x2000u : 0u)); }
@@ -265,7 +285,7 @@ TEST(sio_card_format)
     free(card);
 }
 
-static void write_sector(rl_ps1 *m, unsigned port, uint8_t value)
+static uint8_t write_sector_status(rl_ps1 *m, unsigned port, uint8_t value)
 {
     uint8_t send[138] = {0x81, 'W', 0, 0, 0, 0x3F};
     memset(send + 6, value, 128);
@@ -274,8 +294,13 @@ static void write_sector(rl_ps1 *m, unsigned port, uint8_t value)
     bool acks[138];
     select_port(m, port);
     card_cmd(m, send, got, acks, 138);
-    CHECK_EQ(got[137], 0x47u);
     rl_ps1_write(m, CTRL, 2, 0);
+    return got[137];
+}
+
+static void write_sector(rl_ps1 *m, unsigned port, uint8_t value)
+{
+    CHECK_EQ(write_sector_status(m, port, value), 0x47u);
 }
 
 static void read_sector(rl_ps1 *m, unsigned port, uint8_t value)
@@ -288,6 +313,281 @@ static void read_sector(rl_ps1 *m, unsigned port, uint8_t value)
     for (size_t i = 10; i < 138; i++)
         CHECK_EQ(got[i], value);
     rl_ps1_write(m, CTRL, 2, 0);
+}
+
+enum card_alias { SAME_TEXT, DOT_PREFIX, SYMLINK, HARD_LINK, MISSING };
+
+static void check_card_alias(enum card_alias alias)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "ps1-cards.XXXXXX"));
+    const char *slot1 = "card.mcd";
+    const char *slot2 = slot1;
+    uint8_t *image = calloc(1, RL_PS1_CARD_SIZE);
+    CHECK(image != NULL);
+    rl_ps1_card_format(image);
+    if (alias != MISSING) {
+        int fd = openat(dir.fd, slot1, O_WRONLY | O_CREAT | O_EXCL, 0600);
+        CHECK(fd >= 0);
+        CHECK_EQ(write(fd, image, RL_PS1_CARD_SIZE), RL_PS1_CARD_SIZE);
+        CHECK_EQ(close(fd), 0);
+    }
+    free(image);
+    switch (alias) {
+    case SAME_TEXT: break;
+    case DOT_PREFIX: slot2 = "./card.mcd"; break;
+    case SYMLINK:
+        slot2 = "symlink.mcd";
+        CHECK_EQ(symlinkat(slot1, dir.fd, slot2), 0);
+        break;
+    case HARD_LINK:
+        slot2 = "hardlink.mcd";
+        CHECK_EQ(linkat(dir.fd, slot1, dir.fd, slot2, 0), 0);
+        break;
+    case MISSING:
+        CHECK_EQ(mkdirat(dir.fd, "sub", 0700), 0);
+        CHECK_EQ(symlinkat("sub", dir.fd, "linked-dir"), 0);
+        slot1 = "sub/new.mcd";
+        slot2 = "./linked-dir/new.mcd";
+        break;
+    }
+    rl_ps1 *m = machine();
+    CHECK(m != NULL);
+    int cwd = open(".", O_RDONLY | O_DIRECTORY);
+    CHECK(cwd >= 0);
+    CHECK_EQ(fchdir(dir.fd), 0);
+    rl_ps1_cards *cards = rl_ps1_cards_open(m, slot1, slot2);
+    int restored = fchdir(cwd);
+    close(cwd);
+    bool rejected = cards == NULL;
+    rl_ps1_cards_close(cards);
+    rl_ps1_destroy(m);
+    CHECK_EQ(restored, 0);
+    CHECK(rejected);
+}
+
+TEST(sio_persistent_card_rejects_identical_paths) { check_card_alias(SAME_TEXT); }
+TEST(sio_persistent_card_rejects_dot_prefix) { check_card_alias(DOT_PREFIX); }
+TEST(sio_persistent_card_rejects_symlink) { check_card_alias(SYMLINK); }
+TEST(sio_persistent_card_rejects_hard_link) { check_card_alias(HARD_LINK); }
+TEST(sio_persistent_card_rejects_missing_file_alias) { check_card_alias(MISSING); }
+
+TEST(sio_first_card_save_preserves_a_file_created_after_mount)
+{
+    T_SCOPED_DIR(dir);
+    char path[4096];
+    CHECK(t_scoped_dir_make(&dir, "ps1-card-race-XXXXXX"));
+    int len = snprintf(path, sizeof path, "%s/card.mcr", dir.path);
+    CHECK(len > 0 && (size_t)len < sizeof path);
+    rl_ps1 *m = machine();
+    CHECK(m != NULL);
+    rl_ps1_cards *cards = rl_ps1_cards_open(m, path, NULL);
+    CHECK(cards != NULL);
+    write_sector(m, 0, 0x17);
+    const char sentinel[] = "another process created this";
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fwrite(sentinel, 1, sizeof sentinel, f), sizeof sentinel);
+    CHECK_EQ(fclose(f), 0);
+    bool saved = rl_ps1_cards_flush(cards);
+    rl_ps1_cards_close(cards);
+    rl_ps1_destroy(m);
+    CHECK(!saved);
+    f = fopen(path, "rb");
+    CHECK(f != NULL);
+    char seen[sizeof sentinel];
+    CHECK_EQ(fread(seen, 1, sizeof seen, f), sizeof seen);
+    CHECK_EQ(fgetc(f), EOF);
+    CHECK_EQ(fclose(f), 0);
+    CHECK(!memcmp(seen, sentinel, sizeof seen));
+}
+
+TEST(sio_persistent_cards_refuse_a_late_directory_alias)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "ps1-cards.XXXXXX"));
+    CHECK_EQ(mkdirat(dir.fd, "live", 0700), 0);
+    CHECK_EQ(mkdirat(dir.fd, "later", 0700), 0);
+    char live[PATH_MAX], later[PATH_MAX];
+    int n = snprintf(live, sizeof live, "%s/live/card.mcd", dir.path);
+    CHECK(n > 0 && (size_t)n < sizeof live);
+    n = snprintf(later, sizeof later, "%s/later/card.mcd", dir.path);
+    CHECK(n > 0 && (size_t)n < sizeof later);
+    rl_ps1 *m = machine();
+    CHECK(m != NULL);
+    rl_ps1_cards *cards = rl_ps1_cards_open(m, live, later);
+    CHECK(cards != NULL);
+    write_sector(m, 0, 0x17);
+    write_sector(m, 1, 0x6C);
+    CHECK(rl_ps1_cards_flush(cards));
+
+    write_sector(m, 1, 0xD4);
+    CHECK_EQ(renameat(dir.fd, "later", dir.fd, "held"), 0);
+    CHECK_EQ(symlinkat("live", dir.fd, "later"), 0);
+    CHECK(!rl_ps1_cards_flush(cards));
+    FILE *saved = fopen(live, "rb");
+    CHECK(saved != NULL);
+    CHECK_EQ(fseek(saved, 0x3F * 128, SEEK_SET), 0);
+    int on_disk = fgetc(saved);
+    CHECK_EQ(fclose(saved), 0);
+    CHECK_EQ(on_disk, 0x17);
+
+    CHECK_EQ(unlinkat(dir.fd, "later", 0), 0);
+    CHECK_EQ(renameat(dir.fd, "held", dir.fd, "later"), 0);
+    CHECK(rl_ps1_cards_flush(cards));
+    rl_ps1_cards_close(cards);
+    cards = rl_ps1_cards_open(m, live, later);
+    CHECK(cards != NULL);
+    read_sector(m, 0, 0x17);
+    read_sector(m, 1, 0xD4);
+    rl_ps1_cards_close(cards);
+    rl_ps1_destroy(m);
+}
+
+TEST(sio_persistent_cards_save_under_separate_missing_parents)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "ps1-cards.XXXXXX"));
+    char paths[2][PATH_MAX];
+    for (unsigned i = 0; i < 2; i++) {
+        int n = snprintf(paths[i], sizeof paths[i], "%s/new%u/nested/card.mcd", dir.path, i);
+        CHECK(n > 0 && (size_t)n < sizeof paths[i]);
+    }
+    rl_ps1 *m = machine();
+    CHECK(m != NULL);
+    rl_ps1_cards *cards = rl_ps1_cards_open(m, paths[0], paths[1]);
+    CHECK(cards != NULL);
+    CHECK(rl_ps1_cards_flush(cards));
+    CHECK(faccessat(dir.fd, "new0", F_OK, 0) < 0);
+    CHECK(faccessat(dir.fd, "new1", F_OK, 0) < 0);
+    write_sector(m, 0, 0x17);
+    write_sector(m, 1, 0xD4);
+    CHECK(rl_ps1_cards_flush(cards));
+    rl_ps1_cards_close(cards);
+    cards = rl_ps1_cards_open(m, paths[0], paths[1]);
+    CHECK(cards != NULL);
+    read_sector(m, 0, 0x17);
+    read_sector(m, 1, 0xD4);
+    rl_ps1_cards_close(cards);
+    rl_ps1_destroy(m);
+}
+
+static void check_stale_card_write(bool replace)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "ps1-cards.XXXXXX"));
+    char path[PATH_MAX];
+    int n = snprintf(path, sizeof path, "%s/card.mcd", dir.path);
+    CHECK(n > 0 && (size_t)n < sizeof path);
+    rl_ps1 *m = machine();
+    CHECK(m != NULL);
+    rl_ps1_cards *cards = rl_ps1_cards_open(m, path, NULL);
+    CHECK(cards != NULL);
+    write_sector(m, 0, 0x17);
+    CHECK(rl_ps1_cards_flush(cards));
+    if (replace) {
+        int fd = openat(dir.fd, "replacement", O_WRONLY | O_CREAT | O_EXCL, 0600);
+        CHECK(fd >= 0);
+        CHECK_EQ(write(fd, "new", 3), 3);
+        CHECK_EQ(close(fd), 0);
+        CHECK_EQ(renameat(dir.fd, "replacement", dir.fd, "card.mcd"), 0);
+    } else {
+        CHECK_EQ(unlinkat(dir.fd, "card.mcd", 0), 0);
+    }
+    uint8_t status = write_sector_status(m, 0, 0xD4);
+    uint8_t sector[128] = {0};
+    bool raw = rl_ps1_card_write_sector(m, 0, 0x3F, sector);
+    bool bytes = rl_ps1_card_write_bytes(m, 0, 0x3F * 128, sector, sizeof sector);
+    bool formatted = rl_ps1_card_format_inserted(m, 0);
+    read_sector(m, 0, 0x17);
+    rl_ps1_cards_close(cards);
+    rl_ps1_destroy(m);
+    CHECK_EQ(status, 0xFFu);
+    CHECK(!raw && !bytes && !formatted);
+    if (replace) {
+        FILE *f = fopen(path, "rb");
+        CHECK(f != NULL);
+        char content[4] = {0};
+        CHECK_EQ(fread(content, 1, sizeof content, f), 3u);
+        CHECK_EQ(fclose(f), 0);
+        CHECK(!strcmp(content, "new"));
+    } else {
+        CHECK(faccessat(dir.fd, "card.mcd", F_OK, 0) < 0);
+    }
+}
+
+TEST(sio_persistent_cards_reject_writes_after_replacement) { check_stale_card_write(true); }
+TEST(sio_persistent_cards_reject_writes_after_deletion) { check_stale_card_write(false); }
+
+TEST(sio_persistent_cards_save_the_unaffected_slot_when_another_image_appears)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "ps1-slots-XXXXXX"));
+    char a[PATH_MAX], b[PATH_MAX];
+    int n = snprintf(a, sizeof a, "%s/first.mcr", dir.path);
+    CHECK(n > 0 && (size_t)n < sizeof a);
+    n = snprintf(b, sizeof b, "%s/second.mcr", dir.path);
+    CHECK(n > 0 && (size_t)n < sizeof b);
+    rl_ps1 *m = machine();
+    CHECK(m);
+    rl_ps1_cards *cards = rl_ps1_cards_open(m, a, b);
+    CHECK(cards);
+    write_sector(m, 0, 0x17);
+    write_sector(m, 1, 0x33);
+    FILE *other = fopen(b, "wbx");
+    CHECK(other);
+    CHECK_EQ(fputc(0x55, other), 0x55);
+    CHECK_EQ(fclose(other), 0);
+    CHECK(!rl_ps1_cards_flush(cards));
+    CHECK_EQ(access(a, F_OK), 0);
+    CHECK_EQ(unlink(b), 0);
+    CHECK(rl_ps1_cards_flush(cards));
+    rl_ps1_cards_close(cards);
+    cards = rl_ps1_cards_open(m, a, b);
+    CHECK(cards);
+    read_sector(m, 0, 0x17);
+    read_sector(m, 1, 0x33);
+    rl_ps1_cards_close(cards);
+    rl_ps1_destroy(m);
+}
+
+TEST(sio_persistent_cards_keep_permissions_and_refuse_a_stale_second_writer)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "ps1-writers-XXXXXX"));
+    char path[PATH_MAX];
+    int n = snprintf(path, sizeof path, "%s/card.mcr", dir.path);
+    CHECK(n > 0 && (size_t)n < sizeof path);
+    rl_ps1 *m = machine();
+    CHECK(m);
+    rl_ps1_cards *cards = rl_ps1_cards_open(m, path, NULL);
+    CHECK(cards);
+    write_sector(m, 0, 0x17);
+    CHECK(rl_ps1_cards_flush(cards));
+    CHECK_EQ(chmod(path, 0600), 0);
+    rl_ps1 *second = rl_ps1_create();
+    CHECK(second);
+    rl_ps1_cards *stale = rl_ps1_cards_open(second, path, NULL);
+    CHECK(stale);
+    uint8_t data[128] = {0xFF};
+    CHECK(rl_ps1_card_write_sector(second, 0, 0x3F, data));
+    write_sector(m, 0, 0x33);
+    mode_t previous = umask(0022);
+    bool saved = rl_ps1_cards_flush(cards);
+    umask(previous);
+    CHECK(saved);
+    CHECK(!rl_ps1_cards_flush(stale));
+    rl_ps1_cards_close(stale);
+    rl_ps1_destroy(second);
+    rl_ps1_cards_close(cards);
+    cards = rl_ps1_cards_open(m, path, NULL);
+    CHECK(cards);
+    read_sector(m, 0, 0x33);
+    rl_ps1_cards_close(cards);
+    rl_ps1_destroy(m);
+    struct stat info;
+    CHECK_EQ(stat(path, &info), 0);
+    CHECK_EQ(info.st_mode & 0777, 0600);
 }
 
 TEST(sio_persistent_cards_keep_both_slots_separate_and_do_not_write_clean_images)

@@ -1,4 +1,4 @@
-use relift_gpu_nv::translate::{HostProfile, Options, translate_with};
+use relift_gpu_nv::translate::{HostProfile, Options, WarpPath, translate_with};
 
 fn main() {
     let mut o = Options::default();
@@ -59,6 +59,8 @@ fn main() {
                     ncomp: vec![1; n],
                 }],
             ));
+        } else if a == "--uniform-texel-buffers" {
+            o.uniform_texel_buffers = true;
         } else if a == "--no-bit-reverse-idiom" {
             o.no_bit_reverse_idiom = true;
         } else if a == "--no-coop-hmma" {
@@ -133,7 +135,20 @@ fn main() {
                 relift_cache::write_if_changed(std::path::Path::new(out), &bytes)
                     .unwrap_or_else(|e| panic!("{out}: {e}"));
             }
-            println!("ok {:?} {:?}", s.stage, s.interface);
+            let report = &s.interface.host;
+            let subgroup = if report.warp_ops == 0 {
+                0
+            } else if report.check_warp32 || report.warp == WarpPath::Subgroup {
+                32
+            } else if report.warp == WarpPath::Cluster {
+                o.host.compute_subgroup.unwrap_or(o.host.subgroup_sizes.0)
+            } else {
+                0
+            };
+            println!(
+                "ok {:?} {:?} subgroup_width={subgroup}",
+                s.stage, s.interface
+            );
         }
         Err(e) => println!("unsupported {e}"),
     }

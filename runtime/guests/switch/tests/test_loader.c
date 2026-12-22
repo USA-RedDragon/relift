@@ -4,10 +4,13 @@
  * guest debug strings, exit codes and load errors. Each run happens in a
  * forked child that ends the way a shipped title does.
  */
+#include "crash.h"
 #include "loader.h"
 #include "t.h"
 #include <relift/settings.h>
 
+#include <dirent.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <ftw.h>
 #include <stdlib.h>
@@ -340,6 +343,8 @@ static void run_program(const rl_switch_program *p, char *out, size_t n, int *st
         dup2(fds[1], 1);
         dup2(fds[1], 2);
         close(fds[1]);
+        if (g_mode == 1 && setenv("RELIFT_REPORT_DIR", g_base, 1) != 0)
+            _exit(2);
         _exit(rl_switch_main(p, 0, NULL));
     }
     close(fds[1]);
@@ -362,6 +367,52 @@ static int count_lines(const char *out, const char *text)
         if (p[len] == '\n' && (p == out || p[-1] == '\n' || p[-1] == ' '))
             n++;
     return n;
+}
+
+TEST(switch_loader_rejects_a_later_bad_map_without_publishing)
+{
+    fill_image();
+    g_mode = 0;
+    CHECK(t_mkdtemp(g_base, sizeof g_base, "relift-loader-XXXXXX"));
+    CHECK(snprintf(g_sdmc, sizeof g_sdmc, "%s/sdmc/inner", g_base) < (int)sizeof g_sdmc);
+    CHECK_EQ(setenv("RELIFT_SDMC", g_sdmc, 1), 0);
+    const rl_fn_info info = {BASE, BASE, 4, 0, g_fns[0].fn, "entry", "entry"};
+    const rl_fn_map first_map = {RL_FN_MAP_VERSION, 1, &info, "main", "main", BASE, NULL, NULL};
+    rl_fn_map later_map = {0, 0, NULL, "later", "later", BASE, NULL, NULL};
+    const rl_fn_map *first_maps[] = {&first_map}, *later_maps[] = {&later_map};
+    rl_unit first = g_unit, later = g_unit;
+    first.map_count = later.map_count = 1;
+    first.maps = first_maps;
+    later.maps = later_maps;
+    later.fn_count = 0;
+    const rl_unit *units[] = {&first, &later};
+    const uint8_t id[RL_IMAGE_ID_BYTES] = {7};
+    rl_switch_program p = g_program;
+    p.units = units;
+    p.unit_count = 2;
+    p.image_id = id;
+    CHECK_EQ(rl_switch_main(&p, 0, NULL), 1);
+    CHECK(rl_dispatch_image() == NULL);
+    CHECK_EQ(rl_dispatch_set(BASE + 0x3000, g_fns[0].fn), -1);
+    CHECK(rl_dispatch_find(BASE) == NULL);
+    rl_fn_hit hit;
+    CHECK(!rl_fn_find_guest(BASE, &hit));
+    CHECK(!rl_mem_base());
+    later_map.version = RL_FN_MAP_VERSION;
+    p.main_stack_size = UINT32_MAX;
+    CHECK_EQ(rl_switch_main(&p, 0, NULL), 1);
+    CHECK(!rl_dispatch_image() && !rl_dispatch_find(BASE));
+    CHECK_EQ(rl_dispatch_set(BASE + 0x3000, g_fns[0].fn), -1);
+    CHECK(!rl_fn_find_guest(BASE, &hit));
+    CHECK(!rl_thread_current());
+    CHECK(!rl_mem_base());
+    p.main_stack_size = g_program.main_stack_size;
+    CHECK_EQ(rl_switch_main(&p, 0, NULL), 0);
+    CHECK(rl_dispatch_image() != NULL && rl_dispatch_image()[0] == id[0]);
+    CHECK(rl_dispatch_find(BASE) == g_fns[0].fn);
+    CHECK_EQ(rl_dispatch_set(BASE + 0x3000, g_fns[0].fn), 0);
+    CHECK(rl_fn_find_guest(BASE, &hit) && hit.map == &first_map);
+    remove_base();
 }
 
 TEST(loader_runs_a_module_and_prints_guest_strings)
@@ -388,10 +439,12 @@ TEST(loader_adds_only_enabled_mod_memory_to_the_project_pool)
         {.key = "mod.one", .type = RL_SETTING_BOOL, .def_int = 1},
         {.key = "mod.two", .type = RL_SETTING_BOOL},
         {.key = "mod.three", .type = RL_SETTING_BOOL, .def_int = 1},
+        {.key = "distance", .type = RL_SETTING_FLOAT, .def_float = 2.25, .min_float = 1, .max_float = 8},
     };
     static const rl_mod list[] = {{.key = "mod.one"}, {.key = "mod.two"}, {.key = "mod.three"}};
-    static const rl_mods mods = {.abi = RL_MODS_ABI_V1, .mod_size = sizeof(rl_mod), .count = 3, .mods = list};
-    static const uint32_t extra[] = {64, 512, 32};
+    static const rl_mods mods = {.abi = RL_MODS_ABI_V2, .mod_size = sizeof(rl_mod), .count = 3, .mods = list};
+    static const rl_memory_step steps[] = {{1, 0}, {4, 32}, {8, 512}};
+    static const rl_switch_mod_budget extra[] = {{.mib = 64}, {.mib = 512}, {.key = "distance", .steps = steps, .count = 3}};
     char out[8192];
     int status = 0;
     rl_switch_program p = g_program;
@@ -400,7 +453,7 @@ TEST(loader_adds_only_enabled_mod_memory_to_the_project_pool)
     p.mod_memory_mib = extra;
     fill_image();
     g_mode = 6;
-    CHECK_EQ(rl_settings_declare(defs, 3), 3);
+    CHECK_EQ(rl_settings_declare(defs, 4), 4);
     run_program(&p, out, sizeof out, &status);
     CHECK(WIFEXITED(status));
     CHECK_EQ(WEXITSTATUS(status), 0);
@@ -412,7 +465,7 @@ TEST(loader_checks_the_mod_table_abi_before_budgeting_memory)
 {
     static const rl_mod list[] = {{.key = "mod.one"}};
     static const rl_mods stale = {.count = 1, .mods = list};
-    static const uint32_t extra[] = {64};
+    static const rl_switch_mod_budget extra[] = {{.mib = 64}};
     rl_switch_program p = g_program;
     p.mods = &stale;
     p.mod_memory_mib = extra;
@@ -437,7 +490,25 @@ TEST(loader_returns_the_guest_fatal_status)
     run_program(&g_program, out, sizeof out, &status);
     CHECK(WIFEXITED(status));
     CHECK_EQ(WEXITSTATUS(status), RL_EXIT_SOFTWARE);
+    DIR *dir = opendir(g_base);
+    CHECK(dir != NULL);
+    unsigned reports = 0;
+    struct dirent *entry;
+    while ((entry = readdir(dir))) {
+        if (strncmp(entry->d_name, "relift-stop-", 12) != 0)
+            continue;
+        int fd = openat(dirfd(dir), entry->d_name, O_RDONLY);
+        CHECK(fd >= 0);
+        ssize_t len = read(fd, out, sizeof out - 1);
+        close(fd);
+        CHECK(len > 0);
+        out[len] = 0;
+        CHECK(strstr(out, "\nkind: guest\nsummary: svcBreak reason 0x0 (0x0, 0x0), lr 0x") != NULL);
+        reports++;
+    }
+    closedir(dir);
     remove_base();
+    CHECK_EQ(reports, 1);
 }
 
 TEST(loader_refuses_bad_programs)

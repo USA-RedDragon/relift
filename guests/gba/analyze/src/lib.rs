@@ -163,6 +163,34 @@ impl Platform for Gba<'_> {
         }
     }
 
+    fn bios_copy(
+        &self,
+        call: BiosCall,
+        src: u32,
+        dst: u32,
+        control: u32,
+    ) -> Option<(u32, u32, u32)> {
+        if control & (1 << 24) != 0 {
+            return None;
+        }
+        let count = control & 0x1f_ffff;
+        let unit = if call == BiosCall::CpuSet && control & (1 << 26) == 0 {
+            2
+        } else {
+            4
+        };
+        let bytes = match call {
+            BiosCall::CpuSet => count * unit,
+            BiosCall::CpuFastSet => count.div_ceil(8) * 32,
+            _ => return None,
+        };
+        let end = src.wrapping_add(count * 4);
+        if src & 0x0e00_0000 == 0 || end & 0x0e00_0000 == 0 {
+            return None;
+        }
+        Some((src & !(unit - 1), dst & !(unit - 1), bytes))
+    }
+
     fn dma(&self, d: &Dma) -> Option<(u32, u32, u32)> {
         let c = u32::from(d.control);
         let timing = (c >> 12) & 3;

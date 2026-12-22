@@ -414,6 +414,9 @@ typedef struct vi_clock {
     bool lock;
     /** @brief Time between two vsyncs of the grid (ns): VI_VSYNC_NS unless the frame cap asks for another rate. */
     int64_t period;
+
+    int64_t last_flip, candidate;
+    uint32_t consistent;
 } vi_clock;
 
 /** @brief A grid through epoch at the console's 60 Hz, steered when lock is set. */
@@ -435,13 +438,21 @@ int64_t vi_clock_index(const vi_clock *c, int64_t t);
  * before the previous frame's, so one frame shows per vsync whatever the grid's steering did in between.
  */
 int64_t vi_clock_turn(const vi_clock *c, int64_t now, int64_t *last);
+
+int64_t vi_clock_interval(const vi_clock *c, int64_t prev, uint32_t interval);
+
+int64_t vi_vsync_interval(int64_t prev, uint32_t interval);
 /** @brief The time of vsync number k on the grid as it is now. */
 int64_t vi_clock_at(const vi_clock *c, int64_t k);
+
+void vi_clock_panel_flip(vi_clock *c, int64_t shown, int64_t tick);
 /** @brief Takes a time the host showed a present; returns how far the grid moved (ns). */
 int64_t vi_clock_flip(vi_clock *c, int64_t t);
 /** @brief Whether the grid follows the host now. */
 bool vi_clock_locked(const vi_clock *c);
 /** @brief A time the host display showed a present of the guest (CLOCK_MONOTONIC ns): steers the vi vsync grid. */
 void vi_host_flip(int64_t t);
+
+void vi_host_panel(int64_t t, int64_t tick);
 
 #endif

@@ -9,7 +9,8 @@
 #include <relift/settings.h>
 
 #include "core.h"
-#include "vkdev.h"
+#include "gpucaps.h"
+#include "pipeline_list.h"
 #include "zip.h"
 
 #include <stdio.h>
@@ -20,6 +21,31 @@
 
 /** @brief The action's key. */
 #define SAVE_KEY "video.save_pipeline_list"
+
+char *rl_pipeline_report(const char *program, const char *relift, const char *gpu, const char *stamp, size_t size)
+{
+    static const char format[] =
+        "Pipeline list\n"
+        "Program: %s\nrelift: %s\nGPU: %s\nSaved: %s\nFile: pipeline-keys.bin, %zu bytes\n\n"
+        "The pipelines this play built: their keys (shader hashes and draw state), no game data. Send "
+        "the zip to the game's maintainers so its next build can make them before play. Nothing was "
+        "uploaded.\n";
+    if (!program)
+        program = "(unknown)";
+    if (!relift)
+        relift = "(unknown)";
+    if (!gpu)
+        gpu = "(not known)";
+    int n = snprintf(NULL, 0, format, program, relift, gpu, stamp, size);
+    if (n < 0)
+        return NULL;
+    char *report = malloc((size_t)n + 1);
+    if (report && snprintf(report, (size_t)n + 1, format, program, relift, gpu, stamp, size) != n) {
+        free(report);
+        return NULL;
+    }
+    return report;
+}
 
 static rl_pipeline_list_fn g_fn;
 
@@ -94,7 +120,8 @@ bool rl_pipeline_list_save(char *out, size_t n)
         return false;
     }
     const char *program = rl_report_info_value("program"), *relift = rl_report_info_value("relift");
-    const rlvk_dev *d = rl_vkdev_made() ? rl_vkdev() : NULL;
+    char gpu[1][128] = { "" };
+    bool known = rl_gpu_names(gpu, 1) > 0;
     time_t now = time(NULL);
     struct tm tm;
 #if defined(_WIN32)
@@ -104,23 +131,20 @@ bool rl_pipeline_list_save(char *out, size_t n)
 #endif
     char stamp[32];
     strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &tm);
-    char report[1024];
-    int rn = snprintf(report, sizeof report,
-                      "Pipeline list\n"
-                      "Program: %s\nrelift: %s\nGPU: %s\nSaved: %s\nFile: pipeline-keys.bin, %zu bytes\n\n"
-                      "The pipelines this play built: their keys (shader hashes and draw state), no game data. Send "
-                      "the zip to the game's maintainers so its next build can make them before play. Nothing was "
-                      "uploaded.\n",
-                      program ? program : "(unknown)", relift ? relift : "(unknown)", d ? d->name : "(not known)",
-                      stamp, size);
+    char *report = rl_pipeline_report(program, relift, known ? gpu[0] : NULL, stamp, size);
+    if (!report) {
+        free(data);
+        return false;
+    }
     const rl_zip_entry e[] = { { "pipeline-keys.bin", data, size },
-                               { "report.txt", (const uint8_t *)report, rn > 0 ? (size_t)rn : 0 } };
+                               { "report.txt", (const uint8_t *)report, strlen(report) } };
     char path[1200];
     snprintf(path, sizeof path, "%s/%s-pipelines-%s.zip", dir, program && *program ? program : "game", stamp);
     for (char *c = strrchr(path, '/') + 1; *c; c++)
         if (*c == ' ' || *c == ':' || *c == '\\')
             *c = '_';
     bool ok = rl_zip_write(path, e, 2);
+    free(report);
     free(data);
     rl_log(ok ? RL_LOG_INFO : RL_LOG_WARN, "settings", "save my pipeline list: %s %s", path,
            ok ? "saved (nothing uploaded)" : "could not be written");
@@ -136,9 +160,4 @@ static void watched(void *user, const char *key)
         rl_pipeline_list_save(NULL, 0);
 }
 
-void rl_pipeline_list_start(void)
-{
-    static bool started;
-    if (!__atomic_exchange_n(&started, true, __ATOMIC_ACQ_REL))
-        rl_settings_watch(watched, NULL);
-}
+void rl_pipeline_list_start(void) { rl_settings_watch(watched, NULL); }

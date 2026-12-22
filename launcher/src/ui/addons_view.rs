@@ -16,8 +16,8 @@ pub(super) struct Addons {
     details: Option<usize>,
     remove: Option<usize>,
     moved: Option<PathBuf>,
-    checking: Option<std::thread::JoinHandle<Vec<(usize, String)>>>,
-    checked: Option<std::time::Instant>,
+    checking: Option<crate::platform::tasks::Task<Vec<(usize, String)>>>,
+    checked: Option<web_time::Instant>,
 }
 #[test]
 fn saved_folder_keeps_the_actions_and_describes_its_library() {
@@ -114,7 +114,7 @@ impl Addons {
             .as_ref()
             .is_some_and(|task| task.is_finished())
         {
-            if let Ok(results) = self.checking.take().unwrap().join() {
+            if let Some(results) = self.checking.take().unwrap().join() {
                 for (i, reason) in results {
                     self.rows[i].status = reason;
                 }
@@ -124,7 +124,7 @@ impl Addons {
         if self.checking.is_some() || self.checked.is_some_and(|t| t.elapsed().as_secs() < 10) {
             return;
         }
-        self.checked = Some(std::time::Instant::now());
+        self.checked = Some(web_time::Instant::now());
         let paths: Vec<_> = self
             .rows
             .iter()
@@ -135,7 +135,7 @@ impl Addons {
             return;
         }
         let cli = cli.to_owned();
-        self.checking = Some(std::thread::spawn(move || {
+        self.checking = Some(crate::platform::tasks::spawn(move || {
             paths
                 .into_iter()
                 .filter_map(|(i, project)| {

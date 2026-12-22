@@ -45,17 +45,15 @@ typedef struct vkf_cb {
 static vkf_cb *g_cbs;
 static pthread_mutex_t g_cb_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static vkf_cb *cb_new(uint64_t fn, uint64_t user)
+static vkf_cb *cb_new(vkf_call *k, uint64_t fn, uint64_t user)
 {
     vkf_cb *cb = calloc(1, sizeof *cb);
     if (!cb)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("vk", "cannot allocate callback record");
     cb->fn = fn;
     cb->user = user;
-    pthread_mutex_lock(&g_cb_lock);
-    cb->next = g_cbs;
-    g_cbs = cb;
-    pthread_mutex_unlock(&g_cb_lock);
+    cb->next = k->pending_callbacks;
+    k->pending_callbacks = cb;
     return cb;
 }
 
@@ -73,12 +71,28 @@ void vkf_cb_release(uint64_t owner)
     pthread_mutex_unlock(&g_cb_lock);
 }
 
-void vkf_cb_adopt(uint64_t owner)
+void vkf_cb_finish(vkf_call *k, uint64_t owner)
 {
+    vkf_cb *pending = k->pending_callbacks;
+    k->pending_callbacks = NULL;
+    if (!pending)
+        return;
+    if (!owner) {
+        while (pending) {
+            vkf_cb *next = pending->next;
+            free(pending);
+            pending = next;
+        }
+        return;
+    }
     pthread_mutex_lock(&g_cb_lock);
-    for (vkf_cb *cb = g_cbs; cb; cb = cb->next)
-        if (!cb->owner)
-            cb->owner = owner;
+    while (pending) {
+        vkf_cb *next = pending->next;
+        pending->owner = owner;
+        pending->next = g_cbs;
+        g_cbs = pending;
+        pending = next;
+    }
     pthread_mutex_unlock(&g_cb_lock);
 }
 
@@ -231,7 +245,7 @@ void vkh_in_VkDebugUtilsMessengerCreateInfoEXT(vkf_call *k, VkDebugUtilsMessenge
     uint64_t fn = vkf_g64(k, g + offsetof(VkDebugUtilsMessengerCreateInfoEXT, pfnUserCallback));
     uint64_t user = vkf_g64(k, g + offsetof(VkDebugUtilsMessengerCreateInfoEXT, pUserData));
     h->pfnUserCallback = utils_tramp;
-    h->pUserData = cb_new(fn, user);
+    h->pUserData = cb_new(k, fn, user);
 }
 
 void vkh_out_VkDebugUtilsMessengerCreateInfoEXT(vkf_call *k, uint64_t g, const VkDebugUtilsMessengerCreateInfoEXT *h)
@@ -248,7 +262,7 @@ void vkh_in_VkDebugReportCallbackCreateInfoEXT(vkf_call *k, VkDebugReportCallbac
     uint64_t fn = vkf_g64(k, g + offsetof(VkDebugReportCallbackCreateInfoEXT, pfnCallback));
     uint64_t user = vkf_g64(k, g + offsetof(VkDebugReportCallbackCreateInfoEXT, pUserData));
     h->pfnCallback = report_tramp;
-    h->pUserData = cb_new(fn, user);
+    h->pUserData = cb_new(k, fn, user);
 }
 
 void vkh_out_VkDebugReportCallbackCreateInfoEXT(vkf_call *k, uint64_t g, const VkDebugReportCallbackCreateInfoEXT *h)
@@ -272,10 +286,9 @@ uint64_t vkh_vkCreateDebugUtilsMessengerEXT(rl_ctx *restrict c, uint8_t *mem)
     VkDebugUtilsMessengerEXT m = NULL;
     VkResult r = f(inst, ci, NULL, &m);
     if (r >= 0) {
-        vkf_cb_adopt((uint64_t)(uintptr_t)m);
+        vkf_cb_finish(&k, (uint64_t)(uintptr_t)m);
         vkf_s64(&k, c->x[3], (uint64_t)(uintptr_t)m);
-    } else
-        vkf_cb_release(0);
+    }
     c->x[0] = (uint32_t)vkf_result(&k, VKG_vkCreateDebugUtilsMessengerEXT, r);
     return vkf_end(&k);
 }
@@ -309,10 +322,9 @@ uint64_t vkh_vkCreateDebugReportCallbackEXT(rl_ctx *restrict c, uint8_t *mem)
     VkDebugReportCallbackEXT cb = NULL;
     VkResult r = f(inst, ci, NULL, &cb);
     if (r >= 0) {
-        vkf_cb_adopt((uint64_t)(uintptr_t)cb);
+        vkf_cb_finish(&k, (uint64_t)(uintptr_t)cb);
         vkf_s64(&k, c->x[3], (uint64_t)(uintptr_t)cb);
-    } else
-        vkf_cb_release(0);
+    }
     c->x[0] = (uint32_t)vkf_result(&k, VKG_vkCreateDebugReportCallbackEXT, r);
     return vkf_end(&k);
 }

@@ -335,6 +335,35 @@ impl Record {
         }
     }
 
+    /// Vulkan standard sample locations, supplied as two packed sets of
+    /// four-bit sixteenths by gxvk. Offset the z plane, not the TEV inputs.
+    fn sample_depth(&self, g: &mut G, p: usize, x: u32, y: u32, sample: u32) -> u32 {
+        let four = g.ci(4);
+        let shift = g.ibin(op::I_MUL, sample, four);
+        let mut offset = |id, centre| {
+            let packed = g.m.spec_u32(0x8888_8888, id);
+            let packed = g.e(op::BITCAST, g.i, &[packed]);
+            let v = g.ibin(op::SHIFT_RIGHT_LOGICAL, packed, shift);
+            let mask = g.ci(15);
+            let v = g.ibin(op::BITWISE_AND, v, mask);
+            let eight = g.ci(8);
+            let v = g.ibin(op::I_SUB, v, eight);
+            let v = g.e(op::CONVERT_S_TO_F, g.f, &[v]);
+            let step = g.cf(1.0 / 16.0);
+            let v = g.fbin(op::F_MUL, v, step);
+            g.fbin(op::F_ADD, centre, v)
+        };
+        let r = Record {
+            x_off: offset(0, self.x_off),
+            y_off: offset(1, self.y_off),
+            ..*self
+        };
+        let v = r.at(g, p, x, y);
+        let (lo, hi) = (g.cf(0.0), g.cf(16_777_215.0));
+        let v = g.ext(g.f, GLSL_FCLAMP, &[v, lo, hi]);
+        g.e(op::CONVERT_F_TO_S, g.i, &[v])
+    }
+
     /// Plane `p` at pixel (x, y): `f0 + dfdx * dx + dfdy * dy` with
     /// `dx = xOff + (x - x0)`, in that order and unfused, as
     /// [`setup::plane_at`].
@@ -432,12 +461,22 @@ pub enum Pe {
     /// Storage images; the host orders draws so that no two primitives
     /// that may share a pixel run without a barrier between them.
     Ordered,
+    /// Like Interlock, but the pixel engine sees each covered sample in its
+    /// own 640-wide colour and depth plane. The TEV still shades once.
+    CoveredInterlock,
+    /// As CoveredInterlock with host ordering instead of a pixel interlock.
+    CoveredOrdered,
 }
 
 /// The fragment program of `c`, reaching the EFB by `pe`.
 pub fn fragment(c: &Config, pe: Pe) -> Result<Vec<u32>, Unsupported> {
     let mut g = G::new();
-    let efb = Efb::declare(&mut g, pe);
+    let access = match pe {
+        Pe::CoveredOrdered => Pe::Ordered,
+        Pe::CoveredInterlock => Pe::Interlock,
+        p => p,
+    };
+    let efb = Efb::declare(&mut g, access);
     // Textures: binding 1 + map, declared before main's body.
     let mut maps = [0u32; 8];
     for m in c.maps() {
@@ -740,14 +779,82 @@ pub fn fragment(c: &Config, pe: Pe) -> Result<Vec<u32>, Unsupported> {
             &mut px,
         );
     }
-    pixel_engine(
-        &mut g,
-        &efb,
-        px,
-        [z24i, late],
-        alpha_ok,
-        [px_x, physical_y, covered],
-    );
+    if access == pe {
+        pixel_engine(
+            &mut g,
+            &efb,
+            px,
+            [z24i, late],
+            alpha_ok,
+            [px_x, physical_y, covered],
+            access == pe,
+        );
+    } else {
+        let samples = g.m.spec_u32(1, 2);
+        let one = g.cu(1);
+        let is_ms = g.e(op::I_NOT_EQUAL, g.b, &[samples, one]);
+        if access == Pe::Interlock {
+            g.m.emit_void(OP_BEGIN_INTERLOCK, &[]);
+        }
+        let [ms, single, end] = core::array::from_fn(|_| g.m.id());
+        g.m.emit_void(op::SELECTION_MERGE, &[end, 0]);
+        g.m.emit_void(op::BRANCH_CONDITIONAL, &[is_ms, ms, single]);
+        g.m.emit_void(op::LABEL, &[single]);
+        pixel_engine(
+            &mut g,
+            &efb,
+            px,
+            [z24i, late],
+            alpha_ok,
+            [px_x, physical_y, covered],
+            access == pe,
+        );
+        g.m.emit_void(op::BRANCH, &[end]);
+        g.m.emit_void(op::LABEL, &[ms]);
+        let ty = g.m.t_array(i, 1);
+        let mask = g.builtin_input(ty, 20);
+        let bits = g.extract(i, mask, 0);
+        let entry = g.m.block();
+        let [head, body, cont, done, next] = core::array::from_fn(|_| g.m.id());
+        g.m.emit_void(op::BRANCH, &[head]);
+        g.m.emit_void(op::LABEL, &[head]);
+        let left = g.e(op::PHI, i, &[bits, entry, next, cont]);
+        let zero = g.ci(0);
+        let more = g.e(op::I_NOT_EQUAL, g.b, &[left, zero]);
+        g.m.emit_void(op::LOOP_MERGE, &[done, cont, 0]);
+        g.m.emit_void(op::BRANCH_CONDITIONAL, &[more, body, done]);
+        g.m.emit_void(op::LABEL, &[body]);
+        let sample = g.ext(i, 73, &[left]);
+        let stride = g.ci(640);
+        let offset = g.ibin(op::I_MUL, sample, stride);
+        let x = g.ibin(op::I_ADD, px_x, offset);
+        let z = r.sample_depth(&mut g, setup::z_plane(c), px_x, py, sample);
+        let zlate = match c.z_texture {
+            Some((fmt, add)) => z_texture(&mut g, raw_tex, fmt, add, z),
+            None => z,
+        };
+        pixel_engine(
+            &mut g,
+            &efb,
+            px,
+            [z, zlate],
+            alpha_ok,
+            [x, py, covered],
+            false,
+        );
+        g.m.emit_void(op::BRANCH, &[cont]);
+        g.m.emit_void(op::LABEL, &[cont]);
+        let one = g.ci(1);
+        let less = g.ibin(op::I_SUB, left, one);
+        inst(&mut g.m.body, op::BITWISE_AND, &[i, next, left, less]);
+        g.m.emit_void(op::BRANCH, &[head]);
+        g.m.emit_void(op::LABEL, &[done]);
+        g.m.emit_void(op::BRANCH, &[end]);
+        g.m.emit_void(op::LABEL, &[end]);
+        if access == Pe::Interlock {
+            g.m.emit_void(OP_END_INTERLOCK, &[]);
+        }
+    }
     Ok(g.finish(main, 4))
 }
 
@@ -858,6 +965,7 @@ impl Efb {
                 inst(&mut g.m.caps, op::CAPABILITY, &[CAP_INPUT_ATTACHMENT]);
                 g.m.t_image([u, DIM_SUBPASS, 0, 0, 0, 2, 0])
             }
+            Pe::CoveredInterlock | Pe::CoveredOrdered => unreachable!(),
             Pe::Interlock | Pe::Ordered => {
                 if pe == Pe::Interlock {
                     inst(&mut g.m.caps, op::CAPABILITY, &[CAP_PIXEL_INTERLOCK]);
@@ -1024,6 +1132,7 @@ fn pixel_engine(
     [plane, late]: [u32; 2],
     alpha_ok: u32,
     [x, y, covered]: [u32; 3],
+    lock: bool,
 ) {
     let (i, b) = (g.i, g.b);
     let c = |g: &mut G, v: i32| g.ci(v);
@@ -1073,7 +1182,7 @@ fn pixel_engine(
     let fmt = and(g, pc, 7);
     let rgba6 = eqk(g, fmt, 1);
     let rgb565 = eqk(g, fmt, 2);
-    if efb.pe == Pe::Interlock {
+    if lock && efb.pe == Pe::Interlock {
         g.m.emit_void(OP_BEGIN_INTERLOCK, &[]);
     }
     let cold = efb.read(g, 0, x, y);
@@ -1357,7 +1466,7 @@ fn pixel_engine(
     let cnew = sel(g, alive, stored, cold);
     efb.write(g, 0, x, y, cnew);
     efb.write(g, 1, x, y, znew);
-    if efb.pe == Pe::Interlock {
+    if lock && efb.pe == Pe::Interlock {
         g.m.emit_void(OP_END_INTERLOCK, &[]);
     }
     let bbox = ri(g, 0x55);

@@ -38,6 +38,10 @@ pub trait Engine {
     /// Runs from `state.pc` until the function returns to `state.stop`,
     /// at most `limit` instructions.
     fn run(&mut self, state: &State, pager: &mut Pager<'_>, limit: u64) -> Outcome;
+
+    fn ignored_registers(&self) -> &[&str] {
+        &[]
+    }
 }
 
 /// The step limit when a state names none.
@@ -78,22 +82,41 @@ fn hex128(v: u128) -> String {
     }
 }
 
-fn compare_regs(engine: &[Reg], lifted: &[Reg], out: &mut String) -> bool {
+fn compare_regs(engine: &[Reg], lifted: &[Reg], ignored: &[&str], out: &mut String) -> bool {
     let mut same = true;
-    for l in lifted {
-        let Some(e) = engine.iter().find(|r| r.name == l.name) else {
-            continue;
-        };
-        if e.value != l.value {
+    let mut given = std::collections::BTreeMap::new();
+    for reg in lifted {
+        let name = reg.name.as_str();
+        if !ignored.contains(&name) && given.insert(name, reg.value).is_some() {
             same = false;
-            let _ = writeln!(
-                out,
-                "register {}: lifted {}, engine {}",
-                l.name,
-                hex128(l.value),
-                hex128(e.value)
-            );
+            let _ = writeln!(out, "register {name}: duplicate in AFTER");
         }
+    }
+    for reg in engine {
+        let name = reg.name.as_str();
+        if ignored.contains(&name) {
+            continue;
+        }
+        match given.remove(name) {
+            None => {
+                same = false;
+                let _ = writeln!(out, "register {name}: missing from AFTER");
+            }
+            Some(value) if value != reg.value => {
+                same = false;
+                let _ = writeln!(
+                    out,
+                    "register {name}: lifted {}, engine {}",
+                    hex128(value),
+                    hex128(reg.value)
+                );
+            }
+            Some(_) => {}
+        }
+    }
+    for name in given.keys() {
+        same = false;
+        let _ = writeln!(out, "register {name}: unexpected in AFTER");
     }
     same
 }
@@ -106,10 +129,14 @@ fn compare_pages(
     let ours: Vec<(u64, Vec<u8>)> = pager.touched().map(|(p, d)| (p, d.to_vec())).collect();
     let mut same = true;
     for (page, want) in ours {
+        let live = |k: usize| scratch.is_none_or(|(lo, hi)| !(lo..hi).contains(&(page + k as u64)));
         let Some(have) = pager.wire().fetch(page)? else {
+            if live(0) || live(want.len() - 1) {
+                same = false;
+                let _ = writeln!(out, "page {page:#x}: unmapped in the lifted run");
+            }
             continue;
         };
-        let live = |k: usize| scratch.is_none_or(|(lo, hi)| !(lo..hi).contains(&(page + k as u64)));
         let diffs: Vec<usize> = (0..PAGE as usize)
             .filter(|&k| have[k] != want[k] && live(k))
             .collect();
@@ -164,7 +191,7 @@ pub fn case(
                 .ok_or_else(|| io_err("the driver closed before AFTER".into()))?;
             let after = parse_after(&line).map_err(io_err)?;
             let mut report = String::new();
-            let regs = compare_regs(&run.regs, &after, &mut report);
+            let regs = compare_regs(&run.regs, &after, engine.ignored_registers(), &mut report);
             let pages = pager.touched().count();
             let mem = compare_pages(&mut pager, run.scratch, &mut report)?;
             if regs && mem {
@@ -341,6 +368,29 @@ mod tests {
     }
 
     #[test]
+    fn after_requires_every_register_once() {
+        for (after, diagnostic) in [
+            (b"AFTER\n".as_slice(), "register x0: missing"),
+            (b"AFTER x0=a x0=a\n".as_slice(), "register x0: duplicate"),
+            (b"AFTER x0=a x1=b\n".as_slice(), "register x1: unexpected"),
+        ] {
+            let (v, _, _) = drive(
+                &mut Adder { scratch: None },
+                &[
+                    b"STATE pc=100 stop=200 x0=9\n",
+                    &ok(&page(4, 0)),
+                    after,
+                    &ok(&page(4, 5)),
+                ],
+            );
+            assert!(
+                matches!(&v[0], Verdict::Mismatch(report) if report.contains(diagnostic)),
+                "{v:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_wrong_register_and_a_wrong_page_are_named() {
         let (v, sent, _) = drive(
             &mut Adder { scratch: None },
@@ -376,6 +426,31 @@ mod tests {
             ],
         );
         assert!(matches!(v[0], Verdict::Match { .. }), "{v:?}");
+    }
+
+    #[test]
+    fn missing_pages_with_live_bytes_are_reported() {
+        for (hi, expected_match) in [(0x1fff, false), (0x2000, true)] {
+            let (v, _, _) = drive(
+                &mut Adder {
+                    scratch: Some((0x1000, hi)),
+                },
+                &[
+                    b"STATE pc=100 stop=200 x0=9\n",
+                    &ok(&page(4, 0)),
+                    b"AFTER x0=a\n",
+                    b"NO\n",
+                ],
+            );
+            if expected_match {
+                assert!(matches!(&v[0], Verdict::Match { .. }), "{v:?}");
+            } else {
+                assert!(
+                    matches!(&v[0], Verdict::Mismatch(report) if report.contains("page 0x1000: unmapped")),
+                    "{v:?}"
+                );
+            }
+        }
     }
 
     #[test]

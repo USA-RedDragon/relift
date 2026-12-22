@@ -13,6 +13,19 @@
 #include <stdlib.h>
 
 #if defined(RL_CHECKS) && !defined(_WIN32) && !(defined(__APPLE__) && TARGET_OS_IPHONE)
+static rl_spirv_validator validator;
+#endif
+
+void rl_spirv_set_validator(rl_spirv_validator fn)
+{
+#if defined(RL_CHECKS) && !defined(_WIN32) && !(defined(__APPLE__) && TARGET_OS_IPHONE)
+    __atomic_store_n(&validator, fn, __ATOMIC_RELEASE);
+#else
+    (void)fn;
+#endif
+}
+
+#if defined(RL_CHECKS) && !defined(_WIN32) && !(defined(__APPLE__) && TARGET_OS_IPHONE)
 #if defined(__linux__) && !defined(__ANDROID__)
 #include "core.h"
 #include "relift/datacheck.h"
@@ -337,6 +350,18 @@ void rl_spirv_check(const uint32_t *w, size_t n, const char *what)
     const char *cmd = getenv(RL_SPIRV_VAL_ENV);
     if (!cmd || !*cmd || !w || !n)
         return;
+    rl_spirv_validator validate = __atomic_load_n(&validator, __ATOMIC_ACQUIRE);
+    if (validate) {
+        char msg[1024] = {0};
+        rl_spirv_status status = validate(w, n, cmd, msg, sizeof msg);
+        if (status == RL_SPIRV_VALID)
+            return;
+        if (status == RL_SPIRV_INVALID) {
+            fprintf(stderr, "[relift error spirv] %s is not valid SPIR-V (%zu words): %s\n",
+                    what ? what : "a module", n, msg);
+            rl_stop("spirv", "%s is not valid SPIR-V (%zu words): %s", what ? what : "a module", n, msg);
+        }
+    }
     const char *run = cmd;
 #if defined(__linux__) && !defined(__ANDROID__)
     char path[PATH_MAX], pinned[128];
@@ -360,14 +385,15 @@ void rl_spirv_check(const uint32_t *w, size_t n, const char *what)
     FILE *p = popen(run, "w");
     if (!p) {
         fprintf(stderr, "[relift error spirv] cannot start the SPIR-V validator %s\n", cmd);
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("spirv", "cannot start the SPIR-V validator %s", cmd);
     }
     size_t put = fwrite(w, sizeof *w, n, p);
     int st = pclose(p);
     if (put != n || st != 0) {
         fprintf(stderr, "[relift error spirv] %s is not valid SPIR-V (%zu words; %s rejected it, status %d)\n",
                 what ? what : "a module", n, cmd, st);
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("spirv", "%s is not valid SPIR-V (%zu words; %s rejected it, status %d)",
+                what ? what : "a module", n, cmd, st);
     }
 #if defined(__linux__) && !defined(__ANDROID__)
     if (fd >= 0) {

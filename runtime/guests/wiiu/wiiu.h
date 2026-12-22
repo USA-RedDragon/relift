@@ -9,6 +9,7 @@
 #define RELIFT_WIIU_H
 
 #include "core.h"
+#include <relift/screens.h>
 #include "ppc.h"
 
 #include <stddef.h>
@@ -87,7 +88,7 @@ rl_fn rl_wiiu_coreinit_find(const char *name);
 /** @brief The name behind a dynamic export stub at pc, or NULL. */
 const char *rl_wiiu_dyn_name(uint32_t pc);
 /** @brief Binds the pool of dynamic export stubs (OSDynLoad_FindExport); 0 or -1. */
-int rl_wiiu_dyn_init(void);
+int rl_wiiu_dyn_init(rl_startup *tx);
 /** @brief The thread layer's host function for a coreinit import name, or NULL. */
 rl_fn rl_wiiu_threads_find(const char *name);
 /** @brief The GX2 layer's host function for an import name (gx2.rpl), or NULL. */
@@ -96,11 +97,40 @@ rl_fn rl_wiiu_gx2_find(const char *name);
 rl_fn rl_wiiu_sys_find(const char *name);
 /** @brief The number of TV scan buffer flips so far (GX2SwapScanBuffers that reached the display). */
 uint32_t rl_wiiu_gx2_flips(void);
+/** @brief Checks the guest's mapped permissions throughout a host access. */
+bool rl_wiiu_span(uint64_t addr, uint64_t size, uint32_t perms);
 
 /** @brief Makes the calling thread the main thread at guest address `at` (the OSThread) on the main core. */
 int rl_wiiu_threads_init(rl_ctx *c, uint8_t *mem, uint32_t at, uint32_t stack_top, uint32_t stack_size, uint32_t sysinfo);
 /** @brief Sets up coreinit's state in the address space (the heaps, the main thread's OSThread); 0 or -1. */
 int rl_wiiu_coreinit_init(rl_ctx *c, uint8_t *mem);
+
+void rl_wiiu_vpad_window(rl_window *window);
+void rl_wiiu_gx2_window(rl_window *window);
+rl_screens_pen rl_wiiu_gx2_touch(rl_window *window, const rl_input_snapshot *snapshot);
+bool rl_wiiu_window_quit(void);
+
+typedef struct rl_wiiu_options {
+    const char *content_dir;
+    uint64_t title_id;
+    uint32_t account_id;
+    bool no_audio, audio_gamepad;
+} rl_wiiu_options;
+
+void rl_wiiu_fs_init(const uint8_t *image, size_t size, const rl_wiiu_options *options);
+bool rl_wiiu_fs_shutdown(void);
+rl_fn rl_wiiu_fs_find(const char *name);
+void rl_wiiu_ax_configure(const rl_wiiu_options *options);
+int rl_wiiu_ax_pump(rl_ctx *c, uint8_t *mem);
+int rl_wiiu_call_callback(rl_ctx *c, uint8_t *mem, uint32_t at, const uint32_t *args, unsigned n, uint32_t *value);
+uint64_t rl_wiiu_ax_wait_ns(void);
+/** @brief Wake message waiters to recheck a changed AX deadline. */
+void rl_wiiu_ax_deadline_changed(void);
+void rl_wiiu_ax_shutdown(void);
+rl_fn rl_wiiu_ax_find(const char *name);
+uint64_t rl_wiiu_title_id(void);
+int rl_wiiu_main_with_args(const rl_unit *unit, const uint8_t *image, size_t len, int argc, char *const *argv);
+int rl_wiiu_main_with_options(const rl_unit *unit, const uint8_t *image, size_t len, const rl_wiiu_options *options);
 
 /**
  * @brief Runs the image on the lifted unit `unit`: sets up the core, the

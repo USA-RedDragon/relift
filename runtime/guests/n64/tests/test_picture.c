@@ -35,7 +35,25 @@ TEST(n64_the_picture_is_the_consoles_unless_the_program_or_the_run_picks_another
 
     CHECK(rl_settings_set("n64.picture.mode", "console") == RL_SETTING_OK);
     rl_n64_picture_get(&p);
-    CHECK(p.upscale == 1 && p.divot && !p.weave && p.crop_overscan == 0);
+    CHECK(p.upscale == 1 && p.divot && !p.weave && p.crop_overscan == 8);
+    CHECK(rl_settings_set("n64.picture.upscale", "2x") == RL_SETTING_OK);
+    rl_n64_picture_get(&p);
+    CHECK(p.upscale == 2 && p.divot);
+    rl_settings_reset();
+}
+
+TEST(n64_accuracy_settings_are_debug_fixes)
+{
+    rl_settings_reset();
+    rl_n64_declare_picture(NULL);
+    size_t visible_count = 0;
+    for (size_t i = 0; i < rl_settings_count(); ++i) {
+        const rl_setting_def *d = rl_settings_def_at(i);
+        bool visible = !strcmp(d->key, "n64.picture.upscale") || !strcmp(d->key, "n64.picture.crop_overscan");
+        CHECK((d->audience != RL_AUDIENCE_DEBUG) == visible);
+        visible_count += visible;
+    }
+    CHECK_EQ(visible_count, 2u);
     rl_settings_reset();
 }
 

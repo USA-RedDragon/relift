@@ -4,6 +4,18 @@ use crate::bind::Device;
 
 const HEADER: &str = include_str!("../../../runtime/core/include/relift/input_names.h");
 
+pub(crate) fn binding_list_limit() -> usize {
+    static LIMIT: OnceLock<usize> = OnceLock::new();
+    *LIMIT.get_or_init(|| {
+        HEADER
+            .lines()
+            .find_map(|line| line.strip_prefix("#define RL_INPUT_BINDING_LIMIT "))
+            .expect("RL_INPUT_BINDING_LIMIT in input_names.h")
+            .parse()
+            .expect("RL_INPUT_BINDING_LIMIT is a decimal integer")
+    })
+}
+
 /// One host input name from the runtime's shared table.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostName {

@@ -21,6 +21,7 @@
 #include "fsr4.h"
 #include "scenein.h"
 #include "slotpool.h"
+#include "metalfx.h"
 #include "framegen.h"
 #include "hostlib.h"
 #include "post_data.h"
@@ -132,6 +133,9 @@ struct rl_upscaler {
     rl_fsr3 *fsr3;
     /** @brief relift's TAA, for its choice on images; frames without depth and motion vectors run bilinear. */
     rl_taa *taa;
+#ifdef RL_HAS_METALFX
+    rl_metalfx *metal;
+#endif
     /** @brief NVIDIA DLSS, for its choice on images where it starts; frames without its inputs run FSR 1. */
     rl_dlss *dlss;
     rl_vendor vendor;
@@ -165,15 +169,25 @@ const char *rl_upscale_fallback_notice(uint32_t choice)
     return NULL;
 }
 
+static bool is_metalfx(uint32_t c)
+{
+    return c == RL_UPSCALE_METALFX_SPATIAL || c == RL_UPSCALE_METALFX_TEMPORAL;
+}
+
 static bool is_fsr1(const rl_upscaler *u)
 {
-    return u->choice == RL_UPSCALE_FSR1 || u->choice == RL_UPSCALE_FSR2 || u->choice == RL_UPSCALE_FSR3 ||
-           u->choice == RL_UPSCALE_DLSS || u->choice == RL_UPSCALE_XESS || u->choice == RL_UPSCALE_FSR4;
+    return u->choice == RL_UPSCALE_ASR || u->choice == RL_UPSCALE_FSR1 || u->choice == RL_UPSCALE_FSR2 ||
+           u->choice == RL_UPSCALE_FSR3 ||
+           u->choice == RL_UPSCALE_DLSS || u->choice == RL_UPSCALE_XESS || u->choice == RL_UPSCALE_FSR4 ||
+           is_metalfx(u->choice);
 }
 
 static bool is_nis(const rl_upscaler *u) { return u->choice == RL_UPSCALE_NIS; }
 
-static bool is_sgsr(const rl_upscaler *u) { return u->choice == RL_UPSCALE_SGSR; }
+static bool is_sgsr(const rl_upscaler *u)
+{
+    return u->choice == RL_UPSCALE_SGSR || u->choice == RL_UPSCALE_SGSR2;
+}
 
 static const char *const g_names[RL_UPSCALE_CHOICES] = {
     "auto", "game", "off", "nearest", "bilinear", "sharp_bilinear", "lanczos", "fsr1", "fsr2", "fsr3", "taa", "dlss",
@@ -188,9 +202,6 @@ bool rl_upscale_built(uint32_t choice)
 #ifndef RL_HAS_SGSR2
     case RL_UPSCALE_SGSR2: return false;
 #endif
-#ifndef RL_HAS_ASR
-    case RL_UPSCALE_ASR: return false;
-#endif
 #ifndef RL_HAS_METALFX
     case RL_UPSCALE_METALFX_SPATIAL:
     case RL_UPSCALE_METALFX_TEMPORAL: return false;
@@ -204,13 +215,15 @@ bool rl_upscale_built(uint32_t choice)
 
 bool rl_upscale_temporal(uint32_t choice)
 {
-    return choice == RL_UPSCALE_FSR2 || choice == RL_UPSCALE_FSR3 || choice == RL_UPSCALE_TAA ||
-           choice == RL_UPSCALE_DLSS || choice == RL_UPSCALE_FSR4 || choice == RL_UPSCALE_XESS;
+    return choice == RL_UPSCALE_ASR || choice == RL_UPSCALE_FSR2 || choice == RL_UPSCALE_FSR3 ||
+           choice == RL_UPSCALE_TAA || choice == RL_UPSCALE_DLSS || choice == RL_UPSCALE_FSR4 || choice == RL_UPSCALE_XESS ||
+           choice == RL_UPSCALE_SGSR2 || choice == RL_UPSCALE_SMAA_T2X || choice == RL_UPSCALE_METALFX_TEMPORAL;
 }
 
 float rl_upscale_lod_bias_share(uint32_t choice, float share)
 {
-    if (!(share > 0.0f) || (choice != RL_UPSCALE_FSR2 && choice != RL_UPSCALE_FSR3 && choice != RL_UPSCALE_DLSS))
+    if (!(share > 0.0f) || (choice != RL_UPSCALE_ASR && choice != RL_UPSCALE_FSR2 && choice != RL_UPSCALE_FSR3 &&
+                            choice != RL_UPSCALE_DLSS))
         return 0.0f;
     float b = log2f(share / 0.75f);
     if (choice == RL_UPSCALE_DLSS)
@@ -220,7 +233,11 @@ float rl_upscale_lod_bias_share(uint32_t choice, float share)
 
 uint32_t rl_upscale_spatial(uint32_t choice)
 {
-    if (choice == RL_UPSCALE_TAA)
+    if (choice == RL_UPSCALE_METALFX_TEMPORAL)
+        return RL_UPSCALE_METALFX_SPATIAL;
+    if (choice == RL_UPSCALE_SGSR2)
+        return RL_UPSCALE_SGSR;
+    if (choice == RL_UPSCALE_TAA || choice == RL_UPSCALE_SMAA_T2X)
         return RL_UPSCALE_BILINEAR;
     if (rl_upscale_temporal(choice))
         return RL_UPSCALE_FSR1;
@@ -232,6 +249,7 @@ uint32_t rl_upscale_spatial(uint32_t choice)
 #define VENDOR_QUALCOMM 0x5143u
 #define VENDOR_APPLE 0x106bu
 #define VENDOR_INTEL 0x8086u
+#define VENDOR_AMD 0x1002u
 
 /** @brief device's VkPhysicalDeviceType and PCI vendor id, or 0 and 0 when they cannot be read. */
 static void device_kind(const rl_post_device *device, int32_t *type, uint32_t *vendor)
@@ -257,6 +275,17 @@ static void device_kind(const rl_post_device *device, int32_t *type, uint32_t *v
 }
 
 static bool g_in_frame;
+static uint32_t g_networks;
+
+void rl_upscale_network_ref(bool added)
+{
+    if (added)
+        __atomic_add_fetch(&g_networks, 1, __ATOMIC_RELEASE);
+    else
+        __atomic_sub_fetch(&g_networks, 1, __ATOMIC_RELEASE);
+}
+
+bool rl_upscale_has_network(void) { return __atomic_load_n(&g_networks, __ATOMIC_ACQUIRE) != 0; }
 static uint32_t g_effective;
 
 uint32_t rl_upscale_effective(void) { return __atomic_load_n(&g_effective, __ATOMIC_ACQUIRE); }
@@ -274,7 +303,9 @@ static uint32_t g_auto_stage;
 
 uint32_t rl_upscale_auto_stage(void) { return __atomic_load_n(&g_auto_stage, __ATOMIC_ACQUIRE); }
 
-void rl_upscale_in_frame(void) { __atomic_store_n(&g_in_frame, true, __ATOMIC_RELEASE); }
+void rl_upscale_set_in_frame(bool active) { __atomic_store_n(&g_in_frame, active, __ATOMIC_RELEASE); }
+
+void rl_upscale_in_frame(void) { rl_upscale_set_in_frame(true); }
 
 bool rl_upscale_window_off(void) { return __atomic_load_n(&g_in_frame, __ATOMIC_ACQUIRE); }
 
@@ -286,6 +317,10 @@ uint32_t rl_upscale_pick(int32_t device_type, uint32_t vendor_id, bool dlss_runs
         *why = mobile ? "an integrated or mobile GPU, where relift's TAA is the best look for its cost"
                       : "not a discrete GPU, where relift's TAA is the best look for its cost";
         return RL_UPSCALE_TAA;
+    }
+    if (vendor_id == VENDOR_AMD) {
+        *why = "a discrete AMD GPU, which runs FSR 3";
+        return RL_UPSCALE_FSR3;
     }
     *why = dlss_runs ? "a discrete NVIDIA GPU with NVIDIA's DLSS library found"
                      : "a discrete GPU without DLSS (another vendor, or no DLSS library found)";
@@ -379,7 +414,8 @@ static rlvk_result new_pool(rl_upscaler *u)
     rlvk_descriptor_pool_create_info dp = {
         .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = SETS, .poolSizeCount = fsr ? 3 : 2, .pPoolSizes = ps
     };
-    rlvk_result r = u->vkCreateDescriptorPool(u->device, &dp, NULL, &u->pool);
+    rlvk_handle pool;
+    rlvk_result r = u->vkCreateDescriptorPool(u->device, &dp, NULL, &pool);
     if (r != RLVK_SUCCESS)
         return r;
     rlvk_handle layouts[SETS];
@@ -387,11 +423,19 @@ static rlvk_result new_pool(rl_upscaler *u)
         layouts[i] = u->set_layout;
     rlvk_descriptor_set_allocate_info da = {
         .sType = RLVK_ST_DESCRIPTOR_SET_ALLOCATE_INFO,
-        .descriptorPool = u->pool,
+        .descriptorPool = pool,
         .descriptorSetCount = SETS,
         .pSetLayouts = layouts,
     };
-    return u->vkAllocateDescriptorSets(u->device, &da, u->sets[u->slots.cur]);
+    rlvk_handle sets[SETS];
+    r = u->vkAllocateDescriptorSets(u->device, &da, sets);
+    if (r != RLVK_SUCCESS) {
+        u->vkDestroyDescriptorPool(u->device, pool, NULL);
+        return r;
+    }
+    memcpy(u->sets[u->slots.cur], sets, sizeof sets);
+    u->pool = pool;
+    return RLVK_SUCCESS;
 }
 
 static bool make(rl_upscaler *u)
@@ -467,7 +511,7 @@ rl_upscaler *rl_upscaler_new(const rl_post_device *device, uint32_t choice, uint
 {
     if (choice == RL_UPSCALE_AUTO && kind == RL_UPSCALE_BUFFERS)
         choice = rl_upscale_spatial(choice);
-    if (choice == RL_UPSCALE_GAME || !rl_upscale_built(choice) || kind > RL_UPSCALE_BUFFERS || !device ||
+    if (choice == RL_UPSCALE_GAME || (!rl_upscale_built(choice) && !is_metalfx(choice)) || kind > RL_UPSCALE_BUFFERS || !device ||
         !device->device || !device->get_device_proc_addr) {
         rl_log(RL_LOG_WARN, "upscale", "the %s upscaler is not one relift runs", rl_upscale_name(choice));
         return NULL;
@@ -491,6 +535,16 @@ rl_upscaler *rl_upscaler_new(const rl_post_device *device, uint32_t choice, uint
 #undef UPSCALE_LOAD
     if (rl_upscale_temporal(choice) && kind == RL_UPSCALE_BUFFERS)
         u->choice = rl_upscale_spatial(choice);
+    if (is_metalfx(u->choice)) {
+#ifdef RL_HAS_METALFX
+        u->metal = rl_metalfx_new(device, kind == RL_UPSCALE_BUFFERS, u->choice == RL_UPSCALE_METALFX_TEMPORAL);
+        if (!u->metal)
+#endif
+        {
+            rl_log(RL_LOG_INFO, "upscale", "%s unavailable; using FSR 1", rl_upscale_name(u->choice));
+            u->choice = RL_UPSCALE_FSR1;
+        }
+    }
     bool picked = u->choice == RL_UPSCALE_AUTO;
     if (picked) {
         int32_t type = 0;
@@ -519,15 +573,27 @@ rl_upscaler *rl_upscaler_new(const rl_post_device *device, uint32_t choice, uint
         u->vendor.dev = *device;
         u->vendor.barrier = u->vkCmdPipelineBarrier;
     }
-    if (u->choice == RL_UPSCALE_FSR2 && !(u->fsr2 = rl_fsr2_new(device))) {
+    if (u->choice == RL_UPSCALE_FSR3 && !(u->fsr3 = rl_fsr3_new(device))) {
+        rl_log(RL_LOG_WARN, "upscale", "the fsr3 upscaler runs %s instead", picked ? "FSR 2" : "FSR 1");
+        if (picked)
+            u->choice = RL_UPSCALE_FSR2;
+    }
+    if (u->choice == RL_UPSCALE_ASR && !(u->fsr2 = rl_fsr2_new(device, true))) {
+        rl_log(RL_LOG_WARN, "upscale", "the asr upscaler runs FSR 2 instead");
+        u->choice = RL_UPSCALE_FSR2;
+    }
+    if (u->choice == RL_UPSCALE_FSR2 && !(u->fsr2 = rl_fsr2_new(device, false))) {
         rl_log(RL_LOG_WARN, "upscale", "the fsr2 upscaler runs %s instead", picked ? "taa" : "FSR 1");
         if (picked)
             u->choice = RL_UPSCALE_TAA;
     }
-    if (u->choice == RL_UPSCALE_FSR3 && !(u->fsr3 = rl_fsr3_new(device)))
-        rl_log(RL_LOG_WARN, "upscale", "the fsr3 upscaler runs FSR 1 instead");
-    if (u->choice == RL_UPSCALE_TAA && !(u->taa = rl_taa_new(device)))
-        rl_log(RL_LOG_WARN, "upscale", "the taa upscaler runs bilinear instead");
+    if ((u->choice == RL_UPSCALE_TAA || u->choice == RL_UPSCALE_SGSR2 || u->choice == RL_UPSCALE_SMAA_T2X) &&
+        !(u->taa = rl_taa_new(device, u->choice))) {
+        uint32_t fallback = rl_upscale_spatial(u->choice);
+        rl_log(RL_LOG_WARN, "upscale", "the %s upscaler runs %s instead", g_names[u->choice], g_names[fallback]);
+        if (u->choice != RL_UPSCALE_TAA)
+            u->choice = fallback;
+    }
     if (is_fsr1(u)) {
         void *(RLVK_CALL *gipa)(rlvk_handle, const char *);
         void *raw = rl_hostlib_vulkan_gipa();
@@ -608,6 +674,7 @@ static int32_t mode_of(uint32_t choice)
     case RL_UPSCALE_NEAREST:
         return MODE_NEAREST;
     case RL_UPSCALE_BILINEAR:
+    case RL_UPSCALE_SMAA_T2X:
     case RL_UPSCALE_TAA:
         return MODE_BILINEAR;
     case RL_UPSCALE_SHARP_BILINEAR:
@@ -746,13 +813,13 @@ static bool sync_slot(rl_upscaler *u)
 {
     u->held |= 1u << u->slot;
     rl_slot_pools_select(&u->slots, u->slot, &u->pool, &u->used);
-    if (!u->pool)
-        new_pool(u);
+    if (!u->pool && new_pool(u) != RLVK_SUCCESS)
+        return false;
     rl_fsr2_slot(u->fsr2, u->slot);
     rl_fsr3_slot(u->fsr3, u->slot);
     rl_taa_slot(u->taa, u->slot);
     rl_scenein_slot(u->scene, u->slot);
-    return u->pool != 0;
+    return true;
 }
 
 /** @brief The camera motion and decode passes on the slot being recorded, made when first asked for; NULL without. */
@@ -813,6 +880,12 @@ static bool record_choice(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs 
 {
     if (!rect_inside(&in->out_rect, &in->out) || !u->pool || u->used == SETS)
         return false;
+#ifdef RL_HAS_METALFX
+    if (u->metal && rl_metalfx_scale(u->metal, cmd, in, u->slot)) {
+        u->used++;
+        return recorded(u, u->choice, true);
+    }
+#endif
     if ((u->choice == RL_UPSCALE_XESS || u->choice == RL_UPSCALE_FSR4) && in->depth.handle && in->motion.handle) {
         char why[256] = "missing Vulkan image or format";
         rl_vendor_result result = RL_VENDOR_FAILED;
@@ -832,18 +905,19 @@ static bool record_choice(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs 
             return recorded(u, u->choice, true);
         }
         rl_vendor_status(u->choice == RL_UPSCALE_XESS ? RL_VENDOR_XESS : RL_VENDOR_FSR4, 0, why);
-        u->fsr2 = rl_fsr2_new(&u->dev);
+        u->fsr2 = rl_fsr2_new(&u->dev, false);
+        rl_fsr2_slot(u->fsr2, u->slot);
         rl_log(RL_LOG_WARN, "upscale", "%s: %s; using %s", g_names[u->choice], why, u->fsr2 ? "fsr2" : "fsr1");
         u->choice = u->fsr2 ? RL_UPSCALE_FSR2 : RL_UPSCALE_FSR1;
     }
     if (u->dlss && rl_dlss_takes(in))
         return recorded(u, RL_UPSCALE_DLSS, rl_dlss_record(u->dlss, cmd, in));
     if (u->fsr2 && rl_fsr2_takes(in))
-        return recorded(u, RL_UPSCALE_FSR2, rl_fsr2_record(u->fsr2, cmd, in));
+        return recorded(u, u->choice, rl_fsr2_record(u->fsr2, cmd, in));
     if (u->fsr3 && rl_fsr3_takes(in))
         return recorded(u, RL_UPSCALE_FSR3, rl_fsr3_record(u->fsr3, cmd, in));
-    if (u->taa && rl_taa_takes(in))
-        return recorded(u, RL_UPSCALE_TAA, rl_taa_record(u->taa, cmd, in));
+    if (u->taa && rl_taa_takes(u->taa, in))
+        return recorded(u, u->choice, rl_taa_record(u->taa, cmd, in));
     bool fsr = is_fsr1(u);
     if (fsr && !work_fits(u, (rlvk_size)in->out_rect.width * in->out_rect.height * 8))
         return false;
@@ -963,6 +1037,9 @@ void rl_upscaler_retire_slot(rl_upscaler *u, uint32_t slot)
     bool unused;
     rl_slot_pools_reap(&u->slots, slot, &u->pool, &u->used, &unused);
     u->held &= ~(1u << (slot % RL_SLOT_POOLS));
+#ifdef RL_HAS_METALFX
+    rl_metalfx_retire_slot(u->metal, slot % RL_SLOT_POOLS);
+#endif
     rl_fsr2_retire_slot(u->fsr2, slot);
     rl_fsr3_retire_slot(u->fsr3, slot);
     rl_taa_retire_slot(u->taa, slot);
@@ -992,6 +1069,9 @@ void rl_upscaler_free(rl_upscaler *u)
     rl_fsr3_free(u->fsr3);
     rl_taa_free(u->taa);
     rl_dlss_free(u->dlss);
+#ifdef RL_HAS_METALFX
+    rl_metalfx_free(u->metal);
+#endif
     rl_vendor_drop(&u->vendor);
     rl_scenein_free(u->scene);
     buf_drop(u, &u->old);

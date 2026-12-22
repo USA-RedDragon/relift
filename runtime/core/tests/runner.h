@@ -17,6 +17,7 @@
 const char *t_tmpdir(void);
 /** @brief Creates a private fixture directory; tmpl is a basename ending in XXXXXX. */
 bool t_mkdtemp(char *path, size_t size, const char *tmpl);
+bool t_fixture_mkdtemp(char *path, size_t size, const char *tmpl);
 /** @brief Creates a private fixture file; tmpl is a basename ending in XXXXXX. */
 int t_mkstemp(char *path, size_t size, const char *tmpl);
 
@@ -42,6 +43,52 @@ void t_register(const char *name, t_fn *fn);
 extern void (*t_timed_out)(void);
 /** @brief Records a failure in the running test. */
 void t_fail(const char *file, int line, const char *expr, unsigned long long a, unsigned long long b, int has_values);
+void t_skip(const char *reason);
+bool t_need_vk(int status, const char *file, int line);
+bool t_need_feature(const char *name, bool present, const char *file, int line);
+bool t_stopped(void);
+void t_check_child(int status, const char *name, const char *file, int line);
+int t_result(void);
+void t_note(const char *fmt, ...) RL_PRINTF(1, 2);
+void t_skip_suite(const char *reason);
+void t_fail_suite(const char *reason);
+void t_device_probed_suite(void);
+
+#define T_NEED_VK(status) t_need_vk((status), __FILE__, __LINE__)
+#define T_NEED_FEATURE(name, present) t_need_feature((name), (present), __FILE__, __LINE__)
+#define T_CHECK_CHILD(status, name) t_check_child((status), (name), __FILE__, __LINE__)
+#define T_NEED_NVN(probes) T_NEED_VK(nvn_vk_probe_status(probes))
+#define T_NEED_NVN_READY() (T_NEED_NVN(&(nvn_probes){ 0 }) && T_CHECK_SETUP(nvn_vk_ready()))
+
+static inline bool t_check_setup(bool ready, const char *file, int line, const char *expr)
+{
+    if (!ready)
+        t_fail(file, line, expr, 0, 0, 0);
+    return ready;
+}
+
+static inline bool t_fixture(bool ready, const char *file, int line, const char *expr)
+{
+    if (!ready && !t_stopped())
+        t_fail(file, line, expr, 0, 0, 0);
+    return ready;
+}
+
+#define T_CHECK_SETUP(expr) t_check_setup((expr), __FILE__, __LINE__, #expr)
+#define T_FIXTURE(expr) t_fixture((expr), __FILE__, __LINE__, #expr)
+
+static inline bool t_prerequisite(const char *name, bool present, const char *file, int line)
+{
+    if (!name || !*name) {
+        t_fail(file, line, "prerequisite must be named", 0, 0, 0);
+        return false;
+    }
+    if (!present)
+        t_skip(name);
+    return present;
+}
+
+#define T_PREREQUISITE(name, present) t_prerequisite((name), (present), __FILE__, __LINE__)
 
 /** @brief Defines and registers a test. */
 #define TEST(name)                                                              \

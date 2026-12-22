@@ -61,7 +61,8 @@ float rl_upscale_lod_bias_for(uint32_t choice, float share, float game_share)
     float b = log2f(share / game_share);
     if (choice == RL_UPSCALE_DLSS)
         return b - 1.0f;
-    if (choice == RL_UPSCALE_FSR2 || choice == RL_UPSCALE_FSR3 || choice == RL_UPSCALE_TAA)
+    if (choice == RL_UPSCALE_FSR2 || choice == RL_UPSCALE_FSR3 || choice == RL_UPSCALE_TAA ||
+        choice == RL_UPSCALE_ASR || choice == RL_UPSCALE_SGSR2 || choice == RL_UPSCALE_SMAA_T2X)
         return share < game_share ? b : 0.0f;
     return 0.0f;
 }

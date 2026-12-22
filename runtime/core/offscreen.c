@@ -17,6 +17,7 @@
 #include "vkmin.h"
 
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -204,12 +205,14 @@ static rlvk_result RLVK_CALL v_formats(rlvk_handle phys, rlvk_handle surface, ui
     const rlvk_surface_format all[] = {
         { g_test_bgra ? RLVK_FORMAT_B8G8R8A8_UNORM : RLVK_FORMAT_R8G8B8A8_UNORM, RLVK_COLOR_SPACE_SRGB_NONLINEAR_KHR },
         { g_test_bgra ? RLVK_FORMAT_B8G8R8A8_SRGB : RLVK_FORMAT_R8G8B8A8_SRGB, RLVK_COLOR_SPACE_SRGB_NONLINEAR_KHR },
+        { RLVK_FORMAT_A2B10G10R10_UNORM_PACK32, RLVK_COLOR_SPACE_HDR10_ST2084_EXT },
     };
+    const uint32_t count = sizeof all / sizeof all[0];
     if (!f) {
-        *n = 2;
+        *n = count;
         return RLVK_SUCCESS;
     }
-    *n = *n < 2 ? *n : 2;
+    *n = *n < count ? *n : count;
     memcpy(f, all, *n * sizeof *f);
     return RLVK_SUCCESS;
 }
@@ -458,12 +461,123 @@ static void off_present_rgb(rl_window *w, const uint8_t *rgb, uint32_t width, ui
     rl_present_frame(p, rgb, width, height, shown_w, shown_h, true, ww, wh, NULL);
 }
 
+static int off_digit(char c, int base)
+{
+    if (c >= '0' && c <= '9')
+        return c - '0';
+    if (base == 16 && c >= 'a' && c <= 'f')
+        return c - 'a' + 10;
+    if (base == 16 && c >= 'A' && c <= 'F')
+        return c - 'A' + 10;
+    return -1;
+}
+
+static bool off_parse_mhz(const char *s, uint32_t *out)
+{
+    size_t len = strlen(s);
+    if (len > (size_t)(INT64_MAX / 8 - 100))
+        return false;
+    int64_t cap = (int64_t)len * 4 + 64;
+    bool hex = s[0] == '0' && (s[1] == 'x' || s[1] == 'X');
+    int base = hex ? 16 : 10;
+    const char *p = s + (hex ? 2 : 0);
+    bool dot = false, any = false, nonzero = false;
+    int64_t frac = 0, zeros = 0, significant = 0;
+    uint64_t value = 0;
+    int last = 0;
+    for (;;) {
+        int digit = off_digit(*p, base);
+        if (digit >= 0) {
+            any = true;
+            if (dot)
+                ++frac;
+            if (digit == 0) {
+                if (nonzero)
+                    ++zeros;
+            } else {
+                if (nonzero) {
+                    if (significant + zeros + 1 > (hex ? 9 : 10))
+                        return false;
+                    significant += zeros;
+                    while (zeros--)
+                        value *= (unsigned)base;
+                    zeros = 0;
+                }
+                value = value * (unsigned)base + (unsigned)digit;
+                significant = nonzero ? significant + 1 : 1;
+                nonzero = true;
+                last = digit;
+            }
+            ++p;
+        } else if (*p == '.' && !dot) {
+            dot = true;
+            ++p;
+        } else {
+            break;
+        }
+    }
+    if (!any || !nonzero)
+        return false;
+    int64_t exponent = 0;
+    if (*p == (hex ? 'p' : 'e') || *p == (hex ? 'P' : 'E')) {
+        ++p;
+        bool neg = *p == '-';
+        if (*p == '-' || *p == '+')
+            ++p;
+        if (*p < '0' || *p > '9')
+            return false;
+        do {
+            int digit = *p++ - '0';
+            if (exponent <= (cap - digit) / 10)
+                exponent = exponent * 10 + digit;
+            else
+                exponent = cap;
+        } while (*p >= '0' && *p <= '9');
+        if (neg)
+            exponent = -exponent;
+    }
+    if (*p)
+        return false;
+    int64_t shift = exponent + 3 + (zeros - frac) * (hex ? 4 : 1);
+    if (hex) {
+        while (!(last & 1)) {
+            last >>= 1;
+            value >>= 1;
+            ++shift;
+        }
+        if (shift < 0 || shift > 31 || value > UINT32_MAX / 125u)
+            return false;
+        value *= 125;
+        if (value > (UINT32_MAX >> shift))
+            return false;
+        value <<= shift;
+    } else {
+        if (shift < 0 || shift > 10)
+            return false;
+        while (shift--) {
+            if (value > UINT32_MAX / 10u)
+                return false;
+            value *= 10;
+        }
+    }
+    if (!value || value > UINT32_MAX)
+        return false;
+    *out = (uint32_t)value;
+    return true;
+}
+
 static uint32_t off_refresh_mhz(rl_window *w)
 {
     (void)w;
     const char *e = getenv("RELIFT_OFFSCREEN_HZ");
-    double hz = e && *e ? atof(e) : 120.0;
-    return hz > 0 && hz < 10000 ? (uint32_t)(hz * 1000.0) : 120000u;
+    if (!e)
+        return 120000u;
+    uint32_t mhz;
+    if (!off_parse_mhz(e, &mhz)) {
+        fprintf(stderr, "invalid RELIFT_OFFSCREEN_HZ (expected 0.001..4294967.295 Hz, whole millihertz)\n");
+        exit(2);
+    }
+    return mhz;
 }
 
 static const rl_window_backend g_offscreen = {

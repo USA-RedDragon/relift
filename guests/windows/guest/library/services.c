@@ -327,6 +327,26 @@ __declspec(dllexport) word heap(word n)
     __declspec(dllimport) void *LocalFree(void *);
     __declspec(dllimport) void OutputDebugStringW(const unsigned short *);
     OutputDebugStringW(u"Win64 debug \u00e9\n");
+    __declspec(dllimport) unsigned FormatMessageA(unsigned, const void *, unsigned, unsigned, void *, unsigned, void *);
+    __declspec(dllimport) unsigned FormatMessageW(unsigned, const void *, unsigned, unsigned, void *, unsigned, void *);
+    static const char ansi[] = "The specified module could not be found.\r\n";
+    static const unsigned short wide[] = u"The specified module could not be found.\r\n";
+    enum { message_len = sizeof wide / sizeof wide[0] - 1 };
+    char *message = 0;
+    if (FormatMessageA(0x1300, 0, 126, 0x409, &message, 0, 0) != message_len || !message ||
+        strncmp(message, ansi, sizeof ansi) || LocalFree(message))
+        return 59;
+    unsigned short buffer[message_len + 1], *allocated = 0;
+    if (FormatMessageW(0x1200, 0, 126, 0x409, buffer, message_len, 0) || GetLastError() != 122 ||
+        FormatMessageW(0x1200, 0, 126, 0, buffer, message_len + 1, 0) != message_len ||
+        FormatMessageW(0x1300, 0, 126, 0x409, &allocated, 96, 0) != message_len || !allocated)
+        return 60;
+    for (unsigned i = 0; i <= message_len; ++i)
+        if (buffer[i] != wide[i] || allocated[i] != wide[i])
+            return 58;
+    if (LocalFree(allocated) || FormatMessageW(0x1200, 0, 0xfedcba98, 0x409, buffer, message_len + 1, 0) ||
+        GetLastError() != 317)
+        return 57;
     unsigned char *local = LocalAlloc(0, 64);
     if (!local)
         return 61;
@@ -572,10 +592,43 @@ __declspec(dllexport) word system(word x)
     return 100;
 }
 
+__declspec(dllimport) word CreateMutexA(void *, int, const char *);
+__declspec(dllimport) unsigned WaitForSingleObject(word, unsigned);
+__declspec(dllimport) int ReleaseMutex(word);
+__declspec(dllimport) int CloseHandle(word);
+
+static int named_mutex_recursion(void)
+{
+    word one = CreateMutexA(0, 1, "fixture-named-mutex");
+    if (!one || GetLastError())
+        return 0;
+    word two = CreateMutexA(0, 1, "fixture-named-mutex");
+    return two && two != one && GetLastError() == 183 &&
+           !WaitForSingleObject(two, 0) && ReleaseMutex(one) && CloseHandle(one) &&
+           ReleaseMutex(two) && !ReleaseMutex(two) && GetLastError() == 288 &&
+           CloseHandle(two) && WaitForSingleObject(two, 0) == ~0u && GetLastError() == 6;
+}
+
+static int named_mutex_lifetime(void)
+{
+    word one = CreateMutexA(0, 1, "fixture-named-mutex-scope");
+    if (!one || GetLastError())
+        return 0;
+    word two = CreateMutexA(0, 0, "fixture-named-mutex-scope");
+    if (!two || two == one || GetLastError() != 183 || !CloseHandle(one) || !CloseHandle(two))
+        return 0;
+    word fresh = CreateMutexA(0, 0, "fixture-named-mutex-scope");
+    return fresh && !GetLastError() && !ReleaseMutex(fresh) && GetLastError() == 288 && CloseHandle(fresh);
+}
+
 /* How a DLL finds itself: its handle from one of its own addresses, then
  * its file name. */
 __declspec(dllexport) word self(word x)
 {
+    if (!named_mutex_recursion())
+        return 26;
+    if (!named_mutex_lifetime())
+        return 27;
     if (!worker_seen)
         return 24;
     void *asn = LoadLibraryW(L"C:\\Windows\\System32\\msasn1.dll");
@@ -631,6 +684,13 @@ __declspec(dllexport) word paths(word x)
     for (unsigned i = 0; i < length; ++i)
         if (dest[i] != system[i])
             return 56;
+    __declspec(dllimport) int GetLocaleInfoEx(const unsigned short *, unsigned, void *, int);
+    unsigned lang = 0;
+    if (GetLocaleInfoEx(u"!x-sys-default-locale", 0x20000001, &lang, 2) != 2 || lang != 0x409 ||
+        GetLocaleInfoEx(u"", 0x20000001, &lang, 2) != 2 || lang != 0x7f ||
+        GetLocaleInfoEx(0, 0x20000001, 0, 0) != 2 || GetLocaleInfoEx(0, 0x20000001, &lang, 1) ||
+        GetLastError() != 122 || GetLocaleInfoEx(u"not-a-locale", 0x20000001, &lang, 2) || GetLastError() != 87)
+        return 58;
     static unsigned version[71] = {284, 6, 3};
     word cond = VerSetConditionMask(VerSetConditionMask(0, 2, 3), 1, 3);
     if (cond != 27 || !VerifyVersionInfoW(version, 3, cond))

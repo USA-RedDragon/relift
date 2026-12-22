@@ -64,7 +64,10 @@ RL_RUNTIME_API void rl_render_commit(rl_render *r);
 RL_RUNTIME_API void rl_render_flush(rl_render *r);
 /** @brief Returns once every record put so far has been applied. */
 RL_RUNTIME_API void rl_render_drain(rl_render *r);
-/** @brief Drains, then applies later records at once on the putter's thread (true) or on the render thread. */
+/**
+ * @brief Drains before switching to sync. The first switch to async allocates the log and starts the thread;
+ * failure leaves the renderer synchronous. Later switches reuse both until rl_render_free.
+ */
 RL_RUNTIME_API void rl_render_set_sync(rl_render *r, bool sync);
 /** @brief True in sync mode. */
 RL_RUNTIME_API bool rl_render_is_sync(const rl_render *r);

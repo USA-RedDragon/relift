@@ -1,5 +1,9 @@
 LIBRARY kernel32.dll
 EXPORTS
+    CreateMutexA
+    WaitForSingleObject
+    ReleaseMutex
+    CloseHandle
     GetFullPathNameW
     lstrcmpA
     FileTimeToSystemTime
@@ -33,6 +37,8 @@ EXPORTS
     InterlockedFlushSList
     LoadLibraryW
     FreeLibrary
+    RaiseException
+    RtlUnwindEx
     RtlLookupFunctionEntry
     RtlPcToFileHeader
     CreateThread
@@ -46,6 +52,9 @@ EXPORTS
     GetSystemDirectoryW
     VerSetConditionMask
     VerifyVersionInfoW
+    FormatMessageA
+    FormatMessageW
+    GetLocaleInfoEx
     GetLastError
     SetLastError
     GetCurrentThreadId

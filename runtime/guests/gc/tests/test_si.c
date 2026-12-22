@@ -3,6 +3,7 @@
  * @brief Pad probe, visible interrupts and automatic sampling over SI.
  */
 #include "gc.h"
+#include "input_wire.h"
 #include "runner.h"
 #include <relift/pad_audio.h>
 #include <relift/ports.h>
@@ -64,5 +65,27 @@ TEST(gc_si_poll_reads_host_and_script_and_drives_rumble)
     rl_gc_write(m, SI, 4, 0x400302);
     rl_gc_write(m, SR, 4, 0x80000000);
     CHECK(rl_pad_haptics_get(0, 0).low_amp == 0);
+    rl_gc_destroy(m);
+}
+
+TEST(gc_si_scripted_wire_packets)
+{
+    static const uint32_t expected[] = {0x00808080, 0x0280ff80, 0x03800180, 0x00808080};
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    CHECK(rl_ports_set_script(input_wire_script));
+    rl_gc_write(m, SI + 12, 4, 0x400300);
+    rl_gc_write(m, SI + 0x30, 4, 0x40);
+    for (unsigned i = 0; i < sizeof expected / sizeof *expected; ++i) {
+        input_wire_publish(i);
+        rl_gc_set_now(m, (uint64_t)i * RL_GC_VI_FIELD + 1);
+        CHECK_EQ(rl_gc_read(m, SI + 16, 4), expected[i]);
+        CHECK_EQ(rl_gc_read(m, SI + 20, 4), 0x80800000);
+
+        rl_gc_write(m, SI + 0x80, 4, 0x40030000);
+        rl_gc_write(m, CSR, 4, 0xc0080303);
+        CHECK_EQ(rl_gc_read(m, SI + 0x80, 4), expected[i]);
+        CHECK_EQ(rl_gc_read(m, SI + 0x84, 4), 0x80800000);
+    }
     rl_gc_destroy(m);
 }

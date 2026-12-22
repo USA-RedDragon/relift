@@ -24,11 +24,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup target add wasm32-wasip1
+      - name: Install WASI for the pinned Rust toolchain
+        run: rustup target add --toolchain "$(rustup show active-toolchain | cut -d' ' -f1)" wasm32-wasip1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: wasm-host
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26.13.0'
       - uses: ./.github/actions/install-zig
+      - name: Check browser preflight against the locally built WASI CLI
+        run: |
+          CC_wasm32_wasip1="$PWD/scripts/ci/zig-cc-wasi.sh" AR_wasm32_wasip1="$PWD/scripts/ci/zig-ar.sh" cargo build --locked --target wasm32-wasip1 -p relift
+          node launcher/web/tools/preflight.mjs "$PWD/target/wasm32-wasip1/debug/relift.wasm" --check
       - name: Rebuild and compare the standalone notice parser Wasm
         env:
           RELIFT_NOTICE_CHECK_REBUILD: '1'
@@ -45,10 +53,10 @@ jobs:
         run: |
           cargo build --locked -p relift
           sh scripts/test-wasm-command.sh "$PWD/target/debug/relift" "$RUNNER_TEMP/hello"
+          python3 -m unittest discover -s scripts/ci -p test_wasm_host_packets.py -v
           python3 scripts/ci/wasm-host.py target/debug/relift "$RUNNER_TEMP/pad"
           sh scripts/test-wasm-linux.sh "$PWD/target/debug/relift" "$RUNNER_TEMP/linux"
           sh scripts/ci/wasm-layout.sh "$RUNNER_TEMP/layout"
-          CC_wasm32_wasip1="$PWD/scripts/ci/zig-cc-wasi.sh" AR_wasm32_wasip1="$PWD/scripts/ci/zig-ar.sh" cargo build --locked --target wasm32-wasip1 -p relift
           sh scripts/test-wasm-cli.sh "$PWD/target/debug/relift" "$PWD/target/wasm32-wasip1/debug/relift.wasm" "$RUNNER_TEMP/pad/pad.gb" "$RUNNER_TEMP/cli"
           sh scripts/test-wasm-library.sh "$PWD/target/debug/relift" "$RUNNER_TEMP/library"
           sh scripts/ci/wasm-worker.sh "$PWD/target/debug/relift" "$RUNNER_TEMP/worker"
@@ -56,12 +64,40 @@ jobs:
           python3 scripts/ci/wasm-gba-rom.py "$RUNNER_TEMP/pad.gba"
           python3 scripts/ci/wasm-frames.py "$PWD/target/debug/relift" "$RUNNER_TEMP/gba" "$RUNNER_TEMP/pad.gba" gba 240 160 40 5 24 0
           python3 scripts/ci/wasm-n64-rom.py "$RUNNER_TEMP/pad.z64"
+          node scripts/ci/wasm-mod-emit.mjs target/wasm32-wasip1/debug/relift.wasm "$RUNNER_TEMP/pad.gba" "$RUNNER_TEMP/pad.z64"
           python3 scripts/ci/wasm-frames.py "$PWD/target/debug/relift" "$RUNNER_TEMP/n64" "$RUNNER_TEMP/pad.z64" n64 0 0 40 5 24 0
           node scripts/ci/wasm-browser.mjs google-chrome "$RUNNER_TEMP/hello/command.wasm" "" "$RUNNER_TEMP/linux/command.wasm" "gb:$RUNNER_TEMP/pad:160:144" "gba:$RUNNER_TEMP/gba:240:160" "n64:$RUNNER_TEMP/n64:640:480"
       # The Ubuntu runner already provides Firefox and Node; reuse the streaming GB package above.
       - name: Exercise the standalone viewer in Firefox
         timeout-minutes: 1
         run: node runtime/host/wasm/tests/local-workflow.mjs "$PWD/target/debug/relift" "$RUNNER_TEMP/pad"
+
+  wasm-console-links:
+    name: Link synthetic WASI console guests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup target add wasm32-wasip1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: wasm-console-links
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26.13.0'
+      - uses: ./.github/actions/install-zig
+      - name: Link GB, GBA, N64 and NDS with the production driver
+        run: |
+          cargo build --locked -p relift
+          cargo run --locked -p relift-nds-formats --example synth_loop > "$RUNNER_TEMP/fixture.nds"
+          python3 scripts/ci/wasm-console-links.py "$PWD/target/debug/relift" "$RUNNER_TEMP/fixture.nds" "$RUNNER_TEMP/wasm-links"
+      - name: Persist and reopen the NDS mod file in Chromium
+        timeout-minutes: 1
+        run: CHROMIUM=google-chrome TMPDIR="$RUNNER_TEMP" node launcher/web/tests/mod-file-browser.mjs "$RUNNER_TEMP/wasm-links/nds/program.wasm"
 
   release-guard:
     name: release builds load no code

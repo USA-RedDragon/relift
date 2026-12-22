@@ -9,7 +9,7 @@ import android.view.MotionEvent;
 public final class Launcher extends NativeActivity {
     // HttpsURLConnection uses the device trust store. The Rust queue owns the
     // stream, pause/resume, size limit, hashing and atomic commit.
-    public java.io.InputStream openDownload(String url, long offset) throws java.io.IOException {
+    public java.io.InputStream openDownload(String url, long offset, boolean releasePage) throws java.io.IOException {
         javax.net.ssl.HttpsURLConnection connection =
             (javax.net.ssl.HttpsURLConnection) new java.net.URL(url).openConnection();
         connection.setRequestProperty("User-Agent", "relift-launcher");
@@ -17,7 +17,25 @@ public final class Launcher extends NativeActivity {
         connection.setConnectTimeout(15000);
         connection.setReadTimeout(25000);
         if (offset > 0) connection.setRequestProperty("Range", "bytes=" + offset + "-");
+        if (releasePage) {
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestProperty("Accept", "application/vnd.github+json");
+        }
         int status = connection.getResponseCode();
+        if (releasePage) {
+            // Give the shared Rust page parser the same rate-limit signals as curl.
+            StringBuilder headers = new StringBuilder("HTTP/1.1 ").append(status).append("\r\n");
+            for (String field : new String[]{"X-RateLimit-Remaining", "X-RateLimit-Reset", "Retry-After"}) {
+                String value = connection.getHeaderField(field);
+                if (value != null) headers.append(field).append(": ").append(value).append("\r\n");
+            }
+            java.io.InputStream head = new java.io.ByteArrayInputStream(
+                headers.append("\r\n").toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if (status == java.net.HttpURLConnection.HTTP_OK)
+                return new java.io.SequenceInputStream(head, connection.getInputStream());
+            connection.disconnect();
+            return head;
+        }
         if (offset == 0 ? status != java.net.HttpURLConnection.HTTP_OK :
                 status != java.net.HttpURLConnection.HTTP_PARTIAL ||
                 !String.valueOf(connection.getHeaderField("Content-Range")).startsWith("bytes " + offset + "-")) {

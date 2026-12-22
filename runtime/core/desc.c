@@ -33,6 +33,6 @@ rl_time *rl_ctx_time(rl_ctx *c)
     return g_cpu->time_offset ? (rl_time *)(void *)((char *)c + g_cpu->time_offset) : NULL;
 }
 
-uint16_t rl_guest_order16(uint16_t v) { return g_cpu && g_cpu->big_endian ? __builtin_bswap16(v) : v; }
-uint32_t rl_guest_order32(uint32_t v) { return g_cpu && g_cpu->big_endian ? __builtin_bswap32(v) : v; }
-uint64_t rl_guest_order64(uint64_t v) { return g_cpu && g_cpu->big_endian ? __builtin_bswap64(v) : v; }
+uint16_t rl_guest_order16(uint16_t v) { return (g_cpu && g_cpu->big_endian) != RL_HOST_BE ? __builtin_bswap16(v) : v; }
+uint32_t rl_guest_order32(uint32_t v) { return (g_cpu && g_cpu->big_endian) != RL_HOST_BE ? __builtin_bswap32(v) : v; }
+uint64_t rl_guest_order64(uint64_t v) { return (g_cpu && g_cpu->big_endian) != RL_HOST_BE ? __builtin_bswap64(v) : v; }

@@ -2,7 +2,8 @@
  * @file fsr2.c
  * @brief AMD FidelityFX Super Resolution 2 (MIT; provenance in runtime/third_party/fsr2) for the upscaler stage: the
  * dispatch logic of ffx_fsr2.cpp, ported to the stage's Vulkan calls. The passes are FidelityFX's GLSL, unchanged,
- * compiled per option set into fsr2_data.h.
+ * compiled per option set into fsr2_data.h. Arm ASR Balanced uses the same constants, dispatch order and
+ * history lifetime, with Arm's own shader modules and image formats (runtime/third_party/asr/NOTICE).
  *
  * What differs from ffx_fsr2.cpp: relift's moved-surface mask (changemask.h) as the transparency and composition
  * mask, so objects a game moves without motion vectors do not trail; no reactive mask generation; the jittered motion vector path always compiled in with its cancellation zero when the motion vectors
@@ -11,6 +12,7 @@
  */
 #include "fsr2.h"
 
+#include "asr_data.h"
 #include "changemask.h"
 #include "core.h"
 #include "ffx.h"
@@ -21,6 +23,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+_Static_assert(RL_ASR_PASSES == RL_FSR2_PASSES && RL_ASR_OPTIONS == RL_FSR2_OPTIONS, "dispatch table mismatch");
+#define NAMES (RL_ASR_NAMES > RL_FSR2_NAMES ? RL_ASR_NAMES : RL_FSR2_NAMES)
+#define MODULES (RL_ASR_MODULES > RL_FSR2_MODULES ? RL_ASR_MODULES : RL_FSR2_MODULES)
 #define RECORDS 32u
 #define SETS (RECORDS * RL_FSR2_PASSES)
 #define CB_FSR2 0u
@@ -140,6 +145,9 @@ static const struct {
     uint8_t what, image;
 } g_names[] = {
     { "s_LinearClamp", N_SAMPLER, 0 },
+    { "s_PointClamp", N_SAMPLER, 0 },
+    { "r_internal_temporal_reactive", N_LUMA_HISTORY_SRV, 0 },
+    { "rw_internal_temporal_reactive", N_LUMA_HISTORY_UAV, 0 },
     { "r_input_color_jittered", N_INPUT_COLOR, 0 },
     { "r_input_motion_vectors", N_INPUT_MOTION, 0 },
     { "r_input_depth", N_INPUT_DEPTH, 0 },
@@ -194,10 +202,13 @@ typedef struct cb_spd {
 
 struct rl_fsr2 {
     rl_ffx_vk vk;
-    rlvk_handle sampler, set0_layout, set0[RL_SLOT_POOLS], pool, cb, cb_memory;
+    bool asr;
+    const char *label;
+    const rl_fsr2_module *shaders;
+    rlvk_handle sampler, point, set0_layout, set0[RL_SLOT_POOLS], pool, cb, cb_memory;
     rl_slot_pools slots;
-    uint8_t name_what[RL_FSR2_NAMES], name_image[RL_FSR2_NAMES];
-    rl_ffx_pipeline modules[RL_FSR2_MODULES];
+    uint8_t name_what[NAMES], name_image[NAMES];
+    rl_ffx_pipeline modules[MODULES];
     rl_ffx_image images[R_COUNT];
     rlvk_handle mip_views[2];
     uint32_t display[2], render_max[2], luma_mips;
@@ -216,7 +227,7 @@ struct rl_fsr2 {
 
 static bool failed(rl_fsr2 *f, const char *what, rlvk_result r)
 {
-    rl_log(RL_LOG_WARN, "upscale", "FSR 2 did not start: %s failed (VkResult %d)", what, (int)r);
+    rl_log(RL_LOG_WARN, "upscale", "%s did not start: %s failed (VkResult %d)", f->label, what, (int)r);
     rl_fsr2_free(f);
     return false;
 }
@@ -225,7 +236,7 @@ static bool failed(rl_fsr2 *f, const char *what, rlvk_result r)
 static rlvk_result new_pool(rl_fsr2 *f)
 {
     rlvk_descriptor_pool_size ps[5] = {
-        { RLVK_DESCRIPTOR_TYPE_SAMPLER, 1 },
+        { RLVK_DESCRIPTOR_TYPE_SAMPLER, f->asr ? 2u : 1u },
         { RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, SETS * 16 },
         { RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, SETS * 16 },
         { RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, SETS * 2 },
@@ -237,31 +248,41 @@ static rlvk_result new_pool(rl_fsr2 *f)
     return f->vk.vkCreateDescriptorPool(f->vk.device, &dp, NULL, &f->pool);
 }
 
-rl_fsr2 *rl_fsr2_new(const rl_post_device *d)
+rl_fsr2 *rl_fsr2_new(const rl_post_device *d, bool asr)
 {
     if (!d || !d->device || !d->get_device_proc_addr)
         return NULL;
+    const char *label = asr ? "Arm ASR" : "FSR 2";
+    if (asr && !d->asr_supported) {
+        rl_log(RL_LOG_WARN, "upscale", "Arm ASR requires 16-bit shaders and extended storage image support");
+        return NULL;
+    }
     if (!rl_ffx_has_quads(d)) {
-        rl_log(RL_LOG_WARN, "upscale", "FSR 2 needs quad subgroup operations in compute shaders; this device has none");
+        rl_log(RL_LOG_WARN, "upscale", "%s needs quad subgroup operations in compute shaders; this device has none", label);
         return NULL;
     }
     rl_fsr2 *f = calloc(1, sizeof *f);
     if (!f)
         return NULL;
-    if (!rl_ffx_vk_load(&f->vk, d, "FSR 2")) {
+    f->asr = asr;
+    f->label = label;
+    f->shaders = asr ? rl_asr_modules : rl_fsr2_modules;
+    const char *const *names = asr ? rl_asr_names : rl_fsr2_names;
+    uint32_t count = asr ? RL_ASR_NAMES : RL_FSR2_NAMES;
+    if (!rl_ffx_vk_load(&f->vk, d, label)) {
         rl_fsr2_free(f);
         return NULL;
     }
-    for (uint32_t i = 0; i < RL_FSR2_NAMES; i++)
+    for (uint32_t i = 0; i < count; i++)
         for (size_t k = 0; k < sizeof g_names / sizeof g_names[0]; k++)
-            if (!strcmp(rl_fsr2_names[i], g_names[k].name)) {
+            if (!strcmp(names[i], g_names[k].name)) {
                 f->name_what[i] = g_names[k].what;
                 f->name_image[i] = g_names[k].image;
             }
-    for (uint32_t i = 0; i < RL_FSR2_NAMES; i++)
+    for (uint32_t i = 0; i < count; i++)
         if (!f->name_what[i]) {
-            rl_log(RL_LOG_WARN, "upscale", "FSR 2 did not start: its passes read %s, which relift does not bind",
-                   rl_fsr2_names[i]);
+            rl_log(RL_LOG_WARN, "upscale", "%s did not start: its passes read %s, which relift does not bind", label,
+                   names[i]);
             rl_fsr2_free(f);
             return NULL;
         }
@@ -282,8 +303,15 @@ rl_fsr2 *rl_fsr2_new(const rl_post_device *d)
                                               .descriptorType = RLVK_DESCRIPTOR_TYPE_SAMPLER,
                                               .descriptorCount = 1,
                                               .stageFlags = RLVK_SHADER_STAGE_COMPUTE_BIT };
+    rlvk_descriptor_set_layout_binding samplers[2] = { b0, b0 };
+    if (asr) {
+        si.magFilter = si.minFilter = RLVK_FILTER_NEAREST;
+        if ((r = f->vk.vkCreateSampler(f->vk.device, &si, NULL, &f->point)) != RLVK_SUCCESS)
+            return failed(f, "vkCreateSampler", r), NULL;
+        samplers[1].binding = 0;
+    }
     rlvk_descriptor_set_layout_create_info sl = {
-        .sType = RLVK_ST_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 1, .pBindings = &b0
+        .sType = RLVK_ST_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = asr ? 2u : 1u, .pBindings = samplers
     };
     if ((r = f->vk.vkCreateDescriptorSetLayout(f->vk.device, &sl, NULL, &f->set0_layout)) != RLVK_SUCCESS)
         return failed(f, "vkCreateDescriptorSetLayout", r), NULL;
@@ -300,7 +328,7 @@ rl_fsr2 *rl_fsr2_new(const rl_post_device *d)
         f->vk.vkBindBufferMemory(f->vk.device, f->cb, f->cb_memory, 0) != RLVK_SUCCESS)
         return failed(f, "the constant buffer's memory", 0), NULL;
     f->moved = rl_changemask_new(&f->vk);
-    f->dump = rl_ffx_dump_new("fsr2");
+    f->dump = rl_ffx_dump_new(asr ? "asr" : "fsr2");
     f->first = true;
     return f;
 }
@@ -309,7 +337,7 @@ static bool make_module(rl_fsr2 *f, uint32_t m)
 {
     if (f->modules[m].pipe)
         return true;
-    const rl_fsr2_module *src = &rl_fsr2_modules[m];
+    const rl_fsr2_module *src = &f->shaders[m];
     rl_ffx_bind binds[32];
     uint32_t n = 0;
     for (uint32_t i = 0; i < src->nbinds && n < 32; i++)
@@ -325,6 +353,20 @@ static void drop_images(rl_fsr2 *f)
     for (int i = 0; i < R_COUNT; i++)
         rl_ffx_image_free(&f->vk, &f->images[i]);
     f->sized = false;
+}
+
+/** @brief Arm's Balanced history uses packed RGB and a separate signed reactivity channel. */
+static int32_t image_format(const rl_fsr2 *f, uint32_t i)
+{
+    if (f->asr) {
+        if (i == R_INTERNAL_UPSCALED_COLOR_1 || i == R_INTERNAL_UPSCALED_COLOR_2)
+            return RLVK_FORMAT_B10G11R11_UFLOAT_PACK32;
+        if (i == R_LUMA_HISTORY_1 || i == R_LUMA_HISTORY_2)
+            return RLVK_FORMAT_R8_SNORM;
+        if (i == R_AUTO_EXPOSURE)
+            return RLVK_FORMAT_R16G16_SFLOAT;
+    }
+    return g_images[i].format;
 }
 
 /** @brief Makes FSR 2's images for a display of w by h (the maximum render size the same). */
@@ -345,7 +387,7 @@ static bool make_images(rl_fsr2 *f, uint32_t w, uint32_t h)
             iw = w, ih = h;
         else if (g_images[i].size == SIZE_HALF_RENDER)
             iw = hw, ih = hh, mips = f->luma_mips;
-        if (!rl_ffx_image_new(&f->vk, g_images[i].format, iw, ih, mips, &f->images[i]))
+        if (!rl_ffx_image_new(&f->vk, image_format(f, i), iw, ih, mips, &f->images[i]))
             return false;
     }
     f->mip_views[0] = rl_ffx_view(&f->vk, f->images[R_SCENE_LUMINANCE].image, RLVK_FORMAT_R16_SFLOAT, LUMA_MIP, 1);
@@ -370,8 +412,12 @@ static void dump(rl_fsr2 *f, uint64_t cmd, const rl_upscale_inputs *in)
             iw = w, ih = h;
         else if (g_images[i].size == SIZE_HALF_RENDER)
             iw = hw, ih = hh;
-        im[i] = (rl_ffx_dump_image){ g_image_names[i], f->images[i].image, g_images[i].format, iw, ih,
+        im[i] = (rl_ffx_dump_image){ g_image_names[i], f->images[i].image, image_format(f, i), iw, ih,
                                      g_images[i].size == SIZE_RENDER };
+    }
+    if (f->asr) {
+        im[R_LUMA_HISTORY_1].name = "internal_temporal_reactive_1";
+        im[R_LUMA_HISTORY_2].name = "internal_temporal_reactive_2";
     }
     uint32_t render[2] = { in->in.width, in->in.height };
     im[R_COUNT] = (rl_ffx_dump_image){ "transparency_and_composition_mask", f->composition ? f->composition_image : 0,
@@ -443,7 +489,7 @@ static rlvk_handle pass_set(rl_fsr2 *f, uint32_t m, const rl_upscale_inputs *in)
                                              .pSetLayouts = &f->modules[m].set_layout };
     if (f->vk.vkAllocateDescriptorSets(f->vk.device, &da, &set) != RLVK_SUCCESS)
         return 0;
-    const rl_fsr2_module *src = &rl_fsr2_modules[m];
+    const rl_fsr2_module *src = &f->shaders[m];
     rlvk_write_descriptor_set wr[32];
     rlvk_descriptor_image_info ii[32];
     rlvk_descriptor_buffer_info bi[32];
@@ -497,6 +543,11 @@ static bool start_sets(rl_fsr2 *f)
                                      .descriptorType = RLVK_DESCRIPTOR_TYPE_SAMPLER,
                                      .pImageInfo = &ii };
     f->vk.vkUpdateDescriptorSets(f->vk.device, 1, &wr, 0, NULL);
+    if (f->point) {
+        ii.sampler = f->point;
+        wr.dstBinding = 0;
+        f->vk.vkUpdateDescriptorSets(f->vk.device, 1, &wr, 0, NULL);
+    }
     return true;
 }
 
@@ -598,9 +649,9 @@ bool rl_fsr2_record(rl_fsr2 *f, uint64_t cmd, const rl_upscale_inputs *in)
                     (in->sharpness > 0.0f ? 8u : 0u);
     uint32_t mods[RL_FSR2_PASSES];
     for (uint32_t p = 0; p < RL_FSR2_PASSES; p++) {
-        mods[p] = rl_fsr2_pass_module[p][opts];
+        mods[p] = f->asr ? rl_asr_pass_module[p][opts] : rl_fsr2_pass_module[p][opts];
         if (!make_module(f, mods[p])) {
-            rl_log(RL_LOG_WARN, "upscale", "FSR 2: pass %u did not compile on this device", p);
+            rl_log(RL_LOG_WARN, "upscale", "%s: pass %u did not compile on this device", f->label, p);
             return false;
         }
     }
@@ -647,6 +698,8 @@ bool rl_fsr2_record(rl_fsr2 *f, uint64_t cmd, const rl_upscale_inputs *in)
     if (reset) {
         rl_ffx_clear(&f->vk, cmd, f->images[odd ? R_LOCK_STATUS_2 : R_LOCK_STATUS_1].image, 0.0f, 0.0f);
         rl_ffx_clear(&f->vk, cmd, f->images[odd ? R_INTERNAL_UPSCALED_COLOR_2 : R_INTERNAL_UPSCALED_COLOR_1].image, 0.0f, 0.0f);
+        if (f->asr)
+            rl_ffx_clear(&f->vk, cmd, f->images[odd ? R_LUMA_HISTORY_2 : R_LUMA_HISTORY_1].image, 0.0f, 0.0f);
         rl_ffx_clear(&f->vk, cmd, f->images[R_SCENE_LUMINANCE].image, 0.0f, 0.0f);
         rl_ffx_clear(&f->vk, cmd, f->images[R_AUTO_EXPOSURE].image, -1.0f, 1e8f);
     }
@@ -667,7 +720,7 @@ bool rl_fsr2_record(rl_fsr2 *f, uint64_t cmd, const rl_upscale_inputs *in)
         { src_x, src_y },
         { src_x, src_y },
         { dst_x, dst_y },
-        { (dw + 15) / 16, (dh + 15) / 16 },
+        { f->asr ? dst_x : (dw + 15) / 16, f->asr ? dst_y : (dh + 15) / 16 },
     };
     for (uint32_t p = 0; p < npasses; p++) {
         const rl_ffx_pipeline *md = &f->modules[mods[p]];
@@ -722,7 +775,7 @@ void rl_fsr2_free(rl_fsr2 *f)
     rl_ffx_dump_free(f->dump, &f->vk);
     rl_changemask_free(f->moved);
     drop_images(f);
-    for (uint32_t m = 0; m < RL_FSR2_MODULES; m++)
+    for (uint32_t m = 0; m < MODULES; m++)
         rl_ffx_pipeline_free(&f->vk, &f->modules[m]);
     if (f->cb)
         f->vk.vkDestroyBuffer(f->vk.device, f->cb, NULL);
@@ -732,6 +785,8 @@ void rl_fsr2_free(rl_fsr2 *f)
         f->vk.vkDestroyDescriptorPool(f->vk.device, pool, NULL);
     if (f->set0_layout)
         f->vk.vkDestroyDescriptorSetLayout(f->vk.device, f->set0_layout, NULL);
+    if (f->point)
+        f->vk.vkDestroySampler(f->vk.device, f->point, NULL);
     if (f->sampler)
         f->vk.vkDestroySampler(f->vk.device, f->sampler, NULL);
     free(f);

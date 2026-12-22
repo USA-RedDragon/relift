@@ -8,8 +8,6 @@
 
 #include "vkf.h"
 
-/** @brief Most host swapchain images an overlay draws on. */
-#define VKF_OVERLAY_HOST_MAX 16u
 /** @brief Staging buffers, one per guest swapchain image (the caller's slot). */
 #define VKF_OVERLAY_SLOTS 8u
 
@@ -23,8 +21,8 @@ void vkf_overlay_free(vkf_overlay *o);
 /**
  * @brief Records the overlay over target (host image host_index, in TRANSFER_DST_OPTIMAL) and leaves it in
  * PRESENT_SRC_KHR. slot names the staging buffer, free once the previous submission of this command buffer is done.
- * Returns false and records nothing when there is nothing to draw.
  */
-bool vkf_overlay_record(vkf_overlay *o, VkCommandBuffer cb, uint32_t host_index, uint32_t slot, VkImage target);
+bool vkf_overlay_record(vkf_overlay *o, VkCommandBuffer cb, uint32_t host_index, uint32_t slot, VkImage target,
+                        bool (*wait_slots)(void *), void *user);
 
 #endif

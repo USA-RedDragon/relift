@@ -38,6 +38,7 @@ typedef struct rl_net_iface {
     uint32_t mask;
     /** @brief True for a loopback interface. */
     bool loopback;
+    uint32_t index;
 } rl_net_iface;
 
 /** @brief Fills up to max interfaces that are up and have an IPv4 address; returns how many. */
@@ -50,6 +51,7 @@ RL_RUNTIME_API bool rl_net_pick_iface(const char *want, rl_net_iface *out);
 
 /** @brief A UDP socket bound to ip:port (port 0 picks one), with SO_REUSEADDR and broadcast sending allowed. */
 RL_RUNTIME_API rl_net_sock *rl_net_udp(uint32_t ip, uint16_t port);
+RL_RUNTIME_API rl_net_sock *rl_net_udp_iface(uint32_t ip, uint16_t port, const rl_net_iface *iface);
 /** @brief A TCP socket listening on ip:port (port 0 picks one), with SO_REUSEADDR. */
 RL_RUNTIME_API rl_net_sock *rl_net_tcp_listen(uint32_t ip, uint16_t port, int backlog);
 /** @brief Starts a TCP connection from local_ip (0: any) to ip:port; rl_net_poll's RL_NET_OUT says when it is up. */

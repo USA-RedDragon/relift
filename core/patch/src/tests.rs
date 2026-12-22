@@ -1,5 +1,26 @@
 use super::*;
 
+fn apply(input: &[u8], patch: &[u8]) -> Result<Patched, Error> {
+    super::apply(input, patch, 32 * 1024 * 1024)
+}
+
+#[test]
+fn declared_outputs_and_ips_growth_must_fit_the_budget() {
+    let a = b"x";
+    let b = b"xy";
+    let mut bps = b"BPS1".to_vec();
+    varint(&mut bps, 1);
+    varint(&mut bps, 2);
+    varint(&mut bps, 0);
+    for patch in [
+        ups_of(a, b),
+        seal(bps, a, b),
+        b"PATCH\0\0\x01\0\x01yEOF".to_vec(),
+    ] {
+        assert_eq!(super::apply(a, &patch, 1), Err(Error::OutputTooLarge));
+    }
+}
+
 fn varint(out: &mut Vec<u8>, mut v: u64) {
     loop {
         let x = (v & 0x7f) as u8;
@@ -130,6 +151,18 @@ fn ups_on_a_wrong_base_that_still_produces_the_output_is_flagged() {
     p2[n - 4..].copy_from_slice(&c);
     let r = apply(&a, &p2).expect("applies");
     assert!(r.base_mismatch);
+}
+
+#[test]
+fn bps_target_copy_cannot_exceed_the_declared_output() {
+    let mut p = b"BPS1".to_vec();
+    varint(&mut p, 1);
+    varint(&mut p, 2);
+    varint(&mut p, 0);
+    varint(&mut p, 0);
+    varint(&mut p, (1 << 2) | 3);
+    varint(&mut p, 0);
+    assert_eq!(apply(b"x", &seal(p, b"x", b"xx")), Err(Error::OutOfRange));
 }
 
 #[test]

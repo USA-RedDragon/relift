@@ -3,6 +3,7 @@
  * @brief GameCube DI. Status latches at command completion, independently of PI masking.
  */
 #include "gc_int.h"
+#include "wii_ax.h"
 #include <math.h>
 #include <string.h>
 
@@ -23,6 +24,8 @@ bool rl_gc_mount_disc(rl_gc *m, const char *path)
     if (m->di.file)
         fclose(m->di.file);
     m->di = (rl_gc_di){.file = f, .size = (uint64_t)end};
+    if (m->model == RL_GC_WII)
+        rl_wii_ax_load_disc_coef(m, path);
     return true;
 }
 

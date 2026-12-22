@@ -81,6 +81,7 @@ ranlib=$nat/bin/llvm-ranlib
 nm=$nat/bin/llvm-nm
 export PATH="$nat/bin:$PATH"
 target=$TARGET
+wasm_cpu=-mcpu=generic
 
 if stage sysroot; then
   rm -rf "$work/builtins" "$work/wasi-libc-build" "$sysroot"
@@ -89,7 +90,8 @@ if stage sysroot; then
     -DCMAKE_C_COMPILER="$cc" -DCMAKE_CXX_COMPILER="$nat/bin/clang++" -DCMAKE_ASM_COMPILER="$cc" \
     -DCMAKE_AR="$ar" -DCMAKE_RANLIB="$ranlib" -DCMAKE_NM="$nm" \
     -DCMAKE_C_COMPILER_TARGET=$target -DCMAKE_CXX_COMPILER_TARGET=$target -DCMAKE_ASM_COMPILER_TARGET=$target \
-    -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY -DCMAKE_C_FLAGS="-O2 -ffile-prefix-map=$work=." \
+    -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY -DCMAKE_C_FLAGS="$wasm_cpu -O2 -ffile-prefix-map=$work=." \
+    -DCMAKE_ASM_FLAGS="$wasm_cpu" \
     -DLLVM_ENABLE_RUNTIMES=compiler-rt -DCOMPILER_RT_BUILD_BUILTINS=ON -DCOMPILER_RT_BUILD_SANITIZERS=OFF \
     -DCOMPILER_RT_BUILD_XRAY=OFF -DCOMPILER_RT_BUILD_LIBFUZZER=OFF -DCOMPILER_RT_BUILD_PROFILE=OFF \
     -DCOMPILER_RT_BUILD_MEMPROF=OFF -DCOMPILER_RT_BUILD_ORC=OFF -DCOMPILER_RT_BUILD_CTX_PROFILE=OFF \
@@ -103,6 +105,7 @@ if stage sysroot; then
   cmake -S "$libc" -B "$work/wasi-libc-build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_C_COMPILER="$cc" -DCMAKE_ASM_COMPILER="$cc" -DCMAKE_AR="$ar" -DCMAKE_RANLIB="$ranlib" -DCMAKE_NM="$nm" \
     -DTARGET_TRIPLE=$target -DBUILTINS_LIB="$work/libclang_rt.builtins-wasm32.a" \
+    -DCMAKE_C_FLAGS="$wasm_cpu" -DCMAKE_ASM_FLAGS="$wasm_cpu" \
     -DBUILD_SHARED=OFF -DBUILD_TESTS=OFF -DSETJMP=OFF -DCMAKE_INSTALL_PREFIX="$sysroot"
   ninja -C "$work/wasi-libc-build" -j"$jobs" install
   rm -rf "$res"
@@ -127,6 +130,7 @@ set(CMAKE_NM $nm)
 set(CMAKE_C_COMPILER_TARGET $target)
 set(CMAKE_CXX_COMPILER_TARGET $target)
 set(CMAKE_ASM_COMPILER_TARGET $target)
+set(CMAKE_ASM_FLAGS_INIT $wasm_cpu)
 set(CMAKE_SYSROOT $buildroot)
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
@@ -134,7 +138,7 @@ set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 EOF
-wasm_flags="-O2 -ffile-prefix-map=$work=. -D_WASI_EMULATED_MMAN"
+wasm_flags="$wasm_cpu -O2 -ffile-prefix-map=$work=. -D_WASI_EMULATED_MMAN"
 
 if stage libcxx; then
   rm -rf "$buildroot" "$work/libcxx"
@@ -157,7 +161,7 @@ fi
 if stage wasm; then
   rm -rf "$work/wasm"
   printf 'int __cxa_thread_atexit(void (*f)(void *), void *o, void *d) { (void)f; (void)o; (void)d; return 0; }\n' >"$work/thread-atexit.c"
-  "$cc" --target=$target -O2 -c "$work/thread-atexit.c" -o "$work/thread-atexit.o"
+  "$cc" --target=$target "$wasm_cpu" -O2 -c "$work/thread-atexit.c" -o "$work/thread-atexit.o"
   cmake -S "$llvm/llvm" -B "$work/wasm" -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE="$tcfile" -DCMAKE_C_FLAGS="$wasm_flags" \
     -DCMAKE_CXX_FLAGS="$wasm_flags -fno-exceptions" \
@@ -190,6 +194,8 @@ if stage pack; then
   mkdir -p "$stage_dir/resource/lib/wasm32-unknown-wasip1"
   cp "$work/libclang_rt.builtins-wasm32.a" "$stage_dir/resource/lib/wasm32-unknown-wasip1/libclang_rt.builtins.a"
   cp "$llvm/LICENSE.TXT" "$stage_dir/LICENSE-LLVM.TXT"
+  python3 "$here/wasi-notices.py" "$work/dl/wasi-libc.tar.gz" "$WASI_LIBC_SHA256" \
+    "$WASI_LIBC_COMMIT" "$stage_dir/sysroot/licenses/wasi-libc"
   python3 - "$stage_dir" "$LLVM_VERSION" "$TARGET" "$TOOLCHAIN_REVISION" "$WASI_LIBC_COMMIT" <<'PY'
 import hashlib, json, os, sys
 root, llvm, target, rev, libc = sys.argv[1:6]

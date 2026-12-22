@@ -21,7 +21,7 @@ use crate::import::BoxError;
 /// The file the embedding C source is written to, beside `program.c`.
 pub const C_FILE: &str = "relift_info.c";
 
-fn hex(b: &[u8]) -> String {
+pub(crate) fn hex(b: &[u8]) -> String {
     let mut s = String::with_capacity(b.len() * 2);
     for x in b {
         let _ = write!(s, "{x:02x}");
@@ -345,6 +345,26 @@ pub fn dump_control(game: &toml::Table) -> Result<Option<DumpControl>, String> {
     }))
 }
 
+pub(crate) const IMPORT_SOURCE: &str = ".relift-source.toml";
+
+fn import_dump_control(import: &Path, game: &toml::Table) -> Result<Option<DumpControl>, String> {
+    let path = import.join(IMPORT_SOURCE);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return dump_control(game),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    let mut source = text
+        .parse::<toml::Table>()
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    if let Some(table) = source.get_mut("game").and_then(toml::Value::as_table_mut)
+        && let Some(id) = game.get("game").and_then(|g| g.get("title_id"))
+    {
+        table.insert("title_id".into(), id.clone());
+    }
+    dump_control(&source)
+}
+
 /// What the game will show in place of its own name or icon, in one
 /// line: a dump without an icon shows a generated one; an import by an
 /// older relift whose dump is unknown, gone or changed shows the project
@@ -356,7 +376,7 @@ pub fn identity_gaps(
     id: &Identity,
     project: &str,
 ) -> Option<String> {
-    let dump = dump_control(game);
+    let dump = import_dump_control(import, game);
     let named = import.join("control.nacp").is_file()
         || import
             .join(relift_switch_formats::import::CONTROL_TITLE)
@@ -416,7 +436,7 @@ pub fn switch_document(
             .filter(|t| !t.is_empty());
     if nacp.is_none()
         && (named.is_none() || icon.is_none())
-        && let Ok(Some(d)) = dump_control(game)
+        && let Ok(Some(d)) = import_dump_control(import, game)
     {
         icon = icon.or(d.icon);
         nacp = d.nacp;
@@ -451,7 +471,7 @@ pub fn switch_document(
             .to_string(),
         version: r.get("version").and_then(|v| v.as_str()).map(String::from),
     });
-    let mut info = Info::new(env!("CARGO_PKG_VERSION"));
+    let mut info = Info::new(crate::cli::VERSION);
     info.identity = id;
     info.needs = Needs {
         romfs: match crate::gamedata::romfs(import) {
@@ -505,7 +525,7 @@ pub fn handheld_document(
     } else {
         identity::from_gb(rom)?
     };
-    let mut info = Info::new(env!("CARGO_PKG_VERSION"));
+    let mut info = Info::new(crate::cli::VERSION);
     info.identity = hack.map_or(id, |h| h.identity.clone());
     info.identity.names = std::iter::once(("default".to_string(), name.to_string())).collect();
     info.identity.default_language = info.identity.first_language();
@@ -533,7 +553,7 @@ pub fn macos_document(name: &str) -> Info {
 /// program has no header to read more from.
 #[must_use]
 pub fn linux_document(name: &str) -> Info {
-    let mut info = Info::new(env!("CARGO_PKG_VERSION"));
+    let mut info = Info::new(crate::cli::VERSION);
     info.identity.platform = "linux".into();
     info.identity.names = std::iter::once(("default".to_string(), name.to_string())).collect();
     info.identity.default_language = info.identity.first_language();
@@ -549,7 +569,7 @@ pub fn linux_document(name: &str) -> Info {
 /// the cartridge has no title or save information in its header.
 #[must_use]
 pub fn sms_document(name: &str, platform: &str, settings: Vec<Setting>, ports: &PortSet) -> Info {
-    let mut info = Info::new(env!("CARGO_PKG_VERSION"));
+    let mut info = Info::new(crate::cli::VERSION);
     info.identity.platform = platform.into();
     info.identity.names = std::iter::once(("default".to_string(), name.to_string())).collect();
     info.identity.default_language = info.identity.first_language();
@@ -576,7 +596,7 @@ pub fn n64_document(
     ports: &PortSet,
 ) -> Info {
     let h = rom.header();
-    let mut info = Info::new(env!("CARGO_PKG_VERSION"));
+    let mut info = Info::new(crate::cli::VERSION);
     info.identity.platform = "n64".into();
     info.identity.title_id = Some(
         h.game_id
@@ -611,8 +631,10 @@ pub fn nds_document(
     settings: Vec<Setting>,
     ports: &PortSet,
 ) -> Result<Info, BoxError> {
-    let (id, save) = identity::from_nds(rom)?;
-    let mut info = Info::new(env!("CARGO_PKG_VERSION"));
+    let (mut id, save) = identity::from_nds(rom)?;
+    id.icon = relift_nds_formats::Banner::from_rom(rom)
+        .and_then(|banner| crate::icon::from_rgba(32, 32, &banner.icon_rgba));
+    let mut info = Info::new(crate::cli::VERSION);
     info.identity = id;
     info.identity.names = std::iter::once(("default".to_string(), name.to_string())).collect();
     info.identity.default_language = info.identity.first_language();
@@ -652,15 +674,15 @@ pub fn image_id_c(image_id: &[u8; 32]) -> String {
     t
 }
 
-/// `relift info [binary]`: print the document of a built binary, from its
-/// section, without running it. Without an argument the project's last
-/// build is read.
+/// `relift info [binary]`: print the document of a built binary without
+/// running it, from its section or embedded AppImage filesystem. Without
+/// an argument the project's last build is read.
 ///
 /// # Errors
 ///
 /// The file cannot be read or holds no document.
 pub fn run(binary: Option<&Path>, project_exes: &[PathBuf]) -> Result<(), BoxError> {
-    use std::io::Write as _;
+    use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
     let path = match binary {
         Some(p) => p.to_path_buf(),
         None => project_exes
@@ -669,17 +691,25 @@ pub fn run(binary: Option<&Path>, project_exes: &[PathBuf]) -> Result<(), BoxErr
             .cloned()
             .ok_or("no built binary of this project; run relift build or name a binary")?,
     };
-    let image = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let appimage = image.get(8..11) == Some(b"AI\x02");
-    let stored;
-    let doc = if appimage {
-        stored = crate::appimage::read_info(&path)?;
-        stored.as_slice()
-    } else {
-        section::read(&image).map_err(|e| format!("{}: {e}", path.display()))?
+    let read_doc = || -> Result<Vec<u8>, BoxError> {
+        let mut file = std::fs::File::open(&path)?;
+        let metadata = file.metadata()?;
+        let len = metadata.len();
+        let mut header = [0; 11];
+        if len >= header.len() as u64 {
+            file.read_exact(&mut header)?;
+            if header.starts_with(b"\x7fELF") && &header[8..11] == b"AI\x02" {
+                return Ok(crate::appimage::read_info(&mut file, len)?);
+            }
+            file.seek(SeekFrom::Start(0))?;
+        }
+        let mut image = Vec::new();
+        file.read_to_end(&mut image)?;
+        Ok(section::read(&image)?.to_vec())
     };
+    let doc = read_doc().map_err(|e| format!("{}: {e}", path.display()))?;
     let mut out = std::io::stdout().lock();
-    out.write_all(doc)?;
+    out.write_all(&doc)?;
     out.flush()?;
     Ok(())
 }
@@ -687,6 +717,27 @@ pub fn run(binary: Option<&Path>, project_exes: &[PathBuf]) -> Result<(), BoxErr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ds_document_keeps_the_custom_title_and_cartridge_icon() {
+        let mut rom = vec![0u8; 0x200 + 0x840];
+        rom[0x68..0x6c].copy_from_slice(&0x200u32.to_le_bytes());
+        let read = |bytes: &[u8]| {
+            nds_document("Custom", bytes, vec![], &PortSet::default())
+                .unwrap()
+                .identity
+        };
+        assert!(read(&rom).icon.is_none());
+        rom[0x200] = 1;
+        rom[0x220] = 1;
+        rom[0x422] = 31;
+        let crc = relift_nds_formats::checksum::crc16(&rom[0x220..]);
+        rom[0x202..0x204].copy_from_slice(&crc.to_le_bytes());
+        let id = read(&rom);
+        assert_eq!(id.names["default"], "Custom");
+        let icon = id.icon.expect("cartridge icon");
+        assert_eq!((icon.width, icon.height), (32, 32));
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let d = Path::new(env!("CARGO_MANIFEST_DIR"))

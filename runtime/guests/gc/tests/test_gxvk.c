@@ -12,6 +12,8 @@
 #include "gc.h"
 #include "gxvk.h"
 #include "png.h"
+#include "relift/post.h"
+#include "relift/settings.h"
 
 #include <dirent.h>
 #include <stdio.h>
@@ -111,6 +113,61 @@ static void scene_init(scene *s, const quad *q)
 }
 
 static const quad FULL = { -1, -1, 1, 1, 0.5f, { 1, 1, 1, 1 } };
+
+TEST(gxvk_forced_msaa_resolves_only_forward_display_copies)
+{
+    setenv("RELIFT_GC_PE", "ordered", 0);
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("picture.aa", "msaa4x"), RL_SETTING_OK);
+    rl_gxvk *g = up();
+    if (!g) {
+        CHECK(getenv("RELIFT_TEST_GC_MSAA_REQUIRE") == NULL);
+        t_skip("no usable GameCube Vulkan renderer");
+        return;
+    }
+    CHECK_EQ(rl_settings_set("picture.aa", "off"), RL_SETTING_OK);
+    if (!rl_post_msaa_supported(4) && !getenv("RELIFT_TEST_GC_MSAA_REQUIRE")) {
+        rl_gxvk_destroy(g);
+        t_skip("no 4x attachmentless rasterization");
+        return;
+    }
+    CHECK(rl_post_msaa_supported(4));
+    uint8_t xfb[8];
+    rl_gxvk_set_mem1(g, xfb, sizeof xfb, NULL);
+    rl_gxvk_raw_capture(g, true);
+    scene s;
+    quad q = FULL;
+    q.x1 = 0.5f / 320.0f;
+    scene_init(&s, &q);
+    memset(s.tex, 255, sizeof s.tex);
+    rlfl_copy c = { .src = { 319, 30, 4, 1 }, .clear_color = 1, .clear_z = 1,
+                    .stride = 8, .y_scale = 256, .filter = { 0, 64, 0 } };
+    uint8_t pixels[16];
+    uint32_t w, h;
+    for (int pass = 0; pass < 5; pass++) {
+        s.regs[0x1100] = pass == 1 ? 1u << 9 : 0;
+        rl_gxvk_draw(g, &s.d);
+        if (pass == 2) {
+            rlfl_copy feedback = { .src = { 319, 30, 3, 1 }, .to_texture = 1 };
+            rl_gxvk_copy(g, &feedback);
+        }
+        if (pass == 3) {
+            uint8_t raw[4];
+            CHECK(rl_gxvk_read_efb(g, 320, 30, 1, 1, raw, NULL));
+            CHECK_EQ(raw[0], 0);
+        }
+        c.frame = pass + 1;
+        rl_gxvk_copy(g, &c);
+        CHECK_EQ(rl_gxvk_frame(g, pixels, sizeof pixels, &w, &h), c.frame);
+        CHECK_EQ(pixels[0], 255);
+        CHECK_EQ(pixels[4], pass == 0 || pass == 4 ? 128 : 0);
+        CHECK_EQ(pixels[8], 0);
+        CHECK_EQ(xfb[0], 235);
+        CHECK_EQ(xfb[2], pass == 0 || pass == 4 ? 126 : 16);
+        CHECK_EQ(xfb[4], 16);
+    }
+    rl_gxvk_destroy(g);
+}
 
 /** @brief The EFB pixel at x, y as 0xRRGGBBAA. */
 static uint32_t px(rl_gxvk *g, uint32_t x, uint32_t y)

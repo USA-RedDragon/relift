@@ -354,7 +354,7 @@ pub fn build_font(
         .into_iter()
         .map(|(code, variants)| {
             let controls = &codes[&code];
-            let at = font.delta_at[&code] as u32;
+
             Slot {
                 port: controls[0].port.clone(),
                 controls: controls
@@ -370,10 +370,22 @@ pub fn build_font(
                         family,
                         inputs,
                         code: own_codes.of_glyph[&(code, gid)],
-                        runs: vec![Run {
-                            offset: at,
-                            bytes: Built::delta(code, gid).to_vec(),
-                        }],
+                        runs: {
+                            let mut runs = Vec::new();
+                            if let Some(&offset) = font.delta_at.get(&code) {
+                                runs.push(Run {
+                                    offset: offset as u32,
+                                    bytes: Built::delta(code, gid).to_vec(),
+                                });
+                            }
+                            if let Some(&offset) = font.full_at.get(&code) {
+                                runs.push(Run {
+                                    offset: offset as u32,
+                                    bytes: u32::from(gid).to_be_bytes().to_vec(),
+                                });
+                            }
+                            runs
+                        },
                         live: Vec::new(),
                     })
                     .collect(),

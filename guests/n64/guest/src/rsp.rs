@@ -1204,6 +1204,81 @@ pub fn images_c(images: &[Image]) -> String {
 mod tests {
 
     #[test]
+    fn a_taken_edge_prepays_the_successor_pipeline_difference() {
+        let words = [
+            0x1422_0002u32,
+            0x0060_2021,
+            0x8c64_0000,
+            0x0080_2821,
+            0,
+            0,
+            0,
+            0,
+        ];
+        let ws = |w: u16| words.get(usize::from(w)).copied().map(pipe::op);
+        let blocks: Blocks = words
+            .iter()
+            .enumerate()
+            .map(|(i, &word)| {
+                let pc = i as u64 * 4;
+                let slot = words.get(i + 1).copied().unwrap_or(0);
+                (pc, Rsp.lift_at(pc, word, slot))
+            })
+            .collect();
+        let timing = plan_pipe(&blocks, &ws);
+        let mut branch = blocks[&0].as_ref().expect("branch").clone();
+        let exit = branch.exit.next;
+        let Next::Select {
+            cond,
+            taken,
+            not_taken,
+        } = exit
+        else {
+            panic!("conditional exit");
+        };
+        assert_eq!((taken, not_taken), (12, 8));
+        assert_eq!(
+            apply_pipe(&mut branch, exit, &timing[&0], &timing, 32, &ws),
+            0
+        );
+        branch.verify().expect("valid timed branch");
+
+        let charge = |choose_taken: bool| -> i64 {
+            branch
+                .insts
+                .iter()
+                .map(|i| match i.op {
+                    Op::Tick(n) => i64::from(n),
+                    Op::TickIf(c, n) if c == cond => i64::from(n) * i64::from(choose_taken),
+                    Op::TickIf(c, n) if branch.insts[c.index()].op == Op::Un(UnOp::Not, cond) => {
+                        i64::from(n) * i64::from(!choose_taken)
+                    }
+                    Op::TickIf(..) => panic!("unexpected condition"),
+                    Op::Intrinsic(ref c)
+                        if c.name.starts_with("rsp_pipe") || c.name == "rsp_tick" =>
+                    {
+                        panic!("expected static edge ticks")
+                    }
+                    _ => 0,
+                })
+                .sum()
+        };
+        let mut after = State::default();
+        let raw = i64::from(after.word(0, &ws) + after.word(1, &ws));
+        let mut live = after;
+        live.taken(3);
+        let mut canonical = timing[&taken].entry;
+        let exact = (3..8).map(|w| i64::from(live.word(w, &ws))).sum::<i64>();
+        let assumed = (3..8)
+            .map(|w| i64::from(canonical.word(w, &ws)))
+            .sum::<i64>();
+        assert_eq!(live, canonical, "successor pipelines converge");
+        assert_ne!(exact, assumed, "taken edge needs a correction");
+        assert_eq!(charge(true) + assumed, raw + 1 + exact);
+        assert_eq!(charge(false), raw);
+    }
+
+    #[test]
     fn a_delay_slot_reads_sp_after_the_branch_cycles() {
         let mut b = Rsp.lift_at(0xfcc, 0x1560_ffff, 0x400b_3000).expect("lifts");
         tick_before_slot_cop0(&mut b, 2);

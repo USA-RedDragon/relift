@@ -434,6 +434,10 @@ void nvn_diff_dispatch_begin(replay *r, const nvn_diff_dispatch *d)
     s->commands++;
     if (s->ndisp == MAX_DISP)
         return;
+    if (!nvn_vk_begin_report(r, "diff dispatch inputs")) {
+        df.npend = 0;
+        return;
+    }
     uint32_t di = s->ndisp++;
     ddisp *e = &s->disp[di];
     memset(e, 0, sizeof *e);
@@ -474,7 +478,6 @@ void nvn_diff_dispatch_begin(replay *r, const nvn_diff_dispatch *d)
     memcpy(e->tex, df.pend, (size_t)df.npend * sizeof df.pend[0]);
     e->ntex = df.npend;
     df.npend = 0;
-    nvn_vk_begin(r);
     nvn_vk_barrier(g.cb);
     if (d->ibuf) {
         uint64_t at = add_span(s, SPAN_INDIRECT, 0, 0, 12, di, UINT32_MAX);
@@ -514,7 +517,10 @@ void nvn_diff_dispatch_end(replay *r)
     if (!e || !s)
         return;
     uint32_t di = (uint32_t)(e - s->disp);
-    nvn_vk_begin(r);
+    if (!nvn_vk_begin_report(r, "diff dispatch outputs")) {
+        e->post_dropped = true;
+        return;
+    }
     nvn_vk_barrier(g.cb);
     uint64_t before = s->dropped_bytes;
     /* The written ranges, merged: storage buffers inside a compute base's span are copied once. */
@@ -588,7 +594,14 @@ void nvn_diff_present_record(replay *r, VkImage src, const uint32_t rect[4], uin
             df.zband = df.jump = false;
             return;
         }
-        nvn_vk_begin(r);
+        if (!nvn_vk_begin_report(r, "diff present image initialization")) {
+            nvn_vk_staging_free(&df.look_buf);
+            VK(vkDestroyImage)(g.dev, df.look, NULL);
+            VK(vkFreeMemory)(g.dev, df.look_mem, NULL);
+            df.look = NULL;
+            df.look_mem = NULL;
+            return;
+        }
         VkImageMemoryBarrier ib = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
                                     .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
                                     .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
@@ -600,7 +613,8 @@ void nvn_diff_present_record(replay *r, VkImage src, const uint32_t rect[4], uin
         VK(vkCmdPipelineBarrier)(g.cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0,
                                  NULL, 0, NULL, 1, &ib);
     }
-    nvn_vk_begin(r);
+    if (!nvn_vk_begin_report(r, "diff present"))
+        return;
     nvn_vk_barrier(g.cb);
     VkImageBlit b = { .srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
                       .srcOffsets = { { (int32_t)rect[0], (int32_t)rect[1], 0 },
@@ -672,7 +686,10 @@ static void save(replay *r, dslot *s, const rl_trigger_hit *hit)
     bool ok = f && nvn_vk_readback_new(&st, CHUNK);
     for (uint64_t at = 0; ok && at < s->used; at += CHUNK) {
         uint64_t n = s->used - at < CHUNK ? s->used - at : CHUNK;
-        nvn_vk_begin(r);
+        if (!nvn_vk_begin_report(r, "diff arena readback")) {
+            ok = false;
+            break;
+        }
         VkBufferCopy c = { .srcOffset = at, .dstOffset = 0, .size = n };
         VK(vkCmdCopyBuffer)(g.cb, s->buf, st.buf, 1, &c);
         nvn_vk_barrier(g.cb);
@@ -776,6 +793,17 @@ static void save(replay *r, dslot *s, const rl_trigger_hit *hit)
            (unsigned long long)s->frame, hit->source, hit->detail, s->ndisp, (unsigned long long)(s->used >> 20),
            s->dropped_bytes ? " (arena full: some outputs dropped)" : "", dir);
 }
+
+#ifdef RL_NVN_BEGIN_TEST
+#include "nvn_begin_check.h"
+
+void nvn_diff_test_save(replay *r)
+{
+    dslot s = { .used = 4 };
+    const rl_trigger_hit hit = { 0 };
+    save(r, &s, &hit);
+}
+#endif
 
 void nvn_diff_presented(replay *r, uint64_t frame)
 {

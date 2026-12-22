@@ -30,11 +30,14 @@ static uint8_t vram_at(const sms_tms *t, uint32_t a) { return t->vram[a & 0x3FFF
 
 static void poll(sms_tms *t) { t->irq_level = t->frame_pending && t->frame_enable; }
 
-void sms_tms_reset(sms_tms *t)
+uint32_t sms_tms_lines(const sms_tms *t) { return t->pal ? 313u : 262u; }
+
+void sms_tms_reset(sms_tms *t, bool pal)
 {
     sms_tms_frame_fn *f = t->on_frame;
     void *u = t->user;
     memset(t, 0, sizeof *t);
+    t->pal = pal;
     t->on_frame = f;
     t->user = u;
     t->overflow_index = 0x1F;
@@ -193,7 +196,7 @@ void sms_tms_run(sms_tms *t, uint64_t last)
         t->hcounter += n;
         if (t->hcounter == SMS_TMS_LINE) {
             t->hcounter = 0;
-            if (++t->vcounter == SMS_TMS_LINES)
+            if (++t->vcounter == sms_tms_lines(t))
                 t->vcounter = 0;
         }
     }
@@ -201,10 +204,11 @@ void sms_tms_run(sms_tms *t, uint64_t last)
 
 uint64_t sms_tms_frame_edge(const sms_tms *t)
 {
-    uint32_t ahead = (192u + SMS_TMS_LINES - t->vcounter) % SMS_TMS_LINES;
+    uint32_t lines = sms_tms_lines(t);
+    uint32_t ahead = (192u + lines - t->vcounter) % lines;
     uint64_t start = t->pos - t->hcounter + (uint64_t)ahead * SMS_TMS_LINE;
     if (start < t->pos)
-        start += (uint64_t)SMS_TMS_LINES * SMS_TMS_LINE;
+        start += (uint64_t)lines * SMS_TMS_LINE;
     return start;
 }
 

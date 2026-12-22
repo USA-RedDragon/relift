@@ -20,6 +20,25 @@ fn stderr(out: &Output) -> String {
 }
 
 #[test]
+fn info_reads_non_executable_appimage() {
+    let root = scratch(&format!("cli-appimage-info-{}", std::process::id()));
+    let path = root.join("fixture.AppImage");
+    let mut image = vec![0; 128];
+    image[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+    image[8..11].copy_from_slice(b"AI\x02");
+    image[40..48].copy_from_slice(&64u64.to_le_bytes());
+    image[52..54].copy_from_slice(&64u16.to_le_bytes());
+    image[58..60].copy_from_slice(&64u16.to_le_bytes());
+    image[60..62].copy_from_slice(&1u16.to_le_bytes());
+    image.extend_from_slice(include_bytes!("fixtures/appimage-info.squashfs"));
+    relift_cache::write_if_changed(&path, &image).unwrap();
+
+    let out = relift(&["info", path.to_str().unwrap()]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(out.stdout, b"{\"fixture\":\"appimage metadata\"}\n");
+}
+
+#[test]
 fn help_and_version_succeed() {
     for args in [&["--help"][..], &["--version"], &["build", "--help"]] {
         let out = relift(args);
@@ -57,6 +76,28 @@ fn every_stub_subcommand_fails_as_not_implemented() {
         "{}",
         stderr(&out)
     );
+}
+
+#[test]
+fn build_and_run_reject_an_invalid_project_guest() {
+    let root = scratch(&format!("cli-invalid-guest-{}", std::process::id())).join("game");
+    let manifest = root.join("relift.toml");
+    for (value, error) in [
+        ("\"not-a-guest\"", "unknown guest \"not-a-guest\""),
+        ("123", "game.guest must be a string"),
+    ] {
+        relift_cache::write_if_changed(&manifest, format!("[game]\nguest = {value}\n").as_bytes())
+            .unwrap();
+        for command in ["build", "run"] {
+            let out = relift_proc::command(env!("CARGO_BIN_EXE_relift"))
+                .current_dir(&root)
+                .args(["--cache-dir", root.join("cache").to_str().unwrap(), command])
+                .output()
+                .unwrap();
+            assert!(!out.status.success(), "relift {command} succeeded");
+            assert!(stderr(&out).contains(error), "{}", stderr(&out));
+        }
+    }
 }
 
 #[test]
@@ -103,11 +144,27 @@ fn a_toolchain_setting_that_names_no_tool_is_refused_before_the_build() {
 
 #[test]
 fn build_and_run_without_a_project_say_what_is_missing() {
+    let root = scratch(&format!("cli-no-project-{}", std::process::id()));
+    let project = root.join("game");
+    let run = |args: &[&str]| {
+        relift_proc::command(env!("CARGO_BIN_EXE_relift"))
+            .args(args)
+            .env_remove("RELIFT_JOBS")
+            .env_remove("RELIFT_CACHE_DIR")
+            .env("XDG_CACHE_HOME", root.join("cache"))
+            .env("XDG_CONFIG_HOME", root.join("config"))
+            .env_remove("RELIFT_LIBVPX_DIR")
+            .env_remove("RELIFT_DAV1D_DIR")
+            .current_dir(&project)
+            .output()
+            .expect("the relift binary runs")
+    };
     for (args, name) in [
         (&["build"][..], "build"),
         (&["run", "--trace-os", "--strict"], "run"),
+        (&["build", "--target", "ios-arm64"], "build"),
     ] {
-        let out = relift(args);
+        let out = run(args);
         assert!(!out.status.success(), "relift {args:?} succeeded");
         let err = stderr(&out);
         assert!(
@@ -120,11 +177,12 @@ fn build_and_run_without_a_project_say_what_is_missing() {
         );
         assert_eq!(err.lines().count(), 1, "{err}");
     }
-    let err = stderr(&relift(&["build", "--target", "a", "--target", "b"]));
+    let err = stderr(&run(&["build", "--target", "a", "--target", "b"]));
     assert!(
         err.contains("target a: only one target builds at a time"),
         "{err}"
     );
+    assert!(!root.join("cache/relift/sdk").exists());
 }
 
 #[test]
@@ -161,6 +219,25 @@ fn quiet_build_hides_the_cpu_change_note_but_not_a_build_error() {
             !quiet,
             "{err}"
         );
+    }
+}
+
+#[test]
+fn linux_preflights_bindings_even_without_an_explicit_program() {
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("linux-preflight");
+    std::fs::create_dir_all(&dir).unwrap();
+    relift_cache::write_if_changed(&dir.join("relift.toml"), b"[game]\nguest='linux'\n").unwrap();
+    for (slot, message) in [
+        ("game.import_dir", "game.program"),
+        ("game.rom", "game.rom is not applicable"),
+    ] {
+        let out = relift_proc::command(env!("CARGO_BIN_EXE_relift"))
+            .current_dir(&dir)
+            .args(["--original", slot, "absent", "settings", "--json"])
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "accepted {slot}");
+        assert!(stderr(&out).contains(message), "{}", stderr(&out));
     }
 }
 
@@ -244,6 +321,216 @@ fn a_game_toml_is_refused_with_the_new_name() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn appimage_preflight_checks_the_loader_without_fetching() {
+    let cache = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("loader-probe");
+    let _ = std::fs::remove_dir_all(&cache);
+    let canonical_cache = |path: &std::path::Path| {
+        path.parent()
+            .unwrap()
+            .canonicalize()
+            .unwrap()
+            .join(path.file_name().unwrap())
+    };
+    let tools = |policy| {
+        let out = relift(&[
+            "settings",
+            "--resources",
+            "host",
+            "--cache-dir",
+            cache.to_str().unwrap(),
+            "--package.appimage",
+            policy,
+        ]);
+        assert!(out.status.success(), "{}", stderr(&out));
+        let probe = serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap();
+        let arch = std::env::consts::ARCH;
+        if policy == "always" && relift::appimage_runtime::expected(arch).is_some() {
+            let mut runtime = probe["appimage_runtime"].clone();
+            let reported = std::path::Path::new(runtime["cache"].as_str().unwrap());
+            runtime["cache"] = serde_json::json!(canonical_cache(reported));
+            assert_eq!(
+                runtime,
+                serde_json::json!({
+                    "tag": relift::appimage_runtime::TAG,
+                    "legacy_tag": "toolchain-appimage-runtime-20251108-r2",
+                    "arch": arch,
+                    "sha256": relift::appimage_runtime::expected(arch),
+                    "cache": canonical_cache(&cache),
+                })
+            );
+        } else {
+            assert!(probe.get("appimage_runtime").is_none());
+        }
+        probe["tools"].clone()
+    };
+    assert_eq!(tools("always")["AppImage runtime"], false);
+    assert!(!cache.exists());
+    assert!(tools("never").get("AppImage runtime").is_none());
+    let path = relift::appimage_runtime::path(&cache, std::env::consts::ARCH);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    relift_cache::write_if_changed(&path, b"wrong pin").unwrap();
+    assert_eq!(tools("always")["AppImage runtime"], false);
+    assert_eq!(std::fs::read(path).unwrap(), b"wrong pin");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn appimage_preflight_follows_native_packaging() {
+    use relift::guests::{GUESTS, Package};
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("native-packaging");
+    std::fs::create_dir_all(&dir).unwrap();
+    let probe = |manifest: &str, args: &[&str], supported: bool, needs_tools: bool| {
+        relift_cache::write_if_changed(&dir.join("relift.toml"), manifest.as_bytes()).unwrap();
+        let out = relift_proc::command(env!("CARGO_BIN_EXE_relift"))
+            .current_dir(&dir)
+            .args(["settings", "--cache-dir", "cache", "--resources"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", stderr(&out));
+        let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        for tool in ["AppImage runtime", "AppImage tool"] {
+            assert_eq!(
+                doc["tools"][tool].is_boolean(),
+                needs_tools,
+                "{manifest} {args:?}: {doc}"
+            );
+        }
+        assert_eq!(doc["appimage_supported"], supported, "{manifest} {args:?}");
+        assert_eq!(
+            doc.get("appimage_runtime").is_some(),
+            needs_tools && relift::appimage_runtime::expected(std::env::consts::ARCH).is_some()
+        );
+    };
+    let host = &["host", "--package.appimage", "always"];
+    for guest in GUESTS {
+        let supported = guest.package == Package::Always;
+        probe(
+            &format!("[game]\nguest = '{}'", guest.key),
+            host,
+            supported,
+            supported,
+        );
+    }
+    probe("[game]", host, true, true);
+    probe(
+        "[game]",
+        &["host", "--package.appimage", "never"],
+        true,
+        false,
+    );
+    probe("[game]", &["android-arm64"], false, false);
+    relift_cache::write_if_changed(&dir.join("module.bin"), b"\0asm\x01\0\0\0").unwrap();
+    probe("", &["host", "--source", "module.bin"], false, false);
+    probe("", &["host", "--source", "unknown"], true, true);
+}
+
+#[test]
+fn windows_guest_needs_zig_even_with_a_clang_driver() {
+    let root = scratch("cli-managed-tools");
+    let project = root.join("game");
+    relift_cache::write_if_changed(&project.join("relift.toml"), b"[game]\nguest='windows'\n")
+        .unwrap();
+    let exe = env!("CARGO_BIN_EXE_relift");
+    for managed in [false, true] {
+        let mut cmd = relift_proc::command(exe);
+        cmd.current_dir(&project)
+            .env("PATH", &project)
+            .env_remove("RELIFT_ZIG")
+            .env_remove("RELIFT_NINJA")
+            .args([
+                "settings",
+                "--cache-dir",
+                "cache",
+                "--resources",
+                "host",
+                "--toolchain.clang",
+                exe,
+            ]);
+        if managed {
+            cmd.env("RELIFT_ZIG", exe).env("RELIFT_NINJA", exe);
+        }
+        let out = cmd.output().unwrap();
+        assert!(out.status.success(), "{}", stderr(&out));
+        let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(doc["tools"]["C compiler"], managed);
+        assert_eq!(doc["tools"]["Ninja"], managed);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn resources_use_effective_execute_access_without_starting_tools() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("effective-access");
+    let tool = dir.join("compiler");
+    relift_cache::write_if_changed(&tool, b"#!/bin/sh\n: > executed\n").unwrap();
+    for mode in [0o600, 0o650, 0o700] {
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(mode)).unwrap();
+        let control = relift_proc::command("/bin/sh")
+            .args(["-c", "test -x \"$1\"", "control"])
+            .arg(&tool)
+            .status()
+            .unwrap();
+        assert!(matches!(control.code(), Some(0 | 1)));
+        let path = tool.to_str().unwrap();
+        let out = import_in(
+            &dir,
+            &[
+                "settings",
+                "--resources",
+                "host",
+                "--toolchain.clang",
+                path,
+                "--toolchain.ninja",
+                path,
+            ],
+        );
+        assert!(out.status.success(), "{out:?}");
+        let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        for name in ["C compiler", "Ninja"] {
+            assert_eq!(doc["tools"][name], control.success(), "{name} {mode:o}");
+        }
+        assert!(!dir.join("executed").exists());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn resources_check_bare_commands_on_path_not_in_the_project() {
+    let root = scratch("preflight-path");
+    let project = root.join("game");
+    let name = "project-tool";
+    let bin = root.join(name);
+    let local = project.join(name);
+    for on_path in [true, false] {
+        std::os::unix::fs::symlink("/bin/sh", if on_path { &bin } else { &local }).unwrap();
+        let out = relift_proc::command(env!("CARGO_BIN_EXE_relift"))
+            .current_dir(&project)
+            .args([
+                "settings",
+                "--resources",
+                "host",
+                "--toolchain.clang",
+                name,
+                "--toolchain.ninja",
+                name,
+            ])
+            .env("PATH", &root)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(doc["tools"]["C compiler"], on_path);
+        assert_eq!(doc["tools"]["Ninja"], on_path);
+        if on_path {
+            std::fs::remove_file(&bin).unwrap();
+        }
+    }
+}
+
 #[test]
 fn settings_resources_checks_the_selected_targets_and_job_cost() {
     let out = relift(&[
@@ -272,6 +559,156 @@ fn settings_resources_checks_the_selected_targets_and_job_cost() {
     );
 }
 
+#[test]
+fn apple_preflight_requires_static_vulkan_even_without_sdl() {
+    let dir = scratch("apple-vulkan-preflight");
+    let probe = |guest: &str| {
+        relift_cache::write_if_changed(
+            &dir.join("relift.toml"),
+            format!("[game]\nguest='{guest}'\n").as_bytes(),
+        )
+        .unwrap();
+        let out = import_in(
+            &dir,
+            &[
+                "--cache-dir",
+                "cache",
+                "settings",
+                "--resources",
+                "macos-arm64",
+            ],
+        );
+        assert!(out.status.success(), "{}", stderr(&out));
+        let doc = serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap();
+        doc["tools"].clone()
+    };
+    let libs = "Apple libraries (macos-arm64)";
+    let vk = "MoltenVK (macos-arm64)";
+    assert!(probe("gb")[libs].is_null());
+    assert_eq!(probe("switch")[vk], false);
+    assert_eq!(probe("n64")[libs], false);
+    assert_eq!(probe("n64")[vk], false);
+    let archive = |cpu: u32| {
+        let mut bytes =
+            b"!<arch>\nobject.o/       0           0     0     644     32        `\n".to_vec();
+        bytes.extend(
+            [0xfeed_facf, cpu, 0, 1, 0, 0, 0, 0]
+                .into_iter()
+                .flat_map(u32::to_le_bytes),
+        );
+        bytes
+    };
+    for (sdk, file) in [
+        ("sdl3", "libSDL3.a"),
+        ("opus", "libopus.a"),
+        ("moltenvk", "libMoltenVK.a"),
+    ] {
+        let path = dir.join("cache/sdk").join(sdk).join("arm64-macos/lib");
+        std::fs::create_dir_all(&path).unwrap();
+        relift_cache::write_if_changed(&path.join(file), &archive(0x0100_0007)).unwrap();
+        let wrong = probe("n64");
+        assert_eq!(wrong[vk], false);
+        assert_eq!(wrong[libs], sdk == "moltenvk");
+        relift_cache::write_if_changed(&path.join(file), &archive(0x0100_000c)).unwrap();
+        assert_eq!(probe("n64")[vk], sdk == "moltenvk");
+    }
+    assert_eq!(probe("n64")[libs], true);
+}
+
+#[test]
+fn resource_preflight_reports_the_shared_cli_cache_namespace() {
+    use std::path::{Path, PathBuf};
+    let root = scratch("cli-cache-namespace");
+    let first = root.join("one/game");
+    let sibling = root.join("two/game");
+    std::fs::create_dir_all(&first).unwrap();
+    std::fs::create_dir_all(&sibling).unwrap();
+    let cache = root.join("shared");
+    assert!(!cache.exists());
+    let settings = |project: &Path| {
+        let out = import_in(
+            project,
+            &[
+                "--cache-dir",
+                "../../shared",
+                "settings",
+                "--resources",
+                "host",
+            ],
+        );
+        assert!(out.status.success(), "{}", stderr(&out));
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    let expected = cache.join("projects/game");
+    let expected_log = relift::paths::canonical(&root)
+        .unwrap()
+        .join("shared/projects/game/build/host/.ninja_log");
+    for project in [&first, &sibling] {
+        let doc = settings(project);
+        let reported = doc["cache_namespace"].as_str().map(PathBuf::from);
+        assert_eq!(reported.as_deref(), Some(expected.as_path()));
+        assert_eq!(Path::new(doc["logs"][0].as_str().unwrap()), expected_log);
+    }
+    assert!(!cache.exists(), "preflight must not create the cache");
+    relift_cache::write_if_changed(&cache, b"not a directory").unwrap();
+    assert!(settings(&first)["cache_namespace"].is_null());
+}
+
+#[cfg(unix)]
+#[test]
+fn resource_preflight_reports_non_utf8_project_paths_without_panicking() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+    let root = scratch("cli-resource-byte-path");
+    let project = root.join(OsStr::from_bytes(b"project-\xff"));
+    std::fs::create_dir(&project).unwrap();
+    let out = import_in(
+        &project,
+        &["--cache-dir", "cache", "settings", "--resources", "host"],
+    );
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert!(out.stdout.is_empty(), "{out:?}");
+    assert!(stderr(&out).contains("UTF-8"), "{out:?}");
+    assert!(!stderr(&out).contains("panicked"), "{out:?}");
+    assert!(!project.join("cache").exists());
+}
+
+#[test]
+fn library_resource_preflight_needs_no_originals_or_switch_tools() {
+    let dir = scratch("cli-library-resource-preflight");
+    std::fs::create_dir_all(dir.join("source/exefs")).unwrap();
+    relift_cache::write_if_changed(&dir.join("source/exefs/main"), b"NSO0").unwrap();
+    for manifest in [
+        "[library]\nguest='linux'\nnamespace='app'\nroot='missing.so'\nabi='missing.toml'\n",
+        "[[library]]\nguest='linux'\nnamespace='app'\nroot='missing.so'\nabi='missing.toml'\n",
+    ] {
+        relift_cache::write_if_changed(&dir.join("relift.toml"), manifest.as_bytes()).unwrap();
+        let out = import_in(
+            &dir,
+            &[
+                "--cache-dir",
+                "cache",
+                "settings",
+                "--resources",
+                "host",
+                "--package.appimage",
+                "always",
+                "--source",
+                "source",
+            ],
+        );
+        assert!(out.status.success(), "{}", stderr(&out));
+        let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert!(doc["work"].is_null(), "{doc}");
+        assert_eq!(doc["appimage_supported"], false, "{doc}");
+        assert!(doc["tools"].get("AppImage runtime").is_none(), "{doc}");
+        assert!(doc["tools"].get("AppImage tool").is_none(), "{doc}");
+        assert!(doc["tools"].get("NASM").is_none(), "{doc}");
+        assert!(!dir.join("build").exists());
+        assert!(!dir.join("cache").exists());
+    }
+}
+
 fn check_launcher_fields(value: &serde_json::Value) {
     if value["x-relift-launcher"] == "settings" {
         assert!(!value["title"].as_str().unwrap().trim().is_empty());
@@ -294,6 +731,62 @@ fn check_launcher_fields(value: &serde_json::Value) {
     if let Some(fields) = value.as_object() {
         fields.values().for_each(check_launcher_fields);
     }
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn settings_uses_this_projects_validated_apple_sdks() {
+    let project = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("apple-schema");
+    let sdk = project.join("sdk");
+    let cache = project.join("local-cache/apple");
+    std::fs::create_dir_all(&cache).unwrap();
+    relift_cache::write_if_changed(&project.join("relift.toml"), b"cache-dir = 'local-cache'\n")
+        .unwrap();
+    for (file, data) in [
+        (
+            "SDKSettings.json",
+            r#"{"Version":"15.0","SupportedTargets":{"macosx":{"Archs":["x86_64"]}}}"#,
+        ),
+        ("usr/include/stdio.h", "stub"),
+        ("usr/include/pthread.h", "stub"),
+        ("usr/lib/libSystem.tbd", "stub"),
+        ("usr/lib/libc++.tbd", "stub"),
+        ("usr/lib/libiconv.tbd", "stub"),
+        ("usr/lib/libm.tbd", "stub"),
+    ] {
+        let path = sdk.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        relift_cache::write_if_changed(&path, data.as_bytes()).unwrap();
+    }
+    relift_cache::write_if_changed(
+        &cache.join("macosx.json"),
+        &serde_json::to_vec(&sdk).unwrap(),
+    )
+    .unwrap();
+    relift_cache::write_if_changed(&cache.join("iphoneos.json"), b"invalid JSON").unwrap();
+    let settings = |args: &[&str]| {
+        let out = relift_proc::command(env!("CARGO_BIN_EXE_relift"))
+            .arg("settings")
+            .args(args)
+            .current_dir(&project)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", stderr(&out));
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    assert_eq!(
+        settings(&["--json"])["x-relift-apple-sdks"],
+        serde_json::json!(["macos-x64"])
+    );
+    let resources = settings(&["--resources", "macos-x64,macos-arm64"]);
+    assert_eq!(resources["tools"]["Apple SDK (macos-x64)"], true);
+    assert_eq!(resources["tools"]["Apple SDK (macos-arm64)"], false);
+    std::fs::remove_file(sdk.join("usr/lib/libiconv.tbd")).unwrap();
+    assert_eq!(
+        settings(&["--json"])["x-relift-apple-sdks"],
+        serde_json::json!([])
+    );
+    std::fs::remove_dir_all(project).unwrap();
 }
 
 #[test]
@@ -422,6 +915,134 @@ fn the_example_config_loads() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn push_replaces_a_same_size_local_edit_with_unchanged_mtime() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let root = scratch("push-local-edit");
+    relift_cache::write_if_changed(
+        &root.join("game/relift.toml"),
+        b"[game]\nguest = \"switch\"\n",
+    )
+    .unwrap();
+    let host = root.join("cache/projects/game/import/romfs.img");
+    fs::create_dir_all(host.parent().unwrap()).unwrap();
+    relift_cache::write_if_changed(&host, b"old").unwrap();
+    let device = root.join("phone.img");
+    relift_cache::write_if_changed(&device, b"old").unwrap();
+    let adb = root.join("platform-tools/adb");
+    fs::create_dir_all(adb.parent().unwrap()).unwrap();
+    relift_cache::write_if_changed(&adb, include_bytes!("support/push-local-adb.sh")).unwrap();
+    fs::set_permissions(adb, fs::Permissions::from_mode(0o700)).unwrap();
+    let push = || {
+        let out = relift_proc::command(env!("CARGO_BIN_EXE_relift"))
+            .arg("--cache-dir")
+            .arg(root.join("cache"))
+            .args(["push", "--target", "android-arm64"])
+            .current_dir(root.join("game"))
+            .env("RELIFT_TOOLCHAIN_ANDROID_SDK", &root)
+            .env("RELIFT_PACKAGE_ANDROID_ID", "dev.test.game")
+            .env("ANDROID_HOME", &root)
+            .env("MOCK_ADB_FILE", &device)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", stderr(&out));
+    };
+    push();
+    let mtime = fs::metadata(&host).unwrap().modified().unwrap();
+    relift_cache::write_if_changed(&host, b"new").unwrap();
+    fs::File::open(&host).unwrap().set_modified(mtime).unwrap();
+    assert_eq!(fs::metadata(&host).unwrap().modified().unwrap(), mtime);
+    push();
+    assert_eq!(
+        fs::read(&device).unwrap(),
+        b"new",
+        "push reused a stale digest"
+    );
+}
+
+#[cfg(target_os = "linux")]
+fn push_repairs_a_same_size_device_edit(target: &str, program: &str, script: &[u8]) {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let root = scratch(target);
+    relift_cache::write_if_changed(
+        &root.join("game/relift.toml"),
+        b"[game]\nguest = \"switch\"\n",
+    )
+    .unwrap();
+    let local = root.join("cache/projects/game/import/romfs.img");
+    fs::create_dir_all(local.parent().unwrap()).unwrap();
+    relift_cache::write_if_changed(&local, b"new").unwrap();
+    let remote = root.join("phone.img");
+    relift_cache::write_if_changed(&remote, b"old").unwrap();
+    let tool = root.join(program);
+    fs::create_dir_all(tool.parent().unwrap()).unwrap();
+    relift_cache::write_if_changed(&tool, script).unwrap();
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o700)).unwrap();
+    let log = root.join("copies");
+    let push = || {
+        let path = std::env::join_paths(
+            [root.clone()]
+                .into_iter()
+                .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+        )
+        .unwrap();
+        let out = relift_proc::command(env!("CARGO_BIN_EXE_relift"))
+            .arg("--cache-dir")
+            .arg(root.join("cache"))
+            .args(["push", "--target", target, "--device", "fixture"])
+            .current_dir(root.join("game"))
+            .env("RELIFT_TOOLCHAIN_ANDROID_SDK", &root)
+            .env("RELIFT_PACKAGE_ANDROID_ID", "dev.test.game")
+            .env("ANDROID_HOME", &root)
+            .env("MOCK_ADB_FILE", &remote)
+            .env("MOCK_COPIES", &log)
+            .env("PATH", path)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", stderr(&out));
+    };
+    push();
+    assert_eq!(fs::read(&remote).unwrap(), b"new", "initial copy");
+    relift_cache::write_if_changed(&remote, b"bad").unwrap();
+    push();
+    assert_eq!(
+        fs::read(&remote).unwrap(),
+        b"new",
+        "same-size remote change"
+    );
+    push();
+    assert_eq!(
+        fs::read(&log).unwrap(),
+        b"copy\ncopy\n",
+        "matches need no copy"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn android_push_repairs_a_same_size_device_edit() {
+    push_repairs_a_same_size_device_edit(
+        "android-arm64",
+        "platform-tools/adb",
+        include_bytes!("support/push-local-adb.sh"),
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn ios_push_repairs_a_same_size_device_edit() {
+    push_repairs_a_same_size_device_edit(
+        "ios-arm64",
+        "xcrun",
+        include_bytes!("support/push-local-xcrun.sh"),
+    );
+}
+
 fn import_in(dir: &std::path::Path, args: &[&str]) -> Output {
     relift_proc::command(env!("CARGO_BIN_EXE_relift"))
         .args(args)
@@ -451,6 +1072,81 @@ fn scratch(name: &str) -> std::path::PathBuf {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("game")).expect("the project dir is creatable");
     root.canonicalize().expect("the scratch dir resolves")
+}
+
+#[test]
+fn rejected_import_leaves_no_project_for_an_unrelated_build() {
+    let root = scratch(&format!("cli-rejected-import-{}", std::process::id()));
+    let project = root.join("game");
+    let other = root.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    let file = root.join("bad.iso");
+    relift_cache::write_if_changed(&file, &[0; 32]).unwrap();
+    let tree = root.join("bad-tree");
+    std::fs::create_dir(&tree).unwrap();
+    for (input, cache_name, error) in [
+        (file, "file-cache", "unknown magic"),
+        (tree, "tree-cache", "exefs"),
+    ] {
+        let cache = root.join(cache_name);
+        let cache_dir = cache.to_str().unwrap();
+        let out = import_in(
+            &project,
+            &["--cache-dir", cache_dir, "import", input.to_str().unwrap()],
+        );
+        assert!(!out.status.success());
+        assert!(stderr(&out).contains(error), "{}", stderr(&out));
+
+        let out = import_in(&other, &["--cache-dir", cache_dir, "build"]);
+        assert!(!out.status.success());
+        let err = stderr(&out);
+        assert!(
+            err.starts_with("relift build: relift.toml: not found"),
+            "{err}"
+        );
+        assert!(!cache.join("projects/game").exists());
+    }
+}
+
+#[test]
+fn import_honors_the_explicit_guest_before_writing() {
+    let root = scratch("cli-import-chosen-guest");
+    let project = root.join("game");
+    let input = root.join("example.wasm");
+    let cache = root.join("cache");
+    relift_cache::write_if_changed(&input, b"\0asm\x01\0\0\0").unwrap();
+    let run = |guest| {
+        import_in(
+            &project,
+            &[
+                "--cache-dir",
+                cache.to_str().unwrap(),
+                "import",
+                input.to_str().unwrap(),
+                "--guest",
+                guest,
+            ],
+        )
+    };
+    let mismatch = run("gb");
+    assert!(
+        !mismatch.status.success(),
+        "wrong guest unexpectedly imported"
+    );
+    assert!(
+        stderr(&mismatch).contains("does not match guest `gb`"),
+        "{}",
+        stderr(&mismatch)
+    );
+    assert!(!project.join("relift.toml").exists());
+    assert!(!cache.exists());
+    let matching = run("wasm");
+    assert!(matching.status.success(), "{}", stderr(&matching));
+    assert!(
+        std::fs::read_to_string(project.join("relift.toml"))
+            .unwrap()
+            .contains("guest = \"wasm\"")
+    );
 }
 
 #[test]

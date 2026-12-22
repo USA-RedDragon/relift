@@ -112,8 +112,16 @@ cd.cmd.1D	CDROM command 1Dh GetQ	CDROM command
 cd.cmd.1E	CDROM command 1Eh ReadTOC	CDROM command
 cd.cmd.1F	CDROM command 1Fh VideoCD	CDROM command
 cd.cmd.20-4F	CDROM commands 20h-4Fh (invalid)	CDROM command
-cd.cmd.50-57	CDROM secret commands 50h-57h (unlock, region patch, SCEx)	CDROM command
-cd.test.04	Test 04h/05h Start/Stop SCEx reading	CDROM test
+cd.cmd.50	CDROM command 50h Secret command	CDROM command
+cd.cmd.51	CDROM command 51h Secret command	CDROM command
+cd.cmd.52	CDROM command 52h Secret command	CDROM command
+cd.cmd.53	CDROM command 53h Secret command	CDROM command
+cd.cmd.54	CDROM command 54h Secret command	CDROM command
+cd.cmd.55	CDROM command 55h Secret command	CDROM command
+cd.cmd.56	CDROM command 56h Secret command	CDROM command
+cd.cmd.57	CDROM command 57h SecretLock	CDROM command
+cd.test.04	Test 04h Start SCEx reading	CDROM test
+cd.test.05	Test 05h Stop SCEx reading and return counters	CDROM test
 cd.test.20	Test 20h Get CDROM BIOS date and version	CDROM test
 cd.test.21	Test 21h Get CDROM controller chip ID	CDROM test
 cd.test.22	Test 22h Get CDROM region string	CDROM test
@@ -313,11 +321,16 @@ bios.A0.51	A0(51h) LoadAndExecute	BIOS A0 functions
 bios.A0.54	A0(54h) CdInit	BIOS A0 functions
 bios.A0.55	A0(55h) _bu_init	BIOS A0 functions
 bios.A0.56	A0(56h) CdRemove	BIOS A0 functions
+bios.A0.70	A0(70h) _bu_init alias	BIOS A0 functions
 bios.A0.96	A0(96h) AddCDROMDevice	BIOS A0 functions
 bios.A0.97	A0(97h) AddMemCardDevice	BIOS A0 functions
 bios.A0.98	A0(98h) AddDuartTtyDevice	BIOS A0 functions
 bios.A0.99	A0(99h) AddDummyTtyDevice	BIOS A0 functions
-bios.A0.group.string	A0(0Ah-32h) string and number helpers not listed (atoi, strtol, strncmp, strchr, strstr, qsort, bsearch...)	BIOS A0 functions
+bios.A0.AB	A0(ABh) _card_info	BIOS A0 functions
+bios.A0.AC	A0(ACh) _card_load	BIOS A0 functions
+bios.A0.AD	A0(ADh) _card_auto	BIOS A0 functions
+bios.A0.AF	A0(AFh) card_write_test	BIOS A0 functions
+bios.A0.group.string	A0(0Ah-32h) unlisted string and integer helpers (atoi, strtol, strncmp, strchr, strstr); atof, strtod, qsort and bsearch are not implemented	BIOS A0 functions
 bios.A0.group.rest	A0(4Fh-B5h) other functions (CD-ROM async API, memory card, exception helpers, system error)	BIOS A0 functions
 bios.B0.00	B0(00h) alloc_kernel_memory	BIOS B0 functions
 bios.B0.01	B0(01h) free_kernel_memory	BIOS B0 functions
@@ -360,11 +373,13 @@ bios.B0.42	B0(42h) firstfile	BIOS B0 functions
 bios.B0.43	B0(43h) nextfile	BIOS B0 functions
 bios.B0.44	B0(44h) rename	BIOS B0 functions
 bios.B0.45	B0(45h) erase	BIOS B0 functions
+bios.B0.46	B0(46h) undelete	BIOS B0 functions
 bios.B0.47	B0(47h) AddDrv	BIOS B0 functions
 bios.B0.48	B0(48h) DelDrv	BIOS B0 functions
 bios.B0.4A	B0(4Ah) InitCard	BIOS B0 functions
 bios.B0.4B	B0(4Bh) StartCard	BIOS B0 functions
 bios.B0.4C	B0(4Ch) StopCard	BIOS B0 functions
+bios.B0.4D	B0(4Dh) _card_info_subfunc	BIOS B0 functions
 bios.B0.4E	B0(4Eh) write_card_sector	BIOS B0 functions
 bios.B0.4F	B0(4Fh) read_card_sector	BIOS B0 functions
 bios.B0.50	B0(50h) allow_new_card	BIOS B0 functions
@@ -372,7 +387,10 @@ bios.B0.54	B0(54h) GetLastError	BIOS B0 functions
 bios.B0.55	B0(55h) GetLastFileError	BIOS B0 functions
 bios.B0.56	B0(56h) GetC0Table	BIOS B0 functions
 bios.B0.57	B0(57h) GetB0Table	BIOS B0 functions
+bios.B0.58	B0(58h) _card_chan	BIOS B0 functions
 bios.B0.5B	B0(5Bh) ChangeClearPad	BIOS B0 functions
+bios.B0.5C	B0(5Ch) _card_status	BIOS B0 functions
+bios.B0.5D	B0(5Dh) _card_wait	BIOS B0 functions
 bios.B0.group.rest	B0 other functions (outdated pad calls, Krom, device tests, card info)	BIOS B0 functions
 bios.C0.00	C0(00h) EnqueueTimerAndVblankIrqs	BIOS C0 functions
 bios.C0.01	C0(01h) EnqueueSyscallHandler	BIOS C0 functions
@@ -409,6 +427,7 @@ sio.pad.digital	Digital pad poll (01h 42h, ID 41h, 5Ah, two button bytes)	pad pr
 sio.pad.id	Pad ID bytes for analog, DualShock, neGcon, mouse and light gun	pad protocol
 sio.pad.config	Pad config mode and commands 43h-4Fh (analog mode, rumble, status)	pad protocol
 sio.pad.multitap	Multitap	pad protocol
+sio.pad.host	Host DualShock sticks, buttons and analog-mode toggle	pad protocol
 sio.pad.ports	Two controller ports with /ACK timing	pad protocol
 sio.card.flag	Memory card select 81h and FLAG byte (new card bit)	memcard protocol
 sio.card.read	Memory card read R (5Ah 5Dh, address, 128 bytes, checksum, G)	memcard protocol

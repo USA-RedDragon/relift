@@ -33,7 +33,8 @@ typedef struct site {
 typedef struct alloc {
     VkDeviceMemory m;
     uint64_t size;
-    uint32_t site;
+    uint32_t site, heap;
+    nvn_memory_purpose purpose;
     bool local;
 } alloc;
 
@@ -50,6 +51,18 @@ static struct {
     uintptr_t base;
     int log;
 } S = { .mu = PTHREAD_MUTEX_INITIALIZER };
+
+static _Thread_local nvn_memory_purpose memory_purpose;
+static _Thread_local uintptr_t memory_site;
+
+static const char *const purpose_names[NVN_MEM_PURPOSES] = {
+    "other", "texture", "astc", "bc3", "target", "mirror", "staging",
+};
+
+static uint32_t heap_of(uint32_t type)
+{
+    return type < g.memprops.memoryTypeCount ? g.memprops.memoryTypes[type].heapIndex : VK_MAX_MEMORY_HEAPS;
+}
 
 static uint32_t site_of(uintptr_t at)
 {
@@ -85,7 +98,8 @@ static void note(VkDeviceMemory m, uint64_t size, uint32_t type, uintptr_t at)
     }
     uint32_t k = site_of(at);
     bool local = local_type(type);
-    S.live[S.nlive++] = (alloc){ m, size, k, local };
+    S.live[S.nlive++] = (alloc){ .m = m, .size = size, .site = k, .heap = heap_of(type),
+                               .purpose = memory_purpose, .local = local };
     site *s = &S.sites[k];
     s->live++;
     s->made++;
@@ -120,14 +134,25 @@ static void forget(VkDeviceMemory m)
     pthread_mutex_unlock(&S.mu);
 }
 
+static void purpose_report(int level);
+
+static void purpose_oom(nvn_memory_purpose purpose, const VkMemoryAllocateInfo *info)
+{
+    rl_log(RL_LOG_WARN, "nvn", "out of device memory: heap=%u purpose=%s requested=%llu",
+           heap_of(info->memoryTypeIndex), purpose_names[purpose], (unsigned long long)info->allocationSize);
+    purpose_report(RL_LOG_WARN);
+}
+
 static VkResult alloc_wrap(VkDevice d, const VkMemoryAllocateInfo *ai,
                                                  const VkAllocationCallbacks *cb, VkDeviceMemory *m)
 {
-    uintptr_t at = (uintptr_t)__builtin_return_address(0);
+    uintptr_t at = memory_site ? memory_site : (uintptr_t)__builtin_return_address(0);
     rl_vkacct_from(at); /* the core's object accounting below counts it at the same site */
     VkResult r = S.real_alloc(d, ai, cb, m);
     if (r == VK_SUCCESS)
         note(*m, ai->allocationSize, ai->memoryTypeIndex, at);
+    else if (r == VK_ERROR_OUT_OF_DEVICE_MEMORY && !memory_site)
+        purpose_oom(NVN_MEM_OTHER, ai);
     return r;
 }
 
@@ -184,6 +209,57 @@ void nvn_memsites_totals(uint64_t *local, uint64_t *other)
     pthread_mutex_unlock(&S.mu);
 }
 
+void nvn_memsites_residency(nvn_memory_residency *out)
+{
+    memset(out, 0, sizeof *out);
+    pthread_mutex_lock(&S.mu);
+    for (uint32_t i = 0; i < S.nlive; ++i) {
+        const alloc *entry = &S.live[i];
+        if (entry->heap < VK_MAX_MEMORY_HEAPS)
+            out->bytes[entry->heap][entry->purpose] += entry->size;
+    }
+    pthread_mutex_unlock(&S.mu);
+}
+
+void nvn_memsites_retag(VkDeviceMemory memory, nvn_memory_purpose purpose)
+{
+    pthread_mutex_lock(&S.mu);
+    for (uint32_t i = S.nlive; i-- > 0;) {
+        if (S.live[i].m == memory) {
+            S.live[i].purpose = purpose;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&S.mu);
+}
+
+VkResult nvn_memsites_allocate(nvn_memory_purpose purpose, const VkMemoryAllocateInfo *info, VkDeviceMemory *out)
+{
+    nvn_memory_purpose saved_purpose = memory_purpose;
+    uintptr_t saved_site = memory_site;
+    memory_purpose = purpose;
+    memory_site = (uintptr_t)__builtin_return_address(0);
+    VkResult rc = VK(vkAllocateMemory)(g.dev, info, NULL, out);
+    memory_purpose = saved_purpose;
+    memory_site = saved_site;
+    if (rc == VK_ERROR_OUT_OF_DEVICE_MEMORY)
+        purpose_oom(purpose, info);
+    return rc;
+}
+
+static void purpose_report(int level)
+{
+    nvn_memory_residency residency;
+    nvn_memsites_residency(&residency);
+    for (uint32_t heap = 0; heap < g.memprops.memoryHeapCount; ++heap) {
+        const uint64_t *b = residency.bytes[heap];
+        rl_log(level, "nvn", "GPU allocation bytes by purpose: heap %u staging=%llu mirror=%llu target=%llu texture=%llu astc=%llu bc3=%llu other=%llu",
+               heap, (unsigned long long)b[NVN_MEM_STAGING], (unsigned long long)b[NVN_MEM_MIRROR],
+               (unsigned long long)b[NVN_MEM_TARGET], (unsigned long long)b[NVN_MEM_TEXTURE],
+               (unsigned long long)b[NVN_MEM_ASTC], (unsigned long long)b[NVN_MEM_BC3], (unsigned long long)b[NVN_MEM_OTHER]);
+    }
+}
+
 void nvn_memsites_report(void)
 {
     if (S.log == 0) {
@@ -192,6 +268,7 @@ void nvn_memsites_report(void)
     }
     if (S.log < 0 || !S.real_alloc)
         return;
+    purpose_report(RL_LOG_INFO);
     pthread_mutex_lock(&S.mu);
     site top[TOP];
     uint32_t n = 0;

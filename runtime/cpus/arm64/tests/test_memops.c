@@ -232,6 +232,96 @@ TEST(a_pair_store_exclusive_fails_after_another_pair_restored_the_value)
     CHECK_EQ(rl_stxp64(&a, g_mem, 0x900, 5, 6, RL_ORD_SC), 1);
 }
 
+TEST(idle_exclusive_slots_do_not_advance_but_live_reservations_still_fail)
+{
+    rl_ctx *c = boot();
+    CHECK(c);
+    const uint64_t a = 0x1100, b = 0x1110;
+    uint32_t idle = rl_excl_gen_of(a);
+    rl_atomic(g_mem, a, 8, RL_AT_ADD, 1, RL_ORD_SC);
+    rl_cas(g_mem, a, 8, 1, 2, RL_ORD_SC);
+    rl_stlr(g_mem, a, 8, 3);
+    CHECK_EQ(rl_excl_gen_of(a), idle);
+
+    rl_excl monitor = {0};
+    rl_ldx(&monitor, g_mem, a, 8, RL_ORD_SC);
+    rl_atomic(g_mem, a, 8, RL_AT_ADD, 1, RL_ORD_SC);
+    rl_atomic(g_mem, a, 8, RL_AT_ADD, UINT64_MAX, RL_ORD_SC);
+    CHECK_EQ(rl_stx(&monitor, g_mem, a, 8, 4, RL_ORD_SC), 1);
+    idle = rl_excl_gen_of(a);
+    rl_stlr(g_mem, a, 8, 3);
+    CHECK_EQ(rl_excl_gen_of(a), idle);
+
+    rl_ldx(&monitor, g_mem, a, 8, RL_ORD_SC);
+    rl_ldx(&monitor, g_mem, a + 8, 8, RL_ORD_SC);
+    rl_ldx(&monitor, g_mem, b, 8, RL_ORD_SC);
+    rl_stlr(g_mem, a, 8, 3);
+    CHECK_EQ(rl_excl_gen_of(a), idle);
+    uint32_t live = rl_excl_gen_of(b);
+    rl_stlr(g_mem, b, 8, 3);
+    CHECK(rl_excl_gen_of(b) != live);
+    rl_clrex(&monitor);
+    live = rl_excl_gen_of(b);
+    rl_stlr(g_mem, b, 8, 3);
+    CHECK_EQ(rl_excl_gen_of(b), live);
+
+    struct rl_thread *t = rl_thread_alloc();
+    CHECK(t);
+    rl_ldx(&t->ctx->excl, g_mem, b, 8, RL_ORD_SC);
+    rl_thread_free(t);
+    rl_stlr(g_mem, b, 8, 3);
+    CHECK_EQ(rl_excl_gen_of(b), live);
+}
+
+enum { OPEN_ABA_ADDR = 0x1200, OPEN_ABA_ROUNDS = 20000 };
+struct open_aba_gate {
+    pthread_mutex_t lock;
+    pthread_cond_t changed;
+    bool ready;
+};
+
+static void *open_aba_writer(void *arg)
+{
+    struct open_aba_gate *gate = arg;
+    for (unsigned i = 0; i < OPEN_ABA_ROUNDS; i++) {
+        pthread_mutex_lock(&gate->lock);
+        while (!gate->ready)
+            pthread_cond_wait(&gate->changed, &gate->lock);
+        rl_atomic(g_mem, OPEN_ABA_ADDR, 8, RL_AT_ADD, 1, RL_ORD_PLAIN);
+        rl_atomic(g_mem, OPEN_ABA_ADDR, 8, RL_AT_ADD, UINT64_MAX, RL_ORD_PLAIN);
+        gate->ready = false;
+        pthread_cond_signal(&gate->changed);
+        pthread_mutex_unlock(&gate->lock);
+    }
+    return NULL;
+}
+
+TEST(exclusive_monitor_rejects_an_aba_from_a_concurrent_atomic_writer)
+{
+    CHECK(boot());
+    rl_st64(g_mem, OPEN_ABA_ADDR, 100);
+    struct open_aba_gate gate = { .lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER };
+    pthread_t writer;
+    CHECK_EQ(pthread_create(&writer, NULL, open_aba_writer, &gate), 0);
+    rl_excl monitor = {0};
+    unsigned accepted = 0;
+    for (unsigned i = 0; i < OPEN_ABA_ROUNDS; i++) {
+        uint64_t value = rl_ldx(&monitor, g_mem, OPEN_ABA_ADDR, 8, RL_ORD_PLAIN);
+        pthread_mutex_lock(&gate.lock);
+        gate.ready = true;
+        pthread_cond_signal(&gate.changed);
+        while (gate.ready)
+            pthread_cond_wait(&gate.changed, &gate.lock);
+        pthread_mutex_unlock(&gate.lock);
+        accepted += rl_stx(&monitor, g_mem, OPEN_ABA_ADDR, 8, value, RL_ORD_PLAIN) == 0;
+    }
+    CHECK_EQ(pthread_join(writer, NULL), 0);
+    CHECK_EQ(pthread_cond_destroy(&gate.changed), 0);
+    CHECK_EQ(pthread_mutex_destroy(&gate.lock), 0);
+    CHECK_EQ(accepted, 0);
+    CHECK_EQ(rl_ld64(g_mem, OPEN_ABA_ADDR), 100);
+}
+
 TEST(a_release_store_or_atomic_to_the_granule_fails_the_store_exclusive)
 {
     rl_ctx *c = boot();

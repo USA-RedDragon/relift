@@ -307,6 +307,7 @@ static inline void rl_sched_stall_inline(rl_sched_cpu *c, uint64_t cycles)
 }
 /** @brief The tick up to which events have run: every active CPU has reached it. */
 RL_RUNTIME_API uint64_t rl_sched_time(const rl_sched *s);
+RL_RUNTIME_API uint64_t rl_sched_next_event(const rl_sched *s);
 
 /**
  * @brief The budget's slow path without interrupt entry: runs due events,

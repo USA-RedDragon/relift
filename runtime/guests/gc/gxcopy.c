@@ -121,23 +121,66 @@ void gx_display_copy(gx_memory mem, const gx_source *s)
     }
 }
 
-static uint8_t channel(float value)
+static int64_t round_binary32_q25(int64_t value)
 {
-    return (uint8_t)(value < 0 ? 0 : value > 255 ? 255 : value);
+    uint64_t magnitude = (uint64_t)(value < 0 ? -value : value);
+    if (magnitude < (UINT64_C(1) << 24))
+        return value;
+    unsigned shift = (unsigned)(64 - __builtin_clzll(magnitude)) - 24;
+    uint64_t step = UINT64_C(1) << shift;
+    uint64_t bias = step / 2 - 1 + ((magnitude >> shift) & 1);
+    int64_t rounded = (int64_t)((magnitude + bias) & ~(step - 1));
+    return value < 0 ? -rounded : rounded;
+}
+
+static uint8_t q25_channel(int64_t sum)
+{
+    int64_t rounded = round_binary32_q25(sum);
+    if (rounded <= 0)
+        return 0;
+    int64_t value = rounded >> 25;
+    return value > 255 ? 255 : (uint8_t)value;
+}
+
+static void xfb_pair(const uint8_t src[4], uint8_t *out, unsigned first, unsigned pixels)
+{
+    int u = (int)src[1] - 128, v = (int)src[3] - 128;
+    int chroma[] = {1596 * v, -392 * u - 813 * v, 2017 * u};
+    for (unsigned x = first; x < first + pixels; ++x, out += 4) {
+        int luma = (int)src[2 * x] - 16;
+        int y = 1164 * luma;
+        int rgb[] = {y + chroma[0], y + chroma[1], y + chroma[2]};
+        bool boundary = false;
+        for (unsigned i = 0; i < 3; ++i) {
+            out[i] = rgb[i] < 0 ? 0 : rgb[i] >= 255000 ? 255 : (uint8_t)(rgb[i] / 1000);
+            boundary |= rgb[i] >= 1000 && rgb[i] <= 255000 && rgb[i] % 1000 == 0;
+        }
+        if (boundary) {
+            int64_t exact_luma = round_binary32_q25(INT64_C(39057360) * luma);
+            int64_t red = round_binary32_q25(INT64_C(53552872) * v);
+            int64_t green_u = round_binary32_q25(INT64_C(13153337) * u);
+            int64_t green_v = round_binary32_q25(INT64_C(27279754) * v);
+            int64_t blue = round_binary32_q25(INT64_C(67679288) * u);
+            out[0] = q25_channel(exact_luma + red);
+            out[1] = q25_channel(round_binary32_q25(exact_luma - green_u) - green_v);
+            out[2] = q25_channel(exact_luma + blue);
+        }
+        out[3] = 255;
+    }
 }
 
 void gx_scanline(const uint8_t *src, uint8_t *out, unsigned width)
 {
-    /* Dolphin's software XFB decoder uses studio-range BT.601 with
-     * single-precision coefficients and truncation, not integer rounding. */
-    for (unsigned x = 0; x < width; x++) {
-        float y = 1.164f * ((int)src[2 * x] - 16);
-        float u = (int)src[2 * (x & ~1u) + 1] - 128, v = (int)src[2 * (x & ~1u) + 3] - 128;
-        out[4 * x] = channel(y + 1.596f * v);
-        out[4 * x + 1] = channel(y - 0.392f * u - 0.813f * v);
-        out[4 * x + 2] = channel(y + 2.017f * u);
-        out[4 * x + 3] = 255;
+    uintptr_t a = (uintptr_t)src, b = (uintptr_t)out;
+    if (b >= a ? (b - a) / 4 < width / 2 + width % 2 : (a - b) / 4 < width) {
+        for (unsigned x = 0; x < width; ++x, out += 4)
+            xfb_pair(src + (size_t)(x / 2) * 4, out, x % 2, 1);
+        return;
     }
+    for (; width >= 2; width -= 2, src += 4, out += 8)
+        xfb_pair(src, out, 0, 2);
+    if (width)
+        xfb_pair(src, out, 0, 1);
 }
 
 static void pack(uint8_t *tile, unsigned i, unsigned format, const uint8_t p[4])

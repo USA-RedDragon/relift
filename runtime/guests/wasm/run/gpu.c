@@ -3,6 +3,7 @@
  * pointer crosses the ABI. Requests complete synchronously on wgpu-native;
  * map completion is driven by DevicePoll on this same command thread. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <wasm.h>
 #include <wgpu.h>
@@ -13,30 +14,178 @@
         X(CommandEncoder) X(RenderPassEncoder) X(CommandBuffer)
 #define KIND(T) K##T,
 enum kind { KNone, TYPES(KIND) };
-static struct {
+typedef struct {
     enum kind kind;
     void *ptr;
-} objects[256];
-static uint32_t used;
+    WGPUDevice owner;
+    uint32_t next;
+    uint16_t generation;
+} object;
+static object *objects;
+static uint32_t used, available, live, empty;
+static size_t capacity;
 static WGPUDevice device;
+
+typedef struct mapping {
+    struct mapping *next;
+    uint32_t owner, offset, size, addr;
+    uint64_t capacity;
+} mapping;
+static mapping *ranges;
+
+static void recycle(uint32_t id)
+{
+    for (mapping *r = ranges; r; r = r->next)
+        if (r->owner == id)
+            r->owner = 0;
+    for (mapping *hi = ranges; hi && hi->next;) {
+        mapping *lo = hi->next;
+        if (hi->owner || lo->owner || lo->addr + lo->capacity != hi->addr) {
+            hi = lo;
+            continue;
+        }
+        hi->addr = lo->addr;
+        hi->capacity += lo->capacity;
+        hi->next = lo->next;
+        free(lo);
+    }
+}
+
+static uint32_t mapped_range(rl_ctx *c, uint8_t *mem, WGPUBuffer buffer, uint32_t id, uint32_t off, uint32_t n)
+{
+    mapping *slot = NULL;
+    for (mapping *r = ranges; r; r = r->next) {
+        if (r->owner == id && r->offset == off && r->size == n)
+            return r->addr;
+        if (!r->owner && r->capacity >= n && (!slot || slot->capacity > r->capacity))
+            slot = r;
+    }
+    const void *src = wgpuBufferGetConstMappedRange(buffer, off, n);
+    if (!src)
+        return 0;
+    uint32_t pages = (uint32_t)(((uint64_t)n + 65535) >> 16);
+    uint64_t bytes = (uint64_t)pages << 16;
+    if (slot && bytes && slot->capacity > bytes) {
+        mapping *tail = calloc(1, sizeof *tail);
+        if (!tail)
+            return 0;
+        tail->next = slot->next;
+        tail->addr = slot->addr;
+        tail->capacity = slot->capacity - bytes;
+        slot->next = tail;
+        slot->addr += (uint32_t)tail->capacity;
+        slot->capacity = bytes;
+    }
+    if (!slot && !c->shared && ranges && !ranges->owner && ranges->addr + ranges->capacity == c->mem_size) {
+        uint32_t delta = pages - (uint32_t)(ranges->capacity >> 16);
+        if (rl_wasm_grow(c, mem, c->mem_size, delta) == UINT32_MAX)
+            return 0;
+        slot = ranges;
+        slot->capacity = bytes;
+    }
+    if (!slot) {
+        slot = malloc(sizeof *slot);
+        if (!slot)
+            return 0;
+        uint32_t page = rl_wasm_grow(c, mem, c->mem_size, pages + !c->mem_size);
+        if (page == UINT32_MAX) {
+            free(slot);
+            return 0;
+        }
+        slot->addr = (page ? page : 1) << 16;
+        slot->capacity = (uint64_t)pages << 16;
+        slot->next = ranges;
+        ranges = slot;
+    }
+    slot->owner = id;
+    slot->offset = off;
+    slot->size = n;
+    memcpy(mem + slot->addr, src, n);
+    return slot->addr;
+}
+
+#define RELEASE(T) case K##T: wgpu##T##Release(ptr); break;
+static void release_native(enum kind k, void *ptr)
+{
+    switch (k) {
+        TYPES(RELEASE)
+    case KNone: break;
+    }
+}
+
 static uint32_t save(enum kind k, void *ptr)
 {
-    if (!ptr || used == 255)
+    if (!ptr)
         return 0;
-    objects[++used].kind = k;
-    objects[used].ptr = ptr;
-    return used;
+    uint32_t slot = available;
+    uint16_t generation = 0;
+    if (slot) {
+        available = objects[slot].next;
+        generation = objects[slot].generation;
+    } else {
+        if (used == UINT16_MAX) {
+            release_native(k, ptr);
+            return 0;
+        }
+        if ((size_t)used + 1 >= capacity) {
+            size_t cap = capacity ? capacity * 2 : 16;
+            object *more = realloc(objects, cap * sizeof *more);
+            if (!more) {
+                release_native(k, ptr);
+                return 0;
+            }
+            objects = more;
+            capacity = cap;
+        }
+        slot = ++used;
+    }
+    objects[slot] = (object){.kind = k, .ptr = ptr, .generation = generation};
+    live++;
+    return ((uint32_t)generation << 16) | slot;
 }
-#define RELEASE(T)                                                                                           \
-    case K##T:                                                                                               \
-        wgpu##T##Release(objects[used].ptr);                                                                 \
-        break;
+
+static object *lookup(uint32_t id, enum kind k)
+{
+    uint16_t slot = (uint16_t)id;
+    if (!slot || slot > used)
+        return NULL;
+    object *o = &objects[slot];
+    return o->kind == k && o->generation == (id >> 16) ? o : NULL;
+}
+
+static void release(uint32_t slot)
+{
+    object o = objects[slot];
+    if (o.kind == KBuffer)
+        recycle(((uint32_t)o.generation << 16) | slot);
+    if (o.kind == KDevice)
+        device = NULL;
+    objects[slot] = (object){0};
+    if (o.generation != UINT16_MAX) {
+        objects[slot].generation = o.generation + 1;
+        objects[slot].next = available;
+        available = slot;
+    }
+    live--;
+    release_native(o.kind, o.ptr);
+    if (o.owner)
+        wgpuDeviceRelease(o.owner);
+}
+
 void rl_wasm_gpu_close(void)
 {
-    for (; used; used--)
-        switch (objects[used].kind) {
-            TYPES(RELEASE) default : break;
-        }
+    for (uint32_t id = used; id; id--)
+        if (objects[id].kind != KNone)
+            release(id);
+    while (ranges) {
+        mapping *next = ranges->next;
+        free(ranges);
+        ranges = next;
+    }
+    free(objects);
+    objects = NULL;
+    used = available = empty = 0;
+    capacity = 0;
 }
 #define API(name) RL_LIFTED(rlw_env__wgpu##name)
 #define A(i) ((uint32_t)c->fp[i])
@@ -48,12 +197,12 @@ void rl_wasm_gpu_close(void)
         }                                                                                                    \
     } while (0)
 #define GET(T, v, id)                                                                                        \
-    uint32_t v##_id = (id);                                                                                  \
-    CHECK(v##_id <= used && objects[v##_id].kind == K##T);                                                   \
-    WGPU##T v = objects[v##_id].ptr
+    uint32_t v##_id = (id);                                                                                   \
+    object *v##_obj = lookup(v##_id, K##T);                                                                   \
+    CHECK(v##_obj);                                                                                           \
+    WGPU##T v = v##_obj->ptr
 #define PUT(T, val)                                                                                          \
     do {                                                                                                     \
-        CHECK(used < 255);                                                                                   \
         c->fp[0] = save(K##T, (val));                                                                        \
         CHECK(c->fp[0]);                                                                                     \
         return RL_OK;                                                                                        \
@@ -85,7 +234,7 @@ static int string_view(rl_ctx *c, uint8_t *mem, const uint32_t *v, WGPUStringVie
 }
 API(CreateInstance)
 {
-    CHECK(!A(0) && !used);
+    CHECK(!A(0) && !live);
     PUT(Instance, wgpuCreateInstance(NULL));
 }
 
@@ -104,8 +253,9 @@ static void device_done(WGPURequestDeviceStatus status, WGPUDevice d, WGPUString
 {
     (void)msg;
     (void)unused;
-    device = d;
-    *(completion *)out = (completion){status, save(KDevice, d)};
+    uint32_t id = save(KDevice, d);
+    device = id ? d : NULL;
+    *(completion *)out = (completion){status, id};
 }
 static void map_done(WGPUMapAsyncStatus status, WGPUStringView msg, void *out, void *unused)
 {
@@ -124,7 +274,6 @@ static uint64_t complete(rl_ctx *c, uint8_t *mem, uint32_t info, completion r, W
     CHECK(e.fn && e.value && c->depth < c->depth_max && e.frame <= (uint64_t)(c->fp_hi - c->fp));
     const uint32_t *arity = c->mod->func_arity[e.value - 1];
     CHECK(arity[0] == (map ? 4u : 5u) && !arity[1] && (uint64_t)(c->fp_hi - c->fp) >= arity[0]);
-    static uint32_t empty;
     if (!empty) {
         uint32_t page = rl_wasm_grow(c, mem, c->mem_size, 1);
         CHECK(page != UINT32_MAX);
@@ -148,7 +297,7 @@ static uint64_t complete(rl_ctx *c, uint8_t *mem, uint32_t info, completion r, W
 API(InstanceRequestAdapter)
 {
     GET(Instance, i, A(0));
-    CHECK(!A(1) && used < 255);
+    CHECK(!A(1));
     completion r = {0};
     WGPUFuture f = wgpuInstanceRequestAdapter(
         i, NULL,
@@ -159,7 +308,7 @@ API(InstanceRequestAdapter)
 API(AdapterRequestDevice)
 {
     GET(Adapter, a, A(0));
-    CHECK(!A(1) && !device && used < 255);
+    CHECK(!A(1) && !device);
     completion r = {0};
     WGPUFuture f = wgpuAdapterRequestDevice(
         a, NULL,
@@ -243,7 +392,12 @@ API(DeviceCreateBuffer)
     WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
     bd.usage = wide(v + 4);
     bd.size = wide(v + 6);
-    PUT(Buffer, wgpuDeviceCreateBuffer(d, &bd));
+    uint32_t id = save(KBuffer, wgpuDeviceCreateBuffer(d, &bd));
+    CHECK(id);
+    wgpuDeviceAddRef(d);
+    objects[(uint16_t)id].owner = d;
+    c->fp[0] = id;
+    return RL_OK;
 }
 API(DeviceCreateCommandEncoder)
 {
@@ -320,14 +474,14 @@ API(QueueSubmit)
 API(BufferMapAsync)
 {
     GET(Buffer, b, A(0));
-    CHECK(c->fp[1] == WGPUMapMode_Read && device);
+    CHECK(c->fp[1] == WGPUMapMode_Read && b_obj->owner);
     static completion r;
     r = (completion){0};
     WGPUFuture f = wgpuBufferMapAsync(b, WGPUMapMode_Read, A(2), A(3),
                                       (WGPUBufferMapCallbackInfo){.mode = WGPUCallbackMode_AllowSpontaneous,
                                                                   .callback = map_done,
                                                                   .userdata1 = &r});
-    wgpuDevicePoll(device, 1, NULL);
+    wgpuDevicePoll(b_obj->owner, 1, NULL);
     return complete(c, mem, A(4), r, f, 1);
 }
 API(BufferGetConstMappedRange)
@@ -335,17 +489,23 @@ API(BufferGetConstMappedRange)
     GET(Buffer, b, A(0));
     uint32_t n = A(2);
     CHECK(n && n != UINT32_MAX);
-    const void *src = wgpuBufferGetConstMappedRange(b, A(1), n);
-    CHECK(src);
-    uint32_t page = rl_wasm_grow(c, mem, c->mem_size, (uint32_t)(((uint64_t)n + 65535) >> 16));
-    CHECK(page != UINT32_MAX);
-    memcpy(mem + (page << 16), src, n);
-    c->fp[0] = page << 16;
+    c->fp[0] = mapped_range(c, mem, b, b_id, A(1), n);
+    CHECK(c->fp[0]);
     return RL_OK;
 }
 API(BufferUnmap)
 {
     GET(Buffer, b, A(0));
     wgpuBufferUnmap(b);
+    recycle(b_id);
     return RL_OK;
 }
+#define RELEASE_API(T)                                                                                       \
+    API(T##Release)                                                                                          \
+    {                                                                                                        \
+        uint32_t id = A(0);                                                                                   \
+        CHECK(lookup(id, K##T));                                                                              \
+        release((uint16_t)id);                                                                               \
+        return RL_OK;                                                                                        \
+    }
+TYPES(RELEASE_API)

@@ -29,6 +29,8 @@
 /* Bit numbers are the digital pad's active-low SIO reply, inverted by SIO itself. */
 #define PAD_CONTROLS(X) \
     X(0,  "select",   RL_CONTROL_BUTTON, "back",           ",key:backspace") \
+    X(1,  "l3",       RL_CONTROL_BUTTON, "left_stick",     "") \
+    X(2,  "r3",       RL_CONTROL_BUTTON, "right_stick",    "") \
     X(3,  "start",    RL_CONTROL_BUTTON, "start",          ",key:enter") \
     X(4,  "up",       RL_CONTROL_BUTTON, "dpad_up",        ",key:up") \
     X(5,  "right",    RL_CONTROL_BUTTON, "dpad_right",     ",key:right") \
@@ -46,17 +48,25 @@
 #define P1(bit, id, kind, pad, key) {id, kind, "gamepad:" pad key},
 #define P2(bit, id, kind, pad, key) {id, kind, "gamepad:" pad},
 #define BIT(bit, id, kind, pad, key) bit,
-static const rl_control_decl p1[] = {PAD_CONTROLS(P1)};
-static const rl_control_decl p2[] = {PAD_CONTROLS(P2)};
+#define ANALOG_CONTROLS(X) \
+    X(0, "rx", RL_CONTROL_AXIS, "right_x", "") \
+    X(0, "ry", RL_CONTROL_AXIS, "right_y", "") \
+    X(0, "lx", RL_CONTROL_AXIS, "left_x", "") \
+    X(0, "ly", RL_CONTROL_AXIS, "left_y", "") \
+    X(0, "analog", RL_CONTROL_BUTTON, "guide", ",key:f6")
+static const rl_control_decl p1[] = {PAD_CONTROLS(P1) ANALOG_CONTROLS(P1)};
+static const rl_control_decl p2[] = {PAD_CONTROLS(P2) ANALOG_CONTROLS(P2)};
+#undef ANALOG_CONTROLS
 static const uint8_t pad_bits[] = {PAD_CONTROLS(BIT)};
 #undef BIT
 #undef P2
 #undef P1
 #undef PAD_CONTROLS
 
-enum { CONTROLS = sizeof pad_bits, AUDIO_RATE = 44100, AUDIO_CHUNK = 512, AUDIO_PRIME_NS = 500000000 };
-static const rl_port_decl ports[] = {{"p1", "PlayStation Digital Pad", CONTROLS, p1},
-                                    {"p2", "PlayStation Digital Pad", CONTROLS, p2}};
+enum { PAD_BUTTONS = sizeof pad_bits, RX = PAD_BUTTONS, RY, LX, LY, ANALOG, CONTROLS,
+       AUDIO_RATE = 44100, AUDIO_CHUNK = 512, AUDIO_PRIME_NS = 500000000 };
+static const rl_port_decl ports[] = {{"p1", "PlayStation DualShock", CONTROLS, p1},
+                                    {"p2", "PlayStation DualShock", CONTROLS, p2}};
 
 typedef struct host {
     const rl_ps1_program *p;
@@ -67,9 +77,20 @@ typedef struct host {
     rl_control_ref controls[2][CONTROLS];
     uint64_t frame_limit, audio_prime_until;
     rl_pacing_frame_clock frame_clock;
-    bool no_audio, audio_started;
+    bool no_audio, audio_started, analog_down[2];
     atomic_bool quit, save_now;
 } host;
+
+static uint8_t stick_byte(float value)
+{
+    if (value >= -0.05f && value <= 0.05f)
+        return 0x80;
+    if (value <= -1.0f)
+        return 0;
+    if (value >= 1.0f)
+        return 255;
+    return (uint8_t)(128.0f + (value < 0 ? 128.0f : 127.0f) * value + 0.5f);
+}
 
 static void sample_pads(host *h)
 {
@@ -77,10 +98,20 @@ static void sample_pads(host *h)
     rl_input_sample(&input);
     for (unsigned p = 0; p < 2; p++) {
         uint16_t buttons = 0;
-        for (unsigned i = 0; i < CONTROLS; i++)
-            if (rl_ports_eval(h->controls[p][i], &input) >= 0.5f)
+        const rl_control_ref *controls = h->controls[p];
+        for (unsigned i = 0; i < PAD_BUTTONS; i++)
+            if (rl_ports_eval(controls[i], &input) >= 0.5f)
                 buttons |= (uint16_t)(1u << pad_bits[i]);
         rl_ps1_set_pad(h->run.m, p, true, buttons);
+        rl_ps1_set_pad_sticks(h->run.m, p,
+                              stick_byte(rl_ports_eval(controls[RX], &input)),
+                              stick_byte(-rl_ports_eval(controls[RY], &input)),
+                              stick_byte(rl_ports_eval(controls[LX], &input)),
+                              stick_byte(-rl_ports_eval(controls[LY], &input)));
+        bool down = rl_ports_eval(controls[ANALOG], &input) >= 0.5f;
+        if (down && !h->analog_down[p])
+            rl_ps1_pad_analog_button(h->run.m, p);
+        h->analog_down[p] = down;
     }
 }
 

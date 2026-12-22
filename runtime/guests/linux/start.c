@@ -192,8 +192,11 @@ static int build_stack(rl_ctx *c, const rl_linux_program *p, int argc, char **ar
         snprintf(preload, sizeof preload, "LD_PRELOAD=%s", p->preload);
     uint64_t *envp = calloc((size_t)envn + 2, 8);
     uint64_t *argp = calloc((size_t)argc + 1, 8);
-    if (!envp || !argp)
+    if (!envp || !argp) {
+        free(envp);
+        free(argp);
         return log_fail("out of memory");
+    }
     int total = envn;
     envn = 0;
     for (int i = 0; i < total; i++)
@@ -279,16 +282,21 @@ int64_t lx_dispatch(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
     case NR_rt_sigreturn: return lx_sigreturn(c);
     case NR_rseq:
     case NR_clone3: return -L_ENOSYS;
+    case NR_execve: return lx_io_call(lx_process_call(nr), c, mem, a);
+    case NR_inotify_init1:
     case NR_eventfd2:
     case NR_epoll_create1:
     case NR_timerfd_create: return locked(lx_event_call(nr), c, mem, a);
+    case NR_fcntl:
+        if ((uint32_t)a[1] == 7 || (uint32_t)a[1] == 38)
+            return lx_io_call(lx_fs_call(nr), c, mem, a);
+        return locked(lx_fs_call(nr), c, mem, a);
     case NR_openat:
     case NR_close:
     case NR_close_range:
     case NR_dup:
     case NR_dup3:
     case NR_pipe2:
-    case NR_fcntl:
     case NR_getdents64:
         r = locked(lx_fs_call(nr), c, mem, a);
         return r;
@@ -299,17 +307,18 @@ int64_t lx_dispatch(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
     if (!f)
         f = lx_event_call(nr);
     if (!f)
-        f = lx_proc_call(nr);
+        f = lx_net_call(nr);
+    if (!f)
+        f = lx_fsx_call(nr);
+    if (f)
+        return lx_io_call(f, c, mem, a);
+    f = lx_proc_call(nr);
     if (!f)
         f = lx_signal_call(nr);
     if (!f)
         f = lx_process_call(nr);
     if (!f)
         f = lx_timer_call(nr);
-    if (!f)
-        f = lx_net_call(nr);
-    if (!f)
-        f = lx_fsx_call(nr);
     if (f)
         return f(c, mem, a);
     if (rl_report_unknown(0x4c58535900000000ull | nr, "linux", "system call %u is not implemented (returns ENOSYS)", nr))
@@ -386,9 +395,8 @@ static int finish(rl_ctx *c, int rc)
     case RL_PEND_EXIT_PROCESS:
         return (int)rl_common(c)->pend.code;
     case RL_PEND_UNWIND:
-        rl_log(RL_LOG_ERROR, "thread", "guest unwind to pc 0x%llx sp 0x%llx left the thread entry", (unsigned long long)rl_common(c)->pend.pc,
-               (unsigned long long)rl_common(c)->pend.sp);
-        return RL_EXIT_SOFTWARE;
+        return (int)rl_stop_code(c, "linux", "guest unwind to pc 0x%llx sp 0x%llx left the thread entry",
+                                 (unsigned long long)rl_common(c)->pend.pc, (unsigned long long)rl_common(c)->pend.sp);
     default:
         return 0;
     }
@@ -425,25 +433,29 @@ int lx_start(const rl_linux_program *p, int argc, char **argv, rl_ctx **out)
     if (lx_arch_map_extra() != 0)
         return log_fail("cannot map the architecture's pages");
     lx_proc_init();
-    rl_dispatch_set_image(p->image_id);
-    if (rl_dispatch_reserve(p->code_lo, p->code_hi) != 0)
-        return log_fail("cannot allocate the dispatch table");
-    if (lx_thunks_init() != 0)
-        return log_fail("the wrapped libraries do not fit the program's thunk window");
-    if (p->unit_count && rl_units_register(p->units, p->unit_count) != 0)
-        return log_fail("a lifted unit was refused");
-    if (p->code_map_count && rl_code_maps_register(p->code_maps, p->code_map_count, NULL) != 0)
-        return log_fail("the code maps disagree with the lifted units");
-    if (lx_code_init(p) != 0)
-        return log_fail("cannot watch the program's code");
+    rl_startup *tx = rl_startup_begin();
+    uint32_t slots;
+    const char *error = "cannot register lifted units and wrapped libraries in the dispatch table";
+    struct rl_thread *t = NULL;
+    lx_thread *main_thread = NULL;
+    if (lx_register_units(tx, &slots) != 0)
+        goto fail;
+    error = "the code maps disagree with the lifted units";
+    if (p->code_map_count && rl_startup_code_maps(tx, p->code_maps, p->code_map_count, NULL) != 0)
+        goto fail;
+    error = "cannot watch the program's code";
+    if (lx_code_init(tx, p) != 0)
+        goto fail;
     describe_program(p);
-    struct rl_thread *t = rl_thread_alloc();
+    error = "cannot create the main thread";
+    t = rl_thread_alloc();
     if (!t)
-        return log_fail("cannot create the main thread");
+        goto fail;
     rl_thread_bind(t);
-    lx_thread *main_thread = calloc(1, sizeof *main_thread);
+    main_thread = calloc(1, sizeof *main_thread);
+    error = "out of memory";
     if (!main_thread)
-        return log_fail("out of memory");
+        goto fail;
     main_thread->waker = hio_waker_new();
     main_thread->rt = t;
     main_thread->main = true;
@@ -458,10 +470,33 @@ int lx_start(const rl_linux_program *p, int argc, char **argv, rl_ctx **out)
         argc = 1;
         argv = self;
     }
+    error = NULL;
     if (build_stack(c, p, argc, argv) != 0)
-        return 1;
+        goto fail;
+    if (rl_startup_commit(tx) != 0) {
+        tx = NULL;
+        goto fail;
+    }
+    lx_bind_thunks();
+    rl_rtcode_apply_interpret();
     *out = c;
     return 0;
+
+fail:
+    if (main_thread) {
+        hio_waker_free(main_thread->waker);
+        free(main_thread);
+        lx.threads = NULL;
+        lx.live = 0;
+    }
+    if (t) {
+        rl_thread_bind(NULL);
+        rl_thread_free(t);
+    }
+    rl_startup_abort(tx);
+    rl_set_mem_base(NULL);
+    rl_vm_destroy(&lx.vm);
+    return error ? log_fail(error) : 1;
 }
 
 /**
@@ -517,7 +552,6 @@ static int run_guest(void *arg)
 {
     const rl_linux_program *p = lx.prog;
     rl_ctx *c = arg;
-    /* lx_start bound the main guest thread to the host thread it ran on; under the window backend this is another. */
     lx_main_thread_here();
     const rl_linux_module *start = module_of(p, RL_LINUX_INTERPRETER);
     if (!start)
@@ -539,12 +573,23 @@ static int run_guest(void *arg)
     return status;
 }
 
+typedef struct {
+    const rl_linux_program *program;
+    int argc;
+    char **argv;
+} linux_args;
+
+static int start_guest(void *arg)
+{
+    const linux_args *args = arg;
+    rl_ctx *c;
+    return lx_start(args->program, args->argc, args->argv, &c) != 0 ? 1 : run_guest(c);
+}
+
 int rl_linux_main(const rl_linux_program *p, int argc, char **argv)
 {
-    rl_ctx *c;
-    if (lx_start(p, argc, argv, &c) != 0)
-        return 1;
+    linux_args args = {p, argc, argv};
     /* A program that draws (a forwarded GL, EGL or Vulkan) presents in relift's window: the backend runs on this
      * thread and the guest on its own, as every guest that draws does. */
-    return lx_program_draws(p) ? rl_window_main(run_guest, c) : run_guest(c);
+    return lx_program_draws(p) ? rl_window_main(start_guest, &args) : start_guest(&args);
 }

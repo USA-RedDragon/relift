@@ -262,8 +262,8 @@ static void thread_body(struct rl_thread *rt)
     if (rc == RL_PENDING && rl_common(c)->pend.kind == RL_PEND_EXIT_PROCESS)
         lx_exit_process(rl_common(c)->pend.code);
     if (rc == RL_PENDING && rl_common(c)->pend.kind == RL_PEND_UNWIND) {
-        rl_log(RL_LOG_ERROR, "thread", "guest unwind to pc 0x%llx left the thread", (unsigned long long)rl_common(c)->pend.pc);
-        rl_process_exit(RL_EXIT_SOFTWARE);
+        rl_process_exit(rl_stop_code(c, "linux", "guest unwind to pc 0x%llx left the thread",
+                                     (unsigned long long)rl_common(c)->pend.pc));
     }
     lx_thread_end(t);
 }

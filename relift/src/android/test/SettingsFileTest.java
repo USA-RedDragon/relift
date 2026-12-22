@@ -29,6 +29,7 @@ public final class SettingsFileTest {
             run("a null value removes the key", SettingsFileTest::removes);
             run("moves an older choice in once", SettingsFileTest::adopts);
             run("reads escapes and refuses a file that is not a settings object", SettingsFileTest::malformed);
+            run("reads only native JSON booleans for the companion", SettingsFileTest::companion);
         } finally {
             rm(scratch);
         }
@@ -72,6 +73,18 @@ public final class SettingsFileTest {
             }
         }
         f.delete();
+    }
+
+    static void companion() throws Exception {
+        SettingsFile s = SettingsFile.in(new File(scratch, "companion"));
+        String key = "display.second_screen_black";
+        check(!s.bool(key, false), "missing setting defaults to off");
+        write(s.file, "{\"" + key + "\":true}");
+        check(s.bool(key, false), "persisted opt-in is honored");
+        write(s.file, "{\"" + key + "\":false}");
+        check(!s.bool(key, true), "persisted opt-out is honored");
+        write(s.file, "{\"" + key + "\":\"true\"}");
+        check(!s.bool(key, false), "a string does not opt in");
     }
 
     static void path() {

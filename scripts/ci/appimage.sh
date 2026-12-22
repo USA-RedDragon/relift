@@ -2,7 +2,10 @@
 # Package four programs at once with the pinned AppImage runtime.
 . "$(dirname "$0")/lib.sh"
 
-grep -q "pub const TAG: &str = \"$APPIMAGE_RUNTIME_TAG\";" relift/src/appimage_runtime.rs
+tag=$(python3 -IB -c 'import json; print(json.load(open("relift/licenses/appimage-runtime/manifest.json"))["release_tag"])')
+arch=$(uname -m)
+python3 -IB scripts/ci/appimage_runtime_files.py --fetch-runtime "$arch" \
+  "${XDG_CACHE_HOME:-$HOME/.cache}/relift/sdk/appimage-runtime/$tag/$arch"
 
 dir="$CI_WORK/appimagetool-$APPIMAGETOOL_VERSION"
 fetch "https://github.com/AppImage/appimagetool/releases/download/$APPIMAGETOOL_VERSION/appimagetool-x86_64.AppImage" \

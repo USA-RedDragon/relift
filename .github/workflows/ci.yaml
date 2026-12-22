@@ -17,13 +17,36 @@ env:
   # Every test that cannot run here (relift_build::skip_test) names itself in
   # this file; scripts/ci/lib.sh prints it when the job's script ends.
   RELIFT_SKIP_LOG: ${{ github.workspace }}/../skipped-tests.txt
-  # The AppImage type 2 runtime relift packages with: the tag and x86_64 hash
-  # of relift/src/appimage_runtime.rs, the cache key; scripts/ci/appimage.sh
-  # checks the tag.
-  APPIMAGE_RUNTIME_TAG: "20251108"
-  APPIMAGE_RUNTIME_SHA256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 
 jobs:
+  charter:
+    name: C runtime charter
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Set up the WASI ownership tools
+        run: |
+          scripts/ci/install-zig.sh
+          scripts/ci/apt-install.sh clang llvm llvm-dev
+      - name: Audit NVN worker safety and publication (Zig 0.17.1 and LLVM 18–23)
+        run: PATH="$(llvm-config --bindir):$PATH" runtime/guests/switch/nvn/check.sh --static
+      - name: Core names no guest OS or CPU; Vulkan types hold the guest layout
+        run: scripts/ci/runtime-charter.sh
+
+      - name: Check every Switch test outcome path
+        run: make -C runtime check-vk-outcomes
+
+      - name: Test the standalone viewer's embedded C notice parser
+        run: |
+          if test -f docs/project/third-party-licenses.md; then
+            export RELIFT_NOTICE_MARKDOWN="$PWD/docs/project/third-party-licenses.md"
+          fi
+          node --test runtime/host/wasm/tests/runtime-notices.test.mjs
+
   launcher-components:
     name: launcher runtime archive round trip
     runs-on: ubuntu-latest
@@ -40,8 +63,54 @@ jobs:
           ci_apt_sources
           sudo apt-get "${APT_SOURCE_OPTS[@]}" update
           sudo apt-get "${APT_SOURCE_OPTS[@]}" install -y libarchive-tools libudev-dev zstd
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
+          key: launcher-components
+          workspaces: launcher
+      - name: Fetch launcher dependencies
+        working-directory: launcher
+        run: cargo fetch --locked
+      - name: Clippy launcher
+        working-directory: launcher
+        run: cargo clippy --offline --locked --all-targets --all-features -- -D warnings
       - name: Pack a runtime and test the launcher reader
         run: scripts/ci/tests-launcher-components.sh
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
+  launcher-wasm:
+    name: clippy browser launcher
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain and browser target
+        run: |
+          rustup toolchain install
+          rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
+          key: launcher-wasm
+          workspaces: launcher
+      - name: Fetch browser launcher dependencies
+        working-directory: launcher
+        run: cargo fetch --locked --target wasm32-unknown-unknown
+      - name: Clippy browser launcher
+        working-directory: launcher
+        run: cargo clippy --offline --locked --target wasm32-unknown-unknown --all-targets --all-features -- -D warnings
 
   workflows:
     name: workflow files parse and lint
@@ -54,6 +123,36 @@ jobs:
 
       - name: Lint every workflow
         run: scripts/ci/workflows.sh
+
+  lockfiles:
+    name: Cargo lockfiles match their manifests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - name: Resolve every tracked Cargo lockfile without changing it
+        run: python3 -I scripts/ci/locked-metadata.py
+
+  comments:
+    name: check new code comments
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Test the comment check
+        run: python3 scripts/ci/test_no_comments.py
+      - name: Scan added source lines
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/ci/no_comments.py --base "$BASE"
 
   lint:
     name: fmt, clippy, charter, generated docs and Vulkan forwarding, deny
@@ -444,7 +543,38 @@ jobs:
           path: ~/.cache/relift/sdk/fonts
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
+      - name: Restore pinned video source archives
+        id: video-sources
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/video-source-archives
+          key: video-sources-${{ runner.os }}-${{ hashFiles('relift/src/video-pins/*.pin') }}
+
+      - name: Verify and unpack pinned video sources
+        env:
+          CI_MIRROR_BASE: ${{ vars.CI_MIRROR_BASE }}
+          VIDEO_SOURCE_MODE: ${{ steps.video-sources.outputs.cache-hit == 'true' && '--offline' || '--fetch' }}
+        run: |
+          scripts/ci/video-sources.sh "$VIDEO_SOURCE_MODE" \
+            "$RUNNER_TEMP/video-source-archives" "$RUNNER_TEMP/video-sources" >> "$GITHUB_ENV"
+
+      - name: Save verified video source archives
+        if: steps.video-sources.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/video-source-archives
+          key: ${{ steps.video-sources.outputs.cache-primary-key }}
+
+      - name: Install QEMU for the x86-64 baseline CPU regression
+        if: matrix.part == 1
+        run: scripts/ci/apt-install.sh qemu-user
+
+      - name: Install the pinned Zig for relift build tests
+        uses: ./.github/actions/install-zig
+
       - name: tests of relift, without the end-to-end targets
+        env:
+          RELIFT_TEST_QEMU_CPU: ${{ matrix.part == 1 && '1' || '' }}
         run: scripts/ci/tests-relift.sh ${{ matrix.part }}
 
       - name: Keep a cancelled job's partial build out of the Rust cache
@@ -458,7 +588,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [slow, gb-1, gb-2, n64, linux-corpus-1, linux-corpus-2, linux-corpus-3, linux-corpus-4, linux-corpus-5, linux-corpus-6, linux-dynamic, linux-small, mods, tools, tiny, wasm, rest]
+        part: [slow, gb-1, gb-2, n64, mods, tools, tiny, wasm, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -491,11 +621,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
-          # Only linux-small and linux-dynamic need the arm64 cross compiler (70 MB, once 14
-          # minutes from a slow mirror): its own prefix, so it restores a
-          # cache that holds it, not another part's.
-          key: apt-lavapipe${{ (matrix.part == 'linux-dynamic' || matrix.part == 'linux-small') && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
-          restore-keys: apt-lavapipe${{ (matrix.part == 'linux-dynamic' || matrix.part == 'linux-small') && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-
+          key: apt-lavapipe-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
+          restore-keys: apt-lavapipe-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install Mesa's lavapipe for the N64 picture test
         run: |
@@ -504,8 +631,7 @@ jobs:
           echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> "$GITHUB_ENV"
 
       - name: Install clang, lld and LLVM's tools (llvm-mc, llvm-objcopy) for the test programs
-        # linux-small builds the PE DLL fixtures with lld-link and llvm-dlltool.
-        if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'rest' || matrix.part == 'slow' || matrix.part == 'linux-small' || matrix.part == 'wasm'
+        if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'rest' || matrix.part == 'slow' || matrix.part == 'wasm'
         run: scripts/ci/apt-install.sh clang lld llvm python3
 
       - name: Install wabt's wat2wasm for the WebAssembly threads test
@@ -520,32 +646,16 @@ jobs:
         if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'wasm' || matrix.part == 'rest'
         run: echo "RELIFT_CI=1" >> "$GITHUB_ENV"
 
-      - name: Install the arm64 Linux cross compiler for the dynamic and small programs
-        if: matrix.part == 'linux-dynamic' || matrix.part == 'linux-small'
-        run: scripts/ci/apt-install.sh gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
-
-      - name: Require the Linux test tools in every shard
-        if: startsWith(matrix.part, 'linux')
-        run: echo "RELIFT_LINUX_REQUIRE=1" >> "$GITHUB_ENV"
-
       - name: Save the packages the install downloaded
         if: steps.apt-restore-4.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
-          key: apt-lavapipe${{ (matrix.part == 'linux-dynamic' || matrix.part == 'linux-small') && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
+          key: apt-lavapipe-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
 
-      - name: Install the pinned zig for the static corpus programs and the CPU-exact program
-        if: startsWith(matrix.part, 'linux') || matrix.part == 'wasm' || matrix.part == 'rest'
+      - name: Install the pinned zig
+        if: matrix.part == 'wasm' || matrix.part == 'rest'
         uses: ./.github/actions/install-zig
-
-      - name: Restore the compiled libraries of the dynamic program
-        if: matrix.part == 'linux-dynamic'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/tmp/e2e-linux-dynamic-cache
-          key: linux-dynamic-${{ hashFiles('core/emit/**', 'core/analyze/**', 'cpus/arm64/**', 'guests/linux/guest/**', 'relift/src/gba.rs') }}
-          restore-keys: linux-dynamic-
 
       - name: end-to-end tests of relift
         run: scripts/ci/tests-relift-e2e.sh ${{ matrix.part }}
@@ -553,6 +663,98 @@ jobs:
       - name: Keep a cancelled job's partial build out of the Rust cache
         if: cancelled()
         run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
+  tests-relift-linux-build:
+    name: Build the shared Linux end-to-end test harness
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-workspace-crates: true
+          key: linux-e2e-build
+      - run: E2E_BUILD_DIR="$RUNNER_TEMP/linux-e2e-build" scripts/ci/tests-relift-e2e.sh linux-ci-build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: linux-e2e-build
+          path: ${{ runner.temp }}/linux-e2e-build
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 1
+
+  tests-relift-linux-rtcode:
+    uses: ./.github/workflows/rustlibs.yaml
+    with:
+      components: '["rtcode-arm64"]'
+
+  tests-relift-linux:
+    name: end-to-end tests of relift (${{ matrix.part }})
+    needs: [tests-relift-linux-build, tests-relift-linux-rtcode]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RELIFT_LINUX_REQUIRE: '1'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [linux-corpus-1, linux-corpus-2, linux-corpus-3, linux-corpus-4, linux-corpus-5, linux-corpus-6, linux-dynamic, linux-small]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: linux-e2e-build
+          path: ${{ runner.temp }}/linux-e2e-build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: rustlib-rtcode-arm64-linux-x64
+          path: ${{ runner.temp }}/linux-rtcode
+      - name: Verify the shared ARM64 runtime archive
+        working-directory: ${{ runner.temp }}/linux-rtcode
+        run: |
+          sha256sum --check --strict SHA256SUMS
+          digest=$(sha256sum librelift_rtcode_ffi.a | cut -d ' ' -f 1)
+          component=$(jq -nc --arg archive "$PWD/librelift_rtcode_ffi.a" --arg sha256 "$digest" \
+            '{relift_tag:"dev", target:"x86_64-unknown-linux-gnu", features:["arm64"], archive:$archive, sha256:$sha256}')
+          printf 'RELIFT_RTCODE_COMPONENT=%s\n' "$component" >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: matrix.part == 'linux-dynamic' || matrix.part == 'linux-small'
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-${{ matrix.part }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/apt-install.sh', '.github/workflows/ci.yaml') }}
+          restore-keys: |
+            apt-${{ matrix.part }}-${{ runner.os }}-${{ runner.arch }}-
+            apt-lavapipe-cross-${{ runner.os }}-${{ runner.arch }}-
+      - if: matrix.part == 'linux-dynamic' || matrix.part == 'linux-small'
+        run: scripts/ci/apt-install.sh gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+      - if: matrix.part == 'linux-small'
+        run: |
+          scripts/ci/apt-install.sh clang lld llvm python3 mesa-vulkan-drivers libvulkan1
+          echo "RELIFT_VK_REQUIRE=1" >> "$GITHUB_ENV"
+          echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> "$GITHUB_ENV"
+          install -Dm755 "$RUNNER_TEMP/linux-e2e-build/relift" target/debug/relift
+      - if: matrix.part != 'linux-dynamic'
+        uses: ./.github/actions/install-zig
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: matrix.part == 'linux-dynamic'
+        with:
+          path: |
+            target/tmp/e2e-linux-dynamic-cache/linux-runtime
+            target/tmp/e2e-linux-dynamic-cache/linux-runtime-lifted
+            target/tmp/e2e-linux-dynamic-cache/linux-runtime-lifted-objects
+          key: linux-dynamic-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'cpus/arm64/**', 'core/**', 'guests/linux/**', 'runtime/**', 'relift/src/**') }}
+          restore-keys: linux-dynamic-v2-${{ runner.os }}-${{ runner.arch }}-
+      - run: E2E_BUILD_DIR="$RUNNER_TEMP/linux-e2e-build" scripts/ci/tests-relift-e2e.sh ${{ matrix.part }}
 
   tests-i386-corpus:
     name: i386 Linux corpus through relift (part ${{ matrix.part }} of 24)
@@ -743,6 +945,14 @@ jobs:
           cache-workspace-crates: true
           key: docs
 
+      - name: Restore docgen's Cargo targets
+        id: docgen-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/docgen/cargo-target
+          key: docgen-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.docgen.yaml', 'rust-toolchain.toml', 'scripts/ci/docs.sh') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: docgen-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.docgen.yaml', 'rust-toolchain.toml', 'scripts/ci/docs.sh') }}-
+
       - name: Restore the settings screen's font source
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -754,6 +964,16 @@ jobs:
 
       - name: Check the generated facts and build the site
         run: scripts/ci/docs.sh
+
+      - name: Save docgen's Cargo targets
+        if: github.ref == 'refs/heads/main' && steps.docgen-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/docgen/cargo-target
+          key: ${{ steps.docgen-cache.outputs.cache-primary-key }}
+
+      - name: Scan the final docs site before either upload
+        run: bash scripts/ci/keyguard.sh artifacts/docs-site
 
       - name: Upload the site
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1143,6 +1363,45 @@ jobs:
         if: cancelled()
         run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
+  ps1-suites:
+    name: PlayStation conformance programs (part ${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+          clang --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
+          shared-key: ps1-suites
+
+      - name: Check the grader
+        if: matrix.part == '1/8'
+        run: python3 -m unittest discover -s scripts/ci -p test_ps1_suites.py -v
+
+      - name: Run the pinned headless tests and grade console captures
+        env:
+          PART: ${{ matrix.part }}
+        run: scripts/ci/ps1-suites.sh "$PART"
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
   z80-sst:
     name: Z80 templates against SingleStepTests
     runs-on: ubuntu-latest
@@ -1242,10 +1501,12 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/relift/sdk/appimage-runtime
-          key: appimage-runtime-${{ env.APPIMAGE_RUNTIME_TAG }}-${{ env.APPIMAGE_RUNTIME_SHA256 }}
+          key: appimage-runtime-${{ hashFiles('scripts/toolchain/appimage-runtime/SHA256SUMS', 'relift/licenses/appimage-runtime/manifest.json') }}
 
       - name: Package four programs at once
         run: scripts/ci/appimage.sh
+        env:
+          MIRROR_BASE: ${{ vars.MIRROR_BASE }}
 
       - name: Keep a cancelled job's partial build out of the Rust cache
         if: cancelled()
@@ -1361,6 +1622,31 @@ jobs:
         with:
           path: ~/.cache/relift/sdk/fonts
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
+
+      - name: Restore pinned video source archives
+        id: video-sources
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/video-source-archives
+          key: video-sources-${{ runner.os }}-${{ hashFiles('relift/src/video-pins/*.pin') }}
+
+      - name: Verify and unpack pinned video sources
+        env:
+          CI_MIRROR_BASE: ${{ vars.CI_MIRROR_BASE }}
+          VIDEO_SOURCE_MODE: ${{ steps.video-sources.outputs.cache-hit == 'true' && '--offline' || '--fetch' }}
+        run: |
+          scripts/ci/video-sources.sh "$VIDEO_SOURCE_MODE" \
+            "$RUNNER_TEMP/video-source-archives" "$RUNNER_TEMP/video-sources" >> "$GITHUB_ENV"
+
+      - name: Save verified video source archives
+        if: steps.video-sources.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/video-source-archives
+          key: ${{ steps.video-sources.outputs.cache-primary-key }}
+
+      - name: Install the pinned Zig for relift build tests
+        uses: ./.github/actions/install-zig
 
       - name: tests of relift, without the end-to-end targets (macOS, part ${{ matrix.part }})
         run: scripts/ci/tests.sh relift ${{ matrix.part }}

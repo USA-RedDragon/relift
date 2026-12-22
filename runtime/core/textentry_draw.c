@@ -80,19 +80,6 @@ bool rl_text_entry_can_draw(void)
     return ok;
 }
 
-/** @brief Decodes the code point at s, moving s past it. */
-static uint32_t next_cp(const char **s)
-{
-    const unsigned char *p = (const unsigned char *)*s;
-    uint32_t c = *p++;
-    int more = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : c >= 0xc0 ? 1 : 0;
-    c &= more == 3 ? 0x07 : more == 2 ? 0x0f : more == 1 ? 0x1f : 0x7f;
-    for (int k = 0; k < more && (*p & 0xc0) == 0x80; k++)
-        c = (c << 6) | (*p++ & 0x3f);
-    *s = (const char *)p;
-    return c;
-}
-
 /** @brief The font and glyph that draw cp (font lock held). */
 static const rl_ttf *glyph_for(uint32_t cp, uint32_t *g)
 {
@@ -109,9 +96,9 @@ static const rl_ttf *glyph_for(uint32_t cp, uint32_t *g)
 static float width_of(const char *text, size_t n, float px, bool secret)
 {
     float w = 0;
-    const char *p = text, *end = text + n;
-    while (p < end && *p) {
-        uint32_t cp = next_cp(&p), g;
+    uint32_t cp, g;
+    size_t bytes;
+    for (size_t i = 0; (bytes = rl_te_utf8(text + i, n - i, &cp)) != 0; i += bytes) {
         const rl_ttf *f = glyph_for(secret ? 0x2022 : cp, &g);
         if (f)
             w += rl_ttf_advance(f, g, px);
@@ -175,8 +162,9 @@ static float text(canvas *c, float x, float y, const char *s, float px, uint32_t
 {
     pthread_mutex_lock(&g_font_lock);
     float pen = x;
-    while (*s) {
-        uint32_t cp = next_cp(&s), g;
+    uint32_t cp, g;
+    size_t bytes, n = strlen(s);
+    for (size_t at = 0; (bytes = rl_te_utf8(s + at, n - at, &cp)) != 0; at += bytes) {
         const rl_ttf *f = glyph_for(secret ? 0x2022 : cp, &g);
         if (!f)
             break;
@@ -268,9 +256,10 @@ static uint32_t wrap(const char *t, float width, float px, size_t *starts, size_
             break;
         size_t end = at, last_space = 0;
         while (end < len) {
-            size_t next = end + rl_te_seq((unsigned char)t[end]);
-            if (next > len)
-                next = len;
+            size_t bytes = rl_te_utf8(t + end, len - end, NULL);
+            if (!bytes)
+                break;
+            size_t next = end + bytes;
             pthread_mutex_lock(&g_font_lock);
             float w = width_of(t + at, next - at, px, false);
             pthread_mutex_unlock(&g_font_lock);
@@ -282,6 +271,8 @@ static uint32_t wrap(const char *t, float width, float px, size_t *starts, size_
         }
         if (end < len && last_space > at)
             end = last_space;
+        if (end == at)
+            break;
         starts[n] = at;
         lens[n] = end - at;
         n++;

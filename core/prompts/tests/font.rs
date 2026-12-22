@@ -2,7 +2,7 @@
 //! ports of a made-up controller, then the prompt font and its overlay, read back with skrifa as a game's renderer
 //! would after the runtime wrote a variant's runs.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use read_fonts::FontRef;
 use read_fonts::types::GlyphId;
@@ -70,7 +70,7 @@ fn game_font() -> Vec<u8> {
         glyph("button", Outline::circle(320.0, 300.0, 300.0), 640),
         glyph("stick", Outline::circle(380.0, 300.0, 340.0), 760),
     ];
-    let codes = BTreeMap::from([(0xE040, 1), (0xE05E, 2)]);
+    let codes = BTreeMap::from([(0xE040, 1), (0xE05E, 2), (0x10ABCD, 2)]);
     new_font(1000, 800, -200, &glyphs, &codes).expect("game font")
 }
 
@@ -121,8 +121,40 @@ fn apply(font: &[u8], v: &Variant) -> Vec<u8> {
 }
 
 #[test]
+fn rewriting_refuses_layout_that_cannot_be_preserved() {
+    use relift_prompts::font::add_glyphs;
+
+    let base = game_font();
+    let font = read_fonts::FontRef::new(&base).unwrap();
+    let mut builder = write_fonts::FontBuilder::new();
+    for record in font.table_directory.table_records() {
+        let tag = record.tag();
+        builder.add_raw(tag, font.table_data(tag).unwrap().as_bytes().to_vec());
+    }
+    builder.add_raw(
+        read_fonts::types::Tag::new(b"morx"),
+        vec![0, 2, 0, 0, 0, 0, 0, 0],
+    );
+    let result = add_glyphs(&builder.build(), &[], &BTreeMap::new(), &BTreeSet::new());
+    assert!(matches!(result, Err(ref err) if err.to_string().contains("morx")));
+}
+
+#[test]
 fn the_bound_inputs_drawing_takes_each_button_code() {
-    let source = game_font();
+    use read_fonts::types::Tag;
+    let base = game_font();
+    let face = FontRef::new(&base).expect("source");
+    let mut builder = write_fonts::FontBuilder::new();
+    for entry in face.table_directory().table_records() {
+        let tag = entry.tag();
+        builder.add_raw(
+            tag,
+            face.table_data(tag).expect("table").as_bytes().to_vec(),
+        );
+    }
+    let layout = vec![0, 1, 0, 0, 0, 10, 0, 12, 0, 14, 0, 0, 0, 0, 0, 0];
+    builder.add_raw(Tag::new(b"GSUB"), layout.clone());
+    let source = builder.build();
     let letters = letters();
     let bindings = Bindings::defaults(&ports());
     let t = table();
@@ -137,6 +169,14 @@ fn the_bound_inputs_drawing_takes_each_button_code() {
     )
     .expect("build");
     assert!(made.added > 0);
+    let result = FontRef::new(&made.font.bytes).expect("result");
+    assert_eq!(
+        result
+            .table_data(Tag::new(b"GSUB"))
+            .expect("shaping")
+            .as_bytes(),
+        layout
+    );
 
     let font = &made.font.bytes;
     assert_eq!(
@@ -160,6 +200,8 @@ fn the_bound_inputs_drawing_takes_each_button_code() {
         })
         .expect("an Xbox variant for the east button");
     let served = apply(font, xbox_east);
+    assert_eq!(xbox_east.runs.len(), 2);
+    assert_eq!(glyph_of(&served, 0x10ABCD), 2);
     let gid = glyph_of(&served, 0xE040);
     assert!(
         gid >= u32::from(made.font.first_new),

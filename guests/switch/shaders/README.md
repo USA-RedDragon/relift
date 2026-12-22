@@ -14,20 +14,24 @@ For proprietary containers, a trusted project's `relift.toml` can supply:
 [shaders.switch]
 extract = ["my-unpacker", "shaders"]
 priority = "warm.sha256"
+warmup = "trained"
 ```
 
-Both fields are optional. `relift build` and `relift shaders --discover`
+All fields are optional. `relift build` and `relift shaders --discover`
 run the command once from the project directory, appending the RomFS path
 and an empty scratch directory. Write unpacked members there; the scanner
 adds them to the ordinary inputs and removes the scratch directory on exit.
 The standalone `relift-shaders scan` does not execute project commands.
 
 The priority file has one 64-digit hex program key per line in preferred
-warm-up order. It only orders discovered programs, never supplies or filters
-one. The pack preserves this preference for device translation. Recorded
-controls take priority over the profile; the runtime still warms the
-player's recorded pipelines before walking the frames in file order.
-The lookup index remains sorted by key.
+warm-up order. It never supplies or filters a program for AOT translation.
+With `warmup = "trained"`, only successfully translated priority keys and
+recorded pipelines are scheduled for launch warm-up. A cold launch or an
+empty priority file does not trigger a sweep of the rest of the table. Other
+programs stay available for normal driver compilation when registered or
+first used. The pack preserves the setting for device translation. Without
+`warmup`, priority only affects frame order and programs with recorded
+controls come first. The lookup index remains sorted by key in either case.
 
 ```sh
 cargo build --release -p relift-switch-shaders

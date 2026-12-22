@@ -11,6 +11,7 @@
 #include "capture.h"
 #include "core.h"
 #include "hostlib.h"
+#include "number.h"
 #include "snapshot.h"
 
 #include <relift/settings.h>
@@ -81,14 +82,31 @@ static void rd_init(bool can_wait)
     const char *v = rl_setting_str("renderdoc.capture");
     if (!v || !*v)
         return;
-    char *end = NULL;
     bool on_file = strcmp(v, "file") == 0;
-    unsigned long long first = on_file ? 0 : strtoull(v, &end, 10), frames = 1;
-    if (!on_file && (end == v || first == 0 || (*end && *end != ':') ||
-                     (*end == ':' && (frames = strtoull(end + 1, &end, 10)) == 0) || *end)) {
-        rl_log(RL_LOG_WARN, "capture", "renderdoc.capture=%s is not <present>[:<frames>] with both from 1, or file; ignored",
-               v);
-        return;
+    uint64_t first = 0, frames = 1;
+    if (!on_file) {
+        size_t len = strlen(v);
+        char *copy = malloc(len + 1);
+        if (!copy) {
+            fprintf(stderr, "relift: renderdoc.capture: allocation failed\n");
+            exit(2);
+        }
+        memcpy(copy, v, len + 1);
+        char *colon = strchr(copy, ':');
+        if (colon)
+            *colon++ = 0;
+        char error[160];
+        if (!rl_number_u64("renderdoc.capture", copy, 10, 1, UINT64_MAX, &first, error, sizeof error) ||
+            (colon && !rl_number_u64("renderdoc.capture", colon, 10, 1, UINT64_MAX, &frames, error, sizeof error))) {
+            fprintf(stderr, "relift: %s\n", error);
+            free(copy);
+            exit(2);
+        }
+        free(copy);
+        if (frames - 1 > UINT64_MAX - first) {
+            fprintf(stderr, "relift: invalid renderdoc.capture (last present must be 1..18446744073709551615)\n");
+            exit(2);
+        }
     }
     static const char *const names[] = { "librenderdoc.so", "renderdoc.dll", NULL };
     void *lib = rl_hostlib_loaded(names);

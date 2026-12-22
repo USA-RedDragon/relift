@@ -462,8 +462,11 @@ static int build_stack(rl_ctx *c, const rl_macos_program *p, int argc, char **ar
     while (host_environ && host_environ[envn])
         envn++;
     uint64_t *envp = calloc((size_t)envn + 1, 8), *argp = calloc((size_t)argc + 1, 8);
-    if (!envp || !argp)
+    if (!envp || !argp) {
+        free(envp);
+        free(argp);
         return fail("%s", "out of memory");
+    }
     for (int i = envn - 1; i >= 0; i--)
         envp[i] = push_str(&sp, host_environ[i]);
     for (int i = argc - 1; i >= 0; i--)
@@ -507,8 +510,8 @@ static int finish(rl_ctx *c, int rc)
     case RL_PEND_EXIT_PROCESS:
         return (int)rl_common(c)->pend.code;
     case RL_PEND_UNWIND:
-        rl_log(RL_LOG_ERROR, "macos", "guest unwind to pc 0x%llx left the thread entry", (unsigned long long)rl_common(c)->pend.pc);
-        return RL_EXIT_SOFTWARE;
+        return (int)rl_stop_code(c, "macos", "guest unwind to pc 0x%llx left the thread entry",
+                                 (unsigned long long)rl_common(c)->pend.pc);
     default:
         return 0;
     }
@@ -536,8 +539,6 @@ int rl_macos_main(const rl_macos_program *p, int argc, char **argv)
         return 1;
     mac_commpage();
     mac_x64_install();
-    if (p->code_range_count && rl_dispatch_windows(p->code_ranges, p->code_range_count) != 0)
-        return fail("%s", "the program's code does not fit the code windows");
 #else
     if (rl_core_init(&g_guest, rl_arm64_cpu()) != 0)
         return fail("%s", "cannot start the runtime core");
@@ -556,16 +557,25 @@ int rl_macos_main(const rl_macos_program *p, int argc, char **argv)
         mac.fds[i].used = true;
         mac.fds[i].host = i;
     }
-    rl_dispatch_set_image(p->image_id);
-    if (!p->code_range_count && rl_dispatch_reserve(p->code_lo, p->code_hi) != 0)
-        return fail("%s", "cannot allocate the dispatch table");
-    if (p->unit_count && rl_units_register(p->units, p->unit_count) != 0)
-        return fail("%s", "a lifted unit was refused");
+    bool windowed = p->code_range_count != 0;
+    rl_startup *tx = rl_startup_begin();
+    int registered = windowed ? rl_startup_windows(tx, p->code_ranges, p->code_range_count, p->units, p->unit_count,
+                                                          p->image_id)
+                              : rl_startup_flat(tx, p->code_lo, p->code_hi, p->units, p->unit_count, p->image_id);
+    if (registered != 0) {
+        rl_startup_abort(tx);
+        rl_set_mem_base(NULL);
+        rl_vm_destroy(&mac.vm);
+        return fail("%s", windowed ? "cannot register lifted units in the program's code windows"
+                                  : "cannot register lifted units in the dispatch table");
+    }
     rl_report_info("guest", "macos");
     rl_report_info("program", p->name);
     struct rl_thread *t = rl_thread_alloc();
-    if (!t)
-        return fail("%s", "cannot create the main thread");
+    if (!t) {
+        fail("%s", "cannot create the main thread");
+        goto failed;
+    }
     rl_thread_bind(t);
     rl_ctx *c = t->ctx;
     char *self[1] = { (char *)p->exec_path };
@@ -574,7 +584,12 @@ int rl_macos_main(const rl_macos_program *p, int argc, char **argv)
         argv = self;
     }
     if (build_stack(c, p, argc, argv) != 0)
-        return 1;
+        goto failed;
+    if (rl_startup_commit(tx) != 0) {
+        tx = NULL;
+        goto failed;
+    }
+    mac_signal_install();
     uint64_t entry = p->dyld_entry;
     if (rl_cfg()->trace_os)
         rl_log(RL_LOG_INFO, "macos", "entering dyld at 0x%llx, sp 0x%llx", (unsigned long long)entry,
@@ -585,7 +600,18 @@ int rl_macos_main(const rl_macos_program *p, int argc, char **argv)
 #endif
     int rc = rl_call_guest(c, mac.vm.base, entry);
     int status = finish(c, rc);
+    mac_signal_reset();
     fflush(stdout);
     rl_process_exit((uint32_t)status);
     return status;
+
+failed:
+    if (t) {
+        rl_thread_bind(NULL);
+        rl_thread_free(t);
+    }
+    rl_startup_abort(tx);
+    rl_set_mem_base(NULL);
+    rl_vm_destroy(&mac.vm);
+    return 1;
 }

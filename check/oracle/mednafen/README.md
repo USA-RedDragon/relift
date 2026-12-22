@@ -34,6 +34,33 @@ its path from `RELIFT_PS1_ORACLE_BIOS` and passes it to Mednafen only; relift
 never reads it. No BIOS is in the repository, in CI or in any fixture. Without
 the variable the script prints a note and exits 2 (nothing compared).
 
+## Frame log
+
+Set `RELIFT_FRAME_LOG` for Mednafen (`0005-frame-log.patch`) or
+`RELIFT_PS1_FRAME_LOG` for the relift harness to the path of a new log. Each
+rendered frame produces a line:
+
+```text
+frame cycles widthxheight mean_luma fnv1a
+```
+
+Frames start at one. `cycles` is cumulative guest CPU time at the end of the
+Mednafen frame or at the scheduled vblank edge in relift. Mean luminance uses
+integer `(299*R + 587*G + 114*B)/1000` per pixel; the eight hexadecimal digits
+are the 32-bit FNV-1a checksum of the RGB bytes in row order. Mednafen may skip
+rendering; skipped frames advance both counters but have no line. The log and
+picture dump use the same display geometry in each emulator. BIOS startup
+may shift the relationship between counters.
+
+For two captures that begin at the same guest state, compare frame indexes,
+cycles, and picture summaries with:
+
+```sh
+python3 -I check/oracle/mednafen/frame-compare.py mednafen.log relift.log
+```
+
+The command returns 1 on differences and 2 on invalid or unreadable logs.
+
 ## Running
 
     make relift-ps1's lift tests leave the harnesses:

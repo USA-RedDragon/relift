@@ -13,8 +13,8 @@
 //!
 //! Before lifting, relift downloads each archive that is not in the cache yet,
 //! checks it against the hash (a file that does not match is never unpacked),
-//! unpacks it with the system `tar` (`.tar`, `.tar.gz`, `.tar.xz`, `.tar.zst`,
-//! `.tgz`) or `unzip` (`.zip`), and keeps the tree in
+//! unpacks it (`.tar`, `.tar.gz`, `.tar.xz`, `.tar.zst`, `.tar.bz2`, `.tgz`,
+//! or `.zip`), and keeps the tree in
 //! `<cache>/sdk/external/<sha256>/` with a `.complete` marker, so a second
 //! build needs no network and a half-made tree is never used. A file that is
 //! not an archive (`.dll`, `.so`, `.exe`, anything else) is stored as it is,
@@ -24,7 +24,7 @@
 //! An entry that would land outside the folder (an absolute path, a `..`
 //! component, a link that points out) fails the whole unpack.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
@@ -156,98 +156,18 @@ fn file_name_of(url: &str) -> String {
     }
 }
 
-/// Whether the archive entry name `name` stays inside the folder after
-/// dropping `strip` leading components.
-fn entry_ok(name: &str) -> bool {
-    let p = Path::new(name);
-    !p.is_absolute()
-        && !name.starts_with('/')
-        && !name.contains('\\')
-        && p.components()
-            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
-}
-
-fn list(kind: Kind, archive: &Path) -> Result<Vec<String>, String> {
-    let out = match kind {
-        Kind::Tar => relift_proc::command("tar").arg("-tf").arg(archive).output(),
-        _ => relift_proc::command("unzip")
-            .arg("-Z1")
-            .arg(archive)
-            .output(),
-    }
-    .map_err(|e| format!("{}: {e}", if kind == Kind::Tar { "tar" } else { "unzip" }))?;
-    if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
-    }
-    Ok(String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .map(str::to_owned)
-        .collect())
-}
-
-/// Every link under `root` must resolve inside it.
-fn links_stay_inside(root: &Path) -> Result<(), String> {
-    let root = root
-        .canonicalize()
-        .map_err(|e| format!("{}: {e}", root.display()))?;
-    let mut stack = vec![root.clone()];
-    while let Some(dir) = stack.pop() {
-        for e in std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))? {
-            let e = e.map_err(|e| e.to_string())?;
-            let ft = e.file_type().map_err(|e| e.to_string())?;
-            if ft.is_symlink() {
-                let target = e.path().canonicalize().map_err(|_| {
-                    format!(
-                        "{}: a link that points nowhere inside the archive",
-                        e.path().display()
-                    )
-                })?;
-                if !target.starts_with(&root) {
-                    return Err(format!(
-                        "{}: a link that points out of the folder",
-                        e.path().display()
-                    ));
-                }
-            } else if ft.is_dir() {
-                stack.push(e.path());
-            }
-        }
-    }
-    Ok(())
-}
-
 fn unpack(kind: Kind, archive: &Path, into: &Path, strip: u32) -> Result<(), String> {
-    let names = list(kind, archive)?;
-    if let Some(bad) = names.iter().find(|n| !entry_ok(n)) {
-        return Err(format!(
-            "the archive has an entry that leaves the folder: {bad:?}"
-        ));
-    }
-    std::fs::create_dir_all(into).map_err(|e| format!("{}: {e}", into.display()))?;
-    let out = match kind {
-        Kind::Tar => relift_proc::command("tar")
-            .arg("-xf")
-            .arg(archive)
-            .arg("-C")
-            .arg(into)
-            .arg(format!("--strip-components={strip}"))
-            .output(),
-        _ => relift_proc::command("unzip")
-            .arg("-q")
-            .arg("-o")
-            .arg(archive)
-            .arg("-d")
-            .arg(into)
-            .output(),
+    match kind {
+        Kind::Tar => crate::archive::unpack_tar(archive, into, strip),
+        Kind::Zip => crate::archive::unpack_zip(archive, into),
+        Kind::File => return Err("Expected an archive".into()),
     }
     .map_err(|e| e.to_string())?;
-    if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
-    }
     if kind == Kind::Zip && strip > 0 {
         strip_folders(into, strip)?;
+        crate::archive::links_stay_inside(into).map_err(|e| e.to_string())?;
     }
-    links_stay_inside(into)
+    Ok(())
 }
 
 /// Moves the contents of `strip` single-level folders up, as tar's
@@ -256,7 +176,7 @@ fn strip_folders(dir: &Path, strip: u32) -> Result<(), String> {
     for _ in 0..strip {
         let mut first = std::fs::read_dir(dir).map_err(|e| e.to_string())?;
         let one = match (first.next(), first.next()) {
-            (Some(Ok(e)), None) if e.path().is_dir() => e.path(),
+            (Some(Ok(e)), None) if e.file_type().is_ok_and(|kind| kind.is_dir()) => e.path(),
             _ => return Err("strip: the archive has more than one top-level entry".into()),
         };
         let held = dir.join(format!(".strip-{}", unique()));
@@ -336,7 +256,7 @@ pub fn ensure_with(
     Ok(dest)
 }
 
-/// [`ensure_with`], downloading with `curl`.
+/// [`ensure_with`], downloading the archive in-process.
 ///
 /// # Errors
 ///
@@ -414,25 +334,15 @@ mod tests {
         hex(&Sha256::digest(bytes))
     }
 
-    /// A `tar` archive (made by the system tar) of `files`, as bytes.
-    fn tar_of(dir: &Path, files: &[(&str, &str)]) -> Vec<u8> {
-        let src = dir.join("src");
-        for (name, body) in files {
-            let p = src.join(name);
-            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-            put(&p, body.as_bytes());
+    fn tar_of(files: &[(&str, &str)]) -> Vec<u8> {
+        let mut tar = tar::Builder::new(Vec::new());
+        for (path, body) in files {
+            let mut header = tar::Header::new_gnu();
+            header.set_mode(0o644);
+            header.set_size(body.len() as u64);
+            tar.append_data(&mut header, path, body.as_bytes()).unwrap();
         }
-        let out = dir.join("a.tar");
-        let st = relift_proc::command("tar")
-            .arg("-cf")
-            .arg(&out)
-            .arg("-C")
-            .arg(&src)
-            .args(files.iter().map(|(n, _)| n))
-            .status()
-            .unwrap();
-        assert!(st.success());
-        std::fs::read(out).unwrap()
+        tar.into_inner().unwrap()
     }
 
     fn sdk(name: &str, url: &str, bytes: &[u8], strip: u32) -> Sdk {
@@ -500,9 +410,37 @@ mod tests {
     }
 
     #[test]
+    fn archive_extraction_works_without_system_tar() {
+        if let Some(path) = std::env::var_os("RELIFT_TEST_SDK_ARCHIVE") {
+            let d = scratch("no-tar-unpack");
+            unpack(Kind::Tar, Path::new(&path), &d, 1).unwrap();
+            assert_eq!(std::fs::read(d.join("lib.a")).unwrap(), b"alpha");
+            return;
+        }
+        let d = scratch("no-tar-fixture");
+        let archive = d.join("fixture.tar");
+        put(&archive, &tar_of(&[("vendor/lib.a", "alpha")]));
+        let output = relift_proc::command(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "sdkfetch::tests::archive_extraction_works_without_system_tar",
+                "--nocapture",
+            ])
+            .env("PATH", "")
+            .env("RELIFT_TEST_SDK_ARCHIVE", archive)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
     fn a_tar_is_fetched_verified_unpacked_and_kept() {
         let d = scratch("tar");
-        let bytes = tar_of(&d, &[("lib/a.txt", "alpha"), ("b.txt", "beta")]);
+        let bytes = tar_of(&[("lib/a.txt", "alpha"), ("b.txt", "beta")]);
         let s = sdk("v", "https://x.test/v-1.tar", &bytes, 0);
         let calls = Cell::new(0);
         let cache = d.join("cache");
@@ -530,16 +468,103 @@ mod tests {
     #[test]
     fn strip_drops_leading_components() {
         let d = scratch("strip");
-        let bytes = tar_of(&d, &[("top/x/f.txt", "f")]);
+        let bytes = tar_of(&[("top/x/f.txt", "f")]);
         let s = sdk("v", "https://x.test/v.tar", &bytes, 2);
         let dir = ensure_with(&d.join("c"), &s, &serving(&bytes, &Cell::new(0))).unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("f.txt")).unwrap(), "f");
     }
 
     #[test]
+    fn sdk_tar_compressions_extract_the_same_paths() {
+        use std::io::Write;
+
+        let data = tar_of(&[("sdk/bin/tool", "fixture tools")]);
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gz.write_all(&data).unwrap();
+        let mut bz = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::fast());
+        bz.write_all(&data).unwrap();
+        let mut xz =
+            lzma_rust2::XzWriter::new(Vec::new(), lzma_rust2::XzOptions::with_preset(0)).unwrap();
+        xz.write_all(&data).unwrap();
+        let zs = zstd::encode_all(data.as_slice(), 1).unwrap();
+        let d = scratch("tar-compression");
+        for (suffix, bytes) in [
+            ("tar", data),
+            ("tar.gz", gz.finish().unwrap()),
+            ("tar.bz2", bz.finish().unwrap()),
+            ("tar.xz", xz.finish().unwrap()),
+            ("tar.zst", zs),
+        ] {
+            let s = sdk("v", &format!("https://x.test/v.{suffix}"), &bytes, 1);
+            let dir = ensure_with(&d.join("cache"), &s, &serving(&bytes, &Cell::new(0))).unwrap();
+            assert_eq!(
+                std::fs::read(dir.join("bin/tool")).unwrap(),
+                b"fixture tools",
+                "{suffix}"
+            );
+        }
+    }
+
+    #[test]
+    fn sdk_zip_extracts_deflated_files_with_strip() {
+        use std::io::{Cursor, Write};
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file(
+            "vendor/lib/a",
+            zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated),
+        )
+        .unwrap();
+        zip.write_all(b"archive").unwrap();
+        let bytes = zip.finish().unwrap().into_inner();
+        let d = scratch("zip");
+        let s = sdk("v", "https://x.test/v.zip", &bytes, 1);
+        let dir = ensure_with(&d.join("cache"), &s, &serving(&bytes, &Cell::new(0))).unwrap();
+        assert_eq!(std::fs::read(dir.join("lib/a")).unwrap(), b"archive");
+        assert!(!dir.join("vendor").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sdk_tar_preserves_inside_links_and_executable_mode() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let mut tar = tar::Builder::new(Vec::new());
+        let mut file = tar::Header::new_gnu();
+        file.set_mode(0o751);
+        file.set_size(3);
+        tar.append_data(&mut file, "vendor/lib/run", b"abc".as_slice())
+            .unwrap();
+        for (kind, path, target) in [
+            (tar::EntryType::Symlink, "vendor/bin/tool", "../lib/run"),
+            (tar::EntryType::Link, "vendor/alias", "vendor/lib/run"),
+        ] {
+            let mut link = tar::Header::new_gnu();
+            link.set_entry_type(kind);
+            link.set_mode(0o777);
+            link.set_size(0);
+            tar.append_link(&mut link, path, target).unwrap();
+        }
+        let bytes = tar.into_inner().unwrap();
+        let d = scratch("tar-links");
+        let s = sdk("v", "https://x.test/v.tar", &bytes, 1);
+        let dir = ensure_with(&d.join("cache"), &s, &serving(&bytes, &Cell::new(0))).unwrap();
+        let file = std::fs::metadata(dir.join("lib/run")).unwrap();
+        assert_eq!(file.permissions().mode() & 0o777, 0o751);
+        assert_eq!(
+            std::fs::metadata(dir.join("alias")).unwrap().ino(),
+            file.ino()
+        );
+        assert_eq!(
+            std::fs::read_link(dir.join("bin/tool")).unwrap(),
+            Path::new("../lib/run")
+        );
+        assert_eq!(std::fs::read(dir.join("bin/tool")).unwrap(), b"abc");
+    }
+
+    #[test]
     fn a_download_with_another_hash_is_never_unpacked_or_kept() {
         let d = scratch("badhash");
-        let bytes = tar_of(&d, &[("f", "1")]);
+        let bytes = tar_of(&[("f", "1")]);
         let mut s = sdk("v", "https://x.test/v.tar", &bytes, 0);
         s.sha256 = H.into();
         let cache = d.join("c");
@@ -592,20 +617,14 @@ mod tests {
     #[test]
     fn an_archive_entry_that_leaves_the_folder_fails_the_unpack() {
         let d = scratch("escape");
-        std::fs::create_dir_all(d.join("in/sub")).unwrap();
-        put(&d.join("in/evil"), b"x");
-        let tar = d.join("evil.tar");
-        // Both bsdtar and GNU tar preserve the parent component with -P.
-        let st = relift_proc::command("tar")
-            .arg("-Pcf")
-            .arg(&tar)
-            .arg("-C")
-            .arg(d.join("in/sub"))
-            .arg("../evil")
-            .status()
-            .unwrap();
-        assert!(st.success());
-        let bytes = std::fs::read(&tar).unwrap();
+        let mut header = tar::Header::new_gnu();
+        header.as_old_mut().name[..7].copy_from_slice(b"../evil");
+        header.set_mode(0o644);
+        header.set_size(1);
+        header.set_cksum();
+        let mut tar = tar::Builder::new(Vec::new());
+        tar.append(&header, b"x".as_slice()).unwrap();
+        let bytes = tar.into_inner().unwrap();
         let s = sdk("v", "https://x.test/v.tar", &bytes, 0);
         let cache = d.join("c");
         let e = ensure_with(&cache, &s, &serving(&bytes, &Cell::new(0)))
@@ -619,19 +638,13 @@ mod tests {
     #[test]
     fn a_link_that_points_out_of_the_tree_fails_the_unpack() {
         let d = scratch("link");
-        std::fs::create_dir_all(d.join("in")).unwrap();
-        std::os::unix::fs::symlink("/etc", d.join("in/out")).unwrap();
-        let tar = d.join("l.tar");
-        let st = relift_proc::command("tar")
-            .arg("-cf")
-            .arg(&tar)
-            .arg("-C")
-            .arg(d.join("in"))
-            .arg("out")
-            .status()
-            .unwrap();
-        assert!(st.success());
-        let bytes = std::fs::read(&tar).unwrap();
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(tar::EntryType::Symlink);
+        header.set_mode(0o777);
+        header.set_size(0);
+        let mut tar = tar::Builder::new(Vec::new());
+        tar.append_link(&mut header, "out", "/etc").unwrap();
+        let bytes = tar.into_inner().unwrap();
         let s = sdk("v", "https://x.test/v.tar", &bytes, 0);
         let e = ensure_with(&d.join("c"), &s, &serving(&bytes, &Cell::new(0)))
             .unwrap_err()
@@ -642,7 +655,7 @@ mod tests {
     #[test]
     fn an_incomplete_tree_is_not_used() {
         let d = scratch("incomplete");
-        let bytes = tar_of(&d, &[("f", "1")]);
+        let bytes = tar_of(&[("f", "1")]);
         let s = sdk("v", "https://x.test/v.tar", &bytes, 0);
         let cache = d.join("c");
         std::fs::create_dir_all(folder(&cache, &s.sha256)).unwrap();
@@ -655,19 +668,22 @@ mod tests {
 
     #[test]
     fn a_file_url_is_fetched_by_the_real_downloader() {
-        let d = scratch("curl");
-        let bytes = tar_of(&d, &[("f", "via curl")]);
+        let d = scratch("file-url");
+        let bytes = tar_of(&[("f", "via file URL")]);
         let mirror = d.join("m.tar");
         put(&mirror, &bytes);
         let s = sdk("v", &format!("file://{}", mirror.display()), &bytes, 0);
         let dir = ensure(&d.join("c"), &s).unwrap();
-        assert_eq!(std::fs::read_to_string(dir.join("f")).unwrap(), "via curl");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("f")).unwrap(),
+            "via file URL"
+        );
     }
 
     #[test]
     fn ensure_project_reads_the_file_and_substitute_names_the_folders() {
         let d = scratch("project");
-        let bytes = tar_of(&d, &[("f", "1")]);
+        let bytes = tar_of(&[("f", "1")]);
         let mirror = d.join("m.tar");
         put(&mirror, &bytes);
         let file = d.join("relift.toml");

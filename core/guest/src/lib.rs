@@ -4,6 +4,26 @@
 pub mod blob;
 pub mod toy;
 
+#[must_use]
+pub fn c_string(s: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::from('"');
+    for byte in s.bytes() {
+        match byte {
+            b'"' | b'\\' => {
+                out.push('\\');
+                out.push(char::from(byte));
+            }
+            b' '..=b'~' if byte != b'?' => out.push(char::from(byte)),
+            _ => {
+                let _ = write!(out, "\\{byte:03o}");
+            }
+        }
+    }
+    out.push('"');
+    out
+}
+
 /// How a handheld guest's program enters, and where a bare save name
 /// lives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,6 +143,10 @@ pub trait Frontend {
     /// The register file of every lifted block.
     fn regs(&self) -> RegFile;
 
+    fn plausible_entry(&self, _module: &Module, _addr: u64) -> bool {
+        true
+    }
+
     /// Other addresses of the instruction that falls into `next` than
     /// `next` minus the granule: a guest that lifts an instruction once
     /// per state it can be reached in (the R3000A's load delay twins) keeps
@@ -156,6 +180,29 @@ pub trait Frontend {
     /// (`relift_analyze::escape`) reads it.
     fn link_register(&self) -> Option<Reg> {
         None
+    }
+
+    /// A leading exit guard that must succeed before instruction hooks run.
+    /// With Some, omit hooks on failed lifts and on entries missing the guard.
+    /// The guard prefix must not depend on registers the hook may change.
+    /// Other frontends run hooks before the entire instruction as usual.
+    fn hook_guard(&self) -> Option<u32> {
+        None
+    }
+
+    /// The return a hook requests at a function's entry. The default reads
+    /// the link register; a stack-based CPU must supply its own return block.
+    fn entry_return(&self, at: &Block) -> Option<Block> {
+        let lr = self.link_register()?;
+        let mut b = relift_ir::Builder::new(at.regs, at.addr_width, at.pc);
+        let target = b.get(lr);
+        Some(b.finish(
+            at.len,
+            relift_ir::Exit {
+                next: relift_ir::Next::Dynamic(target),
+                flow: relift_ir::Flow::Return,
+            },
+        ))
     }
 
     /// The host function the dispatch table holds at every landing pad, which
@@ -202,6 +249,10 @@ pub trait Frontend {
     ///
     /// The bytes are not an instruction the frontend can lift.
     fn lift(&self, bytes: &[u8], pc: u64) -> Result<Block, LiftFailure>;
+
+    fn lift_in_module(&self, module: &Module, pc: u64) -> Result<Block, LiftFailure> {
+        self.lift(module.bytes_at(pc).unwrap_or(&[]), pc)
+    }
 
     /// The runtime headers lifted C includes, such as `relift/arm64/abi.h`.
     fn abi_headers(&self) -> &'static [&'static str];
@@ -392,6 +443,10 @@ pub trait Frontend {
         None
     }
 
+    fn call_pending(&self) -> Option<&'static str> {
+        None
+    }
+
     /// The C functions a device read and a device write call, with the
     /// signatures of `rl_io_read` and `rl_io_write` (docs/abi.md section
     /// 13), which are the default. A CPU layer that drives its devices
@@ -532,6 +587,10 @@ pub enum SectionKind {
     Code,
     /// Read-only data.
     ReadOnly,
+    /// Read-only bytes at a packed image offset. These sections follow the dense sections in packing order.
+    PackedReadOnly(usize),
+    /// Initial writable data at a packed image offset, not an immutable table source.
+    PackedData(usize),
     /// Writable data; the part past the image is zero-filled.
     Data,
 }
@@ -645,11 +704,26 @@ pub struct Module {
 }
 
 impl Module {
-    /// The bytes at guest address `addr` to the end of the image, if `addr`
-    /// lies inside it.
+    /// The bytes from `addr` to the end of its contiguous mapping.
     pub fn bytes_at(&self, addr: u64) -> Option<&[u8]> {
+        let mut dense_end = self.image.len();
+        for s in self.sections.iter().rev() {
+            let (SectionKind::PackedReadOnly(start) | SectionKind::PackedData(start)) = s.kind
+            else {
+                break;
+            };
+            dense_end = start;
+            if let Some(delta) = addr.checked_sub(s.addr).filter(|&d| d < s.size) {
+                let end = start.checked_add(usize::try_from(s.size).ok()?)?;
+                let at = start.checked_add(usize::try_from(delta).ok()?)?;
+                return self.image.get(at..end);
+            }
+        }
         let off = usize::try_from(addr.checked_sub(self.base)?).ok()?;
-        self.image.get(off..)
+        if off == dense_end && dense_end < self.image.len() {
+            return None;
+        }
+        self.image.get(off..dense_end)
     }
 
     /// Whether `addr` lies in a code section.

@@ -46,9 +46,12 @@ pub const XFB: &str = "xfb.json";
 /// folder (see [`Arch`]); a folder without it holds SM86 programs.
 pub const ARCH_FILE: &str = "arch.txt";
 
+pub const WARMUP_FILE: &str = "warmup.txt";
+
 /// The sections a build's folder holds as files: section name, file name.
-pub const SECTIONS: [(&str, &str); 5] = [
+pub const SECTIONS: [(&str, &str); 6] = [
     ("priority", "priority.keys"),
+    ("warmup", WARMUP_FILE),
     ("meshes", MESHES),
     ("kernels", KERNELS),
     ("xfb", XFB),
@@ -90,10 +93,15 @@ struct Frame {
     control: Option<std::ops::Range<usize>>,
 }
 
+struct Loose {
+    code: Vec<u8>,
+    control: Option<Vec<u8>>,
+}
+
 /// Where the programs are.
 enum Store {
     /// `programs/<key>.bin` files in a folder.
-    Dir(PathBuf),
+    Dir(BTreeMap<[u8; 32], PathBuf>, std::sync::OnceLock<Vec<Loose>>),
     /// A pack's bytes and validated frame ranges in key order.
     Pack(Vec<u8>, Vec<Frame>),
 }
@@ -109,6 +117,17 @@ fn u32_at(b: &[u8], at: usize) -> Option<usize> {
     Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?) as usize)
 }
 
+fn optional(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    match std::fs::read(path) {
+        Ok(b) => Ok(Some(b)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(std::io::Error::new(
+            e.kind(),
+            format!("{}: {e}", path.display()),
+        )),
+    }
+}
+
 impl Programs {
     /// The programs of a build's shader folder `dir`: `dir`/programs and
     /// the files of [`SECTIONS`], any of which may be missing.
@@ -117,25 +136,65 @@ impl Programs {
     ///
     /// The programs folder exists but cannot be read.
     pub fn dir(dir: &Path) -> Result<Programs, BoxError> {
-        let mut keys = Vec::new();
-        if let Ok(rd) = std::fs::read_dir(dir.join("programs")) {
-            for e in rd {
-                if let Some(key) = e?.file_name().to_str().and_then(hex_key) {
-                    keys.push(key);
+        let mut paths = BTreeMap::new();
+        let mut variants = Vec::new();
+        let root = dir.join("programs");
+        match std::fs::read_dir(&root) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(format!("{}: {e}", root.display()).into()),
+            Ok(rd) => {
+                for e in rd {
+                    let e = e?;
+                    let name = e.file_name();
+                    let Some(name) = name.to_str() else { continue };
+                    if let Some(key) = hex_key(name) {
+                        if paths.insert(key, e.path()).is_some() {
+                            return Err(format!(
+                                "{}: duplicate program {}",
+                                root.display(),
+                                hex(&key)
+                            )
+                            .into());
+                        }
+                    } else if let Some((raw, variant)) =
+                        name.strip_suffix(".ctl").and_then(|s| s.split_once('.'))
+                        && let Some(key) = hex_key(&format!("{raw}.bin"))
+                        && let Some(id) = hex_key(&format!("{variant}.bin"))
+                    {
+                        variants.push((key, id, e.path()));
+                    }
                 }
             }
         }
-        keys.sort_unstable();
+        let keys = paths.keys().copied().collect();
         let mut sections = BTreeMap::new();
         for (name, file) in SECTIONS {
-            if let Ok(b) = std::fs::read(dir.join(file)) {
+            if let Some(b) = optional(&dir.join(file))? {
                 sections.insert(name.to_owned(), b);
             }
+        }
+        if !variants.is_empty() {
+            variants.sort_unstable();
+            let mut xfb: Vec<serde_json::Value> = match sections.get("xfb") {
+                Some(v) => serde_json::from_slice(v)?,
+                None => Vec::new(),
+            };
+            for (key, id, path) in variants {
+                let data = std::fs::read(&path)?;
+                let b = crate::XfbGlslcBuffer::from_nvn1_control(&data)
+                    .ok_or_else(|| format!("{}: invalid transform feedback", path.display()))?;
+                if crate::xfb_key(&key, &b)? != id {
+                    return Err(format!("{}: layout does not match variant", path.display()).into());
+                }
+                let buffers: Vec<_> = b.iter().map(|v|serde_json::json!({"attr":v.attr,"first":v.first,"ncomp":v.ncomp,"stream":v.stream,"stride":v.stride})).collect();
+                xfb.push(serde_json::json!({"program":hex(&key),"raw":false,"buffers":buffers}));
+            }
+            sections.insert("xfb".to_owned(), serde_json::to_vec(&xfb)?);
         }
         Ok(Programs {
             keys,
             sections,
-            store: Store::Dir(dir.join("programs")),
+            store: Store::Dir(paths, std::sync::OnceLock::new()),
         })
     }
 
@@ -251,8 +310,60 @@ impl Programs {
         if path.is_file() {
             Programs::pack(std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?)
         } else {
-            Programs::dir(path)
+            let set = Programs::dir(path)?;
+            set.freeze()?;
+            Ok(set)
         }
+    }
+
+    fn freeze(&self) -> std::io::Result<()> {
+        let Store::Dir(dir, snapshot) = &self.store else {
+            return Ok(());
+        };
+        if snapshot.get().is_none() {
+            let mut entries = Vec::with_capacity(self.keys.len());
+            for key in &self.keys {
+                let path = &dir[key];
+                let code = std::fs::read(path)?;
+                if sha256(&code) != *key {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        format!("{}: program does not match its key", path.display()),
+                    ));
+                }
+                let control = self.control(key)?;
+                entries.push(Loose { code, control });
+            }
+            let _ = snapshot.set(entries);
+        }
+        Ok(())
+    }
+
+    pub fn identity(&self) -> std::io::Result<[u8; 32]> {
+        use sha2::{Digest as _, Sha256};
+        if let Store::Pack(bytes, _) = &self.store {
+            return Ok(sha256(bytes));
+        }
+        self.freeze()?;
+        let mut hash = Sha256::new();
+        hash.update(b"relift loose programs v1");
+        hash.update((self.keys.len() as u64).to_le_bytes());
+        for key in &self.keys {
+            hash.update(key);
+            if let Some(control) = self.control(key)? {
+                hash.update((control.len() as u64 + 1).to_le_bytes());
+                hash.update(control);
+            } else {
+                hash.update(0u64.to_le_bytes());
+            }
+        }
+        for (name, value) in &self.sections {
+            hash.update((name.len() as u64).to_le_bytes());
+            hash.update(name.as_bytes());
+            hash.update((value.len() as u64).to_le_bytes());
+            hash.update(value);
+        }
+        Ok(hash.finalize().into())
     }
 
     /// The programs' keys, sorted.
@@ -300,17 +411,20 @@ impl Programs {
     /// The GLSLC control section the runtime recorded beside program `key`
     /// (`programs/<key>.ctl`, NVN1 programs; `RELIFT_NVN_RECORD`), none
     /// when there is none (including packs before version 4).
-    #[must_use]
-    pub fn control(&self, key: &[u8; 32]) -> Option<Vec<u8>> {
-        self.read_control(key).ok().flatten()
-    }
-
-    fn read_control(&self, key: &[u8; 32]) -> std::io::Result<Option<Vec<u8>>> {
+    pub fn control(&self, key: &[u8; 32]) -> std::io::Result<Option<Vec<u8>>> {
+        if let Store::Dir(_, snapshot) = &self.store
+            && let Some(entries) = snapshot.get()
+        {
+            return Ok(self
+                .keys
+                .binary_search(key)
+                .ok()
+                .and_then(|i| entries[i].control.clone()));
+        }
         match &self.store {
-            Store::Dir(dir) => match std::fs::read(dir.join(format!("{}.ctl", hex(key)))) {
-                Ok(bytes) => Ok(Some(bytes)),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-                Err(e) => Err(e),
+            Store::Dir(paths, _) => match paths.get(key) {
+                Some(path) => optional(&path.with_extension("ctl")),
+                None => Ok(None),
             },
             Store::Pack(bytes, frames) => Ok(self
                 .keys
@@ -321,19 +435,26 @@ impl Programs {
         }
     }
 
-    /// The bytes of program `key`, or none when it is not here or its
-    /// bytes do not hash to its key.
     ///
     /// # Errors
     ///
-    /// Its file cannot be read, or its frame does not decompress.
     pub fn code(&self, key: &[u8; 32]) -> Result<Option<Vec<u8>>, BoxError> {
+        if let Store::Dir(_, snapshot) = &self.store
+            && let Some(entries) = snapshot.get()
+        {
+            return Ok(self
+                .keys
+                .binary_search(key)
+                .ok()
+                .map(|i| entries[i].code.clone()));
+        }
         let code = match &self.store {
-            Store::Dir(dir) => match std::fs::read(dir.join(format!("{}.bin", hex(key)))) {
-                Ok(c) => c,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-                Err(e) => return Err(e.into()),
-            },
+            Store::Dir(paths, _) => {
+                let Some(path) = paths.get(key) else {
+                    return Ok(None);
+                };
+                std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?
+            }
             Store::Pack(bytes, at) => {
                 let Ok(i) = self.keys.binary_search(key) else {
                     return Ok(None);
@@ -342,7 +463,10 @@ impl Programs {
                 zstd::bulk::decompress(&bytes[frame.compressed.clone()], frame.len)?
             }
         };
-        Ok((sha256(&code) == *key).then_some(code))
+        if sha256(&code) != *key {
+            return Err(format!("program {}: content hash mismatch", hex(key)).into());
+        }
+        Ok(Some(code))
     }
 
     /// These programs as a pack, each compressed at zstd `level`.
@@ -355,7 +479,7 @@ impl Programs {
         for k in &self.keys {
             if let Some(code) = self.code(k)? {
                 let f = zstd::bulk::compress(&code, level)?;
-                frames.push((*k, f, code.len(), self.read_control(k)?));
+                frames.push((*k, f, code.len(), self.control(k)?));
             }
         }
         let mut out = Vec::new();
@@ -394,6 +518,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn directory_errors_are_not_missing_inputs() {
+        let d = crate::tests::scratch("bad-inputs");
+        std::fs::create_dir_all(&d).unwrap();
+        let root = d.join("programs");
+        relift_cache::write_if_changed(&root, b"not a directory").unwrap();
+        assert!(Programs::dir(&d).is_err());
+        std::fs::remove_file(root).unwrap();
+        std::fs::create_dir(d.join(MESHES)).unwrap();
+        assert!(Programs::dir(&d).is_err());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn directory_preserves_spelling_and_validates_snapshotted_files() {
+        let d = crate::tests::scratch("key-spelling");
+        let root = d.join("programs");
+        std::fs::create_dir_all(&root).unwrap();
+        let data = b"shader";
+        let key = sha256(data);
+        let file = root.join(format!("{}.bin", hex(&key).to_ascii_uppercase()));
+        relift_cache::write_if_changed(&file, data).unwrap();
+        let set = Programs::dir(&d).unwrap();
+        assert_eq!(set.code(&key).unwrap().as_deref(), Some(data.as_slice()));
+        let lower = root.join(format!("{}.bin", hex(&key)));
+        if !lower.exists() {
+            relift_cache::write_if_changed(&lower, data).unwrap();
+            assert!(Programs::dir(&d).is_err());
+            std::fs::remove_file(lower).unwrap();
+        }
+        relift_cache::write_if_changed(&file, b"different").unwrap();
+        assert!(set.code(&key).is_err());
+        std::fs::remove_file(file).unwrap();
+        assert!(set.to_pack(1).is_err());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
     fn control_records_are_optional_and_bounded() {
         let d = crate::tests::scratch("controls");
         let root = d.join("programs");
@@ -411,10 +572,10 @@ mod tests {
         let pack = Programs::pack(bytes.clone()).unwrap();
         assert_eq!(pack.to_pack(3).unwrap(), bytes);
         for k in dir.keys() {
-            assert_eq!(pack.control(k), dir.control(k));
+            assert_eq!(pack.control(k).unwrap(), dir.control(k).unwrap());
             assert_eq!(pack.code(k).unwrap(), dir.code(k).unwrap());
         }
-        assert_eq!(pack.control(&[0; 32]), None);
+        assert_eq!(pack.control(&[0; 32]).unwrap(), None);
         bytes[64..68].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(Programs::pack(bytes).is_err());
         std::fs::create_dir(path(1)).unwrap();
@@ -444,7 +605,7 @@ mod tests {
             bytes.extend((code.len() as u32).to_le_bytes());
             bytes.extend(&frame);
             let pack = Programs::pack(bytes).unwrap();
-            assert_eq!(pack.control(&key), None);
+            assert_eq!(pack.control(&key).unwrap(), None);
             assert_eq!(pack.code(&key).unwrap().as_deref(), Some(code.as_slice()));
         }
     }

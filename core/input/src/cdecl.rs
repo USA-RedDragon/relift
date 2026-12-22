@@ -4,14 +4,17 @@ use crate::bind::HostInput;
 use crate::model::Port;
 
 fn quote(s: &str) -> String {
-    let mut out = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            c if c.is_ascii_graphic() || c == ' ' => out.push(c),
+    use std::fmt::Write as _;
+    let mut out = String::from('"');
+    for byte in s.bytes() {
+        match byte {
+            b'"' | b'\\' => {
+                out.push('\\');
+                out.push(char::from(byte));
+            }
+            b' '..=b'~' if byte != b'?' => out.push(char::from(byte)),
             _ => {
-                let _ = write!(out, "?");
+                let _ = write!(out, "\\{byte:03o}");
             }
         }
     }

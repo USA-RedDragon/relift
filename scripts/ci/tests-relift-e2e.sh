@@ -29,17 +29,27 @@ tiny=(e2e e2e_eh e2e_ret e2e_spin)
 wasm=(e2e_wasm)
 
 all=()
-list=$(meta_jq '.packages[] | select(.name == "relift") | .targets[] | select(.kind | index("test")) | .name | select(startswith("e2e"))')
-while read -r name; do
-  all+=("$name")
-done <<<"$list"
+case ${1:-all} in
+  linux-corpus-[1-6] | linux-dynamic | linux-small)
+    if [ -n "${E2E_BUILD_DIR:-}" ]; then
+      all=(e2e_linux)
+    fi
+    ;;
+esac
 
-for name in "${slow[@]}" "${gb[@]}" "${n64[@]}" "${linux[@]}" "${mods[@]}" "${tools[@]}" "${tiny[@]}" "${wasm[@]}"; do
-  case " ${all[*]} " in
-    *" $name "*) ;;
-    *) echo "tests-relift-e2e.sh lists $name in a part, but relift has no such e2e target" >&2; exit 1 ;;
-  esac
-done
+if [ ${#all[@]} -eq 0 ]; then
+  list=$(meta_jq '.packages[] | select(.name == "relift") | .targets[] | select(.kind | index("test")) | .name | select(startswith("e2e"))')
+  while read -r name; do
+    all+=("$name")
+  done <<<"$list"
+
+  for name in "${slow[@]}" "${gb[@]}" "${n64[@]}" "${linux[@]}" "${mods[@]}" "${tools[@]}" "${tiny[@]}" "${wasm[@]}"; do
+    case " ${all[*]} " in
+      *" $name "*) ;;
+      *) echo "tests-relift-e2e.sh lists $name in a part, but relift has no such e2e target" >&2; exit 1 ;;
+    esac
+  done
+fi
 
 # The WebAssembly GPU test links the pinned wgpu-native release.
 if [ "${1:-all}" = wasm ] && [ -z "${RELIFT_WGPU_NATIVE:-}" ]; then
@@ -78,29 +88,40 @@ for name in "${all[@]}"; do
     all) args+=(--test "$name") ;;
     slow | gb | n64 | linux | mods | tools | tiny | wasm | rest) [ "$part" != "$1" ] || args+=(--test "$name") ;;
     gb-1 | gb-2) [ "$part" != gb ] || args+=(--test "$name") ;;
-    linux-corpus-[1-6] | linux-dynamic | linux-small | linux-build) [ "$part" != linux ] || args+=(--test "$name") ;;
-    *) echo "usage: tests-relift-e2e.sh [slow|gb|gb-1|gb-2|n64|linux|linux-build|linux-corpus-1..6|linux-dynamic|linux-small|mods|tools|tiny|wasm|rest]" >&2; exit 2 ;;
+    linux-corpus-[1-6] | linux-dynamic | linux-small | linux-build | linux-ci-build) [ "$part" != linux ] || args+=(--test "$name") ;;
+    *) echo "usage: tests-relift-e2e.sh [slow|gb|gb-1|gb-2|n64|linux|linux-build|linux-ci-build|linux-corpus-1..6|linux-dynamic|linux-small|mods|tools|tiny|wasm|rest]" >&2; exit 2 ;;
   esac
 done
 [ ${#args[@]} -gt 0 ] || { echo "no e2e targets selected" >&2; exit 1; }
 
 # Build the shard binaries and relift together. A cold Rust build uses six
 # minutes of a hosted Mac's fifteen before any cartridge build starts.
-if [ "${1:-all}" = linux-build ]; then
-  out=${E2E_BUILD_DIR:-$CI_WORK/e2e-linux-build}
-  rm -rf "$out"
-  mkdir -p "$out"
-  cargo test -p relift --locked --test e2e_linux --test e2e_gb --no-run --message-format json >"$out/build.json"
-  for target in e2e_linux e2e_gb; do
-    exe=$(jq -er --arg name "$target" 'select(.reason == "compiler-artifact" and .target.name == $name and .executable) | .executable' "$out/build.json")
-    cp "$exe" "$out/$target"
-  done
-  rm "$out/build.json"
-  cargo build -p relift --locked --bin relift
-  cp "${CARGO_TARGET_DIR:-$ROOT/target}/debug/relift" "$out/relift"
-  ls -l "$out"
-  exit 0
-fi
+case ${1:-all} in
+  linux-build | linux-ci-build)
+    out=${E2E_BUILD_DIR:-$CI_WORK/e2e-linux-build}
+    if [ "$1" = linux-build ]; then
+      rm -rf "$out"
+    fi
+    mkdir -p "$out"
+    targets=(e2e_linux)
+    if [ "$1" = linux-build ]; then
+      targets+=(e2e_gb)
+    fi
+    tests=()
+    for target in "${targets[@]}"; do
+      tests+=(--test "$target")
+    done
+    cargo test -p relift --locked "${tests[@]}" --no-run --timings --message-format json >"$out/build.json"
+    for target in "${targets[@]}"; do
+      exe=$(jq -er --arg name "$target" 'select(.reason == "compiler-artifact" and .target.name == $name and .executable) | .executable' "$out/build.json")
+      cp "$exe" "$out/$target"
+    done
+    rm "$out/build.json"
+    cp "${CARGO_TARGET_DIR:-$ROOT/target}/debug/relift" "$out/relift"
+    ls -l "$out"
+    exit 0
+    ;;
+esac
 
 # Run downloaded binaries in the package directory, just as cargo does.
 e2e_list() {

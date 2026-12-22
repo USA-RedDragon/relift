@@ -6,8 +6,6 @@ use relift_gpu_nv::translate::{MeshPipeline, Options};
 use std::collections::HashMap;
 use std::path::Path;
 
-const GLSLC_PRIMITIVE_SPH: usize = 0x64;
-
 fn unhex(s: &str) -> Option<Vec<u8>> {
     (0..s.len())
         .step_by(2)
@@ -31,18 +29,11 @@ pub fn read(dir: &Path) -> HashMap<String, MeshPipeline> {
         let Some(mesh) = bytes("mesh_glslc") else {
             continue;
         };
-        // from_glslc finds the primitive SPH in the mesh code at the offset
-        // the header names; meshes.json holds only the SPH itself.
-        let mut code = Vec::new();
-        if let (Some(sph), Some(off)) = (
-            bytes("primitive_sph"),
-            mesh.get(GLSLC_PRIMITIVE_SPH..GLSLC_PRIMITIVE_SPH + 4),
-        ) {
-            let off = u32::from_le_bytes(off.try_into().expect("four bytes")) as usize;
-            code.resize(off, 0);
-            code.extend_from_slice(&sph);
-        }
-        let Some(p) = MeshPipeline::from_glslc(bytes("task_glslc").as_deref(), &mesh, &code) else {
+        let Some(p) = MeshPipeline::from_headers(
+            bytes("task_glslc").as_deref(),
+            &mesh,
+            bytes("primitive_sph").as_deref(),
+        ) else {
             continue;
         };
         for k in ["task", "mesh"] {

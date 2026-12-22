@@ -44,6 +44,9 @@ Options:
           
           [possible values: json]
 
+      --original <SLOT> <PATH>
+          Bind a local original for this invocation. Repeat before the command for each slot
+
   -c, --config <config>
           config file
           
@@ -98,6 +101,9 @@ Options:
 
       --toolchain.codesign-keychain <toolchain.codesign-keychain>
           the keychain that holds the signing identity (empty: the default keychain search list)
+
+      --toolchain.llvm-profdata <toolchain.llvm-profdata>
+          llvm-profdata, which merges raw profiles (empty: beside configured clang, then managed tool, then PATH)
 
       --emit.shard-kib <emit.shard-kib>
           the most KiB of C per emitted file; clang needs about 120 bytes of memory per byte of C
@@ -155,7 +161,7 @@ Options:
           [default: true]
 
       --package.appimage <package.appimage>
-          the desktop release output: an AppImage on Linux, a signed .app on macOS. auto (an AppImage when appimagetool is found), always (a Linux build without appimagetool fails) or never (no desktop package; the Android APK is always built)
+          packaging for eligible release builds: auto makes an AppImage on Linux if appimagetool is available; always requires that tool on Linux. Both allow a signed .app for eligible macOS builds. never skips these desktop packages; Android and iOS packaging is separate
           
           [default: auto]
 
@@ -196,11 +202,34 @@ Options:
       --package.ios-profile <package.ios-profile>
           the provisioning profile of the iOS app (empty: one from Xcode's profile folders that covers the bundle identifier)
 
+      --build.profile <build.profile>
+          a profile to compile the lifted code and the runtime with (profile-guided optimization): a merged .profdata, a raw .profraw, or a folder of them, which relift merges; relative to the project folder (empty: none)
+
+      --build.profile-generate[=<build.profile-generate>]
+          make a release build that writes a raw profile on exit for build.profile. Needs the managed llvm-profdata pair with Zig on Linux x64 GNU, or clang with its profile runtime
+          
+          [default: false]
+
+      --build.hot <build.hot>
+          the hot list: a file of the guest functions that take most of the time (lifted C names or module+0xoffset, one per line, an optional weight after), or a merged .profdata whose heaviest functions are taken (see hot-cover); they are emitted together in hot shards so hot callees inline into hot callers. Relative to the project folder (empty: none)
+
+      --build.hot-cover <build.hot-cover>
+          with a .profdata as build.hot: the share of each module's counted work the hot functions make, heaviest first
+          
+          [default: 0.95]
+
+      --build.profile-scope <build.profile-scope>
+          what a profile build instruments or optimizes with the profile: all (every lifted file and the runtime) or hot (only the hot shards of build.hot and the runtime, so the other objects stay the plain ones)
+          
+          [default: all]
+
   -h, --help
           Print help (see a summary with '-h')
 
   -V, --version
           Print version
+
+Use `relift --licenses` to print the notices bundled with this CLI.
 ```
 <!-- /docgen:usage -->
 
@@ -237,6 +266,9 @@ Options:
   -v, --verbose
           Also print each file as it compiles and every instruction that does not lift
 
+      --guest <GUEST>
+          Select a guest instead of detecting it
+
       --progress <PROGRESS>
           Add one JSON line to stderr per progress event, alongside diagnostics
           
@@ -249,7 +281,10 @@ Options:
           Which program to import from a container holding several (its title id in hex); the import lists them when it must choose
 
       --system-data <DIR>
-          A folder of the player's own decrypted system data, exported with switch-tools from their console: the shared font titles (0100000000000810 to 0100000000000814), one folder per title id. Its fonts are decoded into the import for pl:u
+          A folder of decrypted shared-font titles exported from your Switch, or a folder containing dsp_coef.bin dumped from your Wii
+
+      --replace-system-data
+          Allow a different Wii DSP coefficient table to replace the cached one
 
       --sysroot <DIR>
           For a dynamically linked Linux program: the arm64 Linux root file system, or a cross toolchain's sysroot, that holds its program interpreter and libraries. They are found the way the interpreter searches (run paths, the sysroot's ld.so.conf, the default directories) and copied into the import
@@ -312,6 +347,9 @@ Options:
       --toolchain.codesign-keychain <toolchain.codesign-keychain>
           the keychain that holds the signing identity (empty: the default keychain search list)
 
+      --toolchain.llvm-profdata <toolchain.llvm-profdata>
+          llvm-profdata, which merges raw profiles (empty: beside configured clang, then managed tool, then PATH)
+
       --emit.shard-kib <emit.shard-kib>
           the most KiB of C per emitted file; clang needs about 120 bytes of memory per byte of C
           
@@ -368,7 +406,7 @@ Options:
           [default: true]
 
       --package.appimage <package.appimage>
-          the desktop release output: an AppImage on Linux, a signed .app on macOS. auto (an AppImage when appimagetool is found), always (a Linux build without appimagetool fails) or never (no desktop package; the Android APK is always built)
+          packaging for eligible release builds: auto makes an AppImage on Linux if appimagetool is available; always requires that tool on Linux. Both allow a signed .app for eligible macOS builds. never skips these desktop packages; Android and iOS packaging is separate
           
           [default: auto]
 
@@ -408,6 +446,27 @@ Options:
 
       --package.ios-profile <package.ios-profile>
           the provisioning profile of the iOS app (empty: one from Xcode's profile folders that covers the bundle identifier)
+
+      --build.profile <build.profile>
+          a profile to compile the lifted code and the runtime with (profile-guided optimization): a merged .profdata, a raw .profraw, or a folder of them, which relift merges; relative to the project folder (empty: none)
+
+      --build.profile-generate[=<build.profile-generate>]
+          make a release build that writes a raw profile on exit for build.profile. Needs the managed llvm-profdata pair with Zig on Linux x64 GNU, or clang with its profile runtime
+          
+          [default: false]
+
+      --build.hot <build.hot>
+          the hot list: a file of the guest functions that take most of the time (lifted C names or module+0xoffset, one per line, an optional weight after), or a merged .profdata whose heaviest functions are taken (see hot-cover); they are emitted together in hot shards so hot callees inline into hot callers. Relative to the project folder (empty: none)
+
+      --build.hot-cover <build.hot-cover>
+          with a .profdata as build.hot: the share of each module's counted work the hot functions make, heaviest first
+          
+          [default: 0.95]
+
+      --build.profile-scope <build.profile-scope>
+          what a profile build instruments or optimizes with the profile: all (every lifted file and the runtime) or hot (only the hot shards of build.hot and the runtime, so the other objects stay the plain ones)
+          
+          [default: all]
 
   -h, --help
           Print help (see a summary with '-h')
@@ -458,6 +517,12 @@ Options:
 
       --dev
           A development build of a cartridge ROM project, as `relift run` makes: lifted C compiles at the guest's dev optimization, for compile time. For a Game Boy project, code without a lifted body also runs on the device library's CPU and `--check` works, where a release build stops at it
+
+      --profile-generate
+          Count executed code and write a raw LLVM profile below the program
+
+      --profile-use <FILE>
+          Compile with a merged LLVM profile, raw profile or folder of raw profiles
 
   -c, --config <config>
           config file
@@ -514,6 +579,9 @@ Options:
       --toolchain.codesign-keychain <toolchain.codesign-keychain>
           the keychain that holds the signing identity (empty: the default keychain search list)
 
+      --toolchain.llvm-profdata <toolchain.llvm-profdata>
+          llvm-profdata, which merges raw profiles (empty: beside configured clang, then managed tool, then PATH)
+
       --emit.shard-kib <emit.shard-kib>
           the most KiB of C per emitted file; clang needs about 120 bytes of memory per byte of C
           
@@ -570,7 +638,7 @@ Options:
           [default: true]
 
       --package.appimage <package.appimage>
-          the desktop release output: an AppImage on Linux, a signed .app on macOS. auto (an AppImage when appimagetool is found), always (a Linux build without appimagetool fails) or never (no desktop package; the Android APK is always built)
+          packaging for eligible release builds: auto makes an AppImage on Linux if appimagetool is available; always requires that tool on Linux. Both allow a signed .app for eligible macOS builds. never skips these desktop packages; Android and iOS packaging is separate
           
           [default: auto]
 
@@ -610,6 +678,27 @@ Options:
 
       --package.ios-profile <package.ios-profile>
           the provisioning profile of the iOS app (empty: one from Xcode's profile folders that covers the bundle identifier)
+
+      --build.profile <build.profile>
+          a profile to compile the lifted code and the runtime with (profile-guided optimization): a merged .profdata, a raw .profraw, or a folder of them, which relift merges; relative to the project folder (empty: none)
+
+      --build.profile-generate[=<build.profile-generate>]
+          make a release build that writes a raw profile on exit for build.profile. Needs the managed llvm-profdata pair with Zig on Linux x64 GNU, or clang with its profile runtime
+          
+          [default: false]
+
+      --build.hot <build.hot>
+          the hot list: a file of the guest functions that take most of the time (lifted C names or module+0xoffset, one per line, an optional weight after), or a merged .profdata whose heaviest functions are taken (see hot-cover); they are emitted together in hot shards so hot callees inline into hot callers. Relative to the project folder (empty: none)
+
+      --build.hot-cover <build.hot-cover>
+          with a .profdata as build.hot: the share of each module's counted work the hot functions make, heaviest first
+          
+          [default: 0.95]
+
+      --build.profile-scope <build.profile-scope>
+          what a profile build instruments or optimizes with the profile: all (every lifted file and the runtime) or hot (only the hot shards of build.hot and the runtime, so the other objects stay the plain ones)
+          
+          [default: all]
 
   -h, --help
           Print help (see a summary with '-h')
@@ -702,6 +791,9 @@ Options:
       --toolchain.codesign-keychain <toolchain.codesign-keychain>
           the keychain that holds the signing identity (empty: the default keychain search list)
 
+      --toolchain.llvm-profdata <toolchain.llvm-profdata>
+          llvm-profdata, which merges raw profiles (empty: beside configured clang, then managed tool, then PATH)
+
       --emit.shard-kib <emit.shard-kib>
           the most KiB of C per emitted file; clang needs about 120 bytes of memory per byte of C
           
@@ -758,7 +850,7 @@ Options:
           [default: true]
 
       --package.appimage <package.appimage>
-          the desktop release output: an AppImage on Linux, a signed .app on macOS. auto (an AppImage when appimagetool is found), always (a Linux build without appimagetool fails) or never (no desktop package; the Android APK is always built)
+          packaging for eligible release builds: auto makes an AppImage on Linux if appimagetool is available; always requires that tool on Linux. Both allow a signed .app for eligible macOS builds. never skips these desktop packages; Android and iOS packaging is separate
           
           [default: auto]
 
@@ -798,6 +890,27 @@ Options:
 
       --package.ios-profile <package.ios-profile>
           the provisioning profile of the iOS app (empty: one from Xcode's profile folders that covers the bundle identifier)
+
+      --build.profile <build.profile>
+          a profile to compile the lifted code and the runtime with (profile-guided optimization): a merged .profdata, a raw .profraw, or a folder of them, which relift merges; relative to the project folder (empty: none)
+
+      --build.profile-generate[=<build.profile-generate>]
+          make a release build that writes a raw profile on exit for build.profile. Needs the managed llvm-profdata pair with Zig on Linux x64 GNU, or clang with its profile runtime
+          
+          [default: false]
+
+      --build.hot <build.hot>
+          the hot list: a file of the guest functions that take most of the time (lifted C names or module+0xoffset, one per line, an optional weight after), or a merged .profdata whose heaviest functions are taken (see hot-cover); they are emitted together in hot shards so hot callees inline into hot callers. Relative to the project folder (empty: none)
+
+      --build.hot-cover <build.hot-cover>
+          with a .profdata as build.hot: the share of each module's counted work the hot functions make, heaviest first
+          
+          [default: 0.95]
+
+      --build.profile-scope <build.profile-scope>
+          what a profile build instruments or optimizes with the profile: all (every lifted file and the runtime) or hot (only the hot shards of build.hot and the runtime, so the other objects stay the plain ones)
+          
+          [default: all]
 
   -h, --help
           Print help (see a summary with '-h')
@@ -900,6 +1013,9 @@ Options:
       --toolchain.codesign-keychain <toolchain.codesign-keychain>
           the keychain that holds the signing identity (empty: the default keychain search list)
 
+      --toolchain.llvm-profdata <toolchain.llvm-profdata>
+          llvm-profdata, which merges raw profiles (empty: beside configured clang, then managed tool, then PATH)
+
       --emit.shard-kib <emit.shard-kib>
           the most KiB of C per emitted file; clang needs about 120 bytes of memory per byte of C
           
@@ -956,7 +1072,7 @@ Options:
           [default: true]
 
       --package.appimage <package.appimage>
-          the desktop release output: an AppImage on Linux, a signed .app on macOS. auto (an AppImage when appimagetool is found), always (a Linux build without appimagetool fails) or never (no desktop package; the Android APK is always built)
+          packaging for eligible release builds: auto makes an AppImage on Linux if appimagetool is available; always requires that tool on Linux. Both allow a signed .app for eligible macOS builds. never skips these desktop packages; Android and iOS packaging is separate
           
           [default: auto]
 
@@ -996,6 +1112,27 @@ Options:
 
       --package.ios-profile <package.ios-profile>
           the provisioning profile of the iOS app (empty: one from Xcode's profile folders that covers the bundle identifier)
+
+      --build.profile <build.profile>
+          a profile to compile the lifted code and the runtime with (profile-guided optimization): a merged .profdata, a raw .profraw, or a folder of them, which relift merges; relative to the project folder (empty: none)
+
+      --build.profile-generate[=<build.profile-generate>]
+          make a release build that writes a raw profile on exit for build.profile. Needs the managed llvm-profdata pair with Zig on Linux x64 GNU, or clang with its profile runtime
+          
+          [default: false]
+
+      --build.hot <build.hot>
+          the hot list: a file of the guest functions that take most of the time (lifted C names or module+0xoffset, one per line, an optional weight after), or a merged .profdata whose heaviest functions are taken (see hot-cover); they are emitted together in hot shards so hot callees inline into hot callers. Relative to the project folder (empty: none)
+
+      --build.hot-cover <build.hot-cover>
+          with a .profdata as build.hot: the share of each module's counted work the hot functions make, heaviest first
+          
+          [default: 0.95]
+
+      --build.profile-scope <build.profile-scope>
+          what a profile build instruments or optimizes with the profile: all (every lifted file and the runtime) or hot (only the hot shards of build.hot and the runtime, so the other objects stay the plain ones)
+          
+          [default: all]
 
   -h, --help
           Print help (see a summary with '-h')
@@ -1086,6 +1223,9 @@ Options:
       --toolchain.codesign-keychain <toolchain.codesign-keychain>
           the keychain that holds the signing identity (empty: the default keychain search list)
 
+      --toolchain.llvm-profdata <toolchain.llvm-profdata>
+          llvm-profdata, which merges raw profiles (empty: beside configured clang, then managed tool, then PATH)
+
       --emit.shard-kib <emit.shard-kib>
           the most KiB of C per emitted file; clang needs about 120 bytes of memory per byte of C
           
@@ -1142,7 +1282,7 @@ Options:
           [default: true]
 
       --package.appimage <package.appimage>
-          the desktop release output: an AppImage on Linux, a signed .app on macOS. auto (an AppImage when appimagetool is found), always (a Linux build without appimagetool fails) or never (no desktop package; the Android APK is always built)
+          packaging for eligible release builds: auto makes an AppImage on Linux if appimagetool is available; always requires that tool on Linux. Both allow a signed .app for eligible macOS builds. never skips these desktop packages; Android and iOS packaging is separate
           
           [default: auto]
 
@@ -1182,6 +1322,27 @@ Options:
 
       --package.ios-profile <package.ios-profile>
           the provisioning profile of the iOS app (empty: one from Xcode's profile folders that covers the bundle identifier)
+
+      --build.profile <build.profile>
+          a profile to compile the lifted code and the runtime with (profile-guided optimization): a merged .profdata, a raw .profraw, or a folder of them, which relift merges; relative to the project folder (empty: none)
+
+      --build.profile-generate[=<build.profile-generate>]
+          make a release build that writes a raw profile on exit for build.profile. Needs the managed llvm-profdata pair with Zig on Linux x64 GNU, or clang with its profile runtime
+          
+          [default: false]
+
+      --build.hot <build.hot>
+          the hot list: a file of the guest functions that take most of the time (lifted C names or module+0xoffset, one per line, an optional weight after), or a merged .profdata whose heaviest functions are taken (see hot-cover); they are emitted together in hot shards so hot callees inline into hot callers. Relative to the project folder (empty: none)
+
+      --build.hot-cover <build.hot-cover>
+          with a .profdata as build.hot: the share of each module's counted work the hot functions make, heaviest first
+          
+          [default: 0.95]
+
+      --build.profile-scope <build.profile-scope>
+          what a profile build instruments or optimizes with the profile: all (every lifted file and the runtime) or hot (only the hot shards of build.hot and the runtime, so the other objects stay the plain ones)
+          
+          [default: all]
 
   -h, --help
           Print help (see a summary with '-h')
@@ -1297,6 +1458,9 @@ Options:
       --toolchain.codesign-keychain <toolchain.codesign-keychain>
           the keychain that holds the signing identity (empty: the default keychain search list)
 
+      --toolchain.llvm-profdata <toolchain.llvm-profdata>
+          llvm-profdata, which merges raw profiles (empty: beside configured clang, then managed tool, then PATH)
+
       --emit.shard-kib <emit.shard-kib>
           the most KiB of C per emitted file; clang needs about 120 bytes of memory per byte of C
           
@@ -1353,7 +1517,7 @@ Options:
           [default: true]
 
       --package.appimage <package.appimage>
-          the desktop release output: an AppImage on Linux, a signed .app on macOS. auto (an AppImage when appimagetool is found), always (a Linux build without appimagetool fails) or never (no desktop package; the Android APK is always built)
+          packaging for eligible release builds: auto makes an AppImage on Linux if appimagetool is available; always requires that tool on Linux. Both allow a signed .app for eligible macOS builds. never skips these desktop packages; Android and iOS packaging is separate
           
           [default: auto]
 
@@ -1393,6 +1557,27 @@ Options:
 
       --package.ios-profile <package.ios-profile>
           the provisioning profile of the iOS app (empty: one from Xcode's profile folders that covers the bundle identifier)
+
+      --build.profile <build.profile>
+          a profile to compile the lifted code and the runtime with (profile-guided optimization): a merged .profdata, a raw .profraw, or a folder of them, which relift merges; relative to the project folder (empty: none)
+
+      --build.profile-generate[=<build.profile-generate>]
+          make a release build that writes a raw profile on exit for build.profile. Needs the managed llvm-profdata pair with Zig on Linux x64 GNU, or clang with its profile runtime
+          
+          [default: false]
+
+      --build.hot <build.hot>
+          the hot list: a file of the guest functions that take most of the time (lifted C names or module+0xoffset, one per line, an optional weight after), or a merged .profdata whose heaviest functions are taken (see hot-cover); they are emitted together in hot shards so hot callees inline into hot callers. Relative to the project folder (empty: none)
+
+      --build.hot-cover <build.hot-cover>
+          with a .profdata as build.hot: the share of each module's counted work the hot functions make, heaviest first
+          
+          [default: 0.95]
+
+      --build.profile-scope <build.profile-scope>
+          what a profile build instruments or optimizes with the profile: all (every lifted file and the runtime) or hot (only the hot shards of build.hot and the runtime, so the other objects stay the plain ones)
+          
+          [default: all]
 
   -h, --help
           Print help (see a summary with '-h')
@@ -1483,6 +1668,9 @@ Options:
       --toolchain.codesign-keychain <toolchain.codesign-keychain>
           the keychain that holds the signing identity (empty: the default keychain search list)
 
+      --toolchain.llvm-profdata <toolchain.llvm-profdata>
+          llvm-profdata, which merges raw profiles (empty: beside configured clang, then managed tool, then PATH)
+
       --emit.shard-kib <emit.shard-kib>
           the most KiB of C per emitted file; clang needs about 120 bytes of memory per byte of C
           
@@ -1539,7 +1727,7 @@ Options:
           [default: true]
 
       --package.appimage <package.appimage>
-          the desktop release output: an AppImage on Linux, a signed .app on macOS. auto (an AppImage when appimagetool is found), always (a Linux build without appimagetool fails) or never (no desktop package; the Android APK is always built)
+          packaging for eligible release builds: auto makes an AppImage on Linux if appimagetool is available; always requires that tool on Linux. Both allow a signed .app for eligible macOS builds. never skips these desktop packages; Android and iOS packaging is separate
           
           [default: auto]
 
@@ -1579,6 +1767,27 @@ Options:
 
       --package.ios-profile <package.ios-profile>
           the provisioning profile of the iOS app (empty: one from Xcode's profile folders that covers the bundle identifier)
+
+      --build.profile <build.profile>
+          a profile to compile the lifted code and the runtime with (profile-guided optimization): a merged .profdata, a raw .profraw, or a folder of them, which relift merges; relative to the project folder (empty: none)
+
+      --build.profile-generate[=<build.profile-generate>]
+          make a release build that writes a raw profile on exit for build.profile. Needs the managed llvm-profdata pair with Zig on Linux x64 GNU, or clang with its profile runtime
+          
+          [default: false]
+
+      --build.hot <build.hot>
+          the hot list: a file of the guest functions that take most of the time (lifted C names or module+0xoffset, one per line, an optional weight after), or a merged .profdata whose heaviest functions are taken (see hot-cover); they are emitted together in hot shards so hot callees inline into hot callers. Relative to the project folder (empty: none)
+
+      --build.hot-cover <build.hot-cover>
+          with a .profdata as build.hot: the share of each module's counted work the hot functions make, heaviest first
+          
+          [default: 0.95]
+
+      --build.profile-scope <build.profile-scope>
+          what a profile build instruments or optimizes with the profile: all (every lifted file and the runtime) or hot (only the hot shards of build.hot and the runtime, so the other objects stay the plain ones)
+          
+          [default: all]
 
   -h, --help
           Print help (see a summary with '-h')
@@ -1669,6 +1878,9 @@ Options:
       --toolchain.codesign-keychain <toolchain.codesign-keychain>
           the keychain that holds the signing identity (empty: the default keychain search list)
 
+      --toolchain.llvm-profdata <toolchain.llvm-profdata>
+          llvm-profdata, which merges raw profiles (empty: beside configured clang, then managed tool, then PATH)
+
       --emit.shard-kib <emit.shard-kib>
           the most KiB of C per emitted file; clang needs about 120 bytes of memory per byte of C
           
@@ -1725,7 +1937,7 @@ Options:
           [default: true]
 
       --package.appimage <package.appimage>
-          the desktop release output: an AppImage on Linux, a signed .app on macOS. auto (an AppImage when appimagetool is found), always (a Linux build without appimagetool fails) or never (no desktop package; the Android APK is always built)
+          packaging for eligible release builds: auto makes an AppImage on Linux if appimagetool is available; always requires that tool on Linux. Both allow a signed .app for eligible macOS builds. never skips these desktop packages; Android and iOS packaging is separate
           
           [default: auto]
 
@@ -1765,6 +1977,27 @@ Options:
 
       --package.ios-profile <package.ios-profile>
           the provisioning profile of the iOS app (empty: one from Xcode's profile folders that covers the bundle identifier)
+
+      --build.profile <build.profile>
+          a profile to compile the lifted code and the runtime with (profile-guided optimization): a merged .profdata, a raw .profraw, or a folder of them, which relift merges; relative to the project folder (empty: none)
+
+      --build.profile-generate[=<build.profile-generate>]
+          make a release build that writes a raw profile on exit for build.profile. Needs the managed llvm-profdata pair with Zig on Linux x64 GNU, or clang with its profile runtime
+          
+          [default: false]
+
+      --build.hot <build.hot>
+          the hot list: a file of the guest functions that take most of the time (lifted C names or module+0xoffset, one per line, an optional weight after), or a merged .profdata whose heaviest functions are taken (see hot-cover); they are emitted together in hot shards so hot callees inline into hot callers. Relative to the project folder (empty: none)
+
+      --build.hot-cover <build.hot-cover>
+          with a .profdata as build.hot: the share of each module's counted work the hot functions make, heaviest first
+          
+          [default: 0.95]
+
+      --build.profile-scope <build.profile-scope>
+          what a profile build instruments or optimizes with the profile: all (every lifted file and the runtime) or hot (only the hot shards of build.hot and the runtime, so the other objects stay the plain ones)
+          
+          [default: all]
 
   -h, --help
           Print help (see a summary with '-h')
@@ -1863,6 +2096,9 @@ Options:
       --toolchain.codesign-keychain <toolchain.codesign-keychain>
           the keychain that holds the signing identity (empty: the default keychain search list)
 
+      --toolchain.llvm-profdata <toolchain.llvm-profdata>
+          llvm-profdata, which merges raw profiles (empty: beside configured clang, then managed tool, then PATH)
+
       --emit.shard-kib <emit.shard-kib>
           the most KiB of C per emitted file; clang needs about 120 bytes of memory per byte of C
           
@@ -1919,7 +2155,7 @@ Options:
           [default: true]
 
       --package.appimage <package.appimage>
-          the desktop release output: an AppImage on Linux, a signed .app on macOS. auto (an AppImage when appimagetool is found), always (a Linux build without appimagetool fails) or never (no desktop package; the Android APK is always built)
+          packaging for eligible release builds: auto makes an AppImage on Linux if appimagetool is available; always requires that tool on Linux. Both allow a signed .app for eligible macOS builds. never skips these desktop packages; Android and iOS packaging is separate
           
           [default: auto]
 
@@ -1959,6 +2195,27 @@ Options:
 
       --package.ios-profile <package.ios-profile>
           the provisioning profile of the iOS app (empty: one from Xcode's profile folders that covers the bundle identifier)
+
+      --build.profile <build.profile>
+          a profile to compile the lifted code and the runtime with (profile-guided optimization): a merged .profdata, a raw .profraw, or a folder of them, which relift merges; relative to the project folder (empty: none)
+
+      --build.profile-generate[=<build.profile-generate>]
+          make a release build that writes a raw profile on exit for build.profile. Needs the managed llvm-profdata pair with Zig on Linux x64 GNU, or clang with its profile runtime
+          
+          [default: false]
+
+      --build.hot <build.hot>
+          the hot list: a file of the guest functions that take most of the time (lifted C names or module+0xoffset, one per line, an optional weight after), or a merged .profdata whose heaviest functions are taken (see hot-cover); they are emitted together in hot shards so hot callees inline into hot callers. Relative to the project folder (empty: none)
+
+      --build.hot-cover <build.hot-cover>
+          with a .profdata as build.hot: the share of each module's counted work the hot functions make, heaviest first
+          
+          [default: 0.95]
+
+      --build.profile-scope <build.profile-scope>
+          what a profile build instruments or optimizes with the profile: all (every lifted file and the runtime) or hot (only the hot shards of build.hot and the runtime, so the other objects stay the plain ones)
+          
+          [default: all]
 
   -h, --help
           Print help (see a summary with '-h')
@@ -2057,192 +2314,8 @@ Options:
       --toolchain.codesign-keychain <toolchain.codesign-keychain>
           the keychain that holds the signing identity (empty: the default keychain search list)
 
-      --emit.shard-kib <emit.shard-kib>
-          the most KiB of C per emitted file; clang needs about 120 bytes of memory per byte of C
-          
-          [default: 4096]
-
-      --emit.piece-kib <emit.piece-kib>
-          the most KiB of C per C function; a larger guest function is split into several
-          
-          [default: 1024]
-
-      --emit.cold[=<emit.cold>]
-          also emit a cold copy of every function that dispatch enters at any instruction, so no guest code is missed
-          
-          [default: true]
-
-      --emit.cold-piece-kib <emit.cold-piece-kib>
-          the most KiB of C per C function of the cold copy
-          
-          [default: 4]
-
-      --emit.cold-first[=<emit.cold-first>]
-          for tests: run every function from the cold copy, which then calls only itself
-          
-          [default: false]
-
-      --emit.fpcr-guards[=<emit.fpcr-guards>]
-          for debugging: keep the FPCR guards of lifted code even when the build proves the FP mode constant (RELIFT_FP_EXACT=1 needs them)
-          
-          [default: false]
-
-      --emit.fenv-windows[=<emit.fenv-windows>]
-          for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
-          
-          [default: false]
-
-      --emit.fp-mxcsr-entry[=<emit.fp-mxcsr-entry>]
-          on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
-          
-          [default: false]
-
-      --emit.exec <emit.exec>
-          what a Switch build carries to run the program's own A64 code: lifted (C lifted from it), or both (also its native patch table, program_native.c, for an arm64 host that runs the code as it is). native, without the lifted C, is not built yet and stops the build
-          
-          [default: lifted]
-
-      --emit.trampoline[=<emit.trampoline>]
-          make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
-          
-          [default: false]
-
-      --emit.line-tables[=<emit.line-tables>]
-          give the lifted C of a host build line tables, so a crash names the guest function; false compiles it about 40% faster
-          
-          [default: true]
-
-      --package.appimage <package.appimage>
-          the desktop release output: an AppImage on Linux, a signed .app on macOS. auto (an AppImage when appimagetool is found), always (a Linux build without appimagetool fails) or never (no desktop package; the Android APK is always built)
-          
-          [default: auto]
-
-      --package.android-id <package.android-id>
-          the application id of the Android APK (empty: dev.relift.game.<project folder>)
-
-      --package.android-keystore <package.android-keystore>
-          the keystore that signs the APK, with the key alias relift (empty: a debug key in the cache)
-
-      --package.android-keystore-pass <package.android-keystore-pass>
-          the password of the keystore and its key
-
-      --package.notarize[=<package.notarize>]
-          notarize a macOS game build with Apple (needs toolchain.codesign-identity and the notarize-* keys)
-          
-          [default: false]
-
-      --package.notarize-key <package.notarize-key>
-          the App Store Connect API key file (.p8) that notarization signs in with
-
-      --package.notarize-key-id <package.notarize-key-id>
-          the key ID of the notarization API key
-
-      --package.notarize-issuer <package.notarize-issuer>
-          the issuer ID of the notarization API key
-
-      --package.ios-id <package.ios-id>
-          the bundle identifier of the iOS app (empty: dev.relift.game.<project folder>)
-
-      --package.ios-identity <package.ios-identity>
-          the keychain identity that signs the iOS app for a device (empty: the first Apple Development identity)
-
-      --package.ios-data <package.ios-data>
-          where an iOS app finds the game data: bundle (copied into the app, sealed by its signature) or documents (added later to the app's Documents, for example with relift push)
-          
-          [default: bundle]
-
-      --package.ios-profile <package.ios-profile>
-          the provisioning profile of the iOS app (empty: one from Xcode's profile folders that covers the bundle identifier)
-
-  -h, --help
-          Print help (see a summary with '-h')
-
-  -V, --version
-          Print version
-```
-<!-- /docgen:usage -->
-
-### relift mods check
-
-<!-- docgen:usage crate=relift bin=relift args="help mods check" -->
-```text
-The checks that need no game data, for any machine and hosted CI.
-
-`relift.toml` and every bundled mod parse and validate; each mod's C compiles against relift's mod headers for the game's CPU, with every warning an error; every `relift_setting_*` read names a declared setting of its type and every declared setting is read; hooks and `RL_ADDR` name pinned modules and patches pinned build ids; and the site lock `mods.lock` lists exactly the mods' hook and patch sites, for the pinned build ids.
-
-Usage: relift mods check [OPTIONS]
-
-Options:
-      --no-compile
-          Skip compiling the mods' C (no C compiler needed)
-
-  -q, --quiet
-          Print only the final summary and errors.
-          
-          A flag of its own, not a setting: configulator's boolean flags take an optional value and would swallow the subcommand in `relift -q build`.
-
-  -v, --verbose
-          Also print each file as it compiles and every instruction that does not lift
-
-      --progress <PROGRESS>
-          Add one JSON line to stderr per progress event, alongside diagnostics
-          
-          [possible values: json]
-
-  -c, --config <config>
-          config file
-          
-          [default: relift.toml]
-
-      --cache-dir <cache-dir>
-          where lifted, emitted and built artifacts are cached (empty: the user cache dir)
-
-  -j, --jobs <jobs>
-          worker threads for every parallel stage of a build: analysis, emit and compile (0: one per CPU)
-          
-          [default: 0]
-
-      --runtime-dir <runtime-dir>
-          the C runtime sources to build against (empty: the ones beside this relift's source)
-
-      --color <color>
-          color in output: auto (a terminal that shows it, and NO_COLOR unset), always or never
-          
-          [default: auto]
-
-      --shader-math <shader-math>
-          the GPU float math of the shader tables a build makes for this machine: exact (the console's results), or native or both (also the table of the host GPU's own math, which a run uses with gpu.math=native). Packages and phone targets always carry both
-          
-          [default: exact]
-
-      --cpu <cpu>
-          the CPU a desktop build is compiled for: this-computer (the computer that builds), or for a game played on another computer modern-pc (AMD Ryzen 3000 / Intel Core 10th gen or newer), ryzen-3000 (AMD Ryzen 3000 or newer), intel-core-10 (Intel Core 10th gen or newer), steam-deck, any-pc (any 64-bit PC), apple-silicon (Apple silicon Mac), any-arm64; a compiler CPU name such as znver3 also works. The game stops at start, saying why, on a computer whose CPU lacks what it was built for
-          
-          [default: this-computer]
-
-      --toolchain.clang <toolchain.clang>
-          the clang driver
-
-      --toolchain.zig <toolchain.zig>
-          zig, for `zig cc` player builds
-
-      --toolchain.ninja <toolchain.ninja>
-          the ninja build tool
-
-      --toolchain.appimagetool <toolchain.appimagetool>
-          appimagetool, which packs the Linux release output
-
-      --toolchain.android-sdk <toolchain.android-sdk>
-          the Android SDK with build-tools and platforms (empty: ANDROID_HOME, then common places)
-
-      --toolchain.android-ndk <toolchain.android-ndk>
-          the Android NDK (empty: ANDROID_NDK_HOME, then the SDK's newest)
-
-      --toolchain.codesign-identity <toolchain.codesign-identity>
-          the identity that signs macOS game builds, such as a Developer ID Application certificate name or its SHA-1 (empty: an ad-hoc signature)
-
-      --toolchain.codesign-keychain <toolchain.codesign-keychain>
-          the keychain that holds the signing identity (empty: the default keychain search list)
+      --toolchain.llvm-profdata <toolchain.llvm-profdata>
+          llvm-profdata, which merges raw profiles (empty: beside configured clang, then managed tool, then PATH)
 
       --emit.shard-kib <emit.shard-kib>
           the most KiB of C per emitted file; clang needs about 120 bytes of memory per byte of C
@@ -2300,7 +2373,7 @@ Options:
           [default: true]
 
       --package.appimage <package.appimage>
-          the desktop release output: an AppImage on Linux, a signed .app on macOS. auto (an AppImage when appimagetool is found), always (a Linux build without appimagetool fails) or never (no desktop package; the Android APK is always built)
+          packaging for eligible release builds: auto makes an AppImage on Linux if appimagetool is available; always requires that tool on Linux. Both allow a signed .app for eligible macOS builds. never skips these desktop packages; Android and iOS packaging is separate
           
           [default: auto]
 
@@ -2341,6 +2414,27 @@ Options:
       --package.ios-profile <package.ios-profile>
           the provisioning profile of the iOS app (empty: one from Xcode's profile folders that covers the bundle identifier)
 
+      --build.profile <build.profile>
+          a profile to compile the lifted code and the runtime with (profile-guided optimization): a merged .profdata, a raw .profraw, or a folder of them, which relift merges; relative to the project folder (empty: none)
+
+      --build.profile-generate[=<build.profile-generate>]
+          make a release build that writes a raw profile on exit for build.profile. Needs the managed llvm-profdata pair with Zig on Linux x64 GNU, or clang with its profile runtime
+          
+          [default: false]
+
+      --build.hot <build.hot>
+          the hot list: a file of the guest functions that take most of the time (lifted C names or module+0xoffset, one per line, an optional weight after), or a merged .profdata whose heaviest functions are taken (see hot-cover); they are emitted together in hot shards so hot callees inline into hot callers. Relative to the project folder (empty: none)
+
+      --build.hot-cover <build.hot-cover>
+          with a .profdata as build.hot: the share of each module's counted work the hot functions make, heaviest first
+          
+          [default: 0.95]
+
+      --build.profile-scope <build.profile-scope>
+          what a profile build instruments or optimizes with the profile: all (every lifted file and the runtime) or hot (only the hot shards of build.hot and the runtime, so the other objects stay the plain ones)
+          
+          [default: all]
+
   -h, --help
           Print help (see a summary with '-h')
 
@@ -2349,196 +2443,9 @@ Options:
 ```
 <!-- /docgen:usage -->
 
-### relift mods verify
+### relift mods
 
-<!-- docgen:usage crate=relift bin=relift args="help mods verify" -->
-```text
-The checks that need the game: everything `check` does, then the fingerprint of each hook and patch site in `mods.lock` against the dump's bytes, then a full build (which checks each hook lands on an instruction of a function the analysis found)
-
-Usage: relift mods verify [OPTIONS]
-
-Options:
-      --game <DUMP>
-          The decrypted dump to import first, as `relift import` takes it; default: the project's existing import
-
-  -q, --quiet
-          Print only the final summary and errors.
-          
-          A flag of its own, not a setting: configulator's boolean flags take an optional value and would swallow the subcommand in `relift -q build`.
-
-      --update
-          Write the fingerprints into `mods.lock` instead of checking them, after a mod adds, moves or removes a site
-
-  -v, --verbose
-          Also print each file as it compiles and every instruction that does not lift
-
-      --no-build
-          Skip the build
-
-      --progress <PROGRESS>
-          Add one JSON line to stderr per progress event, alongside diagnostics
-          
-          [possible values: json]
-
-  -c, --config <config>
-          config file
-          
-          [default: relift.toml]
-
-      --cache-dir <cache-dir>
-          where lifted, emitted and built artifacts are cached (empty: the user cache dir)
-
-  -j, --jobs <jobs>
-          worker threads for every parallel stage of a build: analysis, emit and compile (0: one per CPU)
-          
-          [default: 0]
-
-      --runtime-dir <runtime-dir>
-          the C runtime sources to build against (empty: the ones beside this relift's source)
-
-      --color <color>
-          color in output: auto (a terminal that shows it, and NO_COLOR unset), always or never
-          
-          [default: auto]
-
-      --shader-math <shader-math>
-          the GPU float math of the shader tables a build makes for this machine: exact (the console's results), or native or both (also the table of the host GPU's own math, which a run uses with gpu.math=native). Packages and phone targets always carry both
-          
-          [default: exact]
-
-      --cpu <cpu>
-          the CPU a desktop build is compiled for: this-computer (the computer that builds), or for a game played on another computer modern-pc (AMD Ryzen 3000 / Intel Core 10th gen or newer), ryzen-3000 (AMD Ryzen 3000 or newer), intel-core-10 (Intel Core 10th gen or newer), steam-deck, any-pc (any 64-bit PC), apple-silicon (Apple silicon Mac), any-arm64; a compiler CPU name such as znver3 also works. The game stops at start, saying why, on a computer whose CPU lacks what it was built for
-          
-          [default: this-computer]
-
-      --toolchain.clang <toolchain.clang>
-          the clang driver
-
-      --toolchain.zig <toolchain.zig>
-          zig, for `zig cc` player builds
-
-      --toolchain.ninja <toolchain.ninja>
-          the ninja build tool
-
-      --toolchain.appimagetool <toolchain.appimagetool>
-          appimagetool, which packs the Linux release output
-
-      --toolchain.android-sdk <toolchain.android-sdk>
-          the Android SDK with build-tools and platforms (empty: ANDROID_HOME, then common places)
-
-      --toolchain.android-ndk <toolchain.android-ndk>
-          the Android NDK (empty: ANDROID_NDK_HOME, then the SDK's newest)
-
-      --toolchain.codesign-identity <toolchain.codesign-identity>
-          the identity that signs macOS game builds, such as a Developer ID Application certificate name or its SHA-1 (empty: an ad-hoc signature)
-
-      --toolchain.codesign-keychain <toolchain.codesign-keychain>
-          the keychain that holds the signing identity (empty: the default keychain search list)
-
-      --emit.shard-kib <emit.shard-kib>
-          the most KiB of C per emitted file; clang needs about 120 bytes of memory per byte of C
-          
-          [default: 4096]
-
-      --emit.piece-kib <emit.piece-kib>
-          the most KiB of C per C function; a larger guest function is split into several
-          
-          [default: 1024]
-
-      --emit.cold[=<emit.cold>]
-          also emit a cold copy of every function that dispatch enters at any instruction, so no guest code is missed
-          
-          [default: true]
-
-      --emit.cold-piece-kib <emit.cold-piece-kib>
-          the most KiB of C per C function of the cold copy
-          
-          [default: 4]
-
-      --emit.cold-first[=<emit.cold-first>]
-          for tests: run every function from the cold copy, which then calls only itself
-          
-          [default: false]
-
-      --emit.fpcr-guards[=<emit.fpcr-guards>]
-          for debugging: keep the FPCR guards of lifted code even when the build proves the FP mode constant (RELIFT_FP_EXACT=1 needs them)
-          
-          [default: false]
-
-      --emit.fenv-windows[=<emit.fenv-windows>]
-          for measuring: let a saved and restored FP environment (fegetenv then fesetenv on a stack slot) hide the FPSR flags in between, which holds only under assumptions about code the build cannot see (no reads past an object's bounds, no pointer arguments kept past a call, no reads of unwritten stack memory)
-          
-          [default: false]
-
-      --emit.fp-mxcsr-entry[=<emit.fp-mxcsr-entry>]
-          on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
-          
-          [default: false]
-
-      --emit.exec <emit.exec>
-          what a Switch build carries to run the program's own A64 code: lifted (C lifted from it), or both (also its native patch table, program_native.c, for an arm64 host that runs the code as it is). native, without the lifted C, is not built yet and stops the build
-          
-          [default: lifted]
-
-      --emit.trampoline[=<emit.trampoline>]
-          make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
-          
-          [default: false]
-
-      --emit.line-tables[=<emit.line-tables>]
-          give the lifted C of a host build line tables, so a crash names the guest function; false compiles it about 40% faster
-          
-          [default: true]
-
-      --package.appimage <package.appimage>
-          the desktop release output: an AppImage on Linux, a signed .app on macOS. auto (an AppImage when appimagetool is found), always (a Linux build without appimagetool fails) or never (no desktop package; the Android APK is always built)
-          
-          [default: auto]
-
-      --package.android-id <package.android-id>
-          the application id of the Android APK (empty: dev.relift.game.<project folder>)
-
-      --package.android-keystore <package.android-keystore>
-          the keystore that signs the APK, with the key alias relift (empty: a debug key in the cache)
-
-      --package.android-keystore-pass <package.android-keystore-pass>
-          the password of the keystore and its key
-
-      --package.notarize[=<package.notarize>]
-          notarize a macOS game build with Apple (needs toolchain.codesign-identity and the notarize-* keys)
-          
-          [default: false]
-
-      --package.notarize-key <package.notarize-key>
-          the App Store Connect API key file (.p8) that notarization signs in with
-
-      --package.notarize-key-id <package.notarize-key-id>
-          the key ID of the notarization API key
-
-      --package.notarize-issuer <package.notarize-issuer>
-          the issuer ID of the notarization API key
-
-      --package.ios-id <package.ios-id>
-          the bundle identifier of the iOS app (empty: dev.relift.game.<project folder>)
-
-      --package.ios-identity <package.ios-identity>
-          the keychain identity that signs the iOS app for a device (empty: the first Apple Development identity)
-
-      --package.ios-data <package.ios-data>
-          where an iOS app finds the game data: bundle (copied into the app, sealed by its signature) or documents (added later to the app's Documents, for example with relift push)
-          
-          [default: bundle]
-
-      --package.ios-profile <package.ios-profile>
-          the provisioning profile of the iOS app (empty: one from Xcode's profile folders that covers the bundle identifier)
-
-  -h, --help
-          Print help (see a summary with '-h')
-
-  -V, --version
-          Print version
-```
-<!-- /docgen:usage -->
+See the [mods command reference](mods.md#mod-commands) for `check`, `verify`, `list`, and `preview`.
 
 ## Tools
 
@@ -2805,9 +2712,10 @@ Inspect Master System, Game Gear and SG-1000 ROM images
 Usage: relift-smsrom <COMMAND>
 
 Commands:
-  info        Print the size, header, checksums, system and mapper guess
-  lift-trace  Development: lift the instructions an ares trace executed and write the C of the program into a directory
-  help        Print this message or the help of the given subcommand(s)
+  functions  Run code discovery and print the result
+  info       Print the size, header, checksums, system and mapper guess
+  lift       Discover and lift the cartridge into C
+  help       Print this message or the help of the given subcommand(s)
 
 Options:
   -h, --help     Print help

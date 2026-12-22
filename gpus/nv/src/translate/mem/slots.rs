@@ -168,8 +168,11 @@ impl Ctx {
     /// slot whose base a global address with uniform register `u` adds is,
     /// when every write that reaches this instruction gives `u` and `u + 1`
     /// the slot's address words (see `tex::Prep::ubase`).
-    fn base_slot(&mut self, u: u8) -> Option<(View, u32, i64)> {
+    fn base_slot(&mut self, u: u8, offset: i64) -> Option<(View, u32, i64)> {
         let (lo, add) = self.tex.ubase((self.pc / 16) as usize, u)?;
+        if self.stage != Stage::Compute {
+            u32::try_from(add + offset).ok()?;
+        }
         Some((self.slot_at(lo)?, lo, add))
     }
 
@@ -242,12 +245,12 @@ impl Ctx {
     /// 32-bit value with a carry (see `tex::Prep::pair_base`).
     pub(crate) fn slot_route(&mut self, a: &Addr) -> Option<Route> {
         let below_ok = self.stage == Stage::Compute;
-        if a.offset < 0 && !below_ok {
+        if !below_ok && a.offset < 0 && a.ureg.is_some() && matches!(a.reg, Some((_, false))) {
             return None;
         }
         match (a.ureg, a.reg) {
             (Some(u), None | Some((_, false))) => {
-                let found = self.base_slot(u)?;
+                let found = self.base_slot(u, a.offset)?;
                 // exact only for a pair loaded straight from the base's words
                 let k = (self.pc / 16) as usize;
                 let fixed = a.reg.is_none()
@@ -257,6 +260,7 @@ impl Ctx {
                     );
                 self.route_of(found, a.offset, below_ok, fixed)
             }
+            _ if a.offset < 0 && !below_ok => None,
             (None, Some((r, true)))
                 if a.shift == 0 && self.tex.pair_base((self.pc / 16) as usize, r).is_none() =>
             {
@@ -519,16 +523,14 @@ impl Ctx {
         if self.route.is_some() || !self.host.bda || !self.access_bytes(ty).is_power_of_two() {
             return direct(self, op_fn);
         }
-        // RADV can use the pool's device address directly, like compute.
         // Avoid a per-lane page search and divergent descriptor waterfall
         // for each indirect read. Keep the driver workaround elsewhere
         // and the existing pool write tracking on all graphics stages.
-        if self.stage == Stage::Compute
-            || (matches!(
-                self.stage,
-                Stage::Fragment | Stage::Vertex | Stage::Task | Stage::Mesh
-            ) && !write
-                && self.host.direct_graphics_reads)
+        if matches!(
+            self.stage,
+            Stage::Fragment | Stage::Vertex | Stage::Task | Stage::Mesh
+        ) && !write
+            && self.host.direct_graphics_reads
         {
             return direct(self, op_fn);
         }

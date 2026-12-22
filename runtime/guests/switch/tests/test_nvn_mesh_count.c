@@ -27,10 +27,8 @@ static void capture_count(VkCommandBuffer cb, VkBuffer commands, VkDeviceSize of
 
 TEST(nvn_mesh_grid_indirect_stored_count)
 {
-    if (!nvn_vk_ready() || !g.mesh_shader) {
-        printf("  skipped: no mesh shader support\n");
+    if (!T_NEED_NVN_READY() || !T_NEED_FEATURE("mesh shaders", g.mesh_shader))
         return;
-    }
     const struct { uint32_t raw, max, limit, expected; } cases[] = {
         { 7, 6, 6, 6 }, { 7, 4, 6, 4 }, { 7, 6, 5, 5 }, { 2, 6, 6, 2 }, { 0, 6, 6, 0 },
     };

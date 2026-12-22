@@ -106,6 +106,8 @@ static void edge(struct path p, unsigned left, enum event e, uintptr_t who)
     }
     if (e == WATCHDOG || e == TIMEOUT) {
         ++expires;
+        if (a.kind == WAIT_LISTENER)
+            return;
         assert(a.kind == STOP);
         if (!p.committed) {
             p.first = e == TIMEOUT ? p.queued : 143;
@@ -133,7 +135,11 @@ static void edge(struct path p, unsigned left, enum event e, uintptr_t who)
         assert(p.m.active == a.count + p.in_sink);
         for (unsigned i = 0; i < a.count; ++i)
             claim(&p, a.batch[i]);
-        assert(p.committed == 1 && a.code == p.first && p.sinks == 3 && !p.tried);
+        assert(p.committed == 1 && a.code == p.first);
+        if (a.skip_drain)
+            assert(a.kind == STOP && !a.count);
+        else
+            assert(p.sinks == 3 && !p.tried);
         ++ends;
         if (a.kind == STOP) {
             assert(p.m.phase == HARD_STOP);
@@ -145,7 +151,7 @@ static void edge(struct path p, unsigned left, enum event e, uintptr_t who)
         if (before.mobile) {
             assert(p.m.phase == DONE_RESET && !p.m.owner && !p.m.hook && !p.m.listener && !p.m.user);
             assert(!p.m.active && !p.m.pending && !p.m.queued && !p.m.request);
-            assert(!p.m.nguest && !p.m.status && !p.m.watched && !p.m.dispatching);
+            assert(!p.m.nguest && !p.m.status && !p.m.watched && !p.m.dispatcher);
             for (unsigned i = 0; i < 8; ++i)
                 assert(!p.m.guest[i]);
             struct action next = transition(&p.m, (struct input){ .event = SIGNAL, .code = 130 });
@@ -173,7 +179,7 @@ static void visit(struct path p, unsigned left)
         edge(p, left, CHECK_OWNER, p.m.owner);
     if (!p.signal)
         edge(p, left, SIGNAL, 3);
-    if (p.m.dispatching && p.m.owner != 3) {
+    if (p.m.dispatcher && p.m.owner != 3) {
         edge(p, left, RELEASE, 3);
         if (!p.signal_request)
             edge(p, left, REQUEST, 3); /* listener calls process exit */

@@ -72,6 +72,71 @@ fn check(root: &Path, path: &Path, d: &[u8]) {
 }
 
 #[test]
+fn wii_import_caches_only_valid_coefficient_tables() {
+    let root = tiny::scratch("wii-coefficients");
+    let project = root.join("sample");
+    let cache = root.join("cache");
+    let system = root.join("system");
+    let dump = root.join("extracted");
+    fs::create_dir_all(&project).unwrap();
+    fs::create_dir_all(&system).unwrap();
+    extract(&dump, &image());
+    let input = system.join("dsp_coef.bin");
+    let output = cache.join("projects/sample/import/dsp_coef.bin");
+    let run = |replace| {
+        let mut args = vec![
+            "--cache-dir",
+            cache.to_str().unwrap(),
+            "import",
+            "--system-data",
+            system.to_str().unwrap(),
+            dump.to_str().unwrap(),
+        ];
+        if replace {
+            args.push("--replace-system-data");
+        }
+        tiny::relift(&project, &args)
+    };
+    relift_cache::write_if_changed(&input, &[0; 4096]).unwrap();
+    let invalid = run(false);
+    assert!(!invalid.status.success());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("AX coefficient"));
+    assert!(!output.exists());
+
+    let mut bytes = [0; 4096];
+    for phase in bytes[..3072].as_chunks_mut::<8>().0 {
+        phase[..2].copy_from_slice(&0x6000u16.to_be_bytes());
+    }
+    relift_cache::write_if_changed(&input, &bytes).unwrap();
+    let first = run(false);
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    assert_eq!(fs::read(&output).unwrap(), bytes);
+    let saved = bytes;
+    bytes[4095] = 1;
+    relift_cache::write_if_changed(&input, &bytes).unwrap();
+    let refused = run(false);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("--replace-system-data"));
+    assert_eq!(fs::read(&output).unwrap(), saved);
+    let replaced = run(true);
+    assert!(
+        replaced.status.success(),
+        "{}",
+        String::from_utf8_lossy(&replaced.stderr)
+    );
+    assert_eq!(fs::read(&output).unwrap(), bytes);
+    assert_eq!(
+        fs::read_to_string(output.with_extension("sha256")).unwrap(),
+        "cad92e114878ae6cef7f396f1d52ca6d24afe4a442457785a93916842223b1bd  dsp_coef.bin\n"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn wii_trees() {
     let d = image();
     for name in ["DATA", "", "data"] {

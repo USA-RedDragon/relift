@@ -18,6 +18,8 @@
 #if defined(_WIN32)
 #include <windows.h>
 
+void *rl_hostlib_system32(const wchar_t *name) { return LoadLibraryExW(name, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32); }
+
 static void *open_one(const char *name) { return (void *)LoadLibraryA(name); }
 
 static void *loaded_one(const char *name) { return (void *)GetModuleHandleA(name); }
@@ -25,6 +27,28 @@ static void *loaded_one(const char *name) { return (void *)GetModuleHandleA(name
 static void *sym_one(void *lib, const char *name) { return (void *)(uintptr_t)GetProcAddress((HMODULE)lib, name); }
 
 static const char *const vulkan_names[] = { "vulkan-1.dll", NULL };
+#elif defined(__wasi__)
+/* WebAssembly has no dynamic loader: no host library can be opened, so every probe for one answers "not here". */
+static void *open_one(const char *name)
+{
+    (void)name;
+    return NULL;
+}
+
+static void *loaded_one(const char *name)
+{
+    (void)name;
+    return NULL;
+}
+
+static void *sym_one(void *lib, const char *name)
+{
+    (void)lib;
+    (void)name;
+    return NULL;
+}
+
+static const char *const vulkan_names[] = { NULL };
 #else
 #include <dlfcn.h>
 

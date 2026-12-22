@@ -1,6 +1,6 @@
 [package]
 name = "relift-rtcode-ffi"
-version = "0.1.0"
+version = "0.0.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/USA-RedDragon/relift"
@@ -20,6 +20,7 @@ default = ["arm64"]
 # The program's CPU: exactly one.
 arm64 = ["dep:relift-cpu-arm64"]
 x86 = ["dep:relift-cpu-x86"]
+x64-win = ["dep:relift-cpu-x86"]
 
 [dependencies]
 relift-cpu-arm64 = { path = "../../cpus/arm64", optional = true }
@@ -27,6 +28,19 @@ relift-cpu-x86 = { path = "../../cpus/x86", optional = true }
 relift-guest = { path = "../../core/guest" }
 relift-ir = { path = "../../core/ir" }
 relift-rtcode = { path = "../../core/rtcode" }
+
+[target.'cfg(all(target_arch = "x86_64", windows))'.dependencies]
+relift-cache = { path = "../../core/cache" }
+relift-rtjit = { path = "../../core/rtjit" }
+
+[target.'cfg(all(target_arch = "x86_64", windows))'.dev-dependencies]
+relift-proc = { path = "../../core/proc" }
+
+[target.'cfg(all(target_arch = "x86_64", unix))'.dev-dependencies]
+relift-rtjit = { path = "../../core/rtjit" }
+
+[target.'cfg(all(target_arch = "x86_64", any(unix, windows)))'.dev-dependencies]
+cranelift-codegen = { version = "=0.138.1", default-features = false, features = ["std", "host-arch", "timing"] }
 
 [[test]]
 name = "x86"

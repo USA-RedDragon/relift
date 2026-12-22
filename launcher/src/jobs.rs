@@ -21,10 +21,13 @@ pub enum JobState {
 /// A reviewed import (when needed) and the builds that depend on it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuildRequest {
+    /// Output type, independent of the guest and the native add-on paths.
+    pub kind: crate::platform::BuildKind,
     pub library: Option<crate::addons::Project>,
     pub inputs: Option<crate::rebuild::Inputs>,
     pub title: String,
     pub project: std::path::PathBuf,
+    pub cache_namespace: Option<std::path::PathBuf>,
     pub commands: Vec<Vec<String>>,
     /// One preflight estimate per target, excluding the optional import.
     pub target_ms: Vec<u64>,
@@ -33,6 +36,41 @@ pub struct BuildRequest {
     pub targets: String,
     /// Which runtime the build used, in plain words.
     pub runtime: String,
+    /// The page's source, independent of any replacement project inputs.
+    pub source: Option<std::path::PathBuf>,
+    /// Selected original files or folders keyed by the manifest field they satisfy.
+    pub originals: std::collections::BTreeMap<String, std::path::PathBuf>,
+    /// Explicit worker limit for a browser build; zero keeps the usual default.
+    pub web_jobs: u32,
+}
+
+impl BuildRequest {
+    fn conflicts(&self, other: &Self) -> bool {
+        if self.project == other.project {
+            return true;
+        }
+        let native_game = |request: &Self| {
+            request.kind == crate::platform::BuildKind::Game
+                && request.source.is_none()
+                && request.library.is_none()
+        };
+        if !native_game(self) || !native_game(other) {
+            return false;
+        }
+        let identity = |namespace: &Option<std::path::PathBuf>| {
+            namespace
+                .as_deref()
+                .filter(|path| path.is_absolute())
+                .and_then(|path| relift_cache::directory_identity(path).ok())
+        };
+        match (
+            identity(&self.cache_namespace),
+            identity(&other.cache_namespace),
+        ) {
+            (Some(a), Some(b)) => a.as_os_str().eq_ignore_ascii_case(b.as_os_str()),
+            _ => true,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
@@ -65,6 +103,11 @@ impl Progress {
         let Ok(event) = serde_json::from_str::<Stage>(line) else {
             return false;
         };
+        self.observe_stage(event);
+        true
+    }
+
+    pub(crate) fn observe_stage(&mut self, event: Stage) {
         let previous = self
             .stage
             .as_ref()
@@ -76,23 +119,34 @@ impl Progress {
             }
         } else {
             if previous.is_none_or(|e| e.total != event.total || e.done > event.done) {
-                self.stage_started = Some(std::time::Instant::now());
+                self.stage_started = Some(web_time::Instant::now());
             }
             self.stage = Some(event);
         }
-        true
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum BuildPause {
+    #[default]
+    Running,
+    Requested,
+    Held,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Progress {
-    pub started: Option<std::time::Instant>,
-    pub finished: Option<std::time::Instant>,
+    pub resume_saved: bool,
+    pub started: Option<web_time::Instant>,
+    pub finished: Option<web_time::Instant>,
     pub command: usize,
     pub stage: Option<Stage>,
-    pub stage_started: Option<std::time::Instant>,
+    pub stage_started: Option<web_time::Instant>,
     pub lines: std::collections::VecDeque<String>,
     pub executable: Option<std::path::PathBuf>,
+    pub appimage: Option<std::path::PathBuf>,
+    pub pause: BuildPause,
+    pub out_of_memory: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,8 +157,14 @@ pub struct Job {
     invocation: Vec<String>,
     required_tools: Vec<String>,
     state: JobState,
+    publication_started: bool,
     pub(crate) request: Option<BuildRequest>,
+    pub(crate) cli: Option<std::path::PathBuf>,
     pub(crate) progress: Progress,
+    pub(crate) late_archive: Option<crate::components::Tool>,
+    pub(crate) late_offer: Option<crate::Component>,
+    pub(crate) resumed_archives: Vec<crate::Component>,
+    pub(crate) resume_command: usize,
 }
 
 impl Job {
@@ -127,6 +187,9 @@ impl Job {
     }
     pub fn state(&self) -> &JobState {
         &self.state
+    }
+    pub(crate) fn can_pause(&self) -> bool {
+        self.state == JobState::Active && !self.publication_started
     }
 }
 
@@ -180,8 +243,14 @@ impl BuildQueue {
             invocation: invocation.to_vec(),
             required_tools: required_tools.to_vec(),
             state: JobState::Waiting,
+            publication_started: false,
             request: None,
+            cli: None,
             progress: Progress::default(),
+            late_archive: None,
+            late_offer: None,
+            resumed_archives: Vec::new(),
+            resume_command: 0,
         });
         id
     }
@@ -228,23 +297,25 @@ impl BuildQueue {
     /// Start the first waiting job whose tools are all present, if fewer than `limit` builds run. Jobs
     /// missing tools keep their place and wait; later ready jobs may start ahead of them.
     pub fn start_next(&mut self) -> Option<JobId> {
+        self.start_next_matching(|_| true)
+    }
+
+    pub(crate) fn start_next_matching(&mut self, ready: impl Fn(JobId) -> bool) -> Option<JobId> {
         if self.active_jobs().count() >= self.limit.max(1) {
             return None;
         }
-        // Two builds in one project directory would write the same files.
-        let busy: Vec<_> = self
-            .active_jobs()
-            .filter_map(|j| j.request.as_ref().map(|r| r.project.clone()))
-            .collect();
-        let tools = &self.tools;
-        let j = self.jobs.iter_mut().find(|j| {
+        let next = self.jobs.iter().position(|j| {
             j.state == JobState::Waiting
-                && j.required_tools.iter().all(|t| tools.contains(t))
-                && !j
-                    .request
-                    .as_ref()
-                    .is_some_and(|r| busy.contains(&r.project))
+                && j.late_archive.is_none()
+                && ready(j.id)
+                && j.required_tools.iter().all(|t| self.tools.contains(t))
+                && !j.request.as_ref().is_some_and(|request| {
+                    self.active_jobs()
+                        .filter_map(|job| job.request.as_ref())
+                        .any(|active| request.conflicts(active))
+                })
         })?;
+        let j = &mut self.jobs[next];
         j.state = JobState::Active;
         Some(j.id)
     }
@@ -291,26 +362,82 @@ impl BuildQueue {
         Ok(self.jobs.remove(i))
     }
 
+    pub(crate) fn wait_for_archive(
+        &mut self,
+        id: JobId,
+        tool: crate::components::Tool,
+        command: usize,
+    ) -> Result<(), QueueError> {
+        let i = self.idx_active(id)?;
+        let job = &mut self.jobs[i];
+        job.late_archive = Some(tool);
+        job.resume_command = command;
+        job.state = JobState::Waiting;
+        Ok(())
+    }
+
+    pub(crate) fn archive_ready(&mut self, id: JobId, offer: crate::Component) -> bool {
+        let Ok(i) = self.idx_waiting(id) else {
+            return false;
+        };
+        let job = &mut self.jobs[i];
+        if job.late_archive.is_none() || job.late_archive != offer.native_tool() {
+            return false;
+        }
+        job.late_archive = None;
+        job.late_offer = None;
+        job.resumed_archives.push(offer);
+        true
+    }
+
+    pub(crate) fn archive_failed(&mut self, id: JobId, reason: String) {
+        if let Ok(i) = self.idx_waiting(id) {
+            self.jobs[i].late_archive = None;
+            self.jobs[i].state = JobState::Failed(reason);
+        }
+    }
+
     /// The active build finished; the next `start_next` may start another.
     pub fn complete(&mut self, id: JobId) -> Result<(), QueueError> {
         let i = self.idx_active(id)?;
         self.jobs[i].state = JobState::Done;
+        self.jobs[i].progress.pause = BuildPause::Running;
         Ok(())
+    }
+
+    pub(crate) fn dismiss(&mut self, id: JobId) -> Result<Job, QueueError> {
+        let i = self.idx(id)?;
+        if self.jobs[i].state != JobState::Done {
+            return Err(QueueError::WrongState(id));
+        }
+        Ok(self.jobs.remove(i))
     }
 
     pub fn fail(&mut self, id: JobId, reason: &str) -> Result<(), QueueError> {
         let i = self.idx_active(id)?;
         self.jobs[i].state = JobState::Failed(reason.into());
+        self.jobs[i].progress.pause = BuildPause::Running;
         Ok(())
     }
 
-    /// Ask to cancel. A waiting job is cancelled at once; the active job goes to `Cancelling` and
+    /// Claim publication under the same queue lock as `request_cancel`. The job stays
+    /// active until the worker completes or fails, keeping its project reserved during I/O.
+    pub(crate) fn begin_publication(&mut self, id: JobId) -> Result<(), QueueError> {
+        let i = self.idx_active(id)?;
+        self.jobs[i].publication_started = true;
+        Ok(())
+    }
+
+    /// Ask to cancel before publication starts. A waiting job is cancelled at once;
+    /// an active job still open to cancellation goes to `Cancelling` and
     /// blocks the next build until the runner calls `acknowledge_cancel`.
     pub fn request_cancel(&mut self, id: JobId) -> Result<(), QueueError> {
         let i = self.idx(id)?;
         match self.jobs[i].state {
             JobState::Waiting => self.jobs[i].state = JobState::Cancelled,
-            JobState::Active => self.jobs[i].state = JobState::Cancelling,
+            JobState::Active if !self.jobs[i].publication_started => {
+                self.jobs[i].state = JobState::Cancelling
+            }
             _ => return Err(QueueError::WrongState(id)),
         }
         Ok(())
@@ -323,6 +450,7 @@ impl BuildQueue {
             return Err(QueueError::WrongState(id));
         }
         self.jobs[i].state = JobState::Cancelled;
+        self.jobs[i].progress.pause = BuildPause::Running;
         Ok(())
     }
 }
@@ -335,6 +463,41 @@ mod tests {
     }
     fn add(q: &mut BuildQueue, g: &str, tools: &[&str]) -> JobId {
         q.enqueue(g, "v1", &s(&["relift", "build", g]), &s(tools))
+    }
+
+    #[test]
+    fn cancelling_a_paused_build_clears_pause_only_on_acknowledgement() {
+        for pause in [BuildPause::Requested, BuildPause::Held] {
+            let mut q = BuildQueue::new();
+            let held = add(&mut q, "held", &[]);
+            let waiting = add(&mut q, "waiting", &[]);
+            assert_eq!(q.start_next(), Some(held));
+            q.job_mut(held).unwrap().progress.pause = pause;
+            q.request_cancel(held).unwrap();
+            assert!(!q.job(held).unwrap().can_pause());
+            assert_eq!(q.job(held).unwrap().progress.pause, pause);
+            assert_eq!(q.start_next(), None);
+            q.acknowledge_cancel(held).unwrap();
+            assert_eq!(q.job(held).unwrap().progress.pause, BuildPause::Running);
+            assert_eq!(q.start_next(), Some(waiting));
+        }
+    }
+
+    #[test]
+    fn a_build_that_finishes_before_pause_acknowledgement_drops_the_request() {
+        for completed in [true, false] {
+            let mut q = BuildQueue::new();
+            let job = add(&mut q, "build", &[]);
+            assert_eq!(q.start_next(), Some(job));
+            q.job_mut(job).unwrap().progress.pause = BuildPause::Requested;
+            if completed {
+                q.complete(job).unwrap();
+            } else {
+                q.fail(job, "build stopped").unwrap();
+            }
+            assert!(!q.job(job).unwrap().can_pause());
+            assert_eq!(q.job(job).unwrap().progress.pause, BuildPause::Running);
+        }
     }
 
     #[test]
@@ -385,6 +548,31 @@ mod tests {
     }
 
     #[test]
+    fn cancellation_and_publication_are_mutually_exclusive() {
+        let mut q = BuildQueue::new();
+        let first = add(&mut q, "a", &[]);
+        let retry = add(&mut q, "a", &[]);
+        let next = add(&mut q, "b", &[]);
+        assert_eq!(q.start_next(), Some(first));
+        q.request_cancel(first).unwrap();
+        assert_eq!(
+            q.begin_publication(first),
+            Err(QueueError::WrongState(first))
+        );
+        q.acknowledge_cancel(first).unwrap();
+
+        assert_eq!(q.start_next(), Some(retry));
+        q.begin_publication(retry).unwrap();
+        assert_eq!(q.request_cancel(retry), Err(QueueError::WrongState(retry)));
+        assert_eq!(q.start_next(), None);
+        q.fail(retry, "copy failed").unwrap();
+        assert_eq!(q.start_next(), Some(next));
+        q.begin_publication(next).unwrap();
+        assert_eq!(q.request_cancel(next), Err(QueueError::WrongState(next)));
+        q.complete(next).unwrap();
+    }
+
+    #[test]
     fn cancel_acknowledged_before_next() {
         let mut q = BuildQueue::new();
         let a = add(&mut q, "a", &[]);
@@ -417,6 +605,11 @@ mod tests {
     fn in_project(q: &mut BuildQueue, g: &str, dir: &str) -> JobId {
         let id = add(q, g, &[]);
         q.job_mut(id).unwrap().request = Some(BuildRequest {
+            cache_namespace: std::path::absolute(dir).ok(),
+            source: None,
+            originals: Default::default(),
+            kind: crate::platform::BuildKind::Game,
+            web_jobs: 0,
             library: None,
             inputs: None,
             title: g.into(),
@@ -471,6 +664,82 @@ mod tests {
             &JobState::Active,
             "b was never touched"
         );
+    }
+
+    #[test]
+    fn first_use_cache_aliases_do_not_overlap() {
+        let root = tempfile::tempdir().unwrap();
+        let mut q = BuildQueue::with_limit(2);
+        let mut submit = |name: &str| {
+            let project = root.path().join(name).join("game");
+            std::fs::create_dir_all(&project).unwrap();
+            let id = in_project(&mut q, name, project.to_str().unwrap());
+            q.job_mut(id)
+                .unwrap()
+                .request
+                .as_mut()
+                .unwrap()
+                .cache_namespace = Some(project.join("../../shared/projects/game"));
+            id
+        };
+        let first = submit("one");
+        let second = submit("two");
+        assert!(!root.path().join("shared").exists());
+        assert_eq!(q.start_next(), Some(first));
+        assert_eq!(q.start_next(), None);
+        q.complete(first).unwrap();
+        assert_eq!(q.start_next(), Some(second));
+    }
+
+    #[test]
+    fn unresolved_cache_identity_serializes_game_builds() {
+        let root = tempfile::tempdir().unwrap();
+        let blocked = root.path().join("not-a-directory");
+        crate::fixture_file(&blocked, b"not a directory").unwrap();
+        let mut q = BuildQueue::with_limit(2);
+        let jobs = [
+            ("one", blocked.join("projects/game")),
+            ("two", root.path().join("another/projects/game")),
+        ]
+        .map(|(name, namespace)| {
+            let id = in_project(&mut q, name, name);
+            q.job_mut(id)
+                .unwrap()
+                .request
+                .as_mut()
+                .unwrap()
+                .cache_namespace = Some(namespace);
+            id
+        });
+        assert_eq!(q.start_next(), Some(jobs[0]));
+        assert_eq!(q.start_next(), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cache_aliases_resolve_symlinks_before_parent_steps() {
+        let root = tempfile::tempdir().unwrap();
+        let physical = root.path().join("outer/nested");
+        std::fs::create_dir_all(&physical).unwrap();
+        let alias = root.path().join("alias");
+        std::os::unix::fs::symlink(&physical, &alias).unwrap();
+        let mut q = BuildQueue::with_limit(2);
+        let jobs = [
+            ("one", alias.join("../future/tail/../projects/game")),
+            ("two", root.path().join("outer/future/projects/game")),
+        ]
+        .map(|(name, namespace)| {
+            let id = in_project(&mut q, name, name);
+            q.job_mut(id)
+                .unwrap()
+                .request
+                .as_mut()
+                .unwrap()
+                .cache_namespace = Some(namespace);
+            id
+        });
+        assert_eq!(q.start_next(), Some(jobs[0]));
+        assert_eq!(q.start_next(), None);
     }
 
     #[test]

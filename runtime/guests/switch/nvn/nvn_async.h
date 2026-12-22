@@ -162,6 +162,7 @@ void nvn_why_present(void);
 bool nvn_why_last(nvn_why_rec *out);
 /** @brief Whether the calling thread is the worker. */
 bool nvn_async_on_worker(void);
+bool nvn_async_adjacent_submit(uint64_t queue);
 /** @brief On the worker, the post number of the item it runs (items posted before it have smaller ones); 0 elsewhere. */
 uint64_t nvn_async_replay_seq(void);
 /** @brief How many items were posted so far: an item posted from now on has a larger post number. */

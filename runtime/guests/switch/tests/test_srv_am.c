@@ -14,6 +14,7 @@
 
 #include <relift/settings.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 #define CUR_PROCESS_HANDLE 0xFFFF8001u
 #define AM_NO_MSG 0x680u
@@ -1380,8 +1381,8 @@ static void put16(uint8_t *cfg, uint32_t off, const char *ascii)
 }
 
 /** @brief Opens the keyboard as nn::swkbd::ShowKeyboard of SDK 22 does, up to Start; la gets the accessor. */
-static void start_keyboard(env *e, bool utf8, bool text_check, const char *initial, tc_obj *la_out, uint32_t *changed,
-                           uint32_t *interactive)
+static void start_keyboard_mode(env *e, bool utf8, bool text_check, const char *initial, tc_obj *la_out,
+                                uint32_t *changed, uint32_t *interactive, bool secret)
 {
     tc_obj la = { 0 };
     tc_req q = tc_new(0);
@@ -1399,6 +1400,7 @@ static void start_keyboard(env *e, bool utf8, bool text_check, const char *initi
     put16(cfg, 0x24, "Name");
     put16(cfg, 0x1a8, "Enter a name");
     cfg[0x3aa] = utf8;
+    cfg[0x3b4] = secret;
     uint32_t max = 10, min = 1, off = 0x14, len = (uint32_t)strlen(initial);
     memcpy(cfg + 0x3ac, &max, 4);
     memcpy(cfg + 0x3b0, &min, 4);
@@ -1421,6 +1423,12 @@ static void start_keyboard(env *e, bool utf8, bool text_check, const char *initi
     CHECK(!signaled(e, *changed));
     CHECK_EQ(rc_of(call_data(e, la, 90, (uint8_t[2]){ 0, 0 }, 2)), 0);
     CHECK_EQ(rc_of(tc_send(e->c, la, tc_new(10))), 0);
+}
+
+static void start_keyboard(env *e, bool utf8, bool text_check, const char *initial, tc_obj *la_out, uint32_t *changed,
+                           uint32_t *interactive)
+{
+    start_keyboard_mode(e, utf8, text_check, initial, la_out, changed, interactive, false);
 }
 
 /** @brief Pops a storage of channel cmd and reads its first n bytes to out; returns its size, 0 when empty. */
@@ -1462,6 +1470,46 @@ TEST(am_software_keyboard_answers_from_the_settings)
     CHECK_EQ(tc_cmd(e.c, la, 101), AM_NOT_AVAIL);
     CHECK(!signaled(&e, inter));
     CHECK_EQ(rl_settings_set("text_entry.text", ""), RL_SETTING_OK);
+}
+
+TEST(am_software_keyboard_does_not_log_a_password)
+{
+    const char *secret = "mask-me-42";
+    const char *initial = "initial-42";
+    env e;
+    libnx_init_application(&e);
+    CHECK(e.ok);
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("text_entry.text", secret), RL_SETTING_OK);
+    char path[1024];
+    int log_fd = t_mkstemp(path, sizeof path, "swkbd-log-XXXXXX");
+    CHECK(log_fd >= 0);
+    int saved = dup(STDERR_FILENO);
+    CHECK(saved >= 0);
+    int level = rl_cfg()->log_level;
+    rl_cfg()->log_level = RL_LOG_INFO;
+    CHECK_EQ(dup2(log_fd, STDERR_FILENO), STDERR_FILENO);
+    uint32_t changed, inter;
+    tc_obj la;
+    start_keyboard_mode(&e, true, false, initial, &la, &changed, &inter, true);
+    fflush(stderr);
+    CHECK_EQ(dup2(saved, STDERR_FILENO), STDERR_FILENO);
+    close(saved);
+    rl_cfg()->log_level = level;
+    CHECK_EQ(rl_settings_set("text_entry.text", ""), RL_SETTING_OK);
+    CHECK_EQ(lseek(log_fd, 0, SEEK_SET), 0);
+    char log[4096] = { 0 };
+    ssize_t n = read(log_fd, log, sizeof log - 1);
+    close(log_fd);
+    CHECK(n > 0 && (size_t)n < sizeof log - 1);
+    CHECK(strstr(log, "software keyboard: entered") != NULL);
+    CHECK(strstr(log, initial) == NULL);
+    CHECK(strstr(log, secret) == NULL);
+    CHECK(signaled(&e, changed));
+    uint8_t out[16];
+    CHECK_EQ(pop_storage(&e, la, 101, out, sizeof out), 0x7d8);
+    CHECK_EQ(out[0], 0);
+    CHECK(!strcmp((const char *)out + 4, secret));
 }
 
 TEST(am_software_keyboard_returns_the_initial_text_in_utf8)
@@ -1536,6 +1584,29 @@ TEST(am_software_keyboard_text_check)
     CHECK_EQ(out[0], 0);
     CHECK(!memcmp(out + 4, "Bad", 4));
     CHECK_EQ(rl_settings_set("text_entry.text", ""), RL_SETTING_OK);
+}
+
+TEST(am_software_keyboard_does_not_confirm_without_a_panel)
+{
+    env e;
+    libnx_init_application(&e);
+    CHECK(e.ok);
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("text_entry.text", "0815"), RL_SETTING_OK);
+    uint32_t changed, inter;
+    tc_obj la;
+    start_keyboard(&e, true, true, "", &la, &changed, &inter);
+    CHECK_EQ(rl_settings_set("text_entry.text", ""), RL_SETTING_OK);
+    uint8_t chk[16];
+    CHECK_EQ(pop_storage(&e, la, 104, chk, sizeof chk), 8 + 0x7d4);
+    CHECK(!memcmp(chk + 8, "0815", 5));
+    uint8_t verdict[0x7d8] = { 2 };
+    CHECK_EQ(push_storage(&e, la, 103, make_storage(&e, verdict, sizeof verdict)), 0);
+    CHECK(signaled(&e, changed));
+    CHECK(!signaled(&e, inter));
+    uint8_t out[16];
+    CHECK_EQ(pop_storage(&e, la, 101, out, sizeof out), 0x7d8);
+    CHECK_EQ(out[0], 1);
 }
 
 TEST(am_unknown_library_applet_ends_as_terminated)

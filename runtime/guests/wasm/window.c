@@ -30,7 +30,7 @@ static rlw_val observe(rlw_realm *r, void *data, rlw_val self, const rlw_val *a,
             return RLW_UNDEFINED;
     rlw_val *p = realloc(w->observers,(w->nobservers+1)*sizeof *p);
     if (!p)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot grow the window observer list");
     w->observers = p;
     p[w->nobservers++] = rlw_retain(r,self);
     rlw_set(r,self,"\001pending",RLW_TRUE);
@@ -82,7 +82,7 @@ void rlw_window_flush(rlw_window *w)
     size_t count = w->nobservers;
     rlw_val *snapshot = calloc(count,sizeof *snapshot);
     if (!snapshot && count)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot snapshot window observers");
     for (size_t i=0;i<count;i++)
         snapshot[i] = rlw_retain(r,w->observers[i]);
     for (size_t i=0;i<count;i++) {
@@ -185,7 +185,7 @@ static rlw_val listen(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, 
     if (add) {
         listener *list = realloc(w->listeners, (w->count+1)*sizeof *list);
         if (!list)
-            rl_finish_exit(RL_EXIT_SOFTWARE);
+            rl_stop("wasm", "WebAssembly cannot grow the event listener list");
         w->listeners = list;
         list[w->count++] = (listener){rlw_retain(r,self), rlw_retain(r,a[0]), rlw_retain(r,a[1])};
     }
@@ -398,7 +398,7 @@ rlw_window *rlw_window_new(rlw_realm *r, SDL_Window *window, const char *id, con
         return NULL;
     rlw_window *w = calloc(1, sizeof *w);
     if (!w)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot allocate a window");
     w->r = r;
     w->window = window;
     w->global = rlw_instance(r,"Window");
@@ -475,7 +475,7 @@ static void media_update(rlw_window *w, int x, int y)
     rlw_realm *r = w->r;
     listener *copy = calloc(w->count,sizeof *copy);
     if (!copy && w->count)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot copy event listeners");
     size_t n = 0;
     for (size_t i=0;i<w->count;i++) {
         listener l = w->listeners[i];
@@ -562,7 +562,7 @@ void rlw_window_event(rlw_window *w, const SDL_Event *event)
     rlw_set(r,e,"target",rlw_retain(r,w->canvas));
     listener *snapshot = malloc(w->count*sizeof *snapshot);
     if (!snapshot && w->count)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot snapshot event listeners");
     size_t n = 0;
     for (size_t i = 0; i < w->count; i++) {
         listener l = w->listeners[i];

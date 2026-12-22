@@ -4,3 +4,4 @@
 suite	source	license	status	runs	results	note
 WebAssembly core testsuite	https://github.com/WebAssembly/testsuite/tree/65da18cc90a8c19d33665ca7d6dd778778d87a51	Apache-2.0	partial	Convert selected wast files with wast2json, then run guests/wasm/guest/tests/spec.rs against the expected results.		Runs selected spec files manually, including arithmetic, conversions, calls and control flow.
 relift command tests	relift/tests/e2e_wasm.rs	MIT	partial	cargo test -p relift --test e2e_wasm		Command I/O, threads and optional offscreen WebGPU; cross builds need separate toolchains.
+relift reference-table tests	guests/wasm/guest/tests/externref.rs	MIT	partial	cargo test -p relift-wasm --test externref		Lifted table.fill for function and external references, including bounds and zero-length behavior.

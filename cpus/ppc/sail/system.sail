@@ -115,6 +115,9 @@ function SprIndex(n) = {
   else if n == 0b1111111100 then 62 /* thrm1 */
   else if n == 0b1111111101 then 63 /* thrm2 */
   else if n == 0b1111111110 then 64 /* thrm3 */
+  else if n == 0b0100011000 then 65
+  else if n == 0b1110101111 then 66
+  else if n == 0b1110111111 then 67
   else -1
 }
 

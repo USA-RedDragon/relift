@@ -1,5 +1,30 @@
 use super::*;
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn truncated_profdata_member_is_not_published() {
+    use super::super::native::PROFDATA_BINARY;
+    use std::io::Write as _;
+
+    let root = tempfile::tempdir().unwrap();
+    let mut tar = tar::Builder::new(Vec::new());
+    let mut header = tar::Header::new_ustar();
+    header.set_size(4);
+    header.set_mode(0o644);
+    tar.append_data(&mut header, PROFDATA_BINARY, &b"test"[..])
+        .unwrap();
+    let mut truncated = tar.into_inner().unwrap();
+    truncated.truncate(512 + 2);
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gzip.write_all(&truncated).unwrap();
+    let archive = root.path().join("profdata.tar.gz");
+    crate::fixture_file(&archive, gzip.finish().unwrap()).unwrap();
+
+    let staged = tempfile::tempdir_in(root.path()).unwrap();
+    assert!(unpack_profdata(&archive, staged.path(), &AtomicBool::new(false)).is_err());
+    assert!(!staged.path().join(PROFDATA_BINARY).exists());
+}
+
 #[test]
 #[ignore = "set RELIFT_ARCHIVES to the component archives built by CI"]
 fn packaged_runtime_and_long_names() {

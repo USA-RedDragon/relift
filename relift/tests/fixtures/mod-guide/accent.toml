@@ -1,0 +1,7 @@
+[[mods.bundled]]
+name = "accent"
+label = "Accent row"
+source = "mods/accent.c"
+apply = "live"
+after = ["grid"]
+requires = ["grid"]

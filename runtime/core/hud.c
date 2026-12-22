@@ -4,10 +4,12 @@
  * from it once a presented frame.
  */
 #include "core.h"
+#include "number.h"
 
 #include <relift/frame.h>
 #include <relift/hud.h>
 
+#include <limits.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -104,7 +106,6 @@ static int g_used_n;
 static uint64_t g_bits[SLOTS / 64];
 static int g_count;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_mutex_t g_plan_lock = PTHREAD_MUTEX_INITIALIZER;
 static rl_hud_shape g_in;
 static plan_shape g_sh;
 static int g_have_shape;
@@ -122,10 +123,10 @@ static float g_box[RL_HUD_PLACES][4];
 /** @brief Some placement group was ever given a place: the plan runs at the design shape too. */
 static int g_place_on;
 
-static int on(void) { return __atomic_load_n(&g_sh.on, __ATOMIC_ACQUIRE); }
+static int on(void) { return g_sh.on; }
 
 /** @brief The plan runs: the shape differs from the design's, or the player placed a group. */
-static int active(void) { return on() || __atomic_load_n(&g_place_on, __ATOMIC_ACQUIRE); }
+static int active(void) { return on() || g_place_on; }
 
 static uint32_t home(uint64_t key) { return (uint32_t)((key >> 4) * 0x9E3779B1u) & (SLOTS - 1); }
 
@@ -134,7 +135,7 @@ static node *find(uint64_t key)
     if (!g_nodes || !key)
         return NULL;
     for (uint32_t i = home(key), n = 0; n < PROBE; i = (i + 1) & (SLOTS - 1), n++) {
-        uint64_t k = __atomic_load_n(&g_nodes[i].key, __ATOMIC_ACQUIRE);
+        uint64_t k = g_nodes[i].key;
         if (k == key)
             return &g_nodes[i];
         if (!k)
@@ -155,7 +156,7 @@ static void forget(void)
     if (g_nodes)
         memset(g_nodes, 0, sizeof *g_nodes * SLOTS);
     memset(g_bits, 0, sizeof g_bits);
-    __atomic_store_n(&g_count, 0, __ATOMIC_RELAXED);
+    g_count = 0;
     __atomic_store_n(&g_force, 3, __ATOMIC_RELAXED);
 }
 
@@ -167,7 +168,7 @@ static void drop(node *n)
     n->gs = n->ps = 1.0f;
     n->gx = n->gy = n->px = n->py = 0.0f;
     n->group = 0;
-    __atomic_store_n(&n->dead, 1, __ATOMIC_RELEASE);
+    n->dead = 1;
 }
 
 /** @brief The pane's slot: its own, an empty one, or one a let-go pane had. NULL when the table is full there. */
@@ -175,32 +176,33 @@ static node *take(uint64_t key)
 {
     node *own = find(key);
     if (own) {
-        if (__atomic_load_n(&own->dead, __ATOMIC_ACQUIRE))
+        if (own->dead)
             fresh(own);
         return own;
     }
     for (uint32_t i = home(key), n = 0; n < PROBE; i = (i + 1) & (SLOTS - 1), n++) {
-        uint64_t k = __atomic_load_n(&g_nodes[i].key, __ATOMIC_ACQUIRE);
-        if (!k && __atomic_compare_exchange_n(&g_nodes[i].key, &k, key, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-            __atomic_fetch_or(&g_bits[i / 64], 1ull << (i % 64), __ATOMIC_RELEASE);
-            if (__atomic_add_fetch(&g_count, 1, __ATOMIC_RELAXED) > (int)(SLOTS * 3 / 4)) {
+        uint64_t k = g_nodes[i].key;
+        if (!k) {
+            g_nodes[i].key = key;
+            g_bits[i / 64] |= 1ull << (i % 64);
+            if (++g_count > (int)(SLOTS * 3 / 4)) {
                 rl_log(RL_LOG_INFO, "hud", "%u panes noted: noting afresh", SLOTS * 3 / 4);
-                pthread_mutex_lock(&g_lock);
                 forget();
-                pthread_mutex_unlock(&g_lock);
                 return NULL;
             }
             return &g_nodes[i];
         }
-        if (k && __atomic_load_n(&g_nodes[i].dead, __ATOMIC_ACQUIRE) &&
-            __atomic_compare_exchange_n(&g_nodes[i].key, &k, key, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        if (g_nodes[i].dead) {
+            g_nodes[i].key = key;
             fresh(&g_nodes[i]);
             return &g_nodes[i];
         }
     }
     static int told;
-    if (!__atomic_exchange_n(&told, 1, __ATOMIC_RELAXED))
+    if (!told) {
+        told = 1;
         rl_log(RL_LOG_WARN, "hud", "no slot for pane %llx (%u taken in a row)", (unsigned long long)key, PROBE);
+    }
     return NULL;
 }
 
@@ -231,7 +233,7 @@ void rl_hud_reset(void)
     g_mark_n = 0;
     memset(g_place, 0, sizeof g_place);
     memset(g_box, 0, sizeof g_box);
-    __atomic_store_n(&g_place_on, 0, __ATOMIC_RELEASE);
+    g_place_on = 0;
     pthread_mutex_unlock(&g_lock);
 }
 
@@ -247,10 +249,9 @@ void rl_hud_set_place(int place, float x, float y, float scale)
         g[1] = y;
         g[2] = scale;
         if (x != 0.0f || y != 0.0f || scale != 1.0f)
-            __atomic_store_n(&g_place_on, 1, __ATOMIC_RELEASE);
-        uint32_t f = __atomic_load_n(&g_force, __ATOMIC_RELAXED);
-        while (f < 2 && !__atomic_compare_exchange_n(&g_force, &f, 2, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
-            ;
+            g_place_on = 1;
+        if (__atomic_load_n(&g_force, __ATOMIC_RELAXED) < 2)
+            __atomic_store_n(&g_force, 2, __ATOMIC_RELAXED);
     }
     pthread_mutex_unlock(&g_lock);
 }
@@ -320,17 +321,24 @@ int rl_hud_set_shape(const rl_hud_shape *s)
     pthread_mutex_lock(&g_lock);
     if (!g_log_read) {
         const char *e = getenv("RELIFT_HUD_LOG");
-        g_log_each = e ? atoi(e) : 0;
+        g_log_each = 0;
+        if (e) {
+            int64_t value;
+            char error[160];
+            if (!rl_number_i64("RELIFT_HUD_LOG", e, 10, INT_MIN, INT_MAX, &value, error, sizeof error)) {
+                fprintf(stderr, "%s\n", error);
+                exit(2);
+            }
+            g_log_each = (int)value;
+        }
         g_log_read = 1;
     }
     if (!g_have_shape || memcmp(s, &g_in, sizeof *s)) {
         plan_shape p = shape_of(s);
         g_in = *s;
         g_have_shape = 1;
-        __atomic_store_n(&g_sh.on, 0, __ATOMIC_RELEASE);
         forget();
         g_sh = p;
-        __atomic_store_n(&g_sh.on, p.on, __ATOMIC_RELEASE);
         g_log_left = g_log_each;
         rl_log(RL_LOG_INFO, "hud",
                "picture %.4f: HUD at %.0f%% of its design size, sides moved %.0f and top and bottom %.0f canvas units, "
@@ -378,7 +386,7 @@ static float give_back_width(node *n, const rl_hud_pane *p)
     return w;
 }
 
-void rl_hud_placed(const rl_hud_pane *p, rl_hud_move *move)
+static void placed_locked(const rl_hud_pane *p, rl_hud_move *move)
 {
     const uint64_t parent = t_parent;
     t_parent = 0;
@@ -390,7 +398,7 @@ void rl_hud_placed(const rl_hud_pane *p, rl_hud_move *move)
     if (!active() || !g_nodes || !g_game.classify)
         return;
     const node *pn = parent ? find(parent) : NULL;
-    if (parent && !(pn && pn->group && !__atomic_load_n(&pn->dead, __ATOMIC_ACQUIRE) && pn->tree)) {
+    if (parent && !(pn && pn->group && !pn->dead && pn->tree)) {
         node *old = find(p->key);
         if (old && old->group) {
             if (p->own_width)
@@ -480,12 +488,19 @@ void rl_hud_placed(const rl_hud_pane *p, rl_hud_move *move)
         move->fit = fit;
 }
 
-void rl_hud_size(uint64_t key, float *w, float *h)
+void rl_hud_placed(const rl_hud_pane *p, rl_hud_move *move)
+{
+    pthread_mutex_lock(&g_lock);
+    placed_locked(p, move);
+    pthread_mutex_unlock(&g_lock);
+}
+
+static void size_locked(uint64_t key, float *w, float *h)
 {
     if (!on())
         return;
     const node *n = find(key);
-    if (!n || __atomic_load_n(&n->dead, __ATOMIC_ACQUIRE) || !n->group)
+    if (!n || n->dead || !n->group)
         return;
     if (n->wide > 0.0f && n->wide != 1.0f && !(n->own_width && n->in_menu && n->wide > 1.0f))
         *w *= n->wide;
@@ -493,18 +508,33 @@ void rl_hud_size(uint64_t key, float *w, float *h)
         *h *= n->tall;
 }
 
-float rl_hud_split(uint64_t key)
+void rl_hud_size(uint64_t key, float *w, float *h)
+{
+    pthread_mutex_lock(&g_lock);
+    size_locked(key, w, h);
+    pthread_mutex_unlock(&g_lock);
+}
+
+static float split_locked(uint64_t key)
 {
     if (!on())
         return 0.0f;
     const node *n = find(key);
-    if (!n || __atomic_load_n(&n->dead, __ATOMIC_ACQUIRE) || !n->group || n->rule != RL_HUD_SPLIT || !n->in_menu ||
+    if (!n || n->dead || !n->group || n->rule != RL_HUD_SPLIT || !n->in_menu ||
         !(n->space > 0.0f))
         return 0.0f;
     return g_sh.mex;
 }
 
-float rl_hud_built(uint64_t key, uint64_t group, float stored_w)
+float rl_hud_split(uint64_t key)
+{
+    pthread_mutex_lock(&g_lock);
+    float result = split_locked(key);
+    pthread_mutex_unlock(&g_lock);
+    return result;
+}
+
+static float built_locked(uint64_t key, uint64_t group, float stored_w)
 {
     if (!on() || !g_sh.menus || !g_nodes || !g_game.classify || !(stored_w > 0.0f))
         return 0.0f;
@@ -525,6 +555,14 @@ float rl_hud_built(uint64_t key, uint64_t group, float stored_w)
     n->size_game = stored_w;
     n->size_set = stored_w * g_sh.mwx;
     return n->size_set;
+}
+
+float rl_hud_built(uint64_t key, uint64_t group, float stored_w)
+{
+    pthread_mutex_lock(&g_lock);
+    float result = built_locked(key, group, stored_w);
+    pthread_mutex_unlock(&g_lock);
+    return result;
 }
 
 /**
@@ -739,9 +777,9 @@ static void gather(void)
 {
     g_used_n = 0;
     for (uint32_t w = 0; w < SLOTS / 64; w++)
-        for (uint64_t b = __atomic_load_n(&g_bits[w], __ATOMIC_ACQUIRE); b; b &= b - 1) {
+        for (uint64_t b = g_bits[w]; b; b &= b - 1) {
             const int i = (int)(w * 64 + (uint32_t)__builtin_ctzll(b));
-            if (__atomic_load_n(&g_nodes[i].key, __ATOMIC_ACQUIRE))
+            if (g_nodes[i].key)
                 g_used[g_used_n++] = i;
         }
 }
@@ -749,7 +787,7 @@ static void gather(void)
 #define EACH(i) for (int u_ = 0, i = 0; u_ < g_used_n && ((i = g_used[u_]), 1); u_++)
 
 /** @brief Live and still its layout's. */
-static int live(const node *n) { return n->key && n->group && !__atomic_load_n(&n->dead, __ATOMIC_ACQUIRE); }
+static int live(const node *n) { return n->key && n->group && !n->dead; }
 
 /**
  * @brief One axis of a placement group spanning lo to hi: the move, after scaling by s about the canvas's origin, that
@@ -766,10 +804,8 @@ static float place_axis(float lo, float hi, float share, float s, float half)
 static void place_groups(void)
 {
     float place[RL_HUD_PLACES][3], box[RL_HUD_PLACES][4];
-    pthread_mutex_lock(&g_lock);
     memcpy(place, g_place, sizeof place);
     memcpy(box, g_box, sizeof box);
-    pthread_mutex_unlock(&g_lock);
     float lo[RL_HUD_PLACES], hi[RL_HUD_PLACES], ylo[RL_HUD_PLACES], yhi[RL_HUD_PLACES];
     for (int g = 0; g < RL_HUD_PLACES; g++) {
         lo[g] = ylo[g] = INFINITY;
@@ -842,7 +878,7 @@ static void plan(void)
                 continue;
             if (!g_game.alive || !g_game.alive(n->key, n->group)) {
                 n->group = 0;
-                __atomic_store_n(&n->dead, 1, __ATOMIC_RELEASE);
+                n->dead = 1;
                 continue;
             }
             const node *pn = n->parent ? find(n->parent) : NULL;
@@ -968,7 +1004,7 @@ static void plan(void)
                     g_scr[i].tall = g_sh.fill_y;
                 }
             }
-        if (__atomic_load_n(&g_place_on, __ATOMIC_ACQUIRE))
+        if (g_place_on)
             place_groups();
     }
     int changed = 0;
@@ -994,28 +1030,22 @@ static void plan(void)
         changed = 1;
     }
     if (changed) {
-        uint32_t f = __atomic_load_n(&g_force, __ATOMIC_RELAXED);
-        while (f < 2 && !__atomic_compare_exchange_n(&g_force, &f, 2, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
-            ;
+        if (__atomic_load_n(&g_force, __ATOMIC_RELAXED) < 2)
+            __atomic_store_n(&g_force, 2, __ATOMIC_RELAXED);
     }
 }
 
 void rl_hud_tick(void)
 {
-    if (!g_nodes)
-        return;
+    pthread_mutex_lock(&g_lock);
     const uint64_t mark = rl_frame_count() + 1;
-    if (__atomic_load_n(&g_planned_frame, __ATOMIC_RELAXED) == mark)
-        return;
-    if (pthread_mutex_trylock(&g_plan_lock))
-        return;
-    if (__atomic_load_n(&g_planned_frame, __ATOMIC_RELAXED) != mark) {
-        __atomic_store_n(&g_planned_frame, mark, __ATOMIC_RELAXED);
+    if (g_nodes && g_planned_frame != mark) {
+        g_planned_frame = mark;
         uint32_t f = __atomic_load_n(&g_force, __ATOMIC_RELAXED);
         if (f)
-            __atomic_compare_exchange_n(&g_force, &f, f - 1, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+            __atomic_store_n(&g_force, f - 1, __ATOMIC_RELAXED);
         if (active())
             plan();
     }
-    pthread_mutex_unlock(&g_plan_lock);
+    pthread_mutex_unlock(&g_lock);
 }

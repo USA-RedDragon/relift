@@ -7,9 +7,13 @@
  */
 #include "tc.h"
 
+#include "bsd_net.h"
+#include "gdbstub.h"
 #include "hos.h"
 #include "ldn.h"
 #include "services.h"
+
+#include <relift/net.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,11 +35,10 @@ typedef struct fake {
 
 static fake *g_fake;
 
-static bool f_address(ldn_backend *b, uint32_t *ip, uint32_t *mask)
+static bool f_iface(ldn_backend *b, rl_net_iface *out)
 {
     (void)b;
-    *ip = 0x0a0d0001;
-    *mask = 0xffffff00;
+    *out = (rl_net_iface){ .name = "fixture-lan", .ip = 0x0a0d0001, .mask = 0xffffff00, .index = 17 };
     return true;
 }
 
@@ -130,7 +133,7 @@ static void f_free(ldn_backend *b)
 static ldn_backend *fake_factory(ldn_change_fn *change, void *ctx)
 {
     fake *f = calloc(1, sizeof *f);
-    f->b = (ldn_backend){ f_address, f_scan, f_create, f_destroy, f_set_advertise, f_reject, f_connect, f_disconnect,
+    f->b = (ldn_backend){ f_iface,   f_scan, f_create, f_destroy, f_set_advertise, f_reject, f_connect, f_disconnect,
                           f_free };
     f->change = change;
     f->ctx = ctx;
@@ -279,6 +282,54 @@ static uint32_t connect_to(fx f, const ldn_network_info *n)
     return tc_send(f.c, f.u, q).result;
 }
 
+#ifdef RL_DEBUG_STUB
+struct network_log {
+    bool saw_info, leaked_name, leaked_session;
+};
+
+static void capture_network_log(void *user, const char *tag, const char *msg)
+{
+    struct network_log *log = user;
+    if (strcmp(tag, "ldn") != 0)
+        return;
+    log->saw_info |= strstr(msg, "GetNetworkInfo") != NULL;
+    log->leaked_name |= strstr(msg, "74=6d 75=65") != NULL;
+    log->leaked_session |= strstr(msg, "10=ab 11=cd") != NULL;
+}
+
+TEST(ldn_network_info_trace_excludes_identity)
+{
+    fx f = open_ldn(fake_factory);
+    CHECK_EQ(tc_cmd(f.c, f.u, INIT_OLD), 0);
+    CHECK_EQ(tc_cmd(f.c, f.u, OPEN_AP), 0);
+    CHECK_EQ(create(f, 4), 0);
+    g_fake->net.id.session_id[0] = 0xab;
+    g_fake->net.id.session_id[1] = 0xcd;
+    g_fake->change(g_fake->ctx, &g_fake->net, true, 0);
+
+    struct network_log log = { 0 };
+    bool old_trace = rl_cfg()->trace_os;
+    int old_level = rl_cfg()->log_level;
+    rl_cfg()->trace_os = true;
+    rl_cfg()->log_level = RL_LOG_INFO;
+    rl_log_tee(capture_network_log, &log);
+    CHECK_EQ(get_info(f).result, 0);
+    rl_log_tee(NULL, NULL);
+    rl_cfg()->log_level = old_level;
+    rl_cfg()->trace_os = old_trace;
+
+    CHECK(strcmp(info_at(f)->ldn.nodes[0].user_name, "me") == 0);
+    CHECK_EQ(info_at(f)->id.session_id[0], 0xab);
+    CHECK_EQ(info_at(f)->id.session_id[1], 0xcd);
+    CHECK(log.saw_info);
+    CHECK(!log.leaked_name);
+    CHECK(!log.leaked_session);
+    CHECK_EQ(tc_cmd(f.c, f.u, FINALIZE), 0);
+    rl_ldn_set_backend_factory(NULL);
+}
+#endif
+
+
 TEST(ldn_host_creates_a_network_that_stations_join_and_leave)
 {
     fx f = open_ldn(fake_factory);
@@ -318,9 +369,9 @@ TEST(ldn_host_creates_a_network_that_stations_join_and_leave)
     CHECK_EQ(r.result, 0);
     CHECK_EQ(tc_u64(&r, 0), 0x0100abcd00000000ull);
     CHECK_EQ(tc_u32(&r, 0x10) >> 16 & 0xff, 4);
-    uint32_t ip, mask;
-    CHECK(rl_ldn_route(NULL, &ip, &mask));
-    CHECK_EQ(ip, 0x0a0d0001u);
+    rl_net_iface iface;
+    CHECK(rl_ldn_route(NULL, &iface));
+    CHECK_EQ(iface.ip, 0x0a0d0001u);
     CHECK_EQ(latest(f), 0);
     CHECK_EQ(update_of(f, 0), LDN_NODE_CONNECT);
 
@@ -342,7 +393,7 @@ TEST(ldn_host_creates_a_network_that_stations_join_and_leave)
     CHECK_EQ(tc_cmd(f.c, f.u, DESTROY), 0);
     CHECK_EQ(g_fake->destroys, 1);
     CHECK_EQ(state(f), LDN_STATE_ACCESS_POINT);
-    CHECK(!rl_ldn_route(NULL, &ip, &mask));
+    CHECK(!rl_ldn_route(NULL, &iface));
     r = tc_send(f.c, f.u, tc_new(GET_REASON));
     CHECK_EQ(tc_u32(&r, 0) & 0xffff, LDN_DESTROYED_BY_USER);
     CHECK_EQ(tc_cmd(f.c, f.u, DESTROY), LDN_RESULT_INVALID_STATE);
@@ -392,8 +443,8 @@ TEST(ldn_station_scans_connects_and_goes_back_to_station_when_the_host_leaves)
     CHECK_EQ(state(f), LDN_STATE_STATION);
     r = tc_send(f.c, f.u, tc_new(GET_REASON));
     CHECK_EQ(tc_u32(&r, 0) & 0xffff, LDN_DISCONNECT_SIGNAL_LOST);
-    uint32_t ip, mask;
-    CHECK(!rl_ldn_route(NULL, &ip, &mask));
+    rl_net_iface iface;
+    CHECK(!rl_ldn_route(NULL, &iface));
     CHECK_EQ(tc_cmd(f.c, f.u, CLOSE_STA), 0);
     CHECK_EQ(state(f), LDN_STATE_INITIALIZED);
     CHECK_EQ(tc_cmd(f.c, f.u, CLOSE_STA), LDN_RESULT_INVALID_STATE);
@@ -612,26 +663,123 @@ TEST(ldn_route_reaches_only_the_members_of_the_network)
     rl_ldn_set_backend_factory(NULL);
 }
 
+typedef struct broadcast_transport {
+    bsd_addr bind, dest;
+    rl_net_iface iface;
+    size_t size;
+    uint8_t payload[4];
+    unsigned opened, sent, closed;
+    bool echoed;
+} broadcast_transport;
+
+static void *broadcast_open(void *ctx, uint32_t ip, uint16_t port, const rl_net_iface *iface)
+{
+    broadcast_transport *b = ctx;
+    if (iface)
+        b->iface = *iface;
+    b->bind = (bsd_addr){ ip, port };
+    b->opened++;
+    return b;
+}
+
+static long broadcast_send(void *sock, const void *data, size_t size, uint32_t ip, uint16_t port)
+{
+    broadcast_transport *b = sock;
+    b->dest = (bsd_addr){ ip, port };
+    b->size = size;
+    b->sent++;
+    if (size > sizeof b->payload)
+        return RL_NET_FAILED;
+    memcpy(b->payload, data, size);
+    return (long)size;
+}
+
+static long broadcast_recv(void *sock, void *buf, size_t cap, uint32_t *ip, uint16_t *port)
+{
+    broadcast_transport *b = sock;
+    if (!b->sent || b->echoed || b->size > sizeof b->payload || b->size > cap)
+        return RL_NET_AGAIN;
+    b->echoed = true;
+    memcpy(buf, b->payload, b->size);
+    *ip = 0x0a0d0001;
+    *port = b->bind.port;
+    return (long)b->size;
+}
+
+static void broadcast_close(void *sock) { ((broadcast_transport *)sock)->closed++; }
+
 /** @brief A broadcast reaches the sender's own sockets on its port too, from the process's network address, as a console's does. */
 TEST(ldn_broadcast_comes_back_to_the_sender)
 {
+    broadcast_transport b = {0};
+    const bsd_udp_transport udp = { &b, broadcast_open, broadcast_send, broadcast_recv, broadcast_close };
     fx f = open_ldn(fake_factory);
-    net k = open_bsd(f);
+    net k = { f.c, {0}, f.heap + 0x130000 };
+    rl_ipc_object *client = rl_srv_bsd_client(&udp);
+    CHECK(client != NULL);
+    rl_result rc = rl_ipc_session_open(client, &k.s.handle);
+    rl_ipc_object_unref(client);
+    CHECK_EQ(rc, 0);
     CHECK_EQ(tc_cmd(f.c, f.u, INIT_OLD), 0);
     CHECK_EQ(tc_cmd(f.c, f.u, OPEN_AP), 0);
     CHECK_EQ(create(f, 4), 0);
     int32_t u = b_socket(k, 2), e;
     CHECK_EQ(b_addr_op(k, B_BIND, u, 0, 7200, &e), 0);
     CHECK_EQ(b_sendto(k, u, "seek", 0x0a0d00ff, 7200, &e), 4);
-    CHECK(b_readable(k, u, 100));
+    CHECK_EQ(e, 0);
+    CHECK_EQ(b.opened, 1);
+    CHECK_EQ(b.bind.ip, 0);
+    CHECK_EQ(b.bind.port, 7200);
+    CHECK(strcmp(b.iface.name, "fixture-lan") == 0);
+    CHECK_EQ(b.iface.ip, 0x0a0d0001u);
+    CHECK_EQ(b.iface.index, 17);
+    CHECK_EQ(b.sent, 1);
+    CHECK_EQ(b.dest.ip, 0x0a0d00ffu);
+    CHECK_EQ(b.dest.port, 7200);
+    CHECK_EQ(b.size, 4);
+    CHECK(memcmp(b.payload, "seek", 4) == 0);
+    CHECK(b_readable(k, u, 0));
+    CHECK(b.echoed);
     CHECK_EQ(b_recvfrom(k, u), 4);
     CHECK(strcmp(b_text(k), "seek") == 0);
     CHECK_EQ(b_from_ip(k), 0x0a0d0001u);
     CHECK_EQ(b_from_port(k), 7200);
-    CHECK(!b_readable(k, u, 50));
-    b_fd_op(k, B_CLOSE, u, 0);
+    CHECK(!b_readable(k, u, 0));
+    CHECK_EQ(b_fd_op(k, B_CLOSE, u, 0), 0);
+    CHECK_EQ(b.closed, 1);
     CHECK_EQ(tc_cmd(f.c, f.u, DESTROY), 0);
     rl_ldn_set_backend_factory(NULL);
+}
+
+static fx open_lan(void)
+{
+#if defined(_WIN32)
+    _putenv_s("RELIFT_NET", "lan");
+#else
+    setenv("RELIFT_NET", "lan", 1);
+#endif
+    rl_switch_declare_settings();
+    return open_ldn(NULL);
+}
+
+TEST(ldn_broadcast_uses_selected_interface)
+{
+    if (!T_PREREQUISITE("RELIFT_LDN_EGRESS_TEST is set", getenv("RELIFT_LDN_EGRESS_TEST") != NULL))
+        return;
+    fx f = open_lan();
+    CHECK_EQ(tc_cmd(f.c, f.u, INIT_OLD), 0);
+    CHECK_EQ(tc_cmd(f.c, f.u, OPEN_STA), 0);
+    CHECK_EQ(scan(f, LDN_FILTER_LOCAL_COMMUNICATION_ID, 0x0100abcd00000000ull).result, 0);
+    CHECK_EQ(tc_cmd(f.c, f.u, CLOSE_STA), 0);
+    CHECK_EQ(tc_cmd(f.c, f.u, OPEN_AP), 0);
+    CHECK_EQ(create(f, 4), 0);
+    net k = open_bsd(f);
+    int32_t u = b_socket(k, 2), e;
+    CHECK_EQ(b_addr_op(k, B_BIND, u, 0, 7200, &e), 0);
+    CHECK_EQ(b_sendto(k, u, "seek", 0xffffffff, 7200, &e), 4);
+    CHECK_EQ(e, 0);
+    CHECK_EQ(tc_cmd(f.c, f.u, DESTROY), 0);
+    CHECK_EQ(tc_cmd(f.c, f.u, FINALIZE), 0);
 }
 
 static void sleep_ms(long ms)
@@ -655,11 +803,9 @@ static int node_count(fx f)
 TEST(ldn_pair_hosts_or_joins_a_network_of_another_process)
 {
     const char *role = getenv("RELIFT_LDN_PAIR");
-    if (!role)
+    if (!T_PREREQUISITE("RELIFT_LDN_PAIR is set", role != NULL))
         return;
-    setenv("RELIFT_NET", "lan", 1);
-    rl_switch_declare_settings();
-    fx f = open_ldn(NULL);
+    fx f = open_lan();
     CHECK_EQ(tc_cmd(f.c, f.u, INIT_OLD), 0);
     net k = open_bsd(f);
     if (strcmp(role, "host") == 0) {
@@ -678,7 +824,7 @@ TEST(ldn_pair_hosts_or_joins_a_network_of_another_process)
         CHECK_EQ(node_count(f), 2);
         CHECK(strcmp(info_at(f)->ldn.nodes[1].user_name, "guest") == 0);
         uint32_t peer = info_at(f)->ldn.nodes[1].ipv4;
-        printf("ldn pair: host saw %s join\n", info_at(f)->ldn.nodes[1].user_name);
+        t_note("ldn pair: host saw %s join\n", info_at(f)->ldn.nodes[1].user_name);
         CHECK(b_readable(k, u, 5000));
         CHECK_EQ(b_recvfrom(k, u), 4);
         CHECK(strcmp(b_text(k), "ping") == 0);
@@ -694,13 +840,13 @@ TEST(ldn_pair_hosts_or_joins_a_network_of_another_process)
         CHECK_EQ(b_recvfrom(k, a), 5);
         CHECK(strcmp(b_text(k), "hello") == 0);
         CHECK_EQ(b_send(k, a, "world"), 5);
-        printf("ldn pair: host exchanged datagrams and a stream with %08x\n", peer);
+        t_note("ldn pair: host exchanged datagrams and a stream with %08x\n", peer);
         check_closed_route(k, 0x0a0d0003);
         i = 0;
         while (node_count(f) == 2 && i++ < 300)
             sleep_ms(50);
         CHECK_EQ(node_count(f), 1);
-        printf("ldn pair: host saw the station leave\n");
+        t_note("ldn pair: host saw the station leave\n");
         int32_t e;
         CHECK_EQ(b_sendto(k, u, "late", peer, 7000, &e), -1);
         CHECK_EQ(e, E_NETUNREACH);
@@ -715,14 +861,14 @@ TEST(ldn_pair_hosts_or_joins_a_network_of_another_process)
         CHECK_EQ(r.result, 0);
         CHECK_EQ(tc_u32(&r, 0), 1);
         ldn_network_info n = *info_at(f);
-        printf("ldn pair: station found %s at %08x\n", n.ldn.nodes[0].user_name, n.ldn.nodes[0].ipv4);
+        t_note("ldn pair: station found %s at %08x\n", n.ldn.nodes[0].user_name, n.ldn.nodes[0].ipv4);
         CHECK_EQ(connect_to(f, &n), 0);
         CHECK_EQ(state(f), LDN_STATE_STATION_CONNECTED);
         CHECK_EQ(node_count(f), 2);
         tc_res ip = tc_send(f.c, f.u, tc_new(GET_IP));
         CHECK_EQ(ip.result, 0);
         uint32_t me = tc_u32(&ip, 0), mask = tc_u32(&ip, 4), host = n.ldn.nodes[0].ipv4;
-        printf("ldn pair: station joined as %08x\n", me);
+        t_note("ldn pair: station joined as %08x\n", me);
         int32_t u = b_socket(k, 2), t = b_socket(k, 1);
         CHECK_EQ(b_sendto(k, u, "ping", host, 7000, NULL), 4);
         CHECK(b_readable(k, u, 5000));
@@ -735,7 +881,7 @@ TEST(ldn_pair_hosts_or_joins_a_network_of_another_process)
         CHECK(b_readable(k, t, 5000));
         CHECK_EQ(b_recvfrom(k, t), 5);
         CHECK(strcmp(b_text(k), "world") == 0);
-        printf("ldn pair: station exchanged datagrams and a stream with %08x\n", host);
+        t_note("ldn pair: station exchanged datagrams and a stream with %08x\n", host);
         check_closed_route(k, 0x0a0d0003);
         CHECK_EQ(tc_cmd(f.c, f.u, DISCONNECT), 0);
         int32_t e;

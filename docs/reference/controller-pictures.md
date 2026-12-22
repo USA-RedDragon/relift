@@ -1,6 +1,6 @@
 # Controller pictures
 
-relift ships a picture of each controller it knows, for every guest and every host. A host or a settings page that shows a controller asks the runtime for the picture of the device in use, puts a label on each control's anchor, and highlights a control by its hit area. The pictures are plain SVG, 1 unit = 1 mm, built from rounded shapes and the marks of the controllers' makers drawn as icons. They carry no game and no title text. The button prompts a game shows in its own text still use the glyph font (`core/prompts`); this page is only about the pictures.
+relift provides a shared catalog of controller art. A host or settings page that displays one can ask the runtime for the detected model's picture, label each control at its anchor, and highlight a control by its hit area. The catalog does not imply controller or overlay support on every guest or host. The pictures are plain SVG, 1 unit = 1 mm, built from rounded shapes and the marks of the controllers' makers drawn as icons. They carry no game and no title text. The button prompts a game shows in its own text still use the glyph font (`core/prompts`); this page is only about the pictures.
 
 The files are in `runtime/assets/controllers/` (`SOURCES.md` there records where each outline and mark came from). `gen.py` writes them into `runtime/core/padart_data.h`; CI fails when that header is stale. The API is `runtime/core/include/relift/padart.h`.
 

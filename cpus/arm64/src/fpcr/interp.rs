@@ -201,6 +201,7 @@ impl<'a> Interp<'a> {
 
     fn step(&mut self, (fr, pc): (u32, u64), st: St) {
         let Some(b) = (self.code.block)(pc) else {
+            self.give_up_in(fr, format!("missing lifted instruction at {pc:#x}"));
             return;
         };
         let mut st = st;
@@ -245,6 +246,7 @@ impl<'a> Interp<'a> {
                     self.flow((to, t), st.clone());
                 }
             }
+            Flow::Trap(crate::lift::system::TRAP_UNDEF) => {}
             Flow::Trap(_) => {
                 let after = opaque(&st);
                 for t in targets(self, b.exit.next).unwrap_or_default() {

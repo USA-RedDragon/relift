@@ -7,6 +7,7 @@
  */
 #include "gdbstub.h"
 #include "hos.h"
+#include "timed_wake.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -40,6 +41,9 @@ static void thread_destroy(hos_kobj *o)
     }
     hos_unlock();
     pthread_cond_destroy(&t->cv);
+#if defined(_WIN32)
+    rl_timed_wake_free(t->timed_wake);
+#endif
     rl_thread_free(t->rt);
     free(t);
 }
@@ -62,7 +66,9 @@ static hos_thread *new_thread(int32_t prio, int32_t core)
     }
     hos_kobj_init(&t->obj, KOBJ_THREAD, thread_destroy);
     pthread_cond_init(&t->cv, NULL);
-#if !defined(__APPLE__)
+#if defined(_WIN32)
+    t->timed_wake = rl_timed_wake_new();
+#elif !defined(__APPLE__)
     {
         pthread_condattr_t ca;
         pthread_condattr_init(&ca);
@@ -341,9 +347,8 @@ static int finish_guest(rl_ctx *c, int rc)
         rl_process_exit(c->pend.code);
         break;
     case RL_PEND_UNWIND:
-        rl_log(RL_LOG_ERROR, "thread", "guest unwind to pc 0x%llx sp 0x%llx left the thread entry",
-               (unsigned long long)c->pend.pc, (unsigned long long)c->pend.sp);
-        rl_process_exit(RL_EXIT_SOFTWARE);
+        rl_process_exit(rl_stop_code(c, "thread", "guest unwind to pc 0x%llx sp 0x%llx left the thread entry",
+                                     (unsigned long long)c->pend.pc, (unsigned long long)c->pend.sp));
         break;
     default:
         break;

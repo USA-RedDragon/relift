@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use relift_sms_formats::Cartridge;
+use relift_sms_analyze::{CodeSrc, Config, Report, analyze};
+use relift_sms_formats::{Cartridge, System};
 use relift_sms_tools::{BoxError, input, print_json, run};
 use serde_json::{Value, json};
 
@@ -20,6 +21,15 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Command {
+    #[command(about = "Run code discovery and print the result")]
+    Functions {
+        #[arg(help = "ROM image, or - for stdin")]
+        file: PathBuf,
+        #[arg(long)]
+        json: bool,
+        #[arg(long, help = "Maximum instructions to analyze")]
+        budget: Option<u64>,
+    },
     /// Print the size, header, checksums, system and mapper guess.
     Info {
         /// The ROM image, or - for stdin.
@@ -28,35 +38,35 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Development: lift the instructions an ares trace executed and write
-    /// the C of the program into a directory.
-    LiftTrace {
+    /// Discover and lift the cartridge into C.
+    #[command(alias = "lift-trace")]
+    Lift {
         /// The ROM image.
         file: PathBuf,
-        /// The trace's exec.tsv.
+        /// Optional ares execution trace supplying additional code.
         #[arg(long)]
-        exec: PathBuf,
+        exec: Option<PathBuf>,
         /// The output directory (gets c/).
         #[arg(long)]
         out: PathBuf,
-        /// The console: ms, gg, gg-ms or sg.
-        #[arg(long, default_value = "ms")]
-        console: String,
+        /// Override the detected console.
+        #[arg(long, value_parser = ["ms", "gg", "gg-ms", "sg"])]
+        console: Option<String>,
         /// The image is a Master System BIOS, run with no cartridge.
-        #[arg(long)]
+        #[arg(long, requires = "exec")]
         bios: bool,
     },
 }
 
 fn main() -> ExitCode {
     run::<Cli>("relift-smsrom", |cli| match cli.command {
-        Command::LiftTrace {
+        Command::Lift {
             file,
             exec,
             out,
             console,
             bios,
-        } => lift_trace(&file, &exec, &out, &console, bios),
+        } => lift(&file, exec.as_deref(), &out, console.as_deref(), bios),
         Command::Info { file, json } => {
             let rom = input(&file)?;
             let ext = file.extension().and_then(|e| e.to_str());
@@ -68,31 +78,148 @@ fn main() -> ExitCode {
                 print_text(&cart)
             }
         }
+        Command::Functions { file, json, budget } => {
+            let rom = input(&file)?;
+            let ext = file.extension().and_then(|e| e.to_str());
+            let cart =
+                Cartridge::parse(&rom, ext).map_err(|e| format!("{}: {e}", file.display()))?;
+            let nmi = !matches!(cart.system, Some((System::Gg, _)));
+            let image = &rom[cart.layout.rom_start()..];
+            let mut config = Config::new(cart.mapper.kind, nmi);
+            if let Some(b) = budget {
+                config.budget = b;
+            }
+            let report = analyze(image, config);
+            if json {
+                print_json(&report_json(&report))
+            } else {
+                print_report(&report)
+            }
+        }
     })
 }
 
-fn lift_trace(
+fn src_json(src: &CodeSrc) -> Value {
+    match src {
+        CodeSrc::Rom { bank } => json!({ "bank": bank }),
+        CodeSrc::Ram { bytes } => json!({ "ram": hex(bytes) }),
+    }
+}
+
+fn report_json(r: &Report) -> Value {
+    let insns: Vec<Value> = r
+        .instructions
+        .iter()
+        .map(|(l, n)| {
+            json!({
+                "addr": l.addr,
+                "src": src_json(&l.src),
+                "len": n,
+                "offset": l.rom_offset(),
+            })
+        })
+        .collect();
+    let unresolved: Vec<Value> = r
+        .unresolved
+        .iter()
+        .map(|(l, k)| {
+            json!({
+                "addr": l.addr,
+                "src": src_json(&l.src),
+                "kinds": k.iter().map(|k| k.name()).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    json!({
+        "instructions": insns,
+        "unresolved": unresolved,
+        "entries": r.entries.iter().map(|l| json!({ "addr": l.addr, "src": src_json(&l.src) })).collect::<Vec<_>>(),
+        "assumed_returns": r.assumed_returns.iter().map(|l| l.addr).collect::<Vec<_>>(),
+        "mappings": r.mappings.iter().collect::<Vec<_>>(),
+        "units": r.units().iter().collect::<Vec<_>>(),
+        "stats": {
+            "steps": r.stats.steps,
+            "keys": r.stats.keys,
+            "runs": r.stats.runs,
+            "truncated": r.stats.truncated,
+        },
+    })
+}
+
+fn print_report(r: &Report) -> Result<(), BoxError> {
+    let mut out = std::io::stdout().lock();
+    let ram = r
+        .instructions
+        .keys()
+        .filter(|l| matches!(l.src, CodeSrc::Ram { .. }))
+        .count();
+    writeln!(
+        out,
+        "instructions: {} ({} in ROM, {ram} in RAM)",
+        r.instructions.len(),
+        r.instructions.len() - ram
+    )?;
+    writeln!(out, "units (bank, slot): {}", r.units().len())?;
+    writeln!(out, "mappings: {}", r.mappings.len())?;
+    writeln!(out, "entries: {}", r.entries.len())?;
+    writeln!(out, "assumed returns: {}", r.assumed_returns.len())?;
+    writeln!(
+        out,
+        "work: {} steps, {} keys, {} runs{}",
+        r.stats.steps,
+        r.stats.keys,
+        r.stats.runs,
+        if r.stats.truncated { ", TRUNCATED" } else { "" }
+    )?;
+    writeln!(out, "unresolved: {}", r.unresolved.len())?;
+    for (l, k) in &r.unresolved {
+        let src = match &l.src {
+            CodeSrc::Rom { bank } => format!("bank {bank}"),
+            CodeSrc::Ram { bytes } => format!("ram {}", hex(bytes)),
+        };
+        let kinds: Vec<&str> = k.iter().map(|k| k.name()).collect();
+        writeln!(out, "  ${:04X} {src}: {}", l.addr, kinds.join(", "))?;
+    }
+    Ok(())
+}
+
+fn lift(
     file: &std::path::Path,
-    exec: &std::path::Path,
+    exec: Option<&std::path::Path>,
     out: &std::path::Path,
-    console: &str,
+    console: Option<&str>,
     bios: bool,
 ) -> Result<(), BoxError> {
+    use relift_sms::code::{Code, CodeSrc as LiftSrc, Loc};
     use relift_sms::program::{self, Console, Mapper, Program, Region};
     let image = input(file)?;
     let ext = file.extension().and_then(|e| e.to_str());
     let cart = Cartridge::parse(&image, ext).map_err(|e| format!("{}: {e}", file.display()))?;
     let start = cart.layout.rom_start();
     let rom = &image[start..];
-    let text = std::fs::read_to_string(exec)?;
-    let code = relift_sms::code::Code::from_exec_tsv(&text, start as u32)?;
-    let lifted = program::lift(rom, &code, [0; 32]);
-    let console = match console {
-        "gg" => Console::Gg,
-        "gg-ms" => Console::GgMs,
-        "sg" => Console::Sg,
+    let console = match (console, cart.system) {
+        (Some("gg"), _) | (None, Some((System::Gg, _))) => Console::Gg,
+        (Some("gg-ms"), _) => Console::GgMs,
+        (Some("sg"), _) | (None, Some((System::Sg1000, _))) => Console::Sg,
         _ => Console::Ms,
     };
+    let mut code = Code::default();
+    if !bios {
+        let config = Config::new(cart.mapper.kind, !matches!(console, Console::Gg));
+        for (at, len) in analyze(rom, config).instructions {
+            let src = match at.src {
+                CodeSrc::Rom { bank } => LiftSrc::Rom { bank },
+                CodeSrc::Ram { bytes } => LiftSrc::Ram { bytes },
+            };
+            code.instructions.insert(Loc { addr: at.addr, src }, len);
+        }
+    }
+    if let Some(exec) = exec {
+        let text = std::fs::read_to_string(exec)?;
+        code.instructions
+            .extend(Code::from_exec_tsv(&text, start as u32)?.instructions);
+    }
+    let lifted = program::lift(rom, &code, [0; 32]);
     let c = out.join("c");
     std::fs::create_dir_all(&c)?;
     for u in std::iter::once(&lifted.entries).chain(&lifted.units) {

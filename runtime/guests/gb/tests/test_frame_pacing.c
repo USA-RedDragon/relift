@@ -18,3 +18,14 @@ TEST(gb_muted_frame_pacing_keeps_pcm_phase)
     CHECK_EQ(sink.drops, 0u);
     CHECK_EQ(sink.underruns, 0u);
 }
+
+TEST(gb_muted_frame_pacing_after_pause)
+{
+    rl_pacing_frame_clock clock = {0};
+    const uint64_t start = 123, period = 16742706, resumed = start + PACING_TEST_SECOND;
+    CHECK_EQ(gb_frame_wait(&clock, start), period);
+    CHECK_EQ(gb_frame_wait(&clock, start + 2 * period), 0u);
+    CHECK_EQ(clock.deadline_ns, start + 2 * period);
+    CHECK_EQ(gb_frame_wait(&clock, resumed), period);
+    CHECK_EQ(gb_frame_wait(&clock, resumed + period), period + 1);
+}

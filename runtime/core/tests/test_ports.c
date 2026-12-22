@@ -151,6 +151,92 @@ TEST(ports_axis_halves_and_triggers)
     CHECK(rl_ports_eval(rl_ports_find("p1", "stick_x"), &s) == -1.0f);
 }
 
+TEST(ports_reject_nine_binding_alternatives)
+{
+    const char *eight = "key:a,key:b,key:c,key:d,key:e,key:f,key:g,key:h";
+    const char *nine = "key:a,key:b,key:c,key:d,key:e,key:f,key:g,key:h,key:i";
+    CHECK(rl_ports_valid_binding(eight));
+    CHECK(!rl_ports_valid_binding(nine));
+    rl_ports_reset();
+    CHECK(rl_ports_declare(native, 1));
+    CHECK(rl_ports_bind("p1", "a", eight));
+    CHECK(!rl_ports_bind("p1", "a", nine));
+    rl_input_snapshot s = blank();
+    s.keys[0] = 1ull << 11; /* HID usage for H, the eighth alternative */
+    CHECK_EQ(rl_ports_eval(rl_ports_find("p1", "a"), &s), 1.0f);
+}
+
+TEST(ports_menu_chord_parses_names_without_accepting_unknown_buttons)
+{
+    CHECK(rl_ports_valid_binding("gamepad:touchpad,gamepad:left_paddle1,gamepad:back&gamepad:start"));
+    CHECK(!rl_ports_valid_binding("gamepad:back&gamepad:no_such_button"));
+    CHECK(!rl_ports_valid_binding("gamepad:back&"));
+    CHECK(!rl_ports_valid_binding("key:a&key:b&key:c&key:d&key:e"));
+    char binding[80] = "gamepad:back&gamepad:start,key:a";
+    CHECK(rl_ports_remove_button(binding, "gamepad:start", 0));
+    CHECK(!strcmp(binding, "key:a"));
+    rl_ports_reset();
+    CHECK(rl_ports_declare(native, 2));
+    CHECK(rl_ports_bind("p1", "b", "gamepad:back&gamepad:start"));
+    rl_control_ref ref = rl_ports_find("p1", "b");
+    rl_input_snapshot s = blank();
+    s.pads[0].buttons = 1u << RL_BTN_BACK;
+    s.pads[1].buttons = 1u << RL_BTN_START;
+    CHECK(rl_ports_eval(ref, &s) == 0.0f);
+    const rl_input_snapshot split = s;
+    s.pads[0].buttons |= 1u << RL_BTN_START;
+    CHECK(rl_ports_eval(ref, &s) == 1.0f);
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("input.menu", "gamepad:back&gamepad:start"), RL_SETTING_OK);
+    const char *shortcut = rl_setting_binding("input.menu");
+    CHECK(rl_ports_binding_pressed(shortcut, &split, &s));
+    CHECK(!rl_ports_binding_pressed(shortcut, &s, &s));
+    CHECK(!rl_ports_binding_pressed(shortcut, &s, &split));
+    CHECK_EQ(rl_settings_set("input.menu", "gamepad:touchpad,gamepad:left_paddle1"), RL_SETTING_OK);
+    s = blank();
+    s.pads[0].buttons = 1u << RL_BTN_TOUCHPAD;
+    CHECK(rl_ports_binding_pressed(rl_setting_binding("input.menu"), NULL, &s));
+    s.pads[0].buttons = 1u << RL_BTN_LEFT_PADDLE1;
+    CHECK(rl_ports_binding_pressed(rl_setting_binding("input.menu"), NULL, &s));
+    rl_settings_reset();
+}
+
+TEST(ports_menu_hold_suffix_is_valid_only_inside_supported_bounds)
+{
+    CHECK(rl_ports_valid_binding("gamepad:back&gamepad:start@250ms"));
+    CHECK(rl_ports_valid_binding("key:f5@1.25s"));
+    CHECK(!rl_ports_valid_binding("key:f5@0ms"));
+    CHECK(!rl_ports_valid_binding("key:f5@60001ms"));
+    CHECK(!rl_ports_valid_binding("key:f5@1.0011s"));
+    CHECK(!rl_ports_valid_binding("key:f5@99999999999999999999999ms"));
+    CHECK(!rl_ports_valid_binding("key:f5@0.0001s"));
+}
+
+TEST(ports_menu_hold_fires_at_deadline_once_and_restarts_after_release)
+{
+    const char *binding = "gamepad:back&gamepad:start@250ms";
+    const uint64_t ms = 1000000;
+    rl_binding_state *state = rl_binding_state_new();
+    CHECK(state);
+    rl_input_snapshot released = blank(), partial = blank(), down = blank();
+    partial.pads[0].buttons = 1u << RL_BTN_BACK;
+    down.pads[0].buttons = partial.pads[0].buttons | 1u << RL_BTN_START;
+    CHECK(!rl_ports_binding_pressed(binding, &released, &down));
+    CHECK(!rl_binding_poll(state, binding, &released, &down, 100 * ms));
+    CHECK(!rl_binding_poll(state, binding, &down, &down, 350 * ms - 1));
+    CHECK(rl_binding_poll(state, binding, &down, &down, 350 * ms));
+    CHECK(!rl_binding_poll(state, binding, &down, &down, 351 * ms));
+    CHECK(!rl_binding_poll(state, binding, &down, &partial, 400 * ms));
+    CHECK(!rl_binding_poll(state, binding, &partial, &down, 500 * ms));
+    CHECK(!rl_binding_poll(state, binding, &down, &partial, 749 * ms));
+    CHECK(!rl_binding_poll(state, binding, &partial, &down, 750 * ms));
+    CHECK(rl_binding_poll(state, binding, &down, &down, 1000 * ms));
+    CHECK(!rl_binding_poll(state, "gamepad:back&gamepad:start@300ms", &down, &down, 1001 * ms));
+    CHECK(rl_binding_poll(state, "gamepad:back&gamepad:start@300ms", &down, &down, 1301 * ms));
+    rl_binding_state_free(state);
+}
+
 static void source(void *user, rl_input_snapshot *out)
 {
     (void)user;
@@ -250,6 +336,25 @@ TEST(ports_claimed_inputs_drive_no_control_but_stay_readable)
     CHECK(rl_ports_eval(a, &s) == 0.0f);
     relift_input_unclaim("bind.p2.b");
     CHECK(rl_ports_eval(a, &s) == 1.0f);
+}
+
+TEST(ports_claiming_one_component_suppresses_the_whole_chord)
+{
+    rl_settings_reset();
+    rl_ports_reset();
+    rl_frame_reset();
+    CHECK(rl_ports_declare(native, 2));
+    CHECK(rl_ports_bind("p1", "b", "gamepad:back&gamepad:start"));
+    CHECK_EQ(rl_settings_set("bind.p2.b", "gamepad1:start"), RL_SETTING_OK);
+    rl_input_snapshot s = blank();
+    s.pads[0].buttons = (1u << RL_BTN_BACK) | (1u << RL_BTN_START);
+    rl_control_ref b = rl_ports_find("p1", "b");
+    CHECK_EQ(rl_ports_eval(b, &s), 1.0f);
+    relift_input_claim("bind.p2.b");
+    float claimed = rl_ports_eval(b, &s);
+    relift_input_unclaim("bind.p2.b");
+    CHECK_EQ(claimed, 0.0f);
+    CHECK_EQ(rl_ports_eval(b, &s), 1.0f);
 }
 
 TEST(ports_a_value_set_before_the_declaration_applies)
@@ -630,6 +735,48 @@ TEST(ports_input_script_follows_a_file)
     CHECK(!rl_ports_follow_script(path));
 }
 
+TEST(ports_input_script_rejects_overflowing_note_frames)
+{
+    rl_ports_script_reset();
+    char path[512];
+    snprintf(path, sizeof path, "%s/rl_note_XXXXXX", getenv("TMPDIR"));
+    int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    FILE *f = fdopen(fd, "w");
+    CHECK(f != NULL);
+    fputs("#18446744073709551616 pos overflow\n", f);
+    fclose(f);
+    CHECK(rl_ports_follow_script(path));
+    rl_ports_script_frame(UINT64_MAX);
+    char text[64];
+    uint64_t frame;
+    CHECK(!relift_record_expected("pos", text, sizeof text, &frame));
+    rl_ports_script_reset();
+    unlink(path);
+}
+
+TEST(ports_input_script_accepts_maximum_note_frame)
+{
+    rl_ports_script_reset();
+    char path[512];
+    snprintf(path, sizeof path, "%s/rl_note_XXXXXX", getenv("TMPDIR"));
+    int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    FILE *f = fdopen(fd, "w");
+    CHECK(f != NULL);
+    fputs("#18446744073709551615 pos boundary\n", f);
+    fclose(f);
+    CHECK(rl_ports_follow_script(path));
+    rl_ports_script_frame(UINT64_MAX);
+    char text[64];
+    uint64_t frame = 0;
+    CHECK(relift_record_expected("pos", text, sizeof text, &frame));
+    CHECK(frame == UINT64_MAX);
+    CHECK(!strcmp(text, "boundary"));
+    rl_ports_script_reset();
+    unlink(path);
+}
+
 TEST(ports_input_recording_plays_back_as_a_script_with_its_notes)
 {
     rl_ports_reset();
@@ -893,5 +1040,70 @@ TEST(input_measure_starts_from_its_button)
     CHECK(!rl_input_measuring());
     CHECK_EQ(rl_settings_set("input.measure_dead_zones", "press"), RL_SETTING_OK);
     CHECK(rl_input_measuring());
+    rl_settings_reset();
+}
+TEST(ports_clear_override_restores_the_full_binding_default)
+{
+    char defaults[301];
+    memset(defaults, ' ', sizeof defaults - 1);
+    memcpy(defaults + sizeof defaults - sizeof "gamepad:east", "gamepad:east", sizeof "gamepad:east");
+    const rl_control_decl controls[] = { { "action", RL_CONTROL_BUTTON, defaults } };
+    const rl_port_decl port = { "p1", "Test pad", 1, controls };
+    const char *key = "bind.p1.action";
+    rl_input_snapshot s = blank();
+    s.pads[0].buttons = 1u << RL_BTN_EAST;
+
+    rl_settings_reset();
+    rl_ports_reset();
+    CHECK(rl_ports_declare(&port, 1));
+    rl_control_ref button = rl_ports_find("p1", "action");
+    CHECK(rl_ports_eval(button, &s) == 1.0f);
+
+    char path[512];
+    int fd = t_mkstemp(path, sizeof path, "long-binding-XXXXXX");
+    CHECK(fd >= 0);
+    CHECK_EQ(write(fd, "{}\n", 3), 3);
+    CHECK_EQ(close(fd), 0);
+    char *argv[] = { "x", "--relift-settings", path, NULL };
+    rl_settings_args(3, argv);
+    CHECK(rl_settings_save(key, "gamepad:west"));
+    CHECK(!strcmp(rl_setting_binding(key), "gamepad:west"));
+    CHECK(rl_ports_eval(button, &s) == 0.0f);
+    CHECK(rl_settings_save(key, NULL));
+    unlink(path);
+
+    CHECK(!strcmp(rl_setting_binding(key), defaults));
+    CHECK(rl_ports_eval(button, &s) == 1.0f);
+    char schema[8192];
+    rl_settings_schema_json(schema, sizeof schema);
+    CHECK(strstr(schema, defaults));
+}
+
+TEST(ports_refresh_defaults_without_replacing_empty_overrides)
+{
+    char text[320];
+    memset(text, ' ', sizeof text);
+    strcpy(text + 300, "gamepad:east");
+    rl_control_decl ctrl = { "fire", RL_CONTROL_BUTTON, text };
+    rl_port_decl port = { "p1", "Pad", 1, &ctrl };
+    const char *key = "bind.p1.fire";
+    rl_settings_reset();
+    rl_ports_reset();
+    CHECK(rl_ports_declare(&port, 1));
+    CHECK(!strcmp(rl_setting_binding(key), text));
+    rl_ports_reset();
+    ctrl.defaults = "gamepad:west";
+    CHECK(rl_ports_declare(&port, 1));
+    CHECK(!strcmp(rl_setting_binding(key), ctrl.defaults));
+    CHECK(rl_settings_set(key, "") == RL_SETTING_OK);
+    rl_ports_reset();
+    ctrl.defaults = "gamepad:east";
+    CHECK(rl_ports_declare(&port, 1));
+    CHECK(!strcmp(rl_settings_def(key)->def_str, ctrl.defaults));
+    CHECK(!*rl_setting_binding(key));
+    rl_input_snapshot snapshot = blank();
+    snapshot.pads[0].buttons = 1u << RL_BTN_EAST;
+    CHECK(rl_ports_eval(rl_ports_find("p1", "fire"), &snapshot) == 0.0f);
+    rl_ports_reset();
     rl_settings_reset();
 }

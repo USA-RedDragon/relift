@@ -305,8 +305,8 @@ static int unknown_svc(rl_ctx *c, uint32_t imm)
     if (rl_report_unknown(0x5356430000000000ull | imm, "svc", "unimplemented svc 0x%02x%s%s (lr 0x%llx, host return %p)",
                           imm, imm < 0x80 && svc_names[imm] ? " " : "", imm < 0x80 && svc_names[imm] ? svc_names[imm] : "",
                           (unsigned long long)c->x[30], __builtin_return_address(0))) {
-        rl_log(RL_LOG_ERROR, "svc", "stopping: --strict");
-        return rl_pend_exit_process(c, RL_EXIT_SOFTWARE);
+        return rl_pend_exit_process(c, rl_stop_code(c, "svc", "unimplemented svc 0x%02x, lr 0x%llx; stopping: --strict",
+                                                    imm, (unsigned long long)c->x[30]));
     }
     c->x[0] = KR_NOT_IMPLEMENTED;
     return RL_OK;
@@ -422,8 +422,8 @@ static int dispatch(rl_ctx *c, uint32_t imm)
             char what[256];
             if (rl_ipc_take_stop(&tag, what, sizeof what))
                 return rl_guest_fatal(c, tag, "%s", what);
-            rl_log(RL_LOG_ERROR, "ipc", "stopping: --strict");
-            return rl_pend_exit_process(c, RL_EXIT_SOFTWARE);
+            return rl_pend_exit_process(c, rl_stop_code(c, "ipc", "svc 0x%02x, session 0x%x; stopping: --strict",
+                                                        imm, imm == 0x21 ? w0 : w2));
         }
         break;
     }
@@ -446,8 +446,6 @@ static int dispatch(rl_ctx *c, uint32_t imm)
             rc = KR_SUCCESS;
             break;
         }
-        rl_log(RL_LOG_ERROR, "guest", "svcBreak reason 0x%x (0x%llx, 0x%llx), lr 0x%llx", w0, (unsigned long long)x[1],
-               (unsigned long long)x[2], (unsigned long long)x[30]);
         uint32_t result;
         if (x[2] == 4 && hos_read_u32(x[1], &result))
             rl_log(RL_LOG_ERROR, "guest", "svcBreak result 0x%x (module %u, description %u)", result, result & 0x1ffu,
@@ -464,7 +462,9 @@ static int dispatch(rl_ctx *c, uint32_t imm)
             rl_log(RL_LOG_ERROR, "guest", "svcBreak callers (frame records from x29 0x%llx):%s",
                    (unsigned long long)x[29], n ? line : " none");
         }
-        return rl_pend_exit_process(c, RL_EXIT_SOFTWARE);
+        return rl_pend_exit_process(c, rl_stop_code(c, "guest", "svcBreak reason 0x%x (0x%llx, 0x%llx), lr 0x%llx", w0,
+                                                    (unsigned long long)x[1], (unsigned long long)x[2],
+                                                    (unsigned long long)x[30]));
     case 0x27:
         debug_string(x[0], x[1]);
         rc = KR_SUCCESS;

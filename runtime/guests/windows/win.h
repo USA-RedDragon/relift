@@ -18,6 +18,7 @@
 
 #include "core.h"
 #include "x64.h"
+#include "guard.h"
 
 #include <stdint.h>
 
@@ -72,6 +73,8 @@ typedef struct rl_win_desc {
     /** @brief How many. */
     uint32_t import_count;
 } rl_win_desc;
+
+extern rl_win_desc rl_win_runtime_desc;
 
 /** @brief Kinds of rl_win_cb: where a function takes a guest function the system will call. */
 enum rl_win_cb_kind {
@@ -165,6 +168,7 @@ typedef struct win_entry {
     uint64_t resume;
     /** @brief The enclosing entry. */
     struct win_entry *prev;
+    struct win_entry *inherited_fault_entry;
 } win_entry;
 
 /** @brief Per-thread state; the first two fields are read by thunk_x64.S. */
@@ -183,7 +187,10 @@ typedef struct win_thread {
     uint64_t side_size;
     /** @brief The core's thread object. */
     struct rl_thread *rt;
+    win_entry *fault_entry;
 } win_thread;
+
+void rl_win_raise_fault(win_thread *w, const rl_pending *p);
 
 /** @brief The TLS index of the thread object (below 64; UINT32_MAX before start). */
 extern uint32_t rl_win_tls_index;
@@ -229,15 +236,9 @@ void rl_win_err_give(uint32_t e);
 rl_fn rl_win_miss(rl_ctx *c, uint64_t target);
 
 /* Run-time code regions (code.c). */
-/** @brief Dispatch misses into run-time code (RELIFT_STATS). */
-extern uint64_t rl_win_stat_rtcode;
-/** @brief The allocation base of the region holding a, or 0. */
-uint64_t rl_win_code_alloc_of(uint64_t a);
-/**
- * @brief After a call to a function of role VALLOC, VPROTECT or VFREE: args are its first four arguments (rcx, rdx,
- * r8, r9 at the call), result its rax, alloc for VFREE the allocation base of its address read before the call.
- */
-void rl_win_code_note(uint16_t role, const uint64_t args[4], uint64_t result, uint64_t alloc);
+void rl_win_code_init(void);
+uint64_t rl_win_extend_token(void);
+int rl_win_code_call(rl_ctx *c, win_thread *w, uint32_t err);
 /** @brief Whether a lies in a range the guest made executable and holds so (run-time code). */
 int rl_win_code_has(uint64_t a);
 /** @brief Pages of run-time code held now (RELIFT_STATS). */
@@ -248,6 +249,7 @@ uint64_t rl_win_stub_guest(uint64_t a);
 uint64_t rl_win_land_guest(uint64_t a);
 /** @brief The calls layer's start: the vectored handler. */
 int rl_win_calls_init(void);
+void rl_win_calls_publish(void);
 /** @brief Puts the safety net back in front of every vectored handler (after the guest added one first). */
 void rl_win_net_first(void);
 /** @brief Reads an image's import slots into the host address map. */
@@ -268,5 +270,7 @@ int rl_win_query(uint64_t a, struct _MEMORY_BASIC_INFORMATION *m);
 /** @brief The loader generation: bumped at every image load and unload once the runtime started; UINT32_MAX while
  * loads are not watched, when nothing may be kept across calls. */
 uint32_t rl_win_load_gen(void);
+void rl_win_mapping_changed(void);
+int rl_win_system_module(uint64_t a, void *allocation);
 
 #endif

@@ -31,7 +31,7 @@ static void at(uint16_t a)
 static void reset(void)
 {
     t.on_frame = on_frame;
-    sms_tms_reset(&t);
+    sms_tms_reset(&t, false);
     frames = 0;
 }
 

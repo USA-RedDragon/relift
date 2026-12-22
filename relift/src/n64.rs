@@ -21,16 +21,9 @@ use crate::layers::{Layers, RuntimeCtx, compile_layers};
 use crate::settings::Settings;
 use crate::ui::Ui;
 
-/// The optimization of lifted CPU code in a dev build (`relift run`): -O1
-/// runs a frame about twice as fast as -O0 and within a few percent of -O2,
-/// which builds the most. A release build uses
-/// [`crate::build::RELEASE_LIFTED_OPT`].
-const LIFTED_OPT: &str = "-O1";
+use relift_cli_defaults::N64_LIFTED_OPT as LIFTED_OPT;
 
-/// The optimization of lifted RSP code: its vector instructions are lane
-/// helpers that cost nothing only once inlined, and an RSP task runs them
-/// for every vertex and every audio sample.
-const RSP_OPT: &str = "-O2";
+use relift_cli_defaults::N64_RSP_OPT as RSP_OPT;
 
 /// Whether the lifted C file at `src` holds RSP code (`c/rsp<k>/...`).
 fn rsp_unit(src: &Path, cdir: &Path) -> bool {
@@ -142,20 +135,18 @@ pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxEr
     Ok(())
 }
 
-fn project_rom() -> Result<(Vec<u8>, String, String), BoxError> {
-    let text = std::fs::read_to_string("relift.toml").map_err(|e| format!("relift.toml: {e}"))?;
-    let t: toml::Table = text.parse().map_err(|e| format!("relift.toml: {e}"))?;
+pub(crate) fn check_original() -> Result<(), BoxError> {
+    project_rom().map(drop)
+}
+
+fn project_rom() -> Result<(Rom, String, PathBuf), BoxError> {
+    let t = crate::cartridge::manifest()?;
     let g = t.get("game").ok_or("relift.toml has no [game]")?;
     let s = |k: &str| g.get(k).and_then(|v| v.as_str()).map(String::from);
-    let dir = PathBuf::from(s("import_dir").ok_or("relift.toml has no game.import_dir")?);
-    let path = dir.join(ROM_FILE);
-    let rom = std::fs::read(&path)
-        .map_err(|e| format!("{}: {e}; run relift import again", path.display()))?;
-    Ok((
-        rom,
-        s("title").unwrap_or_default(),
-        s("rom").unwrap_or_default(),
-    ))
+    let input = crate::cartridge::Input::read(g, ROM_FILE, None)?;
+    let rom = Rom::new(&input.bytes).map_err(|e| format!("{ROM_FILE}: {e}"))?;
+    input.verify(&rom.bytes)?;
+    Ok((rom, s("title").unwrap_or_default(), input.source))
 }
 
 /// `relift build` of the Nintendo 64 project in the working directory, for
@@ -176,8 +167,13 @@ pub fn build(
     build_for(settings, mods, release, target, false, ui)
 }
 
-pub(crate) fn build_wasi(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
-    build_for(settings, &[], true, None, true, ui).map(|_| ())
+pub(crate) fn build_wasi(
+    settings: &Settings,
+    mods: &[PathBuf],
+    release: bool,
+    ui: &mut Ui,
+) -> Result<(), BoxError> {
+    build_for(settings, mods, release, None, true, ui).map(|_| ())
 }
 
 fn build_for(
@@ -191,8 +187,9 @@ fn build_for(
     if !mods.is_empty() {
         return Err("mods are not supported for Nintendo 64 ROMs yet".into());
     }
-    let (bytes, project_title, rom_path) = project_rom()?;
-    let rom = Rom::new(&bytes).map_err(|e| format!("{ROM_FILE}: {e}"))?;
+    let (rom, project_title, source) = project_rom()?;
+    let save_marker = wasi.then(|| crate::wasm_c::save_marker("n64", &rom.bytes));
+    let rom_path = source.to_string_lossy();
     let (name, host_out) = crate::build::project_out(settings)?;
     let host_out = if wasi {
         host_out.with_file_name("wasm32-wasip1")
@@ -222,8 +219,10 @@ fn build_for(
         )
     ));
     let row = ui.row("rom");
-    ui.begin(row, "analyze");
-    let report = relift_n64_analyze::analyze(&rom.bytes).map_err(|e| format!("analyze: {e}"))?;
+    let report = crate::ui::discover(ui, row, "analyze", "in ROM", |_| {
+        relift_n64_analyze::analyze(&rom.bytes)
+    })
+    .map_err(|e| format!("analyze: {e}"))?;
     ui.done(
         row,
         Line::new().text(format!(
@@ -245,11 +244,22 @@ fn build_for(
     }
     relift_cache::write_if_changed(&out.join("unresolved.txt"), notes.as_bytes())?;
     ui.begin(row, "lift");
-    let lifted = relift_n64::program::lift(
+    const RDRAM: u64 = 0xffff_ffff_8000_0000;
+    const MAX_RDRAM: u64 = 8 << 20;
+    let mods = crate::mods::guest::read_project(crate::mods::cpus::MIPS, &["rdram"])?;
+    let hook_src = |entry, insts: &[(u64, bool)]| {
+        mods.hooks_of(entry, insts, &|module, off| {
+            (module == "rdram" && off < MAX_RDRAM).then_some(RDRAM.wrapping_add(off))
+        })
+    };
+    let rom_sha256 = relift_switch_formats::sha256(&rom.bytes);
+    let lifted = relift_n64::program::lift_with_hooks(
         &rom.bytes,
         &report,
-        relift_switch_formats::sha256(&rom.bytes),
+        rom_sha256,
+        (!mods.is_empty()).then_some(&hook_src as relift_emit::HookSource<'_>),
     );
+    mods.check_placed()?;
     let mut files = Vec::new();
     for u in &lifted.units {
         let udir = cdir.join(&u.dir);
@@ -268,11 +278,7 @@ fn build_for(
     }
     let rrow = ui.row("rsp");
     ui.begin(rrow, "lift");
-    let rsp = relift_n64::rsp::lift(
-        &rom.bytes,
-        &report,
-        relift_switch_formats::sha256(&rom.bytes),
-    );
+    let rsp = relift_n64::rsp::lift(&rom.bytes, &report, rom_sha256);
     for im in &rsp.images {
         let udir = cdir.join(&im.dir);
         std::fs::create_dir_all(&udir)?;
@@ -329,7 +335,9 @@ fn build_for(
         project_title
     };
     let symbols: Vec<String> = lifted.units.iter().map(|u| u.symbol.clone()).collect();
-    let game_settings = crate::game_settings::read(Path::new("relift.toml"))?;
+    let mut game_settings = crate::game_settings::read(Path::new("relift.toml"))?;
+    game_settings.extend(mods.settings());
+    mods.check_settings(&game_settings)?;
     let picture = crate::n64_picture::defaults(
         &std::fs::read_to_string("relift.toml").map_err(|e| format!("relift.toml: {e}"))?,
     )?;
@@ -340,49 +348,60 @@ fn build_for(
     };
     let mut prog = Vec::new();
     for (n, text) in [
-        ("rom.c", relift_n64::program::rom_c(&rom.bytes)),
+        ("rom.c", relift_n64::program::rom_c(&rom.bytes, rom_sha256)),
         ("rsp_images.c", relift_n64::rsp::images_c(&rsp.images)),
         (
             "program.c",
-            relift_n64::program::program_c(&relift_n64::program::Program {
-                title: &title,
-                rom_path: if wasi { "" } else { &rom_path },
-                units: &symbols,
-                code: &lifted.code,
-                cic: relift_n64::program::cic_number(report.boot),
-                entry: report.entry,
-                picture: &picture,
-                rdp_variants: &rdp_variants,
-                launch: cross
-                    .as_ref()
-                    .map_or(relift_guest::Entry::Main, cross::Build::entry),
-            }),
+            relift_n64::program::program_c_with_mods(
+                &relift_n64::program::Program {
+                    title: &title,
+                    rom_path: if wasi { "" } else { &rom_path },
+                    units: &symbols,
+                    code: &lifted.code,
+                    cic: relift_n64::program::cic_number(report.boot),
+                    entry: report.entry,
+                    picture: &picture,
+                    rdp_variants: &rdp_variants,
+                    launch: cross
+                        .as_ref()
+                        .map_or(relift_guest::Entry::Main, cross::Build::entry),
+                },
+                !mods.is_empty(),
+            ),
         ),
     ] {
         let path = cdir.join(n);
         relift_cache::write_if_changed(&path, text.as_bytes())?;
         prog.push(path);
     }
-    if wasi {
+    prog.extend(mods.write_program_units(&cdir, &[("rdram".into(), RDRAM)], false)?);
+    if let Some(save_marker) = save_marker {
+        prog.push(crate::wasm_c::write_settings(&cdir, &game_settings)?);
+        let path = cdir.join("wasm_save_id.c");
+        relift_cache::write_if_changed(&path, save_marker.as_bytes())?;
+        prog.push(path);
         let Some(exe) = compile_wasi(settings, (&out, &files, &prog))? else {
             ui.summary(&Line::new().text(crate::wasm_c::stopped_at_c(&out)));
             return Ok(Built {
                 exe: PathBuf::new(),
-                source: PathBuf::from(rom_path),
+                source,
                 title,
                 cross: None,
+                screenfx_llvm: false,
             });
         };
         ui.summary(&Line::new().text(format!("output: {}", exe.display())));
         return Ok(Built {
             exe,
-            source: PathBuf::from(rom_path),
+            source,
             title,
             cross: None,
+            screenfx_llvm: false,
         });
     }
     let ports = relift_input::native_ports("n64")?;
     let mut doc = crate::info::n64_document(&title, &rom, game_settings.clone(), &picture, &ports);
+    doc.mods.bundled = mods.bundled_keys();
     let defaults =
         crate::game_settings::take_defaults(Path::new("relift.toml"), &mut doc.settings.runtime)?;
     crate::kind::stamp(&mut doc)?;
@@ -398,7 +417,7 @@ fn build_for(
             .as_bytes(),
     )?;
     prog.push(settings_c);
-    compile(
+    let screenfx_llvm = compile(
         settings,
         &out,
         &cdir,
@@ -407,7 +426,7 @@ fn build_for(
         (release, cross.as_ref()),
         ui,
     )?;
-    let notice = crate::build::runtime_dir(settings).join("guests/n64/rdp/NOTICE");
+    let notice = crate::build::runtime_dir(settings)?.join("guests/n64/rdp/NOTICE");
     std::fs::create_dir_all(out.join("licenses"))?;
     relift_cache::write_if_changed(
         &out.join("licenses").join("parallel-rdp.txt"),
@@ -426,9 +445,10 @@ fn build_for(
     ui.summary(&Line::new().text(format!("  output: {}", exe.display())));
     Ok(Built {
         exe,
-        source: PathBuf::from(rom_path),
+        source,
         title: doc.identity.title(&[]).unwrap_or(&title).to_string(),
         cross,
+        screenfx_llvm,
     })
 }
 
@@ -436,51 +456,59 @@ fn build_for(
 /// The program for `wasm32-wasip1`: the lifted CPU and RSP code, the machine
 /// and the single-CPU WASI frame host. The RDP draws nothing there (no
 /// Vulkan); the picture is what the console's VI scans out of RDRAM.
+pub(crate) const WASI_RUNTIME: crate::wasm_c::RuntimePlan = crate::wasm_c::RuntimePlan {
+    include: &[
+        "core",
+        "core/include",
+        "cpus/mips",
+        "cpus/mips/include",
+        "cpus/rsp",
+        "cpus/rsp/include",
+        "guests/n64",
+        "guests/n64/run",
+        "guests/n64/run/include",
+    ],
+    sources: &[
+        "core/desc.c",
+        "core/dispatch.c",
+        "core/crash.c",
+        "core/sched.c",
+        "core/sync.c",
+        "core/finish.c",
+        "core/thread.c",
+        "cpus/mips/mips.c",
+        "cpus/mips/cache.c",
+        "cpus/mips/fpu.c",
+        "cpus/mips/guard.c",
+        "cpus/mips/softfloat.c",
+        "cpus/mips/tlb.c",
+        "cpus/rsp/pipe.c",
+        "cpus/rsp/rsp.c",
+        "guests/n64/run/cpu.c",
+        "host/wasm/n64.c",
+    ],
+    globs: &["guests/n64/*.c"],
+};
+
 fn compile_wasi(
     settings: &Settings,
     (out, lifted, prog): (&Path, &[PathBuf], &[PathBuf]),
 ) -> Result<Option<PathBuf>, BoxError> {
-    let runtime = crate::build::runtime_dir(settings);
+    if !crate::wasm_c::can_compile() {
+        return Ok(None);
+    }
+    let runtime = crate::build::runtime_dir(settings)?;
     let exe = std::env::current_dir()?.join("program.wasm");
     let built = crate::wasm_c::compile(
         settings,
         &runtime,
         &crate::wasm_c::Program {
+            host: crate::wasm_c::Host::Console,
             out,
             exe: &exe,
             lifted,
             prog,
-            include: &[
-                "core",
-                "core/include",
-                "cpus/mips",
-                "cpus/mips/include",
-                "cpus/rsp",
-                "cpus/rsp/include",
-                "guests/n64",
-                "guests/n64/run",
-                "guests/n64/run/include",
-            ],
-            sources: &[
-                "core/desc.c",
-                "core/dispatch.c",
-                "core/crash.c",
-                "core/sched.c",
-                "core/sync.c",
-                "core/finish.c",
-                "core/thread.c",
-                "cpus/mips/mips.c",
-                "cpus/mips/cache.c",
-                "cpus/mips/fpu.c",
-                "cpus/mips/guard.c",
-                "cpus/mips/softfloat.c",
-                "cpus/mips/tlb.c",
-                "cpus/rsp/pipe.c",
-                "cpus/rsp/rsp.c",
-                "guests/n64/run/cpu.c",
-                "host/wasm/n64.c",
-            ],
-            globs: &["guests/n64/*.c"],
+            runtime: &WASI_RUNTIME,
         },
     )?;
     Ok(built.then_some(exe))
@@ -624,7 +652,7 @@ fn compile(
     prog: &[PathBuf],
     (release, cross): (bool, Option<&cross::Build>),
     ui: &mut Ui,
-) -> Result<(), BoxError> {
+) -> Result<bool, BoxError> {
     compile_layers(
         settings,
         out,

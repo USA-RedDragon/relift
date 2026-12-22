@@ -113,7 +113,7 @@ int main(int argc, char **argv)
         seen s = { .stop = !strcmp(argv[1], "stop") };
         rlx_built b = { 0 };
         uint32_t threads = argc > 5 ? (uint32_t)strtoul(argv[5], NULL, 10) : 0;
-        int rc = rlx_write_tables(x, argv[4], threads, on_progress, &s, &b, why, sizeof why);
+        int rc = rlx_write_tables(x, argv[4], false, threads, on_progress, &s, &b, why, sizeof why);
         double t2 = now();
         rlx_free(x);
         free(dev);

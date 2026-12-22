@@ -1,14 +1,13 @@
 //! Read-only source identification for New build, not import validation.
-use std::{
-    fs::File,
-    io::{self, Read},
-    path::Path,
-};
+use crate::platform::{Disk, Files};
+use std::{io, path::Path};
+
+pub(crate) mod original;
 
 /// Import keys from `relift/src/guests.rs`, plus the Switch pipeline.
 /// Color, Game Gear and Switch 2 share their respective family importers.
 pub const SOURCE_GUESTS: &[&str] = &[
-    "switch", "gb", "gba", "nds", "n64", "gc", "sms", "linux", "macos", "windows",
+    "switch", "gb", "gba", "nds", "n64", "gc", "sms", "linux", "macos", "windows", "wasm",
 ];
 
 /// Evidence stays attached to the original selection, even after an override.
@@ -18,9 +17,21 @@ pub struct SourceInspection {
     pub evidence: String,
     pub is_project: bool,
     name: Option<String>,
+    ds_icon: Option<std::sync::Arc<[u8]>>,
 }
 
 impl SourceInspection {
+    #[cfg(test)]
+    pub(crate) fn named_for_test(guest: &'static str, name: &str) -> Self {
+        Self {
+            detected: Some(guest),
+            evidence: String::new(),
+            is_project: false,
+            ds_icon: None,
+            name: Some(name.into()),
+        }
+    }
+
     /// A project keeps the guest it was imported with; manual picks are ignored.
     #[must_use]
     pub fn selected(&self, manual: Option<&'static str>) -> Option<&'static str> {
@@ -32,7 +43,16 @@ impl SourceInspection {
             .or(self.detected)
     }
 
-    /// The title stored in the input's own header, never a filename guess.
+    pub(crate) fn artwork(&self, files: &dyn Files, path: &Path) -> Option<egui::ColorImage> {
+        if self.detected == Some("switch") && !self.is_project {
+            return package_art(files, path);
+        }
+        self.ds_icon
+            .as_deref()
+            .map(|rgba| egui::ColorImage::from_rgba_unmultiplied([32, 32], rgba))
+    }
+
+    /// The title stored in the input's own metadata, never a filename guess.
     #[must_use]
     pub fn title(&self) -> Option<String> {
         self.name.clone()
@@ -90,26 +110,21 @@ fn nup_title(h: &[u8], meta: Option<&[u8]>) -> Option<String> {
 }
 
 /// Reads the first package's meta block, bounded, without parsing the rest.
-fn nup_meta(path: &Path, h: &[u8]) -> Option<Vec<u8>> {
-    use std::io::{Seek, SeekFrom};
+fn nup_meta(files: &dyn Files, path: &Path, h: &[u8]) -> Option<Vec<u8>> {
     let record = usize::from(u16::from_le_bytes(h.get(4..6)?.try_into().ok()?)) + 0x30;
     let offset = u64::from_le_bytes(h.get(record + 0x20..record + 0x28)?.try_into().ok()?);
     let size = u32::from_le_bytes(h.get(record + 0x28..record + 0x2c)?.try_into().ok()?);
     if offset == 0 || size == 0 || size > 0x10_0000 {
         return None;
     }
-    let mut file = File::open(path).ok()?;
-    file.seek(SeekFrom::Start(offset)).ok()?;
-    let mut meta = Vec::new();
-    file.take(u64::from(size)).read_to_end(&mut meta).ok()?;
-    Some(meta)
+    files.read_at(path, offset, size as usize).ok()
 }
 
 /// Use the revision in the application id for presentation; import still
 /// uses the shared Switch pipeline. Skip malformed or oversized artwork.
-pub(crate) fn package_art(path: &Path) -> Option<egui::ColorImage> {
-    let header = prefix(path).ok()?;
-    let meta = nup_meta(path, &header)?;
+fn package_art(files: &dyn Files, path: &Path) -> Option<egui::ColorImage> {
+    let header = prefix(files, path).ok()?;
+    let meta = nup_meta(files, path, &header)?;
     let mut tlv = meta.as_slice();
     while tlv.len() >= 8 {
         let kind = u16::from_le_bytes(tlv[..2].try_into().ok()?);
@@ -152,22 +167,61 @@ pub(crate) fn package_art(path: &Path) -> Option<egui::ColorImage> {
     None
 }
 
-/// Reads a fixed-size prefix only. No subprocesses, imports or file writes.
+/// Existing projects run from their folder, including when the picker returned
+/// the manifest itself. Keep relative paths relative and leave directories alone.
+pub(crate) fn project_dir<'a>(files: &dyn Files, path: &'a Path) -> &'a Path {
+    if path.ends_with("relift.toml") && files.len(path).is_ok() {
+        return path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+    }
+    path
+}
+
+fn ds_language(locale: &str) -> usize {
+    let tag = locale
+        .split(['_', '-', '.', '@'])
+        .next()
+        .unwrap_or_default();
+    ["ja", "en", "fr", "de", "it", "es", "zh", "ko"]
+        .iter()
+        .position(|code| tag.eq_ignore_ascii_case(code))
+        .unwrap_or(1)
+}
+
+fn ds_banner(files: &dyn Files, path: &Path, header: &[u8]) -> Option<relift_nds_formats::Banner> {
+    let offset = u32::from_le_bytes(header.get(0x68..0x6c)?.try_into().ok()?);
+    if (offset as usize) < relift_nds_formats::header::HEADER_LEN {
+        return None;
+    }
+    // The largest banner includes the DSi animation data covered by its CRC.
+    let bytes = files.read_at(path, offset.into(), 0x23c0).ok()?;
+    relift_nds_formats::Banner::parse(&bytes)
+}
+
+/// Reads a fixed prefix and bounded metadata only. No imports or file writes.
 pub fn inspect_source(path: &Path) -> io::Result<SourceInspection> {
-    if path.metadata()?.is_dir() {
+    inspect_in(&Disk::ambient(), path)
+}
+
+/// [`inspect_source`] over any [`Files`].
+pub fn inspect_in(files: &dyn Files, path: &Path) -> io::Result<SourceInspection> {
+    if files.is_dir(path) {
         let manifest = path.join("relift.toml");
-        if manifest.is_file() {
-            if let Some(project) = project_header(&prefix(&manifest)?) {
+        if files.len(&manifest).is_ok() {
+            if let Some(project) = project_header(&prefix(files, &manifest)?) {
                 return Ok(project);
             }
         }
         for relative in ["exefs/main", "base/exefs/main"] {
             let main = path.join(relative);
-            if main.is_file() && prefix(&main)?.starts_with(b"NSO0") {
+            if files.len(&main).is_ok() && prefix(files, &main)?.starts_with(b"NSO0") {
                 return Ok(SourceInspection {
                     detected: Some("switch"),
                     evidence: format!("NSO0 in {relative} · Switch family"),
                     is_project: false,
+                    ds_icon: None,
                     name: None,
                 });
             }
@@ -176,29 +230,37 @@ pub fn inspect_source(path: &Path) -> io::Result<SourceInspection> {
             detected: None,
             evidence: "No project or ExeFS header in folder. Choose a guest manually.".into(),
             is_project: false,
+            ds_icon: None,
             name: None,
         });
     }
-    let header = prefix(path)?;
+    let header = prefix(files, path)?;
     if crate::scan::is_library(path) {
         return Ok(SourceInspection {
             detected: Some("library"),
             evidence: "Shared library · Builds a library, not an executable.".into(),
             is_project: false,
+            ds_icon: None,
             name: None,
         });
     }
-    if path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"))
-    {
+    if path.ends_with("relift.toml") {
         if let Some(project) = project_header(&header) {
             return Ok(project);
         }
     }
     let mut info = identify(&header);
+    if info.detected == Some("nds") {
+        if let Some(banner) = ds_banner(files, path, &header) {
+            let language = ds_language(&crate::platform::locale().unwrap_or_default());
+            if let Some(title) = banner.display_title(language) {
+                info.name = Some(title.to_owned());
+            }
+            info.ds_icon = Some(banner.icon_rgba.into());
+        }
+    }
     if info.detected == Some("switch") {
-        info.name = nup_title(&header, nup_meta(path, &header).as_deref());
+        info.name = nup_title(&header, nup_meta(files, path, &header).as_deref());
         if header.starts_with(b"NUP\x01") {
             let record = usize::from(u16::from_le_bytes([header[4], header[5]])) + 0x30;
             info.evidence = if header.get(record + 7) == Some(&4) {
@@ -212,16 +274,11 @@ pub fn inspect_source(path: &Path) -> io::Result<SourceInspection> {
     Ok(info)
 }
 
-fn prefix(path: &Path) -> io::Result<Vec<u8>> {
-    if !path.metadata()?.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Select a regular file",
-        ));
-    }
-    let mut header = Vec::new();
-    File::open(path)?.take(0x8200).read_to_end(&mut header)?;
-    Ok(header)
+fn prefix(files: &dyn Files, path: &Path) -> io::Result<Vec<u8>> {
+    files
+        .len(path)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "Select a regular file"))?;
+    files.read_at(path, 0, 0x8200)
 }
 
 /// Looks for the stanza written by `relift import`, not arbitrary TOML syntax.
@@ -229,13 +286,27 @@ fn prefix(path: &Path) -> io::Result<Vec<u8>> {
 fn project_header(h: &[u8]) -> Option<SourceInspection> {
     let text = std::str::from_utf8(h).ok()?;
     if let Ok(table) = text.parse::<toml::Table>() {
-        if let Some(library) = table.get("library") {
+        if let Some(value) = table.get("library") {
             if table.contains_key("game") {
-                return None;
+                // The CLI rejects both shapes. Keep this a project so a manual
+                // guest override cannot turn the manifest into a raw import.
+                return Some(SourceInspection {
+                    detected: None,
+                    is_project: true,
+                    ds_icon: None,
+                    name: None,
+                    evidence: "Cannot mix [game] and [library].".into(),
+                });
             }
+            let library = match value.as_array().map(Vec::as_slice) {
+                Some([entry]) => entry,
+                Some(_) => return None,
+                None => value,
+            };
             return Some(SourceInspection {
                 detected: Some("library"),
                 is_project: true,
+                ds_icon: None,
                 name: Some(library.get("namespace")?.as_str()?.to_owned()),
                 evidence: "Library project · Builds a library, not an executable.".into(),
             });
@@ -256,12 +327,18 @@ fn project_header(h: &[u8]) -> Option<SourceInspection> {
             let value = value.trim();
             let quote = value.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
             let id = value.strip_prefix(quote)?.strip_suffix(quote)?;
-            SOURCE_GUESTS.iter().copied().find(|name| *name == id)
+            // Imported projects carry the guest key even when the raw picker doesn't offer it.
+            SOURCE_GUESTS
+                .iter()
+                .copied()
+                .chain(["ps1"])
+                .find(|name| *name == id)
         });
     Some(SourceInspection {
         is_project: true,
         detected,
         evidence: "Found [game] in TOML. Open this project instead.".into(),
+        ds_icon: None,
         name: text.parse::<toml::Table>().ok().and_then(|doc| {
             let title = doc.get("game")?.get("title")?.as_str()?.trim();
             (!title.is_empty()).then(|| title.to_owned())
@@ -276,16 +353,8 @@ fn complement(fields: &[u8]) -> u8 {
         .fold(0u8.wrapping_sub(0x19), |sum, byte| sum.wrapping_sub(*byte))
 }
 
-/// DS cartridge CRC, as in `guests/nds/formats/src/checksum.rs`.
 fn crc16(bytes: &[u8]) -> [u8; 2] {
-    let mut crc = 0xffff_u16;
-    for byte in bytes {
-        crc ^= u16::from(*byte);
-        for _ in 0..8 {
-            crc = (crc >> 1) ^ if crc & 1 == 1 { 0xa001 } else { 0 };
-        }
-    }
-    crc.to_le_bytes()
+    relift_nds_formats::checksum::crc16(bytes).to_le_bytes()
 }
 
 /// Raw GCM: the GameCube word is set and the Wii word is not.
@@ -315,12 +384,16 @@ fn identify(h: &[u8]) -> SourceInspection {
         detected: Some(guest),
         evidence: evidence.into(),
         is_project: false,
+        ds_icon: None,
         name,
     };
     let found = |guest, evidence: &str| titled(guest, evidence, None);
     let n64 = |order: fn(&[u8]) -> Vec<u8>, evidence: &str| {
         titled("n64", evidence, ascii_title(&order(&h[0x20..0x34])))
     };
+    if h.starts_with(b"\0asm\x01\0\0\0") {
+        return found("wasm", "WebAssembly binary module, version 1");
+    }
     if h.len() >= 0x80 && h.starts_with(b"NUP\x01") {
         return found("switch", "NUP v1 · Switch family");
     }
@@ -432,12 +505,124 @@ fn identify(h: &[u8]) -> SourceInspection {
         detected: None,
         evidence: "Unrecognized header. Choose a guest manually.".into(),
         is_project: false,
+        ds_icon: None,
         name: None,
     }
 }
 
 #[cfg(test)]
+pub(crate) fn ds_fixture() -> Vec<u8> {
+    let mut rom = vec![0; 0x10000 + 0x840];
+    rom[..5].copy_from_slice(b"SHORT");
+    rom[0x68..0x6c].copy_from_slice(&0x10000u32.to_le_bytes());
+    let logo = crc16(&rom[0xc0..0x15c]);
+    rom[0x15c..0x15e].copy_from_slice(&logo);
+    let header = crc16(&rom[..0x15e]);
+    rom[0x15e..0x160].copy_from_slice(&header);
+    let banner = &mut rom[0x10000..];
+    banner[0] = 1;
+    banner[0x20] = 1;
+    banner[0x222] = 31;
+    for (at, unit) in banner[0x340..]
+        .as_chunks_mut::<2>()
+        .0
+        .iter_mut()
+        .zip("Long Title".encode_utf16())
+    {
+        at.copy_from_slice(&unit.to_le_bytes());
+    }
+    let checksum = crc16(&banner[0x20..]);
+    banner[2..4].copy_from_slice(&checksum);
+    rom
+}
+
+#[cfg(test)]
 mod tests {
+    #[test]
+    fn ds_banner_language_follows_locale_with_english_default() {
+        for (slot, locale) in [
+            "ja_JP.UTF-8",
+            "en",
+            "fr-CA",
+            "de_DE",
+            "it",
+            "es-MX",
+            "zh-Hant",
+            "KO_kr",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(ds_language(locale), slot, "{locale}");
+        }
+        assert_eq!(ds_language("C.UTF-8"), 1);
+        assert_eq!(ds_language("pl_PL"), 1);
+    }
+
+    #[test]
+    fn ds_banner_does_not_replace_project_titles_or_require_valid_metadata() {
+        let files = crate::platform::MemFiles::default();
+        let path = Path::new("project/cart.nds");
+        let mut rom = ds_fixture();
+        files.write(path, &rom).unwrap();
+        files
+            .write(
+                Path::new("project/relift.toml"),
+                b"[game]\nguest='nds'\ntitle='Chosen'\nsource='cart.nds'\n",
+            )
+            .unwrap();
+        assert_eq!(
+            inspect_in(&files, Path::new("project"))
+                .unwrap()
+                .title()
+                .as_deref(),
+            Some("Chosen")
+        );
+        rom[0x10002] ^= 1;
+        for offset in [0x10000_u32, 0, u32::MAX] {
+            rom[0x68..0x6c].copy_from_slice(&offset.to_le_bytes());
+            let header = crc16(&rom[..0x15e]);
+            rom[0x15e..0x160].copy_from_slice(&header);
+            files.write(path, &rom).unwrap();
+            let info = inspect_in(&files, path).unwrap();
+            assert_eq!(info.title().as_deref(), Some("SHORT"));
+            assert!(info.artwork(&files, path).is_none());
+        }
+    }
+
+    #[test]
+    fn ds_banner_beyond_prefix_supplies_the_source_title() {
+        let rom = ds_fixture();
+        let mem = crate::platform::MemFiles::default();
+        let path = Path::new("cart.bin");
+        mem.write(path, &rom).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(path);
+        crate::fixture_file(&file, &rom).unwrap();
+        for info in [
+            inspect_in(&mem, path).unwrap(),
+            inspect_source(&file).unwrap(),
+        ] {
+            assert_eq!(info.detected, Some("nds"));
+            assert_eq!(info.title().as_deref(), Some("Long Title"));
+        }
+    }
+
+    #[test]
+    fn mixed_game_and_library_projects_cannot_select_a_guest() {
+        for text in [
+            "[game]\nguest='linux'\n[[library]]\nroot='lib.so'\n",
+            "[[library]]\nnamespace='one'\n[[library]]\nnamespace='two'\n[game]\nguest='gb'",
+            "library = [{ namespace='one' }]\n[game]\nguest='gb'",
+            "[game]\nguest='gb'\n[library]\nnamespace='one'",
+        ] {
+            let info = project_header(text.as_bytes()).unwrap();
+            assert!(info.is_project, "{text}");
+            assert_eq!(info.detected, None, "{text}");
+            assert_eq!(info.selected(Some("linux")), None, "{text}");
+        }
+    }
+
     #[test]
     fn library_project_is_not_a_game_project() {
         let d = tempfile::tempdir().unwrap();
@@ -455,6 +640,40 @@ mod tests {
             "Library project · Builds a library, not an executable."
         );
     }
+    #[test]
+    fn singleton_library_arrays_are_detected_from_the_folder_or_manifest() {
+        let files = crate::platform::MemFiles::default();
+        let folder = Path::new("project");
+        let manifest = folder.join("relift.toml");
+        for text in [
+            "[[library]]\nnamespace='adder'\nguest='linux'\nroot='adder.so'\nabi='abi.toml'\n",
+            "library = [{ namespace='adder', guest='linux', root='adder.so', abi='abi.toml' }]\n",
+        ] {
+            files.write(&manifest, text.as_bytes()).unwrap();
+            for path in [folder, manifest.as_path()] {
+                let input = inspect_in(&files, path).unwrap();
+                assert_eq!(input.detected, Some("library"), "{path:?}: {text}");
+                assert!(input.is_project);
+                assert_eq!(input.title().as_deref(), Some("adder"));
+                assert_eq!(input.selected(Some("gb")), Some("library"));
+            }
+        }
+    }
+
+    #[test]
+    fn ambiguous_or_non_table_library_arrays_are_not_single_library_projects() {
+        for text in [
+            "library = []",
+            "library = ['adder']",
+            "library = [{ guest='linux', root='adder.so', abi='abi.toml' }]",
+            "library = [{ namespace=7, guest='linux', root='adder.so', abi='abi.toml' }]",
+            "[[library]]\nnamespace='adder'\nguest='linux'\nroot='adder.so'\nabi='abi.toml'\n\
+             [[library]]\nnamespace='sub'\nguest='linux'\nroot='sub.so'\nabi='abi.toml'\n",
+        ] {
+            assert!(project_header(text.as_bytes()).is_none(), "{text}");
+        }
+    }
+
     use super::*;
 
     #[test]
@@ -485,6 +704,51 @@ mod tests {
                 .unwrap()
                 .is_project
         );
+    }
+
+    #[test]
+    fn raw_wasm_source_uses_v1_header_and_not_extension() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("module.bin");
+        crate::fixture_file(&path, b"\0asm\x01\0\0\0").unwrap();
+        let info = inspect_source(&path).unwrap();
+        assert_eq!(info.detected, Some("wasm"));
+        assert!(info.evidence.contains("WebAssembly"));
+        assert_eq!(info.title(), None);
+        assert_eq!(info.selected(Some("wasm")), Some("wasm"));
+        assert!(SOURCE_GUESTS.contains(&"wasm"));
+        assert!(crate::releases::tag("runtime-wasm-v1.0.0").is_none());
+        assert_eq!(identify(b"\0asm\x02\0\0\0").detected, None);
+        assert_eq!(identify(b"\0asm").detected, None);
+    }
+
+    #[test]
+    fn ps1_and_wasm_projects_keep_their_imported_guest() {
+        let files = crate::platform::MemFiles::default();
+        let manifest = Path::new("project/relift.toml");
+        for (guest, text, title) in [
+            (
+                "ps1",
+                "[game]\nguest = \"ps1\"\ntitle = \"Demo\"\nimport_dir = \"import\"\n",
+                Some("Demo"),
+            ),
+            (
+                "wasm",
+                "[game]\nguest = \"wasm\"\ngame = false\nimport_dir = \"import\"\n",
+                None,
+            ),
+        ] {
+            files.write(manifest, text.as_bytes()).unwrap();
+            for path in [manifest, Path::new("project")] {
+                let info = inspect_in(&files, path).unwrap();
+                assert!(info.is_project);
+                assert_eq!(info.detected, Some(guest));
+                assert_eq!(info.selected(Some("linux")), Some(guest));
+                assert_eq!(info.title().as_deref(), title);
+            }
+        }
+        assert_eq!(identify(b"").selected(Some("ps1")), None);
+        assert_eq!(identify(b"").selected(Some("wasm")), Some("wasm"));
     }
 
     #[test]
@@ -593,6 +857,40 @@ mod tests {
     fn a_project_keeps_the_display_title_instead_of_the_folder_slug() {
         let project = project_header(b"[game]\nguest='gb'\ntitle='Lane check'\n").unwrap();
         assert_eq!(project.title().as_deref(), Some("Lane check"));
+    }
+
+    fn gb_rom() -> Vec<u8> {
+        let mut gb = vec![0; 0x150];
+        gb[0x101] = 0xc3;
+        gb[0x134..0x13f].copy_from_slice(b"HARRYPOTTER");
+        gb[0x14d] = complement(&gb[0x134..0x14d]);
+        gb
+    }
+
+    #[test]
+    fn a_cartridge_is_inspected_through_files_with_no_disk() {
+        use crate::platform::{Files, MemFiles};
+        let files = MemFiles::default();
+        files.write(Path::new("input/pad.gb"), &gb_rom()).unwrap();
+        let info = inspect_in(&files, Path::new("input/pad.gb")).unwrap();
+        assert_eq!(info.detected, Some("gb"));
+        assert!(inspect_in(&files, Path::new("input/missing.gb")).is_err());
+        assert!(inspect_in(&files, Path::new("input")).is_ok());
+    }
+
+    #[test]
+    fn a_project_folder_is_found_through_files() {
+        use crate::platform::{Files, MemFiles};
+        let files = MemFiles::default();
+        files
+            .write(
+                Path::new("p/relift.toml"),
+                b"[game]\nguest='gb'\ntitle='T'\n",
+            )
+            .unwrap();
+        let info = inspect_in(&files, Path::new("p")).unwrap();
+        assert!(info.is_project);
+        assert_eq!(info.detected, Some("gb"));
     }
 
     #[test]

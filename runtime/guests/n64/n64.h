@@ -290,14 +290,25 @@ RL_RUNTIME_API void rl_n64_picture_upscaled(uint32_t want, uint32_t got);
  * reader never sees half a file, making its folders first.
  */
 RL_RUNTIME_API bool rl_n64_write_file(const char *path, const uint8_t *data, size_t len);
-/**
- * @brief The path of the cache file name: <user dir>/cache/name when the
- * program names an app, else name in the folder rl_n64_set_cache_dir gave
- * (where the saves go); false with neither.
- */
+/** @brief Build-recorded identity for one immutable, embedded big-endian ROM. */
+typedef struct rl_n64_rom_identity {
+    const uint8_t *rom;
+    size_t len;
+    uint8_t header_crcs[8];
+    char sha256[65];
+} rl_n64_rom_identity;
+
+/** @brief Sets up graphics persistence. An identity applies only to its embedded ROM; save is only a legacy read base. */
+RL_RUNTIME_API void rl_n64_cache_init(const uint8_t *rom, size_t len, const char *save,
+                                     const rl_n64_rom_identity *identity);
+/** @brief Reads a graphics cache, importing a legacy file on a miss. Caller frees the returned bytes (NUL-terminated). */
+RL_RUNTIME_API uint8_t *rl_n64_cache_load(const char *name, size_t *len);
+/** @brief Whether graphics cache writes are enabled. */
+RL_RUNTIME_API bool rl_n64_cache_writable(void);
+/** @brief Writes a graphics cache to the user folder; a failure disables further writes for this run. */
+RL_RUNTIME_API bool rl_n64_cache_store(const char *name, const uint8_t *data, size_t len);
+
 RL_RUNTIME_API bool rl_n64_cache_path(char *out, size_t size, const char *name);
-/** @brief The folder for cache files of a program that names no app; NULL or empty for none. */
-RL_RUNTIME_API void rl_n64_set_cache_dir(const char *dir);
 
 /**
  * @brief The picture VI outputs. With a renderer that scans out VI (its

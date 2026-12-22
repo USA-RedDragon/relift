@@ -2,6 +2,20 @@
 
 mod support;
 
+#[test]
+fn import_symbols_distinguish_pair_boundaries_and_utf8() {
+    use relift_wasm::cgen::import_name;
+    assert_eq!(import_name("a", "_b"), "rlw_a___b");
+    assert_eq!(import_name("a_", "b"), "rlw0_615f_62");
+    assert_eq!(import_name("env", "a.b"), "rlw0_656e76_612e62");
+    assert_eq!(import_name("env.a", "b"), "rlw0_656e762e61_62");
+    assert_eq!(import_name("env", "é"), "rlw0_656e76_c3a9");
+    assert_eq!(
+        import_name("wasi_snapshot_preview1", "fd_write"),
+        "rlw_wasi_snapshot_preview1__fd_write"
+    );
+}
+
 fn leb(mut v: u32) -> Vec<u8> {
     let mut out = Vec::new();
     loop {
@@ -20,6 +34,27 @@ fn section(id: u8, body: &[u8]) -> Vec<u8> {
     s.extend(leb(body.len() as u32));
     s.extend_from_slice(body);
     s
+}
+
+#[test]
+fn vector_globals_are_rejected_before_scalar_emission() {
+    for (kind, body) in [
+        (2, vec![1, 3, b'e', b'n', b'v', 1, b'g', 3, 0x7b, 0]),
+        (6, {
+            let mut body = vec![1, 0x7b, 0, 0xfd, 0x0c];
+            body.extend([42; 16]);
+            body.push(0x0b);
+            body
+        }),
+    ] {
+        let mut wasm = b"\0asm\x01\0\0\0".to_vec();
+        wasm.extend(section(kind, &body));
+        assert!(relift_wasm_formats::parse(&wasm).is_ok());
+        let Err(error) = relift_wasm::build(&wasm, "t") else {
+            panic!("emitted scalar C for v128 global from section {kind}");
+        };
+        assert!(error.contains("v128 global 0"), "{error}");
+    }
 }
 
 /// `(func (export "inc") (param i32) (result i32) local.get 0 i32.const 1 i32.add)`.
@@ -69,6 +104,38 @@ fn a_function_adds_one_as_emitted_c() {
     let out = relift_proc::command(&exe).output().expect("runs");
     let text = String::from_utf8_lossy(&out.stdout);
     assert_eq!(text, "0 42\n0 0\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn lifted_result_becomes_the_process_exit_status() {
+    if !support::have_clang() {
+        eprintln!("skipped: no clang");
+        return;
+    }
+    let built = relift_wasm::build(&inc_module(), "t").expect("lifts");
+    let dir = support::scratch("wasm-exit");
+    let exe = support::build(
+        &dir,
+        &built,
+        r#"
+#include <relift/finish.h>
+#include <wasm.h>
+extern const rl_wasm_module t_module;
+int main(void)
+{
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    uint64_t arg = 41, result = 0;
+    if (!c || rl_wasm_instantiate(c, mem) || rl_wasm_call(c, mem, 0, &arg, &result))
+        return 1;
+    rl_wasm_free(c, mem);
+    rl_finish_exit((uint32_t)result);
+}
+"#,
+    );
+    let status = relift_proc::command(&exe).status().expect("runs");
+    assert_eq!(status.code(), Some(42));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

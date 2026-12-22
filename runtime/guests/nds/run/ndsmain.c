@@ -8,25 +8,28 @@
  */
 #include <relift/finish.h>
 #include "nds.h"
+#include "png.h"
 #include "cpu.h"
 #include "play.h"
 
 #include "frame_pacing.h"
+#include "number.h"
 
 #include <relift/audio.h>
+#include <relift/frame.h>
+#include <relift/nds/modal.h>
 #include <relift/pacing.h>
+#include <relift/post.h>
 #include <relift/settings.h>
 #include <relift/touchpad.h>
 #include <relift/window.h>
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
-/** @brief Most --peek options and --png-frames entries. */
-#define PEEKS 16u
-#define PNG_FRAMES 64u
 /** @brief Width and height of a dumped frame: both screens stacked. */
 #define W RL_NDS_SCREEN_W
 #define H_PX (2u * RL_NDS_SCREEN_H)
@@ -39,15 +42,15 @@ typedef struct host {
     char save[RL_FILE_SAVE_PATH_CAP];
     bool stats;
     bool no_save;
-    uint32_t peek[PEEKS];
-    uint32_t peeks;
+    uint32_t *peek;
+    size_t peeks, peek_capacity;
     /** @brief --png: the last frame at the end of the run. */
     const char *png;
     /** @brief --png-dir with --png-every or --png-frames: frames written as DIR/frameNNNNNN.png. */
     const char *png_dir;
     uint32_t png_every;
-    uint32_t png_frames[PNG_FRAMES];
-    uint32_t png_frame_count;
+    uint32_t *png_frames;
+    size_t png_frame_count, png_frame_capacity;
     /** @brief --frames: stop after this many frames (0: never). */
     uint32_t stop_frames;
     /** @brief --until-debug: the run ends when the debug port prints a line that starts with it. */
@@ -77,82 +80,10 @@ typedef struct host {
 
 static host H;
 
-static uint32_t crc32(uint32_t c, const uint8_t *b, size_t n)
-{
-    c = ~c;
-    for (size_t i = 0; i < n; i++) {
-        c ^= b[i];
-        for (int k = 0; k < 8; k++)
-            c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
-    }
-    return ~c;
-}
-
-static void be32(uint8_t *p, uint32_t v)
-{
-    p[0] = (uint8_t)(v >> 24);
-    p[1] = (uint8_t)(v >> 16);
-    p[2] = (uint8_t)(v >> 8);
-    p[3] = (uint8_t)v;
-}
-
-static bool chunk(FILE *f, const char *type, const uint8_t *data, uint32_t n)
-{
-    uint8_t h[8];
-    be32(h, n);
-    memcpy(h + 4, type, 4);
-    uint32_t c = crc32(crc32(0, h + 4, 4), data, n);
-    uint8_t t[4];
-    be32(t, c);
-    return fwrite(h, 1, 8, f) == 8 && (n == 0 || fwrite(data, 1, n, f) == n) && fwrite(t, 1, 4, f) == 4;
-}
-
-/** @brief Writes a frame as RGB888 (both screens stacked) as an RGB PNG with stored (uncompressed) deflate blocks. */
+/** @brief Writes a frame as RGB888 (both screens stacked). */
 static bool write_rgb_png(const char *path, const uint8_t *rgb)
 {
-    enum { ROW = 1 + W * 3, RAW = ROW * H_PX };
-    static uint8_t raw[RAW];
-    for (uint32_t y = 0; y < H_PX; y++) {
-        raw[y * ROW] = 0;
-        memcpy(raw + y * ROW + 1, rgb + y * W * 3, W * 3);
-    }
-    size_t blocks = (RAW + 65534) / 65535;
-    size_t zn = 2 + blocks * 5 + RAW + 4;
-    uint8_t *z = malloc(zn);
-    if (!z)
-        return false;
-    size_t o = 0;
-    z[o++] = 0x78;
-    z[o++] = 0x01;
-    uint32_t a = 1, b = 0;
-    for (size_t i = 0; i < RAW; i++) {
-        a = (a + raw[i]) % 65521u;
-        b = (b + a) % 65521u;
-    }
-    for (size_t off = 0; off < RAW; off += 65535) {
-        uint16_t n = (uint16_t)(RAW - off < 65535 ? RAW - off : 65535);
-        z[o++] = off + n == RAW;
-        z[o++] = (uint8_t)n;
-        z[o++] = (uint8_t)(n >> 8);
-        z[o++] = (uint8_t)~n;
-        z[o++] = (uint8_t)(~n >> 8);
-        memcpy(z + o, raw + off, n);
-        o += n;
-    }
-    be32(z + o, (b << 16) | a);
-    o += 4;
-    uint8_t ihdr[13] = {0};
-    be32(ihdr, W);
-    be32(ihdr + 4, H_PX);
-    ihdr[8] = 8;
-    ihdr[9] = 2;
-    FILE *f = fopen(path, "wb");
-    bool ok = f && fwrite("\x89PNG\r\n\x1a\n", 1, 8, f) == 8 && chunk(f, "IHDR", ihdr, 13) &&
-              chunk(f, "IDAT", z, (uint32_t)o) && chunk(f, "IEND", NULL, 0);
-    if (f && fclose(f) != 0)
-        ok = false;
-    free(z);
-    return ok;
+    return rl_png_write_rgb24(path, W, H_PX, rgb, W * 3);
 }
 
 /** @brief Writes a frame (rl_nds_frame) as an RGB PNG. */
@@ -166,14 +97,14 @@ static bool write_png(const char *path, const uint32_t *pixels)
 /** @brief True when frame n is in --png-frames. */
 static bool listed(uint32_t n)
 {
-    for (uint32_t i = 0; i < H.png_frame_count; i++)
+    for (size_t i = 0; i < H.png_frame_count; i++)
         if (H.png_frames[i] == n)
             return true;
     return false;
 }
 
 /** @brief The input for the next frame: the native ports, with the pointer mapped onto the window's picture. */
-static void poll_input(void)
+static rl_nds_input poll_input(void)
 {
     rl_input_snapshot s;
     rl_input_sample(&s);
@@ -196,7 +127,7 @@ static void poll_input(void)
     rl_nds_arrange(&H.controls, &s, &H.arrange);
     rl_nds_input in;
     rl_nds_input_from(&H.controls, &s, point, tx, ty, &in);
-    rl_nds_set_input(H.run.m, &in);
+    return in;
 }
 
 /** @brief Hands the sound made so far to the host, then waits while three frames of it are queued. */
@@ -220,11 +151,11 @@ static void shown(const uint32_t *pixels, rl_screens_frame frames[RL_SCREENS])
 }
 
 /** @brief Shows the frame and keeps the run at the console's pace: by the audio queue, else by the clock. */
-static void present(const rl_screens_frame frames[RL_SCREENS])
+static void present(const rl_screens_frame frames[RL_SCREENS], bool with_audio)
 {
     rl_screens_config cfg = rl_nds_screens_config(H.arrange.swap);
     rl_screens_present(H.win, &cfg, frames);
-    if (H.out) {
+    if (with_audio && H.out) {
         audio_pace();
         return;
     }
@@ -233,23 +164,59 @@ static void present(const rl_screens_frame frames[RL_SCREENS])
         rl_sleep_ns(wait_ns);
 }
 
+void rl_nds_modal_run(rl_nds_modal_callback callback, void *userdata)
+{
+    static uint32_t pixels[W * H_PX];
+    if (!callback || (!H.win && !rl_ports_script_wanted()))
+        return;
+    memset(pixels, 0, sizeof pixels);
+    if (!rl_frame_count())
+        rl_ports_script_frame(0);
+    bool draining = false;
+    unsigned remaining = 3600;
+    for (;;) {
+        if (__atomic_load_n(&H.quit, __ATOMIC_ACQUIRE))
+            rl_process_exit(0);
+        if (!H.win && !remaining--) {
+            rl_process_exit(rl_stop_code(NULL, "nds", "headless modal timed out waiting for %s; use present-based input holds",
+                                         draining ? "release" : "completion"));
+        }
+        rl_nds_input held = poll_input();
+        if (!draining)
+            draining = !callback(userdata, pixels, &held);
+        if (draining && !held.keys && !held.x && !held.y && !held.touch) {
+            rl_nds_set_input(H.run.m, &held);
+            break;
+        }
+        rl_frame_presented();
+        if (H.win) {
+            rl_screens_frame frames[RL_SCREENS];
+            shown(pixels, frames);
+            present(frames, false);
+        }
+        rl_ports_script_frame(H.frames);
+    }
+}
+
 /** @brief The frame hook: the window, the input for the next frame, PNG dumps and the --frames stop. */
 static void on_frame(void *user, const uint32_t *pixels, uint64_t when)
 {
     (void)user;
     H.frames++;
+    rl_frame_presented();
     rl_ports_script_frame(H.frames);
     rl_screens_frame frames[RL_SCREENS];
     if (H.win || H.png_shown)
         shown(pixels, frames);
     if (H.win)
-        present(frames);
-    poll_input();
+        present(frames, true);
+    rl_nds_input in = poll_input();
+    rl_nds_set_input(H.run.m, &in);
     if (__atomic_load_n(&H.quit, __ATOMIC_ACQUIRE))
         rl_process_exit(0);
     if (H.frame_log) {
         printf("F %u tick=%llu h=%016llx", H.frames, (unsigned long long)when, (unsigned long long)rl_nds_frame_hash(pixels));
-        for (uint32_t i = 0; i < H.peeks; i++)
+        for (size_t i = 0; i < H.peeks; i++)
             printf(" %08x", rl_nds_read(H.run.m, RL_NDS_ARM9, H.peek[i], 4));
         putchar('\n');
     }
@@ -301,7 +268,7 @@ static void report(void)
     finish();
     const uint32_t *px = rl_nds_frame(H.run.m);
     printf("frames %llu hash %016llx\n", (unsigned long long)rl_nds_frames(H.run.m), (unsigned long long)(px ? rl_nds_frame_hash(px) : 0));
-    for (uint32_t i = 0; i < H.peeks; i++)
+    for (size_t i = 0; i < H.peeks; i++)
         printf("peek 0x%08x = 0x%08x\n", H.peek[i], rl_nds_read(H.run.m, RL_NDS_ARM9, H.peek[i], 4));
     fflush(stdout);
     if (!H.stats)
@@ -330,8 +297,7 @@ static void max_tick(rl_sched *s, rl_event *e, uint64_t when)
 {
     (void)s;
     (void)e;
-    fprintf(stderr, "relift-nds: the run passed tick %llu (--max-ticks)\n", (unsigned long long)when);
-    rl_process_exit(RL_EXIT_SOFTWARE);
+    rl_process_exit(rl_stop_code(NULL, "nds", "the run passed tick %llu (--max-ticks)", (unsigned long long)when));
 }
 
 /** @brief The program turned the console off: the run ends with status 0. */
@@ -353,13 +319,48 @@ static void save_tick(rl_sched *s, rl_event *e, uint64_t when)
 }
 
 /** @brief The clock's start: the rtc.time setting ("YYYY-MM-DD HH:MM:SS") or the host's local time. */
-static void start_clock(rl_nds *m)
+static bool start_clock(rl_nds *m)
 {
     rl_nds_time t = {2000, 1, 1, 0, 0, 0};
-    unsigned y, mo, d, h, mi, s;
     const char *pin = rl_setting_str("rtc.time");
-    if (*pin && sscanf(pin, "%u-%u-%u %u:%u:%u", &y, &mo, &d, &h, &mi, &s) == 6) {
-        t = (rl_nds_time){(uint16_t)y, (uint8_t)mo, (uint8_t)d, (uint8_t)h, (uint8_t)mi, (uint8_t)s};
+    if (*pin) {
+        static const char *names[] = {"rtc.time year", "rtc.time month", "rtc.time day", "rtc.time hour",
+                                      "rtc.time minute", "rtc.time second"};
+        static const uint64_t min[] = {2000, 1, 1, 0, 0, 0};
+        static const uint64_t max[] = {2099, 12, 31, 23, 59, 59};
+        static const char separators[] = {'-', '-', ' ', ':', ':'};
+        uint64_t values[6];
+        for (size_t i = 0; i < 6; i++) {
+            const char *end = i < 5 ? strchr(pin, separators[i]) : pin + strlen(pin);
+            char error[128];
+            size_t len = end ? (size_t)(end - pin) : strlen(pin);
+            char *field = malloc(len + 1);
+            if (!field) {
+                fprintf(stderr, "relift-nds: cannot allocate memory for %s\n", names[i]);
+                return false;
+            }
+            memcpy(field, pin, len);
+            field[len] = 0;
+            bool valid = rl_number_u64(names[i], field, 10, min[i], max[i], &values[i], error, sizeof error);
+            free(field);
+            if (!valid) {
+                fprintf(stderr, "relift-nds: %s\n", error);
+                return false;
+            }
+            if (i < 5 && !end) {
+                fprintf(stderr, "relift-nds: rtc.time needs YYYY-MM-DD HH:MM:SS\n");
+                return false;
+            }
+            pin = end + (i < 5);
+        }
+        static const unsigned days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+        unsigned limit = days[values[1] - 1] + (values[1] == 2 && values[0] % 4 == 0);
+        if (values[2] > limit) {
+            fprintf(stderr, "relift-nds: invalid rtc.time day (expected 1..%u for month and year)\n", limit);
+            return false;
+        }
+        t = (rl_nds_time){(uint16_t)values[0], (uint8_t)values[1], (uint8_t)values[2], (uint8_t)values[3],
+                          (uint8_t)values[4], (uint8_t)values[5]};
     } else {
         time_t now = time(NULL);
         const struct tm *lt = localtime(&now);
@@ -368,12 +369,49 @@ static void start_clock(rl_nds *m)
                               (uint8_t)lt->tm_hour, (uint8_t)lt->tm_min, (uint8_t)lt->tm_sec};
     }
     rl_nds_set_time(m, &t);
+    return true;
+}
+
+static bool frame_number(const char *option, const char *value, uint32_t *out)
+{
+    char *end;
+    errno = 0;
+    unsigned long n = strtoul(value, &end, 10);
+    if (*value < '0' || *value > '9' || *end || errno == ERANGE || n > UINT32_MAX) {
+        fprintf(stderr, "relift-nds: %s needs a number from 0 to 4294967295\n", option);
+        return false;
+    }
+    *out = (uint32_t)n;
+    return true;
+}
+
+static bool append_value(uint32_t **values, size_t *count, size_t *capacity, uint32_t value)
+{
+    if (*count == *capacity) {
+        if (*capacity > SIZE_MAX / sizeof **values / 2)
+            return false;
+        size_t next = *capacity ? *capacity * 2 : 16;
+        uint32_t *grown = realloc(*values, next * sizeof *grown);
+        if (!grown)
+            return false;
+        *values = grown;
+        *capacity = next;
+    }
+    (*values)[(*count)++] = value;
+    return true;
+}
+
+static void free_options(void)
+{
+    free(H.png_frames);
+    free(H.peek);
 }
 
 static void on_exit_code(uint32_t code)
 {
     save_now();
     report();
+    free_options();
     rl_finish_exit(code);
 }
 
@@ -381,6 +419,7 @@ static const char *arg_value(int argc, char **argv, int *i)
 {
     if (*i + 1 >= argc) {
         fprintf(stderr, "relift-nds: %s needs a value\n", argv[*i]);
+        free_options();
         rl_finish_exit(2);
     }
     return argv[++*i];
@@ -411,39 +450,68 @@ static int options(int argc, char **argv, int first, uint64_t *max_ticks)
             snprintf(H.save, sizeof H.save, "%s", save);
             continue;
         }
-        if (!strcmp(a, "--max-ticks"))
-            *max_ticks = strtoull(arg_value(argc, argv, &i), NULL, 0);
-        else if (!strcmp(a, "--peek")) {
-            uint32_t at = (uint32_t)strtoul(arg_value(argc, argv, &i), NULL, 0);
-            if (H.peeks < PEEKS)
-                H.peek[H.peeks++] = at;
+        if (!strcmp(a, "--max-ticks")) {
+            uint64_t n;
+            char error[128];
+            if (!rl_number_u64(a, arg_value(argc, argv, &i), 0, 0, UINT64_MAX, &n, error, sizeof error)) {
+                fprintf(stderr, "relift-nds: %s\n", error);
+                return 2;
+            }
+            *max_ticks = n;
+        } else if (!strcmp(a, "--peek")) {
+            uint64_t n;
+            char error[128];
+            if (!rl_number_u64(a, arg_value(argc, argv, &i), 0, 0, UINT32_MAX, &n, error, sizeof error)) {
+                fprintf(stderr, "relift-nds: %s\n", error);
+                return 2;
+            }
+            uint32_t at = (uint32_t)n;
+            if (!append_value(&H.peek, &H.peeks, &H.peek_capacity, at)) {
+                fprintf(stderr, "relift-nds: cannot allocate --peek list\n");
+                return 2;
+            }
         } else if (!strcmp(a, "--stats"))
             H.stats = true;
         else if (!strcmp(a, "--frame-log"))
             H.frame_log = true;
         else if (!strcmp(a, "--until-debug"))
             H.stop_debug = arg_value(argc, argv, &i);
-        else if (!strcmp(a, "--frames"))
-            H.stop_frames = (uint32_t)strtoul(arg_value(argc, argv, &i), NULL, 10);
+        else if (!strcmp(a, "--frames")) {
+            if (!frame_number(a, arg_value(argc, argv, &i), &H.stop_frames))
+                return 2;
+        }
         else if (!strcmp(a, "--png"))
             H.png = arg_value(argc, argv, &i);
         else if (!strcmp(a, "--png-shown"))
             H.png_shown = true;
         else if (!strcmp(a, "--png-dir"))
             H.png_dir = arg_value(argc, argv, &i);
-        else if (!strcmp(a, "--png-every"))
-            H.png_every = (uint32_t)strtoul(arg_value(argc, argv, &i), NULL, 10);
+        else if (!strcmp(a, "--png-every")) {
+            if (!frame_number(a, arg_value(argc, argv, &i), &H.png_every))
+                return 2;
+        }
         else if (!strcmp(a, "--png-frames")) {
-            for (const char *v = arg_value(argc, argv, &i); *v && H.png_frame_count < PNG_FRAMES;) {
-                char *end;
-                unsigned long n = strtoul(v, &end, 10);
-                if (end == v) {
-                    v++;
-                    continue;
+            const char *v = arg_value(argc, argv, &i);
+            do {
+                if (*v < '0' || *v > '9') {
+                    fprintf(stderr, "relift-nds: invalid --png-frames (expected comma-separated numbers 0..4294967295)\n");
+                    return 2;
                 }
-                H.png_frames[H.png_frame_count++] = (uint32_t)n;
-                v = end;
-            }
+                char *end;
+                errno = 0;
+                unsigned long n = strtoul(v, &end, 10);
+                if (errno == ERANGE || n > UINT32_MAX || (*end && *end != ',')) {
+                    fprintf(stderr, "relift-nds: invalid --png-frames (expected comma-separated numbers 0..4294967295)\n");
+                    return 2;
+                }
+                if (!append_value(&H.png_frames, &H.png_frame_count, &H.png_frame_capacity, (uint32_t)n)) {
+                    fprintf(stderr, "relift-nds: cannot allocate --png-frames list\n");
+                    return 2;
+                }
+                if (!*end)
+                    break;
+                v = end + 1;
+            } while (true);
         }
         else if (!strncmp(a, "--relift-", 9))
             i += strchr(a, '=') ? 0 : 1;
@@ -469,6 +537,10 @@ static void on_window(void *user, rl_window *w, int event)
 static int run_body(void *arg)
 {
     const rl_nds_program *p = arg;
+    rl_frame_reset();
+    rl_mods_reset();
+    if (rl_mods_attach(p->mods, NULL, NULL, NULL) != 0)
+        return 1;
     const rl_window_backend *b = rl_window_backend_current();
     if (b && b->present_rgb) {
         H.win = b->open(p->title && *p->title ? p->title : "relift", RL_NDS_SCREEN_W * 2, RL_NDS_SCREEN_H * 4);
@@ -480,7 +552,8 @@ static int run_body(void *arg)
         if (H.out)
             rl_audio_pause(H.out, false);
     }
-    if (H.win || H.png_every || H.png_frame_count || H.stop_frames || H.frame_log || getenv("RELIFT_INPUT_SCRIPT"))
+    if (H.win || H.png_every || H.png_frame_count || H.stop_frames || H.frame_log || rl_ports_script_wanted() ||
+        getenv("RELIFT_INPUT_SCRIPT"))
         rl_nds_set_frame_hook(H.run.m, on_frame, NULL);
     int r = rl_nds_run_start(&H.run);
     save_now();
@@ -495,6 +568,11 @@ static int run_body(void *arg)
 
 int rl_nds_main(const rl_nds_program *p, int argc, char **argv)
 {
+    return rl_nds_main_with_slot1(p, argc, argv, NULL);
+}
+
+int rl_nds_main_with_slot1(const rl_nds_program *p, int argc, char **argv, int (*init)(rl_nds *m))
+{
     memset(&H, 0, sizeof H);
     uint64_t max_ticks = 0;
     rl_nds_declare_settings();
@@ -505,15 +583,26 @@ int rl_nds_main(const rl_nds_program *p, int argc, char **argv)
             rl_settings_set_game(id);
     }
     rl_settings_args(argc, argv);
-    if (options((int)p->arg_count, (char **)p->args, 0, &max_ticks) != 0 || options(argc, argv, 1, &max_ticks) != 0)
+    if (options((int)p->arg_count, (char **)p->args, 0, &max_ticks) != 0 || options(argc, argv, 1, &max_ticks) != 0) {
+        free_options();
         return 2;
+    }
     if (H.png_dir && !H.png_every && !H.png_frame_count)
         H.png_every = 1;
     static const rl_guest_desc guest = {.name = "nds", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_NDS_TICK_HZ};
-    if (rl_core_init(&guest, rl_arm32_cpu()) != 0)
+    if (rl_core_init(&guest, rl_arm32_cpu()) != 0) {
+        free_options();
         return 1;
+    }
     if (rl_nds_run_init(&H.run, p) != 0) {
         fprintf(stderr, "relift-nds: cannot start %s\n", p->title && *p->title ? p->title : "the cartridge");
+        free_options();
+        return 1;
+    }
+    if (init && init(H.run.m) != 0) {
+        fprintf(stderr, "relift-nds: Slot-1 initialization failed\n");
+        rl_nds_run_free(&H.run);
+        free_options();
         return 1;
     }
     H.run.max_ticks = max_ticks;
@@ -524,7 +613,11 @@ int rl_nds_main(const rl_nds_program *p, int argc, char **argv)
     rl_nds_controls_find(&H.controls);
     if (H.stop_debug)
         rl_nds_set_debug_hook(H.run.m, on_debug, NULL);
-    start_clock(H.run.m);
+    if (!start_clock(H.run.m)) {
+        rl_nds_run_free(&H.run);
+        free_options();
+        return 2;
+    }
     if (rl_nds_save_set(H.run.m, rl_setting_str("save.type")) != 0)
         rl_log(RL_LOG_WARN, "nds", "unknown save.type %s; the chip is chosen from the game's commands", rl_setting_str("save.type"));
     if (!H.no_save) {
@@ -542,7 +635,7 @@ int rl_nds_main(const rl_nds_program *p, int argc, char **argv)
         H.save_ev = (rl_event){.fire = save_tick};
         rl_sched_post(H.run.s, &H.save_ev, RL_NDS_FRAME_TICKS);
     }
-    if (max_ticks) {
+    if (max_ticks && max_ticks != UINT64_MAX) {
         H.max_ev = (rl_event){.fire = max_tick};
         rl_sched_post(H.run.s, &H.max_ev, max_ticks + 1);
     }
@@ -551,10 +644,13 @@ int rl_nds_main(const rl_nds_program *p, int argc, char **argv)
     if (H.headless)
         rl_settings_set("video", "headless");
     rl_window_set_events(on_window, NULL);
+    rl_post_set_pixel_art(true);
     int r = rl_window_main(run_body, (void *)p);
+    rl_post_set_pixel_art(false);
     rl_window_set_events(NULL, NULL);
     rl_set_exit_hook(NULL);
     report();
     rl_nds_run_free(&H.run);
+    free_options();
     return r;
 }

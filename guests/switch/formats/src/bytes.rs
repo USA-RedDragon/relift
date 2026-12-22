@@ -2,6 +2,15 @@
 
 use crate::error::{Result, malformed};
 
+pub(crate) fn buffer(len: usize, what: &str) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(len).map_err(|e| {
+        crate::error::Error::Format(format!("{what}: cannot allocate {len} bytes: {e}"))
+    })?;
+    bytes.resize(len, 0);
+    Ok(bytes)
+}
+
 /// `N` bytes at `at`, or a format error naming `what`.
 pub(crate) fn array<const N: usize>(b: &[u8], at: usize, what: &str) -> Result<[u8; N]> {
     match at.checked_add(N).and_then(|end| b.get(at..end)) {

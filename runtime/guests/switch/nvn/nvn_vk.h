@@ -12,6 +12,7 @@
 #include "nvn_watch.h"
 #include "nvn_rec.h"
 #include "vkf.h"
+#include "nvn_subgroup.h"
 
 #include <relift/upscale.h>
 
@@ -101,6 +102,7 @@ extern uint64_t nvn_vk_calls[VKG_COUNT], nvn_vk_count_cmds, nvn_vk_count_draws;
 #define NVN_GFX_PUSH_BANK 24u
 /** @brief GPU counter types 0 (timestamp) to 14 (transform feedback primitives written); 15 (ZCull statistics) is not counted. */
 #define NVN_COUNTERS 15u
+#define NVN_COUNTER_ZCULL 15u
 /** @brief NVNcounterType of a timestamp taken at the top of the pipe. */
 #define NVN_COUNTER_TIMESTAMP_TOP 16u
 /** @brief NVNcounterType of the samples passed (occlusion). */
@@ -191,11 +193,7 @@ typedef struct vimg {
     /** @brief A decoded ASTC image held as BC3 (gpu.compress_textures): lossy, a quarter of the RGBA8 memory. */
     bool bc3;
     VkImageUsageFlags usage;
-    /** @brief When the GPU last wrote it (a render target, copy or storage binding), from a running count. */
     uint64_t written;
-    /** @brief RELIFT_NVN_TRIM: the last sync_from of it found no newer image, at these stamps (nvn_vk.c sync_from). */
-    uint64_t nosrc_stamp, nosrc_moves, nosrc_alias, nosrc_since, nosrc_written;
-    bool nosrc_deferred;
     /** @brief The write-tracking stamp (nvn_watch_now) at its last GPU write: a guest CPU write after it supersedes it. */
     uint64_t gpu_wstamp;
     /** @brief The guest CPU wrote its storage after gpu_wstamp (nvn_vk.c cpu_superseded): its bytes are never written back. */
@@ -209,22 +207,19 @@ typedef struct vimg {
     uint64_t drawn_present;
     /** @brief wb_open opened its pages for a CPU copy; write_back arms them again after it. */
     bool wb_opened;
-    /**
-     * @brief The stamp of its last write by the GPU itself (nvn_vk_written), which a sync from an alias does not move:
-     * what tells whether it drew over another image since that one's bytes (target_dead).
-     */
     uint64_t drawn;
+    struct {
+        VkRect2D rect;
+        uint32_t level, layer, layers;
+    } overwrite;
+    bool black_border;
+    VkRect2D damage;
     /** @brief The write stamp its bytes were last written back to its storage at (0 for never), and that write-back's number. */
     uint64_t wb_written, wb_seq;
-    /**
-     * @brief Made or bound as a render target without taking the bytes of the newer images over its storage: it takes
-     * those written after sync_since and before it when something reads what it held, and never when a clear of all
-     * of it comes first.
-     */
     bool sync_pending;
     /** @brief Its index + 1 in the list of images the GPU has written (nvn_vk_unsaved_over searches it), 0 when not in it. */
     uint32_t written_at;
-    uint64_t sync_since;
+
     /**
      * @brief The other images over any byte of its storage, in g.images order: current while alias_epoch is
      * g.alias_epoch + 1 (an image made since adds itself; a retired image is taken out of every current list with
@@ -248,6 +243,9 @@ typedef struct vimg {
     VkDeviceMemory memory;
     /** @brief The device memory bound to image, in bytes (0 before it is bound). */
     VkDeviceSize memory_size;
+    int32_t reuse_type;
+    int32_t memory_type;
+    uint8_t memory_purpose;
     VkImageView view;
     /** @brief Views of single levels and of count layers (depth slices of a 3D image) from layer, for render targets. */
     struct vsub {
@@ -372,6 +370,7 @@ typedef struct nvn_vkdev {
     bool ok;
     bool dev_made;
     bool depth_clip_control;
+    bool depth_clip_enable, depth_zero_one;
     /** @brief The device can clamp fragment depth to the viewport range instead of clipping it (depthClamp). */
     bool depth_clamp;
     /** @brief Line widths other than 1 are allowed (wideLines). */
@@ -420,6 +419,7 @@ typedef struct nvn_vkdev {
     bool immediate;
     /** @brief Conservative rasterization footprint and post-snap compatibility, in pixels. */
     float conservative_base, conservative_extra_max, conservative_step;
+    uint32_t subpixel_bits;
     bool conservative_points_lines, conservative_degenerate_triangles, conservative_degenerate_lines;
     /** @brief Native viewport swizzles and indexed viewport support, respectively. */
     bool viewport_swizzle, multi_viewport;
@@ -427,6 +427,8 @@ typedef struct nvn_vkdev {
     bool a4b4g4r4_exact, a1b5g5r5_exact;
     /** @brief VK_EXT_provoking_vertex is on with provokingVertexLast; whether the last-vertex mode without it was warned of. */
     bool provoking_last, provoking_warned;
+    uint32_t max_vertex_divisor;
+    bool divisor_first_instance;
     /** @brief VK_EXT_robustness2 nullDescriptor is on: a descriptor can be written with no image view. */
     bool null_descriptor;
     /** @brief Graphics pipelines can be linked from libraries (VK_EXT_graphics_pipeline_library with fast linking). */
@@ -441,8 +443,8 @@ typedef struct nvn_vkdev {
     bool query_ok, occlusion_precise;
     /** @brief VK_EXT_mesh_shader is on with task and mesh shaders: the native back end of task and mesh programs runs. */
     bool mesh_shader;
-    /** @brief Stages where the translator relies on requesting a 32-wide subgroup. */
-    VkShaderStageFlags warp32;
+    nvn_subgroup_policy subgroup;
+    VkShaderStageFlags subgroup_rejected;
     /**
      * @brief VK_NV_shading_rate_image is on with 16x16 texels and 16 palette entries: a shading-rate image and its
      * palettes run as the console's (nvn_draw.c, shading_rate).
@@ -454,6 +456,7 @@ typedef struct nvn_vkdev {
     bool geometry_shader, tessellation_shader;
     /** @brief VK_AMD_buffer_marker / VK_NV_device_diagnostic_checkpoints are enabled (GPU breadcrumbs, nvn_crumb.c). */
     bool buffer_marker, checkpoints;
+    bool crumb_extensions;
     /** @brief VK_EXT_device_fault's deviceFault is on: a lost device reports what faulted. */
     bool device_fault;
     /** @brief maxStorageBufferRange and maxDrawIndexedIndexValue of the device. */
@@ -468,6 +471,7 @@ typedef struct nvn_vkdev {
     uint64_t storage_align;
     /** @brief VkPhysicalDeviceLimits::minUniformBufferOffsetAlignment. */
     uint64_t uniform_align;
+    uint64_t uniform_range_align;
     /**
      * @brief VK_EXT_conditional_rendering's conditionalRendering is on with buffer device addresses, and its
      * commands: a conditional render enable whose counters only the device knows is decided on the device.
@@ -475,8 +479,11 @@ typedef struct nvn_vkdev {
     bool cond_render;
     /** @brief Formatless custom borders, and space for a separate integer sampler bank. */
     bool custom_border, integer_sampler_bank;
+    bool asr_supported;
+    /** @brief Enabled device anisotropy limit, or 1 when the feature is unavailable. */
+    float max_anisotropy;
     /** @brief bufferDeviceAddress and multiDrawIndirect are on; maxDrawIndirectCount of the device. */
-    bool bda, multi_draw_indirect, draw_indirect_count;
+    bool bda, multi_draw_indirect, draw_indirect_count, indirect_first_instance;
     uint32_t task_limits[4], mesh_limits[4];
     uint32_t max_draw_indirect;
     uint32_t max_vertex_output_components;
@@ -499,6 +506,7 @@ typedef struct nvn_vkdev {
     VkDevice dev;
     uint32_t family;
     VkQueue queue;
+    bool sparse_mirrors, sparse_mirrors_wide;
     VkCommandPool pool;
     /** @brief The slot being recorded into (see nvn_vk_submit) and its command buffer and fence, of cbs and fences. */
     uint32_t slot;
@@ -757,9 +765,19 @@ void nvn_vk_tline_open(const char *path);
 /** @brief A replay job (J), its caller's wait (A), or a display pacing wait (V) on the host timeline. */
 void nvn_vk_tline_span(char kind, int64_t lo, int64_t hi, const char *name);
 
+#ifdef RL_NVN_BEGIN_TEST
+bool nvn_vk_test_fail_begin(unsigned nth, void (*unexpected)(unsigned));
+extern _Thread_local void (*nvn_vk_test_failed_begin)(unsigned);
+void nvn_vk_test_after_failed_begin(unsigned cmd);
+#endif
+
 /** @brief Optional host-call statistics only. Dispatch lookup records no command. */
 static inline void nvn_vk_note_call(unsigned cmd)
 {
+#ifdef RL_NVN_BEGIN_TEST
+    if (__builtin_expect(nvn_vk_test_failed_begin != NULL, 0))
+        nvn_vk_test_after_failed_begin(cmd);
+#endif
     if (__builtin_expect(nvn_vk_count_on != 0, 0))
         nvn_stat_add(&nvn_vk_calls[cmd], 1);
 }
@@ -846,7 +864,9 @@ typedef struct nvn_gfx {
     uint64_t code[NVN_STAGES];
     /** @brief The compiler constants of each stage's program (its c[1]), and its control section's guest address. */
     nvn_consts consts[NVN_STAGES];
+    nvn_mesh_state mesh_state;
     uint64_t control[NVN_STAGES];
+    nvn_tess_layout tess[2];
     /** @brief Storage buffers of the graphics stages, by stage and slot. */
     struct {
         uint64_t addr, size;
@@ -919,6 +939,7 @@ typedef struct nvn_gfx {
     float modulation_values[16];
     /** @brief Conservative raster dilate in quarter pixels (0 to 3), as the driver stores it. */
     uint32_t conservative_dilate;
+    uint32_t subpixel_x, subpixel_y;
     /** @brief The sample mask (nvnCommandBufferSetSampleMask), 16 bits as the driver writes it. */
     uint32_t sample_mask;
     /** @brief The fixed point size and alpha reference value, which the graphics pipelines read as push constants. */
@@ -1007,7 +1028,7 @@ typedef struct nvn_gfx {
             VkBuffer buf;
             VkDeviceSize off;
             uint32_t stride;
-            uint64_t w0, w1;
+            uint64_t control;
         } bc;
         staging counters;
         /** @brief The memory path's records (host-visible, with a device address) and their address. */
@@ -1069,6 +1090,7 @@ typedef struct replay {
     struct nvn_groups *groups;
     uint64_t syncs[64];
     uint32_t nsyncs;
+    bool begin_failed;
     /**
      * @brief Where the replay stands, for the frame trace's order file: the queue the set was submitted to, the
      * submit's number (counting every submit of the process from 1), the index of the command being replayed in the
@@ -1076,6 +1098,9 @@ typedef struct replay {
      */
     uint64_t queue, submit, seq;
     uint32_t pos;
+    vimg *depth_storage[16];
+    uint32_t ndepth_storage;
+    bool depth_storage_graphics;
     /** @brief The float result (s0) of the last getter. */
     float fret;
 } replay;
@@ -1104,7 +1129,10 @@ void nvn_xfb_stride_note(uint64_t control, uint32_t stride);
 bool nvn_xfb_stride_known(uint64_t control, uint32_t *stride);
 void nvn_xfb_stride_forget_all(void);
 
-int nvn_xfb_read_count(replay *r, uint64_t w0, uint64_t w1, uint32_t *count);
+void nvn_vk_xfb_begin(const nvn_gfx *owner, uint64_t control, VkBuffer buffer, VkDeviceSize offset, uint32_t stride);
+bool nvn_vk_xfb_count(const nvn_gfx *owner, uint64_t control, VkBuffer *buffer, VkDeviceSize *offset,
+                      uint32_t *stride);
+int nvn_xfb_read_count(replay *r, uint64_t control, uint32_t *count);
 /**
  * @brief Where each DrawTransformFeedback's vertex count was made (nvn_xfb_autos): on the device, or on the CPU after a
  * wait for the control words, by the first gate that refused the device (nvn_xfb_auto_why) or the path that needs the
@@ -1121,6 +1149,7 @@ enum {
     NVN_XFB_AUTO_DEMOTE_TRACE,    /**< a frame trace is on */
     NVN_XFB_AUTO_DEMOTE_RECORD,   /**< the last stage captures transform feedback records (memory path) */
     NVN_XFB_AUTO_DEMOTE_OBJMOTION, /**< object motion is on */
+    NVN_XFB_AUTO_DEMOTE_UI,
     NVN_XFB_AUTO_KINDS
 };
 /** @brief The first gate of draw_auto that refuses the device count, in the order it checks them (DEVICE: none). */
@@ -1193,6 +1222,7 @@ extern uint64_t nvn_trace_wide_draws;
  * number of frames (default 1). False for anything else.
  */
 bool nvn_trace_parse(const char *spec, char *dir, size_t dirsz, uint64_t *from, uint64_t *frames);
+uint64_t nvn_trace_nonfinite(VkFormat f, const void *p, uint64_t bytes);
 /** @brief At every present: ends the frame being traced and starts the next one when the trace is due. */
 void nvn_trace_present(replay *r);
 /**
@@ -1351,6 +1381,10 @@ void nvn_texset_log_counts(uint64_t *sweeps, uint64_t *visits);
 void nvn_texset_sweep_dirty_force(int on);
 /** @brief Registered-sweep ids visited, skipped as clean, and skipped ones whose check visit changed them, since start. */
 void nvn_texset_sweep_counts(uint64_t *visited, uint64_t *skipped, uint64_t *diffs);
+
+void nvn_texset_sweep_list_force(int on);
+void nvn_texset_sweep_list_check_force(bool on);
+void nvn_texset_sweep_list_counts(uint64_t out[6]);
 /** @brief RELIFT_NVN_DRAW_PHASES: logs the registered sync's parts per draw over the last report, then clears them. */
 void nvn_texset_phase_report(double draws);
 /** @brief Sets RELIFT_NVN_ALIAS_ONE_UPLOAD as if read from the environment (1 on, 0 off), for tests. */
@@ -1361,6 +1395,7 @@ void nvn_vk_alias_keep_force(int on);
 uint32_t nvn_vk_alias_lists_check(void);
 /** @brief Alias lists made and alias sync steps taken since boot (tests). */
 void nvn_vk_alias_counts(uint64_t *lists, uint64_t *steps);
+void nvn_vk_alias_transfers(uint64_t *copies, uint64_t *dead);
 /** @brief Writes the ring's lines of the present drawn under frame number frame to path; false when the ring no longer has them. */
 bool nvn_trace_ring_write(uint64_t frame, const char *path);
 /** @brief The levels and layers of an image's host image (nvn_vk.c). */
@@ -1433,13 +1468,19 @@ int32_t nvn_vk_gpu_staging_type(const VkPhysicalDeviceMemoryProperties *mp, uint
  * @brief Notes a draw for finding the scene's camera (nvn_motion.c), with its depth test (on, and its VkCompareOp: a
  * greater test is reversed depth); replay thread, before the draw is recorded.
  */
-void nvn_motion_draw(replay *r, bool depth_test, uint32_t vk_compare, bool blend, uint32_t count);
-/** @brief Whether to watch for a late UI pass on a sampled scene without an upscaler field. */
+int nvn_motion_draw(replay *r, bool depth_test, uint32_t vk_compare, bool blend, bool *bytecount, uint32_t *count);
+int nvn_motion_ui_decide(replay *r, bool same_resolve, bool depth, bool blend, bool track_copy,
+                         bool *bytecount, uint32_t *count, bool *boundary);
 bool nvn_motion_watch_ui(bool sampled, bool upscaler_fields);
 /** @brief Set independent alpha blending for a late UI draw over transparent black. */
 bool nvn_motion_ui_blend(VkPipelineColorBlendAttachmentState *b);
 /** @brief Is this attachment the late UI target? */
 bool nvn_motion_ui_active(const vimg *v);
+void nvn_motion_ui_written(const vimg *v);
+void nvn_motion_ui_missed(const vimg *v);
+void nvn_motion_ui_copy(const vimg *v, bool full_copy);
+bool nvn_motion_hud_refused(uint64_t *field);
+bool nvn_texset_draw_reads(const vimg *v, bool only);
 /** @brief Begin the private UI layer, clearing on its first draw and loading thereafter. */
 bool nvn_motion_ui_begin(void);
 /**
@@ -1505,6 +1546,7 @@ bool nvn_motion_camera_raw(replay *r, float out[16]);
 bool nvn_motion_scene_depth(const void *depth);
 /** @brief Begin recording before any barrier, discard the previous field and clear its validity channel. */
 bool nvn_motion_clear_geometry(replay *r, VkImage image);
+bool nvn_motion_depth_for_test(replay *r, vimg *d, const uint32_t rect[4], float *out);
 /** @brief Original-draw motion is provisional until the camera pass confirms its depth and footprint. */
 typedef struct nvn_motion_candidate {
     const vimg *depth;
@@ -1586,6 +1628,24 @@ void nvn_motion_present(replay *r, const vimg *target, const uint32_t rect[4], u
 /** @brief RELIFT_NVN_MOTION_LOG's level from its value (NULL: unset): 0 logs nothing, 1 logs every check, 2
  * ("objects") also counts each draw's own inputs (about 2 ms a frame). */
 int nvn_motion_log_level(const char *env);
+bool nvn_camera_compare_draw(bool found, uint32_t draw);
+typedef enum nvn_camera_draw {
+    NVN_CAMERA_IGNORE,
+    NVN_CAMERA_SNAPSHOT,
+    NVN_CAMERA_COMPARE,
+} nvn_camera_draw;
+nvn_camera_draw nvn_camera_draw_action(bool found, uint64_t held, bool taken, uint64_t snapshot, uint64_t draw);
+typedef struct nvn_camera_key {
+    uint64_t program;
+    uint32_t bank, off, flags;
+} nvn_camera_key;
+typedef struct nvn_camera_votes {
+    nvn_camera_key keys[8];
+    bool good[8];
+    uint32_t next;
+} nvn_camera_votes;
+bool nvn_camera_vote(nvn_camera_votes *window, nvn_camera_key key, bool moved, double best, double still);
+uint64_t nvn_motion_live_rows(uint32_t rows, bool found, uint32_t bank, uint32_t held_bank, uint32_t held_offset);
 /** @brief A device-local buffer of size bytes with the given usage (storage, index, indirect and transfer ones). */
 typedef struct nvn_buffer_pass {
     VkDescriptorSetLayout dsl;
@@ -1664,6 +1724,8 @@ uint64_t nvn_mesh_ind_first_tasks(void);
  */
 VkBuffer nvn_mesh_ind_device(uint64_t *firsts, uint64_t *count);
 bool nvn_vk_begin(replay *r);
+bool nvn_vk_begin_report(replay *r, const char *tool);
+bool nvn_vk_begin_error(replay *r, const char *tool);
 /**
  * @brief Whether the host command buffer holds commands not yet submitted. There is one command buffer for every
  * replay: what one command set recorded is submitted by whichever replay submits next, so commands that ran for a
@@ -1690,6 +1752,10 @@ void nvn_vk_midpass_force(int on);
  * 32-bit words each (missing components 0, 0, 1; signed formats sign-extended) into out (nvn_draw.c).
  */
 void nvn_expand_integer(const uint8_t *src, uint64_t stride, VkFormat f, uint64_t n, uint32_t *out);
+typedef struct nvn_vertex_range {
+    uint32_t address[2], stride, length;
+} nvn_vertex_range;
+uint32_t nvn_vertex_pull_spec(VkFormat format, uint32_t slot, uint32_t offset);
 /** @brief Stage one expanded integer attribute from a bound vertex stream. */
 int nvn_draw_stage_integer(replay *r, uint32_t stream, uint32_t offset, uint32_t stride, VkFormat format, uint64_t n,
                            uint64_t *off);
@@ -1735,8 +1801,12 @@ const char *nvn_vk_fault_type(int type);
 void nvn_vk_lost_note(const char *desc, const int *types, const uint64_t *addrs, const char *const *where, uint32_t n);
 /** @brief What the lost device's fault report said, NULL while the device was not lost. */
 const char *nvn_vk_lost_text(void);
+void nvn_vk_missing_signal(const char *kind, uintptr_t object, const char *unit, uint64_t want, uint64_t limit);
 /** @brief Tests only: the next n submits fail as if the device were lost (noted as lost, no device query). */
 void nvn_vk_test_fail_submit(uint32_t n);
+#ifdef RL_CHECKS
+bool nvn_vk_test_handed(uint64_t value);
+#endif
 /** @brief Test only, before device creation: exercise the KHR fallback even on a device with native NV palettes. */
 void nvn_vk_test_prefer_khr(void);
 /** @brief Tests only: forgets a noted device loss and any submit failures still armed. */
@@ -1891,12 +1961,16 @@ bool nvn_untile_can_upload(const vimg *v);
 const char *nvn_untile_refusal(const vimg *v);
 /** @brief Frees what v's depth moves keep (vimg.dtwin); the batches that used it must have run. */
 void nvn_untile_depth_free(vimg *v);
+vimg *nvn_untile_depth_storage(replay *r, vimg *v);
+bool nvn_untile_depth_prepare(replay *r, vimg *v);
+int nvn_untile_depth_commit(replay *r, int code);
 /**
  * @brief Records the move of every level and layer of v between its guest storage and its host image on the GPU:
  * into the image (an upload) or, with tile, into the storage (a write-back), the storage read or written when the
  * batch runs. False, with nothing recorded, when v's format or storage does not allow it.
  */
 bool nvn_untile_move(replay *r, vimg *v, bool tile);
+void nvn_untile_report_lost(void);
 /**
  * @brief nvn_untile_move into the storage (a write-back) for a read by later commands of the batch: through an
  * imported pool, or a mirror (nvn_mirror.c), which is brought up to the guest's writes first and whose moved bytes
@@ -1906,6 +1980,8 @@ bool nvn_untile_move(replay *r, vimg *v, bool tile);
 bool nvn_untile_write_back(replay *r, vimg *v);
 /** @brief Refill a covered alias from a just-written image in device memory; false for a guest refill. */
 bool nvn_untile_refill(replay *r, vimg *src, vimg *v);
+uint64_t nvn_untile_mirror_address(const vimg *v);
+bool nvn_untile_from_mirror(replay *r, vimg *v, uint64_t address);
 /** @brief For tests: select alias refills (0 off, 1 on, -1 restore the environment). */
 void nvn_vk_alias_refill_force(int on);
 /**
@@ -1989,10 +2065,9 @@ bool nvn_mirror_sync_idle(void);
 /** @brief Why the last nvn_mirror_sync failed, for the stop report. */
 const char *nvn_mirror_failure(void);
 /** @brief Frees the staging of uploads once the batch that used it completed. */
-void nvn_mirror_flushed(void);
+void nvn_mirror_stage_retire(uint32_t slot);
 /**
- * @brief Whether any pool is mirrored. Mirror staging is shared by the batches in flight and freed only once all
- * finished, and every batch counts as one that writes guest memory while mirrors exist.
+ * @brief Whether any pool is mirrored: while mirrors exist, every batch counts as one that writes guest memory.
  */
 bool nvn_mirror_any(void);
 /** @brief Whether the bytes noted by nvn_mirror_written still wait for a readback. */
@@ -2195,6 +2270,8 @@ bool nvn_clear_draw(const nvn_gfx *st, const rt *target, VkRect2D rect, const ui
  * of D24_UNORM_S8_UINT: D24S8 where it samples and renders it, else D32 float with 8-bit stencil.
  */
 VkFormat nvn_vk_depth24_pick(VkFormatFeatureFlags d24s8);
+
+void nvn_vk_probe_depth_variants(void);
 /**
  * @brief Begins dynamic rendering on the queue's render targets, or keeps the open pass when it renders to the same
  * attachments; area gets their common extent. A target whose sync is pending (vimg.sync_pending) takes the bytes of
@@ -2212,6 +2289,10 @@ bool nvn_vk_clears_all(const replay *r, const rt *t);
  * seen as 2D arrays over the layers every one of them spans (nvn_vk_begin_rendering when that is one).
  */
 bool nvn_vk_begin_rendering_layered(replay *r, VkRect2D *area, bool layered);
+
+struct nvn_module;
+/** @brief Begin a geometry pass, using opt-in supersampling only for eligible draws and attachments. */
+bool nvn_vk_begin_geometry(replay *r, VkRect2D *area, bool layered, const struct nvn_module *fs);
 /**
  * @brief Ends the render pass the draws left open, with a barrier on all commands after it; nothing when none is open.
  * Every command recorded outside a pass ends it first (nvn_vk_begin), as do a submit and the game's barriers.
@@ -2382,6 +2463,11 @@ bool nvn_vk_sync_aliases(replay *r, uint64_t since);
 /** @brief Whether nvn_vk_refresh of v would neither read guest bytes nor refill it now (no sync pending, written by the
  * GPU, checked this frame, or a whole-storage watch with no write since). */
 bool nvn_vk_refresh_quiet(const vimg *v);
+
+enum { NVN_QUIET_NOT, NVN_QUIET_WRITTEN, NVN_QUIET_WATCHED, NVN_QUIET_FRAME };
+
+int nvn_vk_quiet_reason(const vimg *v);
+void nvn_texset_image_event(const vimg *v);
 /**
  * @brief Whether bytes, v's storage, hash other than they did when v was last filled from them; keeps the new hash, so
  * the next call compares with these bytes.
@@ -2439,8 +2525,6 @@ VkImageView nvn_vk_view_kept(vimg *v, VkImageViewType t, const nvn_view *nv, boo
 /** @brief nvn_vk_storage_view, but the view is kept by v the same way, *own as in nvn_vk_view_kept. */
 VkImageView nvn_vk_storage_view_kept(vimg *v, VkImageViewType t, VkFormat f, uint32_t level, uint32_t layer,
                                      uint32_t layers, bool *own);
-/** @brief A new storage view of level level of v as type t in format f (the caller destroys it), or NULL. */
-/** @brief Notes that v is written now (it becomes the image the textures sharing its storage copy from). */
 void nvn_vk_written(vimg *v);
 /**
  * @brief Whether u's storage holds what the GPU last wrote to u: u was written back at its current write stamp and no
@@ -2458,14 +2542,6 @@ void nvn_vk_wb_note(vimg *u);
 /** @brief Counts one guest call made while replaying, under name, for the per-present line (a diagnostic). */
 void nvn_vk_count_guest_call(const char *name);
 uint32_t nvn_vk_unsaved_over(uint64_t guest, uint64_t size, vimg **out, uint32_t max);
-/**
- * @brief Before a command reads guest bytes [guest, guest + size) through a buffer: writes back the images over them
- * that the GPU wrote since their last write-back (nvn_vk_unsaved_over), oldest first, so the read sees what was drawn
- * there, as on the console, whose render targets are those bytes. Each move is recorded on the GPU ahead of the read,
- * with no wait on the host, and only images in the list of those the GPU wrote are searched. An image whose texels
- * cannot move as raw words (nvn_untile_write_back) is reported and the read sees the older bytes. RL_OK, or a pending
- * stop.
- */
 int nvn_vk_reading_buffer(replay *r, uint64_t guest, uint64_t size);
 /**
  * @brief Takes out of the images a texture can find or copy from every image whose memory pool was removed after it
@@ -2727,6 +2803,8 @@ bool nvn_scene_wants(const char *key);
  */
 bool nvn_scene_shape(bool have, uint32_t sw, uint32_t sh, uint32_t ntex, uint32_t nimg, uint32_t tw, uint32_t th,
                      uint32_t ow, uint32_t oh);
+/** @brief The matched pass's luma strength, or zero for missing data and unrelated passes. */
+float nvn_scene_detail(const rl_scene_upscale *d, const char *key, const uint8_t *push, uint32_t bytes);
 /** @brief Set while a pass's bindings are noted (nvn_scene_wants until nvn_scene_replace). */
 extern bool nvn_scene_capturing;
 /** @brief Notes one texture (image false) or image (true) the pass binds, in bind order. */
@@ -2735,7 +2813,7 @@ void nvn_scene_note_texture(vimg *v, bool image);
  * @brief Runs relift's stage in place of the pass nvn_scene_wants took: *done true when it ran (leave the dispatch
  * out), false when the game's pass runs (the choice is the game's, or the bindings are not the mod's).
  */
-int nvn_scene_replace(replay *r, bool *done);
+int nvn_scene_replace(replay *r, bool *done, uint32_t push_bytes);
 /** @brief Replays an NVN_CMD_CUDA_LAUNCH of the console DLSS library (nvn_dlss.c). */
 int nvn_dlss_launch(replay *r, const nvn_cmd *e);
 /** @brief Frees what DLSS evaluations held for slot's batch (called once that batch has finished). */
@@ -2971,9 +3049,14 @@ int nvn_cuda_dispatch(replay *r, const char *key, const uint8_t *params, uint32_
 
 bool nvn_compute_shared_words(const uint8_t *mem, uint64_t ctl, uint32_t at, uint32_t limit, uint32_t *words);
 
-bool nvn_compute_table(const nvn_gfx *st, const uint32_t groups[3], uint32_t nubo, uint32_t nssbo, uint32_t ntex,
-                       uint32_t nimg, uint32_t end, uint8_t c0[NVN_BANK2_BYTES], uint32_t *img_lo,
+typedef struct nvn_compute_handles {
+    uint32_t textures, separate_textures, separate_samplers, images;
+} nvn_compute_handles;
+
+bool nvn_compute_table(const nvn_gfx *st, const uint32_t groups[3], uint32_t nubo, uint32_t nssbo,
+                       nvn_compute_handles h, uint32_t end, uint8_t c0[NVN_BANK2_BYTES], uint32_t *img_lo,
                        uint32_t *table_end);
+int nvn_compute_resolve_separate(replay *r, uint8_t *c0, nvn_compute_handles h, uint32_t image_offset);
 
 /**
  * @brief Where a compute program's GLSLC control section keeps what a dispatch reads, by the section's own header:
@@ -3029,6 +3112,7 @@ void nvn_counters_close(VkCommandBuffer cb);
 bool nvn_vk_calibrate(uint64_t *gpu, uint64_t *host_ns);
 /** @brief After the batch was submitted to signal timeline value (0 without a timeline): hands its reports on. */
 void nvn_counters_submitted(uint64_t value);
+bool nvn_counters_need_submit(void);
 /**
  * @brief After the batch's fence signaled: adds its draws' queries to their counters and writes its reports, unless
  * the reports thread already did; returns once they are written.
@@ -3163,6 +3247,16 @@ void nvn_memsites_wrap(void);
 void nvn_memsites_totals(uint64_t *local, uint64_t *other);
 /** @brief RELIFT_NVN_MEM_SITES=1: logs the device memory alive by call site. */
 void nvn_memsites_report(void);
+typedef enum nvn_memory_purpose {
+    NVN_MEM_OTHER, NVN_MEM_TEXTURE, NVN_MEM_ASTC, NVN_MEM_BC3, NVN_MEM_TARGET, NVN_MEM_MIRROR, NVN_MEM_STAGING,
+    NVN_MEM_PURPOSES,
+} nvn_memory_purpose;
+typedef struct nvn_memory_residency {
+    uint64_t bytes[VK_MAX_MEMORY_HEAPS][NVN_MEM_PURPOSES];
+} nvn_memory_residency;
+void nvn_memsites_residency(nvn_memory_residency *out);
+void nvn_memsites_retag(VkDeviceMemory memory, nvn_memory_purpose purpose);
+VkResult nvn_memsites_allocate(nvn_memory_purpose purpose, const VkMemoryAllocateInfo *info, VkDeviceMemory *out);
 /** @brief Whether ASTC blocks decode on the GPU (nvn_astc_gpu.c): its pipeline is up. */
 bool nvn_astc_gpu_on(void);
 /** @brief Whether the batch being recorded can take dispatches more decodes (else the caller decodes on the CPU). */
@@ -3180,6 +3274,7 @@ bool nvn_astc_gpu_decode(VkCommandBuffer cb, VkBuffer blocks, uint64_t offset, V
                          uint32_t layers, uint32_t bw, uint32_t bh, bool srgb, uint32_t w, uint32_t h);
 /** @brief Whether ASTC can be kept as BC3 (nvn_astc_bc.c): the decoder is up, the host samples BC3 and the encoder's pipeline and scratch are made. */
 bool nvn_astc_bc_on(void);
+bool nvn_astc_bc_supported(void);
 /**
  * @brief Records into cb the decode of one layer of one level of ASTC blocks (as nvn_astc_gpu_decode, w x h at most
  * 2048 x 2048) into the shared scratch image, its encoding as BC3 (lossy: the block's colour box and alpha ramp) and the
@@ -3198,7 +3293,7 @@ void nvn_vk_astc_reused(uint64_t *images, uint64_t *bytes);
  * the GPU, have all their storage covered by one image of the pool written after them) and no draw state names them; like an image of a removed pool, each is freed once the batch after the one being recorded has
  * finished. The game's next use of the old texture makes its image again from the guest bytes. Returns how many.
  */
-uint32_t nvn_vk_retire_superseded(uint64_t idle);
+uint32_t nvn_vk_retire_superseded(replay *r, uint64_t idle);
 /**
  * @brief Sets the bytes of superseded images nvn_vk_retire_superseded keeps for reuse, the longest idle retired first
  * past it (0: none kept); UINT64_MAX goes back to the device's own budget. For tests.
@@ -3341,7 +3436,8 @@ void nvn_vk_mesh_drew(const char *ms, const char *fs, uint32_t count);
 /** @brief Native mesh draws nvn_vk_mesh_drew left in their pass since the start. */
 uint64_t nvn_vk_mesh_draws_kept(void);
 /** @brief With RELIFT_GPU_PROFILE_DRAWS=1 (2 adds the vertex count): a timestamp after a draw, labelled by its programs and the pass's size. */
-void nvn_gpuprof_draw(const char *vs, const char *fs, uint32_t w, uint32_t h, uint32_t count);
+void nvn_gpuprof_pass_begun(uint32_t w, uint32_t h);
+void nvn_gpuprof_draw(const char *vs, const char *fs, uint32_t w, uint32_t h, uint32_t count, bool mesh);
 /**
  * @brief Hardware counters per render pass (nvn_gpucount.c, RELIFT_GPU_COUNTERS): whether they are on, the submit
  * info a batch with counting queries is submitted with (chained in front of next), the batch's queries reset at its
@@ -3395,6 +3491,7 @@ void nvn_vkcalls_replay_thread(void);
 bool nvn_vkcalls_total(const char *name, bool replay_only, uint64_t *calls, double *ns);
 /** @brief Zeroes the totals. */
 void nvn_vkcalls_reset(void);
+void nvn_vkcalls_resident(char *line, size_t capacity);
 /** @brief Logs the wrapped calls by time since the last report, per present over frames presents. */
 void nvn_vkcalls_report(double frames);
 /** @brief Logs the image pairs that went through guest bytes since the last report (alias syncs), most frequent first. */

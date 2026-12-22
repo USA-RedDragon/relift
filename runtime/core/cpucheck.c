@@ -6,6 +6,7 @@
  */
 #include <relift/cpucheck.h>
 #include <relift/finish.h>
+#include <relift/host_x86.h>
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -14,7 +15,6 @@
 #include <string.h>
 
 #if defined(__x86_64__)
-#include <cpuid.h>
 #define RL_CPU_X86 1
 #elif defined(__aarch64__) && defined(__APPLE__)
 #include <sys/sysctl.h>
@@ -41,6 +41,17 @@ static int hidden(const char *feature)
     }
     return 0;
 }
+
+#if defined(RL_CPU_X86) || defined(RL_CPU_LINUX_ARM) || defined(RL_CPU_APPLE_ARM)
+static int same_feature(const volatile char *a, const volatile char *b)
+{
+    while (*a && *a == *b) {
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+#endif
 
 #ifdef RL_CPU_X86
 enum { EAX, EBX, ECX, EDX };
@@ -94,36 +105,17 @@ static const x86_feature x86_features[] = {
     {"prfchw", 0x80000001u, 0, ECX, 8, STATE_NONE},
 };
 
-static int cpuid(uint32_t leaf, uint32_t sub, uint32_t r[4])
-{
-    uint32_t top = __get_cpuid_max(leaf & 0x80000000u, NULL);
-    if (top < leaf)
-        return 0;
-    __cpuid_count(leaf, sub, r[EAX], r[EBX], r[ECX], r[EDX]);
-    return 1;
-}
-
-static uint64_t xcr0(void)
-{
-    uint32_t r[4];
-    if (!cpuid(1, 0, r) || !(r[ECX] & (1u << 27)))
-        return 0;
-    uint32_t lo, hi;
-    __asm__ volatile("xgetbv" : "=a"(lo), "=d"(hi) : "c"(0));
-    return ((uint64_t)hi << 32) | lo;
-}
-
 static int has_feature(const char *feature)
 {
     for (size_t i = 0; i < sizeof x86_features / sizeof x86_features[0]; i++) {
         const x86_feature *f = &x86_features[i];
-        if (strcmp(f->name, feature))
+        if (!same_feature(f->name, feature))
             continue;
         uint32_t r[4];
-        if (!cpuid(f->leaf, f->sub, r) || !(r[f->reg] & (1u << f->bit)))
+        if (!rl_x86_cpuid(f->leaf, f->sub, r) || !(r[f->reg] & (1u << f->bit)))
             return 0;
         uint64_t want = f->state == STATE_ZMM ? 0xe6 : f->state == STATE_YMM ? 0x6 : 0;
-        return (xcr0() & want) == want;
+        return (rl_x86_xcr0() & want) == want;
     }
     return -1;
 }
@@ -143,7 +135,7 @@ static const char *const apple_features[][2] = {
 static int has_feature(const char *feature)
 {
     for (size_t i = 0; i < sizeof apple_features / sizeof apple_features[0]; i++) {
-        if (strcmp(apple_features[i][0], feature))
+        if (!same_feature(apple_features[i][0], feature))
             continue;
         if (!apple_features[i][1][0])
             return 0;
@@ -162,6 +154,18 @@ typedef struct arm_feature {
     uint8_t word, bit;
 } arm_feature;
 
+static const unsigned long *early_auxv;
+
+static unsigned long arm_caps(unsigned long tag)
+{
+    if (!early_auxv)
+        return getauxval(tag);
+    for (const unsigned long *p = early_auxv; p[0]; p += 2)
+        if (p[0] == tag)
+            return p[1];
+    return 0;
+}
+
 static const arm_feature arm_features[] = {
     {"aes", 1, 3},    {"sha2", 1, 6},  {"crc32", 1, 7},    {"lse", 1, 8},   {"fp16", 1, 10},
     {"jscvt", 1, 13}, {"fcma", 1, 14}, {"rcpc", 1, 15},    {"sha3", 1, 17}, {"dotprod", 1, 20},
@@ -172,9 +176,9 @@ static const arm_feature arm_features[] = {
 static int has_feature(const char *feature)
 {
     for (size_t i = 0; i < sizeof arm_features / sizeof arm_features[0]; i++) {
-        if (strcmp(arm_features[i].name, feature))
+        if (!same_feature(arm_features[i].name, feature))
             continue;
-        unsigned long caps = getauxval(arm_features[i].word == 1 ? AT_HWCAP : AT_HWCAP2);
+        unsigned long caps = arm_caps(arm_features[i].word == 1 ? AT_HWCAP : AT_HWCAP2);
         return (caps >> arm_features[i].bit) & 1;
     }
     return -1;
@@ -228,8 +232,8 @@ const char *rl_cpu_model(char *buf, size_t cap)
     buf[0] = 0;
 #if defined(RL_CPU_X86)
     uint32_t r[12];
-    if (cap > 48 && cpuid(0x80000002u, 0, r) && cpuid(0x80000003u, 0, r + 4) &&
-        cpuid(0x80000004u, 0, r + 8)) {
+    if (cap > 48 && rl_x86_cpuid(0x80000002u, 0, r) && rl_x86_cpuid(0x80000003u, 0, r + 4) &&
+        rl_x86_cpuid(0x80000004u, 0, r + 8)) {
         memcpy(buf, r, 48);
         buf[48] = 0;
         trim(buf);
@@ -301,6 +305,110 @@ void rl_cpu_check(const rl_cpu_build *b)
 #ifdef RL_CPU_CHECK
 #ifdef _WIN32
 #include <windows.h>
+#elif defined(__linux__) && (defined(RL_CPU_X86) || defined(RL_CPU_LINUX_ARM))
+#include <sys/syscall.h>
+#else
+#include <unistd.h>
+#endif
+
+static void append(volatile char **at, const volatile char *end, const char *s)
+{
+    while (s && *s && *at < end)
+        *(*at)++ = *s++;
+}
+
+static _Noreturn void reject_cpu(const char *msg, size_t len)
+{
+#if defined(_WIN32)
+    DWORD written;
+    WriteFile(GetStdHandle(STD_ERROR_HANDLE), msg, (DWORD)len, &written, NULL);
+    ExitProcess(1);
+#elif defined(__linux__) && defined(RL_CPU_X86)
+    long result;
+    __asm__ volatile("syscall"
+                     : "=a"(result)
+                     : "a"(SYS_write), "D"(2), "S"(msg), "d"(len)
+                     : "rcx", "r11", "memory");
+    __asm__ volatile("syscall" : : "a"(SYS_exit_group), "D"(1) : "rcx", "r11", "memory");
+    __builtin_unreachable();
+#elif defined(RL_CPU_LINUX_ARM)
+    register long nr __asm__("x8") = SYS_write;
+    register long fd __asm__("x0") = 2;
+    register const char *data __asm__("x1") = msg;
+    register size_t size __asm__("x2") = len;
+    __asm__ volatile("svc 0" : "+r"(fd) : "r"(nr), "r"(data), "r"(size) : "memory");
+    nr = SYS_exit_group;
+    fd = 1;
+    __asm__ volatile("svc 0" : : "r"(nr), "r"(fd) : "memory");
+    __builtin_unreachable();
+#else
+    (void)write(2, msg, len);
+    _exit(1);
+#endif
+}
+
+static void check_hardware(void)
+{
+    const rl_cpu_build *b = &rl_cpu_build_info;
+    char msg[2048];
+    volatile char *at = msg;
+    const char *end = msg + sizeof msg;
+    for (size_t i = 0; i < b->count; i++) {
+        if (has_feature(b->features[i]) != 0)
+            continue;
+        if (at == msg) {
+            append(&at, end, "This build of the game was made for: ");
+            append(&at, end, b->name);
+            append(&at, end, " (CPU type ");
+            append(&at, end, b->cpu);
+            append(&at, end, ").\nThis computer's CPU lacks ");
+        } else {
+            append(&at, end, ", ");
+        }
+        append(&at, end, b->features[i]);
+    }
+    if (at != msg) {
+        append(&at, end,
+               ".\nRebuild on this computer with relift build, or use relift build "
+               "--cpu NAME.\n");
+        reject_cpu(msg, (size_t)(at - msg));
+    }
+}
+
+#if defined(__GLIBC__)
+static void cpu_preinit(int argc, char **argv, char **envp)
+{
+    (void)argc;
+    (void)argv;
+    (void)envp;
+#ifdef RL_CPU_LINUX_ARM
+    while (*envp)
+        envp++;
+    early_auxv = (const unsigned long *)(envp + 1);
+#endif
+    check_hardware();
+#ifdef RL_CPU_LINUX_ARM
+    early_auxv = NULL;
+#endif
+}
+
+typedef void (*preinit_fn)(int, char **, char **);
+__attribute__((used, section(".preinit_array"))) static const preinit_fn early_check = cpu_preinit;
+#elif defined(_WIN32)
+static void NTAPI cpu_tls(void *module, DWORD reason, void *reserved)
+{
+    (void)module;
+    (void)reserved;
+    if (reason == DLL_PROCESS_ATTACH)
+        check_hardware();
+}
+
+__attribute__((used, section(".CRT$XLB"))) static const PIMAGE_TLS_CALLBACK early_check = cpu_tls;
+#elif defined(__APPLE__)
+__attribute__((constructor(0))) static void cpu_preinit(void) { check_hardware(); }
+#endif
+
+#ifdef _WIN32
 /** @brief Runs the check before the program's other constructors; `--relift-info` skips it. */
 __attribute__((constructor(101))) static void cpu_check_at_start(void)
 {
@@ -316,6 +424,9 @@ __attribute__((constructor(101))) static void cpu_check_at_start(void)
  */
 __attribute__((constructor(101))) static void cpu_check_at_start(int argc, char **argv)
 {
+#if !defined(__GLIBC__) && !defined(__APPLE__)
+    check_hardware();
+#endif
     for (int i = 1; argv && i < argc; i++)
         if (argv[i] && !strcmp(argv[i], "--relift-info"))
             return;

@@ -194,6 +194,9 @@ impl IrEngine {
 }
 
 impl Engine for IrEngine {
+    fn ignored_registers(&self) -> &[&str] {
+        &["nzcv", "tpidr_el0", "tpidrro_el0"]
+    }
     fn run(&mut self, state: &Case, pager: &mut Pager<'_>, limit: u64) -> Outcome {
         let mut st = load(state);
         let sp0 = st.regs[regs::SP.index()];

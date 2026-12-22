@@ -7,6 +7,7 @@
 #include "harness.h"
 
 #include <pthread.h>
+#include <stdbool.h>
 
 extern const tg_lib tg_lib_gl;
 extern const tg_lib tg_lib_egl;
@@ -59,12 +60,14 @@ static int resolve_names(const char *offered)
 /** @brief What the guest debug callback saw. */
 static uint32_t debug_seen;
 static char debug_text[256];
+static uint32_t debug_last_user;
 
 /** @brief The guest debug callback (cdecl): source, type, id, severity, length, message, userParam. */
 static uint32_t debug_guest_fn(rl_ctx *c, uint8_t *m)
 {
     if (harness_arg(c, m, 2) == 77 && harness_arg(c, m, 6) != 0) {
         debug_seen++;
+        debug_last_user = harness_arg(c, m, 6);
         snprintf(debug_text, sizeof debug_text, "%s", (const char *)m + harness_arg(c, m, 5));
     }
     return 0;
@@ -113,6 +116,13 @@ static int debug_output(void)
     return debug_seen == 2 && strcmp(debug_text, "from a driver thread") == 0 ? 0 : 8;
 }
 
+#define FLUSH_ARG(x) (x)
+#define FLUSH_HOST_GET (void (*)(unsigned, unsigned, void **))tg_dlsym("libGL.so.1", "glGetBufferPointerv", "glXGetProcAddressARB")
+#include "../../tests/gl_flush.h"
+#define TEST_DEBUG_FN harness_guest(debug_guest_fn)
+#define TEST_DEBUG_HOST_GET (void (*)(unsigned, void **))tg_dlsym("libGL.so.1", "glGetPointerv", "glXGetProcAddressARB")
+#include "../../tests/gl_contexts.h"
+
 int main(int argc, char **argv)
 {
     harness_init();
@@ -123,6 +133,12 @@ int main(int argc, char **argv)
         return resolve_names(argv[2]);
     if (argc > 1 && strcmp(argv[1], "--debug-output") == 0)
         return debug_output();
+    if (argc > 1 && strcmp(argv[1], "--flush-invalid") == 0)
+        return invalid_map_flush();
+    if (argc > 1 && strcmp(argv[1], "--map-contexts") == 0)
+        return separate_buffer_maps();
+    if (argc > 1 && strcmp(argv[1], "--debug-contexts") == 0)
+        return separate_debug_callbacks();
     scenario();
     return 0;
 }

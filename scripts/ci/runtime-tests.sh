@@ -27,6 +27,10 @@ jobs=${CI_JOBS:-2}
 # build/host's archives with default's.
 build=()
 case $part in pages16 | bits36) build=(BUILD="build/host-$part") ;; esac
+if want default && [ "$(uname -s)" = Linux ]; then
+  cargo test --locked -j "$jobs" -p relift-emit --test check
+  make -C runtime switch-nvn-warm-memory-test CC=clang
+fi
 make -C runtime ${flipperc[@]+"${flipperc[@]}"} ${build[@]+"${build[@]}"} -j"$jobs" CC=clang
 if want default; then
 make -C runtime ${flipperc[@]+"${flipperc[@]}"} test CC=clang
@@ -34,12 +38,18 @@ make -C runtime ${flipperc[@]+"${flipperc[@]}"} test CC=clang
 # host device must skip, not stop on a worker (a host with a device or MoltenVK hides that).
 env -u RELIFT_VK_REQUIRE RELIFT_VIDEO=headless RELIFT_REPORT_DIR="$PWD/runtime/build/host/reports" \
   RELIFT_VULKAN_LIBRARY=/nonexistent/libvulkan runtime/build/host/switch_tests nvn_
+if [ "$(uname -s)" = Linux ] && [ -n "${RELIFT_VK_REQUIRE:-}" ]; then
+  (cd runtime && sh core/tests/vk-no-icd.sh "$PWD/build/host/switch_vk_tests")
+fi
 # The desktop host backends against SDL3 and opus: the installed packages, or the pinned release headers.
 if pkg-config --exists sdl3 opus 2>/dev/null; then
   make -C runtime ${flipperc[@]+"${flipperc[@]}"} host-check CC=clang
 else
   scripts/ci/host-headers.sh "$CI_WORK/host-headers"
   make -C runtime ${flipperc[@]+"${flipperc[@]}"} host-check CC=clang HOST_CHECK_HEADERS="$CI_WORK/host-headers"
+fi
+if [ "$(uname -s)" = Linux ] && pkg-config --exists sdl3; then
+  make -C runtime -j"$jobs" CC=clang test-menu-sdl3
 fi
 # A player package has no debug server (RL_NO_DEBUG_STUB), and iOS never has one: everything still builds and links.
 make -C runtime ${flipperc[@]+"${flipperc[@]}"} -j"$jobs" CC=clang CFLAGS=-DRL_NO_DEBUG_STUB BUILD=build/host-nostub libs all

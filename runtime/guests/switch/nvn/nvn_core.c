@@ -107,13 +107,20 @@ static const nvn_async_entry async_table[] = {
     AF(nvnBufferGetSize), AF(nvnBufferInitialize), AF(nvnBufferFlushMappedRange), AF(nvnBufferInvalidateMappedRange),
     AF(nvnBufferMap), AF(nvnBufferSetDebugLabel),
     AD(nvnDeviceApplyDeferredFinalizes), AD(nvnDeviceFinalize), AQ(nvnDeviceFinalizeCommandHandle),
+    AD(nvnDeviceCommandBufferGetHandle), AD(nvnDeviceCommandBufferSetDefaults), AD(nvnDeviceCommandBufferSetDevice),
+    AD(nvnDeviceCommandBufferSetStorage), AD(nvnDeviceCommandBufferSetCommandMemorySize),
+    AD(nvnDeviceCommandBufferSetComputeMemorySize),
     AF(nvnDeviceGenerateDebugDomainId), AF(nvnDeviceGetCommandHandleMemorySize),
     AF(nvnDeviceGetCurrentTimestampInNanoseconds), AF(nvnDeviceGetDepthMode), AF(nvnDeviceGetImageHandle),
     AF(nvnDeviceGetInteger), AF(nvnDeviceGetProcAddress), AF(nvnDeviceGetSeparateSamplerHandle),
     AF(nvnDeviceGetSeparateTextureHandle), AF(nvnDeviceGetTexelFetchHandle), AF(nvnDeviceGetTextureHandle),
     AF(nvnDeviceGetTimestampInNanoseconds), AF(nvnDeviceGetUniformBufferHandle), AF(nvnDeviceGetWindowOriginMode),
     AD(nvnDeviceInitialize), AF(nvnDeviceInstallDebugCallback), AF(nvnDeviceIsExternalDebuggerAttached),
-    AD(nvnDeviceRegisterFastClearColor), AD(nvnDeviceRegisterFastClearDepth),
+    AD(nvnDeviceRegisterFastClearColor), AD(nvnDeviceRegisterFastClearColorIndex),
+    AD(nvnDeviceRegisterFastClearColori), AD(nvnDeviceRegisterFastClearColoriIndex),
+    AD(nvnDeviceRegisterFastClearColorui), AD(nvnDeviceRegisterFastClearColoruiIndex),
+    AD(nvnDeviceRegisterFastClearDepth), AD(nvnDeviceRegisterFastClearDepthIndex),
+    AD(nvnDeviceRegisterFastClearStencil), AD(nvnDeviceRegisterFastClearStencilIndex),
     AF(nvnDeviceSetAutomaticCheckpointsByDebugGroup), AF(nvnDeviceSetAutomaticCheckpointsEnable),
     AF(nvnDeviceSetAutomaticCheckpointsMask), AF(nvnDeviceSetAutomaticCheckpointsSamplingInterval),
     AF(nvnDeviceSetCheckpointCallStacksEnable), AF(nvnDeviceSetCheckpointMaxCallStacksDepth), AF(nvnDeviceSetDebugLabel),
@@ -129,6 +136,7 @@ static const nvn_async_entry async_table[] = {
     AF(nvnMemoryPoolSetDebugLabel),
     AF(nvnMultisampleStateGetSampleLocations), AF(nvnMultisampleStateSetSampleLocations),
     AF(nvnProgramFinalize), AF(nvnProgramInitialize), AD(nvnProgramInitializeFromBuilder), AF(nvnProgramSetDebugLabel),
+    AF(nvnProgramGetDeviceComputeMemorySize), AF(nvnProgramGetScratchBytesPerWarp), AF(nvnProgramGetSubtileSize),
     AF(nvnProgramSetSampleShading), AF(nvnProgramSetShaders), AF(nvnProgramSetShadersExt),
     AQ(nvnQueueAcquireTexture), AQ(nvnQueueFenceSync), AD(nvnQueueFinalize), AD(nvnQueueFinish), AF(nvnQueueFlush),
     AF(nvnQueueGetError), AF(nvnQueueGetTotalCommandMemoryUsed), AF(nvnQueueGetTotalComputeMemoryUsed),
@@ -138,7 +146,8 @@ static const nvn_async_entry async_table[] = {
     AF(nvnSamplerPoolGetMemoryPool), AF(nvnSamplerPoolGetSize), AD(nvnSamplerPoolInitialize),
     AF(nvnSamplerPoolRegisterSampler), AD(nvnSamplerPoolRegisterSamplerBuilder), AF(nvnSamplerPoolSetDebugLabel),
     AF(nvnSamplerSetDebugLabel),
-    AD(nvnSyncFinalize), AD(nvnSyncInitialize), AF(nvnSyncSetDebugLabel), AQ(nvnSyncWait),
+    AD(nvnSyncCreateGLSync), AD(nvnSyncFinalize), AD(nvnSyncInitialize), AD(nvnSyncInitializeFromFencedGLSync),
+    AF(nvnSyncSetDebugLabel), AQ(nvnSyncWait),
     AF(nvnTextureBuilderGetStorageAlignment), AF(nvnTextureBuilderGetStorageClass), AF(nvnTextureBuilderGetStorageSize),
     AF(nvnTextureBuilderGetViewOffset), AF(nvnTextureGetViewOffset),
     AF(nvnTextureBuilderGetZCullStorageSize), AF(nvnTextureCompare), AF(nvnTextureFinalize), AD(nvnTextureFlushTexels),
@@ -151,7 +160,8 @@ static const nvn_async_entry async_table[] = {
     AF(nvnTextureInitialize), AD(nvnTextureInvalidateTexels), AD(nvnTexturePoolFinalize),
     AF(nvnTexturePoolGetMemoryOffset), AF(nvnTexturePoolGetMemoryPool), AF(nvnTexturePoolGetSize),
     AD(nvnTexturePoolInitialize), AF(nvnTexturePoolRegisterImage), AF(nvnTexturePoolRegisterTexture),
-    AF(nvnTexturePoolSetDebugLabel), AD(nvnTextureReadTexels), AF(nvnTextureSetDebugLabel), AD(nvnTextureWriteTexels),
+    AF(nvnTexturePoolSetDebugLabel), AD(nvnTextureReadTexels), AD(nvnTextureReadTexelsStrided), AF(nvnTextureSetDebugLabel),
+    AD(nvnTextureWriteTexels), AD(nvnTextureWriteTexelsStrided),
     AQ(nvnWindowAcquireTexture), AD(nvnWindowFinalize), AF(nvnWindowGetCrop), AF(nvnWindowGetNativeWindow),
     AF(nvnWindowGetNumActiveTextures), AF(nvnWindowGetNumTextures), AF(nvnWindowGetPresentInterval),
     AD(nvnWindowInitialize), AF(nvnWindowSetCrop), AF(nvnWindowSetDebugLabel), AF(nvnWindowSetNumActiveTextures),
@@ -218,9 +228,13 @@ const char *nvn_async_unclassified(void)
     return NULL;
 }
 
-static struct {
+#define PAR_STACK (4 * HOS_PAGE)
+
+typedef struct nvn_registry {
     bool up;
     uint64_t base;
+    uint64_t stack_top, stack_base;
+    uint32_t stack_count;
     uint64_t driver_loader;
     /** @brief The SDK's NvRmGpu entry points (0 when the program has none) and the device the layer opened. */
     uint64_t gpu_lib_open, gpu_device_open, gpu_choose_kind, gpu_get_info, gpu_lib, gpu_device;
@@ -238,7 +252,37 @@ static struct {
     bool recorded[RL_NVN_SLOTS];
     rl_fn_entry entries[RL_NVN_SLOTS];
     rl_unit unit;
-} nvn = { .lock = PTHREAD_MUTEX_INITIALIZER };
+    rl_fn slots[RL_NVN_SLOTS];
+} nvn_registry;
+
+static nvn_registry initial = {.lock = PTHREAD_MUTEX_INITIALIZER};
+static nvn_registry *published = &initial;
+static _Thread_local nvn_registry *pending;
+
+static nvn_registry *registry(void)
+{
+    return pending ? pending : __atomic_load_n(&published, __ATOMIC_ACQUIRE);
+}
+#define nvn (*registry())
+
+static void publish_bank(void *data)
+{
+    nvn_registry *bank = data;
+    nvn_async_set_stack(bank->stack_top);
+    memcpy(nvn_slot_fns, bank->slots, sizeof bank->slots);
+    __atomic_store_n(&published, bank, __ATOMIC_RELEASE);
+    pending = NULL;
+}
+
+static void discard_bank(void *data)
+{
+    nvn_registry *bank = data;
+    pending = NULL;
+    if (bank->stack_count)
+        nvn_vm_set(bank->stack_base, (uint64_t)bank->stack_count * PAR_STACK, RL_VM_NONE, 0, RL_VM_DISCARD);
+    pthread_mutex_destroy(&bank->lock);
+    free(bank);
+}
 
 uint64_t nvn_miss(rl_ctx *c, const uint8_t *mem, uint32_t slot)
 {
@@ -260,12 +304,12 @@ static int by_name(const void *a, const void *b)
     return strcmp((*(const nvn_impl *const *)a)->name, (*(const nvn_impl *const *)b)->name);
 }
 
-static int find_impl(const char *name)
+static int find_impl(const nvn_registry *bank, const char *name)
 {
     uint32_t lo = 0, hi = N_IMPLS;
     while (lo < hi) {
         uint32_t mid = (lo + hi) / 2;
-        int c = strcmp(nvn.sorted[mid]->name, name);
+        int c = strcmp(bank->sorted[mid]->name, name);
         if (!c)
             return (int)mid;
         if (c < 0)
@@ -279,7 +323,7 @@ static int find_impl(const char *name)
 /** @brief The slot of name, taking a free one for a name relift does not implement; 0 when none is left. */
 static uint64_t slot_of(const char *name)
 {
-    int k = find_impl(name);
+    int k = find_impl(registry(), name);
     if (k >= 0)
         return nvn.base + 4u * (uint64_t)k;
     uint64_t addr = 0;
@@ -303,14 +347,39 @@ static uint64_t slot_of(const char *name)
     return addr;
 }
 
+static uint64_t lookup_proc(const nvn_registry *bank, const char *name)
+{
+    if (!bank->up || !name)
+        return 0;
+    int k = find_impl(bank, name);
+    if (k >= 0)
+        nvn_stats_lookup(bank->sorted[k]->name, bank->sorted[k]->kind, (uint32_t)k);
+    return k >= 0 ? bank->base + 4u * (uint64_t)k : 0;
+}
+
 uint64_t rl_nvn_proc(const char *name)
 {
-    if (!nvn.up || !name)
-        return 0;
-    int k = find_impl(name);
-    if (k >= 0)
-        nvn_stats_lookup(nvn.sorted[k]->name, nvn.sorted[k]->kind, (uint32_t)k);
-    return k >= 0 ? nvn.base + 4u * (uint64_t)k : 0;
+    const nvn_registry *bank = __atomic_load_n(&published, __ATOMIC_ACQUIRE);
+    rl_startup_read_barrier();
+    return lookup_proc(bank, name);
+}
+
+const char *rl_nvn_proc_name(uint64_t addr)
+{
+    nvn_registry *bank = __atomic_load_n(&published, __ATOMIC_ACQUIRE);
+    rl_startup_read_barrier();
+    if (!bank->up || addr < bank->base)
+        return NULL;
+    uint64_t offset = addr - bank->base;
+    if (offset % 4 || offset / 4 >= RL_NVN_SLOTS)
+        return NULL;
+    uint32_t slot = (uint32_t)(offset / 4);
+    if (slot < N_IMPLS)
+        return bank->sorted[slot]->name;
+    pthread_mutex_lock(&bank->lock);
+    const char *name = slot < bank->used ? bank->names[slot] : NULL;
+    pthread_mutex_unlock(&bank->lock);
+    return name;
 }
 
 int nvn_guest_call(rl_ctx *c, const uint8_t *mem, uint64_t fn, const uint64_t *args, unsigned n, uint64_t *ret)
@@ -385,7 +454,7 @@ static int proc_addr(rl_ctx *c, const uint8_t *mem, const char *name, uint64_t *
         if (rc != RL_OK || *addr)
             return rc;
     }
-    if (k < 0 && find_impl(name) < 0 && nvn.driver_loader) {
+    if (k < 0 && find_impl(registry(), name) < 0 && nvn.driver_loader) {
         int rc = nvn_driver_lookup(c, mem, name, addr);
         if (rc != RL_OK || !*addr) {
             if (rc == RL_OK)
@@ -602,35 +671,35 @@ uint64_t nvnh_nvnDeviceGetProcAddress(rl_ctx *c, const uint8_t *mem)
     return nvn_ret(c);
 }
 
-/** @brief Bytes of each replay worker's guest stack. */
-#define PAR_STACK (4 * HOS_PAGE)
-
-/** @brief The replay workers' guest stacks (hook_start): n stacks of PAR_STACK bytes from base. */
-static struct {
-    uint64_t base;
-    uint32_t n;
-} par_stacks;
-
-uint32_t nvn_par_stacks(void) { return par_stacks.n; }
+uint32_t nvn_par_stacks(void) { return nvn.stack_count; }
 
 void nvn_par_stack_block(uint64_t *lo, uint64_t *hi)
 {
-    *lo = par_stacks.base;
-    *hi = par_stacks.base + (uint64_t)par_stacks.n * PAR_STACK;
+    *lo = nvn.stack_base;
+    *hi = nvn.stack_base + (uint64_t)nvn.stack_count * PAR_STACK;
 }
 
 bool nvn_par_ctx_init(rl_ctx *out, const rl_ctx *from, uint32_t i)
 {
-    if (i >= par_stacks.n)
+    if (i >= nvn.stack_count)
         return false;
     *out = *from;
-    out->sp = par_stacks.base + (uint64_t)(i + 1) * PAR_STACK - 64;
+    out->sp = nvn.stack_base + (uint64_t)(i + 1) * PAR_STACK - 64;
     return true;
 }
 
-static int hook_start(void *user, uint64_t *code_free)
+static int stage_bank(rl_startup *tx, uint64_t *code_free)
 {
-    (void)user;
+    nvn_registry *bank = calloc(1, sizeof *bank);
+    if (!bank || pthread_mutex_init(&bank->lock, NULL) != 0) {
+        free(bank);
+        return -1;
+    }
+    if (rl_startup_defer(tx, publish_bank, discard_bank, bank) != 0) {
+        discard_bank(bank);
+        return -1;
+    }
+    pending = bank;
     nvn_start_driver(NVN_CFG_NATIVE_ORIGIN);
     uint64_t bytes = (4u * RL_NVN_SLOTS + HOS_PAGE - 1) & ~(HOS_PAGE - 1);
     if (!NVN_VM_NATIVE_EXEC && rl_hos_reserve_at(*code_free, bytes) != KR_SUCCESS) {
@@ -651,9 +720,9 @@ static int hook_start(void *user, uint64_t *code_free)
     bool count = nvn_stats_on();
     bool async = nvn_async_enabled() || nvn_drain_stats_on() || nvn_render_thread_configured();
     for (uint32_t i = 0; i < RL_NVN_SLOTS; i++) {
-        nvn_slot_fns[i] = i < N_IMPLS ? (async && !async_whitelisted(nvn.sorted[i]->name) ? nvn.sorted[i]->drained : nvn.sorted[i]->fn)
+        nvn.slots[i] = i < N_IMPLS ? (async && !async_whitelisted(nvn.sorted[i]->name) ? nvn.sorted[i]->drained : nvn.sorted[i]->fn)
                                   : nvn_misses[i];
-        nvn.entries[i] = (rl_fn_entry){ nvn.base + 4u * (uint64_t)i, 4, RL_FN_OVERRIDE, count ? nvn_counts[i] : nvn_slot_fns[i] };
+        nvn.entries[i] = (rl_fn_entry){ nvn.base + 4u * (uint64_t)i, 4, RL_FN_OVERRIDE, count ? nvn_counts[i] : nvn.slots[i] };
     }
     nvn.used = N_IMPLS;
     nvn.unit = (rl_unit){
@@ -665,7 +734,7 @@ static int hook_start(void *user, uint64_t *code_free)
         .flags = RL_UNIT_HOST,
     };
     const rl_unit *u = &nvn.unit;
-    if (rl_units_register(&u, 1) != 0)
+    if (rl_startup_units(tx, &u, 1) != 0)
         return -1;
     if (rl_hos_reserve_at(*code_free, HOS_PAGE) != KR_SUCCESS) {
         rl_log(RL_LOG_ERROR, "nvn", "no guest address space for the DLSS driver callbacks");
@@ -695,7 +764,7 @@ static int hook_start(void *user, uint64_t *code_free)
             rl_log(RL_LOG_ERROR, "nvn", "no guest address space for the replay worker's stack");
             return -1;
         }
-        nvn_async_set_stack(*code_free + sbytes - 64);
+        bank->stack_top = *code_free + sbytes - 64;
         *code_free += sbytes;
     }
     /* The guest stacks of the threads that prepare replay ranges (getter misses run guest code on them): one per host
@@ -707,18 +776,17 @@ static int hook_start(void *user, uint64_t *code_free)
     uint64_t sbytes = (uint64_t)nstacks * PAR_STACK;
     /* At the code region's top, not at code_free: what the loader places after the hooks (native banks, the modules'
      * replaced exports) stays where it was. */
-    if (sbytes > NVN_VM_CODE_END)
+    uint64_t at;
+    if (rl_hos_reserve_code_top(*code_free, sbytes, &at) != KR_SUCCESS)
         return -1;
-    uint64_t at = (NVN_VM_CODE_END - sbytes) & ~(uint64_t)(HOS_PAGE - 1);
-    if (at < *code_free || rl_hos_reserve_at(at, sbytes) != KR_SUCCESS ||
-        rl_hos_reserved_set(at, sbytes, RL_VM_RW, RL_VM_FRESH) != 0) {
+    bank->stack_base = at;
+    bank->stack_count = nstacks;
+    if (rl_hos_reserved_set(at, sbytes, RL_VM_RW, RL_VM_FRESH) != 0) {
         rl_log(RL_LOG_ERROR, "nvn", "no guest address space for the replay workers' stacks");
         return -1;
     }
-    par_stacks.base = at;
-    par_stacks.n = nstacks;
     const rl_unit *cu = &nvn.cb_unit;
-    if (rl_units_register(&cu, 1) != 0)
+    if (rl_startup_units(tx, &cu, 1) != 0)
         return -1;
     nvn.up = true;
     rl_log(RL_LOG_INFO, "nvn", "NVN layer up for %s: %u procs implemented, thunks at 0x%llx", nvn_version_name(),
@@ -726,10 +794,24 @@ static int hook_start(void *user, uint64_t *code_free)
     return 0;
 }
 
+static int hook_start(void *user, uint64_t *code_free)
+{
+    (void)user;
+    rl_startup *tx = rl_startup_current();
+    if (tx)
+        return stage_bank(tx, code_free);
+    tx = rl_startup_begin();
+    if (!tx || stage_bank(tx, code_free) != 0) {
+        rl_startup_abort(tx);
+        return -1;
+    }
+    return rl_startup_commit(tx);
+}
+
 static uint64_t hook_import(void *user, const char *symbol)
 {
     (void)user;
-    return rl_nvn_proc(symbol);
+    return lookup_proc(registry(), symbol);
 }
 
 static rl_fn hook_replace(void *user, const char *symbol)

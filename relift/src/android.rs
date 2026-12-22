@@ -36,7 +36,7 @@ const ACTIVITY: &str = "dev.relift.app.MainActivity";
 
 /// The Java sources of the app, compiled into `classes.dex` with SDL3's
 /// own classes.
-const JAVA: [(&str, &str); 15] = [
+const JAVA: &[(&str, &str)] = &[
     (
         "MainActivity",
         include_str!("android/java/MainActivity.java"),
@@ -51,6 +51,18 @@ const JAVA: [(&str, &str); 15] = [
     ("GpuProbe", include_str!("android/java/GpuProbe.java")),
     ("Restarter", include_str!("android/java/Restarter.java")),
     ("Displays", include_str!("android/java/Displays.java")),
+    (
+        "SecondScreen",
+        include_str!("android/java/SecondScreen.java"),
+    ),
+    (
+        "SecondScreenActivity",
+        include_str!("android/java/SecondScreenActivity.java"),
+    ),
+    (
+        "SecondScreenPolicy",
+        include_str!("android/java/SecondScreenPolicy.java"),
+    ),
     ("GameData", include_str!("android/java/GameData.java")),
     ("DataPages", include_str!("android/java/DataPages.java")),
     ("DataImport", include_str!("android/java/DataImport.java")),
@@ -227,6 +239,14 @@ impl Ndk {
     ///
     /// No NDK, or one without the compiler of `target`.
     pub fn find(settings: &Settings, t: Target) -> Result<Self, BoxError> {
+        Self::find_for(settings, t, false)
+    }
+
+    pub(crate) fn find_command(settings: &Settings, t: Target) -> Result<Self, BoxError> {
+        Self::find_for(settings, t, selected_zig(settings, t).is_some())
+    }
+
+    fn find_for(settings: &Settings, t: Target, zig: bool) -> Result<Self, BoxError> {
         let mut roots = ndk_candidates(settings);
         roots.dedup();
         let root = roots.into_iter().next().ok_or(
@@ -238,7 +258,7 @@ impl Ndk {
             .find(|p| p.is_dir())
             .ok_or_else(|| format!("{}: no toolchains/llvm/prebuilt/*/bin", root.display()))?;
         let clang = bin.join(format!("{}{MIN_API}-clang", t.triple));
-        if !clang.is_file() {
+        if !zig && !clang.is_file() {
             return Err(
                 format!("{}: not in the NDK at {}", clang.display(), root.display()).into(),
             );
@@ -249,6 +269,67 @@ impl Ndk {
             root,
         })
     }
+
+    pub(crate) fn compiler(
+        &self,
+        settings: &Settings,
+        target: Target,
+    ) -> Result<crate::build::Compiler, BoxError> {
+        let Some(zig) = selected_zig(settings, target) else {
+            return Ok(crate::build::Compiler::plain(vec![
+                relift_build::compiler_path(&self.clang)?,
+            ]));
+        };
+        let sysroot = self
+            .clang
+            .parent()
+            .and_then(Path::parent)
+            .ok_or("invalid Android NDK tool path")?
+            .join("sysroot");
+        let sysroot = crate::paths::canonical(&sysroot)
+            .map_err(|e| format!("Android NDK sysroot {}: {e}", sysroot.display()))?;
+        let include = sysroot.join("usr/include");
+        let system_include = include.join(target.triple);
+        let libs = sysroot.join("usr/lib").join(target.triple);
+        let crt = libs.join(MIN_API.to_string());
+        for path in [&include, &system_include, &libs, &crt] {
+            if !path.is_dir() || path.to_str().is_none_or(|s| s.contains(['\n', '\r'])) {
+                return Err(
+                    format!("invalid Android NDK sysroot directory {}", path.display()).into(),
+                );
+            }
+        }
+        let config = format!(
+            "include_dir={}\nsys_include_dir={}\ncrt_dir={}\ncc_dir={}\nmsvc_lib_dir=\nkernel32_lib_dir=\ndarwin_sdk_dir=\n",
+            include.display(),
+            system_include.display(),
+            crt.display(),
+            crt.display()
+        );
+        let id = relift_switch_formats::hex(&relift_switch_formats::sha256(config.as_bytes()));
+        let dir = cache_root(settings)?.join("android");
+        std::fs::create_dir_all(&dir)?;
+        let path = crate::paths::canonical(&dir)?.join(format!("zig-libc-{id}.txt"));
+        relift_cache::write_if_changed(&path, config.as_bytes())?;
+        Ok(crate::build::Compiler {
+            args: vec![
+                relift_build::compiler_path(&zig)?,
+                "cc".into(),
+                "-target".into(),
+                format!("{}.{MIN_API}", target.triple),
+                "-dynamic".into(),
+                format!("-L{}", crt.display()),
+                format!("-L{}", libs.display()),
+            ],
+            env: vec![("ZIG_LIBC".into(), path.display().to_string())],
+        })
+    }
+}
+
+fn selected_zig(settings: &Settings, target: Target) -> Option<PathBuf> {
+    (target.name == "android-arm64" && settings.toolchain.clang.as_os_str().is_empty())
+        .then(|| crate::build::tool(&settings.toolchain.zig, "zig"))
+        .flatten()
 }
 
 impl Sdk {
@@ -444,6 +525,7 @@ pub struct Apk<'a> {
     pub fonts: Option<&'a Path>,
     /// What the settings pages say about the game.
     pub about: &'a About,
+    screenfx_llvm: bool,
 }
 
 /// What the settings pages say about the game and offer for it.
@@ -585,6 +667,7 @@ fn manifest(a: &Apk<'_>, sdk: &Sdk, debuggable: bool) -> String {
       <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts"/>
     </activity>
     <activity android:name="dev.relift.app.SettingsActivity" android:exported="false" android:taskAffinity="{package}.settings" android:excludeFromRecents="true" android:screenOrientation="behind" android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"/>
+    <activity android:name="dev.relift.app.SecondScreenActivity" android:exported="false" android:taskAffinity="{package}.companion" android:excludeFromRecents="true" android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"/>
     <activity android:name="dev.relift.app.Restarter" android:exported="false" android:process=":restart" android:taskAffinity="{package}.restart" android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
     <service android:name="dev.relift.app.GpuProbe" android:exported="false" android:process=":gpucheck"/>
 {data}  </application>
@@ -688,7 +771,7 @@ pub fn package(
     stem: &str,
     launcher: &Launcher,
     data_manifest: Option<&[u8]>,
-    fonts: Option<&Path>,
+    (fonts, screenfx_llvm): (Option<&Path>, bool),
     ui: &mut Ui,
 ) -> Result<PathBuf, BoxError> {
     let dir = exe.parent().ok_or("the program has no folder")?;
@@ -709,6 +792,7 @@ pub fn package(
             data_manifest,
             fonts,
             about: &launcher.about,
+            screenfx_llvm,
         },
         &a.sdk,
         &a.ndk,
@@ -958,6 +1042,30 @@ fn compiled_resources(w: &Path) -> Result<Vec<(String, Vec<u8>)>, BoxError> {
     Ok(out)
 }
 
+fn add_runtime_notices(z: &mut zip::Zip, screenfx_llvm: bool) -> std::io::Result<()> {
+    crate::runtime_notices::stage_for(screenfx_llvm, |name, bytes| {
+        z.add(&format!("assets/licenses/{name}"), bytes.to_vec());
+        Ok(())
+    })
+}
+
+#[test]
+fn apk_assets_contain_the_exact_runtime_notices() {
+    for linked in [false, true] {
+        let mut apk = zip::Zip::default();
+        add_runtime_notices(&mut apk, linked).unwrap();
+        let bytes = apk.finish().unwrap();
+        let entries = zip::entries(&bytes).unwrap();
+        crate::runtime_notices::assert_staged_notices(linked, |file| {
+            let name = format!("assets/licenses/{file}");
+            let mut matches = entries.iter().filter(|entry| entry.name == name);
+            let data = matches.next().map(|entry| entry.data);
+            assert!(matches.next().is_none(), "duplicate APK asset: {name}");
+            data
+        });
+    }
+}
+
 pub fn build_apk(a: &Apk<'_>, sdk: &Sdk, ndk: &Ndk, signing: &Signing) -> Result<(), BoxError> {
     let w = a.work;
     let _ = std::fs::remove_dir_all(w);
@@ -965,7 +1073,7 @@ pub fn build_apk(a: &Apk<'_>, sdk: &Sdk, ndk: &Ndk, signing: &Signing) -> Result
         std::fs::create_dir_all(w.join(d))?;
     }
     let mut sources = Vec::new();
-    for (class, text) in JAVA {
+    for &(class, text) in JAVA {
         let f = w.join("java").join(format!("{class}.java"));
         relift_cache::write_if_changed(&f, text.as_bytes())?;
         sources.push(f);
@@ -1061,10 +1169,7 @@ pub fn build_apk(a: &Apk<'_>, sdk: &Sdk, ndk: &Ndk, signing: &Signing) -> Result
     for (name, text) in a.deps.adrenotools.iter().flat_map(|t| &t.licenses) {
         z.add(&format!("assets/licenses/{name}.txt"), std::fs::read(text)?);
     }
-    crate::runtime_notices::stage(|name, bytes| {
-        z.add(&format!("assets/licenses/{name}"), bytes.to_vec());
-        Ok(())
-    })?;
+    add_runtime_notices(&mut z, a.screenfx_llvm)?;
     let unaligned = w.join("unaligned.apk");
     relift_cache::write_if_changed(&unaligned, &z.finish()?)?;
     let aligned = w.join("aligned.apk");
@@ -1179,7 +1284,7 @@ mod tests {
             assert!(ui.contains(&format!("l ? {l} : {d};")), "{l} {d}");
         }
         assert!(ui.contains("UI_MODE_NIGHT_MASK"));
-        for (name, java) in JAVA {
+        for &(name, java) in JAVA {
             if name == "Ui" || name == "DataPages" {
                 assert!(
                     !java.contains("Color.WHITE"),
@@ -1281,6 +1386,7 @@ mod tests {
         let sdk = test_sdk();
         let deps = test_deps();
         let a = Apk {
+            screenfx_llvm: false,
             package: "dev.relift.game.x",
             label: "A & \"B\"",
             icons: &[],
@@ -1381,6 +1487,7 @@ mod tests {
         let sdk = test_sdk();
         let deps = test_deps();
         let a = Apk {
+            screenfx_llvm: false,
             package: "dev.relift.game.gba",
             label: "GBA",
             icons: &[],

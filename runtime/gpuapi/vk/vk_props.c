@@ -710,12 +710,18 @@ static VkFormatProperties guest_format(vkf_call *k, VkPhysicalDevice pd, VkForma
     VkFormatProperties h = { 0 };
     if (s.linearTilingFeatures || s.optimalTilingFeatures || s.bufferFeatures) {
         PFN_vkGetPhysicalDeviceFormatProperties fp = VKF_FN(k->fns, vkGetPhysicalDeviceFormatProperties);
+        const VkFormatFeatureFlags readback = VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT;
+        VkFormat native = vkf_host_format(k->fns, pd, format);
         VkFormat sub = vkf_decode_host_format(k->fns, pd, format);
-        fp(pd, sub == format ? vkf_host_format(k->fns, pd, format) : format, &h);
+        fp(pd, native, &h);
+        if (native != format) {
+            h.linearTilingFeatures &= ~readback;
+            h.optimalTilingFeatures &= ~readback;
+        }
         if (sub != format) {
             VkFormatProperties o = { 0 };
             fp(pd, sub, &o);
-            h.optimalTilingFeatures = o.optimalTilingFeatures;
+            h.optimalTilingFeatures = o.optimalTilingFeatures & ~readback;
         }
     }
     VkFormatProperties g = {
@@ -806,7 +812,9 @@ uint64_t vkh_vkGetPhysicalDeviceImageFormatProperties(rl_ctx *restrict c, uint8_
         VkImageCreateFlags flags = (VkImageCreateFlags)c->x[5];
         VkFormat hf = image_host_format(&k, pd, format, tiling, &flags);
         decoded = vkf_decode_format_of(format) && hf != format;
-        r = VKF_FN(k.fns, vkGetPhysicalDeviceImageFormatProperties)(pd, hf, type, tiling, (VkImageUsageFlags)c->x[4], flags, &p);
+        VkImageUsageFlags usage = (VkImageUsageFlags)c->x[4];
+        if (hf == format || !(usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
+            r = VKF_FN(k.fns, vkGetPhysicalDeviceImageFormatProperties)(pd, hf, type, tiling, usage, flags, &p);
     }
     if (r >= 0)
         clamp_image_format(&p, type, decoded);
@@ -835,7 +843,8 @@ uint64_t vkh_vkGetPhysicalDeviceImageFormatProperties2(rl_ctx *restrict c, uint8
         VkImageCreateFlags flags = info->flags;
         info->format = image_host_format(&k, pd, guest, info->tiling, &info->flags);
         decoded = vkf_decode_format_of(guest) && info->format != guest;
-        r = f(pd, info, out);
+        if (info->format == guest || !(info->usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
+            r = f(pd, info, out);
         info->format = guest;
         info->flags = flags;
     }
@@ -1014,7 +1023,7 @@ void vkf_note_set_layout(vkf_call *k)
         return;
     set_counts *t = malloc(sizeof *t);
     if (!t)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("vk", "cannot allocate descriptor set counts");
     count_set(k, k->c->x[1], t);
     pthread_mutex_lock(&g_sets_lock);
     if (!g_sets)

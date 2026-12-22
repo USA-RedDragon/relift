@@ -484,3 +484,52 @@ impl Core {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use relift_ir::{RegDecl, RegFile};
+
+    #[test]
+    fn guarded_overwrite_preserves_pending_value_and_flushes_in_slot_order() {
+        let regs = RegFile::new(
+            "shadow",
+            &[
+                RegDecl {
+                    name: "lo",
+                    width: Width::W32,
+                },
+                RegDecl {
+                    name: "hi",
+                    width: Width::W32,
+                },
+                RegDecl {
+                    name: "guard",
+                    width: Width::W1,
+                },
+            ],
+        );
+        let mut b = Builder::new(regs, Width::W32, 0);
+        let mut core = Core::new(0, None, Endian::Big);
+        let guard = core.get(&mut b, Reg(2));
+        let old = b.konst(Width::W32, 1);
+        let new = b.konst(Width::W32, 2);
+        core.set(&mut b, Reg(1), old, None);
+        core.set(&mut b, Reg(0), new, None);
+        core.set(&mut b, Reg(1), new, Some(guard));
+        let merged = core.get(&mut b, Reg(1));
+        assert_eq!(b.op(merged), Some(&Op::Select(guard, new, old)));
+        core.finish(&mut b);
+        core.finish(&mut b);
+        let writes: Vec<_> = b
+            .jump(4, 4)
+            .insts
+            .into_iter()
+            .filter_map(|i| match i.op {
+                Op::Set(r, v) => Some((r, v)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(writes, [(Reg(0), new), (Reg(1), merged)]);
+    }
+}

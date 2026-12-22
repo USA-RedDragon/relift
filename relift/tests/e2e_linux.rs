@@ -20,6 +20,9 @@
 
 mod tiny;
 
+#[path = "e2e_linux/library_native.rs"]
+mod library_native;
+
 use std::path::Path;
 
 use relift_objfile::synth::{Builder, SegmentSpec};
@@ -64,21 +67,20 @@ fn program() -> Vec<u8> {
 }
 
 fn built(
-    root: &Path,
+    project: &Path,
     program: &Path,
     cache: &str,
     (trampoline, cold, dev): (bool, bool, bool),
     sysroot: Option<&str>,
 ) -> (std::path::PathBuf, String) {
-    let project = root.join("sample");
-    std::fs::create_dir_all(&project).expect("the project dir is creatable");
+    std::fs::create_dir_all(project).expect("the project dir is creatable");
     let image = program.display().to_string();
     let mut args = vec!["--cache-dir", cache, "import"];
     if let Some(s) = sysroot {
         args.extend(["--sysroot", s]);
     }
     args.push(&image);
-    let out = tiny::relift(&project, &args);
+    let out = tiny::relift(project, &args);
     assert!(
         out.status.success(),
         "{}",
@@ -92,7 +94,7 @@ fn built(
         args.push("--dev");
     }
     let out = tiny::relift_env(
-        &project,
+        project,
         &args,
         &[
             ("RELIFT_EMIT_TRAMPOLINE", forced),
@@ -107,29 +109,42 @@ fn built(
         !trampoline || stderr.contains("returns: trampoline mode"),
         "{stderr}"
     );
+    let name = project.file_name().unwrap().to_str().unwrap();
     let exe = Path::new(cache)
-        .join("projects/sample/build/host")
-        .join(format!("sample{}", std::env::consts::EXE_SUFFIX));
+        .join("projects")
+        .join(name)
+        .join("build/host")
+        .join(relift::progname::program_of(name));
     (exe, stderr.into_owned())
 }
 
-/// Programs built and run at once by the corpus test: each build compiles
-/// with four jobs, and one large file at the end of it leaves the other
-/// cores idle.
-const WORKERS: usize = 4;
+/// Leave room for overlapping host compiles without exceeding four corpus workers.
+fn corpus_workers(available: Option<u64>) -> usize {
+    const MAX: usize = 4;
+    const BYTES_PER_BUILD: u64 = 3 << 30;
+    available.map_or(MAX, |room| {
+        (room / BYTES_PER_BUILD).clamp(1, MAX as u64) as usize
+    })
+}
 
 /// Builds the corpus program `name` in a directory of its own under `root`,
 /// in trampoline mode or not, runs it, and checks its output and status
 /// against the files of its corpus directory.
-fn check_program(root: &Path, corpus: &Path, programs: &Path, name: &str, trampoline: bool) {
+fn check_program(
+    root: &Path,
+    corpus: &Path,
+    programs: &Path,
+    cache: &str,
+    name: &str,
+    trampoline: bool,
+) {
     let mode = if trampoline { "trampoline" } else { "direct" };
     let root = root.join(format!("{name}-{mode}"));
     std::fs::create_dir_all(&root).expect("the program dir is creatable");
-    let cache = root.join("cache").display().to_string();
     let (exe, note) = built(
         &root,
         &programs.join(name),
-        &cache,
+        cache,
         (trampoline, name == "hello.static" && !trampoline, false),
         None,
     );
@@ -178,7 +193,13 @@ fn a_hand_assembled_program_builds_and_exits_with_its_status() {
     std::fs::create_dir_all(&root).expect("the scratch dir is creatable");
     relift_cache::write_if_changed(&elf, &program()).expect("the program is writable");
     let cache = root.join("cache").display().to_string();
-    let (exe, _) = built(&root, &elf, &cache, (false, false, false), None);
+    let (exe, _) = built(
+        &root.join("sample"),
+        &elf,
+        &cache,
+        (false, false, false),
+        None,
+    );
     let out = relift_proc::command(&exe)
         .env("RELIFT_REPORT_DIR", &root)
         .output()
@@ -227,7 +248,13 @@ fn run_raw(name: &str, code: &[u32]) -> Option<std::process::Output> {
     relift_cache::write_if_changed(&elf, &program_with_data(code))
         .expect("the program is writable");
     let cache = root.join("cache").display().to_string();
-    let (exe, _) = built(&root, &elf, &cache, (false, false, false), None);
+    let (exe, _) = built(
+        &root.join("sample"),
+        &elf,
+        &cache,
+        (false, false, false),
+        None,
+    );
     let out = relift_proc::command(&exe)
         .env("RELIFT_REPORT_DIR", &root)
         .output()
@@ -406,9 +433,10 @@ fn corpus_part(part: usize, of: usize) {
     .filter(|(i, _)| i % of == part)
     .map(|(_, w)| w)
     .collect();
+    let cache = root.join("cache").display().to_string();
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|scope| {
-        let workers: Vec<_> = (0..WORKERS.min(work.len()))
+        let workers: Vec<_> = (0..corpus_workers(relift_build::available_memory()).min(work.len()))
             .map(|_| {
                 scope.spawn(|| {
                     loop {
@@ -416,7 +444,7 @@ fn corpus_part(part: usize, of: usize) {
                         let Some(&(name, trampoline)) = work.get(i) else {
                             return;
                         };
-                        check_program(&root, &corpus, &programs, name, trampoline);
+                        check_program(&root, &corpus, &programs, &cache, name, trampoline);
                     }
                 })
             })
@@ -465,6 +493,311 @@ fn cross_sysroot() -> String {
         .expect("the loader's directory has a parent")
         .display()
         .to_string()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn wasm_library_emits_the_typed_bridge_and_lifted_units() {
+    if relift_build::find_tool("aarch64-linux-gnu-gcc").is_none() {
+        relift_build::skip_test("needs the Linux AArch64 cross compiler");
+        return;
+    }
+    let root = tiny::scratch("e2e-wasm-library");
+    let project = root.join("sample");
+    std::fs::create_dir_all(&project).unwrap();
+    for (name, text) in [
+        (
+            "demo.c",
+            "unsigned long add(unsigned long x, unsigned long y) { return x + y; }",
+        ),
+        (
+            "api.toml",
+            "namespace='demo'\n[exports]\nadd='u64(u64,u64)'",
+        ),
+        (
+            "relift.toml",
+            "[library]\nguest='linux'\nnamespace='demo'\nroot='demo.so'\nabi='api.toml'",
+        ),
+    ] {
+        relift_cache::write_if_changed(&project.join(name), text.as_bytes()).unwrap();
+    }
+    assert!(
+        relift_proc::command("aarch64-linux-gnu-gcc")
+            .current_dir(&project)
+            .args([
+                "-O2",
+                "-shared",
+                "-nostdlib",
+                "-fPIC",
+                "demo.c",
+                "-o",
+                "demo.so"
+            ])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let run = |extra: &[&str]| {
+        relift_proc::command(env!("CARGO_BIN_EXE_relift"))
+            .current_dir(&project)
+            .arg("--cache-dir")
+            .arg(root.join("cache"))
+            .args(["build", "--target", "wasm32-wasip1"])
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    for args in [
+        &["--dev"][..],
+        &["--crate-type", "static"],
+        &["--target", "wasm32-wasip1"],
+    ] {
+        assert!(!run(args).status.success());
+    }
+    let out = run(&[]);
+    assert!(out.status.success(), "{out:?}");
+    let c = root.join("cache/projects/sample/build/wasm32-wasip1/c");
+    for file in [
+        "demo.h",
+        "bridge.c",
+        "image.c",
+        "0/unit.c",
+        "0/relift_prelude.h",
+    ] {
+        assert!(c.join(file).is_file(), "missing {file}");
+    }
+    assert!(
+        std::fs::read_to_string(c.join("bridge.c"))
+            .unwrap()
+            .contains("demo_call_add")
+    );
+    assert!(!project.join("build/library").exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_library_builds_with_only_zig_on_path() {
+    use std::collections::BTreeSet;
+
+    for tool in [
+        "clang",
+        "zig",
+        "aarch64-linux-gnu-gcc",
+        "ar",
+        "objcopy",
+        "nm",
+        "readelf",
+    ] {
+        if relift_build::find_tool(tool).is_none() {
+            assert!(
+                std::env::var_os("RELIFT_LINUX_REQUIRE").is_none(),
+                "missing {tool}"
+            );
+            relift_build::skip_test(&format!("no {tool}"));
+            return;
+        }
+    }
+    let clang = relift_build::find_tool("clang").unwrap();
+    let zig = relift_build::find_tool("zig").unwrap();
+    let root = tiny::scratch("e2e-library-zig-only");
+    let zig_path = root.join("bin");
+    std::fs::create_dir(&zig_path).unwrap();
+    let managed_zig = zig_path.join("zig");
+    relift_cache::write_if_changed(
+        &managed_zig,
+        br#"#!/bin/sh
+case "$1" in
+    cc) [ "$2:$3" = "-target:$RELIFT_TEST_TRIPLE" ] || exit 78 ;;
+    ar) [ "$#" = 4 ] && [ "$2" = qcs ] && [ "$3" = "$RELIFT_TEST_OBJ/librelift_rt.a" ] && [ "$4" = "@$RELIFT_TEST_OBJ/runtime.rsp" ] || exit 78 ;;
+    *) exit 78 ;;
+esac
+exec "$RELIFT_TEST_ZIG" "$@"
+"#,
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&managed_zig, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../guests/linux/guest/library");
+    let checked = |cmd: &mut std::process::Command| {
+        let out = cmd.output().unwrap();
+        assert!(
+            out.status.success(),
+            "{cmd:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let run = |name: &str, zig_only: bool| {
+        let project = root.join(name);
+        std::fs::create_dir(&project).unwrap();
+        checked(
+            relift_proc::command("aarch64-linux-gnu-gcc")
+                .current_dir(&project)
+                .args([
+                    "-shared",
+                    "-nostdlib",
+                    "-O2",
+                    "-fPIC",
+                    "-Wl,-z,now",
+                    "-o",
+                    "counter.so",
+                ])
+                .arg(fixture.join("counter.c")),
+        );
+        let bin = std::env::var_os("RELIFT_TEST_BIN")
+            .unwrap_or_else(|| env!("CARGO_BIN_EXE_relift").into());
+        let cli = || {
+            let mut cmd = relift_proc::command(&bin);
+            cmd.current_dir(&project)
+                .env_remove("RELIFT_TOOLCHAIN_CLANG")
+                .env_remove("RELIFT_TOOLCHAIN_ZIG")
+                .env_remove("RELIFT_TOOLCHAIN_NINJA")
+                .env_remove("RELIFT_NINJA")
+                .env("RELIFT_ZIG", &managed_zig)
+                .env("RELIFT_TEST_ZIG", &zig)
+                .env(
+                    "RELIFT_TEST_OBJ",
+                    project
+                        .canonicalize()
+                        .unwrap()
+                        .join("build/library/demo/obj"),
+                )
+                .env(
+                    "RELIFT_TEST_TRIPLE",
+                    format!("{}-linux-gnu", std::env::consts::ARCH),
+                )
+                .arg("--cache-dir")
+                .arg(project.join("cache"));
+            if zig_only {
+                cmd.env("PATH", &zig_path);
+            } else {
+                cmd.arg("--toolchain.clang").arg(&clang);
+            }
+            cmd
+        };
+        checked(
+            cli()
+                .args(["import", "--as", "library", "--abi"])
+                .arg(fixture.join("api.toml"))
+                .arg("counter.so"),
+        );
+        checked(cli().args(["build", "--crate-type", "shared,static"]));
+        project.join("build/library/demo")
+    };
+    let reference = run("clang", false);
+    let candidate = run("zig", true);
+    let symbols = |path: &Path, flags: &str| {
+        let mut rows: Vec<_> = checked(relift_proc::command("nm").arg(flags).arg(path))
+            .lines()
+            .filter(|line| !line.is_empty() && !line.ends_with(':'))
+            .map(str::to_owned)
+            .collect();
+        rows.sort_unstable();
+        rows
+    };
+    let sections = |path: &Path| {
+        checked(relift_proc::command("readelf").args(["-WS"]).arg(path))
+            .lines()
+            .filter_map(|line| {
+                let f: Vec<_> = line.split_once(']')?.1.split_ascii_whitespace().collect();
+                let (name, kind, size, entsize, align) =
+                    (*f.first()?, *f.get(1)?, *f.get(4)?, *f.get(5)?, *f.last()?);
+                if matches!(name, ".strtab" | ".shstrtab") || f.len() < 9 {
+                    return None;
+                }
+                let flags = if f.len() == 10 { f[6] } else { "" };
+                Some((
+                    name.to_owned(),
+                    (
+                        kind.to_owned(),
+                        size.to_owned(),
+                        entsize.to_owned(),
+                        flags.to_owned(),
+                        align.to_owned(),
+                    ),
+                ))
+            })
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let exported = |path: &Path| {
+        symbols(path, "-DgP")
+            .iter()
+            .filter_map(|line| {
+                let mut f = line.split_ascii_whitespace();
+                let name = f.next()?;
+                let binding = f.next()?;
+                f.next()?;
+                Some((name.to_owned(), binding.to_owned()))
+            })
+            .collect::<BTreeSet<_>>()
+    };
+    for dir in [&reference, &candidate] {
+        let obj = dir.join("obj");
+        let gnu = obj.join("oracle.o");
+        checked(relift_proc::command("objcopy").current_dir(&obj).args([
+            "--keep-global-symbols=symbols",
+            "joined.o",
+            "oracle.o",
+        ]));
+        let extracted = relift_proc::command("ar")
+            .arg("p")
+            .arg(dir.join("libdemo.a"))
+            .arg("product.o")
+            .output()
+            .unwrap();
+        assert!(extracted.status.success());
+        let member = obj.join("archive-member.o");
+        relift_cache::write_if_changed(&member, &extracted.stdout).unwrap();
+        assert_eq!(symbols(&member, "-aP"), symbols(&gnu, "-aP"));
+        assert_eq!(sections(&member), sections(&gnu));
+        let mut index = checked(
+            relift_proc::command("nm")
+                .arg("--print-armap")
+                .arg(dir.join("libdemo.a")),
+        )
+        .lines()
+        .filter_map(|line| line.strip_suffix(" in product.o").map(str::to_owned))
+        .collect::<Vec<_>>();
+        index.sort_unstable();
+        let allowlist = std::fs::read_to_string(obj.join("symbols")).unwrap();
+        let mut public: Vec<_> = allowlist.lines().collect();
+        public.sort_unstable();
+        assert_eq!(index, public);
+    }
+    let work = reference.join("obj");
+    let oracle = work.join("oracle.so");
+    checked(relift_proc::command(&clang).current_dir(&work).args([
+        "-shared",
+        "-Wl,-z,defs,-z,now,-z,relro,--version-script=exports.map,-soname,libdemo.so",
+        "oracle.o",
+        "-pthread",
+        "-lm",
+        "-o",
+        "oracle.so",
+    ]));
+    let native = reference.join("libdemo.so");
+    let managed = candidate.join("libdemo.so");
+    let expected = exported(&oracle);
+    assert!(expected.contains(&("demo_call_add".to_owned(), "T".to_owned())));
+    assert!(expected.iter().all(|(name, _)| name.starts_with("demo_")));
+    assert_eq!(exported(&native), expected);
+    assert_eq!(exported(&managed), expected);
+    assert_eq!(sections(&native), sections(&oracle));
+    let runtime_sections = |path: &Path| {
+        sections(path)
+            .into_iter()
+            .filter(|(name, _)| {
+                matches!(
+                    name.as_str(),
+                    ".text" | ".rodata" | ".bss" | ".tbss" | ".data.rel.ro"
+                )
+            })
+            .map(|(name, (kind, _, _, flags, _))| (name, kind, flags.replace(['M', 'S'], "")))
+            .collect::<BTreeSet<_>>()
+    };
+    let runtime = runtime_sections(&oracle);
+    assert_eq!(runtime.len(), 5);
+    assert_eq!(runtime_sections(&managed), runtime);
 }
 
 #[test]
@@ -582,7 +915,13 @@ fn dynamic_corpus_programs_print_what_they_printed_on_arm64_linux() {
         let (name, modes) = ("shared_lib.dyn", (false, false, true));
         let _ = std::fs::remove_dir_all(root.join("sample"));
         let _ = std::fs::remove_dir_all(kept.join("projects"));
-        let (exe, _) = built(&root, &programs.join(name), &cache, modes, Some(&sysroot));
+        let (exe, _) = built(
+            &root.join("sample"),
+            &programs.join(name),
+            &cache,
+            modes,
+            Some(&sysroot),
+        );
         prune_lifted(&kept);
         let dir = corpus.join(name.split('.').next().expect("a name"));
         let out = relift_proc::command(&exe)

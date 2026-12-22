@@ -22,6 +22,7 @@
 #include <relift/appinfo.h>
 #include <relift/settings.h>
 #include <relift/touchpad.h>
+#include <relift/window.h>
 
 #include <dirent.h>
 #include <math.h>
@@ -41,34 +42,29 @@
 #define MAPWIN_SIZE (1ull << 30)
 #define CALLBACK_FN 0x09000000ull
 
-__attribute__((constructor(200))) static void skip_without_vulkan(void)
+static VkResult probe_host_devices(PFN_vkGetInstanceProcAddr gipa, bool list, uint32_t *count)
 {
-    if (rl_hostlib_vulkan_gipa() || getenv("RELIFT_VK_REQUIRE"))
-        return;
-    fprintf(stderr, "relift runtime tests: no host Vulkan loader; Vulkan forwarding tests skipped\n");
-    _exit(0);
-}
-
-__attribute__((constructor(201))) static void list_devices(void)
-{
-    if (!getenv("RELIFT_VK_LIST_DEVICES"))
-        return;
-    void *g = rl_hostlib_vulkan_gipa();
-    PFN_vkGetInstanceProcAddr gipa;
-    memcpy(&gipa, &g, sizeof gipa);
     PFN_vkCreateInstance create = (PFN_vkCreateInstance)gipa(NULL, "vkCreateInstance");
     PFN_vkEnumerateInstanceExtensionProperties props =
         (PFN_vkEnumerateInstanceExtensionProperties)gipa(NULL, "vkEnumerateInstanceExtensionProperties");
     if (!create || !props)
-        _exit(0);
+        return VK_ERROR_INITIALIZATION_FAILED;
     uint32_t n = 0;
-    props(NULL, &n, NULL);
+    VkResult vr = props(NULL, &n, NULL);
+    if (vr != VK_SUCCESS)
+        return vr;
     VkExtensionProperties *ext = calloc(n ? n : 1, sizeof *ext);
-    props(NULL, &n, ext);
+    if (!ext)
+        return VK_ERROR_OUT_OF_HOST_MEMORY;
+    vr = props(NULL, &n, ext);
+    if (vr != VK_SUCCESS) {
+        free(ext);
+        return vr;
+    }
     const char *portability = "VK_KHR_portability_enumeration";
     bool have = false;
     for (uint32_t i = 0; i < n; i++)
-        have = have || !strcmp(ext[i].extensionName, portability);
+        have |= !strcmp(ext[i].extensionName, portability);
     free(ext);
     VkInstanceCreateInfo ci = {
         .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
@@ -77,21 +73,59 @@ __attribute__((constructor(201))) static void list_devices(void)
         .ppEnabledExtensionNames = &portability,
     };
     VkInstance inst = NULL;
-    if (create(&ci, NULL, &inst) < 0)
-        _exit(0);
+    vr = create(&ci, NULL, &inst);
+    if (vr == VK_ERROR_INCOMPATIBLE_DRIVER)
+        return VK_SUCCESS;
+    if (vr != VK_SUCCESS)
+        return vr;
+    PFN_vkDestroyInstance destroy = (PFN_vkDestroyInstance)gipa(inst, "vkDestroyInstance");
     PFN_vkEnumeratePhysicalDevices enumerate = (PFN_vkEnumeratePhysicalDevices)gipa(inst, "vkEnumeratePhysicalDevices");
     PFN_vkGetPhysicalDeviceProperties properties =
         (PFN_vkGetPhysicalDeviceProperties)gipa(inst, "vkGetPhysicalDeviceProperties");
-    VkPhysicalDevice pd[16];
-    uint32_t count = 16;
-    if (enumerate(inst, &count, pd) >= 0)
-        for (uint32_t i = 0; i < count; i++) {
-            VkPhysicalDeviceProperties p;
-            properties(pd[i], &p);
-            printf("%s\n", p.deviceName);
-        }
-    fflush(stdout);
-    _exit(0);
+    if (!destroy)
+        return VK_ERROR_INITIALIZATION_FAILED;
+    vr = enumerate ? enumerate(inst, count, NULL) : VK_ERROR_INITIALIZATION_FAILED;
+    if (vr == VK_SUCCESS && list && *count) {
+        VkPhysicalDevice *pd = calloc(*count, sizeof *pd);
+        vr = !pd ? VK_ERROR_OUT_OF_HOST_MEMORY : !properties ? VK_ERROR_INITIALIZATION_FAILED
+                                                           : enumerate(inst, count, pd);
+        if (vr == VK_SUCCESS)
+            for (uint32_t i = 0; i < *count; i++) {
+                VkPhysicalDeviceProperties prop;
+                properties(pd[i], &prop);
+                printf("%s\n", prop.deviceName);
+            }
+        free(pd);
+    }
+    destroy(inst, NULL);
+    return vr;
+}
+
+__attribute__((constructor(200))) static void probe_vulkan(void)
+{
+    bool list = getenv("RELIFT_VK_LIST_DEVICES") != NULL;
+    void *raw = rl_hostlib_vulkan_gipa();
+    if (!raw) {
+        if (list)
+            _exit(0);
+        t_skip_suite("no host Vulkan loader");
+        return;
+    }
+    PFN_vkGetInstanceProcAddr gipa;
+    memcpy(&gipa, &raw, sizeof gipa);
+    uint32_t count = 0;
+    VkResult vr = probe_host_devices(gipa, list, &count);
+    if (list) {
+        fflush(stdout);
+        _exit(vr == VK_SUCCESS ? 0 : 1);
+    }
+    if (vr != VK_SUCCESS) {
+        t_fail_suite("host Vulkan device enumeration");
+    } else if (!count) {
+        t_skip_suite("no usable host Vulkan ICD or physical device");
+    } else {
+        t_device_probed_suite();
+    }
 }
 
 static const rl_guest_desc vk_guest = {
@@ -178,7 +212,7 @@ static uint64_t gcall(const char *name, const uint64_t *args, unsigned n)
 {
     uint64_t fn = gipa(g_inst, name);
     if (!fn) {
-        fprintf(stderr, "no guest address for %s\n", name);
+        t_note("no guest address for %s\n", name);
         return (uint32_t)VK_ERROR_FEATURE_NOT_PRESENT;
     }
     return gcall_addr(fn, args, n);
@@ -219,7 +253,7 @@ static int boot_with(const rl_vk_surface_provider *surfaces, void *gipa)
         .gipa = gipa,
     };
     if (rl_vk_init(&cfg) != 0) {
-        fprintf(stderr, "no host Vulkan: install a Vulkan loader and driver (mesa lavapipe works headless)\n");
+        t_note("no host Vulkan: install a Vulkan loader and driver (mesa lavapipe works headless)\n");
         return -1;
     }
     const rl_unit *u = rl_vk_unit();
@@ -251,7 +285,7 @@ static uint64_t make_instance(const char *const *exts, unsigned n_exts, uint64_t
     g_inst = 0;
     int32_t r = VKR(G("vkCreateInstance", gput(&ci, sizeof ci), 0, out));
     if (r != VK_SUCCESS) {
-        fprintf(stderr, "vkCreateInstance: %d\n", r);
+        t_note("vkCreateInstance: %d\n", r);
         return 0;
     }
     g_inst = g64(out);
@@ -261,7 +295,7 @@ static uint64_t make_instance(const char *const *exts, unsigned n_exts, uint64_t
 static uint32_t physical_devices(uint64_t *out, uint32_t cap)
 {
     uint64_t gn = galloc(4);
-    if (VKR(G("vkEnumeratePhysicalDevices", g_inst, gn, 0)) != VK_SUCCESS)
+    if (!T_CHECK_SETUP(VKR(G("vkEnumeratePhysicalDevices", g_inst, gn, 0)) == VK_SUCCESS))
         return 0;
     uint32_t n = g32(gn);
     if (n > cap)
@@ -269,7 +303,7 @@ static uint32_t physical_devices(uint64_t *out, uint32_t cap)
     rl_st32(g_mem, gn, n);
     uint64_t arr = galloc(8ull * n);
     int32_t r = VKR(G("vkEnumeratePhysicalDevices", g_inst, gn, arr));
-    if (r != VK_SUCCESS && r != VK_INCOMPLETE)
+    if (!T_CHECK_SETUP(r == VK_SUCCESS || r == VK_INCOMPLETE))
         return 0;
     n = g32(gn);
     for (uint32_t i = 0; i < n; i++)
@@ -316,7 +350,7 @@ static uint64_t make_device(uint64_t pd, uint32_t qf, const char *const *exts, u
     uint64_t out = galloc(8);
     int32_t r = VKR(G("vkCreateDevice", pd, gput(&dci, sizeof dci), 0, out));
     if (r != VK_SUCCESS) {
-        fprintf(stderr, "vkCreateDevice: %d\n", r);
+        t_note("vkCreateDevice: %d\n", r);
         return 0;
     }
     return g64(out);
@@ -429,6 +463,33 @@ TEST(vk_capture_is_written_off_the_presenting_thread)
     rl_vk_capture(NULL);
 }
 
+TEST(vk_stop_capture_names_each_image_without_a_present_time)
+{
+    char dir[512], first[600], second[600], present[600];
+    const char *tmp = getenv("TMPDIR");
+    snprintf(dir, sizeof dir, "%s/relift-vk-capture-stop-%d", tmp && *tmp ? tmp : "/tmp", (int)getpid());
+    rl_vk_capture(dir);
+    static const uint8_t px[] = { 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255 };
+    CHECK(vkf_capture_write_stop(5, 3, 2, 2, px, 8));
+    CHECK(vkf_capture_write_stop(5, 4, 2, 2, px, 8));
+    snprintf(first, sizeof first, "%s/stop-000005-image03-2x2.png", dir);
+    snprintf(second, sizeof second, "%s/stop-000005-image04-2x2.png", dir);
+    snprintf(present, sizeof present, "%s/frame-000005-00000000ms.png", dir);
+    const char *paths[] = { first, second };
+    for (size_t i = 0; i < sizeof paths / sizeof paths[0]; i++) {
+        FILE *f = fopen(paths[i], "rb");
+        uint8_t head[8] = { 0 };
+        CHECK(f && fread(head, 1, sizeof head, f) == sizeof head);
+        if (f)
+            fclose(f);
+        CHECK(!memcmp(head, "\x89PNG\r\n\x1a\n", sizeof head));
+        remove(paths[i]);
+    }
+    CHECK(access(present, F_OK) != 0);
+    rmdir(dir);
+    rl_vk_capture(NULL);
+}
+
 /**
  * @brief How many of n presents vkf_capture_due takes (first and last), with the scene first drawing before present
  * scene_at (n: never); UINT32_MAX when a present's number is not its index.
@@ -526,7 +587,7 @@ TEST(vk_instance_and_physical_devices)
         CHECK_EQ(g32(g12 + offsetof(VkPhysicalDeviceVulkan12Properties, driverID)), 0);
         uint8_t zero[VK_UUID_SIZE] = { 0 };
         CHECK(memcmp(g_mem + gid + offsetof(VkPhysicalDeviceIDProperties, deviceUUID), zero, VK_UUID_SIZE) != 0);
-        fprintf(stderr, "  device %u: %s\n", i, name);
+        t_note("  device %u: %s\n", i, name);
         uint64_t en = galloc(4);
         CHECK_EQ(VKR(G("vkEnumerateDeviceExtensionProperties", pds[i], 0, en, 0)), VK_SUCCESS);
         CHECK(g32(en) <= vkg_device_ext_count);
@@ -596,7 +657,7 @@ static int make_mapped(uint64_t pd, uint64_t dev, uint64_t size, uint32_t usage,
 }
 
 /** @brief Clears an image on the GPU, copies it and a guest-written buffer into a mapped buffer, and checks both through guest memory. */
-static void clear_and_read_back(int expect_mode)
+static void clear_and_read_back(int expect_mode, bool mix_adapters)
 {
     CHECK_EQ(boot(NULL), 0);
     CHECK(make_instance(NULL, 0, 0) != 0);
@@ -604,18 +665,18 @@ static void clear_and_read_back(int expect_mode)
     uint32_t n = physical_devices(pds, 8);
     CHECK(n > 0);
     unsigned ran = 0;
-    for (uint32_t i = 0; i < n; i++) {
+    for (uint32_t i = 0; i < n + mix_adapters; i++) {
+        bool incompatible = mix_adapters && i == 0;
+        uint64_t pd = pds[i - (mix_adapters && i > 0)];
         char name[256];
-        device_name(pds[i], name);
-        uint64_t pd = pds[i];
+        device_name(pd, name);
         uint32_t qf = queue_family(pd, VK_QUEUE_GRAPHICS_BIT);
         CHECK(qf != UINT32_MAX);
         uint64_t dev = make_device(pd, qf, NULL, 0);
         CHECK(dev != 0);
-        int mode = rl_vk_device_map_mode(dev);
-        fprintf(stderr, "  %s: maps by %s\n", name, mode == RL_VK_MAP_PLACED ? "placed" : mode == RL_VK_MAP_IMPORT ? "import" : "shadow");
+        int mode = incompatible ? RL_VK_MAP_IMPORT : rl_vk_device_map_mode(dev);
+        t_note("  %s: maps by %s\n", name, mode == RL_VK_MAP_PLACED ? "placed" : mode == RL_VK_MAP_IMPORT ? "import" : "shadow");
         if (expect_mode != RL_VK_MAP_AUTO && mode != expect_mode) {
-            fprintf(stderr, "  %s: cannot map by the forced mode; skipped\n", name);
             G("vkDestroyDevice", dev, 0);
             continue;
         }
@@ -724,7 +785,7 @@ static void clear_and_read_back(int expect_mode)
             if (rl_ld32(g_mem, rb.ptr + W * H * 4 + 4 * p) != (0xA5000000u | p))
                 bad++;
         }
-        fprintf(stderr, "  %s: first pixel 0x%08x, copied word 0x%08x, %u bad\n", name, rl_ld32(g_mem, rb.ptr),
+        t_note("  %s: first pixel 0x%08x, copied word 0x%08x, %u bad\n", name, rl_ld32(g_mem, rb.ptr),
                 rl_ld32(g_mem, rb.ptr + W * H * 4 + 4), bad);
         CHECK_EQ(bad, 0);
 
@@ -750,35 +811,45 @@ static void clear_and_read_back(int expect_mode)
     }
     G("vkDestroyInstance", g_inst, 0);
     CHECK_EQ(rl_vk_live_handles(), 0);
-    CHECK(ran > 0 || expect_mode != RL_VK_MAP_AUTO);
+    if (expect_mode == RL_VK_MAP_AUTO)
+        CHECK(ran != 0);
+    else
+        (void)T_NEED_FEATURE("forced Vulkan memory mapping mode", ran != 0);
 }
 
 TEST(vk_clear_and_read_back)
 {
-    clear_and_read_back(RL_VK_MAP_AUTO);
+    clear_and_read_back(RL_VK_MAP_AUTO, false);
 }
 
 TEST(vk_clear_and_read_back_placed)
 {
-    setenv(RL_VK_MAP_ENV, "placed", 1);
-    clear_and_read_back(RL_VK_MAP_PLACED);
+    CHECK_EQ(setenv(RL_VK_MAP_ENV, "placed", 1), 0);
+    clear_and_read_back(RL_VK_MAP_PLACED, false);
 }
 
 TEST(vk_clear_and_read_back_import)
 {
-    setenv(RL_VK_MAP_ENV, "import", 1);
-    clear_and_read_back(RL_VK_MAP_IMPORT);
+    CHECK_EQ(setenv(RL_VK_MAP_ENV, "import", 1), 0);
+    clear_and_read_back(RL_VK_MAP_IMPORT, false);
 }
 
 TEST(vk_clear_and_read_back_shadow)
 {
-    setenv(RL_VK_MAP_ENV, "shadow", 1);
-    clear_and_read_back(RL_VK_MAP_SHADOW);
+    CHECK_EQ(setenv(RL_VK_MAP_ENV, "shadow", 1), 0);
+    clear_and_read_back(RL_VK_MAP_SHADOW, false);
+}
+
+TEST(vk_mixed_adapters_do_not_skip_if_one_ran)
+{
+    CHECK_EQ(setenv(RL_VK_MAP_ENV, "shadow", 1), 0);
+    clear_and_read_back(RL_VK_MAP_SHADOW, true);
+    CHECK(!t_stopped());
 }
 
 TEST(vk_mapped_memory_is_guest_memory)
 {
-    setenv(RL_VK_MAP_ENV, "shadow", 1);
+    CHECK_EQ(setenv(RL_VK_MAP_ENV, "shadow", 1), 0);
     CHECK_EQ(boot(NULL), 0);
     CHECK(make_instance(NULL, 0, 0) != 0);
     uint64_t pds[8];
@@ -805,7 +876,7 @@ TEST(vk_mapped_memory_is_guest_memory)
 /** @brief In import mode a dedicated buffer allocation is still backed by guest pages: the host sees guest writes with no sync. */
 TEST(vk_import_backs_dedicated_buffer_memory)
 {
-    setenv(RL_VK_MAP_ENV, "import", 1);
+    CHECK_EQ(setenv(RL_VK_MAP_ENV, "import", 1), 0);
     CHECK_EQ(boot(NULL), 0);
     CHECK(make_instance(NULL, 0, 0) != 0);
     uint64_t pds[8];
@@ -813,8 +884,7 @@ TEST(vk_import_backs_dedicated_buffer_memory)
     uint32_t qf = queue_family(pds[0], VK_QUEUE_GRAPHICS_BIT);
     uint64_t dev = make_device(pds[0], qf, NULL, 0);
     CHECK(dev != 0);
-    if (rl_vk_device_map_mode(dev) != RL_VK_MAP_IMPORT) {
-        fprintf(stderr, "  skipped: the device does not import host pointers\n");
+    if (!T_NEED_FEATURE("host pointer import", rl_vk_device_map_mode(dev) == RL_VK_MAP_IMPORT)) {
         G("vkDestroyDevice", dev, 0);
         G("vkDestroyInstance", g_inst, 0);
         return;
@@ -864,7 +934,7 @@ TEST(vk_import_backs_dedicated_buffer_memory)
  */
 TEST(vk_shadow_keeps_guest_writes_across_waits)
 {
-    setenv(RL_VK_MAP_ENV, "shadow", 1);
+    CHECK_EQ(setenv(RL_VK_MAP_ENV, "shadow", 1), 0);
     CHECK_EQ(boot(NULL), 0);
     CHECK(make_instance(NULL, 0, 0) != 0);
     uint64_t pds[8];
@@ -929,7 +999,7 @@ TEST(vk_shadow_keeps_guest_writes_across_waits)
         if (g_mem[b.ptr + HALF + i] != (i < 16 ? 0x44 : 0x33))
             guest_bad++;
     }
-    fprintf(stderr, "  shadow: %u device bytes and %u guest bytes wrong\n", device_bad, guest_bad);
+    t_note("  shadow: %u device bytes and %u guest bytes wrong\n", device_bad, guest_bad);
     CHECK_EQ(device_bad, 0);
     CHECK_EQ(guest_bad, 0);
 
@@ -950,7 +1020,7 @@ TEST(vk_shadow_keeps_guest_writes_across_waits)
  */
 TEST(vk_shadow_tracks_only_touched_chunks)
 {
-    setenv(RL_VK_MAP_ENV, "shadow", 1);
+    CHECK_EQ(setenv(RL_VK_MAP_ENV, "shadow", 1), 0);
     CHECK_EQ(boot(NULL), 0);
     CHECK(make_instance(NULL, 0, 0) != 0);
     uint64_t pds[8];
@@ -1014,7 +1084,7 @@ TEST(vk_shadow_tracks_only_touched_chunks)
 /** @brief Unmapping a shadow mapping hands the guest's unflushed writes to the device: a fresh mapping reads them back. */
 TEST(vk_shadow_unmap_flushes_guest_writes)
 {
-    setenv(RL_VK_MAP_ENV, "shadow", 1);
+    CHECK_EQ(setenv(RL_VK_MAP_ENV, "shadow", 1), 0);
     CHECK_EQ(boot(NULL), 0);
     CHECK(make_instance(NULL, 0, 0) != 0);
     uint64_t pds[8];
@@ -1143,7 +1213,7 @@ TEST(vk_debug_message_longer_than_the_guest_stack_reaches_the_guest_cut_short)
       gput(&d, sizeof d));
     CHECK_EQ(g_rc, CALLER_RET);
     CHECK_EQ(g_cb_calls, before + 1);
-    fprintf(stderr, "  message of %llu bytes reached the guest as %llu, guest sp %#llx\n", (unsigned long long)n,
+    t_note("  message of %llu bytes reached the guest as %llu, guest sp %#llx\n", (unsigned long long)n,
             (unsigned long long)g_cb_len, (unsigned long long)g_cb_sp);
     CHECK(g_cb_len > 0 && g_cb_len < STACK_SIZE / 2);
     CHECK(!strncmp(g_cb_msg, "abcdefghijklmnopqrstuvwxyzabcdef", 32));
@@ -1465,7 +1535,7 @@ TEST(vk_vi_surface_presents_headless)
         CHECK(pr == VK_SUCCESS || pr == VK_SUBOPTIMAL_KHR);
         CHECK(capture_is_the_clear_color(cap, fmt.format));
         CHECK(VKR(g32(gres)) == VK_SUCCESS || VKR(g32(gres)) == VK_SUBOPTIMAL_KHR);
-        fprintf(stderr, "  %s: presented image %u of %u (%dx%d swapchain, format %d)\n", name, idx, g32(gin), 64, 64, fmt.format);
+        t_note("  %s: presented image %u of %u (%dx%d swapchain, format %d)\n", name, idx, g32(gin), 64, 64, fmt.format);
         uint32_t hw = 0, hh = 0, made = 0;
         CHECK(rl_vk_swapchain_host(sw, &hw, &hh, &made));
         CHECK_EQ(hw, 64);
@@ -1537,27 +1607,30 @@ static VkResult losing_acquire(VkDevice dev, VkSwapchainKHR sw, uint64_t timeout
 
 static rl_vk_surface_provider g_losable = { .instance_extensions = g_headless_exts, .create = headless_create, .recreate = lost_recreate };
 
-static bool vi_surface_offered(void)
+static VkResult vi_surface_offered(bool *offered)
 {
+    *offered = false;
     uint64_t gn = galloc(4);
-    if (VKR(G("vkEnumerateInstanceExtensionProperties", 0, gn, 0)) != VK_SUCCESS)
-        return false;
+    VkResult vr = VKR(G("vkEnumerateInstanceExtensionProperties", 0, gn, 0));
+    if (vr != VK_SUCCESS)
+        return vr;
     uint64_t props = galloc(g32(gn) * sizeof(VkExtensionProperties));
-    if (VKR(G("vkEnumerateInstanceExtensionProperties", 0, gn, props)) != VK_SUCCESS)
-        return false;
+    vr = VKR(G("vkEnumerateInstanceExtensionProperties", 0, gn, props));
+    if (vr != VK_SUCCESS)
+        return vr;
     for (uint32_t i = 0; i < g32(gn); i++)
         if (!strcmp((const char *)g_mem + props + i * sizeof(VkExtensionProperties), "VK_NN_vi_surface"))
-            return true;
-    return false;
+            *offered = true;
+    return VK_SUCCESS;
 }
 
 TEST(vk_a_lost_host_surface_is_made_again_behind_the_guest)
 {
     CHECK_EQ(boot(&g_losable), 0);
-    if (!vi_surface_offered()) {
-        fprintf(stderr, "  the host has no VK_EXT_headless_surface: lost surface test skipped\n");
+    bool offered;
+    CHECK_EQ(vi_surface_offered(&offered), VK_SUCCESS);
+    if (!T_NEED_FEATURE("headless surface extensions", offered))
         return;
-    }
     const char *exts[] = { "VK_KHR_surface", "VK_NN_vi_surface" };
     CHECK(make_instance(exts, 2, 0) != 0);
     VkViSurfaceCreateInfoNN sci = { .sType = VK_STRUCTURE_TYPE_VI_SURFACE_CREATE_INFO_NN, .window = GP(galloc(64)) };
@@ -1566,12 +1639,15 @@ TEST(vk_a_lost_host_surface_is_made_again_behind_the_guest)
     uint64_t surface = g64(gs);
     uint64_t pds[8];
     uint32_t np = physical_devices(pds, 8);
+    CHECK(np > 0);
     unsigned tested = 0;
     for (uint32_t p = 0; p < np && !tested; p++) {
         uint32_t qf = queue_family(pds[p], VK_QUEUE_GRAPHICS_BIT);
         uint64_t gsup = galloc(4);
-        if (qf == UINT32_MAX || VKR(G("vkGetPhysicalDeviceSurfaceSupportKHR", pds[p], qf, surface, gsup)) != VK_SUCCESS ||
-            !g32(gsup))
+        if (qf == UINT32_MAX)
+            continue;
+        CHECK_EQ(VKR(G("vkGetPhysicalDeviceSurfaceSupportKHR", pds[p], qf, surface, gsup)), VK_SUCCESS);
+        if (!g32(gsup))
             continue;
         const char *dexts[] = { "VK_KHR_swapchain" };
         uint64_t dev = make_device(pds[p], qf, dexts, 1);
@@ -1635,9 +1711,8 @@ TEST(vk_a_lost_host_surface_is_made_again_behind_the_guest)
     }
     G("vkDestroySurfaceKHR", g_inst, surface, 0);
     G("vkDestroyInstance", g_inst, 0);
-    if (!tested)
-        fprintf(stderr, "  no host device presents to a headless surface: lost surface test skipped\n");
     CHECK_EQ(rl_vk_live_handles(), 0);
+    (void)T_NEED_FEATURE("headless surface presentation", tested != 0);
 }
 
 static VkResult failing_semaphore(VkDevice dev, const VkSemaphoreCreateInfo *ci, const VkAllocationCallbacks *a, VkSemaphore *out)
@@ -1652,10 +1727,10 @@ static VkResult failing_semaphore(VkDevice dev, const VkSemaphoreCreateInfo *ci,
 TEST(vk_a_host_swapchain_without_its_semaphores_is_an_error)
 {
     CHECK_EQ(boot(&g_losable), 0);
-    if (!vi_surface_offered()) {
-        fprintf(stderr, "  the host has no VK_EXT_headless_surface: swapchain semaphore test skipped\n");
+    bool offered;
+    CHECK_EQ(vi_surface_offered(&offered), VK_SUCCESS);
+    if (!T_NEED_FEATURE("headless surface extensions", offered))
         return;
-    }
     const char *exts[] = { "VK_KHR_surface", "VK_NN_vi_surface" };
     CHECK(make_instance(exts, 2, 0) != 0);
     VkViSurfaceCreateInfoNN sci = { .sType = VK_STRUCTURE_TYPE_VI_SURFACE_CREATE_INFO_NN, .window = GP(galloc(64)) };
@@ -1664,12 +1739,15 @@ TEST(vk_a_host_swapchain_without_its_semaphores_is_an_error)
     uint64_t surface = g64(gs);
     uint64_t pds[8];
     uint32_t np = physical_devices(pds, 8);
+    CHECK(np > 0);
     unsigned tested = 0;
     for (uint32_t p = 0; p < np && !tested; p++) {
         uint32_t qf = queue_family(pds[p], VK_QUEUE_GRAPHICS_BIT);
         uint64_t gsup = galloc(4);
-        if (qf == UINT32_MAX || VKR(G("vkGetPhysicalDeviceSurfaceSupportKHR", pds[p], qf, surface, gsup)) != VK_SUCCESS ||
-            !g32(gsup))
+        if (qf == UINT32_MAX)
+            continue;
+        CHECK_EQ(VKR(G("vkGetPhysicalDeviceSurfaceSupportKHR", pds[p], qf, surface, gsup)), VK_SUCCESS);
+        if (!g32(gsup))
             continue;
         const char *dexts[] = { "VK_KHR_swapchain" };
         uint64_t dev = make_device(pds[p], qf, dexts, 1);
@@ -1702,9 +1780,8 @@ TEST(vk_a_host_swapchain_without_its_semaphores_is_an_error)
     }
     G("vkDestroySurfaceKHR", g_inst, surface, 0);
     G("vkDestroyInstance", g_inst, 0);
-    if (!tested)
-        fprintf(stderr, "  no host device presents to a headless surface: semaphore test skipped\n");
     CHECK_EQ(rl_vk_live_handles(), 0);
+    (void)T_NEED_FEATURE("headless surface presentation", tested != 0);
 }
 
 static PFN_vkQueuePresentKHR g_real_present;
@@ -1741,10 +1818,10 @@ static const rl_touchpad_guest g_pause_guest = {
 TEST(vk_a_paused_frame_repaints_through_suboptimal_presents)
 {
     CHECK_EQ(boot(&g_losable), 0);
-    if (!vi_surface_offered()) {
-        fprintf(stderr, "  the host has no VK_EXT_headless_surface: paused repaint test skipped\n");
+    bool offered;
+    CHECK_EQ(vi_surface_offered(&offered), VK_SUCCESS);
+    if (!T_NEED_FEATURE("headless surface extensions", offered))
         return;
-    }
     rl_touchpad_declare(&g_pause_guest);
     rl_touchpad_set_touch_screen(true);
     rl_touchpad_view(64, 64, 1.0f, NULL);
@@ -1756,12 +1833,15 @@ TEST(vk_a_paused_frame_repaints_through_suboptimal_presents)
     uint64_t surface = g64(gs);
     uint64_t pds[8];
     uint32_t np = physical_devices(pds, 8);
+    CHECK(np > 0);
     unsigned tested = 0;
     for (uint32_t p = 0; p < np && !tested; p++) {
         uint32_t qf = queue_family(pds[p], VK_QUEUE_GRAPHICS_BIT);
         uint64_t gsup = galloc(4);
-        if (qf == UINT32_MAX || VKR(G("vkGetPhysicalDeviceSurfaceSupportKHR", pds[p], qf, surface, gsup)) != VK_SUCCESS ||
-            !g32(gsup))
+        if (qf == UINT32_MAX)
+            continue;
+        CHECK_EQ(VKR(G("vkGetPhysicalDeviceSurfaceSupportKHR", pds[p], qf, surface, gsup)), VK_SUCCESS);
+        if (!g32(gsup))
             continue;
         const char *dexts[] = { "VK_KHR_swapchain" };
         uint64_t dev = make_device(pds[p], qf, dexts, 1);
@@ -1828,9 +1908,8 @@ TEST(vk_a_paused_frame_repaints_through_suboptimal_presents)
     G("vkDestroySurfaceKHR", g_inst, surface, 0);
     G("vkDestroyInstance", g_inst, 0);
     rl_touchpad_reset();
-    if (!tested)
-        fprintf(stderr, "  no host device presents to a headless surface: paused repaint test skipped\n");
     CHECK_EQ(rl_vk_live_handles(), 0);
+    (void)T_NEED_FEATURE("headless surface presentation", tested != 0);
 }
 
 TEST(vk_bad_handles_and_unknown_structs)
@@ -1980,6 +2059,141 @@ TEST(vk_one_physical_device_that_presents_headless)
     CHECK_EQ(rl_vk_live_handles(), 0);
 }
 
+static const rl_window_backend surface_test_backend;
+static rl_window surface_test_window;
+static uint32_t surface_test_opened, surface_test_closed, surface_test_destroyed;
+static uint64_t surface_test_next;
+
+static int surface_test_init(void) { return 0; }
+static void surface_test_loop(bool (*done)(void *), void *user) { (void)done; (void)user; }
+static void surface_test_wake(void) {}
+
+static rl_window *surface_test_open(const char *title, uint32_t width, uint32_t height)
+{
+    (void)title;
+    (void)width;
+    (void)height;
+    surface_test_window = (rl_window){ .b = &surface_test_backend, .generation = 42 };
+    surface_test_opened++;
+    return &surface_test_window;
+}
+
+static void surface_test_close(rl_window *window)
+{
+    CHECK(window == &surface_test_window);
+    surface_test_closed++;
+}
+
+static void surface_test_size(rl_window *window, uint32_t *width, uint32_t *height)
+{
+    (void)window;
+    *width = 640;
+    *height = 480;
+}
+
+static const char *const *surface_test_extensions(void)
+{
+    static const char *const exts[] = { VK_KHR_SURFACE_EXTENSION_NAME, NULL };
+    return exts;
+}
+
+static int32_t surface_test_create(rl_window *window, void *instance, uint64_t *surface)
+{
+    if (window != &surface_test_window || !instance)
+        return VK_ERROR_INITIALIZATION_FAILED;
+    *surface = ++surface_test_next;
+    return VK_SUCCESS;
+}
+
+static const rl_window_backend surface_test_backend = {
+    .name = "surface test",
+    .init = surface_test_init, .run = surface_test_loop, .wake = surface_test_wake,
+    .open = surface_test_open, .close = surface_test_close, .size = surface_test_size,
+    .vulkan_extensions = surface_test_extensions, .vulkan_surface = surface_test_create,
+};
+
+static void VKAPI_PTR surface_test_destroy(VkInstance instance, VkSurfaceKHR surface,
+                                          const VkAllocationCallbacks *alloc)
+{
+    (void)instance;
+    (void)alloc;
+    if (surface)
+        surface_test_destroyed++;
+}
+
+static PFN_vkVoidFunction VKAPI_PTR surface_test_gipa(VkInstance instance, const char *name)
+{
+    if (instance && !strcmp(name, "vkDestroySurfaceKHR"))
+        return (PFN_vkVoidFunction)surface_test_destroy;
+    void *real = rl_hostlib_vulkan_gipa();
+    PFN_vkGetInstanceProcAddr gipa;
+    memcpy(&gipa, &real, sizeof gipa);
+    return gipa ? gipa(instance, name) : NULL;
+}
+
+static void check_window_surface_lifetime(void)
+{
+    const rl_vk_surface_provider *provider = rl_vk_window_surfaces();
+    CHECK(provider != NULL);
+    PFN_vkGetInstanceProcAddr get = surface_test_gipa;
+    void *opaque;
+    memcpy(&opaque, &get, sizeof opaque);
+    CHECK_EQ(boot_with(provider, opaque), 0);
+    CHECK(make_instance((const char *[]){ VK_KHR_SURFACE_EXTENSION_NAME, "VK_NN_vi_surface" }, 2, 0));
+    VkViSurfaceCreateInfoNN sci = { .sType = VK_STRUCTURE_TYPE_VI_SURFACE_CREATE_INFO_NN, .window = GP(galloc(64)) };
+    uint64_t gi = gput(&sci, sizeof sci), gs = galloc(8);
+    CHECK_EQ(VKR(G("vkCreateViSurfaceNN", g_inst, gi, 0, gs)), VK_SUCCESS);
+    uint64_t first = g64(gs);
+    CHECK_EQ(VKR(G("vkCreateViSurfaceNN", g_inst, gi, 0, gs)), VK_SUCCESS);
+    uint64_t second = g64(gs);
+    CHECK(first && second && first != second);
+    CHECK_EQ(surface_test_opened, 1);
+    G("vkDestroySurfaceKHR", g_inst, first, 0);
+    CHECK_EQ(surface_test_destroyed, 1);
+    CHECK_EQ(surface_test_closed, 0);
+    uint32_t guest[2], host[2];
+    uint64_t generation;
+    provider->extent(provider->user, first, guest, host, &generation);
+    CHECK_EQ(generation, 0);
+    provider->extent(provider->user, second, guest, host, &generation);
+    CHECK_EQ(generation, 42);
+    G("vkDestroySurfaceKHR", g_inst, second, 0);
+    CHECK_EQ(surface_test_closed, 1);
+
+    for (unsigned i = 0; i < 65; i++) {
+        CHECK_EQ(VKR(G("vkCreateViSurfaceNN", g_inst, gi, 0, gs)), VK_SUCCESS);
+        G("vkDestroySurfaceKHR", g_inst, g64(gs), 0);
+    }
+    CHECK_EQ(surface_test_destroyed, 67);
+    CHECK_EQ(surface_test_opened, 66);
+    CHECK_EQ(surface_test_closed, 66);
+    G("vkDestroyInstance", g_inst, 0);
+}
+
+static int surface_test_body(void *arg)
+{
+    (void)arg;
+    check_window_surface_lifetime();
+    return 0;
+}
+
+TEST(vk_destroying_window_surfaces_retires_their_records)
+{
+    const char *current = getenv(RL_WINDOW_ENV);
+    char *previous = current ? strdup(current) : NULL;
+    CHECK(!current || previous);
+    CHECK_EQ(setenv(RL_WINDOW_ENV, "sdl3", 1), 0);
+    rl_window_set_backend(&surface_test_backend);
+    int rc = rl_window_main_with_code(surface_test_body, NULL, 0);
+    rl_window_set_backend(NULL);
+    if (previous)
+        setenv(RL_WINDOW_ENV, previous, 1);
+    else
+        unsetenv(RL_WINDOW_ENV);
+    free(previous);
+    CHECK_EQ(rc, 0);
+}
+
 /* A fake host driver: the real one, with the Switch's limits changed as a test sets. */
 static void *(*g_real_gipa)(void *, const char *);
 static PFN_vkGetPhysicalDeviceProperties g_real_props;
@@ -2125,6 +2339,30 @@ static VkResult counting_rects(VkPhysicalDevice pd, VkSurfaceKHR s, uint32_t *n,
 static PFN_vkGetDeviceProcAddr g_real_gdpa;
 static PFN_vkCreateImage g_real_create_image;
 static VkImageUsageFlags g_host_image_usage;
+static PFN_vkQueueSubmit g_present_real_submit;
+static uint32_t g_present_wait_count;
+static VkSemaphore g_present_last_wait;
+static VkPipelineStageFlags g_present_last_stage;
+static PFN_vkCreateCommandPool g_present_real_create_pool;
+static unsigned g_present_create_pool_attempts;
+
+static VkResult fail_first_present_pool(VkDevice d, const VkCommandPoolCreateInfo *info,
+                                        const VkAllocationCallbacks *a, VkCommandPool *pool)
+{
+    if (++g_present_create_pool_attempts == 1)
+        return VK_ERROR_OUT_OF_HOST_MEMORY;
+    return g_present_real_create_pool(d, info, a, pool);
+}
+
+static VkResult recording_present_waits(VkQueue q, uint32_t n, const VkSubmitInfo *info, VkFence fence)
+{
+    if (n == 1 && info->waitSemaphoreCount) {
+        g_present_wait_count = info->waitSemaphoreCount;
+        g_present_last_wait = info->pWaitSemaphores[g_present_wait_count - 1];
+        g_present_last_stage = info->pWaitDstStageMask[g_present_wait_count - 1];
+    }
+    return g_present_real_submit(q, n, info, fence);
+}
 
 static VkResult recording_create_image(VkDevice d, const VkImageCreateInfo *ci, const VkAllocationCallbacks *a, VkImage *out)
 {
@@ -2139,6 +2377,10 @@ static PFN_vkVoidFunction recording_gdpa(VkDevice d, const char *name)
     if (r && !strcmp(name, "vkCreateImage")) {
         memcpy(&g_real_create_image, &r, sizeof r);
         PFN_vkCreateImage f = recording_create_image;
+        memcpy(&r, &f, sizeof r);
+    } else if (r && !strcmp(name, "vkQueueSubmit")) {
+        memcpy(&g_present_real_submit, &r, sizeof r);
+        PFN_vkQueueSubmit f = recording_present_waits;
         memcpy(&r, &f, sizeof r);
     }
     return r;
@@ -2169,7 +2411,7 @@ static void *noheadless_gipa(void *inst, const char *name)
     return r;
 }
 
-TEST(vk_vi_surface_works_offscreen_without_headless_surface)
+static void check_offscreen_present(bool fail_first)
 {
     void *real = rl_hostlib_vulkan_gipa();
     memcpy(&g_real_gipa, &real, sizeof real);
@@ -2300,33 +2542,84 @@ TEST(vk_vi_surface_works_offscreen_without_headless_surface)
     VkSubmitInfo si = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = GP(gput(&cb, 8)) };
     CHECK_EQ(VKR(G("vkQueueSubmit", queue, 1, gput(&si, sizeof si), 0)), VK_SUCCESS);
     CHECK_EQ(VKR(G("vkQueueWaitIdle", queue)), VK_SUCCESS);
+    VkSemaphore waits[17];
+    VkSemaphoreCreateInfo sem_ci = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
+    uint64_t gsem_ci = gput(&sem_ci, sizeof sem_ci), gsem = galloc(sizeof(VkSemaphore));
+    for (size_t i = 0; i < sizeof waits / sizeof *waits; i++) {
+        CHECK_EQ(VKR(G("vkCreateSemaphore", dev, gsem_ci, 0, gsem)), VK_SUCCESS);
+        waits[i] = (VkSemaphore)GP(g64(gsem));
+    }
+    const uint32_t nwait = sizeof waits / sizeof *waits;
+    const uint64_t gwaits = gput(waits, sizeof waits);
+    VkSubmitInfo signals = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+                             .signalSemaphoreCount = nwait, .pSignalSemaphores = GP(gwaits) };
+    CHECK_EQ(VKR(G("vkQueueSubmit", queue, 1, gput(&signals, sizeof signals), 0)), VK_SUCCESS);
+    g_present_wait_count = 0;
     VkPresentInfoKHR pi = {
         .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
+        .waitSemaphoreCount = nwait,
+        .pWaitSemaphores = GP(gwaits),
         .swapchainCount = 1,
         .pSwapchains = GP(gput(&sw, 8)),
         .pImageIndices = GP(gput(&idx, 4)),
     };
-    char cap[512];
-    const char *tmp = getenv("TMPDIR");
-    snprintf(cap, sizeof cap, "%s/relift-vk-capture-nh-%d", tmp && *tmp ? tmp : "/tmp", (int)getpid());
-    uint64_t frames = vi_guest_frames();
-    char shot[600];
-    snprintf(shot, sizeof shot, "%s-window.png", cap);
-    rl_vk_capture(cap);
-    rl_vk_window_shot(shot);
-    CHECK(rl_vk_window_shot_pending());
-    CHECK_EQ(VKR(G("vkQueuePresentKHR", queue, gput(&pi, sizeof pi))), VK_SUCCESS);
-    rl_vk_capture(NULL);
-    CHECK_EQ(vi_guest_frames(), frames + 1);
-    CHECK(capture_is_the_clear_color(cap, VK_FORMAT_R8G8B8A8_UNORM));
-    /* the window's own image (the host image the overlay draws on) is read back and written once */
-    CHECK(!rl_vk_window_shot_pending());
-    CHECK(png_is_the_clear_color(shot, VK_FORMAT_R8G8B8A8_UNORM));
-    uint32_t hw = 0, hh = 0, made = 0;
-    CHECK(rl_vk_swapchain_host(sw, &hw, &hh, &made));
-    CHECK_EQ(hw, 64);
-    fprintf(stderr, "  %s: presented offscreen without VK_EXT_headless_surface\n", name);
+    if (fail_first) {
+        sci.window = GP(galloc(64));
+        CHECK_EQ(VKR(G("vkCreateViSurfaceNN", g_inst, gput(&sci, sizeof sci), 0, gs)), VK_SUCCESS);
+        uint64_t failed_surface = g64(gs);
+        swci.surface = GP(failed_surface);
+        CHECK_EQ(VKR(G("vkCreateSwapchainKHR", dev, gput(&swci, sizeof swci), 0, gsw)), VK_SUCCESS);
+        uint64_t failed_swap = g64(gsw);
+        CHECK_EQ(VKR(G("vkResetFences", dev, 1, gput(&fence, 8))), VK_SUCCESS);
+        CHECK_EQ(VKR(G("vkAcquireNextImageKHR", dev, failed_swap, UINT64_MAX, 0, fence, gidx)), VK_SUCCESS);
+        CHECK_EQ(VKR(G("vkWaitForFences", dev, 1, gput(&fence, 8), VK_TRUE, UINT64_MAX)), VK_SUCCESS);
+        uint64_t swaps[2] = { failed_swap, sw };
+        uint32_t indices[2] = { g32(gidx), idx };
+        uint64_t results = galloc(2 * sizeof(VkResult));
+        pi.swapchainCount = 2;
+        pi.pSwapchains = GP(gput(swaps, sizeof swaps));
+        pi.pImageIndices = GP(gput(indices, sizeof indices));
+        pi.pResults = GP(results);
+        vkf_obj *o = vkf_obj_of(dev, VKG_KIND_VkDevice);
+        g_present_real_create_pool = VKF_FN(o->fns, vkCreateCommandPool);
+        o->fns->f[VKG_vkCreateCommandPool] = (void (*)(void))fail_first_present_pool;
+        g_present_create_pool_attempts = 0;
+        int32_t r = VKR(G("vkQueuePresentKHR", queue, gput(&pi, sizeof pi)));
+        o->fns->f[VKG_vkCreateCommandPool] = (void (*)(void))g_present_real_create_pool;
+        CHECK_EQ(g_present_create_pool_attempts, 2);
+        CHECK_EQ(r, VK_ERROR_OUT_OF_HOST_MEMORY);
+        CHECK_EQ((int32_t)g32(results), VK_ERROR_OUT_OF_HOST_MEMORY);
+        CHECK_EQ((int32_t)g32(results + 4), VK_SUCCESS);
+        CHECK_EQ(VKR(G("vkQueueWaitIdle", queue)), VK_SUCCESS);
+        G("vkDestroySwapchainKHR", dev, failed_swap, 0);
+        G("vkDestroySurfaceKHR", g_inst, failed_surface, 0);
+    } else {
+        char cap[512];
+        const char *tmp = getenv("TMPDIR");
+        snprintf(cap, sizeof cap, "%s/relift-vk-capture-nh-%d", tmp && *tmp ? tmp : "/tmp", (int)getpid());
+        uint64_t frames = vi_guest_frames();
+        char shot[600];
+        snprintf(shot, sizeof shot, "%s-window.png", cap);
+        rl_vk_capture(cap);
+        rl_vk_window_shot(shot);
+        CHECK(rl_vk_window_shot_pending());
+        CHECK_EQ(VKR(G("vkQueuePresentKHR", queue, gput(&pi, sizeof pi))), VK_SUCCESS);
+        rl_vk_capture(NULL);
+        CHECK_EQ(vi_guest_frames(), frames + 1);
+        CHECK(capture_is_the_clear_color(cap, VK_FORMAT_R8G8B8A8_UNORM));
+        CHECK(!rl_vk_window_shot_pending());
+        CHECK(png_is_the_clear_color(shot, VK_FORMAT_R8G8B8A8_UNORM));
+        uint32_t hw = 0, hh = 0, made = 0;
+        CHECK(rl_vk_swapchain_host(sw, &hw, &hh, &made));
+        CHECK_EQ(hw, 64);
+        t_note("  %s: presented offscreen without VK_EXT_headless_surface\n", name);
+    }
     CHECK_EQ(VKR(G("vkDeviceWaitIdle", dev)), VK_SUCCESS);
+    for (uint32_t i = 0; i < nwait; i++)
+        G("vkDestroySemaphore", dev, (uintptr_t)waits[i], 0);
+    CHECK_EQ(g_present_wait_count, nwait);
+    CHECK(g_present_last_wait == waits[nwait - 1]);
+    CHECK_EQ(g_present_last_stage, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
     G("vkDestroyCommandPool", dev, g64(gpool), 0);
     G("vkDestroyFence", dev, fence, 0);
     G("vkDestroySwapchainKHR", dev, sw, 0);
@@ -2335,6 +2628,16 @@ TEST(vk_vi_surface_works_offscreen_without_headless_surface)
     G("vkDestroyInstance", g_inst, 0);
     CHECK_EQ(g_host_surface_calls, 0);
     CHECK_EQ(rl_vk_live_handles(), 0);
+}
+
+TEST(vk_vi_surface_works_offscreen_without_headless_surface)
+{
+    check_offscreen_present(false);
+}
+
+TEST(vk_present_second_swapchain_keeps_waits_after_first_pool_failure)
+{
+    check_offscreen_present(true);
 }
 
 static int32_t create_device(uint64_t pd, uint64_t features, uint64_t *dev)
@@ -2636,8 +2939,6 @@ TEST(vk_a_device_on_the_cores_shows_the_guest_what_its_own_shows)
         VkPhysicalDeviceFeatures own = guest_features(pd);
         CHECK(!memcmp(&own, &before, sizeof before));
         G("vkDestroyDevice", dev, 0);
-    } else {
-        printf("  the host has no robustBufferAccess: the own-device case is skipped\n");
     }
     CHECK_EQ(create_device(pd, 0, &dev), VK_SUCCESS);
     CHECK_EQ(rl_vk_device_shared(dev), 1);
@@ -3125,13 +3426,12 @@ TEST(vk_placed_memory_is_allocated_in_whole_placed_pages)
     free_rig r;
     free_rig_up(&r);
     vkf_dev *d = vkf_obj_of(r.dev, VKG_KIND_VkDevice)->dev;
-    if (d->map_mode != RL_VK_MAP_PLACED) {
-        fprintf(stderr, "  skipped: the device does not map placed\n");
+    if (!T_NEED_FEATURE("placed Vulkan memory mapping", d->map_mode == RL_VK_MAP_PLACED)) {
         free_rig_down(&r);
         return;
     }
     uint64_t align = d->placed_align ? d->placed_align : 4096;
-    fprintf(stderr, "  64-byte buffer memory reached the host as %llu bytes (placed alignment %llu)\n", (unsigned long long)g_last_alloc,
+    t_note("  64-byte buffer memory reached the host as %llu bytes (placed alignment %llu)\n", (unsigned long long)g_last_alloc,
             (unsigned long long)align);
     CHECK(g_last_alloc >= 64);
     CHECK_EQ(g_last_alloc % align, 0);
@@ -3155,7 +3455,7 @@ TEST(vk_a_submitted_secondary_freed_at_once_is_freed_when_its_submit_is_done)
     CHECK_EQ(VKR(G("vkQueueSubmit", r.queue, 0, 0, 0)), VK_SUCCESS);
     CHECK_EQ(VKR(G("vkQueueWaitIdle", r.queue)), VK_SUCCESS);
     CHECK_EQ(VKR(G("vkQueueSubmit", r.queue, 0, 0, 0)), VK_SUCCESS);
-    fprintf(stderr, "  %u host frees at the guest's free, %u after, %u early, %u device idles\n", at_free, g_freed, g_freed_early,
+    t_note("  %u host frees at the guest's free, %u after, %u early, %u device idles\n", at_free, g_freed, g_freed_early,
             g_idles);
     CHECK_EQ(g_idles, 0);
     CHECK_EQ(g_freed_early, 0);
@@ -3188,7 +3488,7 @@ TEST(vk_secondaries_freed_every_frame_never_wait_for_the_device)
     CHECK_EQ(VKR(G("vkQueueWaitIdle", r.queue)), VK_SUCCESS);
     CHECK_EQ(g32(r.b.ptr + 60), 0x1000u + FRAMES - 1);
     CHECK_EQ(VKR(G("vkQueueSubmit", r.queue, 0, 0, 0)), VK_SUCCESS);
-    fprintf(stderr, "  %d frames: %u host frees, %u device idles\n", FRAMES, g_freed, g_idles);
+    t_note("  %d frames: %u host frees, %u device idles\n", FRAMES, g_freed, g_idles);
     CHECK_EQ(g_idles, 0);
     CHECK_EQ(g_freed, 2 * FRAMES);
     for (int i = 0; i < IN_FLIGHT; i++)
@@ -3405,7 +3705,7 @@ TEST(vk_dont_care_attachments_keep_contents)
     for (int two = 0; two < 2; two++) {
         uint32_t kept;
         dont_care_scene("off", two, name, &kept);
-        fprintf(stderr, "  %s: render pass%s with the guest's DONT_CARE ops kept %u of %u pixels\n", name, two ? "2" : "", kept,
+        t_note("  %s: render pass%s with the guest's DONT_CARE ops kept %u of %u pixels\n", name, two ? "2" : "", kept,
                 W * H / 2);
         dont_care_scene("on", two, name, &kept);
         CHECK_EQ(kept, W * H / 2);
@@ -3603,7 +3903,8 @@ TEST(vk_secondary_begun_without_inheritance_info_records_into_a_primary)
 }
 
 /** @brief Allocates a secondary from pool into gcb, begins it without inheritance info, records a fill of value that waits for the event at gev and submits it with fence. */
-static void submit_twin_waiting(free_rig *r, uint64_t pool, uint64_t gev, uint32_t value, uint64_t fence, uint64_t gcb)
+static void submit_secondary_waiting(free_rig *r, uint64_t pool, uint64_t gev, uint32_t value, uint64_t fence, uint64_t gcb,
+                                     uint64_t inheritance)
 {
     VkCommandBufferAllocateInfo cai = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
@@ -3613,10 +3914,10 @@ static void submit_twin_waiting(free_rig *r, uint64_t pool, uint64_t gev, uint32
     };
     CHECK_EQ(VKR(G("vkAllocateCommandBuffers", r->dev, gput(&cai, sizeof cai), gcb)), VK_SUCCESS);
     uint64_t cb = g64(gcb);
-    VkCommandBufferBeginInfo bi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+    VkCommandBufferBeginInfo bi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .pInheritanceInfo = GP(inheritance) };
     CHECK_EQ(VKR(G("vkBeginCommandBuffer", cb, gput(&bi, sizeof bi))), VK_SUCCESS);
     vkf_obj *o = vkf_obj_of(cb, VKG_KIND_VkCommandBuffer);
-    CHECK(o != NULL && o->as_primary);
+    CHECK(o != NULL && o->as_primary == !inheritance);
     G("vkCmdWaitEvents", cb, 1, gev, VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, 0, 0, 0, 0);
     G("vkCmdFillBuffer", cb, r->b.buf, 0, VK_WHOLE_SIZE, value);
     VkMemoryBarrier mb = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT };
@@ -3651,28 +3952,78 @@ TEST(vk_a_secondary_begun_as_a_primary_and_let_go_while_pending_goes_once_done)
     uint64_t fence = g64(gf);
     g_watch = (VkFence)GP(fence);
     uint64_t gcb = galloc(8);
-    submit_twin_waiting(&r, r.pool, gev, 0x77777777u, fence, gcb);
+    submit_secondary_waiting(&r, r.pool, gev, 0x77777777u, fence, gcb, 0);
     G("vkFreeCommandBuffers", r.dev, r.pool, 1, gcb);
     unsigned at_free = g_freed;
     release_and_settle(&r, gev, gf, 0x77777777u);
-    fprintf(stderr, "  %u host frees at the guest's free, %u after, %u early\n", at_free, g_freed, g_freed_early);
+    t_note("  %u host frees at the guest's free, %u after, %u early\n", at_free, g_freed, g_freed_early);
     CHECK_EQ(at_free, 0);
     CHECK_EQ(g_freed_early, 0);
     CHECK_EQ(g_freed, 2);
     VkCommandPoolCreateInfo pci = { .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO };
     uint64_t gpool = galloc(8);
     CHECK_EQ(VKR(G("vkCreateCommandPool", r.dev, gput(&pci, sizeof pci), 0, gpool)), VK_SUCCESS);
-    submit_twin_waiting(&r, g64(gpool), gev, 0x78787878u, fence, gcb);
+    submit_secondary_waiting(&r, g64(gpool), gev, 0x78787878u, fence, gcb, 0);
     G("vkDestroyCommandPool", r.dev, g64(gpool), 0);
     unsigned at_destroy = g_pools_destroyed;
     release_and_settle(&r, gev, gf, 0x78787878u);
-    fprintf(stderr, "  %u pool destroys at the guest's destroy, %u after, %u early\n", at_destroy, g_pools_destroyed,
+    t_note("  %u pool destroys at the guest's destroy, %u after, %u early\n", at_destroy, g_pools_destroyed,
             g_pools_destroyed_early);
     CHECK_EQ(at_destroy, 0);
     CHECK_EQ(g_pools_destroyed_early, 0);
     CHECK_EQ(g_pools_destroyed, 1);
     CHECK_EQ(g_freed, 2);
     g_watch = NULL;
+    G("vkDestroyFence", r.dev, fence, 0);
+    G("vkDestroyEvent", r.dev, g64(gev), 0);
+    free_rig_down(&r);
+}
+
+static VkCommandBuffer g_pending_begin;
+
+static VkResult reject_pending_begin(VkCommandBuffer cb, const VkCommandBufferBeginInfo *bi)
+{
+    return cb == g_pending_begin ? VK_ERROR_INITIALIZATION_FAILED : g_real_begin(cb, bi);
+}
+
+TEST(vk_rebegin_uses_a_new_backing_while_the_previous_recording_is_pending)
+{
+    free_rig r;
+    free_rig_up(&r);
+    VkEventCreateInfo eci = { .sType = VK_STRUCTURE_TYPE_EVENT_CREATE_INFO };
+    uint64_t gev = galloc(8);
+    CHECK_EQ(VKR(G("vkCreateEvent", r.dev, gput(&eci, sizeof eci), 0, gev)), VK_SUCCESS);
+    VkFenceCreateInfo fci = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
+    uint64_t gf = galloc(8);
+    CHECK_EQ(VKR(G("vkCreateFence", r.dev, gput(&fci, sizeof fci), 0, gf)), VK_SUCCESS);
+    uint64_t fence = g64(gf), gcb = galloc(8);
+    VkCommandBufferInheritanceInfo inh = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO };
+    uint64_t gi = gput(&inh, sizeof inh);
+    vkf_obj *d = vkf_obj_of(r.dev, VKG_KIND_VkDevice);
+    CHECK(d != NULL);
+    for (unsigned mode = 0; mode < 2; mode++) {
+        uint64_t inheritance = mode ? gi : 0;
+        submit_secondary_waiting(&r, r.pool, gev, 0x77665544u, fence, gcb, inheritance);
+        uint64_t cb = g64(gcb);
+        vkf_obj *o = vkf_obj_of(cb, VKG_KIND_VkCommandBuffer);
+        CHECK(o != NULL);
+        VkCommandBuffer previous = o->host;
+        CHECK_EQ(VKR(G("vkGetFenceStatus", r.dev, fence)), VK_NOT_READY);
+        g_real_begin = VKF_FN(d->fns, vkBeginCommandBuffer);
+        g_pending_begin = previous;
+        d->fns->f[VKG_vkBeginCommandBuffer] = (void (*)(void))reject_pending_begin;
+        VkCommandBufferBeginInfo bi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .pInheritanceInfo = GP(inheritance) };
+        int32_t begin = VKR(G("vkBeginCommandBuffer", cb, gput(&bi, sizeof bi)));
+        d->fns->f[VKG_vkBeginCommandBuffer] = (void (*)(void))g_real_begin;
+        bool replaced = o->host != previous;
+        if (begin == VK_SUCCESS)
+            CHECK_EQ(VKR(G("vkEndCommandBuffer", cb)), VK_SUCCESS);
+        release_and_settle(&r, gev, gf, 0x77665544u);
+        CHECK_EQ(begin, VK_SUCCESS);
+        CHECK(replaced);
+        CHECK(vkf_obj_find_host(VKG_KIND_VkCommandBuffer, previous) == NULL);
+        G("vkFreeCommandBuffers", r.dev, r.pool, 1, gcb);
+    }
     G("vkDestroyFence", r.dev, fence, 0);
     G("vkDestroyEvent", r.dev, g64(gev), 0);
     free_rig_down(&r);
@@ -3784,6 +4135,26 @@ static uint64_t bind_image(uint64_t pd, uint64_t dev, uint64_t image, VkMemoryRe
     return g64(gm);
 }
 
+static PFN_vkCreateImage host_inspect_create_image;
+
+static VkResult VKAPI_PTR host_inspect_create(VkDevice dev, const VkImageCreateInfo *ci,
+                                              const VkAllocationCallbacks *allocator, VkImage *out)
+{
+    VkImageCreateInfo host = *ci;
+    host.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    return host_inspect_create_image(dev, &host, allocator, out);
+}
+
+static int32_t create_host_inspectable_image(uint64_t dev, const VkImageCreateInfo *ci, uint64_t out)
+{
+    vkf_obj *o = vkf_obj_of(dev, VKG_KIND_VkDevice);
+    host_inspect_create_image = VKF_FN(o->fns, vkCreateImage);
+    o->fns->f[VKG_vkCreateImage] = (void (*)(void))host_inspect_create;
+    int32_t r = VKR(G("vkCreateImage", dev, gput(ci, sizeof *ci), 0, out));
+    o->fns->f[VKG_vkCreateImage] = (void (*)(void))host_inspect_create_image;
+    return r;
+}
+
 static uint64_t make_bc_image(uint64_t dev, VkFormat format, uint32_t w, uint32_t h)
 {
     VkImageCreateInfo ici = {
@@ -3795,11 +4166,11 @@ static uint64_t make_bc_image(uint64_t dev, VkFormat format, uint32_t w, uint32_
         .arrayLayers = 1,
         .samples = VK_SAMPLE_COUNT_1_BIT,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
-        .usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+        .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
     };
     uint64_t gi = galloc(8);
-    if (VKR(G("vkCreateImage", dev, gput(&ici, sizeof ici), 0, gi)) != VK_SUCCESS)
+    if (create_host_inspectable_image(dev, &ici, gi) != VK_SUCCESS)
         return 0;
     return g64(gi);
 }
@@ -3823,22 +4194,82 @@ static void decode_image(VkFormat format, const uint8_t *blocks, uint32_t w, uin
     vkf_decode_region(f, blocks, (w / 4) * f->block_bytes, (w / 4) * (h / 4) * f->block_bytes, w, h, 1, out);
 }
 
+static VkResult submit_bc_upload(uint64_t dev, uint64_t queue, uint64_t cb, unsigned mode)
+{
+    uint64_t gcb = gput(&cb, 8);
+    VkSubmitInfo plain = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = GP(gcb) };
+    if (!mode)
+        return VKR(G("vkQueueSubmit", queue, 1, gput(&plain, sizeof plain), 0));
+
+    bool separate = mode == 2 || mode == 4;
+    unsigned index = separate ? 1 : 0;
+    VkSemaphoreCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
+    uint64_t gs = galloc(8);
+    VkResult r = VKR(G("vkCreateSemaphore", dev, gput(&ci, sizeof ci), 0, gs));
+    if (r != VK_SUCCESS)
+        return r;
+    VkSubmitInfo signal = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .signalSemaphoreCount = 1, .pSignalSemaphores = GP(gs) };
+    r = VKR(G("vkQueueSubmit", queue, 1, gput(&signal, sizeof signal), 0));
+    if (r == VK_SUCCESS && mode <= 2) {
+        VkPipelineStageFlags stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+        VkSubmitInfo batch[2] = { { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO }, { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO } };
+        batch[index] = plain;
+        batch[0].waitSemaphoreCount = 1;
+        batch[0].pWaitSemaphores = GP(gs);
+        batch[0].pWaitDstStageMask = GP(gput(&stage, sizeof stage));
+        r = VKR(G("vkQueueSubmit", queue, index + 1, gput(batch, sizeof batch), 0));
+    } else if (r == VK_SUCCESS) {
+        VkSemaphoreSubmitInfo wait = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = GP(g64(gs)),
+                                        .stageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT };
+        VkCommandBufferSubmitInfo cmd = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = GP(cb),
+                                           .deviceMask = 1 };
+        VkSubmitInfo2 batch[2] = { { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2 }, { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2 } };
+        batch[index].commandBufferInfoCount = 1;
+        batch[index].pCommandBufferInfos = GP(gput(&cmd, sizeof cmd));
+        batch[0].waitSemaphoreInfoCount = 1;
+        batch[0].pWaitSemaphoreInfos = GP(gput(&wait, sizeof wait));
+        r = VKR(G("vkQueueSubmit2", queue, index + 1, gput(batch, sizeof batch), 0));
+    }
+    VkResult done = VKR(G("vkQueueWaitIdle", queue));
+    G("vkDestroySemaphore", dev, g64(gs), 0);
+    return r != VK_SUCCESS ? r : done;
+}
+
 /**
  * @brief Uploads a BC1 and a BC7 image through vkCmdCopyBufferToImage (the
  * BC7 one by the copy2 command), copies the BC7 one to another BC7 image,
  * reads the host images back and counts the texels that differ from the
  * decoded blocks. The blocks are written after the commands are recorded.
  */
-static uint32_t bc_upload_scene(uint64_t pd, uint64_t dev, uint32_t qf)
+static uint32_t bc_upload_scene(uint64_t pd, uint64_t dev, uint32_t qf, bool disjoint_alias, unsigned wait_mode)
 {
     uint64_t gq = galloc(8);
     G("vkGetDeviceQueue", dev, qf, 0, gq);
     uint64_t queue = g64(gq);
     mapped_buf up, rb;
     const uint32_t bc1_bytes = (BW / 4) * (BH / 4) * 8, bc7_bytes = (BW / 4) * (BH / 4) * 16;
-    if (make_mapped(pd, dev, 4096, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, &up) ||
+    VkBufferUsageFlags usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    if (!disjoint_alias)
+        usage |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    if (make_mapped(pd, dev, 4096, usage, &up) ||
         make_mapped(pd, dev, 3 * BW * BH * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &rb))
         return UINT32_MAX;
+    uint64_t alias = 0;
+    if (disjoint_alias) {
+        const VkBufferCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = 32,
+                                        .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+        uint64_t ga = galloc(8), gr = galloc(sizeof(VkMemoryRequirements));
+        if (VKR(G("vkCreateBuffer", dev, gput(&ci, sizeof ci), 0, ga)) != VK_SUCCESS)
+            return UINT32_MAX;
+        alias = g64(ga);
+        G("vkGetBufferMemoryRequirements", dev, alias, gr);
+        VkMemoryRequirements requirements;
+        memcpy(&requirements, g_mem + gr, sizeof requirements);
+        VkDeviceSize offset = 2048;
+        if (offset % requirements.alignment || requirements.size > 4096 - offset ||
+            VKR(G("vkBindBufferMemory", dev, alias, up.mem, offset)) != VK_SUCCESS)
+            return UINT32_MAX;
+    }
     memset(g_mem + rb.ptr, 0xEE, 3 * BW * BH * 4);
     uint64_t img1 = make_bc_image(dev, VK_FORMAT_BC1_RGBA_UNORM_BLOCK, BW, BH);
     uint64_t img7 = make_bc_image(dev, VK_FORMAT_BC7_UNORM_BLOCK, BW, BH);
@@ -3929,8 +4360,7 @@ static uint32_t bc_upload_scene(uint64_t pd, uint64_t dev, uint32_t qf)
         bc7_red_green(src + 64 + 16 * b);
         src[64 + 16 * b + 15] ^= (uint8_t)(b << 4);
     }
-    VkSubmitInfo si = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = GP(gput(&cb, 8)) };
-    if (VKR(G("vkQueueSubmit", queue, 1, gput(&si, sizeof si), 0)) != VK_SUCCESS || VKR(G("vkQueueWaitIdle", queue)) != VK_SUCCESS)
+    if (submit_bc_upload(dev, queue, cb, wait_mode) != VK_SUCCESS || VKR(G("vkQueueWaitIdle", queue)) != VK_SUCCESS)
         return UINT32_MAX - 4;
 
     uint8_t want[3][BW * BH * 4];
@@ -3941,7 +4371,7 @@ static uint32_t bc_upload_scene(uint64_t pd, uint64_t dev, uint32_t qf)
     for (int i = 0; i < 3; i++)
         for (uint32_t p = 0; p < BW * BH; p++)
             bad += rl_ld32(g_mem, rb.ptr + (uint64_t)i * BW * BH * 4 + 4 * p) != rl_ld32(want[i], 4 * p);
-    fprintf(stderr, "  BC1 texel 0 0x%08x, BC7 texel 1 0x%08x, copied BC7 texel 1 0x%08x, %u bad\n", rl_ld32(g_mem, rb.ptr),
+    t_note("  BC1 texel 0 0x%08x, BC7 texel 1 0x%08x, copied BC7 texel 1 0x%08x, %u bad\n", rl_ld32(g_mem, rb.ptr),
             rl_ld32(g_mem, rb.ptr + BW * BH * 4 + 4), rl_ld32(g_mem, rb.ptr + 2 * BW * BH * 4 + 4), bad);
 
     G("vkDestroyCommandPool", dev, g64(gpool), 0);
@@ -3951,6 +4381,8 @@ static uint32_t bc_upload_scene(uint64_t pd, uint64_t dev, uint32_t qf)
     G("vkFreeMemory", dev, m1, 0);
     G("vkFreeMemory", dev, m7, 0);
     G("vkFreeMemory", dev, m7b, 0);
+    if (alias)
+        G("vkDestroyBuffer", dev, alias, 0);
     G("vkDestroyBuffer", dev, up.buf, 0);
     G("vkFreeMemory", dev, up.mem, 0);
     G("vkDestroyBuffer", dev, rb.buf, 0);
@@ -3958,7 +4390,7 @@ static uint32_t bc_upload_scene(uint64_t pd, uint64_t dev, uint32_t qf)
     return bad;
 }
 
-TEST(vk_bc_uploads_decode_at_submit)
+static void check_bc_upload_scene(bool disjoint_alias, unsigned wait_mode)
 {
     CHECK_EQ(boot(NULL), 0);
     rl_switch_declare_settings();
@@ -3970,17 +4402,23 @@ TEST(vk_bc_uploads_decode_at_submit)
     uint64_t dev = make_device(pds[0], qf, NULL, 0);
     CHECK(dev != 0);
     CHECK(vkf_obj_of(dev, VKG_KIND_VkDevice)->dev->decoding);
-    CHECK_EQ(bc_upload_scene(pds[0], dev, qf), 0);
+    CHECK_EQ(bc_upload_scene(pds[0], dev, qf, disjoint_alias, wait_mode), 0);
     G("vkDestroyDevice", dev, 0);
     G("vkDestroyInstance", g_inst, 0);
     CHECK_EQ(rl_vk_live_handles(), 0);
     rl_settings_reset();
 }
 
+TEST(vk_bc_uploads_decode_at_submit) { check_bc_upload_scene(false, 0); }
+TEST(vk_bc_uploads_ignore_disjoint_gpu_writable_aliases) { check_bc_upload_scene(true, 0); }
+TEST(vk_bc_cpu_upload_with_submit_wait) { check_bc_upload_scene(false, 1); }
+TEST(vk_bc_cpu_upload_after_submit_wait) { check_bc_upload_scene(false, 2); }
+TEST(vk_bc_cpu_upload_with_submit2_wait) { check_bc_upload_scene(false, 3); }
+TEST(vk_bc_cpu_upload_after_submit2_wait) { check_bc_upload_scene(false, 4); }
+
 /** @brief The features the Switch has for BC formats that every host format standing in for them has too (not min/max filtering). */
 #define BC_BASE_FEATURES                                                                                               \
-    (VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT |               \
-     VK_FORMAT_FEATURE_TRANSFER_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)
+    (VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)
 
 typedef struct bc_answers {
     VkFormatProperties props[VKF_DECODE_FORMATS];
@@ -4006,7 +4444,7 @@ static void bc_queries(uint64_t pd, bc_answers *a)
     a->bc = ((const VkPhysicalDeviceFeatures *)(g_mem + gf))->textureCompressionBC;
 }
 
-TEST(vk_bc_queries_do_not_change_with_decoding)
+TEST(vk_bc_sampling_queries_do_not_change_with_decoding)
 {
     CHECK_EQ(boot(NULL), 0);
     rl_switch_declare_settings();
@@ -4024,10 +4462,10 @@ TEST(vk_bc_queries_do_not_change_with_decoding)
             continue;
         const VkImageFormatProperties *a = &off.image[i], *b = &on.image[i];
         if (a->maxResourceSize != b->maxResourceSize)
-            fprintf(stderr, "  format index %u: maxResourceSize 0x%llx, decoded 0x%llx\n", i, (unsigned long long)a->maxResourceSize,
+            t_note("  format index %u: maxResourceSize 0x%llx, decoded 0x%llx\n", i, (unsigned long long)a->maxResourceSize,
                     (unsigned long long)b->maxResourceSize);
         if (on.props[i].optimalTilingFeatures != off.props[i].optimalTilingFeatures)
-            fprintf(stderr, "  format index %u: optimal features 0x%x, decoded 0x%x\n", i, off.props[i].optimalTilingFeatures,
+            t_note("  format index %u: optimal features 0x%x, decoded 0x%x\n", i, off.props[i].optimalTilingFeatures,
                     on.props[i].optimalTilingFeatures);
         CHECK_EQ(on.props[i].optimalTilingFeatures & BC_BASE_FEATURES, off.props[i].optimalTilingFeatures & BC_BASE_FEATURES);
         CHECK_EQ(on.props[i].linearTilingFeatures, off.props[i].linearTilingFeatures);
@@ -4038,7 +4476,7 @@ TEST(vk_bc_queries_do_not_change_with_decoding)
         CHECK_EQ(a->sampleCounts, b->sampleCounts);
         compared++;
     }
-    fprintf(stderr, "  %u of %u formats the host samples answer the same with vk.decode_bc on\n", compared, VKF_DECODE_FORMATS);
+    t_note("  %u of %u formats the host samples answer the same with vk.decode_bc on\n", compared, VKF_DECODE_FORMATS);
     CHECK_EQ(on.bc, off.bc);
     G("vkDestroyInstance", g_inst, 0);
     rl_settings_reset();
@@ -4084,6 +4522,7 @@ TEST(vk_bc_a_host_without_bc_shows_the_switch_features)
     for (uint32_t i = 1; i < VKF_DECODE_FORMATS; i++) {
         VkFormatProperties s = vkf_switch_format_props((VkFormat)(VK_FORMAT_BC1_RGB_UNORM_BLOCK + i - 1));
         CHECK_EQ(a.props[i].optimalTilingFeatures & BC_BASE_FEATURES, s.optimalTilingFeatures & BC_BASE_FEATURES);
+        CHECK_EQ(a.props[i].optimalTilingFeatures & (VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT), 0);
         CHECK_EQ(a.props[i].optimalTilingFeatures & ~s.optimalTilingFeatures, 0);
         CHECK_EQ(a.props[i].linearTilingFeatures, 0);
         CHECK_EQ(a.image_rc[i], VK_SUCCESS);
@@ -4095,7 +4534,7 @@ TEST(vk_bc_a_host_without_bc_shows_the_switch_features)
     vkf_dev *d = vkf_obj_of(dev, VKG_KIND_VkDevice)->dev;
     CHECK(d->decoding);
     CHECK_EQ(d->decode_host[vkf_decode_index(VK_FORMAT_BC7_SRGB_BLOCK)], VK_FORMAT_R8G8B8A8_SRGB);
-    CHECK_EQ(bc_upload_scene(pd, dev, 0), 0);
+    CHECK_EQ(bc_upload_scene(pd, dev, 0, false, 0), 0);
     finish(dev);
     rl_settings_reset();
 }
@@ -4367,6 +4806,94 @@ TEST(vk_transfer_inside_a_render_pass_splits_the_pass)
     finish(dev);
 }
 
+static unsigned g_unready_upload_submits;
+
+static VkResult count_unready_submit(VkQueue q, uint32_t n, const VkSubmitInfo *si, VkFence fence)
+{
+    (void)q;
+    (void)n;
+    (void)si;
+    (void)fence;
+    g_unready_upload_submits++;
+    return VK_SUCCESS;
+}
+
+static VkResult count_unready_submit2(VkQueue q, uint32_t n, const VkSubmitInfo2 *si, VkFence fence)
+{
+    (void)q;
+    (void)n;
+    (void)si;
+    (void)fence;
+    g_unready_upload_submits++;
+    return VK_SUCCESS;
+}
+
+static VkResult fail_upload_map(VkDevice dev, VkDeviceMemory memory, VkDeviceSize offset, VkDeviceSize size,
+                                VkMemoryMapFlags flags, void **out)
+{
+    (void)dev;
+    (void)memory;
+    (void)offset;
+    (void)size;
+    (void)flags;
+    (void)out;
+    return VK_ERROR_MEMORY_MAP_FAILED;
+}
+
+static void check_unready_uploads(uint64_t dev, uint64_t queue, uint64_t gcb, const mapped_buf *upload, uint64_t size)
+{
+    vkf_obj *obj = vkf_obj_of(dev, VKG_KIND_VkDevice);
+    CHECK(obj && VKF_FN(obj->fns, vkQueueSubmit2));
+    VkSemaphoreCreateInfo sci = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
+    uint64_t gs = galloc(8);
+    CHECK_EQ(VKR(G("vkCreateSemaphore", dev, gput(&sci, sizeof sci), 0, gs)), VK_SUCCESS);
+    VkPipelineStageFlags stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+    VkSubmitInfo si = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = GP(gcb),
+                        .waitSemaphoreCount = 1, .pWaitSemaphores = GP(gs), .pWaitDstStageMask = GP(gput(&stage, sizeof stage)) };
+    VkSemaphoreSubmitInfo wait2 = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = GP(g64(gs)),
+                                    .stageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT };
+    VkCommandBufferSubmitInfo cb2 = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, .commandBuffer = GP(g64(gcb)),
+                                     .deviceMask = 1 };
+    VkSubmitInfo2 si2 = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2, .commandBufferInfoCount = 1,
+                         .pCommandBufferInfos = GP(gput(&cb2, sizeof cb2)), .waitSemaphoreInfoCount = 1,
+                         .pWaitSemaphoreInfos = GP(gput(&wait2, sizeof wait2)) };
+    PFN_vkQueueSubmit submit = VKF_FN(obj->fns, vkQueueSubmit);
+    PFN_vkQueueSubmit2 submit2 = VKF_FN(obj->fns, vkQueueSubmit2);
+    PFN_vkMapMemory map = VKF_FN(obj->fns, vkMapMemory);
+    obj->fns->f[VKG_vkQueueSubmit] = (void (*)(void))count_unready_submit;
+    obj->fns->f[VKG_vkQueueSubmit2] = (void (*)(void))count_unready_submit2;
+    g_unready_upload_submits = 0;
+    si.waitSemaphoreCount = 0;
+    si2.waitSemaphoreInfoCount = 0;
+    G("vkUnmapMemory", dev, upload->mem);
+    obj->fns->f[VKG_vkMapMemory] = (void (*)(void))fail_upload_map;
+    int32_t map_status = VKR(G("vkQueueSubmit", queue, 1, gput(&si, sizeof si), 0));
+    int32_t map_status2 = VKR(G("vkQueueSubmit2", queue, 1, gput(&si2, sizeof si2), 0));
+    obj->fns->f[VKG_vkMapMemory] = (void (*)(void))map;
+    VkBufferCreateInfo bci = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size,
+                               .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+    uint64_t alias = galloc(8);
+    CHECK_EQ(VKR(G("vkCreateBuffer", dev, gput(&bci, sizeof bci), 0, alias)), VK_SUCCESS);
+    CHECK_EQ(VKR(G("vkBindBufferMemory", dev, g64(alias), upload->mem, 0)), VK_SUCCESS);
+    int32_t alias_status = VKR(G("vkQueueSubmit", queue, 1, gput(&si, sizeof si), 0));
+    si.waitSemaphoreCount = 1;
+    si2.waitSemaphoreInfoCount = 1;
+    int32_t wait_status = VKR(G("vkQueueSubmit", queue, 1, gput(&si, sizeof si), 0));
+    int32_t wait_status2 = VKR(G("vkQueueSubmit2", queue, 1, gput(&si2, sizeof si2), 0));
+    obj->fns->f[VKG_vkQueueSubmit] = (void (*)(void))submit;
+    obj->fns->f[VKG_vkQueueSubmit2] = (void (*)(void))submit2;
+    G("vkDestroyBuffer", dev, g64(alias), 0);
+    G("vkDestroySemaphore", dev, g64(gs), 0);
+    t_note("  upload preparation: submit wait=%d, submit2 wait=%d, submit map=%d, submit2 map=%d, overlap=%d, forwarded=%u\n",
+            wait_status, wait_status2, map_status, map_status2, alias_status, g_unready_upload_submits);
+    CHECK_EQ(wait_status, VK_ERROR_FEATURE_NOT_PRESENT);
+    CHECK_EQ(wait_status2, VK_ERROR_FEATURE_NOT_PRESENT);
+    CHECK_EQ(map_status, VK_ERROR_MEMORY_MAP_FAILED);
+    CHECK_EQ(map_status2, VK_ERROR_MEMORY_MAP_FAILED);
+    CHECK_EQ(alias_status, VK_ERROR_FEATURE_NOT_PRESENT);
+    CHECK_EQ(g_unready_upload_submits, 0);
+}
+
 /**
  * @brief On a host without 24-bit depth, a buffer-to-image copy of the depth
  * aspect of a D24S8 image (24-bit words, written after the copy is
@@ -4374,6 +4901,7 @@ TEST(vk_transfer_inside_a_render_pass_splits_the_pass)
  */
 TEST(vk_d24_depth_upload_on_d32_is_converted)
 {
+    setenv(RL_VK_MAP_ENV, "shadow", 1);
     void *real = rl_hostlib_vulkan_gipa();
     memcpy(&g_real_gipa, &real, sizeof real);
     void *(*fg)(void *, const char *) = no_d24_gipa;
@@ -4392,9 +4920,9 @@ TEST(vk_d24_depth_upload_on_d32_is_converted)
     CHECK_EQ(make_mapped(pd, dev, N * N * 5, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &rb), 0);
     VkImageCreateInfo ici = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = VK_FORMAT_D24_UNORM_S8_UINT,
                               .extent = { N, N, 1 }, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
-                              .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT };
+                              .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT };
     uint64_t gi = galloc(8);
-    CHECK_EQ(VKR(G("vkCreateImage", dev, gput(&ici, sizeof ici), 0, gi)), VK_SUCCESS);
+    CHECK_EQ(create_host_inspectable_image(dev, &ici, gi), VK_SUCCESS);
     uint64_t img = g64(gi);
     VkMemoryRequirements req;
     uint64_t imem = bind_image(pd, dev, img, &req);
@@ -4458,8 +4986,9 @@ TEST(vk_d24_depth_upload_on_d32_is_converted)
     }
     float one;
     memcpy(&one, g_mem + rb.ptr, 4);
-    fprintf(stderr, "  %u of %u texels differ; 0xffffff reads %.9g\n", bad, 2 * N * N, one);
+    t_note("  %u of %u texels differ; 0xffffff reads %.9g\n", bad, 2 * N * N, one);
     CHECK_EQ(bad, 0);
+    check_unready_uploads(dev, g64(gq), gcb, &up, N * N * 5);
     G("vkDestroyCommandPool", dev, g64(gpool), 0);
     G("vkDestroyImage", dev, img, 0);
     G("vkFreeMemory", dev, imem, 0);
@@ -4570,8 +5099,7 @@ TEST(vk_d24_depth_bias_on_d32_is_in_d24_units)
     CHECK(dev != 0);
     vkf_dev *d = vkf_obj_of(dev, VKG_KIND_VkDevice)->dev;
     CHECK(d->depth24);
-    if (!d->bias_float) {
-        fprintf(stderr, "  skipped: the host has no exact float depth bias\n");
+    if (!T_NEED_FEATURE("exact float depth bias", d->bias_float)) {
         finish(dev);
         return;
     }
@@ -4613,9 +5141,9 @@ TEST(vk_d24_depth_bias_on_d32_is_in_d24_units)
         VkImageCreateInfo ici = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = VK_FORMAT_D24_UNORM_S8_UINT,
                                   .extent = { 16, 16, 1 }, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
                                   .tiling = VK_IMAGE_TILING_OPTIMAL,
-                                  .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT };
+                                  .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT };
         uint64_t gi = galloc(8);
-        CHECK_EQ(VKR(G("vkCreateImage", dev, gput(&ici, sizeof ici), 0, gi)), VK_SUCCESS);
+        CHECK_EQ(create_host_inspectable_image(dev, &ici, gi), VK_SUCCESS);
         img[i] = g64(gi);
         VkMemoryRequirements req;
         imem[i] = bind_image(pd, dev, img[i], &req);
@@ -4677,7 +5205,7 @@ TEST(vk_d24_depth_bias_on_d32_is_in_d24_units)
     for (int i = 0; i < 2; i++) {
         float got;
         memcpy(&got, g_mem + rb.ptr + (uint64_t)i * 16 * 16 * 4 + (8 * 16 + 8) * 4, 4);
-        fprintf(stderr, "  %s bias: depth %.9f, want %.9f (0.1 + 1000 x 2^-24), D32's own unit gives %.9f\n", i ? "dynamic" : "static", got, want,
+        t_note("  %s bias: depth %.9f, want %.9f (0.1 + 1000 x 2^-24), D32's own unit gives %.9f\n", i ? "dynamic" : "static", got, want,
                 0.1f + 1000.0f / 134217728.0f);
         CHECK(fabsf(got - want) < 4e-7f);
     }
@@ -5023,7 +5551,7 @@ TEST(vk_storage_image_access_takes_the_views_format_not_the_shaders)
     float loaded[4];
     memcpy(loaded, g_mem + out.ptr, sizeof loaded);
     const uint8_t *st = g_mem + out.ptr + 32;
-    fprintf(stderr, "  stored %u %u %u %u, loaded %.4f %.4f %.4f %.4f\n", st[0], st[1], st[2], st[3], loaded[0], loaded[1], loaded[2],
+    t_note("  stored %u %u %u %u, loaded %.4f %.4f %.4f %.4f\n", st[0], st[1], st[2], st[3], loaded[0], loaded[1], loaded[2],
             loaded[3]);
     CHECK(st[0] == 64 && st[1] == 191 && (st[2] == 127 || st[2] == 128) && st[3] == 255);
     for (int i = 0; i < 4; i++)

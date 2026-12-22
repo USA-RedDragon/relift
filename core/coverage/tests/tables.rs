@@ -150,6 +150,44 @@ fn demo(notes: &str) -> relift_coverage::Guest {
     g
 }
 
+#[test]
+fn a_table_can_require_tests_for_implemented_status() {
+    let mut problems = Vec::new();
+    let g = parse_guest(
+        "demo".to_string(),
+        vec![(
+            "docs/coverage/demo/calls.tsv".into(),
+            SPEC.replace("# scope: c\n", "# scope: c\n# evidence: tests\n"),
+        )],
+        &mut problems,
+    );
+    assert!(problems.is_empty(), "{problems:?}");
+    let sources = Sources::from_texts(
+        &root(),
+        &[
+            ("source.c", CODE),
+            ("test.c", "// coverage-test: demo/calls 1\n"),
+        ],
+    );
+    let guests = [g];
+    let report = derive_all(&guests, &sources);
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    let statuses: Vec<_> = report.guests[0].1[0]
+        .rows
+        .iter()
+        .map(|row| row.status)
+        .collect();
+    assert_eq!(
+        statuses,
+        [
+            Status::Implemented,
+            Status::Partial,
+            Status::Missing,
+            Status::Missing
+        ]
+    );
+}
+
 const NOTES_HEAD: &str = "# title: t\n# source: s\n# scope: c\ntable\tstatus\tids\tnote\n";
 
 const CODE: &str = "int f(int nr) {\n/* coverage:region demo/calls */\nswitch (nr) {\ncase 1: return r();\ncase 2: return w();\ncase 3: return -ENOSYS;\n}\n/* coverage:end */\n}\n";

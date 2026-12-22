@@ -32,8 +32,6 @@
  * the rules RL_HUD_GROW, RL_HUD_KEEP_WIDE and RL_HUD_SPLIT for what the game half draws by hand.
  *
  * Canvas units: the design canvas spans -half_w to half_w across and -half_h to half_h up, y up, origin in its middle.
- * The planner keeps one table of panes for the process. Every function is safe from any thread; rl_hud_placed and
- * rl_hud_size are lock-free, the plan runs on the thread that calls rl_hud_tick first after a present.
  */
 #ifndef RELIFT_HUD_H
 #define RELIFT_HUD_H

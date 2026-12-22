@@ -80,7 +80,8 @@ static inline bool texel_span(const uint8_t *dst, const uint8_t *src, size_t n,
 }
 
 static bool copy_region(const nvn_tex_desc *d, const uint8_t *storage, uint32_t level, uint32_t layer,
-                        const nvn_region *r, const uint8_t *packed, bool to_storage, uint8_t *host)
+                        const nvn_region *r, const uint8_t *packed, bool to_storage, uint8_t *host,
+                        uint64_t row_pitch, uint64_t slice_pitch)
 {
     const uint8_t *origin = to_storage ? storage : packed;
     uint32_t bpb, bw, bh;
@@ -99,13 +100,17 @@ static bool copy_region(const nvn_tex_desc *d, const uint8_t *storage, uint32_t 
     if (!cw || !ch || !nz)
         return true;
     uint64_t row = (uint64_t)cw * bpb;
+    if (!row_pitch)
+        row_pitch = row;
+    if (!slice_pitch)
+        slice_pitch = row_pitch * ch;
     const uint8_t *base = storage + d->layer_stride * layer + d->level_offset[level];
     if (!d->block_h) {
         uint64_t stride = d->stride ? d->stride : (uint64_t)wb * bpb;
         for (uint32_t z = 0; z < nz; z++)
             for (uint32_t y = 0; y < ch; y++) {
                 const uint8_t *s = base + ((uint64_t)(z0 + z) * hb + y0 + y) * stride + (uint64_t)x0 * bpb;
-                const uint8_t *p = packed + ((uint64_t)z * ch + y) * row;
+                const uint8_t *p = packed + z * slice_pitch + y * row_pitch;
                 if (!texel_span(to_storage ? s : p, to_storage ? p : s, row, origin, host))
                     return false;
             }
@@ -122,7 +127,7 @@ static bool copy_region(const nvn_tex_desc *d, const uint8_t *storage, uint32_t 
         for (uint32_t y = 0; y < ch; y++) {
             uint32_t yy = y0 + y;
             uint64_t yrow = slab + (uint64_t)(yy / (8 * gbh)) * gobs_w * block_bytes + (uint64_t)((yy / 8) % gbh) * 512;
-            const uint8_t *p = packed + ((uint64_t)z * ch + y) * row;
+            const uint8_t *p = packed + z * slice_pitch + y * row_pitch;
             for (uint32_t xb = 0; xb < row;) {
                 uint32_t bx = x0 * bpb + xb;
                 uint32_t n = 16 - bx % 16 < row - xb ? 16 - bx % 16 : row - xb;
@@ -139,23 +144,23 @@ static bool copy_region(const nvn_tex_desc *d, const uint8_t *storage, uint32_t 
 bool nvn_tex_read(const nvn_tex_desc *d, const uint8_t *storage, uint32_t level, uint32_t layer, const nvn_region *r,
                   uint8_t *packed)
 {
-    return copy_region(d, storage, level, layer, r, packed, false, packed);
+    return copy_region(d, storage, level, layer, r, packed, false, packed, 0, 0);
 }
 
 bool nvn_tex_copy(const nvn_tex_desc *d, uint8_t *storage, uint32_t level, uint32_t layer, const nvn_region *r,
                   uint8_t *packed, bool to_storage)
 {
-    return copy_region(d, storage, level, layer, r, packed, to_storage, to_storage ? storage : packed);
+    return copy_region(d, storage, level, layer, r, packed, to_storage, to_storage ? storage : packed, 0, 0);
 }
 
 bool nvn_tex_guest_copy(const nvn_tex_desc *d, const uint8_t *mem, uint64_t addr, uint32_t level, uint32_t layer,
                         const nvn_region *r, uint8_t *packed, bool to_storage)
 {
-    return copy_region(d, mem + addr, level, layer, r, packed, to_storage, to_storage ? NULL : packed);
+    return copy_region(d, mem + addr, level, layer, r, packed, to_storage, to_storage ? NULL : packed, 0, 0);
 }
 
 bool nvn_tex_guest_transfer(const nvn_tex_desc *d, const uint8_t *mem, uint64_t addr, uint32_t level, uint32_t layer,
-                            const nvn_region *r, uint64_t data, bool write)
+                            const nvn_region *r, uint64_t data, bool write, uint64_t row_pitch, uint64_t slice_pitch)
 {
-    return copy_region(d, mem + addr, level, layer, r, mem + data, write, NULL);
+    return copy_region(d, mem + addr, level, layer, r, mem + data, write, NULL, row_pitch, slice_pitch);
 }

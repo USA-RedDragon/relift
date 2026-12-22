@@ -252,7 +252,7 @@ fn prune_shards(dir: &Path, current: &BTreeSet<String>) -> Result<(), BoxError> 
 /// An input is invalid, the apploader cannot supply its three callbacks,
 /// or a file cannot be read or written.
 pub fn emit(import: &Path, cdir: &Path, tool: [u8; 32]) -> Result<(), BoxError> {
-    emit_units(import, cdir, tool, &BTreeMap::new()).map(|_| ())
+    emit_with_rels(import, cdir, tool, &BTreeMap::new())
 }
 
 /// Emit disc units with REL registration and the referenced DOL entry points.
@@ -265,7 +265,22 @@ pub fn emit_with_rels(
     tool: [u8; 32],
     modules: &BTreeMap<u32, Vec<u8>>,
 ) -> Result<(), BoxError> {
-    emit_units(import, cdir, tool, modules).map(|_| ())
+    emit_with_progress(import, cdir, tool, modules, &mut |_, _| {})
+}
+
+/// As [`emit_with_rels`], reporting the module and number of additional
+/// entry visits. Physical-root passes revisit existing functions.
+///
+/// # Errors
+/// Invalid boot images, REL modules or unwritable output.
+pub fn emit_with_progress(
+    import: &Path,
+    cdir: &Path,
+    tool: [u8; 32],
+    modules: &BTreeMap<u32, Vec<u8>>,
+    on: &mut dyn FnMut(&str, usize),
+) -> Result<(), BoxError> {
+    emit_units(import, cdir, tool, modules, on).map(|_| ())
 }
 
 fn profile(header: &[u8; 32]) -> Gekko {
@@ -281,6 +296,7 @@ fn emit_units(
     cdir: &Path,
     tool: [u8; 32],
     modules: &BTreeMap<u32, Vec<u8>>,
+    on: &mut dyn FnMut(&str, usize),
 ) -> Result<[Counts; 2], BoxError> {
     let mut header = [0; 32];
     fs::File::open(import.join("disc.iso"))?.read_exact(&mut header)?;
@@ -293,7 +309,7 @@ fn emit_units(
     for (id, bytes) in modules {
         let dir = cdir.join(format!("rel{id}"));
         fs::create_dir_all(&dir)?;
-        let lifted = program::rel::lift_profile(bytes, fe, modules)?;
+        let lifted = program::rel::lift_profile(bytes, fe, modules, on)?;
         let mut current = BTreeSet::new();
         for file in lifted.output.files {
             relift_cache::write_if_changed(&dir.join(&file.name), file.text.as_bytes())?;
@@ -301,7 +317,7 @@ fn emit_units(
         }
         prune_shards(&dir, &current)?;
     }
-    let main = program::with_dol(&dol, &roots, fe, |fe, analyses, traced, _| {
+    let main = program::with_dol(&dol, &roots, fe, on, |fe, analyses, traced, _| {
         write_unit(
             &cdir.join("dol"),
             tool,
@@ -312,11 +328,11 @@ fn emit_units(
             program::traced_c(&traced, "gc"),
         )
     })??;
-    let analysis = relift_analyze::discover(&fe, &app);
+    let analysis = program::discover(&fe, &app, on);
     let stub = copied_module(&copied);
     let mut analyses = vec![(&app, analysis)];
     if let Some(stub) = &stub {
-        analyses.push((stub, relift_analyze::discover(&fe, stub)));
+        analyses.push((stub, program::discover(&fe, stub, on)));
     }
     let loader = write_unit(
         &cdir.join("app"),
@@ -397,14 +413,25 @@ mod tests {
         )?;
         relift_cache::write_if_changed(&root.join("disc.iso"), &[0; 32])?;
         relift_cache::write_if_changed(&root.join("apploader.img"), &image())?;
-        emit(&root, &out, [1; 32])?;
+        let mut visits = BTreeMap::new();
+        emit_with_progress(
+            &root,
+            &out,
+            [1; 32],
+            &BTreeMap::new(),
+            &mut |name, count| {
+                *visits.entry(name.to_owned()).or_insert(0) += count;
+            },
+        )?;
+        assert!(visits["dol"] >= 2);
+        assert_eq!(visits["apploader"], 4);
         let path = out.join("app/shard0000.c");
         let stamp = fs::metadata(&path)?.modified()?;
         for dir in ["dol", "app"] {
             relift_cache::write_if_changed(&out.join(dir).join("shard9999_1.c"), b"stale")?;
             relift_cache::write_if_changed(&out.join(dir).join("glue.c"), b"keep")?;
         }
-        let warm = emit_units(&root, &out, [1; 32], &BTreeMap::new())?;
+        let warm = emit_units(&root, &out, [1; 32], &BTreeMap::new(), &mut |_, _| {})?;
         assert_eq!(fs::metadata(&path)?.modified()?, stamp);
         for dir in ["dol", "app"] {
             assert!(!out.join(dir).join("shard9999_1.c").exists());
@@ -417,11 +444,11 @@ mod tests {
         let mut changed = image();
         changed[32..36].copy_from_slice(&0x4800_0000u32.to_be_bytes());
         relift_cache::write_if_changed(&root.join("apploader.img"), &changed)?;
-        let [dol, app] = emit_units(&root, &out, [1; 32], &BTreeMap::new())?;
+        let [dol, app] = emit_units(&root, &out, [1; 32], &BTreeMap::new(), &mut |_, _| {})?;
         assert_eq!(dol.reused, dol.total);
         assert_eq!((app.reused, app.total), (3, 4));
         let incremental = fs::read(&path)?;
-        for counts in emit_units(&root, &out, [2; 32], &BTreeMap::new())? {
+        for counts in emit_units(&root, &out, [2; 32], &BTreeMap::new(), &mut |_, _| {})? {
             assert_eq!(counts.reused, 0);
             assert!(counts.total > 0);
         }

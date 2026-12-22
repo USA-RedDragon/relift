@@ -177,6 +177,32 @@ fn the_call_trace_exists_only_in_builds_that_ask_for_it() {
 }
 
 #[test]
+fn an_n64_build_records_the_digest_of_the_embedded_normalized_rom() {
+    let canonical = rom();
+    let swapped = relift_n64_formats::ByteOrder::V64
+        .encode(&canonical)
+        .expect("encode ROM as v64");
+    let Some((_root, host)) = build("e2e-n64-identity", &swapped, &[]) else {
+        return;
+    };
+    let expected: String = relift_switch_formats::sha256(&canonical)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(std::fs::read(host.join("c/rom.bin")).unwrap(), canonical);
+    let rom_c = std::fs::read_to_string(host.join("c/rom.c")).unwrap();
+    assert!(
+        rom_c.contains(&format!("\"{expected}\"")),
+        "rom.c lacks normalized ROM digest"
+    );
+    let program_c = std::fs::read_to_string(host.join("c/program.c")).unwrap();
+    assert!(
+        program_c.contains("&rl_n64_embedded_rom"),
+        "launcher does not use the embedded identity"
+    );
+}
+
+#[test]
 fn code_loaded_by_pi_dma_builds_binds_and_runs() {
     let Some((root, err)) = build_and_run("e2e-n64-dma", &rom()) else {
         return;

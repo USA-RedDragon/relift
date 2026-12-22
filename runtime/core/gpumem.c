@@ -409,10 +409,11 @@ void rl_gpumem_report(double frames, rl_gpumem_sink sink, void *ctx)
              (double)counts[RL_GPUMEM_FALLBACK_UNMARKED] / frames, (double)counts[RL_GPUMEM_FALLBACK_OVERFLOW] / frames,
              (double)counts[RL_GPUMEM_FALLBACK_DEVICE] / frames);
     sink(ctx, line);
+    bool listed[LABELS] = { false };
     for (uint32_t k = 0; k < TOP; k++) {
         uint32_t best = LABELS;
         for (uint32_t i = 0; i < gm.nlabels; i++)
-            if (gm.labels[i].ns > 0 && (best == LABELS || gm.labels[i].ns > gm.labels[best].ns))
+            if (!listed[i] && gm.labels[i].count && (best == LABELS || gm.labels[i].ns > gm.labels[best].ns))
                 best = i;
         if (best == LABELS)
             break;
@@ -438,7 +439,7 @@ void rl_gpumem_report(double frames, rl_gpumem_sink sink, void *ctx)
             snprintf(line, sizeof line, "GPU memory     and %u more bindings", l->more);
             sink(ctx, line);
         }
-        l->ns = -l->ns;
+        listed[best] = true;
     }
     if (gm.lost) {
         snprintf(line, sizeof line, "GPU memory: incomplete timing, %llu intervals dropped", (unsigned long long)gm.lost);

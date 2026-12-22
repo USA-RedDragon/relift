@@ -118,13 +118,16 @@ static void read_ramp(bool stencil, bool restricted)
 static void run_depth_ramp(bool stencil, bool restricted)
 {
     nvn_probes probes;
-    CHECK(nvn_vk_probes(&probes));
+    if (!T_NEED_NVN(&probes))
+        return;
     void (*saved_properties)(void) = g.fns.f[VKG_vkGetPhysicalDeviceFormatProperties];
     actual_format_properties = (PFN_vkGetPhysicalDeviceFormatProperties)saved_properties;
     if (restricted)
         g.fns.f[VKG_vkGetPhysicalDeviceFormatProperties] = (void (*)(void))restricted_formats;
+    nvn_vk_probe_depth_variants();
     read_ramp(stencil, restricted);
     g.fns.f[VKG_vkGetPhysicalDeviceFormatProperties] = saved_properties;
+    nvn_vk_probe_depth_variants();
 }
 
 TEST(nvn_depth_format_stencil8_reads_an_independent_ramp) { run_depth_ramp(true, false); }

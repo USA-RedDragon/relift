@@ -9,7 +9,8 @@
  * that upscales the game's picture says, each frame it runs, that it takes the jitter (rl_jitter_offer), so without a
  * temporal upscaler the mod gets none and the picture stays the console's.
  *
- * The offsets are the Halton (2, 3) sequence over rl_jitter_phases frames, the sequence NVIDIA's and AMD's guides use.
+ * The offsets normally use the Halton (2, 3) sequence over rl_jitter_phases frames. SMAA T2x instead requests
+ * the two diagonal quarter-pixel offsets from SMAA.hlsl (Y down in the input image).
  * Units: render pixels, x to the right of the picture and y down it, each in [-0.5, 0.5): the picture's content moves by
  * that much, which is what rl_upscale_inputs::jitter says to the upscaler.
  */

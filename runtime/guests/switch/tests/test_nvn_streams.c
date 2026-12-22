@@ -52,9 +52,9 @@ TEST(nvn_attributes_past_the_padding_are_disabled_too)
 TEST(nvn_a_draw_binds_vertex_streams_with_a_gap_between_them)
 {
     nvn_pipe_key k = { 0 };
-    k.bind[k.nbind++] = (VkVertexInputBindingDescription){ 0, 16, VK_VERTEX_INPUT_RATE_VERTEX };
-    k.bind[k.nbind++] = (VkVertexInputBindingDescription){ 2, 8, VK_VERTEX_INPUT_RATE_VERTEX };
-    k.bind[k.nbind++] = (VkVertexInputBindingDescription){ NVN_VERTEX_BUFFERS, 4, VK_VERTEX_INPUT_RATE_VERTEX };
+    k.bind[k.nbind++] = (nvn_vertex_binding){ 0, 16, VK_VERTEX_INPUT_RATE_VERTEX };
+    k.bind[k.nbind++] = (nvn_vertex_binding){ 2, 8, VK_VERTEX_INPUT_RATE_VERTEX };
+    k.bind[k.nbind++] = (nvn_vertex_binding){ NVN_VERTEX_BUFFERS, 4, VK_VERTEX_INPUT_RATE_VERTEX };
     uint32_t s[NVN_VERTEX_BUFFERS];
     CHECK_EQ(nvn_draw_vertex_streams(&k, s), 2);
     CHECK_EQ(s[0], 0);
@@ -114,7 +114,7 @@ TEST(nvn_a_draw_hands_the_recorder_its_pipeline_key_packed)
     k->attr[0] = (VkVertexInputAttributeDescription){ 0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0 };
     k->attr[1] = (VkVertexInputAttributeDescription){ 1, 0, VK_FORMAT_R32G32_SFLOAT, 12 };
     k->nbind = 1;
-    k->bind[0] = (VkVertexInputBindingDescription){ 0, 20, VK_VERTEX_INPUT_RATE_VERTEX };
+    k->bind[0] = (nvn_vertex_binding){ 0, 20, VK_VERTEX_INPUT_RATE_VERTEX };
     k->ncolor = 1;
     k->color[0] = VK_FORMAT_B8G8R8A8_UNORM;
     k->nspec[1] = 2;
@@ -141,7 +141,7 @@ TEST(nvn_a_packed_pipeline_key_unpacks_to_the_key_it_was_packed_from)
     k->attr[0] = (VkVertexInputAttributeDescription){ 0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0 };
     k->attr[1] = (VkVertexInputAttributeDescription){ 1, 1, VK_FORMAT_R8G8B8A8_UNORM, 12 };
     k->nbind = 2;
-    k->bind[1] = (VkVertexInputBindingDescription){ 1, 16, VK_VERTEX_INPUT_RATE_INSTANCE };
+    k->bind[1] = (nvn_vertex_binding){ 1, 16, VK_VERTEX_INPUT_RATE_INSTANCE };
     k->nint = 1;
     k->ints[0].stream = 2;
     k->ints[0].format = VK_FORMAT_R32_UINT;

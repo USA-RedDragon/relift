@@ -62,6 +62,7 @@ pub(crate) fn salt(fe: &dyn Frontend, opts: &Options) -> Vec<u8> {
     let mut out = Vec::new();
     put_str(&mut out, fe.regs().name());
     put_uvar(&mut out, opts.piece_bytes.max(1) as u64);
+    put_uvar(&mut out, crate::func::SHARED_SITES as u64);
     put_str(&mut out, &format!("{:?}", opts.io_map));
     out.push(u8::from(opts.regs_in_context));
     out.push(u8::from(opts.trampoline));
@@ -71,6 +72,7 @@ pub(crate) fn salt(fe: &dyn Frontend, opts: &Options) -> Vec<u8> {
     put_uvar(&mut out, opts.hooks.len() as u64);
     for (pc, hs) in &opts.hooks {
         put_uvar(&mut out, *pc);
+        put_uvar(&mut out, hs.len() as u64);
         for h in hs {
             put_str(&mut out, &h.name);
             out.push(u8::from(h.may_return));

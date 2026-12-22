@@ -4,20 +4,27 @@
 use std::io;
 use std::path::Path;
 
+const GAME_FONT_RECEIPT: (&str, &[u8]) = (
+    "GAME-FONT-NOTICES",
+    include_bytes!("../licenses/GAME-FONT-NOTICES"),
+);
+const NOTO_CJK_OFL: (&str, &[u8]) = (
+    "NotoCJK-LICENSE",
+    include_bytes!("../licenses/NotoCJK-LICENSE"),
+);
+
 const FILES: &[(&str, &[u8])] = &[
     ("relift-LICENSE", include_bytes!("../../LICENSE")),
+    (
+        "screenfx-NOTICES",
+        include_bytes!("../../gpus/screenfx/NOTICE"),
+    ),
     (
         "runtime-NOTICES",
         include_bytes!("../licenses/runtime-NOTICES"),
     ),
-    (
-        "GAME-FONT-NOTICES",
-        include_bytes!("../licenses/GAME-FONT-NOTICES"),
-    ),
-    (
-        "NotoCJK-LICENSE",
-        include_bytes!("../licenses/NotoCJK-LICENSE"),
-    ),
+    GAME_FONT_RECEIPT,
+    NOTO_CJK_OFL,
     (
         "FONT-NOTICES",
         include_bytes!("../../launcher/licenses/FONT-NOTICES"),
@@ -102,6 +109,63 @@ pub fn stage(mut put: impl FnMut(&str, &[u8]) -> io::Result<()>) -> io::Result<(
     Ok(())
 }
 
+#[cfg(test)]
+pub(crate) fn assert_staged_notices<T: AsRef<[u8]>>(
+    screenfx_llvm: bool,
+    mut read: impl FnMut(&str) -> Option<T>,
+) {
+    for (files, required) in [(FILES, true), (SCREENFX_LLVM, screenfx_llvm)] {
+        for &(name, expected) in files {
+            let actual = read(name);
+            assert_eq!(actual.is_some(), required, "staged notice presence: {name}");
+            if let Some(actual) = actual {
+                assert!(actual.as_ref() == expected, "staged notice bytes: {name}");
+            }
+        }
+    }
+}
+
+const SCREENFX_LLVM: &[(&str, &[u8])] = &[
+    (
+        "zig-libc++.txt",
+        include_bytes!("../../gpus/screenfx/licenses/zig-libc++.txt"),
+    ),
+    (
+        "zig-libc++abi.txt",
+        include_bytes!("../../gpus/screenfx/licenses/zig-libc++abi.txt"),
+    ),
+    (
+        "zig-libunwind.txt",
+        include_bytes!("../../gpus/screenfx/licenses/zig-libunwind.txt"),
+    ),
+];
+
+pub(crate) fn screenfx_llvm(linked: bool, target: &str, zig: bool) -> bool {
+    linked
+        && (target == "aarch64-linux-android"
+            || zig
+                && matches!(
+                    target,
+                    "x86_64-unknown-linux-gnu"
+                        | "aarch64-unknown-linux-gnu"
+                        | "x86_64-pc-windows-gnullvm"
+                        | "aarch64-pc-windows-gnullvm"
+                ))
+}
+
+pub(crate) fn stage_for(
+    screenfx_llvm: bool,
+    mut put: impl FnMut(&str, &[u8]) -> io::Result<()>,
+) -> io::Result<()> {
+    stage(&mut put)?;
+    if screenfx_llvm {
+        for (name, text) in SCREENFX_LLVM {
+            put(name, text)?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn require_kind(path: &Path, directory: bool) -> io::Result<()> {
     match std::fs::symlink_metadata(path) {
         Ok(m) if (directory && m.is_dir()) || (!directory && m.is_file()) => Ok(()),
@@ -125,9 +189,38 @@ pub(super) fn require_kind(path: &Path, directory: bool) -> io::Result<()> {
 /// # Errors
 /// An output is not a regular file or directory, or cannot be read or written.
 pub fn stage_dir(dir: &Path) -> io::Result<()> {
+    write_files(dir, FILES)
+}
+
+pub(crate) fn stage_dir_for(dir: &Path, screenfx_llvm: bool) -> io::Result<()> {
+    stage_dir(dir)?;
+    if screenfx_llvm {
+        return write_files(dir, SCREENFX_LLVM);
+    }
+    for (name, bytes) in SCREENFX_LLVM {
+        let path = dir.join(name);
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_file() && meta.len() == bytes.len() as u64 => {
+                if std::fs::read(&path)?.as_slice() == *bytes {
+                    std::fs::remove_file(path)?;
+                }
+            }
+            Ok(_) => (),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => (),
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(())
+}
+
+pub fn stage_font_dir(dir: &Path) -> io::Result<()> {
+    write_files(dir, &[GAME_FONT_RECEIPT, NOTO_CJK_OFL])
+}
+
+fn write_files(dir: &Path, files: &[(&str, &[u8])]) -> io::Result<()> {
     require_kind(dir, true)?;
     std::fs::create_dir_all(dir)?;
-    stage(|name, bytes| {
+    for &(name, bytes) in files {
         let name = Path::new(name);
         let mut parent = dir.to_path_buf();
         if let Some(relative) = name.parent() {
@@ -139,19 +232,20 @@ pub fn stage_dir(dir: &Path) -> io::Result<()> {
         }
         let path = dir.join(name);
         require_kind(&path, false)?;
-        relift_cache::write_if_changed(&path, bytes).map(|_| ())
-    })
+        relift_cache::write_if_changed(&path, bytes)?;
+    }
+    Ok(())
 }
 
 /// Writes `licenses/` beside a standalone executable.
 ///
 /// # Errors
 /// `exe` has no parent directory, or one of the notices could not be staged.
-pub fn beside(exe: &Path) -> io::Result<()> {
+pub(crate) fn beside(exe: &Path, screenfx_llvm: bool) -> io::Result<()> {
     let dir = exe
         .parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the program has no folder"))?;
-    stage_dir(&dir.join("licenses"))
+    stage_dir_for(&dir.join("licenses"), screenfx_llvm)
 }
 
 #[cfg(test)]
@@ -206,6 +300,57 @@ mod tests {
     }
 
     #[test]
+    fn only_static_screenfx_links_stage_exact_llvm_notices() {
+        let root = Scratch(
+            std::env::temp_dir().join(format!("relift-screenfx-notices-{}", std::process::id(),)),
+        );
+        let expected = [
+            (
+                "zig-libc++.txt",
+                include_bytes!("../../gpus/screenfx/licenses/zig-libc++.txt").as_slice(),
+            ),
+            (
+                "zig-libc++abi.txt",
+                include_bytes!("../../gpus/screenfx/licenses/zig-libc++abi.txt").as_slice(),
+            ),
+            (
+                "zig-libunwind.txt",
+                include_bytes!("../../gpus/screenfx/licenses/zig-libunwind.txt").as_slice(),
+            ),
+        ];
+        for (linked, target, zig, want) in [
+            (true, "x86_64-unknown-linux-gnu", true, true),
+            (true, "aarch64-unknown-linux-gnu", false, false),
+            (true, "x86_64-pc-windows-gnullvm", true, true),
+            (true, "aarch64-linux-android", false, true),
+            (true, "aarch64-apple-darwin", true, false),
+            (true, "aarch64-apple-ios", false, false),
+            (false, "x86_64-unknown-linux-gnu", true, false),
+        ] {
+            let carries = screenfx_llvm(linked, target, zig);
+            assert_eq!(carries, want, "{target} (Zig: {zig})");
+            stage_dir_for(&root.0, carries).unwrap();
+            let mut apk = BTreeMap::new();
+            stage_for(carries, |name, bytes| {
+                apk.insert(name.to_owned(), bytes.to_vec());
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(
+                apk["screenfx-NOTICES"],
+                include_bytes!("../../gpus/screenfx/NOTICE")
+            );
+            for (name, text) in expected {
+                assert_eq!(apk.get(name).map(Vec::as_slice), want.then_some(text));
+                assert_eq!(
+                    fs::read(root.0.join(name)).ok().as_deref(),
+                    want.then_some(text)
+                );
+            }
+        }
+    }
+
+    #[test]
     fn all_directory_layouts_and_the_archive_sink_stage_the_full_set() {
         let root = Scratch(std::env::temp_dir().join(format!(
             "relift-package-notices-{}-{}",
@@ -227,6 +372,7 @@ mod tests {
         .unwrap();
         let expected = BTreeSet::from([
             "relift-LICENSE",
+            "screenfx-NOTICES",
             "runtime-NOTICES",
             "GAME-FONT-NOTICES",
             "NotoCJK-LICENSE",
@@ -254,11 +400,15 @@ mod tests {
         assert_eq!(names.collect::<BTreeSet<_>>(), expected);
         let notice = &apk["assets/licenses/runtime-NOTICES"];
         assert_eq!(notice, include_bytes!("../licenses/runtime-NOTICES"));
+        assert_eq!(
+            &apk["assets/licenses/screenfx-NOTICES"],
+            include_bytes!("../../gpus/screenfx/NOTICE")
+        );
         let screen = include_bytes!("../licenses/screen-shader-NOTICE");
         assert!(notice.windows(screen.len()).any(|window| window == screen));
 
         let windows = root.0.join("windows-x64/bin/game.exe");
-        beside(&windows).unwrap();
+        beside(&windows, false).unwrap();
         for layout in [
             "AppDir/usr/share/licenses/game",
             "macOS/game.app/Contents/Resources/licenses",

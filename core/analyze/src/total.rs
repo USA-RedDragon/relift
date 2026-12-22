@@ -64,8 +64,8 @@ pub fn spare(fe: &dyn Frontend, module: &Module, pc: u64) -> Spare {
     {
         return Spare::Undecodable;
     }
-    match module.bytes_at(pc).map(|b| fe.lift(b, pc)) {
-        Some(Ok(b)) => Spare::Code {
+    match fe.lift_in_module(module, pc) {
+        Ok(b) => Spare::Code {
             len: u64::from(b.len),
             falls: b
                 .fall_through()

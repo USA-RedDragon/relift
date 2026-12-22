@@ -22,12 +22,12 @@ rl_ctx *t_boot(const rl_hos_config *cfg)
      * RL_DIRTY_LINGER reports each page to a second take too. core/tests/test_dirty.c tests the rules themselves. */
     rl_dirty_test_rule(RL_DIRTY_ORDERED);
     if (rl_hos_init(cfg) != 0) {
-        fprintf(stderr, "  rl_hos_init failed\n");
+        t_note("  rl_hos_init failed\n");
         exit(2);
     }
     rl_ctx *c = rl_hos_attach_thread(44, 0);
     if (!c) {
-        fprintf(stderr, "  attach failed\n");
+        t_note("  attach failed\n");
         exit(2);
     }
     return c;

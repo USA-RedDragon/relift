@@ -27,10 +27,19 @@
  * or -1 for a map with another version, an unsorted map, or no memory.
  */
 RL_RUNTIME_API int rl_fn_maps_register(const rl_fn_map *const *maps, uint32_t count);
+RL_RUNTIME_API int rl_fn_maps_register_units(const rl_unit *const *units, uint32_t count);
 /** @brief 0 when every map has the current version and its functions in guest address order without overlap, else -1 (what rl_fn_maps_register refuses). */
 RL_RUNTIME_API int rl_fn_maps_check(const rl_fn_map *const *maps, uint32_t count);
 /** @brief Forgets every registered map (tests). */
 RL_RUNTIME_API void rl_fn_maps_reset(void);
+
+typedef struct rl_fn_index rl_fn_index;
+rl_fn_index *rl_fn_index_empty(void);
+bool rl_fn_writer_begin(void);
+void rl_fn_writer_end(void);
+int rl_fn_index_stage(rl_fn_index **next, const rl_unit *const *units, uint32_t count);
+rl_fn_index *rl_fn_index_exchange(rl_fn_index *next);
+void rl_fn_index_release(rl_fn_index *old);
 
 /** @brief A function found in the maps. */
 typedef struct rl_fn_hit {
@@ -97,7 +106,6 @@ typedef struct rl_crash_info {
     char thread[16];
 } rl_crash_info;
 
-/** @brief Formats and writes the report for ci to stderr. Safe in a signal handler. */
 RL_RUNTIME_API void rl_crash_report(const rl_crash_info *ci);
 /** @brief Formats the report into buf (NUL terminated); returns the length. */
 RL_RUNTIME_API size_t rl_crash_format(const rl_crash_info *ci, char *buf, size_t n);
@@ -121,6 +129,8 @@ RL_RUNTIME_API void rl_crash_signal_kind(int sig, void *siginfo, void *ucontext,
 
 /** @brief Writes "module+0xoff" or "symbol+0xoff [module]" for a host pc into buf; false when nothing is known. Host-OS part. */
 RL_RUNTIME_API bool rl_crash_os_symbolize(uintptr_t pc, char *buf, size_t n);
+/** @brief The executable build ID and load bias, if available. Safe to query after a signal. */
+bool rl_crash_os_program_id(char *buf, size_t n, uintptr_t *base);
 /**
  * @brief pc as an offset into the host module (executable or library) that holds it, or pc itself when none is known;
  * with sym, the nearest exported symbol before pc and pc's offset from it where the host OS knows them (NULL and 0
@@ -142,7 +152,11 @@ RL_RUNTIME_API int rl_crash_capture(uintptr_t *frames, int max);
  * context has no pc). Safe in a signal handler.
  */
 RL_RUNTIME_API int rl_crash_walk_context(void *ucontext, uintptr_t *frames, int max);
-/** @brief Writes a crash report's text somewhere besides stderr; called from the crash handler, so async-signal-safe. */
+#if !defined(_WIN32) && !defined(__wasi__)
+void rl_crash_set_thread_capture(void *(*fn)(void));
+void *rl_crash_report_thread(void);
+#endif
+
 typedef void rl_crash_file_fn(const char *text, size_t len);
 /** @brief Sets the crash report's file writer (the stop reports' rl_report_prepare sets one), or NULL for none. */
 RL_RUNTIME_API void rl_crash_set_file(rl_crash_file_fn *fn);

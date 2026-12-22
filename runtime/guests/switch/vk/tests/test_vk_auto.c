@@ -6,11 +6,16 @@
  * nothing for it. Each run happens in a forked child.
  */
 #include "hos.h"
+#include "hostlib.h"
 #include "loader.h"
 #include "runner.h"
 #include "vk.h"
 
 #include <relift/window.h>
+
+#if defined(__aarch64__) && defined(__linux__)
+#include "../../tests/native_kat.h"
+#endif
 
 #include <limits.h>
 #include <stdio.h>
@@ -120,7 +125,27 @@ static void build_image(const char *name, bool defined)
     }
 }
 
-static void run_child(char *out, size_t n)
+#if defined(__aarch64__) && defined(__linux__)
+static const uint32_t native_vk_text[1024] __attribute__((RL_NATIVE_SECTION(".rl_native.textvk") aligned(16384))) = {
+    0xaa1e03f3, 0x10013ff4, 0xf9400290, 0xd2800000, 0x10009881, 0xd63f0200, 0xb4000100, 0xaa0003f0,
+    0x91004280, 0xd63f0200, 0x35000080, 0xb9401280, 0x34000040, 0xd65f0260, 0x00000000,
+};
+
+static const rl_arm64_native_site native_vk_exit[] = {{RL_NATIVE_EXIT, 0, 0x4000, 0x4014}};
+
+static const rl_switch_native_module native_vk_module = {
+    .text = (const uint8_t *)native_vk_text,
+    .island = kat_island,
+    .island_off = 0x4000,
+    .island_code_size = 0x4000,
+    .island_size = 0x8000,
+    .slots_off = 0x4000,
+    .sites = native_vk_exit,
+    .site_count = 1,
+};
+#endif
+
+static void run_child_program(const rl_switch_program *program, const rl_switch_native_module *native, char *out, size_t n)
 {
     char dir[PATH_MAX];
     int fds[2];
@@ -136,7 +161,10 @@ static void run_child(char *out, size_t n)
         dup2(fds[1], 1);
         dup2(fds[1], 2);
         close(fds[1]);
-        _exit(rl_switch_main(&g_program, 0, NULL));
+        alarm(30);
+        if (native && rl_switch_set_native(native, 1, UINT64_C(0x1000000000), NULL, 0) != 0)
+            _exit(91);
+        _exit(rl_switch_main(program, 0, NULL));
     }
     close(fds[1]);
     for (;;) {
@@ -149,10 +177,32 @@ static void run_child(char *out, size_t n)
     close(fds[0]);
     int status = 0;
     waitpid(pid, &status, 0);
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+        t_note("%s", out);
     CHECK(WIFEXITED(status));
     CHECK_EQ(WEXITSTATUS(status), 0);
     rmdir(dir); /* the child's empty save folder: it must not stay in the source tree */
 }
+
+static void run_child(char *out, size_t n) { run_child_program(&g_program, NULL, out, n); }
+
+#if defined(__aarch64__) && defined(__linux__)
+TEST(vk_auto_native_calls_address_returned_by_instance_proc_lookup)
+{
+    if (!T_FIXTURE(rl_hostlib_vulkan_gipa() != NULL))
+        return;
+    char out[65536];
+    rl_switch_program program = g_program;
+    program.units = NULL;
+    program.unit_count = 0;
+    build_image("vkGetInstanceProcAddr", false);
+    memcpy(g_image + 0x1320, "vkEnumerateInstanceVersion", sizeof "vkEnumerateInstanceVersion");
+    run_child_program(&program, &native_vk_module, out, sizeof out);
+    CHECK(strstr(out, "runs natively at") != NULL);
+    CHECK(strstr(out, "Vulkan forwarding up") != NULL);
+    CHECK(strstr(out, "fatal") == NULL);
+}
+#endif
 
 TEST(vk_auto_import_of_vkGetInstanceProcAddr_gets_thunks)
 {

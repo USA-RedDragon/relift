@@ -62,11 +62,12 @@ static rl_fn lookup(const rl_unit *unit, uint32_t offset)
     return offset == e->guest_addr || ((e->flags & RL_FN_RANGE) && offset - e->guest_addr < e->guest_size) ? e->fn : NULL;
 }
 
-rl_fn rl_gc_rel_find(uint32_t pc)
+rl_fn rl_gc_rel_find(uint32_t pc) { return rl_gc_rel_on(rl_gc_run_machine(), pc); }
+
+rl_fn rl_gc_rel_on(rl_gc *m, uint32_t pc)
 {
-    if (!g_count || (pc & 3) || !in_ram(pc, 4))
+    if (!m || !g_count || (pc & 3) || !in_ram(pc, 4))
         return NULL;
-    rl_gc *m = rl_gc_run_machine();
     uint32_t base = word(m, 0x800030c8); /* OSModuleQueue.head */
     /* Bound traversal even if the guest has damaged its list. */
     for (uint32_t i = 0; i < g_count && in_ram(base, 0x40); ++i, base = word(m, base + 4)) {

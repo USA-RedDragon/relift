@@ -499,7 +499,7 @@ static uint32_t threshold(rig *k, uint32_t samples, uint32_t want)
 TEST(nvn_alpha_to_coverage_covers_more_samples_as_alpha_grows)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     const char *path = getenv("RELIFT_A2C_TABLE");
     FILE *out = path ? fopen(path, "w") : NULL;
@@ -606,10 +606,22 @@ static uint32_t f32_bits(float f)
     return b;
 }
 
+TEST(nvn_translated_alpha_to_coverage_off_draws_to_a_single_sample_target)
+{
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes))
+        return;
+    static rig k;
+    CHECK(rig_up(&k, VK_SAMPLE_COUNT_1_BIT, true, 0));
+    uint32_t drawn = covered(&k, 1, 0.0f);
+    rig_down(&k);
+    CHECK_EQ(drawn, SIDE * SIDE);
+}
+
 TEST(nvn_translated_alpha_to_coverage_gives_the_3090s_masks)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     static table tables[2];
     CHECK(load_table("rtx3090-dither-on.tsv", &tables[0]));

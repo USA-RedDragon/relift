@@ -10,7 +10,8 @@ publish.workspace = true
 [package.metadata.relift]
 band = "0"
 
-[dependencies]
+[target.'cfg(unix)'.dependencies]
+nix = { version = "=0.31.4", default-features = false, features = ["resource"] }
 
 [lints]
 workspace = true

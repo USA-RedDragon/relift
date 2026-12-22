@@ -2786,7 +2786,7 @@ static uint64_t vkt_vkQueueBindSparse(rl_ctx *restrict c, uint8_t *mem)
     PFN_vkQueueBindSparse fn = (PFN_vkQueueBindSparse)k.fns->f[VKG_vkQueueBindSparse];
     if (!fn)
         return vkf_no_fn(&k, VKG_vkQueueBindSparse);
-    vkf_queue_enter(&k);
+    vkf_sparse_enter(&k);
     VkResult r = fn(a0, a1, a2, a3);
     vkf_queue_unlock(&k);
     c->x[0] = (uint32_t)vkf_result(&k, VKG_vkQueueBindSparse, r);

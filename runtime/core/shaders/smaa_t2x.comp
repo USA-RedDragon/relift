@@ -1,0 +1,42 @@
+#version 450
+/**
+ * @file smaa_t2x.comp
+ * @brief SMAA T2x (iryoku/smaa, MIT). The resolve runs in the neighbourhood
+ * invocation; save the unaccumulated subsample, not the resolved output.
+ */
+#extension GL_EXT_samplerless_texture_functions : require
+#define RL_T2X 1
+#include "smaa.glsl"
+
+void main()
+{
+#ifndef RL_WEIGHTS
+    prepare_color();
+#endif
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, pc.size)))
+        return;
+    vec2 uv = center_uv(p);
+#if defined(RL_EDGES)
+    vec4 offset[3];
+    SMAAEdgeDetectionVS(uv, offset);
+    vec2 e = SMAALumaEdgeDetectionPS(uv, offset, TEX_COLOR);
+    imageStore(edges, p, vec4(e, 0.0, 0.0));
+#elif defined(RL_WEIGHTS)
+    vec2 pixcoord;
+    vec4 offset[3];
+    SMAABlendingWeightCalculationVS(uv, pixcoord, offset);
+    vec4 indices = vec4(vec3(pc.phase), 0.0);
+    imageStore(weights, p, SMAABlendingWeightCalculationPS(uv, pixcoord, offset, TEX_EDGES, TEX_AREA, TEX_SEARCH, indices));
+#else
+    vec4 offset;
+    SMAANeighborhoodBlendingVS(uv, offset);
+    current = SMAANeighborhoodBlendingPS(uv, offset, TEX_COLOR, TEX_BLEND, TEX_MOTION);
+    current.a = roundEven(current.a * 1024.0) / 1024.0;
+    imageStore(next_img, p, current);
+    vec3 c = (pc.flags & RESET) != 0 ? current.rgb : SMAAResolvePS(uv, TEX_CURRENT, TEX_PREVIOUS, TEX_MOTION).rgb;
+    if ((pc.flags & HDR) != 0)
+        c /= max(1.0 - max(c.r, max(c.g, c.b)), 1.0 / 65504.0);
+    imageStore(out_img, p, vec4(c, 1.0));
+#endif
+}

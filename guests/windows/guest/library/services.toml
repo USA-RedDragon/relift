@@ -1,5 +1,6 @@
 namespace = "svcprobe"
 [exports]
+raise_test = "u64(u64)"
 casts = "u64()"
 tasks = "u64()"
 streams = "u64()"

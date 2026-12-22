@@ -94,31 +94,127 @@ static void reply(ps1_sio_dev *d, const uint8_t *b, uint32_t n)
 
 static void reply1(ps1_sio_dev *d, uint8_t b) { reply(d, &b, 1); }
 
-/** @brief The digital pad (SCPH-1080) takes byte o: 01h 42h gets its ID 5A41h and the two button bytes (a pressed button reads 0); anything else ends the exchange (inferred, from the oracle: a digital pad answers no other command). */
 /* coverage: ps1/modes sio.pad.digital */
-static void pad_byte(ps1_sio_pad *p, uint8_t o)
+static uint8_t pad_id(const ps1_sio_pad *p)
+{
+    if (p->config)
+        return 0xf3;
+    if (p->analog)
+        return 0x73;
+    unsigned words = 1;
+    if (p->dualshock)
+        for (unsigned i = 2; i < sizeof p->motors; i++)
+            if (p->motors[i] < 2)
+                words = i / 2u + 1u;
+    return (uint8_t)(0x40u | words);
+}
+
+static void pad_rumble(ps1_sio *s, ps1_sio_pad *p, uint32_t port, uint8_t small, uint8_t large)
+{
+    if (p->small == small && p->large == large)
+        return;
+    p->small = small;
+    p->large = large;
+    if (s->rumble)
+        s->rumble(s->rumble_user, port, small, large);
+}
+
+static void pad_command(ps1_sio_pad *p, uint8_t cmd)
 {
     ps1_sio_dev *d = &p->dev;
-    switch (d->phase) {
-    case 0:
-        if (o == 0x01) {
-            reply1(d, 0x41);
-            d->phase = 1;
-        } else {
-            d->phase = -1;
+    uint8_t data[7] = {0x5a};
+    uint8_t id = d->out[0];
+    unsigned len = 1u + 2u * (id & 0xfu);
+    p->command = cmd;
+    if (cmd == 0x42 || (p->dualshock && cmd == 0x43 && id != 0xf3)) {
+        uint16_t buttons = p->buttons;
+        if (id < 0x70)
+            buttons &= (uint16_t)~6u;
+        data[1] = (uint8_t)~buttons;
+        data[2] = (uint8_t)((uint16_t)~buttons >> 8);
+        if (id >= 0x70)
+            memcpy(data + 3, p->sticks, sizeof p->sticks);
+    } else if (id == 0xf3 && cmd >= 0x40 && cmd <= 0x4f) {
+        if (cmd == 0x45) {
+            const uint8_t model[6] = {1, 2, p->analog, 2, 1, 0};
+            memcpy(data + 1, model, sizeof model);
+        } else if (cmd == 0x4d) {
+            memcpy(data + 1, p->motors, sizeof p->motors);
         }
-        break;
-    case 1:
-        if (o == 0x42) {
-            uint8_t b[3] = {0x5A, (uint8_t)~p->buttons, (uint8_t)(~p->buttons >> 8)};
-            reply(d, b, 3);
-            d->phase = 2;
-        } else {
+    } else {
+        d->phase = -1;
+        return;
+    }
+    reply(d, data, len);
+}
+
+static void pad_byte(ps1_sio *s, ps1_sio_pad *p, uint32_t port, uint8_t o)
+{
+    ps1_sio_dev *d = &p->dev;
+    if (d->phase < 0)
+        return;
+    unsigned n = (unsigned)d->phase++;
+    if (!n) {
+        if (o == 1)
+            reply1(d, pad_id(p));
+        else
             d->phase = -1;
+    } else if (n == 1) {
+        pad_command(p, o);
+    } else if (n >= 3 && n <= d->len + 1u && p->dualshock) {
+        unsigned i = n - 3;
+        switch (p->command) {
+        case 0x42:
+            if (p->configured) {
+                if (p->motors[i] == 0)
+                    pad_rumble(s, p, port, o & 1u ? 255u : 0u, p->large);
+                if (p->motors[i] == 1)
+                    pad_rumble(s, p, port, p->small, o);
+            } else if (n == 3) {
+                p->legacy = o;
+            } else if (n == 4) {
+                pad_rumble(s, p, port, (p->legacy & 0xc0u) == 0x40u && (o & 1u) ? 255u : 0u, 0);
+            }
+            break;
+        case 0x43:
+            if (n == 3 && o < 2) {
+                p->config = o == 1;
+                if (p->config && !p->configured) {
+                    p->configured = true;
+                    pad_rumble(s, p, port, 0, 0);
+                }
+            }
+            break;
+        case 0x44:
+            if (n == 3 && o < 2)
+                p->analog = o == 1;
+            if (n == 4)
+                p->locked = (o & 3u) == 3u;
+            break;
+        case 0x46:
+            if (n == 3 && o < 2) {
+                static const uint8_t actuator[2][4] = {{1, 2, 0, 10}, {1, 1, 1, 20}};
+                memcpy(d->out + 3, actuator[o], sizeof actuator[o]);
+            }
+            break;
+        case 0x47:
+            if (n == 3 && o == 0) {
+                d->out[3] = 2;
+                d->out[5] = 1;
+            }
+            break;
+        case 0x48:
+            if (n == 3 && o < 2)
+                d->out[5] = 1;
+            break;
+        case 0x4c:
+            if (n == 3 && o < 2)
+                d->out[4] = o ? 7 : 4;
+            break;
+        case 0x4d:
+            p->motors[i] = o;
+            break;
         }
-        break;
-    default:
-        break;
     }
 }
 
@@ -140,8 +236,12 @@ static bool card_store(ps1_sio_card *c, uint32_t offset, const uint8_t *src, uin
     return true;
 }
 
-static void card_store_sector(ps1_sio_card *c, uint32_t sector, const uint8_t *src)
+static bool card_can_write(const ps1_sio_card *c) { return !c->can_write || c->can_write(c->write_user); }
+
+static bool card_store_sector(ps1_sio_card *c, uint32_t sector, const uint8_t *src)
 {
+    if (!card_can_write(c))
+        return false;
     bool changed = card_store(c, sector * 128u, src, 128);
     /* A byte-identical directory rewrite can still publish replacement file
      * data. Invalidate open descriptors without marking the image dirty. */
@@ -155,6 +255,7 @@ static void card_store_sector(ps1_sio_card *c, uint32_t sector, const uint8_t *s
         }
         c->raw_stamp[sector] = c->raw_generation;
     }
+    return true;
 }
 
 /** @brief The memory card takes byte o (psx-spx "Memory Card Read/Write Commands", a Sony card). */
@@ -279,8 +380,7 @@ static void card_byte(ps1_sio_card *c, uint8_t o)
         } else if (c->addr >= 0x400u) {
             end = 0xFF;
         } else {
-            end = 'G';
-            card_store_sector(c, c->addr, c->pending);
+            end = card_store_sector(c, c->addr, c->pending) ? 'G' : 0xFF;
         }
         reply1(d, end);
         d->phase = -2;
@@ -317,6 +417,19 @@ static void rx_push(ps1_sio *s, uint8_t b)
         s->rx_n++;
 }
 
+static ps1_sio_pad *tap_slot(ps1_sio *s, uint32_t port, uint32_t slot)
+{
+    return slot ? &s->tap_pad[port][slot - 1] : &s->pad[port];
+}
+
+static void port_deselect(ps1_sio *s, uint32_t port)
+{
+    for (unsigned slot = 0; slot < 4; slot++)
+        device_deselect(&tap_slot(s, port, slot)->dev);
+    device_deselect(&s->card[port].dev);
+    s->tap_addressed[port] = false;
+}
+
 static void byte_end(rl_ps1 *m, uint64_t t)
 {
     ps1_sio *s = &m->sio;
@@ -326,15 +439,27 @@ static void byte_end(rl_ps1 *m, uint64_t t)
     bool late = false;
     s->busy = false;
     if (cs_low(s, port)) {
-        ps1_sio_pad *p = &s->pad[port];
+        uint8_t addr = 1;
+        uint8_t command = s->shift;
+        bool card_enabled = true;
+        if (s->tap_present[port]) {
+            if (!s->tap_addressed[port]) {
+                s->tap_addressed[port] = true;
+                s->tap_address[port] = s->shift;
+                command = 1;
+            }
+            addr = s->tap_address[port];
+            card_enabled = addr == 0x81;
+        }
+        ps1_sio_pad *p = addr >= 1 && addr <= 4 ? tap_slot(s, port, addr - 1u) : NULL;
         ps1_sio_card *c = &s->card[port];
-        if (p->connected) {
+        if (p && p->connected) {
             in &= dev_out(&p->dev);
-            pad_byte(p, s->shift);
+            pad_byte(s, p, port + 2u * (addr - 1u), command);
             if (dev_acks(&p->dev))
                 delay = PAD_ACK_DELAY;
         }
-        if (c->data) {
+        if (card_enabled && c->data) {
             in &= dev_out(&c->dev);
             c->dev.late = false;
             card_byte(c, s->shift);
@@ -434,10 +559,8 @@ void ps1_sio_reset(rl_ps1 *m)
     s->baud_t0 = ps1_now(m);
     for (uint32_t k = 0; k < SIO_ACTIONS; k++)
         s->due[k] = UINT64_MAX;
-    for (uint32_t p = 0; p < 2; p++) {
-        device_deselect(&s->pad[p].dev);
-        device_deselect(&s->card[p].dev);
-    }
+    for (uint32_t p = 0; p < 2; p++)
+        port_deselect(s, p);
     at(m, SIO_ACTIONS, 0);
 }
 
@@ -486,10 +609,74 @@ static uint8_t rx_pop(ps1_sio *s)
     return b;
 }
 
+void rl_ps1_set_sio1_tx(rl_ps1 *m, void (*tx)(void *, uint8_t), void *user)
+{
+    m->sio.sio1.tx = tx;
+    m->sio.sio1.tx_user = user;
+}
+
+void rl_ps1_sio1_rx(rl_ps1 *m, uint8_t byte)
+{
+    ps1_sio *s = &m->sio;
+    if (!(s->sio1.regs[1] & CR_RXEN))
+        return;
+    if (s->sio1.count == 8) {
+        s->sio1.overrun = true;
+        return;
+    }
+    s->sio1.rx[(s->sio1.head + s->sio1.count) & 7u] = byte;
+    s->sio1.count++;
+}
+
+static uint32_t sio1_read(ps1_sio *s, uint32_t off, uint32_t size)
+{
+    uint32_t value = 0;
+    for (uint32_t i = 0; i < size; i++) {
+        uint32_t lane = off + i;
+        uint32_t byte = 0;
+        if (lane < 4u && lane < s->sio1.count)
+            byte = s->sio1.rx[(s->sio1.head + lane) & 7u];
+        else if (lane == 4u)
+            byte = 5u | (s->sio1.count ? 2u : 0u) | (s->sio1.overrun ? 0x10u : 0u);
+        else if (lane >= 8u && lane < 16u)
+            byte = s->sio1.regs[(lane - 8u) / 2u] >> (8u * (lane & 1u));
+        value |= (byte & 0xffu) << (8u * i);
+    }
+    if (off == 0 && s->sio1.count) {
+        s->sio1.head = (s->sio1.head + 1u) & 7u;
+        s->sio1.count--;
+    }
+    return value;
+}
+
+static void sio1_write(ps1_sio *s, uint32_t off, uint32_t size, uint32_t value)
+{
+    if (off == 0 && (s->sio1.regs[1] & CR_TXEN) && s->sio1.tx)
+        s->sio1.tx(s->sio1.tx_user, (uint8_t)value);
+    for (uint32_t i = 0; i < size; i++) {
+        uint32_t lane = off + i;
+        if (lane < 8u || lane >= 16u)
+            continue;
+        uint32_t sh = 8u * (lane & 1u);
+        uint16_t *reg = &s->sio1.regs[(lane - 8u) / 2u];
+        *reg = (uint16_t)((*reg & ~(0xffu << sh)) | (((value >> (8u * i)) & 0xffu) << sh));
+    }
+    if (s->sio1.regs[1] & CR_RESET) {
+        memset(s->sio1.regs, 0, sizeof s->sio1.regs);
+        s->sio1.head = s->sio1.count = 0;
+        s->sio1.overrun = false;
+    } else if (s->sio1.regs[1] & 0x10u) {
+        s->sio1.regs[1] &= (uint16_t)~0x10u;
+        s->sio1.overrun = false;
+    }
+}
+
 /* coverage: ps1/registers 0x1F801040 0x1F801044 0x1F801048 0x1F80104A 0x1F80104E */
 uint32_t ps1_sio_read(rl_ps1 *m, uint32_t paddr, uint32_t size)
 {
     ps1_sio *s = &m->sio;
+    if (paddr & 0x10u)
+        return sio1_read(s, paddr & 0xfu, size);
     run_until(m, ps1_now(m));
     uint32_t off = paddr & 0xFu;
     uint32_t v = 0;
@@ -525,19 +712,19 @@ static void ctrl_write(rl_ps1 *m, uint16_t v)
         s->irq = false;
     uint32_t port = (s->ctrl & CR_PORT) ? 1u : 0u;
     bool cs = (s->ctrl & CR_DTR) != 0;
-    if (old_cs && (!cs || port != old_port)) {
-        device_deselect(&s->pad[old_port].dev);
-        device_deselect(&s->card[old_port].dev);
-    }
-    if (!cs) {
-        device_deselect(&s->pad[port].dev);
-        device_deselect(&s->card[port].dev);
-    }
+    if (old_cs && (!cs || port != old_port))
+        port_deselect(s, old_port);
+    if (!cs && (!old_cs || port != old_port))
+        port_deselect(s, port);
 }
 
 void ps1_sio_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t value)
 {
     ps1_sio *s = &m->sio;
+    if (paddr & 0x10u) {
+        sio1_write(s, paddr & 0xfu, size, value);
+        return;
+    }
     uint64_t now = ps1_now(m);
     run_until(m, now);
     uint32_t off = paddr & 0xFu;
@@ -584,13 +771,91 @@ bool rl_ps1_pad_data(const rl_ps1 *m, uint32_t port, uint8_t out[4])
     return true;
 }
 
+static void pad_sticks(ps1_sio_pad *p, uint8_t rx, uint8_t ry, uint8_t lx, uint8_t ly)
+{
+    if (!p->dualshock) {
+        memset(p->motors, 0xff, sizeof p->motors);
+        p->dualshock = true;
+    }
+    memcpy(p->sticks, (uint8_t[4]){rx, ry, lx, ly}, sizeof p->sticks);
+}
+
+void rl_ps1_set_pad_sticks(rl_ps1 *m, uint32_t port, uint8_t rx, uint8_t ry, uint8_t lx, uint8_t ly)
+{
+    if (port < 2) {
+        run_until(m, ps1_now(m));
+        pad_sticks(&m->sio.pad[port], rx, ry, lx, ly);
+    }
+}
+
+bool rl_ps1_tap_analog_button(rl_ps1 *m, uint32_t port, uint32_t slot)
+{
+    if (port >= 2 || slot >= 4)
+        return false;
+    run_until(m, ps1_now(m));
+    ps1_sio_pad *p = tap_slot(&m->sio, port, slot);
+    if (p->dualshock && !p->locked && !p->config) {
+        p->analog = !p->analog;
+        memset(p->motors, 0xff, sizeof p->motors);
+        pad_rumble(&m->sio, p, port + 2u * slot, 0, 0);
+    }
+    return p->analog;
+}
+
+bool rl_ps1_pad_analog_button(rl_ps1 *m, uint32_t port)
+{
+    return rl_ps1_tap_analog_button(m, port, 0);
+}
+
+void rl_ps1_set_multitap(rl_ps1 *m, uint32_t port, bool present)
+{
+    if (port < 2 && m->sio.tap_present[port] != present) {
+        run_until(m, ps1_now(m));
+        port_deselect(&m->sio, port);
+        m->sio.tap_present[port] = present;
+    }
+}
+
+void rl_ps1_set_tap_pad(rl_ps1 *m, uint32_t port, uint32_t slot, bool connected, uint16_t buttons)
+{
+    if (port < 2 && slot < 4) {
+        run_until(m, ps1_now(m));
+        ps1_sio_pad *p = tap_slot(&m->sio, port, slot);
+        if (p->connected != connected)
+            device_deselect(&p->dev);
+        p->connected = connected;
+        p->buttons = buttons;
+    }
+}
+
+void rl_ps1_set_tap_sticks(rl_ps1 *m, uint32_t port, uint32_t slot, uint8_t rx, uint8_t ry, uint8_t lx, uint8_t ly)
+{
+    if (port < 2 && slot < 4) {
+        run_until(m, ps1_now(m));
+        pad_sticks(tap_slot(&m->sio, port, slot), rx, ry, lx, ly);
+    }
+}
+
+void rl_ps1_set_rumble_hook(rl_ps1 *m, void (*rumble)(void *, uint32_t, uint8_t, uint8_t), void *user)
+{
+    m->sio.rumble = rumble;
+    m->sio.rumble_user = user;
+}
+
 void rl_ps1_set_card(rl_ps1 *m, uint32_t slot, uint8_t *data)
+{
+    rl_ps1_set_card_backed(m, slot, data, NULL, NULL);
+}
+
+void rl_ps1_set_card_backed(rl_ps1 *m, uint32_t slot, uint8_t *data, bool (*can_write)(void *), void *user)
 {
     if (slot > 1)
         return;
     run_until(m, ps1_now(m));
     ps1_sio_card *c = &m->sio.card[slot];
     c->data = data;
+    c->can_write = can_write;
+    c->write_user = user;
     advance_card_insertion(c);
     c->flag = 0x08;
     device_deselect(&c->dev);
@@ -609,13 +874,30 @@ uint64_t rl_ps1_card_insertion(const rl_ps1 *m, uint32_t slot)
     return slot < 2 && m->sio.card[slot].data ? m->sio.card[slot].insertion : 0;
 }
 
+bool rl_ps1_card_change_pending(const rl_ps1 *m, uint32_t slot)
+{
+    return slot < 2 && (m->sio.card[slot].flag & 0x08u);
+}
+
+bool rl_ps1_card_acknowledge_change(rl_ps1 *m, uint32_t slot)
+{
+    if (!rl_ps1_card_image(m, slot))
+        return false;
+    m->sio.card[slot].flag &= (uint8_t)~0x08u;
+    return true;
+}
+
 bool rl_ps1_card_write_bytes(rl_ps1 *m, uint32_t slot, uint32_t offset, const uint8_t *src, uint32_t size)
 {
     if (offset > RL_PS1_CARD_SIZE || size > RL_PS1_CARD_SIZE - offset ||
         !rl_ps1_card_image(m, slot))
         return false;
-    if (size)
-        card_store(&m->sio.card[slot], offset, src, size);
+    if (size) {
+        ps1_sio_card *c = &m->sio.card[slot];
+        if (!card_can_write(c))
+            return false;
+        card_store(c, offset, src, size);
+    }
     return true;
 }
 
@@ -623,8 +905,7 @@ bool rl_ps1_card_write_sector(rl_ps1 *m, uint32_t slot, uint32_t sector, const u
 {
     if (sector >= RL_PS1_CARD_SIZE / 128 || !rl_ps1_card_image(m, slot))
         return false;
-    card_store_sector(&m->sio.card[slot], sector, src);
-    return true;
+    return card_store_sector(&m->sio.card[slot], sector, src);
 }
 
 uint64_t rl_ps1_card_raw_generation(const rl_ps1 *m, uint32_t slot)
@@ -642,12 +923,34 @@ bool rl_ps1_card_raw_changed(const rl_ps1 *m, uint32_t slot, uint32_t sector, ui
     return false;
 }
 
+static void card_format_header(uint8_t *data)
+{
+    memset(data, 0, 36u * 128u);
+    for (uint32_t f = 0; f < 36; f++) {
+        uint8_t *b = data + f * 128u;
+        if (f == 0) {
+            b[0] = 'M';
+            b[1] = 'C';
+        } else {
+            b[8] = b[9] = 0xFF;
+            if (f < 16)
+                b[0] = 0xA0;
+            else
+                memset(b, 0xFF, 4);
+        }
+        for (uint32_t i = 0; i < 127; i++)
+            b[127] ^= b[i];
+    }
+}
+
 bool rl_ps1_card_format_inserted(rl_ps1 *m, uint32_t slot)
 {
     if (!rl_ps1_card_image(m, slot))
         return false;
     ps1_sio_card *c = &m->sio.card[slot];
-    rl_ps1_card_format(c->data);
+    if (!card_can_write(c))
+        return false;
+    card_format_header(c->data);
     c->flag &= (uint8_t)~0x08u;
     card_written(c);
     return true;
@@ -664,24 +967,10 @@ void rl_ps1_set_sio_trace(rl_ps1 *m, void (*trace)(void *user, uint8_t out, uint
 void rl_ps1_card_format(uint8_t *data)
 {
     /* coverage: ps1/modes sio.card.format */
-    memset(data, 0, RL_PS1_CARD_SIZE);
-    for (uint32_t f = 0; f < 64; f++) {
-        uint8_t *b = data + f * 128u;
-        if (f == 0 || f == 63) {
-            b[0] = 'M';
-            b[1] = 'C';
-        } else if (f < 16) {
-            b[0] = 0xA0;
-            b[8] = b[9] = 0xFF;
-        } else if (f < 36) {
-            memset(b, 0xFF, 4);
-            b[8] = b[9] = 0xFF;
-        } else {
-            continue; /* Unused frames 36 to 62 remain zero on a blank card. */
-        }
-        uint8_t x = 0;
-        for (uint32_t i = 0; i < 127; i++)
-            x ^= b[i];
-        b[127] = x;
-    }
+    memset(data + 36u * 128u, 0, RL_PS1_CARD_SIZE - 36u * 128u);
+    card_format_header(data);
+    uint8_t *b = data + 63u * 128u;
+    b[0] = 'M';
+    b[1] = 'C';
+    b[127] = b[0] ^ b[1];
 }

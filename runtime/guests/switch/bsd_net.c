@@ -87,11 +87,12 @@ struct sock {
         bool set;
     } opts[MAX_OPTS];
     /** @brief The host socket that reaches the local network: UDP, a TCP listener, or a TCP connection. */
-    rl_net_sock *host;
+    void *host;
     /** @brief A TCP connection through host that is not up yet. */
     bool connecting;
     /** @brief A host socket could not be made for this bind; not tried again until the next network. */
     uint32_t host_failed_for;
+    uint32_t host_udp_index, host_udp_ip;
     /** @brief SO_ERROR: why a connection through host failed. */
     int32_t so_error;
     /** @brief Traffic through host since the last traffic line: datagrams (or stream writes and reads), bytes, last peers. */
@@ -101,6 +102,7 @@ struct sock {
 
 struct bsd_net {
     pthread_mutex_t lock;
+    bsd_udp_transport udp;
     sock *fds[MAX_FDS];
     uint16_t next_port;
     /** @brief Where pump reads from host sockets, allocated at the first host socket. */
@@ -143,20 +145,20 @@ static bool is_loopback(uint32_t ip) { return ip == 0 || (ip >> 24) == 127; }
 typedef struct route {
     bool up;
     ldn_network_info info;
-    uint32_t ip, mask;
+    rl_net_iface iface;
 } route;
 
 static route route_now(void)
 {
     route r;
-    r.up = rl_ldn_route(&r.info, &r.ip, &r.mask);
+    r.up = rl_ldn_route(&r.info, &r.iface);
     return r;
 }
 
 /** @brief True for the address of another connected node of the network. */
 static bool is_node(const route *r, uint32_t ip)
 {
-    if (!r->up || ip == r->ip)
+    if (!r->up || ip == r->iface.ip)
         return false;
     for (int i = 0; i < LDN_NODE_MAX; i++)
         if (r->info.ldn.nodes[i].is_connected && r->info.ldn.nodes[i].ipv4 == ip)
@@ -167,36 +169,64 @@ static bool is_node(const route *r, uint32_t ip)
 /** @brief True for the network's broadcast addresses (its subnet's, or the limited 255.255.255.255). */
 static bool is_broadcast(const route *r, uint32_t ip)
 {
-    return r->up && (ip == 0xffffffffu || ip == (r->ip | ~r->mask));
+    return r->up && (ip == 0xffffffffu || ip == (r->iface.ip | ~r->iface.mask));
 }
 
 /** @brief The process's own address on the network counts as loopback. */
 static bool is_self(uint32_t ip)
 {
     route r = route_now();
-    return is_loopback(ip) || (r.up && ip == r.ip);
+    return is_loopback(ip) || (r.up && ip == r.iface.ip);
 }
 
-bsd_net *bsd_net_new(void)
+static void *udp_open(void *ctx, uint32_t ip, uint16_t port, const rl_net_iface *iface)
+{
+    (void)ctx;
+    return rl_net_udp_iface(ip, port, iface);
+}
+
+static long udp_send(void *sock, const void *data, size_t len, uint32_t ip, uint16_t port)
+{
+    return rl_net_sendto(sock, data, len, ip, port);
+}
+
+static long udp_recv(void *sock, void *data, size_t cap, uint32_t *ip, uint16_t *port)
+{
+    return rl_net_recvfrom(sock, data, cap, ip, port);
+}
+
+static void udp_close(void *sock) { rl_net_close(sock); }
+
+bsd_net *bsd_net_new(const bsd_udp_transport *udp)
 {
     bsd_net *n = calloc(1, sizeof *n);
     if (!n)
         return NULL;
     pthread_mutex_init(&n->lock, NULL);
     n->next_port = EPHEMERAL_FIRST;
+    n->udp = udp ? *udp : (bsd_udp_transport){ NULL, udp_open, udp_send, udp_recv, udp_close };
     return n;
 }
 
-static void sock_free(sock *s)
+static void close_host(bsd_net *n, sock *s)
 {
-    rl_net_close(s->host);
+    if (s->host && s->type == SOCK_DGRAM)
+        n->udp.close(s->host);
+    else
+        rl_net_close(s->host);
+    s->host = NULL;
+}
+
+static void sock_free(bsd_net *n, sock *s)
+{
+    close_host(n, s);
     free(s->buf);
     for (int i = 0; i < s->ndgrams; i++)
         free(s->dgrams[i].data);
     free(s);
 }
 
-static void sock_close(sock *s)
+static void sock_close(bsd_net *n, sock *s)
 {
     if (s->peer) {
         s->peer->peer = NULL;
@@ -210,9 +240,9 @@ static void sock_close(sock *s)
             q->peer->peer_gone = true;
             q->peer->eof_in = true;
         }
-        sock_free(q);
+        sock_free(n, q);
     }
-    sock_free(s);
+    sock_free(n, s);
 }
 
 void bsd_net_free(bsd_net *n)
@@ -226,7 +256,7 @@ void bsd_net_free(bsd_net *n)
         for (int j = i; j < MAX_FDS; j++)
             if (n->fds[j] == s)
                 n->fds[j] = NULL;
-        sock_close(s);
+        sock_close(n, s);
     }
     pthread_mutex_destroy(&n->lock);
     free(n->rx);
@@ -302,26 +332,31 @@ static void host_lost(sock *s, int32_t why)
  * @brief Gives a bound UDP socket or TCP listener its host socket while the process is in a local network, and
  * takes it (or a connection's) away when the process left. Lock held.
  */
-static void host_sync(sock *s, const route *r)
+static void host_sync(bsd_net *n, sock *s, const route *r)
 {
     if (!r->up) {
         s->host_failed_for = 0;
         if (s->host && s->type == SOCK_STREAM && !s->listening)
             host_lost(s, BSD_ENETUNREACH);
-        rl_net_close(s->host);
-        s->host = NULL;
+        close_host(n, s);
         return;
     }
-    if (s->host || !s->bound || s->host_failed_for == r->ip)
+    if (s->type == SOCK_DGRAM && (s->host_udp_index != r->iface.index || s->host_udp_ip != r->iface.ip)) {
+        close_host(n, s);
+        s->host_failed_for = 0;
+        s->host_udp_index = r->iface.index;
+        s->host_udp_ip = r->iface.ip;
+    }
+    if (s->host || !s->bound || s->host_failed_for == r->iface.ip)
         return;
     if (s->type == SOCK_DGRAM)
-        s->host = rl_net_udp(0, s->local.port);
+        s->host = n->udp.open(n->udp.ctx, 0, s->local.port, &r->iface);
     else if (s->type == SOCK_STREAM && s->listening)
-        s->host = rl_net_tcp_listen(r->ip, s->local.port, s->backlog);
+        s->host = rl_net_tcp_listen(r->iface.ip, s->local.port, s->backlog);
     else
         return;
     if (!s->host) {
-        s->host_failed_for = r->ip;
+        s->host_failed_for = r->iface.ip;
         rl_log(RL_LOG_WARN, "bsd", "cannot open host port %u for the local network", s->local.port);
     }
 }
@@ -376,7 +411,7 @@ static void pump(bsd_net *n, sock *s)
     if (s->type != SOCK_DGRAM && s->type != SOCK_STREAM)
         return;
     route r = route_now();
-    host_sync(s, &r);
+    host_sync(n, s, &r);
     if (!s->host || (!n->rx && !(n->rx = malloc(DGRAM_MAX))))
         return;
     if (s->type == SOCK_DGRAM) {
@@ -384,7 +419,7 @@ static void pump(bsd_net *n, sock *s)
         while (s->ndgrams < DGRAM_QUEUE) {
             uint32_t ip;
             uint16_t port;
-            long got = rl_net_recvfrom(s->host, buf, DGRAM_MAX, &ip, &port);
+            long got = n->udp.recv(s->host, buf, DGRAM_MAX, &ip, &port);
             if (got < 0)
                 break;
             if (!is_node(&r, ip))
@@ -409,7 +444,7 @@ static void pump(bsd_net *n, sock *s)
             c->open = 1;
             c->type = SOCK_STREAM;
             c->bound = true;
-            c->local = (bsd_addr){ r.ip, s->local.port };
+            c->local = (bsd_addr){ r.iface.ip, s->local.port };
             c->connected = true;
             c->remote = (bsd_addr){ ip, port };
             c->host = h;
@@ -515,7 +550,7 @@ int32_t bsd_net_close(bsd_net *n, int32_t fd, int32_t *err)
     }
     n->fds[fd] = NULL;
     if (--s->open == 0)
-        sock_close(s);
+        sock_close(n, s);
     pthread_mutex_unlock(&n->lock);
     return 0;
 }
@@ -612,7 +647,7 @@ static bool wait_step(bsd_net *n, bool nonblock);
 /** @brief Connects a stream socket to a node of the local network through a host socket. Lock held. */
 static int32_t host_connect(bsd_net *n, int32_t fd, sock *s, const route *rt, bsd_addr a, int32_t *err)
 {
-    rl_net_sock *h = rl_net_tcp_connect(rt->ip, a.ip, a.port);
+    rl_net_sock *h = rl_net_tcp_connect(rt->iface.ip, a.ip, a.port);
     if (!h)
         return fail(err, BSD_ECONNREFUSED);
     uint16_t port = 0;
@@ -621,7 +656,7 @@ static int32_t host_connect(bsd_net *n, int32_t fd, sock *s, const route *rt, bs
     s->connecting = true;
     s->connected = true;
     s->bound = true;
-    s->local = (bsd_addr){ rt->ip, port };
+    s->local = (bsd_addr){ rt->iface.ip, port };
     s->remote = a;
     s->so_error = 0;
     if (s->nonblock)
@@ -772,7 +807,7 @@ static void loop_broadcast(bsd_net *n, sock *from, const route *r, const void *d
         if (!copy)
             return;
         memcpy(copy, data, len);
-        t->dgrams[t->ndgrams++] = (msg){ { r->ip, from->local.port }, len, copy };
+        t->dgrams[t->ndgrams++] = (msg){ { r->iface.ip, from->local.port }, len, copy };
     }
 }
 
@@ -783,11 +818,11 @@ static int32_t dgram_send(bsd_net *n, sock *s, const void *data, size_t len, bsd
     route r = route_now();
     if (is_node(&r, dest.ip) || is_broadcast(&r, dest.ip)) {
         autobind(n, s);
-        host_sync(s, &r);
+        host_sync(n, s, &r);
         if (!s->host)
             return fail(err, BSD_ENETUNREACH);
-        uint32_t to = dest.ip == 0xffffffffu ? (r.ip | ~r.mask) : dest.ip;
-        if (rl_net_sendto(s->host, data, len, to, dest.port) == RL_NET_FAILED)
+        uint32_t to = dest.ip == 0xffffffffu ? (r.iface.ip | ~r.iface.mask) : dest.ip;
+        if (n->udp.send(s->host, data, len, to, dest.port) == RL_NET_FAILED)
             return fail(err, BSD_ENETUNREACH);
         count(s, true, len, (bsd_addr){ to, dest.port });
         traffic_report(n);

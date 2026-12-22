@@ -27,7 +27,12 @@
 #include "frame_pacing.h"
 #include "gx2_gpu.h"
 
+#include <relift/ports.h>
+#include <relift/screens.h>
+#include <relift/settings.h>
+
 #include "png.h"
+#include "present.h"
 
 #include <math.h>
 #include <pthread.h>
@@ -459,7 +464,7 @@ static rec *rec_new(int kind)
         g_caprecs = g_caprecs ? 2 * g_caprecs : 64;
         g_recs = realloc(g_recs, g_caprecs * sizeof *g_recs);
         if (!g_recs)
-            rl_finish_exit(RL_EXIT_SOFTWARE);
+            rl_stop("wiiu", "cannot grow GX2 command buffer");
     }
     rec *r = &g_recs[g_nrecs++];
     memset(r, 0, sizeof *r);
@@ -479,9 +484,42 @@ typedef struct scan {
     int32_t front;
     int enabled;
     uint32_t scale_x, scale_y;
+    bool gpu[3];
 } scan;
 
 static scan g_tv, g_drc;
+
+static pthread_mutex_t g_show_lock = PTHREAD_MUTEX_INITIALIZER;
+static rl_window *g_window;
+static uint8_t *g_rgb[RL_SCREENS];
+static size_t g_rgb_cap[RL_SCREENS];
+
+void rl_wiiu_gx2_window(rl_window *window)
+{
+    pthread_mutex_lock(&g_show_lock);
+    pthread_mutex_lock(&g_lock);
+    g_window = window;
+    if (!window) {
+        rl_wiiu_gpu_scan_reset();
+        for (unsigned i = 0; i < RL_SCREENS; i++) {
+            free(g_rgb[i]);
+            g_rgb[i] = NULL;
+            g_rgb_cap[i] = 0;
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    if (!window)
+        rl_screens_reset();
+    pthread_mutex_unlock(&g_show_lock);
+}
+rl_screens_pen rl_wiiu_gx2_touch(rl_window *window, const rl_input_snapshot *snapshot)
+{
+    pthread_mutex_lock(&g_show_lock);
+    rl_screens_pen pen = g_window == window ? rl_screens_touch(window, snapshot) : (rl_screens_pen){0};
+    pthread_mutex_unlock(&g_show_lock);
+    return pen;
+}
+
 static uint32_t g_swaps, g_flips, g_swap_interval = 1;
 static uint64_t g_t0, g_last_flip_ns;
 static bool g_swap_wait_credit; /* Protected by g_lock; only the next explicit wait can use it. */
@@ -536,7 +574,9 @@ static uint32_t scan_size(uint32_t w, uint32_t h, uint32_t format, uint32_t buff
 static void scan_set(scan *d, uint32_t base, uint32_t size, uint32_t w, uint32_t h, uint32_t mode, uint32_t format,
                      uint32_t buffering)
 {
+    int enabled = d->enabled;
     memset(d, 0, sizeof *d);
+    d->enabled = enabled;
     d->base = base;
     d->size = size;
     d->mode = mode;
@@ -568,6 +608,20 @@ static int dump_wanted(uint32_t flip)
     return 0;
 }
 
+static bool detile_scan(const scan *d, uint8_t *pixels, unsigned channels)
+{
+    uint64_t offset = (uint64_t)d->front * d->stride;
+    uint64_t base = (uint64_t)d->base + offset;
+    if (d->info.size + offset > d->size || !rl_wiiu_span(base, d->info.size, RL_VM_R))
+        return false;
+    for (uint32_t y = 0; y < d->height; ++y)
+        for (uint32_t x = 0; x < d->width; ++x) {
+            uint64_t at = rl_wiiu_surface_addr(x, y, 0, 0, &d->info, 1, 0, 0, 0);
+            memcpy(pixels + ((size_t)y * d->width + x) * channels, g_mem + base + at, channels);
+        }
+    return true;
+}
+
 static void dump_scan(const scan *d, const char *name, uint32_t flip)
 {
     const char *dir = getenv("RELIFT_WIIU_DUMP");
@@ -578,16 +632,11 @@ static void dump_scan(const scan *d, const char *name, uint32_t flip)
         return;
     }
     uint8_t *px = malloc((size_t)d->width * d->height * 4);
-    if (!px)
-        return;
-    uint32_t base = d->base + (uint32_t)d->front * d->stride, ps, bs;
-    rl_wiiu_surface_swizzles(base >> 8, &ps, &bs);
-    for (uint32_t y = 0; y < d->height; y++)
-        for (uint32_t x = 0; x < d->width; x++)
-            memcpy(px + ((size_t)y * d->width + x) * 4, g_mem + base + rl_wiiu_surface_addr(x, y, 0, 0, &d->info, 1, 0, 0, 0), 4);
     char path[4096];
-    snprintf(path, sizeof path, "%s/%s-%04u.png", dir, name, flip);
-    if (!rl_png_write_rgb(path, d->width, d->height, px, (size_t)d->width * 4, false))
+    int len = snprintf(path, sizeof path, "%s/%s-%04u.png", dir, name, flip);
+    if (len < 0 || (size_t)len >= sizeof path)
+        fprintf(stderr, "wiiu: gx2: dump path is too long\n");
+    else if (!px || !detile_scan(d, px, 4) || !rl_png_write_rgb(path, d->width, d->height, px, (size_t)d->width * 4, false))
         fprintf(stderr, "wiiu: gx2: cannot write %s\n", path);
     free(px);
 }
@@ -627,6 +676,7 @@ static int exec_clear_color(rl_ctx *c, const rec *r)
         return rl_guest_fatal(c, "wiiu", "gx2: GX2ClearColor of a surface with no layout");
     uint32_t ps, bs;
     rl_wiiu_surface_swizzles(s.image >> 8, &ps, &bs);
+    rl_wiiu_gpu_written(s.image, (uint32_t)o.size);
     if (n == 0)
         n = 1;
     for (uint32_t z = first; z < first + n; z++)
@@ -657,6 +707,7 @@ static int exec_clear_depth(rl_ctx *c, const rec *r)
     rl_wiiu_surf_info o;
     if (surf_level(&s, 0, &o) != 0)
         return rl_guest_fatal(c, "wiiu", "gx2: depth buffer with no layout");
+    rl_wiiu_gpu_written(s.image, (uint32_t)o.size);
     uint32_t v = fbits(r->f[0]);
     for (uint32_t y = 0; y < s.height; y++)
         for (uint32_t x = 0; x < s.width; x++)
@@ -687,6 +738,15 @@ static int exec_copy_scan(rl_ctx *c, const rec *r)
     rl_wiiu_surf_info o;
     if (surf_level(&s, 0, &o) != 0)
         return rl_guest_fatal(c, "wiiu", "gx2: colour buffer with no layout");
+    uint64_t end = ((uint64_t)d->back + 1) * d->stride;
+    if (end > d->size || (uint64_t)d->base + end > (1ull << 32))
+        return rl_guest_fatal(c, "wiiu", "gx2: scan buffer does not fit its allocation");
+    unsigned slot = (d == &g_tv ? 0 : 3) + d->back;
+    d->gpu[d->back] = g_window && g_draws && rl_window_presenter(g_window) &&
+                     rl_wiiu_gpu_scan_copy(slot, s.image, o.pitch, o.height, o.tile_mode, s.width, s.height);
+    const char *dump = getenv("RELIFT_WIIU_DUMP");
+    if (d->gpu[d->back] && (!dump || !*dump))
+        return 0;
     uint32_t dst = d->base + d->back * d->stride, bpp = o.bpp / 8;
     for (uint32_t y = 0; y < s.height; y++)
         for (uint32_t x = 0; x < s.width; x++)
@@ -728,6 +788,85 @@ static void gx2_sleep_ns(uint64_t ns)
     nanosleep(&ts, NULL);
 }
 
+static bool scan_visible(const scan *d)
+{
+    return d->enabled && d->stride && d->front >= 0 && (d->format & 0x3f) == 0x1a &&
+           ((uint64_t)(uint32_t)d->front + 1) * d->stride <= d->size &&
+           (uint64_t)d->base + d->size <= (1ull << 32);
+}
+
+static const uint8_t *scan_rgb(const scan *d, unsigned screen, unsigned slot)
+{
+    size_t need = (size_t)d->width * d->height * 3;
+    if (g_rgb_cap[screen] < need) {
+        uint8_t *rgb = realloc(g_rgb[screen], need);
+        if (!rgb)
+            return NULL;
+        g_rgb[screen] = rgb;
+        g_rgb_cap[screen] = need;
+    }
+    if (d->gpu[d->front])
+        return rl_wiiu_gpu_scan_rgb(slot, g_rgb[screen], d->width, d->height) ? g_rgb[screen] : NULL;
+    return detile_scan(d, g_rgb[screen], 3) ? g_rgb[screen] : NULL;
+}
+
+typedef struct shown_scan {
+    scan state[RL_SCREENS];
+    rl_screens_frame cpu[RL_SCREENS];
+} shown_scan;
+
+static bool draw_scan(rl_window *window, const rl_screens_picture *plan, rl_screens_frame frames[RL_SCREENS],
+                      void *user)
+{
+    const shown_scan *shown = user;
+    int slots[RL_SCREENS] = {-1, -1};
+    struct rl_present *presenter = NULL;
+    bool checked_presenter = false, resident = false;
+
+    for (unsigned i = 0; i < RL_SCREENS; i++) {
+        const scan *d = &shown->state[i];
+        if (!plan->place[i].shown || !scan_visible(d))
+            continue;
+        const unsigned slot = i * 3 + (unsigned)d->front;
+        if (d->gpu[d->front] && !checked_presenter) {
+            presenter = rl_window_presenter(window);
+            checked_presenter = true;
+        }
+        if (d->gpu[d->front] && presenter) {
+            slots[i] = (int)slot;
+            resident = true;
+        } else if (d->gpu[d->front]) {
+            frames[i] = (rl_screens_frame){scan_rgb(d, i, slot), d->width, d->height};
+        } else {
+            frames[i] = shown->cpu[i];
+        }
+    }
+    if (resident)
+        rl_wiiu_gpu_present(presenter, plan, slots, frames);
+    return resident;
+}
+
+static void present_scan(shown_scan *shown)
+{
+    if (!g_window)
+        return;
+    const scan *a = &shown->state[0], *b = &shown->state[1];
+    const bool tv = scan_visible(a), drc = scan_visible(b);
+    if (!tv && !drc)
+        return;
+    const uint32_t sizes[RL_SCREENS][2] = {{a->width, a->height}, {b->width, b->height}};
+    const bool desktop = g_window->b && g_window->b->open_secondary;
+    const bool separate = tv && drc && g_window->b && (desktop || g_window->b->open_display) &&
+                          rl_setting_bool("video.wiiu_separate_windows");
+    const rl_screens_config cfg = {
+        .layout = tv && drc ? RL_SCREENS_AUTO : tv ? RL_SCREENS_TOP_ONLY : RL_SCREENS_BOTTOM_ONLY,
+        .displays = separate ? RL_SCREENS_DISPLAYS_AUTO : RL_SCREENS_DISPLAYS_SINGLE,
+        .secondary_title = desktop ? "Wii U GamePad" : NULL,
+    };
+    rl_screens_declare(sizes, 1);
+    rl_screens_present_custom(g_window, &cfg, draw_scan, shown);
+}
+
 static void exec_swap(void)
 {
     uint64_t wait_ns = gx2_vsync_wait_ns(true);
@@ -741,6 +880,7 @@ static void exec_swap(void)
         fprintf(g_log, "flip %u interval %u (draws so far %u)\n", n, g_swap_interval, g_draws);
     dump_scan(&g_tv, "tv", n);
     dump_scan(&g_drc, "drc", n);
+    rl_ports_script_frame(n);
 }
 
 /** @brief Runs every queued record in order; nonzero after a fatal stop. */
@@ -798,40 +938,11 @@ static uint64_t done(rl_ctx *c, int rc) { return rc ? (uint64_t)rc : c->lr; }
 
 /* ---- guest calls (GX2R allocator) ---- */
 
-#define HOST_RET 0x01FFBFF0u
-
-static uint64_t host_ret_reached(rl_ctx *c, uint8_t *mem)
-{
-    (void)mem;
-    return (uint64_t)rl_guest_fatal(c, "wiiu", "gx2: a guest callback returned past its host caller");
-}
-
-/** @brief Calls the guest function fn with up to 8 word arguments; its r3, or 0 (with *rc set) when it stopped. */
 static uint32_t call_guest(rl_ctx *c, uint32_t fn, const uint32_t *args, unsigned n, int *rc)
 {
-    uint64_t r[32], f[32], ps1[32], lr = c->lr, ctr = c->ctr;
-    uint8_t cr[32];
-    memcpy(r, c->r, sizeof r);
-    memcpy(f, c->f, sizeof f);
-    memcpy(ps1, c->ps1, sizeof ps1);
-    memcpy(cr, c->cr, sizeof cr);
-    for (unsigned i = 0; i < n && i < 8; i++)
-        c->r[3 + i] = args[i];
-    c->r[1] = (c->r[1] - 0x40) & ~0xFull;
-    c->lr = HOST_RET;
-    int k = rl_call_guest(c, g_mem, fn);
-    uint32_t v = (uint32_t)c->r[3];
-    if (k != RL_OK) {
-        *rc = k;
-        return 0;
-    }
-    memcpy(c->r, r, sizeof r);
-    memcpy(c->f, f, sizeof f);
-    memcpy(c->ps1, ps1, sizeof ps1);
-    memcpy(c->cr, cr, sizeof cr);
-    c->lr = lr;
-    c->ctr = ctr;
-    return v;
+    uint32_t value = 0;
+    *rc = rl_wiiu_call_callback(c, g_mem, fn, args, n, &value);
+    return value;
 }
 
 /* ---- GX2: setup and display ---- */
@@ -854,10 +965,12 @@ static uint64_t gx2_init(rl_ctx *c, uint8_t *mem)
 
 static uint64_t gx2_shutdown(rl_ctx *c, uint8_t *mem)
 {
-    (void)mem;
+    pthread_mutex_lock(&g_show_lock);
     pthread_mutex_lock(&g_lock);
+    g_mem = mem;
     int rc = submit(c);
     pthread_mutex_unlock(&g_lock);
+    pthread_mutex_unlock(&g_show_lock);
     return done(c, rc);
 }
 
@@ -947,14 +1060,18 @@ static uint64_t gx2_set_drc_buffer(rl_ctx *c, uint8_t *mem)
 static uint64_t gx2_set_tv_enable(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
+    pthread_mutex_lock(&g_lock);
     g_tv.enabled = arg(c, 0) != 0;
+    pthread_mutex_unlock(&g_lock);
     return c->lr;
 }
 
 static uint64_t gx2_set_drc_enable(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
+    pthread_mutex_lock(&g_lock);
     g_drc.enabled = arg(c, 0) != 0;
+    pthread_mutex_unlock(&g_lock);
     return c->lr;
 }
 
@@ -999,30 +1116,56 @@ static uint64_t gx2_copy_to_scan(rl_ctx *c, uint8_t *mem)
 
 static uint64_t gx2_swap(rl_ctx *c, uint8_t *mem)
 {
-    g_mem = mem;
+    pthread_mutex_lock(&g_show_lock);
     pthread_mutex_lock(&g_lock);
+    g_mem = mem;
     g_swaps++;
     rec_new(R_SWAP);
     int rc = submit(c);
+    shown_scan shown = {.state = {g_tv, g_drc}};
+    if (!rc && g_window) {
+        for (unsigned i = 0; i < RL_SCREENS && !rc; i++) {
+            const scan *d = &shown.state[i];
+            if (!d->enabled || !d->stride || d->front < 0)
+                continue;
+            if (!scan_visible(d)) {
+                rc = rl_guest_fatal(c, "wiiu", "gx2: invalid scanout format or allocation");
+            } else if (!d->gpu[d->front]) {
+                const uint8_t *rgb = scan_rgb(d, i, i * 3 + (unsigned)d->front);
+                if (!rgb)
+                    rc = rl_guest_fatal(c, "wiiu", "gx2: cannot snapshot mapped scanout pixels");
+                shown.cpu[i] = (rl_screens_frame){rgb, d->width, d->height};
+            }
+        }
+    }
     pthread_mutex_unlock(&g_lock);
+    if (!rc && g_window)
+        present_scan(&shown);
+    pthread_mutex_unlock(&g_show_lock);
+    if (!rc)
+        rc = rl_wiiu_ax_pump(c, mem);
     return done(c, rc);
 }
 
 static uint64_t gx2_flush(rl_ctx *c, uint8_t *mem)
 {
-    g_mem = mem;
+    pthread_mutex_lock(&g_show_lock);
     pthread_mutex_lock(&g_lock);
+    g_mem = mem;
     int rc = submit(c);
     pthread_mutex_unlock(&g_lock);
+    pthread_mutex_unlock(&g_show_lock);
     return done(c, rc);
 }
 
 static uint64_t gx2_draw_done(rl_ctx *c, uint8_t *mem)
 {
-    g_mem = mem;
+    pthread_mutex_lock(&g_show_lock);
     pthread_mutex_lock(&g_lock);
+    g_mem = mem;
     int rc = submit(c);
     pthread_mutex_unlock(&g_lock);
+    pthread_mutex_unlock(&g_show_lock);
     ret(c, 1);
     return done(c, rc);
 }
@@ -1065,7 +1208,13 @@ static uint64_t gx2_wait_vsync(rl_ctx *c, uint8_t *mem)
 static uint64_t gx2_invalidate(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
-    return c->lr; /* host memory is coherent */
+    /* The CPU may have changed bytes mirrored by one of the GPU render targets. */
+    if (arg(c, 0) & (1u << 6)) {
+        pthread_mutex_lock(&g_lock);
+        rl_wiiu_gpu_written(arg(c, 1), arg(c, 2));
+        pthread_mutex_unlock(&g_lock);
+    }
+    return c->lr;
 }
 
 /* ---- GX2: state ---- */
@@ -1536,7 +1685,7 @@ static int draw_record(rl_ctx *c, uint32_t mode, uint32_t count, uint32_t offset
     reg(LATTE_VGT_NUM_INDICES, count);
     rl_wiiu_draw *d = calloc(1, sizeof *d);
     if (!d)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wiiu", "cannot allocate GX2 draw record");
     memcpy(d->ctx, &g_reg[0x28000 / 4], sizeof d->ctx);
     memcpy(d->ps_consts, &g_reg[LATTE_SQ_ALU_CONSTANT0_0 / 4], sizeof d->ps_consts);
     memcpy(d->vs_consts, &g_reg[LR_SQ_ALU_CONSTANT0_256 / 4], sizeof d->vs_consts);
@@ -1551,7 +1700,7 @@ static int draw_record(rl_ctx *c, uint32_t mode, uint32_t count, uint32_t offset
     if (indices) {
         d->indices = malloc(4ull * (count ? count : 1));
         if (!d->indices)
-            rl_finish_exit(RL_EXIT_SOFTWARE);
+            rl_stop("wiiu", "cannot allocate GX2 draw indices for %u elements", count);
         for (uint32_t i = 0; i < count; i++) {
             switch (index_type) {
             case 0: d->indices[i] = g_mem[indices + 2 * i] | (uint32_t)g_mem[indices + 2 * i + 1] << 8; break;
@@ -1756,14 +1905,8 @@ static const struct {
     {"GX2RSetAttributeBuffer", gx2r_set_attribute_buffer},
 };
 
-static int g_host_ret_bound;
-
 rl_fn rl_wiiu_gx2_find(const char *name)
 {
-    if (!g_host_ret_bound) {
-        g_host_ret_bound = 1;
-        rl_dispatch_set(HOST_RET, host_ret_reached);
-    }
     for (size_t i = 0; i < sizeof g_fns / sizeof *g_fns; i++)
         if (strcmp(g_fns[i].name, name) == 0)
             return g_fns[i].fn;

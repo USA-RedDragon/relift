@@ -1,7 +1,8 @@
 /**
  * @file save.c
  * @brief The cartridge backup as a file (the raw image emulators and flash
- * carts use: its length names the chip, see backup.c), atomic writes, the
+ * carts use: its length names the chip, see backup.c, unless a Slot-1 device
+ * supplies its own image), atomic writes, the
  * save path and the memory the boot code leaves behind for
  * a cartridge (chip ID, header CRC, the firmware's user settings).
  */
@@ -33,16 +34,34 @@ int rl_nds_save_set(rl_nds *m, const char *type)
     return -1;
 }
 
-size_t rl_nds_save_len(const rl_nds *m) { return m->cart.bk.data ? m->cart.bk.len : 0; }
-const uint8_t *rl_nds_save_data(const rl_nds *m) { return m->cart.bk.data; }
+size_t rl_nds_save_len(const rl_nds *m)
+{
+    return m->slot1.save_data ? m->slot1.save_size : m->cart.bk.data ? m->cart.bk.len : 0;
+}
+const uint8_t *rl_nds_save_data(const rl_nds *m) { return m->slot1.save_data ? m->slot1.save_data : m->cart.bk.data; }
 bool rl_nds_save_dirty(const rl_nds *m) { return m->cart.bk.dirty; }
 void rl_nds_save_clean(rl_nds *m) { m->cart.bk.dirty = false; }
+
+void rl_nds_slot1_dirty(rl_nds *m, uint64_t tick)
+{
+    if (m->slot1.save_data) {
+        m->cart.bk.dirty = true;
+        m->cart.bk.changed = tick;
+    }
+}
 
 int rl_nds_save_load(rl_nds *m, const uint8_t *data, size_t len)
 {
     nds_backup *b = &m->cart.bk;
     if (!data)
         return -1;
+    if (m->slot1.save_data) {
+        if (len != m->slot1.save_size)
+            return -1;
+        memmove(m->slot1.save_data, data, len);
+        rl_nds_save_clean(m);
+        return 0;
+    }
     if (b->data) {
         if (len != b->len)
             return -1;
@@ -68,11 +87,14 @@ int rl_nds_save_read(rl_nds *m, const char *path)
     FILE *f = rl_file_save_open(path);
     if (!f)
         return 1;
-    uint8_t *buf = malloc(NDS_BACKUP_MAX + 1);
+    bool custom = m->slot1.save_data != NULL;
+    size_t cap = custom ? m->slot1.save_size : NDS_BACKUP_MAX + 1;
+    uint8_t *buf = malloc(cap);
     int rc = -1;
     if (buf) {
-        size_t n = fread(buf, 1, NDS_BACKUP_MAX + 1, f);
-        if (!ferror(f))
+        size_t n = fread(buf, 1, cap, f);
+        /* Stage a custom image until its exact size and EOF are known. */
+        if ((!custom || (n == cap && fgetc(f) == EOF)) && !ferror(f))
             rc = rl_nds_save_load(m, buf, n);
     }
     fclose(f);
@@ -82,12 +104,12 @@ int rl_nds_save_read(rl_nds *m, const char *path)
 
 int rl_nds_save_write(rl_nds *m, const char *path)
 {
-    nds_backup *b = &m->cart.bk;
-    if (!b->data)
+    const uint8_t *data = rl_nds_save_data(m);
+    if (!data)
         return 1;
-    if (!rl_file_save_complete(rl_file_save_write(path, b->data, b->len)))
+    if (!rl_file_save_complete(rl_file_save_write(path, data, rl_nds_save_len(m))))
         return -1;
-    b->dirty = false;
+    rl_nds_save_clean(m);
     return 0;
 }
 

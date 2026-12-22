@@ -430,11 +430,14 @@ static void draw_records(mrig *k, bool gpu, bool counted)
 TEST(nvn_indirect_mesh_draws_on_the_device_draw_what_the_cpu_path_draws)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !g.mesh_shader || !g.draw_mesh_indirect || !g.draw_mesh_indirect_count)
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("mesh shaders", g.mesh_shader) ||
+        !T_NEED_FEATURE("indirect mesh draw", g.draw_mesh_indirect) ||
+        !T_NEED_FEATURE("indirect mesh draw count", g.draw_mesh_indirect_count))
         return;
     VkFormatProperties fp;
     VK(vkGetPhysicalDeviceFormatProperties)(g.phys, VK_FORMAT_R32_SFLOAT, &fp);
-    if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT))
+    if (!T_NEED_FEATURE("R32_SFLOAT color attachment blending",
+                        fp.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT))
         return;
     mrig k;
     CHECK(mrig_up(&k));
@@ -471,7 +474,7 @@ TEST(nvn_indirect_mesh_draws_on_the_device_draw_what_the_cpu_path_draws)
         CHECK(tasks == total[c]);
         for (uint32_t p = 0; p < SIDE * SIDE; p++) {
             if (k.back_map[p] != cpu[p] || cpu[p] != want[p])
-                rl_log(RL_LOG_ERROR, "test", "case %u pixel %u: device %g, cpu %g, want %g", c, p, k.back_map[p],
+                t_note("case %u pixel %u: device %g, cpu %g, want %g", c, p, k.back_map[p],
                        cpu[p], want[p]);
             CHECK(k.back_map[p] == cpu[p] && cpu[p] == want[p]);
         }

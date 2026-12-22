@@ -4,15 +4,6 @@
  * @brief Shader tables made on the player's device: the NVIDIA program translator (gpus/xlate, rlx.h) linked into
  * the program translates the game's programs for this device when no table fits it.
  *
- * A table fits when its table.stamp is the translator stamp the build expects and its table.device describes the
- * same device as the device.json this run wrote: the same translator key (rlx_device_key), so another driver, another
- * GPU or a changed device probe the translator reads makes the tables again, and a change to what it does not read
- * (sample locations, framebuffer sample counts) keeps them. nvn_xlate_start runs right after device.json is written: it keeps the table folder when its tables fit,
- * else uses <shader folder>/tables when those fit, else translates the game's programs into <shader folder>/tables
- * on a worker thread. The programs are programs.rlsp (the program pack that goes with the game data) in the folder
- * of the build's tables (nvn_shader_table_dir) or in the shader folder, or, in a development build, the shader
- * folder's programs/ and meshes.json.
- *
  * Everything that reads a table waits for the translation first (nvn_xlate_wait). The wait shows the compile screen
  * (relift/warmup.h) after SCREEN_NS, counting the programs translated: the same "Compiling shaders" card the warm-up
  * shows next, so the player sees one compile step in two passes.
@@ -35,6 +26,7 @@
 #include <relift/datacheck.h>
 
 #include <dirent.h>
+#include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,6 +37,12 @@
 
 #ifdef RL_NVN_XLATE
 #include "rlx.h"
+#if defined(__linux__)
+#include <fcntl.h>
+#include <sys/syscall.h>
+#elif defined(_WIN32)
+#include <windows.h>
+#endif
 #endif
 
 /** @brief How long a translation runs before the compile screen shows (ns). */
@@ -59,6 +57,11 @@ static struct {
     /** @brief The folder the tables are read from, when it is not nvn_shader_table_dir's default. */
     char dir[1100];
     bool have_dir;
+#ifdef RL_NVN_XLATE
+    bool started;
+    bool presented;
+    rlx_lease *lease;
+#endif
     uint32_t done, total;
 } X = { .lock = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
 
@@ -81,6 +84,17 @@ const char *nvn_xlate_table_dir(void)
     const char *d = X.have_dir ? X.dir : NULL;
     pthread_mutex_unlock(&X.lock);
     return d;
+}
+
+void nvn_xlate_presented(void)
+{
+#ifdef RL_NVN_XLATE
+    pthread_mutex_lock(&X.lock);
+    X.presented = true;
+    if (X.lease)
+        rlx_lease_verify(X.lease);
+    pthread_mutex_unlock(&X.lock);
+#endif
 }
 
 void nvn_xlate_wait(void)
@@ -106,10 +120,12 @@ void nvn_xlate_wait(void)
 }
 
 /** @brief The bytes of file path (malloc'd, *n long), or NULL when it cannot be read. */
-static uint8_t *slurp(const char *path, size_t *n)
+static uint8_t *read_bytes(const char *path, size_t *n, bool *absent)
 {
     *n = 0;
     FILE *f = fopen(path, "rb");
+    if (absent)
+        *absent = !f && errno == ENOENT;
     if (!f)
         return NULL;
     uint8_t *b = NULL;
@@ -130,9 +146,18 @@ static uint8_t *slurp(const char *path, size_t *n)
         if (!got)
             break;
     }
-    fclose(f);
+    bool failed = ferror(f);
+    if (fclose(f) || failed) {
+        free(b);
+        return NULL;
+    }
     *n = len;
     return b;
+}
+
+static uint8_t *slurp(const char *path, size_t *n)
+{
+    return read_bytes(path, n, NULL);
 }
 
 /** @brief Whether dir/name holds exactly the n bytes at want. */
@@ -199,8 +224,9 @@ static uint8_t *table_device(size_t *n)
     uint8_t *d = slurp(path, n);
     if (d)
         return d;
-    snprintf(path, sizeof path, "%s/device.json", nvn_shader_dir());
-    return slurp(path, n);
+    char *live = nvn_shader_device();
+    *n = live ? strlen(live) : 0;
+    return (uint8_t *)live;
 }
 
 /** @brief Whether the added table matches both the translator and the active math mode. */
@@ -219,6 +245,8 @@ static struct {
     uint64_t longest_ns;
 } A = { .lock = PTHREAD_MUTEX_INITIALIZER };
 
+static void added_load_from(const char *shaders, const char *stamp);
+
 void nvn_xlate_added_load(void)
 {
     pthread_mutex_lock(&A.lock);
@@ -232,8 +260,18 @@ void nvn_xlate_added_load(void)
     const char *stamp = nvn_shader_expected_stamp();
     if (!stamp)
         return;
+    added_load_from(nvn_shader_dir(), stamp);
+    added_load_from(nvn_shader_legacy_dir(), stamp);
+}
+
+static void added_load_from(const char *shaders, const char *stamp)
+{
+    if (!shaders)
+        return;
     char root[1200];
-    snprintf(root, sizeof root, "%s/%s", nvn_shader_dir(), nvn_shader_math_native() ? "added-native" : "added");
+    if (snprintf(root, sizeof root, "%s/%s", shaders, nvn_shader_math_native() ? "added-native" : "added") >=
+        (int)sizeof root)
+        return;
     DIR *d = opendir(root);
     if (!d)
         return;
@@ -291,21 +329,21 @@ void nvn_xlate_added_stats(uint32_t *translated, uint32_t *refused, uint64_t *lo
 
 #ifdef RL_NVN_XLATE
 
-/**
- * @brief Whether the tables in dir fit: the stamp is stamp and the device record is the device (n bytes), with a
- * table. native: the native-math tables (table-native.*, stamp "<stamp>-native", their own device record when they
- * have one, else the exact table's).
- */
-static bool fits(const char *dir, const char *stamp, const uint8_t *device, size_t n, bool native)
+static bool fits(const char *dir, const char *stamp, const uint8_t *device, size_t n, bool native,
+                 const uint8_t *pack)
 {
     char line[96];
     snprintf(line, sizeof line, "%s%s\n", stamp, native ? "-native" : "");
     char path[1200];
-    snprintf(path, sizeof path, "%s/%s.rlspv", dir, native ? "table-native" : "table");
-    FILE *f = fopen(path, "rb");
-    if (!f)
+    const char *base = native ? "table-native" : "table";
+    if (pack && !same_file(dir, "table.pack", pack, 32))
         return false;
-    fclose(f);
+    snprintf(path, sizeof path, "%s/%s.rlspv", dir, base);
+    if (access(path, R_OK))
+        return false;
+    snprintf(path, sizeof path, "%s/%s.rlspi", dir, base);
+    if (access(path, R_OK))
+        return false;
     if (!same_file(dir, native ? "table-native.stamp" : "table.stamp", (const uint8_t *)line, strlen(line)))
         return false;
     return same_device(dir, device, n, native);
@@ -334,8 +372,13 @@ static void *translate(void *arg)
     char why[512] = "";
     rlx_built b = { 0 };
     uint64_t t0 = rl_clock_ns();
-    int rc = rlx_write_tables(j->x, j->out, 0, on_progress, NULL, &b, why, sizeof why);
+    int rc = rlx_write_tables(j->x, j->out, true, 0, on_progress, NULL, &b, why, sizeof why);
     double s = (double)(rl_clock_ns() - t0) / 1e9;
+    rlx_lease *lease = rc ? NULL : rlx_lease_acquire(j->x, j->out);
+    if (!rc && !lease) {
+        snprintf(why, sizeof why, "cannot retain the published shader generation");
+        rc = -1;
+    }
     rlx_free(j->x);
     if (rc)
         rl_log(RL_LOG_ERROR, "nvn", "cannot translate the shader tables into %s: %s", j->out, why);
@@ -345,6 +388,9 @@ static void *translate(void *arg)
     rl_warmup_end();
     pthread_mutex_lock(&X.lock);
     if (!rc) {
+        X.lease = lease;
+        if (X.presented)
+            rlx_lease_verify(lease);
         snprintf(X.dir, sizeof X.dir, "%s", j->out);
         X.have_dir = true;
     }
@@ -390,17 +436,33 @@ static bool programs_in(const char *dir, char *out, size_t n)
  */
 static bool programs_path(const char *shaders, char *out, size_t n)
 {
-    return programs_in(nvn_shader_table_dir(), out, n) || programs_in(shaders, out, n);
+    return programs_in(nvn_shader_base_dir(), out, n) || programs_in(shaders, out, n);
 }
 
 void nvn_xlate_start(void)
 {
+    nvn_xlate_wait();
+    if (X.started) {
+        nvn_xlate_added_reset();
+        pthread_mutex_lock(&X.lock);
+        rlx_lease *previous = X.lease;
+        X.lease = NULL;
+        X.presented = false;
+        X.have_dir = false;
+        pthread_mutex_unlock(&X.lock);
+        nvn_shader_tables_reopen();
+        nvn_shader_tables_repick();
+        if (previous)
+            rlx_lease_release(previous);
+    }
+    X.started = true;
     const char *mode = getenv("RELIFT_NVN_XLATE");
     if ((mode && !strcmp(mode, "off")) || nvn_generation() != 2)
         return;
-    if (nvn_tables_traced(nvn_shader_table_dir())) {
+    const char *base = nvn_shader_base_dir();
+    if (nvn_tables_traced(base)) {
         rl_log(RL_LOG_INFO, "nvn", "the shader tables in %s are a trace-mode table: used as they are, never replaced",
-               nvn_shader_table_dir());
+               base);
         return;
     }
     if (rlx_abi() != RLX_ABI) {
@@ -415,58 +477,82 @@ void nvn_xlate_start(void)
         return;
     }
     const char *shaders = nvn_shader_dir();
-    char path[1200];
-    snprintf(path, sizeof path, "%s/device.json", shaders);
-    size_t dn;
-    uint8_t *device = slurp(path, &dn);
-    if (!device) {
-        rl_log(RL_LOG_WARN, "nvn", "no %s: not translating", path);
+    if (!shaders)
         return;
-    }
-    char local[1100];
-    snprintf(local, sizeof local, "%s/tables", shaders);
+    uint8_t *device = (uint8_t *)nvn_shader_device();
+    if (!device)
+        return;
+    size_t dn = strlen((const char *)device);
     const bool native = nvn_shader_math_native();
-    if (fits(nvn_shader_table_dir(), stamp, device, dn, native)) {
+    if (fits(base, stamp, device, dn, native, NULL)) {
         free(device);
         return;
     }
-    if (fits(local, stamp, device, dn, native)) {
+    char programs[1200], local[1100], why[512] = "";
+    const bool have = programs_path(shaders, programs, sizeof programs);
+    rlx *x = NULL;
+    uint8_t identity[64];
+    const uint8_t *pack = NULL;
+    const char *hit = NULL;
+    rlx_lease *lease = NULL;
+    if (have) {
+        x = rlx_new(programs, device, dn, why, sizeof why);
+        if (!x || rlx_program_key(x, identity) || rlx_device_key(device, dn, identity + 32)) {
+            rl_log(RL_LOG_ERROR, "nvn", "cannot identify the translation inputs at %s: %s", programs, why);
+            goto done;
+        }
+        pack = identity;
+        char key[65];
+        rl_data_sha256(identity, sizeof identity, key);
+        if (snprintf(local, sizeof local, "%s/tables/%s-%s", shaders, stamp, key) >= (int)sizeof local) {
+            rl_log(RL_LOG_ERROR, "nvn", "shader generation path too long: %s", shaders);
+            goto done;
+        }
+        if (!native && !access(local, F_OK)) {
+            lease = rlx_lease_acquire(x, local);
+            if (lease)
+                hit = local;
+        }
+    }
+    const char *roots[] = { shaders, nvn_shader_legacy_dir() };
+    char old[1100];
+    bool untagged = false;
+    for (unsigned i = 0; !hit && i < 2; ++i) {
+        if (!roots[i] || snprintf(old, sizeof old, "%s/tables", roots[i]) >= (int)sizeof old)
+            continue;
+        if (fits(old, stamp, device, dn, native, pack)) {
+            hit = old;
+        } else if (pack && fits(old, stamp, device, dn, native, NULL)) {
+            char marker[1200];
+            snprintf(marker, sizeof marker, "%s/table.pack", old);
+            untagged |= access(marker, F_OK) != 0;
+        }
+    }
+    if (!hit && untagged)
+        rl_log(RL_LOG_INFO, "nvn", "old shader tables have no program-pack identity; keeping them but not reusing "
+               "them for %s", programs);
+    if (hit) {
         pthread_mutex_lock(&X.lock);
-        snprintf(X.dir, sizeof X.dir, "%s", local);
+        X.lease = lease;
+        snprintf(X.dir, sizeof X.dir, "%s", hit);
         X.have_dir = true;
         pthread_mutex_unlock(&X.lock);
         nvn_shader_tables_reopen();
-        rl_log(RL_LOG_INFO, "nvn", "shader tables made on this device earlier: %s", local);
-        free(device);
-        return;
+        rl_log(RL_LOG_INFO, "nvn", "shader tables made on this device earlier: %s", hit);
+        goto done;
     }
     if (native) {
-        /* The translation makes exact tables only; making them would take minutes for tables this run does not read
-         * and leave the native ones as stale as they were. The stamp check refuses at load, naming them. */
         rl_log(RL_LOG_ERROR, "nvn",
                "gpu.math is native but the native-math shader tables in %s do not fit translator %s and this device, "
                "and the on-device translation makes exact tables only: not translating (relift shaders --math native "
-               "makes them; gpu.math exact reads the exact tables)",
-               nvn_shader_table_dir(), stamp);
-        free(device);
-        return;
+               "makes them; gpu.math exact reads the exact tables)", base, stamp);
+        goto done;
     }
-    char programs[1200];
-    if (!programs_path(shaders, programs, sizeof programs)) {
-        rl_log(RL_LOG_WARN, "nvn",
-               "the shader tables in %s were not made for this device and translator, and neither it nor %s has a "
-               "programs.rlsp to make them from",
-               nvn_shader_table_dir(), shaders);
-        free(device);
-        return;
+    if (!have) {
+        rl_log(RL_LOG_WARN, "nvn", "no matching shader tables or programs to translate in %s or %s", base, shaders);
+        goto done;
     }
-    char why[512] = "";
-    rlx *x = rlx_new(programs, device, dn, why, sizeof why);
     free(device);
-    if (!x) {
-        rl_log(RL_LOG_ERROR, "nvn", "cannot open the programs at %s: %s", programs, why);
-        return;
-    }
     uint32_t total = rlx_programs(x);
     job *j = calloc(1, sizeof *j);
     if (!j) {
@@ -490,6 +576,11 @@ void nvn_xlate_start(void)
         return;
     }
     translate(j);
+    return;
+
+done:
+    rlx_free(x);
+    free(device);
 }
 
 /** @brief Writes n bytes to path when it does not exist yet. */
@@ -505,6 +596,66 @@ static void write_new(const char *path, const uint8_t *b, size_t n)
     }
 }
 
+static bool added_directory(const char *dir)
+{
+#if defined(_WIN32)
+    DWORD attr = GetFileAttributesA(dir);
+    return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) && !(attr & FILE_ATTRIBUTE_REPARSE_POINT);
+#else
+    struct stat st;
+    return !lstat(dir, &st) && S_ISDIR(st.st_mode);
+#endif
+}
+
+static void discard_added(const char *dir)
+{
+    if (!added_directory(dir))
+        return;
+    static const char *const files[] = { "table.rlspv", "table.rlspi", "table.stamp", "table.device", "failed.txt",
+                                         "table-native.rlspv", "table-native.rlspi", "table-native.stamp",
+                                         "table-native.device", "failed-native.txt", ".tables.lock" };
+    for (size_t i = 0; i < sizeof files / sizeof files[0]; i++) {
+        char path[1600];
+        snprintf(path, sizeof path, "%s/%s", dir, files[i]);
+        remove(path);
+    }
+    if (rmdir(dir))
+        rl_log(RL_LOG_WARN, "nvn", "cannot clean up shader cache directory %s: %s", dir, strerror(errno));
+}
+
+static bool publish_added(const char *tmp, const char *out)
+{
+    if (!rename(tmp, out))
+        return true;
+    if (!added_directory(out)) {
+        rl_log(RL_LOG_WARN, "nvn", "cannot publish shader cache %s: not a cache directory; kept in memory only", out);
+        return false;
+    }
+#if defined(__linux__) && defined(SYS_renameat2) && defined(RENAME_EXCHANGE)
+    if (!syscall(SYS_renameat2, AT_FDCWD, tmp, AT_FDCWD, out, RENAME_EXCHANGE)) {
+        discard_added(tmp);
+        return true;
+    }
+#elif defined(__APPLE__) && defined(RENAME_SWAP)
+    if (!renamex_np(tmp, out, RENAME_SWAP)) {
+        discard_added(tmp);
+        return true;
+    }
+#endif
+    char old[1500];
+    snprintf(old, sizeof old, "%s.old-%llu", tmp, (unsigned long long)rl_clock_ns());
+    bool moved = rename(out, old) == 0;
+    if (!rename(tmp, out)) {
+        if (moved)
+            discard_added(old);
+        return true;
+    }
+    rl_log(RL_LOG_WARN, "nvn", "cannot replace shader cache %s after retry: %s; translation kept in memory only",
+           out, strerror(errno));
+    if (moved && rename(old, out))
+        rl_log(RL_LOG_WARN, "nvn", "cannot restore previous shader cache from %s: %s", old, strerror(errno));
+    return false;
+}
 /** @brief The translator of run-time translations (made at the first), and the lock they take one at a time. */
 static struct {
     pthread_mutex_t lock;
@@ -516,101 +667,157 @@ static struct {
 static void forget_translator(void)
 {
     pthread_mutex_lock(&M.lock);
-    rlx_free(M.x);
+    if (M.x)
+        rlx_free(M.x);
     M.x = NULL;
     M.tried = false;
     pthread_mutex_unlock(&M.lock);
 }
 
-static bool translate_missing(const char *key, char *why, size_t why_n)
+static void open_missing_translator(void)
 {
-    const char *want = nvn_shader_expected_stamp(), *stamp = rlx_stamp();
-    if (rlx_abi() != RLX_ABI || !want || strcmp(want, stamp)) {
-        snprintf(why, why_n, "the linked translator %s is not the one the table was made by (%s)", stamp,
-                 want ? want : "none");
+    if (M.x || M.tried)
+        return;
+    M.tried = true;
+    const char *shaders = nvn_shader_dir();
+    if (nvn_generation() == 1) {
+        char path[1300];
+        snprintf(path, sizeof path, "%s/programs", shaders);
+        nvn_mkdirs(path);
+        nvn_shader_mark_arch(shaders);
+    }
+    size_t dn;
+    uint8_t *device = table_device(&dn);
+    char programs[1200];
+    bool have = programs_path(shaders, programs, sizeof programs);
+    if (device)
+        M.x = rlx_new(have ? programs : NULL, device, dn, M.why, sizeof M.why);
+    else
+        snprintf(M.why, sizeof M.why, "no device description");
+    free(device);
+    if (!M.x)
+        rl_log(RL_LOG_ERROR, "nvn", "cannot open the translator for run-time translation: %s", M.why);
+}
+
+static bool missing_translator_allowed(char *why, size_t why_n)
+{
+    uint32_t abi = rlx_abi();
+    if (abi != RLX_ABI) {
+        snprintf(why, why_n, "the shader translator's ABI is %u, the runtime's %u", abi, RLX_ABI);
         return false;
     }
-    bool native = nvn_shader_math_native();
-    const char *root = native ? "added-native" : "added";
+    const char *want = nvn_shader_expected_stamp(), *stamp = rlx_stamp();
+    if (!want || strcmp(want, stamp)) {
+        snprintf(why, why_n, "linked translator %s; expected stamp %s", stamp, want && *want ? want : "unknown");
+        return false;
+    }
     if (nvn_tables_traced(nvn_shader_table_dir())) {
         snprintf(why, why_n, "the table is a trace-mode table");
         return false;
     }
+    return true;
+}
+
+static void note_named_kernel(void *user, const char key[65], const uint8_t *code, size_t n)
+{
+    memcpy(user, key, 65);
+    nvn_shader_pending_note(key, code, n);
+}
+
+bool nvn_xlate_missing_kernel(const char *name, char key[65], char *why, size_t why_n)
+{
+    if (!missing_translator_allowed(why, why_n))
+        return false;
+    nvn_xlate_added_load();
+    pthread_mutex_lock(&M.lock);
+    open_missing_translator();
+    bool ok = M.x && rlx_named_kernel(M.x, name, note_named_kernel, key, why, why_n) == 0;
+    if (!M.x)
+        snprintf(why, why_n, "%s", M.why);
+    pthread_mutex_unlock(&M.lock);
+    return ok && nvn_xlate_missing(key, why, why_n);
+}
+
+static bool translate_missing(const char *key, char *why, size_t why_n)
+{
+    if (!missing_translator_allowed(why, why_n))
+        return false;
+    bool native = nvn_shader_math_native();
+    const char *root = native ? "added-native" : "added";
     uint8_t *code, *ctl;
     size_t n, ctl_n;
     const char *shaders = nvn_shader_dir();
+    if (!shaders) {
+        snprintf(why, why_n, "no writable shader directory (set RELIFT_NVN_SHADERS)");
+        return false;
+    }
     char path[1300];
     if (!nvn_shader_pending(key, &code, &n, &ctl, &ctl_n)) {
         snprintf(path, sizeof path, "%s/programs/%.64s.bin", shaders, key);
-        code = slurp(path, &n);
+        bool absent;
+        code = read_bytes(path, &n, &absent);
+        if (!code) {
+            snprintf(why, why_n, "%s", absent ? "the run has not kept the program's bytes" : "cannot read program bytes");
+            return false;
+        }
         snprintf(path, sizeof path, "%s/programs/%.64s.ctl", shaders, key);
-        ctl = code ? slurp(path, &ctl_n) : NULL;
+        ctl = read_bytes(path, &ctl_n, &absent);
+        if (!ctl && !absent) {
+            free(code);
+            snprintf(why, why_n, "cannot read program control");
+            return false;
+        }
     }
     char sum[65];
     if (code)
         rl_data_sha256(code, n, sum);
-    if (!code || memcmp(sum, key, 64)) {
+    char lookup[65] = { 0 };
+    if (code) {
+        memcpy(lookup, sum, sizeof lookup);
+        if (nvn_generation() == 1 && ctl && ctl_n >= 0x708) {
+            nvn_consts c = nvn_v1_consts(ctl, 0, 0);
+            nvn_shader_variant(lookup, c.signature);
+        }
+    }
+    if (!code || memcmp(lookup, key, 64)) {
         free(code);
         free(ctl);
-        snprintf(why, why_n, "the run has not kept the program's bytes");
+        snprintf(why, why_n, "program bytes have a SHA-256 mismatch");
         return false;
     }
     uint64_t t0 = rl_clock_ns();
     rl_warmup_queue(1);
     pthread_mutex_lock(&M.lock);
     bool done = nvn_shader_added_has(key);
-    if (!done && !M.x && !M.tried) {
-        M.tried = true;
-        if (nvn_generation() == 1) {
-            /* the programs folder this translation keeps its bytes in, marked Maxwell before the translator opens it:
-             * unmarked, it reads every NVN1 program as SM86 and refuses it at the SPH's first word */
-            snprintf(path, sizeof path, "%s/programs", shaders);
-            nvn_mkdirs(path);
-            nvn_shader_mark_arch(shaders);
-        }
-        size_t dn;
-        uint8_t *device = table_device(&dn);
-        char programs[1200];
-        bool have = programs_path(shaders, programs, sizeof programs);
-        if (device)
-            M.x = rlx_new(have ? programs : NULL, device, dn, M.why, sizeof M.why);
-        else
-            snprintf(M.why, sizeof M.why, "no device description");
-        free(device);
-        if (!M.x)
-            rl_log(RL_LOG_ERROR, "nvn", "cannot open the translator for run-time translation: %s", M.why);
-    }
+    if (!done)
+        open_missing_translator();
     int rc = -1;
     char xwhy[600] = "";
     char out[1300], tmp[1400];
     snprintf(out, sizeof out, "%s/%s/%.64s", shaders, root, key);
-    snprintf(tmp, sizeof tmp, "%s.tmp-%d", out, (int)getpid());
+    snprintf(tmp, sizeof tmp, "%s.tmp-%d-%llu", out, (int)getpid(), (unsigned long long)rl_clock_ns());
     if (!done && M.x) {
         snprintf(path, sizeof path, "%s/%s", shaders, root);
         nvn_mkdirs(path);
         rc = rlx_write_one_math(M.x, code, n, ctl, ctl_n, tmp, native, xwhy, sizeof xwhy);
-        if (!rc && rename(tmp, out) != 0) {
-            /* another process made it first: read that one, it is the same */
-            static const char *const files[] = { "table.rlspv", "table.rlspi", "table.stamp", "table.device",
-                                                 "failed.txt", "table-native.rlspv", "table-native.rlspi",
-                                                 "table-native.stamp", "table-native.device", "failed-native.txt" };
-            for (size_t i = 0; i < sizeof files / sizeof files[0]; i++) {
-                snprintf(path, sizeof path, "%s/%s", tmp, files[i]);
-                remove(path);
-            }
-            rmdir(tmp);
-        }
-        if (!rc && nvn_shader_added_read(out) < 0) {
+        if (!rc && nvn_shader_added_read(tmp) < 0) {
             rc = -1;
-            snprintf(xwhy, sizeof xwhy, "the table it wrote in %s does not read", out);
+            snprintf(xwhy, sizeof xwhy, "the table it wrote in %s does not read", tmp);
+        }
+        if (rc || !publish_added(tmp, out)) {
+            discard_added(tmp);
+            snprintf(out, sizeof out, "memory only");
         }
         if (!rc) {
             snprintf(path, sizeof path, "%s/programs", shaders);
             nvn_mkdirs(path);
-            snprintf(path, sizeof path, "%s/programs/%.64s.bin", shaders, key);
+            snprintf(path, sizeof path, "%s/programs/%.64s.bin", shaders, sum);
             write_new(path, code, n);
             if (ctl) {
-                snprintf(path, sizeof path, "%s/programs/%.64s.ctl", shaders, key);
+                if (nvn_generation() == 1 && strcmp(sum, key))
+                    snprintf(path, sizeof path, "%s/programs/%.64s.%.64s.ctl", shaders, sum, key);
+                else
+                    snprintf(path, sizeof path, "%s/programs/%.64s.ctl", shaders, sum);
                 write_new(path, ctl, ctl_n);
             }
         }
@@ -783,6 +990,14 @@ bool nvn_xlate_missing(const char *key, char *why, size_t why_n)
 void nvn_xlate_start(void) {}
 
 static void forget_translator(void) {}
+
+bool nvn_xlate_missing_kernel(const char *name, char key[65], char *why, size_t why_n)
+{
+    (void)name;
+    (void)key;
+    snprintf(why, why_n, "no exact kernel entry and no shader translator linked");
+    return false;
+}
 
 bool nvn_xlate_missing(const char *key, char *why, size_t why_n)
 {

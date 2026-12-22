@@ -19,12 +19,19 @@ STUB(card_read, 0xB0, 0x4F)
 STUB(card_write, 0xB0, 0x4E)
 STUB(card_info, 0xA0, 0xAB)
 STUB(bu_init, 0xA0, 0x55)
+STUB(bu_init_alt, 0xA0, 0x70)
 STUB(open, 0xA0, 0x00)
+STUB(open_alt, 0xB0, 0x32)
 STUB(seek, 0xB0, 0x33)
+STUB(seek_alt, 0xA0, 0x01)
 STUB(read, 0xB0, 0x34)
+STUB(read_alt, 0xA0, 0x02)
 STUB(write, 0xA0, 0x03)
+STUB(write_alt, 0xB0, 0x35)
 STUB(console_write, 0xB0, 0x35)
 STUB(close, 0xB0, 0x36)
+STUB(close_alt, 0xA0, 0x04)
+STUB(stop_card, 0xB0, 0x4C)
 STUB(format, 0xB0, 0x41)
 STUB(first, 0xB0, 0x42)
 STUB(next, 0xB0, 0x43)
@@ -224,6 +231,17 @@ static int sector_events(void)
     CHECK(75, poll() == 1 && done_count == count + 3);
     tick();
     CHECK(76, !poll() && done_count == count + 3 && raw_sector(0, 50) && raw[10] == 0x6B);
+    CHECK(122, CALL(stop_card, 0, 0, 0) == 1 && CALL(card_info, 0, 0, 0) == 0 && !poll());
+    CHECK(123, CALL(bu_init_alt, 0, 0, 0) == 0 && poll() == 1);
+    int fd = CALL(open_alt, "bu00:ALIAS", CREATE(1), 0);
+    CHECK(124, fd >= 3 && poll() == 1);
+    data[0] = 0xA4;
+    CHECK(125, CALL(write_alt, fd, data, 128) == 128 && poll() == 1);
+    CHECK(126, CALL(seek_alt, fd, 0, 0) == 0 && !poll());
+    data[0] = 0;
+    CHECK(127, CALL(read_alt, fd, data, 128) == 128 && poll() == 1 && data[0] == 0xA4);
+    CHECK(128, CALL(close_alt, fd, 0, 0) == fd && !poll());
+    CHECK(129, CALL(erase, "bu00:ALIAS", 0, 0) == 1 && poll() == 1);
     return 0;
 }
 

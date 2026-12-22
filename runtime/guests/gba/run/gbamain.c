@@ -7,13 +7,18 @@
 #define _POSIX_C_SOURCE 200809L
 #include <relift/finish.h>
 #include "gba.h"
+#include "png.h"
+#include "wav.h"
 #include "gbamain.h"
 #include "cpu.h"
 #include "frame_pacing.h"
 
 #include <relift/audio.h>
+#include <relift/frame.h>
+#include <relift/frame_stats.h>
 #include <relift/pacing.h>
 #include <relift/ports.h>
+#include <relift/post.h>
 #include <relift/settings.h>
 #include <relift/touchpad.h>
 #include <relift/window.h>
@@ -34,6 +39,8 @@ extern const uint32_t rl_gba_ports_touchpad_count;
 typedef struct host {
     const rl_gba_program *p;
     rl_gba_run run;
+    rl_gba *machine;
+    rl_frame_stats frame_stats;
     uint32_t frames;
     uint32_t stop_frames;
     bool stop;
@@ -79,84 +86,12 @@ static uint64_t fnv(uint64_t h, const uint8_t *b, size_t n)
     return h;
 }
 
-static uint32_t crc32(uint32_t c, const uint8_t *b, size_t n)
-{
-    c = ~c;
-    for (size_t i = 0; i < n; i++) {
-        c ^= b[i];
-        for (int k = 0; k < 8; k++)
-            c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
-    }
-    return ~c;
-}
-
-static void be32(uint8_t *p, uint32_t v)
-{
-    p[0] = (uint8_t)(v >> 24);
-    p[1] = (uint8_t)(v >> 16);
-    p[2] = (uint8_t)(v >> 8);
-    p[3] = (uint8_t)v;
-}
-
-static bool chunk(FILE *f, const char *type, const uint8_t *data, uint32_t n)
-{
-    uint8_t h[8];
-    be32(h, n);
-    memcpy(h + 4, type, 4);
-    uint32_t c = crc32(crc32(0, h + 4, 4), data, n);
-    uint8_t t[4];
-    be32(t, c);
-    return fwrite(h, 1, 8, f) == 8 && (n == 0 || fwrite(data, 1, n, f) == n) && fwrite(t, 1, 4, f) == 4;
-}
-
-/** @brief Writes a frame as an RGB PNG with stored (uncompressed) deflate blocks. */
+/** @brief Converts a native frame before passing it to the shared PNG writer. */
 static bool write_png(const char *path, const uint16_t *pixels)
 {
-    enum { ROW = 1 + W * 3, RAW = ROW * H_PX };
-    static uint8_t raw[RAW];
     static uint8_t rgb[W * H_PX * 3];
     rl_gba_frame_rgb(pixels, rgb);
-    for (uint32_t y = 0; y < H_PX; y++) {
-        raw[y * ROW] = 0;
-        memcpy(raw + y * ROW + 1, rgb + y * W * 3, W * 3);
-    }
-    size_t blocks = (RAW + 65534) / 65535;
-    size_t zn = 2 + blocks * 5 + RAW + 4;
-    uint8_t *z = malloc(zn);
-    if (!z)
-        return false;
-    size_t o = 0;
-    z[o++] = 0x78;
-    z[o++] = 0x01;
-    uint32_t a = 1, b = 0;
-    for (size_t i = 0; i < RAW; i++) {
-        a = (a + raw[i]) % 65521u;
-        b = (b + a) % 65521u;
-    }
-    for (size_t off = 0; off < RAW; off += 65535) {
-        uint16_t n = (uint16_t)(RAW - off < 65535 ? RAW - off : 65535);
-        z[o++] = off + n == RAW;
-        z[o++] = (uint8_t)n;
-        z[o++] = (uint8_t)(n >> 8);
-        z[o++] = (uint8_t)~n;
-        z[o++] = (uint8_t)(~n >> 8);
-        memcpy(z + o, raw + off, n);
-        o += n;
-    }
-    be32(z + o, (b << 16) | a);
-    o += 4;
-    uint8_t ihdr[13] = {0};
-    be32(ihdr, W);
-    be32(ihdr + 4, H_PX);
-    ihdr[8] = 8;
-    ihdr[9] = 2;
-    FILE *f = fopen(path, "wb");
-    bool ok = f && fwrite("\x89PNG\r\n\x1a\n", 1, 8, f) == 8 && chunk(f, "IHDR", ihdr, 13) &&
-              chunk(f, "IDAT", z, (uint32_t)o) && chunk(f, "IEND", NULL, 0);
-    if (f && fclose(f) != 0)
-        ok = false;
-    free(z);
-    return ok;
+    return rl_png_write_rgb24(path, W, H_PX, rgb, W * 3);
 }
 
 static void print_stats(host *H)
@@ -207,14 +142,6 @@ static void report(host *H, rl_ctx *c)
     }
 }
 
-static void le32(uint8_t *p, uint32_t v)
-{
-    p[0] = (uint8_t)v;
-    p[1] = (uint8_t)(v >> 8);
-    p[2] = (uint8_t)(v >> 16);
-    p[3] = (uint8_t)(v >> 24);
-}
-
 static void audio_keep(host *H, const int16_t *pcm, uint32_t frames)
 {
     for (uint32_t i = 0; i < frames * 2; i++) {
@@ -255,17 +182,7 @@ static void audio_drain(host *H, uint64_t when)
 
 static bool wav_write(const host *H)
 {
-    uint32_t bytes = (uint32_t)(H->wav_frames * 4);
-    uint8_t h[44] = "RIFFxxxxWAVEfmt \x10\0\0\0\1\0\2\0xxxxxxxx\4\0\x10\0data";
-    le32(h + 4, 36 + bytes);
-    le32(h + 24, RL_GBA_AUDIO_RATE);
-    le32(h + 28, RL_GBA_AUDIO_RATE * 4);
-    le32(h + 40, bytes);
-    FILE *f = fopen(H->wav, "wb");
-    bool ok = f && fwrite(h, 1, 44, f) == 44 && (!bytes || fwrite(H->wav_pcm, 1, bytes, f) == bytes);
-    if (f && fclose(f) != 0)
-        ok = false;
-    return ok;
+    return rl_wav_write(H->wav, RL_GBA_AUDIO_RATE, 2, H->wav_pcm, H->wav_frames);
 }
 
 static void on_frame(void *user, const uint16_t *pixels, uint64_t when)
@@ -273,6 +190,8 @@ static void on_frame(void *user, const uint16_t *pixels, uint64_t when)
     host *H = user;
     audio_drain(H, when);
     H->frames++;
+    rl_frame_stats_tick(&H->frame_stats, H->frames);
+    rl_frame_presented();
     rl_ports_script_frame(H->frames);
     if (H->png_dir && H->frames % H->png_every == 0) {
         char path[4096];
@@ -339,10 +258,34 @@ static void on_window(void *user, rl_window *w, int event)
         __atomic_store_n(&H->quit, true, __ATOMIC_RELEASE);
 }
 
+static void report_machine(rl_gba *g, const rl_gba_program *p);
+
 static int run_body(void *arg)
 {
     host *H = arg;
+    rl_startup *tx = rl_startup_begin();
+    if (rl_startup_units(tx, H->p->units, H->p->unit_count) != 0) {
+        fprintf(stderr, "relift-gba: the lifted units do not match this runtime\n");
+        rl_startup_abort(tx);
+        return 1;
+    }
+    if (rl_gba_run_init(&H->run, H->machine) != 0) {
+        rl_startup_abort(tx);
+        fprintf(stderr, "relift-gba: cannot create the machine\n");
+        return 1;
+    }
+    H->run.variants = H->p->variants;
+    H->run.variant_count = H->p->variant_count;
+    H->run.check = on_check;
+    H->run.check_user = H;
+    if (rl_startup_commit(tx) != 0)
+        return 1;
+    report_machine(H->machine, H->p);
     rl_thread_bind(H->run.t);
+    rl_frame_reset();
+    rl_mods_reset();
+    if (rl_mods_attach(H->p->mods, NULL, NULL, NULL) != 0)
+        return 1;
     const rl_window_backend *b = rl_window_backend_current();
     if (b && b->present_rgb) {
         H->win = b->open(H->p->title && *H->p->title ? H->p->title : "relift", W * 3, H_PX * 3);
@@ -372,6 +315,28 @@ static const char *arg_value(int argc, char **argv, int *i)
         rl_finish_exit(2);
     }
     return argv[++*i];
+}
+
+static bool frame_arg(int argc, char **argv, int *i, uint32_t *out)
+{
+    const char *option = argv[*i];
+    const char *s = arg_value(argc, argv, i);
+    uint32_t n = 0;
+    if (!*s)
+        goto invalid;
+    for (; *s; s++) {
+        if (*s < '0' || *s > '9')
+            goto invalid;
+        uint32_t digit = (uint32_t)(*s - '0');
+        if (n > (UINT32_MAX - digit) / 10)
+            goto invalid;
+        n = n * 10 + digit;
+    }
+    *out = n;
+    return true;
+invalid:
+    fprintf(stderr, "relift-gba: %s requires an integer from 0 to 4294967295\n", option);
+    return false;
 }
 
 static rl_gba *g_report_gba;
@@ -443,14 +408,18 @@ int rl_gba_main(const rl_gba_program *p, int argc, char **argv)
         const char *a = argv[i];
         if (!strcmp(a, "--headless"))
             headless = true;
-        else if (!strcmp(a, "--frames"))
-            H.stop_frames = (uint32_t)strtoul(arg_value(argc, argv, &i), NULL, 10);
+        else if (!strcmp(a, "--frames")) {
+            if (!frame_arg(argc, argv, &i, &H.stop_frames))
+                return 2;
+        }
         else if (!strcmp(a, "--png"))
             H.png = arg_value(argc, argv, &i);
         else if (!strcmp(a, "--png-dir"))
             H.png_dir = arg_value(argc, argv, &i);
-        else if (!strcmp(a, "--png-every"))
-            H.png_every = (uint32_t)strtoul(arg_value(argc, argv, &i), NULL, 10);
+        else if (!strcmp(a, "--png-every")) {
+            if (!frame_arg(argc, argv, &i, &H.png_every))
+                return 2;
+        }
         else if (!strcmp(a, "--dump"))
             H.dump = arg_value(argc, argv, &i);
         else if (!strcmp(a, "--save")) {
@@ -480,24 +449,17 @@ int rl_gba_main(const rl_gba_program *p, int argc, char **argv)
     static const rl_guest_desc guest = {.name = "gba", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GBA_HZ};
     if (rl_core_init(&guest, rl_arm32_cpu()) != 0)
         return 1;
-    if (rl_units_register(p->units, p->unit_count) != 0) {
-        fprintf(stderr, "relift-gba: the lifted units do not match this runtime\n");
-        return 1;
-    }
     rl_ports_declare(rl_gba_ports, rl_gba_ports_count);
     if (rl_touchpad_wanted())
         rl_ports_declare(rl_gba_ports_touchpad, rl_gba_ports_touchpad_count);
     rl_ports_bind_defaults();
     rl_gba_save_info si = rl_gba_save_detect(p->rom, p->rom_len);
     rl_gba_cart cart = {.rom = p->rom, .rom_len = p->rom_len, .save = si.kind, .flash_id = si.flash_id};
-    rl_gba *g = rl_gba_create(&cart);
-    if (!g || rl_gba_run_init(&H.run, g) != 0) {
+    rl_gba *g = H.machine = rl_gba_create(&cart);
+    if (!g) {
         fprintf(stderr, "relift-gba: cannot create the machine\n");
         return 1;
     }
-    report_machine(g, p);
-    H.run.variants = p->variants;
-    H.run.variant_count = p->variant_count;
     if (!no_save && si.kind != RL_GBA_SAVE_NONE) {
         if (save)
             snprintf(H.save, sizeof H.save, "%s", save);
@@ -511,12 +473,12 @@ int rl_gba_main(const rl_gba_program *p, int argc, char **argv)
         H.save[0] = 0;
     }
     rl_gba_set_frame_hook(g, on_frame, &H);
-    H.run.check = on_check;
-    H.run.check_user = &H;
     if (headless)
         rl_settings_set("video", "headless");
     rl_window_set_events(on_window, &H);
+    rl_post_set_pixel_art(true);
     int r = rl_window_main(run_body, &H);
+    rl_post_set_pixel_art(false);
     rl_window_set_events(NULL, NULL);
     rl_gba_run_free(&H.run);
     rl_gba_destroy(g);

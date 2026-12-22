@@ -34,6 +34,11 @@ pub trait LibrarySource {
         None
     }
 
+    /// The same build the library will launch, without running it.
+    fn build_info(&self, _id: &str) -> Option<&relift_info::Info> {
+        None
+    }
+
     /// The game's embedded icon, or `None` when unavailable. Repeated lookups
     /// share the same pixels until the library is rescanned.
     fn artwork(&self, _id: &str) -> Option<std::sync::Arc<egui::ColorImage>> {

@@ -27,6 +27,7 @@
 #include "gx2.h"
 #include "gx2_gpu.h"
 
+#include "present.h"
 #include "vkdev.h"
 #include "vkg_types.h"
 
@@ -82,6 +83,11 @@ typedef struct viewport_depth_clip_control {
     X(vkCmdBindPipeline)                                                                                               \
     X(vkCmdBindDescriptorSets)                                                                                         \
     X(vkCmdPipelineBarrier)                                                                                            \
+    X(vkCmdCopyImage)                                                                                                \
+    X(vkCmdClearColorImage)                                                                                          \
+    X(vkCmdBlitImage)                                                                                                \
+    X(vkDestroyImage)                                                                                                \
+    X(vkFreeMemory)                                                                                                  \
     X(vkCmdCopyBufferToImage)                                                                                          \
     X(vkCmdCopyImageToBuffer)                                                                                          \
     X(vkCreateShaderModule)                                                                                            \
@@ -160,7 +166,8 @@ typedef struct pipe {
 } pipe;
 
 typedef struct target {
-    uint32_t base, pitch, height, format;
+    uint32_t base, pitch, height, format, tile;
+    bool scan_valid;
     VkImage image;
     VkDeviceMemory memory;
     VkImageView view;
@@ -170,6 +177,13 @@ typedef struct target {
     VkImageView raw_view;
     int raw_ready;
 } target;
+
+typedef struct scan_image {
+    VkImage image;
+    VkDeviceMemory memory;
+    VkImageView view;
+    uint32_t w, h;
+} scan_image;
 
 static struct {
     pthread_mutex_t lock;
@@ -186,7 +200,8 @@ static struct {
     VkDescriptorSetLayout dsl[2];
     VkPipelineLayout layout;
     VkDescriptorPool dpool;
-    rlvk_buf host;
+    rlvk_buf host, upload_buffer;
+    scan_image scan[RL_SCREENS * 3], upload[RL_SCREENS], canvas;
     module mods[MAX_MODULES];
     uint32_t nmods;
     pipe pipes[MAX_PIPES];
@@ -393,7 +408,7 @@ static target *target_of(const surface *s, VkFormat fmt, char *why, size_t n)
 {
     for (uint32_t i = 0; i < g.ntargets; i++) {
         target *t = &g.targets[i];
-        if (t->base == s->base && t->pitch == s->pitch && t->height == s->height && t->format == (uint32_t)fmt)
+        if (t->base == s->base && t->pitch == s->pitch && t->height == s->height && t->tile == s->tile && t->format == (uint32_t)fmt)
             return t;
     }
     if (g.ntargets == MAX_TARGETS) {
@@ -401,7 +416,7 @@ static target *target_of(const surface *s, VkFormat fmt, char *why, size_t n)
         return NULL;
     }
     target *t = &g.targets[g.ntargets];
-    *t = (target){.base = s->base, .pitch = s->pitch, .height = s->height, .format = (uint32_t)fmt};
+    *t = (target){.base = s->base, .pitch = s->pitch, .height = s->height, .format = (uint32_t)fmt, .tile = s->tile};
     int depth = fmt == VK_FORMAT_D32_SFLOAT;
     if (make_image(fmt, s->pitch, s->height, depth, &t->image, &t->memory, &t->view, why, n) != 0)
         return NULL;
@@ -639,6 +654,181 @@ static void image_barrier(VkImage img, VkImageAspectFlags aspect, VkImageLayout 
                               .image = img,
                               .subresourceRange = {aspect, 0, 1, 0, 1}};
     g.vkCmdPipelineBarrier(g.cb, ss, ds, 0, 0, NULL, 0, NULL, 1, &b);
+}
+
+static void clear_scan_image(scan_image *im)
+{
+    if (im->view)
+        g.vkDestroyImageView(g.dev, im->view, NULL);
+    if (im->image)
+        g.vkDestroyImage(g.dev, im->image, NULL);
+    if (im->memory)
+        g.vkFreeMemory(g.dev, im->memory, NULL);
+    *im = (scan_image){0};
+}
+
+static bool scan_image_size(scan_image *im, uint32_t w, uint32_t h)
+{
+    if (im->image && im->w == w && im->h == h)
+        return true;
+    clear_scan_image(im);
+    char why[160];
+    if (make_image(VK_FORMAT_R8G8B8A8_UNORM, w, h, 0, &im->image, &im->memory, &im->view, why, sizeof why)) {
+        rl_log(RL_LOG_WARN, "wiiu", "gx2 scanout: %s", why);
+        clear_scan_image(im);
+        return false;
+    }
+    im->w = w;
+    im->h = h;
+    return true;
+}
+
+static bool scan_begin(void)
+{
+    VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+                                   .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+    return g.vkResetCommandBuffer(g.cb, 0) == VK_SUCCESS && g.vkBeginCommandBuffer(g.cb, &bi) == VK_SUCCESS;
+}
+
+static bool scan_submit(void)
+{
+    if (g.vkEndCommandBuffer(g.cb) != VK_SUCCESS || g.vkResetFences(g.dev, 1, &g.fence) != VK_SUCCESS)
+        return false;
+    VkSubmitInfo si = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &g.cb};
+    rl_vkdev_guest_queue_lock();
+    VkResult r = g.vkQueueSubmit(g.queue, 1, &si, g.fence);
+    rl_vkdev_guest_queue_unlock();
+    return r == VK_SUCCESS && g.vkWaitForFences(g.dev, 1, &g.fence, VK_TRUE, ~0ull) == VK_SUCCESS;
+}
+
+static const VkImageSubresourceLayers scan_layer = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+
+static void scan_dst(VkImage image)
+{
+    image_barrier(image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                  0, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+}
+
+static void scan_src(VkImage image)
+{
+    image_barrier(image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                  VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                  VK_PIPELINE_STAGE_TRANSFER_BIT);
+}
+
+static void scan_copy(VkImage src, VkImage dst, uint32_t w, uint32_t h, uint32_t dx, uint32_t dy)
+{
+    VkImageCopy region = {.srcSubresource = scan_layer, .dstSubresource = scan_layer,
+                          .dstOffset = {(int32_t)dx, (int32_t)dy, 0}, .extent = {w, h, 1}};
+    g.vkCmdCopyImage(g.cb, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                     1, &region);
+}
+
+static void scan_place(const scan_image *src, VkImage dst, const rl_screens_place *p)
+{
+    if (src->w == p->w && src->h == p->h) {
+        scan_copy(src->image, dst, src->w, src->h, p->x, p->y);
+        return;
+    }
+    VkImageBlit blit = {.srcSubresource = scan_layer, .dstSubresource = scan_layer,
+                        .srcOffsets = {{0, 0, 0}, {(int32_t)src->w, (int32_t)src->h, 1}},
+                        .dstOffsets = {{(int32_t)p->x, (int32_t)p->y, 0},
+                                       {(int32_t)(p->x + p->w), (int32_t)(p->y + p->h), 1}}};
+    g.vkCmdBlitImage(g.cb, src->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                     1, &blit, VK_FILTER_NEAREST);
+}
+
+static void invalidate_targets(uint32_t addr, uint32_t bytes)
+{
+    for (unsigned i = 0; i < g.ntargets; i++) {
+        target *t = &g.targets[i];
+        if ((uint64_t)t->base + t->pitch * (uint64_t)t->height * 4 > addr &&
+            (uint64_t)addr + bytes > t->base)
+            t->scan_valid = false;
+    }
+}
+
+/** @brief Reads the already-linear Vulkan image, never mapping or reading back a scan surface. */
+static bool snapshot(unsigned slot, uint32_t addr, uint32_t pitch, uint32_t h, uint32_t tile, uint32_t w, uint32_t lines)
+{
+    if (!g.ok || slot >= RL_SCREENS * 3 || !w || !lines || w > pitch || lines > h)
+        return false;
+    target *t = NULL;
+    for (unsigned i = 0; i < g.ntargets; i++) {
+        target *candidate = &g.targets[i];
+        if (candidate->scan_valid && candidate->base == addr && candidate->pitch == pitch && candidate->height == h &&
+            candidate->tile == tile) {
+            t = candidate;
+            break;
+        }
+    }
+    if (!t)
+        return false;
+    scan_image *dst = &g.scan[slot];
+    if (!scan_image_size(dst, w, lines) || !scan_begin())
+        return false;
+    scan_dst(dst->image);
+    scan_copy(t->image, dst->image, w, lines, 0, 0);
+    scan_src(dst->image);
+    return scan_submit();
+}
+
+static bool compose_scan(const rl_screens_picture *plan, VkImage dst, const int slots[RL_SCREENS],
+                         const rl_screens_frame frames[RL_SCREENS])
+{
+    VkDeviceSize offsets[RL_SCREENS] = {0};
+    size_t bytes = 0;
+    for (unsigned i = 0; i < RL_SCREENS; i++) {
+        if (!plan->place[i].shown || slots[i] >= 0 || !frames[i].rgb)
+            continue;
+        offsets[i] = bytes;
+        bytes += (size_t)frames[i].width * frames[i].height * 4;
+        if (!scan_image_size(&g.upload[i], frames[i].width, frames[i].height))
+            return false;
+    }
+    if (bytes && g.upload_buffer.size < bytes &&
+        !rl_vkdev_buf_make(g.d, &g.upload_buffer, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, false))
+        return false;
+    if (!scan_image_size(&g.canvas, plan->width, plan->height) || !scan_begin())
+        return false;
+    const VkImage canvas = g.canvas.image;
+    scan_dst(canvas);
+    VkClearColorValue black = {.float32 = {0, 0, 0, 1}};
+    const VkImageSubresourceRange all = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    g.vkCmdClearColorImage(g.cb, canvas, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &all);
+    image_barrier(canvas, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                  VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+    for (unsigned i = 0; i < RL_SCREENS; i++) {
+        if (!plan->place[i].shown)
+            continue;
+        if (slots[i] >= 0) {
+            scan_place(&g.scan[slots[i]], canvas, &plan->place[i]);
+        } else if (frames[i].rgb) {
+            const rl_screens_frame *f = &frames[i];
+            scan_image *upload = &g.upload[i];
+            uint8_t *out = (uint8_t *)g.upload_buffer.map + offsets[i];
+            for (size_t j = 0, count = (size_t)f->height * f->width; j < count; j++, out += 4) {
+                memcpy(out, f->rgb + j * 3, 3);
+                out[3] = 255;
+            }
+            const VkBufferImageCopy copy = {.bufferOffset = offsets[i], .imageSubresource = scan_layer,
+                                            .imageExtent = {f->width, f->height, 1}};
+            scan_dst(upload->image);
+            g.vkCmdCopyBufferToImage(g.cb, (VkBuffer)(uintptr_t)g.upload_buffer.buffer, upload->image,
+                                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+            scan_src(upload->image);
+            scan_place(upload, canvas, &plan->place[i]);
+        }
+    }
+    if (bytes)
+        rl_vkdev_buf_flush(g.d, &g.upload_buffer);
+    scan_src(canvas);
+    scan_dst(dst);
+
+    scan_copy(canvas, dst, plan->width, plan->height, 0, 0);
+    scan_src(dst);
+    return scan_submit();
 }
 
 static int draw(const rl_wiiu_draw *d, uint8_t *mem, char *why, size_t n)
@@ -986,6 +1176,8 @@ static int draw(const rl_wiiu_draw *d, uint8_t *mem, char *why, size_t n)
             fclose(f);
     }
     free(pixels);
+    invalidate_targets(cs.base, (uint32_t)csize);
+    ct->scan_valid = true;
     g.draws++;
     return 0;
 }
@@ -1005,5 +1197,100 @@ int rl_wiiu_gpu_draw(const rl_wiiu_draw *d, uint8_t *mem, char *why, size_t n)
     (void)d;
     (void)mem;
     return fail(why, n, "this build has no R700 shader translator (make R700_LIB=<librelift_gpu_r700c.a>)");
+#endif
+}
+bool rl_wiiu_gpu_scan_copy(unsigned slot, uint32_t addr, uint32_t pitch, uint32_t h, uint32_t tile,
+                            uint32_t width, uint32_t lines)
+{
+#ifdef RL_WIIU_R700
+    pthread_mutex_lock(&g.lock);
+    bool copied = snapshot(slot, addr, pitch, h, tile, width, lines);
+    pthread_mutex_unlock(&g.lock);
+    return copied;
+#else
+    (void)slot; (void)addr; (void)pitch; (void)h; (void)tile; (void)width; (void)lines;
+    return false;
+#endif
+}
+
+bool rl_wiiu_gpu_scan_rgb(unsigned slot, uint8_t *rgb, uint32_t width, uint32_t height)
+{
+#ifdef RL_WIIU_R700
+    if (slot >= RL_SCREENS * 3)
+        return false;
+    pthread_mutex_lock(&g.lock);
+    const scan_image *src = &g.scan[slot];
+    const size_t pixels = (size_t)width * height;
+    bool ok = false;
+
+    if (g.ok && src->image && src->w == width && src->h == height && pixels <= g.host.size / 4 && scan_begin()) {
+        VkBufferImageCopy region = {.imageSubresource = scan_layer, .imageExtent = {width, height, 1}};
+        g.vkCmdCopyImageToBuffer(g.cb, src->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                 (VkBuffer)(uintptr_t)g.host.buffer, 1, &region);
+        VkMemoryBarrier ready = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+                                 .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+                                 .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
+        g.vkCmdPipelineBarrier(g.cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0,
+                               1, &ready, 0, NULL, 0, NULL);
+        if (scan_submit() && rl_vkdev_read_begin(g.d, &g.host) == VK_SUCCESS) {
+            const uint8_t *rgba = g.host.map;
+            for (size_t i = 0; i < pixels; i++)
+                memcpy(rgb + i * 3, rgba + i * 4, 3);
+            rl_vkdev_read_end();
+            ok = true;
+        }
+    }
+    pthread_mutex_unlock(&g.lock);
+    return ok;
+#else
+    (void)slot; (void)rgb; (void)width; (void)height;
+    return false;
+#endif
+}
+
+void rl_wiiu_gpu_written(uint32_t addr, uint32_t bytes)
+{
+#ifdef RL_WIIU_R700
+    pthread_mutex_lock(&g.lock);
+    invalidate_targets(addr, bytes);
+    pthread_mutex_unlock(&g.lock);
+#else
+    (void)addr; (void)bytes;
+#endif
+}
+
+void rl_wiiu_gpu_present(rl_present *p, const rl_screens_picture *plan, const int slots[RL_SCREENS],
+                          const rl_screens_frame frames[RL_SCREENS])
+{
+#ifdef RL_WIIU_R700
+    rl_present_slot slot;
+    bool busy;
+    if (!p || !rl_present_slot_try_begin(p, plan->width, plan->height, &slot, &busy))
+        return;
+    pthread_mutex_lock(&g.lock);
+    bool composed = compose_scan(plan, (VkImage)(uintptr_t)slot.image, slots, frames);
+    pthread_mutex_unlock(&g.lock);
+    if (composed)
+        rl_present_slot_end(p, &slot, plan->width, plan->height);
+    else
+        rl_present_slot_abort(p, &slot);
+#else
+    (void)p; (void)plan; (void)slots; (void)frames;
+#endif
+}
+
+void rl_wiiu_gpu_scan_reset(void)
+{
+#ifdef RL_WIIU_R700
+    pthread_mutex_lock(&g.lock);
+    if (g.ok) {
+        for (unsigned i = 0; i < RL_SCREENS * 3; i++)
+            clear_scan_image(&g.scan[i]);
+        for (unsigned i = 0; i < RL_SCREENS; i++)
+            clear_scan_image(&g.upload[i]);
+        clear_scan_image(&g.canvas);
+        rl_vkdev_buf_free(g.d, &g.upload_buffer);
+    }
+    pthread_mutex_unlock(&g.lock);
 #endif
 }

@@ -5,6 +5,7 @@
  * provoking vertex of the GL rules in the host's provoking slot, split at primitive restart.
  */
 #include "nvn/nvn_index.h"
+#include "nvn/nvn_pipe.h"
 #include "nvn/nvn_vk.h"
 #include "tc.h"
 
@@ -68,6 +69,22 @@ TEST(nvn_prim_modes_without_a_host_topology_are_the_ones_expanded)
         CHECK_EQ(nvn_prim_expands(mode), mode == NVN_DRAW_LINE_LOOP || mode == NVN_DRAW_QUADS ||
                                              mode == NVN_DRAW_QUAD_STRIP || mode == NVN_DRAW_POLYGON);
     CHECK_EQ(nvn_prim_expand_max(7), 21ull);
+}
+
+TEST(nvn_prim_modes_route_to_exactly_one_host_path)
+{
+    nvn_gfx st = { 0 };
+    nvn_gfx_init(&st);
+    for (uint32_t mode = 0; mode <= NVN_DRAW_PATCHES; mode++) {
+        nvn_pipe_key key = { 0 };
+        CHECK(nvn_draw_topology(&st, mode, &key) != nvn_prim_expands(mode));
+    }
+    const uint32_t invalid[] = { NVN_DRAW_PATCHES + 1u, UINT32_MAX };
+    nvn_pipe_key key = { 0 };
+    for (unsigned i = 0; i < sizeof invalid / sizeof *invalid; i++) {
+        CHECK(!nvn_draw_topology(&st, invalid[i], &key));
+        CHECK(!nvn_prim_expands(invalid[i]));
+    }
 }
 
 TEST(nvn_prim_polygon_is_a_fan_from_its_first_vertex_which_provokes)
@@ -158,9 +175,11 @@ TEST(nvn_prim_indices_of_each_size_are_read_and_restart_starts_a_new_primitive)
 TEST(nvn_prim_expansion_never_writes_past_its_bound)
 {
     uint32_t out[3 * 64 + 8];
+    unsigned checked_modes = 0;
     for (uint32_t mode = 0; mode < 16; mode++) {
         if (!nvn_prim_expands(mode))
             continue;
+        checked_modes++;
         for (uint32_t n = 0; n <= 64; n++) {
             memset(out, 0xee, sizeof out);
             uint32_t got = nvn_prim_expand_marker(mode, NULL, 0, n, false, 0xffffffffu, true, false, out);
@@ -168,6 +187,7 @@ TEST(nvn_prim_expansion_never_writes_past_its_bound)
             CHECK_EQ(out[nvn_prim_expand_max(n)], 0xeeeeeeeeu);
         }
     }
+    CHECK(checked_modes != 0);
 }
 
 TEST(nvn_prim_what_no_list_repeats_is_named)

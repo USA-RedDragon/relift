@@ -16,6 +16,9 @@ PATH="$spirv_val:$PATH" VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd" CARGO_TAR
 PATH="$spirv_val:$PATH" VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd" CARGO_TARGET_DIR="$target" \
   KAT_DEVS=llvmpipe \
   python3 -I gpus/sm86/kat/compute/kat.py "$CI_WORK/compute-kat" --replay gpus/sm86/tests/kat/compute.txt
+PATH="$spirv_val:$PATH" VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd" CARGO_TARGET_DIR="$target" \
+  RELIFT_SPIRV_VAL_REQUIRE=1 RELIFT_BRX_KRUN="$CI_WORK/compute-kat/krun" \
+  cargo test --locked -p relift-gpu-sm86 --test kat maxwell_carved_brx_stores_the_selected_case -- --nocapture
 for mem in "" 1; do
   PATH="$spirv_val:$PATH" VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd" CARGO_TARGET_DIR="$target" \
     KAT_DEV=llvmpipe KAT_HOST=lavapipe KAT_XFB_MEMORY="$mem" \

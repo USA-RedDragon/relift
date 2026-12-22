@@ -4,9 +4,14 @@
  * count of its own, and a wait blocks a real thread until another thread signals it (or its timeout, or the
  * semaphore's destruction).
  */
+#include "crash.h"
 #include "mac_priv.h"
 #include "relift/arm64/pac.h"
 #include "runner.h"
+#ifndef _WIN32
+#include "stop_report.h"
+#endif
+#include "stack_fail.h"
 
 #include "mhost.h"
 
@@ -29,6 +34,84 @@ enum {
 };
 
 static void fresh(void) { mac.next_port = 0x1003; }
+
+#ifndef _WIN32
+static const rl_macos_program *stop_program;
+
+static void macos_unwind(void)
+{
+    _Exit(rl_macos_main(stop_program, 0, NULL));
+}
+
+static uint64_t flat_entry(rl_ctx *c, uint8_t *mem)
+{
+    if (stop_program) {
+        c->pend.kind = RL_PEND_UNWIND;
+        c->pend.pc = 0x4321;
+        return RL_PENDING;
+    }
+    (void)mem;
+    return RL_OK;
+}
+
+static void flat_start(bool stop)
+{
+    char path[1024];
+    int fd = t_mkstemp(path, sizeof path, "dyld-cache-XXXXXX");
+    CHECK(fd >= 0);
+    static const char cache[0x200] = "dyld_v1";
+    CHECK_EQ(write(fd, cache, sizeof cache), sizeof cache);
+    CHECK_EQ(close(fd), 0);
+    const uint64_t pc = 0x100000000ull;
+    const rl_fn_entry entry = {pc, 4, 0, flat_entry};
+    const rl_fn_info info = {pc, pc, 4, 0, flat_entry, "flat", "flat"};
+    const rl_fn_map first_map = {RL_FN_MAP_VERSION, 1, &info, "flat", "flat", pc, NULL, NULL};
+    rl_fn_map later_map = {0, 0, NULL, "later", "later", pc, NULL, NULL};
+    const rl_fn_map *first_maps[] = {&first_map}, *later_maps[] = {&later_map};
+    const uint8_t id[RL_IMAGE_ID_BYTES] = {7};
+    const rl_unit first = {.abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1,
+                           .fns = &entry, .map_count = 1, .maps = first_maps};
+    const rl_unit later = {.abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .map_count = 1, .maps = later_maps};
+    const rl_unit *units[] = {&first, &later};
+    static const uint8_t uuid[16];
+    const rl_macos_program p = {.name = "flat", .exec_path = "/flat", .cache_path = path, .cache_uuid = uuid, .image_id = id,
+                                .units = units, .unit_count = 2, .code_lo = pc - 4, .code_hi = pc + 8, .dyld_entry = pc};
+    CHECK_EQ(rl_macos_main(&p, 0, NULL), 1);
+    CHECK(rl_dispatch_image() == NULL);
+    CHECK_EQ(rl_dispatch_set(pc - 4, flat_entry), -1);
+    CHECK(rl_dispatch_find(pc) == NULL);
+    rl_fn_hit hit;
+    CHECK(!rl_fn_find_guest(pc, &hit));
+    later_map.version = RL_FN_MAP_VERSION;
+#if defined(__linux__)
+    char *args[FAIL_ARGC];
+    for (int i = 0; i < FAIL_ARGC; i++)
+        args[i] = (char *)p.exec_path;
+    fail_argp = true;
+    CHECK_EQ(rl_macos_main(&p, FAIL_ARGC, args), 1);
+    CHECK(!fail_argp);
+    CHECK(!rl_dispatch_image() && !rl_dispatch_find(pc));
+    CHECK_EQ(rl_dispatch_set(pc - 4, flat_entry), -1);
+    CHECK(!rl_fn_find_guest(pc, &hit));
+#endif
+    if (stop) {
+        stop_program = &p;
+        check_stop_report(macos_unwind, "macos", "guest unwind to pc 0x4321");
+        stop_program = NULL;
+        unlink(path);
+        return;
+    }
+    CHECK_EQ(rl_macos_main(&p, 0, NULL), 0);
+    CHECK(rl_dispatch_image() != NULL && rl_dispatch_image()[0] == id[0]);
+    CHECK(rl_dispatch_find(pc) == flat_entry);
+    CHECK_EQ(rl_dispatch_set(pc - 4, flat_entry), 0);
+    CHECK(rl_fn_find_guest(pc, &hit) && hit.map == &first_map);
+    unlink(path);
+}
+
+TEST(macos_stop_report) { flat_start(true); }
+TEST(macos_flat_start_rejects_a_later_bad_map_without_publishing) { flat_start(false); }
+#endif
 
 TEST(two_semaphores_get_their_own_names_and_counts)
 {
@@ -414,6 +497,27 @@ static uint64_t fs_mem(void)
     return 0x230000000ull;
 }
 
+TEST(timebase_copy_respects_the_full_guest_span)
+{
+    uint64_t page = fs_mem();
+    CHECK(page != 0);
+    uint64_t at = page + MAC_PAGE - 4;
+    const uint32_t initial[2] = { 7, 11 };
+    uint32_t observed[2] = { 0 };
+    uint64_t args[8] = { at };
+    CHECK_EQ(rl_vm_set(&mac.vm, page + MAC_PAGE, MAC_PAGE, RL_VM_RW, 2, RL_VM_KEEP), 0);
+    CHECK_EQ(mac_mach(NULL, NULL, 89, args), 0);
+    memcpy(observed, mac_host(at), sizeof observed);
+    CHECK_EQ(observed[0], 125);
+    CHECK_EQ(observed[1], 3);
+    memcpy(mac_host(at), initial, sizeof initial);
+    CHECK_EQ(rl_vm_set(&mac.vm, page + MAC_PAGE, MAC_PAGE, RL_VM_R, 2, RL_VM_KEEP), 0);
+    CHECK_EQ(mac_mach(NULL, NULL, 89, args), 1);
+    memcpy(observed, mac_host(at), sizeof observed);
+    CHECK_EQ(observed[0], initial[0]);
+    CHECK_EQ(observed[1], initial[1]);
+}
+
 #ifndef _WIN32
 TEST(getfsstat_counts_then_fills_mac_records_for_the_root)
 {
@@ -596,6 +700,168 @@ TEST(the_feature_flags_object_serves_the_imported_bytes)
     CHECK(memcmp(back, obj, sizeof obj) == 0);
     mac.fds[fd].used = false;
     mac.prog = saved;
+}
+
+#ifdef RL_MAC_TEST_WRAP_PROTECT
+#include <errno.h>
+#include <sys/mman.h>
+
+static void *fault_page;
+static int fault_prot, fault_count;
+int __real_mprotect(void *, size_t, int);
+int __wrap_mprotect(void *, size_t, int);
+int __wrap_mprotect(void *p, size_t len, int prot)
+{
+    if (fault_count && p == fault_page && prot == fault_prot && !--fault_count) {
+        errno = ENOMEM;
+        return -1;
+    }
+    return __real_mprotect(p, len, prot);
+}
+
+static int fail_protection(uint32_t nr, uint64_t a[8], uint64_t at, int prot, int occurrence)
+{
+    fault_page = mac_host(at);
+    fault_prot = prot;
+    fault_count = occurrence;
+    uint64_t r[2];
+    int err = mac_bsd(NULL, NULL, nr, a, r, &(int){ 0 });
+    int missed = fault_count;
+    fault_count = 0;
+    return missed ? -1 : err;
+}
+
+TEST(file_map_reports_failed_restore)
+{
+    uint64_t at = fs_mem();
+    CHECK(at != 0);
+    mac.fds[12] = (mac_fd){ .used = true, .mem = (const uint8_t *)"x", .size = 1 };
+    uint64_t mm[8] = { at, MAC_PAGE, 1, 0x12, 12 };
+    memset(mac_host(at), 'a', MAC_PAGE);
+    CHECK_EQ(fail_protection(197, mm, at, PROT_READ, 2), 12);
+    CHECK_EQ(rl_vm_query(&mac.vm, at).perm, RL_VM_RW);
+    CHECK_EQ(*mac_host(at), 'a');
+    CHECK_EQ(*mac_host(at + MAC_PAGE - 1), 'a');
+}
+
+TEST(file_map_reports_failed_write_grant)
+{
+    uint64_t at = fs_mem();
+    CHECK(at != 0);
+    mac.fds[12] = (mac_fd){ .used = true, .mem = (const uint8_t *)"x", .size = 1 };
+    uint64_t mm[8] = { at, MAC_PAGE, 1, 0x12, 12 };
+    *mac_host(at) = 'a';
+    CHECK_EQ(fail_protection(197, mm, at, PROT_READ | PROT_WRITE, 1), 12);
+    CHECK_EQ(*mac_host(at), 'a');
+}
+
+TEST(kernel_copy_skips_failed_grants)
+{
+    uint64_t at = fs_mem();
+    CHECK(at != 0);
+    *mac_host(at) = 'a';
+    *mac_host(at + MAC_PAGE) = 'b';
+    CHECK_EQ(rl_vm_set(&mac.vm, at, MAC_PAGE, RL_VM_R, 1, RL_VM_KEEP), 0);
+    fault_page = mac_host(at);
+    fault_prot = PROT_READ | PROT_WRITE;
+    fault_count = 1;
+    rl_vm_kernel_copy(&mac.vm, at + MAC_PAGE, at, 1);
+    CHECK_EQ(fault_count, 0);
+    CHECK_EQ(*mac_host(at + MAC_PAGE), 'b');
+}
+
+TEST(file_map_requires_a_complete_snapshot)
+{
+    uint64_t at = fs_mem();
+    CHECK(at != 0);
+    *mac_host(at) = 'a';
+    CHECK_EQ(rl_vm_set(&mac.vm, at, MAC_PAGE, RL_VM_NONE, 7, RL_VM_KEEP), 0);
+    uint64_t mm[8] = { at, MAC_PAGE, 3, 0x1012 };
+    CHECK_EQ(fail_protection(197, mm, at, PROT_NONE, 1), 12);
+    CHECK_EQ(rl_vm_query(&mac.vm, at).tag, 7);
+    CHECK_EQ(rl_vm_set(&mac.vm, at, MAC_PAGE, RL_VM_RW, 1, RL_VM_KEEP), 0);
+    CHECK_EQ(*mac_host(at), 'a');
+}
+
+TEST(mach_vm_protect_reports_host_failure)
+{
+    uint64_t at = fs_mem();
+    CHECK(at != 0);
+    uint64_t a[8] = { 0, at, MAC_PAGE, 0, 1 };
+    fault_page = mac_host(at);
+    fault_prot = PROT_READ;
+    fault_count = 1;
+    uint64_t kr = mac_mach(NULL, NULL, 14, a);
+    CHECK_EQ(fault_count, 0);
+    CHECK_EQ(kr, 3u);
+}
+
+TEST(mprotect_reports_host_failure)
+{
+    uint64_t at = fs_mem();
+    CHECK(at != 0);
+    uint64_t a[8] = { at, MAC_PAGE, 1 };
+    rl_vm_block before = rl_vm_query(&mac.vm, at);
+    CHECK_EQ(fail_protection(74, a, at, PROT_READ, 1), 12);
+    rl_vm_block after = rl_vm_query(&mac.vm, at);
+    CHECK_EQ(after.perm, before.perm);
+    CHECK_EQ(after.tag, before.tag);
+    CHECK_EQ(after.size, before.size);
+}
+
+TEST(linked_map_reports_failed_final_protection)
+{
+    uint64_t at = link_mem(), buf = fs_mem();
+    CHECK(at && buf);
+    uint64_t region[] = { (1ull << 32) | 12, 0, at, MAC_PAGE };
+    memcpy(mac_host(buf), region, sizeof region);
+    size_t n = link_info(mac_host(buf + 32), 6, 0xffff, &(uint64_t){ 0 }, 0);
+    mac.fds[12] = (mac_fd){ .used = true, .mem = (const uint8_t *)"x", .size = 1 };
+    uint64_t a[8] = { buf, 1, buf + 32, n };
+    CHECK_EQ(rl_vm_set(&mac.vm, at, MAC_PAGE, RL_VM_NONE, 0, RL_VM_DISCARD), 0);
+    CHECK_EQ(fail_protection(550, a, at, PROT_READ, 1), 12);
+    CHECK_EQ(rl_vm_query(&mac.vm, at).perm, RL_VM_NONE);
+    CHECK_EQ(rl_vm_query(&mac.vm, at).tag, 0);
+
+    CHECK_EQ(rl_vm_set(&mac.vm, at, MAC_PAGE, RL_VM_RW, 7, RL_VM_FRESH), 0);
+    *mac_host(at) = 'a';
+    CHECK_EQ(rl_vm_set(&mac.vm, at, MAC_PAGE, RL_VM_R, 7, RL_VM_KEEP), 0);
+    region[2] += MAC_PAGE;
+    memcpy(mac_host(buf + 32), region, sizeof region);
+    a[1] = 2;
+    a[2] = buf + 64;
+    a[3] = link_info(mac_host(buf + 64), 6, 0xffff, &(uint64_t){ 0 }, 0);
+    CHECK_EQ(fail_protection(550, a, at + MAC_PAGE, PROT_READ, 1), 12);
+    CHECK_EQ(rl_vm_query(&mac.vm, at).perm, RL_VM_R);
+    CHECK_EQ(rl_vm_query(&mac.vm, at).tag, 7);
+    CHECK_EQ(*mac_host(at), 'a');
+}
+#endif
+
+TEST(rejected_file_mapping_preserves_a_fixed_page)
+{
+    uint64_t at = fs_mem(), r[2];
+    CHECK(at != 0);
+    mac.fds[12] = (mac_fd){ 0 };
+    const uint64_t mark = UINT64_MAX;
+    rl_vm_kernel_write(&mac.vm, at, &mark, sizeof mark);
+    CHECK_EQ(rl_vm_set(&mac.vm, at, MAC_PAGE, RL_VM_R, 7, RL_VM_KEEP), 0);
+    uint64_t mm[8] = { at, MAC_PAGE, 1, 0x12, 12, 0 };
+    CHECK_EQ(mac_bsd(NULL, NULL, 197, mm, r, &(int){ 0 }), 9);
+    CHECK_EQ(rl_vm_query(&mac.vm, at).perm, RL_VM_R);
+    uint64_t back = 0;
+    rl_vm_kernel_read(&mac.vm, &back, at, sizeof back);
+    CHECK_EQ(back, mark);
+    mac.fds[12] = (mac_fd){ .used = true, .host = -1 };
+    CHECK(mac_bsd(NULL, NULL, 197, mm, r, &(int){ 0 }) != 0);
+    rl_vm_kernel_read(&mac.vm, &back, at, sizeof back);
+    CHECK_EQ(back, mark);
+    mac.fds[12].mem = (const uint8_t *)"x";
+    mac.fds[12].size = 1;
+    CHECK_EQ(mac_bsd(NULL, NULL, 197, mm, r, &(int){ 0 }), 0);
+    CHECK_EQ(rl_vm_query(&mac.vm, at).perm, RL_VM_R);
+    rl_vm_kernel_read(&mac.vm, &back, at, sizeof back);
+    CHECK_EQ(back, 'x');
 }
 
 TEST(fixed_mappings_above_the_window_are_refused_not_moved)
@@ -812,17 +1078,22 @@ TEST(windows_answers_enosys_for_what_it_cannot_give)
 }
 #endif
 
-/** sigreturn's alternate-stack forms (longjmp restores SA_ONSTACK with them, as /usr/bin/awk's exit path does) set
- * and clear the flag and succeed, as xnu answers them; a return from a real signal frame is not taken. */
 TEST(sigreturn_alt_stack_forms_set_and_clear_the_flag)
 {
     uint64_t r[2] = { 0, 0 };
     const uint64_t set[8] = { 0, MAC_UC_SET_ALT_STACK, 0, 0, 0, 0, 0, 0 };
     const uint64_t reset[8] = { 0, MAC_UC_RESET_ALT_STACK, 0, 0, 0, 0, 0, 0 };
-    const uint64_t frame[8] = { 0x1000, 30, 0, 0, 0, 0, 0, 0 };
     CHECK_EQ(mac_bsd(NULL, NULL, 184, set, r, &(int){ 0 }), 0);
     CHECK(mac_on_alt_stack());
     CHECK_EQ(mac_bsd(NULL, NULL, 184, reset, r, &(int){ 0 }), 0);
     CHECK(!mac_on_alt_stack());
-    CHECK_EQ(mac_bsd(NULL, NULL, 184, frame, r, &(int){ 0 }), 78);
+}
+
+TEST(sigreturn_without_an_active_frame_reports_einval)
+{
+    uint64_t r[2] = { 0, 0 };
+    const uint64_t frame[8] = { 0x1000, 30, 0, 0, 0, 0, 0, 0 };
+    int pending = 0;
+    CHECK_EQ(mac_bsd(NULL, NULL, 184, frame, r, &pending), 22);
+    CHECK_EQ(pending, 0);
 }

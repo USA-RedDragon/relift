@@ -1,13 +1,13 @@
 # guests/sms
 
-The Sega Master System, Game Gear and SG-1000 guest. State: `relift
-import` takes a `.sms`, `.gg` or `.sg` cartridge, and `relift build` lifts it
-from an ares oracle trace until discovery lands (below).
+The Sega Master System, Game Gear and SG-1000 guest. `relift import` takes a
+`.sms`, `.gg` or `.sg` cartridge, and `relift build` discovers and lifts its code.
 
 | Crate | Folder | Does |
 |---|---|---|
 | `relift-sms-formats` | `formats` | Image size and bank layout (odd sizes, copier header), the `TMR SEGA` header and export BIOS checksum, the Codemasters header and checksum, system detection, a static mapper guess |
 | `relift-sms` | `guest` | The Z80 frontend for the runtime's machine (`runtime/guests/sms/run`), and a ROM's code lifted into one unit per ROM bank and slot and one per group of code in work RAM, with the program files that run it |
+| `relift-sms-analyze` | `analyze` | Discovers cartridge code from reset, following mapped banks and interrupt edges |
 | `relift-sms-tools` | `tools` | `relift-smsrom`: `info` prints all of the above as text or JSON; `lift-trace` (development) lifts the instructions an ares trace executed |
 
 ```sh
@@ -28,7 +28,7 @@ to its register are found). Tests build their input with
 
 ```sh
 relift import game.sms
-RELIFT_SMS_TRACE=exec.tsv relift build
+relift build
 relift run
 ```
 
@@ -40,10 +40,16 @@ for a Master System cartridge on a Game Gear, or `sg`), the region (`ntsc-u`,
 cartridge. Code the Z80 fetches from the open bus, after the memory control
 port unmaps the memory there, is the 0xFF the Master System II and Game
 Gear read (an `RST 38H`), lifted as a unit of its own.
-Until discovery's report is wired in, `relift build` takes the code from the
-executed instructions of an ares oracle trace (`exec.tsv`, the spike's
-oracle) named by `RELIFT_SMS_TRACE`, and fails without one. The program
-takes `--headless`, `--frames N`, `--input FILE` (an input script per
+For standalone discovery without an execution trace, run
+`relift-smsrom functions IMAGE --json`. Use `--budget STEPS` to limit
+abstract execution. The report includes unresolved transfers and whether
+it stopped at the budget. This command does not run the resulting code.
+
+`relift build` discovers code from reset. If it misses a path, add a
+project-relative ares `exec.tsv` as `game.exec_trace` in `relift.toml` to
+supplement discovery. For trace-only development, use `RELIFT_SMS_TRACE`
+without a `game.exec_trace` entry. The program takes `--headless`,
+`--frames N`, `--input FILE` (an input script per
 frame), `--png`, `--png-dir`, `--wav FILE`, `--no-audio` and `--stats`; in
 a window it reads the pad from the keyboard or a gamepad and plays the PSG
 and FM sound. `relift/tests/e2e_sms.rs` runs the whole path on a synthetic
@@ -52,6 +58,11 @@ TMS9918A's four modes with pseudo-random VRAM, sprites, the frame
 interrupt, the pad and the PSG) and checks five frames against the CRCs
 the ares SG-1000 core gives; its 600-frame run and instruction log matched
 ares.
+
+Bundled C hooks in `[[mods.bundled]]` use the `rom` module and a ROM file offset
+after any copier header has been removed. The static analysis or optional
+trace must cover the site. Enable a compiled hook mod with `--relift-set mod.<name>=true`. See the
+[Z80 hook reference](../../docs/reference/mod-api.md#z80-master-system-game-gear-and-sg-1000).
 
 ## Lifted code
 
@@ -66,10 +77,12 @@ group's bytes), and every other transfer goes through dispatch by the
 mapping. An instruction with no lifted body stops the run with a stop
 report; there is no interpreter.
 
-`relift-smsrom lift-trace ROM --exec exec.tsv --out DIR` writes the C of a
-program from the executed instructions of an ares oracle trace, for
-checking the machine and the run layer frame by frame before discovery
-gives the code. Measured on the 26 test and homebrew ROMs of the Sega spike
+`relift-smsrom lift ROM --out DIR` discovers cartridge code and emits C
+without a project. `--exec exec.tsv` adds code observed in an ares trace;
+`lift-trace` is accepted as an alias. A BIOS image (`--bios`) still needs
+an execution trace.
+
+The earlier trace-only path was measured on 26 test and homebrew ROMs of the Sega spike
 (commit 77bc5f0b plus this guest): 23 match ares on all 3000 frames
 (the CRC of every frame's VDP colours, VRAM and CRAM hashes), and their
 per-instruction logs (T-state, pc, registers, every port access) match

@@ -39,3 +39,37 @@ TEST(menu_stick_hysteresis_preserves_the_deadline_and_rearms_at_rest)
     CHECK_EQ(rl_menu_tick(&r, 1000), -1);
     CHECK_EQ(rl_menu_stick(&r, 1, 32767, 0, 1010), RL_MENU_RIGHT);
 }
+
+TEST(menu_keys_map_to_the_navigation_every_host_shares)
+{
+    CHECK_EQ(rl_menu_key_nav(RL_NAVKEY_UP, false), RL_MENU_UP);
+    CHECK_EQ(rl_menu_key_nav(RL_NAVKEY_DOWN, false), RL_MENU_DOWN);
+    CHECK_EQ(rl_menu_key_nav(RL_NAVKEY_LEFT, false), RL_MENU_LEFT);
+    CHECK_EQ(rl_menu_key_nav(RL_NAVKEY_RIGHT, false), RL_MENU_RIGHT);
+    CHECK_EQ(rl_menu_key_nav(RL_NAVKEY_ENTER, false), RL_MENU_ACCEPT);
+    CHECK_EQ(rl_menu_key_nav(RL_NAVKEY_SPACE, false), RL_MENU_ACCEPT);
+    CHECK_EQ(rl_menu_key_nav(RL_NAVKEY_ESCAPE, false), RL_MENU_BACK);
+    CHECK_EQ(rl_menu_key_nav(RL_NAVKEY_BACKSPACE, false), RL_MENU_BACK);
+    CHECK_EQ(rl_menu_key_nav(RL_NAVKEY_TAB, false), RL_MENU_NEXT);
+    CHECK_EQ(rl_menu_key_nav(RL_NAVKEY_TAB, true), RL_MENU_PREV);
+    CHECK_EQ(rl_menu_key_nav(RL_NAVKEY_PAGEDOWN, false), RL_MENU_NEXT);
+    CHECK_EQ(rl_menu_key_nav(RL_NAVKEY_PAGEUP, false), RL_MENU_PREV);
+    CHECK_EQ(rl_menu_key_nav(RL_NAVKEY_E, false), RL_MENU_NEXT);
+    CHECK_EQ(rl_menu_key_nav(RL_NAVKEY_Q, false), RL_MENU_PREV);
+    CHECK_EQ(rl_menu_key_nav(RL_NAVKEY_OTHER, false), -1);
+}
+
+TEST(menu_pad_buttons_map_to_the_navigation_every_host_shares)
+{
+    CHECK_EQ(rl_menu_pad_nav(RL_NAVPAD_DPAD_UP), RL_MENU_UP);
+    CHECK_EQ(rl_menu_pad_nav(RL_NAVPAD_DPAD_DOWN), RL_MENU_DOWN);
+    CHECK_EQ(rl_menu_pad_nav(RL_NAVPAD_DPAD_LEFT), RL_MENU_LEFT);
+    CHECK_EQ(rl_menu_pad_nav(RL_NAVPAD_DPAD_RIGHT), RL_MENU_RIGHT);
+    CHECK_EQ(rl_menu_pad_nav(RL_NAVPAD_SOUTH), RL_MENU_ACCEPT);
+    CHECK_EQ(rl_menu_pad_nav(RL_NAVPAD_EAST), RL_MENU_BACK);
+    CHECK_EQ(rl_menu_pad_nav(RL_NAVPAD_START), RL_MENU_BACK);
+    CHECK_EQ(rl_menu_pad_nav(RL_NAVPAD_LEFT_SHOULDER), RL_MENU_PREV);
+    CHECK_EQ(rl_menu_pad_nav(RL_NAVPAD_RIGHT_SHOULDER), RL_MENU_NEXT);
+    CHECK_EQ(rl_menu_pad_nav(RL_NAVPAD_WEST), RL_MENU_COMPACT);
+    CHECK_EQ(rl_menu_pad_nav(RL_NAVPAD_OTHER), -1);
+}

@@ -22,6 +22,9 @@
 #include "zip.h"
 #include "present.h"
 #include "ttf.h"
+#include "gpucaps.h"
+#include "hwprofile_int.h"
+#include "pipeline_list.h"
 #include "vkdev.h"
 #include "warmup_int.h"
 
@@ -406,8 +409,12 @@ static const char markdown_notices[] =
     "Source: https://example.org/launcher\nArtifacts: launcher\n\n```text\nSome text.\n```\n"
     "<!-- relift:end-component launcher-ui -->\n\n"
     "## Relift CLI Rust dependencies\n\nInventory: cargo\n\n"
-    "| Name | Version | License expression |\n| --- | --- | --- |\n"
-    "\n### cli text 001\n\nSources: LICENSE-MIT\n\n"
+    "<!-- relift:cargo-identities-v1 cli-cargo-identities 3 ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356 -->\n"
+    "<!--\n{}\n-->\n<!-- relift:end-cargo-identities-v1 cli-cargo-identities -->\n\n"
+    "| Name | Version | License expression | Release targets | Full texts |\n| --- | --- | --- | --- | --- |\n\n"
+    "<!-- relift:original cli-text-001 rust 47 94218d7fbe2204e92b185ef02a95546154b7c622656e62b8071c4a8c63eaf8ff none -->\n"
+    "<!-- relift:rust-text cli-text-001 47 94218d7fbe2204e92b185ef02a95546154b7c622656e62b8071c4a8c63eaf8ff -->\n"
+    "### cli text 001\n\nSources: LICENSE-MIT\n\n"
     "````text\n## not-a-component\n<!-- /docgen:output -->\n```\n````\n"
     "<!-- /docgen:output -->\n";
 
@@ -426,6 +433,77 @@ TEST(menu_licenses_reads_the_canonical_fenced_markdown)
     CHECK_EQ(doc->nlinks, 1);
     CHECK(!strcmp(notices.links[doc->first_link].url, "https://example.org/filters"));
     rl_notices_parse(&notices, NULL, 0);
+}
+
+static bool parse_notice_fixture(const char *text)
+{
+    rl_notices notices = { 0 };
+    bool valid = rl_notices_parse(&notices, text, strlen(text));
+    rl_notices_parse(&notices, NULL, 0);
+    return valid;
+}
+
+#define NOTICE_PART(name, text) static const char cargo_fixture_##name[] = text;
+#define NOTICE_FIXTURE(name, expected, text)                                              \
+    TEST(menu_licenses_cargo_##name)                                                      \
+    {                                                                                   \
+        char page[4096];                                                                \
+        int size = snprintf(page, sizeof page, "%s%s%s", cargo_fixture_prefix, text,     \
+                            cargo_fixture_suffix);                                      \
+        CHECK(size > 0 && (size_t)size < sizeof page);                                   \
+        CHECK_EQ(parse_notice_fixture(page), expected);                                 \
+    }
+#include "fixtures/cargo-identity-frames.inc"
+#undef NOTICE_FIXTURE
+#undef NOTICE_PART
+
+TEST(menu_licenses_rejects_a_truncated_cargo_frame)
+{
+    char edited[sizeof markdown_notices];
+    memcpy(edited, markdown_notices, sizeof edited);
+    char *marker = strstr(edited, "<!-- relift:end-cargo-identities-v1 ");
+    CHECK(marker);
+    memmove(marker, strchr(marker, '\n') + 1, strlen(strchr(marker, '\n') + 1) + 1);
+    CHECK(!parse_notice_fixture(edited));
+}
+
+TEST(menu_licenses_rejects_bad_hashes_on_inventory_frames)
+{
+    static const char *markers[] = {
+        "<!-- relift:cargo-identities-v1 cli-cargo-identities 3 ",
+        "<!-- relift:rust-text cli-text-001 47 ",
+    };
+    for (size_t i = 0; i < sizeof markers / sizeof *markers; i++) {
+        char edited[sizeof markdown_notices];
+        memcpy(edited, markdown_notices, sizeof edited);
+        char *marker = strstr(edited, markers[i]);
+        CHECK(marker);
+        marker[strlen(markers[i])] = '0';
+        CHECK(!parse_notice_fixture(edited));
+    }
+}
+
+TEST(menu_licenses_reads_the_generated_notice_page)
+{
+    const char *path = getenv("RELIFT_NOTICE_MARKDOWN");
+    if (!path)
+        return; /* The normal fixture above covers the same format without external inputs. */
+    FILE *file = fopen(path, "rb");
+    CHECK(file);
+    CHECK_EQ(fseek(file, 0, SEEK_END), 0);
+    long len = ftell(file);
+    CHECK(len > 0 && len < RL_NOTICES_LIMIT);
+    rewind(file);
+    char *text = malloc((size_t)len + 1);
+    CHECK(text);
+    CHECK_EQ(fread(text, 1, (size_t)len, file), (size_t)len);
+    fclose(file);
+    text[len] = '\0';
+    CHECK(strstr(text, "<!-- relift:cargo-identities-v1 "));
+    CHECK(strstr(text, "<!-- relift:rust-text "));
+    bool valid = parse_notice_fixture(text);
+    free(text);
+    CHECK(valid);
 }
 
 TEST(menu_licenses_rejects_markdown_cut_off_after_a_complete_component)
@@ -524,20 +602,61 @@ TEST(menu_rows_follow_hosts_and_audiences_from_the_schema)
     rl_menu_open(RL_MENU_SETTINGS, false);
     CHECK(find("Fullscreen") >= 0 && find("Window size") >= 0);
     char cards[2][128];
-    CHECK((find("Graphics card") >= 0) == (rl_vkdev_device_names(cards, 2) >= 2));
+    CHECK((find("Graphics card") >= 0) == (rl_gpu_names(cards, 2) >= 2));
     CHECK(find("GPU driver") < 0);
     rl_menu_set_host_kind(RL_HOST_ANDROID, false);
     CHECK(find("Fullscreen") < 0 && find("GPU driver") >= 0);
     /* debug settings never show, advanced ones only on the Advanced page */
     rl_menu_set_host_kind(RL_HOST_DESKTOP, true);
+    static const rl_setting_def advanced = {
+        .key = "test.advanced", .type = RL_SETTING_BOOL, .label = "Advanced fixture", .audience = RL_AUDIENCE_ADVANCED,
+    };
+    CHECK_EQ(rl_settings_declare(&advanced, 1), 1);
+    bool saw_advanced = false;
     for (int p = 0; p < 12; p++) {
         CHECK(find("Present trace") < 0 && find("RenderDoc capture") < 0 && find("Frame stats") < 0);
-        if (!strcmp(g_title, "Advanced"))
-            CHECK(find("Text entry panel") >= 0);
-        else
-            CHECK(find("Text entry panel") < 0);
+        CHECK(find("Text entry panel") < 0 && find("Frame rate cap") < 0);
+        const bool on_advanced = !strcmp(g_title, "Advanced");
+        CHECK((find("Advanced fixture") >= 0) == on_advanced);
+        saw_advanced |= on_advanced;
         rl_menu_nav(RL_MENU_NEXT);
     }
+    CHECK(saw_advanced);
+    cleanup();
+}
+
+static uint32_t monitor_choices(const char *key, char (*values)[128], char (*labels)[128], uint32_t max)
+{
+    if (strcmp(key, "video.fullscreen_display") || max < 2)
+        return 0;
+    values[0][0] = 0;
+    snprintf(labels[0], 128, "Automatic");
+    snprintf(values[1], 128, "Side TV");
+    snprintf(labels[1], 128, "Side TV");
+    return 2;
+}
+
+TEST(menu_fullscreen_monitor_selection_is_saved)
+{
+    fresh(false, "monitor");
+    static const rl_menu_host host = { .choices = monitor_choices };
+    rl_menu_set_host(&host);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    int at = find("Fullscreen monitor");
+    CHECK(at >= 0);
+    for (int i = 0; i < 25 && rl_menu_test_focus() != at; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    CHECK_EQ(rl_menu_test_focus(), at);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    int display = find("Side TV");
+    CHECK(display >= 0);
+    for (int i = 0; i < 10 && rl_menu_test_focus() != display; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    CHECK_EQ(rl_menu_test_focus(), display);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK(!strcmp(rl_setting_str("video.fullscreen_display"), "Side TV"));
+    rl_menu_set_host_kind(RL_HOST_ANDROID, false);
+    CHECK(find("Fullscreen monitor") < 0);
     cleanup();
 }
 
@@ -609,6 +728,45 @@ TEST(menu_an_action_row_presses_its_setting)
     cleanup();
 }
 
+static int g_quits;
+static void quit(void) { g_quits++; }
+
+TEST(menu_restart_and_quit_take_two_presses_and_navigation_disarms)
+{
+    fresh(false, "confactions");
+    static const rl_menu_host host = { .restart = restart, .leave = quit };
+    g_quits = 0;
+    rl_menu_set_host(&host);
+    const char *const labels[] = { "Restart", "Quit" };
+    for (int j = 0; j < 2; j++) {
+        rl_menu_open(RL_MENU_SETTINGS, false);
+        for (int p = 0; p < 16; p++) {
+            look();
+            if (!strcmp(g_title, "Console"))
+                break;
+            rl_menu_nav(RL_MENU_NEXT);
+        }
+        int at = find(labels[j]);
+        CHECK(at >= 0);
+        for (int i = 0; i < 25 && rl_menu_test_focus() != at; i++)
+            rl_menu_nav(RL_MENU_DOWN);
+        CHECK_EQ(rl_menu_test_focus(), at);
+        int *calls = j ? &g_quits : &g_restarts;
+        rl_menu_nav(RL_MENU_ACCEPT);
+        CHECK_EQ(*calls, 0);
+        CHECK_EQ(rl_menu_state(), RL_MENU_SETTINGS);
+        rl_menu_nav(j ? RL_MENU_UP : RL_MENU_DOWN);
+        rl_menu_nav(j ? RL_MENU_DOWN : RL_MENU_UP);
+        CHECK_EQ(rl_menu_test_focus(), at);
+        rl_menu_nav(RL_MENU_ACCEPT);
+        CHECK_EQ(*calls, 0);
+        rl_menu_nav(RL_MENU_ACCEPT);
+        CHECK_EQ(*calls, 1);
+        CHECK_EQ(rl_menu_state(), RL_MENU_CLOSED);
+    }
+    cleanup();
+}
+
 TEST(menu_an_action_row_can_open_the_controls_page_with_its_bindings)
 {
     fresh(false, "opencontrols");
@@ -636,6 +794,59 @@ TEST(menu_an_action_row_can_open_the_controls_page_with_its_bindings)
     rl_menu_nav(RL_MENU_BACK);
     look();
     CHECK(!strcmp(g_title, "Input"));
+    cleanup();
+}
+
+static bool chosen_mode(uint32_t choice, void *user)
+{
+    return (*(const unsigned *)user & (1u << choice)) != 0;
+}
+
+static uint32_t preferred_mode(void *user) { return *(const uint32_t *)user; }
+
+TEST(settings_enum_callbacks_follow_live_state_and_respect_overrides)
+{
+    fresh(false, "enumcallbacks");
+    static const char *const choices[] = { "one", "two", "three" };
+    static const rl_setting_def pick = { .key = "test.pick", .type = RL_SETTING_ENUM, .choices = choices, .nchoices = 3 };
+    CHECK_EQ(rl_settings_declare(&pick, 1), 1);
+    unsigned allowed = 6;
+    uint32_t preferred = 0;
+    CHECK(rl_settings_set_choice_filter(pick.key, chosen_mode, &allowed));
+    CHECK(rl_settings_set_default_resolver(pick.key, preferred_mode, &preferred));
+    CHECK(!rl_setting_choice_available(pick.key, 0));
+    CHECK(!rl_setting_choice_available(pick.key, 3));
+    CHECK_EQ(rl_setting_enum(pick.key), 1u);
+    preferred = 2;
+    char value[16];
+    CHECK(rl_setting_text(pick.key, RL_SOURCE_ENV, value, sizeof value));
+    CHECK(!strcmp(value, "three"));
+    CHECK_EQ(rl_settings_origin(pick.key), RL_SETTING_FROM_DEFAULT);
+    CHECK_EQ(rl_settings_profile(pick.key, "two"), RL_SETTING_OK);
+    CHECK_EQ(rl_setting_enum(pick.key), 1u);
+    allowed = 2;
+    CHECK_EQ(rl_settings_set(pick.key, "three"), RL_SETTING_OK);
+    CHECK_EQ(rl_setting_enum(pick.key), 2u);
+    CHECK(!rl_setting_choice_available(pick.key, 2));
+    CHECK(rl_settings_save(pick.key, NULL));
+    CHECK_EQ(rl_settings_profile(pick.key, NULL), RL_SETTING_OK);
+    CHECK_EQ(rl_setting_enum(pick.key), 1u);
+    CHECK(rl_settings_set_default_resolver(pick.key, NULL, NULL));
+    CHECK_EQ(rl_setting_enum(pick.key), 0u);
+    cleanup();
+}
+
+TEST(settings_picture_aa_default_follows_pixel_art_without_overwriting_a_pick)
+{
+    fresh(false, "aapolicy");
+    rl_post_set_pixel_art(false);
+    CHECK_EQ(rl_setting_enum("picture.aa"), RL_POST_AA_CMAA2);
+    rl_post_set_pixel_art(true);
+    CHECK_EQ(rl_setting_enum("picture.aa"), RL_POST_AA_OFF);
+    CHECK_EQ(rl_settings_origin("picture.aa"), RL_SETTING_FROM_DEFAULT);
+    CHECK_EQ(rl_settings_set("picture.aa", "smaa"), RL_SETTING_OK);
+    CHECK_EQ(rl_setting_enum("picture.aa"), RL_POST_AA_SMAA);
+    rl_post_set_pixel_art(false);
     cleanup();
 }
 
@@ -679,9 +890,8 @@ TEST(menu_picture_availability_tracks_the_renderer)
     CHECK_EQ(rl_settings_set("video.frame_generation", "2x"), RL_SETTING_OK);
     rl_menu_choice_title(fg, 0, title, sizeof title);
     CHECK(strstr(title, "Auto (") && strlen(title) > 7);
-#ifndef RL_HAS_ASR
-    CHECK(rl_menu_choice_unavailable(up, RL_UPSCALE_ASR, why, sizeof why));
-#endif
+    const char *asr = rl_menu_choice_unavailable(up, RL_UPSCALE_ASR, why, sizeof why);
+    CHECK(asr && strstr(asr, "in-frame depth and motion"));
 #ifndef RL_HAS_SGSR2
     CHECK(rl_menu_choice_unavailable(up, RL_UPSCALE_SGSR2, why, sizeof why));
 #endif
@@ -691,12 +901,46 @@ TEST(menu_picture_availability_tracks_the_renderer)
     cleanup();
 }
 
+static void pick_picture_aa(const char *choice)
+{
+    int row = find("Anti-aliasing");
+    CHECK(row >= 0);
+    for (int i = 0; i < 32 && rl_menu_test_focus() != row; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    CHECK_EQ(rl_menu_test_focus(), row);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    row = find(choice);
+    CHECK(row >= 0);
+    for (int i = 0; i < 32 && rl_menu_test_focus() != row; i++)
+        rl_menu_nav(rl_menu_test_focus() < row ? RL_MENU_DOWN : RL_MENU_UP);
+    CHECK_EQ(rl_menu_test_focus(), row);
+    rl_menu_nav(RL_MENU_ACCEPT);
+}
+
+TEST(menu_gc_msaa_changes_ask_for_restart_but_post_aa_stays_live)
+{
+    fresh(false, "gc_msaa_restart");
+    rl_report_info("guest", "gc");
+    rl_post_msaa_samples(4);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(rl_menu_show_page("Graphics"));
+    pick_picture_aa("FXAA 3.11");
+    CHECK_EQ(rl_setting_enum("picture.aa"), RL_POST_AA_FXAA);
+    CHECK_EQ(rl_menu_test_next_start("Anti-aliasing"), -1);
+    pick_picture_aa("Forced MSAA 4x");
+    CHECK_EQ(rl_setting_enum("picture.aa"), RL_POST_AA_MSAA4X);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK_EQ(g_restarts, 1);
+    rl_post_msaa_samples(0);
+    cleanup();
+}
+
 TEST(menu_picture_shows_the_auto_choice_and_keeps_unavailable_options)
 {
     fresh(true, "picture");
     rl_menu_open(RL_MENU_SETTINGS, false);
-    rl_menu_nav(RL_MENU_NEXT);
-    int at = find("Upscaler");
+    CHECK(rl_menu_show_page("Graphics"));
+    int at = find("Upscaling");
     CHECK(at >= 0);
     for (int i = 0; i < 25 && rl_menu_test_focus() != at; i++)
         rl_menu_nav(RL_MENU_DOWN);
@@ -708,12 +952,52 @@ TEST(menu_picture_shows_the_auto_choice_and_keeps_unavailable_options)
     CHECK_EQ(rl_menu_test_row_value("Intel XeSS", value, sizeof value), 1);
     CHECK(strstr(value, "Unavailable:") && strlen(value) > strlen("Unavailable: "));
     at = find("Intel XeSS");
-    for (int i = 0; i < 32 && rl_menu_test_focus() != at; i++)
+    int previous = -1;
+    for (int i = 0; i < 32 && rl_menu_test_focus() != previous; i++) {
+        previous = rl_menu_test_focus();
+        CHECK(previous != at);
         rl_menu_nav(RL_MENU_DOWN);
-    CHECK_EQ(rl_menu_test_focus(), at);
-    rl_menu_nav(RL_MENU_ACCEPT);
+    }
     CHECK_EQ(rl_setting_enum("picture.upscaler"), 0u);
     CHECK(find("Intel XeSS") >= 0);
+    cleanup();
+}
+
+#ifndef __wasm__
+TEST(menu_picture_exposes_standalone_sharpening)
+{
+    fresh(true, "sharpening");
+    const rl_setting_def *d = rl_settings_def("picture.sharpening");
+    char why[128];
+    CHECK_EQ(rl_setting_enum("picture.sharpening"), (uint32_t)RL_POST_SHARPEN_OFF);
+    CHECK_EQ(rl_setting_int("picture.sharpness"), 50);
+    CHECK(!rl_menu_choice_unavailable(d, RL_POST_SHARPEN_CAS, why, sizeof why));
+    CHECK(!rl_menu_choice_unavailable(d, RL_POST_SHARPEN_RCAS, why, sizeof why));
+    cleanup();
+}
+#endif
+
+TEST(menu_picture_picker_back_keeps_the_setting)
+{
+    fresh(false, "picture_picker_back");
+    if (!T_CHECK_SETUP(rl_settings_set("picture.aa", "fxaa") == RL_SETTING_OK))
+        return;
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(rl_menu_show_page("Graphics"));
+    int row = find("Anti-aliasing");
+    CHECK(row > 0);
+    for (int i = 0; i < 25 && rl_menu_test_focus() != row; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    CHECK_EQ(rl_menu_test_focus(), row);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    int smaa = find("SMAA 1x");
+    CHECK(smaa >= 0 && find("FXAA 3.11") >= 0);
+    for (int i = 0; i < 25 && rl_menu_test_focus() != smaa; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    CHECK_EQ(rl_menu_test_focus(), smaa);
+    rl_menu_nav(RL_MENU_BACK);
+    CHECK_EQ(find("Anti-aliasing"), row);
+    CHECK_EQ(rl_setting_enum("picture.aa"), RL_POST_AA_FXAA);
     cleanup();
 }
 
@@ -753,13 +1037,15 @@ TEST(menu_keyboard_and_controller_navigation_reach_every_page_and_choice)
     rl_menu_nav(RL_MENU_ACCEPT);
     CHECK_EQ(g_restarts, 1);
     /* Same as all games puts the game's own value away */
+    rl_menu_nav(RL_MENU_ACCEPT);
     int same = find("Same as all games");
     for (int i = 0; i < 10 && rl_menu_test_focus() != same; i++)
-        rl_menu_nav(RL_MENU_UP);
+        rl_menu_nav(RL_MENU_DOWN);
     rl_menu_nav(RL_MENU_ACCEPT);
     rl_menu_nav(RL_MENU_BACK);
     CHECK_EQ(rl_setting_source_of("gpu.math"), RL_SOURCE_DEFAULT);
     /* the all-games default */
+    rl_menu_nav(RL_MENU_ACCEPT);
     int def = find("Default for all games");
     for (int i = 0; i < 10 && rl_menu_test_focus() != def; i++)
         rl_menu_nav(RL_MENU_DOWN);
@@ -797,19 +1083,24 @@ TEST(menu_live_switches_sliders_and_rebinding)
     fresh(false, "live");
     rl_menu_open(RL_MENU_SETTINGS, false);
     int fs = find("Fullscreen");
-    for (int i = 0; i < 20 && rl_menu_test_focus() != fs; i++)
+    for (int i = 0; i < 64 && rl_menu_test_focus() != fs; i++)
         rl_menu_nav(RL_MENU_DOWN);
+    CHECK_EQ(rl_menu_test_focus(), fs);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    rl_menu_nav(RL_MENU_DOWN);
     rl_menu_nav(RL_MENU_ACCEPT);
     CHECK(rl_setting_bool("video.fullscreen"));
     CHECK_EQ(g_restarts, 0);
-    /* Sound: the volume slider moves with left and right */
+    /* Sound: after confirming the slider, Left changes volume. */
     while (strcmp(g_title, "Sound"))
         rl_menu_nav(RL_MENU_NEXT), look();
     int vol = find("Volume");
     for (int i = 0; i < 10 && rl_menu_test_focus() != vol; i++)
         rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_ACCEPT);
     rl_menu_nav(RL_MENU_LEFT);
     rl_menu_nav(RL_MENU_LEFT);
+    rl_menu_nav(RL_MENU_ACCEPT);
     CHECK_EQ(rl_setting_int("audio.volume"), 90);
     /* Controls: a button asks for a replacement input. */
     while (strcmp(g_title, "Controls"))
@@ -967,6 +1258,205 @@ static void shot(const char *name)
     snprintf(path, sizeof path, "%s/%s.png", dir, name);
     if (px)
         rl_png_write_rgb(path, pw, ph, px, (size_t)pw * 4, false);
+}
+
+TEST(menu_slider_edit_requires_confirm_and_cancel_restores_value)
+{
+    for (int keyboard = 0; keyboard < 2; keyboard++) {
+        fresh(false, keyboard ? "keyboard_edit" : "controller_edit");
+        rl_menu_set_host_kind(RL_HOST_DESKTOP, keyboard != 0);
+        rl_menu_open(RL_MENU_SETTINGS, false);
+        CHECK(rl_menu_show_page("Sound"));
+        int vol = find("Volume");
+        CHECK(vol >= 0);
+        for (int i = 0; i < 10 && rl_menu_test_focus() != vol; i++)
+            rl_menu_nav(RL_MENU_DOWN);
+        CHECK_EQ(rl_menu_test_focus(), vol);
+        rl_menu_nav(RL_MENU_LEFT);
+        CHECK_EQ(rl_setting_int("audio.volume"), 100);
+        CHECK(rl_menu_show_page("Sound"));
+        for (int i = 0; i < 10 && rl_menu_test_focus() != vol; i++)
+            rl_menu_nav(RL_MENU_DOWN);
+        rl_menu_nav(RL_MENU_ACCEPT);
+        rl_menu_nav(RL_MENU_LEFT);
+        CHECK_EQ(rl_setting_int("audio.volume"), 95);
+        rl_menu_nav(RL_MENU_BACK);
+        CHECK_EQ(rl_setting_int("audio.volume"), 100);
+        CHECK_EQ(rl_setting_source_of("audio.volume"), RL_SOURCE_DEFAULT);
+        CHECK_EQ(rl_menu_test_focus(), vol);
+        rl_menu_nav(RL_MENU_ACCEPT);
+        rl_menu_nav(RL_MENU_LEFT);
+        rl_menu_nav(RL_MENU_ACCEPT);
+        CHECK_EQ(rl_setting_int("audio.volume"), 95);
+        shot(keyboard ? "r564-sound-keyboard" : "r564-sound-controller");
+        cleanup();
+    }
+}
+
+static void volume_slider_left(const char *game, const char *env)
+{
+    fresh(false, "volume_layers");
+    CHECK_EQ(unsetenv("RELIFT_VOLUME"), 0);
+    if (game)
+        CHECK(rl_settings_save("audio.volume", game));
+    if (env)
+        CHECK_EQ(setenv("RELIFT_VOLUME", env, 1), 0);
+    CHECK_EQ(rl_setting_int("audio.volume"), env ? 80 : 25);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(rl_menu_show_page("Sound"));
+    int vol = find("Volume");
+    CHECK(vol >= 0);
+    for (int i = 0; i < 10 && rl_menu_test_focus() != vol; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    CHECK_EQ(rl_menu_test_focus(), vol);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    rl_menu_nav(RL_MENU_LEFT);
+}
+
+TEST(menu_slider_cancel_restores_game_value_under_env)
+{
+    volume_slider_left("25", "80");
+    rl_menu_nav(RL_MENU_BACK);
+    CHECK_EQ(rl_setting_int("audio.volume"), 80);
+    CHECK_EQ(unsetenv("RELIFT_VOLUME"), 0);
+    CHECK_EQ(rl_setting_int("audio.volume"), 25);
+    CHECK_EQ(rl_setting_source_of("audio.volume"), RL_SOURCE_GAME);
+    cleanup();
+}
+
+TEST(menu_leave_requires_a_second_press_and_moving_disarms_it)
+{
+    fresh(false, "armed_leave");
+    rl_menu_open(RL_MENU_PAUSE, false);
+    for (int i = 0; i < 6; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK_EQ(rl_menu_state(), RL_MENU_PAUSE);
+    CHECK(find("Press again to leave") >= 0);
+    rl_menu_nav(RL_MENU_UP);
+    rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK_EQ(rl_menu_state(), RL_MENU_PAUSE);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK_EQ(rl_menu_state(), RL_MENU_CLOSED);
+    cleanup();
+}
+
+TEST(menu_slider_cancel_leaves_game_value_unset_under_env)
+{
+    volume_slider_left(NULL, "80");
+    rl_menu_nav(RL_MENU_BACK);
+    CHECK_EQ(unsetenv("RELIFT_VOLUME"), 0);
+    CHECK_EQ(rl_setting_int("audio.volume"), 100);
+    CHECK_EQ(rl_setting_source_of("audio.volume"), RL_SOURCE_DEFAULT);
+    cleanup();
+}
+
+TEST(menu_slider_cancel_restores_game_value_without_env)
+{
+    volume_slider_left("25", NULL);
+    CHECK_EQ(rl_setting_int("audio.volume"), 20);
+    rl_menu_nav(RL_MENU_BACK);
+    CHECK_EQ(rl_setting_int("audio.volume"), 25);
+    CHECK_EQ(rl_setting_source_of("audio.volume"), RL_SOURCE_GAME);
+    cleanup();
+}
+
+TEST(menu_slider_confirm_saves_game_value_under_env)
+{
+    volume_slider_left("25", "80");
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK_EQ(rl_setting_int("audio.volume"), 80);
+    CHECK_EQ(unsetenv("RELIFT_VOLUME"), 0);
+    CHECK_EQ(rl_setting_int("audio.volume"), 75);
+    CHECK_EQ(rl_setting_source_of("audio.volume"), RL_SOURCE_GAME);
+    cleanup();
+}
+
+TEST(menu_dragging_a_slider_does_not_require_keyboard_edit_mode)
+{
+    fresh(false, "touch_slider");
+    rl_menu_view(390, 844, 0);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(rl_menu_show_page("Sound"));
+    int vol = find("Volume");
+    CHECK(vol >= 0);
+    uint32_t w, h;
+    int32_t d[4];
+    CHECK(rl_menu_pixels(&w, &h, d));
+    for (unsigned y = 0; y < h; y++) {
+        int row = -1;
+        if (rl_menu_default_presenter.hit(NULL, (float)w / 2, (float)y, &row) != H_ROW || row != vol)
+            continue;
+        rl_menu_pointer(0, (float)w / 2, (float)y);
+        rl_menu_pointer(1, (float)w / 3, (float)y);
+        rl_menu_pointer(2, (float)w / 3, (float)y);
+        CHECK(rl_setting_int("audio.volume") > 0 && rl_setting_int("audio.volume") < 90);
+        cleanup();
+        return;
+    }
+    CHECK(false);
+}
+
+TEST(menu_localized_slider_help_wraps_inside_the_phone_row)
+{
+    fresh(false, "localized_slider");
+    static const rl_setting_def defs[] = {
+        { .key = "fixture.long_slider", .type = RL_SETTING_INT, .page = "Sound", .order = 1,
+          .label = "Räumlicher Klang", .help = "Gleichmäßige Lautstärke für leise und laute Geräusche bei wechselnder Entfernung. "
+                                       "MehrkanallautstärkeeinstellungenfürBarrierefreiheit bleiben getrennt.",
+          .min_int = 0, .max_int = 100, .def_int = 75 },
+        { .key = "fixture.next_slider", .type = RL_SETTING_INT, .page = "Sound", .order = 2,
+          .label = "Nächster Regler", .min_int = 0, .max_int = 100, .def_int = 30 },
+    };
+    CHECK_EQ(rl_settings_declare(defs, 2), 2);
+    rl_menu_view(390, 844, 0);
+    rl_menu_set_dark(true);
+    CHECK(rl_menu_show_page("Sound"));
+    int first = find(defs[0].label), next = find(defs[1].label);
+    CHECK(first >= 0 && next > first);
+    uint32_t w, h;
+    int32_t dirty[4];
+    const uint8_t *pixels = rl_menu_pixels(&w, &h, dirty);
+    CHECK(pixels && w == 390 && h == 844);
+    unsigned y0 = h, y1 = 0, next_y = h, x0 = w, x1 = 0;
+    for (unsigned y = 0; y < h; ++y) {
+        int row = -1;
+        if (rl_menu_default_presenter.hit(NULL, (float)w / 2, (float)y, &row) != H_ROW)
+            continue;
+        if (row == first) {
+            if (y < y0)
+                y0 = y;
+            y1 = y;
+        } else if (row == next && y < next_y) {
+            next_y = y;
+        }
+    }
+    CHECK(y0 < y1 && y1 < next_y && next_y < h);
+    for (unsigned x = 0; x < w; ++x) {
+        int row = -1;
+        if (rl_menu_default_presenter.hit(NULL, (float)x, (float)(y0 + y1) / 2, &row) != H_ROW || row != first)
+            continue;
+        if (x < x0)
+            x0 = x;
+        x1 = x;
+    }
+    CHECK(x0 < x1);
+    unsigned glyph_rows = 0;
+    for (unsigned y = y0 + 40; y < next_y + 24; ++y) {
+        bool ink = false;
+        for (unsigned x = 0; x < w; ++x) {
+            const uint8_t *p = pixels + ((size_t)y * w + x) * 4;
+            if (p[0] != 0x9a || p[1] != 0xa1 || p[2] != 0xad)
+                continue; /* subtitle ink in the approved dark palette */
+            ink = true;
+            CHECK(x > x0 + 12 && x < x1 - 12 && y < y1);
+        }
+        glyph_rows += ink;
+    }
+    CHECK(glyph_rows >= 18); /* several lines, not one clipped line */
+    shot("r567-localized-slider-phone");
+    cleanup();
 }
 
 static bool drawn(uint32_t w, uint32_t h, float scale, int state, bool dark)
@@ -1210,7 +1700,7 @@ TEST(menu_next_start_pill_is_muted_until_a_change_waits_and_again_when_it_is_und
     cleanup();
 }
 
-TEST(menu_no_row_places_its_value_at_the_right)
+TEST(menu_only_graphics_places_picker_values_at_the_right)
 {
     fresh(true, "values");
     rl_menu_view(1920, 1080, 0);
@@ -1220,7 +1710,7 @@ TEST(menu_no_row_places_its_value_at_the_right)
     snprintf(first, sizeof first, "%s", g_title);
     uint32_t pages = 0;
     do {
-        CHECK_EQ(rl_menu_test_values_at_right(), 0);
+        CHECK((rl_menu_test_values_at_right() > 0) == !strcmp(g_title, "Graphics"));
         rl_menu_nav(RL_MENU_NEXT);
         look();
         pages++;
@@ -1232,15 +1722,24 @@ TEST(menu_no_row_places_its_value_at_the_right)
 TEST(menu_pause_hints_sit_on_one_line_below_the_sheet_when_the_window_is_wide)
 {
     fresh(false, "hints");
+    CHECK_EQ(rl_settings_set("input.menu", "gamepad:back&gamepad:start@1s"), RL_SETTING_OK);
     rl_menu_view(1920, 1080, 0);
     rl_menu_open(RL_MENU_PAUSE, false);
     CHECK_EQ(rl_menu_test_focus(), 1);
     CHECK_EQ(rl_menu_test_pause_hint_lines(), 1);
     rl_menu_view(1280, 720, 0);
     CHECK_EQ(rl_menu_test_pause_hint_lines(), 1);
-    /* a narrow window wraps them to two lines */
     rl_menu_view(600, 1200, 1.0f);
     CHECK_EQ(rl_menu_test_pause_hint_lines(), 2);
+    cleanup();
+}
+
+TEST(menu_pause_does_not_advertise_an_unconfigured_chord)
+{
+    fresh(false, "no_chord");
+    rl_menu_view(600, 1200, 1.0f);
+    rl_menu_open(RL_MENU_PAUSE, false);
+    CHECK_EQ(rl_menu_test_pause_hint_lines(), 1);
     cleanup();
 }
 
@@ -1420,7 +1919,7 @@ TEST(menu_render_resolution_row_lists_the_games_own_sizes_and_hides_with_none)
     g_nsizes = 3;
     rl_menu_open(RL_MENU_SETTINGS, false);
     CHECK(find("Render resolution") >= 0);
-    CHECK_EQ(rl_menu_test_values_at_right(), 0);
+    CHECK(rl_menu_test_values_at_right() > 0);
     int at = find("Render resolution");
     while (rl_menu_test_focus() != at)
         rl_menu_nav(RL_MENU_DOWN);
@@ -1430,12 +1929,25 @@ TEST(menu_render_resolution_row_lists_the_games_own_sizes_and_hides_with_none)
     CHECK(find("1440 lines (console)") < find("1152 lines") && find("1152 lines") < find("960 lines"));
     /* choosing the second saves its lines; the console's own size is 0 */
     int second = find("1152 lines"), first = find("1440 lines (console)");
+    int match = find("Match window");
+    CHECK(match > find("960 lines"));
+    CHECK_EQ(rl_setting_int("video.render_resolution"), 0);
+    for (int i = 0; i < 10 && rl_menu_test_focus() != match; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK_EQ(rl_setting_int("video.render_resolution"), -1);
+    rl_menu_nav(RL_MENU_BACK);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    look();
+    for (int i = 0; i < 10 && rl_menu_test_focus() != first; i++)
+        rl_menu_nav(RL_MENU_UP);
     for (int i = 0; i < 10 && rl_menu_test_focus() != second; i++)
         rl_menu_nav(RL_MENU_DOWN);
     rl_menu_nav(RL_MENU_ACCEPT);
     CHECK_EQ((long)rl_setting_int("video.render_resolution"), 1152);
     /* the change waits for the next start and asks about a restart: leave that question */
     rl_menu_nav(RL_MENU_BACK);
+    rl_menu_nav(RL_MENU_ACCEPT);
     look();
     for (int i = 0; i < 10 && rl_menu_test_focus() != first; i++)
         rl_menu_nav(RL_MENU_UP);
@@ -1633,6 +2145,17 @@ static bool fake_list(char *out, size_t n)
     return snprintf(out, n, "%s/rl_fake_keys_%d.bin", t_tmpdir(), (int)getpid()) < (int)n;
 }
 
+TEST(pipeline_report_contains_all_max_length_metadata)
+{
+    char field[256];
+    memset(field, 'x', sizeof field - 1);
+    field[sizeof field - 1] = 0;
+    char *report = rl_pipeline_report(field, field, field, "20261217-090000", 12);
+    CHECK(report != NULL);
+    CHECK(strstr(report, "Nothing was uploaded.\n") != NULL);
+    free(report);
+}
+
 TEST(menu_save_my_pipeline_list_shows_with_a_guests_list_and_zips_it_into_downloads)
 {
     fresh(true, "pipes");
@@ -1705,6 +2228,30 @@ TEST(menu_opens_with_the_keys_and_button_the_settings_name)
     CHECK(rl_menu_opens_with(RL_MENU_PAD_PADDLE_RIGHT, false));
     CHECK_EQ(rl_settings_set("menu.pad_button", "none"), RL_SETTING_OK);
     CHECK(!rl_menu_opens_with(RL_MENU_PAD_HOME, false) && !rl_menu_opens_with(RL_MENU_PAD_PADDLE_LEFT, false));
+    rl_settings_reset();
+}
+
+TEST(menu_names_the_current_controller_shortcuts_in_plain_words)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    const char *action = NULL;
+    const char *word = rl_menu_pad_shortcut();
+    CHECK(word && !strcmp(word, "Home or touchpad click"));
+    CHECK_EQ(rl_settings_set("menu.pad_button", "paddle_left"), RL_SETTING_OK);
+    word = rl_menu_pad_shortcut();
+    CHECK(word && !strcmp(word, "Back left button"));
+    CHECK_EQ(rl_settings_set("menu.pad_button", "paddle_right"), RL_SETTING_OK);
+    word = rl_menu_pad_shortcut();
+    CHECK(word && !strcmp(word, "Back right button"));
+    CHECK_EQ(rl_settings_set("menu.pad_button", "none"), RL_SETTING_OK);
+    CHECK(!rl_menu_pad_shortcut());
+    CHECK_EQ(rl_settings_set("input.menu", "gamepad:back&gamepad:start@1s"), RL_SETTING_OK);
+    word = rl_menu_extra_shortcut(&action);
+    CHECK(word && !strcmp(word, "Minus + Plus") && action && !strcmp(action, "held for 1 second"));
+    CHECK_EQ(rl_settings_set("input.menu", "gamepad:back&gamepad:start"), RL_SETTING_OK);
+    word = rl_menu_extra_shortcut(&action);
+    CHECK(word && !strcmp(word, "Minus + Plus") && action && !strcmp(action, "pressed together"));
     rl_settings_reset();
 }
 
@@ -1897,6 +2444,66 @@ TEST(menu_rebind_takes_the_back_button_on_a_short_press_and_cancels_on_a_hold)
     cleanup();
 }
 
+/** @brief Read the center line of the painted scrollbar, not a second copy of its geometry. */
+static void check_scrollbar(uint32_t w, uint32_t h, float scale, int columns, int x, int top, int end)
+{
+    rl_menu_model m = { .w = w, .h = h, .scale = scale, .dark = true, .sidebar = true };
+    m.cv = (rl_tp_canvas){ .w = w, .h = h, .px = calloc((size_t)w * h, 4) };
+    CHECK(m.cv.px);
+    rl_menu_row rows[24] = { 0 };
+    for (int i = 0; i < 24; i++)
+        rows[i] = (rl_menu_row){ .kind = K_PLAIN, .col = -1, .title = "Setting" };
+    const rl_menu_presenter *p = &rl_menu_default_presenter;
+    p->draw_settings(&m, rows, 24, "Graphics", true);
+    CHECK_EQ(rows[12].x > rows[0].x, columns == 2);
+    const rl_menu_row *last_row = &rows[23];
+    float content = last_row->y + last_row->h - rows[0].y;
+    float view = (float)h / scale - 116 - rows[0].y;
+    CHECK(content > view);
+    m.sidebar = false;
+    m.focus = 24 / columns - 2;
+    p->draw_settings(&m, rows, 24, "Graphics", true);
+    const rl_menu_row *r = &rows[m.focus];
+    int edge = (int)((r->y + r->h - m.scroll) * scale);
+    int center = (int)((r->x + r->w / 2) * scale);
+    CHECK_EQ(m.cv.px[((size_t)edge * w + (size_t)center) * 4 + 2], 255);
+    float thumb = (float)(end - top) * view / content;
+    for (int pos = 0; pos <= 3; pos++) {
+        m.sidebar = pos != 2;
+        m.focus = 23;
+        m.scroll = pos == 1 ? (content - view) / 2 : 0;
+        p->draw_settings(&m, rows, pos == 3 ? 2 : 24, "Graphics", true);
+        int first = -1, last = -1, track = 0;
+        for (int y = 0; y < (int)h; y++) {
+            const uint8_t *px = m.cv.px + ((size_t)y * w + (size_t)x) * 4;
+            if (px[0] == 0x41 && px[1] == 0x49 && px[2] == 0x56)
+                track++;
+            if (px[0] == 0x89 && px[1] == 0xb4 && px[2] == 0xff) {
+                if (first < 0)
+                    first = y;
+                last = y;
+            }
+        }
+        if (pos == 3) {
+            CHECK_EQ(first, -1);
+            CHECK_EQ(track, 0);
+        } else {
+            CHECK(fabsf((float)(last - first + 1) - thumb) < 2);
+            CHECK(fabsf((float)(first - top) - ((float)(end - top) - thumb) * (float)pos / 2) < 2);
+            CHECK(fabsf((float)(end - top - track) - thumb) < 3);
+        }
+    }
+    free(m.cv.px);
+}
+
+TEST(menu_scrollbar_follows_the_whole_list)
+{
+    fresh(true, "bar");
+    check_scrollbar(1920, 1080, 0.6f, 2, 1899, 205, 1021);
+    check_scrollbar(1280, 720, 0.5f, 1, 1100, 170, 672);
+    cleanup();
+}
+
 TEST(menu_controls_page_keeps_the_picture_in_place_while_the_rows_scroll)
 {
     mock_controls();
@@ -1938,6 +2545,180 @@ static void load_test_fonts(void)
     }
 }
 
+TEST(menu_graphics_profile_auto_keeps_the_gpu_profile_after_accept)
+{
+    fresh(true, "graphics_profile");
+    CHECK_EQ(rl_settings_set("picture.aa", "off"), RL_SETTING_OK);
+    rl_upscale_set_in_frame(true);
+    bool seeded = rl_settings_profile("picture.upscaler", "dlss") == RL_SETTING_OK;
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    bool opened = rl_menu_show_page("Graphics");
+    rl_menu_nav(RL_MENU_ACCEPT);
+    int auto_row = find("Auto (DLSS on this GPU)");
+    int focus = rl_menu_test_focus();
+    rl_menu_nav(RL_MENU_ACCEPT);
+    int source = rl_settings_origin("picture.upscaler");
+    rl_upscale_set_in_frame(false);
+    cleanup();
+    CHECK(seeded && opened);
+    CHECK_EQ(auto_row, 0);
+    CHECK_EQ(focus, auto_row);
+    CHECK_EQ(source, RL_SETTING_FROM_PROFILE);
+}
+
+static bool graphics_header_has_adapter(void)
+{
+    uint32_t w, h;
+    int32_t dirty[4];
+    const uint8_t *pixels = rl_menu_pixels(&w, &h, dirty);
+    if (!pixels || h < 140)
+        return false;
+    for (uint32_t y = 85; y < 135; y++) {
+        const uint8_t *right = pixels + (size_t)y * w * 4;
+        for (uint32_t x = w * 3 / 4; x < w - 25; x++)
+            if (memcmp(right + x * 4, right + (w - 1) * 4, 4))
+                return true;
+    }
+    return false;
+}
+
+TEST(menu_graphics_does_not_show_a_gpu_from_the_hardware_profile)
+{
+    fresh(true, "gpu_header_unavailable");
+    CHECK_EQ(rl_settings_set("profile", "false"), RL_SETTING_OK);
+    rl_hwprofile_apply(&(rl_hw){ .gpu = "Not the active Vulkan device" });
+    rl_menu_view(1280, 800, 0);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(rl_menu_show_page("Graphics"));
+    uint32_t w, h;
+    int32_t dirty[4];
+    CHECK(rl_menu_pixels(&w, &h, dirty));
+    CHECK(!graphics_header_has_adapter());
+    cleanup();
+}
+
+TEST(menu_graphics_anti_aliasing_off_explains_what_is_disabled)
+{
+    fresh(true, "aa_help");
+    const rl_setting_def *aa = rl_settings_def("picture.aa");
+    CHECK(aa && aa->nchoices && aa->choice_help);
+    CHECK(!strcmp(aa->choices[0], "off"));
+    CHECK(!strcmp(aa->choice_help[0], "Skips extra smoothing of jagged edges"));
+    cleanup();
+}
+
+TEST(menu_graphics_cards_render_and_open_ordered_choices_at_both_sizes)
+{
+    fresh(true, "graphics_design");
+    load_test_fonts();
+    const rlvk_dev *device = NULL;
+    if (getenv("RELIFT_MENU_SHOTS")) {
+        CHECK_EQ(rl_settings_set("profile", "false"), RL_SETTING_OK);
+        device = rl_vkdev();
+        if (device)
+            CHECK(!strcmp(rl_vkdev_active_name(), device->name));
+        CHECK_EQ(rl_settings_set("picture.aa", "off"), RL_SETTING_OK);
+    }
+    const uint32_t widths[] = {1280, 390}, heights[] = {800, 844};
+    const char *const graphics[] = {"graphics-desktop-light", "graphics-desktop-dark",
+                                    "graphics-phone-light", "graphics-phone-dark"};
+    const char *const picker[] = {"picker-desktop-light", "picker-desktop-dark",
+                                  "picker-phone-light", "picker-phone-dark"};
+    for (int size = 0; size < 2; ++size) {
+        for (int dark = 0; dark < 2; ++dark) {
+            rl_menu_view(widths[size], heights[size], 0);
+            rl_menu_set_dark(dark);
+            rl_menu_open(RL_MENU_SETTINGS, false);
+            CHECK(rl_menu_show_page("Graphics"));
+            CHECK_EQ(find("Upscaling"), 0);
+            CHECK_EQ(find("Anti-aliasing"), 1);
+            CHECK_EQ(find("Frame generation"), 2);
+            CHECK(rl_menu_test_values_at_right() > 0);
+            if (device && *device->name && !size)
+                CHECK(graphics_header_has_adapter());
+            shot(graphics[2 * size + dark]);
+            uint32_t w, h;
+            int32_t dirty[4];
+            CHECK(rl_menu_pixels(&w, &h, dirty));
+            int hit = -1;
+            float x = size ? 350 : 1215;
+            uint32_t y = 0;
+            for (; y < h; ++y)
+                if (rl_menu_default_presenter.hit(NULL, x, (float)y, &hit) == H_ROW && hit == 0)
+                    break;
+            CHECK(y < h);
+            rl_menu_pointer(0, x, (float)y + 4);
+            rl_menu_pointer(2, x, (float)y + 4);
+            CHECK_EQ(find("Auto (Off in window)"), 0);
+            CHECK_EQ(find("NVIDIA DLSS"), 1);
+            CHECK_EQ(find("AMD FSR 3"), 2);
+            CHECK_EQ(find("AMD FSR 2"), 3);
+            shot(picker[2 * size + dark]);
+            rl_menu_nav(RL_MENU_BACK);
+            CHECK_EQ(rl_menu_test_focus(), 0);
+            rl_menu_close();
+        }
+    }
+    rl_wu_reset_fonts();
+    cleanup();
+}
+
+TEST(menu_picture_shows_unavailable_screenfx_without_values)
+{
+    fresh(false, "screenfx_unavailable");
+    rl_menu_view(1280, 800, 0);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(rl_menu_show_page("Picture"));
+    int grade = find("Color grade"), preset = find("ScreenFX preset"), strength = find("Strength");
+    int fps = find("FPS counter");
+    CHECK(grade >= 0 && preset == grade + 1 && strength == preset + 1 && fps == strength + 1);
+    CHECK(find("HDR output") > fps);
+    char value[96] = "";
+    CHECK_EQ(rl_menu_test_row_value("ScreenFX preset", value, sizeof value), 1);
+    CHECK(!*value);
+    CHECK_EQ(rl_menu_test_row_value("Strength", value, sizeof value), 1);
+    CHECK(!*value);
+    cleanup();
+}
+
+TEST(menu_slider_edit_footer_appears_and_edits_stop_at_bounds)
+{
+    const uint32_t size[][2] = {{1280, 800}, {390, 844}};
+    for (int i = 0; i < 2; ++i) {
+        fresh(false, "edit_footer");
+        rl_menu_view(size[i][0], size[i][1], 0);
+        rl_menu_open(RL_MENU_SETTINGS, false);
+        CHECK(rl_menu_show_page("Sound"));
+        int volume = find("Volume");
+        for (int j = 0; j < 10 && rl_menu_test_focus() != volume; ++j)
+            rl_menu_nav(RL_MENU_DOWN);
+        CHECK_EQ(rl_menu_test_focus(), volume);
+        uint32_t w, h;
+        int32_t box[4];
+        const uint8_t *pixels = rl_menu_pixels(&w, &h, box);
+        CHECK(pixels && h >= 55);
+        size_t len = (size_t)w * 45 * 4;
+        size_t start = (size_t)w * (h - 55) * 4;
+        uint8_t *before = malloc(len);
+        CHECK(before);
+        memcpy(before, pixels + start, len);
+        rl_menu_nav(RL_MENU_ACCEPT);
+        pixels = rl_menu_pixels(&w, &h, box);
+        bool changed = pixels && memcmp(before, pixels + start, len);
+        free(before);
+        CHECK(changed);
+        rl_menu_nav(RL_MENU_RIGHT);
+        CHECK_EQ(rl_setting_int("audio.volume"), 100);
+        for (int j = 0; j < 25; ++j)
+            rl_menu_nav(RL_MENU_LEFT);
+        CHECK_EQ(rl_setting_int("audio.volume"), 0);
+        rl_menu_nav(RL_MENU_BACK);
+        CHECK_EQ(rl_setting_int("audio.volume"), 100);
+        CHECK_EQ(rl_menu_test_focus(), volume);
+        cleanup();
+    }
+}
+
 TEST(menu_controls_page_screenshots_wide_narrow_phone_light_dark_and_keyboard)
 {
     mock_controls();
@@ -1956,5 +2737,20 @@ TEST(menu_controls_page_screenshots_wide_narrow_phone_light_dark_and_keyboard)
     CHECK_EQ(controls_page(2400, 1350, 0, true, "controls-wide-keyboard").layout, 1);
     CHECK_EQ(controls_page(1440, 1080, 0, false, "controls-narrow-keyboard").layout, 2);
     rl_wu_reset_fonts();
+    cleanup();
+}
+
+TEST(menu_settings_that_need_a_capability_show_only_where_the_host_has_it)
+{
+    fresh(false, "caps");
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(rl_menu_show_page("Graphics"));
+    CHECK(find("Window size") >= 0);
+    rl_menu_set_caps(RL_CAP_ALL & ~RL_CAP_WINDOW_SIZE);
+    CHECK(rl_menu_show_page("Graphics"));
+    CHECK(find("Window size") < 0);
+    rl_menu_set_caps(RL_CAP_ALL);
+    CHECK(rl_menu_show_page("Graphics"));
+    CHECK(find("Window size") >= 0);
     cleanup();
 }

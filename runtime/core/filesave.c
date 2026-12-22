@@ -25,6 +25,9 @@
 #include <string.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#if defined(__wasi__)
+#include <wasi/api.h>
+#endif
 
 #if defined(_WIN32)
 #include <direct.h>
@@ -311,8 +314,13 @@ static void report(const char *path, const char *message, int error)
 static rl_file_save_result discard(const rl_file_save *save, rl_file_save_result result)
 {
     int error = errno;
+    if (result == RL_FILE_SAVE_FAILED && save->retain_on_failure)
+        return result;
     if (remove_temporary(save) != 0 && errno != ENOENT) {
-        report(save->path, "could not delete temporary save", errno);
+        if (!save->quiet)
+            report(save->path, "could not delete temporary save", errno);
+        else if (error)
+            errno = error;
         return RL_FILE_SAVE_CLEANUP_FAILED;
     }
     errno = error;
@@ -321,8 +329,12 @@ static rl_file_save_result discard(const rl_file_save *save, rl_file_save_result
 
 /* FAILED means the destination did not change; CLEANUP_FAILED here means it
  * is visible (the fallback linked it), but the staging name could not be removed. */
-static rl_file_save_result publish(const rl_file_save *save, publish_mode mode)
+static rl_file_save_result publish(const rl_file_save *save, publish_mode mode, const rl_file_save_guard *guard)
 {
+    if (guard && !guard->can_publish(guard->user)) {
+        errno = EBUSY;
+        return RL_FILE_SAVE_FAILED;
+    }
 #if defined(_WIN32)
     return move(save, mode == EXCLUSIVE) ? RL_FILE_SAVE_COMMITTED : RL_FILE_SAVE_FAILED;
 #else
@@ -365,10 +377,10 @@ static void free_paths(rl_file_save *save)
     errno = error;
 }
 
-static FILE *create_stage(rl_file_save *save, bool *collision)
+static FILE *create_stage(rl_file_save *save, bool *collision, bool update)
 {
 #if defined(_WIN32)
-    int flags = _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY | _O_NOINHERIT;
+    int flags = (update ? O_RDWR : _O_WRONLY) | _O_CREAT | _O_EXCL | _O_BINARY | _O_NOINHERIT;
     int perm = _S_IREAD | _S_IWRITE;
     int fd = _wopen(save->tmp, flags, perm);
     bool interrupted = fd < 0 && errno == EINTR;
@@ -378,7 +390,7 @@ static FILE *create_stage(rl_file_save *save, bool *collision)
         *collision = interrupted && errno == EEXIST;
         return NULL;
     }
-    FILE *f = _fdopen(fd, "wb");
+    FILE *f = _fdopen(fd, update ? "w+b" : "wb");
     if (!f) {
         int error = errno;
         _close(fd);
@@ -386,10 +398,11 @@ static FILE *create_stage(rl_file_save *save, bool *collision)
         save->begin_error = discard(save, RL_FILE_SAVE_FAILED);
     }
 #else
-    FILE *f = fopen(save->tmp, "wbx");
+    const char *mode = update ? "w+bx" : "wbx";
+    FILE *f = fopen(save->tmp, mode);
     bool interrupted = !f && errno == EINTR;
     if (interrupted)
-        RETRY_EINTR(f, fopen(save->tmp, "wbx"), !f);
+        RETRY_EINTR(f, fopen(save->tmp, mode), !f);
     *collision = !f && interrupted && errno == EEXIST;
 #endif
     return f;
@@ -404,6 +417,12 @@ static FILE *save_begin(rl_file_save *save, const char *path, const char *stage,
     }
 #if defined(_WIN32)
     long pid = (long)_getpid();
+#elif defined(__wasi__)
+    long pid = 0;
+    if (__wasi_random_get((uint8_t *)&pid, sizeof pid) != 0) {
+        errno = EIO;
+        return NULL;
+    }
 #else
     long pid = (long)getpid();
 #endif
@@ -432,7 +451,7 @@ static FILE *save_begin(rl_file_save *save, const char *path, const char *stage,
 #endif
         create_parents = false;
         bool collision = false;
-        save->file = create_stage(save, &collision);
+        save->file = create_stage(save, &collision, false);
         if (!collision)
             break;
         /* An interrupted exclusive open did not give us ownership of this
@@ -459,6 +478,65 @@ FILE *rl_file_save_begin(rl_file_save *save, const char *path, const char *stage
     return save_begin(save, path, stage, false);
 }
 
+bool rl_file_save_resume_recoverable(rl_file_save *save, const char *path, const char *stage, FILE *file)
+{
+    *save = (rl_file_save){ .file = file, .path = path, .begin_error = RL_FILE_SAVE_FAILED };
+#if defined(_WIN32)
+    save->target = wide_path(path);
+    save->tmp = wide_path(stage);
+    if (!save->target || !save->tmp)
+        goto failed;
+#else
+    size_t cap = strlen(stage) + 1;
+    save->tmp = malloc(cap);
+    if (!save->tmp)
+        goto failed;
+    memcpy(save->tmp, stage, cap);
+#endif
+    return true;
+failed:
+    save->file = NULL;
+    free_paths(save);
+    return false;
+}
+
+bool rl_file_save_sync(FILE *file)
+{
+    return fflush(file) == 0 && !ferror(file) && sync_file(file);
+}
+
+FILE *rl_file_save_begin_recoverable(rl_file_save *save, const char *path, const char *stage)
+{
+    if (!rl_file_save_resume_recoverable(save, path, stage, NULL))
+        return NULL;
+    if (remove_temporary(save) != 0 && errno != ENOENT)
+        goto failed;
+    bool collision = false;
+    save->file = create_stage(save, &collision, true);
+    if (save->file)
+        return save->file;
+failed:
+    free_paths(save);
+    return NULL;
+}
+
+bool rl_file_save_clear_recoverable(const char *stage)
+{
+    int r;
+#if defined(_WIN32)
+    wchar_t *wide = wide_path(stage);
+    if (!wide)
+        return false;
+    RETRY_EINTR(r, _wremove(wide), r < 0);
+    int error = errno;
+    free(wide);
+    errno = error;
+#else
+    RETRY_EINTR(r, unlink(stage), r < 0);
+#endif
+    return r == 0 || errno == ENOENT;
+}
+
 bool rl_file_save_cli_path(char *out, size_t size, const char *arg)
 {
 #if defined(_WIN32)
@@ -474,6 +552,27 @@ bool rl_file_save_cli_path(char *out, size_t size, const char *arg)
     int n = snprintf(out, size, "%s", arg);
     return n >= 0 && (size_t)n < size;
 #endif
+}
+
+#if defined(_WIN32)
+wchar_t *rl_file_save_wide_path(const char *path) { return wide_path(path); }
+typedef wchar_t save_path_char;
+static save_path_char *duplicate_save_path(const char *path) { return wide_path(path); }
+#else
+typedef char save_path_char;
+static save_path_char *duplicate_save_path(const char *path) { return strdup(path); }
+#endif
+
+bool rl_file_save_make_parents(const char *path)
+{
+    save_path_char *copy = duplicate_save_path(path);
+    if (!copy)
+        return false;
+    bool result = make_parents(copy);
+    int error = errno;
+    free(copy);
+    errno = error;
+    return result;
 }
 
 FILE *rl_file_save_open(const char *path)
@@ -536,7 +635,8 @@ static bool same_contents(const rl_file_save *save)
     }
 }
 
-static rl_file_save_result finish(rl_file_save *save, bool ok, publish_mode mode, bool *interrupted)
+static rl_file_save_result finish(rl_file_save *save, bool ok, publish_mode mode, bool *interrupted,
+                                  const rl_file_save_guard *guard)
 {
     FILE *f = save->file;
     ok = ok && !ferror(f);
@@ -555,12 +655,16 @@ static rl_file_save_result finish(rl_file_save *save, bool ok, publish_mode mode
         ok = false;
     }
     errno = error;
+    if (guard && !guard->owns_stage(save, guard->user)) {
+        errno = EBUSY;
+        return RL_FILE_SAVE_CLEANUP_FAILED;
+    }
     if (!ok || unchanged)
         return discard(save, ok ? RL_FILE_SAVE_UNCHANGED : RL_FILE_SAVE_FAILED);
 
 #if defined(_WIN32) || defined(__wasi__)
     /* Win32 uses a write-through move. WASI need not support syncing directories. */
-    rl_file_save_result result = publish(save, mode);
+    rl_file_save_result result = publish(save, mode, guard);
     return result == RL_FILE_SAVE_FAILED ? discard(save, result) : result;
 #else
     /* All potentially fallible preparation must happen before the commit point. */
@@ -573,7 +677,7 @@ static rl_file_save_result finish(rl_file_save *save, bool ok, publish_mode mode
                     (dest_slash && temp_slash && dest_slash - save->path == temp_slash - save->tmp &&
                      !memcmp(save->path, save->tmp, (size_t)(dest_slash - save->path)));
     int source = same_dir ? -1 : open_parent(save->tmp);
-    rl_file_save_result result = !same_dir && source < 0 ? RL_FILE_SAVE_FAILED : publish(save, mode);
+    rl_file_save_result result = !same_dir && source < 0 ? RL_FILE_SAVE_FAILED : publish(save, mode, guard);
     if (result == RL_FILE_SAVE_FAILED) {
         error = errno;
         close(parent);
@@ -589,8 +693,11 @@ static rl_file_save_result finish(rl_file_save *save, bool ok, publish_mode mode
         error = errno;
         ok = false;
     }
-    if (!ok)
-        report(save->path, "save published, but durability could not be confirmed", error);
+    if (!ok) {
+        if (!save->quiet)
+            report(save->path, "save published, but durability could not be confirmed", error);
+        errno = error;
+    }
     if (result == RL_FILE_SAVE_CLEANUP_FAILED) {
         errno = cleanup_error;
         return result;
@@ -599,21 +706,34 @@ static rl_file_save_result finish(rl_file_save *save, bool ok, publish_mode mode
 #endif
 }
 
-static rl_file_save_result save_end(rl_file_save *save, bool ok, publish_mode mode, bool *interrupted)
+static rl_file_save_result save_end(rl_file_save *save, bool ok, publish_mode mode, bool *interrupted,
+                                  const rl_file_save_guard *guard)
 {
     if (!save->file)
         return save->begin_error;
-    rl_file_save_result result = finish(save, ok, mode, interrupted);
+    rl_file_save_result result = finish(save, ok, mode, interrupted, guard);
     save->file = NULL;
     free_paths(save);
     return result;
 }
 
-rl_file_save_result rl_file_save_end(rl_file_save *save, bool ok) { return save_end(save, ok, REPLACE, NULL); }
+FILE *rl_file_save_begin_mkdirs(rl_file_save *save, const char *path)
+{
+    return save_begin(save, path, NULL, true);
+}
+
+rl_file_save_result rl_file_save_end_checked(rl_file_save *save, bool ok, const rl_file_save_guard *guard)
+{
+    if (!guard || !guard->owns_stage || !guard->can_publish)
+        return rl_file_save_end(save, false);
+    return save_end(save, ok, guard->exclusive ? EXCLUSIVE : REPLACE, NULL, guard);
+}
+
+rl_file_save_result rl_file_save_end(rl_file_save *save, bool ok) { return save_end(save, ok, REPLACE, NULL, NULL); }
 
 rl_file_save_result rl_file_save_end_if_changed(rl_file_save *save, bool ok)
 {
-    return save_end(save, ok, REPLACE_IF_CHANGED, NULL);
+    return save_end(save, ok, REPLACE_IF_CHANGED, NULL, NULL);
 }
 
 static rl_file_save_result save_write(const char *path, const void *data, size_t len, publish_mode mode)
@@ -626,7 +746,7 @@ static rl_file_save_result save_write(const char *path, const void *data, size_t
         errno = 0;
         bool ok = (len == 0 || fwrite(data, 1, len, f) == len) && !ferror(f);
         bool interrupted = !ok && errno == EINTR;
-        rl_file_save_result result = save_end(&save, ok, mode, &interrupted);
+        rl_file_save_result result = save_end(&save, ok, mode, &interrupted, NULL);
         /* A partial buffered write/flush leaves unknown stream state. Replay
          * the caller's entire buffer, only after the failed stage is gone. */
         if (result != RL_FILE_SAVE_FAILED || !interrupted || !retries)

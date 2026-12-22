@@ -253,37 +253,19 @@ fn unwind_starts(img: &[u8], hdr: usize) -> Vec<u64> {
 /// address plus the word. Code before relocation uses this (the dynamic
 /// loader and the runtime start-up) because it has no GOT to read yet.
 fn inline_literal_targets(img: &[u8], text: usize, size: usize) -> Vec<u64> {
-    const BL_PLUS_8: u32 = 0x9400_0002;
-    let end = (text + size).min(img.len());
-    let mut out = Vec::new();
-    let mut pc = text;
-    while pc + 20 <= end {
-        let (Some(bl), Some(word), Some(ldr), Some(sxtw), Some(add)) = (
-            u32_at(img, pc),
-            u32_at(img, pc + 4),
-            u32_at(img, pc + 8),
-            u32_at(img, pc + 12),
-            u32_at(img, pc + 16),
-        ) else {
-            break;
-        };
-        let n = ldr & 0x1f;
-        if bl == BL_PLUS_8
-            && ldr == 0xb940_03c0 | n
-            && sxtw == 0x9340_7c00 | (n << 5) | n
-            && add == 0x8b1e_0000 | (n << 5) | n
-        {
-            let at = (pc + 4) as i64 + i64::from(word as i32);
-            if let Ok(t) = u64::try_from(at)
-                && (text as u64..end as u64).contains(&t)
-                && t % 4 == 0
-            {
-                out.push(t);
-            }
-        }
-        pc += 4;
-    }
-    out
+    let end = text.saturating_add(size).min(img.len());
+    let Some(code) = img.get(text..end) else {
+        return Vec::new();
+    };
+    code.windows(20)
+        .step_by(4)
+        .enumerate()
+        .filter_map(|(i, words)| {
+            let offset = relift_cpu_arm64::literal::address_offset(words)?;
+            let target = (text + i * 4 + 4).checked_add_signed(offset as isize)?;
+            ((text..end).contains(&target) && target % 4 == 0).then_some(target as u64)
+        })
+        .collect()
 }
 
 /// The values the module's relocations store, as image offsets. A PLT
@@ -810,6 +792,32 @@ pub struct Fp {
     pub exec: Exec,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum ModMemory {
+    Fixed(u32),
+    Scaled { key: String, steps: Vec<(f64, u32)> },
+}
+
+impl ModMemory {
+    fn c_initializer(&self) -> String {
+        match self {
+            Self::Fixed(mib) => format!("{{ {mib}u, 0, 0, 0 }}"),
+            Self::Scaled { key, steps } => {
+                let rows = steps
+                    .iter()
+                    .map(|(bound, mib)| format!("{{ {bound:?}, {mib}u }}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!(
+                    "{{ 0u, {}, (const rl_memory_step[]){{ {rows} }}, {}u }}",
+                    c_string(key),
+                    steps.len()
+                )
+            }
+        }
+    }
+}
+
 /// What the runtime's loader is told about the process: the NPDM's
 /// parameters and the console it runs on.
 #[derive(Clone, Copy, Debug)]
@@ -824,28 +832,12 @@ pub struct Process<'a> {
     /// Base pool in MiB, zero for the console default.
     pub application_memory_mib: u32,
     /// Extra MiB per bundled mod in declaration order.
-    pub mod_memory_mib: &'a [u32],
+    pub mod_memory_mib: &'a [ModMemory],
 }
 
 /// `s` as a C string literal; printable ASCII passes through, anything else
 /// becomes an octal escape.
-fn c_string(s: &str) -> String {
-    let mut out = String::from('"');
-    for b in s.bytes() {
-        match b {
-            b'"' | b'\\' => {
-                out.push('\\');
-                out.push(char::from(b));
-            }
-            0x20..=0x7e => out.push(char::from(b)),
-            _ => {
-                let _ = write!(out, "\\{b:03o}");
-            }
-        }
-    }
-    out.push('"');
-    out
-}
+use relift_guest::c_string;
 
 /// The files that describe the placed modules to the runtime's loader and
 /// hold their images, with the process parameters from `npdm` and the
@@ -1023,8 +1015,8 @@ fn program_c(
         let s = p.nso.segments;
         let _ = writeln!(
             t,
-            "    {{ {:?}, UINT64_C({:#x}), rl_image{i}, {}u, {}u, {}u, {}u, {}u, {}u, {}u, {}u, \"{}\" }},",
-            p.name,
+            "    {{ {}, UINT64_C({:#x}), rl_image{i}, {}u, {}u, {}u, {}u, {}u, {}u, {}u, {}u, \"{}\" }},",
+            c_string(&p.name),
             p.base,
             p.nso.image.len(),
             s[0].memory_offset,
@@ -1037,13 +1029,13 @@ fn program_c(
             p.nso.build_id_hex()
         );
     }
-    let extras = if mod_memory_mib.iter().any(|&n| n != 0) {
+    let extras = if mod_memory_mib.iter().any(|n| *n != ModMemory::Fixed(0)) {
         let values = mod_memory_mib
             .iter()
-            .map(|mib| format!("{mib}u"))
+            .map(ModMemory::c_initializer)
             .collect::<Vec<_>>()
             .join(", ");
-        format!("(const uint32_t[]){{ {values} }}")
+        format!("(const rl_switch_mod_budget[]){{ {values} }}")
     } else {
         "0".to_string()
     };
@@ -1334,6 +1326,24 @@ mod tests {
     }
 
     #[test]
+    fn inline_literal_roots_require_an_address_result() {
+        for n in [30, 31] {
+            let img: Vec<u8> = [
+                0x9400_0002u32,
+                0x0000_0010,
+                0xb940_03c0 | n,
+                0x9340_7c00 | n << 5 | n,
+                0x8b1e_0000 | n << 5 | n,
+                0xd65f_03c0,
+            ]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect();
+            assert!(inline_literal_targets(&img, 0, img.len()).is_empty());
+        }
+    }
+
+    #[test]
     fn packed_relative_relocations() {
         let mut img = vec![0u8; 0x200];
         let put =
@@ -1432,7 +1442,14 @@ mod tests {
                 console: Console::Switch,
                 display_version: None,
                 application_memory_mib: 4096,
-                mod_memory_mib: &[0, 32, 128],
+                mod_memory_mib: &[
+                    ModMemory::Fixed(0),
+                    ModMemory::Fixed(32),
+                    ModMemory::Scaled {
+                        key: "distance".into(),
+                        steps: vec![(1., 0), (4., 128)],
+                    },
+                ],
             },
             &[],
             &[],
@@ -1442,7 +1459,12 @@ mod tests {
         );
         let c = std::str::from_utf8(&files.iter().find(|f| f.name == "program.c").unwrap().bytes)
             .unwrap();
-        assert!(c.contains("4096u, (const uint32_t[]){ 0u, 32u, 128u }"));
+        assert!(
+            c.contains("4096u, (const rl_switch_mod_budget[]){ { 0u, 0, 0, 0 }, { 32u, 0, 0, 0 }")
+        );
+        assert!(
+            c.contains("\"distance\", (const rl_memory_step[]){ { 1.0, 0u }, { 4.0, 128u } }, 2u")
+        );
     }
 
     #[test]

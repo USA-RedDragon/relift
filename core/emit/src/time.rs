@@ -190,7 +190,9 @@ pub(crate) fn emit(
             let plain = match n {
                 _ if words => format!("r_ = ({t})({});", words_load(n, "a_")),
                 1 | 2 | 4 | 8 | 16 => format!("r_ = rl_ld{}(mem, a_);", 8 * n),
-                _ => format!("r_ = 0; memcpy(&r_, mem + a_, {n});"),
+                _ => format!(
+                    "r_ = 0; for (unsigned i_ = 0; i_ < {n}; ++i_) r_ |= ({t})rl_ld8(mem, a_ + i_) << (8 * i_);"
+                ),
             };
             let mut s = format!("({{ uint64_t a_ = (uint64_t){}; {t} r_;", val(*addr));
             match device_cond(io, bits, n, *kind, false, "a_") {
@@ -252,7 +254,9 @@ pub(crate) fn emit(
             let plain = match n {
                 _ if words => words_store(n, "a_", "v_"),
                 1 | 2 | 4 | 8 | 16 => format!("rl_st{}(mem, a_, d_);", 8 * n),
-                _ => format!("memcpy(mem + a_, &d_, {n});"),
+                _ => format!(
+                    "for (unsigned i_ = 0; i_ < {n}; ++i_) rl_st8(mem, a_ + i_, (uint8_t)(d_ >> (8 * i_)));"
+                ),
             };
             let plain = format!("RL_E_WATCH(a_, {n}); {plain}");
             let mut s = format!(

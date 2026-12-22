@@ -717,6 +717,23 @@ pub fn lift_superset(
     image_id: [u8; 32],
     keys: &[u32],
 ) -> Lifted {
+    lift_with_hooks(rom, report, ram, image_id, keys, None)
+}
+
+/// Supplies hooks for a bank (or [`FIXED`]), function entry and instructions.
+pub type Hooks<'a> =
+    &'a (dyn Fn(u32, u64, &[(u64, bool)]) -> BTreeMap<u64, Vec<relift_emit::Hook>> + Sync);
+
+/// [`lift_superset`] with optional cartridge hooks.
+#[must_use]
+pub fn lift_with_hooks(
+    rom: &[u8],
+    report: &Report,
+    ram: &[(u16, u16)],
+    image_id: [u8; 32],
+    keys: &[u32],
+    hooks: Option<Hooks<'_>>,
+) -> Lifted {
     let fe = Gb::new();
     let mut lifted = Lifted::default();
     let mut groups: BTreeMap<u32, Vec<(Loc, Lifts)>> = BTreeMap::new();
@@ -823,6 +840,9 @@ pub fn lift_superset(
             image_id,
             enter_anywhere: Some(0xFFFF),
             entry_ranges: true,
+            hooks: hooks.map_or_else(BTreeMap::new, |source| {
+                relift_emit::collect_hooks(&fns, &|entry, insts| source(key, entry, insts))
+            }),
             ..Options::default()
         };
         let output = relift_emit::emit(&fe, &fns, &[], &opts);
@@ -893,23 +913,7 @@ pub enum Save<'a> {
 
 pub use relift_guest::Entry;
 
-fn c_string(s: &str) -> String {
-    let mut o = String::from("\"");
-    for b in s.bytes() {
-        match b {
-            b'"' => o.push_str("\\\""),
-            b'\\' => o.push_str("\\\\"),
-            // Avoid C11 trigraphs in literal paths and titles.
-            b'?' => o.push_str("\\077"),
-            0x20..=0x7E => o.push(char::from(b)),
-            _ => {
-                let _ = write!(o, "\\{b:03o}");
-            }
-        }
-    }
-    o.push('"');
-    o
-}
+use relift_guest::c_string;
 
 /// A learned file as the program writes it: lines `BBB:AAAA` (a ROM
 /// location, bank and address in hex) and `ram AAAA KKK` (a RAM address
@@ -1176,6 +1180,10 @@ fn lift_ram(ram: &[(u16, u16)], image_id: [u8; 32], lifted: &mut Lifted) {
         let symbol = format!("rl_unit_gb_ram{i}");
         let opts = Options {
             unit_name: format!("ram{i}"),
+            enter_anywhere: list
+                .iter()
+                .any(|s| s.keys.len() > relift_gb_analyze::MAX_KEYS)
+                .then_some(0xFFFF),
             unit_symbol: symbol.clone(),
             io_map: device_map(),
             regs_in_context: true,
@@ -1279,9 +1287,26 @@ pub fn program_c(
     live: &[(u32, u16, u16, String)],
     p: &Program<'_>,
 ) -> String {
+    program_c_with_mods(units, sleds, ram, halt_bug, live, p, false)
+}
+
+/// [`program_c`] with the shared runtime bundled-mod table when present.
+#[must_use]
+pub fn program_c_with_mods(
+    units: &[Unit],
+    sleds: &[(u32, u16, u16)],
+    ram: &[(u16, u16, String)],
+    halt_bug: &[(u32, u16, String)],
+    live: &[(u32, u16, u16, String)],
+    p: &Program<'_>,
+    bundled: bool,
+) -> String {
     let mut t = String::from(
         "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include <relift/finish.h>\n#include \"gbmain.h\"\n",
     );
+    if bundled {
+        t.push_str("extern const rl_mods RL_MODS_BUNDLED;\n");
+    }
     for u in units {
         let _ = writeln!(t, "extern const rl_unit {};", u.symbol);
     }
@@ -1373,7 +1398,7 @@ pub fn program_c(
     }
     let _ = write!(
         t,
-        "    rl_gb_program prog = {{ rl_gb_rom, rl_gb_rom_len, units, {}u, {}, {}, {}, {}, {}, {}u, {}, {}u, {}, {}u, {}, {}u }};\n    int status = rl_gb_main(&prog, argc, argv);\n{}    return rl_finish_main(status);\n}}\n",
+        "    rl_gb_program prog = {{ rl_gb_rom, rl_gb_rom_len, units, {}u, {}, {}, {}, {}, {}, {}u, {}, {}u, {}, {}u, {}, {}u, {} }};\n    int status = rl_gb_main(&prog, argc, argv);\n{}    return rl_finish_main(status);\n}}\n",
         units.iter().filter(listed).count(),
         c_string(p.title),
         c_string(p.model),
@@ -1395,6 +1420,7 @@ pub fn program_c(
         halt_bug.len(),
         if live.is_empty() { "NULL" } else { "live" },
         live.len(),
+        if bundled { "&RL_MODS_BUNDLED" } else { "NULL" },
         match p.entry {
             Entry::Ios => "    rl_ios_flush();\n",
             Entry::Android | Entry::Main => "",
@@ -1791,7 +1817,13 @@ mod tests {
             "{}",
             &c[..c.len().min(3000)]
         );
-        eprintln!("SLOT units={} bytes={}", l.units.len(), c.len());
+        for key in 0..0x200 {
+            let target = keyed(key, 0xD820);
+            assert!(
+                !c.contains(&format!("c->pc = UINT64_C({target:#x});")),
+                "opcode {key:#x} lost its local dispatch edge"
+            );
+        }
     }
 
     #[test]

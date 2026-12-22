@@ -62,6 +62,11 @@ static int64_t wrap(const vi_clock *c, int64_t d)
 
 int64_t vi_clock_at(const vi_clock *c, int64_t k) { return c->epoch + k * c->period; }
 
+int64_t vi_clock_interval(const vi_clock *c, int64_t prev, uint32_t interval)
+{
+    return vi_clock_at(c, vi_clock_index(c, prev) + interval);
+}
+
 int64_t vi_clock_turn(const vi_clock *c, int64_t now, int64_t *last)
 {
     int64_t k = vi_clock_index(c, vi_clock_after(c, now));
@@ -71,9 +76,63 @@ int64_t vi_clock_turn(const vi_clock *c, int64_t now, int64_t *last)
     return k;
 }
 
+void vi_clock_panel_flip(vi_clock *c, int64_t shown, int64_t tick)
+{
+    if (!c->lock || tick <= 0 || tick > VI_VSYNC_NS * 2)
+        return;
+    int64_t period = (VI_VSYNC_NS + tick / 2) / tick * tick;
+    if (c->period < VI_VSYNC_NS - VI_VSYNC_NS / 100 || c->period > VI_VSYNC_NS + VI_VSYNC_NS / 100)
+        return;
+    if (period < VI_VSYNC_NS - VI_VSYNC_NS / 100 || period > VI_VSYNC_NS + VI_VSYNC_NS / 100) {
+        int64_t k = vi_clock_index(c, shown);
+        c->epoch = vi_clock_at(c, k) - k * VI_VSYNC_NS;
+        c->period = VI_VSYNC_NS;
+        c->steady = false;
+        return;
+    }
+
+    int64_t k = vi_clock_index(c, shown);
+    int64_t at = vi_clock_at(c, k);
+
+    int64_t error = (shown - at) % tick;
+    if (error > tick / 2)
+        error -= tick;
+    if (error < -tick / 2)
+        error += tick;
+    int64_t phase = error;
+    if (error > SLEW_NS)
+        error = SLEW_NS;
+    if (error < -SLEW_NS)
+        error = -SLEW_NS;
+    c->period = period;
+    c->epoch = at + error - k * period;
+    c->phase = phase - error;
+    c->steady = true;
+}
+
 int64_t vi_clock_flip(vi_clock *c, int64_t t)
 {
     c->flips++;
+
+    int64_t gap = t - c->last_flip;
+    c->last_flip = t;
+    if (c->lock && gap > 0 && gap < 5 * VI_VSYNC_NS) {
+        int64_t n = (gap + VI_VSYNC_NS / 2) / VI_VSYNC_NS;
+        int64_t period = n ? gap / n : 0;
+        if (period >= VI_VSYNC_NS - VI_VSYNC_NS / 100 && period <= VI_VSYNC_NS + VI_VSYNC_NS / 100) {
+            if (period > c->candidate + 1000 || period < c->candidate - 1000) {
+                c->candidate = period;
+                c->consistent = 0;
+            }
+            if (++c->consistent >= 4) {
+                int64_t before = vi_clock_at(c, vi_clock_index(c, t));
+                vi_clock_panel_flip(c, t, period);
+                return vi_clock_at(c, vi_clock_index(c, t)) - before;
+            }
+        } else {
+            c->consistent = 0;
+        }
+    }
     int64_t err = wrap(c, t - c->epoch);
     if (!c->have_phase) {
         c->phase = err;

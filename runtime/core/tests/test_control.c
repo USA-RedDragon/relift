@@ -217,6 +217,18 @@ static const char *read_line(int s, char *buf, size_t cap, int ms)
     return buf;
 }
 
+TEST(control_socket_rejects_a_path_that_does_not_fit_sun_path)
+{
+    char path[sizeof ((struct sockaddr_un *)0)->sun_path + 1];
+    char err[sizeof path + 100] = {0};
+    memset(path, 'a', sizeof path - 1);
+    path[0] = '/';
+    path[sizeof path - 1] = '\0';
+    CHECK(!rl_ctl_io_open(path, err, sizeof err));
+    CHECK(strstr(err, "too long for a socket"));
+    CHECK(strstr(err, path));
+}
+
 TEST(control_socket_serves_a_client_and_pushes_events)
 {
     char dir[PATH_MAX], path[PATH_MAX], line[4096];
@@ -288,6 +300,19 @@ TEST(control_socket_serves_a_client_and_pushes_events)
     CHECK(!relift_publish("hello", "1"));
     rmdir(dir);
     rl_settings_reset();
+}
+
+TEST(control_socket_reports_actual_and_allowed_path_lengths)
+{
+    const size_t limit = sizeof ((struct sockaddr_un *)0)->sun_path - 1;
+    char path[sizeof ((struct sockaddr_un *)0)->sun_path + 1];
+    memset(path, 'x', sizeof path - 1);
+    path[sizeof path - 1] = 0;
+    char err[sizeof path + 100], lengths[80];
+    snprintf(lengths, sizeof lengths, "%zu bytes; at most %zu bytes", strlen(path), limit);
+    CHECK(!rl_ctl_io_open(path, err, sizeof err));
+    CHECK(strstr(err, lengths));
+    CHECK(strstr(err, path));
 }
 
 TEST(control_socket_refuses_open_folders_and_files_that_are_not_sockets)

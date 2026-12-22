@@ -1,13 +1,7 @@
-//! End to end for the Master System guest on its development path: a
-//! synthetic `.sms` cartridge goes through `relift import`, then `relift
-//! build` with the code taken from an exec trace in the form of the ares
-//! oracle's (`RELIFT_SMS_TRACE`), and the program runs headless. The ROM
-//! turns on the frame interrupt, whose handler counts in work RAM and
-//! writes a tone to the PSG; the run shows the count and a sound with a
-//! peak. The handler also keeps the pad port in work RAM, so a run with an
-//! input script (`RELIFT_INPUT_SCRIPT`) shows the button it holds. A build
-//! without a trace fails with the reason. Skipped with a note when clang is
-//! not on `PATH`.
+//! End to end for the Master System guest: import a synthetic cartridge,
+//! build without a trace, and run headless. Its interrupt counts frames,
+//! records the pad and writes a tone to the PSG. A project trace can also
+//! supplement discovery. Skipped with a note when clang is not on `PATH`.
 
 mod tiny;
 
@@ -65,7 +59,7 @@ fn trace() -> String {
 }
 
 #[test]
-fn a_trace_builds_and_the_program_runs_with_sound() {
+fn discovery_builds_and_the_program_runs_with_sound() {
     if relift_build::find_tool("clang").is_none() {
         relift_build::skip_test("no clang on PATH");
         return;
@@ -75,7 +69,7 @@ fn a_trace_builds_and_the_program_runs_with_sound() {
     std::fs::create_dir_all(&project).expect("the project dir is creatable");
     let image = root.join("tone.sms");
     relift_cache::write_if_changed(&image, &rom()).expect("the ROM is writable");
-    let exec = root.join("exec.tsv");
+    let exec = project.join("exec.tsv");
     relift_cache::write_if_changed(&exec, trace().as_bytes()).expect("the trace is writable");
     let cache = root.join("cache").display().to_string();
     let image = image.display().to_string();
@@ -87,18 +81,10 @@ fn a_trace_builds_and_the_program_runs_with_sound() {
     );
     let toml = std::fs::read_to_string(project.join("relift.toml")).expect("relift.toml");
     assert!(toml.contains("guest = \"sms\""), "{toml}");
-    let out = tiny::relift(&project, &["--cache-dir", &cache, "build"]);
-    assert!(!out.status.success());
-    assert!(
-        String::from_utf8_lossy(&out.stderr).contains("RELIFT_SMS_TRACE"),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let exec = exec.display().to_string();
     let out = tiny::relift_env(
         &project,
         &["--cache-dir", &cache, "-j", "4", "build"],
-        &[("RELIFT_SMS_TRACE", &exec)],
+        &[("RELIFT_SMS_TRACE", "")],
     );
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{stderr}");
@@ -145,5 +131,20 @@ fn a_trace_builds_and_the_program_runs_with_sound() {
     );
     let ram = std::fs::read(&scripted).expect("the RAM dump");
     assert_eq!(ram[1] & 0x10, 0, "the input script holds button 1");
+    let manifest = project.join("relift.toml");
+    relift_cache::write_if_changed(
+        &manifest,
+        toml.replacen("[game]\n", "[game]\nexec_trace = 'exec.tsv'\n", 1)
+            .as_bytes(),
+    )
+    .unwrap();
+    let out = tiny::relift_env(
+        &project,
+        &["--cache-dir", &cache, "-j", "4", "build"],
+        &[("RELIFT_SMS_TRACE", "nonexistent.tsv")],
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(stderr.contains("0 instructions not lifted"), "{stderr}");
     let _ = std::fs::remove_dir_all(&root);
 }

@@ -8,6 +8,7 @@
 
 #include <relift/arm64/native.h>
 
+#include <errno.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdlib.h>
@@ -45,10 +46,12 @@ typedef struct rl_native_thread {
 #endif
     /** @brief Per-bank and total entry counts for this thread when RELIFT_NATIVE_TRAPS is set. */
     uint64_t banks[MAX_NATIVE_BANKS], entries;
+    int fault_syscall;
 } rl_native_thread;
 
 /** @brief rl_native_thread.leave of a guest the preemption took out of guest code; its state is in the context. */
 #define LEAVE_PREEMPTED ((uint64_t)-2)
+#define LEAVE_SYSCALL ((uint64_t)-3)
 
 _Static_assert(offsetof(rl_native_thread, c) == 0, "nt c");
 _Static_assert(offsetof(rl_native_thread, frame) == 8, "nt frame");
@@ -665,6 +668,8 @@ static void kick_init(void)
 
 #if NATIVE_PREEMPT
 static struct sigaction g_old_sys;
+static pthread_mutex_t g_guard_lock = PTHREAD_MUTEX_INITIALIZER;
+static bool g_guard_handler;
 
 /**
  * @brief SIGSYS: a host system call made from guest code (an SVC the patch table missed). It never reaches the host
@@ -676,15 +681,17 @@ static void on_sys(int sig, siginfo_t *si, void *uv)
     rl_native_thread *nt = current_nt();
     mcontext_t *mc = &((ucontext_t *)uv)->uc_mcontext;
     uint64_t at = mc->pc - 4;
-    if (!nt || !nt->c || !in_guest_code(at)) {
-        if (g_old_sys.sa_flags & SA_SIGINFO) {
-            if (g_old_sys.sa_sigaction)
-                g_old_sys.sa_sigaction(sig, si, uv);
-        } else if (g_old_sys.sa_handler != SIG_DFL && g_old_sys.sa_handler != SIG_IGN) {
-            g_old_sys.sa_handler(sig);
-        } else {
+    if (si->si_code != SYS_SECCOMP || !nt || !__atomic_load_n(&nt->in_guest, __ATOMIC_ACQUIRE) ||
+        !nt->c || !in_guest_code(at)) {
+        if (g_old_sys.sa_handler == SIG_IGN)
+            return;
+        if (g_old_sys.sa_handler == SIG_DFL) {
             signal(SIGSYS, SIG_DFL);
             raise(SIGSYS);
+        } else if (g_old_sys.sa_flags & SA_SIGINFO) {
+            g_old_sys.sa_sigaction(sig, si, uv);
+        } else {
+            g_old_sys.sa_handler(sig);
         }
         return;
     }
@@ -693,26 +700,25 @@ static void on_sys(int sig, siginfo_t *si, void *uv)
     save_guest(c, mc);
     c->pc = at;
     __atomic_store_n(&nt->in_guest, 0, __ATOMIC_RELEASE);
-    rl_guest_fatal(c, "native", "host system call %d from guest code at 0x%llx: an SVC outside the patch table",
-                   si->si_syscall, (unsigned long long)at);
-    nt->leave = RL_PENDING;
+    nt->fault_syscall = si->si_syscall;
+    nt->leave = LEAVE_SYSCALL;
     mc->pc = (uint64_t)(uintptr_t)rl_arm64_native_leave;
     mc->sp = nt->frame;
     mc->regs[19] = (uint64_t)(uintptr_t)nt;
     mc->regs[18] = nt->host_x18;
 }
-#endif
 
-int rl_arm64_native_guard(uint64_t lo, uint64_t hi)
+static int guard_install(uint64_t lo, uint64_t hi)
 {
-#if NATIVE_PREEMPT
-    struct sigaction sa;
-    memset(&sa, 0, sizeof sa);
-    sa.sa_sigaction = on_sys;
-    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
-    sigemptyset(&sa.sa_mask);
-    if (sigaction(SIGSYS, &sa, &g_old_sys) != 0)
-        return -1;
+    bool install_handler = !g_guard_handler;
+    if (install_handler) {
+        struct sigaction sa = {.sa_sigaction = on_sys, .sa_flags = SA_SIGINFO | SA_ONSTACK};
+        sigemptyset(&sa.sa_mask);
+        sigaddset(&sa.sa_mask, KICK_SIGNAL);
+        if (sigaction(SIGSYS, NULL, &g_old_sys) != 0 || sigaction(SIGSYS, &sa, NULL) != 0)
+            return -1;
+        g_guard_handler = true;
+    }
     const uint32_t ip = offsetof(struct seccomp_data, instruction_pointer);
     struct sock_filter f[] = {
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS, ip + 4),
@@ -729,16 +735,30 @@ int rl_arm64_native_guard(uint64_t lo, uint64_t hi)
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
     };
     struct sock_fprog prog = { (unsigned short)(sizeof f / sizeof f[0]), f };
-    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 ||
-        syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, &prog) != 0)
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0 &&
+        syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, &prog) == 0)
+        return 0;
+    if (install_handler && sigaction(SIGSYS, &g_old_sys, NULL) == 0)
+        g_guard_handler = false;
+    return -1;
+}
+
+int rl_arm64_native_guard(uint64_t lo, uint64_t hi)
+{
+    if (pthread_mutex_lock(&g_guard_lock) != 0)
         return -1;
-    return 0;
+    int rc = guard_install(lo, hi);
+    pthread_mutex_unlock(&g_guard_lock);
+    return rc;
+}
 #else
+int rl_arm64_native_guard(uint64_t lo, uint64_t hi)
+{
     (void)lo;
     (void)hi;
     return -1;
-#endif
 }
+#endif
 
 int rl_arm64_native_add_code(uint64_t lo, uint64_t hi)
 {
@@ -797,6 +817,10 @@ uint64_t rl_arm64_native_enter(rl_ctx *c, uint8_t *mem)
 #endif
     }
     __atomic_store_n(&nt->c, outer, __ATOMIC_RELEASE);
+    if (r == LEAVE_SYSCALL)
+        return (uint64_t)rl_guest_fatal(
+            c, "native", "host system call %d from guest code at 0x%llx: an SVC outside the patch table",
+            nt->fault_syscall, (unsigned long long)c->pc);
     return r;
 #else
     (void)g_exit;

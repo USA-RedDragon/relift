@@ -1,0 +1,2 @@
+#reference "base.slangp"
+GAIN = "0.5"

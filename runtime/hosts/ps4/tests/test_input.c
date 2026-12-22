@@ -7,15 +7,15 @@
 
 static int opened = 1, closed;
 static OrbisPadData data;
-int32_t sceUserServiceInitialize(void *p) { assert(!p); return 0; }
+int32_t sceUserServiceInitialize(const void *p) { assert(!p); return 0; }
 int32_t sceUserServiceGetInitialUser(int32_t *u) { *u = 5; return 0; }
 int32_t scePadInit(void) { return 0; }
-int32_t scePadOpen(int32_t u, int32_t type, int32_t index, void *p)
+int32_t scePadOpen(int32_t u, int32_t type, int32_t index, const void *p)
 {
     assert(u == 5 && !type && !index && !p);
     return opened;
 }
-int32_t scePadGetHandle(int32_t u, uint32_t type, uint32_t index)
+int32_t scePadGetHandle(int32_t u, int32_t type, int32_t index)
 {
     assert(u == 5 && !type && !index);
     return 2;

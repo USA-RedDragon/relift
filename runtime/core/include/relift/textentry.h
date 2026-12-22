@@ -10,11 +10,10 @@
  * The answer, in order: the setting `text_entry.text` when it is set; else,
  * when no panel can be shown (no host registered, the host cannot show it,
  * an input script drives the run and `text_entry.panel` is not `always`, or
- * it is `never`), the guest's initial text, or
- * `text_entry.default` when the guest gives none, made to satisfy the
- * request: digits ("1234..." ) for a numeric pad, and padded to the fewest
- * characters the guest takes; else the panel's text when
- * the player confirms or cancels.
+ * it is `never`), the guest's initial text or `text_entry.default` padded to
+ * the minimum length. Numeric requests without a panel instead cancel unless
+ * `text_entry.text` contains only ASCII digits and meets the length limits.
+ * With a panel the player confirms or cancels.
  *
  * The module keeps the panel's text and draws the panel (rl_text_entry_draw)
  * with the TrueType fonts the program ships (`fonts/<n>.ttf`, rl_asset_load),
@@ -63,7 +62,7 @@ typedef struct rl_text_entry_args {
     bool can_cancel;
     /** @brief True to draw the text as dots. */
     bool secret;
-    /** @brief True when the game asks for digits only (a numeric pad): the answer without a panel is then digits. */
+    /** @brief The game asks for digits only: the panel and explicit answer accept ASCII digits only. */
     bool numeric;
 } rl_text_entry_args;
 
@@ -77,7 +76,8 @@ typedef enum rl_text_entry_status {
     /** @brief The panel is shown; done runs when the player ends it. */
     RL_TEXT_ENTRY_SHOWN = 1,
     /** @brief Another entry is open; nothing happened. */
-    RL_TEXT_ENTRY_BUSY = 2
+    RL_TEXT_ENTRY_BUSY = 2,
+    RL_TEXT_ENTRY_CLOSED = 3
 } rl_text_entry_status;
 
 /** @brief Keys a host passes on while the panel is shown. */

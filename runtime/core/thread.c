@@ -8,6 +8,8 @@
 #endif
 #include "core.h"
 #include "place.h"
+#include "gdbstub.h"
+#include "../host/code_threads.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -17,6 +19,8 @@
 #if defined(_WIN32)
 #include <malloc.h>
 #include <windows.h>
+#elif defined(RL_CARTRIDGE)
+#include <malloc.h>
 #else
 #include <pthread.h>
 #include <relift/thread_name.h>
@@ -24,7 +28,11 @@
 #include <unistd.h>
 #endif
 
+#if defined(RL_CARTRIDGE)
+static struct rl_thread *t_self;
+#else
 static _Thread_local struct rl_thread *t_self;
+#endif
 static uint8_t *g_mem;
 
 /** @brief Host stack size of a guest thread: lifted frames live there. */
@@ -38,10 +46,13 @@ void rl_set_mem_base(uint8_t *base) { g_mem = base; }
 void rl_thread_bind(struct rl_thread *t)
 {
     const rl_cpu_desc *cpu = rl_core_cpu();
+    rl_code_bind(t != NULL);
     t_self = t;
+#if !defined(RL_CARTRIDGE)
     rl_fault_thread_init();
     if (t)
         rl_place_guest_thread(); /* once per host thread: off the render thread's core */
+#endif
     if (t && t->ctx && cpu && cpu->bind)
         cpu->bind(t->ctx);
 }
@@ -57,6 +68,9 @@ struct rl_thread *rl_thread_alloc(void)
     void *p = NULL;
 #if defined(_WIN32)
     p = _aligned_malloc(cpu->ctx_size, cpu->ctx_align);
+    if (!p) {
+#elif defined(RL_CARTRIDGE)
+    p = memalign(cpu->ctx_align, cpu->ctx_size);
     if (!p) {
 #else
     if (posix_memalign(&p, cpu->ctx_align, cpu->ctx_size) != 0) {
@@ -79,6 +93,8 @@ void rl_thread_free(struct rl_thread *t)
 {
     if (!t)
         return;
+    if (t->release_context)
+        t->release_context(t->ctx);
 #if defined(_WIN32)
     _aligned_free(t->ctx);
 #else
@@ -88,6 +104,7 @@ void rl_thread_free(struct rl_thread *t)
     free(t);
 }
 
+#if !defined(RL_CARTRIDGE)
 typedef struct spawn_arg {
     struct rl_thread *t;
     rl_thread_body *body;
@@ -172,12 +189,15 @@ bool rl_host_random(void *dst, size_t n)
 #else
 static void *spawn_main(void *p)
 {
+    rl_code_created();
     static unsigned next_id;
     rl_thread_number("rl-guest", __atomic_add_fetch(&next_id, 1, __ATOMIC_RELAXED));
     spawn_arg a = *(spawn_arg *)p;
     free(p);
     rl_thread_bind(a.t);
     a.body(a.t);
+    rl_place_role_leave();
+    rl_code_bind(0);
     return NULL;
 }
 
@@ -195,7 +215,9 @@ int rl_thread_spawn(struct rl_thread *t, rl_thread_body *body)
     a->body = body;
     pthread_attr_init(&attr);
     pthread_attr_setstacksize(&attr, HOST_STACK);
+    rl_code_create_begin();
     int rc = pthread_create(h, &attr, spawn_main, a);
+    rl_code_create_end(rc != 0);
     pthread_attr_destroy(&attr);
     if (rc != 0) {
         free(a);
@@ -210,7 +232,9 @@ int rl_thread_spawn(struct rl_thread *t, rl_thread_body *body)
 void rl_thread_join(struct rl_thread *t)
 {
     if (t && t->host) {
+        int active = rl_code_wait_begin();
         pthread_join(*(pthread_t *)t->host, NULL);
+        rl_code_wait_end(active);
         free(t->host);
         t->host = NULL;
     }
@@ -229,8 +253,10 @@ void rl_thread_detach(struct rl_thread *t)
 void rl_sleep_ns(uint64_t ns)
 {
     struct timespec ts = { (time_t)(ns / 1000000000ull), (long)(ns % 1000000000ull) };
+    int active = rl_code_wait_begin();
     while (nanosleep(&ts, &ts) != 0)
         ;
+    rl_code_wait_end(active);
 }
 
 void rl_host_yield(void) { sched_yield(); }
@@ -245,6 +271,7 @@ bool rl_host_random(void *dst, size_t n)
     return ok;
 }
 
+#endif
 #endif
 
 int rl_pend_exit_process(rl_ctx *c, uint32_t code)
@@ -265,6 +292,17 @@ int rl_pend_exit_thread(rl_ctx *c)
     p->sp = RL_SP_NONE;
     p->pc = 0;
     return RL_PENDING;
+}
+
+uint32_t rl_stop_code(rl_ctx *c, const char *kind, const char *fmt, ...)
+{
+    char what[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(what, sizeof what, fmt, ap);
+    va_end(ap);
+    rl_report_stop(c, kind, what, NULL, NULL, 0);
+    return RL_EXIT_SOFTWARE;
 }
 
 int rl_guest_fatal(rl_ctx *c, const char *tag, const char *fmt, ...)

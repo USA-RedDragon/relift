@@ -1,0 +1,50 @@
+<!doctype html><meta charset=utf-8><title>relift web e2e</title><pre id=log></pre>
+<script type="module">
+const log = (m) => { document.getElementById('log').textContent += m + '\n'; };
+const worker = new Worker('./worker.js', { type: 'module' });
+const ask = (msg, transfer = []) => new Promise((resolve, reject) => {
+  const id = Math.random();
+  worker.addEventListener('message', function on({ data }) {
+    if (data.id !== id) return;
+    if (data.log) log(data.log);
+    if (data.error) { worker.removeEventListener('message', on); reject(new Error(data.error)); }
+    if (data.done) { worker.removeEventListener('message', on); resolve(data.done); }
+  });
+  worker.postMessage({ id, ...msg }, transfer);
+});
+const hash = async (b) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', b)), (x) => x.toString(16).padStart(2, '0')).join('');
+const runtimes = { gb: './packs/runtime', nds: './packs/runtime-nds' };
+const packs = { toolchain: './packs/toolchain', runtime: runtimes.gb, relift: './packs/relift.wasm' };
+async function fixture(staged) {
+  if (staged !== null && !Object.hasOwn(runtimes, staged)) throw new Error('Unsupported staged guest');
+  const ds = staged === 'nds';
+  const name = ds ? 'fifo.nds' : 'pad.gb';
+  const response = await fetch(`./packs/${name}`);
+  if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (!staged) return { rom: { name, bytes } };
+
+  const path = `input/rom.${staged}`;
+  const recipe = `[game]
+guest = "${staged}"
+title = "${name}"
+rom_sha256 = "${await hash(bytes)}"
+` + (ds ? '' : `import_dir = "/w/input"\nrom = "${path}"\nmodel = "${bytes[0x143] & 0x80 ? 'cgb' : 'dmg'}"\n`);
+  const projectFiles = [{ path: 'relift.toml', bytes: new TextEncoder().encode(recipe) }, { path, bytes }];
+  return { projectGuest: staged, projectFiles, ...(ds ? { originals: { 'game.rom': path } } : {}) };
+}
+window.result = (async () => {
+  const t0 = performance.now();
+  const staged = new URLSearchParams(location.search).get('staged');
+  const input = await fixture(staged);
+  const { program } = await ask({ op: 'build', ...input, packs: staged ? { ...packs, runtimes } : packs, sab: new SharedArrayBuffer(16) });
+  const built = (performance.now() - t0) / 1000;
+  const ds = staged === 'nds';
+  const keys = ds ? [0, 0, 0] : Array.from({ length: 40 }, (_, i) => (i + 1 >= 10 && i + 1 <= 24 ? 1 : 0));
+  const { code, frames } = await ask({ op: 'run', program: program.buffer.slice(0), keys });
+  if (staged && frames.some(f => f.byteLength !== (ds ? 256 * 384 : 160 * 144) * 3)) throw new Error('Wrong RGB frame size');
+  const hashes = await Promise.all(frames.slice(0, 40).map((f) => hash(f)));
+  window.lastFrame = frames[ds ? 0 : 8];
+  return { code, built, count: frames.length, hashes, isolated: crossOriginIsolated, ...(staged ? { staged } : {}) };
+})().finally(() => worker.terminate()).then((r) => { log('done ' + JSON.stringify({ ...r, hashes: r.hashes.length })); return r; }, (e) => { log('failed ' + e.message); return { error: e.message }; });
+</script>

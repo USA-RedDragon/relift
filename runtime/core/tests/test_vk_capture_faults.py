@@ -6,8 +6,12 @@ core = (vk / 'vk_core.c').read_text()
 fixture = preamble.replace('bool shared;', 'bool shared; struct vkf_swap *deferred_swaps;')
 fixture = fixture.replace('typedef struct { object *dobj;', '''typedef struct vkf_swap {
     struct vkf_swap *deferred_next;
-    int host, nretired, host_n, dev;
-    int img[2], mem[2], done[2], cap_fence, cap_buf, cap_mem, pool;
+    int host, host_n, dev;
+    int img[2], mem[2], done[2], pool;
+    VkFence cap_fence;
+    VkBuffer cap_buf;
+    VkDeviceMemory cap_mem;
+    VkCommandBuffer cap_cmd;
     object *dobj;''')
 fixture += between(header, 'typedef struct vkf_capture_job', '} vkf_capture_job;') + '} vkf_capture_job;\n'
 fixture += '''
@@ -27,6 +31,7 @@ static void release(int id) {
 #define vkDestroyFence(d,i,a) release((int)(uintptr_t)i)
 #define vkFreeCommandBuffers(...) abort()
 #define vkFreeMemory(d,i,a) release((int)(uintptr_t)i)
+#define vkUnmapMemory(d,i) assert(!in_flight)
 #define vkDestroyBuffer(d,i,a) release((int)(uintptr_t)i)
 #define vkDestroyCommandPool(d,i,a) release(i)
 #define vkGetFenceStatus(...) (signaled ? 0 : 1)
@@ -45,8 +50,8 @@ static void vkf_capture_flush(void) {
         write_job(&queued);
     }
 }
-''' + between(swap, 'static void shot_free(', 'static void retire_semaphores(') + between(
-    swap, 'static void swap_free(', '    vkf_overlay_free(s->ov);') + '}\n' + between(
+''' + between(swap, 'static void shot_free(', 'static void host_release(') + between(
+    swap, 'static void capture_release(', '    host_release(s);') + '}\n' + between(
     swap, 'static void retry_swaps(', 'uint64_t vkh_vkCreateSwapchainKHR(') + between(
     swap, 'static bool capture_copied', '/**') + '''
 static void start(vkf_swap *s, int i) {
@@ -70,7 +75,7 @@ int main(void) {
             device d = {.shared = shared};
             object o = {&d};
             vkf_swap s = {.dobj = &o, .n = 2, .img = {1, 2}, .mem = {3, 4},
-                          .done = {5, 6}, .cap_fence = 7, .cap_buf = 8, .cap_mem = 9,
+                          .done = {5, 6}, .cap_fence = (void *)7, .cap_buf = (void *)8, .cap_mem = (void *)9,
                           .pool = 10, .cap_ptr = mapped, .extent = {1, 1}};
             memset(seen, 0, sizeof seen);
             in_flight = waits = flushes = reset_error = submit_error = releases = 0;

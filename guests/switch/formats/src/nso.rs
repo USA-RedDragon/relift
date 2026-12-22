@@ -6,6 +6,8 @@
 //! selects ZBIC ([`crate::zbic`]) instead of LZ4 for every compressed
 //! segment.
 
+use std::borrow::Cow;
+
 use crate::bytes::sha256;
 use crate::bytes::{array, hex, i32_at, slice, to_usize, u8_at, u16_at, u32_at, u64_at};
 use crate::error::{Error, Result, malformed};
@@ -100,7 +102,12 @@ impl Nso {
             memory_offset: 0,
             size: 0,
         }; 3];
-        let mut image = Vec::new();
+        let mut end = 0u32;
+        let mut payloads = [
+            Cow::Borrowed(&[][..]),
+            Cow::Borrowed(&[][..]),
+            Cow::Borrowed(&[][..]),
+        ];
         for (i, seg) in segments.iter_mut().enumerate() {
             let file_off = to_usize(u64::from(u32_at(b, 0x10 + i * 0x10, "NSO")?), "NSO")?;
             let mem = u32_at(b, 0x14 + i * 0x10, "NSO")?;
@@ -111,13 +118,25 @@ impl Nso {
                 size,
             };
             let name = ["text", "rodata", "data"][i];
+            if mem < end {
+                return malformed(format!("NSO {name}: overlaps the previous segment"));
+            }
+            end = mem
+                .checked_add(size)
+                .filter(|_| mem.checked_add(HEADER_SIZE as u32).is_some())
+                .ok_or_else(|| Error::Format(format!("NSO {name}: image offset overflow")))?;
             let raw = slice(b, file_off, file_size, name)?;
             let size_us = size as usize;
             let data = if flags & (1 << i) != 0 && flags & FLAG_ZBIC != 0 {
-                zbic::decompress(zbic::Flavor::Zbic, raw, size_us)
-                    .map_err(|e| Error::Format(format!("NSO {name}: {e}")))?
+                Cow::Owned(
+                    zbic::decompress(zbic::Flavor::Zbic, raw, size_us)
+                        .map_err(|e| Error::Format(format!("NSO {name}: {e}")))?,
+                )
             } else if flags & (1 << i) != 0 {
-                let mut out = vec![0u8; size_us];
+                if size_us > raw.len().saturating_mul(255) {
+                    return malformed(format!("NSO {name}: impossible LZ4 expansion"));
+                }
+                let mut out = crate::bytes::buffer(size_us, name)?;
                 let n = lz4_flex::block::decompress_into(raw, &mut out)
                     .map_err(|e| Error::Format(format!("NSO {name}: LZ4: {e}")))?;
                 if n != size_us {
@@ -125,12 +144,12 @@ impl Nso {
                         "NSO {name}: decompressed to {n:#x} bytes, header says {size:#x}"
                     ));
                 }
-                out
+                Cow::Owned(out)
             } else {
                 if file_size != size_us {
                     return malformed(format!("NSO {name}: stored size differs from size"));
                 }
-                raw.to_vec()
+                Cow::Borrowed(raw)
             };
             if flags & (8 << i) != 0 {
                 let want: [u8; 32] = array(b, 0xA0 + i * 0x20, "NSO")?;
@@ -138,17 +157,30 @@ impl Nso {
                     return Err(Error::Hash(format!("NSO {name} segment")));
                 }
             }
-            let start = mem as usize;
-            if start < image.len() {
-                return malformed(format!("NSO {name}: overlaps the previous segment"));
-            }
-            image.resize(start, 0);
+            payloads[i] = data;
+        }
+        let bss_size = u32_at(b, 0x3C, "NSO")?;
+        if end
+            .checked_add(bss_size)
+            .is_none_or(|n| u64::from(n) > isize::MAX as u64)
+            || (end as usize)
+                .checked_add(HEADER_SIZE)
+                .is_none_or(|n| n > isize::MAX as usize)
+        {
+            return malformed("NSO: image extent overflow");
+        }
+        let mut image = Vec::new();
+        image
+            .try_reserve_exact(end as usize)
+            .map_err(|e| Error::Format(format!("NSO: cannot reserve image: {e}")))?;
+        for (seg, data) in segments.iter().zip(payloads) {
+            image.resize(seg.memory_offset as usize, 0);
             image.extend_from_slice(&data);
         }
         Ok(Nso {
             header,
             segments,
-            bss_size: u32_at(b, 0x3C, "NSO")?,
+            bss_size,
             build_id: array(b, 0x40, "NSO")?,
             image,
         })

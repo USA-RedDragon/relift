@@ -63,6 +63,17 @@ static uint64_t lookup(vkf_map *const *m, uint64_t h)
     return v;
 }
 
+enum { DEPTH24_S8 = 1u, DEPTH24_X8 = 2u };
+
+static uint8_t depth24_bit(VkFormat f)
+{
+    switch (f) {
+    case VK_FORMAT_D24_UNORM_S8_UINT: return DEPTH24_S8;
+    case VK_FORMAT_X8_D24_UNORM_PACK32: return DEPTH24_X8;
+    default: return 0;
+    }
+}
+
 static VkFormat substitute(VkFormat f)
 {
     switch (f) {
@@ -93,7 +104,8 @@ VkFormat vkf_host_format(const vkf_fns *fns, VkPhysicalDevice pd, VkFormat f)
 
 void vkf_depth_device_setup(vkf_call *k, vkf_dev *d, VkPhysicalDevice pd)
 {
-    d->depth24 = host_lacks(k->fns, pd, VK_FORMAT_D24_UNORM_S8_UINT) || host_lacks(k->fns, pd, VK_FORMAT_X8_D24_UNORM_PACK32);
+    d->depth24 = (host_lacks(k->fns, pd, VK_FORMAT_D24_UNORM_S8_UINT) ? DEPTH24_S8 : 0) |
+                 (host_lacks(k->fns, pd, VK_FORMAT_X8_D24_UNORM_PACK32) ? DEPTH24_X8 : 0);
     d->bias_float = false;
     if (!d->depth24)
         return;
@@ -188,7 +200,7 @@ void vkf_depth_note_image(const vkf_dev *d, uint64_t image, const VkImageCreateI
         return;
     depth_image *im = malloc(sizeof *im);
     if (!im)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("vk", "cannot allocate depth image record");
     *im = (depth_image){ guest->format, guest->extent, guest->mipLevels, guest->arrayLayers };
     pthread_mutex_lock(&g_lock);
     if (!g_images)
@@ -343,7 +355,7 @@ void vkf_depth_pipeline(vkf_call *k, const vkf_dev *d, VkGraphicsPipelineCreateI
     ci->pRasterizationState = r;
 }
 
-VkFormat vkf_depth_format(const vkf_dev *d, VkFormat f) { return d && d->depth24 ? substitute(f) : f; }
+VkFormat vkf_depth_format(const vkf_dev *d, VkFormat f) { return d && (d->depth24 & depth24_bit(f)) ? substitute(f) : f; }
 
 bool vkf_depth_substituted(const vkf_dev *d, VkFormat f) { return vkf_depth_format(d, f) != f; }
 

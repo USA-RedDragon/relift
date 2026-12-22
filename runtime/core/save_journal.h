@@ -28,6 +28,8 @@ int rl_save_open(const char *dir, int mode, rl_save_mount **out);
 const char *rl_save_root(const rl_save_mount *m);
 /** @brief Whether the mount refuses writes. */
 int rl_save_read_only(const rl_save_mount *m);
+void rl_save_set_context(rl_save_mount *m, void *context);
+void *rl_save_context(const rl_save_mount *m);
 /** @brief Makes the working copy the committed state, atomically. Returns 0 or an errno value. */
 int rl_save_commit(rl_save_mount *m);
 /** @brief Ends a mount; uncommitted changes are discarded. */

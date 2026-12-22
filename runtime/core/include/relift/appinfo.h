@@ -32,9 +32,8 @@ RL_RUNTIME_API void rl_app_set_identity(const char *const *langs, const char *co
 RL_RUNTIME_API void rl_app_set_game(int game);
 
 /**
- * @brief Whether the program is a game. Only a game offers the pause sheet and its hotkeys (F1, Home, the
- * Minus+Plus hold, F2, F11) to the person playing; an application keeps all its input and reaches the settings
- * screen from outside, the app's icon menu.
+ * @brief Whether the program is a game. Only a game offers the pause sheet and its hotkeys (F1, Home, opt-in
+ * `input.menu` bindings, F2, F11). An application keeps all its input and reaches settings from its icon menu.
  */
 RL_RUNTIME_API int rl_app_is_game(void);
 

@@ -53,6 +53,64 @@ fn tex(op: u32, fields: &[(u32, u32, u64)]) -> [u8; 16] {
     word(op, 5, &f)
 }
 
+#[test]
+fn one_dimensional_fetch_can_use_a_uniform_texel_buffer() {
+    let mut b = Vec::from(tex(0x166, &[(61, 3, 0), (87, 3, 1)]));
+    exit_and_halt(&mut b);
+    let options = relift_gpu_nv::translate::Options {
+        uniform_texel_buffers: true,
+        ..Default::default()
+    };
+    let shader = common::translate_with(&relift_gpu_sm86::program::parse(&b), &options).unwrap();
+    assert!(
+        shader.interface.texture_bindings.contains(&10),
+        "no float texel buffer"
+    );
+    assert!(
+        shader.interface.texture_bindings.contains(&1),
+        "no float 1D image"
+    );
+    assert_eq!(shader.interface.texture_dims.len(), 1);
+    assert!(
+        insts(&shader.spirv, 95).iter().any(|i| i.len() == 5),
+        "buffer fetch must not have a LOD operand"
+    );
+}
+
+#[test]
+fn uniform_texel_buffer_dimensions_are_selected_for_bound_and_register_handles() {
+    let tld = tex(0x166, &[(61, 3, 0), (87, 3, 1)]);
+    let txq = tex(0x16f, &[(62, 2, 0)]);
+    let bound = program(Vec::new(), &[tld, txq]);
+    let options = relift_gpu_nv::translate::Options {
+        uniform_texel_buffers: true,
+        ..Default::default()
+    };
+    let bound = common::translate_with(&bound, &options).unwrap();
+    assert_eq!(
+        bound.interface.texture_dims.get(&(3, 16)),
+        Some(&TEXTURE_DIM_SPEC)
+    );
+    assert_eq!(insts(&bound.spirv, 104).len(), 1);
+    assert!(insts(&bound.spirv, 103).len() == 1);
+
+    let mut reg_tld = tex(0x167, &[(61, 3, 0), (87, 3, 1)]);
+    reg_tld[1] = (reg_tld[1] & !0x0e) | (1 << 1);
+    let reg = program(Vec::new(), &[reg_tld]);
+    let native = common::translate_with(&reg, &options).unwrap();
+    assert!(native.interface.texture_dims.is_empty());
+    assert!(
+        native
+            .interface
+            .texture_bindings
+            .contains(&TEXTURE_DIMS_BINDING)
+    );
+    assert!(native.interface.texture_bindings.contains(&10));
+    assert!(insts(&native.spirv, 17).iter().any(|args| args[1] == 5311));
+    let legacy = translate(&reg).unwrap();
+    assert!(!legacy.interface.texture_bindings.contains(&10));
+}
+
 fn insts(words: &[u32], opcode: u32) -> Vec<Vec<u32>> {
     let mut out = Vec::new();
     let mut k = 5;
@@ -106,6 +164,60 @@ fn exact_linear_tex_uses_four_clamped_taps_only_when_specialized() {
             }
         }
     }
+}
+
+#[test]
+#[ignore = "requires the compute krun fixture and lavapipe"]
+fn linear_clamp_matches_the_measured_normalized_coordinate_boundary() {
+    use relift_gpu_nv::translate::{HostProfile, Options, translate_with};
+    use std::{fs, path::Path};
+
+    let runner = std::env::var_os("RELIFT_SM86_KRUN").expect("set RELIFT_SM86_KRUN to krun");
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("sm86-linear-grid");
+    fs::create_dir_all(&dir).unwrap();
+    let mut code = mov(8, 0x3b03_199a).to_vec();
+    code.extend(mov(9, u64::from(0.5f32.to_bits())));
+    code.extend(tex(0x160, &[(60, 1, 1), (61, 3, 1), (87, 3, 1)]));
+    code.extend(mov(13, 0));
+    code.extend(word(0x0b9, 5, &[(16, 6, 6), (38, 16, 0x20), (73, 3, 5)]));
+    code.extend([
+        0x86, 0x79, 0x00, 0x0d, 0x00, 0x00, 0x00, 0x00, 0x06, 0xa9, 0x10, 0x08, 0x00, 0xe2, 0x0f,
+        0x00,
+    ]);
+    exit_and_halt(&mut code);
+    let program = relift_gpu_sm86::program::parse(&code);
+    let mut host = HostProfile::preset("lavapipe").unwrap();
+    host.rdna_exact = true;
+    let shader = translate_with(
+        &program,
+        &Options {
+            host,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    common::validate(&shader.spirv);
+    assert_eq!(shader.interface.linear_formats.get(&(3, 16)), Some(&0x700));
+    let spv: Vec<u8> = shader.spirv.iter().flat_map(|w| w.to_le_bytes()).collect();
+    relift_cache::write_if_changed(&dir.join("shader.spv"), &spv).unwrap();
+    let texels: Vec<u8> = (0..1280)
+        .flat_map(|x| [if x % 2 == 0 { 0u16 } else { 0x3c00 }, 0, 0, 0x3c00])
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    relift_cache::write_if_changed(&dir.join("texels"), &texels).unwrap();
+    let spec = format!(
+        "spv shader.spv\nlocal 1 1 1\ngroups 1 1 1\nspec 1792 97\nout result 4\nbank 0 size 256\nbank 3 size 256\nput 0 32 addr 0\nimagefile 2d 1280 1 1 1 97 8 texels\nview {} 0\nsampler 0 1 1 0\n",
+        texture_binding(Kind::Float, Dim::D2)
+    );
+    relift_cache::write_if_changed(&dir.join("spec"), spec.as_bytes()).unwrap();
+    let status = relift_proc::command(runner)
+        .current_dir(&dir)
+        .args(["spec", "llvmpipe"])
+        .status()
+        .unwrap();
+    assert!(status.success(), "{status}");
+    let pixel = fs::read(dir.join("result")).unwrap();
+    assert_eq!(f32::from_le_bytes(pixel.try_into().unwrap()), 0.05859375);
 }
 
 #[test]

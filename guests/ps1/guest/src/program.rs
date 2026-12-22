@@ -12,7 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use relift_analyze::{Analysis, EntryKind, Insn, discover};
+use relift_analyze::{Analysis, EntryKind, Insn, Progress, discover_with};
 use relift_cpu_mips::r3000a::lift::Twins;
 use relift_emit::{Head, Options, Output};
 use relift_guest::{Module, Root, RootKind, Section, SectionKind};
@@ -262,10 +262,14 @@ fn root(addr: u32, kind: RootKind) -> Root {
 /// register that has twins (the unbounded cost, for comparison).
 #[must_use]
 pub fn lift(exe: &Exe, bounded: bool) -> Lifted {
-    lift_with(exe, bounded, twin_regs(exe))
+    lift_with_progress(exe, bounded, &mut |_, _| {})
 }
 
-fn lift_with(exe: &Exe, bounded: bool, regs: Vec<u8>) -> Lifted {
+/// As [`lift`], reporting each discovery pass with its one-based round.
+/// Each round revisits existing entries as well as newly reached twins.
+#[must_use]
+pub fn lift_with_progress(exe: &Exe, bounded: bool, on: &mut dyn FnMut(usize, Progress)) -> Lifted {
+    let regs = twin_regs(exe);
     let span = exe.text.len() as u32;
     let twins = Twins {
         regs,
@@ -312,7 +316,10 @@ fn lift_with(exe: &Exe, bounded: bool, regs: Vec<u8>) -> Lifted {
                 }
             }
         }
-        analysis = discover(&fe, &module(exe, &twins, rs));
+        rounds += 1;
+        analysis = discover_with(&fe, &module(exe, &twins, rs), &mut |event| {
+            on(rounds, event)
+        });
         let before = targets.len();
         for f in analysis.functions.values() {
             for ts in f.tables.values() {
@@ -323,7 +330,6 @@ fn lift_with(exe: &Exe, bounded: bool, regs: Vec<u8>) -> Lifted {
                 );
             }
         }
-        rounds += 1;
         if targets.len() == before || rounds > 8 {
             break;
         }

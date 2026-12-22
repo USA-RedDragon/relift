@@ -82,9 +82,14 @@ static const intptr_t *tg_egl_list(tg_call *k, uint32_t g, int32_t end)
     return h;
 }
 
+uint64_t tgh_eglCreateContext(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglDestroyContext(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_eglGetDisplay(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_eglGetPlatformDisplay(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_eglGetProcAddress(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglMakeCurrent(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglReleaseThread(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglTerminate(rl_ctx *c, uint8_t *mem);
 
 static uint64_t tgt_eglBindAPI(rl_ctx *c, uint8_t *mem)
 {
@@ -160,22 +165,6 @@ static uint64_t tgt_eglCopyBuffers(rl_ctx *c, uint8_t *mem)
     fn_t fn = (fn_t)tg_egl_host(4, "eglCopyBuffers");
     uint32_t r = fn(a0, a1, a2);
     tg_i386_set_eax(c, (uint32_t)r);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_eglCreateContext(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    void *a0 = tg_unhandle(tg_arg32(k, 0), "eglCreateContext");
-    void *a1 = tg_unhandle(tg_arg32(k, 4), "eglCreateContext");
-    void *a2 = tg_unhandle(tg_arg32(k, 8), "eglCreateContext");
-    uint32_t g3 = tg_arg32(k, 12);
-    const void *a3 = tg_ptr(k, g3);
-    typedef void * (*fn_t)(void *, void *, void *, const void *);
-    fn_t fn = (fn_t)tg_egl_host(5, "eglCreateContext");
-    void * r = fn(a0, a1, a2, a3);
-    tg_i386_set_eax(c, tg_handle(r));
     return tg_end(k, 0);
 }
 
@@ -308,19 +297,6 @@ static uint64_t tgt_eglCreateWindowSurface(rl_ctx *c, uint8_t *mem)
     fn_t fn = (fn_t)tg_egl_host(13, "eglCreateWindowSurface");
     void * r = fn(a0, a1, a2, a3);
     tg_i386_set_eax(c, tg_handle(r));
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_eglDestroyContext(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    void *a0 = tg_unhandle(tg_arg32(k, 0), "eglDestroyContext");
-    void *a1 = tg_unhandle(tg_arg32(k, 4), "eglDestroyContext");
-    typedef uint32_t (*fn_t)(void *, void *);
-    fn_t fn = (fn_t)tg_egl_host(14, "eglDestroyContext");
-    uint32_t r = fn(a0, a1);
-    tg_i386_set_eax(c, (uint32_t)r);
     return tg_end(k, 0);
 }
 
@@ -479,21 +455,6 @@ static uint64_t tgt_eglInitialize(rl_ctx *c, uint8_t *mem)
     return tg_end(k, 0);
 }
 
-static uint64_t tgt_eglMakeCurrent(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    void *a0 = tg_unhandle(tg_arg32(k, 0), "eglMakeCurrent");
-    void *a1 = tg_unhandle(tg_arg32(k, 4), "eglMakeCurrent");
-    void *a2 = tg_unhandle(tg_arg32(k, 8), "eglMakeCurrent");
-    void *a3 = tg_unhandle(tg_arg32(k, 12), "eglMakeCurrent");
-    typedef uint32_t (*fn_t)(void *, void *, void *, void *);
-    fn_t fn = (fn_t)tg_egl_host(29, "eglMakeCurrent");
-    uint32_t r = fn(a0, a1, a2, a3);
-    tg_i386_set_eax(c, (uint32_t)r);
-    return tg_end(k, 0);
-}
-
 static uint64_t tgt_eglQueryAPI(rl_ctx *c, uint8_t *mem)
 {
     tg_call kk, *k = &kk;
@@ -564,17 +525,6 @@ static uint64_t tgt_eglReleaseTexImage(rl_ctx *c, uint8_t *mem)
     return tg_end(k, 0);
 }
 
-static uint64_t tgt_eglReleaseThread(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    typedef uint32_t (*fn_t)(void);
-    fn_t fn = (fn_t)tg_egl_host(35, "eglReleaseThread");
-    uint32_t r = fn();
-    tg_i386_set_eax(c, (uint32_t)r);
-    return tg_end(k, 0);
-}
-
 static uint64_t tgt_eglSurfaceAttrib(rl_ctx *c, uint8_t *mem)
 {
     tg_call kk, *k = &kk;
@@ -612,18 +562,6 @@ static uint64_t tgt_eglSwapInterval(rl_ctx *c, uint8_t *mem)
     typedef uint32_t (*fn_t)(void *, int32_t);
     fn_t fn = (fn_t)tg_egl_host(38, "eglSwapInterval");
     uint32_t r = fn(a0, a1);
-    tg_i386_set_eax(c, (uint32_t)r);
-    return tg_end(k, 0);
-}
-
-static uint64_t tgt_eglTerminate(rl_ctx *c, uint8_t *mem)
-{
-    tg_call kk, *k = &kk;
-    tg_begin(k, c, mem);
-    void *a0 = tg_unhandle(tg_arg32(k, 0), "eglTerminate");
-    typedef uint32_t (*fn_t)(void *);
-    fn_t fn = (fn_t)tg_egl_host(39, "eglTerminate");
-    uint32_t r = fn(a0);
     tg_i386_set_eax(c, (uint32_t)r);
     return tg_end(k, 0);
 }
@@ -682,7 +620,7 @@ static const tg_fn tg_egl_table[44] = {
     {"eglChooseConfig", tgt_eglChooseConfig},
     {"eglClientWaitSync", tgt_eglClientWaitSync},
     {"eglCopyBuffers", tgt_eglCopyBuffers},
-    {"eglCreateContext", tgt_eglCreateContext},
+    {"eglCreateContext", tgh_eglCreateContext},
     {"eglCreateImage", tgt_eglCreateImage},
     {"eglCreatePbufferFromClientBuffer", tgt_eglCreatePbufferFromClientBuffer},
     {"eglCreatePbufferSurface", tgt_eglCreatePbufferSurface},
@@ -691,7 +629,7 @@ static const tg_fn tg_egl_table[44] = {
     {"eglCreatePlatformWindowSurface", tgt_eglCreatePlatformWindowSurface},
     {"eglCreateSync", tgt_eglCreateSync},
     {"eglCreateWindowSurface", tgt_eglCreateWindowSurface},
-    {"eglDestroyContext", tgt_eglDestroyContext},
+    {"eglDestroyContext", tgh_eglDestroyContext},
     {"eglDestroyImage", tgt_eglDestroyImage},
     {"eglDestroySurface", tgt_eglDestroySurface},
     {"eglDestroySync", tgt_eglDestroySync},
@@ -706,17 +644,17 @@ static const tg_fn tg_egl_table[44] = {
     {"eglGetProcAddress", tgh_eglGetProcAddress},
     {"eglGetSyncAttrib", tgt_eglGetSyncAttrib},
     {"eglInitialize", tgt_eglInitialize},
-    {"eglMakeCurrent", tgt_eglMakeCurrent},
+    {"eglMakeCurrent", tgh_eglMakeCurrent},
     {"eglQueryAPI", tgt_eglQueryAPI},
     {"eglQueryContext", tgt_eglQueryContext},
     {"eglQueryString", tgt_eglQueryString},
     {"eglQuerySurface", tgt_eglQuerySurface},
     {"eglReleaseTexImage", tgt_eglReleaseTexImage},
-    {"eglReleaseThread", tgt_eglReleaseThread},
+    {"eglReleaseThread", tgh_eglReleaseThread},
     {"eglSurfaceAttrib", tgt_eglSurfaceAttrib},
     {"eglSwapBuffers", tgt_eglSwapBuffers},
     {"eglSwapInterval", tgt_eglSwapInterval},
-    {"eglTerminate", tgt_eglTerminate},
+    {"eglTerminate", tgh_eglTerminate},
     {"eglWaitClient", tgt_eglWaitClient},
     {"eglWaitGL", tgt_eglWaitGL},
     {"eglWaitNative", tgt_eglWaitNative},

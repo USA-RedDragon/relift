@@ -47,8 +47,10 @@ def render(root):
         out.extend(f'\n===== {name} =====\n'.encode())
         if 'group' in component:
             out.extend(f'Group: {field(component["group"])}\n'.encode())
-        if 'license' in component:
-            out.extend(f'License: {field(component["license"])}\n'.encode())
+        license_label = component.get('license')
+        if not isinstance(license_label, str) or not license_label.strip():
+            raise ValueError(f'{name}: missing or empty license')
+        out.extend(f'License: {field(license_label)}\n'.encode())
         for label, url in component.get('links', []):
             label, url = field(label), field(url)
             if ' | ' in label or not re.fullmatch(r'https://[^/\s\\][^\s\\]*', url):

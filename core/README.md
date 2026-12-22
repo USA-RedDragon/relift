@@ -30,6 +30,7 @@ cargo test --workspace
 | `relift-names` | `names` | Guest symbol names as host names: Itanium names remangled into `guest::<module>`, the address fallback and the reverse map |
 | `relift-analyze` | `analyze` | Function boundaries, control flow, jump tables, indirect targets |
 | `relift-emit` | `emit` | IR to C: shards, listings, memory strategy per host target |
+| `relift-emit-check` | `emit-check` | Seeded differential cases, interpreter, and mutation controls for both emitters |
 | `relift-emit-wasm` | `emit-wasm` | IR to WebAssembly; not linked by `relift` yet |
 | `relift-build` | `build` | Toolchain discovery and the Ninja writer |
 | `relift-input` | `input` | Input ports, controls and bindings; the C port tables (`docs/reference/input.md`) |

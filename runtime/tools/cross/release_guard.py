@@ -46,7 +46,12 @@ EXEC_API = re.compile(rb"\b(PROT_EXEC|MAP_JIT|PAGE_EXECUTE\w*|FILE_MAP_EXECUTE|V
 # `mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ ...)`. The constants in it
 # are a test, not a mapping.
 PROTECT_TEST = re.compile(
-    rb"\.Protect\s*&\s*\(?\s*PAGE_EXECUTE\w*(?:\s*\|\s*PAGE_EXECUTE\w*)*\s*\)?"
+    rb"(?:\.|->)Protect\s*&\s*(?:PAGE_EXECUTE\w*|\(\s*PAGE_\w+(?:\s*\|\s*PAGE_\w+)*\s*\))"
+    rb"|\bcase\s+PAGE_EXECUTE\w*\s*:"
+    rb"|\bif\s*\(\s*\w+\s*&\s*\(\s*PAGE_\w+(?:\s*\|\s*PAGE_\w+)*\s*\)\s*\)"
+    rb"|(?<!&)&\s*~\s*FILE_MAP_EXECUTE\b"
+    rb"|\b\w+\s*&\s*FILE_MAP_EXECUTE\s*\?"
+    rb"|&&\s*\(\s*\w+\s*&\s*FILE_MAP_EXECUTE\s*\)"
     # or a mask macro of them, `#define NAME (PAGE_EXECUTE | ...)`, which a test of a protection masks with
     rb"|^[ \t]*#[ \t]*define[ \t]+\w+[ \t]+\([ \t]*PAGE_EXECUTE\w*(?:[ \t]*\|[ \t]*PAGE_EXECUTE\w*)*[ \t]*\)[ \t]*$",
     re.M,

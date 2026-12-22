@@ -8,6 +8,7 @@
 #include "crash.h"
 #include "fiber.h"
 
+#include <inttypes.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,10 +20,53 @@ typedef struct host_ix {
     const rl_fn_info *fn;
 } host_ix;
 
-static const rl_fn_map **g_maps;
-static uint32_t g_map_count;
-static host_ix *g_ix;
-static uint32_t g_ix_count;
+struct rl_fn_index {
+    const rl_fn_map **maps;
+    uint32_t map_count;
+    host_ix *ix;
+    uint32_t ix_count;
+};
+
+static rl_fn_index *published;
+static unsigned readers;
+static bool writing;
+
+rl_fn_index *rl_fn_index_empty(void) { return calloc(1, sizeof(rl_fn_index)); }
+
+bool rl_fn_writer_begin(void) { return !__atomic_test_and_set(&writing, __ATOMIC_ACQUIRE); }
+void rl_fn_writer_end(void) { __atomic_clear(&writing, __ATOMIC_RELEASE); }
+
+static const rl_fn_index *pin(void)
+{
+    __atomic_add_fetch(&readers, 1, __ATOMIC_SEQ_CST);
+    return __atomic_load_n(&published, __ATOMIC_SEQ_CST);
+}
+
+static void unpin(void) { __atomic_sub_fetch(&readers, 1, __ATOMIC_SEQ_CST); }
+
+rl_fn_index *rl_fn_index_exchange(rl_fn_index *next)
+{
+    return __atomic_exchange_n(&published, next, __ATOMIC_SEQ_CST);
+}
+
+static void index_free(rl_fn_index *old)
+{
+    if (old) {
+        free(old->maps);
+        free(old->ix);
+        free(old);
+    }
+}
+
+void rl_fn_index_release(rl_fn_index *old)
+{
+    if (old) {
+        while (__atomic_load_n(&readers, __ATOMIC_SEQ_CST))
+            ;
+        index_free(old);
+    }
+}
+
 static const uint8_t *g_base;
 static uintptr_t g_lo;
 static uint64_t g_len;
@@ -39,19 +83,14 @@ static int ix_cmp(const void *a, const void *b)
 
 void rl_fn_maps_reset(void)
 {
-    free(g_maps);
-    free(g_ix);
-    g_maps = NULL;
-    g_ix = NULL;
-    g_map_count = 0;
-    g_ix_count = 0;
+    rl_fn_index_release(rl_fn_index_exchange(NULL));
 }
 
 int rl_fn_maps_check(const rl_fn_map *const *maps, uint32_t count)
 {
     for (uint32_t k = 0; k < count; k++) {
-        const rl_fn_map *m = maps[k];
-        if (m->version != RL_FN_MAP_VERSION)
+        const rl_fn_map *m = maps ? maps[k] : NULL;
+        if (!m || (m->count && !m->fns) || m->version != RL_FN_MAP_VERSION)
             return -1;
         for (uint32_t i = 1; i < m->count; i++)
             if (m->fns[i].guest_addr < m->fns[i - 1].guest_addr + m->fns[i - 1].guest_size)
@@ -69,37 +108,43 @@ static bool ix_sorted(const host_ix *a, uint32_t n)
     return true;
 }
 
-int rl_fn_maps_register(const rl_fn_map *const *maps, uint32_t count)
+static int index_append(rl_fn_index **next, const rl_fn_map *const *maps, uint32_t count)
 {
-    uint64_t fns = g_ix_count;
+    static const rl_fn_index empty;
+    const rl_fn_index *old = *next ? *next : __atomic_load_n(&published, __ATOMIC_ACQUIRE);
+    if (!old)
+        old = &empty;
+    uint64_t fns = old->ix_count;
     if (rl_fn_maps_check(maps, count) != 0)
         return -1;
     for (uint32_t k = 0; k < count; k++)
         fns += maps[k]->count;
-    const rl_fn_map **nm = malloc(((size_t)g_map_count + count + 1) * sizeof *nm);
+    if (fns > UINT32_MAX || count > UINT32_MAX - old->map_count || fns >= SIZE_MAX / sizeof(host_ix))
+        return -1;
+    const rl_fn_map **nm = malloc(((size_t)old->map_count + count + 1) * sizeof *nm);
     host_ix *ni = malloc((size_t)(fns + 1) * sizeof *ni);
     if (!nm || !ni) {
         free(nm);
         free(ni);
         return -1;
     }
-    if (g_map_count)
-        memcpy(nm, g_maps, g_map_count * sizeof *nm);
-    if (g_ix_count)
-        memcpy(ni, g_ix, g_ix_count * sizeof *ni);
-    uint32_t n = g_ix_count;
+    if (old->map_count)
+        memcpy(nm, old->maps, old->map_count * sizeof *nm);
+    if (old->ix_count)
+        memcpy(ni, old->ix, old->ix_count * sizeof *ni);
+    uint32_t n = old->ix_count;
     for (uint32_t k = 0; k < count; k++) {
-        nm[g_map_count + k] = maps[k];
+        nm[old->map_count + k] = maps[k];
         for (uint32_t i = 0; i < maps[k]->count; i++)
             ni[n++] = (host_ix){ (uintptr_t)maps[k]->fns[i].fn, maps[k], &maps[k]->fns[i] };
     }
     /* The old index is sorted; sort only what is new (often already in
      * order) and merge the two runs. */
-    host_ix *fresh = ni + g_ix_count;
-    uint32_t added = n - g_ix_count;
+    host_ix *fresh = ni + old->ix_count;
+    uint32_t added = n - old->ix_count;
     if (!ix_sorted(fresh, added))
         qsort(fresh, added, sizeof *fresh, ix_cmp);
-    if (g_ix_count && added && fresh[0].host < ni[g_ix_count - 1].host) {
+    if (old->ix_count && added && fresh[0].host < ni[old->ix_count - 1].host) {
         host_ix *tmp = malloc((size_t)added * sizeof *tmp);
         if (!tmp) {
             free(nm);
@@ -107,7 +152,7 @@ int rl_fn_maps_register(const rl_fn_map *const *maps, uint32_t count)
             return -1;
         }
         memcpy(tmp, fresh, (size_t)added * sizeof *tmp);
-        uint32_t i = g_ix_count, j = added, o = n;
+        uint32_t i = old->ix_count, j = added, o = n;
         while (j > 0) {
             if (i > 0 && ni[i - 1].host > tmp[j - 1].host)
                 ni[--o] = ni[--i];
@@ -116,13 +161,62 @@ int rl_fn_maps_register(const rl_fn_map *const *maps, uint32_t count)
         }
         free(tmp);
     }
-    free(g_maps);
-    free(g_ix);
-    g_maps = nm;
-    g_map_count += count;
-    g_ix = ni;
-    g_ix_count = n;
+    rl_fn_index *fresh_index = malloc(sizeof *fresh_index);
+    if (!fresh_index) {
+        free(nm);
+        free(ni);
+        return -1;
+    }
+    *fresh_index = (rl_fn_index){nm, old->map_count + count, ni, n};
+    index_free(*next);
+    *next = fresh_index;
     return 0;
+}
+
+int rl_fn_index_stage(rl_fn_index **next, const rl_unit *const *units, uint32_t count)
+{
+    for (uint32_t i = 0; i < count; i++)
+        if (!units || !units[i] || (units[i]->map_count && !units[i]->maps))
+            return -1;
+    if (count == 1)
+        return units[0]->map_count ? index_append(next, units[0]->maps, units[0]->map_count) : 0;
+
+    uint64_t nmaps = 0;
+    for (uint32_t k = 0; k < count; k++)
+        nmaps += units[k]->map_count;
+    if (!nmaps)
+        return 0;
+    if (nmaps > UINT32_MAX || nmaps > SIZE_MAX / sizeof(const rl_fn_map *))
+        return -1;
+    const rl_fn_map **all = malloc((size_t)nmaps * sizeof *all);
+    if (!all)
+        return -1;
+    size_t at = 0;
+    for (uint32_t k = 0; k < count; k++)
+        for (uint32_t i = 0; i < units[k]->map_count; i++)
+            all[at++] = units[k]->maps[i];
+    int rc = index_append(next, all, (uint32_t)nmaps);
+    free(all);
+    return rc;
+}
+
+int rl_fn_maps_register_units(const rl_unit *const *units, uint32_t count)
+{
+    if (!rl_fn_writer_begin())
+        return -1;
+    rl_fn_index *next = NULL;
+    int rc = rl_fn_index_stage(&next, units, count);
+    rl_fn_index *old = next ? rl_fn_index_exchange(next) : NULL;
+    rl_fn_writer_end();
+    rl_fn_index_release(old);
+    return rc;
+}
+
+int rl_fn_maps_register(const rl_fn_map *const *maps, uint32_t count)
+{
+    const rl_unit unit = {.maps = maps, .map_count = count};
+    const rl_unit *u = &unit;
+    return rl_fn_maps_register_units(&u, 1);
 }
 
 static bool in_text(const rl_fn_map *m, uintptr_t pc)
@@ -130,24 +224,24 @@ static bool in_text(const rl_fn_map *m, uintptr_t pc)
     return m->text_lo && m->text_hi && pc >= (uintptr_t)m->text_lo && pc < (uintptr_t)m->text_hi;
 }
 
-bool rl_fn_find_host(uintptr_t pc, rl_fn_hit *out)
+static bool find_host(const rl_fn_index *old, uintptr_t pc, rl_fn_hit *out)
 {
-    uint32_t lo = 0, hi = g_ix_count;
+    uint32_t lo = 0, hi = old->ix_count;
     while (lo < hi) {
         uint32_t mid = lo + (hi - lo) / 2;
-        if (g_ix[mid].host <= pc)
+        if (old->ix[mid].host <= pc)
             lo = mid + 1;
         else
             hi = mid;
     }
     if (lo == 0)
         return false;
-    const host_ix *e = &g_ix[lo - 1];
+    const host_ix *e = &old->ix[lo - 1];
     bool exact = in_text(e->map, pc);
     if (!exact) {
         if (e->map->text_lo && e->map->text_hi)
             return false;
-        if (pc - e->host >= RL_CRASH_NEAR_LIMIT || (lo < g_ix_count && pc >= g_ix[lo].host))
+        if (pc - e->host >= RL_CRASH_NEAR_LIMIT || (lo < old->ix_count && pc >= old->ix[lo].host))
             return false;
     }
     out->map = e->map;
@@ -157,10 +251,18 @@ bool rl_fn_find_host(uintptr_t pc, rl_fn_hit *out)
     return true;
 }
 
-bool rl_fn_find_guest(uint64_t a, rl_fn_hit *out)
+bool rl_fn_find_host(uintptr_t pc, rl_fn_hit *out)
 {
-    for (uint32_t k = 0; k < g_map_count; k++) {
-        const rl_fn_map *m = g_maps[k];
+    const rl_fn_index *snapshot = pin();
+    bool found = snapshot && find_host(snapshot, pc, out);
+    unpin();
+    return found;
+}
+
+static bool find_guest(const rl_fn_index *old, uint64_t a, rl_fn_hit *out)
+{
+    for (uint32_t k = 0; k < old->map_count; k++) {
+        const rl_fn_map *m = old->maps[k];
         uint32_t lo = 0, hi = m->count;
         while (lo < hi) {
             uint32_t mid = lo + (hi - lo) / 2;
@@ -178,6 +280,14 @@ bool rl_fn_find_guest(uint64_t a, rl_fn_hit *out)
         }
     }
     return false;
+}
+
+bool rl_fn_find_guest(uint64_t a, rl_fn_hit *out)
+{
+    const rl_fn_index *snapshot = pin();
+    bool found = snapshot && find_guest(snapshot, a, out);
+    unpin();
+    return found;
 }
 
 /** @brief Whether the set at p (just after its `[`) holds ch; *end is set past the closing `]`. False end: no `]`. */
@@ -256,9 +366,17 @@ bool rl_fn_matches(const rl_fn_map *m, const rl_fn_info *f, const char *pats)
 
 void rl_fn_maps_each(void (*cb)(const rl_fn_map *m, const rl_fn_info *f, void *arg), void *arg)
 {
-    for (uint32_t k = 0; k < g_map_count; k++)
-        for (uint32_t i = 0; i < g_maps[k]->count; i++)
-            cb(g_maps[k], &g_maps[k]->fns[i], arg);
+    const rl_fn_index *snapshot = pin();
+    uint32_t count = snapshot ? snapshot->map_count : 0;
+    unpin();
+    for (uint32_t k = 0; k < count; k++) {
+        snapshot = pin();
+        const rl_fn_map *m = snapshot && k < snapshot->map_count ? snapshot->maps[k] : NULL;
+        unpin();
+        if (m)
+            for (uint32_t i = 0; i < m->count; i++)
+                cb(m, &m->fns[i], arg);
+    }
 }
 
 void rl_crash_set_space(const uint8_t *base, uintptr_t lo, uint64_t len)
@@ -363,6 +481,10 @@ size_t rl_crash_format(const rl_crash_info *ci, char *buf, size_t n)
     if (g == 0)
         put(&o, "%s  (no lifted frame)\n", t);
     put(&o, "%shost backtrace:\n", t);
+    char id[96];
+    uintptr_t base = 0;
+    if (rl_crash_os_program_id(id, sizeof id, &base))
+        put(&o, "%s  program build id %s, loaded at 0x%" PRIxPTR "\n", t, id, base);
     for (int i = 0; i < ci->nframes; i++) {
         char sym[256];
         uintptr_t pc = ci->frames[i];

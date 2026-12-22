@@ -472,6 +472,7 @@ bool ps1_kernel_libc(rl_ctx *c, char cls, uint32_t fn)
     case 0x1B: /* strlen */
         c->r[2] = a0 ? strlen_g(c, a0) : 0;
         return true;
+    /// coverage: ps1/modes bios.A0.group.string
     case 0x1C: case 0x1E: /* index, strchr */
     case 0x1D: case 0x1F: { /* rindex, strrchr */
         c->r[2] = 0;

@@ -7,6 +7,66 @@ mod tiny;
 use relift_info::{Info, section};
 
 #[test]
+fn resource_check_needs_nasm_only_when_the_switch_codec_is_enabled() {
+    if !cfg!(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", target_os = "macos", windows)
+    )) {
+        return;
+    }
+    let root = tiny::scratch("nasm-resources");
+    let project = tiny::dump(&root);
+    let source = root.join("dump");
+    let query = |target: &str, env: &[(&str, &str)], source: &str| {
+        let out = tiny::relift_env(
+            &project,
+            &["settings", "--resources", target, "--source", source],
+            env,
+        );
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        doc["tools"].get("NASM").cloned()
+    };
+    let av1 = root.join("dav1d");
+    std::fs::create_dir_all(av1.join("src")).unwrap();
+    relift_cache::write_if_changed(&av1.join("src/lib.c"), b"").unwrap();
+    let env = [
+        ("RELIFT_DAV1D_DIR", av1.to_str().unwrap()),
+        ("RELIFT_NASM", ""),
+        ("RELIFT_DAV1D_ASM", ""),
+    ];
+    assert_eq!(
+        query("host", &env, source.to_str().unwrap()),
+        Some(false.into())
+    );
+    assert_eq!(
+        query("android-x64", &env, source.to_str().unwrap()),
+        Some(false.into())
+    );
+    assert_eq!(query("android-arm64", &env, source.to_str().unwrap()), None);
+    assert_eq!(query("host", &env, "missing-source.bin"), None);
+    assert_eq!(
+        query(
+            "host",
+            &[("RELIFT_DAV1D_DIR", "off")],
+            source.to_str().unwrap()
+        ),
+        None
+    );
+    let base = source.join("base");
+    std::fs::create_dir(&base).unwrap();
+    std::fs::rename(source.join("exefs"), base.join("exefs")).unwrap();
+    assert_eq!(
+        query("host", &env, source.to_str().unwrap()),
+        Some(false.into())
+    );
+}
+
+#[test]
 fn the_section_and_the_flag_give_the_same_document() {
     if relift_build::find_tool("clang").is_none() {
         relift_build::skip_test("no clang on PATH");
@@ -56,6 +116,7 @@ fn the_section_and_the_flag_give_the_same_document() {
     assert_eq!(run.stdout, from_section);
     let info = Info::from_bytes(&from_section).unwrap();
     assert_eq!(info.relift.protocol, relift_info::PROTOCOL);
+    assert_eq!(info.other["dav1d_asm"], "disabled");
     assert_eq!(info.identity.platform, "switch");
     assert_eq!(info.identity.title_id.as_deref(), Some("0100000000001234"));
     assert_eq!(info.identity.modules.len(), 1);

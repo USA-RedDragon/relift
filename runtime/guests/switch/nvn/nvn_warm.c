@@ -41,12 +41,15 @@
  * nothing. RELIFT_PIPELINE_WARM_WAIT=0 opts out of waiting, showing a corner card over the running game.
  */
 #include "nvn_module.h"
+#include "place.h"
+#include <relift/hwprofile.h>
 #include <relift/thread_name.h>
 #include "nvn_pipe.h"
 
 #include <relift/warmup.h>
 
 #include "core.h"
+#include "prefetch.h"
 #include "nvn_vk.h"
 #include "vkdev.h"
 
@@ -78,8 +81,9 @@ static struct {
     job *queue;
     uint32_t nqueue, capqueue, active;
     bool pool_started;
-    bool launched, all;
+    bool launched, all, trained;
     uint32_t total, done, nrecorded, nshader, failed, started, exited;
+    uint32_t *records;
     nvn_warm_cursor cursor;
     /** @brief The table programs made after the counted items (nvn_warm_plan.extra), and whether the counted ones are done. */
     uint32_t extra;
@@ -110,19 +114,24 @@ static void fail_why(const char *why)
     snprintf(t_fail, sizeof t_fail, "%s", why);
 }
 
+static const nvn_pipe_rec *launch_record(uint32_t i)
+{
+    return nvn_pipe_recorded_at(W.records ? W.records[i] : i);
+}
+
 /**
  * @brief Notes a refused launch item for the report (W.lock held): the key of its program, or of its pipeline's first
  * stage, with why it failed (t_fail).
  */
-static void note_failed(uint32_t i)
+static void note_failed(uint32_t i, const char failed_key[65])
 {
-    const char *key = "";
+    const char *key = failed_key;
     char tablekey[65] = "";
-    if (i < W.nrecorded) {
-        const nvn_pipe_rec *rec = nvn_pipe_recorded_at(i);
+    if (!key[0] && i < W.nrecorded) {
+        const nvn_pipe_rec *rec = launch_record(i);
         for (uint32_t k = 0; rec && k < 6 && !key[0]; k++)
             key = rec->keys[k];
-    } else if (nvn_shader_key_at(i - W.nrecorded, tablekey)) {
+    } else if (i >= W.nrecorded && nvn_shader_key_at(i - W.nrecorded, tablekey)) {
         key = tablekey;
     }
     rl_log(RL_LOG_INFO, "nvn", "warm-up: item %u (%s %s) failed: %s", i, i < W.nrecorded ? "recorded" : "table",
@@ -165,14 +174,31 @@ static void write_failed_report(void)
  * @brief The workers to start: one per processor, and no more than the
  * memory available (Linux) or installed (elsewhere) holds at COMPILE_MEMORY
  * each, so that a worker per processor of a big machine does not run it out
- * of memory. RELIFT_WARM_THREADS overrides both: more compiles at once also
+ * of memory. RELIFT_WARM_THREADS can lower this ceiling: more compiles at once also
  * use up the process's memory mappings faster (a driver compile maps many
  * blocks), which maps_check watches.
  */
-static uint32_t worker_count(void)
+uint32_t nvn_warm_workers(uint32_t cpus, uint64_t ram, uint32_t big, bool measured)
+{
+    uint32_t limit = cpus > 1 ? cpus - 1 : 1;
+    if (measured)
+        return big && big < limit ? big : limit;
+    uint64_t by_memory = ram / COMPILE_MEMORY;
+#if defined(__linux__)
+    if (!by_memory)
+        by_memory = 1;
+#endif
+    return by_memory && by_memory < limit ? (uint32_t)by_memory : limit;
+}
+
+static uint32_t worker_count(bool measured)
 {
     uint64_t ram = 0;
-#if defined(_WIN32)
+#if defined(__linux__)
+    long n = sysconf(_SC_NPROCESSORS_ONLN);
+    uint32_t cpus = n > 0 ? (uint32_t)n : 1u;
+    ram = rl_linux_memory_available();
+#elif defined(_WIN32)
     SYSTEM_INFO si;
     GetSystemInfo(&si);
     uint32_t cpus = si.dwNumberOfProcessors ? si.dwNumberOfProcessors : 1u;
@@ -197,11 +223,13 @@ static uint32_t worker_count(void)
     if (f)
         fclose(f);
 #endif
-    /* Leave one logical CPU for the window and presenter, even with a requested worker count. */
-    uint32_t limit = cpus > 1 ? cpus - 1 : 1;
-    uint64_t by_memory = ram / COMPILE_MEMORY;
-    if (by_memory && by_memory < cpus)
-        cpus = (uint32_t)by_memory;
+    uint32_t big = 0;
+#if defined(__ANDROID__)
+    rl_hw hw;
+    if (measured && rl_hwprofile_get(&hw))
+        big = hw.big_cores;
+#endif
+    uint32_t limit = nvn_warm_workers(cpus, ram, big, measured);
     const char *want = getenv("RELIFT_WARM_THREADS");
     if (want && atoi(want) > 0) {
         cpus = (uint32_t)atoi(want);
@@ -299,7 +327,15 @@ static uint64_t proc_kib(const char *path, const char *field)
     return (uint64_t)kib << 10;
 }
 
-static uint64_t sys_avail(void) { return proc_kib("/proc/meminfo", "MemAvailable"); }
+static uint64_t sys_avail(void)
+{
+#if defined(__linux__)
+    uint64_t available = rl_linux_memory_available();
+    return available ? available : 1;
+#else
+    return proc_kib("/proc/meminfo", "MemAvailable");
+#endif
+}
 
 static uint64_t sys_peak(void) { return proc_kib("/proc/self/status", "VmHWM"); }
 
@@ -319,12 +355,13 @@ static struct {
     pthread_mutex_t lock;
     pthread_cond_t cv;
     nvn_gate_src src;
-    uint32_t wanted, running, high, demand_waiting;
+    uint32_t wanted, running, high;
     uint64_t reserve, est, idle_rss;
     /** @brief The most compiles in flight at once since the gate was last idle. */
     uint32_t busy_max;
     /** @brief How long a lone compile waits for memory before it runs anyway, and how many ran so. */
     uint32_t lone_wait_ms, lone_runs;
+    uint64_t lone_level;
 } G = { .lock = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .wanted = 0xffffffffu, .lone_wait_ms = 2000 };
 
 uint32_t nvn_warm_gate_fit(uint64_t avail, uint64_t reserve, uint64_t est, uint64_t in_use, uint32_t running, uint32_t wanted)
@@ -352,6 +389,7 @@ void nvn_gate_init(const nvn_gate_src *src, uint32_t wanted, uint64_t reserve)
      * counted: zeroing the count let their leaves take it below zero, and every later compile waited for good. */
     G.high = G.busy_max = G.running;
     G.lone_runs = 0;
+    G.lone_level = 0;
     pthread_mutex_unlock(&G.lock);
 }
 
@@ -362,20 +400,38 @@ void nvn_gate_set_lone_wait(uint32_t ms) { G.lone_wait_ms = ms; }
 
 uint32_t nvn_gate_lone_runs(void) { return G.lone_runs; }
 
-void nvn_gate_enter(void)
+uint64_t nvn_warm_reserve_mb(uint64_t total_mb)
+{
+    if (!total_mb)
+        return 2048;
+    return total_mb / 8 < 4096 ? total_mb / 8 : 4096;
+}
+
+static int64_t replay_until;
+
+void nvn_warm_activity(bool presenting)
+{
+    if (!presenting && !__atomic_load_n(&replay_until, __ATOMIC_RELAXED))
+        return;
+    int64_t until = (int64_t)rl_clock_ns() + 250000000;
+    __atomic_store_n(&replay_until, presenting ? until : -until, __ATOMIC_RELAXED);
+}
+
+static bool replay_active(bool in_frame)
+{
+    int64_t until = __atomic_load_n(&replay_until, __ATOMIC_RELAXED);
+    return (!in_frame || until < 0) && (int64_t)rl_clock_ns() < (until < 0 ? -until : until);
+}
+
+static void gate_enter(bool background)
 {
     if (t_gate_depth++)
         return;
     pthread_mutex_lock(&G.lock);
-    bool demand = !nvn_pipe_is_warm_worker();
-    if (demand)
-        G.demand_waiting++;
     struct timespec until = { 0, 0 };
     bool timed = false;
-    for (;;) {
-        /* A worker releasing a slot can take it again before the draw wakes. Under a long table warm-up
-         * that can starve replay for seconds. Give waiting draws first refusal, still within the memory cap. */
-        if (!demand && G.demand_waiting) {
+    while (background) {
+        if (G.running && replay_active(false)) {
             pthread_cond_wait(&G.cv, &G.lock);
             continue;
         }
@@ -391,9 +447,14 @@ void nvn_gate_enter(void)
             uint64_t in_use = G.running && rss > G.idle_rss ? rss - G.idle_rss : 0;
             may = nvn_warm_gate_fit(avail, G.reserve, G.est, in_use, G.running, G.wanted);
         }
-        if (may)
+        if (may) {
+            if (!G.running && avail)
+                G.lone_level = 0;
             break;
+        }
         if (!G.running) {
+            if (G.lone_level && avail >= G.lone_level)
+                break;
             /* Nothing runs that could give memory back: wait for it a while, then go on, since the draw (or the
              * warm-up) that asked would stall for good otherwise. */
             struct timespec now;
@@ -410,6 +471,7 @@ void nvn_gate_enter(void)
             }
             if (now.tv_sec > until.tv_sec || (now.tv_sec == until.tv_sec && now.tv_nsec >= until.tv_nsec)) {
                 G.lone_runs++;
+                G.lone_level = avail;
                 rl_log(RL_LOG_WARN, "nvn",
                        "a shader compile runs with %llu MiB available (%llu MiB kept free, a compile of this size takes "
                        "%llu MiB): nothing else is compiling, so waiting longer would stall",
@@ -435,14 +497,16 @@ void nvn_gate_enter(void)
         G.busy_max = 0;
     }
     G.running++;
-    if (demand && !--G.demand_waiting && G.running < G.wanted)
-        pthread_cond_broadcast(&G.cv);
     if (G.running > G.high)
         G.high = G.running;
     if (G.running > G.busy_max)
         G.busy_max = G.running;
     pthread_mutex_unlock(&G.lock);
 }
+
+void nvn_gate_enter(void) { gate_enter(nvn_pipe_is_warm_worker()); }
+
+void nvn_gate_enter_warm(void) { gate_enter(true); }
 
 void nvn_gate_leave(void)
 {
@@ -498,7 +562,7 @@ bool nvn_warm_translate_missing(const char *key, char *why, size_t why_n)
     char xwhy[700];
     if (nvn_xlate_missing(key, xwhy, sizeof xwhy))
         return true;
-    snprintf(why, why_n, "program %s is not in the build's shader table, and %s", key, xwhy);
+    snprintf(why, why_n, "program %s is not in the build's shader table; %s", key, xwhy);
     return false;
 }
 
@@ -586,7 +650,7 @@ static bool warm_program_inner(const char *key, int stage, const uint32_t wg[3],
 /** @brief [`warm_program_inner`] under the compile gate, so the compiles in flight never outgrow the memory. */
 static bool warm_program(const char *key, int stage, const uint32_t wg[3], bool registered)
 {
-    nvn_gate_enter();
+    nvn_gate_enter_warm();
     bool ok = warm_program_inner(key, stage, wg, registered);
     nvn_gate_leave();
     return ok;
@@ -612,9 +676,9 @@ bool nvn_warm_check(const char *key, char *why, size_t why_n)
     return false;
 }
 
-static bool make_recorded(const nvn_pipe_rec *rec);
+static bool make_recorded(const nvn_pipe_rec *rec, char failed_key[65]);
 
-bool nvn_warm_check_recorded(uint32_t i, char *why, size_t why_n)
+bool nvn_warm_check_recorded_key(uint32_t i, char *why, size_t why_n, char failed_key[65])
 {
     if (why_n)
         why[0] = 0;
@@ -628,22 +692,32 @@ bool nvn_warm_check_recorded(uint32_t i, char *why, size_t why_n)
         return false;
     }
     t_fail[0] = 0;
-    if (make_recorded(rec))
+    if (make_recorded(rec, failed_key))
         return true;
     snprintf(why, why_n, "%s", t_fail[0] ? t_fail : "no reason was noted");
     return false;
 }
 
-nvn_warm_plan nvn_warm_plan_for(const char *mode, uint32_t nrecorded, uint32_t nshader)
+bool nvn_warm_check_recorded(uint32_t i, char *why, size_t why_n)
+{
+    return nvn_warm_check_recorded_key(i, why, why_n, NULL);
+}
+
+nvn_warm_plan nvn_warm_plan_for(const char *mode, uint32_t nrecorded, uint32_t nshader, uint32_t prefix)
 {
     nvn_warm_plan p = { 0 };
     if (mode && !strcmp(mode, "off"))
         return p;
     bool all = mode && (!strcmp(mode, "all") || !strcmp(mode, "all-background"));
-    p.table_counted = all || !nrecorded;
+    bool trained = mode && !strcmp(mode, "trained");
+    p.table_counted = all || trained || !nrecorded;
     p.total = nrecorded + (p.table_counted ? nshader : 0);
     bool recorded_only = mode && !strcmp(mode, "recorded") && nrecorded;
     p.extra = p.table_counted || recorded_only ? 0 : nshader;
+    if (!nrecorded && !all && !trained && prefix && prefix < nshader) {
+        p.total = prefix;
+        p.extra = nshader - prefix;
+    }
     const char *wait = getenv("RELIFT_PIPELINE_WARM_WAIT");
     p.hold = !(mode && !strcmp(mode, "all-background")) && !(wait && !strcmp(wait, "0"));
     return p;
@@ -662,7 +736,7 @@ static void yield_to_draws(void)
 }
 
 /** @brief Makes the pipeline of a record the earlier launches kept. */
-static bool make_recorded(const nvn_pipe_rec *rec)
+static bool make_recorded(const nvn_pipe_rec *rec, char failed_key[65])
 {
     char why[200];
     if (rec->kind == NVN_REC_PROGRAM)
@@ -670,6 +744,8 @@ static bool make_recorded(const nvn_pipe_rec *rec)
     if (rec->kind == NVN_REC_COMPUTE) {
         nvn_module *m = nvn_warm_module_get(rec->keys[5], (int)NVN_STAGE_COMPUTE, why, sizeof why);
         if (!m) {
+            if (strstr(why, "the run has not kept the program's bytes"))
+                return true;
             fail_why(why);
             return false;
         }
@@ -684,10 +760,17 @@ static bool make_recorded(const nvn_pipe_rec *rec)
     }
     nvn_pipe_key k = rec->k;
     nvn_module *mods[5] = { NULL };
+    bool deferred = false;
     for (uint32_t s = 0; s < 5; s++) {
         if (!rec->keys[s][0])
             continue;
         if (!(mods[s] = nvn_warm_module_get(rec->keys[s], (int)s, why, sizeof why))) {
+            if (strstr(why, "the run has not kept the program's bytes")) {
+                deferred = true;
+                continue;
+            }
+            if (failed_key)
+                memcpy(failed_key, rec->keys[s], 65);
             char stage_why[220];
             snprintf(stage_why, sizeof stage_why, "stage %u: %s", s, why);
             fail_why(stage_why);
@@ -695,6 +778,8 @@ static bool make_recorded(const nvn_pipe_rec *rec)
         }
         k.mods[s] = mods[s]->id;
     }
+    if (deferred)
+        return true;
     if (mods[0] && !nvn_module_link(mods, k.mods)) {
         fail_why("the pre-raster and fragment programs could not be linked");
         return false;
@@ -729,7 +814,7 @@ static void progress(bool force, const char *what)
  */
 static bool take_set(job *j)
 {
-    if (!W.nqueue)
+    if (!W.nqueue || (W.nrecorded && !W.all && !W.ready))
         return false;
     *j = W.queue[--W.nqueue];
     W.active++;
@@ -748,6 +833,8 @@ uint32_t nvn_warm_next(nvn_warm_cursor *cursor)
 {
     while (cursor->credited && cursor->next < cursor->total && cursor->credited[cursor->next])
         cursor->next++;
+    if (cursor->next >= cursor->recorded && replay_active(true))
+        return UINT32_MAX;
     return cursor->next++;
 }
 
@@ -786,6 +873,10 @@ static void launch_exit(void)
     pthread_mutex_lock(&W.lock);
     bool last = ++W.exited == W.started;
     bool finish = last && !W.counted_done;
+    if (last) {
+        free(W.records);
+        W.records = NULL;
+    }
     if (last && W.extra)
         rl_log(RL_LOG_INFO, "nvn", "shader warm-up: the %u other table programs are made too, %.1f s after launch", W.extra,
                (rl_clock_ns() - W.t0) / 1e9);
@@ -807,6 +898,11 @@ static void counted_finished(void)
         return;
     }
     W.counted_done = true;
+    uint32_t background = W.extra ? worker_count(false) : 0;
+    pthread_mutex_lock(&G.lock);
+    if (background && G.reserve)
+        G.wanted = background;
+    pthread_mutex_unlock(&G.lock);
     if (W.cursor.next < W.total)
         W.cursor.next = W.total;
     free(W.cursor.credited);
@@ -838,20 +934,39 @@ static void *launch_worker(void *arg)
 {
     if (arg) {
         rl_thread_number("rl-warm", (unsigned)(uintptr_t)arg);
+        rl_place_compile_thread();
         yield_to_draws();
     }
     nvn_pipe_screen_quiet();
     for (;;) {
         pthread_mutex_lock(&W.lock);
         job j;
-        if (take_set(&j)) {
+        while (!W.all && W.cursor.next >= W.total && !W.ready)
+            pthread_cond_wait(&W.cv, &W.lock);
+        if (!W.trained && (W.all || W.extra) && take_set(&j)) {
             pthread_mutex_unlock(&W.lock);
             make_set(&j);
             continue;
         }
         uint32_t i = nvn_warm_next(&W.cursor);
+        if (i == UINT32_MAX) {
+            struct timespec ts;
+            clock_gettime(CLOCK_REALTIME, &ts);
+            ts.tv_nsec += 50000000L;
+            if (ts.tv_nsec >= 1000000000L) {
+                ts.tv_nsec -= 1000000000L;
+                ts.tv_sec++;
+            }
+            pthread_cond_timedwait(&W.cv, &W.lock, &ts);
+            pthread_mutex_unlock(&W.lock);
+            continue;
+        }
         pthread_mutex_unlock(&W.lock);
-        if (i >= W.total + W.extra) {
+        if (i >= W.total && i < W.nrecorded) {
+            (void)make_recorded(launch_record(i), NULL);
+            continue;
+        }
+        if (i >= (W.all ? W.total : W.nrecorded) + W.extra) {
             launch_exit();
             return NULL;
         }
@@ -863,9 +978,10 @@ static void *launch_worker(void *arg)
             continue;
         }
         bool ok = true;
+        char failed_key[65] = "";
         t_fail[0] = 0;
         if (i < W.nrecorded) {
-            ok = make_recorded(nvn_pipe_recorded_at(i));
+            ok = make_recorded(launch_record(i), failed_key);
         } else {
             char key[65];
             uint32_t wg[3] = { 0, 0, 0 };
@@ -877,7 +993,7 @@ static void *launch_worker(void *arg)
         W.failed += !ok;
         if (!ok) {
             W.lfailed++;
-            note_failed(i);
+            note_failed(i, failed_key);
         }
         rl_warmup_done(1, ok ? 0u : 1u);
         progress(false, i < W.nrecorded ? "recorded" : "table");
@@ -905,6 +1021,53 @@ static void *pool_worker(void *arg)
     }
 }
 
+static uint32_t select_records(uint32_t n)
+{
+    if (!W.trained || !n)
+        return n;
+    W.records = calloc(n, sizeof *W.records);
+    if (!W.records) {
+        rl_log(RL_LOG_ERROR, "nvn", "cannot allocate the launch record selection; warming all recorded pipelines");
+        return n;
+    }
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        const nvn_pipe_rec *rec = nvn_pipe_recorded_at(i);
+        uint32_t index;
+        if (rec && (rec->kind != NVN_REC_PROGRAM ||
+                    (nvn_shader_index(rec->keys[5], &index) && index < W.nshader)))
+            W.records[count++] = i;
+    }
+    return count;
+}
+
+static nvn_warm_plan launch_plan(const char *mode)
+{
+    nvn_warm_plan plan = nvn_warm_plan_for(mode, W.nrecorded, W.nshader, nvn_shader_prefix());
+    if (!plan.table_counted && W.nrecorded) {
+        uint32_t draws = 0;
+        for (uint32_t i = 0; i < W.nrecorded; i++)
+            draws += nvn_pipe_recorded_at(i)->kind != NVN_REC_PROGRAM;
+        if (draws && draws < W.nrecorded) {
+            W.records = calloc(W.nrecorded, sizeof *W.records);
+            if (W.records) {
+                uint32_t first = 0, later = draws;
+                for (uint32_t i = 0; i < W.nrecorded; i++) {
+                    bool registration = nvn_pipe_recorded_at(i)->kind == NVN_REC_PROGRAM;
+                    W.records[registration ? later++ : first++] = i;
+                }
+                plan.total = draws;
+            }
+        }
+    }
+    W.all = plan.table_counted;
+    W.total = plan.total;
+    W.cursor.total = W.total;
+    W.cursor.recorded = W.nrecorded;
+    W.extra = plan.extra;
+    return plan;
+}
+
 static void launch(void)
 {
     const char *mode = getenv("RELIFT_PIPELINE_WARM");
@@ -918,26 +1081,32 @@ static void launch(void)
     }
     pthread_mutex_lock(&W.lock);
     W.launched = true;
-    W.nrecorded = nvn_pipe_recorded();
-    W.nshader = nvn_shader_count();
-    nvn_warm_plan plan = nvn_warm_plan_for(mode, W.nrecorded, W.nshader);
-    W.all = plan.table_counted;
-    W.total = plan.total;
-    W.cursor.total = W.total;
-    W.extra = plan.extra;
+    uint32_t trained = 0;
+    bool scoped = nvn_shader_trained_count(&trained);
+    bool all = mode && (!strcmp(mode, "all") || !strcmp(mode, "all-background"));
+    if (scoped && !all)
+        mode = "trained";
+    W.trained = mode && !strcmp(mode, "trained");
+    W.nshader = W.trained ? trained : nvn_shader_count();
+    W.nrecorded = select_records(nvn_pipe_recorded());
+    nvn_warm_plan plan = launch_plan(mode);
     W.t0 = W.last_log = rl_clock_ns();
-    uint32_t total = W.total, nthreads = worker_count();
+    uint32_t total = W.total;
     /* The compiles in flight stay within the memory: a compile of a big program takes gigabytes of the driver's, and
      * the workers together once ran an Android app out of it. RELIFT_WARM_RESERVE_MB sets the memory kept free (0
      * lifts the cap). */
 #if defined(__ANDROID__)
-    uint64_t reserve_mb = 4096;
+    long pages = sysconf(_SC_PHYS_PAGES), size = sysconf(_SC_PAGESIZE);
+    uint64_t total_mb = pages > 0 && size > 0 ? ((uint64_t)pages * (uint64_t)size) >> 20 : 0;
+    uint64_t reserve_mb = nvn_warm_reserve_mb(total_mb);
 #else
     uint64_t reserve_mb = 2048;
 #endif
     const char *rv = getenv("RELIFT_WARM_RESERVE_MB");
     if (rv && *rv)
         reserve_mb = strtoull(rv, NULL, 10);
+    bool measured = plan.hold && total && reserve_mb && sys_avail() && sys_rss() && sys_peak();
+    uint32_t nthreads = worker_count(measured);
     if (reserve_mb)
         nvn_gate_init(NULL, nthreads, reserve_mb << 20);
     pthread_mutex_unlock(&W.lock);
@@ -953,7 +1122,7 @@ static void launch(void)
     rl_log(RL_LOG_INFO, "nvn",
            "shader warm-up: %u recorded pipelines and %u table programs on %u threads%s, then %u more table programs "
            "in the background",
-           W.nrecorded, W.all ? W.nshader : 0, nthreads, !plan.hold ? ", the game starts now" : "", W.extra);
+           W.all ? W.nrecorded : W.total, W.all ? total - W.nrecorded : 0, nthreads, !plan.hold ? ", the game starts now" : "", W.extra);
     pthread_mutex_lock(&W.lock);
     /* Publish only after rl_warmup_begin: the registration pool may already be running. Without the bitmap the
      * sequential pass simply revisits every key. */
@@ -1022,15 +1191,14 @@ void nvn_warm_workgroup(const uint8_t *mem, uint64_t control, uint32_t wg[3])
         wg[i] = rl_ld32(mem, control + lay.workgroup + 4 * i);
 }
 
-void nvn_warm_program(const uint8_t *mem, uint64_t code, uint64_t control)
+void nvn_warm_program(const uint8_t *mem, uint64_t code, uint64_t control, const char key[65])
 {
     job j;
     memset(&j, 0, sizeof j);
     int stage = nvn_program_stage(mem, code, control);
     if (stage < 0 || stage > (int)NVN_STAGE_COMPUTE || (stage == (int)NVN_STAGE_COMPUTE && !control))
         return;
-    if (!nvn_shader_key(mem, code, j.key, &(uint64_t){ 0 }))
-        return;
+    memcpy(j.key, key, sizeof j.key);
     j.stage = (uint32_t)stage;
     if (stage == (int)NVN_STAGE_COMPUTE)
         nvn_warm_workgroup(mem, control, j.wg);
@@ -1053,7 +1221,7 @@ void nvn_warm_program(const uint8_t *mem, uint64_t code, uint64_t control)
     W.queue[W.nqueue++] = j;
     if (!W.pool_started) {
         W.pool_started = true;
-        uint32_t n = worker_count();
+        uint32_t n = worker_count(false);
         for (uint32_t i = 0; i < n && i < 64; i++) {
             pthread_t t;
             if (pthread_create(&t, NULL, pool_worker, (void *)(uintptr_t)(i + 1)) == 0)

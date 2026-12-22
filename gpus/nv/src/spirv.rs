@@ -4,6 +4,9 @@ use alloc::{vec, vec::Vec};
 #[cfg(feature = "std")]
 use std::collections::HashMap as Map;
 
+#[cfg(feature = "std")]
+pub(crate) mod ssa;
+
 pub mod op {
     pub const EXT_INST_IMPORT: u16 = 11;
     pub const MEMORY_MODEL: u16 = 14;

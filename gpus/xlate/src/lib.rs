@@ -16,10 +16,10 @@ use std::ffi::{CStr, c_char, c_int, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
-use relift_gpu_table::{BoxError, One, Programs, Translator};
+use relift_gpu_table::{BoxError, GenerationLease, One, Programs, Translator};
 
 /// The version of this ABI; `rlx.h`'s `RLX_ABI` must equal it.
-pub const ABI: u32 = 3;
+pub const ABI: u32 = 5;
 
 /// The translator stamp as a C string (16 hex digits and a NUL).
 static STAMP: [u8; 17] = {
@@ -42,6 +42,7 @@ pub struct Rlx {
     /// A geometry program of `programs` when the device has none
     /// ([`geometry_sample`]), found at the first [`rlx_write_one`].
     geometry: std::sync::OnceLock<Option<Program>>,
+    published: std::sync::Mutex<Option<(std::path::PathBuf, GenerationLease)>>,
 }
 
 /// A program's key and bytes.
@@ -143,6 +144,44 @@ pub extern "C" fn rlx_abi() -> u32 {
     ABI
 }
 
+/// Hands `out` the key and translated bytes of the one kernel named `name`
+/// in the program pack. Nonzero with `why` set on an error.
+///
+/// # Safety
+///
+/// `x` is NULL or a translator from [`rlx_new`], `name` is NULL or a
+/// NUL-terminated string, `why` is NULL or points to `why_len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlx_named_kernel(
+    x: *const Rlx,
+    name: *const c_char,
+    out: Option<unsafe extern "C" fn(*mut c_void, *const c_char, *const u8, usize)>,
+    user: *mut c_void,
+    why: *mut c_char,
+    why_len: usize,
+) -> c_int {
+    let run = || -> Result<(), BoxError> {
+        let out = out.ok_or("no kernel output callback")?;
+        if x.is_null() || name.is_null() {
+            return Err("no translator or kernel name".into());
+        }
+        let x = unsafe { &*x };
+        let name = unsafe { CStr::from_ptr(name) }.to_str()?;
+        let key = x
+            .translator
+            .named_kernel(name)
+            .ok_or("no unique kernel in the program pack")?;
+        let code = x
+            .programs
+            .code(&key)?
+            .ok_or("no kernel bytes in the program pack")?;
+        let key = std::ffi::CString::new(relift_gpu_table::hex(&key))?;
+        unsafe { out(user, key.as_ptr(), code.as_ptr(), code.len()) };
+        Ok(())
+    };
+    unsafe { guard(why, why_len, run) }
+}
+
 /// The translator stamp: the one every table this library makes carries.
 #[unsafe(no_mangle)]
 pub extern "C" fn rlx_stamp() -> *const c_char {
@@ -181,6 +220,7 @@ pub unsafe extern "C" fn rlx_new(
             device,
             translator,
             geometry: std::sync::OnceLock::new(),
+            published: std::sync::Mutex::new(None),
         }));
         Ok(())
     };
@@ -226,6 +266,72 @@ pub unsafe extern "C" fn rlx_free(x: *mut Rlx) {
     if !x.is_null() {
         // SAFETY: `x` came from Box::into_raw in rlx_new.
         drop(unsafe { Box::from_raw(x) });
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn rlx_program_key(x: *const Rlx, out: *mut u8) -> c_int {
+    match catch_unwind(AssertUnwindSafe(|| unsafe { &*x }.programs.identity())) {
+        Ok(Ok(key)) if !out.is_null() => {
+            unsafe { std::ptr::copy_nonoverlapping(key.as_ptr(), out, 32) };
+            0
+        }
+        _ => -1,
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn rlx_abi_4_required_program_key(x: *const Rlx, out: *mut u8) -> c_int {
+    unsafe { rlx_program_key(x, out) }
+}
+
+struct Lease {
+    dir: std::path::PathBuf,
+    generation: std::sync::Arc<GenerationLease>,
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn rlx_abi_4_required_lease_acquire(
+    x: *const Rlx,
+    dir: *const c_char,
+) -> *mut c_void {
+    let acquire = || -> Option<Lease> {
+        let (x, dir) = unsafe { (&*x, path(dir).ok()??) };
+        let mut published = x.published.lock().ok()?;
+        let _handoff = if published.as_ref().is_some_and(|(p, _)| p == dir) {
+            published.take()
+        } else {
+            None
+        };
+        drop(published);
+        let generation = relift_gpu_table::lease_generation(&x.programs, &x.device, dir).ok()??;
+        Some(Lease {
+            dir: dir.to_owned(),
+            generation: generation.into(),
+        })
+    };
+    catch_unwind(AssertUnwindSafe(acquire))
+        .ok()
+        .flatten()
+        .map_or(std::ptr::null_mut(), |f| Box::into_raw(Box::new(f)).cast())
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn rlx_abi_5_required_verify(lease: *const c_void) {
+    let _ = catch_unwind(|| {
+        let reader = unsafe { &*lease.cast::<Lease>() };
+        if let Err(e) =
+            relift_gpu_table::verify_after_startup(&reader.dir, reader.generation.clone())
+        {
+            eprintln!("cannot start shader table verification: {e}");
+        }
+    });
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn rlx_abi_4_required_lease_release(lease: *mut c_void) {
+    if !lease.is_null() {
+        drop(unsafe { Box::from_raw(lease.cast::<Lease>()) });
     }
 }
 
@@ -427,7 +533,6 @@ pub unsafe extern "C" fn rlx_write_one_math(
 
 /// Translates every program of `x` on `threads` threads (0 for one per
 /// CPU) and writes the tables, their stamp and their device description in
-/// the folder `dir`, which is made. `progress` (may be NULL) hears the
 /// programs done and in all, on the calling thread, after each batch, and
 /// stops the work by returning 0; a stopped run leaves the old tables.
 /// What the tables hold goes to `out` (may be NULL). 0 on success, else -1
@@ -442,6 +547,7 @@ pub unsafe extern "C" fn rlx_write_one_math(
 pub unsafe extern "C" fn rlx_write_tables(
     x: *const Rlx,
     dir: *const c_char,
+    immutable: bool,
     threads: u32,
     progress: RlxProgress,
     user: *mut c_void,
@@ -464,7 +570,15 @@ pub unsafe extern "C" fn rlx_write_tables(
             // SAFETY: the caller's callback, with the caller's user pointer.
             Some(f) => unsafe { f(user as *mut c_void, done as u32, all as u32) != 0 },
         };
-        let b = relift_gpu_table::translate(&x.programs, Some(&x.device), dir, jobs, &tell)?;
+        let b = if immutable {
+            let (built, lease) =
+                relift_gpu_table::publish_generation(&x.programs, &x.device, dir, jobs, &tell)?;
+            *x.published.lock().map_err(|_| "generation lock poisoned")? =
+                Some((dir.to_owned(), lease));
+            built
+        } else {
+            relift_gpu_table::translate(&x.programs, Some(&x.device), dir, jobs, &tell)?
+        };
         if !out.is_null() {
             // SAFETY: the caller gives a writable `out` when it is not NULL.
             unsafe {

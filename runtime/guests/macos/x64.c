@@ -30,14 +30,16 @@ enum {
 };
 
 /** @brief The arguments of a call from the registers, then the user stack; skip drops the first (the indirect call's number). */
-static void call_args(rl_ctx *c, uint64_t a[8], unsigned skip)
+static bool call_args(rl_ctx *c, uint64_t a[8], unsigned skip, unsigned stack)
 {
     uint64_t all[9] = { c->r[RL_X64_RDI], c->r[RL_X64_RSI], c->r[RL_X64_RDX], c->r[RL_X64_R10], c->r[RL_X64_R8],
                         c->r[RL_X64_R9], 0, 0, 0 };
-    for (unsigned i = 0; i < 3; i++)
-        rl_vm_kernel_read(&mac.vm, &all[6 + i], c->r[RL_X64_RSP] + 8 * (i + 1), 8);
+    uint64_t sp = c->r[RL_X64_RSP];
+    if (stack && (sp > UINT64_MAX - 8 || !mac_copyin(&all[6], sp + 8, stack * 8)))
+        return false;
     for (unsigned i = 0; i < 8; i++)
         a[i] = all[i + skip];
+    return true;
 }
 
 static int unix_call(rl_ctx *c, uint8_t *mem, uint32_t nr)
@@ -48,7 +50,11 @@ static int unix_call(rl_ctx *c, uint8_t *mem, uint32_t nr)
         nr = (uint32_t)c->r[RL_X64_RDI];
         skip = 1;
     }
-    call_args(c, a, skip);
+    if (!call_args(c, a, skip, skip)) {
+        c->r[RL_X64_RAX] = 14;
+        c->cf = 1;
+        return RL_OK;
+    }
     /*
      * An indirect number past the BSD table is SYS_invalid on an Intel Mac's xnu (unix_syscall64): ENOSYS. dyld makes
      * one, 0x7000004, a trap only Rosetta answers, and only for dyld's own AOT region (runtime/tools/macos/sys7.c);
@@ -67,8 +73,11 @@ static int unix_call(rl_ctx *c, uint8_t *mem, uint32_t nr)
     uint64_t r[2] = { 0, 0 };
     int pend = 0;
     int err = mac_bsd(c, mem, nr, a, r, &pend);
-    if (pend)
+    if (pend) {
+        if (nr == 184)
+            mac_signal_check(c, c->pc);
         return RL_PENDING;
+    }
     if (err) {
         c->r[RL_X64_RAX] = (uint64_t)err;
         c->cf = 1;
@@ -79,7 +88,7 @@ static int unix_call(rl_ctx *c, uint8_t *mem, uint32_t nr)
     }
     if (trace)
         rl_log(RL_LOG_INFO, "macos", "  = %s0x%llx", err ? "errno " : "", (unsigned long long)c->r[RL_X64_RAX]);
-    return RL_OK;
+    return mac_signal_check(c, c->pc);
 }
 
 static int x64_syscall(rl_ctx *c, uint8_t *mem)
@@ -91,13 +100,16 @@ static int x64_syscall(rl_ctx *c, uint8_t *mem)
     case CLASS_UNIX:
         return unix_call(c, mem, nr);
     case CLASS_MACH:
-        call_args(c, a, 0);
+        if (!call_args(c, a, 0, nr == 47 ? 2 : 0)) {
+            c->r[RL_X64_RAX] = 1;
+            return RL_OK;
+        }
         if (rl_cfg()->trace_os)
             mac_log_call("mach", mac_mach_name(nr), nr, a);
         c->r[RL_X64_RAX] = mac_mach(c, mem, nr, a);
         if (rl_cfg()->trace_os)
             rl_log(RL_LOG_INFO, "macos", "  = 0x%llx", (unsigned long long)c->r[RL_X64_RAX]);
-        return RL_OK;
+        return mac_signal_check(c, c->pc);
     case CLASS_MDEP:
         if (nr == MDEP_SET_CTHREAD_SELF64) {
             if (rl_cfg()->trace_os)

@@ -99,6 +99,8 @@ typedef struct {
 } checkpoint_data;
 #define STYPE_CHECKPOINT_DATA_NV 1000206001
 
+bool nvn_crumb_supported(void) { return g.crumb_extensions; }
+
 bool nvn_crumb_on(void) { return C.mode != MODE_NONE; }
 
 enum { CRUMBS_AUTO, CRUMBS_ON, CRUMBS_OFF };

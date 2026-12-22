@@ -7,6 +7,7 @@
 #define RELIFT_N64_MAIN_H
 
 #include <relift/abi_core.h>
+#include <relift/mods.h>
 
 #include "n64.h"
 #include "rsp.h"
@@ -40,6 +41,9 @@ typedef struct rl_n64_program {
     const rl_n64_renderer *renderer;
     /** @brief The developer's picture defaults, as rl_n64_declare_picture takes them (NULL: the console's). */
     const char *const *picture;
+    /** @brief Optional hook-only bundled mod table. */
+    const rl_mods *mods;
+    const rl_n64_rom_identity *rom_identity;
 } rl_n64_program;
 
 /**

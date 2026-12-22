@@ -7,6 +7,7 @@
 #define RELIFT_GB_MAIN_H
 
 #include <relift/abi_core.h>
+#include <relift/mods.h>
 
 #include <stddef.h>
 #include <stdint.h>
@@ -87,6 +88,8 @@ typedef struct rl_gb_program {
     /** @brief ROM instructions lifted with live operands, from the learned file of earlier runs. */
     const rl_gb_live *live;
     uint32_t live_count;
+    /** @brief Optional hook-only bundled mod table. */
+    const rl_mods *mods;
 } rl_gb_program;
 
 /**

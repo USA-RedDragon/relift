@@ -20,7 +20,18 @@ fetch "https://codeload.github.com/PS4-OpenGNM/opengnm-psbc/tar.gz/$psbc" \
   45712c395f33399e2e75bbdf15d1f442d2462dc7012e65aba261f5b3d305294b "$cache/psbc.tar.gz"
 fetch "https://github.com/KhronosGroup/SPIRV-Headers/archive/$SPIRV_HEADERS_COMMIT.tar.gz" \
   "$SPIRV_HEADERS_SHA256" "$cache/spirv.tar.gz"
-tar -xzf "$cache/oo.tar.gz" -C "$BUILD" OpenOrbis/PS4Toolchain/include OpenOrbis/PS4Toolchain/lib OpenOrbis/PS4Toolchain/link.x
+sdk_prefix=OpenOrbis/PS4Toolchain
+imports=(libkernel.so libSceGnmDriver.so libSceVideoOut.so libScePad.so libSceUserService.so)
+tar -xzf "$cache/oo.tar.gz" -C "$BUILD" "$sdk_prefix/include" "$sdk_prefix/link.x" \
+  "${imports[@]/#/$sdk_prefix/lib/}"
+export PS4_SDK_REFERENCE=$BUILD/sdk-reference
+mkdir "$PS4_SDK_REFERENCE"
+tar -xzf "$cache/oo.tar.gz" -C "$PS4_SDK_REFERENCE" --strip-components=3 \
+  "$sdk_prefix/lib/"{crt1.o,libunwind.a,libc.a,libpthread.a}
+export PS4_ZIG_CACHE=${PS4_ZIG_CACHE:-$cache/runtime-zig}
+bash scripts/toolchain/ps4-runtime/verify.sh "$BUILD/ps4-runtime" "$cache/runtime-sources"
+export PS4_RUNTIME_DIR=$BUILD/ps4-runtime/dist
+TMPDIR="$BUILD" python3 -IB "$host/sdk/tests/test_sdk.py"
 mkdir "$OPENGNM" "$BUILD/psbc" "$BUILD/SPIRV-Headers"
 tar -xzf "$cache/opengnm.tar.gz" -C "$OPENGNM" --strip-components=1 \
   --exclude=driver_generic.c --exclude=hwinit_sequences.h

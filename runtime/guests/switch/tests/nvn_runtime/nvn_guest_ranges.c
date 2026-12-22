@@ -7,7 +7,6 @@
 
 hos_process hos;
 static uint8_t bytes[2 * RL_DIRTY_PAGE], marks[sizeof bytes / RL_DIRTY_PAGE];
-uint8_t *rl_mem_base(void) { return hos.vm.base; }
 static unsigned overwrite, stride, mark_failures;
 static uint64_t at, width;
 static void record(unsigned *count, uint64_t a, uint64_t n)

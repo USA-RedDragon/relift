@@ -86,6 +86,8 @@ PASSES = [
     ("smaa_blend", "smaa_blend.comp", []),
     ("colour_vision", "colour_vision.comp", []),
     ("grade", "grade.comp", []),
+    ("cas", "cas.comp", []),
+    ("rcas", "rcas.comp", []),
     ("upscale", "upscale.comp", []),
     ("upscale_buffers", "upscale.comp", ["-DRL_BUFFERS"]),
     ("fsr1", "fsr1.comp", []),
@@ -94,7 +96,13 @@ PASSES = [
     ("nis_buffers", "nis.comp", ["-DRL_BUFFERS"]),
     ("sgsr", "sgsr.comp", []),
     ("sgsr_buffers", "sgsr.comp", ["-DRL_BUFFERS"]),
+    ("sgsr2_convert", "sgsr2_convert.comp", []),
+    ("sgsr2_upscale", "sgsr2_upscale.comp", []),
     ("taa", "taa.comp", []),
+    ("t2x_edges", "smaa_t2x.comp", ["-DRL_EDGES"]),
+    ("t2x_weights", "smaa_t2x.comp", ["-DRL_WEIGHTS"]),
+    ("t2x_weights_fast", "smaa_t2x.comp", ["-DRL_WEIGHTS", "-DSMAA_DISABLE_DIAG_DETECTION", "-DSMAA_DISABLE_CORNER_DETECTION"]),
+    ("t2x_resolve", "smaa_t2x.comp", []),
     ("taa_rcas", "taa_rcas.comp", []),
     ("changemask", "changemask.comp", []),
     ("cammotion", "cammotion.comp", []),
@@ -102,6 +110,7 @@ PASSES = [
     ("finish", "finish.comp", []),
     ("finish_diff", "finish.comp", ["-DRL_UI_DIFF"]),
     ("overlay", "overlay.comp", []),
+    ("metalfx_inputs", "fg_field.comp", ["-DRL_METALFX_INPUTS"]),
     ("fg_field", "fg_field.comp", []),
     ("fg_mvec", "fg_mvec.comp", []),
     ("fg_gate_sum", "fg_gate.comp", []),
@@ -210,7 +219,7 @@ def ffx_modules(passes, noptions, compile_pass):
     return blobs, tables, names, table
 
 
-def ffx_header(p, brief, bind_type, passes, options, modules, table_doc):
+def ffx_header(p, brief, bind_type, passes, options, modules, table_doc, shared=None):
     """The lines of an FFX data header with prefix p (fsr2, fsr3) from ffx_modules' result."""
     blobs, tables, names, table = modules
     up = p.upper()
@@ -219,10 +228,17 @@ def ffx_header(p, brief, bind_type, passes, options, modules, table_doc):
         "",
         "#include <stdint.h>",
         "",
-        "/** @brief One descriptor of a module: set, binding, VkDescriptorType and the index of its name. */",
-        f"typedef struct rl_{p}_bind {{",
-        f"    {bind_type} set, binding, type, name;",
-        f"}} rl_{p}_bind;",
+    ]
+    if shared:
+        lines += [f'#include "{shared}_data.h"', "", f"typedef rl_{shared}_bind rl_{p}_bind;", f"typedef rl_{shared}_module rl_{p}_module;"]
+    else:
+        lines += [
+            "/** @brief One descriptor of a module: set, binding, VkDescriptorType and the index of its name. */",
+            f"typedef struct rl_{p}_bind {{",
+            f"    {bind_type} set, binding, type, name;",
+            f"}} rl_{p}_bind;",
+        ]
+    lines += [
         "",
         f"#define RL_{up}_PASSES {len(passes)}",
         f"#define RL_{up}_OPTIONS {1 << len(options)}",
@@ -241,14 +257,17 @@ def ffx_header(p, brief, bind_type, passes, options, modules, table_doc):
         lines.append(f"static const rl_{p}_bind rl_{p}_binds_{i}[] = {{")
         lines += [f"    {{ {s}, {b}, {k}, {n} }}," for s, b, k, n in tables[i]]
         lines += ["};", ""]
+    if not shared:
+        lines += [
+            "/** @brief A module: its SPIR-V and its descriptors. */",
+            f"typedef struct rl_{p}_module {{",
+            "    const uint32_t *code;",
+            "    uint32_t size;",
+            f"    const rl_{p}_bind *binds;",
+            "    uint32_t nbinds;",
+            f"}} rl_{p}_module;",
+        ]
     lines += [
-        "/** @brief A module: its SPIR-V and its descriptors. */",
-        f"typedef struct rl_{p}_module {{",
-        "    const uint32_t *code;",
-        "    uint32_t size;",
-        f"    const rl_{p}_bind *binds;",
-        "    uint32_t nbinds;",
-        f"}} rl_{p}_module;",
         "",
         f"static const rl_{p}_module rl_{p}_modules[RL_{up}_MODULES] = {{",
     ]

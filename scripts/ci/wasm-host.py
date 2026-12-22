@@ -6,6 +6,8 @@ import subprocess
 import sys
 from urllib.request import urlopen
 
+from wasm_host_packets import video_frames
+
 root = Path(__file__).resolve().parents[2]
 gen = runpy.run_path(str(root / 'runtime/guests/gb/devtests/gen_roms.py'))
 # Draw RL in two tiles, then keep sampling P1 and switch palette on A.
@@ -52,13 +54,7 @@ chan.mkdir(exist_ok=True)
 (chan / 'out').write_bytes(b'')
 subprocess.run(['wasmtime', '--dir', '%s::/relift' % chan, str(module)], cwd=work, stdin=subprocess.DEVNULL, check=True)
 data = (chan / 'out').read_bytes()
-frames, pos = [], 0
-while pos < len(data):
-    kind, n = data[pos:pos + 1], int.from_bytes(data[pos + 4:pos + 8], 'little')
-    assert kind == b'V' and n == 4 + size, (kind, n)
-    assert data[pos + 8:pos + 12] == bytes([160, 0, 144, 0])
-    frames.append(data[pos + 12:pos + 8 + n])
-    pos += 8 + n
+frames = video_frames(data, size)
 assert len(frames) == len(keys), len(frames)
 for i, label in [(3, 'idle'), (7, 'pressed'), (11, 'released')]:
     rgb = frames[i]

@@ -66,6 +66,10 @@ pub enum Error {
     OutputChecksum,
     /// A copy reads outside its source.
     OutOfRange,
+    /// The patch exceeds the caller's output budget.
+    OutputTooLarge,
+    /// Memory for the output could not be reserved.
+    Allocation,
 }
 
 impl fmt::Display for Error {
@@ -75,7 +79,9 @@ impl fmt::Display for Error {
             Error::Truncated => "the patch ends inside a record",
             Error::PatchChecksum => "the patch's checksum does not match: the file is damaged",
             Error::OutputChecksum => "the patched output's checksum does not match the patch",
-            Error::OutOfRange => "the patch copies from outside its source",
+            Error::OutOfRange => "the patch copies outside the source or target",
+            Error::OutputTooLarge => "the patched output exceeds the size limit",
+            Error::Allocation => "cannot reserve memory for the patched output",
         })
     }
 }
@@ -118,14 +124,22 @@ pub fn crc32(data: &[u8]) -> u32 {
 /// # Errors
 ///
 /// The format is unknown, the patch is truncated or damaged, or it reads
-/// outside its source.
-pub fn apply(input: &[u8], patch: &[u8]) -> Result<Patched, Error> {
+/// outside its source or target, exceeds `max_output`, or cannot allocate.
+pub fn apply(input: &[u8], patch: &[u8], max_output: usize) -> Result<Patched, Error> {
     match Kind::detect(patch).ok_or(Error::UnknownFormat)? {
-        Kind::Ips => ips(input, patch, false),
-        Kind::Ips32 => ips(input, patch, true),
-        Kind::Ups => ups(input, patch),
-        Kind::Bps => bps(input, patch),
+        Kind::Ips => ips(input, patch, false, max_output),
+        Kind::Ips32 => ips(input, patch, true, max_output),
+        Kind::Ups => ups(input, patch, max_output),
+        Kind::Bps => bps(input, patch, max_output),
     }
+}
+
+fn reserve_to(out: &mut Vec<u8>, size: usize, max_output: usize) -> Result<(), Error> {
+    if size > max_output {
+        return Err(Error::OutputTooLarge);
+    }
+    out.try_reserve_exact(size.saturating_sub(out.len()))
+        .map_err(|_| Error::Allocation)
 }
 
 /// Sorts and merges ranges.
@@ -206,14 +220,17 @@ fn usize_of(v: u64) -> Result<usize, Error> {
     usize::try_from(v).map_err(|_| Error::OutOfRange)
 }
 
-fn put(out: &mut Vec<u8>, at: usize, bytes: &[u8]) {
-    if out.len() < at + bytes.len() {
-        out.resize(at + bytes.len(), 0);
+fn put(out: &mut Vec<u8>, at: usize, bytes: &[u8], max_output: usize) -> Result<(), Error> {
+    let end = at.checked_add(bytes.len()).ok_or(Error::OutOfRange)?;
+    if out.len() < end {
+        reserve_to(out, end, max_output)?;
+        out.resize(end, 0);
     }
-    out[at..at + bytes.len()].copy_from_slice(bytes);
+    out[at..end].copy_from_slice(bytes);
+    Ok(())
 }
 
-fn ips(input: &[u8], patch: &[u8], wide: bool) -> Result<Patched, Error> {
+fn ips(input: &[u8], patch: &[u8], wide: bool, max_output: usize) -> Result<Patched, Error> {
     let (magic, off_bytes, eof): (usize, usize, &[u8]) = if wide {
         (5, 4, b"EEOF")
     } else {
@@ -223,7 +240,9 @@ fn ips(input: &[u8], patch: &[u8], wide: bool) -> Result<Patched, Error> {
         b: patch,
         at: magic,
     };
-    let mut out = input.to_vec();
+    let mut out = Vec::new();
+    reserve_to(&mut out, input.len(), max_output)?;
+    out.extend_from_slice(input);
     let mut written = Vec::new();
     loop {
         if patch.get(r.at..r.at + eof.len()) == Some(eof) {
@@ -235,11 +254,11 @@ fn ips(input: &[u8], patch: &[u8], wide: bool) -> Result<Patched, Error> {
         if size == 0 {
             let n = usize_of(r.be(2)?)?;
             let v = r.take(1)?[0];
-            put(&mut out, off, &vec![v; n]);
+            put(&mut out, off, &vec![v; n], max_output)?;
             written.push(off as u64..(off + n) as u64);
         } else {
-            let data = r.take(size)?.to_vec();
-            put(&mut out, off, &data);
+            let data = r.take(size)?;
+            put(&mut out, off, data, max_output)?;
             written.push(off as u64..(off + size) as u64);
         }
     }
@@ -271,13 +290,15 @@ fn footer(patch: &[u8]) -> Result<(u32, u32), Error> {
     Ok((le(n - 12), le(n - 8)))
 }
 
-fn ups(input: &[u8], patch: &[u8]) -> Result<Patched, Error> {
+fn ups(input: &[u8], patch: &[u8], max_output: usize) -> Result<Patched, Error> {
     let (src_crc, dst_crc) = footer(patch)?;
     let body = &patch[..patch.len() - 12];
     let mut r = Reader { b: body, at: 4 };
     let _in_size = r.varint()?;
     let out_size = usize_of(r.varint()?)?;
-    let mut out = input.to_vec();
+    let mut out = Vec::new();
+    reserve_to(&mut out, out_size, max_output)?;
+    out.extend_from_slice(&input[..input.len().min(out_size)]);
     out.resize(out_size, 0);
     let mut at = 0usize;
     while r.at < body.len() {
@@ -308,7 +329,7 @@ fn ups(input: &[u8], patch: &[u8]) -> Result<Patched, Error> {
     })
 }
 
-fn bps(input: &[u8], patch: &[u8]) -> Result<Patched, Error> {
+fn bps(input: &[u8], patch: &[u8], max_output: usize) -> Result<Patched, Error> {
     let (src_crc, dst_crc) = footer(patch)?;
     let body = &patch[..patch.len() - 12];
     let mut r = Reader { b: body, at: 4 };
@@ -316,7 +337,8 @@ fn bps(input: &[u8], patch: &[u8]) -> Result<Patched, Error> {
     let dst_size = usize_of(r.varint()?)?;
     let meta = usize_of(r.varint()?)?;
     r.take(meta)?;
-    let mut out: Vec<u8> = Vec::with_capacity(dst_size);
+    let mut out = Vec::new();
+    reserve_to(&mut out, dst_size, max_output)?;
     let mut src_rel: i64 = 0;
     let mut dst_rel: i64 = 0;
     let rel = |r: &mut Reader<'_>, base: &mut i64| -> Result<(), Error> {
@@ -328,6 +350,9 @@ fn bps(input: &[u8], patch: &[u8]) -> Result<Patched, Error> {
     while r.at < body.len() {
         let d = r.varint()?;
         let len = usize_of((d >> 2) + 1)?;
+        if len > dst_size - out.len() {
+            return Err(Error::OutOfRange);
+        }
         match d & 3 {
             0 => {
                 let at = out.len();

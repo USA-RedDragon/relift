@@ -14,11 +14,8 @@ use std::path::{Path, PathBuf};
 
 const INCLUDE: &[&str] = &["core/include", "cpus/wasm/include", "cpus/wasm"];
 const HOST: Layers = Layers {
-    files: &[
-        "core/finish.c",
-        "cpus/wasm/wasm.c",
-        "guests/wasm/run/module.c",
-    ],
+    source_manifest: relift_wasm::NATIVE_RUNTIME_SOURCES,
+    files: &["guests/wasm/run/module.c"],
     lifted_inc: INCLUDE,
     rt_inc: INCLUDE,
     cache: "wasm-runtime",
@@ -29,9 +26,7 @@ const HOST: Layers = Layers {
 
 const WASI: Layers = Layers {
     files: &[
-        "core/finish.c",
-        "cpus/wasm/wasm.c",
-        "cpus/wasm/wasi.c",
+        relift_wasm::wasi::NATIVE_BRIDGE_SOURCE,
         "guests/wasm/run/threads.c",
         "guests/wasm/run/module.c",
     ],
@@ -44,6 +39,18 @@ const WASI: Layers = Layers {
     ],
     rt_defines: |_| vec!["-DRL_WASM_WASI".into()],
     runtime_extra: Some(wasi_sources),
+    windows_system_libs: &[
+        "-lpsapi",
+        "-luser32",
+        "-ladvapi32",
+        "-lntdll",
+        "-lbcryptprimitives",
+        "-lpowrprof",
+        "-liphlpapi",
+        "-ldbghelp",
+        "-lole32",
+        "-lshell32",
+    ],
     ..HOST
 };
 
@@ -86,6 +93,15 @@ fn wasi_sources(
             });
         }
     }
+    if let Some(src) = relift_wasm::wasi::platform_bridge(ctx.os) {
+        compiles.push(relift_build::Compile {
+            src: ctx.rt.join(src),
+            obj: ctx.rt_dir.join("obj").join(src).with_extension("o"),
+            flags,
+            pool: None,
+            stage: 0,
+        });
+    }
     Ok(compiles)
 }
 
@@ -115,7 +131,19 @@ fn gpu_import(
         "wgpuQueueSubmit" => (3, &[]),
         "wgpuBufferMapAsync" => (5, &[I64]),
         "wgpuBufferGetConstMappedRange" => (3, &[I32]),
-        "wgpuBufferUnmap" => (1, &[]),
+        "wgpuBufferUnmap"
+        | "wgpuInstanceRelease"
+        | "wgpuAdapterRelease"
+        | "wgpuDeviceRelease"
+        | "wgpuQueueRelease"
+        | "wgpuTextureRelease"
+        | "wgpuTextureViewRelease"
+        | "wgpuShaderModuleRelease"
+        | "wgpuRenderPipelineRelease"
+        | "wgpuBufferRelease"
+        | "wgpuCommandEncoderRelease"
+        | "wgpuRenderPassEncoderRelease"
+        | "wgpuCommandBufferRelease" => (1, &[]),
         _ => return false,
     };
     results == ret
@@ -184,9 +212,7 @@ fn layers(bytes: &[u8]) -> Result<Layers, BoxError> {
         }
         return Ok(Layers {
             files: &[
-                "core/finish.c",
-                "cpus/wasm/wasm.c",
-                "cpus/wasm/wasi.c",
+                relift_wasm::wasi::NATIVE_BRIDGE_SOURCE,
                 "guests/wasm/run/module.c",
                 "guests/wasm/run/gpu.c",
             ],
@@ -255,18 +281,31 @@ pub(crate) fn build(
 
 fn command(settings: &Settings, name: &str) -> Result<crate::layers::CommandTarget, BoxError> {
     let stem = crate::progname::stem();
-    let (cc, os, libs, program) = if let Some(t) = crate::android::target(name) {
-        let ndk = crate::android::Ndk::find(settings, t)?;
+    let (compiler, os, libs, program) = if let Some(t) = crate::android::target(name) {
+        let ndk = crate::android::Ndk::find_command(settings, t)?;
+        let mut compiler = ndk.compiler(settings, t)?;
+        compiler.args.push(
+            if t.abi == "x86_64" {
+                "-march=x86-64"
+            } else {
+                "-mcpu=generic"
+            }
+            .into(),
+        );
         (
-            vec![ndk.clang.display().to_string()],
+            compiler,
             "android",
             vec!["-lm", "-ldl", "-Wl,-z,max-page-size=16384"],
             stem,
         )
     } else {
         let (triple, os, libs, program) = match name {
-            "windows-x64" => (
-                "x86_64-windows-gnu",
+            "windows-x64" | "windows-arm64" => (
+                if name == "windows-x64" {
+                    "x86_64-windows-gnu"
+                } else {
+                    "aarch64-windows-gnu"
+                },
                 "windows",
                 vec!["-lpthread", "-lws2_32", "-luserenv"],
                 format!("{stem}.exe"),
@@ -277,19 +316,25 @@ fn command(settings: &Settings, name: &str) -> Result<crate::layers::CommandTarg
         let zig = crate::build::tool(&settings.toolchain.zig, "zig")
             .ok_or("cross commands require zig")?;
         (
-            vec![
-                zig.display().to_string(),
+            crate::build::Compiler::plain(vec![
+                relift_build::compiler_path(&zig)?,
                 "cc".into(),
                 "-target".into(),
                 triple.into(),
-            ],
+                if name == "windows-x64" {
+                    "-mcpu=x86_64"
+                } else {
+                    "-mcpu=generic"
+                }
+                .into(),
+            ]),
             os,
             libs,
             program,
         )
     };
     Ok(crate::layers::CommandTarget {
-        cc,
+        compiler,
         os,
         libs: libs.into_iter().map(String::from).collect(),
         program,
@@ -319,21 +364,6 @@ pub(crate) fn build_command(
     let mut host = layers(&bytes)?;
     host.command = target;
     let os = host.command.as_ref().map_or(std::env::consts::OS, |c| c.os);
-    let libs: Vec<PathBuf> = if os == "windows" && host.runtime_extra.is_some() {
-        [
-            "-lpsapi",
-            "-luser32",
-            "-ladvapi32",
-            "-liphlpapi",
-            "-ldbghelp",
-            "-lole32",
-            "-lshell32",
-        ]
-        .map(PathBuf::from)
-        .into()
-    } else {
-        Vec::new()
-    };
     let built = relift_wasm::build(&bytes, "m")?;
     if let Some((pc, reason)) = built.failed.first() {
         return Err(format!("WebAssembly instruction at {pc:#x} not lifted: {reason}").into());
@@ -348,12 +378,12 @@ pub(crate) fn build_command(
     }
     let module = dir.join("module.c");
     relift_cache::write_if_changed(&module, built.module_c.as_bytes())?;
-    compile_layers(
+    let screenfx_llvm = compile_layers(
         settings,
         &out,
         &dir,
         (&files, &[module]),
-        (&host, &libs),
+        (&host, &[]),
         (release, None),
         ui,
     )?;
@@ -362,7 +392,7 @@ pub(crate) fn build_command(
             .map_or_else(crate::progname::program, |c| c.program),
     );
     if release && os == "windows" {
-        crate::runtime_notices::beside(&exe)?;
+        crate::runtime_notices::beside(&exe, screenfx_llvm)?;
     }
     ui.summary(&Line::new().text(format!("  output: {}", exe.display())));
     Ok(Built {
@@ -370,6 +400,7 @@ pub(crate) fn build_command(
         source,
         title,
         cross: None,
+        screenfx_llvm,
     })
 }
 
@@ -377,4 +408,18 @@ pub(crate) fn run(settings: &Settings, args: &[String], ui: &mut Ui) -> Result<i
     let built = build(settings, &[], false, None, ui)?;
     let status = relift_proc::command(&built.exe).args(args).status()?;
     Ok(status.code().unwrap_or(128))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gpu_import;
+    use relift_wasm_formats::ValType::{I32, I64};
+
+    #[test]
+    fn gpu_release_imports_are_typed() {
+        assert!(gpu_import("wgpuBufferRelease", &[I32], &[]));
+        assert!(gpu_import("wgpuCommandBufferRelease", &[I32], &[]));
+        assert!(!gpu_import("wgpuBufferRelease", &[I64], &[]));
+        assert!(!gpu_import("wgpuUnknownRelease", &[I32], &[]));
+    }
 }

@@ -164,7 +164,7 @@ pub struct Interface {
     /// assert record (see [`ASSERT_BINDING`]) when there is one.
     pub asserts: Vec<u64>,
     /// Words of the trace buffer (see [`TRACE_BINDING`]) the program
-    /// writes in trace mode; 0 when it has none.
+    /// writes for fault reporting or tracing; 0 when it has neither.
     pub trace_words: u32,
     /// The program dereferences 64-bit global addresses (buffer device
     /// addresses).
@@ -254,6 +254,7 @@ pub struct Interface {
     pub local_bytes: u32,
     /// Texture handle reads: (bank, byte offset) of each bound handle.
     pub textures: BTreeSet<(u32, u32)>,
+    pub bound_images: BTreeSet<(u32, u32)>,
     /// A texture or surface instruction takes its handle from a register
     /// (a bindless texture or image): which images it reads or writes is
     /// known only when it runs.
@@ -383,6 +384,8 @@ impl Math {
 /// Translation options.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
+    /// The caller always supplies a zero-length [`PUSH_WORD_WINDOW`].
+    pub no_word_window: bool,
     /// The device the program is translated for.
     pub host: HostProfile,
     /// Exact SM86 float math or the host's own (see [`Math`]).
@@ -447,6 +450,7 @@ pub struct Options {
     /// 16 bit rotate and four mask, shift and add swaps) as its operations
     /// instead of one exact `OpBitReverse` (see [`bitrev`]). Only for tests.
     pub no_bit_reverse_idiom: bool,
+    pub uniform_texel_buffers: bool,
 }
 
 /// A translated program.
@@ -501,6 +505,7 @@ pub(crate) struct Ctx {
     pub(crate) vs_stash: bool,
     /// A vertex program's position capture variant ([`Options::pos_capture`]).
     pub(crate) pos_capture: bool,
+    pub(crate) no_word_window: bool,
     pub m: Module,
     pub glsl: u32,
     pub stage: Stage,
@@ -530,6 +535,7 @@ pub(crate) struct Ctx {
     pub pc: u64,
     pub sph_words: [u32; 32],
     pub tex: tex::Prep,
+    uniform_texel_buffers: bool,
     pub io: io::State,
     /// Function-scope `u32` variables beyond the registers, zeroed at entry.
     pub locals: Vec<u32>,
@@ -537,9 +543,9 @@ pub(crate) struct Ctx {
     pub page_cache: Option<[u32; 5]>,
     /// How many shared function bodies are being emitted: 0 in `main`.
     pub fn_depth: u32,
-    /// The local that holds the result of the last `BAR.RED`, which
-    /// `B2R.RESULT` reads (see the warp module).
-    pub bar_result: Option<u32>,
+    /// The last BAR.RED result and optional Maxwell state, private to each lane.
+    pub sync_words: BTreeMap<mem::mxsync::Word, u32>,
+    pub mx_restore: bool,
     /// Whether the invocation takes part in the `BAR.RED` being translated:
     /// false where it runs a converted region it skips (see the cfg module).
     pub bar_live: Option<u32>,
@@ -1255,6 +1261,13 @@ impl Ctx {
             return r;
         }
         match i.mnemonic {
+            "BPT" if i.has(pseudo::MXFAULT) => {
+                let [Operand::Hex(at), Operand::Hex(word)] = i.ops.as_slice() else {
+                    return bad("BPT.TRAP.MXFAULT form");
+                };
+                self.report_fault(*at as u32, *word);
+                return Ok(());
+            }
             "BSSY" if i.has(pseudo::BSSY_SELECT) => {
                 // BSSY.SEL B, R, value, target: as BSSY, and the selector register R gets `value`, which a
                 // later jump through R (a BRX) uses to find where the reconvergence it names is.
@@ -1484,7 +1497,10 @@ fn translate_once(p: &Program, o: &Options, split: bool) -> Res<Shader> {
         .filter(|i| i.mnemonic == "HMMA")
         .nth(15)
         .is_some();
-    c.warp_plan(&code);
+    let dispatch = code.insts.iter().any(|i| i.has(pseudo::MX_DISPATCH));
+    if !dispatch {
+        c.warp_plan(&code);
+    }
     if c.loop_hmma
         && matches!(c.iface.host.warp, WarpPath::Simt | WarpPath::Shared)
         && c.stage == Stage::Compute
@@ -1493,7 +1509,7 @@ fn translate_once(p: &Program, o: &Options, split: bool) -> Res<Shader> {
     {
         c.matrix_bank = Some(c.m.id());
     }
-    if !o.no_bit_reverse_idiom {
+    if !dispatch && !o.no_bit_reverse_idiom {
         c.bitrev = bitrev::plan(&code);
     }
     io::mesh::pack_plan(&mut c, &code.insts, o.mesh_slots)?;
@@ -1514,7 +1530,9 @@ fn translate_once(p: &Program, o: &Options, split: bool) -> Res<Shader> {
     }
     let body = c.m.id();
     c.m.emit_void(op::BRANCH, &[body]);
-    if c.iface.host.warp == WarpPath::Simt {
+    if dispatch {
+        cfg::dispatch::emit(&mut c, &code, body)?;
+    } else if c.iface.host.warp == WarpPath::Simt {
         simt::emit(&mut c, &code, body, split)?;
     } else {
         cfg::emit(&mut c, &code, body, split)?;
@@ -1571,11 +1589,13 @@ impl Ctx {
             pc: 0,
             sph_words: [0; 32],
             tex,
+            uniform_texel_buffers: o.uniform_texel_buffers,
             io: io::State::default(),
             locals: Vec::new(),
             page_cache: None,
             fn_depth: 0,
-            bar_result: None,
+            sync_words: BTreeMap::new(),
+            mx_restore: false,
             bar_live: None,
             exact_mufu: o.math == Math::Exact && (o.exact_mufu || !o.host.native_mufu),
             math: o.math,
@@ -1583,6 +1603,7 @@ impl Ctx {
             gs_compute: stage == Stage::Geometry && (o.gs_compute || !o.host.geometry_shader),
             vs_stash: stage == Stage::Vertex && o.vs_stash,
             pos_capture: stage == Stage::Vertex && o.pos_capture,
+            no_word_window: o.no_word_window,
             denorm: denorm::State::default(),
             funcs: Vec::new(),
             clock_vars: None,
@@ -1754,8 +1775,8 @@ fn finish(mut c: Ctx, main: u32, entry: u32, var_at: usize) -> Res<Shader> {
     io::xfb::finish(&mut c, entry);
     io::vtg::modes(&mut c, entry)?;
     if c.gs_compute {
+        c.iface.gs_compute = Some(io::gscomp::out_layout(&c.sph_words)?);
         io::gscomp::lower(&mut c);
-        c.iface.gs_compute = io::gscomp::out_layout(&c.sph_words).ok();
     }
     if c.host.rdna_wmma {
         mma::rdna::lower(&mut c);
@@ -1765,7 +1786,7 @@ fn finish(mut c: Ctx, main: u32, entry: u32, var_at: usize) -> Res<Shader> {
     iface.extend(c.outputs.values());
     iface.extend(c.colors.values());
     iface.extend(c.globals.iter().copied());
-    if c.iface.global_memory || c.io.mesh.reads_first_tasks() {
+    if c.iface.global_memory || c.io.mesh.reads_first_tasks() || !c.io.pull_specs.is_empty() {
         c.cap(5347);
         c.exts.insert("SPV_KHR_physical_storage_buffer");
     }
@@ -1783,11 +1804,12 @@ fn finish(mut c: Ctx, main: u32, entry: u32, var_at: usize) -> Res<Shader> {
     let mut e = vec![c.glsl];
     e.extend(crate::spirv::str_words("GLSL.std.450"));
     crate::spirv::inst(&mut c.m.ext, op::EXT_INST_IMPORT, &e);
-    let addressing = if c.iface.global_memory || c.io.mesh.reads_first_tasks() {
-        5348
-    } else {
-        0
-    };
+    let addressing =
+        if c.iface.global_memory || c.io.mesh.reads_first_tasks() || !c.io.pull_specs.is_empty() {
+            5348
+        } else {
+            0
+        };
     let model = if vmm {
         MEMORY_MODEL_VULKAN
     } else {
@@ -1844,7 +1866,10 @@ fn finish(mut c: Ctx, main: u32, entry: u32, var_at: usize) -> Res<Shader> {
         );
     }
     let iface = c.iface;
-    let spirv = c.m.finish();
+    let mut spirv = c.m.finish();
+    if !c.debug.on {
+        crate::spirv::ssa::promote(&mut spirv);
+    }
     let spirv = if c.host.int64 {
         spirv
     } else {

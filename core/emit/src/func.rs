@@ -81,6 +81,12 @@ const SITE_NONE: u64 = u64::MAX;
 /// the smallest code.
 const SHARED_GUARDS: usize = 64;
 
+/// Even small switches can overlap: a guard can skip across a sync group,
+/// and both switches jump back into the instruction stream. LLVM's Wasm
+/// irreducible-flow repair then builds large dispatch loops. Bound the total
+/// number of return sites in a C function, not just the size of each switch.
+pub(crate) const SHARED_SITES: usize = 3 * SHARED_GUARDS;
+
 struct Ctx<'a> {
     fe: &'a dyn Frontend,
     f: &'a Function<'a>,
@@ -399,6 +405,7 @@ fn live_out(
     regs: usize,
     alts: Option<&Expanded>,
     links: &crate::region::Links,
+    opts: &Options,
 ) -> BTreeMap<u64, Vec<u64>> {
     let words = regs.div_ceil(64);
     let mut all = vec![u64::MAX; words];
@@ -436,7 +443,7 @@ fn live_out(
                 _ => {}
             }
         }
-        if stores {
+        if stores || opts.hooks_at(hook_key(*pc, alts)).is_some() {
             u.copy_from_slice(&all);
         }
         let local = |t: u64| if inside(f, targets, t) { at(t) } else { None };
@@ -519,9 +526,10 @@ fn drop_dead_sets(
     blocks: BTreeMap<u64, Block>,
     alts: Option<&Expanded>,
     links: &crate::region::Links,
+    opts: &Options,
 ) -> BTreeMap<u64, Block> {
     let regs = fe.regs();
-    let live = live_out(f, targets, &blocks, regs.len(), alts, links);
+    let live = live_out(f, targets, &blocks, regs.len(), alts, links, opts);
     blocks
         .into_iter()
         .map(|(pc, mut b)| {
@@ -797,7 +805,7 @@ pub(crate) fn emit_linked(
     let copies;
     let wide;
     let f = match opts.alternatives.get(&f.entry) {
-        Some(a) if !opts.trampoline && fe.clock().is_none() => {
+        Some(a) if opts.enter_anywhere.is_none() && !opts.trampoline && fe.clock().is_none() => {
             let (e, c, failed) = expand(f, a);
             exp = Some(e);
             copies = c;
@@ -832,7 +840,14 @@ pub(crate) fn emit_linked(
     let io = &opts.io_map;
     let mask = opts
         .enter_anywhere
-        .filter(|_| f.insts.contains_key(&f.entry));
+        .filter(|_| f.insts.contains_key(&f.entry))
+        .map(|mask| {
+            if exp.is_some() {
+                mask & ((1 << crate::PC_BITS) - 1)
+            } else {
+                mask
+            }
+        });
     let anywhere = mask.is_some();
     let continuation = mask.map_or(0, |m| !m);
     let resumes = if opts.trampoline {
@@ -872,15 +887,13 @@ pub(crate) fn emit_linked(
                 || early.contains(&pc)
         };
         let start = |pc: u64| {
-            hot(pc)
-                || preds.get(&pc).copied().unwrap_or(0) != 1
-                || opts.hooks.contains_key(&crate::base_key(pc))
+            hot(pc) || preds.get(&pc).copied().unwrap_or(0) != 1 || opts.hooks_at(pc).is_some()
         };
         let order: Vec<u64> = f.insts.keys().copied().collect();
         crate::ranges::cut(fe, &order, &mut blocks, &start, &hot);
     }
     let alts = exp.as_ref();
-    let blocks = drop_dead_sets(fe, f, targets, blocks, alts, links);
+    let blocks = drop_dead_sets(fe, f, targets, blocks, alts, links, opts);
     let all: Vec<u64> = f.insts.keys().copied().collect();
     let shape = Shape::of(fe);
     let extras = if opts.trampoline {
@@ -897,7 +910,12 @@ pub(crate) fn emit_linked(
         io,
         anywhere,
         continuation,
-        in_context: opts.regs_in_context,
+        in_context: opts.regs_in_context
+            || (anywhere
+                && !opts.hooks.is_empty()
+                && all
+                    .iter()
+                    .any(|&pc| opts.hooks_at(hook_key(pc, alts)).is_some())),
         shape: &shape,
         ranges: &opts.guess_ranges,
         links,
@@ -907,9 +925,11 @@ pub(crate) fn emit_linked(
         count: opts.count_insns,
         marks: opts.write_marks,
         extras: &extras,
-        hooks: &opts.hooks,
+        opts,
         alts,
-        guard: opts.entry_guard.then(|| guard_range(f, &blocks)),
+        guard: opts
+            .entry_guard
+            .then(|| guard_range(f, &blocks, alts.is_some())),
     };
     let whole = emit_piece(&env, &all, None);
     let more: Vec<(u64, &String)> = f
@@ -918,8 +938,12 @@ pub(crate) fn emit_linked(
         .filter(|(pc, _)| **pc != f.entry && blocks.contains_key(pc))
         .map(|(pc, n)| (*pc, n))
         .collect();
-    if alts.is_some()
-        || (!anywhere && more.is_empty() && (whole.text.len() <= piece_bytes || all.len() < 2))
+    if !anywhere
+        && (alts.is_some()
+            || (more.is_empty()
+                && (all.len() < 2
+                    || (whole.text.len() <= piece_bytes
+                        && whole.sizes.values().map(|s| s.sites).sum::<usize>() <= SHARED_SITES))))
     {
         return Emitted1 {
             pieces: vec![Piece {
@@ -933,18 +957,20 @@ pub(crate) fn emit_linked(
             inner: extras.iter().map(|&pc| (pc, f.name.clone())).collect(),
         };
     }
-    // Divide in address order at instruction boundaries, by the size each
-    // instruction took in the whole function.
+    // Divide in address order at instruction boundaries. Charge a masked
+    // continuation to the instruction it must stay with.
     let mut piece_of = BTreeMap::new();
-    let (mut k, mut size) = (0, 0);
+    let (mut k, mut size, mut sites) = (0, 0, 0);
     let base = |pc: u64| mask.map_or(pc, |m| pc & m);
     for pc in all.iter().filter(|&&pc| base(pc) == pc) {
-        let n = whole.sizes.get(pc).copied().unwrap_or(0);
-        if size > 0 && size + n > piece_bytes {
+        let cost = &whole.sizes[pc];
+        if size > 0 && (size + cost.bytes > piece_bytes || sites + cost.sites > SHARED_SITES) {
             k += 1;
             size = 0;
+            sites = 0;
         }
-        size += n;
+        size += cost.bytes;
+        sites += cost.sites;
         piece_of.insert(*pc, k);
     }
     for pc in all.iter().filter(|&&pc| base(pc) != pc) {
@@ -1021,11 +1047,14 @@ pub(crate) fn emit_linked(
 
 /// The guest bytes of `f`: from its lowest instruction to the end of its
 /// highest.
-fn guard_range(f: &Function<'_>, blocks: &BTreeMap<u64, Block>) -> (u64, u64) {
+fn guard_range(f: &Function<'_>, blocks: &BTreeMap<u64, Block>, packed: bool) -> (u64, u64) {
     let lo = f.insts.keys().next().copied().unwrap_or(f.entry);
     let hi = blocks
         .iter()
-        .map(|(pc, b)| pc + u64::from(b.len.max(1)))
+        .map(|(&key, b)| {
+            let pc = if packed { crate::key_pc(key) } else { key };
+            pc + u64::from(b.len.max(1))
+        })
         .max()
         .unwrap_or(lo + 1);
     (lo, hi)
@@ -1065,7 +1094,7 @@ pub(crate) struct Env<'a> {
     /// The entries a trampoline-mode function has besides its first: the
     /// instructions the table enters at with the context up to date.
     extras: &'a BTreeSet<u64>,
-    hooks: &'a BTreeMap<u64, Vec<crate::Hook>>,
+    opts: &'a Options,
     /// The function's alternatives: it is one piece that takes the
     /// switches at its start.
     pub(crate) alts: Option<&'a Expanded>,
@@ -1074,6 +1103,10 @@ pub(crate) struct Env<'a> {
 }
 
 impl Env<'_> {
+    pub(crate) fn hooks_at(&self, pc: u64) -> Option<&[crate::Hook]> {
+        self.opts.hooks_at(hook_key(pc, self.alts))
+    }
+
     /// Whether the call or return that ends `b` leaves by a transfer.
     pub(crate) fn transfers(&self, b: &Block) -> bool {
         transfers(self.trampoline, self.host_calls, self.f, self.targets, b)
@@ -1094,14 +1127,20 @@ pub(crate) fn guard_resume(
         .unwrap_or_else(|| cont(alts, key, b.pc + u64::from(b.len)))
 }
 
+#[derive(Default)]
+struct Cost {
+    bytes: usize,
+    sites: usize,
+}
+
 /// One emitted C function over the instructions `pcs` of `f`.
 struct Written {
     text: String,
     callees: BTreeSet<u64>,
     undefined: usize,
     flags: &'static str,
-    /// The bytes each instruction took.
-    sizes: BTreeMap<u64, usize>,
+    /// The C bytes and shared slow-path return sites per instruction.
+    sizes: BTreeMap<u64, Cost>,
 }
 
 fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Written {
@@ -1123,7 +1162,6 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         count,
         marks,
         extras,
-        hooks,
         alts,
         ..
     } = *env;
@@ -1131,13 +1169,27 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
     let mut used: BTreeSet<Reg> = BTreeSet::new();
     let mut written: BTreeSet<Reg> = BTreeSet::new();
     let mut has_fp = false;
-    let clock = fe.clock().filter(|_| {
+    let entry_returns: BTreeMap<u64, Block> = pcs
+        .iter()
+        .filter_map(|&pc| {
+            let hs = env.hooks_at(pc)?;
+            if !hs.iter().any(|h| h.may_return) {
+                return None;
+            }
+            let Insn::Lifted { block, .. } = &f.insts[&pc] else {
+                return None;
+            };
+            fe.entry_return(block).map(|ret| (pc, prepare(&ret)))
+        })
+        .collect();
+    let piece_blocks = || {
         pcs.iter()
             .filter_map(|pc| blocks.get(pc))
-            .any(time::uses_clock)
-    });
+            .chain(entry_returns.values())
+    };
+    let clock = fe.clock().filter(|_| piece_blocks().any(time::uses_clock));
     let mut hoisted: BTreeSet<Reg> = BTreeSet::new();
-    for b in pcs.iter().filter_map(|pc| blocks.get(pc)) {
+    for b in piece_blocks() {
         for inst in &b.insts {
             match inst.op {
                 Op::Get(r) => {
@@ -1347,6 +1399,7 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
     let mut sizes = BTreeMap::new();
     for (k, &pc) in pcs.iter().enumerate() {
         let start = t.len();
+        let sites = cx.slow.len() + cx.sync_slow.len();
         let _ = writeln!(t, "{}: {{", label(pc));
         if count {
             t.push_str("    rl_count_insn();\n");
@@ -1367,11 +1420,28 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
                 let _ = writeln!(t, "O_{pc:x}:;");
             }
         }
-        if let Some(hs) = hooks.get(&crate::base_key(pc)) {
-            t.push_str(&hook_calls(&mut cx, hs, blocks.get(&pc), pc));
+        let mut guarded = None;
+        if let Some(hs) = env.hooks_at(pc) {
+            let calls = hook_calls(&mut cx, hs, entry_returns.get(&pc), pc);
+            if let Some(code) = fe.hook_guard() {
+                if let Some(b) = blocks.get(&pc) {
+                    if pc == f.entry
+                        || f.entries.contains_key(&pc)
+                        || b.insts
+                            .iter()
+                            .any(|i| matches!(i.op, Op::Guard(_, c) if c == code))
+                    {
+                        guarded = Some((code, calls));
+                    } else {
+                        t.push_str(&calls);
+                    }
+                }
+            } else {
+                t.push_str(&calls);
+            }
         }
         let body = match (&f.insts[&pc], blocks.get(&pc)) {
-            (Insn::Lifted { raw, .. }, Some(b)) => block(&mut cx, b, *raw, pc),
+            (Insn::Lifted { raw, .. }, Some(b)) => block(&mut cx, b, *raw, pc, None, guarded),
             (Insn::Failed(e), _) => Err((e.insn, e.message.clone())),
             (Insn::Lifted { raw, .. }, None) => Err((*raw, "no block".into())),
         };
@@ -1396,7 +1466,13 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
             }
         }
         t.push_str("}\n");
-        sizes.insert(pc, t.len() - start);
+        if split.is_none() {
+            let cost = sizes
+                .entry(pc & !continuation)
+                .or_insert_with(Cost::default);
+            cost.bytes += t.len() - start;
+            cost.sites += cx.slow.len() + cx.sync_slow.len() - sites;
+        }
     }
     if let Some(classes) = plan.shared() {
         let slow = std::mem::take(&mut cx.slow);
@@ -1846,7 +1922,14 @@ fn loop_has_work(cx: &Ctx<'_>, from: u64, to: u64, bias: u64, view: &dyn Fn(u64)
 /// The body of one instruction, or the raw word and reason it cannot be
 /// emitted.
 /// `key` is the instruction's key in the function ([`crate::alt_key`]).
-fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64, String)> {
+fn block(
+    cx: &mut Ctx<'_>,
+    b: &Block,
+    raw: u64,
+    key: u64,
+    extra_dirty: Option<&Regs>,
+    mut guarded: Option<(u32, String)>,
+) -> Result<String, (u64, String)> {
     cx.site = b.pc;
     let mut s = String::new();
     let mut sets = Vec::new();
@@ -1865,9 +1948,10 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
         }
     }
     let mut zero: Vec<Reg> = Vec::new();
-    let val = |v: Value| inl[v.index()].clone().unwrap_or_else(|| val(v));
+    let locals_stable_until_sets = cx.clock.is_none() && !cx.in_context;
+    let uses = locals_stable_until_sets.then(|| crate::value::integer_uses(b));
     for (i, inst) in b.insts.iter().enumerate() {
-        if inl[i].is_some() {
+        if inl[i].is_some() || uses.as_ref().is_some_and(|u| u[i] == 0) {
             continue;
         }
         let call = cx.clock.filter(|_| match &inst.op {
@@ -1898,7 +1982,12 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
                 } else {
                     cty(inst.width.unwrap_or(relift_ir::Width::W1))
                 };
-                let _ = writeln!(s, "    {ty} v{i} = {e};");
+                if !vec[i] && e.len() <= 128 && uses.as_ref().is_some_and(|u| u[i] == 1) {
+                    let cast_to_local_type = format!("(({ty})({e}))");
+                    inl[i] = Some(cast_to_local_type);
+                } else {
+                    let _ = writeln!(s, "    {ty} v{i} = {e};");
+                }
             }
             Emitted::Stmt(e) => {
                 let _ = writeln!(s, "    {e};");
@@ -1908,7 +1997,7 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
                 zero.extend(cx.fe.guard_state(code));
                 let cond = match cx.fe.guard_state(code) {
                     Some(r) if cx.hoisted.contains(&r) => flag(r),
-                    _ => val(c),
+                    _ => inl[c.index()].clone().unwrap_or_else(|| val(c)),
                 };
                 if code == crate::ranges::RANGE_EXIT {
                     let st = cx.store(cx.plan.dirty_in(key));
@@ -1928,6 +2017,9 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
                         "    if (RL_UNLIKELY({cond})) {{\n{}        RL_MUSTTAIL return {to}(c, mem);\n    }}",
                         Ctx::line(&st, "        ")
                     );
+                    if let Some((_, calls)) = guarded.take_if(|(guard, _)| *guard == code) {
+                        s.push_str(&calls);
+                    }
                     continue;
                 }
                 let slow = cx
@@ -1979,6 +2071,7 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
             let _ = writeln!(s, "    {}", time::reload_budget(cx.fe, clk));
         }
     }
+    let val = |v: Value| inl[v.index()].clone().unwrap_or_else(|| val(v));
     for (r, e) in sets {
         let _ = match cx.fe.home(r) {
             Home::Flag { word, bit } if cx.in_context => writeln!(
@@ -2017,6 +2110,9 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
         None => "    if (RL_UNLIKELY(rc))\n        return RL_PENDING;".to_string(),
     };
     cx.dirty = cx.plan.dirty_out(key);
+    if let Some(extra) = extra_dirty {
+        cx.dirty.union(extra);
+    }
     let out_store = cx.store(&cx.dirty);
     let (link, lp_sp) = (cx.link, cx.lp_sp.clone());
     let fe = cx.fe;
@@ -2034,6 +2130,10 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
             guest_pc(fe, crate::key_pc(ret)),
             l.elsewhere,
             guest_pc(fe, site)
+        ),
+        (None, None) if let Some(pending) = fe.call_pending() => format!(
+            "    if (RL_UNLIKELY(rc) && {pending}(c, {}))\n        return RL_PENDING;",
+            guest_pc(fe, crate::key_pc(ret))
         ),
         (None, _) => check.clone(),
     };
@@ -2360,45 +2460,50 @@ fn next_expr(fe: &dyn Frontend, b: &Block, val: &dyn Fn(Value) -> String) -> Str
 /// The statements that reload the registers of `set` (of the piece's
 /// locals `used`) from the context, with the budget and the hoisted guard
 /// flags of the registers reloaded.
+/// Decodes a loop copy only when the function actually has alternatives.
+/// A plain guest address may use the same high bits as a packed key.
+fn hook_key(pc: u64, alts: Option<&Expanded>) -> u64 {
+    if alts.is_some() {
+        crate::base_key(pc)
+    } else {
+        pc
+    }
+}
+
 /// The calls of the hooks at `pc` ([`Options::hooks`]): the registers
 /// stored before and read again after each, and for a hook that may return,
-/// the return through the link register when it asks for one.
-fn hook_calls(cx: &mut Ctx<'_>, hooks: &[crate::Hook], b: Option<&Block>, pc: u64) -> String {
+/// the frontend's return block when the hook requests it.
+fn hook_calls(cx: &mut Ctx<'_>, hooks: &[crate::Hook], ret: Option<&Block>, pc: u64) -> String {
     let mut all = Regs::new(cx.fe.regs().len());
     for &r in cx.used {
         all.insert(r);
     }
     let st = Ctx::line(&cx.store(cx.plan.dirty_in(pc)), "    ");
     let rl = Ctx::line(&cx.reload(&all), "    ");
-    let ret = match (b, cx.fe.link_register()) {
-        (Some(b), Some(lr)) => {
-            let mut bld = relift_ir::Builder::new(b.regs, b.addr_width, crate::key_pc(pc));
-            let v = bld.get(lr);
-            let r = bld.finish(
-                b.len,
-                relift_ir::Exit {
-                    next: Next::Dynamic(v),
-                    flow: Flow::Return,
-                },
-            );
-            Some(prepare(&r))
-        }
-        _ => None,
-    };
     let mut t = String::new();
     for h in hooks {
         let _ = writeln!(t, "    extern int {}(rl_ctx *, uint8_t *);", h.name);
         t.push_str(&st);
-        match &ret {
+        match ret {
             Some(r) if h.may_return => {
                 let saved = cx.dirty.clone();
-                let body = block(cx, r, 0, pc).unwrap_or_else(|(_, e)| format!("#error {e}\n"));
+                let mut sets = Regs::new(cx.fe.regs().len());
+                for i in &r.insts {
+                    if let Op::Set(reg, _) = i.op {
+                        sets.insert(reg);
+                    }
+                }
+                let body = block(cx, r, 0, pc, Some(&sets), None)
+                    .unwrap_or_else(|(_, e)| format!("#error {e}\n"));
                 cx.dirty = saved;
                 let _ = write!(
                     t,
                     "    if (RL_UNLIKELY({}(c, mem))) {{\n{rl}{body}    }}\n",
                     h.name
                 );
+            }
+            None if h.may_return => {
+                let _ = writeln!(t, "#error \"{}: no frontend entry return\"", h.name);
             }
             _ => {
                 let _ = writeln!(t, "    (void){}(c, mem);", h.name);

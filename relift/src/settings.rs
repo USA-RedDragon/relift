@@ -7,10 +7,26 @@
 
 use std::path::PathBuf;
 
-use configulator::{Config, Validate};
+use configulator::{Config, HasShadow, Validate};
 use serde_json::{Map, Value, json};
 
 use crate::{cross, guests};
+
+pub const ENV_PREFIX: &str = "RELIFT_";
+pub const ENV_SEPARATOR: &str = "_";
+pub const FLAG_SEPARATOR: &str = ".";
+
+/// Prints the reference table generated from the CLI's settings schema.
+pub fn describe_markdown() {
+    let table = configulator::__schema::markdown(
+        &<Settings as HasShadow>::fields(),
+        FLAG_SEPARATOR,
+        ENV_PREFIX,
+        ENV_SEPARATOR,
+    );
+    let body = table.strip_prefix("# Configuration\n\n").unwrap_or(&table);
+    print!("{body}");
+}
 
 fn display_arch(arch: &str) -> &str {
     match arch.split('-').next().unwrap_or(arch) {
@@ -77,11 +93,17 @@ fn build_types() -> Value {
 /// # Errors
 ///
 /// The generated schema cannot be parsed or serialized.
-pub fn describe(json: bool) -> Result<(), crate::import::BoxError> {
+pub fn describe(settings: &Settings, json: bool) -> Result<(), crate::import::BoxError> {
     let doc = if json {
         let mut schema: Value =
             serde_json::from_str(&configulator::Configulator::<Settings>::json_schema())?;
         schema["x-relift-targets"] = build_targets();
+        if cfg!(target_os = "linux") {
+            let sdks = crate::import::cache_root(settings)
+                .map(|cache| crate::apple::remembered(&cache))
+                .unwrap_or_default();
+            schema["x-relift-apple-sdks"] = json!(sdks);
+        }
         schema["x-relift-build-types"] = build_types();
         serde_json::to_string_pretty(&schema)?
     } else {
@@ -143,6 +165,46 @@ pub struct Settings {
 
     #[configulator(name = "package", nested)]
     pub package: Package,
+
+    #[configulator(name = "build", nested)]
+    pub build: BuildSettings,
+}
+
+/// How a release build compiles, beyond the toolchain.
+#[derive(Config, Debug)]
+pub struct BuildSettings {
+    #[configulator(
+        name = "profile",
+        description = "a profile to compile the lifted code and the runtime with (profile-guided optimization): a merged .profdata, a raw .profraw, or a folder of them, which relift merges; relative to the project folder (empty: none)"
+    )]
+    pub profile: PathBuf,
+
+    #[configulator(
+        name = "profile-generate",
+        default = "false",
+        description = "make a release build that writes a raw profile on exit for build.profile. Needs the managed llvm-profdata pair with Zig on Linux x64 GNU, or clang with its profile runtime"
+    )]
+    pub profile_generate: bool,
+
+    #[configulator(
+        name = "hot",
+        description = "the hot list: a file of the guest functions that take most of the time (lifted C names or module+0xoffset, one per line, an optional weight after), or a merged .profdata whose heaviest functions are taken (see hot-cover); they are emitted together in hot shards so hot callees inline into hot callers. Relative to the project folder (empty: none)"
+    )]
+    pub hot: PathBuf,
+
+    #[configulator(
+        name = "hot-cover",
+        default = "0.95",
+        description = "with a .profdata as build.hot: the share of each module's counted work the hot functions make, heaviest first"
+    )]
+    pub hot_cover: f64,
+
+    #[configulator(
+        name = "profile-scope",
+        default = "all",
+        description = "what a profile build instruments or optimizes with the profile: all (every lifted file and the runtime) or hot (only the hot shards of build.hot and the runtime, so the other objects stay the plain ones)"
+    )]
+    pub profile_scope: String,
 }
 
 /// What a release build packages.
@@ -151,7 +213,7 @@ pub struct Package {
     #[configulator(
         name = "appimage",
         default = "auto",
-        description = "the desktop release output: an AppImage on Linux, a signed .app on macOS. auto (an AppImage when appimagetool is found), always (a Linux build without appimagetool fails) or never (no desktop package; the Android APK is always built)"
+        description = "packaging for eligible release builds: auto makes an AppImage on Linux if appimagetool is available; always requires that tool on Linux. Both allow a signed .app for eligible macOS builds. never skips these desktop packages; Android and iOS packaging is separate"
     )]
     pub appimage: String,
 
@@ -346,6 +408,12 @@ pub struct Toolchain {
         description = "the keychain that holds the signing identity (empty: the default keychain search list)"
     )]
     pub codesign_keychain: PathBuf,
+
+    #[configulator(
+        name = "llvm-profdata",
+        description = "llvm-profdata, which merges raw profiles (empty: beside configured clang, then managed tool, then PATH)"
+    )]
+    pub llvm_profdata: PathBuf,
 }
 
 impl Settings {
@@ -357,7 +425,12 @@ impl Settings {
     ///
     /// No working directory.
     pub fn resolve_paths(&mut self) -> std::io::Result<()> {
-        for p in [&mut self.cache_dir, &mut self.runtime_dir] {
+        for p in [
+            &mut self.cache_dir,
+            &mut self.runtime_dir,
+            &mut self.build.profile,
+            &mut self.build.hot,
+        ] {
             if !p.as_os_str().is_empty() {
                 *p = std::path::absolute(&*p)?;
             }
@@ -371,6 +444,15 @@ impl Validate for Settings {
         relift_progress::ColorChoice::parse(&self.color)?;
         crate::appimage::Policy::parse(&self.package.appimage)?;
         crate::cpu::check_form(&self.cpu)?;
+        if !matches!(self.build.profile_scope.as_str(), "all" | "hot") {
+            return Err("build.profile-scope must be all or hot".into());
+        }
+        if self.build.profile_scope == "hot" && self.build.hot.as_os_str().is_empty() {
+            return Err("build.profile-scope = hot needs a hot list in build.hot".into());
+        }
+        if !(0.0..=1.0).contains(&self.build.hot_cover) {
+            return Err("build.hot-cover must be in [0,1]".into());
+        }
         Ok(())
     }
 }

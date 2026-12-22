@@ -118,6 +118,12 @@ pub trait TextureViews {
     /// Draw with CPU maps in `draw.maps` and separate resident maps. A retry
     /// receives the same prepared geometry and only CPU maps.
     fn draw(&mut self, draw: &Draw, resident: &[Option<ResidentMap>; 8]) -> TypedDrawResult;
+    /// After NeedCpu, optionally certify one physical MEM1 range covering ALL
+    /// RAM writes by that attempt, including unrelated pending copies. Return
+    /// None for unknown coverage or any MEM2 write. Must not mutate RAM.
+    fn retry_landing(&mut self) -> Option<core::ops::Range<u32>> {
+        None
+    }
 }
 
 /// An EFB copy (BP 0x52).
@@ -812,9 +818,10 @@ fn draw_with_views<R: Memory + ?Sized, M: core::ops::Deref<Target = R>>(
         TypedDrawResult::NeedCpu if resident.iter().any(Option::is_some) => {}
         other => return typed_result(other),
     }
-    // Landing resident bytes can change RAM without advancing its stamp.
-    // Even maps absent from this draw may have cached the same bytes.
-    textures.invalidate_ram();
+    let landing = views
+        .retry_landing()
+        .filter(|r| !r.is_empty() && r.end <= MEM2 && r.end as usize <= views.mem1_len());
+    textures.invalidate_landing(landing);
     for &(i, request) in requests.iter().flatten() {
         if request.manual.is_none() {
             d.maps[i] = Some(textures.materialize(s, i, request, mem));
@@ -835,13 +842,26 @@ fn typed_result(result: TypedDrawResult) -> Result<(), Unsupported> {
 
 impl Textures {
     fn invalidate_ram(&mut self) {
-        for last in &mut self.last {
-            if last
-                .as_ref()
-                .is_some_and(|l| !matches!(l.stamp, Some(ImageStamp::Tmem(..))))
-            {
-                *last = None;
+        self.invalidate_landing(None);
+    }
+
+    fn invalidate_landing(&mut self, landing: Option<core::ops::Range<u32>>) {
+        for slot in &mut self.last {
+            let Some(last) = slot else { continue };
+            if matches!(last.stamp, Some(ImageStamp::Tmem(..))) {
+                continue;
             }
+            if let Some(range) = &landing {
+                let start = last.map.addr & 0x3fff_ffff;
+                if start >= range.end
+                    || last.map.chain_size().is_some_and(|size| {
+                        (start as usize).saturating_add(size) <= range.start as usize
+                    })
+                {
+                    continue;
+                }
+            }
+            *slot = None;
         }
     }
 

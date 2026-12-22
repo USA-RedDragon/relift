@@ -39,6 +39,59 @@ fn rom() -> Vec<u8> {
 }
 
 #[test]
+fn desktop_run_and_build_stage_runtime_notices() {
+    if !["clang", "ninja", "pkg-config"]
+        .into_iter()
+        .all(|tool| relift_build::find_tool(tool).is_some())
+        || !relift_proc::command("pkg-config")
+            .args(["--exists", "sdl3"])
+            .status()
+            .is_ok_and(|status| status.success())
+    {
+        relift_build::skip_test("needs clang, ninja and SDL3");
+        return;
+    }
+    let root = tiny::scratch("e2e-gba-menu-notices");
+    let project = root.join("sample");
+    std::fs::create_dir(&project).unwrap();
+    let image = root.join("menu.gba");
+    relift_cache::write_if_changed(&image, &rom()).unwrap();
+    let cache = root.join("cache");
+    let cache_arg = cache.to_str().unwrap();
+    let out = tiny::relift(
+        &project,
+        &["--cache-dir", cache_arg, "import", image.to_str().unwrap()],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let notice = cache.join("projects/sample/build/host/licenses/runtime-NOTICES");
+    for action in ["build", "run"] {
+        assert!(!notice.exists(), "{action} needs an unstaged notice");
+        let out = tiny::relift_env(
+            &project,
+            &["--cache-dir", cache_arg, "-j", "1", action],
+            &[
+                ("RELIFT_AUDIO", "null"),
+                ("RELIFT_VIDEO", "sdl3"),
+                ("XDG_DATA_HOME", root.to_str().unwrap()),
+                ("LOCALAPPDATA", root.to_str().unwrap()),
+                ("SDL_VIDEO_DRIVER", "dummy"),
+                ("SDL_RENDER_DRIVER", "software"),
+                ("RELIFT_VULKAN_LIBRARY", "/nonexistent/libvulkan"),
+                ("RELIFT_MENU_SCRIPT", "0:quit"),
+            ],
+        );
+        assert!(out.status.success(), "{action}: {out:?}");
+        let actual = std::fs::read(&notice).unwrap_or_else(|err| panic!("{action}: {err}"));
+        assert!(
+            actual == include_bytes!("../licenses/runtime-NOTICES"),
+            "{action}"
+        );
+        std::fs::remove_file(&notice).unwrap();
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn patches_apply_in_order_before_gba_lifting() {
     if relift_build::find_tool("clang").is_none() {
         relift_build::skip_test("no clang on PATH");

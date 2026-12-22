@@ -12,6 +12,7 @@
  */
 #include "arm64.h"
 #include "runner.h"
+#include <relift/host_x86.h>
 
 #include <relift/arm64/fp_slow.h>
 
@@ -258,7 +259,7 @@ static uint64_t compare(rl_ctx *c, int op, bool dbl, uint64_t cases, bool fix, u
 
 TEST(host_flush_to_zero_differs_from_a64_fz_only_where_a_tiny_result_rounds_up_to_the_smallest_normal)
 {
-    if (!__builtin_cpu_supports("fma")) {
+    if (!(rl_x86_vector_features() & RL_X86_FMA)) {
         printf("  skipped: no host FMA\n");
         return;
     }

@@ -193,7 +193,7 @@ static uint64_t fake_lifted(rl_ctx *c, uint8_t *mem);
 TEST(gdb_serve_for_a_debugger)
 {
     const char *port = getenv("RELIFT_GDB_TEST_PORT");
-    if (!port)
+    if (!T_PREREQUISITE("RELIFT_GDB_TEST_PORT is set", port != NULL))
         return;
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("debug.gdb", port), RL_SETTING_OK);
@@ -241,7 +241,7 @@ TEST(gdb_serve_for_a_debugger)
     CHECK_EQ(rl_fn_maps_register(maps, 1), 0);
     uint64_t (*volatile call)(rl_ctx *, uint8_t *) = fake_lifted;
 #endif
-    fprintf(stderr, "gdb-serve: heap 0x%llx\n", (unsigned long long)heap);
+    t_note("gdb-serve: heap 0x%llx\n", (unsigned long long)heap);
     for (int i = 0; i < 3000 && rl_ld32(m, heap + 16) != 1; i++) {
         hos_sched_point();
 #if defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__))

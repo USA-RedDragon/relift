@@ -1,0 +1,14 @@
+shaders = 3
+shader0 = first.slang
+alias0 = Tinted
+scale_type_x0 = source
+scale_x0 = 2.0
+scale_type_y0 = absolute
+scale_y0 = 5
+shader1 = ../../../looks/copy.slang
+scale_type_x1 = viewport
+scale_x1 = 0.5
+scale_type_y1 = viewport
+scale_y1 = 1.0
+shader2 = last.slang
+scale_type2 = viewport

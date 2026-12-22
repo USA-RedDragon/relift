@@ -7211,10 +7211,20 @@ void vkg_aout_VkWriteDescriptorSetInlineUniformBlock(vkf_call *k, uint64_t g, co
         vkg_out_VkWriteDescriptorSetInlineUniformBlock(k, g + 32 * i, &h[i]);
 }
 
+static void *vkg_chain_node(vkf_call *k, uint64_t g);
+
 void *vkg_chain_in(vkf_call *k, uint64_t g)
 {
-    while (g) {
-        switch (vkf_g32(k, g)) {
+    if (!g || !vkf_chain_enter(k, g))
+        return NULL;
+    void *h = vkg_chain_node(k, g);
+    vkf_chain_leave(k);
+    return h;
+}
+
+static void *vkg_chain_node(vkf_call *k, uint64_t g)
+{
+    switch (vkf_g32(k, g)) {
         case VK_STRUCTURE_TYPE_APPLICATION_INFO: {
             VkApplicationInfo *h = vkf_alloc(k, sizeof *h);
             vkg_in_VkApplicationInfo(k, h, g);
@@ -8332,10 +8342,8 @@ void *vkg_chain_in(vkf_call *k, uint64_t g)
         }
         default:
             vkf_unknown_stype(k, vkf_g32(k, g));
-            g = vkf_g64(k, g + 8);
-        }
+            return NULL;
     }
-    return NULL;
 }
 
 void vkg_chain_out(vkf_call *k, uint64_t g, const void *h)

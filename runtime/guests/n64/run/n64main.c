@@ -6,13 +6,17 @@
 #define _POSIX_C_SOURCE 200809L
 #include <relift/finish.h>
 #include "n64.h"
+#include "png.h"
+#include "wav.h"
 #include "n64main.h"
+
 #include "cpu.h"
 
 #include "hostlib.h"
 
 #include <relift/audio.h>
 #include "frame_pacing.h"
+#include <relift/frame.h>
 #include <relift/ports.h>
 #include <relift/post.h>
 #include <relift/settings.h>
@@ -29,6 +33,7 @@
 
 typedef struct host {
     const rl_n64_program *p;
+    rl_n64 *machine;
     rl_n64_run run;
     uint32_t frames;
     uint32_t stop_frames;
@@ -76,85 +81,10 @@ static uint64_t fnv(uint64_t h, const uint8_t *b, size_t n)
     return h;
 }
 
-static uint32_t crc32(uint32_t c, const uint8_t *b, size_t n)
-{
-    c = ~c;
-    for (size_t i = 0; i < n; i++) {
-        c ^= b[i];
-        for (int k = 0; k < 8; k++)
-            c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
-    }
-    return ~c;
-}
-
-static void be32(uint8_t *p, uint32_t v)
-{
-    p[0] = (uint8_t)(v >> 24);
-    p[1] = (uint8_t)(v >> 16);
-    p[2] = (uint8_t)(v >> 8);
-    p[3] = (uint8_t)v;
-}
-
-static bool chunk(FILE *f, const char *type, const uint8_t *data, uint32_t n)
-{
-    uint8_t h[8];
-    be32(h, n);
-    memcpy(h + 4, type, 4);
-    uint32_t c = crc32(crc32(0, h + 4, 4), data, n);
-    uint8_t t[4];
-    be32(t, c);
-    return fwrite(h, 1, 8, f) == 8 && (n == 0 || fwrite(data, 1, n, f) == n) && fwrite(t, 1, 4, f) == 4;
-}
-
-/** @brief Writes w by h RGB pixels as a PNG with stored (uncompressed) deflate blocks. */
+/** @brief Writes w by h RGB pixels as an RGB PNG. */
 static bool write_png(const char *path, const uint8_t *rgb, uint32_t w, uint32_t h)
 {
-    size_t row = 1 + (size_t)w * 3, raw_n = row * h;
-    uint8_t *raw = malloc(raw_n);
-    size_t blocks = (raw_n + 65534) / 65535;
-    uint8_t *z = malloc(2 + blocks * 5 + raw_n + 4);
-    if (!raw || !z) {
-        free(raw);
-        free(z);
-        return false;
-    }
-    for (uint32_t y = 0; y < h; y++) {
-        raw[y * row] = 0;
-        memcpy(raw + y * row + 1, rgb + (size_t)y * w * 3, (size_t)w * 3);
-    }
-    size_t o = 0;
-    z[o++] = 0x78;
-    z[o++] = 0x01;
-    uint32_t a = 1, b = 0;
-    for (size_t i = 0; i < raw_n; i++) {
-        a = (a + raw[i]) % 65521u;
-        b = (b + a) % 65521u;
-    }
-    for (size_t off = 0; off < raw_n; off += 65535) {
-        uint16_t n = (uint16_t)(raw_n - off < 65535 ? raw_n - off : 65535);
-        z[o++] = off + n == raw_n;
-        z[o++] = (uint8_t)n;
-        z[o++] = (uint8_t)(n >> 8);
-        z[o++] = (uint8_t)~n;
-        z[o++] = (uint8_t)(~n >> 8);
-        memcpy(z + o, raw + off, n);
-        o += n;
-    }
-    be32(z + o, (b << 16) | a);
-    o += 4;
-    uint8_t ihdr[13] = {0};
-    be32(ihdr, w);
-    be32(ihdr + 4, h);
-    ihdr[8] = 8;
-    ihdr[9] = 2;
-    FILE *f = fopen(path, "wb");
-    bool ok = f && fwrite("\x89PNG\r\n\x1a\n", 1, 8, f) == 8 && chunk(f, "IHDR", ihdr, 13) &&
-              chunk(f, "IDAT", z, (uint32_t)o) && chunk(f, "IEND", NULL, 0);
-    if (f && fclose(f) != 0)
-        ok = false;
-    free(raw);
-    free(z);
-    return ok;
+    return rl_png_write_rgb24(path, w, h, rgb, (size_t)w * 3);
 }
 
 static void audio_keep(host *H, const int16_t *pcm, size_t frames)
@@ -198,25 +128,9 @@ static void audio_drain(host *H)
     }
 }
 
-static void le32(uint8_t *p, uint32_t v)
-{
-    for (int i = 0; i < 4; i++)
-        p[i] = (uint8_t)(v >> (8 * i));
-}
-
 static bool wav_write(const host *H)
 {
-    uint32_t bytes = (uint32_t)(H->wav_frames * 4u);
-    uint8_t h[44] = "RIFFxxxxWAVEfmt \x10\0\0\0\1\0\2\0xxxxxxxx\4\0\x10\0data";
-    le32(h + 4, 36u + bytes);
-    le32(h + 24, RL_N64_AUDIO_RATE);
-    le32(h + 28, RL_N64_AUDIO_RATE * 4u);
-    le32(h + 40, bytes);
-    FILE *f = fopen(H->wav, "wb");
-    bool ok = f && fwrite(h, 1, 44, f) == 44 && (!bytes || fwrite(H->wav_pcm, 1, bytes, f) == bytes);
-    if (f && fclose(f) != 0)
-        ok = false;
-    return ok;
+    return rl_wav_write(H->wav, RL_N64_AUDIO_RATE, 2, H->wav_pcm, H->wav_frames);
 }
 
 /** @brief Takes the picture VI outputs now, growing the picture buffer to its size. */
@@ -409,6 +323,43 @@ static void on_window(void *user, rl_window *w, int event)
 static int run_body(void *arg)
 {
     host *H = arg;
+    const rl_n64_program *p = H->p;
+    rl_startup *tx = rl_startup_begin();
+    if (!tx)
+        return 1;
+    rl_n64 *m = H->machine = rl_n64_create(p->rom, p->rom_len);
+    if (!m || rl_n64_code_init(m, p->units, p->unit_count, p->code, p->code_count) != 0) {
+        rl_startup_abort(tx);
+        fprintf(stderr, "relift-n64: the lifted units do not match this runtime\n");
+        return 1;
+    }
+    if (rl_n64_run_init(&H->run, m, p->cic, p->entry) != 0) {
+        rl_startup_abort(tx);
+        fprintf(stderr, "relift-n64: cannot create the machine\n");
+        return 1;
+    }
+    H->run.dump = H->dump;
+#ifdef RL_N64_TRACE
+    const char *trace = getenv("RELIFT_N64_TRACE");
+    if (trace && *trace)
+        rl_n64_trace_calls(trace);
+#endif
+    char rsp_error[256];
+    if (rl_n64_run_rsp(&H->run, p->rsp, p->rsp_count, rsp_error, sizeof rsp_error) != 0) {
+        rl_startup_abort(tx);
+        fprintf(stderr, "relift-n64: %s\n", rsp_error);
+        return 1;
+    }
+    rl_n64_pad_use_ports(m, true);
+    if (p->renderer)
+        rl_n64_cache_init(p->rom, p->rom_len, H->save, p->rom_identity);
+    if (H->save[0] && rl_n64_save_load(m, H->save) < 0)
+        rl_log(RL_LOG_WARN, "n64", "a save of %s does not fit this cartridge; it is ignored", H->save);
+    rl_n64_set_frame_hook(m, on_frame, H);
+    H->run.check = on_check;
+    H->run.check_user = H;
+    if (rl_startup_commit(tx) != 0)
+        return 1;
     rl_thread_bind(H->run.t);
     const rl_window_backend *b = rl_window_backend_current();
     if (b && b->present_rgb)
@@ -449,6 +400,28 @@ static const char *arg_value(int argc, char **argv, int *i)
     return argv[++*i];
 }
 
+static bool frame_arg(int argc, char **argv, int *i, uint32_t *out)
+{
+    const char *option = argv[*i];
+    const char *s = arg_value(argc, argv, i);
+    uint32_t n = 0;
+    if (!*s)
+        goto invalid;
+    for (; *s; s++) {
+        if (*s < '0' || *s > '9')
+            goto invalid;
+        uint32_t digit = (uint32_t)(*s - '0');
+        if (n > (UINT32_MAX - digit) / 10)
+            goto invalid;
+        n = n * 10 + digit;
+    }
+    *out = n;
+    return true;
+invalid:
+    fprintf(stderr, "relift-n64: %s requires an integer from 0 to 4294967295\n", option);
+    return false;
+}
+
 int rl_n64_main(const rl_n64_program *p, int argc, char **argv)
 {
     static host H;
@@ -470,8 +443,10 @@ int rl_n64_main(const rl_n64_program *p, int argc, char **argv)
         const char *a = argv[i];
         if (!strcmp(a, "--headless"))
             headless = true;
-        else if (!strcmp(a, "--frames"))
-            H.stop_frames = (uint32_t)strtoul(arg_value(argc, argv, &i), NULL, 10);
+        else if (!strcmp(a, "--frames")) {
+            if (!frame_arg(argc, argv, &i, &H.stop_frames))
+                return 2;
+        }
         else if (!strcmp(a, "--png"))
             H.png = arg_value(argc, argv, &i);
         else if (!strcmp(a, "--raw-png"))
@@ -484,8 +459,10 @@ int rl_n64_main(const rl_n64_program *p, int argc, char **argv)
             no_audio = true;
         else if (!strcmp(a, "--png-dir"))
             H.png_dir = arg_value(argc, argv, &i);
-        else if (!strcmp(a, "--png-every"))
-            H.png_every = (uint32_t)strtoul(arg_value(argc, argv, &i), NULL, 10);
+        else if (!strcmp(a, "--png-every")) {
+            if (!frame_arg(argc, argv, &i, &H.png_every))
+                return 2;
+        }
         else if (!strcmp(a, "--dump"))
             H.dump = arg_value(argc, argv, &i);
         else if (!strcmp(a, "--save")) {
@@ -512,59 +489,26 @@ int rl_n64_main(const rl_n64_program *p, int argc, char **argv)
     static const rl_guest_desc guest = {.name = "n64", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_N64_HZ};
     if (rl_core_init(&guest, rl_mips_cpu()) != 0)
         return 1;
+    rl_frame_reset();
+    rl_mods_reset();
+    if (rl_mods_attach(p->mods, NULL, NULL, NULL) != 0)
+        return 1;
     rl_ports_declare(rl_n64_ports, rl_n64_ports_count);
     rl_ports_bind_defaults();
-    rl_n64 *m = rl_n64_create(p->rom, p->rom_len);
-    if (!m || rl_n64_code_init(m, p->units, p->unit_count, p->code, p->code_count) != 0) {
-        fprintf(stderr, "relift-n64: the lifted units do not match this runtime\n");
-        return 1;
-    }
-    if (rl_n64_run_init(&H.run, m, p->cic, p->entry) != 0) {
-        fprintf(stderr, "relift-n64: cannot create the machine\n");
-        return 1;
-    }
-    H.run.dump = H.dump;
-#ifdef RL_N64_TRACE
-    /* RELIFT_N64_TRACE=<file>: a development trace of the first VI frame and cycle of every lifted call site, written to the file (in the build with RL_N64_TRACE). */
-    const char *trace = getenv("RELIFT_N64_TRACE");
-    if (trace && *trace)
-        rl_n64_trace_calls(trace);
-#endif
-    char why[256];
-    if (rl_n64_run_rsp(&H.run, p->rsp, p->rsp_count, why, sizeof why) != 0) {
-        fprintf(stderr, "relift-n64: %s\n", why);
-        return 1;
-    }
-    rl_n64_pad_use_ports(m, true);
     if (!no_save) {
         if (save)
             snprintf(H.save, sizeof H.save, "%s", save);
         else if (p->rom_path && *p->rom_path && !rl_n64_save_path(H.save, sizeof H.save, p->rom_path))
             H.save[0] = 0;
     }
-    if (H.save[0]) {
-        char dir[sizeof H.save];
-        snprintf(dir, sizeof dir, "%s", H.save);
-        char *slash = strrchr(dir, '/');
-        char *back = strrchr(dir, '\\');
-        if (back && (!slash || back > slash))
-            slash = back;
-        if (slash)
-            *slash = 0;
-        rl_n64_set_cache_dir(slash ? dir : ".");
-    }
-    if (H.save[0] && rl_n64_save_load(m, H.save) < 0)
-        rl_log(RL_LOG_WARN, "n64", "a save of %s does not fit this cartridge; it is ignored", H.save);
-    rl_n64_set_frame_hook(m, on_frame, &H);
-    H.run.check = on_check;
-    H.run.check_user = &H;
     if (headless)
         rl_settings_set("video", "headless");
     rl_window_set_events(on_window, &H);
     int r = rl_window_main(run_body, &H);
     rl_window_set_events(NULL, NULL);
     rl_n64_run_free(&H.run);
-    rl_n64_destroy(m);
+    if (H.machine)
+        rl_n64_destroy(H.machine);
     free(H.rgb);
     if (H.rdp)
         p->renderer->destroy(H.rdp);

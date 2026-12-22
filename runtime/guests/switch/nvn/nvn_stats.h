@@ -57,6 +57,21 @@ int nvn_stats_mark(nvn_stats_event ev);
 void nvn_stats_begin(void);
 /** @brief Counts the replay of command op, which returned rc: stopped, unhandled (unhandled true), or the mark. */
 void nvn_stats_end(uint32_t op, int rc, bool unhandled);
+
+typedef enum nvn_stat_note {
+    NVN_NOTE_BUILDER_PROGRAMS,
+    NVN_NOTE_BUILDER_LINKAGE,
+    NVN_NOTE_BUILDER_MODULES,
+    NVN_NOTE_SET_EXT_STAGES,
+    NVN_NOTE_SET_EXT_EXTRAS,
+    NVN_NOTE_VERTEX_IN_VERTEX,
+    NVN_NOTE_VERTEX_IN_MESH,
+    NVN_NOTE_MESH_IN_VERTEX,
+    NVN_NOTE_MESH_IN_MESH,
+    NVN_NOTE_COUNT,
+} nvn_stat_note;
+
+void nvn_stats_note(nvn_stat_note note, uint32_t delta);
 /** @brief Writes the histogram to f. */
 void nvn_stats_print(FILE *f);
 /** @brief Writes the histogram to the RELIFT_NVN_STATS file now; false when it cannot be written. */

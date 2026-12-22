@@ -24,8 +24,16 @@
 /** @brief How long every queued compile must have been done before a queue-started pass ends (ns). */
 #define IDLE_NS (5000ull * 1000000ull)
 
+typedef struct warmup_frame {
+    size_t readers;
+    uint8_t pixels[];
+} warmup_frame;
+
 static struct {
     pthread_mutex_t lock;
+    pthread_key_t lease;
+    bool lease_ready;
+    warmup_frame *frame;
     pthread_cond_t cv;
     rl_warmup_host host;
     int phase, mode;
@@ -369,6 +377,11 @@ void rl_warmup_end(void)
 void rl_warmup_game_started(void)
 {
     pthread_mutex_lock(&g.lock);
+    if (g.started && g.game_up && !g.wants_base && g.mode == RL_WARMUP_BACKGROUND &&
+        !(g.phase == RL_WARMUP_FINISHED && !g.failed && !g.corner_since)) {
+        pthread_mutex_unlock(&g.lock);
+        return;
+    }
     void (*base)(bool) = g.host.base;
     bool had = g.wants_base;
     g.started = true;
@@ -544,12 +557,52 @@ static uint64_t layout_signature(const rl_wu_scene *s)
            ((uint64_t)g.view_w << 20 | (uint64_t)g.view_h << 40);
 }
 
+static void frame_release(warmup_frame *frame)
+{
+    if (frame && --frame->readers == 0)
+        free(frame);
+}
+
+static void drop_thread_frame(void *frame)
+{
+    pthread_mutex_lock(&g.lock);
+    frame_release(frame);
+    pthread_mutex_unlock(&g.lock);
+}
+
+static bool prepare_frame(bool resized)
+{
+    if (!resized && g.frame && g.frame->readers == 1)
+        return true;
+    if (g.view_w > (SIZE_MAX - sizeof(warmup_frame)) / 4 / g.view_h)
+        return false;
+    warmup_frame *next = calloc(1, sizeof *next + (size_t)g.view_w * g.view_h * 4);
+    if (!next)
+        return false;
+    next->readers = 1;
+    frame_release(g.frame);
+    g.frame = next;
+    if (resized)
+        g.cv_px = (rl_wu_canvas){ .w = g.view_w, .h = g.view_h };
+    g.cv_px.px = next->pixels;
+    return true;
+}
+
 const uint8_t *rl_warmup_pixels(uint64_t now_ns_, uint32_t *width, uint32_t *height, int32_t dirty[4])
 {
     pthread_mutex_lock(&g.lock);
     dirty[0] = dirty[1] = dirty[2] = dirty[3] = 0;
     *width = g.view_w;
     *height = g.view_h;
+    if (!g.lease_ready)
+        g.lease_ready = pthread_key_create(&g.lease, drop_thread_frame) == 0;
+    warmup_frame *prior = g.lease_ready ? pthread_getspecific(g.lease) : NULL;
+    bool missed = prior && prior != g.frame;
+    if (!g.lease_ready || (prior && pthread_setspecific(g.lease, NULL))) {
+        pthread_mutex_unlock(&g.lock);
+        return NULL;
+    }
+    frame_release(prior);
     uint64_t now = g_clock ? g_clock() : now_ns_;
     settle(now);
     if (!visible(now) || !g.view_w || !g.view_h) {
@@ -565,23 +618,16 @@ const uint8_t *rl_warmup_pixels(uint64_t now_ns_, uint32_t *width, uint32_t *hei
     g.shown = true;
     if (g.mode == RL_WARMUP_BACKGROUND && !g.corner_since)
         g.corner_since = now;
-    if (g.cv_px.w != g.view_w || g.cv_px.h != g.view_h) {
-        free(g.cv_px.px);
-        g.cv_px.px = calloc((size_t)g.view_w * g.view_h, 4);
-        g.cv_px.w = g.cv_px.px ? g.view_w : 0;
-        g.cv_px.h = g.cv_px.px ? g.view_h : 0;
-        g.cv_px.x0 = g.cv_px.y0 = g.cv_px.x1 = g.cv_px.y1 = 0;
-        g.drawn_sig = g.drawn_lay = 0;
-    }
-    if (!g.cv_px.px) {
-        pthread_mutex_unlock(&g.lock);
-        return NULL;
-    }
     rl_wu_scene s;
     scene_of(&s, now);
     uint64_t sig = signature(&s), lay = layout_signature(&s);
     bool counts_only = g.drawn && lay == g.drawn_lay && now - g.last_draw < REDRAW_NS;
-    if (!g.drawn || lay != g.drawn_lay || (sig != g.drawn_sig && !counts_only)) {
+    bool resized = g.cv_px.w != g.view_w || g.cv_px.h != g.view_h;
+    if (resized || !g.drawn || lay != g.drawn_lay || (sig != g.drawn_sig && !counts_only)) {
+        if (!prepare_frame(resized)) {
+            pthread_mutex_unlock(&g.lock);
+            return NULL;
+        }
         int32_t old[4] = { g.cv_px.x0, g.cv_px.y0, g.cv_px.x1, g.cv_px.y1 };
         rl_wu_clear(&g.cv_px);
         rl_wu_draw(&g.cv_px, &s, &g.hits);
@@ -607,6 +653,17 @@ const uint8_t *rl_warmup_pixels(uint64_t now_ns_, uint32_t *width, uint32_t *hei
         g.drawn_sig = sig;
         g.drawn_lay = lay;
         g.last_draw = now;
+    }
+    if (pthread_setspecific(g.lease, g.frame)) {
+        g.drawn = false;
+        pthread_mutex_unlock(&g.lock);
+        return NULL;
+    }
+    g.frame->readers++;
+    if (missed) {
+        dirty[0] = dirty[1] = 0;
+        dirty[2] = (int32_t)g.view_w;
+        dirty[3] = (int32_t)g.view_h;
     }
     const uint8_t *px = g.cv_px.px;
     pthread_mutex_unlock(&g.lock);
@@ -691,7 +748,8 @@ void rl_warmup_reset(void)
 {
     pthread_mutex_lock(&g.lock);
     free(g.icon);
-    free(g.cv_px.px);
+    frame_release(g.frame);
+    g.frame = NULL;
     g.dark = true;
     g.keyboard = false;
     g.phase = RL_WARMUP_IDLE;

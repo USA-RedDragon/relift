@@ -85,20 +85,23 @@ fn parse_boot(bytes: &[u8]) -> Result<Exe, BoxError> {
 /// # Errors
 /// The executable is invalid, or the import directory or project file cannot be written.
 pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
-    let (bytes, disc) = if is_exe(path) {
-        (read_boot(path)?, None)
+    let (bytes, disc, disc_sha) = if is_exe(path) {
+        (read_boot(path)?, None, None)
     } else {
         let source = crate::paths::canonical(path)?;
         let bytes = disc::Boot::open(&source)
             .and_then(disc::Boot::read)
             .map_err(|e| format!("{}: {e}", path.display()))?;
+        let sha = disc::content_sha(&source).map_err(|e| format!("{}: {e}", path.display()))?;
         let source = source
             .into_os_string()
             .into_string()
             .map_err(|_| "disc path is not UTF-8")?;
-        (bytes, Some(source))
+        (bytes, Some(source), Some(sha))
     };
     let exe = parse_boot(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    let boot = &bytes[..HEADER + exe.text.len()];
+    let boot_sha = relift_switch_formats::hex(&relift_switch_formats::sha256(boot));
     let manifest = Path::new("relift.toml");
     let existing = if manifest.is_file() {
         crate::projectfile::merged(manifest)?
@@ -115,21 +118,36 @@ pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxEr
                 .into(),
         );
     }
+    if let Some(game) = game {
+        if let Some(expected) = game.get("disc_sha256").and_then(toml::Value::as_str)
+            && Some(expected) != disc_sha.as_deref()
+        {
+            return Err("disc content differs from the relift.toml pin".into());
+        }
+        if let Some(expected) = game.get("program_sha256").and_then(toml::Value::as_str)
+            && expected != boot_sha
+        {
+            return Err("PS-EXE content differs from the relift.toml pin".into());
+        }
+    }
     let out = crate::import::import_dir_of(settings, game)?;
     let title = path
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("PlayStation");
     let mut text = format!(
-        "# Written by relift import.\n\n[game]\nguest = \"ps1\"\ntitle = {}\nimport_dir = {}\n",
+        "# Written by relift import.\n\n[game]\nguest = \"ps1\"\ntitle = {}\nimport_dir = {}\nprogram_sha256 = \"{boot_sha}\"\n",
         toml::Value::String(title.into()),
         toml::Value::String(crate::import::import_dir_value(settings, &out)?),
     );
     if let Some(path) = &disc {
         let _ = writeln!(text, "disc = {}", toml::Value::String(path.clone()));
     }
+    if let Some(sha) = disc_sha {
+        let _ = writeln!(text, "disc_sha256 = \"{sha}\"");
+    }
     std::fs::create_dir_all(&out)?;
-    relift_cache::write_if_changed(&out.join(BOOT), &bytes[..HEADER + exe.text.len()])?;
+    relift_cache::write_if_changed(&out.join(BOOT), boot)?;
     crate::projectfile::write_stub(manifest, &text)?;
     ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
         " {title} (PS-EXE), into {}, {}",
@@ -198,10 +216,18 @@ pub fn build(
         .get("title")
         .and_then(toml::Value::as_str)
         .unwrap_or("PlayStation");
-    let disc = game.get("disc").and_then(toml::Value::as_str);
+    let disc = match crate::cli::originals().get("game.disc") {
+        Some(path) => Some(path.to_str().ok_or("disc path is not UTF-8")?),
+        None => game.get("disc").and_then(toml::Value::as_str),
+    };
     let boot = crate::import::import_dir_of(settings, Some(game))?.join(BOOT);
     let bytes = read_boot(&boot)
         .map_err(|e| format!("{}: {e}; run relift import again", boot.display()))?;
+    if let Some(expected) = game.get("program_sha256").and_then(toml::Value::as_str)
+        && relift_switch_formats::hex(&relift_switch_formats::sha256(&bytes)) != expected
+    {
+        return Err("cached PS-EXE does not match relift.toml; run relift import again".into());
+    }
     let exe = parse_boot(&bytes)?;
     let bytes = &bytes[..HEADER + exe.text.len()];
     let digest = Sha256::digest(bytes);
@@ -211,8 +237,24 @@ pub fn build(
     std::fs::create_dir_all(&cdir)?;
     ui.title(&format!("relift build: {name} ({title})"));
     let row = ui.row("ps-exe");
-    ui.begin(row, "lift");
-    let lifted = program::lift(&exe, true);
+    let lifted = crate::ui::discover(ui, row, "lift", "in PS-EXE", |report| {
+        program::lift_with_progress(&exe, true, &mut |round, event| {
+            if let relift_analyze::Progress::Found { entries, explored } = event {
+                let unit = if entries == 1 {
+                    "function found"
+                } else {
+                    "functions found"
+                };
+                let event = crate::ui::Discovery::new(entries as u64, unit)
+                    .note(format!("round {round}, {explored} explored"));
+                report(if explored == 1 {
+                    event.milestone()
+                } else {
+                    event
+                });
+            }
+        })
+    });
     let mut units = Vec::new();
     for file in &lifted.output.files {
         let path = cdir.join(&file.name);
@@ -232,7 +274,7 @@ pub fn build(
     );
     let entry = cdir.join("program.c");
     relift_cache::write_if_changed(&entry, program_c(bytes, title, &id, disc).as_bytes())?;
-    let mut info = relift_info::Info::new(env!("CARGO_PKG_VERSION"));
+    let mut info = relift_info::Info::new(crate::cli::VERSION);
     info.identity.platform = "ps1".into();
     info.identity.names.insert("default".into(), title.into());
     info.identity.default_language = info.identity.first_language();
@@ -240,7 +282,7 @@ pub fn build(
     crate::cpu::stamp(&mut info, settings, true)?;
     let info_c = cdir.join(crate::info::C_FILE);
     relift_cache::write_if_changed(&info_c, crate::info::c_file(&info).as_bytes())?;
-    compile_layers(
+    let screenfx_llvm = compile_layers(
         settings,
         &out,
         &cdir,
@@ -261,6 +303,7 @@ pub fn build(
         source: PathBuf::new(),
         title: title.into(),
         cross: None,
+        screenfx_llvm,
     })
 }
 

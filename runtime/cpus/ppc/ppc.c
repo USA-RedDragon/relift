@@ -50,7 +50,8 @@ uint64_t rl_ppc_sup(rl_ctx *c, uint8_t *mem, unsigned op, uint64_t a, unsigned c
          * pending exit to take here: stop the process. */
         rl_log(RL_LOG_ERROR, "ppc", "supervisor operation %u at guest pc 0x%016llx with no guest layer to take it", op,
                (unsigned long long)c->pc);
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("ppc", "supervisor operation %u at guest pc 0x%016llx with no guest layer to take it", op,
+                (unsigned long long)c->pc);
     }
     return g_sup(c, mem, op, a);
 }

@@ -75,6 +75,15 @@ void rl_window_set_fit(rl_window *w, bool fit)
         w->b->set_fit(w, fit);
 }
 
+uint32_t rl_window_display_names(char (*names)[128], uint32_t max)
+{
+    const rl_window_backend *b = rl_window_backend_current();
+    if (!b || !b->display_names || !names || !max)
+        return 0;
+    uint32_t n = b->display_names(names, max);
+    return n < max ? n : max;
+}
+
 uint32_t rl_window_display_count(void)
 {
     const rl_window_backend *b = rl_window_backend_current();
@@ -86,6 +95,15 @@ rl_window *rl_window_open_display(uint32_t index)
     const rl_window_backend *b = rl_window_backend_current();
     rl_window *w = b && b->open_display ? b->open_display(index) : NULL;
     if (w)
+        w->extra = true;
+    return w;
+}
+
+rl_window *rl_window_open_secondary(rl_window *main, const char *title, uint32_t width, uint32_t height)
+{
+    const rl_window_backend *b = main ? main->b : NULL;
+    rl_window *w = b && b->open_secondary ? b->open_secondary(title, width, height) : NULL;
+    if (w && !w->extra)
         w->extra = true;
     return w;
 }
@@ -123,14 +141,29 @@ uint32_t rl_window_touches(rl_window *w, rl_window_touch *out, uint32_t max)
     return w && w->b && w->b->touches ? w->b->touches(w, out, max) : 0;
 }
 
+static void deliver_close(struct rl_quit_dispatch d, rl_window *w, uint32_t code)
+{
+    if (!d.dispatch)
+        return;
+    if (d.listener)
+        d.listener(d.user, w, RL_WINDOW_CLOSE);
+    else
+        rl_process_exit(code);
+    rl_quit_end();
+}
+
 void rl_window_emit(rl_window *w, int event)
 {
-    void *user;
-    rl_window_event_fn *fn = rl_quit_listener(&user);
-    if (fn)
-        fn(user, w, event);
-    else if (event == RL_WINDOW_CLOSE)
-        rl_process_exit(0); /* nobody listens (a Linux, macOS, Windows or PS1 guest): the close ends the program */
+    if (event == RL_WINDOW_CLOSE) {
+        deliver_close(rl_quit_begin_close(), w, 0);
+        return;
+    }
+    struct rl_quit_event delivery;
+    struct rl_quit_dispatch d = rl_quit_begin_event(&delivery);
+    if (d.dispatch) {
+        d.listener(d.user, w, event);
+        rl_quit_end_event(&delivery);
+    }
 }
 
 /* Written exactly once before thread creation. Measure grace at the request,
@@ -189,13 +222,7 @@ static uint32_t dispatch_request(uint32_t code)
     struct rl_quit_dispatch d = rl_quit_begin(code);
     if (d.arm)
         quit_arm(code, d.grace_ms);
-    if (d.dispatch) {
-        if (d.listener)
-            d.listener(d.user, NULL, RL_WINDOW_CLOSE);
-        else
-            rl_process_exit(code);
-        rl_quit_end();
-    }
+    deliver_close(d, NULL, code);
     return d.grace_ms;
 }
 

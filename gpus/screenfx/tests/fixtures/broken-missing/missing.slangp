@@ -1,0 +1,3 @@
+# Test fixture of relift (MIT): a pass file that is not there.
+shaders = 1
+shader0 = nowhere.slang

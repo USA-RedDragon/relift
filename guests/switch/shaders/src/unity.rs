@@ -169,14 +169,26 @@ fn lengths(b: &[u8], at: usize, n: u32, nested: bool) -> Option<(Vec<Vec<u32>>, 
     Some((out, at))
 }
 
-/// The decompressed segments of the Shader object fields that start at
-/// `at`, when they are some: the platform list, then the offsets,
-/// compressed lengths and decompressed lengths (one value per platform, or
-/// from Unity 2021 a list per platform), then the compressed blob (a
-/// counted byte array). Every segment must lie inside the blob and
-/// LZ4-decompress to exactly its decompressed length, so other data is not
-/// taken for one.
-fn blob_at(b: &[u8], at: usize) -> Option<Vec<Vec<u8>>> {
+struct Segment<'a> {
+    src: &'a [u8],
+    size: usize,
+}
+
+impl Segment<'_> {
+    fn decode(&self) -> Option<Vec<u8>> {
+        let mut out = Vec::new();
+        out.try_reserve_exact(self.size).ok()?;
+        out.resize(self.size, 0);
+        let n = lz4_flex::block::decompress_into(self.src, &mut out).ok()?;
+        (n == self.size).then_some(out)
+    }
+}
+
+fn budget(size: usize) -> u64 {
+    (size as u64).saturating_mul(255)
+}
+
+fn blob_at<'a>(b: &'a [u8], at: usize, remaining: &mut u64) -> Option<Vec<Segment<'a>>> {
     let n = le32(b, at)?;
     if n == 0 || n > MAX_PLATFORMS {
         return None;
@@ -195,6 +207,8 @@ fn blob_at(b: &[u8], at: usize) -> Option<Vec<Vec<u8>>> {
         let size = le32(b, a)? as usize;
         let blob = b.get(a + 4..(a + 4).checked_add(size)?)?;
         let mut out = Vec::new();
+        let mut ranges = Vec::new();
+        let mut decoded = 0u64;
         for ((o, c), d) in offs.iter().zip(&clens).zip(&dlens) {
             if o.len() != c.len() || o.len() != d.len() {
                 return None;
@@ -204,11 +218,25 @@ fn blob_at(b: &[u8], at: usize) -> Option<Vec<Vec<u8>>> {
                     return None;
                 }
                 let src = blob.get(o as usize..(o as usize).checked_add(c as usize)?)?;
-                let seg = lz4_flex::block::decompress(src, d as usize).ok()?;
-                if seg.len() != d as usize {
+                if u64::from(d) > budget(src.len()) {
                     return None;
                 }
-                out.push(seg);
+                decoded = decoded.checked_add(u64::from(d))?;
+                ranges.push((o, o.checked_add(c)?));
+                out.push(Segment {
+                    src,
+                    size: d as usize,
+                });
+            }
+        }
+        ranges.sort_unstable();
+        if decoded > budget(size) || ranges.windows(2).any(|pair| pair[0].1 > pair[1].0) {
+            return None;
+        }
+        *remaining = remaining.checked_sub(decoded)?;
+        if out.len() > 1 {
+            for segment in &out {
+                segment.decode()?;
             }
         }
         return Some(out);
@@ -220,19 +248,20 @@ fn blob_at(b: &[u8], at: usize) -> Option<Vec<Vec<u8>>> {
 /// or a bundle's data), as its decompressed segments with the offset of
 /// the fields they were found at. The fields are found by their shape (see
 /// [`blob_at`]), not by the file's type tree, which Switch builds strip.
-pub fn shader_blobs(b: &[u8]) -> Vec<(usize, Vec<u8>)> {
-    let mut out = Vec::new();
-    let mut at = 0;
-    while at + 8 <= b.len() {
-        let n = le32(b, at).unwrap_or(0);
-        if (1..=MAX_PLATFORMS).contains(&n)
-            && let Some(segs) = blob_at(b, at)
-        {
-            out.extend(segs.into_iter().map(|s| (at, s)));
-            at += 4;
-            continue;
-        }
-        at += 1;
-    }
-    out
+pub fn shader_blobs(b: &[u8]) -> impl Iterator<Item = (usize, Vec<u8>)> + '_ {
+    let mut remaining = budget(b.len());
+    (0..b.len().saturating_sub(7))
+        .filter_map(move |at| {
+            let n = le32(b, at)?;
+            if !(1..=MAX_PLATFORMS).contains(&n) {
+                return None;
+            }
+            let segments = blob_at(b, at, &mut remaining)?;
+            Some(
+                segments
+                    .into_iter()
+                    .filter_map(move |s| Some((at, s.decode()?))),
+            )
+        })
+        .flatten()
 }

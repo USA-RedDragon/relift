@@ -10,6 +10,8 @@
 //! default = false
 //! patch = "mods/fast_text"     # a mod directory, an .ips or a .pchtxt
 //! source = "mods/fast_text.c"  # C hooks (relift/mod.h); patch, source or both
+//! sources = ["lib/text.c"]    # project-relative helper C units, no hooks
+//! requires = ["base_fix"]      # needs base_fix on; does not set hook order
 //! exclusive = ["slow_text"]    # never on together
 //! after = ["base_fix"]         # applied after base_fix when both are on
 //! apply = "live"               # switched while the game runs (default "start")
@@ -24,7 +26,7 @@
 //! time from the mods that are on when a call starts ([`super::alts`]), so
 //! its code grows with the mods' writes, not with their combinations. Any
 //! number of mods may patch or hook one function; hooks run in the mods'
-//! declared order, each only while its mod is on. Two mods may touch one
+//! effective order, each only while its mod is on. Two mods may touch one
 //! function only when they are declared exclusive or ordered. Each mod is a
 //! bool setting `mod.<name>`.
 
@@ -33,8 +35,9 @@ use std::fmt::Write as _;
 use std::ops::Range;
 use std::path::Path;
 
-use super::{ExefsPatch, hash_files, hooks, user};
+use super::{ExefsPatch, hooks, user};
 use crate::import::BoxError;
+use relift_switch::program::ModMemory;
 
 /// One bundled mod.
 #[derive(Clone, Debug)]
@@ -47,6 +50,8 @@ pub struct Bundled {
     pub description: String,
     /// Whether it is on by default.
     pub default: bool,
+    /// Direct dependencies, by name, independent of application order.
+    pub requires: Vec<String>,
     /// The mods it is never on together with.
     pub exclusive: Vec<String>,
     /// The mods it applies after.
@@ -55,11 +60,13 @@ pub struct Bundled {
     pub patches: Vec<ExefsPatch>,
     /// Its C hooks.
     pub source: Option<ModSource>,
+    /// Additional C translation units sharing this mod index.
+    pub helpers: Vec<ModSource>,
     /// Whether the player switches it while the game runs (`apply =
     /// "live"`), at frame boundaries; else at start only.
     pub live: bool,
     /// Extra application memory in MiB requested at startup.
-    pub extra_memory_mib: u32,
+    pub extra_memory_mib: ModMemory,
     /// Where the settings screen shows its switch: `page`, `order`, `section`, `help`, and `mod` (another bundled mod
     /// whose switch must be on for this one's to show), as a game setting's.
     pub ui: relift_info::SettingUi,
@@ -73,8 +80,6 @@ pub struct Bundled {
 /// The C source of a bundled mod.
 #[derive(Clone, Debug)]
 pub struct ModSource {
-    /// The file.
-    pub path: std::path::PathBuf,
     /// The file as `relift.toml` names it, for messages.
     pub file: String,
     /// The text.
@@ -83,7 +88,91 @@ pub struct ModSource {
     pub scanned: hooks::Scanned,
 }
 
+fn memory_budget(
+    game: &toml::Table,
+    request: Option<&toml::Value>,
+    name: &str,
+    live: bool,
+) -> Result<ModMemory, BoxError> {
+    let Some(request) = request else {
+        return Ok(ModMemory::Fixed(0));
+    };
+    let mib = |v: &toml::Value| {
+        v.as_integer()
+            .and_then(|n| u32::try_from(n).ok())
+            .ok_or("expected a nonnegative whole MiB count fitting in u32")
+    };
+    if live && request.as_integer() != Some(0) {
+        return Err("requires apply = \"start\"".into());
+    }
+    let Some(table) = request.as_table() else {
+        return Ok(ModMemory::Fixed(mib(request)?));
+    };
+    let key = table
+        .get("setting")
+        .and_then(toml::Value::as_str)
+        .ok_or("missing setting name")?;
+    let values = table
+        .get("values")
+        .and_then(toml::Value::as_table)
+        .ok_or("missing values table")?;
+    if table.len() != 2 || values.is_empty() {
+        return Err("expected only setting and a nonempty values table".into());
+    }
+    let decl = game
+        .get("settings")
+        .and_then(|s| s.get(key))
+        .and_then(toml::Value::as_table)
+        .ok_or_else(|| format!("unknown setting {key}"))?;
+    let setting = crate::game_settings::setting(key, decl)?;
+    if setting.ui.owner != name || setting.apply != relift_info::Apply::Start {
+        return Err(format!("{key} must be a start-time setting owned by {name}").into());
+    }
+    let (min, max) = match setting.kind {
+        relift_info::SettingKind::Float { min, max, .. } => (min, max),
+        relift_info::SettingKind::Int { min, max, .. }
+            if min >= -(1_i64 << 53) && max <= 1_i64 << 53 =>
+        {
+            (min as f64, max as f64)
+        }
+        _ => {
+            return Err(format!(
+                "{key} must be a float or an integer in the exact range of a double"
+            )
+            .into());
+        }
+    };
+    let mut steps = Vec::with_capacity(values.len());
+    for (text, amount) in values {
+        let bound = text.parse::<f64>()?;
+        if !bound.is_finite() || !(min..=max).contains(&bound) {
+            return Err(format!("bound {text} outside {key}'s range").into());
+        }
+        steps.push((bound, mib(amount)?));
+    }
+    steps.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if steps.windows(2).any(|w| w[0].0 == w[1].0) || steps.last().map(|s| s.0) != Some(max) {
+        return Err(format!("use distinct bounds including the maximum of {key}").into());
+    }
+    Ok(ModMemory::Scaled {
+        key: key.into(),
+        steps,
+    })
+}
+
 impl Bundled {
+    pub(super) fn units(&self) -> impl Iterator<Item = &ModSource> {
+        self.source.iter().chain(&self.helpers)
+    }
+
+    pub(super) fn unit_name(&self, index: usize) -> String {
+        if index == 0 {
+            format!("hooks_{}.c", self.name)
+        } else {
+            format!("mod_helper_{index}_{}.c", self.name)
+        }
+    }
+
     /// Its setting key.
     pub fn key(&self) -> String {
         format!("mod.{}", self.name)
@@ -106,14 +195,31 @@ fn strings(t: &toml::Table, k: &str, name: &str) -> Result<Vec<String>, BoxError
 }
 
 /// Reads the bundled mods of `game` (the parsed `relift.toml`), with patch
-/// paths relative to `dir`.
+/// paths relative to `dir`. Returns application order: the launcher’s
+/// `.relift-mods/bundled-order.json` preferences subject to `after`, or
+/// declaration order if none were saved.
 ///
 /// # Errors
 ///
 /// A mod is malformed, names an unknown or later mod in `after`, an unknown
-/// mod in `exclusive`, has an override source (not built yet), or its patch
-/// does not read.
+/// mod in `exclusive`, has missing, cyclic or mutually exclusive dependencies,
+/// has an override source (not built yet), or its patch does not read.
 pub fn read(game: &toml::Table, dir: &Path, title_id: &str) -> Result<Vec<Bundled>, BoxError> {
+    read_for(game, dir, title_id, &super::cpus::A64)
+}
+
+/// [`read`] for code of `cpu`: hook sources are checked against its
+/// registers and calling convention.
+///
+/// # Errors
+///
+/// As [`read`].
+pub fn read_for(
+    game: &toml::Table,
+    dir: &Path,
+    title_id: &str,
+    cpu: &super::cpus::HookCpu,
+) -> Result<Vec<Bundled>, BoxError> {
     let Some(list) = game
         .get("mods")
         .and_then(|m| m.get("bundled"))
@@ -146,6 +252,19 @@ pub fn read(game: &toml::Table, dir: &Path, title_id: &str) -> Result<Vec<Bundle
             .into());
         }
         let (patch, source) = (s("patch"), s("source"));
+        // A GB ROM hack is not an exefs patch, regardless of its filename.
+        if patch.is_some()
+            && game
+                .get("game")
+                .and_then(|g| g.get("guest"))
+                .and_then(toml::Value::as_str)
+                == Some("gb")
+        {
+            return Err(format!(
+                "mods.bundled {name}: use source for Game Boy hooks, or apply a ROM hack with relift build --mods"
+            )
+            .into());
+        }
         if patch.is_none() && source.is_none() {
             return Err(format!(
                 "mods.bundled {name}: a mod needs a patch (a mod directory, an .ips or a .pchtxt), a source (a C file of hooks) or both"
@@ -157,14 +276,14 @@ pub fn read(game: &toml::Table, dir: &Path, title_id: &str) -> Result<Vec<Bundle
                 .map_err(|e| format!("mods.bundled {name}: {e}"))?,
             None => user::UserMod::default(),
         };
-        let source = match source {
+        let extra = strings(t, "sources", &name)?;
+        let (source, helpers, hash) = match source {
             Some(f) => {
-                let path = dir.join(&f);
-                let text = std::fs::read_to_string(&path)
-                    .map_err(|e| format!("mods.bundled {name}: source {f}: {e}"))?;
-                let scanned = hooks::scan(&f, &text, &hooks::a64_register)
+                let (src, helpers, hash) = super::sources::read(dir, f, extra, cpu, &m.hash)
                     .map_err(|e| format!("mods.bundled {name}:\n{e}"))?;
-                if scanned.hooks.is_empty()
+                let text = &src.text;
+                let f = &src.file;
+                if src.scanned.hooks.is_empty()
                     && !text.contains("RL_ROMFS_STAND_IN(")
                     && !text.contains("RL_PAD_FILTER(")
                     && !text.contains("RL_PROGRAM_CONST(")
@@ -175,21 +294,14 @@ pub fn read(game: &toml::Table, dir: &Path, title_id: &str) -> Result<Vec<Bundle
                     )
                     .into());
                 }
-                Some(ModSource {
-                    path,
-                    file: f,
-                    text,
-                    scanned,
-                })
+                (Some(src), helpers, hash)
             }
-            None => None,
-        };
-        let hash = match &source {
-            None => m.hash.clone(),
-            Some(src) => hash_files(&BTreeMap::from([
-                ("patch".to_string(), m.hash.as_bytes().to_vec()),
-                (src.file.clone(), src.text.as_bytes().to_vec()),
-            ])),
+            None if !extra.is_empty() => {
+                return Err(
+                    format!("mods.bundled {name}: sources requires a primary source").into(),
+                );
+            }
+            None => (None, Vec::new(), m.hash.clone()),
         };
         if !m.replacements.is_empty() {
             return Err(format!(
@@ -229,18 +341,8 @@ pub fn read(game: &toml::Table, dir: &Path, title_id: &str) -> Result<Vec<Bundle
         if ui.owner == name {
             return Err(format!("mods.bundled {name}: mod names the mod itself").into());
         }
-        let extra_memory_mib = match t.get("extra-memory-mib") {
-            None => 0,
-            Some(v) => v.as_integer().and_then(|n| u32::try_from(n).ok()).ok_or_else(|| {
-                format!("mods.bundled {name}: extra-memory-mib must be a nonnegative whole MiB count")
-            })?,
-        };
-        if live && extra_memory_mib != 0 {
-            return Err(format!(
-                "mods.bundled {name}: extra-memory-mib requires apply = \"start\""
-            )
-            .into());
-        }
+        let extra_memory_mib = memory_budget(game, t.get("extra-memory-mib"), &name, live)
+            .map_err(|err| format!("mods.bundled {name}: extra-memory-mib: {err}"))?;
         out.push(Bundled {
             extra_memory_mib,
             ui,
@@ -250,6 +352,7 @@ pub fn read(game: &toml::Table, dir: &Path, title_id: &str) -> Result<Vec<Bundle
                 .get("default")
                 .and_then(toml::Value::as_bool)
                 .unwrap_or(false),
+            requires: strings(t, "requires", &name)?,
             exclusive: strings(t, "exclusive", &name)?,
             hidden: t
                 .get("hidden")
@@ -258,6 +361,7 @@ pub fn read(game: &toml::Table, dir: &Path, title_id: &str) -> Result<Vec<Bundle
             after,
             patches: m.patches,
             source,
+            helpers,
             hash,
             live,
             name,
@@ -279,7 +383,92 @@ pub fn read(game: &toml::Table, dir: &Path, title_id: &str) -> Result<Vec<Bundle
             .into());
         }
     }
+    check_requires(&out)?;
+    apply_saved_order(&mut out, dir);
     Ok(out)
+}
+
+/// The launcher saves names, first to last. As there, ignore stale names,
+/// take the first occurrence and leave unlisted mods in declaration order
+/// after the listed ones. A hidden mod has no player preference.
+fn apply_saved_order(mods: &mut [Bundled], dir: &Path) {
+    let Some(order) = std::fs::read(dir.join(".relift-mods/bundled-order.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Vec<String>>(&b).ok())
+        .filter(|order| !order.is_empty())
+    else {
+        return;
+    };
+    let mut rank = BTreeMap::new();
+    for (i, name) in order.iter().enumerate() {
+        rank.entry(name).or_insert(i);
+    }
+    mods.sort_by_key(|m| {
+        rank.get(&m.name)
+            .filter(|_| !m.hidden)
+            .copied()
+            .unwrap_or(usize::MAX)
+    });
+
+    // Each `after` points backwards in the original manifest, so at least
+    // one remaining mod is ready. Move the first ready one to the front
+    // without disturbing the remaining preferences. `requires` only gates
+    // enabling a mod; it does not constrain hook order.
+    let mut done = BTreeSet::new();
+    for i in 0..mods.len() {
+        let rest = &mut mods[i..];
+        let next = rest
+            .iter()
+            .position(|m| m.after.iter().all(|name| done.contains(name)))
+            .expect("validated after graph is acyclic");
+        rest[..=next].rotate_right(1);
+        done.insert(rest[0].name.clone());
+    }
+}
+
+/// Every mod must be selectable together with all its dependencies. Check
+/// each root independently: two unrelated roots may be mutually exclusive.
+fn check_requires(mods: &[Bundled]) -> Result<(), BoxError> {
+    let by_name: BTreeMap<_, _> = mods.iter().map(|m| (&m.name, m)).collect();
+    for root in mods.iter().filter(|m| !m.requires.is_empty()) {
+        let mut selected = BTreeSet::from([&root.name]);
+        let mut pending = vec![root];
+        while let Some(m) = pending.pop() {
+            for name in &m.requires {
+                let Some(&dep) = by_name.get(name) else {
+                    return Err(format!(
+                        "mods.bundled {}: requires names unknown mod {name}",
+                        m.name
+                    )
+                    .into());
+                };
+                // Every cycle reaches its own root. Shared dependencies in
+                // a diamond, on the other hand, need only be visited once.
+                if dep.name == root.name {
+                    return Err(format!(
+                        "mods.bundled {}: requires cycle via {}",
+                        root.name, m.name
+                    )
+                    .into());
+                }
+                if selected.insert(&dep.name) {
+                    pending.push(dep);
+                }
+            }
+        }
+        for name in &selected {
+            for other in &by_name[name].exclusive {
+                if selected.contains(other) {
+                    return Err(format!(
+                        "mods.bundled {}: impossible requires: {name} and {other} are exclusive",
+                        root.name
+                    )
+                    .into());
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A build id as patch files name it: hex, without the zero padding past
@@ -348,8 +537,7 @@ pub fn check_targets(list: &[Bundled], modules: &[user::Loaded]) -> Result<(), B
             }
         }
         for (s, a) in b
-            .source
-            .iter()
+            .units()
             .flat_map(|s| s.scanned.addrs.iter().map(move |a| (s, a)))
         {
             let Some(m) = modules.iter().find(|m| m.name == a.module) else {
@@ -459,15 +647,15 @@ pub fn combine(image: &[u8], mods: &[Option<ModImage>], on: &[usize]) -> Vec<u8>
 pub struct Swap {
     /// The guest entry.
     pub entry: u64,
-    /// The mods whose code patches land in it, in declared order.
+    /// The mods whose code patches land in it, in effective order.
     pub mods: Vec<usize>,
-    /// The mods that only hook it, in declared order: their hooks are in
+    /// The mods that only hook it, in effective order: their hooks are in
     /// the function, gated by the mod's switch.
     pub hooked: Vec<usize>,
 }
 
 /// The functions bundled mods patch or hook, from each function's entry to
-/// the mods (in declared order) whose writes touch it (`patched`) and the
+/// the mods (in effective order) whose writes touch it (`patched`) and the
 /// further mods that only hook it (`hooked`).
 ///
 /// # Errors
@@ -532,7 +720,7 @@ pub struct SwapC {
 /// The runtime header chooses the symbol program.c requires. Pin the definition
 /// in mods.c to this generator's layout so a stale object cannot satisfy it.
 pub const SYMBOL: &str = "RL_MODS_BUNDLED";
-const TABLE: &str = "rl_mods_bundled_v1";
+const TABLE: &str = "rl_mods_bundled_v2";
 
 fn c_bytes(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:#04x},")).collect()
@@ -575,10 +763,13 @@ pub fn mods_c(
             if let Some((name, base)) = bases.iter().find(|(name, _)| *name == h.module) {
                 let _ = writeln!(
                     t,
-                    "    \"{} {name}+{:#x} at {:#x}\",",
-                    h.symbol(m),
-                    h.offset,
-                    base.wrapping_add(h.offset)
+                    "    {},",
+                    relift_guest::c_string(&format!(
+                        "{} {name}+{:#x} at {:#x}",
+                        h.symbol(m),
+                        h.offset,
+                        base.wrapping_add(h.offset)
+                    ))
                 );
             }
         }
@@ -588,16 +779,27 @@ pub fn mods_c(
     for (m, b) in list.iter().enumerate() {
         let _ = writeln!(
             t,
-            "    {{ {:?}, {}u, data{m}, {}u, hooks{m} }},",
-            b.key(),
+            "    {{ {}, {}u, data{m}, {}u, hooks{m} }},",
+            relift_guest::c_string(&b.key()),
             data.get(m).map_or(0, Vec::len),
             u8::from(b.live)
         );
     }
+    // check_requires resolved names against the entire list, including forward references.
+    let indices: BTreeMap<_, _> = list.iter().enumerate().map(|(i, m)| (&m.name, i)).collect();
+    t.push_str("};\nstatic const rl_mod_requirement requirements[] = {\n");
+    let mut count = 0usize;
+    for (i, m) in list.iter().enumerate() {
+        for name in &m.requires {
+            let _ = writeln!(t, "    {{ {i}u, {}u }},", indices[name]);
+            count += 1;
+        }
+    }
+    t.push_str("    { 0, 0 }\n");
     let pairs = exclusive_pairs(list);
     let _ = writeln!(
         t,
-        "}};\nstatic const uint16_t exclusive[] = {{ {} 0 }};\nconst rl_mods {TABLE};\nconst rl_mods {TABLE} = {{ RL_MODS_ABI_V1, sizeof(rl_mod), {}u, list, {}u, exclusive }};",
+        "}};\nstatic const uint16_t exclusive[] = {{ {} 0 }};\nconst rl_mods {TABLE};\nconst rl_mods {TABLE} = {{ RL_MODS_ABI_V2, sizeof(rl_mod), {}u, list, {}u, exclusive, {count}u, requirements }};",
         pairs
             .iter()
             .map(|(i, j)| format!("{i}u, {j}u,"))
@@ -619,13 +821,15 @@ mod tests {
             label: name.into(),
             description: String::new(),
             default: false,
+            requires: Vec::new(),
             exclusive: exclusive.iter().map(|s| s.to_string()).collect(),
             after: after.iter().map(|s| s.to_string()).collect(),
             patches: Vec::new(),
             source: None,
+            helpers: Vec::new(),
             hash: String::new(),
             live: false,
-            extra_memory_mib: 0,
+            extra_memory_mib: ModMemory::Fixed(0),
             hidden: false,
         }
     }
@@ -683,6 +887,63 @@ mod tests {
     }
 
     #[test]
+    fn saved_order_prefers_ready_mods_without_turning_requires_into_after() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "relift-bundled-order-{}-{nonce}",
+            std::process::id()
+        ));
+        crate::paths::private_dir(&dir).unwrap();
+        std::fs::create_dir(dir.join(".relift-mods")).unwrap();
+        relift_cache::write_if_changed(&dir.join("a.c"), b"RL_HOOK(main, 0x10) {}\n").unwrap();
+        let game = toml::from_str(
+            r#"
+            [[mods.bundled]]
+            name = "base"
+            source = "a.c"
+            [[mods.bundled]]
+            name = "late"
+            source = "a.c"
+            after = ["base"]
+            [[mods.bundled]]
+            name = "early"
+            source = "a.c"
+            requires = ["base"]
+            [[mods.bundled]]
+            name = "debug"
+            source = "a.c"
+            hidden = true
+            [[mods.bundled]]
+            name = "extra"
+            source = "a.c"
+            "#,
+        )
+        .unwrap();
+        let names = || {
+            read(&game, &dir, "")
+                .unwrap()
+                .into_iter()
+                .map(|m| m.name)
+                .collect::<Vec<_>>()
+        };
+        let declared = ["base", "late", "early", "debug", "extra"];
+        assert_eq!(names(), declared);
+        let order = dir.join(".relift-mods/bundled-order.json");
+        relift_cache::write_if_changed(&order, b"not json").unwrap();
+        assert_eq!(names(), declared);
+        relift_cache::write_if_changed(
+            &order,
+            br#"["debug","gone","late","early","base","early"]"#,
+        )
+        .unwrap();
+        assert_eq!(names(), ["early", "base", "late", "debug", "extra"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn a_mod_needs_a_patch_or_a_source_with_hooks() {
         let dir = std::env::temp_dir().join(format!("relift-bundled-src-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -728,9 +989,46 @@ mod tests {
         assert_eq!(s.scanned.hooks[0].offset, 0x10);
         assert!(list[0].patches.is_empty() && !list[0].hash.is_empty());
         assert!(!list[0].live);
-        assert_eq!(list[0].extra_memory_mib, 0);
+        assert_eq!(list[0].extra_memory_mib, ModMemory::Fixed(0));
         let request = "[[mods.bundled]]\nname = 'a'\nsource = 'mods/a.c'\nextra-memory-mib = 128\n";
-        assert_eq!(read_toml(request).unwrap()[0].extra_memory_mib, 128);
+        assert_eq!(
+            read_toml(request).unwrap()[0].extra_memory_mib,
+            ModMemory::Fixed(128)
+        );
+        let scaled = r#"[[mods.bundled]]
+name = 'a'
+source = 'mods/a.c'
+extra-memory-mib = { setting = 'distance', values = { '1' = 0, '8' = 320, '4' = 192 } }
+[settings.distance]
+mod = 'a'
+type = 'float'
+min = 1
+max = 8
+"#;
+        let list = read_toml(scaled).expect("scaled memory");
+        assert_eq!(
+            list[0].extra_memory_mib,
+            ModMemory::Scaled {
+                key: "distance".into(),
+                steps: vec![(1., 0), (4., 192), (8., 320)],
+            }
+        );
+        assert!(read_toml(&scaled.replace("'float'", "'int'")).is_ok());
+        for (from, to) in [
+            ("'8' = 320", "'8' = -1"),
+            ("'8' = 320", "'8' = 1.5"),
+            ("'8' = 320", "'8' = 4294967296"),
+            ("'8'", "'nan'"),
+            ("'8'", "'4.0'"),
+            ("'8'", "'7'"),
+            ("'distance'", "'missing'"),
+            ("mod = 'a'", "mod = 'b'"),
+            ("'float'", "'bool'"),
+            ("min = 1", "apply = 'live'"),
+            ("source =", "apply = 'live'\nsource ="),
+        ] {
+            assert!(read_toml(&scaled.replace(from, to)).is_err(), "{to}");
+        }
         assert!(read_toml(&format!("{request}apply = 'live'")).is_err());
         for value in ["-1", "1.5", "4294967296", "true"] {
             let text = format!(
@@ -780,10 +1078,9 @@ extra-memory-mib = {value}
         let mut reg = b("reg", &[], &[]);
         let text = "RL_HOOK(main, 0x34) {}\nRL_HOOK_RETURN(sub, 0x30) {}\n";
         reg.source = Some(ModSource {
-            path: "reg.c".into(),
             file: "reg.c".into(),
             text: text.into(),
-            scanned: hooks::scan("reg.c", text, &hooks::a64_register).expect("scan"),
+            scanned: hooks::scan("reg.c", text, &super::super::cpus::A64).expect("scan"),
         });
         let c = mods_c(
             &[],
@@ -802,6 +1099,16 @@ extra-memory-mib = {value}
     }
 
     #[test]
+    fn mods_c_keeps_direct_requirements_in_both_directions_of_declaration_order() {
+        let mut list = [b("a", &[], &[]), b("b", &[], &[]), b("c", &[], &[])];
+        list[0].requires.push("c".into());
+        list[2].requires.push("b".into());
+        let c = mods_c(&[], &list, &[vec![], vec![], vec![]], &[]);
+        assert!(c.contains("{ 0u, 2u },\n    { 2u, 1u },"), "{c}");
+        assert!(c.contains("exclusive, 2u, requirements"), "{c}");
+    }
+
+    #[test]
     fn mods_c_lists_the_mods_and_their_data() {
         let mut list = [b("a", &["b"], &[]), b("b", &[], &[])];
         list[1].live = true;
@@ -817,7 +1124,7 @@ extra-memory-mib = {value}
         assert!(c.contains("{ \"mod.b\", 0u, data1, 1u, hooks1 },"), "{c}");
         assert!(
             c.contains(
-                "rl_mods_bundled_v1 = { RL_MODS_ABI_V1, sizeof(rl_mod), 2u, list, 1u, exclusive };"
+                "rl_mods_bundled_v2 = { RL_MODS_ABI_V2, sizeof(rl_mod), 2u, list, 1u, exclusive, 0u, requirements };"
             ),
             "{c}"
         );

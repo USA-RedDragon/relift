@@ -10,6 +10,8 @@ must build for any guest (other consoles, PowerPC, MIPS, x86, big-endian,
   lives under runtime/cpus or runtime/guests.
 - core_spells_no_guest_word: no file under runtime/core matches a rule of
   DENYLIST, except the (file, rule) pairs in allow.txt, each with a reason.
+- guests_do_not_encode_capture_formats: guests call the core PNG/WAV writers
+  instead of serializing their own PNG chunks or RIFF headers.
 - every_allowance_is_used: each allow.txt entry still matches, so the list
   only shrinks.
 - guests_use_core_audio_pacing: player loops must use relift/pacing.h instead
@@ -25,14 +27,17 @@ at least one file under runtime/guests/switch, runtime/cpus/arm64 or
 runtime/cpus/mips.
 
 Run from anywhere: python3 runtime/charter/check.py. Exit status 1 on any
-failure. Standard library only.
+failure. Native ownership checks require Clang and nm; WASI ownership requires
+Zig and llvm-objdump.
 """
 
 import os
 import re
 import sys
 
+from ownership import check as check_ownership
 from pacing_controls import deadline_controls
+from wasm_objects import check_objects
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUNTIME = os.path.dirname(HERE)
@@ -63,6 +68,35 @@ DENYLIST = [
      "the VR4300 CP0 kseg0", "VR4300 coprocessor 0 and FPU names"),
     ("address-widths", r"\b3[69]-bit\b|\b2\^3[69]\b|\(36 or 39\)", "the 36-bit layout", "Switch address space widths"),
 ]
+
+PNG_TAG = r'"(?:IHDR|IDAT|IEND)"'
+RIFF_TAG = r'"RIFF[^"\n]*"'
+MEDIA_DENYLIST = [
+    ("png-chunk-writer",
+     r'(?i)\b\w*(?:png\w*chunk|chunk\w*png)\w*\s*\([^;{}]*\)\s*\{'
+     r'|\b(?:\w*chunk\w*|fwrite|memcpy|memmove|fputs)\s*\(\s*(?:[^,;{}]+,\s*)?'
+     + PNG_TAG + r'(?=\s*[,\)])',
+     'static void png_chunk(FILE *f) { }', "guest PNG chunk serialization"),
+    ("riff-header-writer",
+     r'(?i)\b\w*(?:wav\w*header|riff\w*header)\w*\s*\([^;{}]*\)\s*\{'
+     r'|\b(?:fwrite|memcpy|memmove|fputs)\s*\(\s*(?:[^,;{}]+,\s*)?' + RIFF_TAG + r'(?=\s*[,\)])'
+     r'|\[[^\]\n]*\]\s*=\s*(?:\{\s*)?' + RIFF_TAG,
+     'static void wav_header(FILE *f) { }', "guest RIFF header serialization"),
+]
+MEDIA_CONTROLS = [
+    ('png-chunk-writer', 'emit_chunk(f, "IHDR", data, n);'),
+    ('riff-header-writer', 'fwrite("RIFF", 1, 4, f);'),
+    ('riff-header-writer', 'uint8_t h[44] = "RIFFxxxxWAVEfmt " "...";'),
+    (None, 'if (!memcmp(tag, "IHDR", 4) || !memcmp(tag, "RIFF", 4)) return false;'),
+    (None, 'return rl_png_write_rgb24(path, w, h, pixels, stride) && rl_wav_write(path, rate, 2, pcm, n);'),
+]
+C_COMMENT_OR_LITERAL = re.compile(r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
+
+
+def c_without_comments(text):
+    """Remove comment text while preserving signatures, literals and line numbers."""
+    return C_COMMENT_OR_LITERAL.sub(lambda m: re.sub(r'[^\n]', ' ', m[0]) if m[0].startswith('/') else m[0], text)
+
 
 INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]', re.M)
 
@@ -129,14 +163,20 @@ def load_allow():
             if len(parts) < 3 or not parts[2].strip():
                 errors.append(f"allow.txt:{n}: needs a path, a rule and a reason")
                 continue
-            if parts[1] not in {r[0] for r in DENYLIST}:
+            if parts[1] not in {r[0] for r in DENYLIST + MEDIA_DENYLIST}:
                 errors.append(f"allow.txt:{n}: unknown rule `{parts[1]}`")
                 continue
             allow[(parts[0], parts[1])] = parts[2]
     return allow, errors
 
 
+C_ESCAPE = re.compile(r"\\(?:x[0-9a-fA-F]+|[0-7]{1,3}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[^\n])")
+
+
 def hits(rel, text, rules):
+    if rel.endswith((".c", ".h", ".cc", ".cpp", ".hpp")):
+        text = re.sub(C_TRIVIA, lambda m: C_ESCAPE.sub(lambda e: " " * len(e[0]), m[0])
+                      if m[0][0] in "\"'" else m[0], text, flags=re.S)
     out = []
     for name, pattern, _, _ in rules:
         for m in re.finditer(pattern, text):
@@ -248,6 +288,70 @@ def private_deadline_pacing(rel, text):
     return problems
 
 
+def c_body(code, name):
+    """Find a named definition with its closing brace at file scope."""
+    match = re.search(rf"(?ms)^[A-Za-z_][^\n;{{}}]*\b{name}\s*\([^;{{}}]*\)\s*{{(.*?)^}}", code)
+    return match[1] if match else ""
+
+
+def window_session_owner(text):
+    code = re.sub(C_TRIVIA, " ", text, flags=re.S)
+    driver = c_body(code, "window_session_run")
+    worker = c_body(code, "session_body")
+    entry = c_body(code, "rl_window_main_with_code")
+    wrapper = c_body(code, "rl_window_main")
+    create = r"\bpthread_create\s*\([^;]*\bsession_body\b"
+    pump = r"->\s*run\s*\(\s*session_done\b"
+    join = r"\bpthread_join\s*\("
+    done = r"\b__atomic_store_n\s*\(\s*&\w+->done\s*,\s*true\s*,\s*__ATOMIC_RELEASE\s*\)"
+    wake = r"->\s*wake\s*\("
+    problems = []
+    if not re.search(rf"{create}.*?{pump}.*?{join}", driver, re.S):
+        problems.append("window_session_run must create the session thread, pump, then join")
+    if not re.search(rf"{done}[^{{}}]*{wake}", worker) or len(re.findall(wake, worker)) != 1:
+        problems.append("session_body must publish done before waking the pump")
+    if not (re.search(r"\breturn\s+window_session_run\s*\(", entry)
+            and re.search(r"\breturn\s+rl_window_main_with_code\s*\(", wrapper)):
+        problems.append("the public window entry must delegate to window_session_run")
+    if re.search(r"\bpthread_(?:create|join)\s*\(|->\s*run\s*\(", entry + wrapper):
+        problems.append("the public window entry must not create, pump or join a session")
+    return [f"core/window.c: {problem}" for problem in problems]
+
+
+def audio_output_owner(text):
+    code = re.sub(C_TRIVIA, " ", text, flags=re.S)
+    snapshot = c_body(code, "output_capabilities")
+    choices = c_body(code, "host_choices")
+    query = r"\brl_audio_outputs\b"
+    definition = rf"(?m)^static[ \t]+uint32_t[ \t]+{query}(?=\s*\([^;{{}}]*\)\s*{{)"
+    uses = re.sub(definition, "", code, count=1)
+    problems = []
+    if not re.search(rf"{query}\s*\(", snapshot) or len(re.findall(query, uses)) != 1:
+        problems.append("only output_capabilities may query rl_audio_outputs")
+    capture = re.search(r"\boutput_caps\s+(\w+)\s*=\s*output_capabilities\s*\(", choices)
+    if not capture or not all(re.search(rf"\b{capture[1]}\s*\.\s*{field}\b", choices[capture.end():])
+                              for field in ("count", "names")):
+        problems.append("host_choices must consume the output snapshot's count and names")
+    return [f"core/menu.c: {problem}" for problem in problems]
+
+
+def wasm_scheduled_quit_owner():
+    problems = []
+    for guest in ("gba", "n64"):
+        path = f"host/wasm/{guest}.c"
+        code = re.sub(C_TRIVIA, " ", read(path), flags=re.S)
+        if re.search(r"\b(?:rl_sched_break|rl_process_exit)\b", code):
+            problems.append(f"{path}: the adapter must not break the scheduler or exit directly")
+        if not re.search(r"\brl_wasm_scheduled_break\s*\(", c_body(code, "on_frame")):
+            problems.append(f"{path}: the frame hook must delegate scheduled quit")
+        entry = c_body(code, f"rl_{guest}_main")
+        if not re.search(r"\brun\.check\s*=\s*rl_wasm_scheduled_check\s*;", entry):
+            problems.append(f"{path}: the run must install the shared quit check")
+        if not re.search(r"\brun\.check_user\s*=\s*&stop\s*;", entry):
+            problems.append(f"{path}: the run must pass the latched quit state")
+    return problems or check_objects(RUNTIME, read)
+
+
 def main():
     failures = {}
     checks = []
@@ -291,7 +395,7 @@ def main():
     check("core_includes_nothing_above_it", inc_problems)
 
     rule_problems = []
-    for name, pattern, sample, _ in DENYLIST:
+    for name, pattern, sample, _ in DENYLIST + MEDIA_DENYLIST:
         if not re.search(pattern, sample):
             rule_problems.append(f"rule `{name}` does not match its own sample {sample!r}")
     check("every_rule_matches_its_sample", rule_problems)
@@ -314,6 +418,26 @@ def main():
         word_problems.append("presence control: the denylist hits no file under guests/switch or cpus/arm64")
     check("core_spells_no_guest_word", word_problems)
 
+    media_problems = []
+    for expected, sample in MEDIA_CONTROLS:
+        found = {name for name, _, _ in hits("<control>", c_without_comments(sample), MEDIA_DENYLIST)}
+        if found != ({expected} if expected else set()):
+            media_problems.append(f"media control {sample!r} expected {expected!r}, got {sorted(found)!r}")
+    guest_sources = [rel for rel in walk(GUESTS) if rel.endswith((".c", ".h", ".cc", ".cpp", ".hpp"))]
+    if not guest_sources:
+        media_problems.append("presence control: no guest C/C++ sources were scanned")
+    for rel in guest_sources:
+        text = read(rel)
+        folded = text.lower()
+        if not any(hint in folded for hint in ('png', 'wav', 'riff', '"ihdr"', '"idat"', '"iend"')):
+            continue
+        for name, line, word in hits(rel, c_without_comments(text), MEDIA_DENYLIST):
+            if (rel, name) in allow:
+                used.add((rel, name))
+                continue
+            media_problems.append(f"{rel}:{line}: rule `{name}` matched {word!r}; use the writer in core/")
+    check("guests_do_not_encode_capture_formats", media_problems)
+
     stale = [f"allow.txt: `{p} {r}` matches nothing any more; remove it" for (p, r) in allow if (p, r) not in used]
     check("every_allowance_is_used", stale)
 
@@ -335,15 +459,23 @@ def main():
         pacing_problems.append("positive control: a shared pacing caller was rejected")
     pacing_problems.extend(deadline_controls(private_deadline_pacing, read))
     check("guests_use_core_audio_pacing", pacing_problems)
+    check("window_session_has_one_owner", window_session_owner(read("core/window.c")))
+    check("menu_uses_audio_output_snapshot", audio_output_owner(read("core/menu.c")))
+    check("native_ownership", check_ownership(RUNTIME))
+    check("wasm_scheduled_quit_has_one_owner", wasm_scheduled_quit_owner())
 
     for name in checks:
         print(f"{'FAIL' if name in failures else 'ok  '} {name}")
         for p in failures.get(name, []):
             print(f"    {p}")
-    print(f"{len(core_files)} core files, {seen} includes, {len(DENYLIST)} rules, "
+    print(f"{len(core_files)} core files, {seen} includes, {len(DENYLIST) + len(MEDIA_DENYLIST)} rules, "
           f"{control_hits} control files hit, {len(allow)} allowances; {len(failures)} of {len(checks)} checks failed")
     return 1 if failures else 0
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ['--ownership'] and len(sys.argv) > 2:
+        problems = check_ownership(RUNTIME, sys.argv[2:])
+        print('\n'.join(problems))
+        sys.exit(bool(problems))
     sys.exit(main())

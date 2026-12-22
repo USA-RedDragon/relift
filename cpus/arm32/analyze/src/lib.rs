@@ -33,7 +33,7 @@
 //!   that a read also covers. Code in RAM reads its own copy as constants
 //!   only in literal (PC-relative) loads: the rest of a copy may be
 //!   variables the program changes.
-//! - Jump tables: a computed jump after a compare with an immediate and a
+//! - Jump tables: a computed jump after a compare with a constant and a
 //!   conditional branch on it is run for every index the check lets
 //!   through. A jump through a word of an image table with a constant base
 //!   and stride follows the entries from the base while each is a code

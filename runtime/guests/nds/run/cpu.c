@@ -29,6 +29,7 @@
  * BIOS (guests/nds/bios.c); the cycles of both are not measured yet.
  */
 #include "cpu.h"
+#include "nds_int.h"
 
 #include "gdbstub.h"
 
@@ -92,6 +93,7 @@ static void forget_lines(rl_nds_arm *k)
 static int64_t fetch9(rl_ctx *c, uint32_t addr, unsigned log2, unsigned seq)
 {
     rl_nds_arm *k = cpu_of(c);
+    c->poll = 0;
     if (k->id == RL_NDS_ARM7)
         return rl_nds_code_cost7(k->run->m, addr, 1u << log2, seq);
     unsigned n = rl_nds_code_cost(k->run->m, addr, 1u << log2, seq);
@@ -149,11 +151,67 @@ static unsigned how(rl_nds_arm *k, rl_ctx *c, uint32_t addr, uint32_t size)
 
 void rl_nds_cpu_pair(rl_ctx *c) { cpu_of(c)->pair = 1; }
 
+enum { POLL_SAMPLE = 1, POLL_COMPARE, POLL_CLEAN, POLL_REPEAT };
+
+static void poll_sync(rl_nds_arm *k, uint64_t next)
+{
+    rl_ctx *c = k->c;
+    unsigned state = c->poll;
+    c->poll = 0;
+    if ((state != POLL_SAMPLE && state != POLL_COMPARE) || k->run->m->irq[RL_NDS_ARM7].ime)
+        return;
+    uint64_t now = rl_sched_now_inline(k->k);
+    bool same = state == POLL_COMPARE && k->poll.next == next && k->poll.depth == c->depth &&
+                !memcmp(k->poll.state, c, sizeof k->poll.state);
+    k->poll.period = now - k->poll.tick;
+    k->poll.tick = now;
+    k->poll.next = next;
+    k->poll.depth = c->depth;
+    memcpy(k->poll.state, c, sizeof k->poll.state);
+    c->poll = same ? POLL_REPEAT : POLL_CLEAN;
+}
+
+static bool passive_status(uint64_t addr)
+{
+    return addr == 0x04000184u || addr == 0x04000180u || addr == 0x04000006u || addr == 0x04000004u;
+}
+
+static uint32_t poll_read(rl_nds_arm *k, uint32_t addr)
+{
+    rl_ctx *c = k->c;
+    rl_nds *m = k->run->m;
+    unsigned state = c->poll;
+    c->poll = 0;
+    uint64_t now = rl_sched_now_inline(k->k);
+    uint64_t cost = nds_cost(m, RL_NDS_ARM7, RL_NDS_DATA, addr, 2, false);
+    if (state == POLL_REPEAT && k->poll.addr == addr && k->poll.period && now + cost + 2 == k->poll.tick + k->poll.period) {
+        m->poll7.addr = addr;
+        m->poll7.period = k->poll.period;
+        m->poll7.value = k->poll.value;
+        nds_order(m, RL_NDS_ARM7);
+        m->poll7.period = 0;
+    }
+    uint32_t value = rl_nds_load(m, RL_NDS_ARM7, addr, 2, RL_NDS_N);
+    if (c->time.budget > 1 && rl_sched_now_inline(k->k) == now + cost) {
+        bool same = (state == POLL_CLEAN || state == POLL_REPEAT) && addr == k->poll.addr && value == k->poll.value;
+        c->poll = same ? POLL_COMPARE : POLL_SAMPLE;
+        k->poll.addr = addr;
+        k->poll.value = value;
+        rl_sched_break(k->k);
+    }
+    return value;
+}
+
 uint64_t rl_nds_cpu_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
 {
     (void)mem;
     rl_nds_arm *k = cpu_of(c);
     unsigned h = how(k, c, (uint32_t)addr & ~(size - 1u), size);
+    rl_nds *m = k->run->m;
+    if (k->id == RL_NDS_ARM7 && size == 2 && h == RL_NDS_N && passive_status(addr) && !k->poll.debug &&
+        !k->run->max_ticks && !m->irq[RL_NDS_ARM7].ime && !nds_dma_live(m, RL_NDS_ARM7))
+        return poll_read(k, (uint32_t)addr);
+    c->poll = 0;
     uint32_t v;
     if (k->id != RL_NDS_ARM9 || !rl_nds_load9_near(k->run->m, (uint32_t)addr, size, h, &v))
         v = rl_nds_load(k->run->m, k->id, (uint32_t)addr, size, h);
@@ -166,6 +224,7 @@ void rl_nds_cpu_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uin
     (void)mem;
     rl_nds_arm *k = cpu_of(c);
     uint32_t a = (uint32_t)addr & ~(size - 1u);
+    c->poll = 0;
     unsigned h = how(k, c, a, size);
     rl_gdb_watch_write(a, size);
     if (k->id != RL_NDS_ARM9 || !rl_nds_store9_near(k->run->m, a, size, (uint32_t)value, h)) {
@@ -176,6 +235,22 @@ void rl_nds_cpu_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uin
     if (k->id == RL_NDS_ARM9 && a <= 0x04000249u && a + size > 0x04000240u)
         code_moved(k->run);
     clip(k);
+}
+
+uint32_t rl_arm32_mod_read(rl_ctx *c, uint32_t addr, unsigned size)
+{
+    rl_nds_arm *k = cpu_of(c);
+    return rl_nds_read(k->run->m, k->id, addr & ~(size - 1u), size);
+}
+
+void rl_arm32_mod_write(rl_ctx *c, uint32_t addr, unsigned size, uint32_t value)
+{
+    rl_nds_arm *k = cpu_of(c);
+    uint32_t a = addr & ~(size - 1u);
+    rl_gdb_watch_write(a, size);
+    rl_nds_write(k->run->m, k->id, a, size, value);
+    if (k->id == RL_NDS_ARM9 && a <= 0x04000249u && a + size > 0x04000240u)
+        code_moved(k->run);
 }
 
 /** @brief The bytes cpu fetches at pc, as hex for a report. */
@@ -276,17 +351,19 @@ int rl_nds_cpu_enter(rl_ctx *c, uint32_t unit, uint32_t fn)
 {
     rl_nds_arm *k = cpu_of(c);
     rl_nds_run *r = k->run;
-    uint64_t *seen = &r->seen[r->first[unit] + fn];
-    if (*seen == rl_nds_code_epoch(r->m) + 1u)
-        return 0;
     const rl_nds_unit *u = &r->p->units[unit];
     const rl_nds_fn *f = &u->fns[fn];
+    if (u->cpu != k->id || (f->at & 1u) != c->t)
+        return 1;
+    if (rl_nds_cpu_entered(c, unit, fn))
+        return 0;
+    uint64_t *seen = &r->seen[r->first[unit] + fn];
     uint32_t at = f->at & ~1u;
     k->stats.compares++;
     if (!rl_nds_code_equal(r->m, k->id, at, u->blob + f->offset, f->len))
         return 1;
     rl_nds_code_watch(r->m, k->id, at, f->len);
-    *seen = rl_nds_code_epoch(r->m) + 1u;
+    *seen = rl_nds_entry_stamp(c);
     return 0;
 }
 
@@ -346,6 +423,7 @@ void rl_nds_cpu_cp_write(rl_ctx *c, uint32_t key, uint32_t value, unsigned cond)
 
 uint32_t rl_nds_cpu_cp_read(rl_ctx *c, uint32_t key)
 {
+    c->poll = 0;
     rl_nds_arm *k = cpu_of(c);
     return rl_arm32_cp15_read(rl_nds_cp15(k->run->m), key);
 }
@@ -384,7 +462,7 @@ static void check_ticks(rl_nds_arm *k)
     if (!max || rl_sched_now(k->k) <= max)
         return;
     rl_guest_fatal(k->c, "nds", "the %s passed tick %llu (--max-ticks)", cpu_name(k), (unsigned long long)max);
-    rl_process_exit(RL_EXIT_SOFTWARE);
+    rl_process_exit(rl_common(k->c)->pend.code);
 }
 
 /**
@@ -421,6 +499,8 @@ static uint64_t irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
     (void)mem;
     rl_nds_arm *k = cpu_of(c);
     check_ticks(k);
+    if (c->poll)
+        poll_sync(k, next);
     k->i = c->i;
     if (c->i || !rl_nds_irq_poll(k->run->m, k->id)) {
         clip(k);
@@ -481,7 +561,7 @@ static uint32_t bios_call(void *user, uint32_t fn, const uint32_t args[4])
     uint32_t r0 = c->r[0];
     if (rc != RL_OK) {
         rl_guest_fatal(c, "nds", "a callback of a BIOS call at 0x%08x did not return", fn);
-        rl_process_exit(RL_EXIT_SOFTWARE);
+        rl_process_exit(rl_common(k->c)->pend.code);
     }
     rl_arm32_set_cpsr(c, cpsr);
     memcpy(c->r, regs, sizeof regs);
@@ -503,7 +583,7 @@ static bool bios_irq(void *user)
         return false;
     if (k->id == RL_NDS_ARM9 && k->vectors != 0xFFFF0000u) {
         rl_guest_fatal(c, "nds", "an IRQ with the ARM9's vectors at 0x%08x: only the BIOS's high vectors are implemented", k->vectors);
-        rl_process_exit(RL_EXIT_SOFTWARE);
+        rl_process_exit(rl_common(k->c)->pend.code);
         return false;
     }
     uint32_t regs[15], cpsr = rl_arm32_cpsr(c), lr = c->r[14];
@@ -516,7 +596,7 @@ static bool bios_irq(void *user)
     int rc = rl_arm32_call_guest(c, NULL, h & (c->t ? ~1u : ~3u), ret);
     if (rc != RL_OK) {
         rl_guest_fatal(c, "nds", "an interrupt handler inside a BIOS call did not return");
-        rl_process_exit(RL_EXIT_SOFTWARE);
+        rl_process_exit(rl_common(k->c)->pend.code);
         return false;
     }
     for (unsigned n = 0; n < 6; n++)
@@ -559,6 +639,7 @@ int rl_nds_swi_trap(rl_ctx *c, uint8_t *mem, uint32_t code)
 {
     (void)mem;
     rl_nds_arm *k = cpu_of(c);
+    c->poll = 0;
     unsigned number = code & 0xFFu;
     k->stats.swis++;
     uint32_t r[4] = {c->r[0], c->r[1], c->r[2], c->r[3]};
@@ -763,10 +844,7 @@ int rl_nds_run_init(rl_nds_run *r, const rl_nds_program *p)
         build_waits(k);
         rl_sched_set_irq(k->k, irq_enter);
         rl_sched_set_irq_return(k->k, irq_return);
-        rl_arm32_set_lines(k->c, 0, 1ull << RL_NDS_LINE_WAKE9 | 1ull << RL_NDS_LINE_WAKE7);
     }
-    rl_arm32_set_miss(unfound);
-    rl_arm32_set_fetch_hook(fetch9);
     boot_regs(&r->cpu[RL_NDS_ARM9], 0x03002F7Cu, 0x03003F80u, 0x03003FC0u);
     boot_regs(&r->cpu[RL_NDS_ARM7], 0x0380FD80u, 0x0380FF80u, 0x0380FFC0u);
     return 0;
@@ -855,15 +933,34 @@ static const rl_gdb_guest g_gdb_guest = {
 };
 #endif
 
+static void publish_hooks(void *data)
+{
+    rl_nds_run *r = data;
+    for (unsigned i = 0; i < 2; i++)
+        rl_arm32_set_lines(r->cpu[i].c, 0, 1ull << RL_NDS_LINE_WAKE9 | 1ull << RL_NDS_LINE_WAKE7);
+    rl_arm32_set_miss(unfound);
+    rl_arm32_set_fetch_hook(fetch9);
+    r->hooks = true;
+}
+
 int rl_nds_run_start(rl_nds_run *r)
 {
+    rl_startup *tx = rl_startup_begin();
+    if (rl_startup_defer(tx, publish_hooks, NULL, r) != 0) {
+        rl_startup_abort(tx);
+        return -1;
+    }
+    for (unsigned i = 0; i < 2; i++)
+        if (rl_sched_spawn(r->cpu[i].k, body, &r->cpu[i]) != 0) {
+            rl_startup_abort(tx);
+            return -1;
+        }
+    if (rl_startup_commit(tx) != 0)
+        return -1;
 #if defined(RL_DEBUG_STUB)
     g_gdb_run = r;
-    rl_gdb_start(rl_arm32_gdb(), &g_gdb_guest);
+    r->cpu[RL_NDS_ARM7].poll.debug = rl_gdb_start(rl_arm32_gdb(), &g_gdb_guest);
 #endif
-    for (unsigned i = 0; i < 2; i++)
-        if (rl_sched_spawn(r->cpu[i].k, body, &r->cpu[i]) != 0)
-            return -1;
     if (rl_sched_main(r->s) != 0)
         return -1;
     return r->cpu[0].stopped == 1 && r->cpu[1].stopped == 1 ? 0 : 1;
@@ -875,7 +972,10 @@ void rl_nds_run_free(rl_nds_run *r)
     if (g_gdb_run == r)
         g_gdb_run = NULL;
 #endif
-    rl_arm32_set_miss(NULL);
+    if (r->hooks) {
+        rl_arm32_set_miss(NULL);
+        rl_arm32_set_fetch_hook(NULL);
+    }
     if (r->s)
         rl_sched_destroy(r->s);
     if (r->m)

@@ -249,12 +249,10 @@ static bool number_short(const char *path, const char *name, double a, double b,
     return false;
 }
 
-/** @brief Integer texture instructions add 4096 to sampler indices only with the second bank.
- * Older tables did not record this probe and use the single bank. */
-static bool integer_bank(const fit_doc *d)
+static bool relift_probe(const fit_doc *d, const char *name)
 {
     for (size_t i = 0; i < d->n; i++)
-        if (d->v[i].kind == V_BOOL && !strcmp(leaf(d->v[i].path), "integerSamplerBank"))
+        if (d->v[i].kind == V_BOOL && strstr(d->v[i].path, ".ReliftDeviceProbes.") && !strcmp(leaf(d->v[i].path), name))
             return !strcmp(d->v[i].text, "true");
     return false;
 }
@@ -273,11 +271,15 @@ unsigned nvn_fit_compare(const char *table_json, const char *device_json, nvn_fi
         free(h.v);
         return out->missing_count;
     }
-    bool bank = integer_bank(&h);
-    out->layout_mismatch = integer_bank(&t) != bank;
+    bool bank = relift_probe(&h, "integerSamplerBank");
+    out->layout_mismatch = relift_probe(&t, "integerSamplerBank") != bank;
     if (out->layout_mismatch)
         note(ms, mn, &out->missing_count, "integerSamplerBank %s in table, %s here", bank ? "false" : "true",
              bank ? "true" : "false");
+    bool mirrored = relift_probe(&h, "guestMemoryMirrored");
+    if (relift_probe(&t, "guestMemoryMirrored") != mirrored)
+        note(ms, mn, &out->missing_count, "guestMemoryMirrored %s in table, %s here", mirrored ? "false" : "true",
+             mirrored ? "true" : "false");
     bool size_control = false;
     for (size_t i = 0; i < t.n; i++)
         if (t.v[i].kind == V_BOOL && !strcmp(leaf(t.v[i].path), "subgroupSizeControl"))
@@ -302,7 +304,7 @@ unsigned nvn_fit_compare(const char *table_json, const char *device_json, nvn_fi
         if (v->kind == V_BOOL) {
             bool here = w && !strcmp(w->text, "true");
             bool there = !strcmp(v->text, "true");
-            if (here == there || !strcmp(name, "integerSamplerBank"))
+            if (here == there || (probe && (!strcmp(name, "integerSamplerBank") || !strcmp(name, "guestMemoryMirrored"))))
                 continue;
             if (there && !probe)
                 note(ms, mn, &out->missing_count, "%s%s", name, "");

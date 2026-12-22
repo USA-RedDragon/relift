@@ -20,6 +20,9 @@
 enum {
     MSGH_HDR = 24,
     MIG_BAD_ID = -303,
+    MACH_SEND_INVALID_MEMORY = 0x1000000c,
+    MACH_RCV_INVALID_DATA = 0x10004008,
+    MACH_RCV_TOO_LARGE = 0x10004004,
     MACH_SEND_INVALID_DEST = 0x10000003,
     /* coverage: macos/mig 200 */
     HOST_INFO = 200,
@@ -84,18 +87,18 @@ static const int32_t g_host_basic[12] = {
 };
 
 /** @brief Writes the reply header, NDR and return code for request id at buf; the reply body follows at 40. */
-static void reply_head(uint64_t buf, uint32_t size, uint32_t local, int32_t id, int32_t ret)
+static void reply_head(uint8_t *buf, uint32_t size, uint32_t local, int32_t id, int32_t ret)
 {
     uint32_t h[6] = { 0x1200, size, 0, local, 0, (uint32_t)(id + 100) };
-    rl_vm_kernel_write(&mac.vm, buf, h, sizeof h);
-    rl_vm_kernel_write(&mac.vm, buf + MSGH_HDR, g_ndr, sizeof g_ndr);
-    rl_vm_kernel_write(&mac.vm, buf + MSGH_HDR + 8, &ret, 4);
+    memcpy(buf, h, sizeof h);
+    memcpy(buf + MSGH_HDR, g_ndr, sizeof g_ndr);
+    memcpy(buf + MSGH_HDR + 8, &ret, 4);
 }
 
-static void trailer(uint64_t buf, uint32_t size)
+static void trailer(uint8_t *buf, uint32_t size)
 {
     uint32_t t[2] = { 0, 8 };
-    rl_vm_kernel_write(&mac.vm, buf + size, t, sizeof t);
+    memcpy(buf + size, t, sizeof t);
 }
 
 static const char *port_name(uint32_t port)
@@ -114,23 +117,23 @@ static const char *port_name(uint32_t port)
  * @brief A reply moving one send right to port (host_get_clock_service's and semaphore_create's on the Mac: a complex
  * message with one port descriptor, disposition 0x11, no NDR or return code).
  */
-static uint32_t clock_service(uint64_t buf, uint32_t local, int32_t id, uint32_t clock_port)
+static uint32_t clock_service(uint8_t *buf, uint32_t local, int32_t id, uint32_t clock_port)
 {
     uint32_t r[10] = { 0x80001200, 40, 0, local, 0, (uint32_t)(id + 100), 1, clock_port, 0, 0x00110000 };
-    rl_vm_kernel_write(&mac.vm, buf, r, sizeof r);
+    memcpy(buf, r, sizeof r);
     return 40;
 }
 
 /** @brief clock_get_time: the system clock counts from boot (the host's monotonic clock), the calendar clock is the
  * wall clock; a mach_timespec of 32-bit seconds and nanoseconds. */
 /* coverage: macos/mig 1000 */
-static uint32_t clock_time(uint64_t buf, uint32_t port, uint32_t local, int32_t id)
+static uint32_t clock_time(uint8_t *buf, uint32_t port, uint32_t local, int32_t id)
 {
     struct timespec ts;
     clock_gettime(port == SYSTEM_CLOCK_PORT ? CLOCK_MONOTONIC : CLOCK_REALTIME, &ts);
     uint32_t t[2] = { (uint32_t)ts.tv_sec, (uint32_t)ts.tv_nsec };
     reply_head(buf, 44, local, id, 0);
-    rl_vm_kernel_write(&mac.vm, buf + 36, t, sizeof t);
+    memcpy(buf + 36, t, sizeof t);
     return 44;
 }
 
@@ -141,17 +144,17 @@ static uint32_t clock_time(uint64_t buf, uint32_t port, uint32_t local, int32_t 
  * the return code and the address at 36. A request with a memory object is not answered (MIG_BAD_ID) and is named.
  */
 /* coverage: macos/mig 4811 */
-static uint32_t vm_map(uint64_t buf, uint32_t local, int32_t id)
+static uint32_t vm_map(uint8_t *buf, uint32_t local, int32_t id)
 {
     uint32_t object = 0;
     uint64_t at = 0, size = 0, mask = 0;
     int32_t flags = 0, cur = 0;
-    rl_vm_kernel_read(&mac.vm, &object, buf + 28, 4);
-    rl_vm_kernel_read(&mac.vm, &at, buf + 48, 8);
-    rl_vm_kernel_read(&mac.vm, &size, buf + 56, 8);
-    rl_vm_kernel_read(&mac.vm, &mask, buf + 64, 8);
-    rl_vm_kernel_read(&mac.vm, &flags, buf + 72, 4);
-    rl_vm_kernel_read(&mac.vm, &cur, buf + 88, 4);
+    memcpy(&object, buf + 28, 4);
+    memcpy(&at, buf + 48, 8);
+    memcpy(&size, buf + 56, 8);
+    memcpy(&mask, buf + 64, 8);
+    memcpy(&flags, buf + 72, 4);
+    memcpy(&cur, buf + 88, 4);
     if (object != 0) {
         rl_report_unknown(0x564d4d4150000000ull ^ object, "macos", "mach_vm_map of memory object 0x%x is not answered (MIG_BAD_ID)",
                           object);
@@ -160,7 +163,7 @@ static uint32_t vm_map(uint64_t buf, uint32_t local, int32_t id)
     }
     uint64_t got = mac_map_anon(at, size, mask, flags & 1, (uint32_t)cur);
     reply_head(buf, 44, local, id, got ? 0 : KERN_NO_SPACE);
-    rl_vm_kernel_write(&mac.vm, buf + 36, &got, 8);
+    memcpy(buf + 36, &got, 8);
     return 44;
 }
 
@@ -201,14 +204,14 @@ static int rr_cmp(const void *a, const void *b)
 static int32_t restartable_synchronize(void) { return 0; }
 
 /* coverage: macos/mig 8000 */
-static int32_t restartable_register(uint64_t buf)
+static int32_t restartable_register(const uint8_t *buf)
 {
     uint32_t n = 0;
-    rl_vm_kernel_read(&mac.vm, &n, buf + 32, 4);
+    memcpy(&n, buf + 32, 4);
     if (n == 0 || n > RR_RANGES_MAX)
         return n == 0 ? KERN_INVALID_ARGUMENT : KERN_RESOURCE_SHORTAGE;
     mac_rr r[RR_RANGES_MAX];
-    rl_vm_kernel_read(&mac.vm, r, buf + 36, n * sizeof *r);
+    memcpy(r, buf + 36, n * sizeof *r);
     qsort(r, n, sizeof *r, rr_cmp);
     for (uint32_t i = 0; i < n; i++) {
         uint64_t end = r[i].location + r[i].length;
@@ -234,7 +237,17 @@ uint32_t mac_rr_get(uint64_t *location, uint16_t *length, uint16_t *recovery, ui
     return g_rr_count;
 }
 
-int32_t mac_rr_register_at(uint64_t buf) { return restartable_register(buf); }
+int32_t mac_rr_register_at(uint64_t buf)
+{
+    uint8_t msg[36 + RR_RANGES_MAX * sizeof(mac_rr)];
+    if (!mac_copyin(msg, buf, 36))
+        return KERN_INVALID_ARGUMENT;
+    uint32_t n;
+    memcpy(&n, msg + 32, sizeof n);
+    if (n <= RR_RANGES_MAX && !mac_copyin(msg + 36, buf + 36, n * sizeof(mac_rr)))
+        return KERN_INVALID_ARGUMENT;
+    return restartable_register(msg);
+}
 
 /**
  * @brief mach_vm_deferred_reclamation_buffer_allocate (task routine 4822) as vm_reclaim.c answers it on macOS: len at
@@ -244,11 +257,11 @@ int32_t mac_rr_register_at(uint64_t buf) { return restartable_register(buf); }
  * only under memory pressure or when asked; this layer never is under pressure, so it reclaims only on a flush.
  */
 /* coverage: macos/mig 4822 */
-static uint32_t reclaim_allocate(uint64_t buf, uint32_t local, int32_t id)
+static uint32_t reclaim_allocate(uint8_t *buf, uint32_t local, int32_t id)
 {
     uint32_t len = 0, max_len = 0;
-    rl_vm_kernel_read(&mac.vm, &len, buf + 32, 4);
-    rl_vm_kernel_read(&mac.vm, &max_len, buf + 36, 4);
+    memcpy(&len, buf + 32, 4);
+    memcpy(&max_len, buf + 36, 4);
     int32_t kr = 0;
     uint64_t at = 0, period = 0;
     if (len == 0 || max_len == 0 || max_len < len) {
@@ -263,8 +276,8 @@ static uint32_t reclaim_allocate(uint64_t buf, uint32_t local, int32_t id)
         period = 10 * mac_tick_hz();
     }
     reply_head(buf, 52, local, id, kr);
-    rl_vm_kernel_write(&mac.vm, buf + 36, &at, 8);
-    rl_vm_kernel_write(&mac.vm, buf + 44, &period, 8);
+    memcpy(buf + 36, &at, 8);
+    memcpy(buf + 44, &period, 8);
     return 52;
 }
 
@@ -275,10 +288,10 @@ static uint32_t reclaim_allocate(uint64_t buf, uint32_t local, int32_t id)
  * message to it is refused (MACH_SEND_INVALID_DEST) and named, as for any port the layer does not serve. Any other port is not answered (MIG_BAD_ID) and named.
  */
 /* coverage: macos/mig 3409 */
-static uint32_t special_port(uint64_t buf, uint32_t local, int32_t id)
+static uint32_t special_port(uint8_t *buf, uint32_t local, int32_t id)
 {
     int32_t which = 0;
-    rl_vm_kernel_read(&mac.vm, &which, buf + 32, 4);
+    memcpy(&which, buf + 32, 4);
     switch (which) {
     case 1:
         reply_head(buf, 36, local, id, KERN_INVALID_CAPABILITY);
@@ -302,10 +315,10 @@ static uint32_t special_port(uint64_t buf, uint32_t local, int32_t id)
  * version 1, a process the kernel has not reused. Any other flavor is not answered (MIG_BAD_ID) and named.
  */
 /* coverage: macos/mig 3405 */
-static uint32_t task_info_reply(uint64_t buf, uint32_t local, int32_t id)
+static uint32_t task_info_reply(uint8_t *buf, uint32_t local, int32_t id)
 {
     int32_t flavor = 0;
-    rl_vm_kernel_read(&mac.vm, &flavor, buf + 32, 4);
+    memcpy(&flavor, buf + 32, 4);
     if (flavor != TASK_AUDIT_TOKEN) {
         rl_report_unknown(0x5441534b494e0000ull ^ (uint64_t)(uint32_t)flavor, "macos",
                           "task_info flavor %d is not answered (MIG_BAD_ID)", flavor);
@@ -319,12 +332,12 @@ static uint32_t task_info_reply(uint64_t buf, uint32_t local, int32_t id)
     }
     uint32_t t[9] = { 8, ids.ruid, ids.euid, ids.egid, ids.ruid, ids.rgid, ids.pid, ids.sid, 1 };
     reply_head(buf, 72, local, id, 0);
-    rl_vm_kernel_write(&mac.vm, buf + 36, t, sizeof t);
+    memcpy(buf + 36, t, sizeof t);
     return 72;
 }
 
 /** @brief Answers MIG request id sent to the kernel port port; returns the reply's size. */
-static uint32_t answer(uint64_t buf, uint32_t port, int32_t id, uint32_t local)
+static uint32_t answer(uint8_t *buf, uint32_t port, int32_t id, uint32_t local)
 {
     if (port == 0x103 && id == TASK_INFO)
         return task_info_reply(buf, local, id);
@@ -348,7 +361,7 @@ static uint32_t answer(uint64_t buf, uint32_t port, int32_t id, uint32_t local)
     }
     if (port == 0x103 && id == SEMAPHORE_CREATE) {
         int32_t pv[2] = { 0, 0 };
-        rl_vm_kernel_read(&mac.vm, pv, buf + 32, 8);
+        memcpy(pv, buf + 32, 8);
         uint32_t sem = mac_sem_create(pv[1]);
         if (sem)
             return clock_service(buf, local, id, sem);
@@ -357,7 +370,7 @@ static uint32_t answer(uint64_t buf, uint32_t port, int32_t id, uint32_t local)
     }
     if (port == 0x303 && id == HOST_GET_CLOCK_SERVICE) {
         int32_t clock = -1;
-        rl_vm_kernel_read(&mac.vm, &clock, buf + 32, 4);
+        memcpy(&clock, buf + 32, 4);
         if (clock == 0)
             return clock_service(buf, local, id, SYSTEM_CLOCK_PORT);
         if (clock == 1)
@@ -369,11 +382,11 @@ static uint32_t answer(uint64_t buf, uint32_t port, int32_t id, uint32_t local)
         return clock_time(buf, port, local, id);
     if ((port == SYSTEM_CLOCK_PORT || port == CALENDAR_CLOCK_PORT) && id == CLOCK_GET_ATTRIBUTES) {
         int32_t flavor = 0;
-        rl_vm_kernel_read(&mac.vm, &flavor, buf + 32, 4);
+        memcpy(&flavor, buf + 32, 4);
         if (flavor == CLOCK_GET_TIME_RES) {
             uint32_t v[2] = { 1, MAC_CLOCK_RES_NS };
             reply_head(buf, 44, local, id, 0);
-            rl_vm_kernel_write(&mac.vm, buf + 36, v, sizeof v);
+            memcpy(buf + 36, v, sizeof v);
             return 44;
         }
         rl_report_unknown(0x434c4f434b000000ull ^ (uint64_t)flavor, "macos", "clock_get_attributes flavor %d is not answered (MIG_BAD_ID)",
@@ -384,21 +397,21 @@ static uint32_t answer(uint64_t buf, uint32_t port, int32_t id, uint32_t local)
     if (port == 0x303 && id == HOST_INFO) {
         int32_t flavor = 0;
         uint32_t cnt = 0;
-        rl_vm_kernel_read(&mac.vm, &flavor, buf + 32, 4);
-        rl_vm_kernel_read(&mac.vm, &cnt, buf + 36, 4);
+        memcpy(&flavor, buf + 32, 4);
+        memcpy(&cnt, buf + 36, 4);
         /* As xnu: a count below HOST_BASIC_INFO_COUNT but at least the old one (5) gets the old structure. */
         if (flavor == HOST_BASIC_INFO && cnt >= 5) {
             uint32_t n = cnt >= 12 ? 12 : 5;
             reply_head(buf, 40 + 4 * n, local, id, 0);
-            rl_vm_kernel_write(&mac.vm, buf + 36, &n, 4);
-            rl_vm_kernel_write(&mac.vm, buf + 40, g_host_basic, 4 * n);
+            memcpy(buf + 36, &n, 4);
+            memcpy(buf + 40, g_host_basic, 4 * n);
             return 40 + 4 * n;
         }
         if (flavor == HOST_PRIORITY_INFO && cnt >= 8) {
             uint32_t n = 8;
             reply_head(buf, 72, local, id, 0);
-            rl_vm_kernel_write(&mac.vm, buf + 36, &n, 4);
-            rl_vm_kernel_write(&mac.vm, buf + 40, g_host_priority, sizeof g_host_priority);
+            memcpy(buf + 36, &n, 4);
+            memcpy(buf + 40, g_host_priority, sizeof g_host_priority);
             return 72;
         }
         rl_report_unknown(0x4d49470000000000ull ^ ((uint64_t)id << 16) ^ (uint64_t)flavor, "macos",
@@ -408,7 +421,7 @@ static uint32_t answer(uint64_t buf, uint32_t port, int32_t id, uint32_t local)
                           "MIG routine %d to the %s port is not answered (MIG_BAD_ID)", id, port_name(port));
         if (rl_cfg()->trace_os) {
             uint32_t w[16] = { 0 };
-            rl_vm_kernel_read(&mac.vm, w, buf, sizeof w);
+            memcpy(w, buf, sizeof w);
             rl_log(RL_LOG_INFO, "macos", "  request %08x %08x %08x %08x %08x %08x | %08x %08x %08x %08x %08x %08x %08x %08x", w[0],
                    w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11], w[12], w[13]);
         }
@@ -433,7 +446,21 @@ uint64_t mac_mach_msg2(rl_ctx *c, const uint64_t a[8])
         rl_report_unknown(0x4d53473201000000ull ^ remote, "macos", "mach_msg2 to port 0x%x (id %d) is not answered", remote, id);
         return MACH_SEND_INVALID_DEST;
     }
-    uint32_t size = answer(buf, remote, id, local);
-    trailer(buf, size);
-    return 0;
+    uint8_t msg[36 + RR_RANGES_MAX * sizeof(mac_rr)] = { 0 };
+    uint32_t send = (uint32_t)(a[2] >> 32), receive = (uint32_t)a[6];
+    if (send < MSGH_HDR || !mac_copyin(msg, buf, send < sizeof msg ? send : sizeof msg))
+        return MACH_SEND_INVALID_MEMORY;
+    if (remote == 0x103 && id == RESTARTABLE_REGISTER) {
+        uint32_t n;
+        memcpy(&n, msg + 32, sizeof n);
+        if (send < 36 || (n <= RR_RANGES_MAX && send - 36 < n * sizeof(mac_rr)))
+            return MACH_SEND_INVALID_MEMORY;
+    }
+    if (!mac_user_span(buf, receive < sizeof msg ? receive : sizeof msg, RL_VM_W))
+        return MACH_RCV_INVALID_DATA;
+    uint32_t size = answer(msg, remote, id, local);
+    if (receive < size + 8)
+        return MACH_RCV_TOO_LARGE;
+    trailer(msg, size);
+    return mac_copyout(buf, msg, size + 8) ? 0 : MACH_RCV_INVALID_DATA;
 }

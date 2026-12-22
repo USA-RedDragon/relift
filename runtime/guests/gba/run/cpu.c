@@ -40,7 +40,12 @@ static rl_gba_run *g_run;
 /** @brief The unit rl_gba_cpu_fetch_code found when it returned 1. */
 static uint32_t g_found;
 
-rl_gba_run *rl_gba_run_current(void) { return g_run; }
+rl_gba_run *rl_gba_run_current(void)
+{
+    rl_gba_run *binding = __atomic_load_n(&g_run, __ATOMIC_ACQUIRE);
+    rl_startup_read_barrier();
+    return binding;
+}
 
 static rl_gba *machine(rl_ctx *c) { return c->machine; }
 
@@ -59,6 +64,18 @@ void rl_gba_cpu_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uin
     c->code_ns = 1;
     rl_gdb_watch_write(addr, size);
     rl_gba_store(machine(c), (uint32_t)addr, size, (uint32_t)value, seq);
+}
+
+uint32_t rl_arm32_mod_read(rl_ctx *c, uint32_t addr, unsigned size)
+{
+    return rl_gba_read(machine(c), addr & ~(size - 1u), size);
+}
+
+void rl_arm32_mod_write(rl_ctx *c, uint32_t addr, unsigned size, uint32_t value)
+{
+    uint32_t a = addr & ~(size - 1u);
+    rl_gdb_watch_write(a, size);
+    rl_gba_write(machine(c), a, size, value);
 }
 
 static void charge(rl_ctx *c, uint64_t cycles) { c->time.budget -= (int64_t)cycles; }
@@ -258,8 +275,7 @@ static int bios_point(void *user, uint32_t lr, uint32_t spsr, const uint32_t *bi
     rl_arm32_exception(c, RL_ARM32_IRQ, lr);
     uint32_t h = stub_entry(c, true);
     if (rl_arm32_call_guest(c, NULL, h, RL_GBA_BIOS_IRQ_RETURN) != RL_OK) {
-        rl_log(RL_LOG_ERROR, "gba", "an interrupt handler inside a BIOS call did not return; stopping");
-        rl_process_exit(RL_EXIT_SOFTWARE);
+        rl_process_exit(rl_stop_code(c, "gba", "an interrupt handler inside a BIOS call did not return"));
         return RL_GBA_POINT_NONE;
     }
     uint32_t to = stub_return(c, code);
@@ -347,6 +363,13 @@ static void boot(rl_gba_run *r)
     rl_gba_lcd_set(r->g, BOOT_LINE, BOOT_DOT);
 }
 
+static void publish_run(void *data)
+{
+    rl_gba_run *r = data;
+    rl_arm32_set_lines(r->c, 1ull << RL_GBA_LINE_IRQ, 1ull << RL_GBA_LINE_DMA);
+    __atomic_store_n(&g_run, r, __ATOMIC_RELEASE);
+}
+
 int rl_gba_run_init(rl_gba_run *r, rl_gba *g)
 {
     memset(r, 0, sizeof *r);
@@ -361,13 +384,20 @@ int rl_gba_run_init(rl_gba_run *r, rl_gba *g)
     rl_thread_bind(r->t);
     r->c = r->t->ctx;
     r->c->machine = g;
-    g_run = r;
     rl_sched_set_irq(r->k, irq_enter);
     rl_sched_set_irq_return(r->k, irq_return);
     rl_gba_cpu_hooks hooks = {.user = r, .point = bios_point};
     rl_gba_set_cpu_hooks(g, &hooks);
     boot(r);
-    rl_arm32_set_lines(r->c, 1ull << RL_GBA_LINE_IRQ, 1ull << RL_GBA_LINE_DMA);
+    rl_startup *tx = rl_startup_current();
+    if (tx) {
+        if (rl_startup_defer(tx, publish_run, NULL, r) != 0) {
+            rl_gba_run_free(r);
+            return -1;
+        }
+    } else {
+        publish_run(r);
+    }
     return 0;
 }
 
@@ -378,7 +408,12 @@ void rl_gba_run_free(rl_gba_run *r)
     if (r->s)
         rl_sched_destroy(r->s);
     if (g_run == r)
-        g_run = NULL;
+        __atomic_store_n(&g_run, NULL, __ATOMIC_RELEASE);
+    if (r->t && rl_thread_current() == r->t)
+        rl_thread_bind(NULL);
+    rl_thread_free(r->t);
+    r->t = NULL;
+    r->c = NULL;
     r->s = NULL;
     r->k = NULL;
 }

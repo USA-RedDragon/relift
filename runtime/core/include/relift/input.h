@@ -40,7 +40,14 @@ enum rl_input_button {
     RL_BTN_DPAD_DOWN = 14,
     RL_BTN_DPAD_LEFT = 15,
     RL_BTN_GUIDE = 16,
-    RL_BTN_MISC = 17
+    RL_BTN_MISC = 17,
+    /** @brief A DualShock 4's or DualSense's touchpad click. */
+    RL_BTN_TOUCHPAD = 18,
+    /** @brief The back paddles (Xbox Elite, Steam Deck, DualSense Edge), upper then lower. */
+    RL_BTN_RIGHT_PADDLE1 = 19,
+    RL_BTN_LEFT_PADDLE1 = 20,
+    RL_BTN_RIGHT_PADDLE2 = 21,
+    RL_BTN_LEFT_PADDLE2 = 22
 };
 
 /** @brief Pointer buttons, bit numbers in rl_input_pointer.buttons. */

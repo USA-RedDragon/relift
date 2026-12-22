@@ -41,7 +41,6 @@
 //! and normalized formats, integers for integer formats. A Vulkan fragment
 //! output must have the numeric type of its attachment, so each target's
 //! output is a vector of the kind `Options::color_kinds` names for it
-//! (float when it names none) and gets the register bits unchanged.
 
 use super::mem::tuple_reg;
 use super::{INPUT, Interp, Kind, OUTPUT, Res, bad};
@@ -166,13 +165,21 @@ pub const PUSH_WORD_WINDOW: u32 = 72;
 /// Bits of the written-page bitmap (a power of two).
 pub const WRITTEN_PAGE_BITS: u32 = 1 << 20;
 
+pub const VERTEX_PULL_SPEC: u32 = 0x460;
+pub const PUSH_VERTEX_RANGES: u32 = 80;
+pub const VERTEX_PULL_SLOTS: u32 = 3;
+
 /// What the stage I/O needs to know about the whole program.
 #[derive(Default)]
 pub(crate) struct State {
     /// The program has a store to the point size attribute.
     writes_point_size: bool,
+    sample_mask_input: Option<u32>,
+    pixld_count: Option<u32>,
     /// The fixed-state push constant block variable, once declared.
     push_block: Option<u32>,
+    pub(crate) pull_specs: BTreeMap<u32, u32>,
+    pull_member: u32,
     /// Per fragment input location: (read at the center, read at the
     /// centroid).
     sites: BTreeMap<u32, (bool, bool)>,
@@ -248,6 +255,7 @@ pub(crate) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
         "ALD" => ald(c, i),
         "AST" => ast(c, i),
         "IPA" => ipa(c, i),
+        "PIXLD" => pixel_input(c, i),
         "KILL" => kill(c, i),
         "ISBERD" if c.stage.is_mesh_pipeline() => mesh::isberd(c, i),
         "ISBEWR" if c.stage.is_mesh_pipeline() => mesh::isbewr(c, i),
@@ -258,6 +266,128 @@ pub(crate) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
         "CSMTEST" => csmtest(c, i),
         _ => return None,
     })
+}
+
+fn pixel_offset(c: &mut Ctx, count: u32, index: u32) -> u32 {
+    const LOCATIONS: &[&[(i32, i32)]] = &[
+        &[(4, 4), (-4, -4)],
+        &[(-2, -6), (6, -2), (-6, 2), (2, 6)],
+        &[
+            (1, -3),
+            (-1, 3),
+            (5, 1),
+            (-3, -5),
+            (-5, 5),
+            (-7, -1),
+            (3, 7),
+            (7, -7),
+        ],
+        &[
+            (1, 1),
+            (-1, -3),
+            (-3, 2),
+            (4, -1),
+            (-5, -2),
+            (2, 5),
+            (5, 3),
+            (3, -5),
+            (-2, 6),
+            (0, -7),
+            (-4, -6),
+            (-6, 4),
+            (-8, 0),
+            (7, -4),
+            (6, 7),
+            (-7, -8),
+        ],
+    ];
+    let u = c.u32t();
+    let zero = c.m.c_u32(0);
+    let mut offset = zero;
+    for locations in LOCATIONS {
+        let mut selected = zero;
+        for (n, &(x, y)) in locations.iter().enumerate() {
+            let packed = ((x as u32 & 255) << 8) | ((y as u32) << 24);
+            let value = c.m.c_u32(packed);
+            let at = c.cmp_k(op::I_EQUAL, index, n as u32);
+            selected = c.select(u, at, value, selected);
+        }
+        let active = c.cmp_k(op::I_EQUAL, count, locations.len() as u32);
+        offset = c.select(u, active, selected, offset);
+    }
+    offset
+}
+
+fn pixel_input(c: &mut Ctx, i: &Inst) -> Res<()> {
+    if c.stage != Stage::Fragment {
+        return bad("PIXLD outside a fragment shader");
+    }
+    let [dst, pdst, base, displacement] = i.ops.as_slice() else {
+        return bad(format!("PIXLD operands {i}"));
+    };
+    let u = c.u32t();
+    let address = |c: &mut Ctx| -> Res<u32> {
+        let a = c.raw(base)?.0;
+        let b = c.raw(displacement)?.0;
+        Ok(c.m.emit(op::I_ADD, u, &[a, b]))
+    };
+    let samples = |c: &mut Ctx| {
+        *c.io
+            .pixld_count
+            .get_or_insert_with(|| c.m.spec_u32(1, 0x403))
+    };
+    let value = if i.has("MSCOUNT") {
+        samples(c)
+    } else if i.has("OFFSET") {
+        let index = address(c)?;
+        let count = samples(c);
+        pixel_offset(c, count, index)
+    } else if i.has("MY_INDEX") {
+        c.cap(35);
+        let slot = c.int_slot(18, INPUT);
+        c.load_slot(&slot)
+    } else {
+        let int = c.m.t_i32();
+        let var = *c.io.sample_mask_input.get_or_insert_with(|| {
+            let arr = c.m.t_array(int, 1);
+            let ptr = c.m.t_ptr(INPUT, arr);
+            let v = c.m.global(ptr, INPUT);
+            c.m.deco(v, 11, &[B_SAMPLE_MASK]);
+            c.m.deco(v, 14, &[]);
+            c.globals.push(v);
+            c.iface.builtins.insert(B_SAMPLE_MASK);
+            v
+        });
+        let ptr = c.m.t_ptr(INPUT, int);
+        let zero = c.m.c_u32(0);
+        let slot = Slot::Int(c.m.emit(op::ACCESS_CHAIN, ptr, &[var, zero]));
+        let value = c.load_slot(&slot);
+        if i.has("COVMASK") {
+            value
+        } else if i.has("CENTROID_OFFSET") {
+            let count = samples(c);
+            let first = c.ext(u, glsl::FIND_I_LSB, &[value]);
+            let offset = pixel_offset(c, count, first);
+            let one = c.m.c_u32(1);
+            let limit = c.m.emit(op::SHIFT_LEFT_LOGICAL, u, &[one, count]);
+            let full_mask = c.m.emit(op::I_SUB, u, &[limit, one]);
+            let b = c.boolt();
+            let full = c.m.emit(op::I_EQUAL, b, &[value, full_mask]);
+            c.select(u, full, zero, offset)
+        } else if i.has("COVERED") {
+            let index = address(c)?;
+            let shift = c.and_k(index, 31);
+            let word = c.m.emit(op::SHIFT_RIGHT_LOGICAL, u, &[value, shift]);
+            let bit = c.and_k(word, 1);
+            let valid = c.cmp_k(op::U_LESS_THAN, index, 32);
+            c.select(u, valid, bit, zero)
+        } else {
+            return bad(format!("PIXLD mode {i}"));
+        }
+    };
+    let result = c.cmp_k(op::I_NOT_EQUAL, value, 0);
+    c.store_pdst(pdst, result)?;
+    c.store_dst(dst, value)
 }
 
 /// CSMTEST: the NVIDIA desktop driver's capturing vertex programs record a
@@ -605,13 +735,19 @@ impl Ctx {
                 }
             };
             for c in 0..4 {
-                if mask & (1 << c) == 0 {
-                    continue;
-                }
-                let u = self.load_reg(reg + c as u8);
-                let v = match kind {
-                    Kind::Uint => u,
-                    _ => self.m.emit(op::BITCAST, elem, &[u]),
+                let v = if mask & (1 << c) == 0 {
+                    let default = self.m.c_u32(u32::from(c == 3));
+                    match kind {
+                        Kind::Uint => default,
+                        Kind::Sint => self.m.emit(op::BITCAST, elem, &[default]),
+                        Kind::Float => self.m.c_f32(if c == 3 { 0x3f80_0000 } else { 0 }),
+                    }
+                } else {
+                    let u = self.load_reg(reg + c as u8);
+                    match kind {
+                        Kind::Uint => u,
+                        _ => self.m.emit(op::BITCAST, elem, &[u]),
+                    }
                 };
                 let pt = self.m.t_ptr(OUTPUT, elem);
                 let ci = self.m.c_u32(c);
@@ -666,21 +802,27 @@ impl Ctx {
         // A geometry program as compute is never a mesh program: their
         // push words from offset 32 do not meet. The written-word mask
         // (compute programs only) follows the geometry words, at offset 64.
-        let st = if gs || word_mask {
-            let mut m = vec![f, f, u, u, v2, v2, v2, v2, u, v2];
+        let mut members = vec![f, f, u, u];
+        if gs || word_mask {
+            members.extend([v2, v2, v2, v2, u, v2]);
             if word_mask {
-                m.extend([v2, v2]);
+                members.extend([v2, v2]);
             }
-            self.m.t_struct_unique(&m)
         } else if first_tasks {
-            self.m.t_struct_unique(&[f, f, u, u, v2, v2, v2])
+            members.extend([v2, v2, v2]);
         } else if xfb {
-            self.m.t_struct_unique(&[f, f, u, u, v2, v2])
+            members.extend([v2, v2]);
         } else if self.host.mirror_writes {
-            self.m.t_struct_unique(&[f, f, u, u, v2])
-        } else {
-            self.m.t_struct_unique(&[f, f, u, u])
-        };
+            members.push(v2);
+        }
+        if self.vertex_pulls() {
+            self.io.pull_member = members.len() as u32;
+            let v4 = self.m.t_vec(u, 4);
+            let arr = self.m.t_array(v4, VERTEX_PULL_SLOTS);
+            self.m.deco(arr, 6, &[16]);
+            members.extend([v4, arr]);
+        }
+        let st = self.m.t_struct_unique(&members);
         self.m.deco(st, 2, &[]);
         self.m.member_deco(st, 0, 35, &[PUSH_POINT_SIZE]);
         self.m.member_deco(st, 1, 35, &[PUSH_ALPHA_REF]);
@@ -703,6 +845,11 @@ impl Ctx {
         if word_mask {
             self.m.member_deco(st, 10, 35, &[PUSH_WORD_MASK]);
             self.m.member_deco(st, 11, 35, &[PUSH_WORD_WINDOW]);
+        }
+        if self.vertex_pulls() {
+            self.m.member_deco(st, self.io.pull_member, 35, &[64]);
+            self.m
+                .member_deco(st, self.io.pull_member + 1, 35, &[PUSH_VERTEX_RANGES]);
         }
         let p = self.m.t_ptr(PUSH_CONSTANT, st);
         let var = self.m.global(p, PUSH_CONSTANT);
@@ -747,6 +894,162 @@ impl Ctx {
         self.m.emit(op::SELECT, u, &[is_u, as_u, r])
     }
 
+    fn vertex_pulls(&self) -> bool {
+        self.stage == Stage::Vertex && self.host.bda && !self.vs_stash
+    }
+
+    fn vertex_pull_word(&mut self, input: u32, loc: u32, component: u32) -> u32 {
+        let f = self.f32t();
+        let u = self.u32t();
+        let b = self.boolt();
+        let spec = *self
+            .io
+            .pull_specs
+            .entry(loc)
+            .or_insert_with(|| self.m.spec_u32(0, VERTEX_PULL_SPEC + loc));
+        let active = self.cmp_k(op::I_NOT_EQUAL, spec, 0);
+        let fixed = self.m.id();
+        let checked = self.m.id();
+        let load = self.m.id();
+        let checked_end = self.m.id();
+        let end = self.m.id();
+        self.m.emit_void(op::SELECTION_MERGE, &[end, 0]);
+        self.m
+            .emit_void(op::BRANCH_CONDITIONAL, &[active, checked, fixed]);
+        self.m.emit_void(op::LABEL, &[fixed]);
+        let value = self.m.emit(op::LOAD, f, &[input]);
+        let fixed_word = self.vertex_input_bits(value, loc);
+        self.m.emit_void(op::BRANCH, &[end]);
+        self.m.emit_void(op::LABEL, &[checked]);
+
+        let count = self.and_k(spec, 7);
+        let log = self.sh(op::SHIFT_RIGHT_LOGICAL, spec, 3);
+        let log = self.and_k(log, 3);
+        let sign = self.and_k(spec, 1 << 5);
+        let signed = self.cmp_k(op::I_NOT_EQUAL, sign, 0);
+        let slot = self.sh(op::SHIFT_RIGHT_LOGICAL, spec, 7);
+        let slot = self.and_k(slot, 3);
+        let valid_slot = self.cmp_k(op::U_LESS_THAN, slot, VERTEX_PULL_SLOTS);
+        let zero = self.m.c_u32(0);
+        let slot = self.m.emit(op::SELECT, u, &[valid_slot, slot, zero]);
+        let packed = self.and_k(spec, 1 << 9);
+        let packed = self.cmp_k(op::I_NOT_EQUAL, packed, 0);
+        let offset = self.sh(op::SHIFT_RIGHT_LOGICAL, spec, 16);
+        let vi = self.scalar_builtin(B_VERTEX_INDEX, INPUT, true);
+        let ii = self.scalar_builtin(B_INSTANCE_INDEX, INPUT, true);
+        let i = self.m.t_i32();
+        let vertex = self.m.emit(op::LOAD, i, &[vi]);
+        let inst = self.m.emit(op::LOAD, i, &[ii]);
+        let block = self.push_block();
+        let rates = self.m.c_u32(self.io.pull_member);
+        let scalar = self.m.t_ptr(PUSH_CONSTANT, u);
+        let div_ptr = self.m.emit(op::ACCESS_CHAIN, scalar, &[block, rates, slot]);
+        let rate = self.m.emit(op::LOAD, u, &[div_ptr]);
+        let three = self.m.c_u32(3);
+        let base_ptr = self
+            .m
+            .emit(op::ACCESS_CHAIN, scalar, &[block, rates, three]);
+        let base_instance = self.m.emit(op::LOAD, u, &[base_ptr]);
+        let instance = self.cmp_k(op::I_NOT_EQUAL, rate, 0);
+        let one = self.m.c_u32(1);
+        let safe_rate = self.m.emit(op::SELECT, u, &[instance, rate, one]);
+        let inst = self.m.emit(op::BITCAST, u, &[inst]);
+        let relative = self.ib(op::I_SUB, inst, base_instance);
+        let element = self.ib(op::U_DIV, relative, safe_rate);
+        let element = self.ib(op::I_ADD, base_instance, element);
+        let vid = self.m.emit(op::BITCAST, u, &[vertex]);
+        let index = self.m.emit(op::SELECT, u, &[instance, element, vid]);
+        let izero = self.m.c_i32(0);
+        let vertex_ok = self.m.emit(op::S_GREATER_THAN_EQUAL, b, &[vertex, izero]);
+        let index_ok = self.m.emit(op::LOGICAL_OR, b, &[instance, vertex_ok]);
+        let v4 = self.m.t_vec(u, 4);
+        let p = self.m.t_ptr(PUSH_CONSTANT, v4);
+        let member = self.m.c_u32(self.io.pull_member + 1);
+        let ptr = self.m.emit(op::ACCESS_CHAIN, p, &[block, member, slot]);
+        let stream = self.m.emit(op::LOAD, v4, &[ptr]);
+        let lo = self.m.emit(op::COMPOSITE_EXTRACT, u, &[stream, 0]);
+        let hi = self.m.emit(op::COMPOSITE_EXTRACT, u, &[stream, 1]);
+        let stride = self.m.emit(op::COMPOSITE_EXTRACT, u, &[stream, 2]);
+        let length = self.m.emit(op::COMPOSITE_EXTRACT, u, &[stream, 3]);
+
+        let bytes = self.ib(op::SHIFT_LEFT_LOGICAL, one, log);
+        let attr_bytes = self.ib(op::SHIFT_LEFT_LOGICAL, count, log);
+        let attr_bytes = self.m.emit(op::SELECT, u, &[packed, bytes, attr_bytes]);
+        let attr_end = self.ib(op::I_ADD, offset, attr_bytes);
+        let attr_ok = self.m.emit(op::U_LESS_THAN_EQUAL, b, &[attr_end, length]);
+        let left = self.ib(op::I_SUB, length, attr_end);
+        let no_stride = self.cmp_k(op::I_EQUAL, stride, 0);
+        let divisor = self.m.emit(op::SELECT, u, &[no_stride, one, stride]);
+        let limit = self.ib(op::U_DIV, left, divisor);
+        let in_range = self.m.emit(op::U_LESS_THAN_EQUAL, b, &[index, limit]);
+        let in_range = self.m.emit(op::LOGICAL_OR, b, &[no_stride, in_range]);
+        let comp = self.m.c_u32(component);
+        let present = self.m.emit(op::U_LESS_THAN, b, &[comp, count]);
+        let can_read = [valid_slot, index_ok, attr_ok, in_range]
+            .into_iter()
+            .fold(present, |v, p| self.m.emit(op::LOGICAL_AND, b, &[v, p]));
+        let default = self.m.c_u32(u32::from(component == 3));
+        self.m.emit_void(op::SELECTION_MERGE, &[checked_end, 0]);
+        self.m
+            .emit_void(op::BRANCH_CONDITIONAL, &[can_read, load, checked_end]);
+        self.m.emit_void(op::LABEL, &[load]);
+        let start = self.ib(op::I_MUL, index, stride);
+        let start = self.ib(op::I_ADD, start, offset);
+        let step = self.ib(op::SHIFT_LEFT_LOGICAL, comp, log);
+        let step = self.m.emit(op::SELECT, u, &[packed, zero, step]);
+        let at = self.ib(op::I_ADD, start, step);
+        let within = self.and_k(at, 3);
+        let aligned = self.and_k(at, !3);
+        let last = self.ib(op::I_ADD, within, bytes);
+        let split = self.cmp_k(op::U_GREATER_THAN, last, 4);
+        let four = self.m.c_u32(4);
+        let step = self.m.emit(op::SELECT, u, &[split, four, zero]);
+        let next = self.ib(op::I_ADD, aligned, step);
+        let base = self.addr_pair(lo, hi);
+        let word0 = self.vertex_range_word(base, aligned);
+        let word1 = self.vertex_range_word(base, next);
+        let shift = self.sh(op::SHIFT_LEFT_LOGICAL, within, 3);
+        let low = self.ib(op::SHIFT_RIGHT_LOGICAL, word0, shift);
+        let roll = self.ib(op::I_SUB, zero, shift);
+        let roll = self.and_k(roll, 31);
+        let high = self.ib(op::SHIFT_LEFT_LOGICAL, word1, roll);
+        let high = self.m.emit(op::SELECT, u, &[split, high, zero]);
+        let word = self.ib(op::BITWISE_OR, low, high);
+        let bits = self.sh(op::SHIFT_LEFT_LOGICAL, bytes, 3);
+        let sx = self.m.emit(op::BIT_FIELD_S_EXTRACT, u, &[word, zero, bits]);
+        let zx = self.m.emit(op::BIT_FIELD_U_EXTRACT, u, &[word, zero, bits]);
+        let unpacked = self.m.emit(op::SELECT, u, &[signed, sx, zx]);
+        let packed_shift = self.m.c_u32(10 * component);
+        let packed_bits = self.m.c_u32(if component == 3 { 2 } else { 10 });
+        let packed_word = self.m.emit(
+            op::BIT_FIELD_U_EXTRACT,
+            u,
+            &[word, packed_shift, packed_bits],
+        );
+        let unpacked = self.m.emit(op::SELECT, u, &[packed, packed_word, unpacked]);
+        self.m.emit_void(op::BRANCH, &[checked_end]);
+        self.m.emit_void(op::LABEL, &[checked_end]);
+        let fetched = self.m.emit(op::PHI, u, &[unpacked, load, default, checked]);
+        self.m.emit_void(op::BRANCH, &[end]);
+        self.m.emit_void(op::LABEL, &[end]);
+        self.m
+            .emit(op::PHI, u, &[fixed_word, fixed, fetched, checked_end])
+    }
+
+    fn vertex_range_word(&mut self, base: u32, at: u32) -> u32 {
+        let u = self.u32t();
+        let rel = self.addr_zext(at);
+        let addr = self.addr_add(base, rel);
+        let p = self.m.t_ptr(super::PHYSICAL_STORAGE_BUFFER, u);
+        let op = if self.host.int64 {
+            op::CONVERT_U_TO_PTR
+        } else {
+            op::BITCAST
+        };
+        let ptr = self.m.emit(op, p, &[addr]);
+        self.m.emit(op::LOAD, u, &[ptr, 2, 4])
+    }
+
     /// The (low, high) words of the written-page bitmap's address.
     pub(crate) fn push_written_pages(&mut self) -> (u32, u32) {
         let var = self.push_block();
@@ -765,7 +1068,10 @@ impl Ctx {
     /// mask's address and window: a compute program on a host that mirrors
     /// guest memory and has buffer device addresses.
     pub(crate) fn word_mask_on(&self) -> bool {
-        self.stage == super::Stage::Compute && self.host.mirror_writes && self.host.bda
+        !self.no_word_window
+            && self.stage == super::Stage::Compute
+            && self.host.mirror_writes
+            && self.host.bda
     }
 
     /// The (low, high) words of the written-word mask's address and the
@@ -1074,6 +1380,9 @@ fn ald(c: &mut Ctx, i: &Inst) -> Res<()> {
             c.iface.inputs.entry(loc).or_insert(None);
         }
         let u = match s {
+            Slot::Float(p, Some(loc)) if loc < 32 && c.vertex_pulls() => {
+                c.vertex_pull_word(p, loc, ((off + 4 * k) % 16) / 4)
+            }
             Slot::Float(p, Some(loc)) if c.stage == Stage::Vertex => {
                 let f = c.f32t();
                 let v = c.m.emit(op::LOAD, f, &[p]);

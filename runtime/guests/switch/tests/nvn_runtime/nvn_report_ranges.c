@@ -7,7 +7,6 @@
 
 hos_process hos;
 static _Alignas(8) uint8_t bytes[8192];
-uint8_t *rl_mem_base(void) { return bytes; }
 static void setup(void) { nvn_test_guest_memory(bytes, sizeof bytes); }
 
 #include "nvn_memory.h"
@@ -23,8 +22,8 @@ _Thread_local const char *nvn_wait_site;
 bool (nvn_vk_submit)(replay *r) { abort(); }
 int nvn_vk_range_fail(const char *why) { abort(); }
 bool nvn_spec_guard(nvn_effect effect) { assert(!t_cc); return false; }
-int nvn_flag(const char *name, int *cache, int8_t *ab) { return 0; }
-int nvn_flag_on(const char *name, int *cache, int8_t *ab) { return 1; }
+int nvn_ab_arm;
+int nvn_flag_slow(const char *name, int *cache, int8_t *ab, bool default_on) { return default_on; }
 static unsigned stride, dirty, superseded;
 static uint64_t where, width;
 void nvn_xfb_stride_written(uint64_t a, uint64_t n) { ++stride; where = a; width = n; }

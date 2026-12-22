@@ -106,15 +106,17 @@ fn float_atomic_add_is_native_where_the_device_rounds_as_the_guest() {
         ..Options::default()
     };
     let s = translate_with(&p, &nv).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(count(&s.spirv, ATOMIC_F_ADD), 1);
+    assert!(s.interface.pools && s.interface.global_memory);
+    assert_eq!(count(&s.spirv, ATOMIC_F_ADD), 2);
     assert_eq!(count(&s.spirv, ATOMIC_COMPARE_EXCHANGE), 0);
     let radv = Options {
         host: HostProfile::radv(),
         ..Options::default()
     };
     let s = translate_with(&p, &radv).unwrap_or_else(|e| panic!("{e}"));
+    assert!(s.interface.pools && s.interface.global_memory);
     assert_eq!(count(&s.spirv, ATOMIC_F_ADD), 0);
-    assert_eq!(count(&s.spirv, ATOMIC_COMPARE_EXCHANGE), 1);
+    assert_eq!(count(&s.spirv, ATOMIC_COMPARE_EXCHANGE), 2);
 }
 
 #[test]
@@ -449,6 +451,40 @@ fn fast_paths_ask_for_maximal_reconvergence() {
     let s = on(&warp_program(false), HostProfile::nvidia());
     assert!(!s.interface.host.max_reconvergence);
     assert!(!execution_modes(&s.spirv).contains(&MAXIMALLY_RECONVERGES));
+}
+
+#[test]
+fn matrix_ops_after_a_guard_request_reconvergence() {
+    let ops = [
+        word(0x83b, 4, &[(16, 8, 8), (24, 8, 4), (72, 2, 2)]),
+        0x0040_6200_0000_0000_0000_0000_020d_723au128.to_le_bytes(),
+        0x0c4f_f000_0000_080a_0000_0008_040c_723cu128.to_le_bytes(),
+    ];
+    for guard in [
+        word(0x14d, 4, &[(12, 3, 0), (87, 3, 7)]),
+        word(0x002, 4, &[(12, 3, 0), (16, 8, 1), (72, 4, 15)]),
+    ] {
+        for op in ops {
+            let mut b = Vec::new();
+            b.extend(guard);
+            b.extend(op);
+            exit_and_halt(&mut b);
+            let p = relift_gpu_sm86::program::parse(&b);
+            for coop_hmma in [false, true] {
+                let host = HostProfile {
+                    coop_hmma,
+                    ..HostProfile::nvidia()
+                };
+                let s = on(&p, host);
+                assert_eq!(s.interface.host.warp_ops, 1);
+                assert!(
+                    execution_modes(&s.spirv).contains(&MAXIMALLY_RECONVERGES),
+                    "{:?}",
+                    text_of(&p)
+                );
+            }
+        }
+    }
 }
 
 fn capabilities(words: &[u32]) -> Vec<u32> {

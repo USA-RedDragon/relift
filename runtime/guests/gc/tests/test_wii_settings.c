@@ -13,7 +13,7 @@ static unsigned word(const uint8_t *p)
 TEST(wii_settings_layout)
 {
     uint8_t b[16384], text[256];
-    rl_wii_settings(b, text, 'P', "de_DE.UTF-8");
+    rl_wii_settings(b, text, 'P', "de_DE.UTF-8", true);
     CHECK(!memcmp(b, "SCv0", 4));
     CHECK(!memcmp(b + 16380, "SCed", 4));
     unsigned count = word(b + 4);
@@ -58,12 +58,12 @@ TEST(wii_settings_sensor_bar_position)
 {
     uint8_t b[16384], text[256];
     rl_wii_declare_settings();
-    rl_wii_settings(b, text, 'E', "en_US.UTF-8");
+    rl_wii_settings(b, text, 'E', "en_US.UTF-8", true);
     const uint8_t *bar = b + word(b + word(b + 0x3fb8));
     CHECK(!memcmp(bar, "\x65" "BT.BAR", 7));
     CHECK_EQ(bar[7], 1); /* above the screen */
     rl_settings_set("wii.sensor_bar", "below");
-    rl_wii_settings(b, text, 'E', "en_US.UTF-8");
+    rl_wii_settings(b, text, 'E', "en_US.UTF-8", true);
     CHECK_EQ(b[word(b + word(b + 0x3fb8)) + 7], 0);
     rl_settings_set("wii.sensor_bar", "above");
 }

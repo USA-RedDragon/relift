@@ -68,6 +68,39 @@ fn state(b: &Block, word: u32, r: &mut Rng) -> State {
 }
 
 #[test]
+fn bti_and_fpcr_lifts_declare_their_intrinsic_signatures() {
+    use relift_cpu_arm64::decode::Feature;
+    use relift_cpu_arm64::frontend::Arm64;
+    use relift_cpu_arm64::lift::system::{BTI_FAULT, MSR_FPCR};
+    use relift_guest::Frontend;
+    use relift_ir::Op;
+
+    let frontend = Arm64 {
+        cpu: Cpu::new(Features::ALL.with(Feature::BTI), Va::BITS39),
+    };
+    for (word, name) in [(0xd61f_0020u32, BTI_FAULT), (0xd51b_4400, MSR_FPCR)] {
+        let block = frontend.lift(&word.to_le_bytes(), BASE).unwrap();
+        let (args, result) = block
+            .insts
+            .iter()
+            .find_map(|inst| match &inst.op {
+                Op::Intrinsic(call) if call.name == name => {
+                    Some((call.args.len(), inst.width.is_some()))
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{name} not emitted"));
+        assert!(
+            frontend
+                .intrinsic_list()
+                .iter()
+                .any(|sig| sig.name == name && sig.args == args && sig.result == result),
+            "{name} is not declared"
+        );
+    }
+}
+
+#[test]
 fn simplify_and_dce_keep_every_form_s_meaning() {
     let forms = include_str!("../gen/forms.txt");
     let mut r = Rng(0x0e0e_5eed);

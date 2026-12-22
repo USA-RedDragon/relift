@@ -937,6 +937,54 @@ static uint32_t sim_slips(double host_hz, uint32_t every, bool lock, int64_t *la
     return slips;
 }
 
+TEST(vi_vsync_interval_keeps_its_tick_number_when_phase_moves)
+{
+    vi_clock c;
+    vi_clock_init(&c, 1000000000, true);
+    int64_t prev = vi_clock_at(&c, 10);
+    c.epoch += 100;
+    CHECK_EQ(vi_clock_interval(&c, prev, 2), vi_clock_at(&c, 12));
+    c.epoch -= 200;
+    CHECK_EQ(vi_clock_interval(&c, prev, 1), vi_clock_at(&c, 11));
+}
+
+TEST(vi_vsync_tracks_a_30_hz_source_on_a_119_hz_panel_without_drift)
+{
+    vi_clock c;
+    const int64_t start = 1000000000, tick = 8350000;
+    vi_clock_init(&c, start + 3 * 1000000, true);
+    for (int64_t i = 0; i < 1000; i++) {
+        int64_t shown = start + 4 * i * tick;
+        vi_clock_flip(&c, shown);
+        CHECK(llabs(vi_clock_at(&c, 2 * i) - shown) >= 2950000 || i > 0);
+        if (i >= 128)
+            CHECK(llabs(vi_clock_at(&c, 2 * i + 2) - (shown + 4 * tick)) < 1000);
+    }
+    vi_clock_init(&c, start, false);
+    vi_clock_panel_flip(&c, start, tick);
+    CHECK_EQ(c.period, VI_VSYNC_NS);
+    vi_clock_init(&c, start, true);
+    vi_clock_panel_flip(&c, start, 6944444);
+    CHECK_EQ(c.period, VI_VSYNC_NS);
+}
+
+TEST(vi_vsync_keeps_the_same_panel_parity_after_a_late_present_and_unlocks_on_mode_change)
+{
+    const int64_t start = 1000000000, tick = 8350469;
+    vi_clock c;
+    vi_clock_init(&c, start, true);
+    for (int64_t i = 0; i < 1000; i++) {
+        int64_t target = start + 4 * i * tick;
+
+        vi_clock_panel_flip(&c, target + (i % 3 == 1 ? tick : 0), tick);
+        CHECK_EQ(vi_clock_at(&c, i * 2 + 2), target + 4 * tick);
+    }
+    CHECK(vi_clock_locked(&c));
+    vi_clock_panel_flip(&c, start + 4000 * tick, 11111111);
+    CHECK(!vi_clock_locked(&c));
+    CHECK_EQ(c.period, VI_VSYNC_NS);
+}
+
 TEST(vi_vsync_follows_a_display_off_60_hz)
 {
     static const struct {
@@ -947,7 +995,7 @@ TEST(vi_vsync_follows_a_display_off_60_hz)
         int64_t phase = 0;
         uint32_t free_slips = sim_slips(displays[i].hz, displays[i].every, false, &phase);
         uint32_t locked_slips = sim_slips(displays[i].hz, displays[i].every, true, &phase);
-        fprintf(stderr, "  %.4f Hz: %u slips free, %u locked (phase %lld us)\n", displays[i].hz, free_slips,
+        t_note("  %.4f Hz: %u slips free, %u locked (phase %lld us)\n", displays[i].hz, free_slips,
                 locked_slips, (long long)(phase / 1000));
         CHECK(free_slips >= 1);
         CHECK_EQ(locked_slips, 0);
@@ -969,7 +1017,7 @@ TEST(vi_vsync_runs_free_on_a_display_not_near_60_hz)
             int64_t m = vi_clock_flip(&c, t);
             moved += m < 0 ? -m : m;
         }
-        fprintf(stderr, "  %.0f Hz: the grid moved %lld us in 10 minutes\n", rates[r], (long long)(moved / 1000));
+        t_note("  %.0f Hz: the grid moved %lld us in 10 minutes\n", rates[r], (long long)(moved / 1000));
         CHECK(moved < 20000000);
     }
 }
@@ -984,7 +1032,7 @@ TEST(vi_vsync_is_not_dragged_by_a_host_that_shows_on_arrival)
         int64_t m = vi_clock_flip(&c, vs + 6000000 + (int64_t)(i % 7) * 100000);
         moved += m;
     }
-    fprintf(stderr, "  grid moved %lld us in 10 minutes\n", (long long)(moved / 1000));
+    t_note("  grid moved %lld us in 10 minutes\n", (long long)(moved / 1000));
     CHECK(llabs(moved) < 60ll * 1000000);
 }
 

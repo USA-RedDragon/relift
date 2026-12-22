@@ -21,5 +21,7 @@ RL_RUNTIME_API int rl_finish_main(int status);
 /** @brief Terminal exit after guest teardown (including from an exit hook).
  * Unlike rl_process_exit this cannot be intercepted or return to a caller. */
 RL_RUNTIME_API _Noreturn void rl_finish_exit(uint32_t code);
+RL_RUNTIME_API _Noreturn void rl_check_fail(const char *kind, const char *what);
+RL_RUNTIME_API _Noreturn void rl_stop(const char *kind, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 
 #endif

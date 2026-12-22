@@ -17,6 +17,12 @@ cranelift-codegen = { workspace = true }
 cranelift-frontend = { workspace = true }
 target-lexicon = { workspace = true }
 
+[dependencies]
+relift-ir = { workspace = true }
+
+[dev-dependencies]
+relift-proc = { workspace = true }
+
 [lints]
 workspace = true
 

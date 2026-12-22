@@ -41,6 +41,33 @@ fn flags(s: &State) -> [u128; 4] {
 }
 
 #[test]
+fn vector_fsub_4s_keeps_the_packed_fast_path() {
+    let block = lift(0x4ea0_d601, PC, &ALL).expect("lifts");
+    assert!(block.insts.iter().any(
+        |i| matches!(&i.op, relift_ir::Op::Intrinsic(call) if call.name == "arm64.vfsub32x4")
+    ));
+}
+
+#[test]
+fn pairwise_float_add_uses_packed_operations_for_all_vector_sizes() {
+    for (word, expected) in [
+        (0x6e22_d420, Some("arm64.vfaddp32x4")),
+        (0x6e62_d420, Some("arm64.vfaddp64x2")),
+        (0x2e22_d420, Some("arm64.vfaddp32x2")),
+        (0x0e22_d420, None),
+    ] {
+        let block = lift(word, PC, &ALL).expect("lifts");
+        let packed = block.insts.iter().find_map(|i| match &i.op {
+            relift_ir::Op::Intrinsic(call) if call.name.starts_with("arm64.vfaddp") => {
+                Some(call.name)
+            }
+            _ => None,
+        });
+        assert_eq!(packed, expected, "{word:#010x}");
+    }
+}
+
+#[test]
 fn subs_immediate_sets_all_four_flags() {
     let subs = |sf: u32, imm: u32, rn: u32, rd: u32| {
         (sf << 31) | 0x7100_0000 | (imm << 10) | (rn << 5) | rd
@@ -90,6 +117,39 @@ fn wide_moves_and_logical_immediates() {
 }
 
 #[test]
+fn nearby_call_preserves_the_branch_back_to_the_epilogue() {
+    use relift_cpu_arm64::frontend::Arm64;
+    use relift_guest::Frontend;
+
+    let fe = Arm64 { cpu: ALL };
+    let code = [0x9400_0002_u32, 0x1400_0002, 0xd65f_03c0, 0xd65f_0260];
+    let bytes: Vec<_> = code.into_iter().flat_map(u32::to_le_bytes).collect();
+    let call = fe.lift(&bytes, PC).expect("lifts");
+    assert_eq!(call.exit.next, Next::Const(PC + 8));
+    assert_eq!(call.exit.flow, Flow::Call { ret: PC + 4 });
+}
+
+#[test]
+fn inline_literal_load_through_the_link_register_skips_data() {
+    use relift_cpu_arm64::frontend::Arm64;
+    use relift_guest::Frontend;
+
+    let fe = Arm64 { cpu: ALL };
+    let code = [
+        0x9400_0002_u32,
+        0x20,
+        0xb940_03c5,
+        0x9340_7ca5,
+        0x8b1e_00a5,
+        0x1400_0000,
+    ];
+    let bytes: Vec<_> = code.into_iter().flat_map(u32::to_le_bytes).collect();
+    let jump = fe.lift(&bytes, PC).expect("lifts");
+    assert_eq!(jump.exit.next, Next::Const(PC + 8));
+    assert_eq!(jump.exit.flow, Flow::Jump);
+}
+
+#[test]
 fn adrp_and_branches_compute_targets() {
     let mut s = state();
     let adrp = 0x9000_0000 | (1 << 29) | (2 << 5) | 7;
@@ -99,10 +159,9 @@ fn adrp_and_branches_compute_targets() {
     let bl = lift(0x9400_0000 | 0x3ff_ffff, PC, &ALL).expect("lifts");
     assert_eq!(bl.exit.next, Next::Const(PC - 4));
     assert_eq!(bl.exit.flow, Flow::Call { ret: PC + 4 });
-    // `bl .+8` steps over an inline literal: a jump that sets x30.
     let lit = lift(0x9400_0002, PC, &ALL).expect("lifts");
     assert_eq!(lit.exit.next, Next::Const(PC + 8));
-    assert_eq!(lit.exit.flow, Flow::Jump);
+    assert_eq!(lit.exit.flow, Flow::Call { ret: PC + 4 });
     let mut s = state();
     let mut m = mem();
     assert_eq!(step(0x9400_0002, &mut s, &mut m), PC + 8);
@@ -453,6 +512,25 @@ fn fmov_fabs_and_fneg_never_leave_the_fast_path_under_fz() {
             None,
             "{word:#010x} left for a slow path"
         );
+    }
+}
+
+#[test]
+fn full_register_divide_and_fused_add_lift_as_one_packed_operation_each() {
+    for (word, name, operands) in [
+        (0x6e22_fc20, "arm64.vfdiv32x4", 3),
+        (0x4e22_cc20, "arm64.vfmuladd32x4", 4),
+    ] {
+        let block = lift(word, PC, &ALL).unwrap();
+        let found = block
+            .insts
+            .iter()
+            .filter_map(|i| match &i.op {
+                relift_ir::Op::Intrinsic(c) if c.name == name => Some(c.args.len()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(found, [operands], "{word:#010x}");
     }
 }
 

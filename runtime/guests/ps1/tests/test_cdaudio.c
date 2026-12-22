@@ -225,13 +225,14 @@ TEST(cd_audio_volumes_and_mutes)
     rl_ps1_destroy(m);
 }
 
-static char g_dir[512], g_cue[600], g_bin[600];
+static char g_dir[PATH_MAX];
+static char g_cue[PATH_MAX + sizeof "/d.cue"];
+static char g_bin[PATH_MAX + sizeof "/d.bin"];
 
 /** @brief A 1x stream: XA at sectors 1, 5, ...; sector 4 carries the license as data. */
 static bool make_xa_disc(void)
 {
-    snprintf(g_dir, sizeof g_dir, "%s/rl_xa_XXXXXX", t_tmpdir());
-    if (!mkdtemp(g_dir))
+    if (!t_fixture_mkdtemp(g_dir, sizeof g_dir, "rl_xa_XXXXXX"))
         return false;
     snprintf(g_bin, sizeof g_bin, "%s/d.bin", g_dir);
     snprintf(g_cue, sizeof g_cue, "%s/d.cue", g_dir);

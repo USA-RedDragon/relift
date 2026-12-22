@@ -648,7 +648,7 @@ mod tests {
     use super::*;
 
     fn bits(text: &str, n: u32) -> Option<(u32, u32)> {
-        let p = crate::parse::Parser::new(text)
+        let p = crate::parse::Parser::new(text, None)
             .and_then(|mut p| p.pat())
             .expect("pattern parses");
         pat_bits(&p, n)

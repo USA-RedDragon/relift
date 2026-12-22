@@ -159,6 +159,9 @@ typedef struct ps1_cdrom {
     rl_ps1_disc *disc;
     rl_event event;
     uint64_t due[RL_PS1_CD_ACTIONS];
+    uint32_t smap_count;
+    uint8_t smap_last;
+    uint8_t smap_coding;
     uint8_t index;
     uint8_t cmd;
     bool busy;
@@ -220,14 +223,17 @@ typedef struct ps1_sio_dev {
 /** @brief A digital pad on a port. */
 typedef struct ps1_sio_pad {
     ps1_sio_dev dev;
-    bool connected;
+    bool connected, dualshock, analog, config, locked, configured;
     uint16_t buttons;
+    uint8_t sticks[4], motors[6], small, large, command, legacy;
 } ps1_sio_pad;
 
 /** @brief A memory card in a slot: data is the host's 128 KiB image, NULL with no card. */
 typedef struct ps1_sio_card {
     ps1_sio_dev dev;
     uint8_t *data;
+    bool (*can_write)(void *);
+    void *write_user;
     uint8_t flag;
     uint8_t cmd;
     uint32_t addr;
@@ -299,6 +305,19 @@ typedef struct ps1_sio {
     uint64_t due[3];
     rl_event event;
     ps1_sio_pad pad[2];
+    ps1_sio_pad tap_pad[2][3];
+    bool tap_present[2];
+    bool tap_addressed[2];
+    uint8_t tap_address[2];
+    void (*rumble)(void *, uint32_t, uint8_t, uint8_t);
+    void *rumble_user;
+    struct {
+        uint16_t regs[4];
+        uint8_t rx[8], head, count;
+        bool overrun;
+        void (*tx)(void *, uint8_t);
+        void *tx_user;
+    } sio1;
     ps1_sio_card card[2];
     void (*trace)(void *user, uint8_t out, uint8_t in, uint32_t ack);
     void *trace_user;
@@ -338,6 +357,8 @@ struct rl_ps1 {
     uint32_t dicr;
     uint8_t scratch[RL_PS1_SCRATCH_SIZE];
     uint8_t bios[RL_PS1_BIOS_SIZE];
+    const uint8_t *exp1_rom;
+    size_t exp1_size;
     uint32_t mc1[9];
     uint32_t ram_size;
     uint32_t cache_ctrl;

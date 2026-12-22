@@ -9,7 +9,12 @@
  * low and medium presets). A pass's discard (no edge here) returns zero
  * edges, the same thing written to the edges buffer.
  */
+#ifdef RL_T2X
+#include "smaa_t2x.glsl"
+#define SMAA_REPROJECTION 1
+#else
 #include "post.glsl"
+#endif
 
 #define SMAA_CUSTOM_SL 1
 #define SMAA_RT_METRICS vec4(1.0 / vec2(pc.size), vec2(pc.size))

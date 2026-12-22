@@ -286,10 +286,10 @@ static const uint8_t image_id[] = {{"#
                     };
                     write!(
                         c,
-                        "{{{}ull, {}, {pc}ull, \"C:\\\\relift\\\\{}\", (const uint64_t[]){{",
+                        "{{{}ull, {}, {pc}ull, {}, (const uint64_t[]){{",
                         img.base(),
                         img.pe.size_of_image,
-                        img.name
+                        relift_guest::c_string(&format!(r"C:\relift\{}", img.name))
                     )?;
                     if let Some(t) = img.pe.tls() {
                         for cb in t.callbacks {
@@ -308,30 +308,24 @@ static const uint8_t image_id[] = {{"#
                         if let Some(name) = e.name
                             && e.forward.is_none()
                             && img.is_code(pc)
-                            && name
-                                .bytes()
-                                .all(|b| b.is_ascii_graphic() && !matches!(b, b'"' | b'\\'))
                         {
-                            writeln!(c, "{{\"{name}\",{pc}ull}},")?;
+                            writeln!(c, "{{{},{pc}ull}},", relift_guest::c_string(&name))?;
                         }
                     }
                 }
             }
             for (name, pc) in &plan.exports {
-                writeln!(c, "{{\"{name}\", {pc}}},")?;
+                writeln!(c, "{{{}, {pc}}},", relift_guest::c_string(name))?;
             }
             if wants_vk {
                 c.push_str("{0}};\n#define EMBED_WANT_VULKAN 1\n");
             } else {
                 c.push_str("{0}};\n");
             }
-            let file: String = file
-                .chars()
-                .filter(|ch| ch.is_ascii_graphic() && !matches!(ch, '"' | '\\'))
-                .collect();
             writeln!(
                 c,
-                "static const char module_file[] = \"C:\\\\relift\\\\{file}\";"
+                "static const char module_file[] = {};",
+                relift_guest::c_string(&format!(r"C:\relift\{file}"))
             )?;
             c.push_str("#include \"guests/windows/embed/services.h\"\n");
             if wants_vk {
@@ -341,7 +335,7 @@ static const uint8_t image_id[] = {{"#
                 )?;
                 writeln!(
                     c,
-                    "#define VK_BIND {n}_vk_bind\n#define VK_RETIRE {n}_vk_retire\n#define VK_PROC {n}_vk_proc\n#include \"guests/windows/embed/vk.h\""
+                    "#define VK_BIND {n}_vk_bind\n#define VK_DEVICE_TOKEN {n}_vk_device_token\n#define VK_RETIRE {n}_vk_retire\n#define VK_PROC {n}_vk_proc\n#include \"guests/windows/embed/vk.h\""
                 )?;
             }
         }
@@ -357,11 +351,19 @@ static const uint8_t image_id[] = {{"#
         for (name, sig) in &api.imports {
             if !win && sig == "runtime" {
                 let symbol = sysv_service(name).ok_or("unknown SysV service")?;
-                writeln!(c, "{{\"{name}\", 0, 0, {symbol}, -1}},")?;
+                writeln!(
+                    c,
+                    "{{{}, 0, 0, {symbol}, -1}},",
+                    relift_guest::c_string(name)
+                )?;
                 continue;
             }
             if !win && sig == "reject" {
-                writeln!(c, "{{\"{name}\", 0, 0, embed_reject, -1}},")?;
+                writeln!(
+                    c,
+                    "{{{}, 0, 0, embed_reject, -1}},",
+                    relift_guest::c_string(name)
+                )?;
                 continue;
             }
             let count = arguments(sig, win, words)?;
@@ -371,7 +373,11 @@ static const uint8_t image_id[] = {{"#
                 .fold(0usize, |bits, (i, t)| {
                     bits | (usize::from(t.starts_with('f')) << i)
                 });
-            writeln!(c, "{{\"{name}\", {count}, {mask}, NULL, -1}},")?;
+            writeln!(
+                c,
+                "{{{}, {count}, {mask}, NULL, -1}},",
+                relift_guest::c_string(name)
+            )?;
         }
         if win {
             for key in relift_windows::library::SERVICES {
@@ -504,6 +510,10 @@ PUBLIC int {n}_guest_call({n}_instance *instance, uint64_t pc, const uint64_t *a
     }
     if wants_vk {
         c.push_str("#include \"guests/windows/embed/vk_report.h\"\n");
+        writeln!(
+            h,
+            "/** Guest address with a readable device dispatch key, valid until close.\n * Returns 0 when no device is bound or the token is unavailable. */\nuint64_t {n}_vk_device_token({n}_instance *);"
+        )?;
         writeln!(
             h,
             "/* Lend the DLL a host Vulkan handle (VkObjectType: instance 1, physical device 2,\n * device 3, queue 4, command buffer 6). One instance and one device.\n * Binding a host fence (7) blocks close through retirement. Keep it alive\n * and do not reset it until vk_retire succeeds. Up to 64 distinct fences; the host\n * owns submission and must register work before allowing concurrent close.\n * Destroy the DLL's debug report subscription before closing. */\nint {n}_vk_bind({n}_instance *, uint32_t type, uint64_t handle);\n/* BUSY while unsignalled. Device loss releases the pin and returns GUEST. */\nint {n}_vk_retire({n}_instance *, uint64_t fence);\n/* The guest address of a Vulkan command, for SDK structs that carry a\n * vkGetDeviceProcAddr or other function pointer; 0 when unknown. */\nuint64_t {n}_vk_proc({n}_instance *, const char *name);"

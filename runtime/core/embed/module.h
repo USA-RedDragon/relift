@@ -27,12 +27,9 @@ static int activate(embed_owner *a, unsigned depth, uint64_t pc, uint64_t *args,
         memcpy(im->mem + t.scratch, data, len);
     }
     fesetenv(FE_DFL_ENV);
-#ifdef EMBED_VULKAN
-    vk_sync(im, 1);
-#endif
     int rc = enter(&t, pc, args, result);
 #ifdef EMBED_VULKAN
-    vk_sync(im, 0);
+    vk_publish(im->vk, im->mem);
 #endif
     if (!rc && len)
         memcpy(data, im->mem + t.scratch, len);
@@ -69,10 +66,10 @@ static int invoke(INSTANCE *handle, uint64_t pc, uint64_t *args, uint8_t *data, 
                 int status = notify(a, 0, EMBED_THREAD_DETACH, host);
                 if (status)
                     rc = status;
-                pthread_mutex_lock(&registry);
+                registry_lock();
                 a->attached[a->slot] = 0;
                 --a->depth;
-                pthread_mutex_unlock(&registry);
+                registry_unlock();
                 restore_host(&host);
                 return rc;
             }
@@ -130,10 +127,10 @@ PUBLIC int OPEN(const CONFIG *cfg, INSTANCE **out)
         for (size_t i = 0; !rc && i < GATES; ++i)
             a->image.table[(GATE_BASE >> CODE_SHIFT) + ((4 * i) >> CODE_SHIFT)] = gate;
         if (!rc) {
-            pthread_mutex_lock(&registry);
+            registry_lock();
             rc = attach(a);
             a->fresh[a->slot] = 0;
-            pthread_mutex_unlock(&registry);
+            registry_unlock();
         }
         if (!rc)
             rc = hooks(a, init, host);
@@ -178,6 +175,26 @@ PUBLIC int CLOSE(INSTANCE *handle)
     return rc;
 }
 #ifdef EMBED_VULKAN
+PUBLIC uint64_t VK_DEVICE_TOKEN(INSTANCE *handle)
+{
+    embed_owner *a = NULL;
+    if (acquire(handle, &a, CALL))
+        return 0;
+    embed_image *im = &a->image;
+    embed_vk *vk = im->vk;
+    if (!vk->device_token && vk_find(vk, VKG_KIND_VkDevice, vk->device)) {
+        uint64_t slot = im->heap_top + (im->heap_top == vk->device ? 16 : 0);
+        if (slot <= im->heap_hi && im->heap_hi - slot >= 16) {
+            memcpy(im->mem + slot, &slot, sizeof slot);
+            im->heap_top = slot + 16;
+            vk->device_token = slot;
+        }
+    }
+    uint64_t result = vk->device_token;
+    leave(a);
+    return result;
+}
+
 PUBLIC uint64_t VK_PROC(INSTANCE *handle, const char *name)
 {
     embed_owner *a = NULL;
@@ -242,8 +259,13 @@ PUBLIC void *GUEST_PTR(INSTANCE *handle, uint64_t guest, uint64_t size)
     void *p = NULL;
     if (!acquire(handle, &a, CALL)) {
         embed_image *im = &a->image;
-        if (guest >= im->heap_lo && guest <= im->heap_top && size <= im->heap_top - guest)
+        if (guest >= im->heap_lo && guest <= im->heap_top && size <= im->heap_top - guest) {
+#ifdef EMBED_VULKAN
+            p = vk_host_ptr(im, guest, size);
+#else
             p = im->mem + guest;
+#endif
+        }
         for (size_t i = 0; !p && i < im->count; ++i)
             if (contains(im->regions[i].lo, im->regions[i].hi, guest, size))
                 p = im->mem + guest;
@@ -258,14 +280,8 @@ PUBLIC int GUEST_FREE(INSTANCE *handle, uint64_t guest)
     int rc = acquire(handle, &a, CALL);
     if (!rc) {
         embed_image *im = &a->image;
-        if (guest < im->heap_lo + 16 || guest >= im->heap_top || (guest & 15) || rl_ld64(im->mem, guest - 8) != HEAP_MAGIC)
+        if (!heap_release(im, guest))
             rc = ARGUMENT;
-        else {
-            unsigned b = (unsigned)rl_ld64(im->mem, guest - 16);
-            rl_st64(im->mem, guest - 8, 0);
-            rl_st64(im->mem, guest, im->bins[b]);
-            im->bins[b] = guest - 16;
-        }
         leave(a);
     }
     return rc;

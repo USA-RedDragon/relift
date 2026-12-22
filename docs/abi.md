@@ -9,7 +9,7 @@ memory access, exclusives, barriers, dispatch lookup, system instructions,
 floating point), which includes the first. Lifted A64 code includes only the
 A64 header and builds with `-Iruntime/core/include
 -Iruntime/cpus/arm64/include`. This file gives the reason for each choice.
-Contract version: `RL_ABI_VERSION` <!-- docgen:const file=runtime/core/include/relift/abi_core.h name=RL_ABI_VERSION print=value -->`20`<!-- /docgen:const -->.
+Contract version: `RL_ABI_VERSION` <!-- docgen:const file=runtime/core/include/relift/abi_core.h name=RL_ABI_VERSION print=value -->`22`<!-- /docgen:const -->.
 
 ## 0. Runtime layers
 
@@ -2426,6 +2426,8 @@ is not in.
   RSP blocks call `rl_rsp_pipe`, `rl_rsp_pipe_hold` and `rl_rsp_tick`, and
   an RSP image carries the pipeline each bound word is entered with.
 - Version 13 added `rl_arm64_preempt_resume` (the trampoline-mode preemption check), 14 added `rl_count_insn` and `rl_counted_insns`, and 15 added `RL_CALL` (a missed indirect call in trampoline mode is reported as a call).
+- Version 22 appended ASR, USDA and SDA to the PowerPC context’s supervisor
+  slots. Existing SPR indices are unchanged.
 - Version 20 added host calls in trampoline mode (section 5.5): `host_floor`
   in the x86 and x86-64 contexts, `rl_host_floor` and `RL_HOST_SP`; the
   x86-64 field the Windows reverse stub uses as scratch is `rev_target`.
@@ -3632,7 +3634,8 @@ inside a live run. FUNCTION is a host name (`_ZN5guest...`), `module:symbol`
    (`scheduler-locking on`), runs the lifted function to its return
    (`finish`), unfreezes, and sends `AFTER name=<hex>...` with the registers
    in the context. nzcv and the thread registers are not sent: the ABI stores
-   NZCV only where a callee reads it.
+   NZCV only where a callee reads it. Every other expected register must
+   appear exactly once in `AFTER`; unexpected registers fail the comparison.
 6. The engine compares the registers, then fetches every page it touched
    again from the process and compares the bytes. Bytes in the stack frames
    the function used (from the lowest stack pointer it reached up to the

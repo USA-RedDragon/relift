@@ -34,6 +34,9 @@ pub(crate) struct Mods {
     pub project: PathBuf,
     pub guest: String,
     source: Option<PathBuf>,
+    pub(crate) library: bool,
+    pub(crate) inventory_only: bool,
+    pub(crate) fixed: usize,
     pub conflict: Option<String>,
 }
 
@@ -116,16 +119,41 @@ pub(crate) fn read(project: &Path) -> io::Result<Vec<Row>> {
 
 const APPLIED: &str = "applied.json";
 
+/// DS hooks are part of the project. Only their runtime options are editable;
+/// neither `mods preview` nor `build --mods` accepts external DS patches.
+pub(crate) fn bundled_only(guest: &str) -> bool {
+    guest == "nds"
+}
+
 pub(crate) fn applied(project: &Path) -> io::Result<Vec<Row>> {
+    applied_with_receipt(project).map(|(rows, _)| rows)
+}
+
+pub(crate) fn applied_with_receipt(project: &Path) -> io::Result<(Vec<Row>, bool)> {
     match crate::rebuild::load(project)? {
-        Some(receipt) => Ok(receipt.inputs.rows),
-        None => read_rows(project, APPLIED),
+        Some(receipt) if bundled_only(&receipt.inputs.guest) => Ok((vec![], true)),
+        Some(receipt) => Ok((receipt.inputs.rows, true)),
+        None => Ok((read_rows(project, APPLIED)?, false)),
     }
 }
 
 fn read_rows(project: &Path, name: &str) -> io::Result<Vec<Row>> {
     let path = store(project)?.join(name);
     if !path.try_exists()? {
+        return Ok(vec![]);
+    }
+    // Legacy selections have no guest tag. A DS project only uses the
+    // bundled catalog and options.json, never a previous game's patches.
+    if fs::read_to_string(project.join("relift.toml"))
+        .ok()
+        .and_then(|text| text.parse::<toml::Table>().ok())
+        .is_some_and(|doc| {
+            doc.get("game")
+                .and_then(|g| g.get("guest"))
+                .and_then(toml::Value::as_str)
+                .is_some_and(bundled_only)
+        })
+    {
         return Ok(vec![]);
     }
     regular(&path)?;
@@ -324,6 +352,55 @@ impl Mods {
         Ok(())
     }
 
+    pub fn ds_bundled(project: PathBuf) -> Self {
+        Self {
+            rows: vec![],
+            cli: PathBuf::new(),
+            project,
+            guest: "nds".into(),
+            inventory_only: true,
+            source: None,
+            library: false,
+            fixed: 0,
+            conflict: None,
+        }
+    }
+
+    pub(crate) fn library(project: &crate::addons::Project, cli: Option<&Path>) -> Self {
+        let row = |path: &PathBuf| Row {
+            name: path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+            enabled: true,
+            code: true,
+            data: false,
+            revision: 1,
+            source: path.clone(),
+            digest: digest(path, None).unwrap_or_default(),
+            file: path.clone(),
+        };
+        let mut rows: Vec<_> = project.locked_mod.iter().map(row).collect();
+        let fixed = rows.len();
+        if project.mod_rows.is_empty() {
+            rows.extend(project.mods.iter().map(row));
+        } else {
+            rows.extend(project.mod_rows.iter().cloned());
+        }
+        Self {
+            rows,
+            cli: cli.map_or_else(PathBuf::new, Path::to_owned),
+            project: project.path.clone(),
+            guest: project.guest.clone(),
+            source: None,
+            library: true,
+            inventory_only: false,
+            fixed,
+            conflict: None,
+        }
+    }
+
     pub fn open(
         cli: &Path,
         project: &Path,
@@ -331,13 +408,20 @@ impl Mods {
         source: Option<&Path>,
     ) -> io::Result<Self> {
         let project = project.canonicalize()?;
-        let rows = read(&project)?;
+        let rows = if bundled_only(guest) {
+            vec![]
+        } else {
+            read(&project)?
+        };
         let mut this = Self {
             rows,
             cli: cli.to_owned(),
             project,
             guest: guest.to_owned(),
             source: source.map(std::path::absolute).transpose()?,
+            inventory_only: false,
+            library: false,
+            fixed: 0,
             conflict: None,
         };
         this.validate();
@@ -387,12 +471,17 @@ impl Mods {
     pub fn build_paths(&self) -> Vec<PathBuf> {
         self.rows
             .iter()
+            .skip(self.fixed)
             .filter(|r| r.enabled && r.code)
             .map(|r| self.project.join(STORE).join(&r.file))
             .collect()
     }
 
     pub fn apply(&self) -> io::Result<()> {
+        if self.inventory_only || bundled_only(&self.guest) {
+            // Bundled choices are saved independently by options::Values.
+            return Ok(());
+        }
         if let Some(mut built) = crate::rebuild::load(&self.project)? {
             if signature(&built.inputs.rows, true) != signature(&self.rows, true) {
                 return Err(io::Error::other("Code patches changed. Review rebuild."));
@@ -411,14 +500,24 @@ impl Mods {
     }
 
     pub fn save(&mut self, rows: Vec<Row>) -> io::Result<()> {
-        let dest = store(&self.project)?.join(ORDER);
-        relift_cache::write_if_changed(&dest, &serde_json::to_vec_pretty(&rows)?)?;
+        if !self.library {
+            let dest = store(&self.project)?.join(ORDER);
+            relift_cache::write_if_changed(&dest, &serde_json::to_vec_pretty(&rows)?)?;
+        }
         self.rows = rows;
-        self.validate();
+        if !self.library {
+            self.validate();
+        }
         Ok(())
     }
 
     pub fn import(&mut self, path: &Path, replace: Option<usize>) -> io::Result<()> {
+        if self.inventory_only || bundled_only(&self.guest) {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "Nintendo DS supports only mods bundled with the project.",
+            ));
+        }
         regular(path)?;
         let path = path.canonicalize()?;
         let name = path
@@ -434,7 +533,8 @@ impl Mods {
         let stage = tempfile::tempdir_in(&dir)?;
         let copy = stage.path().join(&name);
         let digest = digest(&path, Some(&copy))?;
-        let copy = if copy.is_file() && name.to_ascii_lowercase().ends_with(".zip") {
+        let copy = if !self.library && copy.is_file() && name.to_ascii_lowercase().ends_with(".zip")
+        {
             let root = stage.path().join("unpacked").join(&name);
             fs::create_dir(stage.path().join("unpacked"))?;
             let unpacked = unpack(&copy, &root, self.guest != "switch")?;
@@ -450,7 +550,12 @@ impl Mods {
         };
         let parsed = self.preview(std::slice::from_ref(&copy))?.remove(0);
         let mut rows = self.rows.clone();
-        let index = replace.or_else(|| rows.iter().position(|r| r.name == name));
+        let index = replace.or_else(|| {
+            rows.iter()
+                .enumerate()
+                .skip(self.fixed)
+                .find_map(|(index, row)| (row.name == name).then_some(index))
+        });
         let old = index.and_then(|i| rows.get(i));
         let file = copy.strip_prefix(&dir).unwrap().to_owned();
         let row = Row {
@@ -495,6 +600,110 @@ impl Mods {
 mod tests {
     use super::*;
     use crate::fixture_file;
+
+    #[test]
+    fn nds_rejects_external_mods_before_staging_or_preview() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let mut mods = Mods::open(Path::new("missing-cli"), root, "nds", None)?;
+        for name in ["patch.ips", "patch.ups", "patch.bps", "pack.zip", "hook.c"] {
+            let path = root.join(name);
+            fixture_file(&path, b"not a supported DS mod")?;
+            let error = mods.import(&path, None).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::Unsupported, "{error}");
+            assert!(!root.join(STORE).exists());
+        }
+        Ok(())
+    }
+
+    fn stale_row(root: &Path) -> io::Result<Row> {
+        let file = PathBuf::from("stage/old");
+        fs::create_dir_all(root.join(STORE).join(&file))?;
+        Ok(Row {
+            name: "old".into(),
+            enabled: true,
+            code: true,
+            data: true,
+            revision: 1,
+            source: root.join("old"),
+            digest: "old".into(),
+            file,
+        })
+    }
+
+    #[test]
+    fn nds_uses_bundled_settings_not_stale_patch_selections() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let manifest = br#"[game]
+guest = 'nds'
+[nds.slot1]
+sources = ['cart.c', 'helper.c']
+[[mods.bundled]]
+name = 'base'
+source = 'base.c'
+sources = ['extra.c']
+[[mods.bundled]]
+name = 'overlay'
+source = 'overlay.c'
+after = ['base']
+[settings.display]
+mod = 'base'
+type = 'bool'
+default = false
+"#;
+        fixture_file(root.join("relift.toml"), manifest)?;
+        let store = root.join(STORE);
+        let stale = serde_json::to_vec(&[stale_row(root)?])?;
+        for name in [ORDER, APPLIED] {
+            fixture_file(store.join(name), &stale)?;
+        }
+        let mut mods = Mods::open(Path::new("missing-cli"), root, "nds", None)?;
+        mods.refresh()?;
+        assert!(mods.conflict.is_none(), "{:?}", mods.conflict);
+        assert!(mods.rows.is_empty() && mods.build_paths().is_empty());
+        assert!(read(root)?.is_empty() && applied(root)?.is_empty());
+        let catalog = crate::options::parse(
+            br#"{"guest":"nds","bundled":[
+                {"name":"base","key":"mod.base"},
+                {"name":"overlay","key":"mod.overlay","after":["base"]}
+            ]}"#,
+        )?;
+        let options = store.join("options.json");
+        fixture_file(&options, br#"{"display":true,"mod.base":true}"#)?;
+        crate::options::Values::open(root)?.toggle(&catalog[1])?;
+        mods.apply()?;
+        assert_eq!(
+            crate::options::launch_args(&root.join("build/host/game")),
+            [
+                std::ffi::OsString::from("--relift-settings"),
+                options.clone().into_os_string()
+            ]
+        );
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&fs::read(options)?)?,
+            serde_json::json!({"display":true,"mod.base":true,"mod.overlay":true})
+        );
+        assert_eq!(fs::read(root.join("relift.toml"))?, manifest);
+        for name in [ORDER, APPLIED] {
+            assert_eq!(fs::read(store.join(name))?, stale);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn nds_receipt_never_forwards_external_data() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let cli = root.join("compiler");
+        fixture_file(&cli, b"cli")?;
+        fixture_file(root.join("relift.toml"), b"[game]\nguest='nds'\n")?;
+        let row = stale_row(root)?;
+        let inputs = crate::rebuild::Inputs::new(root, "nds", None, None, vec![row])?;
+        crate::rebuild::Receipt::capture(&cli, root, inputs)?.publish(root)?;
+        assert!(launch_args(root).is_empty());
+        Ok(())
+    }
 
     #[test]
     fn launch_uses_only_applied_data_in_order() -> io::Result<()> {

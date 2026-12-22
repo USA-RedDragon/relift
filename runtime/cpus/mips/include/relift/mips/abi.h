@@ -736,4 +736,8 @@ RL_RUNTIME_API rl_fn rl_mips_guard_exit(rl_ctx *c, uint8_t *mem, uint32_t code, 
  */
 RL_RUNTIME_API int rl_undefined(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn);
 
+/** @brief Runs the guest function at fn with a0 to a3 from args (n of them) on the stack below sp; returns v0, and f0 in *f0 when not NULL. */
+RL_RUNTIME_API uint64_t rl_mips_hook_call(rl_ctx *c, uint8_t *mem, uint64_t fn, uint64_t sp, const uint64_t *args,
+                                          unsigned n, uint64_t *f0);
+
 #endif

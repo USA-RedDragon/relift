@@ -1,0 +1,164 @@
+name: Deploy browser Launcher
+
+on:
+  workflow_dispatch:
+    inputs:
+      cli_tag:
+        description: Published cli-wasi-v tag
+        required: true
+        type: string
+      gb_tag:
+        description: Published runtime-gb-v tag
+        required: true
+        type: string
+      gba_tag:
+        description: Published runtime-gba-v tag
+        required: true
+        type: string
+      n64_tag:
+        description: Published runtime-n64-v tag
+        required: true
+        type: string
+      nds_tag:
+        description: Published runtime-nds-v tag
+        required: true
+        type: string
+      linux_tag:
+        description: Published runtime-linux-v tag with Library headers
+        required: true
+        type: string
+      toolchain_tag:
+        description: Published toolchain-llvm-wasm-v tag
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-launcher-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    if: github.repository == 'USA-RedDragon/relift' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/launcher-web-v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Verify the tagged source and derive the Launcher version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/ci/release-extras.sh verify-tag "$GITHUB_REF_NAME"
+          version=$(python3 -B launcher/web/release.py version "$GITHUB_REF_NAME")
+          printf 'RELIFT_LAUNCHER_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: launcher
+          key: browser-launcher
+      - name: Build the tagged Launcher and matching JavaScript glue
+        run: |
+          version=$(python3 -B launcher/web/release.py bindgen-version)
+          cargo install --locked --version "=$version" --root "$RUNNER_TEMP/bindgen" wasm-bindgen-cli
+          python3 -B launcher/web/build_rust.py relift-launcher "$PWD/launcher/target"
+          "$RUNNER_TEMP/bindgen/bin/wasm-bindgen" --target web --out-dir "$RUNNER_TEMP/browser-pkg" \
+            launcher/target/wasm32-unknown-unknown/release/relift-launcher.wasm
+      - name: Scan the browser package before the artifact handoff
+        run: bash scripts/ci/keyguard.sh "$RUNNER_TEMP/browser-pkg"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: browser-launcher-pkg
+          path: ${{ runner.temp }}/browser-pkg
+          if-no-files-found: error
+          retention-days: 1
+
+  stage:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26.13.0'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: browser-launcher-pkg
+          path: ${{ runner.temp }}/browser-pkg
+      - name: Fetch signed component releases and stage their site
+        env:
+          MANIFEST_PUBLIC_KEY_HEX: ${{ vars.MANIFEST_PUBLIC_KEY_HEX }}
+          CLI_TAG: ${{ inputs.cli_tag }}
+          GB_TAG: ${{ inputs.gb_tag }}
+          GBA_TAG: ${{ inputs.gba_tag }}
+          N64_TAG: ${{ inputs.n64_tag }}
+          NDS_TAG: ${{ inputs.nds_tag }}
+          LINUX_TAG: ${{ inputs.linux_tag }}
+          TOOLCHAIN_TAG: ${{ inputs.toolchain_tag }}
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          python3 -B launcher/web/release.py stage "$GITHUB_REF_NAME" "$RUNNER_TEMP/browser-site" \
+            --pkg "$RUNNER_TEMP/browser-pkg" --cli-tag "$CLI_TAG" --gb-tag "$GB_TAG" \
+            --gba-tag "$GBA_TAG" --n64-tag "$N64_TAG" \
+            --nds-tag "$NDS_TAG" --linux-tag "$LINUX_TAG" --toolchain-tag "$TOOLCHAIN_TAG"
+      - name: Scan both the staged payloads and their metadata before upload
+        run: |
+          python3 -B launcher/web/check_paths.py "$RUNNER_TEMP/browser-site"
+          bash scripts/ci/keyguard.sh "$RUNNER_TEMP/browser-site"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: browser-launcher-site
+          path: ${{ runner.temp }}/browser-site
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  deploy:
+    needs: stage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      MANIFEST_PUBLIC_KEY_HEX: ${{ vars.MANIFEST_PUBLIC_KEY_HEX }}
+      MIRROR_BASE: ${{ vars.MIRROR_BASE }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: browser-launcher-site
+          path: ${{ runner.temp }}/browser-site
+      - name: Verify the artifact and sign the site manifest
+        env:
+          MANIFEST_SIGNING_KEY: ${{ secrets.MANIFEST_SIGNING_KEY }}
+        run: |
+          : "${MANIFEST_SIGNING_KEY:?}" "${MANIFEST_PUBLIC_KEY_HEX:?}"
+          python3 -B launcher/web/release.py verify "$GITHUB_REF_NAME" "$RUNNER_TEMP/browser-site"
+          scripts/ci/release-extras.sh sign "$RUNNER_TEMP/browser-site"
+      - name: Verify the pinned signature on the exact staged site
+        run: python3 -B launcher/web/release.py verify --signed "$GITHUB_REF_NAME" "$RUNNER_TEMP/browser-site"
+      - name: Publish the immutable site and read back every public object
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          : "${MIRROR_BASE:?}" "${R2_ACCOUNT_ID:?}" "${R2_BUCKET:?}" "${R2_ACCESS_KEY_ID:?}" "${R2_SECRET_ACCESS_KEY:?}"
+          scripts/ci/release-extras.sh upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/browser-site"
+      - name: Check the public origin supports browser isolation and Wasm
+        run: |
+          url=$(python3 -B launcher/web/release.py headers "$GITHUB_REF_NAME" "$RUNNER_TEMP/browser-site")
+          printf 'Browser Launcher: <%s>\n' "$url" >> "$GITHUB_STEP_SUMMARY"

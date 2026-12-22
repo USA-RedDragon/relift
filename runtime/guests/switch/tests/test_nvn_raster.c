@@ -77,7 +77,7 @@ TEST(nvn_wide_lines_stop_only_when_the_draw_needs_them)
     CHECK_EQ(nvn_draw_cmd(&r, &set), RL_OK);
     CHECK_EQ(nvn_draw_fixed_state(&r, &k), RL_OK);
 }
-TEST(nvn_conservative_coverage_keeps_host_triangles_and_checks_other_limits)
+TEST(nvn_conservative_coverage_stops_on_an_inexact_host_footprint)
 {
     static nvn_gfx st;
     nvn_gfx_init(&st);
@@ -88,6 +88,7 @@ TEST(nvn_conservative_coverage_keeps_host_triangles_and_checks_other_limits)
     nvn_cmd dilate = { .op = NVN_CMD_SET_CONSERVATIVE_RASTER_DILATE };
     nvn_pipe_key k = { .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST };
     g.conservative_extra_max = 0.75f;
+    g.subpixel_bits = 8;
     CHECK_EQ(nvn_draw_cmd(&r, &enable), RL_OK);
     for (unsigned q = 0; q <= 3; q++) {
         float amount = q * 0.25f;
@@ -102,29 +103,31 @@ TEST(nvn_conservative_coverage_keeps_host_triangles_and_checks_other_limits)
     }
     g.conservative_raster = true;
     g.conservative_extra_max = 0.5f;
-    CHECK_EQ(nvn_draw_fixed_state(&r, &k), RL_OK);
-    CHECK_EQ(k.conservative_dilate, 2u);
+    CHECK_EQ(nvn_draw_fixed_state(&r, &k), RL_PENDING);
     g.conservative_extra_max = 0.75f;
     g.conservative_step = 0.5f;
-    CHECK_EQ(nvn_draw_fixed_state(&r, &k), RL_OK);
-    CHECK_EQ(k.conservative_dilate, 2u);
+    CHECK_EQ(nvn_draw_fixed_state(&r, &k), RL_PENDING);
     g.conservative_step = 0.25f;
     g.conservative_base = 1.0f / 512;
-    CHECK_EQ(nvn_draw_fixed_state(&r, &k), RL_OK);
-    CHECK_EQ(k.conservative_raster, 1u);
-    g.conservative_degenerate_triangles = true;
-    CHECK_EQ(nvn_draw_fixed_state(&r, &k), RL_OK);
-    CHECK_EQ(k.conservative_dilate, 3u);
+    CHECK_EQ(nvn_draw_fixed_state(&r, &k), RL_PENDING);
     g.conservative_base = 0;
-    CHECK_EQ(nvn_draw_fixed_state(&r, &k), RL_OK);
-    CHECK_EQ(k.conservative_raster, 1u);
+    g.conservative_degenerate_triangles = true;
+    CHECK_EQ(nvn_draw_fixed_state(&r, &k), RL_PENDING);
+    g.conservative_degenerate_triangles = false;
     g.conservative_extra_max = 0;
     g.conservative_step = 0;
-    CHECK_EQ(nvn_draw_fixed_state(&r, &k), RL_OK);
-    CHECK_EQ(k.conservative_dilate, 0u);
+    CHECK_EQ(nvn_draw_fixed_state(&r, &k), RL_PENDING);
     CHECK_EQ(st.conservative_dilate, 3u);
     g.conservative_extra_max = 0.75f;
-    g.conservative_degenerate_triangles = false;
+    st.subpixel_x = 1;
+    CHECK_EQ(nvn_draw_fixed_state(&r, &k), RL_PENDING);
+    st.subpixel_y = 1;
+    CHECK_EQ(nvn_draw_fixed_state(&r, &k), RL_PENDING);
+    g.subpixel_bits = 9;
+    CHECK_EQ(nvn_draw_fixed_state(&r, &k), RL_OK);
+    CHECK_EQ(k.conservative_raster, 1u);
+    st.subpixel_x = st.subpixel_y = 0;
+    g.subpixel_bits = 8;
     k.topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
     CHECK_EQ(nvn_draw_fixed_state(&r, &k), RL_PENDING);
     g.conservative_points_lines = true;

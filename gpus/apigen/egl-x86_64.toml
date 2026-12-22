@@ -35,7 +35,7 @@ EGLNativePixmapType = "unsigned long"
 [thunks]
 # egl_hand.c (runtime/gpuapi/lp64): the display and window surfaces are relift's own, not the
 # guest's lifted X11 connection, and eglGetProcAddress gives guest thunk addresses.
-hand_commands = ["eglChooseConfig", "eglCreateImage", "eglCreateImageKHR", "eglCreatePlatformWindowSurface", "eglCreatePlatformWindowSurfaceEXT", "eglCreateStreamFromFileDescriptorKHR", "eglCreateWindowSurface", "eglDebugMessageControlKHR", "eglDestroySurface", "eglGetConfigAttrib", "eglGetDisplay", "eglGetPlatformDisplay", "eglGetPlatformDisplayEXT", "eglGetProcAddress", "eglGetStreamFileDescriptorKHR", "eglLockSurfaceKHR", "eglQueryDebugKHR", "eglSwapBuffers", "eglSwapBuffersWithDamageEXT", "eglSwapBuffersWithDamageKHR"]
+hand_commands = ["eglCreateContext", "eglDestroyContext", "eglMakeCurrent", "eglReleaseThread", "eglTerminate", "eglChooseConfig", "eglCreateImage", "eglCreateImageKHR", "eglCreatePlatformWindowSurface", "eglCreatePlatformWindowSurfaceEXT", "eglCreateStreamFromFileDescriptorKHR", "eglCreateWindowSurface", "eglDebugMessageControlKHR", "eglDestroySurface", "eglGetConfigAttrib", "eglGetDisplay", "eglGetPlatformDisplay", "eglGetPlatformDisplayEXT", "eglGetProcAddress", "eglGetStreamFileDescriptorKHR", "eglLockSurfaceKHR", "eglQueryDebugKHR", "eglSwapBuffers", "eglSwapBuffersWithDamageEXT", "eglSwapBuffersWithDamageKHR"]
 # A client buffer is an integer name for the client API, not an EGL object.
 as_integer = ["EGLClientBuffer"]
 # The X11 platform passes a pointer to a Window or Pixmap XID.

@@ -22,6 +22,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 
 /** @brief Whether attribution is on for this process (set once by nvn_attr_setup or a test). */
 extern int nvn_attr_active;
@@ -48,6 +49,9 @@ void nvn_attr_mark(const char *segment);
 /** @brief Adds ns to the sampled estimate of piece (one call in 256 of a per-command piece; reported times 256, outside
  * the frame's split). Each call counts one sample. */
 void nvn_attr_sample(const char *piece, int64_t ns);
+void nvn_attr_item_begin(uint64_t seq, const char *entry, uint32_t cmds, uint64_t pool, uint64_t start, bool waited);
+void nvn_attr_item_end(bool waited);
+void nvn_attr_items_set(FILE *f, int64_t min_ns);
 /** @brief Ends a present on the attributed thread: the frame since the last one is split and filed under arm (-1: no A/B). */
 void nvn_attr_present(int arm);
 /** @brief Logs the per-present split since the last report, per arm, and rewrites the totals file. */

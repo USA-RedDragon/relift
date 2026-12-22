@@ -3,28 +3,6 @@
  * @brief Queue submits, with secondary command buffers submitted through a
  * primary.
  *
- * The console driver runs a secondary command buffer handed straight to
- * vkQueueSubmit, and a game does that; MoltenVK refuses it. A secondary that
- * reaches a submit is replaced by a primary of the layer's own that executes
- * it. The primary is recorded again when the guest has begun the secondary
- * again since: the guest may only do that once its earlier submits are
- * done, and so then the primary is not pending either.
- *
- * A game also frees or begins again a secondary it has just submitted,
- * without waiting for it (a game's movie player at the end of a movie),
- * which the console driver allows. The primary that runs it is the layer's
- * own and freeing or recording a pending command buffer is undefined on the
- * host, so each submit that runs primaries also signals a fence of the
- * layer's (an empty submit after it on the same queue), and a primary let
- * go of while its fence is unsignaled waits on a list until a later submit
- * or the device's end finds the fence signaled. Nothing waits on the host.
- *
- * The console driver also begins a secondary without inheritance info, which
- * a game does and Vulkan does not allow, and records whole render passes in
- * it, which Vulkan allows only in a primary (the Adreno 830 driver faults
- * executing such a secondary). Such a begin records into a primary twin of
- * the buffer instead, from the same pool, which the submit takes as it is;
- * a later begin with inheritance info goes back to the secondary.
  */
 #include "vkf.h"
 #include <relift/finish.h>
@@ -41,6 +19,7 @@ typedef struct vkf_wsub {
     bool sent;
     /** @brief The fence was seen signaled. */
     bool done;
+    VkQueue untracked_queue;
     /** @brief Next in the device's list. */
     struct vkf_wsub *next;
 } vkf_wsub;
@@ -55,6 +34,7 @@ typedef struct vkf_wdead {
     VkCommandPool pool;
     /** @brief Destroy pool rather than free guest from it. */
     bool destroy_pool;
+    bool pool_owns_guest;
     /** @brief The submissions to wait for, one reference each. */
     vkf_wsub **subs;
     /** @brief Number of subs. */
@@ -63,27 +43,37 @@ typedef struct vkf_wdead {
     struct vkf_wdead *next;
 } vkf_wdead;
 
+typedef struct vkf_wrap_queue {
+    VkQueue queue;
+    vkf_wsub *sub;
+} vkf_wrap_queue;
+
 /** @brief The primary that runs one secondary, or for a primary twin only the submissions that ran it. */
 typedef struct vkf_wrapper {
-    /** @brief Host primary command buffer, from the device's wrap pool; NULL for a twin. */
     VkCommandBuffer primary;
-    /** @brief The secondary's begin count when the primary was recorded. */
     uint64_t gen;
-    /** @brief The guest pool of the secondary or twin. */
     VkCommandPool pool;
-    /** @brief The submissions that last ran the primary, one per queue (at most two queues kept, the latest first). */
-    vkf_wsub *sub[2];
-    /** @brief The queue of each of sub. */
-    VkQueue queue[2];
+    size_t nqueues, capacity;
+    vkf_wrap_queue queues[];
 } vkf_wrapper;
+
+static vkf_wrapper *new_wrapper(const vkf_dev *d)
+{
+    size_t queues = d->host_queues;
+    if (queues > (SIZE_MAX - sizeof(vkf_wrapper)) / sizeof(vkf_wrap_queue))
+        rl_stop("vk", "queue wrapper size overflow");
+    vkf_wrapper *w = calloc(1, sizeof *w + queues * sizeof(vkf_wrap_queue));
+    if (!w)
+        rl_stop("vk", "cannot allocate queue wrapper");
+    w->capacity = queues;
+    return w;
+}
 
 static bool sub_done(const vkf_fns *fns, VkDevice dev, vkf_wsub *u)
 {
     if (!u)
         return true;
-    if (!u->sent)
-        return false;
-    if (!u->done)
+    if (u->sent && !u->done)
         u->done = VKF_FN(fns, vkGetFenceStatus)(dev, u->fence) == VK_SUCCESS;
     return u->done;
 }
@@ -94,32 +84,37 @@ static void sub_put(vkf_wsub *u)
         u->refs--;
 }
 
-static void free_guest(const vkf_fns *fns, VkDevice dev, vkf_wdead *e)
+static void free_guest(const vkf_fns *fns, VkDevice dev, vkf_dev *d, vkf_wdead *e)
 {
-    for (int i = 0; i < 2; i++)
-        if (e->guest[i])
+    for (int i = 0; i < 2; i++) {
+        if (!e->guest[i])
+            continue;
+        vkf_decode_cb_reset(fns, dev, d, e->guest[i], true);
+        if (!e->pool_owns_guest)
             VKF_FN(fns, vkFreeCommandBuffers)(dev, e->pool, 1, &e->guest[i]);
+    }
 }
 
-static bool wrapper_idle(const vkf_fns *fns, VkDevice dev, vkf_wrapper *w)
+static bool wrapper_idle(const vkf_fns *fns, VkDevice dev, const vkf_wrapper *w)
 {
-    return sub_done(fns, dev, w->sub[0]) && sub_done(fns, dev, w->sub[1]);
+    for (size_t i = 0; i < w->nqueues; i++)
+        if (!sub_done(fns, dev, w->queues[i].sub))
+            return false;
+    return true;
 }
 
 /** @brief Moves w's submissions into e. Wrap lock held. */
 static void take_subs(vkf_wdead *e, vkf_wrapper *w)
 {
-    if (!w)
+    if (!w || !w->nqueues)
         return;
-    vkf_wsub **subs = realloc(e->subs, (e->nsubs + 2) * sizeof *subs);
+    vkf_wsub **subs = realloc(e->subs, (e->nsubs + w->nqueues) * sizeof *subs);
     if (!subs)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("vk", "cannot allocate retired submissions");
     e->subs = subs;
-    for (int i = 0; i < 2; i++)
-        if (w->sub[i]) {
-            e->subs[e->nsubs++] = w->sub[i];
-            w->sub[i] = NULL;
-        }
+    for (size_t i = 0; i < w->nqueues; i++)
+        e->subs[e->nsubs++] = w->queues[i].sub;
+    w->nqueues = 0;
 }
 
 /** @brief Moves w's submissions into a new retired entry for primary and pool. Wrap lock held. */
@@ -127,7 +122,7 @@ static vkf_wdead *retire(vkf_dev *d, vkf_wrapper *w, VkCommandBuffer primary, Vk
 {
     vkf_wdead *e = calloc(1, sizeof *e);
     if (!e)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("vk", "cannot allocate retirement record");
     e->primary = primary;
     e->pool = pool;
     take_subs(e, w);
@@ -154,7 +149,7 @@ static void reap(const vkf_fns *fns, VkDevice dev, vkf_dev *d)
         if (e->destroy_pool)
             VKF_FN(fns, vkDestroyCommandPool)(dev, e->pool, NULL);
         else
-            free_guest(fns, dev, e);
+            free_guest(fns, dev, d, e);
         for (uint32_t i = 0; i < e->nsubs; i++)
             sub_put(e->subs[i]);
         free(e->subs);
@@ -162,21 +157,33 @@ static void reap(const vkf_fns *fns, VkDevice dev, vkf_dev *d)
     }
     for (vkf_wsub **pu = &d->wsubs; *pu;) {
         vkf_wsub *u = *pu;
-        if (u->refs || (u->sent && !sub_done(fns, dev, u))) {
+        if (u->refs || ((u->sent || u->untracked_queue) && !sub_done(fns, dev, u))) {
             pu = &u->next;
             continue;
         }
         *pu = u->next;
-        if (u->sent)
-            VKF_FN(fns, vkResetFences)(dev, 1, &u->fence);
+        if (!u->fence) {
+            free(u);
+            continue;
+        }
+        if (u->sent) {
+            VkResult reset = vkf_device_result(d, VKF_FN(fns, vkResetFences)(dev, 1, &u->fence));
+            if (reset != VK_SUCCESS) {
+                rl_log(RL_LOG_WARN, "vk", "vkResetFences: discarding tracking fence %p after reset failed (%d)",
+                       (void *)u->fence, (int)reset);
+                VKF_FN(fns, vkDestroyFence)(dev, u->fence, NULL);
+                free(u);
+                continue;
+            }
+        }
+        u->untracked_queue = NULL;
         u->sent = u->done = false;
         u->next = d->wsub_free;
         d->wsub_free = u;
     }
 }
 
-/** @brief A fresh submission record with its fence unsignaled, or NULL. Wrap lock held. */
-static vkf_wsub *sub_new(const vkf_fns *fns, VkDevice dev, vkf_dev *d)
+static vkf_wsub *sub_new(const vkf_fns *fns, VkDevice dev, vkf_dev *d, VkResult *result)
 {
     vkf_wsub *u = d->wsub_free;
     if (u)
@@ -184,16 +191,47 @@ static vkf_wsub *sub_new(const vkf_fns *fns, VkDevice dev, vkf_dev *d)
     else {
         u = calloc(1, sizeof *u);
         if (!u)
-            rl_finish_exit(RL_EXIT_SOFTWARE);
+            rl_stop("vk", "cannot allocate submission record");
         VkFenceCreateInfo fci = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
-        if (VKF_FN(fns, vkCreateFence)(dev, &fci, NULL, &u->fence) < 0) {
-            free(u);
-            return NULL;
-        }
+        *result = vkf_device_result(d, VKF_FN(fns, vkCreateFence)(dev, &fci, NULL, &u->fence));
+        if (*result != VK_SUCCESS)
+            u->fence = NULL;
     }
     u->next = d->wsubs;
     d->wsubs = u;
     return u;
+}
+
+static VkResult prepare_backing(vkf_call *k, VkCommandBuffer *backing, bool primary)
+{
+    vkf_obj *o = k->obj;
+    VkDevice dev = o->parent->host;
+    vkf_dev *d = o->dev;
+    uint64_t key = (uint64_t)(uintptr_t)*backing;
+    pthread_mutex_lock(&d->wrap_lock);
+    vkf_wrapper *w = key ? vkf_map_get(d->wraps, key) : NULL;
+    VkResult r = VK_SUCCESS;
+    if (!key || (w && !wrapper_idle(k->fns, dev, w))) {
+        VkCommandBufferAllocateInfo ai = {
+            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+            .commandPool = (VkCommandPool)(uintptr_t)o->pool,
+            .level = primary ? VK_COMMAND_BUFFER_LEVEL_PRIMARY : VK_COMMAND_BUFFER_LEVEL_SECONDARY,
+            .commandBufferCount = 1,
+        };
+        VkCommandBuffer fresh = NULL;
+        r = VKF_FN(k->fns, vkAllocateCommandBuffers)(dev, &ai, &fresh);
+        if (r == VK_SUCCESS) {
+            if (w) {
+                vkf_wdead *dead = retire(d, w, w->primary, w->pool);
+                dead->guest[0] = *backing;
+                vkf_map_put(d->wraps, key, NULL);
+                free(w);
+            }
+            *backing = fresh;
+        }
+    }
+    pthread_mutex_unlock(&d->wrap_lock);
+    return r;
 }
 
 static uint64_t g_begins;
@@ -209,26 +247,17 @@ uint64_t vkh_vkBeginCommandBuffer(rl_ctx *restrict c, uint8_t *mem)
     vkf_obj *o = k.obj;
     if (o->secondary && bi) {
         bool primary = !bi->pInheritanceInfo && !(bi->flags & VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT);
-        if (primary && !o->other) {
-            VkCommandBufferAllocateInfo ai = {
-                .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-                .commandPool = (VkCommandPool)(uintptr_t)o->pool,
-                .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-                .commandBufferCount = 1,
-            };
-            VkCommandBuffer twin = NULL;
-            if (VKF_FN(k.fns, vkAllocateCommandBuffers)(o->parent->host, &ai, &twin) >= 0) {
-                o->other = twin;
-                if (rl_once(0x5457494e00000000ull))
-                    rl_log(RL_LOG_INFO, "vk", "the guest begins secondary command buffers as primaries; they record into primaries");
-            }
+        bool switch_level = primary != o->as_primary;
+        VkCommandBuffer backing = switch_level ? o->other : cb;
+        VkResult r = prepare_backing(&k, &backing, primary);
+        if (r != VK_SUCCESS) {
+            c->x[0] = (uint32_t)vkf_result(&k, VKG_vkBeginCommandBuffer, r);
+            return vkf_end(&k);
         }
-        if (o->other && primary != o->as_primary) {
-            vkf_obj_swap_twin(o);
-            o->as_primary = primary;
-            cb = o->host;
-        }
-        o->begin_flags = bi->flags;
+        if (switch_level || backing != cb)
+            vkf_obj_replace_host(o, backing, switch_level);
+        o->as_primary = primary;
+        cb = backing;
         o->gen = __atomic_add_fetch(&g_begins, 1, __ATOMIC_RELAXED);
         if (!o->as_primary && !bi->pInheritanceInfo) {
             VkCommandBufferInheritanceInfo *inh = vkf_alloc(&k, sizeof *inh);
@@ -236,6 +265,7 @@ uint64_t vkh_vkBeginCommandBuffer(rl_ctx *restrict c, uint8_t *mem)
             bi->pInheritanceInfo = inh;
         }
     }
+    o->begin_flags = bi ? bi->flags : 0;
     vkf_depth_cb_begin(o, bi);
     vkf_split_reset(o);
     if (bi && bi->pInheritanceInfo)
@@ -272,9 +302,7 @@ static void twin_used(vkf_call *k, vkf_dev *d, const vkf_obj *o, VkCommandBuffer
     pthread_mutex_lock(&d->wrap_lock);
     vkf_wrapper *w = vkf_map_get(d->wraps, (uint64_t)(uintptr_t)cb);
     if (!w) {
-        w = calloc(1, sizeof *w);
-        if (!w)
-            rl_finish_exit(RL_EXIT_SOFTWARE);
+        w = new_wrapper(d);
         w->pool = (VkCommandPool)(uintptr_t)o->pool;
         vkf_map_put(d->wraps, (uint64_t)(uintptr_t)cb, w);
     }
@@ -310,9 +338,7 @@ static VkCommandBuffer wrapped(vkf_call *k, VkDevice dev, vkf_dev *d, VkCommandB
     }
     vkf_wrapper *w = d->wrap_pool ? vkf_map_get(d->wraps, (uint64_t)(uintptr_t)cb) : NULL;
     if (d->wrap_pool && !w) {
-        w = calloc(1, sizeof *w);
-        if (!w)
-            rl_finish_exit(RL_EXIT_SOFTWARE);
+        w = new_wrapper(d);
         VkCommandBufferAllocateInfo ai = {
             .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
             .commandPool = d->wrap_pool,
@@ -360,29 +386,57 @@ static VkCommandBuffer wrapped(vkf_call *k, VkDevice dev, vkf_dev *d, VkCommandB
 }
 
 /** @brief After a submit to q that ran the primaries of used: an empty submit signals a fence of the layer's when they are done. Queue lock held. */
-static void track(vkf_call *k, VkDevice dev, vkf_dev *d, VkQueue q, const vkf_used *used)
+static VkResult track(vkf_call *k, VkDevice dev, vkf_dev *d, VkQueue q, const vkf_used *used, const char *call)
 {
     pthread_mutex_lock(&d->wrap_lock);
     reap(k->fns, dev, d);
-    vkf_wsub *u = used->n ? sub_new(k->fns, dev, d) : NULL;
-    if (u && vkf_device_result(d, VKF_FN(k->fns, vkQueueSubmit)(q, 0, NULL, u->fence)) >= 0)
-        u->sent = true;
-    for (uint32_t i = 0; u && u->sent && i < used->n; i++) {
+    VkResult marker = VK_SUCCESS;
+    const char *failure = "creating the tracking fence";
+    vkf_wsub *u = used->n ? sub_new(k->fns, dev, d, &marker) : NULL;
+    if (u && marker == VK_SUCCESS) {
+        failure = "submitting the tracking marker";
+        marker = vkf_device_result(d, VKF_FN(k->fns, vkQueueSubmit)(q, 0, NULL, u->fence));
+        u->sent = marker == VK_SUCCESS;
+    }
+    if (u && !u->sent)
+        u->untracked_queue = q;
+    for (uint32_t i = 0; u && i < used->n; i++) {
         vkf_wrapper *w = vkf_map_get(d->wraps, (uint64_t)(uintptr_t)used->cb[i]);
-        if (!w || (w->sub[0] == u))
+        if (!w)
             continue;
-        int slot = w->queue[0] == q || !w->sub[0] ? 0 : 1;
-        if (slot == 1) {
-            sub_put(w->sub[1]);
-            w->sub[1] = w->sub[0];
-            w->queue[1] = w->queue[0];
-        } else
-            sub_put(w->sub[0]);
-        w->sub[0] = u;
-        w->queue[0] = q;
+        size_t slot = 0;
+        while (slot < w->nqueues && w->queues[slot].queue != q)
+            slot++;
+        if (slot == w->nqueues) {
+            if (slot == w->capacity) {
+                rl_stop("vk", "wrapper submitted on a queue outside the device's queue set");
+            }
+            w->nqueues++;
+        } else {
+            if (w->queues[slot].sub == u)
+                continue;
+            sub_put(w->queues[slot].sub);
+        }
+        w->queues[slot] = (vkf_wrap_queue){q, u};
         u->refs++;
     }
     pthread_mutex_unlock(&d->wrap_lock);
+    if (marker == VK_SUCCESS)
+        return VK_SUCCESS;
+
+    rl_log(RL_LOG_WARN, "vk", "%s: queue %p accepted work but %s failed (%d); waiting for completion",
+           call, (void *)q, failure, (int)marker);
+    vkf_wait_enter(k, 1);
+    VkResult idle = vkf_device_result(d, VKF_FN(k->fns, vkQueueWaitIdle)(q));
+    if (idle == VK_SUCCESS || idle == VK_ERROR_DEVICE_LOST) {
+        pthread_mutex_lock(&d->wrap_lock);
+        u->done = true;
+        pthread_mutex_unlock(&d->wrap_lock);
+    } else {
+        rl_log(RL_LOG_WARN, "vk", "%s: queue %p wait failed (%d); retaining pending backing",
+               call, (void *)q, (int)idle);
+    }
+    return idle == VK_ERROR_DEVICE_LOST || marker == VK_ERROR_DEVICE_LOST ? VK_ERROR_DEVICE_LOST : VK_SUCCESS;
 }
 
 static const VkCommandBuffer *wrap_list(vkf_call *k, VkDevice dev, vkf_dev *d, const VkCommandBuffer *cbs, uint32_t n, vkf_used *used)
@@ -401,6 +455,42 @@ static const VkCommandBuffer *wrap_list(vkf_call *k, VkDevice dev, vkf_dev *d, c
     return out ? out : cbs;
 }
 
+void vkf_sparse_enter(vkf_call *k)
+{
+    vkf_queue_enter(k);
+    vkf_dev *d = k->obj->dev;
+    if (!d->decoding)
+        return;
+    uint32_t count = (uint32_t)k->c->x[1];
+    const VkBindSparseInfo *info = vkg_ain_VkBindSparseInfo(k, k->c->x[2], count);
+    for (uint32_t i = 0; info && i < count; i++) {
+        for (uint32_t j = 0; j < info[i].bufferBindCount; j++) {
+            const VkSparseBufferMemoryBindInfo *buf = &info[i].pBufferBinds[j];
+            for (uint32_t b = 0; b < buf->bindCount; b++) {
+                const VkSparseMemoryBind *bind = &buf->pBinds[b];
+                vkf_mem_gpu_write(d, (uint64_t)(uintptr_t)bind->memory, bind->memoryOffset, bind->size,
+                                  (uint64_t)(uintptr_t)buf->buffer, false);
+            }
+        }
+        for (uint32_t j = 0; j < info[i].imageOpaqueBindCount; j++) {
+            const VkSparseImageOpaqueMemoryBindInfo *img = &info[i].pImageOpaqueBinds[j];
+            for (uint32_t b = 0; b < img->bindCount; b++) {
+                const VkSparseMemoryBind *bind = &img->pBinds[b];
+                vkf_mem_gpu_write(d, (uint64_t)(uintptr_t)bind->memory, bind->memoryOffset, bind->size,
+                                  (uint64_t)(uintptr_t)img->image, true);
+            }
+        }
+        for (uint32_t j = 0; j < info[i].imageBindCount; j++) {
+            const VkSparseImageMemoryBindInfo *img = &info[i].pImageBinds[j];
+            for (uint32_t b = 0; b < img->bindCount; b++) {
+                const VkSparseImageMemoryBind *bind = &img->pBinds[b];
+                vkf_mem_gpu_write(d, (uint64_t)(uintptr_t)bind->memory, bind->memoryOffset, VK_WHOLE_SIZE,
+                                  (uint64_t)(uintptr_t)img->image, true);
+            }
+        }
+    }
+}
+
 static VkDevice queue_device(vkf_call *k) { return (VkDevice)k->obj->parent->host; }
 
 uint64_t vkh_vkQueueSubmit(rl_ctx *restrict c, uint8_t *mem)
@@ -413,8 +503,14 @@ uint64_t vkh_vkQueueSubmit(rl_ctx *restrict c, uint8_t *mem)
     uint32_t n = (uint32_t)c->x[1];
     VkSubmitInfo *si = vkg_ain_VkSubmitInfo(&k, c->x[2], n);
     vkf_dev *d = k.obj->dev;
-    for (uint32_t i = 0; d->decoding && si && i < n; i++)
-        vkf_decode_uploads(&k, queue_device(&k), si[i].pCommandBuffers, si[i].commandBufferCount);
+    for (uint32_t i = 0; d->decoding && si && i < n; i++) {
+        const bool waits = si[i].waitSemaphoreCount != 0;
+        VkResult ready = vkf_decode_uploads(&k, queue_device(&k), si[i].pCommandBuffers, si[i].commandBufferCount, waits, "vkQueueSubmit");
+        if (ready != VK_SUCCESS) {
+            c->x[0] = (uint32_t)vkf_result(&k, VKG_vkQueueSubmit, ready);
+            return vkf_end(&k);
+        }
+    }
     vkf_used used = { 0 };
     if (__atomic_load_n(&d->secondaries, __ATOMIC_RELAXED))
         for (uint32_t i = 0; si && i < n; i++)
@@ -423,10 +519,11 @@ uint64_t vkh_vkQueueSubmit(rl_ctx *restrict c, uint8_t *mem)
     vkf_queue_enter(&k);
     VkResult r = vkf_device_result(d, VKF_FN(k.fns, vkQueueSubmit)(q, n, si, (VkFence)(uintptr_t)c->x[3]));
     if (r >= 0 && (used.n || d->wdead))
-        track(&k, queue_device(&k), d, q, &used);
+        r = track(&k, queue_device(&k), d, q, &used, "vkQueueSubmit");
     if (r >= 0)
         vkf_settle(d, k.fns, q);
     vkf_queue_unlock(&k);
+    vkf_wait_return(&k);
     c->x[0] = (uint32_t)vkf_result(&k, VKG_vkQueueSubmit, r);
     return vkf_end(&k);
 }
@@ -444,9 +541,16 @@ uint64_t vkh_vkQueueSubmit2(rl_ctx *restrict c, uint8_t *mem)
     uint32_t n = (uint32_t)c->x[1];
     VkSubmitInfo2 *si = vkg_ain_VkSubmitInfo2(&k, c->x[2], n);
     vkf_dev *d = k.obj->dev;
-    for (uint32_t i = 0; d->decoding && si && i < n; i++)
-        for (uint32_t j = 0; j < si[i].commandBufferInfoCount; j++)
-            vkf_decode_uploads(&k, queue_device(&k), &si[i].pCommandBufferInfos[j].commandBuffer, 1);
+    for (uint32_t i = 0; d->decoding && si && i < n; i++) {
+        const bool waits = si[i].waitSemaphoreInfoCount != 0;
+        for (uint32_t j = 0; j < si[i].commandBufferInfoCount; j++) {
+            VkResult ready = vkf_decode_uploads(&k, queue_device(&k), &si[i].pCommandBufferInfos[j].commandBuffer, 1, waits, "vkQueueSubmit2");
+            if (ready != VK_SUCCESS) {
+                c->x[0] = (uint32_t)vkf_result(&k, VKG_vkQueueSubmit2, ready);
+                return vkf_end(&k);
+            }
+        }
+    }
     vkf_used used = { 0 };
     if (__atomic_load_n(&d->secondaries, __ATOMIC_RELAXED))
         for (uint32_t i = 0; si && i < n; i++) {
@@ -457,10 +561,11 @@ uint64_t vkh_vkQueueSubmit2(rl_ctx *restrict c, uint8_t *mem)
     vkf_queue_enter(&k);
     VkResult r = vkf_device_result(d, fn(q, n, si, (VkFence)(uintptr_t)c->x[3]));
     if (r >= 0 && (used.n || d->wdead))
-        track(&k, queue_device(&k), d, q, &used);
+        r = track(&k, queue_device(&k), d, q, &used, "vkQueueSubmit2");
     if (r >= 0)
         vkf_settle(d, k.fns, q);
     vkf_queue_unlock(&k);
+    vkf_wait_return(&k);
     c->x[0] = (uint32_t)vkf_result(&k, VKG_vkQueueSubmit2, r);
     return vkf_end(&k);
 }
@@ -482,10 +587,9 @@ bool vkf_wrap_drop(const vkf_fns *fns, void *dev, vkf_dev *d, void *secondary, v
         for (int i = 0; i < 2; i++) {
             if (w[i] && w[i]->primary)
                 VKF_FN(fns, vkFreeCommandBuffers)((VkDevice)dev, d->wrap_pool, 1, &w[i]->primary);
-            if (w[i]) {
-                sub_put(w[i]->sub[0]);
-                sub_put(w[i]->sub[1]);
-            }
+            if (w[i])
+                for (size_t j = 0; j < w[i]->nqueues; j++)
+                    sub_put(w[i]->queues[j].sub);
         }
     else {
         vkf_wdead *e = retire(d, w[0], w[0] ? w[0]->primary : NULL, (w[0] ? w[0] : w[1])->pool);
@@ -516,10 +620,10 @@ bool vkf_wrap_pool_destroy(const vkf_fns *fns, void *dev, vkf_dev *d, uint64_t p
         keep->destroy_pool = true;
         keep->subs = calloc(n, sizeof *keep->subs);
         if (!keep->subs)
-            rl_finish_exit(RL_EXIT_SOFTWARE);
+            rl_stop("vk", "cannot allocate command pool submissions");
         for (vkf_wdead *e = d->wdead; e; e = e->next)
             if (e != keep && !e->destroy_pool && e->pool == p) {
-                e->guest[0] = e->guest[1] = NULL;
+                e->pool_owns_guest = true;
                 for (uint32_t i = 0; i < e->nsubs; i++) {
                     keep->subs[keep->nsubs++] = e->subs[i];
                     e->subs[i]->refs++;
@@ -540,15 +644,24 @@ static void free_one(uint64_t key, void *value, void *user)
 
 void vkf_wrap_device_teardown(const vkf_fns *fns, void *dev, vkf_dev *d)
 {
-    for (vkf_wsub *u = d->wsubs; u; u = u->next)
-        if (u->sent && !u->done)
+    for (vkf_wsub *u = d->wsubs; u; u = u->next) {
+        if (u->done)
+            continue;
+        if (u->untracked_queue) {
+            VkResult idle = vkf_device_result(d, VKF_FN(fns, vkQueueWaitIdle)(u->untracked_queue));
+            if (idle != VK_SUCCESS && idle != VK_ERROR_DEVICE_LOST) {
+                rl_stop("vk", "vkDestroyDevice: queue %p still has untracked work after wait failed (%d)",
+                       (void *)u->untracked_queue, (int)idle);
+            }
+        } else if (u->sent)
             vkf_device_result(d, VKF_FN(fns, vkWaitForFences)((VkDevice)dev, 1, &u->fence, VK_TRUE, UINT64_MAX));
+    }
     for (vkf_wdead *e = d->wdead; e;) {
         vkf_wdead *next = e->next;
         if (e->destroy_pool)
             VKF_FN(fns, vkDestroyCommandPool)((VkDevice)dev, e->pool, NULL);
         else
-            free_guest(fns, (VkDevice)dev, e);
+            free_guest(fns, (VkDevice)dev, d, e);
         free(e->subs);
         free(e);
         e = next;
@@ -557,7 +670,8 @@ void vkf_wrap_device_teardown(const vkf_fns *fns, void *dev, vkf_dev *d)
     for (int l = 0; l < 2; l++)
         for (vkf_wsub *u = l ? d->wsub_free : d->wsubs; u;) {
             vkf_wsub *next = u->next;
-            VKF_FN(fns, vkDestroyFence)((VkDevice)dev, u->fence, NULL);
+            if (u->fence)
+                VKF_FN(fns, vkDestroyFence)((VkDevice)dev, u->fence, NULL);
             free(u);
             u = next;
         }

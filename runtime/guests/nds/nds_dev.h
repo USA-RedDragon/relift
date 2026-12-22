@@ -150,6 +150,8 @@ typedef struct nds_rtc {
 void nds_cart_reset(rl_nds *m);
 /** @brief Posts the slot's event once the scheduler exists. */
 void nds_cart_attach(rl_nds *m);
+/** @brief Release the installed peripheral once at final shutdown, including on a terminal CPU fiber. */
+void nds_slot1_dispose(rl_nds *m);
 /** @brief Registers 0x1A0 to 0x1BB and the data port (word offset off) at tick now. */
 uint32_t nds_cart_read(rl_nds *m, uint32_t off, uint64_t now);
 /** @brief nds_cart_read for a debugger: no settle, and the data port gives the last word without taking the next. */
@@ -158,6 +160,8 @@ uint32_t nds_cart_peek(const rl_nds *m, uint32_t off, uint64_t now);
 void nds_cart_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t now);
 /** @brief Raises a cartridge DMA request for tick t if a word waits in the data port. */
 void nds_cart_poke(rl_nds *m, uint64_t t);
+
+void nds_declare_device_settings(void);
 
 /** @brief Starts a chip of kind with len bytes (kind NDS_BK_NONE for none); false when the size does not fit the kind. */
 bool nds_bk_set(nds_backup *b, nds_bk_kind kind, uint32_t len);

@@ -13,10 +13,14 @@ pub mod bundled;
 pub mod cache;
 pub mod check;
 pub mod conflicts;
+pub mod cpus;
 pub(crate) mod data;
+pub mod guest;
 pub mod hooks;
 pub mod preview;
+#[path = "../handheld_patch.rs"]
 pub mod rom;
+mod sources;
 pub mod stage;
 pub mod user;
 

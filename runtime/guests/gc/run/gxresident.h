@@ -35,6 +35,10 @@ static inline void gc_register_resident(rlfl *fl, rl_gxvk *vk)
     if (!rl_setting_bool("gpu.gc_resident") || !rlfl_set_texture_views_v1 || !rlfl_view_epoch_v1)
         return;
     rlfl_texture_views_v1 views = rl_gxvk_views(vk);
+#if defined(__linux__)
+    if (!rl_gxvk_bind_views(vk, fl, &views, true))
+#else
     if (!rlfl_set_texture_views_v1(fl, &views))
+#endif
         rl_gxvk_copy_epoch(vk, rlfl_view_epoch_v1(fl));
 }

@@ -10,6 +10,8 @@
 #include "../vendorup.h"
 
 #include <relift/hwprofile.h>
+#include <relift/post.h>
+#include <relift/sceneup.h>
 #include <relift/settings.h>
 #include <relift/upscale.h>
 
@@ -65,6 +67,71 @@ TEST(hwprofile_shared_memory_and_little_ram_lower_the_tier)
     CHECK_EQ(rl_hw_tier(&h), 5);
     h.vram_mb = 0;
     CHECK_EQ(rl_hw_tier(&h), 1);
+}
+
+static void check_sceneup_size(uint32_t fit_w, uint32_t fit_h,
+                               uint32_t expected_w, uint32_t expected_h) {
+  uint32_t w = 0, h = 0;
+  CHECK(rl_sceneup_size(1280, 720, fit_w, fit_h, &w, &h));
+  CHECK_EQ(w, expected_w);
+  CHECK_EQ(h, expected_h);
+}
+
+TEST(hwprofile_high_tiers_use_fitted_scene_size_for_each_vendor) {
+  static const struct {
+    uint32_t vendor;
+    uint32_t upscaler;
+  } cases[] = {{RL_HW_AMD, RL_UPSCALE_FSR4},
+               {RL_HW_NVIDIA, RL_UPSCALE_DLSS},
+               {RL_HW_INTEL, RL_UPSCALE_XESS},
+               {0x106b, RL_UPSCALE_AUTO}};
+  static const uint32_t vram[] = {12288, 16384};
+  static const char *const scales[] = {"2", "3", "4"};
+  unsetenv("RELIFT_PROFILE");
+  unsetenv("RELIFT_UPSCALE_SCALE");
+  T_SCOPED_DIR(dir);
+  CHECK(t_scoped_dir_make(&dir, "rl_fit_XXXXXX"));
+  char file[PATH_MAX + 16];
+  snprintf(file, sizeof file, "%s/profile.json", dir.path);
+  setenv("RELIFT_PROFILE_FILE", file, 1);
+  for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+    for (size_t t = 0; t < sizeof vram / sizeof vram[0]; t++) {
+      fresh();
+      rl_hw h = rtx(vram[t], cases[i].upscaler == RL_UPSCALE_DLSS);
+      h.vendor_id = cases[i].vendor;
+      h.fsr4_ready = cases[i].upscaler == RL_UPSCALE_FSR4;
+      h.xess_ready = cases[i].upscaler == RL_UPSCALE_XESS;
+      CHECK_EQ(rl_hw_tier(&h), (int)t + 4);
+      rl_hwprofile_apply(&h);
+      CHECK_EQ(rl_setting_enum("picture.upscaler"), cases[i].upscaler);
+      check_sceneup_size(2560, 1440, 2560, 1440);
+      check_sceneup_size(3840, 2160, 3840, 2160);
+      uint32_t w, height;
+      CHECK(!rl_sceneup_size(1280, 720, 1280, 720, &w, &height));
+      for (size_t s = 0; s < sizeof scales / sizeof scales[0]; s++) {
+        CHECK_EQ(rl_settings_set("picture.upscale_scale", scales[s]),
+                 RL_SETTING_OK);
+        rl_hwprofile_apply(&h);
+        check_sceneup_size(3840, 2160, 1280 * ((uint32_t)s + 2),
+                           720 * ((uint32_t)s + 2));
+      }
+    }
+  }
+  unsetenv("RELIFT_PROFILE_FILE");
+  rl_settings_reset();
+}
+
+TEST(hwprofile_lower_tiers_keep_their_fixed_scale) {
+  rl_hw_choice c;
+  rl_hw h = rtx(4096, true);
+  rl_hw_choose(&h, &c);
+  CHECK_EQ(c.upscale_scale, 2);
+  h.vram_mb = 6144;
+  rl_hw_choose(&h, &c);
+  CHECK_EQ(c.upscale_scale, 3);
+  h.vram_mb = 8192;
+  rl_hw_choose(&h, &c);
+  CHECK_EQ(c.upscale_scale, 3);
 }
 
 TEST(hwprofile_uses_a_confirmed_fsr4_provider_even_without_fp8)
@@ -137,6 +204,21 @@ TEST(hwprofile_native_aa_selects_the_stage_and_its_input_size)
     CHECK_EQ(rl_settings_set("picture.aa", "fxaa"), RL_SETTING_OK);
     CHECK(rl_upscale_share() == 0.5f);
     CHECK_EQ(rl_upscale_resolve(RL_UPSCALE_NEAREST, true, true), (uint32_t)RL_UPSCALE_NEAREST);
+    rl_settings_reset();
+}
+
+TEST(hwprofile_ssaa_overrides_scale_only_when_selected_and_available)
+{
+    fresh();
+    CHECK_EQ(rl_settings_set("picture.upscale_quality", "performance"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("picture.aa", "ssaa2"), RL_SETTING_OK);
+    CHECK(rl_upscale_share() == 0.5f);
+    rl_post_ssaa_support(true);
+    CHECK(rl_upscale_share() == 1.0f);
+    CHECK_EQ(rl_setting_enum("picture.upscale_quality"), RL_UPSCALE_QUALITY_PERFORMANCE);
+    CHECK_EQ(rl_settings_set("picture.aa", "off"), RL_SETTING_OK);
+    CHECK(rl_upscale_share() == 0.5f);
+    rl_post_ssaa_support(false);
     rl_settings_reset();
 }
 
@@ -363,7 +445,7 @@ TEST(hwprofile_apply_sets_defaults_and_keeps_the_file)
     h = rtx(24576, true);
     rl_hwprofile_apply(&h);
     CHECK_EQ(rl_setting_enum("picture.upscale_quality"), (uint32_t)RL_UPSCALE_QUALITY_PERFORMANCE);
-    CHECK_EQ(rl_setting_int("picture.upscale_scale"), 4);
+    CHECK_EQ(rl_setting_int("picture.upscale_scale"), 0);
     /* profile=false: relift's own defaults. */
     fresh();
     setenv("RELIFT_PROFILE", "false", 1);

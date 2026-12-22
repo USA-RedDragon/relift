@@ -207,7 +207,17 @@ fn makes_floats(m: &str) -> bool {
 fn reads_images(m: &str) -> bool {
     matches!(
         m,
-        "TEX" | "TLD" | "TLD4" | "TXD" | "TMML" | "TXQ" | "SULD" | "SUST" | "SUATOM" | "SURED"
+        "TEX"
+            | "TLD"
+            | "TLD4"
+            | "TXD"
+            | "TMML"
+            | "TXQ"
+            | "TXA"
+            | "SULD"
+            | "SUST"
+            | "SUATOM"
+            | "SURED"
     )
 }
 
@@ -251,6 +261,41 @@ impl Ctx {
         }
     }
 
+    /// The first fault of each stage claims header word 1 and writes the
+    /// Maxwell byte PC and instruction in words 2..5. The host reads only
+    /// after completion. This path is independent of optional tracing.
+    pub(crate) fn report_fault(&mut self, pc: u32, word: u64) {
+        let var = self.trace_var();
+        let u = self.u32t();
+        let b = self.boolt();
+        let pu = self.m.t_ptr(STORAGE_BUFFER, u);
+        let zero = self.m.c_u32(0);
+        let one = self.m.c_u32(1);
+        let scope = self.m.c_u32(SCOPE_DEVICE);
+        let base = Trace::stage_base(self.stage);
+        let flag = self.m.c_u32(base + 1);
+        let ptr = self.m.emit(op::ACCESS_CHAIN, pu, &[var, zero, flag]);
+        let old = self.m.emit(ATOMIC_OR, u, &[ptr, scope, zero, one]);
+        let first = self.m.emit(op::I_EQUAL, b, &[old, zero]);
+        let write = self.m.id();
+        let merge = self.m.id();
+        self.m.emit_void(op::SELECTION_MERGE, &[merge, 0]);
+        self.m
+            .emit_void(op::BRANCH_CONDITIONAL, &[first, write, merge]);
+        self.m.emit_void(op::LABEL, &[write]);
+        for (k, v) in [pc, word as u32, (word >> 32) as u32]
+            .into_iter()
+            .enumerate()
+        {
+            let index = self.m.c_u32(base + 2 + k as u32);
+            let p = self.m.emit(op::ACCESS_CHAIN, pu, &[var, zero, index]);
+            let value = self.m.c_u32(v);
+            self.m.emit_void(op::STORE, &[p, value]);
+        }
+        self.m.emit_void(op::BRANCH, &[merge]);
+        self.m.emit_void(op::LABEL, &[merge]);
+    }
+
     fn trace_var(&mut self) -> u32 {
         if let Some(v) = self.trace.var {
             return v;
@@ -269,8 +314,12 @@ impl Ctx {
         self.globals.push(var);
         self.builtins.insert(TRACE_KEY, var);
         self.trace.var = Some(var);
-        self.iface.trace_words =
-            Trace::stage_base(self.stage) + Trace::words(self.trace.slots as usize);
+        self.iface.trace_words = Trace::stage_base(self.stage)
+            + if self.trace.spec.is_some() {
+                Trace::words(self.trace.slots as usize)
+            } else {
+                TRACE_HEADER_WORDS
+            };
         var
     }
 

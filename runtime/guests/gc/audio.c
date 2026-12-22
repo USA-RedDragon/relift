@@ -190,13 +190,32 @@ void rl_gc_audio_update(rl_gc *m)
         m->dsp_control = (m->dsp_control & ~0x200u) | 0x20;
 }
 
-uint64_t rl_gc_audio_next(const rl_gc *m)
+static uint64_t audio_irqs(const rl_gc *m)
 {
     uint64_t wake = (m->dsp_control & 0x200) ? m->ar_done : UINT64_MAX;
     if (m->ax_irq && m->ax_irq < wake)
         wake = m->ax_irq;
     if (m->aid_start_irq && m->aid_start_irq < wake)
         wake = m->aid_start_irq;
+    return wake;
+}
+
+uint64_t rl_gc_audio_due(const rl_gc *m)
+{
+    uint64_t due = audio_irqs(m);
+    if (m->aid_next < due)
+        due = m->aid_next;
+    if (m->stored[0x6c03] & 1) {
+        uint64_t sample = (m->ais_phase + ais_period(m) + 7) / 8;
+        if (sample < due)
+            due = sample;
+    }
+    return due;
+}
+
+uint64_t rl_gc_audio_next(const rl_gc *m)
+{
+    uint64_t wake = audio_irqs(m);
     if ((m->stored[0x5036] & 0x80) && m->aid_next < wake)
         wake = m->aid_next;
     if ((m->stored[0x6c03] & 5) == 5) {

@@ -115,6 +115,60 @@ static void stuck(void)
         pause();
 }
 
+static void noisy_stuck_sink(void)
+{
+    mark();
+    stuck();
+}
+
+static void slow_window_close(void *user, rl_window *window, int event)
+{
+    if (event != RL_WINDOW_CLOSE || window != user)
+        _exit(89);
+    if (write(STDERR_FILENO, "b", 1) != 1 || sem_post(&in_sink))
+        _exit(86);
+    stuck();
+}
+
+static void late_listener(void *user, rl_window *window, int event)
+{
+    if (user || window || event != RL_WINDOW_CLOSE)
+        _exit(89);
+    if (write(STDERR_FILENO, "b", 1) != 1 || sem_post(&in_sink))
+        _exit(86);
+    if (usleep(500000) || write(STDERR_FILENO, "e", 1) != 1)
+        _exit(87);
+    stuck();
+}
+
+static void saving(void *user, rl_window *window, int event)
+{
+    (void)window;
+    if (event != RL_WINDOW_CLOSE && event != RL_WINDOW_FOCUS_GAINED)
+        _exit(85);
+    if (write(STDERR_FILENO, "b", 1) != 1 || sem_post(&in_sink))
+        _exit(86);
+    if (!user)
+        stuck();
+    if (usleep(100000) || write(STDERR_FILENO, "e", 1) != 1)
+        _exit(87);
+}
+
+static void *deliver(void *kind)
+{
+    if (kind)
+        rl_window_emit(NULL, RL_WINDOW_FOCUS_GAINED);
+    else
+        rl_quit_request(143);
+    return NULL;
+}
+
+static void *emit_close(void *window)
+{
+    rl_window_emit(window, RL_WINDOW_CLOSE);
+    _exit(90);
+}
+
 static void nested_code(void) { (void)rl_finish_main(62); }
 
 static void hold_cleanup(void)
@@ -164,6 +218,45 @@ int main(int argc, char **argv)
         if (!rl_at_runtime_finish(mark) || !rl_at_process_exit(nested_main) || !rl_at_process_exit(terminal))
             return 2;
         rl_process_exit(63);
+    }
+    if (!strcmp(argv[1], "deadline-listener")) {
+        if (sem_init(&in_sink, 0, 0) || !rl_at_runtime_finish(mark))
+            return 2;
+        rl_window_set_events(saving, NULL);
+        rl_window_set_quit_grace(100);
+        rl_quit_request(143);
+        return 88;
+    }
+    if (!strcmp(argv[1], "stuck-window-close")) {
+        pthread_t t;
+        rl_window window = { 0 };
+        rl_window_set_events(slow_window_close, &window);
+        rl_window_set_quit_grace(100);
+        if (sem_init(&in_sink, 0, 0) || !rl_at_runtime_finish(noisy_stuck_sink) ||
+            pthread_create(&t, NULL, emit_close, &window) || sem_wait(&in_sink))
+            return 2;
+        rl_quit_request(42);
+        stuck();
+    }
+    if (!strcmp(argv[1], "late-listener-stuck-sink")) {
+        pthread_t t;
+        rl_window_set_events(late_listener, NULL);
+        rl_window_set_quit_grace(250);
+        if (sem_init(&in_sink, 0, 0) || !rl_at_runtime_finish(noisy_stuck_sink) ||
+            pthread_create(&t, NULL, deliver, NULL) || sem_wait(&in_sink))
+            return 2;
+        return rl_finish_main(42);
+    }
+    if (!strcmp(argv[1], "finish-during-listener") || !strcmp(argv[1], "event-outlives-finish")) {
+        pthread_t t;
+        bool event = !strcmp(argv[1], "event-outlives-finish");
+        if (sem_init(&in_sink, 0, 0) || !rl_at_runtime_finish(mark))
+            return 2;
+        rl_window_set_events(saving, event ? NULL : &argc);
+        rl_window_set_quit_grace(1000);
+        if (pthread_create(&t, NULL, deliver, event ? &argc : NULL) || sem_wait(&in_sink))
+            return 2;
+        return rl_finish_main(42);
     }
     if (!strcmp(argv[1], "emergency") || !strcmp(argv[1], "stuck-sink")) {
         if (!rl_at_runtime_finish(mark) || !rl_at_runtime_finish(mark))
@@ -227,6 +320,7 @@ int main(int argc, char **argv)
 #endif
 #ifdef RL_TEST_EXEC_AFTER_REMAP
     if (!strcmp(argv[1], "exec-after-remap") || !strcmp(argv[1], "exec-with-remapped-stderr")) {
+        rl_report_prepare();
         recording = "recorder";
         rl_input_record_frame(7);
         rl_input_record_frame(8);

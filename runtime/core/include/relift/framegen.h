@@ -13,10 +13,17 @@
 #include <relift/upscale.h>
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
+#endif
+
+#if defined(__ANDROID__)
+#define RL_HAS_ADRENO_FG 1
+/** @brief Whether system GLES and the selected Vulkan driver support Snapdragon frame extrapolation. */
+RL_RUNTIME_API bool rl_adreno_fg_available(char *why, size_t size);
 #endif
 
 /** @brief Whether anything wants motion this frame (frame generation on). */

@@ -20,9 +20,9 @@
 //!
 //! SDL3 also plays the game's audio. libopus, which decodes the Opus streams
 //! of games that use them, comes from `RELIFT_OPUS_DIR` (a directory with
-//! `include/opus/` and `lib/`) or `pkg-config` (`opus`). Without SDL3 the
-//! audio output is a silent one that keeps time; without libopus Opus
-//! packets decode to silence.
+//! `include/opus/` and `lib/`), `<cache>/sdk/opus/<arch>-linux/` on Linux,
+//! or `pkg-config` (`opus`). Without SDL3 the audio output is a silent one
+//! that keeps time; without libopus Opus packets decode to silence.
 //!
 //! libvpx's VP9 decoder, which decodes the pictures a Switch game's NVDEC
 //! work submits, is compiled from source: `RELIFT_LIBVPX_DIR` or
@@ -33,8 +33,8 @@
 //!
 //! dav1d's AV1 decoder, which decodes the movies of Switch 2 games, is
 //! compiled the same way: `RELIFT_DAV1D_DIR` or
-//! `<cache>/sdk/dav1d/<version>/`, filled the same way, plain C only,
-//! with the generic configuration in `runtime/host/dav1d`. With
+//! `<cache>/sdk/dav1d/<version>/`, filled the same way, with the
+//! target configuration in `runtime/host/dav1d`. With
 //! `RELIFT_DAV1D_DIR=off` AV1 movies stay undecoded.
 
 //!
@@ -74,7 +74,7 @@ pub struct Opus {
 }
 
 /// The pinned libvpx release whose VP9 decoder the runtime compiles in.
-pub const LIBVPX_VERSION: &str = "1.17.0";
+pub const LIBVPX_VERSION: &str = LIBVPX_PIN.version;
 
 /// The libvpx files the VP9 decoder needs, besides `vp9_decodeframe.c`,
 /// which `runtime/host/vp9_libvpx.c` includes.
@@ -122,7 +122,7 @@ const LIBVPX_SOURCES: [&str; 40] = [
 ];
 
 /// The pinned dav1d release whose AV1 decoder the runtime compiles in.
-pub const DAV1D_VERSION: &str = "1.5.3";
+pub const DAV1D_VERSION: &str = DAV1D_PIN.version;
 
 /// The dav1d files that do not depend on the bit depth.
 const DAV1D_SOURCES: [&str; 26] = [
@@ -264,29 +264,68 @@ pub struct Dav1dAsm {
     pub format: &'static str,
     /// The configuration directory name.
     pub config: &'static str,
+    pub version: Option<String>,
 }
 
-/// The assembly dav1d is built with for a native build on this machine: x86-64 Linux with NASM 2.14 or later on
-/// the path. Every other host, and a host without NASM, builds dav1d's plain C, which decodes the same pictures
-/// several times slower.
-fn native_dav1d_asm() -> Option<Dav1dAsm> {
-    if !cfg!(all(target_arch = "x86_64", target_os = "linux")) {
-        return None;
+pub(crate) fn nasm_executable() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("RELIFT_NASM").map(PathBuf::from) {
+        return (path.is_absolute() && path.is_file()).then_some(path);
     }
-    let nasm = relift_build::find_tool("nasm")?;
-    let out = relift_proc::command(&nasm).arg("-v").output().ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let version = text.split_whitespace().nth(2)?;
+    std::path::absolute(relift_build::find_tool("nasm")?).ok()
+}
+
+fn nasm_version(path: &Path) -> Option<String> {
+    let out = relift_proc::command(path).arg("-v").output().ok()?;
+    let text = std::str::from_utf8(&out.stdout).ok()?;
+    let version = text
+        .strip_prefix("NASM version ")?
+        .split_whitespace()
+        .next()?;
     let mut parts = version.split('.').map(|p| p.parse::<u32>().ok());
     let (major, minor) = (parts.next()??, parts.next()??);
-    if (major, minor) < (2, 14) {
-        return None;
+    (out.status.success() && (major, minor) >= (2, 14)).then(|| version.to_owned())
+}
+
+pub(crate) fn dav1d_asm_disabled() -> bool {
+    std::env::var_os("RELIFT_DAV1D_ASM").is_some_and(|v| v == "off")
+}
+
+pub(crate) fn dav1d_nasm_format(target: Option<crate::cross::Target>) -> Option<&'static str> {
+    match target {
+        Some(crate::cross::Target::Android(a)) if a.abi == "x86_64" => Some("elf64"),
+        Some(crate::cross::Target::Ios(i)) if i.triple.starts_with("x86_64-") => Some("macho64"),
+        None if cfg!(target_arch = "x86_64") => match std::env::consts::OS {
+            "linux" => Some("elf64"),
+            "macos" => Some("macho64"),
+            "windows" => Some("win64"),
+            _ => None,
+        },
+        _ => None,
     }
-    Some(Dav1dAsm {
+}
+
+pub(crate) fn dav1d_expected(cache_root: &Path) -> bool {
+    std::env::var_os(DAV1D_PIN.env).is_none_or(|v| v.is_empty()) || find_dav1d(cache_root).is_some()
+}
+
+fn x86_dav1d_asm(format: &'static str) -> std::io::Result<Option<Dav1dAsm>> {
+    if dav1d_asm_disabled() {
+        return Ok(None);
+    }
+    let missing = || {
+        std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "dav1d x86-64 assembly needs NASM 2.14 or later. Put NASM on PATH, install it in the relift launcher, or set RELIFT_NASM to its absolute path. Set RELIFT_DAV1D_ASM=off to explicitly use the slower portable decoder.",
+        )
+    };
+    let nasm = nasm_executable().ok_or_else(missing)?;
+    let version = nasm_version(&nasm).ok_or_else(missing)?;
+    Ok(Some(Dav1dAsm {
         nasm: vec![nasm.display().to_string()],
-        format: "elf64",
+        format,
         config: "x86_64",
-    })
+        version: Some(version),
+    }))
 }
 
 /// The assembly dav1d is built with for an arm64 target (Android): its GNU syntax files go through the target's
@@ -297,6 +336,7 @@ pub fn aarch64_dav1d_asm() -> Dav1dAsm {
         nasm: Vec::new(),
         format: "",
         config: "aarch64",
+        version: None,
     }
 }
 
@@ -367,15 +407,37 @@ pub struct Pinned {
     pub top: &'static str,
 }
 
+const fn split_pin_field(line: &str) -> (&str, &str) {
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() && bytes[i] != b' ' {
+        i += 1;
+    }
+    assert!(i > 0 && i < bytes.len());
+    (line.split_at(i).0, line.split_at(i + 1).1)
+}
+
+const fn codec_pin(name: &'static str, env: &'static str, line: &'static str) -> Pinned {
+    let (version, rest) = split_pin_field(line);
+    let (sha256, rest) = split_pin_field(rest);
+    let (url, top) = split_pin_field(rest);
+    assert!(sha256.len() == 64);
+    Pinned {
+        name,
+        env,
+        version,
+        url,
+        sha256,
+        top: top.trim_ascii(),
+    }
+}
+
 /// The pinned libvpx release.
-pub const LIBVPX_PIN: Pinned = Pinned {
-    name: "libvpx",
-    env: "RELIFT_LIBVPX_DIR",
-    version: LIBVPX_VERSION,
-    url: "https://github.com/webmproject/libvpx/archive/refs/tags/v1.17.0.tar.gz",
-    sha256: "1020f184046187baa2985dbde38e0691f49c44088bca7a1842b0236c6081dc0a",
-    top: "libvpx-1.17.0",
-};
+pub const LIBVPX_PIN: Pinned = codec_pin(
+    "libvpx",
+    "RELIFT_LIBVPX_DIR",
+    include_str!("video-pins/libvpx.pin"),
+);
 
 /// The pinned RmlUi release.
 pub const RMLUI_PIN: Pinned = Pinned {
@@ -483,14 +545,11 @@ fn rmlui_compiles(
 }
 
 /// The pinned dav1d release.
-pub const DAV1D_PIN: Pinned = Pinned {
-    name: "dav1d",
-    env: "RELIFT_DAV1D_DIR",
-    version: DAV1D_VERSION,
-    url: "https://download.videolan.org/pub/videolan/dav1d/1.5.3/dav1d-1.5.3.tar.xz",
-    sha256: "732010aa5ef461fa93355ed2c6c5fedb48ddc4b74e697eaabe8907eaeb943011",
-    top: "dav1d-1.5.3",
-};
+pub const DAV1D_PIN: Pinned = codec_pin(
+    "dav1d",
+    "RELIFT_DAV1D_DIR",
+    include_str!("video-pins/dav1d.pin"),
+);
 
 /// Where `p`'s source tree is kept in the cache.
 #[must_use]
@@ -600,25 +659,8 @@ fn missing(p: &Pinned) -> String {
     }
 }
 
-/// Unpacks the tarball `file` into a new folder `into`, with the system's
-/// `tar`, which reads gzip and xz on every host relift builds on.
 fn unpack(file: &Path, into: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(into).map_err(|e| format!("{}: {e}", into.display()))?;
-    let out = relift_proc::command("tar")
-        .arg("-xf")
-        .arg(file)
-        .arg("-C")
-        .arg(into)
-        .output()
-        .map_err(|e| format!("tar: {e}"))?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(format!(
-            "tar: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ))
-    }
+    crate::archive::unpack_tar(file, into, 0).map_err(|e| e.to_string())
 }
 
 /// The extra runtime sources, flags and libraries of one build.
@@ -649,6 +691,8 @@ pub struct Extras {
     /// links to make its shader tables on the device, and the flags it
     /// links with.
     pub xlate: Option<Xlate>,
+    /// The independently installed ScreenFX static library and its link inputs.
+    pub screenfx: Option<ScreenFx>,
     /// RmlUi's source tree, compiled in for a game's own menu look.
     pub rmlui: Option<PathBuf>,
 }
@@ -662,6 +706,14 @@ pub struct Xlate {
     pub include: PathBuf,
     /// The system libraries it needs.
     pub libs: Vec<String>,
+}
+
+/// The optional ScreenFX inputs used by a native presenter.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScreenFx {
+    pub(crate) lib: PathBuf,
+    pub(crate) include: PathBuf,
+    pub(crate) libs: Vec<String>,
 }
 
 fn c_files(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
@@ -748,8 +800,24 @@ fn opus_cflags(flags: Vec<String>) -> Vec<String> {
 
 /// libopus for the host target, or `None`.
 pub fn find_opus() -> Option<Opus> {
-    if let Some(d) = std::env::var_os("RELIFT_OPUS_DIR").filter(|v| !v.is_empty()) {
-        return opus_from_dir(Path::new(&d), "RELIFT_OPUS_DIR".into());
+    find_opus_in(None, std::env::var_os("RELIFT_OPUS_DIR").as_deref())
+}
+
+fn find_opus_in(cache_root: Option<&Path>, override_dir: Option<&std::ffi::OsStr>) -> Option<Opus> {
+    if let Some(d) = override_dir.filter(|v| !v.is_empty()) {
+        return opus_from_dir(Path::new(d), "RELIFT_OPUS_DIR".into());
+    }
+    if cfg!(target_os = "linux")
+        && let Some(cache_root) = cache_root
+    {
+        let target = format!("{}-linux", std::env::consts::ARCH);
+        let pinned = cache_root.join("sdk").join("opus").join(target);
+        // Only report a pinned build if -lopus can link from this SDK.
+        if pinned.join("lib/libopus.so").is_file()
+            && let Some(opus) = opus_from_dir(&pinned, "pinned prebuilt".into())
+        {
+            return Some(opus);
+        }
     }
     Some(Opus {
         cflags: opus_cflags(pkg_config("--cflags", "opus")?),
@@ -821,7 +889,7 @@ const ZSTD_DIR: &str = "third_party/zstd";
 /// Keeps the decoder's symbols out of the runtime's exported ones.
 const ZSTD_DEFS: [&str; 2] = ["-DZSTDLIB_VISIBLE=", "-DZSTDLIB_HIDDEN="];
 
-/// The extra sources of the runtime at `rt`, with SDL3 and MoltenVK looked
+/// The extra sources of the runtime at `rt`, with SDL3, Opus and MoltenVK looked
 /// up under `cache_root`.
 ///
 /// # Errors
@@ -833,9 +901,11 @@ pub fn extras(rt: &Path, cache_root: &Path) -> std::io::Result<Extras> {
     let sdl3 = find_sdl3(cache_root).filter(|_| window.is_file());
     let audio = rt.join("host").join("audio_sdl3.c");
     let opus_src = rt.join("host").join("opus_libopus.c");
-    let opus = find_opus().filter(|_| opus_src.is_file());
+    let opus_dir = std::env::var_os("RELIFT_OPUS_DIR");
+    let opus = find_opus_in(Some(cache_root), opus_dir.as_deref()).filter(|_| opus_src.is_file());
     let vpx = find_vpx(cache_root).filter(|_| has_vpx_glue(rt));
     let dav1d = find_dav1d(cache_root).filter(|_| has_dav1d_glue(rt));
+    let dav1d_asm = dav1d_x86_asm_for(dav1d.as_ref(), None)?;
     Ok(Extras {
         vk,
         window: sdl3.as_ref().map(|_| window),
@@ -851,16 +921,27 @@ pub fn extras(rt: &Path, cache_root: &Path) -> std::io::Result<Extras> {
         vulkan: find_moltenvk(cache_root),
         adrenotools: None,
         vpx,
-        dav1d_asm: dav1d.as_ref().and_then(|_| native_dav1d_asm()),
+        dav1d_asm,
         video: has_video(rt),
         xlate: None,
+        screenfx: None,
         rmlui: None,
         dav1d,
     })
 }
 
-fn has_dav1d_glue(rt: &Path) -> bool {
-    rt.join("host").join("av1_dav1d.c").is_file()
+fn dav1d_x86_asm_for(
+    dav1d: Option<&Dav1d>,
+    target: Option<crate::cross::Target>,
+) -> std::io::Result<Option<Dav1dAsm>> {
+    match dav1d.and_then(|_| dav1d_nasm_format(target)) {
+        Some(format) => x86_dav1d_asm(format),
+        None => Ok(None),
+    }
+}
+
+pub(crate) fn has_dav1d_glue(rt: &Path) -> bool {
+    has_video(rt) && rt.join("host").join("av1_dav1d.c").is_file()
 }
 
 fn has_video(rt: &Path) -> bool {
@@ -884,6 +965,12 @@ pub fn android_extras(
     if with_vk {
         vk = vk_sources(rt)?;
     }
+    let dav1d = deps.dav1d.clone().filter(|_| has_dav1d_glue(rt));
+    let dav1d_asm = if target.abi == "arm64-v8a" {
+        dav1d.as_ref().map(|_| aarch64_dav1d_asm())
+    } else {
+        dav1d_x86_asm_for(dav1d.as_ref(), Some(crate::cross::Target::Android(target)))?
+    };
     Ok(Extras {
         vk,
         window: Some(host.join("window_sdl3.c")),
@@ -897,6 +984,9 @@ pub fn android_extras(
                 deps.opus_lib.display().to_string(),
                 "-llog".into(),
                 "-landroid".into(),
+                "-lnativewindow".into(),
+                "-lEGL".into(),
+                "-lGLESv3".into(),
             ],
             origin: "Android prebuilt".into(),
         }),
@@ -915,10 +1005,11 @@ pub fn android_extras(
         opus: None,
         adrenotools: deps.adrenotools.clone(),
         vpx: deps.vpx.clone().filter(|_| has_vpx_glue(rt)),
-        dav1d: deps.dav1d.clone().filter(|_| has_dav1d_glue(rt)),
-        dav1d_asm: (target.abi == "arm64-v8a").then(aarch64_dav1d_asm),
+        dav1d,
+        dav1d_asm,
         video: has_video(rt),
         xlate: None,
+        screenfx: None,
         rmlui: None,
     })
 }
@@ -931,7 +1022,12 @@ pub fn android_extras(
 ///
 /// The runtime's Vulkan sources cannot be listed, or `with_vk` without a
 /// MoltenVK in `deps`.
-pub fn ios_extras(rt: &Path, deps: &crate::ios::Deps, with_vk: bool) -> std::io::Result<Extras> {
+pub fn ios_extras(
+    rt: &Path,
+    deps: &crate::ios::Deps,
+    target: crate::ios::Target,
+    with_vk: bool,
+) -> std::io::Result<Extras> {
     let host = rt.join("host");
     let mut vk = Vec::new();
     let mut vulkan = None;
@@ -945,6 +1041,8 @@ pub fn ios_extras(rt: &Path, deps: &crate::ios::Deps, with_vk: bool) -> std::io:
             origin: "iOS static".into(),
         });
     }
+    let dav1d = deps.dav1d.clone().filter(|_| has_dav1d_glue(rt));
+    let dav1d_asm = dav1d_x86_asm_for(dav1d.as_ref(), Some(crate::cross::Target::Ios(target)))?;
     Ok(Extras {
         vk,
         window: Some(host.join("window_sdl3.c")),
@@ -973,15 +1071,67 @@ pub fn ios_extras(rt: &Path, deps: &crate::ios::Deps, with_vk: bool) -> std::io:
         opus: None,
         adrenotools: None,
         vpx: deps.vpx.clone().filter(|_| has_vpx_glue(rt)),
-        dav1d: deps.dav1d.clone().filter(|_| has_dav1d_glue(rt)),
-        dav1d_asm: None,
+        dav1d,
+        dav1d_asm,
         video: has_video(rt),
         xlate: None,
+        screenfx: None,
         rmlui: None,
     })
 }
 
+pub(crate) const VK_INCLUDE: &[&str] = &[
+    "guests/switch/vk",
+    "gpuapi/vk",
+    "gpuapi/vk/gen",
+    "guests/switch/nvn",
+    ZSTD_DIR,
+];
+
 impl Extras {
+    pub(crate) fn with_screenfx(
+        &mut self,
+        root: &Path,
+        cross: Option<&crate::cross::Build>,
+    ) -> Result<(), crate::import::BoxError> {
+        if self.window.is_none() {
+            return Ok(());
+        }
+        let Some(screenfx) =
+            crate::rustlib::screenfx(root, cross.map(crate::cross::Build::triple))?
+        else {
+            return Ok(());
+        };
+        if self.vulkan.is_none()
+            && let Some(crate::cross::Build::Ios(ios)) = cross
+            && ios.target.sdk == "iphoneos"
+        {
+            let lib = ios.deps.moltenvk.as_ref().ok_or_else(|| {
+                format!(
+                    "ScreenFX on iOS requires static MoltenVK: {}",
+                    ios.deps.moltenvk_missing
+                )
+            })?;
+            self.vulkan = Some(LinkedVulkan {
+                libs: vec![lib.display().to_string()],
+                origin: "iOS static".into(),
+            });
+        }
+        self.screenfx = Some(screenfx);
+        Ok(())
+    }
+
+    pub(crate) fn dav1d_asm_mode(&self) -> String {
+        match (&self.dav1d, &self.dav1d_asm) {
+            (None, _) => "disabled".into(),
+            (Some(_), None) => "portable".into(),
+            (Some(_), Some(asm)) => match &asm.version {
+                Some(version) => format!("nasm-{}-{version}", asm.format),
+                None => asm.config.into(),
+            },
+        }
+    }
+
     /// The assembler of the plan these extras go into, when dav1d is built with assembly.
     pub fn assembler(&self) -> Option<Vec<String>> {
         self.dav1d_asm
@@ -1020,7 +1170,11 @@ impl Extras {
             ),
         };
         match &self.dav1d {
-            Some(v) => format!("{video}; av1: dav1d ({})", v.origin),
+            Some(v) => format!(
+                "{video}; av1: dav1d ({}), {}",
+                v.origin,
+                self.dav1d_asm_mode()
+            ),
             None => format!(
                 "{video}; av1: dav1d {}, AV1 video stays undecoded",
                 missing(&DAV1D_PIN)
@@ -1043,9 +1197,19 @@ impl Extras {
         self.xlate = Some(x);
     }
 
+    fn metalfx(&self) -> bool {
+        self.vulkan
+            .as_ref()
+            .is_some_and(|v| v.libs.iter().any(|lib| lib == "-lMoltenVK"))
+    }
+
     /// Defines and include paths every runtime file needs.
     pub fn defines(&self) -> Vec<String> {
         let mut d = Vec::new();
+        if let Some(screenfx) = &self.screenfx {
+            d.push("-DRL_HAVE_SCREENFX=1".into());
+            d.push(format!("-I{}", screenfx.include.display()));
+        }
         if let Some(x) = &self.xlate {
             d.push("-DRL_NVN_XLATE".into());
             d.push(format!("-I{}", x.include.display()));
@@ -1055,6 +1219,9 @@ impl Extras {
         }
         if self.vulkan.is_some() {
             d.push("-DRL_VULKAN_LINKED".into());
+        }
+        if self.metalfx() {
+            d.push("-DRL_HAS_METALFX".into());
         }
         if self.has_host("audio_sdl3.c") {
             d.push("-DRL_HOST_AUDIO".into());
@@ -1091,9 +1258,20 @@ impl Extras {
             l.push(x.lib.display().to_string());
             l.extend(x.libs.iter().cloned());
         }
+        if let Some(screenfx) = &self.screenfx {
+            l.push(screenfx.lib.display().to_string());
+            l.extend(screenfx.libs.iter().cloned());
+        }
         let android = self.has_host("android_sdl3.c");
         if !l.is_empty() && !android && cfg!(target_vendor = "apple") {
             l.push("-Wl,-headerpad_max_install_names".into());
+        }
+        if self.metalfx() {
+            l.extend([
+                "-Wl,-framework,Foundation".into(),
+                "-Wl,-framework,Metal".into(),
+                "-Wl,-weak_framework,MetalFX".into(),
+            ]);
         }
         l
     }
@@ -1106,17 +1284,11 @@ impl Extras {
         rt_flags: &[String],
         obj: &dyn Fn(&Path) -> PathBuf,
     ) -> Vec<Compile> {
-        let vk_inc: Vec<String> = [
-            "guests/switch/vk",
-            "gpuapi/vk",
-            "gpuapi/vk/gen",
-            "guests/switch/nvn",
-            ZSTD_DIR,
-        ]
-        .map(|p| format!("-I{}", rt.join(p).display()))
-        .into_iter()
-        .chain(ZSTD_DEFS.map(String::from))
-        .collect();
+        let vk_inc: Vec<String> = VK_INCLUDE
+            .iter()
+            .map(|p| format!("-I{}", rt.join(p).display()))
+            .chain(ZSTD_DEFS.map(String::from))
+            .collect();
         let mut out: Vec<Compile> = self
             .vk
             .iter()
@@ -1128,6 +1300,16 @@ impl Extras {
                 stage: 0,
             })
             .collect();
+        if self.metalfx() {
+            let src = rt.join("host/metalfx.m");
+            out.push(Compile {
+                obj: obj(&src),
+                src,
+                flags: rt_flags.to_vec(),
+                pool: None,
+                stage: 0,
+            });
+        }
         if let Some(sdl3) = &self.sdl3 {
             for w in self.window.iter().chain(&self.host) {
                 out.push(Compile {
@@ -1256,12 +1438,15 @@ fn dav1d_compiles(
             });
         }
     } else if let (Some(a), Some(arch)) = (asm, &arch_config) {
-        let nasm_flags = [
+        let mut nasm_flags = vec![
             "-f".to_string(),
             a.format.to_string(),
             format!("-I{}/", v.src.join("src").display()),
             format!("-I{}/", arch.display()),
         ];
+        if a.format == "macho64" {
+            nasm_flags.push("-DPREFIX".into());
+        }
         let listed = DAV1D_X86_ASM
             .iter()
             .chain(&DAV1D_X86_ASM_8)
@@ -1275,7 +1460,7 @@ fn dav1d_compiles(
                     .join("src/x86")
                     .join(format!("{name}.o"))),
                 src,
-                flags: nasm_flags.to_vec(),
+                flags: nasm_flags.clone(),
                 pool: None,
                 stage: 0,
             });
@@ -1373,16 +1558,11 @@ mod tests {
         std::fs::create_dir_all(src.join("sub")).unwrap();
         relift_cache::write_if_changed(&src.join("sub").join("a.c"), b"int a;\n").unwrap();
         let tarball = root.join("lib-1.0.tar.gz");
-        let ok = relift_proc::command("tar")
-            .arg("-czf")
-            .arg(&tarball)
-            .arg("-C")
-            .arg(root.join("src"))
-            .arg("lib-1.0")
-            .status()
-            .unwrap()
-            .success();
-        assert!(ok, "tar makes the test tarball");
+        let gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        let mut tar = tar::Builder::new(gzip);
+        tar.append_dir_all("lib-1.0", src).unwrap();
+        let bytes = tar.into_inner().unwrap().finish().unwrap();
+        relift_cache::write_if_changed(&tarball, &bytes).unwrap();
         let sha: String = Sha256::digest(std::fs::read(&tarball).unwrap())
             .iter()
             .map(|b| format!("{b:02x}"))
@@ -1506,6 +1686,23 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_sdk_opus_precedes_pkg_config_but_not_an_override() {
+        let cache = scratch("linux-sdk-opus");
+        let target = format!("{}-linux", std::env::consts::ARCH);
+        let sdk = cache.join("sdk/opus").join(target);
+        std::fs::create_dir_all(sdk.join("include/opus")).unwrap();
+        std::fs::create_dir_all(sdk.join("lib")).unwrap();
+        relift_cache::write_if_changed(&sdk.join("include/opus/opus.h"), b"").unwrap();
+        relift_cache::write_if_changed(&sdk.join("lib/libopus.so"), b"").unwrap();
+        assert_eq!(
+            find_opus_in(Some(&cache), None).unwrap(),
+            opus_from_dir(&sdk, "pinned prebuilt".into()).unwrap()
+        );
+        assert_eq!(find_opus_in(Some(&cache), Some(cache.as_os_str())), None);
+    }
+
     #[test]
     fn missing_opus_dir_is_not_found() {
         assert_eq!(opus_from_dir(Path::new("/nonexistent"), "x".into()), None);
@@ -1531,6 +1728,7 @@ mod tests {
             dav1d_asm: None,
             video: true,
             xlate: None,
+            screenfx: None,
             rmlui: None,
         };
         e.with_xlate(Xlate {
@@ -1563,6 +1761,7 @@ mod tests {
             dav1d_asm: None,
             video: true,
             xlate: None,
+            screenfx: None,
             rmlui: None,
         };
         assert!(e.note().contains("headless"));
@@ -1591,6 +1790,7 @@ mod tests {
             dav1d_asm: None,
             video: true,
             xlate: None,
+            screenfx: None,
             rmlui: None,
         };
         assert_eq!(e.defines(), ["-DRL_ADRENOTOOLS", "-I/a/include"]);
@@ -1616,6 +1816,7 @@ mod tests {
             dav1d_asm: None,
             video: true,
             xlate: None,
+            screenfx: None,
             rmlui: None,
         };
         assert!(e.note().contains("vp9: libvpx (t)"));
@@ -1655,6 +1856,7 @@ mod tests {
             dav1d_asm: None,
             video: true,
             xlate: None,
+            screenfx: None,
             rmlui: None,
         };
         assert!(e.note().contains("av1: dav1d (t)"));
@@ -1702,9 +1904,11 @@ mod tests {
                 nasm: vec!["/bin/nasm".into()],
                 format: "elf64",
                 config: "x86_64",
+                version: Some("3.01".into()),
             }),
             video: true,
             xlate: None,
+            screenfx: None,
             rmlui: None,
         };
         assert_eq!(e.assembler(), Some(vec!["/bin/nasm".to_string()]));
@@ -1733,6 +1937,33 @@ mod tests {
     }
 
     #[test]
+    fn dav1d_x64_uses_the_targets_object_format_and_symbol_prefix() {
+        for format in ["elf64", "macho64", "win64"] {
+            let asm = Dav1dAsm {
+                nasm: vec!["/bin/nasm".into()],
+                format,
+                config: "x86_64",
+                version: Some("3.01".into()),
+            };
+            let dav1d = Dav1d {
+                src: PathBuf::from("/d"),
+                origin: "test".into(),
+            };
+            let compiles =
+                dav1d_compiles(Path::new("/rt"), &dav1d, Some(&asm), &[], &|p| p.to_owned());
+            let cpu = compiles
+                .iter()
+                .find(|c| c.src.ends_with("cpuid.asm"))
+                .unwrap();
+            assert_eq!(cpu.flags[1], format);
+            assert_eq!(
+                cpu.flags.iter().any(|f| f == "-DPREFIX"),
+                format == "macho64"
+            );
+        }
+    }
+
+    #[test]
     fn dav1d_on_arm64_assembles_its_arm_files_with_the_c_compiler() {
         let e = Extras {
             vk: Vec::new(),
@@ -1751,6 +1982,7 @@ mod tests {
             dav1d_asm: Some(aarch64_dav1d_asm()),
             video: true,
             xlate: None,
+            screenfx: None,
             rmlui: None,
         };
         assert_eq!(e.assembler(), None, "no NASM for arm64");
@@ -1778,7 +2010,7 @@ mod tests {
     }
 
     #[test]
-    fn android_arm64_builds_dav1d_with_assembly_and_x64_without() {
+    fn android_does_not_select_an_assembler_when_dav1d_is_absent() {
         let rt = Path::new("/nonexistent-rt");
         let deps = crate::android::Deps {
             sdl3_include: PathBuf::new(),
@@ -1797,7 +2029,7 @@ mod tests {
             false,
         )
         .unwrap();
-        assert_eq!(arm.dav1d_asm, Some(aarch64_dav1d_asm()));
+        assert_eq!(arm.dav1d_asm, None);
         let x64 = android_extras(
             rt,
             &deps,
@@ -1806,6 +2038,105 @@ mod tests {
         )
         .unwrap();
         assert_eq!(x64.dav1d_asm, None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn x86_dav1d_uses_nasm_on_path_unless_overridden() {
+        use std::os::unix::fs::PermissionsExt;
+
+        const EXPECTED: &str = "RELIFT_TEST_DAV1D_NASM_PATH";
+        if let Some(expected) = std::env::var_os(EXPECTED) {
+            let asm = x86_dav1d_asm("elf64").unwrap().unwrap();
+            assert_eq!(asm.nasm, [expected.to_str().unwrap()]);
+            assert_eq!(asm.version.as_deref(), Some("3.02"));
+            return;
+        }
+        let tmp = std::env::temp_dir().join(format!("dav1d-path-nasm-{}", std::process::id()));
+        let bin = tmp.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let tmp = tmp.canonicalize().unwrap();
+        let nasm = tmp.join("bin/nasm");
+        let override_nasm = tmp.join("managed-nasm");
+        for executable in [&nasm, &override_nasm] {
+            relift_cache::write_if_changed(
+                executable,
+                b"#!/bin/sh\nprintf 'NASM version 3.02\\n'\n",
+            )
+            .unwrap();
+            std::fs::set_permissions(executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let run = |expected: &Path, explicit: Option<&Path>| {
+            let mut child = relift_proc::command(std::env::current_exe().unwrap());
+            child
+                .args([
+                    "--exact",
+                    "runtime_link::tests::x86_dav1d_uses_nasm_on_path_unless_overridden",
+                ])
+                .current_dir(&tmp)
+                .env(EXPECTED, expected)
+                .env("PATH", "bin")
+                .env_remove("RELIFT_DAV1D_ASM")
+                .env_remove("RELIFT_NASM");
+            if let Some(executable) = explicit {
+                child.env("RELIFT_NASM", executable);
+            }
+            child.output().unwrap()
+        };
+        let outputs = [run(&nasm, None), run(&override_nasm, Some(&override_nasm))];
+        std::fs::remove_dir_all(&tmp).unwrap();
+        for out in outputs {
+            assert!(
+                out.status.success(),
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+    }
+
+    #[test]
+    fn linux_x64_dav1d_requires_nasm() {
+        if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            return;
+        }
+        const CHILD: &str = "RELIFT_TEST_DAV1D_NO_NASM";
+        if std::env::var_os(CHILD).is_some() {
+            assert!(relift_build::find_tool("nasm").is_none());
+            let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+            let result = extras(&rt, &std::env::temp_dir());
+            assert!(
+                matches!(&result, Err(e) if e.to_string().contains("NASM")
+                    && e.to_string().contains("RELIFT_DAV1D_ASM=off")),
+                "expected a NASM diagnostic; got {:?}",
+                result.map(|e| e.note())
+            );
+            return;
+        }
+        let tmp = std::env::temp_dir().join(format!("dav1d-no-nasm-{}", std::process::id()));
+        let source = tmp.join("source");
+        std::fs::create_dir_all(source.join("src")).unwrap();
+        relift_cache::write_if_changed(&source.join("src/lib.c"), b"").unwrap();
+        assert!(dav1d_in(&source, "test".into()).is_some());
+        let out = relift_proc::command(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "runtime_link::tests::linux_x64_dav1d_requires_nasm",
+            ])
+            .env(CHILD, "1")
+            .env("PATH", &tmp)
+            .env(DAV1D_PIN.env, &source)
+            .env_remove("RELIFT_DAV1D_ASM")
+            .env_remove("RELIFT_NASM")
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&tmp).unwrap();
+        assert!(
+            out.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 
     #[test]
@@ -1845,12 +2176,16 @@ mod tests {
             dav1d_asm: None,
             video: true,
             xlate: None,
+            screenfx: None,
             rmlui: None,
         };
         std::fs::remove_dir_all(&m).unwrap();
         assert!(e.note().contains("MoltenVK linked (t)"));
-        assert_eq!(e.defines(), ["-DRL_VULKAN_LINKED"]);
+        assert_eq!(e.defines(), ["-DRL_VULKAN_LINKED", "-DRL_HAS_METALFX"]);
+        let compiles = e.compiles(Path::new("runtime"), &[], &|s| s.with_extension("o"));
+        assert!(compiles.iter().any(|c| c.src.ends_with("host/metalfx.m")));
         let libs = e.libs();
+        assert!(libs.iter().any(|s| s == "-Wl,-weak_framework,MetalFX"));
         let l = m.join("lib").display().to_string();
         assert_eq!(
             libs[..3],
@@ -1861,7 +2196,9 @@ mod tests {
             ]
         );
         assert_eq!(
-            libs.get(3).map(String::as_str),
+            libs.iter()
+                .find(|s| s.as_str() == "-Wl,-headerpad_max_install_names")
+                .map(String::as_str),
             cfg!(target_vendor = "apple").then_some("-Wl,-headerpad_max_install_names")
         );
     }

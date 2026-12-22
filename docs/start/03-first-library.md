@@ -25,6 +25,14 @@ You need the built `relift` command, an arm64 Linux C cross-compiler
 (`aarch64-linux-gnu-gcc` in this example), and the host's C compiler. These
 commands start in the relift repository root.
 
+`relift build --target windows-x64` cross-builds this Linux arm64 library
+as `demo.dll` with the `libdemo.dll.a` import library. Use
+`relift build --target macos-arm64` for `libdemo.dylib` with install name
+`@rpath/libdemo.dylib`. Both use Zig and write the header and `abi.json`
+alongside the artifacts under `build/library/demo/<target>/`. They default
+to shared output and reject `--crate-type static`. Cross-linking does not
+verify that the library runs on Windows or macOS.
+
 ## Build the source library and import it
 
 ```sh

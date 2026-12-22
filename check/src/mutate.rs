@@ -40,6 +40,7 @@ fn live(block: &Block) -> Vec<bool> {
                 | Op::Store { .. }
                 | Op::StoreExclusive { .. }
                 | Op::LoadExclusive { .. }
+                | Op::CompareSwap { .. }
                 | Op::ClearExclusive
                 | Op::Fence(_)
                 | Op::Intrinsic(..)
@@ -147,4 +148,31 @@ pub fn swap_reg(block: &mut Block, from: relift_ir::Reg, to: relift_ir::Reg) -> 
             to.index()
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use relift_ir::{Builder, Endian, Exit, Flow, Order, RegFile, Width};
+
+    #[test]
+    fn mutates_value_written_by_compare_swap_even_with_unused_result() {
+        let mut builder = Builder::new(RegFile::new("test", &[]), Width::W64, 0);
+        let addr = builder.konst(Width::W64, 32);
+        let a = builder.konst(Width::W32, 9);
+        let b = builder.konst(Width::W32, 2);
+        let value = builder.bin(BinOp::Add, a, b);
+        builder.compare_swap(addr, b, value, Endian::Little, Order::AcqRel);
+        let mut block = builder.finish(
+            4,
+            Exit {
+                next: Next::Const(4),
+                flow: Flow::Jump,
+            },
+        );
+
+        assert_eq!(mutate(&mut block), "Add -> Sub");
+        assert_eq!(block.insts[value.0 as usize].op, Op::Bin(BinOp::Sub, a, b));
+        assert_eq!(block.exit.next, Next::Const(4));
+    }
 }

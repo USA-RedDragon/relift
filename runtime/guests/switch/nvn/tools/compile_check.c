@@ -21,9 +21,8 @@
  * With --recorded KEYS_FILE it makes the pipelines a game's launches recorded (a pipeline-keys.bin of the pipeline
  * cache folder) instead of the table's programs: each record by the warm-up's own path for records (make_recorded),
  * with the state, specialization constants and stages the game used, and the stage each was recorded in. A table check
- * cannot see a record the driver refuses, as it looks every program up by its translation's own entry point; Ocarina's
- * 45 task and mesh programs recorded as vertex programs were refused at every launch and passed it. The records may
- * come from another device or driver; the report says which.
+ * cannot see a record the driver refuses when a program is recorded for the wrong stage: it looks up each program
+ * by its own entry point. The records may come from another device or driver; the report says which.
  *
  * Usage: relift_compile_check TABLE_DIR [--device DEVICE_JSON] [--recorded KEYS_FILE] [--chunk N] [--jobs N]
  * [--threads N] [--timeout S] [--reserve-mb M] [--work DIR], or --self-test [--work DIR]. TABLE_DIR holds table.rlspv, table.rlspi and table.stamp, or a build directory whose shaders/ folder
@@ -235,7 +234,7 @@ static void *child_thread(void *p)
         atomic_store(&w->st->prog[i], 1);
         atomic_store(&w->st->slot[a->id], idx + 1);
         inject_fault(idx);
-        bool ok = g_recs ? nvn_warm_check_recorded(idx, why, sizeof why) : nvn_warm_check(key, why, sizeof why);
+        bool ok = g_recs ? nvn_warm_check_recorded_key(idx, why, sizeof why, key) : nvn_warm_check(key, why, sizeof why);
         if (!ok) {
             pthread_mutex_lock(&w->lock);
             fprintf(w->fail, "%u\t%s\t%s\n", idx, key, why);
@@ -380,7 +379,7 @@ static void dump_spv(const opts *o, bad *b)
 }
 
 /** @brief Notes a program the driver did not take, once per index. */
-static void note_bad(const opts *o, report *r, uint32_t idx, const char *what, const char *why)
+static void note_bad(const opts *o, report *r, uint32_t idx, const char *what, const char *why, const char *key)
 {
     for (uint32_t i = 0; i < r->n; i++)
         if (r->list[i].index == idx)
@@ -394,7 +393,10 @@ static void note_bad(const opts *o, report *r, uint32_t idx, const char *what, c
     bad *b = &r->list[r->n++];
     memset(b, 0, sizeof *b);
     b->index = idx;
-    item_key(idx, b->key);
+    if (key && strlen(key) == 64)
+        memcpy(b->key, key, 65);
+    else
+        item_key(idx, b->key);
     snprintf(b->what, sizeof b->what, "%s", what);
     snprintf(b->why, sizeof b->why, "%s", why);
     dump_spv(o, b);
@@ -488,7 +490,7 @@ static void read_failures(const opts *o, const job *j, report *r)
             continue;
         *why++ = 0;
         why[strcspn(why, "\n")] = 0;
-        note_bad(o, r, (uint32_t)strtoul(line, NULL, 10), "refused", why);
+        note_bad(o, r, (uint32_t)strtoul(line, NULL, 10), "refused", why, tab + 1);
     }
     if (f)
         fclose(f);
@@ -521,7 +523,7 @@ static void finish_job(const opts *o, job *j, int status, report *r, queue *q, u
     if (j->solo || suspects <= 1) {
         for (uint32_t i = 0; i < j->count; i++)
             if (atomic_load(&j->st->prog[i]) == 1) {
-                note_bad(o, r, j->first + i, j->hung ? "hang" : "crash", how);
+                note_bad(o, r, j->first + i, j->hung ? "hang" : "crash", how, NULL);
                 *confirmed_flag = 1;
             }
         if (!suspects && !j->solo)
@@ -743,8 +745,7 @@ static const uint32_t good_spv[] = {
 };
 
 /**
- * @brief A mesh program that writes nothing (spirv-as of a MeshEXT entry point calling OpSetMeshOutputsEXT 0, 0): the
- * kind of program Ocarina's records named as a vertex program.
+ * @brief A mesh program that writes nothing (a MeshEXT entry point calling OpSetMeshOutputsEXT 0, 0).
  */
 static const uint32_t mesh_spv[] = {
     0x07230203, 0x00010600, 0x00070000, 0x00000007, 0x00000000, 0x00020011, 0x00000001, 0x00020011,
@@ -775,10 +776,9 @@ static void table_key(uint8_t byte, char key[65])
 
 /**
  * @brief The recorded half of the self-test: a keys file of three records over the self-test table (a vertex program
- * as recorded by the warm-up, a graphics pipeline with the mesh program in the vertex stage, which the driver refuses as
- * it refused Ocarina's 45 task and mesh records, and the same pipeline with the vertex program, which it takes) and a
- * check that --recorded names the second and only it, and that the children read the records as another device's
- * (the planted file names no device). 77 when this machine has no Vulkan device.
+ * as recorded by the warm-up, a graphics pipeline with the mesh program in the vertex stage, and the same pipeline
+ * with the vertex program). Check that --recorded names only the rejected second record and that the children read
+ * the records as another device's (the planted file names no device). 77 when this machine has no Vulkan device.
  */
 static int self_test_recorded(opts *o)
 {
@@ -795,7 +795,7 @@ static int self_test_recorded(opts *o)
     rec[2].k.nattr = 1;
     rec[2].k.attr[0] = (VkVertexInputAttributeDescription){ 0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0 };
     rec[2].k.nbind = 1;
-    rec[2].k.bind[0] = (VkVertexInputBindingDescription){ 0, 16, VK_VERTEX_INPUT_RATE_VERTEX };
+    rec[2].k.bind[0] = (nvn_vertex_binding){ 0, 16, 0 };
     /* A recording's viewport swizzle is never zero: the state starts at identity (one viewport, no swizzled module). */
     rec[1].k.viewport_swizzle = rec[2].k.viewport_swizzle = NVN_VIEWPORT_SWIZZLE_IDENTITY;
     char path[1400];
@@ -889,6 +889,24 @@ static int self_test(opts *o)
     if (fclose(f) != 0 || written != sizeof empty_iface)
         return 2;
     o->dir = dir;
+    set_env(o);
+    if (!nvn_vk_ready()) {
+        printf("self-test skipped: no host Vulkan device\n");
+        return 77;
+    }
+    char *device = nvn_shader_device();
+    snprintf(path, sizeof path, "%s/table.device", dir);
+    f = device ? fopen(path, "wb") : NULL;
+    bool bound = false;
+    if (f) {
+        bound = fputs(device, f) >= 0;
+        bound = fclose(f) == 0 && bound;
+    }
+    free(device);
+    if (!bound) {
+        fprintf(stderr, "cannot bind self-test shader table to the live device\n");
+        return 2;
+    }
     o->chunk = N;
     o->jobs = 2;
     o->threads = 1;

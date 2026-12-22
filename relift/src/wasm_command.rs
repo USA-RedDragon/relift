@@ -21,12 +21,13 @@ pub(crate) fn build(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
     }
     let dir = Path::new("build/wasm32-wasip1");
     std::fs::create_dir_all(dir)?;
-    let runtime = runtime_dir(settings);
+    let runtime = runtime_dir(settings)?;
     let mut cc = relift_proc::command(zig);
     cc.args([
         "cc",
         "-target",
         "wasm32-wasi",
+        "-mcpu=generic",
         "-std=gnu11",
         "-mtail-call",
         "-O1",
@@ -36,6 +37,7 @@ pub(crate) fn build(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
     for include in ["core/include", "cpus/wasm/include", "cpus/wasm"] {
         cc.arg("-I").arg(runtime.join(include));
     }
+    let mut sources = Vec::new();
     for (name, text) in built
         .files
         .iter()
@@ -45,10 +47,10 @@ pub(crate) fn build(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
         let path = dir.join(name);
         relift_cache::write_if_changed(&path, text.as_bytes())?;
         if name.ends_with(".c") {
-            cc.arg(path);
+            sources.push(path);
         }
     }
-    cc.arg(runtime.join("cpus/wasm/wasm.c"));
+    sources.push(runtime.join("cpus/wasm/wasm.c"));
     let output = if library {
         let surface = relift_wasm::library::surface(&bytes)?;
         let gates = dir.join("gates.c");
@@ -60,20 +62,17 @@ pub(crate) fn build(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
             Path::new("library.txt"),
             relift_wasm::library::manifest(&surface).as_bytes(),
         )?;
-        cc.arg(gates)
-            .arg(runtime.join("guests/wasm/library.c"))
-            .arg("-mexec-model=reactor");
+        sources.extend([gates, runtime.join("guests/wasm/library.c")]);
+        cc.arg("-mexec-model=reactor");
         "library.wasm"
     } else {
-        cc.arg(runtime.join("core/finish.c"))
-            .arg(runtime.join("guests/wasm/command.c"));
+        sources.extend([
+            runtime.join("core/finish.c"),
+            runtime.join("guests/wasm/command.c"),
+        ]);
         "command.wasm"
     };
-    cc.args(["-o", output]);
-    let status = cc.status()?;
-    if !status.success() {
-        return Err(format!("zig cc for wasm32-wasip1 failed: {status}").into());
-    }
+    crate::wasm_c::link(&mut cc, dir, &sources, &[], Path::new(output))?;
     ui.summary(&Line::new().text(format!("built {output}")));
     Ok(())
 }

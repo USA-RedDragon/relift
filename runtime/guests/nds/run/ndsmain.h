@@ -9,6 +9,7 @@
 #include "nds.h"
 
 #include <relift/abi_core.h>
+#include <relift/mods.h>
 
 #include <stddef.h>
 #include <stdint.h>
@@ -75,6 +76,8 @@ typedef struct rl_nds_program {
     uint32_t arg_count;
     /** @brief The save file the program uses unless --save names another; NULL or empty for the per-user default. */
     const char *save;
+    /** @brief Optional hook-only bundled mod table. */
+    const rl_mods *mods;
 } rl_nds_program;
 
 /**
@@ -90,5 +93,11 @@ typedef struct rl_nds_program {
  * when both CPUs stopped by halting or the program turned the console off.
  */
 RL_RUNTIME_API int rl_nds_main(const rl_nds_program *p, int argc, char **argv);
+
+/**
+ * @brief Like rl_nds_main, but call the project's Slot-1 initializer once
+ * after machine creation and before save setup. Nonzero aborts startup.
+ */
+RL_RUNTIME_API int rl_nds_main_with_slot1(const rl_nds_program *p, int argc, char **argv, int (*init)(rl_nds *m));
 
 #endif

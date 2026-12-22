@@ -493,6 +493,8 @@ void hos_sched_init(void)
     hos.sched.fixed = rl_setting_bool("clock.fixed_step");
     hos.sched.free = !hos.sched.fixed && e && strstr(e, "free");
     hos.sched.stats = e && strstr(e, "stats");
+    hos.sched.park_spin_ns = hos.sched.fixed ? 0 : 30000ull;
+    hos.sched.park_spinners_max = hos.sched.fixed ? 0 : (int32_t)(rl_os_cpu_count() / 4);
     if (hos.sched.free)
         rl_log(RL_LOG_WARN, "sched", "RELIFT_SCHED=free: guest threads run freely, ignoring priorities and cores");
     if (hos.sched.fixed) {
@@ -525,6 +527,7 @@ void hos_sched_unready(hos_thread *t)
 
 static void fs_run(hos_thread *t)
 {
+    int round = 0;
     hos_sched *s = &hos.sched;
     for (;;) {
         if (!t->runnable)
@@ -541,7 +544,7 @@ static void fs_run(hos_thread *t)
         if (!s->token)
             fs_update();
         if (s->token != t)
-            hos_cv_wait(&t->cv);
+            hos_park(t, &round);
     }
 }
 
@@ -556,6 +559,7 @@ void hos_sched_run(hos_thread *t)
         return;
     rl_arm64_host_check("the scheduler");
     bool waited = false;
+    int round = 0;
     for (;;) {
         update();
         int32_t c = t->active_core;
@@ -571,7 +575,7 @@ void hos_sched_run(hos_thread *t)
             grant(c, t);
             return;
         }
-        hos_cv_wait(&t->cv);
+        hos_park(t, &round);
         waited = true;
     }
 }
@@ -722,7 +726,8 @@ void hos_sched_leave(void)
     if (!t || hos.sched.free || hos.sched.fixed)
         return;
     hos_lock();
-    hos_sched_unready(t);
+    if (!t->host_wait_depth++)
+        hos_sched_unready(t);
     hos_unlock();
 }
 
@@ -734,8 +739,12 @@ void hos_sched_return(void)
     if (!t || hos.sched.free || hos.sched.fixed)
         return;
     hos_lock();
-    hos_sched_ready(t);
-    hos_sched_run(t);
+    if (t->host_wait_depth)
+        t->host_wait_depth--;
+    if (!t->host_wait_depth) {
+        hos_sched_ready(t);
+        hos_sched_run(t);
+    }
     hos_unlock();
 }
 

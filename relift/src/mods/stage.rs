@@ -246,7 +246,7 @@ impl Stage {
         module: &Module,
         build_id: &[u8; 32],
         layout: &Layout,
-        overrides: &BTreeMap<u64, String>,
+        cold: bool,
     ) -> Result<(ModulePlan, Vec<String>), BoxError> {
         let name = &module.name;
         let granule = fe.granule();
@@ -268,7 +268,13 @@ impl Stage {
             .map(guest)
             .chain(hooked.iter().map(|&(.., addr)| addr..addr + granule))
             .collect();
-        let a = &relift_analyze::touching(fe, module, layout, &ranges);
+        let mut analysis = relift_analyze::touching(fe, module, layout, &ranges);
+        if cold && (!hooked.is_empty() || per_mod.iter().any(Option::is_some)) {
+            let (sup, _) = self.superset(fe, i, module, layout)?;
+            let more = relift_analyze::touching(fe, module, &sup.layout, &ranges);
+            analysis.functions.extend(more.functions);
+        }
+        let a = &analysis;
         let touched = alts::touched_by_mods(a, granule, module.base, &per_mod);
         let mut hook_touched: BTreeMap<u64, Vec<usize>> = BTreeMap::new();
         let mut planned: Vec<Vec<PlannedHook>> = vec![Vec::new(); self.bundled.len()];
@@ -351,7 +357,16 @@ impl Stage {
                 replaced: w.replaced,
             })
             .collect();
-        let notes = conflicts::check(name, a, granule, &guest_writes, overrides, &by_fn)?;
+        let overrides = layout
+            .functions
+            .keys()
+            .filter_map(|&addr| {
+                let host = relift_switch::program::known(module.bytes_at(addr)?)?.host_fn;
+                Some((addr, host.to_string()))
+            })
+            .collect();
+        let notes = conflicts::check(name, a, granule, &guest_writes, &overrides, &by_fn)?;
+
         for (k, m) in per_mod.iter().enumerate() {
             let Some(m) = m else { continue };
             for r in &m.ranges {
@@ -362,14 +377,18 @@ impl Stage {
                 }
             }
         }
-        Ok((
-            ModulePlan {
-                per_mod,
-                swaps,
-                hooks: planned,
-            },
-            notes,
-        ))
+        let mut plan = ModulePlan {
+            per_mod,
+            swaps,
+            hooks: planned,
+            cold: alts::Cold::default(),
+        };
+        if cold {
+            plan.cold = plan.cold_copy(fe, module, a, &self.bundled)?;
+            plan.swaps
+                .retain(|s| layout.functions.contains_key(&s.entry));
+        }
+        Ok((plan, notes))
     }
 
     /// Lifts and emits a module's patched functions, each with its mods'
@@ -415,7 +434,7 @@ impl Stage {
         let errors: Vec<String> = self
             .bundled
             .iter()
-            .filter_map(|b| b.source.as_ref().map(|s| (b, s)))
+            .flat_map(|b| b.units().map(move |s| (b, s)))
             .flat_map(|(b, s)| {
                 crate::game_settings::check_source_with(&s.file, &s.text, settings, relift)
                     .into_iter()
@@ -445,47 +464,47 @@ impl Stage {
     ) -> Result<Vec<PathBuf>, BoxError> {
         let mut out = Vec::new();
         for (k, b) in self.bundled.iter().enumerate() {
-            let Some(s) = &b.source else { continue };
-            std::fs::create_dir_all(dir)?;
-            let path = dir.join(format!("hooks_{}.c", b.name));
-            let shown = std::path::absolute(&s.path).unwrap_or_else(|_| s.path.clone());
-            let text = hooks::unit_c(
-                k,
-                cpu_header,
-                relift_switch::WRITE_MARKS,
-                bases,
-                &shown.display().to_string(),
-                &s.scanned.c,
-            );
-            if exec != relift_native::Exec::Native {
-                relift_cache::write_if_changed(&path, text.as_bytes())?;
-                out.push(path);
-            }
-            if exec.native() {
-                // RL_ADDR can appear in a static initializer. Compile a second unit for
-                // `both`, with relocated constants and distinct hook symbols.
-                let native_bases: Vec<_> = bases
-                    .iter()
-                    .map(|(name, base)| {
-                        (name.clone(), base + relift_switch::program::NATIVE_ORIGIN)
-                    })
-                    .collect();
-                let mut native = String::new();
-                for h in &s.scanned.hooks {
-                    let sym = h.symbol(k);
-                    native.push_str(&format!("#define {sym} native_{sym}\n"));
-                }
-                native.push_str(&hooks::unit_c(
+            for (index, s) in b.units().enumerate() {
+                std::fs::create_dir_all(dir)?;
+                let path = dir.join(b.unit_name(index));
+                let text = hooks::unit_c(
                     k,
                     cpu_header,
-                    false, // Identity-mapped native memory has no lifted mark table below mem.
-                    &native_bases,
-                    &shown.display().to_string(),
+                    relift_switch::WRITE_MARKS,
+                    bases,
+                    &s.file,
                     &s.scanned.c,
-                ));
-                let path = dir.join(format!("native_hooks_{}.c", b.name));
-                relift_cache::write_if_changed(&path, native.as_bytes())?;
-                out.push(path);
+                );
+                if exec != relift_native::Exec::Native {
+                    relift_cache::write_if_changed(&path, text.as_bytes())?;
+                    out.push(path);
+                }
+                if exec.native() && (index == 0 || exec == relift_native::Exec::Native) {
+                    // RL_ADDR can appear in a static initializer. Compile a second unit for
+                    // `both`, with relocated constants and distinct hook symbols.
+                    let native_bases: Vec<_> = bases
+                        .iter()
+                        .map(|(name, base)| {
+                            (name.clone(), base + relift_switch::program::NATIVE_ORIGIN)
+                        })
+                        .collect();
+                    let mut native = String::new();
+                    for h in &s.scanned.hooks {
+                        let sym = h.symbol(k);
+                        native.push_str(&format!("#define {sym} native_{sym}\n"));
+                    }
+                    native.push_str(&hooks::unit_c(
+                        k,
+                        cpu_header,
+                        false, // Identity-mapped native memory has no lifted mark table below mem.
+                        &native_bases,
+                        &s.file,
+                        &s.scanned.c,
+                    ));
+                    let path = dir.join(format!("native_{}", b.unit_name(index)));
+                    relift_cache::write_if_changed(&path, native.as_bytes())?;
+                    out.push(path);
+                }
             }
         }
         Ok(out)

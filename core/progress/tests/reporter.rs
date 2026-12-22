@@ -14,6 +14,102 @@ fn text(r: &Reporter<Vec<u8>>) -> String {
     String::from_utf8_lossy(r.sink()).into_owned()
 }
 
+#[test]
+fn discovery_starts_immediately_and_ticks_without_a_total() {
+    for mode in [Mode::Live, Mode::Plain] {
+        let (mut ui, clock) = reporter(mode, false, Verbosity::Normal);
+        let row = ui.row("rom");
+        let initial = Metrics {
+            note: Some("discovering code".into()),
+            elapsed: true,
+            ..Metrics::default()
+        };
+        ui.begin_with(row, "analyze", initial);
+        ui.every(row, Duration::from_secs(5));
+        assert!(
+            text(&ui).contains("analyze  discovering code"),
+            "{:?}",
+            text(&ui)
+        );
+        clock.advance(Duration::from_secs(5));
+        ui.tick();
+        assert!(text(&ui).contains("discovering code  5.0 s"));
+        ui.done(row, Line::new().text("finished"));
+        let output = text(&ui);
+        assert!(!output.contains('%'));
+        clock.advance(Duration::from_secs(5));
+        ui.tick();
+        assert_eq!(text(&ui), output);
+    }
+}
+
+#[test]
+fn observer_gets_open_ended_heartbeats_only_after_a_quiet_interval() {
+    struct Events;
+    impl relift_progress::Observer<Vec<u8>> for Events {
+        fn event(
+            &mut self,
+            out: &mut Vec<u8>,
+            row: &str,
+            stage: &str,
+            metrics: Option<&Metrics>,
+            elapsed: Duration,
+        ) {
+            use std::io::Write;
+            let counts = metrics.map(|m| (m.done, m.total));
+            writeln!(out, "{elapsed:?} {row} {stage} {counts:?}").unwrap();
+        }
+        fn complete(&mut self, _: Duration) {}
+    }
+
+    for mode in [Mode::Plain, Mode::Live] {
+        let (mut ui, clock) = reporter(mode, false, Verbosity::Quiet);
+        ui.observe(Events);
+        let row = ui.row("rom");
+        let metrics = Metrics {
+            elapsed: true,
+            ..Metrics::default()
+        };
+        ui.begin_with(row, "discover", metrics.clone());
+        ui.every(row, Duration::from_secs(5));
+        let ticks = |ui: &mut Reporter<Vec<u8>>, n| {
+            for _ in 0..n {
+                clock.advance(Duration::from_millis(250));
+                ui.tick();
+            }
+        };
+        ticks(&mut ui, 36);
+        ui.update(
+            row,
+            Metrics {
+                done: 17,
+                ..metrics
+            },
+        );
+        ticks(&mut ui, 40);
+        ui.update(
+            row,
+            Metrics {
+                elapsed: true,
+                ..m(17, 30)
+            },
+        );
+        ticks(&mut ui, 20);
+        ui.done(row, Line::new());
+        ticks(&mut ui, 20);
+        assert_eq!(
+            text(&ui),
+            "0ns rom discover Some((0, None))\n\
+             5s rom discover Some((0, None))\n\
+             9s rom discover Some((17, None))\n\
+             14s rom discover Some((17, None))\n\
+             19s rom discover Some((17, None))\n\
+             19s rom discover Some((17, Some(30)))\n\
+             24s rom discover None\n"
+        );
+    }
+}
+
 fn m(done: u64, total: u64) -> Metrics {
     Metrics {
         done,

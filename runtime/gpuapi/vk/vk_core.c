@@ -16,6 +16,7 @@
 #include <string.h>
 
 vkf_state vkf = { .lock = PTHREAD_MUTEX_INITIALIZER };
+pthread_mutex_t vkf_placement_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static rl_fn_entry g_entries[VKG_COUNT];
 static rl_unit g_unit;
@@ -42,7 +43,7 @@ static chunk *chunk_new(size_t n)
     size_t size = n > 65536 ? n : 65536;
     chunk *c = malloc(sizeof *c + size);
     if (!c)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("vk", "cannot allocate scratch chunk");
     c->next = NULL;
     c->size = size;
     c->used = 0;
@@ -81,6 +82,7 @@ void vkf_begin(vkf_call *k, rl_ctx *c, uint8_t *mem)
     k->mark.chunk = t_arena.cur;
     k->mark.used = t_arena.cur ? t_arena.cur->used : 0;
     k->outer = t_call;
+    k->pending_callbacks = NULL;
     k->left = false;
     k->trace_t0 = rl_trace_now();
     k->trace_site = (uintptr_t)__builtin_return_address(0);
@@ -89,6 +91,8 @@ void vkf_begin(vkf_call *k, rl_ctx *c, uint8_t *mem)
 
 uint64_t vkf_end(vkf_call *k)
 {
+    if (k->pending_callbacks)
+        vkf_cb_finish(k, 0);
     if (k->mark.chunk) {
         t_arena.cur = k->mark.chunk;
         t_arena.cur->used = k->mark.used;
@@ -118,7 +122,7 @@ vkf_map *vkf_map_new(void)
 {
     vkf_map *m = calloc(1, sizeof *m);
     if (!m)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("vk", "cannot allocate handle map");
     return m;
 }
 
@@ -155,7 +159,7 @@ static void map_grow(vkf_map *m)
     m->keys = calloc(m->cap, sizeof *m->keys);
     m->vals = calloc(m->cap, sizeof *m->vals);
     if (!m->keys || !m->vals)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("vk", "cannot allocate handle map storage");
     m->count = 0;
     for (uint32_t i = 0; i < old.cap; i++)
         if (old.keys[i]) {
@@ -262,7 +266,7 @@ vkf_obj *vkf_obj_add(uint32_t kind, void *host, vkf_obj *parent, vkf_fns *fns)
     if (!g_slots[slot / CHUNK_SLOTS]) {
         vkf_obj **c = calloc(CHUNK_SLOTS, sizeof *c);
         if (!c)
-            rl_finish_exit(RL_EXIT_SOFTWARE);
+            rl_stop("vk", "cannot allocate object slots");
         __atomic_store_n(&g_slots[slot / CHUNK_SLOTS], c, __ATOMIC_RELEASE);
     }
     o->slot = slot;
@@ -284,7 +288,7 @@ static void remove_locked(vkf_obj *o)
         g_free_cap = g_free_cap ? g_free_cap * 2 : 256;
         g_free = realloc(g_free, g_free_cap * sizeof *g_free);
         if (!g_free)
-            rl_finish_exit(RL_EXIT_SOFTWARE);
+            rl_stop("vk", "cannot allocate free slot list");
     }
     g_free[g_free_n++] = o->slot;
     g_live--;
@@ -328,12 +332,13 @@ void vkf_obj_remove_children(vkf_obj *owner)
     pthread_mutex_unlock(&vkf.lock);
 }
 
-void vkf_obj_swap_twin(vkf_obj *o)
+void vkf_obj_replace_host(vkf_obj *o, void *next, bool keep_as_twin)
 {
     pthread_mutex_lock(&vkf.lock);
     void *old = o->host;
-    o->host = o->other;
-    o->other = old;
+    o->host = next;
+    if (keep_as_twin)
+        o->other = old;
     if (vkf_map_get(g_by_host[o->kind], (uint64_t)(uintptr_t)old) == o)
         vkf_map_put(g_by_host[o->kind], (uint64_t)(uintptr_t)old, NULL);
     vkf_map_put(g_by_host[o->kind], (uint64_t)(uintptr_t)o->host, o);
@@ -485,7 +490,7 @@ static void fault_report(const vkf_dev *d)
     VkDeviceFaultAddressInfoEXT *a = calloc(n.addressInfoCount + 1, sizeof *a);
     VkDeviceFaultVendorInfoEXT *v = calloc(n.vendorInfoCount + 1, sizeof *v);
     if (!a || !v)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("vk", "cannot allocate device fault records");
     VkDeviceFaultInfoEXT info = { .sType = VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_EXT, .pAddressInfos = a, .pVendorInfos = v };
     n.vendorBinarySize = 0;
     if (d->fault_info(d->host_dev, &n, &info) >= 0) {
@@ -992,18 +997,20 @@ uint64_t vkh_vkCreateInstance(rl_ctx *restrict c, uint8_t *mem)
     if (app->apiVersion < want)
         app->apiVersion = want;
     ci->pApplicationInfo = app;
+    vkf_inst *st = calloc(1, sizeof *st);
+    if (!st) {
+        c->x[0] = (uint32_t)vkf_result(&k, VKG_vkCreateInstance, VK_ERROR_OUT_OF_HOST_MEMORY);
+        return vkf_end(&k);
+    }
     vkf_share_ask();
     VkInstance inst = ci->pNext ? NULL : vkf_share_instance(ci);
     bool shared = inst != NULL;
     VkResult r = shared ? VK_SUCCESS : VKF_FN(&vkf.global, vkCreateInstance)(ci, NULL, &inst);
     if (r < 0) {
-        vkf_cb_release(0);
+        free(st);
         c->x[0] = (uint32_t)vkf_result(&k, VKG_vkCreateInstance, r);
         return vkf_end(&k);
     }
-    vkf_inst *st = calloc(1, sizeof *st);
-    if (!st)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
     st->api_version = shared ? rl_vkdev()->instance_api : app->apiVersion;
     st->shared = shared;
     st->vi_surface = vi;
@@ -1018,8 +1025,17 @@ uint64_t vkh_vkCreateInstance(rl_ctx *restrict c, uint8_t *mem)
         vkf_load_instance(&st->fns, inst);
     }
     vkf_obj *o = vkf_obj_add(VKG_KIND_VkInstance, inst, NULL, &st->fns);
+    if (!o) {
+        if (shared)
+            vkf_share_instance_done();
+        else
+            VKF_FN(&st->fns, vkDestroyInstance)(inst, NULL);
+        free(st);
+        c->x[0] = (uint32_t)vkf_result(&k, VKG_vkCreateInstance, VK_ERROR_OUT_OF_HOST_MEMORY);
+        return vkf_end(&k);
+    }
     o->inst = st;
-    vkf_cb_adopt((uint64_t)(uintptr_t)inst);
+    vkf_cb_finish(&k, (uint64_t)(uintptr_t)inst);
     vkf_s64(&k, gout, vkf_id(o));
     rl_capture_vulkan_up();
     c->x[0] = (uint32_t)vkf_result(&k, VKG_vkCreateInstance, r);
@@ -1036,15 +1052,16 @@ uint64_t vkh_vkDestroyInstance(rl_ctx *restrict c, uint8_t *mem)
     if (!inst)
         return vkf_bad_handle(&k, VKG_vkDestroyInstance, c->x[0]);
     vkf_obj *o = k.obj;
-    if (o->inst->shared)
-        vkf_share_instance_done();
-    else
+    vkf_inst *st = o->inst;
+    bool shared = st->shared;
+    if (!shared)
         VKF_FN(k.fns, vkDestroyInstance)(inst, NULL);
     vkf_cb_release((uint64_t)(uintptr_t)inst);
     vkf_obj_remove_children(o);
-    vkf_inst *st = o->inst;
     vkf_obj_remove(o);
     free(st);
+    if (shared)
+        vkf_share_instance_done();
     return vkf_end(&k);
 }
 
@@ -1073,7 +1090,7 @@ uint64_t vkh_vkCreateDevice(rl_ctx *restrict c, uint8_t *mem)
     }
     vkf_dev *d = calloc(1, sizeof *d);
     if (!d)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("vk", "cannot allocate device state");
     pthread_mutex_init(&d->lock, NULL);
     pthread_mutex_init(&d->queue_lock, NULL);
     pthread_rwlock_init(&d->idle_lock, NULL);
@@ -1125,6 +1142,7 @@ uint64_t vkh_vkCreateDevice(rl_ctx *restrict c, uint8_t *mem)
     }
     vkf_decode_device_setup(&k, d, pd);
     vkf_depth_device_setup(&k, d, pd);
+    d->decoding = d->decoding || d->depth24;
     vkf_decode_device_features(&k, pd, ci);
     vkf_spirv_device_features(&k, d, pd, ci);
     const char **exts = vkf_alloc(&k, (ci->enabledExtensionCount + n_extra + 2) * sizeof *exts);
@@ -1164,10 +1182,24 @@ uint64_t vkh_vkCreateDevice(rl_ctx *restrict c, uint8_t *mem)
     VkDevice dev = NULL;
     bool share = pobj->parent && pobj->parent->inst && pobj->parent->inst->shared && vkf_share_device_fits(pd, ci);
     r = vkf_queue_create_infos(&k, pd, ci, d);
-    if (r >= 0 && share)
-        dev = vkf_share_device_take(d);
-    else if (r >= 0)
-        r = VKF_FN(k.fns, vkCreateDevice)(pd, ci, NULL, &dev);
+    if (r >= 0) {
+        if (share)
+            dev = vkf_share_device_take(d);
+        if (!dev)
+            r = VKF_FN(k.fns, vkCreateDevice)(pd, ci, NULL, &dev);
+    }
+    vkf_obj *o = NULL;
+    if (r >= 0) {
+        vkf_load_device(&d->fns, k.fns, dev);
+        o = vkf_obj_add(VKG_KIND_VkDevice, dev, pobj, &d->fns);
+        if (!o) {
+            if (d->shared)
+                vkf_share_device_done();
+            else
+                VKF_FN(&d->fns, vkDestroyDevice)(dev, NULL);
+            r = VK_ERROR_OUT_OF_HOST_MEMORY;
+        }
+    }
     if (r < 0) {
         free_decode_maps(d);
         vkf_map_free(d->wraps);
@@ -1182,7 +1214,6 @@ uint64_t vkh_vkCreateDevice(rl_ctx *restrict c, uint8_t *mem)
         c->x[0] = (uint32_t)vkf_result(&k, VKG_vkCreateDevice, r);
         return vkf_end(&k);
     }
-    vkf_load_device(&d->fns, k.fns, dev);
     if (d->shared) {
         PFN_vkDeviceWaitIdle w = vkf_share_device_wait_idle;
         memcpy(&d->fns.f[VKG_vkDeviceWaitIdle], &w, sizeof w);
@@ -1201,7 +1232,6 @@ uint64_t vkh_vkCreateDevice(rl_ctx *restrict c, uint8_t *mem)
         d->queue_families[d->nqueue_families] = ci->pQueueCreateInfos[i].queueFamilyIndex;
         d->queue_counts[d->nqueue_families++] = ci->pQueueCreateInfos[i].queueCount;
     }
-    vkf_obj *o = vkf_obj_add(VKG_KIND_VkDevice, dev, pobj, &d->fns);
     o->dev = d;
     vkf_s64(&k, gout, vkf_id(o));
     c->x[0] = (uint32_t)vkf_result(&k, VKG_vkCreateDevice, r);
@@ -1223,12 +1253,11 @@ uint64_t vkh_vkDestroyDevice(rl_ctx *restrict c, uint8_t *mem)
     vkf_desc_device_teardown(&k, d, dev);
     vkf_wrap_device_teardown(k.fns, dev, d);
     vkf_image_device_teardown(k.fns, dev, d);
-    if (d->shared) {
+    bool shared = d->shared;
+    if (shared)
         vkf_share_device_wait_idle(dev);
-        vkf_share_device_done();
-    } else {
+    else
         VKF_FN(k.fns, vkDestroyDevice)(dev, NULL);
-    }
     vkf_mem_device_teardown(d);
     vkf_obj_remove_children(o);
     vkf_obj_remove(o);
@@ -1240,6 +1269,8 @@ uint64_t vkh_vkDestroyDevice(rl_ctx *restrict c, uint8_t *mem)
     pthread_rwlock_destroy(&d->idle_lock);
     pthread_mutex_destroy(&d->lock);
     free(d);
+    if (shared)
+        vkf_share_device_done();
     return vkf_end(&k);
 }
 

@@ -11,6 +11,7 @@
  * guest frees with XFree come from its own malloc.
  */
 #include "tg.h"
+#include "../gl/context.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -230,8 +231,9 @@ TG_GLX_THUNK(glXCreateContext)
     TG_GLX_BEGIN;
     void *h = H(0);
     tg_host_vi *vi = tg_glx_host_vi(k, h, A(1));
-    void *ctx = ((void *(*)(void *, void *, void *, int))tg_glx_fn("glXCreateContext"))(
-        h, vi, tg_unhandle(A(2), "glXCreateContext"), (int)A(3));
+    void *share = tg_unhandle(A(2), "glXCreateContext");
+    void *ctx = ((void *(*)(void *, void *, void *, int))tg_glx_fn("glXCreateContext"))(h, vi, share, (int)A(3));
+    tg_gl_context_create(TG_GL_GLX, h, ctx, share);
     if (vi)
         ((int (*)(void *))tg_x_fn("XFree"))(vi);
     TG_GLX_RET(tg_handle(ctx));
@@ -240,14 +242,19 @@ TG_GLX_THUNK(glXCreateContext)
 TG_GLX_THUNK(glXDestroyContext)
 {
     TG_GLX_BEGIN;
-    ((void (*)(void *, void *))tg_glx_fn("glXDestroyContext"))(H(0), tg_unhandle(A(1), "glXDestroyContext"));
+    void *h = H(0), *ctx = tg_unhandle(A(1), "glXDestroyContext");
+    ((void (*)(void *, void *))tg_glx_fn("glXDestroyContext"))(h, ctx);
+    tg_gl_context_destroy(TG_GL_GLX, h, ctx);
     return tg_end(k, 0);
 }
 
 TG_GLX_THUNK(glXMakeCurrent)
 {
     TG_GLX_BEGIN;
-    int r = ((int (*)(void *, unsigned long, void *))tg_glx_fn("glXMakeCurrent"))(H(0), A(1), tg_unhandle(A(2), "glXMakeCurrent"));
+    void *h = H(0), *ctx = tg_unhandle(A(2), "glXMakeCurrent");
+    int r = ((int (*)(void *, unsigned long, void *))tg_glx_fn("glXMakeCurrent"))(h, A(1), ctx);
+    if (r)
+        tg_gl_context_bind(TG_GL_GLX, h, ctx);
     TG_GLX_RET(r);
 }
 
@@ -528,16 +535,20 @@ TG_GLX_THUNK(glXQueryDrawable)
 TG_GLX_THUNK(glXCreateNewContext)
 {
     TG_GLX_BEGIN;
+    void *h = H(0), *share = tg_unhandle(A(3), "glXCreateNewContext");
     void *ctx = ((void *(*)(void *, void *, int, void *, int))tg_glx_fn("glXCreateNewContext"))(
-        H(0), tg_unhandle(A(1), "glXCreateNewContext"), (int)A(2), tg_unhandle(A(3), "glXCreateNewContext"), (int)A(4));
+        h, tg_unhandle(A(1), "glXCreateNewContext"), (int)A(2), share, (int)A(4));
+    tg_gl_context_create(TG_GL_GLX, h, ctx, share);
     TG_GLX_RET(tg_handle(ctx));
 }
 
 TG_GLX_THUNK(glXMakeContextCurrent)
 {
     TG_GLX_BEGIN;
-    int r = ((int (*)(void *, unsigned long, unsigned long, void *))tg_glx_fn("glXMakeContextCurrent"))(
-        H(0), A(1), A(2), tg_unhandle(A(3), "glXMakeContextCurrent"));
+    void *h = H(0), *ctx = tg_unhandle(A(3), "glXMakeContextCurrent");
+    int r = ((int (*)(void *, unsigned long, unsigned long, void *))tg_glx_fn("glXMakeContextCurrent"))(h, A(1), A(2), ctx);
+    if (r)
+        tg_gl_context_bind(TG_GL_GLX, h, ctx);
     TG_GLX_RET(r);
 }
 
@@ -597,8 +608,9 @@ TG_GLX_THUNK(glXGetProcAddressARB)
 TG_GLX_THUNK(glXCreateContextAttribsARB)
 {
     TG_GLX_BEGIN;
+    void *h = H(0), *share = tg_unhandle(A(2), "glXCreateContextAttribsARB");
     void *ctx = ((void *(*)(void *, void *, void *, int, const int *))tg_glx_fn("glXCreateContextAttribsARB"))(
-        H(0), tg_unhandle(A(1), "glXCreateContextAttribsARB"), tg_unhandle(A(2), "glXCreateContextAttribsARB"), (int)A(3),
-        tg_glx_attribs(k, A(4)));
+        h, tg_unhandle(A(1), "glXCreateContextAttribsARB"), share, (int)A(3), tg_glx_attribs(k, A(4)));
+    tg_gl_context_create(TG_GL_GLX, h, ctx, share);
     TG_GLX_RET(tg_handle(ctx));
 }

@@ -38,6 +38,188 @@ static uint64_t proc(rl_ctx *c, uint64_t heap, const char *name)
     return nvnh_nvnDeviceGetProcAddress(c, t_mem()) == RET ? c->x[0] : 0xdead;
 }
 
+TEST(nvn_proc_name_round_trips_only_aligned_allocated_thunks)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK(rl_nvn_proc_name(0x9000000) == NULL);
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    uint64_t code_free = 0x9000000, base = code_free;
+    CHECK_EQ(h->start(h->user, &code_free), 0);
+    const char *name = "nvnBootstrapLoader";
+    uint64_t addr = rl_nvn_proc(name);
+    CHECK(addr != 0);
+    const char *got = rl_nvn_proc_name(addr);
+    CHECK(got && !strcmp(got, name));
+    CHECK(rl_nvn_proc_name(addr + 1) == NULL);
+    CHECK(rl_nvn_proc_name(base - 4) == NULL);
+    CHECK(rl_nvn_proc_name(base + RL_NVN_SLOTS * 4) == NULL);
+    CHECK(rl_nvn_proc_name(base + (RL_NVN_SLOTS - 1) * 4) == NULL);
+
+    uint64_t heap = t_heap(c, 0x200000);
+    name = "nvnCommandBufferSetFutureState";
+    addr = proc(c, heap, name);
+    CHECK(addr >= base && addr < base + RL_NVN_SLOTS * 4);
+    got = rl_nvn_proc_name(addr);
+    CHECK(got && !strcmp(got, name));
+}
+
+TEST(nvn_gl_sync_without_adapter_preserves_export_output)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), sync = heap + 0x100, out = heap + 0x200, dev = heap + 0x300;
+    uint8_t *mem = t_mem();
+    c->sp = heap + 0x80000;
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    uint64_t code_free = 0x9000000ull, result = UINT64_MAX;
+    CHECK_EQ(h->start(h->user, &code_free), 0);
+    rl_dispatch_view(c);
+    const char *import = "nvnSyncInitializeFromFencedGLSync", *export = "nvnSyncCreateGLSync";
+    CHECK(rl_nvn_proc(import) != 0);
+    CHECK(rl_nvn_proc(export) != 0);
+    memset(mem + sync - 1, 0x5a, 34);
+    memset(mem + out - 1, 0x5a, 10);
+    uint64_t input[] = { sync, dev, 0x1234, out };
+    CHECK_EQ(nvn_proc_call(c, mem, import, input, 4, &result), RL_OK);
+    CHECK_EQ(result, 0);
+    CHECK_EQ(rl_ld64(mem, sync), dev);
+    for (unsigned i = 8; i < 32; ++i)
+        CHECK_EQ(mem[sync + i], 0);
+    CHECK_EQ(rl_ld32(mem, out), 4);
+    CHECK_EQ(mem[out - 1], 0x5a);
+    CHECK_EQ(mem[out + 4], 0x5a);
+    CHECK_EQ(mem[sync - 1], 0x5a);
+    CHECK_EQ(mem[sync + 32], 0x5a);
+    CHECK(nvn_obj_get(sync, NVN_SYNC) == NULL);
+    input[3] = 0;
+    CHECK_EQ(nvn_proc_call(c, mem, import, input, 4, &result), RL_OK);
+    CHECK_EQ(result, 0);
+    CHECK(nvn_obj_get(sync, NVN_SYNC) == NULL);
+
+    CHECK_EQ(nvn_proc_call(c, mem, "nvnSyncInitialize", input, 2, &result), RL_OK);
+    CHECK_EQ(result, 1);
+    nvn_sync_signal(sync);
+    rl_st64(mem, out, 0x123456789abcdef0ull);
+    CHECK_EQ(nvn_proc_call(c, mem, export, (uint64_t[]){sync, out}, 2, &result), RL_OK);
+    CHECK_EQ(result, 4);
+    CHECK_EQ(rl_ld64(mem, out), 0x123456789abcdef0ull);
+    CHECK(nvn_sync_is_signaled(sync));
+    CHECK_EQ(nvn_proc_call(c, mem, import, input, 4, &result), RL_OK);
+    CHECK(nvn_obj_get(sync, NVN_SYNC) == NULL);
+}
+
+TEST(nvn_device_command_buffer_resolves_live_storage_and_keeps_wide_sizes)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), buf = heap + 0x100, pool = heap + 0x200, device = heap + 0x300;
+    const uint64_t wide = 0x100000080ull, offset = 0x400, length = 0xc00;
+    uint8_t *mem = t_mem();
+    c->sp = heap + 0x80000;
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    uint64_t code_free = 0x9000000ull, result = UINT64_MAX;
+    CHECK_EQ(h->start(h->user, &code_free), 0);
+    rl_dispatch_view(c);
+    const char *get = "nvnDeviceCommandBufferGetHandle", *defaults = "nvnDeviceCommandBufferSetDefaults";
+    const char *set = "nvnDeviceCommandBufferSetStorage";
+    CHECK(rl_nvn_proc(get) != 0);
+    memset(mem + buf - 1, 0x5a, 50);
+    CHECK_EQ(nvn_proc_call(c, mem, "nvnDeviceCommandBufferSetDevice", (uint64_t[]){buf, device}, 2, NULL), RL_OK);
+    CHECK_EQ(nvn_proc_call(c, mem, defaults, &buf, 1, NULL), RL_OK);
+    CHECK_EQ(rl_ld64(mem, buf), device);
+    CHECK_EQ(nvn_proc_call(c, mem, get, &buf, 1, &result), RL_OK);
+    CHECK_EQ(result, 0);
+    CHECK_EQ(nvn_proc_call(c, mem, set, (uint64_t[]){buf, pool, offset, length}, 4, NULL), RL_OK);
+    CHECK_EQ(nvn_proc_call(c, mem, "nvnDeviceCommandBufferSetCommandMemorySize", (uint64_t[]){buf, wide}, 2, NULL), RL_OK);
+    CHECK_EQ(nvn_proc_call(c, mem, "nvnDeviceCommandBufferSetComputeMemorySize", (uint64_t[]){buf, 2 * wide}, 2, NULL), RL_OK);
+    const uint64_t fields[] = { device, pool, offset, length, wide, 2 * wide };
+    for (unsigned i = 0; i < 6; ++i)
+        CHECK_EQ(rl_ld64(mem, buf + 8 * i), fields[i]);
+    CHECK_EQ(mem[buf - 1], 0x5a);
+    CHECK_EQ(mem[buf + 48], 0x5a);
+    CHECK_EQ(nvn_proc_call(c, mem, get, &buf, 1, &result), RL_OK);
+    CHECK_EQ(result, 0);
+    uint64_t first = 0;
+    for (unsigned i = 0; i < 2; ++i) {
+        CHECK(nvn_pool_make(pool, heap + 0x100000 + i * 0x20000, 0x10000, 0x18c));
+        CHECK_EQ(nvn_proc_call(c, mem, get, &buf, 1, &result), RL_OK);
+        CHECK_EQ(result, nvn_pool_gpu(pool) + offset);
+        CHECK(result != first);
+        first = result;
+        CHECK_EQ(nvn_proc_call(c, mem, "nvnMemoryPoolFinalize", &pool, 1, NULL), RL_OK);
+        CHECK_EQ(nvn_proc_call(c, mem, get, &buf, 1, &result), RL_OK);
+        CHECK_EQ(result, 0);
+    }
+    CHECK_EQ(nvn_proc_call(c, mem, defaults, &buf, 1, NULL), RL_OK);
+    CHECK_EQ(rl_ld64(mem, buf), device);
+    for (unsigned i = 1; i < 6; ++i)
+        CHECK_EQ(rl_ld64(mem, buf + 8 * i), 0);
+}
+
+TEST(nvn_program_launch_queries_snapshot_the_last_successful_link)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), prog = heap + 0x100, data = heap + 0x200, ctl = heap + 0x400;
+    uint64_t code = heap + 0x1000, fragment = heap + 0x2000;
+    uint8_t *mem = t_mem();
+    c->sp = heap + 0x80000;
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    uint64_t code_free = 0x9000000ull, result = UINT64_MAX;
+    CHECK_EQ(h->start(h->user, &code_free), 0);
+    rl_dispatch_view(c);
+    const char *compute = "nvnProgramGetDeviceComputeMemorySize", *subtile = "nvnProgramGetSubtileSize";
+    const char *scratch = "nvnProgramGetScratchBytesPerWarp", *link = "nvnProgramSetShaders";
+    CHECK(rl_nvn_proc(compute) != 0);
+    CHECK_EQ(nvn_proc_call(c, mem, "nvnProgramInitialize", (uint64_t[]){prog, heap}, 2, &result), RL_OK);
+    CHECK_EQ(result, 1);
+    CHECK_EQ(nvn_proc_call(c, mem, compute, &prog, 1, &result), RL_OK);
+    CHECK_EQ(result, 0);
+    const uint8_t bra_self[12] = { 0x47, 0x79, 0, 0, 0xf0, 0xff, 0xff, 0xff, 0xff, 0xff, 0x83, 0x03 };
+    memcpy(mem + code, bra_self, sizeof bra_self);
+    rl_st32(mem, fragment, 1u | 4u << 5 | 5u << 10);
+    memcpy(mem + fragment + 0x80, bra_self, sizeof bra_self);
+    rl_st64(mem, data, code);
+    rl_st64(mem, data + 8, ctl);
+    rl_st32(mem, ctl, 0x98761234);
+    rl_st32(mem, ctl + 4, 201);
+    rl_st32(mem, ctl + 8, 20);
+    mem[ctl + 0x56] = 5;
+    rl_st32(mem, ctl + 0x58, 2);
+    rl_st32(mem, ctl + 0x5c, 3);
+    rl_st32(mem, ctl + 0x60, 5);
+    const uint16_t params[] = {208, 209, UINT16_MAX};
+    const uint32_t sizes[] = {512, 768, 66048};
+    uint64_t args[] = {prog, 1, data};
+    for (unsigned i = 0; i < 3; ++i) {
+        mem[ctl + 0xa8] = 1;
+        rl_st16(mem, ctl + 0xba, params[i]);
+        CHECK_EQ(nvn_proc_call(c, mem, link, args, 3, &result), RL_OK);
+        CHECK_EQ(result, 1);
+        rl_st16(mem, ctl + 0xba, 0);
+        CHECK_EQ(nvn_proc_call(c, mem, compute, &prog, 1, &result), RL_OK);
+        CHECK_EQ(result, sizes[i]);
+    }
+    CHECK_EQ(nvn_proc_call(c, mem, subtile, &prog, 1, &result), RL_OK);
+    CHECK_EQ(result, 0);
+    CHECK_EQ(nvn_proc_call(c, mem, scratch, &prog, 1, &result), RL_OK);
+    CHECK_EQ(result, 0);
+    rl_st64(mem, data, fragment);
+    mem[ctl + 0x56] = 1;
+    const unsigned widths[] = {32, 24, 6, 24};
+    for (unsigned i = 0; i < 4; ++i) {
+        mem[ctl + 0x5f] = (uint8_t)(i & 1u);
+        mem[ctl + 0x60] = (uint8_t)(i >> 1);
+        CHECK_EQ(nvn_proc_call(c, mem, link, args, 3, &result), RL_OK);
+        CHECK_EQ(result, 1);
+        mem[ctl + 0x5f] = mem[ctl + 0x60] = 0;
+        CHECK_EQ(nvn_proc_call(c, mem, subtile, &prog, 1, &result), RL_OK);
+        CHECK_EQ(result, widths[i]);
+        CHECK_EQ(nvn_proc_call(c, mem, compute, &prog, 1, &result), RL_OK);
+        CHECK_EQ(result, 0);
+    }
+    CHECK_EQ(nvn_proc_call(c, mem, "nvnProgramFinalize", &prog, 1, NULL), RL_OK);
+    CHECK_EQ(nvn_proc_call(c, mem, subtile, &prog, 1, &result), RL_OK);
+    CHECK_EQ(result, 0);
+}
+
 TEST(nvn_sparse_tile_layout_uses_a_layer_slot_for_an_impure_getter)
 {
     rl_ctx *c = t_boot(NULL);
@@ -201,6 +383,119 @@ TEST(nvn_view_offset_uses_selected_subresource_of_retained_layout)
     CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
 }
 
+static void strided_texel_mip_roundtrip(uint32_t target, bool linear)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000), tex = heap + 0x200, region = heap + 0x400, view = heap + 0x600;
+    uint64_t src = heap + 0x800, dst = heap + 0x1000, storage = heap + 0x100000;
+    uint8_t *mem = t_mem();
+    c->sp = heap + 0x80000;
+    offset_layout_driver(c);
+    const char *write = "nvnTextureWriteTexelsStrided", *read = "nvnTextureReadTexelsStrided";
+    CHECK(rl_nvn_proc(write) != 0);
+    CHECK(rl_nvn_proc(read) != 0);
+    CHECK(nvn_pool_make(heap, storage, 0x40000, 0x24));
+    unsigned mip = linear ? 0 : 1;
+    nvn_tex_desc d = { .target = target, .format = 37, .width = 20, .height = 12, .depth = target == 2 ? 8 : 3,
+                       .levels = mip + 1, .pool = heap, .storage = storage };
+    if (linear) {
+        d.flags = 1u << 4;
+        d.stride = 96;
+    }
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    memset(mem + storage, 0xa6, d.size);
+    nvn_region box = { 2, 2, target == 2 ? 1 : 0, 5, 3, 2 };
+    memcpy(mem + region, &box, sizeof box);
+    rl_st32(mem, view, mip);
+    rl_st32(mem, view + 4, target == 2 ? 0 : 1);
+    for (unsigned i = 0; i < 256; ++i)
+        mem[src + i] = (uint8_t)(i * 13);
+    uint64_t args[] = { tex, view, region, src, 32, 112 };
+    CHECK_EQ(nvn_proc_call(c, mem, write, args, 6, NULL), RL_OK);
+    uint8_t expected[256];
+    memset(expected, 0xfe, sizeof expected);
+    memset(mem + dst, 0xfe, sizeof expected);
+    for (unsigned z = 0; z < 2; ++z) {
+        uint8_t packed[60];
+        nvn_region slice = { 2, 2, target == 2 ? (int32_t)z + 1 : 0, 5, 3, 1 };
+        CHECK(nvn_tex_read(&d, mem + storage, mip, target == 2 ? 0 : z + 1, &slice, packed));
+        for (unsigned y = 0; y < 3; ++y) {
+            const uint8_t *row = mem + src + 112 * z + 32 * y;
+            CHECK(!memcmp(packed + 20 * y, row, 20));
+            memcpy(expected + 144 * z + 40 * y, row, 20);
+        }
+    }
+    args[3] = dst;
+    args[4] = 40;
+    args[5] = 144;
+    CHECK_EQ(nvn_proc_call(c, mem, read, args, 6, NULL), RL_OK);
+    CHECK(!memcmp(expected, mem + dst, sizeof expected));
+    if (linear) {
+        uint8_t backing[3 * 12 * 96];
+        memset(backing, 0xa6, sizeof backing);
+        for (unsigned z = 0; z < 2; ++z)
+            for (unsigned y = 0; y < 3; ++y)
+                memcpy(backing + ((z + 1) * 12 + 2 + y) * 96 + 8, mem + src + 112 * z + 32 * y, 20);
+        CHECK(!memcmp(backing, mem + storage, sizeof backing));
+    }
+}
+
+TEST(nvn_strided_texels_preserve_byte_padding_across_tiled_array_mips)
+{
+    strided_texel_mip_roundtrip(4, false);
+}
+
+TEST(nvn_strided_texels_keep_linear_array_layers_separate)
+{
+    strided_texel_mip_roundtrip(4, true);
+}
+
+TEST(nvn_strided_texels_use_z_for_volume_slices_at_the_selected_mip)
+{
+    strided_texel_mip_roundtrip(2, false);
+}
+
+static void strided_texels_reject_span(bool write)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000), tex = heap + 0x200, region = heap + 0x400, storage = heap + 0x100000;
+    uint64_t page = hos.vm.host_page, guard = (heap + 0x10000 + page - 1) / page * page;
+    const uint64_t used = 112 + 2 * 32 + 20, data = guard - used + 1;
+    uint8_t *mem = t_mem();
+    c->sp = heap + 0x80000;
+    offset_layout_driver(c);
+    const char *name = write ? "nvnTextureWriteTexelsStrided" : "nvnTextureReadTexelsStrided";
+    CHECK(rl_nvn_proc(name) != 0);
+    CHECK(nvn_pool_make(heap, storage, 0x40000, 0x24));
+    nvn_tex_desc d = { .target = 4, .format = 37, .width = 20, .height = 12, .depth = 2, .levels = 1,
+                       .pool = heap, .storage = storage };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    memset(mem + storage, 0xa6, d.size);
+    memset(mem + data, 0xfe, used - 1);
+    CHECK_EQ(rl_vm_set(&hos.vm, guard, page, RL_VM_NONE, rl_vm_query(&hos.vm, guard).tag, RL_VM_KEEP), 0);
+    nvn_region box = { 2, 2, 0, 5, 3, 2 };
+    memcpy(mem + region, &box, sizeof box);
+    uint64_t args[] = { tex, 0, region, data, 32, write ? 112 : UINT64_MAX };
+    CHECK_EQ(nvn_proc_call(c, mem, name, args, 6, NULL), RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
+    for (uint64_t i = 0; i < d.size; ++i)
+        CHECK_EQ(mem[storage + i], 0xa6);
+    for (uint64_t i = 0; i < used - 1; ++i)
+        CHECK_EQ(mem[data + i], 0xfe);
+}
+
+TEST(nvn_strided_texels_reject_short_input_without_partial_writes)
+{
+    strided_texels_reject_span(true);
+}
+
+TEST(nvn_strided_texels_reject_overflowing_output_without_partial_reads)
+{
+    strided_texels_reject_span(false);
+}
+
 TEST(nvn_sample_locations_pack_and_round_trip_asymmetric_sixteenths)
 {
     rl_ctx *c = t_boot(NULL);
@@ -287,6 +582,8 @@ TEST(nvn_sampler_pool_snapshots_a_builder_like_an_initialized_sampler)
     CHECK(!memcmp(object, expected, sizeof object));
     CHECK_EQ(nvn_proc_call(c, mem, "nvnSamplerFinalize", &sampler, 1, NULL), RL_OK);
     CHECK_EQ(nvn_proc_call(c, mem, "nvnSamplerPoolFinalize", &pool, 1, NULL), RL_OK);
+    CHECK(!nvn_sampler_registered(300, direct));
+    CHECK(!nvn_sampler_registered(301, object));
     h->defined(h->user, "nvnBootstrapLoaderInternal", 0);
     rl_nvn_set_driver(NULL);
 }
@@ -688,6 +985,124 @@ static uint64_t zcull_device_open(rl_ctx *c, uint8_t *mem)
     return c->x[30];
 }
 
+static uint64_t fast_clear_devices(rl_ctx *c, unsigned generation)
+{
+    static const struct rl_nvn_driver nvn1 = { .generation = 1 }, nvn2 = { .generation = 2 };
+    rl_nvn_set_driver(generation == 1 ? &nvn1 : &nvn2);
+    uint64_t heap = t_heap(c, 0x200000), code_free = 0x9000000ull;
+    c->sp = heap + 0x100000;
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    uint64_t addrs[] = { t_code(0), t_code(3), t_code(4) };
+    rl_fn const fns[] = { zcull_loader, zcull_lib_open, zcull_device_open };
+    t_guest_fns(addrs, fns, 3);
+    if (h->start(h->user, &code_free) != 0)
+        return 0;
+    rl_dispatch_view(c);
+    h->defined(h->user, "nvnBootstrapLoaderInternal", t_code(0));
+    h->defined(h->user, "NvRmGpuLibOpen", t_code(3));
+    h->defined(h->user, "NvRmGpuDeviceOpen", t_code(4));
+    for (unsigned i = 0; i < 2; ++i) {
+        uint64_t result = 0;
+        if (nvn_proc_call(c, t_mem(), "nvnDeviceInitialize",
+                          (uint64_t[]){ heap + i * 0x4000, heap + 0x8000 }, 2, &result) != RL_OK || result != 1)
+            return 0;
+    }
+    return heap;
+}
+
+static uint64_t fast_clear_call(rl_ctx *c, const char *name, uint64_t dev, uint64_t value, uint32_t format, unsigned nargs)
+{
+    uint64_t result = 0;
+    return nvn_proc_call(c, t_mem(), name, (uint64_t[]){ dev, value, format }, nargs, &result) == RL_OK
+               ? result : UINT64_MAX;
+}
+
+TEST(nvn_fast_clear_color_capacity_is_per_device_and_keeps_registered_indices)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t dev = fast_clear_devices(c, 2), color = dev + 0x9000;
+    CHECK(dev != 0);
+    const char *add = "nvnDeviceRegisterFastClearColor", *index = "nvnDeviceRegisterFastClearColorIndex";
+    memset(t_mem() + color, 0, 16);
+    for (unsigned i = 0; i < 30; ++i) {
+        rl_st32(t_mem(), color, 0x3e800000u + (i << 17));
+        CHECK_EQ(fast_clear_call(c, add, dev, color, 37, 3), 1);
+    }
+    rl_st32(t_mem(), color, 0x3f800000u);
+    CHECK_EQ(fast_clear_call(c, add, dev, color, 37, 3), 0);
+    CHECK_EQ(fast_clear_call(c, index, dev, color, 37, 3), UINT32_MAX);
+    CHECK_EQ(fast_clear_call(c, index, dev + 0x4000, color, 37, 3), 1);
+    rl_st32(t_mem(), color, 0x3e800000u);
+    CHECK_EQ(fast_clear_call(c, index, dev, color, 37, 3), 1);
+    CHECK_EQ(fast_clear_call(c, index, dev + 0x4000, color, 53, 3), UINT32_MAX);
+    CHECK_EQ(fast_clear_call(c, index, dev + 0x4000, color, 47, 3), UINT32_MAX);
+    rl_st32(t_mem(), color, UINT32_MAX);
+    CHECK_EQ(fast_clear_call(c, "nvnDeviceRegisterFastClearColorui", dev + 0x4000, color, 47, 3), 1);
+    CHECK_EQ(fast_clear_call(c, "nvnDeviceRegisterFastClearColoriIndex", dev + 0x4000, color, 47, 3), 2);
+}
+
+TEST(nvn_fast_clear_depth_capacity_is_per_device_on_nvn1)
+{
+    rl_ctx *c = t_boot(NULL);
+    const char *add = "nvnDeviceRegisterFastClearDepth";
+    uint64_t dev = fast_clear_devices(c, 1);
+    CHECK(dev != 0);
+    for (unsigned i = 0; i <= 15; ++i) {
+        c->v[0].d[0] = 0x3e000000u + (i << 20);
+        CHECK_EQ(fast_clear_call(c, add, dev, 0, 0, 1), i < 15);
+    }
+    CHECK_EQ(fast_clear_call(c, add, dev + 0x4000, 0, 0, 1), 1);
+    c->v[0].d[0] = 0x3e000000u;
+    CHECK_EQ(fast_clear_call(c, add, dev, 0, 0, 1), 1);
+}
+
+TEST(nvn_fast_clear_depth_accepts_only_zero_and_one_on_nvn2)
+{
+    rl_ctx *c = t_boot(NULL);
+    const char *add = "nvnDeviceRegisterFastClearDepth", *index = "nvnDeviceRegisterFastClearDepthIndex";
+    uint64_t dev = fast_clear_devices(c, 2);
+    CHECK(dev != 0);
+    c->v[0].d[0] = 0;
+    CHECK_EQ(fast_clear_call(c, index, dev, 0, 0, 1), 1);
+    c->v[0].d[0] = 0x3f800000u;
+    CHECK_EQ(fast_clear_call(c, index, dev, 0, 0, 1), 2);
+    c->v[0].d[0] = 0x3f000000u;
+    CHECK_EQ(fast_clear_call(c, add, dev, 0, 0, 1), 0);
+    CHECK_EQ(fast_clear_call(c, index, dev, 0, 0, 1), UINT32_MAX);
+    c->v[0].d[0] = 0x80000000u;
+    CHECK_EQ(fast_clear_call(c, index, dev, 0, 0, 1), 1);
+}
+
+TEST(nvn_fast_clear_stencil_capacity_is_independent_and_resets_on_finalize)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t dev = fast_clear_devices(c, 2), other = dev + 0x4000, color = dev + 0x9000;
+    CHECK(dev != 0);
+    const char *index = "nvnDeviceRegisterFastClearStencilIndex", *add = "nvnDeviceRegisterFastClearStencil";
+    memset(t_mem() + color, 0, 16);
+    CHECK_EQ(fast_clear_call(c, "nvnDeviceRegisterFastClearColorIndex", dev, color, 37, 3), 1);
+    for (unsigned i = 0; i < 5; ++i)
+        CHECK_EQ(fast_clear_call(c, index, dev, i, 53, 3), i + 1);
+    CHECK_EQ(fast_clear_call(c, index, dev, 255, 53, 3), UINT32_MAX);
+    CHECK_EQ(fast_clear_call(c, index, dev, 255, 54, 3), 6);
+    CHECK_EQ(fast_clear_call(c, index, dev, 255, 53, 3), UINT32_MAX);
+    CHECK_EQ(fast_clear_call(c, index, dev, 3, 54, 3), 4);
+    CHECK_EQ(fast_clear_call(c, index, dev, 3, 37, 3), UINT32_MAX);
+    CHECK_EQ(fast_clear_call(c, add, dev, 0x1ff, 0, 2), 1);
+    CHECK_EQ(fast_clear_call(c, add, dev, 7, 0, 2), 0);
+    c->v[0].d[0] = 0;
+    CHECK_EQ(fast_clear_call(c, "nvnDeviceRegisterFastClearDepthIndex", dev, 0, 0, 1), 1);
+    CHECK_EQ(fast_clear_call(c, index, other, 42, 54, 3), 1);
+    CHECK_EQ(fast_clear_call(c, index, other, 255, 54, 3), 2);
+    CHECK_EQ(nvn_proc_call(c, t_mem(), "nvnDeviceFinalize", &dev, 1, NULL), RL_OK);
+    CHECK_EQ(fast_clear_call(c, index, dev, 11, 53, 3), UINT32_MAX);
+    uint64_t ok = 0;
+    CHECK_EQ(nvn_proc_call(c, t_mem(), "nvnDeviceInitialize", (uint64_t[]){dev, dev + 0x8000}, 2, &ok), RL_OK);
+    CHECK_EQ(ok, 1);
+    CHECK_EQ(fast_clear_call(c, index, dev, 11, 53, 3), 1);
+    CHECK_EQ(fast_clear_call(c, index, other, 255, 54, 3), 2);
+}
+
 TEST(nvn_zcull_texture_size_uses_the_builder_at_initialization)
 {
     static const struct rl_nvn_layout layout = { .flags = 0, .gpu_device = 8 };
@@ -793,6 +1208,7 @@ TEST(nvn_debug_callback_runs_on_guest_until_removed)
 /* ---- The getter memo is shared by every thread that replays: an answer one thread got is a hit on another. ---- */
 
 static unsigned getter_calls;
+static const char getter_name[] = "nvnBlendStateGetBlendTarget";
 
 /** @brief A stand-in for the driver's nvnBlendStateGetBlendTarget: the first state byte plus 7. */
 static uint64_t fake_blend_target(rl_ctx *c, uint8_t *mem)
@@ -819,7 +1235,7 @@ static void *getter_thread(void *arg)
 {
     getter_job *j = arg;
     replay r = { .c = &j->c, .mem = t_mem() };
-    j->rc = nvn_vk_getter(&r, "nvnBlendStateGetBlendTarget", j->blob, sizeof j->blob, NULL, 0, 0, NULL, &j->ret);
+    j->rc = nvn_vk_getter(&r, getter_name, j->blob, sizeof j->blob, NULL, 0, 0, NULL, &j->ret);
     return NULL;
 }
 
@@ -865,10 +1281,11 @@ static void *race_thread(void *arg)
     race_job *rj = arg;
     replay r = { .c = &rj->j.c, .mem = t_mem() };
     for (unsigned i = 0; i < 400; i++) {
-        uint8_t blob[8] = { (uint8_t)(i % 13u + 40u), 0, 0, 0, 0, 0, 0, (uint8_t)(i % 13u) };
+        rj->j.blob[0] = (uint8_t)(i % 13u + 40u);
+        rj->j.blob[7] = (uint8_t)(i % 13u);
         uint64_t ret = 0;
-        if (nvn_vk_getter(&r, "nvnBlendStateGetBlendTarget", blob, sizeof blob, NULL, 0, 0, NULL, &ret) != RL_OK ||
-            ret != blob[0] + 7u)
+        if (nvn_vk_getter(&r, getter_name, rj->j.blob, sizeof rj->j.blob, NULL, 0, 0, NULL, &ret) != RL_OK ||
+            ret != rj->j.blob[0] + 7u)
             rj->bad++;
     }
     return NULL;
@@ -900,8 +1317,12 @@ TEST(nvn_the_shared_getter_memo_answers_right_under_four_threads)
         pthread_join(th[i], NULL);
         CHECK_EQ(rj[i].bad, 0);
     }
-    /* far fewer driver calls than the 1600 asked: the threads answered each other */
-    CHECK(__atomic_load_n(&getter_calls, __ATOMIC_RELAXED) < 400u);
+    unsigned calls_after_race = __atomic_load_n(&getter_calls, __ATOMIC_RELAXED);
+    getter_job *final_key = &rj[0].j;
+    getter_thread(final_key);
+    CHECK_EQ(final_key->rc, RL_OK);
+    CHECK_EQ(final_key->ret, final_key->blob[0] + 7u);
+    CHECK_EQ(__atomic_load_n(&getter_calls, __ATOMIC_RELAXED), calls_after_race);
     h->defined(h->user, "nvnBootstrapLoaderInternal", 0);
 }
 

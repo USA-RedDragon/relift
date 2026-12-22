@@ -15,6 +15,8 @@
 #ifndef RELIFT_BSD_NET_H
 #define RELIFT_BSD_NET_H
 
+#include <relift/net.h>
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -56,8 +58,16 @@ typedef struct bsd_addr {
     uint16_t port;
 } bsd_addr;
 
+typedef struct bsd_udp_transport {
+    void *ctx;
+    void *(*open)(void *ctx, uint32_t ip, uint16_t port, const rl_net_iface *iface);
+    long (*send)(void *sock, const void *data, size_t len, uint32_t ip, uint16_t port);
+    long (*recv)(void *sock, void *data, size_t cap, uint32_t *ip, uint16_t *port);
+    void (*close)(void *sock);
+} bsd_udp_transport;
+
 /** @brief Creates an empty socket layer. */
-bsd_net *bsd_net_new(void);
+bsd_net *bsd_net_new(const bsd_udp_transport *udp);
 /** @brief Closes every descriptor and frees the layer. */
 void bsd_net_free(bsd_net *n);
 

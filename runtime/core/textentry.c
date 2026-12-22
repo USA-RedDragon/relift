@@ -17,17 +17,60 @@ enum { PANEL_AUTO = 0, PANEL_ALWAYS = 1, PANEL_NEVER = 2 };
 pthread_mutex_t rl_te_lock = PTHREAD_MUTEX_INITIALIZER;
 rl_te_state rl_te;
 
-static pthread_mutex_t g_done_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_completed = PTHREAD_COND_INITIALIZER;
+static pthread_t g_completer;
 static const rl_text_entry_host *g_host;
 static rl_text_entry_done_fn *g_done;
 static void *g_user;
+static const rl_text_entry_host *g_open_host;
+static enum { ENTRY_IDLE, ENTRY_OPENING, ENTRY_SHOWN, ENTRY_FINISHING, ENTRY_COMPLETING } g_phase;
+static uint64_t g_request;
 
-size_t rl_te_seq(unsigned char c) { return c >= 0xf0 ? 4 : c >= 0xe0 ? 3 : c >= 0xc0 ? 2 : 1; }
+size_t rl_te_utf8(const char *text, size_t remaining, uint32_t *cp)
+{
+    if (!remaining)
+        return 0;
+    const unsigned char *p = (const unsigned char *)text;
+    uint32_t c = p[0];
+    size_t n;
+    uint32_t min;
+    if (c < 0x80) {
+        n = 1;
+        min = 0;
+    } else if (c >= 0xc2 && c <= 0xdf) {
+        n = 2;
+        min = 0x80;
+        c &= 0x1f;
+    } else if (c >= 0xe0 && c <= 0xef) {
+        n = 3;
+        min = 0x800;
+        c &= 0x0f;
+    } else if (c >= 0xf0 && c <= 0xf4) {
+        n = 4;
+        min = 0x10000;
+        c &= 0x07;
+    } else {
+        return 0;
+    }
+    if (n > remaining)
+        return 0;
+    for (size_t i = 1; i < n; i++) {
+        if ((p[i] & 0xc0) != 0x80)
+            return 0;
+        c = (c << 6) | (p[i] & 0x3f);
+    }
+    if (c < min || (c >= 0xd800 && c <= 0xdfff) || c > 0x10ffff)
+        return 0;
+    if (cp)
+        *cp = c;
+    return n;
+}
 
 uint32_t rl_te_chars(const char *s)
 {
+    size_t len = strlen(s), bytes;
     uint32_t n = 0;
-    for (size_t i = 0; s[i]; i += rl_te_seq((unsigned char)s[i]))
+    for (size_t i = 0; (bytes = rl_te_utf8(s + i, len - i, NULL)) != 0; i += bytes)
         n++;
     return n;
 }
@@ -39,51 +82,65 @@ void rl_text_entry_set_host(const rl_text_entry_host *host)
     pthread_mutex_unlock(&rl_te_lock);
 }
 
-/** @brief Copies at most max_chars code points of UTF-8 text into out (RL_TEXT_ENTRY_MAX bytes). */
-static void clip(char *out, const char *text, uint32_t max_chars)
+static void clip(char *out, size_t cap, const char *text, uint32_t max_chars)
 {
-    size_t n = 0, chars = 0;
-    while (text && text[n]) {
-        size_t len = rl_te_seq((unsigned char)text[n]);
-        if ((max_chars && chars == max_chars) || n + len >= RL_TEXT_ENTRY_MAX)
+    size_t n = 0, chars = 0, len = text ? strlen(text) : 0;
+    while (n < len && (!max_chars || chars < max_chars)) {
+        size_t bytes = rl_te_utf8(text + n, len - n, NULL);
+        if (!bytes || bytes >= cap - n)
             break;
-        n += len;
+        n += bytes;
         chars++;
     }
-    memcpy(out, text ? text : "", n);
+    if (n)
+        memcpy(out, text, n);
     out[n] = 0;
 }
 
 
-/** @brief The answer without a panel: the text setting, else the guest's initial text, else the default setting. */
-static void settings_answer(const rl_text_entry_args *a, char *out)
+/** @brief Without a panel, numeric requests require an explicit, complete decimal answer. */
+static bool settings_answer(const rl_text_entry_args *a, char *out)
 {
     const char *set = rl_setting_str("text_entry.text");
-    const char *from = "text_entry.text";
-    if (!set || !*set) {
-        bool own = a->initial && *a->initial;
-        set = own ? a->initial : rl_setting_str("text_entry.default");
-        from = own ? "the game's initial text" : "text_entry.default";
-    }
-    clip(out, set, a->max_chars);
-    if (from[0] == 't' && !strcmp(from, "text_entry.default")) {
-        /* The stock default must satisfy what the guest asked for, or the game refuses it: digits for a numeric pad,
-         * then enough characters to reach the fewest the guest takes. */
-        size_t n = strlen(out), want = a->min_chars;
-        if (a->numeric) {
-            size_t k = 0;
-            for (size_t i = 0; i < sizeof(char[RL_TEXT_ENTRY_MAX]) - 1 && (i < want || i == 0); i++)
-                out[k++] = (char)('1' + i % 10);
-            if (a->max_chars && k > a->max_chars)
-                k = a->max_chars;
-            out[k] = 0;
-        } else {
-            while (n < want && n + 1 < RL_TEXT_ENTRY_MAX)
-                { out[n] = n ? out[n - 1] : (char)97; n++; }
-            out[n] = 0;
+    if (a->numeric) {
+        size_t n = set ? strspn(set, "0123456789") : 0;
+        if (!n || set[n] || n < a->min_chars || (a->max_chars && n > a->max_chars) || n >= RL_TEXT_ENTRY_MAX) {
+            out[0] = 0;
+            return false;
         }
     }
-    rl_log(RL_LOG_INFO, "text", "text entry \"%s\": answered \"%s\" from %s", a->header ? a->header : "", out, from);
+    bool use_default = (!set || !*set) && (!a->initial || !*a->initial);
+    if (!set || !*set)
+        set = use_default ? rl_setting_str("text_entry.default") : a->initial;
+    clip(out, RL_TEXT_ENTRY_MAX, set, a->max_chars);
+    if (use_default) {
+        size_t n = strlen(out), want = a->min_chars;
+        if (a->max_chars && want > a->max_chars)
+            want = a->max_chars;
+        size_t last = n ? n - 1 : 0;
+        while (last && ((unsigned char)out[last] & 0xc0) == 0x80)
+            last--;
+        const char *pad = n ? out + last : "a";
+        size_t bytes = n ? n - last : 1;
+        for (size_t chars = rl_te_chars(out); chars < want && bytes < RL_TEXT_ENTRY_MAX - n; chars++) {
+            memcpy(out + n, pad, bytes);
+            n += bytes;
+        }
+        out[n] = 0;
+    }
+    return true;
+}
+
+static bool ascii_digit(char c) { return c >= '0' && c <= '9'; }
+
+static void clip_digits(char *out, size_t cap, const char *text, uint32_t max_chars)
+{
+    size_t n = 0;
+    if (text)
+        for (size_t i = 0; text[i] && n + 1 < cap && (!max_chars || n < max_chars); i++)
+            if (ascii_digit(text[i]))
+                out[n++] = text[i];
+    out[n] = 0;
 }
 
 /** @brief Fills the state for args (lock held). */
@@ -91,28 +148,58 @@ static void fill(const rl_text_entry_args *a)
 {
     memset(&rl_te, 0, sizeof rl_te);
     rl_te.open = true;
-    char tmp[RL_TEXT_ENTRY_MAX];
-    clip(tmp, a->header, 0);
-    snprintf(rl_te.header, sizeof rl_te.header, "%s", tmp);
-    clip(tmp, a->sub, 0);
-    snprintf(rl_te.sub, sizeof rl_te.sub, "%s", tmp);
-    clip(tmp, a->guide, 0);
-    snprintf(rl_te.guide, sizeof rl_te.guide, "%s", tmp);
-    clip(tmp, a->message, 0);
-    snprintf(rl_te.message, sizeof rl_te.message, "%s", tmp);
-    snprintf(rl_te.ok, sizeof rl_te.ok, "%s", a->ok_label && *a->ok_label ? a->ok_label : "OK");
+    clip(rl_te.header, sizeof rl_te.header, a->header, 0);
+    clip(rl_te.sub, sizeof rl_te.sub, a->sub, 0);
+    clip(rl_te.guide, sizeof rl_te.guide, a->guide, 0);
+    clip(rl_te.message, sizeof rl_te.message, a->message, 0);
+    clip(rl_te.ok, sizeof rl_te.ok, a->ok_label && *a->ok_label ? a->ok_label : "OK", 0);
     rl_te.max_chars = a->max_chars;
     rl_te.min_chars = a->min_chars;
     rl_te.can_cancel = a->can_cancel;
     rl_te.secret = a->secret;
-    clip(rl_te.text, a->initial, a->max_chars);
+    rl_te.numeric = a->numeric;
+    if (a->numeric)
+        clip_digits(rl_te.text, sizeof rl_te.text, a->initial, a->max_chars);
+    else
+        clip(rl_te.text, sizeof rl_te.text, a->initial, a->max_chars);
     rl_te.caret = strlen(rl_te.text);
+}
+
+static void clear_request(void)
+{
+    g_done = NULL;
+    g_user = NULL;
+    g_open_host = NULL;
+    g_phase = ENTRY_IDLE;
+    rl_te.open = false;
+}
+
+static bool complete(bool confirmed, const rl_text_entry_args *fallback, char out[RL_TEXT_ENTRY_MAX])
+{
+    pthread_mutex_lock(&rl_te_lock);
+    g_phase = ENTRY_COMPLETING;
+    g_completer = pthread_self();
+    rl_text_entry_done_fn *done = g_done;
+    void *user = g_user;
+    pthread_mutex_unlock(&rl_te_lock);
+    if (done) {
+        if (fallback)
+            confirmed = settings_answer(fallback, out);
+        else
+            rl_log(RL_LOG_INFO, "text", "text entry: the player %s", confirmed ? "entered text" : "canceled");
+        done(user, confirmed, out);
+    }
+    pthread_mutex_lock(&rl_te_lock);
+    clear_request();
+    pthread_cond_broadcast(&g_completed);
+    pthread_mutex_unlock(&rl_te_lock);
+    return done != NULL;
 }
 
 rl_text_entry_status rl_text_entry_open(const rl_text_entry_args *args, rl_text_entry_done_fn *done, void *user)
 {
     pthread_mutex_lock(&rl_te_lock);
-    if (g_done) {
+    if (g_phase != ENTRY_IDLE) {
         pthread_mutex_unlock(&rl_te_lock);
         return RL_TEXT_ENTRY_BUSY;
     }
@@ -121,71 +208,87 @@ rl_text_entry_status rl_text_entry_open(const rl_text_entry_args *args, rl_text_
     uint32_t mode = rl_setting_enum("text_entry.panel");
     bool panel = host && host->show && !(set && *set) && mode != PANEL_NEVER &&
                  (mode == PANEL_ALWAYS || !rl_ports_script_in_use()) && rl_text_entry_can_draw();
-    if (panel) {
-        g_done = done;
-        g_user = user;
+    if (++g_request == 0)
+        ++g_request;
+    g_done = done;
+    g_user = user;
+    g_open_host = panel ? host : NULL;
+    g_phase = panel ? ENTRY_OPENING : ENTRY_FINISHING;
+    if (panel)
         fill(args);
-    }
     pthread_mutex_unlock(&rl_te_lock);
-    if (panel && host->show()) {
-        rl_log(RL_LOG_INFO, "text", "text entry \"%s\": the panel is shown", args->header ? args->header : "");
+    char out[RL_TEXT_ENTRY_MAX];
+    if (!panel)
+        return complete(true, args, out) ? RL_TEXT_ENTRY_ANSWERED : RL_TEXT_ENTRY_CLOSED;
+
+    bool shown = host->show();
+    pthread_mutex_lock(&rl_te_lock);
+    bool cancelled = !g_done;
+    if (shown && !cancelled) {
+        g_phase = ENTRY_SHOWN;
+        pthread_mutex_unlock(&rl_te_lock);
+        rl_log(RL_LOG_INFO, "text", "text entry: the panel is shown");
         return RL_TEXT_ENTRY_SHOWN;
     }
-    if (panel) {
-        pthread_mutex_lock(&rl_te_lock);
-        g_done = NULL;
-        g_user = NULL;
-        rl_te.open = false;
-        pthread_mutex_unlock(&rl_te_lock);
-    }
-    static char out[RL_TEXT_ENTRY_MAX];
-    pthread_mutex_lock(&g_done_lock);
-    settings_answer(args, out);
-    done(user, true, out);
-    pthread_mutex_unlock(&g_done_lock);
-    return RL_TEXT_ENTRY_ANSWERED;
+    g_phase = ENTRY_FINISHING;
+    rl_te.open = false;
+    pthread_mutex_unlock(&rl_te_lock);
+    if (shown && host->hide)
+        host->hide();
+    return complete(true, args, out) ? RL_TEXT_ENTRY_ANSWERED : RL_TEXT_ENTRY_CLOSED;
 }
 
-/** @brief Ends the open entry: the host hides the panel, then done gets the text. */
-static void end(bool confirmed)
+static void end(uint64_t request, bool confirmed)
 {
-    static char out[RL_TEXT_ENTRY_MAX];
-    pthread_mutex_lock(&g_done_lock);
+    char out[RL_TEXT_ENTRY_MAX];
     pthread_mutex_lock(&rl_te_lock);
-    rl_text_entry_done_fn *done = g_done;
-    void *user = g_user;
-    const rl_text_entry_host *host = g_host;
-    bool was = rl_te.open;
+    if (g_phase != ENTRY_SHOWN || g_request != request) {
+        pthread_mutex_unlock(&rl_te_lock);
+        return;
+    }
+    const rl_text_entry_host *host = g_open_host;
     memcpy(out, rl_te.text, sizeof out);
     rl_te.open = false;
-    g_done = NULL;
-    g_user = NULL;
+    g_phase = ENTRY_FINISHING;
     pthread_mutex_unlock(&rl_te_lock);
-    if (was && host && host->hide)
+    if (host->hide)
         host->hide();
-    if (was && done) {
-        rl_log(RL_LOG_INFO, "text", "text entry: the player %s \"%s\"", confirmed ? "entered" : "canceled", out);
-        done(user, confirmed, out);
-    }
-    pthread_mutex_unlock(&g_done_lock);
+    complete(confirmed, NULL, out);
 }
 
-void rl_text_entry_close(void *user)
+static void retire(void *user, bool all)
 {
-    pthread_mutex_lock(&g_done_lock);
     pthread_mutex_lock(&rl_te_lock);
-    bool mine = g_done && g_user == user;
-    const rl_text_entry_host *host = g_host;
+    if (all)
+        g_host = NULL;
+    uint64_t request = g_request;
+    while (request == g_request && g_phase == ENTRY_COMPLETING && (all || g_user == user) &&
+           !pthread_equal(g_completer, pthread_self()))
+        pthread_cond_wait(&g_completed, &rl_te_lock);
+    bool current = request == g_request;
+    bool mine = current && g_phase != ENTRY_COMPLETING && g_done && (all || g_user == user);
+    bool hide = mine && g_phase == ENTRY_SHOWN;
+    const rl_text_entry_host *host = g_open_host;
     if (mine) {
         g_done = NULL;
         g_user = NULL;
         rl_te.open = false;
+        if (hide)
+            g_phase = ENTRY_FINISHING;
     }
+    if (all && current)
+        memset(&rl_te, 0, sizeof rl_te);
     pthread_mutex_unlock(&rl_te_lock);
-    pthread_mutex_unlock(&g_done_lock);
-    if (mine && host && host->hide)
-        host->hide();
+    if (hide) {
+        if (host->hide)
+            host->hide();
+        pthread_mutex_lock(&rl_te_lock);
+        clear_request();
+        pthread_mutex_unlock(&rl_te_lock);
+    }
 }
+
+void rl_text_entry_close(void *user) { retire(user, false); }
 
 bool rl_text_entry_active(void)
 {
@@ -195,11 +298,14 @@ bool rl_text_entry_active(void)
     return on;
 }
 
-static void changed(void)
+static void changed(uint64_t request)
 {
     pthread_mutex_lock(&rl_te_lock);
-    const rl_text_entry_host *host = g_host;
-    rl_te.typed_ns = rl_clock_ns();
+    const rl_text_entry_host *host = NULL;
+    if (g_phase == ENTRY_SHOWN && g_request == request) {
+        host = g_open_host;
+        rl_te.typed_ns = rl_clock_ns();
+    }
     pthread_mutex_unlock(&rl_te_lock);
     if (host && host->changed)
         host->changed();
@@ -208,27 +314,26 @@ static void changed(void)
 void rl_text_entry_input(const char *text)
 {
     pthread_mutex_lock(&rl_te_lock);
-    if (!rl_te.open) {
+    if (g_phase != ENTRY_SHOWN) {
         pthread_mutex_unlock(&rl_te_lock);
         return;
     }
     uint32_t have = rl_te_chars(rl_te.text);
-    for (size_t i = 0; text[i];) {
-        size_t len = rl_te_seq((unsigned char)text[i]);
-        if (strnlen(text + i, len) < len)
-            break;
+    size_t bytes = strlen(text), len;
+    for (size_t i = 0; (len = rl_te_utf8(text + i, bytes - i, NULL)) != 0; i += len) {
         bool control = (unsigned char)text[i] < 0x20 || text[i] == 0x7f;
         size_t used = strlen(rl_te.text);
-        if (!control && (!rl_te.max_chars || have < rl_te.max_chars) && used + len < RL_TEXT_ENTRY_MAX) {
+        bool allowed = rl_te.numeric ? ascii_digit(text[i]) : !control;
+        if (allowed && (!rl_te.max_chars || have < rl_te.max_chars) && used + len < RL_TEXT_ENTRY_MAX) {
             memmove(rl_te.text + rl_te.caret + len, rl_te.text + rl_te.caret, used - rl_te.caret + 1);
             memcpy(rl_te.text + rl_te.caret, text + i, len);
             rl_te.caret += len;
             have++;
         }
-        i += len;
     }
+    uint64_t request = g_request;
     pthread_mutex_unlock(&rl_te_lock);
-    changed();
+    changed(request);
 }
 
 /** @brief The start of the code point before byte at. */
@@ -239,10 +344,10 @@ static size_t back(size_t at)
     return at;
 }
 
-void rl_text_entry_key(int key)
+static void entry_key(int key, uint64_t expected)
 {
     pthread_mutex_lock(&rl_te_lock);
-    if (!rl_te.open) {
+    if (g_phase != ENTRY_SHOWN || (expected && expected != g_request)) {
         pthread_mutex_unlock(&rl_te_lock);
         return;
     }
@@ -264,7 +369,7 @@ void rl_text_entry_key(int key)
         break;
     case RL_TEXT_ENTRY_KEY_DELETE:
         if (c < used) {
-            size_t n = rl_te_seq((unsigned char)rl_te.text[c]);
+            size_t n = rl_te_utf8(rl_te.text + c, used - c, NULL);
             memmove(rl_te.text + c, rl_te.text + c + n, used - c - n + 1);
         }
         break;
@@ -273,7 +378,7 @@ void rl_text_entry_key(int key)
         break;
     case RL_TEXT_ENTRY_KEY_RIGHT:
         if (c < used)
-            rl_te.caret = c + rl_te_seq((unsigned char)rl_te.text[c]);
+            rl_te.caret = c + rl_te_utf8(rl_te.text + c, used - c, NULL);
         break;
     case RL_TEXT_ENTRY_KEY_HOME:
         rl_te.caret = 0;
@@ -284,20 +389,24 @@ void rl_text_entry_key(int key)
     default:
         break;
     }
+    uint64_t request = g_request;
     pthread_mutex_unlock(&rl_te_lock);
     if (done)
-        end(confirmed);
+        end(request, confirmed);
     else
-        changed();
+        changed(request);
 }
+
+void rl_text_entry_key(int key) { entry_key(key, 0); }
 
 bool rl_text_entry_tap(float x, float y, uint32_t width, uint32_t height, bool touch)
 {
     pthread_mutex_lock(&rl_te_lock);
-    if (!rl_te.open) {
+    if (g_phase != ENTRY_SHOWN) {
         pthread_mutex_unlock(&rl_te_lock);
         return false;
     }
+    uint64_t request = g_request;
     rl_te_place pl;
     rl_te_layout(width, height, touch, &pl);
     pthread_mutex_unlock(&rl_te_lock);
@@ -306,7 +415,7 @@ bool rl_text_entry_tap(float x, float y, uint32_t width, uint32_t height, bool t
     for (int b = 0; b < RL_TE_BUTTONS; b++) {
         const float *r = pl.button[b];
         if (pl.has_button[b] && x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3]) {
-            rl_text_entry_key(keys[b]);
+            entry_key(keys[b], request);
             return true;
         }
     }
@@ -323,12 +432,4 @@ void rl_text_entry_field(uint32_t width, uint32_t height, bool touch, int32_t ou
         out[i] = (int32_t)pl.field[i];
 }
 
-void rl_text_entry_reset(void)
-{
-    pthread_mutex_lock(&rl_te_lock);
-    g_host = NULL;
-    g_done = NULL;
-    g_user = NULL;
-    memset(&rl_te, 0, sizeof rl_te);
-    pthread_mutex_unlock(&rl_te_lock);
-}
+void rl_text_entry_reset(void) { retire(NULL, true); }

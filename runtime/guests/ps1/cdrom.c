@@ -1043,6 +1043,13 @@ void ps1_cdrom_write(rl_ps1 *m, uint32_t paddr, uint8_t v)
             c->data_pos = 0;
         }
         return;
+    case 0x5:
+        c->smap_last = v;
+        c->smap_count++;
+        return;
+    case 0x9:
+        c->smap_coding = v & 0x55u;
+        return;
     case 0xA:
     case 0xB:
         /* coverage: ps1/registers 0x1F801802.2 0x1F801803.2 */

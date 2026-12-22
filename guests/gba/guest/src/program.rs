@@ -285,6 +285,17 @@ fn absorb(plan: &[Planned<'_>]) -> Vec<Option<usize>> {
 /// and emits it; `image_id` identifies the ROM to the runtime.
 #[must_use]
 pub fn lift(rom: &[u8], report: &Report, image_id: [u8; 32]) -> Lifted {
+    lift_with_hooks(rom, report, image_id, None)
+}
+
+/// [`lift`] with optional ARM32 ROM hooks.
+#[must_use]
+pub fn lift_with_hooks(
+    rom: &[u8],
+    report: &Report,
+    image_id: [u8; 32],
+    hooks: Option<relift_emit::HookSource<'_>>,
+) -> Lifted {
     let calls: BTreeSet<u32> = report
         .functions
         .values()
@@ -447,6 +458,11 @@ pub fn lift(rom: &[u8], report: &Report, image_id: [u8; 32]) -> Lifted {
             },
             io_map: device_map(),
             image_id,
+            hooks: hooks.map_or_else(BTreeMap::new, |source| {
+                relift_emit::collect_hooks_by(&fns, source, |_, insn| {
+                    matches!(insn, Insn::Lifted { raw, .. } if relift_cpu_arm32::ret::is_return(*raw as u32, raw & RAW_THUMB != 0))
+                })
+            }),
             ..Options::default()
         };
         (fns.len(), relift_emit::emit(&fe, &fns, &[], &opts))
@@ -509,21 +525,13 @@ pub struct Program<'a> {
     pub ram: &'a [RamEntry],
 }
 
-fn c_string(s: &str) -> String {
-    let mut o = String::from("\"");
-    for b in s.bytes() {
-        match b {
-            b'"' => o.push_str("\\\""),
-            b'\\' => o.push_str("\\\\"),
-            0x20..=0x7E => o.push(char::from(b)),
-            _ => {
-                let _ = write!(o, "\\{b:03o}");
-            }
-        }
-    }
-    o.push('"');
-    o
+#[cfg(test)]
+#[test]
+fn c_literal_preserves_combining_mark_and_trigraph() {
+    assert_eq!(c_string("e\u{301}??/9"), r#""e\314\201\077\077/9""#);
 }
+
+use relift_guest::c_string;
 
 /// `rom.c`, which embeds `rom.bin` (the ROM as the program runs it).
 #[must_use]
@@ -537,12 +545,22 @@ pub fn rom_c(rom: &[u8]) -> String {
 /// `program.c`: the unit list and `main`.
 #[must_use]
 pub fn program_c(p: &Program<'_>) -> String {
+    program_c_with_mods(p, false)
+}
+
+/// [`program_c`] with the shared runtime bundled-mod table when present.
+#[must_use]
+pub fn program_c_with_mods(p: &Program<'_>, bundled: bool) -> String {
     let symbols: Vec<String> = std::iter::once(UNIT_SYMBOL.to_owned())
         .chain((1..=p.variant_units).map(variant_symbol))
         .collect();
     let mut s = String::from(
         "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include <relift/finish.h>\n#include \"gbamain.h\"\n",
     );
+    if bundled {
+        s.push_str("extern const rl_mods RL_MODS_BUNDLED;\n");
+    }
+    let mods = if bundled { "&RL_MODS_BUNDLED" } else { "NULL" };
     for u in &symbols {
         let _ = writeln!(s, "extern const rl_unit {u};");
     }
@@ -591,7 +609,7 @@ pub fn program_c(p: &Program<'_>) -> String {
     }
     let _ = write!(
         s,
-        "    rl_gba_program prog = {{ rl_gba_rom, rl_gba_rom_len, units, {}u, {}, {}, {}, ram, {}u }};\n    int status = rl_gba_main(&prog, argc, argv);\n{}    return rl_finish_main(status);\n}}\n",
+        "    rl_gba_program prog = {{ rl_gba_rom, rl_gba_rom_len, units, {}u, {}, {}, {}, ram, {}u, {mods} }};\n    int status = rl_gba_main(&prog, argc, argv);\n{}    return rl_finish_main(status);\n}}\n",
         symbols.len(),
         c_string(p.title),
         c_string(p.rom_path),

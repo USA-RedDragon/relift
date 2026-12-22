@@ -315,7 +315,10 @@ fn unknown_width(i: &Inst) -> usize {
 /// components the mask selects go to Rd, Rd+1, Rd2, Rd2+1). Its other
 /// operands are only read.
 fn texture_dests(i: &Inst) -> Option<Vec<(usize, usize)>> {
-    if !matches!(i.mnemonic, "TEX" | "TLD" | "TLD4" | "TMML" | "TXD" | "TXQ") {
+    if !matches!(
+        i.mnemonic,
+        "TEX" | "TLD" | "TLD4" | "TMML" | "TXD" | "TXQ" | "TXA"
+    ) {
         return None;
     }
     let p = usize::from(matches!(i.ops.first(), Some(Operand::Pred(..))));
@@ -326,11 +329,24 @@ fn texture_dests(i: &Inst) -> Option<Vec<(usize, usize)>> {
     Some(v)
 }
 
-/// Instructions this module does not model that write only their first
-/// operand: the matrix operations and the shared memory matrix moves,
-/// which only read the rest. Their destination is taken as a quad.
-fn first_only(i: &Inst) -> bool {
-    matches!(i.mnemonic, "HMMA" | "IMMA" | "LDSM" | "MOVM")
+fn matrix_dest_width(i: &Inst) -> Option<usize> {
+    let width = match i.mnemonic {
+        "HMMA" if i.has("F16") && !i.has("F32") && (i.has("1688") || i.has("16816")) => 2,
+        "HMMA" | "IMMA" => 4,
+        "LDSM" if i.has("M88") || i.has("MT88") => {
+            if i.has("4") {
+                4
+            } else if i.has("2") {
+                2
+            } else {
+                1
+            }
+        }
+        "LDSM" => 4,
+        "MOVM" => 1,
+        _ => return None,
+    };
+    Some(width)
 }
 
 fn special_varies(i: &Inst) -> bool {
@@ -391,6 +407,7 @@ pub(super) fn step(i: &Inst, partial: bool, v: &mut Varying) {
     let known = arithmetic(i.mnemonic);
     let defs = if known { definite(i) } else { Vec::new() };
     let tex = texture_dests(i);
+    let matrix = if known { None } else { matrix_dest_width(i) };
     let sw = source_width(i);
     let dw = dest_width(i);
     let mut read = Vec::new();
@@ -411,9 +428,9 @@ pub(super) fn step(i: &Inst, partial: bool, v: &mut Varying) {
                 if let Some(&(_, w)) = t.iter().find(|d| d.0 == k) {
                     slots(o, w, &mut maybe);
                 }
-            } else if !known && first_only(i) {
+            } else if let Some(width) = matrix {
                 if k == 0 {
-                    slots(o, 4, &mut maybe);
+                    slots(o, width, &mut maybe);
                 }
             } else if !known && top_level(o) {
                 // Anything else may write any register or predicate it
@@ -436,5 +453,36 @@ pub(super) fn step(i: &Inst, partial: bool, v: &mut Varying) {
     for s in maybe {
         let old = v.get(s);
         v.set(s, varies || old);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matrix_instructions_vary_only_the_destination_registers_they_write() {
+        for (op, mods, width) in [
+            ("HMMA", &["16816", "F16"][..], 2),
+            ("HMMA", &["1688", "F32"][..], 4),
+            ("IMMA", &["16832"][..], 4),
+            ("LDSM", &["MT88", "2"][..], 2),
+            ("LDSM", &["M88", "4"][..], 4),
+            ("LDSM", &["M88"][..], 1),
+            ("MOVM", &[][..], 1),
+        ] {
+            let mut inst = Inst::new(op);
+            inst.mods = mods.to_vec();
+            inst.ops = vec![
+                Operand::Reg(44, Default::default()),
+                Operand::Reg(20, Default::default()),
+            ];
+            let mut v = Varying::default();
+            v.set(20, true);
+            step(&inst, false, &mut v);
+            for n in 0..5 {
+                assert_eq!(v.get(44 + n), n < width, "{op}.{mods:?} R{}", 44 + n);
+            }
+        }
     }
 }

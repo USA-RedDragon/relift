@@ -15,22 +15,30 @@ typedef struct embed_owner {
     unsigned slot, depth;
 } embed_owner;
 
+#ifdef _WIN32
+static SRWLOCK registry = SRWLOCK_INIT;
+static void registry_lock(void) { AcquireSRWLockExclusive(&registry); }
+static void registry_unlock(void) { ReleaseSRWLockExclusive(&registry); }
+#else
 static pthread_mutex_t registry = PTHREAD_MUTEX_INITIALIZER;
+static void registry_lock(void) { pthread_mutex_lock(&registry); }
+static void registry_unlock(void) { pthread_mutex_unlock(&registry); }
+#endif
 static embed_owner *live;
 static uintptr_t serial, thread_serial;
 static _Thread_local uintptr_t self;
 
 static int publish(embed_owner *a, INSTANCE **out)
 {
-    pthread_mutex_lock(&registry);
+    registry_lock();
     if (serial == UINTPTR_MAX) {
-        pthread_mutex_unlock(&registry);
+        registry_unlock();
         return RESOURCE;
     }
     a->next = live;
     live = a;
     *out = a->handle = (INSTANCE *)++serial;
-    pthread_mutex_unlock(&registry);
+    registry_unlock();
     return SUCCESS;
 }
 
@@ -117,17 +125,17 @@ static int acquire_locked(INSTANCE *handle, embed_owner **out, enum operation op
 
 static int acquire(INSTANCE *handle, embed_owner **out, enum operation op)
 {
-    pthread_mutex_lock(&registry);
+    registry_lock();
     int rc = acquire_locked(handle, out, op);
-    pthread_mutex_unlock(&registry);
+    registry_unlock();
     return rc;
 }
 
 static void leave(embed_owner *a)
 {
-    pthread_mutex_lock(&registry);
+    registry_lock();
     --a->depth;
-    pthread_mutex_unlock(&registry);
+    registry_unlock();
 }
 
 static void release_image(embed_owner *a)
@@ -154,6 +162,9 @@ static void release_image(embed_owner *a)
             b = next;
         }
     }
+#endif
+#if EMBED_HEAP
+    heap_dispose(&a->image);
 #endif
     free(a->image.table);
     free(a->image.mem);

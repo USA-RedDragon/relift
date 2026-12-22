@@ -105,6 +105,15 @@ TEST(the_x86_64_commpage_is_the_macs_with_nanosecond_ticks)
     done();
 }
 
+TEST(mach_msg2_requires_readable_stack_arguments)
+{
+    SPACE();
+    c->r[RL_X64_RSP] = 0;
+    CHECK_EQ(sys(c, 0x100002f), RL_OK);
+    CHECK_EQ(c->r[RL_X64_RAX], 1);
+    done();
+}
+
 TEST(syscall_classes_reach_bsd_mach_and_machdep)
 {
     SPACE();

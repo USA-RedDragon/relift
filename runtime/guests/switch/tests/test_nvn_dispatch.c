@@ -137,14 +137,11 @@ TEST(nvn_indirect_dispatch_runs_the_groups_an_earlier_dispatch_wrote)
     uint64_t hp = hos.vm.host_page;
     uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x100;
     uint8_t *m = t_mem();
+    if (!T_NEED_NVN_READY())
+        return;
     CHECK(nvn_pool_make(pool, at, size, 0));
     uint64_t gpu = nvn_pool_gpu(pool);
-    bool up = gpu != at;
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
-    if (!up) {
-        printf("  skipped: no host Vulkan device imports the pool\n");
-        return;
-    }
+    CHECK(gpu != at);
     void *buf = NULL;
     uint64_t counts_off = 0;
     CHECK(nvn_guest_buffer(nvn_gpu_guest(gpu + 0x100), 12, &buf, &counts_off));
@@ -195,7 +192,7 @@ TEST(nvn_indirect_dispatch_runs_the_groups_an_earlier_dispatch_wrote)
 }
 
 static struct {
-    _Atomic int in, presented, saw;
+    _Atomic int in, presented, saw, left;
     _Atomic int64_t p_at, r_unlock_at, g_at;
 } pk;
 
@@ -218,6 +215,7 @@ static void *pk_replay(void *arg)
         sched_yield();
     }
     pk.saw = pk.presented;
+    pk.left = nvn_core_left();
     int64_t until = mono_ns() + 50000000ll;
     while (mono_ns() < until)
         nvn_vk_replay_yield();
@@ -268,6 +266,7 @@ TEST(nvn_a_present_runs_at_a_replay_command_boundary_and_no_one_else_does)
     pthread_join(r, NULL);
     pthread_join(gt, NULL);
     CHECK_EQ(pk.saw, 1);
+    CHECK_EQ(pk.left, 1);
     CHECK(pk.p_at < pk.r_unlock_at);
     CHECK(pk.g_at >= pk.r_unlock_at);
     CHECK(nvn_vk_present_yields() > y0);
@@ -283,13 +282,11 @@ TEST(nvn_a_mesh_pass_storing_through_slots_writes_only_their_ranges)
     uint64_t heap = t_heap(c, 0x400000);
     uint64_t hp = hos.vm.host_page;
     uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x100;
+    if (!T_NEED_NVN_READY())
+        return;
     CHECK(nvn_pool_make(pool, at, size, 0));
     uint64_t gpu = nvn_pool_gpu(pool);
-    if (gpu == at) {
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
-        printf("  skipped: no host Vulkan device imports the pool\n");
-        return;
-    }
+    CHECK(gpu != at);
     replay r;
     memset(&r, 0, sizeof r);
     r.c = c;
@@ -326,13 +323,11 @@ TEST(nvn_a_mesh_draw_with_ranged_stores_writes_only_their_ranges)
     uint64_t heap = t_heap(c, 0x400000);
     uint64_t hp = hos.vm.host_page;
     uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x100;
+    if (!T_NEED_NVN_READY())
+        return;
     CHECK(nvn_pool_make(pool, at, size, 0));
     uint64_t gpu = nvn_pool_gpu(pool);
-    if (gpu == at) {
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
-        printf("  skipped: no host Vulkan device imports the pool\n");
-        return;
-    }
+    CHECK(gpu != at);
     replay r;
     memset(&r, 0, sizeof r);
     r.c = c;
@@ -371,6 +366,15 @@ TEST(nvn_a_mesh_draw_with_ranged_stores_writes_only_their_ranges)
     nvnh_nvnMemoryPoolFinalize(c, t_mem());
 }
 
+TEST(nvn_periodic_report_is_silent_without_an_explicit_diagnostic)
+{
+    CHECK(!nvn_vk_report_due(UINT64_MAX, false, 0, false));
+    CHECK(nvn_vk_report_due(0, true, 0, false));
+    CHECK(!nvn_vk_report_due(1, false, 300, false));
+    CHECK(nvn_vk_report_due(UINT64_MAX, false, 300, false));
+    CHECK(nvn_vk_report_due(UINT64_MAX, false, 0, true));
+}
+
 /** Replay ms per 1000 commands drops the device waits, never goes below zero, and is 0 with no commands. */
 TEST(nvn_replay_per_1000_commands_drops_the_waits_and_clamps)
 {
@@ -393,17 +397,17 @@ TEST(nvn_pool_lookups_find_each_pool_at_its_offset)
     uint64_t pool[POOLS], mem[POOLS], gpu[POOLS], size = 4 * hp;
     void *buf[POOLS];
     uint64_t base[POOLS];
+    extern _Thread_local uint64_t nvn_span_rebuilds;
+    uint64_t initial = nvn_span_rebuilds;
+    if (!T_NEED_NVN_READY())
+        return;
     for (uint32_t i = 0; i < POOLS; i++) {
         pool[i] = heap + 0x100 * (i + 1);
         /* Exercise guest addresses in neither registration nor reverse registration order. */
         mem[i] = (heap + 0x20000 + hp - 1) / hp * hp + (uint64_t)((i * 17) % POOLS) * 2 * size;
         CHECK(nvn_pool_make(pool[i], mem[i], size, 0));
         gpu[i] = nvn_pool_gpu(pool[i]);
-        if (gpu[i] == mem[i]) {
-            CHECK(!getenv("RELIFT_VK_REQUIRE"));
-            printf("  skipped: no host Vulkan device imports the pool\n");
-            return;
-        }
+        CHECK(gpu[i] != mem[i]);
         CHECK(nvn_guest_buffer(mem[i], 16, &buf[i], &base[i]));
         void *again;
         uint64_t offset, hits = nvn_guest_buffer_fast_hits();
@@ -447,6 +451,7 @@ TEST(nvn_pool_lookups_find_each_pool_at_its_offset)
         CHECK_EQ(rl_vm_set(&hos.vm, mem[i], size, RL_VM_RW, rl_vm_query(&hos.vm, mem[i]).tag, RL_VM_DISCARD), 0);
         CHECK(!nvn_guest_buffer(mem[i], 16, &b, &off));
     }
+    CHECK(nvn_span_rebuilds - initial <= 1);
 }
 
 /**
@@ -462,15 +467,11 @@ TEST(nvn_a_kept_import_discarded_under_a_recording_batch_goes_after_the_batch)
     uint64_t hp = hos.vm.host_page;
     uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x100;
     uint8_t *m = t_mem();
+    if (!T_NEED_NVN_READY())
+        return;
     CHECK(nvn_pool_make(pool, at, size, 0));
     uint64_t gpu = nvn_pool_gpu(pool);
-    if (gpu == at) {
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
-        printf("  skipped: no host Vulkan device imports the pool\n");
-        c->x[0] = pool;
-        nvnh_nvnMemoryPoolFinalize(c, m);
-        return;
-    }
+    CHECK(gpu != at);
     c->x[0] = pool;
     nvnh_nvnMemoryPoolFinalize(c, m);
     void *buf = NULL;
@@ -537,16 +538,13 @@ TEST(nvn_transfer_memory_over_a_kept_import_ends_it_before_the_pages_close)
     /* the host kind this is about: a driver that checks an import's pages at every submission, whose imports are
      * watched by write marks */
     nvn_import_watch_force(1);
+    if (!T_NEED_NVN_READY())
+        return;
     CHECK(nvn_pool_make(pool, at, size, 0));
     uint64_t gpu = nvn_pool_gpu(pool);
     c->x[0] = pool;
     nvnh_nvnMemoryPoolFinalize(c, m);
-    if (gpu == at) {
-        nvn_import_watch_force(-1);
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
-        printf("  skipped: no host Vulkan device imports the pool\n");
-        return;
-    }
+    CHECK(gpu != at);
     void *buf = NULL;
     uint64_t off = 0;
     CHECK(nvn_guest_buffer(at, 16, &buf, &off));
@@ -593,15 +591,13 @@ TEST(nvn_the_pool_table_reaches_the_storage_slot_descriptors_bytes_across_a_pool
     uint64_t hp = hos.vm.host_page;
     enum { POOLS = 12 };
     uint64_t pool[POOLS], mem[POOLS], size = 4 * hp;
+    if (!T_NEED_NVN_READY())
+        return;
     for (uint32_t i = 0; i < POOLS; i++) {
         pool[i] = heap + 0x100 * (i + 1);
         mem[i] = (heap + 0x20000 + hp - 1) / hp * hp + (uint64_t)i * 2 * size;
         CHECK(nvn_pool_make(pool[i], mem[i], size, 0));
-        if (nvn_pool_gpu(pool[i]) == mem[i]) {
-            CHECK(!getenv("RELIFT_VK_REQUIRE"));
-            printf("  skipped: no host Vulkan device imports the pool\n");
-            return;
-        }
+        CHECK(nvn_pool_gpu(pool[i]) != mem[i]);
     }
     for (uint32_t round = 0; round < 2; round++) {
         uint32_t n = 0;
@@ -611,14 +607,13 @@ TEST(nvn_the_pool_table_reaches_the_storage_slot_descriptors_bytes_across_a_pool
         nvn_pool_piece *pc = calloc(n ? n : 1, sizeof *pc);
         uint32_t first = NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * n;
         uint32_t *w = calloc(first + NVN_POOL_INDEX_WORDS, 4);
-        CHECK(sp && pc && w);
         uint64_t gen = sp && pc && w ? nvn_pool_spans_held(sp, n, &n) : 0;
         nvn_pools_release();
         if (!sp || !pc || !w) {
             free(sp);
             free(pc);
             free(w);
-            return;
+            CHECK(false);
         }
         uint32_t dropped, np = nvn_pool_pieces(sp, n, g.max_storage_range ? g.max_storage_range : UINT32_MAX,
                                                g.storage_align, pc, n, &dropped);
@@ -679,13 +674,11 @@ TEST(nvn_driver_bank_1_binds_the_pool_buffer_and_reads_in_stream_order)
     uint64_t hp = hos.vm.host_page;
     uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x100;
     uint8_t *m = t_mem();
+    if (!T_NEED_NVN_READY())
+        return;
     CHECK(nvn_pool_make(pool, at, size, 0));
     uint64_t gpu = nvn_pool_gpu(pool);
-    if (gpu == at) {
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
-        printf("  skipped: no host Vulkan device imports the pool\n");
-        return;
-    }
+    CHECK(gpu != at);
     void *buf = NULL;
     uint64_t off = 0;
     CHECK(nvn_guest_buffer(nvn_gpu_guest(gpu), 16, &buf, &off));
@@ -700,6 +693,8 @@ TEST(nvn_driver_bank_1_binds_the_pool_buffer_and_reads_in_stream_order)
     nvn_vk_barrier(g.cb);
     uint64_t before = nvn_vk_submitted(), direct0, copied0, direct1, copied1;
     nvn_draw_c1_counts(&direct0, &copied0);
+    uint64_t original_align = g.uniform_range_align;
+    g.uniform_range_align = 64;
     nvn_consts k = { .addr = nvn_gpu_guest(gpu + 0x400), .size = 0x40 };
     VkDescriptorBufferInfo bi;
     CHECK_EQ(nvn_draw_c1_bank(&r, &k, &bi), RL_OK);
@@ -724,6 +719,18 @@ TEST(nvn_driver_bank_1_binds_the_pool_buffer_and_reads_in_stream_order)
     CHECK(nvn_vk_flush(&r));
     CHECK_EQ(rl_ld32(m, at + 0x800), 0x5a5a1234u);
     CHECK_EQ(rl_ld32(m, at + 0x83c), 0x5a5a1234u);
+    CHECK(nvn_vk_begin(&r));
+    k.size = 0x41;
+    CHECK_EQ(nvn_draw_c1_bank(&r, &k, &bi), RL_OK);
+    CHECK(bi.buffer != (VkBuffer)buf);
+    CHECK_EQ(bi.range, 65536);
+    bc = (VkBufferCopy){ bi.offset + 0x40, off + 0x900, 4 };
+    VK(vkCmdCopyBuffer)(g.cb, bi.buffer, (VkBuffer)buf, 1, &bc);
+    nvn_vk_barrier(g.cb);
+    CHECK(nvn_vk_flush(&r));
+    CHECK_EQ(rl_ld32(m, at + 0x900), 0x34u);
+    g.uniform_range_align = original_align;
+    nvn_draw_c1_counts(&direct0, &copied0);
     /* an offset the device cannot bind: the copy, after the write it reads finished */
     CHECK(nvn_vk_begin(&r));
     VK(vkCmdFillBuffer)(g.cb, (VkBuffer)buf, off + 0x400, 0x100, 0x0badf00du);
@@ -753,13 +760,11 @@ static void xfb_counts_in_order(bool mirror)
     uint64_t hp = hos.vm.host_page;
     uint64_t at = (heap + 0x40000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x200;
     uint8_t *m = t_mem();
+    if (!T_NEED_NVN_READY() || !T_NEED_FEATURE("transform feedback", g.transform_feedback))
+        return;
     CHECK(nvn_pool_make(pool, at, size, 0));
     uint64_t gpu = nvn_pool_gpu(pool);
-    if (gpu == at || !g.transform_feedback) {
-        CHECK(!getenv("RELIFT_VK_REQUIRE") || g.transform_feedback);
-        printf("  skipped: no host Vulkan device imports the pool or has transform feedback\n");
-        return;
-    }
+    CHECK(gpu != at);
     CHECK(!mirror || nvn_mirror_guest(at, size));
     replay r;
     memset(&r, 0, sizeof r);
@@ -835,6 +840,55 @@ static void xfb_counts_in_order(bool mirror)
     CHECK(!nvn_xfb_stride_known(k, &stride));
 }
 
+static void xfb_draw_stride_overwrite(bool mirror)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (mirror)
+        CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x40000 + hp - 1) / hp * hp, pool = heap + 0x200;
+    if (!T_NEED_NVN_READY() || !T_NEED_FEATURE("transform feedback byte counts", g.xfb_draw_stride_limit))
+        return;
+    CHECK(nvn_pool_make(pool, at, 4 * hp, 0));
+    uint64_t gpu = nvn_pool_gpu(pool), ctrl = gpu + 0x400;
+    CHECK(gpu != at);
+    CHECK(!mirror || nvn_mirror_guest(at, 4 * hp));
+    static nvn_gfx st;
+    nvn_gfx_init(&st);
+    st.xfb.stride0 = 24;
+    st.render_mode = NVN_RENDER_NEVER;
+    replay r = { .c = c, .mem = t_mem(), .st = &st };
+    nvn_cmd begin = { .op = NVN_CMD_BEGIN_TRANSFORM_FEEDBACK, .x = { 0, ctrl } };
+    nvn_cmd draw = { .op = NVN_CMD_DRAW_TRANSFORM_FEEDBACK, .x = { 0, 0, ctrl } };
+    nvn_cmd fill = { .op = NVN_CMD_CLEAR_BUFFER, .x = { 0, ctrl + 4, 4, 96 } };
+    uint64_t before[NVN_XFB_AUTO_KINDS], after[NVN_XFB_AUTO_KINDS];
+    CHECK_EQ(nvn_xfb_cmd(&r, &begin), RL_OK);
+    CHECK_EQ(nvn_vk_cmd(&r, &fill), RL_OK);
+    nvn_xfb_autos(before);
+    CHECK_EQ(nvn_xfb_cmd(&r, &draw), RL_OK);
+    nvn_xfb_autos(after);
+    CHECK_EQ(after[NVN_XFB_AUTO_DEVICE] - before[NVN_XFB_AUTO_DEVICE], 1u);
+    fill.x[1] = ctrl;
+    fill.x[3] = 0;
+    CHECK_EQ(nvn_vk_cmd(&r, &fill), RL_OK);
+    CHECK(nvn_xfb_cmd(&r, &draw) != RL_OK);
+    CHECK_EQ(nvn_xfb_cmd(&r, &begin), RL_OK);
+    CHECK(nvn_vk_flush(&r));
+    rl_st32(t_mem(), at + 0x400, 0);
+    CHECK(nvn_xfb_cmd(&r, &draw) != RL_OK);
+    c->x[0] = pool;
+    nvnh_nvnMemoryPoolFinalize(c, t_mem());
+}
+
+TEST(nvn_xfb_draw_dispatch_observes_a_later_stream_write_to_the_stride) { xfb_draw_stride_overwrite(false); }
+
+TEST(nvn_xfb_mirrored_draw_dispatch_observes_a_later_stream_write_to_the_stride)
+{
+    xfb_draw_stride_overwrite(true);
+    CHECK_EQ(rl_settings_set("nvn.memory", "auto"), RL_SETTING_OK);
+}
+
 TEST(nvn_xfb_counts_move_on_the_device_in_command_order) { xfb_counts_in_order(false); }
 
 /** Mirrored control words must not force a CPU round trip either. */
@@ -857,13 +911,11 @@ TEST(nvn_indirect_draw_reads_wait_only_for_the_work_that_writes_them)
     uint64_t hp = hos.vm.host_page;
     uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x100;
     uint8_t *m = t_mem();
+    if (!T_NEED_NVN_READY())
+        return;
     CHECK(nvn_pool_make(pool, at, size, 0));
     uint64_t gpu = nvn_pool_gpu(pool);
-    if (gpu == at) {
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
-        printf("  skipped: no host Vulkan device imports the pool\n");
-        return;
-    }
+    CHECK(gpu != at);
     void *buf = NULL;
     uint64_t off = 0;
     CHECK(nvn_guest_buffer(nvn_gpu_guest(gpu), 16, &buf, &off));
@@ -928,13 +980,11 @@ TEST(nvn_indirect_draw_reads_in_a_mirror_wait_only_for_their_writers)
     uint64_t hp = hos.vm.host_page;
     uint64_t at = (heap + 0x60000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x300;
     uint8_t *m = t_mem();
+    if (!T_NEED_NVN_READY())
+        return;
     CHECK(nvn_pool_make(pool, at, size, 0));
     uint64_t gpu = nvn_pool_gpu(pool);
-    if (gpu == at) {
-        printf("  skipped: no host Vulkan device mirrors the pool\n");
-        CHECK_EQ(rl_settings_set("nvn.memory", "auto"), RL_SETTING_OK);
-        return;
-    }
+    CHECK(gpu != at);
     CHECK(nvn_mirror_guest(at, size));
     replay r;
     memset(&r, 0, sizeof r);
@@ -1083,14 +1133,11 @@ TEST(nvn_a_program_writing_at_the_top_of_its_declared_shared_memory_keeps_its_da
     uint64_t hp = hos.vm.host_page;
     uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x100;
     uint8_t *m = t_mem();
+    if (!T_NEED_NVN_READY())
+        return;
     CHECK(nvn_pool_make(pool, at, size, 0));
     uint64_t gpu = nvn_pool_gpu(pool);
-    bool up = gpu != at;
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
-    if (!up) {
-        printf("  skipped: no host Vulkan device imports the pool\n");
-        return;
-    }
+    CHECK(gpu != at);
     /* The control section of a program declaring 0x5e80 + 64 * 4 bytes, past the 16 KiB a dispatch gave before. */
     uint64_t ctl = heap + 0x10000;
     memset(m + ctl, 0, 0x100);
@@ -1152,13 +1199,11 @@ TEST(nvn_handle_loads_name_the_ids_their_table_entries_hold)
     uint64_t hp = hos.vm.host_page;
     uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x100;
     uint8_t *m = t_mem();
+    if (!T_NEED_NVN_READY())
+        return;
     CHECK(nvn_pool_make(pool, at, size, 0));
     uint64_t gpu = nvn_pool_gpu(pool);
-    if (gpu == at) {
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
-        printf("  skipped: no host Vulkan device imports the pool\n");
-        return;
-    }
+    CHECK(gpu != at);
     memset(m + at, 0, 0x1000);
     for (uint32_t e = 0; e < 16; e++) {
         uint32_t w = (7000u + e) | 3u << 20;
@@ -1329,13 +1374,13 @@ TEST(nvn_xfb_draw_holds_only_its_buffers)
     uint64_t hp = hos.vm.host_page;
     uint64_t at = (heap + 0x40000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x200;
     uint8_t *m = t_mem();
+    if (!T_NEED_NVN_READY())
+        return;
     CHECK(nvn_pool_make(pool, at, size, 0));
     uint64_t gpu = nvn_pool_gpu(pool);
-    if (gpu == at || !g.transform_feedback) {
-        CHECK(!getenv("RELIFT_VK_REQUIRE") || g.transform_feedback);
-        printf("  skipped: no host Vulkan device imports the pool or has transform feedback\n");
+    CHECK(gpu != at);
+    if (!T_NEED_FEATURE("transform feedback", g.transform_feedback))
         return;
-    }
     replay r;
     memset(&r, 0, sizeof r);
     nvn_gfx st;
@@ -1392,7 +1437,7 @@ static void gate_run(const uint32_t *ops, uint32_t n, bool fast, const uint32_t 
         }                                                                                                              \
     } while (0)
     for (uint32_t t = 0; t < n; t++) {
-        unsigned f = nvn_pump_gate_before(&gate, ops[t], fast);
+        unsigned f = nvn_pump_gate_before(&gate, nvn_op_store_only(ops[t]), fast);
         if (f & NVN_GATE_FAST)
             continue; /* the handler stores state: nothing recorded */
         if (f & NVN_GATE_OWED_CHECK && t)
@@ -1494,6 +1539,11 @@ TEST(nvn_store_only_table_matches_the_list_for_every_op)
  */
 TEST(nvn_store_only_commands_leave_chunk_boundaries_where_they_were)
 {
+    nvn_pump_gate gate = { 0 };
+    CHECK_EQ(nvn_pump_gate_before(&gate, true, true), NVN_GATE_FAST);
+    CHECK_EQ(nvn_pump_gate_before(&gate, false, true), NVN_GATE_OWED_CHECK);
+    CHECK_EQ(nvn_pump_gate_before(&gate, true, false), 0);
+    CHECK(!nvn_op_store_only(NVN_CMD_COUNT));
     CHECK(nvn_op_store_only(NVN_CMD_BIND_UNIFORM_BUFFER));
     CHECK(nvn_op_store_only(NVN_CMD_SET_SCISSOR));
     CHECK(!nvn_op_store_only(NVN_CMD_DRAW_ELEMENTS_INSTANCED));

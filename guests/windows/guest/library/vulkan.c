@@ -97,6 +97,12 @@ __declspec(dllexport) word record(word cb, word buffer, word n, word mul, word a
     VkCuLaunchInfoNVX info = {VK_STRUCTURE_TYPE_CU_LAUNCH_INFO_NVX, 0, (VkCuFunctionNVX)123,
                               1, 1, 1, 1, 1, 1, 0, 0, 0, 1, extras};
     launch(cmd, &info);
+    PFN_vkCreateCuModuleNVX create = (PFN_vkCreateCuModuleNVX)vkGetDeviceProcAddr(dev, "vkCreateCuModuleNVX");
+    VkCuModuleTexturingModeCreateInfoNVX mode = {VK_STRUCTURE_TYPE_CU_MODULE_TEXTURING_MODE_CREATE_INFO_NVX, 0, VK_TRUE};
+    VkCuModuleCreateInfoNVX module = {VK_STRUCTURE_TYPE_CU_MODULE_CREATE_INFO_NVX, &mode, sizeof arg, &arg};
+    VkCuModuleNVX result = 0;
+    if (!create || create(dev, &module, 0, &result) || (word)result != 456)
+        return 778;
     VkDescriptorBufferInfo bi = {(VkBuffer)buffer, 0, VK_WHOLE_SIZE};
     VkWriteDescriptorSet w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, 0, set, 0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, &bi, 0};
     vkUpdateDescriptorSets_(dev, 1, &w, 0, 0);
@@ -148,8 +154,11 @@ __declspec(dllexport) word copy(word cb, word buffer, word words, word to_host)
 __declspec(dllexport) word sum(word words)
 {
     word total = 0;
-    for (word i = 0; i < words; ++i)
+    for (word i = 0; i < words; ++i) {
+        if (mapped[i] != 2 * i)
+            return ~(word)0;
         total += mapped[i];
+    }
     return total;
 }
 
@@ -235,6 +244,34 @@ __declspec(dllexport) word smash(word device)
     VkShaderModule shader;
     return (word)vkCreateShaderModule_((VkDevice)device, bad, 0, &shader);
 }
+static volatile unsigned char *persistent;
+__declspec(dllexport) word persistent_map(word get, word device, word op)
+{
+    PFN_vkGetDeviceProcAddr resolve = (PFN_vkGetDeviceProcAddr)get;
+    VkDevice d = (VkDevice)device;
+    VkDeviceMemory m = (VkDeviceMemory)40;
+    if (op == 0) {
+        PFN_vkMapMemory map = (PFN_vkMapMemory)resolve(d, "vkMapMemory");
+        return map(d, m, 64, 128, 0, (void **)&persistent);
+    }
+    if (op == 1) {
+        PFN_vkFlushMappedMemoryRanges flush = (PFN_vkFlushMappedMemoryRanges)resolve(d, "vkFlushMappedMemoryRanges");
+        PFN_vkInvalidateMappedMemoryRanges invalidate = (PFN_vkInvalidateMappedMemoryRanges)resolve(d, "vkInvalidateMappedMemoryRanges");
+        VkMappedMemoryRange range = {VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE, 0, m, 64, 64};
+        persistent[0] = 61;
+        TRY(flush(d, 1, &range));
+        TRY(invalidate(d, 1, &range));
+        return persistent[0];
+    }
+    if (op == 3)
+        return (word)persistent;
+    PFN_vkUnmapMemory unmap = (PFN_vkUnmapMemory)resolve(d, "vkUnmapMemory");
+    persistent[127] = 73;
+    unmap(d, m);
+    persistent = 0;
+    return 0;
+}
+
 static VkDebugReportCallbackEXT listener;
 static volatile unsigned reports;
 static VkBool32 VKAPI_CALL message(VkDebugReportFlagsEXT flags, VkDebugReportObjectTypeEXT type,
@@ -255,11 +292,20 @@ __declspec(dllexport) word listen(word get, word instance)
         0, VK_DEBUG_REPORT_WARNING_BIT_EXT, message, (void *)&reports};
     return create && create(inst, &ci, 0, &listener) == VK_SUCCESS;
 }
+__declspec(dllexport) word token_word(word token)
+{
+    return *(const word *)token;
+}
 __declspec(dllexport) word emit(word get, word device, word cmd)
 {
     PFN_vkGetDeviceProcAddr resolve = (PFN_vkGetDeviceProcAddr)get;
     PFN_vkCmdDispatch run = (PFN_vkCmdDispatch)resolve((VkDevice)device, "vkCmdDispatch");
-    if (!run || resolve((VkDevice)device, "vkCmdDraw") || resolve((VkDevice)device, "vkCreateSwapchainKHR"))
+    PFN_vkGetDeviceQueue get_queue = (PFN_vkGetDeviceQueue)resolve((VkDevice)device, "vkGetDeviceQueue");
+    if (!run || !get_queue || resolve((VkDevice)device, "vkCmdDraw") || resolve((VkDevice)device, "vkCreateSwapchainKHR"))
+        return 999;
+    VkQueue queue = VK_NULL_HANDLE;
+    get_queue((VkDevice)device, 2, 3, &queue);
+    if (!queue)
         return 999;
     run((VkCommandBuffer)cmd, 2, 3, 4);
     return reports;

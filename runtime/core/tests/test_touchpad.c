@@ -212,6 +212,35 @@ TEST(touchpad_face_buttons_slide_and_a_finger_keeps_its_shape)
     down();
 }
 
+TEST(touchpad_picture_fallback_respects_scaling_before_geometry_arrives)
+{
+    up();
+    rl_settings_declare_runtime();
+    static rl_touchpad_guest guest;
+    guest = g_guest;
+    guest.name = "test_fallback";
+    guest.integer_scale = true;
+    rl_touchpad_declare(&guest);
+    rl_touchpad_view(1000, 500, 1.0f, NULL);
+    int32_t r[4];
+    rl_touchpad_picture(r);
+    CHECK_EQ(r[2], 480);
+    CHECK_EQ(r[3], 432);
+    CHECK_EQ(rl_settings_set("picture.filter", "nearest"), RL_SETTING_OK);
+    rl_touchpad_picture(r);
+    CHECK_EQ(r[2], 555);
+    CHECK_EQ(r[3], 500);
+    CHECK_EQ(rl_settings_set("picture.filter", "integer"), RL_SETTING_OK);
+    rl_touchpad_picture(r);
+    CHECK_EQ(r[2], 480);
+    CHECK_EQ(r[3], 432);
+    rl_touchpad_set_picture(160, 144, false);
+    rl_touchpad_picture(r);
+    CHECK_EQ(r[2], 555);
+    CHECK_EQ(r[3], 500);
+    down();
+}
+
 TEST(touchpad_game_touch_takes_the_gaps)
 {
     up();

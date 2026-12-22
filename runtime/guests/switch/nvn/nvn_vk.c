@@ -1,5 +1,6 @@
 #define NVN_COMMIT_RESTORE
 #include "nvn_memory.h"
+#include <relift/finish.h>
 /**
  * @file nvn_vk.c
  * @brief relift's Vulkan device for the NVN2 layer: command sets replayed
@@ -20,9 +21,13 @@
  * the host image holds its contents: the guest bytes are not written back.
  * A command or format the layer does not handle stops the game with its name.
  */
+#include "vi.h"
 #include "nvn_astc.h"
 #include "nvn_async.h"
 #include "nvn_vk.h"
+#include "nvn_ssaa.h"
+#include <relift/post.h>
+#include "vkf.h"
 #include "nvn_attr.h"
 #include "nvn_capture.h"
 #include "nvn_crumb.h"
@@ -57,6 +62,8 @@
 #endif
 #include <sys/stat.h>
 #include <relift/settings.h>
+
+#include <errno.h>
 #include <stdio.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -108,7 +115,7 @@ static int64_t now_ns(void);
  * and signal/timeout. Q is a SignalProcessWideKey selection before the waiter tries to regain its mutex.
  */
 static struct {
-    int on;
+    _Atomic int on;
     FILE *f;
     pthread_mutex_t mu;
     uint64_t cal_gpu, cal_ns;
@@ -120,44 +127,41 @@ static void tline_mutex(const char *phase, const hos_thread *t, uint64_t key, ui
 
 static void tline_signal_hook(const hos_thread *waiter);
 
-static void tline_signal_setup(void)
+static void tline_open_locked(const char *path)
 {
+    if (tline.f)
+        fclose(tline.f);
+    tline.f = path && *path ? fopen(path, "w") : NULL;
     const char *stacks = getenv("RELIFT_NVN_WAKE_STACKS");
-    __atomic_store_n(&hos_key_signal, tline.on && stacks && !strcmp(stacks, "1") ? tline_signal_hook : NULL,
+    __atomic_store_n(&hos_key_signal, tline.f && stacks && !strcmp(stacks, "1") ? tline_signal_hook : NULL,
                      __ATOMIC_RELEASE);
+    __atomic_store_n(&hos_mutex_event, tline.f ? tline_mutex : NULL, __ATOMIC_RELEASE);
+    void (*expected)(int64_t, int64_t, int64_t) = tline.f ? NULL : tline_block_hook;
+    __atomic_compare_exchange_n(&hos_block_span, &expected, tline.f ? tline_block_hook : NULL, false,
+                                __ATOMIC_RELEASE, __ATOMIC_RELAXED);
+    atomic_store_explicit(&tline.on, tline.f != NULL, memory_order_release);
 }
 
 static bool tline_on(void)
 {
-    if (tline.on < 0) {
-        const char *p = getenv("RELIFT_NVN_TIMELINE");
-        tline.f = p && *p ? fopen(p, "w") : NULL;
-        tline.on = tline.f != NULL;
-        tline_signal_setup();
-        /* Guest kernel blocks reach the timeline through the GPU profile's hook when it is on (block_span calls
-         * nvn_vk_tline_block), else through this one. */
-        if (tline.on)
-            hos_mutex_event = tline_mutex;
-        if (tline.on && !hos_block_span)
-            hos_block_span = tline_block_hook;
+    int on = atomic_load_explicit(&tline.on, memory_order_acquire);
+    if (on >= 0)
+        return on;
+    pthread_mutex_lock(&tline.mu);
+    on = atomic_load_explicit(&tline.on, memory_order_relaxed);
+    if (on < 0) {
+        tline_open_locked(getenv("RELIFT_NVN_TIMELINE"));
+        on = tline.f != NULL;
     }
-    return tline.on;
+    pthread_mutex_unlock(&tline.mu);
+    return on;
 }
 
 void nvn_vk_tline_open(const char *path)
 {
     pthread_mutex_lock(&tline.mu);
-    if (tline.f)
-        fclose(tline.f);
-    tline.f = path ? fopen(path, "w") : NULL;
-    tline.on = tline.f != NULL;
-    tline_signal_setup();
+    tline_open_locked(path);
     pthread_mutex_unlock(&tline.mu);
-    hos_mutex_event = tline.on ? tline_mutex : NULL;
-    if (tline.on && !hos_block_span)
-        hos_block_span = tline_block_hook;
-    else if (!tline.on && hos_block_span == tline_block_hook)
-        hos_block_span = NULL;
 }
 
 static void tline_put(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -166,7 +170,8 @@ static void tline_put(const char *fmt, ...)
     va_list ap;
     va_start(ap, fmt);
     pthread_mutex_lock(&tline.mu);
-    vfprintf(tline.f, fmt, ap);
+    if (tline.f)
+        vfprintf(tline.f, fmt, ap);
     pthread_mutex_unlock(&tline.mu);
     va_end(ap);
 }
@@ -206,7 +211,7 @@ struct nvn_rctx {
         bool open;
         uint32_t ncolor;
         VkImageView color[MAX_RT], depth, rate;
-        const vimg *images[MAX_RT + 1];
+        vimg *images[MAX_RT + 1];
         /** @brief The level and layer each color target renders to (the flash trigger's thumbnails). */
         uint32_t level[MAX_RT], layer[MAX_RT];
         /** @brief What wrote the pass's targets, for the flash trigger's thumbnails: "clear" for a texture clear. */
@@ -223,7 +228,7 @@ struct nvn_rctx {
          * write, and those a draw of the pass samples as a texture. A pass holds a sampled attachment only while no op
          * of the pass writes it: a write after the read ends the pass, and so does a read after the write.
          */
-        uint32_t wrote, read;
+        uint32_t wrote, read, op_writes;
     } open_pass;
     /** @brief Attachments the next op begin_rendering opens or keeps a pass for may write (nvn_vk_pass_next_writes). */
     uint32_t next_writes;
@@ -334,6 +339,7 @@ struct nvn_rctx {
 #define ALL_ATTACHMENTS ((1u << (MAX_RT + 1)) - 1)
 
 static struct nvn_rctx rc_main = { .next_writes = ALL_ATTACHMENTS, .bar_seq = UINT64_MAX };
+static uint32_t requested_ssaa;
 static bool arena_tracking(void);
 /** @brief Entries of a bank memo (the batch's, and a range window's). */
 #define BANK_CACHE 512u
@@ -398,6 +404,7 @@ void nvn_vk_rctx_copy(nvn_rctx *to, const nvn_rctx *from)
 }
 
 static void draw_history_join(const nvn_draw_batch *tail);
+static void written_rect(vimg *v, uint32_t level, uint32_t layer, uint32_t layers, VkRect2D rect);
 
 static void rctx_publish_state(const nvn_rctx *from)
 {
@@ -413,6 +420,16 @@ static void rctx_publish_state(const nvn_rctx *from)
     rc_main.draw_tail.draws = 0;
 }
 
+static void publish_image_write(const nvn_effect *e)
+{
+    if (e->kind == NVN_IMAGE_WRITE)
+        nvn_vk_written(e->image_write.image);
+    else
+        written_rect(e->image_write.image, e->image_write.level, e->image_write.layer, e->image_write.layers,
+                     (VkRect2D){ { e->image_write.x, e->image_write.y },
+                                 { e->image_write.width, e->image_write.height } });
+}
+
 void nvn_vk_rctx_adopt(const nvn_rctx *from)
 {
     if (from->failed || NVN_OWNER("adopt a recording context"))
@@ -426,11 +443,18 @@ void nvn_vk_rctx_adopt(const nvn_rctx *from)
         case NVN_POOL_STORE: nvn_pool_stored(e->gpu); break;
         case NVN_TEXTURES_RECORDED: nvn_texset_uses_recorded(); break;
         case NVN_STAT_CMD: nvn_stats_cmd(e->stat.op, e->stat.event); break;
+        case NVN_STAT_NOTE: nvn_stats_note((nvn_stat_note)e->stat.op, e->stat.event); break;
         case NVN_STAT_CALL: nvn_stats_call(e->stat.op); break;
         case NVN_PROGRAM_RAN: rl_frame_program_ran(e->program); break;
         case NVN_COUNT: nvn_stat_add(e->count.counter, e->count.delta); break;
+        case NVN_IMAGE_WRITE:
+        case NVN_IMAGE_RECT: publish_image_write(e); break;
         case NVN_POOL_BIND: /* committed before segment handoff */
-        case NVN_REJECT: abort(); /* never journaled */
+        case NVN_REJECT: {
+            static const char reason[] = "NVN replay journal contains an uncommittable effect";
+            rl_emergency_report(reason);
+            abort();
+        }
         }
     }
 }
@@ -590,6 +614,13 @@ void nvn_vk_tline_block(int64_t lo, int64_t mid, int64_t hi)
                   t->wake_ns ? "signal" : "timeout");
         return;
     }
+    if (k == HW_MUTEX) {
+        tline_put("K %ld %lld %lld %lld %llu mutex %llx %llu %llu %lld %llx\n", tline_tid(), (long long)lo,
+                  (long long)mid, (long long)hi, (unsigned long long)t->id, (unsigned long long)what,
+                  (unsigned long long)t->block_owner, (unsigned long long)t->wake_id, (long long)t->signal_ns,
+                  (unsigned long long)t->wake_lr);
+        return;
+    }
     tline_put("K %ld %lld %lld %lld %llu %s %llx\n", tline_tid(), (long long)lo, (long long)mid, (long long)hi,
               t ? (unsigned long long)t->id : 0ull, kinds[k], (unsigned long long)what);
 }
@@ -611,7 +642,6 @@ static struct {
     char name[128];
     uint32_t every;
     int on;
-    volatile int arm;
     uint64_t run_ns, cpu_ns, cmds;
     uint64_t last_run, last_cpu, last_cmds;
     uint64_t sum_run[2], sum_cpu[2], sum_cmds[2], n[2];
@@ -639,6 +669,8 @@ static int ab_coin(void)
     return (int)((ab.rng * 0x2545f4914f6cdd1dull) >> 63);
 }
 
+int nvn_ab_arm;
+
 static void ab_init(void)
 {
     static char seen[128];
@@ -647,7 +679,7 @@ static void ab_init(void)
         return;
     snprintf(seen, sizeof seen, "%s", v ? v : "");
     ab.on = 0;
-    ab.arm = 0;
+    __atomic_store_n(&nvn_ab_arm, 0, __ATOMIC_RELAXED);
     ab.blk = 0;
     const char *ord = getenv("RELIFT_NVN_AB_ORDER");
     ab.fixed = ord && !strcmp(ord, "fixed");
@@ -666,7 +698,7 @@ static void ab_init(void)
         ab.every = 1;
     ab.left = ab.every;
     ab.first = ab.fixed ? 0 : ab_coin();
-    ab.arm = ab.first;
+    __atomic_store_n(&nvn_ab_arm, ab.first, __ATOMIC_RELAXED);
     const char *path = getenv("RELIFT_NVN_AB_CSV");
     if (!ab.csv && path && *path && (ab.csv = fopen(path, "w")))
         fprintf(ab.csv, "present,arm,replay_us,cpu_us,commands,frame_us,read_waits,code_reads,engaged,sweeps,named,sync_us,unknown_refills,upload_us,uploads,upload_mib,blk,getters,draws,fixed_builds,decodes,check_mismatches,alias_writes,alias_device,alias_uploads,alias_device_bytes,alias_bytes\n");
@@ -715,27 +747,33 @@ static void s1_snap(nvn_s1_counts *o)
 /** @brief Serializes the first reads of the flags' A/B arms (ab_init), which any replaying thread may make. */
 static pthread_mutex_t flag_mu = PTHREAD_MUTEX_INITIALIZER;
 
-int nvn_flag(const char *name, int *cache, int8_t *is_ab)
+static uint64_t flag_slow_calls;
+
+uint64_t nvn_flag_slow_calls(void) { return __atomic_load_n(&flag_slow_calls, __ATOMIC_RELAXED); }
+
+int nvn_flag_slow(const char *name, int *cache, int8_t *is_ab, bool default_on)
 {
+    if (!rc_cur)
+        __atomic_add_fetch(&flag_slow_calls, 1, __ATOMIC_RELAXED);
     /* Each flag is read once and kept; any thread that replays may be the first to ask, and all keep the same value. */
     int c = __atomic_load_n(cache, __ATOMIC_RELAXED);
     if (__builtin_expect(c < 0, 0)) {
         const char *v = getenv(name);
-        c = !v || !*v || !strcmp(v, "0") ? 0 : !strcmp(v, "check") ? 2 : 1;
+        c = !v || !*v ? default_on : !strcmp(v, "0") ? 0 : !strcmp(v, "check") ? 2 : 1;
         if (!rc_cur)
             __atomic_store_n(cache, c, __ATOMIC_RELAXED);
     }
     int8_t a = __atomic_load_n(is_ab, __ATOMIC_ACQUIRE);
     if (__builtin_expect(a < 0, 0)) {
-        if (rc_cur)
-            return ab.on > 0 && ab_names(name) ? __atomic_load_n(&ab.arm, __ATOMIC_RELAXED) : c;
         pthread_mutex_lock(&flag_mu);
-        ab_init();
+        if (!rc_cur)
+            ab_init();
         a = ab.on > 0 && ab_names(name);
-        __atomic_store_n(is_ab, a, __ATOMIC_RELEASE);
+        if (!rc_cur)
+            __atomic_store_n(is_ab, a, __ATOMIC_RELEASE);
         pthread_mutex_unlock(&flag_mu);
     }
-    return a ? __atomic_load_n(&ab.arm, __ATOMIC_RELAXED) : c;
+    return a ? __atomic_load_n(&nvn_ab_arm, __ATOMIC_RELAXED) : c;
 }
 
 int nvn_trim_mode(void)
@@ -743,19 +781,6 @@ int nvn_trim_mode(void)
     static int on = -1;
     static int8_t is_ab = -1;
     return nvn_flag("RELIFT_NVN_TRIM", &on, &is_ab);
-}
-
-int nvn_flag_on(const char *name, int *cache, int8_t *is_ab)
-{
-    if (__builtin_expect(__atomic_load_n(cache, __ATOMIC_RELAXED) < 0, 0)) {
-        const char *v = getenv(name);
-        if (rc_cur && (!v || !*v))
-            return ab.on > 0 && ab_names(name) ? __atomic_load_n(&ab.arm, __ATOMIC_RELAXED) : 1;
-        if (rc_cur)
-            return nvn_flag(name, cache, is_ab);
-        __atomic_store_n(cache, !v || !*v ? 1 : !strcmp(v, "0") ? 0 : !strcmp(v, "check") ? 2 : 1, __ATOMIC_RELAXED);
-    }
-    return nvn_flag(name, cache, is_ab);
 }
 
 /** @brief Ends present n's sample for the arm it ran with, and flips the arm every ab.every presents. */
@@ -786,7 +811,7 @@ static void set_key_report(uint64_t n)
            f[1], f[2]);
 }
 
-int nvn_ab_arm_now(void) { return ab.on > 0 ? __atomic_load_n(&ab.arm, __ATOMIC_RELAXED) : -1; }
+int nvn_ab_arm_now(void) { return ab.on > 0 ? __atomic_load_n(&nvn_ab_arm, __ATOMIC_RELAXED) : -1; }
 
 static void range_report(uint64_t presents);
 static void par_report(uint64_t presents);
@@ -794,12 +819,14 @@ void nvn_ab_present(uint64_t n)
 {
     range_report(n);
     par_report(n);
+    pthread_mutex_lock(&flag_mu);
     ab_init();
+    pthread_mutex_unlock(&flag_mu);
     set_key_report(n);
     nvn_rec_report(n);
     if (ab.on <= 0)
         return;
-    int a = ab.arm;
+    int a = __atomic_load_n(&nvn_ab_arm, __ATOMIC_RELAXED);
     uint64_t run = ab.run_ns - ab.last_run, cpu = ab.cpu_ns - ab.last_cpu, cmds = ab.cmds - ab.last_cmds;
     ab.last_run = ab.run_ns;
     ab.last_cpu = ab.cpu_ns;
@@ -848,7 +875,7 @@ void nvn_ab_present(uint64_t n)
         ab.blk++;
         if (!(ab.blk & 1))
             ab.first = ab.fixed ? 0 : ab_coin();
-        __atomic_store_n(&ab.arm, (ab.blk & 1) ? !ab.first : ab.first, __ATOMIC_RELAXED);
+        __atomic_store_n(&nvn_ab_arm, (ab.blk & 1) ? !ab.first : ab.first, __ATOMIC_RELAXED);
     }
 }
 
@@ -949,8 +976,9 @@ static struct {
         uint32_t slot;
     } q[SUBMIT_JOBS];
     uint32_t head, tail;
-    /** @brief The timeline value of the last batch on the queue; jobs handed over in all. */
-    uint64_t handed_value, handed, queued;
+    uint64_t handed_value;
+    VkResult result[NVN_SLOTS];
+    bool waiting[NVN_SLOTS];
     bool on, started;
     VkResult err;
 } sth;
@@ -989,10 +1017,13 @@ static void *submit_main(void *arg)
             sth.err = vr;
             rl_log(RL_LOG_ERROR, "nvn", "the host device refused a submit on the submit thread (%d)", (int)vr);
         }
-        sth.head++;
-        sth.handed++;
-        if (j.signal)
-            sth.handed_value = j.signal;
+        if (vr == VK_SUCCESS && (j.signal || j.retire))
+            sth.handed_value = j.signal ? j.signal : j.retire;
+        do {
+            uint32_t slot = sth.q[sth.head++ % SUBMIT_JOBS].slot;
+            sth.result[slot] = vr;
+            sth.waiting[slot] = false;
+        } while (vr != VK_SUCCESS && sth.head != sth.tail);
         pthread_cond_broadcast(&sth.cv);
     }
     return NULL;
@@ -1037,10 +1068,11 @@ static VkResult submit_queue(VkCommandBuffer cb, VkFence fence, uint64_t signal,
     while (sth.tail - sth.head == SUBMIT_JOBS)
         pthread_cond_wait(&sth.cv, &sth.mu);
     VkResult vr = sth.err;
-    sth.q[sth.tail % SUBMIT_JOBS] = (struct submit_job){ cb, fence, signal, retire, slot };
-    sth.tail++;
-    sth.queued++;
-    pthread_cond_broadcast(&sth.cv);
+    if (vr == VK_SUCCESS) {
+        sth.waiting[slot] = true;
+        sth.q[sth.tail++ % SUBMIT_JOBS] = (struct submit_job){ cb, fence, signal, retire, slot };
+        pthread_cond_broadcast(&sth.cv);
+    }
     pthread_mutex_unlock(&sth.mu);
     return vr;
 }
@@ -1056,14 +1088,28 @@ void nvn_vk_wait_idle(void)
 }
 
 /** @brief Waits until the batch that signals timeline value v is on the queue. */
-static void submit_handed_to(uint64_t v)
+static bool submit_handed_to(uint64_t v)
 {
     if (!sth.on)
-        return;
+        return true;
     pthread_mutex_lock(&sth.mu);
     while (sth.handed_value < v && sth.head != sth.tail)
         pthread_cond_wait(&sth.cv, &sth.mu);
+    bool accepted = sth.handed_value >= v;
     pthread_mutex_unlock(&sth.mu);
+    return accepted;
+}
+
+static VkResult submit_result(uint32_t slot)
+{
+    if (!sth.on)
+        return VK_SUCCESS;
+    pthread_mutex_lock(&sth.mu);
+    while (sth.waiting[slot])
+        pthread_cond_wait(&sth.cv, &sth.mu);
+    VkResult vr = sth.result[slot];
+    pthread_mutex_unlock(&sth.mu);
+    return vr;
 }
 
 /**
@@ -1306,7 +1352,7 @@ static bool tl_start_retire(void)
 
 /* Turnip advertises VK_EXT_physical_device_drm on its DRM backend only. Use the physical device's
  * extension list, not filesystem access in a sandbox or just the extensions enabled on the device. */
-static bool tl_no_drm;
+static bool tl_no_drm, tile_replay_limit;
 
 bool nvn_vk_timeline_needs_fences(uint32_t driver, uint32_t version, bool kgsl)
 {
@@ -1601,13 +1647,14 @@ static const char *const device_exts[] = { "VK_EXT_depth_clip_control",         
                                            "VK_KHR_pipeline_executable_properties",
                                            "VK_KHR_performance_query",
                                            "VK_EXT_conditional_rendering",         "VK_KHR_fragment_shading_rate",
-                                           "VK_AMD_buffer_marker",               "VK_NV_device_diagnostic_checkpoints" };
+                                           "VK_AMD_buffer_marker",               "VK_NV_device_diagnostic_checkpoints",
+                                           "VK_EXT_depth_clip_enable",           "VK_EXT_depth_clamp_zero_one" };
 #define DEVICE_EXTS (sizeof device_exts / sizeof device_exts[0])
 
 /** @brief The feature chain the device is made with; it lives until the core's vkCreateDevice returns. */
 static struct {
     ext_features clip_control, clock, afloat, i64, recon, fma, coop, rob2, provoking, gpl, mesh, fault, xfb, placed, sri, pexec, pq, cond, cr, fsr;
-    ext_features packed_4444, maintenance5;
+    ext_features packed_4444, maintenance5, clip_enable, zero_one;
     VkPhysicalDeviceVulkan13Features f13;
     VkPhysicalDeviceVulkan12Features f12;
     VkPhysicalDeviceVulkan11Features f11;
@@ -1688,6 +1735,52 @@ static bool packed_attachment_format(VkFormat format)
     return (properties.optimalTilingFeatures & needed) == needed;
 }
 
+bool nvn_vk_mesh_native(void) { return g.mesh_shader; }
+
+static struct {
+    bool set;
+    uint32_t id, version;
+    char info[VK_MAX_DRIVER_INFO_SIZE];
+} g_driver_override;
+
+void nvn_vk_test_driver(uint32_t driver, uint32_t version, const char *info)
+{
+    g_driver_override.set = true;
+    g_driver_override.id = driver;
+    g_driver_override.version = version;
+    snprintf(g_driver_override.info, sizeof g_driver_override.info, "%s", info ? info : "");
+}
+
+bool nvn_vk_mesh_needs_fallback(uint32_t driver, uint32_t version, const char *info)
+{
+    if (driver != VK_DRIVER_ID_MESA_RADV)
+        return false;
+    uint32_t v[] = { version >> 22, (version >> 12) & 0x3ffu, version & 0xfffu };
+    if (info && !strncmp(info, "Mesa ", 5)) {
+        const char *p = info + 5;
+        uint32_t text[3] = { 0 };
+        bool parsed = true;
+        for (size_t i = 0; i < 3; i++) {
+            if (i && *p++ != '.') {
+                parsed = false;
+                break;
+            }
+            if (*p < '0' || *p > '9') {
+                parsed = false;
+                break;
+            }
+            while (*p >= '0' && *p <= '9') {
+                if (text[i] <= 4095)
+                    text[i] = text[i] * 10 + (uint32_t)(*p - '0');
+                p++;
+            }
+        }
+        if (parsed)
+            memcpy(v, text, sizeof v);
+    }
+    return v[0] == 26 && ((v[1] == 2 && v[2] < 8) || (v[1] == 3 && v[2] < 2));
+}
+
 /** @brief The core's device hook: the extensions and features the NVN layer needs, enabled when the device has them. */
 static bool device_hook(void *user, rl_vkdev_build *b)
 {
@@ -1709,7 +1802,9 @@ static bool device_hook(void *user, rl_vkdev_build *b)
     VkPhysicalDeviceProperties props;
     VK(vkGetPhysicalDeviceProperties)(g.phys, &props);
     memcpy(g.name, props.deviceName, sizeof g.name);
+    nvn_vk_probe_depth_variants();
     g.device_on_cpu = props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
+    g.subpixel_bits = props.limits.subPixelPrecisionBits;
     nvn_watch_device_runs_on_cpu(g.device_on_cpu);
     gpu_ts.period_ns = (double)props.limits.timestampPeriod;
     g.timestamp_period_ns = gpu_ts.period_ns;
@@ -1731,7 +1826,9 @@ static bool device_hook(void *user, rl_vkdev_build *b)
                                                &feat.recon,        &feat.fma,   &feat.coop,   &feat.rob2,
                                                &feat.provoking,    NULL,        &feat.gpl,          &feat.mesh,
                                                &feat.fault,        &feat.xfb,          &feat.sri,          &feat.pexec,        &feat.pq,
-                                               &feat.cond, &feat.fsr, NULL, NULL };
+                                               &feat.cond, &feat.fsr, NULL, NULL, &feat.clip_enable, &feat.zero_one };
+    feat.clip_enable = (ext_features){ .sType = (VkStructureType)1000102000 };
+    feat.zero_one = (ext_features){ .sType = (VkStructureType)1000421000 };
     feat.fsr = (ext_features){ .sType = (VkStructureType)1000226003 };
     feat.xfb = (ext_features){ .sType = (VkStructureType)1000028000 };
     feat.pexec = (ext_features){ .sType = (VkStructureType)1000269000 };
@@ -1746,9 +1843,18 @@ static bool device_hook(void *user, rl_vkdev_build *b)
     rob2_on = false;
     bool provoking_on = false, gpl_on = false, mesh_on = false, fault_on = false, xfb_on = false, sri_on = false,
          cond_on = false;
+    VkPhysicalDeviceDriverProperties drv = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES };
+    VkPhysicalDeviceProperties2 driver = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &drv };
+    VK(vkGetPhysicalDeviceProperties2)(g.phys, &driver);
+    uint32_t mesh_driver = g_driver_override.set ? g_driver_override.id : drv.driverID;
+    uint32_t mesh_version = g_driver_override.set ? g_driver_override.version : props.driverVersion;
+    const char *mesh_info = g_driver_override.set ? g_driver_override.info : drv.driverInfo;
+    bool mesh_off = nvn_vk_mesh_needs_fallback(mesh_driver, mesh_version, mesh_info);
+    if (mesh_off)
+        rl_log(RL_LOG_WARN, "nvn", "mesh shaders off: RADV %s lacks the task ready-bit fix (Mesa 26.2.8/26.3.2)", mesh_info);
     for (uint32_t k = 0; k < DEVICE_EXTS; k++)
         for (uint32_t i = 0; exts && i < next; i++)
-            if (!strcmp(exts[i].extensionName, device_exts[k]) &&
+            if (!strcmp(exts[i].extensionName, device_exts[k]) && !(mesh_off && feats[k] == &feat.mesh) &&
                 (feats[k] != &feat.pexec || nvn_pipe_stats_on()) && (feats[k] != &feat.pq || getenv("RELIFT_GPU_COUNTERS"))) {
                 rl_vkdev_add_ext(b, device_exts[k]);
                 if (feats[k]) {
@@ -1779,6 +1885,19 @@ static bool device_hook(void *user, rl_vkdev_build *b)
     for (uint32_t i = 0; nvn_pipe_stats_on() && exts && i < next; i++)
         if (strstr(exts[i].extensionName, "performance_query"))
             rl_log(RL_LOG_INFO, "nvn", "the host driver has %s", exts[i].extensionName);
+    bool core_divisor = props.apiVersion >= VKF_API_VERSION(1, 4) && b->instance_api >= VKF_API_VERSION(1, 4);
+    bool khr_divisor = false, ext_divisor = false;
+    for (uint32_t i = 0; exts && i < next; ++i) {
+        khr_divisor |= !strcmp(exts[i].extensionName, "VK_KHR_vertex_attribute_divisor");
+        ext_divisor |= !strcmp(exts[i].extensionName, "VK_EXT_vertex_attribute_divisor") && exts[i].specVersion >= 3;
+    }
+    static ext_features divisor;
+    divisor = (ext_features){ .sType = (VkStructureType)1000190002 };
+    if (core_divisor || (khr_divisor && rl_vkdev_add_ext(b, "VK_KHR_vertex_attribute_divisor")) ||
+        (ext_divisor && rl_vkdev_add_ext(b, "VK_EXT_vertex_attribute_divisor"))) {
+        divisor.pNext = f13->pNext;
+        f13->pNext = &divisor;
+    }
     bool map2 = false, placed = false, cr_on = false;
     bool packed4444_on = false, maintenance5_on = false;
     feat.packed_4444 = (ext_features){ .sType = NVN_STYPE_4444_FORMATS };
@@ -1792,6 +1911,9 @@ static bool device_hook(void *user, rl_vkdev_build *b)
         map2 |= !strcmp(exts[i].extensionName, "VK_KHR_map_memory2");
         placed |= !strcmp(exts[i].extensionName, "VK_EXT_map_memory_placed");
     }
+#if defined(__ANDROID__)
+    tile_replay_limit = tl_no_drm && drv.driverID == VK_DRIVER_ID_MESA_TURNIP;
+#endif
     /* Native alpha-to-coverage can then use the same libraries as a draw with coverage off. */
     static VkPhysicalDeviceExtendedDynamicState3FeaturesEXT dyn3;
     dyn3 = (VkPhysicalDeviceExtendedDynamicState3FeaturesEXT){
@@ -1884,14 +2006,39 @@ static bool device_hook(void *user, rl_vkdev_build *b)
     }
     g.custom_border = border.b[0] && border.b[1];
     VkPhysicalDeviceVulkan13Properties sub = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_PROPERTIES };
-    VkPhysicalDeviceVulkan12Properties limits = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES, .pNext = &sub };
+    struct {
+        VkStructureType sType;
+        void *pNext;
+        VkDeviceSize storage, uniform;
+    } robust = { .sType = (VkStructureType)1000286001 };
+    if (rob2_on)
+        sub.pNext = &robust;
+    VkPhysicalDeviceVulkan11Properties subgroup = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_PROPERTIES, .pNext = &sub
+    };
+    VkPhysicalDeviceVulkan12Properties limits = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES, .pNext = &subgroup
+    };
     VkPhysicalDeviceProperties2 props2 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &limits };
     VK(vkGetPhysicalDeviceProperties2)(g.phys, &props2);
-    g.warp32 = nvn_pipe_warp32(f13, &sub);
+    g.subgroup = nvn_subgroup_select(f13, &sub, subgroup.subgroupSupportedStages);
+    g.subgroup_rejected = nvn_subgroup_reject_wide(g.subgroup, VK_SHADER_STAGE_COMPUTE_BIT,
+                                                    props2.properties.limits.maxComputeWorkGroupInvocations, &sub);
+    if (g.subgroup.width > 32 && mesh_on && (feat.mesh.b[0] && feat.mesh.b[1]) &&
+        (g.subgroup.required & (VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT))) {
+        mesh_props mp = { .sType = STYPE_MESH_SHADER_PROPS };
+        VkPhysicalDeviceProperties2 mesh = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &mp };
+        VK(vkGetPhysicalDeviceProperties2)(g.phys, &mesh);
+        g.subgroup_rejected |= nvn_subgroup_reject_wide(g.subgroup, VK_SHADER_STAGE_TASK_BIT_EXT, mp.w[4], &sub);
+        g.subgroup_rejected |= nvn_subgroup_reject_wide(g.subgroup, VK_SHADER_STAGE_MESH_BIT_EXT, mp.w[15], &sub);
+    }
     g.integer_sampler_bank = g.custom_border && limits.maxDescriptorSetUpdateAfterBindSamplers >= 8192 &&
                              limits.maxPerStageDescriptorUpdateAfterBindSamplers >= 8192;
     g.depth_clamp = feat.f2.features.depthClamp;
+    g.depth_clip_enable = feat.clip_enable.b[0];
+    g.depth_zero_one = feat.zero_one.b[0];
     g.wide_lines = feat.f2.features.wideLines;
+    g.max_anisotropy = feat.f2.features.samplerAnisotropy ? props.limits.maxSamplerAnisotropy : 1.0f;
     g.depth_bounds = feat.f2.features.depthBounds;
     g.multi_viewport = feat.f2.features.multiViewport;
     g.geometry_shader = feat.f2.features.geometryShader;
@@ -1899,9 +2046,44 @@ static bool device_hook(void *user, rl_vkdev_build *b)
     g.query_ok = feat.f2.features.pipelineStatisticsQuery && feat.f2.features.geometryShader &&
                  feat.f2.features.tessellationShader && feat.f12.hostQueryReset;
     g.occlusion_precise = feat.f2.features.occlusionQueryPrecise;
-    feat.f2.features.robustBufferAccess = VK_FALSE;
+    if (!limits.robustBufferAccessUpdateAfterBind &&
+        (feat.f12.descriptorBindingUniformBufferUpdateAfterBind || feat.f12.descriptorBindingStorageBufferUpdateAfterBind ||
+         feat.f12.descriptorBindingUniformTexelBufferUpdateAfterBind || feat.f12.descriptorBindingStorageTexelBufferUpdateAfterBind))
+        feat.f2.features.robustBufferAccess = VK_FALSE;
+    feat.rob2.b[0] = rob2_on && feat.f2.features.robustBufferAccess && feat.rob2.b[0];
+    g.uniform_range_align = feat.rob2.b[0] ? robust.uniform : 0;
+    const char *mirror_sparse = getenv("RELIFT_NVN_MIRROR_SPARSE");
+    g.sparse_mirrors = false;
+    __atomic_store_n(&g.sparse_mirrors_wide, false, __ATOMIC_RELEASE);
+    if (mirror_sparse && !strcmp(mirror_sparse, "1") && feat.f2.features.sparseBinding &&
+        feat.f2.features.sparseResidencyBuffer && feat.f12.bufferDeviceAddress) {
+        uint32_t count = g.family + 1;
+        VkQueueFamilyProperties *queues = calloc(count, sizeof *queues);
+        if (queues) {
+            VK(vkGetPhysicalDeviceQueueFamilyProperties)(g.phys, &count, queues);
+            g.sparse_mirrors = count > g.family && (queues[g.family].queueFlags & VK_QUEUE_SPARSE_BINDING_BIT);
+            free(queues);
+        }
+    }
+    g.asr_supported = feat.f12.shaderFloat16 && feat.f2.features.shaderInt16 &&
+                     feat.f2.features.shaderStorageImageExtendedFormats &&
+                     feat.f2.features.shaderStorageImageWriteWithoutFormat;
     g.null_descriptor = rob2_on && feat.rob2.b[2];
     g.provoking_last = provoking_on && feat.provoking.b[0];
+    g.max_vertex_divisor = 0;
+    g.divisor_first_instance = false;
+    if (divisor.b[0]) {
+        struct {
+            VkStructureType sType;
+            void *pNext;
+            uint32_t maximum;
+            VkBool32 nonzero;
+        } dp = { .sType = (VkStructureType)(core_divisor || khr_divisor ? 1000525000 : 1000190000) };
+        VkPhysicalDeviceProperties2 pp = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &dp };
+        VK(vkGetPhysicalDeviceProperties2)(g.phys, &pp);
+        g.max_vertex_divisor = dp.maximum;
+        g.divisor_first_instance = dp.nonzero;
+    }
     g.gpl = gpl_on && feat.gpl.b[0];
     if (g.gpl) {
         VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT gp = {
@@ -1915,6 +2097,7 @@ static bool device_hook(void *user, rl_vkdev_build *b)
     g.bda = feat.f12.bufferDeviceAddress;
     g.multi_draw_indirect = feat.f2.features.multiDrawIndirect;
     g.draw_indirect_count = feat.f12.drawIndirectCount;
+    g.indirect_first_instance = feat.f2.features.drawIndirectFirstInstance;
     feat.mesh.b[2] = feat.mesh.b[3] = feat.mesh.b[4] = VK_FALSE;
     g.device_fault = fault_on && feat.fault.b[0];
     /* memoryMapPlaced, memoryMapRangePlaced, memoryUnmapReserve: placements map whole allocations only. */
@@ -1941,7 +2124,7 @@ static bool device_hook(void *user, rl_vkdev_build *b)
     g.perf_query = getenv("RELIFT_GPU_COUNTERS") && feat.pq.b[0];
     feat.pq.b[1] = VK_FALSE;
     feat.fault.b[1] = VK_FALSE;
-    feat.rob2.b[0] = feat.rob2.b[1] = VK_FALSE;
+    feat.rob2.b[1] = VK_FALSE;
     g.address_replay = feat.f12.bufferDeviceAddress && feat.f12.bufferDeviceAddressCaptureReplay;
     g.timeline_ok = feat.f12.timelineSemaphore;
     g.unused_while_pending = feat.f12.descriptorBindingUpdateUnusedWhilePending;
@@ -1957,6 +2140,8 @@ __attribute__((constructor)) static void require_device(void)
     rl_vkdev_require("the NVN layer", VKF_API_VERSION(1, 3), VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, device_hook,
                      NULL);
 }
+
+static bool g_timeline_setup_failed;
 
 static void bring_up(void)
 {
@@ -1977,6 +2162,7 @@ static void bring_up(void)
                                          .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE };
         VkSemaphoreCreateInfo sci = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &ti };
         g.timeline_ok = VK(vkCreateSemaphore)(g.dev, &sci, NULL, &g.timeline) == VK_SUCCESS;
+        g_timeline_setup_failed = !g.timeline_ok;
     }
     bool tl_probe_due = g.timeline_ok;
     void (*raw)(void) = g.fns.f[VKG_vkGetDeviceProcAddr];
@@ -2025,6 +2211,7 @@ static void bring_up(void)
         memcpy(&g.end_cond, &end, sizeof end);
         g.cond_render = g.begin_cond && g.end_cond;
     }
+    g.crumb_extensions = g.buffer_marker || g.checkpoints;
     if (g.buffer_marker) {
         void *mk = gdpa(g.dev, "vkCmdWriteBufferMarkerAMD");
         memcpy(&g.write_marker, &mk, sizeof mk);
@@ -2044,12 +2231,10 @@ static void bring_up(void)
         void *draw = gdpa(g.dev, "vkCmdDrawMeshTasksEXT");
         memcpy(&g.draw_mesh_tasks, &draw, sizeof draw);
         g.mesh_shader = g.draw_mesh_tasks != NULL;
-        if (g.bda && g.multi_draw_indirect) {
-            void *ind = gdpa(g.dev, "vkCmdDrawMeshTasksIndirectEXT");
-            void *cnt = g.draw_indirect_count ? gdpa(g.dev, "vkCmdDrawMeshTasksIndirectCountEXT") : NULL;
-            memcpy(&g.draw_mesh_indirect, &ind, sizeof ind);
-            memcpy(&g.draw_mesh_indirect_count, &cnt, sizeof cnt);
-        }
+        void *ind = gdpa(g.dev, "vkCmdDrawMeshTasksIndirectEXT");
+        void *cnt = g.draw_indirect_count ? gdpa(g.dev, "vkCmdDrawMeshTasksIndirectCountEXT") : NULL;
+        memcpy(&g.draw_mesh_indirect, &ind, sizeof ind);
+        memcpy(&g.draw_mesh_indirect_count, &cnt, sizeof cnt);
     }
     nvn_rec_wrap_ext();
     g.queue = (VkQueue)(uintptr_t)core->guest_queue;
@@ -2162,26 +2347,44 @@ static void bring_up(void)
     nvn_pipe_init();
     /* The layer reports the game's scene (its upscale pass or DLSS call): RELIFT_VK_CAPTURE_WINDOW counts from it. */
     vkf_capture_scene_layer();
-    rl_log(RL_LOG_INFO, "nvn", "NVN2 device on %s (queue family %u)", g.name, g.family);
+    rl_log(RL_LOG_INFO, "nvn", "NVN%u device on %s (queue family %u)", nvn_generation(), g.name, g.family);
     write_caps();
     nvn_xlate_start();
     /* After the queue and family are known; the probe runs on its own thread beside the rest of start-up. */
     if (tl_probe_due)
         tl_start();
     g.ok = true;
+    rl_post_ssaa_support(true);
 }
 
 
-static void json_flags(FILE *f, const char *name, uint32_t v, const char *const *names, uint32_t n)
+typedef struct caps_text {
+    char text[16384];
+    size_t len;
+} caps_text;
+
+static void caps_append(caps_text *f, const char *format, ...)
 {
-    fprintf(f, "\"%s\": [", name);
+    size_t left = sizeof f->text - f->len;
+    if (!left)
+        return;
+    va_list ap;
+    va_start(ap, format);
+    int n = vsnprintf(f->text + f->len, left, format, ap);
+    va_end(ap);
+    f->len += n < 0 || (size_t)n >= left ? left : (size_t)n;
+}
+
+static void json_flags(caps_text *f, const char *name, uint32_t v, const char *const *names, uint32_t n)
+{
+    caps_append(f, "\"%s\": [", name);
     bool first = true;
     for (uint32_t i = 0; i < n; i++)
         if (names[i] && v & (1u << i)) {
-            fprintf(f, "%s\"%s\"", first ? "" : ", ", names[i]);
+            caps_append(f, "%s\"%s\"", first ? "" : ", ", names[i]);
             first = false;
         }
-    fprintf(f, "]");
+    caps_append(f, "]");
 }
 
 static const char *const subgroup_ops[] = {
@@ -2556,6 +2759,7 @@ static void write_caps(void)
     for (uint32_t i = 0; i < n; i++)
         for (uint32_t k = 0; k < 7; k++)
             has[k] |= !strcmp(ext[i].extensionName, wanted[k]);
+    has[6] &= g.mesh_shader;
     ext_features *chain[] = { has[2] ? &clock : NULL, has[0] ? &afloat : NULL, has[1] ? &i64 : NULL,
                               has[4] ? &recon : NULL, has[3] ? &fma : NULL, has[5] ? &coop : NULL,
                               has[6] ? &mesh : NULL };
@@ -2568,101 +2772,16 @@ static void write_caps(void)
         p13.pNext = &mp;
     VK(vkGetPhysicalDeviceFeatures2)(g.phys, &f2);
     VK(vkGetPhysicalDeviceProperties2)(g.phys, &p2);
-    char path[1024];
-    snprintf(path, sizeof path, "%s/device.json", nvn_shader_dir());
-    nvn_mkdirs(nvn_shader_dir());
-    rl_file_save save;
-    FILE *f = rl_file_save_begin(&save, path, NULL);
-    if (!f) {
-        free(ext);
-        rl_log(RL_LOG_ERROR, "nvn", "cannot write %s", path);
-        return;
+    if (!has[6]) {
+        uint32_t stages_off = VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT;
+        p11.subgroupSupportedStages &= ~stages_off;
+        p13.requiredSubgroupSizeStages &= ~stages_off;
     }
-    const VkPhysicalDeviceLimits *l = &p2.properties.limits;
-    fprintf(f, "{\n \"capabilities\": {\n  \"device\": {\n   \"extensions\": {");
-    bool first = true;
-    for (uint32_t k = 0; k < 7; k++)
-        for (uint32_t i = 0; i < n; i++)
-            if (has[k] && !strcmp(ext[i].extensionName, wanted[k])) {
-                fprintf(f, "%s\n    \"%s\": %u", first ? "" : ",", wanted[k], ext[i].specVersion);
-                first = false;
-                break;
-            }
-    /* Transform feedback as the device was made with it (g.transform_feedback): the translation declares a vertex,
-     * tessellation or geometry program's captured outputs only for a device that has it. */
-    for (uint32_t i = 0; g.transform_feedback && i < n; i++)
-        if (!strcmp(ext[i].extensionName, "VK_EXT_transform_feedback")) {
-            fprintf(f, "%s\n    \"VK_EXT_transform_feedback\": %u", first ? "" : ",", ext[i].specVersion);
-            first = false;
-            break;
-        }
-    fprintf(f, "\n   },\n   \"features\": {\n");
-    fprintf(f, "    \"VkPhysicalDeviceFeatures\": { \"shaderInt64\": %s },\n", B(f2.features.shaderInt64));
-    fprintf(f, "    \"VkPhysicalDeviceShaderAtomicFloatFeaturesEXT\": { \"shaderBufferFloat32AtomicAdd\": %s },\n",
-            B(afloat.b[1]));
-    fprintf(f, "    \"VkPhysicalDeviceShaderClockFeaturesKHR\": { \"shaderDeviceClock\": %s, \"shaderSubgroupClock\": %s },\n",
-            B(clock.b[1]), B(clock.b[0]));
-    fprintf(f, "    \"VkPhysicalDeviceShaderImageAtomicInt64FeaturesEXT\": { \"shaderImageInt64Atomics\": %s },\n",
-            B(i64.b[0]));
-    fprintf(f,
-            "    \"VkPhysicalDeviceShaderFmaFeaturesKHR\": { \"shaderFmaFloat16\": %s, \"shaderFmaFloat32\": %s, "
-            "\"shaderFmaFloat64\": %s },\n",
-            B(fma.b[0]), B(fma.b[1]), B(fma.b[2]));
-    fprintf(f,
-            "    \"VkPhysicalDeviceShaderMaximalReconvergenceFeaturesKHR\": { \"shaderMaximalReconvergence\": %s },\n",
-            B(recon.b[0]));
-    fprintf(f,
-            "    \"VkPhysicalDeviceVulkan12Features\": { \"bufferDeviceAddress\": %s, \"shaderBufferInt64Atomics\": %s, "
-            "\"shaderSharedInt64Atomics\": %s, \"shaderFloat16\": %s, \"storageBuffer8BitAccess\": %s },\n",
-            B(f12.bufferDeviceAddress), B(f12.shaderBufferInt64Atomics), B(f12.shaderSharedInt64Atomics),
-            B(f12.shaderFloat16), B(f12.storageBuffer8BitAccess));
-    fprintf(f, "    \"VkPhysicalDeviceVulkan11Features\": { \"storageBuffer16BitAccess\": %s },\n",
-            B(f11.storageBuffer16BitAccess));
-    fprintf(f,
-            "    \"VkPhysicalDeviceVulkan13Features\": { \"computeFullSubgroups\": %s, \"shaderDemoteToHelperInvocation\": "
-            "%s, \"subgroupSizeControl\": %s }",
-            B(f13.computeFullSubgroups), B(f13.shaderDemoteToHelperInvocation), B(f13.subgroupSizeControl));
-    if (has[6])
-        fprintf(f, ",\n    \"VkPhysicalDeviceMeshShaderFeaturesEXT\": { \"taskShader\": %s, \"meshShader\": %s }",
-                B(mesh.b[0]), B(mesh.b[1]));
-    if (g.transform_feedback)
-        fprintf(f, ",\n    \"VkPhysicalDeviceTransformFeedbackFeaturesEXT\": { \"transformFeedback\": true }");
     bool sub32 = f13.subgroupSizeControl && f13.computeFullSubgroups && p13.minSubgroupSize <= 32 &&
                  p13.maxSubgroupSize >= 32 && (p13.requiredSubgroupSizeStages & VK_SHADER_STAGE_COMPUTE_BIT);
     bool wave32 = false;
     g.probes.hmma_coop = probe_hmma_coop(has[5] && coop.b[0] && f12.vulkanMemoryModel &&
                                          f12.vulkanMemoryModelDeviceScope && f12.shaderFloat16 && sub32, &wave32);
-    /* Required for table compatibility, unlike advisory numerical probes. */
-    uint32_t id = p2.properties.deviceID;
-    bool rdna3 = p2.properties.vendorID == 0x1002 && p12.driverID == VK_DRIVER_ID_MESA_RADV &&
-                 (id == 0x744c || id == 0x747e || id == 0x7480 || id == 0x15bf || id == 0x15c8);
-    fprintf(f, ",\n    \"ReliftMatrixFeatures\": { \"rdna3Wave32Matrix\": %s }", B(rdna3 && wave32));
-    fprintf(f, "\n   },\n   \"properties\": {\n");
-    fprintf(f,
-            "    \"VkPhysicalDeviceProperties\": { \"deviceID\": %u, \"deviceName\": \"%s\", \"vendorID\": %u, \"limits\": "
-            "{ \"maxComputeSharedMemorySize\": %u, \"maxComputeWorkGroupInvocations\": %u, \"maxComputeWorkGroupSize\": "
-            "[%u, %u, %u], \"maxStorageBufferRange\": %u, \"standardSampleLocations\": %s, "
-            "\"framebufferColorSampleCounts\": %u } },\n",
-            p2.properties.deviceID, p2.properties.deviceName, p2.properties.vendorID, l->maxComputeSharedMemorySize,
-            l->maxComputeWorkGroupInvocations, l->maxComputeWorkGroupSize[0], l->maxComputeWorkGroupSize[1],
-            l->maxComputeWorkGroupSize[2], l->maxStorageBufferRange, B(l->standardSampleLocations),
-            (unsigned)l->framebufferColorSampleCounts);
-    fprintf(f, "    \"VkPhysicalDeviceVulkan11Properties\": { \"subgroupSize\": %u, ", p11.subgroupSize);
-    json_flags(f, "subgroupSupportedOperations", p11.subgroupSupportedOperations, subgroup_ops, 8);
-    fprintf(f, ", ");
-    json_flags(f, "subgroupSupportedStages", p11.subgroupSupportedStages, stages, sizeof stages / sizeof stages[0]);
-    fprintf(f,
-            " },\n    \"VkPhysicalDeviceVulkan12Properties\": { \"driverID\": \"%s\", "
-            "\"maxDescriptorSetUpdateAfterBindSampledImages\": %u, \"maxDescriptorSetUpdateAfterBindSamplers\": %u, "
-            "\"maxPerStageDescriptorUpdateAfterBindStorageBuffers\": %u, \"shaderDenormFlushToZeroFloat32\": %s, "
-            "\"shaderDenormPreserveFloat32\": %s, \"shaderSignedZeroInfNanPreserveFloat32\": %s, "
-            "\"shaderDenormPreserveFloat16\": %s, \"shaderRoundingModeRTEFloat16\": %s, "
-            "\"shaderSignedZeroInfNanPreserveFloat16\": %s },\n",
-            driver_name(p12.driverID), p12.maxDescriptorSetUpdateAfterBindSampledImages,
-            p12.maxDescriptorSetUpdateAfterBindSamplers, p12.maxPerStageDescriptorUpdateAfterBindStorageBuffers,
-            B(p12.shaderDenormFlushToZeroFloat32), B(p12.shaderDenormPreserveFloat32),
-            B(p12.shaderSignedZeroInfNanPreserveFloat32), B(p12.shaderDenormPreserveFloat16),
-            B(p12.shaderRoundingModeRTEFloat16), B(p12.shaderSignedZeroInfNanPreserveFloat16));
     bool half = f12.shaderFloat16 && p12.shaderDenormPreserveFloat16 && p12.shaderRoundingModeRTEFloat16 &&
                 p12.shaderSignedZeroInfNanPreserveFloat16 && p12.shaderSignedZeroInfNanPreserveFloat32 && has[3] &&
                 fma.b[0];
@@ -2676,7 +2795,89 @@ static void write_caps(void)
     g.probes.denorm_add_flush = dc.add_models & 1;
     g.probes.denorm_mul_fix = dc.mul_fix;
     g.probes.exact_f16 = half && probe_exact_f16();
-    fprintf(f,
+    caps_text json = { 0 };
+    caps_text *f = &json;
+    const VkPhysicalDeviceLimits *l = &p2.properties.limits;
+    caps_append(f, "{\n \"capabilities\": {\n  \"device\": {\n   \"extensions\": {");
+    bool first = true;
+    for (uint32_t k = 0; k < 7; k++)
+        for (uint32_t i = 0; i < n; i++)
+            if (has[k] && !strcmp(ext[i].extensionName, wanted[k])) {
+                caps_append(f, "%s\n    \"%s\": %u", first ? "" : ",", wanted[k], ext[i].specVersion);
+                first = false;
+                break;
+            }
+    /* Transform feedback as the device was made with it (g.transform_feedback): the translation declares a vertex,
+     * tessellation or geometry program's captured outputs only for a device that has it. */
+    for (uint32_t i = 0; g.transform_feedback && i < n; i++)
+        if (!strcmp(ext[i].extensionName, "VK_EXT_transform_feedback")) {
+            caps_append(f, "%s\n    \"VK_EXT_transform_feedback\": %u", first ? "" : ",", ext[i].specVersion);
+            first = false;
+            break;
+        }
+    caps_append(f, "\n   },\n   \"features\": {\n");
+    caps_append(f, "    \"VkPhysicalDeviceFeatures\": { \"shaderInt64\": %s },\n", B(f2.features.shaderInt64));
+    caps_append(f, "    \"VkPhysicalDeviceShaderAtomicFloatFeaturesEXT\": { \"shaderBufferFloat32AtomicAdd\": %s },\n",
+            B(afloat.b[1]));
+    caps_append(f, "    \"VkPhysicalDeviceShaderClockFeaturesKHR\": { \"shaderDeviceClock\": %s, \"shaderSubgroupClock\": %s },\n",
+            B(clock.b[1]), B(clock.b[0]));
+    caps_append(f, "    \"VkPhysicalDeviceShaderImageAtomicInt64FeaturesEXT\": { \"shaderImageInt64Atomics\": %s },\n",
+            B(i64.b[0]));
+    caps_append(f,
+            "    \"VkPhysicalDeviceShaderFmaFeaturesKHR\": { \"shaderFmaFloat16\": %s, \"shaderFmaFloat32\": %s, "
+            "\"shaderFmaFloat64\": %s },\n",
+            B(fma.b[0]), B(fma.b[1]), B(fma.b[2]));
+    caps_append(f,
+            "    \"VkPhysicalDeviceShaderMaximalReconvergenceFeaturesKHR\": { \"shaderMaximalReconvergence\": %s },\n",
+            B(recon.b[0]));
+    caps_append(f,
+            "    \"VkPhysicalDeviceVulkan12Features\": { \"bufferDeviceAddress\": %s, \"shaderBufferInt64Atomics\": %s, "
+            "\"shaderSharedInt64Atomics\": %s, \"shaderFloat16\": %s, \"storageBuffer8BitAccess\": %s },\n",
+            B(f12.bufferDeviceAddress), B(f12.shaderBufferInt64Atomics), B(f12.shaderSharedInt64Atomics),
+            B(f12.shaderFloat16), B(f12.storageBuffer8BitAccess));
+    caps_append(f, "    \"VkPhysicalDeviceVulkan11Features\": { \"storageBuffer16BitAccess\": %s },\n",
+            B(f11.storageBuffer16BitAccess));
+    caps_append(f,
+            "    \"VkPhysicalDeviceVulkan13Features\": { \"computeFullSubgroups\": %s, \"shaderDemoteToHelperInvocation\": "
+            "%s, \"subgroupSizeControl\": %s }",
+            B(f13.computeFullSubgroups), B(f13.shaderDemoteToHelperInvocation), B(f13.subgroupSizeControl));
+    if (has[6])
+        caps_append(f, ",\n    \"VkPhysicalDeviceMeshShaderFeaturesEXT\": { \"taskShader\": %s, \"meshShader\": %s }",
+                B(mesh.b[0]), B(mesh.b[1]));
+    if (g.transform_feedback)
+        caps_append(f, ",\n    \"VkPhysicalDeviceTransformFeedbackFeaturesEXT\": { \"transformFeedback\": true }");
+    /* Required for table compatibility, unlike advisory numerical probes. */
+    uint32_t id = p2.properties.deviceID;
+    bool rdna3 = p2.properties.vendorID == 0x1002 && p12.driverID == VK_DRIVER_ID_MESA_RADV &&
+                 (id == 0x744c || id == 0x747e || id == 0x7480 || id == 0x15bf || id == 0x15c8);
+    caps_append(f, ",\n    \"ReliftMatrixFeatures\": { \"rdna3Wave32Matrix\": %s }", B(rdna3 && wave32));
+    caps_append(f, "\n   },\n   \"properties\": {\n");
+    caps_append(f,
+            "    \"VkPhysicalDeviceProperties\": { \"deviceID\": %u, \"deviceName\": \"%s\", \"vendorID\": %u, \"limits\": "
+            "{ \"maxComputeSharedMemorySize\": %u, \"maxComputeWorkGroupInvocations\": %u, \"maxComputeWorkGroupSize\": "
+            "[%u, %u, %u], \"maxStorageBufferRange\": %u, \"standardSampleLocations\": %s, "
+            "\"framebufferColorSampleCounts\": %u } },\n",
+            p2.properties.deviceID, p2.properties.deviceName, p2.properties.vendorID, l->maxComputeSharedMemorySize,
+            l->maxComputeWorkGroupInvocations, l->maxComputeWorkGroupSize[0], l->maxComputeWorkGroupSize[1],
+            l->maxComputeWorkGroupSize[2], l->maxStorageBufferRange, B(l->standardSampleLocations),
+            (unsigned)l->framebufferColorSampleCounts);
+    caps_append(f, "    \"VkPhysicalDeviceVulkan11Properties\": { \"subgroupSize\": %u, ", p11.subgroupSize);
+    json_flags(f, "subgroupSupportedOperations", p11.subgroupSupportedOperations, subgroup_ops, 8);
+    caps_append(f, ", ");
+    json_flags(f, "subgroupSupportedStages", p11.subgroupSupportedStages, stages, sizeof stages / sizeof stages[0]);
+    caps_append(f,
+            " },\n    \"VkPhysicalDeviceVulkan12Properties\": { \"driverID\": \"%s\", "
+            "\"maxDescriptorSetUpdateAfterBindSampledImages\": %u, \"maxDescriptorSetUpdateAfterBindSamplers\": %u, "
+            "\"maxPerStageDescriptorUpdateAfterBindStorageBuffers\": %u, \"shaderDenormFlushToZeroFloat32\": %s, "
+            "\"shaderDenormPreserveFloat32\": %s, \"shaderSignedZeroInfNanPreserveFloat32\": %s, "
+            "\"shaderDenormPreserveFloat16\": %s, \"shaderRoundingModeRTEFloat16\": %s, "
+            "\"shaderSignedZeroInfNanPreserveFloat16\": %s },\n",
+            driver_name(p12.driverID), p12.maxDescriptorSetUpdateAfterBindSampledImages,
+            p12.maxDescriptorSetUpdateAfterBindSamplers, p12.maxPerStageDescriptorUpdateAfterBindStorageBuffers,
+            B(p12.shaderDenormFlushToZeroFloat32), B(p12.shaderDenormPreserveFloat32),
+            B(p12.shaderSignedZeroInfNanPreserveFloat32), B(p12.shaderDenormPreserveFloat16),
+            B(p12.shaderRoundingModeRTEFloat16), B(p12.shaderSignedZeroInfNanPreserveFloat16));
+    caps_append(f,
             "    \"ReliftDeviceProbes\": { \"canonicalNan32\": %s, \"exactFloat16\": %s, \"hmmaCooperativeMatrix\": "
             "%s, \"denormDefault32\": %u, \"denormPreserveMode32\": %s, \"denormAddFlush32\": %s, "
             "\"denormMulFix32\": %u, \"denormFlushMode32\": %s, \"glslFmaFused32\": %s, \"guestMemoryMirrored\": %s, \"integerSamplerBank\": %s },\n",
@@ -2684,20 +2885,44 @@ static void write_caps(void)
             B(g.probes.denorm_preserve_mode32), B(g.probes.denorm_add_flush), g.probes.denorm_mul_fix,
             B(g.probes.denorm_flush_mode32), B(g.probes.glsl_fma32), B(nvn_pools_may_mirror(g.host_import)),
             B(g.integer_sampler_bank));
-    fprintf(f, "    \"VkPhysicalDeviceVulkan13Properties\": { \"maxSubgroupSize\": %u, \"minSubgroupSize\": %u, ",
+    caps_append(f, "    \"VkPhysicalDeviceVulkan13Properties\": { \"maxSubgroupSize\": %u, \"minSubgroupSize\": %u, ",
             p13.maxSubgroupSize, p13.minSubgroupSize);
     json_flags(f, "requiredSubgroupSizeStages", p13.requiredSubgroupSizeStages, stages, sizeof stages / sizeof stages[0]);
-    fprintf(f, " }");
+    caps_append(f, " }");
     if (has[6])
-        fprintf(f,
+        caps_append(f,
                 ",\n    \"VkPhysicalDeviceMeshShaderPropertiesEXT\": { \"maxTaskWorkGroupInvocations\": %u, "
                 "\"maxTaskPayloadSize\": %u, \"maxMeshWorkGroupInvocations\": %u, \"maxMeshSharedMemorySize\": %u, "
                 "\"maxMeshOutputVertices\": %u, \"maxMeshOutputPrimitives\": %u }",
                 mp.w[4], mp.w[8], mp.w[15], mp.w[19], mp.w[24], mp.w[25]);
-    fprintf(f, "\n   }\n  }\n },\n \"source\": \"relift runtime, %s\"\n}\n", g.name);
-    if (!rl_file_save_complete(rl_file_save_end_if_changed(&save, true)))
-        rl_log(RL_LOG_ERROR, "nvn", "cannot write %s", path);
+    caps_append(f, "\n   }\n  }\n },\n \"source\": \"relift runtime, %s\"\n}\n", g.name);
     free(ext);
+    if (json.len >= sizeof json.text) {
+        rl_log(RL_LOG_ERROR, "nvn", "device description too long: not translating");
+        return;
+    }
+    nvn_shader_set_device(json.text);
+    char path[1024], output[1024];
+    const char *dir = nvn_shader_dir();
+    if (!dir) {
+        rl_log(RL_LOG_ERROR, "nvn", "cannot write device.json: no per-user data directory; set RELIFT_NVN_SHADERS");
+        return;
+    }
+    int len = snprintf(path, sizeof path, "%s/device.json", dir);
+    if (len < 0 || len >= (int)sizeof path || !rl_file_save_cli_path(output, sizeof output, path)) {
+        rl_log(RL_LOG_ERROR, "nvn", "cannot write device.json: invalid or too long shader directory: %s", dir);
+        return;
+    }
+    nvn_mkdirs(dir);
+    rl_file_save save;
+    FILE *file = rl_file_save_begin(&save, output, NULL);
+    if (!file) {
+        rl_log(RL_LOG_ERROR, "nvn", "cannot write %s: %s", path, strerror(errno));
+        return;
+    }
+    bool ok = fwrite(json.text, 1, json.len, file) == json.len;
+    if (!rl_file_save_complete(rl_file_save_end_if_changed(&save, ok)))
+        rl_log(RL_LOG_ERROR, "nvn", "cannot write %s", path);
 }
 
 bool nvn_vk_denorm_stress(uint32_t rows, uint32_t seed, nvn_denorm_class *out)
@@ -2726,8 +2951,17 @@ bool nvn_vk_probes(nvn_probes *out)
     pthread_once(&g.once, bring_up);
     *out = g.probes;
     out->counter_queries = g.query_ok;
+    out->conditional_rendering = g.cond_render;
+    out->timelines = g.timeline_ok;
     out->transform_feedback = g.transform_feedback;
     return g.ok;
+}
+
+int nvn_vk_probe_status(nvn_probes *out)
+{
+    if (nvn_vk_probes(out))
+        return g_timeline_setup_failed ? -1 : 1;
+    return rl_vkdev_probe() == 0 ? 0 : -1;
 }
 
 static void lp_wait_off(void);
@@ -2737,10 +2971,16 @@ bool nvn_vk_ready(void)
     pthread_once(&g.once, bring_up);
     if (!g.ok)
         return false;
-    pthread_mutex_lock(&g.lock);
+    bool was_left = nvn_core_left();
+    if (pthread_mutex_trylock(&g.lock) != 0) {
+        nvn_core_leave();
+        pthread_mutex_lock(&g.lock);
+    }
     lp_wait_off();
     bool ok = nvn_draw_layouts();
     pthread_mutex_unlock(&g.lock);
+    if (!was_left)
+        nvn_core_return();
     return ok;
 }
 
@@ -2801,16 +3041,27 @@ static VkFormat depth24_stencil8_format(void)
     return chosen;
 }
 
-/** @brief The host format of an NVNformat, VK_FORMAT_UNDEFINED for one the layer does not map. */
-/* A single-aspect texture may use combined backing when its native format cannot be sampled and rendered. */
-static VkFormat depth_variant(VkFormat native, VkImageAspectFlags *aspect)
+static bool combine_s8, combine_d24;
+
+static bool needs_combined_depth(VkFormat native)
 {
     if (!g.phys || !g.fns.f[VKG_vkGetPhysicalDeviceFormatProperties])
-        return native;
+        return false;
     const VkFormatFeatureFlags required = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;
     VkFormatProperties properties;
     VK(vkGetPhysicalDeviceFormatProperties)(g.phys, native, &properties);
-    if ((properties.optimalTilingFeatures & required) == required)
+    return (properties.optimalTilingFeatures & required) != required;
+}
+
+void nvn_vk_probe_depth_variants(void)
+{
+    combine_s8 = needs_combined_depth(VK_FORMAT_S8_UINT);
+    combine_d24 = needs_combined_depth(VK_FORMAT_X8_D24_UNORM_PACK32);
+}
+
+static VkFormat depth_variant(VkFormat native, VkImageAspectFlags *aspect)
+{
+    if (!(native == VK_FORMAT_S8_UINT ? combine_s8 : combine_d24))
         return native;
     *aspect = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
     return VK_FORMAT_D32_SFLOAT_S8_UINT;
@@ -3429,13 +3680,15 @@ bool nvn_vk_place(uint64_t guest, uint64_t size, nvn_import *out)
                               .offset = 0,
                               .size = VK_WHOLE_SIZE };
     p = NULL;
+    pthread_mutex_lock(&vkf_placement_lock);
     VkResult mr = VK(vkMapMemory2KHR)(g.dev, &mi, &p);
+    if (mr == VK_SUCCESS && p != host)
+        VK(vkUnmapMemory)(g.dev, dm);
+    pthread_mutex_unlock(&vkf_placement_lock);
     if (mr != VK_SUCCESS || p != host) {
         /* A failed placed map leaves the guest's pages where they were; one that landed elsewhere is undone. */
         rl_log(RL_LOG_ERROR, "nvn", "placed map of 0x%llx failed (%d, landed at %p)", (unsigned long long)guest, (int)mr,
                p);
-        if (mr == VK_SUCCESS)
-            VK(vkUnmapMemory)(g.dev, dm);
         nvn_vk_unimport_keep(out, true);
         return false;
     }
@@ -3529,6 +3782,7 @@ static void unplace(nvn_import *im, bool keep)
     VkMemoryUnmapInfoKHR ui = { .sType = VK_STRUCTURE_TYPE_MEMORY_UNMAP_INFO,
                                 .flags = VK_MEMORY_UNMAP_RESERVE_BIT_EXT,
                                 .memory = (VkDeviceMemory)im->memory };
+    pthread_mutex_lock(&vkf_placement_lock);
     VK(vkUnmapMemory2KHR)(g.dev, &ui);
     /* The memory is freed before the guest's pages come back: a driver may unmap a freed allocation's last placed
      * address, which would take the pages given back with it. */
@@ -3548,6 +3802,7 @@ static void unplace(nvn_import *im, bool keep)
     }
     for (uint64_t i = 0; i < k; i++)
         nvn_restore_pages(guest + where[i], bytes + i * page, page);
+    pthread_mutex_unlock(&vkf_placement_lock);
     free(where);
     free(bytes);
 }
@@ -3804,7 +4059,7 @@ bool nvn_vk_xfb_scratch_new(staging *s, uint64_t size, uint64_t *gpu)
                                  .allocationSize = req.size,
                                  .memoryTypeIndex = (uint32_t)t };
     void *p = NULL;
-    if (t < 0 || VK(vkAllocateMemory)(g.dev, &mai, NULL, &s->memory) != VK_SUCCESS ||
+    if (t < 0 || nvn_memsites_allocate(NVN_MEM_STAGING, &mai, &s->memory) != VK_SUCCESS ||
         VK(vkBindBufferMemory)(g.dev, s->buf, s->memory, 0) != VK_SUCCESS ||
         VK(vkMapMemory)(g.dev, s->memory, 0, VK_WHOLE_SIZE, 0, &p) != VK_SUCCESS) {
         nvn_vk_staging_free(s);
@@ -4034,6 +4289,11 @@ static bool staging_with(staging *s, uint64_t size, bool read, VkBufferUsageFlag
     return true;
 }
 
+static bool memory_exhausted(VkResult result)
+{
+    return result == VK_ERROR_OUT_OF_DEVICE_MEMORY || result == VK_ERROR_OUT_OF_HOST_MEMORY;
+}
+
 /** @brief Makes a mapped host-visible buffer of size bytes with the staging usages (host-cached when read). */
 static bool staging_make(staging *s, uint64_t size, bool read, bool gpu, VkBufferUsageFlags extra)
 {
@@ -4055,14 +4315,29 @@ static bool staging_make(staging *s, uint64_t size, bool read, bool gpu, VkBuffe
     VkMemoryAllocateInfo mai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
                                  .allocationSize = req.size,
                                  .memoryTypeIndex = (uint32_t)(dev >= 0 ? dev : t) };
-    /* A full BAR heap falls back to the host type. */
-    if (dev >= 0 && VK(vkAllocateMemory)(g.dev, &mai, NULL, &s->memory) != VK_SUCCESS) {
-        s->memory = NULL;
-        mai.memoryTypeIndex = (uint32_t)t;
-        dev = -1;
+    VkResult vr = dev < 0 && t < 0 ? VK_ERROR_FEATURE_NOT_PRESENT :
+                                      nvn_memsites_allocate(NVN_MEM_STAGING, &mai, &s->memory);
+    if (memory_exhausted(vr)) {
+        while (pool_release_to(NULL, 0)) {
+        }
+        vr = nvn_memsites_allocate(NVN_MEM_STAGING, &mai, &s->memory);
+        if (memory_exhausted(vr)) {
+            uint32_t bits = req.memoryTypeBits;
+            uint32_t heap = g.memprops.memoryTypes[mai.memoryTypeIndex].heapIndex;
+            for (uint32_t i = 0; i < g.memprops.memoryTypeCount; i++)
+                if (g.memprops.memoryTypes[i].heapIndex == heap)
+                    bits &= ~(1u << i);
+            int32_t other = nvn_vk_mem_type(bits, host);
+            if (other >= 0) {
+                mai.memoryTypeIndex = (uint32_t)other;
+                vr = nvn_memsites_allocate(NVN_MEM_STAGING, &mai, &s->memory);
+            }
+        }
     }
+    if (vr != VK_SUCCESS)
+        s->memory = NULL;
     void *p = NULL;
-    if ((dev < 0 && (t < 0 || VK(vkAllocateMemory)(g.dev, &mai, NULL, &s->memory) != VK_SUCCESS)) ||
+    if (vr != VK_SUCCESS ||
         VK(vkBindBufferMemory)(g.dev, s->buf, s->memory, 0) != VK_SUCCESS ||
         VK(vkMapMemory)(g.dev, s->memory, 0, VK_WHOLE_SIZE, 0, &p) != VK_SUCCESS) {
         staging_destroy(s);
@@ -4193,6 +4468,7 @@ static VkImageSubresourceRange range_of(const vimg *v);
 
 /** @brief Whether g.cb holds commands not yet submitted (nvn_vk_recording). */
 static bool g_recording;
+static uint64_t batch_bytes;
 
 static void cs_add(cs_set *s, uint64_t lo, uint64_t size, bool write)
 {
@@ -4226,6 +4502,8 @@ void nvn_vk_dispatch_image(const vimg *v, uint32_t level, bool one_level, uint32
         return;
     if (!rc_cur && write && nvn_flash_on())
         nvn_flash_wrote(v, level, layer);
+    if (!rc_cur && write && !level && !layer)
+        nvn_motion_ui_written(v);
     if (!rc_cur && write && !level && !layer && v->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32)
         nvn_motion_resolve(v);
     const nvn_tex_desc *d = &v->d;
@@ -4312,6 +4590,8 @@ static bool ubo_pending(void);
 
 bool nvn_vk_begin_dispatch(replay *r)
 {
+    if (r && r->begin_failed)
+        return false;
     if (g_recording && RC()->open_cs.open && cs_guest_next) {
         if (ubo_pending())
             return nvn_vk_begin(r);
@@ -4346,12 +4626,25 @@ bool nvn_vk_begin_dispatch(replay *r)
     return nvn_vk_begin(r);
 }
 
-void nvn_vk_pass_drew(const char *vs, const char *fs, uint32_t count)
+static inline __attribute__((always_inline)) void pass_drew(const char *vs, const char *fs, uint32_t count, bool mesh)
 {
+    for (uint32_t i = 0; i <= MAX_RT; i++)
+        if (RC()->open_pass.open && RC()->open_pass.images[i] && (RC()->open_pass.op_writes & (1u << i))) {
+            vimg *v = RC()->open_pass.images[i];
+            bool bounded = !rc_cur && !i && RC()->open_pass.ncolor == 1 && v->black_border && v->damage.extent.width;
+            nvn_vk_written(v);
+            if (bounded)
+                v->black_border = true;
+        }
     if (!RC()->open_pass.draws++ && fs)
         snprintf(RC()->open_pass.fs, sizeof RC()->open_pass.fs, "%s", fs);
     if (!rc_cur)
-        nvn_gpuprof_draw(vs, fs, RC()->open_pass.area.extent.width, RC()->open_pass.area.extent.height, count);
+        nvn_gpuprof_draw(vs, fs, RC()->open_pass.area.extent.width, RC()->open_pass.area.extent.height, count, mesh);
+}
+
+void nvn_vk_pass_drew(const char *vs, const char *fs, uint32_t count)
+{
+    pass_drew(vs, fs, count, false);
 }
 
 static uint64_t mesh_draws_kept;
@@ -4360,7 +4653,7 @@ void nvn_vk_mesh_drew(const char *ms, const char *fs, uint32_t count)
 {
     if (RC()->open_pass.open)
         nvn_stat_add(&mesh_draws_kept, 1);
-    nvn_vk_pass_drew(ms, fs, count);
+    pass_drew(ms, fs, count, true);
 }
 
 uint64_t nvn_vk_mesh_draws_kept(void) { return __atomic_load_n(&mesh_draws_kept, __ATOMIC_RELAXED); }
@@ -4388,11 +4681,19 @@ void nvn_vk_reading(const vimg *v)
 {
     if (!v)
         return;
-    if (RC()->op_reads.n < sizeof RC()->op_reads.v / sizeof *RC()->op_reads.v)
-        RC()->op_reads.v[RC()->op_reads.n++] = v;
-    else
-        RC()->op_reads.full = true;
-    if (!RC()->open_pass.open)
+    struct nvn_rctx *c = RC();
+    if (!c->op_reads.full) {
+        uint32_t i = 0;
+        while (i < c->op_reads.n && c->op_reads.v[i] != v)
+            i++;
+        if (i == c->op_reads.n) {
+            if (i < sizeof c->op_reads.v / sizeof *c->op_reads.v)
+                c->op_reads.v[c->op_reads.n++] = v;
+            else
+                c->op_reads.full = true;
+        }
+    }
+    if (!c->open_pass.open)
         return;
     for (uint32_t i = 0; i <= MAX_RT; i++)
         if (RC()->open_pass.images[i] == v) {
@@ -4554,7 +4855,7 @@ void nvn_vk_end_rendering(void)
     void *const *fp = __builtin_frame_address(0);
     void *const *up = fp ? (void *const *)fp[0] : NULL;
     if (!rc_cur)
-        pass_site_note(__builtin_return_address(0), up ? up[1] : NULL, ab.on > 0 ? ab.arm : 0);
+        pass_site_note(__builtin_return_address(0), up ? up[1] : NULL, ab.on > 0 ? __atomic_load_n(&nvn_ab_arm, __ATOMIC_RELAXED) : 0);
     nvn_counters_close_query();
     VK(vkCmdEndRendering)(g.cb);
     if (!rc_cur)
@@ -4562,6 +4863,8 @@ void nvn_vk_end_rendering(void)
                           RC()->open_pass.ncolor, RC()->open_pass.depth ? " d" : "", RC()->open_pass.draws, RC()->open_pass.fs[0] ? " fs " : "",
                           RC()->open_pass.fs);
     nvn_vk_barrier(g.cb);
+    if (!rc_cur)
+        nvn_ssaa_end(RC()->open_pass.wrote);
     if (!rc_cur && nvn_flash_on()) {
         for (uint32_t i = 0; i < RC()->open_pass.ncolor; i++)
             nvn_flash_wrote(RC()->open_pass.images[i], RC()->open_pass.level[i], RC()->open_pass.layer[i]);
@@ -4597,9 +4900,15 @@ static int64_t chunk_ns(void)
     return v;
 }
 
+bool nvn_vk_tile_chunk(bool turnip_kgsl, uint32_t colors, bool depth, uint32_t draws)
+{
+    return turnip_kgsl && colors >= 5 && depth && draws >= 384;
+}
+
 bool nvn_vk_chunk_due(int64_t age_ns, bool pass_open, bool compute_open, int64_t limit_ns, bool device_busy)
 {
-    return limit_ns > 0 && !pass_open && !compute_open && age_ns >= limit_ns && !device_busy;
+    return limit_ns > 0 && !pass_open && (!compute_open || (!rc_cur && cs_guest_next)) && age_ns >= limit_ns &&
+           !device_busy;
 }
 
 /**
@@ -4661,9 +4970,38 @@ static void ubo_pay(void)
     nvn_vk_barrier(g.cb);
 }
 
+#ifdef RL_NVN_BEGIN_TEST
+static _Thread_local unsigned fail_begin_countdown;
+static _Thread_local void (*fail_begin_observer)(unsigned);
+_Thread_local void (*nvn_vk_test_failed_begin)(unsigned);
+
+bool nvn_vk_test_fail_begin(unsigned nth, void (*unexpected)(unsigned))
+{
+    bool fired = nvn_vk_test_failed_begin != NULL;
+    nvn_vk_test_failed_begin = NULL;
+    fail_begin_countdown = nth;
+    fail_begin_observer = unexpected;
+    return fired;
+}
+
+void nvn_vk_test_after_failed_begin(unsigned cmd)
+{
+    const char *name = vkg_cmds[cmd].name;
+    if (!strncmp(name, "vkCmd", 5) || !strncmp(name, "vkQueueSubmit", 13) || cmd == VKG_vkBeginCommandBuffer)
+        nvn_vk_test_failed_begin(cmd);
+}
+#endif
+
 bool nvn_vk_begin(replay *r)
 {
-    (void)r;
+    if (r && r->begin_failed)
+        return false;
+#ifdef RL_NVN_BEGIN_TEST
+    if (fail_begin_countdown && --fail_begin_countdown == 0) {
+        nvn_vk_test_failed_begin = fail_begin_observer;
+        return false;
+    }
+#endif
     if (g_recording && !RC()->ubo_in_update)
         ubo_pay();
     if (g_recording) {
@@ -4683,6 +5021,7 @@ bool nvn_vk_begin(replay *r)
     nvn_counters_batch_begin(g.cb);
     cs_recording_cb = cs_clean_cb = g.cb;
     g_recording = true;
+    batch_bytes = 0;
     g_batch_t0 = now_ns();
     RC()->batch_work = 0;
     if (!gpu_ts.pool && !gpu_ts.failed && gpu_ts.period_ns > 0 && !g.device_on_cpu) {
@@ -4697,6 +5036,30 @@ bool nvn_vk_begin(replay *r)
     }
     nvn_gpuprof_batch_begin();
     return true;
+}
+
+bool nvn_vk_begin_report(replay *r, const char *tool)
+{
+    return nvn_vk_begin(r) || nvn_vk_begin_error(r, tool);
+}
+
+bool nvn_vk_begin_error(replay *r, const char *tool)
+{
+    if (r && r->begin_failed)
+        return false;
+    if (rc_cur) {
+        nvn_vk_range_fail("the host device could not begin a command buffer");
+    } else if (tool) {
+        rl_log(RL_LOG_ERROR, "nvn", "%s: the host device could not begin a command buffer", tool);
+    } else {
+        if (r)
+            r->begin_failed = true;
+        if (r && r->c)
+            nvn_vk_fatal(r->c, "the host device could not begin a command buffer");
+        else
+            rl_log(RL_LOG_ERROR, "nvn", "the host device could not begin a command buffer");
+    }
+    return false;
 }
 
 /**
@@ -4772,6 +5135,13 @@ static char g_lost[1024];
 
 const char *nvn_vk_lost_text(void) { return g_lost[0] ? g_lost : NULL; }
 
+void nvn_vk_missing_signal(const char *kind, uintptr_t object, const char *unit, uint64_t want, uint64_t limit)
+{
+    if (!g_lost[0])
+        snprintf(g_lost, sizeof g_lost, "rejected GPU wait without a prior signal: %s 0x%llx %s %llu (first missing %llu)",
+                 kind, (unsigned long long)object, unit, (unsigned long long)want, (unsigned long long)limit);
+}
+
 void nvn_vk_lost_note(const char *desc, const int *types, const uint64_t *addrs, const char *const *where, uint32_t n)
 {
     if (g_lost[0])
@@ -4790,6 +5160,7 @@ static void fault_report(void)
     static int done;
     if (__atomic_exchange_n(&done, 1, __ATOMIC_RELAXED))
         return;
+    nvn_untile_report_lost();
     if (!g.device_fault) {
         nvn_vk_lost_note("the host has no device fault reports", NULL, NULL, NULL, 0);
         return;
@@ -5008,6 +5379,79 @@ void nvn_vk_mark_program(const char *key, int stage)
 
 /** @brief g_writes_gen counts the batches recorded (g_writes resets); ranged_arm is the one whose last mark is unclaimed. */
 static uint64_t g_writes_gen = 1, ranged_arm;
+
+static struct {
+    const nvn_gfx *owner;
+    uint64_t control, guest, offset, batch, pools;
+    VkBuffer buffer;
+    uint32_t stride;
+    nvn_watch watch;
+} xfb_begin;
+
+static bool land_queued_at(const uint32_t *w);
+
+static bool xfb_control_backing(uint64_t control, uint64_t *guest, VkBuffer *buffer, uint64_t *offset)
+{
+    if (!control || control > UINT64_MAX - 8 || !nvn_gpu_mapped(control, 4) || !nvn_gpu_mapped(control + 4, 4))
+        return false;
+    uint64_t at = nvn_gpu_guest(control), next = nvn_gpu_guest(control + 4);
+    uint64_t off, next_off;
+    void *buf, *next_buf;
+    if (next != at + 4 || !nvn_guest_buffer(at, 4, &buf, &off) ||
+        !nvn_guest_buffer(next, 4, &next_buf, &next_off) || buf != next_buf || off % 4 || next_off != off + 4)
+        return false;
+    *guest = at;
+    *buffer = (VkBuffer)buf;
+    *offset = off;
+    return true;
+}
+
+void nvn_vk_xfb_begin(const nvn_gfx *owner, uint64_t control, VkBuffer buffer, VkDeviceSize offset, uint32_t stride)
+{
+    xfb_begin.stride = 0;
+    uint64_t page = NVN_VM_HOST_PAGE;
+    if (!g_recording || !stride || !page)
+        return;
+    uint64_t guest, off;
+    VkBuffer buf;
+    if (!xfb_control_backing(control, &guest, &buf, &off) || buf != buffer || off != offset ||
+        !nvn_watch_start_exact(&xfb_begin.watch, guest / page * page, page))
+        return;
+    xfb_begin.owner = owner;
+    xfb_begin.control = control;
+    xfb_begin.guest = guest;
+    xfb_begin.offset = off;
+    xfb_begin.buffer = buf;
+    xfb_begin.batch = g_writes_gen;
+    xfb_begin.pools = nvn_pool_generation();
+    xfb_begin.stride = stride;
+}
+
+bool nvn_vk_xfb_count(const nvn_gfx *owner, uint64_t control, VkBuffer *buffer, VkDeviceSize *offset, uint32_t *stride)
+{
+    if (!xfb_begin.stride || xfb_begin.owner != owner || xfb_begin.control != control ||
+        !g_recording || xfb_begin.batch != g_writes_gen || xfb_begin.pools != nvn_pool_generation() ||
+        nvn_vk_lost_text() || nvn_replay_writes_on() || g_writes.all || g_writes.marks || g_writes.nv || g_writes.overflow)
+        return false;
+    uint32_t known;
+    uint64_t guest, off;
+    VkBuffer buf;
+    if (!nvn_xfb_stride_known(control, &known) || known != xfb_begin.stride ||
+        !xfb_control_backing(control, &guest, &buf, &off) ||
+        guest != xfb_begin.guest || buf != xfb_begin.buffer || off != xfb_begin.offset ||
+        nvn_watch_cpu_changed(&xfb_begin.watch))
+        return false;
+    for (unsigned i = 0; i < 2; i++) {
+        uint64_t word = guest + 4 * i;
+        if (nvn_counters_report_due(word, 4) || land_queued_at((const uint32_t *)(rl_mem_base() + word)) ||
+            nvn_vk_unsaved_over(word, 4, NULL, 0))
+            return false;
+    }
+    *buffer = buf;
+    *offset = off + 4;
+    *stride = known;
+    return true;
+}
 
 void nvn_vk_mark_write_at(const char *file, int line)
 {
@@ -5691,6 +6135,13 @@ static uint32_t g_fail_submits;
 
 void nvn_vk_test_fail_submit(uint32_t n) { g_fail_submits = n; }
 
+#ifdef RL_CHECKS
+bool nvn_vk_test_handed(uint64_t value)
+{
+    return submit_handed_to(value);
+}
+#endif
+
 uint64_t nvn_vk_test_submit_batch(void)
 {
     pthread_once(&g.once, bring_up);
@@ -5741,6 +6192,7 @@ static bool submit_recorded(replay *r)
     nvn_label_close();
     cs_recording_cb = cs_clean_cb = NULL;
     g_recording = false;
+    xfb_begin.stride = 0;
     nvn_counters_close(g.cb);
     nvn_gpuprof_note("batch end");
     nvn_gpuprof_mark_kinds();
@@ -5820,6 +6272,8 @@ static bool submit_recorded(replay *r)
     else if ((vr = VK(vkResetFences)(g.dev, 1, &g.fence)) == VK_SUCCESS)
         vr = submit_threaded() ? submit_queue(g.cb, g.fence, g.timeline_ok && !host ? signal : 0, host ? signal : 0, g.slot)
                                : guest_submit(&si);
+    if (vr == VK_SUCCESS && sth.on && ((readback && nvn_mirror_unsent_readback()) || nvn_counters_need_submit()))
+        vr = submit_result(g.slot);
     if (vr == VK_SUCCESS && host && !submit_threaded())
         tl_retire(g.fence, signal);
     if (!submit_threaded())
@@ -5832,10 +6286,12 @@ static bool submit_recorded(replay *r)
         nvn_counters_abandon();
         if (readback)
             nvn_mirror_readback_sent(NULL);
-        if (injected)
+        if (injected) {
             nvn_vk_lost_note("a test made the submit fail", NULL, NULL, NULL, 0);
-        else if (vr == VK_ERROR_DEVICE_LOST)
+            nvn_untile_report_lost();
+        } else if (vr == VK_ERROR_DEVICE_LOST) {
             fault_report();
+        }
         return false;
     }
     uint32_t s = g.slot;
@@ -6134,9 +6590,12 @@ static bool wait_slot(uint32_t s)
     }
     /* Timed around the wait itself: on kgsl even vkGetFenceStatus blocks until the fence signals. */
     int64_t w0 = now_ns();
-    VkResult vr = rl_vkdev_result(VK(vkWaitForFences)(g.dev, 1, &g.fences[s], VK_TRUE, UINT64_MAX));
-    if (pending[s].host)
-        tl_retired(pending[s].signal);
+    VkResult vr = submit_result(s);
+    if (vr == VK_SUCCESS) {
+        vr = rl_vkdev_result(VK(vkWaitForFences)(g.dev, 1, &g.fences[s], VK_TRUE, UINT64_MAX));
+        if (pending[s].host)
+            tl_retired(pending[s].signal);
+    }
     int64_t w1 = now_ns();
     if (drop) {
         pthread_mutex_lock(&g.lock);
@@ -6182,6 +6641,20 @@ static bool wait_slot(uint32_t s)
                (double)pending[s].t1 / 1e6, (double)ts[0] * gpu_ts.period_ns / 1e6, (double)ts[1] * gpu_ts.period_ns / 1e6,
                (double)(ts[1] - ts[0]) * gpu_ts.period_ns / 1e6);
     }
+    bool all_placed = pending[s].w.overflow;
+    if (ok && __atomic_load_n(&placed.n, __ATOMIC_ACQUIRE) && pending[s].w.all) {
+        pthread_mutex_lock(&placed.lock);
+        bool marked = nvn_mirror_marks_take(placed_marked, NULL);
+        pthread_mutex_unlock(&placed.lock);
+        if (!marked) {
+            if (rl_vkdev_lost()) {
+                vr = VK_ERROR_DEVICE_LOST;
+                ok = false;
+            } else {
+                all_placed = true;
+            }
+        }
+    }
     if (ok)
         nvn_gpuprof_done(s);
     else
@@ -6191,16 +6664,11 @@ static bool wait_slot(uint32_t s)
     if (vr == VK_ERROR_DEVICE_LOST)
         fault_report();
     if (ok && __atomic_load_n(&placed.n, __ATOMIC_ACQUIRE)) {
-        /* Stores through built addresses are known by the pages they marked; the rest by their ranges. */
-        if (pending[s].w.all) {
-            pthread_mutex_lock(&placed.lock);
-            nvn_mirror_marks_take(placed_marked, NULL);
-            pthread_mutex_unlock(&placed.lock);
-        }
-        for (uint32_t i = 0; i < pending[s].w.n; i++)
-            placed_written(pending[s].w.lo[i], pending[s].w.hi[i]);
-        if (pending[s].w.overflow)
+        if (all_placed)
             placed_written(0, UINT64_MAX);
+        else
+            for (uint32_t i = 0; i < pending[s].w.n; i++)
+                placed_written(pending[s].w.lo[i], pending[s].w.hi[i]);
     }
     if (ok && pending[s].readback) {
         wr_proof_slot = (int)s;
@@ -6215,12 +6683,10 @@ static bool wait_slot(uint32_t s)
     land_fire();
     /* a device on the host CPU wrote imported guest pages with faults: their watches are armed again */
     nvn_watch_rearm_layer_opened();
+    if (!NVN_OWNER("watch retirement on a range worker"))
+        nvn_watch_scan();
     nvn_watch_objects();
-    bool idle = true;
-    for (uint32_t o = 0; o < NVN_SLOTS; o++)
-        idle = idle && !pending[o].on;
-    if (idle)
-        nvn_mirror_flushed();
+    nvn_mirror_stage_retire(s);
     finished_raise();
     nvn_untile_release(s);
     nvn_astc_gpu_release(s);
@@ -7321,6 +7787,8 @@ static bool submit_idle_ok(void)
 
 bool(nvn_vk_submit)(replay *r)
 {
+    if (r && r->begin_failed)
+        return false;
     if (__builtin_expect(rc_cur != NULL, 0))
         return rctx_fail("a submit inside the range");
     /* An earlier batch end may have submitted the last command already. As for a nonempty submit, leave
@@ -7367,6 +7835,8 @@ uint64_t nvn_vk_flush_epoch(void) { return __atomic_load_n(&g_flush_epoch, __ATO
 
 bool(nvn_vk_flush)(replay *r)
 {
+    if (r && r->begin_failed)
+        return false;
     if (__builtin_expect(rc_cur != NULL, 0))
         return rctx_fail("a flush inside the range");
     bool recorded = g_recording || g_readback_deferred;
@@ -7812,6 +8282,21 @@ int nvn_vk_chunk_check(void)
     return rc;
 }
 
+static bool finish_queue_submit(replay *r, bool adjacent, uint64_t bytes)
+{
+    const uint64_t budget = 64 * 1024;
+    if (adjacent && g_recording && bytes && bytes < budget - batch_bytes && !r->nsyncs && !g_readback_deferred &&
+        !nvn_mirror_readback_pending() && landing_slot() < 0 && device_busy_now()) {
+        batch_bytes += bytes;
+        nvn_vk_end_rendering();
+        cs_close();
+        ubo_pay();
+        nvn_vk_barrier(g.cb);
+        return true;
+    }
+    return nvn_vk_submit(r);
+}
+
 int nvn_vk_chunk_idle_check(void)
 {
     pthread_once(&g.once, bring_up);
@@ -7848,6 +8333,18 @@ int nvn_vk_chunk_idle_check(void)
         rc = 6;
     if (!rc && nvn_vk_chunk_due(9000000, false, false, 300000, device_busy_now()))
         rc = 7;
+    uint64_t held = nvn_vk_submitted();
+    for (unsigned i = 0; !rc && i < 16; i++) {
+        if (!nvn_vk_begin(&r)) {
+            rc = 10;
+            break;
+        }
+        nvn_vk_barrier(g.cb);
+        if (!finish_queue_submit(&r, i != 15, 64) || nvn_vk_submitted() != held + (i == 15))
+            rc = 11;
+    }
+    if (!rc && nvn_vk_finished() >= held)
+        rc = 12;
     if (gate) {
         VkSemaphoreSignalInfo si = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO, .semaphore = gate, .value = 1 };
         VK(vkSignalSemaphore)(g.dev, &si);
@@ -8814,8 +9311,91 @@ static uint64_t image_bytes_sysmem;
 /** @brief Host images retired because a newer image took over their storage (nvn_vk_retire_superseded), and their memory. */
 static uint64_t superseded_images, superseded_bytes;
 
+#define REUSE_IMAGES 32u
+#define REUSE_BYTES (64ull << 20)
+#define REUSE_PRESENTS 8u
 
-static void image_free(vimg *v)
+static struct reusable_image {
+    VkImageCreateInfo ci;
+    VkImage image;
+    VkDeviceMemory memory;
+    VkDeviceSize size;
+    uint64_t present;
+    uint32_t type;
+} reusable[REUSE_IMAGES];
+static uint32_t nreusable;
+static VkDeviceSize reusable_bytes;
+
+static struct reusable_image reuse_remove(uint32_t i)
+{
+    struct reusable_image entry = reusable[i];
+    --nreusable;
+    memmove(reusable + i, reusable + i + 1, (nreusable - i) * sizeof *reusable);
+    reusable_bytes -= entry.size;
+    return entry;
+}
+
+static void reuse_release_oldest(void)
+{
+    struct reusable_image entry = reuse_remove(0);
+    VK(vkDestroyImage)(g.dev, entry.image, NULL);
+    VK(vkFreeMemory)(g.dev, entry.memory, NULL);
+}
+
+static bool reuse_matches(const VkImageCreateInfo *a, const VkImageCreateInfo *b)
+{
+    return a->flags == b->flags && a->imageType == b->imageType && a->format == b->format &&
+           a->extent.width == b->extent.width && a->extent.height == b->extent.height &&
+           a->extent.depth == b->extent.depth && a->mipLevels == b->mipLevels && a->arrayLayers == b->arrayLayers &&
+           a->samples == b->samples && a->tiling == b->tiling && a->usage == b->usage &&
+           a->sharingMode == b->sharingMode && a->initialLayout == b->initialLayout;
+}
+
+static bool reuse_eligible(const VkImageCreateInfo *ci)
+{
+    return !ci->pNext && ci->samples == VK_SAMPLE_COUNT_1_BIT && ci->sharingMode == VK_SHARING_MODE_EXCLUSIVE &&
+           !ci->queueFamilyIndexCount && ci->initialLayout == VK_IMAGE_LAYOUT_UNDEFINED;
+}
+
+static bool reuse_take(vimg *v, const VkImageCreateInfo *ci)
+{
+    if (!nreusable || !reuse_eligible(ci) || !g.fns.f[VKG_vkGetDeviceImageMemoryRequirements])
+        return false;
+    for (uint32_t i = nreusable; i-- > 0;) {
+        if (!reuse_matches(ci, &reusable[i].ci))
+            continue;
+        VkDeviceImageMemoryRequirements query = { .sType = VK_STRUCTURE_TYPE_DEVICE_IMAGE_MEMORY_REQUIREMENTS,
+                                                   .pCreateInfo = ci };
+        VkMemoryRequirements2 req = { .sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2 };
+        VK(vkGetDeviceImageMemoryRequirements)(g.dev, &query, &req);
+        int32_t type = nvn_vk_mem_type(req.memoryRequirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        if (type < 0 || (uint32_t)type != reusable[i].type || req.memoryRequirements.size != reusable[i].size)
+            continue;
+        struct reusable_image entry = reuse_remove(i);
+        v->image = entry.image;
+        v->memory = entry.memory;
+        v->memory_size = entry.size;
+        v->reuse_type = v->memory_type = type;
+        return true;
+    }
+    return false;
+}
+
+static bool reuse_put(const vimg *v)
+{
+    if (!g.fns.f[VKG_vkGetDeviceImageMemoryRequirements] || !v->image || !v->memory || !v->memory_size ||
+        v->memory_size > REUSE_BYTES || v->sysmem || v->reuse_type < 0 || v->decoded ||
+        v->aspect != VK_IMAGE_ASPECT_COLOR_BIT || !reuse_eligible(&v->ci))
+        return false;
+    while (nreusable == REUSE_IMAGES || reusable_bytes > REUSE_BYTES - v->memory_size)
+        reuse_release_oldest();
+    reusable[nreusable++] = (struct reusable_image){ v->ci, v->image, v->memory, v->memory_size, g.presents,
+                                                      (uint32_t)v->reuse_type };
+    reusable_bytes += v->memory_size;
+    return true;
+}
+
+static void image_free(vimg *v, bool retired)
 {
     unlist_written(v);
     rate_free(v->rate_copy);
@@ -8835,10 +9415,12 @@ static void image_free(vimg *v)
     free(v->aliases);
     if (v->view)
         VK(vkDestroyImageView)(g.dev, v->view, NULL);
-    if (v->image)
-        VK(vkDestroyImage)(g.dev, v->image, NULL);
-    if (v->memory)
-        VK(vkFreeMemory)(g.dev, v->memory, NULL);
+    if (!retired || !reuse_put(v)) {
+        if (v->image)
+            VK(vkDestroyImage)(g.dev, v->image, NULL);
+        if (v->memory)
+            VK(vkFreeMemory)(g.dev, v->memory, NULL);
+    }
     image_bytes_live -= v->memory_size;
     if (v->sysmem)
         image_bytes_sysmem -= v->memory_size;
@@ -8935,6 +9517,7 @@ static void watch_storage(vimg *v)
     uint64_t lo = v->storage / hp * hp, hi = (v->storage + v->d.size + hp - 1) / hp * hp;
     if (!nvn_watch_start(&v->watch, lo, hi - lo))
         nvn_watch_start(&v->watch, v->storage, v->d.size);
+    nvn_texset_image_event(v);
 }
 
 /** @brief watch_storage with every page watched exactly (nvn_watch_start_exact), for an image the GPU writes. */
@@ -8956,6 +9539,7 @@ static void watch_storage_exact(vimg *v)
     uint64_t lo = v->storage / hp * hp, hi = (v->storage + v->d.size + hp - 1) / hp * hp;
     if (!nvn_watch_start_exact(&v->watch, lo, hi - lo))
         nvn_watch_start_exact(&v->watch, v->storage, v->d.size);
+    nvn_texset_image_event(v);
 }
 
 /** @brief The depth of level l of a 3D texture, 1 for other targets. */
@@ -9134,7 +9718,10 @@ static bool upload_astc_gpu(replay *r, vimg *v, VkImageSubresourceRange rr, uint
                 return false;
             }
     }
-    nvn_vk_begin(r);
+    if (!nvn_vk_begin_report(r, NULL)) {
+        nvn_vk_staging_free(&s);
+        return false;
+    }
     nvn_vk_barrier(g.cb);
     bool srgb = astc_srgb(d->format) == 1;
     for (uint32_t l = 0; l < rr.levelCount && l < NVN_TEX_MAX_LEVELS; l++) {
@@ -9250,7 +9837,10 @@ static bool upload_astc_bc(replay *r, vimg *v, VkImageSubresourceRange rr, uint3
                 return false;
             }
     }
-    nvn_vk_begin(r);
+    if (!nvn_vk_begin_report(r, NULL)) {
+        nvn_vk_staging_free(&s);
+        return false;
+    }
     bool srgb = astc_srgb(d->format) == 1;
     for (uint32_t l = 0; l < rr.levelCount && l < NVN_TEX_MAX_LEVELS; l++) {
         uint32_t w = d->width >> l ? d->width >> l : 1, h = d->height >> l ? d->height >> l : 1;
@@ -9285,7 +9875,8 @@ static bool upload_multisample(replay *r, vimg *v)
         if (p[i])
             return nvn_msaa_upload(r, v, &ms_why);
     VkImageSubresourceRange rr = range_of(v);
-    nvn_vk_begin(r);
+    if (!nvn_vk_begin_report(r, NULL))
+        return false;
     nvn_vk_barrier(g.cb);
     if (v->aspect == VK_IMAGE_ASPECT_COLOR_BIT)
         VK(vkCmdClearColorImage)(g.cb, v->image, VK_IMAGE_LAYOUT_GENERAL, &(VkClearColorValue){ 0 }, 1, &rr);
@@ -9374,10 +9965,11 @@ static void nvn_vk_upimg_report(double frames)
 }
 
 /** @brief Fills v from its guest bytes for cause (counted by it, named in the upload trace note). */
-static bool upload_from(replay *r, vimg *v, tx_cause cause, vimg *fresh)
+static bool upload_from(replay *r, vimg *v, tx_cause cause, vimg *fresh, uint64_t mirror_address)
 {
     if (rc_cur)
         return rctx_fail("an image upload");
+    v->black_border = false;
     upimg_note(v, __builtin_return_address(0));
     image_watch(v, "upload from guest bytes", NULL);
     __atomic_fetch_add(&uploads_total, 1, __ATOMIC_RELAXED);
@@ -9392,8 +9984,11 @@ static bool upload_from(replay *r, vimg *v, tx_cause cause, vimg *fresh)
         nvn_ab_ctr[7]++;
         alias_device_bytes += v->d.size;
         nvn_stat_add(&nvn_ab_engaged, 1);
+    } else if (!r->begin_failed && mirror_address && nvn_untile_from_mirror(r, v, mirror_address)) {
+        move_path = "gpu mirror";
+        ok = true;
     } else {
-        ok = upload_body(r, v);
+        ok = !r->begin_failed && (!mirror_address || nvn_vk_flush(r)) && upload_body(r, v);
     }
     if (ok && cause == TX_ALIAS) {
         alias_uploads++;
@@ -9419,7 +10014,7 @@ static bool upload_from(replay *r, vimg *v, tx_cause cause, vimg *fresh)
     return ok;
 }
 
-static bool upload(replay *r, vimg *v, tx_cause cause) { return upload_from(r, v, cause, NULL); }
+static bool upload(replay *r, vimg *v, tx_cause cause) { return upload_from(r, v, cause, NULL, 0); }
 
 /**
  * @brief RELIFT_NVN_DUMP_UPLOAD=format:width:height:path writes the guest bytes of the first image of that format and size
@@ -9510,6 +10105,7 @@ static bool upload_body(replay *r, vimg *v)
     nvn_vk_range_hazard(NVN_HZ_IMAGE);
     if (rc_cur)
         return rctx_fail("an image upload");
+    v->black_border = false;
     dump_upload(r, v);
     const nvn_tex_desc *d = &v->d;
     /* A move on the GPU reads the pool after what the device wrote there (the batches run in order, with a barrier
@@ -9524,8 +10120,12 @@ static bool upload_body(replay *r, vimg *v)
         return false;
     uint32_t component = rgb_component_bytes(d->format), host_bpb = bpb + component;
     move_path = "gpu";
-    if (!component && gpu_moves() && (nvn_untile_move(r, v, false) || nvn_untile_upload_packed(r, v)))
-        return true;
+    if (!component && gpu_moves()) {
+        if (nvn_untile_move(r, v, false) || (!r->begin_failed && nvn_untile_upload_packed(r, v)))
+            return true;
+        if (r->begin_failed)
+            return false;
+    }
     move_path = "cpu";
     cpu_move_count(v, false, !mirrored && nvn_vk_unsettled(v->storage, d->size));
     uint64_t spec_seq = d->target == NVN_TARGET_BUFFER && !mirrored ? spec_upload_seq : 0;
@@ -9555,7 +10155,8 @@ static bool upload_body(replay *r, vimg *v)
             return false;
         else if (spec_seq)
             spec_bytes(spec_seq, r->mem + v->storage, v->storage, bytes, off, plo, phi, since);
-        nvn_vk_begin(r);
+        if (!nvn_vk_begin_report(r, NULL))
+            return false;
         nvn_vk_barrier(g.cb);
         VkBufferImageCopy bic = { .bufferOffset = off,
                                   .imageSubresource = { .aspectMask = v->aspect, .layerCount = 1 },
@@ -9621,7 +10222,10 @@ static bool upload_body(replay *r, vimg *v)
                                       .imageExtent = { w, h, dl } };
         at += layer_bytes * rr.layerCount;
     }
-    nvn_vk_begin(r);
+    if (!nvn_vk_begin_report(r, NULL)) {
+        nvn_vk_staging_free(&s);
+        return false;
+    }
     VK(vkCmdCopyBufferToImage)(g.cb, s.buf, v->image, VK_IMAGE_LAYOUT_GENERAL, rr.levelCount, bic);
     nvn_vk_barrier(g.cb);
     /* The copy reads the staging buffer when the batch runs: it is kept until then instead of waited for. */
@@ -9673,7 +10277,7 @@ static bool overlaps(const vimg *u, const vimg *v)
  * reads what the GPU last wrote. Color images and depth images of one
  * aspect (whose host texels are the guest's bytes) only.
  */
-static bool write_back_body(replay *r, vimg *u);
+static bool write_back_body(replay *r, vimg *u, bool defer_mirror);
 
 /** @brief Every image written back to guest bytes by who asked: an alias sync, or another caller (a multisample twin, a buffer read). */
 static uint64_t wb_by_alias, wb_total, wb_msaa, wb_buffer;
@@ -9686,11 +10290,11 @@ static uint64_t wb_count;
 
 bool nvn_vk_wb_current(const vimg *u)
 {
-    if (!u->wb_written || u->wb_written != u->written || wb_count - u->wb_seq >= WB_LOG)
+    if (!u->wb_written || u->wb_written != u->drawn || wb_count - u->wb_seq >= WB_LOG)
         return false;
     for (uint64_t n = u->wb_seq + 1; n <= wb_count; n++) {
         uint32_t i = (uint32_t)(n % WB_LOG);
-        if (wb_log[i].lo < u->storage + u->d.size && u->storage < wb_log[i].hi && wb_log[i].stamp < u->written)
+        if (wb_log[i].lo < u->storage + u->d.size && u->storage < wb_log[i].hi && wb_log[i].stamp < u->drawn)
             return false;
     }
     return true;
@@ -9699,11 +10303,11 @@ bool nvn_vk_wb_current(const vimg *u)
 void nvn_vk_wb_note(vimg *u)
 {
     u->wb_seq = ++wb_count;
-    u->wb_written = u->written;
+    u->wb_written = u->drawn;
     uint32_t i = (uint32_t)(wb_count % WB_LOG);
     wb_log[i].lo = u->storage;
     wb_log[i].hi = u->storage + u->d.size;
-    wb_log[i].stamp = u->written;
+    wb_log[i].stamp = u->drawn;
 }
 
 /** @brief The op of the command being replayed, for the RELIFT_NVN_IMAGE_WATCH lines. */
@@ -9781,10 +10385,8 @@ static void cpu_move_count(const vimg *v, bool wb, bool waited)
     }
 }
 
-static bool write_back(replay *r, vimg *u)
+static bool write_back_impl(replay *r, vimg *u, bool defer_mirror)
 {
-    if (u->sync_pending && !sync_alias(r, u))
-        return false;
     if (nvn_vk_wb_current(u) || cpu_superseded(u))
         return true;
     int64_t t0 = now_ns();
@@ -9794,7 +10396,7 @@ static bool write_back(replay *r, vimg *u)
     if (g_recording && !RC()->open_pass.open)
         nvn_gpuprof_mark_kinds();
     move_path = "other";
-    bool ok = write_back_body(r, u);
+    bool ok = write_back_body(r, u, defer_mirror);
     /* a CPU copy opened an armed image's pages (wb_open): armed again, so a later CPU write is seen */
     if (u->wb_opened) {
         u->wb_opened = false;
@@ -9831,7 +10433,7 @@ static void wb_open(vimg *u)
     }
 }
 
-static bool write_back_body(replay *r, vimg *u)
+static bool write_back_body(replay *r, vimg *u, bool defer_mirror)
 {
     const nvn_tex_desc *d = &u->d;
     if (nvn_vk_sample_bits(d) != VK_SAMPLE_COUNT_1_BIT) {
@@ -9848,14 +10450,18 @@ static bool write_back_body(replay *r, vimg *u)
         nvn_watch_touch(u->storage, d->size);
         return ok;
     }
+    if (r->begin_failed)
+        return false;
     /* Storage in a mirror: the texels move into the mirror on the GPU and reach guest memory by its readback, so the
      * mirror is not sent the same bytes back as a CPU write. */
     if (!component && gpu_moves() && nvn_mirror_guest(u->storage, d->size) && nvn_untile_write_back(r, u)) {
-        move_path = "gpu";
-        bool ok = nvn_vk_flush(r);
+        move_path = defer_mirror ? "gpu mirror" : "gpu";
+        bool ok = defer_mirror || nvn_vk_flush(r);
         nvn_watch_touch(u->storage, d->size);
         return ok;
     }
+    if (r->begin_failed)
+        return false;
     wb_open(u);
     uint32_t bpb, bw, bh;
     if (!nvn_tex_format(d->format, &bpb, &bw, &bh) || d->target == NVN_TARGET_BUFFER ||
@@ -9887,7 +10493,10 @@ static bool write_back_body(replay *r, vimg *u)
                                       .imageExtent = { w, h, dl } };
         at += (uint64_t)((w + bw - 1) / bw) * ((h + bh - 1) / bh) * host_bpb * dl * rr.layerCount;
     }
-    nvn_vk_begin(r);
+    if (!nvn_vk_begin_report(r, NULL)) {
+        nvn_vk_staging_free(&s);
+        return false;
+    }
     nvn_vk_barrier(g.cb);
     VK(vkCmdCopyImageToBuffer)(g.cb, u->image, VK_IMAGE_LAYOUT_GENERAL, s.buf, n, bic);
     nvn_vk_barrier(g.cb);
@@ -9950,11 +10559,10 @@ static bool written_index(void)
     return true;
 }
 
-uint32_t nvn_vk_unsaved_over(uint64_t guest, uint64_t size, vimg **out, uint32_t max)
+static uint32_t writers_over(uint64_t guest, uint64_t size, vimg **out, uint32_t max, bool unsaved)
 {
     uint32_t n = 0;
     const uint64_t end = guest + size;
-    /* The images are taken in any order: out is ordered by written, which no two share. */
     bool indexed = written_index_on() && written_index();
     uint32_t at = gpu_written.n;
     if (indexed) {
@@ -9975,16 +10583,16 @@ uint32_t nvn_vk_unsaved_over(uint64_t guest, uint64_t size, vimg **out, uint32_t
         if (gpu_written.range[i].lo >= end || guest >= gpu_written.range[i].hi)
             continue;
         vimg *u = gpu_written.v[i];
-        if (!u->written || nvn_vk_wb_current(u) || cpu_superseded(u))
+        if (!u->drawn || (unsaved && nvn_vk_wb_current(u)) || cpu_superseded(u))
             continue;
         if (n < max) {
             uint32_t k = n;
-            for (; k > 0 && out[k - 1]->written > u->written; k--)
+            for (; k > 0 && out[k - 1]->drawn > u->drawn; k--)
                 out[k] = out[k - 1];
             out[k] = u;
-        } else if (max && out[max - 1]->written > u->written) {
+        } else if (max && out[max - 1]->drawn > u->drawn) {
             uint32_t k = max - 1;
-            for (; k > 0 && out[k - 1]->written > u->written; k--)
+            for (; k > 0 && out[k - 1]->drawn > u->drawn; k--)
                 out[k] = out[k - 1];
             out[k] = u;
         }
@@ -9993,46 +10601,45 @@ uint32_t nvn_vk_unsaved_over(uint64_t guest, uint64_t size, vimg **out, uint32_t
     return n;
 }
 
-/** @brief Most images one buffer read writes back. */
-#define READ_WB_MAX 32u
+uint32_t nvn_vk_unsaved_over(uint64_t guest, uint64_t size, vimg **out, uint32_t max)
+{
+    return writers_over(guest, size, out, max, true);
+}
 
 int nvn_vk_reading_buffer(replay *r, uint64_t guest, uint64_t size)
 {
-    vimg *v[READ_WB_MAX];
-    uint32_t n = nvn_vk_unsaved_over(guest, size, v, READ_WB_MAX);
-    if (!n)
-        return RL_OK;
-    if (n > READ_WB_MAX)
-        (void)rl_report_unknown(0x4e564e5242554631ull ^ guest, "nvn",
-                                "a buffer read of 0x%llx (0x%llx bytes) covers %u images the GPU wrote; the newest %u "
-                                "are not written back first",
-                                (unsigned long long)guest, (unsigned long long)size, n, n - READ_WB_MAX);
+    vimg *local[32], **v = local;
+    uint32_t n = writers_over(guest, size, v, 32, false);
+    if (n > 32) {
+        v = malloc((size_t)n * sizeof *v);
+        if (!v)
+            return nvn_vk_stop(r, "out of memory listing images over a buffer read");
+        n = writers_over(guest, size, v, n, false);
+    }
     int64_t t0 = now_ns();
     bool prof = nvn_gpuprof_on() && g_recording && !RC()->open_pass.open;
-    if (prof)
-        nvn_gpuprof_mark_kinds();
-    for (uint32_t i = 0; i < n && i < READ_WB_MAX; i++) {
+    if (prof) nvn_gpuprof_mark_kinds();
+    int rc = RL_OK;
+    for (uint32_t i = 0; i < n; i++) {
         vimg *u = v[i];
-        if (u->sync_pending && !sync_alias(r, u))
-            return NVN_PENDING();
+
         if (nvn_vk_wb_current(u))
             continue;
-        if (!nvn_untile_write_back(r, u)) {
-            (void)rl_report_unknown(0x4e564e5242554632ull ^ u->storage, "nvn",
-                                    "a buffer read covers storage 0x%llx of an image the GPU wrote (format %u, %ux%u), "
-                                    "whose texels cannot move on the GPU as raw words: the read sees the bytes from before",
-                                    (unsigned long long)u->storage, u->d.format, u->d.width, u->d.height);
-            continue;
+        if (nvn_untile_write_back(r, u)) {
+            nvn_watch_touch(u->storage, u->d.size);
+            nvn_vk_wb_note(u);
+            ppc.wbs++;
+        } else if (!write_back_impl(r, u, false)) {
+            rc = nvn_vk_stop(r, "cannot write back image over buffer at 0x%llx", (unsigned long long)u->storage);
+            break;
         }
-        nvn_watch_touch(u->storage, u->d.size);
-        nvn_vk_wb_note(u);
         wb_buffer++;
-        ppc.wbs++;
     }
-    if (prof && g_recording && !RC()->open_pass.open)
-        nvn_gpuprof_mark("write-back (buffer read)");
+    if (prof && g_recording && !RC()->open_pass.open) nvn_gpuprof_mark("write-back (buffer read)");
     ppc.wb_ns += (uint64_t)(now_ns() - t0);
-    return RL_OK;
+    if (v != local)
+        free(v);
+    return rc;
 }
 
 /**
@@ -10092,17 +10699,8 @@ static bool list_aliases(replay *r, vimg *v)
     return true;
 }
 
-static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred);
+static vimg *sync_from(replay *r, vimg *v);
 
-/**
- * @brief Brings v up to date with the images over its storage that the
- * GPU wrote after v last took their bytes, oldest first: one of the same rows (see
- * same_rows) by an image copy, any other through its guest storage (it is
- * written back and v filled again from the bytes). For an image with its sync
- * pending (defer_sync), the images written after sync_since and before it.
- * Returns v, or NULL with the game stopped when the newer image cannot be
- * written back.
- */
 static vimg *sync_alias(replay *r, vimg *v)
 {
     /* Even a sync with no copy publishes stamps and can rebuild an alias list. Texture-set hits
@@ -10112,32 +10710,24 @@ static vimg *sync_alias(replay *r, vimg *v)
     v->used_present = g.presents;
     if (!nvn_texset_syncing())
         v->hot_present = g.presents;
-    if (v->sync_pending) {
-        v->sync_pending = false;
-        return sync_from(r, v, v->sync_since, true);
-    }
-    return sync_from(r, v, v->written, false);
+    if (v->sync_pending)
+        adbg.syncs_deferred++;
+    v->sync_pending = false;
+    return sync_from(r, v);
 }
 
-/** @brief Defers v's sync_alias as a render target: what it holds is taken only when read (sync_pending). */
 static vimg *defer_sync(vimg *v)
 {
     if (NVN_OWNER("defer image sync"))
         return NULL;
-    v->used_present = g.presents;
-    v->hot_present = g.presents;
+    v->used_present = v->hot_present = g.presents;
     if (!v->sync_pending) {
         v->sync_pending = true;
-        v->sync_since = v->written;
+        nvn_texset_image_event(v);
     }
     return v;
 }
 
-/**
- * @brief sync_alias from the images written after since, each source with its own sync pending brought up to date
- * first; deferred: v's sync was deferred (defer_sync) and it keeps its own write stamp, taking only images written
- * before it.
- */
 /** @brief The image pairs whose bytes went through the guest (a write-back and an upload) rather than a GPU copy, counted for the GPU profile. */
 static struct alias_pair {
     uint32_t sfmt, sw, sh, vfmt, vw, vh;
@@ -10289,6 +10879,14 @@ void nvn_vk_alias_report(double frames)
         cpu_moves[i].n = cpu_moves[i].waited = 0;
 }
 
+static uint64_t arm_generation;
+#define ARM_MEMO_SIZE 16u
+static _Thread_local struct {
+    uint64_t lo, size, generation, mapping;
+} arm_memo[ARM_MEMO_SIZE];
+
+static void arm_invalidate(void) { __atomic_add_fetch(&arm_generation, 1, __ATOMIC_RELEASE); }
+
 /**
  * @brief Whether the guest CPU wrote a whole page of u's storage after the GPU last wrote u: the guest reused the
  * memory (a glyph cache filled over a render target it is done with), so none of u's bytes may be written back, for
@@ -10307,6 +10905,11 @@ void nvn_vk_arm_aliases(uint64_t lo, uint64_t size)
         near = __atomic_load_n(&written_regions[(g2 / 64) % WRITTEN_REGION_WORDS], __ATOMIC_ACQUIRE) >> (g2 % 64) & 1;
     if (!near)
         return;
+    uint32_t memo = (uint32_t)((lo >> 12) ^ (lo >> 24) ^ (size >> 6)) & (ARM_MEMO_SIZE - 1);
+    if (arm_memo[memo].lo == lo && arm_memo[memo].size == size &&
+        arm_memo[memo].generation == __atomic_load_n(&arm_generation, __ATOMIC_ACQUIRE) &&
+        arm_memo[memo].mapping == __atomic_load_n(&NVN_VM_MAP_GEN, __ATOMIC_ACQUIRE))
+        return;
     /* Taken as a present takes it: a replay in progress parks at its next command boundary, where the list and the
      * images' watches are as between two commands, instead of the game thread waiting for the whole replay. */
     static int yield_on = -1;
@@ -10317,6 +10920,7 @@ void nvn_vk_arm_aliases(uint64_t lo, uint64_t size)
     else
         nvn_lock();
     uint64_t hi = lo + size;
+    uint64_t mapping = __atomic_load_n(&NVN_VM_MAP_GEN, __ATOMIC_ACQUIRE);
     for (uint32_t i = 0; i < gpu_written.n; i++) {
         vimg *u = gpu_written.v[i];
         if (gpu_written.range[i].lo >= hi || lo >= gpu_written.range[i].hi || !u->written)
@@ -10331,6 +10935,10 @@ void nvn_vk_arm_aliases(uint64_t lo, uint64_t size)
         u->alias_armed = true;
         armed_count++;
     }
+    arm_memo[memo].lo = lo;
+    arm_memo[memo].size = size;
+    arm_memo[memo].mapping = mapping;
+    arm_memo[memo].generation = __atomic_load_n(&arm_generation, __ATOMIC_ACQUIRE);
     if (yield)
         nvn_present_unlock();
     else
@@ -10347,6 +10955,7 @@ void nvn_vk_arm_idle(void)
         watch_storage_exact(u);
         u->gpu_wstamp = nvn_watch_now();
         u->cpu_newer = false;
+        arm_invalidate();
         u->alias_armed = true;
         u->armed_idle = true;
         armed_count++;
@@ -10377,67 +10986,46 @@ static bool cpu_superseded(vimg *u)
 }
 
 /** @brief Whether a sync skips dead targets (target_dead); -1 until read. */
-static int dead_on = -1;
+static int dead_on = 1;
 
 void nvn_vk_dead_targets_force(int on) { dead_on = on; }
 
-static int span_lo_cmp(const void *a, const void *b)
+static bool overwrites(const vimg *w, const vimg *u)
 {
-    uint64_t x = ((const uint64_t *)a)[0], y = ((const uint64_t *)b)[0];
-    return x < y ? -1 : x > y;
+    const nvn_tex_desc *a = &w->d, *b = &u->d;
+    VkRect2D rect = w->overwrite.rect;
+    uint32_t l = w->overwrite.level;
+    if (w->drawn <= u->drawn || !w->overwrite.layers || rect.offset.x || rect.offset.y ||
+        rect.extent.height < b->height || b->target != 1 || b->levels > 1 || b->samples > 1 ||
+        (a->target != 1 && a->target != 4) || a->samples > 1 || l >= NVN_TEX_MAX_LEVELS)
+        return false;
+    uint64_t first = w->storage + a->level_offset[l] + w->overwrite.layer * a->layer_stride;
+    if (u->storage < first || (u->storage != first &&
+        (!a->layer_stride || (u->storage - first) % a->layer_stride ||
+         (u->storage - first) / a->layer_stride >= w->overwrite.layers)))
+        return false;
+    uint32_t abpb, aw, ah, bbpb, bw, bh;
+    if (!nvn_tex_format(a->format, &abpb, &aw, &ah) || !nvn_tex_format(b->format, &bbpb, &bw, &bh) ||
+        aw != 1 || ah != 1 || bw != 1 || bh != 1 || (uint64_t)rect.extent.width * abpb < (uint64_t)b->width * bbpb)
+        return false;
+    uint64_t arow = (uint64_t)(a->width >> l ? a->width >> l : 1) * abpb, brow = (uint64_t)b->width * bbpb;
+    if (!a->block_h || !b->block_h)
+        return !a->block_h && !b->block_h && (a->stride ? a->stride : arow) == (b->stride ? b->stride : brow);
+    uint32_t ag, bg, depth;
+    nvn_tex_level_blocks(a, l, &ag, &depth);
+    nvn_tex_level_blocks(b, 0, &bg, &depth);
+    return ag == bg && (arow + 63) / 64 == (brow + 63) / 64;
 }
 
-/**
- * @brief Whether u holds nothing any more (Longshot's rule for a frame's transient render
- * targets, made in a scratch heap whose addresses shift every frame): another image the GPU drew after u's bytes
- * starts where u starts, or images drawn after them from other starts, not inside u, cover an eighth of it or more
- * between them. Its texels are gone from that memory on the console too, so it is never a source of an alias sync:
- * writing it back would put stale texels over the newer targets' bytes.
- */
 static bool target_dead(replay *r, vimg *u)
 {
-    static bool told;
-    if (!dead_on)
+    if (!dead_on || (u->alias_epoch != g.alias_epoch + 1 && !list_aliases(r, u)))
         return false;
-    if (!told) {
-        told = true;
-        rl_log(RL_LOG_INFO, "nvn", "dead targets: a render target drawn over since its bytes is never an alias sync source");
-    }
-    if (u->alias_epoch != g.alias_epoch + 1 && !list_aliases(r, u))
-        return false;
-    uint64_t lo = u->storage, hi = u->storage + u->d.size;
-    bool single = (u->d.levels ? u->d.levels : 1) == 1 && u->d.depth <= 1 && u->d.target == 1;
-    uint64_t span[64][2];
-    uint32_t n = 0;
-    for (uint32_t i = 0; i < u->naliases; i++) {
-        const vimg *w = u->aliases[i];
-        if (w->drawn <= u->written)
-            continue;
-        if (w->storage == u->storage)
+    for (uint32_t i = 0; i < u->naliases; i++)
+        if (overwrites(u->aliases[i], u) && !cpu_superseded(u->aliases[i]))
             return true;
-        uint64_t wlo = w->storage, whi = w->storage + w->d.size;
-        if (!single || (wlo >= lo && whi <= hi) || n == 64)
-            continue;
-        span[n][0] = wlo > lo ? wlo : lo;
-        span[n][1] = whi < hi ? whi : hi;
-        n++;
-    }
-    qsort(span, n, sizeof span[0], span_lo_cmp);
-    uint64_t covered = 0, run_lo = 0, run_hi = 0;
-    for (uint32_t i = 0; i < n; i++) {
-        if (span[i][0] <= run_hi) {
-            run_hi = span[i][1] > run_hi ? span[i][1] : run_hi;
-        } else {
-            covered += run_hi - run_lo;
-            run_lo = span[i][0];
-            run_hi = span[i][1];
-        }
-    }
-    covered += run_hi - run_lo;
-    return covered * 8 >= hi - lo;
+    return false;
 }
-
-/** @brief RELIFT_NVN_ALIAS_ONE_UPLOAD; -1 until read. */
 static int one_upload_on = -1;
 static int8_t one_upload_ab = -1;
 
@@ -10448,16 +11036,25 @@ void nvn_vk_alias_refill_force(int on) { refill_on = on; }
 static bool alias_move(replay *r, vimg *v, vimg *src, bool once)
 {
     static int8_t ab_refill = -1;
+    uint64_t address = 0;
+    if (!once && !src->sync_pending && src->storage == v->storage && src->d.size == v->d.size &&
+        gpu_moves() && !nvn_flash_on() && !getenv("RELIFT_NVN_DUMP_UPLOAD")) {
+        address = nvn_untile_mirror_address(v);
+        if (address && address != nvn_untile_mirror_address(src))
+            address = 0;
+    }
     uint64_t before = wb_count;
-    if (!write_back(r, src))
+    if (!write_back_impl(r, src, address != 0))
         return false;
     if (src->wb_seq > before)
         nvn_ab_ctr[6]++;
     if (once)
         return true;
+    if (src->wb_seq > before && !strcmp(move_path, "gpu mirror"))
+        return upload_from(r, v, TX_ALIAS, NULL, address);
     bool fresh = src->wb_seq > before && !strcmp(move_path, "gpu") &&
                  nvn_flag("RELIFT_NVN_ALIAS_REFILL", &refill_on, &ab_refill);
-    return upload_from(r, v, TX_ALIAS, fresh ? src : NULL);
+    return upload_from(r, v, TX_ALIAS, fresh ? src : NULL, 0);
 }
 
 void nvn_vk_alias_one_upload_force(int on) { one_upload_on = on; }
@@ -10484,137 +11081,74 @@ static bool alias_fill(replay *r, vimg *v, const vimg *src)
     return ok;
 }
 
-/** @brief Counts the writes of v->written that take an older image's stamp (sync_from's tail), which g.write_stamp does not. */
-static uint64_t sync_moves;
-
-/** @brief Whether v's last sync_from found no source and nothing it read has changed since (RELIFT_NVN_TRIM). */
-static bool nosrc_still(const vimg *v, uint64_t since, bool deferred)
-{
-    return v->nosrc_stamp && v->nosrc_stamp == g.write_stamp && v->nosrc_moves == sync_moves &&
-           v->nosrc_alias == g.alias_epoch + 1 && v->alias_epoch == g.alias_epoch + 1 && v->nosrc_since == since &&
-           v->nosrc_deferred == deferred && v->nosrc_written == v->written;
-}
-
-static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
+static vimg *sync_from(replay *r, vimg *v)
 {
     adbg.syncs++;
-    adbg.syncs_deferred += deferred;
-    /* With RELIFT_NVN_TRIM a sync that found no newer image is not walked again until a stamp it read moves: every
-     * alias's written stamp is at most g.write_stamp and is raised only by a new stamp or by sync_moves. */
-    int trim = nvn_trim_mode();
-    bool still = trim && nosrc_still(v, since, deferred);
-    if (still && trim == 1)
+    if (v->alias_epoch != g.alias_epoch + 1 && !list_aliases(r, v))
+        return NULL;
+    if (v->written == g.write_stamp)
         return v;
-    if (NVN_ATTR_ON())
-        nvn_attr_mark("sync_from: enter");
-    if (v->alias_epoch != g.alias_epoch + 1) {
-        if (!list_aliases(r, v))
-            return NULL;
-        if (NVN_ATTR_ON())
-            nvn_attr_mark("sync_from: list_aliases rebuild");
-    } else if (NVN_ATTR_ON()) {
-        nvn_attr_mark("sync_from: list current");
-    }
     adbg.sync_aliases_sum += v->naliases;
-    const vimg *unfilled = NULL;
+    uint64_t newest = v->written, direct = v->written, indirect = 0;
+    for (uint32_t i = 0; i < v->naliases; i++) {
+        vimg *u = v->aliases[i];
+        if (u->drawn <= v->written || cpu_superseded(u))
+            continue;
+        adbg.written_newer++;
+        if (u->drawn > newest)
+            newest = u->drawn;
+        if (u->storage != v->storage || !same_rows(&u->d, &v->d) || !copy_keeps_bytes(u, v)) {
+            if (u->drawn > indirect)
+                indirect = u->drawn;
+        } else if (dead_on && u->d.height >= v->d.height && u->drawn > direct) {
+            direct = u->drawn;
+        }
+    }
+    if (newest == v->written)
+        return v;
+    v->black_border = false;
+    adbg.sync_found++;
+    bool guest = indirect > direct;
     bool once = one_upload();
-    bool found = false;
-    for (;;) {
+    uint64_t since = guest ? 0 : direct > v->written ? direct - 1 : v->written;
+    const vimg *unfilled = NULL;
+    while (since < newest) {
         vimg *src = NULL;
-        for (uint32_t i = 0; i < v->naliases; i++) {
-            vimg *u = v->aliases[i];
-            adbg.written_newer += u->written > since;
-            if (u->written > since && (!deferred || u->written < v->written) && (!src || u->written < src->written) &&
-                !cpu_superseded(u))
+        for (uint32_t i = 0; i < v->naliases + (unsigned)guest; i++) {
+            vimg *u = i == v->naliases ? v : v->aliases[i];
+            if (u->drawn > since && (!src || u->drawn < src->drawn) && !cpu_superseded(u))
                 src = u;
         }
-        if (NVN_ATTR_ON())
-            nvn_attr_mark("sync_from: alias loop");
-        if (!src) {
-            if (unfilled && !alias_fill(r, v, unfilled))
-                return NULL;
-            if (NVN_ATTR_ON())
-                nvn_attr_mark("sync_from: tail fill");
-            if (!found && trim) {
-                v->nosrc_stamp = g.write_stamp;
-                v->nosrc_moves = sync_moves;
-                v->nosrc_alias = g.alias_epoch + 1;
-                v->nosrc_since = since;
-                v->nosrc_written = v->written;
-                v->nosrc_deferred = deferred;
-            }
-            return v;
+        if (!src)
+            break;
+        since = src->drawn;
+        if (target_dead(r, src)) {
+            adbg.skip_dead++;
+            dead_skips++;
+            continue;
         }
-        if (still)
-            rl_log(RL_LOG_ERROR, "nvn", "RELIFT_NVN_TRIM=check: texture 0x%llx had no newer image, now one is found",
-                   (unsigned long long)v->storage);
-        if (!found) {
-            found = true;
-            adbg.sync_found++;
+        if (!guest) {
+            uint32_t rows = src->d.height < v->d.height ? src->d.height : v->d.height;
+            bool replaced = false;
+            for (uint32_t i = 0; i < v->naliases; i++) {
+                vimg *u = v->aliases[i];
+                if (u->drawn > since && u->d.height >= rows && !cpu_superseded(u)) {
+                    replaced = true;
+                    break;
+                }
+            }
+            if (replaced)
+                continue;
         }
         adbg.steps++;
         alias_sync_steps++;
-        /* a render target drawn from another start in another format over part of v's storage (a frame's scratch
-         * heap): its texels are not v's in any layout v reads, so v keeps its own (the reference's rule: memory a
-         * target drew belongs to that target) */
-        if (src->drawn && src->storage != v->storage && src->d.format != v->d.format) {
-            adbg.skip_fmt++;
-            since = src->written;
-            if (NVN_ATTR_ON())
-                nvn_attr_mark("sync_from: skip other format");
-            continue;
-        }
-        if (target_dead(r, src)) {
-            adbg.skip_dead++;
-            if (NVN_ATTR_ON())
-                nvn_attr_mark("sync_from: dead check+skip");
-            if (nvn_flash_on())
-                nvn_trace_note("sync_step", "\"to\":\"0x%llx\",\"to_format\":%u,\"from\":\"0x%llx\",\"from_format\":%u,"
-                               "\"from_w\":%u,\"from_h\":%u,\"from_written\":%llu,\"path\":\"dead\"",
-                               (unsigned long long)v->storage, v->d.format, (unsigned long long)src->storage,
-                               src->d.format, src->d.width, src->d.height, (unsigned long long)src->written);
-            dead_skips++;
-            since = src->written;
-            continue;
-        }
-        /* the idle rule's gap: a sync from a target drawn within IDLE_PRESENTS presents into a texture the GPU never
-         * wrote, with no watch on the target; a CPU refill there would go unseen, so it is counted and logged */
-        if (!src->alias_armed && !v->written && src->drawn_present + IDLE_PRESENTS >= g.presents) {
+        if (!src->alias_armed && !v->written && src->drawn_present + IDLE_PRESENTS >= g.presents)
             gap_syncs++;
-            static uint32_t told;
-            if (told++ < 16)
-                rl_log(RL_LOG_WARN, "nvn",
-                       "texture 0x%llx (format %u, %ux%u) takes the bytes of an unwatched target drawn %llu presents ago "
-                       "(format %u, %ux%u): a CPU write into it since that draw would be lost",
-                       (unsigned long long)v->storage, v->d.format, v->d.width, v->d.height,
-                       (unsigned long long)(g.presents - src->drawn_present), src->d.format, src->d.width, src->d.height);
-        }
-        if (src->sync_pending) {
-            /* src's own sync may take v's bytes: v is filled first, as each step used to leave it. */
-            if (unfilled && !alias_fill(r, v, unfilled))
-                return NULL;
-            unfilled = NULL;
-            if (!sync_alias(r, src))
-                return NULL;
-        }
-        if (nvn_flash_on())
-            nvn_trace_note("sync_step",
-                           "\"to\":\"0x%llx\",\"to_format\":%u,\"to_w\":%u,\"to_h\":%u,\"to_written\":%llu,\"since\":%llu,"
-                           "\"deferred\":%d,\"from\":\"0x%llx\",\"from_format\":%u,\"from_w\":%u,\"from_h\":%u,"
-                           "\"from_written\":%llu,\"from_wb_current\":%d,\"path\":\"%s\"",
-                           (unsigned long long)v->storage, v->d.format, v->d.width, v->d.height,
-                           (unsigned long long)v->written, (unsigned long long)since, (int)deferred,
-                           (unsigned long long)src->storage, src->d.format, src->d.width, src->d.height,
-                           (unsigned long long)src->written, (int)nvn_vk_wb_current(src),
-                           src->storage == v->storage && same_rows(&src->d, &v->d) && copy_keeps_bytes(src, v) ? "copy" : "guest");
-        image_watch(v, src->storage == v->storage && same_rows(&src->d, &v->d) && copy_keeps_bytes(src, v) ? "alias copy" : "alias via guest bytes",
-                    src);
-        if (src->storage == v->storage && same_rows(&src->d, &v->d) && copy_keeps_bytes(src, v)) {
-            if (unfilled && !alias_fill(r, v, unfilled))
-                return NULL;
-            unfilled = NULL;
+        image_watch(v, guest ? "alias via guest bytes" : "alias copy", src);
+        if (!guest) {
             uint32_t h = src->d.height < v->d.height ? src->d.height : v->d.height;
-            nvn_vk_begin(r);
+            if (!nvn_vk_begin_report(r, NULL))
+                return NULL;
             nvn_vk_barrier(g.cb);
             VkImageCopy ic = { { src->aspect, 0, 0, 1 }, { 0, 0, 0 }, { v->aspect, 0, 0, 1 }, { 0, 0, 0 },
                                { v->d.width, h, 1 } };
@@ -10633,10 +11167,10 @@ static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
         } else {
             alias_pair_count(src, v);
             moving_for_alias = true;
-            bool moved = alias_move(r, v, src, once);
+            bool delay = once || since <= v->drawn;
+            bool moved = alias_move(r, v, src, delay);
             moving_for_alias = false;
-            if (moved && once)
-                unfilled = src;
+            unfilled = delay ? src : NULL;
             adbg.guest_moves++;
             if (NVN_ATTR_ON())
                 nvn_attr_mark("sync_from: guest move");
@@ -10649,12 +11183,13 @@ static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
                 return NULL;
             }
         }
-        since = src->written;
-        if (!deferred) {
-            v->written = since;
-            sync_moves++;
-        }
     }
+    if (unfilled && !alias_fill(r, v, unfilled))
+        return NULL;
+    if (!v->written && newest && (!v->alias_armed || v->armed_idle))
+        arm_invalidate();
+    v->written = newest;
+    return v;
 }
 
 /** @brief RELIFT_NVN_ALIAS_KEEP (dev builds; always on in player packages): see alias_keep_retired. -1 until read. */
@@ -10744,6 +11279,12 @@ void nvn_vk_alias_counts(uint64_t *lists, uint64_t *steps)
     *steps = alias_sync_steps;
 }
 
+void nvn_vk_alias_transfers(uint64_t *copies, uint64_t *dead)
+{
+    *copies = adbg.copies;
+    *dead = adbg.skip_dead;
+}
+
 /** @brief Takes v out of the images the GPU has written (it is retired or freed). */
 static void unlist_written(vimg *v)
 {
@@ -10758,12 +11299,54 @@ static void unlist_written(vimg *v)
     gpu_written.gen++;
 }
 
+bool nvn_vk_unmap_images(rl_ctx *c, const uint8_t *mem, uint64_t guest, uint64_t size)
+{
+    if (!size || guest > UINT64_MAX - size)
+        return true;
+    bool found = false;
+    for (uint32_t i = 0; i < g.nimages; i++) {
+        vimg *v = g.images[i];
+        if (v->storage < guest + size && guest < v->storage + v->d.size) {
+            found = true;
+            break;
+        }
+    }
+    if (!found)
+        return true;
+    nvn_gfx st = {0};
+    replay r = { .c = c, .mem = mem, .st = &st };
+    if (nvn_vk_reading_buffer(&r, guest, size) != RL_OK || !nvn_vk_flush(&r) ||
+        !nvn_vk_reading_guest(guest, size))
+        return false;
+    for (uint32_t i = 0; i < g.nimages; i++) {
+        vimg *v = g.images[i];
+        if (v->storage >= guest + size || guest >= v->storage + v->d.size)
+            continue;
+        unlist_written(v);
+        v->written = v->drawn = 0;
+        v->sync_pending = false;
+        v->hash_frame = 0;
+        v->hash_unknown = true;
+        v->cpu_newer = false;
+    }
+    nvn_texset_touch();
+    nvn_texset_touch_rare();
+    return true;
+}
+
 void nvn_vk_written(vimg *v)
 {
-    if (NVN_OWNER("write an image"))
+    if (nvn_spec_guard((nvn_effect){ .kind = NVN_IMAGE_WRITE, .image_write.image = v }))
         return;
+    if (v->armed_idle || (!v->alias_armed && !(v->written && v->written_at)))
+        arm_invalidate();
+    v->sync_pending = false;
+    v->black_border = false;
     v->written = v->drawn = ++g.write_stamp;
+    memset(&v->overwrite, 0, sizeof v->overwrite);
     v->drawn_present = g.presents;
+    if (!v->d.size)
+        return;
     /* a target armed while idle (nvn_vk_arm_idle) is live again: its watch goes until it is idle once more, so a
      * target drawn every frame makes no protection calls */
     if (v->armed_idle) {
@@ -10772,6 +11355,7 @@ void nvn_vk_written(vimg *v)
         supersede_prot++;
         nvn_watch_release(v->storage, v->d.size);
         v->watch.on = false;
+        nvn_texset_image_event(v);
     }
     /* The other order of the alias: at its first GPU write, an image over a texture the CPU fills (one the GPU never
      * wrote, made before it) is armed too, once, as nvn_vk_arm_aliases arms it for a texture made after it. A texture
@@ -10822,14 +11406,50 @@ void nvn_vk_written(vimg *v)
     gpu_written.gen++;
 }
 
+static void written_rect(vimg *v, uint32_t level, uint32_t layer, uint32_t layers, VkRect2D rect)
+{
+    if (nvn_spec_guard((nvn_effect){ .kind = NVN_IMAGE_RECT,
+        .image_write = { v, level, layer, layers, rect.offset.x, rect.offset.y, rect.extent.width, rect.extent.height } }))
+        return;
+    nvn_vk_written(v);
+    v->overwrite.level = level;
+    v->overwrite.layer = layer;
+    v->overwrite.layers = layers;
+    v->overwrite.rect = rect;
+}
+
 static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool target);
 
 #define MAX_QUEUES 16u
 
-static struct {
+typedef struct serial_queue_state {
     uint64_t queue;
     nvn_gfx *st;
-} queues[MAX_QUEUES];
+    uint8_t *zcull;
+    size_t zcull_size;
+} serial_queue_state;
+
+static serial_queue_state queues[MAX_QUEUES];
+
+static serial_queue_state *serial_queue(uint64_t queue)
+{
+    for (uint32_t i = 0; i < MAX_QUEUES && queues[i].st; i++)
+        if (queues[i].queue == queue)
+            return &queues[i];
+    return NULL;
+}
+
+void nvn_vk_zcull_queue_reset(uint64_t queue)
+{
+    nvn_lock();
+    serial_queue_state *owner = serial_queue(queue);
+    if (owner) {
+        free(owner->zcull);
+        owner->zcull = NULL;
+        owner->zcull_size = 0;
+    }
+    nvn_unlock();
+}
 
 /** @brief Whether draw state or the open render pass still names image v. */
 static bool image_named(const vimg *v)
@@ -10872,20 +11492,33 @@ static void reap_retired(void)
             if (nvn_flash_on())
                 nvn_trace_note("image_free", "\"storage\":\"0x%llx\",\"format\":%u", (unsigned long long)v->storage,
                                v->d.format);
-            image_free(v);
+            image_free(v, true);
         }
     }
     g.nretired = n;
 }
 
-void nvn_vk_retire_images(void)
+static bool retire_images(replay *r)
 {
     if (NVN_OWNER("retire images"))
-        return;
+        return false;
     reap_retired();
+    while (nreusable && g.presents - reusable[0].present > REUSE_PRESENTS)
+        reuse_release_oldest();
     uint64_t removed = nvn_obj_pools_removed();
     if (removed == g.pools_seen)
-        return;
+        return true;
+    for (uint32_t i = 0; i < g.nimages; i++) {
+        vimg *v = g.images[i];
+        if (!v->pool_serial || nvn_obj_serial(v->d.pool, NVN_POOL) == v->pool_serial ||
+            !v->drawn || cpu_superseded(v))
+            continue;
+        for (uint32_t j = 0; j < g.nimages; j++) {
+            vimg *u = g.images[j];
+            if (u != v && u->image && u->written < v->drawn && overlaps(u, v) && (!r || !sync_from(r, u)))
+                return false;
+        }
+    }
     g.pools_seen = removed;
     uint32_t n = 0, listed = g.nretired;
     uint64_t next = nvn_vk_submitted() + 1;
@@ -10919,7 +11552,10 @@ void nvn_vk_retire_images(void)
         adbg.bump_retire++;
         adbg.img_retire += went;
     }
+    return true;
 }
+
+void nvn_vk_retire_images(void) { (void)retire_images(NULL); }
 
 uint32_t nvn_vk_retired_count(void) { return g.nretired; }
 
@@ -10933,7 +11569,7 @@ uint32_t nvn_vk_retired_count(void) { return g.nretired; }
 
 /** @brief One host image in a superseded sweep: its pool, the guest range it covers, when it was made, its index. */
 typedef struct span_row {
-    uint64_t pool, lo, hi, made, written;
+    uint64_t pool, lo, hi, made;
     uint32_t i;
 } span_row;
 
@@ -10946,7 +11582,7 @@ static int span_order(const void *a, const void *b)
 }
 
 /** @brief Whether v holds no bytes its guest storage lacks: the GPU never wrote it, or its last write went back. */
-static bool image_bytes_in_guest(const vimg *v) { return !v->written || nvn_vk_wb_current(v); }
+static bool image_bytes_in_guest(const vimg *v) { return !v->drawn || nvn_vk_wb_current(v); }
 
 /** @brief nvn_vk_supersede_keep_set's bytes, UINT64_MAX when unset (the device's own budget). */
 static uint64_t supersede_keep_forced = UINT64_MAX;
@@ -10983,7 +11619,7 @@ static int idle_order(const void *a, const void *b)
     return x->used < y->used ? -1 : x->used > y->used;
 }
 
-uint32_t nvn_vk_retire_superseded(uint64_t idle)
+uint32_t nvn_vk_retire_superseded(replay *r, uint64_t idle)
 {
     uint32_t n = g.nimages;
     if (!n)
@@ -10997,8 +11633,7 @@ uint32_t nvn_vk_retire_superseded(uint64_t idle)
     }
     for (uint32_t i = 0; i < n; i++) {
         const vimg *v = g.images[i];
-        rows[i] = (span_row){ v->d.pool, v->storage, v->storage + (v->d.size ? v->d.size : 1), v->made_present,
-                              v->written, i };
+        rows[i] = (span_row){ v->d.pool, v->storage, v->storage + (v->d.size ? v->d.size : 1), v->made_present, i };
     }
     qsort(rows, n, sizeof *rows, span_order);
     /* Each pair of images of one pool whose storage overlaps: the one made first is superseded by the other. An image the
@@ -11016,39 +11651,12 @@ uint32_t nvn_vk_retire_superseded(uint64_t idle)
                 gone[rows[a].i] = true;
             else if (rows[a].made > rows[b].made)
                 gone[rows[b].i] = true;
-            const span_row *x = &rows[a], *y = &rows[b];
-            if (x->written && y->written > x->written && y->lo <= x->lo && y->hi >= x->hi)
-                covered[x->i] = true;
-            if (y->written && x->written > y->written && x->lo <= y->lo && x->hi >= y->hi)
-                covered[y->i] = true;
+            uint32_t x = rows[a].i, y = rows[b].i;
+            if (g.images[x]->drawn && overwrites(g.images[y], g.images[x]))
+                covered[x] = true;
+            if (g.images[y]->drawn && overwrites(g.images[x], g.images[y]))
+                covered[y] = true;
         }
-    /* An image starting before a covered one is visited from it only in the loop above when the covering one starts no
-     * later; an image that starts earlier and covers it is found here. With RELIFT_NVN_TRIM this pass is not made: an
-     * image a covers b only when a starts no later than b and ends no earlier, so b starts inside a and the loop above,
-     * which visits every later image that starts inside a, found it already (=check makes the pass and logs a
-     * difference). The pass walks back over every earlier image of the pool, millions of steps a sweep. */
-    int trim = nvn_trim_mode();
-    bool *again = trim == 2 ? calloc(n, sizeof *again) : NULL;
-    if (trim != 1 || again) {
-        bool *into = again ? again : covered;
-        if (again)
-            memcpy(again, covered, n * sizeof *again);
-        for (uint32_t b = 0; b < n; b++)
-            for (uint32_t a = b; a-- > 0 && rows[a].pool == rows[b].pool;) {
-                if (rows[a].hi >= rows[b].hi && rows[b].written && rows[a].written > rows[b].written)
-                    into[rows[b].i] = true;
-                if (rows[a].lo + (1ull << 31) < rows[b].lo)
-                    break;
-            }
-    }
-    if (again) {
-        uint32_t diff = 0;
-        for (uint32_t i = 0; i < n; i++)
-            diff += again[i] != covered[i];
-        if (diff)
-            rl_log(RL_LOG_ERROR, "nvn", "RELIFT_NVN_TRIM=check: the covered pass differs for %u of %u images", diff, n);
-        free(again);
-    }
     free(rows);
     /* Superseded images a game draws again (render targets of a few layouts the game cycles over one storage) are kept
      * while the bytes of all retirable ones stay within supersede_budget(): the longest idle go first, so a layout that
@@ -11057,9 +11665,11 @@ uint32_t nvn_vk_retire_superseded(uint64_t idle)
     idle_row *cand = budget ? malloc((size_t)n * sizeof *cand) : NULL;
     bool *pick = cand ? calloc(n, sizeof *pick) : NULL;
     uint32_t ncand = 0;
-    for (uint32_t i = 0; pick && i < n; i++) {
+    for (uint32_t i = 0; i < n; i++) {
         vimg *v = g.images[i];
-        if (gone[i] && g.presents - v->used_present >= idle && (image_bytes_in_guest(v) || covered[i]) && !image_named(v)) {
+        gone[i] = gone[i] && g.presents - v->used_present >= idle && (image_bytes_in_guest(v) || covered[i]) &&
+                  !image_named(v);
+        if (pick && gone[i]) {
             cand[ncand++] = (idle_row){ v->used_present, i };
             keep_bytes += v->memory_size;
         }
@@ -11072,15 +11682,27 @@ uint32_t nvn_vk_retire_superseded(uint64_t idle)
         }
     }
     free(cand);
+    for (uint32_t i = 0; i < n; i++) {
+        vimg *v = g.images[i];
+        if (pick)
+            gone[i] = pick[i];
+        if (!gone[i] || covered[i] || !v->drawn || cpu_superseded(v))
+            continue;
+        for (uint32_t j = 0; j < n; j++) {
+            vimg *u = g.images[j];
+            if (u->image && u->written < v->drawn && overlaps(u, v) && (!r || !sync_from(r, u))) {
+                free(gone);
+                free(covered);
+                free(pick);
+                return 0;
+            }
+        }
+    }
     uint64_t next = nvn_vk_submitted() + 1;
     uint32_t kept = 0, retired = 0;
     for (uint32_t i = 0; i < n; i++) {
         vimg *v = g.images[i];
-        bool go = gone[i] && g.presents - v->used_present >= idle && (image_bytes_in_guest(v) || covered[i]) &&
-                  !image_named(v);
-        /* with a budget, only those the longest-idle pass above chose go */
-        if (pick)
-            go = go && pick[i];
+        bool go = gone[i] && (covered[i] || image_bytes_in_guest(v));
         if (go && g.nretired == g.capretired) {
             uint32_t cap = g.capretired ? 2 * g.capretired : 64;
             vimg **grown = realloc(g.retired, cap * sizeof *grown);
@@ -11158,21 +11780,14 @@ bool nvn_vk_sync_aliases(replay *r, uint64_t since)
     adbg.sa_listed++;
     for (uint32_t k = 0; k < g.nimages; k++) {
         vimg *u = g.images[k];
-        if (u->written <= since)
+        if (u->drawn <= since)
             continue;
         if (u->alias_epoch != g.alias_epoch + 1 && !list_aliases(r, u))
             return false;
         for (uint32_t i = 0; i < u->naliases; i++) {
             vimg *v = u->aliases[i];
-            if (!v->synced || v->written >= u->written)
+            if (!v->synced || v->written >= u->drawn)
                 continue;
-            if (v->storage != u->storage || !same_rows(&u->d, &v->d) || !copy_keeps_bytes(u, v)) {
-                (void)rl_report_unknown(0x4e564e414c494153ull ^ v->storage, "nvn",
-                                        "a registered texture over storage 0x%llx shares bytes the GPU wrote as another "
-                                        "layout: it takes them when a draw binds it, not every frame",
-                                        (unsigned long long)v->storage);
-                continue;
-            }
             if (!sync_alias(r, v))
                 return false;
         }
@@ -11250,36 +11865,37 @@ static VkResult main_view(vimg *v)
     return VK(vkCreateImageView)(g.dev, &vci, NULL, &v->view);
 }
 
-static bool image_memory_exhausted(VkResult result)
-{
-    return result == VK_ERROR_OUT_OF_DEVICE_MEMORY || result == VK_ERROR_OUT_OF_HOST_MEMORY;
-}
-
 /** @brief Allocates image memory, reporting its actual placement rather than the requested preference. */
-static VkResult image_alloc(const VkMemoryRequirements *req, bool prefer_sysmem, bool *sysmem, VkDeviceMemory *memory)
+static VkResult image_alloc(const VkMemoryRequirements *req, bool prefer_sysmem, bool dedicated, vimg *v)
 {
     int32_t local = nvn_vk_mem_type(req->memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     int32_t host = nvn_vk_mem_type_outside(req->memoryTypeBits);
     int32_t first = (prefer_sysmem || local < 0) && host >= 0 ? host : local;
     if (first < 0)
         return VK_ERROR_FEATURE_NOT_PRESENT;
-    VkMemoryAllocateInfo ai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+    VkMemoryDedicatedAllocateInfo di = { .sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO, .image = v->image };
+    VkMemoryAllocateInfo ai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .pNext = dedicated ? &di : NULL,
                                 .allocationSize = req->size, .memoryTypeIndex = (uint32_t)first };
-    VkResult result = VK(vkAllocateMemory)(g.dev, &ai, NULL, memory);
-    if (image_memory_exhausted(result)) {
+    VkResult result = nvn_memsites_allocate(v->memory_purpose, &ai, &v->memory);
+    if (memory_exhausted(result)) {
         /* Do not wait for or release in-flight staging while recording a draw. */
         reap_retired();
+        while (nreusable)
+            reuse_release_oldest();
         while (pool_release_to(NULL, 0)) {
         }
-        result = VK(vkAllocateMemory)(g.dev, &ai, NULL, memory);
+        result = nvn_memsites_allocate(v->memory_purpose, &ai, &v->memory);
         int32_t other = first == host ? local : host;
-        if (other >= 0 && other != first && image_memory_exhausted(result)) {
+        if (other >= 0 && other != first && memory_exhausted(result)) {
             ai.memoryTypeIndex = (uint32_t)other;
-            result = VK(vkAllocateMemory)(g.dev, &ai, NULL, memory);
+            result = nvn_memsites_allocate(v->memory_purpose, &ai, &v->memory);
         }
     }
-    if (result == VK_SUCCESS)
-        *sysmem = ai.memoryTypeIndex == (uint32_t)host;
+    if (result == VK_SUCCESS) {
+        v->sysmem = ai.memoryTypeIndex == (uint32_t)host;
+        v->reuse_type = v->sysmem ? -1 : (int32_t)ai.memoryTypeIndex;
+        v->memory_type = (int32_t)ai.memoryTypeIndex;
+    }
     return result;
 }
 
@@ -11303,7 +11919,8 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
      * texture log, which takes images already found) */
     if (NVN_OWNER("an image to find or make"))
         return NULL;
-    nvn_vk_retire_images();
+    if (!retire_images(r))
+        return NULL;
     uint64_t storage = nvn_tex_storage(d);
     nvn_span_touch(storage, d->size);
     if (!storage) {
@@ -11319,7 +11936,8 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
             continue;
         if (v->d.format == d->format && v->d.width == d->width && v->d.height == d->height &&
             v->d.depth == d->depth && v->d.levels == d->levels && v->d.target == d->target &&
-            v->d.samples == d->samples && v->d.flags == d->flags) {
+            v->d.samples == d->samples && v->d.flags == d->flags && v->d.stride == d->stride &&
+            v->d.block_h == d->block_h && v->d.block_d == d->block_d && v->d.layer_stride == d->layer_stride) {
             if (v->sysmem && !nvn_texset_syncing() && !nvn_vk_to_device(r, v))
                 return NULL;
             return target ? defer_sync(v) : sync_alias(r, v);
@@ -11404,7 +12022,6 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
                  (g.shading_rate_image && f == VK_FORMAT_R8_UINT && d->target == 1 ? SHADING_RATE_USAGE : 0),
         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
     };
-    VkMemoryRequirements req;
     const char *why = "the host device has no images of this format and sample count";
     VkResult vr = VK_ERROR_FORMAT_NOT_SUPPORTED;
     VkImageFormatProperties ifp;
@@ -11413,24 +12030,38 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
              VK_SUCCESS ||
          !(ifp.sampleCounts & samples) || !attach))
         goto fail;
-    why = "vkCreateImage failed";
-    if ((vr = VK(vkCreateImage)(g.dev, &ci, NULL, &v->image)) != VK_SUCCESS)
-        goto fail;
-    VK(vkGetImageMemoryRequirements)(g.dev, v->image, &req);
     bool prefer_sysmem = !target && !depth && !buffer && samples == VK_SAMPLE_COUNT_1_BIT && nvn_texset_syncing() &&
                          (v->decoded || nvn_vk_sync_sysmem_on());
-    vr = image_alloc(&req, prefer_sysmem, &v->sysmem, &v->memory);
-    if (vr != VK_SUCCESS) {
-        why = vr == VK_ERROR_FEATURE_NOT_PRESENT ? "no compatible image memory type" : "vkAllocateMemory failed";
-        goto fail;
+    v->memory_purpose = v->decoded ? (v->bc3 ? NVN_MEM_BC3 : NVN_MEM_ASTC) :
+                        target || depth ? NVN_MEM_TARGET : NVN_MEM_TEXTURE;
+    if (prefer_sysmem || depth || v->decoded || !reuse_take(v, &ci)) {
+        why = "vkCreateImage failed";
+        if ((vr = VK(vkCreateImage)(g.dev, &ci, NULL, &v->image)) != VK_SUCCESS)
+            goto fail;
+        VkMemoryDedicatedRequirements dr = { .sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS };
+        VkMemoryRequirements2 req = { .sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2, .pNext = &dr };
+        if (g.fns.f[VKG_vkGetImageMemoryRequirements2]) {
+            VkImageMemoryRequirementsInfo2 ri = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2,
+                                                   .image = v->image };
+            VK(vkGetImageMemoryRequirements2)(g.dev, &ri, &req);
+        } else {
+            VK(vkGetImageMemoryRequirements)(g.dev, v->image, &req.memoryRequirements);
+        }
+        vr = image_alloc(&req.memoryRequirements, prefer_sysmem, dr.requiresDedicatedAllocation, v);
+        if (vr != VK_SUCCESS) {
+            why = vr == VK_ERROR_FEATURE_NOT_PRESENT ? "no compatible image memory type" : "vkAllocateMemory failed";
+            goto fail;
+        }
+        why = "vkBindImageMemory failed";
+        if ((vr = VK(vkBindImageMemory)(g.dev, v->image, v->memory, 0)) != VK_SUCCESS)
+            goto fail;
+        v->memory_size = req.memoryRequirements.size;
+    } else {
+        nvn_memsites_retag(v->memory, v->memory_purpose);
     }
-    why = "vkBindImageMemory failed";
-    if ((vr = VK(vkBindImageMemory)(g.dev, v->image, v->memory, 0)) != VK_SUCCESS)
-        goto fail;
-    v->memory_size = req.size;
-    image_bytes_live += req.size;
+    image_bytes_live += v->memory_size;
     if (v->sysmem)
-        image_bytes_sysmem += req.size;
+        image_bytes_sysmem += v->memory_size;
     v->usage = ci.usage;
     v->ci = ci;
     nvn_label_object(VK_OBJECT_TYPE_IMAGE, (uint64_t)v->image, "nvn 0x%llx format %u %ux%ux%u%s%s",
@@ -11441,7 +12072,8 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
     why = "vkCreateImageView failed";
     if ((vr = main_view(v)) != VK_SUCCESS)
         goto fail;
-    nvn_vk_begin(r);
+    if (!nvn_vk_begin_report(r, NULL))
+        goto fail;
     VkImageMemoryBarrier ib = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
                                 .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
                                 .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
@@ -11514,14 +12146,17 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
                        d->levels, d->target, (int)target, (unsigned long long)d->size);
     if (target)
         defer_sync(v);
-    else
-        sync_alias(r, v);
+    else if (!sync_alias(r, v) && r->begin_failed)
+        return NULL;
     if (rl_cfg()->trace_os)
         rl_log(RL_LOG_INFO, "nvn", "host image for texture 0x%llx: storage 0x%llx, format %u (%d), %ux%u",
                (unsigned long long)tex, (unsigned long long)storage, d->format, (int)f, d->width, d->height);
     return v;
 fail:
-    image_free(v);
+    astc_reuse_for = NULL;
+    image_free(v, false);
+    if (r->begin_failed)
+        return NULL;
     nvn_vk_fatal(r->c, "cannot make a host image for texture 0x%llx (format %u, target %u, %ux%ux%u, %u levels, %u samples, %llu bytes): %s (%d)",
                  (unsigned long long)tex, d->format, d->target, d->width, d->height, d->depth, d->levels, d->samples,
                  (unsigned long long)d->size, why, (int)vr);
@@ -11548,7 +12183,8 @@ vimg *nvn_vk_image(replay *r, uint64_t tex)
     static int8_t is_ab = -1;
     if (!nvn_flag("RELIFT_NVN_IMAGE_MEMO", &on, &is_ab))
         return image_of(r, tex);
-    nvn_vk_retire_images();
+    if (!retire_images(r))
+        return NULL;
     uint64_t gen = nvn_valid_key();
     uint32_t k = (uint32_t)((tex >> 4) * 0x9E3779B97F4A7C15ull >> 54);
     if (image_memo[k].tex == tex && image_memo[k].epoch == g.image_epoch && image_memo[k].gen == gen) {
@@ -11576,10 +12212,10 @@ bool nvn_vk_fill_plain(replay *r, vimg *v) { return nvn_vk_sample_bits(&v->d) ==
 
 bool nvn_vk_store_plain(replay *r, vimg *v)
 {
-    return nvn_vk_sample_bits(&v->d) == VK_SAMPLE_COUNT_1_BIT && write_back_body(r, v);
+    return nvn_vk_sample_bits(&v->d) == VK_SAMPLE_COUNT_1_BIT && write_back_body(r, v, false);
 }
 
-void nvn_vk_image_drop(vimg *v) { image_free(v); }
+void nvn_vk_image_drop(vimg *v) { image_free(v, false); }
 
 /** @brief On unless RELIFT_NVN_GPU_REFILL=0 (a measurement): see nvn_vk_refresh. */
 static bool gpu_refill_on(void)
@@ -11611,17 +12247,22 @@ bool nvn_vk_bytes_changed(vimg *v, const uint8_t *bytes)
  * hash, not a fill. A render target whose sync is pending (vimg.sync_pending)
  * takes the newer images' bytes first, as every read of an image does.
  */
-bool nvn_vk_refresh_quiet(const vimg *v)
+int nvn_vk_quiet_reason(const vimg *v)
 {
     if (v->sync_pending || v->d.target == NVN_TARGET_BUFFER)
-        return false;
-    if (v->written || v->hash_frame == g.presents + 1)
-        return true;
+        return NVN_QUIET_NOT;
+    if (v->written)
+        return NVN_QUIET_WRITTEN;
+    if (!v->watch.on && v->hash_frame == g.presents + 1)
+        return NVN_QUIET_FRAME;
     uint64_t hp = NVN_VM_HOST_PAGE ? NVN_VM_HOST_PAGE : 4096, end = v->storage + v->d.size;
     bool covers = v->watch.on && v->watch.addr <= v->storage / hp * hp &&
                   v->watch.addr + v->watch.size >= (end + hp - 1) / hp * hp;
-    return covers && !nvn_watch_changed(&v->watch);
+    return covers && !nvn_vk_range_worker() && !nvn_watch_changed(&v->watch)
+               ? NVN_QUIET_WATCHED : NVN_QUIET_NOT;
 }
+
+bool nvn_vk_refresh_quiet(const vimg *v) { return nvn_vk_quiet_reason(v) != NVN_QUIET_NOT; }
 
 /**
  * @brief Whether buffer texture v's upload copies its bytes from an imported, unmirrored pool on the device (as
@@ -11646,14 +12287,7 @@ void nvn_vk_publish_idle_image(vimg *v, bool trim, bool syncing)
     if (!syncing)
         v->hot_present = g.presents;
     adbg.syncs++;
-    if (trim) {
-        v->nosrc_stamp = g.write_stamp;
-        v->nosrc_moves = sync_moves;
-        v->nosrc_alias = g.alias_epoch + 1;
-        v->nosrc_since = v->written;
-        v->nosrc_written = v->written;
-        v->nosrc_deferred = false;
-    }
+    (void)trim;
 }
 
 bool nvn_vk_image_idle(const vimg *v)
@@ -11661,18 +12295,19 @@ bool nvn_vk_image_idle(const vimg *v)
     /* sync_alias with an alias list that is current and empty finds no source (sync_from); nvn_vk_refresh of a texture
      * the GPU wrote, or one checked this frame, reads nothing */
     return v && !v->sync_pending && v->alias_epoch == g.alias_epoch + 1 && !v->naliases &&
-           v->d.target != NVN_TARGET_BUFFER && (v->written || v->hash_frame == g.presents + 1);
+           nvn_vk_refresh_quiet(v);
 }
 
 bool nvn_vk_refresh(replay *r, vimg *v)
 {
     if (NVN_OWNER("refresh a shared image"))
         return false;
-    if (v->sync_pending && !sync_alias(r, v))
+    if ((v->sync_pending || v->written < g.write_stamp) && !sync_alias(r, v))
         return false;
     /* A texture the GPU wrote, or one checked this frame, is not read from guest memory: no wait for the batches that
      * write its bytes (the upscaler's output, read by the next pass, made each frame's replay wait for the GPU). */
-    if (v->d.target != NVN_TARGET_BUFFER && (v->written || v->hash_frame == g.presents + 1))
+    bool checked = v->hash_frame == g.presents + 1;
+    if (v->d.target != NVN_TARGET_BUFFER && (v->written || (checked && (!v->watch.on || !nvn_watch_changed(&v->watch)))))
         return true;
     /* A buffer texture in an imported, unmirrored pool is copied from the pool on the device, after the batches before
      * it in queue order: nothing waits and nothing is checked (RELIFT_NVN_POOL_TEX_DEVICE=0 waits, for a measurement). Others are read through
@@ -11998,7 +12633,8 @@ static VkImageView draw_view(rt *t, uint32_t layers)
     return sub_view(t->v, t->level, t->layer, layers, t->format ? t->format : t->v->format);
 }
 
-static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRect2D *part);
+static VkRect2D clip(const replay *r, VkRect2D area);
+static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRect2D *part, const vimg *discard, uint32_t scale);
 
 bool nvn_vk_no_targets(uint32_t ncolor, const rt *color, const vimg *depth)
 {
@@ -12029,11 +12665,38 @@ bool nvn_vk_no_target_area(const nvn_gfx *st, uint32_t *w, uint32_t *h)
     return true;
 }
 
-bool nvn_vk_begin_rendering(replay *r, VkRect2D *area) { return begin_rendering(r, area, false, NULL); }
+bool nvn_vk_begin_rendering(replay *r, VkRect2D *area) { return begin_rendering(r, area, false, NULL, NULL, 0); }
 
 bool nvn_vk_begin_rendering_layered(replay *r, VkRect2D *area, bool layered)
 {
-    return begin_rendering(r, area, layered, NULL);
+    return begin_rendering(r, area, layered, NULL, NULL, 0);
+}
+
+static bool ssaa_feedback(const nvn_gfx *st)
+{
+    if (RC()->op_reads.full)
+        return true;
+    for (uint32_t j = 0; j < RC()->op_reads.n; j++) {
+        const vimg *in = RC()->op_reads.v[j];
+        if (!in)
+            continue;
+        for (uint32_t i = 0; i <= st->ncolor; i++) {
+            const vimg *out = i == st->ncolor ? st->depth.v : st->color[i].v;
+            if (out && (out->image == in->image ||
+                        (in->storage < out->storage + out->d.size && out->storage < in->storage + in->d.size)))
+                return true;
+        }
+    }
+    return false;
+}
+
+bool nvn_vk_begin_geometry(replay *r, VkRect2D *area, bool layered, const nvn_module *fs)
+{
+    uint32_t scale = !rc_cur && !layered && fs && !fs->reads_frag_coord && !fs->stores_guest && !fs->images &&
+                     !fs->trace_words ? rl_post_ssaa_scale() : 0;
+    if (scale && ssaa_feedback(r->st))
+        scale = 0;
+    return begin_rendering(r, area, layered, NULL, NULL, scale);
 }
 
 /**
@@ -12049,15 +12712,16 @@ static bool rect_holds(VkRect2D a, VkRect2D b)
            (int64_t)b.offset.y + b.extent.height <= (int64_t)a.offset.y + a.extent.height;
 }
 
-static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRect2D *part)
+static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRect2D *part, const vimg *discard, uint32_t scale)
 {
     uint32_t writes = RC()->next_writes;
     RC()->next_writes = ALL_ATTACHMENTS;
-    for (uint32_t i = 0; i < r->st->ncolor; i++)
-        if (r->st->color[i].v && r->st->color[i].v->sync_pending && !sync_alias(r, r->st->color[i].v))
+    RC()->open_pass.op_writes = writes;
+    for (uint32_t i = 0; i <= r->st->ncolor; i++) {
+        vimg *v = i == r->st->ncolor ? r->st->depth.v : r->st->color[i].v;
+        if (v && v != discard && (v->sync_pending || v->written < g.write_stamp) && !sync_alias(r, v))
             return false;
-    if (r->st->depth.v && r->st->depth.v->sync_pending && !sync_alias(r, r->st->depth.v))
-        return false;
+    }
     VkRenderingAttachmentInfo ca[MAX_RT], da = { 0 };
     VkImageView cv[MAX_RT], dv = NULL;
     uint32_t w = UINT32_MAX, h = UINT32_MAX;
@@ -12098,6 +12762,7 @@ static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRec
             cv[0] = ca[0].imageView = nv;
             w = nw;
             h = nh;
+            scale = 0;
         }
     }
     if (w == UINT32_MAX) {
@@ -12111,6 +12776,15 @@ static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRec
     bool stencil = ds_aspects & VK_IMAGE_ASPECT_STENCIL_BIT;
     bool depth = ds_aspects & VK_IMAGE_ASPECT_DEPTH_BIT;
     *area = (VkRect2D){ { 0, 0 }, { w, h } };
+    if (!rc_cur && !part && r->st->ncolor == 1) {
+        vimg *v = r->st->color[0].v;
+        if (v && v->black_border) {
+            if (v->damage.extent.width || r->st->last_viewport || layered || scale || cv[0] != r->st->color[0].view)
+                v->black_border = false;
+            else
+                v->damage = clip(r, *area);
+        }
+    }
     VkRect2D ra = *area;
     if (part && part->offset.x >= 0 && part->offset.y >= 0 && part->extent.width && part->extent.height &&
         (uint32_t)part->offset.x + part->extent.width <= w && (uint32_t)part->offset.y + part->extent.height <= h)
@@ -12119,7 +12793,8 @@ static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRec
     /* Without robustFragmentShadingRateAttachmentAccess the attachment must cover the whole render area. */
     if (rate && (w > 16u * r->st->shading.grid.width || h > 16u * r->st->shading.grid.height))
         return false;
-    if (RC()->open_pass.open && g_recording && RC()->open_pass.rate == rate && RC()->open_pass.ncolor == r->st->ncolor &&
+    if (RC()->open_pass.open && g_recording && (rc_cur || requested_ssaa == scale) &&
+        RC()->open_pass.rate == rate && RC()->open_pass.ncolor == r->st->ncolor &&
         RC()->open_pass.has_depth == depth && RC()->open_pass.has_stencil == stencil &&
         (!(depth || stencil) || RC()->open_pass.depth == dv) && rect_holds(RC()->open_pass.area, ra) &&
         (part || RC()->open_pass.area.extent.width == w) && (part || RC()->open_pass.area.extent.height == h) &&
@@ -12156,12 +12831,18 @@ static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRec
                            .pColorAttachments = ca,
                            .pDepthAttachment = depth ? &da : NULL,
                            .pStencilAttachment = stencil ? &da : NULL };
-    nvn_vk_begin(r);
+    if (!nvn_vk_begin_report(r, NULL))
+        return false;
     if (!rc_cur) {
         nvn_gpuprof_mark_kinds();
+        requested_ssaa = scale;
+        if (scale)
+            nvn_ssaa_begin(r->st, scale, &ri, ca, &da);
         nvn_gpucount_pass_begin();
     }
     VK(vkCmdBeginRendering)(g.cb, &ri);
+    if (!rc_cur)
+        nvn_gpuprof_pass_begun(ra.extent.width, ra.extent.height);
     nvn_stat_add(&passes_begun, 1);
     RC()->open_pass.open = true;
     RC()->open_pass.what = NULL;
@@ -12250,6 +12931,8 @@ int nvn_vk_fatal(rl_ctx *c, const char *fmt, ...)
 
 int nvn_vk_stop(replay *r, const char *fmt, ...)
 {
+    if (r->begin_failed)
+        return RL_PENDING;
     /* a thread preparing a range never stops the game: the range is replayed on the replay thread, which stops if the
      * same thing happens there */
     if (__builtin_expect(rc_cur != NULL, 0))
@@ -12266,11 +12949,10 @@ int nvn_vk_stop(replay *r, const char *fmt, ...)
         uint64_t frame;
         vimg *v = g.images[i];
         uint8_t *px = nvn_vk_read_rgba8(r, v);
-        if (px && vkf_capture_due(&frame)) {
-            vkf_capture_write(frame, 0, v->d.width, v->d.height, px, (size_t)v->d.width * 4, false);
-            rl_log(RL_LOG_INFO, "nvn", "texture storage 0x%llx at the stop captured as frame %llu",
-                   (unsigned long long)v->storage, (unsigned long long)frame);
-        }
+        if (px && vkf_capture_due(&frame) &&
+            vkf_capture_write_stop(frame, i, v->d.width, v->d.height, px, (size_t)v->d.width * 4))
+            rl_log(RL_LOG_INFO, "nvn", "texture storage 0x%llx at the stop captured as stop-%06llu-image%02u-%ux%u.png",
+                   (unsigned long long)v->storage, (unsigned long long)frame, i, v->d.width, v->d.height);
         free(px);
     }
     return rl_guest_fatal(r->c, "nvn", "%s", msg);
@@ -12300,11 +12982,15 @@ static VkRect2D clear_part(const replay *r)
     return clip(r, (VkRect2D){ { 0, 0 }, { w, h } });
 }
 
-bool nvn_vk_clears_all(const replay *r, const rt *t)
+static bool full_target(const rt *t, VkRect2D rect)
 {
     VkImageSubresourceRange rr = range_of(t->v);
-    if (rr.levelCount != 1 || rr.layerCount != 1 || t->level || t->v->d.depth > 1)
-        return false;
+    return rr.levelCount == 1 && rr.layerCount == 1 && !t->level && !t->layer && t->v->d.depth <= 1 &&
+           !rect.offset.x && !rect.offset.y && rect.extent.width == t->v->d.width && rect.extent.height == t->v->d.height;
+}
+
+bool nvn_vk_clears_all(const replay *r, const rt *t)
+{
     uint32_t w = t->v->d.width, h = t->v->d.height;
     for (uint32_t i = 0; i < r->st->ncolor; i++) {
         const rt *o = &r->st->color[i];
@@ -12315,7 +13001,22 @@ bool nvn_vk_clears_all(const replay *r, const rt *t)
     if (d->v && ((d->v->d.width >> d->level) < w || (d->v->d.height >> d->level) < h))
         return false;
     VkRect2D full = { { 0, 0 }, { w, h } }, c = clip(r, full);
-    return c.offset.x == 0 && c.offset.y == 0 && c.extent.width == w && c.extent.height == h;
+    return full_target(t, c);
+}
+
+static bool full_color_mask(VkFormat f, uint32_t mask)
+{
+    if (mask == 0xf)
+        return true;
+    if ((f >= VK_FORMAT_R8_UNORM && f <= VK_FORMAT_R8_SRGB) ||
+        (f >= VK_FORMAT_R16_UNORM && f <= VK_FORMAT_R16_SFLOAT) ||
+        (f >= VK_FORMAT_R32_UINT && f <= VK_FORMAT_R32_SFLOAT))
+        return (mask & 1) != 0;
+    if ((f >= VK_FORMAT_R8G8_UNORM && f <= VK_FORMAT_R8G8_SRGB) ||
+        (f >= VK_FORMAT_R16G16_UNORM && f <= VK_FORMAT_R16G16_SFLOAT) ||
+        (f >= VK_FORMAT_R32G32_UINT && f <= VK_FORMAT_R32G32_SFLOAT))
+        return (mask & 3) == 3;
+    return false;
 }
 
 /**
@@ -12335,8 +13036,12 @@ static int clear_one(replay *r, rt t, VkRect2D rect, const uint8_t *color, uint3
     st->color[0] = color ? t : (rt){ 0 };
     st->depth = color ? (rt){ 0 } : t;
     VkRect2D area;
-    bool ok = begin_rendering(r, &area, false, &rect);
+    bool full = color && !st->cond_buf && full_color_mask(t.format ? t.format : t.v->format, mask) &&
+                full_target(&t, rect);
+    bool ok = begin_rendering(r, &area, false, &rect, full ? t.v : NULL, 0);
     if (ok) {
+        if (color && !rc_cur && !t.level)
+            nvn_motion_ui_written(t.v);
         RC()->open_pass.what = "clear";
         if (color && mask == 0xf) {
             VkClearAttachment ca = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT };
@@ -12349,6 +13054,10 @@ static int clear_one(replay *r, rt t, VkRect2D rect, const uint8_t *color, uint3
             ok = nvn_clear_draw(st, &t, rect, color, mask, stencil);
         }
         nvn_vk_end_rendering();
+        if (ok && !st->cond_buf && color && full_color_mask(t.format ? t.format : t.v->format, mask))
+            written_rect(t.v, t.level, t.layer, 1, rect);
+        else if (ok)
+            nvn_vk_written(t.v);
     }
     st->ncolor = saved_n;
     st->color[0] = saved_color;
@@ -12398,17 +13107,21 @@ static int clear_color(replay *r, const nvn_cmd *e)
 
 static int clear_color_to(replay *r, uint32_t idx, const uint8_t *val)
 {
-    /* A clear the device may skip leaves the target intact. Guard the pending
-     * flag itself, not just the clear opcode or the later begin-rendering. */
-    if (r->st->color[idx].v->sync_pending) {
-        if (NVN_OWNER("clear an attachment awaiting sync"))
-            return RL_PENDING;
-        if (!r->st->cond_buf && nvn_vk_clears_all(r, &r->st->color[idx]))
-            r->st->color[idx].v->sync_pending = false;
-    }
+    vimg *v = r->st->color[idx].v;
+    bool full = !r->st->cond_buf && nvn_vk_clears_all(r, &r->st->color[idx]);
+    if (v->sync_pending && NVN_OWNER("clear an attachment awaiting sync"))
+        return RL_PENDING;
     VkRect2D area, part = clear_part(r);
+    static const float black[4] = { 0, 0, 0, 1 };
+    bool display = !rc_cur && full && r->st->ncolor == 1 && !r->st->depth.v && (v->d.flags & 1u) &&
+                   v->d.target == 1 && v->format == VK_FORMAT_R8G8B8A8_SRGB &&
+                   (!r->st->color[idx].format || r->st->color[idx].format == v->format) &&
+                   !memcmp(val, black, sizeof black);
+    bool bounded = display && v->black_border && v->damage.extent.width && rect_holds(part, v->damage);
+    if (bounded)
+        part = v->damage;
     r->st->shading.attachment = NULL; /* Clears do not consume the previous draw's shading rate. */
-    if (!begin_rendering(r, &area, false, part.extent.width ? &part : NULL))
+    if (!begin_rendering(r, &area, false, part.extent.width ? &part : NULL, full ? v : NULL, 0))
         return nvn_vk_stop(r, "a color clear without render targets");
     VkClearAttachment ca = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .colorAttachment = idx };
     memcpy(&ca.clearValue.color, val, 16);
@@ -12417,11 +13130,23 @@ static int clear_color_to(replay *r, uint32_t idx, const uint8_t *val)
                (unsigned long long)r->st->color[idx].v->storage, (double)ca.clearValue.color.float32[0],
                (double)ca.clearValue.color.float32[1], (double)ca.clearValue.color.float32[2],
                (double)ca.clearValue.color.float32[3]);
-    VkClearRect cr = { .rect = clip(r, area), .layerCount = 1 };
+    VkRect2D actual = clip(r, area);
+    VkClearRect cr = { .rect = bounded ? part : actual, .layerCount = 1 };
     if (cr.rect.extent.width && cr.rect.extent.height) {
+        if (!rc_cur && !r->st->color[idx].level)
+            nvn_motion_ui_written(r->st->color[idx].v);
         nvn_cond_begin(r->st);
         VK(vkCmdClearAttachments)(g.cb, 1, &ca, 1, &cr);
         nvn_cond_end(r->st);
+        rt *t = &r->st->color[idx];
+        if (!r->st->cond_buf)
+            written_rect(v, t->level, t->layer, 1, actual);
+        else
+            nvn_vk_written(v);
+        if (display) {
+            v->black_border = full_target(t, actual);
+            v->damage = (VkRect2D){ 0 };
+        }
     }
     return RL_OK;
 }
@@ -12489,18 +13214,22 @@ static int clear_depth_stencil(replay *r, const nvn_cmd *e)
         aspect |= VK_IMAGE_ASPECT_STENCIL_BIT;
     if (!aspect)
         return RL_OK;
-    if (r->st->depth.v->sync_pending && aspect == logical && !r->st->cond_buf &&
-        nvn_vk_clears_all(r, &r->st->depth))
-        r->st->depth.v->sync_pending = false;
+    vimg *v = r->st->depth.v;
+    bool full = aspect == logical && !r->st->cond_buf && nvn_vk_clears_all(r, &r->st->depth);
     VkRect2D area, part = clear_part(r);
     r->st->shading.attachment = NULL;
-    begin_rendering(r, &area, false, part.extent.width ? &part : NULL);
+    if (!begin_rendering(r, &area, false, part.extent.width ? &part : NULL, full ? v : NULL, 0))
+        return nvn_vk_stop(r, "a depth clear without render targets");
     VkClearAttachment ca = { .aspectMask = aspect, .clearValue.depthStencil = { depth, stencil & 0xff } };
     VkClearRect cr = { .rect = clip(r, area), .layerCount = 1 };
     if (cr.rect.extent.width && cr.rect.extent.height) {
         nvn_cond_begin(r->st);
         VK(vkCmdClearAttachments)(g.cb, 1, &ca, 1, &cr);
         nvn_cond_end(r->st);
+        if (aspect == logical && !r->st->cond_buf)
+            written_rect(v, r->st->depth.level, r->st->depth.layer, 1, cr.rect);
+        else
+            nvn_vk_written(v);
     }
     return RL_OK;
 }
@@ -12625,7 +13354,6 @@ static int target_of(replay *r, uint64_t tex, const uint8_t *view, rt *t)
     if (!nvn_vk_format_renders_as_guest(t->v->d.format))
         return nvn_vk_stop(r, "render target 0x%llx: format %u is sampled only", (unsigned long long)tex, t->v->d.format);
     t->format = VK_FORMAT_UNDEFINED;
-    nvn_vk_written(t->v);
     uint32_t view_layers = 0;
     if (view) {
         nvn_view nv;
@@ -12637,7 +13365,6 @@ static int target_of(replay *r, uint64_t tex, const uint8_t *view, rt *t)
             nvn_vk_block_alias(&t->v->d, nv.format, &alias_desc)) {
             if (!(t->v = image_of_desc(r, &alias_desc, tex, true)))
                 return NVN_PENDING();
-            nvn_vk_written(t->v);
         }
         if (nv.has_format && nv.format != t->v->d.format) {
             VkImageAspectFlags va = 0;
@@ -12739,7 +13466,7 @@ static bool image_move(replay *r, vimg *v, bool to_sys)
         VkMemoryAllocateInfo mai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
                                      .allocationSize = req.size,
                                      .memoryTypeIndex = (uint32_t)t };
-        if (t < 0 || VK(vkAllocateMemory)(g.dev, &mai, NULL, &memory) != VK_SUCCESS ||
+        if (t < 0 || nvn_memsites_allocate(v->memory_purpose, &mai, &memory) != VK_SUCCESS ||
             VK(vkBindImageMemory)(g.dev, image, memory, 0) != VK_SUCCESS)
             t = -1;
     }
@@ -12757,6 +13484,7 @@ static bool image_move(replay *r, vimg *v, bool to_sys)
                                 "an image in system memory could not be moved to device memory (no room or no memory): "
                                 "it stays there");
         v->sysmem = false;
+        v->memory_type = v->reuse_type = -1;
         image_bytes_sysmem -= v->memory_size;
         return true;
     }
@@ -12811,6 +13539,8 @@ static bool image_move(replay *r, vimg *v, bool to_sys)
     husk->image = v->image;
     husk->memory = v->memory;
     husk->memory_size = v->memory_size;
+    husk->reuse_type = -1;
+    v->reuse_type = -1;
     husk->sysmem = v->sysmem;
     husk->view = v->view;
     memcpy(husk->views, v->views, sizeof husk->views);
@@ -12836,6 +13566,7 @@ static bool image_move(replay *r, vimg *v, bool to_sys)
     v->image = image;
     v->memory = memory;
     v->memory_size = req.size;
+    v->memory_type = t;
     v->sysmem = to_sys;
     v->view = NULL;
     memset(v->views, 0, sizeof v->views);
@@ -12912,6 +13643,49 @@ static int set_render_targets(replay *r, const nvn_cmd *e)
     return target_of(r, e->x[4], nvn_cmd_bytes(r->s, e->x[5]), &r->st->depth);
 }
 
+static int zcull_transfer(replay *r, const nvn_cmd *e)
+{
+    if (rc_cur)
+        return nvn_vk_range_fail("ZCull metadata requires serial replay");
+    uint64_t size = e->x[2];
+    if (!size)
+        return RL_OK;
+    serial_queue_state *owner = serial_queue(r->queue);
+    if (!owner || owner->st != r->st)
+        return nvn_vk_stop(r, "ZCull metadata needs an owning queue");
+    const uint64_t max_size = 64ull * 1024 * 1024;
+    uint64_t addr = nvn_gpu_guest(e->x[1]);
+    bool restore = e->op == NVN_CMD_RESTORE_ZCULL_DATA;
+    nvn_guest_view view = nvn_guest(r->mem);
+    if (size > max_size || !nvn_guest_access(view, addr, size, restore ? RL_VM_R : RL_VM_W))
+        return nvn_vk_stop(r, "%s: invalid ZCull storage span", nvn_cmd_name(e->op));
+    if (!nvn_vk_flush(r) || !nvn_vk_reading_guest(addr, size))
+        return nvn_vk_stop(r, "the host device failed a submit");
+    nvn_span_touch(addr, size);
+    if (restore) {
+        const uint8_t *src = nvn_rd("ZCull restore", r->mem, addr, size);
+        if (!src)
+            return RL_PENDING;
+        uint8_t *data = realloc(owner->zcull, (size_t)size);
+        if (!data)
+            return nvn_vk_stop(r, "out of memory storing ZCull metadata");
+        memcpy(data, src, (size_t)size);
+        owner->zcull = data;
+        owner->zcull_size = (size_t)size;
+    } else {
+        uint64_t copy = owner->zcull_size < size ? owner->zcull_size : size;
+        if (copy)
+            nvn_replay_write(NVN_RW_COPY, view, addr, owner->zcull, copy);
+        static const uint8_t zeros[4096];
+        for (uint64_t at = copy; at < size;) {
+            uint64_t len = size - at < sizeof zeros ? size - at : sizeof zeros;
+            nvn_replay_write(NVN_RW_FILL, view, addr + at, zeros, len);
+            at += len;
+        }
+    }
+    return RL_OK;
+}
+
 static int copy_buffer_to_buffer(replay *r, const nvn_cmd *e)
 {
     uint64_t src = nvn_gpu_guest(e->x[1]), dst = nvn_gpu_guest(e->x[2]), size = e->x[3];
@@ -12972,7 +13746,8 @@ static int clear_buffer(replay *r, const nvn_cmd *e)
             return nvn_vk_stop(r, "the host device failed to bring a memory pool up to date for "
                                   "nvnCommandBufferClearBuffer: %s",
                                nvn_mirror_failure());
-        nvn_vk_begin(r);
+        if (!nvn_vk_begin_report(r, NULL))
+            return RL_PENDING;
         nvn_vk_barrier(g.cb);
         if (!nvn_vk_fill(g.cb, (VkBuffer)pool, off, size, value))
             return nvn_vk_stop(r, "the host device cannot clear a buffer past %llu MiB",
@@ -13041,8 +13816,10 @@ static int update_uniform_buffer(replay *r, const nvn_cmd *e)
             return nvn_vk_stop(r, "the host device failed to bring a memory pool up to date for %s: %s",
                                nvn_cmd_name(e->op), nvn_mirror_failure());
         RC()->ubo_in_update = true;
-        nvn_vk_begin(r);
+        bool begun = nvn_vk_begin_report(r, NULL);
         RC()->ubo_in_update = false;
+        if (!begun)
+            return RL_PENDING;
         /* the barrier before it orders every earlier command's reads and writes of the bytes; one owed by updates
          * just before it already does, unless they wrote the same bytes */
         static int share_on = -1;
@@ -13137,6 +13914,41 @@ static bool copy_blocks(replay *r, vimg *v, uint32_t level, uint32_t first, cons
     return upload(r, v, TX_CONTENT);
 }
 
+static int copy_depth_color_words(replay *r, vimg *src, vimg *dst, uint32_t sl, uint32_t slayer,
+                                  uint32_t dl, uint32_t dlayer, const nvn_region *sr, const nvn_region *dr)
+{
+    uint64_t row_bytes = (uint64_t)sr->width * sizeof(uint32_t), offset;
+    uint32_t rows = (uint32_t)((1024 * 1024) / row_bytes);
+    if (!rows)
+        rows = 1;
+    if (rows > (uint32_t)sr->height)
+        rows = (uint32_t)sr->height;
+    if (!nvn_vk_reserve_upload(r, row_bytes * rows, 16, &offset) || !nvn_vk_begin(r))
+        return nvn_vk_stop(r, "cannot reserve a transfer for a depth/color texture copy");
+    nvn_vk_barrier(g.cb);
+    for (uint32_t layer = 0; layer < (uint32_t)sr->depth; ++layer) {
+        for (uint32_t y = 0; y < (uint32_t)sr->height; y += rows) {
+            uint32_t count = (uint32_t)sr->height - y;
+            if (count > rows)
+                count = rows;
+            VkBufferImageCopy pull = { .bufferOffset = offset,
+                                       .imageSubresource = { src->aspect, sl, slayer + layer, 1 },
+                                       .imageOffset = { sr->x, sr->y + (int32_t)y, 0 },
+                                       .imageExtent = { (uint32_t)sr->width, count, 1 } };
+            VkBufferImageCopy push = pull;
+            push.imageSubresource = (VkImageSubresourceLayers){ dst->aspect, dl, dlayer + layer, 1 };
+            push.imageOffset = (VkOffset3D){ dr->x, dr->y + (int32_t)y, 0 };
+            VK(vkCmdCopyImageToBuffer)(g.cb, src->image, VK_IMAGE_LAYOUT_GENERAL, g.arena.buf, 1, &pull);
+            nvn_vk_barrier(g.cb);
+            VK(vkCmdCopyBufferToImage)(g.cb, g.arena.buf, dst->image, VK_IMAGE_LAYOUT_GENERAL, 1, &push);
+            nvn_vk_barrier(g.cb);
+        }
+    }
+    written_rect(dst, dl, dlayer, (uint32_t)dr->depth,
+                 (VkRect2D){ { dr->x, dr->y }, { (uint32_t)dr->width, (uint32_t)dr->height } });
+    return RL_OK;
+}
+
 /**
  * @brief nvnCommandBufferCopyTextureToTexture(src, srcView, srcRegion, dst,
  * dstView, dstRegion, flags): a texel copy between same-sized regions of
@@ -13175,6 +13987,18 @@ static int copy_texture_to_texture(replay *r, const nvn_cmd *e)
     if (!nvn_tex_format(src->d.format, &sb, &sw, &sh) || !nvn_tex_format(dst->d.format, &db, &dw, &dh))
         return nvn_vk_stop(r, "nvnCommandBufferCopyTextureToTexture of formats %u and %u", src->d.format,
                            dst->d.format);
+    if (nvn_copy_reinterprets(src->d.format, dst->d.format) && !flags && src->d.samples <= 1 && dst->d.samples <= 1 &&
+        !sv && !dv && !src->decoded && !dst->decoded && sr->width == dr->width && sr->height == dr->height &&
+        sr->depth == dr->depth)
+        return copy_depth_color_words(r, src, dst, sl, slayer, dl, dlayer, sr, dr);
+    bool src_d32 = src->d.format == 52 && src->format == VK_FORMAT_D32_SFLOAT && src->aspect == VK_IMAGE_ASPECT_DEPTH_BIT;
+    bool dst_d32 = dst->d.format == 52 && dst->format == VK_FORMAT_D32_SFLOAT && dst->aspect == VK_IMAGE_ASPECT_DEPTH_BIT;
+    bool color_pair = (src_d32 && dst->aspect == VK_IMAGE_ASPECT_COLOR_BIT && !rgb_component_bytes(dst->d.format)) ||
+                      (dst_d32 && src->aspect == VK_IMAGE_ASPECT_COLOR_BIT && !rgb_component_bytes(src->d.format));
+    if (color_pair && sb == 4 && db == 4 && sw == 1 && sh == 1 && dw == 1 && dh == 1 && !flags && !sv && !dv &&
+        !src->decoded && !dst->decoded && nvn_vk_sample_bits(&src->d) == VK_SAMPLE_COUNT_1_BIT &&
+        nvn_vk_sample_bits(&dst->d) == VK_SAMPLE_COUNT_1_BIT && sr->width == dr->width && sr->height == dr->height)
+        return copy_depth_color_words(r, src, dst, sl, slayer, dl, dlayer, sr, dr);
     nvn_copy_plan plan;
     const char *why = "";
     if (!nvn_copy_plan_of(sr, dr, flags, sb, sw, sh, db, dw, dh, src->aspect == dst->aspect,
@@ -13197,10 +14021,17 @@ static int copy_texture_to_texture(replay *r, const nvn_cmd *e)
         free(blocks);
         return ok ? RL_OK : nvn_vk_stop(r, "nvnCommandBufferCopyTextureToTexture: original blocks unavailable");
     }
-    nvn_vk_written(dst);
-    nvn_vk_begin(r);
+    if (src->image == dst->image && sl == dl && slayer < dlayer + (uint64_t)dr->depth &&
+        dlayer < slayer + (uint64_t)sr->depth && sr->x < (int64_t)dr->x + dr->width &&
+        dr->x < (int64_t)sr->x + sr->width && sr->y < (int64_t)dr->y + dr->height &&
+        dr->y < (int64_t)sr->y + sr->height)
+        return nvn_vk_stop(r, "nvnCommandBufferCopyTextureToTexture: overlapping regions within one image");
+    if (!nvn_vk_begin_report(r, NULL))
+        return RL_PENDING;
     nvn_vk_barrier(g.cb);
     bool flip = (flags & NVN_COPY_MIRROR_Z) && sw == 1 && sh == 1;
+    if (!rc_cur && !dl && !dlayer)
+        nvn_motion_ui_written(dst);
     /* Array layers never interpolate. A volume blit, in contrast, filters across the whole Z interval. */
     bool volume_blit = sv && dv && !plan.texel_copy;
     for (int32_t i = 0; i < (volume_blit ? 1 : dr->depth); i++) {
@@ -13225,6 +14056,8 @@ static int copy_texture_to_texture(replay *r, const nvn_cmd *e)
         }
     }
     nvn_vk_barrier(g.cb);
+    written_rect(dst, dl, dlayer, (uint32_t)dr->depth,
+                 (VkRect2D){ { dr->x, dr->y }, { (uint32_t)dr->width, (uint32_t)dr->height } });
     if (nvn_flash_on()) {
         nvn_trace_note("copy", "\"from\":\"0x%llx\",\"to\":\"0x%llx\",\"from_format\":%u,\"to_format\":%u,\"texel_copy\":%d",
                        (unsigned long long)src->storage, (unsigned long long)dst->storage, src->d.format, dst->d.format,
@@ -13326,7 +14159,9 @@ int nvn_vk_downsample(replay *r, const nvn_cmd *e, const nvn_view views[2])
     const char *why = "";
     if (!nvn_msaa_resolve(r, src, layers[0], target, dst->format, w, h, &why))
         return nvn_vk_stop(r, "%s from a texture of %u samples: %s", name, src->d.samples, why);
-    nvn_vk_written(dst);
+    written_rect(dst, level, layers[1], 1, (VkRect2D){ { 0, 0 }, { w, h } });
+    if (!rc_cur && !level && !layers[1])
+        nvn_motion_ui_written(dst);
     return RL_OK;
 }
 
@@ -13501,9 +14336,11 @@ static int copy_buffer_to_texture(replay *r, const nvn_cmd *e)
             rl_vkdev_read_end();
         }
     }
-    nvn_vk_written(dst);
-    nvn_vk_begin(r);
+    if (!nvn_vk_begin_report(r, NULL))
+        return RL_PENDING;
     nvn_vk_barrier(g.cb);
+    if (!rc_cur && !level && (is3d ? !rg->z : !layer))
+        nvn_motion_ui_written(dst);
     VkBufferImageCopy bic[2] = { {
         .bufferOffset = off,
         .bufferRowLength = component ? 0 : p.row_texels,
@@ -13516,6 +14353,8 @@ static int copy_buffer_to_texture(replay *r, const nvn_cmd *e)
         copy_ds_regions(bic, count);
     VK(vkCmdCopyBufferToImage)(g.cb, nvn_vk_arena_buf(), dst->image, VK_IMAGE_LAYOUT_GENERAL, ds ? 2 : 1, bic);
     nvn_vk_barrier(g.cb);
+    written_rect(dst, level, layer, (uint32_t)rg->depth,
+                 (VkRect2D){ { rg->x, rg->y }, { (uint32_t)rg->width, (uint32_t)rg->height } });
     if (nvn_flash_on()) {
         nvn_trace_note("copy_buffer", "\"buffer\":\"0x%llx\",\"to\":\"0x%llx\",\"format\":%u,\"bytes\":%llu",
                        (unsigned long long)e->x[1], (unsigned long long)dst->storage, dst->d.format,
@@ -13596,7 +14435,8 @@ static int copy_texture_to_buffer(replay *r, const nvn_cmd *e)
         bic.bufferOffset = off;
         bic.bufferRowLength = p.row_texels;
         bic.bufferImageHeight = p.image_rows;
-        nvn_vk_begin(r);
+        if (!nvn_vk_begin_report(r, NULL))
+            return RL_PENDING;
         nvn_vk_barrier(g.cb);
         VK(vkCmdCopyImageToBuffer)(g.cb, src->image, VK_IMAGE_LAYOUT_GENERAL, (VkBuffer)pool, 1, &bic);
         nvn_vk_barrier(g.cb);
@@ -13625,7 +14465,10 @@ static int copy_texture_to_buffer(replay *r, const nvn_cmd *e)
         copy = malloc(bytes);
         ok = copy && nvn_vk_flush(r) && copy_blocks(r, src, level, layer, rg, copy, row * rows, false);
     } else {
-        nvn_vk_begin(r);
+        if (!nvn_vk_begin_report(r, NULL)) {
+            nvn_vk_staging_free(&s);
+            return RL_PENDING;
+        }
         nvn_vk_barrier(g.cb);
         VkBufferImageCopy regions[2] = { bic };
         if (ds) {
@@ -13726,7 +14569,7 @@ static int clear_texture(replay *r, const nvn_cmd *e)
 int nvn_vk_clear_image(replay *r, vimg *v, uint32_t level, uint32_t layer, uint32_t layers, VkRect2D clear,
                        const uint8_t val[16], const char *what)
 {
-    nvn_vk_written(v);
+    defer_sync(v);
     rt t = { .v = v, .level = level, .layer = layer, .format = v->format };
     return clear_slices(r, t, layers, clear, val, 0xf, what);
 }
@@ -13906,6 +14749,9 @@ static int run_one(replay *r, const nvn_cmd *e)
             return nvn_vk_stop(r, "more than %u fence syncs in one command set", r->nsyncs);
         r->syncs[r->nsyncs++] = e->x[1];
         return RL_OK;
+    case NVN_CMD_RESOLVE_DEPTH_BUFFER:
+        nvn_vk_game_barrier(r);
+        return RL_OK;
     case NVN_CMD_SET_ZCULL_ZF32_COMPRESSION_ENABLE:
         /* Lossless D32 storage hint: Vulkan owns the encoding. No change to depth or samples passed. */
         return RL_OK;
@@ -13925,6 +14771,7 @@ static int run_one(replay *r, const nvn_cmd *e)
         return RL_OK;
     case NVN_CMD_SAVE_ZCULL_DATA:
     case NVN_CMD_RESTORE_ZCULL_DATA:
+        return zcull_transfer(r, e);
     case NVN_CMD_WAIT_SYNC:
     case NVN_CMD_SET_TEXTURE_POOL:
     case NVN_CMD_SET_SAMPLER_POOL:
@@ -14917,6 +15764,14 @@ static struct {
 
 void nvn_vk_count_guest_call(const char *name) { getter_count(name); }
 
+uint64_t nvn_vk_guest_call_count(const char *name)
+{
+    for (uint32_t i = 0; i < 64; i++)
+        if (__atomic_load_n(&gc.name[i], __ATOMIC_ACQUIRE) == name)
+            return atomic_load_explicit(&gc.n[i], memory_order_relaxed);
+    return 0;
+}
+
 static void getter_count(const char *name)
 {
     /* any thread that replays counts: a name takes the first free entry with a compare-and-swap */
@@ -15229,8 +16084,8 @@ static void images_report(void)
             rows[k++] = (img_row){ g.images[i]->d.pool, g.images[i]->storage, g.images[i]->memory_size,
                                    g.images[i]->d.size, g.images[i]->made_present, g.images[i]->used_present };
     uint64_t now = g.presents;
-    uint64_t live = image_bytes_live, sys = image_bytes_sysmem;
-    uint32_t retired = g.nretired;
+    uint64_t live = image_bytes_live, sys = image_bytes_sysmem, cached = reusable_bytes;
+    uint32_t retired = g.nretired, cached_images = nreusable;
     if (take)
         nvn_unlock();
     if (!rows && n)
@@ -15296,11 +16151,11 @@ static void images_report(void)
            "host images: %u holding %.1f MiB of device memory, %.1f MiB of it in system memory (%llu moved to the device, "
            "%.1f MiB; %llu decoded ASTC moved back to system memory, %.1f MiB; %u retired, waiting to be freed; %llu "
            "superseded by a newer image over their storage so far, %.1f MiB; %llu ASTC images made by a copy of an identical "
-           "decoded one, %.1f MiB); %s",
+           "decoded one, %.1f MiB); reuse cache: %u images, %.1f MiB; %s",
            k, (double)live / 1048576.0, (double)sys / 1048576.0, (unsigned long long)moved_images,
            (double)moved_bytes / 1048576.0, (unsigned long long)demoted_images, (double)demoted_bytes / 1048576.0, retired, (unsigned long long)superseded_images,
            (double)superseded_bytes / 1048576.0, (unsigned long long)astc_reused_images,
-           (double)astc_reused_bytes / 1048576.0, by_pool);
+           (double)astc_reused_bytes / 1048576.0, cached_images, (double)cached / 1048576.0, by_pool);
 }
 
 static void lock_waited(int64_t ns);
@@ -15565,6 +16420,7 @@ void nvn_vk_replay_yield(void)
     /* Between two commands: what the replay recorded is in the open batch, and a present appends after it (closing an
      * open pass as an upload does), so the frame it shows has every command recorded before it. */
     cs_guest_handoff();
+    nvn_core_leave();
     park.parked = true;
     park.yields++;
     while (__atomic_load_n(&park.want, __ATOMIC_ACQUIRE) || park.active)
@@ -15593,6 +16449,8 @@ void nvn_present_lock(void)
     t_lock_held = true;
     lp_wait_off();
     /* Another present may hold it parked-for: wait for that one, never for the replay. */
+    if (park.active)
+        nvn_core_leave();
     while (park.active)
         pthread_cond_wait(&park.cv, &g.lock);
     __atomic_fetch_sub(&park.want, 1, __ATOMIC_ACQ_REL);
@@ -15829,6 +16687,10 @@ static bool range_ender(uint32_t op)
         case NVN_CMD_WAIT_SYNC:
         case NVN_CMD_FENCE_SYNC:
         case NVN_CMD_COPY_BUFFER_TO_BUFFER:
+        case NVN_CMD_RESOLVE_DEPTH_BUFFER:
+        case NVN_CMD_DRAW_TEXTURE:
+        case NVN_CMD_RESTORE_ZCULL_DATA:
+        case NVN_CMD_SAVE_ZCULL_DATA:
             ends = true;
             break;
         default: {
@@ -16410,10 +17272,24 @@ static const char *par_prepare(range_merge *m, vk_run *u)
         nvn_effect *e = &par.rc->effects.v[i];
         switch (e->kind) {
         case NVN_STAT_CMD:
+        case NVN_STAT_NOTE:
         case NVN_STAT_CALL: nvn_stats_prepare(e); break;
         case NVN_COUNT:
         case NVN_PROGRAM_RAN:
         case NVN_TEXTURES_RECORDED: break;
+        case NVN_IMAGE_WRITE:
+        case NVN_IMAGE_RECT: {
+            vimg *v = e->image_write.image;
+            bool live = false;
+            for (uint32_t j = 0; j < g.nimages; j++)
+                live |= g.images[j] == v;
+            if (!live || v->sync_pending || v->alias_epoch != g.alias_epoch + 1 || v->naliases)
+                return "written image is not a current alias-free resident";
+            if (!v->written || !v->written_at || !v->alias_checked || v->armed_idle || v->alias_armed ||
+                getenv("RELIFT_NVN_IMAGE_WATCH"))
+                return "image write requires owner tracking";
+            break;
+        }
         case NVN_POOL_STORE: return "pool store may require migration";
         default: return "unknown range effect";
         }
@@ -16445,6 +17321,23 @@ static const char *par_prepare(range_merge *m, vk_run *u)
 
 /* Publication point. check_publish.py follows this entire call graph. The
  * scheduler notifies the consumer only after the transaction is complete. */
+static void publish_resident_write(const nvn_effect *e)
+{
+    vimg *v = e->image_write.image;
+    v->black_border = false;
+    v->written = v->drawn = ++g.write_stamp;
+    v->drawn_present = g.presents;
+    v->cpu_newer = false;
+    memset(&v->overwrite, 0, sizeof v->overwrite);
+    if (e->kind == NVN_IMAGE_RECT) {
+        v->overwrite.level = e->image_write.level;
+        v->overwrite.layer = e->image_write.layer;
+        v->overwrite.layers = e->image_write.layers;
+        v->overwrite.rect = (VkRect2D){ { e->image_write.x, e->image_write.y },
+                                        { e->image_write.width, e->image_write.height } };
+    }
+}
+
 static void par_publish(range_merge *m, vk_run *u, uint32_t draws, int64_t h0, int64_t j0)
 {
     int64_t j1 = now_ns();
@@ -16471,6 +17364,8 @@ static void par_publish(range_merge *m, vk_run *u, uint32_t draws, int64_t h0, i
             __atomic_fetch_add(e->count.counter, e->count.delta, __ATOMIC_RELAXED);
         else if (e->kind == NVN_TEXTURES_RECORDED)
             nvn_texset_publish_uses();
+        else if (e->kind == NVN_IMAGE_WRITE || e->kind == NVN_IMAGE_RECT)
+            publish_resident_write(e);
         else if (e->kind == NVN_PROGRAM_RAN)
             rl_frame_program_ran(e->program);
     }
@@ -16504,7 +17399,8 @@ static par_result par_try(vk_run *u, uint32_t pos)
     /* Resolve feature gates on the owner, before beginning a batch or posting any
      * prefix. Motion includes object capture, which always needs rl_motion_wanted. */
     if (rl_gpumem_on() || nvn_diff_on() || nvn_mirror_check_on() || nvn_gpucount_on() || nvn_pool_use_on() || nvn_rd_stats_flag > 0 || kind_on() || nvn_draw_owner_stats() || u->r.st->xfb.on || nvn_draw_tracing() || nvn_label_on() || nvn_flash_on() || nvn_gpuprof_on() ||
-        nvn_crumb_active() || nvn_scene_asked() || nvn_motion_active())
+        nvn_crumb_active() || nvn_scene_asked() || nvn_motion_active() || rl_post_ssaa_scale() ||
+        (RC()->open_pass.open && requested_ssaa))
         return PAR_REFUSED;
     /* A draw may be disabled or may stage descriptor writes before beginning
      * its batch. Never open a speculative batch for those commands: even a
@@ -16800,6 +17696,7 @@ static bool op_is_work(uint32_t op)
     switch (op) {
     case NVN_CMD_DISPATCH_COMPUTE:
     case NVN_CMD_DISPATCH_COMPUTE_INDIRECT:
+    case NVN_CMD_DRAW_TEXTURE:
     case NVN_CMD_DRAW_ARRAYS:
     case NVN_CMD_DRAW_ARRAYS_INSTANCED:
     case NVN_CMD_DRAW_ELEMENTS_INSTANCED:
@@ -16809,6 +17706,10 @@ static bool op_is_work(uint32_t op)
     case NVN_CMD_DRAW_ELEMENTS_INDIRECT:
     case NVN_CMD_MULTI_DRAW_ARRAYS_INDIRECT_COUNT:
     case NVN_CMD_MULTI_DRAW_ELEMENTS_INDIRECT_COUNT:
+    case NVN_CMD_DRAW_MESH_TASKS_3D:
+    case NVN_CMD_DRAW_MESH_TASKS_3D_INDIRECT:
+    case NVN_CMD_MULTI_DRAW_MESH_TASKS_3D_INDIRECT:
+    case NVN_CMD_MULTI_DRAW_MESH_TASKS_3D_INDIRECT_COUNT:
     case NVN_CMD_DRAW_MESH_TASKS:
     case NVN_CMD_DRAW_MESH_TASKS_INDIRECT:
     case NVN_CMD_MULTI_DRAW_MESH_TASKS_INDIRECT:
@@ -16839,6 +17740,10 @@ static bool chunk_due_now(int rc)
         return false;
     if (chunk_work_on() && RC()->batch_work < chunk_work_min())
         return false;
+    if (RC()->open_pass.open && !RC()->open_cs.open &&
+        nvn_vk_tile_chunk(tile_replay_limit, RC()->open_pass.ncolor, RC()->open_pass.has_depth, RC()->open_pass.draws) &&
+        midpass_on())
+        return true;
     return nvn_vk_chunk_due(now_ns() - g_batch_t0, RC()->open_pass.open && !midpass_on(), RC()->open_cs.open, chunk_ns(),
                             device_busy_now());
 }
@@ -16930,6 +17835,7 @@ static bool op_listed_store_only(uint32_t op)
     case NVN_CMD_SET_ALPHA_REF:
     case NVN_CMD_SET_POINT_SIZE:
     case NVN_CMD_SET_LINE_WIDTH:
+    case NVN_CMD_SET_SUBPIXEL_PRECISION_BIAS:
     case NVN_CMD_SET_BLEND_COLOR:
     case NVN_CMD_SET_RENDER_ENABLE:
     case NVN_CMD_SET_RENDER_ENABLE_CONDITIONAL:
@@ -17044,9 +17950,9 @@ static bool store_fast_on(void)
 #endif
 }
 
-unsigned nvn_pump_gate_before(nvn_pump_gate *gate, uint32_t op, bool fast_allowed)
+unsigned nvn_pump_gate_before(nvn_pump_gate *gate, bool store_only, bool fast_allowed)
 {
-    if (fast_allowed && op_store_only(op) && gate->run < NVN_STORE_FAST_RUN_MAX) {
+    if (fast_allowed && store_only && gate->run < NVN_STORE_FAST_RUN_MAX) {
         gate->run++;
         gate->owed = true;
         return NVN_GATE_FAST;
@@ -17111,10 +18017,11 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
         const char *on = getenv("RELIFT_NVN_GPU_TRACE");
         gpu_trace_env = on && *on && strcmp(on, "0");
     }
-    bool fast_allowed = !nvn_trace_active && !nvn_trace_watching && !gpu_trace_env && !sync_each_command() &&
-                        op_store_only(e->op) && store_fast_on();
-    unsigned gate = nvn_pump_gate_before(&pump_gate, e->op, fast_allowed);
-    store_run_note(op_store_only(e->op));
+    bool store_only = op_store_only(e->op);
+    bool fast_allowed = store_only && !nvn_trace_active && !nvn_trace_watching && !gpu_trace_env &&
+                        !sync_each_command() && store_fast_on();
+    unsigned gate = nvn_pump_gate_before(&pump_gate, store_only, fast_allowed);
+    store_run_note(store_only);
     if (gate & NVN_GATE_FAST) {
         replay *r = &((vk_run *)user)->r;
         r->s = s;
@@ -17480,12 +18387,15 @@ static void run_unlock(bool queued)
 
 int nvn_vk_run(rl_ctx *c, const uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
 {
+    nvn_warm_activity(false);
 #if defined(RL_CHECKS) && !defined(_WIN32)
     /* Recorder-unit fixtures also install fake devices. Arm differential
      * recording only when a fixture enters the real NVN replay path. */
     if (getenv("NVN_FIXTURE_TRACE") && !getenv("NVN_DIFF_TRACE") &&
-        setenv("NVN_DIFF_TRACE", getenv("NVN_FIXTURE_TRACE"), 1))
-        abort();
+        setenv("NVN_DIFF_TRACE", getenv("NVN_FIXTURE_TRACE"), 1)) {
+        static const char why[] = "cannot enable NVN fixture tracing";
+        rl_check_fail("nvn", why);
+    }
 #endif
     if (!up(c))
         return NVN_PENDING();
@@ -17493,6 +18403,7 @@ int nvn_vk_run(rl_ctx *c, const uint8_t *mem, uint64_t queue, const nvn_cmdset *
     nvn_sched_item *items;
     uint32_t n;
     uint64_t bad;
+    bool adjacent = nvn_async_adjacent_submit(queue);
     bool queued = lp_take("nvn_vk_run");
     if (!queued && !lock_held_here())
         nvn_lock();
@@ -17505,9 +18416,14 @@ int nvn_vk_run(rl_ctx *c, const uint8_t *mem, uint64_t queue, const nvn_cmdset *
         run_unlock(queued);
         return rc;
     }
-    for (uint32_t i = 0; i < n; i++)
+    for (uint32_t i = 0; i < n; i++) {
         if (items[i].e->op == NVN_CMD_FENCE_SYNC)
             nvn_sync_fenced(items[i].e->x[1]);
+        if (items[i].e->op == NVN_CMD_SIGNAL_EVENT || items[i].e->op == NVN_CMD_WAIT_EVENT ||
+            items[i].e->op == NVN_CMD_WAIT_SYNC || items[i].e->op == NVN_CMD_REPORT_VALUE ||
+            items[i].e->op == NVN_CMD_REPORT_COUNTER)
+            adjacent = false;
+    }
     if (kind_on() && repeat_on())
         repeat_note(items, n, g.presents);
     vk_run *u = calloc(1, sizeof *u);
@@ -17557,8 +18473,9 @@ int nvn_vk_run(rl_ctx *c, const uint8_t *mem, uint64_t queue, const nvn_cmdset *
         nvn_attr_end();
         nvn_attr_begin("replay: submit");
     }
+    adjacent = adjacent && !lp.submit && !sched.pending && done && !done->next && done->user == u;
     lp.submit = false;
-    if (rc == RL_OK && !nvn_vk_submit(&u->r))
+    if (rc == RL_OK && !finish_queue_submit(&u->r, adjacent, n * sizeof(nvn_cmd)))
         rc = nvn_vk_fatal(c, "the host device failed a submit");
     if (NVN_ATTR_ON())
         nvn_attr_end();
@@ -17722,7 +18639,7 @@ static uint32_t integer_texel_bytes(VkFormat f)
  * copied bit for bit for 4-byte integer formats (a blit cannot convert integers). False for integer formats of
  * other sizes.
  */
-static bool blit_rgba8(replay *r, vimg *v, VkImage *img, VkDeviceMemory *memory)
+static bool blit_rgba8(replay *r, vimg *v, VkImage *img, VkDeviceMemory *memory, const char *tool)
 {
     uint32_t int_bytes = integer_texel_bytes(v->format);
     if (int_bytes && int_bytes != 4)
@@ -17749,7 +18666,8 @@ static bool blit_rgba8(replay *r, vimg *v, VkImage *img, VkDeviceMemory *memory)
     if (t < 0 || VK(vkAllocateMemory)(g.dev, &mai, NULL, memory) != VK_SUCCESS ||
         VK(vkBindImageMemory)(g.dev, *img, *memory, 0) != VK_SUCCESS)
         return false;
-    nvn_vk_begin(r);
+    if (!nvn_vk_begin_report(r, tool))
+        return false;
     VkImageMemoryBarrier ib = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
                                 .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
                                 .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
@@ -17792,10 +18710,10 @@ uint8_t *nvn_vk_read_rgba8(replay *r, vimg *v)
         free(px);
         return NULL;
     }
-    bool ok = direct || blit_rgba8(r, v, &tmp, &tmp_mem);
+    bool ok = direct ? nvn_vk_begin_report(r, "diagnostic RGBA readback")
+                     : blit_rgba8(r, v, &tmp, &tmp_mem, "diagnostic RGBA conversion");
     if (ok) {
-        nvn_vk_begin(r);
-        VkBufferImageCopy bic = { .imageSubresource = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1 },
+        VkBufferImageCopy bic = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
                                   .imageExtent = { v->d.width, v->d.height, 1 } };
         VK(vkCmdCopyImageToBuffer)(g.cb, direct ? v->image : tmp, VK_IMAGE_LAYOUT_GENERAL, s.buf, 1, &bic);
         nvn_vk_barrier(g.cb);
@@ -17878,10 +18796,9 @@ static uint8_t *present_readback(replay *r, vimg *v)
         return NULL;
     VkImage tmp = NULL;
     VkDeviceMemory tmp_mem = NULL;
-    bool ok = direct || blit_rgba8(r, v, &tmp, &tmp_mem);
+    bool ok = direct ? nvn_vk_begin_report(r, NULL) : blit_rgba8(r, v, &tmp, &tmp_mem, NULL);
     if (ok) {
-        nvn_vk_begin(r);
-        VkBufferImageCopy bic = { .imageSubresource = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1 },
+        VkBufferImageCopy bic = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
                                   .imageExtent = { v->d.width, v->d.height, 1 } };
         VK(vkCmdCopyImageToBuffer)(g.cb, direct ? v->image : tmp, VK_IMAGE_LAYOUT_GENERAL, pres_buf.s.buf, 1, &bic);
         nvn_vk_barrier(g.cb);
@@ -17939,11 +18856,10 @@ static bool present_to_slot(replay *r, vimg *v, const uint32_t rect[4], const rl
     bool direct = native || v->format == VK_FORMAT_R8G8B8A8_UNORM || v->format == VK_FORMAT_R8G8B8A8_SRGB;
     VkImage tmp = NULL;
     VkDeviceMemory tmp_mem = NULL;
-    bool ok = direct || blit_rgba8(r, v, &tmp, &tmp_mem);
+    bool ok = direct ? nvn_vk_begin_report(r, NULL) : blit_rgba8(r, v, &tmp, &tmp_mem, NULL);
     VkImage from = native ? native : direct ? v->image : tmp;
     VkImage slot = (VkImage)(uintptr_t)s->image;
     if (ok) {
-        nvn_vk_begin(r);
         VkImageMemoryBarrier ib = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
                                     .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
                                     .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
@@ -17971,12 +18887,11 @@ static bool present_to_slot(replay *r, vimg *v, const uint32_t rect[4], const rl
                                  NULL, 1, &ib);
         nvn_gpuprof_mark("present copy");
         if (g.timeline_ok && !tmp && present_queued()) {
-            ok = nvn_vk_submit(r);
-            *after = ok ? g.timeline_value : 0;
-            *host = g.timeline_host;
-            /* A value the host signals is waited for on the CPU by the presenter, so it need not be on the queue. */
-            if (!*host)
-                submit_handed_to(*after);
+            ok = nvn_vk_submit(r) && submit_handed_to(g.timeline_value);
+            if (ok) {
+                *after = g.timeline_value;
+                *host = g.timeline_host;
+            }
         } else {
             ok = nvn_vk_flush(r);
         }
@@ -17988,6 +18903,59 @@ static bool present_to_slot(replay *r, vimg *v, const uint32_t rect[4], const rl
     return ok;
 }
 
+#ifdef RL_NVN_BEGIN_TEST
+#include "nvn_begin_check.h"
+
+bool nvn_vk_test_present_slot(replay *r, vimg *v, VkImage image, uint64_t *after, bool *host)
+{
+    rl_present_slot slot = {.image = (uint64_t)(uintptr_t)image};
+    return present_to_slot(r, v, (const uint32_t[]){0, 0, v->d.width, v->d.height}, &slot, after, 0, host);
+}
+
+void nvn_vk_test_begin_case(replay *r, vimg *v, nvn_begin_vk_case which)
+{
+    const VkImageSubresourceRange rr = range_of(v);
+    switch (which) {
+    case BEGIN_ASTC_GPU:
+        (void)upload_astc_gpu(r, v, rr, 16, 4, 4);
+        break;
+    case BEGIN_ASTC_BC:
+        (void)upload_astc_bc(r, v, rr, 16, 4, 4);
+        break;
+    case BEGIN_CLEAR_MSAA:
+        (void)upload_multisample(r, v);
+        break;
+    case BEGIN_ALIAS_COPY: {
+        vimg src = *v;
+        uint64_t stamp = g.write_stamp;
+        g.write_stamp = src.drawn = src.written = v->written + 1;
+        vimg *aliases[] = { &src };
+        v->aliases = aliases;
+        v->naliases = 1;
+        v->alias_epoch = g.alias_epoch + 1;
+        (void)sync_from(r, v);
+        g.write_stamp = stamp;
+        v->aliases = NULL;
+        v->naliases = 0;
+        v->alias_epoch = 0;
+        break;
+    }
+    case BEGIN_PRESENT_READBACK:
+        free(present_readback(r, v));
+        break;
+    case BEGIN_PRESENT_SLOT: {
+        uint64_t after;
+        bool host;
+        rl_present_slot slot = { 0 };
+        (void)present_to_slot(r, v, (uint32_t[]){ 0, 0, v->d.width, v->d.height }, &slot, &after, 0, &host);
+        break;
+    }
+    }
+}
+
+int nvn_vk_test_begin_command(replay *r, const nvn_cmd *cmd) { return run_cmd(r, cmd); }
+#endif
+
 /** @brief Capture the same RGBA source as present_to_slot when there is no presenter. */
 static void present_watch_only(replay *r, vimg *v, const uint32_t rect[4], uint64_t frame)
 {
@@ -17996,7 +18964,7 @@ static void present_watch_only(replay *r, vimg *v, const uint32_t rect[4], uint6
     bool direct = v->format == VK_FORMAT_R8G8B8A8_UNORM || v->format == VK_FORMAT_R8G8B8A8_SRGB;
     VkImage tmp = NULL;
     VkDeviceMemory tmp_mem = NULL;
-    if (direct || blit_rgba8(r, v, &tmp, &tmp_mem)) {
+    if (direct || blit_rgba8(r, v, &tmp, &tmp_mem, "flash present conversion")) {
         nvn_flash_present_record(r, direct ? v->image : tmp, rect, frame);
         /* Even if signature allocation failed, the conversion must finish before tmp is freed. */
         if (!tmp || nvn_vk_flush(r))
@@ -18059,11 +19027,10 @@ static void *reap_main(void *arg)
                                    .semaphoreCount = 1,
                                    .pSemaphores = &g.timeline,
                                    .pValues = &v };
-        VkResult vr = rl_vkdev_result(VK(vkWaitSemaphores)(g.dev, &wi, UINT64_MAX));
+        if (submit_handed_to(v))
+            (void)rl_vkdev_result(VK(vkWaitSemaphores)(g.dev, &wi, UINT64_MAX));
         int64_t t = now_ns();
         pthread_mutex_lock(&reap.mu);
-        /* A failed wait (a lost device) still moves on, so no acquire waits forever. */
-        (void)vr;
         reap.at[v % REAP_RING] = t;
         reap.reached = v;
         pthread_cond_broadcast(&reap.cv);
@@ -18142,14 +19109,14 @@ static int64_t pace_shown(uint64_t k)
     int64_t earliest = pace.call_at[i], done = reaped_at(pace.value[i]);
     /* GPU completion still gates reuse, but its host timestamp is not a guest clock deadline. */
     if (!hos_fixed() && done > earliest)
-        earliest = done;
+        earliest = nvn_vsync_after(done);
     if (k && k + PACE_RING > pace.n) {
         int64_t prev = pace_shown(k - 1);
-        int64_t after = prev + 1 + (int64_t)(pace.interval[i] > 1 ? pace.interval[i] - 1 : 0) * nvn_vsync_period();
+        int64_t after = vi_vsync_interval(prev, pace.interval[i]);
         if (after > earliest)
             earliest = after;
     }
-    pace.shown[i] = earliest == pace.call_at[i] ? earliest : nvn_vsync_after(earliest);
+    pace.shown[i] = earliest;
     return pace.shown[i];
 }
 
@@ -18159,8 +19126,12 @@ static void pace_present(uint32_t interval, uint64_t source)
     if (mode == 3 || interval == 0)
         return;
     int64_t now = hos_fixed() ? (int64_t)hos_clock_ns() : now_ns();
-    int64_t earliest = pace.last + (int64_t)(interval > 1 ? interval - 1 : 0) * nvn_vsync_period();
-    int64_t at = nvn_vsync_after(now > earliest ? now : earliest);
+    int64_t at = nvn_vsync_after(now);
+    if (pace.last) {
+        int64_t earliest = vi_vsync_interval(pace.last, interval);
+        if (at < earliest)
+            at = earliest;
+    }
     pace.last = at;
     if (mode == 2) {
         nvn_vsync_wait(at);
@@ -18464,8 +19435,15 @@ static rl_window *present_window(uint32_t w, uint32_t h)
     static rl_window *win;
     const rl_window_backend *b = rl_window_backend_current();
     pthread_mutex_lock(&open_lock);
-    if (!win && b && b->open)
+    if (!win && b && b->open) {
         win = b->open("relift", w, h);
+        if (win) {
+            rl_present_set_shown_hook(vi_host_flip);
+#ifdef __ANDROID__
+            rl_present_set_panel_hook(vi_host_panel);
+#endif
+        }
+    }
     rl_window *got = win;
     pthread_mutex_unlock(&open_lock);
     return got;
@@ -18537,9 +19515,9 @@ void nvn_cmd_bind_sets(VkPipelineBindPoint at, VkPipelineLayout layout, uint32_t
         }
     if (lo >= hi)
         return;
-    /* A bind with another layout can disturb the sets above it that were bound with the first. */
-    for (uint32_t k = first + n; k < 8; k++)
-        if (RC()->held.sets[at][k].layout != layout)
+    /** An incompatible bind can disturb cached descriptor sets outside the bound range. */
+    for (uint32_t k = 0; k < 8; k++)
+        if ((k < first || k >= first + n) && RC()->held.sets[at][k].layout != layout)
             memset(&RC()->held.sets[at][k], 0, sizeof RC()->held.sets[at][k]);
     for (uint32_t i = lo; i < hi; i++) {
         RC()->held.sets[at][first + i].layout = layout;
@@ -18669,6 +19647,11 @@ void nvn_vk_frame_end_reports(double frames, double replay_ms)
     }
 }
 
+bool nvn_vk_report_due(uint64_t elapsed, bool forced, int64_t stats_every, bool profiling)
+{
+    return forced || (elapsed >= PRESENT_RATE_NS && (stats_every > 0 || profiling));
+}
+
 static void present_rate(uint64_t total)
 {
     static uint64_t last_ns, last_total;
@@ -18679,6 +19662,10 @@ static void present_rate(uint64_t total)
     }
     if (now - last_ns < PRESENT_RATE_NS && !rate_forced)
         return;
+    if (!nvn_vk_report_due(now - last_ns, rate_forced, rl_setting_int("stats.every"), nvn_gpuprof_on())) {
+        last_ns = now;
+        return;
+    }
     rate_forced = false;
     static struct timespec cpu_prev;
     struct timespec cpu;
@@ -18862,6 +19849,9 @@ static void present_rate(uint64_t total)
     static uint64_t takes0, harvest0[2];
     uint64_t takes = nvn_mirror_takes(), harvest[2];
     nvn_track_mark_stats(harvest);
+    char watch_report[512];
+    nvn_watch_report(watch_report, sizeof watch_report, frames);
+    rl_log(RL_LOG_INFO, "nvn", "%s", watch_report);
     if (up || down || read)
         rl_log(RL_LOG_INFO, "nvn",
                "per present: mirror uploads %.1f KiB in %.2f syncs, read back %.1f KiB (%.1f pages marked), changed %.1f KiB; "
@@ -19065,7 +20055,7 @@ static bool capture_async(replay *r, vimg *v, const uint32_t rect[4], uint32_t w
                               .imageExtent = { v->d.width, v->d.height, 1 } };
     VK(vkCmdCopyImageToBuffer)(g.cb, v->image, VK_IMAGE_LAYOUT_GENERAL, j->st.buf, 1, &bic);
     nvn_vk_barrier(g.cb);
-    if (!nvn_vk_submit(r)) {
+    if (!nvn_vk_submit(r) || !submit_handed_to(g.timeline_value)) {
         nvn_vk_staging_free(&j->st);
         free(j);
         return false;
@@ -19149,7 +20139,7 @@ int nvn_present(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t texture,
     nvn_vk_arm_idle();
     /* Every SUPERSEDE_EVERY presents: host images whose storage a newer image took over, idle a while, go. */
     if (n % SUPERSEDE_EVERY == 0)
-        (void)nvn_vk_retire_superseded(SUPERSEDE_IDLE);
+        (void)nvn_vk_retire_superseded(&r, SUPERSEDE_IDLE);
     /* Every DEMOTE_EVERY presents: decoded ASTC images no draw, copy or target used for DEMOTE_IDLE presents go back to
      * system memory (at most DEMOTE_BYTES a time), where the registered sync's handles still read the same texels. */
     if (n % DEMOTE_EVERY == DEMOTE_EVERY / 2)
@@ -19158,7 +20148,8 @@ int nvn_present(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t texture,
         tline.cal = nvn_vk_calibrate(&tline.cal_gpu, &tline.cal_ns);
         tline_put("P %llu %lld %ld\n", (unsigned long long)n, (long long)pres_t0, tline_tid());
         pthread_mutex_lock(&tline.mu);
-        fflush(tline.f);
+        if (tline.f)
+            fflush(tline.f);
         pthread_mutex_unlock(&tline.mu);
     }
     nvn_trace_present(NULL);
@@ -19173,9 +20164,12 @@ int nvn_present(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t texture,
     bool capture = cropped && vkf_capture_due(&frame);
     bool counted = false, busy = false, acquired = false;
     rl_present_slot slot;
+    uint64_t hud_field = 0;
+    bool hud_refused = false;
     if (cropped)
         rl_frame_set_picture(rect[2], rect[3]);
     if (cropped && b && b->open) {
+        nvn_core_leave();
         pthread_mutex_unlock(&g.lock);
         if (rl_warmup_active())
             rl_warmup_game_started();
@@ -19189,11 +20183,15 @@ int nvn_present(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t texture,
     uint32_t nrect[4] = { 0, 0, rect[2], rect[3] };
     if (shown && pres) {
         nvn_motion_present(&r, v, rect, interval);
+        hud_refused = nvn_motion_hud_refused(&hud_field);
         VkImage native;
         (void)nvn_motion_native_shown(&native, nrect);
         /* Finish the native resolve before sizing the slot, but never acquire
          * it with the replay lock RC()->held. A busy mailbox keeps its picture. */
         pthread_mutex_unlock(&g.lock);
+#ifdef __ANDROID__
+        rl_present_source_rate(pres, interval && interval <= 4 ? 60 / interval : 0);
+#endif
         acquired = rl_present_slot_try_begin(pres, nrect[2], nrect[3], &slot, &busy);
         pthread_mutex_lock(&g.lock);
         lp_wait_off();
@@ -19203,6 +20201,8 @@ int nvn_present(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t texture,
             rl_present_slot_abort(pres, &slot);
     }
     if (shown && acquired) {
+        slot.fg_hud_refused = hud_refused;
+        slot.fg_hud_field = hud_field;
         uint64_t after = 0;
         bool host = false;
         if (!present_to_slot(&r, v, rect, &slot, &after, n, &host)) {
@@ -19252,7 +20252,7 @@ int nvn_present(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t texture,
     }
     free(px);
     nvn_present_unlock();
-    if (!v)
+    if (!v || r.begin_failed)
         return NVN_PENDING();
     if (!shown)
         return nvn_vk_fatal(c, "cannot present texture 0x%llx (format %u): its copy to the window failed",
@@ -19286,8 +20286,10 @@ int nvn_present(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t texture,
         rl_capture_present_end();
     }
     nvn_core_return();
-    if (n == 0)
+    if (n == 0) {
         rl_log(RL_LOG_INFO, "nvn", "first frame on the host device: %ux%u, %s", rect[2], rect[3],
                pres ? "presented from the GPU" : px ? "presented through host memory" : "not shown");
+        nvn_xlate_presented();
+    }
     return RL_OK;
 }

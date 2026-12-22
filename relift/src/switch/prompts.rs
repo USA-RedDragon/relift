@@ -437,7 +437,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_member_path_is_unwrapped_and_rewrapped_by_the_projects_plug_in() {
-        use std::os::unix::fs::PermissionsExt;
         let d = scratch("plugin");
         let tool = d.join("tool.sh");
         relift_cache::write_if_changed(
@@ -448,13 +447,13 @@ mod tests {
              *) exit 3;; esac\n",
         )
         .unwrap();
-        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
         let plug = Plugin {
-            command: vec![tool.display().to_string()],
+            command: vec!["sh".into(), tool.display().to_string()],
             romfs: d.join("romfs.map"),
             work: d.join("work"),
             also: Default::default(),
         };
+        let _writer = relift_cache::lock_file(&tool).unwrap();
         let (content, wrap) = plug.open("packs/ui.bin", "a/b.arc").unwrap();
         assert_eq!(content, b"abcdef");
         assert_eq!(wrap.wrap(b"abXdef").unwrap(), b"HEAD......abXdef");

@@ -62,22 +62,24 @@ static int win_ascii_name(char *out, const char *name)
 }
 /* Resolve an ASCII subset of absolute DOS paths. A search leaves the last
  * component as a pattern. No UNC paths, NT devices, streams or parent steps. */
-static int win_path(rl_ctx *c, uint8_t *mem, uint64_t addr, char *pattern)
+static int win_path_units(rl_ctx *c, uint8_t *mem, uint64_t addr, char *pattern, unsigned unit)
 {
     embed_image *im = c->thread->image;
     char path[1024];
     size_t n;
+    unsigned ch = 1;
     for (n = 0; n < sizeof path; ++n) {
-        if (!embed_access(c, addr + 2 * n, 2, 0, 1))
+        uint64_t p = addr + unit * n;
+        if (p < addr || !embed_access(c, p, unit, 0, 1))
             return -1;
-        unsigned ch = rl_ld16(mem, addr + 2 * n);
+        ch = unit == 2 ? rl_ld16(mem, p) : mem[p];
         if (ch > 127 || (ch == ':' && n != 1))
             break;
         path[n] = ch == '\\' ? '/' : win_fold(ch);
         if (!ch)
             break;
     }
-    if (n == sizeof path || n < 3 || rl_ld16(mem, addr + 2 * n) || memcmp(path, "c:/", 3) || !im->drive_c) {
+    if (n == sizeof path || n < 3 || ch || memcmp(path, "c:/", 3) || !im->drive_c) {
         set_error(c, mem, 3);
         return -1;
     }
@@ -122,6 +124,10 @@ static int win_path(rl_ctx *c, uint8_t *mem, uint64_t addr, char *pattern)
         close(fd);
     set_error(c, mem, 2);
     return -1;
+}
+static int win_path(rl_ctx *c, uint8_t *mem, uint64_t addr, char *pattern)
+{
+    return win_path_units(c, mem, addr, pattern, 2);
 }
 static uint32_t win_attrs(const struct stat *st)
 {
@@ -231,6 +237,18 @@ SVC(svc_kernel32_CloseHandle)
 {
     uint64_t h = A(0);
     embed_image *im = c->thread->image;
+    if (h - WIN_MUTEX_BASE < COUNT(im->mutex_handles)) {
+        struct win_mutex **slot = &im->mutex_handles[h - WIN_MUTEX_BASE];
+        if (!*slot) {
+            set_error(c, mem, 6);
+            RET(0);
+            return;
+        }
+        --(*slot)->refs;
+        *slot = NULL;
+        RET(1);
+        return;
+    }
     if (h - 0x7ff40001 < im->nworkers && !im->workers[h - 0x7ff40001].closed) {
         im->workers[h - 0x7ff40001].closed = 1;
         RET(1);

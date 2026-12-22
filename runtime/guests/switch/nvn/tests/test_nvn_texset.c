@@ -6,6 +6,8 @@
  */
 #include "hos.h"
 #include "nvn_priv.h"
+#include "nvn_test_draw.h"
+#include "nvn_rec.h"
 #include "nvn_test_vm.h"
 #include "nvn_vk.h"
 #include "nvn_watch.h"
@@ -15,12 +17,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 /** @brief nvn_vk_retire_superseded with no superseded image kept for reuse (the retire rule alone). */
-static uint32_t retire_keeping_none(uint64_t idle)
+static uint32_t retire_keeping_none(replay *r, uint64_t idle)
 {
     nvn_vk_supersede_keep_set(0);
-    uint32_t n = nvn_vk_retire_superseded(idle);
+    uint32_t n = nvn_vk_retire_superseded(r, idle);
     nvn_vk_supersede_keep_set(UINT64_MAX);
     return n;
 }
@@ -78,7 +83,7 @@ static const uint32_t never_bound_spv[] = {
 TEST(nvn_texset_elements_nothing_was_bound_to_read_zeros)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !g.null_descriptor)
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("null descriptor", g.null_descriptor))
         return;
     VkDescriptorSetLayout tex = nvn_texset_layout();
     VkDescriptorSet tex_set = nvn_texset();
@@ -186,7 +191,7 @@ TEST(nvn_texset_elements_nothing_was_bound_to_read_zeros)
 TEST(nvn_texset_a_sampled_handle_nothing_registered_binds_a_slot_of_null_descriptors)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !g.null_descriptor)
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("null descriptor", g.null_descriptor))
         return;
     CHECK(nvn_texset_layout());
     static replay r;
@@ -309,7 +314,7 @@ static const uint32_t fetch_vert[] = {
     0x00000014, 0x000100fd, 0x00010038,
 };
 
-static void fetch_handle(uint32_t handle, uint32_t out[2], bool draw, const uint32_t *code, size_t size)
+static void fetch_handle(uint32_t lo, uint32_t hi, uint32_t out[2], bool draw, const uint32_t *code, size_t size)
 {
     VkDescriptorSetLayout tex = nvn_texset_layout();
     VkDescriptorSet tex_set = nvn_texset();
@@ -371,8 +376,8 @@ static void fetch_handle(uint32_t handle, uint32_t out[2], bool draw, const uint
     uint32_t *map;
     CHECK_EQ(VK(vkMapMemory)(g.dev, mem, 0, 64, 0, (void **)&map), VK_SUCCESS);
     memset(map, 0xff, 64);
-    map[8] = 0;
-    map[9] = handle;
+    map[8] = lo;
+    map[9] = hi;
     VkDescriptorPoolSize ps = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 };
     VkDescriptorPoolCreateInfo dpi = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
                                        .maxSets = 1,
@@ -431,9 +436,9 @@ static void fetch_handle(uint32_t handle, uint32_t out[2], bool draw, const uint
     VK(vkDestroyDescriptorSetLayout)(g.dev, out_layout, NULL);
 }
 
-static void run_read_handle(uint32_t handle, uint32_t out[2])
+void nvn_test_read_handle(uint32_t handle, uint32_t out[2])
 {
-    fetch_handle(handle, out, false, read_handle_spv, sizeof read_handle_spv);
+    fetch_handle(0, handle, out, false, read_handle_spv, sizeof read_handle_spv);
 }
 
 /** @brief Submit one pool change; a queue keeps the other half of the handle namespace. */
@@ -454,7 +459,7 @@ static void select_pool(rl_ctx *c, uint8_t *mem, uint64_t queue, uint32_t op, ui
 TEST(nvn_texset_descriptor_pools_select_colliding_ids_independently_per_queue)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     static rl_ctx c;
     static uint8_t mem[0x10000];
@@ -489,6 +494,15 @@ TEST(nvn_texset_descriptor_pools_select_colliding_ids_independently_per_queue)
             CHECK_EQ(nvn_tex_registered(300, view, &has_view, &image), 0x500 + t);
             CHECK(nvn_sampler_registered(7, builder));
             CHECK_EQ(builder[0], 10 + sm);
+            nvn_tex_desc desc;
+            CHECK(!nvn_tex_registered_desc(300, &desc));
+            uint64_t locks = nvn_registration_reads();
+            CHECK(locks >= 2);
+            builder[0] = 0;
+            CHECK(nvn_sampler_registered(7, builder));
+            CHECK_EQ(builder[0], 10 + sm);
+            CHECK(!nvn_tex_registered_desc(300, &desc));
+            CHECK_EQ(nvn_registration_reads(), locks);
         }
     }
 }
@@ -496,7 +510,7 @@ TEST(nvn_texset_descriptor_pools_select_colliding_ids_independently_per_queue)
 TEST(nvn_texset_a_handle_read_out_of_memory_samples_the_texture_registered_under_its_id)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_texset_layout());
     static rl_ctx c;
@@ -539,19 +553,34 @@ TEST(nvn_texset_a_handle_read_out_of_memory_samples_the_texture_registered_under
     CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
     CHECK(nvn_vk_flush(&r));
     uint32_t out[2] = { 0, 0 };
-    run_read_handle(5u | 7u << 20, out);
+    nvn_test_read_handle(5u | 7u << 20, out);
     CHECK_EQ(out[1], 5u);
     CHECK_EQ(out[0], 0x443322 << 8 | 0x11);
-    run_read_handle(4097u, out);
+    nvn_test_read_handle(4097u, out);
     CHECK_EQ(out[1], 4097u);
     CHECK_EQ(out[0], 0xddccu << 16 | 0x51u << 8 | 0xaau);
     CHECK(nvn_texset_pinned() > 4097u);
+    nvn_tex_desc snap;
+    CHECK(nvn_tex_registered_desc(5, &snap));
+    CHECK_EQ(snap.offset, storage_a);
+    uint64_t reads = nvn_registration_reads();
+    snap.offset = 0;
+    CHECK(nvn_tex_registered_desc(5, &snap));
+    CHECK_EQ(snap.offset, storage_a);
+    CHECK_EQ(nvn_registration_reads(), reads);
+    c.x[0] = 0;
+    c.x[1] = 5;
+    c.x[2] = tex_b;
+    c.x[3] = 0;
+    nvnh_nvnTexturePoolRegisterTexture(&c, mem);
+    CHECK(nvn_tex_registered_desc(5, &snap));
+    CHECK_EQ(snap.offset, storage_b);
 }
 
 TEST(nvn_texset_descriptor_pools_draw_after_switch_and_queue_resume)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     static rl_ctx c;
     static uint8_t mem[0x10000];
@@ -585,7 +614,7 @@ TEST(nvn_texset_descriptor_pools_draw_after_switch_and_queue_resume)
             CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
             CHECK(nvn_vk_flush(&r));
             uint32_t out[2];
-            fetch_handle(300, out, true, fetch_vert, sizeof fetch_vert);
+            fetch_handle(0, 300, out, true, fetch_vert, sizeof fetch_vert);
             CHECK_EQ(out[1], 300);
             /* The empty table reads zeros only through a null descriptor (VK_EXT_robustness2 nullDescriptor, which
              * MoltenVK lacks): without one the slot keeps a stale image, as the tests above that need it skip. */
@@ -657,13 +686,13 @@ static uint64_t sample_zero(rl_ctx *c, uint8_t *mem)
     return c->x[30];
 }
 
-TEST(nvn_texset_overwriting_a_builder_slot_changes_the_sampled_pixel)
+static void sample_fixture(replay *out)
 {
     CHECK_EQ(rl_hos_init(NULL), 0);
     rl_ctx *c = rl_hos_attach_thread(44, 0);
     CHECK(c);
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_texset_layout());
     static const rl_fn_entry entries[] = { { 0x8000000, 4, 0, sample_loader }, { 0x8000100, 4, 0, sample_mode },
@@ -677,7 +706,7 @@ TEST(nvn_texset_overwriting_a_builder_slot_changes_the_sampled_pixel)
     CHECK_EQ(h->start(h->user, &code_free), 0);
     rl_dispatch_view(c);
     h->defined(h->user, "nvnBootstrapLoaderInternal", 0x8000000);
-    const uint64_t base = 0xa000000, pool = base + 0x100, tex = base + 0x200, builder = base + 0x300;
+    const uint64_t base = 0xa000000, pool = base + 0x100, tex = base + 0x200;
     CHECK_EQ(rl_hos_reserve_at(base, 0x10000), KR_SUCCESS);
     CHECK_EQ(rl_hos_reserved_set(base, 0x10000, RL_VM_RW, RL_VM_FRESH), 0);
     c->sp = base + 0x10000;
@@ -695,6 +724,124 @@ TEST(nvn_texset_overwriting_a_builder_slot_changes_the_sampled_pixel)
     for (unsigned x = 0; x < 4; x++)
         rl_st32(mem, base + d.offset + x * 4, 0xff000000u | (40u * x));
     CHECK_EQ(nvn_proc_call(c, mem, "nvnTexturePoolRegisterTexture", (uint64_t[]){ 0, 5, tex, 0 }, 4, NULL), RL_OK);
+    *out = r;
+}
+
+static const uint32_t sample_separate_spv[] = {
+    0x07230203, 0x00010500, 0x000d000b, 0x0000003d, 0x00000000, 0x00020011, 0x00000001, 0x00020011,
+    0x000014b5, 0x00020011, 0x000014b6, 0x00020011, 0x000014bb, 0x0006000b, 0x00000001, 0x4c534c47,
+    0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001, 0x0009000f, 0x00000005,
+    0x00000004, 0x6e69616d, 0x00000000, 0x0000000b, 0x00000017, 0x0000001c, 0x00000027, 0x00060010,
+    0x00000004, 0x00000011, 0x00000001, 0x00000001, 0x00000001, 0x00030047, 0x00000009, 0x00000002,
+    0x00040048, 0x00000009, 0x00000000, 0x00000018, 0x00050048, 0x00000009, 0x00000000, 0x00000023,
+    0x00000000, 0x00040048, 0x00000009, 0x00000001, 0x00000018, 0x00050048, 0x00000009, 0x00000001,
+    0x00000023, 0x00000004, 0x00030047, 0x0000000b, 0x00000018, 0x00040047, 0x0000000b, 0x00000021,
+    0x00000001, 0x00040047, 0x0000000b, 0x00000022, 0x00000001, 0x00030047, 0x00000015, 0x00000002,
+    0x00040048, 0x00000015, 0x00000000, 0x00000019, 0x00050048, 0x00000015, 0x00000000, 0x00000023,
+    0x00000000, 0x00030047, 0x00000017, 0x00000019, 0x00040047, 0x00000017, 0x00000021, 0x00000000,
+    0x00040047, 0x00000017, 0x00000022, 0x00000001, 0x00040047, 0x0000001c, 0x00000021, 0x00000002,
+    0x00040047, 0x0000001c, 0x00000022, 0x00000000, 0x00030047, 0x00000020, 0x000014b4, 0x00030047,
+    0x00000022, 0x000014b4, 0x00030047, 0x00000023, 0x000014b4, 0x00040047, 0x00000027, 0x00000021,
+    0x00000000, 0x00040047, 0x00000027, 0x00000022, 0x00000000, 0x00030047, 0x0000002b, 0x000014b4,
+    0x00030047, 0x0000002d, 0x000014b4, 0x00030047, 0x0000002e, 0x000014b4, 0x00040047, 0x0000003c,
+    0x0000000b, 0x00000019, 0x00020013, 0x00000002, 0x00030021, 0x00000003, 0x00000002, 0x00040015,
+    0x00000006, 0x00000020, 0x00000000, 0x0004001e, 0x00000009, 0x00000006, 0x00000006, 0x00040020,
+    0x0000000a, 0x0000000c, 0x00000009, 0x0004003b, 0x0000000a, 0x0000000b, 0x0000000c, 0x00040015,
+    0x0000000c, 0x00000020, 0x00000001, 0x0004002b, 0x0000000c, 0x0000000d, 0x00000000, 0x00040020,
+    0x0000000e, 0x0000000c, 0x00000006, 0x0004002b, 0x0000000c, 0x00000011, 0x00000001, 0x0003001e,
+    0x00000015, 0x00000006, 0x00040020, 0x00000016, 0x0000000c, 0x00000015, 0x0004003b, 0x00000016,
+    0x00000017, 0x0000000c, 0x00030016, 0x00000018, 0x00000020, 0x00090019, 0x00000019, 0x00000018,
+    0x00000001, 0x00000000, 0x00000000, 0x00000000, 0x00000001, 0x00000000, 0x0003001d, 0x0000001a,
+    0x00000019, 0x00040020, 0x0000001b, 0x00000000, 0x0000001a, 0x0004003b, 0x0000001b, 0x0000001c,
+    0x00000000, 0x0004002b, 0x00000006, 0x0000001e, 0x000fffff, 0x00040020, 0x00000021, 0x00000000,
+    0x00000019, 0x0002001a, 0x00000024, 0x0003001d, 0x00000025, 0x00000024, 0x00040020, 0x00000026,
+    0x00000000, 0x00000025, 0x0004003b, 0x00000026, 0x00000027, 0x00000000, 0x0004002b, 0x0000000c,
+    0x00000029, 0x00000014, 0x00040020, 0x0000002c, 0x00000000, 0x00000024, 0x0003001b, 0x0000002f,
+    0x00000019, 0x00040017, 0x00000031, 0x00000018, 0x00000002, 0x0004002b, 0x00000018, 0x00000032,
+    0x3ee00000, 0x0004002b, 0x00000018, 0x00000033, 0x3f000000, 0x0005002c, 0x00000031, 0x00000034,
+    0x00000032, 0x00000033, 0x0004002b, 0x00000018, 0x00000035, 0x00000000, 0x00040017, 0x00000036,
+    0x00000018, 0x00000004, 0x00040017, 0x0000003a, 0x00000006, 0x00000003, 0x0004002b, 0x00000006,
+    0x0000003b, 0x00000001, 0x0006002c, 0x0000003a, 0x0000003c, 0x0000003b, 0x0000003b, 0x0000003b,
+    0x00050036, 0x00000002, 0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005, 0x00050041,
+    0x0000000e, 0x0000000f, 0x0000000b, 0x0000000d, 0x0004003d, 0x00000006, 0x00000010, 0x0000000f,
+    0x00050041, 0x0000000e, 0x00000012, 0x0000000b, 0x00000011, 0x0004003d, 0x00000006, 0x00000013,
+    0x00000012, 0x000500c5, 0x00000006, 0x00000014, 0x00000010, 0x00000013, 0x000500c7, 0x00000006,
+    0x0000001f, 0x00000014, 0x0000001e, 0x00040053, 0x00000006, 0x00000020, 0x0000001f, 0x00050041,
+    0x00000021, 0x00000022, 0x0000001c, 0x00000020, 0x0004003d, 0x00000019, 0x00000023, 0x00000022,
+    0x000500c2, 0x00000006, 0x0000002a, 0x00000014, 0x00000029, 0x00040053, 0x00000006, 0x0000002b,
+    0x0000002a, 0x00050041, 0x0000002c, 0x0000002d, 0x00000027, 0x0000002b, 0x0004003d, 0x00000024,
+    0x0000002e, 0x0000002d, 0x00050056, 0x0000002f, 0x00000030, 0x00000023, 0x0000002e, 0x00070058,
+    0x00000036, 0x00000037, 0x00000030, 0x00000034, 0x00000002, 0x00000035, 0x0006000c, 0x00000006,
+    0x00000038, 0x00000001, 0x00000037, 0x00000037, 0x00050041, 0x0000000e, 0x00000039, 0x00000017,
+    0x0000000d, 0x0003003e, 0x00000039, 0x00000038, 0x000100fd, 0x00010038,
+};
+
+static void sample_compute_handles(bool packed)
+{
+    replay r = { 0 };
+    sample_fixture(&r);
+    if (t_stopped())
+        return;
+    CHECK(r.c);
+    const uint64_t builder = 0xa000300, array = 0xb000000, pool = 0xa000800;
+    const uint32_t cs = NVN_STAGE_COMPUTE;
+    if (packed) {
+        CHECK_EQ(rl_hos_reserve_at(array, 0x10000), KR_SUCCESS);
+        CHECK_EQ(rl_hos_reserved_set(array, 0x10000, RL_VM_RW, RL_VM_FRESH), 0);
+        CHECK(nvn_pool_make(pool, array, 0x10000, 0xa1));
+        CHECK(nvn_pool_gpu(pool));
+    }
+    nvn_cmd tex = { .op = NVN_CMD_BIND_SEPARATE_TEXTURE, .x = { 0, cs, 3, 5 } };
+    CHECK_EQ(nvn_draw_cmd(&r, &tex), RL_OK);
+    for (uint32_t filter = 0; filter < 2; filter++) {
+        hos.vm.base[builder] = (uint8_t)filter;
+        CHECK_EQ(nvn_proc_call(r.c, r.mem, "nvnSamplerPoolRegisterSamplerBuilder",
+                               (uint64_t[]){ 0, 300 + filter, builder }, 3, NULL), RL_OK);
+        uint32_t handle = (300 + filter) << 20;
+        uint8_t c0[NVN_BANK2_BYTES], *bank = r.st->bank2_host[cs];
+        uint32_t tex_at = NVN_BANK2_SEPARATE_TEXTURES + 24, sampler_at = NVN_BANK2_SEPARATE_SAMPLERS + 24;
+        if (packed) {
+            uint64_t gpu = nvn_pool_gpu(pool);
+            nvn_cmd fill = { .op = NVN_CMD_CLEAR_BUFFER, .x = { 0, gpu, 4, handle } };
+            nvn_cmd bind = { .op = NVN_CMD_BIND_SEPARATE_SAMPLERS_DEFERRED, .x = { 0, cs, 3, 1, gpu } };
+            CHECK_EQ(nvn_vk_cmd(&r, &fill), RL_OK);
+            CHECK(rl_ld32(r.mem, array) != handle);
+            CHECK_EQ(nvn_vk_cmd(&r, &bind), RL_OK);
+            nvn_compute_handles h = { .separate_textures = 4, .separate_samplers = 4 };
+            uint32_t image, end;
+            CHECK(nvn_compute_table(r.st, (uint32_t[3]){ 1, 1, 1 }, 0, 0, h, 0x50, c0, &image, &end));
+            CHECK_EQ(nvn_compute_resolve_separate(&r, c0, h, image), RL_OK);
+            bank = c0;
+            tex_at = 0x28;
+            sampler_at = 0x48;
+        } else {
+            nvn_cmd bind = { .op = NVN_CMD_BIND_SEPARATE_SAMPLER, .x = { 0, cs, 3, handle } };
+            CHECK_EQ(nvn_draw_cmd(&r, &bind), RL_OK);
+            nvn_compute_bank2_v1(r.st, bank);
+            CHECK_EQ(nvn_separate_handles(&r, cs), RL_OK);
+        }
+        CHECK_EQ(rl_ld32(bank, sampler_at), handle);
+        CHECK_EQ(rl_ld32(r.st->bank2[cs], NVN_BANK2_SEPARATE_TEXTURES + 24), 5u);
+        CHECK(nvn_vk_flush(&r));
+        uint32_t out[2];
+        fetch_handle(rl_ld32(bank, tex_at), handle, out, false, sample_separate_spv, sizeof sample_separate_spv);
+        CHECK_EQ(out[0], filter ? 0xff000032u : 0xff000028u);
+    }
+}
+
+TEST(nvn_compute_bank2_samples_with_the_bound_separate_filter) { sample_compute_handles(false); }
+TEST(nvn_compute_packed_table_samples_with_a_gpu_written_sampler_array) { sample_compute_handles(true); }
+
+TEST(nvn_texset_overwriting_a_builder_slot_changes_the_sampled_pixel)
+{
+    replay r = { 0 };
+    sample_fixture(&r);
+    if (t_stopped())
+        return;
+    CHECK(r.c);
+    const uint64_t builder = 0xa000300;
+    rl_ctx *c = r.c;
+    uint8_t *mem = hos.vm.base;
     for (unsigned mode = 0; mode < 2; mode++) {
         mem[builder] = (uint8_t)mode;
         CHECK_EQ(nvn_proc_call(c, mem, "nvnSamplerPoolRegisterSamplerBuilder", (uint64_t[]){ 0, 300, builder }, 3, NULL), RL_OK);
@@ -702,7 +849,7 @@ TEST(nvn_texset_overwriting_a_builder_slot_changes_the_sampled_pixel)
         CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
         CHECK(nvn_vk_flush(&r));
         uint32_t out[2];
-        fetch_handle(0, out, false, sample_builder_spv, sizeof sample_builder_spv);
+        fetch_handle(0, 0, out, false, sample_builder_spv, sizeof sample_builder_spv);
         /* Clamp selects the first texel. Repeat with linear filtering averages texels 2 and 3. */
         CHECK_EQ(out[0], mode ? 0xff000064u : 0xff000000u);
     }
@@ -710,6 +857,7 @@ TEST(nvn_texset_overwriting_a_builder_slot_changes_the_sampled_pixel)
 
 static struct {
     PFN_vkGetImageMemoryRequirements requirements;
+    PFN_vkGetImageMemoryRequirements2 requirements2;
     PFN_vkAllocateMemory allocate;
     PFN_vkFreeMemory free;
     uint32_t type[3], calls, real_type;
@@ -719,9 +867,8 @@ static struct {
     bool inject, fail_both, freed_idle, freed_pending, bad_attempt;
 } image_oom;
 
-static void image_oom_requirements(VkDevice dev, VkImage image, VkMemoryRequirements *req)
+static void image_oom_inject_requirements(VkMemoryRequirements *req)
 {
-    image_oom.requirements(dev, image, req);
     VkPhysicalDeviceMemoryProperties fake = g.memprops;
     g.memprops = image_oom.real;
     image_oom.real_type = nvn_vk_mem_type(req->memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
@@ -731,8 +878,21 @@ static void image_oom_requirements(VkDevice dev, VkImage image, VkMemoryRequirem
     req->memoryTypeBits = 3;
 }
 
+static void image_oom_requirements(VkDevice dev, VkImage image, VkMemoryRequirements *req)
+{
+    image_oom.requirements(dev, image, req);
+    image_oom_inject_requirements(req);
+}
+
+static void image_oom_requirements2(VkDevice dev, const VkImageMemoryRequirementsInfo2 *info,
+                                    VkMemoryRequirements2 *req)
+{
+    image_oom.requirements2(dev, info, req);
+    image_oom_inject_requirements(&req->memoryRequirements);
+}
+
 static VkResult image_oom_allocate(VkDevice dev, const VkMemoryAllocateInfo *ai,
-                                                        const VkAllocationCallbacks *cb, VkDeviceMemory *out)
+                                                       const VkAllocationCallbacks *cb, VkDeviceMemory *out)
 {
     if (!image_oom.inject)
         return image_oom.allocate(dev, ai, cb, out);
@@ -769,7 +929,7 @@ static void image_oom_free(VkDevice dev, VkDeviceMemory memory, const VkAllocati
 TEST(nvn_image_oom_reclaims_idle_staging_before_retrying_a_compatible_heap)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     static const rl_guest_desc guest = { .name = "nvn-oom", .page_size = 4096, .address_bits = 36, .tick_hz = 19200000 };
     CHECK_EQ(rl_core_init(&guest, rl_arm64_cpu()), 0);
@@ -809,9 +969,12 @@ TEST(nvn_image_oom_reclaims_idle_staging_before_retrying_a_compatible_heap)
     g.memprops.memoryTypes[0] = (VkMemoryType){ VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0 };
     g.memprops.memoryTypes[1] = (VkMemoryType){ VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, 1 };
     image_oom.requirements = VK(vkGetImageMemoryRequirements);
+    image_oom.requirements2 = VK(vkGetImageMemoryRequirements2);
     image_oom.allocate = VK(vkAllocateMemory);
     image_oom.free = VK(vkFreeMemory);
     g.fns.f[VKG_vkGetImageMemoryRequirements] = (void (*)(void))image_oom_requirements;
+    if (image_oom.requirements2)
+        g.fns.f[VKG_vkGetImageMemoryRequirements2] = (void (*)(void))image_oom_requirements2;
     g.fns.f[VKG_vkAllocateMemory] = (void (*)(void))image_oom_allocate;
     g.fns.f[VKG_vkFreeMemory] = (void (*)(void))image_oom_free;
     image_oom.fail_both = true;
@@ -851,9 +1014,114 @@ TEST(nvn_image_oom_reclaims_idle_staging_before_retrying_a_compatible_heap)
     nvn_vk_retire_images();
     CHECK_EQ(image_oom.live, 0u);
     g.fns.f[VKG_vkGetImageMemoryRequirements] = (void (*)(void))image_oom.requirements;
+    g.fns.f[VKG_vkGetImageMemoryRequirements2] = (void (*)(void))image_oom.requirements2;
     g.fns.f[VKG_vkAllocateMemory] = (void (*)(void))image_oom.allocate;
     g.fns.f[VKG_vkFreeMemory] = (void (*)(void))image_oom.free;
 }
+
+static struct {
+    uint32_t calls, types[4], frees;
+    VkResult error;
+    bool exhausted;
+} upload;
+
+static VkResult upload_buffer(VkDevice dev, const VkBufferCreateInfo *ci, const VkAllocationCallbacks *cb, VkBuffer *out)
+{
+    (void)dev; (void)cb;
+    *out = (VkBuffer)(uintptr_t)ci->size;
+    return VK_SUCCESS;
+}
+
+static void upload_requirements(VkDevice dev, VkBuffer buf, VkMemoryRequirements *req)
+{
+    (void)dev;
+    *req = (VkMemoryRequirements){ .size = (uintptr_t)buf, .memoryTypeBits = 7 };
+}
+
+static VkResult upload_allocate(VkDevice dev, const VkMemoryAllocateInfo *ai, const VkAllocationCallbacks *cb,
+                                VkDeviceMemory *out)
+{
+    (void)dev; (void)cb;
+    uint32_t i = upload.calls++;
+    if (i < 4)
+        upload.types[i] = ai->memoryTypeIndex;
+    if (upload.error && (!upload.frees || (upload.exhausted && ai->memoryTypeIndex != 2)))
+        return upload.error;
+    *out = (VkDeviceMemory)(uintptr_t)ai->allocationSize;
+    return VK_SUCCESS;
+}
+
+static VkResult upload_bind(VkDevice dev, VkBuffer buf, VkDeviceMemory memory, VkDeviceSize offset)
+{
+    (void)dev; (void)buf; (void)memory; (void)offset;
+    return VK_SUCCESS;
+}
+
+static VkResult upload_map(VkDevice dev, VkDeviceMemory memory, VkDeviceSize offset, VkDeviceSize size,
+                           VkMemoryMapFlags flags, void **out)
+{
+    (void)dev; (void)memory; (void)offset; (void)size; (void)flags;
+    *out = &upload;
+    return VK_SUCCESS;
+}
+
+static void upload_free(VkDevice dev, VkDeviceMemory memory, const VkAllocationCallbacks *cb)
+{
+    (void)dev; (void)memory; (void)cb;
+    upload.frees++;
+}
+
+static void upload_destroy(VkDevice dev, VkBuffer buf, const VkAllocationCallbacks *cb)
+{
+    (void)dev; (void)buf; (void)cb;
+}
+
+static void check_upload_retry(VkResult error, bool exhausted)
+{
+    vkf_fns saved = g.fns;
+    VkPhysicalDeviceMemoryProperties props = g.memprops;
+    VkMemoryPropertyFlags host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    g.memprops = (VkPhysicalDeviceMemoryProperties){ .memoryHeapCount = 2, .memoryTypeCount = 3,
+        .memoryHeaps = { { 1ull << 31, VK_MEMORY_HEAP_DEVICE_LOCAL_BIT }, { 1ull << 31, 0 } },
+        .memoryTypes = { { host | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0 }, { host, 0 }, { host, 1 } } };
+    g.fns.f[VKG_vkCreateBuffer] = (void (*)(void))upload_buffer;
+    g.fns.f[VKG_vkGetBufferMemoryRequirements] = (void (*)(void))upload_requirements;
+    g.fns.f[VKG_vkAllocateMemory] = (void (*)(void))upload_allocate;
+    g.fns.f[VKG_vkBindBufferMemory] = (void (*)(void))upload_bind;
+    g.fns.f[VKG_vkMapMemory] = (void (*)(void))upload_map;
+    g.fns.f[VKG_vkFreeMemory] = (void (*)(void))upload_free;
+    g.fns.f[VKG_vkDestroyBuffer] = (void (*)(void))upload_destroy;
+    memset(&upload, 0, sizeof upload);
+    staging idle, busy, next;
+    CHECK(nvn_vk_staging_new(&idle, 4096));
+    CHECK(nvn_vk_staging_new(&busy, 131072));
+    nvn_vk_staging_free(&idle);
+    upload.calls = 0;
+    upload.error = error;
+    upload.exhausted = exhausted;
+    bool ok = nvn_vk_staging_new_gpu(&next, 8192);
+    CHECK(ok);
+    CHECK_EQ(upload.frees, 1u);
+    CHECK_EQ(upload.calls, exhausted ? 3u : 2u);
+    CHECK_EQ(upload.types[0], 0u);
+    CHECK_EQ(upload.types[1], 0u);
+    if (exhausted)
+        CHECK_EQ(upload.types[2], 2u);
+    if (ok)
+        nvn_vk_staging_free(&next);
+    nvn_vk_staging_free(&busy);
+    upload.frees = 0;
+    upload.error = VK_ERROR_OUT_OF_HOST_MEMORY;
+    upload.exhausted = false;
+    CHECK(nvn_vk_staging_new_gpu(&next, 8192));
+    CHECK_EQ(upload.frees, 1u);
+    nvn_vk_staging_free(&next);
+    g.memprops = props;
+    g.fns = saved;
+}
+
+TEST(nvn_staging_upload_retries_after_reclaiming_idle_buffers) { check_upload_retry(VK_ERROR_OUT_OF_DEVICE_MEMORY, false); }
+TEST(nvn_staging_upload_skips_exhausted_heap) { check_upload_retry(VK_ERROR_OUT_OF_HOST_MEMORY, true); }
 
 TEST(nvn_sync_sysmem_takes_a_memory_type_outside_the_device)
 {
@@ -882,7 +1150,7 @@ TEST(nvn_sync_sysmem_takes_a_memory_type_outside_the_device)
 TEST(nvn_sync_sysmem_places_by_origin_and_a_draw_lookup_moves_it_with_its_texels)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_texset_layout());
     nvn_vk_sync_sysmem_set(1);
@@ -910,6 +1178,8 @@ TEST(nvn_sync_sysmem_places_by_origin_and_a_draw_lookup_moves_it_with_its_texels
             a[2] = 0x33;
             a[3] = 0x44;
         }
+    nvn_memory_residency allocation_base;
+    nvn_memsites_residency(&allocation_base);
     c.x[1] = 5;
     c.x[2] = tex_a;
     c.x[3] = 0;
@@ -922,8 +1192,14 @@ TEST(nvn_sync_sysmem_places_by_origin_and_a_draw_lookup_moves_it_with_its_texels
     VK(vkGetImageMemoryRequirements)(g.dev, v->image, &req);
     bool outside = nvn_vk_mem_type_outside(req.memoryTypeBits) >= 0;
     CHECK_EQ(v->sysmem, outside);
+    CHECK(v->memory_type >= 0 && (uint32_t)v->memory_type < g.memprops.memoryTypeCount);
+    uint32_t old_heap = g.memprops.memoryTypes[v->memory_type].heapIndex;
+    uint64_t old_size = v->memory_size;
+    nvn_memory_residency allocation_live;
+    nvn_memsites_residency(&allocation_live);
+    CHECK_EQ(allocation_live.bytes[old_heap][NVN_MEM_TEXTURE], allocation_base.bytes[old_heap][NVN_MEM_TEXTURE] + old_size);
     uint32_t before[2] = { 0, 0 }, after[2] = { 0, 0 };
-    run_read_handle(5u | 7u << 20, before);
+    nvn_test_read_handle(5u | 7u << 20, before);
     CHECK_EQ(before[1], 5u);
     CHECK_EQ(before[0], 0x443320u << 8 | 0x11u);
     CHECK(nvn_vk_begin(&r));
@@ -932,7 +1208,7 @@ TEST(nvn_sync_sysmem_places_by_origin_and_a_draw_lookup_moves_it_with_its_texels
     VK(vkCmdClearColorImage)(g.cb, v->image, VK_IMAGE_LAYOUT_GENERAL, &cc, 1, &cr);
     nvn_vk_barrier(g.cb);
     CHECK(nvn_vk_flush(&r));
-    run_read_handle(5u | 7u << 20, before);
+    nvn_test_read_handle(5u | 7u << 20, before);
     CHECK_EQ(before[0], 0x0d0c0b0au);
     CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
     CHECK(v->sysmem == outside);
@@ -941,8 +1217,23 @@ TEST(nvn_sync_sysmem_places_by_origin_and_a_draw_lookup_moves_it_with_its_texels
     CHECK(!v->sysmem);
     CHECK(outside ? v->image != old : v->image == old);
     CHECK(nvn_texset_slot_image(5) == v);
+    if (outside) {
+        CHECK(v->memory_type >= 0 && (uint32_t)v->memory_type < g.memprops.memoryTypeCount);
+        uint32_t new_heap = g.memprops.memoryTypes[v->memory_type].heapIndex;
+        CHECK(new_heap != old_heap);
+        nvn_memsites_residency(&allocation_live);
+        CHECK_EQ(allocation_live.bytes[old_heap][NVN_MEM_TEXTURE], allocation_base.bytes[old_heap][NVN_MEM_TEXTURE] + old_size);
+        CHECK_EQ(allocation_live.bytes[new_heap][NVN_MEM_TEXTURE], allocation_base.bytes[new_heap][NVN_MEM_TEXTURE] + v->memory_size);
+        CHECK(nvn_vk_flush(&r));
+        nvn_vk_retire_images();
+        nvn_memsites_residency(&allocation_live);
+        CHECK_EQ(allocation_live.bytes[old_heap][NVN_MEM_TEXTURE], allocation_base.bytes[old_heap][NVN_MEM_TEXTURE]);
+        CHECK_EQ(allocation_live.bytes[new_heap][NVN_MEM_TEXTURE], allocation_base.bytes[new_heap][NVN_MEM_TEXTURE] + v->memory_size);
+    } else {
+        t_note("  cross-heap migration unavailable: no compatible non-local heap\n");
+    }
     CHECK(nvn_vk_flush(&r));
-    run_read_handle(5u | 7u << 20, after);
+    nvn_test_read_handle(5u | 7u << 20, after);
     CHECK_EQ(after[0], before[0]);
     CHECK_EQ(after[1], before[1]);
     uint64_t moved, bytes;
@@ -954,7 +1245,7 @@ TEST(nvn_sync_sysmem_places_by_origin_and_a_draw_lookup_moves_it_with_its_texels
 TEST(nvn_one_dimensional_textures_get_host_images_of_their_own_dimension)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     static rl_ctx c;
     static uint8_t mem[0x10000];
@@ -988,7 +1279,7 @@ TEST(nvn_one_dimensional_textures_get_host_images_of_their_own_dimension)
 TEST(nvn_texset_a_view_of_another_block_footprint_is_not_made_resident)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     static rl_ctx c;
     static uint8_t mem[0x10000];
@@ -1028,7 +1319,7 @@ TEST(nvn_texset_a_view_of_another_block_footprint_is_not_made_resident)
 TEST(nvn_texset_an_image_handle_binds_the_texture_registered_under_its_id)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_texset_layout());
     static rl_ctx c;
@@ -1057,13 +1348,17 @@ TEST(nvn_texset_an_image_handle_binds_the_texture_registered_under_its_id)
     uint32_t again = UINT32_MAX;
     CHECK_EQ(nvn_texset_image(&r, 9u, &again, &kind, &dim), RL_OK);
     CHECK_EQ(again, slot);
+    vimg *image = nvn_texset_slot_image(slot);
+    CHECK(image && !image->drawn);
+    nvn_texset_uses_recorded();
+    CHECK(image->drawn && !image->overwrite.layers);
     CHECK(nvn_vk_flush(&r));
 }
 
 TEST(nvn_texset_a_slot_no_unfinished_work_used_is_rewritten_without_waiting)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_texset_layout());
     static rl_ctx c;
@@ -1126,7 +1421,7 @@ TEST(nvn_texset_a_slot_no_unfinished_work_used_is_rewritten_without_waiting)
 TEST(nvn_texset_an_image_bound_first_time_on_an_unused_slot_does_not_wait)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_texset_layout());
     static rl_ctx c;
@@ -1203,7 +1498,7 @@ static int ring_bind_moves_gen(replay *r, rl_ctx *c, uint8_t *mem, uint64_t texa
 TEST(nvn_texset_a_ring_slot_bind_leaves_the_pinned_generation_quiet)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_texset_layout());
     static rl_ctx c;
@@ -1216,8 +1511,7 @@ TEST(nvn_texset_a_ring_slot_bind_leaves_the_pinned_generation_quiet)
     r.c = &c;
     r.mem = mem;
     r.st = &st;
-    if (!g.unused_while_pending) {
-        printf("  skipped: the host device cannot rewrite descriptors while batches are pending\n");
+    if (!T_NEED_FEATURE("descriptor update while pending", g.unused_while_pending)) {
         return;
     }
     const uint64_t pool = 0x100;
@@ -1240,7 +1534,7 @@ TEST(nvn_texset_a_ring_slot_bind_leaves_the_pinned_generation_quiet)
 TEST(nvn_texset_a_bank_handle_rebound_while_an_earlier_batch_uses_it_gets_a_new_slot_and_leaves_the_old_one)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_texset_layout());
     static rl_ctx c;
@@ -1263,8 +1557,7 @@ TEST(nvn_texset_a_bank_handle_rebound_while_an_earlier_batch_uses_it_gets_a_new_
     CHECK(nvn_tex_layout(&db));
     CHECK(nvn_texture_record(texa, &da, NULL));
     CHECK(nvn_texture_record(texb, &db, NULL));
-    if (!g.unused_while_pending) {
-        printf("  skipped: the host device cannot rewrite descriptors while batches are pending\n");
+    if (!T_NEED_FEATURE("descriptor update while pending", g.unused_while_pending)) {
         return;
     }
     uint64_t fl0, free0, fl, fr, taken0, exh0, taken, exh;
@@ -1311,7 +1604,7 @@ TEST(nvn_texset_a_bank_handle_rebound_while_an_earlier_batch_uses_it_gets_a_new_
 TEST(nvn_texset_a_handle_set_bound_again_under_an_unchanged_key_keeps_its_slots_and_a_changed_texture_rebinds)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_texset_layout());
     static rl_ctx c;
@@ -1351,10 +1644,6 @@ TEST(nvn_texset_a_handle_set_bound_again_under_an_unchanged_key_keeps_its_slots_
     hits0 = nvn_texset_bind_set_hits;
     /* the same set again: taken from the memo, with what a bind gives */
     CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 1, hs, k2, d2, s2), RL_OK);
-    if (nvn_texset_bind_set_hits == hits0) {
-        printf("  skipped: the memo is off\n");
-        return;
-    }
     CHECK_EQ(nvn_texset_bind_set_hits, hits0 + 1);
     CHECK(k2[0] == k1[0] && d2[0] == d1[0] && s2[0] == s1[0]);
     /* a plain bind agrees with it */
@@ -1385,7 +1674,7 @@ TEST(nvn_texset_a_handle_set_bound_again_under_an_unchanged_key_keeps_its_slots_
 TEST(nvn_texset_a_handle_set_taken_from_the_memo_takes_an_alias_drawn_since)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_texset_layout());
     static rl_ctx c;
@@ -1432,7 +1721,7 @@ TEST(nvn_texset_a_handle_set_taken_from_the_memo_takes_an_alias_drawn_since)
 TEST(nvn_texset_the_handle_set_memo_keeps_a_set_across_other_ids_changes_and_drops_it_on_its_own)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_texset_layout());
     static rl_ctx c;
@@ -1515,13 +1804,105 @@ TEST(nvn_texset_the_handle_set_memo_keeps_a_set_across_other_ids_changes_and_dro
     CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 2, hs, k2, d2, s2), RL_OK);
     CHECK_EQ(nvn_texset_bind_set_hits, hits0 + 4);
     CHECK_EQ(va->written, ve->written);
+    static const int other_owner;
+    const uint32_t overlapping[2] = {44u, 46u};
+    uint32_t ko[2], d_o[2], so[2];
+    CHECK_EQ(nvn_texset_bind_set(&r, &other_owner, 3, 2, overlapping, ko, d_o, so), RL_OK);
+    nvn_texset_uses_recorded();
+    vimg *shared = nvn_texset_slot_image(so[0]);
+    vimg *unchanged = nvn_texset_slot_image(so[1]);
+    CHECK(shared && unchanged);
+    hits0 = nvn_texset_bind_set_hits;
+    c.x[1] = 45;
+    c.x[2] = texd;
+    nvnh_nvnTexturePoolRegisterTexture(&c, mem);
+    CHECK_EQ(nvn_texset_bind_set(&r, &other_owner, 3, 2, overlapping, k1, d1, s1), RL_OK);
+    nvn_texset_uses_recorded();
+    CHECK_EQ(nvn_texset_bind_set_hits, hits0 + 1);
+    CHECK_EQ(s1[0], so[0]);
+    CHECK_EQ(s1[1], so[1]);
+    CHECK(nvn_texset_slot_image(s1[1]) == unchanged);
+    CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 2, hs, k2, d2, s2), RL_OK);
+    nvn_texset_uses_recorded();
+    CHECK_EQ(nvn_texset_bind_set_hits, hits0 + 1);
+    CHECK(nvn_texset_slot_image(s2[0]) == shared);
+    CHECK(nvn_texset_slot_image(s2[1]) == nvn_vk_image(&r, texd));
+    CHECK(nvn_texset_slot_image(s2[1]) != unchanged);
     CHECK(nvn_vk_flush(&r));
+}
+
+static uint64_t unwritten_cpu_ns(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+    return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+}
+
+TEST(nvn_texset_unwritten_handle_memo_rebinds_after_both_registration_writes)
+{
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("null descriptor", g.null_descriptor))
+        return;
+    CHECK(nvn_texset_layout());
+    static rl_ctx c;
+    static uint8_t mem[0x10000];
+    static nvn_gfx st;
+    nvn_test_guest_memory(mem, sizeof mem);
+    replay r = { .c = &c, .mem = mem, .st = &st };
+    const uint64_t pool = 0x100, tex[] = { 0x200, 0x300 };
+    const uint32_t handle = 48, samples[] = { 0, 0x3c3c3c3c, 0xa5a5a5a5 };
+    CHECK(nvn_pool_make(pool, 0, sizeof mem, 0x2a1));
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 4, .height = 4, .depth = 1, .levels = 1,
+                       .flags = 1u << 4, .stride = 32, .swizzle = { 2, 3, 4, 5 }, .pool = pool };
+    for (unsigned i = 0; i < 2; i++) {
+        d.offset = 0xc000 + i * 0x400;
+        CHECK(nvn_tex_layout(&d));
+        CHECK(nvn_texture_record(tex[i], &d, NULL));
+        memset(mem + d.offset, (int)(samples[1 + i] & 0xff), d.size);
+    }
+    static const int owner, other;
+    uint32_t kind, dim, slot;
+    CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 1, &handle, &kind, &dim, &slot), RL_OK);
+    nvn_texset_uses_recorded();
+    CHECK_EQ(nvn_texset_bind_set(&r, &other, 4, 1, &handle, &kind, &dim, &slot), RL_OK);
+    nvn_texset_uses_recorded();
+    CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 1, &handle, &kind, &dim, &slot), RL_OK);
+    nvn_texset_uses_recorded();
+    const uint64_t before = nvn_texset_bind_set_hits;
+    const uint32_t reps = getenv("RELIFT_TEST_BIND_BENCH") ? 2048u : 16u;
+    uint64_t start = unwritten_cpu_ns();
+    for (uint32_t i = 0; i < reps; i++) {
+        CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 1, &handle, &kind, &dim, &slot), RL_OK);
+        nvn_texset_uses_recorded();
+    }
+    uint64_t ns = unwritten_cpu_ns() - start, hits = nvn_texset_bind_set_hits - before;
+    CHECK(nvn_texset_slot_image(slot) == NULL);
+    uint32_t out[2];
+    CHECK(nvn_vk_flush(&r));
+    nvn_test_read_handle(slot, out);
+    CHECK_EQ(out[0], samples[0]);
+    for (unsigned i = 0; i < 2; i++) {
+        c.x[1] = handle;
+        c.x[2] = tex[i];
+        c.x[3] = 0;
+        nvnh_nvnTexturePoolRegisterTexture(&c, mem);
+        CHECK_EQ(nvn_texset_bind_set(&r, &owner, 3, 1, &handle, &kind, &dim, &slot), RL_OK);
+        nvn_texset_uses_recorded();
+        CHECK_EQ(nvn_texset_bind_set_hits, before + hits);
+        CHECK(nvn_texset_slot_image(slot) != NULL);
+        CHECK(nvn_vk_flush(&r));
+        nvn_test_read_handle(slot, out);
+        CHECK_EQ(out[0], samples[i + 1]);
+    }
+    t_note("  unwritten binds: %u calls, %llu ns, %llu hits, pixels %08x/%08x/%08x\n", reps,
+           (unsigned long long)ns, (unsigned long long)hits, samples[0], samples[1], samples[2]);
+    CHECK_EQ(hits, reps);
 }
 
 TEST(nvn_texset_a_texture_whose_pool_is_gone_reads_zeros)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !g.null_descriptor)
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("null descriptor", g.null_descriptor))
         return;
     CHECK(nvn_texset_layout());
     static rl_ctx c;
@@ -1553,10 +1934,131 @@ TEST(nvn_texset_a_texture_whose_pool_is_gone_reads_zeros)
     CHECK(nvn_vk_flush(&r));
 }
 
+static bool read_alias_texels(replay *r, vimg *v, uint8_t out[32])
+{
+    staging s;
+    if (!nvn_vk_readback_new(&s, 32))
+        return false;
+    if (!nvn_vk_begin(r)) {
+        nvn_vk_staging_free(&s);
+        return false;
+    }
+    nvn_vk_barrier(g.cb);
+    VkBufferImageCopy copy = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                               .imageExtent = { 4, 2, 1 } };
+    VK(vkCmdCopyImageToBuffer)(g.cb, v->image, VK_IMAGE_LAYOUT_GENERAL, s.buf, 1, &copy);
+    nvn_vk_barrier(g.cb);
+    bool ok = nvn_vk_flush(r) && VK(vkQueueWaitIdle)(g.queue) == VK_SUCCESS;
+    if (ok)
+        memcpy(out, s.map, 32);
+    nvn_vk_staging_free(&s);
+    return ok;
+}
+
+enum alias_order { LAST_FIRST, REFRESH_FIRST, SAMPLE_FIRST, BUFFER_READ, FULL_CLEAR, FULL_DRAW, PART_DRAW };
+
+static void pending_aliases(enum alias_order order)
+{
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes))
+        return;
+    static rl_ctx c;
+    static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
+    nvn_gfx st = { 0 };
+    uint64_t targets[] = { 0x300, 0x400 };
+    nvn_cmdset set = { .bytes = (uint8_t *)targets, .nbytes = sizeof targets };
+    static replay r;
+    memset(&r, 0, sizeof r);
+    r.c = &c;
+    r.mem = mem;
+    r.st = &st;
+    r.s = &set;
+    CHECK(nvn_pool_make(0x100, 0, sizeof mem, 0x2a1));
+    bool draw = order == FULL_DRAW || order == PART_DRAW;
+    nvn_tex_desc d = { .target = 1, .format = draw ? 10 : 37, .width = 4, .height = 2, .depth = 1,
+                       .levels = 1, .pool = 0x100, .offset = 0x8000 };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(0x200, &d, NULL));
+    vimg *src = nvn_vk_image(&r, 0x200);
+    CHECK(src != NULL);
+    static const float yellow[4] = { 1, 1, 0, 1 };
+    CHECK_EQ(nvn_vk_clear_image(&r, src, 0, 0, 1, (VkRect2D){ { 0, 0 }, { 4, 2 } },
+                                (const uint8_t *)yellow, "test"), RL_OK);
+
+    vimg *bound[2];
+    for (unsigned i = 0; i < 2; i++) {
+        d.height++;
+        CHECK(nvn_tex_layout(&d));
+        CHECK(nvn_texture_record(targets[i], &d, NULL));
+        nvn_cmd bind = { .op = NVN_CMD_SET_RENDER_TARGETS, .x = { 0, 1, NVN_SNAP | (i * sizeof targets[0]) } };
+        CHECK_EQ(nvn_vk_cmd(&r, &bind), RL_OK);
+        bound[i] = st.color[0].v;
+        CHECK(bound[i] && bound[i]->sync_pending);
+        CHECK_EQ(bound[i]->drawn, 0);
+        CHECK_EQ(bound[i]->written, 0);
+    }
+    CHECK(bound[0] != bound[1] && bound[0] != src && bound[1] != src);
+    if (order == FULL_CLEAR || draw) {
+        float color[4] = { draw ? 0.5f : 0, 0, 1, 1 };
+        set.bytes = (uint8_t *)color;
+        set.nbytes = sizeof color;
+        if (order == PART_DRAW) {
+            st.scissor_set = true;
+            st.scissor = (VkRect2D){ { 0, 0 }, { 2, 4 } };
+        }
+        nvn_cmd clear = { .op = NVN_CMD_CLEAR_COLOR, .x = { 0, 0, NVN_SNAP, draw ? 1 : 0xf } };
+        CHECK_EQ(nvn_vk_cmd(&r, &clear), RL_OK);
+        nvn_vk_end_rendering();
+        CHECK(bound[0]->sync_pending);
+        CHECK(!bound[1]->sync_pending);
+        CHECK(nvn_vk_image_sync(&r, src) == src);
+        static const uint8_t expected[4] = { 0, 0, 255, 255 };
+        uint8_t texels[32];
+        CHECK(read_alias_texels(&r, src, texels));
+        for (unsigned j = 0; j < sizeof texels; j++) {
+            const float *pixel = order == PART_DRAW && j % 16 >= 8 ? yellow : color;
+            CHECK_EQ(texels[j], draw ? ((const uint8_t *)pixel)[j % 4] : expected[j % 4]);
+        }
+        return;
+    }
+    if (order == REFRESH_FIRST || order == SAMPLE_FIRST) {
+        if (order == REFRESH_FIRST)
+            CHECK(nvn_vk_refresh(&r, bound[0]));
+        else
+            CHECK(nvn_vk_image_sync(&r, bound[0]) == bound[0]);
+        CHECK(!bound[0]->sync_pending && bound[1]->sync_pending);
+    } else if (order == BUFFER_READ) {
+        CHECK_EQ(nvn_vk_reading_buffer(&r, bound[0]->storage, 32), RL_OK);
+        CHECK(bound[0]->sync_pending && bound[1]->sync_pending);
+        CHECK(nvn_vk_flush(&r));
+        for (unsigned i = 0; i < 32; i++)
+            CHECK_EQ(mem[bound[0]->storage + i], i % 4 == 2 ? 0 : 255);
+    }
+    CHECK(nvn_vk_image_sync(&r, bound[1]) == bound[1]);
+    static const uint8_t expected[4] = { 255, 255, 0, 255 };
+    for (unsigned i = 0; i < 2; i++) {
+        uint8_t texels[32];
+        CHECK(nvn_vk_image_sync(&r, bound[i]) == bound[i]);
+        CHECK(read_alias_texels(&r, bound[i], texels));
+        for (unsigned j = 0; j < sizeof texels; j++)
+            CHECK_EQ(texels[j], expected[j % 4]);
+        CHECK(!bound[i]->sync_pending);
+    }
+}
+
+TEST(nvn_pending_render_target_binds_preserve_the_last_clear_through_nested_alias_loads) { pending_aliases(LAST_FIRST); }
+TEST(nvn_pending_alias_refreshes_the_earlier_bind_first) { pending_aliases(REFRESH_FIRST); }
+TEST(nvn_pending_alias_samples_the_earlier_bind_first) { pending_aliases(SAMPLE_FIRST); }
+TEST(nvn_pending_alias_buffer_read_loads_in_stamp_order) { pending_aliases(BUFFER_READ); }
+TEST(nvn_pending_alias_full_clear_skips_obsolete_sources) { pending_aliases(FULL_CLEAR); }
+TEST(nvn_pending_alias_full_draw_skips_obsolete_sources) { pending_aliases(FULL_DRAW); }
+TEST(nvn_pending_alias_partial_draw_keeps_older_coverage) { pending_aliases(PART_DRAW); }
+
 TEST(nvn_an_image_takes_every_newer_write_of_an_alias_even_after_a_quiet_lookup)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     static rl_ctx c;
     static uint8_t mem[0x10000];
@@ -1583,19 +2085,30 @@ TEST(nvn_an_image_takes_every_newer_write_of_an_alias_even_after_a_quiet_lookup)
     uint64_t quiet = vb->written;
     CHECK(nvn_vk_image(&r, b) == vb);
     CHECK_EQ(vb->written, quiet);
-    nvn_vk_written(va);
+    static const float first[4] = { 1, 0, 0, 1 }, second[4] = { 0, 1, 1, 1 };
+    static const uint8_t first_bytes[4] = { 255, 0, 0, 255 }, second_bytes[4] = { 0, 255, 255, 255 };
+    uint8_t texels[32];
+    CHECK_EQ(nvn_vk_clear_image(&r, va, 0, 0, 1, (VkRect2D){ { 0, 0 }, { 4, 4 } },
+                                (const uint8_t *)first, "test"), RL_OK);
     CHECK(nvn_vk_image(&r, b) == vb);
     CHECK_EQ(vb->written, va->written);
-    nvn_vk_written(va);
+    CHECK(read_alias_texels(&r, vb, texels));
+    for (unsigned i = 0; i < sizeof texels; i++)
+        CHECK_EQ(texels[i], first_bytes[i % 4]);
+    CHECK_EQ(nvn_vk_clear_image(&r, va, 0, 0, 1, (VkRect2D){ { 0, 0 }, { 4, 4 } },
+                                (const uint8_t *)second, "test"), RL_OK);
     CHECK(nvn_vk_image(&r, b) == vb);
     CHECK_EQ(vb->written, va->written);
+    CHECK(read_alias_texels(&r, vb, texels));
+    for (unsigned i = 0; i < sizeof texels; i++)
+        CHECK_EQ(texels[i], second_bytes[i % 4]);
     CHECK(nvn_vk_flush(&r));
 }
 
 TEST(nvn_a_render_target_with_its_sync_pending_takes_older_writes_when_it_is_read)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     static rl_ctx c;
     static uint8_t mem[0x10000];
@@ -1618,14 +2131,19 @@ TEST(nvn_a_render_target_with_its_sync_pending_takes_older_writes_when_it_is_rea
     CHECK(nvn_texture_record(b, &e, NULL));
     vimg *va = nvn_vk_image(&r, a), *vb = nvn_vk_image(&r, b);
     CHECK(va != NULL && vb != NULL && va != vb);
-    nvn_vk_written(vb);
+    static const float older[4] = { 1, 0, 1, 1 };
+    static const uint8_t expected[4] = { 255, 0, 255, 255 };
+    uint8_t texels[32];
+    CHECK_EQ(nvn_vk_clear_image(&r, vb, 0, 0, 1, (VkRect2D){ { 0, 0 }, { 4, 2 } },
+                                (const uint8_t *)older, "test"), RL_OK);
     va->sync_pending = true;
-    va->sync_since = va->written;
-    nvn_vk_written(va);
-    uint64_t own = va->written;
     CHECK(nvn_vk_refresh(&r, va));
     CHECK(!va->sync_pending);
-    CHECK_EQ(va->written, own);
+    CHECK_EQ(va->drawn, 0);
+    CHECK_EQ(va->written, vb->drawn);
+    CHECK(read_alias_texels(&r, va, texels));
+    for (unsigned i = 0; i < sizeof texels; i++)
+        CHECK_EQ(texels[i], expected[i % 4]);
     CHECK(nvn_vk_flush(&r));
 }
 
@@ -1668,7 +2186,7 @@ static int dead_target_arm(replay *r, uint8_t *mem, uint64_t offset, uint64_t te
 TEST(nvn_a_target_drawn_over_from_its_start_is_never_written_back_by_an_alias_sync)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     static rl_ctx c;
     static uint8_t mem[0x10000];
@@ -1730,7 +2248,7 @@ static int one_fill_arm(replay *r, uint8_t *mem, uint64_t offset, uint64_t tex0,
 TEST(nvn_an_alias_sync_through_guest_bytes_fills_once_with_the_same_texels)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     static rl_ctx c;
     static uint8_t mem[0x10000];
@@ -1760,7 +2278,7 @@ TEST(nvn_an_alias_sync_through_guest_bytes_fills_once_with_the_same_texels)
 TEST(nvn_a_texture_finds_its_host_image_among_many_by_storage_and_shape)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     static rl_ctx c;
     static uint8_t mem[0x10000];
@@ -1835,7 +2353,7 @@ TEST(nvn_a_barrier_over_a_whole_volume_names_its_remaining_layers)
 TEST(nvn_rgb565_decodes_red_in_the_low_bits_and_blue_in_the_high_bits)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     static rl_ctx c;
     static uint8_t mem[0x10000];
@@ -1860,26 +2378,23 @@ TEST(nvn_rgb565_decodes_red_in_the_low_bits_and_blue_in_the_high_bits)
     free(px);
     CHECK(nvn_vk_flush(&r));
     /* The existing shader fetches texel (1,0) through the registered sampled-image handle. */
-    if (nvn_texset_layout()) {
-        c.x[1] = 5;
-        c.x[2] = tex;
-        c.x[3] = 0;
-        nvnh_nvnTexturePoolRegisterTexture(&c, mem);
-        CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
-        CHECK(nvn_vk_flush(&r));
-        uint32_t out[2];
-        run_read_handle(5u | 7u << 20, out);
-        CHECK_EQ(out[0], 0xff424184u);
-        CHECK_EQ(out[1], 5u);
-    } else {
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
-    }
+    CHECK(nvn_texset_layout());
+    c.x[1] = 5;
+    c.x[2] = tex;
+    c.x[3] = 0;
+    nvnh_nvnTexturePoolRegisterTexture(&c, mem);
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    CHECK(nvn_vk_flush(&r));
+    uint32_t out[2];
+    nvn_test_read_handle(5u | 7u << 20, out);
+    CHECK_EQ(out[0], 0xff424184u);
+    CHECK_EQ(out[1], 5u);
 }
 
 TEST(nvn_an_integer_texture_reads_back_bit_for_bit)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     static rl_ctx c;
     static uint8_t mem[0x10000];
@@ -1918,7 +2433,7 @@ TEST(nvn_an_integer_texture_reads_back_bit_for_bit)
 TEST(nvn_an_image_of_a_removed_pool_is_freed_after_its_last_batch)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_texset_layout());
     static rl_ctx c;
@@ -1968,10 +2483,257 @@ TEST(nvn_an_image_of_a_removed_pool_is_freed_after_its_last_batch)
     CHECK(nvn_vk_flush(&r));
 }
 
+static PFN_vkCreateImage reuse_create;
+static unsigned reuse_creates;
+
+static VkResult count_image_create(VkDevice dev, const VkImageCreateInfo *ci, const VkAllocationCallbacks *cb,
+                                   VkImage *image)
+{
+    reuse_creates++;
+    return reuse_create(dev, ci, cb, image);
+}
+
+TEST(nvn_reuses_only_retired_images_with_matching_create_info)
+{
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes))
+        return;
+    static rl_ctx c;
+    static uint8_t mem[0x10000];
+    static nvn_gfx st;
+    static replay r;
+    nvn_test_guest_memory(mem, sizeof mem);
+    r = (replay){ .c = &c, .mem = mem, .st = &st };
+    const uint64_t pool_a = 0x100, pool_b = 0x108;
+    CHECK(nvn_pool_make(pool_a, 0, sizeof mem, 0x2a1));
+    CHECK(nvn_pool_make(pool_b, 0, sizeof mem, 0x2a1));
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 4, .height = 4, .depth = 1, .levels = 1,
+                       .flags = 1u << 4, .stride = 32, .pool = pool_a, .offset = 0x1000 };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(0x200, &d, NULL));
+    memset(mem + d.offset, 0xa5, d.size);
+    vimg *first = nvn_vk_image(&r, 0x200);
+    CHECK(first != NULL);
+    VkImage saved = first->image;
+    VkDeviceMemory memory = first->memory;
+    VkDeviceSize allocated = first->memory_size;
+    CHECK(nvn_vk_begin(&r));
+    nvn_obj_free(nvn_obj_get(pool_a, NVN_POOL));
+    nvn_vk_retire_images();
+    CHECK_EQ(nvn_vk_retired_count(), 1u);
+
+    reuse_create = VK(vkCreateImage);
+    g.fns.f[VKG_vkCreateImage] = (void (*)(void))count_image_create;
+    d.pool = pool_b;
+    d.offset = 0x2000;
+    CHECK(nvn_texture_record(0x208, &d, NULL));
+    vimg *pending = nvn_vk_image(&r, 0x208);
+    CHECK(pending && pending->image != saved);
+    CHECK_EQ(reuse_creates, 1u);
+    CHECK(nvn_vk_flush(&r));
+    nvn_vk_retire_images();
+    CHECK_EQ(nvn_vk_retired_count(), 0u);
+
+    d.width = 8;
+    d.offset = 0x3000;
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(0x210, &d, NULL));
+    vimg *mismatch = nvn_vk_image(&r, 0x210);
+    CHECK(mismatch != NULL);
+    CHECK_EQ(reuse_creates, 2u);
+
+    d.width = 4;
+    d.offset = 0x4000;
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(0x218, &d, NULL));
+    memset(mem + d.offset, 0x3c, d.size);
+    vimg *next = nvn_vk_image(&r, 0x218);
+    g.fns.f[VKG_vkCreateImage] = (void (*)(void))reuse_create;
+    CHECK_EQ(reuse_creates, 2u);
+    CHECK(next && next->image == saved);
+    CHECK(next && next->memory == memory);
+    CHECK(next && next->memory_size == allocated);
+    uint8_t *px = nvn_vk_read_rgba8(&r, next);
+    CHECK(px != NULL);
+    for (unsigned i = 0; px && i < 4 * 4 * 4; i++)
+        CHECK_EQ(px[i], 0x3c);
+    free(px);
+    CHECK(nvn_vk_flush(&r));
+}
+static PFN_vkCreateImage fenced_reuse_next_create;
+static PFN_vkGetPhysicalDeviceFormatProperties fenced_reuse_get_properties;
+static VkFormat fenced_reuse_format;
+static unsigned fenced_reuse_creates;
+
+static void VKAPI_PTR fenced_reuse_no_color_usage(VkPhysicalDevice device, VkFormat format, VkFormatProperties *out)
+{
+    fenced_reuse_get_properties(device, format, out);
+    if (format == fenced_reuse_format)
+        out->optimalTilingFeatures &= ~VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT;
+}
+
+static VkResult VKAPI_PTR fenced_reuse_count_create(VkDevice dev, const VkImageCreateInfo *info,
+                                                    const VkAllocationCallbacks *alloc, VkImage *image)
+{
+    ++fenced_reuse_creates;
+    return fenced_reuse_next_create(dev, info, alloc, image);
+}
+
+TEST(nvn_fenced_image_reuse_requires_matching_create_info_and_fresh_contents)
+{
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes))
+        return;
+    static rl_ctx c;
+    static nvn_gfx state;
+    static uint8_t mem[0x20000];
+    nvn_test_guest_memory(mem, sizeof mem);
+    replay r = { .c = &c, .mem = mem, .st = &state };
+    CHECK(nvn_pool_make(0x100, 0, 0x10000, 0x2a1));
+    CHECK(nvn_pool_make(0x108, 0x10000, 0x10000, 0x2a1));
+    nvn_tex_desc original = { .target = 1, .format = 37, .width = 4, .height = 4, .depth = 1, .levels = 1,
+                              .flags = 1u << 4, .stride = 32, .swizzle = { 2, 3, 4, 5 }, .pool = 0x100,
+                              .offset = 0x1000 };
+    CHECK(nvn_tex_layout(&original) && nvn_texture_record(0x200, &original, NULL));
+    memset(mem + 0x1000, 0xaa, original.size);
+    vimg *old = nvn_vk_image(&r, 0x200);
+    CHECK(old && old->memory && nvn_vk_begin(&r));
+    VkImage image = old->image;
+    VkDeviceMemory memory = old->memory;
+    VkImageUsageFlags usage = old->usage;
+    fenced_reuse_format = old->format;
+    CHECK(usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+    nvn_obj_free(nvn_obj_get(0x100, NVN_POOL));
+    nvn_vk_retire_images();
+    CHECK_EQ(nvn_vk_retired_count(), 1u);
+    fenced_reuse_creates = 0;
+    fenced_reuse_next_create = VK(vkCreateImage);
+    g.fns.f[VKG_vkCreateImage] = (void (*)(void))fenced_reuse_count_create;
+    nvn_tex_desc desc = original;
+    desc.pool = 0x108;
+    desc.offset = 0x2000;
+    CHECK(nvn_texture_record(0x208, &desc, NULL));
+    vimg *early = nvn_vk_image(&r, 0x208);
+    CHECK(early && early->image != image);
+    CHECK_EQ(fenced_reuse_creates, 1u);
+    CHECK(nvn_vk_flush(&r));
+    nvn_vk_retire_images();
+    CHECK_EQ(nvn_vk_retired_count(), 0u);
+    desc.format = 11;
+    desc.offset = 0x3000;
+    CHECK(nvn_tex_layout(&desc) && nvn_texture_record(0x210, &desc, NULL));
+    vimg *wrong = nvn_vk_image(&r, 0x210);
+    CHECK(wrong);
+    CHECK_EQ(fenced_reuse_creates, 2u);
+    desc.format = original.format;
+    desc.target = NVN_TARGET_3D;
+    desc.offset = 0x7000;
+    CHECK(nvn_tex_layout(&desc) && nvn_texture_record(0x220, &desc, NULL));
+    vimg *wrong_type = nvn_vk_image(&r, 0x220);
+    CHECK(wrong_type && wrong_type->ci.imageType == VK_IMAGE_TYPE_3D);
+    CHECK_EQ(fenced_reuse_creates, 3u);
+    desc = original;
+    desc.pool = 0x108;
+    desc.offset = 0x5000;
+    fenced_reuse_get_properties = VK(vkGetPhysicalDeviceFormatProperties);
+    g.fns.f[VKG_vkGetPhysicalDeviceFormatProperties] = (void (*)(void))fenced_reuse_no_color_usage;
+    CHECK(nvn_texture_record(0x228, &desc, NULL));
+    vimg *wrong_usage = nvn_vk_image(&r, 0x228);
+    g.fns.f[VKG_vkGetPhysicalDeviceFormatProperties] = (void (*)(void))fenced_reuse_get_properties;
+    CHECK(wrong_usage && wrong_usage->usage == (usage & ~VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT));
+    CHECK_EQ(fenced_reuse_creates, 4u);
+    desc.offset = 0x4000;
+    CHECK(nvn_tex_layout(&desc) && nvn_texture_record(0x218, &desc, NULL));
+    memset(mem + 0x14000, 0x6b, desc.size);
+    vimg *next = nvn_vk_image(&r, 0x218);
+    g.fns.f[VKG_vkCreateImage] = (void (*)(void))fenced_reuse_next_create;
+    CHECK_EQ(fenced_reuse_creates, 4u);
+    CHECK(next && next->image == image && next->memory == memory);
+    uint8_t *pixels = nvn_vk_read_rgba8(&r, next);
+    CHECK(pixels);
+    for (unsigned i = 0; i < 64; ++i)
+        CHECK_EQ(pixels[i], 0x6b);
+    free(pixels);
+}
+
+#ifndef _WIN32
+static PFN_vkAllocateMemory purpose_real_allocate;
+static uint64_t purpose_size;
+static uint32_t purpose_heap;
+static bool purpose_inject_oom;
+
+static VkResult VKAPI_PTR purpose_observe_allocate(VkDevice dev, const VkMemoryAllocateInfo *info,
+                                                  const VkAllocationCallbacks *alloc, VkDeviceMemory *out)
+{
+    purpose_size = info->allocationSize;
+    purpose_heap = g.memprops.memoryTypes[info->memoryTypeIndex].heapIndex;
+    if (purpose_inject_oom)
+        return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    return purpose_real_allocate(dev, info, alloc, out);
+}
+
+TEST(nvn_allocation_diagnostics_count_staging_once_on_its_real_heap)
+{
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes))
+        return;
+    const char *dir = t_tmpdir();
+    CHECK(dir);
+    char path[4096];
+    CHECK(snprintf(path, sizeof path, "%s/purpose.XXXXXX", dir) < (int)sizeof path);
+    int fd = mkstemp(path), saved = dup(STDERR_FILENO);
+    CHECK(fd >= 0 && saved >= 0);
+    CHECK_EQ(unlink(path), 0);
+    CHECK_EQ(setenv("RELIFT_NVN_MEM_SITES", "1", 1), 0);
+    CHECK_EQ(dup2(fd, STDERR_FILENO), STDERR_FILENO);
+    nvn_memsites_report();
+    purpose_real_allocate = VK(vkAllocateMemory);
+    purpose_inject_oom = false;
+    g.fns.f[VKG_vkAllocateMemory] = (void (*)(void))purpose_observe_allocate;
+    staging buffer = { 0 };
+    bool made = nvn_vk_staging_new_gpu(&buffer, 12345);
+    uint64_t bytes = purpose_size;
+    uint32_t heap = purpose_heap;
+    nvn_memsites_report();
+    if (made)
+        nvn_vk_staging_free(&buffer);
+    nvn_memsites_report();
+    purpose_inject_oom = true;
+    staging rejected = { 0 };
+    bool unexpectedly_made = nvn_vk_staging_new_gpu(&rejected, 23456);
+    if (unexpectedly_made)
+        nvn_vk_staging_free(&rejected);
+    g.fns.f[VKG_vkAllocateMemory] = (void (*)(void))purpose_real_allocate;
+    CHECK_EQ(dup2(saved, STDERR_FILENO), STDERR_FILENO);
+    close(saved);
+    CHECK(made && bytes >= 12345 && heap < g.memprops.memoryHeapCount);
+    CHECK(!unexpectedly_made);
+    CHECK_EQ(lseek(fd, 0, SEEK_SET), 0);
+    FILE *log = fdopen(fd, "r");
+    CHECK(log);
+    char line[1024], key[80];
+    snprintf(key, sizeof key, "heap %u staging=", heap);
+    unsigned seen = 0;
+    unsigned long long counts[3] = { 0 };
+    bool oom = false;
+    while (fgets(line, sizeof line, log)) {
+        char *value = strstr(line, key);
+        if (value && seen < 3 && sscanf(value + strlen(key), "%llu", &counts[seen]) == 1)
+            ++seen;
+        oom |= strstr(line, "out of device memory") && strstr(line, "purpose=staging");
+    }
+    fclose(log);
+    CHECK_EQ(seen, 3);
+    CHECK_EQ(counts[1] - counts[0], bytes);
+    CHECK_EQ(counts[2], counts[0]);
+    CHECK(oom);
+}
+#endif
+
 TEST(nvn_a_superseded_image_still_bound_by_an_unfinished_batch_is_freed_after_it)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_texset_layout());
     static rl_ctx c;
@@ -2020,7 +2782,7 @@ TEST(nvn_a_superseded_image_still_bound_by_an_unfinished_batch_is_freed_after_it
     uint32_t before = nvn_vk_retired_count();
     /* the old image is bound by the batch being recorded: retired, not freed until that batch has finished */
     g.presents += 1000;
-    CHECK(retire_keeping_none(120) >= 1u);
+    CHECK(retire_keeping_none(&r, 120) >= 1u);
     CHECK(nvn_vk_retired_count() > before);
     nvn_vk_retire_images();
     CHECK(nvn_vk_retired_count() > before);
@@ -2034,7 +2796,7 @@ TEST(nvn_a_superseded_image_still_bound_by_an_unfinished_batch_is_freed_after_it
 TEST(nvn_texset_a_synced_texture_whose_pool_goes_reads_zeros_through_a_handle_read_out_of_memory)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !g.null_descriptor)
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("null descriptor", g.null_descriptor))
         return;
     CHECK(nvn_texset_layout());
     static rl_ctx c;
@@ -2066,14 +2828,14 @@ TEST(nvn_texset_a_synced_texture_whose_pool_goes_reads_zeros_through_a_handle_re
     CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
     CHECK(nvn_vk_flush(&r));
     uint32_t out[2] = { 0, 0 };
-    run_read_handle(33u, out);
+    nvn_test_read_handle(33u, out);
     CHECK_EQ(out[1], 33u);
     CHECK_EQ(out[0], 0x64636261u);
     nvn_obj_free(nvn_obj_get(pool, NVN_POOL));
     g.presents++;
     CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
     CHECK(nvn_vk_flush(&r));
-    run_read_handle(33u, out);
+    nvn_test_read_handle(33u, out);
     CHECK_EQ(out[1], 33u);
     CHECK_EQ(out[0], 0u);
 }
@@ -2081,7 +2843,7 @@ TEST(nvn_texset_a_synced_texture_whose_pool_goes_reads_zeros_through_a_handle_re
 TEST(nvn_texset_handles_a_bank_names_are_bound_without_making_every_registered_texture_resident)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_texset_layout());
     enum { COUNT = 5000, FIRST = 200, SPAN = 0x80 };
@@ -2127,10 +2889,10 @@ TEST(nvn_texset_handles_a_bank_names_are_bound_without_making_every_registered_t
     CHECK(nvn_vk_flush(&r));
     CHECK(g.nimages - images <= 2u);
     uint32_t out[2] = { 0, 0 };
-    run_read_handle(FIRST + 4321u, out);
+    nvn_test_read_handle(FIRST + 4321u, out);
     CHECK_EQ(out[1], FIRST + 4321u);
     CHECK_EQ(out[0], 0xa55a0000u | (4321u >> 8) << 8 | (4321u & 0xff));
-    run_read_handle(FIRST + 17u, out);
+    nvn_test_read_handle(FIRST + 17u, out);
     CHECK_EQ(out[0], 0xa55a0000u | 17u);
 }
 
@@ -2161,7 +2923,7 @@ static void register_many(replay *r, uint8_t *mem, uint64_t pool, uint64_t tex, 
 TEST(nvn_texset_every_registered_texture_reads_its_texels_and_an_unchanged_frame_costs_little)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_texset_layout());
     enum { COUNT = 2000, FIRST = 6000, SPAN = 0x80 };
@@ -2183,7 +2945,7 @@ TEST(nvn_texset_every_registered_texture_reads_its_texels_and_an_unchanged_frame
     CHECK(nvn_vk_flush(&r));
     CHECK(g.nimages >= COUNT);
     uint32_t out[2] = { 0, 0 };
-    run_read_handle(FIRST + 1711u, out);
+    nvn_test_read_handle(FIRST + 1711u, out);
     CHECK_EQ(out[1], FIRST + 1711u);
     CHECK_EQ(out[0], 0xa55a0000u | (1711u >> 8) << 8 | (1711u & 0xff));
     /* The cost of an unchanged frame is the work it does, counted, not its wall time (a loaded host stretches that):
@@ -2204,10 +2966,10 @@ TEST(nvn_texset_every_registered_texture_reads_its_texels_and_an_unchanged_frame
     g.presents++;
     CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
     CHECK(nvn_vk_flush(&r));
-    run_read_handle(FIRST + 1711u, out);
+    nvn_test_read_handle(FIRST + 1711u, out);
     CHECK_EQ(out[0] & 0xffu, 0x77u);
     CHECK_EQ(nvn_vk_uploads(), uploads + 1);
-    printf("  images %u for %u registered textures\n", g.nimages, COUNT);
+    t_note("  images %u for %u registered textures\n", g.nimages, COUNT);
 }
 
 /** @brief Host vkCreateImageView or vkDestroyImageView calls so far (nvn_vkcalls.c counts them once installed). */
@@ -2218,10 +2980,131 @@ static uint64_t view_calls(const char *name)
     return nvn_vkcalls_total(name, false, &n, &ns) ? n : UINT64_MAX;
 }
 
+static struct {
+    PFN_vkUpdateDescriptorSets update;
+    PFN_vkDestroyImageView destroy;
+    VkImageView first;
+    unsigned writes, destroys, first_destroys;
+} sampled_retirement;
+
+static void sampled_retirement_update(VkDevice dev, uint32_t n, const VkWriteDescriptorSet *w,
+                                      uint32_t nc, const VkCopyDescriptorSet *cp)
+{
+    for (uint32_t i = 0; i < n; i++)
+        if (w[i].dstArrayElement == 29 && w[i].descriptorCount == 1 &&
+            w[i].descriptorType == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE && w[i].pImageInfo->imageView) {
+            if (w[i].dstBinding == 2 && !sampled_retirement.first)
+                sampled_retirement.first = w[i].pImageInfo->imageView;
+            sampled_retirement.writes++;
+        }
+    sampled_retirement.update(dev, n, w, nc, cp);
+}
+
+static void sampled_retirement_destroy(VkDevice dev, VkImageView view, const VkAllocationCallbacks *alloc)
+{
+    sampled_retirement.destroys++;
+    if (view == sampled_retirement.first)
+        sampled_retirement.first_destroys++;
+    sampled_retirement.destroy(dev, view, alloc);
+}
+
+static uint64_t sampled_retirement_getter(rl_ctx *c, uint8_t *mem)
+{
+    for (unsigned i = 0; i < 4; i++)
+        rl_st32(mem, c->x[1 + i], i + 2);
+    c->x[0] = 1;
+    return c->x[30];
+}
+
+static uint64_t sampled_retirement_loader(rl_ctx *c, uint8_t *mem)
+{
+    c->x[0] = !strcmp((const char *)(mem + c->x[0]), "nvnTextureViewGetSwizzle") ? 0x8000100 : 0x8000200;
+    return c->x[30];
+}
+
+TEST(nvn_texset_retires_replaced_sampled_views_with_owning_batch)
+{
+    CHECK_EQ(rl_hos_init(NULL), 0);
+    rl_ctx *c = rl_hos_attach_thread(44, 0);
+    CHECK(c);
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes))
+        return;
+    CHECK(nvn_texset_layout());
+    static const rl_fn_entry entries[] = { { 0x8000000, 4, 0, sampled_retirement_loader },
+                                           { 0x8000100, 4, 0, sampled_retirement_getter },
+                                           { 0x8000200, 4, 0, sample_zero } };
+    static const rl_unit unit = { .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 3,
+                                  .fns = entries, .name = "sampled-retirement", .flags = RL_UNIT_HOST };
+    const rl_unit *u = &unit;
+    CHECK_EQ(rl_units_register(&u, 1), 0);
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    uint64_t free_pc = 0x9000000;
+    CHECK_EQ(h->start(h->user, &free_pc), 0);
+    rl_dispatch_view(c);
+    h->defined(h->user, "nvnBootstrapLoaderInternal", 0x8000000);
+
+    const uint64_t base = 0xa000000, pool = base + 0x100, tex = base + 0x200, view = base + 0x300;
+    CHECK_EQ(rl_hos_reserve_at(base, 0x10000), KR_SUCCESS);
+    CHECK_EQ(rl_hos_reserved_set(base, 0x10000, RL_VM_RW, RL_VM_FRESH), 0);
+    c->sp = base + 0x10000;
+    static nvn_gfx st;
+    static replay r;
+    r = (replay){ .c = c, .mem = hos.vm.base, .st = &st };
+    CHECK(nvn_pool_make(pool, base, 0x10000, 0x2a1));
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 4, .height = 4, .depth = 1, .levels = 1,
+                       .flags = 1u << 4, .stride = 32, .pool = pool, .offset = 0x4000 };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    vimg *v = nvn_vk_image(&r, tex);
+    CHECK(v);
+    if (!v)
+        return;
+    for (unsigned i = 0; i < 216 && v->nkept < NVN_VK_KEPT_MAX; i++) {
+        nvn_view key = { .has_swizzle = true, .swizzle = { i % 6, i / 6 % 6, i / 36, 0 } };
+        bool owned;
+        CHECK(nvn_vk_view_kept(v, VK_IMAGE_VIEW_TYPE_2D, &key, &owned));
+        CHECK(!owned);
+    }
+    CHECK_EQ(v->nkept, NVN_VK_KEPT_MAX);
+
+    sampled_retirement.update = (PFN_vkUpdateDescriptorSets)g.fns.f[VKG_vkUpdateDescriptorSets];
+    sampled_retirement.destroy = (PFN_vkDestroyImageView)g.fns.f[VKG_vkDestroyImageView];
+    g.fns.f[VKG_vkUpdateDescriptorSets] = (PFN_vkVoidFunction)sampled_retirement_update;
+    g.fns.f[VKG_vkDestroyImageView] = (PFN_vkVoidFunction)sampled_retirement_destroy;
+    CHECK_EQ(nvn_proc_call(c, r.mem, "nvnTexturePoolRegisterTexture", (uint64_t[]){ 0, 29, tex, view }, 4, NULL), RL_OK);
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    nvn_texset_uses_recorded();
+    CHECK(nvn_vk_flush(&r));
+    CHECK(sampled_retirement.first);
+    unsigned live = sampled_retirement.writes;
+    CHECK(live > 0);
+    CHECK(nvn_vk_begin(&r));
+    uint64_t epoch = nvn_vk_flush_epoch();
+    CHECK(nvn_texset_image_moved(&r, v));
+    nvn_rec_sync();
+    CHECK_EQ(nvn_vk_flush_epoch(), epoch);
+    CHECK_EQ(sampled_retirement.first_destroys, 0u);
+
+    enum { REPLACEMENTS = 520, RETIRE_LIMIT = 512 };
+    for (unsigned i = 1; i < REPLACEMENTS; i++)
+        CHECK(nvn_texset_image_moved(&r, v));
+    nvn_rec_sync();
+    CHECK_EQ(nvn_vk_flush_epoch(), epoch);
+    CHECK_EQ(sampled_retirement.first_destroys, 0u);
+    CHECK_EQ(sampled_retirement.writes, (REPLACEMENTS + 1u) * live);
+    CHECK_EQ(sampled_retirement.destroys, REPLACEMENTS * live - RETIRE_LIMIT);
+    CHECK(nvn_vk_flush(&r));
+    CHECK_EQ(sampled_retirement.first_destroys, 1u);
+    CHECK_EQ(sampled_retirement.destroys, REPLACEMENTS * live);
+    g.fns.f[VKG_vkUpdateDescriptorSets] = (PFN_vkVoidFunction)sampled_retirement.update;
+    g.fns.f[VKG_vkDestroyImageView] = (PFN_vkVoidFunction)sampled_retirement.destroy;
+}
+
 TEST(nvn_an_image_keeps_one_view_per_view_key_up_to_a_bound_and_destroys_them_when_it_is_freed)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_texset_layout());
     static rl_ctx c;
@@ -2346,6 +3229,115 @@ static int tlog_run(tlog_job *j)
     return j->rc_bind;
 }
 
+static uint32_t collision_bucket(const void *owner, uint32_t handle)
+{
+    uint64_t h = ((uintptr_t)owner >> 4) * UINT64_C(0x9e3779b97f4a7c15) ^
+                 UINT64_C(3) * UINT64_C(0xc2b2ae3d27d4eb4f);
+    h = (h ^ handle) * UINT64_C(0x100000001b3);
+    return (uint32_t)((h * UINT64_C(0x9e3779b97f4a7c15)) >> 54);
+}
+
+static void collision_bind(replay *r, const void *owner, uint32_t handle, uint32_t *slot, bool hit)
+{
+    uint32_t kind, dim;
+    uint64_t before = nvn_texset_bind_set_hits;
+    CHECK_EQ(nvn_texset_bind_set(r, owner, 3, 1, &handle, &kind, &dim, slot), RL_OK);
+    CHECK_EQ(nvn_texset_bind_set_hits - before, (uint64_t)hit);
+    nvn_texset_uses_recorded();
+}
+
+static void collision_check_worker(replay *r, const void *owner, const uint32_t *handle, uint32_t slot, bool hit)
+{
+    tlog_job job = { .r = *r, .log = nvn_texset_log_new(), .rc = nvn_vk_rctx_new(), .owner = owner, .hs = handle, .n = 1 };
+    CHECK(job.log && job.rc);
+    nvn_texset_group_begin();
+    int result = tlog_run(&job);
+    nvn_texset_group_end();
+    CHECK_EQ(result == RL_OK, hit);
+    CHECK_EQ(nvn_texset_log_failed(job.log, NULL), !hit);
+    if (hit) {
+        CHECK_EQ(job.slot[0], slot);
+        CHECK(nvn_texset_log_join(r, job.log));
+        nvn_texset_uses_recorded();
+    }
+    nvn_texset_log_free(job.log);
+    nvn_vk_rctx_free(job.rc);
+}
+
+TEST(nvn_texset_four_collisions_use_lru_and_validate_worker_hits)
+{
+    CHECK_EQ(setenv("RELIFT_NVN_LEAN", "1", 1), 0);
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes))
+        return;
+    CHECK(nvn_texset_layout());
+    static rl_ctx c;
+    static nvn_gfx st;
+    static uint8_t mem[0x10000];
+    nvn_test_guest_memory(mem, sizeof mem);
+    static replay r;
+    r = (replay){ .c = &c, .mem = mem, .st = &st };
+    CHECK(nvn_pool_make(0x100, 0, sizeof mem, 0x2a1));
+    static const int owner;
+    enum { BUCKETS = 1024, WAYS = 4, FIRST_ID = 40 };
+    uint32_t h[WAYS + 1] = { 0 }, slot[WAYS + 1], seen[BUCKETS][WAYS + 1] = { 0 };
+    uint8_t used[BUCKETS] = { 0 };
+    for (uint32_t id = FIRST_ID; id <= FIRST_ID + BUCKETS * WAYS; id++) {
+        uint32_t bucket = collision_bucket(&owner, id);
+        seen[bucket][used[bucket]++] = id;
+        if (used[bucket] == WAYS + 1) {
+            memcpy(h, seen[bucket], sizeof h);
+            break;
+        }
+    }
+    CHECK(h[4] != 0);
+    for (unsigned i = 0; i < 5; i++) {
+        nvn_tex_desc d = { .target = 1, .format = 37, .width = 4, .height = 4, .depth = 1, .levels = 1,
+                           .flags = 1u << 4, .stride = 32, .swizzle = { 2, 3, 4, 5 },
+                           .pool = 0x100, .offset = 0x4000 + 0x400 * i };
+        CHECK(nvn_tex_layout(&d));
+        CHECK(nvn_texture_record(0x200 + 8 * i, &d, NULL));
+        memset(mem + d.offset, 0x14 + 0x11 * i, d.size);
+        c.x[1] = h[i];
+        c.x[2] = 0x200 + 8 * i;
+        c.x[3] = 0;
+        nvnh_nvnTexturePoolRegisterTexture(&c, mem);
+    }
+    for (unsigned i = 0; i < 5; i++) {
+        uint32_t kind, dim;
+        CHECK_EQ(nvn_texset_bind(&r, h[i], &kind, &dim, &slot[i]), RL_OK);
+        nvn_vk_written(nvn_texset_slot_image(slot[i]));
+        nvn_texset_uses_recorded();
+    }
+    for (unsigned i = 0; i < 4; i++)
+        collision_bind(&r, &owner, h[i], &slot[i], false);
+    for (unsigned i = 0; i < 4; i++) {
+        collision_bind(&r, &owner, h[i], &slot[i], true);
+        collision_check_worker(&r, &owner, &h[i], slot[i], true);
+    }
+    collision_bind(&r, &owner, h[4], &slot[4], false);
+    collision_check_worker(&r, &owner, &h[0], slot[0], false);
+    for (unsigned i = 1; i < 4; i++)
+        collision_bind(&r, &owner, h[i], &slot[i], true);
+
+    c.x[1] = h[3];
+    c.x[2] = 0x220;
+    c.x[3] = 0;
+    nvnh_nvnTexturePoolRegisterTexture(&c, mem);
+    collision_check_worker(&r, &owner, &h[3], slot[3], false);
+    collision_bind(&r, &owner, h[3], &slot[3], false);
+    vimg *v = nvn_texset_slot_image(slot[3]);
+    CHECK(v);
+    CHECK(nvn_vk_flush(&r));
+    CHECK(nvn_texset_image_moved(&r, v));
+    collision_check_worker(&r, &owner, &h[3], slot[3], false);
+    collision_bind(&r, &owner, h[3], &slot[3], false);
+    CHECK(nvn_vk_flush(&r));
+    uint32_t out[2];
+    nvn_test_read_handle(slot[3], out);
+    CHECK_EQ(out[0], 0x58585858u);
+}
+
 /**
  * Handle set binds made by threads preparing ranges take the replay thread's memo hits and log what they do; joined
  * in range order, the logs leave the busy slots in the order and the bind and hit counts a serial replay leaves. A set
@@ -2354,7 +3346,7 @@ static int tlog_run(tlog_job *j)
 TEST(nvn_texset_binds_of_ranges_on_other_threads_are_logged_and_joined_in_order)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_texset_layout());
     if (!hos.vm.host_page) {
@@ -2416,10 +3408,7 @@ TEST(nvn_texset_binds_of_ranges_on_other_threads_are_logged_and_joined_in_order)
     CHECK(!memcmp(ser, par, nser * sizeof *ser));
     nvn_vk_rctx_free(discard);
     nvn_texset_uses_recorded();
-    if (h1 - h0 != 2) {
-        printf("  skipped: the memo did not hit (%llu hits)\n", (unsigned long long)(h1 - h0));
-        return;
-    }
+    CHECK_EQ(h1 - h0, 2u);
     CHECK_EQ(nser, 2u);
     /* two ranges on threads of their own: range 1 binds set 2, range 2 binds set 1; joined in order */
     static tlog_job j1, j2;

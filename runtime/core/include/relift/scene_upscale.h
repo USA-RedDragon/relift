@@ -70,6 +70,13 @@ typedef struct rl_scene_upscale {
      * share (0.75 for 3/4); 0: unknown, and relift adds no texture LOD bias (rl_upscale_lod_bias).
      */
     float game_share;
+    /**
+     * @brief Optional linear luma stencil fused into a square-root upscale pass. Only the program with this
+     * 16-digit key prefix applies it. The coefficient is a float at detail_offset bytes in compute push slot 0;
+     * detail_tile is the side of the output tile the neighbours are clamped to (zero for the whole picture).
+     */
+    char detail_program[17];
+    uint32_t detail_offset, detail_tile;
 } rl_scene_upscale;
 
 /**

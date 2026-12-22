@@ -1,0 +1,223 @@
+{
+  "schema": 2,
+  "tag": "20251108",
+  "commit": "dd6cebedcbddde9c82f89b011e8e1d40b6e43868",
+  "release": "https://github.com/AppImage/type2-runtime/releases/tag/20251108",
+  "release_tag": "toolchain-appimage-runtime-v0.0.0",
+  "upstream_revision": "toolchain-appimage-runtime-20251108-r2",
+  "archives": [
+    {
+      "file": "type2-runtime-20251108.tar.gz",
+      "sha256": "4c4f6df4647c9f01f871d7edd3716d8aeeffda9d22ffbebe3fccd95a6ab52c95",
+      "url": "https://codeload.github.com/AppImage/type2-runtime/tar.gz/refs/tags/20251108",
+      "component": "type2-runtime",
+      "version": "20251108"
+    },
+    {
+      "file": "fuse-3.15.0.tar.xz",
+      "sha256": "70589cfd5e1cff7ccd6ac91c86c01be340b227285c5e200baa284e401eea2ca0",
+      "url": "https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz",
+      "component": "libfuse",
+      "version": "3.15.0"
+    },
+    {
+      "file": "squashfuse-0.5.2.tar.gz",
+      "sha256": "db0238c5981dabbd80ee09ae15387f390091668ca060a7bc38047912491443d3",
+      "url": "https://github.com/vasi/squashfuse/archive/0.5.2.tar.gz",
+      "component": "squashfuse",
+      "version": "0.5.2"
+    },
+    {
+      "file": "musl-1.2.5.tar.gz",
+      "sha256": "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4",
+      "url": "https://distfiles.alpinelinux.org/distfiles/v3.21/musl-1.2.5.tar.gz",
+      "component": "musl",
+      "version": "1.2.5"
+    },
+    {
+      "file": "zstd-1.5.6.tar.gz",
+      "sha256": "30f35f71c1203369dc979ecde0400ffea93c27391bfd2ac5a9715d2173d92ff7",
+      "url": "https://github.com/facebook/zstd/archive/v1.5.6.tar.gz",
+      "component": "zstd",
+      "version": "1.5.6"
+    },
+    {
+      "file": "zlib-1.3.1.tar.gz",
+      "sha256": "9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23",
+      "url": "https://distfiles.alpinelinux.org/distfiles/v3.21/zlib-1.3.1.tar.gz",
+      "component": "zlib",
+      "version": "1.3.1"
+    },
+    {
+      "file": "mimalloc-2.1.7.tar.gz",
+      "sha256": "0eed39319f139afde8515010ff59baf24de9e47ea316a315398e8027d198202d",
+      "url": "https://github.com/microsoft/mimalloc/archive/v2.1.7/mimalloc-2.1.7.tar.gz",
+      "component": "mimalloc",
+      "version": "2.1.7"
+    }
+  ],
+  "alpine_sources": [
+    {
+      "file": "alpine/main/musl/APKBUILD",
+      "sha256": "5c31b8e5c25bcc4fe51e913dce8e057bebaf9c8980b88f76bc19d05d67a906ba",
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/590fd1489813473277cf110fd88b1c3888d19367/main/musl/APKBUILD"
+    },
+    {
+      "file": "alpine/main/musl/handle-aux-at_base.patch",
+      "sha256": "2a65e03b94217063d72fe998e5fb2e25cd01716078a3ba1b0ab574ab205111e6",
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/590fd1489813473277cf110fd88b1c3888d19367/main/musl/handle-aux-at_base.patch"
+    },
+    {
+      "file": "alpine/main/musl/isatty-glibc-align.patch",
+      "sha256": "1321d542b40921a4c248bb2d15dbd03fcbbf008c8725eb2043d3cab62faeba48",
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/590fd1489813473277cf110fd88b1c3888d19367/main/musl/isatty-glibc-align.patch"
+    },
+    {
+      "file": "alpine/main/musl/ldso-fix-non-functional-fix-to-early-dynamic-PAGE_SI.patch",
+      "sha256": "7f5806124d4a89536e53a07bfe95fcd0a8f1b7a27fc0dfc89c78c724dea1c924",
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/590fd1489813473277cf110fd88b1c3888d19367/main/musl/ldso-fix-non-functional-fix-to-early-dynamic-PAGE_SI.patch"
+    },
+    {
+      "file": "alpine/main/musl/loongarch64-Add-lsx-and-lasx-vector-structure-defini.patch",
+      "sha256": "28efacd507c01b89e1725ed33723f3f9fdfe6cb83eb78ffea1e2acb7fda8a52c",
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/590fd1489813473277cf110fd88b1c3888d19367/main/musl/loongarch64-Add-lsx-and-lasx-vector-structure-defini.patch"
+    },
+    {
+      "file": "alpine/main/musl/loongarch64-add-TLSDESC-support.patch",
+      "sha256": "1efb4604e0b28b84e10faf37d17bad448510e73f6a3db89c8be47d38b9e85138",
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/590fd1489813473277cf110fd88b1c3888d19367/main/musl/loongarch64-add-TLSDESC-support.patch"
+    },
+    {
+      "file": "alpine/main/musl/loongarch64-add-fpu-and-simd-context-to-signal.h.patch",
+      "sha256": "d73f85a90fe52930dd8b5d16cb7f3369a994918c0e41ae3c3dc9a25df4b45099",
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/590fd1489813473277cf110fd88b1c3888d19367/main/musl/loongarch64-add-fpu-and-simd-context-to-signal.h.patch"
+    },
+    {
+      "file": "alpine/main/musl/loongarch64-add-bits-hwcap.h.patch",
+      "sha256": "8849080b49dff046b1f29db24e54ffe6262b5884078091994db77efdafca2505",
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/590fd1489813473277cf110fd88b1c3888d19367/main/musl/loongarch64-add-bits-hwcap.h.patch"
+    },
+    {
+      "file": "alpine/main/musl/CVE-2025-26519.patch",
+      "sha256": "ab382da2bb5e1cc32d8904be28fb13f8ad3ce813967bd4bf7f5b1c6baee33e17",
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/590fd1489813473277cf110fd88b1c3888d19367/main/musl/CVE-2025-26519.patch"
+    },
+    {
+      "file": "alpine/main/musl/ldconfig",
+      "sha256": "b4a2c06db38742e8c42c3c9838b285a7d8cdac6c091ff3df5ff9a15f1e41b9c7",
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/590fd1489813473277cf110fd88b1c3888d19367/main/musl/ldconfig"
+    },
+    {
+      "file": "alpine/main/musl/__stack_chk_fail_local.c",
+      "sha256": "299a7d75a09de3e2e11e7fb4acc3182e4a14e868093d2f30938fce9bfcff13da",
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/590fd1489813473277cf110fd88b1c3888d19367/main/musl/__stack_chk_fail_local.c"
+    },
+    {
+      "file": "alpine/main/musl/getconf.c",
+      "sha256": "d87d0cbb3690ae2c5d8cc218349fd8278b93855dd625deaf7ae50e320aad247c",
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/590fd1489813473277cf110fd88b1c3888d19367/main/musl/getconf.c"
+    },
+    {
+      "file": "alpine/main/musl/getent.c",
+      "sha256": "b25f32d306d542246e9358ef65cd67c12b3e3a77656bc467853d3b0c76b5fbbd",
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/590fd1489813473277cf110fd88b1c3888d19367/main/musl/getent.c"
+    },
+    {
+      "file": "alpine/main/musl/iconv.c",
+      "sha256": "f79a2930a2e5bb0624321589edf8b889d1e9b603e01e6b7ae214616605b3fdd7",
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/590fd1489813473277cf110fd88b1c3888d19367/main/musl/iconv.c"
+    },
+    {
+      "file": "alpine/main/zstd/APKBUILD",
+      "sha256": "7344ccab938fb86eb3eb437f1caa11c99ceca58c475b31458d3ab04cce2e2388",
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/590fd1489813473277cf110fd88b1c3888d19367/main/zstd/APKBUILD"
+    },
+    {
+      "file": "alpine/main/zlib/APKBUILD",
+      "sha256": "47ba2fb65734f65fbbfc980d261cf86ab99e8c5bad9d0977a59620cde18ffd53",
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/590fd1489813473277cf110fd88b1c3888d19367/main/zlib/APKBUILD"
+    },
+    {
+      "file": "alpine/community/mimalloc2/APKBUILD",
+      "sha256": "bb2618381e98ef508b41697d9177b7d1fef6f61bf38543aa055b9e0002c3c54b",
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/590fd1489813473277cf110fd88b1c3888d19367/community/mimalloc2/APKBUILD"
+    },
+    {
+      "file": "alpine/community/mimalloc2/cmake-add-insecure-suffix.patch",
+      "sha256": "bbf09f82b9a187399f33f6cc4136bd088f475d769f385aa1f08d0850473b04ae",
+      "url": "https://raw.githubusercontent.com/alpinelinux/aports/590fd1489813473277cf110fd88b1c3888d19367/community/mimalloc2/cmake-add-insecure-suffix.patch"
+    }
+  ],
+  "licenses": [
+    {
+      "component": "type2-runtime",
+      "version": "20251108",
+      "file": "type2-runtime-LICENSE",
+      "sha256": "aa154fc9070614bbe7921f89db11efd1dba7a1f3a41685958110e2230f9c0ca1",
+      "archive": "type2-runtime-20251108.tar.gz",
+      "member": "type2-runtime-20251108/LICENSE"
+    },
+    {
+      "component": "libfuse",
+      "version": "3.15.0",
+      "file": "libfuse-LICENSE",
+      "sha256": "b8832d9caaa075bbbd2aef24efa09f8b7ab66a832812d88c602da0c7b4397fad",
+      "archive": "fuse-3.15.0.tar.xz",
+      "member": "fuse-3.15.0/LICENSE"
+    },
+    {
+      "component": "libfuse",
+      "version": "3.15.0",
+      "file": "libfuse-LGPL-2.1.txt",
+      "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
+      "archive": "fuse-3.15.0.tar.xz",
+      "member": "fuse-3.15.0/LGPL2.txt"
+    },
+    {
+      "component": "squashfuse",
+      "version": "0.5.2",
+      "file": "squashfuse-LICENSE",
+      "sha256": "9e909cc8a8ba27b1a649c964cf9eda37de911f3138c2b64e6d2f01703904ac13",
+      "archive": "squashfuse-0.5.2.tar.gz",
+      "member": "squashfuse-0.5.2/LICENSE"
+    },
+    {
+      "component": "musl",
+      "version": "1.2.5",
+      "file": "musl-COPYRIGHT",
+      "sha256": "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af",
+      "archive": "musl-1.2.5.tar.gz",
+      "member": "musl-1.2.5/COPYRIGHT"
+    },
+    {
+      "component": "zstd",
+      "version": "1.5.6",
+      "file": "zstd-BSD-LICENSE",
+      "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8",
+      "archive": "zstd-1.5.6.tar.gz",
+      "member": "zstd-1.5.6/LICENSE"
+    },
+    {
+      "component": "zlib",
+      "version": "1.3.1",
+      "file": "zlib-LICENSE",
+      "sha256": "845efc77857d485d91fb3e0b884aaa929368c717ae8186b66fe1ed2495753243",
+      "archive": "zlib-1.3.1.tar.gz",
+      "member": "zlib-1.3.1/LICENSE"
+    },
+    {
+      "component": "Zig compiler runtime (AArch64)",
+      "version": "0.17.1",
+      "file": "zig-LICENSE",
+      "sha256": "5c537d6853e005298a285d508cff9ac7192cea23576c840d485b2b586a7ff177"
+    },
+    {
+      "component": "mimalloc",
+      "version": "2.1.7",
+      "file": "mimalloc-LICENSE",
+      "sha256": "19c99805e7a44a34b297a75d1edea9985e300066dfc024d5c99d4236d4573b5d",
+      "archive": "mimalloc-2.1.7.tar.gz",
+      "member": "mimalloc-2.1.7/LICENSE"
+    }
+  ]
+}

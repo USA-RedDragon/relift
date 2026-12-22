@@ -34,7 +34,7 @@
 static uint8_t *g_mem1;
 static size_t g_mem1_size;
 static int g_up, g_dead;
-static off_t g_arena_dm, g_efb_dm, g_low_dm;
+static int64_t g_arena_dm, g_efb_dm, g_low_dm;
 static uint8_t *g_arena, *g_efbmem, *g_low;
 static size_t g_arena_off, g_arena_mark, g_low_off;
 static uint32_t *efb_c, *efb_z;
@@ -66,7 +66,7 @@ static _Noreturn void fail(const char *what, int code)
     ps4_stop(code);
 }
 
-static void *dmap(off_t *dm, size_t len, size_t align, int type, void *want)
+static void *dmap(int64_t *dm, size_t len, size_t align, int type, void *want)
 {
     int r = sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), len, align, type, dm);
     if (r) {
@@ -166,11 +166,8 @@ static void up(void)
         return;
     g_up = 1;
     size_t avail = 0;
-    /* the OpenOrbis header declares the out parameters as values; the kernel takes pointers */
-    typedef int32_t (*avail_fn)(off_t, off_t, size_t, off_t *, size_t *);
-    off_t where = 0;
-    int r = ((avail_fn)(void *)sceKernelAvailableDirectMemorySize)(0, sceKernelGetDirectMemorySize(), 0, &where,
-                                                                   &avail);
+    int64_t where = 0;
+    int r = sceKernelAvailableDirectMemorySize(0, sceKernelGetDirectMemorySize(), 0, &where, &avail);
     if (r || avail < (size_t)(ARENA_LEN + EFBMEM_LEN + LOWLEN) + (64u << 20))
         fail("direct memory budget", 92);
     g_arena = dmap(&g_arena_dm, ARENA_LEN, 64 << 10, ORBIS_KERNEL_WC_GARLIC, NULL);

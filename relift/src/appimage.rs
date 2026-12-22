@@ -24,8 +24,15 @@ use crate::import::BoxError;
 use crate::settings::Settings;
 use crate::ui::Ui;
 
+mod inspect;
+
+pub(crate) use inspect::read_info;
+
 /// Where the self-description sits inside the AppImage.
 pub const INFO_PATH: &str = "usr/share/relift/info.json";
+
+const APPIMAGE_RUNTIME_NOTICES: &[u8] =
+    include_bytes!("../licenses/appimage-runtime/appimage-runtime-NOTICES.txt");
 
 /// Libraries that always come from the system: the C library family, the
 /// compiler runtimes, the graphics stack and the display servers' clients.
@@ -108,6 +115,7 @@ pub struct Request<'a> {
     pub name: &'a str,
     /// The built program.
     pub exe: &'a Path,
+    pub(crate) screenfx_llvm: bool,
     /// The import directory of a Switch game, whose romfs and DLC go into
     /// the AppImage as plain images (crate::gamedata).
     pub import: Option<&'a Path>,
@@ -167,7 +175,7 @@ fn is_system(soname: &str) -> bool {
     SYSTEM.iter().any(|p| soname.starts_with(p))
 }
 
-fn default_search() -> Vec<PathBuf> {
+pub(crate) fn default_search() -> Vec<PathBuf> {
     let multiarch = format!("{}-linux-gnu", std::env::consts::ARCH);
     [
         "/lib64".to_string(),
@@ -233,10 +241,6 @@ pub fn resolve(exe: &Path, extra: &[PathBuf]) -> Result<Vec<Bundled>, BoxError> 
     Ok(found)
 }
 
-fn shell_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "'\\''"))
-}
-
 /// The `AppRun` script: puts the bundled libraries on the loader's path,
 /// points the program at the per-user folder for saves and at the shipped
 /// data, and starts it with the user's arguments.
@@ -248,7 +252,7 @@ pub fn app_run(
     has_dlc: bool,
     has_shaders: bool,
 ) -> String {
-    let q = shell_quote(slug);
+    let q = crate::paths::shell_quote(slug);
     let mut s = String::from("#!/bin/sh\n");
     s.push_str("HERE=$(dirname \"$(readlink -f \"$0\")\")\n");
     s.push_str("export LD_LIBRARY_PATH=\"$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\"\n");
@@ -303,6 +307,7 @@ pub fn desktop_file(slug: &str, name: &str, platform: &str, game: bool) -> Strin
         "gb" => "Game Boy game",
         "gbc" => "Game Boy Color game",
         "gba" => "Game Boy Advance game",
+        "nds" => "Nintendo DS game",
         "sms" => "Master System game",
         "gg" => "Game Gear game",
         "sg1000" => "SG-1000 game",
@@ -317,9 +322,8 @@ pub fn desktop_file(slug: &str, name: &str, platform: &str, game: bool) -> Strin
 
 fn licenses_file(name: &str, bundled: &[Bundled], switch: bool) -> String {
     let mut s = format!(
-        "{name}\n\nThis AppImage holds a program built with relift and these third-party components.\nThe source program's code and data remain subject to their rights holders' terms.\n\n- relift-owned runtime code: MIT (the text is in relift-LICENSE); incorporated components retain their own licenses. Recompilation does not grant rights to the guest code or data\n- AppImage type 2 runtime ({}), the start of this file: runtime-owned code is MIT; statically linked dependencies retain their own licenses (including libfuse LGPL terms). {} (the existing notices are in type2-runtime-LICENSE; this is not a statement that all distribution obligations are fulfilled)\n",
-        crate::appimage_runtime::TAG,
-        crate::appimage_runtime::HOME
+        "{name}\n\nThis AppImage holds a program built with relift and these third-party components.\nThe source program's code and data remain subject to their rights holders' terms.\n\n- relift-owned runtime code: MIT (the text is in relift-LICENSE); incorporated components retain their own licenses. Recompilation does not grant rights to the guest code or data\n- AppImage type 2 runtime ({}), the start of this file: runtime-owned code is MIT; statically linked dependencies retain their own licenses (including libfuse LGPL terms). See appimage-runtime-NOTICES.txt for full texts, corresponding source and relinking instructions.\n",
+        crate::appimage_runtime::TAG
     );
     s.push_str("- FXAA 3.11 (NVIDIA, Timothy Lottes), ported into the runtime's anti-aliasing option: BSD-3-Clause (the text is in fxaa-LICENSE)\n");
     s.push_str("- CMAA2 (Filip Strugar, Intel, GameTechDev/CMAA2), ported into the runtime's anti-aliasing option: Apache-2.0, https://github.com/GameTechDev/CMAA2 (the text is in cmaa2-LICENSE)\n");
@@ -357,6 +361,7 @@ fn write_licenses(
     name: &str,
     bundled: &[Bundled],
     switch: bool,
+    screenfx_llvm: bool,
 ) -> Result<(), BoxError> {
     let dir = root.join("usr/share/licenses").join(slug);
     std::fs::create_dir_all(&dir)?;
@@ -364,10 +369,14 @@ fn write_licenses(
         &dir.join("BUNDLED.txt"),
         licenses_file(name, bundled, switch).as_bytes(),
     )?;
-    crate::runtime_notices::stage_dir(&dir)?;
+    crate::runtime_notices::stage_dir_for(&dir, screenfx_llvm)?;
     relift_cache::write_if_changed(
         &dir.join("type2-runtime-LICENSE"),
         crate::appimage_runtime::LICENSE.as_bytes(),
+    )?;
+    relift_cache::write_if_changed(
+        &dir.join("appimage-runtime-NOTICES.txt"),
+        APPIMAGE_RUNTIME_NOTICES,
     )?;
     for b in bundled {
         let Some(k) = KNOWN.iter().find(|k| b.soname.starts_with(k.prefix)) else {
@@ -444,14 +453,19 @@ pub fn layout(req: &Request, info: &Info, dir: &Path) -> Result<Packaged, BoxErr
         crate::switch::fonts::install(f, &share.join("fonts"))?;
     }
     relift_cache::write_if_changed(&dir.join(INFO_PATH), &info.to_bytes())?;
-    write_licenses(dir, &slug, &name, &bundled, platform == "switch")?;
+    write_licenses(
+        dir,
+        &slug,
+        &name,
+        &bundled,
+        platform == "switch",
+        req.screenfx_llvm,
+    )?;
     let run = dir.join("AppRun");
     relift_cache::write_if_changed(
         &run,
         app_run(&slug, platform, romfs, dlc, has_shaders).as_bytes(),
     )?;
-    set_mode(&run, 0o755)?;
-    set_mode(&exe_dest, 0o755)?;
     relift_cache::write_if_changed(
         &dir.join(format!("{slug}.desktop")),
         desktop_file(&slug, &name, platform, info.identity.is_game()).as_bytes(),
@@ -459,11 +473,46 @@ pub fn layout(req: &Request, info: &Info, dir: &Path) -> Result<Packaged, BoxErr
     let png = crate::icon::png(info.identity.icon.as_ref(), &name);
     relift_cache::write_if_changed(&dir.join(format!("{slug}.png")), &png)?;
     relift_cache::write_if_changed(&dir.join(".DirIcon"), &png)?;
+    stage_modes(dir, &run, &exe_dest)?;
     Ok(Packaged {
         path: PathBuf::new(),
         bundled,
         glibc,
     })
+}
+
+/// Set the image's modes only on fresh AppDir entries, never on the build
+/// folder or its inputs. A private umask must still apply outside the image.
+#[cfg(unix)]
+fn stage_modes(path: &Path, run: &Path, exe: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+
+    let meta = std::fs::symlink_metadata(path)?;
+    if meta.is_dir() {
+        for entry in std::fs::read_dir(path)? {
+            stage_modes(&entry?.path(), run, exe)?;
+        }
+        set_mode(path, 0o755)
+    } else if meta.is_file() && meta.nlink() == 1 {
+        set_mode(
+            path,
+            if path == run || path == exe {
+                0o755
+            } else {
+                0o644
+            },
+        )
+    } else {
+        Err(std::io::Error::other(format!(
+            "{}: unexpected link or special file in AppDir",
+            path.display()
+        )))
+    }
+}
+
+#[cfg(not(unix))]
+fn stage_modes(_: &Path, _: &Path, _: &Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -477,39 +526,10 @@ pub(crate) fn set_mode(_: &Path, _: u32) -> std::io::Result<()> {
     Ok(())
 }
 
-/// The self-description of the AppImage at `path`, without running the
-/// game: the AppImage's own runtime extracts the one file (it needs no FUSE
-/// for that).
-///
-/// # Errors
-///
-/// The file cannot be run, or holds no description.
-pub fn read_info(path: &Path) -> Result<Vec<u8>, BoxError> {
-    let dir = std::env::temp_dir().join(format!("relift-info-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir)?;
-    let abs = std::fs::canonicalize(path)?;
-    let run = relift_proc::command(&abs)
-        .args(["--appimage-extract", INFO_PATH])
-        .current_dir(&dir)
-        .output();
-    let doc = std::fs::read(dir.join("squashfs-root").join(INFO_PATH));
-    let _ = std::fs::remove_dir_all(&dir);
-    match (run, doc) {
-        (_, Ok(d)) => Ok(d),
-        (Err(e), _) => Err(format!("{}: {e}", path.display()).into()),
-        _ => Err(format!(
-            "{}: no relift self-description in the AppImage",
-            path.display()
-        )
-        .into()),
-    }
-}
-
 /// The message for a machine without `appimagetool`.
 #[must_use]
 pub fn missing_tool() -> String {
-    "no AppImage built: appimagetool is not on PATH (get it from https://github.com/AppImage/appimagetool/releases or your package manager, or set toolchain.appimagetool; package.appimage=never silences this)".into()
+    "no AppImage built: appimagetool is unavailable (set toolchain.appimagetool, allow the pinned download with RELIFT_APPIMAGETOOL_DOWNLOAD=1 on Linux x64 or ARM64, or set package.appimage=never)".into()
 }
 
 /// Packages the built program of `req` as `<project>.AppImage` beside it.
@@ -529,18 +549,31 @@ pub fn package(
     if policy == Policy::Never || !cfg!(target_os = "linux") {
         return Ok(None);
     }
-    let Some(tool) = crate::build::tool(&settings.toolchain.appimagetool, "appimagetool") else {
+    let cache = crate::import::cache_root(settings)?;
+    let local_tool = crate::appimage_tool::find(&settings.toolchain.appimagetool, &cache);
+    if local_tool.is_none() && !crate::appimage_tool::download_allowed() {
         if policy == Policy::Always {
             return Err(missing_tool().into());
         }
         ui.summary(&Line::new().paint(Paint::Yellow, missing_tool()));
         return Ok(None);
-    };
+    }
     let image = std::fs::read(req.exe)?;
     let doc =
         relift_info::section::read(&image).map_err(|e| format!("{}: {e}", req.exe.display()))?;
     let info = Info::from_bytes(doc)?;
-    let runtime = crate::appimage_runtime::ensure(&crate::import::cache_root(settings)?, arch())?;
+    let tool = match local_tool {
+        Some(tool) => tool,
+        None => match crate::appimage_tool::fetch(&cache) {
+            Ok(tool) => tool,
+            Err(e) if policy == Policy::Auto => {
+                ui.summary(&Line::new().paint(Paint::Yellow, format!("no AppImage built: {e}")));
+                return Ok(None);
+            }
+            Err(e) => return Err(e),
+        },
+    };
+    let runtime = crate::appimage_runtime::ensure(&cache, arch())?;
     let out = req.exe.parent().ok_or("the program has no folder")?;
     let scratch = out
         .join("appimage")
@@ -580,6 +613,7 @@ fn assemble(
         .arg(&dir)
         .arg(&image)
         .env("ARCH", arch())
+        .env("APPIMAGE_EXTRACT_AND_RUN", "1")
         .env("TMPDIR", &tmp)
         .output()
         .map_err(|e| format!("{}: {e}", tool.display()))?;
@@ -610,6 +644,43 @@ mod tests {
         assert_eq!(Policy::parse("always"), Ok(Policy::Always));
         assert_eq!(Policy::parse("never"), Ok(Policy::Never));
         assert!(Policy::parse("yes").is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn packaging_runs_the_tool_without_fuse_and_with_the_pinned_stub() {
+        let dir = std::env::temp_dir().join(crate::appimage_runtime::unique());
+        std::fs::create_dir(&dir).unwrap();
+        let tool = dir.join("appimagetool.AppImage");
+        let stub = dir.join("stub");
+        relift_cache::write_if_changed(&stub, b"fixture runtime").unwrap();
+        relift_cache::write_if_changed(
+            &tool,
+            b"#!/bin/sh\nset -eu\ntest \"$APPIMAGE_EXTRACT_AND_RUN\" = 1\ntest \"$4\" = --runtime-file\nread -r stub < \"$5\" || :\ntest \"$stub\" = 'fixture runtime'\nprintf image > \"${11}\"\n",
+        )
+        .unwrap();
+        set_mode(&tool, 0o755).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let req = Request {
+            screenfx_llvm: false,
+            name: "sample",
+            exe: &exe,
+            import: None,
+            shaders: &[],
+            fonts: None,
+        };
+        let result = assemble(
+            &tool,
+            &stub,
+            &req,
+            &Info::new("0"),
+            &dir,
+            &dir.join("work"),
+            1,
+        )
+        .and_then(|built| Ok(std::fs::read(built.path)?));
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(result.unwrap(), b"image");
     }
 
     #[test]
@@ -666,6 +737,8 @@ mod tests {
         let d = desktop_file("g", "Game", "gb", true);
         assert!(d.contains("Exec=g\n") && d.contains("Icon=g\n") && d.contains("Name=Game\n"));
         assert!(d.contains("Categories=Game;\n"));
+        let ds = desktop_file("ds", "Sample", "nds", true);
+        assert!(ds.contains("Comment=Nintendo DS game, built with relift\n"));
         let a = desktop_file("p", "Prog", "linux", false);
         assert!(a.contains("Categories=Utility;\n") && !a.contains("Game"));
     }
@@ -694,14 +767,10 @@ mod tests {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     #[test]
     fn the_layout_test_runs_in_a_folder_of_its_own_per_process() {
-        if std::env::var_os("RELIFT_LAYOUT_CHILD").is_some() {
-            return;
-        }
         let exe = std::env::current_exe().unwrap();
         let mut children: Vec<_> = (0..6)
             .map(|_| {
                 relift_proc::command(&exe)
-                    .env("RELIFT_LAYOUT_CHILD", "1")
                     .args(["--exact", "appimage::tests::the_layout_holds_the_program_the_launcher_files_and_the_description"])
                     .stdout(std::process::Stdio::null())
                     .stderr(std::process::Stdio::null())
@@ -716,12 +785,25 @@ mod tests {
 
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     #[test]
+    fn a_private_build_stages_a_readable_appdir() {
+        let status = relift_proc::command("sh")
+            .args(["-c", "umask 077; exec \"$@\"", "sh"])
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", "appimage::tests::the_layout_holds_the_program_the_launcher_files_and_the_description"])
+            .env("RELIFT_PRIVATE_LAYOUT", "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    #[test]
     fn the_layout_holds_the_program_the_launcher_files_and_the_description() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
-            "../target/tmp/appimage-layout-{}",
-            std::process::id()
+        let root = std::env::temp_dir().join(format!(
+            "relift-appimage-layout-{}",
+            crate::appimage_runtime::unique()
         ));
-        let _ = std::fs::remove_dir_all(&root);
+        crate::paths::private_dir(&root).unwrap();
         let data = root.join("import");
         std::fs::create_dir_all(data.join("romfs")).unwrap();
         relift_cache::write_if_changed(&data.join("romfs/a.bin"), b"x").unwrap();
@@ -744,17 +826,16 @@ mod tests {
         relift_cache::write_if_changed(&fonts.join("4.ttf"), b"font").unwrap();
         let packaged = crate::switch::fonts::packaged(&root);
         let exe = root.join("test-game");
-        relift_cache::write_if_changed(
-            &exe,
-            &std::fs::read(std::env::current_exe().unwrap()).unwrap(),
-        )
-        .unwrap();
+        let mut stub = [0; 64];
+        stub[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+        relift_cache::write_if_changed(&exe, &stub).unwrap();
         let packs = root.join("data-mods");
         std::fs::create_dir_all(packs.join("music/romfs")).unwrap();
         relift_cache::write_if_changed(&packs.join("music/romfs/a"), b"song").unwrap();
         crate::mods::data::install(&packs, &root).unwrap();
         std::fs::create_dir(root.join("mods/personal")).unwrap();
         let req = Request {
+            screenfx_llvm: true,
             name: "my game",
             exe: &exe,
             import: Some(&data),
@@ -763,6 +844,42 @@ mod tests {
         };
         let out = root.join("AppDir");
         let p = layout(&req, &info, &out).unwrap();
+        assert_eq!(
+            std::fs::metadata(out.join("usr/bin/my-game"))
+                .unwrap()
+                .len(),
+            64
+        );
+        if std::env::var_os("RELIFT_PRIVATE_LAYOUT").is_some() {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o7777;
+            let after = root.join("after");
+            std::fs::create_dir(&after).unwrap();
+            for private in [&root, &after, &fonts, &root.join("mods/personal")] {
+                assert_eq!(mode(private), 0o700, "{}", private.display());
+            }
+            assert_eq!(mode(&exe), 0o600);
+            assert_eq!(mode(&fonts.join("4.ttf")), 0o600);
+            let mut dirs = vec![out.clone()];
+            while let Some(dir) = dirs.pop() {
+                assert_eq!(mode(&dir), 0o755, "{}", dir.display());
+                for entry in std::fs::read_dir(dir).unwrap() {
+                    let path = entry.unwrap().path();
+                    if path.is_dir() {
+                        dirs.push(path);
+                    } else {
+                        let executable =
+                            path == out.join("AppRun") || path == out.join("usr/bin/my-game");
+                        assert_eq!(
+                            mode(&path),
+                            if executable { 0o755 } else { 0o644 },
+                            "{}",
+                            path.display()
+                        );
+                    }
+                }
+            }
+        }
         assert!(!out.join("usr/bin/mods/personal").exists());
         assert!(p.bundled.is_empty());
         for f in [
@@ -777,22 +894,16 @@ mod tests {
             "usr/share/relift/shaders/table.stamp",
             "usr/share/relift/fonts/4.ttf",
             "usr/share/licenses/my-game/BUNDLED.txt",
-            "usr/share/licenses/my-game/relift-LICENSE",
-            "usr/share/licenses/my-game/runtime-NOTICES",
             "usr/share/licenses/my-game/type2-runtime-LICENSE",
-            "usr/share/licenses/my-game/fxaa-LICENSE",
-            "usr/share/licenses/my-game/cmaa2-LICENSE",
-            "usr/share/licenses/my-game/smaa-LICENSE",
-            "usr/share/licenses/my-game/fsr1-LICENSE",
-            "usr/share/licenses/my-game/nis-LICENSE",
-            "usr/share/licenses/my-game/sgsr-LICENSE",
-            "usr/share/licenses/my-game/renderdoc-LICENSE",
-            "usr/share/licenses/my-game/fsr2-LICENSE",
-            "usr/share/licenses/my-game/fsr3-LICENSE",
+            "usr/share/licenses/my-game/appimage-runtime-NOTICES.txt",
             INFO_PATH,
         ] {
             assert!(out.join(f).exists(), "{f}");
         }
+        let licenses = out.join("usr/share/licenses/my-game");
+        crate::runtime_notices::assert_staged_notices(true, |name| {
+            std::fs::read(licenses.join(name)).ok()
+        });
         assert!(
             std::fs::read_to_string(out.join("AppRun"))
                 .unwrap()

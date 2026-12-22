@@ -104,6 +104,31 @@ TEST(jitter_follows_the_frame_while_offered)
     fresh();
 }
 
+TEST(jitter_sgsr2_and_smaa_t2x_use_reduced_scene_lod)
+{
+    CHECK(rl_upscale_lod_bias_for(RL_UPSCALE_SGSR2, 0.5f, 1.0f) == -1.0f);
+    CHECK(rl_upscale_lod_bias_for(RL_UPSCALE_SMAA_T2X, 0.5f, 1.0f) == -1.0f);
+    CHECK(rl_upscale_lod_bias_for(RL_UPSCALE_AUTO, 0.5f, 1.0f) == 0.0f);
+}
+
+TEST(jitter_smaa_t2x_requests_the_reference_camera_pair)
+{
+    for (int aa = 0; aa < 2; aa++) {
+        fresh();
+        CHECK(rl_settings_set(aa ? "picture.aa" : "picture.upscaler", "smaa_t2x") == RL_SETTING_OK);
+        rl_jitter_offer(1920, 1080, 1920, 1080);
+        for (int frame = 0; frame < 4; frame++) {
+            rl_jitter j;
+            CHECK(rl_jitter_now(&j));
+            CHECK_EQ(j.phases, 2);
+            float offset = frame % 2 ? -0.25f : 0.25f;
+            CHECK(j.pixels[0] == offset && j.pixels[1] == offset);
+            rl_frame_presented();
+        }
+    }
+    fresh();
+}
+
 TEST(jitter_offer_runs_out_when_the_stage_stops)
 {
     fresh();

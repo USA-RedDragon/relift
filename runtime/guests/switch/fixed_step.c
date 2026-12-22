@@ -47,6 +47,7 @@ typedef struct fs_timer {
 
 static struct {
     uint64_t now;
+    uint64_t frame_time;
     uint64_t due_at;
     fs_timer timers[FS_TIMERS];
     uint64_t added;
@@ -77,6 +78,8 @@ void hos_fs_init(void)
     g_fs.rng = FS_SEED;
     pthread_mutex_unlock(&g_fs.rng_lock);
     rl_set_guest_clock(fs_now);
+    g_fs.frame_time = FS_EPOCH_NS;
+    rl_set_frame_time_ns(g_fs.frame_time);
 }
 
 void hos_fs_shutdown(void)
@@ -92,10 +95,17 @@ void hos_fs_shutdown(void)
     hos_lock();
     memset(g_fs.timers, 0, sizeof g_fs.timers);
     hos_unlock();
+    rl_set_frame_time_ns(0);
     rl_set_guest_clock(NULL);
 }
 
 void hos_fs_charge(uint64_t ns) { __atomic_add_fetch(&g_fs.now, ns, __ATOMIC_ACQ_REL); }
+
+void hos_fs_mod_frame(uint64_t ns)
+{
+    g_fs.frame_time += ns;
+    rl_set_frame_time_ns(g_fs.frame_time);
+}
 
 bool hos_fs_due(void) { return fs_now() >= __atomic_load_n(&g_fs.due_at, __ATOMIC_ACQUIRE); }
 

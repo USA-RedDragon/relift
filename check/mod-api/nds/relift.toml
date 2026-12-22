@@ -1,0 +1,6 @@
+[game]
+guest = "nds"
+
+[[mods.bundled]]
+name = "result"
+source = "result.c"

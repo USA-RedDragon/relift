@@ -13,6 +13,9 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
+#include <iphlpapi.h>
+#include <ipifcons.h>
+#include "hostlib.h"
 typedef SOCKET host_sock;
 #define BAD_SOCK INVALID_SOCKET
 #define close_sock closesocket
@@ -71,6 +74,9 @@ static bool set_nonblock(host_sock s)
 
 struct rl_net_sock {
     host_sock fd;
+#if defined(__linux__)
+    uint32_t tx_index, tx_ip;
+#endif
 };
 
 static struct sockaddr_in to_sa(uint32_t ip, uint16_t port)
@@ -100,7 +106,7 @@ static rl_net_sock *wrap(host_sock fd)
         close_sock(fd);
         return NULL;
     }
-    s->fd = fd;
+    *s = (rl_net_sock){ .fd = fd };
     return s;
 }
 
@@ -131,6 +137,39 @@ static rl_net_sock *bound(int type, uint32_t ip, uint16_t port)
 }
 
 rl_net_sock *rl_net_udp(uint32_t ip, uint16_t port) { return bound(SOCK_DGRAM, ip, port); }
+
+static bool udp_iface(rl_net_sock *s, const rl_net_iface *iface)
+{
+#if defined(__linux__)
+    if (setsockopt(s->fd, SOL_SOCKET, SO_BINDTODEVICE, iface->name, (socklen_t)strlen(iface->name) + 1) != 0) {
+        s->tx_index = iface->index;
+        s->tx_ip = iface->ip;
+    }
+    return true;
+#elif defined(__APPLE__)
+    unsigned int index = iface->index;
+    return setsockopt(s->fd, IPPROTO_IP, IP_BOUND_IF, &index, sizeof index) == 0;
+#elif defined(_WIN32)
+    DWORD index = htonl(iface->index);
+    return setsockopt(s->fd, IPPROTO_IP, IP_UNICAST_IF, (const char *)&index, sizeof index) == 0;
+#else
+    (void)s;
+    (void)iface;
+    return false;
+#endif
+}
+
+rl_net_sock *rl_net_udp_iface(uint32_t ip, uint16_t port, const rl_net_iface *iface)
+{
+    if (!iface || !iface->index)
+        return NULL;
+    rl_net_sock *s = rl_net_udp(ip, port);
+    if (s && !udp_iface(s, iface)) {
+        rl_net_close(s);
+        return NULL;
+    }
+    return s;
+}
 
 rl_net_sock *rl_net_tcp_listen(uint32_t ip, uint16_t port, int backlog)
 {
@@ -208,6 +247,24 @@ long rl_net_send(rl_net_sock *s, const void *data, size_t len)
 long rl_net_sendto(rl_net_sock *s, const void *data, size_t len, uint32_t ip, uint16_t port)
 {
     struct sockaddr_in sa = to_sa(ip, port);
+#if defined(__linux__)
+    if (s->tx_index) {
+        struct iovec iov = { .iov_base = (void *)data, .iov_len = len };
+        union {
+            struct cmsghdr align;
+            unsigned char bytes[CMSG_SPACE(sizeof(struct in_pktinfo))];
+        } control = {0};
+        struct msghdr msg = { .msg_name = &sa, .msg_namelen = sizeof sa, .msg_iov = &iov, .msg_iovlen = 1,
+                              .msg_control = control.bytes, .msg_controllen = sizeof control.bytes };
+        struct cmsghdr *hdr = CMSG_FIRSTHDR(&msg);
+        hdr->cmsg_level = IPPROTO_IP;
+        hdr->cmsg_type = IP_PKTINFO;
+        hdr->cmsg_len = CMSG_LEN(sizeof(struct in_pktinfo));
+        struct in_pktinfo pkt = { .ipi_ifindex = (int)s->tx_index, .ipi_spec_dst.s_addr = htonl(s->tx_ip) };
+        memcpy(CMSG_DATA(hdr), &pkt, sizeof pkt);
+        return result((long)sendmsg(s->fd, &msg, SEND_FLAGS));
+    }
+#endif
     return result((long)sendto(s->fd, (const char *)data, (int)len, SEND_FLAGS, (struct sockaddr *)&sa, sizeof sa));
 }
 
@@ -276,30 +333,57 @@ void rl_net_close(rl_net_sock *s)
     free(s);
 }
 
+#if defined(_WIN32)
+static IP_ADAPTER_ADDRESSES *ipv4_adapters(void)
+{
+    HMODULE dll = rl_hostlib_system32(L"iphlpapi.dll");
+    if (!dll)
+        return NULL;
+    typedef ULONG(WINAPI *get_adapters_fn)(ULONG, ULONG, PVOID, PIP_ADAPTER_ADDRESSES, PULONG);
+    get_adapters_fn get_adapters = (get_adapters_fn)(uintptr_t)rl_hostlib_sym(dll, "GetAdaptersAddresses");
+    IP_ADAPTER_ADDRESSES *list = NULL;
+    ULONG size = 15 * 1024;
+    ULONG ret = ERROR_BUFFER_OVERFLOW;
+    for (int i = 0; get_adapters && ret == ERROR_BUFFER_OVERFLOW && i < 3; i++) {
+        free(list);
+        list = malloc(size);
+        if (!list)
+            break;
+        ret = get_adapters(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER,
+                           NULL, list, &size);
+    }
+    FreeLibrary(dll);
+    if (ret != NO_ERROR) {
+        free(list);
+        return NULL;
+    }
+    return list;
+}
+#endif
+
 int rl_net_ifaces(rl_net_iface *out, int max)
 {
     int n = 0;
 #if defined(_WIN32)
-    if (!net_start())
-        return 0;
-    host_sock fd = socket(AF_INET, SOCK_DGRAM, 0);
-    if (fd == BAD_SOCK)
-        return 0;
-    INTERFACE_INFO list[32];
-    DWORD bytes = 0;
-    if (WSAIoctl(fd, SIO_GET_INTERFACE_LIST, NULL, 0, list, sizeof list, &bytes, NULL, NULL) == 0) {
-        int count = (int)(bytes / sizeof list[0]);
-        for (int i = 0; i < count && n < max; i++) {
-            if (!(list[i].iiFlags & IFF_UP) || list[i].iiAddress.Address.sa_family != AF_INET)
+    IP_ADAPTER_ADDRESSES *all = ipv4_adapters();
+    for (IP_ADAPTER_ADDRESSES *a = all; a && n < max; a = a->Next) {
+        if (a->OperStatus != IfOperStatusUp || !a->IfIndex)
+            continue;
+        for (IP_ADAPTER_UNICAST_ADDRESS *u = a->FirstUnicastAddress; u && n < max; u = u->Next) {
+            const struct sockaddr *sa = u->Address.lpSockaddr;
+            unsigned prefix = u->OnLinkPrefixLength;
+            if (!sa || sa->sa_family != AF_INET || prefix > 32)
                 continue;
             memset(&out[n], 0, sizeof out[n]);
-            out[n].ip = ntohl(list[i].iiAddress.AddressIn.sin_addr.s_addr);
-            out[n].mask = ntohl(list[i].iiNetmask.AddressIn.sin_addr.s_addr);
-            out[n].loopback = (list[i].iiFlags & IFF_LOOPBACK) != 0;
+            strncpy(out[n].name, a->AdapterName, sizeof out[n].name - 1);
+            out[n].ip = ntohl(((const struct sockaddr_in *)(const void *)sa)->sin_addr.s_addr);
+            out[n].mask = prefix ? UINT32_MAX << (32 - prefix) : 0;
+            out[n].loopback = a->IfType == IF_TYPE_SOFTWARE_LOOPBACK;
+            out[n].index = a->IfIndex;
             n++;
         }
     }
-    closesocket(fd);
+    free(all);
 #else
     struct ifaddrs *all;
     if (getifaddrs(&all) != 0)
@@ -312,6 +396,7 @@ int rl_net_ifaces(rl_net_iface *out, int max)
         out[n].ip = ntohl(((struct sockaddr_in *)(void *)a->ifa_addr)->sin_addr.s_addr);
         out[n].mask = ntohl(((struct sockaddr_in *)(void *)a->ifa_netmask)->sin_addr.s_addr);
         out[n].loopback = (a->ifa_flags & IFF_LOOPBACK) != 0;
+        out[n].index = if_nametoindex(a->ifa_name);
         n++;
     }
     freeifaddrs(all);

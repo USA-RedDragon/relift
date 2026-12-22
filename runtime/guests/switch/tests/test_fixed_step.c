@@ -119,6 +119,20 @@ TEST(the_guest_clock_moves_only_with_the_guest)
     CHECK(d - b < 10001000);
 }
 
+TEST(fixed_step_mod_time_moves_only_at_the_guest_frame_boundary)
+{
+    uint64_t heap;
+    boot_fixed(&heap);
+    double start = rl_time_seconds();
+    hos_fs_charge(43000);
+    CHECK(rl_time_seconds() == start);
+    vi_guest_frame(1);
+    hos_fs_charge(30000000);
+    CHECK_EQ((uint64_t)((rl_time_seconds() - start) * 1e9 + 0.5), VI_VSYNC_NS);
+    vi_guest_frame(2);
+    CHECK_EQ((uint64_t)((rl_time_seconds() - start) * 1e9 + 0.5), 3 * VI_VSYNC_NS);
+}
+
 TEST(a_wait_times_out_on_the_guest_clock)
 {
     uint64_t heap;

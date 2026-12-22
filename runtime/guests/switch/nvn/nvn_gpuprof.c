@@ -165,7 +165,7 @@ bool nvn_gpuprof_on(void)
             }
             gp.period_ns = g.timestamp_period_ns;
             if (state > 0)
-                hos_block_span = block_span;
+                __atomic_store_n(&hos_block_span, block_span, __ATOMIC_RELEASE);
             rl_log(state > 0 ? RL_LOG_INFO : RL_LOG_WARN, "nvn", "GPU profile %s",
                    state > 0 ? "on: every batch is timed by its parts" : "is off: no timestamp query pool");
             if (state > 0)
@@ -424,12 +424,22 @@ void nvn_gpuprof_mark(const char *fmt, ...)
     mark(lab);
 }
 
-void nvn_gpuprof_draw(const char *vs, const char *fs, uint32_t w, uint32_t h, uint32_t count)
+void nvn_gpuprof_pass_begun(uint32_t w, uint32_t h)
 {
     if (!nvn_gpuprof_active() || !gp.draws || !gp.n[g.slot] || gp.n[g.slot] >= MARKS)
         return;
     char lab[LABEL];
-    int o = snprintf(lab, sizeof lab, "draw %ux%u vs %.8s fs %.8s", w, h, vs ? vs : "-", fs ? fs : "-");
+    snprintf(lab, sizeof lab, "begin %ux%u", w, h);
+    mark(lab);
+}
+
+void nvn_gpuprof_draw(const char *vs, const char *fs, uint32_t w, uint32_t h, uint32_t count, bool mesh)
+{
+    if (!nvn_gpuprof_active() || !gp.draws || !gp.n[g.slot] || gp.n[g.slot] >= MARKS)
+        return;
+    char lab[LABEL];
+    int o = snprintf(lab, sizeof lab, "%s %ux%u vs %.8s fs %.8s", mesh ? "mesh" : "draw", w, h,
+                     vs ? vs : "-", fs ? fs : "-");
     if (gp.by_count)
         snprintf(lab + o, sizeof lab - (size_t)o, " n%u", count);
     mark(lab);
@@ -627,29 +637,29 @@ void nvn_gpuprof_report(double frames)
     struct {
         char key[24];
         double ns;
-    } grp[32];
+    } grp[64];
     uint32_t ng = 0;
     for (uint32_t i = 0; i < gp.ntot; i++) {
         char key[24];
         const char *l = gp.tot[i].lab;
         size_t n = strcspn(l, " ");
-        if (!strncmp(l, "pass ", 5) || !strncmp(l, "draw ", 5))
+        if (!strncmp(l, "pass ", 5) || !strncmp(l, "draw ", 5) || !strncmp(l, "mesh ", 5))
             n = 5 + strcspn(l + 5, " ");
         snprintf(key, sizeof key, "%.*s", (int)n, l);
         uint32_t k = 0;
         while (k < ng && strcmp(grp[k].key, key))
             k++;
         if (k == ng) {
-            if (ng == 32)
+            if (ng == 64)
                 continue;
             snprintf(grp[ng].key, sizeof grp[ng].key, "%s", key);
             grp[ng++].ns = 0;
         }
         grp[k].ns += gp.tot[i].ns;
     }
-    char line[512];
+    char line[1400] = { 0 };
     size_t ll = 0;
-    for (uint32_t k = 0; k < 10 && ng; k++) {
+    for (uint32_t k = 0; k < 24 && ng; k++) {
         uint32_t b = 0;
         for (uint32_t i = 1; i < ng; i++)
             if (grp[i].ns > grp[b].ns)
@@ -662,7 +672,7 @@ void nvn_gpuprof_report(double frames)
     }
     rl_log(RL_LOG_INFO, "nvn", "GPU profile by kind (ms per present): %s", line);
     double shown = 0;
-    for (uint32_t k = 0; k < (gp.draws ? 45u : 25u) && gp.ntot; k++) {
+    for (uint32_t k = 0; k < (gp.draws ? TOTALS : 25u) && gp.ntot; k++) {
         uint32_t b = 0;
         for (uint32_t i = 1; i < gp.ntot; i++)
             if (gp.tot[i].ns > gp.tot[b].ns)

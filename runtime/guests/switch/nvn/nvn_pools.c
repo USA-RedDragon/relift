@@ -35,6 +35,7 @@ static struct {
     nvn_pool_pt pt[NVN_SLOTS];
     uint64_t page_words, page_writes;
     uint32_t cap, pieces, spans, dropped, regions, page_blocks, last;
+    uint32_t directory[NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * MAX_PIECES + NVN_POOL_INDEX_WORDS];
     bool failed;
 } P;
 
@@ -171,6 +172,8 @@ static uint32_t count_before(const nvn_pool_piece *pc, uint32_t n, uint32_t at, 
         at++;
     return at;
 }
+
+uint64_t nvn_pool_index_builds;
 
 uint32_t nvn_pool_index(uint32_t *w, const nvn_pool_piece *pc, uint32_t n, uint32_t first, uint32_t words)
 {
@@ -632,7 +635,7 @@ nvn_page_answer nvn_pool_page_lookup(const uint32_t *w, uint64_t a, uint32_t *pi
     return NVN_PAGE_MISS;
 }
 
-uint32_t nvn_pool_table_words(uint32_t *w, const nvn_pool_piece *pc, uint32_t n, uint32_t cap, uint32_t index_words)
+static void write_entries(uint32_t *w, const nvn_pool_piece *pc, uint32_t n)
 {
     w[0] = n;
     for (uint32_t k = 0; k < n; k++) {
@@ -642,6 +645,11 @@ uint32_t nvn_pool_table_words(uint32_t *w, const nvn_pool_piece *pc, uint32_t n,
         e[2] = (uint32_t)pc[k].size;
         e[3] = pc[k].slot;
     }
+}
+
+uint32_t nvn_pool_table_words(uint32_t *w, const nvn_pool_piece *pc, uint32_t n, uint32_t cap, uint32_t index_words)
+{
+    write_entries(w, pc, n);
     return nvn_pool_index(w, pc, n, NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * cap, index_words);
 }
 
@@ -741,10 +749,17 @@ static bool write_pieces(uint32_t slot, nvn_span *sp, uint32_t n, uint64_t gen, 
     }
     P.dropped = dropped;
     pieces_dump(pc, np);
-    P.regions = nvn_pool_table_words(w, pc, np, cap, NVN_POOL_INDEX_WORDS);
-    if (w[2]) {
+    write_entries(w, pc, np);
+    uint32_t first = NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * cap;
+    if (sp) {
+        nvn_pool_index_builds++;
+        P.regions = nvn_pool_index(P.directory, pc, np, first, NVN_POOL_INDEX_WORDS);
+    }
+    memcpy(w + 1, P.directory + 1, (NVN_POOL_TABLE_FIRST - 1) * sizeof *w);
+    memcpy(w + first, P.directory + first, P.regions * sizeof *w);
+    if (P.directory[2]) {
         uint64_t words = 0;
-        P.page_blocks = nvn_pool_pages_update(&P.pt[slot], w, pc, np, w[2] + NVN_POOL_INDEX_WORDS,
+        P.page_blocks = nvn_pool_pages_update(&P.pt[slot], w, pc, np, first + NVN_POOL_INDEX_WORDS,
                                               NVN_POOL_PAGE_BLOCKS, &words);
         P.page_words += words;
         P.page_writes++;

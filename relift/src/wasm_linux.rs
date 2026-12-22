@@ -12,8 +12,8 @@ use crate::settings::Settings;
 use crate::ui::Ui;
 
 pub(crate) fn build(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
-    let zig = tool(&settings.toolchain.zig, "zig").ok_or("wasm32-wasip1 needs zig cc")?;
     let project = crate::linux::project()?;
+    let zig = tool(&settings.toolchain.zig, "zig").ok_or("wasm32-wasip1 needs zig cc")?;
     if project.inputs.len() != 1 {
         return Err("wasm32-wasip1 needs a statically linked Linux executable".into());
     }
@@ -28,21 +28,32 @@ pub(crate) fn build(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
         return Err("Linux WASI needs a fixed-address image below 64 MiB".into());
     }
     let files = Mutex::new(Vec::new());
-    let units = lift::lift_program(
-        std::slice::from_ref(main),
-        (program.arch, project.cpu),
-        relift_switch_formats::sha256(&main.file),
-        &lift::Emit::default(),
-        &|_, file| {
-            files
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(file)
-        },
-    )?;
+    let row = ui.row(&main.name);
+    let units = crate::linux::discover_elf(ui, &[row], |on| {
+        lift::lift_program_progress(
+            std::slice::from_ref(main),
+            (program.arch, project.cpu),
+            relift_switch_formats::sha256(&main.file),
+            &lift::Emit::default(),
+            &|_, file| {
+                files
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push(file)
+            },
+            on,
+        )
+    })?;
     if let Some(u) = units[0].unlifted.first() {
         return Err(format!("lift failed at {:#x}: {}", u.at, u.failure.message).into());
     }
+    ui.done(
+        row,
+        Line::new().text(relift_progress::noun(
+            units[0].instructions as u64,
+            "instruction",
+        )),
+    );
     let dir = Path::new("build/wasm32-wasip1/linux");
     std::fs::create_dir_all(dir)?;
     relift_cache::write_if_changed(&dir.join("image.bin"), &image.bytes)?;
@@ -50,24 +61,25 @@ pub(crate) fn build(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
         &dir.join(relift_emit::PRELUDE_NAME),
         relift_emit::PRELUDE.as_bytes(),
     )?;
-    let runtime = runtime_dir(settings);
+    let runtime = runtime_dir(settings)?;
     let mut cc = relift_proc::command(zig);
     cc.args([
         "cc",
         "-target",
         "wasm32-wasi",
+        "-mcpu=generic",
         "-std=gnu23",
         "-mtail-call",
         "-O2",
         "-ffp-contract=off",
-    ])
-    .arg("-I")
-    .arg(runtime.join("core/include"))
-    .arg("-I")
-    .arg(runtime.join("cpus/x64/include"))
-    .arg("--embed-dir=build/wasm32-wasip1/linux")
-    .arg(format!("-DRL_IMAGE_BASE={}", image.base))
-    .arg(format!("-DRL_IMAGE_ENTRY={}", main.object.entry));
+    ]);
+    for inc in WASI_RUNTIME.include {
+        cc.arg("-I").arg(runtime.join(inc));
+    }
+    cc.arg("--embed-dir=build/wasm32-wasip1/linux")
+        .arg(format!("-DRL_IMAGE_BASE={}", image.base))
+        .arg(format!("-DRL_IMAGE_ENTRY={}", main.object.entry));
+    let mut sources = Vec::new();
     for file in files
         .into_inner()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -75,20 +87,20 @@ pub(crate) fn build(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
         let path = dir.join(&file.name);
         relift_cache::write_if_changed(&path, file.text.as_bytes())?;
         if file.name.ends_with(".c") {
-            cc.arg(path);
+            sources.push(path);
         }
     }
-    let status = cc
-        .arg(runtime.join("core/finish.c"))
-        .arg(runtime.join("host/wasm/linux.c"))
-        .args(["-o", "command.wasm"])
-        .status()?;
-    if !status.success() {
-        return Err(format!("zig cc for wasm32-wasip1 failed: {status}").into());
-    }
+    sources.extend(WASI_RUNTIME.files(&runtime)?);
+    crate::wasm_c::link(&mut cc, dir, &sources, &[], Path::new("command.wasm"))?;
     ui.summary(&Line::new().text(format!(
         "built command.wasm ({} Linux instructions)",
         units[0].instructions
     )));
     Ok(())
 }
+
+pub(crate) const WASI_RUNTIME: crate::wasm_c::RuntimePlan<'static> = crate::wasm_c::RuntimePlan {
+    include: &["core/include", "cpus/x64/include"],
+    sources: &["core/finish.c", "host/wasm/linux.c"],
+    globs: &[],
+};

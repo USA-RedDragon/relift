@@ -556,6 +556,12 @@ fn iset(c: &mut Ctx, i: &Inst) -> Res<()> {
     let pc = c.pred_operand(&i.ops[3])?;
     let r = icmp(c, cmp, signed, a, b)?;
     let p = c.bool_op(bop, r, pc)?;
+    set_result(c, i, p)
+}
+
+/// Materialize the boolean result of ISET or PSET in a register and optionally update flags.
+pub(super) fn set_result(c: &mut Ctx, i: &Inst, p: u32) -> Res<()> {
+    let zflag = i.has(super::super::pseudo::CC_ZERO);
     let one = if i.has("BF") {
         1.0f32.to_bits()
     } else {

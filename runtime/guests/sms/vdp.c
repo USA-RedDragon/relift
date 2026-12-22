@@ -97,12 +97,20 @@ static uint32_t tms_name(const sms_vdp *v, unsigned hoffset, unsigned voffset)
     return ((hoffset >> 3) & 31u) | ((voffset >> 3) & 31u) << 5 | (uint32_t)(v->name_table & 15u) << 10;
 }
 
-static void graphics1(const sms_vdp *v, unsigned hoffset, unsigned voffset, bg_out *o)
+static uint8_t graphics1_row(const sms_vdp *v, unsigned hoffset, unsigned voffset, uint8_t *color)
 {
     uint8_t pattern = vram_at(v, tms_name(v, hoffset, voffset));
     uint32_t pa = (voffset & 7u) | (uint32_t)pattern << 3 | (uint32_t)(v->pattern_table & 7u) << 11;
     uint32_t ca = (uint32_t)(pattern >> 3) | (uint32_t)v->color_table << 6;
-    o->color = tms_pixel(v, pa, ca, hoffset);
+    *color = vram_at(v, ca);
+    return vram_at(v, pa);
+}
+
+static void graphics1(const sms_vdp *v, unsigned hoffset, unsigned voffset, bg_out *o)
+{
+    uint8_t color;
+    uint8_t bits = graphics1_row(v, hoffset, voffset, &color);
+    o->color = (bits & (0x80u >> (hoffset & 7u))) ? (uint8_t)(color >> 4) : (uint8_t)(color & 15u);
 }
 
 static void graphics2(const sms_vdp *v, unsigned hoffset, unsigned voffset, bg_out *o)
@@ -118,10 +126,9 @@ static void graphics2(const sms_vdp *v, unsigned hoffset, unsigned voffset, bg_o
     o->color = tms_pixel(v, pa, ca, hoffset);
 }
 
-static void graphics3(const sms_vdp *v, unsigned hoffset, unsigned voffset, unsigned vlines, bg_out *o)
+static unsigned tile_row(const sms_vdp *v, unsigned hoffset, unsigned voffset, unsigned vlines,
+                         bg_out *o, unsigned *index)
 {
-    if (hoffset < (v->latch_hscroll & 7u))
-        return;
     /* coverage: sms/modes vdp.scroll */
     if (!v->hscroll_lock || voffset >= 16)
         hoffset = (hoffset - v->latch_hscroll) & 0xFFu;
@@ -151,7 +158,16 @@ static void graphics3(const sms_vdp *v, unsigned hoffset, unsigned voffset, unsi
     o->palette = (pattern >> 11) & 1u;
     o->priority = (pattern >> 12) & 1u;
     uint32_t pa = ((voffset & 7u) << 2 | (pattern & 0x1FFu) << 5) & 0x3FFFu;
-    unsigned index = (hoffset ^ 7u) & 7u;
+    *index = (hoffset ^ 7u) & 7u;
+    return pa;
+}
+
+static void graphics3(const sms_vdp *v, unsigned hoffset, unsigned voffset, unsigned vlines, bg_out *o)
+{
+    if (hoffset < (v->latch_hscroll & 7u))
+        return;
+    unsigned index;
+    unsigned pa = tile_row(v, hoffset, voffset, vlines, o, &index);
     uint8_t c = 0;
     for (unsigned k = 0; k < 4; k++)
         c |= (uint8_t)(((vram_at(v, pa | k) >> index) & 1u) << k);
@@ -373,6 +389,49 @@ static void pixel(sms_vdp *v, unsigned x, unsigned y)
         v->pixels[y * SMS_VDP_W + x] = color;
 }
 
+/* A catch-up span contains no intervening writes. A complete, aligned
+ * background tile with no sprite on this line needs one name lookup and
+ * four pattern bytes, not eight of each. Keep partial tiles on the dot path. */
+static void draw_span(sms_vdp *v, unsigned x, unsigned end)
+{
+    unsigned y = v->vcounter;
+    if (!v->display) {
+        /* Sprite collisions are latched only with display enabled. */
+        uint16_t border = sms_vdp_palette(v, 16u | v->backdrop);
+        while (x < end)
+            v->pixels[y * SMS_VDP_W + x++] = border;
+        return;
+    }
+    bool mode4 = (v->video_mode == 8 || v->video_mode == 10) && !(v->latch_hscroll & 7u);
+    if (end - x >= 8 && v->mode == SMS_VDP_MS && (mode4 || !v->video_mode) && y < 192 &&
+        v->objects[0].y == 0xd0) {
+        while (x < end && ((x & 7u) || (x < 8 && v->left_clip)))
+            pixel(v, x++, y);
+        for (; x + 8 <= end; x += 8) {
+            if (!mode4) {
+                uint8_t color;
+                uint8_t bits = graphics1_row(v, x, y, &color);
+                uint16_t on = tms_colors[color >> 4], off = tms_colors[color & 15];
+                for (unsigned i = 0; i < 8; i++)
+                    v->pixels[y * SMS_VDP_W + x + i] = (bits & (0x80u >> i)) ? on : off;
+                continue;
+            }
+            unsigned index;
+            bg_out bg;
+            const uint8_t *planes = v->vram + tile_row(v, x, y, 192, &bg, &index);
+            const uint16_t *palette = &v->cram[bg.palette * 16];
+            for (unsigned i = 0; i < 8; i++) {
+                unsigned bit = index ^ i;
+                unsigned c = ((planes[0] >> bit) & 1u) | ((planes[1] >> bit) & 1u) << 1 |
+                             ((planes[2] >> bit) & 1u) << 2 | ((planes[3] >> bit) & 1u) << 3;
+                v->pixels[y * SMS_VDP_W + x + i] = palette[c] & 0x3fu;
+            }
+        }
+    }
+    while (x < end)
+        pixel(v, x++, y);
+}
+
 /* Line timing. */
 
 static void line_start(sms_vdp *v)
@@ -425,9 +484,7 @@ void sms_vdp_run(sms_vdp *v, uint64_t last)
             uint32_t n = PIXELS_END - v->hcounter;
             if (left < n)
                 n = (uint32_t)left;
-            for (uint32_t h = v->hcounter; h < v->hcounter + n; h++)
-                if (!(h & 1u))
-                    pixel(v, h >> 1, v->vcounter);
+            draw_span(v, (v->hcounter + 1) >> 1, (v->hcounter + n + 1) >> 1);
             v->pos += n;
             v->hcounter += n;
             continue;

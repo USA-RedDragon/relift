@@ -92,7 +92,7 @@ static uint32_t efb(void *user, const rl_gc_efb *op)
 
 /* Physical exception vectors and cached MEM1 are far apart. Declare only the
  * windows occupied by code rather than allocating a flat table across the gap. */
-static int register_units(const rl_gc_program *p)
+static int register_units(rl_startup *tx, const rl_gc_program *p)
 {
     uint64_t count = 0;
     for (uint32_t u = 0; u < p->unit_count; ++u)
@@ -111,12 +111,14 @@ static int register_units(const rl_gc_program *p)
             ranges[at++] = e->guest_addr + (e->guest_size ? e->guest_size : 4u);
         }
     }
-    int rc = rl_dispatch_windows(ranges, (uint32_t)count);
+    int rc = rl_startup_windows(tx, ranges, (uint32_t)count, p->units, p->unit_count, NULL);
     free(ranges);
-    return rc ? rc : rl_units_register(p->units, p->unit_count);
+    return rc;
 }
 
 typedef struct session {
+    rl_startup *tx;
+    bool committed;
     void *range;
     rl_gc *machine;
     rlfl *fl;
@@ -142,7 +144,8 @@ static int run(session *s, const rl_gc_program *p, const char *disc)
     rl_set_mem_base(base);
     rl_gc *m = s->machine = rl_gc_create_on(mem);
     uint32_t entry;
-    if (!m || rl_gc_boot_dol(m, p->dol, p->dol_len, &entry) != RL_GC_BOOT_OK || register_units(p))
+    s->tx = rl_startup_begin();
+    if (!m || !s->tx || rl_gc_boot_dol(m, p->dol, p->dol_len, &entry) != RL_GC_BOOT_OK || register_units(s->tx, p))
         return 1;
     rl_gc_set_uart(m, uart, stdout);
     s->renderer = true;
@@ -176,12 +179,17 @@ static int run(session *s, const rl_gc_program *p, const char *disc)
         if (!rl_gc_mount_disc(m, disc) || !rl_gc_bs2(m, ctx, base, &entry))
             return 1;
     }
+    s->committed = rl_startup_commit(s->tx) == 0;
+    s->tx = NULL;
+    if (!s->committed)
+        return 1;
     int rc = rl_call_guest(ctx, base, entry);
     return rc == RL_PENDING && ctx->pend.kind == RL_PEND_EXIT_PROCESS ? (int)ctx->pend.code : 1;
 }
 
 int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
 {
+    rl_report_prepare();
     const char *disc = NULL;
     if (argc == 3 && !strcmp(argv[1], "--disc"))
         disc = argv[2];
@@ -204,7 +212,9 @@ int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
     ps4_input_close();
     rl_gc_run_attach(NULL);
     rl_gc_destroy(s.machine);
-    rl_units_reset();
+    rl_startup_abort(s.tx);
+    if (s.committed)
+        rl_units_reset();
     rl_set_mem_base(NULL);
     if (s.range)
         sceKernelMunmap(s.range, 1ull << 32);

@@ -63,7 +63,7 @@ typedef struct sem {
     uint32_t port;
     int32_t count;
     uint32_t waiters;
-    uint32_t wake_all;
+    bool initialized;
     sem_cond cond;
 } sem;
 
@@ -84,16 +84,19 @@ uint32_t mac_sem_create(int32_t value)
         return 0;
     uint32_t port = 0;
     lock(&g_lock);
-    for (int i = 0; i < SEMS; i++)
-        if (!g_sems[i].port) {
-            port = mac_new_port();
-            g_sems[i].port = port;
-            g_sems[i].count = value;
-            g_sems[i].waiters = 0;
-            g_sems[i].wake_all = 0;
-            cond_init(&g_sems[i].cond);
-            break;
+    for (int i = 0; i < SEMS; i++) {
+        sem *s = &g_sems[i];
+        if (s->port || s->waiters)
+            continue;
+        if (!s->initialized) {
+            cond_init(&s->cond);
+            s->initialized = true;
         }
+        port = mac_new_port();
+        s->port = port;
+        s->count = value;
+        break;
+    }
     unlock(&g_lock);
     return port;
 }

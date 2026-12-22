@@ -37,6 +37,12 @@ pub fn button() -> i32 {
 }
 struct Stream(jni::refs::Global<JObject<'static>>);
 pub fn open(url: &str, offset: u64) -> Result<Box<dyn io::Read + Send>, String> {
+    stream(url, offset, false)
+}
+pub fn release_page(url: &str) -> Result<Box<dyn io::Read + Send>, String> {
+    stream(url, 0, true)
+}
+fn stream(url: &str, offset: u64, page: bool) -> Result<Box<dyn io::Read + Send>, String> {
     if !url.starts_with("https://") || offset > i64::MAX as u64 {
         return Err("Expected a secure download.".into());
     }
@@ -46,10 +52,11 @@ pub fn open(url: &str, offset: u64) -> Result<Box<dyn io::Read + Send>, String> 
             .call_method(
                 a,
                 jni_str!("openDownload"),
-                jni_sig!("(Ljava/lang/String;J)Ljava/io/InputStream;"),
+                jni_sig!("(Ljava/lang/String;JZ)Ljava/io/InputStream;"),
                 &[
                     jni::JValue::Object(&address),
                     jni::JValue::Long(offset as i64),
+                    jni::JValue::Bool(page),
                 ],
             )?
             .l()?;

@@ -1,6 +1,3 @@
-/* Code memory a JIT manages: written read-write, made executable, partly made non-executable again, partly
- * decommitted, and a second region allocated executable and released. Lifted, the runtime keeps the guest's
- * executable ranges: five calls enter run-time code, and one page of it is left at the end (expected/jitregions.rt). */
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
@@ -9,7 +6,6 @@ typedef int (*fn)(void);
 
 static void put(unsigned char *at, int value)
 {
-    /* mov eax, value; ret */
     at[0] = 0xb8;
     memcpy(at + 1, &value, 4);
     at[5] = 0xc3;
@@ -39,6 +35,26 @@ int main(void)
     put(q, 17);
     FlushInstructionCache(GetCurrentProcess(), q, 4096);
     int r3 = ((fn)(void *)q)();
+    if (GetEnvironmentVariableA("RELIFT_SCAN_WX", NULL, 0)) {
+        printf("scan %p\n", (void *)q);
+        fflush(stdout);
+        if (getchar() != 'y')
+            return 7;
+    }
+    MEMORY_BASIC_INFORMATION m;
+    if (!VirtualQuery(q, &m, sizeof m) || m.Protect != PAGE_EXECUTE_READWRITE ||
+        m.AllocationProtect != PAGE_EXECUTE_READWRITE)
+        return 8;
+    put(q, 19);
+    if (((fn)(void *)q)() != 19)
+        return 9;
+    DWORD previous;
+    if (!VirtualProtect(q, 4096, PAGE_READWRITE, &previous) || previous != PAGE_EXECUTE_READWRITE ||
+        !VirtualQuery(q, &m, sizeof m) || m.Protect != PAGE_READWRITE || m.RegionSize != 4096 ||
+        m.AllocationProtect != PAGE_EXECUTE_READWRITE)
+        return 10;
+    if (GetEnvironmentVariableA("RELIFT_TEST_NX", NULL, 0))
+        return ((fn)(void *)q)();
     if (!VirtualFree(q, 0, MEM_RELEASE))
         return 6;
     printf("calls: %d %d %d, protections: %lx then %lx\n", r1, r2, r3, (unsigned long)old, (unsigned long)was);

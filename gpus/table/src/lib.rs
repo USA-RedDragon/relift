@@ -23,21 +23,26 @@
 //! The tables stay files the runtime reads a module at a time (one
 //! program's translation runs to megabytes, a game's to gigabytes).
 
+mod generation;
+pub use generation::{GenerationLease, lease_generation, publish_generation, verify_after_startup};
 mod mesh;
 pub mod pack;
+mod publish;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
-use std::io::{Read as _, Write as _};
+use std::io::{self, Read, Seek as _, Write as _};
 use std::path::Path;
 
-use relift_gpu_nv::translate::build::{Frame, Input, compressed_head, translate_set};
+use relift_gpu_nv::translate::build::{
+    Frame, Input, compressed_head_with_dictionary, train_table_dictionary, translate_set,
+};
 use relift_gpu_nv::translate::{
     DeviceCaps, GsInput, HostProfile, ImageDim, ImageKind, Interface, Math, MeshPath, Options,
     XfbGlslcBuffer, XfbLayout, image_binding,
 };
 
-pub use pack::{ARCH_FILE, Arch, KERNELS, MESHES, PACK, Programs, SECTIONS, XFB};
+pub use pack::{ARCH_FILE, Arch, KERNELS, MESHES, PACK, Programs, SECTIONS, WARMUP_FILE, XFB};
 
 /// An error with its message.
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -49,7 +54,6 @@ pub const ZSTD_LEVEL: i32 = 9;
 /// The table's file in the folder.
 pub const TABLE: &str = "table.rlspv";
 
-/// The translations' frames while the table is written (the table's index
 /// comes before them and needs every frame's length).
 pub const SPOOL: &str = "table.rlspv.frames";
 
@@ -157,6 +161,8 @@ pub const RECORD_SHARED_DECLARED: u32 = 14;
 /// has the FNV-1a hash ([`kernel_name_hash`]) in the second field, so the
 /// runtime finds the translation of a kernel a library loads by its name.
 pub const RECORD_KERNEL_NAME: u32 = 23;
+pub const RECORD_BOUND_IMAGE: u32 = 27;
+const RECORD_KERNEL_BYTES: u32 = 28;
 
 /// The 32-bit FNV-1a hash of a CUDA kernel's symbol name, as
 /// [`RECORD_KERNEL_NAME`] holds it.
@@ -172,56 +178,49 @@ pub fn kernel_name_hash(name: &str) -> u32 {
 struct KernelInfo {
     /// Static shared bytes (the largest of the kernels sharing it).
     shared: u32,
-    /// The [`kernel_name_hash`] of each kernel it is.
-    names: Vec<u32>,
+    names: Vec<String>,
     /// Constant bank words holding driver functions' addresses, by (bank,
     /// byte offset) (`Options::externs`).
     externs: BTreeMap<(u32, u32), String>,
 }
 
-/// Each CUDA kernel's program, from the scan's kernels JSON (empty for
-/// none).
-fn kernel_shared(json: &[u8]) -> Result<HashMap<[u8; 32], KernelInfo>, BoxError> {
-    let mut out = HashMap::new();
+fn sidecar<T: serde::de::DeserializeOwned>(json: &[u8], file: &str) -> Result<Vec<T>, BoxError> {
     if json.is_empty() {
-        return Ok(out);
+        return Ok(Vec::new());
     }
-    let v: serde_json::Value =
-        serde_json::from_slice(json).map_err(|e| format!("{}: {e}", pack::KERNELS))?;
-    for k in v.as_array().into_iter().flatten() {
-        let key = k
-            .get("program")
-            .and_then(|p| p.as_str())
-            .and_then(|s| hex_key(&format!("{s}.bin")));
-        let shared = k
-            .get("shared")
-            .and_then(serde_json::Value::as_u64)
-            .and_then(|n| u32::try_from(n).ok());
-        let name = k.get("name").and_then(|n| n.as_str());
-        if let (Some(key), Some(shared), Some(name)) = (key, shared, name) {
-            let e = out.entry(key).or_default();
-            e.shared = e.shared.max(shared);
-            let h = kernel_name_hash(name);
-            if !e.names.contains(&h) {
-                e.names.push(h);
-            }
-            for x in k
-                .get("externs")
-                .and_then(|x| x.as_array())
-                .into_iter()
-                .flatten()
-            {
-                let f = |i: usize| {
-                    x.get(i)
-                        .and_then(serde_json::Value::as_u64)
-                        .and_then(|n| u32::try_from(n).ok())
-                };
-                if let (Some(bank), Some(at), Some(sym)) =
-                    (f(0), f(1), x.get(2).and_then(|s| s.as_str()))
-                {
-                    e.externs.insert((bank, at), sym.to_string());
-                }
-            }
+    let values: Vec<serde_json::Value> =
+        serde_json::from_slice(json).map_err(|e| format!("{file}: {e}"))?;
+    values
+        .into_iter()
+        .enumerate()
+        .map(|(i, v)| serde_json::from_value(v).map_err(|e| format!("{file}[{i}]: {e}").into()))
+        .collect()
+}
+
+#[derive(serde::Deserialize)]
+struct Kernel {
+    program: String,
+    name: String,
+    shared: u32,
+    #[serde(default)]
+    externs: Vec<(u32, u32, String)>,
+}
+
+fn kernel_shared(json: &[u8]) -> Result<HashMap<[u8; 32], KernelInfo>, BoxError> {
+    let mut out: HashMap<_, KernelInfo> = HashMap::new();
+    for (i, k) in sidecar::<Kernel>(json, KERNELS)?.into_iter().enumerate() {
+        let key = hex_key(&format!("{}.bin", k.program))
+            .ok_or_else(|| format!("{KERNELS}[{i}]: invalid program"))?;
+        let e = out.entry(key).or_default();
+        e.shared = e.shared.max(k.shared);
+        if k.name.is_empty() || k.name.contains('\0') || u32::try_from(k.name.len()).is_err() {
+            return Err(format!("{KERNELS}[{i}]: invalid kernel name").into());
+        }
+        if !e.names.contains(&k.name) {
+            e.names.push(k.name);
+        }
+        for (bank, at, sym) in k.externs {
+            e.externs.insert((bank, at), sym);
         }
     }
     Ok(out)
@@ -369,56 +368,77 @@ pub const RECORD_HANDLE_OP: u32 = 41;
 /// record names (`Interface::handle_untraced`).
 pub const RECORD_HANDLE_UNTRACED: u32 = 42;
 
+fn variant_key(key: &[u8; 32], state: &[u8]) -> [u8; 32] {
+    sha256(format!("{}{}", hex(key), hex(&sha256(state))).as_bytes())
+}
+
+fn xfb_key(key: &[u8; 32], buffers: &[XfbGlslcBuffer]) -> Result<[u8; 32], BoxError> {
+    let mut state = b"xfb1".to_vec();
+    state.push(u8::try_from(buffers.len())?);
+    for b in buffers {
+        if b.attr.len() != b.first.len() || b.attr.len() != b.ncomp.len() {
+            return Err("inconsistent NVN1 feedback fields".into());
+        }
+        state.extend(b.stride.to_le_bytes());
+        state.extend([b.stream, u8::try_from(b.attr.len())?]);
+        for (i, attr) in b.attr.iter().enumerate() {
+            state.extend([*attr as u8, b.first[i], b.ncomp[i]]);
+        }
+    }
+    Ok(variant_key(key, &state))
+}
+
+type Variants = BTreeMap<[u8; 32], std::collections::BTreeSet<[u8; 32]>>;
+
+#[derive(serde::Deserialize)]
+struct Feedback {
+    program: String,
+    raw: bool,
+    buffers: Vec<Buffer>,
+}
+
+#[derive(serde::Deserialize)]
+struct Buffer {
+    stride: u16,
+    stream: u8,
+    attr: Vec<i8>,
+    first: Vec<u8>,
+    ncomp: Vec<u8>,
+}
+
 /// The transform feedback layout of each program the scan's xfb JSON names
 /// (empty for none), as the driver programs it ([`XfbLayout::from_glslc`]).
-fn xfb_layouts(json: &[u8]) -> Result<HashMap<[u8; 32], XfbLayout>, BoxError> {
+fn xfb_layouts(
+    json: &[u8],
+    arch: Arch,
+    variants: &mut Variants,
+) -> Result<HashMap<[u8; 32], XfbLayout>, BoxError> {
     let mut out = HashMap::new();
-    if json.is_empty() {
-        return Ok(out);
-    }
-    let v: serde_json::Value =
-        serde_json::from_slice(json).map_err(|e| format!("{}: {e}", pack::XFB))?;
-    let bytes = |b: &serde_json::Value, k: &str| -> Vec<u8> {
-        b.get(k)
-            .and_then(serde_json::Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(serde_json::Value::as_i64)
-            .map(|x| x as u8)
-            .collect()
-    };
-    for x in v.as_array().into_iter().flatten() {
-        let Some(key) = x
-            .get("program")
-            .and_then(serde_json::Value::as_str)
-            .and_then(|s| hex_key(&format!("{s}.bin")))
-        else {
-            continue;
+    for (i, x) in sidecar::<Feedback>(json, XFB)?.into_iter().enumerate() {
+        let key = hex_key(&format!("{}.bin", x.program))
+            .ok_or_else(|| format!("{XFB}[{i}]: invalid program"))?;
+        let raw = x.raw;
+        let mut buffers = Vec::new();
+        for b in x.buffers {
+            if b.attr.len() != b.first.len() || b.first.len() != b.ncomp.len() {
+                return Err(format!("{XFB}[{i}]: mismatched components").into());
+            }
+            buffers.push(XfbGlslcBuffer {
+                stride: b.stride,
+                stream: b.stream,
+                attr: b.attr,
+                first: b.first,
+                ncomp: b.ncomp,
+            });
+        }
+        let id = if arch == Arch::Sm53 {
+            let id = xfb_key(&key, &buffers)?;
+            variants.entry(key).or_default().insert(id);
+            id
+        } else {
+            key
         };
-        let raw = x
-            .get("raw")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false);
-        let buffers: Vec<XfbGlslcBuffer> = x
-            .get("buffers")
-            .and_then(serde_json::Value::as_array)
-            .into_iter()
-            .flatten()
-            .map(|b| XfbGlslcBuffer {
-                stride: b
-                    .get("stride")
-                    .and_then(serde_json::Value::as_u64)
-                    .unwrap_or(0) as u16,
-                stream: b
-                    .get("stream")
-                    .and_then(serde_json::Value::as_u64)
-                    .unwrap_or(0) as u8,
-                attr: bytes(b, "attr").into_iter().map(|a| a as i8).collect(),
-                first: bytes(b, "first"),
-                ncomp: bytes(b, "ncomp"),
-            })
-            .collect();
-        out.insert(key, XfbLayout::from_glslc(raw, &buffers));
+        out.insert(id, XfbLayout::from_glslc(raw, &buffers));
     }
     Ok(out)
 }
@@ -583,6 +603,7 @@ pub struct Translator {
     /// Each capturing program's transform feedback layout (the scan's
     /// `xfb.json`).
     xfb: HashMap<[u8; 32], XfbLayout>,
+    variants: Variants,
     /// Each CUDA kernel's program (the scan's `kernels.json`; kernels whose
     /// linked code is the same share a program).
     shared: HashMap<[u8; 32], KernelInfo>,
@@ -597,6 +618,16 @@ pub struct Translator {
 }
 
 impl Translator {
+    #[must_use]
+    pub fn named_kernel(&self, name: &str) -> Option<[u8; 32]> {
+        let mut matches = self
+            .shared
+            .iter()
+            .filter_map(|(&key, info)| info.names.iter().any(|n| n == name).then_some(key));
+        let key = matches.next()?;
+        matches.next().is_none().then_some(key)
+    }
+
     /// The translator of the device `device` describes, for `programs`.
     ///
     /// # Errors
@@ -617,15 +648,18 @@ impl Translator {
         math: Math,
     ) -> Result<Translator, BoxError> {
         let host = host_of(device)?;
-        let pipes = mesh::Pipelines::read(programs, &host)?;
-        let mut xfb = xfb_layouts(programs.xfb())?;
+        let mut pipes = mesh::Pipelines::read(programs, &host)?;
+        let mut variants = std::mem::take(&mut pipes.variants);
+        let mut xfb = xfb_layouts(programs.xfb(), programs.arch(), &mut variants)?;
         if programs.arch() == pack::Arch::Sm53 {
             for k in programs.keys() {
                 if let Some(b) = programs
-                    .control(k)
+                    .control(k)?
                     .and_then(|c| XfbGlslcBuffer::from_nvn1_control(&c))
                 {
-                    xfb.entry(*k)
+                    let id = xfb_key(k, &b)?;
+                    variants.entry(*k).or_default().insert(id);
+                    xfb.entry(id)
                         .or_insert_with(|| XfbLayout::from_glslc(false, &b));
                 }
             }
@@ -645,6 +679,7 @@ impl Translator {
         Ok(Translator {
             host,
             pipes,
+            variants,
             xfb,
             shared,
             math,
@@ -686,12 +721,31 @@ impl Translator {
     /// The [`RECORD_KERNEL_NAME`] records of program `key`, one per CUDA
     /// kernel it is.
     fn kernel_records(&self, key: &[u8; 32]) -> Vec<[u32; 4]> {
-        self.shared.get(key).map_or_else(Vec::new, |k| {
-            k.names
-                .iter()
-                .map(|&n| [RECORD_KERNEL_NAME, n, 0, 0])
-                .collect()
-        })
+        let mut records = Vec::new();
+        if let Some(info) = self.shared.get(key) {
+            for name in &info.names {
+                records.push([
+                    RECORD_KERNEL_NAME,
+                    kernel_name_hash(name),
+                    name.len() as u32,
+                    1,
+                ]);
+                for part in name.as_bytes().chunks(12) {
+                    let mut payload = [0u8; 12];
+                    payload[..part.len()].copy_from_slice(part);
+                    let [a, b, c] = payload.as_chunks::<4>().0 else {
+                        unreachable!()
+                    };
+                    records.push([
+                        RECORD_KERNEL_BYTES,
+                        u32::from_le_bytes(*a),
+                        u32::from_le_bytes(*b),
+                        u32::from_le_bytes(*c),
+                    ]);
+                }
+            }
+        }
+        records
     }
 
     fn raw(&self, key: [u8; 32], code: Vec<u8>) -> Result<(Vec<u32>, Interface), String> {
@@ -732,6 +786,7 @@ impl Translator {
         pos_capture: bool,
     ) -> Result<(Vec<u32>, Interface), String> {
         let mut options = Options {
+            no_word_window: true,
             pos_capture,
             math: self.math,
             trace: self.trace.as_ref().and_then(|t| t.of(&key)),
@@ -762,8 +817,8 @@ impl Translator {
             .ok_or_else(|| "no translation".to_string())
     }
 
-    fn item(&self, programs: &Programs, key: [u8; 32]) -> Result<Item, BoxError> {
-        let Some(code) = programs.code(&key)? else {
+    fn item(&self, programs: &Programs, raw: [u8; 32], key: [u8; 32]) -> Result<Item, BoxError> {
+        let Some(code) = programs.code(&raw)? else {
             return Ok(Item::Skipped);
         };
         let geometry = self.arch == Arch::Sm86 && is_stage(&code, 4);
@@ -914,6 +969,26 @@ pub fn translate(
     translate_math(programs, device, dir, jobs, Math::Exact, progress)
 }
 
+fn writer_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    format!(
+        "{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+pub fn translate_generation(
+    programs: &Programs,
+    device: &[u8],
+    dir: &Path,
+    jobs: usize,
+    progress: &(dyn Fn(usize, usize) -> bool + Sync),
+) -> Result<Built, BoxError> {
+    publish_generation(programs, device, dir, jobs, progress).map(|(built, _)| built)
+}
+
 /// [`translate`] for the float math `math`: the files are those of
 /// [`table_file`] and the refusals go to `failed.txt` (exact) or
 /// `failed-native.txt`.
@@ -948,68 +1023,98 @@ pub fn translate_traced(
     progress: &(dyn Fn(usize, usize) -> bool + Sync),
 ) -> Result<Built, BoxError> {
     std::fs::create_dir_all(dir)?;
+    let root = dir;
+    let generation = publish::Generation::new(root)?;
+    let dir = &generation.dir;
     // Keep the spool sequential: translate in warm-up order. Missing profile
     // keys never add programs. Locally recorded controls take precedence.
     let mut keys = programs.keys().to_vec();
     let mut priority = HashMap::new();
     let profile = programs.section("priority");
+    let trained = programs.section("warmup") == b"trained";
     if !profile.is_empty() {
         for (i, &key) in profile.as_chunks::<32>().0.iter().enumerate() {
             priority.entry(key).or_insert(i + 1);
         }
-        for &key in &keys {
-            if programs.control(&key).is_some() {
-                priority.insert(key, 0);
+        if !trained {
+            for &key in &keys {
+                if programs.control(&key)?.is_some() {
+                    priority.insert(key, 0);
+                }
             }
         }
         keys.sort_by_key(|k| priority.get(k).copied().unwrap_or(usize::MAX));
     }
+    let mut translated = 0;
     let mut failed = String::new();
     let mut refused = BTreeMap::new();
     let mut index: Vec<Frame> = Vec::new();
     let mut interface: Vec<([u8; 32], Vec<[u32; 4]>)> = Vec::new();
     let mut extras: BTreeMap<[u8; 32], (Vec<u8>, u32)> = BTreeMap::new();
-    let spool = match math {
-        Math::Exact => dir.join(SPOOL),
-        m => dir.join(format!("{}.frames", table_file(m, "rlspv"))),
-    };
+    let spool = dir.join(format!(
+        "{}.frames.{}",
+        table_file(math, "rlspv"),
+        writer_id()
+    ));
     if let Some(device) = device.filter(|_| !keys.is_empty()) {
         let tr = Translator::with_math(programs, device, math)?.with_trace(trace.cloned());
         let mut spool_file = relift_cache::StreamWriter::new(&spool)?;
         let mut done = 0;
         for batch in keys.chunks(jobs.max(1) * 4) {
-            let items = relift_proc::workers::parallel_with(jobs, batch, |&k| {
-                tr.item(programs, k).map_err(|e| e.to_string())
-            });
-            for (&key, item) in batch.iter().zip(items) {
-                match item? {
-                    Item::Skipped => {}
-                    Item::Failed(why) => {
-                        let _ = writeln!(failed, "{}\t{}", hex(&key), why.replace('\n', " "));
-                        *refused.entry(reason_kind(&why)).or_insert(0) += 1;
-                    }
-                    Item::Done {
-                        frame,
-                        words,
-                        records,
-                        helpers,
-                        variants,
-                    } => {
-                        for (k, f, w) in helpers {
-                            extras.insert(k, (f, w));
+            let mut tasks = Vec::new();
+            for &raw in batch {
+                if !tr.variants.get(&raw).is_some_and(|ids| {
+                    ids.iter().any(|id| {
+                        tr.pipes
+                            .member(id)
+                            .is_some_and(|m| m.role == mesh::Role::Mesh)
+                    })
+                }) {
+                    tasks.push((raw, raw));
+                }
+                if let Some(ids) = tr.variants.get(&raw) {
+                    tasks.extend(ids.iter().map(|&id| (raw, id)));
+                }
+            }
+            let mut last_success = None;
+            for group in tasks.chunks(batch.len()) {
+                let items = relift_proc::workers::parallel_with(jobs, group, |&(raw, key)| {
+                    tr.item(programs, raw, key).map_err(|e| e.to_string())
+                });
+                for (&(raw, key), item) in group.iter().zip(items) {
+                    match item? {
+                        Item::Skipped => {}
+                        Item::Failed(why) => {
+                            let _ = writeln!(failed, "{}\t{}", hex(&key), why.replace('\n', " "));
+                            *refused.entry(reason_kind(&why)).or_insert(0) += 1;
                         }
-                        for (k, f, w, r) in variants {
-                            extras.insert(k, (f, w));
-                            interface.push((k, r));
-                        }
-                        index.push(Frame {
-                            key,
-                            frame_len: frame.len() as u32,
+                        Item::Done {
+                            frame,
                             words,
-                        });
-                        spool_file.write_all(&frame)?;
-                        spool_file.write_all(&[0u8; 3][..frame.len().wrapping_neg() % 4])?;
-                        interface.push((key, records));
+                            records,
+                            helpers,
+                            variants,
+                        } => {
+                            if last_success != Some(raw) {
+                                translated += 1;
+                                last_success = Some(raw);
+                            }
+                            for (k, f, w) in helpers {
+                                extras.insert(k, (f, w));
+                            }
+                            for (k, f, w, r) in variants {
+                                extras.insert(k, (f, w));
+                                interface.push((k, r));
+                            }
+                            index.push(Frame {
+                                key,
+                                frame_len: frame.len() as u32,
+                                words,
+                            });
+                            spool_file.write_all(&frame)?;
+                            spool_file.write_all(&[0u8; 3][..frame.len().wrapping_neg() % 4])?;
+                            interface.push((key, records));
+                        }
                     }
                 }
             }
@@ -1025,28 +1130,26 @@ pub fn translate_traced(
         Math::Exact => FAILED.to_string(),
         m => format!("failed-{}.txt", m.name()),
     };
-    relift_cache::write_if_changed(&dir.join(failed_name), failed.as_bytes())?;
-    let translated = index.len();
+    relift_cache::write_if_changed(&dir.join(&failed_name), failed.as_bytes())?;
+
     write_table(
         &dir.join(table_file(math, "rlspv")),
         &spool,
         &index,
         &extras,
         &priority,
+        trained,
     )?;
-    let _ = std::fs::remove_file(&spool);
     interface.sort_by_key(|(k, _)| *k);
     relift_cache::write_if_changed(
         &dir.join(table_file(math, "rlspi")),
         &interface_table(&interface),
     )?;
-    match device {
-        Some(d) => relift_cache::write_if_changed(&dir.join(device_file(math)), d).map(drop)?,
-        None => {
-            let _ = std::fs::remove_file(dir.join(device_file(math)));
-        }
+    if let Some(d) = device {
+        relift_cache::write_if_changed(&dir.join(device_file(math)), d)?;
     }
     write_stamp_of(dir, math)?;
+    generation.commit(root, math, failed_name)?;
     Ok(Built {
         programs: keys.len(),
         translated,
@@ -1100,17 +1203,36 @@ fn write_table(
     index: &[Frame],
     extras: &BTreeMap<[u8; 32], (Vec<u8>, u32)>,
     priority: &HashMap<[u8; 32], usize>,
+    trained: bool,
 ) -> Result<(), BoxError> {
     enum Source<'a> {
         Spool(u64),
         Extra(&'a [u8]),
     }
+    impl Source<'_> {
+        fn read<T>(
+            &self,
+            from: &mut Option<std::fs::File>,
+            length: u32,
+            read: impl FnOnce(&mut dyn Read) -> io::Result<T>,
+        ) -> io::Result<T> {
+            match self {
+                Self::Spool(at) => {
+                    let file = from
+                        .as_mut()
+                        .ok_or_else(|| io::Error::other("missing shader spool"))?;
+                    file.seek(io::SeekFrom::Start(*at))?;
+                    read(&mut file.take(u64::from(length)))
+                }
+                Self::Extra(data) => read(&mut &data[..]),
+            }
+        }
+    }
     let mut all: Vec<(Frame, Source)> = Vec::with_capacity(index.len() + extras.len());
+    let mut at = 0;
     for f in index {
-        all.push((
-            *f,
-            Source::Spool(u64::from(f.frame_len).next_multiple_of(4)),
-        ));
+        all.push((*f, Source::Spool(at)));
+        at += u64::from(f.frame_len).next_multiple_of(4);
     }
     for (key, (frame, words)) in extras {
         all.push((
@@ -1123,36 +1245,78 @@ fn write_table(
         ));
     }
     all.sort_by_key(|(f, _)| (priority.get(&f.key).copied().unwrap_or(usize::MAX), f.key));
-    let heads: Vec<Frame> = all.iter().map(|(f, _)| *f).collect();
-    let mut table = relift_cache::StreamWriter::new(path)?;
-    table.write_all(&compressed_head(&heads))?;
-    let mut from = spool
-        .is_file()
+    let mut from = (!index.is_empty())
         .then(|| std::fs::File::open(spool))
         .transpose()?;
-    let mut buf = vec![0u8; 1 << 20];
-    for (_, source) in &all {
-        match source {
-            Source::Spool(len) => {
-                let Some(f) = from.as_mut() else {
-                    continue;
-                };
-                let mut left = *len;
-                while left > 0 {
-                    let n = (left as usize).min(buf.len());
-                    f.read_exact(&mut buf[..n])?;
-                    table.write_all(&buf[..n])?;
-                    left -= n as u64;
+    let total = all.iter().map(|(f, _)| u64::from(f.words) * 4).sum();
+    let dict = train_table_dictionary(all.len(), total, |i, limit, samples| {
+        let (f, source) = &all[i];
+        source.read(&mut from, f.frame_len, |reader| {
+            zstd::stream::read::Decoder::new(reader)?
+                .take(limit as u64)
+                .read_to_end(samples)?;
+            Ok(())
+        })
+    })?;
+    let recoded = spool.with_extension("dict-frames");
+    let result = (|| -> Result<(), BoxError> {
+        let mut heads: Vec<Frame> = all.iter().map(|(f, _)| *f).collect();
+        if !dict.is_empty() {
+            let mut writer = relift_cache::StreamWriter::new(&recoded)?;
+            let mut c = zstd::bulk::Compressor::with_dictionary(ZSTD_LEVEL, &dict)?;
+            let mut module = Vec::new();
+            for ((f, source), head) in all.iter().zip(&mut heads) {
+                module.clear();
+                let want = usize::try_from(u64::from(f.words) * 4)?;
+                source.read(&mut from, f.frame_len, |reader| {
+                    zstd::stream::read::Decoder::new(reader)?
+                        .take(want as u64 + 1)
+                        .read_to_end(&mut module)?;
+                    Ok(())
+                })?;
+                if module.len() != want {
+                    return Err("shader spool module has the wrong length".into());
                 }
+                let frame = c.compress(&module)?;
+                head.frame_len = u32::try_from(frame.len())?;
+                writer.write_all(&frame)?;
+                writer.write_all(&[0; 3][..frame.len().wrapping_neg() % 4])?;
             }
-            Source::Extra(frame) => {
-                table.write_all(frame)?;
-                table.write_all(&[0u8; 3][..frame.len().wrapping_neg() % 4])?;
-            }
+            writer.finish()?;
         }
+        let mut table = relift_cache::StreamWriter::new(path)?;
+        table.write_all(&compressed_head_with_dictionary(&heads, &dict))?;
+        if dict.is_empty() {
+            for (f, source) in &all {
+                let size = u64::from(f.frame_len);
+                source.read(&mut from, f.frame_len, |reader| {
+                    let mut frame = reader.take(size);
+                    relift_cache::copy_stream(&mut frame, &mut table)?;
+                    if frame.limit() != 0 || frame.into_inner().read(&mut [0])? != 0 {
+                        return Err(io::ErrorKind::UnexpectedEof.into());
+                    }
+                    Ok(())
+                })?;
+                table.write_all(&[0; 3][..(size.wrapping_neg() % 4) as usize])?;
+            }
+        } else {
+            relift_cache::copy_stream(std::fs::File::open(&recoded)?, &mut table)?;
+        }
+        let count = heads
+            .iter()
+            .take_while(|f| priority.contains_key(&f.key))
+            .count();
+        if (trained && !heads.is_empty()) || (count > 0 && count < heads.len()) {
+            table.write_all(if trained { b"RLWARM01" } else { b"RLPREF01" })?;
+            table.write_all(&u32::try_from(count)?.to_le_bytes())?;
+        }
+        table.finish()?;
+        Ok(())
+    })();
+    if !dict.is_empty() {
+        let _ = std::fs::remove_file(&recoded);
     }
-    table.finish()?;
-    Ok(())
+    result
 }
 
 /// The magic of the interface table: the one writer constant. The runtime
@@ -1217,6 +1381,9 @@ pub fn records(i: &Interface) -> Vec<[u32; 4]> {
     let mut recs = Vec::new();
     for &(bank, off) in &i.textures {
         recs.push([RECORD_TEXTURE, bank, off, 0]);
+    }
+    for &(bank, off) in &i.bound_images {
+        recs.push([RECORD_BOUND_IMAGE, bank, off, 0]);
     }
     for (&(bank, off), &spec) in i.texture_kinds.iter().chain(&i.texture_fetch_kinds) {
         recs.push([RECORD_TEXTURE_KIND, bank, off, spec]);
@@ -1647,7 +1814,7 @@ pub(crate) mod tests {
         assert!(records(&i).contains(&[RECORD_SHARED_DECLARED, 0x6000, 4, 0]));
         let key = [7u8; 32];
         let json = format!(
-            r#"[{{"name": "k", "program": "{0}", "shared": 24576, "externs": [[4, 0, "__assertfail"]]}}, {{"name": "x"}}, {{"name": "k2", "program": "{0}", "shared": 0}}]"#,
+            r#"[{{"name": "k", "program": "{0}", "shared": 24576, "externs": [[4, 0, "__assertfail"]]}}, {{"name": "k2", "program": "{0}", "shared": 0}}]"#,
             hex(&key)
         );
         let m = kernel_shared(json.as_bytes()).unwrap();
@@ -1656,7 +1823,7 @@ pub(crate) mod tests {
         assert_eq!(k.shared, 0x6000);
         assert_eq!(
             k.names,
-            vec![kernel_name_hash("k"), kernel_name_hash("k2")],
+            vec!["k", "k2"],
             "kernels with the same code share a program and keep both names"
         );
         assert_eq!(
@@ -1785,16 +1952,46 @@ pub(crate) mod tests {
         assert!(device_key(b"{}").is_err());
     }
 
-    fn exit() -> u128 {
+    pub(super) fn exit() -> u128 {
         0x14d | (4 << 9) | (7 << 12) | (7 << 87) | (7 << 110) | (7 << 113)
     }
 
-    fn bra_self() -> u128 {
+    pub(super) fn bra_self() -> u128 {
         0x147 | (4 << 9) | (7 << 12) | (0xffff_ffff_fffc << 34) | (7 << 87)
     }
 
-    fn words(ws: &[u128]) -> Vec<u8> {
+    pub(super) fn words(ws: &[u128]) -> Vec<u8> {
         ws.iter().flat_map(|w| w.to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn compute_tables_mark_pages_but_not_the_unused_word_window() {
+        let d = scratch("word-window");
+        std::fs::create_dir_all(d.join("programs")).unwrap();
+        let set = Programs::dir(&d).unwrap();
+        let mut translator = Translator::new(&set, CAPS.as_bytes()).unwrap();
+        translator.host = HostProfile::presets()
+            .into_iter()
+            .find(|h| h.mirror_writes && h.bda)
+            .unwrap();
+        let code = words(&[
+            0x000f_c400_0788_c0ff_0000_0008_08ff_7812,
+            0x000f_e200_078a_10ff_0000_4400_0502_4a11,
+            0x000f_e200_028e_06ff_0000_4500_ff03_4624,
+            0x0001_e800_0010_a900_0000_0009_0200_4386,
+            exit(),
+            bra_self(),
+        ]);
+        let (spv, iface) = translator.raw(sha256(&code), code).unwrap();
+        assert!(iface.bound_stores_marked);
+        assert!(!iface.word_mask);
+        let mut ops = &spv[5..];
+        let mut marks = 0;
+        while !ops.is_empty() {
+            marks += usize::from(ops[0] & 0xffff == 241);
+            ops = &ops[(ops[0] >> 16) as usize..];
+        }
+        assert_eq!(marks, 2, "only the first and last page marks");
     }
 
     #[test]
@@ -1833,6 +2030,435 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn streamed_table_trains_one_dictionary_for_primary_and_helper_frames() {
+        let d = scratch("dictionary");
+        let spool = d.join(SPOOL);
+        let mut file = relift_cache::StreamWriter::new(&spool).unwrap();
+        let mut state = 1u32;
+        let mut module = vec![0x0723_0203];
+        for _ in 1..16_384 {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            module.push(state);
+        }
+        let mut index = Vec::new();
+        let mut extras = BTreeMap::new();
+        let mut expected = BTreeMap::new();
+        let priority = HashMap::from([([63; 32], 1), ([17; 32], 2)]);
+        let order = [63, 17]
+            .into_iter()
+            .chain((0..64).filter(|i| ![63, 17].contains(i)));
+        for i in order {
+            module[2] = u32::from(i);
+            let key = [i; 32];
+            let frame = compress(&module).unwrap();
+            let words = module.len() as u32;
+            expected.insert(
+                key,
+                module
+                    .iter()
+                    .flat_map(|w| w.to_le_bytes())
+                    .collect::<Vec<_>>(),
+            );
+            if i == 17 {
+                extras.insert(key, (frame, words));
+            } else {
+                index.push(Frame {
+                    key,
+                    frame_len: frame.len() as u32,
+                    words,
+                });
+                file.write_all(&frame).unwrap();
+                file.write_all(&[0; 3][..frame.len().wrapping_neg() % 4])
+                    .unwrap();
+            }
+        }
+        file.finish().unwrap();
+        let ordinary_size =
+            std::fs::metadata(&spool).unwrap().len() as usize + extras[&[17; 32]].0.len();
+        let target = d.join(TABLE);
+        write_table(&target, &spool, &index, &extras, &priority, true).unwrap();
+        let out = std::fs::read(&target).unwrap();
+        assert_eq!(
+            &out[..8],
+            b"RLSPV003",
+            "streamed writer did not train a dictionary"
+        );
+        let u32_at = |i| u32::from_le_bytes(out[i..i + 4].try_into().unwrap()) as usize;
+        assert_eq!(u32_at(8), 64);
+        let dict_at = 16 + 64 * 48;
+        let dict = &out[dict_at..dict_at + u32_at(12)];
+        assert!(!dict.is_empty());
+        let mut decoder = zstd::bulk::Decompressor::with_dictionary(dict).unwrap();
+        let mut offsets = Vec::new();
+        for (i, (key, raw)) in expected.iter().enumerate() {
+            let entry = 16 + 48 * i;
+            assert_eq!(&out[entry..entry + 32], key);
+            let at = u64::from_le_bytes(out[entry + 32..entry + 40].try_into().unwrap()) as usize;
+            let frame = &out[at..at + u32_at(entry + 40)];
+            assert_eq!(at % 4, 0);
+            assert_eq!(u32_at(entry + 44) * 4, raw.len());
+            assert!(zstd::bulk::decompress(frame, raw.len()).is_err());
+            assert_eq!(decoder.decompress(frame, raw.len()).unwrap(), *raw);
+            offsets.push(at);
+        }
+        assert_eq!(offsets[63], (dict_at + dict.len()).next_multiple_of(4));
+        assert!(offsets[63] < offsets[17] && offsets[17] < offsets[0]);
+        assert_eq!(&out[out.len() - 12..], b"RLWARM01\x02\0\0\0");
+        assert!(out.len() < ordinary_size);
+        if let Some(export) = std::env::var_os("RELIFT_TEST_DICTIONARY_FIXTURE") {
+            relift_cache::write_if_changed(Path::new(&export), &out).unwrap();
+        }
+        write_table(&target, &spool, &index, &extras, &priority, false).unwrap();
+        let ordinary = std::fs::read(&target).unwrap();
+        assert_eq!(&ordinary[..ordinary.len() - 12], &out[..out.len() - 12]);
+        assert_eq!(&ordinary[ordinary.len() - 12..], b"RLPREF01\x02\0\0\0");
+        assert!(!spool.with_extension("dict-frames").exists());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn primitive_sidecar_is_exactly_one_header() {
+        let d = scratch("primitive");
+        std::fs::create_dir_all(d.join("programs")).unwrap();
+        let mut code = vec![0; 128];
+        code[..4].copy_from_slice(&0xc81u32.to_le_bytes());
+        code[16..20].copy_from_slice(&0xff00_0000u32.to_le_bytes());
+        code.extend(words(&[exit(), bra_self()]));
+        let key = sha256(&code);
+        relift_cache::write_if_changed(
+            &d.join("programs").join(format!("{}.bin", hex(&key))),
+            &code,
+        )
+        .unwrap();
+        let mut mesh = [0; 0xe0];
+        mesh[0x56] = 7;
+        mesh[0x58] = 32;
+        mesh[0x5f] = 3;
+        mesh[0x60] = 96;
+        mesh[0x62] = 32;
+        mesh[0x68] = 128;
+        let read = |offset: u32, size: usize| {
+            let mut header = mesh;
+            header[0x64..0x68].copy_from_slice(&offset.to_le_bytes());
+            let record = serde_json::json!([{"mesh":hex(&key),"mesh_glslc":header.iter().map(|b|format!("{b:02x}")).collect::<String>(),"primitive_sph":format!("81000000{}", "00".repeat(size-4))}]);
+            relift_cache::write_if_changed(&d.join("meshes.json"), record.to_string().as_bytes())
+                .unwrap();
+            mesh::Pipelines::read(&Programs::dir(&d).unwrap(), &HostProfile::nvidia())
+        };
+        assert!(read(16, 129).is_err());
+        assert!(read(16, 127).is_err());
+        let pipes = read(u32::MAX, 128).unwrap();
+        assert_eq!(
+            pipes
+                .member(pipes.variants[&key].first().unwrap())
+                .unwrap()
+                .shape
+                .pipeline
+                .primitive_sph
+                .unwrap()[0],
+            0x81
+        );
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn colliding_kernel_names_remain_distinguishable() {
+        let d = scratch("kernel-collision");
+        std::fs::create_dir_all(&d).unwrap();
+        let raw = [1; 32];
+        assert_eq!(kernel_name_hash("costarring"), kernel_name_hash("liquid"));
+        let records = ["costarring", "liquid", "synthetic_kernel_long_name"]
+            .map(|name| serde_json::json!({"name":name,"shared":0,"program":hex(&raw)}));
+        relift_cache::write_if_changed(&d.join(KERNELS), &serde_json::to_vec(&records).unwrap())
+            .unwrap();
+        let p = Programs::dir(&d).unwrap();
+        let tr = Translator::new(&p, CAPS.as_bytes()).unwrap();
+        let recs = tr.kernel_records(&raw);
+        assert_eq!(
+            recs.iter().filter(|r| r[0] == RECORD_KERNEL_NAME).count(),
+            3
+        );
+        for (mut i, name) in [
+            (0, "costarring"),
+            (2, "liquid"),
+            (4, "synthetic_kernel_long_name"),
+        ] {
+            assert_eq!(
+                recs[i],
+                [
+                    RECORD_KERNEL_NAME,
+                    kernel_name_hash(name),
+                    name.len() as u32,
+                    1
+                ]
+            );
+            for part in name.as_bytes().chunks(12) {
+                i += 1;
+                let bytes: Vec<u8> = recs[i][1..].iter().flat_map(|w| w.to_le_bytes()).collect();
+                assert_eq!(&bytes[..part.len()], part);
+                assert!(bytes[part.len()..].iter().all(|&b| b == 0));
+            }
+        }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn xfb_controls_share_code_but_not_table_keys() {
+        let d = scratch("xfb-variants");
+        let src = d.join("src");
+        let files = src.join("programs");
+        std::fs::create_dir_all(&files).unwrap();
+        relift_cache::write_if_changed(&src.join(ARCH_FILE), b"sm53").unwrap();
+        let mut code = maxwell_exit();
+        code[..4].copy_from_slice(&(2u32 | 3 << 5 | 1 << 10).to_le_bytes());
+        let raw = sha256(&code);
+        relift_cache::write_if_changed(&files.join(format!("{}.bin", hex(&raw))), &code).unwrap();
+        let mut expected = vec![raw];
+        for count in [3, 4] {
+            let mut ctl = vec![0u8; 0x800];
+            ctl[..4].copy_from_slice(&0x9876_1234u32.to_le_bytes());
+            ctl[0xdc] = 32;
+            ctl[0x4dc] = count;
+            ctl[0x6dc] = count * 4;
+            ctl[0x6e8] = 1;
+            ctl[0x6ec] = 1;
+            let mut bytes = b"xfb1".to_vec();
+            bytes.extend([1, count * 4, 0, 0, 1, 32, 0, count]);
+            let k = sha256(format!("{}{}", hex(&raw), hex(&sha256(&bytes))).as_bytes());
+            expected.push(k);
+            relift_cache::write_if_changed(
+                &files.join(format!("{}.{}.ctl", hex(&raw), hex(&k))),
+                &ctl,
+            )
+            .unwrap();
+        }
+        expected.sort_unstable();
+        let device = caps(
+            "",
+            r#""transformFeedback": true"#,
+            r#""VK_EXT_transform_feedback": 1"#,
+        );
+        let dir = Programs::dir(&src).unwrap();
+        let pack = Programs::pack(dir.to_pack(3).unwrap()).unwrap();
+        for set in [&dir, &pack] {
+            assert_eq!(set.keys(), &[raw]);
+            translate(set, Some(&device), &d, 1, &|_, _| true).unwrap();
+            let data = std::fs::read(d.join(TABLE)).unwrap();
+            let n = u32::from_le_bytes(data[8..12].try_into().unwrap()) as usize;
+            let keys: Vec<[u8; 32]> = data[12..12 + 48 * n]
+                .as_chunks::<48>()
+                .0
+                .iter()
+                .map(|e| e[..32].try_into().unwrap())
+                .collect();
+            assert_eq!(keys, expected);
+        }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn split_registration_has_task_and_unpaired_mesh_rows() {
+        let d = scratch("split-registration");
+        std::fs::create_dir_all(d.join("programs")).unwrap();
+        let mut code = vec![0; 128];
+        code[..4].copy_from_slice(&0xc81u32.to_le_bytes());
+        code[16..20].copy_from_slice(&0xff00_0000u32.to_le_bytes());
+        code.extend(words(&[exit(), bra_self()]));
+        let key = sha256(&code);
+        relift_cache::write_if_changed(
+            &d.join("programs").join(format!("{}.bin", hex(&key))),
+            &code,
+        )
+        .unwrap();
+        let mut mesh = [0; 0xe0];
+        mesh[0x56] = 7;
+        mesh[0x58] = 32;
+        mesh[0x5f] = 3;
+        mesh[0x60] = 96;
+        mesh[0x62] = 32;
+        code[..4].copy_from_slice(&0x481u32.to_le_bytes());
+        let task_key = sha256(&code);
+        relift_cache::write_if_changed(
+            &d.join("programs").join(format!("{}.bin", hex(&task_key))),
+            &code,
+        )
+        .unwrap();
+        let frag_key = [0x43; 32];
+        let encode = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+        let records = [16].map(|lanes| {
+            let mut task=[0u8;0xe0];
+            task[0x56]=6;
+            task[0x58]=lanes;
+            serde_json::json!({"mesh":hex(&key),"mesh_glslc":encode(&mesh),"task":hex(&task_key),"task_glslc":encode(&task),"fragment":hex(&frag_key)})
+        });
+        relift_cache::write_if_changed(
+            &d.join("meshes.json"),
+            &serde_json::to_vec(&records).unwrap(),
+        )
+        .unwrap();
+        let dir = Programs::dir(&d).unwrap();
+        let result = translate(&dir, Some(CAPS.as_bytes()), &d, 1, &|_, _| true).unwrap();
+        let data = std::fs::read(d.join(INTERFACES)).unwrap();
+        let count = u32::from_le_bytes(data[8..12].try_into().unwrap()) as usize;
+        let has = |k: &[u8; 32]| {
+            data[12..12 + 40 * count]
+                .as_chunks::<40>()
+                .0
+                .iter()
+                .any(|row| &row[..32] == k)
+        };
+        assert!(
+            has(&task_key),
+            "raw task lookup absent: {:?}",
+            result.refused
+        );
+        let unpaired = sha256(
+            format!(
+                "{}61214d287e655bcd17c764bad02b0560b28e0450e130ddc4adb74cbb5a10fb29",
+                hex(&key)
+            )
+            .as_bytes(),
+        );
+        assert!(has(&unpaired), "mesh-only lookup absent");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn shared_mesh_has_distinct_task_pipeline_keys() {
+        let d = scratch("mesh-variants");
+        std::fs::create_dir_all(d.join("programs")).unwrap();
+        let mut code = vec![0; 128];
+        code[..4].copy_from_slice(&0xc81u32.to_le_bytes());
+        code[16..20].copy_from_slice(&0xff00_0000u32.to_le_bytes());
+        code.extend(words(&[exit(), bra_self()]));
+        let key = sha256(&code);
+        relift_cache::write_if_changed(
+            &d.join("programs").join(format!("{}.bin", hex(&key))),
+            &code,
+        )
+        .unwrap();
+        let mut mesh = [0; 0xe0];
+        mesh[0x56] = 7;
+        mesh[0x58] = 32;
+        mesh[0x5f] = 3;
+        mesh[0x60] = 96;
+        mesh[0x62] = 32;
+        let task_key = [0x42; 32];
+        let frag_key = [0x43; 32];
+        let encode = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+        let records = [16,32].map(|lanes| {
+            let mut task=[0u8;0xe0];
+            task[0x56]=6;
+            task[0x58]=lanes;
+            serde_json::json!({"mesh":hex(&key),"mesh_glslc":encode(&mesh),"task":hex(&task_key),"task_glslc":encode(&task),"fragment":hex(&frag_key)})
+        });
+        relift_cache::write_if_changed(
+            &d.join("meshes.json"),
+            &serde_json::to_vec(&records).unwrap(),
+        )
+        .unwrap();
+        let dir = Programs::dir(&d).unwrap();
+        let pipes = mesh::Pipelines::read(&dir, &HostProfile::nvidia()).unwrap();
+        for (lanes, signature) in [
+            (
+                16,
+                "a27e94787c8f22c51c104a2fea8e80834c61664860518d4c14cb763218d4486f",
+            ),
+            (
+                32,
+                "61214d287e655bcd17c764bad02b0560b28e0450e130ddc4adb74cbb5a10fb29",
+            ),
+        ] {
+            for raw in [task_key, key, frag_key] {
+                let id = sha256(format!("{}{signature}", hex(&raw)).as_bytes());
+                let member = pipes.member(&id).expect("pipeline-qualified stage");
+                assert_eq!(member.shape.pipeline.task_lanes, lanes);
+            }
+        }
+        let result = translate(&dir, Some(CAPS.as_bytes()), &d, 1, &|_, _| true).unwrap();
+        assert_eq!(result.translated, 1, "{:?}", result.refused);
+        let data = std::fs::read(d.join(INTERFACES)).unwrap();
+        assert_eq!(u32::from_le_bytes(data[8..12].try_into().unwrap()), 2);
+        let mut counts = Vec::new();
+        for rec in data[12 + 2 * 40..].as_chunks::<16>().0 {
+            if u32::from_le_bytes(rec[..4].try_into().unwrap()) == mesh::RECORD_MESH_RECORD {
+                counts.push(u16::from_le_bytes(rec[12..14].try_into().unwrap()));
+            }
+        }
+        counts.sort_unstable();
+        assert_eq!(counts, [16, 32]);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn invalid_sidecars_name_the_file_and_record() {
+        let d = scratch("invalid-metadata");
+        std::fs::create_dir_all(&d).unwrap();
+        let key = hex(&[4; 32]);
+        for (file, bad) in [
+            (KERNELS, serde_json::json!([{"name":"x"}])),
+            (
+                KERNELS,
+                serde_json::json!([{"name":"x","program":key,"shared":0,"externs":[[1,2]]}]),
+            ),
+            (MESHES, serde_json::json!([{"mesh":key,"mesh_glslc":"xyz"}])),
+            (
+                XFB,
+                serde_json::json!([{"program":key,"raw":false,"buffers":[{"stride":65536,"stream":1,"attr":[-1],"first":[0],"ncomp":[1]}]}]),
+            ),
+        ] {
+            let path = d.join(file);
+            for value in [serde_json::json!({}), bad] {
+                relift_cache::write_if_changed(&path, value.to_string().as_bytes()).unwrap();
+                let p = Programs::dir(&d).unwrap();
+                let err = Translator::new(&p, CAPS.as_bytes())
+                    .err()
+                    .expect("invalid record accepted")
+                    .to_string();
+                assert!(
+                    err.contains(file) && (!value.is_array() || err.contains("[0]")),
+                    "{err}"
+                );
+            }
+            std::fs::remove_file(path).unwrap();
+        }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_late_write_failure_preserves_the_published_generation() {
+        let d = scratch("publish");
+        let src = d.join("src");
+        std::fs::create_dir_all(src.join("programs")).unwrap();
+        let code = words(&[exit(), bra_self()]);
+        relift_cache::write_if_changed(
+            &src.join("programs")
+                .join(format!("{}.bin", hex(&sha256(&code)))),
+            &code,
+        )
+        .unwrap();
+        let dir = Programs::dir(&src).unwrap();
+        translate(&dir, Some(CAPS.as_bytes()), &d, 1, &|_, _| true).unwrap();
+        let snapshot = || {
+            [TABLE, INTERFACES, FAILED, DEVICE_FILE, STAMP_FILE]
+                .map(|name| std::fs::read(d.join(name)).unwrap())
+        };
+        let before = snapshot();
+        let path = d.join(INTERFACES);
+        let saved = d.join("saved");
+        std::fs::rename(&path, &saved).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        let result = translate(&dir, None, &d, 1, &|_, _| true);
+        assert!(result.is_err());
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::rename(saved, path).unwrap();
+        assert!(snapshot() == before);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
     fn warm_priority_reorders_frames_not_the_lookup_index() {
         let d = scratch("priority");
         let src = d.join("src");
@@ -1861,6 +2487,7 @@ pub(crate) mod tests {
             let built = translate(p, Some(CAPS.as_bytes()), &d, 1, &|_, _| true).unwrap();
             assert_eq!(built.translated, 3);
             let data = std::fs::read(d.join(TABLE)).unwrap();
+            assert_eq!(&data[data.len() - 12..], b"RLPREF01\x02\0\0\0");
             let offsets: Vec<_> = data[12..12 + 48 * 3]
                 .as_chunks::<48>()
                 .0
@@ -1876,6 +2503,235 @@ pub(crate) mod tests {
                 "{offsets:?}"
             );
         }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn loose_inputs_stay_frozen_from_identity_through_publish() {
+        let d = scratch("snapshot");
+        let src = d.join("programs");
+        std::fs::create_dir_all(&src).unwrap();
+        let code = words(&[exit(), bra_self()]);
+        let key = sha256(&code);
+        let bin = src.join(format!("{}.bin", hex(&key)));
+        let ctl = bin.with_extension("ctl");
+        relift_cache::write_if_changed(&bin, &code).unwrap();
+        let set = Programs::open(&d).unwrap();
+        let id = set.identity().unwrap();
+        let dir = d.join("generation");
+        let progress = |_, _| {
+            relift_cache::write_if_changed(&ctl, b"late control").unwrap();
+            std::fs::remove_file(&bin).unwrap();
+            true
+        };
+        let built = translate_generation(&set, CAPS.as_bytes(), &dir, 1, &progress).unwrap();
+        assert_eq!(built.translated, 1);
+        assert_eq!(std::fs::read(dir.join("table.pack")).unwrap(), id);
+        assert_eq!(set.control(&key).unwrap(), None);
+        assert_eq!(set.code(&key).unwrap().as_ref(), Some(&code));
+        relift_cache::write_if_changed(&bin, &code).unwrap();
+        assert_ne!(Programs::open(&d).unwrap().identity().unwrap(), id);
+        std::fs::remove_file(ctl).unwrap();
+        let retry = Programs::open(&d).unwrap();
+        assert_eq!(retry.identity().unwrap(), id);
+        translate_generation(&retry, CAPS.as_bytes(), &dir, 1, &|_, _| {
+            panic!("cache hit retranslated")
+        })
+        .unwrap();
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    fn damaged_generation(tag: &str, file: &str, damage: impl FnOnce(&mut Vec<u8>)) {
+        let d = scratch(tag);
+        let src = d.join("programs");
+        std::fs::create_dir_all(&src).unwrap();
+        let code = words(&[exit(), bra_self()]);
+        let key = hex(&sha256(&code));
+        relift_cache::write_if_changed(&src.join(format!("{key}.bin")), &code).unwrap();
+        let kernels = format!(r#"[{{"name":"k","program":"{key}","shared":1024}}]"#);
+        relift_cache::write_if_changed(&d.join(KERNELS), kernels.as_bytes()).unwrap();
+        let set = Programs::open(&d).unwrap();
+        let dir = d.join(format!("{STAMP}-{:064x}", 1));
+        let publish = || publish_generation(&set, CAPS.as_bytes(), &dir, 1, &|_, _| true);
+        let lease = || lease_generation(&set, CAPS.as_bytes(), &dir).unwrap();
+        let (built, reader) = publish().unwrap();
+        assert_eq!(built.translated, 1);
+        let path = dir.join(file);
+        let original = std::fs::read(&path).unwrap();
+        let mut changed = original.clone();
+        damage(&mut changed);
+        if changed.is_empty() {
+            std::fs::remove_file(&path).unwrap();
+        } else if changed.len() == original.len() && file == INTERFACES {
+            let mut handle = relift_cache::lock_file(&path).unwrap();
+            handle.write_all(&changed).unwrap();
+            handle
+                .set_modified(std::time::SystemTime::UNIX_EPOCH)
+                .unwrap();
+        } else {
+            relift_cache::write_if_changed(&path, &changed).unwrap();
+        }
+        assert!(lease().is_none(), "leased damaged {file}");
+        assert!(
+            publish().is_err(),
+            "reused or removed a leased, damaged generation"
+        );
+        assert_eq!(std::fs::read(&path).unwrap_or_default(), changed);
+        drop(reader);
+        assert!(lease().is_none());
+        drop(publish().unwrap());
+        if file == "table.manifest" {
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().len(),
+                original.len() as u64
+            );
+        } else {
+            assert_eq!(std::fs::read(&path).unwrap(), original);
+        }
+        assert!(lease().is_some());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn damaged_spirv_ends_after_index() {
+        damaged_generation("short-spv", TABLE, |bytes| {
+            let end = 12 + 48 * u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+            assert!(bytes.len() > end);
+            bytes.truncate(end);
+        });
+    }
+
+    #[test]
+    fn damaged_interface_ends_after_index() {
+        damaged_generation("short-iface", INTERFACES, |bytes| {
+            let end = 12 + 40 * u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+            assert!(bytes.len() > end);
+            bytes.truncate(end);
+        });
+    }
+
+    #[test]
+    fn index_rewritten_in_place_at_full_length() {
+        damaged_generation("rewrite-index", INTERFACES, |bytes| bytes[12] ^= 1);
+    }
+
+    #[test]
+    fn damaged_payload_same_length() {
+        damaged_generation("flip-spv", TABLE, |bytes| bytes[60] ^= 1);
+    }
+
+    #[test]
+    fn damaged_generation_missing_file() {
+        damaged_generation("missing-count", ".translated", Vec::clear);
+        damaged_generation("missing-spv", TABLE, Vec::clear);
+        damaged_generation("missing-manifest", "table.manifest", Vec::clear);
+    }
+
+    #[test]
+    fn retry_replaces_an_incomplete_or_wrongly_marked_generation() {
+        let d = scratch("retry");
+        let dir = d.join(format!("{STAMP}-{:064x}", 1));
+        std::fs::create_dir(&dir).unwrap();
+        relift_cache::write_if_changed(&dir.join(TABLE), b"partial").unwrap();
+        let set = Programs::none();
+        let publish = || translate_generation(&set, CAPS.as_bytes(), &dir, 1, &|_, _| true);
+        let lock = relift_cache::lock_file(&dir.join(".lease")).unwrap();
+        lock.lock().unwrap();
+        assert!(publish().is_err());
+        drop(lock);
+        publish().unwrap();
+        assert!(dir.join(INTERFACES).is_file());
+        relift_cache::write_if_changed(&dir.join("table.pack"), &[0; 32]).unwrap();
+        publish().unwrap();
+        assert_eq!(
+            std::fs::read(dir.join("table.pack")).unwrap(),
+            set.identity().unwrap()
+        );
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn retention_keeps_readers_and_other_devices_and_reaps_dead_stages() {
+        let d = scratch("leases");
+        let path = |i: u32| d.join(format!("{STAMP}-{i:064x}"));
+        let set = Programs::none();
+        let publish =
+            |i| translate_generation(&set, CAPS.as_bytes(), &path(i), 1, &|_, _| true).unwrap();
+        let stale = d.join(".building-4294967294-1");
+        let active = d.join(".building-42-3");
+        for dir in [&stale, &active] {
+            std::fs::create_dir(dir).unwrap();
+        }
+        let stage = relift_cache::lock_file(&active.join(".lease")).unwrap();
+        stage.lock().unwrap();
+        let other = caps("", r#""shaderInt64":true"#, "");
+        translate_generation(&set, &other, &path(99), 1, &|_, _| true).unwrap();
+        publish(0);
+        let reader = lease_generation(&set, CAPS.as_bytes(), &path(0))
+            .unwrap()
+            .unwrap();
+        for i in 1..=6 {
+            publish(i);
+        }
+        assert!(active.exists() && !stale.exists());
+        assert!(path(0).join(TABLE).is_file() && path(99).join(TABLE).is_file());
+        assert_eq!((1..=6).filter(|&i| path(i).exists()).count(), 3);
+        drop(reader);
+        drop(stage);
+        publish(7);
+        assert!(!path(0).exists() && !active.exists());
+        assert!(path(7).join(TABLE).is_file());
+        assert_eq!((1..=7).filter(|&i| path(i).exists()).count(), 3);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn concurrent_writers_publish_one_complete_generation() {
+        let d = scratch("generation");
+        let src = d.join("src");
+        std::fs::create_dir_all(src.join("programs")).unwrap();
+        let code = words(&[exit(), bra_self()]);
+        relift_cache::write_if_changed(
+            &src.join("programs")
+                .join(format!("{}.bin", hex(&sha256(&code)))),
+            &code,
+        )
+        .unwrap();
+        let bytes = Programs::dir(&src).unwrap().to_pack(3).unwrap();
+        let pack = Programs::pack(bytes.clone()).unwrap();
+        let dir = d.join("winner");
+        let barrier = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| {
+                    let progress = |_, _| {
+                        let visible = dir.exists();
+                        barrier.wait();
+                        assert!(!visible, "an unfinished generation is visible");
+                        true
+                    };
+                    translate_generation(&pack, CAPS.as_bytes(), &dir, 1, &progress).unwrap();
+                });
+            }
+        });
+        let reference = d.join("reference");
+        translate(&pack, Some(CAPS.as_bytes()), &reference, 1, &|_, _| true).unwrap();
+        for name in [TABLE, INTERFACES, STAMP_FILE, DEVICE_FILE, FAILED] {
+            assert_eq!(
+                std::fs::read(dir.join(name)).unwrap(),
+                std::fs::read(reference.join(name)).unwrap()
+            );
+        }
+        assert_eq!(
+            std::fs::read(dir.join("table.pack")).unwrap(),
+            sha256(&bytes)
+        );
+        let dirs: std::collections::BTreeSet<_> = std::fs::read_dir(&d)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.is_dir())
+            .collect();
+        assert_eq!(dirs, [src, dir, reference, d.join(".locks")].into());
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -1970,7 +2826,7 @@ pub(crate) mod tests {
         assert!(
             Translator::new(&dir, &device)
                 .unwrap()
-                .xfb
+                .variants
                 .contains_key(&key)
         );
         for (name, set) in [("dir", &dir), ("pack", &pack)] {
@@ -1981,7 +2837,7 @@ pub(crate) mod tests {
             let read = |name: &str| std::fs::read(d.join(name).join(f)).unwrap();
             assert!(read("dir") == read("pack"), "different {f}");
         }
-        assert_eq!(pack.control(&key), Some(ctl));
+        assert_eq!(pack.control(&key).unwrap(), Some(ctl));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

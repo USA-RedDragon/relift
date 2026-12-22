@@ -88,16 +88,17 @@ typedef struct rl_vk_surface_provider {
      */
     struct rl_present *(*presenter)(void *user, uint64_t surface);
     /**
-     * @brief The surfaces are never shown and have no host surface: the
-     * layer makes each guest surface handle itself (create, presents and
-     * recreate are not called), answers every surface query, and a guest
-     * swapchain renders each present into images the layer owns instead of
-     * a host swapchain. Works on any host with VK_KHR_surface, also one that
-     * cannot present at all (NVIDIA without a display).
+     * @brief The provider has no driver surface. If create is NULL the layer
+     * allocates its own guest token; otherwise the provider supplies a virtual
+     * token. The layer answers surface queries without the driver. Swapchains
+     * use a window presenter on the shared device when available, and otherwise
+     * render into images the layer owns. The presents and recreate callbacks
+     * are not used for these surfaces.
      */
     bool offscreen;
     /** @brief Passed to create, extent, presents and recreate. */
     void *user;
+    void (*release)(void *user, void *host_instance, uint64_t surface);
 } rl_vk_surface_provider;
 
 /** @brief The offscreen provider (tests, headless runs): no host surface, only VK_KHR_surface on the host. */

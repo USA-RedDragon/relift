@@ -902,8 +902,22 @@ bool rl_ffxfi_dispatch(rl_ffxfi *f, uint64_t cmd, const rl_ffxfi_frame_in *in)
     }
     pb.cb_slot = CB_PYR;
     ok = ok && run(f, cmd, true, rl_ffxfi_pass_module[7][o], &pb, dx, dy, 1) &&
-         run(f, cmd, true, rl_ffxfi_pass_module[8][o], &pb, inpaint_groups[0], inpaint_groups[1], 1) &&
-         run(f, cmd, true, rl_ffxfi_pass_module[9][o], &pb, dx, dy, 1);
+         run(f, cmd, true, rl_ffxfi_pass_module[8][o], &pb, inpaint_groups[0], inpaint_groups[1], 1);
+    if (ok && in->alternate_ui) {
+        rlvk_image_copy copy = { .srcSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                                 .dstSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                                 .extent = { dw, dh, 1 } };
+        f->vk.vkCmdCopyImage(cmd, in->out.image, RLVK_IMAGE_LAYOUT_GENERAL, in->alternate_out.image,
+                             RLVK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+        full_barrier(f, cmd);
+        rl_ffxfi_frame_in alt = *in;
+        alt.out = in->alternate_out;
+        alt.ui = in->alternate_ui;
+        f->frame = &alt;
+        ok = run(f, cmd, true, rl_ffxfi_pass_module[9][o], &pb, dx, dy, 1);
+        f->frame = in;
+    }
+    ok = ok && run(f, cmd, true, rl_ffxfi_pass_module[9][o], &pb, dx, dy, 1);
     if (ok && keep) {
         rlvk_image_copy c = { .srcSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
                               .dstSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },

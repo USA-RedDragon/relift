@@ -1,12 +1,39 @@
 # Run from an interactive Windows desktop with two real launcher builds.
 # Build using RELIFT_LAUNCHER_VERSION=1.2.5 and 1.2.6 respectively.
 # powershell -NoProfile -File tests\restart.ps1 C:\builds\v5.exe C:\builds\v6.exe
-param([Parameter(Mandatory)] [string]$Before, [Parameter(Mandatory)] [string]$After)
+# Add -AssetOnly to check the pair without staging or launching either build.
+param([Parameter(Mandatory)] [string]$Before, [Parameter(Mandatory)] [string]$After,
+      [switch]$AssetOnly)
 $ErrorActionPreference='Stop'
+
+# The updater uses the running launcher's target, not the architecture of
+# PowerShell or Windows (an x64 launcher can run on ARM64 Windows).
+function Get-LauncherAsset([string]$Path) {
+    $file = Get-Item -LiteralPath $Path
+    $reader = [IO.BinaryReader]::new($file.OpenRead())
+    try {
+        if ($reader.ReadUInt16() -ne 0x5a4d) { throw "Missing MZ header: $Path" }
+        $reader.BaseStream.Position = 0x3c
+        $offset = $reader.ReadUInt32()
+        $reader.BaseStream.Position = $offset
+        if ($offset -lt 64 -or $reader.ReadUInt32() -ne 0x4550) { throw "Invalid PE header: $Path" }
+        $machine = $reader.ReadUInt16()
+        if ($machine -eq 0x8664) { return 'relift-launcher-windows-x64.exe' }
+        if ($machine -eq 0xaa64) { return 'relift-launcher-windows-arm64.exe' }
+        throw "Unsupported launcher machine $machine in $Path"
+    } finally {
+        $reader.Dispose()
+    }
+}
+
+$asset = Get-LauncherAsset $Before
+if ($asset -ne (Get-LauncherAsset $After)) { throw 'Launcher architectures must match' }
+if ($AssetOnly) { return $asset }
+
 $work=Join-Path $env:TEMP ('launcher-test-' + [guid]::NewGuid())
 New-Item -Type Directory $work | Out-Null
-Copy-Item $Before "$work\v5.exe"
-Copy-Item $After "$work\v6.exe"
+Copy-Item -LiteralPath $Before -Destination "$work\v5.exe"
+Copy-Item -LiteralPath $After -Destination "$work\v6.exe"
 Push-Location $work
 try {
     $env:APPDATA=$pwd.Path
@@ -14,7 +41,7 @@ try {
     $env:TEMP=$pwd.Path
     $env:TMP=$pwd.Path
     $root='relift\fixture-updates'
-    $asset='relift-launcher-windows-x64.exe'
+
     New-Item -Force -ItemType Directory "$root\staged" | Out-Null
     Copy-Item v6.exe "$root\staged\$asset" -Force
     Copy-Item v5.exe launcher.exe -Force

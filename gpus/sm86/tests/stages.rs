@@ -311,6 +311,84 @@ fn tess_eval_reads_patch_vertices_through_handles() {
 }
 
 #[test]
+fn maxwell_tessellation_patch_levels_and_coordinates() {
+    const EXIT: u64 = 0xe300_0000_0007_000f;
+    const MOV_IMM: u64 = 0x0100_0000_0007_f000;
+    const AST: u64 = 0xeff0_0000_0007_ff00 | (RZ << 39);
+    const ALD: u64 = 0xefd8_0000_0007_ff00 | (RZ << 39);
+    let translate_stage = |stage: u32, code: &[u64]| {
+        let mut bytes = vec![0; relift_gpu_sm53::program::SPH_LEN];
+        bytes[..4].copy_from_slice(&(1 | (3 << 5) | (stage << 10)).to_le_bytes());
+        bytes[11] = u8::from(stage == 2);
+        for bundle in code.chunks(3) {
+            bytes.extend(0u64.to_le_bytes());
+            for word in bundle
+                .iter()
+                .copied()
+                .chain(std::iter::repeat(EXIT))
+                .take(3)
+            {
+                bytes.extend(word.to_le_bytes());
+            }
+        }
+        let shader = relift_gpu_sm53::lower::carved_program(&bytes);
+        common::translate(&shader)
+            .expect("Maxwell patch stage")
+            .spirv
+    };
+    let mut hull = vec![MOV_IMM | (0x4000_0000 << 20)];
+    hull.extend(
+        (0..24)
+            .step_by(4)
+            .map(|offset| AST | (1 << 31) | (offset << 20)),
+    );
+    let control = translate_stage(2, &hull);
+    let evaluation = translate_stage(
+        3,
+        &[
+            ALD | (1 << 47) | (1 << 32) | (0x2f0 << 20),
+            MOV_IMM | 2,
+            MOV_IMM | (0x3f80_0000 << 20) | 3,
+            AST | (3 << 47) | (0x70 << 20),
+        ],
+    );
+    assert_eq!((model(&control), model(&evaluation)), (1, 2));
+    assert!(builtin(&control, 11) && builtin(&control, 12));
+    assert!(builtin(&evaluation, 13) && builtin(&evaluation, 0));
+}
+
+#[test]
+fn turing_quad_patch_levels_and_coordinates() {
+    let mut levels = vec![mov_imm(0, 0x4000_0000)];
+    levels.extend((0..24).step_by(4).map(|offset| ast(offset, 0, RZ, 1, true)));
+    let hull = program(2, &[(2, 1 << 24)], &levels);
+    let domain = program(
+        3,
+        &[],
+        &[
+            ald(0, 0x2f0, RZ, 2, true, false),
+            mov_imm(2, 0),
+            mov_imm(3, 0x3f80_0000),
+            ast(0x70, 0, RZ, 4, false),
+        ],
+    );
+    let options = Options {
+        pipeline: Pipeline {
+            tess_domain: TessDomain::Quads,
+            patch_vertices: 4,
+            ..Pipeline::default()
+        },
+        ..Options::default()
+    };
+    let control = translate_with(&hull, &options).expect("Turing patch control");
+    let evaluation = translate_with(&domain, &options).expect("Turing patch evaluation");
+    assert_eq!(modes(&control.spirv), vec![vec![26, 1]]);
+    assert_eq!(modes(&evaluation.spirv), vec![vec![24], vec![1], vec![5]]);
+    assert!(builtin(&control.spirv, 11) && builtin(&control.spirv, 12));
+    assert!(builtin(&evaluation.spirv, 13) && builtin(&evaluation.spirv, 0));
+}
+
+#[test]
 fn tess_eval_follows_the_pipeline_state() {
     let p = program(
         3,
@@ -636,6 +714,71 @@ fn vertex_attributes_read_integers_from_scaled_formats() {
     );
 }
 
+#[test]
+fn vertex_attributes_can_fetch_from_bounded_streams() {
+    let p = program(
+        1,
+        &[],
+        &[
+            ald(4, 0x90, RZ, 4, false, false),
+            ast(0x80, 4, RZ, 4, false),
+        ],
+    );
+    let capture = translate_with(
+        &program(
+            1,
+            &[],
+            &[
+                ald(4, 0x90, RZ, 4, false, false),
+                ast(0x70, 4, RZ, 4, false),
+            ],
+        ),
+        &Options {
+            pos_capture: true,
+            host: relift_gpu_nv::translate::HostProfile::nvidia(),
+            ..Options::default()
+        },
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    common::validate(&capture.spirv);
+    assert!(
+        insts(&capture.spirv)
+            .iter()
+            .any(|(op, a)| *op == 71 && a.get(1) == Some(&1) && a.get(2) == Some(&0x461))
+    );
+    for host in [
+        relift_gpu_nv::translate::HostProfile::nvidia(),
+        relift_gpu_nv::translate::HostProfile::adreno(),
+    ] {
+        let name = format!("vertex_bounded_pull_{}", host.name);
+        let s = translate_with(
+            &p,
+            &Options {
+                host,
+                xfb: Some(point_capture(&[0x20, 0x21, 0x22, 0x23], 16)),
+                ..Options::default()
+            },
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        common::validate(&s.spirv);
+        dump(&name, &s.spirv);
+        let all = insts(&s.spirv);
+        assert!(modes(&s.spirv).contains(&vec![11]));
+        assert_eq!(
+            all.iter()
+                .filter(|(op, a)| *op == 71 && a.get(1) == Some(&1) && a.get(2) == Some(&0x461))
+                .count(),
+            1,
+            "one location 1 pull specialization for all four words"
+        );
+        assert!(
+            all.iter()
+                .any(|(op, a)| *op == 72 && a.get(2) == Some(&35) && a.get(3) == Some(&80)),
+            "the stream ranges follow the existing 80-byte fixed-state block"
+        );
+    }
+}
+
 /// Trace mode and debug info work in vertex and fragment programs too: the
 /// modules validate and write a trace buffer.
 #[test]
@@ -905,4 +1048,23 @@ fn a_geometry_program_as_compute_keeps_its_push_words_before_the_word_mask() {
         "{offs:?}"
     );
     assert!(!s.interface.word_mask);
+}
+#[test]
+fn geometry_compute_validates_rows_without_an_emit() {
+    let sph = [
+        (0, 1 << 28),
+        (2, 1 << 24),
+        (3, 1 << 24),
+        (4, 1),
+        (17, 1 << 16),
+    ];
+    let p = program(4, &sph, &[mov_imm(1, 0)]);
+    let o = Options {
+        gs_compute: true,
+        ..Options::default()
+    };
+    let e = translate_with(&p, &o)
+        .err()
+        .expect("accepted unsupported output");
+    assert!(e.0.contains("geometry output 0x280"), "{e}");
 }

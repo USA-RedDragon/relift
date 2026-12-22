@@ -8,31 +8,256 @@
 #include "core.h"
 #include <relift/finish.h>
 #include "crash.h"
+#include "number.h"
+#include "gdbstub.h"
+#include "../host/code_threads.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-static rl_fn *g_table;
-static uint64_t g_lo;
-static uint64_t g_count;
-/** @brief The table as rl_dispatch_keep saw it, for the code watch to restore. */
-static rl_fn *g_kept;
-static uint64_t g_kept_lo;
-static uint64_t g_kept_count;
-static uint8_t g_image[RL_IMAGE_ID_BYTES];
-static bool g_have_image;
-/* Dev builds: the cold function of each RL_CODE_COLD slot not dispatched to yet. */
 uint64_t rl_counted_insns;
-static rl_fn *g_cold;
-static rl_fn g_cold_first;
-static const rl_code_map *const *g_maps;
-static uint32_t g_map_count;
-
 uint32_t *rl_code_win;
 
-/** @brief The table index (before the code shift) of guest address a: a itself, or its compact index under code windows (UINT64_MAX outside them). */
-static uint64_t cx(uint64_t a) { return rl_code_win ? rl_code_index(a) : a; }
+typedef struct host_set host_set;
+typedef struct {
+    rl_fn *table, *kept, *cold;
+    uint64_t lo, count, kept_lo, kept_count;
+    uint8_t image[RL_IMAGE_ID_BYTES];
+    bool have_image;
+    int forced;
+    uint32_t *windows;
+    rl_fn cold_first;
+    const rl_code_map *const *maps;
+    uint32_t map_count;
+    host_set *hosts;
+} dispatch;
+
+typedef struct action {
+    void (*publish)(void *);
+    void (*discard)(void *);
+    void *data;
+    struct action *next;
+} action;
+
+typedef struct {
+    uint64_t first, count;
+    rl_fn fn;
+    bool replace;
+} slot_write;
+
+struct rl_startup {
+    dispatch state;
+    rl_fn_index *index;
+    action *first, *last;
+    slot_write *writes;
+    size_t used, capacity;
+    bool failed, image_staged;
+};
+
+static dispatch live;
+static _Thread_local rl_startup *owner;
+static bool locked, publishing;
+
+static void lock_registry(void)
+{
+    while (__atomic_test_and_set(&locked, __ATOMIC_ACQUIRE))
+        ;
+}
+
+static void unlock_registry(void) { __atomic_clear(&locked, __ATOMIC_RELEASE); }
+
+void rl_startup_read_barrier(void)
+{
+    while (__atomic_load_n(&publishing, __ATOMIC_ACQUIRE))
+        ;
+}
+
+static uint64_t index_of(const dispatch *d, uint64_t a)
+{
+    return d->windows ? rl_code_index_in(d->windows, a) : a;
+}
+
+static uint64_t cx(uint64_t a) { return index_of(&live, a); }
+
+rl_startup *rl_startup_current(void) { return owner; }
+
+int rl_startup_reject(rl_startup *tx)
+{
+    if (tx && tx == owner)
+        tx->failed = true;
+    return -1;
+}
+
+static rl_fn *copy_slots(rl_fn *src, uint64_t count)
+{
+    if (!src)
+        return NULL;
+    rl_fn *copy = malloc(count * sizeof *copy);
+    if (copy)
+        memcpy(copy, src, count * sizeof *copy);
+    return copy;
+}
+
+static void apply_slots(rl_fn *table, slot_write w)
+{
+    for (uint64_t i = w.first; i < w.first + w.count; i++)
+        if (w.replace || !__atomic_load_n(&table[i], __ATOMIC_ACQUIRE))
+            __atomic_store_n(&table[i], w.fn, __ATOMIC_RELEASE);
+}
+
+static void replay(rl_startup *tx, rl_fn *table)
+{
+    for (size_t i = 0; i < tx->used; i++)
+        apply_slots(table, tx->writes[i]);
+    tx->used = 0;
+}
+
+static int stage_slots(rl_startup *tx, slot_write w)
+{
+    if (tx->state.table != live.table) {
+        apply_slots(tx->state.table, w);
+        return 0;
+    }
+    if (tx->used == tx->capacity) {
+        if (tx->capacity > SIZE_MAX / 2 / sizeof *tx->writes)
+            return rl_startup_reject(tx);
+        size_t cap = tx->capacity ? tx->capacity * 2 : 16;
+        slot_write *writes = realloc(tx->writes, cap * sizeof *writes);
+        if (!writes)
+            return rl_startup_reject(tx);
+        tx->writes = writes;
+        tx->capacity = cap;
+    }
+    tx->writes[tx->used++] = w;
+    return 0;
+}
+
+static int materialize(rl_startup *tx)
+{
+    dispatch *d = &tx->state;
+    if (d->table && d->table == live.table) {
+        rl_fn *copy = copy_slots(d->table, d->count);
+        if (!copy)
+            return rl_startup_reject(tx);
+        replay(tx, copy);
+        d->table = copy;
+    }
+    return 0;
+}
+
+static rl_startup *begin(bool replace)
+{
+    if (!rl_fn_writer_begin())
+        return NULL;
+    rl_startup *tx = calloc(1, sizeof *tx);
+    if (!tx) {
+        rl_fn_writer_end();
+        return NULL;
+    }
+    owner = tx;
+    if (replace) {
+        tx->index = rl_fn_index_empty();
+        if (!tx->index) {
+            rl_startup_abort(tx);
+            return NULL;
+        }
+        return tx;
+    }
+    tx->state = live;
+    return tx;
+}
+
+rl_startup *rl_startup_begin(void) { return begin(false); }
+rl_startup *rl_startup_replace(void) { return begin(true); }
+
+int rl_startup_defer(rl_startup *tx, void (*publish)(void *), void (*discard)(void *), void *data)
+{
+    if (!tx || tx != owner || tx->failed)
+        return -1;
+    action *a = malloc(sizeof *a);
+    if (!a)
+        return rl_startup_reject(tx);
+    *a = (action){publish, discard, data, NULL};
+    if (tx->last)
+        tx->last->next = a;
+    else
+        tx->first = a;
+    tx->last = a;
+    return 0;
+}
+
+static void finish(rl_startup *tx, bool aborting)
+{
+    while (tx->first) {
+        action *a = tx->first;
+        tx->first = a->next;
+        if (aborting && a->discard)
+            a->discard(a->data);
+        free(a);
+    }
+    free(tx->writes);
+    if (tx->state.table != live.table)
+        free(tx->state.table);
+    if (tx->state.kept != live.kept)
+        free(tx->state.kept);
+    if (tx->state.cold != live.cold)
+        free(tx->state.cold);
+    if (tx->state.windows != live.windows)
+        free(tx->state.windows);
+    if (tx->state.hosts != live.hosts)
+        free(tx->state.hosts);
+    owner = NULL;
+    rl_fn_writer_end();
+    rl_fn_index_release(tx->index);
+    free(tx);
+}
+
+void rl_startup_abort(rl_startup *tx)
+{
+    if (tx && tx == owner)
+        finish(tx, true);
+}
+
+int rl_startup_commit(rl_startup *tx)
+{
+    if (!tx || tx != owner || tx->failed) {
+        rl_startup_abort(tx);
+        return -1;
+    }
+    lock_registry();
+    __atomic_store_n(&publishing, true, __ATOMIC_RELEASE);
+    dispatch old = live;
+    live = tx->state;
+    if (old.table == live.table) {
+        replay(tx, live.table);
+    } else if (old.table && old.lo == live.lo && old.count == live.count) {
+        for (uint64_t i = 0; i < live.count; i++)
+            if (__atomic_load_n(&old.table[i], __ATOMIC_RELAXED) != live.table[i])
+                __atomic_store_n(&old.table[i], live.table[i], __ATOMIC_RELEASE);
+        rl_fn *copy = live.table;
+        live.table = old.table;
+        old.table = copy;
+    }
+    rl_code_win = live.windows;
+    tx->state = old;
+    for (action *a = tx->first; a; a = a->next)
+        if (a->publish)
+            a->publish(a->data);
+    if (tx->index)
+        tx->index = rl_fn_index_exchange(tx->index);
+    __atomic_store_n(&publishing, false, __ATOMIC_RELEASE);
+    unlock_registry();
+    finish(tx, false);
+    return 0;
+}
+
+int rl_startup_maps(rl_startup *tx, const rl_unit *const *units, uint32_t count)
+{
+    if (!tx || tx != owner || tx->failed || rl_fn_index_stage(&tx->index, units, count) != 0)
+        return rl_startup_reject(tx);
+    return 0;
+}
 
 /** @brief One wrapped override entry: guest [lo, hi) runs fn. */
 typedef struct host_ent {
@@ -42,21 +267,24 @@ typedef struct host_ent {
 } host_ent;
 
 /** @brief The wrapped override entries, sorted by lo; replaced whole on a change, so readers need no lock. */
-typedef struct host_set {
+struct host_set {
     uint32_t n;
     host_ent e[];
-} host_set;
+};
 
 static rl_fn g_host_wrap;
-static host_set *g_hosts;
+
 
 void rl_dispatch_set_host_wrap(rl_fn wrap) { g_host_wrap = wrap; }
 
 rl_fn rl_dispatch_host_fn(uint64_t a)
 {
-    const host_set *s = __atomic_load_n(&g_hosts, __ATOMIC_ACQUIRE);
-    if (!s)
+    lock_registry();
+    const host_set *s = live.hosts;
+    if (!s) {
+        unlock_registry();
         return NULL;
+    }
     uint32_t lo = 0, hi = s->n;
     while (lo < hi) {
         uint32_t mid = lo + (hi - lo) / 2;
@@ -65,7 +293,9 @@ rl_fn rl_dispatch_host_fn(uint64_t a)
         else
             hi = mid;
     }
-    return lo && a < s->e[lo - 1].hi ? s->e[lo - 1].fn : NULL;
+    rl_fn fn = lo && a < s->e[lo - 1].hi ? s->e[lo - 1].fn : NULL;
+    unlock_registry();
+    return fn;
 }
 
 /** @brief Whether e is host code that replaces guest code: an override that is not lifted code (RL_FN_LIFTED). */
@@ -77,13 +307,9 @@ static int host_ent_cmp(const void *x, const void *y)
     return a->lo < b->lo ? -1 : a->lo > b->lo;
 }
 
-/**
- * @brief While a wrapper is set, records the override entries of units as wrapped (a later entry at the same address
- * replaces an earlier one) and returns 0; -1 when out of memory. A set readers may still hold is never freed: it changes
- * only when override units are registered, a few times per run.
- */
-static int hosts_add(const rl_unit *const *units, uint32_t count)
+static int hosts_prepare(const dispatch *d, const rl_unit *const *units, uint32_t count, host_set **out)
 {
+    *out = NULL;
     if (!g_host_wrap)
         return 0;
     uint32_t add = 0;
@@ -92,7 +318,7 @@ static int hosts_add(const rl_unit *const *units, uint32_t count)
             add += host_entry(&units[k]->fns[i]);
     if (!add)
         return 0;
-    const host_set *old = g_hosts;
+    const host_set *old = d->hosts;
     uint32_t n = old ? old->n : 0;
     host_ent *fresh = malloc(add * sizeof *fresh);
     host_set *s = malloc(sizeof *s + ((size_t)n + add) * sizeof s->e[0]);
@@ -128,7 +354,7 @@ static int hosts_add(const rl_unit *const *units, uint32_t count)
     }
     free(fresh);
     s->n = at;
-    __atomic_store_n(&g_hosts, s, __ATOMIC_RELEASE);
+    *out = s;
     return 0;
 }
 
@@ -142,44 +368,105 @@ static rl_fn slot_fn(const rl_fn_entry *e) { return host_entry(e) && g_host_wrap
  * reaches the miss path of a shipped build at a chosen target. The first
  * caller does it (an atomic flag); every other returns at once.
  */
-static void force_misses(void)
+static void force_misses(dispatch *d)
 {
-    static int done;
     const rl_cpu_desc *cpu = rl_core_cpu();
     const char *e = getenv("RELIFT_FORCE_MISS");
-    if (!e || !*e || !g_table || !cpu || __atomic_exchange_n(&done, 1, __ATOMIC_ACQ_REL))
+    if (!e || !d->table || !cpu || __atomic_exchange_n(&d->forced, 1, __ATOMIC_ACQ_REL))
         return;
-    while (*e) {
-        char *end;
-        unsigned long long a = strtoull(e, &end, 16);
-        if (end == e)
-            break;
-        uint64_t x = cx(a);
-        if (x != UINT64_MAX && x >= g_lo && !(a & ((1ull << cpu->code_shift) - 1)) && ((x - g_lo) >> cpu->code_shift) < g_count) {
-            __atomic_store_n(&g_table[(x - g_lo) >> cpu->code_shift], NULL, __ATOMIC_RELEASE);
-            rl_log(RL_LOG_WARN, "dispatch", "RELIFT_FORCE_MISS: no function at 0x%llx", a);
-        }
-        e = *end == ',' ? end + 1 : end;
+    size_t len = strlen(e);
+    char *list = malloc(len + 1);
+    if (!list) {
+        fprintf(stderr, "RELIFT_FORCE_MISS: out of memory\n");
+        exit(2);
     }
+    memcpy(list, e, len + 1);
+    char *p = list;
+    for (;;) {
+        char *comma = strchr(p, ',');
+        if (comma)
+            *comma = '\0';
+        uint64_t a;
+        char error[128];
+        if (!rl_number_u64("RELIFT_FORCE_MISS", p, 16, 0, UINT64_MAX, &a, error, sizeof error)) {
+            fprintf(stderr, "%s\n", error);
+            free(list);
+            exit(2);
+        }
+        if (!comma)
+            break;
+        p = comma + 1;
+    }
+    for (p = list; p < list + len + 1; p += strlen(p) + 1) {
+        uint64_t a;
+        char error[128];
+        if (!rl_number_u64("RELIFT_FORCE_MISS", p, 16, 0, UINT64_MAX, &a, error, sizeof error)) {
+            fprintf(stderr, "%s\n", error);
+            free(list);
+            exit(2);
+        }
+        uint64_t x = index_of(d, a);
+        if (x != UINT64_MAX && x >= d->lo && !(a & ((1ull << cpu->code_shift) - 1)) && ((x - d->lo) >> cpu->code_shift) < d->count) {
+            __atomic_store_n(&d->table[(x - d->lo) >> cpu->code_shift], NULL, __ATOMIC_RELEASE);
+            rl_log(RL_LOG_WARN, "dispatch", "RELIFT_FORCE_MISS: no function at 0x%llx", (unsigned long long)a);
+        } else {
+            fprintf(stderr, "RELIFT_FORCE_MISS: no dispatch slot for %s\n", p);
+        }
+    }
+    free(list);
 }
 
 void rl_dispatch_view(rl_ctx *c)
 {
-    force_misses();
+    dispatch *d = owner ? &owner->state : &live;
+    if (!owner)
+        lock_registry();
+    if (!owner || !getenv("RELIFT_FORCE_MISS") || materialize(owner) == 0)
+        force_misses(d);
     rl_ctx_common *k = rl_common(c);
-    k->disp_table = g_table;
-    k->disp_lo = g_lo;
-    k->disp_count = g_count;
+    k->disp_table = d->lo == live.lo && d->count == live.count ? live.table : d->table;
+    k->disp_lo = d->lo;
+    k->disp_count = d->count;
+    if (!owner)
+        unlock_registry();
+}
+
+static rl_fn find_slot(const dispatch *d, uint64_t a)
+{
+    const rl_cpu_desc *cpu = rl_core_cpu();
+    uint64_t x = index_of(d, a);
+    if (!d->table || !cpu || x == UINT64_MAX || x < d->lo || (a & ((1ull << cpu->code_shift) - 1)))
+        return NULL;
+    uint64_t i = (x - d->lo) >> cpu->code_shift;
+    return i < d->count ? __atomic_load_n(&d->table[i], __ATOMIC_ACQUIRE) : NULL;
 }
 
 rl_fn rl_dispatch_find(uint64_t a)
 {
-    const rl_cpu_desc *cpu = rl_core_cpu();
-    uint64_t x = cx(a);
-    if (!g_table || !cpu || x == UINT64_MAX || x < g_lo || (a & ((1ull << cpu->code_shift) - 1)))
+    rl_code_bind(1);
+    lock_registry();
+    rl_fn fn = find_slot(&live, a);
+    unlock_registry();
+    return fn;
+}
+
+rl_fn rl_startup_find(rl_startup *tx, uint64_t a)
+{
+    if (!tx || tx != owner || tx->failed || !rl_core_cpu())
         return NULL;
-    uint64_t i = (x - g_lo) >> cpu->code_shift;
-    return i < g_count ? __atomic_load_n(&g_table[i], __ATOMIC_ACQUIRE) : NULL;
+    const dispatch *d = &tx->state;
+    uint32_t sh = rl_core_cpu()->code_shift;
+    uint64_t x = index_of(d, a);
+    if (x == UINT64_MAX || x < d->lo || (a & ((1ull << sh) - 1)))
+        return NULL;
+    uint64_t i = (x - d->lo) >> sh;
+    rl_fn fn = find_slot(d, a);
+    for (size_t k = 0; k < tx->used; k++) {
+        slot_write w = tx->writes[k];
+        if (i >= w.first && i - w.first < w.count && (!fn || w.replace))
+            fn = w.fn;
+    }
+    return fn;
 }
 
 void rl_dispatch_own(rl_ctx *c, rl_fn *table, uint64_t lo, uint64_t count)
@@ -194,6 +481,7 @@ void rl_dispatch_own(rl_ctx *c, rl_fn *table, uint64_t lo, uint64_t count)
 
 rl_fn rl_dispatch_find_ctx(rl_ctx *c, uint64_t a)
 {
+    rl_code_bind(1);
     const rl_ctx_common *k = rl_common(c);
     const rl_cpu_desc *cpu = rl_core_cpu();
     if (!k->thread || !k->thread->own_view || !cpu)
@@ -205,14 +493,30 @@ rl_fn rl_dispatch_find_ctx(rl_ctx *c, uint64_t a)
     return i < k->disp_count ? __atomic_load_n(&k->disp_table[i], __ATOMIC_ACQUIRE) : NULL;
 }
 
-const uint8_t *rl_dispatch_image(void) { return g_have_image ? g_image : NULL; }
+const uint8_t *rl_dispatch_image(void)
+{
+    static _Thread_local uint8_t image[RL_IMAGE_ID_BYTES];
+    lock_registry();
+    bool have = live.have_image;
+    if (have)
+        memcpy(image, live.image, sizeof image);
+    unlock_registry();
+    return have ? image : NULL;
+}
+
+static void set_image(dispatch *d, const uint8_t *id)
+{
+    if (id) {
+        memcpy(d->image, id, RL_IMAGE_ID_BYTES);
+        d->have_image = true;
+    }
+}
 
 void rl_dispatch_set_image(const uint8_t *id)
 {
-    if (!id)
-        return;
-    memcpy(g_image, id, RL_IMAGE_ID_BYTES);
-    g_have_image = true;
+    lock_registry();
+    set_image(&live, id);
+    unlock_registry();
 }
 
 static bool image_zero(const uint8_t *id)
@@ -226,23 +530,13 @@ static bool image_zero(const uint8_t *id)
 void rl_units_reset(void)
 {
     rl_fn_maps_reset();
-    free(g_table);
-    g_table = NULL;
-    free(g_kept);
-    g_kept = NULL;
-    g_kept_count = 0;
-    free(g_cold);
-    g_cold = NULL;
-    g_cold_first = NULL;
-    g_maps = NULL;
-    g_map_count = 0;
-    g_lo = 0;
-    g_count = 0;
-    free(rl_code_win);
+    free(live.table);
+    free(live.kept);
+    free(live.cold);
+    free(live.windows);
+    free(live.hosts);
+    live = (dispatch){0};
     rl_code_win = NULL;
-    g_have_image = false;
-    memset(g_image, 0, sizeof g_image);
-    __atomic_store_n(&g_hosts, NULL, __ATOMIC_RELEASE);
 }
 
 /** @brief Whether the guest declares write marks and unit u's code may not set them (enum rl_unit_flags). */
@@ -272,49 +566,83 @@ static bool unit_ok(const rl_cpu_desc *cpu, const rl_unit *u)
                    (unsigned long long)u->fns[i].guest_addr);
             return false;
         }
-    if (!image_zero(u->image_id) && g_have_image && memcmp(u->image_id, g_image, RL_IMAGE_ID_BYTES)) {
-        rl_log(RL_LOG_ERROR, "dispatch", "unit %s refused: lifted from a different image set", u->name ? u->name : "?");
-        return false;
-    }
     return true;
 }
 
-static int grow(uint64_t lo, uint64_t hi)
+typedef struct {
+    rl_fn *table;
+    uint64_t lo, count;
+} table_growth;
+
+static int prepare_growth(dispatch *d, uint64_t lo, uint64_t hi, table_growth *next)
 {
+    *next = (table_growth){0};
     uint32_t sh = rl_core_cpu()->code_shift;
-    if (g_table) {
-        if (g_lo < lo)
-            lo = g_lo;
-        if (g_lo + (g_count << sh) > hi)
-            hi = g_lo + (g_count << sh);
-        if (lo == g_lo && hi == g_lo + (g_count << sh))
+    if (d->table) {
+        if (d->lo < lo)
+            lo = d->lo;
+        if (d->lo + (d->count << sh) > hi)
+            hi = d->lo + (d->count << sh);
+        if (lo == d->lo && hi == d->lo + (d->count << sh))
             return 0;
     }
     if (lo >= hi)
         return 0;
+    if (d->cold)
+        return -1;
     uint64_t n = (hi - lo) >> sh;
-    rl_fn *t = calloc(n, sizeof *t);
+    if (n > SIZE_MAX / sizeof(rl_fn))
+        return -1;
+    rl_fn *t = calloc((size_t)n, sizeof *t);
     if (!t)
         return -1;
-    if (g_table)
-        memcpy(t + ((g_lo - lo) >> sh), g_table, g_count * sizeof *t);
-    free(g_table);
-    g_table = t;
-    g_lo = lo;
-    g_count = n;
+    if (d->table)
+        memcpy(t + ((d->lo - lo) >> sh), d->table, d->count * sizeof *t);
+    *next = (table_growth){ t, lo, n };
+    return 0;
+}
+
+static void take_growth(rl_startup *tx, table_growth next)
+{
+    if (!next.table)
+        return;
+    dispatch *d = &tx->state;
+    if (tx->used)
+        replay(tx, next.table + ((d->lo - next.lo) >> rl_core_cpu()->code_shift));
+    if (d->table != live.table)
+        free(d->table);
+    d->table = next.table;
+    d->lo = next.lo;
+    d->count = next.count;
+}
+
+static int set_slot(dispatch *d, rl_startup *tx, uint64_t a, rl_fn fn)
+{
+    const rl_cpu_desc *cpu = rl_core_cpu();
+    uint64_t x = index_of(d, a);
+    if (!d->table || !cpu || x == UINT64_MAX || x < d->lo || (a & ((1ull << cpu->code_shift) - 1)))
+        return -1;
+    uint64_t i = (x - d->lo) >> cpu->code_shift;
+    if (i >= d->count)
+        return -1;
+    if (tx)
+        return stage_slots(tx, (slot_write){i, 1, fn, true});
+    __atomic_store_n(&d->table[i], fn, __ATOMIC_RELEASE);
     return 0;
 }
 
 int rl_dispatch_set(uint64_t a, rl_fn fn)
 {
-    const rl_cpu_desc *cpu = rl_core_cpu();
-    uint64_t x = cx(a);
-    if (!g_table || !cpu || x == UINT64_MAX || x < g_lo || (a & ((1ull << cpu->code_shift) - 1)))
-        return -1;
-    uint64_t i = (x - g_lo) >> cpu->code_shift;
-    if (i >= g_count)
-        return -1;
-    __atomic_store_n(&g_table[i], fn, __ATOMIC_RELEASE);
+    lock_registry();
+    int rc = set_slot(&live, NULL, a, fn);
+    unlock_registry();
+    return rc;
+}
+
+int rl_startup_set(rl_startup *tx, uint64_t a, rl_fn fn)
+{
+    if (!tx || tx != owner || tx->failed || set_slot(&tx->state, tx, a, fn) != 0)
+        return rl_startup_reject(tx);
     return 0;
 }
 
@@ -323,43 +651,55 @@ static uint64_t g_keep_scanned;
 
 uint64_t rl_dispatch_keep_scanned(void) { return __atomic_load_n(&g_keep_scanned, __ATOMIC_RELAXED); }
 
-/** @brief Makes g_kept match the table's span, carrying what it held. 0 or -1. */
-static int kept_fit(void)
+static int kept_fit(dispatch *d)
 {
-    if (g_kept_count == g_count && g_kept_lo == g_lo && g_kept)
+    if (d->kept_count == d->count && d->kept_lo == d->lo && d->kept)
         return 0;
-    rl_fn *k = calloc(g_count, sizeof *k);
+    rl_fn *k = calloc(d->count, sizeof *k);
     if (!k)
         return -1;
-    if (g_kept) {
-        for (uint64_t i = 0; i < g_kept_count; i++) {
-            uint64_t a = g_kept_lo + (i << rl_core_cpu()->code_shift);
-            if (a >= g_lo && ((a - g_lo) >> rl_core_cpu()->code_shift) < g_count)
-                k[(a - g_lo) >> rl_core_cpu()->code_shift] = g_kept[i];
+    if (d->kept) {
+        for (uint64_t i = 0; i < d->kept_count; i++) {
+            uint64_t a = d->kept_lo + (i << rl_core_cpu()->code_shift);
+            if (a >= d->lo && ((a - d->lo) >> rl_core_cpu()->code_shift) < d->count)
+                k[(a - d->lo) >> rl_core_cpu()->code_shift] = d->kept[i];
         }
     }
-    free(g_kept);
-    g_kept = k;
-    g_kept_lo = g_lo;
-    g_kept_count = g_count;
+    free(d->kept);
+    d->kept = k;
+    d->kept_lo = d->lo;
+    d->kept_count = d->count;
     return 0;
 }
 
-static bool slots_of(uint64_t lo, uint64_t size, uint64_t *first, uint64_t *end);
+static bool slots_of(const dispatch *d, uint64_t lo, uint64_t size, uint64_t *first, uint64_t *end);
+
+static int prepare_keep(dispatch *d)
+{
+    if (owner && owner->used && materialize(owner) != 0)
+        return -1;
+    if (owner && d->kept && d->kept == live.kept) {
+        d->kept = copy_slots(live.kept, live.kept_count);
+        if (!d->kept)
+            return rl_startup_reject(owner);
+    }
+    return d->table && kept_fit(d) != 0 ? rl_startup_reject(owner) : 0;
+}
 
 int rl_dispatch_keep_range(uint64_t lo, uint64_t size)
 {
-    if (!g_table)
-        return 0;
-    if (kept_fit() != 0)
+    dispatch *d = owner ? &owner->state : &live;
+    if (prepare_keep(d) != 0)
         return -1;
+    if (!d->table)
+        return 0;
     uint64_t a, b;
-    if (!slots_of(lo, size, &a, &b))
+    if (!slots_of(d, lo, size, &a, &b))
         return 0;
     for (uint64_t i = a; i < b; i++) {
-        rl_fn f = __atomic_load_n(&g_table[i], __ATOMIC_ACQUIRE);
+        rl_fn f = __atomic_load_n(&d->table[i], __ATOMIC_ACQUIRE);
         if (f)
-            g_kept[i] = f;
+            d->kept[i] = f;
     }
     __atomic_add_fetch(&g_keep_scanned, b - a, __ATOMIC_RELAXED);
     return 0;
@@ -367,98 +707,88 @@ int rl_dispatch_keep_range(uint64_t lo, uint64_t size)
 
 int rl_dispatch_keep(void)
 {
-    if (!g_table)
+    dispatch *d = owner ? &owner->state : &live;
+    if (prepare_keep(d) != 0)
+        return -1;
+    if (!d->table)
         return 0;
-    if (g_kept_count != g_count || g_kept_lo != g_lo) {
-        rl_fn *k = calloc(g_count, sizeof *k);
-        if (!k)
-            return -1;
-        if (g_kept) {
-            for (uint64_t i = 0; i < g_kept_count; i++) {
-                uint64_t a = g_kept_lo + (i << rl_core_cpu()->code_shift);
-                if (a >= g_lo && ((a - g_lo) >> rl_core_cpu()->code_shift) < g_count)
-                    k[(a - g_lo) >> rl_core_cpu()->code_shift] = g_kept[i];
-            }
-        }
-        free(g_kept);
-        g_kept = k;
-        g_kept_lo = g_lo;
-        g_kept_count = g_count;
-    }
-    for (uint64_t i = 0; i < g_count; i++) {
-        rl_fn f = __atomic_load_n(&g_table[i], __ATOMIC_ACQUIRE);
+    for (uint64_t i = 0; i < d->count; i++) {
+        rl_fn f = __atomic_load_n(&d->table[i], __ATOMIC_ACQUIRE);
         if (f)
-            g_kept[i] = f;
+            d->kept[i] = f;
     }
-    __atomic_add_fetch(&g_keep_scanned, g_count, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&g_keep_scanned, d->count, __ATOMIC_RELAXED);
     return 0;
 }
 
 /** @brief The slot range of guest [lo, lo+size) in the table, clipped; false when none. */
-static bool slots_of(uint64_t lo, uint64_t size, uint64_t *first, uint64_t *end)
+static bool slots_of(const dispatch *d, uint64_t lo, uint64_t size, uint64_t *first, uint64_t *end)
 {
     const rl_cpu_desc *cpu = rl_core_cpu();
-    if (!g_table || !cpu || !size)
+    if (!d->table || !cpu || !size)
         return false;
     uint32_t sh = cpu->code_shift;
-    if (rl_code_win) {
+    if (d->windows) {
         /* Under code windows a range is taken only whole inside one run of windows. */
-        uint64_t x = cx(lo), y = cx(lo + size - 1);
+        uint64_t x = index_of(d, lo), y = index_of(d, lo + size - 1);
         if (x == UINT64_MAX || y == UINT64_MAX || y - x != size - 1)
             return false;
         lo = x;
     }
-    uint64_t top = g_lo + (g_count << sh), hi = lo + size;
-    if (hi <= g_lo || lo >= top)
+    uint64_t top = d->lo + (d->count << sh), hi = lo + size;
+    if (hi <= d->lo || lo >= top)
         return false;
-    *first = lo > g_lo ? (lo - g_lo) >> sh : 0;
-    *end = hi < top ? (hi - g_lo + (1ull << sh) - 1) >> sh : g_count;
+    *first = lo > d->lo ? (lo - d->lo) >> sh : 0;
+    *end = hi < top ? (hi - d->lo + (1ull << sh) - 1) >> sh : d->count;
     return true;
 }
 
 void rl_dispatch_drop(uint64_t lo, uint64_t size)
 {
     uint64_t a, b;
-    if (!slots_of(lo, size, &a, &b))
+    if (!slots_of(&live, lo, size, &a, &b))
         return;
     /* A slot filled after the range was kept (a hot load) is kept as it goes, so a restore gives it back. */
-    bool keep = g_kept && g_kept_lo == g_lo && g_kept_count == g_count;
+    bool keep = live.kept && live.kept_lo == live.lo && live.kept_count == live.count;
     for (uint64_t i = a; i < b; i++) {
-        rl_fn f = __atomic_exchange_n(&g_table[i], NULL, __ATOMIC_ACQ_REL);
+        rl_fn f = __atomic_exchange_n(&live.table[i], NULL, __ATOMIC_ACQ_REL);
         if (f && keep)
-            g_kept[i] = f;
+            live.kept[i] = f;
     }
 }
 
 void rl_dispatch_restore(uint64_t lo, uint64_t size)
 {
     uint64_t a, b;
-    if (!g_kept || g_kept_lo != g_lo || g_kept_count != g_count || !slots_of(lo, size, &a, &b))
+    if (!live.kept || live.kept_lo != live.lo || live.kept_count != live.count || !slots_of(&live, lo, size, &a, &b))
         return;
     for (uint64_t i = a; i < b; i++)
-        if (g_kept[i])
-            __atomic_store_n(&g_table[i], g_kept[i], __ATOMIC_RELEASE);
+        if (live.kept[i])
+            __atomic_store_n(&live.table[i], live.kept[i], __ATOMIC_RELEASE);
 }
 
-int rl_dispatch_reserve(uint64_t lo, uint64_t hi)
+int rl_dispatch_reserve_with_maps(uint64_t lo, uint64_t hi, const rl_unit *const *units, uint32_t count)
 {
-    const rl_cpu_desc *cpu = rl_core_cpu();
-    if (!cpu)
-        return -1;
-    uint64_t gran = 1ull << cpu->code_shift;
-    if (rl_code_win) {
-        if (hi <= lo)
-            return 0;
+    rl_startup *tx = rl_startup_begin();
+    if (rl_code_win && hi > lo) {
         uint64_t x = cx(lo), y = cx(hi - 1);
         if (x == UINT64_MAX || y == UINT64_MAX || y < x) {
-            rl_log(RL_LOG_ERROR, "dispatch", "code 0x%llx..0x%llx lies outside the code windows", (unsigned long long)lo,
-                   (unsigned long long)hi);
+            rl_startup_abort(tx);
             return -1;
         }
         lo = x;
         hi = y + 1;
     }
-    return grow(lo & ~(gran - 1), (hi + gran - 1) & ~(gran - 1));
+    if (rl_startup_flat(tx, lo, hi, NULL, 0, NULL) || rl_startup_maps(tx, units, count)) {
+        rl_startup_abort(tx);
+        return -1;
+    }
+    return rl_startup_commit(tx);
+}
+
+int rl_dispatch_reserve(uint64_t lo, uint64_t hi)
+{
+    return rl_dispatch_reserve_with_maps(lo, hi, NULL, 0);
 }
 
 static int u64_cmp(const void *x, const void *y)
@@ -467,13 +797,8 @@ static int u64_cmp(const void *x, const void *y)
     return a < b ? -1 : a > b;
 }
 
-int rl_dispatch_windows(const uint64_t *ranges, uint32_t count)
+static int prepare_windows(const uint64_t *ranges, uint32_t count, uint32_t **windows, uint32_t *window_count)
 {
-    const rl_cpu_desc *cpu = rl_core_cpu();
-    if (!cpu || g_table || rl_code_win) {
-        rl_log(RL_LOG_ERROR, "dispatch", "code windows are declared once, after rl_core_init and before any code");
-        return -1;
-    }
     const uint64_t top = 1ull << RL_CODE_WIN_BITS;
     uint64_t n = 0;
     for (uint32_t i = 0; i < count; i++) {
@@ -504,86 +829,166 @@ int rl_dispatch_windows(const uint64_t *ranges, uint32_t count)
     for (uint32_t i = 0; i < u; i++)
         map[w[i]] = i + 1;
     free(w);
-    rl_code_win = map;
-    if (grow(0, (uint64_t)u << RL_CODE_WIN_SHIFT) != 0)
-        return -1;
-    rl_log(RL_LOG_DEBUG, "dispatch", "%u code windows of %u KiB", u, 1u << (RL_CODE_WIN_SHIFT - 10));
+    *windows = map;
+    *window_count = u;
     return 0;
 }
 
-int rl_units_register(const rl_unit *const *units, uint32_t count)
+static int units_register(rl_startup *tx, const rl_unit *const *units, uint32_t count, uint32_t *windows, uint64_t lo, uint64_t hi,
+                          const uint8_t *image_id)
 {
+    if (!tx || tx != owner || tx->failed)
+        return rl_startup_reject(tx);
+    dispatch *d = &tx->state;
     const rl_cpu_desc *cpu = rl_core_cpu();
     if (!cpu) {
         rl_log(RL_LOG_ERROR, "dispatch", "units registered before rl_core_init");
-        return -1;
+        return rl_startup_reject(tx);
     }
     uint32_t sh = cpu->code_shift;
     uint64_t gran = 1ull << sh;
-    uint64_t lo = UINT64_MAX, hi = 0;
+    const uint32_t *map = windows ? windows : d->windows;
+    if ((count && !units) || (image_id && tx->image_staged && memcmp(d->image, image_id, RL_IMAGE_ID_BYTES)))
+        return rl_startup_reject(tx);
+    const uint8_t *expected_image = image_id ? image_id : (d->have_image ? d->image : NULL);
     for (uint32_t k = 0; k < count; k++) {
-        if (!unit_ok(cpu, units[k]))
-            return -1;
+        if (!units[k] || (units[k]->fn_count && !units[k]->fns) || !unit_ok(cpu, units[k]))
+            return rl_startup_reject(tx);
+        if (!image_zero(units[k]->image_id)) {
+            if (expected_image && memcmp(expected_image, units[k]->image_id, RL_IMAGE_ID_BYTES)) {
+                rl_log(RL_LOG_ERROR, "dispatch", "unit %s refused: lifted from a different image set",
+                       units[k]->name ? units[k]->name : "?");
+                return rl_startup_reject(tx);
+            }
+            expected_image = units[k]->image_id;
+        }
         for (uint32_t i = 0; i < units[k]->fn_count; i++) {
             const rl_fn_entry *e = &units[k]->fns[i];
             uint64_t span = (e->flags & RL_FN_RANGE) && e->guest_size > gran ? e->guest_size : gran;
-            uint64_t a = cx(e->guest_addr);
-            if (a == UINT64_MAX || cx(e->guest_addr + span - 1) != a + span - 1) {
+            uint64_t a = map ? rl_code_index_in(map, e->guest_addr) : e->guest_addr;
+            uint64_t last = e->guest_addr + span - 1;
+            if (a == UINT64_MAX || (map && rl_code_index_in(map, last) != a + span - 1)) {
                 rl_log(RL_LOG_ERROR, "dispatch", "unit %s: entry 0x%llx lies outside the code windows",
                        units[k]->name ? units[k]->name : "?", (unsigned long long)e->guest_addr);
-                return -1;
+                return rl_startup_reject(tx);
             }
-            uint64_t end = a + span;
+            if (a > UINT64_MAX - span || a + span > UINT64_MAX - (gran - 1))
+                return rl_startup_reject(tx);
+            uint64_t end = (a + span + gran - 1) & ~(gran - 1);
             if (a < lo)
                 lo = a;
             if (end > hi)
                 hi = end;
         }
     }
-    /* One registration for every map of the batch: the host index is
-     * merged once, not once per unit (a program with hundreds of lifted
-     * libraries re-sorted the whole index hundreds of times at start). */
-    uint32_t nmaps = 0;
-    for (uint32_t k = 0; k < count; k++)
-        nmaps += units[k]->map_count;
-    if (nmaps) {
-        const rl_fn_map **all = malloc(nmaps * sizeof *all);
-        if (!all)
-            return -1;
-        uint32_t at = 0;
-        for (uint32_t k = 0; k < count; k++)
-            for (uint32_t i = 0; i < units[k]->map_count; i++)
-                all[at++] = units[k]->maps[i];
-        int rc = rl_fn_maps_register(all, nmaps);
-        free(all);
-        if (rc != 0) {
-            for (uint32_t k = 0; k < count; k++)
-                if (units[k]->map_count && rl_fn_maps_check(units[k]->maps, units[k]->map_count) != 0)
-                    rl_log(RL_LOG_ERROR, "dispatch", "unit %s: a function map is malformed", units[k]->name ? units[k]->name : "?");
-            return -1;
-        }
+    table_growth next;
+    host_set *hosts;
+    if (prepare_growth(d, lo, hi, &next) != 0)
+        return rl_startup_reject(tx);
+    if (hosts_prepare(d, units, count, &hosts) != 0) {
+        free(next.table);
+        return rl_startup_reject(tx);
     }
-    if (grow(lo, hi) != 0 || hosts_add(units, count) != 0)
-        return -1;
+    if (rl_startup_maps(tx, units, count) != 0) {
+        for (uint32_t k = 0; k < count; k++)
+            if (units[k]->map_count && rl_fn_maps_check(units[k]->maps, units[k]->map_count) != 0)
+                rl_log(RL_LOG_ERROR, "dispatch", "unit %s: a function map is malformed", units[k]->name ? units[k]->name : "?");
+        free(hosts);
+        free(next.table);
+        return rl_startup_reject(tx);
+    }
+    take_growth(tx, next);
+    if (windows)
+        d->windows = windows;
+    if (image_id || (expected_image && expected_image != d->image))
+        tx->image_staged = true;
+    set_image(d, image_id);
+    if (hosts) {
+        if (d->hosts != live.hosts)
+            free(d->hosts);
+        d->hosts = hosts;
+    }
     for (uint32_t k = 0; k < count; k++) {
-        if (!g_have_image && !image_zero(units[k]->image_id)) {
-            memcpy(g_image, units[k]->image_id, RL_IMAGE_ID_BYTES);
-            g_have_image = true;
+        if (!d->have_image && !image_zero(units[k]->image_id)) {
+            memcpy(d->image, units[k]->image_id, RL_IMAGE_ID_BYTES);
+            d->have_image = true;
         }
         for (uint32_t i = 0; i < units[k]->fn_count; i++) {
             const rl_fn_entry *e = &units[k]->fns[i];
             uint64_t n = (e->flags & RL_FN_RANGE) ? (e->guest_size + gran - 1) >> sh : 1;
-            for (uint64_t j = 0; j < (n ? n : 1); j++) {
-                rl_fn *slot = &g_table[((cx(e->guest_addr) - g_lo) >> sh) + j];
-                if (!*slot || (e->flags & RL_FN_OVERRIDE))
-                    *slot = slot_fn(e);
-            }
+            uint64_t first = (index_of(d, e->guest_addr) - d->lo) >> sh;
+            if (stage_slots(tx, (slot_write){first, n ? n : 1, slot_fn(e), (e->flags & RL_FN_OVERRIDE) != 0}) != 0)
+                return -1;
         }
     }
     return 0;
 }
 
-int rl_unit_add(const rl_unit *u, char *why, size_t n)
+int rl_startup_units(rl_startup *tx, const rl_unit *const *units, uint32_t count)
+{
+    return units_register(tx, units, count, NULL, UINT64_MAX, 0, NULL);
+}
+
+int rl_startup_flat(rl_startup *tx, uint64_t lo, uint64_t hi, const rl_unit *const *units, uint32_t count,
+                           const uint8_t *image_id)
+{
+    const rl_cpu_desc *cpu = rl_core_cpu();
+    if (!tx || tx != owner || !cpu || (tx->state.windows && (count || image_id)))
+        return rl_startup_reject(tx);
+    if (hi <= lo)
+        return units_register(tx, units, count, NULL, UINT64_MAX, 0, image_id);
+    uint64_t mask = (1ull << cpu->code_shift) - 1;
+    if (hi > UINT64_MAX - mask)
+        return rl_startup_reject(tx);
+    return units_register(tx, units, count, NULL, lo & ~mask, (hi + mask) & ~mask, image_id);
+}
+
+int rl_startup_windows(rl_startup *tx, const uint64_t *ranges, uint32_t range_count, const rl_unit *const *units,
+                              uint32_t unit_count, const uint8_t *image_id)
+{
+    if (!tx || tx != owner || !rl_core_cpu() || (range_count && !ranges) || tx->state.table || tx->state.windows) {
+        rl_log(RL_LOG_ERROR, "dispatch", "code windows are declared once, after rl_core_init and before any code");
+        return rl_startup_reject(tx);
+    }
+    uint32_t *map, window_count;
+    if (prepare_windows(ranges, range_count, &map, &window_count) != 0)
+        return rl_startup_reject(tx);
+    if (units_register(tx, units, unit_count, map, 0, (uint64_t)window_count << RL_CODE_WIN_SHIFT, image_id) != 0) {
+        free(map);
+        return rl_startup_reject(tx);
+    }
+    rl_log(RL_LOG_DEBUG, "dispatch", "%u code windows of %u KiB", window_count, 1u << (RL_CODE_WIN_SHIFT - 10));
+    return 0;
+}
+
+int rl_units_register(const rl_unit *const *units, uint32_t count)
+{
+    rl_startup *tx = rl_startup_begin();
+    rl_startup_units(tx, units, count);
+    return rl_startup_commit(tx);
+}
+
+int rl_units_register_flat(uint64_t lo, uint64_t hi, const rl_unit *const *units, uint32_t count, const uint8_t *id)
+{
+    rl_startup *tx = rl_startup_begin();
+    rl_startup_flat(tx, lo, hi, units, count, id);
+    return rl_startup_commit(tx);
+}
+
+int rl_units_register_windows(const uint64_t *ranges, uint32_t n, const rl_unit *const *units, uint32_t count,
+                              const uint8_t *id)
+{
+    rl_startup *tx = rl_startup_begin();
+    rl_startup_windows(tx, ranges, n, units, count, id);
+    return rl_startup_commit(tx);
+}
+
+int rl_dispatch_windows(const uint64_t *ranges, uint32_t count)
+{
+    return rl_units_register_windows(ranges, count, NULL, 0, NULL);
+}
+
+static int stage_hot(rl_startup *tx, const rl_unit *u, char *why, size_t n)
 {
     const rl_cpu_desc *cpu = rl_core_cpu();
     const char *name = u && u->name ? u->name : "?";
@@ -596,7 +1001,7 @@ int rl_unit_add(const rl_unit *u, char *why, size_t n)
                  u->abi_version, u->ctx_size, RL_ABI_VERSION, cpu->ctx_size);
         return -1;
     }
-    if (!g_have_image || memcmp(u->image_id, g_image, RL_IMAGE_ID_BYTES)) {
+    if (!live.have_image || memcmp(u->image_id, live.image, RL_IMAGE_ID_BYTES)) {
         snprintf(why, n, "unit %s was lifted from a different image set", name);
         return -1;
     }
@@ -607,30 +1012,49 @@ int rl_unit_add(const rl_unit *u, char *why, size_t n)
     uint32_t sh = cpu->code_shift;
     for (uint32_t i = 0; i < u->fn_count; i++) {
         uint64_t a = cx(u->fns[i].guest_addr);
-        if (!u->fns[i].fn || a == UINT64_MAX || a < g_lo || ((a - g_lo) >> sh) >= g_count || (a & ((1ull << sh) - 1))) {
+        if (!u->fns[i].fn || a == UINT64_MAX || a < live.lo || ((a - live.lo) >> sh) >= live.count || (a & ((1ull << sh) - 1))) {
             snprintf(why, n, "unit %s: entry 0x%llx is outside the code range or misaligned", name, (unsigned long long)a);
             return -1;
         }
-        if (i && u->fns[i - 1].guest_addr >= a) {
+        if (i && u->fns[i - 1].guest_addr >= u->fns[i].guest_addr) {
             snprintf(why, n, "unit %s: entries are not sorted at 0x%llx", name, (unsigned long long)a);
             return -1;
         }
     }
-    if (u->map_count && rl_fn_maps_register(u->maps, u->map_count) != 0) {
-        snprintf(why, n, "unit %s: a function map is malformed", name);
+    host_set *hosts;
+    if (hosts_prepare(&tx->state, &u, 1, &hosts) != 0) {
+        snprintf(why, n, "unit %s: no memory to wrap its host functions", name);
         return -1;
     }
-    if (hosts_add(&u, 1) != 0) {
-        snprintf(why, n, "unit %s: no memory to wrap its host functions", name);
+    if (hosts)
+        tx->state.hosts = hosts;
+    if (rl_startup_maps(tx, &u, 1) != 0) {
+        snprintf(why, n, "unit %s: cannot register function maps", name);
         return -1;
     }
     for (uint32_t i = 0; i < u->fn_count; i++) {
         const rl_fn_entry *e = &u->fns[i];
-        rl_fn *slot = &g_table[(cx(e->guest_addr) - g_lo) >> sh];
-        if (!__atomic_load_n(slot, __ATOMIC_ACQUIRE) || (e->flags & RL_FN_OVERRIDE))
-            __atomic_store_n(slot, slot_fn(e), __ATOMIC_RELEASE);
+        uint64_t first = (cx(e->guest_addr) - live.lo) >> sh;
+        if (stage_slots(tx, (slot_write){first, 1, slot_fn(e), (e->flags & RL_FN_OVERRIDE) != 0}) != 0) {
+            snprintf(why, n, "unit %s: no memory for dispatch slots", name);
+            return -1;
+        }
     }
     return 0;
+}
+
+int rl_unit_add(const rl_unit *u, char *why, size_t n)
+{
+    rl_startup *tx = rl_startup_begin();
+    if (!tx) {
+        snprintf(why, n, "registry busy or no memory for unit registration");
+        return -1;
+    }
+    if (stage_hot(tx, u, why, n) != 0) {
+        rl_startup_abort(tx);
+        return -1;
+    }
+    return rl_startup_commit(tx);
 }
 
 /* The entry of u at guest address a, walking u's sorted entries from *k. */
@@ -656,30 +1080,30 @@ static const char *class_name(unsigned cls)
 }
 
 /* Checks map m against its units and the table; with fill, stores cold_first. */
-static int code_map_walk(const rl_code_map *m, rl_fn cold_first, bool fill)
+static int code_map_walk(rl_startup *tx, dispatch *d, const rl_code_map *m, rl_fn cold_first, bool fill)
 {
     uint32_t sh = rl_core_cpu()->code_shift;
     const char *name = m->module ? m->module : "?";
     if (m->version != RL_CODE_MAP_VERSION || !m->hot || !m->cold || !m->pages || !m->patterns) {
         rl_log(RL_LOG_ERROR, "dispatch", "code map of %s: version %u or its tables are wrong", name, m->version);
-        return -1;
+        return rl_startup_reject(tx);
     }
     uint64_t span = (uint64_t)m->page_count * RL_CODE_PAGE_SLOTS;
-    if (m->lo < g_lo || (m->lo & ((1ull << sh) - 1)) || ((m->lo - g_lo) >> sh) + span > g_count) {
+    if (m->lo < d->lo || (m->lo & ((1ull << sh) - 1)) || ((m->lo - d->lo) >> sh) + span > d->count) {
         rl_log(RL_LOG_ERROR, "dispatch", "code map of %s at 0x%llx is outside the dispatch table", name,
                (unsigned long long)m->lo);
-        return -1;
+        return rl_startup_reject(tx);
     }
     uint32_t kh = 0;
     uint64_t bad = 0, first = 0;
     unsigned first_cls = 0;
     bool first_hot = false, first_full = false;
-    uint64_t base = (m->lo - g_lo) >> sh;
+    uint64_t base = (m->lo - d->lo) >> sh;
     for (uint32_t p = 0; p < m->page_count; p++) {
         if (m->pages[p] >= m->pattern_count) {
             rl_log(RL_LOG_ERROR, "dispatch", "code map of %s: page %u names pattern %u of %u", name, p, m->pages[p],
                    m->pattern_count);
-            return -1;
+            return rl_startup_reject(tx);
         }
         const uint8_t *pat = m->patterns + (size_t)m->pages[p] * RL_CODE_PAGE_BYTES;
         for (uint32_t s = 0; s < RL_CODE_PAGE_SLOTS; s++) {
@@ -687,10 +1111,10 @@ static int code_map_walk(const rl_code_map *m, rl_fn cold_first, bool fill)
             uint64_t a = m->lo + (i << sh);
             unsigned cls = (pat[s / 4] >> (2 * (s % 4))) & 3u;
             const rl_fn_entry *h = entry_at(m->hot, &kh, a);
-            rl_fn *slot = &g_table[base + i];
+            rl_fn *slot = &d->table[base + i];
             if (fill) {
                 if (cls == RL_CODE_COLD && cold_first) {
-                    g_cold[base + i] = *slot;
+                    d->cold[base + i] = *slot;
                     *slot = cold_first;
                 }
                 continue;
@@ -712,45 +1136,60 @@ static int code_map_walk(const rl_code_map *m, rl_fn cold_first, bool fill)
                "code map of %s: %llu slots disagree with its units, the first at 0x%llx (class %s, hot entry %s, slot %s)",
                name, (unsigned long long)bad, (unsigned long long)first, class_name(first_cls), first_hot ? "yes" : "no",
                first_full ? "set" : "empty");
-        return -1;
+        return rl_startup_reject(tx);
     }
+    return 0;
+}
+
+int rl_startup_code_maps(rl_startup *tx, const rl_code_map *const *maps, uint32_t count, rl_fn cold_first)
+{
+    if (!tx || tx != owner || tx->failed)
+        return rl_startup_reject(tx);
+    dispatch *d = &tx->state;
+    if (!rl_core_cpu() || !d->table) {
+        rl_log(RL_LOG_ERROR, "dispatch", "code maps registered before the units");
+        return rl_startup_reject(tx);
+    }
+    if (d->windows && count) {
+        rl_log(RL_LOG_ERROR, "dispatch", "code maps are not taken under code windows yet");
+        return rl_startup_reject(tx);
+    }
+    if (count && !maps)
+        return rl_startup_reject(tx);
+    if (count && (tx->used || cold_first) && materialize(tx) != 0)
+        return -1;
+    for (uint32_t k = 0; k < count; k++)
+        if (!maps[k] || code_map_walk(tx, d, maps[k], cold_first, false) != 0)
+            return rl_startup_reject(tx);
+    if (cold_first && count) {
+        if (d->cold != live.cold)
+            free(d->cold);
+        d->cold = calloc(d->count, sizeof *d->cold);
+        if (!d->cold)
+            return rl_startup_reject(tx);
+        d->cold_first = cold_first;
+    }
+    for (uint32_t k = 0; k < count; k++)
+        code_map_walk(tx, d, maps[k], cold_first, true);
+    d->maps = maps;
+    d->map_count = count;
     return 0;
 }
 
 int rl_code_maps_register(const rl_code_map *const *maps, uint32_t count, rl_fn cold_first)
 {
-    if (!rl_core_cpu() || !g_table) {
-        rl_log(RL_LOG_ERROR, "dispatch", "code maps registered before the units");
-        return -1;
-    }
-    if (rl_code_win && count) {
-        rl_log(RL_LOG_ERROR, "dispatch", "code maps are not taken under code windows yet");
-        return -1;
-    }
-    for (uint32_t k = 0; k < count; k++)
-        if (code_map_walk(maps[k], cold_first, false) != 0)
-            return -1;
-    if (cold_first && count) {
-        free(g_cold);
-        g_cold = calloc(g_count, sizeof *g_cold);
-        if (!g_cold)
-            return -1;
-        g_cold_first = cold_first;
-    }
-    for (uint32_t k = 0; k < count; k++)
-        code_map_walk(maps[k], cold_first, true);
-    g_maps = maps;
-    g_map_count = count;
-    return 0;
+    rl_startup *tx = rl_startup_begin();
+    rl_startup_code_maps(tx, maps, count, cold_first);
+    return rl_startup_commit(tx);
 }
 
-int rl_code_class(uint64_t a, const char **module)
+static int code_class(uint64_t a, const char **module)
 {
     const rl_cpu_desc *cpu = rl_core_cpu();
     if (!cpu)
         return -1;
-    for (uint32_t k = 0; k < g_map_count; k++) {
-        const rl_code_map *m = g_maps[k];
+    for (uint32_t k = 0; k < live.map_count; k++) {
+        const rl_code_map *m = live.maps[k];
         if (a < m->lo)
             continue;
         uint64_t i = (a - m->lo) >> cpu->code_shift;
@@ -767,22 +1206,30 @@ int rl_code_class(uint64_t a, const char **module)
     return -1;
 }
 
+int rl_code_class(uint64_t a, const char **module)
+{
+    lock_registry();
+    int cls = code_class(a, module);
+    unlock_registry();
+    return cls;
+}
+
 rl_fn rl_core_cold(uint64_t target)
 {
     const rl_cpu_desc *cpu = rl_core_cpu();
     uint64_t x = cx(target);
-    if (!g_cold || !cpu || x == UINT64_MAX || x < g_lo)
+    if (!live.cold || !cpu || x == UINT64_MAX || x < live.lo)
         return NULL;
-    uint64_t i = (x - g_lo) >> cpu->code_shift;
-    if (i >= g_count || !g_cold[i])
+    uint64_t i = (x - live.lo) >> cpu->code_shift;
+    if (i >= live.count || !live.cold[i])
         return NULL;
-    rl_fn f = g_cold[i];
-    rl_fn expect = g_cold_first;
-    if (__atomic_compare_exchange_n(&g_table[i], &expect, f, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+    rl_fn f = live.cold[i];
+    rl_fn expect = live.cold_first;
+    if (__atomic_compare_exchange_n(&live.table[i], &expect, f, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
         const char *mod = "?";
         uint64_t off = target;
-        for (uint32_t k = 0; k < g_map_count; k++) {
-            const rl_code_map *m = g_maps[k];
+        for (uint32_t k = 0; k < live.map_count; k++) {
+            const rl_code_map *m = live.maps[k];
             if (target >= m->lo && ((target - m->lo) >> cpu->code_shift) < (uint64_t)m->page_count * RL_CODE_PAGE_SLOTS) {
                 mod = m->module ? m->module : "?";
                 off = target - m->lo;
@@ -825,6 +1272,7 @@ int rl_core_miss_at(rl_ctx *c, uint8_t *mem, const rl_miss_info *m)
 
 int rl_core_miss(rl_ctx *c, uint8_t *mem, uint64_t target, uintptr_t host_ret)
 {
+    rl_code_bind(1);
     const rl_cpu_desc *cpu = rl_core_cpu();
     if (cpu && cpu->miss_lookup && !host_ret) {
         rl_fn f = cpu->miss_lookup(c, target);

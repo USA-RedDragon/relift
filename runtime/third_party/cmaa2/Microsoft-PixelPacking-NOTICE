@@ -1,0 +1,35 @@
+The R11G11B10 pixel-packing helpers in Relift's GLSL CMAA2 port are derived
+from the Intel CMAA2 2.3 copy, pinned at 071c6b0857559f4e36f614362e6d2aab1b61938a.
+That copy credits Microsoft's MiniEngine PixelPacking_R11G11B10.hlsli,
+developed by Minigraph, author James Stanard, under the MIT license. The Intel
+copy cites the file on master without identifying the original Microsoft
+revision. The following is the Microsoft DirectX-Graphics-Samples project
+license, not Intel's separate CMAA2 license.
+
+Microsoft license source (immutable Git blob):
+https://api.github.com/repos/microsoft/DirectX-Graphics-Samples/git/blobs/b8b569d7746d98d07183806fb4af673fca6dfb57
+
+--- upstream LICENSE ---
+
+The MIT License (MIT)
+
+Copyright (c) 2015 Microsoft
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+

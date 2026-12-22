@@ -2,7 +2,13 @@
  * descriptor, signal handlers, thread binding, process exit or global VM. */
 #include <errno.h>
 #include <fenv.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
 #include <pthread.h>
+#endif
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,9 +46,13 @@ typedef struct {
     embed_callback *callbacks;
     void *user;
     void (*fault)(void *, int, uint64_t, const char *);
-    uint64_t heap_lo, heap_top, heap_hi, bins[32];
+    uint64_t heap_lo, heap_top, heap_hi;
+    struct embed_heap_block *heap_blocks, **heap_index, *bins[32];
+    size_t heap_count, heap_capacity;
     struct embed_vk *vk;
 #ifdef EMBED_WIN64
+    void (*touch_heap)(struct embed_vk *, uint8_t *, uint64_t, size_t);
+    uint64_t mapped_lo, mapped_hi;
     int drive_c; /* descriptor + 1; zero means no drive mapped */
     int trust_fd;
     struct win_crypto_slot {
@@ -50,6 +60,10 @@ typedef struct {
         uint64_t context, store;
         unsigned kind, cert;
     } crypto[64];
+    struct win_mutex {
+        char name[260];
+        uint32_t owner, depth, refs;
+    } mutexes[64], *mutex_handles[128];
     struct win_file {
         int fd;
         void *search;
@@ -111,6 +125,9 @@ struct rl_thread {
     embed_host caller;
     embed_image *image;
     uint64_t stack, scratch, tp, tls_size;
+#ifdef EMBED_WIN64
+    struct win_exception *exception;
+#endif
     size_t length;
     uint32_t exit_code;
 };

@@ -2,20 +2,24 @@ name: Launcher packages
 on:
   push:
     tags: ["launcher-v*"]
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       tag:
-        description: Launcher tag to rehearse (no release key, draft or publish)
-        required: true
-        default: launcher-v0.0.0
+        description: Optional launcher tag to rehearse (blank uses the run number; no release key, draft or publish)
+        required: false
+        type: string
 permissions:
   contents: read
 env:
-  TAG: ${{ inputs.tag || github.ref_name }}
+  MIRROR_BASE: ${{ vars.MIRROR_BASE }}
+  MANIFEST_PUBLIC_KEY_HEX: ${{ vars.MANIFEST_PUBLIC_KEY_HEX }}
   CARGO_PROFILE_RELEASE_DEBUG: '0'
   CARGO_PROFILE_RELEASE_STRIP: debuginfo
 jobs:
   plan:
+    if: github.event_name != 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -24,20 +28,38 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - id: check
-        run: |
+      - run: |
+          python3 -IB scripts/ci/test_workflow_tags.py
           python3 -B launcher/test_release.py
-          python3 -B launcher/release.py "$TAG"
+          python3 -IB launcher/test_apple_package.py
+      - name: Check the tag
+        id: check
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            TAG=$GITHUB_REF_NAME
+          elif [[ -z $TAG ]]; then
+            # Split the run number into Android's three-digit minor and patch fields.
+            TAG="launcher-v$((GITHUB_RUN_NUMBER / 1000000)).$((GITHUB_RUN_NUMBER / 1000 % 1000)).$((GITHUB_RUN_NUMBER % 1000))"
+          fi
+          python3 -B launcher/release.py -- "$TAG"
           echo "version=${TAG#launcher-v}" >> "$GITHUB_OUTPUT"
       - name: Require a verified annotated tag on this commit
         if: github.event_name == 'push'
         env:
+          TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
         run: |
           ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object | select(.type == "tag") | .sha')
           test -n "$ref"
           target=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$ref" --jq 'select(.verification.verified and .object.type == "commit") | .object.sha')
           test "$target" = "$(git rev-parse HEAD)"
+      - name: Require public signed components and a ready mirror before packaging
+        if: github.event_name == 'push'
+        run: |
+          python3 -IB launcher/release_ready.py
+          python3 -IB scripts/ci/appimage_runtime_files.py --check-offer
 
   build:
     needs: plan
@@ -77,8 +99,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check Windows restart asset selection
+        if: runner.os == 'Windows'
+        run: RELIFT_REQUIRE_POWERSHELL=1 python -B test_windows_restart.py -v WindowsRestart.test_restart_preflight
       - name: Linux build tools
         if: runner.os == 'Linux'
+        env:
+          MIRROR_BASE: ${{ vars.MIRROR_BASE }}
         run: |
           launcher_dir=$PWD
           . ../scripts/ci/lib.sh
@@ -86,7 +113,8 @@ jobs:
           ci_apt_sources
           sudo apt-get "${APT_SOURCE_OPTS[@]}" update
           sudo apt-get "${APT_SOURCE_OPTS[@]}" install -y libudev-dev imagemagick squashfs-tools
-          curl -fLsS https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-$(uname -m) -o runtime
+          python3 -IB ../scripts/ci/appimage_runtime_files.py --fetch-runtime "$(uname -m)" \
+            "$RUNNER_TEMP/relift-appimage-runtime/runtime-$(uname -m)"
           curl -fLsS https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-$(uname -m).AppImage -o appimagetool
           case $(uname -m) in
             aarch64) digest=f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158 ;;
@@ -99,14 +127,18 @@ jobs:
       - name: Build only the launcher workspace
         run: |
           rustup target add "$TARGET"
-          cargo build --locked --release --target "$TARGET" --bin relift-launcher
+          ../scripts/ci/native-release.sh build --locked --release --target "$TARGET" --bin relift-launcher
           mkdir dist
       - if: runner.os == 'Windows'
         run: cp "target/$TARGET/release/relift-launcher.exe" "dist/$FILE"
       - if: runner.os == 'Linux'
         run: |
-          PATH="$PWD:$PATH" APPIMAGE_EXTRACT_AND_RUN=1 ./appimage.sh "target/$TARGET/release/relift-launcher" runtime "dist/$FILE"
+          PATH="$PWD:$PATH" APPIMAGE_EXTRACT_AND_RUN=1 ./appimage.sh "target/$TARGET/release/relift-launcher" \
+            "$RUNNER_TEMP/relift-appimage-runtime/runtime-$(uname -m)" "dist/$FILE"
           APPIMAGE_EXTRACT_AND_RUN=1 "dist/$FILE" --dump
+          image="$PWD/dist/$FILE"
+          (cd "$RUNNER_TEMP/relift-appimage-runtime" && "$image" --appimage-extract 'usr/share/licenses/relift-launcher/appimage-runtime-NOTICES.txt')
+          cmp "$image.NOTICES.txt" "$RUNNER_TEMP/relift-appimage-runtime/squashfs-root/usr/share/licenses/relift-launcher/appimage-runtime-NOTICES.txt"
       - if: runner.os == 'macOS'
         run: |
           mkdir -p relift.app/Contents/MacOS
@@ -119,15 +151,24 @@ jobs:
             plutil -insert "${kv%%:*}" -string "${kv#*:}" relift.app/Contents/Info.plist
           done
           ditto -c -k --keepParent relift.app "dist/$FILE"
+      - run: bash ../scripts/ci/keyguard.sh dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ runner.os == 'macOS' && github.event_name == 'push' && 'unsigned' || 'package' }}-${{ matrix.file }}
           path: launcher/dist/${{ matrix.file }}
           if-no-files-found: error
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.file }}-notices
+          path: launcher/dist/${{ matrix.file }}.NOTICES.txt
+          if-no-files-found: error
 
   ios:
     name: Link iOS arm64 (no provisioning or distribution)
     needs: plan
+    env:
+      RELIFT_LAUNCHER_VERSION: ${{ needs.plan.outputs.version }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -135,10 +176,11 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          docker run --rm -v "$PWD:/repo:ro" -w /repo/launcher --entrypoint bash \
+          docker run --rm -e RELIFT_LAUNCHER_VERSION -v "$PWD:/repo:ro" -w /repo/launcher --entrypoint bash \
             ghcr.io/usa-reddragon/rust-cross@sha256:c52c0b5c5181d268e024b7929bbcbd950b997e3c046159c0bf8076fac2cf4deb \
             -ec 'export SDKROOT=$IOS_SDKROOT CARGO_TARGET_DIR=/target CARGO_PROFILE_DEV_DEBUG=0
-                 cargo build --locked --target aarch64-apple-ios --bin relift-launcher
+                 export CC_aarch64_apple_ios=arm64-apple-ios-clang
+                 ../scripts/ci/native-release.sh build --locked --target aarch64-apple-ios --bin relift-launcher
                  test -x /target/aarch64-apple-ios/debug/relift-launcher'
 
   android:
@@ -177,7 +219,7 @@ jobs:
           else
             printf %s "${SIGNING_DATA:?}" | base64 -d > "$KEYSTORE"
           fi
-          VERSION_CODE=$(python3 -c 'import release; print(release.version_code(release.version()))')
+          VERSION_CODE=$(python3 -B -c 'import os, release; print(release.version_code(os.environ["RELIFT_LAUNCHER_VERSION"]))')
           export VERSION_CODE
           bash android/package.sh target/aarch64-linux-android/release/librelift_launcher.so "$RUNNER_TEMP/stage" "$FILE"
       - name: A release APK carries the project key
@@ -186,6 +228,7 @@ jobs:
           cert=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$FILE" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
           fp=$(echo "$cert" | sed 's/../&:/g; s/:$//' | tr a-f A-F)
           case $fp in 5B:F4:15:ED:*:C0:D1) ;; *) echo "::error::the APK is not signed with the project key"; exit 1 ;; esac
+      - run: bash ../scripts/ci/keyguard.sh "$FILE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-${{ env.FILE }}
@@ -203,10 +246,15 @@ jobs:
     env:
       FILE: ${{ matrix.file }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: unsigned-${{ matrix.file }}
       - run: ditto -x -k "$FILE" . && rm "$FILE"
+      - name: Build the scanner before importing signing credentials
+        run: cargo build --locked --release -p relift-keyguard
       - name: Import the Developer ID into a temporary keychain
         env:
           P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
@@ -245,11 +293,13 @@ jobs:
           codesign -dv --verbose=4 relift.app 2>&1 | grep -Fx "TeamIdentifier=$TEAM_ID"
           printf '%s' "$API_KEY_P8" > "$RUNNER_TEMP/api-key.p8"
           ditto -c -k --keepParent relift.app submission.zip
+          target/release/relift-keyguard submission.zip
           xcrun notarytool submit submission.zip --key "$RUNNER_TEMP/api-key.p8" --key-id "$API_KEY_ID" --issuer "$API_ISSUER_ID" --wait --timeout 10m
           xcrun stapler staple relift.app
           codesign --verify --deep --strict relift.app
           spctl --assess --type execute relift.app
           ditto -c -k --keepParent relift.app "$FILE"
+          target/release/relift-keyguard "$FILE"
       - name: Delete the keychain and the key files
         if: always()
         run: |
@@ -268,7 +318,7 @@ jobs:
           if-no-files-found: error
 
   checksums:
-    needs: [build, sign, android, ios]
+    needs: [plan, build, sign, android, ios]
     if: ${{ !cancelled() && needs.build.result == 'success' && needs.android.result == 'success' && needs.ios.result == 'success' && (needs.sign.result == 'success' || github.event_name == 'workflow_dispatch') }}
     timeout-minutes: 15
     runs-on: ubuntu-latest
@@ -281,7 +331,26 @@ jobs:
           pattern: package-*
           merge-multiple: true
           path: dist
-      - run: python3 -B launcher/release.py "$TAG" --seal dist && (cd dist && sha256sum -c SHA256SUMS)
+      - name: Seal packages and inspect both Windows launchers before upload
+        env:
+          TAG: launcher-v${{ needs.plan.outputs.version }}
+        run: |
+          python3 -B launcher/release.py "$TAG" --seal dist
+          (cd dist && sha256sum -c SHA256SUMS)
+          # Ubuntu may only expose llvm-readobj under a versioned LLVM prefix.
+          for dir in /usr/lib/llvm-*/bin; do PATH="$PATH:$dir"; done
+          RELIFT_LAUNCHER_DIST=dist python3 -B launcher/test_windows_package.py -v
+      - name: Install artifact verification tools
+        run: scripts/ci/apt-install.sh squashfs-tools qemu-user wine64 clang lld
+      - name: Exercise the x86-64 launcher artifacts without AVX
+        run: |
+          chmod +x dist/relift-launcher-linux-x64.AppImage
+          bash scripts/ci/check-release-x64.sh appimage dist/relift-launcher-linux-x64.AppImage --licenses > "$RUNNER_TEMP/linux-licenses"
+          bash scripts/ci/check-release-x64.sh pe dist/relift-launcher-windows-x64.exe --licenses > "$RUNNER_TEMP/windows-licenses"
+          grep -Fx '===== FONT-NOTICES =====' "$RUNNER_TEMP/linux-licenses"
+          grep -Fx '===== FONT-NOTICES =====' "$RUNNER_TEMP/windows-licenses"
+      - name: Reject Wii common keys in every launcher release file
+        run: bash scripts/ci/keyguard.sh dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sealed-launcher
@@ -289,22 +358,71 @@ jobs:
           if-no-files-found: error
 
   draft:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && github.repository == 'USA-RedDragon/relift'
     needs: checksums
     timeout-minutes: 15
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: sealed-launcher
           path: dist
-      - env:
+      - name: Install the AppImage payload reader
+        run: scripts/ci/apt-install.sh squashfs-tools
+      - name: Generate the native launcher manifest
+        run: python3 -IB launcher/release.py "$GITHUB_REF_NAME" --manifest dist
+      - name: Sign the native launcher manifest
+        env:
+          MANIFEST_SIGNING_KEY: ${{ secrets.MANIFEST_SIGNING_KEY }}
+        run: |
+          : "${MANIFEST_SIGNING_KEY:?}" "${MANIFEST_PUBLIC_KEY_HEX:?}"
+          scripts/ci/release-extras.sh sign dist
+      - name: Verify and scan the exact draft assets
+        run: |
+          python3 -IB launcher/release.py "$GITHUB_REF_NAME" --verify-manifest dist
+          bash scripts/ci/keyguard.sh dist
+      - name: Create the native launcher draft without publishing it
+        working-directory: dist
+        env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cd dist
-          sha256sum --check --strict SHA256SUMS
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --latest=false \
-            --title "relift launcher ${TAG#launcher-v}" --notes "Launcher only. CLI and runtime releases are separate." \
-            relift-launcher-* SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --latest=false \
+            --title "relift launcher ${GITHUB_REF_NAME#launcher-v}" --notes "Launcher only. CLI and runtime releases are separate." \
+            relift-launcher-* manifest.json manifest.json.sig SHA256SUMS
+
+  mirror:
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'launcher-v') && github.repository == 'USA-RedDragon/relift'
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Download the public, signed launcher release from GitHub
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -IB launcher/release.py -- "$TAG"
+          scripts/ci/release-extras.sh verify-tag "$TAG"
+          test "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = false
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist --pattern '*'
+      - name: Install the AppImage payload reader
+        run: scripts/ci/apt-install.sh squashfs-tools
+      - name: Verify, scan, mirror and read back the public native launcher
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          : "${R2_ACCOUNT_ID:?}" "${R2_ACCESS_KEY_ID:?}" "${R2_SECRET_ACCESS_KEY:?}" "${R2_BUCKET:?}"
+          python3 -IB launcher/release.py "$TAG" --verify-manifest dist
+          scripts/ci/release-extras.sh upload "$TAG" dist

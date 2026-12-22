@@ -18,7 +18,6 @@
 #include <relift/settings.h>
 
 #include <pthread.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -26,7 +25,7 @@
 static pthread_mutex_t g_route_lock = PTHREAD_MUTEX_INITIALIZER;
 static bool g_route_up;
 static ldn_network_info g_route_info;
-static uint32_t g_route_ip, g_route_mask;
+static rl_net_iface g_route_iface;
 
 static ldn_backend_factory *g_factory;
 
@@ -61,27 +60,26 @@ static uint32_t state_of(ldn_svc *s)
 /** @brief Publishes the network the process is in (or none) for the socket layer. */
 static void route_publish(ldn_svc *s, bool up)
 {
-    uint32_t ip = 0, mask = 0;
-    if (up && s->backend && !s->backend->address(s->backend, &ip, &mask))
+    rl_net_iface iface;
+    if (up && (!s->backend || !s->backend->iface(s->backend, &iface)))
         up = false;
     pthread_mutex_lock(&g_route_lock);
     g_route_up = up;
-    if (up)
+    if (up) {
         g_route_info = s->info;
-    g_route_ip = ip;
-    g_route_mask = mask;
+        g_route_iface = iface;
+    }
     pthread_mutex_unlock(&g_route_lock);
 }
 
-bool rl_ldn_route(ldn_network_info *info, uint32_t *ip, uint32_t *mask)
+bool rl_ldn_route(ldn_network_info *info, rl_net_iface *iface)
 {
     pthread_mutex_lock(&g_route_lock);
     bool up = g_route_up;
     if (up) {
         if (info)
             *info = g_route_info;
-        *ip = g_route_ip;
-        *mask = g_route_mask;
+        *iface = g_route_iface;
     }
     pthread_mutex_unlock(&g_route_lock);
     return up;
@@ -212,16 +210,9 @@ static rl_result get_network_info(rl_ipc_req *r)
     ldn_network_info info;
     if (!current_info(svc_of(r), &info))
         return LDN_RESULT_INVALID_STATE;
-    if (rl_cfg()->trace_os) {
-        const uint8_t *p = (const uint8_t *)&info;
-        char line[0x480 * 3 + 1];
-        size_t at = 0;
-        for (size_t i = 0; i < sizeof info && at + 12 < sizeof line; i++)
-            if (p[i])
-                at += (size_t)snprintf(line + at, sizeof line - at, "%zx=%02x ", i, p[i]);
-        line[at] = 0;
-        rl_log(RL_LOG_INFO, "ldn", "GetNetworkInfo, nonzero bytes (offset=value): %s", line);
-    }
+    if (rl_cfg()->trace_os)
+        rl_log(RL_LOG_INFO, "ldn", "GetNetworkInfo: %u of %u nodes, channel %u", (unsigned)info.ldn.node_count,
+               (unsigned)info.ldn.node_count_max, (unsigned)info.common.channel);
     return rl_ipc_buf_write(&b, &info, sizeof info) ? KR_SUCCESS : SF_RESULT_INVALID_HEADER;
 }
 
@@ -230,14 +221,14 @@ static rl_result get_ipv4_address(rl_ipc_req *r)
 {
     ldn_svc *s = svc_of(r);
     ldn_network_info info;
-    uint32_t ip, mask;
-    if (!current_info(s, &info) || !s->backend || !s->backend->address(s->backend, &ip, &mask))
+    rl_net_iface iface;
+    if (!current_info(s, &info) || !s->backend || !s->backend->iface(s->backend, &iface))
         return LDN_RESULT_INVALID_ARGUMENT;
     uint32_t *out = rl_ipc_out(r, 8);
     if (!out)
         return SF_RESULT_INVALID_HEADER;
-    out[0] = ip;
-    out[1] = mask;
+    out[0] = iface.ip;
+    out[1] = iface.mask;
     return KR_SUCCESS;
 }
 
@@ -750,11 +741,10 @@ typedef struct offline {
     ldn_backend b;
 } offline;
 
-static bool off_address(ldn_backend *b, uint32_t *ip, uint32_t *mask)
+static bool off_iface(ldn_backend *b, rl_net_iface *out)
 {
     (void)b;
-    (void)ip;
-    (void)mask;
+    (void)out;
     return false;
 }
 
@@ -816,7 +806,7 @@ ldn_backend *rl_ldn_offline_backend(ldn_change_fn *change, void *ctx)
     offline *o = calloc(1, sizeof *o);
     if (!o)
         return NULL;
-    o->b = (ldn_backend){ off_address, off_scan,    off_create,     off_nothing, off_set_advertise,
+    o->b = (ldn_backend){ off_iface,   off_scan,    off_create,     off_nothing, off_set_advertise,
                           off_reject,  off_connect, off_nothing,    off_free };
     return &o->b;
 }

@@ -60,6 +60,78 @@ static inline int rl_menu_stick(rl_menu_repeat *r, uint64_t source, int x, int y
     return rl_menu_press(r, nav, source, now);
 }
 
+/** @brief The keys the menu reads, whatever the host calls them (SDL keycodes, DOM codes); RL_NAVKEY_OTHER: none. */
+enum rl_nav_key {
+    RL_NAVKEY_OTHER = 0,
+    RL_NAVKEY_UP,
+    RL_NAVKEY_DOWN,
+    RL_NAVKEY_LEFT,
+    RL_NAVKEY_RIGHT,
+    RL_NAVKEY_ENTER,
+    RL_NAVKEY_SPACE,
+    RL_NAVKEY_ESCAPE,
+    RL_NAVKEY_BACKSPACE,
+    RL_NAVKEY_TAB,
+    RL_NAVKEY_PAGEUP,
+    RL_NAVKEY_PAGEDOWN,
+    RL_NAVKEY_Q,
+    RL_NAVKEY_E
+};
+
+/** @brief The controller buttons the menu reads (the standard layout: SOUTH is A on an Xbox pad). */
+enum rl_nav_pad {
+    RL_NAVPAD_OTHER = 0,
+    RL_NAVPAD_DPAD_UP,
+    RL_NAVPAD_DPAD_DOWN,
+    RL_NAVPAD_DPAD_LEFT,
+    RL_NAVPAD_DPAD_RIGHT,
+    RL_NAVPAD_SOUTH,
+    RL_NAVPAD_EAST,
+    RL_NAVPAD_WEST,
+    RL_NAVPAD_START,
+    RL_NAVPAD_LEFT_SHOULDER,
+    RL_NAVPAD_RIGHT_SHOULDER
+};
+
+/** @brief What a key does in the open menu (enum rl_menu_nav), -1 for none. The one table every host uses. */
+static inline int rl_menu_key_nav(int key, bool shift)
+{
+    switch (key) {
+    case RL_NAVKEY_UP: return RL_MENU_UP;
+    case RL_NAVKEY_DOWN: return RL_MENU_DOWN;
+    case RL_NAVKEY_LEFT: return RL_MENU_LEFT;
+    case RL_NAVKEY_RIGHT: return RL_MENU_RIGHT;
+    case RL_NAVKEY_ENTER:
+    case RL_NAVKEY_SPACE: return RL_MENU_ACCEPT;
+    case RL_NAVKEY_ESCAPE:
+    case RL_NAVKEY_BACKSPACE: return RL_MENU_BACK;
+    case RL_NAVKEY_TAB: return shift ? RL_MENU_PREV : RL_MENU_NEXT;
+    case RL_NAVKEY_PAGEDOWN:
+    case RL_NAVKEY_E: return RL_MENU_NEXT;
+    case RL_NAVKEY_PAGEUP:
+    case RL_NAVKEY_Q: return RL_MENU_PREV;
+    default: return -1;
+    }
+}
+
+/** @brief What a controller button does in the open menu (enum rl_menu_nav), -1 for none. */
+static inline int rl_menu_pad_nav(int button)
+{
+    switch (button) {
+    case RL_NAVPAD_DPAD_UP: return RL_MENU_UP;
+    case RL_NAVPAD_DPAD_DOWN: return RL_MENU_DOWN;
+    case RL_NAVPAD_DPAD_LEFT: return RL_MENU_LEFT;
+    case RL_NAVPAD_DPAD_RIGHT: return RL_MENU_RIGHT;
+    case RL_NAVPAD_SOUTH: return RL_MENU_ACCEPT;
+    case RL_NAVPAD_EAST:
+    case RL_NAVPAD_START: return RL_MENU_BACK;
+    case RL_NAVPAD_LEFT_SHOULDER: return RL_MENU_PREV;
+    case RL_NAVPAD_RIGHT_SHOULDER: return RL_MENU_NEXT;
+    case RL_NAVPAD_WEST: return RL_MENU_COMPACT;
+    default: return -1;
+    }
+}
+
 /** @brief The right stick owns repeat only while this particular document is open. */
 static inline int rl_menu_notice_stick(rl_menu_repeat *r, uint64_t source, int y, uint64_t now)
 {
@@ -85,6 +157,7 @@ enum rl_input_owner {
 
 /** @brief The exclusive input recipient for this event. */
 enum rl_input_owner rl_menu_input_owner(void);
+
 /** @brief Sample raw controls for the owner, then quiet them before publishing to the game. */
 void rl_menu_filter_input(rl_input_snapshot *s, uint64_t now_ns);
 

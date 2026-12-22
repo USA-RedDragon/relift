@@ -599,12 +599,14 @@ pub fn walk(root: &Path) -> Result<TreeList> {
             } else {
                 format!("{rel}/{name}")
             };
-            let meta = std::fs::metadata(e.path())?;
-            if meta.is_dir() {
+            let kind = e.file_type()?;
+            if kind.is_dir() {
                 dirs.push(path.clone());
                 stack.push(path);
-            } else if meta.is_file() {
-                files.push((path, meta.len()));
+            } else if kind.is_file() {
+                files.push((path, e.metadata()?.len()));
+            } else {
+                return malformed(format!("romfs: unsupported entry {path}"));
             }
         }
     }
@@ -980,7 +982,12 @@ pub fn write_nup(
         if blob_path.exists() {
             std::fs::remove_file(&blob_path)?;
         }
-    } else if !blob_matches(&blob_path, blob_size, &blob_id) {
+    } else if !blob_matches(
+        &blob_path,
+        blob_size,
+        &blob_id,
+        zstd.iter().map(|&i| (blob_at[&i], &files[i].1)),
+    )? {
         write_blob(nup, files, &zstd, &blob_at, &blob_id, &blob_path, on)?;
         out.written += 1;
     }
@@ -1040,12 +1047,41 @@ fn path_string(p: &Path) -> Result<String> {
         .ok_or_else(|| Error::Format(format!("{}: the path is not UTF-8", p.display())))
 }
 
-fn blob_matches(path: &Path, size: u64, id: &[u8; 32]) -> bool {
-    let Ok(f) = FileStorage::open(path) else {
-        return false;
+fn blob_matches<'a>(
+    path: &Path,
+    size: u64,
+    id: &[u8; 32],
+    extents: impl Iterator<Item = (u64, &'a NupEntry)>,
+) -> Result<bool> {
+    let f = match FileStorage::open(path) {
+        Ok(f) => f,
+        Err(Error::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
     };
-    f.size() == size
-        && read_vec(&f, 0, BLOB_HEADER).is_ok_and(|h| h[..8] == BLOB_MAGIC && h[8..40] == id[..])
+    if f.size() != size {
+        return Ok(false);
+    }
+    let mut header = [0u8; BLOB_HEADER as usize];
+    f.read_at(0, &mut header)?;
+    if header[..8] != BLOB_MAGIC || header[8..40] != id[..] {
+        return Ok(false);
+    }
+    let mut buf = [0u8; 64 * 1024];
+    for (mut offset, entry) in extents {
+        let mut hash = crate::bytes::Sha256Writer::default();
+        let mut remaining = entry.size;
+        while remaining != 0 {
+            let len = remaining.min(buf.len() as u64) as usize;
+            f.read_at(offset, &mut buf[..len])?;
+            hash.write_all(&buf[..len])?;
+            offset += len as u64;
+            remaining -= len as u64;
+        }
+        if hash.finish() != entry.sha256 {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn verify_in_place(

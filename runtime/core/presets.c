@@ -46,9 +46,4 @@ static void watched(void *user, const char *key)
         rl_presets_weak_laptop();
 }
 
-void rl_presets_start(void)
-{
-    static bool started;
-    if (!__atomic_exchange_n(&started, true, __ATOMIC_ACQ_REL))
-        rl_settings_watch(watched, NULL);
-}
+void rl_presets_start(void) { rl_settings_watch(watched, NULL); }

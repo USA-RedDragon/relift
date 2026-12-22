@@ -13,15 +13,7 @@
 # Linux). With CI_MAC empty or the host unreachable they are reported as
 # skipped. At most CI_MAC_JOBS of them run at once (default: a share of the
 # Mac's cores and memory), the way each runs alone on a CI runner; a job's time
-# starts when it does, and the wait is printed apart. Each has its own cargo
-# target directory under ~/relift-ci/cache on the Mac, kept between runs like
-# rust-cache, and pruned when they grow past CI_MAC_CACHE_GB (default 8)
-# gigabytes in all. The mac jobs fail without starting when the Mac's home
-# disk has under CI_MAC_MIN_FREE_GB (default 20) GB free, counting the cache
-# above its budget as free (each job prunes it before its own check), and
-# each job when under CI_MAC_JOB_MIN_FREE_GB (default 10). One lock, CI_MAC_LOCK (default ~/.cache/relift/mac.lock), is held
-# for the whole mac phase, so two runs of this script never share the Mac and
-# the second waits for the first.
+# starts when it does, and the wait is printed apart.
 #
 # Every other job runs on this host in a slot of its own: a set of
 # CI_SLOT_CPUS (default 4, the size of a hosted Linux runner) cores it is
@@ -107,7 +99,7 @@ main() {
     echo "all.sh: refused: another all.sh run uses $CI_WORK; give this one its own CI_WORK" >&2
     exit 97
   }
-  rm -f "$logs"/*.status "$logs"/*.pgid
+  rm -f "$logs"/*.status "$logs"/*.pgid "$logs"/*.watcher
 
   jobs=(lint tests-workspace-cpus tests-workspace-switch tests-workspace-core tests-workspace-handhelds tests-workspace-gc tests-workspace-gc-emitted tests-workspace-gc-wii-1 tests-workspace-gc-wii-2 tests-workspace-wiiu-1 tests-workspace-wiiu-2 tests-workspace-wiiu-3 tests-workspace-rest tests-x86 tests-gb-devices tests-gpu-xlate tests-gpu-flipperc tests-gpuapi tests-relift-1 tests-relift-2 tests-relift-e2e-slow tests-relift-e2e-gb-1 tests-relift-e2e-gb-2 tests-relift-e2e-n64 tests-relift-e2e-linux-corpus-1 tests-relift-e2e-linux-corpus-2 tests-relift-e2e-linux-corpus-3 tests-relift-e2e-linux-corpus-4 tests-relift-e2e-linux-corpus-5 tests-relift-e2e-linux-corpus-6 tests-relift-e2e-linux-dynamic tests-relift-e2e-linux-small tests-relift-e2e-mods tests-relift-e2e-tools tests-relift-e2e-tiny tests-relift-e2e-wasm tests-relift-e2e-rest tests-i386-corpus-1 tests-i386-corpus-2 tests-i386-corpus-3 tests-i386-corpus-4 tests-i386-corpus-5 tests-i386-corpus-6 tests-i386-corpus-7 tests-i386-corpus-8 tests-i386-corpus-9 tests-i386-corpus-10 tests-i386-corpus-11 tests-i386-corpus-12 tests-i386-corpus-13 tests-i386-corpus-14 tests-i386-corpus-15 tests-i386-corpus-16 tests-i386-corpus-17 tests-i386-corpus-18 tests-i386-corpus-19 tests-i386-corpus-20 tests-i386-corpus-21 tests-i386-corpus-22 tests-i386-corpus-23 tests-i386-corpus-24 tests-x64-corpus-1 tests-x64-corpus-2 tests-x64-corpus-3 tests-x64-corpus-4 tests-x64-corpus-5 tests-x64-corpus-6 tests-x64-corpus-7 tests-x64-corpus-8 i386-corpus-cold mesh-kat windows-lavapipe windows-corpus-1 windows-corpus-2 windows-corpus-3 windows-corpus-4 nds-timing-sdk ps4 docs gb-corpus-1 gb-corpus-2 gb-corpus-3 gb-corpus-gdb gb-cdev z80-sst z80-zexdoc generated workflows runtime-charter runtime-tests-default runtime-tests-pages16 runtime-tests-bits36 release-guard)
   image_targets=(x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-gnullvm aarch64-pc-windows-gnullvm)
@@ -148,41 +140,79 @@ main() {
   done
 
   CI_MAC=${CI_MAC-mac}
-  # mac_clear_scratch: the test scratch every cache dir's target holds (test
-  # programs, lifted projects and their builds) and every tree copy's work
-  # folder (each mac job's CI_WORK, which mac-run.sh clears only when the same
-  # job runs again) go before this run counts
-  # the Mac's free space, so what an earlier run left (one whose mac jobs
-  # refused to start too) never keeps this one out. It takes the mac lock the
-  # mac phase holds for its whole length: no run's mac job is using it then.
-  # The cargo builds stay.
-  mac_clear_scratch() {
-    local lock=${CI_MAC_LOCK:-$HOME/.cache/relift/mac.lock}
-    mkdir -p "$(dirname "$lock")"
-    (
-      flock 7
-      ssh -o BatchMode=yes "$CI_MAC" 'find "$HOME/relift-ci/cache" -mindepth 3 -maxdepth 3 -path "*/target/tmp" -prune -exec rm -rf {} + 2>/dev/null; find "$HOME/relift-ci" -mindepth 2 -maxdepth 2 -name work -type d -prune -exec rm -rf {} + 2>/dev/null; true'
-    ) 7>"$lock"
+  mac_ssh() {
+    ssh -o BatchMode=yes -o ConnectTimeout=8 "$CI_MAC" "$@" 7>&-
   }
-  mac_dir="relift-ci/$(basename "$ROOT")-$(printf %s "$ROOT" | sha256sum | cut -c1-8)"
-  mac_skip=
-  mac_refuse=
-  mac_cap=1
-  if [ -z "$has_mac" ]; then
-    :
-  elif [ -z "$CI_MAC" ]; then
-    mac_skip="CI_MAC is empty"
-  elif ! ssh -o BatchMode=yes -o ConnectTimeout=8 "$CI_MAC" true 2>/dev/null; then
-    mac_skip="ssh $CI_MAC is unreachable"
-  elif ! mac_clear_scratch; then
-    mac_skip="could not clear the test scratch on $CI_MAC"
-  elif mac_free=$(ssh -o BatchMode=yes "$CI_MAC" 'df -Pk "$HOME" | awk "NR==2 {print \$4}"; du -sk "$HOME/relift-ci/cache" 2>/dev/null | cut -f1' |
-    awk -v budget="${CI_MAC_CACHE_GB:-8}" 'NR==1 {free=$1} NR==2 {over=$1 - budget * 1048576} END {if (over > 0) free += over; print int(free / 1048576)}') &&
-    [ "${mac_free:-0}" -lt "${CI_MAC_MIN_FREE_GB:-20}" ]; then
-    mac_refuse="$CI_MAC has ${mac_free:-0} GB free, under CI_MAC_MIN_FREE_GB=${CI_MAC_MIN_FREE_GB:-20}: not starting"
-  elif ! ssh -o BatchMode=yes "$CI_MAC" "mkdir -p $mac_dir/src" || ! git ls-files -z | rsync -a --from0 --files-from=- "$ROOT/" "$CI_MAC:$mac_dir/src/"; then
-    mac_skip="could not copy the tree to $CI_MAC"
-  fi
+
+  mac_prune='find "$HOME/relift-ci/cache" -mindepth 3 -maxdepth 3 -path "*/target/tmp" -prune -exec rm -rf {} + 2>/dev/null; true'
+  mac_clear_scratch() { mac_ssh "$mac_prune"; }
+
+  mac_fit_cache() {
+    local floor=${CI_MAC_MIN_FREE_GB:-20}
+    [[ $floor =~ ^[0-9]+$ ]] || return 1
+    mac_ssh "bash -s -- $floor" <<'EOF'
+set -euo pipefail
+floor=$1
+root="$HOME/relift-ci/cache"
+free_gb() { df -Pk "$HOME" | awk 'NR==2 && $4 ~ /^[0-9]+$/ {print int($4 / 1048576); valid=1} END {exit !valid}'; }
+free=$(free_gb)
+while [ "$free" -lt "$floor" ]; do
+  victim=
+  oldest=0
+  for entry in "$root"/*; do
+    [ -d "$entry" ] && [ ! -L "$entry" ] && [ "${entry%.lock}" = "$entry" ] &&
+      [ ! -e "$entry.lock" ] && [ ! -L "$entry.lock" ] || continue
+    stamp=$(stat -f %m "$entry/.run" 2>/dev/null) || stamp=0
+    if [ -z "$victim" ] || [ "$stamp" -lt "$oldest" ]; then
+      victim=$entry
+      oldest=$stamp
+    fi
+  done
+  [ -n "$victim" ] || break
+  mkdir "$victim.lock" 2>/dev/null || exit 1
+  status=0
+  rm -rf -- "$victim" || status=$?
+  rmdir "$victim.lock"
+  [ "$status" -eq 0 ] || exit "$status"
+  free=$(free_gb)
+done
+printf '%s\n' "$free"
+EOF
+  }
+  mac_prepare() {
+    local mac_free candidate
+    if ! mac_ssh true 2>/dev/null; then
+      mac_reason="ssh $CI_MAC is unreachable"
+    elif ! mac_retry_stale; then
+      mac_reason="could not remove stale Mac scratch recorded in $mac_stale"
+    elif ! mac_clear_scratch; then
+      mac_reason="could not clear the test scratch on $CI_MAC"
+    elif ! mac_free=$(exec 7>&-; mac_fit_cache); then
+      mac_reason="could not fit the build cache to the free-space floor on $CI_MAC"
+    elif [ "$mac_free" -lt "${CI_MAC_MIN_FREE_GB:-20}" ]; then
+      mac_reason="$CI_MAC has $mac_free GB free, under CI_MAC_MIN_FREE_GB=${CI_MAC_MIN_FREE_GB:-20}: not starting"
+      return 1
+    else
+      mac_defer_stop
+      if candidate=$(exec 7>&-; mac_ssh 'mkdir -p relift-ci && mktemp -d relift-ci/run.XXXXXXXX') &&
+        [[ $candidate =~ ^relift-ci/run\.[a-zA-Z0-9]+$ ]]; then
+        mac_dir=$candidate
+        if ! printf '%s\n' "$mac_dir" >"$mac_stale"; then
+          mac_reason="could not record Mac scratch in $mac_stale"
+          return 1
+        fi
+      fi
+      mac_honor_stop
+      if [ -z "$mac_dir" ]; then
+        mac_reason="could not allocate a run directory on $CI_MAC"
+      elif mac_copy; then
+        return 0
+      else
+        mac_reason="could not copy the tree to $CI_MAC"
+      fi
+    fi
+    return 77
+  }
 
   image_skip=
   image=$(sed -n 's/^CROSS_IMAGE=//p' "$ROOT/scripts/ci/cross-image.sh")
@@ -198,7 +228,11 @@ main() {
   # 2.5 GB, at least one.
   mac_default_cap() {
     local cpus mem
-    read -r cpus mem < <(ssh -o BatchMode=yes "$CI_MAC" 'sysctl -n hw.ncpu hw.memsize' | tr '\n' ' ')
+    read -r cpus mem < <(ssh -o BatchMode=yes "$CI_MAC" 'sysctl -n hw.ncpu hw.memsize' | tr '\n' ' '; echo) || true
+    if [[ ! $cpus =~ ^[0-9]+$ || ! $mem =~ ^[0-9]+$ ]]; then
+      echo 1
+      return
+    fi
     local by_cpu=$(((cpus + 2) / 3)) by_mem=$((mem / 2684354560))
     local cap=$((by_cpu < by_mem ? by_cpu : by_mem))
     echo $((cap < 1 ? 1 : cap))
@@ -246,7 +280,7 @@ main() {
       p=${e#/proc/}
       p=${p%/environ}
       [ "$p" = "$$" ] && continue
-      grep -azq "^RELIFT_CI_JOB=$1\$" "$e" 2>/dev/null && kill -KILL "$p" 2>/dev/null
+      grep -azq "^RELIFT_CI_JOB=$1\$" "$e" 2>/dev/null 4>&- 7>&- && kill -KILL "$p" 2>/dev/null
     done
     return 0
   }
@@ -254,31 +288,43 @@ main() {
   # stop_all CODE: on TERM, INT or HUP, stop every job's process group (a
   # job runs in a group of its own, with its mac ssh session), the per-job
   # watchers and the holder of the mac lock, then exit with CODE.
+  stop_mac_wait() {
+    mac_wait_interrupted=1
+    [ -z "$mac_holder" ] || kill -USR2 "$mac_holder" 2>/dev/null || true
+  }
+
   stop_all() {
-    trap - TERM INT HUP
+    trap stop_mac_wait TERM INT HUP
     set +e
     local f g
     for f in "$logs"/*.pgid; do
-      [ -f "$f" ] && g=$(cat "$f") && kill -TERM -- "-$g" 2>/dev/null
+      [ -f "$f" ] && g=$(cat "$f" 4>&-) && kill -TERM -- "-$g" 2>/dev/null
     done
-    kill -TERM "${subs[@]}" $mac_holder 2>/dev/null
-    sleep 2
+    kill -TERM "${subs[@]}" 2>/dev/null
+    sleep 2 4>&-
     for f in "$logs"/*.pgid; do
-      [ -f "$f" ] && g=$(cat "$f") && kill -KILL -- "-$g" 2>/dev/null
+      [ -f "$f" ] && g=$(cat "$f" 4>&-) && kill -KILL -- "-$g" 2>/dev/null
     done
-    kill -KILL "${subs[@]}" $mac_holder 2>/dev/null
+    kill -KILL "${subs[@]}" 2>/dev/null
     reap "$$-.*"
-    rm -f "$logs"/*.pgid "$tokens" "$slots"
+    if [ -n "$mac_holder" ]; then
+      kill -TERM "$mac_holder" 2>/dev/null
+      while :; do
+        mac_wait_interrupted=
+        wait "$mac_holder"
+        [ -n "$mac_wait_interrupted" ] || break
+      done
+    fi
+    rm -f "$logs"/*.pgid "$tokens" "$slots" 4>&-
     exit "$1"
   }
 
   # on_mac JOB KIND CMD: run CMD on the mac in the copied tree (see
   # mac-run.sh), with the target cache of what KIND builds.
-  mac_run=$mac_dir-$$-$(date +%s)
   # The macOS e2e jobs fail a test that cannot run instead of skipping it, as the workflow's
   # RELIFT_CI=1 does for those jobs: without it a missing tool turns the job into a 1 second pass.
   on_mac() {
-    local mac_ci=
+    local mac_ci= mac_run=${mac_dir##*/}
     case $1 in
       mac-tests-relift-e2e-mods) ;;
       mac-tests-relift-e2e-*) mac_ci=1 ;;
@@ -328,8 +374,7 @@ main() {
         "$ROOT/scripts/ci/nds-timing-sdk.sh"
         ;;
       mac-*)
-        [ -z "$mac_skip" ] || { echo "$mac_skip"; return 77; }
-        [ -z "$mac_refuse" ] || { echo "$mac_refuse"; return 1; }
+        [ "$mac_rc" -eq 0 ] || { echo "$mac_reason"; return "$mac_rc"; }
         case $1 in
           mac-runtime-tests) on_mac "$1" runtime "scripts/ci/runtime-tests.sh" ;;
           mac-tests-workspace-*) on_mac "$1" debug "scripts/ci/tests.sh workspace ${1#mac-tests-workspace-}" ;;
@@ -345,7 +390,7 @@ main() {
           mac-cross-n64-*) on_mac "$1" debug "scripts/ci/gbcross.sh ${1#mac-cross-n64-} --guest n64 --jobs 4" ;;
           mac-cross-sms-*) on_mac "$1" debug "scripts/ci/gbcross.sh ${1#mac-cross-sms-} --guest sms --jobs 4" ;;
           mac-cross-*) on_mac "$1" debug "scripts/ci/gbcross.sh ${1#mac-cross-} --jobs 4" ;;
-          mac-release-*) on_mac "$1" "release-${1#mac-release-}" "cargo build --release --locked -p relift --target ${1#mac-release-}" ;;
+          mac-release-*) on_mac "$1" "release-${1#mac-release-}" "scripts/ci/release-mac.sh relift ${1#mac-release-}" ;;
         esac
         ;;
       *) "$ROOT/scripts/ci/$1.sh" ;;
@@ -372,7 +417,6 @@ main() {
   done
   letters=abcdefghijklmnopqrstuvwxyz
 
-  [ -z "$has_mac" ] || [ -n "$mac_skip" ] || mac_cap=${CI_MAC_JOBS:-$(mac_default_cap)}
   slots="$logs/host.slots"
   rm -f "$slots"
   mkfifo "$slots"
@@ -388,29 +432,194 @@ main() {
   trap 'stop_all 143' TERM
   trap 'stop_all 130' INT
   trap 'stop_all 129' HUP
-  if [ -n "$has_mac" ] && [ -z "$mac_skip" ]; then
+  if [ -n "$has_mac" ]; then
     mac_total=0
     for j in "${jobs[@]}"; do
       case $j in mac-*) mac_total=$((mac_total + 1)) ;; esac
     done
+    mac_parent="$logs/mac-parent"
+    rm -f "$mac_parent"
+    mkfifo "$mac_parent"
+    exec 6<>"$mac_parent" 5<"$mac_parent" 4>"$mac_parent"
+    exec 6>&-
+    rm -f "$mac_parent" 4>&-
+    set -m
     (
-      mkdir -p "$(dirname "$mac_lock")"
-      exec 7>"$mac_lock"
-      flock 7
+      set +m
+      mac_dir= mac_rc=0 mac_reason= mac_cap=1
+      mac_stopping= mac_parent_dead= mac_abort= mac_cleanup_pid= mac_in_cleanup=
+      mac_flock_pid= mac_copy_pid= mac_watch_pid= mac_copy_watchdog=
+      mac_stop_copy() {
+        [ -n "$mac_copy_pid" ] && [ -z "$mac_copy_watchdog" ] || return 0
+        kill -TERM -- "-$mac_copy_pid" 2>/dev/null || true
+        set -m
+        ( sleep 5; kill -KILL -- "-$mac_copy_pid" 2>/dev/null || true ) 7>&- &
+        mac_copy_watchdog=$!
+        set +m
+      }
+      mac_request_stop() {
+        mac_stopping=1
+        [ -z "$mac_flock_pid" ] || kill -TERM "$mac_flock_pid" 2>/dev/null || true
+        [ -z "$mac_cleanup_pid" ] || mac_abort_cleanup
+        mac_stop_copy
+      }
+      mac_defer_stop() {
+        trap mac_request_stop TERM INT HUP
+        trap 'mac_parent_dead=1; mac_request_stop' USR1
+      }
+      mac_honor_stop() {
+        trap 'mac_stopping=1; exit 143' TERM INT HUP
+        trap 'mac_parent_dead=1; mac_stopping=1; exit 143' USR1
+        [ -z "$mac_stopping" ] || exit 143
+      }
+      mac_abort_cleanup() {
+        mac_abort=1
+        [ -z "$mac_cleanup_pid" ] || kill -KILL -- "-$mac_cleanup_pid" 2>/dev/null || true
+      }
+      mac_cleanup_stop() {
+        [ -z "$mac_stopping" ] || mac_abort_cleanup
+        mac_stopping=1
+      }
+      mac_watch_parent() {
+        local holder=$BASHPID
+        ( read -r -u 5 || kill -USR1 "$holder" 2>/dev/null ) &
+        mac_watch_pid=$!
+        exec 5<&-
+      }
+      mac_remove() {
+        local dir=$1 rc=0 left
+        [[ $dir =~ ^relift-ci/run\.[a-zA-Z0-9]+$ ]] || return 1
+        [ -z "$mac_abort" ] || return 1
+        [ -n "$mac_in_cleanup" ] || mac_defer_stop
+        set -m
+        timeout -k 2 "${mac_cleanup_seconds}s" ssh -o BatchMode=yes -o ConnectTimeout=8 "$CI_MAC" \
+          "$mac_prune; rm -rf $dir; [ -e $dir ] && echo left || echo gone" >"$logs/mac-cleanup.out" 7>&- &
+        mac_cleanup_pid=$!
+        set +m
+        [ -z "$mac_abort" ] || mac_abort_cleanup
+        [ -n "$mac_in_cleanup" ] || [ -z "$mac_stopping" ] || exit 143
+        while :; do
+          rc=0
+          wait "$mac_cleanup_pid" 2>/dev/null || rc=$?
+          [ "$rc" -gt 128 ] && kill -0 "$mac_cleanup_pid" 2>/dev/null || break
+        done
+        mac_cleanup_pid=
+        [ -n "$mac_in_cleanup" ] || mac_honor_stop
+        [ "$rc" -eq 0 ] && read -r left <"$logs/mac-cleanup.out" && [ "$left" = gone ]
+      }
+      mac_retry_stale() {
+        local dir
+        [ -f "$mac_stale" ] || return 0
+        read -r dir <"$mac_stale" && mac_remove "$dir" && rm -f "$mac_stale" 7>&-
+      }
+      mac_acquire() {
+        mkdir -p "$(dirname "$mac_lock")" && { exec 7>"$mac_lock"; } || return 1
+        mac_defer_stop
+        flock 7 &
+        mac_flock_pid=$!
+        [ -z "$mac_stopping" ] || exit 143
+        local rc=0
+        wait "$mac_flock_pid" || rc=$?
+        mac_honor_stop
+        mac_flock_pid=
+        return "$rc"
+      }
+      mac_copy() {
+        mac_defer_stop
+        set -m
+        (
+          set +m
+          trap ':' TERM
+          mac_ssh "mkdir -p $mac_dir/src" &&
+            git ls-files -z | rsync -a --from0 --files-from=- "$ROOT/" "$CI_MAC:$mac_dir/src/"
+        ) 7>&- &
+        mac_copy_pid=$!
+        set +m
+        [ -z "$mac_stopping" ] || exit 143
+        local rc=0
+        wait "$mac_copy_pid" || rc=$?
+        mac_honor_stop
+        mac_copy_pid=
+        return "$rc"
+      }
+      mac_cleanup() {
+        mac_in_cleanup=1
+        trap mac_cleanup_stop TERM INT HUP
+        trap '' USR1
+        if [ -n "$mac_watch_pid" ]; then
+          kill -TERM "$mac_watch_pid" 2>/dev/null || true
+          wait "$mac_watch_pid" 2>/dev/null || true
+        fi
+        if [ -n "$mac_parent_dead" ]; then
+          local f pid
+          for f in "$logs"/mac-*.watcher; do
+            if [ -f "$f" ] && read -r pid <"$f"; then kill -KILL "$pid" 2>/dev/null || true; fi
+          done
+          for f in "$logs"/mac-*.pgid; do
+            if [ -f "$f" ] && read -r pid <"$f"; then kill -KILL -- "-$pid" 2>/dev/null || true; fi
+          done
+        fi
+        if [ -n "$mac_cleanup_pid" ]; then
+          mac_abort_cleanup
+          wait "$mac_cleanup_pid" 2>/dev/null || true
+          mac_cleanup_pid=
+        fi
+        if [ -n "$mac_flock_pid" ]; then
+          kill -TERM "$mac_flock_pid" 2>/dev/null || true
+          wait "$mac_flock_pid" 2>/dev/null || true
+        fi
+        if [ -n "$mac_copy_pid" ]; then
+          mac_stop_copy
+          wait "$mac_copy_pid" 2>/dev/null || true
+          kill -KILL -- "-$mac_copy_watchdog" 2>/dev/null || true
+          wait "$mac_copy_watchdog" 2>/dev/null || true
+        fi
+        [ -n "$mac_dir" ] || return 0
+        local left
+        if mac_remove "$mac_dir"; then
+          rm -f "$mac_stale" 7>&-
+          left=gone
+        else
+          left="deferred; next lease will retry from $mac_stale"
+          echo "all.sh: $CI_MAC:$mac_dir cleanup $left" >&2
+        fi
+        echo "$CI_MAC:$mac_dir after the mac jobs: $left" >"$logs/mac-scratch.log"
+      }
+      if [ -z "$CI_MAC" ]; then
+        mac_rc=77
+        mac_reason="CI_MAC is empty"
+      else
+        mac_cleanup_seconds=${CI_MAC_CLEANUP_TIMEOUT:-30}
+        [[ $mac_cleanup_seconds =~ ^[1-9][0-9]?$ ]] || mac_cleanup_seconds=30
+        mac_host_key=$(printf '%s' "$CI_MAC" | sha256sum)
+        mac_stale="$mac_lock.stale.${mac_host_key%% *}"
+        trap mac_cleanup EXIT
+        trap mac_abort_cleanup USR2
+        mac_honor_stop
+        mac_watch_parent
+        if mac_acquire; then
+          mac_prepare || mac_rc=$?
+          if [ "$mac_rc" -eq 0 ]; then
+            mac_cap=${CI_MAC_JOBS:-$(exec 7>&-; mac_default_cap)}
+          fi
+        else
+          mac_rc=1
+          mac_reason="could not acquire the Mac phase lease"
+        fi
+      fi
+      printf '%s\n' "$mac_dir" "$mac_rc" "$mac_reason" >"$logs/mac-preparation"
       for ((i = 0; i < mac_cap; i++)); do echo >&8; done
-      while kill -0 "$$" 2>/dev/null && [ "$(find "$logs" -name 'mac-*.status' | wc -l)" -lt "$mac_total" ]; do
-        sleep 1
+      [ "$mac_rc" -eq 0 ] || exit 0
+      shopt -s nullglob
+      while kill -0 "$$" 2>/dev/null; do
+        mac_statuses=("$logs"/mac-*.status)
+        [ "${#mac_statuses[@]}" -lt "$mac_total" ] || break
+        sleep 1 7>&-
       done
-      # Every mac job of this run has ended and the lock keeps the next run
-      # out: the test scratch the jobs left in the cache's target dirs (test
-      # programs, lifted projects and their builds; 6 GB after one run) goes,
-      # as on a runner, and so does this run's copy of the tree. The cargo
-      # builds stay. A copy that is still there afterwards is reported.
-      left=$(ssh -o BatchMode=yes "$CI_MAC" 'find "$HOME/relift-ci/cache" -mindepth 3 -maxdepth 3 -path "*/target/tmp" -prune -exec rm -rf {} + 2>/dev/null; find "$HOME/relift-ci" -mindepth 2 -maxdepth 2 -name work -type d -prune -exec rm -rf {} + 2>/dev/null; '"rm -rf \"\$HOME/$mac_dir\"; [ -e \"\$HOME/$mac_dir\" ] && echo left || echo gone") || left=unreachable
-      echo "$CI_MAC:$mac_dir after the mac jobs: $left" > "$logs/mac-scratch.log"
-      [ "$left" = gone ] || echo "all.sh: $CI_MAC:$mac_dir was not removed ($left)" >&2
-    ) &
+    ) 4>&- &
     mac_holder=$!
+    set +m
+    exec 5<&-
   fi
 
   for j in "${jobs[@]}"; do
@@ -420,10 +629,13 @@ main() {
       slot=
       q=$(date +%s)
       if [ "${j#mac-}" != "$j" ]; then
-        if [ -z "$mac_skip" ]; then
-          read -r -u 8
-          held=1
-        fi
+        read -r -u 8
+        held=1
+        {
+          read -r mac_dir
+          read -r mac_rc
+          read -r mac_reason
+        } <"$logs/mac-preparation"
       else
         read -r -n 1 -u 9 slot
       fi
@@ -478,8 +690,9 @@ main() {
       fi
       [ "$queued" -eq 0 ] || note="$note (queued ${queued}s)"
       printf '%-40s %-4s %5ss  %s\n' "$j" "$r" "$(($(date +%s) - s))" "$note" >"$logs/$j.status"
-    ) &
+    ) 4>&- &
     subs+=("$!")
+    case $j in mac-*) printf '%s\n' "$!" >"$logs/$j.watcher" ;; esac
   done
   wait
 

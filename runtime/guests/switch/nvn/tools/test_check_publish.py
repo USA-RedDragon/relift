@@ -24,6 +24,11 @@ class Publication(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, diagnostic):
                 checker.audit(self.binary, copy)
 
+    def test_image_publication_is_infallible(self):
+        checker.audit(self.binary)
+        self.reject('nvn_vk_written(e->image_write.image);', 'unreviewed call nvn_vk_written',
+                    marker='static void publish_resident_write(const nvn_effect *e)\n{')
+
     def test_asm_comment(self):
         self.reject('__asm__ volatile("call probe_unknown # @strlen(" ::: "memory");', 'inline asm')
 

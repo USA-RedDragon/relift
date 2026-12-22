@@ -69,6 +69,11 @@ pub const MSR_I: &str = "arm32.msr_i";
 /// The intrinsic of a call's host frame: the return address.
 pub const CALL: &str = "arm32.call";
 
+/// `bx lr` in ARM state.
+const BX_LR_ARM: u32 = 0xE12F_FF1E;
+/// `bx lr` in Thumb state.
+const BX_LR_THUMB: u32 = 0x4770;
+
 /// The address map: every access reaches the machine's bus.
 #[must_use]
 pub fn device_map() -> IoMap {
@@ -166,11 +171,23 @@ impl Gba {
             insn: 0,
             message: format!("{pc:#010x} is outside the image"),
         })?;
+        self.lift_word(image, base, (pc, thumb), word, in_ram(pc))
+    }
+
+    /// Lifts `word`, the unit at `pc`, for the GBA layer; `ram` makes it a
+    /// checked instruction of work RAM.
+    fn lift_word(
+        &self,
+        image: &[u8],
+        base: u32,
+        (pc, thumb): (u32, bool),
+        word: u32,
+        ram: bool,
+    ) -> Result<Block, LiftFailure> {
         let l = lift::lift(word, pc, thumb).map_err(|e| failure(word, &e))?;
         let mut b = l.block;
         let len = if thumb { 2u64 } else { 4 };
         let fall = u64::from(pc) + len;
-        let ram = in_ram(pc);
         if thumb
             && !ram
             && b.exit.flow == (Flow::Call { ret: fall })
@@ -385,6 +402,17 @@ impl Frontend for Gba {
         (4..12).chain([13]).map(regs::r).collect()
     }
 
+    /// A hook that ends a function at its entry returns as `bx lr` does:
+    /// Thumb state from bit 0 of LR, the pipeline refilled at the target,
+    /// whatever state and region the function is in.
+    fn entry_return(&self, at: &Block) -> Option<Block> {
+        let thumb = at.len == 2;
+        let word = if thumb { BX_LR_THUMB } else { BX_LR_ARM };
+        Self::with_calls(BTreeSet::new())
+            .lift_word(&[], 0, (at.pc as u32, thumb), word, false)
+            .ok()
+    }
+
     /// Lifts in ARM state at a word-aligned `pc` and in Thumb state
     /// otherwise; the build lifts through [`Gba::lift_at`], which is told
     /// the state.
@@ -452,6 +480,10 @@ impl Frontend for Gba {
 
     fn clock(&self) -> Option<&'static str> {
         Some("c->time")
+    }
+
+    fn call_pending(&self) -> Option<&'static str> {
+        Some("rl_arm32_call_pending")
     }
 
     fn io_calls(&self) -> (&'static str, &'static str) {

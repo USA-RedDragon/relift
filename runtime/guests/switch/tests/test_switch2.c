@@ -38,7 +38,7 @@ TEST(switch2_gives_six_cores_and_its_memory)
 
 TEST(switch2_heap_region_holds_its_memory)
 {
-    if (rl_cfg()->address_bits == 36)
+    if (!T_PREREQUISITE("39-bit guest address space", rl_cfg()->address_bits != 36))
         return;
     rl_ctx *c = boot_console(true);
     CHECK(c);
@@ -49,7 +49,7 @@ TEST(switch2_heap_region_holds_its_memory)
 
 TEST(switch2_remote_region_follows_the_others)
 {
-    if (rl_cfg()->address_bits == 36)
+    if (!T_PREREQUISITE("39-bit guest address space", rl_cfg()->address_bits != 36))
         return;
     rl_ctx *c = boot_console(true);
     CHECK(c);

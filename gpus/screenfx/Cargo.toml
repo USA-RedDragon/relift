@@ -1,0 +1,34 @@
+[package]
+name = "relift-screenfx"
+version = "0.1.1"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/USA-RedDragon/relift"
+publish = false
+description = "Player-supplied screen shader presets (.slangp) run by librashader's Vulkan runtime behind a C ABI: a static library the runtime's window stage links"
+
+[workspace]
+
+[lib]
+name = "relift_screenfx"
+crate-type = ["staticlib", "rlib"]
+doctest = false
+
+[dependencies]
+# MPL-2.0 (file-level copyleft): linked unmodified into the MIT runtime as a
+# Larger Work (MPL-2.0 section 3.3); see DESIGN in runtime/README.md
+# 'Screen shaders' for the source-availability notice a package carries.
+librashader = { version = "=0.12.1", default-features = false, features = ["runtime-vk", "presets"] }
+ash = { version = "0.38", default-features = false }
+
+[dev-dependencies]
+ash = { version = "0.38", features = ["loaded"] }
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "debuginfo"

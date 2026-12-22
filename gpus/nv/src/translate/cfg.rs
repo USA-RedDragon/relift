@@ -96,6 +96,7 @@
 //! A graph this cannot express (irreducible, recursive calls) is rejected
 //! with the reason.
 
+pub(super) mod dispatch;
 mod masks;
 mod uniform;
 
@@ -672,7 +673,11 @@ pub(crate) fn build(code: &Code) -> Res<Vec<Block>> {
         };
         blocks[me] = Some(Block {
             first: s,
-            end: if term_inst { stop - 1 } else { stop },
+            end: if term_inst && !last.has(super::pseudo::MXFAULT) {
+                stop - 1
+            } else {
+                stop
+            },
             term,
         });
     }
@@ -1066,6 +1071,12 @@ impl Emit<'_> {
         let gate = self.g.gate[b];
         let (first, end) = (self.g.blocks[b].first, self.g.blocks[b].end);
         let code = self.code;
+        if gate.is_none() && super::mma::shared_site(c, &code.insts, first..end)? {
+            if code.asserts.contains(&end) {
+                c.assert_record(end);
+            }
+            return Ok(());
+        }
         super::mma::narrow::run(c, &code.insts, first..end, |c, range| {
             for k in range {
                 let i = &self.code.insts[k];

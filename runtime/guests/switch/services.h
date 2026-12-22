@@ -102,10 +102,16 @@ void rl_gsv_counter_free(uint32_t id);
 uint64_t rl_gsv_counter_get(uint32_t id);
 /** @brief Raises counter id to at least value and signals the waits it reaches. */
 void rl_gsv_counter_signal(uint32_t id, uint64_t value);
+bool rl_gsv_counter_reached(uint32_t id, uint64_t value);
+uint64_t rl_gsv_counter_generation(void);
+void rl_gsv_counter_wait_change(uint64_t generation);
+void rl_gsv_counter_notify(void);
 /** @brief Registers ectx:aw, the error context writer, and notif:a, the alarm notifications. */
 void rl_srv_install_ectx(void);
 /** @brief Registers bsd:u and bsd:s, the socket services, without a network. */
 void rl_srv_install_bsd(void);
+struct bsd_udp_transport;
+rl_ipc_object *rl_srv_bsd_client(const struct bsd_udp_transport *udp);
 /** @brief Registers bcat:u with an empty delivery cache and, on the Switch 2, stpl:u without stream play. */
 void rl_srv_install_bcat(void);
 void rl_srv_install_chat(void);

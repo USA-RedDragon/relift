@@ -97,7 +97,8 @@ struct rl_ctx {
     /** @brief 1 when the next code fetch is nonsequential (after a data access or an internal cycle). */
     uint8_t code_ns;
     /** @brief Reserved, zero. */
-    uint8_t reserved0[2];
+    uint8_t reserved0;
+    uint8_t poll;
     /** @brief Pending record, valid while lifted frames return RL_PENDING. First field of the core's block (rl_ctx_common). */
     rl_pending pend;
     /** @brief Runtime thread object. */
@@ -172,14 +173,19 @@ _Static_assert(offsetof(rl_ctx, disp_count) == RL_ARM32_COMMON_OFFSET + offsetof
 _Static_assert(sizeof(rl_ctx_common) == offsetof(rl_ctx, time) - RL_ARM32_COMMON_OFFSET, "common block size");
 
 /** @brief Guest memory accessors over a host window (unused by guests whose every access is a bus call). */
-static inline uint8_t rl_ld8(const uint8_t *mem, uint64_t a) { return mem[a]; }
-static inline uint16_t rl_ld16(const uint8_t *mem, uint64_t a) { uint16_t v; memcpy(&v, mem + a, 2); return v; }
-static inline uint32_t rl_ld32(const uint8_t *mem, uint64_t a) { uint32_t v; memcpy(&v, mem + a, 4); return v; }
-static inline uint64_t rl_ld64(const uint8_t *mem, uint64_t a) { uint64_t v; memcpy(&v, mem + a, 8); return v; }
-static inline void rl_st8(uint8_t *mem, uint64_t a, uint8_t v) { mem[a] = v; }
-static inline void rl_st16(uint8_t *mem, uint64_t a, uint16_t v) { memcpy(mem + a, &v, 2); }
-static inline void rl_st32(uint8_t *mem, uint64_t a, uint32_t v) { memcpy(mem + a, &v, 4); }
-static inline void rl_st64(uint8_t *mem, uint64_t a, uint64_t v) { memcpy(mem + a, &v, 8); }
+#include <relift/memory_le.h>
+
+/** @brief A read of size (1, 2 or 4) bytes at guest address addr through the machine's bus, without cycles (the guest layer defines it; for the hooks of relift/arm32/mod.h). */
+RL_RUNTIME_API uint32_t rl_arm32_mod_read(rl_ctx *c, uint32_t addr, unsigned size);
+/** @brief The write twin of rl_arm32_mod_read. */
+RL_RUNTIME_API void rl_arm32_mod_write(rl_ctx *c, uint32_t addr, unsigned size, uint32_t value);
+
+/**
+ * @brief Runs the guest function at fn (bit 0 set: Thumb) for a hook (rl_call of relift/arm32/mod.h) with r0 to r3
+ * from the first n of args, lr a sentinel and sp as given; returns its r0, with every register, flag and mode as
+ * before. A callee that does not return stops the guest.
+ */
+RL_RUNTIME_API uint32_t rl_arm32_hook_call(rl_ctx *c, uint32_t fn, uint32_t sp, const uint32_t *args, unsigned n);
 
 /** @brief Dispatch miss handler. Reads the target from c->pc. Has the lifted signature so a miss is a call in place. */
 RL_RUNTIME_API uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem);
@@ -208,26 +214,53 @@ static inline rl_fn rl_lookup(const rl_ctx *c, uint64_t target)
     return f ? f : rl_dispatch_miss;
 }
 
+static inline uint64_t rl_arm32_unwind(rl_ctx *c, uint8_t *mem)
+{
+    rl_arm32_return(c, mem);
+    c->pend = (rl_pending){ .pc = c->pc, .sp = RL_SP_NONE, .kind = RL_PEND_RETURN };
+    return RL_PENDING;
+}
+
+static inline int rl_arm32_call_pending(rl_ctx *c, uint32_t ret)
+{
+    if (c->pend.kind != RL_PEND_RETURN || c->pend.pc != ret)
+        return RL_PENDING;
+    c->pend.kind = RL_PEND_NONE;
+    return RL_OK;
+}
+
 /**
  * @brief Indirect call or jump: records the target for the miss handler and
  * returns the function to call. A transfer to the return address of the
  * innermost open host frame returns from that frame.
  */
-static inline rl_fn rl_indirect(rl_ctx *c, uint64_t target)
+static inline rl_fn rl_arm32_transfer(rl_ctx *c, uint64_t target)
 {
     c->pc = (uint32_t)target;
-    if (c->depth - 1u < RL_ARM32_SHADOW && c->shadow[c->depth - 1u] == (uint32_t)target)
-        return rl_arm32_return;
-    return rl_lookup(c, target);
+    uint32_t i = c->depth - 1u;
+    if (i < RL_ARM32_SHADOW) {
+        if (c->shadow[i] == c->pc)
+            return rl_arm32_return;
+        while (i) {
+            if (c->shadow[--i] == c->pc) {
+                c->depth = i + 1u;
+                return rl_arm32_unwind;
+            }
+        }
+    }
+    return rl_find(c, target);
+}
+
+static inline rl_fn rl_indirect(rl_ctx *c, uint64_t target)
+{
+    rl_fn f = rl_arm32_transfer(c, target);
+    return f ? f : rl_dispatch_miss;
 }
 
 /** @brief The lookup of RL_JUMP: rl_indirect, but NULL on a miss. */
 static inline rl_fn rl_jump_find(rl_ctx *c, uint64_t target)
 {
-    c->pc = (uint32_t)target;
-    if (c->depth - 1u < RL_ARM32_SHADOW && c->shadow[c->depth - 1u] == (uint32_t)target)
-        return rl_arm32_return;
-    return rl_find(c, target);
+    return rl_arm32_transfer(c, target);
 }
 
 /**
@@ -240,6 +273,7 @@ RL_RUNTIME_API uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem);
 /** @brief A lifted call that returns to ret opens a host frame. */
 static inline void rl_arm32_call(rl_ctx *c, uint32_t ret)
 {
+    c->poll = 0;
     if (c->depth < RL_ARM32_SHADOW)
         c->shadow[c->depth] = ret;
     c->depth++;

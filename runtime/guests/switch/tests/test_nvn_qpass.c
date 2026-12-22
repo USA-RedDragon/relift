@@ -254,10 +254,8 @@ static int qpass_run(replay *r, uint64_t at, qrun *q)
 TEST(nvn_counter_events_stay_in_the_open_pass_and_report_what_they_did_outside_it)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = nvn_vk_ready();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
-    if (!up || !g.query_ok) {
-        printf("  skipped: no host Vulkan device with counter queries\n");
+    bool up = T_NEED_NVN_READY();
+    if (!up || !T_NEED_FEATURE("counter queries", g.query_ok)) {
         return;
     }
     setenv("RELIFT_NVN_COND_GPU", "1", 1);
@@ -295,7 +293,7 @@ TEST(nvn_counter_events_stay_in_the_open_pass_and_report_what_they_did_outside_i
     nvn_unlock();
     CHECK_EQ(rc_off, 0);
     CHECK_EQ(rc_on, 0);
-    printf("  passes off %llu (%llu ended by a counter event), on %llu (%llu events kept in a pass); precise %d, "
+    t_note("  passes off %llu (%llu ended by a counter event), on %llu (%llu events kept in a pass); precise %d, "
            "predicate on the device %d\n",
            (unsigned long long)off.passes, (unsigned long long)off.breaks, (unsigned long long)on.passes,
            (unsigned long long)on.kept, g.occlusion_precise, on.on_device);
@@ -325,9 +323,8 @@ TEST(nvn_counter_events_stay_in_the_open_pass_and_report_what_they_did_outside_i
 /* The device decides: on for an immediate-mode vendor, off for a tiler. */
 TEST(nvn_counter_events_stay_in_the_pass_by_default_on_immediate_mode_devices)
 {
-    (void)t_boot(NULL);
-    bool up = nvn_vk_ready();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    CHECK(t_boot(NULL) != NULL);
+    bool up = T_NEED_NVN_READY();
     if (!up)
         return;
     nvn_counters_query_in_pass_force(-1);
@@ -459,12 +456,8 @@ static int prange_run(replay *r, uint64_t at, bool par, uint64_t value[3], uint6
 TEST(nvn_counters_of_a_range_prepared_on_another_thread_report_what_in_place_reports)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = nvn_vk_ready();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
-    if (!up || !g.query_ok) {
-        printf("  skipped: no host Vulkan device with counter queries\n");
+    if (!T_NEED_NVN_READY() || !T_NEED_FEATURE("counter queries", g.query_ok))
         return;
-    }
     uint64_t heap = t_heap(c, 0x200000);
     uint64_t hp = hos.vm.host_page;
     uint64_t tat = (heap + 0x20000 + hp - 1) / hp * hp, pool = heap + 0x100, tex = heap + 0x800, at = heap + 0x1000;
@@ -527,7 +520,7 @@ TEST(nvn_counters_of_a_range_prepared_on_another_thread_report_what_in_place_rep
         }
         CHECK(found);
     }
-    printf("  reports %llu %llu %llu each way, %u calls in the range\n", (unsigned long long)ser[0][0],
+    t_note("  reports %llu %llu %llu each way, %u calls in the range\n", (unsigned long long)ser[0][0],
            (unsigned long long)ser[0][1], (unsigned long long)ser[0][2], n_ser[0]);
     if (g.occlusion_precise) {
         CHECK_EQ(ser[0][0], 16u);
@@ -648,12 +641,8 @@ static int arange_run(replay *r, bool par, uint64_t *hash, uint8_t *bytes, uint6
 TEST(nvn_a_ranges_uploads_prepared_on_another_thread_join_where_in_place_puts_them)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = nvn_vk_ready();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
-    if (!up) {
-        printf("  skipped: no host Vulkan device\n");
+    if (!T_NEED_NVN_READY())
         return;
-    }
     static nvn_gfx st;
     memset(&st, 0, sizeof st);
     nvn_gfx_init(&st);

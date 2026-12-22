@@ -249,6 +249,34 @@ fn bounded_thumb_jump_table_resolves_every_case() {
 }
 
 #[test]
+fn cpu_fast_set_rounds_to_an_eight_word_copy() {
+    let mut a = Asm::new();
+    let e = BASE + 0x100;
+    let src = BASE + 0x400;
+    let dst = 0x0300_0000;
+    a.arm(
+        e,
+        &[
+            a_ldr_lit(0, e, e + 20),
+            a_ldr_lit(1, e + 4, e + 24),
+            0xE3A0_2005,
+            a_swi(0x0C),
+            A_BX_LR,
+            src,
+            dst,
+        ],
+    );
+    a.arm(src, &[A_BX_LR; 8]);
+    let r = a.run(e);
+    assert_eq!(r.copies.len(), 1);
+    let c = &r.copies[0];
+    assert_eq!(
+        (c.kind, c.src, c.dst, c.len()),
+        (CopyKind::CpuFastSet, Some(src), dst, 32)
+    );
+}
+
+#[test]
 fn cpuset_copy_to_iwram_is_lifted_at_its_run_address() {
     let mut a = Asm::new();
     let e = 0x0800_0100;

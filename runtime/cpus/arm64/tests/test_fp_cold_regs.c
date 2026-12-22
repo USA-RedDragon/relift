@@ -10,6 +10,7 @@
 
 #include <relift/arm64/abi.h>
 #include <relift/coldcall.h>
+#include <relift/host_x86.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -19,7 +20,7 @@
 
 TEST(fp_cold_keeps_ymm_registers_and_returns_its_result)
 {
-    if (!__builtin_cpu_supports("avx")) {
+    if (!(rl_x86_vector_features() & RL_X86_AVX)) {
         printf("    (no AVX on this host: skipped)\n");
         return;
     }

@@ -15,7 +15,7 @@ typedef struct rl_te_state {
     bool open;
     char header[512], sub[512], guide[1024], ok[64], message[1024];
     uint32_t max_chars, min_chars;
-    bool can_cancel, secret;
+    bool can_cancel, secret, numeric;
     char text[RL_TEXT_ENTRY_MAX];
     size_t caret;
     uint64_t typed_ns;
@@ -28,8 +28,7 @@ extern rl_te_state rl_te;
 
 /** @brief Code points in UTF-8 text. */
 uint32_t rl_te_chars(const char *s);
-/** @brief Bytes of the UTF-8 sequence that starts with byte c. */
-size_t rl_te_seq(unsigned char c);
+size_t rl_te_utf8(const char *text, size_t remaining, uint32_t *cp);
 
 /** @brief Kinds of button a layout places. */
 enum { RL_TE_OK = 0, RL_TE_CANCEL = 1, RL_TE_DELETE = 2, RL_TE_BUTTONS = 3 };

@@ -10,6 +10,8 @@
 
 #include "t.h"
 
+void t_legacy_pipeline_cache(const char *legacy);
+
 /** @brief A request being built. */
 typedef struct tc_req {
     uint32_t type;

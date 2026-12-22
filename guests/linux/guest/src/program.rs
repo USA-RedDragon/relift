@@ -118,7 +118,9 @@ pub struct Program {
     /// The host directory that is the guest's root file system (the
     /// import's sysroot), for `rl_linux_program.root`; `None` lets the
     /// program see the host's paths as they are.
-    pub root: Option<String>,
+    pub root: Option<Vec<u8>>,
+    /// Whether the host program links a bundled-mod table.
+    pub bundled_mods: bool,
 }
 
 /// A file to place.
@@ -383,6 +385,7 @@ pub fn place_with(
         modules: out,
         data,
         root: None,
+        bundled_mods: false,
     })
 }
 
@@ -571,7 +574,7 @@ pub struct ProgramFile {
 pub fn program_files(
     program: &Program,
     cpu: crate::cpu::GuestCpu,
-    exec_path: &str,
+    exec_path: impl AsRef<[u8]>,
     (units, code_maps): (&[String], &[String]),
     image_id: [u8; 32],
     trampoline: bool,
@@ -665,19 +668,7 @@ fn perm_c(s: &relift_objfile::Segment) -> &'static str {
     }
 }
 
-fn c_string(s: &str) -> String {
-    let mut o = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' => o.push_str("\\\""),
-            '\\' => o.push_str("\\\\"),
-            c if c.is_ascii_graphic() || c == ' ' => o.push(c),
-            _ => o.push('?'),
-        }
-    }
-    o.push('"');
-    o
-}
+use relift_guest::c_string;
 
 fn role_c(r: Role) -> &'static str {
     match r {
@@ -688,12 +679,24 @@ fn role_c(r: Role) -> &'static str {
     }
 }
 
+fn c_path(bytes: &[u8]) -> String {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return c_string(text);
+    }
+    let mut text = String::from("\"");
+    for &byte in bytes {
+        let _ = write!(text, "\\{byte:03o}");
+    }
+    text.push('"');
+    text
+}
+
 /// `program.c`: per module its segments, paths, entry, program headers and
 /// file, then the stack size, the units and `main`.
 pub fn program_c(
     program: &Program,
     cpu: crate::cpu::GuestCpu,
-    exec_path: &str,
+    exec_path: impl AsRef<[u8]>,
     (units, code_maps): (&[String], &[String]),
     image_id: [u8; 32],
     trampoline: bool,
@@ -701,6 +704,9 @@ pub fn program_c(
     let mut t = String::from(
         "#include <stdint.h>\n#include <relift/finish.h>\n#include \"linux.h\"\n#include \"core.h\"\nvoid rl_rtcode_program(void);\n",
     );
+    if program.bundled_mods {
+        t.push_str("#include <relift/mods.h>\nextern const rl_mods RL_MODS_BUNDLED;\n");
+    }
     if trampoline {
         t.push_str(match program.arch {
             Arch::Aarch64 => "#include \"arm64.h\"\n",
@@ -711,7 +717,7 @@ pub fn program_c(
     }
     if !program.wrapped.is_empty() {
         if program.arch == Arch::I386 {
-            t.push_str("#include \"thunks/tg.h\"\n");
+            t.push_str("typedef struct tg_lib tg_lib;\n");
         }
         for w in &program.wrapped {
             if program.arch == Arch::I386 {
@@ -853,10 +859,10 @@ pub fn program_c(
     };
     let _ = write!(
         t,
-        "}};\nstatic const uint8_t image_id[32] = {{ {} }};\nconst rl_linux_program rl_program = {{\n    .name = {},\n    .exec_path = {},\n    .modules = modules,\n    .module_count = {}u,\n    .code_lo = UINT64_C({:#x}),\n    .code_hi = UINT64_C({:#x}),\n    .stack_size = UINT64_C({:#x}),\n    .hwcap = UINT64_C({:#x}),\n    .hwcap2 = UINT64_C({:#x}),\n    .units = static_units,\n    .unit_count = {}u,\n    .image_id = image_id,\n    .code_maps = code_maps,\n    .code_map_count = {}u,\n    .root = {},\n    .vdso_base = UINT64_C({:#x}),\n    .thunk_base = UINT64_C({:#x}),\n    .thunk_slots = {}u,\n{}{}    .read_implies_exec = {},\n}};\nRL_TEXT_BOUNDS_DEFINE()\nint main(int argc, char **argv)\n{{\n{}    return rl_finish_main(rl_linux_main(&rl_program, argc, argv));\n}}\n",
+        "}};\nstatic const uint8_t image_id[32] = {{ {} }};\nconst rl_linux_program rl_program = {{\n    .name = {},\n    .exec_path = {},\n    .modules = modules,\n    .module_count = {}u,\n    .code_lo = UINT64_C({:#x}),\n    .code_hi = UINT64_C({:#x}),\n    .stack_size = UINT64_C({:#x}),\n    .hwcap = UINT64_C({:#x}),\n    .hwcap2 = UINT64_C({:#x}),\n    .units = static_units,\n    .unit_count = {}u,\n    .image_id = image_id,\n    .code_maps = code_maps,\n    .code_map_count = {}u,\n    .root = {},\n    .vdso_base = UINT64_C({:#x}),\n    .thunk_base = UINT64_C({:#x}),\n    .thunk_slots = {}u,\n{}{}    .read_implies_exec = {},\n}};\nRL_TEXT_BOUNDS_DEFINE()\nint main(int argc, char **argv)\n{{\n{}{}    return rl_finish_main(rl_linux_main(&rl_program, argc, argv));\n}}\n",
         id.join(", "),
         c_string(modules.first().map_or("program", |m| m.name.as_str())),
-        c_string(exec_path),
+        c_path(exec_path.as_ref()),
         modules.len() + program.data.len(),
         low & !(PAGE - 1),
         high.div_ceil(PAGE) * PAGE,
@@ -872,7 +878,7 @@ pub fn program_c(
         program
             .root
             .as_deref()
-            .map_or_else(|| "NULL".to_string(), c_string),
+            .map_or_else(|| "NULL".to_string(), c_path),
         vdso,
         thunk,
         if thunk == 0 { 0 } else { THUNK_SLOTS },
@@ -906,6 +912,11 @@ pub fn program_c(
             (true, Arch::I386) => "    rl_x86_set_trampoline(1);\n",
             (true, Arch::X64) => "    rl_x64_set_trampoline(1);\n",
             (true, Arch::Ppc) => "    rl_ppc_set_trampoline(1);\n",
+        },
+        if program.bundled_mods {
+            "    if (rl_mods_choose(&RL_MODS_BUNDLED, NULL) != 0) return 1;\n"
+        } else {
+            ""
         },
     );
     t
@@ -1186,7 +1197,7 @@ mod tests {
             [0; 32],
             false,
         );
-        assert!(c.contains("#include \"thunks/tg.h\""));
+        assert!(c.contains("typedef struct tg_lib tg_lib;"));
         assert!(c.contains("extern const tg_lib tg_lib_z;"));
         assert!(c.contains("thunk_libs[] = { &tg_lib_z, }"));
         assert!(c.contains(".thunk_libs = thunk_libs"));
@@ -1353,4 +1364,9 @@ mod tests {
         assert!(c.contains(".sym_count = 1u"));
         assert!(c.contains(".preload = \"/lib/relift-thunks-d.so\""));
     }
+}
+#[test]
+fn c_paths_keep_utf8_and_disable_trigraphs() {
+    let value = c_string("éA??/x\n\"\\");
+    assert_eq!(value, r#""\303\251A\077\077/x\012\"\\""#);
 }

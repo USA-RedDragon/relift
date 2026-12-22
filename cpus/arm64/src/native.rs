@@ -116,6 +116,19 @@ fn b_fix(w: u32, at: u64, target: u64) -> u32 {
     w | (branch(at, target).expect("island in branch range") & 0x03FF_FFFF)
 }
 
+fn conditional_branch(w: u32) -> Option<(i64, u32)> {
+    let (width, flip) = match w {
+        w if w & 0x7e00_0000 == 0x3400_0000 => (19, 1 << 24),
+        w if w & 0x7e00_0000 == 0x3600_0000 => (14, 1 << 24),
+        w if w & 0xff00_0010 == 0x5400_0000 && w & 0xe != 0xe => (19, 1),
+        _ => return None,
+    };
+    let mask = (1 << width) - 1;
+    let imm = ((w >> 5) & mask) as i64;
+    let signed = (imm << (64 - width)) >> (64 - width);
+    Some((signed * 4, ((w ^ flip) & !(mask << 5)) | (2 << 5)))
+}
+
 struct Builder {
     island: Island,
     slots: Label,
@@ -316,7 +329,8 @@ pub fn build_hooked(
                 .try_into()
                 .unwrap(),
         );
-        if !e.replace && pc_relative(w) {
+        let cond = conditional_branch(w);
+        if !e.replace && pc_relative(w) && cond.is_none() {
             return Err(format!(
                 "the entry hook at 0x{:x} starts with a pc-relative word (0x{w:08x})",
                 e.off
@@ -332,6 +346,19 @@ pub fn build_hooked(
             b.island.word(0xD65F_03C0);
         } else if let Some(&next) = continuations.get(&e.off) {
             b.island.word_to(0x1400_0000, next, b_fix);
+        } else if let Some((offset, skip)) = cond {
+            let at = b.island.here();
+            let target = if offset == 0 {
+                Some(at)
+            } else {
+                e.off.checked_add_signed(offset)
+            };
+            let taken = target
+                .and_then(|target| branch(at + 4, target))
+                .ok_or_else(|| format!("entry branch at 0x{:x} is out of range", e.off))?;
+            b.island.word(skip);
+            b.island.word(taken);
+            b.back(e.off);
         } else {
             b.island.word(w);
             b.back(e.off);
@@ -638,6 +665,38 @@ mod tests {
             "never execute a displaced guest svc as a host call"
         );
         assert_eq!(isl[19], branch(0x404c, 0x4018).unwrap());
+    }
+
+    #[test]
+    fn an_entry_hook_relocates_a_conditional_first_word() {
+        let entry = 4;
+        let island = 0x400000;
+        for (inst, skip, target) in [
+            (0xb400_0043, 0xb500_0043, 12),
+            (0x3700_0043, 0x3600_0043, 12),
+            (0x54ff_ffe0, 0x5400_0041, 0),
+            (0x3400_0000, 0x3500_0040, island + 0x30),
+        ] {
+            let img = module(&[NOP, inst, NOP, 0xd65f_03c0]);
+            let n = img.len() as u64;
+            let m = build_hooked(
+                &img,
+                0..n,
+                island,
+                &Coverage::new(std::iter::once(0..n)),
+                Host::Linux,
+                &[Entry {
+                    off: entry,
+                    index: 1,
+                    replace: false,
+                }],
+            )
+            .unwrap();
+            let isl = words(&m.island);
+            assert_eq!(isl[12], skip);
+            assert_eq!(isl[13], branch(island + 0x34, target).unwrap());
+            assert_eq!(isl[14], branch(island + 0x38, entry + 4).unwrap());
+        }
     }
 
     #[test]

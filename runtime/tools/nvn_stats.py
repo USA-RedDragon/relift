@@ -5,7 +5,7 @@
 
 Prints one table of the gaps (procs relift records with no function or does not implement that the game called, and
 commands the host device ignored, ran in part, stopped at or has no handler for), ranked by how many of the games hit each one and then
-by its count. With --all every proc and command is listed. A file without a name before '=' is named by its folder.
+by its count. With --all every proc, command and note is listed. A file without a name before '=' is named by its folder.
 """
 
 import os
@@ -13,8 +13,8 @@ import sys
 
 
 def read(path):
-    """The procs and commands of one histogram: {name: row}."""
-    procs, cmds = {}, {}
+    """The procs, commands and notes of one histogram: {name: row}."""
+    procs, cmds, notes = {}, {}, {}
     with open(path, encoding="utf-8") as f:
         for line in f:
             if line.startswith("#") or not line.strip():
@@ -38,7 +38,9 @@ def read(path):
                     "unhandled": n[5],
                     "gap": cols[8] == "gap",
                 }
-    return procs, cmds
+            elif cols[0] == "note":
+                notes[cols[1]] = int(cols[2])
+    return procs, cmds, notes
 
 
 def status(row):
@@ -62,7 +64,11 @@ def main(argv):
         return 2
     table = {}
     for game, path in runs:
-        procs, cmds = read(path)
+        procs, cmds, notes = read(path)
+        if show_all:
+            for name, count in notes.items():
+                e = table.setdefault(("note", name), {"what": "count", "games": {}})
+                e["games"][game] = count
         for name, row in procs.items():
             if not (show_all or (row["gap"] and row["calls"])):
                 continue

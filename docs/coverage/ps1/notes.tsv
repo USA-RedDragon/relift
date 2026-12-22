@@ -13,23 +13,24 @@ modes	partial	gp0.fifo	commands take effect on arrival; drawing time is per pixe
 modes	partial	gp1.06	stored; the picture does not apply the range (no borders)
 modes	partial	gp1.07	stored; the picture does not apply the range
 modes	partial	gp1.10-1F	only 10h is decoded; indexes 2 to 5 and 7 answer, index 8 and others leave GPUREAD unchanged
-modes	partial	disp.vres480	picture is the full frame; the field bit and interlace timing are not modeled
-modes	partial	disp.ntsc disp.pal	mode bit stored; no scanline, hblank or vblank timing
+modes	partial	disp.vres480	picture is the full frame; the field bit and fractional timing are modeled, not alternating field output
+modes	partial	disp.ntsc disp.pal	fractional regional frame edges and display-range timer gates are modeled, not full scanout
 modes	partial	cd.cmd.03	report interrupts (Setmode bit 2) and auto-pause (bit 1) are not modeled
 modes	partial	cd.cmd.0E	bit 4 (ignore bit) and bit 2 (report) have no effect
 modes	partial	cd.cmd.19	see the cd.test rows
 modes	n/a	cd.cmd.20-4F	unused numbers; relift answers the invalid-command error (INT5, 40h) as the drive does
+modes	partial	cd.cmd.50 cd.cmd.51 cd.cmd.52 cd.cmd.53 cd.cmd.54 cd.cmd.55 cd.cmd.56	models the unlock state and command-error response, not the other region-patch or SCEx command variants
+modes	partial	cd.test.04 cd.test.05	resets and returns the counter field; SCEx detection and counter increments are not modeled
 modes	partial	cd.stat	shell open and disc swap are not modeled
 modes	partial	cd.mode.bit0	audio plays under Play whatever the bit says
-modes	partial	cd.mode.bit6	8-bit XA-ADPCM plays as silence; XA emphasis not applied
+modes	partial	cd.mode.bit6	4-bit and 8-bit XA-ADPCM decode; XA emphasis is not applied
 modes	partial	cd.disc.licensed	region check on unlicensed discs is skipped (reads always work)
 modes	n/a	mdec.cmd.0	psx-spx: no effect on the decoder; relift takes the words as parameters of an unknown command
 modes	partial	spu.mode.dmar	unstable read with DEV4 bits 24 to 27 zero is not modeled
 modes	partial	spu.out	stream is produced; no host player is attached yet
 modes	partial	dma.sync1	GPU timing fitted to a hardware log; other channels use psx-spx rates; chopping not modeled
 modes	partial	dma.stall	CPU stalls for the whole transfer; running on from cache or scratchpad is not modeled
-modes	partial	tmr.src.t0	dot clock source counts nothing
-modes	partial	tmr.src.t1	hblank source counts nothing
+modes	partial	tmr.src.t0 tmr.src.t1	GPU clock timing is derived from the display mode and range; the model does not render scanlines
 modes	partial	cop0.r3 cop0.r5 cop0.r9 cop0.r11	value kept; the breakpoint never fires
 modes	partial	cop0.r6	reads the stored value; hardware updates it on each branch
 modes	partial	cop0.r7	writable bits kept; breakpoints never fire
@@ -40,6 +41,10 @@ modes	partial	cpu.timing	DRAM refresh and non-BIOS delay values are not modeled
 modes	n/a	gte.other	psx-spx: undefined numbers do nothing but clear FLAG
 modes	partial	bios.rom	an image can be mapped and read; nothing lifts or boots it
 modes	partial	sio.pad.ports	/ACK delay and width are inferred from an oracle, no hardware log
+modes	partial	sio.pad.id	DualShock digital, analog and config IDs are tested; other controller types are not modeled
+modes	partial	sio.pad.config	DualShock mode, queries and motor remap are tested; not every command variant is modeled
+modes	partial	sio.pad.multitap	manual slot selection is tested; bulk reads and extra card slots are not modeled
+registers	partial	0x1F801050 0x1F801054	byte hooks, FIFO and status are modeled; no serial wire timing or SIO1 interrupt source
 modes	partial	sio.card.read	the Sony card's late /ACK after the 7th byte is a known difference
 modes	partial	sio.card.id	the reply is relift's reading of psx-spx, unverified on hardware
 registers	partial	0x1F000000	no cartridge: reads give all ones, writes are dropped; no expansion ROM can be attached
@@ -55,10 +60,14 @@ registers	partial	0x1F801088 0x1F801098 0x1F8010A8 0x1F8010B8 0x1F8010C8	choppin
 registers	n/a	0x1F80108C 0x1F80109C 0x1F8010AC 0x1F8010BC 0x1F8010CC 0x1F8010DC 0x1F8010EC	address is not a register; reads 0
 registers	partial	0x1F8010D8	channel has no device: a started transfer is counted and dropped
 registers	partial	0x1F8010F0	enable bits gate channels; channel priorities have no effect
-registers	partial	0x1F801104 0x1F801114	sources from the GPU (dot clock, hblank) and the sync modes need video timing, which is not emulated
+modes	partial	bios.A0.08 bios.A0.09	card descriptors return -1/0 without an event; other devices are not modeled for these entry points
+modes	partial	bios.A0.00 bios.A0.01 bios.A0.02 bios.A0.03 bios.A0.04 bios.B0.32 bios.B0.33 bios.B0.34 bios.B0.35 bios.B0.36 bios.B0.41 bios.B0.42 bios.B0.43 bios.B0.44 bios.B0.45 bios.B0.46	memory-card files only; no general BIOS filesystem
+modes	partial	bios.B0.3C	returns zero for an idle TTY; host input is not modeled
+modes	partial	bios.B0.5B bios.C0.0D	return zero without changing pad clearing or interrupt acknowledgment
+modes	partial	bios.A0.group.string	string and integer helpers only; no atof, strtod, qsort or bsearch
 registers	n/a	0x1F80110C 0x1F80111C 0x1F80112C	address is not a register
 registers	partial	0x1F801803.0	BFRD is handled; SMEN (sound map enable) is ignored
-registers	partial	0x1F801814.R	interlace field bit, FIFO state and display timing bits are not modeled
+registers	partial	0x1F801814.R	FIFO occupancy, busy timing and the interlace field bit are modeled; command effects still take place on arrival
 registers	partial	0x1F801824.R	queue depths inferred from one 15-bit status capture
 registers	partial	0x1F801DA8	unstable DMA read with DEV4 bits 24 to 27 zero is not modeled
 registers	partial	0x1F801DAC	only RAM_CTRL 0004h is checked; other values are not modeled

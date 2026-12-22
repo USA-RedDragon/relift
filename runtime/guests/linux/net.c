@@ -65,7 +65,10 @@ static bool blocking(int h)
 /** @brief Waits until the socket is ready for events within the descriptor's timeout: 0, -ERESTARTSYS for a signal, -EAGAIN when the timeout passes. */
 static int64_t wait_for(int fd, int h, uint32_t events)
 {
-    int64_t t = events == L_POLLIN ? lx.fds[fd].rcv_timeout_ns : lx.fds[fd].snd_timeout_ns;
+    lx_fd *file = lx_io_fd(fd);
+    lx_mutex_lock(&lx_big);
+    int64_t t = events == L_POLLIN ? file->rcv_timeout_ns : file->snd_timeout_ns;
+    lx_mutex_unlock(&lx_big);
     int64_t r = lx_wait(h, events | L_POLLERR | L_POLLHUP, t > 0 ? t : -1);
     if (r == -L_EINTR)
         return -L_ERESTARTSYS;
@@ -653,10 +656,13 @@ static int64_t sys_setsockopt(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     int64_t rc = hio_setsockopt(h, level, is_rcv_opt(name) ? G_SO_RCVTIMEO : G_SO_SNDTIMEO, tv, sizeof tv);
     if (rc == 0) {
         int64_t ns = tv[0] * 1000000000ll + tv[1] * 1000;
+        lx_fd *file = lx_io_fd((int)a[0]);
+        lx_mutex_lock(&lx_big);
         if (is_rcv_opt(name))
-            lx.fds[a[0]].rcv_timeout_ns = ns;
+            file->rcv_timeout_ns = ns;
         else
-            lx.fds[a[0]].snd_timeout_ns = ns;
+            file->snd_timeout_ns = ns;
+        lx_mutex_unlock(&lx_big);
     }
     return rc;
 }

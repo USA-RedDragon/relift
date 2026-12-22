@@ -4,21 +4,31 @@
  * layout, device queries, syncs and command recording.
  */
 #include "../nvn/tests/nvn_test_vm.h"
+#include "nvn/nvn.h"
 #include "nvn/nvn_async.h"
 #include "nvn/nvn_capture.h"
 #include "nvn/nvn_priv.h"
+#include "vkdev.h"
+#ifdef RL_NVN_XLATE
+#include "rlx.h"
+#endif
 #include "nvn/nvn_sched.h"
 #include "nvn/nvn_slots.h"
 #include "nvn/nvn_watch.h"
+#include "owncode.h"
 #include "tc.h"
 #include "gdbstub.h"
 #include "vi.h"
+#include "vkf.h"
 
 #include <relift/ports.h>
+#include <relift/settings.h>
+#include <relift/upscale.h>
 
 #include <ftw.h>
 #include <limits.h>
 #include <math.h>
+#include <relift/scene_upscale.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -32,6 +42,12 @@
 
 #define RET 0x7000000ull
 
+static int test_device_probe(void)
+{
+    nvn_probes probes;
+    return nvn_vk_probe_status(&probes);
+}
+
 static uint64_t call(rl_ctx *c, nvn_proc_fn *fn, uint64_t x0, uint64_t x1, uint64_t x2, uint64_t x3)
 {
     c->x[0] = x0;
@@ -43,7 +59,8 @@ static uint64_t call(rl_ctx *c, nvn_proc_fn *fn, uint64_t x0, uint64_t x1, uint6
 }
 
 /** @brief The fake memory of the compile gate tests: gate_avail bytes free when idle, less what each running compile holds. */
-static uint64_t gate_avail;
+
+static _Atomic uint64_t gate_avail;
 static _Atomic uint64_t gate_cur, gate_peak;
 static _Atomic uint32_t gate_in_flight, gate_over;
 
@@ -62,7 +79,7 @@ static void fake_reset(void) { atomic_store(&gate_peak, atomic_load(&gate_cur));
 static void *gate_compile(void *arg)
 {
     uint64_t size = *(uint64_t *)arg;
-    nvn_gate_enter();
+    nvn_gate_enter_warm();
     uint32_t now = atomic_fetch_add(&gate_in_flight, 1) + 1;
     uint32_t over = atomic_load(&gate_over);
     while (now > over && !atomic_compare_exchange_weak(&gate_over, &over, now)) {
@@ -88,6 +105,40 @@ static void gate_run(uint64_t *size, int n)
         pthread_join(t[i], NULL);
 }
 
+TEST(nvn_warm_gate_desktop_uses_measured_memory_only_on_the_compile_screen)
+{
+    uint64_t available = 11ull << 30;
+    CHECK_EQ(nvn_warm_workers(16, available, 0, true), 15u);
+    CHECK_EQ(nvn_warm_workers(16, available, 0, false), 2u);
+    CHECK_EQ(nvn_warm_workers(16, 0, 0, true), 15u);
+    CHECK_EQ(nvn_warm_gate_fit(available, 2ull << 30, 150ull << 20, 0, 0, 15), 15u);
+    CHECK_EQ(nvn_warm_workers(8, available, 5, true), 5u);
+    CHECK_EQ(nvn_warm_workers(8, available, 0, false), 2u);
+    CHECK_EQ(nvn_warm_workers(4, available, 4, true), 3u);
+    CHECK_EQ(nvn_warm_workers(1, available, 1, true), 1u);
+}
+
+TEST(nvn_warm_gate_reserve_scales_with_device_memory)
+{
+    CHECK_EQ(nvn_warm_reserve_mb(8192), 1024u);
+    CHECK_EQ(nvn_warm_reserve_mb(16384), 2048u);
+    CHECK_EQ(nvn_warm_reserve_mb(65536), 4096u);
+    CHECK_EQ(nvn_warm_reserve_mb(0), 2048u);
+}
+
+TEST(nvn_warm_gate_demand_does_not_wait_for_memory)
+{
+    nvn_gate_src src = { fake_avail, fake_peak, fake_rss, fake_reset };
+    gate_avail = 3788ull << 20;
+    atomic_store(&gate_cur, 0);
+    nvn_gate_init(&src, 1, 4096ull << 20);
+    nvn_gate_set_lone_wait(1);
+    nvn_gate_enter();
+    nvn_gate_leave();
+    nvn_gate_set_lone_wait(2000);
+    CHECK_EQ(nvn_gate_lone_runs(), 0u);
+}
+
 TEST(nvn_warm_gate_lets_a_compile_finish_that_a_waiting_worker_needs)
 {
     /* Memory under the reserve, a warm-up worker inside the gate waiting for a library a draw's thread is making: the
@@ -109,6 +160,34 @@ TEST(nvn_warm_gate_lets_a_compile_finish_that_a_waiting_worker_needs)
 TEST(nvn_a_range_worker_never_claims_or_waits_for_a_pipeline)
 {
     CHECK_EQ(nvn_pipe_range_claim_check(), 0);
+}
+
+TEST(nvn_warm_gate_waits_once_in_each_memory_pressure_level)
+{
+    const uint64_t G = 1ull << 30;
+    nvn_gate_src src = { fake_avail, fake_peak, fake_rss, fake_reset };
+    atomic_store(&gate_cur, 0);
+    atomic_store(&gate_peak, 0);
+    nvn_gate_init(&src, 1, 2 * G);
+    nvn_gate_set_lone_wait(20);
+    const uint64_t levels[] = { G, G, G / 2, G / 2, 3 * G, G };
+    const uint32_t expected[] = { 1, 1, 2, 2, 2, 3 };
+    uint32_t waits[sizeof levels / sizeof *levels];
+    uint64_t start = rl_clock_ns();
+    for (unsigned i = 0; i < sizeof levels / sizeof *levels; i++) {
+        gate_avail = levels[i];
+        nvn_gate_enter_warm();
+        CHECK_EQ(nvn_gate_high_water(), 1u);
+        nvn_gate_leave();
+        waits[i] = nvn_gate_lone_runs();
+    }
+    uint64_t elapsed = rl_clock_ns() - start;
+    t_note("pressure fixture: %llu ns across six ordered admissions; timeout counts %u/%u/%u/%u/%u/%u\n",
+           (unsigned long long)elapsed, waits[0], waits[1], waits[2], waits[3], waits[4], waits[5]);
+    nvn_gate_set_lone_wait(2000);
+    nvn_gate_init(NULL, 8, 0);
+    for (unsigned i = 0; i < sizeof levels / sizeof *levels; i++)
+        CHECK_EQ(waits[i], expected[i]);
 }
 
 TEST(nvn_warm_gate_fit_counts_what_running_compiles_will_still_take)
@@ -292,6 +371,19 @@ static void async_nested(void *arg)
 }
 
 #if defined(RL_DEBUG_STUB) /* rl_log_tail reads the diagnostic snapshot ring. */
+TEST(nvn_device_log_names_the_active_driver_generation)
+{
+    static const struct rl_nvn_driver driver = { .generation = 1 };
+    rl_nvn_set_driver(&driver);
+    CHECK_EQ(nvn_generation(), 1u);
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes))
+        return;
+    char log[8192];
+    rl_log_tail(log, sizeof log, 24);
+    CHECK(strstr(log, "NVN1 device on ") != NULL);
+}
+
 static void hold_nvn_lock(void *arg)
 {
     nvn_lock_at(arg);
@@ -321,7 +413,7 @@ TEST(nvn_async_every_proc_has_a_class)
     const char *missing = nvn_async_unclassified();
     CHECK(missing == NULL);
     if (missing)
-        printf("no async class for %s\n", missing);
+        t_note("no async class for %s\n", missing);
 }
 
 TEST(nvn_async_worker_runs_items_in_order_and_drains)
@@ -354,6 +446,34 @@ static void tex_hold(void *arg)
     }
 }
 
+static void check_adjacent(void *arg)
+{
+    unsigned *seen = arg;
+    *seen = nvn_async_adjacent_submit(7);
+}
+
+TEST(nvn_only_adjacent_submits_on_the_same_queue_can_share_a_batch)
+{
+    nvn_async_drain();
+    nvn_render_thread_force(0);
+    atomic_store(&tex_gate, 0);
+    nvn_cmdset set = { 0 };
+    unsigned seen[5] = { 0 };
+    CHECK(nvn_async_post(tex_hold, NULL));
+    for (unsigned i = 0; i < 5; i++) {
+        if (i == 3)
+            CHECK(nvn_async_post_at("nvnQueueFenceSync", check_adjacent, &seen[i]));
+        else
+            CHECK(nvn_async_post_submit("nvnQueueSubmitCommands", check_adjacent, &seen[i], i == 2 ? 8 : 7, &set));
+    }
+    atomic_store(&tex_gate, 1);
+    nvn_async_drain();
+    nvn_render_thread_force(-1);
+    CHECK_EQ(seen[0], 1u);
+    for (unsigned i = 1; i < 5; i++)
+        CHECK_EQ(seen[i], 0u);
+}
+
 static void tex_read(void *arg)
 {
     uintptr_t i = (uintptr_t)arg;
@@ -384,6 +504,94 @@ TEST(nvn_queued_replay_sees_the_texture_as_it_was_posted_without_a_drain)
     CHECK_EQ(tex_seen[0], 0u);
     CHECK_EQ(tex_seen[1], 64u);
     CHECK_EQ(tex_seen[2], 128u);
+    nvn_render_thread_force(-1);
+}
+
+static void *pool_gate_open(void *arg)
+{
+    (void)arg;
+    struct timespec ts = { 0, 300 * 1000 * 1000 };
+    nanosleep(&ts, NULL);
+    atomic_store(&tex_gate, 1);
+    return NULL;
+}
+
+TEST(nvn_a_pool_init_waits_for_queued_replay_only_over_bytes_queued_commands_can_name)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t old = heap, fresh = heap + 0x100, over = heap + 0x200;
+    uint64_t at = heap + 0x100000, elsewhere = heap + 0x200000;
+    nvn_async_drain();
+    nvn_render_thread_force(0);
+    CHECK(nvn_pool_make(old, at, 0x40000, 0x18c));
+    atomic_store(&tex_gate, 0);
+    atomic_store(&async_n, 0);
+    CHECK(nvn_async_post(tex_hold, NULL));
+    CHECK(nvn_async_post(async_item, (void *)41));
+    pthread_t th;
+    CHECK_EQ(pthread_create(&th, NULL, pool_gate_open, NULL), 0);
+    CHECK(!nvn_pool_init_wait(fresh, elsewhere, 0x10000));
+    CHECK(nvn_async_pending() > 0u);
+    CHECK_EQ(atomic_load(&async_n), 0u);
+    CHECK(nvn_pool_init_wait(over, at + 0x10000, 0x10000));
+    CHECK_EQ(nvn_async_pending(), 0u);
+    CHECK_EQ(atomic_load(&async_n), 1u);
+    CHECK_EQ(atomic_load(&async_seen[0]), 41u);
+    pthread_join(th, NULL);
+    atomic_store(&tex_gate, 1);
+    CHECK(nvn_async_post(async_item, (void *)42));
+    CHECK(nvn_pool_init_wait(old, elsewhere, 0x10000));
+    CHECK_EQ(atomic_load(&async_n), 2u);
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, old, 0, 0, 0), RET);
+    nvn_render_thread_force(-1);
+}
+
+TEST(nvn_a_pool_made_again_over_its_kept_import_neither_drains_nor_leaves_a_gap)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t pool = heap, at = heap + 0x100000;
+    nvn_async_drain();
+    nvn_render_thread_force(0);
+    nvn_import_revalidates_force(0);
+    CHECK(nvn_pool_make(pool, at, 0x40000, 0x21));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    if (!T_NEED_VK(test_device_probe()) || !T_NEED_FEATURE("guest memory import", nvn_vk_can_import())) {
+        CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0, 0), RET);
+        nvn_import_revalidates_force(-1);
+        nvn_render_thread_force(-1);
+        return;
+    }
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0, 0), RET);
+    uint64_t cuts = nvn_pool_cuts();
+    atomic_store(&tex_gate, 0);
+    atomic_store(&async_n, 0);
+    CHECK(nvn_async_post(tex_hold, NULL));
+    CHECK(nvn_async_post(async_item, (void *)43));
+    pthread_t th;
+    CHECK_EQ(pthread_create(&th, NULL, pool_gate_open, NULL), 0);
+    CHECK_EQ(nvn_gpu_guest(gpu + 0x1230), at + 0x1230);
+    CHECK(!nvn_pool_init_wait(pool, at, 0x40000));
+    CHECK(nvn_pool_make(pool, at, 0x40000, 0x21));
+    CHECK(nvn_async_pending() > 0u);
+    CHECK_EQ(atomic_load(&async_n), 0u);
+    CHECK_EQ(nvn_pool_gpu(pool), gpu);
+    CHECK_EQ(nvn_gpu_guest(gpu + 0x1230), at + 0x1230);
+    CHECK_EQ(nvn_pool_cuts(), cuts);
+    CHECK(nvn_pool_init_wait(pool + 0x100, at + 0x10000, 0x40000));
+    CHECK_EQ(nvn_async_pending(), 0u);
+    CHECK_EQ(atomic_load(&async_n), 1u);
+    CHECK_EQ(atomic_load(&async_seen[0]), 43u);
+    pthread_join(th, NULL);
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0, 0), RET);
+    for (int round = 0; round < 3; round++) {
+        CHECK(nvn_pool_make(pool, at, 0x40000, 0x21));
+        CHECK_EQ(nvn_pool_gpu(pool), gpu);
+        CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0, 0), RET);
+        CHECK(!nvn_pool_init_wait(pool, at, 0x40000));
+    }
+    nvn_import_revalidates_force(-1);
     nvn_render_thread_force(-1);
 }
 
@@ -486,47 +694,77 @@ TEST(nvn_warm_registered_programs_advance_the_table_before_the_queue_drains)
     CHECK_EQ(nvn_warm_next(&c), 6u);
 }
 
+TEST(nvn_warm_defers_table_work_until_the_gap_between_frames)
+{
+    nvn_warm_cursor c = { .total = 2 };
+    nvn_frame_presented(1);
+    nvn_warm_activity(false);
+    CHECK_EQ(nvn_warm_next(&c), UINT32_MAX);
+    CHECK_EQ(c.next, 0u);
+    nvn_frame_presented(1);
+    CHECK_EQ(nvn_warm_next(&c), 0u);
+}
+
 TEST(nvn_warm_makes_the_rest_of_the_table_after_the_record_in_the_background)
 {
-    nvn_warm_plan p = nvn_warm_plan_for(NULL, 1100, 12000);
+    nvn_warm_plan p = nvn_warm_plan_for(NULL, 1100, 12000, 0);
     CHECK_EQ(p.total, 1100u);
     CHECK_EQ(p.extra, 12000u);
     CHECK(p.hold);
     CHECK(!p.table_counted);
-    p = nvn_warm_plan_for("registered", 1100, 12000);
+    p = nvn_warm_plan_for("registered", 1100, 12000, 0);
     CHECK_EQ(p.total, 1100u);
     CHECK_EQ(p.extra, 12000u);
-    p = nvn_warm_plan_for(NULL, 0, 12000);
+    p = nvn_warm_plan_for(NULL, 0, 12000, 0);
     CHECK_EQ(p.total, 12000u);
     CHECK_EQ(p.extra, 0u);
     CHECK(p.table_counted);
-    p = nvn_warm_plan_for("all", 1100, 12000);
+    p = nvn_warm_plan_for(NULL, 0, 12000, 1100);
+    CHECK_EQ(p.total, 1100u);
+    CHECK_EQ(p.extra, 10900u);
+    CHECK(p.hold);
+    p = nvn_warm_plan_for("all", 1100, 12000, 1100);
     CHECK_EQ(p.total, 13100u);
     CHECK_EQ(p.extra, 0u);
     CHECK(p.hold);
-    p = nvn_warm_plan_for("all-background", 1100, 12000);
+    p = nvn_warm_plan_for("all-background", 1100, 12000, 0);
     CHECK_EQ(p.total, 13100u);
     CHECK(!p.hold);
-    p = nvn_warm_plan_for("recorded", 1100, 12000);
+    p = nvn_warm_plan_for("recorded", 1100, 12000, 0);
     CHECK_EQ(p.total, 1100u);
     CHECK_EQ(p.extra, 0u);
     CHECK(p.hold);
-    p = nvn_warm_plan_for("recorded", 0, 12000);
+    p = nvn_warm_plan_for("recorded", 0, 12000, 0);
     CHECK_EQ(p.total, 12000u);
-    p = nvn_warm_plan_for("off", 1100, 12000);
+    p = nvn_warm_plan_for("off", 1100, 12000, 0);
     CHECK_EQ(p.total, 0u);
     CHECK_EQ(p.extra, 0u);
+}
+
+TEST(nvn_trained_warmup_never_sweeps_other_table_entries)
+{
+    nvn_warm_plan cold = nvn_warm_plan_for("trained", 0, 1, 0);
+    CHECK_EQ(cold.total, 1u);
+    CHECK_EQ(cold.extra, 0u);
+    CHECK(cold.table_counted);
+    nvn_warm_plan recorded = nvn_warm_plan_for("trained", 3, 1, 0);
+    CHECK_EQ(recorded.total, 4u);
+    CHECK_EQ(recorded.extra, 0u);
+    CHECK(recorded.table_counted);
+    nvn_warm_plan empty = nvn_warm_plan_for("trained", 3, 0, 0);
+    CHECK_EQ(empty.total, 3u);
+    CHECK_EQ(empty.extra, 0u);
 }
 
 TEST(nvn_warm_holds_the_first_submit_unless_background_compilation_is_requested)
 {
     unsetenv("RELIFT_PIPELINE_WARM_WAIT");
-    CHECK(nvn_warm_plan_for(NULL, 10982, 12000).hold);
-    CHECK(nvn_warm_plan_for("recorded", 10982, 12000).hold);
+    CHECK(nvn_warm_plan_for(NULL, 10982, 12000, 0).hold);
+    CHECK(nvn_warm_plan_for("recorded", 10982, 12000, 0).hold);
     setenv("RELIFT_PIPELINE_WARM_WAIT", "0", 1);
-    CHECK(!nvn_warm_plan_for("recorded", 10982, 12000).hold);
+    CHECK(!nvn_warm_plan_for("recorded", 10982, 12000, 0).hold);
     setenv("RELIFT_PIPELINE_WARM_WAIT", "1", 1);
-    CHECK(!nvn_warm_plan_for("all-background", 10982, 12000).hold);
+    CHECK(!nvn_warm_plan_for("all-background", 10982, 12000, 0).hold);
     unsetenv("RELIFT_PIPELINE_WARM_WAIT");
 }
 
@@ -632,6 +870,67 @@ TEST(nvn_watch_settled_past_map_changes_elsewhere_still_sees_a_later_one_over_it
     nvn_watch_map_settle_force(-1);
 }
 
+static void watch_answers(bool uffd, uint64_t off)
+{
+    setenv("RELIFT_NVN_UFFD_WATCH", uffd ? "1" : "0", 1);
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t group = 16 * hp, at = (heap + off + group - 1) / group * group;
+    nvn_watch a, b;
+    CHECK(!t_write(at + 5, 3).faulted);
+    uint64_t initial = nvn_watch_now();
+    CHECK(nvn_watch_start(&a, at, 4 * hp));
+    CHECK(!nvn_watch_cpu_after(at, 4 * hp, initial));
+    CHECK(nvn_watch_start(&b, at + group, 4 * hp));
+    CHECK(!nvn_watch_changed(&a));
+    CHECK(!nvn_watch_changed(&b));
+    CHECK(!t_write(at + hp + 5, 1).faulted);
+    CHECK(nvn_watch_changed_in(&a, at + hp + 5, 1));
+    CHECK(nvn_watch_cpu_changed(&a));
+    CHECK(!nvn_watch_changed(&b));
+    CHECK(nvn_watch_start(&a, at, 4 * hp));
+    nvn_watch_scan();
+    CHECK(!nvn_watch_changed(&a));
+    CHECK(!t_write(at + 2 * hp, 2).faulted);
+    CHECK(nvn_watch_changed(&a));
+    CHECK(nvn_watch_start(&b, at + group, 4 * hp));
+    nvn_watch_touch(at + group + hp, 8);
+    CHECK(nvn_watch_changed(&b));
+    CHECK(!nvn_watch_cpu_changed(&b));
+    nvn_watch x;
+    CHECK(nvn_watch_start_exact(&x, at + 4 * hp, 4 * hp));
+    uint64_t since = nvn_watch_now();
+    CHECK(!t_write(at + 8, 1).faulted);
+    CHECK(!nvn_watch_cpu_after(at + 4 * hp, 4 * hp, since));
+    CHECK(!t_write(at + 5 * hp + 3, 2).faulted);
+    CHECK(nvn_watch_cpu_after(at + 4 * hp, 4 * hp, since));
+    uint64_t pages, written;
+    nvn_watch_cpu_pages(at + 4 * hp, 4 * hp, since, &pages, &written);
+    CHECK_EQ(pages, 4);
+    CHECK_EQ(written, 1);
+    CHECK(nvn_watch_start_exact(&x, at + 4 * hp, 4 * hp));
+    since = nvn_watch_now();
+    nvn_watch_internal(true);
+    CHECK(!t_write(at + 6 * hp, 3).faulted);
+    nvn_watch_internal(false);
+    CHECK(!nvn_watch_cpu_after(at + 4 * hp, 4 * hp, since));
+    CHECK(!t_write(at + 7 * hp, 3).faulted);
+    CHECK(nvn_watch_cpu_after(at + 4 * hp, 4 * hp, since));
+    uint64_t faults, starts;
+    nvn_watch_stats(&faults, &starts);
+    uint64_t st[3];
+    nvn_watch_uffd_stats(st);
+    if (uffd && nvn_watch_uffd_active()) {
+        CHECK_EQ(faults, 0);
+        CHECK(st[0] > 0 && st[1] > 0);
+    } else {
+        CHECK(faults > 0);
+    }
+}
+TEST(nvn_watch_answers_with_mprotect) { watch_answers(false, 0x80000); }
+TEST(nvn_watch_answers_with_the_kernels_write_protection) { watch_answers(true, 0xc0000); }
+
 TEST(nvn_watch_sees_writes_to_watched_pages_only)
 {
     rl_ctx *c = t_boot(NULL);
@@ -659,7 +958,28 @@ TEST(nvn_watch_sees_writes_to_watched_pages_only)
     CHECK(!nvn_watch_changed(&w3));
     uint64_t faults, starts;
     nvn_watch_stats(&faults, &starts);
-    CHECK(faults >= 2 && starts >= 3);
+    CHECK((faults >= 2 || nvn_watch_uffd_active()) && starts >= 3);
+}
+
+TEST(nvn_exact_rearm_keeps_pending_mirror_bytes_inaccessible)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t at = t_heap(c, 0x400000), hp = hos.vm.host_page;
+    nvn_watch w;
+    CHECK(nvn_watch_start_exact(&w, at, hp));
+    bool was = nvn_watch_internal(true);
+    CHECK(!t_write(at, 1).faulted);
+    nvn_watch_internal(was);
+    CHECK(nvn_track_pend_claim(at));
+    nvn_track_pend_release(at, true);
+    nvn_track_pend_protect(at, hp);
+    nvn_watch_rearm_layer_opened();
+    CHECK(nvn_track_pend_any(at, hp));
+    CHECK_EQ(*(const volatile uint8_t *)(t_mem() + at), 1);
+    CHECK(!nvn_track_pend_any(at, hp));
+    uint64_t since = nvn_watch_now();
+    CHECK(!t_write(at, 2).faulted);
+    CHECK(nvn_watch_cpu_after(at, hp, since));
 }
 
 TEST(nvn_an_exact_watch_sees_a_cpu_write_after_a_fault_elsewhere_in_its_group)
@@ -685,6 +1005,46 @@ TEST(nvn_an_exact_watch_sees_a_cpu_write_after_a_fault_elsewhere_in_its_group)
     nvn_watch_internal(false);
     CHECK(!nvn_watch_cpu_after(at + 4 * hp, 4 * hp, since));
 }
+
+#if defined(RL_NATIVE_EXEC) && defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__))
+TEST(nvn_registered_native_text_and_island_stores_are_cpu_writes)
+{
+#if defined(__x86_64__)
+    static const uint8_t store[] = { 0x40, 0x88, 0x37, 0xc3 };
+#else
+    static const uint32_t store[] = { 0x39000001, 0xd65f03c0 };
+#endif
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    CHECK(heap != 0);
+    uint64_t hp = hos.vm.host_page;
+    uint8_t *code = mmap(NULL, hp, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    CHECK(code != MAP_FAILED);
+    const unsigned offsets[] = { 64, 0, 128 };
+    for (unsigned i = 0; i < 3; i++)
+        memcpy(code + offsets[i], store, sizeof store);
+    __builtin___clear_cache((char *)code, (char *)code + hp);
+    CHECK_EQ(mprotect(code, hp, PROT_READ | PROT_EXEC), 0);
+    CHECK(rl_own_code_add((uintptr_t)code, (uintptr_t)code + 64));
+    CHECK(rl_own_code_add((uintptr_t)code + 128, (uintptr_t)code + 128 + sizeof store));
+
+    typedef void (*write_byte)(volatile uint8_t *, unsigned);
+    nvn_watch_device_runs_on_cpu(true);
+    nvn_watch watches[3];
+    for (unsigned i = 0; i < 3; i++) {
+        uint64_t group = 16 * hp;
+        uint64_t at = (heap + group - 1) / group * group + (i + 1) * group;
+        volatile uint8_t *dst = hos.vm.base + at;
+        CHECK(nvn_watch_start_exact(&watches[i], at, hp));
+        uint64_t since = nvn_watch_now();
+        ((write_byte)(code + offsets[i]))(dst, 31 + i);
+        CHECK_EQ(*dst, 31 + i);
+        CHECK_EQ(nvn_watch_cpu_after(at, hp, since), i != 0);
+    }
+    nvn_watch_device_runs_on_cpu(false);
+    CHECK_EQ(munmap(code, hp), 0);
+}
+#endif
 
 /** A range that covers a host page in part counts a fault on it only when the fault lies inside the range. */
 TEST(nvn_cpu_after_counts_a_partial_page_only_for_a_write_inside_the_range)
@@ -803,7 +1163,7 @@ TEST(nvn_watch_sees_writes_across_stamp_groups)
     uint64_t hp = hos.vm.host_page;
     uint64_t at = (heap + 0x40000 + 64 * hp - 1) / (64 * hp) * (64 * hp) + 8 * hp;
     uint64_t size = 160 * hp;
-    if (at + size + 8 * hp > heap + 0x800000)
+    if (!T_PREREQUISITE("host pages fit the watch fixture", at + size + 8 * hp <= heap + 0x800000))
         return;
     nvn_watch w;
     CHECK(nvn_watch_start(&w, at, size));
@@ -1008,11 +1368,11 @@ static void *sync_direct_waiter(void *arg)
  */
 TEST(nvn_sync_wait_on_submitted_batches_does_not_wait_for_later_render_thread_jobs)
 {
-    uint64_t seq = nvn_vk_test_submit_batch();
-    if (!seq) {
-        fprintf(stderr, "nvn_sync_wait_on_submitted_batches_does_not_wait_for_later_render_thread_jobs: no host Vulkan device, skipped\n");
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("timeline semaphores", probes.timelines))
         return;
-    }
+    uint64_t seq = nvn_vk_test_submit_batch();
+    CHECK(seq != 0);
     nvn_async_drain();
     nvn_render_thread_force(1);
     sd.c = t_boot(NULL);
@@ -1042,6 +1402,28 @@ TEST(nvn_sync_wait_on_submitted_batches_does_not_wait_for_later_render_thread_jo
     nvn_render_thread_force(-1);
 }
 
+TEST(nvn_submit_failure_is_not_a_device_skip)
+{
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (!pid) {
+        if (unsetenv("RELIFT_VK_REQUIRE") != 0)
+            _exit(1);
+        nvn_vk_test_fail_submit(1);
+        nvn_sync_wait_on_submitted_batches_does_not_wait_for_later_render_thread_jobs();
+        int rc = t_result();
+        nvn_probes probes;
+        if (nvn_vk_probes(&probes) && probes.timelines) {
+            const char *lost = nvn_vk_lost_text();
+            _exit(rc == 1 && lost && strstr(lost, "a test made the submit fail") ? 0 : 1);
+        }
+        _exit(rc == 77 ? 77 : 1);
+    }
+    int st = 0;
+    CHECK_EQ(waitpid(pid, &st, 0), pid);
+    T_CHECK_CHILD(st, "submit regression needs a device with timeline semaphores");
+}
+
 /** @brief A fence job queued behind the held one: it signals sd.sync at sd_fence_seq when the render thread runs it. */
 static uint64_t sd_fence_seq;
 
@@ -1059,11 +1441,11 @@ static void sd_fence_job(void *arg)
  */
 TEST(nvn_sync_wait_on_a_sync_a_queued_job_signals_waits_for_the_queue)
 {
-    uint64_t old = nvn_vk_test_submit_batch();
-    if (!old) {
-        fprintf(stderr, "nvn_sync_wait_on_a_sync_a_queued_job_signals_waits_for_the_queue: no host Vulkan device, skipped\n");
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("timeline semaphores", probes.timelines))
         return;
-    }
+    uint64_t old = nvn_vk_test_submit_batch();
+    CHECK(old != 0);
     nvn_async_drain();
     nvn_render_thread_force(1);
     sd.c = t_boot(NULL);
@@ -1071,8 +1453,10 @@ TEST(nvn_sync_wait_on_a_sync_a_queued_job_signals_waits_for_the_queue)
     sd.sync = heap + 0x500;
     CHECK_EQ(call(sd.c, nvnh_nvnSyncInitialize, sd.sync, heap, 0, 0), RET);
     old = nvn_vk_test_submit_batch();
+    CHECK(old != 0);
     nvn_sync_signal_at(sd.sync, old);
     sd_fence_seq = nvn_vk_test_submit_batch();
+    CHECK(sd_fence_seq != 0);
     atomic_store(&tex_gate, 0);
     atomic_store(&sd.done, 0);
     CHECK(nvn_async_post_at("nvnQueueSubmitCommands", tex_hold, NULL));
@@ -1156,13 +1540,13 @@ TEST(nvn_pools_report_the_memory_they_were_initialized_over)
     CHECK_EQ(c->x[0], 0);
 }
 
-TEST(nvn_fast_clear_depth_is_accepted_like_the_drivers_while_its_table_has_room)
+TEST(nvn_fast_clear_depth_rejects_uninitialized_device)
 {
     rl_ctx *c = t_boot(NULL);
     uint64_t heap = t_heap(c, 0x1000);
     c->v[0].d[0] = 0;
     CHECK_EQ(call(c, nvnh_nvnDeviceRegisterFastClearDepth, heap, 0, 0, 0), RET);
-    CHECK_EQ(c->x[0], 1);
+    CHECK_EQ(c->x[0], 0);
 }
 
 TEST(nvn_color_reduction_hints_keep_their_arguments_in_command_order)
@@ -1199,8 +1583,7 @@ TEST(nvn_command_buffer_settings_relift_has_no_use_for_return_and_record_nothing
     CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
     nvn_proc_fn *const procs[] = {
         nvnh_nvnCommandBufferSetStencilCullCriteria,   nvnh_nvnCommandBufferOverrideSubtileSize,
-        nvnh_nvnCommandBufferSetSubpixelPrecisionBias, nvnh_nvnCommandBufferDiscardColor,
-        nvnh_nvnCommandBufferDiscardDepthStencil,
+        nvnh_nvnCommandBufferDiscardColor, nvnh_nvnCommandBufferDiscardDepthStencil,
     };
     for (size_t i = 0; i < sizeof procs / sizeof procs[0]; i++)
         CHECK_EQ(call(c, procs[i], cb, 1, 2, 3), RET);
@@ -1265,6 +1648,29 @@ TEST(nvn_dlss_parameters_read_as_the_setters_store_them)
 /** @brief From nvn_vk.h (see above). */
 bool nvn_scene_shape(bool have, uint32_t sw, uint32_t sh, uint32_t ntex, uint32_t nimg, uint32_t tw, uint32_t th,
                      uint32_t ow, uint32_t oh);
+float nvn_scene_detail(const rl_scene_upscale *d, const char *key, const uint8_t *push, uint32_t bytes);
+
+TEST(nvn_scene_detail_only_reads_the_matched_pass_push_range)
+{
+    rl_scene_upscale d = { .color_transfer = RL_UPSCALE_TRANSFER_SQRT, .detail_program = "0123456789abcdef",
+                           .detail_offset = 4 };
+    uint8_t push[8] = { 0 };
+    float strength = 2.5f;
+    memcpy(push + 4, &strength, sizeof strength);
+    CHECK(nvn_scene_detail(&d, "0123456789abcdef01", push, 8) == strength);
+    CHECK(nvn_scene_detail(&d, "0123456789abcdee01", push, 8) == 0);
+    CHECK(nvn_scene_detail(&d, d.detail_program, push, 7) == 0);
+    CHECK(nvn_scene_detail(&d, d.detail_program, NULL, 0) == 0);
+    d.detail_offset = UINT32_MAX;
+    CHECK(nvn_scene_detail(&d, d.detail_program, push, 8) == 0);
+    d.detail_offset = 4;
+    d.color_transfer = RL_UPSCALE_TRANSFER_LINEAR;
+    CHECK(nvn_scene_detail(&d, d.detail_program, push, 8) == 0);
+    d.color_transfer = RL_UPSCALE_TRANSFER_SQRT;
+    strength = NAN;
+    memcpy(push + 4, &strength, sizeof strength);
+    CHECK(nvn_scene_detail(&d, d.detail_program, push, 8) == 0);
+}
 
 TEST(nvn_a_scene_upscale_pass_is_known_by_its_shape)
 {
@@ -1308,6 +1714,54 @@ TEST(nvn_dlss_builder_texture_ids_round_trip_through_the_builder)
     CHECK_EQ(call(c, nvnh_nvnDlssNetworkBuilderGetTextureIDs, builder, out, 0, 0), RET);
     for (uint32_t i = 0; i < 32; i++)
         CHECK_EQ(rl_ld32(t_mem(), out + 4 * i), 1000 + i);
+}
+
+static uint64_t dlss_test_output_resolution(rl_ctx *c, uint8_t *mem)
+{
+    rl_st32(mem, c->x[1], 1280);
+    rl_st32(mem, c->x[2], 720);
+    return c->x[30];
+}
+
+static uint64_t dlss_test_builder_default(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    c->x[0] = 0;
+    return c->x[30];
+}
+
+static uint64_t dlss_test_driver_loader(rl_ctx *c, uint8_t *mem)
+{
+    c->x[0] = t_code(strcmp((const char *)mem + c->x[0], "nvnDlssNetworkBuilderGetOutputResolution") ? 1 : 0);
+    return c->x[30];
+}
+
+const char *rl_menu_choice_unavailable(const rl_setting_def *d, uint32_t i, char *why, size_t size);
+
+TEST(nvn_dlss_network_enables_temporal_choices_before_evaluation)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000);
+    c->sp = heap + 0x10000;
+    t_guest_fns((const uint64_t[]){ t_code(0), t_code(1), t_code(2) },
+                (rl_fn[]){ dlss_test_output_resolution, dlss_test_builder_default, dlss_test_driver_loader }, 3);
+    const rl_switch_hook *hook = rl_nvn_switch_hook();
+    uint64_t code_free = 0x9000000ull;
+    CHECK_EQ(hook->start(hook->user, &code_free), 0);
+    rl_dispatch_view(c);
+    hook->defined(hook->user, "nvnBootstrapLoaderInternal", t_code(2));
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("picture.upscaler", "taa"), RL_SETTING_OK);
+    const rl_setting_def *up = rl_settings_def("picture.upscaler");
+    CHECK(up != NULL);
+    char why[128];
+    CHECK(rl_menu_choice_unavailable(up, RL_UPSCALE_TAA, why, sizeof why));
+    CHECK_EQ(call(c, nvnh_nvnDlssNetworkInitialize, heap + 0x100, heap + 0x800, 0, 0), RET);
+    CHECK_EQ(c->x[0], 1u);
+    CHECK(!rl_upscale_window_off());
+    CHECK(!rl_menu_choice_unavailable(up, RL_UPSCALE_TAA, why, sizeof why));
+    CHECK_EQ(call(c, nvnh_nvnDlssNetworkFinalize, heap + 0x100, 0, 0, 0), RET);
+    CHECK(rl_menu_choice_unavailable(up, RL_UPSCALE_TAA, why, sizeof why));
 }
 
 TEST(nvn_dlss_state_procs_stay_the_drivers_and_work_procs_do_not)
@@ -1447,6 +1901,74 @@ TEST(nvn_command_buffer_records_and_submits)
     CHECK_EQ(call(c, nvnh_nvnQueueSubmitCommands, queue, 1, handles, 0), RL_PENDING);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferFinalize, cb, 0, 0, 0), RET);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RL_PENDING);
+}
+
+TEST(nvn_recording_keeps_ordered_snapshots_with_sparse_pointer_commands)
+{
+    enum { DRAW_COUNT = 31, CB = 0x800, DATA = 8, SNAP_BYTES = 104 };
+    rl_ctx c = { 0 };
+    uint8_t mem[DATA + SNAP_BYTES];
+    uint8_t expected[SNAP_BYTES];
+    for (unsigned i = 0; i < sizeof expected; i++)
+        expected[i] = (uint8_t)(i + 1);
+    memcpy(mem + DATA, expected, sizeof expected);
+
+    const struct {
+        uint32_t op;
+        uint64_t args[4];
+        uint64_t kept[4];
+    } cases[] = {
+        { UINT32_MAX, { 9, 8, 7, 6 }, { 9, 8, 7, 6 } },
+        { NVN_CMD_SET_BLEND_COLOR, { DATA, 8, 7, 6 }, { NVN_SNAP, 8, 7, 6 } },
+        { NVN_CMD_CLEAR_TEXTURE,
+          { 9, DATA + 16, DATA + 32, DATA + 56 },
+          { 9, NVN_SNAP | 16, NVN_SNAP | 32, NVN_SNAP | 56 } },
+        { NVN_CMD_SET_VIEWPORTS, { 1, 2, DATA + 72, 6 }, { 1, 2, NVN_SNAP | 72, 6 } },
+        { NVN_CMD_SET_VIEWPORTS, { 1, 0, DATA, 6 }, { 1, 0, NVN_SNAP | SNAP_BYTES, 6 } },
+    };
+
+    c.x[0] = CB;
+    c.x[30] = RET;
+    CHECK_EQ(nvnh_nvnCommandBufferInitialize(&c, mem), RET);
+    CHECK_EQ(c.x[0], 1u);
+    c.x[0] = CB;
+    CHECK_EQ(nvnh_nvnCommandBufferBeginRecording(&c, mem), RET);
+    for (unsigned j = 0; j < DRAW_COUNT + sizeof cases / sizeof cases[0]; j++) {
+        c.x[0] = CB;
+        for (unsigned i = 1; i < 8; i++)
+            c.x[i] = 16 * j + i;
+        for (unsigned i = 0; i < 8; i++)
+            c.v[i].d[0] = 32 * j + i;
+        uint32_t op = NVN_CMD_DRAW_ARRAYS;
+        if (j >= DRAW_COUNT) {
+            op = cases[j - DRAW_COUNT].op;
+            memcpy(c.x + 1, cases[j - DRAW_COUNT].args, sizeof cases[0].args);
+        }
+        CHECK_EQ(nvn_cmd_record(&c, mem, op), RET);
+    }
+    memset(mem + DATA, 0xff, sizeof expected);
+    c.x[0] = CB;
+    CHECK_EQ(nvnh_nvnCommandBufferEndRecording(&c, mem), RET);
+    const uint64_t handle = c.x[0];
+    const nvn_cmdset *set = nvn_cmdset_of(handle);
+    CHECK(set != NULL);
+    CHECK_EQ(set->n, DRAW_COUNT + sizeof cases / sizeof cases[0]);
+    CHECK_EQ(set->nbytes, sizeof expected);
+    CHECK(memcmp(set->bytes, expected, sizeof expected) == 0);
+    for (unsigned j = 0; j < set->n; j++) {
+        const nvn_cmd *cmd = &set->cmds[j];
+        CHECK_EQ(cmd->op, j < DRAW_COUNT ? NVN_CMD_DRAW_ARRAYS : cases[j - DRAW_COUNT].op);
+        CHECK_EQ(cmd->x[0], CB);
+        for (unsigned i = 1; i < 8; i++) {
+            uint64_t arg = j >= DRAW_COUNT && i <= 4 ? cases[j - DRAW_COUNT].kept[i - 1] : 16 * j + i;
+            CHECK_EQ(cmd->x[i], arg);
+        }
+        for (unsigned i = 0; i < 8; i++)
+            CHECK_EQ(cmd->d[i], 32 * j + i);
+    }
+    nvn_cmdset_free(handle);
+    c.x[0] = CB;
+    CHECK_EQ(nvnh_nvnCommandBufferFinalize(&c, mem), RET);
 }
 
 /** Records one stencil-ref command into buffer cb and returns the set's handle. */
@@ -1781,6 +2303,223 @@ static void check_arena(rl_ctx *c, uint64_t cb, bool control, uint64_t size, uin
     CHECK_EQ(c->x[0] + used, size);
 }
 
+static uint64_t inline_source_handles[2];
+
+static uint64_t refill_inline_copy(rl_ctx *c, uint8_t *mem)
+{
+    if (!c->x[1]) {
+        nvn_cmdset_free(inline_source_handles[0]);
+        nvn_cmdset_free(inline_source_handles[1]);
+    }
+    return refill_memory(c, mem);
+}
+
+TEST(nvn_inline_copy_owns_nested_views_after_source_retirement)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), src = heap + 0x400, dst = heap + 0x800;
+    uint64_t handles = heap + 0x1800, view = heap + 0x1900, views = heap + 0x1a00, colors = heap + 0x1b00;
+    uint64_t code_free = 0x9000000ull;
+    uint8_t *mem = t_mem();
+    c->sp = heap + 0x100000;
+    t_guest_fns((const uint64_t[]){ t_code(0) }, (rl_fn[]){ refill_inline_copy }, 1);
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    CHECK_EQ(h->start(h->user, &code_free), 0);
+    rl_dispatch_view(c);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, src, heap, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, src, 0, 0, 0), RET);
+    memset(mem + view, 0x65, NVN_VIEW_BYTES);
+    rl_st64(mem, views, view);
+    rl_st64(mem, colors, 0x12345678);
+    c->x[4] = c->x[5] = 0;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetRenderTargets, src, 1, colors, views), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, src, 0, 0, 0), RET);
+    uint64_t inner = c->x[0];
+    rl_st64(mem, handles, inner);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, src, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferCallCommands, src, 1, handles, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetStencilRef, src, 1, 9, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, src, 0, 0, 0), RET);
+    uint64_t outer = c->x[0];
+    rl_st64(mem, handles, outer);
+    memset(mem + view, 0x27, NVN_VIEW_BYTES);
+    memset(mem + views, 0, 8);
+    memset(mem + colors, 0, 8);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, dst, heap, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddControlMemory, dst, heap + 0x1500, 16, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, dst, 0, 0, 0), RET);
+    refill_count[0] = refill_count[1] = 0;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetMemoryCallback, dst, t_code(0), 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetMemoryCallbackData, dst, dst + 0x400, 0, 0), RET);
+    inline_source_handles[0] = inner;
+    inline_source_handles[1] = outer;
+    CHECK_EQ(nvn_proc_call(c, mem, "nvnCommandBufferCopyCommands", (uint64_t[]){ dst, 1, handles }, 3, NULL), RL_OK);
+    CHECK_EQ(refill_count[0], 1);
+    CHECK(!nvn_cmdset_of(inner) && !nvn_cmdset_of(outer));
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferFinalize, src, 0, 0, 0), RET);
+    memset(mem + handles, 0, 8);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, dst, 0, 0, 0), RET);
+    const nvn_cmdset *set = nvn_cmdset_of(c->x[0]);
+    CHECK(set && set->n == 2);
+    nvn_sched_item *items;
+    uint32_t n;
+    uint64_t bad = 0;
+    CHECK_EQ(nvn_sched_flatten(set, &items, &n, &bad), 0);
+    CHECK_EQ(n, 2);
+    CHECK_EQ(items[0].e->op, NVN_CMD_SET_RENDER_TARGETS);
+    uint64_t kept_color = 0, kept_view = 0;
+    const void *color_list = nvn_cmd_bytes(items[0].s, items[0].e->x[2]);
+    const void *view_list = nvn_cmd_bytes(items[0].s, items[0].e->x[3]);
+    CHECK(color_list && view_list);
+    memcpy(&kept_color, color_list, sizeof kept_color);
+    memcpy(&kept_view, view_list, sizeof kept_view);
+    CHECK_EQ(kept_color, 0x12345678);
+    const uint8_t *bytes = nvn_cmd_bytes(items[0].s, kept_view);
+    CHECK(bytes);
+    for (unsigned i = 0; i < NVN_VIEW_BYTES; i++)
+        CHECK_EQ(bytes[i], 0x65);
+    CHECK_EQ(items[1].e->op, NVN_CMD_SET_STENCIL_REF);
+    CHECK_EQ(items[1].e->x[2], 9);
+    nvn_sched_items_release(items, n);
+    free(items);
+    check_arena(c, dst, false, 512, 20);
+    check_arena(c, dst, true, 256, 40);
+    CHECK_EQ(refill_count[1], 1);
+}
+
+static uint64_t call_placed(rl_ctx *c, uint64_t (*fn)(rl_ctx *, uint8_t *), uint64_t a, uint64_t b, uint64_t d, uint64_t e)
+{
+    c->x[0] = a;
+    c->x[1] = b;
+    c->x[2] = d;
+    c->x[3] = e;
+    c->x[30] = RET;
+    return fn(c, t_mem());
+}
+
+typedef struct placement_case {
+    pthread_mutex_t lock;
+    pthread_cond_t ready;
+    uint64_t device, memory;
+    void *page;
+    bool entered, copied, early;
+    uint64_t unmap_result;
+} placement_case;
+
+static VkResult placement_allocate(VkDevice dev, const VkMemoryAllocateInfo *info,
+                                   const VkAllocationCallbacks *allocator, VkDeviceMemory *memory)
+{
+    (void)info;
+    (void)allocator;
+    *memory = (VkDeviceMemory)dev;
+    return VK_SUCCESS;
+}
+
+static void placement_free(VkDevice dev, VkDeviceMemory memory, const VkAllocationCallbacks *allocator)
+{
+    (void)dev;
+    (void)memory;
+    (void)allocator;
+}
+
+static VkResult placement_map(VkDevice dev, const VkMemoryMapInfoKHR *info, void **ptr)
+{
+    const VkMemoryMapPlacedInfoEXT *placed = info->pNext;
+    *ptr = ((placement_case *)dev)->page = placed->pPlacedAddress;
+    return VK_SUCCESS;
+}
+
+static VkResult placement_unmap(VkDevice dev, const VkMemoryUnmapInfoKHR *info)
+{
+    placement_case *p = (placement_case *)dev;
+    if (!(info->flags & VK_MEMORY_UNMAP_RESERVE_BIT_EXT))
+        return VK_ERROR_UNKNOWN;
+    struct timespec until;
+    timespec_get(&until, TIME_UTC);
+    until.tv_sec++;
+    pthread_mutex_lock(&p->lock);
+    p->entered = true;
+    pthread_cond_broadcast(&p->ready);
+    while (!p->copied && !pthread_cond_timedwait(&p->ready, &p->lock, &until)) {}
+    p->early = p->copied;
+    pthread_mutex_unlock(&p->lock);
+    return VK_SUCCESS;
+}
+
+static int placement_vm_set(void *user, uint64_t addr, uint64_t size, uint32_t perm, int content)
+{
+    (void)user;
+    return rl_hos_reserved_set(addr, size, perm, content);
+}
+
+static void *placement_retire(void *arg)
+{
+    placement_case *p = arg;
+    rl_ctx c = { 0 };
+    p->unmap_result = call_placed(&c, vkh_vkUnmapMemory, p->device, p->memory, 0, 0);
+    return NULL;
+}
+
+TEST(nvn_inline_copy_waits_for_forwarded_placed_unmap_to_publish_permissions)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), cb = heap + 0x400, code_free = 0x9000000ull;
+    uint8_t *mem = t_mem();
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    CHECK_EQ(h->start(h->user, &code_free), 0);
+    rl_dispatch_view(c);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, heap, 0, 0), RET);
+    uint64_t source = record_one(c, cb, 7);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    placement_case p = { .lock = PTHREAD_MUTEX_INITIALIZER, .ready = PTHREAD_COND_INITIALIZER };
+    vkf_dev d = { .lock = PTHREAD_MUTEX_INITIALIZER, .mems = vkf_map_new(), .map_mode = RL_VK_MAP_PLACED };
+    d.type_flags[0] = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+    d.fns.f[VKG_vkAllocateMemory] = (void (*)(void))placement_allocate;
+    d.fns.f[VKG_vkFreeMemory] = (void (*)(void))placement_free;
+    d.fns.f[VKG_vkMapMemory2KHR] = (void (*)(void))placement_map;
+    d.fns.f[VKG_vkUnmapMemory2KHR] = (void (*)(void))placement_unmap;
+    vkf_obj *obj = vkf_obj_add(VKG_KIND_VkDevice, &p, NULL, &d.fns);
+    CHECK(obj);
+    obj->dev = &d;
+    p.device = vkf_id(obj);
+    rl_vk_config saved = vkf.cfg;
+    vkf.cfg = (rl_vk_config){ .vm = &hos.vm, .vm_set = placement_vm_set,
+                              .map_base = heap + 0x10000, .map_size = 0x10000 };
+    VkMemoryAllocateInfo ai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = 4096 };
+    memcpy(mem + heap + 0x1000, &ai, sizeof ai);
+    CHECK_EQ(call_placed(c, vkh_vkAllocateMemory, p.device, heap + 0x1000, 0, heap + 0x2000), RET);
+    CHECK_EQ(c->x[0], VK_SUCCESS);
+    p.memory = rl_ld64(mem, heap + 0x2000);
+    c->x[5] = heap + 0x2000;
+    CHECK_EQ(call_placed(c, vkh_vkMapMemory, p.device, p.memory, 0, VK_WHOLE_SIZE), RET);
+    CHECK_EQ(c->x[0], VK_SUCCESS);
+    uint64_t list = rl_ld64(mem, heap + 0x2000);
+    rl_st64(mem, list, source);
+    pthread_t retire;
+    CHECK_EQ(pthread_create(&retire, NULL, placement_retire, &p), 0);
+    pthread_mutex_lock(&p.lock);
+    while (!p.entered)
+        pthread_cond_wait(&p.ready, &p.lock);
+    pthread_mutex_unlock(&p.lock);
+    uint64_t result = call(c, nvnh_nvnCommandBufferCopyCommands, cb, 1, list, 0);
+    pthread_mutex_lock(&p.lock);
+    p.copied = true;
+    pthread_cond_broadcast(&p.ready);
+    pthread_mutex_unlock(&p.lock);
+    CHECK_EQ(pthread_join(retire, NULL), 0);
+    rl_ctx cleanup = { 0 };
+    CHECK_EQ(call_placed(&cleanup, vkh_vkFreeMemory, p.device, p.memory, 0, 0), RET);
+    vkf.cfg = saved;
+    vkf_obj_remove(obj);
+    vkf_map_free(d.mems);
+    pthread_mutex_destroy(&d.lock);
+    pthread_cond_destroy(&p.ready);
+    pthread_mutex_destroy(&p.lock);
+    CHECK_EQ(p.unmap_result, RET);
+    CHECK(!p.early);
+    CHECK_EQ(result, RL_PENDING);
+}
+
 TEST(nvn_command_buffer_refills_and_resumes_the_interrupted_command)
 {
     rl_ctx *c = t_boot(NULL);
@@ -1840,6 +2579,27 @@ TEST(nvn_command_buffer_callback_enables_are_independent)
     CHECK_EQ(refill_count[1], 1);
     check_arena(c, cb, false, 512, 16);
     check_arena(c, cb, true, 16, 16);
+}
+
+TEST(nvn_subpixel_bias_accounts_for_sixteen_method_words)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), cb = heap + 0x400;
+    static const struct rl_nvn_driver driver = { .generation = 1 };
+    rl_nvn_set_driver(&driver);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, heap, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddControlMemory, cb, heap, 256, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, cb, heap, 0, 256), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetSubpixelPrecisionBias, cb, 3, 7, 0), RET);
+    check_arena(c, cb, false, 256, 64);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    const nvn_cmdset *set = nvn_cmdset_of(c->x[0]);
+    CHECK(set);
+    CHECK_EQ(set->n, 1u);
+    CHECK_EQ(set->cmds[0].x[1], 3u);
+    CHECK_EQ(set->cmds[0].x[2], 7u);
+    rl_nvn_set_driver(NULL);
 }
 
 TEST(nvn_command_buffer_counts_generation_specific_clear_and_compute_packets)
@@ -2070,8 +2830,8 @@ static bool write_table(const char *dir)
 static bool make_scratch(char dir[PATH_MAX])
 {
     const char *base = getenv("TMPDIR");
-    snprintf(dir, PATH_MAX, "%s/relift-rlspv-XXXXXX", base && *base ? base : "/tmp");
-    return mkdtemp(dir) != NULL;
+    int size = snprintf(dir, PATH_MAX, "%s/relift-rlspv-XXXXXX", base && *base ? base : "/tmp");
+    return size >= 0 && size < PATH_MAX && mkdtemp(dir) != NULL;
 }
 
 TEST(nvn_reads_compressed_translation_table)
@@ -2142,6 +2902,61 @@ static int iface_child(const char *dir)
     return 0;
 }
 
+TEST(nvn_kernel_names_match_beyond_the_hash)
+{
+    char dir[PATH_MAX], path[PATH_MAX + 16];
+    CHECK(make_scratch(dir));
+    snprintf(path, sizeof path, "%s/table.rlspi", dir);
+    const char *long_name = "synthetic_kernel_long_name";
+    const char *names[] = { "costarring", "liquid", "costarring", "synthetic_kernel_long_xame", long_name };
+    const char *hash_names[] = { "costarring", "liquid", "costarring", long_name, long_name };
+    uint8_t t[12 + 5 * 40 + 14 * 16] = "RLSPI006";
+    put_le(t + 8, 5, 4);
+    size_t first = 0;
+    for (unsigned i = 0; i < 5; ++i) {
+        const size_t len = strlen(names[i]);
+        const size_t chunks = (len + 11) / 12;
+        uint8_t *entry = t + 12 + i * 40;
+        entry[0] = (uint8_t)(1 + i);
+        put_le(entry + 32, first, 4);
+        put_le(entry + 36, 1 + chunks, 4);
+        uint8_t *r = t + 12 + 5 * 40 + first * 16;
+        put_le(r, NVN_IFACE_KERNEL_NAME, 4);
+        put_le(r + 4, nvn_kernel_name_hash(hash_names[i]), 4);
+        put_le(r + 8, len, 4);
+        put_le(r + 12, 1, 4);
+        for (size_t k = 0; k < chunks; ++k) {
+            size_t left = len - k * 12;
+            uint8_t *part = r + (k + 1) * 16;
+            put_le(part, NVN_IFACE_KERNEL_BYTES, 4);
+            memcpy(part + 4, names[i] + k * 12, left < 12 ? left : 12);
+        }
+        first += 1 + chunks;
+    }
+    CHECK_EQ(sizeof t, 12 + 5 * 40 + first * 16);
+    FILE *f = fopen(path, "wb");
+    CHECK(f && fwrite(t, 1, sizeof t, f) == sizeof t && fclose(f) == 0);
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (pid == 0) {
+        setenv("RELIFT_NVN_TABLES", dir, 1);
+        nvn_shader_tables_reopen();
+        char key[65];
+        if (!nvn_shader_find_kernel("liquid", key) || strncmp(key, "02", 2))
+            _exit(1);
+        if (nvn_shader_find_kernel("costarring", key))
+            _exit(2);
+        if (!nvn_shader_find_kernel(long_name, key) || strncmp(key, "05", 2))
+            _exit(3);
+        _exit(0);
+    }
+    int st = 0;
+    CHECK(waitpid(pid, &st, 0) == pid);
+    CHECK(WIFEXITED(st));
+    CHECK_EQ(WEXITSTATUS(st), 0);
+    nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
+}
+
 TEST(nvn_iface_keeps_every_record)
 {
     char dir[PATH_MAX];
@@ -2168,7 +2983,7 @@ TEST(nvn_iface_keeps_every_record)
 TEST(nvn_shader_tables_child)
 {
     const char *want = getenv("RL_SHADER_EXPECT");
-    if (!want)
+    if (!T_PREREQUISITE("RL_SHADER_EXPECT is set", want != NULL))
         return;
     /* This child alone exercises the executable-relative default. The general
      * constructor always scrubs inherited paths, even on re-exec. */
@@ -2254,6 +3069,263 @@ TEST(nvn_shader_tables_follow_the_executable)
     CHECK(run_copy(exe, moved, "missing"));
     nftw(root, rm_entry, 8, FTW_DEPTH | FTW_PHYS);
 }
+
+#if defined(__linux__) && !defined(__ANDROID__)
+static void legacy_shader_cache(const char *home, const char *device)
+{
+    const char *legacy = nvn_shader_table_dir();
+    CHECK(strstr(legacy, home) == legacy && strcmp(legacy, nvn_shader_dir()));
+    char dir[PATH_MAX], path[PATH_MAX + 64], key[65];
+    for (int i = 0; i < 32; i++)
+        snprintf(key + 2 * i, 3, "%02x", 0xa0 + i);
+    const char *stamp = "0123456789abcdef";
+#ifdef RL_NVN_XLATE
+    stamp = rlx_stamp();
+#endif
+    rl_nvn_set_table_stamp(stamp);
+    for (int i = 0; i < 2; i++) {
+        snprintf(dir, sizeof dir, "%s/%s", legacy, i ? "tables" : "added");
+        CHECK(!mkdir(dir, 0755));
+        if (!i) {
+            snprintf(dir, sizeof dir, "%s/added/%s", legacy, key);
+            CHECK(!mkdir(dir, 0755));
+        }
+        CHECK(write_table(dir) && write_iface_table(dir));
+        snprintf(path, sizeof path, "%s/table.stamp", dir);
+        FILE *f = fopen(path, "w");
+        CHECK(f && fprintf(f, "%s\n", stamp) > 0 && !fclose(f));
+        snprintf(path, sizeof path, "%s/table.device", dir);
+        CHECK(copy_file(device, path));
+    }
+    t_legacy_pipeline_cache(legacy);
+    nvn_xlate_added_reset();
+    CHECK(nvn_shader_added_has(key));
+#ifdef RL_NVN_XLATE
+    nvn_xlate_start();
+    nvn_xlate_wait();
+    CHECK(!strcmp(nvn_shader_table_dir(), dir));
+#endif
+}
+
+#if defined(RL_DEBUG_STUB)
+static void mesh_gate_message(void *user, const char *tag, const char *message)
+{
+    if (!strcmp(tag, "nvn") && strstr(message, "mesh shaders off: RADV Mesa 26.3.1-arch1.1"))
+        *(bool *)user = true;
+}
+#endif
+
+TEST(nvn_device_json_child)
+{
+    const char *home = getenv("RL_TEST_SHADER_HOME");
+    if (!T_PREREQUISITE("RL_TEST_SHADER_HOME is set for the child fixture", home != NULL))
+        return;
+    const char *mode = getenv("RL_TEST_SHADER_MODE");
+    CHECK(mode != NULL);
+    CHECK_EQ(setenv("HOME", home, 1), 0);
+    CHECK_EQ(unsetenv("XDG_DATA_HOME"), 0);
+    CHECK_EQ(unsetenv("RELIFT_NVN_SHADERS"), 0);
+    CHECK_EQ(unsetenv("RELIFT_NVN_TABLES"), 0);
+    char *args[] = { "/games/unnamed", NULL };
+    if (strcmp(mode, "no-id"))
+        rl_settings_set_game("shader-test");
+    CHECK_EQ(rl_settings_args(1, args), 0);
+    char root[PATH_MAX], path[PATH_MAX];
+    if (!strcmp(mode, "no-id")) {
+        CHECK(rl_settings_game() && !strcmp(rl_settings_game(), "unnamed"));
+        CHECK(snprintf(root, sizeof root, "%s/.local/share/relift/switch/shaders", home) < (int)sizeof root);
+    } else if (!strcmp(mode, "home") || !strcmp(mode, "legacy")) {
+        CHECK(snprintf(root, sizeof root, "%s/.local/share/relift/shader-test/shaders", home) < (int)sizeof root);
+    } else if (!strcmp(mode, "xdg")) {
+        CHECK(snprintf(root, sizeof root, "%s/xdg", home) < (int)sizeof root);
+        CHECK_EQ(setenv("XDG_DATA_HOME", root, 1), 0);
+        CHECK(snprintf(root, sizeof root, "%s/xdg/relift/shader-test/shaders", home) < (int)sizeof root);
+    } else {
+        CHECK(snprintf(root, sizeof root, "%s/override", home) < (int)sizeof root);
+        CHECK_EQ(setenv("RELIFT_NVN_SHADERS", root, 1), 0);
+    }
+    bool gated = !strcmp(mode, "mesh-gated"), fixed = !strcmp(mode, "mesh-fixed");
+#if defined(RL_DEBUG_STUB)
+    bool warned = false;
+#endif
+    if (gated || fixed) {
+        nvn_vk_test_driver(3, (26u << 22) | (3u << 12) | (gated ? 1u : 2u),
+                           gated ? "Mesa 26.3.1-arch1.1" : "Mesa 26.3.2-arch1.1");
+#if defined(RL_DEBUG_STUB)
+        rl_log_tee(mesh_gate_message, &warned);
+#endif
+    }
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes))
+        return;
+    CHECK(snprintf(path, sizeof path, "%s/device.json", root) < (int)sizeof path);
+    CHECK(access(path, R_OK) == 0);
+    if (gated || fixed) {
+#if defined(RL_DEBUG_STUB)
+        rl_log_tee(NULL, NULL);
+#endif
+        const rlvk_dev *dev = rl_vkdev();
+        CHECK(dev != NULL);
+        bool enabled = false;
+        for (uint32_t i = 0; i < dev->ndevice_exts; i++)
+            enabled |= !strcmp(dev->device_exts[i], "VK_EXT_mesh_shader");
+        if (gated || strstr(dev->name, "llvmpipe")) {
+            CHECK_EQ(enabled, fixed);
+            CHECK_EQ(nvn_vk_mesh_native(), fixed);
+        }
+#if defined(RL_DEBUG_STUB)
+        CHECK_EQ(warned, gated);
+#endif
+        FILE *f = fopen(path, "rb");
+        CHECK(f != NULL);
+        char *json = calloc(1, 1 << 20);
+        CHECK(json && fread(json, 1, (1 << 20) - 1, f) && feof(f));
+        fclose(f);
+        CHECK(strstr(json, "VkPhysicalDeviceVulkan12Properties") != NULL);
+        CHECK_EQ(strstr(json, "VK_EXT_mesh_shader") != NULL, nvn_vk_mesh_native());
+        CHECK_EQ(strstr(json, "VkPhysicalDeviceMeshShaderFeaturesEXT") != NULL, nvn_vk_mesh_native());
+        CHECK_EQ(strstr(json, "VkPhysicalDeviceMeshShaderPropertiesEXT") != NULL, nvn_vk_mesh_native());
+        if (gated) {
+            CHECK(!strstr(json, "VK_SHADER_STAGE_TASK_BIT_EXT"));
+            CHECK(!strstr(json, "VK_SHADER_STAGE_MESH_BIT_EXT"));
+        }
+        free(json);
+    }
+    if (!strcmp(mode, "legacy"))
+        legacy_shader_cache(home, path);
+}
+
+static void device_json_from_readonly_install(const char *mode)
+{
+    char root[PATH_MAX], install[PATH_MAX + 16], exe[PATH_MAX + 32], from[PATH_MAX];
+    char legacy[PATH_MAX + 48], cwd_output[PATH_MAX + 32];
+    CHECK(make_scratch(root));
+    snprintf(install, sizeof install, "%s/install", root);
+    snprintf(exe, sizeof exe, "%s/game", install);
+    snprintf(legacy, sizeof legacy, "%s/shaders/device.json", install);
+    snprintf(cwd_output, sizeof cwd_output, "%s/shaders/device.json", root);
+    char shaders[PATH_MAX + 32];
+    snprintf(shaders, sizeof shaders, "%s/shaders", install);
+    bool ok = rl_exe_self(from, sizeof from) && mkdir(install, 0755) == 0 && copy_file(from, exe) &&
+              (strcmp(mode, "legacy") || mkdir(shaders, 0755) == 0) && chmod(install, 0555) == 0;
+    int st = -1;
+    if (ok) {
+        fflush(NULL);
+        pid_t pid = fork();
+        if (pid == 0) {
+            unsetenv("RELIFT_NVN_SHADERS");
+            unsetenv("RELIFT_NVN_TABLES");
+            setenv("RL_TEST_SHADER_HOME", root, 1);
+            setenv("RL_TEST_SHADER_MODE", mode, 1);
+            setenv("RELIFT_TEST_ONE", "nvn_device_json_child", 1);
+            if (chdir(root) != 0)
+                _exit(125);
+            char *argv[] = { exe, NULL };
+            execv(exe, argv);
+            _exit(126);
+        }
+        if (pid < 0 || waitpid(pid, &st, 0) != pid)
+            st = -1;
+        ok = access(legacy, F_OK) != 0 && access(cwd_output, F_OK) != 0;
+    }
+    chmod(install, 0755);
+    nftw(root, rm_entry, 8, FTW_DEPTH | FTW_PHYS);
+    CHECK(ok);
+    T_CHECK_CHILD(st, "read-only shader cache fixture");
+}
+
+TEST(nvn_device_json_radv_mesh_gate) { device_json_from_readonly_install("mesh-gated"); }
+TEST(nvn_device_json_radv_mesh_fixed) { device_json_from_readonly_install("mesh-fixed"); }
+
+TEST(nvn_direct_launch_reads_legacy_shader_caches)
+{
+    device_json_from_readonly_install("legacy");
+}
+
+TEST(nvn_device_json_defaults_to_user_data)
+{
+    device_json_from_readonly_install("home");
+}
+
+TEST(nvn_device_json_ignores_argv_game_id)
+{
+    device_json_from_readonly_install("no-id");
+}
+
+TEST(nvn_device_json_prefers_xdg_data)
+{
+    device_json_from_readonly_install("xdg");
+}
+
+TEST(nvn_device_json_honors_shader_override)
+{
+    device_json_from_readonly_install("override");
+}
+
+#if defined(RL_DEBUG_STUB)
+static void count_device_json_failure(void *user, const char *tag, const char *msg)
+{
+    if (!strcmp(tag, "nvn") && strstr(msg, "cannot write") && strstr(msg, "device.json"))
+        ++*(unsigned *)user;
+}
+#endif
+
+TEST(nvn_device_json_write_failure_preserves_probes)
+{
+    char dir[PATH_MAX], blocked[PATH_MAX + 16], good[PATH_MAX + 16];
+    CHECK(make_scratch(dir));
+    int blocked_len = snprintf(blocked, sizeof blocked, "%s/not-a-dir", dir);
+    int good_len = snprintf(good, sizeof good, "%s/writable", dir);
+    CHECK(blocked_len >= 0 && (size_t)blocked_len < sizeof blocked);
+    CHECK(good_len >= 0 && (size_t)good_len < sizeof good);
+    FILE *f = fopen(blocked, "wb");
+    CHECK(f != NULL && fclose(f) == 0);
+    int fd[2];
+    CHECK(pipe(fd) == 0);
+    struct {
+        nvn_probes probes;
+        unsigned failures;
+        bool ready;
+    } bad = { 0 };
+    CHECK_EQ(fflush(NULL), 0);
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (!pid) {
+        if (close(fd[0]) != 0 || setenv("RELIFT_NVN_SHADERS", blocked, 1) != 0)
+            _exit(1);
+#if defined(RL_DEBUG_STUB)
+        rl_log_tee(count_device_json_failure, &bad.failures);
+#endif
+        bad.ready = nvn_vk_probes(&bad.probes);
+        _exit(write(fd[1], &bad, sizeof bad) == sizeof bad ? 0 : 1);
+    }
+    CHECK_EQ(close(fd[1]), 0);
+    ssize_t n = read(fd[0], &bad, sizeof bad);
+    CHECK_EQ(close(fd[0]), 0);
+    int st;
+    CHECK(waitpid(pid, &st, 0) == pid && WIFEXITED(st) && WEXITSTATUS(st) == 0);
+    CHECK_EQ(n, sizeof bad);
+    CHECK_EQ(setenv("RELIFT_NVN_SHADERS", good, 1), 0);
+    nvn_probes expected;
+    int probe_status = nvn_vk_probe_status(&expected);
+    CHECK_EQ(nftw(dir, rm_entry, 8, FTW_DEPTH | FTW_PHYS), 0);
+    if (!T_NEED_VK(probe_status))
+        return;
+    CHECK(bad.ready);
+#if defined(RL_DEBUG_STUB)
+    CHECK_EQ(bad.failures, 1);
+#endif
+    CHECK_EQ(bad.probes.denorm_mul_fix, expected.denorm_mul_fix);
+    CHECK_EQ(bad.probes.denorm32, expected.denorm32);
+    CHECK_EQ(bad.probes.canonical_nan32, expected.canonical_nan32);
+    CHECK_EQ(bad.probes.glsl_fma32, expected.glsl_fma32);
+    CHECK_EQ(bad.probes.exact_f16, expected.exact_f16);
+    CHECK_EQ(bad.probes.hmma_coop, expected.hmma_coop);
+    CHECK_EQ(bad.probes.denorm_add_flush, expected.denorm_add_flush);
+    CHECK_EQ(bad.probes.denorm_preserve_mode32, expected.denorm_preserve_mode32);
+    CHECK_EQ(bad.probes.denorm_flush_mode32, expected.denorm_flush_mode32);
+}
+#endif
 
 TEST(nvn_presents_count_guest_frames)
 {
@@ -2428,6 +3500,47 @@ static void map_req(uint64_t r, uint64_t phys, uint64_t poff, uint64_t voff, uin
     rl_st32(t_mem(), r + 32, cls);
 }
 
+TEST(nvn_physical_finalize_detaches_virtual_mirror_aliases)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    nvn_mirror_keep_force(0);
+    uint64_t heap = t_heap(c, 0x200000);
+    static const int32_t ints[] = { 7, 0x10000 };
+    static const uint8_t device[] = { 0, 0 };
+    static const struct rl_nvn_field fields[] = { { 0 } };
+    static const struct rl_nvn_layout l = { .nints = 2, .ints = ints, .int_device = device, .pool_page_info = 1,
+                                            .pool_fields = fields, .pool_gpu = 0x30 };
+    rl_nvn_set_layout(&l);
+    uint64_t phys = heap, virt = heap + 0x100, req = heap + 0x400, storage = heap + 0x100000;
+    CHECK(nvn_pool_make(phys, storage, 0x80000, 0x18c));
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes))
+        return;
+    CHECK(nvn_pool_gpu(phys) != storage);
+    map_req(req, phys, 0x10000, 0, 0x20000, 0x100);
+    for (unsigned i = 0; i < 3; i++) {
+        uint64_t alias = virt + i * 0x100;
+        CHECK(nvn_pool_make(alias, 0, 0x20000, 0x2a1));
+        CHECK_EQ(call(c, nvnh_nvnMemoryPoolMapVirtual, alias, 1, req, 0), RET);
+        CHECK_EQ(c->x[0], 1);
+        CHECK_EQ(rl_ld64(t_mem(), alias + 0x30), nvn_pool_gpu(phys) + 0x10000);
+    }
+    uint64_t gpu = nvn_pool_gpu(virt);
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, virt + 0x100, 0, 0, 0), RET);
+    CHECK(nvn_gpu_mapped(gpu, 0x20000));
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, phys, 0, 0, 0), RET);
+    CHECK(!nvn_gpu_mapped(gpu, 1));
+    for (unsigned i = 0; i < 3; i += 2) {
+        uint64_t alias = virt + i * 0x100;
+        CHECK_EQ(nvn_pool_gpu(alias), 0);
+        CHECK_EQ(nvn_pool_memory(alias, NULL), 0);
+        CHECK_EQ(rl_ld64(t_mem(), alias + 0x30), 0);
+        CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, alias, 0, 0, 0), RET);
+    }
+    rl_nvn_set_layout(NULL);
+}
+
 TEST(nvn_virtual_pools_reach_the_mapped_pages_through_an_import_of_their_own)
 {
     rl_ctx *c = t_boot(NULL);
@@ -2445,12 +3558,18 @@ TEST(nvn_virtual_pools_reach_the_mapped_pages_through_an_import_of_their_own)
     map_req(req, phys, 0x10000, 0, 0x10000, 0x100);
     map_req(req + 0x28, phys, 0x20000, 0x10000, 0x20000, 0x108);
     map_req(req + 0x50, 0, 0, 0x30000, 0x10000, 0);
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolMapVirtual, virt, 3, req, 0), RET);
+    CHECK_EQ(c->x[0], 0);
+    CHECK_EQ(nvn_pool_gpu(virt), 0);
+    map_req(req + 0x50, phys, 0x40000, 0x30000, 0x10000, 0);
     uint64_t phys_gpu = nvn_pool_gpu(phys);
     if (phys_gpu == storage) {
         CHECK_EQ(call(c, nvnh_nvnMemoryPoolMapVirtual, virt, 3, req, 0), RL_PENDING);
         CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
         rl_nvn_set_layout(NULL);
-        return;
+        if (!T_NEED_VK(test_device_probe()))
+            return;
+        CHECK(phys_gpu != storage);
     }
     CHECK_EQ(call(c, nvnh_nvnMemoryPoolMapVirtual, virt, 3, req, 0), RET);
     CHECK_EQ(c->x[0], 1);
@@ -2463,10 +3582,119 @@ TEST(nvn_virtual_pools_reach_the_mapped_pages_through_an_import_of_their_own)
     CHECK_EQ(nvn_gpu_guest(phys_gpu + 0x8), storage + 0x8);
     CHECK_EQ(nvn_gpu_guest(phys_gpu + 0x60000), storage + 0x60000);
     map_req(req, phys, 0, 0, 0x10000, 0x100);
-    CHECK_EQ(call(c, nvnh_nvnMemoryPoolMapVirtual, virt, 1, req, 0), RL_PENDING);
-    CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolMapVirtual, virt, 1, req, 0), RET);
+    CHECK_EQ(c->x[0], 1);
+    CHECK_EQ(nvn_gpu_guest(gpu + 0x20), storage + 0x20);
+    CHECK_EQ(nvn_gpu_guest(gpu + 0x10020), storage + 0x20020);
     CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, virt, 0, 0, 0), RET);
     CHECK_EQ(nvn_gpu_guest(phys_gpu + 0x20020), storage + 0x20020);
+    rl_nvn_set_layout(NULL);
+}
+
+static bool has_span(uint64_t gpu, uint64_t size, uint64_t memory)
+{
+    nvn_span v[512];
+    uint32_t n = 0;
+    (void)nvn_pool_spans(v, 512, &n);
+    for (uint32_t i = 0; i < n && i < 512; i++)
+        if (v[i].gpu == gpu && v[i].size == size && v[i].memory == memory)
+            return true;
+    return false;
+}
+
+TEST(nvn_virtual_map_validates_the_entire_batch_and_detaches_on_physical_finalize)
+{
+    rl_ctx *c = t_boot(NULL);
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes))
+        return;
+    uint64_t heap = t_heap(c, 0x400000);
+    static const int32_t ints[] = { 7, 0x10000 };
+    static const uint8_t device[] = { 0, 0 };
+    static const struct rl_nvn_layout l = { .nints = 2, .ints = ints, .int_device = device, .pool_page_info = 1 };
+    rl_nvn_set_layout(&l);
+    uint64_t pa = heap, virt = heap + 0x200, req = heap + 0x400, sa = heap + 0x100000;
+    CHECK(nvn_pool_make(pa, sa, 0x80000, 0x18c));
+    CHECK(nvn_pool_make(virt, 0, 0x40000, 0x2a1));
+    map_req(req, pa, 0x10000, 0, 0x40000, 0x100);
+    map_req(req + 0x28, pa, 0, 1, 0x10000, 0x100);
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolMapVirtual, virt, 2, req, 0), RET);
+    CHECK_EQ(c->x[0], 0);
+    CHECK_EQ(nvn_pool_gpu(virt), 0);
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolMapVirtual, virt, -1, req, 0), RET);
+    CHECK_EQ(c->x[0], 0);
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolMapVirtual, virt, 1, UINT64_MAX - 8, 0), RET);
+    CHECK_EQ(c->x[0], 0);
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolMapVirtual, virt, 1, req, 0), RET);
+    CHECK_EQ(c->x[0], 1);
+    CHECK(nvn_pool_gpu(virt));
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pa, 0, 0, 0), RET);
+    CHECK_EQ(nvn_pool_gpu(virt), 0);
+    CHECK_EQ(nvn_pool_memory(virt, NULL), 0);
+    nvn_tex_desc d = { .pool = virt, .offset = 32, .size = 16 };
+    CHECK_EQ(nvn_tex_storage(&d), 0);
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, virt, 0, 0, 0), RET);
+    rl_nvn_set_layout(NULL);
+}
+
+TEST(nvn_virtual_pools_remap_pages_across_pools_and_unmap)
+{
+    rl_ctx *c = t_boot(NULL);
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes))
+        return;
+    uint64_t heap = t_heap(c, 0x400000);
+    static const int32_t ints[] = { 7, 0x10000 };
+    static const uint8_t device[] = { 0, 0 };
+    static const struct rl_nvn_layout l = { .nints = 2, .ints = ints, .int_device = device, .pool_page_info = 1 };
+    rl_nvn_set_layout(&l);
+    uint64_t pa = heap, pb = heap + 0x100, virt = heap + 0x200, req = heap + 0x400;
+    uint64_t sa = heap + 0x100000, sb = heap + 0x200000;
+    CHECK(nvn_pool_make(pa, sa, 0x80000, 0x18c));
+    CHECK(nvn_pool_make(pb, sb, 0x80000, 0x18c));
+    CHECK(nvn_pool_make(virt, 0, 0x40000, 0x2a1));
+    uint64_t pa_gpu = nvn_pool_gpu(pa);
+    CHECK(pa_gpu && pa_gpu != sa);
+    rl_st32(t_mem(), sa + 0x10020, 0x21400001);
+    rl_st32(t_mem(), sb + 0x30020, 0x21400002);
+    rl_st32(t_mem(), sa + 0x50020, 0x21400003);
+    map_req(req, pa, 0x10000, 0, 0x10000, 0x100);
+    map_req(req + 0x28, pb, 0x30000, 0x10000, 0x10000, 0x100);
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolMapVirtual, virt, 2, req, 0), RET);
+    CHECK_EQ(c->x[0], 1);
+    uint64_t gpu = nvn_pool_gpu(virt);
+    CHECK_EQ(nvn_gpu_guest(gpu + 0x20), sa + 0x10020);
+    CHECK_EQ(nvn_gpu_guest(gpu + 0x10020), sb + 0x30020);
+    CHECK_EQ(rl_ld32(t_mem(), nvn_gpu_guest(gpu + 0x20)), 0x21400001);
+    CHECK_EQ(rl_ld32(t_mem(), nvn_gpu_guest(gpu + 0x10020)), 0x21400002);
+    CHECK_EQ(nvn_gpu_guest(gpu + 0x1fff0), sb + 0x3fff0);
+    CHECK(has_span(gpu, 0x10000, sa + 0x10000));
+    CHECK(has_span(gpu + 0x10000, 0x10000, sb + 0x30000));
+    map_req(req, pa, 0x50000, 0x10000, 0x10000, 0x100);
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolMapVirtual, virt, 1, req, 0), RET);
+    CHECK_EQ(c->x[0], 1);
+    CHECK_EQ(nvn_gpu_guest(gpu + 0x20), sa + 0x10020);
+    CHECK_EQ(nvn_gpu_guest(gpu + 0x10020), sa + 0x50020);
+    CHECK_EQ(rl_ld32(t_mem(), nvn_gpu_guest(gpu + 0x20)), 0x21400001);
+    CHECK_EQ(rl_ld32(t_mem(), nvn_gpu_guest(gpu + 0x10020)), 0x21400003);
+    CHECK(!has_span(gpu + 0x10000, 0x10000, sb + 0x30000));
+    CHECK(has_span(gpu + 0x10000, 0x10000, sa + 0x50000));
+    map_req(req, 0, 0, 0, 0x10000, 0);
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolMapVirtual, virt, 1, req, 0), RET);
+    CHECK_EQ(c->x[0], 1);
+    CHECK(!has_span(gpu, 0x10000, sa + 0x10000));
+    CHECK(has_span(gpu + 0x10000, 0x10000, sa + 0x50000));
+    CHECK_EQ(nvn_gpu_guest(gpu + 0x10020), sa + 0x50020);
+    nvn_tex_desc mapped = { .pool = virt, .offset = 0x10020, .size = 16 };
+    CHECK_EQ(nvn_tex_storage(&mapped), sa + 0x50020);
+    mapped.offset = 0x20;
+    CHECK_EQ(nvn_tex_storage(&mapped), 0);
+    CHECK(nvn_texture_record(heap + 0x800, &mapped, NULL));
+    CHECK_EQ(call(c, nvnh_nvnTextureGetTextureAddress, heap + 0x800, 0, 0, 0), RET);
+    CHECK_EQ(c->x[0], 0);
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, virt, 0, 0, 0), RET);
+    CHECK(!has_span(gpu + 0x10000, 0x10000, sa + 0x50000));
+    CHECK_EQ(nvn_gpu_guest(pa_gpu + 0x20), sa + 0x20);
     rl_nvn_set_layout(NULL);
 }
 
@@ -2477,7 +3705,7 @@ TEST(nvn_a_pool_made_again_over_the_same_bytes_gets_its_old_address_back)
     uint64_t pool = heap, again = heap + 0x100, other = heap + 0x200, storage = heap + 0x100000;
     CHECK(nvn_pool_make(pool, storage, 0x40000, 0x18c));
     uint64_t gpu = nvn_pool_gpu(pool);
-    if (gpu == storage || !nvn_vk_address_replay()) {
+    if (!T_NEED_VK(test_device_probe()) || !T_NEED_FEATURE("address replay", nvn_vk_address_replay())) {
         CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0, 0), RET);
         return;
     }
@@ -2500,10 +3728,11 @@ TEST(nvn_a_pool_made_again_keeps_its_import_and_address)
     uint64_t pool = heap, other = heap + 0x100, storage = heap + 0x100000;
     CHECK(nvn_pool_make(pool, storage, 0x40000, 0x24));
     uint64_t gpu = nvn_pool_gpu(pool);
-    if (gpu == storage) {
+    if (!T_NEED_VK(test_device_probe())) {
         CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0, 0), RET);
         return;
     }
+    CHECK(gpu && gpu != storage);
     for (int round = 0; round < 3; round++) {
         uint32_t kept = nvn_pools_kept();
         CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0, 0), RET);
@@ -2544,6 +3773,10 @@ static void kept_scene_change(bool revalidates, int64_t *grew)
     uint64_t gpu[16];
     uint64_t n0, b0, n1, b1;
     nvn_import_revalidates_force(revalidates);
+    if (!T_NEED_VK(test_device_probe()) || !T_NEED_FEATURE("guest memory import", nvn_vk_can_import())) {
+        nvn_import_revalidates_force(-1);
+        return;
+    }
     nvn_kept_max_force(0x100000);
     nvn_vk_imports_live(&n0, &b0);
     for (int i = 0; i < 16; i++) {
@@ -2551,11 +3784,7 @@ static void kept_scene_change(bool revalidates, int64_t *grew)
         CHECK(nvn_pool_make(pool, mem, 0x40000, 0x24));
         gpu[i] = nvn_pool_gpu(pool);
         CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0, 0), RET);
-        if (gpu[i] == mem) {
-            nvn_import_revalidates_force(-1);
-            nvn_kept_max_force(-1);
-            return;
-        }
+        CHECK(gpu[i] != mem);
     }
     nvn_vk_imports_live(&n1, &b1);
     /* Scene 1 made again: every pool keeps its device address, kept import or kept copy (mr4/mr5). */
@@ -2588,8 +3817,10 @@ TEST(nvn_imported_pool_pages_are_watched_by_marks_only_on_a_revalidating_host)
     CHECK(nvn_pool_make(heap, storage, 0x40000, 0x24));
     nvn_vk_imports_live(&n1, &b1);
     nvn_watch_import_counts(w1);
-    if (n1 > n0)
+    if (T_NEED_VK(test_device_probe()) && T_NEED_FEATURE("guest memory import", nvn_vk_can_import())) {
+        CHECK(n1 > n0);
         CHECK_EQ(w1[0], w0[0]);
+    }
     CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, heap, 0, 0, 0), RET);
     nvn_import_revalidates_force(-1);
 }
@@ -2598,7 +3829,7 @@ TEST(nvn_kept_imports_stay_bounded_across_a_scene_change_on_a_revalidating_host)
 {
     int64_t grew;
     kept_scene_change(true, &grew);
-    if (grew < 0)
+    if (!T_FIXTURE(grew >= 0))
         return;
     CHECK(grew <= 0x100000);
 }
@@ -2607,7 +3838,7 @@ TEST(nvn_kept_imports_are_not_bounded_on_a_host_that_does_not_revalidate)
 {
     int64_t grew;
     kept_scene_change(false, &grew);
-    if (grew < 0)
+    if (!T_FIXTURE(grew >= 0))
         return;
     CHECK_EQ(grew, 16 * 0x40000);
 }
@@ -2641,6 +3872,8 @@ static void live_pool_imports(bool revalidates, int replay, int64_t *added)
 
 TEST(nvn_live_pools_add_no_host_imports_on_a_revalidating_host_with_address_replay)
 {
+    if (!T_NEED_VK(test_device_probe()))
+        return;
     int64_t added;
     live_pool_imports(true, 1, &added);
     CHECK_EQ(added, 0);
@@ -2648,9 +3881,7 @@ TEST(nvn_live_pools_add_no_host_imports_on_a_revalidating_host_with_address_repl
 
 TEST(nvn_live_pools_are_imported_on_a_host_that_does_not_revalidate)
 {
-    if (!nvn_vk_can_import()) {
-        fprintf(stderr, "nvn_live_pools_are_imported_on_a_host_that_does_not_revalidate: the host device cannot import "
-                        "guest pages, skipped\n");
+    if (!T_NEED_VK(test_device_probe()) || !T_NEED_FEATURE("guest memory import", nvn_vk_can_import())) {
         return;
     }
     int64_t added;
@@ -2685,22 +3916,22 @@ TEST(nvn_a_texture_outlives_its_finalized_pool_object)
     if (!imported) {
         /* Without an import nothing keeps the span: there is no storage, as on unmapped memory. */
         CHECK_EQ(nvn_tex_storage(&d), 0);
-        return;
+        if (T_NEED_VK(test_device_probe()))
+            CHECK(!nvn_vk_can_import());
+    } else {
+        CHECK_EQ(nvn_tex_storage(&d), storage + 0x1000);
+        int32_t box[6] = { 0, 0, 0, 8, 8, 1 };
+        memcpy(m + region, box, sizeof box);
+        memset(m + data, 0, 256);
+        CHECK_EQ(call(c, nvnh_nvnTextureReadTexels, tex, 0, region, data), RET);
+        CHECK(memcmp(m + data, m + storage + 0x1000, 256) == 0);
+        CHECK(nvn_pool_make(again, storage, 0x40000, 0x24));
+        CHECK_EQ(nvn_tex_storage(&d), storage + 0x1000);
+        CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, again, 0, 0, 0), RET);
+        CHECK_EQ(nvn_tex_storage(&d), storage + 0x1000);
+        CHECK_EQ(rl_vm_set(&hos.vm, storage, 0x40000, RL_VM_RW, 0, RL_VM_DISCARD), 0);
+        CHECK_EQ(nvn_tex_storage(&d), 0);
     }
-    CHECK_EQ(nvn_tex_storage(&d), storage + 0x1000);
-    int32_t box[6] = { 0, 0, 0, 8, 8, 1 };
-    memcpy(m + region, box, sizeof box);
-    memset(m + data, 0, 256);
-    CHECK_EQ(call(c, nvnh_nvnTextureReadTexels, tex, 0, region, data), RET);
-    CHECK(memcmp(m + data, m + storage + 0x1000, 256) == 0);
-    /* A pool made again over the same range, under another object, covers it too. */
-    CHECK(nvn_pool_make(again, storage, 0x40000, 0x24));
-    CHECK_EQ(nvn_tex_storage(&d), storage + 0x1000);
-    CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, again, 0, 0, 0), RET);
-    CHECK_EQ(nvn_tex_storage(&d), storage + 0x1000);
-    /* The guest discarding the pages frees the kept import: the texture has no storage left. */
-    CHECK_EQ(rl_vm_set(&hos.vm, storage, 0x40000, RL_VM_RW, 0, RL_VM_DISCARD), 0);
-    CHECK_EQ(nvn_tex_storage(&d), 0);
 }
 
 /**
@@ -3103,12 +4334,13 @@ TEST(nvn_probe_checks_hmma_results)
 TEST(nvn_probes_reach_device_json)
 {
     nvn_probes p;
-    if (!nvn_vk_probes(&p)) {
-        fprintf(stderr, "nvn_probes_reach_device_json: no host Vulkan device, skipped\n");
+    if (!T_NEED_NVN(&p)) {
         return;
     }
+    const char *dir = nvn_shader_dir();
+    CHECK(dir != NULL);
     char path[PATH_MAX];
-    snprintf(path, sizeof path, "%s/device.json", nvn_shader_dir());
+    snprintf(path, sizeof path, "%s/device.json", dir);
     FILE *f = fopen(path, "r");
     CHECK(f != NULL);
     static char text[1 << 16];
@@ -3123,7 +4355,7 @@ TEST(nvn_probes_reach_device_json)
              p.denorm32, p.denorm_preserve_mode32 ? "true" : "false", p.denorm_add_flush ? "true" : "false",
              p.denorm_mul_fix);
     CHECK(strstr(text, want) != NULL);
-    fprintf(stderr, "nvn_probes_reach_device_json: %s\n", want);
+    t_note("nvn_probes_reach_device_json: %s\n", want);
     CHECK(strstr(text, "\"rdna3Wave32Matrix\": true") || strstr(text, "\"rdna3Wave32Matrix\": false"));
     CHECK(strstr(text, "\"standardSampleLocations\": true, \"framebufferColorSampleCounts\": ") ||
           strstr(text, "\"standardSampleLocations\": false, \"framebufferColorSampleCounts\": "));
@@ -3131,20 +4363,19 @@ TEST(nvn_probes_reach_device_json)
     bool xfb = strstr(text, "\"VK_EXT_transform_feedback\": ") &&
                strstr(text, "\"VkPhysicalDeviceTransformFeedbackFeaturesEXT\": { \"transformFeedback\": true }");
     CHECK_EQ(xfb, p.transform_feedback);
-    fprintf(stderr, "nvn_probes_reach_device_json: transform feedback %d\n", (int)xfb);
+    t_note("nvn_probes_reach_device_json: transform feedback %d\n", (int)xfb);
 }
 
 TEST(nvn_denorm_probe_holds_on_millions_of_random_rows)
 {
     nvn_probes p;
-    if (!nvn_vk_probes(&p)) {
-        fprintf(stderr, "nvn_denorm_probe_holds_on_millions_of_random_rows: no host Vulkan device, skipped\n");
+    if (!T_NEED_NVN(&p)) {
         return;
     }
     nvn_denorm_class big;
     for (uint32_t seed = 1; seed <= 2; seed++) {
         CHECK(nvn_vk_denorm_stress(4000000, seed, &big));
-        fprintf(stderr, "denorm stress seed %u: add models %u, mul models %u, mul fix %u\n", seed, big.add_models,
+        t_note("denorm stress seed %u: add models %u, mul models %u, mul fix %u\n", seed, big.add_models,
                 big.mul_models, big.mul_fix);
         CHECK((big.add_models & 1) == (uint32_t)p.denorm_add_flush);
         CHECK(p.denorm_mul_fix == 255 ? big.mul_fix_ok == 0 : (big.mul_fix_ok >> p.denorm_mul_fix & 1) != 0);
@@ -3162,14 +4393,12 @@ TEST(nvn_deferred_counter_reports_read_what_the_waiting_path_read)
 TEST(nvn_a_conditional_render_waits_only_for_a_report_or_write_still_due_at_its_counters)
 {
     nvn_probes p;
-    if (!nvn_vk_probes(&p)) {
-        fprintf(stderr, "nvn_a_conditional_render_waits_only_for_a_report_or_write_still_due_at_its_counters: no host Vulkan device, skipped\n");
+    if (!T_NEED_NVN(&p)) {
         return;
     }
     rl_ctx *c = t_boot(NULL);
-    if (!p.counter_queries) {
+    if (!T_NEED_FEATURE("counter queries", p.counter_queries)) {
         /* MoltenVK has no pipeline statistics queries: the host device counts nothing, with or without this change. */
-        fprintf(stderr, "nvn_a_conditional_render_waits_only_for_a_report_or_write_still_due_at_its_counters: the host device has no counter queries, skipped\n");
         return;
     }
     uint64_t heap = t_heap(c, 0x200000);
@@ -3180,8 +4409,7 @@ TEST(nvn_a_conditional_render_waits_only_for_a_report_or_write_still_due_at_its_
 TEST(nvn_a_lost_device_ends_in_a_stop_not_a_read_of_the_failed_batch)
 {
     nvn_probes p;
-    if (!nvn_vk_probes(&p)) {
-        fprintf(stderr, "nvn_a_lost_device_ends_in_a_stop_not_a_read_of_the_failed_batch: no host Vulkan device, skipped\n");
+    if (!T_NEED_NVN(&p)) {
         return;
     }
     rl_ctx *c = t_boot(NULL);
@@ -3193,27 +4421,22 @@ TEST(nvn_a_lost_device_ends_in_a_stop_not_a_read_of_the_failed_batch)
 TEST(nvn_a_conditional_render_on_the_device_decides_as_the_waiting_path)
 {
     nvn_probes p;
-    if (!nvn_vk_probes(&p)) {
-        fprintf(stderr, "nvn_a_conditional_render_on_the_device_decides_as_the_waiting_path: no host Vulkan device, skipped\n");
+    if (!T_NEED_NVN(&p)) {
         return;
     }
     rl_ctx *c = t_boot(NULL);
     uint64_t heap = t_heap(c, 0x200000);
     CHECK(heap != 0);
-    setenv("RELIFT_NVN_COND_GPU", "1", 1);
-    int rc = nvn_counters_cond_gpu_exact_check(t_mem(), heap + 0x3000);
-    if (rc < 0) {
-        fprintf(stderr, "nvn_a_conditional_render_on_the_device_decides_as_the_waiting_path: no conditional rendering or counter queries, skipped\n");
+    CHECK_EQ(setenv("RELIFT_NVN_COND_GPU", "1", 1), 0);
+    if (!T_NEED_FEATURE("conditional rendering and counter queries", p.conditional_rendering && p.counter_queries))
         return;
-    }
-    CHECK_EQ(rc, 0);
+    CHECK_EQ(nvn_counters_cond_gpu_exact_check(t_mem(), heap + 0x3000), 0);
 }
 
 TEST(nvn_reports_past_a_full_event_list_go_with_a_submit_and_land_in_order)
 {
     nvn_probes p;
-    if (!nvn_vk_probes(&p)) {
-        fprintf(stderr, "nvn_reports_past_a_full_event_list_go_with_a_submit_and_land_in_order: no host Vulkan device, skipped\n");
+    if (!T_NEED_NVN(&p)) {
         return;
     }
     rl_ctx *c = t_boot(NULL);
@@ -3224,22 +4447,20 @@ TEST(nvn_reports_past_a_full_event_list_go_with_a_submit_and_land_in_order)
 TEST(nvn_timestamp_reports_land_once_the_gpu_ran_them_without_a_wait)
 {
     nvn_probes p;
-    if (!nvn_vk_probes(&p)) {
-        fprintf(stderr, "nvn_timestamp_reports_land_once_the_gpu_ran_them_without_a_wait: no host Vulkan device, skipped\n");
+    if (!T_NEED_NVN(&p)) {
         return;
     }
     rl_ctx *c = t_boot(NULL);
     uint64_t heap = t_heap(c, 0x200000);
     CHECK(heap != 0);
     CHECK_EQ(nvn_counters_async_check(t_mem(), heap + 0x100), 0);
-    fprintf(stderr, "  timestamps %s\n", nvn_vk_calibrated() ? "calibrated" : "on the fallback (no calibrated pair)");
+    t_note("  timestamps %s\n", nvn_vk_calibrated() ? "calibrated" : "on the fallback (no calibrated pair)");
 }
 
 TEST(nvn_the_next_batch_is_recorded_while_one_runs_and_writers_are_waited_for)
 {
     nvn_probes p;
-    if (!nvn_vk_probes(&p)) {
-        fprintf(stderr, "nvn_the_next_batch_is_recorded_while_one_runs_and_writers_are_waited_for: no host Vulkan device, skipped\n");
+    if (!T_NEED_NVN(&p)) {
         return;
     }
     CHECK_EQ(nvn_vk_ring_check(), 0);
@@ -3248,8 +4469,7 @@ TEST(nvn_the_next_batch_is_recorded_while_one_runs_and_writers_are_waited_for)
 TEST(nvn_a_submit_never_waits_for_an_old_batch_while_a_slot_can_be_made)
 {
     nvn_probes p;
-    if (!nvn_vk_probes(&p)) {
-        fprintf(stderr, "nvn_a_submit_never_waits_for_an_old_batch_while_a_slot_can_be_made: no host Vulkan device, skipped\n");
+    if (!T_NEED_NVN(&p)) {
         return;
     }
     CHECK_EQ(nvn_vk_grow_check(), 0);
@@ -3267,11 +4487,34 @@ TEST(nvn_only_old_turnip_on_kgsl_needs_fence_retirement)
     CHECK(!nvn_vk_timeline_needs_fences(qualcomm, mesa26, true));
 }
 
+TEST(nvn_radv_mesh_uses_compute_only_for_affected_mesa_releases)
+{
+    const uint32_t radv = 3, nvidia = 4;
+    const uint32_t mesa26 = 26u << 22;
+    const uint32_t mesa262 = mesa26 | (2u << 12), mesa263 = mesa26 | (3u << 12);
+    const struct { uint32_t driver, version; const char *info; bool fallback; } cases[] = {
+        { radv, mesa262 - 1, NULL, false },
+        { radv, mesa262, NULL, true },
+        { radv, mesa262 + 7, "Mesa 26.2", true },
+        { radv, mesa262 + 8, NULL, false },
+        { radv, mesa263, NULL, true },
+        { radv, mesa263 + 1, "Mesa 26.3.1-arch1.1", true },
+        { radv, mesa263 + 2, NULL, false },
+        { radv, mesa262 + 9, "Mesa 26.3.0-devel", true },
+        { radv, mesa263, "Mesa 26.3.2", false },
+        { radv, mesa262, "Mesa 26.2.264", false },
+        { nvidia, mesa262, "Mesa 26.2.0", false },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        bool fallback = nvn_vk_mesh_needs_fallback(cases[i].driver, cases[i].version, cases[i].info);
+        CHECK_EQ(fallback, cases[i].fallback);
+    }
+}
+
 TEST(nvn_a_host_signaled_timeline_value_never_comes_before_its_fence)
 {
     nvn_probes p;
-    if (!nvn_vk_probes(&p)) {
-        fprintf(stderr, "nvn_a_host_signaled_timeline_value_never_comes_before_its_fence: no host Vulkan device, skipped\n");
+    if (!T_NEED_NVN(&p)) {
         return;
     }
     CHECK_EQ(nvn_vk_timeline_check(), 0);
@@ -3280,8 +4523,7 @@ TEST(nvn_a_host_signaled_timeline_value_never_comes_before_its_fence)
 TEST(nvn_a_batch_reads_done_by_its_fence_and_its_writes_are_visible_after)
 {
     nvn_probes p;
-    if (!nvn_vk_probes(&p)) {
-        fprintf(stderr, "nvn_a_batch_reads_done_by_its_fence_and_its_writes_are_visible_after: no host Vulkan device, skipped\n");
+    if (!T_NEED_NVN(&p)) {
         return;
     }
     CHECK_EQ(nvn_vk_done_word_check(), 0);
@@ -3290,11 +4532,19 @@ TEST(nvn_a_batch_reads_done_by_its_fence_and_its_writes_are_visible_after)
 TEST(nvn_a_submit_returns_before_the_device_finished_and_a_settle_sees_its_results)
 {
     nvn_probes p;
-    if (!nvn_vk_probes(&p)) {
-        fprintf(stderr, "nvn_a_submit_returns_before_the_device_finished_and_a_settle_sees_its_results: no host Vulkan device, skipped\n");
+    if (!T_NEED_NVN(&p)) {
         return;
     }
     CHECK_EQ(nvn_vk_async_check(), 0);
+}
+
+TEST(nvn_long_wide_depth_pass_bounds_turnip_tile_replay)
+{
+    CHECK(nvn_vk_tile_chunk(true, 5, true, 384));
+    CHECK(!nvn_vk_tile_chunk(true, 5, true, 383));
+    CHECK(!nvn_vk_tile_chunk(true, 4, true, 561));
+    CHECK(!nvn_vk_tile_chunk(true, 5, false, 561));
+    CHECK(!nvn_vk_tile_chunk(false, 5, true, 561));
 }
 
 TEST(nvn_a_chunk_is_due_only_at_a_pass_boundary_after_its_time)
@@ -3310,19 +4560,16 @@ TEST(nvn_a_chunk_is_not_handed_over_while_the_device_has_queued_work)
 {
     CHECK(!nvn_vk_chunk_due(9000000, false, false, 2000000, true));
     CHECK(nvn_vk_chunk_due(9000000, false, false, 2000000, false));
-    int rc = nvn_vk_chunk_idle_check();
-    if (rc < 0) {
-        fprintf(stderr, "nvn_a_chunk_is_not_handed_over_while_the_device_has_queued_work: no host Vulkan device, skipped\n");
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("timeline semaphores", probes.timelines))
         return;
-    }
-    CHECK_EQ(rc, 0);
+    CHECK_EQ(nvn_vk_chunk_idle_check(), 0);
 }
 
 TEST(nvn_chunks_of_one_command_set_run_in_order_each_as_its_own_batch)
 {
     nvn_probes p;
-    if (!nvn_vk_probes(&p)) {
-        fprintf(stderr, "nvn_chunks_of_one_command_set_run_in_order_each_as_its_own_batch: no host Vulkan device, skipped\n");
+    if (!T_NEED_NVN(&p)) {
         return;
     }
     CHECK_EQ(nvn_vk_chunk_check(), 0);
@@ -3331,8 +4578,7 @@ TEST(nvn_chunks_of_one_command_set_run_in_order_each_as_its_own_batch)
 TEST(nvn_a_fence_wait_in_a_pump_lets_another_thread_take_the_lock_with_the_same_bytes)
 {
     nvn_probes p;
-    if (!nvn_vk_probes(&p)) {
-        fprintf(stderr, "nvn_a_fence_wait_in_a_pump_lets_another_thread_take_the_lock_with_the_same_bytes: no host Vulkan device, skipped\n");
+    if (!T_NEED_NVN(&p)) {
         return;
     }
     CHECK_EQ(nvn_vk_lock_poll_check(), 0);
@@ -3341,8 +4587,7 @@ TEST(nvn_a_fence_wait_in_a_pump_lets_another_thread_take_the_lock_with_the_same_
 TEST(nvn_a_read_of_bytes_the_open_batch_writes_waits_for_it)
 {
     nvn_probes p;
-    if (!nvn_vk_probes(&p)) {
-        fprintf(stderr, "nvn_a_read_of_bytes_the_open_batch_writes_waits_for_it: no host Vulkan device, skipped\n");
+    if (!T_NEED_NVN(&p)) {
         return;
     }
     CHECK_EQ(nvn_vk_open_write_check(), 0);
@@ -3351,8 +4596,7 @@ TEST(nvn_a_read_of_bytes_the_open_batch_writes_waits_for_it)
 TEST(nvn_a_staging_buffer_kept_for_its_batch_serves_the_copy_without_a_wait)
 {
     nvn_probes p;
-    if (!nvn_vk_probes(&p)) {
-        fprintf(stderr, "nvn_a_staging_buffer_kept_for_its_batch_serves_the_copy_without_a_wait: no host Vulkan device, skipped\n");
+    if (!T_NEED_NVN(&p)) {
         return;
     }
     CHECK_EQ(nvn_vk_keep_check(), 0);
@@ -3449,8 +4693,7 @@ TEST(nvn_a_packaged_layout_byte_sets_the_block_height_the_size_cannot_tell)
 TEST(nvn_gpu_texel_moves_match_the_cpu_layout_both_ways)
 {
     nvn_probes p;
-    if (!nvn_vk_probes(&p)) {
-        fprintf(stderr, "nvn_gpu_texel_moves_match_the_cpu_layout_both_ways: no host Vulkan device, skipped\n");
+    if (!T_NEED_NVN(&p)) {
         return;
     }
     for (uint32_t seed = 1; seed <= 2; seed++)
@@ -3613,7 +4856,7 @@ TEST(nvn_gpu_describe_names_the_live_and_the_freed_pool_that_held_an_address)
     uint64_t pool = heap, storage = heap + 0x100000;
     CHECK(nvn_pool_make(pool, storage, 0x40000, 0x18c));
     uint64_t gpu = nvn_pool_gpu(pool);
-    if (gpu == storage)
+    if (!T_NEED_VK(test_device_probe()))
         return;
     char where[512];
     nvn_gpu_describe(gpu + 0x20, where, sizeof where);
@@ -3789,7 +5032,7 @@ TEST(nvn_a_shadowed_tracked_page_is_copied_before_its_first_write_lands)
         }
     }
     CHECK(ok);
-    printf("  fault hook per fault (%llu-byte host pages, best of 5): one page opened %.2f us, with its copy %.2f us; "
+    t_note("  fault hook per fault (%llu-byte host pages, best of 5): one page opened %.2f us, with its copy %.2f us; "
            "a group of 16 opened %.2f us, with their copies %.2f us\n",
            (unsigned long long)hp, best[1][0], best[1][1], best[0][0], best[0][1]);
     nvn_track_page_force(-1);
@@ -3843,8 +5086,6 @@ TEST(nvn_a_replay_write_keeps_its_page_armed_so_a_later_guest_write_faults_and_i
 {
     uint64_t t1 = 0, at = rw_setup(&t1), hp = hos.vm.host_page, p = at + 3 * hp;
     CHECK(at != 0);
-    if (!at)
-        return;
     uint8_t *m = hos.vm.base, w[8];
     memset(w, 0x5a, sizeof w);
     uint64_t s0[8], s1[8], f0 = rw_faults();
@@ -3883,8 +5124,6 @@ TEST(nvn_replays_of_the_writing_take_and_later_ones_read_a_replay_write_and_thei
 {
     uint64_t t1 = 0, at = rw_setup(&t1), hp = hos.vm.host_page, p = at + 5 * hp, q = at + 20 * hp;
     CHECK(at != 0);
-    if (!at)
-        return;
     uint8_t *m = hos.vm.base, w[8];
     memset(w, 0x5a, sizeof w);
     uint64_t late0, late, b, t, ns;
@@ -3937,8 +5176,6 @@ TEST(nvn_a_guest_write_while_a_replay_write_has_the_page_open_dirties_it)
 {
     uint64_t t1 = 0, at = rw_setup(&t1), hp = hos.vm.host_page, p = at + 9 * hp;
     CHECK(at != 0);
-    if (!at)
-        return;
     uint8_t *m = hos.vm.base, w[8];
     memset(w, 0x5a, sizeof w);
     uint64_t s0[8], s1[8];
@@ -3965,8 +5202,6 @@ TEST(nvn_a_replay_write_with_replay_writes_off_faults_as_a_guest_write)
 {
     uint64_t t1 = 0, at = rw_setup(&t1), hp = hos.vm.host_page, p = at + 11 * hp;
     CHECK(at != 0);
-    if (!at)
-        return;
     uint8_t *m = hos.vm.base, w[8];
     memset(w, 0x5a, sizeof w);
     uint64_t s0[8], s1[8], f0 = rw_faults();
@@ -4012,8 +5247,6 @@ TEST(nvn_a_replay_write_to_an_untracked_page_goes_straight_and_a_tracked_one_doe
 {
     uint64_t t1 = 0, at = rw_setup(&t1), hp = hos.vm.host_page;
     CHECK(at != 0);
-    if (!at)
-        return;
     uint8_t *m = hos.vm.base, w[8];
     memset(w, 0x6c, sizeof w);
     uint64_t far = at + 64 * hp, s0[8], s1[8];

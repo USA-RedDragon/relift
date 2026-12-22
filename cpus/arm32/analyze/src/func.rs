@@ -666,6 +666,17 @@ pub(crate) fn opens_frame(image: &Image<'_>, loc: Loc) -> bool {
     saves_lr || lowers && out.st.stack.is_empty()
 }
 
+fn plain_return(t: &Abs) -> bool {
+    matches!(
+        t,
+        Abs::S(Sym {
+            base: Base::Entry(LR),
+            off: 0,
+            ..
+        })
+    )
+}
+
 /// Runs the function at `entry`; jumps whose table check failed (in
 /// `no_tables`) stay unresolved.
 pub(crate) fn run(
@@ -988,22 +999,6 @@ impl Run<'_> {
             return;
         }
         let fall = Self::fall_loc(loc);
-        if matches!(enc, Encoding::SVC_A1 | Encoding::SVC_T1) {
-            let number = if loc.thumb {
-                word & 0xFF
-            } else {
-                (word >> 16) & 0xFF
-            } as u8;
-            self.swi(loc, number, st);
-            if self.env.image.platform.bios_call(number) != BiosCall::NoReturn {
-                let mut s = st.clone();
-                for r in &mut s.regs[..4] {
-                    *r = Abs::Top;
-                }
-                self.succ(loc, fall, s);
-            }
-            return;
-        }
         let arm_cond = (!loc.thumb && word >> 28 < 0xE && cond_flag(word >> 28).is_some())
             .then_some(word >> 28);
         if let Some(c) = arm_cond {
@@ -1021,6 +1016,29 @@ impl Run<'_> {
     fn execute(&mut self, loc: Loc, word: u32, enc: Encoding, block: &Block, st: &State) {
         let fall = Self::fall_loc(loc);
         let literal = eval::pc_relative(enc, word, loc.thumb);
+        let out = eval::eval(block, loc, st, self.env.image, literal, None);
+        if matches!(enc, Encoding::SVC_A1 | Encoding::SVC_T1) {
+            if out.may_skip {
+                self.succ(loc, fall, st.clone());
+            }
+            if !out.may_run {
+                return;
+            }
+            let number = if loc.thumb {
+                word & 0xFF
+            } else {
+                (word >> 16) & 0xFF
+            } as u8;
+            self.swi(loc, number, st);
+            if self.env.image.platform.bios_call(number) != BiosCall::NoReturn {
+                let mut s = st.clone();
+                for r in &mut s.regs[..4] {
+                    *r = Abs::Top;
+                }
+                self.succ(loc, fall, s);
+            }
+            return;
+        }
         let swi = matches!(block.exit.flow, Flow::Call { .. })
             && block.exit.next == relift_ir::Next::Const(0x08);
         if !swi
@@ -1031,7 +1049,6 @@ impl Run<'_> {
         {
             self.out.writes_psr = true;
         }
-        let out = eval::eval(block, loc, st, self.env.image, literal, None);
         if let Some(p) = self.probe
             && falls_through(block, loc)
         {
@@ -1303,28 +1320,15 @@ impl Run<'_> {
             }
             return;
         };
-        if ctl & (1 << 24) != 0 {
+        let Some((src, dst, len)) = self.env.image.platform.bios_copy(call, src, dst, ctl) else {
             return;
-        }
-        let count = ctl & 0x1F_FFFF;
-        if call == BiosCall::CpuSet {
-            let unit = if ctl & (1 << 26) != 0 { 4 } else { 2 };
-            self.copy(
-                loc,
-                CopyKind::CpuSet,
-                src & !(unit - 1),
-                dst & !(unit - 1),
-                count * unit,
-            );
+        };
+        let kind = if call == BiosCall::CpuSet {
+            CopyKind::CpuSet
         } else {
-            self.copy(
-                loc,
-                CopyKind::CpuFastSet,
-                src & !3,
-                dst & !3,
-                count.div_ceil(8) * 32,
-            );
-        }
+            CopyKind::CpuFastSet
+        };
+        self.copy(loc, kind, src, dst, len);
     }
 
     /// A transfer from `site` to RAM no copy holds: when this function,
@@ -2061,15 +2065,7 @@ impl Run<'_> {
         link: bool,
     ) {
         let st = &out.st;
-        let plain_return = matches!(
-            t,
-            Abs::S(Sym {
-                base: Base::Entry(LR),
-                off: 0,
-                ..
-            })
-        );
-        if !link && !plain_return && self.jumps_through_lr(site) {
+        if !link && !plain_return(&t) && self.jumps_through_lr(site) {
             let own = self.out.summary.get_or_insert(Summary::new(false, 0x7FFF));
             own.ret_lr = true;
         }
@@ -2339,7 +2335,7 @@ impl Run<'_> {
         Err(())
     }
 
-    /// The register and bound of a compare with an immediate at `l`.
+    /// The index and constant bound of a compare at `l`.
     fn compare(&self, l: Loc) -> Option<(u8, u32)> {
         let w = self.env.image.fetch(l)?;
         let (enc, _) = &*self.lift(l, w).ok()?;
@@ -2348,6 +2344,21 @@ impl Run<'_> {
             Encoding::CMP_i_A1 if w >> 28 == 0xE => {
                 let rot = (w >> 8) & 0xF;
                 Some((((w >> 16) & 0xF) as u8, (w & 0xFF).rotate_right(2 * rot)))
+            }
+            // An ARM switch may hoist the limit into a register. Only
+            // accept an unconditional CMP with an unshifted operand.
+            Encoding::CMP_r_A1
+                if self.env.image.options.switches && w >> 28 == 0xE && w & 0xFF0 == 0 =>
+            {
+                let rn = ((w >> 16) & 0xF) as u8;
+                let rm = (w & 0xF) as u8;
+                if rn == rm || rn == 15 || rm == 15 {
+                    return None;
+                }
+                let Abs::K(max) = self.merged.get(&l)?.regs[usize::from(rm)] else {
+                    return None;
+                };
+                Some((rn, u32::try_from(max).ok()?))
             }
             _ => None,
         }
@@ -2478,6 +2489,12 @@ impl Run<'_> {
             data.extend(out.data.iter().copied());
             let next = if out.may_run {
                 let [Abs::K(t)] = out.targets[..] else {
+                    // A guard may return directly (POPHI into PC). Both
+                    // alignments of the saved LR leave the switch.
+                    if l != site && !out.targets.is_empty() && out.targets.iter().all(plain_return)
+                    {
+                        return Ok(None);
+                    }
                     return Err(());
                 };
                 st = out.st;
@@ -2504,9 +2521,35 @@ impl Run<'_> {
         Err(())
     }
 
-    /// A computed jump bounded by a compare with an immediate and a
-    /// conditional instruction on the C and Z flags right after it: the
-    /// targets for every index that reaches the jump.
+    fn signed_range(&self, bmi: Loc) -> Option<(Loc, u32)> {
+        if bmi.thumb || !self.env.image.options.switches {
+            return None;
+        }
+        let before = |n| {
+            Some(Loc {
+                addr: bmi.addr.checked_sub(n)?,
+                ..bmi
+            })
+        };
+        let cmp = before(12)?;
+        let bgt = before(8)?;
+        let sub = before(4)?;
+        let w = self.env.image.fetch(sub)?;
+        if self.env.image.fetch(bmi)? >> 24 != 0x4A
+            || self.env.image.fetch(bgt)? >> 24 != 0xCA
+            || w >> 20 != 0xE25
+            || (w >> 12) & 15 == 15
+            || !self.merged.contains_key(&sub)
+            || !self.merged.contains_key(&bgt)
+        {
+            return None;
+        }
+        let (r, max) = self.compare(cmp)?;
+        let min = (w & 255).rotate_right(2 * ((w >> 8) & 15));
+        (r != 15 && u32::from(r) == (w >> 16) & 15 && min <= max).then_some((cmp, min))
+    }
+
+    /// Enumerate the cases reaching a computed jump under a constant bound.
     fn table(&mut self, site: Loc, out: &Out) -> bool {
         let mut check = None;
         for k in 0..12u32 {
@@ -2525,15 +2568,20 @@ impl Run<'_> {
         let Some((cond_at, cond)) = check else {
             return false;
         };
-        if !matches!(cond, 0 | 1 | 2 | 3 | 8 | 9) {
-            return false;
-        }
-        let Some(cmp_addr) = cond_at.addr.checked_sub(site.size()) else {
-            return false;
-        };
-        let mut cmp_at = Loc {
-            addr: cmp_addr,
-            ..site
+        let (mut cmp_at, min) = match cond {
+            4 => {
+                let Some(range) = self.signed_range(cond_at) else {
+                    return false;
+                };
+                range
+            }
+            0 | 1 | 2 | 3 | 8 | 9 => {
+                let Some(addr) = cond_at.addr.checked_sub(site.size()) else {
+                    return false;
+                };
+                (Loc { addr, ..site }, 0)
+            }
+            _ => return false,
         };
         let mut cmp = self.compare(cmp_at);
         if self.env.image.options.switches {
@@ -2559,8 +2607,16 @@ impl Run<'_> {
         if !matches!(self.walk(cmp_at, site, r, max + 1, &mut data), Ok(None)) {
             return false;
         }
+        if cond == 4
+            && !matches!(
+                self.walk(cmp_at, site, r, min.wrapping_sub(1), &mut data),
+                Ok(None)
+            )
+        {
+            return false;
+        }
         let mut raw = Vec::new();
-        for i in 0..=max {
+        for i in min..=max {
             match self.walk(cmp_at, site, r, i, &mut data) {
                 Ok(Some(t)) => raw.push(t),
                 Ok(None) => {}
@@ -2577,6 +2633,15 @@ impl Run<'_> {
                 targets.push(t);
                 self.succ(site, t, out.st.clone());
             }
+        }
+        // SUBS can overflow on extreme negative selectors. BMI then falls
+        // through, so these cases do not prove the jump exhaustive.
+        if cond == 4 && min != 0 {
+            self.unresolved(
+                site,
+                UnresolvedKind::IndirectJump,
+                "signed index may overflow".into(),
+            );
         }
         self.out.tables.push(Table {
             site,

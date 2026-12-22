@@ -114,9 +114,9 @@ pub struct Override {
     pub lifted_code: bool,
 }
 
-/// The default [`Options::shard_bytes`]: clang at `-O2` needs about 100 MB
-/// of memory plus 120 bytes per byte of C, so a 4 MiB shard compiles in
-/// well under 1 GB.
+/// The default [`Options::shard_bytes`]. Bytes bound translation-unit size,
+/// but not the cost of lowering a single function's control flow. The piece
+/// splitter also limits shared slow-path continuations.
 pub const SHARD_BYTES: usize = 4 << 20;
 
 /// The default [`Options::piece_bytes`].
@@ -226,8 +226,7 @@ pub struct Options {
     /// Host C functions run before the instruction at an address, in order:
     /// each is called as `int f(rl_ctx *c, uint8_t *mem)` with the
     /// registers in the context, and the registers are read again after
-    /// it. For code built with [`Options::regs_in_context`], where the
-    /// context is the only copy of the registers.
+    /// it.
     pub hooks: BTreeMap<u64, Vec<Hook>>,
     /// The alternative instructions of functions, by function entry
     /// ([`Alternatives`]). Hooks of an alternative are keyed by its key.
@@ -239,6 +238,15 @@ pub struct Options {
     /// they are not. For guests whose programs may write any page, their
     /// code included.
     pub entry_guard: bool,
+}
+
+impl Options {
+    fn hooks_at(&self, key: u64) -> Option<&[Hook]> {
+        self.hooks
+            .get(&key)
+            .map(Vec::as_slice)
+            .filter(|hs| !hs.is_empty())
+    }
 }
 
 /// The first key of an alternative instruction: an instruction lifted
@@ -406,6 +414,47 @@ pub struct Hook {
     /// return through the link register would (for a hook at a function's
     /// entry). Otherwise the result is ignored.
     pub may_return: bool,
+}
+
+/// Supplies a function's hooks given its entry and its (instruction address,
+/// returns-from-the-function) pairs. The result is keyed by instruction address.
+pub type HookSource<'a> = &'a (dyn Fn(u64, &[(u64, bool)]) -> BTreeMap<u64, Vec<Hook>> + Sync);
+
+/// Collects hook sites for one emit, deduplicating hooks at shared instructions.
+#[must_use]
+pub fn collect_hooks(fns: &[Function<'_>], of: HookSource<'_>) -> BTreeMap<u64, Vec<Hook>> {
+    collect_hooks_by(
+        fns,
+        of,
+        |_, inst| matches!(inst, Insn::Lifted { block, .. } if block.exit.flow == relift_ir::Flow::Return),
+    )
+}
+
+/// Collects hooks using a frontend's return predicate, which receives the
+/// instruction key as well as the instruction (for modes or banks encoded there).
+#[must_use]
+pub fn collect_hooks_by(
+    fns: &[Function<'_>],
+    of: HookSource<'_>,
+    is_return: impl Fn(u64, &Insn<'_>) -> bool,
+) -> BTreeMap<u64, Vec<Hook>> {
+    let mut hooks = BTreeMap::<u64, Vec<Hook>>::new();
+    for f in fns {
+        let insts: Vec<_> = f
+            .insts
+            .iter()
+            .map(|(&pc, inst)| (pc, is_return(pc, inst)))
+            .collect();
+        for (pc, found) in of(f.entry, &insts) {
+            let at_pc = hooks.entry(pc).or_default();
+            for hook in found {
+                if !at_pc.contains(&hook) {
+                    at_pc.push(hook);
+                }
+            }
+        }
+    }
+    hooks
 }
 
 /// Guest addresses a guess may name ([`Options::guess_ranges`]).
@@ -625,7 +674,9 @@ fn program(
     opts: &Options,
     solve: bool,
 ) -> callee::Prog {
-    let fault = opts.test_fault == Some(f.entry) || opts.alternatives.contains_key(&f.entry);
+    let fault = opts.test_fault == Some(f.entry)
+        || opts.alternatives.contains_key(&f.entry)
+        || (!opts.hooks.is_empty() && f.insts.keys().any(|&pc| opts.hooks_at(pc).is_some()));
     let mut prog = if solve {
         callee::program(fe, f, targets, fault)
     } else {
@@ -1286,16 +1337,16 @@ impl Shards<'_> {
             }
             let _ = writeln!(
                 infos,
-                "    {{ UINT64_C({:#x}), UINT64_C({:#x}), {}u, {}, {}, {:?}, {} }},",
+                "    {{ UINT64_C({:#x}), UINT64_C({:#x}), {}u, {}, {}, {}, {} }},",
                 f.entry,
                 f.fn_addr,
                 u32::try_from(size).unwrap_or(u32::MAX),
                 f.flags,
                 f.host,
-                f.sym,
+                relift_guest::c_string(&f.sym),
                 f.guest_name
                     .as_ref()
-                    .map_or_else(|| "0".to_string(), |g| format!("{g:?}"))
+                    .map_or_else(|| "0".to_string(), |g| relift_guest::c_string(g))
             );
             if opts.parts {
                 infos.push_str("#endif\n");
@@ -1329,8 +1380,10 @@ impl Shards<'_> {
             // the table so that it is never empty.
             let _ = write!(
                 text,
-                "\nRL_TEXT_BOUNDS_DECLARE();\nstatic const rl_fn_info fns[] = {{\n{infos}    {{ 0 }},\n}};\n#if RL_PART == 0\n#define RL_PART_MAP {map}\n#else\n#define RL_PART_MAP {map}_p1\n#endif\nconst rl_fn_map RL_PART_MAP;\nconst rl_fn_map RL_PART_MAP = {{ RL_FN_MAP_VERSION, (uint32_t)(sizeof fns / sizeof fns[0]) - 1u, fns, {:?}, {shard:?}, UINT64_C({:#x}), RL_TEXT_LO, RL_TEXT_HI }};\n",
-                opts.unit_name, opts.module_base
+                "\nRL_TEXT_BOUNDS_DECLARE();\nstatic const rl_fn_info fns[] = {{\n{infos}    {{ 0 }},\n}};\n#if RL_PART == 0\n#define RL_PART_MAP {map}\n#else\n#define RL_PART_MAP {map}_p1\n#endif\nconst rl_fn_map RL_PART_MAP;\nconst rl_fn_map RL_PART_MAP = {{ RL_FN_MAP_VERSION, (uint32_t)(sizeof fns / sizeof fns[0]) - 1u, fns, {}, {}, UINT64_C({:#x}), RL_TEXT_LO, RL_TEXT_HI }};\n",
+                relift_guest::c_string(&opts.unit_name),
+                relift_guest::c_string(&shard),
+                opts.module_base
             );
             self.maps.push((map, shard.clone()));
             (self.sink)(File {
@@ -1342,9 +1395,10 @@ impl Shards<'_> {
         }
         let _ = write!(
             text,
-            "\nRL_TEXT_BOUNDS_DECLARE();\nstatic const rl_fn_info fns[] = {{\n{infos}}};\nconst rl_fn_map {map};\nconst rl_fn_map {map} = {{ RL_FN_MAP_VERSION, {}u, fns, {:?}, {shard:?}, UINT64_C({:#x}), RL_TEXT_LO, RL_TEXT_HI }};\n",
+            "\nRL_TEXT_BOUNDS_DECLARE();\nstatic const rl_fn_info fns[] = {{\n{infos}}};\nconst rl_fn_map {map};\nconst rl_fn_map {map} = {{ RL_FN_MAP_VERSION, {}u, fns, {}, {}, UINT64_C({:#x}), RL_TEXT_LO, RL_TEXT_HI }};\n",
             sh.fns.len(),
-            opts.unit_name,
+            relift_guest::c_string(&opts.unit_name),
+            relift_guest::c_string(&shard),
             opts.module_base
         );
         self.maps.push((map, shard.clone()));
@@ -1508,14 +1562,14 @@ fn unit_table(
     }
     let _ = write!(
         t,
-        " }};\nconst rl_unit {sym};\nconst rl_unit {sym} = {{\n    RL_ABI_VERSION,\n    sizeof(rl_ctx),\n    {{ {} }},\n    {}u,\n    0,\n    fns,\n    0,\n    0,\n    {:?},\n    {},\n    maps,\n    {},\n}};\n",
+        " }};\nconst rl_unit {sym};\nconst rl_unit {sym} = {{\n    RL_ABI_VERSION,\n    sizeof(rl_ctx),\n    {{ {} }},\n    {}u,\n    0,\n    fns,\n    0,\n    0,\n    {},\n    {},\n    maps,\n    {},\n}};\n",
         opts.image_id
             .iter()
             .map(|b| format!("{b:#04x}"))
             .collect::<Vec<_>>()
             .join(", "),
         entries.len(),
-        opts.unit_name,
+        relift_guest::c_string(&opts.unit_name),
         if opts.parts && !maps.is_empty() {
             "(uint32_t)(sizeof maps / sizeof maps[0])".to_string()
         } else {

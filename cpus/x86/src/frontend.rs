@@ -172,7 +172,8 @@ impl Frontend for X86 {
     }
 
     fn intrinsic_list(&self) -> &'static [IntrinsicSig] {
-        INTRINSICS
+        static ALL: std::sync::OnceLock<Vec<IntrinsicSig>> = std::sync::OnceLock::new();
+        ALL.get_or_init(|| crate::with_fp(INTRINSICS))
     }
 
     fn unreachable_trap(&self, code: u32) -> bool {

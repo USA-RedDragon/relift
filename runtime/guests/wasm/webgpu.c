@@ -39,7 +39,7 @@ static lost_device *register_device(void)
 {
     lost_device *loss = calloc(1, sizeof *loss);
     if (!loss)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot allocate WebGPU device loss state");
     pthread_mutex_lock(&loss_lock);
     loss->id = ++next_device;
     loss->next = loss_list;
@@ -72,7 +72,7 @@ static void device_lost(WGPUDevice const *device, WGPUDeviceLostReason reason, W
         size_t n = !message.data || message.length == WGPU_STRLEN ? strlen(s) : message.length;
         p->message = malloc(n + 1);
         if (!p->message)
-            rl_finish_exit(RL_EXIT_SOFTWARE);
+            rl_stop("wasm", "WebAssembly cannot copy a WebGPU device loss message");
         memcpy(p->message, s, n);
         p->message[n] = 0;
         p->reason = reason;
@@ -187,14 +187,14 @@ static void bind(rlw_realm *r, rlw_val obj, const char *symbol, rlw_fn *fn)
             return;
         }
     }
-    abort(); /* A static API-table entry must match this binding. */
+    rl_stop("wasm", "WebGPU binding %s has no matching API entry", symbol);
 }
 
 static rlw_val wrap(rlw_realm *r, const char *name, resource obj)
 {
     resource *p = malloc(sizeof *p);
     if (!p)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot allocate a WebGPU resource handle");
     *p = obj;
     rlw_val o = rlw_instance(r,name);
     rlw_set(r,o,"\001native",rlw_host(r,0x57475055,p,release));
@@ -855,7 +855,7 @@ static rlw_val create_texture(rlw_realm *r, void *data, rlw_val self, const rlw_
     desc.viewFormatCount = rlw_length(r, formats);
     WGPUTextureFormat *views = calloc(desc.viewFormatCount, sizeof *views);
     if (desc.viewFormatCount && !views)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot allocate WebGPU texture view formats");
     desc.viewFormats = views;
     for (uint32_t i = 0; i < desc.viewFormatCount; i++) {
         rlw_val v = rlw_index(r, formats, i);
@@ -1365,7 +1365,7 @@ static rlw_val submitted(rlw_realm *r, void *data, rlw_val self, const rlw_val *
         return RLW_UNDEFINED;
     completion *c = malloc(sizeof *c);
     if (!c)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot allocate a WebGPU completion callback");
     atomic_init(&c->refs,2);
     atomic_init(&c->status,0);
     rlw_val resolve, reject, promise = rlw_promise(r,&resolve,&reject);
@@ -1393,7 +1393,7 @@ static rlw_val submit(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, 
     unsigned count = rlw_length(r,a[0]);
     WGPUCommandBuffer *cmd = calloc(count,sizeof *cmd);
     if (count && !cmd)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot allocate the WebGPU command buffer list");
     for (unsigned i=0;i<count;i++) {
         rlw_val v = rlw_index(r,a[0],i);
         resource *c = get(r,v,COMMANDS);

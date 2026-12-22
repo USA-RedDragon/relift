@@ -1,0 +1,30 @@
+AppImage type 2 runtime notices and source offer
+
+The executable stub at the beginning of this AppImage is built by relift from
+AppImage/type2-runtime release 20251108 (dd6cebedcbddde9c82f89b011e8e1d40b6e43868).
+It is separate from the application and its data in the appended SquashFS.
+The stub includes libfuse 3.15.0, statically linked under the GNU LGPL version 2.1. No terms
+imposed by relift prohibit modification for your own use or reverse engineering
+to debug such modifications to the stub. Application and guest rights are separate.
+
+Corresponding source and materials to modify, rebuild and relink the stub, for
+both x86-64 and AArch64, are available at no charge from the relift AppImage
+runtime toolchain release:
+https://github.com/USA-RedDragon/relift/releases/tag/toolchain-appimage-runtime-v0.0.0
+Download appimage-runtime-20251108-relink.tar.gz and start with RELINK.md.
+The kit includes the corresponding sources, build instructions, static archives
+and libfuse object files needed to relink the runtime with a modified libfuse.
+The release's SHA256SUMS covers both executable stubs, archives and this notice.
+The exact upstream source is also available as type2-runtime-20251108.tar.gz.
+
+For at least three years from distribution of this copy, relift offers its
+recipients the same corresponding source and relinking materials for no more
+than the cost of providing them. Request the materials from the distributor;
+for official relift distributions, contact the relift project at
+https://github.com/USA-RedDragon/relift/issues and quote
+toolchain-appimage-runtime-20251108-r2.
+
+This file reproduces the license texts for the stub and its static libraries.
+The BSD license option is used for Zstandard 1.5.6; its copy of xxHash is
+copyright (c) Yann Collet - Meta Platforms, Inc, and uses that same BSD license.
+The licenses of libraries used by the appended application are separate.

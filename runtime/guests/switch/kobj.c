@@ -6,6 +6,7 @@
  * KReadableEvent and KWritableEvent.
  */
 #include "hos.h"
+#include "timed_wake.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -27,16 +28,66 @@ static _Thread_local struct {
     hos_thread *q[WAKE_QUEUE];
 } g_wq;
 
+#define LOCK_SPIN_NS 10000ull
+
+static uint64_t g_lock_waits;
+
+uint64_t hos_lock_waits(void) { return __atomic_load_n(&g_lock_waits, __ATOMIC_RELAXED); }
+
+static bool spin_begin(void);
+static void spin_end(void);
+static void spin_hint(void);
+
+static void lock_slow(void)
+{
+    if (spin_begin()) {
+        uint64_t end = rl_clock_ns() + LOCK_SPIN_NS;
+        do {
+            for (int i = 0; i < 8; i++)
+                spin_hint();
+            if (pthread_mutex_trylock(&hos.lock) == 0) {
+                spin_end();
+                return;
+            }
+        } while (rl_clock_ns() < end);
+        spin_end();
+    }
+    __atomic_add_fetch(&g_lock_waits, 1, __ATOMIC_RELAXED);
+    pthread_mutex_lock(&hos.lock);
+}
+
+static void relock(void)
+{
+    if (pthread_mutex_trylock(&hos.lock) != 0)
+        lock_slow();
+}
+
 void hos_lock(void)
 {
-    pthread_mutex_lock(&hos.lock);
+    relock();
     g_wq.depth++;
+}
+
+static uint64_t g_host_wakes;
+
+uint64_t hos_host_wakes(void) { return __atomic_load_n(&g_host_wakes, __ATOMIC_RELAXED); }
+
+static void signal_thread(hos_thread *t)
+{
+    __atomic_store_n(&t->park, 1, __ATOMIC_SEQ_CST);
+    if (!__atomic_load_n(&t->sleeping, __ATOMIC_SEQ_CST))
+        return;
+#if defined(_WIN32)
+    rl_timed_wake_signal(t->timed_wake);
+#endif
+    __atomic_add_fetch(&g_host_wakes, 1, __ATOMIC_RELAXED);
+    pthread_cond_signal(&t->cv);
 }
 
 static void signal_queued(int n, hos_thread *const *q)
 {
     for (int i = 0; i < n; i++) {
-        pthread_cond_signal(&q[i]->cv);
+        signal_thread(q[i]);
         hos_kobj_unref(&q[i]->obj);
     }
 }
@@ -55,10 +106,29 @@ void hos_unlock(void)
     pthread_mutex_unlock(&hos.lock);
 }
 
+int hos_lock_drop(void)
+{
+    int depth = g_wq.depth;
+    for (int i = 0; i < depth; i++)
+        hos_unlock();
+    return depth;
+}
+
+void hos_lock_retake(int depth)
+{
+    for (int i = 0; i < depth; i++)
+        hos_lock();
+}
+
+static int64_t mono_ns(void);
+
 void hos_signal(hos_thread *t)
 {
+    if (__atomic_load_n(&hos_block_span, __ATOMIC_ACQUIRE) && t->block_ns && t->wait_kind == HW_MUTEX &&
+        t->wake_ns && !t->signal_ns)
+        t->signal_ns = mono_ns();
     if (g_wq.depth == 0) {
-        pthread_cond_signal(&t->cv);
+        signal_thread(t);
         return;
     }
     for (int i = 0; i < g_wq.n; i++)
@@ -328,25 +398,117 @@ void hos_wake(hos_thread *t, rl_result r)
     t->wait_result = r;
     t->woken = true;
     t->deadline = 0;
-    if (hos_block_span)
+    if (__atomic_load_n(&hos_block_span, __ATOMIC_ACQUIRE)) {
         t->wake_ns = mono_ns();
-    if (hos.sched.free || hos.sched.fixed)
+        if (t->block_ns && t->wait_kind == HW_MUTEX) {
+            hos_thread *from = hos_current();
+            t->wake_id = from ? from->id : 0;
+            t->wake_lr = from && from->rt && from->rt->ctx ? from->rt->ctx->x[30] : 0;
+        }
+    }
+    if (hos.sched.free || hos.sched.fixed || t->host_wait_depth)
         hos_signal(t);
-    hos_sched_ready(t);
+    if (!t->host_wait_depth)
+        hos_sched_ready(t);
+}
+
+static void spin_hint(void)
+{
+#if defined(__x86_64__) || defined(__i386__)
+    __builtin_ia32_pause();
+#elif defined(__aarch64__) || defined(__arm__)
+    __asm__ volatile("yield" ::: "memory");
+#endif
+}
+
+static int32_t g_spinners;
+
+static bool spin_begin(void)
+{
+    int32_t n = __atomic_load_n(&g_spinners, __ATOMIC_RELAXED);
+    while (n < hos.sched.park_spinners_max)
+        if (__atomic_compare_exchange_n(&g_spinners, &n, n + 1, true, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+            return true;
+    return false;
+}
+
+static void spin_end(void) { __atomic_sub_fetch(&g_spinners, 1, __ATOMIC_RELAXED); }
+
+static bool park_spin(hos_thread *t, uint64_t deadline, int *round)
+{
+    hos_signal_now();
+    uint64_t spin = hos.sched.park_spin_ns;
+    if ((*round)++ == 0 && spin && spin_begin()) {
+        __atomic_store_n(&t->park, 0, __ATOMIC_RELAXED);
+        uint64_t end = rl_clock_ns() + spin;
+        if (deadline && deadline < end)
+            end = deadline;
+        pthread_mutex_unlock(&hos.lock);
+        while (!__atomic_load_n(&t->park, __ATOMIC_ACQUIRE) && rl_clock_ns() < end)
+            for (int i = 0; i < 8; i++)
+                spin_hint();
+        spin_end();
+        relock();
+        return true;
+    }
+    return false;
+}
+
+void hos_park(hos_thread *t, int *round)
+{
+    if (park_spin(t, 0, round))
+        return;
+    __atomic_store_n(&t->sleeping, 1, __ATOMIC_SEQ_CST);
+    pthread_cond_wait(&t->cv, &hos.lock);
+    __atomic_store_n(&t->sleeping, 0, __ATOMIC_RELAXED);
+}
+
+static bool timed_sleep(hos_thread *t, uint64_t deadline)
+{
+#if defined(_WIN32) || defined(__APPLE__)
+    uint64_t now = rl_clock_ns();
+    if (now >= deadline)
+        return false;
+#endif
+#if defined(_WIN32)
+    uint64_t rel = deadline - now;
+    if (t->timed_wake) {
+        pthread_mutex_unlock(&hos.lock);
+        rl_timed_wake_wait(t->timed_wake, rel);
+        relock();
+        return true;
+    }
+    struct timespec ts;
+    if (clock_gettime(CLOCK_REALTIME, &ts) != 0)
+        return false;
+    uint64_t sub = (uint64_t)ts.tv_nsec + rel % 1000000000ull;
+    ts.tv_sec += (time_t)(rel / 1000000000ull + sub / 1000000000ull);
+    ts.tv_nsec = (long)(sub % 1000000000ull);
+    pthread_cond_timedwait(&t->cv, &hos.lock, &ts);
+#elif defined(__APPLE__)
+    uint64_t rel = deadline - now;
+    struct timespec ts = { (time_t)(rel / 1000000000ull), (long)(rel % 1000000000ull) };
+    pthread_cond_timedwait_relative_np(&t->cv, &hos.lock, &ts);
+#else
+    struct timespec ts = { (time_t)(deadline / 1000000000ull), (long)(deadline % 1000000000ull) };
+    pthread_cond_timedwait(&t->cv, &hos.lock, &ts);
+#endif
+    return true;
 }
 
 static bool wait_woken(hos_thread *t, int64_t timeout_ns)
 {
+    int round = 0;
     if (hos.sched.fixed) {
         hos_fs_set_deadline(t, timeout_ns);
         while (!t->woken && !t->expired)
-            hos_cv_wait(&t->cv);
+            hos_park(t, &round);
         t->deadline = 0;
         return t->woken;
     }
     if (timeout_ns < 0) {
         while (!t->woken)
-            hos_cv_wait(&t->cv);
+            hos_park(t, &round);
         return true;
     }
     uint64_t deadline = rl_clock_ns() + (uint64_t)timeout_ns;
@@ -354,31 +516,36 @@ static bool wait_woken(hos_thread *t, int64_t timeout_ns)
         uint64_t now = rl_clock_ns();
         if (now >= deadline)
             return false;
-        hos_signal_now();
-#if defined(__APPLE__)
-        uint64_t rel = deadline - now;
-        struct timespec ts = { (time_t)(rel / 1000000000ull), (long)(rel % 1000000000ull) };
-        pthread_cond_timedwait_relative_np(&t->cv, &hos.lock, &ts);
-#else
-        struct timespec ts = { (time_t)(deadline / 1000000000ull), (long)(deadline % 1000000000ull) };
-        pthread_cond_timedwait(&t->cv, &hos.lock, &ts);
-#endif
+        if (park_spin(t, deadline, &round))
+            continue;
+        __atomic_store_n(&t->sleeping, 1, __ATOMIC_SEQ_CST);
+        bool ok = timed_sleep(t, deadline);
+        __atomic_store_n(&t->sleeping, 0, __ATOMIC_RELAXED);
+        if (!ok)
+            return false;
     }
     return true;
 }
 
 bool hos_block(hos_thread *t, int64_t timeout_ns)
 {
-    void (*span)(int64_t, int64_t, int64_t) = hos_block_span;
+    void (*span)(int64_t, int64_t, int64_t) = __atomic_load_n(&hos_block_span, __ATOMIC_ACQUIRE);
     int64_t lo = mono_ns();
     t->block_ns = lo;
-    hos_sched_unready(t);
     t->wake_ns = 0;
+    if (span) {
+        t->block_owner = t->wait_kind == HW_MUTEX && t->mutex_owner ? t->mutex_owner->id : 0;
+        t->wake_id = t->wake_lr = 0;
+        t->signal_ns = 0;
+    }
+    hos_sched_unready(t);
     bool woken = wait_woken(t, timeout_ns);
     t->block_ns = 0;
     int64_t mid = span ? (woken && t->wake_ns ? t->wake_ns : mono_ns()) : 0;
-    hos_sched_ready(t);
-    hos_sched_run(t);
+    if (!t->host_wait_depth) {
+        hos_sched_ready(t);
+        hos_sched_run(t);
+    }
     if (span)
         span(lo, mid, mono_ns());
     return woken;

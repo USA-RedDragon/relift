@@ -16,7 +16,7 @@ const fn decl(name: &'static str, width: Width) -> RegDecl {
 }
 
 /// The slot declarations, in slot order.
-pub static DECLS: [RegDecl; 356] = [
+pub static DECLS: [RegDecl; 359] = [
     decl("r0", Width::W64),
     decl("r1", Width::W64),
     decl("r2", Width::W64),
@@ -373,6 +373,9 @@ pub static DECLS: [RegDecl; 356] = [
     decl("thrm1", Width::W32),
     decl("thrm2", Width::W32),
     decl("thrm3", Width::W32),
+    decl("asr", Width::W32),
+    decl("usda", Width::W32),
+    decl("sda", Width::W32),
 ];
 
 /// Validate slot names once, not on every lifted instruction.
@@ -453,7 +456,7 @@ pub fn sr(i: u8) -> Reg {
 }
 
 /// The number of plain supervisor SPR slots ([`spr`]).
-pub const SPRS: usize = 65;
+pub const SPRS: usize = 68;
 
 /// Plain supervisor SPR slot `k` (`SprIndex` in `system.sail`; their names
 /// are the slots' names, in the order of `rl_ctx.spr` in `relift/ppc/abi.h`).

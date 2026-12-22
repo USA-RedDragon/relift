@@ -1,0 +1,55 @@
+name: Distribution key guard
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  keyguard:
+    name: Scan the built ${{ matrix.component }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [cli, launcher, runtime]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: keyguard-${{ matrix.component }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          workspaces: |
+            .
+            launcher
+      - name: Build and scan relift
+        if: matrix.component == 'cli'
+        run: |
+          cargo build --locked -p relift --bin relift
+          RELIFT_KEYGUARD_ARTIFACT="$PWD/target/debug/relift" cargo test --locked --release -p relift-keyguard --test distribution
+      - name: Build and scan the launcher
+        if: matrix.component == 'launcher'
+        run: |
+          scripts/ci/apt-install.sh libudev-dev
+          cargo build --locked --manifest-path launcher/Cargo.toml --bin relift-launcher
+          bash scripts/ci/keyguard.sh launcher/target/debug/relift-launcher
+      - if: matrix.component == 'runtime'
+        uses: ./.github/actions/install-zig
+      - name: Build and scan the C runtime libraries
+        if: matrix.component == 'runtime'
+        run: |
+          make -C runtime -j2 'CC=zig cc' 'AR=zig ar' BUILD="$RUNNER_TEMP/runtime" libs
+          bash scripts/ci/keyguard.sh "$RUNNER_TEMP"/runtime/*.a

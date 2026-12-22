@@ -1,0 +1,1 @@
+-landroid -lnativewindow -lEGL -lGLESv3

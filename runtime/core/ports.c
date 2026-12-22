@@ -11,21 +11,43 @@
 #include <relift/settings.h>
 #include <relift/touchpad.h>
 
+#include "core.h"
+
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_BINDINGS 8
+#define MAX_BINDINGS RL_INPUT_BINDING_LIMIT
+/** @brief Most inputs one chord joins with '&'. */
+#define MAX_PARTS 4
 
 enum { DEV_PAD, DEV_AXIS, DEV_KEY, DEV_MOUSE, DEV_TOUCH, DEV_LOOK };
 enum { HALF_FULL, HALF_POS, HALF_NEG };
 
+/** @brief One host input. */
+typedef struct part {
+    uint8_t dev;
+    uint8_t half;
+    int8_t pad;
+    uint16_t value;
+} part;
+
+/**
+ * @brief One entry of a binding list: a host input, or a chord of inputs joined by '&' (`gamepad:back&gamepad:start`).
+ * A chord reads as its last part while every earlier part is held past half, and 0 otherwise, so it goes down when
+ * its last input to go down does, in any order.
+ */
 typedef struct binding {
     uint8_t dev;
     uint8_t half;
     int8_t pad;
     uint16_t value;
+    /** @brief The chord's other parts, in the order written after the first. */
+    uint8_t nwith;
+    part with[MAX_PARTS - 1];
+    /** @brief A press needs the entry held this long (suffix `@1s`, `@1500ms`), 0 for at once. */
+    uint16_t hold_ms;
 } binding;
 
 typedef struct control {
@@ -78,7 +100,7 @@ static uint32_t g_nholds;
 static claim g_claims[MAX_CLAIMS];
 static uint32_t g_nclaims;
 
-static bool lookup(const char *dev, size_t dlen, const char *name, size_t nlen, binding *out)
+static bool lookup(const char *dev, size_t dlen, const char *name, size_t nlen, part *out)
 {
     static const struct {
         const char *kind;
@@ -126,7 +148,7 @@ static bool lookup(const char *dev, size_t dlen, const char *name, size_t nlen, 
     return false;
 }
 
-static bool parse_one(const char *s, size_t len, binding *out)
+static bool parse_part(const char *s, size_t len, part *out)
 {
     while (len && *s == ' ') {
         s++;
@@ -156,6 +178,79 @@ static bool parse_one(const char *s, size_t len, binding *out)
     }
     return lookup(s, dlen, name, nlen, out);
 }
+
+/** @brief Most milliseconds a hold suffix may ask for. */
+#define MAX_HOLD_MS 60000u
+
+/** @brief Parses a hold suffix after '@' (`1s`, `1.5s`, `1500ms`) into milliseconds, 1 to MAX_HOLD_MS. */
+static bool parse_hold(const char *s, size_t len, uint16_t *ms)
+{
+    while (len && *s == ' ') {
+        s++;
+        len--;
+    }
+    while (len && s[len - 1] == ' ')
+        len--;
+    uint64_t whole = 0, frac = 0, scale = 1;
+    size_t i = 0, digits = 0;
+    for (; i < len && s[i] >= '0' && s[i] <= '9' && whole <= MAX_HOLD_MS; i++, digits++)
+        whole = whole * 10 + (uint64_t)(s[i] - '0');
+    uint64_t v;
+    if (len - i == 2 && !strncmp(s + i, "ms", 2)) {
+        v = whole;
+    } else {
+        if (i < len && s[i] == '.') {
+            for (i++; i < len && s[i] >= '0' && s[i] <= '9' && scale < 1000; i++, digits++) {
+                frac = frac * 10 + (uint64_t)(s[i] - '0');
+                scale *= 10;
+            }
+        }
+        if (len - i != 1 || s[i] != 's')
+            return false;
+        v = whole * 1000 + frac * 1000 / scale;
+    }
+    if (!digits || !v || v > MAX_HOLD_MS)
+        return false;
+    *ms = (uint16_t)v;
+    return true;
+}
+
+/** @brief Parses one list entry: an input, or up to MAX_PARTS inputs joined by '&', then an optional hold `@<time>`. */
+static bool parse_one(const char *s, size_t len, binding *out)
+{
+    part parts[MAX_PARTS];
+    uint8_t n = 0;
+    uint16_t hold_ms = 0;
+    const char *at = memchr(s, '@', len);
+    if (at) {
+        if (!parse_hold(at + 1, len - (size_t)(at - s) - 1, &hold_ms))
+            return false;
+        len = (size_t)(at - s);
+    }
+    for (;;) {
+        const char *amp = memchr(s, '&', len);
+        size_t plen = amp ? (size_t)(amp - s) : len;
+        if (n == MAX_PARTS || !parse_part(s, plen, &parts[n]))
+            return false;
+        n++;
+        if (!amp)
+            break;
+        len -= plen + 1;
+        s = amp + 1;
+    }
+    memset(out, 0, sizeof *out);
+    out->dev = parts[0].dev;
+    out->half = parts[0].half;
+    out->pad = parts[0].pad;
+    out->value = parts[0].value;
+    out->nwith = (uint8_t)(n - 1);
+    memcpy(out->with, parts + 1, (size_t)(n - 1) * sizeof *parts);
+    out->hold_ms = hold_ms;
+    return true;
+}
+
+/** @brief The first input of b as a part. */
+static part head(const binding *b) { return (part){ b->dev, b->half, b->pad, b->value }; }
 
 static bool parse_list(const char *text, binding *b, uint8_t *n)
 {
@@ -187,8 +282,15 @@ static bool remove_matches(char *text, binding button, int pad, bool whole_slot)
         const char *end = strchr(p, ',');
         size_t n = end ? (size_t)(end - p) : strlen(p);
         binding b;
-        if (parse_one(p, n, &b) && b.dev == button.dev && (whole_slot || b.value == button.value) &&
-            (b.pad < 0 ? pad : b.pad) == target) {
+        bool remove = false;
+        if (parse_one(p, n, &b)) {
+            for (uint8_t i = 0; i <= b.nwith && !remove; i++) {
+                part input = i ? b.with[i - 1] : head(&b);
+                remove = input.dev == button.dev && (whole_slot || input.value == button.value) &&
+                         (input.pad < 0 ? pad : input.pad) == target;
+            }
+        }
+        if (remove) {
             changed = true;
         } else if (n) {
             if (out != text)
@@ -306,24 +408,23 @@ static bool validate(const rl_port_decl *d, uint32_t count)
 typedef struct setting_slot {
     char key[96];
     rl_setting_def def;
-    char defaults[256];
     struct setting_slot *next;
 } setting_slot;
 
 static setting_slot *g_slots;
 
-static void declare_setting(const port *p, const control *c)
+static bool declare_setting(const port *p, control *c)
 {
     char key[96];
     if (snprintf(key, sizeof key, "bind.%s.%s", p->id, c->id) >= (int)sizeof key)
-        return;
+        return false;
     setting_slot *t = g_slots;
     while (t && strcmp(t->key, key))
         t = t->next;
     if (!t) {
         t = calloc(1, sizeof *t);
         if (!t)
-            return;
+            return false;
         memcpy(t->key, key, sizeof key);
         t->def.key = t->key;
         t->def.type = RL_SETTING_BINDING;
@@ -331,31 +432,15 @@ static void declare_setting(const port *p, const control *c)
         t->def.label = "Binding";
         t->def.page = "Controls";
         t->def.description = "";
-        if (c->defaults && strlen(c->defaults) < sizeof t->defaults) {
-            strcpy(t->defaults, c->defaults);
-            t->def.def_str = t->defaults;
-        }
         t->next = g_slots;
         g_slots = t;
     }
-    rl_settings_declare(&t->def, 1);
-}
-
-static void apply_settings(const port *p, const control *c)
-{
-    char key[96];
-    if (snprintf(key, sizeof key, "bind.%s.%s", p->id, c->id) >= (int)sizeof key)
-        return;
-    const char *v = rl_setting_binding(key);
-    if (v && *v) {
-        binding b[MAX_BINDINGS];
-        uint8_t n;
-        if (parse_list(v, b, &n)) {
-            control *w = (control *)c;
-            memcpy(w->b, b, sizeof b);
-            w->nb = n;
-        }
-    }
+    char *selected;
+    if (!rl_settings_port_default(&t->def, c->defaults, &selected))
+        return false;
+    bool ok = parse_list(selected, c->b, &c->nb);
+    free(selected);
+    return ok;
 }
 
 /** @brief Points each control of p1 at the touchpad control of the same id, which rl_ports_eval merges in. Lock held. */
@@ -408,10 +493,14 @@ bool rl_ports_declare(const rl_port_decl *ports, uint32_t count)
             c->id = dup_str(d->controls[j].id);
             c->kind = d->controls[j].kind;
             c->defaults = d->controls[j].defaults ? dup_str(d->controls[j].defaults) : NULL;
-            parse_list(c->defaults, c->b, &c->nb);
             c->twin = -1;
-            declare_setting(p, c);
-            apply_settings(p, c);
+            if (!c->id || (d->controls[j].defaults && !c->defaults) || !declare_setting(p, c)) {
+                free(c->id);
+                free(c->defaults);
+                p->n--;
+                ok = false;
+                break;
+            }
         }
     }
     link_twins();
@@ -531,7 +620,7 @@ bool rl_ports_apply_setting(const char *key, const char *value)
     return rl_ports_bind(port_id, dot + 1, value);
 }
 
-static float one(const binding *b, int port_pad, const rl_input_snapshot *s)
+static float one(const part *b, int port_pad, const rl_input_snapshot *s)
 {
     float v = 0.0f;
     int pad = b->pad >= 0 ? b->pad : port_pad;
@@ -572,6 +661,27 @@ static float one(const binding *b, int port_pad, const rl_input_snapshot *s)
     return v;
 }
 
+static bool is_held(float v) { return v > 0.5f || v < -0.5f; }
+
+static part part_at(const binding *b, uint8_t i) { return i ? b->with[i - 1] : head(b); }
+
+/** @brief A chord reads as its last part while all earlier parts are held. */
+static bool chord_ready(const binding *b, int pad, const rl_input_snapshot *s)
+{
+    for (uint8_t i = 0; i < b->nwith; i++) {
+        part p = part_at(b, i);
+        if (!is_held(one(&p, pad, s)))
+            return false;
+    }
+    return true;
+}
+
+static float read_chord(const binding *b, int pad, const rl_input_snapshot *s)
+{
+    part last = part_at(b, b->nwith);
+    return chord_ready(b, pad, s) ? one(&last, pad, s) : 0.0f;
+}
+
 void relift_input_key_tilt(float share)
 {
     share = share > 1.0f || !(share >= 0.0f) ? 1.0f : share;
@@ -599,17 +709,20 @@ static float strongest(const binding *b, uint8_t n, int pad, uint8_t kind, const
     if (kind != RL_CONTROL_AXIS)
         tilt = 1.0f;
     for (uint8_t i = 0; i < n; i++) {
-        float v = one(&b[i], pad, s);
-        if (kind == RL_CONTROL_TRIGGER && b[i].dev == DEV_PAD) {
-            int index = b[i].pad >= 0 ? b[i].pad : pad;
+        if (!chord_ready(&b[i], pad, s))
+            continue;
+        part last = part_at(&b[i], b[i].nwith);
+        float v = one(&last, pad, s);
+        if (kind == RL_CONTROL_TRIGGER && last.dev == DEV_PAD) {
+            int index = last.pad >= 0 ? last.pad : pad;
             if (index >= 0 && index < RL_INPUT_PADS && s->pads[index].connected) {
                 const rl_input_pad *p = &s->pads[index];
-                uint8_t depth = b[i].value == RL_BTN_LEFT_TRIGGER ? p->lt : b[i].value == RL_BTN_RIGHT_TRIGGER ? p->rt : 0;
+                uint8_t depth = last.value == RL_BTN_LEFT_TRIGGER ? p->lt : last.value == RL_BTN_RIGHT_TRIGGER ? p->rt : 0;
                 if (depth)
-                    v = b[i].half == HALF_NEG ? 0.0f : depth / 255.0f;
+                    v = last.half == HALF_NEG ? 0.0f : depth / 255.0f;
             }
         }
-        if (b[i].dev == DEV_KEY)
+        if (last.dev == DEV_KEY)
             v *= tilt;
         if ((v < 0 ? -v : v) > (best < 0 ? -best : best))
             best = v;
@@ -628,6 +741,8 @@ bool rl_ports_prompt(const char *port_id, const char *control_id, bool keyboard,
 
 static bool prompt_device(const binding *b, bool keyboard, bool mouse)
 {
+    if (b->nwith)
+        return false;
     if (mouse)
         return b->dev == DEV_MOUSE || b->dev == DEV_LOOK;
     return keyboard ? b->dev == DEV_KEY : (b->dev == DEV_PAD || b->dev == DEV_AXIS);
@@ -672,8 +787,11 @@ bool rl_ports_look_bound(void)
     for (uint32_t i = 0; i < g_nports && !found; i++)
         for (uint32_t j = 0; j < g_ports[i].n && !found; j++) {
             const control *c = &g_ports[i].c[j];
-            for (uint8_t k = 0; k < c->nb; k++)
+            for (uint8_t k = 0; k < c->nb; k++) {
                 found |= c->b[k].dev == DEV_LOOK;
+                for (uint8_t m = 0; m < c->b[k].nwith; m++)
+                    found |= c->b[k].with[m].dev == DEV_LOOK;
+            }
         }
     pthread_mutex_unlock(&g_lock);
     return found;
@@ -697,23 +815,109 @@ float rl_ports_read_binding(const char *text, int pad)
     return strongest(b, n, pad, RL_CONTROL_AXIS, &s, 1.0f);
 }
 
+typedef struct binding_hold {
+    uint64_t start;
+    bool down, fired;
+} binding_hold;
+
+struct rl_binding_state {
+    char *text;
+    binding_hold hold[MAX_BINDINGS][RL_INPUT_PADS];
+};
+
+rl_binding_state *rl_binding_state_new(void) { return calloc(1, sizeof(rl_binding_state)); }
+
+void rl_binding_state_free(rl_binding_state *state)
+{
+    if (state)
+        free(state->text);
+    free(state);
+}
+
+bool rl_binding_poll(rl_binding_state *state, const char *text, const rl_input_snapshot *prev,
+                     const rl_input_snapshot *now, uint64_t now_ns)
+{
+    binding b[MAX_BINDINGS];
+    uint8_t n;
+    if (!text || !now || !parse_list(text, b, &n)) {
+        if (state)
+            memset(state->hold, 0, sizeof state->hold);
+        return false;
+    }
+    if (state && (!state->text || strcmp(state->text, text))) {
+        char *copy = dup_str(text);
+        free(state->text);
+        state->text = copy;
+        memset(state->hold, 0, sizeof state->hold);
+    }
+    bool fired = false;
+    for (uint8_t i = 0; i < n; i++) {
+        for (int pad = 0; pad < RL_INPUT_PADS; pad++) {
+            const bool held = is_held(read_chord(&b[i], pad, now));
+            if (!b[i].hold_ms) {
+                fired |= held && !(prev && is_held(read_chord(&b[i], pad, prev)));
+            } else if (state && state->text) {
+                binding_hold *h = &state->hold[i][pad];
+                if (!held) {
+                    *h = (binding_hold){ 0 };
+                } else {
+                    if (!h->down || now_ns < h->start)
+                        *h = (binding_hold){ .start = now_ns, .down = true };
+                    if (!h->fired && now_ns - h->start >= (uint64_t)b[i].hold_ms * 1000000u) {
+                        h->fired = true;
+                        fired = true;
+                    }
+                }
+            }
+        }
+    }
+    return fired;
+}
+
+bool rl_ports_binding_pressed(const char *text, const rl_input_snapshot *prev, const rl_input_snapshot *now)
+{
+    return rl_binding_poll(NULL, text, prev, now, 0);
+}
+
+bool rl_ports_binding_uses(const char *text, const char *token, int pad)
+{
+    binding b[MAX_BINDINGS];
+    uint8_t n;
+    part input;
+    if (!text || !token || !parse_part(token, strlen(token), &input) || !parse_list(text, b, &n))
+        return false;
+    for (uint8_t i = 0; i < n; i++)
+        for (uint8_t j = 0; j <= b[i].nwith; j++) {
+            part key = part_at(&b[i], j);
+            if (key.dev == input.dev && key.value == input.value && (key.pad < 0 || key.pad == pad))
+                return true;
+        }
+    return false;
+}
+
 /** @brief Whether a hold or claim renewed at frame is still alive now. */
 static bool alive(uint64_t frame, uint64_t now) { return now - frame <= RENEW_FRAMES; }
 
 /** @brief Whether b, read for a control of a port on pad, is one of the inputs a live claim took. Lock held. */
 static bool claimed(const binding *b, int pad, uint64_t now)
 {
-    int bp = b->pad >= 0 ? b->pad : pad;
     for (uint32_t i = 0; i < g_nclaims; i++) {
         if (!alive(g_claims[i].frame, now))
             continue;
         for (uint8_t k = 0; k < g_claims[i].n; k++) {
             const binding *c = &g_claims[i].b[k];
-            int cp = c->pad >= 0 ? c->pad : 0;
-            bool padded = c->dev == DEV_PAD || c->dev == DEV_AXIS;
-            if (c->dev == b->dev && c->value == b->value && (!padded || cp == bp) &&
-                (c->dev != DEV_AXIS || c->half == HALF_FULL || b->half == HALF_FULL || c->half == b->half))
-                return true;
+            for (uint8_t x = 0; x <= c->nwith; x++) {
+                part q = part_at(c, x);
+                int cp = q.pad >= 0 ? q.pad : 0;
+                bool padded = q.dev == DEV_PAD || q.dev == DEV_AXIS;
+                for (uint8_t y = 0; y <= b->nwith; y++) {
+                    part v = part_at(b, y);
+                    int bp = v.pad >= 0 ? v.pad : pad;
+                    if (q.dev == v.dev && q.value == v.value && (!padded || cp == bp) &&
+                        (q.dev != DEV_AXIS || q.half == HALF_FULL || v.half == HALF_FULL || q.half == v.half))
+                        return true;
+                }
+            }
         }
     }
     return false;

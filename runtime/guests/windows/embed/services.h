@@ -347,6 +347,63 @@ SVC(svc_kernel32_LocalAlloc)
     if (!c->r[0])
         set_error(c, mem, 8);
 }
+static void win_format_message(rl_ctx *c, uint8_t *mem, int wide)
+{
+    uint32_t flags = (uint32_t)A(0), id = (uint32_t)A(2), lang = (uint32_t)A(3);
+    uint64_t out = A(4);
+    uint32_t size = (uint32_t)A(5);
+    RET(0);
+    if (c->pend.kind != RL_PEND_NONE)
+        return;
+    if ((flags & ~0x300u) != 0x1000u || !out) {
+        set_error(c, mem, 87);
+        return;
+    }
+    if (lang && lang != 0x409) {
+        set_error(c, mem, 1815);
+        return;
+    }
+    const char *text;
+    switch (id) {
+    case 2: text = "The system cannot find the file specified.\r\n"; break;
+    case 3: text = "The system cannot find the path specified.\r\n"; break;
+    case 5: text = "Access is denied.\r\n"; break;
+    case 87: text = "The parameter is incorrect.\r\n"; break;
+    case 126: text = "The specified module could not be found.\r\n"; break;
+    case 127: text = "The specified procedure could not be found.\r\n"; break;
+    default: set_error(c, mem, 317); return;
+    }
+    size_t n = strlen(text);
+    unsigned unit = wide ? 2 : 1;
+    uint64_t slot = 0;
+    if (flags & 0x100) {
+        CHECK(out, 8, 1);
+        slot = out;
+        uint64_t capacity = size > n ? size : n + 1;
+        win_allocate(c, win_heap(c, PROCESS_HEAP), capacity * unit, 0);
+        out = c->r[0];
+        RET(0);
+        if (!out) {
+            set_error(c, mem, 8);
+            return;
+        }
+    } else if (size <= n) {
+        set_error(c, mem, 122);
+        return;
+    }
+    CHECK(out, (n + 1) * unit, 1);
+    if (wide) {
+        for (size_t i = 0; i <= n; ++i)
+            rl_st16(mem, out + 2 * i, (uint8_t)text[i]);
+    } else {
+        memcpy(mem + out, text, n + 1);
+    }
+    if (slot)
+        rl_st64(mem, slot, out);
+    RET(n);
+}
+SVC(svc_kernel32_FormatMessageA) { win_format_message(c, mem, 0); }
+SVC(svc_kernel32_FormatMessageW) { win_format_message(c, mem, 1); }
 SVC(svc_kernel32_LocalFree)
 {
     struct win_heap *h = win_heap(c, PROCESS_HEAP);
@@ -986,6 +1043,8 @@ SVC(svc_kernel32_RtlLookupFunctionEntry)
         }
     }
 }
+#include "exceptions.h"
+
 SVC(svc_kernel32_RtlPcToFileHeader)
 {
     uint64_t h = pe_image_at(A(0)), out = A(1);
@@ -1079,6 +1138,44 @@ SVC(svc_kernel32_FreeEnvironmentStringsW)
     }
     heap_free(c, A(0));
     RET(c->pend.kind == RL_PEND_NONE);
+}
+SVC(svc_kernel32_GetLocaleInfoEx)
+{
+    uint64_t name = A(0), dst = A(2);
+    uint32_t type = (uint32_t)A(1), lang = 0x409;
+    int32_t capacity = (int32_t)A(3);
+    RET(0);
+    if (name) {
+        char text[85];
+        size_t i = 0;
+        for (; i < sizeof text; ++i) {
+            CHECK(name + 2 * i, 2, 0);
+            uint16_t ch = rl_ld16(mem, name + 2 * i);
+            if (ch > 127) goto invalid;
+            text[i] = (char)(ch >= 'A' && ch <= 'Z' ? ch + 'a' - 'A' : ch);
+            if (!ch) break;
+        }
+        if (i == sizeof text) goto invalid;
+        if (!i) lang = 0x7f;
+        else if (strcmp(text, "en-us") && strcmp(text, "!x-sys-default-locale")) goto invalid;
+    }
+    if (capacity < 0 || (capacity && !dst)) goto invalid;
+    if ((type & ~0x80000000u) != 0x20000001u) {
+        set_error(c, mem, 1004);
+        return;
+    }
+    if (capacity == 1) {
+        set_error(c, mem, 122);
+        return;
+    }
+    if (capacity) {
+        CHECK(dst, 4, 1);
+        rl_st32(mem, dst, lang);
+    }
+    RET(2);
+    return;
+invalid:
+    set_error(c, mem, 87);
 }
 SVC(svc_kernel32_GetACP) { RET(65001); }
 SVC(svc_kernel32_GetOEMCP) { RET(65001); }
@@ -2031,7 +2128,10 @@ SVC(svc_kernel32_VerifyVersionInfoW)
         set_error(c, mem, 1150);
     RET(ok);
 }
+SVC(svc_kernel32_CreateProcessW) { set_error(c, mem, 5); RET(0); }
+#include "mutex.h"
 #include "files.h"
+#include "version.h"
 #include "trust.h"
 #include "streams.h"
 #undef A

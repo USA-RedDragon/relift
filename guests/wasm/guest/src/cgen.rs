@@ -39,12 +39,18 @@ pub fn type_id(t: &FuncType) -> u64 {
 
 /// The C name of host import `module`.`name`.
 pub fn import_name(module: &str, name: &str) -> String {
-    let clean = |s: &str| -> String {
-        s.chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-            .collect()
-    };
-    format!("rlw_{}__{}", clean(module), clean(name))
+    let ident = |s: &str| s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    if ident(module) && ident(name) && !module.ends_with('_') && !module.contains("__") {
+        return format!("rlw_{module}__{name}");
+    }
+    let mut symbol = String::from("rlw0");
+    for part in [module, name] {
+        symbol.push('_');
+        for byte in part.bytes() {
+            let _ = write!(symbol, "{byte:02x}");
+        }
+    }
+    symbol
 }
 
 /// The C name of defined function `index`.
@@ -63,7 +69,8 @@ fn konst(k: &ConstExpr) -> String {
         ConstExpr::I64(v) => format!("UINT64_C({:#x})", v as u64),
         ConstExpr::F32(v) => format!("UINT64_C({v:#x})"),
         ConstExpr::F64(v) => format!("UINT64_C({v:#x})"),
-        ConstExpr::V128(_) | ConstExpr::RefNull => "UINT64_C(0)".into(),
+        ConstExpr::V128(_) => unreachable!("v128 globals are rejected before emission"),
+        ConstExpr::RefNull => "UINT64_C(0)".into(),
         ConstExpr::RefFunc(f) => format!("UINT64_C({})", u64::from(f) + 1),
         ConstExpr::Global(g) => format!("c->g[{g}]"),
     }
@@ -83,7 +90,7 @@ fn str_lit(s: &str) -> String {
 }
 
 /// The module C for `m` lifted as `funcs`, with C names under `prefix`.
-pub fn module_c(
+pub(crate) fn module_c(
     m: &Module,
     funcs: &[Lifted],
     prefix: &str,

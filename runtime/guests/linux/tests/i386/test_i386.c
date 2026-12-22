@@ -77,19 +77,21 @@ static const void *const thunk_tables[] = { &z_lib, &gl_lib };
 
 static char *g_args[] = { "prog", "one", "two words" };
 
-static rl_ctx *boot(void)
+static rl_ctx *boot_with_thunks(const void *const *libs, uint32_t count, uint32_t slots)
 {
     rl_x86_set_trampoline(1);
     memset(image, 0, sizeof image);
     prog.thunk_base = THUNKS;
-    prog.thunk_slots = 8;
-    prog.thunk_libs = thunk_tables;
-    prog.thunk_lib_count = 2;
+    prog.thunk_slots = slots;
+    prog.thunk_libs = libs;
+    prog.thunk_lib_count = count;
     rl_ctx *c = NULL;
     if (lx_start(&prog, 3, g_args, &c) != 0)
         return NULL;
     return c;
 }
+
+static rl_ctx *boot(void) { return boot_with_thunks(thunk_tables, 2, 8); }
 
 /** @brief The registers of the context the tests last looked at, copied out and in through the CPU layer. */
 static rl_x86_regs shadow;
@@ -715,12 +717,8 @@ extern const tg_lib tg_lib_z;
 
 TEST(a_call_to_a_wrapped_zlib_slot_runs_the_host_library_on_guest_memory)
 {
-    rl_ctx *c = boot();
+    rl_ctx *c = boot_with_thunks((const void *const[]){ &tg_lib_z }, 1, 64);
     CHECK(c != NULL);
-    prog.thunk_libs = (const void *const[]){ &tg_lib_z };
-    prog.thunk_lib_count = 1;
-    prog.thunk_slots = 64;
-    CHECK_EQ(lx_thunks_init(), 0);
     uint64_t crc = lx_thunk_lookup("libz.so.1", "crc32");
     CHECK(crc != 0);
     rl_fn fn = rl_dispatch_find(crc);
@@ -762,15 +760,11 @@ static const rl_linux_sym split_syms[] = {
 
 TEST(a_split_library_binds_wrapped_names_to_slots_and_lifted_names_to_the_guests_copy)
 {
-    rl_ctx *c = boot();
-    CHECK(c != NULL);
-    prog.thunk_libs = (const void *const[]){ &split_lib };
-    prog.thunk_lib_count = 1;
     prog.syms = split_syms;
     prog.sym_count = 2;
-    prog.thunk_slots = 8;
     bind_calls = 0;
-    CHECK_EQ(lx_thunks_init(), 0);
+    rl_ctx *c = boot_with_thunks((const void *const[]){ &split_lib }, 1, 8);
+    CHECK(c != NULL);
     CHECK_EQ(bind_calls, 1);
     data_seen_at = split_data[0].at;
     CHECK_EQ(data_seen_at, 0x08051000);

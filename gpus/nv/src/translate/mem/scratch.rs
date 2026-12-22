@@ -133,44 +133,72 @@ impl Ctx {
     }
 }
 
+const VOLATILE: u32 = 1;
+
+fn read_word(c: &mut Ctx, sp: Space, p: u32) -> u32 {
+    let u = c.u32t();
+    if sp == Space::Local && c.mem.volatile_local {
+        c.m.emit(op::LOAD, u, &[p, VOLATILE])
+    } else {
+        c.m.emit(op::LOAD, u, &[p])
+    }
+}
+
+fn write_word(c: &mut Ctx, sp: Space, p: u32, v: u32) {
+    if sp == Space::Local && c.mem.volatile_local {
+        c.m.emit_void(op::STORE, &[p, v, VOLATILE]);
+    } else {
+        c.m.emit_void(op::STORE, &[p, v]);
+    }
+}
+
 fn load(c: &mut Ctx, i: &Inst, sp: Space) -> Res<()> {
     let m = mods_of(i)?;
-    let d = reg_at(i, 2, 0)?;
     let a = addr_operand(i, 1)?;
     let addr = c.scratch_address(&a, m.size.bytes(), sp)?;
+    load_at(c, i, sp, addr)
+}
+
+fn load_at(c: &mut Ctx, i: &Inst, sp: Space, addr: u32) -> Res<()> {
+    let m = mods_of(i)?;
+    let d = reg_at(i, 2, 0)?;
     if d == 255 {
         return Ok(());
     }
-    let u = c.u32t();
     if m.size.sub() {
         let p = c.scratch_word(sp, addr, 0);
-        let w = c.m.emit(op::LOAD, u, &[p]);
+        let w = read_word(c, sp, p);
         let v = c.extract_sub(w, addr, m.size);
         return store_words(c, d, &[v]);
     }
     let mut vals = Vec::new();
     for k in 0..m.size.words() {
         let p = c.scratch_word(sp, addr, k);
-        vals.push(c.m.emit(op::LOAD, u, &[p]));
+        vals.push(read_word(c, sp, p));
     }
     store_words(c, d, &vals)
 }
 
 fn store(c: &mut Ctx, i: &Inst, sp: Space) -> Res<()> {
     let m = mods_of(i)?;
-    let s = reg_at(i, 2, 1)?;
     let a = addr_operand(i, 0)?;
     let addr = c.scratch_address(&a, m.size.bytes(), sp)?;
+    store_at(c, i, sp, addr)
+}
+
+fn store_at(c: &mut Ctx, i: &Inst, sp: Space, addr: u32) -> Res<()> {
+    let m = mods_of(i)?;
+    let s = reg_at(i, 2, 1)?;
     let u = c.u32t();
     if m.size.sub() {
         let v = c.load_reg(s);
         let p = c.scratch_word(sp, addr, 0);
         if sp == Space::Local {
-            let old = c.m.emit(op::LOAD, u, &[p]);
+            let old = read_word(c, sp, p);
             let (keep, bits) = c.insert_sub(v, addr, m.size);
             let kept = c.m.emit(op::BITWISE_AND, u, &[old, keep]);
             let n = c.m.emit(op::BITWISE_OR, u, &[kept, bits]);
-            c.m.emit_void(op::STORE, &[p, n]);
+            write_word(c, sp, p, n);
         } else {
             let (keep, bits) = c.insert_sub(v, addr, m.size);
             c.cas_insert(p, SCOPE_WORKGROUP, keep, bits);
@@ -180,7 +208,79 @@ fn store(c: &mut Ctx, i: &Inst, sp: Space) -> Res<()> {
     for k in 0..m.size.words() {
         let v = c.load_reg(tuple_reg(s, k)?);
         let p = c.scratch_word(sp, addr, k);
-        c.m.emit_void(op::STORE, &[p, v]);
+        write_word(c, sp, p, v);
+    }
+    Ok(())
+}
+
+/// Maxwell's configurable 16 MiB generic address windows. The defaults are
+/// the pre-Volta SET_SHADER_{LOCAL,SHARED}_MEMORY_WINDOW values used by
+/// Mesa NVK (nvk_cmd_dispatch.c); they are driver choices, not ISA constants.
+/// SM53 ptxas implements isspacep as hi == 0 && (lo & 0xff000000) == base.
+/// Compare the effective address, including the carry from the displacement.
+/// Only the global branch may dereference a physical pointer or mark a write.
+pub(super) fn generic(c: &mut Ctx, i: &Inst) -> Res<()> {
+    let load = i.mnemonic == "LD";
+    let a = addr_operand(i, usize::from(load))?;
+    let u = c.u32t();
+    let b = c.boolt();
+    let zero = c.m.c_u32(0);
+    let addr = if i.has("E") {
+        c.address_sum(&a)
+    } else {
+        let base = a.reg.map_or(zero, |(r, _)| c.load_reg(r));
+        let disp = c.m.c_u32(a.offset as u32);
+        let sum = c.m.emit(op::I_ADD, u, &[base, disp]);
+        c.addr_zext(sum)
+    };
+    let (lo, hi) = c.addr_words(addr);
+    let mask = c.m.c_u32(0xff00_0000);
+    let tag = c.m.emit(op::BITWISE_AND, u, &[lo, mask]);
+    let low = c.m.emit(op::I_EQUAL, b, &[hi, zero]);
+    let mut merges = Vec::new();
+    for (sp, default, spec) in [
+        (
+            Space::Local,
+            0xff00_0000,
+            crate::translate::pseudo::MAXWELL_LOCAL_WINDOW_SPEC,
+        ),
+        (
+            Space::Shared,
+            0xfe00_0000,
+            crate::translate::pseudo::MAXWELL_SHARED_WINDOW_SPEC,
+        ),
+    ] {
+        if sp == Space::Shared && c.stage != crate::program::Stage::Compute {
+            continue;
+        }
+        let base = c.m.spec_u32(default, spec);
+        let matches = c.m.emit(op::I_EQUAL, b, &[tag, base]);
+        let inside = c.m.emit(op::LOGICAL_AND, b, &[low, matches]);
+        let yes = c.m.id();
+        let next = c.m.id();
+        let merge = c.m.id();
+        c.m.emit_void(op::SELECTION_MERGE, &[merge, 0]);
+        c.m.emit_void(op::BRANCH_CONDITIONAL, &[inside, yes, next]);
+        c.m.emit_void(op::LABEL, &[yes]);
+        let addr = c.m.emit(op::I_SUB, u, &[lo, base]);
+        if load {
+            load_at(c, i, sp, addr)?;
+        } else {
+            store_at(c, i, sp, addr)?;
+        }
+        c.m.emit_void(op::BRANCH, &[merge]);
+        c.m.emit_void(op::LABEL, &[next]);
+        merges.push(merge);
+    }
+    let global = c.route_address(&a, addr);
+    if load {
+        super::ldg_at(c, i, global)?;
+    } else {
+        super::stg_at(c, i, global)?;
+    }
+    for merge in merges.into_iter().rev() {
+        c.m.emit_void(op::BRANCH, &[merge]);
+        c.m.emit_void(op::LABEL, &[merge]);
     }
     Ok(())
 }

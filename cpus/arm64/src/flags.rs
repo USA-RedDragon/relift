@@ -100,7 +100,7 @@ fn walk(f: &Function<'_>, t: u32, from: u64) -> Use {
         };
         match b.exit.flow {
             Flow::Return => {
-                if t == 0 {
+                if t < 2 {
                     out = Use::Returned;
                 }
             }
@@ -132,10 +132,13 @@ fn walk(f: &Function<'_>, t: u32, from: u64) -> Use {
     out
 }
 
-/// The addresses of the `MRS FPSR` instructions whose result a program can
-/// use. Empty means the program never observes FPSR's cumulative flags.
-pub fn live_fpsr_reads(fns: &[Function<'_>]) -> Vec<u64> {
-    // Call sites by callee.
+#[derive(Default)]
+pub struct ReadCensus {
+    pub live: BTreeSet<u64>,
+    pub returned: BTreeMap<u64, BTreeSet<u64>>,
+}
+
+pub fn fpsr_read_census(fns: &[Function<'_>]) -> ReadCensus {
     let mut callers: BTreeMap<u64, Vec<(usize, u64)>> = BTreeMap::new();
     for (i, f) in fns.iter().enumerate() {
         for b in f.insts.values().flatten() {
@@ -144,10 +147,10 @@ pub fn live_fpsr_reads(fns: &[Function<'_>]) -> Vec<u64> {
             }
         }
     }
-    let mut live = Vec::new();
+    let mut census = ReadCensus::default();
     for f in fns {
         for (&pc, b) in &f.insts {
-            if b.is_none() {
+            if b.is_none() || census.live.contains(&pc) {
                 continue;
             }
             let Some(t) = mrs_fpsr((f.raw)(pc)) else {
@@ -157,45 +160,44 @@ pub fn live_fpsr_reads(fns: &[Function<'_>]) -> Vec<u64> {
                 continue;
             }
             match walk(f, t, pc + 4) {
-                Use::Used => live.push(pc),
-                Use::Dead => {}
-                Use::Returned => {
-                    if returned_is_used(fns, &callers, f.entry) {
-                        live.push(pc);
-                    }
+                Use::Used => {
+                    census.live.insert(pc);
                 }
+                Use::Dead => {}
+                Use::Returned => match return_entries(fns, &callers, f.entry, t) {
+                    None => {
+                        census.live.insert(pc);
+                    }
+                    Some(entries) => census.returned.entry(pc).or_default().extend(entries),
+                },
             }
         }
     }
-    live
+    census.returned.retain(|pc, _| !census.live.contains(pc));
+    census
 }
 
-/// Whether a caller of `entry` uses `x0` after the call, following callers
-/// that return it in turn.
-fn returned_is_used(
+fn return_entries(
     fns: &[Function<'_>],
     callers: &BTreeMap<u64, Vec<(usize, u64)>>,
     entry: u64,
-) -> bool {
+    t: u32,
+) -> Option<BTreeSet<u64>> {
     let mut seen = BTreeSet::new();
     let mut todo = vec![entry];
     while let Some(e) = todo.pop() {
         if !seen.insert(e) {
             continue;
         }
-        let Some(sites) = callers.get(&e) else {
-            // Reached only indirectly or as a program entry: unknown callers.
-            return true;
-        };
-        for &(i, ret) in sites {
-            match walk(&fns[i], 0, ret) {
-                Use::Used => return true,
+        for &(i, ret) in callers.get(&e).into_iter().flatten() {
+            match walk(&fns[i], t, ret) {
+                Use::Used => return None,
                 Use::Returned => todo.push(fns[i].entry),
                 Use::Dead => {}
             }
         }
     }
-    false
+    Some(seen)
 }
 
 /// Whether `w` is `MSR FPSR, Xt`.
@@ -706,6 +708,42 @@ mod tests {
             .collect()
     }
 
+    fn observed_reads(
+        fns: &[Function<'_>],
+        escaped: BTreeSet<u64>,
+        starts: BTreeSet<u64>,
+        exported: &[u64],
+    ) -> Vec<u64> {
+        let census = fpsr_read_census(fns);
+        let mut candidates = census.live;
+        candidates.extend(census.returned.keys().copied());
+        let cx = Context {
+            is_entry: &|a| fns.iter().any(|f| f.entry == a),
+            resolved: &|_| None,
+            resume_point: &|_| false,
+            start: None,
+            env: None,
+            pads: &|_| Vec::new(),
+        };
+        let mut p = region::Program {
+            fns: fns
+                .iter()
+                .map(|f| summarize(f, &BTreeMap::new(), &candidates, &cx))
+                .collect(),
+            escaped,
+            starts,
+        };
+        p.resolve_return_observations(&census.returned, exported.iter().copied());
+        p.fns
+            .iter()
+            .flat_map(|f| f.reads.iter().map(|r| r.0))
+            .collect()
+    }
+
+    fn live_fpsr_reads(fns: &[Function<'_>]) -> Vec<u64> {
+        observed_reads(fns, BTreeSet::new(), BTreeSet::new(), &[])
+    }
+
     const RET: u32 = 0xd65f_03c0;
 
     #[test]
@@ -751,6 +789,32 @@ mod tests {
         assert_eq!(live_fpsr_reads(&[a, callee, b]), vec![0x2000]);
     }
 
+    #[test]
+    fn a_direct_dropper_does_not_cancel_an_unresolved_caller() {
+        let cw = [0xd53b_4420, 0xd53b_4421, RET];
+        let aw = [0x9400_0400, 0xd280_0000, 0xd280_0001, RET];
+        let bw = [0xd63f_0040, 0xf900_0060, 0xf900_0461, RET];
+        let cb = lift_all(0x2000, &cw);
+        let ab = lift_all(0x1000, &aw);
+        let bb = lift_all(0x3000, &bw);
+        let raw = |pc: u64| {
+            let i = ((pc & 0xfff) / 4) as usize;
+            match pc & !0xfff {
+                0x1000 => aw[i],
+                0x2000 => cw[i],
+                _ => bw[i],
+            }
+        };
+        assert_eq!(
+            live_fpsr_reads(&[
+                func(0x1000, &aw, &ab, &raw),
+                func(0x2000, &cw, &cb, &raw),
+                func(0x3000, &bw, &bb, &raw),
+            ]),
+            [0x2000, 0x2004]
+        );
+    }
+
     /// mrs x8, fpsr; orr x8, x8, #0x10; msr fpsr, x8; mov w0, wzr; ret: a
     /// soft-float library raising inexact.
     const RAISE_IXC: [u32; 5] = [0xd53b_4428, 0xb27c_0108, 0xd51b_4428, 0x2a1f_03e0, RET];
@@ -773,11 +837,16 @@ mod tests {
             0x5280_0000,
             RET,
         ];
-        assert!(one(&raise).is_empty());
+        assert_eq!(one(&raise), vec![0x1004]);
+        let mut discarded = raise.to_vec();
+        discarded.insert(discarded.len() - 1, 0x5280_0001);
+        assert!(one(&discarded).is_empty());
         // feclearexcept: the same with bic w1, w1, w0.
         let mut clear = raise;
         clear[2] = 0x0a20_0021;
-        assert!(one(&clear).is_empty());
+        assert_eq!(one(&clear), vec![0x1004]);
+        discarded[2] = clear[2];
+        assert!(one(&discarded).is_empty());
         // The value is also stored after the write: str x8, [x0].
         let mut kept = RAISE_IXC;
         kept[3] = 0xf900_0008;

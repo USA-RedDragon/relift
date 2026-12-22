@@ -45,6 +45,46 @@ enum {
 /** @brief The CPU that owns the slot (EXMEMCNT bit 11). */
 static unsigned owner(const rl_nds *m) { return (m->exmem[RL_NDS_ARM9] & OWNER_BIT) ? RL_NDS_ARM7 : RL_NDS_ARM9; }
 
+static void card_ireq(rl_sched *s, rl_event *e, uint64_t when)
+{
+    (void)s;
+    rl_nds *m = e->opaque;
+    nds_irq_set(m, RL_NDS_ARM9, RL_NDS_IRQ_CARD_IREQ, when);
+    if (owner(m) == RL_NDS_ARM7)
+        nds_irq_set(m, RL_NDS_ARM7, RL_NDS_IRQ_CARD_IREQ, when);
+}
+
+int rl_nds_slot1_ireq(rl_nds *m, uint64_t tick)
+{
+    if (!m || !m->sched || !m->slot1.transfer)
+        return -1;
+    if (tick == NDS_NEVER)
+        rl_sched_cancel(m->sched, &m->slot1_ireq);
+    else
+        rl_sched_post(m->sched, &m->slot1_ireq, tick);
+    return 0;
+}
+
+int rl_nds_slot1_install(rl_nds *m, const rl_nds_slot1_device *device)
+{
+    if (!m || !device || !device->select || !device->transfer || m->slot1.transfer ||
+        (device->save_data != NULL) != (device->save_size != 0))
+        return -1;
+    m->slot1 = *device;
+    m->slot1_ireq = (rl_event){.fire = card_ireq, .opaque = m};
+    if (device->reset)
+        device->reset(device->opaque, nds_now(m, owner(m)));
+    return 0;
+}
+
+static void select_device(rl_nds *m, bool selected, uint64_t now)
+{
+    if (m->slot1_selected != selected) {
+        m->slot1_selected = selected;
+        m->slot1.select(m->slot1.opaque, selected, now);
+    }
+}
+
 static unsigned card_timing(unsigned cpu) { return cpu == RL_NDS_ARM9 ? NDS_DMA9_CARD : NDS_DMA7_CARD; }
 
 /*
@@ -230,10 +270,21 @@ void nds_cart_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t
         if (mask & 0xFFFF) {
             uint16_t keep = (uint16_t)~mask;
             c->auxcnt = (uint16_t)(((c->auxcnt & keep) | (v & mask)) & AUX_MASK);
+            if (!(c->auxcnt & AUX_ENABLE) || !(c->auxcnt & AUX_SERIAL))
+                select_device(m, false, now);
         }
         if ((mask & 0x00FF0000u) && (c->auxcnt & AUX_ENABLE) && (c->auxcnt & AUX_SERIAL) && now >= c->spi_end) {
             static const uint32_t bus[4] = {67, 134, 268, 536};
-            c->spi_in = nds_bk_byte(&c->bk, (uint8_t)(v >> 16), (c->auxcnt & AUX_HOLD) != 0, now);
+            bool hold = (c->auxcnt & AUX_HOLD) != 0;
+            uint8_t tx = (uint8_t)(v >> 16);
+            if (m->slot1.transfer) {
+                select_device(m, true, now);
+                c->spi_in = m->slot1.transfer(m->slot1.opaque, tx, now);
+                if (!hold)
+                    select_device(m, false, now);
+            } else {
+                c->spi_in = nds_bk_byte(&c->bk, tx, hold, now);
+            }
             c->spi_end = now + 2u * bus[c->auxcnt & 3u];
         }
         return;
@@ -262,8 +313,20 @@ void nds_cart_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t
 void nds_cart_reset(rl_nds *m)
 {
     nds_cart *c = &m->cart;
+    uint64_t now = nds_now(m, owner(m));
+    select_device(m, false, now);
+    if (m->sched) {
+        rl_sched_cancel(m->sched, &c->ev);
+        rl_sched_cancel(m->sched, &m->slot1_ireq);
+    }
+    bool dirty = m->slot1.save_data && c->bk.dirty;
+    uint64_t changed = c->bk.changed;
     nds_bk_free(&c->bk);
     memset(c, 0, sizeof *c);
+    if (dirty) {
+        c->bk.dirty = true;
+        c->bk.changed = changed;
+    }
     c->m = m;
     c->auxcnt = AUX_ENABLE;
     c->romctrl = ROM_RESB;
@@ -271,6 +334,8 @@ void nds_cart_reset(rl_nds *m)
     c->block_words = BLOCK_WORDS;
     c->cap = 1;
     c->ev = (rl_event){.fire = fire, .opaque = c};
+    if (m->slot1.reset)
+        m->slot1.reset(m->slot1.opaque, now);
 }
 
 void nds_cart_attach(rl_nds *m) { repost(&m->cart); }

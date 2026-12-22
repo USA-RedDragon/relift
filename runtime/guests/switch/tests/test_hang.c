@@ -205,7 +205,7 @@ static bool has_in(const char *buf, const char *s)
 {
     if (strstr(buf, s))
         return true;
-    fprintf(stderr, "  missing \"%s\" in:\n%s", s, buf);
+    t_note("  missing \"%s\" in:\n%s", s, buf);
     return false;
 }
 
@@ -213,7 +213,7 @@ static bool has(const char *s)
 {
     if (strstr(g_out, s))
         return true;
-    fprintf(stderr, "  missing \"%s\" in:\n%s", s, g_out);
+    t_note("  missing \"%s\" in:\n%s", s, g_out);
     return false;
 }
 

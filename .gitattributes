@@ -1,3 +1,13 @@
+# Keep upstream license bytes (and the assembled notice) unchanged on checkout.
+relift/licenses/upstream/* -text
+relift/licenses/upstream/libvpx-LICENSE whitespace=-blank-at-eof
+relift/licenses/appimage-runtime/*LICENSE -text
+relift/licenses/appimage-runtime/*COPYRIGHT -text
+relift/licenses/appimage-runtime/libfuse-LGPL-2.1.txt -text
+relift/licenses/appimage-runtime/appimage-runtime-NOTICES.txt -text
+relift/licenses/appimage-runtime/gcc-COPYING.RUNTIME -text whitespace=-blank-at-eof
+relift/licenses/appimage-runtime/gcc-COPYING3 -text
+
 runtime/gpuapi/*/gen/** linguist-generated=true
 cpus/arm64/src/lift/sail/generated/*.rs linguist-generated=true
 cpus/arm64/src/lift/sail/generated/mod.rs -linguist-generated
@@ -34,3 +44,11 @@ cpus/x86/tests/kat64/*.txt linguist-generated=true
 cpus/x86/gen/missing64.txt linguist-generated=true
 # The aggregate reproduces upstream CRLF and trailing whitespace verbatim.
 relift/licenses/runtime-NOTICES -text whitespace=-blank-at-eol linguist-generated=true
+launcher/licenses/verbatimfonttexts/*.txt -text
+runtime/core/asr_data.h linguist-generated
+runtime/third_party/** linguist-vendored
+runtime/third_party/libuv/src/win/udp.c whitespace=-blank-at-eol
+vendor/** linguist-vendored
+Cargo.lock text eol=lf
+scripts/ci/rust-notice-overrides/texts/** -text
+vendor/nod/LICENSE* -text

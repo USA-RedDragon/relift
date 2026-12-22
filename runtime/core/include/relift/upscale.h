@@ -12,6 +12,8 @@
 #ifndef RELIFT_UPSCALE_H
 #define RELIFT_UPSCALE_H
 
+#define RL_HAS_SGSR2 1
+
 #include <relift/abi_core.h>
 #include <relift/post.h>
 #include <relift/scene_upscale.h>
@@ -166,6 +168,10 @@ typedef struct rl_upscale_inputs {
     float camera_near, camera_far, camera_fov;
     /** @brief Source frame duration in milliseconds, zero if unknown. */
     float frame_ms;
+    /** @brief Luma high-pass from the replaced pass, applied in linear colour after square-root decode. Zero: none. */
+    float scene_detail;
+    /** @brief Square output tile size in pixels for the high-pass stencil. Zero: clamp only at the image edges. */
+    uint32_t scene_tile;
 } rl_upscale_inputs;
 
 
@@ -194,6 +200,8 @@ RL_RUNTIME_API bool rl_upscale_object_previous(const float previous[16], const f
 
 /** @brief A stage started on one device for one choice. */
 typedef struct rl_upscaler rl_upscaler;
+
+#define RL_HAS_ASR 1
 
 /** @brief The `picture.upscaler` value names, in choice order. */
 RL_RUNTIME_API const char *rl_upscale_name(uint32_t choice);
@@ -254,6 +262,13 @@ RL_RUNTIME_API uint32_t rl_upscale_auto_stage(void);
 
 /** @brief Says a guest upscales inside its frame (place 1), so the window adds no upscaler stage of its own. */
 RL_RUNTIME_API void rl_upscale_in_frame(void);
+RL_RUNTIME_API void rl_upscale_set_in_frame(bool active);
+
+/** @brief Adds or removes a live guest upscaler network without disengaging the window upscaler. */
+RL_RUNTIME_API void rl_upscale_network_ref(bool added);
+
+/** @brief Whether the guest can use an in-frame network, which may not have evaluated yet. */
+RL_RUNTIME_API bool rl_upscale_has_network(void);
 
 /** @brief Whether rl_upscale_in_frame was called. */
 RL_RUNTIME_API bool rl_upscale_window_off(void);

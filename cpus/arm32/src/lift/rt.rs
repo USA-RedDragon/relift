@@ -659,6 +659,15 @@ fn amount(n: i128) -> u32 {
     n.clamp(0, 255) as u32
 }
 
+#[test]
+fn scalar_template_shifts_clamp_negative_counts_and_saturate_large_counts() {
+    assert_eq!(shl(0x1ff, -1, 8), 0xff);
+    assert_eq!(lshr(7, i128::MIN), 7);
+    assert_eq!(ashr(0x80, 128, 8), 255);
+    assert_eq!(shl(1, 128, 128), 0);
+    assert_eq!(lshr(u128::MAX, i128::MAX), 0);
+}
+
 /// `x >> n`, 0 once `n` reaches 128.
 pub fn lshr(x: u128, n: i128) -> u128 {
     x.checked_shr(amount(n)).unwrap_or(0)

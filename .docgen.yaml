@@ -1,3 +1,4 @@
 docs: .
+timeout: 30m
 vars:
-  docgen: v0.2.4
+  docgen: v0.2.9

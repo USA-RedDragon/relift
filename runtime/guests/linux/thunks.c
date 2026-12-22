@@ -8,7 +8,11 @@
  * only.
  */
 #include "linux_priv.h"
+#ifdef RL_LINUX_I386_GPU_THUNKS
+#include "../../gpuapi/i386/tg.h"
+#else
 #include "thunks/tg.h"
+#endif
 
 #include <pthread.h>
 #include <stdlib.h>
@@ -19,7 +23,15 @@ static void heap_reset(void);
 /** @brief Bytes of one slot. */
 #define SLOT_BYTES 16
 
-static const tg_lib *lib_at(uint32_t i) { return ((const tg_lib *const *)lx.prog->thunk_libs)[i]; }
+static const rl_linux_program *bound;
+
+static const rl_linux_program *bound_program(void)
+{
+    const rl_linux_program *binding = __atomic_load_n(&bound, __ATOMIC_ACQUIRE);
+    rl_startup_read_barrier();
+    return binding;
+}
+static const tg_lib *lib_at(const rl_linux_program *p, uint32_t i) { return ((const tg_lib *const *)p->thunk_libs)[i]; }
 
 /** @brief The slots handed out so far: the wrapped functions', then the ones tg_guest_slot gave. */
 static uint32_t slots_used;
@@ -29,53 +41,78 @@ static unsigned dynamic_n;
 static pthread_mutex_t slot_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /** @brief The guest address of symbol name of library soname in the program's symbol table, or 0. */
-static uint64_t sym_lookup(const char *soname, const char *name)
+static uint64_t sym_lookup(const rl_linux_program *p, const char *soname, const char *name)
 {
-    const rl_linux_program *p = lx.prog;
+    if (!p)
+        return 0;
     for (uint32_t i = 0; i < p->sym_count; i++)
         if (strcmp(p->syms[i].soname, soname) == 0 && strcmp(p->syms[i].name, name) == 0)
             return p->syms[i].addr;
     return 0;
 }
 
-int lx_thunks_init(void)
+static void publish_thunks(void *data)
 {
-    heap_reset();
-    slots_used = 0;
-    dynamic_n = 0;
     const rl_linux_program *p = lx.prog;
-    uint32_t n = 0;
-    for (uint32_t i = 0; i < p->thunk_lib_count; i++)
-        n += lib_at(i)->count;
-    if (n == 0)
-        return 0;
-    if (n > p->thunk_slots)
-        return -1;
-    n = 0;
-    for (uint32_t i = 0; i < p->thunk_lib_count; i++) {
-        const tg_lib *l = lib_at(i);
-        for (uint32_t j = 0; j < l->count; j++)
-            if (rl_dispatch_set(p->thunk_base + (uint64_t)SLOT_BYTES * n++, l->fns[j].thunk) != 0)
-                return -1;
-    }
+    uint32_t n = *(uint32_t *)data;
+    heap_reset();
     slots_used = n;
-    for (uint32_t i = 0; i < p->thunk_lib_count; i++) {
-        const tg_lib *l = lib_at(i);
-        for (uint32_t d = 0; d < l->data_count; d++) {
-            uint64_t at = sym_lookup(l->soname, l->data[d].name);
-            if (!at)
-                return -1;
-            l->data[d].at = (uint32_t)at;
+    dynamic_n = 0;
+#ifndef RL_LINUX_I386_GPU_THUNKS
+    if (n)
+        for (uint32_t i = 0; i < p->thunk_lib_count; i++) {
+            const tg_lib *l = lib_at(p, i);
+            for (uint32_t d = 0; d < l->data_count; d++)
+                l->data[d].at = (uint32_t)sym_lookup(p, l->soname, l->data[d].name);
         }
-        if (l->bind)
-            l->bind();
+#endif
+    __atomic_store_n(&bound, p, __ATOMIC_RELEASE);
+}
+
+void lx_bind_thunks(void)
+{
+    const rl_linux_program *p = bound_program();
+    if (slots_used)
+        for (uint32_t i = 0; i < p->thunk_lib_count; i++) {
+            const tg_lib *l = lib_at(p, i);
+            if (l->bind)
+                l->bind();
+        }
+}
+
+int lx_register_units(rl_startup *tx, uint32_t *slots)
+{
+    const rl_linux_program *p = lx.prog;
+    uint64_t n = 0;
+    for (uint32_t i = 0; i < p->thunk_lib_count; i++)
+        n += lib_at(p, i)->count;
+    if (n > p->thunk_slots || (n && (p->thunk_base < p->code_lo || p->thunk_base >= p->code_hi ||
+                                    SLOT_BYTES * (n - 1) >= p->code_hi - p->thunk_base)))
+        return -1;
+    if (rl_startup_flat(tx, p->code_lo, p->code_hi, NULL, 0, p->image_id) != 0)
+        return -1;
+    *slots = 0;
+    for (uint32_t i = 0; n && i < p->thunk_lib_count; i++) {
+        const tg_lib *l = lib_at(p, i);
+#ifndef RL_LINUX_I386_GPU_THUNKS
+        for (uint32_t d = 0; d < l->data_count; d++)
+            if (!sym_lookup(p, l->soname, l->data[d].name))
+                return -1;
+#endif
+        for (uint32_t j = 0; j < l->count; j++, (*slots)++)
+            if (rl_startup_set(tx, p->thunk_base + (uint64_t)SLOT_BYTES * *slots, l->fns[j].thunk) != 0)
+                return -1;
     }
-    return 0;
+    if (rl_startup_units(tx, p->units, p->unit_count) != 0)
+        return -1;
+    return rl_startup_defer(tx, publish_thunks, NULL, slots);
 }
 
 uint64_t lx_thunk_slot(rl_fn fn)
 {
-    const rl_linux_program *p = lx.prog;
+    const rl_linux_program *p = bound_program();
+    if (!p)
+        return 0;
     uint64_t at = 0;
     pthread_mutex_lock(&slot_lock);
     for (unsigned i = 0; i < dynamic_n; i++)
@@ -99,7 +136,7 @@ uint32_t tg_guest_slot(rl_fn fn) { return (uint32_t)lx_thunk_slot(fn); }
 uint64_t lx_thunk_symbol(const char *soname, const char *name)
 {
     uint64_t a = lx_thunk_lookup(soname, name);
-    return a ? a : sym_lookup(soname, name);
+    return a ? a : sym_lookup(bound_program(), soname, name);
 }
 
 uint32_t tg_guest_symbol(const char *soname, const char *name) { return (uint32_t)lx_thunk_symbol(soname, name); }
@@ -110,10 +147,12 @@ static int by_name(const void *key, const void *elem) { return strcmp(key, ((con
 
 uint64_t lx_thunk_lookup(const char *soname, const char *name)
 {
-    const rl_linux_program *p = lx.prog;
+    const rl_linux_program *p = bound_program();
+    if (!p)
+        return 0;
     uint64_t first = 0;
     for (uint32_t i = 0; i < p->thunk_lib_count; i++) {
-        const tg_lib *l = lib_at(i);
+        const tg_lib *l = lib_at(p, i);
         if (strcmp(l->soname, soname) == 0) {
             const tg_fn *f = bsearch(name, l->fns, l->count, sizeof *l->fns, by_name);
             return f ? p->thunk_base + (uint64_t)SLOT_BYTES * (first + (uint64_t)(f - l->fns)) : 0;
@@ -137,8 +176,9 @@ bool lx_program_draws(const rl_linux_program *p)
 
 bool lx_thunk_lib_wrapped(const char *soname)
 {
-    for (uint32_t i = 0; i < lx.prog->thunk_lib_count; i++)
-        if (strcmp(lib_at(i)->soname, soname) == 0)
+    const rl_linux_program *p = bound_program();
+    for (uint32_t i = 0; p && i < p->thunk_lib_count; i++)
+        if (strcmp(lib_at(p, i)->soname, soname) == 0)
             return true;
     return false;
 }

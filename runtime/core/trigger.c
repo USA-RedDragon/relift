@@ -3,6 +3,7 @@
  * @brief The capture trigger and the zero-band detector (trigger.h).
  */
 #include "trigger.h"
+#include "number.h"
 
 #include <pthread.h>
 #include <stdarg.h>
@@ -10,16 +11,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define AT_MAX 64u
-
 static struct {
     pthread_mutex_t lock;
     rl_trigger_hit q[RL_TRIGGER_QUEUE];
     uint32_t head, n;
     uint64_t dropped;
     bool parsed;
-    uint64_t at[AT_MAX];
-    uint32_t nat;
+    uint64_t *at;
+    size_t nat;
     char file[512];
 } tg = { .lock = PTHREAD_MUTEX_INITIALIZER };
 
@@ -69,6 +68,8 @@ void rl_trigger_reset(void)
     tg.head = tg.n = 0;
     tg.dropped = 0;
     tg.parsed = false;
+    free(tg.at);
+    tg.at = NULL;
     tg.nat = 0;
     tg.file[0] = 0;
     pthread_mutex_unlock(&tg.lock);
@@ -81,13 +82,44 @@ static void parse(void)
         return;
     tg.parsed = true;
     const char *at = getenv("RELIFT_TRIGGER_AT");
-    while (at && *at && tg.nat < AT_MAX) {
-        char *end;
-        unsigned long long v = strtoull(at, &end, 10);
-        if (end == at)
-            break;
-        tg.at[tg.nat++] = v;
-        at = *end == ',' ? end + 1 : end;
+    if (at) {
+        size_t len = strlen(at);
+        char *copy = malloc(len + 1);
+        if (!copy) {
+            fprintf(stderr, "relift: RELIFT_TRIGGER_AT: allocation failed\n");
+            exit(2);
+        }
+        memcpy(copy, at, len + 1);
+        char *part = copy;
+        for (;;) {
+            char *comma = strchr(part, ',');
+            if (comma)
+                *comma = 0;
+            uint64_t value;
+            char error[160];
+            if (!rl_number_u64("RELIFT_TRIGGER_AT", part, 10, 0, UINT64_MAX, &value, error, sizeof error)) {
+                fprintf(stderr, "relift: %s\n", error);
+                free(copy);
+                exit(2);
+            }
+            if (tg.nat == SIZE_MAX / sizeof *tg.at) {
+                fprintf(stderr, "relift: RELIFT_TRIGGER_AT: allocation failed\n");
+                free(copy);
+                exit(2);
+            }
+            uint64_t *next = realloc(tg.at, (tg.nat + 1) * sizeof *tg.at);
+            if (!next) {
+                fprintf(stderr, "relift: RELIFT_TRIGGER_AT: allocation failed\n");
+                free(copy);
+                exit(2);
+            }
+            tg.at = next;
+            tg.at[tg.nat++] = value;
+            if (!comma)
+                break;
+            part = comma + 1;
+        }
+        free(copy);
     }
     const char *f = getenv("RELIFT_TRIGGER_FILE");
     if (f && strlen(f) < sizeof tg.file)
@@ -99,7 +131,7 @@ void rl_trigger_poll(uint64_t present)
     pthread_mutex_lock(&tg.lock);
     parse();
     bool at = false;
-    for (uint32_t i = 0; i < tg.nat; i++)
+    for (size_t i = 0; i < tg.nat; i++)
         at |= tg.at[i] == present;
     char file[sizeof tg.file];
     memcpy(file, tg.file, sizeof file);

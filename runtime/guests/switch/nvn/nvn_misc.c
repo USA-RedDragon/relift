@@ -311,34 +311,6 @@ uint64_t nvnh_nvnEventGetMemoryOffset(rl_ctx *c, const uint8_t *mem)
     return nvn_ret(c);
 }
 
-/** @brief NVNformats with integer channels, which the SDK driver's format table marks as having no float fast clear. */
-static const uint64_t int_formats[3] = { 0x4001b19b19b19b18ull, 0x01b1840000000000ull, 0x600000000ull };
-
-/**
- * @brief nvnDeviceRegisterFastClearColor(NVNdevice *, const float *color, NVNformat): NVNboolean. A fast clear
- * color only lets the GPU compress clears; relift's clears do not depend on it. The driver refuses formats with
- * integer channels and accepts the rest while its table has room; relift's table never fills.
- */
-uint64_t nvnh_nvnDeviceRegisterFastClearColor(rl_ctx *c, const uint8_t *mem)
-{
-    (void)mem;
-    uint32_t f = (uint32_t)c->x[2];
-    c->x[0] = f < 192 && !(int_formats[f / 64] >> (f % 64) & 1);
-    return nvn_ret(c);
-}
-
-/**
- * @brief nvnDeviceRegisterFastClearDepth(NVNdevice *, float depth): NVNboolean. As for a fast clear color, the value
- * only lets the GPU compress depth clears, which relift's clears do not depend on. The driver adds the value to the
- * device's hardware table of clear values and answers whether it had room (NVN1 and NVN2 drivers read: true while the
- * table has an entry free, whatever the value); relift's table never fills.
- */
-uint64_t nvnh_nvnDeviceRegisterFastClearDepth(rl_ctx *c, const uint8_t *mem)
-{
-    (void)mem;
-    c->x[0] = 1;
-    return nvn_ret(c);
-}
 
 /** @brief Returns from a proc that has no effect in relift's layer (void: x0 is not read). */
 static uint64_t noop(const rl_ctx *c) { return nvn_ret(c); }
@@ -358,16 +330,6 @@ uint64_t nvnh_nvnCommandBufferSetStencilCullCriteria(rl_ctx *c, const uint8_t *m
  * the driver only appends one GPU method word to the command memory, which relift never writes: it sets the size of the GPU's binning subtiles, a layout the host GPU chooses for itself.
  */
 uint64_t nvnh_nvnCommandBufferOverrideSubtileSize(rl_ctx *c, const uint8_t *mem)
-{
-    (void)mem;
-    return noop(c);
-}
-
-/**
- * @brief nvnCommandBufferSetSubpixelPrecisionBias(NVNcommandBuffer *, int, int). Does nothing:
- * the driver only appends sixteen GPU method words to the command memory, which relift never writes: they bias the sub-pixel grid the GPU snaps vertices to, which a host rasterizer fixes for itself (a vertex may land one sub-pixel step away from the console's).
- */
-uint64_t nvnh_nvnCommandBufferSetSubpixelPrecisionBias(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     return noop(c);
@@ -407,6 +369,6 @@ uint64_t nvnh_nvnTextureGetTextureAddress(rl_ctx *c, const uint8_t *mem)
     (void)mem;
     nvn_tex_desc dd;
     const nvn_tex_desc *d = nvn_texture_desc(c->x[0], &dd) ? &dd : NULL;
-    c->x[0] = d ? nvn_pool_gpu(d->pool) + d->offset : 0;
+    c->x[0] = d ? nvn_tex_gpu(d) : 0;
     return nvn_ret(c);
 }

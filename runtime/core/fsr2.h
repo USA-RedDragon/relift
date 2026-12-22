@@ -15,7 +15,7 @@
 typedef struct rl_fsr2 rl_fsr2;
 
 /** @brief Starts FSR 2 on device; NULL when the device cannot run it (the log says why). */
-rl_fsr2 *rl_fsr2_new(const rl_post_device *device);
+rl_fsr2 *rl_fsr2_new(const rl_post_device *device, bool asr);
 
 /**
  * @brief Whether in has what FSR 2 needs: depth and motion vectors, the input and output rectangles at the origin.

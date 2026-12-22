@@ -62,21 +62,36 @@ final class Displays {
         return others().size();
     }
 
+    boolean anyWanted() {
+        for (boolean active : wanted) {
+            if (active) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Shows the presentation of the index-th other display (on the UI thread); its surface arrives through the native callback. */
     void open(int index) {
         if (index < 0 || index >= MAX) {
             return;
         }
-        wanted[index] = true;
-        act.runOnUiThread(this::sync);
+        act.runOnUiThread(() -> {
+            wanted[index] = true;
+            act.syncSecondScreen();
+            sync();
+        });
     }
 
     void close(int index) {
         if (index < 0 || index >= MAX) {
             return;
         }
-        wanted[index] = false;
-        act.runOnUiThread(this::sync);
+        act.runOnUiThread(() -> {
+            wanted[index] = false;
+            sync();
+            act.syncSecondScreen();
+        });
     }
 
     /**

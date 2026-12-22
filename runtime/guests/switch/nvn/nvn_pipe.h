@@ -18,27 +18,21 @@
 
 #define NVN_MAX_SPECS 32u
 
-/** @brief Mirror DeviceCaps::warp: a selectable subgroup size is not the default size. */
-static inline VkShaderStageFlags nvn_pipe_warp32(const VkPhysicalDeviceVulkan13Features *f,
-                                                const VkPhysicalDeviceVulkan13Properties *p)
-{
-    if (!f->subgroupSizeControl || p->minSubgroupSize > 32 || p->maxSubgroupSize < 32)
-        return 0;
-    VkShaderStageFlags stages = p->requiredSubgroupSizeStages;
-    if (!f->computeFullSubgroups)
-        stages &= ~(VkShaderStageFlags)VK_SHADER_STAGE_COMPUTE_BIT;
-    return stages;
-}
-
-/** @brief Keep Fixed32 shuffle and ballot addressing valid even on devices whose default wave is wider. */
-static inline VkPipelineShaderStageCreateInfo nvn_pipe_stage(VkShaderStageFlags warp32, VkShaderStageFlagBits stage,
+static inline VkPipelineShaderStageCreateInfo nvn_pipe_stage(nvn_subgroup_policy policy, VkShaderStageFlagBits stage,
                                                             VkShaderModule module, const VkSpecializationInfo *si)
 {
-    static const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo size = {
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO, .requiredSubgroupSize = 32
+    static const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo sizes[] = {
+        { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO, .requiredSubgroupSize = 32 },
+        { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO, .requiredSubgroupSize = 64 },
+        { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO, .requiredSubgroupSize = 128 },
     };
+    uint32_t width = nvn_subgroup_required(policy, stage);
+    const void *next = NULL;
+    for (size_t i = 0; i < sizeof sizes / sizeof *sizes; ++i)
+        if (sizes[i].requiredSubgroupSize == width)
+            next = &sizes[i];
     return (VkPipelineShaderStageCreateInfo){ .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-                                              .pNext = (warp32 & stage) ? &size : NULL,
+                                              .pNext = next,
                                               .stage = stage,
                                               .module = module,
                                               .pName = "main",
@@ -46,6 +40,11 @@ static inline VkPipelineShaderStageCreateInfo nvn_pipe_stage(VkShaderStageFlags 
 }
 
 /** @brief Everything a graphics pipeline is made from. All of it is zero before a draw fills it in. */
+typedef struct nvn_vertex_binding {
+    uint32_t binding, stride, divisor;
+} nvn_vertex_binding;
+_Static_assert(sizeof(nvn_vertex_binding) == sizeof(VkVertexInputBindingDescription), "vertex key layout");
+
 typedef struct nvn_pipe_key {
     /** @brief Each stage's module by stable id (nvn_shader_id); the handle is made only while a pipeline is created. */
     nvn_shader_id mods[NVN_STAGES];
@@ -54,7 +53,7 @@ typedef struct nvn_pipe_key {
     uint32_t topology;
     uint32_t nattr, nbind;
     VkVertexInputAttributeDescription attr[NVN_VERTEX_ATTRIBS];
-    VkVertexInputBindingDescription bind[NVN_VERTEX_BUFFERS + NVN_VERTEX_ATTRIBS];
+    nvn_vertex_binding bind[NVN_VERTEX_BUFFERS + NVN_VERTEX_ATTRIBS];
     /** @brief Integer attributes, fed expanded (see expand_integer): stream, offset in the stream, format. */
     uint32_t nint;
     struct {
@@ -117,8 +116,33 @@ typedef struct nvn_pipe_key {
     uint16_t last_viewport, extra_swizzles[15];
 } nvn_pipe_key;
 
+uint32_t nvn_xfb_input_why(uint32_t mode, const nvn_pipe_key *key);
+
+typedef struct nvn_divisor_state {
+    VkStructureType sType;
+    const void *pNext;
+    uint32_t count;
+    const void *entries;
+    struct { uint32_t binding, divisor; } data[NVN_VERTEX_BUFFERS + NVN_VERTEX_ATTRIBS];
+    VkVertexInputBindingDescription bindings[NVN_VERTEX_BUFFERS + NVN_VERTEX_ATTRIBS];
+} nvn_divisor_state;
+bool nvn_vertex_input(const nvn_pipe_key *k, nvn_divisor_state *rates, VkPipelineVertexInputStateCreateInfo *vi);
+void nvn_vertex_divisors(nvn_pipe_key *k, uint32_t base, bool split);
+
 /** @brief Fill the fixed raster and attachment state for a draw, or stop before creating its pipeline. */
 int nvn_draw_fixed_state(replay *r, nvn_pipe_key *k);
+static inline bool nvn_subpixel_active(const nvn_pipe_key *k)
+{
+    return !k->mods[2] && k->nspec[2] == 4 && k->spec_map[2][0].constantID == 0 && k->spec_map[2][3].constantID == 3;
+}
+
+int nvn_subpixel_plan(replay *r, nvn_pipe_key *k);
+static inline bool nvn_subpixel_affine(const nvn_pipe_key *k)
+{
+    return nvn_subpixel_active(k) && (k->spec[2][3] & 2u);
+}
+VkShaderModule nvn_subpixel_shader(bool affine);
+void nvn_draw_push_fixed(const void *data, uint32_t bytes);
 /** @brief Emit the validated dynamic width into the current command buffer. */
 void nvn_draw_line_width(const nvn_gfx *st);
 

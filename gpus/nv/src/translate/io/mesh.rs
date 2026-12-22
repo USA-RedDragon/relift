@@ -213,6 +213,25 @@ impl MeshPipeline {
     /// (`mesh`, and `task` when one runs before it) and the mesh stage's
     /// code (the primitive SPH lives there).
     pub fn from_glslc(task: Option<&[u8]>, mesh: &[u8], mesh_code: &[u8]) -> Option<MeshPipeline> {
+        let off = u32_at(mesh, GLSLC_PRIMITIVE_SPH)? as usize;
+        let len = u32_at(mesh, GLSLC_PRIMITIVE_SPH + 4)? as usize;
+        let primitive = if len == 0x80 {
+            Some(mesh_code.get(off..)?.get(..len)?)
+        } else {
+            None
+        };
+        Self::from_headers(task, mesh, primitive)
+    }
+
+    pub fn from_headers(
+        task: Option<&[u8]>,
+        mesh: &[u8],
+        primitive: Option<&[u8]>,
+    ) -> Option<MeshPipeline> {
+        let expected = u32_at(mesh, GLSLC_PRIMITIVE_SPH + 4)? == 0x80;
+        if expected != primitive.is_some() || primitive.is_some_and(|b| b.len() != 0x80) {
+            return None;
+        }
         if *mesh.get(GLSLC_STAGE)? != GLSLC_MESH {
             return None;
         }
@@ -238,10 +257,7 @@ impl MeshPipeline {
             }
             p.task_lanes = u32_at(t, GLSLC_WORKGROUP)? & 0xffff;
         }
-        let off = u32_at(mesh, GLSLC_PRIMITIVE_SPH)? as usize;
-        let len = u32_at(mesh, GLSLC_PRIMITIVE_SPH + 4)? as usize;
-        if len == 0x80 {
-            let b = mesh_code.get(off..off + len)?;
+        if let Some(b) = primitive {
             let mut w = [0u32; 32];
             for (k, x) in w.iter_mut().enumerate() {
                 *x = u32_at(b, 4 * k)?;

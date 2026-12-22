@@ -7,13 +7,17 @@ on:
     paths:
       - .github/workflows/release-runtime.yaml
       - scripts/ci/release-components.sh
+      - scripts/ci/wasm-runtime-pack.py
+      - scripts/ci/test_wasm_runtime_release.py
       - scripts/ci/release_manifest.py
+      - scripts/ci/test_release_manifest.py
+      - scripts/ci/test_workflow_tags.py
   workflow_dispatch:
     inputs:
       tag:
-        description: Runtime tag to rehearse (packages and checks it, publishes nothing)
-        required: true
-        default: runtime-gb-v0.0.0
+        description: Optional runtime tag to rehearse (blank builds a disposable GB package, publishes nothing)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -21,9 +25,6 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-env:
-  TAG: ${{ inputs.tag || (github.event_name == 'push' && github.ref_name) || 'runtime-gb-v0.0.0' }}
 
 jobs:
   package:
@@ -35,13 +36,55 @@ jobs:
         with:
           persist-credentials: false
       - name: Check the tag
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            TAG=$GITHUB_REF_NAME
+          elif [[ -z $TAG ]]; then
+            TAG="runtime-gb-v0.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}-ci"
+          fi
           [[ $TAG =~ ^runtime-[a-z0-9]+-v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] || { echo "::error::$TAG is not runtime-<guest>-vX.Y.Z"; exit 1; }
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+      - run: python3 -IB scripts/ci/test_workflow_tags.py
       - run: python3 -I scripts/ci/test_release_manifest.py
-      - name: Assemble one archive, its manifest and checksums
+      - run: python3 -I scripts/ci/test_wasm_runtime_release.py
+      - name: Install pinned Zig for browser runtimes
+        if: >-
+          startsWith(env.TAG, 'runtime-gb-v') || startsWith(env.TAG, 'runtime-gba-v') ||
+          startsWith(env.TAG, 'runtime-n64-v') || startsWith(env.TAG, 'runtime-nds-v')
+        uses: ./.github/actions/install-zig
+      - name: Add the runtime targets for GB devices
+        if: startsWith(env.TAG, 'runtime-gb-v')
+        run: |
+          rustup component add llvm-tools
+          rustup target add wasm32-wasip1 x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu \
+            x86_64-pc-windows-gnullvm aarch64-pc-windows-gnullvm \
+            x86_64-apple-darwin aarch64-apple-darwin aarch64-linux-android x86_64-linux-android \
+            aarch64-apple-ios aarch64-apple-ios-sim
+      - name: Assemble runtime archives, manifest and checksums
         env:
           MIRROR_BASE: ${{ vars.MIRROR_BASE }}
-        run: scripts/ci/release-components.sh runtime "$TAG" "$RUNNER_TEMP/dist"
+        shell: bash
+        run: |
+          scripts/ci/release-components.sh runtime "$TAG" "$RUNNER_TEMP/dist"
+          case "$TAG" in
+            runtime-gb-v*|runtime-gba-v*|runtime-n64-v*|runtime-nds-v*|runtime-linux-v*)
+              scripts/ci/release-components.sh runtime-wasm "$TAG" "$RUNNER_TEMP/dist"
+              guest=${TAG#runtime-}
+              guest=${guest%%-v*}
+              pack_guest=$guest
+              if [[ $guest == linux ]]; then pack_guest=library; fi
+              pack="runtime-$guest-wasm32.tar.zst"
+              jq -e --arg pack "$pack" 'any(.assets[]; .name == $pack and .target == "wasm32-wasip1")' "$RUNNER_TEMP/dist/manifest.json" >/dev/null
+              tar --zstd -xOf "$RUNNER_TEMP/dist/$pack" "relift-runtime-$pack_guest-wasm32/manifest.json" |
+                jq -e --arg guest "$pack_guest" --arg version "${TAG#*-v}" \
+                  '.guest == $guest and .version == $version and .target == "wasm32-wasip1"' >/dev/null
+              ;;
+          esac
+          python3 -I scripts/ci/release_manifest.py verify-runtime "$TAG" "$RUNNER_TEMP/dist"
+      - name: Reject Wii common keys in every runtime release file
+        run: bash scripts/ci/keyguard.sh "$RUNNER_TEMP/dist"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: runtime-release
@@ -66,28 +109,34 @@ jobs:
         with:
           name: runtime-release
           path: dist
-      - name: Sign the manifest (skipped until MANIFEST_SIGNING_KEY exists)
+      - name: Verify the signed component tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/release-extras.sh verify-tag "$GITHUB_REF_NAME"
+      - name: Stage the signed mirror copy
         env:
           MANIFEST_SIGNING_KEY: ${{ secrets.MANIFEST_SIGNING_KEY }}
-        run: scripts/ci/release-extras.sh sign dist
-      - name: Upload to the mirror (skipped until the R2 secrets exist)
-        env:
+          MANIFEST_PUBLIC_KEY_HEX: ${{ vars.MANIFEST_PUBLIC_KEY_HEX }}
+          MIRROR_BASE: ${{ vars.MIRROR_BASE }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
-        run: scripts/ci/release-extras.sh upload "$GITHUB_REF_NAME" dist
+        run: |
+          python3 -I scripts/ci/release_manifest.py verify-runtime "$GITHUB_REF_NAME" dist
+          scripts/ci/release-extras.sh stage-mirror "$GITHUB_REF_NAME" dist --create-only
       - name: Write the release notes
         run: scripts/ci/release-extras.sh notes "$GITHUB_REF_NAME" runtime LICENSE > "$RUNNER_TEMP/notes.md"
       - name: Attach the verified runtime to the existing tag
         working-directory: dist
         env:
+          MANIFEST_PUBLIC_KEY_HEX: ${{ vars.MANIFEST_PUBLIC_KEY_HEX }}
+          MIRROR_BASE: ${{ vars.MIRROR_BASE }}
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ $GITHUB_REF_NAME =~ ^runtime-[a-z0-9]+-v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] || exit 1
-          sha256sum --check --quiet SHA256SUMS
+          python3 -I ../scripts/ci/release_manifest.py verify-runtime "$GITHUB_REF_NAME" . --signed
           flags=()
-          if [ -f manifest.json.sig ]; then flags+=(manifest.json.sig); fi
           if [[ $GITHUB_REF_NAME == *-v*-* ]]; then flags+=(--prerelease --latest=false); fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}" manifest.json SHA256SUMS runtime-*.tar.zst
+            --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}" manifest.json SHA256SUMS manifest.json.sig runtime-*.tar.zst

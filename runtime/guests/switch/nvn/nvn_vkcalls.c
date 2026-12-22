@@ -123,17 +123,96 @@ static void site_note(vkcall_site *t, const void *at, uint64_t bytes)
     }
 }
 
+typedef struct resident_allocation {
+    VkDeviceMemory handle;
+    uint64_t bytes;
+    unsigned site, type;
+    struct resident_allocation *next;
+} resident_allocation;
+
+static pthread_mutex_t resident_lock = PTHREAD_MUTEX_INITIALIZER;
+static resident_allocation *resident[1024];
+
+static resident_allocation **resident_bucket(VkDeviceMemory handle)
+{
+    return &resident[((uint64_t)(uintptr_t)handle * UINT64_C(0x9e3779b97f4a7c15)) >> 54];
+}
+
+static void resident_add(VkDeviceMemory handle, const void *at, const VkMemoryAllocateInfo *info)
+{
+    unsigned slot = 0;
+    while (slot < SITES && __atomic_load_n(&alloc_sites[slot].at, __ATOMIC_ACQUIRE) != at)
+        slot++;
+    if (slot == SITES || info->memoryTypeIndex >= VK_MAX_MEMORY_TYPES)
+        return;
+    resident_allocation *item = malloc(sizeof *item);
+    if (!item)
+        return;
+    resident_allocation **bucket = resident_bucket(handle);
+    pthread_mutex_lock(&resident_lock);
+    *item = (resident_allocation){ handle, info->allocationSize, slot, info->memoryTypeIndex, *bucket };
+    *bucket = item;
+    pthread_mutex_unlock(&resident_lock);
+}
+
+static void resident_drop(VkDeviceMemory handle)
+{
+    resident_allocation **link = resident_bucket(handle);
+    pthread_mutex_lock(&resident_lock);
+    while (*link && (*link)->handle != handle)
+        link = &(*link)->next;
+    resident_allocation *item = *link;
+    if (item)
+        *link = item->next;
+    pthread_mutex_unlock(&resident_lock);
+    free(item);
+}
+
+void nvn_vkcalls_resident(char *line, size_t capacity)
+{
+    if (!capacity)
+        return;
+    line[0] = 0;
+    uint64_t bytes[SITES][VK_MAX_MEMORY_TYPES] = { 0 };
+    pthread_mutex_lock(&resident_lock);
+    for (unsigned b = 0; b < sizeof resident / sizeof *resident; b++)
+        for (resident_allocation *item = resident[b]; item; item = item->next)
+            bytes[item->site][item->type] += item->bytes;
+    pthread_mutex_unlock(&resident_lock);
+    size_t used = 0;
+    for (unsigned s = 0; s < SITES; s++) {
+        for (unsigned t = 0; t < VK_MAX_MEMORY_TYPES; t++) {
+            if (bytes[s][t] < (8u << 20))
+                continue;
+            const void *at = __atomic_load_n(&alloc_sites[s].at, __ATOMIC_ACQUIRE);
+            const char *fn = NULL;
+            uintptr_t off = 0;
+            uintptr_t rel = rl_crash_os_module_offset(at, &fn, &off);
+            int n = snprintf(line + used, capacity - used, "%s%s (0x%llx) type %u %.0f MiB", used ? "; " : "",
+                             fn ? fn : "?", (unsigned long long)rel, t, (double)bytes[s][t] / (1u << 20));
+            if (n < 0 || (size_t)n >= capacity - used)
+                return;
+            used += (size_t)n;
+        }
+    }
+}
+
 static VkResult w_vkAllocateMemory(VkDevice d, const VkMemoryAllocateInfo *i, const A *a, VkDeviceMemory *m)
 {
-    site_note(alloc_sites, __builtin_return_address(0), i ? i->allocationSize : 0);
+    const void *at = __builtin_return_address(0);
+    site_note(alloc_sites, at, i ? i->allocationSize : 0);
     int64_t t0 = clock_ns();
     VkResult res_ = ((PFN_vkAllocateMemory)real[VKG_vkAllocateMemory])(d, i, a, m);
     note(VKG_vkAllocateMemory, t0);
+    if (res_ == VK_SUCCESS && i && m && *m)
+        resident_add(*m, at, i);
     return res_;
 }
 
 static void w_vkFreeMemory(VkDevice d, VkDeviceMemory m, const A *a)
 {
+    if (m)
+        resident_drop(m);
     site_note(free_sites, __builtin_return_address(0), 0);
     int64_t t0 = clock_ns();
     ((PFN_vkFreeMemory)real[VKG_vkFreeMemory])(d, m, a);
@@ -427,6 +506,10 @@ void nvn_vkcalls_report(double frames)
     report_set("all threads", last[0], snap[0], frames);
     sites_report("vkAllocateMemory", alloc_sites, frames);
     sites_report("vkFreeMemory", free_sites, frames);
+    char memory[2000];
+    nvn_vkcalls_resident(memory, sizeof memory);
+    if (memory[0])
+        rl_log(RL_LOG_INFO, "nvn", "device memory alive by site and type: %s", memory);
     nvn_attr_report();
 }
 
@@ -474,8 +557,31 @@ typedef struct attr_thread {
     unsigned depth, gen;
     /** @brief Per stack level: whether the level's code has made a mark (nvn_attr_mark) since it began. */
     uint64_t marked;
+    uint64_t item_ns[ATTR_PARTS], item_n[ATTR_PARTS];
+    unsigned dirty[ATTR_PARTS], ndirty;
+    bool in_item, waited;
+    int64_t item_t0, item_cpu0;
+    uint64_t item_seq, item_pool, item_start, presents;
+    uint32_t item_cmds, item_place;
+    const char *item_entry;
 } attr_thread;
+
+static FILE *items_f;
+static int64_t items_min_ns = 500000;
+
 static _Thread_local attr_thread *A_t;
+
+static inline void acc(unsigned p, uint64_t ns, uint64_t cnt)
+{
+    A_t->ns[p] += ns;
+    A_t->n[p] += cnt;
+    if (A_t->in_item) {
+        if (!A_t->item_ns[p] && !A_t->item_n[p])
+            A_t->dirty[A_t->ndirty++] = p;
+        A_t->item_ns[p] += ns;
+        A_t->item_n[p] += cnt;
+    }
+}
 
 static unsigned ph_between = ~0u;
 
@@ -560,6 +666,20 @@ bool nvn_attr_setup(void)
         if (attr_csv)
             fprintf(attr_csv, "present,arm,frame_ns,game_ns,gpu_ns,display_ns,busy_ns,cpu_ns,civ_ns,civ_n,ads_ns,ads_n,"
                               "uds_ns,uds_n,bar_ns,bar_n,wrapped_n,idle_ns,lock_ns,draw_n,insns,cycles\n");
+        const char *it = getenv("RELIFT_NVN_ATTR_ITEMS");
+        if (it && *it && strlen(it) < 512) {
+            char ip[512];
+            snprintf(ip, sizeof ip, "%s", it);
+            char *c2 = strrchr(ip, ':');
+            if (c2 && c2[1] && !c2[1 + strspn(c2 + 1, "0123456789")]) {
+                uint64_t us = strtoull(c2 + 1, NULL, 10);
+                items_min_ns = us > INT64_MAX / 1000 ? INT64_MAX : (int64_t)us * 1000;
+                *c2 = 0;
+            }
+            items_f = fopen(ip, "w");
+            if (items_f)
+                fprintf(items_f, "# present place seq entry cmds pool start waited_begin waited_end ms cpu_ms | part ms n ...\n");
+        }
         const char *s = getenv("RELIFT_NVN_ATTR_SPIN");
         const char *colon = s ? strchr(s, ':') : NULL;
         if (colon && colon > s) {
@@ -622,7 +742,7 @@ static inline void charge(int64_t now)
 {
     unsigned p = A_t->depth ? A_t->stack[(A_t->depth > 32 ? 32 : A_t->depth) - 1] : ph_between;
     if (now > A_t->mark) {
-        A_t->ns[p] += (uint64_t)(now - A_t->mark);
+        acc(p, (uint64_t)(now - A_t->mark), 0);
         A_t->mark = now;
     }
 }
@@ -677,17 +797,14 @@ void nvn_attr_span(unsigned part, int64_t t0, int64_t t1)
         }
         if (to[p] && t0 > A_t->mark) {
             unsigned q = ph_part(to[p]);
-            A_t->ns[q] += (uint64_t)(t0 - A_t->mark);
-            A_t->n[q]++;
+            acc(q, (uint64_t)(t0 - A_t->mark), 1);
             A_t->mark = t0;
         }
     }
     charge(t0);
-    if (t1 > t0) {
-        A_t->ns[p] += (uint64_t)(t1 - t0);
+    acc(p, t1 > t0 ? (uint64_t)(t1 - t0) : 0, 1);
+    if (t1 > t0)
         A_t->mark = t1;
-    }
-    A_t->n[p]++;
 }
 
 void nvn_attr_span_ending_now(unsigned part, int64_t ns)
@@ -709,7 +826,7 @@ void nvn_attr_begin(const char *phase)
     if (A_t->depth < 64)
         A_t->marked &= ~(1ull << A_t->depth);
     A_t->depth++;
-    A_t->n[p]++;
+    acc(p, 0, 1);
     if (__builtin_expect(spin_ns > 0, 0) && spin_phase && !strcmp(spin_phase, phase)) {
         int64_t until = clock_ns() + spin_ns;
         while (clock_ns() < until)
@@ -728,11 +845,9 @@ void nvn_attr_mark(const char *segment)
     if (A_t->depth && A_t->depth <= 64)
         A_t->marked |= 1ull << (A_t->depth - 1);
     int64_t now = clock_ns();
-    if (now > A_t->mark) {
-        A_t->ns[p] += (uint64_t)(now - A_t->mark);
+    acc(p, now > A_t->mark ? (uint64_t)(now - A_t->mark) : 0, 1);
+    if (now > A_t->mark)
         A_t->mark = now;
-    }
-    A_t->n[p]++;
 }
 
 /** @brief Sampled pump pieces (nvn_attr_sample): ns and samples per part since the last report, all arms together. */
@@ -835,10 +950,63 @@ void nvn_attr_present(int arm)
     }
     memset(A_t->ns, 0, sizeof A_t->ns);
     memset(A_t->n, 0, sizeof A_t->n);
+    A_t->presents++;
+    A_t->item_place = 0;
     A_t->last_present = now;
     A_t->cpu0 = cpu;
     A_t->ic0[0] = ic[0];
     A_t->ic0[1] = ic[1];
+}
+
+void nvn_attr_item_begin(uint64_t seq, const char *entry, uint32_t cmds, uint64_t pool, uint64_t start, bool waited)
+{
+    if (!t_attr || !A_t)
+        return;
+    if (!items_f)
+        return;
+    charge(clock_ns());
+    for (unsigned i = 0; i < A_t->ndirty; i++)
+        A_t->item_ns[A_t->dirty[i]] = A_t->item_n[A_t->dirty[i]] = 0;
+    A_t->ndirty = 0;
+    A_t->in_item = true;
+    A_t->item_seq = seq;
+    A_t->item_entry = entry ? entry : "job";
+    A_t->item_cmds = cmds;
+    A_t->item_pool = pool;
+    A_t->item_start = start;
+    A_t->waited = waited;
+    A_t->item_place++;
+    A_t->item_t0 = A_t->mark;
+    A_t->item_cpu0 = items_f ? thread_cpu_ns() : 0;
+}
+
+void nvn_attr_items_set(FILE *f, int64_t min_ns)
+{
+    items_f = f;
+    items_min_ns = min_ns;
+}
+
+void nvn_attr_item_end(bool waited)
+{
+    if (!t_attr || !A_t || !A_t->in_item)
+        return;
+    int64_t now = clock_ns();
+    charge(now);
+    A_t->in_item = false;
+    int64_t ns = now - A_t->item_t0;
+    if (!items_f || ns < items_min_ns)
+        return;
+    int64_t cpu = thread_cpu_ns() - A_t->item_cpu0;
+    fprintf(items_f, "%llu %u %llu %s %u 0x%llx 0x%llx %d %d %.4f %.4f |", (unsigned long long)A_t->presents,
+            A_t->item_place, (unsigned long long)A_t->item_seq, A_t->item_entry, A_t->item_cmds,
+            (unsigned long long)A_t->item_pool, (unsigned long long)A_t->item_start, A_t->waited, waited,
+            (double)ns / 1e6, (double)cpu / 1e6);
+    for (unsigned i = 0; i < A_t->ndirty; i++) {
+        unsigned p = A_t->dirty[i];
+        fprintf(items_f, " \"%s\" %.4f %llu", part_name(p), (double)A_t->item_ns[p] / 1e6,
+                (unsigned long long)A_t->item_n[p]);
+    }
+    fputc('\n', items_f);
 }
 
 void nvn_attr_totals_get(int arm, nvn_attr_totals *out)
@@ -958,4 +1126,6 @@ void nvn_attr_report(void)
     pthread_mutex_unlock(&attr_mu);
     if (attr_csv)
         fflush(attr_csv);
+    if (items_f)
+        fflush(items_f);
 }

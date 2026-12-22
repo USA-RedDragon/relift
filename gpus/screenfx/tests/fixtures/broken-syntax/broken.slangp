@@ -1,0 +1,3 @@
+# Test fixture of relift (MIT): a pass that does not compile.
+shaders = 1
+shader0 = broken.slang

@@ -15,6 +15,7 @@
 #include <TargetConditionals.h>
 #endif
 #include <relift/input_names.h>
+#include <relift/post.h>
 #include <relift/settings.h>
 #include <relift/appinfo.h>
 #include <relift/touchpad.h>
@@ -1809,7 +1810,7 @@ static void picture(int32_t r[4])
     r[0] = r[1] = r[2] = r[3] = 0;
     const rl_touchpad_guest *gu = g.guest;
     uint32_t pw = g.pic_w ? g.pic_w : gu ? gu->picture_width : 0, ph = g.pic_h ? g.pic_h : gu ? gu->picture_height : 0;
-    bool whole = g.pic_w ? g.pic_integer : gu && gu->integer_scale;
+    bool whole = g.pic_w ? g.pic_integer : gu && rl_post_integer(!gu->integer_scale);
     if (!gu || !g.w || !g.h || !pw || !ph)
         return;
     float s = fminf((float)g.w / (float)pw, (float)g.h / (float)ph);

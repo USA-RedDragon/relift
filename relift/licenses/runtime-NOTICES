@@ -652,10 +652,14 @@ mem.c     VRAM mirror and bitmap-mode rules, byte writes to palette, VRAM
           and OAM, the memory control register
                                    gba/ppu/memory.cpp, gba/cpu/memory.cpp
 
-contend.c is relift's own: the cycles in which the picture unit reads video
-RAM, palette RAM and OAM, so that a CPU or DMA access waits for them, were
-measured against NanoBoyAdvance (the oracle of check/oracle/nba) with
-experiment ROMs; no NanoBoyAdvance code is in it.
+Earlier relift bus-contention work measured the picture unit's video RAM,
+palette RAM and OAM access timing against NanoBoyAdvance (the oracle of
+check/oracle/nba) with experiment ROMs. The current contend.c follows a
+behavior specification that distinguished GBATEK's hardware documentation
+from observations of the prior, compiled relift runtime. The handoff records
+that the implementer received the specification and a reduced interface, not
+the older implementation. The gate comparisons are compatibility evidence,
+not new console measurements.
 
 Changes found by the differential tests against NanoBoyAdvance and the
 console probe records: the prefetch buffer ends the Game Pak burst when it
@@ -1224,8 +1228,9 @@ OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 
 ===== Intel CMAA2 =====
 Group: Other game notices
-License: Apache 2.0
+License: Apache 2.0; Microsoft MiniEngine pixel packing: MIT
 Source in relift: runtime/third_party/cmaa2/LICENSE
+Source in relift: runtime/third_party/cmaa2/Microsoft-PixelPacking-NOTICE
 
 ﻿ 
 Apache License
@@ -1409,6 +1414,42 @@ an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
 or implied. See the License for the specific language governing permissions and 
 limitations under the License.
 
+The R11G11B10 pixel-packing helpers in Relift's GLSL CMAA2 port are derived
+from the Intel CMAA2 2.3 copy, pinned at 071c6b0857559f4e36f614362e6d2aab1b61938a.
+That copy credits Microsoft's MiniEngine PixelPacking_R11G11B10.hlsli,
+developed by Minigraph, author James Stanard, under the MIT license. The Intel
+copy cites the file on master without identifying the original Microsoft
+revision. The following is the Microsoft DirectX-Graphics-Samples project
+license, not Intel's separate CMAA2 license.
+
+Microsoft license source (immutable Git blob):
+https://api.github.com/repos/microsoft/DirectX-Graphics-Samples/git/blobs/b8b569d7746d98d07183806fb4af673fca6dfb57
+
+--- upstream LICENSE ---
+
+The MIT License (MIT)
+
+Copyright (c) 2015 Microsoft
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
 ===== SMAA =====
 Group: Other game notices
 License: MIT
@@ -1438,6 +1479,34 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+===== AMD FidelityFX Contrast Adaptive Sharpening =====
+Group: Other game notices
+License: MIT
+Source in relift: runtime/third_party/cas/LICENSE
+Source in relift: runtime/third_party/cas/NOTICE
+
+Copyright (c) 2017-2019 Advanced Micro Devices, Inc. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
+files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy,
+modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+AMD FidelityFX Contrast Adaptive Sharpening, MIT (LICENSE is the notice in the header).
+ffx_cas.h is ffx-cas/ffx_cas.h from https://github.com/GPUOpen-Effects/FidelityFX-CAS
+at 9fabcc9a2c45f958aff55ddfda337e74ef894b7f, unchanged, SHA-256
+3224935584202390ca9bc0149a45973ad2269f4d874abb2ff13625263fc036e0.
+The window shader (runtime/core/shaders/cas.comp) uses CasSetup and the
+no-scaling CasFilter with the MIT ffx_a.h from ../fsr1.
 
 ===== AMD FidelityFX Super Resolution 1 =====
 Group: Other game notices
@@ -1518,6 +1587,52 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
+===== Arm Accuracy Super Resolution =====
+Group: Other game notices
+License: MIT
+Source in relift: runtime/third_party/asr/LICENSE
+Source in relift: runtime/third_party/asr/NOTICE
+
+Copyright  © 2023 Advanced Micro Devices, Inc.
+Copyright  © 2024-2025 Arm Limited.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Arm Accuracy Super Resolution (Arm ASR) Generic Library, MIT (see LICENSE).
+https://github.com/arm/accuracy-super-resolution-generic-library
+Revision 0501f490bd9946a2e1806b5363d7ab8a9a6a5e0a
+
+Only include/gpu (excluding CPU and HLSL headers) and the six GLSL passes
+from src/backends/vk/shaders/fsr2/glsl are included, under gpu and shaders
+respectively. All vendored shader sources are unchanged. No SDK binaries are required.
+
+Regenerate runtime/core/asr_data.h with python3 runtime/core/shaders/gen_asr.py
+(glslc and spirv-val). The generator selects Balanced, native half arithmetic
+and jitter cancellation. It makes the depth-clip conversion to FFXM_MIN16_F
+explicit for glslc, moves constant buffers to set 1, matches Arm's
+RG16F exposure allocation, and writes the four fragment passes' attachments
+with compute image stores in the same formats. The lock and luminance passes
+already use compute. The host dispatch shares relift's FSR 2 conventions for
+camera, motion, exposure, moved-surface mask and history reset. The Balanced
+preset uses packed RGB history and separate signed temporal reactivity instead
+of FSR 2's RGBA history and luma history.
+
 ===== NVIDIA Image Scaling =====
 Group: Other game notices
 License: MIT
@@ -1550,6 +1665,7 @@ License: BSD 3-Clause
 Source in relift: runtime/third_party/sgsr/LICENSE
 
 Copyright (c) 2023, Qualcomm Innovation Center, Inc. All rights reserved.
+Copyright (c) 2024, Qualcomm Innovation Center, Inc. All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -1605,6 +1721,136 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+===== libuv =====
+Group: WebAssembly runtime
+License: MIT and additional permissive terms
+Link: libuv v1.52.1 source | https://github.com/libuv/libuv/tree/1cfa32ff59c076ffb6ed735bbc8c18361558661f
+Source in relift: runtime/third_party/libuv/NOTICE
+Source in relift: runtime/third_party/libuv/LICENSE
+Source in relift: runtime/third_party/libuv/LICENSE-extra
+
+Provenance of the vendored libuv (runtime/third_party/libuv)
+
+src/, include/  libuv v1.52.1 (https://github.com/libuv/libuv, tag v1.52.1,
+                commit 1cfa32ff59c076ffb6ed735bbc8c18361558661f), unchanged.
+                The Windows source closure includes src/idna.c and the
+                Windows backend files it uses, excluding win/dl.c and
+                win/winapi.c. Relift binds the required Windows APIs in
+                runtime/guests/wasm/run/winapi.c instead. The closure also
+                omits unused win/getnameinfo.c and legacy win/snprintf.c.
+
+libuv is MIT licensed (LICENSE). Some files carry their own permissive
+notices, listed in LICENSE-extra (BSD-2-Clause, ISC and others). relift
+builds it for uvwasi (runtime/third_party/uvwasi); the source list per host
+is libuv's own CMakeLists.txt's for that system.
+
+Copyright (c) 2015-present libuv project contributors.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to
+deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+IN THE SOFTWARE.
+
+This license applies to parts of libuv originating from the
+https://github.com/joyent/libuv repository:
+
+====
+
+Copyright Joyent, Inc. and other Node contributors. All rights reserved.
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to
+deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+IN THE SOFTWARE.
+
+====
+
+This license applies to all parts of libuv that are not externally
+maintained libraries.
+
+The externally maintained libraries used by libuv are:
+
+  - tree.h (from FreeBSD), copyright Niels Provos. Two clause BSD license.
+
+  - inet_pton and inet_ntop implementations, contained in src/inet.c, are
+    copyright the Internet Systems Consortium, Inc., and licensed under the ISC
+    license.
+
+===== uvwasi =====
+Group: WebAssembly runtime
+License: MIT
+Link: uvwasi v0.0.23 source | https://github.com/nodejs/uvwasi/tree/20f283510c0e3fcde421669244e58611b36fe885
+Source in relift: runtime/third_party/uvwasi/NOTICE
+Source in relift: runtime/third_party/uvwasi/LICENSE
+
+Provenance of the vendored uvwasi (runtime/third_party/uvwasi)
+
+src/, include/  uvwasi v0.0.23 (https://github.com/nodejs/uvwasi, tag v0.0.23,
+                commit 20f283510c0e3fcde421669244e58611b36fe885), unchanged
+                except for the patches in patches/, applied in order:
+
+  0001-readdir-and-set-flags-everywhere.patch
+                fd_readdir on Windows and Android (upstream returns ENOSYS;
+                libuv's opendir and readdir work there), and
+                fd_fdstat_set_flags on Windows (upstream ENOSYS): the file is
+                reopened with ReOpenFile for append or write-through access
+                at the same position under the same WASI descriptor.
+                Checked by guests/wasm/guest/tests/hello.rs's file test
+                (fcntl F_SETFL O_APPEND, readdir) built for Windows and
+                Android.
+
+uvwasi is the WASI preview1 system call layer Node.js uses, built on libuv
+(runtime/third_party/libuv). It is MIT licensed; the text is in LICENSE
+beside this file. relift's WebAssembly layer (runtime/cpus/wasm/wasi.c)
+forwards every wasi_snapshot_preview1 import of a lifted module to it.
+
+MIT License
+
+Copyright (c) 2019 Colin Ihrig and Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ===== Zstandard =====
 Group: Other game notices
@@ -1716,5 +1962,257 @@ the following terms:
   https://github.com/facebook/zstd/blob/dev/LICENSE
 * zlib, licensed under the terms of
   https://zlib.net/zlib_license.html
+
+===== libvpx-1.17.0 =====
+License: See libvpx-LICENSE and libvpx-PATENTS
+Source in relift: relift/licenses/upstream/libvpx-LICENSE
+Source in relift: relift/licenses/upstream/libvpx-PATENTS
+
+Copyright (c) 2010, The WebM Project authors. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+  * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+
+  * Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in
+    the documentation and/or other materials provided with the
+    distribution.
+
+  * Neither the name of Google, nor the WebM Project, nor the names
+    of its contributors may be used to endorse or promote products
+    derived from this software without specific prior written
+    permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+Additional IP Rights Grant (Patents)
+------------------------------------
+
+"These implementations" means the copyrightable works that implement the WebM
+codecs distributed by Google as part of the WebM Project.
+
+Google hereby grants to you a perpetual, worldwide, non-exclusive, no-charge,
+royalty-free, irrevocable (except as stated in this section) patent license to
+make, have made, use, offer to sell, sell, import, transfer, and otherwise
+run, modify and propagate the contents of these implementations of WebM, where
+such license applies only to those patent claims, both currently owned by
+Google and acquired in the future, licensable by Google that are necessarily
+infringed by these implementations of WebM. This grant does not include claims
+that would be infringed only as a consequence of further modification of these
+implementations. If you or your agent or exclusive licensee institute or order
+or agree to the institution of patent litigation or any other patent
+enforcement activity against any entity (including a cross-claim or
+counterclaim in a lawsuit) alleging that any of these implementations of WebM
+or any code incorporated within any of these implementations of WebM
+constitute direct or contributory patent infringement, or inducement of
+patent infringement, then any patent rights granted to you under this License
+for these implementations of WebM shall terminate as of the date such
+litigation is filed.
+
+===== opus-1.6.1 =====
+License: See opus-COPYING
+Source in relift: relift/licenses/upstream/opus-COPYING
+
+Copyright 2001-2023 Xiph.Org, Skype Limited, Octasic,
+                    Jean-Marc Valin, Timothy B. Terriberry,
+                    CSIRO, Gregory Maxwell, Mark Borgerding,
+                    Erik de Castro Lopo, Mozilla, Amazon
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+- Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+- Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+- Neither the name of Internet Society, IETF or IETF Trust, nor the
+names of specific contributors, may be used to endorse or promote
+products derived from this software without specific prior written
+permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER
+OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Opus is subject to the royalty-free patent licenses which are
+specified at:
+
+Xiph.Org Foundation:
+https://datatracker.ietf.org/ipr/1524/
+
+Microsoft Corporation:
+https://datatracker.ietf.org/ipr/1914/
+
+Broadcom Corporation:
+https://datatracker.ietf.org/ipr/1526/
+
+===== RmlUi-6.3 =====
+License: MIT
+Source in relift: relift/licenses/upstream/RmlUi-LICENSE
+
+MIT License
+
+Copyright (c) 2008-2014 CodePoint Ltd, Shift Technology Ltd, and contributors
+Copyright (c) 2019-2026 The RmlUi Team, and contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+===== bcdec =====
+License: MIT
+Source in relift: runtime/gpuapi/vk/NOTICE
+
+Provenance of third-party code in the Vulkan forwarding layer
+(runtime/gpuapi/vk)
+
+bcdec.c   the BC1 to BC7 block decoders, ported from bcdec,
+          https://github.com/iOrange/bcdec, v0.985, commit
+          80859ed3b7afb1c527a2a99d70c61457bea72d0c, by Sergii Kudlai.
+          bcdec is offered under the MIT license or the Unlicense; relift
+          uses it under the MIT license (text below, also in the file).
+          Changes: one C11 file, the signed and unsigned BC4/BC5 decoders
+          of its BCDEC_BC4BC5_PRECISE configuration only, no float output
+          variants, const tables, signed endpoints read as signed char.
+
+bcdec license (MIT):
+
+Copyright (c) 2022 Sergii Kudlai
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+===== AMD FidelityFX Frame Interpolation and Optical Flow =====
+License: MIT (same license as FidelityFX Super Resolution 3)
+Source in relift: runtime/third_party/ffxfi/NOTICE
+
+Provenance of FidelityFX Frame Interpolation and Optical Flow (runtime/core/ffxfi.c, runtime/core/ffxfi_data.h,
+runtime/core/ffxof_data.h)
+
+LICENSE (LICENSE.txt upstream), gpu/ (sdk/include/FidelityFX/gpu/frameinterpolation and
+sdk/include/FidelityFX/gpu/opticalflow upstream: their GLSL and shared files; the HLSL files and the debug view are
+left out) and shaders/ (sdk/src/backends/vk/shaders/frameinterpolation and opticalflow upstream, the passes relift
+runs) are the files of https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK at tag v1.1.4, commit
+c6efa6bf7f2027b3ec94f28578bb5965eabb9e55 (FSR 3.1.4), the same release as runtime/third_party/fsr3, whose
+gpu/ supplies the shared ffx_*.h files and spd/ffx_spd.h (byte-identical upstream).
+
+Two files differ from upstream: ffx_frameinterpolation.h selects optical flow alone when no game motion is
+available, and ffx_frameinterpolation_inpainting.h keeps the exact displayed UI pixel wherever the post-UI
+picture differs from the scene. For a linear scene converted to sRGB bytes it allows a one-code rounding
+difference (HUDLessAttachedFactor 2); copied scenes are compared exactly. With a separate premultiplied UI
+texture (factor 3), it instead alpha-composites in linear light after inpainting. The other files are unchanged.
+Upstream SHA-256 before these edits:
+
+gpu/frameinterpolation/ffx_frameinterpolation_callbacks_glsl.h e1e132729a80fe8e812c83d527056a17d62e7d815a79511465bfd1b0f8483095
+gpu/frameinterpolation/ffx_frameinterpolation_common.h 3e0e8a8109e4ba19441216e1400d52370a37ab7a1520029d5456368df24a22cb
+gpu/frameinterpolation/ffx_frameinterpolation_compute_game_vector_field_inpainting_pyramid.h 78b97b96fda75b0aa7c84dde5594eb63883e43c39dc098b8d05c648674a4b16e
+gpu/frameinterpolation/ffx_frameinterpolation_compute_inpainting_pyramid.h dd29e6171180b949342585bdfe70f8f8aec631058b19773432150f48da73d45b
+gpu/frameinterpolation/ffx_frameinterpolation_disocclusion_mask.h 5e7fe2cb7a60e838c6f0d2e009db2dfa5e09b2c2813e62726795cfb983bf0ea5
+gpu/frameinterpolation/ffx_frameinterpolation_game_motion_vector_field.h 8f998e6c2a71e70bf54dc02db63cd64df6131ee6508b5dde702cce5320d467b4
+gpu/frameinterpolation/ffx_frameinterpolation.h 9b9280a86a00850e2930fd6e19442d2984aa36964dd22a077a328a573f7b4830
+gpu/frameinterpolation/ffx_frameinterpolation_inpainting.h 42cc6f6b11f98d4c2a827834da9707c43f5bc817f190aeb3b1a071c5b8ca1149
+gpu/frameinterpolation/ffx_frameinterpolation_optical_flow_vector_field.h 950e5736eb49d0886f9c5703fa0bccea1210c8834170243f29b3d8a07cd1a8c3
+gpu/frameinterpolation/ffx_frameinterpolation_reconstruct_dilated_velocity_and_previous_depth.h 80a8cc026cc9352185ffb7366fbc275f3957b1fef2e1fdf9345509e1188c5ff4
+gpu/frameinterpolation/ffx_frameinterpolation_reconstruct_previous_depth.h 64bdc3e1b6e5278955c1ef66ed65918e11e05b1452d7411c6601ea7bd77edbcc
+gpu/frameinterpolation/ffx_frameinterpolation_resources.h aa9daea4d768cdc014de54bd42890673ffdef2d7d8cf796c986c2b873ad98ac9
+gpu/frameinterpolation/ffx_frameinterpolation_setup.h b8c785a0b09a8f148f12a19ca928f5a8178e82429c1f32e176ef300ae5e87493
+gpu/opticalflow/ffx_opticalflow_callbacks_glsl.h a6105db7ddfee06ab636dcd9a54e783d14e63980b844df64806f642eddce646b
+gpu/opticalflow/ffx_opticalflow_common.h 9d4b9466bf831e7d4a9c1c3e5e61af4977582c4e24439751eca8b866feadb33a
+gpu/opticalflow/ffx_opticalflow_compute_luminance_pyramid.h c5cda3dbbceffe27b9837952b04440a3095fb16fbe15092f8568b5b78f6c6d69
+gpu/opticalflow/ffx_opticalflow_compute_optical_flow_v5.h 8360c1840cb067b47485cbef4853392eae5f8826e9de17fa50af746502acb7a0
+gpu/opticalflow/ffx_opticalflow_compute_scd_divergence.h c254d8777507fccfaffdcaad304d5bd484473c0b19f38e35a3d05396537aa7b6
+gpu/opticalflow/ffx_opticalflow_filter_optical_flow_v5.h b4818d2e0ad597d2dcfee9c3d4f2b513f483cebb94098012ececc01a7c126a61
+gpu/opticalflow/ffx_opticalflow_generate_scd_histogram.h 0c941d937d2dcb87e423016fb41fe24c39e6b4884c74445e41a276cb282f2351
+gpu/opticalflow/ffx_opticalflow_prepare_luma.h 6f3cec87a8ad0d68c2d8bd78e8b0862eea7143e708580946eea85cfbfe5a32a4
+gpu/opticalflow/ffx_opticalflow_resources.h cbb2a75305c6bb45d8efd2dd5b4e471529afed9005a8003eed39a330f2cfa079
+gpu/opticalflow/ffx_opticalflow_scale_optical_flow_advanced_v5.h 8e1f3d2e2b98a25e836e1dadb97fcbba5b0b126a2113f1551be45cdc1e696d4d
+LICENSE 82cf74fc23885107c7f69249ac3f1dac55898ff68320eb2c753984cae6b2d78a
+shaders/frameinterpolation/ffx_frameinterpolation_compute_game_vector_field_inpainting_pyramid_pass.glsl 0637a0d5ecf54a5e1b4161dc48db334c1cdf33a6cdd475b5262254d74d8dd506
+shaders/frameinterpolation/ffx_frameinterpolation_compute_inpainting_pyramid_pass.glsl 0641760d7ccc676c4cfbc8a5b958435933eb523bb736fcdd42d270d05e5cc180
+shaders/frameinterpolation/ffx_frameinterpolation_disocclusion_mask_pass.glsl 5e8a4eafecc3c4c72ba076e2c45ea066f9abf083f962a55bd62b3a4bdbdec9d1
+shaders/frameinterpolation/ffx_frameinterpolation_game_motion_vector_field_pass.glsl 30ba7806d9451d89f6568b670eee6f1c6cc0f3fb5d98a89f6fafb75f51595b37
+shaders/frameinterpolation/ffx_frameinterpolation_inpainting_pass.glsl 0e9e87f6f323c1e7284ea3dd86022035be1db37953a9b988feee57a45d4ffb38
+shaders/frameinterpolation/ffx_frameinterpolation_optical_flow_vector_field_pass.glsl 30279e09bba6c44051fd0e7d5c7e5e0606ff472c168985fba8250ab1eb6a874e
+shaders/frameinterpolation/ffx_frameinterpolation_pass.glsl d7787ed6241e4f5f3951997abf6a35389dd9f215923306c81e8c4b3977c6cd0f
+shaders/frameinterpolation/ffx_frameinterpolation_reconstruct_and_dilate_pass.glsl 4728c67aeaf2b480668e2a54a5c0acd2780303ccfe86f3056c150bc97a7f52d7
+shaders/frameinterpolation/ffx_frameinterpolation_reconstruct_previous_depth_pass.glsl b5fc5291656ed9770e22216fd90dddd354f17891b4ec84d300642c0584556cb5
+shaders/frameinterpolation/ffx_frameinterpolation_setup_pass.glsl 23f1bd8bb68060c2a5f95cd0261bbc42dce74054690e884bdda33a3aea7aa57e
+shaders/opticalflow/ffx_opticalflow_compute_luminance_pyramid_pass.glsl 09c878c33ddac648cff4669a8544016e233a5d6784f9ab08fb39085f23a26d3d
+shaders/opticalflow/ffx_opticalflow_compute_optical_flow_advanced_pass_v5.glsl 43adca846366f513cd65f818de14147cca58f0534fc8f1513b7db2c3f0611bcf
+shaders/opticalflow/ffx_opticalflow_compute_scd_divergence_pass.glsl cb01c895ac97f986bcff9174574b2e7a37a913333f505f80f3d161b719a6bbfa
+shaders/opticalflow/ffx_opticalflow_filter_optical_flow_pass_v5.glsl a313c2174790efc245ee722c2899f3743fef96ede28709ab636626930b66d4b5
+shaders/opticalflow/ffx_opticalflow_generate_scd_histogram_pass.glsl aa831f7f27d7f49ed2da9476b2ad9e0daad79ea6ed59a5166c9ca5ba3ebc2d97
+shaders/opticalflow/ffx_opticalflow_prepare_luma_pass.glsl 4ce523b2c9596565f836cc1975404aedca0f3341f62d16316ddf9e4e4260218d
+shaders/opticalflow/ffx_opticalflow_scale_optical_flow_advanced_pass_v5.glsl 82637bbf53fe960034e972fc00d0621dfbca84d91f608c737e2a6d74252fdf77
+
+runtime/core/shaders/gen_post_data.py compiles the ten frame interpolation passes (reconstruct_and_dilate, setup,
+reconstruct_previous_depth, game_motion_vector_field, compute_game_vector_field_inpainting_pyramid,
+optical_flow_vector_field, disocclusion_mask, frameinterpolation, compute_inpainting_pyramid, inpainting) and the
+seven optical flow passes (prepare_luma, compute_luminance_pyramid, generate_scd_histogram, compute_scd_divergence,
+compute_optical_flow_advanced_v5, filter_optical_flow_v5, scale_optical_flow_advanced_v5) with glslc into
+runtime/core/ffxfi_data.h and ffxof_data.h, one SPIR-V module per combination of the options each pass reads.
+runtime/core/ffxfi.c ports the dispatch logic of sdk/src/components/frameinterpolation/ffx_frameinterpolation.cpp and
+sdk/src/components/opticalflow/ffx_opticalflow.cpp (resource sizes and formats, constant buffers, the ping-pong of
+the optical flow pyramids, the clears and the order of the passes), with the glue of sdk/src/components/fsr3/ffx_fsr3.cpp
+between them.
+
+AMD FidelityFX Frame Interpolation and Optical Flow are offered under the MIT license, whose text is in LICENSE beside
+this file.
 
 ---- End of relift runtime notices ----

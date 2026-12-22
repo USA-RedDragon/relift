@@ -1,0 +1,30 @@
+pub(crate) type Fingerprint = [u32; 8];
+
+pub(crate) const WII_FINGERPRINTS: [Fingerprint; 6] = [
+    // nod 2.0.0-alpha.9 Wii retail common-key table.
+    [
+        0xde38aeab, 0x4fe0c36d, 0x828a47e6, 0xfd315100, 0xe7ce234d, 0x3b00aa25, 0xe6ad6f5f,
+        0xf2824af8,
+    ],
+    [
+        0xb9f42ca2, 0x7a1e178f, 0x0f14ebf1, 0xa05d486f, 0xa8db8d08, 0x875336c4, 0xe6e8dfae,
+        0x29f2901c,
+    ],
+    [
+        0xd830ec96, 0x4297fdd5, 0xa23862d8, 0xc8ac851b, 0x41ec071e, 0x0039abae, 0x10f51d5c,
+        0xc8e74308,
+    ],
+    // nod 2.0.0-alpha.9 Wii debug common-key table.
+    [
+        0x5d8ab819, 0x3c88627d, 0x542cb113, 0x0d729e63, 0x2222011c, 0x851ae390, 0x976ad7fe,
+        0x237c3a6a,
+    ],
+    [
+        0x0782e32d, 0x34977f87, 0xfd2173c8, 0xaa151b7d, 0xf75ba134, 0x30056de4, 0x19195251,
+        0xe7506fd7,
+    ],
+    [
+        0x53eeeb87, 0x8e77a892, 0x9ab8bc68, 0x4fdeb621, 0xcdede69d, 0x8cc88ec8, 0x761d8609,
+        0xd71f12a6,
+    ],
+];

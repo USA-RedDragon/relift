@@ -43,7 +43,7 @@ static VkRenderPass get_resume(uint64_t pass)
 
 void vkf_split_note_pass(vkf_call *k, VkDevice dev, const VkRenderPassCreateInfo *ci, VkRenderPass pass)
 {
-    if (!ci || ci->subpassCount != 1 || !pass)
+    if (!ci || !vkf_split_can_resume(ci->subpassCount) || !pass)
         return;
     VkAttachmentDescription *a = vkf_alloc(k, (ci->attachmentCount + 1) * sizeof *a);
     for (uint32_t i = 0; i < ci->attachmentCount; i++) {
@@ -61,7 +61,7 @@ void vkf_split_note_pass(vkf_call *k, VkDevice dev, const VkRenderPassCreateInfo
 
 void vkf_split_note_pass2(vkf_call *k, VkDevice dev, const VkRenderPassCreateInfo2 *ci, VkRenderPass pass)
 {
-    if (!ci || ci->subpassCount != 1 || !pass)
+    if (!ci || !vkf_split_can_resume(ci->subpassCount) || !pass)
         return;
     VkAttachmentDescription2 *a = vkf_alloc(k, (ci->attachmentCount + 1) * sizeof *a);
     for (uint32_t i = 0; i < ci->attachmentCount; i++) {

@@ -5,47 +5,78 @@
  */
 #include "tg64.h"
 
+#include <relift/settings.h>
 #include <relift/window.h>
 
-#include <stdio.h>
+#include <limits.h>
 #include <stdlib.h>
 
-void *tg64_present_open(uint32_t *w, uint32_t *h)
+typedef struct tg64_window {
+    const rl_window_backend *backend;
+    rl_window *native;
+    uint8_t *rgb;
+    uint32_t w, h;
+} tg64_window;
+
+bool tg64_present_open(uint32_t *w, uint32_t *h, void **out)
 {
+    *out = NULL;
     if (!*w || !*h) {
-        unsigned x = 640, y = 480;
-        const char *s = getenv("RELIFT_GL_SIZE");
-        if (s && sscanf(s, "%ux%u", &x, &y) != 2)
-            x = 640, y = 480;
-        *w = x;
-        *h = y;
+        uint32_t lines = rl_render_resolution_lines();
+        if (!lines)
+            lines = 480;
+        uint64_t width = (uint64_t)lines * 4 / 3;
+        if (width > INT_MAX || lines > INT_MAX)
+            return false;
+        *w = (uint32_t)width;
+        *h = lines;
     }
-    uint32_t x = *w, y = *h;
     const rl_window_backend *b = rl_window_backend_current();
-    return b ? (void *)b->open("relift", x, y) : NULL;
+    if (!b)
+        return true;
+    if (*w > INT_MAX || *h > INT_MAX || SIZE_MAX / 3 / *w < *h)
+        return false;
+    tg64_window *window = calloc(1, sizeof *window);
+    if (!window)
+        return false;
+    window->backend = b;
+    window->w = *w;
+    window->h = *h;
+    window->rgb = malloc((size_t)*w * *h * 3);
+    if (window->rgb && b->open)
+        window->native = b->open("relift", *w, *h);
+    if (!window->native) {
+        free(window->rgb);
+        free(window);
+        return false;
+    }
+    *out = window;
+    return true;
 }
 
-void tg64_present(void *window, const uint8_t *rgba, uint32_t w, uint32_t h)
+bool tg64_present(void *window, const uint8_t *rgba, uint32_t w, uint32_t h)
 {
-    uint8_t *rgb = malloc((size_t)w * h * 3);
-    if (!rgb)
-        return;
+    tg64_window *out = window;
+    if (!out || !rgba || out->w != w || out->h != h)
+        return false;
     for (uint32_t y = 0; y < h; y++) {
         const uint8_t *src = rgba + 4 * (size_t)w * (h - 1 - y);
-        uint8_t *dst = rgb + 3 * (size_t)w * y;
+        uint8_t *dst = out->rgb + 3 * (size_t)w * y;
         for (uint32_t x = 0; x < w; x++) {
             dst[3 * x] = src[4 * x];
             dst[3 * x + 1] = src[4 * x + 1];
             dst[3 * x + 2] = src[4 * x + 2];
         }
     }
-    rl_window_present_rgb(window, rgb, w, h);
-    free(rgb);
+    return rl_window_present_rgb(out->native, out->rgb, w, h);
 }
 
 void tg64_present_close(void *window)
 {
-    const rl_window_backend *b = rl_window_backend_current();
-    if (window && b)
-        b->close(window);
+    tg64_window *out = window;
+    if (!out)
+        return;
+    out->backend->close(out->native);
+    free(out->rgb);
+    free(out);
 }

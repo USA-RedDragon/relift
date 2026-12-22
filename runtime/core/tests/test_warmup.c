@@ -10,6 +10,7 @@
 
 #include "warmup_int.h"
 
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -160,6 +161,34 @@ TEST(the_blocking_screen_covers_the_window_and_asks_the_host_for_a_base)
     rl_warmup_reset();
 }
 
+static void *redraw_corner(void *arg)
+{
+    int32_t dirty[4];
+    const uint8_t *px = draw(dirty);
+    *(bool *)arg = px && !alpha_at(px, 10, 1070);
+    return NULL;
+}
+
+TEST(warmup_reader_keeps_pixels_during_another_threads_redraw)
+{
+    fresh();
+    rl_warmup_begin(2077, RL_WARMUP_BACKGROUND);
+    int32_t dirty[4];
+    const uint8_t *first = draw(dirty);
+    CHECK(first && alpha_at(first, 10, 1070) == 255);
+    rl_warmup_game_started();
+    bool changed = false;
+    pthread_t worker;
+    CHECK_EQ(pthread_create(&worker, NULL, redraw_corner, &changed), 0);
+    CHECK_EQ(pthread_join(worker, NULL), 0);
+    CHECK(changed);
+    CHECK_EQ(alpha_at(first, 10, 1070), 255);
+    CHECK(draw(dirty));
+    CHECK_EQ(dirty[2], 1920);
+    CHECK_EQ(dirty[3], 1080);
+    rl_warmup_reset();
+}
+
 TEST(the_corner_card_draws_only_itself_and_leaves_the_game_visible)
 {
     fresh();
@@ -184,6 +213,46 @@ TEST(the_corner_card_draws_only_itself_and_leaves_the_game_visible)
     CHECK(e[2] - e[0] > 0 && e[2] - e[0] < 1920 / 2);
     CHECK(e[3] - e[1] > 0 && e[3] - e[1] < 1080 / 2);
     CHECK(e[0] > 1920 / 2);
+    rl_warmup_reset();
+}
+
+TEST(repeated_game_started_notices_do_not_wake_an_unchanged_corner_card)
+{
+    fresh();
+    rl_warmup_begin(20, RL_WARMUP_BACKGROUND);
+    rl_warmup_game_started();
+    int32_t dirty[4];
+    CHECK(draw(dirty));
+    int wakes = g_wakes;
+    rl_warmup_game_started();
+    CHECK_EQ(g_wakes, wakes);
+    CHECK_EQ(g_bases, 2);
+    rl_warmup_reset();
+}
+
+TEST(repeated_game_started_reuses_the_finished_corner_card_pixels)
+{
+    fresh();
+    rl_warmup_game_started();
+    rl_warmup_queue(1);
+    g_now += 2 * SEC;
+    int32_t dirty[4];
+    CHECK(draw(dirty) != NULL);
+    rl_warmup_end();
+    g_now += SEC;
+    CHECK(draw(dirty) != NULL);
+    CHECK(dirty[2] > 0 && dirty[3] > 0);
+    int wakes = g_wakes;
+    for (unsigned i = 0; i < 30; i++) {
+        g_now += SEC / 30;
+        rl_warmup_game_started();
+        CHECK(draw(dirty) != NULL);
+        CHECK_EQ(dirty[2], 0);
+        CHECK_EQ(dirty[3], 0);
+    }
+    CHECK_EQ(g_wakes, wakes);
+    g_now += RL_WU_READY_NS;
+    CHECK(draw(dirty) == NULL);
     rl_warmup_reset();
 }
 

@@ -31,7 +31,7 @@ use relift_n64_analyze::{Boot, Report, Source};
 use relift_n64_formats::Cic;
 
 use crate::frontend::{
-    ICACHE_LINE, N64, RDRAM_END, dispatch_exit, fetch_check, in_sp_memory, io_map,
+    ICACHE_LINE, JR_RA, N64, RDRAM_END, dispatch_exit, fetch_check, in_sp_memory, io_map,
 };
 
 /// The physical address bits of a kseg0 or kseg1 address.
@@ -232,6 +232,17 @@ fn source_bytes<'a>(rom: &'a [u8], streams: &'a [Vec<u8>], s: Source) -> &'a [u8
 /// identifies the ROM to the runtime.
 #[must_use]
 pub fn lift(rom: &[u8], report: &Report, image_id: [u8; 32]) -> Lifted {
+    lift_with_hooks(rom, report, image_id, None)
+}
+
+/// [`lift`] with optional VR4300 RDRAM hooks.
+#[must_use]
+pub fn lift_with_hooks(
+    rom: &[u8],
+    report: &Report,
+    image_id: [u8; 32],
+    hooks: Option<relift_emit::HookSource<'_>>,
+) -> Lifted {
     let streams: Vec<Vec<u8>> = report
         .streams
         .iter()
@@ -359,6 +370,7 @@ pub fn lift(rom: &[u8], report: &Report, image_id: [u8; 32]) -> Lifted {
             image_id,
             enter_anywhere: Some(u64::MAX),
             entry_ranges: true,
+            hooks: hooks.map_or_else(BTreeMap::new, |source| collect_hooks(&functions, source)),
             ..Options::default()
         };
         let output = relift_emit::emit(&fe, &functions, &[], &opts);
@@ -402,6 +414,20 @@ pub fn lift(rom: &[u8], report: &Report, image_id: [u8; 32]) -> Lifted {
         });
     }
     out
+}
+
+/// Collects hooks recognizing the VR4300's `jr ra` with its lifted delay slot,
+/// which the emitter represents as a dynamic jump, not an IR return.
+#[must_use]
+pub fn collect_hooks(
+    fns: &[Function<'_>],
+    of: relift_emit::HookSource<'_>,
+) -> BTreeMap<u64, Vec<relift_emit::Hook>> {
+    relift_emit::collect_hooks_by(
+        fns,
+        of,
+        |pc, inst| matches!(inst, Insn::Lifted { block, raw } if *raw as u32 == JR_RA && block.pc == pc && block.len == 8 && block.exit.flow == Flow::Jump),
+    )
 }
 
 /// The part of the run of `len` bytes at `first` that the functions the
@@ -468,28 +494,31 @@ pub struct Program<'a> {
     pub launch: Entry,
 }
 
-fn c_string(s: &str) -> String {
-    let mut o = String::from("\"");
-    for b in s.bytes() {
-        match b {
-            b'"' => o.push_str("\\\""),
-            b'\\' => o.push_str("\\\\"),
-            0x20..=0x7E => o.push(char::from(b)),
-            _ => {
-                let _ = write!(o, "\\{b:03o}");
-            }
-        }
-    }
-    o.push('"');
-    o
+#[cfg(test)]
+#[test]
+fn c_literal_preserves_combining_mark_and_trigraph() {
+    assert_eq!(c_string("e\u{301}??/9"), r#""e\314\201\077\077/9""#);
 }
 
-/// `rom.c`, which embeds `rom.bin` (the big-endian ROM).
+use relift_guest::c_string;
+
+/// `rom.c`, which embeds `rom.bin` (the big-endian ROM) and its build digest.
 #[must_use]
-pub fn rom_c(rom: &[u8]) -> String {
+pub fn rom_c(rom: &[u8], sha256: [u8; 32]) -> String {
     let mut t = relift_guest::blob::blob_c("rl_n64_rom", "c/rom.bin", rom);
-    t.push_str("#include <stddef.h>\nextern const size_t rl_n64_rom_len;\n");
+    t.push_str("#include \"n64.h\"\nextern const size_t rl_n64_rom_len;\nextern const rl_n64_rom_identity rl_n64_embedded_rom;\n");
     let _ = writeln!(t, "const size_t rl_n64_rom_len = {}u;", rom.len());
+    let crcs = rom[0x10..0x18]
+        .iter()
+        .map(|b| format!("0x{b:02x}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let digest: String = sha256.iter().map(|b| format!("{b:02x}")).collect();
+    let _ = writeln!(
+        t,
+        "const rl_n64_rom_identity rl_n64_embedded_rom = {{ rl_n64_rom, {}u, {{ {crcs} }}, \"{digest}\" }};",
+        rom.len()
+    );
     t
 }
 
@@ -497,9 +526,19 @@ pub fn rom_c(rom: &[u8]) -> String {
 /// images from `rsp_images.c` ([`crate::rsp::images_c`]).
 #[must_use]
 pub fn program_c(p: &Program<'_>) -> String {
+    program_c_with_mods(p, false)
+}
+
+/// [`program_c`] with the shared runtime bundled-mod table when present.
+#[must_use]
+pub fn program_c_with_mods(p: &Program<'_>, bundled: bool) -> String {
     let mut s = String::from(
         "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include <relift/finish.h>\n#include \"n64main.h\"\n",
     );
+    if bundled {
+        s.push_str("extern const rl_mods RL_MODS_BUNDLED;\n");
+    }
+    let mods = if bundled { "&RL_MODS_BUNDLED" } else { "NULL" };
     for u in p.units {
         let _ = writeln!(s, "extern const rl_unit {u};");
     }
@@ -538,7 +577,7 @@ pub fn program_c(p: &Program<'_>) -> String {
             c_string(p.rdp_variants)
         }
     );
-    s.push_str("extern const uint8_t rl_n64_rom[];\nextern const size_t rl_n64_rom_len;\nextern const rl_rsp_image *const rl_n64_rsp_images[];\nextern const uint32_t rl_n64_rsp_count;\nRL_TEXT_BOUNDS_DEFINE()\nextern int relift_info_main(void);\n#if defined(__wasi__)\n#define RL_N64_RENDERER NULL\n#else\nextern const rl_n64_renderer rl_n64_prdp;\n#define RL_N64_RENDERER &rl_n64_prdp\n#endif\n");
+    s.push_str("extern const uint8_t rl_n64_rom[];\nextern const size_t rl_n64_rom_len;\nextern const rl_n64_rom_identity rl_n64_embedded_rom;\nextern const rl_rsp_image *const rl_n64_rsp_images[];\nextern const uint32_t rl_n64_rsp_count;\nRL_TEXT_BOUNDS_DEFINE()\nextern int relift_info_main(void);\n#if defined(__wasi__)\n#define RL_N64_RENDERER NULL\n#else\nextern const rl_n64_renderer rl_n64_prdp;\n#define RL_N64_RENDERER &rl_n64_prdp\n#endif\n");
     let mobile = |s: &mut String, header: &str, sig: &str, init: &str, dir: &str| {
         let _ = write!(
             s,
@@ -567,13 +606,13 @@ pub fn program_c(p: &Program<'_>) -> String {
             "rom_path".to_string()
         }
         Entry::Main => {
-            s.push_str("#if defined(__wasi__)\nint rl_wasi_boot(void)\n{\n    int argc = 0;\n    char **argv = NULL;\n#else\nint main(int argc, char **argv)\n{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n#endif\n");
+            s.push_str("#if defined(__wasi__)\nint rl_wasi_boot(int argc, char **argv)\n{\n#else\nint main(int argc, char **argv)\n{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n#endif\n");
             c_string(p.rom_path)
         }
     };
     let _ = write!(
         s,
-        "    rl_n64_program prog = {{ rl_n64_rom, rl_n64_rom_len, units, {}u, code, {}u, rl_n64_rsp_images, rl_n64_rsp_count, {}, {}u, {:#x}u, {rom_path}, RL_N64_RENDERER, picture }};\n    int status = rl_n64_main(&prog, argc, argv);\n{}    return rl_finish_main(status);\n}}\n",
+        "    rl_n64_program prog = {{ rl_n64_rom, rl_n64_rom_len, units, {}u, code, {}u, rl_n64_rsp_images, rl_n64_rsp_count, {}, {}u, {:#x}u, {rom_path}, RL_N64_RENDERER, picture, {mods}, &rl_n64_embedded_rom }};\n    int status = rl_n64_main(&prog, argc, argv);\n{}    return rl_finish_main(status);\n}}\n",
         p.units.len(),
         p.code.len(),
         c_string(p.title),
@@ -590,6 +629,60 @@ pub fn program_c(p: &Program<'_>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_jr_ra_places_a_return_hook_before_the_delay_slot() {
+        let entry = sext(0x8000_1000);
+        let words = [0x03e0_0008, 0x2402_0001, 0x0320_0008, 0, 0x03e0_f809, 0];
+        let blocks: Vec<_> = words
+            .iter()
+            .enumerate()
+            .map(|(i, &w)| {
+                let pc = entry + 4 * i as u64;
+                let slot = words.get(i + 1).copied().unwrap_or(0);
+                (pc, w, N64.lift_at(pc, w, slot).expect("lifts"))
+            })
+            .collect();
+        assert_eq!(blocks[0].2.len, 8);
+        let f = Function {
+            entry,
+            name: "f".into(),
+            guest_name: None,
+            span: 24,
+            insts: blocks
+                .iter()
+                .map(|(pc, word, block)| {
+                    (
+                        *pc,
+                        Insn::Lifted {
+                            block,
+                            raw: u64::from(*word),
+                        },
+                    )
+                })
+                .collect(),
+            tables: BTreeMap::new(),
+            guesses: BTreeMap::new(),
+            entries: BTreeMap::new(),
+            pads: BTreeSet::new(),
+        };
+        let hooks = collect_hooks(&[f], &|_, insts| {
+            insts
+                .iter()
+                .filter(|(_, returns)| *returns)
+                .map(|(pc, _)| {
+                    (
+                        *pc,
+                        vec![relift_emit::Hook {
+                            name: "on_return".into(),
+                            may_return: false,
+                        }],
+                    )
+                })
+                .collect()
+        });
+        assert_eq!(hooks.keys().copied().collect::<Vec<_>>(), [entry]);
+    }
 
     #[test]
     fn the_core_of_a_run_drops_only_its_sweep_only_ends() {
@@ -706,9 +799,12 @@ mod tests {
         });
         assert!(p.contains("units[] = { &rl_unit_n64_s0 }"), "{p}");
         assert!(p.contains("picture[] = { \"upscale=2x\", NULL };"), "{p}");
-        assert!(p.contains("RL_N64_RENDERER, picture }"), "{p}");
         assert!(
-            p.contains("#if defined(__wasi__)\nint rl_wasi_boot(void)"),
+            p.contains("RL_N64_RENDERER, picture, NULL, &rl_n64_embedded_rom }"),
+            "{p}"
+        );
+        assert!(
+            p.contains("#if defined(__wasi__)\nint rl_wasi_boot(int argc, char **argv)"),
             "{p}"
         );
         assert!(

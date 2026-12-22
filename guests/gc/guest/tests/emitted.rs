@@ -134,13 +134,29 @@ fn runtime_with_flags(build: &Path, cflags: &[&str]) -> Vec<PathBuf> {
     if !cflags.is_empty() {
         make.arg(format!("CFLAGS={}", cflags.join(" ")));
     }
-    if cfg!(target_os = "macos") {
-        // The test links no MoltenVK: the runtime finds the Vulkan loader at
-        // run time, as the cross builds of the Apple targets do.
-        make.arg("MOLTENVK_DIR=");
-    }
     run_ok(make.args(&targets), "make (the runtime)");
     libs.iter().map(|l| build.join(l)).collect()
+}
+
+fn runtime_ldlibs() -> Vec<String> {
+    if !cfg!(target_os = "macos") {
+        return vec!["-lpthread".into(), "-lm".into()];
+    }
+    let output = relift_proc::command("make")
+        .current_dir(root().join("runtime"))
+        .args(["-s", "print-ldlibs"])
+        .output()
+        .expect("make prints the runtime link flags");
+    assert!(
+        output.status.success(),
+        "make print-ldlibs failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout)
+        .expect("runtime link flags are UTF-8")
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect()
 }
 
 const MAIN_C: &str = r#"
@@ -449,7 +465,8 @@ fn link_only(cc: &Path, dir: &Path, rt: &[PathBuf], extra: &[String]) -> PathBuf
     cmd.args(&objs)
         .args(rt)
         .args(extra)
-        .args(["-lpthread", "-lm", "-o"])
+        .args(runtime_ldlibs())
+        .arg("-o")
         .arg(&exe);
     run_ok(&mut cmd, "clang (relinking the program)");
     exe
@@ -572,7 +589,8 @@ fn build_with_main(
         .args(["-D_GNU_SOURCE", "-fno-strict-aliasing"])
         .args(rt)
         .args(extra)
-        .args(["-lpthread", "-lm", "-o"])
+        .args(runtime_ldlibs())
+        .arg("-o")
         .arg(&exe);
     run_ok(&mut cmd, "clang (linking the program)");
     let t_cc = t1.elapsed();
@@ -972,6 +990,30 @@ fn lesson08_renders_its_cube_headless() {
     std::fs::create_dir_all(&dir).expect("the program folder is creatable");
     let extra = gpu_link(&lib);
     let exe = build(&cc, LESSON08, &dir, &rt, &extra);
+    #[cfg(target_os = "macos")]
+    {
+        let output = relift_proc::command("make")
+            .current_dir(root().join("runtime"))
+            .args(["-s", "print-ldlibs"])
+            .output()
+            .expect("make prints the runtime link flags");
+        assert!(output.status.success(), "make print-ldlibs failed");
+        if String::from_utf8_lossy(&output.stdout)
+            .split_whitespace()
+            .any(|flag| flag == "-lMoltenVK")
+        {
+            let output = relift_proc::command("otool")
+                .arg("-L")
+                .arg(&exe)
+                .output()
+                .expect("otool lists the emitted executable dependencies");
+            assert!(output.status.success(), "otool -L failed");
+            assert!(
+                String::from_utf8_lossy(&output.stdout).contains("libMoltenVK.dylib"),
+                "the emitted executable must link the runtime's MoltenVK provider"
+            );
+        }
+    }
     if build_only {
         eprintln!("built: {}", exe.display());
         return;

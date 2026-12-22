@@ -56,6 +56,7 @@ void rl_sched_destroy(rl_sched *s)
 
 const rl_sched_stats *rl_sched_get_stats(const rl_sched *s) { return &s->stats; }
 uint64_t rl_sched_time(const rl_sched *s) { return s->time; }
+uint64_t rl_sched_next_event(const rl_sched *s) { return s->qn ? s->heap[0]->when : UINT64_MAX; }
 rl_time *rl_sched_clock(rl_sched_cpu *c) { return c->clock.time; }
 void rl_sched_set_irq(rl_sched_cpu *c, rl_irq_hook *hook) { c->irq = hook; }
 void rl_sched_set_irq_return(rl_sched_cpu *c, rl_irq_return_hook *hook) { c->irq_ret = hook; }
@@ -162,7 +163,7 @@ void rl_sched_post(rl_sched *s, rl_event *e, uint64_t when)
         rl_event **h = realloc(s->heap, cap * sizeof *h);
         if (!h) {
             fputs("[relift sched] out of memory queueing an event\n", stderr);
-            rl_finish_exit(RL_EXIT_SOFTWARE);
+            rl_stop("sched", "out of memory queueing an event");
         }
         s->heap = h;
         s->qcap = cap;
@@ -287,15 +288,14 @@ static void check_fp_mode(void)
     if (RL_UNLIKELY(d != 0)) {
         fprintf(stderr, "[relift sched] host FP control differs from the default (bits 0x%llx) at a hand-over\n",
                 (unsigned long long)d);
-        abort();
+        rl_check_fail("sched", "host FP control differs from the default at a hand-over");
     }
 #endif
 }
 
 static void fatal(const char *what)
 {
-    fprintf(stderr, "[relift sched] %s\n", what);
-    abort();
+    rl_stop("sched", "%s", what);
 }
 
 static void claim_home(rl_sched *s, uint32_t cpu)
@@ -355,7 +355,7 @@ static void cpu_main(void *p)
     resumed(c->sched);
     c->body(c, c->arg);
     rl_sched_leave(c);
-    abort();
+    rl_stop("sched", "a finished CPU fiber resumed");
 }
 
 int rl_sched_spawn(rl_sched_cpu *c, rl_sched_body *body, void *arg)

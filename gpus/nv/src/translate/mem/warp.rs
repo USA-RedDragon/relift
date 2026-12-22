@@ -21,6 +21,16 @@ const SEM_WORKGROUP: u32 = 0x100;
 const SEM_IMAGE: u32 = 0x800;
 const WORKGROUP: u32 = 4;
 
+/// Only the Maxwell data-cache invalidate. Texture headers, code, and
+/// constants are not storage buffer memory.
+pub(super) fn invalidate_data(i: &Inst) -> bool {
+    i.mnemonic == "CCTL" && i.mods == ["MAXWELL", "IVALL"]
+}
+
+pub(super) fn invalidate_local(i: &Inst) -> bool {
+    i.mnemonic == "CCTLL" && i.mods == ["MAXWELL", "IVALL"]
+}
+
 pub(crate) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
     Some(match i.mnemonic {
         "S2R" | "S2UR" => return s2r(c, i),
@@ -32,9 +42,33 @@ pub(crate) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
         "MOVM" => movm(c, i),
         "BAR" => bar(c, i),
         "B2R" => b2r(c, i),
+        "MXB2R" | "MXR2B" | "MXSAM" | "MXRAM" => super::mxsync::transfer(c, i),
         "BMOV" => bmov(c, i),
         "WARPSYNC" => warpsync(c, i),
         "MEMBAR" => membar(c, i),
+        "CCTL" if invalidate_data(i) => {
+            const ACQUIRE: u32 = 2;
+            let scope = c.m.c_u32(SCOPE_DEVICE);
+            let semantics = c.m.c_u32(ACQUIRE | SEM_UNIFORM);
+            c.m.emit_void(op::MEMORY_BARRIER, &[scope, semantics]);
+            Ok(())
+        }
+        "CCTLL" if invalidate_local(i) => {
+            if !c.mem.volatile_local {
+                return Some(bad("CCTLL without volatile local memory"));
+            }
+            Ok(())
+        }
+        "CCTLT" if i.has("MAXWELL") => {
+            if !c.mem.volatile_headers || !(i.has("IVALL") || i.has("IVTH")) {
+                return Some(bad("CCTLT without descriptor invalidation"));
+            }
+            c.inexact(
+                "CCTLT: reload all descriptors; static bindings cannot track mutable guest headers"
+                    .into(),
+            );
+            Ok(())
+        }
         "ERRBAR" | "CCTL" | "CCTLL" | "CCTLT" | "LDGDEPBAR" => Ok(()),
         _ => return None,
     })
@@ -218,6 +252,9 @@ fn vote(c: &mut Ctx, i: &Inst) -> Res<()> {
         _ => return bad("VOTE operands"),
     };
     let p = c.pred_operand(ps)?;
+    if c.mx_restore {
+        return super::mxsync::vote(c, i, p, dst, pd);
+    }
     let at = (c.pc / 16) as usize;
     if c.warp_idioms.per_lane.contains(&at) {
         let r = if i.has("EQ") { c.m.c_bool(true) } else { p };
@@ -547,13 +584,7 @@ fn bar_red(c: &mut Ctx, i: &Inst, red: Red) -> Res<()> {
 /// The local that holds the result of the last `BAR.RED`, zero before the
 /// first.
 fn bar_result(c: &mut Ctx) -> u32 {
-    if let Some(v) = c.bar_result {
-        return v;
-    }
-    let v = c.m.id();
-    c.locals.push(v);
-    c.bar_result = Some(v);
-    v
+    super::mxsync::slot(c, super::mxsync::Word::Result)
 }
 
 /// `B2R.RESULT Rd[, Pp]`: the result of the last `BAR.RED` (see

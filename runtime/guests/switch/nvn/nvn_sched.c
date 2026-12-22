@@ -39,12 +39,17 @@ static bool push(nvn_sched_item **items, uint32_t *n, uint32_t *cap, const nvn_c
     return true;
 }
 
-static int flatten(const nvn_cmdset *s, nvn_sched_item **items, uint32_t *n, uint32_t *cap, uint64_t *bad, unsigned depth)
+static int flatten(const nvn_cmdset *s, nvn_sched_item **items, uint32_t *n, uint32_t *cap, uint64_t *bad,
+                   unsigned depth, uint32_t *budget, bool (*keep)(const nvn_cmd *))
 {
     for (uint32_t i = 0; i < s->n; i++) {
+        if (budget && !*budget)
+            return -2;
+        if (budget)
+            --*budget;
         const nvn_cmd *e = &s->cmds[i];
         if (e->op != NVN_CMD_CALL_COMMAND && e->op != NVN_CMD_CALL_COMMANDS) {
-            if (!push(items, n, cap, e, s))
+            if ((!keep || keep(e)) && !push(items, n, cap, e, s))
                 return -1;
             continue;
         }
@@ -60,12 +65,16 @@ static int flatten(const nvn_cmdset *s, nvn_sched_item **items, uint32_t *n, uin
             }
         }
         for (uint32_t k = 0; k < count; k++) {
+            if (budget && !*budget)
+                return -2;
+            if (budget)
+                --*budget;
             const nvn_cmdset *inner = depth > 16 ? NULL : nvn_cmdset_acquire(handles[k]);
             if (!inner) {
                 *bad = handles[k];
                 return 1;
             }
-            int rc = flatten(inner, items, n, cap, bad, depth + 1);
+            int rc = flatten(inner, items, n, cap, bad, depth + 1, budget, keep);
             nvn_cmdset_release(inner);
             if (rc)
                 return rc;
@@ -74,13 +83,21 @@ static int flatten(const nvn_cmdset *s, nvn_sched_item **items, uint32_t *n, uin
     return 0;
 }
 
-int nvn_sched_flatten(const nvn_cmdset *s, nvn_sched_item **items, uint32_t *n, uint64_t *bad)
+int nvn_sched_extend(const nvn_cmdset *s, nvn_sched_item **items, uint32_t *n, uint32_t *cap,
+                     uint64_t *bad, uint32_t *budget)
+{
+    *bad = 0;
+    return flatten(s, items, n, cap, bad, 0, budget, NULL);
+}
+
+int nvn_sched_select(const nvn_cmdset *s, nvn_sched_item **items, uint32_t *n, uint64_t *bad,
+                     bool (*keep)(const nvn_cmd *))
 {
     uint32_t cap = 0;
     *items = NULL;
     *n = 0;
     *bad = 0;
-    int rc = flatten(s, items, n, &cap, bad, 0);
+    int rc = flatten(s, items, n, &cap, bad, 0, NULL, keep);
     if (rc) {
         nvn_sched_items_release(*items, *n);
         free(*items);
@@ -88,6 +105,11 @@ int nvn_sched_flatten(const nvn_cmdset *s, nvn_sched_item **items, uint32_t *n, 
         *n = 0;
     }
     return rc;
+}
+
+int nvn_sched_flatten(const nvn_cmdset *s, nvn_sched_item **items, uint32_t *n, uint64_t *bad)
+{
+    return nvn_sched_select(s, items, n, bad, NULL);
 }
 
 bool nvn_sched_queue_busy(const nvn_sched *s, uint64_t queue)

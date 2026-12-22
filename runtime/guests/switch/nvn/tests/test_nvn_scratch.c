@@ -88,9 +88,13 @@ static const uint32_t scratch_spv[] = {
 TEST(nvn_shader_scratch_rebind_preserves_private_outputs_and_guest_guards)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !g.bda)
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("buffer device address", g.bda))
         return;
     static uint8_t mem[0x50000];
+    if (!hos.vm.host_page)
+        hos.vm.host_page = rl_os_page_size();
+    hos.vm.base = mem;
+    hos.vm.size = sizeof mem;
     static rl_ctx c;
     static nvn_gfx st;
     static replay r;

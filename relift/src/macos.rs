@@ -290,14 +290,21 @@ fn project() -> Result<Project, BoxError> {
         .get("game")
         .and_then(|v| v.as_table())
         .ok_or("relift.toml has no [game]")?;
+    load_project(g, crate::cli::originals())
+}
+
+fn load_project(
+    g: &toml::Table,
+    originals: &std::collections::BTreeMap<String, PathBuf>,
+) -> Result<Project, BoxError> {
+    let original = originals.get("game.program").map(PathBuf::as_path);
     let s = |k: &str| g.get(k).and_then(|v| v.as_str()).map(String::from);
-    let dir = PathBuf::from(s("import_dir").ok_or("relift.toml has no game.import_dir")?);
-    let bytes = std::fs::read(dir.join(PROGRAM_FILE)).map_err(|e| {
-        format!(
-            "{}: {e}; run relift import again",
-            dir.join(PROGRAM_FILE).display()
-        )
-    })?;
+    let dir = originals
+        .get("game.import_dir")
+        .cloned()
+        .or_else(|| s("import_dir").map(PathBuf::from));
+    let bytes = crate::linux::read_program(g, original, dir.as_deref())?;
+    let dir = dir.ok_or("macOS needs game.import_dir for dyld, feature flags and macos.toml")?;
     let dyld = std::fs::read(dir.join(DYLD_FILE)).map_err(|e| {
         format!(
             "{}: {e}; run relift import again",
@@ -325,7 +332,9 @@ fn project() -> Result<Project, BoxError> {
         bytes,
         dyld,
         feature_flags,
-        exec_path: ms("exec_path").unwrap_or_else(|| "/program".into()),
+        exec_path: s("program")
+            .or_else(|| ms("exec_path"))
+            .unwrap_or_else(|| "/program".into()),
         title: s("title").unwrap_or_else(|| "program".into()),
         cache: PathBuf::from(
             ms("cache").ok_or("macos.toml names no cache; run relift import again")?,
@@ -342,6 +351,56 @@ fn project() -> Result<Project, BoxError> {
             .unwrap_or_default(),
         slice: s("slice"),
     })
+}
+
+pub(crate) fn preflight_original() -> Result<(), BoxError> {
+    let p = project()?;
+    let (s, thin) = slice::thin(&p.bytes, slice::Host::this(), p.slice.as_deref())?;
+    let m = macho::parse_macho(&thin).map_err(|e| format!("game.program: {e}"))?;
+    checked_cache(
+        &p,
+        s.cpu_type == macho::CPU_TYPE_X86_64,
+        &s.arch_name(),
+        &m.dylibs,
+    )
+    .map(drop)
+}
+
+fn checked_cache(
+    p: &Project,
+    x64: bool,
+    arch: &str,
+    dylibs: &[macho::Dylib],
+) -> Result<Cache, BoxError> {
+    let cache = Cache::open(&p.cache)?;
+    if x64 != x86_cache(&cache.arch) {
+        return Err(format!(
+            "the {} slice cannot run on the {} shared cache {}; import it again with the cache of its architecture",
+            arch,
+            cache.arch,
+            p.cache.display()
+        )
+        .into());
+    }
+    if hex(&cache.uuid) != p.cache_uuid {
+        return Err(format!(
+            "{} is not the shared cache the import read; run relift import again",
+            p.cache.display()
+        )
+        .into());
+    }
+    if crate::cli::originals().contains_key("game.program") {
+        for d in dylibs {
+            if d.kind != macho::LinkKind::Weak && cache.find(&d.name).is_none() {
+                return Err(format!(
+                    "missing macOS dependency {} in the selected shared cache",
+                    d.name
+                )
+                .into());
+            }
+        }
+    }
+    Ok(cache)
 }
 
 /// What a build made.
@@ -365,30 +424,19 @@ pub fn build(
     if target.is_some() {
         return Err("macOS programs build for this host only so far".into());
     }
-    let p = project()?;
-    let (name, out) = crate::build::project_out(settings)?;
-    let cdir = out.join("c");
-    std::fs::create_dir_all(&cdir)?;
+    let mut p = project()?;
     let (s, thin) = slice::thin(&p.bytes, slice::Host::this(), p.slice.as_deref())?;
     let x64 = s.cpu_type == macho::CPU_TYPE_X86_64;
     let m = macho::parse_macho(&thin).map_err(|e| format!("{}: {e}", p.title))?;
-    let cache = Cache::open(&p.cache)?;
-    if x64 != x86_cache(&cache.arch) {
-        return Err(format!(
-            "the {} slice cannot run on the {} shared cache {}; import it again with the cache of its architecture",
-            s.arch_name(),
-            cache.arch,
-            p.cache.display()
-        )
-        .into());
+    let cache = checked_cache(&p, x64, &s.arch_name(), &m.dylibs)?;
+    if crate::cli::originals().contains_key("game.program") {
+        let roots: Vec<_> = m.dylibs.iter().map(|d| d.name.as_str()).collect();
+        p.images = images::reached(&cache, &roots)?
+            .into_iter()
+            .map(|i| i.path)
+            .collect();
     }
-    if hex(&cache.uuid) != p.cache_uuid {
-        return Err(format!(
-            "{} is not the shared cache the import read; run relift import again",
-            p.cache.display()
-        )
-        .into());
-    }
+    let (name, out) = crate::build::project_out(settings)?;
     ui.title(&format!(
         "relift build: {name} ({}, {}, {} images)",
         p.title,
@@ -434,6 +482,8 @@ pub fn build(
         let im = cache.image(i.addr)?;
         modules.push(image::module(path, &im, &cache.exports(&im))?);
     }
+    let cdir = out.join("c");
+    std::fs::create_dir_all(&cdir)?;
     let mut all = thin.clone();
     all.extend_from_slice(&dyld_thin);
     all.extend_from_slice(&cache.uuid);
@@ -455,15 +505,41 @@ pub fn build(
         }
     };
     let row = ui.row("lift");
-    ui.begin(row, "lift");
-    let results = if x64 {
-        lift::lift_images(&lift::X64, &modules, id, &write)
-    } else {
-        let fe = relift_cpu_arm64::frontend::Arm64 {
-            cpu: cpu::apple_m2(),
-        };
-        lift::lift_images(&fe, &modules, id, &write)
-    };
+    let (mut explored, mut lifted) = (0, 0u64);
+    let results = crate::ui::discover_events(
+        ui,
+        row,
+        "analyze",
+        &format!("in {}", noun(modules.len() as u64, "image")),
+        |send| {
+            let on = |index, event| send((index, event));
+            if x64 {
+                lift::lift_images_with(&lift::X64, &modules, id, &write, &on)
+            } else {
+                let fe = relift_cpu_arm64::frontend::Arm64 {
+                    cpu: cpu::apple_m2(),
+                };
+                lift::lift_images_with(&fe, &modules, id, &write, &on)
+            }
+        },
+        |ui, (index, event)| {
+            match event {
+                relift_analyze::Progress::Found { .. } => explored += 1,
+                relift_analyze::Progress::Lifted { .. } => lifted += 1,
+            }
+            let unit = if explored == 1 {
+                "entry explored"
+            } else {
+                "entries explored"
+            };
+            let mut update = crate::ui::Discovery::new(explored, unit)
+                .note(format!("{lifted} lifted, {}", modules[index].name));
+            if explored == 1 && lifted == 0 {
+                update = update.milestone();
+            }
+            update.render(ui, row);
+        },
+    );
     if let Some(e) = failed
         .into_inner()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -608,5 +684,40 @@ mod tests {
         assert_eq!(g["slice"].as_str(), Some("arm64e"));
         assert_eq!(g["guest"].as_str(), Some("macos"));
         assert_eq!(g["program"].as_str(), Some("/bin/echo"));
+    }
+
+    #[test]
+    fn mac_original_checks_the_whole_file_before_looking_for_dyld() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        let game: toml::Table = format!("program_sha256='{}'", "0".repeat(64))
+            .parse()
+            .unwrap();
+        let originals = [("game.program".into(), path)].into();
+        let error = load_project(&game, &originals).err().unwrap();
+        assert!(error.to_string().contains("game.program_sha256"));
+    }
+
+    #[test]
+    fn mac_original_reads_dyld_and_flags_from_the_bound_import_dir() {
+        let dir = std::env::temp_dir().join(format!("relift-dyld-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let picked = dir.join("picked");
+        relift_cache::write_if_changed(&picked, b"selected").unwrap();
+        relift_cache::write_if_changed(&dir.join(PROGRAM_FILE), b"stale").unwrap();
+        relift_cache::write_if_changed(&dir.join(DYLD_FILE), b"loader").unwrap();
+        relift_cache::write_if_changed(&dir.join(FEATURE_FLAGS_FILE), b"flags").unwrap();
+        relift_cache::write_if_changed(&dir.join(MANIFEST), b"cache='cache'").unwrap();
+        let game = "program='/bin/example'".parse().unwrap();
+        let originals = [
+            ("game.program".into(), picked),
+            ("game.import_dir".into(), dir.clone()),
+        ]
+        .into();
+        let p = load_project(&game, &originals).unwrap();
+        assert_eq!(p.bytes, b"selected");
+        assert_eq!(p.exec_path, "/bin/example");
+        assert_eq!(p.dyld, b"loader");
+        assert_eq!(p.feature_flags, dir.join(FEATURE_FLAGS_FILE));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

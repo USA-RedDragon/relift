@@ -1,0 +1,33 @@
+#version 450
+/**
+ * @file cas.comp
+ * @brief AMD FidelityFX CAS, sharpening only (MIT, runtime/third_party/cas).
+ * Convert the finished window picture from sRGB to linear for the filter.
+ */
+#include "post.glsl"
+#define A_GPU 1
+#define A_GLSL 1
+#include "ffx_a.h"
+
+vec3 CasLoad(ivec2 p)
+{
+    vec3 s = tex_fetch(TEX_COLOR, p).rgb;
+    return mix(pow((s + 0.055) / 1.055, vec3(2.4)), s / 12.92, lessThanEqual(s, vec3(0.04045)));
+}
+void CasInput(inout float r, inout float g, inout float b) {}
+
+#define CAS_GO_SLOWER 1
+#include "../../third_party/cas/ffx_cas.h"
+
+void main()
+{
+    ivec2 p;
+    if (!this_pixel(p))
+        return;
+    uvec4 c0, c1;
+    CasSetup(c0, c1, pc.threshold, pc.size.x, pc.size.y, pc.size.x, pc.size.y);
+    vec3 l;
+    CasFilter(l.r, l.g, l.b, uvec2(p), c0, c1, true);
+    vec3 s = mix(1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, l * 12.92, lessThanEqual(l, vec3(0.0031308)));
+    color_out[p.y * pc.size.x + p.x] = packUnorm4x8(vec4(s, 1.0));
+}

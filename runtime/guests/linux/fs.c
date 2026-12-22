@@ -83,18 +83,6 @@ void lx_fs_init(void)
     }
 }
 
-int lx_fs_exec_fds(int (*keep)[2], int cap)
-{
-    int n = 0;
-    for (int i = 0; i < LX_MAX_FDS && n < cap; i++)
-        if (lx.fds[i].host >= 0 && !lx.fds[i].cloexec && !lx.fds[i].virt && !lx.fds[i].vdir) {
-            keep[n][0] = i;
-            keep[n][1] = lx.fds[i].host;
-            n++;
-        }
-    return n;
-}
-
 static int64_t host_path(const char *guest, char *out, size_t cap, bool follow);
 static int64_t alloc_fd(int host, int min, bool cloexec);
 static size_t guest_name(char *path, size_t len);
@@ -128,22 +116,181 @@ int64_t lx_host_path_at(const char *path, char *out, size_t cap, bool follow) { 
 
 int lx_dir_arg(int64_t dirfd, const char *path, int *host) { return dir_arg(dirfd, path, host); }
 
+typedef struct lx_open {
+    lx_fd file;
+    unsigned refs;
+    int fd;
+    struct lx_open *next, **prev;
+} lx_open;
+
+typedef struct io_scope {
+    int first;
+    lx_open *one;
+    lx_open **many;
+    bool oom;
+} io_scope;
+
+static _Thread_local io_scope *current_io;
+static lx_open *active;
+
+static int64_t dispose(lx_fd *file)
+{
+    if (file->dir)
+        hio_dir_close(file->dir);
+    free(file->vdir);
+    return file->host < 0 ? 0 : hio_close(file->host);
+}
+
+static void unpin(int fd, lx_open *o)
+{
+    if (--o->refs)
+        return;
+    lx_fd *slot = &lx.fds[fd];
+    if (slot->inflight == o) {
+        slot->inflight = NULL;
+        slot->kind = o->file.kind;
+        slot->rcv_timeout_ns = o->file.rcv_timeout_ns;
+        slot->snd_timeout_ns = o->file.snd_timeout_ns;
+        if (slot->virt)
+            slot->virt_pos = o->file.virt_pos;
+    } else {
+        dispose(&o->file);
+    }
+    *o->prev = o->next;
+    if (o->next)
+        o->next->prev = o->prev;
+    free(o);
+}
+
+void lx_io_fork_child(void)
+{
+    while (active) {
+        active->refs = 1;
+        unpin(active->fd, active);
+    }
+}
+
+int64_t lx_io_call(lx_sys_fn *fn, rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    io_scope scope = { .first = -1 };
+    io_scope *outer = current_io;
+    current_io = &scope;
+    int64_t result = fn(c, mem, a);
+    current_io = outer;
+    if (scope.one) {
+        lx_mutex_lock(&lx_big);
+        unpin(scope.first, scope.one);
+        if (scope.many)
+            for (int fd = 0; fd < LX_MAX_FDS; fd++)
+                if (scope.many[fd])
+                    unpin(fd, scope.many[fd]);
+        lx_mutex_unlock(&lx_big);
+        free(scope.many);
+    }
+    return scope.oom ? -L_ENOMEM : result;
+}
+
+static lx_fd *pin_locked(int fd)
+{
+    if (fd < 0 || fd >= LX_MAX_FDS)
+        return NULL;
+    lx_fd *slot = &lx.fds[fd];
+    io_scope *s = current_io;
+    if (!s)
+        return slot;
+    if (fd == s->first)
+        return &s->one->file;
+    if (s->many && s->many[fd])
+        return &s->many[fd]->file;
+    if (s->one && !s->many) {
+        s->many = calloc(LX_MAX_FDS, sizeof *s->many);
+        if (!s->many) {
+            s->oom = true;
+            return NULL;
+        }
+    }
+    lx_open *o = slot->inflight;
+    if (!o && (slot->host >= 0 || slot->virt || slot->vdir)) {
+        o = malloc(sizeof *o);
+        if (o) {
+            *o = (lx_open){ .file = *slot, .fd = fd, .prev = &active, .next = active };
+            if (active)
+                active->prev = &o->next;
+            active = o;
+            slot->inflight = o;
+            o->file.dir = NULL;
+        } else {
+            s->oom = true;
+        }
+    }
+    if (o)
+        o->refs++;
+    if (!o)
+        return NULL;
+    if (!s->one) {
+        s->first = fd;
+        s->one = o;
+    } else {
+        s->many[fd] = o;
+    }
+    return &o->file;
+}
+
+lx_fd *lx_io_fd(int fd)
+{
+    io_scope *s = current_io;
+    if (!s || fd < 0 || fd >= LX_MAX_FDS || fd == s->first || (s->many && s->many[fd]))
+        return pin_locked(fd);
+    lx_mutex_lock(&lx_big);
+    lx_fd *file = pin_locked(fd);
+    lx_mutex_unlock(&lx_big);
+    return file;
+}
+
+int lx_fs_exec_fds(int (*keep)[2], int cap)
+{
+    int n = 0;
+    lx_mutex_lock(&lx_big);
+    for (int i = 0; i < LX_MAX_FDS && n < cap; i++) {
+        if (lx.fds[i].host < 0 || lx.fds[i].cloexec)
+            continue;
+        lx_fd *file = pin_locked(i);
+        if (!file) {
+            n = -L_ENOMEM;
+            break;
+        }
+        keep[n][0] = i;
+        keep[n][1] = file->host;
+        n++;
+    }
+    lx_mutex_unlock(&lx_big);
+    return n;
+}
+
+static int64_t drop_fd(int fd)
+{
+    lx_fd *slot = &lx.fds[fd];
+    if (slot->virt && lx.pending_lib == slot->virt)
+        lx.pending_lib = NULL;
+    int64_t result = 0;
+    if (!slot->inflight)
+        result = dispose(slot);
+    else if (slot->dir)
+        hio_dir_close(slot->dir);
+    *slot = (lx_fd){ .host = -1 };
+    return result;
+}
+
 void lx_fs_shutdown(void)
 {
     for (int i = 0; i < LX_MAX_FDS; i++)
-        if (lx.fds[i].host >= 0) {
-            if (lx.fds[i].dir)
-                hio_dir_close(lx.fds[i].dir);
-            hio_close(lx.fds[i].host);
-            lx.fds[i].host = -1;
-        }
+        drop_fd(i);
 }
 
 int lx_host_fd(int fd)
 {
-    if (fd < 0 || fd >= LX_MAX_FDS)
-        return -1;
-    return lx.fds[fd].host;
+    lx_fd *file = lx_io_fd(fd);
+    return file ? file->host : -1;
 }
 
 static int64_t alloc_fd(int host, int min, bool cloexec)
@@ -160,16 +307,14 @@ static int64_t alloc_fd(int host, int min, bool cloexec)
 
 const char *lx_vdir_fd(int fd)
 {
-    if (fd < 0 || fd >= LX_MAX_FDS)
-        return NULL;
-    return lx.fds[fd].vdir;
+    lx_fd *file = lx_io_fd(fd);
+    return file ? file->vdir : NULL;
 }
 
 const rl_linux_module *lx_virt_fd(int fd)
 {
-    if (fd < 0 || fd >= LX_MAX_FDS)
-        return NULL;
-    return lx.fds[fd].virt;
+    lx_fd *file = lx_io_fd(fd);
+    return file ? file->virt : NULL;
 }
 
 /** @brief The paths the loader's configuration lives at: a dynamic program finds none, whatever the machine under it has. */
@@ -787,22 +932,12 @@ static int64_t sys_close(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     (void)c;
     (void)mem;
     int fd = (int)a[0];
-    if (lx_virt_fd(fd) || lx_vdir_fd(fd)) {
-        if (lx.pending_lib == lx.fds[fd].virt)
-            lx.pending_lib = NULL;
-        free(lx.fds[fd].vdir);
-        lx.fds[fd] = (lx_fd){ .host = -1 };
-        return 0;
-    }
-    if (lx_host_fd(fd) < 0)
+    if (fd < 0 || fd >= LX_MAX_FDS)
         return -L_EBADF;
-    lx_fd *f = &lx.fds[fd];
-    int64_t rc;
-    if (f->dir)
-        hio_dir_close(f->dir);
-    rc = hio_close(f->host);
-    *f = (lx_fd){ .host = -1 };
-    return rc;
+    lx_fd *slot = &lx.fds[fd];
+    if (slot->host < 0 && !slot->virt && !slot->vdir)
+        return -L_EBADF;
+    return drop_fd(fd);
 }
 
 /**
@@ -814,13 +949,15 @@ static int64_t sys_close(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 /** @brief The descriptor's kind (lx_fd.kind), looked at once: 1 a regular file or directory, 3 a pipe or FIFO, 2 anything else. */
 static uint8_t fd_kind(int fd, int h)
 {
-    lx_fd *f = &lx.fds[fd];
-    if (f->kind == 0) {
+    lx_fd *f = lx_io_fd(fd);
+    uint8_t kind = __atomic_load_n(&f->kind, __ATOMIC_RELAXED);
+    if (kind == 0) {
         l_stat st;
         uint32_t t = hio_fstat(h, &st) == 0 ? st.st_mode & L_S_IFMT : 0;
-        f->kind = (t == L_S_IFREG || t == L_S_IFDIR) ? 1 : t == L_S_IFIFO ? 3 : t == L_S_IFSOCK ? 4 : 2;
+        kind = (t == L_S_IFREG || t == L_S_IFDIR) ? 1 : t == L_S_IFIFO ? 3 : t == L_S_IFSOCK ? 4 : 2;
+        __atomic_store_n(&f->kind, kind, __ATOMIC_RELAXED);
     }
-    return f->kind;
+    return kind;
 }
 
 static int64_t wait_readable(int fd, int h)
@@ -867,8 +1004,11 @@ static int64_t sys_read(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         uint64_t n = a[2] > 0x7ffff000u ? 0x7ffff000u : a[2];
         if (!lx_ok(a[1], n, RL_VM_W))
             return -L_EFAULT;
-        int64_t r = virt_read(vm, mem + a[1], n, lx.fds[a[0]].virt_pos);
-        lx.fds[a[0]].virt_pos += (uint64_t)r;
+        lx_fd *file = lx_io_fd((int)a[0]);
+        lx_mutex_lock(&lx_big);
+        int64_t r = virt_read(vm, mem + a[1], n, file->virt_pos);
+        file->virt_pos += (uint64_t)r;
+        lx_mutex_unlock(&lx_big);
         return r;
     }
     int h = lx_host_fd((int)a[0]);
@@ -884,7 +1024,7 @@ static int64_t sys_read(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return w;
     int64_t r = hio_read(h, mem + a[1], n);
     if (r > 0)
-        records_order(lx.fds[a[0]].records, mem + a[1], (uint64_t)r);
+        records_order(lx_io_fd((int)a[0])->records, mem + a[1], (uint64_t)r);
     return r;
 }
 
@@ -942,7 +1082,7 @@ static int64_t sys_write(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         n = 0x7ffff000u;
     if (!lx_ok(a[1], n, RL_VM_R))
         return -L_EFAULT;
-    if (lx.fds[a[0]].records == LX_RECORDS_U64 && n >= 8) {
+    if (lx_io_fd((int)a[0])->records == LX_RECORDS_U64 && n >= 8) {
         uint64_t v;
         memcpy(&v, mem + a[1], 8);
         v = lx_g64(v);
@@ -1073,11 +1213,15 @@ static int64_t sys_lseek(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     (void)mem;
     const rl_linux_module *vm = lx_virt_fd((int)a[0]);
     if (vm) {
-        int64_t base = a[2] == 0 ? 0 : a[2] == 1 ? (int64_t)lx.fds[a[0]].virt_pos : a[2] == 2 ? (int64_t)vm->file_size : -1;
-        int64_t at = base + (int64_t)a[1];
-        if (base < 0 || at < 0)
-            return -L_EINVAL;
-        lx.fds[a[0]].virt_pos = (uint64_t)at;
+        lx_fd *file = lx_io_fd((int)a[0]);
+        lx_mutex_lock(&lx_big);
+        int64_t base = a[2] == 0 ? 0 : a[2] == 1 ? (int64_t)file->virt_pos : a[2] == 2 ? (int64_t)vm->file_size : -1;
+        int64_t at;
+        if (base < 0 || __builtin_add_overflow(base, (int64_t)a[1], &at) || at < 0)
+            at = -L_EINVAL;
+        else
+            file->virt_pos = (uint64_t)at;
+        lx_mutex_unlock(&lx_big);
         return at;
     }
     int h = lx_host_fd((int)a[0]);
@@ -1306,17 +1450,6 @@ static int64_t sys_dup(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EBADF;
     int64_t n = hio_dup(h, 0);
     return n < 0 ? n : alloc_fd((int)n, 0, false);
-}
-
-static void drop_fd(int fd)
-{
-    lx_fd *f = &lx.fds[fd];
-    if (f->dir)
-        hio_dir_close(f->dir);
-    if (f->host >= 0)
-        hio_close(f->host);
-    free(f->vdir);
-    *f = (lx_fd){ .host = -1 };
 }
 
 static int64_t sys_dup3(rl_ctx *c, uint8_t *mem, const uint64_t a[6])

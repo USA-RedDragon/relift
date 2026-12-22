@@ -18,6 +18,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#if !defined(__wasm__)
+/** @brief The Vulkan presenter can expand SDR to HDR10 when the surface advertises it. */
+#define RL_HAS_HDR10 1
+#endif
+
 typedef struct rl_window_backend rl_window_backend;
 
 /** @brief An open host window. A backend embeds this as the first member of its window. */
@@ -26,8 +31,12 @@ typedef struct rl_window {
     const rl_window_backend *b;
     /** @brief Bumped by the backend each time the drawable size changes. */
     uint64_t generation;
+#ifdef __ANDROID__
+    bool background;
+#endif
     /** @brief True for a window on a display besides the first (rl_window_open_display): no on-screen controller, no pause. */
     bool extra;
+    bool close_requested;
 } rl_window;
 
 /** @brief A finger on a window, at a pixel of the last frame shown there. */
@@ -101,6 +110,8 @@ struct rl_window_backend {
     uint32_t (*display_count)(void);
     /** @brief Optional. Opens a window on display index (0 is the first display besides the main one); any thread. NULL when it cannot. */
     rl_window *(*open_display)(uint32_t index);
+    /** @brief Optional. Opens a desktop auxiliary window with extra set, or returns NULL on failure. */
+    rl_window *(*open_secondary)(const char *title, uint32_t width, uint32_t height);
     /**
      * @brief Optional. The fingers on w, each at the pixel of the last frame present_rgb showed there (a finger
      * outside the frame is clamped to its edge); returns the count, at most max. Any thread.
@@ -111,6 +122,14 @@ struct rl_window_backend {
     void (*desktop)(uint32_t *width, uint32_t *height);
     /** @brief Optional. The refresh rate of the screen w is on, in millihertz; 0 when unknown. Any thread. */
     uint32_t (*refresh_mhz)(rl_window *w);
+#ifdef __ANDROID__
+    /** @brief Optional. Create an owned ASurfaceControl child of this window on its UI thread. */
+    struct ASurfaceControl *(*create_layer)(rl_window *w);
+    /** @brief Optional fixed source rate hint. Zero withdraws the hint. */
+    void (*source_rate)(rl_window *w, uint32_t hz);
+#endif
+    /** @brief Optional. The display names, primary first, into names (at most max); any thread. */
+    uint32_t (*display_names)(char (*names)[128], uint32_t max);
 };
 
 /**
@@ -188,9 +207,13 @@ RL_RUNTIME_API void rl_window_set_fit(rl_window *w, bool fit);
 
 /** @brief The number of displays besides the first that can hold a window now (0 headless or on a host with one display). */
 RL_RUNTIME_API uint32_t rl_window_display_count(void);
+/** @brief Returns the backend display names, primary first, or 0 when unavailable. */
+RL_RUNTIME_API uint32_t rl_window_display_names(char (*names)[128], uint32_t max);
 /** @brief Opens a window on display index (0 is the first display besides the main one); NULL when it cannot. Its extra field is true. */
 RL_RUNTIME_API rl_window *rl_window_open_display(uint32_t index);
-/** @brief Closes a window opened by rl_window_open_display. */
+/** @brief Opens a second desktop window through main's backend. Returns NULL if unavailable, otherwise a window with extra set. */
+RL_RUNTIME_API rl_window *rl_window_open_secondary(rl_window *main, const char *title, uint32_t width, uint32_t height);
+/** @brief Closes a window opened by rl_window_open_display or rl_window_open_secondary. */
 RL_RUNTIME_API void rl_window_close_display(rl_window *w);
 /** @brief The window's drawable size in pixels (0 when the backend cannot tell). */
 RL_RUNTIME_API void rl_window_size(rl_window *w, uint32_t *width, uint32_t *height);

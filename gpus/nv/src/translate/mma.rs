@@ -69,6 +69,127 @@ fn reg_of(o: &Operand) -> Res<u8> {
     }
 }
 
+pub(super) fn shared_site(c: &mut Ctx, insts: &[Inst], range: std::ops::Range<usize>) -> Res<bool> {
+    if !c.hmma_callable()
+        || c.coop_hmma_ok()
+        || (c.host.rdna_wmma
+            && c.stage == Stage::Compute
+            && c.iface.host.warp == WarpPath::Subgroup)
+        || c.simt_pass().is_some()
+        || c.trace.spec.is_some()
+        || c.debug.on
+    {
+        return Ok(false);
+    }
+    let mut shape = None;
+    let mut sites = Vec::new();
+    for k in range.clone() {
+        let i = &insts[k];
+        if i.mnemonic != "HMMA"
+            || i.guard.is_some()
+            || i.mods
+                .iter()
+                .any(|m| !matches!(*m, "1688" | "16816" | "F16"))
+        {
+            continue;
+        }
+        let [d, a, b, acc] = i.ops.as_slice() else {
+            continue;
+        };
+        let k16 = i.mods.contains(&"16816");
+        if *shape.get_or_insert(k16) == k16 {
+            sites.push((k, [reg_of(d)?, reg_of(a)?, reg_of(b)?, reg_of(acc)?]));
+        }
+    }
+    if sites.len() < 2 || sites.len() > 30_000 {
+        return Ok(false);
+    }
+    let (na, nb) = if shape == Some(true) { (4, 2) } else { (2, 1) };
+    let helper = c.hmma_fn(na, nb, false);
+    let u = c.u32t();
+    let bt = c.boolt();
+    let v2 = c.m.t_vec(u, 2);
+    let outs = [c.m.id(), c.m.id()];
+    c.locals.extend(outs);
+    let zero = c.m.c_u32(0);
+    let one = c.m.c_u32(1);
+    let n = c.m.c_u32(sites.len() as u32);
+    let [entry, head, body, call, cont, exit, next] = [(); 7].map(|_| c.m.id());
+    let labels: Vec<_> = sites.iter().map(|_| c.m.id()).collect();
+    c.m.emit_void(op::BRANCH, &[entry]);
+    c.m.emit_void(op::LABEL, &[entry]);
+    c.m.emit_void(op::BRANCH, &[head]);
+    c.m.emit_void(op::LABEL, &[head]);
+    let index = c.m.emit(op::PHI, u, &[zero, entry, next, cont]);
+    c.m.emit_void(op::LOOP_MERGE, &[exit, cont, 2]);
+    c.m.emit_void(op::BRANCH, &[body]);
+    c.m.emit_void(op::LABEL, &[body]);
+    c.m.emit_void(op::SELECTION_MERGE, &[call, 0]);
+    let mut selector = vec![index, labels[labels.len() - 1]];
+    for (k, &label) in labels[..labels.len() - 1].iter().enumerate() {
+        selector.extend([k as u32, label]);
+    }
+    c.m.emit_void(op::SWITCH, &selector);
+    let store = |c: &mut Ctx, d| {
+        if d != 255 {
+            for (k, p) in outs.into_iter().enumerate() {
+                let v = c.m.emit(op::LOAD, u, &[p]);
+                c.store_reg(d + k as u8, v);
+            }
+        }
+    };
+    let mut incoming = vec![Vec::with_capacity(2 * sites.len()); na + nb + 2];
+    let mut start = range.start;
+    for (k, (&(at, [_, a, b, acc]), &label)) in sites.iter().zip(&labels).enumerate() {
+        c.m.emit_void(op::LABEL, &[label]);
+        if k != 0 {
+            c.pc = 16 * sites[k - 1].0 as u64;
+            store(c, sites[k - 1].1[0]);
+        }
+        for (pc, i) in insts.iter().enumerate().take(at).skip(start) {
+            c.guarded(i, 16 * pc as u64)?;
+        }
+        start = at + 1;
+        c.pc = 16 * at as u64;
+        let end = c.m.block();
+        for (values, (base, offset)) in incoming.iter_mut().zip(
+            (0..na)
+                .map(|j| (a, j))
+                .chain((0..nb).map(|j| (b, j)))
+                .chain((0..2).map(|j| (acc, j))),
+        ) {
+            let v = if base == 255 {
+                zero
+            } else {
+                c.load_reg(base + offset as u8)
+            };
+            values.extend([v, end]);
+        }
+        c.m.emit_void(op::BRANCH, &[call]);
+    }
+    c.m.emit_void(op::LABEL, &[call]);
+    let mut args = vec![helper];
+    args.extend(incoming.iter().map(|edges| c.m.emit(op::PHI, u, edges)));
+    let value = c.m.emit(FUNCTION_CALL, v2, &args);
+    for (k, p) in outs.into_iter().enumerate() {
+        let v = c.m.emit(op::COMPOSITE_EXTRACT, u, &[value, k as u32]);
+        c.m.emit_void(op::STORE, &[p, v]);
+    }
+    c.m.emit_void(op::BRANCH, &[cont]);
+    c.m.emit_void(op::LABEL, &[cont]);
+    c.m.emit_void(op::I_ADD, &[u, next, index, one]);
+    let more = c.m.emit(op::U_LESS_THAN, bt, &[next, n]);
+    c.m.emit_void(op::BRANCH_CONDITIONAL, &[more, head, exit]);
+    c.m.emit_void(op::LABEL, &[exit]);
+    let (at, regs) = sites[sites.len() - 1];
+    c.pc = 16 * at as u64;
+    store(c, regs[0]);
+    for (pc, i) in insts.iter().enumerate().take(range.end).skip(start) {
+        c.guarded(i, 16 * pc as u64)?;
+    }
+    Ok(true)
+}
+
 fn hmma(c: &mut Ctx, i: &Inst) -> Res<()> {
     let mut k16 = false;
     let mut fp32 = false;
@@ -334,8 +455,8 @@ impl Ctx {
             .m
             .emit(op::BIT_FIELD_U_EXTRACT, u, &[word, offset, width]);
         let mut args = vec![dot, half];
-        for j in 0..4 {
-            let lo = self.msel(row, a[1][j], a[0][j]);
+        for (j, (&a0, &a1)) in a[0][..4].iter().zip(&a[1][..4]).enumerate() {
+            let lo = self.msel(row, a1, a0);
             args.push(if steps == 2 {
                 let hi = self.msel(row, a[3][j], a[2][j]);
                 self.msel(second, hi, lo)
@@ -343,8 +464,8 @@ impl Ctx {
                 lo
             });
         }
-        for j in 0..4 {
-            let lo = self.msel(high, b[0][1][j], b[0][0][j]);
+        for (j, (&b0, &b1)) in b[0][0][..4].iter().zip(&b[0][1][..4]).enumerate() {
+            let lo = self.msel(high, b1, b0);
             args.push(if steps == 2 {
                 let hi = self.msel(high, b[1][1][j], b[1][0][j]);
                 self.msel(second, hi, lo)

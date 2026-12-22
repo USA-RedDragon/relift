@@ -15,11 +15,11 @@ use relift_ir::{
     Value, Width,
 };
 
-use crate::mutate::mutate;
 use crate::support::{
     Bytes, CTX, Ev, FIRST_SLOT, Irq, Model, Rig, Rng, WINDOW, ctx_u64, diff_bytes, engine, gb_map,
     get_reg, put_reg, scale, seed, set_clock,
 };
+use relift_emit_check::mutate::mutate;
 
 const A: Reg = Reg(0);
 const B: Reg = Reg(1);
@@ -108,7 +108,7 @@ impl Gen<'_> {
                 }
                 1 => {
                     let x = b.get(X);
-                    let k = b.konst(Width::W64, u128::from(self.r.next()));
+                    let k = b.konst(Width::W64, u128::from(self.r.word()));
                     let y = b.bin(self.r.pick(&[BinOp::Mul, BinOp::Add, BinOp::RotR]), x, k);
                     b.set(X, y);
                     let q = b.get(Q);
@@ -427,7 +427,7 @@ fn init(r: &mut Rng) -> (Vec<u128>, Vec<u8>, u64) {
             _ => r.value(d.width),
         })
         .collect();
-    let mem = (0..WINDOW).map(|_| r.next() as u8).collect();
+    let mem = (0..WINDOW).map(|_| r.word() as u8).collect();
     (regs, mem, r.below(1000))
 }
 

@@ -4,6 +4,7 @@
  * replay (nvn_draw_cmd), for the commands that change only the replay's
  * state and make no Vulkan call.
  */
+#include "hos.h"
 #include "nvn_crumb.h"
 #include <relift/settings.h>
 #include "nvn_module.h"
@@ -25,6 +26,52 @@ static int replay_one(nvn_gfx *st, const nvn_cmd *e)
     memset(&r, 0, sizeof r);
     r.st = st;
     return nvn_draw_cmd(&r, e);
+}
+
+TEST(nvn_compute_separate_handles_are_recorded_in_the_compute_bank)
+{
+    static nvn_gfx st;
+    static uint8_t mem[0x1000];
+    replay r = { .st = &st, .mem = mem };
+    const uint32_t cs = NVN_STAGE_COMPUTE;
+    nvn_cmd tex = { .op = NVN_CMD_BIND_SEPARATE_TEXTURES_DEFERRED, .x = { 0, cs, 2, 2, 0x100 } };
+    nvn_cmd smp = { .op = NVN_CMD_BIND_SEPARATE_SAMPLER, .x = { 0, cs, 1, 9u << 20 } };
+    rl_st64(mem, 0x100, 31);
+    rl_st64(mem, 0x108, 32);
+    CHECK_EQ(nvn_draw_cmd(&r, &tex), RL_OK);
+    CHECK_EQ(nvn_draw_cmd(&r, &smp), RL_OK);
+    uint8_t bank[NVN_BANK2_BYTES];
+    nvn_compute_bank2_v1(&st, bank);
+    CHECK_EQ(rl_ld64(bank, NVN_BANK2_SEPARATE_TEXTURES + 16), 31u);
+    CHECK_EQ(rl_ld64(bank, NVN_BANK2_SEPARATE_TEXTURES + 24), 32u);
+    CHECK_EQ(rl_ld64(bank, NVN_BANK2_SEPARATE_SAMPLERS + 8), 9u << 20);
+    CHECK_EQ(st.separate_bound[cs][0][0], 0xcu);
+    CHECK_EQ(st.separate_bound[cs][1][0], 0x2u);
+}
+
+TEST(nvn_compute_table_packs_separate_handles_before_images)
+{
+    static nvn_gfx st;
+    const uint32_t cs = NVN_STAGE_COMPUTE;
+    rl_st64(st.bank2[cs], NVN_BANK2_TEXTURES, 0x123u);
+    rl_st64(st.bank2[cs], NVN_BANK2_SEPARATE_TEXTURES, 31u);
+    rl_st64(st.bank2[cs], NVN_BANK2_SEPARATE_TEXTURES + 8, 32u);
+    rl_st64(st.bank2[cs], NVN_BANK2_SEPARATE_SAMPLERS, 7u << 20);
+    st.image[cs][0] = 0x456;
+    st.storage[0].addr = 0x12345678;
+    st.push[cs][0][0] = 0x55;
+    uint8_t c0[NVN_BANK2_BYTES];
+    uint32_t image, end;
+    CHECK(nvn_compute_table(&st, (uint32_t[3]){ 1, 1, 1 }, 0, 1, ((nvn_compute_handles){ 1, 2, 1, 1 }), 0x58, c0, &image, &end));
+    CHECK_EQ(rl_ld64(c0, 0x10), 0x55u);
+    CHECK_EQ(rl_ld64(c0, 0x20), 0x12345678u);
+    CHECK_EQ(rl_ld64(c0, 0x30), 0x123u);
+    CHECK_EQ(rl_ld64(c0, 0x38), 31u);
+    CHECK_EQ(rl_ld64(c0, 0x40), 32u);
+    CHECK_EQ(rl_ld64(c0, 0x48), 7u << 20);
+    CHECK_EQ(image, 0x50u);
+    CHECK_EQ(rl_ld64(c0, image), 0x456u);
+    CHECK_EQ(end, 0x58u);
 }
 
 TEST(nvn_replay_set_viewport_and_depth_range_are_kept_in_the_state)
@@ -307,6 +354,48 @@ TEST(nvn_replay_geometry_processing_mode_picks_the_pipeline_draws_run_in)
     CHECK(!nvn_geometry_mode_draws(3, false));
 }
 
+TEST(nvn_replay_counts_geometry_pairings_at_the_draw_gate)
+{
+    CHECK_EQ(rl_hos_init(NULL), 0);
+    rl_ctx *c = rl_hos_attach_thread(44, 0);
+    CHECK(c);
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes))
+        return;
+    nvn_gfx st = { 0 };
+    nvn_gfx_init(&st);
+    static replay r;
+    r = (replay){ .c = c, .mem = hos.vm.base, .st = &st };
+    static const nvn_cmd draws[] = { { .op = NVN_CMD_DRAW_ARRAYS, .x = { 0, 4, 0, 3 } },
+                                     { .op = NVN_CMD_DRAW_MESH_TASKS, .x = { 0, 0, 1 } } };
+    nvn_stats_reset(NULL, true);
+    for (unsigned mode = 0; mode <= 3; mode++) {
+        nvn_cmd set = { .op = NVN_CMD_SET_GEOMETRY_PROCESSING_MODE, .x = { 0, mode } };
+        CHECK_EQ(nvn_draw_cmd(&r, &set), RL_OK);
+        st.render_mode = NVN_RENDER_NEVER;
+        for (unsigned i = 0; i < 2; i++)
+            CHECK_EQ(nvn_draw_cmd(&r, &draws[i]), RL_OK);
+        st.render_mode = NVN_RENDER_ALWAYS;
+        for (unsigned i = 0; i < 2; i++)
+            CHECK_EQ(nvn_draw_cmd(&r, &draws[i]), RL_PENDING);
+    }
+    char path[512];
+    CHECK(snprintf(path, sizeof path, "%s/geometry-modes.tsv", t_tmpdir()) < (int)sizeof path);
+    FILE *f = fopen(path, "w+");
+    CHECK(f);
+    nvn_stats_print(f);
+    rewind(f);
+    char table[4096];
+    size_t n = fread(table, 1, sizeof table - 1, f);
+    table[n] = 0;
+    CHECK_EQ(fclose(f), 0);
+    CHECK(strstr(table, "note\tgeometry.vertex_in_vertex\t1\n"));
+    CHECK(strstr(table, "note\tgeometry.vertex_in_mesh\t2\n"));
+    CHECK(strstr(table, "note\tgeometry.mesh_in_vertex\t1\n"));
+    CHECK(strstr(table, "note\tgeometry.mesh_in_mesh\t2\n"));
+    nvn_stats_reset(NULL, false);
+}
+
 TEST(nvn_replay_shading_rate_table_select_follows_the_driver)
 {
     nvn_gfx st;
@@ -347,7 +436,14 @@ TEST(nvn_replay_depth_clamp_is_kept_in_the_state)
 {
     nvn_gfx st;
     memset(&st, 0, sizeof st);
-    nvn_cmd e = { .op = NVN_CMD_SET_DEPTH_CLAMP, .x = { 0, 0 } };
+    nvn_cmd e = { .op = NVN_CMD_SET_DEPTH_CLAMP, .x = { 0, 1 } };
+    bool native = g.depth_clamp;
+    g.depth_clamp = false;
+    int rc = replay_one(&st, &e);
+    g.depth_clamp = native;
+    CHECK_EQ(rc, RL_OK);
+    CHECK(st.depth_clamp);
+    e.x[1] = 0;
     CHECK_EQ(replay_one(&st, &e), RL_OK);
     CHECK(!st.depth_clamp);
 }
@@ -371,7 +467,7 @@ TEST(nvn_compute_table_puts_pushes_then_buffers_then_handles)
     const uint32_t groups[3] = { 20, 12, 16 };
     uint8_t c0[NVN_BANK2_BYTES];
     uint32_t img_lo = 0, end = 0;
-    CHECK(nvn_compute_table(&st, groups, 2, 5, 0, 1, 0xf8, c0, &img_lo, &end));
+    CHECK(nvn_compute_table(&st, groups, 2, 5, ((nvn_compute_handles){ .images = 1 }), 0xf8, c0, &img_lo, &end));
     CHECK_EQ(img_lo, 0xf0);
     CHECK_EQ(end, 0xf8);
     CHECK_EQ(c0[0], 0);
@@ -394,9 +490,9 @@ TEST(nvn_compute_table_puts_pushes_then_buffers_then_handles)
     CHECK_EQ(a, 0x2004);
     memcpy(&sz, c0 + 0xf0, 4);
     CHECK_EQ(sz, 0x443);
-    CHECK(!nvn_compute_table(&st, groups, 2, 5, 0, 1, 0x80, c0, &img_lo, &end));
+    CHECK(!nvn_compute_table(&st, groups, 2, 5, ((nvn_compute_handles){ .images = 1 }), 0x80, c0, &img_lo, &end));
     st.push_used[NVN_STAGE_COMPUTE] = 3;
-    CHECK(!nvn_compute_table(&st, groups, 2, 5, 0, 1, 0xf8, c0, &img_lo, &end));
+    CHECK(!nvn_compute_table(&st, groups, 2, 5, ((nvn_compute_handles){ .images = 1 }), 0xf8, c0, &img_lo, &end));
 }
 
 TEST(nvn_compute_table_v1_puts_groups_uniforms_and_storage_where_the_switch1_driver_does)
@@ -437,7 +533,7 @@ TEST(nvn_compute_table_v1_puts_groups_uniforms_and_storage_where_the_switch1_dri
     for (uint32_t i = 0; i < sizeof seen / sizeof seen[0]; i++)
         memcpy(want + (i < 4 ? 0x200u : 0x300u) + seen[i][0], seen[i] + 1, 16);
     nvn_compute_table_v1(&st, groups, c0);
-    for (uint32_t o = 0; o < NVN_BANK2_BYTES; o += 4)
+    for (uint32_t o = 0; o < sizeof c0; o += 4)
         CHECK_EQ(rl_ld32(c0, o), rl_ld32(want, o));
 }
 
@@ -1027,7 +1123,7 @@ TEST(nvn_replay_deferred_binds_take_their_snapshot_bytes_in_and_out_of_order)
 TEST(nvn_separate_handles_of_unregistered_textures_read_a_null_texture)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_texset_layout());
     static nvn_gfx st;
@@ -1375,7 +1471,7 @@ TEST(nvn_bank_hash_is_faster_than_one_serial_chain_positive_control)
         if (t2 - t1 < serial)
             serial = t2 - t1;
     }
-    fprintf(stderr, "bank2 hash: %.0f ns serial, %.0f ns four chains (thread CPU time, best of %d)\n", serial / ITERS,
+    t_note("bank2 hash: %.0f ns serial, %.0f ns four chains (thread CPU time, best of %d)\n", serial / ITERS,
             fast / ITERS, (int)ROUNDS);
     CHECK(fast < serial);
 }

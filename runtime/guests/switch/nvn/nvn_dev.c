@@ -13,6 +13,7 @@
  * buffer kept equal to the guest bytes instead (nvn_mirror.c), with the same
  * addresses. Without either a pool's GPU address is its guest address.
  */
+#include "place.h"
 #include "nvn_priv.h"
 #include "nvn_async.h"
 #include "nvn_capture.h"
@@ -50,6 +51,10 @@ static const int32_t device_info[] = {
     4, 256, 256, 4, 65536, 201, 5, 1,
 };
 
+typedef struct nvn_clear_color {
+    uint32_t format, rgba[4];
+} nvn_clear_color;
+
 typedef struct nvn_device {
     nvn_obj o;
     uint32_t origin_mode, depth_mode;
@@ -57,6 +62,10 @@ typedef struct nvn_device {
     uint32_t flags;
     /** @brief Whether the driver's fields are written into the guest's device object (see nvn_device_fields). */
     bool fields;
+    nvn_clear_color clear_colors[30];
+    uint32_t clear_depths[15];
+    uint32_t num_clear_colors, num_clear_depths, num_clear_stencils;
+    uint8_t clear_stencils[6];
 } nvn_device;
 
 typedef struct nvn_queue {
@@ -68,6 +77,20 @@ typedef struct nvn_queue {
 /** @brief NVN_MEMORY_POOL_FLAGS_VIRTUAL: a pool of GPU addresses that nvnMemoryPoolMapVirtual backs. */
 #define NVN_POOL_VIRTUAL 0x200u
 
+struct vimp {
+    nvn_import im;
+    uint64_t memory, size;
+    uint32_t refs;
+};
+
+struct vrun {
+    uint64_t voff, size, phys, memory;
+    void *buf;
+    uint64_t base;
+    uint8_t where;
+    struct vimp *own;
+};
+
 typedef struct nvn_pool {
     nvn_obj o;
     uint64_t memory, size;
@@ -78,8 +101,14 @@ typedef struct nvn_pool {
      * into it; memory then holds the guest address its first byte reaches,
      * and im its own buffer over that pool's memory.
      */
-    bool mapped;
+    bool mapped, direct_storage;
+    struct nvn_pool *next_map;
     uint64_t phys;
+    struct vrun *runs;
+    uint32_t nruns, rcap;
+    bool split;
+    uint64_t abase;
+    uint8_t awhere;
     /** @brief The pool's storage is a mirror (nvn_mirror.c), not an import. */
     bool mirrored;
     /** @brief A virtual pool whose addresses lie inside its physical pool's mirror: im holds the address and the shared buffer, and owns nothing. */
@@ -90,7 +119,10 @@ typedef struct nvn_pool {
     bool picked;
     /** @brief It was an import moved to a mirror at its GPU address (nvn_pool_migrate_due): kept when finalized. */
     bool migrated;
+    bool span_kept;
 } nvn_pool;
+
+static nvn_pool *virtual_maps;
 
 /** @brief NVN_MEMORY_POOL_FLAGS_CPU_UNCACHED: the CPU writes it write-combined (a streaming pool). */
 #define NVN_POOL_CPU_UNCACHED 0x2u
@@ -355,6 +387,9 @@ uint64_t nvn_pool_spans_held(nvn_span *out, uint32_t cap, uint32_t *n)
     return g_pools.gen;
 }
 
+static uint32_t changed_span;
+static enum { SPAN_INSERT, SPAN_ERASE, SPAN_REBIND } span_change;
+
 static void pools_add(uint64_t gpu, uint64_t size, uint64_t memory, void *buf, uint64_t base, uint8_t where,
                       const char *backend)
 {
@@ -388,6 +423,8 @@ static void pools_add(uint64_t gpu, uint64_t size, uint64_t memory, void *buf, u
     g_pools.v[i].migrate = 0;
     if (size > g_pools.max)
         g_pools.max = size;
+    changed_span = i;
+    span_change = SPAN_INSERT;
     __atomic_add_fetch(&g_pools.gen, 1, __ATOMIC_RELEASE);
     pthread_rwlock_unlock(&g_pools.lock);
 }
@@ -421,7 +458,7 @@ static void pools_remove(uint64_t gpu, uint64_t size, void *buf);
 static void kept_release(uint64_t memory, uint64_t size, bool keep_exact, bool keep_bytes, int kind)
 {
     nvn_import gone[16];
-    uint64_t gone_size[16];
+    uint64_t gone_size[16], gone_addr[16];
     bool gone_mirror[16];
     uint32_t n = 0;
     do {
@@ -432,6 +469,7 @@ static void kept_release(uint64_t memory, uint64_t size, bool keep_exact, bool k
             bool overlap = k->memory < memory + size && memory < k->memory + k->size && (kind < 0 || k->mirror == (kind == 1));
             if (overlap && !(keep_exact && k->memory == memory && k->size == size)) {
                 gone_size[n] = k->size;
+                gone_addr[n] = k->memory;
                 gone_mirror[n] = k->mirror;
                 gone[n++] = k->im;
                 *k = g_kept[--g_kept_n];
@@ -441,6 +479,7 @@ static void kept_release(uint64_t memory, uint64_t size, bool keep_exact, bool k
         }
         pthread_mutex_unlock(&g_kept_lock);
         for (uint32_t i = 0; i < n; i++) {
+            nvn_untile_note_page_change(gone_addr[i], gone_size[i], NVN_MOVE_KEPT_RELEASE);
             pools_remove(gone[i].gpu, gone_size[i], gone[i].buf);
             if (gone_mirror[i])
                 nvn_mirror_free_late(&gone[i]);
@@ -581,9 +620,8 @@ static void kept_put(uint64_t memory, uint64_t size, const nvn_import *im, bool 
 
 /**
  * @brief Takes the kept import (a kept mirror with mirror set) of exactly guest [memory, memory + size) into out; frees
- * kept ones that overlap otherwise.
  */
-static bool kept_take_kind(uint64_t memory, uint64_t size, nvn_import *out, bool mirror)
+static bool kept_take_span(uint64_t memory, uint64_t size, nvn_import *out, bool mirror, bool keep_span)
 {
     kept_release(memory, size, true, true, -1);
     bool found = false;
@@ -596,10 +634,16 @@ static bool kept_take_kind(uint64_t memory, uint64_t size, nvn_import *out, bool
         }
     pthread_mutex_unlock(&g_kept_lock);
     if (found) {
-        pools_remove(out->gpu, size, out->buf);
+        if (!keep_span)
+            pools_remove(out->gpu, size, out->buf);
         nvn_watch_release(memory, size);
     }
     return found;
+}
+
+static bool kept_take_kind(uint64_t memory, uint64_t size, nvn_import *out, bool mirror)
+{
+    return kept_take_span(memory, size, out, mirror, false);
 }
 
 static bool kept_take(uint64_t memory, uint64_t size, nvn_import *out) { return kept_take_kind(memory, size, out, false); }
@@ -670,6 +714,8 @@ static void pools_remove(uint64_t gpu, uint64_t size, void *buf)
                 atomic_fetch_sub_explicit(&host_spans, 1, memory_order_relaxed);
             memmove(&g_pools.v[i], &g_pools.v[i + 1], (g_pools.n - i - 1) * sizeof *g_pools.v);
             g_pools.n--;
+            changed_span = i;
+            span_change = SPAN_ERASE;
             __atomic_add_fetch(&g_pools.gen, 1, __ATOMIC_RELEASE);
             __atomic_add_fetch(&g_pools.cuts, 1, __ATOMIC_RELEASE);
             break;
@@ -765,6 +811,25 @@ static void span_own(uint64_t gpu, uint64_t size, void *buf, uint64_t owner, uin
     pthread_rwlock_unlock(&g_pools.lock);
 }
 
+static bool span_retake(const nvn_pool *p, uint64_t owner)
+{
+    bool found = false;
+    pthread_rwlock_wrlock(&g_pools.lock);
+    for (uint32_t i = 0; i < g_pools.n; ++i) {
+        struct pool_span *span = &g_pools.v[i];
+        if (span->buf == p->im.buf && span->gpu == p->im.gpu && span->size == p->size &&
+            span->memory == p->memory && span->base == p->memory) {
+            span->owner = owner;
+            span->flags = p->flags;
+            span->migrate = 0;
+            found = true;
+            break;
+        }
+    }
+    pthread_rwlock_unlock(&g_pools.lock);
+    return found;
+}
+
 /** @brief Gives the span at gpu over buffer from the buffer to (NULL: none while it changes) and where it lives. */
 static void span_rebind(uint64_t gpu, uint64_t size, void *from, void *to, uint8_t where, const char *backend)
 {
@@ -781,6 +846,8 @@ static void span_rebind(uint64_t gpu, uint64_t size, void *from, void *to, uint8
             g_pools.v[i].where = where;
             g_pools.v[i].backend = backend;
             g_pools.v[i].migrate = 2;
+            changed_span = i;
+            span_change = SPAN_REBIND;
             __atomic_add_fetch(&g_pools.gen, 1, __ATOMIC_RELEASE);
             __atomic_add_fetch(&g_pools.cuts, 1, __ATOMIC_RELEASE);
             break;
@@ -1113,9 +1180,20 @@ size_t nvn_gpu_describe(uint64_t gpu, char *out, size_t n)
     return w;
 }
 
+static _Thread_local uint64_t mapped_reads;
+
+uint64_t nvn_gpu_mapped_reads(void) { return mapped_reads; }
+
 bool nvn_gpu_mapped(uint64_t gpu, uint64_t size)
 {
+    uint64_t gen = nvn_pool_generation() + 1;
+    for (uint32_t k = 0; k < GG_CACHE; k++) {
+        uint64_t off = gpu - gg_cache[k].gpu;
+        if (gg_cache[k].gen == gen && off < gg_cache[k].size && size <= gg_cache[k].size - off)
+            return true;
+    }
     bool ok = false;
+    mapped_reads++;
     pthread_rwlock_rdlock(&g_pools.lock);
     /* The spans are sorted by GPU address and none is longer than max: only those starting in (gpu - max, gpu] can
      * hold gpu, found from the last one starting at or below it. */
@@ -1162,6 +1240,56 @@ static int span_order(const void *a, const void *b)
     return i < j ? -1 : i > j;
 }
 
+static uint32_t slide_positions(uint32_t *at, uint64_t *memory, uint32_t n)
+{
+    uint32_t kept = 0;
+    for (uint32_t k = 0; k < n; k++) {
+        uint32_t i = at[k];
+        if (i == changed_span && span_change != SPAN_INSERT)
+            continue;
+        if (i >= changed_span && span_change == SPAN_INSERT)
+            i++;
+        else if (i > changed_span && span_change == SPAN_ERASE)
+            i--;
+        at[kept] = i;
+        if (memory && kept != k)
+            memory[kept] = memory[k];
+        kept++;
+    }
+    return kept;
+}
+
+static void edit_span_index(void)
+{
+    idx.n = slide_positions(idx.at, idx.memory, idx.n);
+    idx.nbig = slide_positions(idx.big, NULL, idx.nbig);
+    uint32_t i = changed_span;
+    if (span_change == SPAN_ERASE || !g_pools.v[i].buf)
+        return;
+    const struct pool_span *p = &g_pools.v[i];
+    if (p->size > IDX_BIG) {
+        uint32_t k = idx.nbig++;
+        while (k && idx.big[k - 1] > i) {
+            idx.big[k] = idx.big[k - 1];
+            k--;
+        }
+        idx.big[k] = i;
+        return;
+    }
+    uint32_t k = idx.n++;
+    while (k && (idx.memory[k - 1] > p->memory || (idx.memory[k - 1] == p->memory && idx.at[k - 1] > i))) {
+        idx.at[k] = idx.at[k - 1];
+        idx.memory[k] = idx.memory[k - 1];
+        k--;
+    }
+    idx.memory[k] = p->memory;
+    idx.at[k] = i;
+    if (p->size > idx.longest)
+        idx.longest = p->size;
+}
+
+_Thread_local uint64_t nvn_span_rebuilds;
+
 /** @brief Index the spans by guest address, ties by list position. */
 static bool index_spans(void)
 {
@@ -1181,6 +1309,12 @@ static bool index_spans(void)
         idx.big = b;
         idx.cap = cap;
     }
+    if (idx.gen && idx.gen == g_pools.gen) {
+        edit_span_index();
+        idx.gen++;
+        return true;
+    }
+    nvn_span_rebuilds++;
     idx.n = 0;
     idx.nbig = 0;
     idx.longest = 0;
@@ -1351,6 +1485,8 @@ bool nvn_guest_buffer(uint64_t guest, uint64_t size, void **buf, uint64_t *off)
             return false;
     }
     /* the memory check: a mirror range bound for GPU work carries every CPU write made before the last sync */
+    if (!nvn_mirror_back(*buf, guest, size))
+        return false;
     if (nvn_mirror_check_on())
         nvn_mirror_check_bind(*buf, guest, size);
     return true;
@@ -1382,6 +1518,7 @@ typedef struct nvn_buffer {
     nvn_obj o;
     uint64_t pool, offset, size;
     uint64_t memory, gpu;
+    bool virt;
 } nvn_buffer;
 
 typedef struct nvn_sync {
@@ -1612,6 +1749,146 @@ int nvn_debug_error(rl_ctx *c, const uint8_t *mem, uint64_t device, unsigned id,
     return rc;
 }
 
+static pthread_mutex_t fast_clear_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static uint32_t fast_clear_slot(void *table, uint32_t *count, uint32_t limit, const void *key, size_t size)
+{
+    uint8_t *rows = table;
+    pthread_mutex_lock(&fast_clear_lock);
+    uint32_t i = 0;
+    while (i < *count && memcmp(rows + i * size, key, size))
+        ++i;
+    uint32_t result = UINT32_MAX;
+    if (i < limit) {
+        if (i == *count) {
+            memcpy(rows + i * size, key, size);
+            ++*count;
+        }
+        result = i + 1;
+    }
+    pthread_mutex_unlock(&fast_clear_lock);
+    return result;
+}
+
+static bool normalize_fast_clear_color(nvn_clear_color *key, bool integer)
+{
+    static const uint64_t int_formats[] = { 0x4001b19b19b19b18ull, 0x01b1840000000000ull, 0x600000000ull };
+    uint32_t f = key->format;
+    if (!f || f >= nvn_format_count() || f / 64 >= sizeof int_formats / sizeof int_formats[0] ||
+        ((int_formats[f / 64] >> (f % 64)) & 1u) != integer)
+        return false;
+    if (f <= 12)
+        key->rgba[1] = key->rgba[0];
+    if (f <= 24) {
+        key->rgba[2] = key->rgba[0];
+        key->rgba[3] = key->rgba[1];
+    } else if ((f >= 109 && f <= 120) || f == 55 || f == 63 || f == 153 || f == 155) {
+        key->rgba[3] = 0;
+    }
+    return f <= 48 || f == 55 || f == 56 || (f >= 61 && f <= 63) || (f >= 109 && f <= 120) ||
+           (f >= 153 && f <= 156);
+}
+
+static uint64_t register_fast_clear_color(rl_ctx *c, const uint8_t *mem, bool integer, bool index)
+{
+    nvn_clear_color key = { .format = (uint32_t)c->x[2] };
+    uint32_t slot = UINT32_MAX;
+    uint64_t addr;
+    nvn_device *dev = (nvn_device *)nvn_obj_acquire(c->x[0], NVN_DEVICE);
+    if (dev && c->x[1] && nvn_guest_range(nvn_guest(mem), c->x[1], sizeof key.rgba, &addr) &&
+        (nvn_vm_query(addr).perm & RL_VM_R) && (nvn_vm_query(addr + sizeof key.rgba - 1).perm & RL_VM_R)) {
+        memcpy(key.rgba, NVN_VM_BASE + addr, sizeof key.rgba);
+        if (normalize_fast_clear_color(&key, integer))
+            slot = fast_clear_slot(dev->clear_colors, &dev->num_clear_colors,
+                                   nvn_generation() == 1 ? 15 : 30, &key, sizeof key);
+    }
+    nvn_obj_release((nvn_obj *)dev);
+    c->x[0] = index ? slot : slot != UINT32_MAX;
+    return nvn_ret(c);
+}
+
+uint64_t nvnh_nvnDeviceRegisterFastClearColor(rl_ctx *c, const uint8_t *mem)
+{
+    return register_fast_clear_color(c, mem, false, false);
+}
+
+uint64_t nvnh_nvnDeviceRegisterFastClearColorIndex(rl_ctx *c, const uint8_t *mem)
+{
+    return register_fast_clear_color(c, mem, false, true);
+}
+
+uint64_t nvnh_nvnDeviceRegisterFastClearColori(rl_ctx *c, const uint8_t *mem)
+{
+    return register_fast_clear_color(c, mem, true, false);
+}
+
+uint64_t nvnh_nvnDeviceRegisterFastClearColoriIndex(rl_ctx *c, const uint8_t *mem)
+{
+    return register_fast_clear_color(c, mem, true, true);
+}
+
+uint64_t nvnh_nvnDeviceRegisterFastClearColorui(rl_ctx *c, const uint8_t *mem)
+{
+    return register_fast_clear_color(c, mem, true, false);
+}
+
+uint64_t nvnh_nvnDeviceRegisterFastClearColoruiIndex(rl_ctx *c, const uint8_t *mem)
+{
+    return register_fast_clear_color(c, mem, true, true);
+}
+
+static uint64_t register_fast_clear_depth(rl_ctx *c, bool index)
+{
+    uint32_t value = (uint32_t)c->v[0].d[0], slot = UINT32_MAX;
+    bool nvn1 = nvn_generation() == 1;
+    if (!nvn1 && value == 0x80000000u)
+        value = 0;
+    nvn_device *dev = (nvn_device *)nvn_obj_acquire(c->x[0], NVN_DEVICE);
+    if (dev && (nvn1 || value == 0 || value == 0x3f800000u))
+        slot = fast_clear_slot(dev->clear_depths, &dev->num_clear_depths, nvn1 ? 15 : 2, &value, sizeof value);
+    nvn_obj_release((nvn_obj *)dev);
+    c->x[0] = index ? slot : slot != UINT32_MAX;
+    return nvn_ret(c);
+}
+
+uint64_t nvnh_nvnDeviceRegisterFastClearDepth(rl_ctx *c, const uint8_t *mem)
+{
+    (void)mem;
+    return register_fast_clear_depth(c, false);
+}
+
+uint64_t nvnh_nvnDeviceRegisterFastClearDepthIndex(rl_ctx *c, const uint8_t *mem)
+{
+    (void)mem;
+    return register_fast_clear_depth(c, true);
+}
+
+static uint32_t register_fast_clear_stencil(uint64_t device, uint8_t value, uint32_t limit)
+{
+    nvn_device *dev = (nvn_device *)nvn_obj_acquire(device, NVN_DEVICE);
+    uint32_t slot = UINT32_MAX;
+    if (dev && limit)
+        slot = fast_clear_slot(dev->clear_stencils, &dev->num_clear_stencils, limit, &value, sizeof value);
+    nvn_obj_release((nvn_obj *)dev);
+    return slot;
+}
+
+uint64_t nvnh_nvnDeviceRegisterFastClearStencil(rl_ctx *c, const uint8_t *mem)
+{
+    (void)mem;
+    c->x[0] = register_fast_clear_stencil(c->x[0], (uint8_t)c->x[1], 6) != UINT32_MAX;
+    return nvn_ret(c);
+}
+
+uint64_t nvnh_nvnDeviceRegisterFastClearStencilIndex(rl_ctx *c, const uint8_t *mem)
+{
+    (void)mem;
+    uint32_t format = (uint32_t)c->x[2];
+    uint32_t limit = format == 53 ? 5 : format == 54 || !format ? 6 : 0;
+    c->x[0] = register_fast_clear_stencil(c->x[0], (uint8_t)c->x[1], limit);
+    return nvn_ret(c);
+}
+
 /** @brief nvnDeviceFinalize(NVNdevice *). */
 uint64_t nvnh_nvnDeviceFinalize(rl_ctx *c, const uint8_t *mem)
 {
@@ -1690,7 +1967,15 @@ int64_t nvn_window_top(uint32_t origin, uint32_t height, int64_t y, int64_t h)
 
 void nvn_frame_presented(uint32_t interval)
 {
+    nvn_warm_activity(true);
     vi_guest_frame(interval);
+#if defined(__ANDROID__)
+    if (rl_place_hint_enabled()) {
+        int64_t period = vi_vsync_period();
+        if (period > 0)
+            rl_place_frame((uint64_t)period * (interval ? interval : 1));
+    }
+#endif
 }
 
 bool nvn_unpaced(void) { return vi_unpaced(); }
@@ -1810,6 +2095,8 @@ uint64_t nvnh_nvnQueueInitialize(rl_ctx *c, const uint8_t *mem)
     if (q)
         q->device = device;
     q = (nvn_queue *)nvn_obj_publish((nvn_obj *)q);
+    if (q)
+        nvn_vk_zcull_queue_reset(queue);
     trace("nvnQueueInitialize(0x%llx, device 0x%llx)", (unsigned long long)queue, (unsigned long long)device);
     c->x[0] = q != NULL;
     return nvn_ret(c);
@@ -1819,6 +2106,7 @@ uint64_t nvnh_nvnQueueInitialize(rl_ctx *c, const uint8_t *mem)
 uint64_t nvnh_nvnQueueFinalize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
+    nvn_vk_zcull_queue_reset(c->x[0]);
     nvn_obj_free(nvn_obj_get(c->x[0], NVN_QUEUE));
     return nvn_ret(c);
 }
@@ -2468,8 +2756,10 @@ static bool pool_back(nvn_pool *p, uint64_t memory, uint64_t size)
         }
     }
     bool in_place = mode != MEMORY_MIRROR;
-    if (in_place && kept_take(memory, size, &p->im))
+    if (in_place && kept_take_span(memory, size, &p->im, false, true)) {
+        p->span_kept = true;
         return true;
+    }
     /* a pool moved to a mirror and finalized, made again over its bytes: its mirror, at the address it had */
     if ((mode == MEMORY_AUTO || mode == MEMORY_IMPORT) && kept_take_kind(memory, size, &p->im, true)) {
         p->mirrored = p->migrated = true;
@@ -2557,29 +2847,50 @@ static void pool_log(const char *what, uint64_t pool, const nvn_pool *p)
     rl_log(RL_LOG_INFO, "nvn-pool", "%s", line);
 }
 
-static bool pool_make_locked(uint64_t pool, uint64_t memory, uint64_t size, uint32_t flags);
+static bool pool_make_locked(uint64_t pool, uint64_t memory, uint64_t size, uint32_t flags, bool direct);
 
-bool nvn_pool_make(uint64_t pool, uint64_t memory, uint64_t size, uint32_t flags)
+static bool pool_make(uint64_t pool, uint64_t memory, uint64_t size, uint32_t flags, bool direct)
 {
+    bool leave = !nvn_core_left();
+    if (leave)
+        nvn_core_leave();
     pthread_mutex_lock(&g_migrate);
-    bool ok = pool_make_locked(pool, memory, size, flags);
+    bool ok = pool_make_locked(pool, memory, size, flags, direct);
     pthread_mutex_unlock(&g_migrate);
+    if (leave)
+        nvn_core_return();
     return ok;
 }
 
-static bool pool_make_locked(uint64_t pool, uint64_t memory, uint64_t size, uint32_t flags)
+bool nvn_pool_make(uint64_t pool, uint64_t memory, uint64_t size, uint32_t flags)
 {
+    return pool_make(pool, memory, size, flags, true);
+}
+
+static bool pool_make_locked(uint64_t pool, uint64_t memory, uint64_t size, uint32_t flags, bool direct)
+{
+    for (nvn_pool *v = virtual_maps; v; v = v->next_map) {
+        if (v->o.addr == pool || v->phys == pool)
+            return false;
+        for (uint32_t i = 0; i < v->nruns; i++)
+            if (v->runs[i].phys == pool)
+                return false;
+    }
     nvn_pool *p = (nvn_pool *)nvn_obj_new(pool, NVN_POOL, sizeof *p);
     if (p) {
         p->memory = memory;
         p->size = size;
         p->flags = flags;
+        p->direct_storage = direct;
         bool virt = p->flags & NVN_POOL_VIRTUAL;
         if (!virt && pool_back(p, memory, size)) {
-            pools_add(p->im.gpu, size, memory, p->im.buf, memory, pool_where(p), pool_backend(p));
+            bool retaken = p->span_kept && span_retake(p, pool);
+            p->span_kept = false;
+            if (!retaken)
+                pools_add(p->im.gpu, size, memory, p->im.buf, memory, pool_where(p), pool_backend(p));
             if (p->mirrored)
                 nvn_mirror_set_uncached(p->im.buf, (p->flags & NVN_POOL_CPU_UNCACHED) != 0);
-            if (!p->mirrored && !p->im.placed)
+            if (!retaken && !p->mirrored && !p->im.placed)
                 span_own(p->im.gpu, size, p->im.buf, pool, flags);
             if (!p->mirrored && rl_gpumem_on())
                 (void)nvn_track_add(memory, size);
@@ -2745,6 +3056,73 @@ void nvn_prompts_write(void *user, const rl_prompts_seg *segs, size_t n)
     }
 }
 
+static bool kept_exact_import_alone(uint64_t memory, uint64_t size)
+{
+    bool exact = false, other = false, found = false;
+    nvn_import im = { 0 };
+    pthread_mutex_lock(&g_kept_lock);
+    for (uint32_t i = 0; i < g_kept_n && !other; i++) {
+        const struct kept_import *k = &g_kept[i];
+        if (!(k->memory < memory + size && memory < k->memory + k->size))
+            continue;
+        if (!exact && !k->mirror && k->memory == memory && k->size == size) {
+            exact = true;
+            im = k->im;
+        } else {
+            other = true;
+        }
+    }
+    pthread_mutex_unlock(&g_kept_lock);
+    if (!exact || other)
+        return false;
+    pthread_rwlock_rdlock(&g_pools.lock);
+    for (uint32_t i = 0; i < g_pools.n && !other; i++) {
+        const struct pool_span *p = &g_pools.v[i];
+        if (p->memory < memory + size && memory < p->memory + p->size) {
+            if (!found && p->buf == im.buf && p->gpu == im.gpu && p->size == size && p->memory == memory)
+                found = true;
+            else
+                other = true;
+        }
+    }
+    pthread_rwlock_unlock(&g_pools.lock);
+    return found && !other;
+}
+
+static bool pool_back_keeps_span(uint64_t memory, uint64_t size)
+{
+    int mode = nvn_memory_mode();
+    if (mode == MEMORY_MIRROR || pool_mirror_for_revalidation(mode, true))
+        return false;
+    if ((mode == MEMORY_AUTO || mode == MEMORY_IMPORT) && nvn_mirror_pools_active() &&
+        nvn_mirror_pools_selects(memory, size))
+        return false;
+    return kept_exact_import_alone(memory, size);
+}
+
+bool nvn_pool_init_wait(uint64_t pool, uint64_t memory, uint64_t size)
+{
+    if (!nvn_async_narrow_drains() || nvn_obj_get(pool, NVN_POOL) ||
+        (!nvn_pool_range_fresh(memory, size) && !pool_back_keeps_span(memory, size))) {
+        if (nvn_why_on()) {
+            nvn_why_proc("nvnMemoryPoolInitialize");
+            if (nvn_async_narrow_drains() && nvn_obj_get(pool, NVN_POOL))
+                nvn_why_set(NVN_WHY_REMADE, memory, memory + size, pool, "pool");
+            else if (nvn_async_narrow_drains())
+                nvn_why_set(NVN_WHY_RANGE, memory, memory + size, pool, "an existing pool or kept import covers it");
+            nvn_why_object(memory, size);
+        }
+        nvn_span_check_begin("nvnMemoryPoolInitialize", memory, memory + size);
+        nvn_span_wait sw;
+        nvn_async_wait_span("nvnMemoryPoolInitialize", memory, memory + size, pool, &sw);
+        if (!sw.narrow)
+            nvn_async_drain();
+        nvn_span_check_end();
+        return true;
+    }
+    return false;
+}
+
 /** @brief nvnMemoryPoolInitialize(NVNmemoryPool *, const NVNmemoryPoolBuilder *): NVNboolean. */
 uint64_t nvnh_nvnMemoryPoolInitialize(rl_ctx *c, const uint8_t *mem)
 {
@@ -2766,23 +3144,8 @@ uint64_t nvnh_nvnMemoryPoolInitialize(rl_ctx *c, const uint8_t *mem)
     }
     /* Queued replay can see a pool only through commands recorded before it; a pool over bytes no pool or kept import
      * has covered, at an address with no pool object, is invisible to them, so only the other cases wait for the worker. */
-    if (!nvn_async_narrow_drains() || nvn_obj_get(pool, NVN_POOL) || !nvn_pool_range_fresh(memory, size)) {
-        if (nvn_why_on()) {
-            nvn_why_proc("nvnMemoryPoolInitialize");
-            if (nvn_async_narrow_drains() && nvn_obj_get(pool, NVN_POOL))
-                nvn_why_set(NVN_WHY_REMADE, memory, memory + size, pool, "pool");
-            else if (nvn_async_narrow_drains())
-                nvn_why_set(NVN_WHY_RANGE, memory, memory + size, pool, "an existing pool or kept import covers it");
-            nvn_why_object(memory, size);
-        }
-        nvn_span_check_begin("nvnMemoryPoolInitialize", memory, memory + size);
-        nvn_span_wait sw;
-        nvn_async_wait_span("nvnMemoryPoolInitialize", memory, memory + size, pool, &sw);
-        if (!sw.narrow)
-            nvn_async_drain();
-        nvn_span_check_end();
-    }
-    bool ok = nvn_pool_make(pool, memory, size, (uint32_t)flags);
+    nvn_pool_init_wait(pool, memory, size);
+    bool ok = pool_make(pool, memory, size, (uint32_t)flags, false);
     if (ok && (rc = pool_fields(c, mem, pool, builder)) != RL_OK)
         return (uint64_t)rc;
     if (ok && memory && size) {   /* (a texture archive the button prompts change while the game runs?) */
@@ -2797,17 +3160,160 @@ uint64_t nvnh_nvnMemoryPoolInitialize(rl_ctx *c, const uint8_t *mem)
     return nvn_ret(c);
 }
 
-/** @brief nvnMemoryPoolFinalize(NVNmemoryPool *). */
-static void pool_finalize(void *arg)
+static uint64_t vrun_gpu(const nvn_pool *p, const struct vrun *r) { return p->im.gpu + r->voff; }
+
+static void vrun_span_add(const nvn_pool *p, const struct vrun *r)
 {
-    uint64_t addr = (uint64_t)(uintptr_t)arg;
+    pools_add(vrun_gpu(p, r), r->size, r->memory, r->buf, r->base, r->where, "virtual-remap");
+}
+
+static void vrun_span_remove(const nvn_pool *p, const struct vrun *r) { pools_remove(vrun_gpu(p, r), r->size, r->buf); }
+
+static void vimp_put(struct vimp *v)
+{
+    if (!v || --v->refs)
+        return;
+    kept_put(v->memory, v->size, &v->im, false);
+    free(v);
+}
+
+static bool vruns_overlap(const nvn_pool *p, uint64_t voff, uint64_t size)
+{
+    for (uint32_t i = 0; i < p->nruns; i++)
+        if (p->runs[i].voff < voff + size && voff < p->runs[i].voff + p->runs[i].size)
+            return true;
+    return false;
+}
+
+static bool vruns_insert(nvn_pool *p, const struct vrun *r)
+{
+    if (p->nruns == p->rcap) {
+        uint32_t cap = p->rcap ? 2 * p->rcap : 8;
+        struct vrun *v = realloc(p->runs, cap * sizeof *v);
+        if (!v)
+            return false;
+        p->runs = v;
+        p->rcap = cap;
+    }
+    uint32_t i = p->nruns;
+    while (i && p->runs[i - 1].voff > r->voff) {
+        p->runs[i] = p->runs[i - 1];
+        i--;
+    }
+    p->runs[i] = *r;
+    p->nruns++;
+    if (p->split)
+        vrun_span_add(p, r);
+    return true;
+}
+
+static bool vruns_cut(nvn_pool *p, uint64_t voff, uint64_t size)
+{
+    uint64_t end = voff + size;
+    for (uint32_t i = 0; i < p->nruns;) {
+        struct vrun r = p->runs[i];
+        uint64_t rend = r.voff + r.size;
+        if (r.voff >= end || rend <= voff) {
+            i++;
+            continue;
+        }
+        if (p->split)
+            vrun_span_remove(p, &r);
+        memmove(&p->runs[i], &p->runs[i + 1], (p->nruns - i - 1) * sizeof *p->runs);
+        p->nruns--;
+        struct vrun piece[2];
+        uint32_t k = 0;
+        if (r.voff < voff) {
+            piece[k] = r;
+            piece[k++].size = voff - r.voff;
+        }
+        if (rend > end) {
+            piece[k] = r;
+            piece[k].voff = end;
+            piece[k].size = rend - end;
+            piece[k++].memory = r.memory + (end - r.voff);
+        }
+        if (r.own)
+            r.own->refs += k;
+        vimp_put(r.own);
+        for (uint32_t j = 0; j < k; j++)
+            if (!vruns_insert(p, &piece[j]))
+                return false;
+        i += k;
+    }
+    return true;
+}
+
+static void vruns_split(nvn_pool *p)
+{
+    if (p->split)
+        return;
+    pools_remove(p->im.gpu, p->size, p->im.buf);
+    p->split = true;
+    for (uint32_t i = 0; i < p->nruns; i++)
+        vrun_span_add(p, &p->runs[i]);
+}
+
+static void vruns_release(nvn_pool *p)
+{
+    if (p->split) {
+        for (uint32_t i = 0; i < p->nruns; i++)
+            vrun_span_remove(p, &p->runs[i]);
+        pools_add(p->im.gpu, p->size, p->memory, p->im.buf, p->abase, p->awhere,
+                  p->alias ? "virtual-alias" : "virtual-import");
+        p->split = false;
+    }
+    for (uint32_t i = 0; i < p->nruns; i++)
+        vimp_put(p->runs[i].own);
+    free(p->runs);
+    p->runs = NULL;
+    p->nruns = p->rcap = 0;
+}
+
+/** @brief nvnMemoryPoolFinalize(NVNmemoryPool *). */
+static void detach_virtual(nvn_pool *p, const uint8_t *mem)
+{
+    nvn_pool **link = &virtual_maps;
+    while (*link != p)
+        link = &(*link)->next_map;
+    *link = p->next_map;
+    vruns_release(p);
+    pools_remove(p->im.gpu, p->size, p->im.buf);
+    if (!p->alias)
+        nvn_vk_unimport_keep(&p->im, true);
+    memset(&p->im, 0, sizeof p->im);
+    p->memory = p->phys = 0;
+    p->alias = p->mapped = p->direct_storage = false;
+    if (mem && g_layout && g_layout->pool_fields && nvn_obj_get(p->o.addr, NVN_POOL) == &p->o)
+        pool_ranges(mem, p->o.addr, 0);
+    nvn_valid_touch();
+    nvn_obj_release(&p->o);
+}
+
+static void pool_finalize(uint64_t addr, const uint8_t *mem)
+{
     /* no move to a mirror (nvn_pool_migrate_due) runs on the pool while it goes */
     pthread_mutex_lock(&g_migrate);
     nvn_pool *p = (nvn_pool *)nvn_obj_get(addr, NVN_POOL);
     pool_log("final", addr, p);
     if (p) {
         nvn_xfb_stride_release(pool_gpu(p), p->size);
-        rl_prompts_unloaded(p->memory);
+        if (!(p->flags & NVN_POOL_VIRTUAL))
+            rl_prompts_unloaded(p->memory);
+        for (nvn_pool *v = virtual_maps, *next; v; v = next) {
+            next = v->next_map;
+            if (v == p || v->phys == addr) {
+                detach_virtual(v, v == p ? NULL : mem);
+                continue;
+            }
+            for (uint32_t i = v->nruns; i; i--) {
+                struct vrun r = v->runs[i - 1];
+                if (r.phys == addr)
+                    (void)vruns_cut(v, r.voff, r.size);
+            }
+            if (!v->nruns)
+                detach_virtual(v, mem);
+        }
     }
     if (p && !p->im.gpu && !(p->flags & NVN_POOL_VIRTUAL))
         pools_remove(p->memory, p->size, NULL);
@@ -2861,7 +3367,7 @@ uint64_t nvnh_nvnMemoryPoolFinalize(rl_ctx *c, const uint8_t *mem)
     /* the device wait of the release (kept_put) is for the batches that may reach the span, not an idle device */
     t_span_vk = sw.narrow ? sw.vk : 0;
     t_span_narrow = sw.narrow;
-    pool_finalize((void *)(uintptr_t)c->x[0]);
+    pool_finalize(c->x[0], mem);
     t_span_narrow = false;
     return nvn_ret(c);
 }
@@ -2881,7 +3387,7 @@ uint64_t nvnh_nvnMemoryPoolMap(rl_ctx *c, const uint8_t *mem)
 uint64_t nvnh_nvnMemoryPoolFlushMappedRange(rl_ctx *c, const uint8_t *mem)
 {
     nvn_pool *p = pool_of(c, 0);
-    if (p)
+    if (p && p->memory)
         nvn_notify_write(p->memory + c->x[1], c->x[2], NVN_WRITE_CPU, NULL);
     nvn_capture_take_flush(mem);
     return nvn_ret(c);
@@ -2919,6 +3425,87 @@ uint64_t nvnh_nvnMemoryPoolInvalidateMappedRange(rl_ctx *c, const uint8_t *mem)
     if (p && !(p->flags & NVN_POOL_VIRTUAL))
         invalidate_backing(p->memory, p->size, c->x[1], c->x[2]);
     nvn_obj_release((nvn_obj *)p);
+    return nvn_ret(c);
+}
+
+enum {
+    DEVICE_CMD_STORAGE = 8,
+    DEVICE_CMD_COMMAND_SIZE = 32,
+    DEVICE_CMD_COMPUTE_SIZE = 40,
+    DEVICE_CMD_SIZE = 48,
+};
+
+static bool device_cmd_access(const uint8_t *mem, uint64_t buf, uint32_t perm)
+{
+    uint64_t at;
+    if (!nvn_guest_range(nvn_guest(mem), buf, DEVICE_CMD_SIZE, &at))
+        return false;
+    uint64_t end = at + DEVICE_CMD_SIZE;
+    while (at < end) {
+        rl_vm_block b = nvn_vm_query(at);
+        if ((b.perm & perm) != perm || at < b.addr || at - b.addr >= b.size)
+            return false;
+        at = b.addr + b.size;
+    }
+    return true;
+}
+
+uint64_t nvnh_nvnDeviceCommandBufferSetDefaults(rl_ctx *c, const uint8_t *mem)
+{
+    const uint8_t zero[DEVICE_CMD_SIZE - DEVICE_CMD_STORAGE] = {0};
+    if (device_cmd_access(mem, c->x[0], RL_VM_W))
+        nvn_copy(nvn_guest(mem), c->x[0] + DEVICE_CMD_STORAGE, zero, sizeof zero);
+    return nvn_ret(c);
+}
+
+static uint64_t device_cmd_set_word(rl_ctx *c, const uint8_t *mem, unsigned offset)
+{
+    if (device_cmd_access(mem, c->x[0], RL_VM_W))
+        nvn_st64(nvn_guest(mem), c->x[0] + offset, c->x[1]);
+    return nvn_ret(c);
+}
+
+uint64_t nvnh_nvnDeviceCommandBufferSetDevice(rl_ctx *c, const uint8_t *mem)
+{
+    return device_cmd_set_word(c, mem, 0);
+}
+
+uint64_t nvnh_nvnDeviceCommandBufferSetStorage(rl_ctx *c, const uint8_t *mem)
+{
+    if (device_cmd_access(mem, c->x[0], RL_VM_W)) {
+        uint8_t storage[24];
+        for (unsigned i = 0; i < 3; ++i)
+            rl_st64(storage, 8 * i, c->x[i + 1]);
+        nvn_copy(nvn_guest(mem), c->x[0] + DEVICE_CMD_STORAGE, storage, sizeof storage);
+    }
+    return nvn_ret(c);
+}
+
+uint64_t nvnh_nvnDeviceCommandBufferSetCommandMemorySize(rl_ctx *c, const uint8_t *mem)
+{
+    return device_cmd_set_word(c, mem, DEVICE_CMD_COMMAND_SIZE);
+}
+
+uint64_t nvnh_nvnDeviceCommandBufferSetComputeMemorySize(rl_ctx *c, const uint8_t *mem)
+{
+    return device_cmd_set_word(c, mem, DEVICE_CMD_COMPUTE_SIZE);
+}
+
+uint64_t nvnh_nvnDeviceCommandBufferGetHandle(rl_ctx *c, const uint8_t *mem)
+{
+    uint64_t buf = c->x[0];
+    c->x[0] = 0;
+    if (device_cmd_access(mem, buf, RL_VM_R)) {
+        const uint8_t *storage = nvn_rd("device command buffer storage", mem, buf + DEVICE_CMD_STORAGE, 24);
+        uint64_t pool = rl_ld64(storage, 0), offset = rl_ld64(storage, 8), size = rl_ld64(storage, 16);
+        nvn_pool *p = (nvn_pool *)nvn_obj_acquire(pool, NVN_POOL);
+        if (p && offset < p->size && size <= p->size - offset) {
+            uint64_t gpu = pool_gpu(p);
+            if (gpu && offset <= UINT64_MAX - gpu)
+                c->x[0] = gpu + offset;
+        }
+        nvn_obj_release((nvn_obj *)p);
+    }
     return nvn_ret(c);
 }
 
@@ -2971,12 +3558,118 @@ static uint64_t map_virtual_locked(rl_ctx *c, const uint8_t *mem);
 /** @brief nvnMemoryPoolMapVirtual: no move to a mirror runs on the physical pools meanwhile. */
 uint64_t nvnh_nvnMemoryPoolMapVirtual(rl_ctx *c, const uint8_t *mem)
 {
+    nvn_async_drain();
+    nvn_lock();
     pthread_mutex_lock(&g_migrate);
     uint64_t r = map_virtual_locked(c, mem);
     pthread_mutex_unlock(&g_migrate);
+    nvn_unlock();
     return r;
 }
 
+typedef struct map_request {
+    uint64_t phys, poff, voff, size;
+} map_request;
+
+static uint64_t apply_maps(rl_ctx *c, const uint8_t *mem, nvn_pool *p, uint64_t pool, int32_t n, const map_request *requests)
+{
+    for (int32_t i = 0; i < n; i++) {
+        uint64_t phys = requests[i].phys, poff = requests[i].poff, voff = requests[i].voff, size = requests[i].size;
+        if (!size)
+            continue;
+        for (uint32_t j = 0; j < p->nruns; j++) {
+            const struct vrun *old = &p->runs[j];
+            uint64_t lo = old->voff > voff ? old->voff : voff;
+            uint64_t hi = old->voff + old->size < voff + size ? old->voff + old->size : voff + size;
+            if (lo < hi && !nvn_vk_unmap_images(c, mem, old->memory + (lo - old->voff), hi - lo))
+                return RL_PENDING;
+        }
+        if (!phys) {
+            if (vruns_overlap(p, voff, size)) {
+                if (!vruns_cut(p, voff, size))
+                    return (uint64_t)rl_guest_fatal(c, "nvn", "nvnMemoryPoolMapVirtual(0x%llx): out of memory",
+                                                    (unsigned long long)pool);
+                if (p->nruns || i + 1 < n)
+                    vruns_split(p);
+                else
+                    detach_virtual(p, mem);
+            }
+            continue;
+        }
+        nvn_pool *q = (nvn_pool *)nvn_obj_get(phys, NVN_POOL);
+        uint64_t memory = q->memory + poff - voff;
+        if (!p->mapped) {
+            nvn_obj *alias = nvn_obj_acquire(pool, NVN_POOL);
+            if (alias != &p->o) {
+                nvn_obj_release(alias);
+                return nvn_ret(c);
+            }
+            if (q->mirrored || q->im.placed) {
+                p->im = (nvn_import){ .buf = q->im.buf, .memory = NULL, .gpu = q->im.gpu + (poff - voff) };
+                p->alias = true;
+            } else if (!q->im.gpu ||
+                       (!kept_take(memory, p->size, &p->im) && !nvn_vk_import(memory, p->size, NULL, &p->im))) {
+                nvn_obj_release(alias);
+                return (uint64_t)rl_guest_fatal(c, "nvn",
+                                                "nvnMemoryPoolMapVirtual(0x%llx): pool 0x%llx is not in the host "
+                                                "device, or its bytes from 0x%llx cannot be imported again",
+                                                (unsigned long long)pool, (unsigned long long)phys,
+                                                (unsigned long long)(poff - voff));
+            }
+            p->abase = p->alias ? q->memory : memory;
+            p->awhere = pool_where(q);
+            pools_add(p->im.gpu, p->size, memory, p->im.buf, p->abase, p->awhere,
+                      p->alias ? "virtual-alias" : "virtual-import");
+            p->memory = memory;
+            p->phys = phys;
+            p->mapped = true;
+            p->direct_storage = false;
+            p->next_map = virtual_maps;
+            virtual_maps = p;
+        }
+        bool linear = p->memory == memory && p->phys == phys;
+        struct vrun run = { .voff = voff, .size = size, .phys = phys, .memory = q->memory + poff, .where = pool_where(q) };
+        if (linear) {
+            run.buf = p->im.buf;
+            run.base = p->abase;
+            run.where = p->awhere;
+        } else if (q->mirrored || q->im.placed) {
+            run.buf = q->im.buf;
+            run.base = q->memory;
+        } else {
+            struct vimp *v = calloc(1, sizeof *v);
+            if (!v)
+                return (uint64_t)rl_guest_fatal(c, "nvn", "nvnMemoryPoolMapVirtual(0x%llx): out of memory",
+                                                (unsigned long long)pool);
+            v->memory = run.memory;
+            v->size = size;
+            v->refs = 1;
+            if (!q->im.gpu || (!kept_take(v->memory, size, &v->im) && !nvn_vk_import(v->memory, size, NULL, &v->im))) {
+                free(v);
+                return (uint64_t)rl_guest_fatal(c, "nvn",
+                                                "nvnMemoryPoolMapVirtual(0x%llx): pool 0x%llx is not in the host "
+                                                "device, or its bytes from 0x%llx cannot be imported again",
+                                                (unsigned long long)pool, (unsigned long long)phys,
+                                                (unsigned long long)poff);
+            }
+            run.buf = v->im.buf;
+            run.base = v->memory;
+            run.own = v;
+        }
+        if (!vruns_cut(p, voff, size) || (!linear && (vruns_split(p), false)) || !vruns_insert(p, &run))
+            return (uint64_t)rl_guest_fatal(c, "nvn", "nvnMemoryPoolMapVirtual(0x%llx): out of memory",
+                                            (unsigned long long)pool);
+    }
+    if (p->mapped && !p->nruns)
+        detach_virtual(p, mem);
+    nvn_valid_touch();
+    if (g_layout->pool_fields)
+        pool_ranges(mem, pool, p->im.gpu);
+    trace("nvnMemoryPoolMapVirtual(0x%llx, %d requests): GPU 0x%llx over guest 0x%llx", (unsigned long long)pool, n,
+          (unsigned long long)p->im.gpu, (unsigned long long)p->memory);
+    c->x[0] = 1;
+    return nvn_ret(c);
+}
 static uint64_t map_virtual_locked(rl_ctx *c, const uint8_t *mem)
 {
     uint64_t pool = c->x[0], req = c->x[2];
@@ -3001,63 +3694,47 @@ static uint64_t map_virtual_locked(rl_ctx *c, const uint8_t *mem)
     if (page_size <= 0 || (page_size & (page_size - 1)))
         return (uint64_t)rl_guest_fatal(c, "nvn", "nvnMemoryPoolMapVirtual: the driver's page size %d is no power of two",
                                         page_size);
+    c->x[0] = 0;
+    if (n < 0 || (n && !nvn_guest_access(nvn_guest(mem), req, (uint64_t)n * 0x28, RL_VM_R)))
+        return nvn_ret(c);
+    if (!n) {
+        c->x[0] = 1;
+        return nvn_ret(c);
+    }
+    map_request *requests = calloc((size_t)n, sizeof *requests);
+    if (!requests)
+        return nvn_ret(c);
     const uint64_t page = (uint64_t)page_size;
+    bool mapped = p->mapped, hole = false, backing = false;
     for (int32_t i = 0; i < n; i++) {
         uint64_t r = req + 0x28 * (uint64_t)i;
         uint64_t phys = rl_ld64(mem, r), poff = rl_ld64(mem, r + 8), voff = rl_ld64(mem, r + 16);
         uint64_t size = rl_ld64(mem, r + 24);
-        if ((poff | voff | size) & (page - 1)) {
-            c->x[0] = 0;
+        nvn_pool *q = phys ? (nvn_pool *)nvn_obj_get(phys, NVN_POOL) : NULL;
+        if (((poff | voff | size) & (page - 1)) || voff > p->size || size > p->size - voff ||
+            (phys && (!q || (q->flags & NVN_POOL_VIRTUAL) || poff > q->size || size > q->size - poff ||
+                      poff > UINT64_MAX - q->memory || poff > UINT64_MAX - q->im.gpu ||
+                      (size && !mapped && (poff < voff || p->size > q->size - (poff - voff)))))) {
+            free(requests);
             return nvn_ret(c);
         }
-        if (!phys)
-            continue;
-        nvn_pool *q = (nvn_pool *)nvn_obj_get(phys, NVN_POOL);
-        if (!q || (q->flags & NVN_POOL_VIRTUAL) || poff > q->size || size > q->size - poff || voff > p->size ||
-            size > p->size - voff)
-            return (uint64_t)rl_guest_fatal(c, "nvn",
-                                            "nvnMemoryPoolMapVirtual(0x%llx): request %d maps 0x%llx bytes of pool 0x%llx "
-                                            "at 0x%llx to 0x%llx, outside the pools",
-                                            (unsigned long long)pool, i, (unsigned long long)size,
-                                            (unsigned long long)phys, (unsigned long long)poff,
-                                            (unsigned long long)voff);
-        if (poff < voff || p->size > q->size - (poff - voff))
-            return (uint64_t)rl_guest_fatal(c, "nvn",
-                                            "nvnMemoryPoolMapVirtual(0x%llx): request %d maps the virtual pool past the "
-                                            "ends of pool 0x%llx (not implemented)",
-                                            (unsigned long long)pool, i, (unsigned long long)phys);
-        uint64_t memory = q->memory + poff - voff;
-        if (p->mapped && (p->memory != memory || p->phys != phys))
-            return (uint64_t)rl_guest_fatal(c, "nvn",
-                                            "nvnMemoryPoolMapVirtual(0x%llx): request %d maps pages from another place "
-                                            "than earlier ones (only one linear range per virtual pool is implemented)",
-                                            (unsigned long long)pool, i);
-        if (!p->mapped) {
-            if (q->mirrored || q->im.placed) {
-                p->im = (nvn_import){ .buf = q->im.buf, .memory = NULL, .gpu = q->im.gpu + (poff - voff) };
-                p->alias = true;
-            } else if (!q->im.gpu ||
-                       (!kept_take(memory, p->size, &p->im) && !nvn_vk_import(memory, p->size, NULL, &p->im))) {
-                return (uint64_t)rl_guest_fatal(c, "nvn",
-                                                "nvnMemoryPoolMapVirtual(0x%llx): pool 0x%llx is not in the host "
-                                                "device, or its bytes from 0x%llx cannot be imported again",
-                                                (unsigned long long)pool, (unsigned long long)phys,
-                                                (unsigned long long)(poff - voff));
-            }
-            pools_add(p->im.gpu, p->size, memory, p->im.buf, p->alias ? q->memory : memory, pool_where(q),
-                      p->alias ? "virtual-alias" : "virtual-import");
+        if (size && phys)
+            mapped = backing = true;
+        if (size && !phys)
+            hole = true;
+        if (!p->mapped && hole && backing) {
+            free(requests);
+            return nvn_ret(c);
         }
-        p->memory = memory;
-        p->phys = phys;
-        p->mapped = true;
+        if (!phys && size == p->size)
+            mapped = false;
+        requests[i] = (map_request){ phys, poff, voff, size };
     }
-    if (g_layout->pool_fields)
-        pool_ranges(mem, pool, p->im.gpu);
-    trace("nvnMemoryPoolMapVirtual(0x%llx, %d requests): GPU 0x%llx over guest 0x%llx", (unsigned long long)pool, n,
-          (unsigned long long)p->im.gpu, (unsigned long long)p->memory);
-    c->x[0] = 1;
-    return nvn_ret(c);
+    uint64_t result = apply_maps(c, mem, p, pool, n, requests);
+    free(requests);
+    return result;
 }
+
 
 /**
  * @brief NvRmGpuMappingModify(NvRmGpuMapping *, uint64_t offset, uint64_t
@@ -3110,11 +3787,56 @@ bool nvn_pool_covers(uint64_t memory, uint64_t size)
     return in;
 }
 
+static uint64_t virtual_address(uint64_t pool, uint64_t offset, uint64_t size, bool gpu)
+{
+    uint64_t result = 0;
+    pthread_mutex_lock(&g_migrate);
+    nvn_pool *p = (nvn_pool *)nvn_obj_get(pool, NVN_POOL);
+    if (p && p->direct_storage && !gpu)
+        result = p->memory + offset;
+    if (p && p->mapped && offset < p->size && size <= p->size - offset) {
+        uint64_t end = offset + (size ? size : 1), at = offset;
+        for (uint32_t i = 0; i < p->nruns; i++) {
+            const struct vrun *r = &p->runs[i];
+            if (r->voff > at)
+                break;
+            if (at >= r->voff + r->size)
+                continue;
+            uint64_t memory = r->memory + (at - r->voff);
+            if (at == offset)
+                result = gpu ? p->im.gpu + offset : memory;
+            else if (!gpu && memory != result + (at - offset))
+                break;
+            at = r->voff + r->size;
+            if (at >= end)
+                break;
+        }
+        if (at < end)
+            result = 0;
+    }
+    pthread_mutex_unlock(&g_migrate);
+    return result;
+}
+
+uint64_t nvn_tex_gpu(const nvn_tex_desc *d)
+{
+    nvn_pool *p = (nvn_pool *)nvn_obj_get(d->pool, NVN_POOL);
+    if (!p)
+        return 0;
+    if (p->flags & NVN_POOL_VIRTUAL)
+        return virtual_address(d->pool, d->offset, d->size, true);
+    uint64_t gpu = pool_gpu(p);
+    return gpu && d->offset <= UINT64_MAX - gpu ? gpu + d->offset : 0;
+}
+
 uint64_t nvn_tex_storage(const nvn_tex_desc *d)
 {
-    uint64_t size = 0, memory = nvn_pool_memory(d->pool, &size);
-    if (size)
-        return memory + d->offset;
+    nvn_pool *p = (nvn_pool *)nvn_obj_get(d->pool, NVN_POOL);
+    if (p && p->size) {
+        if (p->flags & NVN_POOL_VIRTUAL)
+            return virtual_address(d->pool, d->offset, d->size, false);
+        return p->memory + d->offset;
+    }
     return d->storage && nvn_pool_covers(d->storage, d->size ? d->size : 1) ? d->storage : 0;
 }
 
@@ -3139,14 +3861,16 @@ uint64_t nvnh_nvnBufferInitialize(rl_ctx *c, const uint8_t *mem)
         return (uint64_t)rc;
     nvn_buffer *b = (nvn_buffer *)nvn_obj_new(buf, NVN_BUFFER, sizeof *b);
     if (b) {
+        nvn_pool *p = (nvn_pool *)nvn_obj_acquire(pool, NVN_POOL);
+        b->virt = p && (p->flags & NVN_POOL_VIRTUAL);
+        uint64_t memory = p ? p->memory : 0, gpu = p ? pool_gpu(p) : 0;
+        nvn_obj_release((nvn_obj *)p);
         b->pool = pool;
         b->offset = offset;
         b->size = size;
-        b->memory = nvn_pool_memory(pool, NULL) + offset;
-        b->gpu = nvn_pool_gpu(pool) + offset;
-        /* a buffer the CPU fills over memory the GPU drew before: a read of it writes back the images under it, so
-         * they are armed as for a texture made there (nvn_vk_arm_aliases) */
-        if (nvn_pool_memory(pool, NULL))
+        b->memory = memory ? memory + offset : 0;
+        b->gpu = gpu ? gpu + offset : 0;
+        if (memory)
             nvn_vk_arm_aliases(b->memory, size);
     }
     c->x[0] = nvn_obj_publish((nvn_obj *)b) != NULL;
@@ -3177,6 +3901,15 @@ void nvn_label_backing(uint64_t addr, unsigned kind, void **buf, void **memory)
     }
 }
 
+static uint64_t buffer_address(const nvn_buffer *b, bool gpu)
+{
+    if (!b)
+        return 0;
+    if (!b->virt)
+        return gpu ? b->gpu : b->memory;
+    return virtual_address(b->pool, b->offset, b->size, gpu);
+}
+
 static nvn_buffer *buffer_of(rl_ctx *c) { return (nvn_buffer *)nvn_obj_get(c->x[0], NVN_BUFFER); }
 
 /** @brief nvnBufferMap(const NVNbuffer *). */
@@ -3184,7 +3917,7 @@ uint64_t nvnh_nvnBufferMap(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_buffer *b = buffer_of(c);
-    c->x[0] = b ? b->memory : 0;
+    c->x[0] = buffer_address(b, false);
     return nvn_ret(c);
 }
 
@@ -3193,7 +3926,7 @@ uint64_t nvnh_nvnBufferGetAddress(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;
     nvn_buffer *b = buffer_of(c);
-    c->x[0] = b ? b->gpu : 0;
+    c->x[0] = buffer_address(b, true);
     return nvn_ret(c);
 }
 
@@ -3228,8 +3961,9 @@ uint64_t nvnh_nvnBufferGetMemoryOffset(rl_ctx *c, const uint8_t *mem)
 uint64_t nvnh_nvnBufferFlushMappedRange(rl_ctx *c, const uint8_t *mem)
 {
     nvn_buffer *b = buffer_of(c);
-    if (b)
-        nvn_notify_write(b->memory + c->x[1], c->x[2], NVN_WRITE_CPU, NULL);
+    uint64_t memory = buffer_address(b, false);
+    if (memory)
+        nvn_notify_write(memory + c->x[1], c->x[2], NVN_WRITE_CPU, NULL);
     nvn_capture_take_flush(mem);
     return nvn_ret(c);
 }
@@ -3252,7 +3986,29 @@ uint64_t nvnh_nvnBufferInvalidateMappedRange(rl_ctx *c, const uint8_t *mem)
     return nvn_ret(c);
 }
 
-/** @brief nvnSyncInitialize(NVNsync *, NVNdevice *): NVNboolean. */
+enum { NVN_GL_SYNC_ERROR = 4 };
+
+uint64_t nvnh_nvnSyncInitializeFromFencedGLSync(rl_ctx *c, const uint8_t *mem)
+{
+    uint64_t sync = c->x[0], error = c->x[3];
+    uint8_t header[32] = {0};
+    rl_st64(header, 0, c->x[1]);
+    nvn_obj_free(nvn_obj_get(sync, NVN_SYNC));
+    nvn_guest_view view = nvn_guest(mem);
+    nvn_copy(view, sync, header, sizeof header);
+    if (error)
+        nvn_st32(view, error, NVN_GL_SYNC_ERROR);
+    c->x[0] = 0;
+    return nvn_ret(c);
+}
+
+uint64_t nvnh_nvnSyncCreateGLSync(rl_ctx *c, const uint8_t *mem)
+{
+    (void)mem;
+    c->x[0] = NVN_GL_SYNC_ERROR;
+    return nvn_ret(c);
+}
+
 uint64_t nvnh_nvnSyncInitialize(rl_ctx *c, const uint8_t *mem)
 {
     (void)mem;

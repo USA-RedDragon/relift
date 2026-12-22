@@ -8,13 +8,13 @@ core/fiber_aarch64.S  a64-isa  the fiber switch for 64-bit Arm hosts (Linux, mac
 core/fiber_aarch64.S  a64-system-registers  the fiber switch reads the host's FP control register to check the default mode at a hand-over: the host CPU, not a guest CPU
 core/fiber_aarch64.S  register-file  the fiber switch saves and restores the host's link register x30: the host CPU, not a guest register file
 core/include/relift/abi_core.h  a64-isa  RL_COLD_CALL names the host architectures whose compilers have the preserve_all convention (64-bit x86 and Arm): the host CPU, not a guest CPU
-core/gdbtrap.c  a64-isa  the host trap instruction and signal context of 64-bit Arm Linux hosts that plant the GDB server breakpoints and step a host instruction: the host CPU, not a guest CPU
 core/include/relift/input.h  switch-console  RL_FAMILY_SWITCH names the Nintendo gamepad family a host reports (its button faces), a peripheral, not the console
 core/include/relift/override.h  switch-console  the family numbers of relift_input_family name the gamepad family (Switch), a peripheral, not the console
 core/input.c  switch-console  the player's words for the Nintendo gamepad family's button prompts (input.prompts' choice labels), a peripheral, not the console
 core/menu.c  switch-console  the verb of the approved pause sheet's console mode row ("Switch to TV mode"), not the console
 core/tests/test_menu.c  switch-console  the approved mockups' sample platform line ("Nintendo Switch, version 1.2.0") and the pause sheet's "Switch to TV mode" row the tests look for
 core/cpucheck.c  a64-isa  the start check reads the host CPU's extensions on arm64 hosts (getauxval, sysctl) and names the host architecture in its message: the host CPU, not a guest CPU
+core/cpucheck.c  svc  the baseline arm64 Linux startup guard writes the diagnostic and exits through host syscalls before tuned runtime support can execute
 core/tests/test_cpucheck.c  a64-isa  the start check's tests pick a baseline and a hidden extension of the host CPU on arm64 hosts: the host CPU, not a guest CPU
 core/core.h  a64-isa  the write-mark ordering rules and fault reports name the host's architecture (aarch64 hosts need a barrier, the arm64 link register): the host CPU, not a guest CPU
 core/datacheck.c  a64-isa  SHA-256 on the SHA instructions of arm64 hosts (Linux and macOS): the host CPU, not a guest CPU

@@ -55,8 +55,49 @@ int rl_place_read_sysfs(const char *root, const uint64_t *allowed, rl_place_core
 /** @brief Parses a Linux cpu list ("0-7,16-23") into bits (RL_PLACE_CPUS of them); false when it does not parse. */
 bool rl_place_parse_list(const char *s, uint64_t *bits);
 
+/** @brief Startup-only role placement setting; off retains the render reservation. */
+#define RL_PLACE_KEY "cpu.placement"
+
+enum { RL_PLACE_AFFINITY = 1, RL_PLACE_UCLAMP = 2, RL_PLACE_HINT = 4 };
+
+typedef enum rl_place_role {
+    RL_PLACE_GUEST,
+    RL_PLACE_REPLAY,
+    RL_PLACE_PRESENT
+} rl_place_role;
+
+/** @brief Maps the configured enum choice to its requested arms. */
+unsigned rl_place_role_arms(uint32_t choice);
+
+/** @brief Selects fast allowed CPUs and returns the utilization floor, or 0 on uniform or unknown topology. */
+uint32_t rl_place_role_plan(const rl_place_core *cores, int n, const uint64_t *allowed, uint64_t *fast);
+
+/** @brief Whether a Linux clamp failure means later threads should not retry it. */
+bool rl_place_clamp_unavailable(int error);
+
+#if defined(__linux__)
+/** @brief Registers the calling runtime thread and applies the selected role placement. */
+void rl_place_role_enter(rl_place_role role);
+#else
+static inline void rl_place_role_enter(rl_place_role role) { (void)role; }
+#endif
+
+#if defined(__ANDROID__)
+/** @brief Unregisters the calling thread at exit. */
+void rl_place_role_leave(void);
+/** @brief Whether Android frame timing should be sampled for the hint session. */
+bool rl_place_hint_enabled(void);
+/** @brief Reports one guest frame to the Android hint session. */
+void rl_place_frame(uint64_t target_ns);
+#else
+static inline void rl_place_role_leave(void) {}
+#endif
+
 /** @brief A guest thread's host thread starts (rl_thread_bind): kept off the render thread's core while placement is on. */
 void rl_place_guest_thread(void);
+
+/** @brief Moves a new shader worker off the render core if it inherited exactly that core's mask. */
+void rl_place_compile_thread(void);
 
 /**
  * @brief Called by the render thread at its start and after each present with whether placement is on (a dev

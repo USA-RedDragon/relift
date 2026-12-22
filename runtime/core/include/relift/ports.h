@@ -143,6 +143,19 @@ RL_RUNTIME_API bool rl_ports_remove_button(char *text, const char *token, int pa
 RL_RUNTIME_API bool rl_ports_rebind(char *out, size_t size, const char *current, const char *token, int pad);
 /** @brief Reads a binding list now: the strongest of its inputs. `pad` is the gamepad a bare `gamepad` means. */
 RL_RUNTIME_API float rl_ports_read_binding(const char *text, int pad);
+/** @brief Whether a binding without @hold completed a new press, trying an unnumbered gamepad as each pad. */
+RL_RUNTIME_API bool rl_ports_binding_pressed(const char *text, const rl_input_snapshot *prev,
+                                             const rl_input_snapshot *now);
+
+/** @brief Timing state for each held entry and controller. */
+typedef struct rl_binding_state rl_binding_state;
+RL_RUNTIME_API rl_binding_state *rl_binding_state_new(void);
+RL_RUNTIME_API void rl_binding_state_free(rl_binding_state *state);
+/** @brief Fires a press once when its hold duration elapses. A NULL snapshot cancels outstanding holds. */
+RL_RUNTIME_API bool rl_binding_poll(rl_binding_state *state, const char *text, const rl_input_snapshot *prev,
+                                    const rl_input_snapshot *now, uint64_t now_ns);
+/** @brief Whether an entry of text uses this host input (a single token), on the given gamepad index. */
+RL_RUNTIME_API bool rl_ports_binding_uses(const char *text, const char *token, int pad);
 /** @brief The value of a control for a snapshot. */
 RL_RUNTIME_API float rl_ports_eval(rl_control_ref ref, const rl_input_snapshot *s);
 /** @brief The value of a control now, from rl_input_sample. */

@@ -55,7 +55,7 @@ static VkPhysicalDevice choose(vkf_call *k, VkInstance inst)
     VkPhysicalDeviceProperties p;
     VkPhysicalDevice pick = NULL;
     for (uint32_t i = 0; i < n && want && *want && !pick; i++)
-        if (strstr(name_of(k->fns, all[i], &p), want))
+        if (rl_vkdev_name_matches(name_of(k->fns, all[i], &p), want))
             pick = all[i];
     if (want && *want && !pick) {
         if (!rl_vkdev_allow_fallback(want))

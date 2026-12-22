@@ -4,6 +4,7 @@
  * if a foreign exception reaches a Rust frame, stop at the Itanium ABI
  * personality callback rather than unwind through the non-unwinding C ABI.
  */
+#include "core.h"
 #include <stdlib.h>
 #include <unwind.h>
 
@@ -17,5 +18,6 @@ _Unwind_Reason_Code rust_eh_personality(int version, _Unwind_Action actions,
     (void)exception_class;
     (void)exception;
     (void)context;
+    rl_emergency_report("foreign exception reached a non-unwinding Rust frame");
     abort();
 }

@@ -1,0 +1,427 @@
+/* Exercise the SDL event loop with a virtual pad and deterministic monotonic time. */
+#include "core.h"
+#include <SDL3/SDL.h>
+#include <assert.h>
+
+static uint64_t g_test_clock;
+static uint64_t test_clock_ns(void) { return g_test_clock; }
+static SDL_Surface *g_presented;
+static bool g_capture_present;
+
+static bool capture_present(SDL_Renderer *r)
+{
+    if (g_capture_present) {
+        assert(!g_presented);
+        /* The backbuffer is only valid before present. Read the full output, then restore SDL's state. */
+        int width, height;
+        SDL_RendererLogicalPresentation logical;
+        assert(SDL_GetRenderLogicalPresentation(r, &width, &height, &logical));
+        assert(SDL_SetRenderLogicalPresentation(r, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED));
+        g_presented = SDL_RenderReadPixels(r, NULL);
+        assert(g_presented);
+        assert(SDL_SetRenderLogicalPresentation(r, width, height, logical));
+    }
+    return SDL_RenderPresent(r);
+}
+
+#include "present.h"
+
+static unsigned snapshots;
+static bool presented;
+
+static void test_stats(rl_present *p, rl_present_stats *out)
+{
+    (void)p;
+    *out = (rl_present_stats){ .presented = presented };
+}
+
+static uint8_t *test_snapshot(rl_present *p, uint32_t timeout, uint32_t *width, uint32_t *height)
+{
+    (void)p;
+    (void)timeout;
+    (void)width;
+    (void)height;
+    snapshots++;
+    return NULL;
+}
+
+static void test_still(rl_present *p, const uint8_t *rgb, uint32_t width, uint32_t height)
+{
+    (void)p;
+    (void)rgb;
+    (void)width;
+    (void)height;
+}
+
+#define rl_present_stats_get test_stats
+#define rl_present_snapshot test_snapshot
+#define rl_present_still test_still
+#define rl_clock_ns test_clock_ns
+#define SDL_RenderPresent capture_present
+#include "../window_sdl3.c"
+#undef SDL_RenderPresent
+#undef rl_clock_ns
+
+static bool done_after_one(void *arg)
+{
+    bool *done = arg;
+    bool previous = *done;
+    *done = true;
+    return previous;
+}
+
+static void tick(uint64_t ms)
+{
+    g_test_clock = ms * 1000000;
+    SDL_Event wake = { .type = SDL_EVENT_USER };
+    assert(SDL_PushEvent(&wake));
+    bool done = false;
+    sdl_run(done_after_one, &done);
+}
+
+static void pad_button(SDL_GamepadButton button, bool down)
+{
+    assert(SDL_SetJoystickVirtualButton(SDL_GetGamepadJoystick(g_pads[0]), (int)button, down));
+    SDL_UpdateJoysticks();
+    assert(SDL_GetGamepadButton(g_pads[0], button) == down);
+}
+
+static void safe_defaults(void)
+{
+    assert(rl_menu_state() == RL_MENU_CLOSED);
+    pad_button(SDL_GAMEPAD_BUTTON_BACK, true);
+    pad_button(SDL_GAMEPAD_BUTTON_START, true);
+    tick(100);
+    tick(1200);
+    assert(rl_menu_state() == RL_MENU_CLOSED); /* gameplay uses Back + Start */
+    rl_input_snapshot sample;
+    rl_input_sample(&sample);
+    const unsigned chord = 1u << RL_BTN_BACK | 1u << RL_BTN_START;
+    assert((sample.pads[0].buttons & chord) == chord);
+    pad_button(SDL_GAMEPAD_BUTTON_BACK, false);
+    pad_button(SDL_GAMEPAD_BUTTON_START, false);
+    tick(1300);
+    assert(rl_settings_set("input.menu", "gamepad:back&gamepad:start@1s") == RL_SETTING_OK);
+    pad_button(SDL_GAMEPAD_BUTTON_START, true);
+    pad_button(SDL_GAMEPAD_BUTTON_BACK, true);
+    tick(1500);
+    tick(2499);
+    assert(rl_menu_state() == RL_MENU_CLOSED);
+    tick(2500);
+    assert(rl_menu_state() == RL_MENU_PAUSE);
+    rl_menu_close();
+    pad_button(SDL_GAMEPAD_BUTTON_BACK, false);
+    pad_button(SDL_GAMEPAD_BUTTON_START, false);
+    assert(rl_settings_set("input.menu", "") == RL_SETTING_OK);
+    pad_button(SDL_GAMEPAD_BUTTON_GUIDE, true);
+    tick(2600);
+    assert(rl_menu_state() == RL_MENU_PAUSE);
+    pad_button(SDL_GAMEPAD_BUTTON_GUIDE, false);
+    tick(2700);
+    rl_menu_close();
+    pad_button(SDL_GAMEPAD_BUTTON_TOUCHPAD, true);
+    tick(2800);
+    assert(rl_menu_state() == RL_MENU_PAUSE);
+}
+
+static void steam_owned_guide_uses_a_hold(void)
+{
+    SDL_VirtualJoystickDesc desc;
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    desc.vendor_id = 0x28de;
+    desc.product_id = 0x11ff;
+    desc.name = "Steam Virtual Gamepad";
+    SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
+    assert(id);
+    tick(6000);
+    assert(g_pads[0]);
+    assert(rl_settings_set("input.menu", "") == RL_SETTING_OK);
+    pad_button(SDL_GAMEPAD_BUTTON_GUIDE, true);
+    tick(6100);
+    assert(rl_menu_state() == RL_MENU_CLOSED);
+    pad_button(SDL_GAMEPAD_BUTTON_GUIDE, false);
+    pad_button(SDL_GAMEPAD_BUTTON_BACK, true);
+    tick(6200);
+    rl_input_snapshot sample;
+    rl_input_sample(&sample);
+    assert(sample.pads[0].buttons & (1u << RL_BTN_BACK));
+    pad_button(SDL_GAMEPAD_BUTTON_START, true);
+    tick(6300);
+    tick(7299);
+    assert(rl_menu_state() == RL_MENU_CLOSED);
+    rl_input_sample(&sample);
+    const unsigned chord = 1u << RL_BTN_BACK | 1u << RL_BTN_START;
+    assert((sample.pads[0].buttons & chord) == chord);
+    tick(7300);
+    assert(rl_menu_state() == RL_MENU_PAUSE);
+    tick(8400);
+    assert(rl_menu_state() == RL_MENU_PAUSE);
+    pad_button(SDL_GAMEPAD_BUTTON_BACK, false);
+    pad_button(SDL_GAMEPAD_BUTTON_START, false);
+    tick(8500);
+    rl_menu_close();
+    assert(rl_settings_set("input.menu", "gamepad:back&gamepad:start@250ms") == RL_SETTING_OK);
+    pad_button(SDL_GAMEPAD_BUTTON_BACK, true);
+    pad_button(SDL_GAMEPAD_BUTTON_START, true);
+    tick(8600);
+    tick(8850);
+    assert(rl_menu_state() == RL_MENU_PAUSE);
+    pad_button(SDL_GAMEPAD_BUTTON_BACK, false);
+    pad_button(SDL_GAMEPAD_BUTTON_START, false);
+    tick(8900);
+    rl_menu_close();
+    assert(SDL_DetachVirtualJoystick(id));
+    tick(9000);
+}
+
+static void pause_capture(void)
+{
+    const char *dir = getenv("RELIFT_MENU_SHOTS");
+    if (!dir || !*dir)
+        return;
+    rl_menu_view(1920, 1080, 0);
+    uint32_t w, h;
+    int32_t damage[4];
+    const uint8_t *pixels = rl_menu_pixels(&w, &h, damage);
+    char path[512];
+    snprintf(path, sizeof path, "%s/r576-paused-from-binding.png", dir);
+    assert(pixels && rl_png_write_rgb(path, w, h, pixels, (size_t)w * 4, false));
+}
+
+static void configured_binding_toggles_without_leaking_held_inputs(void)
+{
+    assert(rl_settings_set("input.menu", "gamepad:back&gamepad:start@250ms") == RL_SETTING_OK);
+    pad_button(SDL_GAMEPAD_BUTTON_BACK, true);
+    tick(3100);
+    pad_button(SDL_GAMEPAD_BUTTON_START, true);
+    tick(3200);
+    tick(3450);
+    assert(rl_menu_state() == RL_MENU_PAUSE);
+    pause_capture();
+    tick(3500);
+    assert(rl_menu_state() == RL_MENU_PAUSE); /* one transition for this hold */
+    pad_button(SDL_GAMEPAD_BUTTON_START, false);
+    pad_button(SDL_GAMEPAD_BUTTON_BACK, false);
+    tick(3600);
+
+    pad_button(SDL_GAMEPAD_BUTTON_BACK, true);
+    tick(4000);
+    pad_button(SDL_GAMEPAD_BUTTON_START, true);
+    tick(4100);
+    tick(4349);
+    assert(rl_menu_state() == RL_MENU_PAUSE); /* must wait for the chord, not Start's normal Back action */
+    tick(4350);
+    assert(rl_menu_state() == RL_MENU_CLOSED);
+    rl_input_snapshot sample;
+    rl_input_sample(&sample);
+    const unsigned chord = 1u << RL_BTN_BACK | 1u << RL_BTN_START;
+    assert(!(sample.pads[0].buttons & chord));
+    tick(4500);
+    assert(rl_menu_state() == RL_MENU_CLOSED);
+    pad_button(SDL_GAMEPAD_BUTTON_START, false);
+    tick(4600);
+    rl_input_sample(&sample);
+    assert(!(sample.pads[0].buttons & chord));
+    pad_button(SDL_GAMEPAD_BUTTON_BACK, false);
+    tick(4700);
+    pad_button(SDL_GAMEPAD_BUTTON_BACK, true);
+    tick(4800);
+    rl_input_sample(&sample);
+    assert(sample.pads[0].buttons & 1u << RL_BTN_BACK);
+    pad_button(SDL_GAMEPAD_BUTTON_BACK, false);
+    tick(4900);
+
+    assert(rl_settings_set("input.menu", "key:f5") == RL_SETTING_OK);
+    SDL_Event f5 = { .key = { .type = SDL_EVENT_KEY_DOWN, .scancode = SDL_SCANCODE_F5, .key = SDLK_F5, .down = true } };
+    handle(&f5);
+    tick(5000);
+    assert(rl_menu_state() == RL_MENU_PAUSE);
+    f5.key.type = SDL_EVENT_KEY_UP;
+    f5.key.down = false;
+    handle(&f5);
+    tick(5100);
+    f5.key.type = SDL_EVENT_KEY_DOWN;
+    f5.key.down = true;
+    handle(&f5);
+    tick(5200);
+    assert(rl_menu_state() == RL_MENU_CLOSED);
+    rl_input_sample(&sample);
+    assert(!(sample.keys[SDL_SCANCODE_F5 / 64] & 1ull << (SDL_SCANCODE_F5 % 64)));
+    f5.key.type = SDL_EVENT_KEY_UP;
+    f5.key.down = false;
+    handle(&f5);
+
+    /* An explicit copy of a built-in binding must not trigger both handlers. */
+    assert(rl_settings_set("input.menu", "key:f1") == RL_SETTING_OK);
+    SDL_Event f1 = { .key = { .type = SDL_EVENT_KEY_DOWN, .scancode = SDL_SCANCODE_F1, .key = SDLK_F1, .down = true } };
+    handle(&f1);
+    tick(5300);
+    assert(rl_menu_state() == RL_MENU_PAUSE);
+    f1.key.type = SDL_EVENT_KEY_UP;
+    f1.key.down = false;
+    handle(&f1);
+    tick(5400);
+    f1.key.type = SDL_EVENT_KEY_DOWN;
+    f1.key.down = true;
+    handle(&f1);
+    tick(5500);
+    assert(rl_menu_state() == RL_MENU_CLOSED);
+}
+
+static void fallback_draws_pause_menu(void)
+{
+    enum { width = 640, height = 360, game_size = 160 };
+    static const uint8_t black[game_size * game_size * 3];
+    sdl_win w = { .w = SDL_CreateWindow("fallback", width, height, SDL_WINDOW_HIDDEN),
+                  .width = width, .height = height, .pres_tried = true };
+    assert(w.w);
+    w.r = SDL_CreateRenderer(w.w, "software");
+    assert(w.r);
+    rl_menu_view(width, height, 0);
+    assert(rl_menu_state() == RL_MENU_CLOSED);
+    rl_menu_open(RL_MENU_PAUSE, false);
+    assert(rl_menu_state() == RL_MENU_PAUSE);
+    g_capture_present = true;
+    sdl_present_rgb(&w.head, black, game_size, game_size, game_size, game_size);
+    g_capture_present = false;
+    assert(g_presented);
+    assert(g_presented->w == width && g_presented->h == height);
+    unsigned nonblack = 0, in_bars = 0;
+    for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++) {
+            uint8_t r, g, b;
+            assert(SDL_ReadSurfacePixel(g_presented, x, y, &r, &g, &b, NULL));
+            if (r | g | b) {
+                nonblack++;
+                if (x < (width - height) / 2 || x >= (width + height) / 2)
+                    in_bars++;
+            }
+        }
+    assert(nonblack > 0 && "SDL fallback presents no menu pixels over a black game");
+    assert(in_bars > 0 && "SDL fallback clips the menu to the letterboxed game");
+    SDL_DestroySurface(g_presented);
+    g_presented = NULL;
+    rl_menu_close();
+    SDL_DestroyRenderer(w.r);
+    SDL_DestroyWindow(w.w);
+}
+
+static void compile_card_survives_a_requested_pad_without_pixels(void)
+{
+    static const rl_touchpad_guest guest = { .name = "test" };
+    sdl_win w = { .width = 640, .height = 360 };
+    uint32_t width, height;
+    int32_t dirty[4];
+    rl_touchpad_declare(&guest);
+    rl_touchpad_set_touch_screen(true);
+    rl_touchpad_view(0, 0, 1, NULL);
+    assert(rl_touchpad_wanted());
+    assert(!rl_touchpad_pixels(&width, &height, dirty));
+
+    rl_warmup_view(w.width, w.height);
+    rl_warmup_begin(100, RL_WARMUP_BACKGROUND);
+    rl_warmup_game_started();
+    uint64_t now = rl_clock_ns();
+    const uint8_t *card = rl_warmup_pixels(now, &width, &height, dirty);
+    assert(card && width == w.width && height == w.height);
+    int32_t extent[4];
+    rl_warmup_extent(extent);
+    assert(extent[0] > 0 && extent[2] > extent[0]);
+    assert(pad_pixels(&w, now, &width, &height, dirty) == card);
+    assert(width == w.width && height == w.height);
+
+    rl_warmup_reset();
+    rl_touchpad_reset();
+}
+
+static void fullscreen_monitor_and_shortcuts(void)
+{
+    refresh_display_names();
+    char names[2][128];
+    assert(sdl_display_names(names, 2) == 1);
+    assert(!strcmp(names[0], SDL_GetDisplayName(SDL_GetPrimaryDisplay())));
+    assert(rl_settings_set("video.fullscreen_display", names[0]) == RL_SETTING_OK);
+    assert(rl_settings_set("video.fullscreen", "true") == RL_SETTING_OK);
+    open_req request = { .title = "Test window", .width = 320, .height = 240 };
+    do_open(&request);
+    assert(request.out);
+    SDL_Window *window = request.out->w;
+    assert(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN);
+    assert(SDL_GetDisplayForWindow(window) == SDL_GetPrimaryDisplay());
+    assert(rl_settings_set("video.fullscreen", "false") == RL_SETTING_OK);
+    apply_fullscreen(NULL);
+    assert(!(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
+    SDL_Event key = { .key = { .type = SDL_EVENT_KEY_DOWN, .key = SDLK_RETURN, .mod = SDL_KMOD_ALT } };
+    assert(menu_event(&key));
+    assert(rl_setting_bool("video.fullscreen"));
+    apply_fullscreen(NULL);
+    assert(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN);
+    key.key.key = SDLK_F11;
+    key.key.mod = 0;
+    assert(menu_event(&key));
+    assert(!rl_setting_bool("video.fullscreen"));
+    apply_fullscreen(NULL);
+    assert(!(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
+    sdl_close(&request.out->head);
+    assert(rl_settings_set("video.fullscreen_display", NULL) == RL_SETTING_OK);
+}
+
+static void keyboard_without_a_background(void)
+{
+    sdl_win window = { .w = SDL_CreateWindow("Keyboard", 320, 240, 0), .width = 320, .height = 240 };
+    assert(window.w && !g_wins);
+    window.pres = (rl_present *)(void *)&window;
+    g_wins = &window;
+    g_te.lock = SDL_CreateMutex();
+    assert(g_te.lock);
+    for (unsigned i = 0; i < 2; ++i) {
+        presented = i != 0;
+        assert(te_show());
+        assert(g_te.on && !g_te.under && g_te.w == &window);
+        assert(SDL_TextInputActive(window.w));
+        assert(snapshots == i);
+        te_hide();
+        assert(!SDL_TextInputActive(window.w));
+    }
+    SDL_DestroyMutex(g_te.lock);
+    g_te.lock = NULL;
+    g_wins = NULL;
+    SDL_DestroyWindow(window.w);
+}
+
+int main(void)
+{
+    assert(SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy"));
+    assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD));
+    g_lock = SDL_CreateMutex();
+    assert(g_lock);
+    rl_settings_declare_runtime();
+    rl_app_set_game(1);
+    SDL_VirtualJoystickDesc desc;
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
+    assert(id);
+    tick(1);
+    assert(g_pads[0]);
+    safe_defaults();
+    pad_button(SDL_GAMEPAD_BUTTON_TOUCHPAD, false);
+    tick(2900);
+    rl_menu_close();
+    configured_binding_toggles_without_leaking_held_inputs();
+    fallback_draws_pause_menu();
+    compile_card_survives_a_requested_pad_without_pixels();
+    fullscreen_monitor_and_shortcuts();
+    keyboard_without_a_background();
+    SDL_CloseGamepad(g_pads[0]);
+    g_pads[0] = NULL;
+    assert(SDL_DetachVirtualJoystick(id));
+    tick(5900);
+    steam_owned_guide_uses_a_hold();
+    SDL_DestroyMutex(g_lock);
+    SDL_Quit();
+    return 0;
+}

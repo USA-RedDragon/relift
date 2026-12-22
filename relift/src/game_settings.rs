@@ -123,7 +123,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
         "video.frame_limit" => ui(
             Audience::Player,
             "Graphics",
-            15,
+            21,
             &[],
             Scope::Game,
             "Never draw more pictures per second than this",
@@ -133,15 +133,15 @@ pub fn runtime_ui(key: &str) -> SettingUi {
         "video.frame_generation" => ui(
             Audience::Player,
             "Graphics",
-            16,
+            7,
             &[],
             Scope::Game,
             "Adds frames between the game's own for smoother motion",
             &["Off", "Automatic", "2x"],
             &[
-                "Only the game's own frames",
-                "A made frame between the game's where the screen refreshes faster than the game draws",
-                "One made frame after each of the game's: 120 fps from 60",
+                "Shows only the frames the game draws",
+                "Adds a frame whenever the screen would repeat one",
+                "Adds one frame between each pair the game draws",
             ],
         ),
         "video.window_size" => ui(
@@ -264,6 +264,29 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             ],
             &[],
         ),
+        "picture.screen_shader" => ui(
+            Audience::Debug,
+            "",
+            0,
+            &[],
+            Scope::Game,
+            "Changes the game picture without affecting menus or counters",
+            &[],
+            &[],
+        ),
+        "picture.screen_shader_strength" => ui(
+            Audience::Debug,
+            "",
+            0,
+            &[],
+            Scope::Game,
+            "Blend the effect with the original picture",
+            &[],
+            &[],
+        ),
+        "nfc.tag" => ui(Audience::Player, "NFC", 10, &[], Scope::Game, "", &[], &[]),
+        "nfc.tap" => ui(Audience::Player, "NFC", 20, &[], Scope::Game, "", &[], &[]),
+        "nfc.remove" => ui(Audience::Player, "NFC", 30, &[], Scope::Game, "", &[], &[]),
         "menu.shortcut" => ui(
             Audience::Player,
             "Controls",
@@ -299,57 +322,76 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
             &[],
         )),
-        "video.present_mode" => ui(
+        "video.present_mode" => SettingUi {
+            section: "Motion and timing".into(),
+            ..ui(
+                Audience::Player,
+                "Graphics",
+                20,
+                &[],
+                Scope::Game,
+                "How a finished picture reaches the screen",
+                &[
+                    "Automatic",
+                    "On",
+                    "Adaptive",
+                    "On, lowest delay",
+                    "Fast, no tearing",
+                    "Off",
+                ],
+                &[
+                    "On, or the fastest way without tearing on a second screen",
+                    "Wait for the screen to refresh, no tearing",
+                    "A late picture shows at once. May tear without variable refresh",
+                    "Wait for the refresh, but skip pictures a newer one has passed",
+                    "The newest picture at each refresh, where the screen has it",
+                    "Show every picture at once. May tear",
+                ],
+            )
+        },
+        "video.fullscreen_display" => ui(
             Audience::Player,
             "Graphics",
-            10,
-            &[],
-            Scope::Game,
-            "How a finished picture reaches the screen",
-            &[
-                "Automatic",
-                "On",
-                "Adaptive",
-                "On, lowest delay",
-                "Fast, no tearing",
-                "Off",
-            ],
-            &[
-                "On, or the fastest way without tearing on a second screen",
-                "Wait for the screen to refresh, no tearing",
-                "A late picture shows at once. May tear without variable refresh",
-                "Wait for the refresh, but skip pictures a newer one has passed",
-                "The newest picture at each refresh, where the screen has it",
-                "Show every picture at once. May tear",
-            ],
-        ),
-        "video.fullscreen" => ui(
-            Audience::Player,
-            "Graphics",
-            30,
+            31,
             &["desktop"],
             Scope::Game,
-            "Variable refresh (VRR) works only in fullscreen",
+            "Chooses which screen to use in fullscreen",
             &[],
             &[],
         ),
-        "video.gpu_driver" => ui(
-            Audience::Player,
-            "Graphics",
-            20,
-            &["android"],
-            Scope::Game,
-            "The phone's own driver, or one you added",
-            &[],
-            &[],
-        ),
+        "video.fullscreen" => SettingUi {
+            section: "Display and rendering".into(),
+            ..ui(
+                Audience::Player,
+                "Graphics",
+                30,
+                &["desktop"],
+                Scope::Game,
+                "Lets supported screens match the game's frame rate",
+                &[],
+                &[],
+            )
+        },
+        "video.gpu_driver" => SettingUi {
+            section: "Display and rendering".into(),
+            ..ui(
+                Audience::Player,
+                "Graphics",
+                30,
+                &["android"],
+                Scope::Game,
+                "Uses the device's built-in graphics driver or one you added",
+                &[],
+                &[],
+            )
+        },
         "gpu.math" => switch(ui(
             Audience::Player,
             "Graphics",
             40,
             &[],
             Scope::Game,
-            "How the game's shaders do their arithmetic on this GPU",
+            "Trades a closer match to the original picture for speed",
             &["Exact", "Fast"],
             &[
                 "The same picture as the console",
@@ -359,10 +401,10 @@ pub fn runtime_ui(key: &str) -> SettingUi {
         "video.frame_generation_method" => ui(
             Audience::Player,
             "Graphics",
-            17,
+            3,
             &[],
             Scope::Game,
-            "Select the interpolation or extrapolation algorithm separately from the frame multiplier",
+            "Chooses how extra frames are made",
             &[
                 "Auto",
                 "FSR 3 Frame Generation",
@@ -370,7 +412,13 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "Snapdragon frame extrapolation",
                 "FSR 4 Frame Generation",
             ],
-            &[],
+            &[
+                "Uses motion from the game to fill gaps between frames",
+                "Uses motion from the game to draw frames between existing ones",
+                "Uses NVIDIA hardware to draw extra frames",
+                "Predicts the next frame on a Snapdragon GPU",
+                "Uses motion from the game to draw frames between existing ones",
+            ],
         ),
         "video.anisotropy" => ui(
             Audience::Player,
@@ -378,30 +426,44 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             47,
             &[],
             Scope::Game,
-            "Override the filtering of textures seen at an angle. Game default keeps the original sampler",
+            "Keeps surfaces clearer when viewed at an angle",
             &["Game default", "2x", "4x", "8x", "16x"],
-            &[],
+            &[
+                "Leaves angled surfaces as the game draws them",
+                "Sharpens slightly angled surfaces",
+                "Keeps more detail on sloping surfaces",
+                "Keeps distant floors and roads clearer",
+                "Keeps the most detail at steep viewing angles",
+            ],
         ),
         "picture.sharpening" => ui(
             Audience::Player,
-            "Picture",
-            41,
+            "Graphics",
+            10,
             &[],
             Scope::Game,
             "Sharpen the final picture independently of the upscaler",
             &["Off", "AMD CAS", "AMD RCAS"],
-            &[],
+            &[
+                "Leaves the picture as it is",
+                "Makes fine details stand out",
+                "Sharpens edges while limiting noise",
+            ],
         ),
-        "picture.sharpness" => ui(
-            Audience::Player,
-            "Picture",
-            42,
-            &[],
-            Scope::Game,
-            "Strength of the final CAS or RCAS pass, from 0 to 100",
-            &[],
-            &[],
-        ),
+        "picture.sharpness" => SettingUi {
+            locked_when: "picture.sharpening=off".into(),
+            locked_note: "Choose a sharpening method first.".into(),
+            ..ui(
+                Audience::Player,
+                "Graphics",
+                11,
+                &[],
+                Scope::Game,
+                "Sets how much sharpening to add to the finished picture",
+                &[],
+                &[],
+            )
+        },
         "picture.hdr" => ui(
             Audience::Player,
             "Picture",
@@ -434,11 +496,11 @@ pub fn runtime_ui(key: &str) -> SettingUi {
         ),
         "picture.upscale_quality" => ui(
             Audience::Player,
-            "Picture",
-            21,
+            "Graphics",
+            12,
             &[],
             Scope::Game,
-            "Render size before temporal upscaling",
+            "Sets the size the game draws before enlarging the picture",
             &[
                 "Game default",
                 "Native (100%)",
@@ -447,12 +509,19 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "Performance (50%)",
                 "Ultra performance (33%)",
             ],
-            &[],
+            &[
+                "Uses the size the game requests",
+                "Draws at full resolution before smoothing edges",
+                "Draws at two thirds of the output width and height",
+                "Balances fine detail and GPU work",
+                "Draws at half the output width and height",
+                "Draws at a third of the output width and height",
+            ],
         ),
         "picture.dlss_model" => ui(
             Audience::Player,
-            "Picture",
-            22,
+            "Graphics",
+            13,
             &["desktop"],
             Scope::Game,
             "Choose a model or a specific preset when using DLSS",
@@ -468,12 +537,23 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "Transformer by quality",
                 "CNN (less memory)",
             ],
-            &[],
+            &[
+                "Picks a model based on available GPU memory",
+                "Uses the K transformer model",
+                "Uses the M transformer model",
+                "Uses the L transformer model",
+                "Lets the NVIDIA driver choose a model",
+                "Uses the E model for lower memory use",
+                "Uses the F convolutional model",
+                "Uses the J transformer model",
+                "Chooses a transformer preset based on quality",
+                "Uses a convolutional model to save memory",
+            ],
         ),
         "picture.upscaler" => ui(
             Audience::Player,
-            "Picture",
-            20,
+            "Graphics",
+            1,
             &[],
             Scope::Game,
             "Makes the game's picture bigger and sharper",
@@ -501,53 +581,56 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "SMAA T2x",
             ],
             &[
-                "Uses the game's own or picks DLSS, FSR 2 or TAA for this GPU",
-                "What the console does",
-                "The picture at the size the game draws it",
-                "",
-                "",
-                "",
-                "",
-                "Quick, for any GPU",
-                "Sharper over time. Needs a stronger GPU",
-                "Sharper over time. Needs a stronger GPU",
-                "Sharper over time, for any GPU",
-                "NVIDIA graphics cards only",
+                "Picks a method the game and GPU support",
+                "Uses the game's original scaling",
+                "Leaves the picture at the size the game draws",
+                "Keeps hard pixel edges, even at uneven sizes",
+                "Blends nearby pixels for a softer picture",
+                "Blends only where enlarged pixels meet",
+                "Preserves fine lines but can add halos",
+                "Finds and sharpens edges in a single picture",
+                "Combines recent frames to reduce shimmer",
+                "Uses motion and earlier frames to sharpen moving detail",
+                "Blends recent frames to steady edges with less GPU work",
+                "Uses AI and motion to rebuild detail",
                 "Needs AMD's library beside the program; runs FSR 2 without it",
                 "Needs Intel's library beside the program; runs FSR 2 without it",
-                "Quick, for any GPU. Up to 2x; larger sizes use Lanczos",
+                "Enlarges the picture quickly up to twice its size. Uses Lanczos for larger sizes",
                 "Quick, for any GPU. Sharpens edges while it enlarges",
                 "Snapdragon Game Super Resolution 2 uses motion and depth",
-                "Arm Accuracy Super Resolution uses motion and depth",
-                "Spatial upscaling on compatible Apple devices",
-                "Temporal upscaling on compatible Apple devices",
-                "SMAA with temporal resolve",
+                "Uses depth and motion from the game to restore detail",
+                "Enlarges each picture on supported Apple devices",
+                "Uses earlier frames to restore detail on supported Apple devices",
+                "Blends edges from two frames to reduce shimmer",
             ],
         ),
-        "picture.upscale_scale" => ui(
-            Audience::Player,
-            "Picture",
-            30,
-            &[],
-            Scope::Game,
-            "How many times bigger the upscaler makes the picture; 0 makes it the size the window shows it at",
-            &[],
-            &[],
-        ),
+        "picture.upscale_scale" => SettingUi {
+            number_format: "0x".into(),
+            ..ui(
+                Audience::Player,
+                "Graphics",
+                8,
+                &[],
+                Scope::Game,
+                "Sets how much to enlarge the picture. Zero fits it to the window",
+                &[],
+                &[],
+            )
+        },
         "picture.taa_sharpness" => ui(
             Audience::Player,
-            "Picture",
-            40,
+            "Graphics",
+            5,
             &[],
             Scope::Game,
-            "Sharpens the TAA result. Zero turns RCAS off",
+            "Sharpens the picture after relift TAA. Zero turns sharpening off",
             &[],
             &[],
         ),
         "picture.aa" => ui(
             Audience::Player,
-            "Picture",
-            50,
+            "Graphics",
+            2,
             &[],
             Scope::Game,
             "Smooths jagged edges",
@@ -564,20 +647,26 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "Forced MSAA 4x",
                 "Forced MSAA 8x",
                 "SMAA T2x",
+                "Supersampling 1.5x",
+                "Supersampling 2x",
+                "Supersampling 4x",
             ],
             &[
-                "The console's picture",
-                "Quick, softens edges a little",
-                "Smooths edges more, costs more GPU",
-                "Finds and blends edge shapes while preserving fine detail",
-                "Runs relift TAA at native resolution instead of upscaling",
-                "Runs NVIDIA DLSS at native resolution instead of upscaling",
-                "Runs FSR 2 at native resolution instead of upscaling",
-                "Runs FSR 3 at native resolution instead of upscaling",
-                "Two samples per pixel on supported render targets",
-                "Four samples per pixel on supported render targets",
-                "Eight samples per pixel on supported render targets",
-                "Combines SMAA with two temporal samples",
+                "Skips extra smoothing of jagged edges",
+                "Quickly softens jagged edges",
+                "Smooths jagged edges while keeping fine lines clear",
+                "Smooths edges without blurring fine detail",
+                "Smooths edges using recent frames without enlarging the picture",
+                "Smooths edges with DLSS without enlarging the picture",
+                "Smooths edges with FSR 2 without enlarging the picture",
+                "Smooths edges with FSR 3 without enlarging the picture",
+                "Smooths edges in supported GameCube games. Takes effect after restart",
+                "Smooths more edges in supported GameCube games. Takes effect after restart",
+                "Smooths the most edges in supported GameCube games. Takes effect after restart",
+                "Blends edges from two frames to reduce shimmer",
+                "Draws parts of the 3D picture at 1.5 times the size, then shrinks them to smooth edges",
+                "Draws parts of the 3D picture at twice the size, then shrinks them to smooth edges",
+                "Draws parts of the 3D picture at four times the size, then shrinks them to smooth edges",
             ],
         ),
         "picture.colour_vision" => ui(
@@ -586,7 +675,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             55,
             &[],
             Scope::Game,
-            "Recolours the picture for colour vision deficiency",
+            "Recolors the picture for color vision deficiency",
             &[
                 "Off",
                 "Protan (red-green)",
@@ -601,7 +690,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             90,
             &[],
             Scope::Game,
-            "Shows the frame rate over the picture",
+            "Show frame rate or frame times",
             &["Off", "Rate", "Rate and frame time", "Graph and parts"],
             &[
                 "No counter",
@@ -636,24 +725,33 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             57,
             &[],
             Scope::Game,
-            "Tints the picture warmer or cooler",
+            "Adjust the picture's tones",
             &["Off", "Warm", "Cool"],
             &[],
         ),
-        "picture.aa_quality" => ui(
-            Audience::Player,
-            "Picture",
-            60,
-            &[],
-            Scope::Game,
-            "Higher smooths edges more, costs more GPU",
-            &["Low", "Medium", "High", "Ultra"],
-            &[],
-        ),
+        "picture.aa_quality" => SettingUi {
+            locked_when: "picture.aa!=smaa".into(),
+            locked_note: "Choose SMAA 1x under Anti-aliasing first.".into(),
+            ..ui(
+                Audience::Player,
+                "Graphics",
+                6,
+                &[],
+                Scope::Game,
+                "Higher quality smooths more edges but can slow the game down",
+                &["Low", "Medium", "High", "Ultra"],
+                &[
+                    "Smooths short edges with the least GPU work",
+                    "Looks farther along edges to smooth longer lines",
+                    "Finds long and diagonal edges",
+                    "Searches the farthest for long and diagonal edges",
+                ],
+            )
+        },
         "picture.filter" => ui(
             Audience::Player,
-            "Picture",
-            70,
+            "Graphics",
+            4,
             &[],
             Scope::Game,
             "How the picture fills the window",
@@ -664,10 +762,10 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "Sharp bilinear",
             ],
             &[
-                "Fills the window, shape kept. Sharp at whole steps",
-                "Every pixel the same size, with borders",
-                "Fills the window. Some pixels wider than others",
-                "Fills the window. Every pixel the same size, edges blended",
+                "Keeps the picture's shape and stays sharp at whole-number sizes",
+                "Keeps pixels evenly sized and adds borders if needed",
+                "Fills the window without blurring, but some pixels may be wider",
+                "Fills the window by blending the edges of enlarged pixels",
             ],
         ),
         "renderdoc.capture" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
@@ -675,7 +773,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
         "text_entry.text" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "text_entry.default" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "text_entry.panel" => ui(
-            Audience::Advanced,
+            Audience::Debug,
             "",
             0,
             &[],
@@ -695,14 +793,14 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
             &[],
         ),
-        "save.type" => ui(Audience::Advanced, "", 0, &[], Scope::Game, "", &[], &[]),
+        "rtc.time" | "save.type" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "vk.device" => ui(
             Audience::Player,
             "Graphics",
             50,
             &["desktop"],
             Scope::Device,
-            "The GPU the games draw with, when there is more than one",
+            "Chooses which graphics card games use",
             &[],
             &[],
         ),
@@ -717,12 +815,12 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             60,
             &[],
             Scope::Game,
-            "Keeps the game's 60 Hz in step with the screen, so no picture shows twice",
+            "Keeps motion smooth by matching the game to the screen",
             &[],
             &[],
         ),
         "vk.keep_attachments" => ui(
-            Audience::Advanced,
+            Audience::Debug,
             "",
             0,
             &[],
@@ -732,7 +830,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
         ),
         "vk.decode_bc" => ui(
-            Audience::Advanced,
+            Audience::Debug,
             "",
             0,
             &[],
@@ -742,7 +840,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
         ),
         "nvn.memory" => ui(
-            Audience::Advanced,
+            Audience::Debug,
             "",
             0,
             &[],
@@ -752,7 +850,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
         ),
         "kernel.layout" => ui(
-            Audience::Advanced,
+            Audience::Debug,
             "",
             0,
             &[],
@@ -785,7 +883,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
             &[],
         ),
-        "cpu.pac" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
+        "cpu.placement" | "cpu.pac" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "cpu.pac_seed" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "input.touch_pad.show" => ui(
             Audience::Player,
@@ -892,12 +990,12 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
         ),
         "n64.picture.mode" => ui(
-            Audience::Player,
-            "Picture",
-            10,
+            Audience::Debug,
+            "",
+            0,
             &[],
             Scope::Game,
-            "Console: the console's picture. Custom: the settings below",
+            "",
             &["Console", "Custom"],
             &[],
         ),
@@ -911,14 +1009,12 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &["Original", "2x", "4x", "8x", "Fit the screen"],
             &[],
         ),
-        "n64.picture.downscale_steps" => {
-            ui(Audience::Advanced, "", 0, &[], Scope::Game, "", &[], &[])
-        }
+        "n64.picture.downscale_steps" => ui(Audience::Debug, "", 0, &[], Scope::Game, "", &[], &[]),
         "n64.picture.crop_overscan" => {
             ui(Audience::Advanced, "", 0, &[], Scope::Game, "", &[], &[])
         }
         "n64.picture.deinterlace" => ui(
-            Audience::Advanced,
+            Audience::Debug,
             "",
             0,
             &[],
@@ -930,7 +1026,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
         "video.frame_pacing" => ui(
             Audience::Player,
             "Graphics",
-            16,
+            22,
             &["desktop"],
             Scope::Game,
             "When each frame is shown",
@@ -940,17 +1036,37 @@ pub fn runtime_ui(key: &str) -> SettingUi {
         "video.save_pipeline_list" => ui(
             Audience::Player,
             "Graphics",
-            18,
+            52,
             &["desktop"],
             Scope::Game,
             "Save the pipelines your play built, to share",
             &[],
             &[],
         ),
+        "app.restart" => ui(
+            Audience::Player,
+            "Console",
+            900,
+            &["desktop"],
+            Scope::Game,
+            "Starts the game again. Save your progress first",
+            &[],
+            &[],
+        ),
+        "app.quit" => ui(
+            Audience::Player,
+            "Console",
+            910,
+            &["desktop"],
+            Scope::Game,
+            "Ends the game. Save your progress first",
+            &[],
+            &[],
+        ),
         "video.weak_laptop" => ui(
             Audience::Player,
             "Graphics",
-            17,
+            51,
             &["desktop"],
             Scope::Game,
             "The lightest settings at once",
@@ -958,7 +1074,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
         ),
         "video.frame_cap" => ui(
-            Audience::Advanced,
+            Audience::Debug,
             "",
             0,
             &[],
@@ -974,6 +1090,16 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &["android"],
             Scope::Game,
             "Keeps the GPU from slowing down mid-game",
+            &[],
+            &[],
+        ),
+        "display.second_screen_black" => ui(
+            Audience::Player,
+            "Graphics",
+            49,
+            &["android"],
+            Scope::Game,
+            "Covers a supported spare display with black",
             &[],
             &[],
         ),
@@ -1000,7 +1126,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
         "video.low_latency" => ui(
             Audience::Player,
             "Graphics",
-            43,
+            23,
             &["desktop"],
             Scope::Game,
             "Shortens the time from your input to the picture",
@@ -1010,7 +1136,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
         "picture.upscale_lod_bias" => ui(
             Audience::Player,
             "Graphics",
-            44,
+            9,
             &[],
             Scope::Game,
             "Keeps textures sharp when the game draws smaller",
@@ -1023,7 +1149,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             46,
             &[],
             Scope::Game,
-            "Lets the game find the sharpest size this PC holds",
+            "Adjusts picture detail to keep the game running smoothly",
             &[],
             &[],
         ),
@@ -1151,6 +1277,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
             &[],
         ),
+        "input.menu" => ui(Audience::Debug, "", 0, &[], Scope::Device, "", &[], &[]),
         "input.prompts" => ui(
             Audience::Player,
             "Controls",
@@ -1187,6 +1314,17 @@ pub fn runtime_settings() -> Vec<Setting> {
         ui: runtime_ui(key),
     };
     let mut v = vec![
+        s(
+            "cpu.placement",
+            "CPU role placement",
+            "Off keeps the normal render-core reservation. Affinity moves guest, replay and present threads to the faster allowed CPUs on Linux and Android; uclamp asks the scheduler for a utilization floor. Hint enables Android performance hints; all requests all available arms.",
+            Value::String("off".into()),
+            SettingKind::Enum {
+                choices: ["off", "affinity", "uclamp", "hint", "all"]
+                    .map(String::from)
+                    .into(),
+            },
+        ),
         s(
             "menu.shortcut",
             "Menu shortcut",
@@ -1241,7 +1379,7 @@ pub fn runtime_settings() -> Vec<Setting> {
         ),
         s(
             "video.frame_generation",
-            "Frame generation",
+            "Frame multiplier",
             "Frames the window shows between two of the game's own, made from the depth and motion the game's frame handed relift's upscaler (its motion vectors, or the camera's motion from depth): off; auto or 2x, a frame made half-way between each two of the game's (AMD FidelityFX Frame Interpolation). The game's own frames are shown unchanged and the game keeps its own rate; frames without motion (menus, movies, loading screens, games without an upscaler) get no made frames",
             Value::String("off".into()),
             SettingKind::Enum {
@@ -1405,6 +1543,26 @@ pub fn runtime_settings() -> Vec<Setting> {
             },
         ),
         s(
+            "app.restart",
+            "Restart",
+            "Starts the game again from the beginning, as closing and opening it would. Save your progress first. The settings screen asks for a second press before it restarts",
+            Value::Null,
+            SettingKind::Action {
+                button: "Restart".into(),
+                opens: String::new(),
+            },
+        ),
+        s(
+            "app.quit",
+            "Quit",
+            "Ends the game, as closing its window would. Save your progress first. The settings screen asks for a second press before it quits",
+            Value::Null,
+            SettingKind::Action {
+                button: "Quit".into(),
+                opens: String::new(),
+            },
+        ),
+        s(
             "video.weak_laptop",
             "Set up for a weak laptop",
             "For integrated graphics: the game's smallest render size with its own upscaler, the plain window scale without sharpening, no edge smoothing, and handheld mode, which applies after a restart. Shown on integrated graphics only",
@@ -1429,6 +1587,13 @@ pub fn runtime_settings() -> Vec<Setting> {
             SettingKind::Bool,
         ),
         s(
+            "video.fullscreen_display",
+            "Fullscreen monitor",
+            "The display Fullscreen, F11 and Alt+Enter use, by its name; empty: the display the window is on",
+            Value::String(String::new()),
+            SettingKind::String,
+        ),
+        s(
             "video.gpu_driver",
             "GPU driver",
             "Android: system uses the device's Vulkan driver; the name of an installed driver package (a meta.json and its library under the app's gpu_drivers folder) loads that driver instead",
@@ -1449,6 +1614,13 @@ pub fn runtime_settings() -> Vec<Setting> {
             "Minimum GPU speed",
             "Android: keeps the GPU clock up while a frame's work runs, so the GPU does not clock down between frames and stretch the next one: steadier frame times, more battery. Through VK_QCOM_queue_perf_hint on Qualcomm's driver, else an ADPF performance hint session told each frame's work time against 60 frames a second. Other hosts: no effect",
             Value::Bool(true),
+            SettingKind::Bool,
+        ),
+        s(
+            "display.second_screen_black",
+            "Black second screen",
+            "Covers a supported spare Android display with black while the game is visible. A game using its own second screen takes precedence.",
+            Value::Bool(false),
             SettingKind::Bool,
         ),
         s(
@@ -1476,7 +1648,7 @@ pub fn runtime_settings() -> Vec<Setting> {
         ),
         s(
             "picture.upscale_lod_bias",
-            "Sharper textures for upscaling",
+            "Texture detail",
             "When a temporal upscaler (FSR 2, FSR 3 or DLSS) is chosen and the game draws at a smaller size than the console, adds a texture detail bias to the samplers the game biases below zero, log2 of the share over the 3/4 the game was made for (DLSS one step finer), so the upscaler has the output's detail to work from. Games whose GPU layer makes the samplers, at start; takes effect for samplers made after the change",
             Value::Bool(true),
             SettingKind::Bool,
@@ -1491,10 +1663,10 @@ pub fn runtime_settings() -> Vec<Setting> {
         s(
             "video.render_resolution",
             "Render resolution",
-            "The height in lines the game draws its picture at, one of the sizes the game itself offers (a guest lists them with rl_render_sizes_register, from facts measured or read from the game's data). 0: the console's own size. A game that offers no sizes ignores it, and its settings screen shows no row. A size is a lighter or sharper picture the game makes itself; no image is scaled by relift",
+            "The height in lines the game draws at. 0 keeps the console size. -1 (Match window) chooses the smallest offered size that covers the fitted 16:9 picture, up to the console size. It overrides automatic tuning, not display scaling. Games without a size list hide this setting.",
             Value::from(0),
             SettingKind::Int {
-                min: 0,
+                min: -1,
                 max: 4320,
                 step: 0,
             },
@@ -1526,8 +1698,8 @@ pub fn runtime_settings() -> Vec<Setting> {
             apply: Apply::Live,
             ..s(
                 "video.frame_generation_method",
-                "Frame generation method",
-                "Select the interpolation or extrapolation algorithm separately from the frame multiplier",
+                "Frame generation",
+                "Chooses how extra frames are made",
                 Value::String("auto".into()),
                 SettingKind::Enum {
                     choices: ["auto", "fsr3", "dlssg", "adreno", "fsr4"]
@@ -1539,7 +1711,7 @@ pub fn runtime_settings() -> Vec<Setting> {
         s(
             "video.anisotropy",
             "Anisotropic filtering",
-            "Override the filtering of textures seen at an angle. Game default keeps the original sampler",
+            "Keeps surfaces clearer when viewed at an angle",
             Value::String("0".into()),
             SettingKind::Enum {
                 choices: ["0", "2", "4", "8", "16"].map(String::from).into(),
@@ -1562,7 +1734,7 @@ pub fn runtime_settings() -> Vec<Setting> {
             ..s(
                 "picture.sharpness",
                 "Sharpening strength",
-                "Strength of the final CAS or RCAS pass, from 0 to 100",
+                "Sets how much sharpening to add to the finished picture",
                 Value::from(50),
                 SettingKind::Int {
                     min: 0,
@@ -1612,7 +1784,7 @@ pub fn runtime_settings() -> Vec<Setting> {
                 SettingKind::Enum {
                     choices: [
                         "off", "fxaa", "smaa", "cmaa2", "taa", "dlaa", "fsr2", "fsr3", "msaa2x",
-                        "msaa4x", "msaa8x", "smaa_t2x",
+                        "msaa4x", "msaa8x", "smaa_t2x", "ssaa15", "ssaa2", "ssaa4",
                     ]
                     .map(String::from)
                     .into(),
@@ -1623,8 +1795,8 @@ pub fn runtime_settings() -> Vec<Setting> {
             apply: Apply::Live,
             ..s(
                 "picture.colour_vision",
-                "Colour vision correction",
-                "Recolours the picture the window shows for red-green (protan, deutan) or blue-yellow (tritan) colour vision deficiency, keeping luminance and greys. Anything but off changes the picture from the console's",
+                "Color vision correction",
+                "Recolors the picture the window shows for red-green (protan, deutan) or blue-yellow (tritan) color vision deficiency, keeping luminance and grays. Anything but off changes the picture from the console's",
                 Value::String("off".into()),
                 SettingKind::Enum {
                     choices: ["off", "protan", "deutan", "tritan"]
@@ -1673,8 +1845,8 @@ pub fn runtime_settings() -> Vec<Setting> {
             apply: Apply::Live,
             ..s(
                 "picture.grade",
-                "Colour grade",
-                "A colour grade over the picture the window shows: warm or cool tints (a game's own looks come from its mods). Anything but off changes the picture from the console's",
+                "Color grade",
+                "A color grade over the picture the window shows: warm or cool tints (a game's own looks come from its mods). Anything but off changes the picture from the console's",
                 Value::String("off".into()),
                 SettingKind::Enum {
                     choices: ["off", "warm", "cool"].map(String::from).into(),
@@ -1684,8 +1856,32 @@ pub fn runtime_settings() -> Vec<Setting> {
         Setting {
             apply: Apply::Live,
             ..s(
+                "picture.screen_shader",
+                "ScreenFX preset",
+                "Optional ScreenFX preset for the picture before overlays. Empty disables it; relift:<name> selects a bundled preset, otherwise use an absolute shader or preset path or a path under relift's screen-shaders data folder",
+                Value::String(String::new()),
+                SettingKind::String,
+            )
+        },
+        Setting {
+            apply: Apply::Live,
+            ..s(
+                "picture.screen_shader_strength",
+                "Strength",
+                "How much of the ScreenFX effect to blend with the original picture, as a percentage",
+                Value::from(100),
+                SettingKind::Int {
+                    min: 0,
+                    max: 100,
+                    step: 5,
+                },
+            )
+        },
+        Setting {
+            apply: Apply::Live,
+            ..s(
                 "picture.aa_quality",
-                "Anti-aliasing quality",
+                "SMAA quality",
                 "SMAA's preset: higher finds longer and diagonal edges and costs more GPU time. With smaa on it changes the picture from the console's",
                 Value::String("high".into()),
                 SettingKind::Enum {
@@ -1697,7 +1893,7 @@ pub fn runtime_settings() -> Vec<Setting> {
             apply: Apply::Live,
             ..s(
                 "picture.filter",
-                "Scaling",
+                "Screen fit",
                 "How windows scale and sample the picture. default: fill the window with the picture's shape kept (bars only for what is left over), or whole multiples where a setting such as video.nds_integer_scale asks, nearest at whole multiples, sharp_bilinear above 2x when the scale is not whole, bilinear below 2x. integer: whole multiples only, sharp. nearest: fill the window, sharp uneven pixels. sharp_bilinear: fill the window with even pixels whose edges blend over one screen pixel. Anything but nearest sampling changes the picture from the console's",
                 Value::String("default".into()),
                 SettingKind::Enum {
@@ -1711,8 +1907,8 @@ pub fn runtime_settings() -> Vec<Setting> {
             apply: Apply::Live,
             ..s(
                 "picture.upscaler",
-                "Upscaler",
-                "The upscaler a game's own upscaler call (such as DLSS) runs inside the frame, before the game's UI: game is the game's own, translated; auto is the game's own where this device meets its requirements, else picked by GPU: taa on integrated and mobile GPUs, and on discrete ones dlss where it runs, else fsr2, and taa where FSR 2 does not start; off copies the picture at its render size; nearest, bilinear, sharp_bilinear and lanczos are relift's; fsr1 is AMD FSR 1 (EASU and RCAS); fsr2 and fsr3 are AMD FSR 2 and the FSR 3 upscaler, temporal, where the game gives depth and motion vectors, else FSR 1; taa is relift's plain temporal upscaler, else bilinear; dlss is NVIDIA DLSS, temporal, on an NVIDIA GPU with the driver's NGX library and NVIDIA's DLSS library beside the program, else fsr2; fsr4 and xess are AMD's and Intel's libraries beside the program (relift ships neither), else fsr2; nis is NVIDIA Image Scaling, spatial, 1x to 2x (larger sizes use lanczos); sgsr is Qualcomm's Snapdragon Game Super Resolution 1, spatial. Every choice but game changes the picture from the console's",
+                "Upscaling",
+                "Inside the frame, before the game's UI, auto uses the game's own upscaler if it can run. Otherwise, auto chooses by GPU: taa on integrated and mobile GPUs; fsr3 on discrete AMD GPUs, with fsr2 then taa as fallbacks; and on other discrete GPUs dlss where it runs, else fsr2 then taa. For Vulkan windows without an in-frame upscaler, auto uses fsr1 when the picture grows; game uses only the game's own; off copies the picture at its render size; nearest, bilinear, sharp_bilinear and lanczos are relift's; fsr1 is AMD FSR 1 (EASU and RCAS); fsr2 and fsr3 are AMD FSR 2 and the FSR 3 upscaler, temporal, where the game gives depth and motion vectors, else FSR 1; taa is relift's plain temporal upscaler, else bilinear; dlss is NVIDIA DLSS, temporal, on an NVIDIA GPU with the driver's NGX library and NVIDIA's DLSS library beside the program, else fsr2; fsr4 and xess are AMD's and Intel's libraries beside the program (relift ships neither), else fsr2; nis is NVIDIA Image Scaling, spatial, 1x to 2x (larger sizes use lanczos); sgsr is Qualcomm's Snapdragon Game Super Resolution 1, spatial. asr opts into Arm ASR Balanced with in-frame depth and motion on Vulkan GPUs with 16-bit shader support; falls back to FSR 2 without that support and uses FSR 1 without temporal inputs. Every choice but game changes the picture from the console's",
                 Value::String("auto".into()),
                 SettingKind::Enum {
                     choices: [
@@ -1801,7 +1997,7 @@ pub fn runtime_settings() -> Vec<Setting> {
             ..s(
                 "picture.upscale_scale",
                 "Upscale size",
-                "For guests that do not upscale inside their frame: with picture.upscaler set to one of relift's upscalers, the window's picture is upscaled to this many times its size ahead of anti-aliasing and the window's own scaling; 0 upscales to the size the window shows the picture at",
+                "For the window upscaler: by default or at 0, scale to the rectangle where the window shows the picture. A number above 0 sets a fixed multiple of the source size",
                 Value::from(2),
                 SettingKind::Int {
                     min: 0,
@@ -1814,7 +2010,7 @@ pub fn runtime_settings() -> Vec<Setting> {
             apply: Apply::Live,
             ..s(
                 "picture.taa_sharpness",
-                "AMD RCAS sharpening (TAA)",
+                "TAA sharpening",
                 "How strongly AMD's RCAS sharpens the picture the taa upscaler writes, from 0 (no sharpening pass) to 1 (its strongest). Anything but 0 changes the picture further from the console's",
                 Value::from(0.5),
                 SettingKind::Float {
@@ -2120,12 +2316,43 @@ pub fn runtime_settings() -> Vec<Setting> {
                 .into(),
             },
         ),
+        Setting {
+            apply: Apply::Live,
+            ..s(
+                "nfc.tag",
+                "Synthetic NFC tag",
+                "Path to a relift synthetic NFC fixture. Use Tap tag to present the selected fixture.",
+                Value::String(String::new()),
+                SettingKind::String,
+            )
+        },
+        s(
+            "nfc.tap",
+            "Tap tag",
+            "Present the selected synthetic fixture to the virtual reader.",
+            Value::Null,
+            SettingKind::Action {
+                button: "Tap".into(),
+                opens: String::new(),
+            },
+        ),
+        s(
+            "nfc.remove",
+            "Remove tag",
+            "Remove the current tag from the virtual reader.",
+            Value::Null,
+            SettingKind::Action {
+                button: "Remove".into(),
+                opens: String::new(),
+            },
+        ),
     ];
     for d in &mut v {
         if matches!(
             d.key.as_str(),
             "video.present_mode"
                 | "video.fullscreen"
+                | "video.fullscreen_display"
                 | "system.console_mode"
                 | "video.frame_limit"
                 | "video.frame_generation"
@@ -2157,7 +2384,7 @@ pub fn gb_settings() -> Vec<Setting> {
     }]
 }
 
-/// The screen settings of the Nintendo DS layer (`runtime/guests/nds/settings.c`),
+/// The settings of the Nintendo DS layer (`runtime/guests/nds/settings.c`),
 /// which a test keeps equal to their declaration.
 #[must_use]
 pub fn nds_settings() -> Vec<Setting> {
@@ -2171,6 +2398,24 @@ pub fn nds_settings() -> Vec<Setting> {
         ui: runtime_ui(key),
     };
     vec![
+        Setting {
+            key: "rtc.time".into(),
+            label: "RTC start time".into(),
+            description: "Clock start as YYYY-MM-DD HH:MM:SS from 2000 through 2099; empty uses host local time".into(),
+            apply: Apply::Start,
+            default: Value::String(String::new()),
+            kind: SettingKind::String,
+            ui: runtime_ui("rtc.time"),
+        },
+        Setting {
+            key: "save.type".into(),
+            label: "Backup chip".into(),
+            description: "The cartridge's backup chip when no save file names it by its length: auto, eeprom512, eeprom8k, eeprom64k, eeprom128k, fram8k, fram32k, flash256k, flash512k or flash1m".into(),
+            apply: Apply::Start,
+            default: Value::String(String::new()),
+            kind: SettingKind::String,
+            ui: runtime_ui("save.type"),
+        },
         s(
             "video.nds_layout",
             "Screen layout",
@@ -2383,6 +2628,13 @@ pub fn input_settings() -> Vec<Setting> {
             Value::Bool(false),
             SettingKind::Bool,
         ),
+        s(
+            "input.menu",
+            "Additional menu bindings",
+            "Additional shortcuts for opening the menu; join inputs with & and add a hold such as @250ms",
+            Value::String(String::new()),
+            SettingKind::KeyBinding,
+        ),
     ]
 }
 
@@ -2405,6 +2657,9 @@ pub const SWITCH_ONLY: &[&str] = &[
     "debug.hang_after",
     "system.console_mode",
     "system.language",
+    "nfc.tag",
+    "nfc.tap",
+    "nfc.remove",
 ];
 
 /// The `settings` section of the self-description for a Switch or Switch 2
@@ -2473,7 +2728,7 @@ fn float(t: &toml::Table, key: &str, what: &str) -> Result<Option<f64>, BoxError
     }
 }
 
-fn setting(key: &str, t: &toml::Table) -> Result<Setting, BoxError> {
+pub(crate) fn setting(key: &str, t: &toml::Table) -> Result<Setting, BoxError> {
     let what = format!("settings.{key}");
     if !key_ok(key) {
         return Err(format!(
@@ -2799,7 +3054,7 @@ fn flatten(prefix: &str, t: &toml::Table, out: &mut Vec<(String, toml::Value)>) 
 ///
 /// The text is not TOML, `defaults` is not a table, a key is not one of
 /// relift's settings (a game setting takes its default from its own
-/// `default`), a key binding (bindings take theirs from the game's ports), or
+/// `default`), a port binding (which takes its default from the game's ports), or
 /// a value does not fit the setting's type, range, step or choices.
 pub fn parse_defaults(
     game_toml: &str,
@@ -2872,8 +3127,13 @@ pub fn parse_defaults(
                 }
             }
             (SettingKind::String, toml::Value::String(t)) => Ok(t.clone()),
-            (SettingKind::KeyBinding, _) => {
-                Err("a key binding takes its default from the game's ports".into())
+            (SettingKind::KeyBinding, _) if key.starts_with("bind.") => {
+                Err("a port binding takes its default from the game's ports".into())
+            }
+            (SettingKind::KeyBinding, toml::Value::String(t)) => {
+                relift_input::HostInput::parse_list(t)
+                    .map(|_| t.clone())
+                    .map_err(|e| format!("{t:?} is not a list of host inputs: {e}"))
             }
             (k, _) => Err(format!("the value is not a {}", type_name(k))),
         };
@@ -3556,6 +3816,9 @@ pub fn check_dir(dir: &Path, settings: &[Setting]) -> Result<(), BoxError> {
 }
 
 #[cfg(test)]
+mod schema_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -3603,12 +3866,14 @@ mod tests {
             assert_eq!(audience(k), Audience::Debug, "{k}");
         }
         for k in [
+            "video.frame_cap",
+            "text_entry.panel",
             "vk.decode_bc",
             "nvn.memory",
             "vk.keep_attachments",
             "kernel.layout",
         ] {
-            assert_eq!(audience(k), Audience::Advanced, "{k}");
+            assert_eq!(audience(k), Audience::Debug, "{k}");
         }
         for k in [
             "gpu.math",
@@ -3772,23 +4037,37 @@ shown_when = "layout=Custom"
     }
 
     #[test]
-    fn a_ds_section_adds_the_screen_settings_after_the_runtime_ones() {
+    fn a_ds_section_adds_the_backup_chip_and_screen_settings_after_the_runtime_ones() {
         let nds = nds_section(Vec::new());
         let plain = section(Vec::new());
-        assert_eq!(nds.runtime.len(), plain.runtime.len() + 4);
         assert_eq!(nds.runtime[..plain.runtime.len()], plain.runtime[..]);
-        let keys: Vec<&str> = nds.runtime[plain.runtime.len()..]
-            .iter()
-            .map(|s| s.key.as_str())
-            .collect();
+        let ds = &nds.runtime[plain.runtime.len()..];
+        let keys: Vec<&str> = ds.iter().map(|s| s.key.as_str()).collect();
         assert_eq!(
             keys,
             [
+                "rtc.time",
+                "save.type",
                 "video.nds_layout",
                 "video.nds_displays",
                 "video.nds_integer_scale",
                 "video.nds_lcd_response"
             ]
+        );
+        assert_eq!(ds[0].apply, Apply::Start);
+        assert_eq!(ds[0].kind, SettingKind::String);
+        assert_eq!(ds[0].default, Value::String(String::new()));
+        assert_eq!(ds[0].ui.audience, Audience::Debug);
+        assert_eq!(ds[1].apply, Apply::Start);
+        assert_eq!(ds[1].kind, SettingKind::String);
+        assert_eq!(ds[1].default, Value::String(String::new()));
+        assert_eq!(
+            parse_defaults("[defaults]\nrtc.time = '2024-02-29 12:34:56'", &nds.runtime).unwrap(),
+            [("rtc.time".into(), "2024-02-29 12:34:56".into())]
+        );
+        assert_eq!(
+            parse_defaults("[defaults]\nsave.type = 'eeprom512'", &nds.runtime).unwrap(),
+            [("save.type".into(), "eeprom512".into())]
         );
     }
 
@@ -3854,25 +4133,10 @@ default = "gamepad:south,key:z"
     }
 
     #[test]
-    fn runtime_settings_match_the_runtime_declarations() {
-        let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
-        let mut c = String::new();
-        for f in [
-            "core/settings.c",
-            "gpuapi/vk/vk_settings.c",
-            "guests/switch/settings.c",
-        ] {
-            c.push_str(&std::fs::read_to_string(rt.join(f)).unwrap());
-        }
-        let declared: Vec<String> = c
-            .split(".key = \"")
-            .skip(1)
-            .map(|r| r.split('"').next().unwrap().to_string())
-            .collect();
-        let listed: Vec<String> = runtime_settings().into_iter().map(|s| s.key).collect();
-        assert_eq!(declared, listed);
-        assert!(runtime_settings().iter().all(|s| key_ok(&s.key)));
-        let total = declared.len() + touch_pad_settings().len() + input_settings().len();
+    fn runtime_settings_sections_include_the_right_guests() {
+        let settings = runtime_settings();
+        assert!(settings.iter().all(|s| key_ok(&s.key)));
+        let total = settings.len() + touch_pad_settings().len() + input_settings().len();
         assert_eq!(switch_section(Vec::new()).runtime.len(), total);
         assert_eq!(section(Vec::new()).runtime.len(), total - SWITCH_ONLY.len());
     }
@@ -4228,6 +4492,40 @@ default = "gamepad:south,key:z"
         );
         let e = parse_defaults("defaults = 1\n", &relift).expect_err("not a table");
         assert!(e.to_string().contains("defaults must be a table"), "{e}");
+    }
+
+    #[test]
+    fn defaults_accept_valid_menu_chords_but_reject_malformed_chords() {
+        let settings = switch_section(Vec::new()).runtime;
+        let binding = "gamepad:back&gamepad:start@1s";
+        let valid = format!("{GOOD}\n[defaults.input]\nmenu = {binding:?}\n");
+        assert_eq!(
+            parse_defaults(&valid, &settings).unwrap(),
+            [("input.menu".to_string(), binding.to_string())]
+        );
+        let invalid = format!("{GOOD}\n[defaults.input]\nmenu = \"gamepad:back&\"\n");
+        assert!(
+            parse_defaults(&invalid, &settings)
+                .unwrap_err()
+                .to_string()
+                .contains("defaults.input.menu")
+        );
+    }
+
+    #[test]
+    fn defaults_reject_nine_binding_alternatives() {
+        let settings = switch_section(Vec::new()).runtime;
+        let eight = "key:a,key:b,key:c,key:d,key:e,key:f,key:g,key:h";
+        let valid = format!("{GOOD}\n[defaults.input]\nmenu = {eight:?}\n");
+        assert_eq!(
+            parse_defaults(&valid, &settings).unwrap(),
+            [("input.menu".to_string(), eight.to_string())]
+        );
+        let nine = format!("{eight},key:i");
+        let invalid = format!("{GOOD}\n[defaults.input]\nmenu = {nine:?}\n");
+        let err =
+            parse_defaults(&invalid, &settings).expect_err("nine alternatives must be rejected");
+        assert!(err.to_string().contains("defaults.input.menu"), "{err}");
     }
 
     #[test]

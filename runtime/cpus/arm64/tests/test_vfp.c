@@ -109,6 +109,7 @@ static int check64(vec v, scal64 s, const char *name)
 static uint32_t s_add32(uint32_t a, uint32_t b, uint32_t f, uint32_t *p) { return rl_fadd32(a, b, f, p); }
 static uint32_t s_sub32(uint32_t a, uint32_t b, uint32_t f, uint32_t *p) { return rl_fsub32(a, b, f, p); }
 static uint32_t s_mul32(uint32_t a, uint32_t b, uint32_t f, uint32_t *p) { return rl_fmul32(a, b, f, p); }
+static uint32_t s_div32(uint32_t a, uint32_t b, uint32_t f, uint32_t *p) { return rl_fdiv32(a, b, f, p); }
 static uint64_t s_add64(uint64_t a, uint64_t b, uint32_t f, uint32_t *p) { return rl_fadd64(a, b, f, p); }
 static uint64_t s_sub64(uint64_t a, uint64_t b, uint32_t f, uint32_t *p) { return rl_fsub64(a, b, f, p); }
 static uint64_t s_mul64(uint64_t a, uint64_t b, uint32_t f, uint32_t *p) { return rl_fmul64(a, b, f, p); }
@@ -118,9 +119,45 @@ TEST(vfp_lanes_are_the_scalar_helpers_results)
     CHECK_EQ(check32(rl_vfadd32x4, s_add32, "fadd.4s"), 0);
     CHECK_EQ(check32(rl_vfsub32x4, s_sub32, "fsub.4s"), 0);
     CHECK_EQ(check32(rl_vfmul32x4, s_mul32, "fmul.4s"), 0);
+    CHECK_EQ(check32(rl_vfdiv32x4, s_div32, "fdiv.4s"), 0);
     CHECK_EQ(check64(rl_vfadd64x2, s_add64, "fadd.2d"), 0);
     CHECK_EQ(check64(rl_vfsub64x2, s_sub64, "fsub.2d"), 0);
     CHECK_EQ(check64(rl_vfmul64x2, s_mul64, "fmul.2d"), 0);
+}
+
+TEST(vfp_pairwise_add_preserves_lane_and_nan_order)
+{
+    for (size_t f = 0; f < sizeof fpcrs / sizeof *fpcrs; f++) {
+        rl_host_set_fpcr(fpcrs[f]);
+        for (int k = 0; k < 2000; k++) {
+            uint32_t x[8] = { 0x7FC00011u, 0x7FC00022u, 0x7FC00033u, 0x7F800044u,
+                              0x7F800055u, 0x7F800066u, 0x00000001u, 0x80000000u };
+            uint64_t y[4] = { 0x7FF8000000000011ull, 0x7FF8000000000022ull,
+                              0x7FF8000000000033ull, 0x7FF0000000000044ull };
+            if (k) {
+                for (int i = 0; i < 8; i++)
+                    x[i] = pick32();
+                for (int i = 0; i < 4; i++)
+                    y[i] = pick64();
+            }
+            rl_u128 a, b;
+            memcpy(&a, x, 16);
+            memcpy(&b, x + 4, 16);
+            rl_u128 r = rl_vfaddp32x4(a, b, fpcrs[f]);
+            for (int i = 0; i < 4; i++)
+                CHECK_EQ((uint32_t)(r >> (i * 32)), rl_fadd32(x[2 * i], x[2 * i + 1], fpcrs[f], 0));
+            r = rl_vfaddp32x2(a, b, fpcrs[f]);
+            CHECK_EQ((uint32_t)r, rl_fadd32(x[0], x[1], fpcrs[f], 0));
+            CHECK_EQ((uint32_t)(r >> 32), rl_fadd32(x[4], x[5], fpcrs[f], 0));
+            CHECK_EQ((uint64_t)(r >> 64), 0);
+            memcpy(&a, y, 16);
+            memcpy(&b, y + 2, 16);
+            r = rl_vfaddp64x2(a, b, fpcrs[f]);
+            for (int i = 0; i < 2; i++)
+                CHECK_EQ((uint64_t)(r >> (i * 64)), rl_fadd64(y[2 * i], y[2 * i + 1], fpcrs[f], 0));
+        }
+    }
+    rl_host_set_fpcr(0);
 }
 
 TEST(vfp_known_lanes)

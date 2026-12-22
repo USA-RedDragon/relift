@@ -146,6 +146,91 @@ TEST(wii_ax_voice_all_layouts_pcm8_and_legacy_updates)
     rl_gc_destroy(m);
 }
 
+TEST(wii_ax_voice_polyphase_process_advances_and_replies)
+{
+    rl_gc *m = wii();
+    CHECK(m);
+    m->dsp_hash = 0x4cc52064;
+    uint8_t *p = m->mem1 + 0x100;
+    voice(p, 53, 0, 0, 0x8002, 0x8fff);
+    put(p, 4, 0);
+    put(p, 5, 2);
+    put(p, 83, 3);
+    put(p, 85, 0x81ff);
+    m->mem1[0x4001] = 0x2f;
+    m->mem1[0x4002] = 0x30;
+
+    m->dsp_coef_loaded = true;
+    const unsigned row = 2 * 512 + 64 * 4;
+    put(m->dsp_coef, row + 1, 0x4000);
+    put(m->dsp_coef, row + 2, 0xe000);
+    put(m->dsp_coef, row + 3, 0x6000);
+    const uint16_t command[] = {0, 0, 0x2000, 4, 0, 0x100, 11, 0x8000, 0, 0x3000, 0, 0x5000, 14};
+    for (unsigned i = 0; i < sizeof command / sizeof *command; i++)
+        put(m->mem1 + 0x800, i, command[i]);
+    const uint32_t dsp = 0xcc005000;
+    rl_gc_write(m, dsp, 4, 0xbabe0080);
+    rl_gc_write(m, dsp, 4, 0x800);
+    CHECK_EQ(rl_gc_read(m, dsp + 4, 4), 0xdcd10004);
+    CHECK_EQ(rl_gc_read(m, dsp + 4, 4), 0xdcd10002);
+    CHECK_EQ(get(m->mem1 + 0x5000, 1), 3);
+    CHECK_EQ(get(p, 62), 0x814a);
+    CHECK_EQ(get(p, 85), 0x81ff);
+    rl_gc_destroy(m);
+}
+
+TEST(wii_ax_voice_polyphase_large_step_preserves_phase_and_bounds)
+{
+    rl_gc *m = wii();
+    CHECK(m);
+    m->dsp_hash = 0x4cc52064;
+    uint8_t *p = m->mem1 + 0x100;
+    voice(p, 53, 0, 0, 0x8002, 0x8fff);
+    put(p, 4, 0);
+    put(p, 5, 1);
+    addr(p, 83, 0x48000);
+    put(p, 85, 0x1ff);
+    m->mem1[0x4001] = 0x2f;
+    m->mem1[0x4002] = 0x30;
+    m->dsp_coef_loaded = true;
+    const unsigned row = 512 + 64 * 4;
+    put(m->dsp_coef, row, 0x1000);
+    put(m->dsp_coef, row + 1, 0x4000);
+    put(m->dsp_coef, row + 2, 0xe000);
+    CHECK(rl_wii_ax_voices(m, &m->wii_ax, 0x100));
+    CHECK_EQ(m->wii_ax.bus[0][0], -1);
+    CHECK_EQ(get(p, 62), 0x81ee);
+    CHECK_EQ(get(p, 85), 0x1ff);
+    put(p, 5, 3);
+    CHECK(!rl_wii_ax_voices(m, &m->wii_ax, 0x100));
+    CHECK_EQ(get(p, 62), 0x81ee);
+    rl_gc_destroy(m);
+}
+
+TEST(wii_ax_voice_src_steps_the_whole_unsigned_ratio_word)
+{
+    rl_gc *m = wii();
+    CHECK(m);
+    m->dsp_hash = 0x4cc52064;
+    m->dsp_coef_loaded = true;
+    uint8_t *p = m->mem1 + 0x100;
+    for (unsigned mode = 0; mode <= 1; mode++) {
+        voice(p, 53, 10, 0x800, 0x2000, 0x20fa);
+        put(p, 4, mode);
+        put(p, 55, 1);
+        put(p, 85, 0x4000);
+        addr(p, 83, 0xffff0000);
+        CHECK(rl_wii_ax_voices(m, &m->wii_ax, 0x100));
+        CHECK_EQ(get(p, 62), 0x2000 + (96u * 65535u) % 251u);
+        CHECK_EQ(get(p, 85), 0x4000);
+        addr(p, 83, UINT32_MAX);
+        CHECK(rl_wii_ax_voices(m, &m->wii_ax, 0x100));
+        CHECK_EQ(get(p, 62), 0x2000 + (96u * 65535u) % 251u);
+        CHECK_EQ(get(p, 85), 0x4000 - 96);
+    }
+    rl_gc_destroy(m);
+}
+
 TEST(wii_ax_voice_refuses_table_src_without_coefficients)
 {
     static const uint32_t hashes[] = {0xfa450138, 0x7699af32, 0xd9c4bf34, 0xadbc06bd, 0x347112ba, 0x4cc52064};
@@ -171,6 +256,53 @@ TEST(wii_ax_voice_refuses_table_src_without_coefficients)
             CHECK_EQ(ax.bus[0][0], 321);
         }
     }
+    rl_gc_destroy(m);
+}
+
+TEST(wii_ax_voice_uses_the_selected_bank_and_phase)
+{
+    rl_gc *m = wii();
+    CHECK(m);
+    m->dsp_hash = 0x347112ba;
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "ax-system-data-XXXXXX"));
+    char disc[PATH_MAX], coef[PATH_MAX];
+    CHECK(snprintf(disc, sizeof disc, "%s/disc.iso", dir.path) < (int)sizeof disc);
+    CHECK(snprintf(coef, sizeof coef, "%s/dsp_coef.bin", dir.path) < (int)sizeof coef);
+    uint8_t image[4096] = {0};
+    FILE *file = fopen(disc, "wb");
+    CHECK(file);
+    CHECK_EQ(fwrite(image, 1, 32, file), 32);
+    CHECK_EQ(fclose(file), 0);
+    for (unsigned row = 0; row < 3 * 128; row++)
+        put(image, row * 4 + 1, 0x6000);
+    put(image, (2 * 128 + 32) * 4 + 1, 0);
+    put(image, (2 * 128 + 32) * 4, 0x6000);
+    file = fopen(coef, "wb");
+    CHECK(file);
+    CHECK_EQ(fwrite(image, 1, sizeof image, file), sizeof image);
+    CHECK_EQ(fclose(file), 0);
+    CHECK(rl_gc_mount_disc(m, disc));
+    uint8_t *p = m->mem1 + 0x100;
+    rl_wii_ax ax = {0};
+    voice(p, 53, 10, 0x800, 0x400, 0x400);
+    put(p, 4, 0);
+    put(p, 5, 2);
+    put(p, 85, 0x4000);
+    put(p, 86, 800);
+    put(p, 87, 1600);
+    CHECK(rl_wii_ax_voices(m, &ax, 0x100));
+    CHECK_EQ(ax.bus[0][0], 600);
+    CHECK_EQ(ax.bus[0][95], 600);
+    CHECK_EQ(get(p, 62), 0x400);
+    CHECK_EQ(get(p, 85), 0x4000);
+    put(image, 1, 0);
+    file = fopen(coef, "wb");
+    CHECK(file);
+    CHECK_EQ(fwrite(image, 1, sizeof image, file), sizeof image);
+    CHECK_EQ(fclose(file), 0);
+    CHECK(rl_gc_mount_disc(m, disc));
+    CHECK(!rl_wii_ax_voices(m, &ax, 0x100));
     rl_gc_destroy(m);
 }
 
@@ -668,5 +800,38 @@ TEST(wii_ax_voice_depop_tracks_last_contribution_and_preserves_stopped_state)
     CHECK_EQ(get(p, 45), 0x5678);
     CHECK_EQ(get(p, 125), 8192);
     CHECK_EQ(get(p, 129), 0x6789);
+    rl_gc_destroy(m);
+}
+
+TEST(wii_ax_voice_coefficient_file_is_exact_size_and_machine_owned)
+{
+    rl_gc *m = wii();
+    CHECK(m);
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "ax-external-XXXXXX"));
+    char path[PATH_MAX];
+    CHECK(snprintf(path, sizeof path, "%s/user.bin", dir.path) < (int)sizeof path);
+    CHECK(!rl_wii_ax_load_coef(m, path));
+    uint8_t input[4097] = {0};
+    for (unsigned row = 0; row < 3 * 128; row++)
+        put(input, row * 4, 0x6012);
+    input[4095] = 0x34;
+    for (unsigned n = 4095; n <= 4097; n++) {
+        FILE *file = fopen(path, "wb");
+        CHECK(file);
+        CHECK_EQ(fwrite(input, 1, n, file), n);
+        CHECK_EQ(fclose(file), 0);
+        CHECK_EQ(rl_wii_ax_load_coef(m, path), n == 4096);
+        CHECK_EQ(m->dsp_coef_loaded, n >= 4096);
+        if (n == 4096)
+            input[4095] = 0;
+    }
+    CHECK_EQ(remove(path), 0);
+    CHECK(!rl_wii_ax_load_coef(m, path));
+    rl_gc_dsp_reset(m);
+    CHECK(m->dsp_coef_loaded);
+    CHECK_EQ(m->dsp_coef[0], 0x60);
+    CHECK_EQ(m->dsp_coef[1], 0x12);
+    CHECK_EQ(m->dsp_coef[4095], 0x34);
     rl_gc_destroy(m);
 }

@@ -114,6 +114,24 @@ struct Gen<'a> {
     lib: String,
 }
 
+fn c_string(s: &str) -> String {
+    let mut out = String::from('"');
+    for byte in s.bytes() {
+        match byte {
+            b'"' | b'\\' => {
+                out.push('\\');
+                out.push(char::from(byte));
+            }
+            b' '..=b'~' if byte != b'?' => out.push(char::from(byte)),
+            _ => {
+                let _ = write!(out, "\\{byte:03o}");
+            }
+        }
+    }
+    out.push('"');
+    out
+}
+
 fn ident(s: &str) -> String {
     s.chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
@@ -554,7 +572,9 @@ impl<'a> Gen<'a> {
                     PtrClass::Func(Err(e)) => {
                         writeln!(
                             o,
-                            "{ind}if ({gv})\n{ind}    tg_fail(\"{fun}\", \"a callback: {e}\");"
+                            "{ind}if ({gv})\n{ind}    tg_fail({}, {});",
+                            c_string(fun),
+                            c_string(&format!("a callback: {e}"))
                         )
                         .ok();
                         "NULL".to_string()
@@ -563,7 +583,9 @@ impl<'a> Gen<'a> {
                         let what = "a pointer in a record to data that needs conversion";
                         writeln!(
                             o,
-                            "{ind}if ({gv})\n{ind}    tg_fail(\"{fun}\", \"{what}\");"
+                            "{ind}if ({gv})\n{ind}    tg_fail({}, {});",
+                            c_string(fun),
+                            c_string(what)
                         )
                         .ok();
                         "NULL".to_string()
@@ -599,7 +621,7 @@ impl<'a> Gen<'a> {
                 writeln!(o, "{ind}tgi_{}(k, {h}, {g}, {last});", self.rname(*gi)).ok();
             }
             Class::No(e) => {
-                writeln!(o, "{ind}tg_fail(\"{fun}\", \"{}\");", e.replace('"', "'")).ok();
+                writeln!(o, "{ind}tg_fail({}, {});", c_string(fun), c_string(e)).ok();
             }
         }
     }
@@ -629,14 +651,16 @@ impl<'a> Gen<'a> {
                 let gv = match p {
                     PtrClass::Window { string: true } => "tg_str_out(k, p)".to_string(),
                     PtrClass::WideString => "tg_wstr_out(k, p)".to_string(),
-                    PtrClass::Window { string: false } => format!("tg_unptr(k, p, \"{fun}\")"),
+                    PtrClass::Window { string: false } => {
+                        format!("tg_unptr(k, p, {})", c_string(fun))
+                    }
                     PtrClass::Handle | PtrClass::Func(Err(_)) => "tg_handle(p)".to_string(),
                     PtrClass::Func(Ok(sig)) => format!("tgcb{sig}_unbind(p)"),
                     PtrClass::Mirror(gi) => format!("tgm_{}_out(k, p)", self.rname(*gi)),
                     PtrClass::Deep => {
                         writeln!(
                             o,
-                            "{ind}    if (p)\n{ind}        tg_fail(\"{fun}\", \"a host pointer in a record that needs conversion\");"
+                            "{ind}    if (p)\n{ind}        tg_fail({}, \"a host pointer in a record that needs conversion\");", c_string(fun)
                         )
                         .ok();
                         "0".to_string()
@@ -660,7 +684,7 @@ impl<'a> Gen<'a> {
                 writeln!(o, "{ind}tgo_{}(k, {g}, {h});", self.rname(*gi)).ok();
             }
             Class::No(e) => {
-                writeln!(o, "{ind}tg_fail(\"{fun}\", \"{}\");", e.replace('"', "'")).ok();
+                writeln!(o, "{ind}tg_fail({}, {});", c_string(fun), c_string(e)).ok();
             }
         }
     }
@@ -1611,4 +1635,34 @@ pub fn emit(g: &Api, h: &Api, cfg: &Config) -> Result<Output, Error> {
         lifted,
         left_out,
     })
+}
+
+#[test]
+fn diagnostics_keep_both_c_literals() {
+    let g = &Api::default();
+    let h = g;
+    let cfg = &Config::default();
+    let gn = Gen {
+        g,
+        h,
+        gl: Layouts::new(I386, g),
+        hl: Layouts::new(X86_64, h),
+        cfg,
+        records: BTreeMap::new(),
+        order: Vec::new(),
+        memo: BTreeMap::new(),
+        sigs: Vec::new(),
+        cb_code: String::new(),
+        cb_protos: String::new(),
+        value_types: BTreeMap::new(),
+        value_order: Vec::new(),
+        visiting: std::collections::BTreeSet::new(),
+        lib: ident(&cfg.library.name),
+    };
+    let mut text = String::new();
+    let class = Class::No("é??/\n\"".to_owned());
+    gn.emit_in(&class, ("g", "h", "NULL"), "a\\b", &mut text, "");
+    gn.emit_out(&class, "g", "h", "a\\b", &mut text, "");
+    let line = r#"tg_fail("a\\b", "\303\251\077\077/\012\"");"#;
+    assert_eq!(text.lines().collect::<Vec<_>>(), [line, line]);
 }

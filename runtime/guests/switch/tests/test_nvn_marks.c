@@ -73,12 +73,34 @@ static uint64_t marks_setup_as(bool check)
 
 static uint64_t marks_setup(void) { return marks_setup_as(false); }
 
+TEST(nvn_marks_the_harvest_advances_the_epoch_without_protection_calls)
+{
+    uint64_t before[3], after[3];
+    nvn_watch_prot_counts(before);
+    uint64_t at = marks_setup(), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    uint64_t epoch = nvn_track_epoch(), p = at + 5 * hp;
+    rl_st64(t_mem(), p + 8, 0x1122334455667788ull);
+    rl_dirty_lifted(t_mem(), p + 8, 8);
+    CHECK(nvn_track_page_dirty(p));
+    nvn_track_harvest();
+    CHECK(nvn_track_epoch() != epoch);
+    seen_pages = 0;
+    seen_lo = UINT64_MAX;
+    seen_hi = 0;
+    nvn_track_collect_taken(seen_run, NULL);
+    CHECK_EQ(seen_pages, 1u);
+    CHECK_EQ(seen_lo, p);
+    nvn_watch_prot_counts(after);
+    CHECK_EQ(after[2], before[2]);
+    CHECK_EQ(after[0] + after[1], before[0] + before[1]);
+    nvn_track_remove(at, 32 * hp);
+}
+
 TEST(nvn_marks_a_guest_store_to_a_tracked_page_is_taken_without_a_fault)
 {
     uint64_t at = marks_setup(), hp = hos.vm.host_page;
     CHECK(at != 0);
-    if (!at)
-        return;
     uint64_t f0 = marks_faults();
     CHECK(!t_write(at + 5 * hp + 8, 3).faulted);
     CHECK(nvn_track_page_dirty(at + 5 * hp));
@@ -100,8 +122,6 @@ TEST(nvn_marks_a_store_between_two_takes_lands_in_the_later_one_only)
     nvn_capture_force(1);
     uint64_t at = marks_setup(), hp = hos.vm.host_page, p = at + 3 * hp;
     CHECK(at != 0);
-    if (!at)
-        return;
     memset(hos.vm.base + at, 0xa1, 32 * hp);
     nvn_track_dirty_all(at, 32 * hp);
     uint64_t t1 = nvn_capture_take(hos.vm.base);
@@ -127,8 +147,6 @@ TEST(nvn_marks_an_unaligned_store_across_a_page_boundary_dirties_both_host_pages
 {
     uint64_t at = marks_setup(), hp = hos.vm.host_page;
     CHECK(at != 0);
-    if (!at)
-        return;
     uint64_t v = 0x1122334455667788ull;
     guest_store(at + 2 * hp - 4, &v, 8);
     CHECK_EQ(collect_pages(), 2u);
@@ -150,8 +168,6 @@ TEST(nvn_marks_the_layers_own_writes_dirty_the_page_but_are_no_guest_cpu_write)
 {
     uint64_t at = marks_setup(), hp = hos.vm.host_page;
     CHECK(at != 0);
-    if (!at)
-        return;
     nvn_watch w;
     CHECK(nvn_watch_start_exact(&w, at + 4 * hp, hp));
     uint64_t since = nvn_watch_now(), f0 = marks_faults();
@@ -178,8 +194,6 @@ TEST(nvn_marks_an_exact_watch_on_a_tracked_page_sees_each_cpu_write_after_a_gpu_
 {
     uint64_t at = marks_setup(), hp = hos.vm.host_page, p = at + 6 * hp;
     CHECK(at != 0);
-    if (!at)
-        return;
     nvn_watch w;
     CHECK(nvn_watch_start_exact(&w, p, hp));
     CHECK(t_write(p + 8, 1).faulted == false);
@@ -222,8 +236,6 @@ TEST(nvn_marks_scratch_moves_keep_guest_addresses_reserved)
 {
     uint64_t at = marks_setup(), hp = hos.vm.host_page;
     CHECK(at != 0);
-    if (!at)
-        return;
     nvn_watch w;
     CHECK(nvn_watch_start(&w, at, 3 * hp));
     CHECK(nvn_track_write_quiet(at, allocate_during_move, hos.vm.base + at));
@@ -238,8 +250,6 @@ TEST(nvn_marks_repeated_texture_decodes_see_each_rewrite)
 {
     uint64_t at = marks_setup(), hp = hos.vm.host_page, p = at + 8 * hp;
     CHECK(at != 0);
-    if (!at)
-        return;
     /* A constant-colour ASTC block. Each refresh starts its ordinary texture watch before reading. */
     uint8_t block[16] = { 0xfc, 0xfd, 255, 255, 255, 255, 255, 255 }, texels[5 * 5 * 4];
     nvn_watch w;
@@ -264,8 +274,6 @@ TEST(nvn_marks_texture_watches_over_tracked_pages_keep_their_order_against_gpu_w
 {
     uint64_t at = marks_setup(), hp = hos.vm.host_page;
     CHECK(at != 0);
-    if (!at)
-        return;
     nvn_watch a, b;
     CHECK(nvn_watch_start(&a, at + 8 * hp, 2 * hp));
     CHECK(nvn_watch_start(&b, at + 12 * hp, 2 * hp));
@@ -362,8 +370,6 @@ static void check_concurrent_takes(bool faults)
     uint64_t at = marks_setup(), hp = hos.vm.host_page;
     nvn_track_marks_force(-1);
     CHECK(at != 0);
-    if (!at)
-        return;
     memset(&mw, 0, sizeof mw);
     mw.at = at;
     memset(hos.vm.base + at, 0, 32 * hp);
@@ -462,12 +468,27 @@ static void check_write_is_seen(uint64_t at)
     CHECK_EQ(collect_pages(), 1u);
 }
 
+TEST(nvn_watch_report_splits_protection_sites_and_fault_kinds)
+{
+    uint64_t at = faults_setup(32), hp = hos.vm.host_page;
+    nvn_watch w;
+    char report[512];
+    nvn_watch_report(report, sizeof report, 1);
+    CHECK(nvn_watch_start_exact(&w, at, hp));
+    CHECK(!t_write(at, 1).faulted);
+    CHECK(!t_write(at + 16 * hp, 2).faulted);
+    nvn_watch_report(report, sizeof report, 1);
+    CHECK(strstr(report, " line ") != NULL);
+    CHECK(strstr(report, "plain 0.0, mirror 1.0, exact 0.0, exact mirror 1.0") != NULL);
+    nvn_watch_report(report, sizeof report, 1);
+    CHECK(strstr(report, " none;") != NULL);
+    CHECK(strstr(report, "exact mirror 0.0") != NULL);
+}
+
 TEST(nvn_faults_a_late_open_cannot_undo_a_collectors_rearm)
 {
     uint64_t at = faults_setup(1), hp = hos.vm.host_page;
     CHECK(at != 0);
-    if (!at)
-        return;
     paused_at = resume_pause = 0;
     pause_on = NVN_WINDOW_OPEN;
     uint64_t w0 = nvn_track_prot_waits();
@@ -486,8 +507,6 @@ TEST(nvn_faults_a_release_cannot_be_undone_by_a_collectors_rearm)
 {
     uint64_t at = faults_setup(1), hp = hos.vm.host_page;
     CHECK(at != 0);
-    if (!at)
-        return;
     paused_at = resume_pause = 0;
     pause_on = NVN_WINDOW_RELEASE;
     uint64_t w0 = nvn_track_prot_waits();
@@ -539,8 +558,6 @@ TEST(nvn_faults_a_fault_beside_a_held_group_waits_for_it_and_goes_on)
 {
     uint64_t at = faults_setup(16), hp = hos.vm.host_page;
     CHECK(at != 0);
-    if (!at)
-        return;
     CHECK(!t_write(at, 1).faulted);
     paused_at = resume_pause = writer_done = taker_done = 0;
     pause_on = NVN_WINDOW_ARM;
@@ -584,8 +601,6 @@ TEST(nvn_faults_a_fault_inside_its_own_hold_does_not_wait_for_itself)
 {
     uint64_t at = faults_setup(16), hp = hos.vm.host_page;
     CHECK(at != 0);
-    if (!at)
-        return;
     CHECK(!t_write(at, 1).faulted);
     nested_page = at + 5 * hp;
     nested_done = nested_thread_done = 0;
@@ -628,8 +643,6 @@ TEST(nvn_marks_the_check_finds_a_write_that_sets_no_mark_and_passes_those_that_d
 {
     uint64_t at = marks_setup_as(true), hp = hos.vm.host_page;
     CHECK(at != 0);
-    if (!at)
-        return;
     uint64_t f0 = marks_faults();
     CHECK(unmarked_write(at + 2 * hp + 1, 7));
     CHECK_EQ(marks_faults(), f0 + 1);
@@ -650,8 +663,6 @@ TEST(nvn_marks_the_layers_writers_pass_the_check)
     nvn_capture_force(1);
     uint64_t at = marks_setup_as(true), hp = hos.vm.host_page;
     CHECK(at != 0);
-    if (!at)
-        return;
     uint8_t *m = hos.vm.base, w[32];
     memset(w, 0x3c, sizeof w);
     bool was = nvn_watch_internal(true);
@@ -757,8 +768,6 @@ TEST(nvn_marks_a_thread_made_over_tracked_pages_moves_them_to_faults)
 {
     uint64_t at = marks_setup(), hp = hos.vm.host_page;
     CHECK(at != 0);
-    if (!at)
-        return;
     /* first not near any stack: a store that sets no mark is not seen (what the guard is for) */
     CHECK(unmarked_write(at + 4 * hp + 8, 5));
     CHECK_EQ(collect_pages(), 0u);
@@ -783,8 +792,6 @@ TEST(nvn_marks_a_thread_stack_in_a_large_block_is_known_from_its_top)
 {
     uint64_t at = marks_setup(), hp = hos.vm.host_page;
     CHECK(at != 0);
-    if (!at)
-        return;
     uint64_t s0 = nvn_track_stack_pages();
     CHECK(make_thread(at + 0x300000));
     CHECK_EQ(nvn_track_stack_pages(), s0);
@@ -802,8 +809,6 @@ TEST(nvn_marks_a_stack_pointer_below_the_known_stack_grows_it_first)
 {
     uint64_t at = marks_setup(), hp = hos.vm.host_page;
     CHECK(at != 0);
-    if (!at)
-        return;
     hos_thread *t = hos_current();
     rl_ctx *c = t ? t->rt->ctx : NULL;
     CHECK(c != NULL);
@@ -851,8 +856,6 @@ TEST(nvn_marks_a_stack_pointer_moved_into_tracked_pages_moves_them_to_faults)
 {
     uint64_t at = marks_setup(), hp = hos.vm.host_page;
     CHECK(at != 0);
-    if (!at)
-        return;
     rl_ctx *c = hos_current() ? hos_current()->rt->ctx : NULL;
     CHECK(c != NULL);
     if (!c)
@@ -905,8 +908,6 @@ TEST(nvn_import_watches_over_imported_pages_leave_them_writable)
 {
     uint64_t at = import_setup(), hp = hos.vm.host_page;
     CHECK(at != 0);
-    if (!at)
-        return;
     nvn_watch a, e;
     CHECK(nvn_watch_start(&a, at + 2 * hp, 3 * hp));
     CHECK(nvn_watch_start_exact(&e, at + 8 * hp, hp));
@@ -921,8 +922,6 @@ TEST(nvn_import_a_live_prompt_refreshes_the_watched_texture)
 {
     uint64_t at = import_setup(), hp = hos.vm.host_page;
     CHECK(at != 0);
-    if (!at)
-        return;
     nvn_watch icon, adjacent;
     CHECK(nvn_watch_start(&icon, at + 2 * hp, hp));
     CHECK(nvn_watch_start(&adjacent, at + 6 * hp, hp));
@@ -939,8 +938,6 @@ TEST(nvn_import_a_runtime_write_into_a_watched_imported_page_is_seen)
 {
     uint64_t at = import_setup(), hp = hos.vm.host_page;
     CHECK(at != 0);
-    if (!at)
-        return;
     nvn_watch a, b;
     CHECK(nvn_watch_start(&a, at + 2 * hp, 2 * hp));
     CHECK(nvn_watch_start(&b, at + 6 * hp, 2 * hp));
@@ -962,8 +959,6 @@ TEST(nvn_import_a_guest_store_is_seen_by_an_exact_watch_and_a_layer_write_is_no_
 {
     uint64_t at = import_setup(), hp = hos.vm.host_page, p = at + 10 * hp;
     CHECK(at != 0);
-    if (!at)
-        return;
     nvn_watch w;
     CHECK(nvn_watch_start_exact(&w, p, hp));
     uint64_t since = nvn_watch_now();
@@ -983,12 +978,52 @@ TEST(nvn_import_a_guest_store_is_seen_by_an_exact_watch_and_a_layer_write_is_no_
     nvn_watch_import(at, 32 * hp, false);
 }
 
+#if defined(RL_CHECKS)
+static void check_cpu_group_skip(bool imported)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x800000), hp = hos.vm.host_page, group = hp * 64;
+    uint64_t at = (heap + group - 1) / group * group;
+    CHECK(at + 2 * group <= heap + 0x800000);
+    CHECK(rl_dirty_on(&hos.vm));
+    CHECK(nvn_track_add_marks(at, 2 * group));
+    collect_pages();
+    uint64_t dirty = at + group;
+    if (imported)
+        nvn_watch_import(dirty, hp, true);
+    nvn_watch w;
+    CHECK(nvn_watch_start_exact(&w, dirty, hp));
+    uint64_t since = nvn_watch_now(), visited;
+    uint64_t faults = marks_faults();
+    CHECK(!t_write(dirty + 24, 5).faulted);
+    CHECK_EQ(marks_faults(), faults + !imported);
+    CHECK(nvn_watch_cpu_after_visits(at + 1, group + 24, since, &visited));
+    CHECK_EQ(visited, 1u);
+    CHECK(!nvn_watch_cpu_after_visits(at + 1, group - 1, since, &visited));
+    CHECK_EQ(visited, 0u);
+    CHECK_EQ(nvn_watch_cpu_after(dirty, 24, since), imported);
+    CHECK(nvn_watch_cpu_after(dirty + 24, 1, since));
+    CHECK(!nvn_watch_cpu_after(dirty + hp, 1, since));
+    if (imported)
+        nvn_watch_import(dirty, hp, false);
+    nvn_track_remove(at, 2 * group);
+}
+
+TEST(nvn_marks_cpu_scan_skips_clean_allocated_group_before_fault)
+{
+    check_cpu_group_skip(false);
+}
+
+TEST(nvn_marks_cpu_scan_skips_clean_allocated_group_before_import)
+{
+    check_cpu_group_skip(true);
+}
+#endif
+
 TEST(nvn_import_marks_set_before_a_watch_starts_are_not_a_change_after_it)
 {
     uint64_t at = import_setup(), hp = hos.vm.host_page;
     CHECK(at != 0);
-    if (!at)
-        return;
     uint32_t v = 3;
     guest_store(at + 12 * hp + 4, &v, 4);
     nvn_watch w;
@@ -1008,8 +1043,6 @@ TEST(nvn_import_a_watch_collection_runs_once_per_guest_sync)
 {
     uint64_t at = import_setup(), hp = hos.vm.host_page;
     CHECK(at != 0);
-    if (!at)
-        return;
     nvn_watch w;
     CHECK(nvn_watch_start(&w, at + 4 * hp, hp));
     nvn_watch_guest_sync();
@@ -1033,8 +1066,6 @@ TEST(nvn_import_an_armed_page_whose_import_goes_is_write_protected_again)
 {
     uint64_t at = import_setup(), hp = hos.vm.host_page, p = at + 14 * hp;
     CHECK(at != 0);
-    if (!at)
-        return;
     nvn_watch w;
     CHECK(nvn_watch_start(&w, p, hp));
     nvn_watch_import(at, 32 * hp, false);
@@ -1050,8 +1081,6 @@ TEST(nvn_import_a_heap_pool_is_safe_and_one_over_a_thread_stack_is_reported)
     uint64_t u0 = nvn_watch_import_unsafe();
     uint64_t at = import_setup(), hp = hos.vm.host_page;
     CHECK(at != 0);
-    if (!at)
-        return;
     CHECK_EQ(nvn_watch_import_unsafe(), u0);
     /* a thread whose stack lies inside the imported pages: lifted stack stores there set no mark */
     CHECK(make_thread(at + 20 * hp));

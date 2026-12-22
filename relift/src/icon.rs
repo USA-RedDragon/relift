@@ -5,11 +5,13 @@
 //! without an icon gets a generated one only for launcher and desktop
 //! entries, never for a window.
 
+use png::ColorType;
 use relift_info::Icon;
 use sha2::{Digest, Sha256};
 
-/// A decoded image: RGB, row by row.
-struct Rgb {
+/// A decoded image: RGB or straight-alpha RGBA, row by row.
+struct Image {
+    color: ColorType,
     width: usize,
     height: usize,
     pixels: Vec<u8>,
@@ -48,10 +50,11 @@ fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) {
     out.extend(crc.to_be_bytes());
 }
 
-/// A PNG of `img`: 8-bit RGB, no filter, zlib stored blocks.
-fn encode(img: &Rgb) -> Vec<u8> {
-    let mut raw = Vec::with_capacity((img.width * 3 + 1) * img.height);
-    for row in img.pixels.chunks(img.width * 3) {
+/// A PNG of `img`: 8-bit RGB or RGBA, no filter, zlib stored blocks.
+fn encode(img: &Image) -> Vec<u8> {
+    let stride = img.width * img.color.samples();
+    let mut raw = Vec::with_capacity((stride + 1) * img.height);
+    for row in img.pixels.chunks(stride) {
         raw.push(0);
         raw.extend(row);
     }
@@ -68,7 +71,7 @@ fn encode(img: &Rgb) -> Vec<u8> {
     let mut head = Vec::new();
     head.extend((img.width as u32).to_be_bytes());
     head.extend((img.height as u32).to_be_bytes());
-    head.extend([8, 2, 0, 0, 0]);
+    head.extend([8, img.color as u8, 0, 0, 0]);
     chunk(&mut out, b"IHDR", &head);
     chunk(&mut out, b"IDAT", &z);
     chunk(&mut out, b"IEND", &[]);
@@ -98,7 +101,7 @@ fn unbase64(s: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn decode_jpeg(bytes: &[u8]) -> Option<Rgb> {
+fn decode_jpeg(bytes: &[u8]) -> Option<Image> {
     let mut d = jpeg_decoder::Decoder::new(bytes);
     let px = d.decode().ok()?;
     let info = d.info()?;
@@ -107,7 +110,8 @@ fn decode_jpeg(bytes: &[u8]) -> Option<Rgb> {
         jpeg_decoder::PixelFormat::L8 => px.iter().flat_map(|&g| [g, g, g]).collect(),
         _ => return None,
     };
-    Some(Rgb {
+    Some(Image {
+        color: ColorType::Rgb,
         width: usize::from(info.width),
         height: usize::from(info.height),
         pixels,
@@ -116,7 +120,7 @@ fn decode_jpeg(bytes: &[u8]) -> Option<Rgb> {
 
 /// A 5 by 5 mirrored pattern in a color taken from `seed`, 128 pixels
 /// wide.
-fn generated(seed: &str) -> Rgb {
+fn generated(seed: &str) -> Image {
     let h = Sha256::digest(seed.as_bytes());
     let color = [64 + h[0] % 128, 64 + h[1] % 128, 64 + h[2] % 128];
     let cell = 20;
@@ -138,7 +142,8 @@ fn generated(seed: &str) -> Rgb {
             }
         }
     }
-    Rgb {
+    Image {
+        color: ColorType::Rgb,
         width: size,
         height: size,
         pixels,
@@ -147,7 +152,7 @@ fn generated(seed: &str) -> Rgb {
 
 /// Decodes a WebP image (lossy or lossless) to RGB, alpha dropped over
 /// black as the console's icon frame shows it.
-fn decode_webp(bytes: &[u8]) -> Option<Rgb> {
+fn decode_webp(bytes: &[u8]) -> Option<Image> {
     let mut d = image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).ok()?;
     let (w, h) = d.dimensions();
     let mut buf = vec![0u8; d.output_buffer_size()?];
@@ -164,7 +169,8 @@ fn decode_webp(bytes: &[u8]) -> Option<Rgb> {
     } else {
         buf
     };
-    Some(Rgb {
+    Some(Image {
+        color: ColorType::Rgb,
         width: usize::try_from(w).ok()?,
         height: usize::try_from(h).ok()?,
         pixels,
@@ -190,6 +196,35 @@ pub fn from_image(bytes: &[u8]) -> Option<Icon> {
     })
 }
 
+/// Embeds tightly packed, row-major RGBA8 pixels without compositing them.
+/// Returns `None` for empty dimensions, a mismatched buffer or an image
+/// too large for the encoder's single PNG data chunk.
+#[must_use]
+pub fn from_rgba(width: u32, height: u32, pixels: &[u8]) -> Option<Icon> {
+    let w = usize::try_from(width).ok()?;
+    let h = usize::try_from(height).ok()?;
+    if w == 0 || h == 0 || w.checked_mul(h)?.checked_mul(4)? != pixels.len() {
+        return None;
+    }
+    // One filter byte per row, five bytes per stored block and the zlib wrapper.
+    let raw = pixels.len().checked_add(h)?;
+    if raw.checked_add(raw.div_ceil(65535) * 5 + 6)? > i32::MAX as usize {
+        return None;
+    }
+    let img = Image {
+        color: ColorType::Rgba,
+        width: w,
+        height: h,
+        pixels: pixels.to_vec(),
+    };
+    Some(Icon {
+        format: "png".into(),
+        width,
+        height,
+        data: crate::identity::base64(&encode(&img)),
+    })
+}
+
 fn inflate_stored(z: &[u8]) -> Option<Vec<u8>> {
     let mut at = 2;
     let mut out = Vec::new();
@@ -208,9 +243,9 @@ fn inflate_stored(z: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-/// Decodes a PNG of the form [`encode`] writes (8-bit RGB, no filter,
+/// Decodes a PNG of the form [`encode`] writes (8-bit RGB or RGBA, no filter,
 /// stored blocks); any other PNG is `None`.
-fn decode_own(png: &[u8]) -> Option<Rgb> {
+fn decode_own(png: &[u8]) -> Option<Image> {
     let rest = png.strip_prefix(b"\x89PNG\r\n\x1a\n")?;
     let mut at = 0;
     let mut dims = None;
@@ -221,31 +256,35 @@ fn decode_own(png: &[u8]) -> Option<Rgb> {
         let body = rest.get(at + 8..at + 8 + len)?;
         match kind {
             b"IHDR" => {
-                if body.get(8..13)? != [8, 2, 0, 0, 0] {
-                    return None;
-                }
+                let color = match body.get(8..13)? {
+                    [8, 2, 0, 0, 0] => ColorType::Rgb,
+                    [8, 6, 0, 0, 0] => ColorType::Rgba,
+                    _ => return None,
+                };
                 let w = u32::from_be_bytes(body.get(..4)?.try_into().ok()?) as usize;
                 let h = u32::from_be_bytes(body.get(4..8)?.try_into().ok()?) as usize;
-                dims = Some((w, h));
+                dims = Some((w, h, color));
             }
             b"IDAT" => z.extend(body),
             _ => {}
         }
         at += 12 + len;
     }
-    let (width, height) = dims?;
+    let (width, height, color) = dims?;
+    let stride = width.checked_mul(color.samples())?.checked_add(1)?;
     let raw = inflate_stored(&z)?;
-    if width == 0 || raw.len() != (width * 3 + 1) * height {
+    if width == 0 || height == 0 || raw.len() != stride.checked_mul(height)? {
         return None;
     }
-    let mut pixels = Vec::with_capacity(width * height * 3);
-    for row in raw.chunks(width * 3 + 1) {
+    let mut pixels = Vec::with_capacity(raw.len() - height);
+    for row in raw.chunks(stride) {
         if row[0] != 0 {
             return None;
         }
         pixels.extend(&row[1..]);
     }
-    Some(Rgb {
+    Some(Image {
+        color,
         width,
         height,
         pixels,
@@ -254,26 +293,44 @@ fn decode_own(png: &[u8]) -> Option<Rgb> {
 
 /// `img` scaled to `size` by `size` pixels, averaging the source pixels
 /// each target pixel covers (a nearest pixel when scaling up).
-fn scaled(img: &Rgb, size: usize) -> Rgb {
-    let mut pixels = Vec::with_capacity(size * size * 3);
+fn scaled(img: &Image, size: usize) -> Image {
+    let channels = img.color.samples();
+    let mut pixels = Vec::with_capacity(size * size * channels);
     for y in 0..size {
         let (y0, y1) = span(y, size, img.height);
         for x in 0..size {
             let (x0, x1) = span(x, size, img.width);
-            let mut sum = [0usize; 3];
+            let n = (y1 - y0) * (x1 - x0);
+            if n == 1 {
+                let at = (y0 * img.width + x0) * channels;
+                pixels.extend_from_slice(&img.pixels[at..at + channels]);
+                continue;
+            }
+            // Weight colors by coverage so transparent pixels cannot tint edges.
+            let mut sum = [0u64; 3];
+            let mut weight = 0u64;
             for sy in y0..y1 {
                 for sx in x0..x1 {
-                    let at = (sy * img.width + sx) * 3;
+                    let at = (sy * img.width + sx) * channels;
+                    let alpha = if channels == 4 {
+                        u64::from(img.pixels[at + 3])
+                    } else {
+                        1
+                    };
+                    weight += alpha;
                     for (c, v) in sum.iter_mut().enumerate() {
-                        *v += usize::from(img.pixels[at + c]);
+                        *v += u64::from(img.pixels[at + c]) * alpha;
                     }
                 }
             }
-            let n = (y1 - y0) * (x1 - x0);
-            pixels.extend(sum.map(|v| (v / n) as u8));
+            pixels.extend(sum.map(|v| (v / weight.max(1)) as u8));
+            if channels == 4 {
+                pixels.push((weight / n as u64) as u8);
+            }
         }
     }
-    Rgb {
+    Image {
+        color: img.color,
         width: size,
         height: size,
         pixels,
@@ -289,7 +346,7 @@ fn span(i: usize, to: usize, from: usize) -> (usize, usize) {
 /// The game's image: its own icon (PNG made by this module), or with
 /// `generate` the generated one. `None` for a game without an icon when
 /// `generate` is off.
-fn image_of(icon: Option<&Icon>, seed: &str, generate: bool) -> Option<Rgb> {
+fn image_of(icon: Option<&Icon>, seed: &str, generate: bool) -> Option<Image> {
     icon.and_then(|i| decode_own(&unbase64(&i.data)?))
         .or_else(|| generate.then(|| generated(seed)))
 }
@@ -500,6 +557,48 @@ mod tests {
         assert!(from_image(b"RIFF\0\0\0\0WEBPbroken").is_none());
     }
 
+    #[test]
+    fn rgba_icon_keeps_transparency_and_supplies_launcher_pixels() {
+        let mut pixels = [19, 87, 211, 255].repeat(32 * 32);
+        pixels[..4].copy_from_slice(&[255, 0, 0, 0]);
+        pixels[128..132].copy_from_slice(&[10, 20, 30, 128]);
+        let icon = from_rgba(32, 32, &pixels).unwrap();
+        assert_eq!(
+            (icon.format.as_str(), icon.width, icon.height),
+            ("png", 32, 32)
+        );
+        let bytes = unbase64(&icon.data).unwrap();
+        assert_eq!(png(Some(&icon), "unused"), bytes);
+        let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
+            .read_info()
+            .unwrap();
+        let mut decoded = vec![0; pixels.len()];
+        let info = reader.next_frame(&mut decoded).unwrap();
+        assert_eq!(info.color_type, png::ColorType::Rgba);
+        assert_eq!(decoded, pixels);
+        let launcher = launcher_pngs(Some(&icon), "unused");
+        let img = decode_own(&launcher[0].1).unwrap();
+        assert_eq!(&img.pixels[..4], &[255, 0, 0, 0]);
+        assert_eq!(&img.pixels[8..12], &[19, 87, 211, 255]);
+        assert!(ico(Some(&icon)).is_some());
+    }
+
+    #[test]
+    fn rgba_rejects_empty_overflowing_and_mismatched_images() {
+        assert!(from_rgba(1, 1, &[0; 3]).is_none());
+        assert!(from_rgba(1, 1, &[0; 5]).is_none());
+        assert!(from_rgba(0, 1, &[]).is_none());
+        assert!(from_rgba(1, 0, &[]).is_none());
+        assert!(from_rgba(u32::MAX, u32::MAX, &[]).is_none());
+    }
+
+    #[test]
+    fn rgba_downsampling_ignores_color_under_zero_alpha() {
+        let icon = from_rgba(2, 1, &[255, 0, 0, 0, 19, 87, 211, 255]).unwrap();
+        let img = image_of(Some(&icon), "", false).unwrap();
+        assert_eq!(scaled(&img, 1).pixels, [19, 87, 211, 127]);
+    }
+
     fn gradient() -> Icon {
         let mut pixels = Vec::new();
         for y in 0..64u8 {
@@ -507,7 +606,8 @@ mod tests {
                 pixels.extend([x * 4, y * 4, 128]);
             }
         }
-        let img = Rgb {
+        let img = Image {
+            color: ColorType::Rgb,
             width: 64,
             height: 64,
             pixels,
@@ -631,7 +731,8 @@ mod tests {
 
     #[test]
     fn scaling_down_averages_and_up_repeats() {
-        let img = Rgb {
+        let img = Image {
+            color: ColorType::Rgb,
             width: 2,
             height: 2,
             pixels: vec![0, 0, 0, 100, 100, 100, 100, 100, 100, 200, 200, 200],

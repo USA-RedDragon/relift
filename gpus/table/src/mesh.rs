@@ -56,6 +56,7 @@ pub(crate) struct Member {
 #[derive(Default)]
 pub(crate) struct Pipelines {
     members: HashMap<[u8; 32], Member>,
+    pub(crate) variants: crate::Variants,
 }
 
 fn unhex(s: &str) -> Option<Vec<u8>> {
@@ -65,8 +66,34 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
-/// The offset in a GLSLC header of the primitive SPH's offset in the code.
-const GLSLC_PRIMITIVE_SPH: usize = 0x64;
+fn signature(p: &MeshPipeline, sph: &[u32; 32]) -> Vec<u8> {
+    let mut state = b"msh1".to_vec();
+    state.extend((p.task_lanes as u16).to_le_bytes());
+    state.extend((p.mesh_lanes as u16).to_le_bytes());
+    state.extend((p.payload_bytes as u16).to_le_bytes());
+    state.push(match p.topology {
+        MeshTopology::Points => 1,
+        MeshTopology::Lines => 2,
+        MeshTopology::Triangles => 3,
+    });
+    state.extend((p.max_vertices as u16).to_le_bytes());
+    state.extend((p.max_primitives as u16).to_le_bytes());
+    state.push(u8::from(p.primitive_sph.is_some()));
+    for word in sph.iter().chain(p.primitive_sph.iter().flatten()) {
+        state.extend(word.to_le_bytes());
+    }
+    state
+}
+
+#[derive(serde::Deserialize)]
+struct Scan {
+    task: Option<String>,
+    task_glslc: Option<String>,
+    mesh: Option<String>,
+    mesh_glslc: Option<String>,
+    primitive_sph: Option<String>,
+    fragment: Option<String>,
+}
 
 impl Pipelines {
     /// The pipelines the scan's `meshes.json` of `programs` names, for `host`. A pipeline whose
@@ -83,55 +110,57 @@ impl Pipelines {
         if bytes.is_empty() {
             return Ok(out);
         }
-        let v: serde_json::Value =
-            serde_json::from_slice(bytes).map_err(|e| format!("{}: {e}", crate::pack::MESHES))?;
-        for e in v.as_array().into_iter().flatten() {
-            let hexes = |k: &str| e.get(k).and_then(|x| x.as_str()).and_then(unhex);
-            let key = |k: &str| {
-                e.get(k)
-                    .and_then(|x| x.as_str())
-                    .and_then(|s| hex_key(&format!("{s}.bin")))
+        for (i, e) in crate::sidecar::<Scan>(bytes, crate::MESHES)?
+            .into_iter()
+            .enumerate()
+        {
+            let invalid = |field: &str| format!("{}[{i}]: invalid {field}", crate::MESHES);
+            let id = |s: &str| hex_key(&format!("{s}.bin")).ok_or_else(|| invalid("stage key"));
+            let data = |s: &str| unhex(s).ok_or_else(|| invalid("header hex"));
+            let task = e.task.as_deref().map(id).transpose()?;
+            let fragment = e.fragment.as_deref().map(id).transpose()?;
+            let mesh = e.mesh.as_deref().map(id).transpose()?;
+            let th = e.task_glslc.as_deref().map(data).transpose()?;
+            let mh = e.mesh_glslc.as_deref().map(data).transpose()?;
+            let prim = e.primitive_sph.as_deref().map(data).transpose()?;
+            if task.is_some() != th.is_some() || mesh.is_some() != mh.is_some() {
+                return Err(invalid("stage/header pair").into());
+            }
+            let (Some(mesh_key), Some(header)) = (mesh, mh) else {
+                if task.is_some() && prim.is_none() {
+                    continue;
+                }
+                return Err(invalid("mesh").into());
             };
-            let (Some(mesh_glslc), Some(mesh_key)) = (hexes("mesh_glslc"), key("mesh")) else {
-                continue;
-            };
-            let Ok(Some(code)) = programs.code(&mesh_key) else {
+            let p = MeshPipeline::from_headers(th.as_deref(), &header, prim.as_deref())
+                .ok_or_else(|| invalid("pipeline headers"))?;
+            let Some(code) = programs.code(&mesh_key)? else {
                 continue;
             };
             let prog = relift_gpu_sm86::program::parse(&code);
-            let Some(sph) = prog.sph.as_ref().map(|s| s.words) else {
-                continue;
+            let sph = prog.sph.ok_or_else(|| invalid("mesh SPH"))?.words;
+            let unpaired = if task.is_some() {
+                MeshPipeline::from_headers(None, &header, prim.as_deref())
+            } else {
+                None
             };
-            let mut primitive_code = Vec::new();
-            if let (Some(prim), Some(off)) = (
-                hexes("primitive_sph"),
-                mesh_glslc.get(GLSLC_PRIMITIVE_SPH..GLSLC_PRIMITIVE_SPH + 4),
-            ) {
-                let off = u32::from_le_bytes(off.try_into().expect("four bytes")) as usize;
-                primitive_code.resize(off, 0);
-                primitive_code.extend_from_slice(&prim);
-            }
-            let Some(p) = MeshPipeline::from_glslc(
-                hexes("task_glslc").as_deref(),
-                &mesh_glslc,
-                &primitive_code,
-            ) else {
-                continue;
-            };
-            let Ok((_, pipeline)) = p.for_host(host, &sph) else {
-                continue;
-            };
-            let shape = Shape { pipeline, sph };
-            for (name, role) in [
-                ("task", Role::Task),
-                ("mesh", Role::Mesh),
-                ("fragment", Role::Fragment),
-            ] {
-                if let Some(k) = key(name) {
-                    out.members.entry(k).or_insert_with(|| Member {
-                        role,
-                        shape: shape.clone(),
-                    });
+            for (task, p) in std::iter::once((task, p)).chain(unpaired.map(|p| (None, p))) {
+                let (_, pipeline) = p.for_host(host, &sph).map_err(|e| invalid(&e.0))?;
+                let state = signature(&p, &sph);
+                let shape = Shape { pipeline, sph };
+                for (key, role) in [
+                    (task, Role::Task),
+                    (mesh, Role::Mesh),
+                    (fragment, Role::Fragment),
+                ] {
+                    if let Some(k) = key {
+                        let id = crate::variant_key(&k, &state);
+                        out.variants.entry(k).or_default().insert(id);
+                        out.members.entry(id).or_insert_with(|| Member {
+                            role,
+                            shape: shape.clone(),
+                        });
+                    }
                 }
             }
         }

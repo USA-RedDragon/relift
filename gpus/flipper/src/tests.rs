@@ -2257,6 +2257,28 @@ fn the_interlocked_efb_images_are_coherent_and_ordered() {
 }
 
 #[test]
+fn forced_msaa_shades_once_and_tests_the_covered_samples() {
+    let (_, c) = screen(false);
+    for mode in [shader::Pe::CoveredOrdered, shader::Pe::CoveredInterlock] {
+        let words = shader::fragment(&c, mode).unwrap();
+        let mut builtins = Vec::new();
+        let mut at = 5;
+        while at < words.len() {
+            let (n, op) = ((words[at] >> 16) as usize, words[at] & 0xffff);
+            if op == 71 && n == 4 && words[at + 2] == 11 {
+                builtins.push(words[at + 3]);
+            }
+            at += n;
+        }
+        assert!(builtins.contains(&20));
+        assert!(!builtins.contains(&18));
+        if !validates("forced-msaa-f", &words) {
+            eprintln!("spirv-val not on PATH: generated, not validated");
+        }
+    }
+}
+
+#[test]
 fn framebuffer_fetch_programs_read_input_attachments_and_validate() {
     // Pe::Fetch: the EFB's words are input attachments 0 and 1 (decoration
     // InputAttachmentIndex, 43) written back as colour outputs 0 and 1; the

@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 const GUEST: [&str; 5] = ["mem", "r->mem", "rq.mem", "g_set.mem", "hos.vm.base"];
 
 /// `rl_stNN` stores allowed: (file, first argument, why).
-const HOST_STORES: [(&str, &str, &str); 7] = [
+const HOST_STORES: [(&str, &str, &str); 9] = [
     (
         "nvn_counters.c",
         "b",
@@ -33,6 +33,16 @@ const HOST_STORES: [(&str, &str, &str); 7] = [
         "nvn_counters.c",
         "record",
         "a stack buffer staging the value and ticks for a replay report",
+    ),
+    (
+        "nvn_dev.c",
+        "storage",
+        "the 24-byte stack record copied into device command storage by nvn_copy",
+    ),
+    (
+        "nvn_dev.c",
+        "header",
+        "the 32-byte stack header copied into the fenced GL sync by nvn_copy",
     ),
     (
         "nvn_draw.c",

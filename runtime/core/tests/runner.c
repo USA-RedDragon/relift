@@ -12,13 +12,20 @@
 #include "runner.h"
 
 #include "spirvval.h"
+
+#if defined(RL_TEST_SPIRV_TOOLS)
+#include <spirv-tools/libspirv.h>
+#endif
 #include "vkdev.h"
 
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#if defined(__linux__) && !defined(__ANDROID__)
 #include <ftw.h>
+#endif
 #include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,9 +40,9 @@ const char *t_tmpdir(void)
     return dir && dir[0] == '/' ? dir : "/tmp";
 }
 
-static bool temp_path(char *path, size_t size, const char *tmpl)
+static bool temp_path(char *path, size_t size, const char *base, const char *tmpl)
 {
-    int n = snprintf(path, size, "%s/%s", t_tmpdir(), tmpl);
+    int n = snprintf(path, size, "%s/%s", base, tmpl);
     if (n >= 0 && (size_t)n < size)
         return true;
     errno = ENAMETOOLONG;
@@ -44,14 +51,15 @@ static bool temp_path(char *path, size_t size, const char *tmpl)
 
 bool t_mkdtemp(char *path, size_t size, const char *tmpl)
 {
-    return temp_path(path, size, tmpl) && mkdtemp(path) != NULL;
+    return temp_path(path, size, t_tmpdir(), tmpl) && mkdtemp(path) != NULL;
 }
 
 int t_mkstemp(char *path, size_t size, const char *tmpl)
 {
-    return temp_path(path, size, tmpl) ? mkstemp(path) : -1;
+    return temp_path(path, size, t_tmpdir(), tmpl) ? mkstemp(path) : -1;
 }
 
+#if defined(__linux__) && !defined(__ANDROID__)
 static int remove_test_data_entry(const char *path, const struct stat *st, int flags, struct FTW *ftw)
 {
     (void)st;
@@ -60,7 +68,6 @@ static int remove_test_data_entry(const char *path, const struct stat *st, int f
     return remove(path);
 }
 
-#if defined(__linux__) && !defined(__ANDROID__)
 static char g_test_data[PATH_MAX];
 static pid_t g_test_data_owner;
 
@@ -97,7 +104,11 @@ extern char **environ;
 #endif
 
 #define ONE_ENV "RELIFT_TEST_ONE"
+#if defined(__APPLE__)
+#define WORKER_ARG "--relift-test-worker"
+#endif
 #define STAGED_ENV "RELIFT_TEST_STAGED_EXE"
+#define FIXTURE_ENV "RELIFT_TEST_FIXTURE_ROOT"
 
 bool t_staged_exe(const char *test)
 {
@@ -203,6 +214,43 @@ void t_scoped_dir_cleanup(t_scoped_dir *dir)
     dir->fd = -1;
 }
 
+static t_scoped_dir g_fixture_dir = { .fd = -1 };
+static pid_t g_fixture_owner;
+
+bool t_fixture_mkdtemp(char *path, size_t size, const char *tmpl)
+{
+    return g_fixture_dir.path[0] && temp_path(path, size, g_fixture_dir.path, tmpl) && mkdtemp(path) != NULL;
+}
+
+static void remove_fixture_root(void)
+{
+    if (getpid() == g_fixture_owner)
+        t_scoped_dir_cleanup(&g_fixture_dir);
+}
+
+static bool init_fixture_root(void)
+{
+#if defined(__APPLE__)
+    const char *only = getenv(ONE_ENV);
+    const char *borrowed = getenv(FIXTURE_ENV);
+    if (only && *only && borrowed && borrowed[0] == '/') {
+        size_t n = strlen(borrowed);
+        if (n >= sizeof g_fixture_dir.path)
+            return false;
+        memcpy(g_fixture_dir.path, borrowed, n + 1);
+        return true;
+    }
+#endif
+    if (!t_scoped_dir_make(&g_fixture_dir, "relift-test-fixtures.XXXXXX"))
+        return false;
+    g_fixture_owner = getpid();
+    if (atexit(remove_fixture_root) != 0) {
+        remove_fixture_root();
+        return false;
+    }
+    return true;
+}
+
 int t_run_staged_exe(const char *test)
 {
     char self[PATH_MAX], dir[PATH_MAX], exe[PATH_MAX + 16];
@@ -268,8 +316,31 @@ int t_run_staged_exe(const char *test)
  * posix_spawn under it (a CHECK in tsan_interceptors_posix.cpp), so a race test could not run past device bring-up.
  * RELIFT_SPIRV_VAL set by hand still turns it on.
  */
+#if defined(RL_TEST_SPIRV_TOOLS)
+static rl_spirv_status validate_in_process(const uint32_t *w, size_t n, const char *cmd, char *msg, size_t cap)
+{
+    if (strcmp(cmd, "spirv-val --target-env vulkan1.3 -"))
+        return RL_SPIRV_UNCHECKED;
+    spv_context ctx = spvContextCreate(SPV_ENV_VULKAN_1_3);
+    if (!ctx)
+        return RL_SPIRV_UNCHECKED;
+    spv_diagnostic diagnostic = NULL;
+    spv_result_t result = spvValidateBinary(ctx, w, n, &diagnostic);
+    if (result != SPV_SUCCESS)
+        snprintf(msg, cap, "%s", diagnostic && diagnostic->error ? diagnostic->error : "validation failed");
+    spvDiagnosticDestroy(diagnostic);
+    spvContextDestroy(ctx);
+    return result == SPV_SUCCESS ? RL_SPIRV_VALID : RL_SPIRV_INVALID;
+}
+#endif
+
 static void find_spirv_val(void)
 {
+#if defined(RL_TEST_SPIRV_TOOLS)
+    rl_spirv_set_validator(validate_in_process);
+    setenv(RL_SPIRV_VAL_ENV, "spirv-val --target-env vulkan1.3 -", 0);
+    return;
+#endif
 #if defined(RUNNER_TSAN)
     return;
 #endif
@@ -298,6 +369,17 @@ static struct test {
 } *g_tests;
 static int g_count, g_cap;
 static int g_failed;
+static bool g_skipped;
+static bool g_device_probed;
+static bool g_suite_device_probed;
+static const char *g_fail_suite, *g_skip_suite;
+
+typedef enum t_outcome {
+    T_PASSED = 0,
+    T_FAILED = 1,
+    T_ERROR = 2,
+    T_SKIPPED = 77,
+} t_outcome;
 
 void t_register(const char *name, t_fn *fn)
 {
@@ -323,6 +405,64 @@ void t_fail(const char *file, int line, const char *expr, unsigned long long a, 
         fprintf(stderr, "  %s:%d: CHECK(%s) failed: 0x%llx != 0x%llx\n", file, line, expr, a, b);
     else
         fprintf(stderr, "  %s:%d: CHECK(%s) failed\n", file, line, expr);
+}
+
+void t_skip(const char *reason)
+{
+    g_skipped = true;
+    fprintf(stderr, "  prerequisite unavailable: %s\n", reason);
+}
+
+bool t_stopped(void) { return g_failed || g_skipped; }
+
+int t_result(void) { return g_failed ? T_FAILED : g_skipped ? T_SKIPPED : T_PASSED; }
+
+void t_note(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+}
+
+void t_skip_suite(const char *reason) { g_skip_suite = reason; }
+void t_fail_suite(const char *reason) { g_fail_suite = reason; }
+void t_device_probed_suite(void) { g_suite_device_probed = true; }
+
+bool t_need_vk(int status, const char *file, int line)
+{
+    if (status == 1) {
+        g_device_probed = true;
+        return true;
+    }
+    if (status != 0)
+        t_fail(file, line, "host Vulkan device probe/setup failed", 0, 0, 0);
+    else if (g_device_probed || g_suite_device_probed)
+        t_fail(file, line, "device unavailable after successful probe", 0, 0, 0);
+    else if (getenv("RELIFT_VK_REQUIRE"))
+        t_fail(file, line, "required host Vulkan device unavailable", 0, 0, 0);
+    else
+        t_skip("no usable host Vulkan ICD or physical device");
+    return false;
+}
+
+bool t_need_feature(const char *name, bool present, const char *file, int line)
+{
+    if ((!g_device_probed && !g_suite_device_probed) || !name || !*name) {
+        t_fail(file, line, "named feature requires a successful device probe", 0, 0, 0);
+        return false;
+    }
+    if (!present)
+        t_skip(name);
+    return present;
+}
+
+void t_check_child(int status, const char *name, const char *file, int line)
+{
+    if (status >= 0 && WIFEXITED(status) && WEXITSTATUS(status) == T_SKIPPED)
+        t_skip(name);
+    else if (status < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != T_PASSED)
+        t_fail(file, line, name, (unsigned)status, 0, 1);
 }
 
 uint8_t *t_mem(void) { return rl_mem_base(); }
@@ -458,7 +598,7 @@ int t_xid_attribute(const char *log, const char *comm, const t_span *spans, int 
  * A test that faulted the GPU fails though it passed its checks: the driver reports the fault and the test does not
  * see it. RELIFT_TEST_XID=0 turns the check off. Returns how many passed tests now fail.
  */
-static int xid_check(const t_span *spans, int n, bool *ok, double start)
+static int xid_check(const t_span *spans, int n, t_outcome *result, double start, int *skipped)
 {
     const char *off = getenv("RELIFT_TEST_XID");
     if ((off && *off == '0') || !n)
@@ -502,8 +642,10 @@ static int xid_check(const t_span *spans, int n, bool *ok, double start)
         if (i < 0)
             break;
         fprintf(stderr, "FAIL %s faulted the GPU: %s\n", g_tests[spans[i].test].name, why);
-        newly += ok[i];
-        ok[i] = false;
+        newly += result[i] != T_FAILED && result[i] != T_ERROR;
+        *skipped -= result[i] == T_SKIPPED;
+        if (result[i] != T_ERROR)
+            result[i] = T_FAILED;
         at = next;
     }
     free(log);
@@ -533,15 +675,30 @@ static void on_alarm(int sig)
     raise(sig);
 }
 
-static int run_one(int i)
+static t_outcome run_body(int i)
+{
+    g_failed = 0;
+    g_skipped = false;
+    g_device_probed = false;
+    if (g_fail_suite)
+        t_fail(__FILE__, __LINE__, g_fail_suite, 0, 0, 0);
+    else if (g_skip_suite && getenv("RELIFT_VK_REQUIRE"))
+        t_fail(__FILE__, __LINE__, g_skip_suite, 0, 0, 0);
+    else if (g_skip_suite)
+        t_skip(g_skip_suite);
+    else
+        g_tests[i].fn();
+    return t_result();
+}
+
+static t_outcome run_one(int i)
 {
     signal(SIGALRM, on_alarm);
     alarm(60);
-    g_failed = 0;
-    g_tests[i].fn();
+    t_outcome result = run_body(i);
     fflush(stdout);
     fflush(stderr);
-    return g_failed ? 1 : 0;
+    return result;
 }
 
 #if defined(__APPLE__)
@@ -554,18 +711,22 @@ static pid_t spawn_one(int i)
     size_t n = 0;
     while (environ[n])
         n++;
-    char **env = calloc(n + 2, sizeof *env);
+    char **env = calloc(n + 3, sizeof *env);
     char one[512];
+    char fixtures[sizeof FIXTURE_ENV + PATH_MAX];
     if (!env)
         return -1;
     snprintf(one, sizeof one, "%s=%s", ONE_ENV, g_tests[i].name);
+    snprintf(fixtures, sizeof fixtures, "%s=%s", FIXTURE_ENV, g_fixture_dir.path);
     size_t m = 0;
     for (size_t j = 0; j < n; j++)
-        if (strncmp(environ[j], ONE_ENV "=", sizeof ONE_ENV))
+        if (strncmp(environ[j], ONE_ENV "=", sizeof ONE_ENV) &&
+            strncmp(environ[j], FIXTURE_ENV "=", sizeof FIXTURE_ENV))
             env[m++] = environ[j];
     env[m++] = one;
+    env[m++] = fixtures;
     env[m] = NULL;
-    char *argv[] = { self, NULL };
+    char *argv[] = { self, WORKER_ARG, NULL };
     pid_t pid;
     int e = posix_spawn(&pid, self, NULL, NULL, argv, env);
     free(env);
@@ -590,15 +751,58 @@ static void missing_adapter(const char *name)
     _exit(1);
 }
 
+static bool write_results(const char *path, const t_span *spans, const t_outcome *results, int count)
+{
+    if (!count) {
+        fputs("cannot record an empty runtime-test selection\n", stderr);
+        return false;
+    }
+    FILE *out = fopen(path, "w");
+    if (!out) {
+        perror(path);
+        return false;
+    }
+    bool good = true;
+    for (int i = 0; i < count; i++) {
+        t_outcome result = results[i];
+        const char *status = result == T_PASSED ? "pass" : result == T_SKIPPED ? "skip" :
+                             result == T_FAILED ? "fail" : "error";
+        if (fprintf(out, "%s\t%s\n", g_tests[spans[i].test].name, status) < 0) {
+            good = false;
+            break;
+        }
+    }
+    if (fclose(out) != 0)
+        good = false;
+    if (!good)
+        fprintf(stderr, "cannot write complete runtime results to %s\n", path);
+    return good;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc > 1 && !strcmp(argv[1], "--list-cases")) {
+        int found = 0;
+        for (int i = 0; i < g_count; i++) {
+            if (!selected(g_tests[i].name, argc - 1, argv + 1))
+                continue;
+            if (puts(g_tests[i].name) == EOF)
+                return 1;
+            found++;
+        }
+        return !found || fflush(stdout) == EOF;
+    }
+    if (!init_fixture_root()) {
+        fprintf(stderr, "relift runtime tests: cannot create a private fixture root in the test temporary directory\n");
+        return 1;
+    }
 #if defined(__linux__) && !defined(__ANDROID__)
     if (!isolate_test_data()) {
         fprintf(stderr, "relift runtime tests: cannot create a private XDG_DATA_HOME in the test temporary directory\n");
         return 1;
     }
 #endif
-    int run = 0, failed = 0;
+    int run = 0, failed = 0, skipped = 0;
     bool nofork = getenv("RELIFT_TEST_NOFORK") != NULL;
     const char *only = getenv(ONE_ENV);
     find_spirv_val();
@@ -607,58 +811,105 @@ int main(int argc, char **argv)
     if (device && *device)
         rl_vkdev_on_miss(missing_adapter);
     if (only && *only) {
-        for (int i = 0; i < g_count; i++)
-            if (!strcmp(g_tests[i].name, only))
-                return run_one(i);
+        bool worker = getenv(STAGED_ENV) != NULL;
+#if defined(__APPLE__)
+        worker = worker || (argc == 2 && !strcmp(argv[1], WORKER_ARG));
+#endif
+        for (int i = 0; i < g_count; i++) {
+            if (strcmp(g_tests[i].name, only))
+                continue;
+            t_outcome result = run_one(i);
+            if (!worker) {
+                fprintf(stderr, "1 tests, %d failed (" ONE_ENV "=%s)", result == T_FAILED, only);
+                if (result == T_SKIPPED)
+                    fputs(", 1 skipped", stderr);
+                fputc('\n', stderr);
+            }
+            return result;
+        }
         fprintf(stderr, "relift runtime tests: no test %s\n", only);
+        if (!worker)
+            fprintf(stderr, "0 tests, 0 failed (" ONE_ENV "=%s)\n", only);
         return 1;
     }
     fprintf(stderr, "relift runtime tests: host page %u\n", rl_os_page_size());
     t_span *spans = calloc((size_t)g_count + 1, sizeof *spans);
-    bool *oks = calloc((size_t)g_count + 1, sizeof *oks);
+    t_outcome *results = calloc((size_t)g_count + 1, sizeof *results);
+    const char *result_env = getenv("RELIFT_TEST_RESULT_FILE");
+    char *result_path = result_env ? strdup(result_env) : NULL;
+    if (!spans || !results || (result_env && !result_path)) {
+        fputs("relift runtime tests: cannot allocate test results\n", stderr);
+        free(spans);
+        free(results);
+        free(result_path);
+        return 1;
+    }
+    unsetenv("RELIFT_TEST_RESULT_FILE");
     double start = wall_s();
     for (int i = 0; i < g_count; i++) {
         if (!selected(g_tests[i].name, argc, argv))
             continue;
-        if (spans) {
-            spans[run].test = i;
-            spans[run].start = wall_s();
-        }
+        spans[run].test = i;
+        spans[run].start = wall_s();
         run++;
         uint64_t t0 = rl_clock_ns();
-        int ok;
+        t_outcome result = T_ERROR;
         if (nofork) {
-            g_failed = 0;
-            g_tests[i].fn();
-            ok = g_failed == 0;
+            result = run_body(i);
         } else {
             pid_t pid = spawn_one(i);
-            if (spans)
-                spans[run - 1].pid = pid;
+            spans[run - 1].pid = pid;
             int st = 0;
             if (pid < 0)
                 fprintf(stderr, "  cannot start the test's child\n");
-            else
-                waitpid(pid, &st, 0);
-            ok = pid > 0 && WIFEXITED(st) && WEXITSTATUS(st) == 0;
-            if (WIFSIGNALED(st))
-                fprintf(stderr, "  killed by signal %d\n", WTERMSIG(st));
+            else {
+                pid_t got;
+                do {
+                    got = waitpid(pid, &st, 0);
+                } while (got < 0 && errno == EINTR);
+                if (got != pid)
+                    perror("waiting for the test's child");
+                else if (WIFEXITED(st)) {
+                    int code = WEXITSTATUS(st);
+                    if (code == T_PASSED || code == T_SKIPPED || code == T_FAILED)
+                        result = (t_outcome)code;
+                } else if (WIFSIGNALED(st))
+                    fprintf(stderr, "  killed by signal %d\n", WTERMSIG(st));
+            }
         }
-        fprintf(stderr, "%s %s (%llu ms)\n", ok ? "ok  " : "FAIL", g_tests[i].name,
+        fprintf(stderr, "%s %s (%llu ms)\n", result == T_PASSED ? "ok  " : result == T_SKIPPED ? "SKIP" : "FAIL",
+                g_tests[i].name,
                 (unsigned long long)((rl_clock_ns() - t0) / 1000000));
-        failed += !ok;
-        if (spans) {
-            spans[run - 1].end = wall_s();
-            oks[run - 1] = ok;
-        }
+        failed += result == T_FAILED || result == T_ERROR;
+        skipped += result == T_SKIPPED;
+        spans[run - 1].end = wall_s();
+        results[run - 1] = result;
     }
 #if defined(__linux__) && !defined(__ANDROID__)
-    if (spans && oks && !nofork)
-        failed += xid_check(spans, run, oks, start);
+    if (!nofork)
+        failed += xid_check(spans, run, results, start, &skipped);
 #endif
     (void)start;
+    bool recorded = !result_path || write_results(result_path, spans, results, run);
+    free(result_path);
     free(spans);
-    free(oks);
-    fprintf(stderr, "%d tests, %d failed\n", run, failed);
-    return failed ? 1 : 0;
+    free(results);
+    if (argc > 1 && !run)
+        fputs("relift runtime tests: no tests match the filters\n", stderr);
+    fprintf(stderr, "%d tests, %d failed", run, failed);
+    if (skipped)
+        fprintf(stderr, ", %d skipped", skipped);
+    if (argc > 1) {
+        fputs(" (filters:", stderr);
+        for (int i = 1; i < argc; i++)
+            fprintf(stderr, " %s", argv[i]);
+        fputc(')', stderr);
+    }
+    fputc('\n', stderr);
+    if (run > 0 && skipped == run) {
+        fprintf(stderr, "ALL TESTS SKIPPED\n");
+        if (getenv("RELIFT_VK_REQUIRE"))
+            return 1;
+    }
+    return failed || !recorded || (argc > 1 && !run) ? 1 : 0;
 }

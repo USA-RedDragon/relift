@@ -8,14 +8,17 @@
 # Usage: gl64_check.sh <out-dir>. Needs a host C compiler (CC, default cc),
 # libGL, libEGL and Mesa on an x86-64 host.
 set -eu
-out=${1:?usage: gl64_check.sh <out-dir>}
+out=${1:?usage: gl64_check.sh <out-dir> [case ...]}
+shift
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../../.." && pwd)
 cc=${CC:-cc}
 mkdir -p "$out"
 
 flags="-std=gnu11 -O2 -Wall -Wextra -Werror -I$root/runtime/core/include -I$root/runtime/core"
-$cc $flags -o "$out/gl64_native" "$here/gl64_native.c" -ldl -lm
+if [ "$#" -eq 0 ]; then
+    $cc $flags -o "$out/gl64_native" "$here/gl64_native.c" -ldl -lm
+fi
 for arch in x86_64 aarch64; do
     if [ "$arch" = x86_64 ]; then
         def=-DTG64_X64
@@ -27,7 +30,7 @@ for arch in x86_64 aarch64; do
         archc=arch_a64.c
     fi
     $cc $flags $def $inc -o "$out/gl64_harness_$arch" \
-        "$here/gl64_harness.c" "$here/../tg64.c" "$root/runtime/core/finish.c" "$here/../$archc" "$here/hostlib_stub.c" "$here/../gl_hand.c" "$here/../egl_hand.c" \
+        "$here/gl64_harness.c" "$here/../tg64.c" "$root/runtime/core/finish.c" "$here/../$archc" "$here/hostlib_stub.c" "$here/../gl_hand.c" "$here/../egl_hand.c" "$here/../present.c" \
         "$root/runtime/gpuapi/gl/gen/$arch/gl.c" "$root/runtime/gpuapi/egl/gen/$arch/egl.c" -ldl -lpthread -lm
 done
 
@@ -42,6 +45,16 @@ run() {
     env __EGL_VENDOR_LIBRARY_FILENAMES="$vendor" EGL_PLATFORM=surfaceless \
         LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe MESA_SHADER_CACHE_DISABLE=1 "$@"
 }
+if [ "$#" -gt 0 ]; then
+    status=0
+    for arch in x86_64 aarch64; do
+        for case in "$@"; do
+            printf '%s %s\n' "$arch" "$case"
+            run "$out/gl64_harness_$arch" "$case" || status=1
+        done
+    done
+    exit "$status"
+fi
 run "$out/gl64_native" "$out/native.ppm" > "$out/native.txt"
 status=0
 for arch in x86_64 aarch64; do
@@ -99,5 +112,8 @@ for arch in x86_64 aarch64; do
         echo "gl64: $arch debug output does not reach the guest callback" >&2
         status=1
     fi
+    for case in --fallback-size --flush-invalid --map-contexts --debug-contexts --swap-readback --swap-destroyed-context --swap-destroyed-read-surface; do
+        run "$out/gl64_harness_$arch" "$case" || status=1
+    done
 done
 exit $status

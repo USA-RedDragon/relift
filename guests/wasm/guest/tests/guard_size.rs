@@ -51,7 +51,8 @@ fn terminal_guards_do_not_replicate_wide_windows() {
     assert_eq!(text.matches("rl_wasm_trap(c, mem").count(), 440);
     assert!(text.len() < 350_000, "{} bytes", text.len());
     assert!(!text.contains("switch (rl_k)"));
-    assert!(text.matches("c->g[0] =").count() >= 440);
+    let first_guard = text.find("rl_wasm_trap(c, mem").expect("guard");
+    assert!(text[..first_guard].contains("c->g[0] ="));
     assert!(text.matches("c->fp[").count() < 500);
 }
 #[test]

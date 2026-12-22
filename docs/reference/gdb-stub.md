@@ -40,19 +40,43 @@ included (the source defines `RL_GDB_TRAPS` there); on other hosts the
 server answers a `Z` packet with an empty reply, which gdb reports as
 unsupported. What is host-specific is the trap instruction (`int3`, or
 `BRK #0x7e5`), where the trapped function's `rl_ctx` is (rdi, or x0) and how
-one host instruction is stepped: the x86-64 trap flag, or on arm64, which
-has no flag a signal handler can set:
+one host instruction is stepped. x86-64 uses the trap flag; on arm64 the
+instruction runs in place, with temporary traps at possible successor
+addresses. Hitting one removes the temporary traps and rearms the breakpoint
+or closes the watched page again. The arm64 successor calculation is:
 
-<!-- docgen:code file=runtime/core/gdbtrap.c region=arm64-step -->
+<!-- docgen:code file=runtime/host/code_trap.h symbol=successors -->
 ```c
-* arm64 has no trap flag a signal handler can set (single-step is ptrace's), so one host instruction is stepped by
-* planting a second trap at every instruction that can run after it: the next one, or for a branch its targets from
-* the saved registers (B and BL, both ways of B.cond, CBZ, CBNZ, TBZ and TBNZ, and the register of BR, BLR and RET).
-* The instruction itself runs in place, so PC-relative ones (ADR, ADRP, LDR literal) are right. When one of the
-* planted traps is hit, all of them go and the breakpoint is set again, or the watched page closed again and a hit
-* reported.
+static int successors(uint32_t insn, uint64_t pc, const uint64_t *x, uint64_t out[2])
+{
+    if ((insn & 0x7c000000u) == 0x14000000u) {
+        out[0] = pc + (uint64_t)(sext(insn & 0x3ffffffu, 26) * 4);
+        return 1;
+    }
+    if ((insn & 0xff000010u) == 0x54000000u || (insn & 0x7e000000u) == 0x34000000u) {
+        out[0] = pc + 4;
+        out[1] = pc + (uint64_t)(sext(insn >> 5 & 0x7ffffu, 19) * 4);
+        return 2;
+    }
+    if ((insn & 0x7e000000u) == 0x36000000u) {
+        out[0] = pc + 4;
+        out[1] = pc + (uint64_t)(sext(insn >> 5 & 0x3fffu, 14) * 4);
+        return 2;
+    }
+    if ((insn & 0xff9ffc1fu) == 0xd61f0000u || (insn & 0xfffffc1fu) == 0xd65f0000u) {
+        unsigned rn = insn >> 5 & 31u;
+        out[0] = rn == 31 ? 0 : x[rn];
+        return out[0] ? 1 : 0;
+    }
+    out[0] = pc + 4;
+    return 1;
+}
 ```
 <!-- /docgen:code -->
+
+To replace a host instruction, the runtime patches a writable copy of the
+code page, makes the copy executable, then swaps it into place while peer
+threads are parked (`runtime/host/code_park.h`).
 
 ## How a stop works
 
@@ -299,8 +323,9 @@ static int break_set(uint64_t a, bool on)
     for (int i = 0; i < MAX_BREAKS; i++) {
         if (G.bp[i].on && G.bp[i].guest == a) {
             if (!on) {
+                if (!rl_gdbtrap_try_disarm(G.bp[i].host, G.bp[i].orig))
+                    return 16;
                 G.bp[i].on = false;
-                rl_gdbtrap_disarm(G.bp[i].host, G.bp[i].orig);
             }
             return 0;
         }
@@ -317,7 +342,8 @@ static int break_set(uint64_t a, bool on)
     breakpoint *b = &G.bp[free_slot];
     b->guest = a;
     b->host = (uint8_t *)(uintptr_t)h.fn->fn;
-    b->orig = rl_gdbtrap_arm(b->host);
+    if (!rl_gdbtrap_try_arm(b->host, &b->orig))
+        return 16;
     b->on = true;
     return 0;
 }

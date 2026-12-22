@@ -127,7 +127,7 @@ pub fn decompress(flavor: Flavor, src: &[u8], size: usize) -> Result<Vec<u8>> {
         flavor,
         src,
         at: 0,
-        out: Vec::with_capacity(size),
+        out: Vec::new(),
         limit: size,
         huf: None,
         tables: [None, None, None],
@@ -239,11 +239,11 @@ impl Frame<'_> {
         Ok(())
     }
 
-    fn room(&self, n: usize) -> Result<()> {
-        if n > BLOCK_MAX || self.out.len() + n > self.limit {
+    fn room(&mut self, n: usize) -> Result<()> {
+        if n > BLOCK_MAX {
             return bad("output larger than the expected size");
         }
-        Ok(())
+        self.room_total(n)
     }
 
     fn emit_from(&mut self, start: usize, n: usize) -> Result<()> {
@@ -468,11 +468,13 @@ impl Frame<'_> {
         Ok(())
     }
 
-    fn room_total(&self, n: usize) -> Result<()> {
-        if self.out.len() + n > self.limit {
+    fn room_total(&mut self, n: usize) -> Result<()> {
+        if n > self.limit.saturating_sub(self.out.len()) {
             return bad("output larger than the expected size");
         }
-        Ok(())
+        self.out
+            .try_reserve(n)
+            .map_err(|e| Error::Format(format!("zstd: cannot reserve output: {e}")))
     }
 
     fn offset(&mut self, ofv: u64, ll: usize) -> Result<usize> {

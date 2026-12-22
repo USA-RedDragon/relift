@@ -150,6 +150,17 @@ pub struct Deps {
 }
 
 impl Deps {
+    pub(crate) fn moltenvk(cache: &Path, target: Target) -> PathBuf {
+        cache
+            .join("sdk/moltenvk")
+            .join(target.sdk_dir)
+            .join("lib/libMoltenVK.a")
+    }
+
+    pub(crate) fn required(cache: &Path, target: Target) -> bool {
+        target.sdk != "macosx" || cache.join("sdk/sdl3").join(target.sdk_dir).exists()
+    }
+
     /// SDL3 and libopus for `t` under the cache's `sdk/` directory.
     ///
     /// # Errors
@@ -158,12 +169,7 @@ impl Deps {
     pub fn find(cache_root: &Path, t: Target) -> Result<Self, BoxError> {
         let sdl = cache_root.join("sdk").join("sdl3").join(t.sdk_dir);
         let opus = cache_root.join("sdk").join("opus").join(t.sdk_dir);
-        let mvk = cache_root
-            .join("sdk")
-            .join("moltenvk")
-            .join(t.sdk_dir)
-            .join("lib")
-            .join("libMoltenVK.a");
+        let mvk = Self::moltenvk(cache_root, t);
         let d = Self {
             sdl3_include: sdl.join("include"),
             sdl3_lib: sdl.join("lib").join("libSDL3.a"),
@@ -300,12 +306,11 @@ impl IosBuild {
             },
             None => Xcode::find(target)?,
         };
-        let deps =
-            if target.sdk == "macosx" && !cache.join("sdk/sdl3").join(target.sdk_dir).exists() {
-                Deps::default()
-            } else {
-                Deps::find(&cache, target)?
-            };
+        let deps = if Deps::required(&cache, target) {
+            Deps::find(&cache, target)?
+        } else {
+            Deps::default()
+        };
         let (signing, profiles) =
             if target.simulator() || target.sdk == "macosx" || !cfg!(target_os = "macos") {
                 (Signing::AdHoc, Vec::new())
@@ -348,15 +353,18 @@ impl IosBuild {
     }
 
     /// The compiler command for the target.
-    #[must_use]
-    pub fn cc(&self) -> Vec<String> {
-        vec![
-            self.xcode.clang.display().to_string(),
+    ///
+    /// # Errors
+    ///
+    /// The compiler path is not valid UTF-8.
+    pub fn cc(&self) -> Result<Vec<String>, BoxError> {
+        Ok(vec![
+            relift_build::compiler_path(&self.xcode.clang)?,
             "-target".into(),
             self.target.clang.into(),
             "-isysroot".into(),
             self.xcode.sysroot.display().to_string(),
-        ]
+        ])
     }
 
     /// The system libraries and frameworks a program links.
@@ -368,27 +376,7 @@ impl IosBuild {
             if self.deps.sdl3_lib.as_os_str().is_empty() {
                 return v;
             }
-            &[
-                "AppKit",
-                "AudioToolbox",
-                "AVFoundation",
-                "Carbon",
-                "Cocoa",
-                "CoreAudio",
-                "CoreFoundation",
-                "CoreGraphics",
-                "CoreHaptics",
-                "CoreMedia",
-                "CoreVideo",
-                "ForceFeedback",
-                "Foundation",
-                "GameController",
-                "IOKit",
-                "IOSurface",
-                "Metal",
-                "QuartzCore",
-                "UniformTypeIdentifiers",
-            ][..]
+            MAC_FRAMEWORKS
         } else {
             FRAMEWORKS
         };
@@ -399,6 +387,28 @@ impl IosBuild {
         v
     }
 }
+
+pub(crate) const MAC_FRAMEWORKS: &[&str] = &[
+    "AppKit",
+    "AudioToolbox",
+    "AVFoundation",
+    "Carbon",
+    "Cocoa",
+    "CoreAudio",
+    "CoreFoundation",
+    "CoreGraphics",
+    "CoreHaptics",
+    "CoreMedia",
+    "CoreVideo",
+    "ForceFeedback",
+    "Foundation",
+    "GameController",
+    "IOKit",
+    "IOSurface",
+    "Metal",
+    "QuartzCore",
+    "UniformTypeIdentifiers",
+];
 
 /// What the static SDL3 and MoltenVK need from the system.
 pub(crate) const FRAMEWORKS: &[&str] = &[

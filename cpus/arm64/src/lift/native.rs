@@ -137,22 +137,33 @@ pub fn lift(insn: Insn, pc: u64) -> Option<Block> {
     ))
 }
 
-/// The intrinsic of a whole-register vector FADD, FSUB or FMUL (.4S or .2D, `Q` set), or `None`. Each lane of the
-/// intrinsic is the scalar operation the generated template runs on that lane, so the template's guards hold for it.
+/// The packed vector FP intrinsic for the instruction, if one is available.
+/// Each output lane uses the scalar operation of the generated template, so its guards still hold.
 pub fn vfp_intrinsic(insn: &Insn) -> Option<&'static str> {
     use Encoding::*;
     if !matches!(
         insn.encoding,
-        FADD_asimdsame_only | FSUB_asimdsame_only | FMUL_asimdsame_only
-    ) || insn.get("Q") != 1
-    {
+        FADD_asimdsame_only
+            | FADDP_asimdsame_only
+            | FSUB_asimdsame_only
+            | FMUL_asimdsame_only
+            | FDIV_asimdsame_only
+            | FMLA_asimdsame_only
+    ) {
         return None;
     }
     let d = insn.get("sz") == 1;
+    if insn.get("Q") == 0 {
+        return (insn.encoding == FADDP_asimdsame_only && !d).then_some("arm64.vfaddp32x2");
+    }
     Some(match (insn.encoding, d) {
+        (FADDP_asimdsame_only, false) => "arm64.vfaddp32x4",
+        (FADDP_asimdsame_only, true) => "arm64.vfaddp64x2",
         (FADD_asimdsame_only, false) => "arm64.vfadd32x4",
         (FSUB_asimdsame_only, false) => "arm64.vfsub32x4",
         (FMUL_asimdsame_only, false) => "arm64.vfmul32x4",
+        (FDIV_asimdsame_only, false) => "arm64.vfdiv32x4",
+        (FMLA_asimdsame_only, false) => "arm64.vfmuladd32x4",
         (FADD_asimdsame_only, true) => "arm64.vfadd64x2",
         (FSUB_asimdsame_only, true) => "arm64.vfsub64x2",
         (FMUL_asimdsame_only, true) => "arm64.vfmul64x2",
@@ -161,10 +172,15 @@ pub fn vfp_intrinsic(insn: &Insn) -> Option<&'static str> {
 }
 
 /// The vector FP intrinsic names of [`vfp_intrinsic`].
-pub const VFP_NAMES: [&str; 6] = [
+pub const VFP_NAMES: [&str; 11] = [
+    "arm64.vfaddp32x2",
+    "arm64.vfaddp32x4",
+    "arm64.vfaddp64x2",
     "arm64.vfadd32x4",
     "arm64.vfsub32x4",
     "arm64.vfmul32x4",
+    "arm64.vfdiv32x4",
+    "arm64.vfmuladd32x4",
     "arm64.vfadd64x2",
     "arm64.vfsub64x2",
     "arm64.vfmul64x2",
@@ -176,6 +192,12 @@ pub fn lift_vfp(insn: &Insn, name: &'static str, b: &mut Builder) {
     let n = b.get(regs::vreg(insn.get("Rn")));
     let m = b.get(regs::vreg(insn.get("Rm")));
     let fpcr = b.get(regs::FPCR);
-    let r = b.intrinsic(name, &[n, m, fpcr], Some(Width::W128));
-    b.set(regs::vreg(insn.get("Rd")), r);
+    let d = regs::vreg(insn.get("Rd"));
+    let r = if insn.encoding == Encoding::FMLA_asimdsame_only {
+        let addend = b.get(d);
+        b.intrinsic(name, &[addend, n, m, fpcr], Some(Width::W128))
+    } else {
+        b.intrinsic(name, &[n, m, fpcr], Some(Width::W128))
+    };
+    b.set(d, r);
 }

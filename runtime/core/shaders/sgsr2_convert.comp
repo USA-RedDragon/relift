@@ -1,0 +1,56 @@
+#version 450
+/**
+ * @file sgsr2_convert.comp
+ * @brief Snapdragon Game Super Resolution 2, two-pass compute variant, adapted from Qualcomm's sgsr2_convert.comp.
+ * Copyright (c) 2024, Qualcomm Innovation Center, Inc. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause (runtime/third_party/sgsr/LICENSE)
+ */
+#include "sgsr2.glsl"
+layout(binding = 0) uniform texture2D color_img;
+layout(binding = 1) uniform texture2D depth_img;
+layout(binding = 2) uniform texture2D motion_img;
+layout(binding = 4, rgba16f) uniform writeonly image2D motion_depth;
+layout(binding = 5, r32ui) uniform writeonly uimage2D packed_color;
+
+vec4 depths(ivec2 p)
+{
+    vec4 z;
+    ivec2 extent = textureSize(depth_img, 0);
+    if (all(lessThan(p, pc.render)) || all(equal(extent, pc.render))) {
+        z = textureGather(sampler2D(depth_img, clamp_sampler), vec2(p) / vec2(extent));
+    } else {
+        z.x = texelFetch(depth_img, clamp(p + ivec2(-1, 0), ivec2(0), pc.render - 1), 0).x;
+        z.y = texelFetch(depth_img, clamp(p, ivec2(0), pc.render - 1), 0).x;
+        z.z = texelFetch(depth_img, clamp(p + ivec2(0, -1), ivec2(0), pc.render - 1), 0).x;
+        z.w = texelFetch(depth_img, clamp(p - 1, ivec2(0), pc.render - 1), 0).x;
+    }
+    return (pc.flags & INVERTED) != 0 ? 1.0 - z : z;
+}
+float nearest(vec4 z) { return min(min(z.x, z.y), min(z.z, z.w)); }
+
+void main()
+{
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, pc.render))) return;
+    vec4 tl = depths(p), tr = depths(p + ivec2(2, 0));
+    vec4 bl = depths(p + ivec2(0, 2)), br = depths(p + 2);
+    float center = nearest(vec4(tl.y, tr.x, bl.z, br.w));
+    float clip = 0.0;
+    if (center < 1.0 - 1e-5) {
+        vec4 z = vec4(nearest(tl), nearest(tr), nearest(bl), nearest(br));
+        float fov = 0.577350269 * float(pc.render.x) / float(pc.render.y);
+        float separation = 1.37e-5 * fov * length(vec2(pc.render)) * (1.0 - center);
+        clip = 1.0 - dot(clamp(separation / (abs(center - z) + 1.19e-7), 0.0, 1.0), vec4(0.25));
+    }
+    ivec2 q = (pc.flags & MOTION_DISPLAY) != 0 ? ivec2((vec2(p) + 0.5) * pc.display / pc.render) : p;
+    vec2 motion = -2.0 * (texelFetch(motion_img, q, 0).xy * pc.motion_scale - pc.motion_jitter);
+    vec3 rgb = max(texelFetch(color_img, p, 0).rgb, vec3(0.0));
+    float peak = max(max(rgb.r, rgb.g), rgb.b) + pc.exposure;
+    rgb /= peak;
+    float y = dot(rgb, vec3(0.25, 0.5, 0.25));
+    float co = clamp(0.5 * (rgb.r - rgb.b) + 0.5, 0.0, 1.0);
+    float cg = clamp(y + co - rgb.r, 0.0, 1.0);
+    uvec3 bits = uvec3(vec3(y, co, cg) * vec3(2047.5, 2047.5, 1023.5));
+    imageStore(packed_color, p, uvec4((bits.x << 21) | (bits.y << 10) | bits.z));
+    imageStore(motion_depth, p, vec4(motion, clip, peak));
+}

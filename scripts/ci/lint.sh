@@ -13,6 +13,7 @@ bash scripts/ci/meta-jq-test.sh
 bash scripts/ci/ps4-sources-test.sh
 bash scripts/ci/zig-shims-test.sh
 bash scripts/ci/all-lock-test.sh
+python3 -I scripts/ci/test_mac_run.py
 bash scripts/ci/all-jobs-test.sh
 bash scripts/ci/tracked-logs-test.sh
 python3 -I runtime/tools/cross/test_apple_sdk.py
@@ -35,6 +36,7 @@ cargo clippy --manifest-path check/oracle/rustyboi/Cargo.toml --all-targets --al
 cargo clippy --manifest-path cpus/rtcode/Cargo.toml --all-targets --locked -- -D warnings
 cargo clippy --manifest-path cpus/rtcode/Cargo.toml --all-targets --no-default-features --features x86 --locked -- -D warnings
 
+cargo test -p relift --locked --test menu_font -- --exact shipped_font_matches_pinned_sources
 cargo test -p relift --locked --test workspace_charter --test unsafe_roster --test funnels
 
 java_work="$CI_WORK/android-java-tests"
@@ -42,9 +44,11 @@ rm -rf "$java_work"
 mkdir -p "$java_work/classes" "$java_work/tmp"
 javac -Xlint:all -Werror -d "$java_work/classes" \
   relift/src/android/java/GameData.java relift/src/android/test/GameDataTest.java \
-  relift/src/android/java/SettingsFile.java relift/src/android/test/SettingsFileTest.java
+  relift/src/android/java/SettingsFile.java relift/src/android/test/SettingsFileTest.java \
+  relift/src/android/java/SecondScreenPolicy.java relift/src/android/test/SecondScreenPolicyTest.java
 java -Djava.io.tmpdir="$java_work/tmp" -cp "$java_work/classes" dev.relift.app.GameDataTest
 java -Djava.io.tmpdir="$java_work/tmp" -cp "$java_work/classes" dev.relift.app.SettingsFileTest
+java -Djava.io.tmpdir="$java_work/tmp" -cp "$java_work/classes" dev.relift.app.SecondScreenPolicyTest
 
 version=$(grep -A1 '^name = "configulator-rs"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
 cfg_root="$CI_WORK/configulator-$version"

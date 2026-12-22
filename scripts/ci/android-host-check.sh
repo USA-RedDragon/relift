@@ -19,6 +19,7 @@ fi
   exit 1
 }
 clang="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+ANDROID_NDK_ROOT="$ndk" TMPDIR="${TMPDIR:-$CI_WORK}" sh runtime/cpus/arm64/tests/native_android_tls.sh
 
 ver=$(sed -n 's/^SDL_VERSION = "\(.*\)"/\1/p' runtime/tools/cross/android_deps.py)
 sha=$(sed -n 's/^SDL_SHA256 = "\(.*\)"/\1/p' runtime/tools/cross/android_deps.py)

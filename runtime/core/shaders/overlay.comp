@@ -5,7 +5,8 @@
  * swapchain pixels) in place: frame = overlay + frame * (1 - overlay alpha), in the stored encoding, as the SDL
  * renderer blends it. The frame is turned by the swapchain's transform and the overlay is not: each frame pixel finds
  * its view pixel by the turn (0 none, 1 a quarter, 2 a half, 3 three quarters, as present.c's pack_turned). swap_rb
- * writes the result in BGRA order for a BGRA swapchain.
+ * bit 0 requests BGRA order. Bits 1–2 turn the finished image into a separate portrait range;
+ * bit 3 retains an unturned copy for readback.
  */
 
 layout(local_size_x = 16, local_size_y = 16) in;
@@ -18,7 +19,36 @@ layout(push_constant) uniform Params {
     uint view_w, view_h;
     uint over_w, over_h;
     uint turn, swap_rb;
+    float peak, paper;
+    uint fx_x, fx_y, fx_w, fx_h;
+    float fx_strength;
 } pc;
+
+vec3 linear709(vec3 s)
+{
+    return mix(s / 12.92, pow((s + 0.055) / 1.055, vec3(2.4)), greaterThan(s, vec3(0.04045)));
+}
+
+vec3 expand(vec3 rgb)
+{
+    float y = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+    float t = max(2.0 * y - 1.0, 0.0);
+    return rgb * (pc.paper + (pc.peak - pc.paper) * t * t);
+}
+
+uint hdr10(vec3 nits)
+{
+    vec3 wide = mat3(0.627404, 0.069097, 0.016391,
+                     0.329283, 0.919540, 0.088013,
+                     0.043313, 0.011363, 0.895596) * nits;
+    vec3 p = pow(wide / 10000.0, vec3(2610.0 / 16384.0));
+    vec3 pq = pow((3424.0 / 4096.0 + (2413.0 / 128.0) * p) /
+                  (1.0 + (2392.0 / 128.0) * p), vec3(2523.0 / 32.0));
+    uvec3 q = uvec3(round(1023.0 * pq));
+    if ((pc.swap_rb & 1u) != 0u)
+        q = q.bgr;
+    return 0xc0000000u | (q.b << 20) | (q.g << 10) | q.r;
+}
 
 void main()
 {
@@ -38,22 +68,44 @@ void main()
     }
     uint at = y * pc.width + x;
     uint f = frame[at];
-    if (vx < pc.over_w && vy < pc.over_h) {
-        uint o = overlay[vy * pc.over_w + vx];
-        uint a = o >> 24;
-        if (a == 255u) {
-            f = o;
-        } else if (o != 0u) {
-            uint k = 255u - a, r = 0u;
-            for (uint s = 0u; s < 24u; s += 8u) {
-                uint c = ((o >> s) & 255u) + (((f >> s) & 255u) * k + 127u) / 255u;
-                r |= min(c, 255u) << s;
-            }
-            f = r;
-        }
+    uint outputTurn = (pc.swap_rb >> 1u) & 3u;
+    uint base = pc.width * pc.height;
+    if (pc.fx_strength > 0.0 && x >= pc.fx_x && y >= pc.fx_y && x - pc.fx_x < pc.fx_w && y - pc.fx_y < pc.fx_h) {
+        uint fx_base = base * (outputTurn == 0u ? 1u : 2u);
+        uint filtered = frame[fx_base + (y - pc.fx_y) * pc.fx_w + x - pc.fx_x];
+        f = packUnorm4x8(mix(unpackUnorm4x8(f), unpackUnorm4x8(filtered), pc.fx_strength));
     }
-    f |= 0xff000000u;
-    if (pc.swap_rb != 0u)
-        f = (f & 0xff00ff00u) | ((f & 0xffu) << 16) | ((f >> 16) & 0xffu);
-    frame[at] = f;
+    if (pc.peak > 0.0) {
+        vec3 nits = expand(linear709(unpackUnorm4x8(f).rgb));
+        if (vx < pc.over_w && vy < pc.over_h) {
+            vec4 ui = unpackUnorm4x8(overlay[vy * pc.over_w + vx]);
+            if (ui.a > 0.0)
+                nits = mix(nits, pc.paper * linear709(min(ui.rgb / ui.a, vec3(1))), ui.a);
+        }
+        f = hdr10(nits);
+    } else {
+        if (vx < pc.over_w && vy < pc.over_h) {
+            uint o = overlay[vy * pc.over_w + vx];
+            uint a = o >> 24;
+            if (a == 255u) {
+                f = o;
+            } else if (o != 0u) {
+                uint k = 255u - a, r = 0u;
+                for (uint s = 0u; s < 24u; s += 8u) {
+                    uint c = ((o >> s) & 255u) + (((f >> s) & 255u) * k + 127u) / 255u;
+                    r |= min(c, 255u) << s;
+                }
+                f = r;
+            }
+        }
+        f |= 0xff000000u;
+        if ((pc.swap_rb & 1u) != 0u)
+            f = (f & 0xff00ff00u) | ((f & 0xffu) << 16) | ((f >> 16) & 0xffu);
+    }
+    if (outputTurn == 1u)
+        frame[base + x * pc.height + pc.height - 1u - y] = f;
+    else if (outputTurn == 3u)
+        frame[base + (pc.width - 1u - x) * pc.height + y] = f;
+    if (outputTurn == 0u || (pc.swap_rb & 8u) != 0u)
+        frame[at] = f;
 }

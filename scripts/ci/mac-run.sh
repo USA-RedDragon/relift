@@ -67,7 +67,9 @@ if [ "$(cat "$cache/.run" 2>/dev/null)" != "$run" ]; then
   rm -rf "$cache/target/tmp"
   if [ -d "$cache/target" ]; then
     while read -r name; do
-      find "$cache/target" -maxdepth 4 -path "*/.fingerprint/$name-*" -prune -exec rm -rf {} +
+      find "$cache/target" -maxdepth 4 -type d \
+        \( -path "*/.fingerprint/$name-*" -o -path "*/build/$name" \) \
+        -prune -exec rm -rf {} +
     done < <(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[].name')
   fi
   printf %s "$run" >"$cache/.run"

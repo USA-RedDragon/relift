@@ -361,6 +361,89 @@ fn replacing_a_linked_archive_relinks_without_recompiling() {
     }
 }
 
+#[test]
+fn zig_archive_links_coff_without_a_shell_and_removes_old_members() {
+    let (Some(zig), Some(ninja)) = (
+        relift_build::find_tool("zig"),
+        relift_build::find_tool("ninja"),
+    ) else {
+        relift_build::skip_test("need zig and ninja");
+        return;
+    };
+    for ninja in [None, Some(ninja.as_path())] {
+        let dir = BuildDir(Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+            "archive-coff-{}-{}",
+            std::process::id(),
+            ninja.is_some()
+        )));
+        std::fs::create_dir_all(&dir.0).unwrap();
+        let compile = |name: &str| {
+            let src = dir.0.join(format!("{name}.c"));
+            relift_cache::write_if_changed(
+                &src,
+                format!("__declspec(dllexport) int {name}(void) {{ return 3; }}\n").as_bytes(),
+            )
+            .unwrap();
+            Compile {
+                src,
+                obj: dir.0.join(format!("{name}.o")),
+                flags: vec![],
+                stage: 0,
+                pool: None,
+            }
+        };
+        let mut plan = Plan {
+            cc: vec![
+                zig.display().to_string(),
+                "cc".into(),
+                "-target".into(),
+                "x86_64-windows-gnu".into(),
+            ],
+            asm: None,
+            compiles: vec![compile("retain_this_symbol"), compile("remove_this_symbol")],
+            output: dir.0.join("fixture.dll"),
+            link_flags: vec![
+                "-shared".into(),
+                "-nostdlib".into(),
+                "-Wl,--no-entry".into(),
+            ],
+            link_inputs: vec![],
+            pools: vec![],
+            root: Some(dir.0.clone()),
+        };
+        let build = |plan: &Plan| {
+            let objects = plan.compiles.iter().map(|c| c.obj.clone()).collect();
+            let options = relift_build::BuildOptions {
+                env: &[],
+                archived: Some(&objects),
+            };
+            relift_build::build_with_env(plan, &dir.0, ninja, 1, options, &mut |_| {}).unwrap();
+            let bytes = std::fs::read(&plan.output).unwrap();
+            assert!(bytes.starts_with(b"MZ"));
+            assert!(bytes.windows(18).any(|w| w == b"retain_this_symbol"));
+            bytes.windows(18).any(|w| w == b"remove_this_symbol")
+        };
+        assert!(build(&plan));
+        let archive = dir.0.join("librelift_rt.a");
+        let modified = std::fs::metadata(&archive).unwrap().modified().unwrap();
+        assert!(build(&plan));
+        assert_eq!(
+            std::fs::metadata(&archive).unwrap().modified().unwrap(),
+            modified
+        );
+        if ninja.is_some() {
+            let recipe = std::fs::read_to_string(dir.0.join("build.ninja")).unwrap();
+            assert!(recipe.contains("build archive_inputs: phony"));
+            assert!(recipe.contains("--whole-archive"));
+            assert!(
+                !recipe.contains(" ar ") && !recipe.contains(" rm ") && !recipe.contains("cmd /")
+            );
+        }
+        plan.compiles.pop();
+        assert!(!build(&plan));
+    }
+}
+
 // COFF linkers do not support the relocatable link used for the intermediate.
 #[cfg(not(windows))]
 fn chained_graph(dir: &Path, cc: &Path) -> Graph {

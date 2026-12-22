@@ -590,6 +590,44 @@ pub enum HintMode {
     None,
 }
 
+/// The optional GNU build ID identifies the linked host image, not the
+/// embedded recipe digest. Use the host's note reader when available.
+fn host_build(out: &Path) -> Option<String> {
+    let exe = out.join(crate::progname::program());
+    if !exe.is_file() {
+        return None;
+    }
+    let tool =
+        relift_build::find_tool("readelf").or_else(|| relift_build::find_tool("llvm-readelf"))?;
+    let result = relift_proc::command(tool)
+        .env("LC_ALL", "C")
+        .arg("-n")
+        .arg(exe.canonicalize().ok()?)
+        .output()
+        .ok()?;
+    if !result.status.success() {
+        return None;
+    }
+    let notes = std::str::from_utf8(&result.stdout).ok()?;
+    let id = notes
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("Build ID: "))?;
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit())).then(|| id.to_owned())
+}
+
+/// The base changes with ASLR; compare only the native linker ID.
+fn host_comparison(program: &str, local: &str) -> Option<String> {
+    let (reported, _) = program.strip_prefix("build ")?.split_once(" base ")?;
+    if reported.is_empty() || !reported.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(if reported.eq_ignore_ascii_case(local) {
+        "host build matches the local executable".to_string()
+    } else {
+        format!("host build mismatch: local executable has build {local}")
+    })
+}
+
 /// The text `relift report` prints for report `r` with the build directory
 /// `out` (None: report only).
 #[must_use]
@@ -601,6 +639,7 @@ pub fn explain(r: &Report, out: Option<&Path>) -> String {
         "relift",
         "game",
         "build",
+        "host program",
         "guest",
         "mods",
         "code mods",
@@ -610,6 +649,12 @@ pub fn explain(r: &Report, out: Option<&Path>) -> String {
         if let Some(v) = r.get(k) {
             let _ = writeln!(t, "  {k}: {v}");
         }
+    }
+    if let Some(program) = r.get("host program")
+        && let Some(local) = out.and_then(host_build)
+        && let Some(note) = host_comparison(program, &local)
+    {
+        let _ = writeln!(t, "  {note}");
     }
     let _ = writeln!(t);
     let transfer = r.get("transfer").unwrap_or("none");
@@ -1055,6 +1100,36 @@ mod tests {
     fn a_cut_or_foreign_file_is_refused() {
         assert!(Report::parse("hello\n").is_err());
         assert!(Report::parse(&SAMPLE[..SAMPLE.len() - 14]).is_err());
+    }
+
+    #[test]
+    fn the_explanation_keeps_the_native_identity_separate_from_the_recipe() {
+        let report = Report::parse(
+            "relift stop report 1\nbuild: recipe\nhost program: build abcd base 0x4000\nend of report\n",
+        )
+        .expect("parses");
+        let text = explain(&report, None);
+        assert!(text.contains("  build: recipe\n"), "{text}");
+        assert!(
+            text.contains("  host program: build abcd base 0x4000\n"),
+            "{text}"
+        );
+        let old = Report::parse(SAMPLE).expect("parses");
+        assert!(!explain(&old, None).contains("host program"));
+    }
+
+    #[test]
+    fn native_build_comparison_ignores_the_load_address() {
+        let host = "build abcd base 0x8000";
+        assert_eq!(
+            host_comparison(host, "ABCD").as_deref(),
+            Some("host build matches the local executable")
+        );
+        assert_eq!(
+            host_comparison(host, "1234").as_deref(),
+            Some("host build mismatch: local executable has build 1234")
+        );
+        assert_eq!(host_comparison("build ? base 0x0", "abcd"), None);
     }
 
     #[test]

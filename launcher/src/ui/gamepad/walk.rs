@@ -1,5 +1,7 @@
 //! Exercise real egui responses. The queue can finish on cue and never runs a game.
 use super::{inject, Buttons, Family};
+#[cfg(not(target_arch = "wasm32"))]
+mod capture;
 use crate::{
     BuildQueue, BuildRequest, Entry, Job, JobId, Launcher, LibrarySource, LibraryView, QueueEvent,
     QueueSink,
@@ -47,6 +49,22 @@ impl QueueSink for Jobs {
     fn jobs(&self) -> Vec<Job> {
         self.0.jobs().to_vec()
     }
+    fn move_job_up(&mut self, id: JobId) -> bool {
+        self.0.move_up(id).unwrap()
+    }
+    fn dismiss_job(&mut self, id: JobId) -> bool {
+        self.0.dismiss(id).is_ok()
+    }
+    fn can_pause_job(&self, id: JobId) -> bool {
+        self.0.job(id).is_some_and(Job::can_pause)
+    }
+    fn pause_job(&mut self, id: JobId, on: bool) {
+        self.0.job_mut(id).unwrap().progress.pause = if on {
+            crate::jobs::BuildPause::Held
+        } else {
+            crate::jobs::BuildPause::Running
+        };
+    }
     fn cancel_job(&mut self, _: JobId) {
         panic!("Cancel must require confirmation")
     }
@@ -59,6 +77,7 @@ struct Walk {
     jobs: Jobs,
     size: Vec2,
     frame: FullOutput,
+    textures: egui::TexturesDelta,
 }
 impl Walk {
     fn new(width: u16) -> Self {
@@ -69,6 +88,7 @@ impl Walk {
             jobs: Jobs::default(),
             size: Vec2::new(width.into(), if width == 390 { 844. } else { 800. }),
             frame: Default::default(),
+            textures: Default::default(),
         };
         w.draw(Default::default());
         w
@@ -78,6 +98,8 @@ impl Walk {
         self.frame = self
             .ctx
             .run_ui(input, |ui| self.app.show(ui, &Library, &mut self.jobs));
+        self.textures
+            .append(std::mem::take(&mut self.frame.textures_delta));
     }
     fn press(&mut self, button: Button) {
         let mut raw = RawInput::default();
@@ -148,6 +170,83 @@ impl Walk {
     }
 }
 
+fn populate_queue(w: &mut Walk) -> [JobId; 4] {
+    let push = |q: &mut BuildQueue, title: &str| {
+        let id = q.enqueue(title, "", &[], &[]);
+        q.job_mut(id).unwrap().request = Some(BuildRequest {
+            cache_namespace: None,
+            kind: crate::platform::BuildKind::Game,
+            library: None,
+            inputs: None,
+            title: title.into(),
+            project: title.into(),
+            commands: vec![],
+            target_ms: vec![],
+            host_dir: None,
+            targets: "Linux x86-64".into(),
+            runtime: String::new(),
+            source: None,
+            originals: Default::default(),
+            web_jobs: 0,
+        });
+        id
+    };
+    let q = &mut w.jobs.0;
+    let done = push(q, "Finished build");
+    assert_eq!(q.start_next(), Some(done));
+    q.complete(done).unwrap();
+    let active = push(q, "Program build");
+    assert_eq!(q.start_next(), Some(active));
+    assert!(q
+        .job_mut(active)
+        .unwrap()
+        .progress
+        .event(r#"{"row":"game","stage":"build","done":48,"total":100}"#));
+    let a = push(q, "Library build");
+    let b = push(q, "Game build");
+    w.app.queue_open = true;
+    w.settle();
+    [active, a, b, done]
+}
+
+#[test]
+fn controller_can_pause_resume_reorder_and_dismiss_queue_rows() {
+    for width in [1280, 390] {
+        let mut w = Walk::new(width);
+        let [active, a, b, done] = populate_queue(&mut w);
+        w.press(DPadDown);
+        w.check("pause", "Pause");
+        w.press(South);
+        assert_eq!(
+            w.jobs.0.job(active).unwrap().progress.pause,
+            crate::jobs::BuildPause::Held
+        );
+        w.check("resume", "Resume");
+        w.press(South);
+        assert_eq!(
+            w.jobs.0.job(active).unwrap().progress.pause,
+            crate::jobs::BuildPause::Running
+        );
+        w.press(DPadDown);
+        w.press(DPadDown);
+        if !w.text(w.focus()).contains("Move up") {
+            w.press(DPadLeft);
+        }
+        w.check("move up", "Move up");
+        w.press(South);
+        assert_eq!(w.jobs.0.waiting().map(Job::id).collect::<Vec<_>>(), [b, a]);
+        w.check("focus follows the moved job", "Remove");
+        w.press(DPadDown);
+        w.press(DPadDown);
+        if !w.text(w.focus()).contains("Dismiss") {
+            w.press(DPadRight);
+        }
+        w.check("dismiss", "Dismiss");
+        w.press(South);
+        assert!(w.jobs.0.job(done).is_none());
+    }
+}
+
 #[test]
 fn release_offer_is_controller_ready_without_missing_glyphs() {
     for width in [1280, 390] {
@@ -167,7 +266,7 @@ fn release_offer_is_controller_ready_without_missing_glyphs() {
             "The launcher typeface has no arrow glyph; use a vector."
         );
         w.press(DPadDown);
-        w.check("automatic", "Check automatically");
+        w.check("automatic", "Check for launcher updates automatically");
         w.press(DPadDown);
         w.check("accept", "Update");
         w.press(DPadRight);
@@ -240,15 +339,16 @@ fn library_activity_and_preferences() {
         w.press(RightTrigger);
         w.check("get", "Get components");
         w.press(DPadDown);
+        w.check("cli-only", "Install relift CLI only");
+        w.press(if width == 390 { DPadDown } else { DPadRight });
         w.check("releases", "Get launcher releases");
-        w.press(DPadDown);
-        w.check("cli", "relift CLI");
-        if width == 390 {
-            w.press(DPadDown);
-            w.check("cli-only", "Install relift CLI only");
+        if width != 390 {
+            w.press(DPadLeft);
         }
         w.press(DPadDown);
-        w.check("toggle", if width == 390 { "All" } else { "Game Boy" });
+        w.check("cli", "Also get the relift CLI");
+        w.press(DPadDown);
+        w.check("toggle", "Game Boy");
         w.press(RightTrigger);
         w.check("installed", "Installed");
         w.press(DPadDown);
@@ -259,9 +359,9 @@ fn library_activity_and_preferences() {
         w.press(Start);
         w.check("preferences", "Updates");
         w.press(East);
+        w.check("automatic", "Check for launcher updates automatically");
+        w.press(DPadUp);
         w.check("updates", "Check now");
-        w.press(DPadDown);
-        w.check("automatic", "Check automatically");
         w.press(South);
         w.check("return to settings", "Updates");
         w.press(DPadDown);
@@ -271,6 +371,33 @@ fn library_activity_and_preferences() {
         assert!(!w.text(Rect::EVERYTHING).contains("XeSS"));
         w.press(South);
         w.check("return", "Upscalers and add-ons");
+        w.press(DPadDown);
+        w.check("licenses settings tile", "Licenses");
+        w.press(East);
+        assert!(w.shown("Downloaded components"));
+        if width == 1280 {
+            for _ in 0..9 {
+                w.press(DPadDown);
+            }
+            assert!(w.shown("Screen shaders"));
+            assert!(w.text(w.focus()).contains("librashader"));
+            for _ in 0..9 {
+                w.press(DPadUp);
+            }
+        }
+        assert!(w.text(w.focus()).contains("relift Launcher"));
+        w.press(DPadDown);
+        assert!(w.text(w.focus()).contains("relift command-line tool"));
+        w.press(East);
+        assert!(w.shown(crate::notices::MISSING));
+        assert_eq!(
+            crate::ui::navigation::focused_role(&w.ctx),
+            Some(crate::ui::Role::LicenseReader)
+        );
+        w.press(South);
+        assert!(w.text(w.focus()).contains("relift command-line tool"));
+        w.press(South);
+        w.check("licenses return", "Licenses");
         w.press(DPadDown);
         w.check("offline", "Offline components");
         w.press(DPadDown);
@@ -384,6 +511,134 @@ fn mod_options_with_the_controller() {
 }
 
 #[test]
+fn source_hints_follow_the_builder_control_not_the_library_tile() {
+    for width in [1280, 390] {
+        let mut w = Walk::new(width);
+        w.press(LeftTrigger);
+        w.check("builder source", "Choose file");
+        let footer = w.text(Rect::from_min_max(
+            egui::pos2(0., w.size.y - 34.),
+            egui::pos2(w.size.x, w.size.y),
+        ));
+        assert!(
+            footer.contains("Select") && footer.contains("Back") && footer.contains("Queue"),
+            "{footer}"
+        );
+        assert!(
+            !footer.contains("Launch") && !footer.contains("Manage"),
+            "stale Library hints: {footer}"
+        );
+    }
+}
+
+#[test]
+fn source_control_labels_do_not_use_the_bold_heading_face() {
+    let mut w = Walk::new(1280);
+    w.press(LeftTrigger);
+    let labels = [
+        "Choose file…",
+        "Choose folder…",
+        "Source",
+        "Queue",
+        "Select",
+        "Back",
+    ];
+    for label in labels {
+        let faces: Vec<_> = w
+            .frame
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => {
+                    Some(text.galley.job.sections[0].format.font_id.family.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(!faces.is_empty(), "missing Source control {label}");
+        assert!(
+            faces
+                .iter()
+                .all(|face| *face == egui::FontFamily::Name("control".into())),
+            "{label} uses {faces:?}"
+        );
+    }
+}
+
+#[test]
+fn source_library_link_starts_after_the_mock_brand_gap() {
+    for (width, x) in [(1006, 109.5), (351, 42.)] {
+        let mut w = Walk::new(width);
+        w.press(LeftTrigger);
+        let pos = w
+            .frame
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == "‹ Library" => Some(text.pos.x),
+                _ => None,
+            })
+            .expect("Library link");
+        assert!(
+            (pos - x).abs() <= 0.5,
+            "Source Library starts at {pos}, expected {x} at width {width}"
+        );
+    }
+}
+
+#[test]
+fn builder_pad_focus_has_the_approved_soft_spread_and_outline() {
+    for width in [1006, 351] {
+        let mut w = Walk::new(width);
+        w.press(LeftTrigger);
+        w.check("builder source", "Choose file");
+        let focus = w.focus();
+        assert!(w.frame.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Rect(ring) if ring.rect == focus && ring.stroke.width == 6. && ring.stroke.color == crate::ui::tone_soft()
+        )), "pad focus needs the mockup's soft spread at {width}");
+        assert!(w.frame.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Rect(ring) if ring.rect == focus.expand(2.) && ring.stroke.width == 3. && ring.stroke.color == crate::ui::tone_accent()
+        )), "pad focus needs an offset outline at {width}");
+    }
+}
+
+#[test]
+fn pad_grid_shows_more_only_on_the_current_card() {
+    for width in [1006, 351] {
+        let mut w = Walk::new(width);
+        let dots = |w: &Walk| {
+            w.frame
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Circle(circle)
+                        if circle.radius == 1.9 && circle.fill == egui::Color32::WHITE =>
+                    {
+                        Some(circle.center)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert!(dots(&w).len() > 3, "mouse users retain their card actions");
+        crate::ui::navigation::gamepad(&w.ctx, Family::Xbox);
+        w.settle();
+        let first = dots(&w);
+        assert_eq!(
+            first.len(),
+            3,
+            "one three-dot control in pad mode at width {width}"
+        );
+        assert!(first.iter().all(|point| w.focus().contains(*point)));
+        w.press(DPadRight);
+        let second = dots(&w);
+        assert_eq!(second.len(), 3);
+        assert!(second.iter().all(|point| w.focus().contains(*point)));
+        assert_ne!(first, second, "the control follows pad focus");
+    }
+}
+
+#[test]
 fn controller_preset_focuses_the_first_title_without_a_button_press() {
     for width in [1280, 390] {
         let mut w = Walk::new(width);
@@ -460,6 +715,8 @@ fn builder_steps_and_confirmation() {
         w.check("selected", "Change");
         w.advance("Continue");
         w.check("settings", "Choose folder");
+        // Ninja alone controls this walk's Download step, not the user's loader cache.
+        w.app.source.as_mut().unwrap().choose_executable_only();
         let manifest = std::fs::read_dir(root.path())
             .unwrap()
             .next()
@@ -479,8 +736,11 @@ fn builder_steps_and_confirmation() {
         w.check("review-missing-tool", "Edit");
         w.advance("Continue");
         w.check("download", "Open download page");
+        assert!(w.shown("Step 6 of 8") && w.shown("Ninja"));
+        assert!(!w.shown("Add to queue") && w.jobs.0.jobs().is_empty());
         crate::fixture_file(&manifest, saved).unwrap();
         w.advance("Check again");
+        assert!(w.shown("Step 5 of 7") && w.shown("Start build"));
         w.press(East);
         w.press(East);
         assert!(w.shown("Load order"));
@@ -497,7 +757,7 @@ fn builder_steps_and_confirmation() {
         w.press(DPadLeft);
         w.advance("Continue");
         w.check("review", "Edit");
-        w.advance("Add to queue");
+        w.advance("Start build");
         w.check("build", "Library");
         w.seek("Cancel build");
         w.press(South);
@@ -534,8 +794,24 @@ impl Walk {
         }
         self.check("seek", label);
     }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     fn advance(&mut self, label: &str) {
         self.seek(label);
         self.press(South);
+        let deadline = web_time::Instant::now() + Duration::from_secs(5);
+        while self
+            .app
+            .source
+            .as_ref()
+            .is_some_and(crate::ui::source_view::SourceView::waiting)
+        {
+            assert!(
+                web_time::Instant::now() < deadline,
+                "preflight timed out after {label} at width {}",
+                self.size.x
+            );
+            self.draw(Default::default());
+        }
+        self.settle();
     }
 }

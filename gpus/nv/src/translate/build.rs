@@ -118,11 +118,27 @@ impl Table {
     /// The table with each module zstd-compressed at `level` (see the
     /// module documentation).
     pub fn to_compressed_bytes(&self, level: i32) -> std::io::Result<Vec<u8>> {
+        let total = self
+            .shaders
+            .values()
+            .map(|(_, words, _)| words.len() as u64 * 4)
+            .sum();
+        let dict = train_table_dictionary(self.shaders.len(), total, {
+            let mut modules = self.shaders.values();
+            let mut next = 0;
+            move |i, limit, bytes| {
+                let (_, words, _) = modules.nth(i - next).expect("sample in table");
+                next = i + 1;
+                bytes.extend(words.iter().flat_map(|w| w.to_le_bytes()).take(limit));
+                Ok(())
+            }
+        })?;
+        let mut compressor = zstd::bulk::Compressor::with_dictionary(level, &dict)?;
         let mut frames = Vec::with_capacity(self.shaders.len());
         let mut index = Vec::with_capacity(self.shaders.len());
         for (key, (_, words, _)) in &self.shaders {
             let raw: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-            let f = zstd::bulk::compress(&raw, level)?;
+            let f = compressor.compress(&raw)?;
             index.push(Frame {
                 key: *key,
                 frame_len: f.len() as u32,
@@ -130,13 +146,43 @@ impl Table {
             });
             frames.push(f);
         }
-        let mut out = compressed_head(&index);
+        let mut out = compressed_head_with_dictionary(&index, &dict);
         for f in &frames {
             out.extend(f);
             out.resize(out.len().next_multiple_of(4), 0);
         }
         Ok(out)
     }
+}
+
+pub fn train_table_dictionary(
+    count: usize,
+    total_bytes: u64,
+    mut sample: impl FnMut(usize, usize, &mut Vec<u8>) -> std::io::Result<()>,
+) -> std::io::Result<Vec<u8>> {
+    const MAX_DICT: usize = 256 << 10;
+    const SAMPLE_BUDGET: usize = 64 << 20;
+    if count < 64 || total_bytes < (16 * MAX_DICT) as u64 {
+        return Ok(Vec::new());
+    }
+    let count_sampled = count.min(4096);
+    let limit = (SAMPLE_BUDGET / count_sampled).min(128 << 10);
+    let mut bytes = Vec::new();
+    let mut sizes = Vec::with_capacity(count_sampled);
+    for i in 0..count_sampled {
+        let at = bytes.len();
+        let index = (i as u64 * count as u64 / count_sampled as u64) as usize;
+        sample(index, limit, &mut bytes)?;
+        bytes.truncate(at + limit);
+        if bytes.len() > at {
+            sizes.push(bytes.len() - at);
+        }
+    }
+    let capacity = MAX_DICT.min(bytes.len() / 16);
+    if sizes.len() < 64 || capacity < 1024 {
+        return Ok(Vec::new());
+    }
+    Ok(zstd::dict::from_continuous(&bytes, &sizes, capacity).unwrap_or_default())
 }
 
 /// One module of a compressed table: its key, the length of its zstd frame
@@ -153,11 +199,24 @@ pub struct Frame {
 /// requested warm-up order, padded to 4 bytes, so a table can be written a frame
 /// at a time.
 pub fn compressed_head(frames: &[Frame]) -> Vec<u8> {
+    compressed_head_with_dictionary(frames, &[])
+}
+
+pub fn compressed_head_with_dictionary(frames: &[Frame], dictionary: &[u8]) -> Vec<u8> {
     let n = frames.len();
-    let mut out = Vec::with_capacity(12 + 48 * n);
-    out.extend(b"RLSPV002");
+    let dictionary_head = if dictionary.is_empty() { 0 } else { 4 };
+    let bytes = (12 + dictionary_head + 48 * n + dictionary.len()).next_multiple_of(4);
+    let mut out = Vec::with_capacity(bytes);
+    out.extend(if dictionary.is_empty() {
+        b"RLSPV002"
+    } else {
+        b"RLSPV003"
+    });
     out.extend((n as u32).to_le_bytes());
-    let mut at = (12 + 48 * n) as u64;
+    if !dictionary.is_empty() {
+        out.extend((dictionary.len() as u32).to_le_bytes());
+    }
+    let mut at = bytes as u64;
     let mut entries = Vec::with_capacity(n);
     for f in frames {
         entries.push((f, at));
@@ -170,6 +229,8 @@ pub fn compressed_head(frames: &[Frame]) -> Vec<u8> {
         out.extend(f.frame_len.to_le_bytes());
         out.extend(f.words.to_le_bytes());
     }
+    out.extend(dictionary);
+    out.resize(bytes, 0);
     out
 }
 

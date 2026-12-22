@@ -61,9 +61,10 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
-fn pinned(file: &str, text: &str, sha: &str) -> Result<(), Error> {
+fn pinned(file: &str, text: &str, sha: Option<&str>) -> Result<(), Error> {
+    let Some(sha) = sha else { return Ok(()) };
     let got = sha256_hex(text.as_bytes());
-    if !sha.is_empty() && got != sha {
+    if got != sha {
         return Err(Error(format!(
             "{file} sha256 is {got}, the configuration pins {sha}"
         )));
@@ -96,7 +97,7 @@ pub fn generate_from(files: &[String], cfg: &Config) -> Result<Vec<File>, Error>
             cfg.api, cfg.abi
         )));
     }
-    pinned(main, xml, &cfg.registry_sha256)?;
+    pinned(main, xml, cfg.registry_sha256.as_deref())?;
     let mut api = glreg::Api::default();
     glreg::read(
         xml,
@@ -109,7 +110,7 @@ pub fn generate_from(files: &[String], cfg: &Config) -> Result<Vec<File>, Error>
         &mut api,
     )?;
     for (e, t) in cfg.extra.iter().zip(&files[1..]) {
-        pinned(&e.file, t, &e.sha256)?;
+        pinned(&e.file, t, e.sha256.as_deref())?;
         glreg::read(
             t,
             &e.api,
@@ -137,17 +138,12 @@ pub fn generate_from(files: &[String], cfg: &Config) -> Result<Vec<File>, Error>
 }
 
 /// Generates every output file from vk.xml text. Refuses a registry whose
-/// sha256 differs from the configuration's pin, unless the pin is empty.
+/// sha256 differs from the configuration's pin.
 pub fn generate(xml: &str, cfg: &Config) -> Result<Vec<File>, Error> {
-    if !cfg.registry_sha256.is_empty() {
-        let got = sha256_hex(xml.as_bytes());
-        if got != cfg.registry_sha256 {
-            return Err(Error(format!(
-                "vk.xml sha256 is {got}, the configuration pins {} ({})",
-                cfg.registry_sha256, cfg.registry_tag
-            )));
-        }
+    if !cfg.extra.is_empty() {
+        return Err(Error("Vulkan does not support registry.extra".into()));
     }
+    pinned("vk.xml", xml, cfg.registry_sha256.as_deref())?;
     let abi = if cfg.abi.is_empty() {
         abi::A64
     } else {

@@ -1,4 +1,4 @@
-//! Check the Cafe OS binding list against the runtime's four function tables
+//! Check the Cafe OS binding list against the runtime's function tables
 //! and count the log fixture's implemented and missing imports.
 
 use std::collections::BTreeSet;
@@ -16,19 +16,24 @@ fn table() -> BTreeSet<String> {
 
 fn bound() -> BTreeSet<String> {
     let mut names = BTreeSet::new();
-    for file in ["coreinit.c", "threads.c", "gx2.c", "sysmods.c"] {
-        let src = std::fs::read_to_string(format!("{ROOT}/runtime/guests/wiiu/{file}"))
-            .unwrap_or_else(|e| panic!("reads {file}: {e}"));
-        let tab = src
-            .split("g_fns[] = {")
-            .nth(1)
-            .and_then(|s| s.split("};").next())
-            .unwrap_or_else(|| panic!("the function table of {file}"));
-        names.extend(
-            tab.lines()
-                .filter_map(|l| l.trim().strip_prefix("{\"")?.split('"').next())
-                .map(str::to_owned),
-        );
+    let dir = format!("{ROOT}/runtime/guests/wiiu");
+    for entry in std::fs::read_dir(dir).expect("reads Wii U runtime sources") {
+        let path = entry.expect("reads runtime directory entry").path();
+        if path.extension().is_none_or(|ext| ext != "c") {
+            continue;
+        }
+        let src = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("reads {}: {e}", path.display()));
+        let Some((_, rest)) = src.split_once("g_fns[] = {") else {
+            continue;
+        };
+        let (tab, _) = rest
+            .split_once("};")
+            .unwrap_or_else(|| panic!("the function table of {}", path.display()));
+        names.extend(tab.split("{\"").skip(1).map(|item| {
+            let (name, _) = item.split_once('"').expect("quoted export name");
+            name.to_owned()
+        }));
     }
     names
 }
@@ -38,6 +43,19 @@ fn the_table_lists_what_the_runtime_binds() {
     let (t, b) = (table(), bound());
     assert!(b.len() >= 25, "{} bound functions", b.len());
     assert_eq!(t, b, "update cafeos-bindings.txt with the runtime bindings");
+}
+
+#[test]
+fn inventory_includes_secondary_tables_and_comma_packed_entries() {
+    let exports = bound();
+    for name in [
+        "AXInit",
+        "AXInitWithParams",
+        "FSAOpenFileEx",
+        "FSACloseFile",
+    ] {
+        assert!(exports.contains(name), "runtime inventory missed {name}");
+    }
 }
 
 #[test]

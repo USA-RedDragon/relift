@@ -5,7 +5,7 @@
 
 #define NVN_CFG_NATIVE_ORIGIN (hos.cfg.native_origin)
 #define NVN_LOCK (hos.lock)
-#define NVN_VM_CODE_END (hos.lay.code_end)
+#define NVN_VM_ASLR_START (hos.lay.aslr_start)
 #define NVN_VM_BASE ((const uint8_t *)hos.vm.base)
 #define NVN_VM_CHANGE_HOOK (hos.vm.change_hook)
 #define NVN_VM_CHANGES (hos.vm.changes)
@@ -54,4 +54,19 @@ static inline bool nvn_guest_range(nvn_guest_view view, uint64_t displacement, u
         return false;
     *addr = view.offset + displacement;
     return size <= limit - *addr;
+}
+
+static inline bool nvn_guest_access(nvn_guest_view view, uint64_t offset, uint64_t size, uint32_t perm)
+{
+    uint64_t at;
+    if (!nvn_guest_range(view, offset, size, &at))
+        return false;
+    uint64_t end = at + size;
+    while (at < end) {
+        rl_vm_block b = nvn_vm_query(at);
+        if ((b.perm & perm) != perm || at < b.addr || at - b.addr >= b.size || b.addr + b.size <= at)
+            return false;
+        at = b.addr + b.size;
+    }
+    return true;
 }

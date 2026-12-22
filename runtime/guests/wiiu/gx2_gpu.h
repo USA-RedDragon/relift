@@ -6,6 +6,8 @@
 #ifndef RELIFT_WIIU_GX2_GPU_H
 #define RELIFT_WIIU_GX2_GPU_H
 
+#include <relift/screens.h>
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -37,5 +39,20 @@ typedef struct rl_wiiu_draw {
 void rl_wiiu_gpu_require(void);
 /** @brief Runs one draw on guest memory mem; 0, or -1 with the reason in why. */
 int rl_wiiu_gpu_draw(const rl_wiiu_draw *d, uint8_t *mem, char *why, size_t n);
+
+rl_screens_pen rl_wiiu_gx2_touch(rl_window *window, const rl_input_snapshot *snapshot);
+
+/** @brief Snapshots a resident linear render target into one of the GX2 scan slots (3 per screen). */
+bool rl_wiiu_gpu_scan_copy(unsigned slot, uint32_t addr, uint32_t pitch, uint32_t height, uint32_t tile,
+                            uint32_t width, uint32_t lines);
+/** @brief Downloads a resident scan snapshot to packed RGB888 for a CPU-only output. */
+bool rl_wiiu_gpu_scan_rgb(unsigned slot, uint8_t *rgb, uint32_t width, uint32_t height);
+/** @brief Retires resident source images that a CPU write may have changed. */
+void rl_wiiu_gpu_written(uint32_t addr, uint32_t bytes);
+/** @brief Composes scan slots (negative means a guest-memory RGB frame) into a shared presenter GPU slot. */
+void rl_wiiu_gpu_present(struct rl_present *p, const rl_screens_picture *plan, const int slots[RL_SCREENS],
+                          const rl_screens_frame frames[RL_SCREENS]);
+/** @brief Frees the private scanout images before the device and window go away. */
+void rl_wiiu_gpu_scan_reset(void);
 
 #endif

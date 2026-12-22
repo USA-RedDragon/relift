@@ -43,7 +43,7 @@ static connection *connect_db(rlw_realm *r, rlw_val obj, rlw_loop *loop, const c
 {
     connection *c = calloc(1,sizeof *c);
     if (!c)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot allocate an IndexedDB connection");
     c->path = strdup(path);
     c->loop = loop;
     if (!c->path || sqlite3_open_v2(path,&c->sql,SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE|SQLITE_OPEN_NOFOLLOW,NULL)!=SQLITE_OK) {
@@ -76,7 +76,7 @@ static void schedule(connection *c, rlw_val obj, void (*run)(rlw_realm *, rlw_va
     rlw_realm *r = rlw_loop_realm(c->loop);
     task *t = malloc(sizeof *t);
     if (!t)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot allocate an IndexedDB task");
     *t = (task){rlw_retain(r,obj),run};
     rlw_val fn = rlw_function_owning(r,dispatch,t,drop_task);
     rlw_loop_timeout(c->loop,fn,0);

@@ -2,11 +2,13 @@
 //! into MEM1, then transfers control to the DOL's halt instruction.
 #[path = "gc/compressed.rs"]
 mod compressed;
-#[path = "gc/no_keys.rs"]
-mod no_keys;
 mod tiny;
 #[path = "gc/wii.rs"]
 mod wii;
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+#[path = "gc/prebuilt.rs"]
+mod prebuilt;
 
 fn disc() -> Vec<u8> {
     let mut image = vec![0; 0x5000];
@@ -51,11 +53,18 @@ fn disc() -> Vec<u8> {
 fn unknown_disc_lists_inputs() {
     let root = tiny::scratch("unknown-disc");
     let image = root.join("other.iso");
+    let cache = root.join("xdg-cache");
+    let config = root.join("xdg-config");
+    let env = [
+        ("XDG_CACHE_HOME", cache.to_str().unwrap()),
+        ("XDG_CONFIG_HOME", config.to_str().unwrap()),
+        ("RELIFT_CACHE_DIR", ""),
+    ];
     for magic in [0_u32, 0x5d1c_9ea3] {
         let mut header = [0; 32];
         header[24..28].copy_from_slice(&magic.to_be_bytes());
         relift_cache::write_if_changed(&image, &header).expect("disc");
-        let out = tiny::relift(&root, &["import", &image.display().to_string()]);
+        let out = tiny::relift_env(&root, &["import", &image.display().to_string()], &env);
         assert!(!out.status.success());
         let log = String::from_utf8_lossy(&out.stderr);
         for name in [

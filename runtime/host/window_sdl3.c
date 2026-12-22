@@ -22,6 +22,7 @@
 #include <relift/input_names.h>
 #include <relift/menu.h>
 #include <relift/padart.h>
+#include <relift/ports.h>
 #include <relift/post.h>
 #include <relift/audio.h>
 #include <relift/pad_audio.h>
@@ -32,6 +33,8 @@
 #include <relift/window.h>
 
 #ifdef __ANDROID__
+#include <android/native_window.h>
+#include <relift/android_surface.h>
 #include <relift/android.h>
 #endif
 
@@ -83,6 +86,8 @@ typedef struct sdl_win {
     uint32_t lw, lh;
     SDL_Texture *ov;
     uint32_t ow, oh;
+    SDL_Texture *menu;
+    uint32_t menu_w, menu_h;
     SDL_Texture *te;
     uint32_t te_w, te_h;
     bool logical;
@@ -152,6 +157,7 @@ static const rl_touchpad_host g_touch_host = {
 };
 
 static void on_loop(SDL_MainThreadCallback fn, void *arg);
+static void refresh_display_names(void);
 static const rl_menu_host g_menu_host;
 
 static void sdl_wake(void);
@@ -258,11 +264,8 @@ static bool te_show(void)
     if (w->pres) {
         rl_present_stats st;
         rl_present_stats_get(w->pres, &st);
-        if (!st.presented)
-            return false;
-        under = rl_present_snapshot(w->pres, 1000, &uw, &uh);
-        if (!under)
-            return false;
+        if (st.presented)
+            under = rl_present_snapshot(w->pres, 1000, &uw, &uh);
     }
     SDL_LockMutex(g_te.lock);
     free(g_te.under);
@@ -377,7 +380,6 @@ static bool te_event(const SDL_Event *e)
         return false;
     }
 }
-
 
 /** @brief The compile screen's blocking card shown as the window's picture, and the buffers its drawing uses. */
 static struct {
@@ -565,6 +567,48 @@ static void prefer_x11_under_renderdoc(void)
 }
 
 #ifndef RL_MOBILE
+static SDL_DisplayID fullscreen_display(void)
+{
+    char pick[128] = "";
+    rl_setting_text("video.fullscreen_display", RL_SOURCE_ENV, pick, sizeof pick);
+    if (!*pick)
+        return 0;
+    int n = 0;
+    SDL_DisplayID *ids = SDL_GetDisplays(&n);
+    SDL_DisplayID target = 0;
+    SDL_DisplayID primary = SDL_GetPrimaryDisplay();
+    for (int i = 0; ids && i < n; i++) {
+        const char *name = SDL_GetDisplayName(ids[i]);
+        if (name && !strcmp(name, pick) && (!target || ids[i] == primary))
+            target = ids[i];
+    }
+    SDL_free(ids);
+    return target;
+}
+
+static void fullscreen_on(SDL_Window *sw, bool want)
+{
+    bool now = (SDL_GetWindowFlags(sw) & SDL_WINDOW_FULLSCREEN) != 0;
+    SDL_DisplayID target = want ? fullscreen_display() : 0;
+    if (target && target != SDL_GetDisplayForWindow(sw)) {
+        if (now && !SDL_SetWindowFullscreen(sw, false)) {
+            rl_log(RL_LOG_WARN, "window", "SDL could not leave fullscreen: %s", SDL_GetError());
+            return;
+        }
+        if (now)
+            SDL_SyncWindow(sw);
+        now = false;
+        if (!SDL_SetWindowPosition(sw, SDL_WINDOWPOS_CENTERED_DISPLAY(target), SDL_WINDOWPOS_CENTERED_DISPLAY(target)))
+            rl_log(RL_LOG_WARN, "window", "SDL could not move fullscreen to the selected monitor: %s", SDL_GetError());
+        else
+            SDL_SyncWindow(sw);
+    }
+    if (want != now && !SDL_SetWindowFullscreen(sw, want))
+        rl_log(RL_LOG_WARN, "window", "SDL could not change fullscreen: %s", SDL_GetError());
+    else if (want != now)
+        rl_log(RL_LOG_INFO, "window", "fullscreen %s", want ? "on" : "off");
+}
+
 /** @brief Applies video.fullscreen to the game's window (loop thread). */
 static void apply_fullscreen(void *arg)
 {
@@ -577,19 +621,14 @@ static void apply_fullscreen(void *arg)
     SDL_UnlockMutex(g_lock);
     if (!sw)
         return;
-    bool want = rl_setting_bool("video.fullscreen");
-    bool now = (SDL_GetWindowFlags(sw) & SDL_WINDOW_FULLSCREEN) != 0;
-    if (want != now && !SDL_SetWindowFullscreen(sw, want))
-        rl_log(RL_LOG_WARN, "window", "SDL could not change fullscreen: %s", SDL_GetError());
-    else if (want != now)
-        rl_log(RL_LOG_INFO, "window", "fullscreen %s", want ? "on" : "off");
+    fullscreen_on(sw, rl_setting_bool("video.fullscreen"));
 }
 
 /** @brief Settings the window follows while it runs. */
 static void window_setting(void *user, const char *key)
 {
     (void)user;
-    if (!strcmp(key, "video.fullscreen"))
+    if (!strcmp(key, "video.fullscreen") || !strcmp(key, "video.fullscreen_display"))
         SDL_RunOnMainThread(apply_fullscreen, NULL, false);
 }
 #endif
@@ -618,6 +657,9 @@ static void menu_notices(void)
     n = snprintf(path, sizeof path, "%s/Relift.Licenses/runtime-NOTICES", exe);
 #elif defined(__APPLE__)
     n = snprintf(path, sizeof path, "%s/../Resources/licenses/runtime-NOTICES", exe);
+    if (n >= 0 && (size_t)n < sizeof path && rl_menu_load_notices(path))
+        return;
+    n = snprintf(path, sizeof path, "%s/licenses/runtime-NOTICES", exe);
 #elif defined(__linux__)
     /* AppImage stores the program as usr/bin/<slug> and the notices under usr/share/licenses/<slug>. */
     n = snprintf(path, sizeof path, "%s/../share/licenses/%s/runtime-NOTICES", exe, slug);
@@ -692,6 +734,7 @@ static int sdl_init(void)
         return -1;
     }
     g_loop = SDL_GetCurrentThreadID();
+    refresh_display_names();
     rl_warmup_set_dark(SDL_GetSystemTheme() != SDL_SYSTEM_THEME_LIGHT);
 #ifndef RL_MOBILE
     rl_warmup_set_keyboard(true);
@@ -718,7 +761,7 @@ static int sdl_init(void)
     const char *const *e = SDL_Vulkan_GetInstanceExtensions(&n);
     g_exts = calloc(n + 1, sizeof *g_exts);
     if (!g_exts)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("sdl", "cannot allocate the Vulkan instance extension list");
     for (Uint32 i = 0; e && i < n; i++)
         g_exts[i] = e[i];
     rl_log(RL_LOG_INFO, "window", "SDL %s video driver", SDL_GetCurrentVideoDriver());
@@ -781,7 +824,10 @@ static uint32_t pad_count(void)
 
 /** @brief The window that holds the mouse (relative mode), and the motion since the last publish. */
 static sdl_win *g_grab;
-static float g_motion_x, g_motion_y, g_carry_x, g_carry_y;
+static float g_motion_x, g_motion_y;
+#ifndef RL_MOBILE
+static float g_carry_x, g_carry_y;
+#endif
 /** @brief The generic vertical wheel keeps its fractional notches. */
 static float g_wheel;
 /** @brief Native HID keeps separate counts and hides capture/release buttons until physical release. */
@@ -850,7 +896,10 @@ static void window_event(const SDL_Event *e)
         return;
     switch (e->type) {
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
-        rl_window_emit(&w->head, RL_WINDOW_CLOSE);
+        if (w->head.extra)
+            __atomic_store_n(&w->head.close_requested, true, __ATOMIC_RELEASE);
+        else
+            rl_window_emit(&w->head, RL_WINDOW_CLOSE);
         break;
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
         rl_audio_set_focus(true);
@@ -862,9 +911,16 @@ static void window_event(const SDL_Event *e)
         rl_audio_set_focus(false);
         rl_window_emit(&w->head, RL_WINDOW_FOCUS_LOST);
         break;
+#ifdef __ANDROID__
+    case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+#endif
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
         pixel_size(w);
+#ifdef __ANDROID__
+        rl_present_window_changed(&w->head, -1);
+#else
         __atomic_add_fetch(&w->head.generation, 1, __ATOMIC_RELEASE);
+#endif
         rl_window_emit(&w->head, RL_WINDOW_RESIZED);
         break;
     default:
@@ -1110,6 +1166,11 @@ static const struct {
     { SDL_GAMEPAD_BUTTON_DPAD_LEFT, RL_BTN_DPAD_LEFT },
     { SDL_GAMEPAD_BUTTON_GUIDE, RL_BTN_GUIDE },
     { SDL_GAMEPAD_BUTTON_MISC1, RL_BTN_MISC },
+    { SDL_GAMEPAD_BUTTON_TOUCHPAD, RL_BTN_TOUCHPAD },
+    { SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1, RL_BTN_RIGHT_PADDLE1 },
+    { SDL_GAMEPAD_BUTTON_LEFT_PADDLE1, RL_BTN_LEFT_PADDLE1 },
+    { SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2, RL_BTN_RIGHT_PADDLE2 },
+    { SDL_GAMEPAD_BUTTON_LEFT_PADDLE2, RL_BTN_LEFT_PADDLE2 },
 };
 
 static int16_t axis(SDL_Gamepad *g, SDL_GamepadAxis a, bool flip)
@@ -1174,6 +1235,108 @@ static uint8_t pad_model(SDL_Gamepad *g)
                         .product = SDL_GetGamepadProduct(g),
                         .name = SDL_GetGamepadName(g) };
     return (uint8_t)rl_pad_model_detect(&id);
+}
+
+static void menu_toggle(void);
+static bool g_steam_hold_pending;
+
+static bool steam_owns_guide(SDL_Gamepad *pad)
+{
+    if (!pad)
+        return false;
+    const char *name = SDL_GetGamepadName(pad);
+    return SDL_GetGamepadSteamHandle(pad) != 0 ||
+           (SDL_GetGamepadVendor(pad) == 0x28de && SDL_GetGamepadProduct(pad) == 0x11ff) ||
+           (name && SDL_strcasecmp(name, "Steam Virtual Gamepad") == 0);
+}
+
+static bool steam_menu_hold(bool enabled, uint64_t now)
+{
+    static struct {
+        SDL_JoystickID id;
+        uint64_t since;
+        bool fired;
+    } holds[RL_INPUT_PADS];
+    bool open = false;
+    g_steam_hold_pending = false;
+    for (int i = 0; i < RL_INPUT_PADS; i++) {
+        SDL_Gamepad *pad = g_pads[i];
+        if (!steam_owns_guide(pad) || !SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_BACK) ||
+            !SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_START)) {
+            holds[i].id = 0;
+            continue;
+        }
+        SDL_JoystickID id = SDL_GetGamepadID(pad);
+        if (holds[i].id == id && holds[i].fired)
+            continue;
+        if (!enabled) {
+            holds[i].id = 0;
+            continue;
+        }
+        if (holds[i].id != id) {
+            holds[i].id = id;
+            holds[i].since = now;
+            holds[i].fired = false;
+        }
+        if (now - holds[i].since >= 1000000000ull) {
+            holds[i].fired = true;
+            open = true;
+        } else {
+            g_steam_hold_pending = true;
+        }
+    }
+    return open;
+}
+
+/* Physical key state is kept even when menu navigation consumes the event. It is never published to the guest. */
+static uint64_t g_menu_keys[4];
+static bool g_menu_resumed;
+static rl_input_snapshot g_menu_mute;
+
+static void mute_axis(int16_t *held, int16_t *value)
+{
+    if (abs(*value) <= 16384)
+        *held = 0;
+    if (abs(*held) > 16384)
+        *value = 0;
+}
+
+/** @brief A control left down when the sheet closed stays muted until its own release. */
+static void mute_resumed_inputs(rl_input_snapshot *s)
+{
+    if (g_menu_resumed) {
+        g_menu_mute = *s;
+        memcpy(g_menu_mute.keys, g_menu_keys, sizeof g_menu_keys);
+        s->pointer.dx = s->pointer.dy = s->pointer.wheel = s->pointer.wheel_x = 0;
+        g_menu_resumed = false;
+    }
+    for (size_t i = 0; i < sizeof g_menu_keys / sizeof g_menu_keys[0]; i++) {
+        g_menu_mute.keys[i] &= g_menu_keys[i];
+        s->keys[i] &= ~g_menu_mute.keys[i];
+    }
+    for (int i = 0; i < RL_INPUT_PADS; i++) {
+        rl_input_pad *p = &s->pads[i], *mute = &g_menu_mute.pads[i];
+        mute->buttons &= p->buttons;
+        p->buttons &= ~mute->buttons;
+        mute_axis(&mute->lx, &p->lx);
+        mute_axis(&mute->ly, &p->ly);
+        mute_axis(&mute->rx, &p->rx);
+        mute_axis(&mute->ry, &p->ry);
+        if (p->lt <= 127)
+            mute->lt = 0;
+        if (p->rt <= 127)
+            mute->rt = 0;
+        if (mute->lt > 127)
+            p->lt = 0;
+        if (mute->rt > 127)
+            p->rt = 0;
+    }
+    g_menu_mute.pointer.buttons &= s->pointer.buttons;
+    s->pointer.buttons &= ~g_menu_mute.pointer.buttons;
+    if (!s->touch_count)
+        g_menu_mute.touch_count = 0;
+    if (g_menu_mute.touch_count)
+        s->touch_count = 0;
 }
 
 static void publish(void)
@@ -1254,7 +1417,25 @@ static void publish(void)
     }
     rl_mouse_look((int64_t)rl_clock_ns(), &s.pointer.look_x, &s.pointer.look_y);
     s.touch_count = rl_touchpad_game_touches(s.touches, RL_INPUT_TOUCHES);
-    rl_menu_filter_input(&s, rl_clock_ns());
+    static rl_input_snapshot previous;
+    static rl_binding_state *timed;
+    const char *shortcuts = rl_setting_binding("input.menu");
+    enum rl_input_owner owner = rl_menu_input_owner();
+    bool enabled = shortcuts && *shortcuts &&
+                   (owner == RL_OWNER_GAME || (owner == RL_OWNER_MENU && rl_menu_state() == RL_MENU_PAUSE));
+    uint64_t now = rl_clock_ns();
+    rl_input_snapshot raw = s;
+    memcpy(raw.keys, g_menu_keys, sizeof raw.keys);
+    if (enabled && !timed && strchr(shortcuts, '@'))
+        timed = rl_binding_state_new();
+    bool steam = steam_menu_hold(rl_app_is_game() && owner == RL_OWNER_GAME && (!shortcuts || !*shortcuts) &&
+                                 rl_menu_opens_with(RL_MENU_PAD_HOME, false), now);
+    if (rl_binding_poll(timed, shortcuts, &previous, enabled ? &raw : NULL, now) || steam)
+        menu_toggle();
+    previous = raw;
+    if (rl_menu_state() == RL_MENU_CLOSED)
+        mute_resumed_inputs(&s);
+    rl_menu_filter_input(&s, now);
     rl_input_publish_mouse(&s, g_hid_mouse.generation);
 }
 
@@ -1372,10 +1553,14 @@ static uint32_t menu_choices(const char *key, char (*values)[128], char (*labels
         return 2;
     }
 #endif
-    (void)key;
-    (void)values;
-    (void)labels;
-    (void)max;
+    if (!strcmp(key, "video.fullscreen_display") && max) {
+        values[0][0] = 0;
+        snprintf(labels[0], 128, "Automatic");
+        uint32_t n = 1 + rl_window_display_names(values + 1, max - 1);
+        for (uint32_t i = 1; i < n; i++)
+            snprintf(labels[i], 128, "%s", values[i]);
+        return n;
+    }
     return 0;
 }
 
@@ -1456,10 +1641,7 @@ static const rl_menu_host g_menu_host = {
 #endif
 };
 
-/** @brief When Minus and Plus (Back and Start) went down together on a pad, 0 when they are not both held. */
-static uint64_t g_combo_ns;
-
-/** @brief Whether the pause sheet's hotkeys (F1, the pad's Guide button, F2, F11, the Minus+Plus hold) take input from the
+/** @brief Whether the pause sheet's hotkeys (F1, the pad's Guide button, F2, F11, configured bindings) take input from the
  * program: only a game offers them (`game` in relift.toml, rl_app_is_game). An application keeps all its input. */
 static bool hotkeys_on(void) { return rl_app_is_game() != 0; }
 
@@ -1486,9 +1668,11 @@ static bool pad_token(int b, char *t, size_t n)
     return false;
 }
 
-static bool menu_button(int b)
+static bool menu_button(int b, SDL_JoystickID id)
 {
-    return (b == SDL_GAMEPAD_BUTTON_GUIDE && rl_menu_opens_with(RL_MENU_PAD_HOME, false)) ||
+    return (((b == SDL_GAMEPAD_BUTTON_GUIDE && !steam_owns_guide(SDL_GetGamepadFromID(id))) ||
+             b == SDL_GAMEPAD_BUTTON_TOUCHPAD) &&
+            rl_menu_opens_with(RL_MENU_PAD_HOME, false)) ||
            (b == SDL_GAMEPAD_BUTTON_LEFT_PADDLE1 && rl_menu_opens_with(RL_MENU_PAD_PADDLE_LEFT, false)) ||
            (b == SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1 && rl_menu_opens_with(RL_MENU_PAD_PADDLE_RIGHT, false));
 }
@@ -1501,8 +1685,10 @@ static void menu_toggle(void)
         return;
     if (rl_menu_state() == RL_MENU_CLOSED)
         rl_menu_open(RL_MENU_PAUSE, false);
-    else if (!rl_menu_launcher())
+    else if (!rl_menu_launcher()) {
+        g_menu_resumed = true;
         rl_menu_close();
+    }
 }
 
 static void toggle_fullscreen(void)
@@ -1529,6 +1715,47 @@ static uint64_t pad_source(SDL_JoystickID id, uint32_t control)
 static void menu_press(int nav, uint64_t source)
 {
     rl_menu_nav(rl_menu_press(&g_repeat, nav, source, SDL_GetTicks()));
+}
+
+/** @brief An SDL keycode as the menu's key (menu_input.h). */
+static int sdl_nav_key(SDL_Keycode k)
+{
+    switch (k) {
+    case SDLK_UP: return RL_NAVKEY_UP;
+    case SDLK_DOWN: return RL_NAVKEY_DOWN;
+    case SDLK_LEFT: return RL_NAVKEY_LEFT;
+    case SDLK_RIGHT: return RL_NAVKEY_RIGHT;
+    case SDLK_RETURN:
+    case SDLK_KP_ENTER: return RL_NAVKEY_ENTER;
+    case SDLK_SPACE: return RL_NAVKEY_SPACE;
+    case SDLK_ESCAPE:
+    case SDLK_AC_BACK: return RL_NAVKEY_ESCAPE;
+    case SDLK_BACKSPACE: return RL_NAVKEY_BACKSPACE;
+    case SDLK_TAB: return RL_NAVKEY_TAB;
+    case SDLK_PAGEUP: return RL_NAVKEY_PAGEUP;
+    case SDLK_PAGEDOWN: return RL_NAVKEY_PAGEDOWN;
+    case SDLK_Q: return RL_NAVKEY_Q;
+    case SDLK_E: return RL_NAVKEY_E;
+    default: return RL_NAVKEY_OTHER;
+    }
+}
+
+/** @brief An SDL gamepad button as the menu's button (menu_input.h). */
+static int sdl_nav_pad(int b)
+{
+    switch (b) {
+    case SDL_GAMEPAD_BUTTON_DPAD_UP: return RL_NAVPAD_DPAD_UP;
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return RL_NAVPAD_DPAD_DOWN;
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return RL_NAVPAD_DPAD_LEFT;
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return RL_NAVPAD_DPAD_RIGHT;
+    case SDL_GAMEPAD_BUTTON_SOUTH: return RL_NAVPAD_SOUTH;
+    case SDL_GAMEPAD_BUTTON_EAST: return RL_NAVPAD_EAST;
+    case SDL_GAMEPAD_BUTTON_START: return RL_NAVPAD_START;
+    case SDL_GAMEPAD_BUTTON_WEST: return RL_NAVPAD_WEST;
+    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return RL_NAVPAD_LEFT_SHOULDER;
+    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return RL_NAVPAD_RIGHT_SHOULDER;
+    default: return RL_NAVPAD_OTHER;
+    }
 }
 
 /** @brief The keys every guest gets (F1, F2, F11) and the menu's own input; true when the event was the menu's. */
@@ -1561,58 +1788,34 @@ static bool menu_event(const SDL_Event *e)
                                                                               : "Handheld mode. F2 switches back");
             return rl_settings_def("system.console_mode") != NULL;
         }
-        if (k == SDLK_F11 && !e->key.repeat) {
+        if ((k == SDLK_F11 || ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && (e->key.mod & SDL_KMOD_ALT))) &&
+            !e->key.repeat) {
             toggle_fullscreen();
             return true;
         }
         if (!open)
             return false;
-        bool shift = (e->key.mod & SDL_KMOD_SHIFT) != 0;
-        switch (k) {
-        case SDLK_UP: menu_press(RL_MENU_UP, k); break;
-        case SDLK_DOWN: menu_press(RL_MENU_DOWN, k); break;
-        case SDLK_LEFT: menu_press(RL_MENU_LEFT, k); break;
-        case SDLK_RIGHT: menu_press(RL_MENU_RIGHT, k); break;
-        case SDLK_RETURN:
-        case SDLK_KP_ENTER:
-        case SDLK_SPACE: menu_press(RL_MENU_ACCEPT, k); break;
-        case SDLK_ESCAPE:
-        case SDLK_BACKSPACE:
-        case SDLK_AC_BACK: menu_press(RL_MENU_BACK, k); break;
-        case SDLK_TAB: menu_press(shift ? RL_MENU_PREV : RL_MENU_NEXT, k); break;
-        case SDLK_PAGEDOWN: menu_press(RL_MENU_NEXT, k); break;
-        case SDLK_PAGEUP: menu_press(RL_MENU_PREV, k); break;
-        case SDLK_Q: menu_press(RL_MENU_PREV, k); break;
-        case SDLK_E: menu_press(RL_MENU_NEXT, k); break;
-        default: break;
-        }
+        int nav = rl_menu_key_nav(sdl_nav_key(k), (e->key.mod & SDL_KMOD_SHIFT) != 0);
+        if (nav >= 0 && !(e->key.repeat && nav == RL_MENU_ACCEPT))
+            menu_press(nav, k);
         return true;
     }
     case SDL_EVENT_KEY_UP:
         rl_menu_release(&g_repeat, e->key.key);
-        return open || (hotkeys_on() && (menu_key(e->key.key, false) || e->key.key == SDLK_F11));
+        return open || (hotkeys_on() && (menu_key(e->key.key, false) || e->key.key == SDLK_F11 ||
+                        ((e->key.key == SDLK_RETURN || e->key.key == SDLK_KP_ENTER) && (e->key.mod & SDL_KMOD_ALT))));
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
         int b = e->gbutton.button;
-        if (menu_button(b) && (hotkeys_on() || open)) {
+        if (menu_button(b, e->gbutton.which) && (hotkeys_on() || open)) {
             menu_toggle();
             return true;
         }
         if (!open)
             return false;
         uint64_t source = pad_source(e->gbutton.which, e->gbutton.button);
-        switch (b) {
-        case SDL_GAMEPAD_BUTTON_DPAD_UP: menu_press(RL_MENU_UP, source); break;
-        case SDL_GAMEPAD_BUTTON_DPAD_DOWN: menu_press(RL_MENU_DOWN, source); break;
-        case SDL_GAMEPAD_BUTTON_DPAD_LEFT: menu_press(RL_MENU_LEFT, source); break;
-        case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: menu_press(RL_MENU_RIGHT, source); break;
-        case SDL_GAMEPAD_BUTTON_SOUTH: menu_press(RL_MENU_ACCEPT, source); break;
-        case SDL_GAMEPAD_BUTTON_EAST:
-        case SDL_GAMEPAD_BUTTON_START: menu_press(RL_MENU_BACK, source); break;
-        case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: menu_press(RL_MENU_PREV, source); break;
-        case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: menu_press(RL_MENU_NEXT, source); break;
-        case SDL_GAMEPAD_BUTTON_WEST: menu_press(RL_MENU_COMPACT, source); break;
-        default: break;
-        }
+        int nav = rl_menu_pad_nav(sdl_nav_pad(b));
+        if (nav >= 0)
+            menu_press(nav, source);
         return true;
     }
     case SDL_EVENT_GAMEPAD_BUTTON_UP:
@@ -1765,28 +1968,6 @@ static void menu_script(void)
     }
 }
 
-/** @brief Opens the pause sheet when a pad holds Minus and Plus (Back and Start) for a second. */
-static void menu_combo(void)
-{
-    bool both = false;
-    for (int i = 0; i < RL_INPUT_PADS; i++)
-        if (g_pads[i] && SDL_GetGamepadButton(g_pads[i], SDL_GAMEPAD_BUTTON_BACK) &&
-            SDL_GetGamepadButton(g_pads[i], SDL_GAMEPAD_BUTTON_START))
-            both = true;
-    uint64_t now = rl_clock_ns();
-    if (!both || rl_menu_input_owner() != RL_OWNER_GAME) {
-        g_combo_ns = 0;
-        return;
-    }
-    if (!g_combo_ns)
-        g_combo_ns = now;
-    else if (g_combo_ns != 1 && now - g_combo_ns >= 1000000000ull) {
-        g_combo_ns = 1;
-        if (hotkeys_on())
-            rl_menu_open(RL_MENU_PAUSE, false);
-    }
-}
-
 /** @brief Rebinding owns even keys normally handled as hotkeys. Back on the pad can itself be bound. */
 static void bind_event(const SDL_Event *e)
 {
@@ -1820,6 +2001,49 @@ static void bind_event(const SDL_Event *e)
     }
 }
 
+/** @brief An opt-in binding owns its controls before a built-in hotkey or pause navigation can take them. */
+static bool menu_owns_shortcut(const SDL_Event *e)
+{
+    const char *shortcuts = rl_setting_binding("input.menu");
+    if (!shortcuts || !*shortcuts)
+        return false;
+    char token[64];
+    if (e->type == SDL_EVENT_KEY_DOWN || e->type == SDL_EVENT_KEY_UP) {
+        const char *name = key_name((unsigned)e->key.scancode);
+        if (!name)
+            return false;
+        snprintf(token, sizeof token, "key:%s", name);
+        return rl_ports_binding_uses(shortcuts, token, -1);
+    }
+    SDL_JoystickID id;
+    if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e->type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
+        if (!pad_token(e->gbutton.button, token, sizeof token))
+            return false;
+        id = e->gbutton.which;
+    } else if (e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION) {
+        const char *const axes[] = { [SDL_GAMEPAD_AXIS_LEFTX] = "left_x", [SDL_GAMEPAD_AXIS_LEFTY] = "left_y",
+                                    [SDL_GAMEPAD_AXIS_RIGHTX] = "right_x", [SDL_GAMEPAD_AXIS_RIGHTY] = "right_y",
+                                    [SDL_GAMEPAD_AXIS_LEFT_TRIGGER] = "left_trigger",
+                                    [SDL_GAMEPAD_AXIS_RIGHT_TRIGGER] = "right_trigger" };
+        unsigned axis_id = e->gaxis.axis;
+        if (axis_id >= sizeof axes / sizeof axes[0] || !axes[axis_id])
+            return false;
+        snprintf(token, sizeof token, "gamepad:%s", axes[axis_id]);
+        id = e->gaxis.which;
+    } else {
+        return false;
+    }
+    int pad = 0;
+    for (int i = 0; i < RL_INPUT_PADS; ++i) {
+        if (!g_pads[i])
+            continue;
+        if (SDL_GetGamepadID(g_pads[i]) == id)
+            return rl_ports_binding_uses(shortcuts, token, pad);
+        pad++;
+    }
+    return false;
+}
+
 /** @brief Dispatch once, before hotkeys and the game. Device and window lifecycle events always pass through. */
 static bool dispatch_input(const SDL_Event *e)
 {
@@ -1836,6 +2060,15 @@ static bool dispatch_input(const SDL_Event *e)
         g_repeat.deadline = 0;
     if (owner != RL_OWNER_BIND)
         g_capture_back_down = 0;
+    if (owner == RL_OWNER_GAME && hotkeys_on() && menu_owns_shortcut(e))
+        return false; /* No built-in hotkey; gameplay still sees the control until the configured press fires. */
+    if (owner == RL_OWNER_MENU && rl_menu_state() == RL_MENU_PAUSE && menu_owns_shortcut(e)) {
+        /* Take the event without navigating, including presses released before the next loop tick. */
+        g_repeat.deadline = 0;
+        if (e->type == SDL_EVENT_KEY_DOWN || e->type == SDL_EVENT_KEY_UP)
+            publish();
+        return true;
+    }
     if (owner == RL_OWNER_GAME || owner == RL_OWNER_MENU)
         return menu_event(e);
     g_compact_armed = false;
@@ -1850,6 +2083,18 @@ static bool dispatch_input(const SDL_Event *e)
 
 static void handle(const SDL_Event *e)
 {
+    if (e->type >= SDL_EVENT_DISPLAY_FIRST && e->type <= SDL_EVENT_DISPLAY_LAST)
+        refresh_display_names();
+    if (e->type == SDL_EVENT_KEY_DOWN || e->type == SDL_EVENT_KEY_UP) {
+        unsigned sc = (unsigned)e->key.scancode;
+        if (sc < sizeof g_menu_keys * 8u) {
+            const uint64_t bit = 1ull << (sc % 64);
+            if (e->type == SDL_EVENT_KEY_DOWN)
+                g_menu_keys[sc / 64] |= bit;
+            else
+                g_menu_keys[sc / 64] &= ~bit;
+        }
+    }
     if (e->type == SDL_EVENT_MOUSE_BUTTON_UP && e->button.which != SDL_TOUCH_MOUSEID &&
         e->button.button >= 1 && e->button.button <= 32 && mouse_hid_sync())
         g_hid_mouse.suppressed &= ~SDL_BUTTON_MASK(e->button.button);
@@ -1862,12 +2107,26 @@ static void handle(const SDL_Event *e)
         return;
     }
     if (e->type == SDL_EVENT_WINDOW_FOCUS_LOST || e->type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
+        memset(g_menu_keys, 0, sizeof g_menu_keys);
         g_repeat.deadline = 0;
         if (rl_menu_input_owner() == RL_OWNER_POINTER)
             rl_menu_pointer(3, 0, 0);
     } else if (e->type == SDL_EVENT_GAMEPAD_REMOVED && (g_repeat.source >> 32) == e->gdevice.which)
         g_repeat.deadline = 0;
     count_host(e);
+#ifdef __ANDROID__
+    if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND || e->type == SDL_EVENT_DID_ENTER_FOREGROUND ||
+        e->type == SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED || e->type == SDL_EVENT_DISPLAY_ORIENTATION ||
+        e->type == SDL_EVENT_DISPLAY_REMOVED) {
+        for (sdl_win *w = g_wins; w; w = w->next) {
+            int background = e->type == SDL_EVENT_WILL_ENTER_BACKGROUND ? 1 :
+                             e->type == SDL_EVENT_DID_ENTER_FOREGROUND ? 0 : -1;
+            if (background == 0 || (background < 0 && !__atomic_load_n(&w->head.background, __ATOMIC_ACQUIRE)))
+                pixel_size(w);
+            rl_present_window_changed(&w->head, background);
+        }
+    }
+#endif
     if (e->type == SDL_EVENT_SYSTEM_THEME_CHANGED)
         rl_menu_set_dark(SDL_GetSystemTheme() != SDL_SYSTEM_THEME_LIGHT);
     if (dispatch_input(e)) {
@@ -1886,9 +2145,11 @@ static void handle(const SDL_Event *e)
     }
     else if (e->type == SDL_EVENT_GAMEPAD_ADDED || e->type == SDL_EVENT_GAMEPAD_REMOVED)
         pad_event(e);
-    else if (e->type == SDL_EVENT_KEY_DOWN || e->type == SDL_EVENT_KEY_UP)
+    else if (e->type == SDL_EVENT_KEY_DOWN || e->type == SDL_EVENT_KEY_UP) {
         key_event(e);
-    else if (e->type == SDL_EVENT_MOUSE_MOTION || e->type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+        if (hotkeys_on() && menu_owns_shortcut(e))
+            publish();
+    } else if (e->type == SDL_EVENT_MOUSE_MOTION || e->type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
              e->type == SDL_EVENT_MOUSE_WHEEL)
         mouse_event(e);
     else if (e->type == SDL_EVENT_FINGER_DOWN || e->type == SDL_EVENT_FINGER_MOTION ||
@@ -1933,9 +2194,10 @@ static void sdl_run(bool (*done)(void *user), void *user)
             while (SDL_PollEvent(&e))
                 handle(&e);
         }
-        if (got || rl_input_measuring() || rl_mouse_captured() || rl_mouse_pointing())
+        const char *menu_bindings = rl_setting_binding("input.menu");
+        if (got || g_steam_hold_pending || rl_input_measuring() || rl_mouse_captured() || rl_mouse_pointing() ||
+            (menu_bindings && strchr(menu_bindings, '@')))
             publish();
-        menu_combo();
         static bool launched;
         if (!launched && g_wins && rl_setting_bool("menu.launch")) {
             launched = true;
@@ -2059,6 +2321,7 @@ static void set_icon(SDL_Window *sw, const char *title)
 typedef struct open_req {
     const char *title;
     uint32_t width, height;
+    bool secondary;
     sdl_win *out;
 } open_req;
 
@@ -2066,19 +2329,18 @@ static void do_open(void *p)
 {
     open_req *r = p;
     char tags[TAG_MAX][TAG_LEN];
-    const char *title = app_title(tags);
-    if (!title)
-        title = r->title;
-    SDL_SetAppMetadata(title, NULL, NULL);
-    SDL_WindowFlags flags = (g_exts ? SDL_WINDOW_VULKAN : 0) | SDL_WINDOW_RESIZABLE;
+    const char *title = r->title;
+    if (!r->secondary) {
+        const char *app = app_title(tags);
+        if (app)
+            title = app;
+        SDL_SetAppMetadata(title, NULL, NULL);
+    }
+    SDL_WindowFlags flags = (g_exts ? SDL_WINDOW_VULKAN : 0) | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 #ifdef RL_MOBILE
     flags |= SDL_WINDOW_FULLSCREEN;
 #else
-    if (rl_setting_bool("video.fullscreen"))
-        flags |= SDL_WINDOW_FULLSCREEN;
-#endif
-#if defined(__APPLE__) && TARGET_OS_IPHONE
-    flags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    bool start_fullscreen = !r->secondary && rl_setting_bool("video.fullscreen");
 #endif
     int ww = (int)r->width, wh = (int)r->height;
 #ifndef RL_MOBILE
@@ -2094,12 +2356,18 @@ static void do_open(void *p)
         rl_log(RL_LOG_ERROR, "window", "SDL could not open a window: %s", SDL_GetError());
         return;
     }
+    if (!r->secondary)
+    #ifndef RL_MOBILE
+    if (start_fullscreen)
+        fullscreen_on(sw, true);
+#endif
     set_icon(sw, title);
     sdl_win *w = calloc(1, sizeof *w);
     if (!w)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("sdl", "cannot allocate window state");
     w->fit = RL_PRESENT_DEFAULT_FIT;
     w->head.b = &g_sdl;
+    w->head.extra = r->secondary;
     w->w = sw;
     w->id = SDL_GetWindowID(sw);
     pixel_size(w);
@@ -2117,6 +2385,15 @@ static rl_window *sdl_open(const char *title, uint32_t width, uint32_t height)
     return r.out ? &r.out->head : NULL;
 }
 
+#if !defined(RL_MOBILE) && !defined(__EMSCRIPTEN__)
+static rl_window *sdl_open_secondary(const char *title, uint32_t width, uint32_t height)
+{
+    open_req r = {.title = title, .width = width, .height = height, .secondary = true};
+    on_loop(do_open, &r);
+    return r.out ? &r.out->head : NULL;
+}
+#endif
+
 static void do_close(void *p)
 {
     sdl_win *w = p;
@@ -2133,6 +2410,8 @@ static void do_close(void *p)
         SDL_DestroyTexture(w->t);
     if (w->ov)
         SDL_DestroyTexture(w->ov);
+    if (w->menu)
+        SDL_DestroyTexture(w->menu);
     if (w->te)
         SDL_DestroyTexture(w->te);
     if (w->r)
@@ -2163,6 +2442,46 @@ static void sdl_screen(rl_window *h, uint32_t *width, uint32_t *height)
     sdl_win *w = (sdl_win *)h;
     *width = __atomic_load_n(&w->screen_w, __ATOMIC_RELAXED);
     *height = __atomic_load_n(&w->screen_h, __ATOMIC_RELAXED);
+}
+
+static SDL_SpinLock g_display_names_lock;
+static char g_display_names[64][128];
+static uint32_t g_display_name_count;
+
+static void refresh_display_names(void)
+{
+    char names[64][128];
+    uint32_t count = 0;
+    int n = 0;
+    SDL_DisplayID *ids = SDL_GetDisplays(&n);
+    SDL_DisplayID primary = SDL_GetPrimaryDisplay();
+    for (int pass = 0; pass < 2; pass++)
+        for (int i = 0; ids && i < n && count < 64; i++) {
+            if ((ids[i] == primary) != (pass == 0))
+                continue;
+            const char *name = SDL_GetDisplayName(ids[i]);
+            if (!name || !*name || strlen(name) >= sizeof names[0])
+                continue;
+            uint32_t k = 0;
+            while (k < count && strcmp(names[k], name))
+                k++;
+            if (k == count)
+                snprintf(names[count++], sizeof names[0], "%s", name);
+        }
+    SDL_free(ids);
+    SDL_LockSpinlock(&g_display_names_lock);
+    memcpy(g_display_names, names, count * sizeof names[0]);
+    g_display_name_count = count;
+    SDL_UnlockSpinlock(&g_display_names_lock);
+}
+
+static uint32_t sdl_display_names(char (*names)[128], uint32_t max)
+{
+    SDL_LockSpinlock(&g_display_names_lock);
+    uint32_t count = g_display_name_count < max ? g_display_name_count : max;
+    memcpy(names, g_display_names, count * sizeof names[0]);
+    SDL_UnlockSpinlock(&g_display_names_lock);
+    return count;
 }
 
 static void sdl_desktop(uint32_t *width, uint32_t *height)
@@ -2197,6 +2516,46 @@ typedef struct surface_req {
     /** @brief Android: the window has no surface now (the app is in the background); a later try can work. */
     bool later;
 } surface_req;
+
+#ifdef __ANDROID__
+typedef struct {
+    sdl_win *w;
+    uint32_t hz;
+} source_req;
+
+typedef struct { sdl_win *w; ASurfaceControl *layer; } layer_req;
+
+static void do_layer(void *arg)
+{
+    layer_req *r = arg;
+    ANativeWindow *nw = SDL_GetPointerProperty(SDL_GetWindowProperties(r->w->w), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, NULL);
+    if (nw)
+        r->layer = ASurfaceControl_createFromWindow(nw, "relift-present");
+}
+
+static ASurfaceControl *sdl_layer(rl_window *h)
+{
+    layer_req r = { .w = (sdl_win *)h };
+    on_loop(do_layer, &r);
+    return r.layer;
+}
+
+static void do_source_rate(void *arg)
+{
+    source_req *r = arg;
+    ANativeWindow *nw = SDL_GetPointerProperty(SDL_GetWindowProperties(r->w->w), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, NULL);
+    if (nw) {
+        int rc = ANativeWindow_setFrameRate(nw, (float)r->hz, ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+        rl_log(rc ? RL_LOG_WARN : RL_LOG_INFO, "window", "Android fixed source %u Hz: %d", r->hz, rc);
+    }
+}
+
+static void sdl_source_rate(rl_window *h, uint32_t hz)
+{
+    source_req r = { (sdl_win *)h, hz };
+    on_loop(do_source_rate, &r);
+}
+#endif
 
 static void do_surface(void *p)
 {
@@ -2243,6 +2602,37 @@ static void sample(sdl_win *w, uint32_t tw, uint32_t th, float dw, float dh)
     SDL_SetTextureScaleMode(w->t, m == RL_POST_SAMPLE_SHARP    ? SHARP_SCALE
                                   : m == RL_POST_SAMPLE_LINEAR ? SDL_SCALEMODE_LINEAR
                                                                : SDL_SCALEMODE_NEAREST);
+}
+
+static void picture_logical(sdl_win *w, bool on)
+{
+    SDL_SetRenderLogicalPresentation(w->r, on ? (int)w->lw : 0, on ? (int)w->lh : 0,
+                                     !on ? SDL_LOGICAL_PRESENTATION_DISABLED
+                                         : w->integer ? SDL_LOGICAL_PRESENTATION_INTEGER_SCALE
+                                                      : SDL_LOGICAL_PRESENTATION_LETTERBOX);
+}
+
+/** @brief Uploads a premultiplied overlay, updating only its dirty rectangle when possible. */
+static bool overlay_upload(sdl_win *w, SDL_Texture **tex, uint32_t *tw, uint32_t *th, const uint8_t *px,
+                           uint32_t ow, uint32_t oh, const int32_t dirty[4])
+{
+    if (!px)
+        return false;
+    if (!*tex || *tw != ow || *th != oh) {
+        if (*tex)
+            SDL_DestroyTexture(*tex);
+        *tex = SDL_CreateTexture(w->r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, (int)ow, (int)oh);
+        if (!*tex)
+            return false;
+        SDL_SetTextureBlendMode(*tex, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+        *tw = ow;
+        *th = oh;
+        SDL_UpdateTexture(*tex, NULL, px, (int)(ow * 4));
+    } else if (dirty[2] > 0 && dirty[3] > 0) {
+        SDL_Rect r = { dirty[0], dirty[1], dirty[2], dirty[3] };
+        SDL_UpdateTexture(*tex, &r, px + ((size_t)dirty[1] * ow + (size_t)dirty[0]) * 4, (int)(ow * 4));
+    }
+    return true;
 }
 
 static void do_present(void *p)
@@ -2306,56 +2696,40 @@ static void do_present(void *p)
     }
     bool pad = rl_touchpad_wanted();
     if (w->logical == pad) {
-        SDL_SetRenderLogicalPresentation(w->r, pad ? 0 : (int)q->shown_w, pad ? 0 : (int)q->shown_h,
-                                         pad     ? SDL_LOGICAL_PRESENTATION_DISABLED
-                                         : w->integer ? SDL_LOGICAL_PRESENTATION_INTEGER_SCALE
-                                                      : SDL_LOGICAL_PRESENTATION_LETTERBOX);
+        picture_logical(w, !pad);
         w->logical = !pad;
     }
     SDL_FRect at = { 0 };
     if (pad) {
+        rl_touchpad_tick(rl_clock_ns());
         int32_t pic[4];
         rl_touchpad_picture(pic);
-        at.w = (float)pic[2];
-        at.h = (float)pic[3];
+        at = (SDL_FRect){ (float)pic[0], (float)pic[1], (float)pic[2], (float)pic[3] };
     } else {
         SDL_GetRenderLogicalPresentationRect(w->r, &at);
     }
     sample(w, q->width, q->height, at.w, at.h);
     SDL_SetRenderDrawColor(w->r, 0, 0, 0, 255);
     SDL_RenderClear(w->r);
-    if (!pad) {
-        SDL_RenderTexture(w->r, w->t, NULL, NULL);
-        SDL_RenderPresent(w->r);
-        return;
-    }
-    rl_touchpad_tick(rl_clock_ns());
-    int32_t pic[4];
-    rl_touchpad_picture(pic);
-    SDL_FRect dst = { (float)pic[0], (float)pic[1], (float)pic[2], (float)pic[3] };
-    SDL_RenderTexture(w->r, w->t, NULL, &dst);
+    SDL_RenderTexture(w->r, w->t, NULL, pad ? &at : NULL);
+
     uint32_t ow = 0, oh = 0;
     int32_t dirty[4];
-    const uint8_t *px = rl_touchpad_pixels(&ow, &oh, dirty);
-    if (px && (!w->ov || w->ow != ow || w->oh != oh)) {
-        if (w->ov)
-            SDL_DestroyTexture(w->ov);
-        w->ov = SDL_CreateTexture(w->r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, (int)ow, (int)oh);
-        w->ow = ow;
-        w->oh = oh;
-        if (w->ov) {
-            SDL_SetTextureBlendMode(w->ov, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
-            SDL_UpdateTexture(w->ov, NULL, px, (int)(ow * 4));
-        }
-        dirty[2] = 0;
+    const uint8_t *menu = w->head.extra ? NULL : rl_menu_pixels(&ow, &oh, dirty);
+    bool menu_drawn = overlay_upload(w, &w->menu, &w->menu_w, &w->menu_h, menu, ow, oh, dirty);
+    if (menu_drawn) {
+        /* The menu is laid out against the whole window, including the game's letterbox bars. */
+        if (w->logical)
+            picture_logical(w, false);
+        SDL_RenderTexture(w->r, w->menu, NULL, NULL);
+    } else if (pad) {
+        const uint8_t *px = rl_touchpad_pixels(&ow, &oh, dirty);
+        if (overlay_upload(w, &w->ov, &w->ow, &w->oh, px, ow, oh, dirty))
+            SDL_RenderTexture(w->r, w->ov, NULL, NULL);
     }
-    if (px && w->ov && dirty[2] > 0 && dirty[3] > 0) {
-        SDL_Rect r = { dirty[0], dirty[1], dirty[2], dirty[3] };
-        SDL_UpdateTexture(w->ov, &r, px + ((size_t)dirty[1] * ow + (size_t)dirty[0]) * 4, (int)(ow * 4));
-    }
-    if (px && w->ov)
-        SDL_RenderTexture(w->r, w->ov, NULL, NULL);
     SDL_RenderPresent(w->r);
+    if (menu_drawn && w->logical)
+        picture_logical(w, true);
 }
 
 /** @brief Where the on-screen controller puts the picture, while it is in use. */
@@ -2431,15 +2805,15 @@ static const uint8_t *base_pixels(void *user, uint64_t now_ns, uint32_t *width, 
         int32_t cd[4];
         const uint8_t *card = rl_warmup_pixels(now_ns, &cw, &ch, cd);
         if (card) {
-            if (!rl_touchpad_wanted()) {
-                *width = cw;
-                *height = ch;
-                memcpy(dirty, cd, sizeof cd);
-                return card;
+            if (rl_touchpad_wanted()) {
+                const uint8_t *both = wu_over_pad(now_ns, card, cw, ch, cd, width, height, dirty);
+                if (both)
+                    return both;
             }
-            const uint8_t *both = wu_over_pad(now_ns, card, cw, ch, cd, width, height, dirty);
-            if (both)
-                return both;
+            *width = cw;
+            *height = ch;
+            memcpy(dirty, cd, sizeof cd);
+            return card;
         }
     }
     if (!rl_touchpad_wanted())
@@ -2559,6 +2933,8 @@ typedef struct point_req {
 static void do_point(void *p)
 {
     point_req *q = p;
+    if (g_wins && g_wins->next && SDL_GetMouseFocus() != q->w->w)
+        return;
     float u, v;
     uint32_t fw, fh;
     if (picture_point(q->w, q->x, q->y, &u, &v, &fw, &fh) != PICTURE_INSIDE)
@@ -2621,9 +2997,17 @@ static const rl_window_backend g_sdl = {
     .present_rgb = sdl_present_rgb,
     .presenter = sdl_presenter,
     .screen = sdl_screen,
+    .display_names = sdl_display_names,
     .desktop = sdl_desktop,
+#ifdef __ANDROID__
+    .create_layer = sdl_layer,
+    .source_rate = sdl_source_rate,
+#endif
     .refresh_mhz = sdl_refresh_mhz,
     .frame_point = sdl_frame_point,
+#if !defined(RL_MOBILE) && !defined(__EMSCRIPTEN__)
+    .open_secondary = sdl_open_secondary,
+#endif
     .set_fit = sdl_set_fit,
 #ifdef __ANDROID__
     .display_count = sdl_display_count,

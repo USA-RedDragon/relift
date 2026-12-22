@@ -1,14 +1,10 @@
-/* Vulkan for an embedded Windows DLL: the generated Win64 thunks
- * (gpuapi/vk/gen/win64) forward to the host application's own loader through
- * the vkGetInstanceProcAddr and vkGetDeviceProcAddr it supplies. The host
- * binds each dispatchable handle it lends the DLL (vk_bind); the DLL never
- * dereferences one, and an unbound handle fails the call before the driver
- * sees it. Guest pointers go through the checked accessors below. Guest
- * lookups return guest addresses of thunks at VK_BASE + 4 * command.
- * Mapped memory is a guest shadow of the host mapping, in the instance heap:
- * each activation copies the host bytes in when it starts and, when it ends,
- * writes back the bytes the guest changed. The host records and submits
- * between calls, so that is when the GPU and the DLL meet. */
+/**
+ * @file vk.h
+ * @brief Vulkan for an embedded Windows DLL. Generated Win64 thunks forward
+ * to the host application's loader. Guest lookups return guest thunk addresses
+ * at VK_BASE + 4 * command. Mapped memory is shadowed in checked guest memory
+ * on demand; dirty bytes publish before control crosses to the host.
+ */
 #define EMBED_VULKAN 1
 #include <stdio.h>
 #include "vkg.h"
@@ -20,16 +16,24 @@ typedef struct vkf_fns {
     void (*f[VKG_COUNT])(void);
 } vkf_fns;
 
+enum { VK_CHUNK = 256 };
+typedef struct {
+    uint64_t memory, block, g, size;
+    uint8_t *host, *seen;
+    uint32_t *next, head;
+} vk_shadow;
+
 typedef struct embed_vk {
     PFN_vkGetInstanceProcAddr gipa;
     PFN_vkGetDeviceProcAddr gdpa;
     vkf_fns global;
-    uint64_t instance, device;
+    uint64_t instance, device, device_token;
     struct { uint64_t handle; uint32_t kind; vkf_fns *fns; } bound[VK_BOUND];
     unsigned count;
     struct { uint64_t memory, size; } allocs[VK_MAPS];
-    struct { uint64_t memory, block, g, size; uint8_t *host, *seen; } maps[VK_MAPS];
-    unsigned nallocs, nmaps;
+    vk_shadow maps[VK_MAPS];
+    int touched;
+    unsigned nallocs, nmaps, mapping;
     uintptr_t report_token;
     uint64_t report_pc, report_user;
     VkInstance report_instance;
@@ -46,12 +50,17 @@ struct vkf_call {
     const vkf_fns *fns;
     void **blocks;
     size_t nblocks;
+    uint64_t chain[256];
+    unsigned depth;
 };
+
+static void vk_publish(embed_vk *vk, uint8_t *mem);
 
 static void vkf_begin(vkf_call *k, rl_ctx *c, uint8_t *mem)
 {
     *k = (vkf_call){.c = c, .mem = mem, .vk = c->thread->image->vk};
     k->fns = &k->vk->global;
+    vk_publish(k->vk, mem);
 }
 
 static int vkf_failed(const vkf_call *k) { return k->c->pend.kind != RL_PEND_NONE; }
@@ -114,10 +123,16 @@ static float vkf_farg(vkf_call *k, unsigned i)
     return f;
 }
 
+static uint64_t vk_host_handle(const embed_vk *vk, uint32_t kind, uint64_t g)
+{
+    return kind == VKG_KIND_VkDevice && g && g == vk->device_token ? vk->device : g;
+}
+
 /* The function table of a bound handle (its instance's or device's), NULL
  * when the handle is not bound. */
 static vkf_fns *vk_find(embed_vk *vk, uint32_t kind, uint64_t g)
 {
+    g = vk_host_handle(vk, kind, g);
     pthread_mutex_lock(&vk->lock);
     unsigned i = 0;
     while (i < vk->count && !(vk->bound[i].handle == g && vk->bound[i].kind == kind))
@@ -172,7 +187,7 @@ static void *vkf_unwrap(vkf_call *k, uint32_t kind, uint64_t g)
         return NULL;
     if (!vk_find(k->vk, kind, g))
         embed_fault(k->c, ARGUMENT);
-    return (void *)(uintptr_t)g;
+    return (void *)(uintptr_t)vk_host_handle(k->vk, kind, g);
 }
 
 static void *vkf_first(vkf_call *k, uint32_t kind, uint64_t g)
@@ -181,7 +196,7 @@ static void *vkf_first(vkf_call *k, uint32_t kind, uint64_t g)
     if (!fns)
         return NULL;
     k->fns = fns;
-    return (void *)(uintptr_t)g;
+    return (void *)(uintptr_t)vk_host_handle(k->vk, kind, g);
 }
 
 static void **vkf_unwrap_n(vkf_call *k, uint32_t kind, uint64_t g, uint64_t n)
@@ -232,7 +247,28 @@ static const char *const *vkf_strv(vkf_call *k, uint64_t g, uint64_t n)
     return h;
 }
 
-static void vkf_unknown_stype(vkf_call *k, uint32_t stype) {}
+static void vkf_unknown_stype(vkf_call *k, uint32_t stype)
+{
+    (void)stype;
+    embed_fault(k->c, ARGUMENT);
+}
+
+static int vkf_chain_enter(vkf_call *k, uint64_t g)
+{
+    if (vkf_failed(k) || !embed_access(k->c, g, 16, 0, 1))
+        return 0;
+    unsigned i = 0;
+    while (i < k->depth && k->chain[i] != g)
+        ++i;
+    if (i != k->depth || i == sizeof k->chain / sizeof k->chain[0]) {
+        embed_fault(k->c, ARGUMENT);
+        return 0;
+    }
+    k->chain[k->depth++] = g;
+    return 1;
+}
+
+static void vkf_chain_leave(vkf_call *k) { --k->depth; }
 static uint64_t vkf_bad_handle(vkf_call *k, int cmd, uint64_t g)
 {
     embed_fault(k->c, ARGUMENT);
@@ -302,45 +338,86 @@ static uint64_t vk_module_proc(rl_ctx *c, uint8_t *mem, uint64_t name)
 
 uint64_t vkh_vkGetDeviceProcAddr(rl_ctx *restrict c, uint8_t *mem) { return vk_lookup(c, mem, 1); }
 uint64_t vkh_vkGetInstanceProcAddr(rl_ctx *restrict c, uint8_t *mem) { return vk_lookup(c, mem, 0); }
-/* With the lock held. pull: host to guest. Otherwise write back only the
- * bytes the guest changed since the last pull, leaving GPU writes alone. */
-static void vk_sync_maps(embed_vk *vk, uint8_t *mem, int pull)
+static void vk_touch(embed_vk *vk, uint8_t *mem, uint64_t addr, size_t size)
 {
     for (unsigned i = 0; i < vk->nmaps; ++i) {
-        uint8_t *g = mem + vk->maps[i].g, *h = vk->maps[i].host, *seen = vk->maps[i].seen;
-        uint64_t n = vk->maps[i].size;
-        if (pull) {
-            memcpy(g, h, n);
-            memcpy(seen, h, n);
+        vk_shadow *m = &vk->maps[i];
+        if (addr >= m->g + m->size || addr + size <= m->g)
             continue;
-        }
-        for (uint64_t at = 0; at < n; at += 64) {
-            uint64_t len = n - at < 64 ? n - at : 64;
-            if (!memcmp(g + at, seen + at, len))
+        uint64_t end = addr + size - m->g;
+        uint32_t j = addr > m->g ? (addr - m->g) / VK_CHUNK : 0;
+        for (uint64_t at = (uint64_t)j * VK_CHUNK; at < end && at < m->size; ++j, at += VK_CHUNK) {
+            if (m->next[j])
                 continue;
-            for (uint64_t j = at; j < at + len; ++j)
-                if (g[j] != seen[j])
-                    h[j] = seen[j] = g[j];
+            size_t n = m->size - at < VK_CHUNK ? m->size - at : VK_CHUNK;
+            memcpy(mem + m->g + at, m->host + at, n);
+            memcpy(m->seen + at, mem + m->g + at, n);
+            m->next[j] = m->head;
+            m->head = j + 1;
+            vk->touched = 1;
         }
     }
 }
 
-static void vk_sync(embed_image *im, int pull)
+static void vk_publish(embed_vk *vk, uint8_t *mem)
 {
-    embed_vk *vk = im->vk;
-    pthread_mutex_lock(&vk->lock);
-    vk_sync_maps(vk, im->mem, pull);
-    pthread_mutex_unlock(&vk->lock);
+    if (!vk->touched)
+        return;
+    for (unsigned i = 0; i < vk->nmaps; ++i) {
+        vk_shadow *m = &vk->maps[i];
+        while (m->head != UINT32_MAX) {
+            uint32_t j = m->head - 1;
+            m->head = m->next[j];
+            m->next[j] = 0;
+            uint64_t at = (uint64_t)j * VK_CHUNK;
+            size_t n = m->size - at < VK_CHUNK ? m->size - at : VK_CHUNK;
+            uint8_t *g = mem + m->g + at;
+            if (memcmp(g, m->seen + at, n))
+                for (size_t b = 0; b < n; ++b)
+                    if (g[b] != m->seen[at + b])
+                        m->host[at + b] = g[b];
+        }
+    }
+    vk->touched = 0;
 }
 
-/* With the lock held: forget a mapping, returning its guest block. */
-static uint64_t vk_unmap_locked(embed_vk *vk, uint8_t *mem, uint64_t memory)
+static void *vk_host_ptr(embed_image *im, uint64_t addr, size_t size)
 {
+    embed_vk *vk = im->vk;
+    vk_publish(vk, im->mem);
+    for (unsigned i = 0; i < vk->nmaps; ++i) {
+        vk_shadow *m = &vk->maps[i];
+        if (contains(m->g, m->g + m->size, addr, size))
+            return m->host + (addr - m->g);
+        if (addr < m->g + m->size && addr + size > m->g)
+            return NULL;
+    }
+    return im->mem + addr;
+}
+
+static void vk_bounds(embed_image *im)
+{
+    im->mapped_lo = UINT64_MAX;
+    im->mapped_hi = 0;
+    for (unsigned i = 0; i < im->vk->nmaps; ++i) {
+        vk_shadow *m = &im->vk->maps[i];
+        if (m->g < im->mapped_lo)
+            im->mapped_lo = m->g;
+        if (m->g + m->size > im->mapped_hi)
+            im->mapped_hi = m->g + m->size;
+    }
+}
+
+static uint64_t vk_unmap(embed_image *im, uint64_t memory)
+{
+    embed_vk *vk = im->vk;
     for (unsigned i = 0; i < vk->nmaps; ++i)
         if (vk->maps[i].memory == memory) {
             uint64_t block = vk->maps[i].block;
             free(vk->maps[i].seen);
+            free(vk->maps[i].next);
             vk->maps[i] = vk->maps[--vk->nmaps];
+            vk_bounds(im);
             return block;
         }
     return 0;
@@ -398,30 +475,34 @@ uint64_t vkh_vkMapMemory(rl_ctx *restrict c, uint8_t *mem)
         return vkf_no_fn(&k, VKG_vkMapMemory);
     embed_vk *vk = k.vk;
     VkResult r = VK_ERROR_MEMORY_MAP_FAILED;
-    pthread_mutex_lock(&vk->lock);
     uint64_t total = 0;
     for (unsigned i = 0; i < vk->nallocs; ++i)
         if (vk->allocs[i].memory == memory)
             total = vk->allocs[i].size;
     if (size == VK_WHOLE_SIZE && offset < total)
         size = total - offset;
-    uint8_t *seen = size && size <= EMBED_HEAP / 4 && vk->nmaps < VK_MAPS ? malloc(size) : NULL;
-    uint64_t block = seen ? heap_alloc(c->thread->image, size + VK_ALIGN) : 0;
+    uint8_t *seen = size && size <= EMBED_HEAP / 4 && vk->nmaps + vk->mapping < VK_MAPS ? malloc(size) : NULL;
+    uint32_t *next = seen ? calloc((size + VK_CHUNK - 1) / VK_CHUNK, sizeof *next) : NULL;
+    uint64_t block = next ? heap_alloc(c->thread->image, size + VK_ALIGN) : 0;
     void *host = NULL;
-    if (block && (r = fn(d, (VkDeviceMemory)memory, offset, size, flags, &host)) >= 0) {
+    if (block) {
+        ++vk->mapping;
+        r = fn(d, (VkDeviceMemory)memory, offset, size, flags, &host);
+        --vk->mapping;
+    }
+    if (r >= 0) {
         uint64_t g = (block + VK_ALIGN - 1) & ~(uint64_t)(VK_ALIGN - 1);
-        vk->maps[vk->nmaps++] = (typeof(vk->maps[0])){memory, block, g, size, host, seen};
-        memcpy(mem + g, host, size);
-        memcpy(seen, host, size);
+        vk->maps[vk->nmaps++] = (vk_shadow){memory, block, g, size, host, seen, next, UINT32_MAX};
+        vk_bounds(c->thread->image);
         vkf_s64(&k, out, g);
     } else {
+        free(next);
         free(seen);
         if (block) {
             heap_free(c, block);
         }
         vkf_s64(&k, out, 0);
     }
-    pthread_mutex_unlock(&vk->lock);
     c->r[0] = (uint32_t)r;
     return vkf_end(&k);
 }
@@ -436,14 +517,11 @@ static void vk_release(vkf_call *k, int cmd, int free_memory)
         return;
     }
     embed_vk *vk = k->vk;
-    pthread_mutex_lock(&vk->lock);
-    vk_sync_maps(vk, k->mem, 0);
-    uint64_t block = vk_unmap_locked(vk, k->mem, memory);
+    uint64_t block = vk_unmap(c->thread->image, memory);
     if (free_memory)
         for (unsigned i = 0; i < vk->nallocs; ++i)
             if (vk->allocs[i].memory == memory)
                 vk->allocs[i].memory = 0;
-    pthread_mutex_unlock(&vk->lock);
     if (block)
         heap_free(c, block);
     if (free_memory) {
@@ -513,11 +591,12 @@ void vkh_in_VkCuModuleCreateInfoNVX(vkf_call *k, VkCuModuleCreateInfoNVX *h, uin
 {
     memcpy(h, vkf_in(k, g, sizeof *h), sizeof *h);
     uint64_t data = (uintptr_t)h->pData;
-    if (h->pNext || !h->dataSize || h->sType != VK_STRUCTURE_TYPE_CU_MODULE_CREATE_INFO_NVX) {
+    if (!h->dataSize || h->sType != VK_STRUCTURE_TYPE_CU_MODULE_CREATE_INFO_NVX) {
         embed_fault(k->c, ARGUMENT);
         return;
     }
-    if (embed_access(k->c, data, h->dataSize, 0, 1))
+    h->pNext = vkg_chain_in(k, (uintptr_t)h->pNext);
+    if (!vkf_failed(k) && embed_access(k->c, data, h->dataSize, 0, 1))
         h->pData = k->mem + data;
 }
 
@@ -560,6 +639,7 @@ static int vk_open(embed_image *im, void (*gipa)(void), void (*gdpa)(void))
     pthread_mutex_init(&vk->lock, NULL);
     vk_load(&vk->global, (PFN_vkVoidFunction (*)(void *, const char *))vk->gipa, NULL, 0);
     im->vk = vk;
+    im->touch_heap = vk_touch;
     for (unsigned i = 0; i < VKG_COUNT; ++i)
         if (vkg_thunks[i])
             im->table[VK_BASE + 4 * i] = vkg_thunks[i];
@@ -570,8 +650,10 @@ static void vk_close(embed_image *im)
 {
     embed_vk *vk = im->vk;
     if (vk) {
-        for (unsigned i = 0; i < vk->nmaps; ++i)
+        for (unsigned i = 0; i < vk->nmaps; ++i) {
             free(vk->maps[i].seen);
+            free(vk->maps[i].next);
+        }
         for (unsigned i = 0; i < vk->count; ++i)
             if (vk->bound[i].kind == VKG_KIND_VkInstance || vk->bound[i].kind == VKG_KIND_VkDevice)
                 free(vk->bound[i].fns);

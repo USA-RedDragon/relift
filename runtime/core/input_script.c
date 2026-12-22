@@ -60,6 +60,7 @@
 #include "core.h"
 
 #include "png.h"
+#include "number.h"
 
 #include <relift/frame.h>
 #include <relift/menu.h>
@@ -324,10 +325,17 @@ static void add_note_locked(const char *s, size_t n)
         n = sizeof buf - 1;
     memcpy(buf, s, n);
     buf[n] = 0;
-    char *end;
-    unsigned long long f = strtoull(buf + 1, &end, 10);
-    if (end == buf + 1 || *end != ' ')
+    char *end = strchr(buf + 1, ' ');
+    if (!end || end == buf + 1)
         return;
+    *end = 0;
+    uint64_t f;
+    char error[128];
+    if (!rl_number_u64("input script note frame", buf + 1, 10, 0, UINT64_MAX, &f, error, sizeof error)) {
+        if (buf[1] >= '0' && buf[1] <= '9')
+            rl_log(RL_LOG_WARN, "input", "%s; note ignored", error);
+        return;
+    }
     char *tag = end + 1, *sp = strchr(tag, ' ');
     if (!sp || sp == tag || (size_t)(sp - tag) >= sizeof g_notes[0].tag)
         return;
@@ -356,9 +364,7 @@ static void add_pending_locked(void)
     if (blank && !g_pending_bad)
         return;
     if (g_pending_bad || g_nsteps >= SCRIPT_STEPS_MAX || !parse_step(g_pending, g_npending, &st)) {
-        rl_log(RL_LOG_WARN, "input", "input script: step \"%.*s\" is not <frame>[+<frames>]:<port>.<control>[=<value>]"
-                                     " or too many steps are held; ignored",
-               (int)g_npending, g_pending);
+        rl_log(RL_LOG_WARN, "input", "input script: invalid step or too many steps held; ignored");
         return;
     }
     step *grown = realloc(g_steps, (g_nsteps + 1) * sizeof *g_steps);
@@ -464,9 +470,8 @@ bool rl_ports_set_script(const char *text)
     step *steps;
     uint32_t n;
     if (!parse_script(text, &steps, &n)) {
-        rl_log(RL_LOG_WARN, "input", "input script \"%s\" is not <frame>[+<frames>]:<port>.<control>[=<value>],...; "
-                                     "ignored",
-               text);
+        rl_log(RL_LOG_WARN, "input", "input script: expected <frame>[+<frames>]:<port>.<control>[=<value>],...; "
+                                     "ignored");
         return false;
     }
     pthread_mutex_lock(&g_lock);
@@ -645,13 +650,12 @@ static void follow_settings(void)
         g_set_n = 0;
         char *eq = strchr(g_set_line, '=');
         if (!eq || eq == g_set_line) {
-            rl_log(RL_LOG_WARN, "settings", "settings file: \"%s\" is not key=value; ignored", g_set_line);
+            rl_log(RL_LOG_WARN, "settings", "settings file: expected key=value; ignored");
             continue;
         }
         *eq = 0;
-        rl_setting_status st = rl_settings_set(g_set_line, eq + 1);
-        rl_log(st == RL_SETTING_OK ? RL_LOG_INFO : RL_LOG_WARN, "settings", "settings file: %s=%s %s", g_set_line,
-               eq + 1, st == RL_SETTING_OK ? "applied" : "refused");
+        if (rl_settings_set(g_set_line, eq + 1) == RL_SETTING_OK)
+            rl_log(RL_LOG_INFO, "settings", "settings file: %s applied", g_set_line);
     }
     clearerr(g_set_follow);
     pthread_mutex_unlock(&g_set_lock);
@@ -728,9 +732,9 @@ void rl_ports_script_frame(uint64_t guest)
     for (uint32_t i = 0; i < nmenus; i++)
         menu_step(menus[i], frame);
     for (uint32_t i = 0; i < nsets; i++) {
-        rl_log(RL_LOG_INFO, "input", "input script: frame %llu: setting %s = %s", (unsigned long long)frame,
-               sets[i].key, sets[i].text);
-        rl_settings_set(sets[i].key, sets[i].text);
+        if (rl_settings_set(sets[i].key, sets[i].text) == RL_SETTING_OK)
+            rl_log(RL_LOG_INFO, "input", "input script: frame %llu: setting %s applied", (unsigned long long)frame,
+                   sets[i].key);
     }
 }
 

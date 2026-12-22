@@ -44,19 +44,7 @@ pub struct Description<'a> {
     pub x64: bool,
 }
 
-fn c_string(s: &str) -> String {
-    let mut o = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' => o.push_str("\\\""),
-            '\\' => o.push_str("\\\\"),
-            c if c.is_ascii_graphic() || c == ' ' => o.push(c),
-            _ => o.push('?'),
-        }
-    }
-    o.push('"');
-    o
-}
+use relift_guest::c_string;
 
 fn bytes_c(b: &[u8]) -> String {
     b.iter()

@@ -233,7 +233,7 @@ fn init(r: &mut Rng) -> (Vec<u128>, Vec<u8>) {
         u128::from(r.below(2)),
         u128::from(r.below(2)),
     ];
-    let mem = (0..WINDOW).map(|_| r.next() as u8).collect();
+    let mem = (0..WINDOW).map(|_| r.word() as u8).collect();
     (regs, mem)
 }
 

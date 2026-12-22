@@ -35,6 +35,7 @@
 
 #include "vkdev.h"
 
+#include <stdatomic.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,9 +52,9 @@ typedef struct present_feature {
 #define PRESENT_ID_EXT "VK_KHR_present_id"
 #define PRESENT_WAIT_EXT "VK_KHR_present_wait"
 
-static bool g_asked;
-static bool g_hook_ran;
-static uint32_t g_inst_users, g_dev_users;
+static pthread_mutex_t g_share_setup = PTHREAD_MUTEX_INITIALIZER;
+static atomic_bool g_asked, g_hook_ran;
+static atomic_bool g_inst_claimed, g_dev_claimed;
 
 /** @brief Whether the host lists name. */
 static bool listed(const VkExtensionProperties *p, uint32_t n, const char *name)
@@ -205,37 +206,39 @@ static bool share_hook(void *user, rl_vkdev_build *b)
     }
     if (!ok)
         rl_log(RL_LOG_WARN, "vk", "the core device's extension list is full; forwarded Vulkan keeps its own device");
-    g_hook_ran = ok;
+    atomic_store_explicit(&g_hook_ran, ok, memory_order_release);
     return true;
 }
 
 void vkf_share_ask(void)
 {
-    if (g_asked)
-        return;
-    if (rl_vkdev_made()) {
-        rl_log(RL_LOG_INFO, "vk", "the core device was made before Vulkan forwarding started; the guest gets its own");
-        return;
+    pthread_mutex_lock(&g_share_setup);
+    if (!atomic_load_explicit(&g_asked, memory_order_relaxed)) {
+        if (rl_vkdev_made()) {
+            rl_log(RL_LOG_INFO, "vk", "the core device was made before Vulkan forwarding started; the guest gets its own");
+        } else {
+            const rl_vk_surface_provider *sp = vkf.cfg.surfaces;
+            for (const char *const *e = sp ? sp->instance_extensions : NULL; e && *e; e++)
+                rl_vkdev_want_instance_ext("Vulkan forwarding", *e);
+            for (const char *const *e = vkg_instance_exts; *e; e++)
+                rl_vkdev_want_instance_ext("Vulkan forwarding", *e);
+            rl_vkdev_require("Vulkan forwarding", VKF_API_VERSION(1, 3), VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT,
+                             share_hook, NULL);
+            atomic_store_explicit(&g_asked, true, memory_order_release);
+        }
     }
-    g_asked = true;
-    const rl_vk_surface_provider *sp = vkf.cfg.surfaces;
-    for (const char *const *e = sp ? sp->instance_extensions : NULL; e && *e; e++)
-        rl_vkdev_want_instance_ext("Vulkan forwarding", *e);
-    for (const char *const *e = vkg_instance_exts; *e; e++)
-        rl_vkdev_want_instance_ext("Vulkan forwarding", *e);
-    rl_vkdev_require("Vulkan forwarding", VKF_API_VERSION(1, 3), VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT, share_hook,
-                     NULL);
+    pthread_mutex_unlock(&g_share_setup);
 }
 
 /** @brief The core device when sharing is possible at all: asked for, made with the hook, on the layer's loader. */
 static const rlvk_dev *core_for_sharing(void)
 {
-    if (!g_asked)
+    if (!atomic_load_explicit(&g_asked, memory_order_acquire))
         return NULL;
     const rlvk_dev *d = rl_vkdev();
     void *gipa;
     memcpy(&gipa, &vkf.gipa, sizeof gipa);
-    if (!d || !g_hook_ran || !rl_vkdev_same_loader(gipa))
+    if (!d || !atomic_load_explicit(&g_hook_ran, memory_order_acquire) || !rl_vkdev_same_loader(gipa))
         return NULL;
     return d;
 }
@@ -253,22 +256,21 @@ VkInstance vkf_share_instance(const VkInstanceCreateInfo *ci)
     const rlvk_dev *d = core_for_sharing();
     if (!d)
         return NULL;
-    if (g_inst_users) {
-        rl_log(RL_LOG_INFO, "vk", "vkCreateInstance: a second instance while one shares the core's; it gets its own");
-        return NULL;
-    }
     for (uint32_t i = 0; i < ci->enabledExtensionCount; i++)
         if (!in_names(d->instance_exts, d->ninstance_exts, ci->ppEnabledExtensionNames[i])) {
             rl_log(RL_LOG_INFO, "vk", "vkCreateInstance: %s is not on the core's instance; the guest gets its own",
                    ci->ppEnabledExtensionNames[i]);
             return NULL;
         }
-    g_inst_users++;
+    if (atomic_exchange_explicit(&g_inst_claimed, true, memory_order_acquire)) {
+        rl_log(RL_LOG_INFO, "vk", "vkCreateInstance: a second instance while one shares the core's; it gets its own");
+        return NULL;
+    }
     rl_log(RL_LOG_INFO, "vk", "the guest's instance is the core's");
     return (VkInstance)(uintptr_t)d->instance;
 }
 
-void vkf_share_instance_done(void) { g_inst_users--; }
+void vkf_share_instance_done(void) { atomic_store_explicit(&g_inst_claimed, false, memory_order_release); }
 
 VkPhysicalDevice vkf_share_physical(const vkf_inst *inst)
 {
@@ -465,10 +467,6 @@ bool vkf_share_device_fits(VkPhysicalDevice pd, const VkDeviceCreateInfo *ci)
                d->family);
         return false;
     }
-    if (g_dev_users) {
-        rl_log(RL_LOG_INFO, "vk", "vkCreateDevice: a second device while one shares the core's; it gets its own");
-        return false;
-    }
     for (uint32_t i = 0; i < ci->enabledExtensionCount; i++)
         if (!in_names(d->device_exts, d->ndevice_exts, ci->ppEnabledExtensionNames[i])) {
             rl_log(RL_LOG_INFO, "vk", "vkCreateDevice: %s is not on the core's device; the guest gets its own",
@@ -502,14 +500,19 @@ bool vkf_share_device_fits(VkPhysicalDevice pd, const VkDeviceCreateInfo *ci)
 VkDevice vkf_share_device_take(vkf_dev *dev)
 {
     const rlvk_dev *d = core_for_sharing();
-    g_dev_users++;
+    if (!d)
+        return NULL;
+    if (atomic_exchange_explicit(&g_dev_claimed, true, memory_order_acquire)) {
+        rl_log(RL_LOG_INFO, "vk", "vkCreateDevice: a second device while one shares the core's; it gets its own");
+        return NULL;
+    }
     dev->shared = true;
     dev->host_queues = 1;
     rl_log(RL_LOG_INFO, "vk", "the guest's device is the core's (%s), on its guest queue", d->name);
     return (VkDevice)(uintptr_t)d->device;
 }
 
-void vkf_share_device_done(void) { g_dev_users--; }
+void vkf_share_device_done(void) { atomic_store_explicit(&g_dev_claimed, false, memory_order_release); }
 
 VkQueue vkf_share_queue(void)
 {

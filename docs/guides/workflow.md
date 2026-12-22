@@ -6,7 +6,7 @@ The version these outputs come from, and the one to put in a report:
 
 <!-- docgen:output crate=relift bin=relift args="--version" -->
 ```text
-relift 0.1.0
+relift dev
 ```
 <!-- /docgen:output -->
 
@@ -27,13 +27,13 @@ relift is in early development. A game that builds and runs is a good result, an
 | Master System, Game Gear and SG-1000 | [guests/sms](../../guests/sms/README.md) |
 | Nintendo DS | the README table only; `import` and `build` take a decrypted `.nds` |
 
-Read the state column as it is written. "Test programs run" means programs that relift's own tests build; "a retail game reaches gameplay in test runs" means one game was seen to get there, not that yours will. Master System, Game Gear and SG-1000 builds need an emulator trace today because their code discovery is not written, so they are not a starting point.
+Read the state column as it is written. "Test programs run" means programs that relift's own tests build; "a retail game reaches gameplay in test runs" means one game was seen to get there, not that yours will. Master System, Game Gear and SG-1000 builds use static discovery; a project can supply a trace for code it misses.
 
 If your console is not in the table, relift cannot recompile it, and no setting changes that.
 
 ## 2. What you need
 
-- The tools: [Install](../start/01-install.md) builds relift from the repository. You need Rust (pinned by the repository), clang or `zig cc`, and ninja. SDL3 and libopus are optional; without them the program runs headless and silent.
+- The tools: [Install](../start/01-install.md) builds relift from the repository. You need Rust (pinned by the repository) and Zig; Ninja is optional for CLI builds. SDL3 and libopus are optional; without them the program runs headless and silent.
 - A dump of a game that you own, made legally and already decrypted. relift reads decrypted inputs only, holds no keys and ships no game data. How to dump a game is outside this project; the guest pages say what shape the file must have.
 
 | Console | Bring | Shape |
@@ -181,7 +181,7 @@ A change that touches a few functions reuses the emitted shards that did not cha
 
 ### Run
 
-`relift run` builds a development build if needed and opens a window. To run without a window, call the built program yourself: `--headless` opens none, `--frames N` stops after N frames and prints the frame hash, and `--png FILE` writes the last frame. `RELIFT_AUDIO=null` plays through a null output, and `RELIFT_VIDEO=headless` opens no window on the guests that have one.
+For supported guest and host combinations, `relift run` builds a development build if needed and runs it locally. Whether a window opens depends on the guest and the selected host video backend. For guests that support these options, run the built program directly with `--headless` to skip the window, `--frames N` to stop after N frames and print a frame hash, or `--png FILE` to write the last frame. `RELIFT_AUDIO=null` selects null audio output, and `RELIFT_VIDEO=headless` selects headless video on guests that support it.
 
 ```text
 $ ./acid --headless --frames 15 --png ~/acid/last.png
@@ -643,14 +643,18 @@ The built program has run-time settings of its own, and `relift info` lists each
 ```text
 $ ./tiny --headless --frames 2 --relift-set nosuch=1 --relift-set picture.aa=bogus
 [relift warn settings] unknown setting nosuch; ignored
-[relift warn settings] picture.aa: 'bogus' is not one of off, fxaa, smaa, cmaa2, taa, dlaa, fsr2, fsr3, msaa2x, msaa4x, msaa8x, smaa_t2x; ignored
+[relift warn settings] picture.aa: 'bogus' is not one of off, fxaa, smaa, cmaa2, taa, dlaa, fsr2, fsr3, msaa2x, msaa4x, msaa8x, smaa_t2x, ssaa15, ssaa2, ssaa4; ignored
 relift-gb: pass: frame e2a0ea132b4a3b25 serial 
 relift-gb: audio: 7058 frames at 44100 Hz, peak 8781, hash d389f0b1fcedae74
 ```
 
+On supported GameCube Vulkan renderers, `picture.aa=msaa2x`, `msaa4x` or `msaa8x` forces that many samples for forward display copies. Restart the game to enable, change or disable forced MSAA. It leaves the default and guest-programmed AA unchanged, but can change encoded framebuffer bytes and increases GPU and memory use. Unsupported counts, guest AA, texture copies, and EFB feedback use the native rendering path.
+
 `picture.aa=fxaa`, `smaa` and `cmaa2` select FXAA 3.11, SMAA 1x and Intel CMAA2 on the final picture. Older `Light` and `Strong` values still select FXAA and SMAA. The native-resolution choices `taa`, `dlaa`, `fsr2` and `fsr3` take over the game's in-frame upscaler and request 100% input size. Choosing another AA mode restores the saved upscaler. The menu shows which method Auto selected and explains unavailable choices. An entry in the settings schema alone does not mean the build, GPU or game supports it.
 
-For spatial upscaling, `picture.upscaler=nis` selects NVIDIA Image Scaling (up to 2x), and `sgsr` selects Snapdragon Game Super Resolution 1. Window sampling (`picture.filter`) remains separate. `picture.taa_sharpness` controls TAA's RCAS pass, while `picture.sharpening` selects a separate final pass.
+For spatial upscaling, `picture.upscaler=nis` selects NVIDIA Image Scaling (up to 2x), and `sgsr` selects Snapdragon Game Super Resolution 1. Window sampling (`picture.filter`) remains separate.
+
+In the **Picture** menu, **Sharpening** (`picture.sharpening=off|cas|rcas`) adds an optional pass after window upscaling and anti-aliasing, before colour grading. The default is Off. **Sharpening strength** (`picture.sharpness`) ranges from 0 (bypass) to 100, with a default of 50. This pass also works with the upscaler off; it does not change TAA's own `picture.taa_sharpness` setting.
 
 To show an extra picture between game frames, open **Graphics** and choose **FSR 3 Frame Generation** under **Frame generation method**, then set **Frame generation** to **2x**. The equivalent command-line options are `--relift-set video.frame_generation_method=fsr3 --relift-set video.frame_generation=2x`. Set `video.frame_generation=off` to stop generating frames without changing the method.
 
@@ -658,6 +662,8 @@ The method `fsr4` loads a frame generation library you supply (`libfsr4fg.so`, f
 The method `dlssg` loads NVIDIA's DLSS Frame Generation the same way from a library you supply (`libdlssgfg.so`, beside the executable; relift ships neither). Unlike `fsr4` it is handed the real inputs: the presented frame after upscaling as the back buffer, the game's depth as written, motion at the output size, the frame before the game's UI as the HUD-less image and the camera relift found (projection, inverse, and the move to the frame before's clip space). Without a depth image or a camera search result the pair is not made and the game's frame shows alone.
 
 This is separate from FSR 3 upscaling. The presenter uses AMD's MIT-licensed FidelityFX Frame Interpolation and Optical Flow (FSR 3.1.4) to estimate the midpoint. The game still runs at its own rate. If relift cannot separate the HUD from the scene, moving text or icons can leave trails.
+
+On Switch with the NVN Vulkan renderer, `picture.aa=ssaa15`, `ssaa2` and `ssaa4` rasterize eligible 3D passes at 1.5×, 2× or 4× per axis, then filter color back into the original guest image. While selected, supersampling takes priority over render-resolution scaling without changing the saved scale. Unsupported passes and passes that exceed the scratch budget draw at native size. This does not supersample the final window, menus, or every pass of a game.
 
 The input ports and their default keys and buttons come from the same document. For the Game Boy ROM above:
 
@@ -715,52 +721,9 @@ The launcher’s mod list takes precedence, followed by `RELIFT_MODS`. An empty
 `RELIFT_MODS` disables automatic loading. How a guest interprets a pack depends
 on its data-mod support.
 
-### Write a code mod
+### Write and check a code mod
 
-A game repository can ship code mods of its own, built in and switched on or off at start (`[[mods.bundled]]`, [Bundled code mods](../reference/configuration.md#bundled-code-mods)). A mod is a patch, a C file of hooks, or both. A hook names the guest instruction it runs before and the registers it touches; nothing about the lifted code or the runtime shows:
-
-```c
-#include <relift/mod.h>
-
-RL_GUEST_STRUCT(letters, RL_FIELD(0x40, float, speed));
-
-RL_HOOK_ENTRY(main, 0xafe140, RL_ARG(0, struct letters *, anim), RL_FARG(0, float, dt)) {
-    if (anim->speed > 0)
-        dt *= (float)relift_setting_float("text_speed");
-}
-```
-
-```toml
-[[mods.bundled]]
-name = "fast_text"
-label = "Fast text"
-source = "mods/fast_text.c"
-```
-
-`RL_HOOK(module, offset, ...)` runs before one instruction, `RL_HOOK_ENTRY` at a function's entry (and may `rl_return()` to skip it), `RL_HOOK_RETURN` before its returns. The build checks every hook against the analysis and every setting against `relift.toml`, and stops with the file and line of a wrong one. Byte patches stay `.pchtxt` or `.ips`.
-
-A hook can also read what the player sees and does, and call the game's own code. A frame-rate mod, for instance:
-
-```c
-RL_HOOK_ENTRY(main, 0x52a3c0, RL_ARG(0, uint64_t, world), RL_FARG(0, float, step)) {
-    if (rl_u64(world + 0x18) != RL_ADDR(main, 0x4bf8a88))
-        return;
-    step *= rl_frame_seconds() * 60.0f;
-    if (rl_pad(0).buttons & RL_PAD_ZR)
-        rl_call(RL_ADDR(main, 0x52b000), world, 1);
-}
-```
-
-- `RL_ADDR(module, offset)` is a guest address by module and offset, resolved by the build, so a hook holds no absolute address.
-- `rl_frame_seconds()` is the time the last presented frame took (1/60 until there are two); run with the `video.frame_cap` setting above 60 for the game to present faster than the console's display allows.
-- `rl_pad(0)` is player 1's pad as the game reads it: `buttons` (`RL_PAD_A` ... `RL_PAD_RSTICK`) and sticks from -1 to 1.
-- `rl_call(fn, args...)` runs a guest function and returns its `x0`, leaving every register of the hooked code as it was. The callee must return and must not reach the same hook again.
-
-A `float` bound to a `w` register (or a `double` to an `x` register) holds the register's bits, as when a game moves a float through a general register. [Hooks](../reference/configuration.md#hooks) lists every form.
-
-### Check a mod repository in CI
-
-A game repository cannot hold the game, so its CI cannot build it. `relift mods check` runs every check that needs no game data: the manifests and settings, each mod's C compiled against the mod headers, and the site lock `mods.lock`. Run it on every push. With your own dump, `relift mods verify --game <dump>` checks the game's code at each hook and patch against the fingerprints in `mods.lock`, then builds; after adding or moving a hook, `relift mods verify --update --no-build` writes the new fingerprints, and you commit them with the mod. [Checking mods without the game](../reference/configuration.md#checking-mods-without-the-game) has the details.
+Follow the [mod guide](mods.md) to write and test a bundled mod. The [mods reference](../reference/mods.md) covers the manifest and checks; the [C mod API](../reference/mod-api.md) covers hook sites and bindings.
 
 ### Report a stop
 
@@ -783,7 +746,7 @@ If you are unsure whether something counts as game data, leave it out ([Data rul
 
 ## 8. Package for your host
 
-`relift build` also packages the program for the host: an AppImage on Linux, a signed `.app` on macOS, and with `--target` an APK for Android or an app for iOS. [Package a game for each host](packaging.md) has the details. The failures you will meet first are a missing tool or toolchain, and they say what is missing.
+Eligible `relift build` releases can also produce a host package: an AppImage on Linux, a signed `.app` on macOS, and with a supported `--target`, an APK for Android or an app for iOS. Desktop packaging can be disabled; the default Linux policy skips the AppImage when `appimagetool` is missing. See [Package a game for each host](packaging.md) for the requirements.
 
 The experimental [PlayStation 4 host](packaging.md#playstation-4-gamecube-host) builds separately for GameCube. It is not a `--target` option.
 
@@ -812,7 +775,7 @@ relift build: toolchain.ninja: no-such-ninja is not on PATH; fix the setting (re
 # exit status 1
 ```
 
-No `appimagetool`. An AppImage is not made, and the build still finishes:
+No `appimagetool` under the default `auto` policy. An AppImage is not made, and the build still finishes:
 
 ```text
 $ PATH=<clang, ninja, pkg-config, cargo only> relift build
@@ -823,7 +786,7 @@ window and audio: SDL3 (pkg-config); opus: libopus (pkg-config)
       compile  60 files  1.5 s
 built 85 functions, 0 instructions not lifted, 1.6 s in all
   output: ~/.cache/relift/projects/acid/build/host/acid
-no AppImage built: appimagetool is not on PATH (get it from https://github.com/AppImage/appimagetool/releases or your package manager, or set toolchain.appimagetool; package.appimage=never silences this)
+no AppImage built: appimagetool is unavailable (set toolchain.appimagetool, allow the pinned download with RELIFT_APPIMAGETOOL_DOWNLOAD=1 on Linux x64 or ARM64, or set package.appimage=never)
 ```
 
 An Android build before the SDL3 and Opus libraries for it are built, and an iOS build without a selected SDK:
@@ -861,7 +824,7 @@ relift build: ~/.cache/relift/projects/acid/import/rom.gb: No such file or direc
 | `build: ...rom.gb: No such file or directory; run relift import again` | the project's import is not in this cache directory | import again, or point `--cache-dir` at the old one |
 | `build: no clang or zig on PATH` | no C compiler | install clang or zig, or set `toolchain.clang` |
 | `build: toolchain.X: P is not a file` or `is not on PATH` | a `toolchain.*` setting names nothing | fix the key or clear it |
-| `no AppImage built: appimagetool is not on PATH` | Linux without `appimagetool` | install it, or set `package.appimage=never` |
+| `no AppImage built: appimagetool is unavailable` | Linux without a local `appimagetool` | install it, allow the pinned download, or set `package.appimage=never` |
 | `build: target ios-arm64: provide --apple-sdk with your iPhoneOS.sdk or Xcode archive` | no SDK selected for iOS | [supply an SDK](packaging.md#supplying-an-apple-sdk-on-the-command-line) or select Xcode on a Mac |
 | `build: ...libSDL3.so: not found; build SDL3, libopus ...` | an Android build without the prebuilt libraries | run the `android_deps.py` command in the message |
 | `build: lifting failed (exit status: N)` after another line | the lift step failed; the line above it is the cause | fix that line first |

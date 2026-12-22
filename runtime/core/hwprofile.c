@@ -4,12 +4,14 @@
  * and the profile file that says when the hardware changed.
  */
 #include <relift/hwprofile.h>
+#include <relift/post.h>
 #include <relift/settings.h>
 #include <relift/upscale.h>
 
 #include "core.h"
 #include "dlss.h"
 #include "hwprofile_int.h"
+#include "number.h"
 #include "vendorup.h"
 
 #include <pthread.h>
@@ -103,7 +105,7 @@ void rl_hw_choose(const rl_hw *h, rl_hw_choice *c)
         c->quality = RL_UPSCALE_QUALITY_ULTRA_PERFORMANCE;
         add(c, "4 threads or fewer: drawn at 33%");
     }
-    c->upscale_scale = c->tier >= 4 ? 4 : c->tier >= 2 ? 3 : 2;
+    c->upscale_scale = c->tier >= 4 ? 0 : c->tier >= 2 ? 3 : 2;
     /* Qualcomm's Adreno has hardware multiply-add that the exact tables emulate step by step, and it is not
      * an NVIDIA GPU, whose results the console's math matches. */
     if (h->vendor_id == RL_HW_QUALCOMM) {
@@ -131,7 +133,7 @@ float rl_upscale_quality_share(uint32_t q)
 
 float rl_upscale_share(void)
 {
-    if (rl_upscale_native_aa(rl_setting_enum("picture.aa")) != RL_UPSCALE_OFF)
+    if (rl_post_ssaa_scale() || rl_upscale_native_aa(rl_setting_enum("picture.aa")) != RL_UPSCALE_OFF)
         return 1.0f;
     uint32_t q = rl_setting_enum("picture.upscale_quality");
     if (q == RL_UPSCALE_QUALITY_GAME) {
@@ -452,8 +454,15 @@ void rl_hwprofile_device(const rl_hw_gpu_in *g)
     h.fsr4_ready = rl_vendor_ready(RL_VENDOR_FSR4, g->device, NULL, 0);
     h.xess_ready = rl_vendor_ready(RL_VENDOR_XESS, g->device, NULL, 0);
     const char *vram = getenv("RELIFT_PROFILE_VRAM_MB");
-    if (vram && *vram)
-        h.vram_mb = (uint32_t)strtoul(vram, NULL, 10);
+    if (vram) {
+        uint64_t value;
+        char error[160];
+        if (!rl_number_u64("RELIFT_PROFILE_VRAM_MB", vram, 10, 0, UINT32_MAX, &value, error, sizeof error)) {
+            fprintf(stderr, "%s\n", error);
+            exit(2);
+        }
+        h.vram_mb = (uint32_t)value;
+    }
     rl_hwprofile_apply(&h);
 }
 

@@ -23,9 +23,9 @@ random words, f32:<lo>:<hi> for floats drawn between lo and hi, words:<a>,<b>,..
 then zeros, halves:<a>,<b>,... for halves drawn from that list, zero for zeros. The translated
 program finds its buffer addresses in constant bank 0, so a spec places them there with `put`
 lines as well as in the push constants the GLSL reads. A run that needs VK_KHR_shader_fma or
-VK_KHR_cooperative_matrix on a device without it is skipped, and so is a translation that runs warp
-operations on 32-wide host subgroups (or 32-lane clusters of them) anywhere but on the reference
-device. A translation the translator reports inexact may differ; any other difference fails.
+VK_KHR_cooperative_matrix on a device without it is skipped. Translations requiring a specific
+subgroup width run only on devices that can provide it. Only differences reported by the
+translator as inexact are allowed.
 """
 import os, random, struct, subprocess, sys
 
@@ -171,29 +171,28 @@ def check(work, name, prog, lines, inputs, answers):
     os.makedirs(o, exist_ok=True)
     open(os.path.join(o, 'k.bin'), 'wb').write(prog)
     krun = os.path.join(work, 'krun')
+    flags = ['--uniform-texel-buffers'] if any(line.split()[0] == 'texbuf' for line in lines) else []
     ok = True
     for spec_host in HOSTS:
         spec_host, staged = spec_host.removesuffix(':staged'), spec_host.endswith(':staged')
         host = os.path.basename(spec_host).removesuffix('.json') + ('-staged' if staged else '')
         spv = os.path.join(o, host + '.spv')
-        x = run([XLATE, os.path.join(o, 'k.bin'), spv, spec_host] + (['--hmma-staged'] if staged else []))
+        x = run([XLATE, os.path.join(o, 'k.bin'), spv, spec_host] + flags + (['--hmma-staged'] if staged else []))
         if not x.startswith('ok'):
             print('%s %s: %s' % (name, host, x.strip()))
             ok = False
             continue
         inexact = x.split('inexact: [', 1)[1].split(']', 1)[0] if 'inexact: [' in x else ''
-        native = ('warp: Subgroup' in x or 'check_warp32: true' in x) and 'warp_ops: 0,' not in x
+        requirement = next((word.split('=', 1)[1] for word in x.split() if word.startswith('subgroup_width=')), None)
         v = subprocess.run(['spirv-val', '--target-env', 'vulkan1.2', spv], capture_output=True, text=True)
         if v.returncode:
             print('%s %s: spirv-val: %s' % (name, host, (v.stdout + v.stderr).strip()[-1500:]))
             ok = False
             continue
         for dev in DEVS:
-            if native and dev != REF:
-                print('%-10s %-8s %-8s skipped: warps on 32-wide subgroups' % (name, host, dev))
-                continue
             out = os.path.join(o, 'out')
-            spec = spec_for(lines, o, spv, out, inputs)
+            subgroup = ['subgroup ' + requirement] if requirement and requirement != '0' else []
+            spec = spec_for(lines + subgroup, o, spv, out, inputs)
             r = subprocess.run([krun, spec, dev], capture_output=True, text=True, timeout=120)
             if r.returncode == 77:
                 print('%-10s %-8s %-8s skipped: %s' % (name, host, dev, r.stderr.strip().splitlines()[-1]))
@@ -244,7 +243,7 @@ def record_one(work, name, record):
         for k, b in sorted(inputs.items()):
             record.append('input %d %s' % (k, b.hex()))
         for k, b in sorted(answers.items()):
-            record.append('answer %s %s' % (k or '-', b.hex()))
+            record.append(f'answer {k or "-"} {b.hex()}' if any(b) else f'answer-zero {k or "-"} {len(b)}')
     return ok
 
 
@@ -259,10 +258,36 @@ def read_kat(path):
         elif kind == 'input':
             k, h = rest.split(' ')
             cur['inputs'][int(k)] = bytes.fromhex(h)
-        elif kind == 'answer':
-            k, h = rest.split(' ')
-            cur['answers']['' if k == '-' else k] = bytes.fromhex(h)
+        elif kind in ('answer', 'answer-zero'):
+            k, value = rest.split(' ')
+            cur['answers']['' if k == '-' else k] = bytes.fromhex(value) if kind == 'answer' else bytes(int(value))
     return out
+
+
+def subgroup_oracle(work, width):
+    if width not in (8, 16, 32, 64, 128):
+        sys.exit('invalid subgroup width')
+    spv = os.path.join(work, 'subgroup.spv')
+    out = os.path.join(work, 'subgroup.out')
+    run(['glslangValidator', '--target-env', 'vulkan1.2', '-V', '-o', spv, os.path.join(HERE, 'subgroup.comp')])
+    run(['spirv-val', '--target-env', 'vulkan1.2', spv])
+    spec = spec_for(['spv SPV', 'local 128 1 1', 'out OUT 1024', 'push 0 addr 0', f'subgroup {width}'],
+                    work, spv, out, {})
+    expected = tuple(word for i in range(128) for word in (width, (i ^ 3) + 1))
+    exercised = False
+    for dev in DEVS:
+        r = subprocess.run([os.path.join(work, 'krun'), spec, dev], capture_output=True, text=True, timeout=120)
+        if r.returncode == 77:
+            print(f'{dev}: {r.stderr.strip()}')
+            continue
+        if r.returncode:
+            sys.exit(r.stderr or f'krun exited {r.returncode}')
+        with open(out, 'rb') as f:
+            got = struct.unpack('<256I', f.read())
+        assert got == expected, next((i, a, b) for i, (a, b) in enumerate(zip(got, expected)) if a != b)
+        print(f'{dev}: subgroup {width}, 128 exact shuffle results')
+        exercised = True
+    return 0 if exercised else 77
 
 
 def main():
@@ -279,6 +304,8 @@ def main():
             del args[k:k + 2]
     os.makedirs(work, exist_ok=True)
     subprocess.run(['cc', '-O1'] + ['-I' + i for i in os.environ.get('KAT_VK_INCLUDE', '').split()] + ['-o', os.path.join(work, 'krun'), os.path.join(HERE, 'krun.c'), '-lvulkan'], check=True)
+    if len(args) == 2 and args[0] == '--subgroup-oracle':
+        sys.exit(subgroup_oracle(work, int(args[1])))
     names = args or sorted(os.listdir(os.path.join(HERE, 'cases')))
     if replay_from:
         kat = read_kat(replay_from)

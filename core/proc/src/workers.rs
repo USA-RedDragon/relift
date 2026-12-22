@@ -94,11 +94,9 @@ struct Line<R> {
     taken: usize,
     /// Finished results not yet taken, by item.
     ready: std::collections::BTreeMap<usize, R>,
-    /// A worker panicked: stop.
     failed: bool,
 }
 
-/// Marks the line failed when a worker unwinds, so the caller stops waiting.
 struct Unwind<'a, R>(&'a std::sync::Mutex<Line<R>>, &'a std::sync::Condvar);
 
 impl<R> Drop for Unwind<'_, R> {
@@ -144,6 +142,7 @@ pub fn ordered_with<T: Sync, R: Send>(
     let lock = || line.lock().unwrap_or_else(PoisonError::into_inner);
     let (line, moved, f) = (&line, &moved, &f);
     std::thread::scope(|s| {
+        let _consumer_unwind = Unwind(line, moved);
         let work = move || {
             let _unwind = Unwind(line, moved);
             loop {
@@ -287,6 +286,22 @@ mod tests {
                 "n {n}"
             );
         }
+    }
+
+    #[test]
+    fn ordered_passes_a_consumer_panic_on() {
+        let (done, complete) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let result = std::panic::catch_unwind(|| {
+                ordered_with(2, &[0, 1, 2, 3], 2, |&n| n, |_| panic!("consumer"));
+            });
+            done.send(result).expect("send panic result");
+        });
+        let payload = complete
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("scoped workers must stop when the consumer panics")
+            .expect_err("consumer panic must propagate");
+        assert_eq!(payload.downcast_ref::<&str>(), Some(&"consumer"));
     }
 
     #[test]

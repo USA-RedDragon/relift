@@ -5,7 +5,9 @@
  * device into a color and a depth target, with clears before, depth testing, order-dependent blending and a sample
  * count around the split: the pixels and the count are the same as the unsplit pass's.
  */
+#include "nvn/nvn.h"
 #include "nvn/nvn_attr.h"
+#include "nvn/nvn_module.h"
 #include "nvn/nvn_priv.h"
 #include "nvn/nvn_vk.h"
 #include "nvn/nvn_pipe.h"
@@ -15,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 /*
  * rectz_vert_spv: `glslc -O --target-env=vulkan1.3 -mfmt=num` of
@@ -273,15 +276,8 @@ static int midpass_run(replay *r, uint64_t at, bool split, vimg *cv, mrun *m)
 }
 
 /** @brief Shared 8x8 color and D32F targets. Leave out->st null if unavailable. */
-static void rectz_setup(replay *out, uint64_t *counter)
+static void rectz_setup(rl_ctx *c, replay *out, uint64_t *counter)
 {
-    rl_ctx *c = t_boot(NULL);
-    bool up = nvn_vk_ready();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
-    if (!up || !g.query_ok) {
-        printf("  skipped: no host Vulkan device with counter queries\n");
-        return;
-    }
     uint64_t heap = t_heap(c, 0x200000);
     uint64_t hp = hos.vm.host_page;
     uint64_t tat = (heap + 0x20000 + hp - 1) / hp * hp, pool = heap + 0x100, tex = heap + 0x800, dtex = heap + 0x900,
@@ -317,11 +313,13 @@ static void rectz_setup(replay *out, uint64_t *counter)
 
 TEST(nvn_a_chunk_handed_off_inside_a_pass_draws_what_the_unsplit_pass_draws)
 {
+    rl_ctx *c = t_boot(NULL);
+    if (!T_NEED_NVN_READY() || !T_NEED_FEATURE("counter queries", g.query_ok))
+        return;
     replay r = { 0 };
     uint64_t at = 0;
-    rectz_setup(&r, &at);
-    if (!r.st)
-        return;
+    rectz_setup(c, &r, &at);
+    CHECK(r.st);
     vimg *v = r.st->color[0].v;
     mrun whole, split;
     memset(&whole, 0, sizeof whole);
@@ -354,7 +352,7 @@ TEST(nvn_a_chunk_handed_off_inside_a_pass_draws_what_the_unsplit_pass_draws)
     CHECK_EQ(at_t.frame_ns, at_t.game_ns + at_t.gpu_ns + at_t.display_ns + at_t.busy_ns);
     CHECK_EQ(rc_whole, 0);
     CHECK_EQ(rc_split, 0);
-    printf("  whole: %llu submits, %llu passes, %llu samples; split: %llu submits, %llu passes, %llu samples\n",
+    t_note("  whole: %llu submits, %llu passes, %llu samples; split: %llu submits, %llu passes, %llu samples\n",
            (unsigned long long)whole.submits, (unsigned long long)whole.passes, (unsigned long long)whole.samples,
            (unsigned long long)split.submits, (unsigned long long)split.passes, (unsigned long long)split.samples);
     /* the same pixels and the same count, from two batches and two pass instances */
@@ -377,13 +375,129 @@ TEST(nvn_a_chunk_handed_off_inside_a_pass_draws_what_the_unsplit_pass_draws)
         CHECK_EQ(whole.px[i * 4 + 3], 255);
 }
 
-TEST(nvn_zcull_zf32_compression_preserves_depth_and_samples)
+TEST(nvn_resolve_depth_ends_the_pass_and_retains_depth_for_dependent_draws)
 {
+    rl_ctx *c = t_boot(NULL);
+    if (!T_NEED_NVN_READY() || !T_NEED_FEATURE("counter queries", g.query_ok))
+        return;
     replay r = { 0 };
     uint64_t at = 0;
-    rectz_setup(&r, &at);
-    if (!r.st)
+    rectz_setup(c, &r, &at);
+    CHECK(r.st);
+    uint64_t code_free = 0x9000000ull, cb = at + 0x400, used, handle;
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    CHECK_EQ(h->start(h->user, &code_free), 0);
+    rl_dispatch_view(r.c);
+    CHECK_EQ(nvn_proc_call(r.c, r.mem, "nvnCommandBufferInitialize", (uint64_t[]){cb, at}, 2, NULL), RL_OK);
+    CHECK_EQ(nvn_proc_call(r.c, r.mem, "nvnCommandBufferAddCommandMemory", (uint64_t[]){cb, at, 0x1000, 256}, 4, NULL), RL_OK);
+    CHECK_EQ(nvn_proc_call(r.c, r.mem, "nvnCommandBufferBeginRecording", &cb, 1, NULL), RL_OK);
+    CHECK_EQ(nvn_proc_call(r.c, r.mem, "nvnCommandBufferResolveDepthBuffer", &cb, 1, NULL), RL_OK);
+    CHECK_EQ(nvn_proc_call(r.c, r.mem, "nvnCommandBufferGetCommandMemoryUsed", &cb, 1, &used), RL_OK);
+    CHECK_EQ(used, 4);
+    CHECK_EQ(nvn_proc_call(r.c, r.mem, "nvnCommandBufferEndRecording", &cb, 1, &handle), RL_OK);
+    const nvn_cmdset *set = nvn_cmdset_of(handle);
+    CHECK(set && set->n == 1);
+    CHECK(!strcmp(nvn_cmd_name(set->cmds[0].op), "nvnCommandBufferResolveDepthBuffer"));
+    CHECK(set->cmds[0].op != NVN_CMD_BARRIER && set->cmds[0].op != NVN_CMD_DOWNSAMPLE_TEXTURE_VIEW);
+    r.s = set;
+    vimg *depth = r.st->depth.v;
+    VkRect2D area;
+    nvn_lock();
+    bool ok = nvn_vk_begin(&r) && nvn_vk_begin_rendering(&r, &area);
+    if (ok) {
+        VkClearAttachment clear[] = { { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .clearValue.color = { { 0, 0, 0, 1 } } },
+                                     { .aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT, .clearValue.depthStencil = { 1, 0 } } };
+        VkClearRect rect = { .rect = area, .layerCount = 1 };
+        VK(vkCmdClearAttachments)(g.cb, 2, clear, 1, &rect);
+        ok = nvn_counters_reset(&r, 1) == RL_OK && rectz(&r, 0, 0, 4, 8, 0.25f, 0.0f) && nvn_vk_pass_open();
+    }
+    uint64_t passes = nvn_vk_passes_begun();
+    ok = ok && nvn_vk_cmd(&r, &set->cmds[0]) == RL_OK && !nvn_vk_pass_open() && r.st->depth.v == depth &&
+         nvn_vk_passes_begun() == passes;
+    ok = ok && rectz(&r, 0, 0, 8, 8, 0.5f, 1.0f) && nvn_vk_store_plain(&r, depth) && nvn_vk_flush(&r);
+    uint8_t *px = ok ? nvn_vk_read_rgba8(&r, r.st->color[0].v) : NULL;
+    nvn_unlock();
+    CHECK(ok && px);
+    float values[64];
+    memcpy(values, r.mem + depth->storage, sizeof values);
+    for (unsigned i = 0; i < 64; i++) {
+        CHECK(values[i] == (i % 8 < 4 ? 0.25f : 0.5f));
+        CHECK_EQ(px[i * 4], i % 8 < 4 ? 0 : 255);
+    }
+    free(px);
+}
+
+TEST(nvn_draw_texture_uses_frozen_flipped_coordinates_and_scissor)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (!T_NEED_NVN_READY())
         return;
+    replay r = { 0 };
+    uint64_t at = 0;
+    rectz_setup(c, &r, &at);
+    CHECK(r.st);
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    uint64_t code_free = 0x9000000ull, cb = at + 0x400, src = at + 0x800, handle = 0;
+    CHECK_EQ(h->start(h->user, &code_free), 0);
+    rl_dispatch_view(r.c);
+    vimg *out = r.st->color[0].v;
+    nvn_tex_desc d = out->d;
+    d.offset = 0x8000;
+    CHECK(nvn_texture_record(src, &d, NULL));
+    for (unsigned y = 0; y < 8; y++)
+        for (unsigned x = 0; x < 8; x++)
+            rl_st32(t_mem(), out->storage + d.offset + y * d.stride + x * 4, 0xff002010u + x + (y << 8));
+    r.st->texture_pool = at + 0xc00;
+    r.c->x[0] = r.st->texture_pool;
+    r.c->x[1] = 11;
+    r.c->x[2] = src;
+    r.c->x[3] = 0;
+    nvnh_nvnTexturePoolRegisterTexture(r.c, r.mem);
+    const float rects[] = { 0, 0, 8, 8, 4, 0, 0, 8 };
+    memcpy(t_mem() + at, rects, sizeof rects);
+    CHECK_EQ(nvn_proc_call(r.c, r.mem, "nvnCommandBufferInitialize", (uint64_t[]){cb, at}, 2, NULL), RL_OK);
+    CHECK_EQ(nvn_proc_call(r.c, r.mem, "nvnCommandBufferAddCommandMemory", (uint64_t[]){cb, at, 0x1000, 512}, 4, NULL), RL_OK);
+    CHECK_EQ(nvn_proc_call(r.c, r.mem, "nvnCommandBufferBeginRecording", &cb, 1, NULL), RL_OK);
+    CHECK_EQ(nvn_proc_call(r.c, r.mem, "nvnCommandBufferDrawTexture", (uint64_t[]){cb, 11, at, at + 16}, 4, NULL), RL_OK);
+    uint64_t used;
+    CHECK_EQ(nvn_proc_call(r.c, r.mem, "nvnCommandBufferGetCommandMemoryUsed", &cb, 1, &used), RL_OK);
+    CHECK_EQ(used, 0xbc);
+    CHECK_EQ(nvn_proc_call(r.c, r.mem, "nvnCommandBufferEndRecording", &cb, 1, &handle), RL_OK);
+    memset(t_mem() + at, 0, sizeof rects);
+    r.s = nvn_cmdset_of(handle);
+    CHECK(r.s && r.s->n == 1);
+    r.st->scissor = (VkRect2D){ { 1, 2 }, { 6, 4 } };
+    r.st->scissor_set = true;
+    const float narrow_viewport[] = { 1, 1, 2, 3 };
+    memcpy(r.st->viewports[0], narrow_viewport, sizeof narrow_viewport);
+    nvn_lock();
+    VkRect2D area;
+    bool ok = nvn_vk_begin(&r) && nvn_vk_begin_rendering(&r, &area);
+    if (ok) {
+        VkClearAttachment clear = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT };
+        VkClearRect clip = { .rect = area, .layerCount = 1 };
+        VK(vkCmdClearAttachments)(g.cb, 1, &clear, 1, &clip);
+        ok = nvn_vk_cmd(&r, &r.s->cmds[0]) == RL_OK && nvn_vk_store_plain(&r, out) && nvn_vk_flush(&r);
+    }
+    nvn_unlock();
+    CHECK(ok);
+    CHECK(nvn_device_origin_mode() != NVN_ORIGIN_UPPER_LEFT);
+    for (unsigned y = 0; y < 8; y++)
+        for (unsigned x = 0; x < 8; x++) {
+            uint32_t expected = x >= 1 && x < 7 && y >= 2 && y < 6 ? 0xff002013u + ((7 - y) << 8) - x / 2 : 0;
+            CHECK_EQ(rl_ld32(r.mem, out->storage + y * d.stride + 4 * x), expected);
+        }
+}
+
+TEST(nvn_zcull_zf32_compression_preserves_depth_and_samples)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (!T_NEED_NVN_READY() || !T_NEED_FEATURE("counter queries", g.query_ok))
+        return;
+    replay r = { 0 };
+    uint64_t at = 0;
+    rectz_setup(c, &r, &at);
+    CHECK(r.st);
     vimg *depth = r.st->depth.v;
     float z[2][8 * 8];
     mrun runs[2] = { 0 };
@@ -412,7 +526,7 @@ TEST(nvn_zcull_zf32_compression_preserves_depth_and_samples)
             CHECK(z[0][y * 8 + x] == expected);
         }
     }
-    printf("  ZF32 off/on: identical D32F, %llu/%llu samples (precise: %d)\n",
+    t_note("  ZF32 off/on: identical D32F, %llu/%llu samples (precise: %d)\n",
            (unsigned long long)runs[0].samples, (unsigned long long)runs[1].samples, g.occlusion_precise);
     CHECK_EQ(runs[0].samples, runs[1].samples);
     CHECK(runs[0].samples > 0);
@@ -503,7 +617,7 @@ static void mask_target(rl_ctx *c, replay *out)
 TEST(nvn_wide_lines_match_native_masks_and_reset_without_rebinding)
 {
     rl_ctx *c = t_boot(NULL);
-    if (!nvn_vk_ready() || !g.wide_lines || g.line_max < 4)
+    if (!T_NEED_NVN_READY() || !T_NEED_FEATURE("wide lines", g.wide_lines && g.line_max >= 4))
         return;
     replay r = { 0 };
     mask_target(c, &r);
@@ -521,6 +635,243 @@ TEST(nvn_wide_lines_match_native_masks_and_reset_without_rebinding)
         CHECK_EQ(n[0], n[3]);
     }
 }
+static void check_subpixel_mask(const uint8_t *px, unsigned xb, unsigned yb)
+{
+    double left = 8 + (xb ? 1.0 / 1024 : 0);
+    double bottom = 18 - (yb ? 1.0 / 1024 : 0);
+    for (unsigned y = 0; y < 24; ++y)
+        for (unsigned x = 0; x < 32; ++x) {
+            double diagonal = 6 + (fmax(x, left) - left) * (bottom - 6) / (24 - left);
+            bool covered = x + 1 >= left && x <= 24 && y <= bottom && y + 1 >= diagonal;
+            CHECK_EQ(px[4 * (y * 32 + x)], covered ? 255 : 0);
+        }
+}
+
+TEST(nvn_conservative_subpixel_bias_preserves_the_closed_pixel_footprint)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (!T_NEED_NVN_READY() || !T_NEED_FEATURE("geometry shaders", g.geometry_shader))
+        return;
+    replay r = { 0 };
+    mask_target(c, &r);
+    CHECK(r.st);
+    r.st->depth = (rt){ 0 };
+    r.st->conservative_raster = true;
+    rt single = r.st->color[0];
+    uint64_t cb = t_heap(c, 0x10000), lr = 0x7000000;
+    c->x[30] = lr;
+    c->x[0] = cb;
+    c->x[1] = cb + 0x1000;
+    CHECK_EQ(nvnh_nvnCommandBufferInitialize(c, t_mem()), lr);
+    c->x[0] = cb;
+    CHECK_EQ(nvnh_nvnCommandBufferBeginRecording(c, t_mem()), lr);
+    const unsigned bias[][2] = { {0, 0}, {8, 0}, {0, 8}, {8, 8}, {0, 0} };
+    for (unsigned i = 0; i < sizeof bias / sizeof *bias; ++i) {
+        c->x[0] = cb;
+        c->x[1] = bias[i][0];
+        c->x[2] = bias[i][1];
+        CHECK_EQ(nvnh_nvnCommandBufferSetSubpixelPrecisionBias(c, t_mem()), lr);
+    }
+    c->x[0] = cb;
+    CHECK_EQ(nvnh_nvnCommandBufferEndRecording(c, t_mem()), lr);
+    const nvn_cmdset *set = nvn_cmdset_of(c->x[0]);
+    CHECK(set);
+    CHECK_EQ(set->n, sizeof bias / sizeof *bias);
+
+    char dir[512], path[640], key[65], why[256];
+    CHECK(snprintf(dir, sizeof dir, "%s/subpixel-XXXXXX", t_tmpdir()) < (int)sizeof dir);
+    CHECK(mkdtemp(dir));
+    snprintf(key, sizeof key, "%064x", 0x5219);
+    snprintf(path, sizeof path, "%s/%s.spv", dir, key);
+    FILE *f = fopen(path, "wb");
+    CHECK(f);
+    CHECK_EQ(fwrite(white_frag_spv, sizeof white_frag_spv, 1, f), 1u);
+    CHECK_EQ(fclose(f), 0);
+    CHECK_EQ(setenv("RELIFT_NVN_SPV_OVERRIDE", dir, 1), 0);
+    nvn_module *frag = nvn_module_get(key, 1, why, sizeof why);
+    CHECK(frag);
+    char vert_path[640];
+    snprintf(key, sizeof key, "%064x", 0x5220);
+    snprintf(vert_path, sizeof vert_path, "%s/%s.spv", dir, key);
+    f = fopen(vert_path, "wb");
+    CHECK(f);
+    CHECK_EQ(fwrite(rectz_vert_spv, sizeof rectz_vert_spv, 1, f), 1u);
+    CHECK_EQ(fclose(f), 0);
+    nvn_module *vert = nvn_module_get(key, 0, why, sizeof why);
+    CHECK(vert);
+    static const uint32_t crossing[] = {
+#include "subpixel_cross.vert.h"
+    };
+    static const uint32_t early[] = {
+#include "subpixel_early.frag.h"
+    };
+    nvn_module *extra[2];
+    char extra_path[2][640];
+    for (int j = 0; j < 2; ++j) {
+        snprintf(key, sizeof key, "%064x", 0x5221 + j);
+        snprintf(extra_path[j], sizeof extra_path[j], "%s/%s.spv", dir, key);
+        f = fopen(extra_path[j], "wb");
+        CHECK(f);
+        CHECK_EQ(fwrite(j ? early : crossing, j ? sizeof early : sizeof crossing, 1, f), 1u);
+        CHECK_EQ(fclose(f), 0);
+        extra[j] = nvn_module_get(key, j, why, sizeof why);
+        CHECK(extra[j]);
+    }
+    VkPhysicalDeviceProperties props;
+    VK(vkGetPhysicalDeviceProperties)(g.phys, &props);
+    vimg *multi = NULL;
+    if (props.limits.framebufferColorSampleCounts & VK_SAMPLE_COUNT_4_BIT) {
+        nvn_tex_desc d = { .target = NVN_TARGET_2D_MULTISAMPLE, .format = 37, .width = 32, .height = 24,
+                           .depth = 1, .levels = 1, .samples = 4, .pool = single.v->d.pool, .offset = 0x4000 };
+        CHECK(nvn_tex_layout(&d));
+        CHECK(nvn_texture_record(cb + 0x2000, &d, NULL));
+        multi = nvn_vk_image(&r, cb + 0x2000);
+        CHECK(multi);
+    }
+    bool native = g.conservative_raster;
+    float base = g.conservative_base;
+    for (unsigned samples = 1; samples <= (multi ? 4u : 1u); samples *= 4) {
+        for (unsigned trial = 0; trial < 16; ++trial) {
+            unsigned shape = trial % 8;
+            bool corner = shape == 5 || shape == 6;
+            bool clipped = shape == 7;
+            unsigned i = shape < 5 ? shape : shape == 5 ? 0 : 3;
+            CHECK_EQ(nvn_draw_cmd(&r, &set->cmds[i]), RL_OK);
+            r.st->color[0] = single;
+            nvn_pipe_key k = { .mods = { clipped ? extra[0]->id : vert->id, trial >= 8 ? extra[1]->id : frag->id },
+                               .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST };
+            g.conservative_raster = trial == 0;
+            g.conservative_base = 1.0f / 512;
+            CHECK_EQ(nvn_draw_fixed_state(&r, &k), RL_OK);
+            CHECK(!k.conservative_raster);
+            if (samples == 4) {
+                k.samples = 4;
+                k.sample_mask = 15;
+                r.st->color[0] = (rt){ .v = multi, .layers = 1, .view = multi->view, .format = multi->format };
+            }
+            VkPipeline pipe = nvn_pipe_graphics(&k);
+            CHECK(pipe);
+            VkRect2D area;
+            CHECK(nvn_vk_begin(&r));
+            CHECK(nvn_vk_begin_rendering(&r, &area));
+            VkClearAttachment clear = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT };
+            VkClearRect cr = { .rect = area, .layerCount = 1 };
+            VK(vkCmdClearAttachments)(g.cb, 1, &clear, 1, &cr);
+            nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+            nvn_pipe_set_dynamic(g.cb, &k);
+            VkViewport vp[16];
+            VkRect2D sc[16];
+            nvn_draw_viewports(r.st, area, nvn_device_origin_mode(), vp, sc);
+            VK(vkCmdSetViewport)(g.cb, 0, 1, vp);
+            VK(vkCmdSetScissor)(g.cb, 0, 1, sc);
+            VK(vkCmdSetLineWidth)(g.cb, 1);
+            VK(vkCmdSetDepthBias)(g.cb, 0, 0, 0);
+            VK(vkCmdSetBlendConstants)(g.cb, r.st->blend_color);
+            const float x = corner ? 3.0f / 1024 : 1.0f / 1024;
+            const float y = corner ? 9.0f / 4096 : 0;
+            float pc[12] = { (8 + x) / 16 - 1, 1 - (6 + y) / 12,
+                             (24 + (corner ? x : 0)) / 16 - 1,
+                             1 - (18 + (corner ? y : -1.0f / 1024)) / 12, 0.5f };
+            memcpy(pc + 8, vp, 4 * sizeof *pc);
+            nvn_draw_push_fixed(pc, sizeof pc);
+            VK(vkCmdDraw)(g.cb, 3, 1, 0, 0);
+            CHECK(nvn_vk_flush(&r));
+            CHECK(nvn_vk_settle());
+            if (samples == 4) {
+                const char *reason = NULL;
+                CHECK(nvn_msaa_resolve(&r, multi, 0, single.view, single.format, 32, 24, &reason));
+                nvn_vk_written(single.v);
+            }
+            uint8_t *px = nvn_vk_read_rgba8(&r, single.v);
+            CHECK(px);
+            if (clipped) {
+                for (unsigned row = 0; row < 24; ++row)
+                    for (unsigned col = 0; col < 32; ++col)
+                        CHECK_EQ(px[4 * (row * 32 + col)], row <= 18 && col >= 7 && col <= 24 ? 255 : 0);
+            } else if (corner)
+                CHECK_EQ(px[4 * (8 * 32 + 12)], i ? 255 : 0);
+            else
+                check_subpixel_mask(px, bias[i][0], bias[i][1]);
+            free(px);
+        }
+    }
+    g.conservative_raster = native;
+    g.conservative_base = base;
+    unsetenv("RELIFT_NVN_SPV_OVERRIDE");
+    CHECK_EQ(remove(path), 0);
+    CHECK_EQ(remove(vert_path), 0);
+    CHECK_EQ(remove(extra_path[0]), 0);
+    CHECK_EQ(remove(extra_path[1]), 0);
+    CHECK_EQ(rmdir(dir), 0);
+}
+
+enum memo_input { MEMO_XFB, MEMO_ORIGIN, MEMO_DEPTH };
+
+static void draw_memo(enum memo_input input)
+{
+    nvn_draw_shadow_force(1);
+    CHECK_EQ(setenv("RELIFT_NVN_STATE_MEMO", "1", 1), 0);
+    rl_ctx *c = t_boot(NULL);
+    if (!T_NEED_NVN_READY())
+        return;
+    replay r = { 0 };
+    mask_target(c, &r);
+    CHECK(r.st);
+
+    uint64_t code = r.st->color[0].v->d.pool + 0x1000;
+    static const uint8_t bra[] = { 0x47, 0x79, 0, 0, 0xf0, 0xff, 0xff, 0xff, 0xff, 0xff, 0x83, 0x03 };
+    rl_st32(t_mem(), code, 1u | 4u << 5 | 1u << 10);
+    memcpy(t_mem() + code + 0x80, bra, sizeof bra);
+    char dir[512], key[65], path[640];
+    uint64_t len;
+    CHECK(nvn_shader_key(r.mem, code, key, &len));
+    CHECK(snprintf(dir, sizeof dir, "%s/subpixel-memo-XXXXXX", t_tmpdir()) < (int)sizeof dir);
+    CHECK(mkdtemp(dir));
+    snprintf(path, sizeof path, "%s/%s.spv", dir, key);
+    FILE *f = fopen(path, "wb");
+    CHECK(f);
+    CHECK_EQ(fwrite(rectz_vert_spv, 1, sizeof rectz_vert_spv, f), sizeof rectz_vert_spv);
+    CHECK_EQ(fclose(f), 0);
+    setenv("RELIFT_NVN_SPV_OVERRIDE", dir, 1);
+    r.st->code[0] = code;
+    r.st->ncolor = 0;
+    const nvn_cmd draw = { .op = NVN_CMD_DRAW_ARRAYS, .x = { 0, NVN_DRAW_TRIANGLES, 0, 3 } };
+    CHECK_EQ(nvn_draw_cmd(&r, &draw), RL_OK);
+    uint64_t fixed = __atomic_load_n(&nvn_s1.fixed, __ATOMIC_RELAXED);
+    CHECK_EQ(nvn_draw_cmd(&r, &draw), RL_OK);
+    CHECK_EQ(__atomic_load_n(&nvn_s1.fixed, __ATOMIC_RELAXED), fixed);
+    uint64_t (*set_mode)(rl_ctx *, const uint8_t *) = input == MEMO_ORIGIN ? nvnh_nvnDeviceSetWindowOriginMode
+                                                                          : nvnh_nvnDeviceSetDepthMode;
+    if (input == MEMO_XFB) {
+        r.st->xfb.on = true;
+    } else {
+        c->x[0] = 0;
+        c->x[1] = 1;
+        CHECK_EQ(set_mode(c, t_mem()), c->x[30]);
+    }
+    CHECK_EQ(nvn_draw_cmd(&r, &draw), RL_OK);
+    CHECK_EQ(__atomic_load_n(&nvn_s1.fixed, __ATOMIC_RELAXED), fixed + 1);
+    if (input == MEMO_XFB) {
+        r.st->xfb.on = false;
+    } else {
+        c->x[0] = 0;
+        c->x[1] = 0;
+        CHECK_EQ(set_mode(c, t_mem()), c->x[30]);
+    }
+    CHECK_EQ(nvn_draw_cmd(&r, &draw), RL_OK);
+    CHECK_EQ(__atomic_load_n(&nvn_s1.fixed, __ATOMIC_RELAXED), fixed + 1);
+    CHECK(nvn_vk_flush(&r));
+    CHECK(nvn_vk_settle());
+    nvn_draw_shadow_force(-1);
+    unsetenv("RELIFT_NVN_SPV_OVERRIDE");
+    CHECK_EQ(remove(path), 0);
+    CHECK_EQ(remove(dir), 0);
+}
+
+TEST(nvn_draw_memo_separates_transform_feedback) { draw_memo(MEMO_XFB); }
+TEST(nvn_draw_memo_separates_changed_device_origin) { draw_memo(MEMO_ORIGIN); }
+TEST(nvn_draw_memo_separates_changed_device_depth_mode) { draw_memo(MEMO_DEPTH); }
+
 static uint64_t sample_state_flags(rl_ctx *c, uint8_t *mem)
 {
     c->x[0] = mem[c->x[0] + (c->pc == t_code(2))];
@@ -547,17 +898,15 @@ static uint64_t sample_state_loader(rl_ctx *c, uint8_t *mem)
 static void resolve_sample_edge(bool custom)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = nvn_vk_ready();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
-    if (!up)
+    if (!T_NEED_NVN_READY())
         return;
     VkPhysicalDeviceProperties props;
     VK(vkGetPhysicalDeviceProperties)(g.phys, &props);
-    if (!(props.limits.framebufferColorSampleCounts & VK_SAMPLE_COUNT_4_BIT) ||
-        (custom ? !(g.sample_locations && (g.sample_location_counts & VK_SAMPLE_COUNT_4_BIT)) : !g.standard_samples)) {
-        printf("  skipped: host lacks %s 4x samples\n", custom ? "programmable" : "standard");
+    bool positions = custom ? g.sample_locations && (g.sample_location_counts & VK_SAMPLE_COUNT_4_BIT)
+                            : g.standard_samples;
+    if (!T_NEED_FEATURE(custom ? "programmable 4x sample positions" : "standard 4x sample positions",
+                        (props.limits.framebufferColorSampleCounts & VK_SAMPLE_COUNT_4_BIT) && positions))
         return;
-    }
     if (!custom)
         g.sample_locations = false; /* Exercise the non-extension path even on supporting hosts. */
     uint64_t heap = t_heap(c, 0x200000), pool = heap + 0x100;
@@ -627,7 +976,7 @@ static void resolve_sample_edge(bool custom)
         CHECK(abs((int)row[8] - (int)expected) <= 1);
         CHECK_EQ(row[12], 0);
     }
-    printf("  %s 4x samples: resolved edge %u\n", custom ? "programmable" : "standard", pixels[8]);
+    t_note("  %s 4x samples: resolved edge %u\n", custom ? "programmable" : "standard", pixels[8]);
     free(pixels);
 }
 
@@ -637,7 +986,8 @@ TEST(nvn_sample_locations_unchanged_control_resolve_standard_edge_without_extens
 TEST(nvn_conservative_masks_include_edge_contact_but_not_degenerates)
 {
     rl_ctx *c = t_boot(NULL);
-    if (!nvn_vk_ready() || !g.conservative_raster || g.conservative_base || g.conservative_degenerate_triangles)
+    if (!T_NEED_NVN_READY() ||
+        !T_NEED_FEATURE("conservative rasterization", g.conservative_raster && !g.conservative_base && !g.conservative_degenerate_triangles))
         return;
     replay r = { 0 };
     mask_target(c, &r);

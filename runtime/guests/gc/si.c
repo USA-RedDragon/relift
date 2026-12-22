@@ -3,6 +3,7 @@
  * @brief Serial interface: wired controllers, command RAM and polled input.
  */
 #include "gc_int.h"
+#include "input_sample.h"
 #include <relift/pad_audio.h>
 #include <relift/ports.h>
 
@@ -36,7 +37,7 @@ static void sample(rl_gc *m, rl_input_snapshot *s)
         m->si.ready = true;
     }
     rl_ports_script_frame(m->now / rl_gc_ticks(m, RL_GC_VI_FIELD));
-    rl_input_sample(s);
+    rl_gc_input_sample(s);
 }
 
 static uint32_t stick(float v) { return 128 + (int)(127 * v); }

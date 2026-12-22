@@ -31,6 +31,8 @@ typedef struct cb_motion {
 typedef struct cb_decode {
     int32_t origin[2], size[2];
     uint32_t transfer;
+    float detail;
+    uint32_t tile;
 } cb_decode;
 
 enum { F_PREVIOUS = 1, F_Y_UP = 2, F_DEPTH_MINUS_ONE = 4, F_RESAMPLE = 8, F_GEOMETRY = 16 };
@@ -217,7 +219,8 @@ static uint32_t g_passes;
 
 uint32_t rl_motion_passes(void) { return __atomic_load_n(&g_passes, __ATOMIC_RELAXED); }
 
-static bool convert(rl_scenein *s, uint64_t cmd, rlvk_handle src, rlvk_handle dst, rl_upscale_rect rect, uint32_t transfer);
+static bool convert(rl_scenein *s, uint64_t cmd, rlvk_handle src, rlvk_handle dst, rl_upscale_rect rect, uint32_t transfer,
+                    float detail, uint32_t tile);
 
 bool rl_scenein_before(rl_scenein *s, uint64_t cmd, const rl_upscale_inputs *in, rl_upscale_inputs *stage, bool expand)
 {
@@ -266,7 +269,8 @@ bool rl_scenein_before(rl_scenein *s, uint64_t cmd, const rl_upscale_inputs *in,
         if (srgb)
             stage->color_transfer = RL_UPSCALE_TRANSFER_LINEAR;
         rl_upscale_rect rect = { 0, 0, in->color.width, in->color.height };
-        if (!convert(s, cmd, in->color.handle, s->color.view, rect, srgb ? RL_UPSCALE_TRANSFER_SRGB : RL_UPSCALE_TRANSFER_LINEAR))
+        if (!convert(s, cmd, in->color.handle, s->color.view, rect,
+                     srgb ? RL_UPSCALE_TRANSFER_SRGB : RL_UPSCALE_TRANSFER_LINEAR, 0, 0))
             return false;
         rl_ffx_barrier(&s->vk, cmd, cs, rw_access, cs, rw_access);
         stage->color = (rl_upscale_image){ .handle = s->color.view, .image = s->color.image,
@@ -341,10 +345,12 @@ bool rl_scenein_after(rl_scenein *s, uint64_t cmd, const rl_upscale_inputs *in)
     /* decode.comp: the sRGB return pass encodes rather than decodes. */
     enum { TO_SRGB = 3 };
     uint32_t transfer = in->color_transfer == RL_UPSCALE_TRANSFER_SRGB ? TO_SRGB : in->color_transfer;
-    return convert(s, cmd, s->picture.view, in->out.handle, in->out_rect, transfer);
+    return convert(s, cmd, s->picture.view, in->out.handle, in->out_rect, transfer, in->scene_detail,
+                   in->scene_tile);
 }
 
-static bool convert(rl_scenein *s, uint64_t cmd, rlvk_handle src, rlvk_handle dst, rl_upscale_rect rect, uint32_t transfer)
+static bool convert(rl_scenein *s, uint64_t cmd, rlvk_handle src, rlvk_handle dst, rl_upscale_rect rect, uint32_t transfer,
+                    float detail, uint32_t tile)
 {
     uint32_t off = s->used * CB_STRIDE;
     rlvk_handle set = set_of(s, &s->decode_pipe, src, dst, off, sizeof(cb_decode), 0, 0);
@@ -353,7 +359,8 @@ static bool convert(rl_scenein *s, uint64_t cmd, rlvk_handle src, rlvk_handle ds
     s->used++;
     s->pending = true;
     cb_decode c = { .origin = { (int32_t)rect.x, (int32_t)rect.y },
-                    .size = { (int32_t)rect.width, (int32_t)rect.height }, .transfer = transfer };
+                    .size = { (int32_t)rect.width, (int32_t)rect.height }, .transfer = transfer,
+                    .detail = detail, .tile = tile };
     const uint32_t cs = RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, xfer = RLVK_PIPELINE_STAGE_TRANSFER_BIT;
     const uint32_t rw_access = RLVK_ACCESS_SHADER_READ_BIT | RLVK_ACCESS_SHADER_WRITE_BIT;
     s->vk.vkCmdUpdateBuffer(cmd, s->cb, off, sizeof c, &c);

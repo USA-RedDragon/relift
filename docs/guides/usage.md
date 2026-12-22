@@ -27,9 +27,13 @@ project, and the next build reuses every lifted file and object (Ninja runs
 nothing). Build commands name files by paths relative to the build
 directory, the runtime sources are copied into the cache, and debug info
 records `.` as its compilation directory, so the program is byte-identical.
-What stays absolute: a cartridge ROM's path (the save sits beside it) and
-SDL3 library search paths outside the cache. relift writes every cache file
-as a new file renamed over the old one, so hard-linked copies stay
+What stays absolute: a cartridge ROM's path and SDL3 library search paths
+outside the cache. Battery-save locations depend on the guest and host:
+Game Boy and Game Boy Advance can save beside the ROM, while the Master
+System family accepts an explicit save path or uses the runtime's save path
+selection (`save.dir`, the app's save directory, or the legacy path beside
+the ROM). See the guest pages for overrides and packaged builds. relift
+writes each cache file as a new file renamed over the old one, so hard-linked copies stay
 independent; Ninja rewrites `.ninja_log` and `.ninja_deps` in place, so a
 hard-linked cache must copy those two.
 
@@ -51,9 +55,9 @@ stop with "not implemented yet" and say which command to use instead.
 
 ## Optimization of lifted code
 
-A release build compiles lifted C at <!-- docgen:const crate=relift name=build::RELEASE_LIFTED_OPT -->`-O2`<!-- /docgen:const -->:
+A release build compiles lifted C at <!-- docgen:const crate=relift-cli-defaults name=RELEASE_LIFTED_OPT -->`-O2`<!-- /docgen:const -->:
 
-<!-- docgen:doc crate=relift name=build::RELEASE_LIFTED_OPT -->
+<!-- docgen:doc crate=relift-cli-defaults name=RELEASE_LIFTED_OPT -->
 The optimization of lifted C in a release build: `relift build` for this
 host or for any `--target`, and the packages made from it (AppImage,
 macOS app, APK, iOS app, Windows program). A release build is made
@@ -68,56 +72,56 @@ time.
 
 The dev build of each guest:
 
-**Game Boy**: <!-- docgen:const crate=relift name=gb::LIFTED_OPT -->`-Os`<!-- /docgen:const -->.
+**Game Boy**: <!-- docgen:const crate=relift-cli-defaults name=GB_LIFTED_OPT -->`-Os`<!-- /docgen:const -->.
 
-<!-- docgen:doc crate=relift name=gb::LIFTED_OPT -->
+<!-- docgen:doc crate=relift-cli-defaults name=GB_LIFTED_OPT -->
 Optimize each compiled bank for size: in exact mode the device library
 still does the work at each access and boundary.
 <!-- /docgen:doc -->
 
-**Game Boy Advance**: <!-- docgen:const crate=relift name=gba::LIFTED_OPT -->`-O0`<!-- /docgen:const -->.
+**Game Boy Advance**: <!-- docgen:const crate=relift-cli-defaults name=GBA_LIFTED_OPT -->`-O0`<!-- /docgen:const -->.
 
-<!-- docgen:doc crate=relift name=gba::LIFTED_OPT -->
+<!-- docgen:doc crate=relift-cli-defaults name=GBA_LIFTED_OPT -->
 The optimization of lifted code in a dev build (`relift run`); a release
-build uses `crate::build::RELEASE_LIFTED_OPT`. Every access is a bus
+build uses `RELEASE_LIFTED_OPT`. Every access is a bus
 call, so the lifted bodies are a small part of a run, and -O0 compiles
 fastest.
 <!-- /docgen:doc -->
 
-**Nintendo DS**: <!-- docgen:const crate=relift name=nds::LIFTED_OPT -->`-O0`<!-- /docgen:const -->.
+**Nintendo DS**: <!-- docgen:const crate=relift-cli-defaults name=NDS_LIFTED_OPT -->`-O0`<!-- /docgen:const -->.
 
-<!-- docgen:doc crate=relift name=nds::LIFTED_OPT -->
+<!-- docgen:doc crate=relift-cli-defaults name=NDS_LIFTED_OPT -->
 The optimization of lifted code in a dev build (`relift run`), as on the
 GBA: every access is a bus call, and -O0 compiles fastest. A release
-build uses `crate::build::RELEASE_LIFTED_OPT`.
+build uses `RELEASE_LIFTED_OPT`.
 <!-- /docgen:doc -->
 
-**Master System**: <!-- docgen:const crate=relift name=sms::LIFTED_OPT -->`-O0`<!-- /docgen:const -->.
+**Master System**: <!-- docgen:const crate=relift-cli-defaults name=SMS_LIFTED_OPT -->`-O0`<!-- /docgen:const -->.
 
-<!-- docgen:doc crate=relift name=sms::LIFTED_OPT -->
+<!-- docgen:doc crate=relift-cli-defaults name=SMS_LIFTED_OPT -->
 The optimization of lifted code in a dev build (`relift run`), as on the
 GBA: -O0 compiles fastest. A release build uses
-`crate::build::RELEASE_LIFTED_OPT`.
+`RELEASE_LIFTED_OPT`.
 <!-- /docgen:doc -->
 
-**Nintendo 64**: <!-- docgen:const crate=relift name=n64::LIFTED_OPT -->`-O1`<!-- /docgen:const -->.
+**Nintendo 64**: <!-- docgen:const crate=relift-cli-defaults name=N64_LIFTED_OPT -->`-O1`<!-- /docgen:const -->.
 
-<!-- docgen:doc crate=relift name=n64::LIFTED_OPT -->
+<!-- docgen:doc crate=relift-cli-defaults name=N64_LIFTED_OPT -->
 The optimization of lifted CPU code in a dev build (`relift run`): -O1
 runs a frame about twice as fast as -O0 and within a few percent of -O2,
 which builds the most. A release build uses
-`crate::build::RELEASE_LIFTED_OPT`.
+`RELEASE_LIFTED_OPT`.
 <!-- /docgen:doc -->
 
 Lifted RSP code of a Nintendo 64 program is always built at
-<!-- docgen:const crate=relift name=n64::RSP_OPT -->`-O2`<!-- /docgen:const -->. A Switch program's lifted code is
+<!-- docgen:const crate=relift-cli-defaults name=N64_RSP_OPT -->`-O2`<!-- /docgen:const -->. A Switch program's lifted code is
 built at -O2 in both builds, and its cold copy at -Os.
 
 ## Building for another computer
 
 A relift game is built on the player's own computer, so a desktop build
 compiles its lifted code and the runtime for that computer's CPU: the
-setting `cpu` defaults to <!-- docgen:const crate=relift name=cpu::THIS_COMPUTER -->`this-computer`<!-- /docgen:const -->, the
+setting `cpu` defaults to <!-- docgen:const crate=relift-cli-defaults name=THIS_COMPUTER -->`this-computer`<!-- /docgen:const -->, the
 compiler's `native`. A build made on one computer and played on another
 (a desktop build copied to a Steam Deck, say) needs the other computer's
 CPU named, since a desktop CPU may have extensions the other lacks (a
@@ -169,7 +173,10 @@ A compiler CPU name (`znver3`, `x86-64-v2`, `alderlake`, `apple-m2`) works
 too, for experts. A release build that packs an AppImage compiles with
 `zig cc`, which takes `-mcpu=` in its own spelling (`x86_64_v3`); relift
 writes the flag for whichever compiler it runs. Builds for `--target`
-(Android, iOS, Windows) keep the target's own flags.
+(Android, iOS, Windows) keep the target's own flags. When building for
+Android without a host build, omit `--cpu`: the CLI rejects tuning beyond
+`any-arm64` (`generic`) or `any-pc` (`x86-64`), according to the ABI.
+When building both, `--cpu` selects only the host CPU.
 
 clang 23.1.1 crashes while compiling lifted code for a CPU where it prefers
 512-bit vectors (Zen 4 and Zen 5, so `this-computer` on a Ryzen 7000 or
@@ -195,9 +202,10 @@ The build asks the compiler which extensions the choice enables and records
 them in the program's description (`needs.cpu` in `--relift-info`: the
 choice, its name in plain words, the compiler's CPU, the extensions). Before
 any other code of the program runs, it compares them with the running CPU
-(CPUID on x86-64, `getauxval` on Linux arm64, `sysctl` on macOS). When one
-is missing it stops with status 1, writes this to stderr and, on a desktop,
-shows it in a message box (not with `RELIFT_VIDEO=headless`).
+(CPUID on x86-64, the auxiliary vector on Linux arm64, `sysctl` on Apple
+silicon). When an extension is missing, a baseline startup check writes the
+build's CPU, missing extensions and rebuild instructions to stderr and exits
+with status 1 before the tuned runtime can start.
 `RELIFT_CPU_HIDE`, a comma-separated list of extensions, makes the check
 treat those as missing, to see the message on a computer that has them; a
 `--cpu modern-pc` build run with `RELIFT_CPU_HIDE=avx,avx2,bmi2,fma,f16c` on
@@ -212,8 +220,105 @@ To play on this computer, build the game again with relift:
 - on the other computer: relift build --cpu NAME, with a NAME this computer's CPU is, such as --cpu any-pc, which runs on any 64-bit PC (relift build --help lists the names).
 ```
 
-`--relift-info` skips the check, so a launcher reads the description on
-any computer.
+`--relift-info` skips `RELIFT_CPU_HIDE` but not the hardware check. On a
+computer that lacks the required extensions, use `relift info` to read the
+description from the binary without running it.
+
+## Profile-guided optimization (Switch)
+
+A release build can compile the lifted code and the runtime with a profile
+of a play session: the compiler then lays out, inlines and unrolls for the
+paths the game takes. The profile changes where code goes, never what it
+computes: every other flag stays the same, so the program's output is the
+same as a plain build's.
+
+1. Build a program that counts what runs:
+
+   ```sh
+   relift build --profile-generate
+   ```
+
+   Its objects go to their own folders (`obj/lifted-profile`,
+   `obj/rt-profile`), so the plain objects stay for the next build.
+
+2. Play the parts of the game that should be fast, then quit. The program
+   writes a raw profile when it exits, through the game's own exit or the
+   window's close. Without `LLVM_PROFILE_FILE` the file is
+   <!-- docgen:const crate=relift-cli-defaults name=RAW_NAME -->`profile/raw/%p.profraw`<!-- /docgen:const --> below the program's folder (`%p` is the process
+   id, so each run keeps its own file). `LLVM_PROFILE_FILE` names another
+   file, with the profile runtime's patterns (`%p`, `%h`, `%m`).
+
+3. Build with the profile:
+
+   ```sh
+   relift build --profile-use build/host/profile/raw
+   ```
+
+   The path is a merged `.profdata`, one raw `.profraw`, or a folder of
+   them. Raw profiles are merged with `llvm-profdata` (the setting
+   `toolchain.llvm-profdata`, else the one beside clang, else `PATH`).
+   To merge by hand: `llvm-profdata merge -o game.profdata
+   build/host/profile/raw`.
+
+A project keeps its profile with the setting `build.profile` in
+`relift.toml`, so a recompilation repository can ship one:
+
+```toml
+[build]
+profile = "game.profdata"
+```
+
+`--profile-use` replaces the setting for one build. A dev build
+(`relift run`) ignores the setting.
+
+The merged profile is copied into the build folder under a name made of its
+content's hash, and every compile command names that copy, so the profile is
+part of each object's cache key: the same profile again reuses every object,
+and a new profile compiles every file again. Functions the profile does not
+cover, or that changed since it was made, compile as without a profile.
+
+On Linux x86-64 GNU, Zig 0.17.1 can generate profiles using the managed
+LLVM 21.1.8 profile runtime. The launcher supplies the matching
+`llvm-profdata` to merge the raw profiles. For CLI-only setup, see
+[Configuration](../reference/configuration.md). Other hosts can select
+`toolchain.clang` and its matching profile tools. `--profile-generate` builds
+only for this host; `--profile-use` works for supported native targets.
+WASI and non-Switch projects reject profile builds.
+
+### Hot list
+
+Lifted functions are compiled in shards by guest address: a shard holds
+the functions of one window of the module (the setting `emit.shard-kib`
+sets its size). A call from one shard to another is a call between
+translation units, which the compiler cannot inline. A hot list
+(`build.hot`) names the functions that take most of the time. They leave
+their windows and are emitted together in `hotNNNN.c` shards, callers with
+their callees, so a hot callee can inline into its hot caller. Each
+function's C stays the same; only the file it is in changes. So the shards
+of the windows it left are the only others that compile again.
+
+The list is a text file with one function per line: its lifted C name, a
+simple demangled name such as `guest::main::fn_00000400`, or
+`<module>+0x<offset>`, with an optional weight after it. Unresolved or
+ambiguous names select nothing; use an offset to disambiguate. `#` starts a comment.
+
+```text
+# from perf report --no-inline on the game
+_ZN5guest4main11fn_0071a2c0E 1400
+main+0x71a440 900
+```
+
+Or `build.hot` names a merged `.profdata`: each lifted function weighs the
+sum of its counters, and the heaviest functions that together make
+`build.hot-cover` (default 0.95) of each module's weight are hot. relift
+groups the hot functions along their direct calls, heaviest pair first,
+while a group's C fits the shard budget.
+
+With `build.profile-scope = "hot"`, `--profile-generate` instruments only
+the hot shards and the runtime, and `--profile-use` compiles only those
+with the profile. Every other object keeps its plain command line and is
+reused, so a profile build compiles a few hundred files, not every shard.
+Use the same `build.hot` for the plain build you compare with.
 
 ## Picture scaling
 
@@ -226,14 +331,25 @@ drawn nearest, a scale above 2x that is not whole is drawn sharp bilinear (neare
 to the largest whole multiple, then bilinear, so pixels stay even and only their
 edges blend), and a scale up to 2x that is not whole is drawn bilinear. `integer`
 draws whole multiples only, `nearest` fills the window with uneven pixels, and
-`sharp_bilinear` fills it the sharp bilinear way. The choice for `default` is this
-function:
+`sharp_bilinear` fills it the sharp bilinear way. For programs that do not
+upscale inside the frame, `picture.upscaler=auto` runs FSR 1 in the Vulkan
+window when the picture needs to grow. The upscaler targets the picture's
+rectangle, not the surrounding bars or controls. Pixel-art guests use sharp
+bilinear at fractional scales and leave Auto upscaling off. Set
+`picture.upscaler=off` to use only the window's sampling. After an in-frame
+upscaler, a window stretch of at least 25% on either axis can get a spatial
+pass. Set `RELIFT_STRETCH_UPSCALE=0` to disable just that pass. The choice
+for `default` sampling is this function:
 
 <!-- docgen:code file=runtime/core/post.c symbol=rl_post_sampling -->
 ```c
 int rl_post_sampling(uint32_t src_w, uint32_t src_h, uint32_t dst_w, uint32_t dst_h)
 {
-    if (!src_w || !src_h || (dst_w % src_w == 0 && dst_h % src_h == 0))
+    bool whole = !src_w || !src_h || (dst_w % src_w == 0 && dst_h % src_h == 0);
+    int automatic = whole ? RL_POST_SAMPLE_NEAREST :
+                    dst_w > 2 * src_w && dst_h > 2 * src_h ? RL_POST_SAMPLE_SHARP : RL_POST_SAMPLE_LINEAR;
+    rl_post_publish_auto_filter(automatic);
+    if (whole)
         return RL_POST_SAMPLE_NEAREST;
     rl_settings_declare_runtime();
     uint32_t f = rl_setting_enum("picture.filter");
@@ -241,7 +357,8 @@ int rl_post_sampling(uint32_t src_w, uint32_t src_h, uint32_t dst_w, uint32_t ds
         return RL_POST_SAMPLE_SHARP;
     if (f != RL_POST_FILTER_DEFAULT)
         return RL_POST_SAMPLE_NEAREST;
-    return dst_w > 2 * src_w && dst_h > 2 * src_h ? RL_POST_SAMPLE_SHARP : RL_POST_SAMPLE_LINEAR;
+    return rl_post_pixel_art() || (dst_w > 2 * src_w && dst_h > 2 * src_h)
+               ? RL_POST_SAMPLE_SHARP : RL_POST_SAMPLE_LINEAR;
 }
 ```
 <!-- /docgen:code -->

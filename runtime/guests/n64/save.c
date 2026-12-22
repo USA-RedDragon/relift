@@ -10,8 +10,10 @@
  */
 #include "n64_int.h"
 
+#include <relift/datacheck.h>
 #include <relift/settings.h>
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -133,21 +135,161 @@ bool rl_n64_save_path(char *out, size_t size, const char *rom_path)
     return rl_file_save_path(out, size, rom_path, "");
 }
 
-static char g_cache_dir[4096];
+static char g_cache_dir[4096], g_old_app_cache[4096], g_old_save_dir[4096];
+static bool g_cache_write;
 
-void rl_n64_set_cache_dir(const char *dir) { snprintf(g_cache_dir, sizeof g_cache_dir, "%s", dir ? dir : ""); }
+static bool cache_digest(const uint8_t *rom, size_t len, uint8_t header[0x40], char digest[65])
+{
+    if (!rom || len < 0x40)
+        return false;
+    unsigned swap;
+    if (!memcmp(rom, "\x80\x37\x12\x40", 4))
+        swap = 0;
+    else if (!memcmp(rom, "\x37\x80\x40\x12", 4))
+        swap = 1;
+    else if (!memcmp(rom, "\x40\x12\x37\x80", 4))
+        swap = 3;
+    else
+        return false;
+    if (len & swap)
+        return false;
+    uint8_t *canonical = NULL;
+    if (swap) {
+        canonical = malloc(len);
+        if (!canonical)
+            return false;
+        for (size_t i = 0; i < len; i++)
+            canonical[i] = rom[i ^ swap];
+        rom = canonical;
+    }
+    memcpy(header, rom, 0x40);
+    rl_data_sha256(rom, len, digest);
+    free(canonical);
+    return true;
+}
+
+static bool recorded_digest_matches(const uint8_t *rom, size_t len, const rl_n64_rom_identity *identity)
+{
+    return rom && identity && rom == identity->rom && len == identity->len && len >= 0x40 &&
+           !memcmp(rom, "\x80\x37\x12\x40", 4) && !memcmp(rom + 0x10, identity->header_crcs, 8) &&
+           identity->sha256[64] == '\0' && strspn(identity->sha256, "0123456789abcdef") == 64;
+}
+
+void rl_n64_cache_init(const uint8_t *rom, size_t len, const char *save, const rl_n64_rom_identity *identity)
+{
+    g_cache_dir[0] = g_old_app_cache[0] = g_old_save_dir[0] = 0;
+    g_cache_write = false;
+    char user[4096];
+    if (!rl_settings_local_user_dir(user, sizeof user, "relift")) {
+        rl_log(RL_LOG_WARN, "n64", "graphics cache disabled: no per-user data directory");
+        return;
+    }
+    uint8_t header[0x40];
+    char computed[65];
+    const char *digest = computed;
+    if (recorded_digest_matches(rom, len, identity)) {
+        memcpy(header, rom, sizeof header);
+        digest = identity->sha256;
+    } else if (!cache_digest(rom, len, header, computed)) {
+        rl_log(RL_LOG_WARN, "n64", "graphics cache disabled: could not identify cartridge contents");
+        return;
+    }
+    char id[32], crc[17];
+    if (!rl_n64_game_id(header, sizeof header, id, sizeof id))
+        snprintf(id, sizeof id, "n64-unknown");
+    for (unsigned i = 0; i < 8; i++)
+        snprintf(crc + 2 * i, 3, "%02x", (unsigned)header[0x10 + i]);
+    int n = snprintf(g_cache_dir, sizeof g_cache_dir, "%s/%s-%s-%s/cache/", user, id, crc, digest);
+    if (n < 0 || (size_t)n >= sizeof g_cache_dir) {
+        g_cache_dir[0] = 0;
+        rl_log(RL_LOG_WARN, "n64", "graphics cache disabled: per-user data path is too long");
+        return;
+    }
+    g_cache_write = true;
+
+    const char *app = rl_settings_app();
+    if (app && rl_settings_user_dir(user, sizeof user, app)) {
+        n = snprintf(g_old_app_cache, sizeof g_old_app_cache, "%s/cache/", user);
+        if (n < 0 || (size_t)n >= sizeof g_old_app_cache)
+            g_old_app_cache[0] = 0;
+    }
+    if (save && *save) {
+        const char *slash = strrchr(save, '/');
+#if defined(_WIN32)
+        const char *back = strrchr(save, '\\');
+        if (back && (!slash || back > slash))
+            slash = back;
+#endif
+        if (!slash)
+            memcpy(g_old_save_dir, "./", 3);
+        else if ((size_t)(slash - save) + 1 < sizeof g_old_save_dir) {
+            size_t prefix = (size_t)(slash - save) + 1;
+            memcpy(g_old_save_dir, save, prefix);
+            g_old_save_dir[prefix] = 0;
+        }
+    }
+}
+
+static bool cache_path(char *out, size_t size, const char *dir, const char *name)
+{
+    if (!*dir || !name || !*name || strpbrk(name, "/\\:") || !strcmp(name, ".") || !strcmp(name, ".."))
+        return false;
+    int n = snprintf(out, size, "%s%s", dir, name);
+    return n > 0 && (size_t)n < size;
+}
 
 bool rl_n64_cache_path(char *out, size_t size, const char *name)
 {
-    char dir[4096];
-    int n;
-    if (rl_settings_app() && rl_settings_user_dir(dir, sizeof dir, rl_settings_app()))
-        n = snprintf(out, size, "%s/cache/%s", dir, name);
-    else if (g_cache_dir[0])
-        n = snprintf(out, size, "%s/%s", g_cache_dir, name);
-    else
+    return cache_path(out, size, g_cache_dir, name);
+}
+
+bool rl_n64_cache_writable(void) { return g_cache_write; }
+
+bool rl_n64_cache_store(const char *name, const uint8_t *data, size_t len)
+{
+    if (!g_cache_write)
         return false;
-    return n > 0 && (size_t)n < size;
+    char path[4096];
+    bool named = cache_path(path, sizeof path, g_cache_dir, name);
+    if (named && rl_n64_write_file(path, data, len))
+        return true;
+    g_cache_write = false;
+    rl_log(RL_LOG_WARN, "n64", "graphics cache writes disabled: could not write %s", named ? path : g_cache_dir);
+    return false;
+}
+
+uint8_t *rl_n64_cache_load(const char *name, size_t *len)
+{
+    *len = 0;
+    char path[4096];
+    if (!cache_path(path, sizeof path, g_cache_dir, name))
+        return NULL;
+    FILE *file = rl_file_save_open(path);
+    bool legacy = !file && errno == ENOENT;
+    if (legacy && cache_path(path, sizeof path, g_old_app_cache, name))
+        file = rl_file_save_open(path);
+    if (legacy && !file && cache_path(path, sizeof path, g_old_save_dir, name))
+        file = rl_file_save_open(path);
+    if (!file)
+        return NULL;
+
+    long size = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : -1;
+    uint8_t *data = NULL;
+    if (size >= 0 && (uintmax_t)size < SIZE_MAX && fseek(file, 0, SEEK_SET) == 0) {
+        size_t n = (size_t)size;
+        data = malloc(n + 1);
+        if (data && fread(data, 1, n, file) == n) {
+            data[n] = 0;
+            *len = n;
+        } else {
+            free(data);
+            data = NULL;
+        }
+    }
+    fclose(file);
+    if (legacy && data)
+        rl_n64_cache_store(name, data, *len);
+    return data;
 }
 
 void rl_n64_declare_settings(const char *const *picture)

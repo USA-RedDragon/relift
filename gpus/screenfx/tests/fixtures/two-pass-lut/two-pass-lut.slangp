@@ -1,0 +1,12 @@
+# Test fixture of relift (MIT): two passes and one LUT, nearest sampling, the output at the viewport's size.
+shaders = 2
+shader0 = tint.slang
+filter_linear0 = false
+scale_type0 = source
+scale0 = 1.0
+shader1 = swap.slang
+filter_linear1 = false
+scale_type1 = viewport
+textures = LUT
+LUT = lut.png
+LUT_linear = false

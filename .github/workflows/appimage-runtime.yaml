@@ -1,0 +1,115 @@
+name: AppImage runtime source and relinking kit
+on:
+  push:
+    tags: ["toolchain-appimage-runtime-v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check runner tools
+        run: |
+          command -v podman
+          command -v qemu-aarch64 || echo 'ARM64 execution skipped: qemu-user unavailable'
+          python3 --version
+      - name: Build twice, exercise and stage both pinned runtimes and corresponding source
+        env:
+          MIRROR_BASE: ${{ vars.MIRROR_BASE }}
+        run: |
+          python3 -IB scripts/ci/test_appimage_notices.py
+          python3 -IB scripts/ci/test_appimage_runtime_delivery.py
+          bash scripts/toolchain/appimage-runtime/verify.sh "$RUNNER_TEMP/appimage-runtime"
+          python3 -IB scripts/ci/appimage_runtime_files.py --check-stage "$RUNNER_TEMP/appimage-runtime"
+          tool=scripts/ci/appimage_runtime_files.py
+          tag=$(python3 -IB "$tool" --release-tag)
+          upstream=$(python3 -IB "$tool" --upstream-revision)
+          mirror=()
+          if [ -n "$MIRROR_BASE" ]; then mirror=(--mirror-base "$MIRROR_BASE"); fi
+          python3 -I scripts/ci/release_manifest.py --tag "$tag" --appimage-upstream "$upstream" \
+            --dir "$RUNNER_TEMP/appimage-runtime" --github-base "https://github.com/$GITHUB_REPOSITORY/releases/download" "${mirror[@]}"
+      - run: scripts/ci/apt-install.sh qemu-user
+      - name: Exercise the x86-64 runtime without AVX
+        run: bash scripts/ci/check-release-x64.sh elf "$RUNNER_TEMP/appimage-runtime/runtime-x86_64" --appimage-version
+      - name: Scan the complete runtime and relinking release before upload
+        run: bash scripts/ci/keyguard.sh "$RUNNER_TEMP/appimage-runtime"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: appimage-runtime-release
+          path: ${{ runner.temp }}/appimage-runtime/
+          if-no-files-found: error
+          compression-level: 0
+  publish:
+    if: github.event_name == 'push' && github.repository == 'USA-RedDragon/relift'
+    needs: stage
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require the release tag in the shipped source offer to be verified on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REF_NAME" = "$(python3 -IB scripts/ci/appimage_runtime_files.py --release-tag)"
+          scripts/ci/release-extras.sh verify-tag "$GITHUB_REF_NAME"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: appimage-runtime-release
+          path: dist
+      - name: Publish the signed primary source offer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANIFEST_SIGNING_KEY: ${{ secrets.MANIFEST_SIGNING_KEY }}
+          MANIFEST_PUBLIC_KEY_HEX: ${{ vars.MANIFEST_PUBLIC_KEY_HEX }}
+          MIRROR_BASE: ${{ vars.MIRROR_BASE }}
+        run: |
+          : "${MANIFEST_SIGNING_KEY:?}" "${MANIFEST_PUBLIC_KEY_HEX:?}" "${MIRROR_BASE:?}"
+          python3 -IB scripts/ci/appimage_runtime_files.py --check-stage dist
+          scripts/ci/release-extras.sh sign dist
+          flags=(--latest=false)
+          if [[ $GITHUB_REF_NAME == toolchain-appimage-runtime-v*-* ]]; then flags+=(--prerelease); fi
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null; then
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag "${flags[@]}" \
+              --title 'relift AppImage runtime and relinking kit' \
+              --notes 'Relift-built x86-64 and AArch64 runtimes, upstream tag archive, corresponding source, verified link inputs and license notices. Start with RELINK.md in the relinking kit.' \
+              dist/runtime-x86_64 dist/runtime-aarch64 dist/type2-runtime-*.tar.gz \
+              dist/appimage-runtime-*-relink.tar.gz dist/appimage-runtime-NOTICES.txt dist/SHA256SUMS \
+              dist/manifest.json dist/manifest.json.sig
+          fi
+      - name: Read back the public offer and its signature against the staged bytes
+        run: python3 -IB scripts/ci/appimage_runtime_files.py --check-offer dist
+  mirror:
+    # A mirror outage must not take away the primary offer of corresponding source.
+    if: github.event_name == 'push'
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: appimage-runtime-release
+          path: dist
+      - name: Mirror the verified stubs, matching source kit and signed manifest
+        env:
+          MANIFEST_SIGNING_KEY: ${{ secrets.MANIFEST_SIGNING_KEY }}
+          MANIFEST_PUBLIC_KEY_HEX: ${{ vars.MANIFEST_PUBLIC_KEY_HEX }}
+          MIRROR_BASE: ${{ vars.MIRROR_BASE }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          python3 -IB scripts/ci/appimage_runtime_files.py --check-stage dist
+          scripts/ci/release-extras.sh stage-mirror "$GITHUB_REF_NAME" dist

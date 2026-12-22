@@ -8,10 +8,13 @@
 #include <relift/mouse.h>
 #include <relift/override.h>
 #include <relift/settings.h>
+#include <relift/upscale.h>
 #include <relift/ports.h>
 
+#include "aa_policy.h"
 #include "core.h"
 #include "driver_cache.h"
+#include "place.h"
 
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -60,6 +63,10 @@ typedef struct slot {
     bool has_pending;
     /** @brief The pending value goes into the all-games layer. */
     bool pending_all;
+    rl_choice_filter_fn filter;
+    void *filter_user;
+    rl_default_resolver_fn resolver;
+    void *resolver_user;
 } slot;
 
 /** @brief Most game defaults a run can hold. */
@@ -73,6 +80,8 @@ typedef struct game_default {
 
 static const char *const g_apply_choices[] = { "Apply" };
 static const char *const g_save_choices[] = { "Save" };
+static const char *const g_restart_choices[] = { "Restart" };
+static const char *const g_quit_choices[] = { "Quit" };
 static const char *const g_video_choices[] = { "auto", "sdl3", "headless", "none", "offscreen" };
 static const char *const g_present_choices[] = { "auto", "fifo", "relaxed", "latest_ready", "mailbox", "immediate" };
 static const char *const g_frame_generation_method_choices[] = { "auto", "fsr3", "dlssg", "adreno", "fsr4" };
@@ -84,7 +93,7 @@ static const char *const g_sharpening_labels[] = { "Off", "AMD CAS", "AMD RCAS" 
 static const char *const g_hdr_choices[] = { "off", "hdr10" };
 static const char *const g_hdr_labels[] = { "Off", "HDR10" };
 static const char *const g_aa_choices[] = { "off", "fxaa", "smaa", "cmaa2", "taa", "dlaa", "fsr2", "fsr3",
-                                            "msaa2x", "msaa4x", "msaa8x", "smaa_t2x" };
+                                            "msaa2x", "msaa4x", "msaa8x", "smaa_t2x", "ssaa15", "ssaa2", "ssaa4" };
 static const char *const g_colour_vision_choices[] = { "off", "protan", "deutan", "tritan" };
 static const char *const g_fps_choices[] = { "off", "rate", "time", "graph" };
 static const char *const g_fps_corner_choices[] = { "top_right", "top_left", "bottom_right", "bottom_left" };
@@ -111,6 +120,33 @@ static const char *const g_upscaler_choices[] = {
     "auto", "game", "off", "nearest", "bilinear", "sharp_bilinear", "lanczos", "fsr1", "fsr2", "fsr3", "taa", "dlss",
     "fsr4", "xess", "nis", "sgsr", "sgsr2", "asr", "metalfx-spatial", "metalfx-temporal", "smaa_t2x",
 };
+
+const char *rl_settings_upscale_caption(uint32_t choice)
+{
+    const rl_setting_def *def = rl_settings_def("picture.upscaler");
+    if (!def || choice >= def->nchoices)
+        return "unknown";
+    const char *label = def->choice_labels && def->choice_labels[choice] ? def->choice_labels[choice] : def->choices[choice];
+    if (choice == RL_UPSCALE_DLSS || choice == RL_UPSCALE_FSR2 || choice == RL_UPSCALE_FSR3 ||
+        choice == RL_UPSCALE_FSR4 || choice == RL_UPSCALE_XESS) {
+        const char *method = strchr(label, ' ');
+        if (method)
+            return method + 1;
+    }
+    return label;
+}
+
+uint32_t rl_settings_choice_at(const char *key, uint32_t position)
+{
+    static const uint32_t order[] = {
+        RL_UPSCALE_AUTO, RL_UPSCALE_DLSS, RL_UPSCALE_FSR3, RL_UPSCALE_FSR2, RL_UPSCALE_TAA,
+        RL_UPSCALE_GAME, RL_UPSCALE_FSR1, RL_UPSCALE_LANCZOS, RL_UPSCALE_SHARP_BILINEAR,
+        RL_UPSCALE_BILINEAR, RL_UPSCALE_NEAREST, RL_UPSCALE_OFF,
+    };
+    if (position < sizeof order / sizeof order[0] && !strcmp(key, "picture.upscaler"))
+        return order[position];
+    return position;
+}
 
 static const char *const g_ui_video_present_mode_labels[] = {
     "Automatic",
@@ -157,43 +193,47 @@ static const char *const g_ui_picture_upscaler_labels[] = {
     "SMAA T2x",
 };
 static const char *const g_ui_picture_upscaler_help[] = {
-    "Uses the game's own or picks DLSS, FSR 2 or TAA for this GPU",
-    "What the console does",
-    "The picture at the size the game draws it",
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    "Quick, for any GPU",
-    "Sharper over time. Needs a stronger GPU",
-    "Sharper over time. Needs a stronger GPU",
-    "Sharper over time, for any GPU",
-    "NVIDIA graphics cards only",
+    "Picks a method the game and GPU support",
+    "Uses the game's original scaling",
+    "Leaves the picture at the size the game draws",
+    "Keeps hard pixel edges, even at uneven sizes",
+    "Blends nearby pixels for a softer picture",
+    "Blends only where enlarged pixels meet",
+    "Preserves fine lines but can add halos",
+    "Finds and sharpens edges in a single picture",
+    "Combines recent frames to reduce shimmer",
+    "Uses motion and earlier frames to sharpen moving detail",
+    "Blends recent frames to steady edges with less GPU work",
+    "Uses AI and motion to rebuild detail",
     "Needs AMD's library beside the program; runs FSR 2 without it",
     "Needs Intel's library beside the program; runs FSR 2 without it",
-    "Quick, for any GPU. Up to 2x; larger sizes use Lanczos",
+    "Enlarges the picture quickly up to twice its size. Uses Lanczos for larger sizes",
     "Quick, for any GPU. Sharpens edges while it enlarges",
     "Snapdragon Game Super Resolution 2 uses motion and depth",
-    "Arm Accuracy Super Resolution uses motion and depth",
-    "Spatial upscaling on compatible Apple devices",
-    "Temporal upscaling on compatible Apple devices",
-    "SMAA with temporal resolve",
+    "Uses depth and motion from the game to restore detail",
+    "Enlarges each picture on supported Apple devices",
+    "Uses earlier frames to restore detail on supported Apple devices",
+    "Blends edges from two frames to reduce shimmer",
 };
 static const char *const g_ui_picture_aa_labels[] = { "Off", "FXAA 3.11", "SMAA 1x", "Intel CMAA2", "relift TAA", "NVIDIA DLAA", "AMD FSR 2 Native AA", "AMD FSR 3 Native AA",
-    "Forced MSAA 2x", "Forced MSAA 4x", "Forced MSAA 8x", "SMAA T2x" };
+    "Forced MSAA 2x", "Forced MSAA 4x", "Forced MSAA 8x", "SMAA T2x",
+    "Supersampling 1.5x", "Supersampling 2x", "Supersampling 4x" };
 static const char *const g_ui_picture_aa_help[] = {
-    "The console's picture",
-    "Quick, softens edges a little",
-    "Smooths edges more, costs more GPU",
-    "Finds and blends edge shapes while preserving fine detail",
-    "Runs relift TAA at native resolution instead of upscaling",
-    "Runs NVIDIA DLSS at native resolution instead of upscaling",
-    "Runs FSR 2 at native resolution instead of upscaling",
-    "Runs FSR 3 at native resolution instead of upscaling",
-    "Two samples per pixel on supported render targets",
-    "Four samples per pixel on supported render targets",
-    "Eight samples per pixel on supported render targets",
-    "Combines SMAA with two temporal samples",
+    "Skips extra smoothing of jagged edges",
+    "Quickly softens jagged edges",
+    "Smooths jagged edges while keeping fine lines clear",
+    "Smooths edges without blurring fine detail",
+    "Smooths edges using recent frames without enlarging the picture",
+    "Smooths edges with DLSS without enlarging the picture",
+    "Smooths edges with FSR 2 without enlarging the picture",
+    "Smooths edges with FSR 3 without enlarging the picture",
+    "Smooths edges in supported GameCube games. Takes effect after restart",
+    "Smooths more edges in supported GameCube games. Takes effect after restart",
+    "Smooths the most edges in supported GameCube games. Takes effect after restart",
+    "Blends edges from two frames to reduce shimmer",
+    "Draws parts of the 3D picture at 1.5 times the size, then shrinks them to smooth edges",
+    "Draws parts of the 3D picture at twice the size, then shrinks them to smooth edges",
+    "Draws parts of the 3D picture at four times the size, then shrinks them to smooth edges",
 };
 static const char *const g_ui_picture_colour_vision_labels[] = { "Off", "Protan (red-green)", "Deutan (red-green)",
                                                                   "Tritan (blue-yellow)" };
@@ -214,10 +254,10 @@ static const char *const g_ui_picture_filter_labels[] = {
     "Sharp bilinear",
 };
 static const char *const g_ui_picture_filter_help[] = {
-    "Fills the window, shape kept. Sharp at whole steps",
-    "Every pixel the same size, with borders",
-    "Fills the window. Some pixels wider than others",
-    "Fills the window. Every pixel the same size, edges blended",
+    "Keeps the picture's shape and stays sharp at whole-number sizes",
+    "Keeps pixels evenly sized and adds borders if needed",
+    "Fills the window without blurring, but some pixels may be wider",
+    "Fills the window by blending the edges of enlarged pixels",
 };
 static const char *const g_ui_text_entry_panel_labels[] = { "Automatic", "Always", "Never" };
 
@@ -226,9 +266,9 @@ static const char *const g_frame_limit_labels[] = { "No limit", "30 fps", "60 fp
 static const char *const g_frame_generation_choices[] = { "off", "auto", "2x" };
 static const char *const g_frame_generation_labels[] = { "Off", "Automatic", "2x" };
 static const char *const g_frame_generation_help[] = {
-    "Only the game's own frames",
-    "A made frame between the game's where the screen refreshes faster than the game draws",
-    "One made frame after each of the game's: 120 fps from 60",
+    "Shows only the frames the game draws",
+    "Adds a frame whenever the screen would repeat one",
+    "Adds one frame between each pair the game draws",
 };
 static const char *const g_window_size_choices[] = { "auto", "1280x720", "1600x900", "1920x1080", "2560x1440" };
 static const char *const g_window_size_labels[] = { "Automatic", "1280 x 720", "1600 x 900", "1920 x 1080",
@@ -239,7 +279,26 @@ static const char *const g_menu_shortcut_labels[] = { "F1 only", "Insert or F1",
 static const char *const g_menu_pad_choices[] = { "home", "none", "paddle_left", "paddle_right" };
 static const char *const g_menu_pad_labels[] = { "Home", "None", "Back left", "Back right" };
 
+#define SCREENFX_STRENGTH_MIN 0
+#define SCREENFX_STRENGTH_MAX 100
+#define SCREENFX_STRENGTH_STEP 5
+#define SCREENFX_STRENGTH_DEFAULT 100
+
 static const rl_setting_def g_runtime_defs[] = {
+    {
+        .key = RL_PLACE_KEY,
+        .type = RL_SETTING_ENUM,
+        .label = "CPU role placement",
+        .description = "Off keeps the normal render-core reservation. Affinity moves guest, replay and present threads "
+                       "to the faster allowed CPUs on Linux and Android; uclamp asks the scheduler for a utilization "
+                       "floor. Hint enables Android performance hints; all requests all available arms.",
+        .apply = RL_APPLY_START,
+        .env = "RELIFT_CPU_PLACEMENT",
+        .def_int = 0,
+        .choices = (const char *const[]){"off", "affinity", "uclamp", "hint", "all"},
+        .nchoices = 5,
+        .audience = RL_AUDIENCE_DEBUG,
+    },
     {
         .key = "menu.shortcut",
         .type = RL_SETTING_ENUM,
@@ -313,14 +372,14 @@ folder must be yours and closed to others. Empty: off",
         .choices = g_frame_limit_choices,
         .nchoices = 4,
         .page = "Graphics",
-        .order = 15,
+        .order = 21,
         .help = "Never draw more pictures per second than this",
         .choice_labels = g_frame_limit_labels,
     },
     {
         .key = "video.frame_generation",
         .type = RL_SETTING_ENUM,
-        .label = "Frame generation",
+        .label = "Frame multiplier",
         .description = "Frames the window shows between two of the game's own, made from the depth and motion the "
                        "game's frame handed relift's upscaler (its motion vectors, or the camera's motion from depth): "
                        "off; auto or 2x, a frame made half-way between each two of the game's (AMD FidelityFX Frame "
@@ -332,13 +391,14 @@ folder must be yours and closed to others. Empty: off",
         .choices = g_frame_generation_choices,
         .nchoices = 3,
         .page = "Graphics",
-        .order = 16,
+        .order = 7,
         .help = "Adds frames between the game's own for smoother motion",
         .choice_labels = g_frame_generation_labels,
         .choice_help = g_frame_generation_help,
     },
     {
         .key = "video.window_size",
+        .needs = RL_CAP_WINDOW_SIZE,
         .type = RL_SETTING_ENUM,
         .label = "Window size",
         .description = "The size the game's window opens at on a desktop, in screen points; auto is the size the game "
@@ -381,6 +441,7 @@ folder must be yours and closed to others. Empty: off",
     },
     {
         .key = "audio.mute_background",
+        .needs = RL_CAP_WINDOW_FOCUS,
         .type = RL_SETTING_BOOL,
         .label = "Mute in the background",
         .description = "Silences the game while another window has the focus",
@@ -496,10 +557,11 @@ folder must be yours and closed to others. Empty: off",
         .choices = g_present_choices,
         .nchoices = 6,
         .page = "Graphics",
-        .order = 10,
+        .order = 20,
         .help = "How a finished picture reaches the screen",
         .choice_labels = g_ui_video_present_mode_labels,
         .choice_help = g_ui_video_present_mode_help,
+        .section = "Motion and timing",
     },
     {
         .key = "video.frame_cap",
@@ -512,11 +574,13 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
         .def_int = 60,
         .min_int = 20,
         .max_int = 480,
-        .audience = RL_AUDIENCE_ADVANCED,
+        .audience = RL_AUDIENCE_DEBUG,
+        .kind = RL_SETTING_FIX,
         .help = "Raise it only with a mod made for a faster rate",
     },
     {
         .key = "video.frame_pacing",
+        .needs = RL_CAP_NATIVE_GPU,
         .type = RL_SETTING_BOOL,
         .label = "Frame pacing",
         .description = "When each frame is shown. Off: as soon as it is ready. On: at an even interval, the frames' "
@@ -525,7 +589,7 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
         .def_int = 0,
         .apply = RL_APPLY_LIVE,
         .page = "Graphics",
-        .order = 16,
+        .order = 22,
         .hosts = RL_HOST_DESKTOP,
         .help = "When each frame is shown",
     },
@@ -539,9 +603,35 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
         .choices = g_save_choices,
         .nchoices = 1,
         .page = "Graphics",
-        .order = 18,
+        .order = 52,
         .hosts = RL_HOST_DESKTOP,
         .help = "Save the pipelines your play built, to share",
+    },
+    {
+        .key = "app.restart",
+        .type = RL_SETTING_ACTION,
+        .label = "Restart",
+        .description = "Starts the game again from the beginning, as closing and opening it would. Save your progress "
+                       "first. The settings screen asks for a second press before it restarts",
+        .choices = g_restart_choices,
+        .nchoices = 1,
+        .page = "Console",
+        .order = 900,
+        .hosts = RL_HOST_DESKTOP,
+        .help = "Starts the game again. Save your progress first",
+    },
+    {
+        .key = "app.quit",
+        .type = RL_SETTING_ACTION,
+        .label = "Quit",
+        .description = "Ends the game, as closing its window would. Save your progress first. The settings screen asks "
+                       "for a second press before it quits",
+        .choices = g_quit_choices,
+        .nchoices = 1,
+        .page = "Console",
+        .order = 910,
+        .hosts = RL_HOST_DESKTOP,
+        .help = "Ends the game. Save your progress first",
     },
     {
         .key = "video.weak_laptop",
@@ -553,7 +643,7 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
         .choices = g_apply_choices,
         .nchoices = 1,
         .page = "Graphics",
-        .order = 17,
+        .order = 51,
         .hosts = RL_HOST_DESKTOP,
         .help = "The lightest settings at once",
     },
@@ -569,6 +659,7 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
     },
     {
         .key = "video.fullscreen",
+        .needs = RL_CAP_FULLSCREEN,
         .type = RL_SETTING_BOOL,
         .label = "Fullscreen",
         .description = "Open the game's window fullscreen. A compositor applies variable refresh (adaptive sync) only "
@@ -580,7 +671,20 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
         .page = "Graphics",
         .order = 30,
         .hosts = RL_HOST_DESKTOP,
-        .help = "Variable refresh (VRR) works only in fullscreen",
+        .help = "Lets supported screens match the game's frame rate",
+        .section = "Display and rendering",
+    },
+    {
+        .key = "video.fullscreen_display",
+        .needs = RL_CAP_FULLSCREEN,
+        .type = RL_SETTING_STRING,
+        .label = "Fullscreen monitor",
+        .description = "The display Fullscreen, F11 and Alt+Enter use, by its name; empty: the display the window is on",
+        .apply = RL_APPLY_LIVE,
+        .page = "Graphics",
+        .order = 31,
+        .hosts = RL_HOST_DESKTOP,
+        .help = "Chooses which screen to use in fullscreen",
     },
     {
         .key = "video.gpu_driver",
@@ -591,9 +695,10 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
         .env = "RELIFT_GPU_DRIVER",
         .def_str = "system",
         .page = "Graphics",
-        .order = 20,
+        .order = 30,
         .hosts = RL_HOST_ANDROID,
-        .help = "The phone's own driver, or one you added",
+        .help = "Uses the device's built-in graphics driver or one you added",
+        .section = "Display and rendering",
     },
     {
         .key = "gpu.math",
@@ -611,7 +716,7 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
         .nchoices = 2,
         .page = "Graphics",
         .order = 40,
-        .help = "How the game's shaders do their arithmetic on this GPU",
+        .help = "Trades a closer match to the original picture for speed",
         .choice_labels = g_ui_gpu_math_labels,
         .choice_help = g_ui_gpu_math_help,
         .guests = "switch",
@@ -632,7 +737,20 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
         .help = "Keeps the GPU from slowing down mid-game",
     },
     {
+        .key = "display.second_screen_black",
+        .type = RL_SETTING_BOOL,
+        .label = "Black second screen",
+        .description = "Covers a supported spare Android display with black while the game is visible. "
+                       "A game using its own second screen takes precedence.",
+        .def_int = 0,
+        .page = "Graphics",
+        .order = 49,
+        .hosts = RL_HOST_ANDROID,
+        .help = "Covers a supported spare display with black",
+    },
+    {
         .key = "gpu.clock_hold",
+        .needs = RL_CAP_NATIVE_GPU,
         .type = RL_SETTING_ENUM,
         .label = "GPU clock hold",
         .description = "Linux with an AMD GPU: asks the driver for a stable power state while the game runs, so the "
@@ -652,6 +770,7 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
     },
     {
         .key = "gpu.compress_textures",
+        .needs = RL_CAP_NATIVE_GPU,
         .type = RL_SETTING_BOOL,
         .label = "Compress large textures",
         .description = "Keeps the game's large compressed textures (ASTC) at 8 bits a texel in the GPU's memory instead of "
@@ -671,6 +790,7 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
     },
     {
         .key = "video.low_latency",
+        .needs = RL_CAP_NATIVE_GPU,
         .type = RL_SETTING_BOOL,
         .label = "Low latency",
         .description = "Marks each present for the GPU driver so it can pace the frame: NVIDIA Reflex "
@@ -679,14 +799,14 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
                        "it gains less. At start",
         .env = "RELIFT_LOW_LATENCY",
         .page = "Graphics",
-        .order = 43,
+        .order = 23,
         .hosts = RL_HOST_DESKTOP,
         .help = "Shortens the time from your input to the picture",
     },
     {
         .key = "picture.upscale_lod_bias",
         .type = RL_SETTING_BOOL,
-        .label = "Sharper textures for upscaling",
+        .label = "Texture detail",
         .description = "When a temporal upscaler (FSR 2, FSR 3 or DLSS) is chosen and the game draws at a smaller size "
                        "than the console, adds a texture detail bias to the samplers the game biases below zero, "
                        "log2 of the share over the 3/4 the game was made for (DLSS one step finer), so the upscaler "
@@ -695,7 +815,7 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
         .env = "RELIFT_UPSCALE_LOD_BIAS",
         .def_int = 1,
         .page = "Graphics",
-        .order = 44,
+        .order = 9,
         .help = "Keeps textures sharp when the game draws smaller",
     },
     {
@@ -709,19 +829,18 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
         .env = "RELIFT_AUTO_RESOLUTION",
         .page = "Graphics",
         .order = 46,
-        .help = "Lets the game find the sharpest size this PC holds",
+        .help = "Adjusts picture detail to keep the game running smoothly",
     },
     {
         .key = "video.render_resolution",
         .type = RL_SETTING_INT,
         .label = "Render resolution",
-        .description = "The height in lines the game draws its picture at, one of the sizes the game itself offers (a \
-guest lists them with rl_render_sizes_register, from facts measured or read from the game's data). 0: the console's own \
-size. A game that offers no sizes ignores it, and its settings screen shows no row. A size is a lighter or sharper \
-picture the game makes itself; no image is scaled by relift",
+        .description = "The height in lines the game draws at. 0 keeps the console size. -1 (Match window) chooses the smallest \
+offered size that covers the fitted 16:9 picture, up to the console size. It overrides automatic tuning, not \
+display scaling. Games without a size list hide this setting.",
         .env = "RELIFT_RENDER_RESOLUTION",
         .def_int = 0,
-        .min_int = 0,
+        .min_int = RL_RENDER_MATCH_WINDOW,
         .max_int = 4320,
         .apply = RL_APPLY_START,
         .page = "Graphics",
@@ -767,30 +886,42 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
     {
         .key = "video.frame_generation_method",
         .type = RL_SETTING_ENUM,
-        .label = "Frame generation method",
+        .label = "Frame generation",
         .apply = RL_APPLY_LIVE,
-        .description = "Select the interpolation or extrapolation algorithm separately from the frame multiplier",
+        .description = "Chooses how extra frames are made",
         .env = "RELIFT_FRAME_GENERATION_METHOD",
         .choices = g_frame_generation_method_choices,
         .choice_labels = g_frame_generation_method_labels,
+        .choice_help = (const char *const[]){ "Uses motion from the game to fill gaps between frames",
+                                             "Uses motion from the game to draw frames between existing ones",
+                                             "Uses NVIDIA hardware to draw extra frames",
+                                             "Predicts the next frame on a Snapdragon GPU",
+                                             "Uses motion from the game to draw frames between existing ones" },
         .nchoices = 5,
         .page = "Graphics",
-        .order = 17,
-        .help = "Select the interpolation or extrapolation algorithm separately from the frame multiplier",
+        .order = 3,
+        .help = "Chooses how extra frames are made",
     },
     {
         .key = "video.anisotropy",
         .type = RL_SETTING_ENUM,
         .label = "Anisotropic filtering",
         .apply = RL_APPLY_START,
-        .description = "Override the filtering of textures seen at an angle. Game default keeps the original sampler",
+        .description = "Keeps surfaces clearer when viewed at an angle",
         .env = "RELIFT_ANISOTROPY",
         .choices = g_anisotropy_choices,
         .choice_labels = g_anisotropy_labels,
+        .choice_help = (const char *const[]){
+            "Leaves angled surfaces as the game draws them",
+            "Sharpens slightly angled surfaces",
+            "Keeps more detail on sloping surfaces",
+            "Keeps distant floors and roads clearer",
+            "Keeps the most detail at steep viewing angles",
+        },
         .nchoices = 5,
         .page = "Graphics",
         .order = 47,
-        .help = "Override the filtering of textures seen at an angle. Game default keeps the original sampler",
+        .help = "Keeps surfaces clearer when viewed at an angle",
     },
     {
         .key = "picture.sharpening",
@@ -801,9 +932,14 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .env = "RELIFT_SHARPENING",
         .choices = g_sharpening_choices,
         .choice_labels = g_sharpening_labels,
+        .choice_help = (const char *const[]){
+            "Leaves the picture as it is",
+            "Makes fine details stand out",
+            "Sharpens edges while limiting noise",
+        },
         .nchoices = 3,
-        .page = "Picture",
-        .order = 41,
+        .page = "Graphics",
+        .order = 10,
         .help = "Sharpen the final picture independently of the upscaler",
     },
     {
@@ -811,14 +947,16 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .type = RL_SETTING_INT,
         .label = "Sharpening strength",
         .apply = RL_APPLY_LIVE,
-        .description = "Strength of the final CAS or RCAS pass, from 0 to 100",
+        .description = "Sets how much sharpening to add to the finished picture",
         .env = "RELIFT_SHARPNESS",
         .def_int = 50,
         .min_int = 0,
         .max_int = 100,
-        .page = "Picture",
-        .order = 42,
-        .help = "Strength of the final CAS or RCAS pass, from 0 to 100",
+        .page = "Graphics",
+        .order = 11,
+        .help = "Sets how much sharpening to add to the finished picture",
+        .locked_when = "picture.sharpening=off",
+        .locked_note = "Choose a sharpening method first.",
     },
     {
         .key = "picture.hdr",
@@ -871,9 +1009,9 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
                        "DLAA and AMD FSR 2 or 3 Native AA replace in-frame upscaling and request native resolution. "
                        "They need depth and motion from the game",
         .choices = g_aa_choices,
-        .nchoices = 12,
-        .page = "Picture",
-        .order = 50,
+        .nchoices = sizeof g_aa_choices / sizeof g_aa_choices[0],
+        .page = "Graphics",
+        .order = 2,
         .help = "Smooths jagged edges",
         .choice_labels = g_ui_picture_aa_labels,
         .choice_help = g_ui_picture_aa_help,
@@ -881,15 +1019,15 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
     {
         .key = "picture.colour_vision",
         .type = RL_SETTING_ENUM,
-        .label = "Colour vision correction",
+        .label = "Color vision correction",
         .apply = RL_APPLY_LIVE,
-        .description = "Recolours the picture the window shows for red-green (protan, deutan) or blue-yellow (tritan) colour \
-vision deficiency, keeping luminance and greys. Anything but off changes the picture from the console's",
+        .description = "Recolors the picture the window shows for red-green (protan, deutan) or blue-yellow (tritan) color \
+vision deficiency, keeping luminance and grays. Anything but off changes the picture from the console's",
         .choices = g_colour_vision_choices,
         .nchoices = 4,
         .page = "Picture",
         .order = 55,
-        .help = "Recolours the picture for colour vision deficiency",
+        .help = "Recolors the picture for color vision deficiency",
         .choice_labels = g_ui_picture_colour_vision_labels,
     },
     {
@@ -904,7 +1042,7 @@ runtime, for every game; it is not in screenshots of the game",
         .nchoices = 4,
         .page = "Picture",
         .order = 90,
-        .help = "Shows the frame rate over the picture",
+        .help = "Show frame rate or frame times",
         .choice_labels = g_ui_fps_labels,
         .choice_help = g_ui_fps_help,
     },
@@ -935,36 +1073,69 @@ card, as the last frame drew them (for games whose layer reports them)",
     {
         .key = "picture.grade",
         .type = RL_SETTING_ENUM,
-        .label = "Colour grade",
+        .label = "Color grade",
         .apply = RL_APPLY_LIVE,
-        .description = "A colour grade over the picture the window shows: warm or cool tints (a game's own looks come \
+        .description = "A color grade over the picture the window shows: warm or cool tints (a game's own looks come \
 from its mods). Anything but off changes the picture from the console's",
         .choices = g_grade_choices,
         .nchoices = 3,
         .page = "Picture",
         .order = 57,
-        .help = "Tints the picture warmer or cooler",
+        .help = "Adjust the picture's tones",
         .choice_labels = g_ui_picture_grade_labels,
     },
+#if RL_HAVE_SCREENFX
+    {
+        .key = "picture.screen_shader",
+        .type = RL_SETTING_STRING,
+        .label = "ScreenFX preset",
+        .description = "Optional ScreenFX preset for the picture before overlays. Empty disables it; "
+                       "relift:<name> selects a bundled preset, otherwise use an absolute shader or preset path "
+                       "or a path under relift's screen-shaders data folder",
+        .env = "RELIFT_SCREEN_SHADER",
+        .apply = RL_APPLY_LIVE,
+        .audience = RL_AUDIENCE_DEBUG,
+        .help = "Changes the game picture without affecting menus or counters",
+    },
+    {
+        .key = "picture.screen_shader_strength",
+        .type = RL_SETTING_INT,
+        .label = "Strength",
+        .description = "How much of the ScreenFX effect to blend with the original picture, as a percentage",
+        .apply = RL_APPLY_LIVE,
+        .audience = RL_AUDIENCE_DEBUG,
+        .def_int = SCREENFX_STRENGTH_DEFAULT,
+        .min_int = SCREENFX_STRENGTH_MIN,
+        .max_int = SCREENFX_STRENGTH_MAX,
+        .step_int = SCREENFX_STRENGTH_STEP,
+        .help = "Blend the effect with the original picture",
+    },
+#endif
     {
         .key = "picture.aa_quality",
         .type = RL_SETTING_ENUM,
-        .label = "Anti-aliasing quality",
+        .label = "SMAA quality",
         .apply = RL_APPLY_LIVE,
         .description = "SMAA's preset: higher finds longer and diagonal edges and costs more GPU time. With smaa on it "
                        "changes the picture from the console's",
         .def_int = 2,
         .choices = g_aa_quality_choices,
         .nchoices = 4,
-        .page = "Picture",
-        .order = 60,
-        .help = "Higher smooths edges more, costs more GPU",
+        .page = "Graphics",
+        .order = 6,
+        .help = "Higher quality smooths more edges but can slow the game down",
         .choice_labels = g_ui_picture_aa_quality_labels,
+        .choice_help = (const char *const[]){ "Smooths short edges with the least GPU work",
+                                             "Looks farther along edges to smooth longer lines",
+                                             "Finds long and diagonal edges",
+                                             "Searches the farthest for long and diagonal edges" },
+        .locked_when = "picture.aa!=smaa",
+        .locked_note = "Choose SMAA 1x under Anti-aliasing first.",
     },
     {
         .key = "picture.filter",
         .type = RL_SETTING_ENUM,
-        .label = "Scaling",
+        .label = "Screen fit",
         .apply = RL_APPLY_LIVE,
         .description = "How windows scale and sample the picture. default: fill the window with the picture's shape "
                        "kept (bars only for what is left over), or whole multiples where a setting such as "
@@ -976,8 +1147,8 @@ from its mods). Anything but off changes the picture from the console's",
         .env = "RELIFT_PICTURE_FILTER",
         .choices = g_filter_choices,
         .nchoices = 4,
-        .page = "Picture",
-        .order = 70,
+        .page = "Graphics",
+        .order = 4,
         .help = "How the picture fills the window",
         .choice_labels = g_ui_picture_filter_labels,
         .choice_help = g_ui_picture_filter_help,
@@ -985,24 +1156,27 @@ from its mods). Anything but off changes the picture from the console's",
     {
         .key = "picture.upscaler",
         .type = RL_SETTING_ENUM,
-        .label = "Upscaler",
+        .label = "Upscaling",
         .apply = RL_APPLY_LIVE,
-        .description = "The upscaler a game's own upscaler call (such as DLSS) runs inside the frame, before the "
-                       "game's UI: game is the game's own, translated; auto is the game's own where this device "
-                       "meets its requirements, else picked by GPU: taa on integrated and mobile GPUs, and on "
-                       "discrete ones dlss where it runs, else fsr2, and taa where FSR 2 does not start; off copies the "
+        .description = "Inside the frame, before the game's UI, auto uses the game's own upscaler if it can run. "
+                       "Otherwise, auto chooses by GPU: taa on integrated and mobile GPUs; fsr3 on discrete AMD "
+                       "GPUs, with fsr2 then taa as fallbacks; and on other discrete GPUs dlss where it runs, "
+                       "else fsr2 then taa. For Vulkan windows without an in-frame upscaler, auto uses fsr1 "
+                       "when the picture grows; game uses only the game's own; off copies the "
                        "picture at its render size; "
                        "nearest, bilinear, sharp_bilinear and lanczos are relift's; fsr1 is AMD FSR 1 (EASU and "
                        "RCAS); fsr2 and fsr3 are AMD FSR 2 and the FSR 3 upscaler, temporal, where the game gives "
                        "depth and motion vectors, else FSR 1; taa is relift's plain temporal upscaler, else "
                        "bilinear; dlss is NVIDIA DLSS, temporal, on an NVIDIA GPU with the driver's NGX library and "
-                       "NVIDIA's DLSS library beside the program, else fsr2; fsr4 and xess are AMD's and Intel's libraries beside the program (relift ships neither), else fsr2; nis is NVIDIA Image Scaling, spatial, 1x to 2x (larger sizes use lanczos); sgsr is Qualcomm's Snapdragon Game Super Resolution 1, spatial. Every choice but game changes the "
+                       "NVIDIA's DLSS library beside the program, else fsr2; fsr4 and xess are AMD's and Intel's libraries beside the program (relift ships neither), else fsr2; nis is NVIDIA Image Scaling, spatial, 1x to 2x (larger sizes use lanczos); sgsr is Qualcomm's Snapdragon Game Super Resolution 1, spatial. "
+                       "asr opts into Arm ASR Balanced with in-frame depth and motion on Vulkan GPUs with 16-bit shader support; "
+                       "falls back to FSR 2 without that support and uses FSR 1 without temporal inputs. Every choice but game changes the "
                        "picture from the console's",
         .env = "RELIFT_UPSCALER",
         .choices = g_upscaler_choices,
         .nchoices = 21,
-        .page = "Picture",
-        .order = 20,
+        .page = "Graphics",
+        .order = 1,
         .help = "Makes the game's picture bigger and sharper",
         .choice_labels = g_ui_picture_upscaler_labels,
         .choice_help = g_ui_picture_upscaler_help,
@@ -1019,12 +1193,21 @@ from its mods). Anything but off changes the picture from the console's",
         .choices = g_upscale_quality_choices,
         .nchoices = 6,
         .choice_labels = g_upscale_quality_labels,
-        .page = "Picture",
-        .order = 21,
-        .help = "Render size before temporal upscaling",
+        .choice_help = (const char *const[]){
+            "Uses the size the game requests",
+            "Draws at full resolution before smoothing edges",
+            "Draws at two thirds of the output width and height",
+            "Balances fine detail and GPU work",
+            "Draws at half the output width and height",
+            "Draws at a third of the output width and height",
+        },
+        .page = "Graphics",
+        .order = 12,
+        .help = "Sets the size the game draws before enlarging the picture",
     },
     {
         .key = "picture.dlss_model",
+        .needs = RL_CAP_NATIVE_GPU,
         .type = RL_SETTING_ENUM,
         .label = "DLSS model",
         .apply = RL_APPLY_LIVE,
@@ -1034,9 +1217,21 @@ from its mods). Anything but off changes the picture from the console's",
         .choices = g_dlss_model_choices,
         .nchoices = 10,
         .choice_labels = g_dlss_model_labels,
+        .choice_help = (const char *const[]){
+            "Picks a model based on available GPU memory",
+            "Uses the K transformer model",
+            "Uses the M transformer model",
+            "Uses the L transformer model",
+            "Lets the NVIDIA driver choose a model",
+            "Uses the E model for lower memory use",
+            "Uses the F convolutional model",
+            "Uses the J transformer model",
+            "Chooses a transformer preset based on quality",
+            "Uses a convolutional model to save memory",
+        },
         .hosts = RL_HOST_DESKTOP,
-        .page = "Picture",
-        .order = 22,
+        .page = "Graphics",
+        .order = 13,
         .help = "Choose a model or a specific preset when using DLSS",
     },
     {
@@ -1055,21 +1250,20 @@ from its mods). Anything but off changes the picture from the console's",
         .type = RL_SETTING_INT,
         .label = "Upscale size",
         .apply = RL_APPLY_LIVE,
-        .description = "For guests that do not upscale inside their frame: with picture.upscaler set to one of "
-                       "relift's upscalers, the window's picture is upscaled to this many times its size ahead of "
-                       "anti-aliasing and the window's own scaling; 0 upscales to the size the window shows the "
-                       "picture at",
+        .description = "For the window upscaler: by default or at 0, scale to the rectangle where the window "
+                       "shows the picture. A number above 0 sets a fixed multiple of the source size",
         .def_int = 2,
         .min_int = 0,
         .max_int = 8,
-        .page = "Picture",
-        .order = 30,
-        .help = "How many times bigger the upscaler makes the picture; 0 makes it the size the window shows it at",
+        .page = "Graphics",
+        .order = 8,
+        .number_format = "0x",
+        .help = "Sets how much to enlarge the picture. Zero fits it to the window",
     },
     {
         .key = "picture.taa_sharpness",
         .type = RL_SETTING_FLOAT,
-        .label = "AMD RCAS sharpening (TAA)",
+        .label = "TAA sharpening",
         .apply = RL_APPLY_LIVE,
         .description = "How strongly AMD's RCAS sharpens the picture the taa upscaler writes, from 0 (no sharpening "
                        "pass) to 1 (its strongest). Anything but 0 changes the picture further from the console's",
@@ -1078,9 +1272,9 @@ from its mods). Anything but off changes the picture from the console's",
         .min_float = 0.0,
         .max_float = 1.0,
         .step_float = 0.05,
-        .page = "Picture",
-        .order = 40,
-        .help = "Sharpens the TAA result. Zero turns RCAS off",
+        .page = "Graphics",
+        .order = 5,
+        .help = "Sharpens the picture after relift TAA. Zero turns sharpening off",
     },
     /* docgen:region debug-settings */
     {
@@ -1245,12 +1439,14 @@ from its mods). Anything but off changes the picture from the console's",
         .env = "RELIFT_TEXT_ENTRY_PANEL",
         .choices = g_panel_choices,
         .nchoices = 3,
-        .audience = RL_AUDIENCE_ADVANCED,
+        .audience = RL_AUDIENCE_DEBUG,
+        .kind = RL_SETTING_FIX,
         .help = "When the panel for typing text shows",
         .choice_labels = g_ui_text_entry_panel_labels,
     },
     {
         .key = "save.dir",
+        .needs = RL_CAP_SAVE_FOLDER,
         .type = RL_SETTING_STRING,
         .label = "Save folder",
         .description = "Where the game's save data is kept. Empty: <user folder>/save when the program names an app, "
@@ -1263,6 +1459,7 @@ from its mods). Anything but off changes the picture from the console's",
     },
     {
         .key = "vk.device",
+        .needs = RL_CAP_NATIVE_GPU,
         .type = RL_SETTING_STRING,
         .label = "Graphics card",
         .description = "A part of the name of the host graphics device the game uses. Empty: the first device that "
@@ -1272,7 +1469,7 @@ from its mods). Anything but off changes the picture from the console's",
         .order = 50,
         .hosts = RL_HOST_DESKTOP,
         .scope = RL_SCOPE_DEVICE,
-        .help = "The GPU the games draw with, when there is more than one",
+        .help = "Chooses which graphics card games use",
     },
     {
         .key = "stats.every",
@@ -1377,6 +1574,8 @@ static bool key_ok(const char *k)
 
 static bool def_ok(const rl_setting_def *d, const char **why)
 {
+    if (d->kind == RL_SETTING_FIX && d->audience != RL_AUDIENCE_DEBUG)
+        return *why = "a fix must have the debug audience", false;
     if (!key_ok(d->key)) {
         *why = "the key must be lowercase letters, digits, '_' and '.', starting with a letter";
         return false;
@@ -1471,10 +1670,11 @@ static slot *find(const char *key)
     return NULL;
 }
 
-int rl_settings_declare(const rl_setting_def *defs, size_t n)
+static const value *effective(slot *s, value *dflt);
+
+static int declare_locked(const rl_setting_def *defs, size_t n)
 {
     int added = 0;
-    pthread_mutex_lock(&g_lock);
     size_t fresh = 0;
     for (size_t i = 0; i < n; i++) {
         const char *why = NULL;
@@ -1509,11 +1709,42 @@ int rl_settings_declare(const rl_setting_def *defs, size_t n)
         place_take(slot_at(g_nslots - 1));
         added++;
     }
-    pthread_mutex_unlock(&g_lock);
     return added;
 fail:
-    pthread_mutex_unlock(&g_lock);
     return -1;
+}
+
+int rl_settings_declare(const rl_setting_def *defs, size_t n)
+{
+    pthread_mutex_lock(&g_lock);
+    int added = declare_locked(defs, n);
+    pthread_mutex_unlock(&g_lock);
+    return added;
+}
+
+bool rl_settings_port_default(rl_setting_def *def, const char *text, char **binding)
+{
+    char *copy = text ? dup_str(text) : NULL;
+    if (text && !copy)
+        return false;
+    pthread_mutex_lock(&g_lock);
+    const char *previous = def->def_str;
+    def->def_str = copy;
+    bool ok = declare_locked(def, 1) >= 0;
+    if (ok) {
+        slot *s = find(def->key);
+        if (s->orig == def)
+            ((rl_setting_def *)s->def)->def_str = copy;
+        free((char *)previous);
+        value d;
+        *binding = dup_str(effective(s, &d)->s);
+        ok = *binding != NULL;
+    } else {
+        def->def_str = previous;
+        free(copy);
+    }
+    pthread_mutex_unlock(&g_lock);
+    return ok;
 }
 
 static bool parse_bool(const char *t, bool *out)
@@ -1533,12 +1764,13 @@ static bool parse_bool(const char *t, bool *out)
 static bool parse_value(const rl_setting_def *d, const char *t, value *out, char *err, size_t errsz)
 {
     char *end;
+    const char *shown = strncmp(d->key, "text_entry.", sizeof "text_entry." - 1) == 0 ? "<redacted>" : t;
     value v = { .set = true };
     switch (d->type) {
     case RL_SETTING_BOOL: {
         bool b;
         if (!parse_bool(t, &b)) {
-            snprintf(err, errsz, "'%s' is not true or false", t);
+            snprintf(err, errsz, "'%s' is not true or false", shown);
             return false;
         }
         v.i = b;
@@ -1548,15 +1780,15 @@ static bool parse_value(const rl_setting_def *d, const char *t, value *out, char
         errno = 0;
         long long x = strtoll(t, &end, 0);
         if (!*t || *end || errno) {
-            snprintf(err, errsz, "'%s' is not an integer", t);
+            snprintf(err, errsz, "'%s' is not an integer", shown);
             return false;
         }
         if (x < d->min_int || x > d->max_int) {
-            snprintf(err, errsz, "%lld is outside %lld to %lld", x, (long long)d->min_int, (long long)d->max_int);
+            snprintf(err, errsz, "'%s' is outside %lld to %lld", shown, (long long)d->min_int, (long long)d->max_int);
             return false;
         }
         if (d->step_int > 0 && (x - d->min_int) % d->step_int != 0) {
-            snprintf(err, errsz, "%lld is not a multiple of %lld from %lld", x, (long long)d->step_int,
+            snprintf(err, errsz, "'%s' is not a multiple of %lld from %lld", shown, (long long)d->step_int,
                      (long long)d->min_int);
             return false;
         }
@@ -1567,17 +1799,17 @@ static bool parse_value(const rl_setting_def *d, const char *t, value *out, char
         errno = 0;
         double x = strtod(t, &end);
         if (!*t || *end || errno || !isfinite(x)) {
-            snprintf(err, errsz, "'%s' is not a number", t);
+            snprintf(err, errsz, "'%s' is not a number", shown);
             return false;
         }
         if (x < d->min_float || x > d->max_float) {
-            snprintf(err, errsz, "%g is outside %g to %g", x, d->min_float, d->max_float);
+            snprintf(err, errsz, "'%s' is outside %g to %g", shown, d->min_float, d->max_float);
             return false;
         }
         if (d->step_float > 0) {
             double q = (x - d->min_float) / d->step_float;
             if (fabs(q - (double)(long long)(q + 0.5)) > 1e-6) {
-                snprintf(err, errsz, "%g is not a multiple of %g from %g", x, d->step_float, d->min_float);
+                snprintf(err, errsz, "'%s' is not a multiple of %g from %g", shown, d->step_float, d->min_float);
                 return false;
             }
         }
@@ -1595,7 +1827,7 @@ static bool parse_value(const rl_setting_def *d, const char *t, value *out, char
         while (i < d->nchoices && strcmp(d->choices[i], t))
             i++;
         if (i == d->nchoices) {
-            size_t n = (size_t)snprintf(err, errsz, "'%s' is not one of", t);
+            size_t n = (size_t)snprintf(err, errsz, "'%s' is not one of", shown);
             for (uint32_t k = 0; k < d->nchoices && n < errsz; k++)
                 n += (size_t)snprintf(err + n, errsz - n, "%s%s", k ? ", " : " ", d->choices[k]);
             return false;
@@ -1608,14 +1840,14 @@ static bool parse_value(const rl_setting_def *d, const char *t, value *out, char
         break;
     case RL_SETTING_BINDING:
         if (!rl_ports_valid_binding(t)) {
-            snprintf(err, errsz, "'%s' is not a comma separated list of host inputs such as gamepad:south,key:z", t);
+            snprintf(err, errsz, "expected a comma separated list of host inputs such as gamepad:south,key:z");
             return false;
         }
         v.s = dup_str(t);
         break;
     case RL_SETTING_ACTION:
         if (strcmp(t, "press")) {
-            snprintf(err, errsz, "an action takes only \"press\", not '%s'", t);
+            snprintf(err, errsz, "an action takes only \"press\"");
             return false;
         }
         v.i = 1;
@@ -1707,15 +1939,29 @@ int rl_settings_watch(rl_settings_watcher fn, void *user)
     return r;
 }
 
-rl_setting_status rl_settings_set(const char *key, const char *val)
+static uint64_t g_tuning_revision;
+
+uint64_t rl_render_tuning_revision(void)
+{
+    pthread_mutex_lock(&g_lock);
+    uint64_t revision = g_tuning_revision;
+    pthread_mutex_unlock(&g_lock);
+    return revision;
+}
+
+static rl_setting_status set_checked(const char *key, const char *val, const uint64_t *revision)
 {
     char err[256];
     value v;
     pthread_mutex_lock(&g_lock);
+    if (revision && *revision != g_tuning_revision) {
+        pthread_mutex_unlock(&g_lock);
+        return RL_SETTING_INVALID;
+    }
     slot *s = find(key);
     if (!s) {
         pthread_mutex_unlock(&g_lock);
-        rl_log(RL_LOG_WARN, "settings", "unknown setting %s; ignored", key ? key : "(null)");
+        rl_log(RL_LOG_WARN, "settings", "unknown setting; ignored");
         return RL_SETTING_UNKNOWN;
     }
     if (!parse_value(s->def, val ? val : "", &v, err, sizeof err)) {
@@ -1738,6 +1984,13 @@ rl_setting_status rl_settings_set(const char *key, const char *val)
     return RL_SETTING_OK;
 }
 
+rl_setting_status rl_settings_set(const char *key, const char *val) { return set_checked(key, val, NULL); }
+
+bool rl_render_tuning_apply(uint64_t revision, const char *lines)
+{
+    return set_checked("video.render_resolution", lines, &revision) == RL_SETTING_OK;
+}
+
 /** @brief Parses the game default of s's key, when one is held, into s->gdef. Lock held. */
 static void game_default_take(slot *s)
 {
@@ -1747,8 +2000,8 @@ static void game_default_take(slot *s)
         char err[256];
         value v;
         value_free(&s->gdef);
-        if (s->def->type == RL_SETTING_BINDING) {
-            rl_log(RL_LOG_WARN, "settings", "%s: a key binding takes its default from the game's ports; game default ignored",
+        if (s->def->type == RL_SETTING_BINDING && !strncmp(s->def->key, "bind.", 5)) {
+            rl_log(RL_LOG_WARN, "settings", "%s: a port binding takes its default from the game's ports; game default ignored",
                    s->def->key);
         } else if (parse_value(s->def, g_gdefs[i].val, &v, err, sizeof err)) {
             s->gdef = v;
@@ -2622,11 +2875,12 @@ static bool save_in(const char *key, const char *val, bool all)
     char *raw = val ? json_value(s->def, &v) : NULL;
     take_value(s, v, all);
     const bool port_binding = s->def->type == RL_SETTING_BINDING && !strncmp(key, "bind.", 5);
-    const char *def_str = s->def->def_str;
+    value d;
+    char *binding = port_binding ? dup_str(effective(s, &d)->s) : NULL;
     pthread_mutex_unlock(&g_lock);
-    if (port_binding) {
-        const char *now = rl_setting_binding(key);
-        rl_ports_apply_setting(key, now ? now : def_str ? def_str : "");
+    if (binding) {
+        rl_ports_apply_setting(key, binding);
+        free(binding);
     }
     notify(key);
     char path[4096];
@@ -2637,15 +2891,17 @@ static bool save_in(const char *key, const char *val, bool all)
     return write_entry(path, key, raw);
 }
 
-bool rl_settings_save(const char *key, const char *val)
+static bool save_uses_all(const char *key)
 {
     pthread_mutex_lock(&g_lock);
     slot *s = find(key);
     bool device = s && s->def->scope == RL_SCOPE_DEVICE && !g_file;
     pthread_mutex_unlock(&g_lock);
     char p[4096];
-    return save_in(key, val, device && rl_settings_all_file(p, sizeof p));
+    return device && rl_settings_all_file(p, sizeof p);
 }
+
+bool rl_settings_save(const char *key, const char *val) { return save_in(key, val, save_uses_all(key)); }
 
 bool rl_settings_save_all(const char *key, const char *val)
 {
@@ -2749,6 +3005,28 @@ bool rl_settings_read_start_bool(const char *key, int argc, char *const *argv, b
     return enabled;
 }
 
+int64_t rl_settings_read_cli_int(const char *key, int argc, char *const *argv)
+{
+    const rl_setting_def *d = rl_settings_def(key);
+    if (!d || d->type != RL_SETTING_INT)
+        return 0;
+    value parsed;
+    char error[128];
+    const char *env = d->env ? getenv(d->env) : NULL;
+    if (env && parse_value(d, env, &parsed, error, sizeof error))
+        return parsed.i;
+    int64_t selected = rl_setting_int(key);
+    size_t n = strlen(key);
+    for (int i = 1; i < argc; i++) {
+        bool missing = false;
+        const char *arg = flag_value(argc, argv, &i, "--relift-set", &missing);
+        if (arg && !strncmp(arg, key, n) && arg[n] == '=' &&
+            parse_value(d, arg + n + 1, &parsed, error, sizeof error))
+            selected = parsed.i;
+    }
+    return selected;
+}
+
 static int g_argc;
 static char *const *g_argv;
 
@@ -2828,7 +3106,7 @@ int rl_settings_args(int argc, char *const *argv)
             continue;
         const char *eq = strchr(v, '=');
         if (!eq || eq == v) {
-            rl_log(RL_LOG_WARN, "settings", "--relift-set %s is not key=value; ignored", v);
+            rl_log(RL_LOG_WARN, "settings", "--relift-set expects key=value; ignored");
             continue;
         }
         char key[128];
@@ -2845,18 +3123,31 @@ int rl_settings_args(int argc, char *const *argv)
     return applied;
 }
 
+static pthread_mutex_t g_runtime_lock = PTHREAD_MUTEX_INITIALIZER;
+static bool g_runtime_declared;
+
 void rl_settings_declare_runtime(void)
 {
-    rl_settings_declare(g_runtime_defs, sizeof g_runtime_defs / sizeof g_runtime_defs[0]);
-    rl_mouse_declare();
-    rl_input_declare();
-    rl_input_measure_watch();
-    rl_presets_start();
-    rl_pipeline_list_start();
+    if (__atomic_load_n(&g_runtime_declared, __ATOMIC_ACQUIRE))
+        return;
+    pthread_mutex_lock(&g_runtime_lock);
+    if (!__atomic_load_n(&g_runtime_declared, __ATOMIC_RELAXED)) {
+        rl_settings_declare(g_runtime_defs, sizeof g_runtime_defs / sizeof g_runtime_defs[0]);
+        rl_mouse_declare();
+        rl_input_declare();
+        rl_input_measure_watch();
+        rl_presets_start();
+        rl_pipeline_list_start();
+        rl_aa_register();
+        __atomic_store_n(&g_runtime_declared, true, __ATOMIC_RELEASE);
+    }
+    pthread_mutex_unlock(&g_runtime_lock);
 }
 
 void rl_settings_reset(void)
 {
+    pthread_mutex_lock(&g_runtime_lock);
+    __atomic_store_n(&g_runtime_declared, false, __ATOMIC_RELEASE);
     pthread_mutex_lock(&g_lock);
     __atomic_add_fetch(&g_resets, 1, __ATOMIC_RELEASE);
     for (size_t i = 0; i < g_nslots; i++) {
@@ -2899,6 +3190,7 @@ void rl_settings_reset(void)
     g_game = NULL;
     g_nwatch = 0;
     pthread_mutex_unlock(&g_lock);
+    pthread_mutex_unlock(&g_runtime_lock);
 }
 
 /** @brief The slot of key when it has the type, else NULL (with a debug log). */
@@ -2924,6 +3216,64 @@ static slot *typed(const char *key, rl_setting_type type)
     return s;
 }
 
+static bool choice_available(const slot *s, uint32_t choice)
+{
+    return s && s->def->type == RL_SETTING_ENUM && choice < s->def->nchoices &&
+           (!s->filter || s->filter(choice, s->filter_user));
+}
+
+bool rl_settings_set_choice_filter(const char *key, rl_choice_filter_fn fn, void *user)
+{
+    pthread_mutex_lock(&g_lock);
+    slot *s = key ? find(key) : NULL;
+    bool ok = s && s->def->type == RL_SETTING_ENUM;
+    if (ok) {
+        s->filter = fn;
+        s->filter_user = user;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return ok;
+}
+
+bool rl_setting_choice_available(const char *key, uint32_t choice)
+{
+    pthread_mutex_lock(&g_lock);
+    bool available = choice_available(key ? find(key) : NULL, choice);
+    pthread_mutex_unlock(&g_lock);
+    return available;
+}
+
+bool rl_settings_set_default_resolver(const char *key, rl_default_resolver_fn fn, void *user)
+{
+    pthread_mutex_lock(&g_lock);
+    slot *s = key ? find(key) : NULL;
+    bool ok = s && s->def->type == RL_SETTING_ENUM;
+    if (ok) {
+        s->resolver = fn;
+        s->resolver_user = user;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return ok;
+}
+
+static void builtin_default(const slot *s, value *out)
+{
+    const rl_setting_def *d = s->def;
+    *out = (value){ .i = d->def_int, .f = d->def_float, .s = (char *)(d->def_str ? d->def_str : "") };
+    if (!s->resolver)
+        return;
+    uint32_t pick = s->resolver(s->resolver_user);
+    if (choice_available(s, pick)) {
+        out->i = pick;
+        return;
+    }
+    for (uint32_t i = 0; i < d->nchoices; i++)
+        if (choice_available(s, i)) {
+            out->i = i;
+            return;
+        }
+}
+
 /**
  * @brief The value that wins for s: the environment, the set value, the all-games value, the game's default, the
  * hardware profile's, the default. Lock held.
@@ -2941,7 +3291,7 @@ static const value *effective(slot *s, value *dflt)
             s->env_warned = false;
             if (!parse_value(d, e, &s->envval, err, sizeof err) && !s->env_warned) {
                 s->env_warned = true;
-                rl_log(RL_LOG_WARN, "settings", "%s=%s: %s; ignored", d->env, e, err);
+                rl_log(RL_LOG_WARN, "settings", "%s: %s; ignored", d->env, err);
             }
         }
         if (s->envval.set)
@@ -2955,10 +3305,7 @@ static const value *effective(slot *s, value *dflt)
         return &s->gdef;
     if (s->prof.set)
         return &s->prof;
-    memset(dflt, 0, sizeof *dflt);
-    dflt->i = d->def_int;
-    dflt->f = d->def_float;
-    dflt->s = (char *)(d->def_str ? d->def_str : "");
+    builtin_default(s, dflt);
     return dflt;
 }
 
@@ -2972,7 +3319,7 @@ bool rl_setting_env_error(const char *key, char *err, size_t errsz)
         value v = { 0 };
         char msg[256] = "";
         if (!parse_value(s->def, e, &v, msg, sizeof msg)) {
-            snprintf(err, errsz, "%s=%s: %s", s->def->env, e, msg);
+            snprintf(err, errsz, "%s: %s", s->def->env, msg);
             bad = true;
         } else {
             value_free(&v);
@@ -2992,6 +3339,9 @@ static void cell_sync(slot *s)
         memcpy(&bits, &v->f, sizeof bits);
     else if (s->def->type == RL_SETTING_BOOL)
         bits = v->i != 0;
+    if (bits != __atomic_load_n(&s->cell, __ATOMIC_RELAXED) &&
+        (!strcmp(s->def->key, "video.render_resolution") || !strcmp(s->def->key, "video.auto_resolution")))
+        g_tuning_revision++;
     __atomic_store_n(&s->cell, bits, __ATOMIC_RELAXED);
 }
 
@@ -3042,6 +3392,42 @@ const rl_setting_def *rl_settings_def_at(size_t index)
     return d;
 }
 
+static bool presentation_choice(const char *key)
+{
+    return !strncmp(key, "picture.", 8) || !strcmp(key, "n64.picture.upscale") ||
+           !strcmp(key, "n64.picture.crop_overscan") || !strcmp(key, "gpu.math");
+}
+
+size_t rl_settings_check_rules(char *why, size_t size)
+{
+    size_t bad = 0, used = 0;
+    if (size)
+        why[0] = 0;
+    pthread_mutex_lock(&g_lock);
+    for (size_t i = 0; i < g_nslots; i++) {
+        const rl_setting_def *d = slot_at(i)->def;
+        if (d->audience == RL_AUDIENCE_DEBUG)
+            continue;
+        const char *desc = d->description, *reason = NULL;
+        if (d->kind == RL_SETTING_FIX)
+            reason = "a fix must have the debug audience";
+        else if (desc && (strstr(desc, "workaround") || strstr(desc, "Workaround")))
+            reason = "a workaround must have the debug audience";
+        else if (desc && strstr(desc, "changes the picture from the console's") && !presentation_choice(d->key))
+            reason = "a non-presentation accuracy knob must have the debug audience";
+        if (!reason)
+            continue;
+        ++bad;
+        if (used < size) {
+            int n = snprintf(why + used, size - used, "%s%s: %s", used ? "; " : "", d->key, reason);
+            if (n > 0)
+                used += (size_t)n < size - used ? (size_t)n : size - used - 1;
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    return bad;
+}
+
 const rl_setting_def *rl_settings_def(const char *key)
 {
     pthread_mutex_lock(&g_lock);
@@ -3064,6 +3450,55 @@ rl_setting_source rl_setting_source_of(const char *key)
     }
     pthread_mutex_unlock(&g_lock);
     return r;
+}
+
+bool rl_setting_has_game_default(const char *key)
+{
+    pthread_mutex_lock(&g_lock);
+    const slot *s = key ? find(key) : NULL;
+    bool declared = s && s->gdef.set;
+    pthread_mutex_unlock(&g_lock);
+    return declared;
+}
+
+static void value_text(const rl_setting_def *def, const value *v, char *out, size_t size, int float_digits)
+{
+    switch (def->type) {
+    case RL_SETTING_BOOL:
+        snprintf(out, size, "%s", v->i ? "true" : "false");
+        break;
+    case RL_SETTING_INT:
+        snprintf(out, size, "%lld", (long long)v->i);
+        break;
+    case RL_SETTING_FLOAT:
+        snprintf(out, size, "%.*g", float_digits, v->f);
+        break;
+    case RL_SETTING_ENUM:
+        snprintf(out, size, "%s", v->i >= 0 && (uint64_t)v->i < def->nchoices ? def->choices[v->i] : "");
+        break;
+    default:
+        snprintf(out, size, "%s", v->s ? v->s : "");
+        break;
+    }
+}
+
+bool rl_settings_save_layer_text(const char *key, char *out, size_t size)
+{
+    bool all = save_uses_all(key);
+    pthread_mutex_lock(&g_lock);
+    const slot *s = find(key);
+    const value *v = NULL;
+    if (s) {
+        if (s->has_pending && s->pending_all == all)
+            v = &s->pending;
+        else
+            v = all ? &s->allval : &s->val;
+    }
+    bool set = v && v->set;
+    if (set)
+        value_text(s->def, v, out, size, 17);
+    pthread_mutex_unlock(&g_lock);
+    return set;
 }
 
 bool rl_setting_text(const char *key, rl_setting_source layer, char *out, size_t size)
@@ -3089,31 +3524,13 @@ bool rl_setting_text(const char *key, rl_setting_source layer, char *out, size_t
         else if (s->pending_all && layer >= RL_SOURCE_ALL_GAMES && v != &s->val)
             v = &s->pending;
     }
+    if (!v && s->gdef.set)
+        v = &s->gdef;
     if (!v) {
-        memset(&d, 0, sizeof d);
-        d.i = s->def->def_int;
-        d.f = s->def->def_float;
-        d.s = (char *)(s->def->def_str ? s->def->def_str : "");
+        builtin_default(s, &d);
         v = &d;
     }
-    const rl_setting_def *def = s->def;
-    switch (def->type) {
-    case RL_SETTING_BOOL:
-        snprintf(out, size, "%s", v->i ? "true" : "false");
-        break;
-    case RL_SETTING_INT:
-        snprintf(out, size, "%lld", (long long)v->i);
-        break;
-    case RL_SETTING_FLOAT:
-        snprintf(out, size, "%g", v->f);
-        break;
-    case RL_SETTING_ENUM:
-        snprintf(out, size, "%s", v->i >= 0 && (uint64_t)v->i < def->nchoices ? def->choices[v->i] : "");
-        break;
-    default:
-        snprintf(out, size, "%s", v->s ? v->s : "");
-        break;
-    }
+    value_text(s->def, v, out, size, 6);
     pthread_mutex_unlock(&g_lock);
     return true;
 }
@@ -3200,6 +3617,11 @@ void rl_settings_dump(FILE *out)
         value d;
         const value *v = effective(s, &d);
         const char *src = s->envval.set ? "env" : s->val.set ? "set" : s->gdef.set ? "game" : "default";
+        if (!strcmp(s->def->key, "text_entry.text") || !strcmp(s->def->key, "text_entry.default") ||
+            !strcmp(s->def->key, "user.name")) {
+            fprintf(out, "%s = %s (%s)\n", s->def->key, v->s && *v->s ? "<redacted>" : "", src);
+            continue;
+        }
         switch (s->def->type) {
         case RL_SETTING_BOOL:
             fprintf(out, "%s = %s (%s)\n", s->def->key, v->i ? "true" : "false", src);
@@ -3329,7 +3751,7 @@ size_t rl_settings_schema_json(char *buf, size_t size)
             put_field(&k, "default", g ? g->s : d->def_str);
             break;
         case RL_SETTING_BINDING:
-            put_field(&k, "default", d->def_str);
+            put_field(&k, "default", g ? g->s : d->def_str);
             break;
         case RL_SETTING_ACTION:
             puts_(&k, ",\"default\":null");
@@ -3411,7 +3833,8 @@ static bool absolute(const char *p, rl_dir_os os)
 bool rl_settings_dir_for(char *out, size_t size, rl_dir_os os, const char *app, const char *home,
                          const char *xdg_data, const char *appdata)
 {
-    char sep = os == RL_DIR_WINDOWS ? '\\' : '/';
+    bool win = os == RL_DIR_WINDOWS || os == RL_DIR_WINDOWS_LOCAL;
+    char sep = win ? '\\' : '/';
     char base[4096];
     int n;
     if (!app || !*app || strpbrk(app, "/\\") || !strcmp(app, ".") || !strcmp(app, ".."))
@@ -3423,10 +3846,11 @@ bool rl_settings_dir_for(char *out, size_t size, rl_dir_os os, const char *app, 
         n = snprintf(base, sizeof base, "%s/Library/Application Support", home);
         break;
     case RL_DIR_WINDOWS:
-        if (absolute(appdata, os))
+    case RL_DIR_WINDOWS_LOCAL:
+        if (absolute(appdata, RL_DIR_WINDOWS))
             n = snprintf(base, sizeof base, "%s", appdata);
-        else if (absolute(home, os))
-            n = snprintf(base, sizeof base, "%s\\AppData\\Roaming", home);
+        else if (absolute(home, RL_DIR_WINDOWS))
+            n = snprintf(base, sizeof base, "%s\\AppData\\%s", home, os == RL_DIR_WINDOWS_LOCAL ? "Local" : "Roaming");
         else
             return false;
         break;
@@ -3439,6 +3863,8 @@ bool rl_settings_dir_for(char *out, size_t size, rl_dir_os os, const char *app, 
             return false;
         break;
     }
+    if (n < 0 || (size_t)n >= sizeof base)
+        return false;
     while (n > 1 && (base[n - 1] == '/' || base[n - 1] == '\\'))
         base[--n] = 0;
     n = snprintf(out, size, "%s%c%s", base, sep, app);
@@ -3453,6 +3879,15 @@ bool rl_settings_user_dir(char *out, size_t size, const char *app)
     return rl_settings_dir_for(out, size, RL_DIR_MACOS, app, getenv("HOME"), NULL, NULL);
 #else
     return rl_settings_dir_for(out, size, RL_DIR_XDG, app, getenv("HOME"), getenv("XDG_DATA_HOME"), NULL);
+#endif
+}
+
+bool rl_settings_local_user_dir(char *out, size_t size, const char *app)
+{
+#if defined(_WIN32)
+    return rl_settings_dir_for(out, size, RL_DIR_WINDOWS_LOCAL, app, getenv("USERPROFILE"), NULL, getenv("LOCALAPPDATA"));
+#else
+    return rl_settings_user_dir(out, size, app);
 #endif
 }
 
@@ -3519,6 +3954,16 @@ uint32_t rl_render_resolution_lines(void)
     int64_t v = rl_setting_int("video.render_resolution");
     return v > 0 ? (uint32_t)v : 0;
 }
+
+static _Atomic uint32_t g_window_lines;
+
+void rl_render_window_size_set(uint32_t width, uint32_t height)
+{
+    uint64_t fitted = ((uint64_t)width * 9 + 8) / 16;
+    g_window_lines = fitted < height ? (uint32_t)fitted : height;
+}
+
+uint32_t rl_render_window_lines(void) { return g_window_lines; }
 
 static rl_render_sizes_fn g_render_sizes;
 

@@ -11,7 +11,12 @@
 
 static rl_ee *g_ee;
 
-rl_ee *rl_ee_current(void) { return g_ee; }
+rl_ee *rl_ee_current(void)
+{
+    rl_ee *binding = __atomic_load_n(&g_ee, __ATOMIC_ACQUIRE);
+    rl_startup_read_barrier();
+    return binding;
+}
 
 static void host_sink(void *user, int fd, const uint8_t *bytes, size_t n)
 {
@@ -41,8 +46,13 @@ void rl_ee_destroy(rl_ee *m)
 {
     if (!m)
         return;
-    if (g_ee == m)
-        g_ee = NULL;
+    if (g_ee == m) {
+        __atomic_store_n(&g_ee, NULL, __ATOMIC_RELEASE);
+        rl_set_mem_base(NULL);
+    }
+    if (m->t && rl_thread_current() == m->t)
+        rl_thread_bind(NULL);
+    rl_thread_free(m->t);
     free(m->mem);
     free(m->iop);
     free(m);
@@ -272,14 +282,32 @@ static const rl_guest_desc guest = {.name = "ps2", .page_size = 0x1000, .address
 
 int rl_ee_run(rl_ee *m, uint32_t entry)
 {
+    return rl_ee_run_unit(m, entry, NULL);
+}
+
+static void publish_ee(void *data)
+{
+    __atomic_store_n(&g_ee, data, __ATOMIC_RELEASE);
+    rl_set_mem_base(g_ee->mem);
+}
+
+int rl_ee_run_unit(rl_ee *m, uint32_t entry, const rl_unit *unit)
+{
     if (!rl_core_cpu() && rl_core_init(&guest, rl_r5900_cpu()) != 0)
         return RL_PENDING;
+    rl_startup *tx = unit ? rl_startup_replace() : rl_startup_begin();
+    if ((unit && rl_startup_units(tx, &unit, 1) != 0) || rl_startup_defer(tx, publish_ee, NULL, m) != 0) {
+        rl_startup_abort(tx);
+        return RL_PENDING;
+    }
     m->t = rl_thread_alloc();
-    if (!m->t)
+    if (!m->t) {
+        rl_startup_abort(tx);
+        return RL_PENDING;
+    }
+    if (rl_startup_commit(tx) != 0)
         return RL_PENDING;
     rl_thread_bind(m->t);
-    rl_set_mem_base(m->mem);
-    g_ee = m;
     rl_ctx *c = m->t->ctx;
     c->machine = m;
     c->time.budget = INT64_MAX / 2;

@@ -1,6 +1,6 @@
 //! `build_with` reports real step counts from Ninja and from the direct
 //! compiler path, and keeps the end of a failing tool's output. Skipped with
-//! a note when clang (or Ninja) is not on `PATH`.
+//! a note when Zig (or Ninja) is not on `PATH`.
 
 use std::path::{Path, PathBuf};
 
@@ -13,7 +13,11 @@ fn scratch(name: &str) -> PathBuf {
     d
 }
 
-fn plan(dir: &Path, clang: &Path, bodies: &[&str]) -> Plan {
+fn zig_cc(zig: &Path) -> Vec<String> {
+    vec![relift_build::compiler_path(zig).unwrap(), "cc".into()]
+}
+
+fn plan(dir: &Path, cc: Vec<String>, bodies: &[&str]) -> Plan {
     let mut compiles = Vec::new();
     for (i, body) in bodies.iter().enumerate() {
         let src = dir.join(format!("f{i}.c"));
@@ -27,7 +31,7 @@ fn plan(dir: &Path, clang: &Path, bodies: &[&str]) -> Plan {
         });
     }
     Plan {
-        cc: vec![clang.display().to_string()],
+        cc,
         asm: None,
         compiles,
         output: dir.join("program"),
@@ -52,16 +56,61 @@ fn steps(plan: &Plan, dir: &Path, ninja: Option<&Path>) -> (Vec<(usize, usize)>,
     (seen, ticks)
 }
 
+#[cfg(unix)]
+#[test]
+fn ninja_executes_compilers_whose_paths_contain_dollars_or_line_breaks() {
+    let (Some(zig), Some(ninja)) = (find_tool("zig"), find_tool("ninja")) else {
+        relift_build::skip_test("no zig or ninja on PATH");
+        return;
+    };
+    for (case, name) in [("dollar", "zig $sdk"), ("lines", "zig $'\r\n\n")] {
+        let dir = scratch(&format!("steps-ninja-{case}"));
+        let compiler = dir.join(name);
+        use std::os::unix::fs::PermissionsExt;
+
+        let zig = std::path::absolute(&zig).unwrap();
+        let zig = relift_build::compiler_path(&zig).unwrap();
+        let script = format!(
+            "#!/bin/sh\nexec '{}' cc \"$@\"\n",
+            zig.replace('\'', "'\\''")
+        );
+        relift_cache::write_if_changed(&compiler, script.as_bytes()).unwrap();
+        std::fs::set_permissions(&compiler, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut p = plan(
+            &dir,
+            vec![relift_build::compiler_path(&compiler).unwrap()],
+            &[MAIN],
+        );
+        p.cc.push("-DVALUE=$literal".into());
+        relift_build::build(&p, &dir, Some(&ninja), 2).unwrap();
+        assert!(p.output.is_file());
+
+        let output = dir.join("graph-program");
+        let graph = relift_build::Graph {
+            cc: p.cc,
+            links: vec![relift_build::Link {
+                output: output.clone(),
+                inputs: vec![p.compiles[0].obj.clone()],
+                flags: vec![],
+            }],
+            compiles: p.compiles,
+            pools: vec![],
+        };
+        relift_build::build_graph(&graph, &dir, Some(&ninja), 2, &mut |_| {}).unwrap();
+        assert!(output.is_file());
+    }
+}
+
 #[test]
 fn ninja_counts_are_ninjas_own() {
-    let (Some(clang), Some(ninja)) = (find_tool("clang"), find_tool("ninja")) else {
-        relift_build::skip_test("no clang or ninja on PATH");
+    let (Some(zig), Some(ninja)) = (find_tool("zig"), find_tool("ninja")) else {
+        relift_build::skip_test("no zig or ninja on PATH");
         return;
     };
     let dir = scratch("steps-ninja");
     let p = plan(
         &dir,
-        &clang,
+        zig_cc(&zig),
         &[MAIN, FN, FN.replace("helper", "other").as_str()],
     );
     let (seen, _) = steps(&p, &dir, Some(&ninja));
@@ -77,12 +126,12 @@ fn ninja_counts_are_ninjas_own() {
 
 #[test]
 fn the_direct_path_counts_compiled_objects_and_the_link() {
-    let Some(clang) = find_tool("clang") else {
-        relift_build::skip_test("no clang on PATH");
+    let Some(zig) = find_tool("zig") else {
+        relift_build::skip_test("no zig on PATH");
         return;
     };
     let dir = scratch("steps-direct");
-    let p = plan(&dir, &clang, &[MAIN, FN]);
+    let p = plan(&dir, zig_cc(&zig), &[MAIN, FN]);
     let (seen, _) = steps(&p, &dir, None);
     assert_eq!(seen, [(1, 3), (2, 3), (3, 3)]);
     let (again, _) = steps(&p, &dir, None);
@@ -91,8 +140,8 @@ fn the_direct_path_counts_compiled_objects_and_the_link() {
 
 #[test]
 fn a_failing_compile_keeps_the_compiler_output() {
-    let Some(clang) = find_tool("clang") else {
-        relift_build::skip_test("no clang on PATH");
+    let Some(zig) = find_tool("zig") else {
+        relift_build::skip_test("no zig on PATH");
         return;
     };
     for use_ninja in [false, true] {
@@ -105,7 +154,11 @@ fn a_failing_compile_keeps_the_compiler_output() {
         } else {
             "fail-direct"
         });
-        let p = plan(&dir, &clang, &[MAIN, "int broken(void) { return nope; }\n"]);
+        let p = plan(
+            &dir,
+            zig_cc(&zig),
+            &[MAIN, "int broken(void) { return nope; }\n"],
+        );
         let err = build_with(&p, &dir, ninja.as_deref(), 1, &mut |_| {})
             .expect_err("the build fails")
             .to_string();
@@ -119,8 +172,8 @@ fn a_failing_compile_keeps_the_compiler_output() {
 /// objects, once made a 419 KB link line that the kernel refused to spawn.
 #[test]
 fn a_link_longer_than_one_argument_reads_a_response_file() {
-    let Some(clang) = find_tool("clang") else {
-        relift_build::skip_test("no clang on PATH");
+    let Some(zig) = find_tool("zig") else {
+        relift_build::skip_test("no zig on PATH");
         return;
     };
     for use_ninja in [false, true] {
@@ -147,7 +200,7 @@ fn a_link_longer_than_one_argument_reads_a_response_file() {
         let mut bodies = vec![MAIN.to_string()];
         bodies.extend((0..count).map(|i| format!("int f{i}(void) {{ return {i}; }}\n")));
         let refs: Vec<&str> = bodies.iter().map(String::as_str).collect();
-        let mut p = plan(&dir, &clang, &refs);
+        let mut p = plan(&dir, zig_cc(&zig), &refs);
         for c in &mut p.compiles {
             let name = c.obj.file_name().expect("an object has a name").to_owned();
             c.obj = deep.join(name);

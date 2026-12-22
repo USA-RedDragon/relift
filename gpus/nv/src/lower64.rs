@@ -136,7 +136,7 @@ pub fn lower(words: &[u32]) -> Result<Vec<u32>, String> {
     }
     let insts = split(words)?;
     let mut type_ids = HashSet::new();
-    let (mut t64, mut u, mut b, mut v2) = (None, None, None, None);
+    let (mut t64, mut u, mut b) = (None, None, None);
     let mut u_at = usize::MAX;
     for (k, &(op, a)) in insts.iter().enumerate() {
         if (19..=39).contains(&op) {
@@ -160,13 +160,15 @@ pub fn lower(words: &[u32]) -> Result<Vec<u32>, String> {
     if u_at > t_at {
         return Err("the 32-bit type is declared after the 64-bit one".into());
     }
-    for &(op, a) in &insts {
+    let v2 = insts.iter().enumerate().find_map(|(at, &(op, a))| {
         if let (OP_TYPE_VECTOR, [id, c, 2]) = (op, a)
             && *c == u
         {
-            v2 = Some(*id);
+            Some((*id, at))
+        } else {
+            None
         }
-    }
+    });
     let mut ids = Ids {
         bound: words[3],
         u32_consts: HashMap::new(),
@@ -198,9 +200,13 @@ pub fn lower(words: &[u32]) -> Result<Vec<u32>, String> {
         if op == OP_CAPABILITY && a == [CAP_INT64] {
             continue;
         }
+        if v2.is_some_and(|(_, at)| k == at && at > t_at) {
+            continue;
+        }
         if k == t_at {
-            if v2.is_none() {
-                inst(&mut out, OP_TYPE_VECTOR, &[t, u, 2]);
+            let (id, at) = v2.unwrap_or((t, t_at));
+            if at >= t_at {
+                inst(&mut out, OP_TYPE_VECTOR, &[id, u, 2]);
             }
             out.extend(std::mem::take(&mut extra_types));
             continue;
@@ -389,7 +395,7 @@ pub fn lower(words: &[u32]) -> Result<Vec<u32>, String> {
     }
     out[3] = ids.bound;
     match v2 {
-        Some(v) => rename(&out, t, v),
+        Some((v, _)) => rename(&out, t, v),
         None => Ok(out),
     }
 }
@@ -441,6 +447,27 @@ mod tests {
         inst(&mut w, OP_CONSTANT, &[2, 3, 5, 7]);
         w.extend_from_slice(body);
         w
+    }
+
+    #[test]
+    fn reused_vector_precedes_the_lowered_constant() {
+        let mut body = Vec::new();
+        inst(&mut body, OP_TYPE_VECTOR, &[4, 1, 2]);
+        let w = lower(&module(&body)).unwrap();
+        let instructions = split(&w).unwrap();
+        let vectors: Vec<_> = instructions
+            .iter()
+            .enumerate()
+            .filter(|&(_, &(op, _))| op == OP_TYPE_VECTOR)
+            .collect();
+        assert_eq!(vectors.len(), 1);
+        let (declaration, &(_, ty)) = vectors[0];
+        assert_eq!(ty, [4, 1, 2]);
+        let use_site = instructions
+            .iter()
+            .position(|&(op, a)| op == OP_CONSTANT_COMPOSITE && a[0] == 4 && a[1] == 3)
+            .unwrap();
+        assert!(declaration < use_site);
     }
 
     #[test]

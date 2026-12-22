@@ -155,7 +155,7 @@ fn exec(
     row: &[u32; 4],
     outs: usize,
 ) -> Vec<u32> {
-    exec_pools(m, behavior, canonical_nan, row, outs, true, 0).0
+    exec_pools(m, behavior, canonical_nan, row, outs, Some(IN), 0).0
 }
 
 /// [`exec`] with a trace buffer (see `Options::trace`) of `trace_words`
@@ -168,7 +168,7 @@ fn exec_traced(
     outs: usize,
     trace_words: u32,
 ) -> (Vec<u32>, Vec<u8>) {
-    exec_pools(m, behavior, canonical_nan, row, outs, true, trace_words)
+    exec_pools(m, behavior, canonical_nan, row, outs, Some(IN), trace_words)
 }
 
 /// The pool table the runtime writes (nvn_pool_table_words) for `pieces`
@@ -176,14 +176,13 @@ fn exec_traced(
 /// top level, one word per `1 << POOL_TOP_SHIFT` bytes holding the pieces
 /// starting at or below its unit's first byte (no lower levels: the
 /// lookup counts on through the pieces in the unit), each piece's
-/// descriptor slot its own place, and room for the page table (zero:
-/// only graphics accesses read it, and these programs are compute).
+/// descriptor slot its own place.
 fn pool_table_bytes(pieces: &[(u64, u32)]) -> Vec<u8> {
     let first = POOL_TABLE_FIRST + POOL_TABLE_STRIDE * pieces.len() as u32;
     let top = 1u32 << POOL_TOP_BITS;
-    // the page table after the index stays zero: compute never reads it
     let pages = first + relift_gpu_nv::translate::POOL_INDEX_WORDS + top;
-    let mut w = vec![0u32; pages as usize];
+    let mut w = vec![0u32; (pages + relift_gpu_nv::translate::POOL_ENTRY_WORDS) as usize];
+    w[(pages - top) as usize..pages as usize].fill(relift_gpu_nv::translate::POOL_PAGE_DIR_MISS);
     w[0] = pieces.len() as u32;
     w[1] = top;
     w[2] = first;
@@ -202,16 +201,13 @@ fn pool_table_bytes(pieces: &[(u64, u32)]) -> Vec<u8> {
     w.iter().flat_map(|x| x.to_le_bytes()).collect()
 }
 
-/// [`exec`] with the input and output regions in the pool table as two
-/// pools when `pools`, as the runtime binds every imported pool, or with
-/// an empty table, and a trace buffer of `trace_words` at [`TRACE`].
 fn exec_pools(
     m: &Module,
     behavior: (Denorm, bool),
     canonical_nan: bool,
     row: &[u32; 4],
     outs: usize,
-    pools: bool,
+    input_pool: Option<u64>,
     trace_words: u32,
 ) -> (Vec<u32>, Vec<u8>) {
     let mut cb = vec![0u8; 0x10000];
@@ -222,10 +218,15 @@ fn exec_pools(
     cb[0x168..0x170].copy_from_slice(&OUT.to_le_bytes());
     let input: Vec<u8> = row.iter().flat_map(|x| x.to_le_bytes()).collect();
     let (mut uniforms, table) = base_bindings(&cb);
+    uniforms.insert(relift_gpu_nv::translate::cbuf_binding(1), IN);
+    let pools = input_pool.is_some();
     let pieces: &[(u64, u32)] = if pools { &[(IN, 16), (OUT, 64)] } else { &[] };
     let mut arrays = HashMap::new();
     for (k, &(at, _)) in pieces.iter().enumerate() {
-        arrays.insert((POOL_SET, POOL_ARRAY_BINDING, k as u64), at);
+        arrays.insert(
+            (POOL_SET, POOL_ARRAY_BINDING, k as u64),
+            if at == IN { input_pool.unwrap() } else { at },
+        );
     }
     // The table holds the whole index and page table (over a MiB): made once per layout, not per row.
     static WITH_POOLS: OnceLock<Vec<u8>> = OnceLock::new();
@@ -1232,4 +1233,65 @@ fn trace_miss_leaves_routed_compute_loads_alone() {
         s.interface.trace_words, 0,
         "routed loads and stores need no check"
     );
+}
+
+#[test]
+fn compute_unproven_addresses_follow_remapped_pool_descriptors() {
+    let mov = |d, v| sass(0x002, 4, &[(16, 8, d), (32, 32, v), (72, 4, 15)]);
+    let store = |a, r, off| {
+        sass(
+            0x186,
+            1,
+            &[
+                (24, 8, a),
+                (32, 8, r),
+                (40, 24, off),
+                (72, 1, 1),
+                (73, 3, 4),
+            ],
+        )
+    };
+    let code = [
+        mov(2, IN),
+        mov(3, IN >> 32),
+        mov(6, OUT),
+        mov(7, OUT >> 32),
+        mov(9, 0x12345678),
+        store(6, 9, 16),
+        sass(
+            0x181,
+            1,
+            &[(16, 8, 4), (24, 8, 2), (72, 1, 1), (73, 3, 4), (81, 3, 7)],
+        ),
+        store(6, 4, 0),
+        store(2, 9, 4),
+        sass(0x14d, 4, &[(87, 3, 7)]),
+        sass(0x147, 4, &[(34, 48, 0xffff_ffff_fffc), (87, 3, 7)]),
+    ];
+    let p = relift_gpu_sm86::program::parse(&code.concat());
+    let s = translate_with(
+        &p,
+        &Options {
+            host: unmirrored("nvidia"),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let m = Module::parse(&s.spirv);
+    for pool in [None, Some(IN), Some(OUT + 16)] {
+        let (out, _) = exec_pools(
+            &m,
+            (Denorm::Preserve, false),
+            false,
+            &[0xdeadbeef, 0, 0, 0],
+            6,
+            pool,
+            0,
+        );
+        if pool == Some(OUT + 16) {
+            assert_eq!(out, [0x12345678, 0, 0, 0, 0x12345678, 0x12345678]);
+        } else {
+            assert_eq!(out, [0xdeadbeef, 0, 0, 0, 0x12345678, 0]);
+        }
+    }
 }

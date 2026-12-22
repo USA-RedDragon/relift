@@ -187,7 +187,7 @@ typedef struct lan {
     pthread_cond_t cond;
     pthread_t thread;
     bool stop;
-    uint32_t ip, mask;
+    rl_net_iface iface;
     uint16_t port, peer_port;
     uint32_t scan_ip;
     rl_net_sock *udp;
@@ -443,8 +443,8 @@ static void turn(lan *l)
         long got = rl_net_recvfrom(l->udp, buf, sizeof buf, &l->from_ip, &l->from_port);
         if (got < 0)
             break;
-        bool self = l->from_ip == l->ip && l->from_port == l->port;
-        bool near = (l->from_ip & l->mask) == (l->ip & l->mask);
+        bool self = l->from_ip == l->iface.ip && l->from_port == l->port;
+        bool near = (l->from_ip & l->iface.mask) == (l->iface.ip & l->iface.mask);
         l->udp_rd.len = 0;
         if (!self && near)
             rl_ldn_lan_feed(&l->udp_rd, buf, (size_t)got, on_udp_packet, l);
@@ -456,7 +456,7 @@ static void turn(lan *l)
             int slot = 0;
             while (slot < LDN_NODE_MAX - 1 && l->members[slot].sock)
                 slot++;
-            if (slot == LDN_NODE_MAX - 1 || (ip & l->mask) != (l->ip & l->mask)) {
+            if (slot == LDN_NODE_MAX - 1 || (ip & l->iface.mask) != (l->iface.ip & l->iface.mask)) {
                 rl_net_close(s);
                 continue;
             }
@@ -517,11 +517,9 @@ static void *lan_thread(void *arg)
     }
 }
 
-static bool lan_address(ldn_backend *b, uint32_t *ip, uint32_t *mask)
+static bool lan_iface(ldn_backend *b, rl_net_iface *out)
 {
-    lan *l = (lan *)b;
-    *ip = l->ip;
-    *mask = l->mask;
+    *out = ((lan *)b)->iface;
     return true;
 }
 
@@ -541,7 +539,8 @@ static int lan_scan(ldn_backend *b, uint16_t channel, const ldn_scan_filter *fil
     l->scanning = true;
     uint8_t pkt[LDN_LAN_HEADER];
     size_t len = rl_ldn_lan_pack(LDN_LAN_SCAN, NULL, 0, pkt, sizeof pkt);
-    rl_net_sendto(l->udp, pkt, len, l->scan_ip ? l->scan_ip : l->ip | ~l->mask, l->peer_port);
+    uint32_t dest = l->scan_ip ? l->scan_ip : l->iface.ip | ~l->iface.mask;
+    rl_net_sendto(l->udp, pkt, len, dest, l->peer_port);
     uint64_t deadline = now_ms() + SCAN_WAIT_MS;
     while (l->nfound == 0 && now_ms() < deadline && !l->stop)
         wait_until(l, deadline);
@@ -563,7 +562,7 @@ static uint32_t lan_create(ldn_backend *b, const ldn_security_config *sec, const
                            const ldn_network_config *net, const void *adv, size_t adv_size)
 {
     lan *l = (lan *)b;
-    rl_net_sock *ls = rl_net_tcp_listen(l->ip, l->port, LDN_NODE_MAX);
+    rl_net_sock *ls = rl_net_tcp_listen(l->iface.ip, l->port, LDN_NODE_MAX);
     if (!ls) {
         rl_log(RL_LOG_WARN, "ldn", "cannot listen on TCP port %u for local play", l->port);
         return LDN_RESULT_DEVICE_NOT_AVAILABLE;
@@ -572,7 +571,7 @@ static uint32_t lan_create(ldn_backend *b, const ldn_security_config *sec, const
     l->listen = ls;
     l->hosting = true;
     memset(&l->net, 0, sizeof l->net);
-    fake_mac(l->ip, l->net.common.bssid);
+    fake_mac(l->iface.ip, l->net.common.bssid);
     l->net.common.ssid.length = LDN_SSID_MAX;
     for (int i = 0; i < LDN_SSID_MAX; i++)
         l->net.common.ssid.name[i] = (char)('a' + next_random(l) % 26);
@@ -586,8 +585,8 @@ static uint32_t lan_create(ldn_backend *b, const ldn_security_config *sec, const
     for (int i = 0; i < LDN_NODE_MAX; i++)
         l->net.ldn.nodes[i].node_id = (uint8_t)i;
     ldn_node_info *me = &l->net.ldn.nodes[0];
-    me->ipv4 = l->ip;
-    fake_mac(l->ip, me->mac);
+    me->ipv4 = l->iface.ip;
+    fake_mac(l->iface.ip, me->mac);
     me->is_connected = 1;
     memcpy(me->user_name, user->user_name, sizeof me->user_name - 1);
     me->local_communication_version = net->local_communication_version;
@@ -650,9 +649,9 @@ static uint32_t lan_connect(ldn_backend *b, const ldn_network_info *info, const 
     if (info->ldn.node_count == 0)
         return LDN_RESULT_CONNECT_NOT_FOUND;
     uint32_t host = info->ldn.nodes[0].ipv4;
-    if ((host & l->mask) != (l->ip & l->mask))
+    if ((host & l->iface.mask) != (l->iface.ip & l->iface.mask))
         return LDN_RESULT_CONNECT_NOT_FOUND;
-    rl_net_sock *s = rl_net_tcp_connect(l->ip, host, l->peer_port);
+    rl_net_sock *s = rl_net_tcp_connect(l->iface.ip, host, l->peer_port);
     if (!s)
         return LDN_RESULT_CONNECT_FAILURE;
     rl_net_sock *one[1] = { s };
@@ -663,8 +662,8 @@ static uint32_t lan_connect(ldn_backend *b, const ldn_network_info *info, const 
     }
     ldn_node_info me;
     memset(&me, 0, sizeof me);
-    me.ipv4 = l->ip;
-    fake_mac(l->ip, me.mac);
+    me.ipv4 = l->iface.ip;
+    fake_mac(l->iface.ip, me.mac);
     me.is_connected = 1;
     memcpy(me.user_name, user->user_name, sizeof me.user_name - 1);
     me.local_communication_version = version;
@@ -735,7 +734,7 @@ ldn_backend *rl_ldn_lan_backend(ldn_change_fn *change, void *ctx)
                want, want[0] ? "" : "is up");
         return NULL;
     }
-    rl_net_sock *udp = rl_net_udp(0, port);
+    rl_net_sock *udp = rl_net_udp_iface(0, port, &ifc);
     if (!udp) {
         rl_log(RL_LOG_WARN, "ldn", "cannot open UDP port %u for local play", port);
         return NULL;
@@ -745,12 +744,11 @@ ldn_backend *rl_ldn_lan_backend(ldn_change_fn *change, void *ctx)
         rl_net_close(udp);
         return NULL;
     }
-    l->b = (ldn_backend){ lan_address, lan_scan,   lan_create,     lan_destroy, lan_set_advertise,
+    l->b = (ldn_backend){ lan_iface,   lan_scan,   lan_create,     lan_destroy, lan_set_advertise,
                           lan_reject,  lan_connect, lan_disconnect, lan_free };
     l->change = change;
     l->ctx = ctx;
-    l->ip = ifc.ip;
-    l->mask = ifc.mask;
+    l->iface = ifc;
     l->port = port;
     l->peer_port = peer;
     l->scan_ip = scan_ip;

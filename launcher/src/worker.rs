@@ -3,32 +3,12 @@
 //! snapshot) and reports only what the process did: its captured output and exit status. No
 //! progress is invented. Failure and cancel are recorded in the queue before the next job can start.
 use crate::jobs::{BuildQueue, JobId, JobState, QueueError};
-use std::io::{BufRead, BufReader, Read};
+use crate::platform::{ChildRunner, Invocation, Runner};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
 
-/// What the child did, as observed.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Outcome {
-    /// Exited with status 0.
-    Success,
-    /// Exited non-zero (`Some(code)`) or was killed by a signal (`None`).
-    Failed(Option<i32>),
-    /// Could not be started (the message is the OS error).
-    SpawnFailed(String),
-    /// Stopped by a cancel request and reaped.
-    Cancelled,
-}
-
-#[derive(Clone, Debug)]
-pub struct Report {
-    pub outcome: Outcome,
-    pub stdout: Vec<u8>,
-    pub stderr: Vec<u8>,
-}
+pub use crate::platform::{Outcome, Report};
 
 #[derive(Debug)]
 pub enum RunError {
@@ -43,9 +23,10 @@ impl From<QueueError> for RunError {
     }
 }
 
-/// Runs queue jobs through one trusted CLI executable.
+/// Runs queue jobs through one trusted CLI.
 type Observer = Arc<dyn Fn(&str) + Send + Sync>;
 pub struct CliAdapter {
+    runner: Arc<dyn Runner>,
     cli: PathBuf,
     project: Option<PathBuf>,
     observer: Option<Observer>,
@@ -54,7 +35,13 @@ pub struct CliAdapter {
 impl CliAdapter {
     /// `cli` is the explicit trusted path of the relift CLI; nothing is searched on `PATH`.
     pub fn new(cli: impl Into<PathBuf>) -> Self {
+        let cli = cli.into();
+        Self::with_runner(Arc::new(ChildRunner::new(cli.clone())), cli)
+    }
+    /// Drive the queue through any [`Runner`]; `cli` names the trusted program.
+    pub fn with_runner(runner: Arc<dyn Runner>, cli: impl Into<PathBuf>) -> Self {
         Self {
+            runner,
             cli: cli.into(),
             project: None,
             observer: None,
@@ -93,21 +80,26 @@ impl CliAdapter {
                 .cli
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned());
-            if inv.first().map(String::as_str) != trusted.as_deref() {
+            if !self.cli.is_absolute() || inv.first().map(String::as_str) != trusted.as_deref() {
                 q.fail(id, "untrusted invocation: program is not the trusted CLI")?;
                 return Err(RunError::Untrusted(id));
             }
             inv[1..].to_vec()
         };
-        let report = self.spawn_and_wait(&args, cancelled);
+        let report = self.runner.run(
+            &Invocation {
+                args: &args,
+                project: self.project.as_deref(),
+                observe: self.observer.as_deref(),
+            },
+            &cancelled,
+        );
         match &report.outcome {
             Outcome::Success => q.complete(id)?,
             Outcome::Failed(Some(c)) => q.fail(id, &format!("exit status {c}"))?,
             Outcome::Failed(None) => q.fail(id, "terminated by signal")?,
             Outcome::SpawnFailed(e) => q.fail(id, &format!("spawn failed: {e}"))?,
             Outcome::Cancelled => {
-                // Cancel is requested on the queue first (state Cancelling), then acknowledged
-                // here only after the child has been reaped.
                 if q.job(id).map(|j| j.state()) == Some(&JobState::Active) {
                     q.request_cancel(id)?;
                 }
@@ -116,82 +108,12 @@ impl CliAdapter {
         }
         Ok(Some((id, report)))
     }
-
-    fn spawn_and_wait(&self, args: &[String], cancelled: impl Fn() -> bool) -> Report {
-        let mut cmd = relift_proc::command(&self.cli);
-        if let Some(dir) = &self.project {
-            cmd.current_dir(dir);
-        }
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
-        let mut child = match cmd
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-        {
-            Ok(c) => c,
-            Err(e) => {
-                return Report {
-                    outcome: Outcome::SpawnFailed(e.to_string()),
-                    stdout: vec![],
-                    stderr: vec![],
-                };
-            }
-        };
-        let drain = |r: Box<dyn Read + Send>| {
-            let observer = self.observer.clone();
-            std::thread::spawn(move || {
-                let mut b = Vec::new();
-                let mut reader = BufReader::new(r);
-                loop {
-                    let start = b.len();
-                    match reader.read_until(b'\n', &mut b) {
-                        Ok(0) | Err(_) => break,
-                        Ok(_) => {
-                            if let Some(observe) = &observer {
-                                observe(String::from_utf8_lossy(&b[start..]).trim());
-                                if b.len() > 65536 {
-                                    b.drain(..start);
-                                }
-                            }
-                        }
-                    }
-                }
-                b
-            })
-        };
-        let out = drain(Box::new(child.stdout.take().expect("piped")));
-        let err = drain(Box::new(child.stderr.take().expect("piped")));
-        let outcome = loop {
-            if cancelled() {
-                #[cfg(unix)]
-                if let Some(pid) = rustix::process::Pid::from_raw(child.id() as i32) {
-                    let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
-                }
-                let _ = child.kill();
-                let _ = child.wait();
-                break Outcome::Cancelled;
-            }
-            match child.try_wait() {
-                Ok(Some(st)) if st.success() => break Outcome::Success,
-                Ok(Some(st)) => break Outcome::Failed(st.code()),
-                Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-                Err(e) => break Outcome::SpawnFailed(e.to_string()),
-            }
-        };
-        Report {
-            outcome,
-            stdout: out.join().unwrap_or_default(),
-            stderr: err.join().unwrap_or_default(),
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     const SHELL: &str = "/bin/sh";
 
@@ -214,6 +136,19 @@ mod tests {
         let mut invocation = s(&["sh", "-c", SCRIPT, "fixture"]);
         invocation.extend(s(args));
         invocation
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn child_adapter_rejects_program_names_without_an_absolute_path() {
+        let mut queue = BuildQueue::new();
+        let id = queue.enqueue("g", "v1", &fixture(&["build"]), &[]);
+        let result = CliAdapter::new("sh").run_next(&mut queue, &AtomicBool::new(false));
+        assert!(matches!(result, Err(RunError::Untrusted(job)) if job == id));
+        assert!(matches!(
+            queue.job(id).unwrap().state(),
+            JobState::Failed(_)
+        ));
     }
 
     #[test]
@@ -255,7 +190,7 @@ mod tests {
         let b = q.enqueue("b", "v1", &fixture(&["ok"]), &[]);
         let ad = CliAdapter::new(SHELL);
         let cancel = AtomicBool::new(true);
-        let t = std::time::Instant::now();
+        let t = web_time::Instant::now();
         let (id, r) = ad.run_next(&mut q, &cancel).unwrap().unwrap();
         assert!(t.elapsed() < Duration::from_secs(10));
         assert_eq!((id, r.outcome), (a, Outcome::Cancelled));
@@ -279,13 +214,102 @@ mod tests {
                 }
             }),
         );
-        let now = std::time::Instant::now();
+        let now = web_time::Instant::now();
         let (_, report) = adapter.run_next(&mut queue, &cancel).unwrap().unwrap();
         assert_eq!(report.outcome, Outcome::Cancelled);
         assert!(
             now.elapsed() < Duration::from_secs(3),
             "descendant kept the build pipes open"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancellation_stops_descendants_even_after_the_cli_exits() {
+        let mut queue = BuildQueue::new();
+        let command = s(&["sh", "-c", "sleep 4 & printf 'started\\n'"]);
+        queue.enqueue("test", "", &command, &[]);
+        let ready = Arc::new(std::sync::OnceLock::new());
+        let signal = ready.clone();
+        let adapter = CliAdapter::new(SHELL).in_project(
+            std::env::current_dir().unwrap(),
+            Arc::new(move |line| {
+                if line == "started" {
+                    let _ = signal.set(web_time::Instant::now());
+                }
+            }),
+        );
+        let (_, report) = adapter
+            .run_until(&mut queue, || {
+                ready
+                    .get()
+                    .is_some_and(|started| started.elapsed() > Duration::from_millis(300))
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(report.outcome, Outcome::Cancelled);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "child process fixture"]
+    fn windows_tree_leaf() {
+        std::thread::park_timeout(Duration::from_secs(5));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "child process fixture"]
+    fn windows_tree_root() {
+        let mut leaf = relift_proc::command(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "worker::tests::windows_tree_leaf",
+                "--ignored",
+                "--nocapture",
+            ])
+            .spawn()
+            .unwrap();
+        assert_ne!(leaf.id(), 0);
+        let _reap = std::thread::spawn(move || leaf.wait());
+        println!("\ndescendant started");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_cancellation_ends_the_job_object_and_drains_its_pipes() {
+        let exe = std::env::current_exe().unwrap();
+        let mut queue = BuildQueue::new();
+        let invocation = s(&[
+            exe.file_name().unwrap().to_str().unwrap(),
+            "--exact",
+            "worker::tests::windows_tree_root",
+            "--ignored",
+            "--nocapture",
+        ]);
+        let id = queue.enqueue("test", "", &invocation, &[]);
+        let ready = Arc::new(std::sync::OnceLock::new());
+        let signal = ready.clone();
+        let adapter = CliAdapter::new(exe).in_project(
+            std::env::current_dir().unwrap(),
+            Arc::new(move |line| {
+                if line == "descendant started" {
+                    let _ = signal.set(web_time::Instant::now());
+                }
+            }),
+        );
+        let start = web_time::Instant::now();
+        let (_, report) = adapter
+            .run_until(&mut queue, || {
+                ready
+                    .get()
+                    .is_some_and(|started| started.elapsed() > Duration::from_millis(300))
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(report.outcome, Outcome::Cancelled, "{report:?}");
+        assert!(start.elapsed() < Duration::from_secs(4));
+        assert_eq!(queue.job(id).unwrap().state(), &JobState::Cancelled);
     }
 
     #[test]
@@ -329,5 +353,37 @@ mod tests {
         );
         assert!(!r.stdout.is_empty());
         assert_eq!(q.job(id).unwrap().state(), &JobState::Done);
+    }
+
+    #[test]
+    fn a_non_process_runner_completes_and_fails_queue_jobs() {
+        struct Fake(Outcome);
+        impl Runner for Fake {
+            fn program(&self) -> String {
+                "relift".into()
+            }
+            fn run(&self, job: &Invocation<'_>, _: &dyn Fn() -> bool) -> Report {
+                Report {
+                    outcome: self.0.clone(),
+                    stdout: job.args.join(" ").into_bytes(),
+                    stderr: vec![],
+                }
+            }
+        }
+        let mut q = BuildQueue::new();
+        let ok = q.enqueue("g", "v1", &s(&["relift", "build", "x"]), &[]);
+        let bad = q.enqueue("h", "v1", &s(&["relift", "build", "y"]), &[]);
+        let no = AtomicBool::new(false);
+        let cli = std::env::current_dir().unwrap().join("relift");
+        let good = CliAdapter::with_runner(Arc::new(Fake(Outcome::Success)), &cli);
+        let (_, report) = good.run_next(&mut q, &no).unwrap().unwrap();
+        assert_eq!(report.stdout, b"build x");
+        assert_eq!(q.job(ok).unwrap().state(), &JobState::Done);
+        let fails = CliAdapter::with_runner(Arc::new(Fake(Outcome::Failed(Some(2)))), &cli);
+        fails.run_next(&mut q, &no).unwrap();
+        assert_eq!(
+            q.job(bad).unwrap().state(),
+            &JobState::Failed("exit status 2".into())
+        );
     }
 }

@@ -9,6 +9,12 @@
 #include <math.h>
 #include <string.h>
 
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#elif defined(__GNUC__)
+#pragma GCC optimize ("fp-contract=off")
+#endif
+
 enum { SDF_CIRCLE, SDF_RRECT, SDF_CROSS, SDF_TRI, SDF_LINE, SDF_GLYPH };
 
 typedef struct sdf {

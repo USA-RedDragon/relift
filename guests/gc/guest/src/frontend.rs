@@ -164,6 +164,10 @@ impl Frontend for Gekko {
         self.cpu.granule()
     }
 
+    fn plausible_entry(&self, module: &relift_guest::Module, addr: u64) -> bool {
+        crate::program::plausible_entry(module, addr)
+    }
+
     fn regs(&self) -> RegFile {
         self.cpu.regs()
     }

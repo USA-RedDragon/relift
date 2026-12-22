@@ -202,21 +202,25 @@ fn shader_fields(segs: &[Vec<Vec<u8>>], nested: bool) -> Vec<u8> {
 }
 
 #[test]
+fn shader_probe_rejects_repeated_ranges() {
+    let mut fields = shader_fields(&[vec![vec![42; 4096], vec![42; 4096]]], true);
+    fields[20..24].copy_from_slice(&0u32.to_le_bytes());
+    assert!(unity::shader_blobs(&fields).next().is_none());
+}
+
+#[test]
 fn shader_blobs_are_found_by_their_fields() {
     let (a, b2, c) = (program(1, 11, 2), program(5, 12, 1), program(5, 13, 3));
     let mut file = vec![0x5a; 37];
     file.extend(shader_fields(&[vec![a.clone()], vec![b2.clone()]], false));
     file.extend([1, 0, 0, 0, 9, 9]);
     file.extend(shader_fields(&[vec![c.clone(), b2.clone()]], true));
-    let got: Vec<Vec<u8>> = unity::shader_blobs(&file)
-        .into_iter()
-        .map(|(_, s)| s)
-        .collect();
+    let got: Vec<Vec<u8>> = unity::shader_blobs(&file).map(|(_, s)| s).collect();
     assert_eq!(got, vec![a, b2.clone(), c, b2]);
     let mut wrong = shader_fields(&[vec![program(1, 14, 1)]], false);
     wrong[28] += 1;
     assert!(
-        unity::shader_blobs(&wrong).is_empty(),
+        unity::shader_blobs(&wrong).next().is_none(),
         "a segment that decompresses to another length is not a blob"
     );
 }
@@ -419,7 +423,6 @@ fn a_brx_bank_follows_the_unreachable_terminator_bundle() {
     let mut p = program(1, 7, 4);
     assert_eq!(p.len(), 0x100);
     p[0xf0..0xf8].copy_from_slice(&0xe250_0000_0007_000fu64.to_le_bytes());
-    let code = stored(&p);
     // The driver reserves the terminator even when the last reachable
     // instruction already falls at the end of a 256-byte block.
     for word in [0, 0xe240_0fff_ff07_000f, NOP, NOP] {
@@ -431,7 +434,7 @@ fn a_brx_bank_follows_the_unreachable_terminator_bundle() {
     let (found, _) = maxwell::carve(&p);
     assert_eq!(
         split_bank(&found[0].bytes),
-        (code.as_slice(), Some(bank.as_slice()))
+        (&p[0x30..0x200], Some(bank.as_slice()))
     );
 }
 
@@ -455,9 +458,59 @@ fn a_program_with_a_brx_carries_the_window_of_the_bank_after_it() {
     let got = &found[0].bytes;
     let (code, window) = split_bank(got);
     assert_eq!(window, Some(&bank[..]));
-    assert_eq!(code, &p[0x30..code_end]);
+    assert_eq!(code, &p[0x30..0xf0]);
     // Without a BRX the bytes are what they always were.
     let plain = program(0, 1, 2);
     let (found, _) = maxwell::carve(&plain);
     assert_eq!(found[0].bytes, stored(&plain));
+}
+#[test]
+fn indirect_code_crosses_a_bank_alignment_boundary() {
+    use relift_gpu_sm53::lower::{BANK_WINDOW, split_bank};
+    let mut p = program(1, 7, 6);
+    p[0x90..0x98].copy_from_slice(&0xe250_0000_0007_000fu64.to_le_bytes());
+    for word in [0, 0xe240_0fff_ff07_000f, NOP, NOP] {
+        p.extend(word.to_le_bytes());
+    }
+    p.resize(0x200, 0);
+    let bank = [0x42; BANK_WINDOW];
+    p.extend(bank);
+    let (found, _) = maxwell::carve(&p);
+    let (code, window) = split_bank(&found[0].bytes);
+    assert_eq!(window, Some(bank.as_slice()));
+    assert!(code.starts_with(&p[0x30..0x140]));
+}
+#[test]
+fn indirect_exit_without_a_self_branch_preserves_the_bank() {
+    use relift_gpu_sm53::lower::{BANK_WINDOW, split_bank};
+    let mut p = program(1, 7, 6);
+    p[0x90..0x98].copy_from_slice(&0xe250_0000_0007_000fu64.to_le_bytes());
+    p.resize(0x200, 0);
+    let bank = [0x42; BANK_WINDOW];
+    p.extend(bank);
+    let (found, _) = maxwell::carve(&p);
+    let (code, window) = split_bank(&found[0].bytes);
+    assert_eq!(window, Some(bank.as_slice()));
+    assert_eq!(code, &p[0x30..0x200]);
+}
+
+#[test]
+fn indirect_self_branch_ignores_unused_slots() {
+    use relift_gpu_sm53::lower::{BANK_WINDOW, split_bank};
+    let mut p = program(1, 7, 4);
+    p[0x90..0x98].copy_from_slice(&0xe250_0000_0007_000fu64.to_le_bytes());
+    p[0xf8..0x100].copy_from_slice(&NOP.to_le_bytes());
+    assert!(relift_gpu_sm53::form::classify(0).is_none());
+    for w in [0u64, 0xe240_0fff_ff07_000f, 0, 0] {
+        p.extend(w.to_le_bytes());
+    }
+    p.resize(0x200, 0);
+    let bank = [0x42; BANK_WINDOW];
+    p.extend(bank);
+    let (found, errors) = maxwell::carve(&p);
+    assert!(errors.is_empty(), "{errors:?}");
+    let (code, window) = split_bank(&found[0].bytes);
+    assert_eq!(window.and_then(|b| b.first()), Some(&0x42));
+    assert_eq!(window, Some(bank.as_slice()));
+    assert_eq!(code, &p[0x30..0x200]);
 }

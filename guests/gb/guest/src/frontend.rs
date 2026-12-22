@@ -168,6 +168,13 @@ impl Frontend for Gb {
         self.inner.stack_pointer()
     }
 
+    fn entry_return(&self, at: &Block) -> Option<Block> {
+        let mut ret = self.lift(&[0xc9], at.pc).ok()?;
+        ret.bank = at.bank;
+        ret.len = at.len;
+        Some(ret)
+    }
+
     fn preserved(&self) -> Vec<Reg> {
         self.inner.preserved()
     }

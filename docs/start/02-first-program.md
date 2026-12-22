@@ -55,9 +55,9 @@ The program that `relift build` makes is named after the project: the `name` in 
 
 ## Build and run
 
-For this walkthrough on an x86-64 Linux host, `relift build` needs a native
-C toolchain (clang or `zig cc`), Ninja, and Cargo and Rust with the host's
-standard library. Use the Rust version listed in [Install](01-install.md).
+For this walkthrough on an x86-64 Linux host, `relift build` uses `zig cc`
+by default. Ninja is optional. This guest also needs Cargo and Rust with
+the host's standard library; use the Rust version listed in [Install](01-install.md).
 The ARM64 Linux build compiles a small Rust support library on the host.
 If the relift checkout is absent, the CLI uses the matching sources packed
 into the binary and extracts them into its cache. Neither a Git checkout

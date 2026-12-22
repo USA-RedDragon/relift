@@ -76,9 +76,13 @@ function component({ id, name = 'Filter Collection', source = 'https://example.o
         + `Name: ${name}\nVersion: 1.2\nSPDX: MIT\nSource: ${source}\nArtifacts: ${artifacts}\n\n`
         + '````text\n' + body + '````\n' + `<!-- relift:end-component ${id} -->\n\n`;
 }
+const cargoBody = '{}\n';
+const cargoDigest = createHash('sha256').update(cargoBody).digest('hex');
+const cargoFrame = `<!-- relift:cargo-identities-v1 cli-cargo-identities ${Buffer.byteLength(cargoBody)} ${cargoDigest} -->\n`
+    + `<!--\n${cargoBody}-->\n<!-- relift:end-cargo-identities-v1 cli-cargo-identities -->`;
 const inventory = [
-    '## Relift CLI Rust dependencies', '', 'Inventory: cargo', '',
-    '| Name | Version | License expression |', '| --- | --- | --- |',
+    '## Relift CLI Rust dependencies', '', 'Inventory: cargo', '', cargoFrame, '',
+    '| Name | Version | License expression | Release targets | Full texts |', '| --- | --- | --- | --- | --- |',
     '', '### cli text 001', '', 'Sources: LICENSE-MIT', '',
     '````text', '## not-a-component', pageEnd, '```', '````', '',
 ].join('\n');
@@ -91,6 +95,10 @@ test('reads generated Markdown, preserving fence contents and ignoring launcher-
         title: 'Filter Collection', group: 'Screen shaders', license: 'MIT', links: [['Source', 'https://example.org/filters']],
         body: 'Permission.\n## Not a heading\n```\n' + pageEnd + '\n',
     }]);
+});
+
+test('rejects a Cargo inventory without its identity frame', () => {
+    assert.throws(() => parser()(markdown.replace(cargoFrame, '') + pageEnd + '\n'), /could not be read/);
 });
 
 test('rejects canonical Markdown cut off after a complete component', () => {
@@ -131,6 +139,20 @@ test('non-HTTPS or control characters suppress the link, not the component', () 
 
 test('the embedded wasm matches the C parser sources', () => {
     execFileSync('python3', ['-I', fileURLToPath(new URL('../build-notice-parser.py', import.meta.url)), '--check']);
+});
+
+test('the source check rejects a stale fingerprint even when the embedded Wasm is unchanged', () => {
+    const script = fileURLToPath(new URL('../build-notice-parser.py', import.meta.url));
+    const scratch = mkdtempSync(join(tmpdir(), 'relift-notice-stale-'));
+    try {
+        const path = join(scratch, 'index.html');
+        const altered = html.replace(/(<script id="notice-wasm"[^>]* data-source=")([0-9a-f])/, (_, prefix, c) => prefix + (c === '0' ? '1' : '0'));
+        assert.notEqual(altered, html);
+        writeFileSync(path, altered);
+        assert.throws(() => execFileSync('python3', ['-I', script, '--check', '--html', path], { stdio: 'pipe' }), /notice parser payload is stale/);
+    } finally {
+        rmSync(scratch, { recursive: true, force: true });
+    }
 });
 
 test('the pinned rebuild rejects changed Wasm bytes with a matching source digest',

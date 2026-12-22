@@ -70,6 +70,12 @@ typedef enum rl_setting_audience {
     RL_AUDIENCE_DEBUG = 2
 } rl_setting_audience;
 
+/** @brief Settings classified as fixes must remain in the debug audience. */
+typedef enum rl_setting_kind {
+    RL_SETTING_CHOICE = 0,
+    RL_SETTING_FIX = 1
+} rl_setting_kind;
+
 /** @brief Where a value is kept. */
 typedef enum rl_setting_scope {
     /** @brief Each game keeps its own value. */
@@ -86,6 +92,24 @@ enum {
     RL_HOST_ANDROID = 1u << 1,
     /** @brief iOS. */
     RL_HOST_IOS = 1u << 2
+};
+
+/**
+ * @brief What a host can do that some settings need (rl_setting_def.needs): a setting shows only on a host that has
+ * every capability it needs. Hosts say what they have with rl_menu_set_caps; the default is all of them.
+ */
+enum {
+    /** @brief The program picks its window's size. */
+    RL_CAP_WINDOW_SIZE = 1u << 0,
+    /** @brief The program can take its window fullscreen and back by itself. */
+    RL_CAP_FULLSCREEN = 1u << 1,
+    /** @brief The program learns when its window loses the focus (and can mute then). */
+    RL_CAP_WINDOW_FOCUS = 1u << 2,
+    /** @brief The program drives the GPU itself through Vulkan: pacing, clocks, texture compression, the card. */
+    RL_CAP_NATIVE_GPU = 1u << 3,
+    /** @brief The program may choose a folder on the file system for its saves. */
+    RL_CAP_SAVE_FOLDER = 1u << 4,
+    RL_CAP_ALL = (1u << 5) - 1
 };
 
 /** @brief The declaration of one setting. Every pointer must outlive the run. */
@@ -132,6 +156,8 @@ typedef struct rl_setting_def {
     int32_t order;
     /** @brief RL_HOST_* bits of the hosts that show it; 0 is every host. */
     uint32_t hosts;
+    /** @brief RL_CAP_* bits the host must have to show it; 0 needs none. */
+    uint32_t needs;
     /** @brief Where its value is kept. */
     rl_setting_scope scope;
     /** @brief One short line in player words under the label, or NULL. */
@@ -174,6 +200,8 @@ typedef struct rl_setting_def {
      * for two decimals, "0" for a whole number plus any text after the last digit.
      */
     const char *number_format;
+    /** @brief Whether this is a player choice or a debug-only fix. */
+    rl_setting_kind kind;
 } rl_setting_def;
 
 /** @brief The result of setting a key. */
@@ -293,6 +321,11 @@ RL_RUNTIME_API int rl_settings_load_file(const char *path);
  */
 RL_RUNTIME_API int rl_settings_args(int argc, char *const *argv);
 
+/** @brief Resolve a declared integer from the environment and CLI before loading game files.
+ * Uses the current registry value as the fallback. Call before startup settings load when
+ * the integer selects the identity of the game whose settings are to be loaded. */
+RL_RUNTIME_API int64_t rl_settings_read_cli_int(const char *key, int argc, char *const *argv);
+
 /**
  * @brief Reads one opt-in boolean at startup without modifying the registry or applying
  * other settings. Uses the settings-file and CLI precedence of rl_settings_args;
@@ -324,6 +357,16 @@ RL_RUNTIME_API int64_t rl_setting_int(const char *key);
 RL_RUNTIME_API double rl_setting_float(const char *key);
 /** @brief The index into choices of an enum; 0 when the key is not a declared enum. */
 RL_RUNTIME_API uint32_t rl_setting_enum(const char *key);
+/** @brief A live enum availability callback. Runs under the settings lock; it must not call settings APIs. */
+typedef bool (*rl_choice_filter_fn)(uint32_t choice, void *user);
+/** @brief Registers or clears an enum's live filter. Explicitly configured values are not rewritten. */
+RL_RUNTIME_API bool rl_settings_set_choice_filter(const char *key, rl_choice_filter_fn fn, void *user);
+/** @brief Whether an enum choice exists and its live filter, if present, accepts it. */
+RL_RUNTIME_API bool rl_setting_choice_available(const char *key, uint32_t choice);
+/** @brief An enum's live built-in default. Runs under the settings lock; it must not call settings APIs. */
+typedef uint32_t (*rl_default_resolver_fn)(void *user);
+/** @brief Registers or clears an enum's live default. Higher setting layers win and cells are not live reads. */
+RL_RUNTIME_API bool rl_settings_set_default_resolver(const char *key, rl_default_resolver_fn fn, void *user);
 /**
  * @brief True when the environment variable of setting key is set to a value the setting does not accept; err then
  * holds the reason (for an enum, the values allowed).
@@ -386,19 +429,15 @@ typedef enum rl_dir_os {
     /** @brief ~/Library/Application Support. */
     RL_DIR_MACOS = 1,
     /** @brief %APPDATA%. */
-    RL_DIR_WINDOWS = 2
+    RL_DIR_WINDOWS = 2,
+    RL_DIR_WINDOWS_LOCAL = 3
 } rl_dir_os;
 
-/**
- * @brief The per-user folder of the app `app` on `os`, from the given values
- * of HOME (USERPROFILE on Windows), XDG_DATA_HOME and APPDATA (NULL or empty
- * when unset). An XDG_DATA_HOME or APPDATA that is not an absolute path is
- * ignored. Returns false when there is no usable base or out is too small.
- */
 RL_RUNTIME_API bool rl_settings_dir_for(char *out, size_t size, rl_dir_os os, const char *app, const char *home,
                                         const char *xdg_data, const char *appdata);
 /** @brief rl_settings_dir_for on the host, reading the environment. */
 RL_RUNTIME_API bool rl_settings_user_dir(char *out, size_t size, const char *app);
+RL_RUNTIME_API bool rl_settings_local_user_dir(char *out, size_t size, const char *app);
 
 /**
  * @brief Names the app for the per-user folder. With a name, a run with no
@@ -411,6 +450,10 @@ RL_RUNTIME_API void rl_settings_set_app(const char *app);
 RL_RUNTIME_API const char *rl_settings_app(void);
 /** @brief Writes the path of the app's per-user settings file; false without an app name or a base. */
 RL_RUNTIME_API bool rl_settings_user_file(char *out, size_t size);
+
+#define RL_RENDER_MATCH_WINDOW (-1)
+RL_RUNTIME_API void rl_render_window_size_set(uint32_t width, uint32_t height);
+RL_RUNTIME_API uint32_t rl_render_window_lines(void);
 
 /**
  * @brief The video.render_resolution setting: the height in lines the player chose, 0 for the console's own size.
@@ -481,6 +524,9 @@ RL_RUNTIME_API const rl_setting_def *rl_settings_def_at(size_t index);
 /** @brief The declaration of key, or NULL. */
 RL_RUNTIME_API const rl_setting_def *rl_settings_def(const char *key);
 
+/** @brief Count declarations that expose fixes to players, and describe them in why when size is nonzero. */
+RL_RUNTIME_API size_t rl_settings_check_rules(char *why, size_t size);
+
 /** @brief Where a setting's value comes from. */
 typedef enum rl_setting_source {
     RL_SOURCE_DEFAULT = 0,
@@ -496,5 +542,8 @@ RL_RUNTIME_API rl_setting_source rl_setting_source_of(const char *key);
  * unknown key.
  */
 RL_RUNTIME_API bool rl_setting_text(const char *key, rl_setting_source layer, char *out, size_t size);
+
+/** @brief Whether the game declares a valid default for this setting. */
+RL_RUNTIME_API bool rl_setting_has_game_default(const char *key);
 
 #endif

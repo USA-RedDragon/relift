@@ -4,11 +4,11 @@
 //! ([`crate::romfs_image`]): from a `.nup`, a RomFS map (`romfs.map`) that
 //! reads the files in place in the `.nup` (plus `romfs.blob` for its zstd
 //! files), so a game with hundreds of thousands of romfs files costs a few
-//! files on disk; from a tree, a plain image (`romfs.img`). Every file goes
-//! through relift-cache's write-if-changed writers and romfs data streams
-//! through them, so a re-import of the same dump touches nothing and no
-//! large file is held in memory. A romfs form left by an older import (a
-//! `romfs/` tree) is removed.
+//! files on disk; from a tree, a plain image (`romfs.img`). Writes stream
+//! to private staging in the destination. Publication preserves unchanged
+//! files and backs up obsolete images recorded in `.relift-import-v1`.
+//! Existing outputs without provenance require a fresh destination.
+//! Loose `romfs/` trees are never pruned.
 //!
 //! The extracted tree is the layout NUP packers read:
 //!
@@ -27,6 +27,8 @@
 //!
 //! A module is identified by the module name in its .rodata header plus its
 //! build ID, never by the exefs slot it sits in.
+
+mod publish;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -223,12 +225,13 @@ pub fn import_with(
         ))
     })?;
     if meta.is_dir() {
-        return import_tree(input, out, opts, on);
+        return publish::run(out, |stage| import_tree(input, stage, opts, on));
     }
     let storage = open(input)?;
     let head = read_vec(&*storage, 0, 4.min(storage.size()))?;
     if head.get(..3) == Some(&crate::nup::MAGIC[..3]) {
-        return import_nup(&Nup::open(storage)?, input, out, opts, on);
+        let nup = Nup::open(storage)?;
+        return publish::run(out, |stage| import_nup(&nup, input, stage, opts, on));
     }
     refuse_encrypted(input, &*storage)?;
     malformed(format!(
@@ -275,7 +278,6 @@ fn nup_romfs(
         Some(n) => on(Event::Chunk(n)),
         None => on(Event::File),
     })?;
-    romfs_image::remove_others(dir, romfs_image::MAP_NAME)?;
     Ok(w.written)
 }
 
@@ -499,6 +501,9 @@ fn read_tree(root: &Path) -> Result<Tree> {
             for (index, at) in sorted_entries(&path)? {
                 let romfs = at.join("romfs");
                 if romfs.is_dir() {
+                    if !valid_output_component(&index) {
+                        return malformed(format!("DLC: unsafe index {index:?}"));
+                    }
                     dlc.push((id, index, romfs));
                 }
             }
@@ -636,14 +641,17 @@ fn tree_image(
         None => on(Event::File),
     })?;
     let written = usize::from(w.finish()?);
-    romfs_image::remove_others(dir, romfs_image::IMAGE_NAME)?;
     on(Event::End);
     Ok((files, written))
 }
 
+fn valid_output_component(name: &str) -> bool {
+    !matches!(name, "" | "." | "..") && !name.contains(['/', '\n', '\r', '\t', '\\', ':', '\0'])
+}
+
 /// Write one exefs file (and, for an NSO, its module) into `out`.
 fn exefs_file(out: &Path, name: &str, bytes: &[u8], report: &mut Report) -> Result<()> {
-    if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
+    if !valid_output_component(name) || name.starts_with('.') {
         return malformed(format!("exefs: unsafe file name {name:?}"));
     }
     if relift_cache::write_if_changed(&out.join("exefs").join(name), bytes)? {
@@ -659,20 +667,16 @@ fn exefs_file(out: &Path, name: &str, bytes: &[u8], report: &mut Report) -> Resu
     let nso = Nso::parse(bytes).map_err(|e| Error::Format(format!("exefs {name}: {e}")))?;
     let flat = nso.to_uncompressed();
     let module_name = nso.module_name().unwrap_or_else(|| name.to_string());
-    let safe: String = module_name
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || "-_.".contains(c) {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
     if report.modules.iter().any(|m| m.name == module_name) {
         return malformed(format!("two exefs modules are named {module_name:?}"));
     }
-    let rel = format!("modules/{safe}.nso");
+    let rel = format!("modules/slot-{}.nso", crate::hex(&sha256(name.as_bytes())));
+    if let Some(previous) = report.modules.iter().find(|m| m.path == rel) {
+        return malformed(format!(
+            "exefs slots {:?} and {name:?} map to {rel}",
+            previous.slot
+        ));
+    }
     if relift_cache::write_if_changed(&out.join(&rel), &flat)? {
         report.written += 1;
     }

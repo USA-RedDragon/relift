@@ -86,14 +86,33 @@ pub fn program(p: &Program) -> Result<Program86, Vec<Stop>> {
     program_with_bank(p, None)
 }
 
-/// [`program`] with the window of the program's constant bank 1 (see [`flow::BANK_WINDOW`]), which a program with
-/// a `BRX` needs.
+/// [`program`] with a keyed constant bank 1 window for BRX specialization.
 ///
 /// # Errors
 ///
 /// As [`program`].
 pub fn program_with_bank(p: &Program, bank: Option<&[u8]>) -> Result<Program86, Vec<Stop>> {
-    program_in(p, bank, None)
+    program_in(p, bank, None, None)
+}
+
+/// Like [`program_with_bank`] when the caller also knows the absolute
+/// address of the first scheduling word. Supply the full code extent:
+/// [`Program::parse`] can truncate at an absolute jump. The caller must
+/// include the base in its cache key; carved programs have no such base.
+///
+/// # Errors
+///
+/// As [`program`], or an unaligned or wrapping code range.
+pub fn program_at(p: &Program, base: u32, bank: Option<&[u8]>) -> Result<Program86, Vec<Stop>> {
+    if base & 7 != 0 || p.code.len() as u64 + u64::from(base) > 1 << 32 {
+        return Err(vec![Stop {
+            at: 0,
+            op: Op::Nop,
+            src: Src::None,
+            reason: "invalid Maxwell code address range",
+        }]);
+    }
+    program_in(p, bank, Some(base), None)
 }
 
 /// [`program_with_bank`]; with `every`, each instruction that stops is pushed there with its reason and
@@ -101,9 +120,10 @@ pub fn program_with_bank(p: &Program, bank: Option<&[u8]>) -> Result<Program86, 
 fn program_in(
     p: &Program,
     bank: Option<&[u8]>,
+    base: Option<u32>,
     mut every: Option<&mut Vec<(Inst, &'static str)>>,
 ) -> Result<Program86, Vec<Stop>> {
-    let mut f = flow::flow_with(&p.code, bank).map_err(|s| vec![s])?;
+    let mut f = flow::flow_at(&p.code, bank, base).map_err(|s| vec![s])?;
     f.cc = Some(relift_gpu_nv::translate::pseudo::CC_C);
     (f.cc_tests, f.cc_znv) = flow::cc_reads(&p.code, &f.reached);
     if !f.selected.is_empty() {
@@ -131,7 +151,7 @@ fn program_in(
         }]
     })?;
     let mut n = f.reached.len().max(f.kil_exits.last().map_or(0, |k| k + 1));
-    if guarded_cc_exit(&p.code, &f.reached) {
+    if !f.dispatch && guarded_cc_exit(&p.code, &f.reached) {
         f.tail_exit = Some(n);
         n += 1;
     }
@@ -146,12 +166,41 @@ fn program_in(
             continue;
         }
         let Some(i) = Inst::decode(s.word, s.at) else {
+            if f.dispatch {
+                let mut trap = Inst86::new("BPT");
+                trap.mods
+                    .extend(["TRAP", relift_gpu_nv::translate::pseudo::MXFAULT]);
+                trap.ops.extend([
+                    relift_gpu_nv::Operand::Hex(s.at),
+                    relift_gpu_nv::Operand::Hex(s.word),
+                ]);
+                code[k] = trap;
+            }
             continue;
         };
         if i.guard() == Some((7, true)) {
             continue;
         }
+        if let Some((slot, targets)) = f.selected.get(&k)
+            && (i.guard().is_some_and(|g| g != (7, false)) || i.get("Ccc") != Some(15))
+        {
+            let site = code.len();
+            let reg = f.sel_base.expect("allocated selectors") + *slot as u8;
+            f.return_jumps.insert(k, site);
+            f.brx.remove(&k);
+            f.brx.insert(site, targets.clone());
+            code.push(build::selector_jump(site, reg));
+        }
         match lower_in(&i, Some(&f)) {
+            Lowered::Exact(branch) if f.calls.contains_key(&k) => {
+                let mut enter = Inst86::new("BRA");
+                enter
+                    .ops
+                    .push(relift_gpu_nv::Operand::Target(16 * code.len() as i64));
+                code[k] = enter;
+                code.push(build::push(&i, Some(&f)).expect("a call has a return push"));
+                code.push(branch);
+            }
             Lowered::Exact(x) | Lowered::Pseudo(x) => code[k] = x,
             Lowered::Stop(reason) if every.is_some() => {
                 if let Some(v) = every.as_deref_mut() {
@@ -228,6 +277,22 @@ pub fn split_bank(b: &[u8]) -> (&[u8], Option<&[u8]>) {
     }
 }
 
+fn parse_carved(b: &[u8]) -> Result<Program, crate::ParseError> {
+    let mut whole = CODE_MAGIC.to_le_bytes().to_vec();
+    whole.resize(CODE_HEADER_LEN, 0);
+    whole.extend_from_slice(b);
+    let mut p = Program::parse(&whole)?;
+    if p.indirect {
+        let start = if p.sph.is_some() {
+            crate::program::SPH_LEN
+        } else {
+            0
+        };
+        p.code.extend_from_slice(&b[start + p.code.len()..]);
+    }
+    Ok(p)
+}
+
 /// The translator's input for a carved program: its SPH (graphics) and its
 /// code, as the build's scan keeps them (no code header), read and lowered.
 /// A program that does not parse or does not lower comes back as a program
@@ -241,10 +306,7 @@ pub fn carved_program(b: &[u8]) -> Program86 {
         code: vec![Err(why)],
         brx: Default::default(),
     };
-    let mut whole = CODE_MAGIC.to_le_bytes().to_vec();
-    whole.resize(CODE_HEADER_LEN, 0);
-    whole.extend_from_slice(b);
-    let parsed = match Program::parse(&whole) {
+    let parsed = match parse_carved(b) {
         Ok(p) => p,
         Err(e) => return refused(format!("maxwell program: {e}")),
     };
@@ -279,12 +341,9 @@ pub fn census(b: &[u8]) -> (Program86, Vec<(Inst, &'static str)>) {
         code: vec![Err(why)],
         brx: Default::default(),
     };
-    let mut whole = CODE_MAGIC.to_le_bytes().to_vec();
-    whole.resize(CODE_HEADER_LEN, 0);
-    whole.extend_from_slice(b);
     let mut every = Vec::new();
-    let p = match Program::parse(&whole) {
-        Ok(p) => program_in(&p, bank, Some(&mut every))
+    let p = match parse_carved(b) {
+        Ok(p) => program_in(&p, bank, None, Some(&mut every))
             .unwrap_or_else(|s| refused(s[0].reason.to_string())),
         Err(e) => refused(format!("maxwell program: {e}")),
     };

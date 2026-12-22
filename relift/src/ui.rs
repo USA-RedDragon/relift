@@ -1,7 +1,11 @@
 //! The progress reporter a command writes to, set up from the settings and
 //! the environment.
 
+mod discovery;
 mod weights;
+
+pub(crate) use discovery::discover_events;
+pub use discovery::{Discovery, discover};
 
 use std::io::{IsTerminal, Stderr};
 
@@ -60,6 +64,46 @@ mod tests {
     use super::*;
     use clap::Parser;
     use relift_progress::{ManualClock, Metrics};
+
+    #[test]
+    fn discovery_delivers_observations_without_claiming_a_total() {
+        use relift_progress::Line;
+        use std::time::Duration;
+        for (mode, verbosity) in [
+            (Mode::Plain, Verbosity::Normal),
+            (Mode::Live, Verbosity::Normal),
+            (Mode::Plain, Verbosity::Quiet),
+        ] {
+            let clock = ManualClock::new();
+            let mut ui = Reporter::new(
+                Vec::new(),
+                Box::new(clock.clone()),
+                mode,
+                false,
+                120,
+                verbosity,
+            );
+            let row = ui.row("module");
+            let result = discover(&mut ui, row, "discover", "", |report| {
+                clock.advance(Duration::from_secs(5));
+                report(Discovery::new(11, "entries"));
+                report(Discovery::new(12, "entries"));
+                12
+            });
+            assert_eq!(result, 12);
+            ui.done(row, Line::new().text("12 functions"));
+            let output = std::str::from_utf8(ui.sink()).unwrap();
+            if verbosity == Verbosity::Quiet {
+                assert!(output.is_empty());
+            } else {
+                assert!(output.contains("discovering code"));
+                assert!(output.contains("11 entries  5.0 s"), "{output}");
+                assert!(!output.contains("12 entries"));
+                assert!(output.contains("12 functions"));
+                assert!(!output.contains('%'));
+            }
+        }
+    }
 
     #[test]
     fn first_build_weights_follow_the_number_of_files() {

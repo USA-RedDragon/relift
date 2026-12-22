@@ -9,6 +9,24 @@ pub const COPIER_HEADER: usize = 512;
 /// The largest ROM an 8-bit bank register addresses.
 pub const MAX_ROM: usize = 256 * BANK_SIZE;
 
+/// Maps a cartridge bus offset to a byte in the populated ROM.
+#[must_use]
+pub fn mirrored_offset(mut len: usize, mut offset: usize) -> Option<usize> {
+    if len == 0 {
+        return None;
+    }
+    let mut base = 0;
+    while offset >= len {
+        let bit = 1 << offset.ilog2();
+        offset -= bit;
+        if len > bit {
+            len -= bit;
+            base += bit;
+        }
+    }
+    Some(base + offset)
+}
+
 /// How an image splits into an optional copier header and 16 KiB banks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {

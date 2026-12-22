@@ -41,14 +41,15 @@ IEEE arithmetic on finite operands is the cut `FpCore`, the pure intrinsic
 `ppc.pure_fcore` (`src/fpcore.rs`, rounded once from the exact result).
 Enabled overflow and underflow (OE, UE) give the ISA's exponent-adjusted
 results, and non-IEEE mode (NI) flushes tiny results to zero and keeps
-operands on the 750 (Dolphin's hardware test `cputest/ni.cpp`). `fres` and `frsqrte` use each CPU's own
-tables: the 750's from Dolphin's hardware tests (`Common/FloatUtils.h`,
-checked on the console by `cputest/reciprocal.cpp`), Xenon's from RPCS3's
-Cell PPE tables (the same IBM core; they give the values Xenia records,
-but are not checked on a Xenon). For an operand where no source gives
-Xenon's value (subnormals, `fres` results outside the normal single
-range), the instruction leaves through the guard `FP_UNKNOWN`, so the
-runtime stops with a report instead of guessing.
+operands on the 750 (Dolphin's hardware test `cputest/ni.cpp`).
+`fres` and `frsqrte` use the retained, profile-specific scalar calibration
+values described in the [estimate specification](SPEC.md). The earlier
+model referenced Dolphin's 750 tables (`Common/FloatUtils.h`, tested
+on console by `cputest/reciprocal.cpp`) and RPCS3's Cell PPE tables for
+Xenon. The latter agree with Xenia's recorded reciprocal square-root
+values, but were not checked on a Xenon. Xenon cases outside the modeled
+range (subnormal `frsqrte` input and `fres` outside the normal single
+result range) retain the `FP_UNKNOWN` guard.
 
 Where Xenon's floating point differs from the 750's (checked by
 `xenon_floating_point_differences` and the tests named here):
@@ -72,8 +73,10 @@ is a pair (ps0 is `f<n>`, ps1 the slot `p<n>`), with GQR0 to GQR7 and
 HID2 through mtspr and mfspr. The moves follow what Dolphin's hardware
 test `cputest/pairedmove.cpp` records on the consoles (ps0 rounded to
 single in the FPSCR mode with the double exponent kept, ps1 passed
-through, the estimates truncated), and `tests/paired` checks every case
-of that test (53 operands, four rounding modes, NI on and off). Single
+through, the estimates truncated). The current `tests/paired` suite uses
+examples based on Appendix B of IBM's 750CL manual and includes selected
+750 estimate results from black-box checks of the prior relift core. It
+is not the earlier 53-operand Dolphin test sweep. Single
 results and `lfs` fill both halves, and a single-precision multiply
 rounds its C operand to 24 fraction bits first; both are from Dolphin's
 interpreter, not checked on hardware. Quantized loads and stores convert
@@ -100,11 +103,12 @@ VMX floating point (`sail/vmxfp.sail`, from the Power ISA 3.1 Vector
 Facility): add, subtract, multiply-add, negative multiply-subtract,
 maximum, minimum, the four roundings to integer, conversions both ways
 with SAT, the four compares with CR6, and the estimates, under VSCR NJ.
-Two choices rest on weaker evidence and are said so in the model:
 `vmaddfp` and `vnmsubfp` round the product to single before adding,
 because Xenia's corpus expects that and Xenia keeps its fused path off so
-its tests pass, while the ISA and the Cell PPE fuse; and the estimates
-use the Cell PPE's tables (RPCS3). Neither is checked on a Xenon.
+its tests pass, while the ISA and the Cell PPE fuse. The current estimate
+tables sample a pinned relift gate whose Cell PPE model used RPCS3 as a
+reference; see the [estimate specification](SPEC.md#vmx-sampled-functions-not-coefficients).
+Neither choice has been checked on a Xenon.
 `tests/prog/vmxfp.c` covers the rest, with NJ off and on, against
 `qemu-ppc64 -cpu 970` and the default CPU.
 

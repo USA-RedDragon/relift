@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Audit the speculative NVN command closure (Linux clang + opt, no build needed).
+"""Audit the speculative NVN command closure using the project's pinned Zig.
+
+Compile for x86-64 Linux with Zig's glibc 2.39 headers, not the host sysroot.
+After specialization run bundled clang's default<O1> LLVM pipeline twice with
+inlining disabled. The first folds owner calls; the second promotes now-local
+spills and propagates constant arguments through the remaining worker paths.
 
 Compile the actual translation units, including macro expansions and inline helpers.
 Specialize the IR to the worker contract and fold dead owner branches before
@@ -52,10 +57,19 @@ DEF = re.compile(r'^define [^\n]+?@(' + ID + r')\([^\n]+\n.*?^}', re.M | re.S)
 
 
 def compile_ir(path):
-    ir = subprocess.check_output(['clang', *FLAGS, str(path), '-o', '-'], text=True, cwd=ROOT)
-    ir = DEF.sub(specialize, ir)
-    return subprocess.check_output(['opt', '-S', '-passes=instcombine<no-verify-fixpoint>,simplifycfg,instcombine<no-verify-fixpoint>,simplifycfg,dce'],
-                                   input=ir, text=True)
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory() as tmp:
+        output = Path(tmp) / 'unit.ll'
+        subprocess.run(['zig', 'cc', '-target', 'x86_64-linux-gnu.2.39', '-fno-sanitize=all',
+                        '-Wno-unused-command-line-argument', *FLAGS, str(path), '-o', output],
+                       cwd=ROOT, check=True)
+        ir = DEF.sub(specialize, output.read_text())
+    for _ in range(2):
+        ir = subprocess.check_output(['zig', '-cc1', '-triple', 'x86_64-unknown-linux5.10.0-gnu2.39.0',
+                                      '-x', 'ir', '-O1', '-fno-inline', '-emit-llvm', '-o', '-', '-'],
+                                     input=ir, text=True)
+    return ir
 
 
 def scan(path, ir):
@@ -131,6 +145,10 @@ def scan(path, ir):
 
 
 def main():
+    zig = subprocess.check_output(['zig', 'version'], text=True).strip()
+    clang = subprocess.check_output(['zig', 'cc', '--version'], text=True).splitlines()[0]
+    if (zig, clang) != ('0.17.1', 'clang version 22.1.8'):
+        sys.exit(f'NVN worker audit requires Zig 0.17.1 with clang 22.1.8; got Zig {zig}, {clang}')
     db = {}
     # Pinned reviewed closure: a changed pointer recipient or caller needs
     # review even if it still has the same number of stores. No update mode.
@@ -144,7 +162,7 @@ def main():
     # Compile every project dependency; an edge to a new translation unit
     # stays unresolved (and fails) until that unit and its callees are reviewed.
     units = sorted(NVN.glob('nvn_*.c'))
-    units.extend(ROOT / 'core' / name for name in ('log.c', 'datacheck.c', 'progconst.c', 'mods.c'))
+    units.extend(ROOT / 'core' / name for name in ('log.c', 'datacheck.c', 'progconst.c', 'mods.c', 'report.c'))
     byname = {}
     for file in units:
         label = file.name if file.parent == NVN else str(file.relative_to(ROOT))
@@ -195,9 +213,13 @@ def main():
             elif (file, callee) in db:
                 todo.append((file, callee))
             elif callee in byname:
+                if byname[callee][0] == 'core/report.c' and (file, fn, callee) != ('nvn_rec.c', 'seg_fault', 'rl_emergency_report'):
+                    failures.append(f'{file}:{fn}: unexpected worker report call {callee}')
                 todo.append(byname[callee])
             else:
                 print('external', file, fn, callee)
+                if key == ('core/report.c', 'signal_file') and callee in {'open', 'write', 'close', 'getpid'}:
+                    continue
                 if callee not in EXTERNAL:
                     failures.append(f'{file}:{fn}: unknown external {callee}')
     if reviewed.keys() - seen:

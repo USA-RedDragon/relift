@@ -4,8 +4,10 @@
  * and the runtime set, and the collector, including a store racing the collector on other threads.
  */
 #include "runner.h"
+#include "vm_init.h"
 
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -58,6 +60,44 @@ static size_t take_all(rl_vm *vm, uint64_t lo, uint64_t hi, rl_dirty_run *out, s
     uint64_t next = 0;
     return rl_dirty_take(vm, lo, hi, out, max, &next);
 }
+
+static bool blocks_requested;
+
+static void *fail_blocks(size_t count, size_t size)
+{
+    blocks_requested = count && size;
+    return NULL;
+}
+
+TEST(vm_block_allocation_failure_releases_the_reservation_and_preserves_dirty_marks)
+{
+    rl_vm live, failed;
+    CHECK_EQ(boot(&live, true, 32), 0);
+    blocks_requested = false;
+    CHECK_EQ(rl_vm_init_alloc(&failed, 0, 1ull << 32, 0, fail_blocks), -1);
+    CHECK(blocks_requested);
+    CHECK(!failed.map_start && !failed.base && !failed.dirty && !failed.map_len);
+    rl_dirty_mark(0x1000, 1);
+    CHECK(rl_dirty_any(&live, 0x1000, 0x2000));
+    rl_vm_destroy(&failed);
+    rl_vm_destroy(&live);
+}
+
+#if defined(RL_NATIVE_EXEC)
+TEST(vm_identity_block_allocation_failure_releases_the_reservation)
+{
+    rl_vm failed;
+    rl_guest_desc identity_guest = plain_guest;
+    identity_guest.address_bits = 40;
+    CHECK_EQ(rl_core_init(&identity_guest, &dirty_cpu), 0);
+    blocks_requested = false;
+    for (uint64_t lo = 1ull << 39; !blocks_requested && lo < (1ull << 40); lo += 1ull << 32)
+        CHECK_EQ(rl_vm_init_alloc(&failed, lo, lo + (1ull << 20), 0, fail_blocks), -1);
+    CHECK(blocks_requested);
+    CHECK(!failed.map_start && !failed.map_len && !failed.native_exec);
+    rl_vm_destroy(&failed);
+}
+#endif
 
 TEST(dirty_space_with_marks_has_a_table_below_it)
 {
@@ -352,3 +392,37 @@ TEST(dirty_take_then_copy_never_misses_a_store_with_linger)
 {
     race_rule(RL_DIRTY_LINGER);
 }
+
+#if defined(__linux__) && !defined(__ANDROID__)
+static int asks_huge_pages(const void *p)
+{
+    FILE *f = fopen("/proc/self/smaps", "r");
+    if (!f)
+        return -1;
+    char line[512];
+    bool within = false;
+    int result = -1;
+    while (fgets(line, sizeof line, f)) {
+        unsigned long lo, hi;
+        if (sscanf(line, "%lx-%lx", &lo, &hi) == 2) {
+            within = (uintptr_t)p >= lo && (uintptr_t)p < hi;
+        } else if (within && strncmp(line, "VmFlags:", 8) == 0) {
+            result = strstr(line, " hg ") != NULL || strstr(line, " hg\n") != NULL;
+            break;
+        }
+    }
+    fclose(f);
+    return result;
+}
+
+TEST(guest_space_huge_page_advice_survives_discard)
+{
+    rl_vm vm;
+    CHECK_EQ(boot(&vm, true, 36), 0);
+    CHECK_EQ(asks_huge_pages(vm.base + 0x300000), 1);
+    CHECK_EQ(asks_huge_pages(vm.dirty), 1);
+    CHECK_EQ(rl_vm_set(&vm, 0x200000, 0x400000, RL_VM_R | RL_VM_W, 0, RL_VM_DISCARD), 0);
+    CHECK_EQ(asks_huge_pages(vm.base + 0x300000), 1);
+    rl_vm_destroy(&vm);
+}
+#endif

@@ -46,7 +46,7 @@ TEST(wii_nand_console_settings)
     CHECK_EQ(rl_settings_set("save.dir", root), RL_SETTING_OK);
     CHECK_EQ(rl_settings_set("system.language", "fr"), RL_SETTING_OK);
     CHECK_EQ(rl_settings_set("system.widescreen", "false"), RL_SETTING_OK);
-    rl_wii_nand *n = rl_wii_nand_mount(NULL, 0x4142434a);
+    rl_wii_nand *n = rl_wii_nand_mount(NULL, 0x4142434a, false);
     CHECK(n);
     char host[128];
     snprintf(host, sizeof host, "%s/wii/shared2/sys/SYSCONF", root);
@@ -64,7 +64,7 @@ TEST(wii_nand_console_settings)
     CHECK_EQ(rl_wii_nand_write(n, fd, "", 1), 1);
     rl_wii_nand_free(n);
     CHECK_EQ(rl_settings_set("system.widescreen", "true"), RL_SETTING_OK);
-    n = rl_wii_nand_mount(NULL, 0x41424350);
+    n = rl_wii_nand_mount(NULL, 0x41424350, true);
     CHECK(n);
     fd = rl_wii_nand_open(n, "/shared2/sys/SYSCONF", 1);
     CHECK(fd >= 0);
@@ -79,7 +79,7 @@ TEST(wii_nand_save)
 {
     char root[PATH_MAX];
     CHECK(t_mkdtemp(root, sizeof root, "wii-test-XXXXXX"));
-    rl_wii_nand *n = rl_wii_nand_mount(root, 0x41424345);
+    rl_wii_nand *n = rl_wii_nand_mount(root, 0x41424345, true);
     CHECK(n);
     int fd = rl_wii_nand_open(n, "/shared2/sys/SYSCONF", 1);
     CHECK(fd >= 0);
@@ -98,7 +98,7 @@ TEST(wii_nand_save)
     CHECK_EQ(rl_wii_nand_close(n, fd), 0);
     CHECK_EQ(rl_wii_nand_rename(n, "/tmp/slot", SLOT), 0);
     rl_wii_nand_free(n);
-    n = rl_wii_nand_mount(root, 0x41424345);
+    n = rl_wii_nand_mount(root, 0x41424345, true);
     CHECK(n);
     CHECK_EQ(rl_wii_nand_getattr(n, SLOT, &a), 0);
     CHECK_EQ(a.attr, 8);
@@ -133,7 +133,7 @@ TEST(wii_nand_save)
     CHECK_EQ(rl_wii_nand_setattr(n, SLOT, &a), 0);
     CHECK_EQ(rl_wii_nand_open(n, SLOT, 2), -102);
     CHECK(rl_wii_nand_delete(n, DATA "/../data/slot") < 0);
-    rl_wii_nand *other = rl_wii_nand_mount(root, 0x42424345);
+    rl_wii_nand *other = rl_wii_nand_mount(root, 0x42424345, true);
     CHECK(other);
     CHECK_EQ(rl_wii_nand_open(other, SLOT, 1), -102);
     CHECK_EQ(rl_wii_nand_delete(other, SLOT), -102);

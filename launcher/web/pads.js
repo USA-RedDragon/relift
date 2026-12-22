@@ -1,0 +1,41 @@
+import { encode, KIND } from './events.js';
+
+const axis = (v) => Math.round(Math.max(-1, Math.min(1, v)) * 32767);
+
+export function forwardRawPad(run, pad) {
+  const connected = pad?.mapping === 'standard' ? 1 : 0;
+  const pack = (i) => (axis(pad.axes[i] || 0) & 65535) | (axis(pad.axes[i + 1] || 0) << 16);
+  const left = connected ? pack(0) : 0, right = connected ? pack(2) : 0;
+  const sent = run.rawPad;
+  if (!sent && !connected) return;
+  if (sent && connected === sent.connected && left === sent.left && right === sent.right) return;
+  if (run.events.push(encode(KIND.rawPad, connected, left, right))) run.rawPad = { connected, left, right };
+}
+
+/** Send raw edges. The runtime owns menu shortcuts, repeat and whether to step the guest. */
+export function forwardPad(run, { buttons, axes }) {
+  const sent = run.pad ??= { buttons: 0, x: 0, y: 0, ry: 0 };
+  for (let changed = sent.buttons ^ buttons; changed; changed &= changed - 1) {
+    const bit = changed & -changed;
+    if (!run.events.push(encode(KIND.pad, 31 - Math.clz32(bit), buttons & bit ? 1 : 0))) return;
+    sent.buttons ^= bit;
+  }
+  const x = axis(axes[0]), y = axis(axes[1]), ry = axis(axes[3]);
+  if ((x !== sent.x || y !== sent.y || ry !== sent.ry) && run.events.push(encode(KIND.axes, x, y, ry))) {
+    sent.x = x;
+    sent.y = y;
+    sent.ry = ry;
+  }
+}
+
+/** The first connected controller in the W3C standard layout: button bits (bit i = button i) and the four stick axes. */
+export function read_pad(pads) {
+  const pad = Array.from(pads || []).find((p) => p && p.connected);
+  const state = { buttons: 0, axes: [0, 0, 0, 0] };
+  if (!pad) return state;
+  pad.buttons.slice(0, 17).forEach((b, i) => {
+    if (b.pressed || b.value > 0.5) state.buttons |= 1 << i;
+  });
+  for (let i = 0; i < 4; i++) state.axes[i] = pad.axes[i] || 0;
+  return state;
+}

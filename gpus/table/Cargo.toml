@@ -16,6 +16,7 @@ relift-gpu-nv = { workspace = true, features = ["std"] }
 relift-gpu-sm53 = { workspace = true }
 relift-gpu-sm86 = { workspace = true }
 relift-proc = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 zstd = { workspace = true }

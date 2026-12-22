@@ -35,6 +35,9 @@ typedef struct rl_gdbtrap_hooks {
 /** @brief Installs the trap handler and the fault hook; false on a host without them. */
 bool rl_gdbtrap_install(const rl_gdbtrap_hooks *hooks);
 
+bool rl_gdbtrap_try_arm(uint8_t *host, uint32_t *original);
+bool rl_gdbtrap_try_disarm(uint8_t *host, uint32_t original);
+
 /** @brief Plants the trap over the host instruction at host and returns the bytes it replaced. */
 uint32_t rl_gdbtrap_arm(uint8_t *host);
 

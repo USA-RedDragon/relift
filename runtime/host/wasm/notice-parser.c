@@ -1,5 +1,5 @@
 /* A narrow wire ABI for the standalone browser's copy of the shared C parser. */
-#include "menu_int.h"
+#include "menu_notices.h"
 #include <stdlib.h>
 
 #define EXPORT(name) __attribute__((export_name(#name)))

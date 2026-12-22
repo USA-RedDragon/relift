@@ -4,8 +4,7 @@
  * CD-ROM controller: the banked registers, acknowledge and second response
  * timing, the response queue, the error responses, Setloc, ReadN with INT1
  * and the data FIFO, GetlocL, GetTN, GetTD, a seek past the lead-out and
- * DMA channel 3. Disc images are written under $TMPDIR (or the current
- * directory) and removed.
+ * DMA channel 3.
  */
 #include "runner.h"
 
@@ -20,9 +19,26 @@
 
 enum { ACK = 0xC4E1, FIRST_1X = 784104, SECTOR_1X = 451584, PAUSE_1X = 0x21181C, SPIN_UP = 33868800, ACK_STOPPED = 0x5CF4 };
 
-static char g_dir[512];
-static char g_cue[600];
-static char g_bin[600];
+TEST(cdrom_sound_map_indexed_registers_latch_data_and_mask_coding)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    CHECK(rl_ps1_write(m, RL_PS1_CDROM, 1, 1));
+    CHECK(rl_ps1_write(m, RL_PS1_CDROM + 1, 1, 0x12));
+    CHECK(rl_ps1_write(m, RL_PS1_CDROM + 1, 1, 0x34));
+    CHECK_EQ(m->cd.smap_count, 2u);
+    CHECK_EQ(m->cd.smap_last, 0x34u);
+    CHECK(rl_ps1_write(m, RL_PS1_CDROM, 1, 2));
+    CHECK(rl_ps1_write(m, RL_PS1_CDROM + 1, 1, 0xFF));
+    CHECK_EQ(m->cd.smap_coding, 0x55u);
+    CHECK_EQ(m->cd.smap_count, 2u);
+    CHECK_EQ(m->cd.smap_last, 0x34u);
+    rl_ps1_destroy(m);
+}
+
+static char g_dir[PATH_MAX];
+static char g_cue[PATH_MAX + sizeof "/d.cue"];
+static char g_bin[PATH_MAX + sizeof "/d.bin"];
 
 static uint8_t bcd(uint32_t v) { return (uint8_t)(((v / 10u) << 4) | (v % 10u)); }
 
@@ -45,8 +61,7 @@ static void sector(uint8_t *s, uint32_t pos, const char *text)
 /** @brief Writes a disc of frames sectors and a cue sheet naming it; extra is more cue text after track 1. */
 static bool make_disc_image(uint32_t frames, const char *extra, bool cdda, const char *license)
 {
-    snprintf(g_dir, sizeof g_dir, "%s/rl_cd_XXXXXX", t_tmpdir());
-    if (!mkdtemp(g_dir))
+    if (!t_fixture_mkdtemp(g_dir, sizeof g_dir, "rl_cd_XXXXXX"))
         return false;
     snprintf(g_bin, sizeof g_bin, "%s/d.bin", g_dir);
     snprintf(g_cue, sizeof g_cue, "%s/d.cue", g_dir);
@@ -173,7 +188,7 @@ TEST(raw_bin_opens_as_one_track_without_cue_metadata)
 TEST(cooked_iso_exposes_mode1_sector_header_and_2048_byte_payload)
 {
     CHECK(make_disc(1, NULL));
-    char path[600];
+    char path[PATH_MAX + sizeof "/d.ISO"];
     snprintf(path, sizeof path, "%s/d.ISO", g_dir);
     FILE *f = fopen(path, "wb");
     CHECK(f != NULL);
@@ -479,9 +494,8 @@ TEST(cdrom_test21_reports_the_door_switch)
 
 static const char *const unlock_parts[] = {"", "Licensed by", "Sony", "Computer", "Entertainment", "of America", "", ""};
 
-static void drive_unlock_command(cd *c, uint8_t part)
+static void drive_unlock_param(cd *c, uint8_t part, const char *param)
 {
-    const char *param = unlock_parts[part];
     uint8_t r[16];
     command(c, (uint8_t)(0x50 + part), (const uint8_t *)param, (uint32_t)strlen(param));
     advance(c, ACK);
@@ -489,6 +503,22 @@ static void drive_unlock_command(cd *c, uint8_t part)
     CHECK_EQ(results(c, r), 2u);
     CHECK_EQ(r[1], 0x40u);
     ack(c);
+}
+
+static void drive_unlock_command(cd *c, uint8_t part)
+{
+    drive_unlock_param(c, part, unlock_parts[part]);
+}
+
+TEST(cdrom_rejects_same_length_invalid_parameter)
+{
+    cd c;
+    CHECK(cd_open(&c, 20));
+    for (uint8_t i = 0; i < 7; i++) {
+        drive_unlock_param(&c, i, i == 2 ? "xxxx" : unlock_parts[i]);
+        CHECK(!c.m->cd.unlocked);
+    }
+    cd_close(&c);
 }
 
 TEST(cdrom_unlock_requires_order_and_locks_again)

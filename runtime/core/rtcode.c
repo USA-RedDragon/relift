@@ -14,6 +14,10 @@
 
 static rl_rtcode_run_fn *g_engine;
 static rl_rtcode_counts_fn *g_counts;
+static int (*g_generated)(uint64_t addr);
+
+void rl_rtcode_set_identity(int (*generated)(uint64_t addr)) { g_generated = generated; }
+
 static uint64_t g_runs;
 static uint64_t g_runs_lifted;
 static const uint64_t *g_interpret;
@@ -89,28 +93,36 @@ static int guarded_copy(void *dst, const void *src, size_t n, uint64_t *at)
 int rl_rtcode_mem_read(uint64_t addr, void *buf, size_t n, uint64_t *at)
 {
     uint8_t *base = rl_mem_base();
-    if (!base || addr + n < addr)
+    if ((!base && !g_generated) || addr + n < addr)
         return *at = addr, -1;
-    return guarded_copy(buf, base + addr, n, at);
+    return guarded_copy(buf, (void *)((uintptr_t)base + addr), n, at);
 }
 
 int rl_rtcode_mem_write(uint64_t addr, const void *buf, size_t n, uint64_t *at)
 {
     uint8_t *base = rl_mem_base();
-    if (!base || addr + n < addr)
+    if ((!base && !g_generated) || addr + n < addr)
         return *at = addr, -1;
-    return guarded_copy(base + addr, buf, n, at);
+    return guarded_copy((void *)((uintptr_t)base + addr), buf, n, at);
+}
+
+static rl_cw_page code_page(uint64_t addr)
+{
+    if (g_generated)
+        return (rl_cw_page){ .kind = g_generated(addr) ? RL_CW_RUN : RL_CW_NONE };
+    return rl_cw_query(addr);
 }
 
 uint32_t rl_rtcode_page(uint64_t addr, uint32_t *gen)
 {
-    rl_cw_page p = rl_cw_query(addr);
+    rl_cw_page p = code_page(addr);
     rl_fn_hit h;
     if (p.kind == RL_CW_FILE && p.pristine && !rl_dispatch_find(addr) && rl_fn_find_guest(addr, &h) &&
         rl_code_rewrite(h.fn->guest_addr, h.fn->guest_addr + h.fn->guest_size))
         p = rl_cw_query(addr);
     *gen = p.gen;
-    return (uint32_t)p.kind | (p.pristine ? RL_RTCODE_PRISTINE : 0u) | (rl_cw_checked(addr) ? RL_RTCODE_CHECKED : 0u);
+    bool checked = g_generated || rl_cw_checked(addr);
+    return (uint32_t)p.kind | (p.pristine ? RL_RTCODE_PRISTINE : 0u) | (checked ? RL_RTCODE_CHECKED : 0u);
 }
 
 uint64_t rl_rtcode_page_size(void)
@@ -128,6 +140,10 @@ void rl_rtcode_stop(rl_ctx *c, uint64_t pc, uint32_t kind, uint64_t insn, uint64
                          (unsigned long long)insn, (unsigned long long)pc, msg ? msg : "");
         break;
     case RL_RTCODE_FAULT:
+        if (g_generated) {
+            rl_common(c)->pend = (rl_pending){ .pc = pc, .sp = addr, .kind = RL_PEND_RTCODE_FAULT, .code = write != 0 };
+            break;
+        }
         rl_guest_stop_at(c, "memory fault", pc,
                          "%s guest address 0x%llx faulted in code written at run time at guest pc 0x%llx",
                          write ? "a write to" : "a read of", (unsigned long long)addr, (unsigned long long)pc);
@@ -145,7 +161,7 @@ int rl_rtcode_miss(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t *at)
     rl_rtcode_run_fn *run = rl_rtcode_engine();
     if (!run)
         return -1;
-    rl_cw_page p = rl_cw_query(pc);
+    rl_cw_page p = code_page(pc);
     if (p.kind == RL_CW_NONE || (p.kind == RL_CW_FILE && p.pristine))
         return -1;
     if (p.kind == RL_CW_FILE && rl_cw_try_restore(pc))

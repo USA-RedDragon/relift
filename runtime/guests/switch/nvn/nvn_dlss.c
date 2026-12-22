@@ -128,11 +128,9 @@ static uint64_t callback_18(rl_ctx *c, const uint8_t *mem)
     if (i == g_nkernels) {
         if (g_nkernels == MAX_KERNELS)
             return (uint64_t)rl_guest_fatal(c, "nvn", "the console DLSS library loads more than %u kernels", MAX_KERNELS);
-        if (!nvn_shader_find_kernel(nvn_kernel_name_hash(name), g_kernels[i].key))
-            return (uint64_t)rl_guest_fatal(c, "nvn",
-                                            "the console DLSS library loads CUDA kernel %s, which the shader table has "
-                                            "no translation of (a table from before kernel name records?)",
-                                            name);
+        char why[512];
+        if (!nvn_shader_resolve_kernel(name, g_kernels[i].key, why, sizeof why))
+            return (uint64_t)rl_guest_fatal(c, "nvn", "CUDA kernel %s: %s", name, why);
         snprintf(g_kernels[i].name, sizeof g_kernels[i].name, "%s", name);
         g_kernels[i].image = c->x[2];
         g_nkernels++;
@@ -828,6 +826,12 @@ uint64_t nvnh_nvnDlssNetworkBuilderGetStorageSize(rl_ctx *c, const uint8_t *mem)
     return nvn_ret(c);
 }
 
+static void drop_network(nvn_obj *o)
+{
+    (void)o;
+    rl_upscale_network_ref(false);
+}
+
 /** @brief nvnDlssNetworkInitialize(NVNdlssNetwork *, const NVNdlssNetworkBuilder *): NVNboolean. */
 uint64_t nvnh_nvnDlssNetworkInitialize(rl_ctx *c, const uint8_t *mem)
 {
@@ -866,6 +870,8 @@ uint64_t nvnh_nvnDlssNetworkInitialize(rl_ctx *c, const uint8_t *mem)
     }
     nvn_dlss_net *n = (nvn_dlss_net *)nvn_obj_new(net, NVN_DLSS_NETWORK, sizeof *n);
     if (n) {
+        n->o.drop = drop_network;
+        rl_upscale_network_ref(true);
         n->lib_net = lib_net;
         n->flags = (uint32_t)flags;
         n->method = (uint32_t)method;
@@ -967,6 +973,7 @@ static rl_upscaler *stage_for(replay *r, uint32_t choice)
         .device = (uint64_t)(uintptr_t)g.dev,
         .queue = (uint64_t)(uintptr_t)g.queue,
         .queue_family = g.family,
+        .asr_supported = g.asr_supported,
     };
     memcpy(&d.get_device_proc_addr, &raw, sizeof raw);
     rl_upscale_in_frame();
@@ -1709,7 +1716,16 @@ static void scene_said(void *arg, const rl_upscale_inputs *ui, uint32_t iw, uint
            ui->camera_motion ? "seen" : "not seen (no jitter, no motion)", ui->color_transfer);
 }
 
-int nvn_scene_replace(replay *r, bool *done)
+float nvn_scene_detail(const rl_scene_upscale *d, const char *key, const uint8_t *push, uint32_t bytes)
+{
+    if (d->color_transfer != RL_UPSCALE_TRANSFER_SQRT || !key || !d->detail_program[0] ||
+        strncmp(key, d->detail_program, 16) || !push || bytes < sizeof(float) || d->detail_offset > bytes - sizeof(float))
+        return 0;
+    float detail = f32_at(push, d->detail_offset);
+    return isfinite(detail) ? detail : 0;
+}
+
+int nvn_scene_replace(replay *r, bool *done, uint32_t push_bytes)
 {
     *done = false;
     nvn_scene_capturing = false;
@@ -1781,6 +1797,8 @@ int nvn_scene_replace(replay *r, bool *done)
         .said = scene_said,
         .offer_jitter = have,
     };
+    j.ui.scene_detail = nvn_scene_detail(&sc.d, sc.key, r->st->push[NVN_STAGE_COMPUTE][0], push_bytes);
+    j.ui.scene_tile = sc.d.detail_tile;
     if (have) {
         float cur[16];
         memcpy(cur, sc.vp, sizeof cur);

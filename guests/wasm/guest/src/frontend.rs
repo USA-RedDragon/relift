@@ -156,6 +156,7 @@ impl Frontend for Wasm {
             "wasm.table_set" => format!("rl_wasm_table_set(c, {})", args.join(", ")),
             "wasm.table_init" => format!("rl_wasm_table_init(c, {})", args.join(", ")),
             "wasm.table_copy" => format!("rl_wasm_table_copy(c, {})", args.join(", ")),
+            "wasm.table_fill" => format!("rl_wasm_table_fill(c, {})", args.join(", ")),
             "wasm.elem_drop" => format!("(void)(c->elem_dropped[{}] = 1)", a(0)),
             "wasm.wait" => format!("rl_wasm_wait(c, mem, {})", args.join(", ")),
             "wasm.notify" => format!("rl_wasm_notify(c, mem, {}, (uint32_t){})", a(0), a(1)),

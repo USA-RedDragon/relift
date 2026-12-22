@@ -76,6 +76,13 @@ typedef struct mac_fd {
 } mac_fd;
 
 
+typedef struct mac_sigframe {
+    const rl_ctx *owner;
+    uint64_t ucontext;
+    uint64_t token;
+    struct mac_sigframe *previous;
+} mac_sigframe;
+
 /** @brief The layer's state. */
 typedef struct mac_state {
     rl_vm vm;
@@ -85,6 +92,8 @@ typedef struct mac_state {
     uint64_t heap_next;
     mac_fd fds[MAC_FDS];
     uint32_t next_port;
+    mac_sigframe sigframe;
+    uint32_t signal_mask;
 } mac_state;
 
 extern mac_state mac;
@@ -154,9 +163,20 @@ int mac_csrctl(const uint64_t a[8]);
 #define MAC_UC_SET_ALT_STACK 0x40000000u
 #define MAC_UC_RESET_ALT_STACK 0x80000000u
 
-/** @brief sigreturn (BSD 184): the alternate-stack forms set or clear the flag and succeed, as xnu; a return from a
- * signal frame is not taken yet (ENOSYS, named). */
-int mac_sigreturn(const uint64_t a[8]);
+int mac_sigreturn(rl_ctx *c, const uint64_t a[8], int *pend);
+int mac_signal_call(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2]);
+int mac_signal_check(rl_ctx *c, uint64_t resume);
+void mac_signal_install(void);
+void mac_signal_reset(void);
+void mac_signal_restore_mask(uint32_t mask);
+int mac_timer_call(rl_ctx *c, bool set, const uint64_t a[8]);
+void mac_timer_reset(rl_ctx *c);
+bool mac_timer_take(void);
+void mac_timer_wait(void);
+bool mac_signal_span(uint64_t at, uint64_t size, unsigned perm);
+bool mac_sigframe_register(const rl_ctx *c, uint64_t uc, uint64_t token);
+void mac_sigframe_clear(void);
+void mac_set_alt_stack(bool on);
 
 /** @brief Whether the calling thread is flagged as on its alternate signal stack (sigreturn's forms). */
 bool mac_on_alt_stack(void);
@@ -336,6 +356,10 @@ static inline uint64_t mac_tick_hz(void) { return rl_mrs_cntfrq(); }
 
 /** @brief The host address of guest address a (inside the space): the address table's under the x86_64 layout. */
 static inline uint8_t *mac_host(uint64_t a) { return rl_vm_host(&mac.vm, a); }
+
+bool mac_user_span(uint64_t at, uint64_t n, uint32_t need);
+bool mac_copyin(void *dst, uint64_t at, uint64_t n);
+bool mac_copyout(uint64_t at, const void *src, uint64_t n);
 
 #if defined(RL_MAC_X64)
 /** @brief Installs the x86_64 layer's trap hook: `syscall` and the faults of lifted code (x64.c). */

@@ -80,6 +80,10 @@ fn word(k: usize, x: &I) -> u64 {
 /// A fragment program of `code` (bundles with zero scheduling words),
 /// ending in `BRA` to itself.
 fn fragment(code: &[I]) -> Program {
+    Program::parse(&fragment_bytes(code)).expect("parses")
+}
+
+fn fragment_bytes(code: &[I]) -> Vec<u8> {
     let mut b = 0x1234_5678u32.to_le_bytes().to_vec();
     b.resize(0x30, 0);
     let mut sph = [0u32; 20];
@@ -100,7 +104,7 @@ fn fragment(code: &[I]) -> Program {
             b.extend(w.to_le_bytes());
         }
     }
-    Program::parse(&b).expect("parses")
+    b
 }
 
 /// The SM86 text of each lowered word.
@@ -122,8 +126,424 @@ fn translates(p: &Program) {
     }
 }
 
+#[test]
+fn geometry_constant_stream_selects_literal_spirv_streams() {
+    let mut bytes = fragment_bytes(&[
+        I {
+            src: Src::CBuf,
+            ..i(
+                Op::Out,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("OutType", 3),
+                    ("CbufSlot", 1),
+                    ("CbufOffset", 3),
+                ],
+            )
+        },
+        i(Op::Exit, &[T]),
+    ]);
+    for (k, w) in [
+        (0, 2_u32 | (3 << 5) | (4 << 10) | (1 << 28)),
+        (2, 1 << 24),
+        (3, 1 << 24),
+        (4, 1),
+        (18, 0),
+    ] {
+        let start = 0x30 + k * 4;
+        bytes[start..start + 4].copy_from_slice(&w.to_le_bytes());
+    }
+    let p = Program::parse(&bytes).unwrap();
+    let l = program(&p).unwrap();
+    let s = relift_gpu_nv::translate::translate(&l).unwrap();
+    let mut ops = Vec::new();
+    let mut words = &s.spirv[5..];
+    while !words.is_empty() {
+        let n = (words[0] >> 16) as usize;
+        ops.push((words[0] & 0xffff, &words[1..n]));
+        words = &words[n..];
+    }
+    let mut streams = Vec::new();
+    for (op, args) in &ops {
+        match op {
+            218 | 219 => streams.push((*op, 0)),
+            220 | 221 => {
+                let (_, literal) = ops
+                    .iter()
+                    .find(|(op, a)| *op == 43 && a[1] == args[0])
+                    .unwrap();
+                streams.push((*op, literal[2]));
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(
+        streams,
+        [
+            (218, 0),
+            (219, 0),
+            (220, 1),
+            (221, 1),
+            (220, 2),
+            (221, 2),
+            (220, 3),
+            (221, 3)
+        ]
+    );
+}
+
+#[test]
+fn txa_queries_the_texture_address_not_its_color() {
+    for (mask, ndv) in [(15, 0), (9, 1)] {
+        let p = fragment(&[
+            mov(4, u64::from(0.25f32.to_bits())),
+            mov(5, u64::from(0.75f32.to_bits())),
+            i(
+                Op::Txa,
+                &[
+                    ("Dest", 0),
+                    ("SrcA", 4),
+                    ("TidB", 13),
+                    ("WMask", mask),
+                    ("Ndv", ndv),
+                ],
+            ),
+            i(Op::Exit, &[T]),
+        ]);
+        let l = program(&p).unwrap();
+        let i = l.code[2].as_ref().unwrap();
+        assert_eq!(i.mnemonic, "TXA");
+        assert_eq!(i.has("NDV"), ndv != 0);
+        assert_eq!(
+            (i.fields.rd, i.fields.rc, i.fields.ra, i.fields.mask),
+            (0, 2, 4, mask as u8)
+        );
+        let s = relift_gpu_nv::translate::translate(&l).unwrap();
+        assert!(s.interface.textures.contains(&(2, 52)));
+        assert!(s.interface.texture_dims.contains_key(&(2, 52)));
+        let mut words = &s.spirv[5..];
+        let mut ops = Vec::new();
+        while !words.is_empty() {
+            ops.push(words[0] & 0xffff);
+            words = &words[(words[0] >> 16) as usize..];
+        }
+        assert!(ops.contains(&103) && ops.contains(&105));
+        assert!(!ops.iter().any(|op| (87..=97).contains(op)));
+    }
+}
+
+#[test]
+fn pixel_covered_addresses_a_bit_with_a_signed_displacement() {
+    let p = fragment(&[
+        mov(2, 3),
+        i(
+            Op::Pixld,
+            &[("PixMode", 2), ("DestPred", 3), ("SrcA", 2), ("Imm8", 255)],
+        ),
+        i(Op::Exit, &[T]),
+    ]);
+    assert_eq!(lowered(&p)[1], "PIXLD.COVERED R0, P3, R2, -0x1");
+    let s = relift_gpu_nv::translate::translate(&program(&p).unwrap()).unwrap();
+    assert!(s.interface.builtins.contains(&20));
+    assert!(!s.interface.builtins.contains(&18));
+}
+
+#[test]
+fn pixel_offsets_follow_the_raster_sample_count() {
+    let p = fragment(&[
+        i(Op::Pixld, &[("PixMode", 0), ("DestPred", 7), ("SrcA", 255)]),
+        i(
+            Op::Pixld,
+            &[
+                ("PixMode", 3),
+                ("DestPred", 7),
+                ("SrcA", 255),
+                ("Imm8", 1),
+                ("Dest", 1),
+            ],
+        ),
+        i(
+            Op::Pixld,
+            &[("PixMode", 4), ("DestPred", 7), ("SrcA", 255), ("Dest", 2)],
+        ),
+        i(Op::Exit, &[T]),
+    ]);
+    let s = relift_gpu_nv::translate::translate(&program(&p).unwrap()).unwrap();
+    assert!(s.interface.builtins.contains(&20));
+    assert!(!s.interface.builtins.contains(&18));
+    let mut count = 0;
+    let mut words = &s.spirv[5..];
+    while !words.is_empty() {
+        let n = (words[0] >> 16) as usize;
+        if words[0] & 0xffff == 71 && words[2..n] == [1, 0x403] {
+            count += 1;
+        }
+        words = &words[n..];
+    }
+    assert_eq!(count, 1);
+    for mode in [6, 7] {
+        let p = fragment(&[i(Op::Pixld, &[("PixMode", mode)]), i(Op::Exit, &[T])]);
+        assert_eq!(reasons(&p), ["reserved PIXLD mode"]);
+    }
+}
+
+#[test]
+fn pixel_inputs_use_the_fragment_sample_builtins() {
+    let mut bytes = fragment_bytes(&[
+        i(
+            Op::Pixld,
+            &[("SrcA", 255), ("DestPred", 7), ("PixMode", 1), ("Dest", 4)],
+        ),
+        i(
+            Op::Pixld,
+            &[("SrcA", 255), ("DestPred", 7), ("PixMode", 5), ("Dest", 0)],
+        ),
+        i(Op::Exit, &[T]),
+    ]);
+    bytes[0x30 + 19 * 4] = 1;
+    let p = Program::parse(&bytes).unwrap();
+    let s = relift_gpu_nv::translate::translate(&program(&p).unwrap()).unwrap();
+    let mut masks = Vec::new();
+    let mut vars = Vec::new();
+    let mut words = &s.spirv[5..];
+    while !words.is_empty() {
+        let n = (words[0] >> 16) as usize;
+        match words[0] & 0xffff {
+            71 if words[2] == 11 && words[3] == 20 => masks.push(words[1]),
+            59 => vars.push((words[2], words[3])),
+            _ => {}
+        }
+        words = &words[n..];
+    }
+    assert!(s.interface.builtins.contains(&18));
+    let mut classes: Vec<_> = vars
+        .into_iter()
+        .filter_map(|(id, class)| masks.contains(&id).then_some(class))
+        .collect();
+    classes.sort_unstable();
+    assert_eq!(classes, [1, 3]);
+}
+
 fn reasons(p: &Program) -> Vec<&'static str> {
     stops(p).iter().map(|s| s.reason).collect()
+}
+
+#[test]
+fn maxwell_nested_calls_unwind_returns_and_preserve_outer_break() {
+    let p = fragment(&[
+        to(Op::Pbk, 3, &[]),
+        to(Op::Cal, 4, &[("Inc", 1)]),
+        i(Op::Brk, &[T]),
+        i(Op::Exit, &[T]),
+        to(Op::Pret, 7, &[("Inc", 1)]),
+        to(Op::Bra, 8, &[T]),
+        mov(1, 99),
+        i(Op::Ret, &[T]),
+        to(Op::Ssy, 10, &[]),
+        i(Op::Ret, &[T, P0]),
+        i(Op::Ret, &[T]),
+    ]);
+    let f = flow(&p.code).unwrap();
+    assert_eq!(f.pops[&2], 3);
+    assert_eq!(f.pops[&7], 2);
+    assert_eq!(f.pops[&9], 7);
+    assert_eq!(f.pops[&10], 7);
+    assert!(!f.reached[6]);
+    let t = lowered(&p);
+    assert_eq!(t[9], "@P0 BRA 0x70");
+    translates(&p);
+}
+
+#[test]
+fn maxwell_shared_return_writes_a_selector_for_each_caller() {
+    let p = fragment(&[
+        to(Op::Cal, 3, &[("Inc", 1)]),
+        to(Op::Cal, 3, &[("Inc", 1)]),
+        i(Op::Exit, &[T]),
+        mov(0, 17),
+        i(Op::Ret, &[T]),
+    ]);
+    let t = lowered(&p);
+    assert_eq!(t.iter().filter(|v| v.starts_with("BSSY.SEL")).count(), 2);
+    assert_eq!(program(&p).unwrap().brx[&4], [1, 2]);
+    translates(&p);
+}
+
+#[test]
+fn maxwell_long_jump_unwinds_a_return_only_on_the_taken_edge() {
+    let p = fragment(&[
+        to(Op::Plongjmp, 6, &[]),
+        to(Op::Cal, 4, &[("Inc", 1)]),
+        i(Op::Longjmp, &[T]),
+        mov(1, 99),
+        i(Op::Longjmp, &[T, P0, ("PredInv", 1)]),
+        i(Op::Ret, &[T]),
+        mov(0, 42),
+        i(Op::Exit, &[T]),
+    ]);
+    let f = flow(&p.code).unwrap();
+    assert_eq!(f.pops[&2], 6);
+    assert_eq!(f.pops[&4], 6);
+    assert_eq!(f.pops[&5], 2);
+    assert!(!f.reached[3]);
+    assert_eq!(lowered(&p)[4], "@!P0 BRA 0x60");
+    translates(&p);
+}
+
+#[test]
+fn maxwell_absolute_edges_use_the_guest_bundle_base() {
+    let base = 0x1234_0000u32;
+    let p = fragment(&[
+        i(
+            Op::Jcal,
+            &[("Imm32", u64::from(base) + offset(2)), ("Inc", 1)],
+        ),
+        i(Op::Exit, &[T]),
+        i(Op::Jmp, &[("Imm32", u64::from(base) + 32), T]),
+        i(Op::Ret, &[T]),
+    ]);
+    let mut p = p;
+    p.code.extend_from_slice(&[0; 8]);
+    p.code
+        .extend_from_slice(&word(3, &i(Op::Ret, &[T])).to_le_bytes());
+    p.code.resize(64, 0);
+    assert!(program(&p).is_err());
+    let l = relift_gpu_sm53::lower::program_at(&p, base, None).unwrap();
+    assert_eq!(l.code[2].as_ref().unwrap().to_string(), "BRA 0x30");
+    assert_eq!(l.code[3].as_ref().unwrap().to_string(), "BRA 0x10");
+    relift_gpu_nv::translate::translate(&l).unwrap();
+    assert!(relift_gpu_sm53::lower::program_at(&p, base + 64, None).is_err());
+}
+
+#[test]
+fn maxwell_absolute_table_is_rebased_before_the_switch() {
+    let mut p = table_brx();
+    let base = 0x8000_0000u32;
+    let jmx = i(Op::Jmx, &[("Imm32", 16), ("SrcA", 0), T]);
+    let at = offset(5) as usize;
+    p.code[at..at + 8].copy_from_slice(&word(5, &jmx).to_le_bytes());
+    let b = bank(&[base + 48, base + 64, base + 88]);
+    assert!(relift_gpu_sm53::lower::program_with_bank(&p, Some(&b)).is_err());
+    let l = relift_gpu_sm53::lower::program_at(&p, base, Some(&b)).unwrap();
+    assert_eq!(l.brx[&5], [6, 7, 9]);
+    let jump = l.code[5].as_ref().unwrap();
+    assert_eq!((64 + jump.fields.offset) as u32, 16u32.wrapping_sub(base));
+    relift_gpu_nv::translate::translate(&l).unwrap();
+}
+
+#[test]
+fn maxwell_inner_push_cannot_overwrite_the_live_return_selector() {
+    let p = fragment(&[
+        to(Op::Cal, 3, &[("Inc", 1)]),
+        to(Op::Cal, 3, &[("Inc", 1)]),
+        i(Op::Exit, &[T]),
+        to(Op::Ssy, 2, &[]),
+        i(Op::Ret, &[T]),
+    ]);
+    let f = flow(&p.code).unwrap();
+    assert!(f.selecting.contains(&0) && f.selecting.contains(&1));
+    assert!(!f.selecting.contains(&3));
+    translates(&p);
+}
+
+#[test]
+fn maxwell_unsupported_stack_forms_fail_explicitly() {
+    for op in [Op::Ret, Op::Longjmp] {
+        let p = fragment(&[i(op, &[T])]);
+        assert_eq!(reasons(&p), ["pop with no push of its kind"]);
+    }
+    for op in [Op::Cal, Op::Pret] {
+        let p = fragment(&[to(op, 1, &[]), i(Op::Exit, &[T])]);
+        assert_eq!(reasons(&p), ["call or pre-return with .NOINC"]);
+    }
+    let p = fragment(&[to(Op::Pexit, 8, &[]), i(Op::Exit, &[T])]);
+    assert_eq!(reasons(&p), ["control push target outside the code"]);
+}
+
+#[test]
+fn maxwell_located_lepc_needs_hardware_confirmation() {
+    let p = fragment(&[
+        i(Op::Lepc, &[("Dest", 2), P0, ("PredInv", 1)]),
+        mov(0, 1),
+        mov(1, 2),
+        i(Op::Lepc, &[("Dest", 3)]),
+        i(Op::Exit, &[T]),
+    ]);
+    assert!(program(&p).is_err());
+    let l = relift_gpu_sm53::lower::program_at(&p, 0x1000, None).unwrap();
+    assert_eq!(
+        l.code[0].as_ref().unwrap().to_string(),
+        "@!P0 MOV R2, 0x1008"
+    );
+    assert_eq!(l.code[3].as_ref().unwrap().to_string(), "MOV R3, 0x1028");
+    relift_gpu_nv::translate::translate(&l).unwrap();
+}
+
+#[test]
+fn tex_offset_from_a_zero_register_move_is_constant() {
+    let p = fragment(&[
+        I {
+            src: Src::Reg,
+            ..i(Op::Mov, &[("SrcA", 255), ("Dest", 8), ("QuadMask", 15)])
+        },
+        i(
+            Op::Tex,
+            &[
+                ("DestPred", 7),
+                ("Dim", 2),
+                ("WMask", 7),
+                ("SrcA", 4),
+                ("SrcB", 8),
+                ("TidB", 8),
+                ("Lod", 1),
+                ("Aoffi", 1),
+            ],
+        ),
+        i(Op::Exit, &[T]),
+    ]);
+    translates(&p);
+}
+
+#[test]
+fn maxwell_texture_sources_translate_whole() {
+    for (op, dim, offset) in [(Op::Txd, 2, 0), (Op::Txd, 3, 0), (Op::Tld, 2, 1)] {
+        let p = fragment(&[
+            mov(8, 0),
+            i(
+                op,
+                &[
+                    ("DestPred", 7),
+                    ("Dim", dim),
+                    ("WMask", 5),
+                    ("SrcA", 4),
+                    ("SrcB", 8),
+                    ("TidB", 12),
+                    ("Toff", offset),
+                ],
+            ),
+            i(Op::Exit, &[T]),
+        ]);
+        translates(&p);
+    }
+}
+
+#[test]
+fn pset_materializes_a_predicate_with_two_true_inputs() {
+    let p = fragment(&[
+        i(
+            Op::Pset,
+            &[
+                ("Dest", 39),
+                ("Src2Pred", 0),
+                ("Src1Pred", 7),
+                ("SrcPred", 7),
+            ],
+        ),
+        i(Op::Exit, &[T]),
+    ]);
+    assert_eq!(lowered(&p)[0], "PSET.AND.AND R39, P0, PT, PT");
+    translates(&p);
 }
 
 #[test]
@@ -162,6 +582,26 @@ fn a_guarded_sync_falls_through_when_its_guard_fails() {
     let t = lowered(&p);
     assert_eq!(t[1], "@!P0 BRA 0x40");
     assert_eq!(t[3], "BRA 0x40");
+    translates(&p);
+}
+
+#[test]
+fn continue_unwinds_sync_but_preserves_the_outer_break() {
+    let p = fragment(&[
+        to(Op::Pbk, 7, &[]),
+        to(Op::Pcnt, 6, &[]),
+        to(Op::Ssy, 5, &[]),
+        i(Op::Cont, &[T, P0]),
+        i(Op::Sync, &[T]),
+        i(Op::Cont, &[T]),
+        i(Op::Brk, &[T]),
+        i(Op::Exit, &[T]),
+    ]);
+    let t = lowered(&p);
+    assert_eq!(t[1], "BSSY B1, 0x60");
+    assert_eq!(t[3], "@P0 BRA 0x60");
+    assert_eq!(t[5], "BRA 0x60");
+    assert_eq!(t[6], "BRA 0x70");
     translates(&p);
 }
 
@@ -268,10 +708,7 @@ fn unresolved_control_stops_with_its_reason() {
     let cc = fragment(&[to(Op::Bra, 2, &[("Ccc", 25)]), mov(0, 1), i(Op::Exit, &[T])]);
     assert_eq!(reasons(&cc), ["branch on a clip state test"]);
     let jmx = fragment(&[i(Op::Jmx, &[T]), i(Op::Exit, &[T])]);
-    assert_eq!(
-        reasons(&jmx),
-        ["indirect jump (its targets are in a constant bank)"]
-    );
+    assert_eq!(reasons(&jmx), ["JMX needs a guest code base"]);
 }
 
 #[test]
@@ -364,13 +801,16 @@ fn bank(words: &[u32]) -> Vec<u8> {
 /// absolute Maxwell addresses). Cases: instruction 6, the bundle start of instruction 6 is also its entry
 /// (64), instruction 7 and instruction 9.
 fn table_brx() -> Program {
+    Program::parse(&table_bytes(to(Op::Ssy, 9, &[]))).unwrap()
+}
+
+fn table_bytes(first: I) -> Vec<u8> {
     let imm = |op: Op, f: &[(&'static str, u64)]| I {
         src: Src::Imm,
         ..i(op, f)
     };
-    fragment(&[
-        // The push reaches the last instruction, so that the program's extent walk (which stops at a BRX) holds it.
-        to(Op::Ssy, 9, &[]),
+    fragment_bytes(&[
+        first,
         mov(0, 1),
         imm(
             Op::Imnmx,
@@ -412,24 +852,21 @@ fn a_brx_goes_exactly_to_the_entries_of_its_table_and_translates() {
 }
 
 #[test]
-fn a_brx_stops_loudly_without_its_bank_or_with_an_entry_that_is_no_instruction() {
+fn a_brx_dispatches_without_its_bank_or_with_an_invalid_entry() {
     let p = table_brx();
-    assert_eq!(
-        reasons(&p),
-        ["indirect jump that needs the program's constant bank 1 (not in the program's bytes)"]
-    );
-    // An entry past the code, one that is not 8-aligned, and a table past the window.
+    assert!(flow(&p.code).unwrap().dispatch);
     for words in [[64, 80, 0x9999], [64, 80, 91]] {
-        let e = relift_gpu_sm53::lower::flow::flow_with(&p.code, Some(&bank(&words))).unwrap_err();
-        assert_eq!(
-            e.reason,
-            "BRX table entry that is not an instruction of the code"
-        );
+        let b = bank(&words);
+        let f = relift_gpu_sm53::lower::flow::flow_with(&p.code, Some(&b)).unwrap();
+        assert!(f.dispatch && f.brx.is_empty());
+        assert!(f.reached.iter().all(|&v| v));
+        let l = relift_gpu_sm53::lower::program_with_bank(&p, Some(&b)).unwrap();
+        relift_gpu_nv::translate::translate(&l).unwrap();
     }
 }
 
 #[test]
-fn a_brx_whose_register_was_loaded_earlier_takes_every_target_of_the_window() {
+fn a_brx_without_a_proven_table_does_not_guess_targets() {
     let p = fragment(&[
         to(Op::Ssy, 7, &[]),
         mov(0, 56),
@@ -442,8 +879,29 @@ fn a_brx_whose_register_was_loaded_earlier_takes_every_target_of_the_window() {
     ]);
     // base = offset(2) + 8 = 32: words 8 and 24 reach instructions 3 and 5; 1 and the float are no target.
     let b = bank(&[8, 24, 1, 0x3f80_0000]);
-    let f = relift_gpu_sm53::lower::flow::flow_with(&p.code, Some(&b)).expect("resolves");
-    assert_eq!(f.brx[&2], vec![3, 5]);
+    let f = relift_gpu_sm53::lower::flow::flow_with(&p.code, Some(&b)).unwrap();
+    assert!(f.dispatch && f.brx.is_empty());
+}
+
+#[test]
+fn a_brx_accepts_zero_displacement_and_dispatches_bypassed_producers() {
+    use relift_gpu_sm53::lower::flow::flow_with;
+    let mut p = table_brx();
+    let at = offset(5) as usize;
+    p.code[at..at + 8].copy_from_slice(&word(5, &i(Op::Brx, &[("SrcA", 0), T])).to_le_bytes());
+    let b = bank(&[0, 16, 40]);
+    assert_eq!(flow_with(&p.code, Some(&b)).unwrap().brx[&5], [6, 7, 9]);
+    let at = offset(1) as usize;
+    p.code[at..at + 8].copy_from_slice(&word(1, &to(Op::Bra, 3, &[T, P0])).to_le_bytes());
+    assert!(flow_with(&p.code, Some(&b)).unwrap().dispatch);
+    let mut p = table_brx();
+    let at = offset(4) as usize;
+    p.code[at + 2] &= !7;
+    assert!(
+        flow_with(&p.code, Some(&bank(&[64, 80, 104])))
+            .unwrap()
+            .dispatch
+    );
 }
 
 #[test]
@@ -458,13 +916,14 @@ fn a_carved_program_carries_its_bank_in_its_key_bytes() {
 }
 
 #[test]
-fn a_guarded_brx_still_stops_with_its_reason() {
+fn a_guarded_brx_dispatches() {
     let p = fragment(&[
         mov(0, 0),
         i(Op::Brx, &[("SrcA", 0), T, P0]),
         i(Op::Exit, &[T]),
     ]);
-    assert!(flow(&p.code).is_err());
+    assert!(flow(&p.code).unwrap().dispatch);
+    translates(&p);
 }
 
 #[test]
@@ -590,7 +1049,7 @@ fn an_fsetp_between_the_iset_and_the_branch_is_not_a_condition_code_writer() {
 }
 
 #[test]
-fn a_brx_table_that_reaches_past_the_bank_window_refuses() {
+fn a_brx_table_that_reaches_past_the_bank_window_dispatches() {
     // The table at 0x1f8 with bound 2 ends past the 0x200-byte window.
     let big = fragment(&[
         to(Op::Ssy, 9, &[]),
@@ -626,8 +1085,11 @@ fn a_brx_table_that_reaches_past_the_bank_window_refuses() {
         i(Op::Exit, &[T]),
     ]);
     let b = bank(&[64, 80, 104]);
-    let e = relift_gpu_sm53::lower::flow::flow_with(&big.code, Some(&b)).unwrap_err();
-    assert_eq!(e.reason, "BRX table outside the constant bank window");
+    assert!(
+        relift_gpu_sm53::lower::flow::flow_with(&big.code, Some(&b))
+            .unwrap()
+            .dispatch
+    );
 }
 
 /// A shared tail reached under two different SSY pushes at one depth: the `SYNC` at 9 goes to 12 when the SSY
@@ -804,4 +1266,14 @@ fn a_shared_tail_in_a_loop_reached_under_two_pushes_translates() {
     let f = relift_gpu_sm53::lower::flow::flow(&p.code).expect("resolves");
     assert_eq!(f.selected[&10].1, vec![12, 15]);
     translates(&p);
+}
+#[test]
+fn carved_brx_reaches_bundles_after_the_jump_without_a_push() {
+    use relift_gpu_sm53::lower::{carved_program, census, with_bank};
+    let raw = table_bytes(mov(1, 0));
+    let bytes = with_bank(&raw[0x30..], &bank(&[64, 80, 104]));
+    for l in [carved_program(&bytes), census(&bytes).0] {
+        assert_eq!(l.brx.get(&5), Some(&vec![6, 7, 9]));
+        relift_gpu_nv::translate::translate(&l).expect("translates");
+    }
 }

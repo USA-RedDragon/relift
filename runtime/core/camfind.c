@@ -90,7 +90,7 @@ static bool around(const float *grid, double u, double v, double *lo, double *hi
 }
 
 static double score(const float *cur, const float *prev, uint32_t flags, const float *cur_depth,
-                    const float *prev_depth, float tol, bool range)
+                    const float *prev_depth, float tol, bool range, uint32_t step)
 {
     float rep[16];
     if (cur) {
@@ -105,36 +105,36 @@ static double score(const float *cur, const float *prev, uint32_t flags, const f
     }
     bool y_up = flags & RL_CAMFIND_Y_UP, m1 = flags & RL_CAMFIND_DEPTH_MINUS_ONE;
     uint32_t in = 0, good = 0;
-    for (uint32_t y = 0; y < RL_CAMFIND_H; y++)
-        for (uint32_t x = 0; x < RL_CAMFIND_W; x++) {
-            float d = cur_depth[y * RL_CAMFIND_W + x];
-            if (!(d > 0.0f && d < 1.0f))
-                continue;
-            double u = (x + 0.5) / RL_CAMFIND_W, v = (y + 0.5) / RL_CAMFIND_H;
-            double p[4] = { 2 * u - 1, y_up ? 1 - 2 * v : 2 * v - 1, m1 ? 2.0 * d - 1 : d, 1 };
-            double q[4];
-            for (int r = 0; r < 4; r++)
-                q[r] = rep[r * 4] * p[0] + rep[r * 4 + 1] * p[1] + rep[r * 4 + 2] * p[2] + rep[r * 4 + 3] * p[3];
-            if (!(q[3] > 1e-9))
-                continue;
-            double nx = q[0] / q[3], ny = q[1] / q[3], nz = q[2] / q[3];
-            double pu = (nx + 1) / 2, pv = y_up ? (1 - ny) / 2 : (ny + 1) / 2;
-            double want = m1 ? (nz + 1) / 2 : nz;
-            if (range) {
-                double lo, hi;
-                if (!around(prev_depth, pu, pv, &lo, &hi))
-                    continue;
-                in++;
-                good += want >= lo - tol && want <= hi + tol;
-                continue;
-            }
-            float before = sample(prev_depth, pu, pv);
-            if (isnan(before))
+    for (uint32_t i = 0; i < RL_CAMFIND_W * RL_CAMFIND_H; i += step) {
+        uint32_t x = i % RL_CAMFIND_W, y = i / RL_CAMFIND_W;
+        float d = cur_depth[i];
+        if (!(d > 0.0f && d < 1.0f))
+            continue;
+        double u = (x + 0.5) / RL_CAMFIND_W, v = (y + 0.5) / RL_CAMFIND_H;
+        double p[4] = { 2 * u - 1, y_up ? 1 - 2 * v : 2 * v - 1, m1 ? 2.0 * d - 1 : d, 1 };
+        double q[4];
+        for (int r = 0; r < 4; r++)
+            q[r] = rep[r * 4] * p[0] + rep[r * 4 + 1] * p[1] + rep[r * 4 + 2] * p[2] + rep[r * 4 + 3] * p[3];
+        if (!(q[3] > 1e-9))
+            continue;
+        double nx = q[0] / q[3], ny = q[1] / q[3], nz = q[2] / q[3];
+        double pu = (nx + 1) / 2, pv = y_up ? (1 - ny) / 2 : (ny + 1) / 2;
+        double want = m1 ? (nz + 1) / 2 : nz;
+        if (range) {
+            double lo, hi;
+            if (!around(prev_depth, pu, pv, &lo, &hi))
                 continue;
             in++;
-            good += fabs(want - before) <= tol;
+            good += want >= lo - tol && want <= hi + tol;
+            continue;
         }
-    if (in < RL_CAMFIND_W * RL_CAMFIND_H / 4)
+        float before = sample(prev_depth, pu, pv);
+        if (isnan(before))
+            continue;
+        in++;
+        good += fabs(want - before) <= tol;
+    }
+    if (in < RL_CAMFIND_W * RL_CAMFIND_H / 4 / step)
         return -1;
     return (double)good / in;
 }
@@ -142,7 +142,13 @@ static double score(const float *cur, const float *prev, uint32_t flags, const f
 double rl_camfind_score(const float *cur, const float *prev, uint32_t flags, const float *cur_depth,
                         const float *prev_depth, float tol)
 {
-    return score(cur, prev, flags, cur_depth, prev_depth, tol, false);
+    return score(cur, prev, flags, cur_depth, prev_depth, tol, false, 1);
+}
+
+double rl_camfind_score_sparse(const float *cur, const float *prev, uint32_t flags, const float *cur_depth,
+                               const float *prev_depth, float tol)
+{
+    return score(cur, prev, flags, cur_depth, prev_depth, tol, false, 7);
 }
 
 /**
@@ -266,5 +272,5 @@ bool rl_camfind_holds(double held, double still)
 double rl_camfind_hold_score(const float *cur, const float *prev, uint32_t flags, const float *cur_depth,
                              const float *prev_depth, float tol)
 {
-    return score(cur, prev, flags, cur_depth, prev_depth, tol, true);
+    return score(cur, prev, flags, cur_depth, prev_depth, tol, true, 1);
 }

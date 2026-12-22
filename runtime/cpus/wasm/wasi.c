@@ -99,6 +99,8 @@ static uvwasi_errno_t strings(rl_ctx *c, uint8_t *mem, uint32_t ptrs, uint32_t b
 
 static uvwasi_errno_t sizes(rl_ctx *c, uint8_t *mem, uint32_t pn, uint32_t ps, int env)
 {
+    if ((uint64_t)pn + 4 > rl_wasm_size(c) || (uint64_t)ps + 4 > rl_wasm_size(c))
+        return UVWASI_EFAULT;
     uvwasi_size_t n, size;
     uvwasi_errno_t e = env ? uvwasi_environ_sizes_get(&g_wasi, &n, &size) : uvwasi_args_sizes_get(&g_wasi, &n, &size);
     if (!e)
@@ -120,7 +122,7 @@ W(environ_sizes_get) { READY(); RET(sizes(c, mem, A32(0), A32(1), 1)); }
 /* coverage: wasm/wasi clock_res_get */
 W(clock_res_get)
 {
-    READY();
+    CHECK(A32(1), 8);
     uvwasi_timestamp_t t;
     uvwasi_errno_t e = uvwasi_clock_res_get(&g_wasi, A32(0), &t);
     RET(e ? e : put64(c, mem, A32(1), t));
@@ -129,7 +131,7 @@ W(clock_res_get)
 /* coverage: wasm/wasi clock_time_get */
 W(clock_time_get)
 {
-    READY();
+    CHECK(A32(2), 8);
     uvwasi_timestamp_t t;
     uvwasi_errno_t e = uvwasi_clock_time_get(&g_wasi, A32(0), A64(1), &t);
     RET(e ? e : put64(c, mem, A32(2), t));
@@ -217,19 +219,37 @@ static uvwasi_errno_t iovs(rl_ctx *c, uint8_t *mem, uint32_t at, uint32_t n, uvw
 
 static uvwasi_errno_t transfer(rl_ctx *c, uint8_t *mem, int write, int positional)
 {
-    uvwasi_iovec_t *v;
-    uvwasi_errno_t e = iovs(c, mem, A32(1), A32(2), &v);
-    if (e)
-        return e;
-    uvwasi_size_t n = 0;
     uint32_t out = positional ? A32(4) : A32(3);
-    if (write)
-        e = positional ? uvwasi_fd_pwrite(&g_wasi, A32(0), (const uvwasi_ciovec_t *)v, A32(2), A64(3), &n)
-                       : uvwasi_fd_write(&g_wasi, A32(0), (const uvwasi_ciovec_t *)v, A32(2), &n);
-    else
-        e = positional ? uvwasi_fd_pread(&g_wasi, A32(0), v, A32(2), A64(3), &n)
-                       : uvwasi_fd_read(&g_wasi, A32(0), v, A32(2), &n);
-    free(v);
+    if ((uint64_t)out + 4 > rl_wasm_size(c))
+        return UVWASI_EFAULT;
+    uint32_t at = A32(1), count = A32(2);
+    uint32_t stride = write ? UVWASI_SERDES_SIZE_ciovec_t : UVWASI_SERDES_SIZE_iovec_t;
+    if ((uint64_t)at + (uint64_t)count * stride > rl_wasm_size(c))
+        return UVWASI_EFAULT;
+    enum { STACK_IOVS = 8 };
+    union {
+        uvwasi_iovec_t in[STACK_IOVS];
+        uvwasi_ciovec_t out[STACK_IOVS];
+    } scratch;
+    int heap = count > STACK_IOVS;
+    void *v = heap ? calloc(count, write ? sizeof *scratch.out : sizeof *scratch.in)
+                   : (write ? (void *)scratch.out : (void *)scratch.in);
+    if (!v)
+        return UVWASI_ENOMEM;
+    size_t size = (size_t)rl_wasm_size(c);
+    uvwasi_errno_t e = write ? uvwasi_serdes_readv_ciovec_t(mem, size, at, v, count)
+                             : uvwasi_serdes_readv_iovec_t(mem, size, at, v, count);
+    uvwasi_size_t n = 0;
+    if (!e) {
+        if (write)
+            e = positional ? uvwasi_fd_pwrite(&g_wasi, A32(0), v, count, A64(3), &n)
+                           : uvwasi_fd_write(&g_wasi, A32(0), v, count, &n);
+        else
+            e = positional ? uvwasi_fd_pread(&g_wasi, A32(0), v, count, A64(3), &n)
+                           : uvwasi_fd_read(&g_wasi, A32(0), v, count, &n);
+    }
+    if (heap)
+        free(v);
     return e ? e : put32(c, mem, out, n);
 }
 
@@ -245,6 +265,7 @@ W(fd_pwrite) { READY(); RET(transfer(c, mem, 1, 1)); }
 /* coverage: wasm/wasi fd_readdir */
 W(fd_readdir)
 {
+    CHECK(A32(4), 4);
     CHECK(A32(1), A32(2));
     uvwasi_size_t used = 0;
     uvwasi_errno_t e = uvwasi_fd_readdir(&g_wasi, A32(0), mem + A32(1), A32(2), A64(3), &used);
@@ -254,7 +275,7 @@ W(fd_readdir)
 /* coverage: wasm/wasi fd_seek */
 W(fd_seek)
 {
-    READY();
+    CHECK(A32(3), 8);
     uvwasi_filesize_t at;
     uvwasi_errno_t e = uvwasi_fd_seek(&g_wasi, A32(0), (uvwasi_filedelta_t)A64(1), (uvwasi_whence_t)A32(2), &at);
     RET(e ? e : put64(c, mem, A32(3), at));
@@ -263,7 +284,7 @@ W(fd_seek)
 /* coverage: wasm/wasi fd_tell */
 W(fd_tell)
 {
-    READY();
+    CHECK(A32(1), 8);
     uvwasi_filesize_t at;
     uvwasi_errno_t e = uvwasi_fd_tell(&g_wasi, A32(0), &at);
     RET(e ? e : put64(c, mem, A32(1), at));
@@ -310,6 +331,7 @@ W(path_link)
 /* coverage: wasm/wasi path_open */
 W(path_open)
 {
+    CHECK(A32(8), 4);
     PATH(A32(2), A32(3));
     uvwasi_fd_t fd;
     uvwasi_errno_t e = uvwasi_path_open(&g_wasi, A32(0), A32(1), (const char *)mem + A32(2), A32(3),
@@ -320,6 +342,7 @@ W(path_open)
 /* coverage: wasm/wasi path_readlink */
 W(path_readlink)
 {
+    CHECK(A32(5), 4);
     PATH(A32(1), A32(2));
     CHECK(A32(3), A32(4));
     uvwasi_size_t used = 0;
@@ -362,6 +385,7 @@ W(path_unlink_file)
 /* coverage: wasm/wasi poll_oneoff */
 W(poll_oneoff)
 {
+    CHECK(A32(3), 4);
     uint32_t in = A32(0), out = A32(1), n = A32(2);
     CHECK(in, (uint64_t)n * UVWASI_SERDES_SIZE_subscription_t);
     CHECK(out, (uint64_t)n * UVWASI_SERDES_SIZE_event_t);
@@ -403,7 +427,7 @@ W(random_get)
 /* coverage: wasm/wasi sock_accept */
 W(sock_accept)
 {
-    READY();
+    CHECK(A32(2), 4);
     uvwasi_fd_t fd;
     uvwasi_errno_t e = uvwasi_sock_accept(&g_wasi, A32(0), (uvwasi_fdflags_t)A32(1), &fd);
     RET(e ? e : put32(c, mem, A32(2), fd));
@@ -412,7 +436,8 @@ W(sock_accept)
 /* coverage: wasm/wasi sock_recv */
 W(sock_recv)
 {
-    READY();
+    CHECK(A32(4), 4);
+    CHECK(A32(5), 2);
     uvwasi_iovec_t *v;
     uvwasi_errno_t e = iovs(c, mem, A32(1), A32(2), &v);
     if (e)
@@ -423,19 +448,15 @@ W(sock_recv)
     free(v);
     if (!e)
         e = put32(c, mem, A32(4), n);
-    if (!e) {
-        if ((uint64_t)A32(5) + 2 > rl_wasm_size(c))
-            e = UVWASI_EFAULT;
-        else
-            uvwasi_serdes_write_uint16_t(mem, A32(5), fl);
-    }
+    if (!e)
+        uvwasi_serdes_write_uint16_t(mem, A32(5), fl);
     RET(e);
 }
 
 /* coverage: wasm/wasi sock_send */
 W(sock_send)
 {
-    READY();
+    CHECK(A32(4), 4);
     uvwasi_iovec_t *v;
     uvwasi_errno_t e = iovs(c, mem, A32(1), A32(2), &v);
     if (e)

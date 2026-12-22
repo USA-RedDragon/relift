@@ -4,13 +4,14 @@
 //! this run and the rate those two give. A file is verified against its sha256 when the release
 //! provides one, written as `<name>.part` while it downloads (so it can be resumed after a
 //! pause, a cancel-then-retry or a restart) and renamed into place only when complete.
+use crate::platform::tasks::{spawn, Task};
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
-use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 /// How many files download at once unless the user chooses otherwise.
 pub const DEFAULT_SIMULTANEOUS: usize = 3;
@@ -34,9 +35,16 @@ pub struct Item {
     pub dest: PathBuf,
 }
 
+type Body = Box<dyn Read + Send>;
+type Opened = (Body, u64);
+
 /// Where the bytes come from. `open` returns the body starting at byte `start`.
 pub trait Transport: Send + Sync + 'static {
-    fn open(&self, url: &str, start: u64) -> Result<Box<dyn Read + Send>, String>;
+    fn open(&self, url: &str, start: u64) -> Result<Body, String>;
+
+    fn open_resumable(&self, url: &str, start: u64) -> Result<Opened, String> {
+        self.open(url, start).map(|body| (body, start))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -75,7 +83,7 @@ struct Entry {
     got: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
     why: Why,
-    handle: Option<JoinHandle<Outcome>>,
+    handle: Option<Task<Outcome>>,
     run_started: Option<Instant>,
     run_base: u64,
 }
@@ -117,6 +125,39 @@ pub(crate) fn sha256_of(path: &Path) -> std::io::Result<String> {
         hash.update(&buf[..n]);
     }
     Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn component_notice_from(
+    transport: &dyn Transport,
+    url: &str,
+    notice: &crate::components::ComponentNotice,
+    stop: &AtomicBool,
+) -> Result<Vec<u8>, String> {
+    if !(1..=crate::components::CLI_NOTICE_MAX).contains(&notice.size) {
+        return Err("invalid size".into());
+    }
+    let mut read = transport.open(url, 0)?.take(notice.size + 1);
+    let mut bytes = Vec::new();
+    let mut buffer = [0; 8192];
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            return Err("stopped".into());
+        }
+        match read.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(n) => bytes.extend_from_slice(&buffer[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    let hash: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    if bytes.len() as u64 != notice.size || !hash.eq_ignore_ascii_case(&notice.sha256) {
+        return Err("the bytes do not match their signed size and checksum".into());
+    }
+    Ok(bytes)
 }
 
 /// How one source went: a verdict, or a failure another source may not share.
@@ -167,11 +208,12 @@ fn run_from(
     got.store(start, Ordering::Relaxed);
     let complete = item.size == Some(start);
     if !complete {
-        let mut body = match transport.open(url, start) {
-            Ok(b) => b,
+        let (mut body, offset) = match transport.open_resumable(url, start) {
+            Ok(opened) => opened,
             Err(e) => return Retry(e),
         };
-        let mut out = match relift_cache::resume_partial(&part, start) {
+        got.store(offset, Ordering::Relaxed);
+        let mut out = match relift_cache::resume_partial(&part, offset) {
             Ok(f) => f,
             Err(e) => {
                 return Final(Outcome::Failed(format!(
@@ -224,7 +266,33 @@ fn run_from(
         });
     }
     if let Some(c) = component {
-        let result = crate::components::install::publish(c, &part, &item.dest, stop);
+        let notice = if let Some(notice) = &c.notice {
+            let mut bytes = None;
+            let mut last = String::new();
+            for source in std::iter::once(&notice.url).chain(&notice.mirrors) {
+                let result = component_notice_from(transport, source, notice, stop);
+                if stop.load(Ordering::Relaxed) {
+                    return Final(Outcome::Stopped);
+                }
+                match result {
+                    Ok(notice) => {
+                        bytes = Some(notice);
+                        break;
+                    }
+                    Err(error) => last = error,
+                }
+            }
+            let Some(bytes) = bytes else {
+                return Final(Outcome::Failed(format!(
+                    "Could not verify the component license notice: {last}."
+                )));
+            };
+            Some(bytes)
+        } else {
+            None
+        };
+        let result =
+            crate::components::install::publish(c, &part, &item.dest, notice.as_deref(), stop);
         if result.is_err() && stop.load(Ordering::Relaxed) {
             return Final(Outcome::Stopped);
         }
@@ -371,27 +439,11 @@ impl DownloadQueue {
     /// Collects finished workers and starts queued files into free slots. Call it often.
     pub fn tick(&mut self) {
         for e in &mut self.entries {
-            let finished = e.handle.as_ref().is_some_and(JoinHandle::is_finished);
+            let finished = e.handle.as_ref().is_some_and(Task::is_finished);
             if !finished {
                 continue;
             }
-            let outcome = e.handle.take().map(|h| {
-                h.join()
-                    .unwrap_or(Outcome::Failed("The download stopped.".into()))
-            });
-            e.run_started = None;
-            e.state = match outcome {
-                Some(Outcome::Done) => State::Done,
-                Some(Outcome::Failed(why)) => State::Failed(why),
-                Some(Outcome::Stopped) | None => {
-                    if e.why == Why::Cancel {
-                        let _ = std::fs::remove_file(part_path(&e.item.dest));
-                        State::Cancelled
-                    } else {
-                        State::Paused
-                    }
-                }
-            };
+            Self::finish(e);
         }
         let busy = |e: &Entry| e.handle.is_some();
         while self.entries.iter().filter(|e| busy(e)).count() < self.limit {
@@ -411,10 +463,35 @@ impl DownloadQueue {
                 e.stop.clone(),
             );
             let component = e.component.clone();
-            e.handle = Some(std::thread::spawn(move || {
+            e.handle = Some(spawn(move || {
                 run(transport.as_ref(), &item, component.as_ref(), &got, &stop)
             }));
         }
+    }
+
+    fn finish(e: &mut Entry) {
+        let Some(handle) = e.handle.take() else {
+            return;
+        };
+        e.run_started = None;
+        e.state = match handle.join() {
+            Some(Outcome::Done) => State::Done,
+            Some(Outcome::Failed(why)) => State::Failed(why),
+            Some(Outcome::Stopped) if e.why == Why::Cancel => {
+                let _ = std::fs::remove_file(part_path(&e.item.dest));
+                State::Cancelled
+            }
+            Some(Outcome::Stopped) => State::Paused,
+            None => State::Failed("The download stopped.".into()),
+        };
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn wait_for(&mut self, id: DownloadId) -> Option<State> {
+        self.tick();
+        let entry = self.entry(id)?;
+        Self::finish(entry);
+        Some(entry.state.clone())
     }
 
     pub fn views(&self) -> Vec<View> {
@@ -555,94 +632,98 @@ impl Transport for FileTransport {
     }
 }
 
-/// Fetches http and https through the system `curl`, which relift already uses for its one other
-/// download. Resuming sends a byte range; a server that ignores it is caught by the size and
-/// checksum checks, which discard the part.
-#[cfg(not(target_os = "android"))]
-pub struct CurlTransport;
-
-#[cfg(not(target_os = "android"))]
-struct CurlBody {
-    child: std::process::Child,
-    out: std::process::ChildStdout,
-}
-
-#[cfg(not(target_os = "android"))]
-impl Read for CurlBody {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        self.out.read(buf)
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+fn open_http(url: &str, start: u64) -> Result<Opened, String> {
+    use relift_http::{agent, Options, Route};
+    let secure = url.starts_with("https://");
+    let agent = agent(
+        url,
+        "relift-launcher",
+        Options {
+            route: if secure {
+                Route::Environment
+            } else {
+                Route::Direct
+            },
+            redirects: if secure { 50 } else { 0 },
+            deadline: None,
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    let mut req = agent.get(url);
+    if start != 0 {
+        req = req.header("Range", format!("bytes={start}-"));
     }
-}
-
-#[cfg(not(target_os = "android"))]
-impl Drop for CurlBody {
-    fn drop(&mut self) {
-        // Our own curl child: stopping it ends the transfer at once.
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+    let mut response = req.call().map_err(|e| e.to_string())?;
+    let mut requested = start;
+    if start != 0 && response.status().as_u16() == 416 {
+        drop(response);
+        response = agent.get(url).call().map_err(|e| e.to_string())?;
+        requested = 0;
     }
+    let offset = match response.status().as_u16() {
+        200..=205 | 207..=299 => 0,
+        206 if requested != 0 && valid_range(response.headers(), requested) => requested,
+        code => return Err(format!("Could not download the file (HTTP {code}).")),
+    };
+    Ok((Box::new(response.into_body().into_reader()), offset))
 }
 
-#[cfg(not(target_os = "android"))]
-impl Transport for CurlTransport {
-    fn open(&self, url: &str, start: u64) -> Result<Box<dyn Read + Send>, String> {
-        if !(url.starts_with("https://") || url.starts_with("http://")) {
-            return Err("This address is not a web link.".into());
-        }
-        let mut cmd = relift_proc::command("curl");
-        cmd.args([
-            "-q",
-            "--globoff",
-            "--user-agent",
-            "relift-launcher",
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--location",
-        ])
-        .args([
-            "--connect-timeout",
-            "20",
-            "--speed-limit",
-            "1",
-            "--speed-time",
-            "30",
-        ]);
-        if url.starts_with("https://") {
-            cmd.args(["--proto", "=https"]);
-        } else {
-            cmd.args(["--noproxy", "*", "--max-redirs", "0"]);
-        }
-        if start > 0 {
-            cmd.args(["--range", &format!("{start}-")]);
-        }
-        let mut child = cmd
-            .arg(url)
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map_err(|e| format!("curl could not start: {e}"))?;
-        let out = child.stdout.take().ok_or("curl gave no output")?;
-        Ok(Box::new(CurlBody { child, out }))
-    }
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+fn valid_range(headers: &relift_http::http::HeaderMap, start: u64) -> bool {
+    use relift_http::http::header::{CONTENT_LENGTH, CONTENT_RANGE};
+    let range = || {
+        let range = headers
+            .get(CONTENT_RANGE)?
+            .to_str()
+            .ok()?
+            .strip_prefix("bytes ")?;
+        let (bounds, size) = range.split_once('/')?;
+        let (first, last) = bounds.split_once('-')?;
+        let first = first.parse::<u64>().ok()?;
+        let last = last.parse::<u64>().ok()?;
+        let end = last.checked_add(1)?;
+        let count = end.checked_sub(first)?;
+        Some(
+            first == start
+                && count != 0
+                && (size == "*" || size.parse() == Ok(end))
+                && headers.get(CONTENT_LENGTH).is_none_or(|value| {
+                    value.to_str().ok().and_then(|s| s.parse().ok()) == Some(count)
+                }),
+        )
+    };
+    range() == Some(true)
 }
 
-/// Picks the transport by address: web links through curl, anything else from disk.
+/// Picks the transport by address: web links through HTTP, anything else from disk.
 pub struct AnyTransport;
 
 impl Transport for AnyTransport {
-    fn open(&self, url: &str, start: u64) -> Result<Box<dyn Read + Send>, String> {
+    fn open(&self, url: &str, start: u64) -> Result<Body, String> {
+        let (body, offset) = self.open_resumable(url, start)?;
+        if offset != start {
+            return Err("The server does not support resuming this download.".into());
+        }
+        Ok(body)
+    }
+
+    fn open_resumable(&self, url: &str, start: u64) -> Result<Opened, String> {
         if url.starts_with("http://") || url.starts_with("https://") {
             #[cfg(target_os = "android")]
             {
-                crate::android::open(url, start)
+                crate::android::open(url, start).map(|body| (body, start))
             }
-            #[cfg(not(target_os = "android"))]
+            #[cfg(target_arch = "wasm32")]
             {
-                CurlTransport.open(url, start)
+                Err("Use the browser download service for web links.".into())
+            }
+            #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+            {
+                open_http(url, start)
             }
         } else {
-            FileTransport.open(url, start)
+            FileTransport.open(url, start).map(|body| (body, start))
         }
     }
 }
@@ -652,6 +733,150 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
     use std::sync::Mutex;
+
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    #[test]
+    fn native_download_resumes_from_loopback_without_curl() {
+        use std::io::{BufRead, BufReader};
+        use std::net::TcpListener;
+
+        if !crate::test_without_path(
+            "downloads::tests::native_download_resumes_from_loopback_without_curl",
+        ) {
+            return;
+        }
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/component", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let mut socket = listener.accept().unwrap().0;
+            let lines: Vec<_> = BufReader::new(&socket)
+                .lines()
+                .map(Result::unwrap)
+                .take_while(|line| !line.is_empty())
+                .collect();
+            assert_eq!(lines[0], "GET /component HTTP/1.1");
+            assert!(lines
+                .iter()
+                .any(|line| line.eq_ignore_ascii_case("range: bytes=2-")));
+            socket.write_all(b"HTTP/1.1 206 Partial Content\r\nContent-Length: 2\r\nContent-Range: bytes 2-3/4\r\nConnection: close\r\n\r\nst").unwrap();
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("component");
+        crate::fixture_file(part_path(&dest), b"te").unwrap();
+        let item = Item {
+            url,
+            dest: dest.clone(),
+            size: Some(4),
+            sha256: Some("9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08".into()),
+            name: "component".into(),
+            mirrors: Vec::new(),
+        };
+        let got = AtomicU64::new(0);
+        match run(&AnyTransport, &item, None, &got, &AtomicBool::new(false)) {
+            Outcome::Done => (),
+            Outcome::Failed(e) => panic!("loopback download failed: {e}"),
+            Outcome::Stopped => panic!("loopback download stopped"),
+        }
+        server.join().unwrap();
+        assert_eq!(got.load(Ordering::Relaxed), 4);
+        assert_eq!(std::fs::read(dest).unwrap(), b"test");
+    }
+
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    #[test]
+    fn http_proxy_and_no_proxy_route_loopback_requests() {
+        use relift_http::{agent, Options, Route};
+        use std::io::{BufRead, BufReader};
+        use std::net::TcpListener;
+
+        let name = "downloads::tests::http_proxy_and_no_proxy_route_loopback_requests";
+        if let Ok(url) = std::env::var("RELIFT_TEST_PROXY_URL") {
+            let options = Options {
+                route: Route::Environment,
+                redirects: 0,
+                deadline: Some(Duration::from_secs(5)),
+            };
+            let https_url = url.replacen("http://", "https://", 1);
+            let https = agent(&https_url, "relift-test", options).unwrap();
+            let expected_https_port = std::env::var("RELIFT_TEST_HTTPS_PROXY_PORT")
+                .unwrap()
+                .parse::<u16>()
+                .unwrap();
+            assert_eq!(https.config().proxy().unwrap().port(), expected_https_port);
+            let client = agent(&url, "relift-test", options).unwrap();
+            let response = client.get(&url).call().unwrap();
+            let expected = std::env::var("RELIFT_TEST_PROXY_EXPECTED").unwrap();
+            assert_eq!(
+                relift_http::limited(response.into_body(), 20).unwrap(),
+                expected.as_bytes()
+            );
+            return;
+        }
+        for bypass in [false, true] {
+            let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+            let https_proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+            let origin = TcpListener::bind("127.0.0.1:0").unwrap();
+            let proxy_addr = proxy.local_addr().unwrap();
+            let https_addr = https_proxy.local_addr().unwrap();
+            let origin_addr = origin.local_addr().unwrap();
+            let expected = if bypass { "origin" } else { "proxy" };
+            let server = std::thread::spawn(move || {
+                let listener = if bypass { &origin } else { &proxy };
+                let mut socket = listener.accept().unwrap().0;
+                let read_request = |socket: &std::net::TcpStream| -> Vec<String> {
+                    BufReader::new(socket)
+                        .lines()
+                        .map(Result::unwrap)
+                        .take_while(|line| !line.is_empty())
+                        .collect()
+                };
+                if !bypass {
+                    let headers = read_request(&socket);
+                    assert_eq!(headers[0], format!("CONNECT {origin_addr} HTTP/1.1"));
+                    socket
+                        .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                        .unwrap();
+                }
+                let headers = read_request(&socket);
+                assert_eq!(headers[0], "GET /route HTTP/1.1");
+                assert!(!headers.iter().any(|header| header
+                    .to_ascii_lowercase()
+                    .starts_with("proxy-authorization:")));
+                write!(
+                    socket,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{expected}",
+                    expected.len()
+                )
+                .unwrap();
+            });
+            let child = relift_proc::command(std::env::current_exe().unwrap())
+                .args(["--exact", name, "--nocapture"])
+                .env_remove("REQUEST_METHOD")
+                .env_remove("http_proxy")
+                .env_remove("https_proxy")
+                .env_remove("no_proxy")
+                .env("HTTP_PROXY", format!("http://{proxy_addr}"))
+                .env("HTTPS_PROXY", format!("http://{https_addr}"))
+                .env("NO_PROXY", if bypass { "127.0.0.1" } else { "" })
+                .env(
+                    "RELIFT_TEST_HTTPS_PROXY_PORT",
+                    https_addr.port().to_string(),
+                )
+                .env(
+                    "RELIFT_TEST_PROXY_URL",
+                    format!("http://{origin_addr}/route"),
+                )
+                .env("RELIFT_TEST_PROXY_EXPECTED", expected)
+                .output()
+                .unwrap();
+            assert!(
+                child.status.success(),
+                "{}",
+                String::from_utf8_lossy(&child.stderr)
+            );
+            server.join().unwrap();
+        }
+    }
 
     /// Serves in-memory files. A body holds back (reads nothing) until `release` is set, so a test
     /// can see how many downloads run at once.

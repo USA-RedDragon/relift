@@ -1,6 +1,6 @@
 //! The project file, `relift.toml`: one per project folder, holding both
 //! what relift reads as its own settings (top-level keys and the
-//! `toolchain`, `emit` and `package` tables, see [`crate::settings`]) and the
+//! `toolchain`, `emit`, `package` and `build` tables, see [`crate::settings`]) and the
 //! project's own tables ([`PROJECT_TABLES`]): `[game]` with the guest, the
 //! import and the name, `[hints]` that relift writes, and the tables a guest
 //! or a game declares for itself. The settings loader ignores the project's

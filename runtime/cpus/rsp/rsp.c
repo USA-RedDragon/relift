@@ -143,12 +143,35 @@ bool rl_rsp_images_ok(const rl_rsp_image *const *images, uint32_t count, char *w
             snprintf(why, n, "RSP unit %s was built for another runtime", u->name ? u->name : "?");
             return false;
         }
+        if (u->map_count && rl_fn_maps_check(u->maps, u->map_count) != 0) {
+            snprintf(why, n, "RSP unit %s has a malformed function map", u->name ? u->name : "?");
+            return false;
+        }
         if (im->len % 4 || im->len > RL_RSP_MEM_SIZE) {
             snprintf(why, n, "RSP image %016llx does not fit IMEM", (unsigned long long)im->hash);
             return false;
         }
     }
     return true;
+}
+
+static int register_image_maps(const rl_rsp_image *const *images, uint32_t count)
+{
+    rl_startup *tx = rl_startup_current();
+    bool standalone = !tx;
+    if (standalone)
+        tx = rl_startup_begin();
+    if (!tx)
+        return -1;
+    for (uint32_t i = 0; i < count; i++) {
+        const rl_unit *unit = images[i]->unit;
+        if (unit->map_count && rl_startup_maps(tx, &unit, 1) != 0) {
+            if (standalone)
+                rl_startup_abort(tx);
+            return -1;
+        }
+    }
+    return standalone ? rl_startup_commit(tx) : 0;
 }
 
 rl_rsp *rl_rsp_create(uint8_t *dmem, const uint8_t *imem, const rl_rsp_image *const *images, uint32_t count,
@@ -158,37 +181,32 @@ rl_rsp *rl_rsp_create(uint8_t *dmem, const uint8_t *imem, const rl_rsp_image *co
     if (!r)
         return NULL;
     r->fnmap = calloc(count ? count : 1, sizeof *r->fnmap);
-    if (!r->fnmap) {
-        free(r);
-        return NULL;
-    }
+    if (!r->fnmap)
+        goto reject;
+    r->count = count;
     for (uint32_t i = 0; i < count; i++) {
         r->fnmap[i] = build_fnmap(images[i]);
-        if (!r->fnmap[i]) {
-            rl_rsp_destroy(r);
-            return NULL;
-        }
+        if (!r->fnmap[i])
+            goto reject;
     }
     r->dmem = dmem;
     r->imem = imem;
     r->images = images;
-    r->count = count;
-    if (!build_places(r)) {
-        rl_rsp_destroy(r);
-        return NULL;
-    }
+    if (!build_places(r))
+        goto reject;
     r->bus = bus;
     r->user = user;
     r->c.disp = r->disp;
     r->c.bases = r->bases;
     r->c.rsp = r;
     reset_slots(r);
-    for (uint32_t i = 0; i < count; i++) {
-        const rl_unit *u = images[i]->unit;
-        if (u->map_count)
-            rl_fn_maps_register(u->maps, u->map_count);
-    }
+    if (register_image_maps(images, count) != 0)
+        goto reject;
     return r;
+
+reject:
+    rl_rsp_destroy(r);
+    return NULL;
 }
 
 void rl_rsp_destroy(rl_rsp *r)
@@ -330,8 +348,9 @@ static _Noreturn void missed(rl_rsp *r, const char *why)
                r->imem[pc + 3],
            (unsigned long long)fnv(r->imem, RL_RSP_MEM_SIZE), why, (unsigned long long)now(c), regs);
     dump_mem(r);
-    rl_process_exit(RL_EXIT_SOFTWARE);
-    rl_finish_exit(RL_EXIT_SOFTWARE);
+    uint32_t code = rl_stop_code(NULL, "rsp", "missed RSP code at IMEM 0x%03x: %s", pc, why);
+    rl_process_exit(code);
+    rl_finish_exit(code);
 }
 
 /**

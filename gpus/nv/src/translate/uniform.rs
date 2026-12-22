@@ -401,7 +401,7 @@ fn pure(m: &str) -> bool {
 /// Texture fetches: two destination operands of a register pair each
 /// (Rd, Rd+1, Rd2, Rd2+1).
 fn texture(m: &str) -> bool {
-    matches!(m, "TEX" | "TLD" | "TLD4" | "TXD" | "TXQ" | "TMML")
+    matches!(m, "TEX" | "TLD" | "TLD4" | "TXD" | "TXQ" | "TMML" | "TXA")
 }
 
 /// The registers a texture fetch writes, as the translation stores them:
@@ -411,7 +411,7 @@ fn texture(m: &str) -> bool {
 /// writes. The text names the destination at bits 64 (the third and fourth
 /// components) before the one at bits 16 (the first two).
 fn texture_dests(i: &Inst) -> Option<Vec<Loc>> {
-    if !matches!(i.mnemonic, "TEX" | "TLD" | "TLD4" | "TXD") {
+    if !matches!(i.mnemonic, "TEX" | "TLD" | "TLD4" | "TXD" | "TXA") {
         return None;
     }
     let pred = match i.ops.first() {

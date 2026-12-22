@@ -57,8 +57,10 @@ pub struct Lifted {
 
 /// How a program is emitted, and where what the analyzer and the emitter
 /// made is kept between builds.
-#[derive(Clone, Debug, Default)]
-pub struct Emit {
+#[derive(Clone, Default)]
+pub struct Emit<'a> {
+    /// Hooks to place in each emitted function, including cold copies.
+    pub hooks: Option<relift_emit::HookSource<'a>>,
     /// Trampoline mode whatever the analysis says.
     pub force_trampoline: bool,
     /// Add the superset of each module for its cold copy.
@@ -71,7 +73,30 @@ pub struct Emit {
     pub redirects: BTreeSet<u64>,
 }
 
-impl Emit {
+impl Emit<'_> {
+    /// Collects hooks without retaining lifted functions between visits.
+    #[must_use]
+    pub fn hooks_in(
+        &self,
+        stream: &relift_emit::Stream<'_>,
+    ) -> BTreeMap<u64, Vec<relift_emit::Hook>> {
+        let mut out = BTreeMap::<u64, Vec<relift_emit::Hook>>::new();
+        if let Some(source) = self.hooks {
+            let indexes: Vec<_> = (0..stream.heads.len()).collect();
+            (stream.lend)(&indexes, &mut |_, f| {
+                for (pc, hooks) in relift_emit::collect_hooks(std::slice::from_ref(f), source) {
+                    let at = out.entry(pc).or_default();
+                    for hook in hooks {
+                        if !at.contains(&hook) {
+                            at.push(hook);
+                        }
+                    }
+                }
+            });
+        }
+        out
+    }
+
     /// The C bytes of one shard.
     pub fn shard_bytes(&self) -> usize {
         if self.shard_bytes == 0 {
@@ -543,29 +568,43 @@ struct Found {
     layout: relift_analyze::Layout,
     /// What the escape analysis needs of each function, by entry.
     escape: BTreeMap<u64, relift_analyze::escape::Facts>,
-    /// The thread start addresses of the module's `clone` calls.
-    clones: BTreeSet<u64>,
+    /// The thread start addresses from each function with a `clone` call.
+    clones: BTreeMap<u64, Vec<u64>>,
     /// What [`mode_reason`] needs of each function, by entry.
     mode: BTreeMap<u64, ModeFacts>,
     /// Whether every discovery round's outlines came from the cache.
     cached: bool,
 }
 
+/// Observations during program discovery. Module and round indices are zero-based.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Progress {
+    /// Analyzer counts for this module and round only.
+    Analyze(usize, usize, relift_analyze::Progress),
+    /// The outlines for this module and round were reused (function count).
+    Cached(usize, usize, usize),
+    /// Final function count and number of modules cached in every round.
+    Discovered { functions: usize, cached: usize },
+}
+
 /// Discovers the functions of `module`, module `i` of the program at
 /// discovery round `round`, whose slots are bound as `slots` says. With a
-/// cache in `emit` the outlines come from it when the module is as it was
-/// (the facts are then read from each function lifted again, a group at a
-/// time), else discovery runs and keeps them there.
+/// cache in `emit` the outlines come from it when the module is as it was;
+/// unchanged outlines reuse facts from the preceding round of the same module
+/// and slot bindings. On a miss, discovery runs and stores its outlines.
 fn find(
     fe: &impl Target,
     module: relift_guest::Module,
     slots: &BTreeMap<u64, u64>,
     (i, round): (usize, usize),
     emit: &Emit,
+    on: &mut dyn FnMut(Progress),
+    previous: Option<&mut Found>,
 ) -> Result<Found, String> {
     let slot_set: BTreeSet<u64> = slots.keys().copied().collect();
     let facts = |f: &relift_analyze::Function| {
         (
+            f.entry,
             relift_analyze::escape::facts(fe, &module, f, slots, &slot_set),
             fe.clone_continuations_in(f),
             mode_facts(fe, f),
@@ -581,14 +620,36 @@ fn find(
         .as_ref()
         .and_then(|(path, key)| relift_liftcache::outlines::read(path, key));
     let cached = kept.is_some();
+    let (mut escape, mut clones, mut mode) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
     let (layout, seen) = match kept {
         Some(layout) => {
-            let all: Vec<&relift_analyze::Outline> = layout.functions.values().collect();
-            let seen = relift_analyze::each_lifted(fe, &module, &all, |_, f| facts(f));
+            on(Progress::Cached(i, round, layout.functions.len()));
+            let mut missing: Vec<&relift_analyze::Outline> = layout.functions.values().collect();
+            if let Some(previous) = previous {
+                let same = |e: &u64| {
+                    layout
+                        .functions
+                        .get(e)
+                        .is_some_and(|o| previous.layout.functions.get(e) == Some(o))
+                };
+                missing.retain(|o| !same(&o.entry));
+                previous.escape.retain(|e, _| same(e));
+                previous.clones.retain(|e, _| same(e));
+                previous.mode.retain(|e, _| same(e));
+                escape = std::mem::take(&mut previous.escape);
+                clones = std::mem::take(&mut previous.clones);
+                mode = std::mem::take(&mut previous.mode);
+            }
+            let seen = relift_analyze::each_lifted(fe, &module, &missing, |_, f| facts(f));
             (layout, seen)
         }
         None => {
-            let (layout, seen) = relift_analyze::outline_visit(fe, &module, &mut |_| {}, &facts);
+            let (layout, seen) = relift_analyze::outline_visit(
+                fe,
+                &module,
+                &mut |event| on(Progress::Analyze(i, round, event)),
+                &facts,
+            );
             if let Some((path, key)) = &cache {
                 relift_liftcache::outlines::write(path, key, &layout)
                     .map_err(|e| format!("{}: {e}", path.display()))?;
@@ -596,10 +657,11 @@ fn find(
             (layout, seen)
         }
     };
-    let (mut escape, mut clones, mut mode) = (BTreeMap::new(), BTreeSet::new(), BTreeMap::new());
-    for (&e, (facts, starts, m)) in layout.functions.keys().zip(seen) {
+    for (e, facts, starts, m) in seen {
         escape.insert(e, facts);
-        clones.extend(starts);
+        if !starts.is_empty() {
+            clones.insert(e, starts);
+        }
         mode.insert(e, m);
     }
     Ok(Found {
@@ -633,8 +695,24 @@ pub fn lift_program(
     emit: &Emit,
     sink: &Sink<'_>,
 ) -> Result<Vec<Lifted>, String> {
+    lift_program_progress(placed, (arch, cpu), image_id, emit, sink, &mut |_| {})
+}
+
+/// [`lift_program`] with observations from each discovery round.
+///
+/// # Errors
+///
+/// The cache cannot be written.
+pub fn lift_program_progress(
+    placed: &[Placed],
+    (arch, cpu): (Arch, cpu::GuestCpu),
+    image_id: [u8; 32],
+    emit: &Emit,
+    sink: &Sink<'_>,
+    on: &mut dyn FnMut(Progress),
+) -> Result<Vec<Lifted>, String> {
     let from = |i: usize| program::module(&placed[i]);
-    lift_arch(placed, (arch, cpu), image_id, emit, sink, from)
+    lift_arch(placed, (arch, cpu), image_id, emit, sink, from, on)
 }
 
 /// [`lift_program`] that moves each placed module's image bytes into its
@@ -651,13 +729,29 @@ pub fn lift_program_taking(
     emit: &Emit,
     sink: &Sink<'_>,
 ) -> Result<Vec<Lifted>, String> {
+    lift_program_taking_progress(placed, (arch, cpu), image_id, emit, sink, &mut |_| {})
+}
+
+/// [`lift_program_taking`] with observations from each discovery round.
+///
+/// # Errors
+///
+/// The cache cannot be written.
+pub fn lift_program_taking_progress(
+    placed: &mut [Placed],
+    (arch, cpu): (Arch, cpu::GuestCpu),
+    image_id: [u8; 32],
+    emit: &Emit,
+    sink: &Sink<'_>,
+    on: &mut dyn FnMut(Progress),
+) -> Result<Vec<Lifted>, String> {
     let mut images: Vec<Vec<u8>> = placed
         .iter_mut()
         .map(|p| std::mem::take(&mut p.image.bytes))
         .collect();
     let placed: &[Placed] = placed;
     let from = |i: usize| program::module_with(&placed[i], std::mem::take(&mut images[i]));
-    lift_arch(placed, (arch, cpu), image_id, emit, sink, from)
+    lift_arch(placed, (arch, cpu), image_id, emit, sink, from, on)
 }
 
 fn lift_arch(
@@ -667,12 +761,17 @@ fn lift_arch(
     emit: &Emit,
     sink: &Sink<'_>,
     from: impl FnMut(usize) -> relift_guest::Module,
+    on: &mut dyn FnMut(Progress),
 ) -> Result<Vec<Lifted>, String> {
     match arch {
-        Arch::Aarch64 => lift_with(&frontend(cpu), placed, from, image_id, emit, sink),
-        Arch::I386 => lift_with(&relift_cpu_x86::X86, placed, from, image_id, emit, sink),
-        Arch::X64 => lift_with(&relift_cpu_x86::X64, placed, from, image_id, emit, sink),
-        Arch::Ppc => lift_with(&frontend_ppc(), placed, from, image_id, emit, sink),
+        Arch::Aarch64 => lift_with_progress(&frontend(cpu), placed, from, image_id, emit, sink, on),
+        Arch::I386 => {
+            lift_with_progress(&relift_cpu_x86::X86, placed, from, image_id, emit, sink, on)
+        }
+        Arch::X64 => {
+            lift_with_progress(&relift_cpu_x86::X64, placed, from, image_id, emit, sink, on)
+        }
+        Arch::Ppc => lift_with_progress(&frontend_ppc(), placed, from, image_id, emit, sink, on),
     }
 }
 
@@ -687,10 +786,22 @@ pub type Sink<'s> = dyn Fn(usize, File) + Sync + 's;
 pub fn lift_with<T: Target>(
     fe: &T,
     placed: &[Placed],
+    module_of: impl FnMut(usize) -> relift_guest::Module,
+    image_id: [u8; 32],
+    emit: &Emit,
+    sink: &Sink<'_>,
+) -> Result<Vec<Lifted>, String> {
+    lift_with_progress(fe, placed, module_of, image_id, emit, sink, &mut |_| {})
+}
+
+fn lift_with_progress<T: Target>(
+    fe: &T,
+    placed: &[Placed],
     mut module_of: impl FnMut(usize) -> relift_guest::Module,
     image_id: [u8; 32],
     emit: &Emit,
     sink: &Sink<'_>,
+    on: &mut dyn FnMut(Progress),
 ) -> Result<Vec<Lifted>, String> {
     let (force_trampoline, cold) = (emit.force_trampoline, emit.cold);
     let slots = program::bound_slots(placed);
@@ -699,7 +810,7 @@ pub fn lift_with<T: Target>(
     // module, so only one module's working set is alive at once.
     let mut found: Vec<Found> = indexed
         .iter()
-        .map(|&i| find(fe, module_of(i), &slots[i], (i, 0), emit))
+        .map(|&i| find(fe, module_of(i), &slots[i], (i, 0), emit, on, None))
         .collect::<Result<_, String>>()?;
     relift_proc::memlog::phase("discover");
     let mut escapes = escapes_of(fe, &found);
@@ -709,7 +820,7 @@ pub fn lift_with<T: Target>(
             .zip(&found)
             .map(|(e, f)| {
                 let mut c = e.continuations.clone();
-                c.extend(f.clones.iter().copied());
+                c.extend(f.clones.values().flatten().copied());
                 c
             })
             .collect();
@@ -728,7 +839,7 @@ pub fn lift_with<T: Target>(
                 name: None,
             }));
             let was = f.cached;
-            *f = find(fe, module, s, (i, round), emit)?;
+            *f = find(fe, module, s, (i, round), emit, on, Some(f))?;
             f.cached &= was;
         }
         if !changed {
@@ -740,6 +851,10 @@ pub fn lift_with<T: Target>(
         relift_analyze::escape::apply_layout(&mut f.layout, e);
         f.escape = BTreeMap::new();
     }
+    on(Progress::Discovered {
+        functions: found.iter().map(|f| f.layout.functions.len()).sum(),
+        cached: found.iter().filter(|f| f.cached).count(),
+    });
     relift_proc::memlog::phase("escapes");
     let supersets: Vec<relift_analyze::total::Superset> =
         relift_proc::workers::parallel(&indexed, |&i| {
@@ -942,6 +1057,7 @@ fn emit_module(
             shard_bytes: emit.shard_bytes(),
             window: emit.window(),
             entry_guard: !guard_measured_off(),
+            hooks: emit.hooks_in(&from),
             ..Options::default()
         },
         &mut |_, _| {},
@@ -981,7 +1097,7 @@ mod tests {
 
     /// x86-64 code at 0x1000: `a` calls `jmpsave` (which stores its return
     /// address through rdi, as setjmp does), `b` calls `plain`.
-    fn calls_module() -> relift_guest::Module {
+    pub(super) fn calls_module() -> relift_guest::Module {
         let code: Vec<u8> = [
             &[0xe8, 0x05, 0, 0, 0, 0xc3, 0xcc, 0xcc, 0xcc, 0xcc][..], // a: call jmpsave; ret
             &[0x48, 0x8b, 0x14, 0x24, 0x48, 0x89, 0x17, 0x31, 0xc0, 0xc3], // jmpsave
@@ -1015,8 +1131,16 @@ mod tests {
         let fe = frontend_x64();
         let m = calls_module();
         let a = relift_analyze::discover(&fe, &m);
-        let found = find(&fe, m.clone(), &BTreeMap::new(), (0, 0), &Emit::default())
-            .expect("no cache to write");
+        let found = find(
+            &fe,
+            m.clone(),
+            &BTreeMap::new(),
+            (0, 0),
+            &Emit::default(),
+            &mut |_| {},
+            None,
+        )
+        .expect("no cache to write");
         check_found(&fe, &m, &a, &found);
         // Through a cache: the first build outlines and writes it, the
         // second reads the outlines and the same facts from them.
@@ -1028,8 +1152,43 @@ mod tests {
             }),
             ..Emit::default()
         };
-        let first = find(&fe, m.clone(), &BTreeMap::new(), (0, 0), &emit).expect("cache");
-        let second = find(&fe, m.clone(), &BTreeMap::new(), (0, 0), &emit).expect("cache");
+        let mut events = Vec::new();
+        let first = find(
+            &fe,
+            m.clone(),
+            &BTreeMap::new(),
+            (2, 1),
+            &emit,
+            &mut |e| events.push(e),
+            None,
+        )
+        .expect("cache");
+        assert!(matches!(
+            events.first(),
+            Some(Progress::Analyze(
+                2,
+                1,
+                relift_analyze::Progress::Found { .. }
+            ))
+        ));
+        assert!(
+            matches!(events.last(), Some(Progress::Analyze(2, 1, relift_analyze::Progress::Lifted { done, .. })) if *done == first.layout.functions.len())
+        );
+        events.clear();
+        let second = find(
+            &fe,
+            m.clone(),
+            &BTreeMap::new(),
+            (2, 1),
+            &emit,
+            &mut |e| events.push(e),
+            None,
+        )
+        .expect("cache");
+        assert_eq!(
+            events,
+            [Progress::Cached(2, 1, first.layout.functions.len())]
+        );
         assert!(!first.cached && second.cached);
         check_found(&fe, &m, &a, &first);
         check_found(&fe, &m, &a, &second);
@@ -1058,7 +1217,15 @@ mod tests {
             vec![relift_analyze::escape::return_escapes(fe, m, a)],
             "the escapes from each function's facts are the ones from the lifted functions"
         );
-        assert_eq!(found.clones, fe.clone_continuations(a));
+        assert_eq!(
+            found
+                .clones
+                .values()
+                .flatten()
+                .copied()
+                .collect::<BTreeSet<_>>(),
+            fe.clone_continuations(a)
+        );
         let every: BTreeMap<u64, ModeFacts> = a
             .functions
             .values()
@@ -1180,3 +1347,7 @@ mod tests {
         assert_eq!(frontend(cpu::GuestCpu::CortexA57).raw(&module, 0x2000), 0);
     }
 }
+
+#[cfg(test)]
+#[path = "lift_round_tests.rs"]
+mod round_tests;

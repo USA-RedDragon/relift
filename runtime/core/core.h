@@ -84,6 +84,9 @@ RL_RUNTIME_API rl_config *rl_cfg(void);
 /** @brief Reads the environment into rl_cfg(). Called by the runtime's init; tests may call it again. */
 RL_RUNTIME_API void rl_config_load(void);
 
+uint64_t rl_render_tuning_revision(void);
+bool rl_render_tuning_apply(uint64_t revision, const char *lines);
+
 /**
  * @brief What the guest layer tells the core about the guest platform, given
  * to rl_core_init.
@@ -203,6 +206,9 @@ typedef uint64_t rl_guest_clock_fn(void);
 RL_RUNTIME_API void rl_set_guest_clock(rl_guest_clock_fn *fn);
 /** @brief The guest's clock in nanoseconds: the one set with rl_set_guest_clock, else rl_clock_ns. */
 RL_RUNTIME_API uint64_t rl_guest_clock_ns(void);
+
+/** @brief Sets the frame clock for mods. Zero restores the guest clock. */
+RL_RUNTIME_API void rl_set_frame_time_ns(uint64_t ns);
 /** @brief Converts nanoseconds to guest clock ticks (rl_guest_desc.tick_hz). */
 RL_RUNTIME_API uint64_t rl_ns_to_ticks(uint64_t ns);
 /** @brief Converts guest clock ticks to nanoseconds. */
@@ -240,6 +246,8 @@ RL_RUNTIME_API void rl_set_asset_loader(rl_asset_loader fn);
  * loader. Returns the bytes in a malloc'd block (free it) with *len set, or NULL when no place has the file.
  */
 RL_RUNTIME_API void *rl_asset_load(const char *name, size_t *len);
+/** @brief Lists the filesystem paths rl_asset_load searches, excluding any platform loader. */
+RL_RUNTIME_API void rl_asset_paths(const char *name, char *list, size_t size);
 /** @brief The process's memory: the physical footprint on Apple hosts, the resident set on Linux and Android, private bytes on Windows; 0 when unknown. */
 RL_RUNTIME_API uint64_t rl_os_memory_bytes(void);
 
@@ -584,6 +592,7 @@ RL_RUNTIME_API int rl_vm_slots_init(rl_vm *vm, const uint16_t *used, uint32_t co
 RL_RUNTIME_API void rl_vm_kernel_copy(rl_vm *vm, uint64_t dst, uint64_t src, uint64_t size);
 /** @brief Copies host bytes into guest memory ignoring guest permissions. */
 RL_RUNTIME_API void rl_vm_kernel_write(rl_vm *vm, uint64_t dst, const void *src, uint64_t size);
+RL_RUNTIME_API int rl_vm_kernel_write_checked(rl_vm *vm, uint64_t dst, const void *src, uint64_t size);
 /**
  * @brief Write marks (relift/abi_core.h, RL_DIRTY_SHIFT): sets the mark of every page of guest [addr, addr + size),
  * after the caller wrote those bytes, for a write into guest memory not made by a lifted store (a copy the runtime
@@ -679,6 +688,7 @@ RL_RUNTIME_API void rl_dirty_detach(const uint8_t *table);
 
 /** @brief Copies guest bytes out ignoring guest permissions (they must be host readable or are made so). */
 RL_RUNTIME_API void rl_vm_kernel_read(rl_vm *vm, void *dst, uint64_t src, uint64_t size);
+RL_RUNTIME_API int rl_vm_kernel_read_checked(rl_vm *vm, void *dst, uint64_t src, uint64_t size);
 
 /** @brief A host shared-memory object: one set of pages that can be mapped several times. */
 typedef struct rl_shm {
@@ -749,11 +759,16 @@ typedef struct rl_fault {
 /** @brief Whether faults fill rl_fault.host_ret and host_fp_ret (a debug check's reports); off by default. */
 RL_RUNTIME_API void rl_fault_want_rets(bool on);
 
-/** @brief rl_fault.access: the host did not say (or the platform is not read), a load, a store. */
-enum rl_fault_access { RL_FAULT_ACCESS_UNKNOWN, RL_FAULT_ACCESS_READ, RL_FAULT_ACCESS_WRITE };
+/** @brief rl_fault.access: unknown, a load, a store, or an instruction fetch. */
+enum rl_fault_access { RL_FAULT_ACCESS_UNKNOWN, RL_FAULT_ACCESS_READ, RL_FAULT_ACCESS_WRITE, RL_FAULT_ACCESS_EXEC };
+
+RL_RUNTIME_API bool rl_fault_reports_exec_access(void);
 
 /** @brief Installs SIGSEGV and SIGBUS handlers for the space in vm. Idempotent. */
 RL_RUNTIME_API void rl_fault_install(rl_vm *vm);
+#if defined(_WIN32)
+RL_RUNTIME_API bool rl_fault_install_identity(void);
+#endif
 /**
  * @brief The 8-byte aligned guest addresses of the readable guest memory of the space rl_fault_install was given
  * that hold value (the first cap of them into out); returns how many there are.
@@ -767,9 +782,14 @@ RL_RUNTIME_API void rl_fault_log_word_sites(const char *what, uint64_t value);
 /** @brief Gives the calling host thread an alternate signal stack. Idempotent per thread. */
 RL_RUNTIME_API void rl_fault_thread_init(void);
 
+#if defined(RL_CARTRIDGE)
+/** @brief Whether the static cartridge requested no host devices. */
+bool rl_cartridge_headless(void);
+#endif
+
 #ifndef __wasm__
-#if defined(_WIN32)
-/** @brief The jump buffer of a fault catcher: sigjmp_buf where the host has signals, jmp_buf on Windows. */
+#if defined(_WIN32) || defined(RL_CARTRIDGE)
+/** @brief The fault catcher uses jmp_buf on Windows and signal-free hosts. */
 typedef jmp_buf rl_fault_jmp;
 #define RL_FAULT_SETJMP(jb) setjmp(jb)
 #define RL_FAULT_LONGJMP(jb, v) longjmp(jb, v)
@@ -946,6 +966,7 @@ enum rl_rtcode_stop_kind {
 typedef void rl_rtcode_counts_fn(uint64_t *out);
 /** @brief Registers the engine; the program's generated code calls it before the guest starts in builds that link one. */
 RL_RUNTIME_API void rl_rtcode_set_engine(rl_rtcode_run_fn *run, rl_rtcode_counts_fn *counts);
+RL_RUNTIME_API void rl_rtcode_set_identity(int (*generated)(uint64_t addr));
 /** @brief Logs the engine's and the code watch's counters (RELIFT_STATS=1 runs print it at exit). */
 RL_RUNTIME_API void rl_rtcode_report(void);
 /** @brief The registered engine, or NULL. */
@@ -1012,6 +1033,7 @@ struct rl_thread {
     struct rl_sched_cpu *clock;
     /** @brief Set by rl_dispatch_own: the context's dispatch view is a table of its own. */
     bool own_view;
+    void (*release_context)(rl_ctx *c);
 };
 
 /** @brief The calling host thread's runtime thread, NULL for a host-only thread. */
@@ -1175,6 +1197,7 @@ RL_RUNTIME_API void rl_report_reset(void);
  * program names an app, else the working directory.
  */
 RL_RUNTIME_API void rl_report_set_dir(const char *dir);
+RL_RUNTIME_API uint32_t rl_stop_code(rl_ctx *c, const char *kind, const char *fmt, ...) RL_PRINTF(3, 4);
 /**
  * @brief Writes a stop report: kind (such as "missed code") and the one-line
  * summary, the transfer of m when not NULL, the registers of c, the guest
@@ -1197,6 +1220,7 @@ RL_RUNTIME_API int rl_report_write(const char *prefix, const char *text, size_t 
  * folder when report files are written at all.
  */
 RL_RUNTIME_API void rl_report_prepare(void);
+RL_RUNTIME_API void rl_emergency_report(const char *reason);
 
 /**
  * @brief The thread entry of a guest that uses RL_PEND_REDIRECT: runs the
@@ -1206,6 +1230,28 @@ RL_RUNTIME_API void rl_report_prepare(void);
  * set.
  */
 RL_RUNTIME_API int rl_run_from(rl_ctx *c, uint8_t *mem, uint64_t pc);
+
+typedef struct rl_startup rl_startup;
+RL_RUNTIME_API rl_startup *rl_startup_begin(void);
+RL_RUNTIME_API rl_startup *rl_startup_replace(void);
+RL_RUNTIME_API rl_startup *rl_startup_current(void);
+RL_RUNTIME_API void rl_startup_read_barrier(void);
+RL_RUNTIME_API int rl_startup_reject(rl_startup *tx);
+RL_RUNTIME_API void rl_startup_abort(rl_startup *tx);
+RL_RUNTIME_API int rl_startup_commit(rl_startup *tx);
+RL_RUNTIME_API int rl_startup_units(rl_startup *tx, const rl_unit *const *units, uint32_t count);
+RL_RUNTIME_API int rl_startup_flat(rl_startup *tx, uint64_t lo, uint64_t hi, const rl_unit *const *units, uint32_t count,
+                                   const uint8_t *image_id);
+RL_RUNTIME_API int rl_startup_windows(rl_startup *tx, const uint64_t *ranges, uint32_t range_count,
+                                      const rl_unit *const *units, uint32_t count, const uint8_t *image_id);
+RL_RUNTIME_API int rl_startup_maps(rl_startup *tx, const rl_unit *const *units, uint32_t count);
+RL_RUNTIME_API int rl_startup_code_maps(rl_startup *tx, const rl_code_map *const *maps, uint32_t count, rl_fn cold_first);
+RL_RUNTIME_API int rl_startup_set(rl_startup *tx, uint64_t addr, rl_fn fn);
+typedef struct rl_startup_watch rl_startup_watch;
+RL_RUNTIME_API rl_startup_watch *rl_startup_watch_begin(rl_startup *tx, rl_vm *vm, rl_cw_verify_fn *verify);
+RL_RUNTIME_API int rl_startup_watch_file(rl_startup_watch *watch, uint64_t addr, uint64_t size);
+RL_RUNTIME_API rl_fn rl_startup_find(rl_startup *tx, uint64_t addr);
+RL_RUNTIME_API int rl_startup_defer(rl_startup *tx, void (*publish)(void *), void (*discard)(void *), void *data);
 
 /** @brief Registers units into the dispatch table. Call after rl_core_init and before any guest thread starts. Returns 0 or -1 (a unit failed its checks). */
 RL_RUNTIME_API int rl_units_register(const rl_unit *const *units, uint32_t count);
@@ -1233,6 +1279,7 @@ RL_RUNTIME_API int rl_code_class(uint64_t a, const char **module);
 RL_RUNTIME_API rl_fn rl_core_cold(uint64_t target);
 /** @brief Widens the dispatch table to cover guest code [lo, hi), so units loaded later fit without moving it. Call before any guest thread starts. Returns 0 or -1. */
 RL_RUNTIME_API int rl_dispatch_reserve(uint64_t lo, uint64_t hi);
+RL_RUNTIME_API int rl_dispatch_reserve_with_maps(uint64_t lo, uint64_t hi, const rl_unit *const *units, uint32_t count);
 /**
  * @brief Declares the guest's code as count ranges [ranges[2i], ranges[2i+1]) below 2^RL_CODE_WIN_BITS, for a guest
  * whose code lies far apart (relift/abi_core.h, code windows): the dispatch table then covers only the 4 MiB windows
@@ -1241,6 +1288,10 @@ RL_RUNTIME_API int rl_dispatch_reserve(uint64_t lo, uint64_t hi);
  * are refused under windows. Returns 0 or -1.
  */
 RL_RUNTIME_API int rl_dispatch_windows(const uint64_t *ranges, uint32_t count);
+RL_RUNTIME_API int rl_units_register_flat(uint64_t lo, uint64_t hi, const rl_unit *const *units, uint32_t count,
+                                         const uint8_t *image_id);
+RL_RUNTIME_API int rl_units_register_windows(const uint64_t *ranges, uint32_t range_count, const rl_unit *const *units,
+                                             uint32_t unit_count, const uint8_t *image_id);
 /** @brief Sets the dispatch slot of guest address a to fn (NULL: a miss), for guest layers that bind code at run time. Returns 0, or -1 when a is outside the table or misaligned. */
 RL_RUNTIME_API int rl_dispatch_set(uint64_t a, rl_fn fn);
 /**
@@ -1298,6 +1349,9 @@ RL_RUNTIME_API void rl_dispatch_set_host_wrap(rl_fn wrap);
 /** @brief The host function of the wrapped override entry that covers guest address a, or NULL. Lock-free. */
 RL_RUNTIME_API rl_fn rl_dispatch_host_fn(uint64_t a);
 
+/** @brief The value in the layer rl_settings_save writes, including a pending frame value. False if unset. */
+bool rl_settings_save_layer_text(const char *key, char *out, size_t size);
+
 /** @brief True when an input script drives this run (relift/ports.h): it holds steps or follows a file. */
 bool rl_ports_script_in_use(void);
 
@@ -1305,6 +1359,9 @@ bool rl_ports_script_in_use(void);
 RL_RUNTIME_API uint8_t *rl_mem_base(void);
 /** @brief Sets the guest memory base (the guest layer calls this after it reserves the space). */
 RL_RUNTIME_API void rl_set_mem_base(uint8_t *base);
+
+struct rl_setting_def;
+bool rl_settings_port_default(struct rl_setting_def *def, const char *text, char **binding);
 
 typedef enum rl_file_save_result {
     RL_FILE_SAVE_FAILED,             /**< Not replaced; old image intact (or still absent). */
@@ -1326,6 +1383,7 @@ typedef struct rl_file_save {
     FILE *file;
     const char *path;
     rl_file_save_result begin_error;
+    bool retain_on_failure, quiet;
 #if defined(_WIN32)
     wchar_t *target, *tmp;
 #else
@@ -1339,6 +1397,15 @@ typedef struct rl_file_save {
  * end consumes it. If NULL is returned, end is optional and reports the begin outcome, including a cleanup failure.
  */
 RL_RUNTIME_API FILE *rl_file_save_begin(rl_file_save *save, const char *path, const char *stage);
+/** @brief Open an update transaction at a reserved, exact stage name (removes a stale stage first).
+ * The caller must hold an interprocess lock that owns that name. */
+FILE *rl_file_save_begin_recoverable(rl_file_save *save, const char *path, const char *stage);
+/** @brief Adopt a safely opened existing stage. On failure, the caller still owns the stream. */
+bool rl_file_save_resume_recoverable(rl_file_save *save, const char *path, const char *stage, FILE *file);
+/** @brief Flush and sync staged contents without publishing. */
+bool rl_file_save_sync(FILE *file);
+/** @brief Discards a reserved stage name if it exists. Requires the same interprocess lock. */
+bool rl_file_save_clear_recoverable(const char *stage);
 /**
  * @brief If ok, flushes, syncs and closes the stream, then atomically replaces the destination.
  * Failures before replacement leave the previous image intact. Durability and cleanup failures log a warning.
@@ -1346,6 +1413,14 @@ RL_RUNTIME_API FILE *rl_file_save_begin(rl_file_save *save, const char *path, co
 RL_RUNTIME_API rl_file_save_result rl_file_save_end(rl_file_save *save, bool ok);
 /** @brief Like rl_file_save_end, but discards an identical temporary without syncing or replacing the old file. */
 RL_RUNTIME_API rl_file_save_result rl_file_save_end_if_changed(rl_file_save *save, bool ok);
+RL_RUNTIME_API FILE *rl_file_save_begin_mkdirs(rl_file_save *save, const char *path);
+typedef struct rl_file_save_guard {
+    bool (*owns_stage)(const rl_file_save *, void *);
+    bool (*can_publish)(void *);
+    void *user;
+    bool exclusive;
+} rl_file_save_guard;
+RL_RUNTIME_API rl_file_save_result rl_file_save_end_checked(rl_file_save *save, bool ok, const rl_file_save_guard *guard);
 /** @brief Convert a path from the C main() argv encoding to the save API's encoding. */
 RL_RUNTIME_API bool rl_file_save_cli_path(char *out, size_t size, const char *arg);
 /* A Windows path can take up to three UTF-8 bytes per Windows UTF-16 code unit. */
@@ -1356,9 +1431,25 @@ RL_RUNTIME_API bool rl_file_save_cli_path(char *out, size_t size, const char *ar
 #endif
 /** @brief Open a saved image for binary reading. Save paths are UTF-8 on Windows. */
 RL_RUNTIME_API FILE *rl_file_save_open(const char *path);
+#if defined(_WIN32)
+RL_RUNTIME_API wchar_t *rl_file_save_wide_path(const char *path);
+#endif
+/** @brief Create missing parent directories of a save path in save-path encoding. */
+RL_RUNTIME_API bool rl_file_save_make_parents(const char *path);
 /** @brief Atomically write a whole image, creating parent directories as needed. */
 RL_RUNTIME_API rl_file_save_result rl_file_save_write(const char *path, const void *data, size_t len);
 /** @brief Like rl_file_save_write, but fails if any entry already occupies path. */
 RL_RUNTIME_API rl_file_save_result rl_file_save_write_exclusive(const char *path, const void *data, size_t len);
+
+/** @brief Maps an ordered menu position to its stable setting index. */
+uint32_t rl_settings_choice_at(const char *key, uint32_t position);
+/** @brief Returns the short name in the effective Auto caption. */
+const char *rl_settings_upscale_caption(uint32_t choice);
+/** @brief Returns the automatic sample filter at the last presentation size, or -1 before presentation. */
+int rl_post_auto_filter(void);
+bool rl_post_pixel_art(void);
+void rl_post_publish_screenfx(bool available);
+void rl_post_publish_auto_filter(int filter);
+void rl_fg_publish_auto_multiplier(uint32_t multiplier);
 
 #endif

@@ -7,9 +7,10 @@
  * (RL_VM_DISCARD) releases whole host pages and zeroes the guest pages of
  * partly covered host pages, so mapping needs no work.
  */
-#include "core.h"
+#include "vm_init.h"
 
 #include <errno.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,6 +20,7 @@
 #endif
 
 #if defined(_WIN32)
+#include <relift/finish.h>
 #include <windows.h>
 
 #define PROT_NONE 0
@@ -41,23 +43,34 @@
 #include <mach/mach.h>
 #endif
 
+#if !defined(_WIN32)
+static void os_advise_huge(void *p, uint64_t len)
+{
+#if defined(MADV_HUGEPAGE)
+    (void)madvise(p, len, MADV_HUGEPAGE);
+#else
+    (void)p;
+    (void)len;
+#endif
+}
+#endif
+
+#if defined(_WIN32)
+#include "vm_win.h"
+#else
 static void *os_reserve(uint64_t len)
 {
-#if defined(_WIN32)
-    return VirtualAlloc(NULL, len, MEM_RESERVE, PAGE_NOACCESS);
-#else
     void *p = mmap(NULL, len, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-    return p == MAP_FAILED ? NULL : p;
-#endif
+    if (p == MAP_FAILED)
+        return NULL;
+    os_advise_huge(p, len);
+    return p;
 }
 
 #if defined(RL_NATIVE_EXEC)
 /** @brief Reserves [p, p + len) at that address, or returns NULL when any of it is taken. */
 static void *os_reserve_at(void *p, uint64_t len)
 {
-#if defined(_WIN32)
-    return VirtualAlloc(p, len, MEM_RESERVE, PAGE_NOACCESS);
-#else
     void *r = mmap(p, len, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
     if (r == MAP_FAILED)
         return NULL;
@@ -66,43 +79,35 @@ static void *os_reserve_at(void *p, uint64_t len)
         return NULL;
     }
     return r;
-#endif
+}
+#else
+static void *os_reserve_at(void *p, uint64_t len)
+{
+    (void)p;
+    (void)len;
+    return NULL;
 }
 #endif
 
 static void os_release(void *p, uint64_t len)
 {
-#if defined(_WIN32)
-    (void)len;
-    VirtualFree(p, 0, MEM_RELEASE);
-#else
     munmap(p, len);
-#endif
 }
 
-static int os_protect(void *p, uint64_t len, int prot)
+static int os_protect(void *p, uint64_t len, int prot, uint64_t granule)
 {
-#if defined(_WIN32)
-    DWORD w = prot & PROT_WRITE ? PAGE_READWRITE : prot & PROT_READ ? PAGE_READONLY : PAGE_NOACCESS;
-    DWORD old;
-    if (VirtualProtect(p, len, w, &old))
-        return 0;
-    if (!VirtualAlloc(p, len, MEM_COMMIT, PAGE_NOACCESS))
-        return -1;
-    return VirtualProtect(p, len, w, &old) ? 0 : -1;
-#else
+    (void)granule;
     return mprotect(p, len, prot);
-#endif
 }
 
 static int os_decommit(void *p, uint64_t len)
 {
-#if defined(_WIN32)
-    return VirtualFree(p, len, MEM_DECOMMIT) ? 0 : -1;
-#else
-    return mmap(p, len, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0) == MAP_FAILED ? -1 : 0;
-#endif
+    if (mmap(p, len, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0) == MAP_FAILED)
+        return -1;
+    os_advise_huge(p, len);
+    return 0;
 }
+#endif
 
 static const char *os_error(void)
 {
@@ -177,61 +182,91 @@ int rl_vm_init(rl_vm *vm, unsigned bits, uint64_t host_page)
     return rl_vm_init_size(vm, 1ull << bits, host_page);
 }
 
-int rl_vm_init_size(rl_vm *vm, uint64_t size, uint64_t host_page)
+static uint64_t vm_host_page(uint64_t host_page, uint64_t real, uint64_t guest_page)
 {
-    uint64_t real = rl_os_page_size();
-    const rl_guest_desc *g = rl_core_guest();
-    memset(vm, 0, sizeof *vm);
-    if (!g || size == 0 || (g->address_bits < 64 && size > 1ull << g->address_bits))
-        return -1;
+    static atomic_flag warned = ATOMIC_FLAG_INIT;
+    bool configured = host_page == 0 && rl_cfg()->host_page != 0;
     if (host_page == 0)
         host_page = rl_cfg()->host_page;
     if (host_page < real)
         host_page = real;
-    if (host_page < g->page_size)
-        host_page = g->page_size;
-    if (host_page & (host_page - 1))
+    if (host_page < guest_page) {
+        if (configured && !atomic_flag_test_and_set_explicit(&warned, memory_order_relaxed))
+            fprintf(stderr, "relift: RELIFT_HOST_PAGE raised from %llu to %llu for guest page size\n",
+                    (unsigned long long)host_page, (unsigned long long)guest_page);
+        host_page = guest_page;
+    }
+    return host_page;
+}
+
+int rl_vm_init_alloc(rl_vm *vm, uint64_t lo, uint64_t size, uint64_t host_page, void *(*allocate)(size_t, size_t))
+{
+    uint64_t real = rl_os_page_size();
+    const rl_guest_desc *g = rl_core_guest();
+    memset(vm, 0, sizeof *vm);
+    if (!g || size <= lo || (g->address_bits < 64 && size > 1ull << g->address_bits))
+        return -1;
+    host_page = vm_host_page(host_page, real, g->page_size);
+    if ((host_page & (host_page - 1)) || ((lo | size) & (host_page - 1)) || (lo && lo < RL_VM_GUARD_LO))
+        return -1;
+    uint64_t marks = !lo && g->write_marks ? size >> RL_DIRTY_SHIFT : 0;
+    uint64_t below = marks ? RL_DIRTY_OFF : RL_VM_GUARD_LO;
+    uint64_t overhead = below + RL_VM_GUARD_HI + (lo ? 0 : host_page);
+    if (marks > RL_DIRTY_CAP || size - lo > UINT64_MAX - overhead)
+        return -1;
+    uint64_t len = size - lo + overhead;
+    void *p = lo ? os_reserve_at((void *)(uintptr_t)(lo - below), len) : os_reserve(len);
+    if (!p)
         return -1;
     vm->host_page = host_page;
     vm->guest_page = g->page_size;
-    if (size & (host_page - 1))
-        return -1;
     vm->size = size;
-    uint64_t marks = g->write_marks ? size >> RL_DIRTY_SHIFT : 0, below = marks ? RL_DIRTY_OFF : RL_VM_GUARD_LO;
-    if (marks > RL_DIRTY_CAP)
-        return -1;
-    vm->map_len = below + vm->size + RL_VM_GUARD_HI + host_page;
-    void *p = os_reserve(vm->map_len);
-    if (!p) {
-        vm->map_len = 0;
-        return -1;
-    }
     vm->map_start = p;
-    vm->base = (uint8_t *)(uintptr_t)align_up((uintptr_t)p + below, host_page);
+    vm->map_len = len;
+    vm->native_exec = lo != 0;
+    if (!lo)
+        vm->base = (uint8_t *)(uintptr_t)align_up((uintptr_t)p + below, host_page);
     if (marks) {
         vm->dirty = vm->base - RL_DIRTY_OFF;
-        if (os_protect(vm->dirty, align_up(marks, host_page), PROT_READ | PROT_WRITE) != 0) {
-            os_release(p, vm->map_len);
-            memset(vm, 0, sizeof *vm);
-            return -1;
-        }
-        rl_dirty_attach(vm->dirty, marks);
+        if (os_protect(vm->dirty, align_up(marks, host_page), PROT_READ | PROT_WRITE, 0) != 0)
+            goto fail;
     }
     vm->cap = 64;
-    vm->blocks = calloc(vm->cap, sizeof *vm->blocks);
-    if (!vm->blocks) {
-        os_release(p, vm->map_len);
-        return -1;
-    }
+    vm->blocks = allocate(vm->cap, sizeof *vm->blocks);
+    pthread_mutexattr_t a;
+    if (!vm->blocks || pthread_mutexattr_init(&a))
+        goto fail;
+    int rc = pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
+    if (!rc)
+        rc = pthread_mutex_init(&vm->lock, &a);
+    pthread_mutexattr_destroy(&a);
+    if (rc)
+        goto fail;
     vm->blocks[0] = (rl_vm_block){ 0, vm->size, 0, RL_VM_NONE, 0 };
     vm->count = 1;
-    pthread_mutexattr_t a;
-    pthread_mutexattr_init(&a);
-    pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
-    pthread_mutex_init(&vm->lock, &a);
-    pthread_mutexattr_destroy(&a);
+    if (marks)
+        rl_dirty_attach(vm->dirty, marks);
     regions_make(vm);
     return 0;
+fail:
+    free(vm->blocks);
+    os_release(p, len);
+    memset(vm, 0, sizeof *vm);
+    return -1;
+}
+
+int rl_vm_init_size(rl_vm *vm, uint64_t size, uint64_t host_page)
+{
+    return rl_vm_init_alloc(vm, 0, size, host_page, calloc);
+}
+
+int rl_vm_init_identity(rl_vm *vm, uint64_t lo, uint64_t size, uint64_t host_page)
+{
+    if (!lo) {
+        memset(vm, 0, sizeof *vm);
+        return -1;
+    }
+    return rl_vm_init_alloc(vm, lo, size, host_page, calloc);
 }
 
 uint8_t *rl_addr_tbl[RL_SLOT_COUNT];
@@ -266,61 +301,6 @@ int rl_vm_slots_init(rl_vm *vm, const uint16_t *used, uint32_t count)
     vm->slot_count = count + 1;
     return 0;
 }
-
-#if defined(RL_NATIVE_EXEC)
-int rl_vm_init_identity(rl_vm *vm, uint64_t lo, uint64_t size, uint64_t host_page)
-{
-    uint64_t real = rl_os_page_size();
-    const rl_guest_desc *g = rl_core_guest();
-    memset(vm, 0, sizeof *vm);
-    if (!g || size <= lo || (g->address_bits < 64 && size > 1ull << g->address_bits))
-        return -1;
-    if (host_page == 0)
-        host_page = rl_cfg()->host_page;
-    if (host_page < real)
-        host_page = real;
-    if (host_page < g->page_size)
-        host_page = g->page_size;
-    if ((host_page & (host_page - 1)) || ((lo | size) & (host_page - 1)) || lo < RL_VM_GUARD_LO)
-        return -1;
-    vm->host_page = host_page;
-    vm->guest_page = g->page_size;
-    vm->size = size;
-    vm->map_len = RL_VM_GUARD_LO + (size - lo) + RL_VM_GUARD_HI;
-    void *p = os_reserve_at((void *)(uintptr_t)(lo - RL_VM_GUARD_LO), vm->map_len);
-    if (!p) {
-        vm->map_len = 0;
-        return -1;
-    }
-    vm->map_start = p;
-    vm->base = NULL;
-    vm->native_exec = true;
-    vm->cap = 64;
-    vm->blocks = calloc(vm->cap, sizeof *vm->blocks);
-    if (!vm->blocks) {
-        os_release(p, vm->map_len);
-        return -1;
-    }
-    vm->blocks[0] = (rl_vm_block){ 0, vm->size, 0, RL_VM_NONE, 0 };
-    vm->count = 1;
-    pthread_mutexattr_t a;
-    pthread_mutexattr_init(&a);
-    pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
-    pthread_mutex_init(&vm->lock, &a);
-    pthread_mutexattr_destroy(&a);
-    regions_make(vm);
-    return 0;
-}
-#else
-int rl_vm_init_identity(rl_vm *vm, uint64_t lo, uint64_t size, uint64_t host_page)
-{
-    memset(vm, 0, sizeof *vm);
-    (void)lo;
-    (void)size;
-    (void)host_page;
-    return -1;
-}
-#endif
 
 #if defined(__linux__)
 /** @brief One line of /proc/self/maps. */
@@ -522,14 +502,28 @@ static void merge_around(rl_vm *vm, uint32_t i)
     }
 }
 
-/** @brief The union of the guest permissions over [hp_start, hp_end) as host protection, before the code watch. */
-static int union_guest(const rl_vm *vm, uint64_t hp_start, uint64_t hp_end)
+static uint32_t range_perm(const rl_vm *vm, uint64_t hp_start, uint64_t hp_end)
 {
     uint32_t perm = 0;
     if (hp_end > vm->size)
         hp_end = vm->size;
     for (uint32_t i = find(vm, hp_start); i < vm->count && vm->blocks[i].addr < hp_end; i++)
         perm |= vm->blocks[i].perm;
+    return perm;
+}
+
+static int union_guest(const rl_vm *vm, uint64_t start, uint64_t end)
+{
+    return prot_of(vm, range_perm(vm, start, end));
+}
+
+static int replacement_prot(const rl_vm *vm, uint64_t page, uint64_t addr, uint64_t end, uint32_t perm)
+{
+    uint64_t next = page + vm->host_page;
+    if (page < addr)
+        perm |= range_perm(vm, page, addr);
+    if (end < next)
+        perm |= range_perm(vm, end, next);
     return prot_of(vm, perm);
 }
 
@@ -572,7 +566,7 @@ static bool imported(const rl_vm *vm, uint64_t addr, uint64_t len)
 
 static int os_protect_one(rl_vm *vm, uint64_t addr, uint64_t len, int prot)
 {
-    if (os_protect(vm->base + addr, len, prot) != 0) {
+    if (os_protect(vm->base + addr, len, prot, vm->host_page) != 0) {
         rl_log(RL_LOG_ERROR, "vm", "protect(0x%llx, 0x%llx, %d) failed: %s", (unsigned long long)addr,
                (unsigned long long)len, prot, os_error());
         return -1;
@@ -633,7 +627,7 @@ static int vm_host_reapply_c(rl_vm *vm, uint64_t addr, uint64_t size)
         int prot = page_prot(vm, p);
         if ((prot & (PROT_READ | PROT_WRITE)) != (PROT_READ | PROT_WRITE) && imported(vm, p, hp))
             prot = PROT_READ | PROT_WRITE;
-        if (os_protect(vm->base + p, hp, prot) != 0)
+        if (os_protect(vm->base + p, hp, prot, hp) != 0)
             rc = -1;
     }
     vm_unlock(vm);
@@ -645,40 +639,41 @@ static int vm_host_access_c(rl_vm *vm, uint64_t addr, uint64_t size, bool access
 {
     if ((addr | size) & (vm->host_page - 1) || !c_contains(vm, addr, size))
         return -1;
-    return os_protect(vm->base + addr, size, access ? PROT_READ | PROT_WRITE : PROT_NONE);
+    return os_protect(vm->base + addr, size, access ? PROT_READ | PROT_WRITE : PROT_NONE, vm->host_page);
 }
 
 static int vm_host_watch_c(rl_vm *vm, uint64_t addr, uint64_t size, bool watch)
 {
     if ((addr | size) & (vm->host_page - 1) || !c_contains(vm, addr, size))
         return -1;
-    return os_protect(vm->base + addr, size, watch ? PROT_READ : PROT_READ | PROT_WRITE);
+    return os_protect(vm->base + addr, size, watch ? PROT_READ : PROT_READ | PROT_WRITE, vm->host_page);
 }
 
 static int apply_range(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm)
 {
-    uint64_t hp = vm->host_page;
-    uint64_t s = align_down(addr, hp), e = align_up(addr + size, hp);
-    uint64_t in_s = align_up(addr, hp), in_e = align_down(addr + size, hp);
-    int rc = 0;
-    if (in_s >= in_e) {
-        for (uint64_t p = s; p < e; p += hp)
-            if (host_protect(vm, p, hp, union_perm(vm, p, p + hp)))
-                rc = -1;
-        return rc;
+    uint64_t hp = vm->host_page, end = addr + size;
+    uint64_t s = align_down(addr, hp), e = align_up(end, hp);
+    int prot = prot_of(vm, perm);
+    bool watched = (prot & PROT_WRITE) && rl_cw_host_masked(vm, s, e - s);
+    for (uint64_t p = s; p < e;) {
+        uint64_t next = p + hp;
+        int access;
+        if (p < addr || next > end) {
+            access = code_mask(vm, p, next, replacement_prot(vm, p, addr, end, perm));
+        } else if (watched) {
+            access = code_mask(vm, p, next, prot);
+        } else {
+            next = align_down(end, hp);
+            access = prot;
+        }
+        if (host_protect(vm, p, next - p, access)) {
+            for (uint64_t q = s; q < next; q += hp)
+                host_protect(vm, q, hp, page_prot(vm, q));
+            return -1;
+        }
+        p = next;
     }
-    if (s < in_s && host_protect(vm, s, hp, union_perm(vm, s, in_s)))
-        rc = -1;
-    if ((prot_of(vm, perm) & PROT_WRITE) && rl_cw_host_masked(vm, in_s, in_e - in_s)) {
-        for (uint64_t p = in_s; p < in_e; p += hp)
-            if (host_protect(vm, p, hp, union_perm(vm, p, p + hp)))
-                rc = -1;
-    } else if (host_protect(vm, in_s, in_e - in_s, prot_of(vm, perm))) {
-        rc = -1;
-    }
-    if (in_e < e && host_protect(vm, in_e, hp, union_perm(vm, in_e, e)))
-        rc = -1;
-    return rc;
+    return 0;
 }
 
 static int discard(rl_vm *vm, uint64_t addr, uint64_t size)
@@ -794,13 +789,14 @@ static void regions_free(const rl_vm *vm)
 static void note_change(rl_vm *vm, uint64_t addr, uint64_t size)
 {
     pthread_mutex_lock(&g_changes_lock);
-    uint64_t gen = __atomic_add_fetch(&vm->map_gen, 1, __ATOMIC_RELEASE);
+    uint64_t gen = __atomic_load_n(&vm->map_gen, __ATOMIC_RELAXED) + 1;
     vm->changes[gen % RL_VM_CHANGES] = (rl_vm_change){ gen, addr, size };
     uint64_t n;
     uint64_t *r = regions_of(vm, UINT64_MAX, &n);
     if (r && size)
         for (uint64_t k = addr >> REGION_SHIFT; k < n && k <= (addr + size - 1) >> REGION_SHIFT; k++)
             r[k] = gen;
+    __atomic_store_n(&vm->map_gen, gen, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&g_changes_lock);
 }
 
@@ -812,6 +808,7 @@ static bool vm_changed_since_c(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t 
 
 static bool vm_changed_since_at_c(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t size, uint64_t *at)
 {
+    vm_lock(vm);
     pthread_mutex_lock(&g_changes_lock);
     uint64_t now = __atomic_load_n(&vm->map_gen, __ATOMIC_ACQUIRE);
     *at = now;
@@ -823,6 +820,7 @@ static bool vm_changed_since_at_c(rl_vm *vm, uint64_t gen, uint64_t addr, uint64
         for (uint64_t k = addr >> REGION_SHIFT; !hit && size && k <= (addr + size - 1) >> REGION_SHIFT; k++)
             hit = k >= n || r[k] > gen;
         pthread_mutex_unlock(&g_changes_lock);
+        vm_unlock(vm);
         return hit;
     }
     for (uint64_t g = gen + 1; !hit && g <= now; g++) {
@@ -830,12 +828,14 @@ static bool vm_changed_since_at_c(rl_vm *vm, uint64_t gen, uint64_t addr, uint64
         hit = k->gen != g || (k->addr < addr + size && addr < k->addr + k->size);
     }
     pthread_mutex_unlock(&g_changes_lock);
+    vm_unlock(vm);
     return hit;
 }
 
 static bool vm_changes_since_c(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t size, uint64_t *at,
                          void (*each)(void *user, uint64_t addr, uint64_t size), void *user)
 {
+    vm_lock(vm);
     pthread_mutex_lock(&g_changes_lock);
     uint64_t now = __atomic_load_n(&vm->map_gen, __ATOMIC_ACQUIRE), end = addr + size;
     *at = now;
@@ -851,6 +851,7 @@ static bool vm_changes_since_c(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t 
             each(user, a > addr ? a : addr, (b < end ? b : end) - (a > addr ? a : addr));
         }
         pthread_mutex_unlock(&g_changes_lock);
+        vm_unlock(vm);
         return told;
     }
     for (uint64_t g = gen + 1; g <= now; g++) {
@@ -864,20 +865,23 @@ static bool vm_changes_since_c(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t 
             each(user, a, b - a);
     }
     pthread_mutex_unlock(&g_changes_lock);
+    vm_unlock(vm);
     return told;
 }
 
 /** @brief rl_vm_set with the lock held. */
 static int set_locked(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm, uint64_t tag, int content)
 {
+    if (reserve(vm, 2))
+        return -1;
     if (content != RL_VM_KEEP)
         rl_cw_written(addr, size);
     if (content == RL_VM_DISCARD && discard(vm, addr, size))
         return -1;
+    if (apply_range(vm, addr, size, perm))
+        return -1;
     if (content == RL_VM_DISCARD)
         rl_dirty_mark_vm(vm, addr, size);
-    if (reserve(vm, 2))
-        return -1;
     split(vm, addr);
     split(vm, addr + size);
     uint32_t i = find(vm, addr);
@@ -888,12 +892,11 @@ static int set_locked(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm, ui
         vm->count -= j - i - 1;
     }
     merge_around(vm, i);
-    return apply_range(vm, addr, size, perm);
+    return 0;
 }
 
 static int vm_set_c(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm, uint64_t tag, int content)
 {
-    note_change(vm, addr, size);
     if ((addr | size) & (vm->guest_page - 1) || size == 0 || !c_contains(vm, addr, size))
         return -1;
     void (*hook)(uint64_t, uint64_t, bool) = __atomic_load_n(&vm->release_hook, __ATOMIC_ACQUIRE);
@@ -902,6 +905,8 @@ static int vm_set_c(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm, uint
     const rl_vm_change_hook *h = change_begin(vm, addr, size, content);
     vm_lock(vm);
     int rc = set_locked(vm, addr, size, perm, tag, content);
+    if (!rc)
+        note_change(vm, addr, size);
     vm_unlock(vm);
     change_end(h);
     return rc;
@@ -931,27 +936,33 @@ static bool vm_uniform_c(const rl_vm *vm, uint64_t addr, uint64_t size, rl_vm_bl
  */
 static bool keep_page(int prot, int need) { return exec_prot() && (prot & exec_prot()) == exec_prot() && !(need & PROT_WRITE); }
 
-static void unlock_range(rl_vm *vm, uint64_t addr, uint64_t size, int need)
+static int unlock_range(rl_vm *vm, uint64_t addr, uint64_t size, int need)
 {
+    int rc = 0;
     uint64_t hp = vm->host_page;
     for (uint64_t p = align_down(addr, hp); p < addr + size; p += hp) {
         int prot = page_prot(vm, p);
-        if (!keep_page(prot, need) && (prot & (PROT_READ | PROT_WRITE)) != (PROT_READ | PROT_WRITE))
-            host_protect(vm, p, hp, PROT_READ | PROT_WRITE);
+        if (!keep_page(prot, need) && (prot & (PROT_READ | PROT_WRITE)) != (PROT_READ | PROT_WRITE) &&
+            host_protect(vm, p, hp, PROT_READ | PROT_WRITE))
+            rc = -1;
     }
+    return rc;
 }
 
-static void relock_range(rl_vm *vm, uint64_t addr, uint64_t size, int need)
+static int relock_range(rl_vm *vm, uint64_t addr, uint64_t size, int need)
 {
+    int rc = 0;
     uint64_t hp = vm->host_page;
     for (uint64_t p = align_down(addr, hp); p < addr + size; p += hp) {
         int prot = page_prot(vm, p);
         if (!keep_page(prot, need) && (prot & (PROT_READ | PROT_WRITE)) != (PROT_READ | PROT_WRITE)) {
-            host_protect(vm, p, hp, prot);
+            if (host_protect(vm, p, hp, prot))
+                rc = -1;
             if (exec_prot() && (prot & exec_prot()) == exec_prot())
                 code_written((char *)vm->base + p, (char *)vm->base + p + hp);
         }
     }
+    return rc;
 }
 
 static void vm_kernel_copy_c(rl_vm *vm, uint64_t dst, uint64_t src, uint64_t size)
@@ -962,10 +973,10 @@ static void vm_kernel_copy_c(rl_vm *vm, uint64_t dst, uint64_t src, uint64_t siz
     const rl_vm_change_hook *hs = change_begin(vm, src, size, RL_VM_KEEP);
     const rl_vm_change_hook *hd = change_begin(vm, dst, size, RL_VM_KEEP);
     vm_lock(vm);
-    unlock_range(vm, src, size, PROT_READ);
-    unlock_range(vm, dst, size, PROT_READ | PROT_WRITE);
-    memmove(vm->base + dst, vm->base + src, size);
-    rl_dirty_mark_vm(vm, dst, size);
+    if (!unlock_range(vm, src, size, PROT_READ) && !unlock_range(vm, dst, size, PROT_READ | PROT_WRITE)) {
+        memmove(vm->base + dst, vm->base + src, size);
+        rl_dirty_mark_vm(vm, dst, size);
+    }
     relock_range(vm, src, size, PROT_READ);
     relock_range(vm, dst, size, PROT_READ | PROT_WRITE);
     vm_unlock(vm);
@@ -973,32 +984,39 @@ static void vm_kernel_copy_c(rl_vm *vm, uint64_t dst, uint64_t src, uint64_t siz
     change_end(hs);
 }
 
-static void vm_kernel_write_c(rl_vm *vm, uint64_t dst, const void *src, uint64_t size)
+static int vm_kernel_write_c(rl_vm *vm, uint64_t dst, const void *src, uint64_t size)
 {
     if (!size)
-        return;
+        return 0;
     rl_cw_written(dst, size);
     const rl_vm_change_hook *h = change_begin(vm, dst, size, RL_VM_KEEP);
     vm_lock(vm);
-    unlock_range(vm, dst, size, PROT_READ | PROT_WRITE);
-    memcpy(vm->base + dst, src, size);
-    rl_dirty_mark_vm(vm, dst, size);
-    relock_range(vm, dst, size, PROT_READ | PROT_WRITE);
+    int rc = unlock_range(vm, dst, size, PROT_READ | PROT_WRITE);
+    if (!rc) {
+        memcpy(vm->base + dst, src, size);
+        rl_dirty_mark_vm(vm, dst, size);
+    }
+    if (relock_range(vm, dst, size, PROT_READ | PROT_WRITE))
+        rc = -1;
     vm_unlock(vm);
     change_end(h);
+    return rc;
 }
 
-static void vm_kernel_read_c(rl_vm *vm, void *dst, uint64_t src, uint64_t size)
+static int vm_kernel_read_c(rl_vm *vm, void *dst, uint64_t src, uint64_t size)
 {
     if (!size)
-        return;
+        return 0;
     const rl_vm_change_hook *h = change_begin(vm, src, size, RL_VM_KEEP);
     vm_lock(vm);
-    unlock_range(vm, src, size, PROT_READ);
-    memcpy(dst, vm->base + src, size);
-    relock_range(vm, src, size, PROT_READ);
+    int rc = unlock_range(vm, src, size, PROT_READ);
+    if (!rc)
+        memcpy(dst, vm->base + src, size);
+    if (relock_range(vm, src, size, PROT_READ))
+        rc = -1;
     vm_unlock(vm);
     change_end(h);
+    return rc;
 }
 
 #if defined(_WIN32)
@@ -1034,12 +1052,25 @@ void rl_shm_destroy(rl_shm *s)
 
 static int vm_map_shm_c(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
 {
-    note_change(vm, addr, size);
-    (void)vm;
-    (void)addr;
-    (void)size;
-    (void)s;
-    return -1;
+    if (!size || ((addr | size) & (vm->host_page - 1)) || !s || !s->handle || size > s->size ||
+        !c_contains(vm, addr, size))
+        return -1;
+    const rl_vm_change_hook *h = change_begin(vm, addr, size, RL_VM_DISCARD);
+    vm_lock(vm);
+    int rc = os_map_shm(vm, addr, size, s);
+    if (!rc) {
+        rl_dirty_mark_vm(vm, addr, size);
+        note_change(vm, addr, size);
+    }
+    vm_unlock(vm);
+    change_end(h);
+    if (rc == VM_SHM_ROLLBACK_FAILED) {
+        rl_log(RL_LOG_ERROR, "vm", "cannot restore guest mapping after shared remap at 0x%llx (%llu bytes)",
+               (unsigned long long)addr, (unsigned long long)size);
+        rl_stop("vm", "cannot restore guest mapping after shared remap at 0x%llx (%llu bytes)",
+                (unsigned long long)addr, (unsigned long long)size);
+    }
+    return rc;
 }
 #elif defined(__APPLE__)
 int rl_shm_create(rl_shm *s, uint64_t size)
@@ -1077,17 +1108,12 @@ void rl_shm_destroy(rl_shm *s)
     s->fd = -1;
 }
 
-static int vm_map_shm_c(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
+static int os_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
 {
-    note_change(vm, addr, size);
-    if (((addr | size) & (vm->host_page - 1)) || size > s->size || !c_contains(vm, addr, size))
-        return -1;
     vm_address_t at = (vm_address_t)(uintptr_t)(vm->base + addr);
-    const rl_vm_change_hook *h = change_begin(vm, addr, size, RL_VM_DISCARD);
     kern_return_t kr = vm_map(mach_task_self(), &at, (vm_size_t)size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE,
                               (mach_port_t)(uintptr_t)s->handle, 0, FALSE, VM_PROT_NONE, VM_PROT_READ | VM_PROT_WRITE,
                               VM_INHERIT_NONE);
-    change_end(h);
     return kr == KERN_SUCCESS ? 0 : -1;
 }
 #else
@@ -1138,50 +1164,59 @@ void rl_shm_destroy(rl_shm *s)
     s->fd = -1;
 }
 
+static int os_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
+{
+    void *p = mmap(vm->base + addr, size, PROT_NONE, MAP_SHARED | MAP_FIXED, s->fd, 0);
+    return p == MAP_FAILED ? -1 : 0;
+}
+#endif
+
+#if !defined(_WIN32)
 static int vm_map_shm_c(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
 {
-    note_change(vm, addr, size);
-    if (((addr | size) & (vm->host_page - 1)) || size > s->size || !c_contains(vm, addr, size))
+    if (!size || ((addr | size) & (vm->host_page - 1)) || size > s->size || !c_contains(vm, addr, size))
         return -1;
     const rl_vm_change_hook *h = change_begin(vm, addr, size, RL_VM_DISCARD);
-    void *p = mmap(vm->base + addr, size, PROT_NONE, MAP_SHARED | MAP_FIXED, s->fd, 0);
-    rl_dirty_mark_vm(vm, addr, size);
+    vm_lock(vm);
+    int rc = os_map_shm(vm, addr, size, s);
+    if (!rc) {
+        rl_dirty_mark_vm(vm, addr, size);
+        note_change(vm, addr, size);
+    }
+    vm_unlock(vm);
     change_end(h);
-    return p == MAP_FAILED ? -1 : 0;
-}
-#endif
-
-static int vm_map_file_c(rl_vm *vm, uint64_t addr, uint64_t size, int fd, uint64_t off)
-{
-    __atomic_add_fetch(&vm->map_gen, 1, __ATOMIC_RELEASE);
-    if (((addr | size | off) & (vm->host_page - 1)) || !c_contains(vm, addr, size))
-        return -1;
-#if defined(_WIN32)
-    (void)fd;
-    return -1;
-#else
-    const rl_vm_change_hook *h = change_begin(vm, addr, size, RL_VM_DISCARD);
-    void *p = mmap(vm->base + addr, size, PROT_NONE, MAP_PRIVATE | MAP_FIXED, fd, (off_t)off);
-    change_end(h);
-    return p == MAP_FAILED ? -1 : 0;
-#endif
+    return rc;
 }
 
-static int vm_map_fd_c(rl_vm *vm, uint64_t addr, uint64_t size, int fd, uint64_t off)
-{
-    __atomic_add_fetch(&vm->map_gen, 1, __ATOMIC_RELEASE);
-    if (((addr | size | off) & (vm->host_page - 1)) || !c_contains(vm, addr, size))
-        return -1;
+#endif
+
 #if defined(_WIN32)
+static int vm_map_file_c(rl_vm *vm, uint64_t addr, uint64_t size, int fd, uint64_t off, bool shared)
+{
+    (void)vm;
+    (void)addr;
+    (void)size;
     (void)fd;
+    (void)off;
+    (void)shared;
     return -1;
+}
 #else
+static int vm_map_file_c(rl_vm *vm, uint64_t addr, uint64_t size, int fd, uint64_t off, bool shared)
+{
+    if (!size || ((addr | size | off) & (vm->host_page - 1)) || !c_contains(vm, addr, size))
+        return -1;
     const rl_vm_change_hook *h = change_begin(vm, addr, size, RL_VM_DISCARD);
-    void *p = mmap(vm->base + addr, size, PROT_NONE, MAP_SHARED | MAP_FIXED, fd, (off_t)off);
+    vm_lock(vm);
+    int flags = (shared ? MAP_SHARED : MAP_PRIVATE) | MAP_FIXED;
+    void *p = mmap(vm->base + addr, size, PROT_NONE, flags, fd, (off_t)off);
+    if (p != MAP_FAILED)
+        note_change(vm, addr, size);
+    vm_unlock(vm);
     change_end(h);
     return p == MAP_FAILED ? -1 : 0;
-#endif
 }
+#endif
 
 /** @brief rl_vm_in for the wrappers below: a range outside the space (or a slot never mapped) is refused. */
 #define SLOT_IN(addr, size, c, fail)                                                                                        \
@@ -1216,7 +1251,7 @@ bool rl_vm_changed_since(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t size)
 
 bool rl_vm_changed_since_at(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t size, uint64_t *at)
 {
-    SLOT_IN(addr, size, c, (*at = vm->map_gen, true));
+    SLOT_IN(addr, size, c, (*at = __atomic_load_n(&vm->map_gen, __ATOMIC_ACQUIRE), true));
     return vm_changed_since_at_c(vm, gen, c, size, at);
 }
 
@@ -1237,7 +1272,7 @@ static void each_out(void *user, uint64_t addr, uint64_t size)
 bool rl_vm_changes_since(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t size, uint64_t *at,
                          void (*each)(void *user, uint64_t addr, uint64_t size), void *user)
 {
-    SLOT_IN(addr, size, c, (*at = vm->map_gen, false));
+    SLOT_IN(addr, size, c, (*at = __atomic_load_n(&vm->map_gen, __ATOMIC_ACQUIRE), false));
     if (!vm->slot)
         return vm_changes_since_c(vm, gen, c, size, at, each, user);
     out_each o = { vm, each, user };
@@ -1312,14 +1347,24 @@ void rl_vm_kernel_copy(rl_vm *vm, uint64_t dst, uint64_t src, uint64_t size)
 
 void rl_vm_kernel_write(rl_vm *vm, uint64_t dst, const void *src, uint64_t size)
 {
-    SLOT_IN(dst, size, d, );
-    vm_kernel_write_c(vm, d, src, size);
+    (void)rl_vm_kernel_write_checked(vm, dst, src, size);
+}
+
+int rl_vm_kernel_write_checked(rl_vm *vm, uint64_t dst, const void *src, uint64_t size)
+{
+    SLOT_IN(dst, size, d, -1);
+    return vm_kernel_write_c(vm, d, src, size);
 }
 
 void rl_vm_kernel_read(rl_vm *vm, void *dst, uint64_t src, uint64_t size)
 {
-    SLOT_IN(src, size, s, );
-    vm_kernel_read_c(vm, dst, s, size);
+    (void)rl_vm_kernel_read_checked(vm, dst, src, size);
+}
+
+int rl_vm_kernel_read_checked(rl_vm *vm, void *dst, uint64_t src, uint64_t size)
+{
+    SLOT_IN(src, size, s, -1);
+    return vm_kernel_read_c(vm, dst, s, size);
 }
 
 int rl_vm_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *sh)
@@ -1331,11 +1376,11 @@ int rl_vm_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *sh)
 int rl_vm_map_fd(rl_vm *vm, uint64_t addr, uint64_t size, int fd, uint64_t off)
 {
     SLOT_IN(addr, size, c, -1);
-    return vm_map_fd_c(vm, c, size, fd, off);
+    return vm_map_file_c(vm, c, size, fd, off, true);
 }
 
 int rl_vm_map_file(rl_vm *vm, uint64_t addr, uint64_t size, int fd, uint64_t off)
 {
     SLOT_IN(addr, size, c, -1);
-    return vm_map_file_c(vm, c, size, fd, off);
+    return vm_map_file_c(vm, c, size, fd, off, false);
 }

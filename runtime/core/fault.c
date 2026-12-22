@@ -67,11 +67,13 @@ static bool run_hooks(const rl_fault *f)
 }
 
 #if defined(_WIN32)
-/** @brief The access of an access violation record: ExceptionInformation[0] is 0 for a read, 1 for a write. */
+/** @brief The access of an access violation record: ExceptionInformation[0] is 0 for a read, 1 for a write, 8 for a fetch. */
 static int win_access(const EXCEPTION_RECORD *er)
 {
     if (er->ExceptionInformation[0] == 0)
         return RL_FAULT_ACCESS_READ;
+    if (er->ExceptionInformation[0] == 8)
+        return RL_FAULT_ACCESS_EXEC;
     return er->ExceptionInformation[0] == 1 ? RL_FAULT_ACCESS_WRITE : RL_FAULT_ACCESS_UNKNOWN;
 }
 
@@ -94,15 +96,24 @@ static LONG CALLBACK handler(EXCEPTION_POINTERS *ep)
         f.guest_addr = guest_of(a, &f);
     }
     /* a fetch (an execute violation) from guest memory is a host bug, never a guest access: as on POSIX below */
-    if (f.in_guest && er->ExceptionInformation[0] != 8 && run_hooks(&f))
+    if (f.in_guest && f.access != RL_FAULT_ACCESS_EXEC && run_hooks(&f))
         return EXCEPTION_CONTINUE_EXECUTION;
     if (t_catch) {
         rl_fault_catch *c = t_catch;
         t_catch = NULL;
+        if (!g_vm)
+            f.guest_addr = a;
         c->fault = f;
         RL_FAULT_LONGJMP(c->jb, 1);
     }
     return EXCEPTION_CONTINUE_SEARCH;
+}
+
+bool rl_fault_install_identity(void)
+{
+    if (!g_installed)
+        g_installed = AddVectoredExceptionHandler(1, handler) != NULL;
+    return g_installed != 0;
 }
 
 void rl_fault_thread_init(void)
@@ -130,19 +141,29 @@ static uintptr_t host_pc(void *uc)
 }
 
 #if defined(__aarch64__)
-/** @brief A data abort's syndrome (ESR_ELx): its class is 0x24 or 0x25, and WnR (bit 6) says a write. */
+/** @brief An abort's syndrome: class 0x20 or 0x21 is a fetch; 0x24 or 0x25 is data, with bit 6 set for a write. */
 static int esr_access(uint64_t esr)
 {
     uint64_t ec = esr >> 26 & 0x3f;
+    if (ec == 0x20 || ec == 0x21)
+        return RL_FAULT_ACCESS_EXEC;
     if (ec != 0x24 && ec != 0x25)
         return RL_FAULT_ACCESS_UNKNOWN;
     return esr >> 6 & 1 ? RL_FAULT_ACCESS_WRITE : RL_FAULT_ACCESS_READ;
 }
 #endif
 
+#if defined(__x86_64__) && (defined(__APPLE__) || defined(__linux__))
+static int x86_access(uint64_t error)
+{
+    if (error & 16)
+        return RL_FAULT_ACCESS_EXEC;
+    return error & 2 ? RL_FAULT_ACCESS_WRITE : RL_FAULT_ACCESS_READ;
+}
+#endif
+
 /**
- * @brief What the faulting access did, from the signal's context: the page fault error code's write bit on x86-64,
- * the syndrome's WnR bit on arm64 (Linux keeps it in an esr_context record of the context's reserved area).
+ * @brief Decode the access from the signal context's x86 page-fault error code or arm64 syndrome.
  */
 static int host_access(void *uc)
 {
@@ -152,9 +173,9 @@ static int host_access(void *uc)
 #if defined(__APPLE__) && defined(__aarch64__)
     return esr_access(u->uc_mcontext->__es.__esr);
 #elif defined(__APPLE__) && defined(__x86_64__)
-    return u->uc_mcontext->__es.__err & 2 ? RL_FAULT_ACCESS_WRITE : RL_FAULT_ACCESS_READ;
+    return x86_access(u->uc_mcontext->__es.__err);
 #elif defined(__linux__) && defined(__x86_64__)
-    return u->uc_mcontext.gregs[REG_ERR] & 2 ? RL_FAULT_ACCESS_WRITE : RL_FAULT_ACCESS_READ;
+    return x86_access((uint64_t)u->uc_mcontext.gregs[REG_ERR]);
 #elif defined(__linux__) && defined(__aarch64__)
     const uint8_t *at = u->uc_mcontext.__reserved, *end = at + sizeof u->uc_mcontext.__reserved;
     while (at + 8 <= end) {
@@ -221,7 +242,9 @@ static void handler(int sig, siginfo_t *si, void *uc)
     }
     /* Guest memory is never executed (the code is lifted): a fetch from it is a host bug, which no hook may take for a
      * guest access and retry forever. */
-    bool fetch = f.host_pc && f.host_pc == a;
+    if (f.in_guest && f.host_pc && f.host_pc == a)
+        f.access = RL_FAULT_ACCESS_EXEC;
+    bool fetch = f.access == RL_FAULT_ACCESS_EXEC;
     rl_fault_debug_hook *dbg = __atomic_load_n(&g_debug, __ATOMIC_ACQUIRE);
     if (f.in_guest && !fetch && dbg && dbg(&f, uc))
         return;
@@ -261,9 +284,18 @@ void rl_fault_thread_init(void)
 
 #endif
 
+#if !defined(_WIN32) && !defined(__wasi__)
+static void *capture_thread(void) { return rl_thread_current(); }
+#endif
+
 static void crash_extra(char *buf, size_t n)
 {
-    struct rl_thread *t = rl_thread_current();
+    struct rl_thread *t = NULL;
+#if !defined(_WIN32) && !defined(__wasi__)
+    t = rl_crash_report_thread();
+#endif
+    if (!t)
+        t = rl_thread_current();
     const rl_cpu_desc *cpu = rl_core_cpu();
     buf[0] = 0;
     if (!t || !t->ctx || !cpu || !cpu->describe)
@@ -320,6 +352,9 @@ void rl_fault_install(rl_vm *vm)
     g_vm = vm;
     rl_crash_set_space(vm->base, (uintptr_t)vm->map_start, vm->map_len);
     rl_crash_set_extra(crash_extra);
+#if !defined(_WIN32) && !defined(__wasi__)
+    rl_crash_set_thread_capture(capture_thread);
+#endif
     rl_report_prepare();
     rl_crash_install();
     rl_ws_floor_start();

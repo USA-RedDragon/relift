@@ -1,0 +1,45 @@
+Screen shaders (where enabled)
+
+The following unmodified libraries are distributed under the Mozilla Public
+License, version 2.0 (https://mozilla.org/MPL/2.0/):
+
+  librashader, librashader-cache, librashader-common, librashader-pack,
+  librashader-preprocess, librashader-presets, librashader-reflect,
+  librashader-runtime and librashader-runtime-vk, all version 0.12.1
+  persy version 1.8.1
+  smartstring version 1.0.1
+
+Source code is available free of charge from crates.io. Substitute the name
+and version listed above in https://crates.io/api/v1/crates/NAME/VERSION/download
+or browse e.g. https://docs.rs/crate/librashader/0.12.1/source/ and
+https://docs.rs/crate/persy/1.8.1/source/.
+
+Game builds that statically link the LLVM C++ runtime for ScreenFX include its
+libc++, libc++abi and libunwind license texts alongside this notice. They are not
+part of the ScreenFX component archive; macOS and iOS use the system libc++.
+
+Shader sources from https://github.com/libretro/slang-shaders:
+CRT-Lottes by Timothy Lottes and LCD3x by Gigaherz are public domain.
+The following shaders are available under the MIT License:
+
+xBR Level 2: Copyright (C) 2011-2022 Hyllian - sergiogdb@gmail.com
+HQ2x: Copyright (c) 2015-2016 Lior Halphon
+ScaleFX: Copyright (c) 2016 Sp00kyFox - ScaleFX@web.de
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

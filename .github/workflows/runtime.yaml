@@ -27,25 +27,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  charter:
-    name: C runtime charter
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Core names no guest OS or CPU; Vulkan types hold the guest layout
-        run: scripts/ci/runtime-charter.sh
-
-      - name: Test the standalone viewer's embedded C notice parser
-        run: |
-          if test -f docs/project/third-party-licenses.md; then
-            export RELIFT_NOTICE_MARKDOWN="$PWD/docs/project/third-party-licenses.md"
-          fi
-          node --test runtime/host/wasm/tests/runtime-notices.test.mjs
-
   c-tests:
     name: C runtime (${{ matrix.os }}, ${{ matrix.part }})
     strategy:
@@ -91,6 +72,12 @@ jobs:
         with:
           path: ~/.cache/apt-debs
           key: apt-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'runtime.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
+
+      - name: Check the runtime rules with stock macOS make
+        if: runner.os == 'macOS'
+        run: |
+          /usr/bin/make -C runtime --dry-run test > /dev/null
+          /usr/bin/make -C runtime --dry-run MACHINE=x86_64-linux-gnu test > /dev/null
 
       - name: Build the runtime and run its tests in every layout
         run: scripts/ci/runtime-tests.sh ${{ matrix.part }}

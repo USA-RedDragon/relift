@@ -26,7 +26,7 @@
 /** @brief Number of screens: the top one is 0, the bottom one 1. */
 #define RL_SCREENS 2u
 /** @brief Largest side of a composed picture in pixels. */
-#define RL_SCREENS_MAX_SIDE 2048u
+#define RL_SCREENS_MAX_SIDE 4096u
 
 /** @brief How the screens share a window. */
 typedef enum rl_screens_layout {
@@ -74,6 +74,7 @@ typedef struct rl_screens_config {
      * becomes the small one, the displays exchange their screens).
      */
     bool swap;
+    const char *secondary_title;
 } rl_screens_config;
 
 /** @brief One guest screen's frame: RGB888, rows packed. */
@@ -141,6 +142,13 @@ RL_RUNTIME_API void rl_screens_reset(void);
  */
 RL_RUNTIME_API void rl_screens_present(rl_window *main, const rl_screens_config *cfg,
                                        const rl_screens_frame frames[RL_SCREENS]);
+/** @brief A custom compositor gets the shared layout and can fill the window's GPU presenter directly.
+ * Returns true when handled (including a deliberate skipped frame); on false it can supply RGB frames for the
+ * normal host upload path. The plan and CPU frame array are valid only for the call. */
+typedef bool rl_screens_draw_fn(rl_window *window, const rl_screens_picture *plan, rl_screens_frame frames[RL_SCREENS],
+                                void *user);
+RL_RUNTIME_API void rl_screens_present_custom(rl_window *main, const rl_screens_config *cfg,
+                                              rl_screens_draw_fn *draw, void *user);
 /**
  * @brief The pen from the touches of the snapshot s (its pointer when the on-screen controller is not in use) and
  * of the secondary windows, mapped through what rl_screens_present drew last.

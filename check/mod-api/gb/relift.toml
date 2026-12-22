@@ -1,0 +1,6 @@
+[game]
+guest = "gb"
+
+[[mods.bundled]]
+name = "counter"
+source = "counter.c"

@@ -7,6 +7,7 @@
 #if !defined(RL_NO_DEBUG_STUB)
 
 #include "core.h"
+#include "number.h"
 
 #include <pthread.h>
 #include <stdarg.h>
@@ -55,8 +56,15 @@ __attribute__((constructor)) static void perf_env(void)
     const char *e = getenv("RELIFT_PERF");
     rl_perf_enabled = e && *e && strcmp(e, "0");
     const char *w = getenv("RELIFT_PERF_WINDOW");
-    if (w && atoi(w) > 0)
-        P.window = (uint32_t)atoi(w);
+    if (w) {
+        uint64_t value;
+        char error[160];
+        if (!rl_number_u64("RELIFT_PERF_WINDOW", w, 10, 1, UINT32_MAX, &value, error, sizeof error)) {
+            fprintf(stderr, "relift: %s\n", error);
+            exit(2);
+        }
+        P.window = (uint32_t)value;
+    }
     snprintf(P.names[0], sizeof P.names[0], "unnamed");
 }
 

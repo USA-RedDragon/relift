@@ -6,12 +6,15 @@
  */
 #include <sys/mman.h>
 #include "nvn/nvn_module.h"
+#include "nvn/nvn_pipe.h"
+#include "nvn_index_test.h"
 #include "nvn/nvn_async.h"
 #include "nvn/nvn_mirror_index.h"
 #include "nvn/nvn_sched.h"
 #include "nvn/nvn_priv.h"
 #include "nvn/nvn_vk.h"
 #include "nvn/nvn_watch.h"
+#include "vkdev.h"
 #include "gdbstub.h"
 #include "snapshot.h"
 #include "tc.h"
@@ -44,7 +47,8 @@ TEST(nvn_mirror_index_visits_every_alias_in_creation_order)
     memcpy(original, ranges, sizeof ranges);
     nvn_mirror_index_build(ranges, 6);
     for (uint32_t lo = 0; lo < 84; lo++) {
-        for (uint32_t hi = lo + 1; hi <= 84; hi++) {
+        uint32_t hi = lo + 1;
+        do {
             uint32_t hits[6], want = 0;
             uint32_t n = nvn_mirror_index_find(ranges, 6, lo, hi, hits, 6);
             for (uint32_t i = 0; i < 6; i++) {
@@ -56,7 +60,7 @@ TEST(nvn_mirror_index_visits_every_alias_in_creation_order)
             }
             CHECK_EQ(n, want);
             CHECK_EQ(nvn_mirror_index_find(ranges, 6, lo, hi, hits, 2), want > 2 ? UINT32_MAX : want);
-        }
+        } while (++hi <= 84);
     }
 }
 
@@ -225,14 +229,11 @@ typedef struct copy_push {
     uint32_t n;
 } copy_push;
 
-/** @brief Whether a host Vulkan device is up; without one the test is skipped, and the device it runs on is printed; the tests fail instead of skipping when RELIFT_VK_REQUIRE is set (CI sets it where lavapipe is installed). */
 static bool have_device(void)
 {
-    bool up = nvn_vk_ready();
+    bool up = T_NEED_NVN_READY();
     if (up)
-        printf("  mirror test on host device %s\n", g.name);
-    else
-        printf("  skipped: no host Vulkan device\n");
+        t_note("  mirror test on host device %s\n", g.name);
     return up;
 }
 
@@ -313,6 +314,272 @@ static bool run_copy_then(replay *r, uint64_t src, uint64_t dst, uint32_t n, voi
 /** @brief Runs the program over n words from GPU address src to dst as the layer's replay does around a dispatch. */
 static bool run_copy(replay *r, uint64_t src, uint64_t dst, uint32_t n) { return run_copy_then(r, src, dst, n, NULL); }
 
+TEST(nvn_an_exact_kept_import_retake_does_not_cut_its_span)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "import"), RL_SETTING_OK);
+    if (!have_device()) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        return;
+    }
+    if (!T_NEED_FEATURE("external host memory import", nvn_vk_can_import()))
+        return;
+    nvn_import_revalidates_force(0);
+    uint64_t heap = t_heap(c, 0x400000), storage = heap + 0x100000;
+    uint64_t pool = heap, again = heap + 0x100;
+    const uint64_t size = 0x40000, across = 0x10000 - 4, dst = 0x20000 - 4;
+    uint64_t imports, bytes, live, live_bytes;
+    nvn_vk_imports_live(&imports, &bytes);
+    CHECK(nvn_pool_make(pool, storage, size, 0x24));
+    nvn_vk_imports_live(&live, &live_bytes);
+    CHECK_EQ(live, imports + 1);
+    uint64_t gpu = nvn_pool_gpu(pool), off;
+    void *buf = NULL;
+    CHECK(gpu && gpu != storage);
+    CHECK(nvn_guest_buffer(storage + across, 8, &buf, &off));
+    c->x[0] = pool;
+    nvnh_nvnMemoryPoolFinalize(c, t_mem());
+    CHECK(!nvn_obj_get(pool, NVN_POOL));
+    CHECK(nvn_gpu_mapped(gpu, size));
+    uint32_t kept = nvn_pools_kept();
+    CHECK(kept);
+    uint64_t cuts = nvn_pool_cuts(), gen = nvn_pool_generation();
+    CHECK(nvn_pool_make(again, storage, size, 0x24));
+    CHECK_EQ(nvn_pools_kept(), kept - 1);
+    CHECK_EQ(nvn_pool_gpu(again), gpu);
+    uint64_t after_off;
+    void *after_buf = NULL;
+    CHECK(nvn_guest_buffer(storage + across, 8, &after_buf, &after_off));
+    CHECK_EQ((uintptr_t)after_buf, (uintptr_t)buf);
+    CHECK_EQ(after_off, off);
+    uint8_t *mem = t_mem();
+    rl_st32(mem, storage + across, 0x13572468u);
+    rl_st32(mem, storage + across + 4, 0x89abcdefu);
+    replay r = { .c = c, .mem = mem };
+    CHECK(run_copy(&r, gpu + across, gpu + dst, 2));
+    CHECK_EQ(rl_ld32(mem, storage + dst), 0x13572469u);
+    CHECK_EQ(rl_ld32(mem, storage + dst + 4), 0x89abcdf0u);
+    nvn_vk_imports_live(&imports, &bytes);
+    CHECK_EQ(imports, live);
+    CHECK_EQ(bytes, live_bytes);
+    CHECK_EQ(nvn_pool_cuts(), cuts);
+    CHECK_EQ(nvn_pool_generation(), gen);
+
+    c->x[0] = again;
+    nvnh_nvnMemoryPoolFinalize(c, mem);
+    uint64_t changed = storage + 0x10000;
+    CHECK(nvn_pool_make(pool, changed, size - 0x10000, 0x24));
+    uint64_t changed_gpu = nvn_pool_gpu(pool);
+    CHECK(nvn_pool_cuts() > cuts);
+    CHECK(nvn_gpu_mapped(changed_gpu, size - 0x10000));
+    CHECK(!nvn_gpu_mapped(changed_gpu, size - 0x10000 + 4));
+    CHECK_EQ(nvn_gpu_guest(changed_gpu), changed);
+}
+
+enum { MIRROR_TEST_CHUNK = 65536, MIRROR_TEST_SIZE = 32 * MIRROR_TEST_CHUNK };
+static PFN_vkCreateBuffer mirror_test_create;
+static PFN_vkQueueBindSparse mirror_test_bind;
+static VkBuffer mirror_test_buffer;
+static uint64_t mirror_test_chunks;
+static unsigned mirror_test_attempts;
+static bool mirror_test_reject;
+
+static VkResult VKAPI_PTR mirror_observe_create(VkDevice dev, const VkBufferCreateInfo *info,
+                                               const VkAllocationCallbacks *alloc, VkBuffer *out)
+{
+    bool target = info->size == MIRROR_TEST_SIZE && (info->flags & VK_BUFFER_CREATE_SPARSE_RESIDENCY_BIT);
+    if (target && ++mirror_test_attempts && mirror_test_reject)
+        return VK_ERROR_FEATURE_NOT_PRESENT;
+    VkResult rc = mirror_test_create(dev, info, alloc, out);
+    if (target && rc == VK_SUCCESS)
+        mirror_test_buffer = *out;
+    return rc;
+}
+
+static VkResult VKAPI_PTR mirror_observe_bind(VkQueue q, uint32_t count, const VkBindSparseInfo *infos, VkFence fence)
+{
+    VkResult rc = mirror_test_bind(q, count, infos, fence);
+    if (rc != VK_SUCCESS)
+        return rc;
+    for (uint32_t i = 0; i < count; ++i) {
+        for (uint32_t j = 0; j < infos[i].bufferBindCount; ++j) {
+            const VkSparseBufferMemoryBindInfo *info = &infos[i].pBufferBinds[j];
+            if (info->buffer != mirror_test_buffer)
+                continue;
+            for (uint32_t k = 0; k < info->bindCount; ++k) {
+                const VkSparseMemoryBind *b = &info->pBinds[k];
+                if (b->size != MIRROR_TEST_CHUNK || b->resourceOffset % MIRROR_TEST_CHUNK ||
+                    b->resourceOffset >= MIRROR_TEST_SIZE || !b->memory) {
+                    mirror_test_chunks |= 1ull << 63;
+                    continue;
+                }
+                uint64_t bit = 1ull << (b->resourceOffset / MIRROR_TEST_CHUNK);
+                if (mirror_test_chunks & bit)
+                    mirror_test_chunks |= 1ull << 63;
+                mirror_test_chunks |= bit;
+            }
+        }
+    }
+    return rc;
+}
+
+static bool need_sparse_mirror(void)
+{
+    VkPhysicalDeviceFeatures2 features = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+    VkPhysicalDeviceVulkan12Features v12 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
+    features.pNext = &v12;
+    VK(vkGetPhysicalDeviceFeatures2)(g.phys, &features);
+    uint32_t queue_count = g.family + 1;
+    VkQueueFamilyProperties *queues = calloc(queue_count, sizeof *queues);
+    if (!T_CHECK_SETUP(queues != NULL))
+        return false;
+    VK(vkGetPhysicalDeviceQueueFamilyProperties)(g.phys, &queue_count, queues);
+    if (!T_CHECK_SETUP(g.family < queue_count)) {
+        free(queues);
+        return false;
+    }
+    VkQueueFamilyProperties active = queues[g.family];
+    free(queues);
+    if (!T_NEED_FEATURE("sparse buffer residency on the active guest queue",
+                        features.features.sparseBinding && features.features.sparseResidencyBuffer &&
+                        v12.bufferDeviceAddress && (active.queueFlags & VK_QUEUE_SPARSE_BINDING_BIT)))
+        return false;
+    return T_CHECK_SETUP(g.sparse_mirrors && g.fns.f[VKG_vkQueueBindSparse]);
+}
+
+static void mirror_sparse_copy(bool reject)
+{
+    CHECK_EQ(setenv("RELIFT_NVN_MIRROR_SPARSE", "1", 1), 0);
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    if (!have_device() || !need_sparse_mirror())
+        return;
+    uint64_t heap = t_heap(c, 4 * 1024 * 1024);
+    CHECK(heap);
+    uint64_t at = (heap + 2 * MIRROR_TEST_CHUNK - 1) & ~(MIRROR_TEST_CHUNK - 1ull);
+    uint64_t dst = at + 17 * MIRROR_TEST_CHUNK, hole = at + 9 * MIRROR_TEST_CHUNK;
+    uint8_t *mem = t_mem();
+    rl_st32(mem, at, 0x12345678);
+    rl_st32(mem, dst, 0xabcdef01);
+    rl_st32(mem, hole, 0x77889900);
+    mirror_test_reject = reject;
+    mirror_test_attempts = 0;
+    mirror_test_chunks = 0;
+    mirror_test_buffer = NULL;
+    mirror_test_create = VK(vkCreateBuffer);
+    mirror_test_bind = VK(vkQueueBindSparse);
+    g.fns.f[VKG_vkCreateBuffer] = (void (*)(void))mirror_observe_create;
+    g.fns.f[VKG_vkQueueBindSparse] = (void (*)(void))mirror_observe_bind;
+    CHECK(nvn_pool_make(heap, at, MIRROR_TEST_SIZE, 0));
+    CHECK_EQ(mirror_test_attempts, 1);
+    CHECK_EQ(mirror_test_chunks, 0);
+    void *buf = NULL;
+    uint64_t off = 0, gpu = nvn_pool_gpu(heap);
+    CHECK(gpu && gpu != at);
+    CHECK(nvn_guest_buffer(at, 4, &buf, &off));
+    CHECK(nvn_guest_buffer(dst, 4, &buf, &off));
+    replay r = { .c = c, .mem = mem };
+    CHECK(run_copy(&r, gpu, gpu + (dst - at), 1));
+    CHECK_EQ(rl_ld32(mem, dst), 0x12345679);
+    CHECK_EQ(rl_ld32(mem, hole), 0x77889900);
+    CHECK_EQ(mirror_test_chunks, reject ? 0 : 1ull | (1ull << 17));
+    static nvn_gfx st;
+    nvn_gfx_init(&st);
+    st.stream_state = st.attrib_state = st.inst_count = 1;
+    st.gen_streams[0] = st.gen_attribs[0] = 1;
+    st.dec.afmt[0].m.at = st.dec.astream[0].m.at = st.dec.stride[0].m.at = st.dec.div[0].m.at = 1;
+    st.dec.afmt[0].out[0] = 35;
+    st.dec.div[0].ret = 1;
+    st.vb[0].size = 16;
+    r.st = &st;
+    nvn_draw_shadow_force(1);
+    CHECK(nvn_vk_begin(&r));
+    for (uint32_t i = 0; i < 2; ++i) {
+        st.vb[0].addr = gpu + (i ? hole - at : 0);
+        nvn_pipe_key key = { 0 };
+        uint32_t push[32];
+        CHECK_EQ(nvn_test_vertex_stage(&r, &key, push, gpu + 32, 1), RL_OK);
+        CHECK_EQ(key.nspec[0], reject || !i);
+        CHECK_EQ(mirror_test_chunks, reject ? 0 : 1ull | (1ull << 17));
+    }
+    CHECK(nvn_vk_flush(&r));
+    nvn_draw_shadow_force(-1);
+    r.st = NULL;
+    if (!reject) {
+        CHECK(!__atomic_load_n(&g.sparse_mirrors_wide, __ATOMIC_ACQUIRE));
+        CHECK(nvn_mirror_sparse_anywhere());
+        CHECK(__atomic_load_n(&g.sparse_mirrors_wide, __ATOMIC_ACQUIRE));
+        CHECK_EQ(mirror_test_chunks, UINT32_MAX);
+        CHECK(run_copy(&r, gpu + (hole - at), gpu + (dst - at), 1));
+        CHECK_EQ(rl_ld32(mem, dst), 0x77889901);
+        CHECK_EQ(rl_ld32(mem, hole), 0x77889900);
+    }
+    g.fns.f[VKG_vkCreateBuffer] = (void (*)(void))mirror_test_create;
+    g.fns.f[VKG_vkQueueBindSparse] = (void (*)(void))mirror_test_bind;
+}
+
+TEST(nvn_ordinary_sparse_mirror_preserves_touched_bytes_and_holes) { mirror_sparse_copy(false); }
+TEST(nvn_ordinary_sparse_mirror_rejected_create_uses_dense) { mirror_sparse_copy(true); }
+
+static PFN_vkWaitForFences mirror_test_wait;
+static PFN_vkDestroyBuffer mirror_test_destroy;
+static VkFence mirror_test_fence;
+static unsigned mirror_test_timeouts, mirror_test_destroys, mirror_test_waits;
+
+static VkResult VKAPI_PTR mirror_fail_seed_wait(VkDevice dev, uint32_t count, const VkFence *fences,
+                                               VkBool32 all, uint64_t timeout)
+{
+    if (mirror_test_chunks == 1 && count == 1 && timeout == 10000000000ull && ++mirror_test_waits == 2) {
+        ++mirror_test_timeouts;
+        mirror_test_fence = *fences;
+        return VK_TIMEOUT;
+    }
+    return mirror_test_wait(dev, count, fences, all, timeout);
+}
+
+static void VKAPI_PTR mirror_observe_destroy(VkDevice dev, VkBuffer buffer, const VkAllocationCallbacks *alloc)
+{
+    if (buffer == mirror_test_buffer)
+        ++mirror_test_destroys;
+    mirror_test_destroy(dev, buffer, alloc);
+}
+
+TEST(nvn_ordinary_sparse_mirror_defers_buffer_after_failed_wait)
+{
+    CHECK_EQ(setenv("RELIFT_NVN_MIRROR_SPARSE", "1", 1), 0);
+    rl_ctx *c = t_boot(NULL);
+    if (!have_device() || !need_sparse_mirror())
+        return;
+    uint64_t heap = t_heap(c, 4 * 1024 * 1024);
+    CHECK(heap);
+    uint64_t at = (heap + MIRROR_TEST_CHUNK - 1) & ~(MIRROR_TEST_CHUNK - 1ull);
+    mirror_test_attempts = mirror_test_destroys = mirror_test_timeouts = mirror_test_waits = 0;
+    mirror_test_reject = false;
+    mirror_test_chunks = 0;
+    mirror_test_create = VK(vkCreateBuffer);
+    mirror_test_bind = VK(vkQueueBindSparse);
+    mirror_test_wait = VK(vkWaitForFences);
+    mirror_test_destroy = VK(vkDestroyBuffer);
+    g.fns.f[VKG_vkCreateBuffer] = (void (*)(void))mirror_observe_create;
+    g.fns.f[VKG_vkQueueBindSparse] = (void (*)(void))mirror_observe_bind;
+    g.fns.f[VKG_vkWaitForFences] = (void (*)(void))mirror_fail_seed_wait;
+    g.fns.f[VKG_vkDestroyBuffer] = (void (*)(void))mirror_observe_destroy;
+    nvn_import mirror = { 0 };
+    CHECK(nvn_mirror_make(at, MIRROR_TEST_SIZE, &mirror));
+    CHECK_EQ(mirror_test_attempts, 1);
+    CHECK(!nvn_mirror_back(mirror.buf, at, 4));
+    CHECK_EQ(mirror_test_timeouts, 1);
+    nvn_mirror_free(&mirror);
+    CHECK_EQ(mirror_test_destroys, 0);
+    CHECK_EQ(mirror_test_wait(g.dev, 1, &mirror_test_fence, VK_TRUE, UINT64_MAX), VK_SUCCESS);
+    rl_vkdev_reap();
+    CHECK_EQ(mirror_test_destroys, 1);
+    g.fns.f[VKG_vkCreateBuffer] = (void (*)(void))mirror_test_create;
+    g.fns.f[VKG_vkQueueBindSparse] = (void (*)(void))mirror_test_bind;
+    g.fns.f[VKG_vkWaitForFences] = (void (*)(void))mirror_test_wait;
+    g.fns.f[VKG_vkDestroyBuffer] = (void (*)(void))mirror_test_destroy;
+}
+
 /** @brief The guest byte a racing CPU write stores to (race_write), and whether the write faulted (it must not). */
 static uint64_t g_race_at;
 static bool g_race_faulted;
@@ -359,8 +626,7 @@ TEST(nvn_mirror_submit_lands_its_readback_unless_measured_lazy_and_a_settle_land
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -416,9 +682,9 @@ typedef struct land_env {
 static bool land_up(land_env *e)
 {
     e->c = t_boot(NULL);
-    if (rl_settings_set("nvn.memory", "mirror") != RL_SETTING_OK)
+    if (!T_CHECK_SETUP(rl_settings_set("nvn.memory", "mirror") == RL_SETTING_OK))
         return false;
-    if (!have_device()) {
+    if (!T_FIXTURE(have_device())) {
         rl_settings_set("nvn.memory", "auto");
         return false;
     }
@@ -428,7 +694,7 @@ static bool land_up(land_env *e)
     e->m = t_mem();
     for (uint32_t i = 0; i < 64; i++)
         rl_st32(e->m, e->at + 4ull * i, 100 + i);
-    if (!nvn_pool_make(e->heap + 0x100, e->at, 64 * e->hp, 0))
+    if (!T_CHECK_SETUP(nvn_pool_make(e->heap + 0x100, e->at, 64 * e->hp, 0)))
         return false;
     e->gpu = nvn_pool_gpu(e->heap + 0x100);
     memset(&e->r, 0, sizeof e->r);
@@ -453,8 +719,7 @@ static void land_down(void)
 TEST(nvn_land_sparse_transform_feedback_words_are_handed_off_in_one_readback)
 {
     land_env e;
-    bool up = land_up(&e);
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(land_up(&e));
     if (!up)
         return;
     CHECK(copy_prog_ready() && nvn_mirror_sync(&e.r, false) && nvn_vk_begin(&e.r));
@@ -482,8 +747,7 @@ TEST(nvn_land_sparse_transform_feedback_words_are_handed_off_in_one_readback)
 TEST(nvn_land_a_read_of_a_page_whose_landing_was_handed_off_waits_and_sees_the_device_bytes_and_the_queued_signal)
 {
     land_env e;
-    bool up = land_up(&e);
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(land_up(&e));
     if (!up)
         return;
     uint64_t p8 = e.at + 8 * e.hp;
@@ -512,8 +776,7 @@ TEST(nvn_land_a_read_of_a_page_whose_landing_was_handed_off_waits_and_sees_the_d
 TEST(nvn_land_two_disjoint_batches_hand_off_and_land_in_order)
 {
     land_env e;
-    bool up = land_up(&e);
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(land_up(&e));
     if (!up)
         return;
     uint32_t *w = (uint32_t *)(void *)(e.m + e.heap + 0x10000);
@@ -544,8 +807,7 @@ TEST(nvn_land_two_disjoint_batches_hand_off_and_land_in_order)
 TEST(nvn_empty_dispatch_leaves_a_report_deferred)
 {
     land_env e;
-    bool up = land_up(&e);
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(land_up(&e));
     if (!up)
         return;
     static nvn_gfx st;
@@ -583,8 +845,7 @@ static bool report_event_ready(void *user)
 TEST(nvn_event_add_merges_a_report_with_a_later_byte_write)
 {
     land_env e;
-    bool up = land_up(&e);
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(land_up(&e));
     if (!up)
         return;
     static nvn_gfx st;
@@ -612,8 +873,7 @@ TEST(nvn_event_add_merges_a_report_with_a_later_byte_write)
 TEST(nvn_land_an_event_wait_on_a_queued_word_lands_first)
 {
     land_env e;
-    bool up = land_up(&e);
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(land_up(&e));
     if (!up)
         return;
     uint64_t p8 = e.at + 8 * e.hp;
@@ -644,8 +904,7 @@ TEST(nvn_land_an_event_wait_on_a_queued_word_lands_first)
 TEST(nvn_land_an_event_wait_waits_for_the_landing_batch_not_later_work)
 {
     land_env e;
-    bool up = land_up(&e);
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(land_up(&e));
     if (!up)
         return;
     uint64_t p8 = e.at + 8 * e.hp, p16 = e.at + 16 * e.hp;
@@ -678,8 +937,7 @@ TEST(nvn_land_an_event_wait_waits_for_the_landing_batch_not_later_work)
 TEST(nvn_land_an_upload_of_a_page_with_a_pending_landing_keeps_the_device_bytes)
 {
     land_env e;
-    bool up = land_up(&e);
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(land_up(&e));
     if (!up)
         return;
     uint64_t p8 = e.at + 8 * e.hp;
@@ -704,8 +962,7 @@ TEST(nvn_land_an_upload_of_a_page_with_a_pending_landing_keeps_the_device_bytes)
 TEST(nvn_land_many_batches_each_signal_is_seen_only_with_its_landed_bytes)
 {
     land_env e;
-    bool up = land_up(&e);
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(land_up(&e));
     if (!up)
         return;
     uint64_t p8 = e.at + 8 * e.hp;
@@ -716,7 +973,7 @@ TEST(nvn_land_many_batches_each_signal_is_seen_only_with_its_landed_bytes)
     for (uint32_t it = 1; it <= 200 && !bad; it++) {
         for (uint32_t i = 0; i < 64; i++)
             rl_st32(e.m, e.at + 4ull * i, 1000 * it + i);
-        if (!run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64)) {
+        if (!T_CHECK_SETUP(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64))) {
             bad = it;
             break;
         }
@@ -741,8 +998,7 @@ TEST(nvn_mirror_readback_keeps_a_guest_cpu_write_made_after_the_batch_was_record
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -838,13 +1094,80 @@ TEST(nvn_mirror_readback_keeps_a_guest_cpu_write_made_after_the_batch_was_record
     rl_settings_set("nvn.memory", "auto");
 }
 
+static uint64_t g_chg_at;
+static pthread_t g_chg_thread;
+static int g_chg_started;
+static bool g_chg_got_lock;
+
+static void *map_change_under_kernel_lock(void *arg)
+{
+    (void)arg;
+    hos_lock();
+    hos_lock();
+    __atomic_store_n(&g_chg_started, 1, __ATOMIC_RELEASE);
+    rl_vm_block b = rl_vm_query(&hos.vm, g_chg_at);
+    rl_vm_set(&hos.vm, g_chg_at, hos.vm.host_page, b.perm, b.tag, RL_VM_KEEP);
+    hos_unlock();
+    hos_unlock();
+    return NULL;
+}
+
+static void map_change_before_submit(void)
+{
+    note_all();
+    CHECK(nvn_mirror_record_readback(g.cb));
+    CHECK(nvn_mirror_unsent_readback());
+    CHECK_EQ(pthread_create(&g_chg_thread, NULL, map_change_under_kernel_lock, NULL), 0);
+    for (int i = 0; i < 2000; i++) {
+        if (__atomic_load_n(&g_chg_started, __ATOMIC_ACQUIRE) && pthread_mutex_trylock(&hos.lock) == 0) {
+            g_chg_got_lock = true;
+            pthread_mutex_unlock(&hos.lock);
+            break;
+        }
+        rl_sleep_ns(1000000);
+    }
+}
+
+TEST(nvn_mirror_a_map_change_over_an_unsubmitted_readback_lets_the_kernel_lock_go_until_the_submit)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    bool up = T_FIXTURE(have_device());
+    if (!up) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + 16 * hp - 1) / (16 * hp) * (16 * hp);
+    uint64_t size = 64 * hp, pool = heap + 0x100;
+    uint8_t *m = t_mem();
+    uint32_t n = 64;
+    for (uint32_t i = 0; i < n; i++)
+        rl_st32(m, at + 4ull * i, 100 + i);
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    CHECK(run_copy(&r, gpu, gpu + 8 * hp, n));
+    g_chg_at = at + 8 * hp;
+    g_chg_started = 0;
+    g_chg_got_lock = false;
+    CHECK(run_copy_then(&r, gpu, gpu + 8 * hp, n, map_change_before_submit));
+    CHECK_EQ(pthread_join(g_chg_thread, NULL), 0);
+    CHECK(g_chg_got_lock);
+    CHECK_EQ(rl_ld32(m, at + 8 * hp + 4 * 5), 106u);
+    rl_settings_set("nvn.memory", "auto");
+}
+
 /* A readback piece with no base drops the device's bytes: the memory check counts it as a violation, not a note. */
 TEST(nvn_mirror_mem_check_counts_a_readback_piece_kept_whole_as_a_dropped_write)
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -902,8 +1225,7 @@ TEST(nvn_mirror_readback_keeps_a_gpu_and_a_cpu_write_on_a_page_first_written_aft
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -955,8 +1277,7 @@ TEST(nvn_mirror_carries_cpu_writes_to_the_gpu_and_gpu_writes_to_the_cpu)
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -998,8 +1319,7 @@ TEST(nvn_mirror_carries_writes_through_a_pointer_a_program_reads_back_to_the_cpu
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -1084,8 +1404,7 @@ TEST(nvn_mirror_records_sparse_ranges_without_splitting_a_small_readback)
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -1112,8 +1431,7 @@ TEST(nvn_mirror_lands_sparse_ranges_across_the_segment_limit)
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -1145,8 +1463,7 @@ TEST(nvn_mirror_names_the_guest_ranges_its_readback_writes)
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -1217,7 +1534,7 @@ static int sync_retire_check(uint32_t hold_ms, bool poll)
     rl_ctx *c = t_boot(NULL);
     if (rl_settings_set("nvn.memory", "mirror") != RL_SETTING_OK)
         return 9;
-    if (!have_device() || !g.timeline_ok) {
+    if (!have_device() || !T_NEED_FEATURE("timeline semaphores", g.timeline_ok)) {
         rl_settings_set("nvn.memory", "auto");
         return 0;
     }
@@ -1278,8 +1595,8 @@ static int sync_retire_check(uint32_t hold_ms, bool poll)
 /** @brief A long device batch (64 fills of 64 MiB) submitted, the lock held by a polling stand-in replay: nvn_vk_sync_retire returns when the device finishes and the batch is retired, while the holder still holds. */
 TEST(nvn_a_lock_free_sync_wait_returns_when_the_device_finishes_while_the_replay_still_holds_the_lock)
 {
-    t_boot(NULL);
-    if (!have_device() || !g.timeline_ok)
+    CHECK(t_boot(NULL) != NULL);
+    if (!T_FIXTURE(have_device()) || !T_NEED_FEATURE("timeline semaphores", g.timeline_ok))
         return;
     staging big, out;
     nvn_lock();
@@ -1352,8 +1669,8 @@ static void *present_main(void *arg)
 /** @brief A present on the worker holds the lock after submitting its batch: a game thread's SyncWait on that batch, and on an unsubmitted one, behave: the first waits for the release and sees the batch's output, the second is refused (the caller settles under the lock). */
 TEST(nvn_a_sync_wait_during_a_present_that_holds_the_lock_waits_for_it_and_sees_its_batch)
 {
-    t_boot(NULL);
-    if (!have_device() || !g.timeline_ok)
+    CHECK(t_boot(NULL) != NULL);
+    if (!T_FIXTURE(have_device()) || !T_NEED_FEATURE("timeline semaphores", g.timeline_ok))
         return;
     staging out;
     nvn_lock();
@@ -1394,9 +1711,8 @@ TEST(nvn_a_lock_free_sync_wait_with_an_idle_replay_retires_its_own_batch)
 
 TEST(nvn_vk_calls_are_counted_by_command_while_the_counting_is_on)
 {
-    t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    CHECK(t_boot(NULL) != NULL);
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     VK(vkDeviceWaitIdle)(g.dev);
@@ -1427,8 +1743,7 @@ TEST(nvn_dyn_states_are_set_only_when_their_value_changes)
 TEST(nvn_buffer_binds_are_made_only_when_what_is_bound_changes)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     replay r;
@@ -1459,9 +1774,8 @@ TEST(nvn_buffer_binds_are_made_only_when_what_is_bound_changes)
 TEST(nvn_counter_queries_stay_open_across_draws_of_one_queue_and_close_at_a_report)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
-    if (!up || !g.query_ok)
+    bool up = T_FIXTURE(have_device());
+    if (!up || !T_NEED_FEATURE("counter queries", g.query_ok))
         return;
     static nvn_gfx st;
     static nvn_gfx other;
@@ -1500,9 +1814,8 @@ TEST(nvn_counter_queries_stay_open_across_draws_of_one_queue_and_close_at_a_repo
 TEST(nvn_counter_statistics_queries_run_only_while_a_statistics_counter_is_reset)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
-    if (!up || !g.query_ok)
+    bool up = T_FIXTURE(have_device());
+    if (!up || !T_NEED_FEATURE("counter queries", g.query_ok))
         return;
     static nvn_gfx st;
     memset(&st, 0, sizeof st);
@@ -1534,18 +1847,21 @@ TEST(nvn_counter_statistics_queries_run_only_while_a_statistics_counter_is_reset
 
 TEST(nvn_headless_present_saves_the_requested_flash_and_its_neighbours)
 {
-    setenv("RELIFT_VIDEO", "headless", 1);
+    CHECK_EQ(setenv("RELIFT_VIDEO", "headless", 1), 0);
     char dir[PATH_MAX];
     CHECK(t_mkdtemp(dir, sizeof dir, "nvn-flash-XXXXXX"));
     CHECK(!setenv("RELIFT_NVN_FLASH", dir, 1));
     CHECK(!setenv("RELIFT_NVN_FLASH_AT", "1", 1));
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
-    if (!up || !nvn_texset_layout()) {
+    bool up = T_FIXTURE(have_device());
+    if (!up) {
         rmdir(dir);
         return;
     }
+    bool layout = nvn_texset_layout() != NULL;
+    if (!layout)
+        rmdir(dir);
+    CHECK(layout);
     CHECK(nvn_flash_on());
     uint64_t heap = t_heap(c, 0x400000), hp = hos.vm.host_page;
     uint64_t at = (heap + 0x80000 + hp - 1) / hp * hp, pool = heap + 0x300, tex = heap + 0x400;
@@ -1577,18 +1893,22 @@ TEST(nvn_headless_present_saves_the_requested_flash_and_its_neighbours)
 
 TEST(nvn_headless_present_polls_the_diff_trigger)
 {
-    setenv("RELIFT_VIDEO", "headless", 1);
+    CHECK_EQ(setenv("RELIFT_VIDEO", "headless", 1), 0);
     char dir[PATH_MAX], diff[PATH_MAX + 32], path[PATH_MAX + 32];
     CHECK(t_mkdtemp(dir, sizeof dir, "nvn-diff-XXXXXX"));
-    snprintf(diff, sizeof diff, "%s:none", dir);
+    int written = snprintf(diff, sizeof diff, "%s:none", dir);
+    CHECK(written >= 0 && (size_t)written < sizeof diff);
     CHECK_EQ(setenv("RELIFT_NVN_DIFF", diff, 1), 0);
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
-    if (!up || !nvn_texset_layout()) {
+    bool up = T_FIXTURE(have_device());
+    if (!up) {
         rmdir(dir);
         return;
     }
+    bool layout = nvn_texset_layout() != NULL;
+    if (!layout)
+        rmdir(dir);
+    CHECK(layout);
     CHECK(nvn_diff_on());
     uint64_t heap = t_heap(c, 0x400000), hp = hos.vm.host_page;
     uint64_t at = (heap + 0x80000 + hp - 1) / hp * hp, pool = heap + 0x300, tex = heap + 0x400;
@@ -1614,10 +1934,10 @@ TEST(nvn_headless_present_polls_the_diff_trigger)
 TEST(nvn_the_dirty_sweep_revisits_only_a_texture_the_cpu_wrote)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
-    if (!up || !nvn_texset_layout())
+    bool up = T_FIXTURE(have_device());
+    if (!up)
         return;
+    CHECK(nvn_texset_layout());
     uint64_t heap = t_heap(c, 0x400000);
     uint64_t hp = hos.vm.host_page;
     uint64_t at = (heap + 0x80000 + hp - 1) / hp * hp, size = 64 * hp, pool = heap + 0x300;
@@ -1689,10 +2009,10 @@ TEST(nvn_the_dirty_sweep_revisits_only_a_texture_the_cpu_wrote)
 TEST(nvn_the_named_sync_refreshes_the_named_texture_not_another)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
-    if (!up || !nvn_texset_layout())
+    bool up = T_FIXTURE(have_device());
+    if (!up)
         return;
+    CHECK(nvn_texset_layout());
     uint64_t heap = t_heap(c, 0x400000);
     uint64_t hp = hos.vm.host_page;
     uint64_t at = (heap + 0x80000 + hp - 1) / hp * hp, size = 64 * hp, pool = heap + 0x300;
@@ -1744,16 +2064,15 @@ TEST(nvn_the_named_sync_refreshes_the_named_texture_not_another)
     CHECK_EQ(nvn_texset_sync_named(&r, &a61, 1), RL_OK);
     CHECK_EQ(nvn_texset_named_refreshes(), n0);
     CHECK_EQ(nvn_vk_uploads(), u2);
-    /* the CPU writes 61 again mid-present: the next draw naming it visits it again (nvn_vk_refresh decides, as for a
-     * bound texture), and the next present's draw naming it uploads the new bytes */
     m[at + 200] ^= 0x11;
     rl_dirty_lifted(m, at + 200, 1);
     CHECK_EQ(nvn_texset_sync_named(&r, &a61, 1), RL_OK);
     CHECK_EQ(nvn_texset_named_refreshes() - n0, 1u);
-    g.presents++;
     uint64_t u3 = nvn_vk_uploads();
+    CHECK(u3 > u2);
+    g.presents++;
     CHECK_EQ(nvn_texset_sync_named(&r, &a61, 1), RL_OK);
-    CHECK(nvn_vk_uploads() > u3);
+    CHECK_EQ(nvn_vk_uploads(), u3);
     /* exactness: the full sweep finds nothing left to upload for either */
     g.presents++;
     u3 = nvn_vk_uploads();
@@ -1765,10 +2084,10 @@ TEST(nvn_the_named_sync_refreshes_the_named_texture_not_another)
 TEST(nvn_the_narrowed_sweep_finds_nothing_a_full_sweep_would_change)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
-    if (!up || !nvn_texset_layout())
+    bool up = T_FIXTURE(have_device());
+    if (!up)
         return;
+    CHECK(nvn_texset_layout());
     uint64_t heap = t_heap(c, 0x400000);
     uint64_t hp = hos.vm.host_page;
     uint64_t at = (heap + 0x80000 + hp - 1) / hp * hp, size = 64 * hp, pool = heap + 0x300;
@@ -1827,6 +2146,17 @@ TEST(nvn_the_narrowed_sweep_finds_nothing_a_full_sweep_would_change)
     CHECK_EQ(l1 - l0, 1u);
     CHECK_EQ(lv1 - lv0, 1u);
     CHECK(nvn_vk_uploads() > u0);
+    g.presents++;
+    const uint32_t id = 61;
+    CHECK_EQ(nvn_texset_sync_named(&r, &id, 1), RL_OK);
+    m[at + 200] ^= 0x35;
+    rl_dirty_lifted(m, at + 200, 1);
+    u0 = nvn_vk_uploads();
+    nvn_texset_log_counts(&l0, &lv0);
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    nvn_texset_log_counts(&l1, &lv1);
+    CHECK_EQ(lv1 - lv0, 1u);
+    CHECK(nvn_vk_uploads() > u0);
     /* Exactness: the full sweep (check mode weighs every id) finds nothing left to change. */
     nvn_texset_sweep_counts(&v0, &s0, &d0);
     nvn_texset_sweep_dirty_force(2);
@@ -1852,8 +2182,7 @@ TEST(nvn_mirror_reads_back_only_the_pages_a_program_marks)
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -1932,8 +2261,7 @@ TEST(nvn_mirror_reads_back_the_storage_only_of_programs_that_store)
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -1987,8 +2315,7 @@ TEST(nvn_mirror_reads_back_only_the_marked_pages_of_a_marking_programs_bindings)
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -2068,8 +2395,7 @@ TEST(nvn_mirror_readback_landing_leaves_a_clean_page_clean)
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -2124,8 +2450,7 @@ TEST(nvn_mirror_readback_lands_changed_pieces_far_apart_and_leaves_the_pages_bet
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -2169,8 +2494,7 @@ TEST(nvn_mirror_mem_check_counts_null_and_unmapped_binds)
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -2213,12 +2537,37 @@ TEST(nvn_mirror_mem_check_counts_null_and_unmapped_binds)
     rl_settings_set("nvn.memory", "auto");
 }
 
+TEST(nvn_mirror_upload_forgets_feedback_stride_after_a_partial_cpu_write)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    if (!T_FIXTURE(have_device())) {
+        CHECK_EQ(rl_settings_set("nvn.memory", "auto"), RL_SETTING_OK);
+        return;
+    }
+    uint64_t heap = t_heap(c, 0x400000), hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, pool = heap + 0x100;
+    uint8_t *mem = t_mem();
+    rl_st32(mem, at + 4, 16);
+    CHECK(nvn_pool_make(pool, at, 4 * hp, 0));
+    uint64_t ctrl = nvn_pool_gpu(pool) + 4;
+    replay r = { .c = c, .mem = mem };
+    CHECK(nvn_mirror_sync(&r, true) && nvn_vk_flush(&r));
+    nvn_xfb_stride_note(ctrl, 16);
+    uint32_t stride;
+    CHECK(nvn_xfb_stride_known(ctrl, &stride));
+    CHECK_EQ(stride, 16u);
+    mem[at + 4] = 32;
+    CHECK(nvn_mirror_sync(&r, true) && nvn_vk_flush(&r));
+    CHECK(!nvn_xfb_stride_known(ctrl, &stride));
+    CHECK_EQ(rl_settings_set("nvn.memory", "auto"), RL_SETTING_OK);
+}
+
 TEST(nvn_mirror_copies_only_written_pages_across_an_unrelated_map_change)
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -2257,8 +2606,7 @@ TEST(nvn_mirror_sync_skips_pages_a_transfer_memory_closed_and_uploads_them_after
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -2298,8 +2646,7 @@ TEST(nvn_mirror_copies_only_the_pages_a_map_change_touched)
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -2344,8 +2691,7 @@ TEST(nvn_mirror_free_leaves_the_other_mirrors_tracked)
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -2399,8 +2745,7 @@ TEST(nvn_mirror_bounds_a_recording_batch_and_reuses_its_staging)
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -2438,12 +2783,47 @@ TEST(nvn_mirror_bounds_a_recording_batch_and_reuses_its_staging)
     rl_settings_set("nvn.memory", "auto");
 }
 
+TEST(nvn_mirror_reuses_upload_staging_across_queued_submissions)
+{
+    CHECK_EQ(setenv("RELIFT_NVN_SLOTS", "2", 1), 0);
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    if (!T_FIXTURE(have_device())) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    const uint64_t size = 8ull << 20;
+    uint64_t heap = t_heap(c, size + 0x400000), hp = hos.vm.host_page;
+    uint64_t pool = heap + 0x100, data = (heap + 0x20000 + hp - 1) / hp * hp;
+    CHECK(nvn_pool_make(pool, data, size, 0));
+    uint8_t *mem = t_mem();
+    replay r = {.c = c, .mem = mem};
+    nvn_vk_pool_stats warm = {0}, end;
+    nvn_vk_submit_lazy_force(1);
+    for (uint32_t frame = 1; frame <= 32; frame++) {
+        if (frame == 17)
+            nvn_vk_pool_stats_get(&warm);
+        for (uint64_t page = 0; page < size; page += hp)
+            rl_st32(mem, data + page, frame);
+        CHECK(nvn_vk_begin(&r));
+        CHECK(nvn_mirror_sync(&r, false));
+        CHECK(nvn_vk_submit(&r));
+    }
+    nvn_vk_pool_stats_get(&end);
+    nvn_vk_submit_lazy_force(-1);
+    CHECK_EQ(end.made, warm.made);
+    CHECK(nvn_vk_settle());
+    uint64_t gpu = nvn_pool_gpu(pool);
+    CHECK(run_copy(&r, gpu + size - hp, gpu, 1));
+    CHECK_EQ(rl_ld32(r.mem, data), 33u);
+    rl_settings_set("nvn.memory", "auto");
+}
+
 TEST(nvn_mirror_steady_batches_make_and_free_no_device_memory)
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -2494,9 +2874,8 @@ TEST(nvn_mirror_steady_batches_make_and_free_no_device_memory)
 
 TEST(nvn_staging_kept_until_its_batch_ran_goes_back_to_the_pool)
 {
-    t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    CHECK(t_boot(NULL) != NULL);
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     setenv("RELIFT_NVN_VK_CALLS", "1", 1);
@@ -2564,8 +2943,9 @@ static bool ptr_pipeline(VkShaderModule *sm, VkPipelineLayout *pl, VkPipeline *p
 static bool mixed_up(rl_ctx **c, uint64_t *heap)
 {
     *c = t_boot(NULL);
-    rl_settings_set("nvn.memory", "auto");
-    if (!have_device())
+    if (!T_CHECK_SETUP(rl_settings_set("nvn.memory", "auto") == RL_SETTING_OK))
+        return false;
+    if (!T_FIXTURE(have_device()))
         return false;
     *heap = t_heap(*c, 0x400000);
     return true;
@@ -2618,8 +2998,7 @@ TEST(nvn_mirror_pools_mirrors_the_listed_pools_and_imports_the_rest)
 {
     rl_ctx *c;
     uint64_t heap;
-    bool up = mixed_up(&c, &heap);
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(mixed_up(&c, &heap));
     if (!up)
         return;
     uint64_t hp = hos.vm.host_page;
@@ -2651,7 +3030,7 @@ TEST(nvn_mirror_pools_mirrors_the_listed_pools_and_imports_the_rest)
     bool imports = nvn_vk_can_import();
     CHECK(nvn_mirror_buffer(buf) == !imports);
     nvn_pool_name(gb + 8, name, sizeof name);
-    printf("  %s\n", name);
+    t_note("  %s\n", name);
     CHECK(strstr(name, imports ? " import " : " mirror ") != NULL);
     replay r;
     memset(&r, 0, sizeof r);
@@ -2679,8 +3058,7 @@ TEST(nvn_a_store_through_a_built_address_reads_every_mirror_back_instead_of_stop
 {
     rl_ctx *c;
     uint64_t heap;
-    bool up = mixed_up(&c, &heap);
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(mixed_up(&c, &heap));
     if (!up)
         return;
     uint64_t hp = hos.vm.host_page;
@@ -2770,8 +3148,7 @@ TEST(nvn_a_marking_store_in_mirror_mode_keeps_its_batch_to_the_mirrors)
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -2861,7 +3238,7 @@ static void mark_dispatch(VkPipelineLayout pl, VkPipeline pipe, uint64_t target,
 static bool two_mirrors(rl_ctx **c, uint64_t *heap, uint64_t *a, uint64_t *b)
 {
     *c = t_boot(NULL);
-    if (rl_settings_set("nvn.memory", "mirror") != RL_SETTING_OK || !have_device()) {
+    if (!T_CHECK_SETUP(rl_settings_set("nvn.memory", "mirror") == RL_SETTING_OK) || !T_FIXTURE(have_device())) {
         rl_settings_set("nvn.memory", "auto");
         return false;
     }
@@ -2869,7 +3246,8 @@ static bool two_mirrors(rl_ctx **c, uint64_t *heap, uint64_t *a, uint64_t *b)
     *heap = t_heap(*c, 0x800000);
     *a = (*heap + 0x20000 + hp - 1) / hp * hp;
     *b = *a + 64 * hp + 0x40000;
-    return nvn_pool_make(*heap + 0x100, *a, 64 * hp, 0) && nvn_pool_make(*heap + 0x200, *b, 64 * hp, 0);
+    return T_CHECK_SETUP(nvn_pool_make(*heap + 0x100, *a, 64 * hp, 0)) &&
+           T_CHECK_SETUP(nvn_pool_make(*heap + 0x200, *b, 64 * hp, 0));
 }
 
 /** @brief A mirror test's marking pipeline and replay (chain_up). */
@@ -2894,7 +3272,7 @@ static bool chain_up(chain_env *e)
     e->r.c = e->c;
     e->r.mem = e->m;
     nvn_vk_land_force(1);
-    return mark_pipeline(&e->sm, &e->pl, &e->pipe);
+    return T_CHECK_SETUP(mark_pipeline(&e->sm, &e->pl, &e->pipe));
 }
 
 static void chain_down(chain_env *e)
@@ -2954,8 +3332,7 @@ static bool owes(void *arg)
 TEST(nvn_land_a_bitmap_chain_is_handed_off_and_completed_by_the_landing_thread)
 {
     chain_env e;
-    bool up = chain_up(&e);
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(chain_up(&e));
     if (!up)
         return;
     uint64_t page = e.a + 37 * e.hp;
@@ -2988,8 +3365,7 @@ TEST(nvn_land_a_bitmap_chain_is_handed_off_and_completed_by_the_landing_thread)
 TEST(nvn_land_a_signal_behind_a_bitmap_chain_is_seen_only_with_the_marked_page_and_a_sync_lands_it)
 {
     chain_env e;
-    bool up = chain_up(&e);
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(chain_up(&e));
     if (!up)
         return;
     uint64_t page = e.a + 37 * e.hp;
@@ -3014,8 +3390,7 @@ TEST(nvn_land_a_signal_behind_a_bitmap_chain_is_seen_only_with_the_marked_page_a
 TEST(nvn_land_a_read_during_a_bitmap_chain_sees_the_marked_page)
 {
     chain_env e;
-    bool up = chain_up(&e);
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(chain_up(&e));
     if (!up)
         return;
     uint64_t page = e.a + 37 * e.hp;
@@ -3043,8 +3418,7 @@ TEST(nvn_land_a_read_during_a_bitmap_chain_sees_the_marked_page)
 TEST(nvn_land_an_upload_of_a_page_the_bitmap_chain_owes_keeps_the_device_bytes)
 {
     chain_env e;
-    bool up = chain_up(&e);
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(chain_up(&e));
     if (!up)
         return;
     uint64_t page = e.a + 37 * e.hp;
@@ -3092,8 +3466,7 @@ TEST(nvn_land_an_upload_of_a_page_the_bitmap_chain_owes_keeps_the_device_bytes)
 TEST(nvn_land_a_wait_for_a_slot_whose_readback_landed_does_not_land_a_later_readback)
 {
     chain_env e;
-    bool up = chain_up(&e);
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(chain_up(&e));
     if (!up)
         return;
     uint64_t page = e.a + 37 * e.hp;
@@ -3130,8 +3503,7 @@ TEST(nvn_land_a_wait_for_a_slot_whose_readback_landed_does_not_land_a_later_read
 TEST(nvn_land_many_bitmap_chains_each_signal_is_seen_only_with_its_marked_word)
 {
     chain_env e;
-    bool up = chain_up(&e);
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(chain_up(&e));
     if (!up)
         return;
     uint64_t page = e.a + 37 * e.hp;
@@ -3140,7 +3512,7 @@ TEST(nvn_land_many_bitmap_chains_each_signal_is_seen_only_with_its_marked_word)
     uint64_t handed = nvn_vk_land_count(NVN_LANDRULE_RULES), queued = nvn_vk_land_count(NVN_LANDRULE_RULES + 1);
     uint32_t bad = 0;
     for (uint32_t it = 1; it <= 150 && !bad; it++) {
-        if (!chain_submit(&e, 37 + it % 3, 4 * (it % 16), 0x10000 + it)) {
+        if (!T_CHECK_SETUP(chain_submit(&e, 37 + it % 3, 4 * (it % 16), 0x10000 + it))) {
             bad = it;
             break;
         }
@@ -3179,8 +3551,7 @@ TEST(nvn_a_read_after_a_marking_store_waits_for_its_bitmap_then_only_for_the_pag
 {
     rl_ctx *c;
     uint64_t heap, a, b;
-    bool up = two_mirrors(&c, &heap, &a, &b);
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(two_mirrors(&c, &heap, &a, &b));
     if (!up)
         return;
     uint64_t hp = hos.vm.host_page, gpu = nvn_pool_gpu(heap + 0x100), word = a + 37 * hp + 20;
@@ -3261,8 +3632,7 @@ TEST(nvn_a_mirror_readback_left_running_lands_before_an_upload_and_before_a_subm
 {
     rl_ctx *c;
     uint64_t heap, a, b;
-    bool up = two_mirrors(&c, &heap, &a, &b);
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(two_mirrors(&c, &heap, &a, &b));
     if (!up)
         return;
     /* the path without the landing thread (RELIFT_NVN_LAND_THREAD=0), where the submit itself lands */
@@ -3336,12 +3706,10 @@ TEST(nvn_a_marking_store_beside_an_imported_pool_still_writes_anywhere)
 {
     rl_ctx *c;
     uint64_t heap;
-    bool up = mixed_up(&c, &heap);
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(mixed_up(&c, &heap));
     if (!up)
         return;
-    if (!nvn_vk_can_import()) {
-        printf("  skipped: the host device cannot import guest memory\n");
+    if (!T_NEED_FEATURE("guest memory import", nvn_vk_can_import())) {
         return;
     }
     uint64_t hp = hos.vm.host_page;
@@ -3395,12 +3763,10 @@ TEST(nvn_a_read_beside_the_mirrors_waits_past_a_deferred_readback_for_its_writer
 {
     rl_ctx *c;
     uint64_t heap;
-    bool up = mixed_up(&c, &heap);
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(mixed_up(&c, &heap));
     if (!up)
         return;
-    if (!nvn_vk_can_import()) {
-        printf("  skipped: the host device cannot import guest memory\n");
+    if (!T_NEED_FEATURE("guest memory import", nvn_vk_can_import())) {
         return;
     }
     uint64_t hp = hos.vm.host_page;
@@ -3427,8 +3793,7 @@ TEST(nvn_pool_use_counts_gpu_bindings_and_cpu_pages_by_pool_and_picks_the_auto_l
 {
     rl_ctx *c;
     uint64_t heap;
-    bool up = mixed_up(&c, &heap);
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(mixed_up(&c, &heap));
     if (!up)
         return;
     uint64_t hp = hos.vm.host_page;
@@ -3470,8 +3835,6 @@ TEST(nvn_pool_use_counts_gpu_bindings_and_cpu_pages_by_pool_and_picks_the_auto_l
         ub = u[i].guest == b ? &u[i] : ub;
     }
     CHECK(ua && ub);
-    if (!ua || !ub)
-        return;
     CHECK_EQ(ua->size, size);
     CHECK(!strcmp(ua->backend, "mirror"));
     CHECK_EQ(ub->reads, 3u);
@@ -3551,8 +3914,7 @@ static double refresh_ms(replay *r, int frames)
 TEST(nvn_every_id_of_a_large_texture_pool_keeps_its_own_slot)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     enum { POOL = 33068, SPAN = 0x200 };
@@ -3596,7 +3958,7 @@ TEST(nvn_every_id_of_a_large_texture_pool_keeps_its_own_slot)
 TEST(nvn_image_past_the_old_array_size_child)
 {
     const char *fixture = getenv("RL_IMAGE_CHILD");
-    if (!fixture)
+    if (!T_PREREQUISITE("RL_IMAGE_CHILD is set", fixture != NULL))
         return;
     /* Install the parent's input fixture after startup has scrubbed runtime overrides. */
     const char *tmp = t_tmpdir();
@@ -3604,8 +3966,7 @@ TEST(nvn_image_past_the_old_array_size_child)
     CHECK(!strncmp(fixture, tmp, n) && fixture[n] == '/');
     CHECK_EQ(setenv("RELIFT_NVN_TABLES", fixture, 1), 0);
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     enum { POOL = 33068, ARRAYS = 54 };
@@ -3618,10 +3979,9 @@ TEST(nvn_image_past_the_old_array_size_child)
         budget = p12.maxDescriptorSetUpdateAfterBindStorageImages;
     CHECK(nvn_texset_declares_image(32 + 8 * 5 + 3));
     CHECK(!nvn_texset_declares_image(32));
-    if (budget < POOL || nvn_texset_pinned() < POOL) {
-        printf("  skipped: the device holds %u storage images\n", budget);
+    if (!T_NEED_FEATURE("update-after-bind storage image capacity", budget >= POOL))
         return;
-    }
+    CHECK(nvn_texset_pinned() >= POOL);
     CHECK(budget / ARRAYS < POOL);
     CHECK(nvn_texset_images() >= POOL);
     uint64_t heap = t_heap(c, 0x1000000);
@@ -3658,8 +4018,7 @@ TEST(nvn_image_past_the_old_array_size_child)
 TEST(nvn_an_rgb9e5_image_moves_raw_texels)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     CHECK(nvn_texset());
@@ -3690,6 +4049,370 @@ TEST(nvn_an_rgb9e5_image_moves_raw_texels)
     CHECK_EQ(nvn_texset_surface_kind(slot, kind), NVN_SURFACE_KIND_RGB9E5);
     CHECK(nvn_vk_flush(&r));
 }
+
+static const uint32_t depth_add_spv[] = {
+    0x07230203, 0x00010500, 0x000d000b, 0x0000002e, 0x00000000, 0x00020011, 0x00000001, 0x00020011,
+    0x000014b5, 0x00020011, 0x000014b6, 0x00020011, 0x000014bd, 0x0006000b, 0x00000001, 0x4c534c47,
+    0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001, 0x0007000f, 0x00000005,
+    0x00000004, 0x6e69616d, 0x00000000, 0x0000000d, 0x00000018, 0x00060010, 0x00000004, 0x00000011,
+    0x00000004, 0x00000004, 0x00000001, 0x00030003, 0x00000002, 0x000001c2, 0x00080004, 0x455f4c47,
+    0x6e5f5458, 0x6e756e6f, 0x726f6669, 0x75715f6d, 0x66696c61, 0x00726569, 0x000a0004, 0x475f4c47,
+    0x4c474f4f, 0x70635f45, 0x74735f70, 0x5f656c79, 0x656e696c, 0x7269645f, 0x69746365, 0x00006576,
+    0x00080004, 0x475f4c47, 0x4c474f4f, 0x6e695f45, 0x64756c63, 0x69645f65, 0x74636572, 0x00657669,
+    0x00040005, 0x00000004, 0x6e69616d, 0x00000000, 0x00030005, 0x00000009, 0x00000070, 0x00080005,
+    0x0000000d, 0x475f6c67, 0x61626f6c, 0x766e496c, 0x7461636f, 0x496e6f69, 0x00000044, 0x00030005,
+    0x00000014, 0x00000076, 0x00040005, 0x00000018, 0x73676d69, 0x00000000, 0x00040005, 0x00000019,
+    0x544f4c53, 0x00000000, 0x00040047, 0x0000000d, 0x0000000b, 0x0000001c, 0x00040047, 0x00000018,
+    0x00000021, 0x00000023, 0x00040047, 0x00000018, 0x00000022, 0x00000000, 0x00040047, 0x00000019,
+    0x00000001, 0x00000000, 0x00030047, 0x0000001a, 0x000014b4, 0x00030047, 0x0000001c, 0x000014b4,
+    0x00030047, 0x0000001d, 0x000014b4, 0x00030047, 0x00000023, 0x000014b4, 0x00030047, 0x00000024,
+    0x000014b4, 0x00030047, 0x00000025, 0x000014b4, 0x00040047, 0x0000002d, 0x0000000b, 0x00000019,
+    0x00020013, 0x00000002, 0x00030021, 0x00000003, 0x00000002, 0x00040015, 0x00000006, 0x00000020,
+    0x00000001, 0x00040017, 0x00000007, 0x00000006, 0x00000002, 0x00040020, 0x00000008, 0x00000007,
+    0x00000007, 0x00040015, 0x0000000a, 0x00000020, 0x00000000, 0x00040017, 0x0000000b, 0x0000000a,
+    0x00000003, 0x00040020, 0x0000000c, 0x00000001, 0x0000000b, 0x0004003b, 0x0000000c, 0x0000000d,
+    0x00000001, 0x00040017, 0x0000000e, 0x0000000a, 0x00000002, 0x00030016, 0x00000012, 0x00000020,
+    0x00040020, 0x00000013, 0x00000007, 0x00000012, 0x00090019, 0x00000015, 0x00000012, 0x00000001,
+    0x00000000, 0x00000000, 0x00000000, 0x00000002, 0x00000003, 0x0003001d, 0x00000016, 0x00000015,
+    0x00040020, 0x00000017, 0x00000000, 0x00000016, 0x0004003b, 0x00000017, 0x00000018, 0x00000000,
+    0x00040032, 0x00000006, 0x00000019, 0x00000000, 0x00040020, 0x0000001b, 0x00000000, 0x00000015,
+    0x00040017, 0x0000001f, 0x00000012, 0x00000004, 0x0004002b, 0x0000000a, 0x00000021, 0x00000000,
+    0x0004002b, 0x00000012, 0x00000028, 0x3f000000, 0x0004002b, 0x0000000a, 0x0000002b, 0x00000004,
+    0x0004002b, 0x0000000a, 0x0000002c, 0x00000001, 0x0006002c, 0x0000000b, 0x0000002d, 0x0000002b,
+    0x0000002b, 0x0000002c, 0x00050036, 0x00000002, 0x00000004, 0x00000000, 0x00000003, 0x000200f8,
+    0x00000005, 0x0004003b, 0x00000008, 0x00000009, 0x00000007, 0x0004003b, 0x00000013, 0x00000014,
+    0x00000007, 0x0004003d, 0x0000000b, 0x0000000f, 0x0000000d, 0x0007004f, 0x0000000e, 0x00000010,
+    0x0000000f, 0x0000000f, 0x00000000, 0x00000001, 0x0004007c, 0x00000007, 0x00000011, 0x00000010,
+    0x0003003e, 0x00000009, 0x00000011, 0x00040053, 0x00000006, 0x0000001a, 0x00000019, 0x00050041,
+    0x0000001b, 0x0000001c, 0x00000018, 0x0000001a, 0x0004003d, 0x00000015, 0x0000001d, 0x0000001c,
+    0x0004003d, 0x00000007, 0x0000001e, 0x00000009, 0x00050062, 0x0000001f, 0x00000020, 0x0000001d,
+    0x0000001e, 0x00050051, 0x00000012, 0x00000022, 0x00000020, 0x00000000, 0x0003003e, 0x00000014,
+    0x00000022, 0x00040053, 0x00000006, 0x00000023, 0x00000019, 0x00050041, 0x0000001b, 0x00000024,
+    0x00000018, 0x00000023, 0x0004003d, 0x00000015, 0x00000025, 0x00000024, 0x0004003d, 0x00000007,
+    0x00000026, 0x00000009, 0x0004003d, 0x00000012, 0x00000027, 0x00000014, 0x00050081, 0x00000012,
+    0x00000029, 0x00000027, 0x00000028, 0x00070050, 0x0000001f, 0x0000002a, 0x00000029, 0x00000029,
+    0x00000029, 0x00000029, 0x00040063, 0x00000025, 0x00000026, 0x0000002a, 0x000100fd, 0x00010038
+};
+
+static vimg *depth_image(rl_ctx *c, replay *r, nvn_gfx *st, uint8_t *m, uint64_t heap, uint64_t at, uint64_t *size)
+{
+    uint64_t pool = heap + 0x100;
+    if (!nvn_pool_make(pool, at, 0x1000 + hos.vm.host_page, 0))
+        return NULL;
+    memset(st, 0, sizeof *st);
+    memset(r, 0, sizeof *r);
+    r->c = c;
+    r->mem = m;
+    r->st = st;
+    nvn_tex_desc d = { .target = 1, .format = 52, .width = 4, .height = 4, .depth = 1, .levels = 1, .flags = 1u << 4,
+                       .stride = 32, .swizzle = { 2, 3, 4, 5 }, .pool = pool, .offset = 0 };
+    if (!nvn_tex_layout(&d))
+        return NULL;
+    uint64_t tex = heap + 0x800000;
+    if (!nvn_texture_record(tex, &d, NULL))
+        return NULL;
+    for (uint32_t y = 0; y < 4; y++)
+        for (uint32_t x = 0; x < 4; x++) {
+            float f = (float)(x + 4 * y) / 32.0f;
+            memcpy(m + at + y * 32 + x * 4, &f, 4);
+        }
+    c->x[1] = 7;
+    c->x[2] = tex;
+    c->x[3] = 0;
+    nvnh_nvnTexturePoolRegisterImage(c, m);
+    *size = d.size;
+    return nvn_vk_image(r, tex);
+}
+
+static bool depth_storage_supported(void)
+{
+    VkFormatProperties fp;
+    VK(vkGetPhysicalDeviceFormatProperties)(g.phys, VK_FORMAT_R32_SFLOAT, &fp);
+    return (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) != 0;
+}
+
+static PFN_vkGetPhysicalDeviceFormatProperties saved_depth_storage_props;
+
+static void no_depth_storage_props(VkPhysicalDevice phys, VkFormat format, VkFormatProperties *out)
+{
+    saved_depth_storage_props(phys, format, out);
+    if (format == VK_FORMAT_R32_SFLOAT)
+        out->optimalTilingFeatures &= ~VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT;
+}
+
+TEST(nvn_depth32f_storage_binding_refuses_a_host_without_r32_float_storage)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    CHECK(nvn_texset());
+    uint64_t heap = t_heap(c, 0x1000000), hp = hos.vm.host_page, size;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp;
+    nvn_gfx st;
+    replay r;
+    vimg *v = depth_image(c, &r, &st, t_mem(), heap, at, &size);
+    CHECK(v);
+    CHECK(!v->written);
+    uint32_t slot = 0, kind = 9, dim = 0;
+    saved_depth_storage_props = (PFN_vkGetPhysicalDeviceFormatProperties)g.fns.f[VKG_vkGetPhysicalDeviceFormatProperties];
+    g.fns.f[VKG_vkGetPhysicalDeviceFormatProperties] = (PFN_vkVoidFunction)no_depth_storage_props;
+    int rc = nvn_texset_image(&r, 7, &slot, &kind, &dim);
+    g.fns.f[VKG_vkGetPhysicalDeviceFormatProperties] = (PFN_vkVoidFunction)saved_depth_storage_props;
+    CHECK_EQ(rc, RL_PENDING);
+    CHECK(!v->written);
+    CHECK(nvn_vk_flush(&r));
+}
+
+TEST(nvn_a_depth32f_texture_registered_as_an_image_binds_as_a_storage_image)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (!have_device() || !T_NEED_FEATURE("R32_SFLOAT storage image", depth_storage_supported()))
+        return;
+    CHECK(nvn_texset());
+    uint64_t heap = t_heap(c, 0x1000000), hp = hos.vm.host_page, size;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp;
+    nvn_gfx st;
+    replay r;
+    CHECK(depth_image(c, &r, &st, t_mem(), heap, at, &size) != NULL);
+    uint32_t slot = 0, kind = 9, dim = 0;
+    CHECK_EQ(nvn_texset_image(&r, 7, &slot, &kind, &dim), RL_OK);
+    CHECK(nvn_vk_flush(&r));
+}
+
+TEST(nvn_a_program_storing_to_a_depth32f_image_changes_the_depth_texels)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (!have_device() || !T_NEED_FEATURE("R32_SFLOAT storage image", depth_storage_supported()))
+        return;
+    VkDescriptorSetLayout tl = nvn_texset_layout();
+    VkDescriptorSet ts = nvn_texset();
+    CHECK(tl && ts);
+    uint64_t heap = t_heap(c, 0x1000000), hp = hos.vm.host_page, size;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp;
+    uint8_t *m = t_mem();
+    nvn_gfx st;
+    replay r;
+    vimg *v = depth_image(c, &r, &st, m, heap, at, &size);
+    CHECK(v != NULL);
+    staging in;
+    CHECK(nvn_vk_staging_new(&in, 64));
+    for (uint32_t i = 0; i < 16; i++) {
+        float f = (float)((i % 4) + 4 * (i / 4)) / 32.0f;
+        memcpy((uint8_t *)in.map + 4 * i, &f, 4);
+    }
+    CHECK(nvn_vk_begin(&r));
+    nvn_vk_barrier(g.cb);
+    VkBufferImageCopy fill = { .bufferRowLength = 4,
+                               .bufferImageHeight = 4,
+                               .imageSubresource = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 },
+                               .imageExtent = { 4, 4, 1 } };
+    VK(vkCmdCopyBufferToImage)(g.cb, in.buf, v->image, VK_IMAGE_LAYOUT_GENERAL, 1, &fill);
+    nvn_vk_barrier(g.cb);
+    uint32_t slot = 0, kind = 9, dim = 0;
+    CHECK_EQ(nvn_texset_image(&r, 7, &slot, &kind, &dim), RL_OK);
+    VkPipelineLayoutCreateInfo pli = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+                                       .setLayoutCount = 1,
+                                       .pSetLayouts = &tl };
+    VkPipelineLayout pl;
+    CHECK_EQ(VK(vkCreatePipelineLayout)(g.dev, &pli, NULL, &pl), VK_SUCCESS);
+    VkShaderModuleCreateInfo smi = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+                                     .codeSize = sizeof depth_add_spv,
+                                     .pCode = depth_add_spv };
+    VkShaderModule sm;
+    CHECK_EQ(VK(vkCreateShaderModule)(g.dev, &smi, NULL, &sm), VK_SUCCESS);
+    VkSpecializationMapEntry me = { 0, 0, 4 };
+    VkSpecializationInfo si = { 1, &me, 4, &slot };
+    VkComputePipelineCreateInfo cpi = { .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+                                        .stage = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                                   .stage = VK_SHADER_STAGE_COMPUTE_BIT,
+                                                   .module = sm,
+                                                   .pName = "main",
+                                                   .pSpecializationInfo = &si },
+                                        .layout = pl };
+    VkPipeline pipe;
+    CHECK_EQ(VK(vkCreateComputePipelines)(g.dev, NULL, 1, &cpi, NULL, &pipe), VK_SUCCESS);
+    VK(vkCmdBindPipeline)(g.cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
+    VK(vkCmdBindDescriptorSets)(g.cb, VK_PIPELINE_BIND_POINT_COMPUTE, pl, 0, 1, &ts, 0, NULL);
+    VK(vkCmdDispatch)(g.cb, 1, 1, 1);
+    nvn_vk_dispatched();
+    nvn_texset_uses_recorded();
+    CHECK_EQ(nvn_untile_depth_commit(&r, RL_OK), RL_OK);
+    staging out;
+    CHECK(nvn_vk_readback_new(&out, 64));
+    nvn_vk_barrier(g.cb);
+    VkBufferImageCopy bic = { .bufferRowLength = 4,
+                              .bufferImageHeight = 4,
+                              .imageSubresource = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 },
+                              .imageExtent = { 4, 4, 1 } };
+    VK(vkCmdCopyImageToBuffer)(g.cb, v->image, VK_IMAGE_LAYOUT_GENERAL, out.buf, 1, &bic);
+    nvn_vk_barrier(g.cb);
+    CHECK(nvn_vk_flush(&r));
+    (void)size;
+    for (uint32_t i = 0; i < 16; i++) {
+        float want = (float)((i % 4) + 4 * (i / 4)) / 32.0f + 0.5f, got;
+        memcpy(&got, (uint8_t *)out.map + 4 * i, 4);
+        CHECK(got == want);
+    }
+    nvn_vk_staging_free(&out);
+    nvn_vk_staging_free(&in);
+    VK(vkDeviceWaitIdle)(g.dev);
+    VK(vkDestroyPipeline)(g.dev, pipe, NULL);
+    VK(vkDestroyShaderModule)(g.dev, sm, NULL);
+    VK(vkDestroyPipelineLayout)(g.dev, pl, NULL);
+}
+
+static vimg *depth_storage_fixture(replay *r, uint32_t format, uint32_t handle)
+{
+    uint64_t heap = t_heap(r->c, 0x200000);
+    if (!heap)
+        return NULL;
+    uint64_t guest = (heap + 0x20000 + hos.vm.host_page - 1) & ~(hos.vm.host_page - 1ull);
+    uint64_t pool = heap + 0x100, tex = heap + 0x800;
+    nvn_tex_desc d = { .target = 1, .format = format, .width = 4, .height = 4, .depth = 1, .levels = 1,
+                       .flags = 1u << 4, .stride = 32, .swizzle = { 2, 3, 4, 5 }, .pool = pool };
+    if (!nvn_pool_make(pool, guest, 0x1000 + hos.vm.host_page, 0) || !nvn_tex_layout(&d) ||
+        !nvn_texture_record(tex, &d, NULL))
+        return NULL;
+    r->c->x[1] = handle;
+    r->c->x[2] = tex;
+    r->c->x[3] = 0;
+    nvnh_nvnTexturePoolRegisterImage(r->c, r->mem);
+    return nvn_vk_image(r, tex);
+}
+
+static const uint32_t depth_store_spv[] = {
+    0x07230203, 0x00010300, 0x0008000b, 0x00000022, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,
+    0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001,
+    0x0005000f, 0x00000005, 0x00000004, 0x6e69616d, 0x00000000, 0x00060010, 0x00000004, 0x00000011,
+    0x00000001, 0x00000001, 0x00000001, 0x00030003, 0x00000002, 0x000001c2, 0x00040005, 0x00000004,
+    0x6e69616d, 0x00000000, 0x00040005, 0x0000000c, 0x67726174, 0x00007465, 0x00040005, 0x0000000d,
+    0x746f6c73, 0x00000000, 0x00040047, 0x0000000c, 0x00000021, 0x00000023, 0x00040047, 0x0000000c,
+    0x00000022, 0x00000000, 0x00040047, 0x0000000d, 0x00000001, 0x00000000, 0x00040047, 0x00000021,
+    0x0000000b, 0x00000019, 0x00020013, 0x00000002, 0x00030021, 0x00000003, 0x00000002, 0x00030016,
+    0x00000006, 0x00000020, 0x00090019, 0x00000007, 0x00000006, 0x00000001, 0x00000000, 0x00000000,
+    0x00000000, 0x00000002, 0x00000003, 0x00040015, 0x00000008, 0x00000020, 0x00000000, 0x0004002b,
+    0x00000008, 0x00000009, 0x00000400, 0x0004001c, 0x0000000a, 0x00000007, 0x00000009, 0x00040020,
+    0x0000000b, 0x00000000, 0x0000000a, 0x0004003b, 0x0000000b, 0x0000000c, 0x00000000, 0x00040032,
+    0x00000008, 0x0000000d, 0x00000000, 0x00040020, 0x0000000e, 0x00000000, 0x00000007, 0x00040015,
+    0x00000011, 0x00000020, 0x00000001, 0x00040017, 0x00000012, 0x00000011, 0x00000002, 0x0004002b,
+    0x00000011, 0x00000013, 0x00000000, 0x0005002c, 0x00000012, 0x00000014, 0x00000013, 0x00000013,
+    0x00040017, 0x00000017, 0x00000006, 0x00000004, 0x0004002b, 0x00000006, 0x0000001b, 0x3e800000,
+    0x0004002b, 0x00000006, 0x0000001d, 0x00000000, 0x00040017, 0x0000001f, 0x00000008, 0x00000003,
+    0x0004002b, 0x00000008, 0x00000020, 0x00000001, 0x0006002c, 0x0000001f, 0x00000021, 0x00000020,
+    0x00000020, 0x00000020, 0x00050036, 0x00000002, 0x00000004, 0x00000000, 0x00000003, 0x000200f8,
+    0x00000005, 0x00050041, 0x0000000e, 0x0000000f, 0x0000000c, 0x0000000d, 0x0004003d, 0x00000007,
+    0x00000010, 0x0000000f, 0x0004003d, 0x00000007, 0x00000016, 0x0000000f, 0x00050062, 0x00000017,
+    0x00000018, 0x00000016, 0x00000014, 0x00050051, 0x00000006, 0x0000001a, 0x00000018, 0x00000000,
+    0x00050081, 0x00000006, 0x0000001c, 0x0000001a, 0x0000001b, 0x00070050, 0x00000017, 0x0000001e,
+    0x0000001c, 0x0000001d, 0x0000001d, 0x0000001d, 0x00040063, 0x00000010, 0x00000014, 0x0000001e,
+    0x000100fd, 0x00010038,
+};
+
+TEST(nvn_depth32_storage_image_binds_on_a_capable_device)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (!have_device() || !T_NEED_FEATURE("R32_SFLOAT storage image", depth_storage_supported()))
+        return;
+    VkDescriptorSet set = nvn_texset();
+    VkDescriptorSetLayout layout = nvn_texset_layout();
+    CHECK(set && layout && nvn_texset_declares_image(35));
+    static nvn_gfx state;
+    replay r = { .c = c, .mem = t_mem(), .st = &state };
+    vimg *depth = depth_storage_fixture(&r, 52, 7);
+    CHECK(depth && depth->format == VK_FORMAT_D32_SFLOAT && nvn_vk_begin(&r));
+    VkClearDepthStencilValue clear = { .depth = 0.125f };
+    VkImageSubresourceRange range = { .aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT, .levelCount = 1, .layerCount = 1 };
+    nvn_vk_barrier(g.cb);
+    VK(vkCmdClearDepthStencilImage)(g.cb, depth->image, VK_IMAGE_LAYOUT_GENERAL, &clear, 1, &range);
+    nvn_vk_barrier(g.cb);
+    nvn_vk_written(depth);
+    uint32_t slot = 0, kind = 0, dim = 0;
+    CHECK_EQ(nvn_texset_image(&r, 7, &slot, &kind, &dim), RL_OK);
+    CHECK(slot < 1024);
+    VkPipelineLayoutCreateInfo pli = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+                                     .setLayoutCount = 1, .pSetLayouts = &layout };
+    VkPipelineLayout pl = NULL;
+    CHECK_EQ(VK(vkCreatePipelineLayout)(g.dev, &pli, NULL, &pl), VK_SUCCESS);
+    VkShaderModuleCreateInfo smi = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+                                     .pCode = depth_store_spv, .codeSize = sizeof depth_store_spv };
+    VkShaderModule sm = NULL;
+    CHECK_EQ(VK(vkCreateShaderModule)(g.dev, &smi, NULL, &sm), VK_SUCCESS);
+    VkSpecializationMapEntry se = { .constantID = 0, .size = sizeof slot };
+    VkSpecializationInfo si = { .mapEntryCount = 1, .pMapEntries = &se, .dataSize = sizeof slot, .pData = &slot };
+    VkComputePipelineCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, .layout = pl,
+                                      .stage = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                                 .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = sm, .pName = "main",
+                                                 .pSpecializationInfo = &si } };
+    VkPipeline pipe = NULL;
+    CHECK_EQ(VK(vkCreateComputePipelines)(g.dev, NULL, 1, &ci, NULL, &pipe), VK_SUCCESS);
+    for (unsigned i = 0; i < 2; ++i) {
+        uint32_t bound = slot;
+        if (i)
+            CHECK_EQ(nvn_texset_image(&r, 7, &bound, &kind, &dim), RL_OK);
+        CHECK_EQ(bound, slot);
+        CHECK(nvn_vk_begin(&r));
+        VK(vkCmdBindPipeline)(g.cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
+        VK(vkCmdBindDescriptorSets)(g.cb, VK_PIPELINE_BIND_POINT_COMPUTE, pl, 0, 1, &set, 0, NULL);
+        VK(vkCmdDispatch)(g.cb, 1, 1, 1);
+        nvn_vk_dispatched();
+        nvn_texset_uses_recorded();
+        CHECK_EQ(nvn_untile_depth_commit(&r, RL_OK), RL_OK);
+    }
+    staging out = { 0 };
+    CHECK(nvn_vk_readback_new(&out, 64));
+    VkBufferImageCopy copy = { .imageSubresource = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 }, .imageExtent = { 4, 4, 1 } };
+    VK(vkCmdCopyImageToBuffer)(g.cb, depth->image, VK_IMAGE_LAYOUT_GENERAL, out.buf, 1, &copy);
+    nvn_vk_barrier(g.cb);
+    CHECK(nvn_vk_flush(&r));
+    uint32_t result[16];
+    CHECK(nvn_vk_read_bytes(result, out.map, sizeof result));
+    CHECK_EQ(result[0], 0x3f200000);
+    for (unsigned i = 1; i < 16; ++i)
+        CHECK_EQ(result[i], 0x3e000000);
+    nvn_vk_staging_free(&out);
+    VK(vkDestroyPipeline)(g.dev, pipe, NULL);
+    VK(vkDestroyShaderModule)(g.dev, sm, NULL);
+    VK(vkDestroyPipelineLayout)(g.dev, pl, NULL);
+}
+
+static PFN_vkGetPhysicalDeviceFormatProperties depth_storage_get_properties;
+
+static void VKAPI_PTR depth_storage_remove_float(VkPhysicalDevice phys, VkFormat format, VkFormatProperties *out)
+{
+    depth_storage_get_properties(phys, format, out);
+    if (format == VK_FORMAT_R32_SFLOAT)
+        out->optimalTilingFeatures &= ~VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT;
+}
+
+static void depth_storage_refused(uint32_t format, bool remove_float)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    CHECK(nvn_texset());
+    static nvn_gfx state;
+    replay r = { .c = c, .mem = t_mem(), .st = &state };
+    vimg *depth = depth_storage_fixture(&r, format, 7);
+    CHECK(depth);
+    uint64_t written = depth->written;
+    depth_storage_get_properties = VK(vkGetPhysicalDeviceFormatProperties);
+    if (remove_float)
+        g.fns.f[VKG_vkGetPhysicalDeviceFormatProperties] = (void (*)(void))depth_storage_remove_float;
+    uint32_t slot = 0, kind = 0, dim = 0;
+    int rc = nvn_texset_image(&r, 7, &slot, &kind, &dim);
+    g.fns.f[VKG_vkGetPhysicalDeviceFormatProperties] = (void (*)(void))depth_storage_get_properties;
+    CHECK(rc != RL_OK);
+    CHECK_EQ(depth->written, written);
+    CHECK_EQ(r.ndepth_storage, 0);
+    CHECK(nvn_vk_flush(&r));
+}
+
+TEST(nvn_depth32_storage_image_refuses_missing_float_storage) { depth_storage_refused(52, true); }
+TEST(nvn_depth32_storage_image_does_not_admit_packed_stencil) { depth_storage_refused(53, false); }
 
 /** @brief Writes a shader table interface file whose one program uses storage image array binding. */
 static bool write_image_iface(const char *dir, uint32_t binding)
@@ -3732,15 +4455,13 @@ TEST(nvn_an_image_past_the_old_array_size_keeps_its_own_slot)
     }
     int st = 0;
     CHECK(waitpid(pid, &st, 0) == pid);
-    CHECK(WIFEXITED(st));
-    CHECK_EQ(WEXITSTATUS(st), 0);
+    T_CHECK_CHILD(st, "image child device or storage image capacity");
 }
 
 TEST(nvn_registered_textures_cost_nothing_per_frame_until_their_bytes_change)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     enum { FEW = 50, MANY = 5000, SPAN = 0x200, FIRST = 9000 };
@@ -3780,7 +4501,7 @@ TEST(nvn_registered_textures_cost_nothing_per_frame_until_their_bytes_change)
     CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
     CHECK(nvn_vk_flush(&r));
     many = refresh_ms(&r, 20);
-    printf("  an unchanged frame: %.4f ms with %u registered textures, %.4f ms with %u\n", few, FEW, many, MANY);
+    t_note("  an unchanged frame: %.4f ms with %u registered textures, %.4f ms with %u\n", few, FEW, many, MANY);
     CHECK(many < few + 0.05);
     vimg *v = nvn_vk_image(&r, heap + 0x800000 + 0x100 * 4711ull);
     CHECK(v != NULL);
@@ -3804,8 +4525,7 @@ TEST(nvn_registered_textures_cost_nothing_per_frame_until_their_bytes_change)
 TEST(nvn_upscale_orders_the_output_before_the_next_draw)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     uint64_t heap = t_heap(c, 0x200000), hp = hos.vm.host_page;
@@ -3843,8 +4563,7 @@ TEST(nvn_upscale_orders_the_output_before_the_next_draw)
 TEST(nvn_a_pass_with_an_unbound_color_slot_below_a_bound_one_begins)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     uint64_t heap = t_heap(c, 0x200000);
@@ -3879,8 +4598,7 @@ TEST(nvn_a_pass_with_an_unbound_color_slot_below_a_bound_one_begins)
 TEST(nvn_vk_fill_reaches_past_the_fill_limit_through_copies)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     VkBuffer buf = NULL;
@@ -3912,8 +4630,7 @@ TEST(nvn_vk_fill_reaches_past_the_fill_limit_through_copies)
 static void masked_clear_pixels(uint32_t fmt, uint32_t op, bool volume)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     uint64_t heap = t_heap(c, 0x200000), pool = heap + 0x100, tex = heap + 0x800;
@@ -4001,6 +4718,20 @@ static void masked_clear_pixels(uint32_t fmt, uint32_t op, bool volume)
     }
     CHECK_EQ(wrong, 0u);
     nvn_vk_staging_free(&out);
+    if (fmt == 37) {
+        st.scissor_set = false;
+        st.render_mode = NVN_RENDER_ALWAYS;
+        e.x[3] = 15;
+        memcpy(data.color, (float[]){ 0, 0, 1, 1 }, 16);
+        CHECK_EQ(nvn_vk_cmd(&r, &e), RL_OK);
+        nvn_vk_end_rendering();
+        uint8_t *pixels = nvn_vk_read_rgba8(&r, v);
+        CHECK(pixels != NULL);
+        if (pixels)
+            for (uint32_t i = 0; i < 64; i++)
+                CHECK_EQ(memcmp(pixels + 4 * i, (const uint8_t[]){0, 0, 255, 255}, 4), 0);
+        free(pixels);
+    }
 }
 
 TEST(nvn_masked_clear_rgba) { masked_clear_pixels(37, NVN_CMD_CLEAR_COLOR, false); }
@@ -4009,11 +4740,71 @@ TEST(nvn_masked_clear_unsigned) { masked_clear_pixels(39, NVN_CMD_CLEAR_COLORUI,
 TEST(nvn_masked_clear_stencil) { masked_clear_pixels(54, NVN_CMD_CLEAR_DEPTH_STENCIL, false); }
 TEST(nvn_masked_clear_slice) { masked_clear_pixels(39, NVN_CMD_CLEAR_TEXTUREUI, true); }
 
+TEST(nvn_display_clear_restores_every_pixel_after_a_scissored_write)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (!T_FIXTURE(have_device()))
+        return;
+    uint64_t heap = t_heap(c, 0x200000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, pool = heap + 0x100, tex = heap + 0x800;
+    CHECK(nvn_pool_make(pool, at, 0x10000, 0));
+    nvn_tex_desc d = { .target = 1, .format = 56, .width = 8, .height = 8, .depth = 1, .levels = 1,
+                       .flags = 1, .swizzle = { 2, 3, 4, 5 }, .pool = pool };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = t_mem();
+    r.st = &st;
+    vimg *v = nvn_vk_image(&r, tex);
+    CHECK(v != NULL);
+    if (!v)
+        return;
+    st.ncolor = 1;
+    st.color[0] = (rt){ .v = v, .layers = 1, .view = v->view, .format = v->format };
+    st.render_mode = NVN_RENDER_ALWAYS;
+    float black[4] = { 0, 0, 0, 1 };
+    nvn_cmdset set = { .bytes = (uint8_t *)black, .nbytes = sizeof black };
+    r.s = &set;
+    nvn_cmd clear = { .op = NVN_CMD_CLEAR_COLOR, .x = { 0, 0, NVN_SNAP, 0xf } };
+    CHECK_EQ(nvn_vk_cmd(&r, &clear), RL_OK);
+    nvn_vk_end_rendering();
+    st.scissor_set = true;
+    st.scissor = (VkRect2D){ { 2, 3 }, { 3, 2 } };
+    VkRect2D area;
+    CHECK(nvn_vk_begin_rendering(&r, &area));
+    VkClearAttachment ca = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .clearValue.color.float32 = { 1, 0, 0, 1 } };
+    VkClearRect cr = { .rect = st.scissor, .layerCount = 1 };
+    VK(vkCmdClearAttachments)(g.cb, 1, &ca, 1, &cr);
+    nvn_vk_pass_drew(NULL, NULL, 3);
+    nvn_vk_end_rendering();
+    uint8_t *px = nvn_vk_read_rgba8(&r, v);
+    CHECK(px != NULL);
+    if (!px)
+        return;
+    CHECK_EQ(px[(3 * 8 + 2) * 4], 255);
+    free(px);
+    st.scissor_set = false;
+    CHECK_EQ(nvn_vk_cmd(&r, &clear), RL_OK);
+    nvn_vk_end_rendering();
+    px = nvn_vk_read_rgba8(&r, v);
+    CHECK(px != NULL);
+    if (!px)
+        return;
+    for (unsigned i = 0; i < 64; ++i)
+        CHECK(!memcmp(px + i * 4, (uint8_t[]){ 0, 0, 0, 255 }, 4));
+    free(px);
+    CHECK(nvn_vk_flush(&r));
+}
+
 TEST(nvn_a_scissored_clear_renders_only_the_scissor_and_keeps_the_pixels_outside)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     uint64_t heap = t_heap(c, 0x200000);
@@ -4079,15 +4870,41 @@ static uint64_t call(rl_ctx *c, nvn_proc_fn *fn, uint64_t x0, uint64_t x1, uint6
     return fn(c, t_mem());
 }
 
+TEST(nvn_state_only_replay_does_not_advance_an_outstanding_submit)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (!T_FIXTURE(have_device()) || !T_NEED_FEATURE("timeline signals", g.timeline_ok))
+        return;
+    uint64_t heap = t_heap(c, 0x400000), cb = heap + 0x400, queue = heap + 0x800, cmd = heap + 0x8000;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, cmd, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, cb, cmd, 0, 0x4000), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetCopyRowStride, cb, 64, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    const nvn_cmdset *set = nvn_cmdset_of(c->x[0]);
+    CHECK(set != NULL);
+    nvn_vk_submit_lazy_force(1);
+    uint64_t seq = nvn_vk_test_submit_batch();
+    CHECK(seq);
+    uint64_t epoch = nvn_vk_flush_epoch(), submitted = nvn_vk_submitted(), finished = nvn_vk_finished();
+    CHECK(finished < submitted);
+    if (set)
+        CHECK_EQ(nvn_vk_run(c, t_mem(), queue, set), RL_OK);
+    CHECK_EQ(nvn_vk_submitted(), submitted);
+    CHECK_EQ(nvn_vk_finished(), finished);
+    CHECK_EQ(nvn_vk_flush_epoch(), epoch);
+    nvn_vk_submit_lazy_force(-1);
+    CHECK(nvn_vk_settle());
+    CHECK_EQ(nvn_vk_finished(), submitted);
+}
+
 /** @brief Forces placed pools; false (the test skipped, the setting back to auto) without a device that places. */
 static bool placing(void)
 {
-    if (rl_settings_set("nvn.memory", "placed") != RL_SETTING_OK)
+    if (!T_CHECK_SETUP(rl_settings_set("nvn.memory", "placed") == RL_SETTING_OK))
         return false;
-    bool up = have_device();
-    if (up && !nvn_vk_can_place())
-        printf("  skipped: the host device has no placed mapping\n");
-    if (!up || !nvn_vk_can_place()) {
+    bool up = T_FIXTURE(have_device());
+    if (!up || !T_NEED_FEATURE("placed mapping", nvn_vk_can_place())) {
         rl_settings_set("nvn.memory", "auto");
         return false;
     }
@@ -4097,9 +4914,7 @@ static bool placing(void)
 TEST(nvn_placed_pool_shares_its_pages_between_the_cpu_and_the_gpu)
 {
     rl_ctx *c = t_boot(NULL);
-    bool go = placing();
-    CHECK(go || nvn_vk_ready() || !getenv("RELIFT_VK_REQUIRE"));
-    if (!go)
+    if (!T_FIXTURE(placing()))
         return;
     uint64_t heap = t_heap(c, 0x400000);
     uint64_t hp = hos.vm.host_page;
@@ -4142,9 +4957,7 @@ TEST(nvn_placed_pool_shares_its_pages_between_the_cpu_and_the_gpu)
 TEST(nvn_placed_pool_gives_its_pages_back_with_their_bytes_at_finalize)
 {
     rl_ctx *c = t_boot(NULL);
-    bool go = placing();
-    CHECK(go || nvn_vk_ready() || !getenv("RELIFT_VK_REQUIRE"));
-    if (!go)
+    if (!T_FIXTURE(placing()))
         return;
     uint64_t heap = t_heap(c, 0x400000);
     uint64_t at = (heap + 0x40000 + 0xffff) / 0x10000 * 0x10000;
@@ -4186,11 +4999,60 @@ TEST(nvn_placed_pool_gives_its_pages_back_with_their_bytes_at_finalize)
     rl_settings_set("nvn.memory", "auto");
 }
 
+TEST(nvn_gpu_profile_labels_pass_begin_and_mesh_separately)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (!T_FIXTURE(have_device()))
+        return;
+    setenv("RELIFT_GPU_PROFILE_DRAWS", "1", 1);
+    CHECK_EQ(rl_settings_set("gpu.profile", "true"), RL_SETTING_OK);
+    nvn_gpuprof_reset();
+    uint64_t heap = t_heap(c, 0x200000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, pool = heap + 0x100, tex = heap + 0x800;
+    CHECK(nvn_pool_make(pool, at, 0x10000, 0));
+    nvn_tex_desc d = { .target = 1, .format = 56, .width = 8, .height = 8, .depth = 1, .levels = 1,
+                       .flags = 1, .swizzle = { 2, 3, 4, 5 }, .pool = pool };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = t_mem();
+    r.st = &st;
+    vimg *v = nvn_vk_image(&r, tex);
+    CHECK(v != NULL);
+    if (!v)
+        return;
+    st.ncolor = 1;
+    st.color[0] = (rt){ .v = v, .layers = 1, .view = v->view, .format = v->format };
+    st.render_mode = NVN_RENDER_ALWAYS;
+    VkRect2D area;
+    CHECK(nvn_vk_begin_rendering(&r, &area));
+    nvn_vk_mesh_drew("0123456789abcdef", "fedcba9876543210", 99);
+    CHECK(nvn_vk_begin_rendering(&r, &area));
+    nvn_vk_pass_drew("0123456789abcdef", "fedcba9876543210", 99);
+    nvn_vk_end_rendering();
+    CHECK(nvn_vk_flush(&r));
+    double ns = 0;
+    uint64_t count = 0;
+    CHECK(nvn_gpuprof_total("begin 8x8", &ns, &count));
+    CHECK_EQ(count, 1u);
+    CHECK(nvn_gpuprof_total("mesh 8x8 vs 01234567 fs fedcba98", &ns, &count));
+    CHECK_EQ(count, 1u);
+    CHECK(nvn_gpuprof_total("draw 8x8 vs 01234567 fs fedcba98", &ns, &count));
+    CHECK_EQ(count, 1u);
+    unsetenv("RELIFT_GPU_PROFILE_DRAWS");
+    rl_settings_set("gpu.profile", "false");
+    nvn_gpuprof_reset();
+}
+
 TEST(nvn_gpu_profile_draws_times_each_draw_label_by_its_programs_and_size)
 {
-    t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    CHECK(t_boot(NULL) != NULL);
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     setenv("RELIFT_GPU_PROFILE_DRAWS", "1", 1);
@@ -4206,7 +5068,7 @@ TEST(nvn_gpu_profile_draws_times_each_draw_label_by_its_programs_and_size)
     for (int i = 0; i < 3; i++) {
         VK(vkCmdFillBuffer)(g.cb, big.buf, 0, big.size, (uint32_t)i);
         nvn_vk_barrier(g.cb);
-        nvn_gpuprof_draw("0123456789abcdef", i == 2 ? "other" : "fedcba9876543210", 960, 540, 99);
+        nvn_gpuprof_draw("0123456789abcdef", i == 2 ? "other" : "fedcba9876543210", 960, 540, 99, false);
     }
     CHECK(nvn_vk_flush(&r));
     double span = 0, parts = 0, between = 0, ns = 0;
@@ -4226,9 +5088,8 @@ TEST(nvn_gpu_profile_draws_times_each_draw_label_by_its_programs_and_size)
 
 TEST(nvn_vk_calls_wraps_the_table_only_when_asked_and_times_a_submit)
 {
-    t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    CHECK(t_boot(NULL) != NULL);
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     unsetenv("RELIFT_NVN_VK_CALLS");
@@ -4245,6 +5106,15 @@ TEST(nvn_vk_calls_wraps_the_table_only_when_asked_and_times_a_submit)
     CHECK(g.fns.f[VKG_vkQueueSubmit] != real_submit);
     nvn_vkcalls_reset();
     nvn_vkcalls_replay_thread();
+    VkMemoryAllocateInfo info = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = 9u << 20 };
+    VkDeviceMemory allocation;
+    CHECK_EQ(VK(vkAllocateMemory)(g.dev, &info, NULL, &allocation), VK_SUCCESS);
+    char resident[1024];
+    nvn_vkcalls_resident(resident, sizeof resident);
+    CHECK(strstr(resident, "type 0 9 MiB") != NULL);
+    VK(vkFreeMemory)(g.dev, allocation, NULL);
+    nvn_vkcalls_resident(resident, sizeof resident);
+    CHECK(strstr(resident, "type 0 9 MiB") == NULL);
     replay r;
     memset(&r, 0, sizeof r);
     r.mem = t_mem();
@@ -4268,9 +5138,8 @@ TEST(nvn_vk_calls_wraps_the_table_only_when_asked_and_times_a_submit)
 
 TEST(nvn_gpu_profile_draws_two_names_the_vertex_count_too)
 {
-    t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    CHECK(t_boot(NULL) != NULL);
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     setenv("RELIFT_GPU_PROFILE_DRAWS", "2", 1);
@@ -4286,7 +5155,7 @@ TEST(nvn_gpu_profile_draws_two_names_the_vertex_count_too)
     for (uint32_t i = 0; i < 2; i++) {
         VK(vkCmdFillBuffer)(g.cb, big.buf, 0, big.size, i);
         nvn_vk_barrier(g.cb);
-        nvn_gpuprof_draw("0123456789abcdef", "fedcba9876543210", 960, 540, 100 + i);
+        nvn_gpuprof_draw("0123456789abcdef", "fedcba9876543210", 960, 540, 100 + i, false);
     }
     CHECK(nvn_vk_flush(&r));
     double ns = 0;
@@ -4327,9 +5196,8 @@ TEST(nvn_trace_marks_an_interrupted_frame_until_a_present_closes_it)
 
 TEST(nvn_snapshot_one_present_records_the_first_and_last_commands)
 {
-    t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    CHECK(t_boot(NULL) != NULL);
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     nvn_snapshot_register();
@@ -4371,9 +5239,8 @@ TEST(nvn_snapshot_one_present_records_the_first_and_last_commands)
 
 TEST(nvn_snapshot_turns_the_profile_on_one_present_before_it_reports)
 {
-    t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    CHECK(t_boot(NULL) != NULL);
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     nvn_snapshot_register();
@@ -4405,9 +5272,8 @@ TEST(nvn_snapshot_turns_the_profile_on_one_present_before_it_reports)
 
 TEST(nvn_gpu_profile_parts_add_up_to_each_batch_span)
 {
-    t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    CHECK(t_boot(NULL) != NULL);
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     CHECK_EQ(rl_settings_set("gpu.profile", "true"), RL_SETTING_OK);
@@ -4511,9 +5377,10 @@ TEST(nvn_acquire_waits_for_its_own_copy_not_the_present_deadline)
 
 TEST(nvn_a_present_is_stamped_done_when_the_gpu_finished_it_not_when_an_acquire_asks)
 {
-    int64_t off = nvn_pace_reap_check(0), on = nvn_pace_reap_check(1);
-    if (off == INT64_MIN)
+    if (!T_FIXTURE(have_device()) || !T_NEED_FEATURE("timeline semaphores", g.timeline_ok))
         return;
+    int64_t off = nvn_pace_reap_check(0), on = nvn_pace_reap_check(1);
+    CHECK(off != INT64_MIN && on != INT64_MIN);
     /* Off: the reaper starts toward the value only at the ask and stamps the ask's time. On: it was waiting since the
      * present and stamped the finish, 30 ms before the ask (the margin only has to cover the reaper's wake-up). */
     CHECK(off >= 0);
@@ -4540,9 +5407,7 @@ TEST(nvn_placed_watches_survive_more_than_1024_live_pools_and_a_removal)
 TEST(nvn_placed_pool_gpu_writes_reach_the_write_watches_over_them)
 {
     rl_ctx *c = t_boot(NULL);
-    bool go = placing();
-    CHECK(go || nvn_vk_ready() || !getenv("RELIFT_VK_REQUIRE"));
-    if (!go)
+    if (!T_FIXTURE(placing()))
         return;
     uint64_t heap = t_heap(c, 0x400000);
     uint64_t hp = hos.vm.host_page;
@@ -4582,12 +5447,11 @@ TEST(nvn_placed_pool_gpu_writes_reach_the_write_watches_over_them)
  */
 TEST(nvn_imported_pool_gpu_writes_reach_the_write_watches_over_them)
 {
-    setenv("RELIFT_NVN_IMPORT_STAMPS", "1", 1);
+    CHECK_EQ(setenv("RELIFT_NVN_IMPORT_STAMPS", "1", 1), 0);
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "import"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
-    if (!up) {
+    bool up = T_FIXTURE(have_device());
+    if (!up || !T_NEED_FEATURE("guest memory import", nvn_vk_can_import())) {
         rl_settings_set("nvn.memory", "auto");
         return;
     }
@@ -4599,12 +5463,7 @@ TEST(nvn_imported_pool_gpu_writes_reach_the_write_watches_over_them)
     CHECK(nvn_pool_make(pool, at, size, 0));
     void *buf = NULL;
     uint64_t off = 0;
-    if (!nvn_guest_buffer(at + 16 * hp, 8 * hp, &buf, &off)) {
-        printf("  skipped: the host device did not import the pool\n");
-        CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0, 0), RET);
-        rl_settings_set("nvn.memory", "auto");
-        return;
-    }
+    CHECK(nvn_guest_buffer(at + 16 * hp, 8 * hp, &buf, &off));
     nvn_watch w, other;
     /* the fill covers w's 8 host pages; other starts 8 host pages past its end, at any host page size */
     CHECK(nvn_watch_start(&w, at + 16 * hp, 8 * hp));
@@ -4631,12 +5490,11 @@ TEST(nvn_imported_pool_gpu_writes_reach_the_write_watches_over_them)
  */
 TEST(nvn_gpu_writes_stamp_only_the_pool_they_wrote_among_many)
 {
-    setenv("RELIFT_NVN_IMPORT_STAMPS", "1", 1);
+    CHECK_EQ(setenv("RELIFT_NVN_IMPORT_STAMPS", "1", 1), 0);
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "import"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
-    if (!up) {
+    bool up = T_FIXTURE(have_device());
+    if (!up || !T_NEED_FEATURE("guest memory import", nvn_vk_can_import())) {
         rl_settings_set("nvn.memory", "auto");
         return;
     }
@@ -4657,13 +5515,7 @@ TEST(nvn_gpu_writes_stamp_only_the_pool_they_wrote_among_many)
     }
     void *buf = NULL;
     uint64_t off = 0;
-    if (!nvn_guest_buffer(at[4] + 0x8000, 4 * hp, &buf, &off)) {
-        printf("  skipped: the host device did not import the pools\n");
-        for (uint32_t i = 0; i < POOLS; i++)
-            CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool[i], 0, 0, 0), RET);
-        rl_settings_set("nvn.memory", "auto");
-        return;
-    }
+    CHECK(nvn_guest_buffer(at[4] + 0x8000, 4 * hp, &buf, &off));
     for (uint32_t i = 0; i < POOLS; i++)
         CHECK(nvn_watch_start(&w[i], at[i] + 0x8000, 4 * hp));
     replay r;
@@ -4687,8 +5539,7 @@ TEST(nvn_pool_log_line_names_the_layout_and_backend_of_a_pool)
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -4713,9 +5564,7 @@ TEST(nvn_pool_log_line_names_the_layout_and_backend_of_a_pool)
 TEST(nvn_placed_pool_pages_first_touched_after_a_watch_split_are_the_gpus)
 {
     rl_ctx *c = t_boot(NULL);
-    bool go = placing();
-    CHECK(go || nvn_vk_ready() || !getenv("RELIFT_VK_REQUIRE"));
-    if (!go)
+    if (!T_FIXTURE(placing()))
         return;
     uint64_t heap = t_heap(c, 0x400000);
     uint64_t hp = hos.vm.host_page;
@@ -4769,8 +5618,7 @@ TEST(nvn_gpu_memory_report_names_each_binding_its_pool_and_where_it_lives)
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -4858,10 +5706,10 @@ TEST(nvn_gpu_memory_report_names_each_binding_its_pool_and_where_it_lives)
 TEST(nvn_a_registered_id_samples_the_texture_as_registered_until_it_is_registered_again)
 {
     rl_ctx *c = t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
-    if (!up || !nvn_texset_layout())
+    bool up = T_FIXTURE(have_device());
+    if (!up)
         return;
+    CHECK(nvn_texset_layout());
     uint64_t heap = t_heap(c, 0x400000);
     uint64_t hp = hos.vm.host_page;
     uint64_t at = (heap + 0x80000 + hp - 1) / hp * hp, size = 64 * hp, pool = heap + 0x300;
@@ -4934,8 +5782,7 @@ TEST(nvn_a_finalized_mirrored_pool_keeps_its_device_range_and_takes_gpu_writes_t
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -4976,9 +5823,8 @@ TEST(nvn_a_finalized_mirrored_pool_keeps_its_device_range_and_takes_gpu_writes_t
 
 TEST(nvn_gpuprof_a_new_wait_site_after_a_report_starts_its_count_at_zero)
 {
-    t_boot(NULL);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    CHECK(t_boot(NULL) != NULL);
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     CHECK_EQ(rl_settings_set("gpu.profile", "true"), RL_SETTING_OK);
@@ -5021,12 +5867,10 @@ static void od_boot_flags(od_env *e, uint32_t flags)
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
 #if !defined(__linux__)
     /* on demand needs a host that can move a page aside (nvn_mirror.c ondemand_wanted): Linux and Android only */
-    fprintf(stderr, "  mirrors on demand are Linux and Android only: skipped\n");
-    return;
+    if (!T_PREREQUISITE("on-demand mirror host support", false))
+        return;
 #endif
-    e->up = have_device();
-    CHECK(e->up || !getenv("RELIFT_VK_REQUIRE"));
-    if (!e->up)
+    if (!T_FIXTURE(have_device()))
         return;
     nvn_mirror_on_demand_force(1);
     nvn_mirror_check_force(1, 0);
@@ -5041,6 +5885,7 @@ static void od_boot_flags(od_env *e, uint32_t flags)
     e->gpu = nvn_pool_gpu(pool);
     e->r.c = e->c;
     e->r.mem = e->m;
+    e->up = true;
 }
 
 static void od_boot(od_env *e) { od_boot_flags(e, 0); }
@@ -5072,7 +5917,7 @@ TEST(nvn_mirror_invalidate_lands_only_the_ordered_overlapping_pages)
     CHECK_EQ(setenv("RELIFT_NVN_LAND_AT_INVALIDATE", "1", 1), 0);
     od_env e;
     od_boot(&e);
-    if (!e.up) {
+    if (!T_FIXTURE(e.up)) {
         od_end();
         return;
     }
@@ -5176,6 +6021,37 @@ static void sync_lands_uncached(bool finish)
 TEST(nvn_mirror_sync_visibility_signaled_wait_lands_uncached_not_cached) { sync_lands_uncached(false); }
 TEST(nvn_mirror_sync_visibility_worker_finish_lands_uncached_not_cached) { sync_lands_uncached(true); }
 
+TEST(nvn_mirror_on_demand_depth_twin_writes_the_guest_pool)
+{
+    od_env e;
+    od_boot(&e);
+    if (!T_FIXTURE(e.up)) {
+        od_end();
+        return;
+    }
+    static nvn_gfx st;
+    e.r.st = &st;
+    uint64_t tex = e.pool + 0x700;
+    nvn_tex_desc d = { .target = 1, .format = 52, .width = 16, .height = 4, .depth = 1,
+                       .levels = 1, .flags = 1u << 4, .stride = 64, .pool = e.pool,
+                       .offset = 8 * e.hp, .swizzle = { 2, 3, 4, 5 } };
+    CHECK(nvn_tex_layout(&d) && nvn_texture_record(tex, &d, NULL));
+    vimg *v = nvn_vk_image(&e.r, tex);
+    CHECK(v);
+    CHECK(nvn_vk_begin(&e.r));
+    VkClearDepthStencilValue value = { .depth = 1.0f };
+    VkImageSubresourceRange range = nvn_vk_image_range(v);
+    nvn_vk_barrier(g.cb);
+    VK(vkCmdClearDepthStencilImage)(g.cb, v->image, VK_IMAGE_LAYOUT_GENERAL, &value, 1, &range);
+    nvn_vk_barrier(g.cb);
+    CHECK(nvn_untile_write_back(&e.r, v));
+    CHECK(nvn_vk_flush(&e.r));
+    CHECK(nvn_track_pend_any(v->storage, d.size));
+    CHECK_EQ(rl_ld32(e.m, v->storage + 20), 0x3f800000u);
+    CHECK_EQ(rl_ld32(e.m, v->storage + 64), 0x3f800000u);
+    od_end();
+}
+
 /** A device-written texture stays in the mirror for the GPU's read; a following CPU read still lands it. */
 TEST(nvn_mirror_on_demand_texture_upload_keeps_the_gpu_write_pending)
 {
@@ -5217,6 +6093,120 @@ TEST(nvn_mirror_on_demand_texture_upload_keeps_the_gpu_write_pending)
     od_end();
 }
 
+#if defined(RL_DEBUG_STUB)
+static void check_lost_move_history(bool enabled, bool correlate)
+{
+    od_env e;
+    CHECK_EQ(setenv("RELIFT_NVN_HANG_LOG", enabled ? "1" : "0", 1), 0);
+    od_boot(&e);
+    if (!e.up)
+        return;
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    e.r.st = &st;
+    vimg *views[2];
+    for (unsigned i = 0; i < 2; ++i) {
+        uint64_t tex = e.pool + 0x700 + i * 0x100;
+        nvn_tex_desc d = { .target = 1, .format = 37, .width = 16u << i, .height = 4, .depth = 1, .levels = 1,
+                           .flags = 1u << 4, .stride = 64u << i, .pool = e.pool, .offset = (8u + i) * e.hp,
+                           .swizzle = { 2, 3, 4, 5 } };
+        CHECK(nvn_tex_layout(&d) && nvn_texture_record(tex, &d, NULL));
+        views[i] = nvn_vk_image(&e.r, tex);
+        CHECK(views[i] != NULL);
+    }
+    CHECK(nvn_vk_flush(&e.r));
+    nvn_vk_wait_idle();
+    const uint64_t hit = e.at + 8 * e.hp, miss = e.at + 10 * e.hp;
+    if (correlate)
+        CHECK_EQ(rl_vm_set(&hos.vm, hit, e.hp, RL_VM_RW, rl_vm_query(&hos.vm, hit).tag, RL_VM_DISCARD), 0);
+    CHECK(nvn_untile_move(&e.r, views[0], false));
+    CHECK(nvn_untile_move(&e.r, views[1], false));
+    if (correlate) {
+        CHECK_EQ(rl_vm_set(&hos.vm, miss, e.hp, RL_VM_RW, rl_vm_query(&hos.vm, miss).tag, RL_VM_DISCARD), 0);
+        CHECK_EQ(rl_vm_set(&hos.vm, hit, e.hp, RL_VM_RW, rl_vm_query(&hos.vm, hit).tag, RL_VM_DISCARD), 0);
+    }
+    nvn_vk_test_fail_submit(1);
+    CHECK(!nvn_vk_submit(&e.r));
+    CHECK(strstr(nvn_vk_lost_text(), "a test made the submit fail") != NULL);
+    char tail[16384];
+    rl_log_tail(tail, sizeof tail, 40);
+    nvn_vk_test_clear_lost();
+    od_end();
+    if (!enabled) {
+        CHECK(strstr(tail, "hang log:") == NULL);
+        return;
+    }
+    const char *first = strstr(tail, "upload 16x4");
+    const char *second = strstr(tail, "upload 32x4");
+    CHECK(strstr(tail, "hang log: 2 moves in unfinished batches") != NULL);
+    CHECK(first && second && first < second);
+    if (correlate) {
+        char span[96], change[96];
+        snprintf(span, sizeof span, "pool span 0x%llx+0x%llx", (unsigned long long)e.at,
+                 (unsigned long long)(32 * e.hp));
+        snprintf(change, sizeof change, "discard 0x%llx+0x%llx", (unsigned long long)hit,
+                 (unsigned long long)e.hp);
+        CHECK(strstr(tail, span) != NULL);
+        CHECK(strstr(tail, change) != NULL);
+        CHECK(strstr(tail, "hang log: 1 page changes overlap unfinished moves") != NULL);
+    }
+}
+
+TEST(nvn_lost_device_reports_recent_layout_moves_in_order) { check_lost_move_history(true, false); }
+TEST(nvn_lost_device_move_history_is_opt_in) { check_lost_move_history(false, false); }
+TEST(nvn_lost_device_correlates_only_later_overlapping_changes_with_the_pool_span)
+{
+    check_lost_move_history(true, true);
+}
+#endif
+
+TEST(nvn_mirror_on_demand_partial_rewrites_share_a_single_page_landing)
+{
+    od_env e;
+    nvn_mirror_marks_force(1);
+    od_boot(&e);
+    if (T_FIXTURE(e.up)) {
+        nvn_mirror_take();
+        nvn_mirror_check before, pending, landed;
+        nvn_mirror_check_take(&before);
+        uint64_t out = e.gpu + 8 * e.hp, at = e.at + 8 * e.hp;
+        uint64_t protects = nvn_track_pend_protects();
+        CHECK(run_copy(&e.r, e.gpu, out, 64));
+        CHECK(run_copy(&e.r, e.gpu + 256, out + 128, 64));
+        CHECK(run_copy(&e.r, e.gpu + 512, out + 512, 64));
+        nvn_mirror_check_take(&pending);
+        CHECK_EQ(pending.landed_bytes - before.landed_bytes, 0u);
+        CHECK_EQ(nvn_track_pend_protects() - protects, 1u);
+        CHECK_EQ(rl_ld32(e.m, at + 20), rl_ld32(e.m, e.at + 20) + 1);
+        CHECK_EQ(rl_ld32(e.m, at + 148), rl_ld32(e.m, e.at + 276) + 1);
+        CHECK_EQ(rl_ld32(e.m, at + 532), rl_ld32(e.m, e.at + 532) + 1);
+        nvn_mirror_check_take(&landed);
+        CHECK_EQ(landed.landed_bytes - pending.landed_bytes, 768u);
+    }
+    od_end();
+    nvn_mirror_marks_force(0);
+}
+
+TEST(nvn_mirror_on_demand_keeps_the_older_nonoverlapping_words)
+{
+    od_env e;
+    nvn_mirror_marks_force(1);
+    od_boot(&e);
+    if (T_FIXTURE(e.up)) {
+        uint64_t off = 8 * e.hp;
+        nvn_mirror_take();
+        CHECK(run_copy(&e.r, e.gpu, e.gpu + off, 32));
+        CHECK(nvn_track_pend_any(e.at + off, 128));
+        CHECK(run_copy(&e.r, e.gpu + 128, e.gpu + off + 64, 32));
+        CHECK(nvn_track_pend_any(e.at + off, 192));
+        for (unsigned i = 0; i < 48; ++i)
+            CHECK_EQ(rl_ld32(e.m, e.at + off + 4u * i), 101u + i + (i >= 16 ? 16u : 0u));
+        CHECK_EQ(rl_ld32(e.m, e.at + off + 192), 0u);
+    }
+    od_end();
+    nvn_mirror_marks_force(0);
+}
+
 /** The shadow sees only the surviving device bytes, when the guest accesses the pending unit. */
 TEST(nvn_mirror_on_demand_does_not_read_superseded_bytes_for_the_shadow)
 {
@@ -5254,8 +6244,7 @@ TEST(nvn_mirror_lands_on_demand_by_default_where_a_page_can_move_aside)
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -5299,7 +6288,7 @@ TEST(nvn_mirror_indirect_arguments_are_readable_after_settle_without_a_fault)
 {
     od_env e;
     od_boot(&e);
-    if (!e.up) {
+    if (!T_FIXTURE(e.up)) {
         od_end();
         return;
     }
@@ -5321,7 +6310,7 @@ TEST(nvn_mirror_on_demand_a_cpu_read_with_no_sync_gets_the_gpu_write_through_the
 {
     od_env e;
     od_boot(&e);
-    if (!e.up) {
+    if (!T_FIXTURE(e.up)) {
         od_end();
         return;
     }
@@ -5354,7 +6343,7 @@ TEST(nvn_mirror_on_demand_a_run_of_pending_pages_takes_one_protection_change)
 {
     od_env e;
     od_boot(&e);
-    if (!e.up) {
+    if (!T_FIXTURE(e.up)) {
         od_end();
         return;
     }
@@ -5365,10 +6354,16 @@ TEST(nvn_mirror_on_demand_a_run_of_pending_pages_takes_one_protection_change)
     uint64_t before = nvn_track_pend_protects();
     CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, (uint32_t)words));
     uint64_t made = nvn_track_pend_protects() - before;
-    printf("    4 pending pages: %llu protection changes\n", (unsigned long long)made);
+    t_note("    4 pending pages: %llu protection changes\n", (unsigned long long)made);
     for (uint64_t pg = 0; pg < 4; pg++)
         CHECK(nvn_track_pend_any(p8 + pg * e.hp, 4));
     CHECK_EQ(made, 1u);
+    nvn_track_pend_protect(p8, 4 * e.hp);
+    CHECK_EQ(nvn_track_pend_protects() - before, 1u);
+    CHECK_EQ(rl_ld32(e.m, p8), 0x1001u);
+    CHECK_EQ(rl_ld32(e.m, p8 + 3 * e.hp), 0x1001u + 3 * e.hp / 4);
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, (uint32_t)words));
+    CHECK_EQ(nvn_track_pend_protects() - before, 2u);
     for (uint64_t pg = 0; pg < 4; pg++) {
         uint64_t w = pg * e.hp / 4 + 7;
         /* run_copy's program writes each word plus one */
@@ -5389,7 +6384,7 @@ TEST(nvn_mirror_on_demand_keeps_a_gpu_write_and_a_cpu_write_on_one_page_with_no_
 {
     od_env e;
     od_boot(&e);
-    if (!e.up) {
+    if (!T_FIXTURE(e.up)) {
         od_end();
         return;
     }
@@ -5421,7 +6416,7 @@ TEST(nvn_mirror_on_demand_downloads_nothing_while_only_the_gpu_reads_its_write)
 {
     od_env e;
     od_boot(&e);
-    if (!e.up) {
+    if (!T_FIXTURE(e.up)) {
         od_end();
         return;
     }
@@ -5463,7 +6458,7 @@ TEST(nvn_mirror_mem_check_counts_forced_violations_and_stops_on_them)
 {
     od_env e;
     od_boot(&e);
-    if (!e.up) {
+    if (!T_FIXTURE(e.up)) {
         od_end();
         return;
     }
@@ -5529,7 +6524,7 @@ TEST(nvn_mirror_on_demand_racing_readers_of_a_pending_page_all_read_the_gpu_writ
 {
     od_env e;
     od_boot(&e);
-    if (!e.up) {
+    if (!T_FIXTURE(e.up)) {
         od_end();
         return;
     }
@@ -5564,7 +6559,7 @@ TEST(nvn_mirror_on_demand_a_permission_change_over_a_pending_page_lands_it_first
 {
     od_env e;
     od_boot(&e);
-    if (!e.up) {
+    if (!T_FIXTURE(e.up)) {
         od_end();
         return;
     }
@@ -5606,7 +6601,7 @@ TEST(nvn_mirror_on_demand_a_map_memory_alias_of_a_pending_page_reads_the_gpu_wri
 {
     od_env e;
     od_boot(&e);
-    if (!e.up) {
+    if (!T_FIXTURE(e.up)) {
         od_end();
         return;
     }
@@ -5636,7 +6631,7 @@ TEST(nvn_mirror_on_demand_an_unmap_of_a_pending_page_drops_its_piece_without_a_f
 {
     od_env e;
     od_boot(&e);
-    if (!e.up) {
+    if (!T_FIXTURE(e.up)) {
         od_end();
         return;
     }
@@ -5694,8 +6689,7 @@ static void copy_into_a_pool_made_since_the_last_sync(bool od)
 {
     rl_ctx *c = t_boot(NULL);
     CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up) {
         rl_settings_set("nvn.memory", "auto");
         return;
@@ -5759,7 +6753,7 @@ TEST(nvn_mirror_on_demand_mem_check_counts_a_piece_kept_whole_as_a_dropped_write
 {
     od_env e;
     od_boot(&e);
-    if (!e.up) {
+    if (!T_FIXTURE(e.up)) {
         od_end();
         return;
     }
@@ -5821,30 +6815,20 @@ static void gw_change(void)
     __atomic_store_n(&gw.busy, false, __ATOMIC_RELEASE);
 }
 
-/** @brief gw_case reached its end: no check failed (the exit status of its process). */
-static bool gw_passed;
-
 /**
- * @brief One case: a fresh boot with mirrors (od: on demand) and the memory check on; a pool made since the last sync
+ * @brief One case: a fresh heap range with mirrors (od: on demand) and the memory check on; a pool made since the last sync
  * whose guest bytes are 0xee; the command kind writes len bytes at offset 0x100 of it, recorded and replayed as
  * lifted code calls it, with way coming before the readback lands; then, with no NVN sync but the batch's own
  * completion, the CPU reads the bytes. They are the command's, the bytes around them stay the guest's, and the memory
  * check's must-be-zero counts and the pieces kept whole do not move; under an unmap the pieces are counted as dropped
  * instead and nothing lands.
  */
-static void gw_case(int kind, bool od, int way)
+static void gw_case(rl_ctx *c, int kind, bool od, int way)
 {
-    rl_ctx *c = t_boot(NULL);
-    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
-    if (!up) {
-        gw_passed = true;
-        return;
-    }
-    nvn_mirror_on_demand_force(od);
-    nvn_mirror_check_force(1, 0);
-    uint64_t heap = t_heap(c, 0x400000), hp = hos.vm.host_page;
+    uint64_t offset = (kind * GW_WAYS + way) * 0x400000ull;
+    uint64_t heap = t_heap(c, offset + 0x400000), hp = hos.vm.host_page;
+    CHECK(heap != 0);
+    heap += offset;
     uint8_t *m = t_mem();
     uint64_t at = (heap + 0x40000 + 16 * hp - 1) / (16 * hp) * (16 * hp), dat = at + 16 * hp;
     uint64_t tpool = heap + 0x100, dpool = heap + 0x180, tex = heap + 0x3000, region = heap + 0x600;
@@ -5921,7 +6905,7 @@ static void gw_case(int kind, bool od, int way)
         CHECK_EQ(m[dat + 0x100 + len], 0xeeu);
         CHECK_EQ(m[dat + 3 * hp], 0xeeu);
         if (wrong)
-            printf("  %s, %s, %s: %u of %u bytes are not the command's\n", gw_kind[kind], od ? "on demand" : "eager",
+            t_note("  %s, %s, %s: %u of %u bytes are not the command's\n", gw_kind[kind], od ? "on demand" : "eager",
                    gw_way[way], wrong, len);
     }
     if (way == GW_READ_ONLY && gw.done)
@@ -5939,10 +6923,29 @@ static void gw_case(int kind, bool od, int way)
     }
     if (way == GW_UNMAP && gw.done)
         CHECK_EQ(k1.landed_bytes - k0.landed_bytes, 0u);
-    nvn_mirror_check_force(-1, 0);
-    nvn_mirror_on_demand_force(-1);
-    rl_settings_set("nvn.memory", "auto");
-    gw_passed = true;
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, dpool, 0, 0, 0), RET);
+    if (kind == GW_COPY_TEXTURE) {
+        CHECK_EQ(call(c, nvnh_nvnTextureFinalize, tex, 0, 0, 0), RET);
+        CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, tpool, 0, 0, 0), RET);
+    }
+}
+
+static void gw_mode(bool od)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    if (!T_FIXTURE(have_device()))
+        return;
+    nvn_mirror_on_demand_force(od);
+    nvn_mirror_check_force(1, 0);
+    nvn_mirror_keep_force(0);
+    for (int kind = 0; kind < GW_KINDS; kind++)
+        for (int way = 0; way < GW_WAYS; way++) {
+            t_note("  %s, %s, %s\n", gw_kind[kind], od ? "on demand" : "eager", gw_way[way]);
+            gw_case(c, kind, od, way);
+            if (t_stopped())
+                return;
+        }
 }
 
 /**
@@ -5950,35 +6953,26 @@ static void gw_case(int kind, bool od, int way)
  * CopyBufferToBuffer on the CPU, a CopyTextureToBuffer on the device) into a pool made since the last sync reaches
  * the CPU with no NVN sync of its own, eager and on demand; a guest permission change that comes after the device
  * wrote and before the readback landed lands it first, so the CPU reads the device's bytes through the read-only
- * pages; an unmap then drops the pieces, counted. The memory check counts nothing. Each case runs in a process of
+ * pages; an unmap then drops the pieces, counted. The memory check counts nothing. Each landing mode runs in a process of
  * its own (forked before any boot), as the landing mode is fixed with a process's first mirror.
  */
 TEST(nvn_mirror_every_write_into_a_new_pool_reaches_the_cpu)
 {
-    uint32_t failed = 0;
-    for (int kind = 0; kind < GW_KINDS; kind++)
-        for (int od = 0; od < 2; od++)
-            for (int way = 0; way < GW_WAYS; way++) {
-                printf("  %s, %s, %s\n", gw_kind[kind], od ? "on demand" : "eager", gw_way[way]);
-                fflush(stdout);
-                fflush(stderr);
-                pid_t pid = fork();
-                CHECK(pid >= 0);
-                if (pid == 0) {
-                    gw_case(kind, od != 0, way);
-                    fflush(stdout);
-                    fflush(stderr);
-                    _exit(gw_passed ? 0 : 1);
-                }
-                int st = 0;
-                CHECK(waitpid(pid, &st, 0) == pid);
-                bool ok = WIFEXITED(st) && WEXITSTATUS(st) == 0;
-                if (!ok)
-                    printf("  FAILED: %s, %s, %s (%s %d)\n", gw_kind[kind], od ? "on demand" : "eager", gw_way[way],
-                           WIFSIGNALED(st) ? "signal" : "exit", WIFSIGNALED(st) ? WTERMSIG(st) : WEXITSTATUS(st));
-                failed += !ok;
-            }
-    CHECK_EQ(failed, 0u);
+    for (int od = 0; od < 2; od++) {
+        CHECK_EQ(fflush(stdout), 0);
+        CHECK_EQ(fflush(stderr), 0);
+        pid_t pid = fork();
+        CHECK(pid >= 0);
+        if (pid == 0) {
+            gw_mode(od != 0);
+            fflush(stdout);
+            fflush(stderr);
+            _exit(t_result());
+        }
+        int st = 0;
+        CHECK(waitpid(pid, &st, 0) == pid);
+        T_CHECK_CHILD(st, od ? "on demand mirror" : "eager mirror");
+    }
 }
 
 /** @brief A pool of 32 host pages mirrored and tracked by write marks, words 0..15 of page 0 set to 0x9000 + i. */
@@ -6013,8 +7007,7 @@ static void marks_done(void)
 
 TEST(nvn_mirror_glyph_written_after_submit_reaches_the_image_before_the_next_take)
 {
-    if (!have_device()) {
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+    if (!T_FIXTURE(have_device())) {
         return;
     }
     rl_ctx *c;
@@ -6043,8 +7036,7 @@ TEST(nvn_mirror_glyph_written_after_submit_reaches_the_image_before_the_next_tak
 /** A discarded kept mirror leaves the lookup table immediately, but an upload to it in the open batch still runs. */
 TEST(nvn_a_kept_mirror_discarded_under_a_recorded_upload_goes_after_the_batch)
 {
-    if (!have_device()) {
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+    if (!T_FIXTURE(have_device())) {
         return;
     }
     rl_ctx *c;
@@ -6085,8 +7077,7 @@ TEST(nvn_mirror_by_marks_takes_cpu_writes_at_the_submit_and_lands_gpu_writes_bef
     uint8_t *m;
     uint64_t at, gpu, hp;
     replay r;
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     CHECK(marks_pool(&c, &m, &at, &gpu, &r, 0x200));
@@ -6142,8 +7133,7 @@ TEST(nvn_mirror_by_marks_merges_a_cpu_and_a_gpu_write_on_one_page_exactly)
     uint8_t *m;
     uint64_t at, gpu, hp;
     replay r;
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     CHECK(marks_pool(&c, &m, &at, &gpu, &r, 0x240));
@@ -6214,8 +7204,7 @@ TEST(nvn_mirror_by_marks_uploads_a_takes_pages_in_one_copy_command)
     uint8_t *m;
     uint64_t at, gpu, hp;
     replay r;
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     CHECK(marks_pool(&c, &m, &at, &gpu, &r, 0x280));
@@ -6247,8 +7236,7 @@ TEST(nvn_mirror_by_marks_a_watch_opened_over_its_pages_dirties_nothing)
     uint8_t *m;
     uint64_t at, gpu, hp;
     replay r;
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     CHECK(marks_pool(&c, &m, &at, &gpu, &r, 0x2c0));
@@ -6287,8 +7275,7 @@ TEST(nvn_mirror_readback_lands_a_run_of_armed_pages_with_one_move)
     uint8_t *m;
     uint64_t at, gpu, hp;
     replay r;
-    bool up = have_device();
-    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    bool up = T_FIXTURE(have_device());
     if (!up)
         return;
     CHECK(marks_pool(&c, &m, &at, &gpu, &r, 0x300));
@@ -6326,9 +7313,9 @@ static bool migrate_up(rl_ctx **c, uint64_t *heap)
     if (!mixed_up(c, heap))
         return false;
     nvn_mirror_pools_force(NULL);
-    unsetenv("RELIFT_NVN_MIRROR_POOLS");
-    if (!nvn_vk_can_import() || !nvn_vk_address_replay()) {
-        printf("  skipped: the host device has no import or no address replay\n");
+    if (!T_CHECK_SETUP(unsetenv("RELIFT_NVN_MIRROR_POOLS") == 0))
+        return false;
+    if (!T_NEED_FEATURE("guest import and address replay", nvn_vk_can_import() && nvn_vk_address_replay())) {
         return false;
     }
     nvn_pool_migrate_force(1);
@@ -6339,7 +7326,7 @@ TEST(nvn_memory_reporting_preserves_pool_migration)
 {
     rl_ctx *c;
     uint64_t heap;
-    if (!migrate_up(&c, &heap))
+    if (!T_FIXTURE(migrate_up(&c, &heap)))
         return;
     CHECK(nvn_pools_may_mirror(true));
     CHECK_EQ(rl_settings_set("gpu.profile", "true"), RL_SETTING_OK);
@@ -6365,7 +7352,7 @@ TEST(nvn_mirror_made_at_a_freed_imports_address_takes_it_and_holds_the_guests_by
 {
     rl_ctx *c;
     uint64_t heap;
-    if (!migrate_up(&c, &heap))
+    if (!T_FIXTURE(migrate_up(&c, &heap)))
         return;
     uint64_t hp = hos.vm.host_page;
     uint64_t a = (heap + 0x20000 + 0xffff) & ~0xffffull, size = 16 * hp;
@@ -6399,8 +7386,9 @@ TEST(nvn_mirror_made_at_a_freed_imports_address_takes_it_and_holds_the_guests_by
 TEST(nvn_worker_pool_write_is_decided_only_when_accepted)
 {
     rl_ctx *c = t_boot(NULL);
+    if (!T_NEED_NVN_READY())
+        return;
     uint64_t heap = t_heap(c, 0x200000), hp = hos.vm.host_page;
-    CHECK(nvn_vk_ready());
     CHECK(nvn_pool_make(heap, heap + 0x100000, 16 * hp, 0x24));
     uint64_t gpu = nvn_pool_gpu(heap);
     nvn_rctx *rc = nvn_vk_rctx_new();
@@ -6432,7 +7420,7 @@ TEST(nvn_an_imported_pool_a_program_stores_to_moves_to_a_mirror_at_its_gpu_addre
 {
     rl_ctx *c;
     uint64_t heap;
-    if (!migrate_up(&c, &heap))
+    if (!T_FIXTURE(migrate_up(&c, &heap)))
         return;
     uint64_t hp = hos.vm.host_page;
     uint64_t a = (heap + 0x20000 + 0xffff) & ~0xffffull, size = 16 * hp, pool = heap + 0x100;
@@ -6558,7 +7546,7 @@ TEST(nvn_indirect_mesh_records_are_read_from_a_pool_before_and_after_its_move)
 {
     rl_ctx *c;
     uint64_t heap;
-    if (!migrate_up(&c, &heap))
+    if (!T_FIXTURE(migrate_up(&c, &heap)))
         return;
     uint64_t hp = hos.vm.host_page;
     uint64_t a = (heap + 0x20000 + 0xffff) & ~0xffffull, size = 16 * hp, pool = heap + 0x100;
@@ -6633,7 +7621,7 @@ TEST(nvn_a_pool_move_keeps_uncached_and_shared_pools_imported_and_never_moves_an
 {
     rl_ctx *c;
     uint64_t heap;
-    if (!migrate_up(&c, &heap))
+    if (!T_FIXTURE(migrate_up(&c, &heap)))
         return;
     CHECK(nvn_pool_wants_mirror(0x24, 0x2000));
     CHECK(!nvn_pool_wants_mirror(0x22, 0x5800000));
@@ -6689,4 +7677,69 @@ TEST(nvn_a_pool_move_keeps_uncached_and_shared_pools_imported_and_never_moves_an
         nvnh_nvnMemoryPoolFinalize(c, m);
     }
     nvn_pool_migrate_force(-1);
+}
+
+TEST(nvn_a_kept_texture_handle_set_is_bound_again_until_a_registration_changes)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (!T_FIXTURE(have_device()) || !T_CHECK_SETUP(nvn_texset_layout() != NULL))
+        return;
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x80000 + hp - 1) / hp * hp, size = 64 * hp, pool = heap + 0x300;
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    nvn_tex_desc da = { .target = 1, .format = 37, .width = 64, .height = 64, .depth = 1, .levels = 1, .flags = 1u << 4,
+                        .stride = 256, .pool = pool, .offset = 0 };
+    nvn_tex_desc db = da;
+    db.offset = 16 * hp;
+    CHECK(nvn_tex_layout(&da));
+    CHECK(nvn_tex_layout(&db));
+    const uint64_t ta = heap + 0x400, tb = heap + 0x500;
+    CHECK(nvn_texture_record(ta, &da, NULL));
+    CHECK(nvn_texture_record(tb, &db, NULL));
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    r.st = &st;
+    c->x[3] = 0;
+    c->x[1] = 81;
+    c->x[2] = ta;
+    nvnh_nvnTexturePoolRegisterTexture(c, m);
+    c->x[1] = 82;
+    c->x[2] = tb;
+    nvnh_nvnTexturePoolRegisterTexture(c, m);
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    _Alignas(16) static uint8_t owners[5];
+    const uint32_t h[2] = { 81, 82 };
+    uint32_t kind[2], dim[2], slot[4][2], first[2];
+    CHECK_EQ(nvn_texset_bind_set(&r, &owners[4], 2, 2, h, kind, dim, first), RL_OK);
+    for (uint32_t o = 0; o < 4; o++)
+        CHECK_EQ(nvn_texset_bind_set(&r, &owners[o], 2, 2, h, kind, dim, slot[o]), RL_OK);
+    uint64_t hits0 = nvn_texset_bind_set_hits;
+    for (uint32_t o = 0; o < 4; o++) {
+        uint32_t s2[2];
+        CHECK_EQ(nvn_texset_bind_set(&r, &owners[o], 2, 2, h, kind, dim, s2), RL_OK);
+        CHECK_EQ(s2[0], slot[o][0]);
+        CHECK_EQ(s2[1], slot[o][1]);
+    }
+    CHECK_EQ(nvn_texset_bind_set_hits - hits0, 4u);
+    CHECK_EQ(nvn_texset_slot_image(slot[0][0])->storage, nvn_tex_storage(&da));
+    c->x[1] = 81;
+    c->x[2] = tb;
+    nvnh_nvnTexturePoolRegisterTexture(c, m);
+    g.presents++;
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    hits0 = nvn_texset_bind_set_hits;
+    for (uint32_t o = 0; o < 4; o++) {
+        uint32_t s2[2];
+        CHECK_EQ(nvn_texset_bind_set(&r, &owners[o], 2, 2, h, kind, dim, s2), RL_OK);
+        CHECK(nvn_texset_slot_image(s2[0]) != NULL);
+        CHECK_EQ(nvn_texset_slot_image(s2[0])->storage, nvn_tex_storage(&db));
+    }
+    CHECK_EQ(nvn_texset_bind_set_hits, hits0);
+    CHECK(nvn_vk_flush(&r));
 }

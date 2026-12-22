@@ -129,28 +129,10 @@ fn check(
             if offline {
                 continue;
             }
-            let result = relift_proc::command("curl")
-                .args([
-                    "-q",
-                    "-fsS",
-                    "--proto",
-                    "=http",
-                    "--max-time",
-                    "8",
-                    "--max-filesize",
-                    "16777216",
-                    "--noproxy",
-                    "*",
-                    "--",
-                    url,
-                ])
-                .output()?;
-            if !result.status.success() {
-                continue;
-            }
-            match current(&result.stdout, url, cert, issuer, now) {
+            let Ok(bytes) = http_crl(url) else { continue };
+            match current(&bytes, url, cert, issuer, now) {
                 Ok(v) => {
-                    relift_cache::write_if_changed(&path, &result.stdout)?;
+                    relift_cache::write_if_changed(&path, &bytes)?;
                     return Ok(v);
                 }
                 Err(e) => eprintln!("rejected CRL {url}: {e}"),
@@ -159,6 +141,29 @@ fn check(
     }
     Err("no current verified CRL".into())
 }
+#[cfg(not(target_arch = "wasm32"))]
+fn http_crl(url: &str) -> Result<Vec<u8>> {
+    let agent = relift_http::agent(
+        url,
+        "relift",
+        relift_http::Options {
+            route: relift_http::Route::Direct,
+            redirects: 0,
+            deadline: Some(std::time::Duration::from_secs(8)),
+        },
+    )?;
+    let response = agent.get(url).call()?;
+    if !response.status().is_success() {
+        return Err(format!("Could not download CRL (HTTP {})", response.status()).into());
+    }
+    Ok(relift_http::limited(response.into_body(), 16_777_216)?)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn http_crl(_: &str) -> Result<Vec<u8>> {
+    Err("Network CRL fetches are unavailable in the WASI CLI".into())
+}
+
 pub(in crate::library) fn refresh(project: &Project, dir: &Path, offline: bool) -> Result<()> {
     let path = project.trust_roots.as_ref().ok_or("trust-roots required")?;
     let roots = roots(&fs::read(path)?)?;

@@ -267,22 +267,11 @@ pub(crate) fn tokenize(s: &str) -> PResult<Vec<Tok>> {
     Ok(out)
 }
 
-thread_local! {
-    /// The operators the loaded model declares with `infix`, `infixl` or
-    /// `infixr`: precedence and associativity.
-    static USER_INFIX: std::cell::RefCell<std::collections::HashMap<String, (u8, char)>> =
-        std::cell::RefCell::new(std::collections::HashMap::new());
-}
-
-/// Records a model's `infix N op` declaration (Sail's precedence scale,
-/// higher binds tighter, which the table below shares).
-pub fn declare_infix(op: &str, prec: u8, assoc: char) {
-    USER_INFIX.with(|t| t.borrow_mut().insert(op.to_string(), (prec, assoc)));
-}
+pub(crate) type Infix = std::collections::HashMap<String, (u8, char)>;
 
 /// The precedence and associativity (`l`, `r` or `n`) of a binary operator.
-fn binop(op: &str) -> Option<(u8, char)> {
-    if let Some(x) = USER_INFIX.with(|t| t.borrow().get(op).copied()) {
+fn binop(op: &str, infix: Option<&Infix>) -> Option<(u8, char)> {
+    if let Some(x) = infix.and_then(|t| t.get(op).copied()) {
         // `infix 1 >>` in a model would make shifts bind looser than
         // comparisons; keep the builtin shifts where Sail's own library
         // has them and use the declaration for new operators only.
@@ -334,18 +323,19 @@ fn expr_of_pat(p: Pat) -> Expr {
 }
 
 /// A recursive-descent parser over a token list.
-pub(crate) struct Parser {
+pub(crate) struct Parser<'a> {
     t: Vec<Tok>,
     /// The index of the next token.
     pub i: usize,
+    infix: Option<&'a Infix>,
 }
 
-impl Parser {
-    /// A parser over the tokens of `text`.
-    pub(crate) fn new(text: &str) -> PResult<Parser> {
-        Ok(Parser {
+impl<'a> Parser<'a> {
+    pub(crate) fn new(text: &str, infix: Option<&'a Infix>) -> PResult<Self> {
+        Ok(Self {
             t: tokenize(text)?,
             i: 0,
+            infix,
         })
     }
 
@@ -730,7 +720,7 @@ impl Parser {
             if tok.k != K::Op {
                 break;
             }
-            let Some((prec, assoc)) = binop(&tok.v) else {
+            let Some((prec, assoc)) = binop(&tok.v, self.infix) else {
                 break;
             };
             if prec < minprec {
@@ -1133,12 +1123,12 @@ impl Parser {
 
 /// Parses `text` as an expression.
 pub fn parse_expr(text: &str) -> Result<Expr, String> {
-    Parser::new(text)?.expr(0)
+    Parser::new(text, None)?.expr(0)
 }
 
 /// Parses `text` as a type.
 pub fn parse_typ(text: &str) -> Result<Typ, String> {
-    Parser::new(text)?.typ()
+    Parser::new(text, None)?.typ()
 }
 
 #[cfg(test)]
@@ -1146,7 +1136,7 @@ mod tests {
     use super::*;
 
     fn pat(text: &str) -> Pat {
-        Parser::new(text)
+        Parser::new(text, None)
             .and_then(|mut p| p.pat())
             .expect("pattern parses")
     }
@@ -1196,14 +1186,19 @@ mod tests {
 
     #[test]
     fn user_infix_operators_lex_as_one_token() {
-        declare_infix("<_s", 4, 'n');
-        let e = parse_expr("a <_s b & c").expect("parses");
+        let infix = Infix::from([("<_s".into(), (4, 'n')), (">>_s".into(), (7, 'l'))]);
+        let e = Parser::new("a <_s b & c", Some(&infix))
+            .unwrap()
+            .expr(0)
+            .unwrap();
         let Expr::Binop(op, _, _) = &e else {
             panic!("not a binop: {e:?}");
         };
         assert_eq!(op, "&");
-        declare_infix(">>_s", 7, 'l');
-        let e = parse_expr("x >>_s 2").expect("parses");
+        let e = Parser::new("x >>_s 2", Some(&infix))
+            .unwrap()
+            .expr(0)
+            .unwrap();
         assert!(matches!(&e, Expr::Binop(op, _, _) if op == ">>_s"));
     }
 
@@ -1255,8 +1250,11 @@ mod tests {
     #[test]
     fn dereference_and_replicate() {
         assert_eq!(parse_expr("*r").expect("parses"), Expr::Id("r".into()));
-        declare_infix("^^", 8, 'l');
-        let e = parse_expr("x ^^ 4").expect("parses");
+        let infix = Infix::from([("^^".into(), (8, 'l'))]);
+        let e = Parser::new("x ^^ 4", Some(&infix))
+            .unwrap()
+            .expr(0)
+            .unwrap();
         assert!(matches!(&e, Expr::Binop(op, _, _) if op == "^^"));
     }
 }

@@ -443,7 +443,8 @@ impl Inv {
         d: usize,
         at: usize,
     ) {
-        let s = &p.side[at..at + 6];
+        let s = &p.side[at..at + 10];
+        let array_1d = s[8] == 0 && s[9] != 0;
         let img = self.image_at(env, s[0] as usize);
         let none = u32::MAX;
         let level = if s[3] == none {
@@ -458,12 +459,21 @@ impl Inv {
             }
             let c = |k: u32| {
                 if k < s[2] {
-                    sext(regs[(s[1] + k) as usize], 32)
+                    let offset = if k < s[7] {
+                        sext(regs[(s[6] + k) as usize], 32)
+                    } else {
+                        0
+                    };
+                    sext(regs[(s[1] + k) as usize], 32) + offset
                 } else {
                     0
                 }
             };
-            img.texel(c(0), c(1), c(2), level)
+            if array_1d {
+                img.texel(c(0), 0, c(1), level)
+            } else {
+                img.texel(c(0), c(1), c(2), level)
+            }
         };
         match kind {
             0 => {
@@ -498,7 +508,11 @@ impl Inv {
             }
             2 => {
                 let (w, h, dd) = img.dims(level.min(img.levels.saturating_sub(1)));
-                let all = [w, h, dd];
+                let all = if array_1d {
+                    [w, img.layers, 1]
+                } else {
+                    [w, h, dd]
+                };
                 for k in 0..n {
                     self.regs[d + k] = u64::from(all[k.min(2)]);
                 }
@@ -663,10 +677,13 @@ impl Inv {
                 } => {
                     let sel = self.regs[sel as usize];
                     let mut t = default;
-                    for c in p.side[at as usize..(at + 2 * k) as usize].chunks(2) {
-                        if u64::from(c[0]) == sel {
-                            assert!(c[1] != u32::MAX, "switch case without a label");
-                            t = c[1];
+                    for &[lo, hi, label] in p.side[at as usize..(at + 3 * k) as usize]
+                        .as_chunks::<3>()
+                        .0
+                    {
+                        if u64::from(lo) | (u64::from(hi) << 32) == sel {
+                            assert!(label != u32::MAX, "switch case without a label");
+                            t = label;
                         }
                     }
                     pc = t as usize;
@@ -692,13 +709,29 @@ impl Inv {
                     pc = f.pc as usize;
                     (self.func, self.prev, self.cur) = (f.func, f.prev, f.cur);
                 }
-                Op::Phi { d, n, at, k } => {
-                    let pairs = &p.side[at as usize..(at + 2 * k) as usize];
-                    let Some(c) = pairs.chunks(2).find(|c| c[1] == self.prev) else {
-                        panic!("phi without edge from %{}", self.prev)
-                    };
-                    let s = c[0] as usize;
-                    self.regs.copy_within(s..s + n as usize, d as usize);
+                Op::Phi { .. } => {
+                    let start = pc - 1;
+                    let base = self.vm.len();
+                    pc = start;
+                    while let Some(&Op::Phi { n, at, k, .. }) = code.get(pc) {
+                        let pairs = &p.side[at as usize..(at + 2 * k) as usize];
+                        let Some(c) = pairs.chunks(2).find(|c| c[1] == self.prev) else {
+                            panic!("phi without edge from %{}", self.prev)
+                        };
+                        let s = c[0] as usize;
+                        self.vm.extend_from_slice(&self.regs[s..s + n as usize]);
+                        pc += 1;
+                    }
+                    let mut src = base;
+                    for &phi in &code[start..pc] {
+                        let Op::Phi { d, n, .. } = phi else {
+                            unreachable!()
+                        };
+                        self.regs[d as usize..(d + n) as usize]
+                            .copy_from_slice(&self.vm[src..src + n as usize]);
+                        src += n as usize;
+                    }
+                    self.vm.truncate(base);
                 }
                 Op::Var { d, init, zero } => {
                     let z = &p.zeros[zero as usize];

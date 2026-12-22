@@ -42,6 +42,12 @@ const uint8_t {symbol}[] = {{\n\
 #embed \"{file}\"\n\
 }};\n\
 #else\n\
+/* fnv1a64 {hash:016x} */\n\
+extern const uint8_t {symbol}[];\n\
+#if defined(__wasm__)\n\
+__asm__(\".section .rodata.{symbol},\\\"\\\",@\\n.balign 16\\n.globl {symbol}\\n\"\n\
+        \"{symbol}:\\n.incbin \\\"{file}\\\"\\n.size {symbol}, .-{symbol}\\n\");\n\
+#else\n\
 #if defined(__APPLE__)\n\
 #define RL_BLOB_SYMBOL \"_{symbol}\"\n\
 #define RL_BLOB_SECTION \".pushsection __DATA,__const\\n\"\n\
@@ -52,9 +58,8 @@ const uint8_t {symbol}[] = {{\n\
 #define RL_BLOB_SYMBOL \"{symbol}\"\n\
 #define RL_BLOB_SECTION \".pushsection .rodata\\n\"\n\
 #endif\n\
-/* fnv1a64 {hash:016x} */\n\
-extern const uint8_t {symbol}[];\n\
 __asm__(RL_BLOB_SECTION \".balign 16\\n.globl \" RL_BLOB_SYMBOL \"\\n\" RL_BLOB_SYMBOL \":\\n.incbin \\\"{file}\\\"\\n.popsection\\n\");\n\
+#endif\n\
 #endif\n",
         u8::from(embed)
     );
@@ -93,6 +98,16 @@ mod tests {
             assert!(c.contains("#if defined(__has_embed) && 0"), "{c}");
         }
         assert!(blob_c("rl_x", "x.bin", &[1, 2]).contains("#if defined(__has_embed) && 1"));
+    }
+
+    #[test]
+    fn wasm_incbin_defines_a_sized_data_symbol_in_its_own_section() {
+        let c = blob_c("rl_x", "c/x.bin", &[0xfe, 0xff]);
+        let (_, wasm) = c.split_once("#if defined(__wasm__)").unwrap();
+        let (wasm, _) = wasm.split_once("#else").unwrap();
+        assert!(wasm.contains(".section .rodata.rl_x,"));
+        assert!(wasm.contains(r#"rl_x:\n.incbin \"c/x.bin\"\n.size rl_x, .-rl_x"#));
+        assert!(!wasm.contains(".popsection"));
     }
 
     #[test]

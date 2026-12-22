@@ -372,7 +372,9 @@ static nvn_msaa_img *moves_of(replay *r, vimg *v, const char **why)
     VkImageView gv[2] = { m->ms_uint, m->twin_uint };
     set_images(m->gather_set, 2, gv);
     set_images(m->resolve_set, 1, &m->ms_own);
-    nvn_vk_begin(r);
+    *why = "the host device could not begin a command buffer";
+    if (!nvn_vk_begin_report(r, NULL))
+        goto fail;
     VkImageMemoryBarrier ib = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
                                 .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
                                 .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL,
@@ -426,7 +428,10 @@ bool nvn_msaa_upload(replay *r, vimg *v, const char **why)
     grid_of(v->d.samples, &p.gw, &p.gh, &cells);
     p.cells[0] = (uint32_t)cells;
     p.cells[1] = (uint32_t)(cells >> 32);
-    nvn_vk_begin(r);
+    if (!nvn_vk_begin_report(r, NULL)) {
+        *why = "the host device could not begin a command buffer";
+        return false;
+    }
     nvn_vk_barrier(g.cb);
     for (uint32_t l = 0; l < m->nlayers; l++) {
         p.layer = (int32_t)l;
@@ -447,7 +452,8 @@ bool nvn_msaa_write_back(replay *r, vimg *v)
     grid_of(v->d.samples, &p.gw, &p.gh, &cells);
     p.cells[0] = (uint32_t)cells;
     p.cells[1] = (uint32_t)(cells >> 32);
-    nvn_vk_begin(r);
+    if (!nvn_vk_begin_report(r, NULL))
+        return false;
     nvn_vk_barrier(g.cb);
     nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, M.gather_pipe);
     nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_COMPUTE, M.two_pl, 0, 1, &m->gather_set);
@@ -500,7 +506,10 @@ bool nvn_msaa_resolve(replay *r, vimg *src, uint32_t layer, VkImageView target, 
     *why = "the host device cannot make its pass";
     if (!pipe)
         return false;
-    nvn_vk_begin(r);
+    if (!nvn_vk_begin_report(r, NULL)) {
+        *why = "the host device could not begin a command buffer";
+        return false;
+    }
     nvn_vk_barrier(g.cb);
     draw_into(target, w, h, pipe, M.one_pl, m->resolve_set, &p);
     nvn_vk_barrier(g.cb);

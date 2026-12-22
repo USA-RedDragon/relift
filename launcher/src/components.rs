@@ -4,7 +4,11 @@
 //! Nothing here chooses for the user. A plan holds exactly the files that match the picks, and
 //! nothing is fetched until the picks are handed to the download queue.
 pub(crate) mod install;
+mod native;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod rustlib_tests;
 use crate::downloads::Item;
+pub(crate) use native::{Tool, SCREENFX_HOSTS};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -72,6 +76,32 @@ pub fn mismatch(
     None
 }
 
+pub(crate) const NASM_VERSION: &str = "1.0.0";
+pub(crate) const NASM_HOSTS: [&str; 3] = ["linux-x64", "macos-x64", "windows-x64"];
+
+pub(crate) const CLI_NOTICE: &str = "relift-cli-LICENSE.txt";
+pub(crate) const CLI_NOTICE_MAX: u64 = 2 * 1024 * 1024;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ComponentNotice {
+    pub(crate) url: String,
+    pub(crate) mirrors: Vec<String>,
+    pub(crate) size: u64,
+    pub(crate) sha256: String,
+}
+
+pub(crate) const RUST_LIB_TARGET: &str = "x86_64-unknown-linux-gnu";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RustLibrary {
+    pub(crate) relift_tag: String,
+    pub(crate) target: String,
+    pub(crate) features: Vec<String>,
+    pub(crate) archive: String,
+    pub(crate) sha256: String,
+}
+
 /// One file in a release.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Component {
@@ -82,6 +112,10 @@ pub struct Component {
     pub url: String,
     pub size: u64,
     pub sha256: Option<String>,
+    #[serde(default)]
+    pub(crate) notice: Option<ComponentNotice>,
+    #[serde(default)]
+    pub(crate) rustlib: Option<RustLibrary>,
     pub guest_label: Option<String>,
     pub host_label: Option<String>,
     pub abi: Option<Abi>,
@@ -93,6 +127,9 @@ pub struct Component {
 impl Component {
     /// Names the component across versions: `relift-cli-linux-x64`, `runtime-gb-linux-x64`.
     pub fn id(&self) -> String {
+        if let Some(tool) = self.native_tool() {
+            return tool.id(&self.host);
+        }
         match (&self.kind, &self.guest) {
             (Kind::Cli, _) => format!("relift-cli-{}", self.host),
             (Kind::Toolchain, g) => format!("toolchain-{}", g.as_deref().unwrap_or("any")),
@@ -107,7 +144,10 @@ impl Component {
         let host = self.host_label.as_deref().unwrap_or(&self.host);
         match self.kind {
             Kind::Cli => format!("relift CLI · {host}"),
-            Kind::Toolchain => "LLVM for the browser".into(),
+            Kind::Toolchain => self.native_tool().map_or_else(
+                || "LLVM for the browser".into(),
+                |tool| format!("{} · {host}", tool.label()),
+            ),
             Kind::Runtime => format!(
                 "{} runtime · {host}",
                 self.guest_label
@@ -116,6 +156,31 @@ impl Component {
                     .unwrap_or("Any")
             ),
         }
+    }
+
+    pub(crate) fn native_tool(&self) -> Option<Tool> {
+        (self.kind == Kind::Toolchain).then_some(())?;
+        Tool::from_slug(self.guest.as_deref()?)
+    }
+
+    pub(crate) fn verified_archive(&self, root: &Path) -> Option<PathBuf> {
+        let pin = self.rustlib.as_ref()?;
+        let dir = root.join(self.id()).join(&self.version);
+        let archive = self.native_tool()?.verified(&dir, &self.host)?;
+        (crate::downloads::sha256_of(&archive).ok()? == pin.sha256).then_some(archive)
+    }
+
+    pub(crate) fn archive_env(&self, root: &Path) -> Option<(&'static str, std::ffi::OsString)> {
+        let archive = self.verified_archive(root)?;
+        let pin = self.rustlib.as_ref()?;
+        let value = serde_json::json!({
+            "relift_tag": pin.relift_tag,
+            "target": pin.target,
+            "features": pin.features,
+            "archive": archive.to_str()?,
+            "sha256": pin.sha256,
+        });
+        Some((self.native_tool()?.variable(), value.to_string().into()))
     }
 
     fn file_name(&self) -> String {
@@ -157,7 +222,6 @@ impl Catalog {
             .collect()
     }
 
-    /// Hosts that have a runtime, as (id, label), in index order.
     pub fn hosts(&self) -> Vec<(String, String)> {
         let mut seen = BTreeSet::new();
         let mut out = Vec::new();
@@ -167,6 +231,24 @@ impl Catalog {
                 out.push((c.host.clone(), label));
             }
         }
+        const ORDER: [&str; 10] = [
+            "linux-x64",
+            "linux-arm64",
+            "windows-x64",
+            "windows-arm64",
+            "android-arm64",
+            "android-x64",
+            "macos-arm64",
+            "macos-x64",
+            "ios-arm64",
+            "ios-sim-arm64",
+        ];
+        out.sort_by_key(|(id, _)| {
+            ORDER
+                .iter()
+                .position(|known| *known == id)
+                .unwrap_or(ORDER.len())
+        });
         out
     }
 }
@@ -206,7 +288,7 @@ pub fn plan(catalog: &Catalog, selection: &Selection, host: &str, have: &Install
     for c in &catalog.components {
         let wanted = match c.kind {
             Kind::Cli => selection.cli && c.host == host,
-            Kind::Toolchain => selection.toolchain,
+            Kind::Toolchain => selection.toolchain && c.native_tool().is_none(),
             Kind::Runtime => {
                 c.guest
                     .as_ref()
@@ -278,6 +360,8 @@ pub struct Installed(pub Vec<Present>);
 
 #[derive(Serialize, Deserialize)]
 struct Record {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    payload: Option<String>,
     size: u64,
     kind: Kind,
     title: String,
@@ -286,6 +370,7 @@ struct Record {
 }
 
 const RECORD: &str = "component.json";
+const NASM_DIGEST: &str = "nasm.sha256";
 
 impl Installed {
     pub fn has(&self, id: &str, version: &str) -> bool {
@@ -323,8 +408,16 @@ impl Installed {
                 let size = record.size;
                 let ready = match record.kind {
                     Kind::Runtime => dir.join("runtime/core/core.h").is_file(),
-                    Kind::Toolchain => std::fs::read_dir(&dir)
-                        .is_ok_and(|d| d.flatten().any(|e| e.file_name() != RECORD)),
+                    Kind::Toolchain => match id.file_name().to_str().and_then(Tool::from_id) {
+                        Some((tool, host)) => {
+                            v.file_name()
+                                .to_str()
+                                .is_some_and(|ver| tool.accepts_version(ver))
+                                && tool.verified(&dir, host).is_some()
+                        }
+                        None => std::fs::read_dir(&dir)
+                            .is_ok_and(|d| d.flatten().any(|e| e.file_name() != RECORD)),
+                    },
                     Kind::Cli => {
                         let host = id.file_name();
                         let Some(host) =
@@ -578,6 +671,7 @@ mod tests {
         crate::fixture_file(
             dir.join(RECORD),
             serde_json::to_vec(&Record {
+                payload: None,
                 kind: c.kind,
                 title: c.title(),
                 size,
@@ -600,6 +694,47 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn build_targets_follow_builder_order() {
+        let mut catalog = catalog();
+        let sample = catalog
+            .components
+            .iter()
+            .find(|c| c.kind == Kind::Runtime)
+            .unwrap()
+            .clone();
+        let ids = [
+            "linux-x64",
+            "linux-arm64",
+            "windows-x64",
+            "windows-arm64",
+            "android-arm64",
+            "android-x64",
+            "macos-arm64",
+            "macos-x64",
+            "ios-arm64",
+            "ios-sim-arm64",
+        ];
+        catalog.components = ids
+            .iter()
+            .rev()
+            .map(|id| {
+                let mut component = sample.clone();
+                component.host = (*id).into();
+                component.host_label = None;
+                component
+            })
+            .collect();
+        assert_eq!(
+            catalog
+                .hosts()
+                .iter()
+                .map(|(id, _)| id.as_str())
+                .collect::<Vec<_>>(),
+            ids
+        );
     }
 
     #[test]
@@ -912,6 +1047,8 @@ mod tests {
             url: format!("{kind:?}-{version}"),
             size: 10,
             sha256: Some("a".repeat(64)),
+            notice: None,
+            rustlib: None,
             guest_label: guest.map(|g| g.to_owned()),
             host_label: None,
             abi: a,
@@ -964,6 +1101,7 @@ mod tests {
         crate::fixture_file(
             exe.join(RECORD),
             serde_json::to_vec(&Record {
+                payload: None,
                 kind: Kind::Cli,
                 title: cli.title(),
                 size: 1,
@@ -1025,6 +1163,7 @@ mod tests {
         crate::fixture_file(
             exe.join(RECORD),
             serde_json::to_vec(&Record {
+                payload: None,
                 kind: Kind::Cli,
                 title: cli.title(),
                 size: 1,

@@ -6,6 +6,7 @@
  * leaves no host core dump (see hio_die_by_signal).
  */
 #include "hostio.h"
+#include "core.h"
 
 #if !defined(_WIN32)
 
@@ -229,9 +230,12 @@ int64_t hio_exec(const char *exe, char *const argv[], char *const envp[], const 
         for (int fd = 0; fd < lim; fd++)
             fcntl(fd, F_SETFD, FD_CLOEXEC);
     for (int i = 0; i < n; i++)
-        if (dup2(tmp[i], keep[i][0]) < 0)
+        if (dup2(tmp[i], keep[i][0]) < 0) {
+            rl_emergency_report("dup2 failed after committing the guest descriptor map");
             _exit(127);
+        }
     execve(exe, argv, envp);
+    rl_emergency_report("execve failed after committing the guest descriptor map");
     _exit(127);
 }
 

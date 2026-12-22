@@ -305,10 +305,13 @@ impl Fpcr {
         if pc >= m.text_end {
             return None;
         }
-        let w = word(&m.image, pc - m.base)?;
-        relift_cpu_arm64::lift::lift_for_emit(w, pc, cpu)
-            .ok()
-            .map(Arc::new)
+        use relift_cpu_arm64::frontend::Arm64;
+        use relift_guest::Frontend;
+
+        let start = usize::try_from(pc.checked_sub(m.base)?).ok()?;
+        let end = usize::try_from(m.text_end.checked_sub(m.base)?).ok()?;
+        let bytes = m.image.get(start..end)?;
+        Arm64 { cpu: *cpu }.lift(bytes, pc).ok().map(Arc::new)
     }
 
     /// The direct branches to each function entry, by the branch's address.

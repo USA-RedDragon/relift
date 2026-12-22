@@ -16,16 +16,46 @@
 
 #if !defined(_WIN32)
 #include <sys/resource.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <unistd.h>
 #endif
 #include "crash.h"
 #include "fiber.h"
+#if !defined(_WIN32)
+#include "fault_exit.h"
+#endif
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #if !defined(_WIN32)
 #include <sys/mman.h>
+#endif
+
+#if !defined(_WIN32)
+static _Thread_local bool faulting;
+static void report_thread(char *buf, size_t n)
+{
+    snprintf(buf, n, "%s", faulting ? "callback on faulting thread" : "callback on reporter thread");
+}
+
+#if defined(__linux__)
+static bool fill_stderr(void)
+{
+    int fd[2];
+    if (pipe(fd))
+        return false;
+    int capacity = fcntl(fd[1], F_GETPIPE_SZ);
+    char *fill = capacity > 0 ? calloc(1, (size_t)capacity) : NULL;
+    bool ok = fill && write(fd[1], fill, (size_t)capacity) == capacity && dup2(fd[1], STDERR_FILENO) >= 0;
+    free(fill);
+    close(fd[1]);
+    return ok;
+}
+#endif
 #endif
 
 RL_TEXT_BOUNDS_DECLARE();
@@ -227,6 +257,21 @@ static int child(const char *mode)
         return 3;
     rl_crash_install();
 #if !defined(_WIN32)
+    if (!strcmp(mode, "reporter")) {
+        faulting = true;
+        rl_crash_set_extra(report_thread);
+        mode = "ill";
+    }
+#if defined(__linux__)
+    if (!strcmp(mode, "blocked-report") || !strcmp(mode, "blocked-fatal")) {
+        if (!fill_stderr())
+            return 9;
+        alarm(5);
+        if (!strcmp(mode, "blocked-fatal"))
+            rl_fault_fatal(42, "fatal\n", 6);
+        mode = "ill";
+    }
+#endif
     if (!strcmp(mode, "core")) {
         struct rlimit all = { RLIM_INFINITY, RLIM_INFINITY };
         setrlimit(RLIMIT_CORE, &all);
@@ -315,6 +360,14 @@ static int parent(const char *self)
            strstr(r->out, "in guest function guest 0x7100001200 test+0x1200 guest::test::wild(), host _ZN5guest4test4wildEv+0x") != NULL);
     check_backtrace(r, "#0 guest 0x7100001200 test+0x1200 guest::test::wild()");
     expect(r, "wild: no fallback match", strstr(r->out, "(nearest)") == NULL);
+#if defined(__linux__) && !defined(__ANDROID__)
+    const char *id = after(r->out, "program build id ");
+    size_t id_len = id ? strspn(id + sizeof("program build id ") - 1, "0123456789abcdef") : 0;
+    expect(r, "wild: report includes a hexadecimal host build id", id_len >= 16 && id_len % 2 == 0);
+    uintptr_t base = 0;
+    expect(r, "wild: report includes the host image load bias", id_len &&
+           sscanf(id + sizeof("program build id ") - 1 + id_len, ", loaded at 0x%" SCNxPTR, &base) == 1);
+#endif
 
     if (spawn(self, "pieces", r) != 0)
         return 1;
@@ -391,9 +444,36 @@ static int parent(const char *self)
     return g_failed ? 1 : 0;
 }
 
+#if !defined(_WIN32)
+static int report_boundaries(const char *self)
+{
+    static run r;
+    if (spawn(self, "reporter", &r))
+        return 1;
+    expect(&r, "report callback runs off the faulting thread", r.signaled && r.code == SIGILL &&
+           strstr(r.out, "callback on reporter thread") && !strstr(r.out, "callback on faulting thread"));
+#if defined(__linux__)
+    if (spawn(self, "blocked-report", &r))
+        return 1;
+    expect(&r, "blocked stderr preserves SIGILL before alarm", r.signaled && r.code == SIGILL);
+    if (spawn(self, "blocked-fatal", &r))
+        return 1;
+    expect(&r, "blocked fatal stderr preserves exit status before alarm", !r.signaled && r.code == 42);
+#endif
+    printf("report boundaries: %s\n", g_failed ? "FAILED" : "ok");
+    return g_failed != 0;
+}
+#endif
+
 int main(int argc, char **argv)
 {
     if (argc >= 3 && !strcmp(argv[1], "child"))
         return child(argv[2]);
+#if !defined(_WIN32)
+    if (argc == 2 && !strcmp(argv[1], "report-boundaries"))
+        return report_boundaries(argv[0]);
+    if (report_boundaries(argv[0]))
+        return 1;
+#endif
     return parent(argv[0]);
 }

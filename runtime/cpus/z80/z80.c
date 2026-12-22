@@ -7,6 +7,8 @@
  */
 #include "z80.h"
 
+#include <relift/z80/hook.h>
+
 #include <stdio.h>
 
 #define LINES_ALL ((1u << RL_Z80_LINE_INT) | (1u << RL_Z80_LINE_NMI))
@@ -199,4 +201,68 @@ int rl_trap(rl_ctx *c, uint8_t *mem, uint32_t code)
 {
     (void)mem;
     return rl_guest_fatal(c, "trap", "trap 0x%x", code);
+}
+
+
+static const rl_z80_hook_ops *g_hook_ops;
+
+void rl_z80_set_hook_ops(const rl_z80_hook_ops *ops) { g_hook_ops = ops; }
+
+uint8_t rl_z80_hook_peek(rl_ctx *c, uint8_t *mem, uint16_t a)
+{
+    if (g_hook_ops && g_hook_ops->peek)
+        return g_hook_ops->peek(c, a);
+    return mem[a];
+}
+
+void rl_z80_hook_poke(rl_ctx *c, uint8_t *mem, uint16_t a, uint8_t v)
+{
+    if (g_hook_ops && g_hook_ops->poke)
+        g_hook_ops->poke(c, a, v);
+    else
+        mem[a] = v;
+}
+
+static int hook_call_plain(rl_ctx *c, uint8_t *mem, uint16_t fn)
+{
+    c->sp = (uint16_t)(c->sp - 2u);
+    mem[c->sp] = 0xFE;
+    mem[(uint16_t)(c->sp + 1u)] = 0xFF;
+    rl_fn f = rl_find(c, fn);
+    return f ? (int)f(c, mem) : (int)rl_core_miss(c, mem, fn, 0);
+}
+
+uint8_t rl_z80_hook_call(rl_ctx *c, uint8_t *mem, uint64_t fn, uint64_t sp, const uint16_t *args, unsigned n,
+                          uint16_t *hl)
+{
+    unsigned char saved[offsetof(rl_ctx, pend)];
+    memcpy(saved, c, sizeof saved);
+    if (n > 0)
+        c->a = (uint8_t)args[0];
+    if (n > 1) {
+        c->h = (uint8_t)(args[1] >> 8);
+        c->l = (uint8_t)args[1];
+    }
+    if (n > 2) {
+        c->d = (uint8_t)(args[2] >> 8);
+        c->e = (uint8_t)args[2];
+    }
+    c->sp = (uint16_t)sp;
+    int r = g_hook_ops && g_hook_ops->call ? g_hook_ops->call(c, mem, (uint16_t)fn) : hook_call_plain(c, mem, (uint16_t)fn);
+    if (r != RL_OK) {
+        uint32_t kind = c->pend.kind, code = c->pend.code;
+        c->pend.kind = RL_PEND_NONE;
+        if (kind != RL_PEND_EXIT_PROCESS) {
+            rl_guest_fatal(c, "mods", "the guest function 0x%llx that a hook called (rl_call) did not return; a call from a hook must return",
+                           (unsigned long long)fn);
+            code = c->pend.code;
+            c->pend.kind = RL_PEND_NONE;
+        }
+        rl_process_exit(code);
+    }
+    uint8_t a = c->a;
+    if (hl)
+        *hl = (uint16_t)(c->h << 8 | c->l);
+    memcpy(c, saved, sizeof saved);
+    return a;
 }

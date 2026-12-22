@@ -244,12 +244,21 @@ rl_nds *rl_nds_create(void)
     return m;
 }
 
+void nds_slot1_dispose(rl_nds *m)
+{
+    rl_nds_slot1_device device = m->slot1;
+    m->slot1 = (rl_nds_slot1_device){0};
+    if (device.destroy)
+        device.destroy(device.opaque);
+}
+
 void rl_nds_destroy(rl_nds *m)
 {
     if (!m)
         return;
     nds_disp_close(m);
     rl_nds_destroy(m->vid);
+    nds_slot1_dispose(m);
     nds_bk_free(&m->cart.bk);
     nds_spi_free(m);
     free(m);

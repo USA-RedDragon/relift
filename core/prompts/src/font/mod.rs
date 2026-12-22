@@ -172,6 +172,7 @@ pub struct Built {
     pub first_new: u16,
     /// For each code point of `singles`: where its segment's idDelta (u16, big-endian) is in `bytes`.
     pub delta_at: BTreeMap<u32, usize>,
+    pub(crate) full_at: BTreeMap<u32, usize>,
 }
 
 impl Built {
@@ -181,14 +182,18 @@ impl Built {
     }
 }
 
-const COPIED: [&[u8; 4]; 5] = [b"head", b"hhea", b"OS/2", b"name", b"GDEF"];
+const COPIED: [&[u8; 4]; 9] = [
+    b"head", b"hhea", b"OS/2", b"name", b"GDEF", b"GSUB", b"GPOS", b"BASE", b"kern",
+];
+
+type CmapOffsets = BTreeMap<u32, usize>;
 
 /// The cmap table: one format 4 subtable for (0, 3) and (3, 1); runs of codes with consecutive glyphs share a segment,
 /// each code of `singles` has its own. Also the offset of each single's idDelta in the table.
 fn cmap(
     mapping: &BTreeMap<u32, u16>,
     singles: &BTreeSet<u32>,
-) -> Result<(Vec<u8>, BTreeMap<u32, usize>), Error> {
+) -> Result<(Vec<u8>, CmapOffsets, CmapOffsets), Error> {
     let mut segs: Vec<(u16, u16, u16)> = Vec::new();
     for (&c, &g) in mapping.range(..0xFFFF) {
         let c16 = c as u16;
@@ -214,15 +219,25 @@ fn cmap(
         )));
     }
     let search = 2 * (1usize << (usize::BITS - 1 - n.leading_zeros()));
-    let mut t = Vec::with_capacity(12 + len);
-    for v in [0u16, 2, 0, 3] {
-        t.extend_from_slice(&v.to_be_bytes());
+    let full = mapping.range(0xffff..).next().is_some();
+    let records = if full { 4u16 } else { 2 };
+    let start = 4 + 8 * u32::from(records);
+    let mut t = vec![0, 0];
+    t.extend_from_slice(&records.to_be_bytes());
+    for (platform, encoding, wide) in [
+        (0u16, 3u16, false),
+        (0, 4, true),
+        (3, 1, false),
+        (3, 10, true),
+    ] {
+        if wide && !full {
+            continue;
+        }
+        t.extend_from_slice(&platform.to_be_bytes());
+        t.extend_from_slice(&encoding.to_be_bytes());
+        let offset = if wide { start + len as u32 } else { start };
+        t.extend_from_slice(&offset.to_be_bytes());
     }
-    t.extend_from_slice(&20u32.to_be_bytes());
-    for v in [3u16, 1] {
-        t.extend_from_slice(&v.to_be_bytes());
-    }
-    t.extend_from_slice(&20u32.to_be_bytes());
     let w = |t: &mut Vec<u8>, v: usize| t.extend_from_slice(&(v as u16).to_be_bytes());
     w(&mut t, 4);
     w(&mut t, len);
@@ -249,7 +264,36 @@ fn cmap(
     for _ in &segs {
         w(&mut t, 0);
     }
-    Ok((t, at))
+    let mut wide_at = BTreeMap::new();
+    if full {
+        let mut groups: Vec<(u32, u32, u32)> = Vec::new();
+        for (&code, &glyph) in mapping {
+            let gid = u32::from(glyph);
+            if let Some((first, last, base)) = groups.last_mut()
+                && !singles.contains(&code)
+                && !singles.contains(last)
+                && last.checked_add(1) == Some(code)
+                && code - *first == gid.wrapping_sub(*base)
+            {
+                *last = code;
+            } else {
+                groups.push((code, code, gid));
+            }
+        }
+        let count = groups.len() as u32;
+        for field in [12u32 << 16, 16 + count * 12, 0, count] {
+            t.extend_from_slice(&field.to_be_bytes());
+        }
+        for (first, last, gid) in groups {
+            t.extend_from_slice(&first.to_be_bytes());
+            t.extend_from_slice(&last.to_be_bytes());
+            if singles.contains(&first) {
+                wide_at.insert(first, t.len());
+            }
+            t.extend_from_slice(&gid.to_be_bytes());
+        }
+    }
+    Ok((t, at, wide_at))
 }
 
 fn table_offset(font: &[u8], tag: &[u8; 4]) -> Option<usize> {
@@ -315,9 +359,10 @@ pub fn new_font(
     Ok(add_glyphs(&empty, glyphs, codes, &BTreeSet::new())?.bytes)
 }
 
-/// `source` (an OpenType or TrueType font) written as a CFF OpenType font with `extra` appended, mapping `codes` (code
-/// point to glyph id, the added glyphs' ids counting on from the source's) on top of the source's own BMP cmap, and a
-/// segment of its own for each code point of `singles` (which must be mapped).
+/// `source` (an OpenType or TrueType font) written as a CFF OpenType font with `extra` appended. `codes` overlays the
+/// source's Unicode mappings (code point to glyph id, with new ids counting on from the source's). The output writes
+/// a BMP format 4 cmap and, when needed to preserve supplementary mappings, a full Unicode format 12 cmap. Each
+/// mapped code point in `singles` gets its own format 4 segment.
 ///
 /// # Errors
 ///
@@ -328,8 +373,21 @@ pub fn add_glyphs(
     codes: &BTreeMap<u32, u16>,
     singles: &BTreeSet<u32>,
 ) -> Result<Built, Error> {
-    let src = FontOutlines::read(source)?;
     let font = read(FontRef::new(source))?;
+    if font.charmap().has_variant_map() {
+        return Err(Error::Write(
+            "unsupported Unicode variation sequences".into(),
+        ));
+    }
+    for tag in [b"fvar", b"mort", b"morx", b"kerx", b"ankr"] {
+        if font.table_data(Tag::new(tag)).is_some() {
+            return Err(Error::Write(format!(
+                "unsupported font table {}",
+                String::from_utf8_lossy(tag)
+            )));
+        }
+    }
+    let src = FontOutlines::read(source)?;
     let first_new =
         u16::try_from(src.glyphs.len()).map_err(|_| Error::Write("too many glyphs".into()))?;
     let total = src.glyphs.len() + extra.len();
@@ -391,12 +449,7 @@ pub fn add_glyphs(
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "Prompts".into());
 
-    let mut mapping: BTreeMap<u32, u16> = src
-        .cmap
-        .iter()
-        .filter(|(c, _)| **c < 0xFFFF)
-        .map(|(&c, &g)| (c, g))
-        .collect();
+    let mut mapping: BTreeMap<u32, u16> = src.cmap.iter().map(|(&c, &g)| (c, g)).collect();
     for (&c, &g) in codes {
         if usize::from(g) >= total {
             return Err(Error::Write(format!(
@@ -410,7 +463,7 @@ pub fn add_glyphs(
             "U+{c:04X} has its own segment but maps to no glyph"
         )));
     }
-    let (cmap_table, deltas) = cmap(&mapping, singles)?;
+    let (cmap_table, deltas, wide_at) = cmap(&mapping, singles)?;
 
     let mut out = write_fonts::FontBuilder::new();
     out.add_raw(Tag::new(b"CFF "), cff::table(&ps_name, &glyphs, bb));
@@ -467,6 +520,7 @@ pub fn add_glyphs(
     let at = table_offset(&bytes, b"cmap")
         .ok_or_else(|| Error::Write("no cmap in the written font".into()))?;
     Ok(Built {
+        full_at: wide_at.into_iter().map(|(c, o)| (c, at + o)).collect(),
         delta_at: deltas.into_iter().map(|(c, o)| (c, at + o)).collect(),
         bytes,
         first_new,

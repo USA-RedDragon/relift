@@ -46,6 +46,12 @@ typedef struct rlvk_dev {
     bool has_logic_op;
     /** @brief VK_KHR_present_id and VK_KHR_present_wait are on, and vkWaitForPresentKHR is loaded: a present chained with a present id can be waited for until the display shows it. */
     bool present_wait;
+#ifdef __ANDROID__
+    bool hardware_buffers;
+    /** @brief VK_GOOGLE_display_timing, when supported by the Android Vulkan implementation. */
+    rlvk_result(RLVK_CALL *refresh_duration)(rlvk_handle, rlvk_handle, uint64_t *);
+#endif
+    bool present_fences;
     /**
      * @brief VK_EXT_debug_utils is on because a capture tool (RenderDoc) is in the process: a layer may label its
      * commands and name its objects for the tool. Off otherwise, so plain runs make no label calls.
@@ -76,7 +82,7 @@ typedef struct rlvk_buf {
 typedef struct rl_vkdev_build {
     rlvk_gipa_fn gipa;
     rlvk_handle instance, phys;
-    uint32_t family;
+    uint32_t family, instance_api;
     /** @brief The device extensions enabled so far (add with rl_vkdev_add_ext). */
     const char **exts;
     uint32_t nexts, max_exts;
@@ -95,12 +101,14 @@ typedef struct rl_vkdev_build {
  * the last struct of head's chain then points at what b->pnext held, and b->pnext at head.
  */
 void rl_vkdev_chain(rl_vkdev_build *b, void *head);
+bool rl_vkdev_name_matches(const char *name, const char *want);
 /** @brief Register a handler before device selection to reject an unavailable adapter instead of falling back. */
 void rl_vkdev_on_miss(void (*handler)(const char *name));
 /** @brief Both the core and forwarding layer ask before substituting another adapter for a named one. */
 bool rl_vkdev_allow_fallback(const char *name);
 /** @brief Merge legacy core feature requests into a hook's writable Features2, when present (VUID-00373). */
 void rl_vkdev_merge_features(rlvk_device_create_info *ci);
+rlvk_result rl_vkdev_attempt(rlvk_dev *d, rlvk_device_create_info ci);
 
 /** @brief Called while the device is made, with the physical device chosen; false stops the device (the log names who). */
 typedef bool rl_vkdev_hook(void *user, rl_vkdev_build *b);
@@ -119,8 +127,6 @@ void rl_vkdev_require(const char *who, uint32_t api_version, uint32_t queue_flag
 void rl_vkdev_want_instance_ext(const char *who, const char *name);
 /** @brief Whether the device was made (or tried) already, so a requirement now would come too late. */
 bool rl_vkdev_made(void);
-/** @brief True when the device made (or, before one is made, none: false) is integrated graphics. */
-bool rl_vkdev_integrated(void);
 /** @brief Enables a device extension from a hook; false when the list is full. */
 bool rl_vkdev_add_ext(rl_vkdev_build *b, const char *name);
 /** @brief Takes the guest queue for a submit (the core's queue lock when the guest shares that queue). */
@@ -133,6 +139,8 @@ void rl_vkdev_guest_queue_unlock(void);
  * why, once). Looking up an existing device never retries deferred destruction.
  */
 const rlvk_dev *rl_vkdev(void);
+const char *rl_vkdev_active_name(void);
+int rl_vkdev_probe(void);
 /** @brief Compare a forwarding loader without exposing the raw resolver. */
 bool rl_vkdev_same_loader(void *loader);
 /** @brief Publish device loss before releasing a queue lock; return the original result. */

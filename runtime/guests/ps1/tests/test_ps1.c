@@ -145,6 +145,30 @@ TEST(expansion_and_bios)
     rl_ps1_destroy(m);
 }
 
+static uint32_t rd32(rl_ps1 *m, uint32_t a);
+
+TEST(expansion_rom_read_only_range_and_detach)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    const uint8_t rom[] = {1, 2, 3, 4, 5, 6};
+    const uint32_t base = RL_PS1_EXP1_BASE;
+    CHECK_EQ(rd32(m, base), 0xFFFFFFFFu);
+    rl_ps1_set_expansion_rom(m, rom, sizeof rom);
+    CHECK_EQ(rd32(m, base), 0x04030201u);
+    CHECK_EQ(rd32(m, base + 4), 0xFFFFFFFFu);
+    uint32_t value;
+    CHECK(rl_ps1_read(m, base + 4, 2, &value));
+    CHECK_EQ(value, 0x0605u);
+    CHECK(rl_ps1_read(m, base + 5, 1, &value));
+    CHECK_EQ(value, 6u);
+    CHECK(rl_ps1_write(m, base, 4, 0));
+    CHECK_EQ(rd32(m, base), 0x04030201u);
+    rl_ps1_set_expansion_rom(m, NULL, 0);
+    CHECK_EQ(rd32(m, base), 0xFFFFFFFFu);
+    rl_ps1_destroy(m);
+}
+
 static struct {
     uint32_t addr;
     uint32_t size;
@@ -174,17 +198,17 @@ TEST(io_window_goes_to_the_hooks)
     rl_ps1 *m = rl_ps1_create();
     CHECK(m);
     uint32_t v = 7;
-    CHECK(rl_ps1_read(m, 0x1F801054u, 4, &v));
+    CHECK(rl_ps1_read(m, 0x1F801400u, 4, &v));
     CHECK_EQ(v, 0u);
     CHECK_EQ(rl_ps1_get_stats(m)->io_unhandled, 1);
     rl_ps1_io io = {hook_read, hook_write, NULL};
     rl_ps1_set_io(m, &io);
-    CHECK(rl_ps1_read(m, 0x1F801054u, 2, &v));
+    CHECK(rl_ps1_read(m, 0x1F801400u, 2, &v));
     CHECK_EQ(v, 0x1234u);
-    CHECK_EQ(hk.addr, 0x1F801054u);
+    CHECK_EQ(hk.addr, 0x1F801400u);
     CHECK_EQ(hk.size, 2);
-    CHECK(rl_ps1_write(m, 0x1F801058u, 4, 0xE1000000u));
-    CHECK_EQ(hk.addr, 0x1F801058u);
+    CHECK(rl_ps1_write(m, 0x1F801404u, 4, 0xE1000000u));
+    CHECK_EQ(hk.addr, 0x1F801404u);
     CHECK_EQ(hk.value, 0xE1000000u);
     CHECK(rl_ps1_write(m, 0x1F802041u, 1, 0x0F));
     CHECK_EQ(hk.addr, 0x1F802041u);
@@ -691,6 +715,41 @@ TEST(dma_stalls_the_cpu_and_completes_at_its_last_cycle)
     rl_ps1_destroy(m);
 }
 
+TEST(dma_list_headers_delay_the_end_not_the_stall)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    rl_sched *s = rl_sched_create(NULL);
+    CHECK(s);
+    rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+    CHECK(k);
+    rl_ps1_attach(m, s, k);
+    rl_ps1_dma_port p4 = {port_write, port_read, NULL, NULL, NULL};
+    rl_ps1_set_dma_port(m, 4, &p4);
+    port_n = 0;
+    CHECK(rl_ps1_write(m, DPCR, 4, 0x076B4321u));
+    CHECK(rl_ps1_write(m, DICR, 4, (1u << 23) | (1u << 20)));
+    CHECK(rl_ps1_write(m, 0x3000, 4, 0x02003010u));
+    CHECK(rl_ps1_write(m, 0x3010, 4, 0x00003020u));
+    CHECK(rl_ps1_write(m, 0x3020, 4, 0x01FFFFFFu));
+    uint64_t c0 = rl_sched_cycles(k);
+    CHECK(rl_ps1_write(m, 0x1F8010C0u, 4, 0x3000));
+    CHECK(rl_ps1_write(m, 0x1F8010C8u, 4, 0x01000401u));
+    CHECK_EQ(rl_sched_cycles(k) - c0, 25u);
+    rl_sched_run(k);
+    CHECK_EQ(rd32(m, 0x1F8010C8u) & 0x01000000u, 0x01000000u);
+    rl_sched_stall(k, 39);
+    rl_sched_run(k);
+    CHECK_EQ(rd32(m, 0x1F8010C8u) & 0x01000000u, 0x01000000u);
+    CHECK_EQ(rl_ps1_irq_stat(m) & RL_PS1_IRQ_DMA, 0u);
+    rl_sched_stall(k, 1);
+    rl_sched_run(k);
+    CHECK_EQ(rd32(m, 0x1F8010C8u) & 0x01000000u, 0u);
+    CHECK_EQ(rl_ps1_irq_stat(m) & RL_PS1_IRQ_DMA, RL_PS1_IRQ_DMA);
+    rl_sched_destroy(s);
+    rl_ps1_destroy(m);
+}
+
 /** Two 4-word DMA windows have one 4-cycle CPU gap; the gap does not stall the CPU. */
 TEST(dma_chopping_delays_completion_irq_without_extra_cpu_stall)
 {
@@ -811,4 +870,40 @@ TEST(vblank_tenth_edge_uses_guest_video_cycles_in_both_standards)
         rl_sched_destroy(s);
         rl_ps1_destroy(m);
     }
+}
+
+static uint32_t order_log[2], order_n;
+
+static void record_channel(void *user, uint32_t word)
+{
+    (void)word;
+    if (order_n < 2)
+        order_log[order_n] = *(uint32_t *)user;
+    order_n++;
+}
+
+TEST(dma_channels_started_together_go_in_channel_order)
+{
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    uint32_t channels[] = {0, 4};
+    const uint32_t priorities[] = {0x000f0008u, 0x0008000fu, 0x00080008u};
+    for (unsigned i = 0; i < 3; i++) {
+        order_n = 0;
+        CHECK(rl_ps1_write(m, DPCR, 4, 0));
+        for (unsigned j = 0; j < 2; j++) {
+            rl_ps1_dma_port port = {record_channel, port_read, &channels[j], NULL, NULL};
+            rl_ps1_set_dma_port(m, channels[j], &port);
+            uint32_t base = 0x1F801080u + 16 * channels[j];
+            CHECK(rl_ps1_write(m, base, 4, 0x1000));
+            CHECK(rl_ps1_write(m, base + 4, 4, 0x10001u));
+            CHECK(rl_ps1_write(m, base + 8, 4, 0x11000201u));
+        }
+        CHECK_EQ(order_n, 0u);
+        CHECK(rl_ps1_write(m, DPCR, 4, priorities[i]));
+        CHECK_EQ(order_n, 2u);
+        CHECK_EQ(order_log[0], 0u);
+        CHECK_EQ(order_log[1], 4u);
+    }
+    rl_ps1_destroy(m);
 }

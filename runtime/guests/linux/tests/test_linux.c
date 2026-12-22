@@ -7,10 +7,16 @@
  */
 #include "arm64.h"
 #include "compat.h"
+#include "crash.h"
 #include "gorder.h"
 #include "hostio.h"
 #include "linux_priv.h"
 #include "runner.h"
+#ifndef _WIN32
+#include "stop_report.h"
+#endif
+#include "stack_fail.h"
+#include "thunks/tg.h"
 
 #include <errno.h>
 #include <pthread.h>
@@ -64,6 +70,32 @@ static rl_linux_program prog = {
 
 static char *g_args[] = { "prog", "one", "two words" };
 
+#ifndef _WIN32
+static uint64_t unwind_entry(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    c->pend.kind = RL_PEND_UNWIND;
+    c->pend.pc = 0x4321;
+    return RL_PENDING;
+}
+
+static void linux_unwind(void)
+{
+    const rl_fn_entry fn = {prog.code_lo, 4, 0, unwind_entry};
+    const rl_unit unit = {.abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = &fn};
+    const rl_unit *units[] = {&unit};
+    rl_linux_program p = prog;
+    p.units = units;
+    p.unit_count = 1;
+    _Exit(rl_linux_main(&p, 3, g_args));
+}
+
+TEST(linux_stop_report)
+{
+    check_stop_report(linux_unwind, "linux", "guest unwind to pc 0x4321");
+}
+#endif
+
 static rl_ctx *boot(void)
 {
     memset(image, 0, sizeof image);
@@ -73,6 +105,90 @@ static rl_ctx *boot(void)
     if (lx_start(&prog, 3, g_args, &c) != 0)
         return NULL;
     return c;
+}
+
+static uint64_t startup_entry(rl_ctx *c, uint8_t *mem)
+{
+    (void)c;
+    (void)mem;
+    return RL_OK;
+}
+
+static unsigned startup_binds;
+#if defined(__linux__)
+static bool premature_watch;
+static void observe_stack_failure(void) { premature_watch = rl_cw_query(prog.code_lo).kind != RL_CW_NONE; }
+#endif
+static void startup_bind(void) { startup_binds++; }
+
+TEST(linux_start_rejects_a_later_bad_map_without_publishing_thunks_or_code)
+{
+    const uint64_t pc = prog.code_lo, thunk = pc + L_PAGE;
+    const rl_fn_entry entry = {pc, 4, 0, startup_entry};
+    const rl_fn_info info = {pc, pc, 4, 0, startup_entry, "main", "main"};
+    const rl_fn_map first_map = {RL_FN_MAP_VERSION, 1, &info, "main", "main", pc, NULL, NULL};
+    rl_fn_map later_map = {0, 0, NULL, "later", "later", pc, NULL, NULL};
+    const rl_fn_map *first_maps[] = {&first_map}, *later_maps[] = {&later_map};
+    const rl_unit first = {.abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1,
+                           .fns = &entry, .map_count = 1, .maps = first_maps};
+    const rl_unit later = {.abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .map_count = 1, .maps = later_maps};
+    const rl_unit *units[] = {&first, &later};
+    const tg_fn thunk_fns[] = {{"wrapped", startup_entry}};
+    tg_data data[] = {{"variable", 4, 0}};
+    const tg_lib lib = {.soname = "test.so", .count = 1, .fns = thunk_fns, .data_count = 1, .data = data, .bind = startup_bind};
+    const void *libs[] = {&lib};
+    const rl_linux_sym symbols[] = {{"test.so", "variable", thunk + 0x100}};
+    rl_linux_program p = prog;
+    p.units = units;
+    p.unit_count = 2;
+    p.thunk_base = thunk;
+    p.thunk_slots = 1;
+    p.thunk_libs = libs;
+    p.thunk_lib_count = 1;
+    p.syms = symbols;
+    p.sym_count = 1;
+    rl_ctx *c = NULL;
+    CHECK_EQ(lx_start(&p, 3, g_args, &c), 1);
+    CHECK(rl_dispatch_find(thunk) == NULL);
+    CHECK(rl_dispatch_image() == NULL);
+    CHECK_EQ(rl_dispatch_set(pc + 4, startup_entry), -1);
+    CHECK_EQ(startup_binds, 0);
+    CHECK_EQ(data[0].at, 0);
+    rl_fn_hit hit;
+    CHECK(!rl_fn_find_guest(pc, &hit));
+    later_map.version = RL_FN_MAP_VERSION;
+#if defined(__linux__)
+    char *args[FAIL_ARGC];
+    for (int i = 0; i < FAIL_ARGC; i++)
+        args[i] = g_args[0];
+    observe_failure = observe_stack_failure;
+    fail_argp = true;
+    CHECK_EQ(lx_start(&p, FAIL_ARGC, args, &c), 1);
+    CHECK(!fail_argp);
+    CHECK(!premature_watch);
+    CHECK(!rl_dispatch_find(thunk) && !rl_dispatch_image() && !rl_dispatch_find(pc));
+    CHECK_EQ(lx_thunk_lookup("test.so", "wrapped"), 0);
+    CHECK_EQ(lx_thunk_symbol("test.so", "variable"), 0);
+    CHECK(!lx_thunk_lib_wrapped("test.so"));
+    CHECK_EQ(rl_cw_query(pc).kind, RL_CW_NONE);
+    CHECK_EQ(rl_dispatch_set(pc + 4, startup_entry), -1);
+    CHECK_EQ(startup_binds, 0);
+    CHECK_EQ(data[0].at, 0);
+    CHECK(!rl_fn_find_guest(pc, &hit));
+#endif
+    CHECK_EQ(lx_start(&p, 3, g_args, &c), 0);
+    CHECK(c != NULL);
+    CHECK(rl_dispatch_image() != NULL);
+    CHECK(rl_dispatch_find(thunk) == startup_entry);
+    CHECK_EQ(lx_thunk_lookup("test.so", "wrapped"), thunk);
+    CHECK_EQ(lx_thunk_symbol("test.so", "variable"), symbols[0].addr);
+    CHECK(lx_thunk_lib_wrapped("test.so"));
+    CHECK_EQ(rl_cw_query(pc).kind, RL_CW_FILE);
+    CHECK(rl_dispatch_find(pc) == startup_entry);
+    CHECK_EQ(rl_dispatch_set(pc + 4, startup_entry), 0);
+    CHECK_EQ(startup_binds, 1);
+    CHECK_EQ(data[0].at, symbols[0].addr);
+    CHECK(rl_fn_find_guest(pc, &hit) && hit.map == &first_map);
 }
 
 static int64_t sys(rl_ctx *c, uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5)
@@ -441,9 +557,14 @@ TEST(mmap_brk_mprotect_and_munmap_follow_linux)
     CHECK_EQ(sys(c, NR_mprotect, (uint64_t)a, L_PAGE, L_PROT_READ, 0, 0, 0), 0);
     CHECK(!lx_ok((uint64_t)a, 1, RL_VM_W));
     CHECK(lx_ok((uint64_t)a + L_PAGE, 1, RL_VM_W));
+    CHECK(lx_ok((uint64_t)a + L_PAGE - 1, 2, RL_VM_R));
+    CHECK(!lx_ok((uint64_t)a + L_PAGE - 1, 2, RL_VM_W));
+    CHECK(lx_ok(UINT64_MAX, 0, RL_VM_W));
+    CHECK(!lx_ok(UINT64_MAX - 1, 8, RL_VM_R));
     CHECK_EQ(sys(c, NR_mprotect, (uint64_t)a + 1, L_PAGE, L_PROT_READ, 0, 0, 0), -L_EINVAL);
     CHECK_EQ(sys(c, NR_munmap, (uint64_t)a + L_PAGE, L_PAGE, 0, 0, 0, 0), 0);
     CHECK(!lx_ok((uint64_t)a + L_PAGE, 1, RL_VM_R));
+    CHECK(!lx_ok((uint64_t)a + L_PAGE - 1, 2, RL_VM_R));
     CHECK_EQ(sys(c, NR_mprotect, (uint64_t)a, 3 * L_PAGE, L_PROT_READ, 0, 0, 0), -L_ENOMEM);
     int64_t f = sys(c, NR_mmap, (uint64_t)a + L_PAGE, L_PAGE, L_PROT_READ | L_PROT_WRITE, L_MAP_PRIVATE | L_MAP_ANONYMOUS | L_MAP_FIXED, (uint64_t)-1, 0);
     CHECK_EQ(f, a + (int64_t)L_PAGE);
@@ -1266,6 +1387,43 @@ TEST(a_signal_interrupts_a_blocking_pipe_read_and_a_sleep)
 }
 
 #if defined(__linux__)
+typedef struct pipe_close {
+    int reader, writer, guest;
+    bool retained;
+} pipe_close;
+
+static void *close_while_pipe_write_pending(void *arg)
+{
+    pipe_close *p = arg;
+    uint8_t data[4096];
+    if (hio_poll(p->reader, L_POLLIN, 5000000000ll) > 0) {
+        lx_fd_close(p->guest);
+        p->retained = hio_get_status_flags(p->writer) >= 0;
+        hio_read(p->reader, data, sizeof data);
+    }
+    return NULL;
+}
+
+TEST(inflight_pipe_write_survives_guest_close)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    CHECK_EQ(sys(c, NR_pipe2, 0x401000, 0, 0, 0, 0, 0), 0);
+    int32_t fds[2];
+    memcpy(fds, rl_mem_base() + 0x401000, sizeof fds);
+    pipe_close p = { lx_host_fd(fds[0]), lx_host_fd(fds[1]), fds[1], false };
+    CHECK_EQ(fcntl(p.writer, F_SETPIPE_SZ, 4096), 4096);
+    pthread_t worker;
+    CHECK_EQ(pthread_create(&worker, NULL, close_while_pipe_write_pending, &p), 0);
+    int64_t result = sys(c, NR_write, fds[1], 0x401000, 8192, 0, 0, 0);
+    CHECK_EQ(pthread_join(worker, NULL), 0);
+    CHECK(p.retained);
+    CHECK_EQ(result, 8192);
+    CHECK_EQ(lx_host_fd(p.guest), -1);
+    CHECK_EQ(hio_get_status_flags(p.writer), -L_EBADF);
+    lx_fd_close(fds[0]);
+}
+
 TEST(inotify_reports_a_file_made_in_a_watched_directory)
 {
     char dir[PATH_MAX], p[PATH_MAX + 16];

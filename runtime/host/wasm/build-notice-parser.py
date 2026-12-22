@@ -15,7 +15,7 @@ core = host.parents[1] / 'core'
 # Track the parser, its ABI/header dependencies and its build recipe. The no-toolchain
 # Node tests can reject a stale checked-in payload without relying on compiler version.
 sources = [host / 'build-notice-parser.py', host / 'notice-parser.c', core / 'menu_notices.c',
-           core / 'menu_notice_sha256.h', core / 'menu_int.h']
+           core / 'menu_notice_sha256.h', core / 'menu_notices.h']
 
 
 def main():

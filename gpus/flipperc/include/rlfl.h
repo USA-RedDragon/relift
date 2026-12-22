@@ -141,6 +141,17 @@ int rlfl_set_texture_views_v1(rlfl *g, const rlfl_texture_views_v1 *config);
 /** Current provider epoch, zero if disabled or exhausted. Outside rlfl_write only. */
 uint64_t rlfl_view_epoch_v1(const rlfl *g);
 
+/** @brief Optional optimization for a provider which knows exactly what it landed.
+ * Immediately after NEED_CPU, certify ALL writes by that attempt (including unrelated
+ * pending copies) by setting *address to a physical MEM1 start and returning a covering
+ * byte count. Return zero for unknown coverage or ANY MEM2 write. Missing or invalid
+ * reports invalidate all RAM texture slots. Never modify RAM, reenter or retain address.
+ * Uses the provider's user and lifetime. Set outside rlfl_write after installing views;
+ * NULL clears it, as does any successful views replacement. Returns -1 without a live
+ * front end and installed provider, 0 otherwise. Older ABI4 archives may lack this export. */
+typedef uint32_t (*rlfl_retry_landing_v1)(void *user, uint32_t *address);
+int rlfl_set_retry_landing_v1(rlfl *g, rlfl_retry_landing_v1 callback);
+
 /** @brief An EFB copy (BP 0x52): to the XFB in main memory, or to a texture. */
 typedef struct rlfl_copy {
     /** @brief Destination physical address (BP 0x4B..0x4D shifted back). */
@@ -178,6 +189,10 @@ typedef enum rlfl_pe {
     RLFL_PE_INTERLOCK = 2,
     /** @brief Storage images; the host separates primitives that may share a pixel with barriers. */
     RLFL_PE_ORDERED = 3,
+    /** @brief As above, running the pixel engine once per covered sample. Sample s is at x + 640*s in each image.
+     * Fragment specialization constants 0 and 1 give the x and y locations in sixteenths, four bits per sample. */
+    RLFL_PE_COVERED_INTERLOCK = 4,
+    RLFL_PE_COVERED_ORDERED = 5,
 } rlfl_pe;
 
 /** @brief The sink: what the host does for each event. Any member may be NULL. */

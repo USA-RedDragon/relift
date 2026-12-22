@@ -51,9 +51,11 @@ uint32_t rl_gxvk_efb(rl_gxvk *g, uint32_t zcontrol, const rl_gc_efb *op);
  * (vkdev.h). Calling it twice is harmless.
  */
 void rl_gxvk_require(void);
+void rl_gxvk_require_for(bool gamecube);
 
 /** @brief A renderer on the core's device, with the EFB zeroed (colour and depth words). NULL without a device. */
 rl_gxvk *rl_gxvk_create(void);
+rl_gxvk *rl_gxvk_create_for(bool gamecube);
 /** @brief Waits for the GPU and frees everything. NULL is fine. */
 void rl_gxvk_destroy(rl_gxvk *g);
 
@@ -64,6 +66,17 @@ void rl_gxvk_sink(rl_gxvk *g, rlfl_sink *s);
 /** Optional typed sink. The owner installs it on one matching front end and
  * unregisters it before renderer teardown. Rebind MEM1/2 on every binding change. */
 rlfl_texture_views_v1 rl_gxvk_views(rl_gxvk *g);
+#if defined(__linux__)
+/** Optional bridge for a typed renderer. One renderer, one front end, one
+ * owner thread. Install outside rlfl_write after attaching RAM and stamps.
+ * Only certify deferred_only if every rejected draw can write RAM solely by
+ * resolving this renderer's existing deferred snapshots. In particular, no
+ * synchronous copies, foreign writes, RAM replacement or MEM2 stores. Use
+ * false if unsure. The provider retains responsibility for token validity,
+ * image retirement and preflight; this bridge never invents a resident hit.
+ * Returns -1 without changing the binding if typed views are unavailable. */
+int rl_gxvk_bind_views(rl_gxvk *g, rlfl *fl, const rlfl_texture_views_v1 *views, bool deferred_only);
+#endif
 /** Enable automatic Linux I8, IA8, RGB565, RGB5A3 and RGBA8 copies at full or half size (zero epoch disables).
  * Call after binding both RAM and provider; either memory setter disables it. */
 void rl_gxvk_copy_epoch(rl_gxvk *g, uint64_t epoch);
@@ -90,6 +103,10 @@ void rl_gxvk_scanout(void *user, uint64_t field, uint32_t addr, uint32_t odd, ui
 uint64_t rl_gxvk_frame(rl_gxvk *g, uint8_t *out, size_t cap, uint32_t *w, uint32_t *h);
 /** @brief Writes the last XFB frame to path as an RGB PNG; false when there is none or the write failed. */
 bool rl_gxvk_frame_png(rl_gxvk *g, const char *path);
+struct rl_gc;
+void rl_gxvk_set_display_machine(rl_gxvk *g, const struct rl_gc *m);
+uint64_t rl_gxvk_frame_shown(rl_gxvk *g, uint8_t *out, size_t cap, uint32_t *w, uint32_t *h,
+                             uint32_t *sw, uint32_t *sh);
 
 /**
  * @brief Finishes every pending draw and reads EFB rectangle x, y, w, h (clamped to the EFB) as RGBA8 into out (w * h

@@ -564,14 +564,16 @@ static void client_destroy(void *state) { bsd_net_free(state); }
 static const rl_ipc_class client_class = { "nn::socket::sf::IClient", client_cmds,
                                            sizeof client_cmds / sizeof client_cmds[0], 0, client_destroy };
 
-static rl_ipc_object *client_factory(void)
+rl_ipc_object *rl_srv_bsd_client(const struct bsd_udp_transport *udp)
 {
-    bsd_net *n = bsd_net_new();
+    bsd_net *n = bsd_net_new(udp);
     rl_ipc_object *o = n ? rl_srv_object(&client_class, n) : NULL;
     if (n && !o)
         bsd_net_free(n);
     return o;
 }
+
+static rl_ipc_object *client_factory(void) { return rl_srv_bsd_client(NULL); }
 
 void rl_srv_install_bsd(void)
 {

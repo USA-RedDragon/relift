@@ -6,6 +6,19 @@
  * whose common block is not at the end. This binary links only the core.
  */
 #include "runner.h"
+#include "stop_report.h"
+#include "vkdev.h"
+
+static void exhaust_extensions(void)
+{
+    for (unsigned i = 0; i < 100; i++)
+        rl_vkdev_want_instance_ext("test", "VK_TEST_stop");
+}
+
+TEST(core_vulkan_extension_limit_reports_stop)
+{
+    check_stop_report(exhaust_extensions, "vulkan", "test asked for the instance extension VK_TEST_stop");
+}
 #include "hostlib.h"
 #include "capture.h"
 
@@ -15,6 +28,7 @@
 #if defined(__linux__) && !defined(__ANDROID__)
 #include <dlfcn.h>
 #include <link.h>
+#include <sys/resource.h>
 #endif
 #include <pthread.h>
 #include <sched.h>
@@ -237,6 +251,8 @@ TEST(core_an_instruction_fetch_from_guest_memory_skips_the_hooks)
     CHECK(faulted);
     CHECK_EQ(fc.fault.guest_addr, 4 * hp);
     CHECK_EQ(g_exec_hook_calls, 0);
+    if (rl_fault_reports_exec_access())
+        CHECK_EQ(fc.fault.access, RL_FAULT_ACCESS_EXEC);
     rl_vm_destroy(&vm);
 }
 
@@ -368,6 +384,81 @@ static void note_part(void *user, uint64_t addr, uint64_t size)
         p->n[p->count] = size;
     }
     p->count++;
+}
+
+static rl_vm *observed_vm;
+static uint64_t observed_gen;
+
+static void observe_before_map(uint64_t addr, uint64_t size, int content)
+{
+    (void)content;
+    rl_vm_changed_since_at(observed_vm, 0, addr, size, &observed_gen);
+}
+
+static void map_done(void) { }
+static const rl_vm_change_hook observe_map = { observe_before_map, map_done };
+
+#if defined(__linux__)
+TEST(vm_failed_host_protection_preserves_the_interval)
+{
+    rl_vm vm;
+    CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
+    CHECK_EQ(rl_vm_init(&vm, 32, 0x4000), 0);
+    uint64_t page = vm.host_page;
+    CHECK_EQ(rl_vm_set(&vm, page, page * 2, RL_VM_RW, 5, RL_VM_FRESH), 0);
+    uint64_t gen = vm.map_gen;
+    CHECK_EQ(munmap(vm.base + page * 2, page), 0);
+    CHECK_EQ(rl_vm_set(&vm, page, page * 2, RL_VM_R, 8, RL_VM_KEEP), -1);
+    rl_vm_block b = rl_vm_query(&vm, page);
+    CHECK_EQ(b.perm, RL_VM_RW);
+    CHECK_EQ(b.tag, 5);
+    CHECK_EQ(b.size, page * 2);
+    CHECK_EQ(vm.map_gen, gen);
+    vm.base[page] = 1;
+    rl_vm_destroy(&vm);
+}
+#endif
+
+TEST(vm_publishes_changes_after_host_protection_and_remapping)
+{
+    rl_vm vm;
+    CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
+    CHECK_EQ(rl_vm_init(&vm, 32, 0x4000), 0);
+    observed_vm = &vm;
+    vm.change_hook = &observe_map;
+    CHECK_EQ(rl_vm_set(&vm, 0x20000, 0x10000, RL_VM_RW, 5, RL_VM_FRESH), 0);
+    CHECK(rl_vm_changed_since(&vm, observed_gen, 0x20000, 0x10000));
+    rl_shm shm;
+    CHECK_EQ(rl_shm_create(&shm, 0x10000), 0);
+    CHECK_EQ(rl_vm_map_shm(&vm, 0x20000, 0x10000, &shm), 0);
+    CHECK(rl_vm_changed_since(&vm, observed_gen, 0x20000, 0x10000));
+    rl_shm_destroy(&shm);
+    rl_vm_destroy(&vm);
+}
+
+TEST(vm_publishes_file_and_fd_ranges_only_on_success)
+{
+    rl_vm vm;
+    CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
+    CHECK_EQ(rl_vm_init(&vm, 32, 0x4000), 0);
+    uint64_t gen = vm.map_gen, at;
+    char path[1024];
+    snprintf(path, sizeof path, "%s/rl-map-XXXXXX", t_tmpdir());
+    int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    unlink(path);
+    CHECK_EQ(ftruncate(fd, 0x10000), 0);
+    CHECK_EQ(rl_vm_map_file(&vm, 0x20000, 0x10000, fd, 0), 0);
+    CHECK_EQ(rl_vm_map_fd(&vm, 0x40000, 0x10000, fd, 0), 0);
+    close(fd);
+    changed_parts p = { 0 };
+    CHECK(rl_vm_changes_since(&vm, gen, 0, vm.size, &at, note_part, &p));
+    CHECK_EQ(p.count, 2);
+    CHECK_EQ(p.a[0], 0x20000);
+    CHECK_EQ(p.a[1], 0x40000);
+    CHECK_EQ(rl_vm_map_fd(&vm, 0x40000, 0x10000, -1, 0), -1);
+    CHECK_EQ(vm.map_gen, at);
+    rl_vm_destroy(&vm);
 }
 
 /**
@@ -695,6 +786,426 @@ TEST(core_code_windows_dispatch_code_far_apart_over_a_compact_table)
     rl_units_reset();
 }
 
+TEST(core_rejects_conflicting_image_ids_in_one_batch)
+{
+    rl_units_reset();
+    CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
+    static const rl_fn_entry first[] = { { 0x1000, 2, 0, fn_a } };
+    static const rl_fn_entry second[] = { { 0x1002, 2, 0, fn_b } };
+    rl_unit a = unit_of(first, 1, sizeof(struct rl_ctx));
+    rl_unit b = unit_of(second, 1, sizeof(struct rl_ctx));
+    memset(a.image_id, 0x11, sizeof a.image_id);
+    memset(b.image_id, 0x22, sizeof b.image_id);
+    const rl_unit *batch[] = { &a, &b };
+    CHECK_EQ(rl_units_register(batch, 2), -1);
+    CHECK(rl_dispatch_image() == NULL);
+    CHECK(rl_dispatch_find(0x1000) == NULL);
+    rl_units_reset();
+}
+
+TEST(core_hot_units_accept_sorted_guest_addresses_in_code_windows)
+{
+    rl_units_reset();
+    CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
+    static const uint64_t ranges[] = { 0x100001000ull, 0x100002000ull };
+    CHECK_EQ(rl_dispatch_windows(ranges, 1), 0);
+    static const rl_fn_entry base[] = { { 0x100001000ull, 2, 0, fn_a } };
+    rl_unit u = unit_of(base, 1, sizeof(struct rl_ctx));
+    memset(u.image_id, 0x5a, sizeof u.image_id);
+    const rl_unit *list[] = { &u };
+    CHECK_EQ(rl_units_register(list, 1), 0);
+    static const rl_fn_entry entries[] = { { 0x100001002ull, 2, 0, fn_b }, { 0x100001004ull, 2, 0, fn_b } };
+    rl_unit hot = unit_of(entries, 2, sizeof(struct rl_ctx));
+    memcpy(hot.image_id, u.image_id, sizeof hot.image_id);
+    char why[256];
+    CHECK_EQ(rl_unit_add(&hot, why, sizeof why), 0);
+    CHECK(rl_dispatch_find(0x100001002ull) == fn_b);
+    CHECK(rl_dispatch_find(0x100001004ull) == fn_b);
+    rl_units_reset();
+}
+
+typedef struct {
+    int ready, done, partial;
+} startup_reader;
+
+static void *observe_startup(void *arg)
+{
+    startup_reader *r = arg;
+    rl_fn_hit hit;
+    do {
+        if ((rl_fn_find_guest(0x4000, &hit) && rl_dispatch_find(0x4000) != fn_a) ||
+            (rl_dispatch_find(0x4000) && (!rl_dispatch_image() || !rl_fn_find_guest(0x4000, &hit) ||
+                                          rl_dispatch_find(0x4002) != fn_b)))
+            r->partial = 1;
+        __atomic_store_n(&r->ready, 1, __ATOMIC_RELEASE);
+        sched_yield();
+    } while (!__atomic_load_n(&r->done, __ATOMIC_ACQUIRE));
+    return NULL;
+}
+
+typedef struct {
+    int announced, querying, partial;
+} publishing_reader;
+
+static void publish_guest_binding(void *data)
+{
+    publishing_reader *r = data;
+    __atomic_store_n(&r->announced, 1, __ATOMIC_RELEASE);
+    while (!__atomic_load_n(&r->querying, __ATOMIC_ACQUIRE))
+        sched_yield();
+    sched_yield();
+}
+
+static void *observe_guest_binding(void *data)
+{
+    publishing_reader *r = data;
+    while (!__atomic_load_n(&r->announced, __ATOMIC_ACQUIRE))
+        sched_yield();
+    __atomic_store_n(&r->querying, 1, __ATOMIC_RELEASE);
+    rl_startup_read_barrier();
+    rl_fn_hit hit;
+    r->partial = !rl_fn_find_guest(0x4000, &hit) || rl_dispatch_find(0x4000) != fn_a;
+    return NULL;
+}
+
+TEST(core_startup_guest_binding_and_signal_index_share_publication)
+{
+    rl_units_reset();
+    CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
+    const rl_fn_entry entry = {0x4000, 2, 0, fn_a};
+    const rl_fn_info info = {0x4000, 0x4000, 2, 0, fn_a, "a", "a"};
+    const rl_fn_map map = {RL_FN_MAP_VERSION, 1, &info, "a", "a", 0x4000, NULL, NULL};
+    const rl_fn_map *maps[] = {&map};
+    rl_unit u = unit_of(&entry, 1, sizeof(struct rl_ctx));
+    u.maps = maps;
+    u.map_count = 1;
+    const rl_unit *units[] = {&u};
+    publishing_reader r = {0};
+    rl_startup *tx = rl_startup_begin();
+    CHECK(tx);
+    CHECK_EQ(rl_startup_units(tx, units, 1), 0);
+    CHECK_EQ(rl_startup_defer(tx, publish_guest_binding, NULL, &r), 0);
+    pthread_t t;
+    CHECK_EQ(pthread_create(&t, NULL, observe_guest_binding, &r), 0);
+    CHECK_EQ(rl_startup_commit(tx), 0);
+    pthread_join(t, NULL);
+    CHECK(!r.partial);
+    rl_units_reset();
+}
+
+static void count_action(void *data) { ++*(unsigned *)data; }
+
+TEST(core_startup_failure_disposes_every_stage_and_keeps_prior_registrations)
+{
+    rl_units_reset();
+    CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
+    const uint8_t previous[RL_IMAGE_ID_BYTES] = {1}, next[RL_IMAGE_ID_BYTES] = {2};
+    CHECK_EQ(rl_units_register_flat(0x1000, 0x1004, NULL, 0, previous), 0);
+    CHECK_EQ(rl_dispatch_set(0x1000, fn_b), 0);
+    unsigned discarded = 0;
+    rl_startup *tx = rl_startup_replace();
+    CHECK(tx);
+    CHECK_EQ(rl_startup_defer(tx, NULL, count_action, &discarded), 0);
+    CHECK_EQ(rl_startup_flat(tx, 0x2000, 0x2004, NULL, 0, next), 0);
+    CHECK_EQ(rl_startup_set(tx, 0x2000, fn_a), 0);
+    CHECK_EQ(rl_startup_flat(tx, 0, 0, NULL, 0, previous), -1);
+    CHECK_EQ(rl_startup_commit(tx), -1);
+    CHECK_EQ(discarded, 1);
+    CHECK(rl_dispatch_image() && rl_dispatch_image()[0] == 1);
+    CHECK(!rl_dispatch_find(0x2000) && rl_dispatch_find(0x1000) == fn_b);
+    CHECK_EQ(rl_dispatch_set(0x2000, fn_a), -1);
+    tx = rl_startup_begin();
+    CHECK(tx);
+    CHECK_EQ(rl_startup_set(tx, 0x1000, fn_a), 0);
+    CHECK_EQ(rl_startup_flat(tx, 0, 0x2000, NULL, 0, NULL), 0);
+    CHECK(rl_startup_find(tx, 0x1000) == fn_a && rl_dispatch_find(0x1000) == fn_b);
+    CHECK_EQ(rl_startup_commit(tx), 0);
+    CHECK(rl_dispatch_find(0x1000) == fn_a);
+    rl_units_reset();
+}
+
+TEST(core_startup_failed_watch_cannot_be_committed)
+{
+    rl_units_reset();
+    rl_vm vm;
+    CHECK_EQ(boot(&vm), 0);
+    rl_startup *tx = rl_startup_begin();
+    CHECK(tx);
+    CHECK_EQ(rl_startup_flat(tx, 0x1000, 0x1002, NULL, 0, NULL), 0);
+    CHECK_EQ(rl_startup_set(tx, 0x1000, fn_b), 0);
+    rl_startup_watch *watch = rl_startup_watch_begin(tx, &vm, NULL);
+    CHECK(watch);
+    CHECK_EQ(rl_startup_watch_file(watch, 1, vm.guest_page), -1);
+    CHECK_EQ(rl_startup_commit(tx), -1);
+    CHECK(!rl_dispatch_find(0x1000));
+    rl_vm_destroy(&vm);
+}
+
+TEST(core_startup_retry_applies_forced_misses_to_the_committed_view)
+{
+    rl_units_reset();
+    CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
+    CHECK_EQ(setenv("RELIFT_FORCE_MISS", "3000", 1), 0);
+    for (int attempt = 0; attempt < 2; attempt++) {
+        rl_startup *tx = rl_startup_begin();
+        CHECK(tx);
+        CHECK_EQ(rl_startup_flat(tx, 0x3000, 0x3002, NULL, 0, NULL), 0);
+        CHECK_EQ(rl_startup_set(tx, 0x3000, fn_a), 0);
+        struct rl_thread *t = rl_thread_alloc();
+        CHECK(t);
+        rl_thread_free(t);
+        if (attempt)
+            CHECK_EQ(rl_startup_commit(tx), 0);
+        else
+            rl_startup_abort(tx);
+    }
+    CHECK(!rl_dispatch_find(0x3000));
+    CHECK_EQ(unsetenv("RELIFT_FORCE_MISS"), 0);
+    rl_units_reset();
+}
+
+TEST(core_startup_excludes_a_hot_writer_even_without_function_maps)
+{
+    rl_units_reset();
+    CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
+    const uint8_t id[RL_IMAGE_ID_BYTES] = {7};
+    CHECK_EQ(rl_units_register_flat(0x1000, 0x1004, NULL, 0, id), 0);
+    const rl_fn_entry e = {0x1000, 2, 0, fn_a};
+    rl_unit u = unit_of(&e, 1, sizeof(struct rl_ctx));
+    memcpy(u.image_id, id, sizeof id);
+    char why[128];
+    rl_startup *tx = rl_startup_begin();
+    CHECK(tx);
+    CHECK_EQ(rl_unit_add(&u, why, sizeof why), -1);
+    CHECK(!rl_dispatch_find(0x1000));
+    rl_startup_abort(tx);
+    CHECK_EQ(rl_unit_add(&u, why, sizeof why), 0);
+    CHECK(rl_dispatch_find(0x1000) == fn_a);
+    rl_units_reset();
+}
+
+TEST(core_startup_keeps_reserved_views_for_later_modules)
+{
+    rl_units_reset();
+    CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
+    CHECK_EQ(rl_dispatch_reserve(0x3000, 0x3010), 0);
+    struct rl_thread *t = rl_thread_alloc();
+    CHECK(t);
+    const rl_fn_entry e = {0x3000, 2, 0, fn_b};
+    rl_unit u = unit_of(&e, 1, sizeof(struct rl_ctx));
+    const rl_unit *units[] = {&u};
+    CHECK_EQ(rl_units_register(units, 1), 0);
+    struct rl_thread *other = rl_thread_alloc();
+    CHECK(other);
+    CHECK(rl_common(t->ctx)->disp_table == rl_common(other->ctx)->disp_table);
+    CHECK(rl_common(t->ctx)->disp_table[0] == fn_b);
+    rl_thread_free(t);
+    rl_thread_free(other);
+    rl_units_reset();
+}
+
+TEST(core_startup_is_private_until_commit)
+{
+    rl_units_reset();
+    CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
+    CHECK_EQ(rl_dispatch_reserve(0x3000, 0x3002), 0);
+    CHECK_EQ(rl_dispatch_set(0x3000, fn_b), 0);
+    const rl_fn_entry entry = {0x4000, 2, 0, fn_a};
+    rl_fn_info info = {0x4000, 0x4000, 2, 0, fn_a, "a", "a"};
+    rl_fn_map map = {RL_FN_MAP_VERSION, 1, &info, "a", "a", 0x4000, NULL, NULL};
+    const rl_fn_map *maps[] = {&map};
+    rl_unit u = unit_of(&entry, 1, sizeof(struct rl_ctx));
+    u.maps = maps;
+    u.map_count = 1;
+    u.image_id[0] = 42;
+    const rl_unit *units[] = {&u};
+    rl_fn_hit hit;
+    startup_reader r = {0};
+    pthread_t t;
+    CHECK_EQ(pthread_create(&t, NULL, observe_startup, &r), 0);
+    while (!__atomic_load_n(&r.ready, __ATOMIC_ACQUIRE))
+        sched_yield();
+    for (int attempt = 0; attempt < 2; attempt++) {
+        rl_startup *tx = rl_startup_begin();
+        CHECK(tx != NULL);
+        CHECK_EQ(rl_startup_flat(tx, 0x4000, 0x4010, units, 1, NULL), 0);
+        sched_yield();
+        CHECK_EQ(rl_startup_set(tx, 0x4002, fn_b), 0);
+        CHECK(!rl_dispatch_image());
+        CHECK(!rl_dispatch_find(0x4000));
+        CHECK(!rl_fn_find_guest(0x4000, &hit));
+        CHECK(rl_dispatch_find(0x3000) == fn_b);
+        if (!attempt) {
+            rl_startup_abort(tx);
+            CHECK_EQ(rl_dispatch_set(0x4002, fn_a), -1);
+        } else {
+            CHECK_EQ(rl_startup_commit(tx), 0);
+        }
+    }
+    __atomic_store_n(&r.done, 1, __ATOMIC_RELEASE);
+    pthread_join(t, NULL);
+    CHECK(!r.partial);
+    CHECK(rl_dispatch_image() && rl_dispatch_image()[0] == 42);
+    CHECK(rl_dispatch_find(0x4000) == fn_a);
+    CHECK(rl_dispatch_find(0x4002) == fn_b);
+    CHECK(rl_fn_find_guest(0x4000, &hit));
+    rl_units_reset();
+}
+
+#if defined(__linux__) && !defined(__ANDROID__)
+TEST(core_startup_does_not_duplicate_a_large_reserved_span_for_one_module)
+{
+    rl_units_reset();
+    CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
+    CHECK_EQ(rl_dispatch_reserve(0, 32ull << 20), 0);
+    CHECK_EQ(rl_dispatch_set(2, fn_a), 0);
+    const rl_fn_entry entries[] = {{2, 2, 0, fn_b}, {4, 4, RL_FN_RANGE, fn_b}};
+    rl_unit u = unit_of(entries, 2, sizeof(struct rl_ctx));
+    const rl_unit *units[] = {&u};
+    FILE *statm = fopen("/proc/self/statm", "r");
+    CHECK(statm);
+    unsigned long pages = 0;
+    CHECK_EQ(fscanf(statm, "%lu", &pages), 1);
+    fclose(statm);
+    struct rlimit saved, limit;
+    CHECK_EQ(getrlimit(RLIMIT_AS, &saved), 0);
+    limit = saved;
+    limit.rlim_cur = (rlim_t)pages * (rlim_t)sysconf(_SC_PAGESIZE) + (8ull << 20);
+    CHECK_EQ(setrlimit(RLIMIT_AS, &limit), 0);
+    rl_startup *tx = rl_startup_begin();
+    int rc = rl_startup_units(tx, units, 1);
+    CHECK_EQ(setrlimit(RLIMIT_AS, &saved), 0);
+    CHECK_EQ(rc, 0);
+    CHECK(rl_startup_find(tx, 2) == fn_a);
+    CHECK(rl_startup_find(tx, 6) == fn_b && !rl_dispatch_find(6));
+    CHECK_EQ(rl_startup_set(tx, 6, fn_a), 0);
+    CHECK(rl_startup_find(tx, 6) == fn_a && !rl_dispatch_find(6));
+    CHECK_EQ(rl_startup_commit(tx), 0);
+    CHECK(rl_dispatch_find(2) == fn_a && rl_dispatch_find(4) == fn_b && rl_dispatch_find(6) == fn_a);
+    rl_units_reset();
+}
+
+TEST(core_code_windows_can_retry_after_failed_table_allocation)
+{
+    rl_units_reset();
+    CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
+    const uint64_t ranges[] = { 0, 16ull << RL_CODE_WIN_SHIFT };
+    FILE *statm = fopen("/proc/self/statm", "r");
+    CHECK(statm != NULL);
+    unsigned long pages = 0;
+    CHECK_EQ(fscanf(statm, "%lu", &pages), 1);
+    fclose(statm);
+    struct rlimit saved, limited;
+    CHECK_EQ(getrlimit(RLIMIT_AS, &saved), 0);
+    limited = saved;
+    limited.rlim_cur = (rlim_t)pages * (rlim_t)sysconf(_SC_PAGESIZE) + (160ull << 20);
+    CHECK(limited.rlim_cur <= saved.rlim_max);
+    CHECK_EQ(setrlimit(RLIMIT_AS, &limited), 0);
+    int rc = rl_dispatch_windows(ranges, 1);
+    CHECK_EQ(setrlimit(RLIMIT_AS, &saved), 0);
+    CHECK_EQ(rc, -1);
+    CHECK(rl_code_win == NULL);
+    CHECK_EQ(rl_dispatch_windows(ranges, 1), 0);
+    CHECK(rl_code_win != NULL);
+    CHECK_EQ(rl_dispatch_set(2, fn_a), 0);
+    CHECK(rl_dispatch_find(2) == fn_a);
+    rl_units_reset();
+}
+
+static void check_failed_registration(bool batch)
+{
+    enum { ENTRIES = 131072 };
+    rl_units_reset();
+    CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
+    CHECK_EQ(rl_dispatch_reserve(0x1000, 0x1000 + 2 * ENTRIES), 0);
+    rl_unit base = unit_of(NULL, 0, sizeof(struct rl_ctx));
+    memset(base.image_id, 0x5a, sizeof base.image_id);
+    const rl_unit *list[] = { &base };
+    CHECK_EQ(rl_units_register(list, 1), 0);
+    rl_fn_entry *entries = calloc(ENTRIES, sizeof *entries);
+    CHECK(entries != NULL);
+    for (unsigned i = 0; i < ENTRIES; ++i)
+        entries[i] = (rl_fn_entry){ 0x1000 + 2 * i, 2, RL_FN_OVERRIDE, fn_b };
+    rl_fn_info info = { 0x1000, 0x1000, 2, 0, fn_b, "failed", "failed" };
+    rl_fn_map map = { RL_FN_MAP_VERSION, 1, &info, "failed", "failed", 0x1000, NULL, NULL };
+    const rl_fn_map *maps[] = { &map };
+    rl_unit hot = unit_of(entries, ENTRIES, sizeof(struct rl_ctx));
+    memcpy(hot.image_id, base.image_id, sizeof hot.image_id);
+    hot.maps = maps;
+    hot.map_count = 1;
+    rl_dispatch_set_host_wrap(fn_a);
+    FILE *statm = fopen("/proc/self/statm", "r");
+    CHECK(statm != NULL);
+    unsigned long pages = 0;
+    CHECK_EQ(fscanf(statm, "%lu", &pages), 1);
+    fclose(statm);
+    struct rlimit saved, limited;
+    CHECK_EQ(getrlimit(RLIMIT_AS, &saved), 0);
+    limited = saved;
+    limited.rlim_cur = (rlim_t)pages * (rlim_t)sysconf(_SC_PAGESIZE) + 1024 * 1024;
+    CHECK(limited.rlim_cur <= saved.rlim_max);
+    CHECK_EQ(setrlimit(RLIMIT_AS, &limited), 0);
+    char why[256];
+    const rl_unit *units[] = { &hot };
+    int rc = batch ? rl_units_register(units, 1) : rl_unit_add(&hot, why, sizeof why);
+    CHECK_EQ(setrlimit(RLIMIT_AS, &saved), 0);
+    CHECK_EQ(rc, -1);
+    if (!batch)
+        CHECK(strstr(why, "no memory") != NULL);
+    rl_fn_hit hit;
+    CHECK(!rl_fn_find_guest(0x1000, &hit));
+    CHECK(rl_dispatch_host_fn(0x1000) == NULL);
+    free(entries);
+    rl_dispatch_set_host_wrap(NULL);
+    rl_units_reset();
+}
+
+TEST(core_failed_hot_unit_does_not_publish_its_function_map)
+{
+    check_failed_registration(false);
+}
+
+TEST(core_failed_static_batch_does_not_publish_its_function_map)
+{
+    check_failed_registration(true);
+}
+#endif
+
+TEST(core_windowed_batch_can_retry_after_a_later_bad_map)
+{
+    rl_units_reset();
+    CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
+    const uint64_t pc = 0x100001000ull;
+    const uint64_t ranges[] = {pc, pc + 4};
+    const rl_fn_entry entries[] = {{pc, 2, 0, fn_a}, {pc + 2, 2, 0, fn_b}};
+    rl_fn_info info = {pc, pc, 2, 0, fn_a, "first", "first"};
+    rl_fn_map first_map = {RL_FN_MAP_VERSION, 1, &info, "first", "first", pc, NULL, NULL};
+    rl_fn_map second_map = {0, 0, NULL, "second", "second", pc + 2, NULL, NULL};
+    const rl_fn_map *first_maps[] = {&first_map}, *second_maps[] = {&second_map};
+    rl_unit first = unit_of(entries, 1, sizeof(struct rl_ctx));
+    rl_unit second = unit_of(entries + 1, 1, sizeof(struct rl_ctx));
+    first.maps = first_maps;
+    second.maps = second_maps;
+    first.map_count = second.map_count = 1;
+    first.image_id[0] = second.image_id[0] = 0x5A;
+    const rl_unit *units[] = {&first, &second};
+    const uint8_t image_id[RL_IMAGE_ID_BYTES] = {0x5A};
+    CHECK_EQ(rl_units_register_windows(ranges, 1, units, 2, image_id), -1);
+    CHECK(rl_code_win == NULL);
+    CHECK(rl_dispatch_image() == NULL);
+    CHECK(rl_dispatch_find(pc) == NULL);
+    rl_fn_hit hit;
+    CHECK(!rl_fn_find_guest(pc, &hit));
+    second_map.version = RL_FN_MAP_VERSION;
+    CHECK_EQ(rl_units_register_windows(ranges, 1, units, 2, image_id), 0);
+    CHECK(rl_code_win != NULL);
+    CHECK(rl_dispatch_image() != NULL && rl_dispatch_image()[0] == image_id[0]);
+    CHECK(rl_dispatch_find(pc) == fn_a);
+    CHECK(rl_dispatch_find(pc + 2) == fn_b);
+    CHECK(rl_fn_find_guest(pc, &hit) && hit.map == &first_map);
+    rl_units_reset();
+}
+
 TEST(core_hot_units_fill_a_fixed_table)
 {
     CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
@@ -844,6 +1355,27 @@ TEST(core_dev_miss_without_a_server_says_why)
 #if defined(__linux__) && !defined(__ANDROID__)
 #include "prefetch.h"
 
+static int program_bias(struct dl_phdr_info *info, size_t size, void *out)
+{
+    (void)size;
+    *(uintptr_t *)out = info->dlpi_addr;
+    return 1;
+}
+
+TEST(core_crash_reports_the_executable_build_id_and_load_bias)
+{
+    static const char expected[] = "0123456789abcdef1029384756abcdefabcdef01";
+    uintptr_t base = UINTPTR_MAX, want = UINTPTR_MAX;
+    char id[sizeof expected] = "unused";
+    CHECK_EQ(dl_iterate_phdr(program_bias, &want), 1);
+    CHECK(!rl_crash_os_program_id(id, sizeof id - 1, &base));
+    CHECK(strcmp(id, "unused") == 0);
+    CHECK_EQ(base, UINTPTR_MAX);
+    CHECK(rl_crash_os_program_id(id, sizeof id, &base));
+    CHECK(strcmp(id, expected) == 0);
+    CHECK_EQ(base, want);
+}
+
 typedef struct prefetch_fixture {
     uintptr_t code;
     uint64_t size, footprint;
@@ -944,11 +1476,11 @@ TEST(core_config_names_no_guest)
 {
     setenv("RELIFT_STRICT", "1", 1);
     setenv("RELIFT_TRACE_OS", "1", 1);
-    setenv("RELIFT_ADDRESS_BITS", "32", 1);
+    setenv("RELIFT_ADDRESS_BITS", "36", 1);
     rl_config_load();
     CHECK(rl_cfg()->strict);
     CHECK(rl_cfg()->trace_os);
-    CHECK_EQ(rl_cfg()->address_bits, 32);
+    CHECK_EQ(rl_cfg()->address_bits, 36);
     unsetenv("RELIFT_STRICT");
     unsetenv("RELIFT_TRACE_OS");
     unsetenv("RELIFT_ADDRESS_BITS");
@@ -1029,6 +1561,13 @@ TEST(core_stop_report_names_the_jump_site_and_the_target)
     CHECK_EQ(count_of(file, "\nsite: 0x1008 fake+0x8\nsite function: 0x1000 fake+0x0 guest::fake::a() +0x8\n"), 1);
     CHECK_EQ(count_of(file, "\nsite words: unreadable\n"), 1);
     CHECK_EQ(count_of(file, "\nregisters:\n  r15 0x1234\n"), 1);
+#if defined(__linux__) && !defined(__ANDROID__)
+    CHECK_EQ(count_of(file, "\nhost program: build "), 1);
+    const char *build = strstr(file, "\nhost program: build ") + sizeof("\nhost program: build ") - 1;
+    size_t id_len = strspn(build, "0123456789abcdef");
+    CHECK(id_len >= 16 && id_len % 2 == 0);
+    CHECK(strncmp(build + id_len, " base 0x", sizeof(" base 0x") - 1) == 0);
+#endif
     CHECK_EQ(count_of(file, "\nhost backtrace:\n  #0 "), 1);
     CHECK_EQ(count_of(file, "\nend of report\n"), 1);
     report_dir_done(dir);
@@ -1290,15 +1829,21 @@ TEST(codewatch_run_pages_fault_only_while_watched)
     uint64_t run = 6 * vm.host_page;
     CHECK_EQ(rl_vm_set(&vm, run, vm.host_page, RL_VM_RW | RL_VM_X, 0, RL_VM_FRESH), 0);
     CHECK_EQ(rl_cw_set(run, vm.host_page, RL_CW_RUN), 0);
+    CHECK_EQ(rl_cw_query(run + vm.host_page).kind, RL_CW_NONE);
     CHECK(!rl_cw_query(run).watched);
     CHECK(!t_write(run, 1).faulted);
     CHECK_EQ(rl_cw_watch(run), 0);
     CHECK(rl_cw_query(run).watched);
     CHECK_EQ(rl_vm_host_prot(&vm, run), PROT_READ);
     uint32_t g = rl_cw_query(run).gen;
+    uint64_t faults = rl_cw_stats_get().faults;
     CHECK(!t_write(run + 9, 2).faulted);
     CHECK_EQ(rl_cw_query(run).gen, g + 1);
+    CHECK(!rl_cw_query(run).watched);
     CHECK_EQ(rl_vm_host_prot(&vm, run), PROT_READ | PROT_WRITE);
+    CHECK(!t_write(run + 9, 3).faulted);
+    CHECK_EQ(rl_cw_stats_get().faults, faults + 1);
+    CHECK_EQ(rl_cw_query(run).gen, g + 1);
     CHECK(rl_dispatch_find(pg) == fn_a);
     for (uint32_t i = 0; i < RL_CW_CHECKED_FAULTS; i++) {
         CHECK_EQ(rl_cw_watch(run), 0);

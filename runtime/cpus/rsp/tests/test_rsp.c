@@ -6,6 +6,7 @@
  * the check, one image bound at several places, across the end of IMEM, and
  * the pipeline a halt holds, charged at the next start.
  */
+#include "crash.h"
 #include "pipe.h"
 #include "rsp.h"
 
@@ -136,6 +137,46 @@ TEST(rsp_images_are_checked_against_the_runtime)
     im.len = 0x1004;
     bads[0] = &im;
     CHECK(!rl_rsp_images_ok(bads, 1, why, sizeof why));
+}
+
+TEST(rsp_create_rejects_a_later_bad_map_without_publishing)
+{
+    rl_fn_maps_reset();
+    rl_fn_info first_info = {0, 0, 4, 0, loop_fn, "first", "first"};
+    rl_fn_info second_info = {4, 4, 4, 0, loop_fn, "second", "second"};
+    rl_fn_map first_map = {RL_FN_MAP_VERSION, 1, &first_info, "first", "first", 0, NULL, NULL};
+    rl_fn_map second_map = {0, 1, &second_info, "second", "second", 4, NULL, NULL};
+    const rl_fn_map *first_maps[] = {&first_map}, *second_maps[] = {&second_map};
+    rl_unit first = g_loop_unit, second = g_loop_unit;
+    first.maps = first_maps;
+    first.map_count = 1;
+    second.maps = second_maps;
+    second.map_count = 1;
+    rl_rsp_image first_image = g_loop, second_image = g_loop;
+    first_image.unit = &first;
+    second_image.unit = &second;
+    const rl_rsp_image *imgs[] = {&first_image, &second_image};
+    fixture f;
+    setup(&f, imgs, 2);
+    CHECK(f.r == NULL);
+    rl_fn_hit hit;
+    CHECK(!rl_fn_find_guest(0, &hit));
+    CHECK(!rl_fn_find_host((uintptr_t)loop_fn, &hit));
+    second_map.version = RL_FN_MAP_VERSION;
+    rl_startup *tx = rl_startup_begin();
+    CHECK(tx);
+    setup(&f, imgs, 2);
+    CHECK(f.r != NULL);
+    CHECK(!rl_fn_find_guest(0, &hit) && !rl_fn_find_guest(4, &hit));
+    rl_startup_abort(tx);
+    rl_rsp_destroy(f.r);
+    CHECK(!rl_fn_find_guest(0, &hit) && !rl_fn_find_guest(4, &hit));
+    setup(&f, imgs, 2);
+    CHECK(f.r != NULL);
+    CHECK(rl_fn_find_guest(0, &hit) && hit.map == &first_map);
+    CHECK(rl_fn_find_guest(4, &hit) && hit.map == &second_map);
+    rl_rsp_destroy(f.r);
+    rl_fn_maps_reset();
 }
 
 TEST(rsp_a_slice_runs_its_cycles_and_binds_once)

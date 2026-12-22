@@ -131,12 +131,34 @@ fn json_to_toml(v: &serde_json::Value) -> Option<toml::Value> {
 
 /// The settings the relift binary `relift` describes, from running
 /// `relift settings --json`.
-fn from_relift(relift: &std::path::Path) -> Result<serde_json::Value, String> {
-    let out = relift_proc::command(relift)
+fn from_relift(
+    relift: &std::path::Path,
+    project: Option<&std::path::Path>,
+) -> Result<serde_json::Value, String> {
+    let program = crate::platform::cli_program(relift).map_err(|e| e.to_string())?;
+    let mut command = relift_proc::command(program);
+    if let Some(project) = project {
+        command.current_dir(project);
+    }
+    let out = command
         .args(["settings", "--json"])
         .output()
         .map_err(|e| format!("{}: {e}", relift.display()))?;
     if !out.status.success() {
+        return Err(format!(
+            "relift settings --json failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())
+}
+
+/// The settings document in a finished `relift settings --json` call.
+pub(super) fn schema_of(out: &crate::platform::CliOutput) -> Result<serde_json::Value, String> {
+    if let Some(e) = &out.spawn_error {
+        return Err(e.clone());
+    }
+    if out.code != Some(0) {
         return Err(format!(
             "relift settings --json failed: {}",
             String::from_utf8_lossy(&out.stderr).trim()
@@ -214,32 +236,61 @@ pub fn project_dir_name(title: &str) -> String {
 
 /// Creates `<library>/<project_dir_name(title)>` and writes its
 /// `relift.toml` with only the changed values; refuses an existing folder.
+#[cfg(test)]
 pub fn create_project(
     library: &std::path::Path,
     title: &str,
     fields: &[Field],
     values: &BTreeMap<String, toml::Value>,
 ) -> Result<std::path::PathBuf, String> {
+    create_project_in(
+        &crate::platform::Disk::ambient(),
+        library,
+        title,
+        fields,
+        values,
+    )
+}
+
+/// [`create_project`] over any [`crate::platform::Files`].
+pub fn create_project_in(
+    files: &dyn crate::platform::Files,
+    library: &std::path::Path,
+    title: &str,
+    fields: &[Field],
+    values: &BTreeMap<String, toml::Value>,
+) -> Result<std::path::PathBuf, String> {
     let dir = library.join(project_dir_name(title));
-    if dir.exists() {
+    if files.exists(&dir) {
         return Err(format!("{} already exists", dir.display()));
     }
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let manifest = dir.join("relift.toml");
-    relift_cache::write_if_changed(&manifest, changed_toml(fields, values).as_bytes())
+    files
+        .write(&manifest, changed_toml(fields, values).as_bytes())
         .map_err(|e| format!("{}: {e}", manifest.display()))?;
     Ok(dir)
 }
 
-/// The settings of the relift project `dir` (its existing `relift.toml`).
+/// The settings of `dir` and whether its `relift.toml` is nonempty.
 pub fn open_project(
     dir: &std::path::Path,
     fields: &[Field],
-) -> Result<BTreeMap<String, toml::Value>, String> {
+) -> Result<(BTreeMap<String, toml::Value>, bool), String> {
+    open_project_in(&crate::platform::Disk::ambient(), dir, fields)
+}
+
+/// [`open_project`] over any [`crate::platform::Files`].
+pub fn open_project_in(
+    files: &dyn crate::platform::Files,
+    dir: &std::path::Path,
+    fields: &[Field],
+) -> Result<(BTreeMap<String, toml::Value>, bool), String> {
     let manifest = dir.join("relift.toml");
-    let text =
-        std::fs::read_to_string(&manifest).map_err(|e| format!("{}: {e}", manifest.display()))?;
-    load_values(fields, &text)
+    let bytes = files
+        .read(&manifest)
+        .map_err(|e| format!("{}: {e}", manifest.display()))?;
+    let text = String::from_utf8(bytes).map_err(|e| format!("{}: {e}", manifest.display()))?;
+    Ok((load_values(fields, &text)?, !text.is_empty()))
 }
 
 /// The Settings step's state: the schema's fields and the values shown.
@@ -251,12 +302,22 @@ pub struct SettingsView {
     targets: Vec<Target>,
     selected: Vec<usize>,
     apple: apple::Tools,
+    apple_sdks: Vec<String>,
     setup: apple::Setup,
     build_type: Option<(Control, toml::Value)>,
     pub(super) game_boy: bool,
     pub(super) resource_defaults: Option<(u64, u32)>,
+    pub(super) saved_resources: Option<crate::rebuild::ResourceChoices>,
+    /// The built file's name, drawn on platforms that show an Output row.
+    pub(super) output: Option<String>,
+    /// Manage… was chosen; the step above opens Browser storage.
+    pub(super) manage: bool,
+    /// The chosen source's file name, drawn under the heading where the platform asks for it.
+    pub(super) source_name: Option<String>,
     folder_input: Option<String>,
     folder_error: Option<String>,
+    /// Continue creates an empty placeholder; project tables alone are a recipe.
+    has_recipe: bool,
     /// The existing project whose relift.toml these values came from.
     pub project: Option<std::path::PathBuf>,
 }
@@ -270,9 +331,12 @@ struct Target {
 
 pub(super) fn default_targets(cli: Option<&std::path::Path>) -> Vec<(String, String)> {
     let mut available = vec![("host".into(), "This device".into())];
-    if let Some(choices) = cli.and_then(|c| from_relift(c).ok()).and_then(|mut doc| {
-        serde_json::from_value::<Vec<Target>>(doc["x-relift-targets"].take()).ok()
-    }) {
+    if let Some(choices) = cli
+        .and_then(|c| from_relift(c, None).ok())
+        .and_then(|mut doc| {
+            serde_json::from_value::<Vec<Target>>(doc["x-relift-targets"].take()).ok()
+        })
+    {
         for t in choices {
             if t.id != "host" && !(matches!(t.os.as_str(), "Android" | "iOS") && t.arch != "ARM64")
             {
@@ -285,6 +349,17 @@ pub(super) fn default_targets(cli: Option<&std::path::Path>) -> Vec<(String, Str
 
 impl Target {
     fn host() -> Self {
+        Self::host_for(&crate::platform::profile::CURRENT)
+    }
+
+    fn host_for(profile: &crate::platform::profile::Profile) -> Self {
+        if let Some(only) = profile.only_target {
+            return Self {
+                id: only.id.into(),
+                os: only.os.into(),
+                arch: only.arch.into(),
+            };
+        }
         let os = match std::env::consts::OS {
             "linux" => "Linux",
             "windows" => "Windows",
@@ -307,12 +382,62 @@ impl Target {
 }
 
 impl SettingsView {
+    fn unavailable(&self, target: &Target) -> Option<&'static str> {
+        if cfg!(target_os = "linux") && self.apple_sdks.contains(&target.id) {
+            return None;
+        }
+        self.apple.unavailable(&target.os)
+    }
+
     pub(super) fn targets_ready(&self) -> bool {
         !self.selected.is_empty()
             && self
                 .selected
                 .iter()
-                .all(|&i| self.apple.unavailable(&self.targets[i].os).is_none())
+                .all(|&i| self.unavailable(&self.targets[i]).is_none())
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_web_target_for_test(&mut self) {
+        self.targets = vec![Target::host_for(&crate::platform::profile::Profile::WEB)];
+        self.selected = vec![0];
+    }
+
+    fn target_index(&self, id: &str) -> Option<usize> {
+        self.targets.iter().position(|target| target.id == id)
+    }
+
+    fn restore(&mut self, saved: crate::rebuild::BuildSettings) {
+        self.selected = saved
+            .targets
+            .iter()
+            .filter_map(|id| {
+                let index = self.target_index(id);
+                if index.is_none() {
+                    eprintln!("Previous build target {id:?} is unavailable; skipping it.");
+                }
+                index
+            })
+            .collect();
+        if let Some(appimage) = saved.appimage {
+            let value = if appimage { "always" } else { "never" };
+            self.values.insert("package.appimage".into(), value.into());
+        }
+        if let Some((_, value)) = &mut self.build_type {
+            *value = if saved.development { "dev" } else { "release" }.into();
+        }
+        self.saved_resources = Some(saved.resources);
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn select_test_build(&mut self, targets: &[&str], development: bool) {
+        self.selected = targets
+            .iter()
+            .map(|id| self.target_index(id).unwrap())
+            .collect();
+        if development {
+            self.build_type.as_mut().unwrap().1 = "dev".into();
+        }
     }
 
     pub(super) fn target_ids(&self) -> impl Iterator<Item = &str> {
@@ -329,6 +454,10 @@ impl SettingsView {
             .collect()
     }
 
+    pub(super) fn has_recipe(&self) -> bool {
+        self.has_recipe
+    }
+
     pub(super) fn appimage(&self) -> bool {
         self.values
             .get("package.appimage")
@@ -342,18 +471,31 @@ impl SettingsView {
             .is_some_and(|(_, value)| value.as_str() == Some("dev"))
     }
 
+    #[cfg(test)]
     fn from_schema(
         doc: &serde_json::Value,
         guest: Option<&str>,
         project: &std::path::Path,
     ) -> Result<Self, String> {
-        let mut view = Self::new(fields_from(doc)?, Some(project))?;
+        Self::from_schema_in(&crate::platform::Disk::ambient(), doc, guest, project)
+    }
+
+    fn from_schema_in(
+        files: &dyn crate::platform::Files,
+        doc: &serde_json::Value,
+        guest: Option<&str>,
+        project: &std::path::Path,
+    ) -> Result<Self, String> {
+        let mut view = Self::new_in(files, fields_from(doc)?, Some(project))?;
         if let Some(targets) = doc.get("x-relift-targets") {
             let choices: Vec<Target> =
                 serde_json::from_value(targets.clone()).map_err(|e| e.to_string())?;
             if choices.first().is_some_and(|t| t.id == "host") {
                 view.targets = choices;
             }
+        }
+        if let Some(ids) = doc.get("x-relift-apple-sdks") {
+            view.apple_sdks = serde_json::from_value(ids.clone()).map_err(|e| e.to_string())?;
         }
         view.show_apple_rows();
         view.game_boy = matches!(guest, Some("gb" | "gbc"));
@@ -367,18 +509,16 @@ impl SettingsView {
         Ok(view)
     }
 
-    /// The CLI lists buildable hosts. Keep Apple rows visible while tools are
-    /// missing, for the picker explanation, never for automatic selection.
     fn show_apple_rows(&mut self) {
-        if self.apple == apple::Tools::Xcode {
-            return;
-        }
         for (id, os, arch) in [
             ("macos-arm64", "macOS", "ARM64"),
             ("macos-x64", "macOS", "x86-64"),
             ("ios-arm64", "iOS", "ARM64"),
             ("ios-sim-arm64", "iOS Simulator", "ARM64"),
         ] {
+            if self.apple == apple::Tools::Xcode && os != "macOS" {
+                continue;
+            }
             if !self.targets.iter().any(|t| t.os == os && t.arch == arch) {
                 self.targets.push(Target {
                     id: id.into(),
@@ -399,14 +539,25 @@ impl SettingsView {
 
     /// Settings for a new source (all defaults), or for the existing
     /// project `project` (its relift.toml's values).
+    #[cfg(test)]
     pub fn new(fields: Vec<Field>, project: Option<&std::path::Path>) -> Result<Self, String> {
-        let values = match project {
-            Some(dir) => open_project(dir, &fields)?,
-            None => BTreeMap::new(),
+        Self::new_in(&crate::platform::Disk::ambient(), fields, project)
+    }
+
+    /// [`SettingsView::new`] reading the project through `files`.
+    pub fn new_in(
+        files: &dyn crate::platform::Files,
+        fields: Vec<Field>,
+        project: Option<&std::path::Path>,
+    ) -> Result<Self, String> {
+        let (values, has_recipe) = match project {
+            Some(dir) => open_project_in(files, dir, &fields)?,
+            None => (BTreeMap::new(), false),
         };
         Ok(Self {
             fields,
             values,
+            has_recipe,
             project: project.map(Into::into),
             targets: vec![Target::host()],
             selected: vec![0],
@@ -468,14 +619,111 @@ pub fn open_step(
     guest: Option<&str>,
     defaults: Option<&super::preferences::BuildDefaults>,
 ) -> Result<SettingsView, StepError> {
+    open_step_from(
+        &crate::platform::Disk::ambient(),
+        |dir| {
+            relift
+                .ok_or_else(|| "No relift binary: start the launcher with --cli.".to_owned())
+                .and_then(|cli| from_relift(cli, Some(dir)))
+        },
+        library,
+        path,
+        info,
+        guest,
+        defaults,
+    )
+}
+
+fn open_step_from(
+    files: &dyn crate::platform::Files,
+    schema: impl FnOnce(&std::path::Path) -> Result<serde_json::Value, String>,
+    library: Option<&std::path::Path>,
+    path: &std::path::Path,
+    info: &crate::SourceInspection,
+    guest: Option<&str>,
+    defaults: Option<&super::preferences::BuildDefaults>,
+) -> Result<SettingsView, StepError> {
+    let folder = prepare_project(files, library, path, info)?;
+    finish_step(files, schema(folder.dir()), &folder, guest, defaults)
+}
+
+/// Where Continue's project lives, and whether it was just made.
+pub struct Folder {
+    dir: std::path::PathBuf,
+    fresh: bool,
+    stem: String,
+    source: String,
+}
+
+impl Folder {
+    pub(super) fn dir(&self) -> &std::path::Path {
+        &self.dir
+    }
+}
+
+/// Browser display labels only: staged project folders have synthetic names.
+pub(super) fn web_names(
+    path: &std::path::Path,
+    info: &crate::SourceInspection,
+) -> (String, String) {
+    if info.is_project {
+        if let Some(title) = info.title() {
+            return (title.clone(), title);
+        }
+    }
+    let source = path.file_name().unwrap_or_default().to_string_lossy();
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    (source.into_owned(), stem.into_owned())
+}
+
+/// The first half of Continue: the source's project folder, made when new.
+/// It needs no CLI, so the CLI question can be asked after it.
+pub fn prepare_project(
+    files: &dyn crate::platform::Files,
+    library: Option<&std::path::Path>,
+    path: &std::path::Path,
+    info: &crate::SourceInspection,
+) -> Result<Folder, StepError> {
+    prepare_project_for(
+        &crate::platform::profile::CURRENT,
+        files,
+        library,
+        path,
+        info,
+    )
+}
+
+/// [`prepare_project`] for a platform profile. Where projects are managed storage the user never
+/// sees a path, so the folder takes the file's name, not the cartridge header's.
+pub fn prepare_project_for(
+    profile: &crate::platform::profile::Profile,
+    files: &dyn crate::platform::Files,
+    library: Option<&std::path::Path>,
+    path: &std::path::Path,
+    info: &crate::SourceInspection,
+) -> Result<Folder, StepError> {
     let project = if info.is_project {
         None
     } else {
-        let title = info.title().ok_or_else(|| {
-            StepError::Source(
-                "No title found in this source, so no project folder was made.".into(),
-            )
-        })?;
+        let stem = || path.file_stem().map(|s| s.to_string_lossy().into_owned());
+        let title = profile
+            .managed_folder
+            .then(stem)
+            .flatten()
+            .or_else(|| info.title())
+            .or_else(|| {
+                info.detected?;
+                if files.is_dir(path) {
+                    path.file_name().map(|s| s.to_string_lossy().into_owned())
+                } else {
+                    stem()
+                }
+            })
+            .ok_or_else(|| {
+                StepError::Source(
+                    "No title found in this source, so no project folder was made.".into(),
+                )
+            })?;
         let library = library.ok_or_else(|| {
             StepError::Source("No library folder: start the launcher with --library.".into())
         })?;
@@ -485,23 +733,69 @@ pub fn open_step(
     // before relift is asked for its settings.
     let mut fresh = false;
     let dir = match project {
-        None => path.to_path_buf(),
+        None => crate::inspect::project_dir(files, path).to_owned(),
         Some((library, title)) => {
-            let dir = library.join(project_dir_name(&title));
-            if dir.join("relift.toml").is_file() {
+            let mut name = project_dir_name(&title);
+            if profile.managed_folder {
+                name = crate::web_library::raw_folder(files, &library, &name, path)
+                    .map_err(|e| StepError::Source(e.to_string()))?;
+            }
+            let dir = library.join(name);
+            if files.len(&dir.join("relift.toml")).is_ok() {
+                dir
+            } else if profile.managed_folder {
+                fresh = true;
+                files
+                    .write(&dir.join("relift.toml"), b"")
+                    .map_err(|e| StepError::Source(e.to_string()))?;
                 dir
             } else {
                 fresh = true;
-                create_project(&library, &title, &[], &BTreeMap::new())
+                create_project_in(files, &library, &title, &[], &BTreeMap::new())
                     .map_err(StepError::Source)?
             }
         }
     };
-    let relift = relift.ok_or_else(|| {
-        StepError::Settings("No relift binary: start the launcher with --cli.".into())
-    })?;
-    let doc = from_relift(relift).map_err(StepError::Settings)?;
-    let mut view = SettingsView::from_schema(&doc, guest, &dir).map_err(StepError::Settings)?;
+    let (source, stem) = web_names(path, info);
+    Ok(Folder {
+        dir,
+        fresh,
+        stem,
+        source,
+    })
+}
+
+/// The second half of Continue, once relift's settings document is in hand.
+pub fn finish_step(
+    files: &dyn crate::platform::Files,
+    schema: Result<serde_json::Value, String>,
+    folder: &Folder,
+    guest: Option<&str>,
+    defaults: Option<&super::preferences::BuildDefaults>,
+) -> Result<SettingsView, StepError> {
+    let (dir, fresh) = (&folder.dir, folder.fresh);
+    let output = crate::platform::profile::CURRENT
+        .output_row
+        .then(|| crate::web_library::output_name(&folder.stem));
+    let doc = schema.map_err(StepError::Settings)?;
+    let mut view =
+        SettingsView::from_schema_in(files, &doc, guest, dir).map_err(StepError::Settings)?;
+    view.output = output;
+    view.source_name = crate::platform::profile::CURRENT
+        .output_row
+        .then(|| folder.source.clone());
+    if !fresh
+        && !crate::platform::profile::CURRENT.plain_review
+        && guest.is_some_and(|id| id != "library")
+    {
+        if let Some(saved) = crate::rebuild::load(dir)
+            .map_err(|e| StepError::Settings(e.to_string()))?
+            .filter(|receipt| Some(receipt.inputs.guest.as_str()) == guest)
+            .and_then(|receipt| receipt.inputs.settings)
+        {
+            view.restore(saved);
+        }
+    }
     if let Some(defaults) = defaults.filter(|_| fresh) {
         view.resource_defaults = Some((defaults.ram, defaults.cpu));
         let selected: Vec<_> = view
@@ -524,12 +818,25 @@ pub fn open_step(
 }
 
 pub(super) fn show(ui: &mut egui::Ui, phone: bool, state: &mut Result<SettingsView, String>) {
+    show_for(&crate::platform::profile::CURRENT, ui, phone, state);
+}
+
+fn show_for(
+    profile: &crate::platform::profile::Profile,
+    ui: &mut egui::Ui,
+    phone: bool,
+    state: &mut Result<SettingsView, String>,
+) {
     use egui::RichText;
     ui.label(RichText::new("Build settings").font(super::bold(if phone { 24. } else { 28. })));
-    ui.label(
-        RichText::new("Choose where to keep the project and how to package the program.")
-            .color(super::tone_mut()),
-    );
+    let subtitle = match (
+        &profile.output_row,
+        state.as_ref().ok().and_then(|v| v.source_name.clone()),
+    ) {
+        (true, Some(name)) => name,
+        _ => "Choose where to keep the project and how to package the program.".to_owned(),
+    };
+    ui.label(RichText::new(subtitle).color(super::tone_mut()));
     ui.add_space(16.);
     let view = match state {
         Ok(v) => v,
@@ -539,10 +846,17 @@ pub(super) fn show(ui: &mut egui::Ui, phone: bool, state: &mut Result<SettingsVi
         }
     };
     ui.visuals_mut().hyperlink_color = super::tone_accent();
-    folder(ui, view);
-    ui.label(RichText::new("Build for").font(super::bold(16.)));
-    ui.add_space(20.);
-    target_rows(ui, view);
+    folder(ui, view, profile);
+    if let Some(only) = profile.only_target {
+        fixed_target(ui, &only);
+        if let Some(name) = view.output.as_deref().filter(|_| profile.output_row) {
+            output_row(ui, name);
+        }
+    } else {
+        ui.label(RichText::new("Build for").font(super::bold(16.)));
+        ui.add_space(20.);
+        target_rows(ui, view);
+    }
     if cfg!(target_os = "linux")
         && view.target_ids().any(|id| id == "host")
         && view.fields.iter().any(|f| f.path() == "package.appimage")
@@ -552,7 +866,7 @@ pub(super) fn show(ui: &mut egui::Ui, phone: bool, state: &mut Result<SettingsVi
         let control = Control {
             title: "Linux package".into(),
             help: if image {
-                "Build a portable AppImage."
+                "Builder manages appimagetool for this build."
             } else {
                 "Build without an AppImage."
             }
@@ -584,18 +898,61 @@ fn note(ui: &mut egui::Ui, text: &str) {
     ui.label(egui::RichText::new(text).size(13.).color(super::tone_mut()));
 }
 
-fn folder(ui: &mut egui::Ui, view: &mut SettingsView) {
+/// The built file, as a settings row: name and help left, file name right.
+fn output_row(ui: &mut egui::Ui, name: &str) {
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.;
+            ui.label(egui::RichText::new("Output").font(super::bold(15.)));
+            note(ui, "Run here or save a copy.");
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(egui::RichText::new(name).monospace());
+        });
+    });
+    ui.separator();
+}
+
+/// The platform's one target, as a settings row: name and help left, value right.
+fn fixed_target(ui: &mut egui::Ui, only: &crate::platform::profile::OnlyTarget) {
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.;
+            ui.label(egui::RichText::new("Target").font(super::bold(15.)));
+            note(ui, only.help);
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(egui::RichText::new(only.id).font(super::bold(15.)));
+        });
+    });
+    ui.separator();
+}
+
+fn folder(ui: &mut egui::Ui, view: &mut SettingsView, profile: &crate::platform::profile::Profile) {
     let Some(dir) = &view.project else { return };
     let path = dir.display().to_string();
-    let written = !view.values.is_empty();
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.set_width((ui.available_width() - 152.).max(60.));
             ui.spacing_mut().item_spacing.y = 4.;
             ui.label(egui::RichText::new("Project folder").font(super::bold(15.)));
-            note(ui, &super::source_view::review::short_path(dir));
+            let home = profile.project_home;
+            note(
+                ui,
+                &if home.is_empty() {
+                    super::source_view::review::short_path(dir)
+                } else {
+                    home.to_owned()
+                },
+            );
         });
-        if ui
+        if profile.managed_folder {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.link("Manage…").nav().clicked() {
+                    view.manage = true;
+                }
+            });
+        } else if ui
             .add_sized([140., 44.], egui::Button::new("Choose folder…"))
             .nav()
             .clicked()
@@ -638,8 +995,11 @@ fn folder(ui: &mut egui::Ui, view: &mut SettingsView) {
         }
     }
     ui.separator();
+    if profile.managed_folder {
+        return;
+    }
     ui.label(
-        egui::RichText::new(if written {
+        egui::RichText::new(if view.has_recipe {
             "Using the existing relift.toml. The file will not be replaced."
         } else {
             "relift will create the folder if needed and write relift.toml when you build."
@@ -660,13 +1020,15 @@ fn choose_folder(view: &mut SettingsView, dir: std::path::PathBuf) -> Result<(),
         if !dir.join("relift.toml").is_file() {
             return Err("Choose a new folder or an existing project.".into());
         }
-        view.values = open_project(&dir, &view.fields)?;
+        (view.values, view.has_recipe) = open_project(&dir, &view.fields)?;
         view.resource_defaults = None;
     } else {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         std::fs::File::create_new(dir.join("relift.toml")).map_err(|e| e.to_string())?;
+        view.has_recipe = false;
     }
     view.project = Some(dir);
+    view.saved_resources = None;
     Ok(())
 }
 
@@ -747,7 +1109,7 @@ fn target_rows(ui: &mut egui::Ui, view: &mut SettingsView) {
         ui.scope(|ui| {
             ui.spacing_mut().interact_size.y = 18.;
             ui.horizontal_wrapped(|ui| {
-                if let Some(reason) = view.apple.unavailable(&targets[next].os) {
+                if let Some(reason) = view.unavailable(&targets[next]) {
                     ui.label(
                         egui::RichText::new(reason)
                             .size(13.)
@@ -771,7 +1133,7 @@ fn target_rows(ui: &mut egui::Ui, view: &mut SettingsView) {
         view.selected.remove(i);
     }
     if let Some(first) = (0..targets.len())
-        .find(|&j| !view.selected.contains(&j) && view.apple.unavailable(&targets[j].os).is_none())
+        .find(|&j| !view.selected.contains(&j) && view.unavailable(&targets[j]).is_none())
     {
         let add =
             egui::Button::new(egui::RichText::new("+ Add target").color(super::tone_accent()))
@@ -966,10 +1328,18 @@ mod tests {
         }
         let text = picker_text(&mut view);
         assert!(
-            text.contains("Requires a Mac with Apple developer tools."),
+            text.contains(if cfg!(target_os = "linux") {
+                "Provide a matching SDK with --apple-sdk."
+            } else {
+                "Requires a Mac with Apple developer tools."
+            }),
             "{text}"
         );
-        assert!(text.contains("Apple targets require a Mac."));
+        assert!(text.contains(if cfg!(target_os = "linux") {
+            "Apple cross-builds are signed ad hoc."
+        } else {
+            "Apple targets require a Mac."
+        }));
         assert!(!text.contains("Check again"));
         assert!(!view.targets_ready());
         view.selected.truncate(1);
@@ -1027,6 +1397,264 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
+    fn linux_package_paints_the_help_for_the_selected_format() {
+        let schema = r#"{"properties":{"package":{"type":"object","properties":{
+            "appimage":{"type":"string","default":"always","enum":["always","never"]}
+        }}},"x-relift-targets":[{"id":"host","os":"Linux","arch":"x86-64"}]}"#;
+        for (value, expected) in [
+            ("always", "Builder manages appimagetool for this build."),
+            ("never", "Build without an AppImage."),
+        ] {
+            let mut state = SettingsView::new(parse_schema(schema).unwrap(), None);
+            state
+                .as_mut()
+                .unwrap()
+                .values
+                .insert("package.appimage".into(), toml::Value::String(value.into()));
+            let ctx = egui::Context::default();
+            super::super::install_fonts(&ctx);
+            let frame = ctx.run_ui(egui::RawInput::default(), |ui| show(ui, false, &mut state));
+            let labels = frame
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert!(labels.contains(&expected), "{labels:?}");
+        }
+    }
+
+    fn drawn(profile: &crate::platform::profile::Profile) -> String {
+        let ctx = egui::Context::default();
+        super::super::install_fonts(&ctx);
+        let mut state = SettingsView::new(parse_schema(r#"{"properties":{}}"#).unwrap(), None);
+        if let Ok(view) = &mut state {
+            view.targets = vec![Target::host_for(profile)];
+        }
+        let frame = ctx.run_ui(egui::RawInput::default(), |ui| {
+            show_for(profile, ui, false, &mut state)
+        });
+        frame
+            .shapes
+            .into_iter()
+            .filter_map(|s| match s.shape {
+                egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn drawn_with_project(profile: &crate::platform::profile::Profile) -> String {
+        let ctx = egui::Context::default();
+        super::super::install_fonts(&ctx);
+        let files = crate::platform::MemFiles::default();
+        crate::platform::Files::write(
+            &files,
+            std::path::Path::new("library/pad-game/relift.toml"),
+            b"",
+        )
+        .unwrap();
+        let mut state = SettingsView::new_in(
+            &files,
+            parse_schema(r#"{"properties":{}}"#).unwrap(),
+            Some(std::path::Path::new("library/pad-game")),
+        );
+        if let Ok(view) = &mut state {
+            view.targets = vec![Target::host_for(profile)];
+            view.output = Some("pad.wasm".into());
+            view.source_name = Some("pad.gb".into());
+        }
+        let frame = ctx.run_ui(egui::RawInput::default(), |ui| {
+            show_for(profile, ui, false, &mut state)
+        });
+        frame
+            .shapes
+            .into_iter()
+            .filter_map(|s| match s.shape {
+                egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn the_web_profile_names_the_source_under_the_heading_as_web_1_draws_it() {
+        let web = drawn_with_project(&crate::platform::profile::Profile::WEB);
+        assert!(web.contains("pad.wasm"));
+        assert!(web.contains("pad.gb"), "{web}");
+        assert!(!web.contains("Choose where to keep the project"), "{web}");
+        let desktop = drawn_with_project(&crate::platform::profile::Profile::DESKTOP);
+        assert!(desktop.contains("Choose where to keep the project"));
+        assert!(!desktop.contains("pad.gb"));
+    }
+
+    #[test]
+    fn the_web_profile_draws_manage_and_output_and_no_creation_note() {
+        let text = drawn_with_project(&crate::platform::profile::Profile::WEB);
+        for shown in [
+            "Project folder",
+            "Private storage in this browser.",
+            "Manage…",
+            "Output",
+            "Run here or save a copy.",
+            "pad.wasm",
+        ] {
+            assert!(text.contains(shown), "missing {shown}: {text}");
+        }
+        for hidden in ["Choose folder…", "relift will create the folder"] {
+            assert!(!text.contains(hidden), "unexpected {hidden}: {text}");
+        }
+        let desktop = drawn_with_project(&crate::platform::profile::Profile::DESKTOP);
+        assert!(desktop.contains("Choose folder…") && desktop.contains("relift will create"));
+        assert!(!desktop.contains("Output"));
+    }
+
+    #[test]
+    fn the_web_profile_offers_only_webassembly_as_web_1_draws_it() {
+        let text = drawn(&crate::platform::profile::Profile::WEB);
+        for shown in [
+            "Target",
+            "Only WebAssembly is available here.",
+            "wasm32-wasip1",
+        ] {
+            assert!(text.contains(shown), "missing {shown}: {text}");
+        }
+        for hidden in [
+            "Operating system",
+            "Architecture",
+            "+ Add target",
+            "This computer",
+        ] {
+            assert!(!text.contains(hidden), "unexpected {hidden}: {text}");
+        }
+    }
+
+    #[test]
+    fn the_desktop_profile_keeps_the_operating_system_picker() {
+        let text = drawn(&crate::platform::profile::Profile::DESKTOP);
+        assert!(text.contains("Operating system") && text.contains("Architecture"));
+        assert!(!text.contains("Only WebAssembly"));
+    }
+
+    #[test]
+    fn project_selection_settings_accepts_a_bare_manifest_and_a_folder_named_like_one() {
+        use crate::platform::{Files, MemFiles};
+        use std::path::Path;
+        for (path, expected) in [
+            ("relift.toml", "."),
+            ("game/relift.toml", "game/relift.toml"),
+        ] {
+            let files = MemFiles::default();
+            let dir = Path::new(expected);
+            files
+                .write(&dir.join("relift.toml"), b"[game]\nguest='gb'\n")
+                .unwrap();
+            let path = Path::new(path);
+            let info = crate::inspect_in(&files, path).unwrap();
+            let folder = prepare_project(&files, None, path, &info).unwrap();
+            assert_eq!(folder.dir, dir);
+            assert!(!folder.fresh);
+        }
+    }
+
+    #[test]
+    fn the_step_fetches_the_schema_in_the_prepared_project() {
+        use crate::platform::Files;
+        let files = crate::platform::MemFiles::default();
+        let library = std::path::PathBuf::from("lib");
+        let info = crate::inspect_in(
+            &crate::platform::MemFiles::default(),
+            std::path::Path::new(""),
+        )
+        .unwrap();
+        assert!(info.title().is_none());
+        let doc = serde_json::json!({"properties": {}});
+        let named = crate::SourceInspection::named_for_test("gb", "Pad Game");
+        let source = std::path::Path::new("input/pad.gb");
+        let missing = open_step_from(
+            &files,
+            |_| panic!("read settings before the source was accepted"),
+            Some(&library),
+            source,
+            &info,
+            Some("gb"),
+            None,
+        );
+        assert!(matches!(missing, Err(StepError::Source(_))));
+
+        let view = open_step_from(
+            &files,
+            |dir: &std::path::Path| {
+                assert!(dir.starts_with(&library));
+                assert!(files.len(&dir.join("relift.toml")).is_ok());
+                Ok(doc)
+            },
+            Some(&library),
+            source,
+            &named,
+            Some("gb"),
+            None,
+        )
+        .unwrap();
+        assert!(view
+            .project
+            .as_deref()
+            .is_some_and(|p| p.starts_with(&library)));
+        let failed = open_step_from(
+            &files,
+            |_| Err("relift settings --json failed: boom".into()),
+            Some(&library),
+            source,
+            &named,
+            Some("gb"),
+            None,
+        );
+        assert!(matches!(failed, Err(StepError::Settings(e)) if e.contains("boom")));
+        assert!(!library.exists(), "nothing was written to the real disk");
+    }
+
+    #[test]
+    fn a_project_is_created_and_reopened_through_files_with_no_disk() {
+        use crate::platform::{Files, MemFiles};
+        let files = MemFiles::default();
+        let dir = create_project_in(
+            &files,
+            std::path::Path::new("library"),
+            "Pad Game",
+            &[],
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        assert!(files.exists(&dir.join("relift.toml")));
+        assert!(create_project_in(
+            &files,
+            std::path::Path::new("library"),
+            "Pad Game",
+            &[],
+            &BTreeMap::new()
+        )
+        .unwrap_err()
+        .contains("already exists"));
+        let (values, has_recipe) = open_project_in(&files, &dir, &[]).unwrap();
+        assert!(values.is_empty() && !has_recipe);
+        assert!(open_project_in(&files, std::path::Path::new("library/none"), &[]).is_err());
+    }
+
+    #[test]
+    fn the_web_target_builds_with_its_own_id() {
+        let target = Target::host_for(&crate::platform::profile::Profile::WEB);
+        assert_eq!(
+            (target.id.as_str(), target.os.as_str()),
+            ("wasm32-wasip1", "WebAssembly")
+        );
+    }
+
+    #[test]
     fn build_flags_are_guest_specific_and_never_written_as_toml() {
         let dir = scratch("build-flags");
         crate::fixture_file(dir.join("relift.toml"), "").unwrap();
@@ -1073,15 +1701,32 @@ mod tests {
     fn folder_text(view: &mut SettingsView) -> String {
         let ctx = egui::Context::default();
         super::super::install_fonts(&ctx);
-        ctx.run_ui(egui::RawInput::default(), |ui| folder(ui, view))
-            .shapes
-            .into_iter()
-            .filter_map(|s| match s.shape {
-                egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            folder(ui, view, &crate::platform::profile::Profile::DESKTOP)
+        })
+        .shapes
+        .into_iter()
+        .filter_map(|s| match s.shape {
+            egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+    }
+
+    #[test]
+    fn a_recipe_with_only_project_tables_is_existing_before_any_settings_edit() {
+        use crate::platform::{Files, MemFiles};
+        let files = MemFiles::default();
+        let path = std::path::Path::new("game/relift.toml");
+        files.write(path, b"[game]\nguest = 'nds'\n").unwrap();
+        let info = crate::inspect_in(&files, path).unwrap();
+        let folder = prepare_project(&files, None, path, &info).unwrap();
+        let doc = serde_json::json!({"properties": {}});
+        let mut view = finish_step(&files, Ok(doc), &folder, Some("nds"), None).unwrap();
+        assert!(view.values.is_empty());
+        let note = folder_text(&mut view);
+        assert!(note.contains("Using the existing relift.toml"), "{note}");
     }
 
     #[test]
@@ -1089,6 +1734,8 @@ mod tests {
         let dir = scratch("note");
         crate::fixture_file(dir.join("relift.toml"), "").unwrap();
         let mut view = SettingsView::new(vec![], Some(&dir)).unwrap();
+        view.values
+            .insert("package.appimage".into(), "never".into());
         let fresh = folder_text(&mut view);
         assert!(
             fresh.contains(
@@ -1102,7 +1749,60 @@ mod tests {
         let existing = folder_text(&mut view);
         assert!(existing.contains("Using the existing relift.toml. The file will not be replaced."));
         assert!(!existing.contains("relift will create"));
+        choose_folder(&mut view, dir.join("new")).unwrap();
+        assert!(folder_text(&mut view).contains("relift will create"));
+        crate::fixture_file(dir.join("relift.toml"), "[game]\nguest = 'nds'\n").unwrap();
+        choose_folder(&mut view, dir.clone()).unwrap();
+        assert!(folder_text(&mut view).contains("Using the existing relift.toml"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn linux_apple_readiness_belongs_to_the_validated_target() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::fixture_file(dir.path().join("relift.toml"), "").unwrap();
+        let doc = serde_json::json!({
+            "properties": {},
+            "x-relift-apple-sdks": ["macos-x64"],
+        });
+        let mut view = SettingsView::from_schema(&doc, None, dir.path()).unwrap();
+        let index = |id| view.targets.iter().position(|t| t.id == id).unwrap();
+        let (x64, arm, ios) = (index("macos-x64"), index("macos-arm64"), index("ios-arm64"));
+        for (target, ready) in [(x64, true), (arm, false), (ios, false)] {
+            view.selected = vec![0, target];
+            assert_eq!(view.targets_ready(), ready, "{}", view.targets[target].id);
+        }
+    }
+
+    #[test]
+    fn full_xcode_offers_the_other_mac_architecture_without_replacing_host() {
+        for (native, other, id) in [
+            ("ARM64", "x86-64", "macos-x64"),
+            ("x86-64", "ARM64", "macos-arm64"),
+        ] {
+            let mut view = SettingsView {
+                apple: apple::Tools::Xcode,
+                targets: vec![Target {
+                    id: "host".into(),
+                    os: "macOS".into(),
+                    arch: native.into(),
+                }],
+                selected: vec![0],
+                ..Default::default()
+            };
+            view.show_apple_rows();
+            view.show_apple_rows();
+            let rows: Vec<_> = view
+                .targets
+                .iter()
+                .map(|t| (t.id.as_str(), t.arch.as_str()))
+                .collect();
+            assert_eq!(rows, [("host", native), (id, other)]);
+            assert_eq!(view.target_ids().collect::<Vec<_>>(), ["host"]);
+            view.selected.push(1);
+            assert!(view.targets_ready());
+        }
     }
 
     #[test]
@@ -1197,7 +1897,8 @@ mod tests {
             "jobs = 2\n[game]\nguest = \"gb\"\n",
         )
         .unwrap();
-        let v = open_project(&dir, &f).unwrap();
+        let (v, has_recipe) = open_project(&dir, &f).unwrap();
+        assert!(has_recipe);
         assert_eq!(v["jobs"].as_integer(), Some(2));
         assert!(open_project(&dir.join("missing"), &f).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1232,12 +1933,12 @@ mod tests {
     #[ignore = "set RELIFT_BINARY to a relift binary that has `relift settings`"]
     fn real_relift_schema_lists_its_settings_with_defaults() {
         let bin = std::env::var_os("RELIFT_BINARY").expect("RELIFT_BINARY");
-        let doc = from_relift(std::path::Path::new(&bin)).unwrap();
+        let doc = from_relift(std::path::Path::new(&bin), None).unwrap();
         let f = fields_from(&doc).unwrap();
         let jobs = f.iter().find(|f| f.path() == "jobs").expect("jobs");
         assert!(jobs.default.is_some(), "{jobs:?}");
         assert!(f.iter().any(|f| f.group.as_deref() == Some("emit")));
-        assert!(from_relift(std::path::Path::new("/nonexistent/relift")).is_err());
+        assert!(from_relift(std::path::Path::new("/nonexistent/relift"), None).is_err());
     }
 
     #[test]
@@ -1266,5 +1967,89 @@ mod tests {
         assert_eq!(v["jobs"].as_integer(), Some(3));
         assert_eq!(v["emit.cold"].as_bool(), Some(false));
         assert!(load_values(&f, "jobs = ").is_err());
+    }
+
+    #[test]
+    fn web_project_title_labels_settings_without_renaming_the_staged_folder() {
+        use crate::platform::{profile::Profile, Files, MemFiles};
+        let files = MemFiles::default();
+        let path = std::path::Path::new("input/project-1");
+        files
+            .write(
+                &path.join("relift.toml"),
+                b"[game]\nguest='nds'\ntitle='DUALPIXELS'\n",
+            )
+            .unwrap();
+        let info = crate::inspect_in(&files, path).unwrap();
+        let folder = prepare_project_for(&Profile::WEB, &files, None, path, &info).unwrap();
+        assert_eq!(folder.dir, path);
+        assert_eq!(folder.source, "DUALPIXELS");
+        assert_eq!(folder.stem, "DUALPIXELS");
+    }
+
+    #[test]
+    fn web_raw_imports_do_not_share_storage_when_sanitized_stems_collide() {
+        use crate::platform::{profile::Profile, Files, MemFiles};
+        use std::path::Path;
+        let files = MemFiles::default();
+        let info = crate::SourceInspection::named_for_test("gb", "Shared");
+        let mut dirs = std::collections::BTreeSet::new();
+        for (i, name) in ["A B.gb", "A_B.gb", "島.gb", "月.gb", "A B.gb"]
+            .iter()
+            .enumerate()
+        {
+            let path = Path::new("input").join(name);
+            files.write(&path, &[i as u8]).unwrap();
+            let prepare = || {
+                prepare_project_for(
+                    &Profile::WEB,
+                    &files,
+                    Some(Path::new("library")),
+                    &path,
+                    &info,
+                )
+                .unwrap()
+            };
+            let dir = prepare().dir;
+            assert_eq!(dir, prepare().dir);
+            assert!(dirs.insert(dir.clone()), "{name} reused {dir:?}");
+            let call = crate::platform::BuildCall {
+                input: crate::platform::BuildInput::Raw {
+                    name: name.to_string(),
+                    bytes: files.snapshot(&path).unwrap(),
+                },
+                kind: crate::platform::BuildKind::Game,
+                guest: Some("gb".into()),
+                originals: Default::default(),
+                jobs: 1,
+            };
+            crate::web_library::Pending::capture(&files, &dir, "Shared", &call)
+                .publish(&files, Path::new("program.wasm"), &[i as u8], None)
+                .unwrap()
+                .recv()
+                .unwrap()
+                .unwrap();
+            assert_eq!(dir, prepare().dir);
+        }
+        assert_eq!(crate::web_library::entries(&files).len(), dirs.len());
+    }
+
+    #[test]
+    fn the_web_project_folder_is_named_by_the_file_not_the_cartridge_header() {
+        use crate::platform::Files;
+        let files = crate::platform::MemFiles::default();
+        files
+            .write(std::path::Path::new("input/pad.gb"), b"rom")
+            .unwrap();
+        let named = crate::SourceInspection::named_for_test("gb", "RELIFTCB");
+        let folder = prepare_project_for(
+            &crate::platform::profile::Profile::WEB,
+            &files,
+            Some(std::path::Path::new("library")),
+            std::path::Path::new("input/pad.gb"),
+            &named,
+        )
+        .unwrap();
+        assert_eq!(folder.dir, std::path::Path::new("library/pad"));
     }
 }

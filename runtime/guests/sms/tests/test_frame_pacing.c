@@ -44,3 +44,18 @@ TEST(sms_ntsc_pal_switches_preserve_fractional_phase)
 /* The NTSC video clock is 3 × 315/88 MHz, not rounded to whole Hz. */
 TEST(sms_muted_ntsc_pacing_keeps_pcm_phase) { check_sms_pacing(SMS_REGION_NTSC_U, 262, 118125000, 11); }
 TEST(sms_muted_pal_pacing_keeps_pcm_phase) { check_sms_pacing(SMS_REGION_PAL, 313, 10640685, 1); }
+
+TEST(sg_muted_pal_pacing_uses_the_guest_frame_clock)
+{
+    const sms_config cfg = {.system = SMS_SYSTEM_SG, .region = SMS_REGION_PAL, .mapper = SMS_MAPPER_SEGA};
+    const uint8_t rom[0x2000] = {0};
+    static sms m;
+    CHECK_EQ(sms_init(&m, &cfg, rom, sizeof rom), 0);
+    rl_pacing_frame_clock clock = {0};
+    uint64_t now = 1;
+    for (uint64_t i = 1; i <= PACING_TEST_FRAMES; i++) {
+        now += sms_frame_wait(&clock, now, &m);
+        CHECK_EQ(now - 1, i * 684u * 313u * PACING_TEST_SECOND / 10640685u);
+    }
+    sms_free(&m);
+}

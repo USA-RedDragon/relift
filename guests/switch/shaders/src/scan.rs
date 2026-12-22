@@ -5,10 +5,9 @@
 //! Every job's result is cached under a key made of the file's path, size
 //! and identity (the SHA-256 a NUP records, or the content hash of a
 //! directory file), the dictionaries in use and the ranges asked of it,
-//! salted with what shapes every result: the cache version, the crate
-//! version, a digest of this crate's own sources (so a change to the carve
-//! or any reader misses the cache), whether labels carry a package and the
-//! package selection. A
+//! salted with what shapes every result: the cache version, a digest of
+//! this crate's own sources (so a change to the carve or any reader misses
+//! the cache), whether labels carry a package and the package selection. A
 //! cached job decompresses and reads nothing; a cached result is used only
 //! while every program it names is still in the output directory.
 
@@ -30,25 +29,26 @@ use crate::{cubin, sarc, sweep, unity, yaz0, zst};
 const CACHE_VERSION: u32 = 6;
 const MAX_DEPTH: u32 = 6;
 const MAX_SRCS: usize = 4;
-const CODE: [&str; 11] = [
+const CODE: [&str; 15] = [
     include_str!("sweep.rs"),
     include_str!("scan.rs"),
     include_str!("carve.rs"),
+    include_str!("cubin.rs"),
     include_str!("inflate.rs"),
+    include_str!("lib.rs"),
+    include_str!("mesh.rs"),
     include_str!("sarc.rs"),
     include_str!("zst.rs"),
     include_str!("source.rs"),
     include_str!("error.rs"),
     include_str!("maxwell.rs"),
+    include_str!("xfb.rs"),
     include_str!("yaz0.rs"),
     include_str!("unity.rs"),
 ];
 
 fn salt(packages: bool, package: Option<usize>, arch: Arch) -> String {
-    let mut s = format!(
-        "v{CACHE_VERSION}\u{1}{}\u{1}{packages}\u{1}{package:?}\u{1}{arch:?}",
-        env!("CARGO_PKG_VERSION")
-    );
+    let mut s = format!("v{CACHE_VERSION}\u{1}{packages}\u{1}{package:?}\u{1}{arch:?}");
     // What the Maxwell carve appends to a program with a BRX comes from the lowering crate, not these sources.
     s.push_str(&format!("\u{1}bank{}", relift_gpu_sm53::lower::BANK_WINDOW));
     for c in CODE {
@@ -784,17 +784,11 @@ mod salt_tests {
     use super::*;
 
     #[test]
-    fn the_cache_salt_covers_the_bank_window_the_carve_appends() {
-        // The window's size is part of the salt's input, so a scan cached with another window is not reused.
+    fn the_cache_salt_depends_on_scan_inputs_and_the_bank_window() {
         let a = salt(false, None, Arch::Sm53);
         assert_eq!(a, salt(false, None, Arch::Sm53));
-        let mut s = format!(
-            "v{CACHE_VERSION}\u{1}{}\u{1}{}\u{1}{:?}\u{1}{:?}",
-            env!("CARGO_PKG_VERSION"),
-            false,
-            None::<usize>,
-            Arch::Sm53
-        );
+        let mut s = format!("v{CACHE_VERSION}\u{1}false\u{1}None\u{1}Sm53");
+        let bank_offset = s.len();
         for c in CODE {
             s.push('\u{1}');
             s.push_str(&sha256_hex(c.as_bytes()));
@@ -804,5 +798,10 @@ mod salt_tests {
             sha256_hex(s.as_bytes()),
             "the salt without the window equals the real one"
         );
+        s.insert_str(
+            bank_offset,
+            &format!("\u{1}bank{}", relift_gpu_sm53::lower::BANK_WINDOW),
+        );
+        assert_eq!(a, sha256_hex(s.as_bytes()));
     }
 }

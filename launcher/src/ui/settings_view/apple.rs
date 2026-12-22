@@ -81,7 +81,11 @@ impl Tools {
             "macOS" if matches!(self, Self::Xcode | Self::MacOnly) => None,
             "iOS" | "iOS Simulator" if self == Self::Xcode => None,
             "macOS" | "iOS" | "iOS Simulator" => Some(if self == Self::OtherHost {
-                "Requires a Mac with Apple developer tools."
+                if cfg!(target_os = "linux") {
+                    "Provide a matching SDK with --apple-sdk."
+                } else {
+                    "Requires a Mac with Apple developer tools."
+                }
             } else {
                 "Apple developer tools required."
             }),
@@ -91,6 +95,7 @@ impl Tools {
 
     pub(super) fn show(&mut self, ui: &mut Ui, setup: &mut Setup) {
         note(ui, match self {
+            Self::OtherHost if cfg!(target_os = "linux") => "Apple cross-builds are signed ad hoc. Installing on an iPhone requires a development signature and provisioning profile.",
             Self::OtherHost => "Apple targets require a Mac.",
             Self::Missing => "Install Command Line Tools for macOS or full Xcode for iOS. Apple targets are unavailable until then.",
             Self::MacOnly => "macOS SDK ready. Install full Xcode for iOS targets.",

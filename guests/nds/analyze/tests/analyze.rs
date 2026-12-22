@@ -75,6 +75,32 @@ fn found(r: &UnitReport, addr: u32) -> bool {
 }
 
 #[test]
+fn one_job_runs_on_the_calling_thread() {
+    let bytes = cartridge();
+    let rom = Rom::parse(&bytes).expect("parses");
+    let program = Program::read(&rom).expect("units read");
+    let caller = std::thread::current().id();
+    let progress = std::sync::Mutex::new(Vec::new());
+    let reports = program.analyze(1, &|r| {
+        assert_eq!(std::thread::current().id(), caller);
+        progress.lock().expect("progress").push((r.id, r.runs));
+    });
+    let events = progress.into_inner().expect("progress");
+    assert_eq!(reports.len(), program.units.len());
+    assert_eq!(events.len(), reports.iter().map(|r| r.runs).sum::<usize>());
+    for (r, u) in reports.iter().zip(&program.units) {
+        assert_eq!(r.id, u.id);
+        for run in 1..=r.runs {
+            assert!(events.contains(&(r.id, run)));
+        }
+    }
+    assert!(found(
+        unit(&reports, UnitId::Overlay(Cpu::Arm9, 4)),
+        OVERLAY
+    ));
+}
+
+#[test]
 fn a_call_into_an_overlay_seeds_its_run() {
     let bytes = cartridge();
     let rom = Rom::parse(&bytes).expect("parses");
@@ -363,6 +389,68 @@ fn an_empty_callback_an_overlay_holds_as_a_word_is_found() {
         .expect("units read")
         .analyze(1, &|_| {});
     assert!(found(unit(&rs, UnitId::Static(Cpu::Arm9)), ENTRY + 0x300));
+}
+
+#[test]
+fn a_stored_leaf_can_follow_a_verified_arm_literal_pool() {
+    let mut code = overlay();
+    let mut table = overlay();
+    let mut expected = Vec::new();
+    for (i, (load, end, seed)) in [
+        (0xE59F_1004, A_POP_R4_PC, true),  // LDR r1,[pc,#4]
+        (0xE59F_1000, A_POP_R4_PC, false), // both loads name the first word
+        (0xE5DF_1004, A_POP_R4_PC, false), // LDRB does not cover a word
+        (0xE58F_1004, A_POP_R4_PC, false), // STR is not a load
+        (0xE59F_1004, A_MOV_R0_0, false),  // no return before the pool
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let off = 0x20 * i;
+        let leaf = OVERLAY + off as u32 + 0x18;
+        code[off..off + 0x20].copy_from_slice(&words(&[
+            A_PUSH_R4_LR,
+            0xE59F_0004, // LDR r0,[pc,#4] reads +0x10
+            load,
+            end,
+            RAM + 0x800,
+            RAM + 0x804,
+            A_MOV_R0_1,
+            A_BX_LR,
+        ]));
+        table[0x210 + 4 * i..0x214 + 4 * i].copy_from_slice(&leaf.to_le_bytes());
+        expected.push((leaf, seed));
+    }
+    // Multiple exits may share a pool. Even an instruction-shaped literal
+    // isn't a leaf, nor is an unrelated data word after a shorter pool.
+    code[0xA0..0xC0].copy_from_slice(&words(&[
+        0xE59F_0008,
+        0xE59F_1008,
+        A_BX_LR,
+        A_BX_LR,
+        RAM + 0x800,
+        A_MOV_R0_1,
+        A_MOV_R0_0,
+        A_BX_LR,
+    ]));
+    code[0xC0..0xD0].copy_from_slice(&words(&[0xE59F_0000, A_BX_LR, RAM, RAM + 4]));
+    table[0x230..0x23C].copy_from_slice(&words(&[OVERLAY + 0xB4, OVERLAY + 0xB8, OVERLAY + 0xCC]));
+    expected.extend([
+        (OVERLAY + 0xB4, false),
+        (OVERLAY + 0xB8, true),
+        (OVERLAY + 0xCC, false),
+    ]);
+    let bytes = shared_cartridge(vec![overlay_spec(5, code), overlay_spec(6, table)]);
+    let rs = Program::read(&Rom::parse(&bytes).expect("parses"))
+        .expect("units read")
+        .analyze(1, &|_| {});
+    let ov = unit(&rs, UnitId::Overlay(Cpu::Arm9, 5));
+    for (leaf, seed) in expected {
+        assert_eq!(ov.seeds.contains(&Loc::rom(leaf, false)), seed, "{leaf:#x}");
+        if seed {
+            assert!(found(ov, leaf + 4));
+        }
+    }
 }
 
 #[test]

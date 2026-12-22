@@ -63,7 +63,10 @@ pub fn carve(b: &[u8]) -> (Vec<Found>, Vec<(usize, ParseError)>) {
                 };
                 let start = at + header_len;
                 let mut bytes = b[start..start + sph + p.code.len()].to_vec();
-                if let Some(window) = bank_window(b, at, header_len + sph, p.code.len()) {
+                if let Some((bank_at, window)) = bank_window(b, at, header_len + sph, p.code.len())
+                {
+                    let size = (bank_at - header_len - sph) / 32 * 32;
+                    bytes = b[start..start + sph + size].to_vec();
                     bytes = relift_gpu_sm53::lower::with_bank(&bytes, window);
                 }
                 found.push(Found {
@@ -87,7 +90,7 @@ const BRX_OP: u64 = 0xe25;
 /// when the program has a `BRX` (which jumps through that bank) and the bytes are there. The NVN driver puts the
 /// bank after the program at the next 0x100 from its header (its control section says where; the runtime keys on
 /// the bytes it finds there, so a program for which this rule is wrong is not found loudly, never run wrongly).
-fn bank_window(b: &[u8], at: usize, prefix: usize, code_len: usize) -> Option<&[u8]> {
+fn bank_window(b: &[u8], at: usize, prefix: usize, code_len: usize) -> Option<(usize, &[u8])> {
     let code = b.get(at + prefix..at + prefix + code_len)?;
     let has_brx = code.as_chunks::<32>().0.iter().any(|c| {
         (1..4).any(|k| {
@@ -97,22 +100,45 @@ fn bank_window(b: &[u8], at: usize, prefix: usize, code_len: usize) -> Option<&[
     if !has_brx {
         return None;
     }
-    let end = prefix + code_len;
-    // The reachable span excludes an unreachable BRA self / NOP / NOP
-    // bundle. When the span ends exactly on a bank boundary the bundle
-    // occupies that boundary, not the jump table. Keep it out of the key.
-    let mut off = end.next_multiple_of(0x100);
-    if end == off
-        && let Some(bundle) = b.get(at + end..at + end + 32)
-    {
-        const BRA_SELF: u64 = 0xe240_0fff_ff07_000f;
-        const NOP: u64 = 0x50b0_0000_0007_0f00;
-        if bundle[8..16] == BRA_SELF.to_le_bytes()
-            && bundle[16..24] == NOP.to_le_bytes()
-            && bundle[24..] == NOP.to_le_bytes()
-        {
-            off += 0x100;
+    let mut end = prefix + code_len;
+    const BRA_SELF: u64 = 0xe240_0fff_ff07_000f;
+    let words = |bundle: &[u8]| {
+        let x: &[[u8; 8]; 4] = bundle.as_chunks::<8>().0.try_into().expect("one bundle");
+        [x[1], x[2], x[3]].map(u64::from_le_bytes)
+    };
+    if !words(&code[code_len - 32..]).contains(&BRA_SELF) {
+        let mut validated = end;
+        'bundles: for bundle in b[at + end..].as_chunks::<32>().0 {
+            if bundle.iter().all(|&byte| byte == 0)
+                || bundle.starts_with(&CODE_MAGIC.to_le_bytes())
+                || bundle.starts_with(&COMPUTE_MAGIC.to_le_bytes())
+            {
+                break;
+            }
+            let ops = words(bundle);
+            let terminal = ops.iter().position(|&w| w == BRA_SELF);
+            let used = terminal.map_or(ops.len(), |i| i + 1);
+            let mut exit = false;
+            for &w in &ops[..used] {
+                let Some(form) = relift_gpu_sm53::form::classify(w) else {
+                    break 'bundles;
+                };
+                exit |= form.op == relift_gpu_sm53::Op::Exit;
+            }
+            validated += 32;
+            if terminal.is_some() || exit {
+                end = validated;
+            }
+            if terminal.is_some() {
+                break;
+            }
         }
     }
-    b.get(at + off..at + off + relift_gpu_sm53::lower::BANK_WINDOW)
+    let off = end.next_multiple_of(0x100);
+    Some((
+        off,
+        b.get(at..)?
+            .get(off..)?
+            .get(..relift_gpu_sm53::lower::BANK_WINDOW)?,
+    ))
 }

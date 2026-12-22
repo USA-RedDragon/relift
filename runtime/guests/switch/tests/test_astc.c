@@ -475,7 +475,7 @@ TEST(astc_known_answers)
         memset(got, 0xaa, sizeof got);
         nvn_astc_block(c->bw, c->bh, c->srgb, c->block, got);
         if (memcmp(got, c->texels, (size_t)c->bw * c->bh * 4) != 0) {
-            fprintf(stderr, "astc case %s differs\n", c->name);
+            t_note("astc case %s differs\n", c->name);
             bad++;
         }
     }

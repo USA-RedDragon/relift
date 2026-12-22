@@ -6,8 +6,9 @@
 . "$(dirname "$0")/lib.sh"
 
 target=${2:?usage: release-mac.sh crates|relift RUST-TARGET}
+export RELIFT_RELEASE_C_PREFIX_MAPS=1
 case ${1:-} in
-  crates) cargo build --release --locked -p relift --lib --target "$target" ;;
-  relift) cargo build --release --locked -p relift --target "$target" ;;
+  crates) scripts/ci/native-release.sh build --release --locked -p relift --lib --target "$target" ;;
+  relift) scripts/ci/native-release.sh build --release --locked -p relift --target "$target" ;;
   *) echo "usage: release-mac.sh crates|relift RUST-TARGET" >&2; exit 2 ;;
 esac

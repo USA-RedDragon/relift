@@ -3,7 +3,7 @@ use egui::Key;
 use gilrs::{Axis, Button, EventType};
 use std::time::Duration;
 
-use std::time::Instant;
+use web_time::Instant;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub(super) enum Family {
@@ -57,6 +57,14 @@ impl Family {
             _ => return None,
         })
     }
+}
+
+/// Whether the window system reports focus: a page's canvas that holds focus from the start never
+/// sends the event, so there `raw.focused` stays false, and the browser itself hides unfocused pages' pads.
+const WINDOW_FOCUS_REPORTED: bool = cfg!(not(target_arch = "wasm32"));
+
+fn listens(focus_reported: bool, focused: bool) -> bool {
+    focused || !focus_reported
 }
 
 /// Keep the cadence in sync with runtime/core/menu_input.h.
@@ -167,7 +175,7 @@ impl Gamepads {
                 },
                 rx,
             ));
-            std::thread::spawn(move || {
+            crate::platform::tasks::threaded(move || {
                 for line in std::io::stdin().lines().map_while(Result::ok) {
                     let button = match line.trim() {
                         "up" => Button::DPadUp,
@@ -197,12 +205,13 @@ impl Gamepads {
         Some(self)
     }
     /// One action per frame so a fast direction + accept lands on the new control.
-    pub fn poll(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+    pub fn poll(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput, captured: bool) {
         let now = self.since.elapsed();
+        ctx.data_mut(|d| d.insert_temp(egui::Id::new("launcher-right-stick-y"), 0f32));
         if let Some(family) = self.preset.take() {
             super::navigation::gamepad(ctx, family);
         }
-        if !raw.focused {
+        if captured || !listens(WINDOW_FOCUS_REPORTED, raw.focused) {
             self.pads.clear();
             while self.source.next_event().is_some() {}
             return;
@@ -218,6 +227,7 @@ impl Gamepads {
             }
             return;
         }
+        let mut injected = false;
         while let Some(e) = self.source.next_event() {
             if e.event == EventType::Disconnected {
                 self.pads.remove(&e.id);
@@ -232,8 +242,19 @@ impl Gamepads {
             });
             if let Some(key) = pad.event(e.event, now) {
                 inject(ctx, raw, pad.family, key);
-                return;
+                injected = true;
+                break;
             }
+        }
+        let right_y = self
+            .source
+            .gamepads()
+            .map(|(_, pad)| pad.value(Axis::RightStickY))
+            .max_by(|a, b| a.abs().total_cmp(&b.abs()))
+            .unwrap_or_default();
+        ctx.data_mut(|d| d.insert_temp(egui::Id::new("launcher-right-stick-y"), right_y));
+        if injected {
+            return;
         }
         if let Some((family, key)) = self
             .pads
@@ -281,6 +302,22 @@ pub(crate) fn android_input(ctx: &egui::Context, raw: &mut egui::RawInput, nativ
         inject(ctx, raw, Family::Xbox, key);
     }
 }
+pub(super) fn right_scroll(ctx: &egui::Context) -> f32 {
+    if ctx.current_pass_index() != 0 {
+        return 0.;
+    }
+    let axis = ctx
+        .data(|d| d.get_temp::<f32>(egui::Id::new("launcher-right-stick-y")))
+        .unwrap_or_default();
+    let magnitude = ((axis.abs() - 0.19) / 0.81).clamp(0., 1.);
+    if magnitude <= 0. {
+        return 0.;
+    }
+    ctx.request_repaint();
+    let dt = ctx.input(|i| i.stable_dt.min(0.055));
+    -axis.signum() * (95. + 670. * magnitude.powf(1.6)) * dt
+}
+
 fn inject(ctx: &egui::Context, raw: &mut egui::RawInput, family: Family, key: Key) {
     super::navigation::gamepad(ctx, family);
     for pressed in [true, false] {
@@ -297,6 +334,12 @@ fn inject(ctx: &egui::Context, raw: &mut egui::RawInput, family: Family, key: Ke
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_pad_is_read_unfocused_only_where_focus_is_not_reported() {
+        assert!(listens(true, true));
+        assert!(!listens(true, false));
+        assert!(listens(false, false));
+    }
     #[test]
     fn family_names_for_the_pad_flag() {
         assert_eq!(Family::parse("PlayStation"), Some(Family::Playstation));

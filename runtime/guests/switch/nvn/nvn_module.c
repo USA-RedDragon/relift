@@ -19,6 +19,8 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /** @brief What patch_spirv learns of one id: its decorations and, plus one, its storage class. */
 typedef struct spv_var {
+    uint8_t component;
+    bool f32, vec4, vec4_ptr, one, unit_position, interpolated;
     uint32_t set, binding, location, storage, builtin;
     bool has_set, has_binding, has_location, has_builtin, flat, word, word_ptr;
 } spv_var;
@@ -209,10 +211,77 @@ static bool patch_spirv(uint32_t *w, size_t n, int stage, nvn_module *m)
     if (!v)
         return false;
     uint32_t blocks = 0, stores = 0;
+    uint32_t entry = 0, function = 0, labels = 0, position = 0;
+    bool initialized = false, affine = true, varying = false;
+    uint32_t frag_coord = 0;
+    m->span_depth_unused = stage == 1;
     for (size_t i = 5; i < n;) {
         uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
-        if (!len || i + len > n)
+        if (!len || i + len > n) {
+            m->span_depth_unused = false;
             break;
+        }
+        if (stage == 0 || stage == 1) {
+            const uint32_t *p = w + i;
+            if (m->span_depth_unused) {
+                if (op == 71 && len == 4 && p[2] == 11 && p[3] == 15) {
+                    m->span_depth_unused = !frag_coord;
+                    frag_coord = p[1];
+                }
+                if ((op == 71 && len == 4 && p[2] == 11 && p[3] == 22) ||
+                    (op == 72 && len == 5 && p[3] == 11 && (p[4] == 15 || p[4] == 22)) ||
+                    (op == 16 && len >= 3 && p[2] == 12) || op == 74 || op == 75)
+                    m->span_depth_unused = false;
+                if (function && frag_coord)
+                    for (uint32_t j = 1; j < len; ++j)
+                        if (p[j] == frag_coord) {
+                            uint32_t channel = (op == 65 || op == 66) && len == 5 && j == 3 && p[4] < bound
+                                                   ? v[p[4]].component : 0;
+                            m->span_depth_unused &= channel == 1 || channel == 2 || channel == 4;
+                        }
+            }
+            if (op == 15 && len >= 4)
+                entry = p[2];
+            if (op == 54 && len >= 3) {
+                function = p[2];
+                labels = 0;
+            }
+            if (op == 248)
+                labels++;
+            if (op == 22 && len == 3 && p[1] < bound && p[2] == 32)
+                v[p[1]].f32 = true;
+            if (op == 23 && len == 4 && p[1] < bound && p[2] < bound && p[3] == 4)
+                v[p[1]].vec4 = v[p[2]].f32;
+            if (op == 32 && len == 4 && p[1] < bound && p[3] < bound)
+                v[p[1]].vec4_ptr = v[p[3]].vec4;
+            if (op == 43 && len == 4 && p[2] < bound && p[3] == 0x3f800000)
+                v[p[2]].one = true;
+            if (op == 44 && len == 7 && p[1] < bound && p[2] < bound && p[5] < bound && p[6] < bound)
+                v[p[2]].unit_position = v[p[1]].vec4 && v[p[5]].component == 1 && v[p[6]].one;
+            if (op == 71 && len >= 3 && p[1] < bound && ((p[2] >= 13 && p[2] <= 17) || p[2] == 31))
+                v[p[1]].interpolated = true;
+            if (op == 59 && len >= 4 && p[1] < bound && p[2] < bound && p[3] == (stage ? 1u : 3u)) {
+                const spv_var *x = &v[p[2]];
+                if (x->has_location && !x->location && v[p[1]].vec4_ptr && !x->interpolated)
+                    varying = true;
+                else if (stage == 1 && !(x->has_builtin && (x->builtin == 15 || x->builtin == 17)))
+                    affine = false;
+                else if (stage == 0 && x->has_builtin && x->builtin == 0 && v[p[1]].vec4_ptr)
+                    position = p[2];
+                else if (stage == 0 && !x->has_location && !(x->has_builtin && x->builtin == 1))
+                    affine = false;
+            }
+            if (position && op == 62 && len >= 3 && p[1] == position) {
+                affine &= p[2] < bound && v[p[2]].unit_position;
+                initialized |= function == entry && labels == 1;
+            }
+            if (position && (op == 65 || op == 66) && len >= 4 && p[3] == position)
+                affine &= len == 5 && p[4] < bound && v[p[4]].component && v[p[4]].component <= 2;
+            if (position && (op == 57 || op == 63 || op == 64 || op == 67 || op == 70 || op == 83 || op == 124 ||
+                             op == 169 || op == 245))
+                for (uint32_t j = 1; j < len; ++j)
+                    affine &= p[j] != position;
+        }
         /* Range records are normally only bounds. A single basic block and
          * one physical scalar store let a one-word record prove coverage. */
         if (m->store_ranged) {
@@ -231,6 +300,8 @@ static bool patch_spirv(uint32_t *w, size_t n, int stage, nvn_module *m)
             }
         }
         /* OpExecutionMode Invocations: pipeline statistics count every instance of a native GS. */
+        if (stage == 0 && op == 17 && len == 2 && (w[i + 1] == 32 || w[i + 1] == 33))
+            m->span_incompatible = true;
         if (stage == 2 && op == 16 && len == 4 && w[i + 2] == 0)
             m->gs_invocations = w[i + 3];
         if (op == 71 && len >= 4 && w[i + 1] < bound) {
@@ -247,10 +318,16 @@ static bool patch_spirv(uint32_t *w, size_t n, int stage, nvn_module *m)
                 m->alpha_test = true;
             else if (w[i + 2] == 1 && w[i + 3] == A2C_SPEC)
                 m->a2c = true;
+            else if (w[i + 2] == 1 && w[i + 3] == PIXLD_COUNT_SPEC)
+                m->pixld_count = true;
             else if (w[i + 2] == 1 && w[i + 3] == Y_DIRECTION_SPEC)
                 m->y_direction = true;
+            else if (stage == 0 && w[i + 2] == 1 && w[i + 3] >= VERTEX_PULL_SPEC && w[i + 3] < VERTEX_PULL_SPEC + 32)
+                m->vertex_pulls |= 1u << (w[i + 3] - VERTEX_PULL_SPEC);
         } else if (op == 71 && len == 3 && w[i + 1] < bound && w[i + 2] == 14) {
             v[w[i + 1]].flat = true;
+        } else if (op == 43 && len == 4 && w[i + 2] < bound && w[i + 3] < 4) {
+            v[w[i + 2]].component = (uint8_t)(w[i + 3] + 1);
         } else if (op == 59 && len >= 4 && w[i + 2] < bound) {
             v[w[i + 2]].storage = w[i + 3] + 1u;
             m->fixed_push |= w[i + 3] == 9;
@@ -261,6 +338,18 @@ static bool patch_spirv(uint32_t *w, size_t n, int stage, nvn_module *m)
         uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
         if (!len || i + len > n)
             break;
+        if (stage == 1 && (op == 61 || op == 65 || op == 66 || op == 67 || op == 83) &&
+            len >= 4 && w[i + 3] < bound) {
+            const spv_var *base = &v[w[i + 3]];
+            if (base->has_builtin && base->builtin == 15 && base->storage == 2) {
+                uint32_t c = (op == 65 || op == 66) && len == 5 && w[i + 4] < bound ? v[w[i + 4]].component : 0;
+                const uint32_t *p = w + i;
+                bool dither = m->a2c && (c == 1 || c == 2) && i + 18 <= n && p[5] == (4u << 16 | 61u) &&
+                              p[8] == p[2] && p[9] == (4u << 16 | 109u) && p[12] == p[7] &&
+                              p[13] == (5u << 16 | 199u) && p[16] == p[11] && p[17] < bound && v[p[17]].component == 2;
+                m->reads_frag_coord |= c < 3 && !dither;
+            }
+        }
         if (op == 71 && len >= 4 && w[i + 2] == 33 && w[i + 1] < bound) {
             spv_var *x = &v[w[i + 1]];
             if (x->set == 0) {
@@ -298,15 +387,23 @@ static bool patch_spirv(uint32_t *w, size_t n, int stage, nvn_module *m)
                     m->other_sets = true;
             } else if (x->set == NVN_MESH_BUFFER_SET && x->binding == NVN_MESH_BUFFER_BINDING) {
                 m->mesh_buffer = true;
-            } else if (x->set == NVN_TRACE_SET && x->binding == NVN_TRACE_BINDING &&
-                       (stage == (int)NVN_STAGE_COMPUTE || stage == 0 || stage == 1)) {
-                /* the trace buffer: its size comes with the interface records */
+            } else if (x->set == NVN_TRACE_SET && x->binding == NVN_TRACE_BINDING) {
+                if (stage == NVN_STAGE_TASK || stage == NVN_STAGE_MESH) {
+                    nvn_mesh_info mesh;
+                    if (!m->trace_words || !nvn_mesh_info_of(m->recs, m->nrecs, &mesh) || !mesh.native ||
+                        mesh.stage != (uint32_t)stage)
+                        m->other_sets = true;
+                } else if (stage != (int)NVN_STAGE_COMPUTE && stage != (int)NVN_STAGE_VERTEX && stage != 1 &&
+                           !(stage >= 2 && stage <= 4 && m->trace_words)) {
+                    m->other_sets = true;
+                }
             } else {
                 m->other_sets = true;
             }
         }
         i += len;
     }
+    m->affine_span = affine && varying && (stage == 1 || initialized);
     m->store_word = blocks == 1 && stores == 1;
     m->store_c1_word = stage != (int)NVN_STAGE_COMPUTE && m->global_store && c1_word_stores(w, n, v);
     uint32_t writes = nvn_spirv_writes(w, n);
@@ -314,6 +411,11 @@ static bool patch_spirv(uint32_t *w, size_t n, int stage, nvn_module *m)
     m->atomics_guest = writes & NVN_WRITE_ATOMIC;
     m->plain_stores_guest = writes & NVN_WRITE_STORE;
     for (uint32_t id = 0; id < bound; id++) {
+        if (stage == 1 && v[id].storage == 2 && (!v[id].has_builtin || v[id].builtin != 17))
+            m->span_incompatible = true;
+        if (stage == 0 && v[id].storage == 4 && v[id].has_builtin &&
+            (v[id].builtin == 3 || v[id].builtin == 4 || v[id].builtin == 9 || v[id].builtin == 10))
+            m->span_incompatible = true;
         if (v[id].storage == 2 && v[id].has_location && v[id].location < 32)
             m->inputs |= 1u << v[id].location;
         if (v[id].storage == 4 && v[id].has_location && v[id].location < 32)
@@ -488,10 +590,54 @@ static VkShaderModule make_handle(const uint32_t *w, size_t n, const char *what)
     return m;
 }
 
-/**
- * @brief The SPIR-V of module m's variant for mask (n words in *out_n): a vertex program with the outputs in mask
- * added, a fragment program with the inputs in mask demoted; NULL when it cannot be made.
- */
+uint32_t *nvn_spirv_tess_modes(const uint32_t *w, size_t n, uint32_t parameters, size_t *out_n)
+{
+    static const uint32_t domains[] = { 25, 22, 24 }, spacings[] = { 1, 3, 2 };
+    uint32_t domain = parameters & 3u, spacing = (parameters >> 4) & 3u, output = (parameters >> 8) & 3u;
+    if (n < 5 || n > SIZE_MAX / sizeof *w - 12 || (parameters & ~0x333u) || domain >= 3 || spacing >= 3 ||
+        (output && (domain == 0) != (output == 1)))
+        return NULL;
+    uint32_t *dst = malloc((n + 12) * sizeof *dst);
+    if (!dst)
+        return NULL;
+    memcpy(dst, w, 5 * sizeof *dst);
+    size_t write_at = 5;
+    uint32_t entry = 0;
+    bool replaced = false;
+    for (size_t read_at = 5; read_at < n;) {
+        uint32_t op = w[read_at] & 0xffffu;
+        size_t words = w[read_at] >> 16;
+        if (!words || words > n - read_at)
+            goto fail;
+        if (op == 15 && words >= 4 && w[read_at + 1] == 2)
+            entry = w[read_at + 2];
+        uint32_t mode = op == 16 && words == 3 && entry && w[read_at + 1] == entry ? w[read_at + 2] : 0;
+        if ((mode >= 1 && mode <= 5) || mode == 10 || mode == 22 || mode == 24 || mode == 25) {
+            if (!replaced) {
+                uint32_t layout[] = { domains[domain], spacings[spacing], output == 2 ? 4u : 5u, 10 };
+                unsigned count = output ? 3 : 4;
+                for (unsigned i = 0; i < count; i++) {
+                    dst[write_at++] = 0x30010;
+                    dst[write_at++] = entry;
+                    dst[write_at++] = layout[i];
+                }
+                replaced = true;
+            }
+        } else {
+            memcpy(dst + write_at, w + read_at, words * sizeof *dst);
+            write_at += words;
+        }
+        read_at += words;
+    }
+    if (replaced) {
+        *out_n = write_at;
+        return dst;
+    }
+fail:
+    free(dst);
+    return NULL;
+}
+
 static uint32_t *variant_spirv(const nvn_module *m, uint32_t mask, size_t *out_n)
 {
     size_t n;
@@ -501,9 +647,14 @@ static uint32_t *variant_spirv(const nvn_module *m, uint32_t mask, size_t *out_n
     nvn_module scratch;
     memset(&scratch, 0, sizeof scratch);
     uint32_t *dw = NULL;
-    if (patch_spirv(w, n, m->stage, &scratch))
-        dw = m->stage == (int)NVN_STAGE_VERTEX ? nvn_spirv_add_outputs(w, n, mask, out_n)
-                                               : nvn_spirv_demote_inputs(w, n, mask, out_n);
+    if (patch_spirv(w, n, m->stage, &scratch)) {
+        if (m->stage == 4)
+            dw = nvn_spirv_tess_modes(w, n, mask, out_n);
+        else if (m->stage == (int)NVN_STAGE_VERTEX)
+            dw = nvn_spirv_add_outputs(w, n, mask, out_n);
+        else
+            dw = nvn_spirv_demote_inputs(w, n, mask, out_n);
+    }
     free(w);
     return dw;
 }
@@ -529,9 +680,10 @@ static nvn_shader_id variant_for(nvn_module *m, uint32_t mask)
     uint32_t *dw = full ? NULL : variant_spirv(m, mask, &dn);
     if (!dw)
         return 0;
-    VkShaderModule h = make_handle(dw, dn, m->stage == (int)NVN_STAGE_VERTEX
-                                               ? "a vertex program with outputs added for its fragment program"
-                                               : "a fragment program with demoted inputs");
+    const char *name = m->stage == 4 ? "a tessellation evaluation program with guest layout"
+                       : m->stage == (int)NVN_STAGE_VERTEX ? "a vertex program with outputs added for its fragment program"
+                                                         : "a fragment program with demoted inputs";
+    VkShaderModule h = make_handle(dw, dn, name);
     free(dw);
     if (!h)
         return 0;
@@ -552,6 +704,11 @@ static nvn_shader_id variant_for(nvn_module *m, uint32_t mask)
     if (spare)
         VK(vkDestroyShaderModule)(g.dev, h, NULL);
     return id;
+}
+
+nvn_shader_id nvn_module_tess_for(nvn_module *m, uint32_t parameters)
+{
+    return m && m->stage == 4 ? variant_for(m, parameters) : 0;
 }
 
 nvn_shader_id nvn_module_fragment_for(const nvn_module *vert, nvn_module *frag)
@@ -733,6 +890,8 @@ static uint32_t vertex_padding(const nvn_module *vert)
     if (vert->stage != (int)NVN_STAGE_VERTEX || !vert->outputs || vert->outputs > 0xffu)
         return 0;
     uint32_t count = vert->outputs <= 0xfu ? 4 : 8;
+    if (vert->outputs == 0xffu)
+        count++;
     return g.max_vertex_output_components >= 4 * count + 32 ? ((1u << count) - 1) & ~vert->outputs : 0;
 }
 
@@ -1247,6 +1406,18 @@ VkShaderModule nvn_module_acquire(nvn_shader_id id)
     if (have != made)
         VK(vkDestroyShaderModule)(g.dev, made, NULL);
     return have;
+}
+
+bool nvn_module_spans(nvn_shader_id id, bool affine, bool require_unused_depth)
+{
+    VkShaderModule *h;
+    uint32_t *refs, mask;
+    pthread_mutex_lock(&g_lock);
+    nvn_module *m = slot_locked(id, &h, &refs, &mask);
+    bool ok = m && !m->external && (!affine || m->affine_span) && (!require_unused_depth || m->span_depth_unused) &&
+              (!m->span_incompatible || (affine && m->stage == 1)) && (m->stage != 1 || !nvn_draw_module_writes(m));
+    pthread_mutex_unlock(&g_lock);
+    return ok;
 }
 
 bool nvn_module_key(nvn_shader_id id, char key[65])

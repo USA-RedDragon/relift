@@ -35,7 +35,7 @@ assert c['guest_abi'] == 'Win64' and r['relocations'] == ['DIR64']
 PY
         grep -q 'debug report' abi.json
         grep -q 'fence retirement' abi.json
-        cc -I. -Wall -Werror "$src/vulkan_mock.c" libvkprobe.a -pthread -lm -o mock
+        cc -I. -Wall -Werror "$src/vulkan_mock.c" -L. -lvkprobe -Wl,-rpath,'$ORIGIN' -pthread -lm -ldl -o mock
         ./mock
         cc -I. -I"$1" -Wall -Werror "$src/vulkan_host.c" libvkprobe.a -pthread -lm -lvulkan -o host
         VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation ./host

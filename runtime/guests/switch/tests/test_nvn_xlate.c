@@ -15,12 +15,17 @@
 #include <relift/settings.h>
 
 #include <dirent.h>
+#include <errno.h>
 #include <ftw.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#if defined(__linux__)
+#include <sys/file.h>
+#include <sys/inotify.h>
+#endif
 #include <time.h>
 #include <unistd.h>
 
@@ -45,9 +50,26 @@ static bool make_scratch(char dir[PATH_MAX])
     return mkdtemp(dir) != NULL;
 }
 
+void t_legacy_pipeline_cache(const char *legacy)
+{
+    char path[PATH_MAX];
+    setenv("RELIFT_PIPELINE_CACHE", legacy, 1);
+    static const uint8_t uuid[16];
+    nvn_pipe_cache_uuid_for_test(uuid);
+    nvn_pipe_init();
+    nvn_pipe_save();
+    CHECK(nvn_pipe_cache_bytes() > 0);
+    snprintf(path, sizeof path, "%s/00000000000000000000000000000000/used", legacy);
+    CHECK(!unlink(path));
+    unsetenv("RELIFT_PIPELINE_CACHE");
+    nvn_pipe_init();
+    CHECK(nvn_pipe_cache_bytes() > 0);
+    CHECK(access(path, F_OK) != 0);
+}
+
+#ifndef RL_NVN_XLATE
 TEST(nvn_without_the_translator_the_build_tables_stay)
 {
-#ifndef RL_NVN_XLATE
     char dir[PATH_MAX];
     CHECK(make_scratch(dir));
     setenv("RELIFT_NVN_SHADERS", dir, 1);
@@ -58,7 +80,80 @@ TEST(nvn_without_the_translator_the_build_tables_stay)
     CHECK(!strcmp(nvn_shader_table_dir(), dir));
     unsetenv("RELIFT_NVN_SHADERS");
     nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
+}
 #endif
+
+TEST(nvn_old_kernel_record_takes_the_missing_shader_path)
+{
+    char dir[PATH_MAX], path[PATH_MAX + 100], key[65], why[512];
+    CHECK(make_scratch(dir));
+    unsetenv("RELIFT_NVN_TABLE_STAMP");
+    setenv("RELIFT_NVN_SHADERS", dir, 1);
+    setenv("RELIFT_NVN_TABLES", dir, 1);
+    snprintf(path, sizeof path, "%s/table.rlspi", dir);
+    uint8_t legacy[68] = "RLSPI006";
+    legacy[8] = 1;
+    legacy[12] = 0x11;
+    legacy[48] = 1;
+    legacy[52] = NVN_IFACE_KERNEL_NAME;
+    uint32_t hash = nvn_kernel_name_hash("synthetic_kernel");
+    for (unsigned i = 0; i < 4; ++i)
+        legacy[56 + i] = (uint8_t)(hash >> (8 * i));
+    FILE *f = fopen(path, "wb");
+    CHECK(f && fwrite(legacy, 1, sizeof legacy, f) == sizeof legacy && fclose(f) == 0);
+    nvn_shader_tables_reopen();
+    nvn_xlate_added_reset();
+    CHECK(!nvn_shader_find_kernel("synthetic_kernel", key));
+#ifdef RL_NVN_XLATE
+    char expected[65];
+    rl_nvn_set_table_stamp(rlx_stamp());
+    snprintf(path, sizeof path, "%s/table.stamp", dir);
+    f = fopen(path, "wb");
+    CHECK(f && fprintf(f, "%s\n", rlx_stamp()) > 0 && fclose(f) == 0);
+    snprintf(path, sizeof path, "%s/device.json", dir);
+    f = fopen(path, "wb");
+    CHECK(f && fputs("{\"capabilities\":{\"device\":{\"extensions\":{},\"features\":{},\"properties\":{}}}}", f) >= 0 && fclose(f) == 0);
+    nvn_shader_set_device("{\"capabilities\":{\"device\":{\"extensions\":{},\"features\":{},\"properties\":{}}}}");
+    uint64_t words[] = { 0x794d, 0x000fc00003800000, 0xfffffff000007947, 0x000000000383ffff };
+    uint8_t code[sizeof words];
+    for (size_t i = 0; i < sizeof code; ++i)
+        code[i] = (uint8_t)(words[i / 8] >> (8 * (i % 8)));
+    rl_data_sha256(code, sizeof code, expected);
+    snprintf(path, sizeof path, "%s/programs", dir);
+    CHECK_EQ(mkdir(path, 0700), 0);
+    snprintf(path, sizeof path, "%s/programs/%s.bin", dir, expected);
+    f = fopen(path, "wb");
+    CHECK(f && fwrite(code, 1, sizeof code, f) == sizeof code && fclose(f) == 0);
+    snprintf(path, sizeof path, "%s/kernels.json", dir);
+    f = fopen(path, "wb");
+    CHECK(f && fprintf(f, "[{\"name\":\"synthetic_kernel\",\"shared\":0,\"program\":\"%s\"}]", expected) > 0 && fclose(f) == 0);
+    CHECK(nvn_shader_resolve_kernel("synthetic_kernel", key, why, sizeof why));
+    CHECK_EQ(strcmp(key, expected), 0);
+    size_t n = 0;
+    uint32_t *spv = nvn_shader_spirv(key, &n);
+    CHECK(spv && n > 5 && spv[0] == 0x07230203);
+    free(spv);
+    uint32_t translated, refused;
+    uint64_t longest;
+    nvn_xlate_added_stats(&translated, &refused, &longest);
+    CHECK_EQ(translated, 1);
+    CHECK_EQ(refused, 0);
+    nvn_xlate_added_reset();
+    CHECK(nvn_shader_resolve_kernel("synthetic_kernel", key, why, sizeof why));
+    CHECK_EQ(strcmp(key, expected), 0);
+    nvn_xlate_added_stats(&translated, &refused, &longest);
+    CHECK_EQ(translated, 0);
+    snprintf(path, sizeof path, "%s/table.stamp", dir);
+    f = fopen(path, "wb");
+    CHECK(f && fputs("0000000000000000\n", f) >= 0 && fclose(f) == 0);
+    nvn_shader_tables_reopen();
+    CHECK(!nvn_shader_resolve_kernel("synthetic_kernel", key, why, sizeof why));
+    CHECK(strstr(why, "shader table stamp mismatch"));
+#else
+    CHECK(!nvn_shader_resolve_kernel("synthetic_kernel", key, why, sizeof why));
+    CHECK(!strcmp(why, "no exact kernel entry and no shader translator linked"));
+#endif
+    nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
 }
 
 TEST(nvn_registered_keys_map_back_to_their_warmup_table_indices)
@@ -88,6 +183,7 @@ TEST(nvn_registered_keys_map_back_to_their_warmup_table_indices)
     nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
 }
 
+
 TEST(nvn_warms_the_first_frame_first_and_credits_its_registered_key)
 {
     char dir[PATH_MAX], path[PATH_MAX + 32], key[65];
@@ -100,11 +196,21 @@ TEST(nvn_warms_the_first_frame_first_and_credits_its_registered_key)
     data[8] = 2;
     data[12 + 32] = sizeof data - 4;
     data[12 + 48 + 32] = sizeof data - 8;
+    data[12 + 40] = 4;
+    data[12 + 48 + 40] = 4;
     data[12 + 48] = 0xab;
     CHECK_EQ(fwrite(data, 1, sizeof data, f), sizeof data);
     fclose(f);
     nvn_shader_tables_reopen();
     CHECK_EQ(nvn_shader_count(), 2u);
+    CHECK_EQ(nvn_shader_prefix(), 0u);
+    f = fopen(path, "ab");
+    CHECK(f != NULL);
+    CHECK_EQ(fwrite("RLPREF01\1\0\0\0", 1, 12, f), 12u);
+    fclose(f);
+    nvn_shader_tables_reopen();
+    CHECK_EQ(nvn_shader_count(), 2u);
+    CHECK_EQ(nvn_shader_prefix(), 1u);
     uint32_t index = 9;
     CHECK(nvn_shader_key_at(0, key));
     CHECK(!strncmp(key, "ab", 2));
@@ -144,6 +250,240 @@ TEST(nvn_a_program_the_translator_refused_stops_naming_why)
 }
 
 #ifdef RL_NVN_XLATE
+
+static void count_ambiguous_table(void *user, const char *tag, const char *msg)
+{
+    if (!strcmp(tag, "nvn") && strstr(msg, "no program-pack identity"))
+        ++*(unsigned *)user;
+}
+
+TEST(nvn_known_pack_never_reuses_or_replaces_an_untagged_flat_table)
+{
+    char dir[PATH_MAX], path[PATH_MAX + 64], flat[PATH_MAX + 16];
+    CHECK(make_scratch(dir));
+    snprintf(flat, sizeof flat, "%s/tables", dir);
+    CHECK(!mkdir(flat, 0755));
+    const char *device = "{\"devices\":[{}]}";
+    unsigned char old[60] = "RLSPV002";
+    old[8] = 1;
+    old[44] = sizeof old;
+    static const char iface[12] = "RLSPI006", pack[16] = "RLSPP004";
+    snprintf(path, sizeof path, "%s/table.rlspv", flat);
+    FILE *f = fopen(path, "wb");
+    CHECK(f && fwrite(old, 1, sizeof old, f) == sizeof old && !fclose(f));
+    snprintf(path, sizeof path, "%s/table.rlspi", flat);
+    f = fopen(path, "wb");
+    CHECK(f && fwrite(iface, 1, sizeof iface, f) == sizeof iface && !fclose(f));
+    snprintf(path, sizeof path, "%s/table.stamp", flat);
+    f = fopen(path, "wb");
+    CHECK(f && fprintf(f, "%s\n", rlx_stamp()) > 0 && !fclose(f));
+    snprintf(path, sizeof path, "%s/table.device", flat);
+    f = fopen(path, "wb");
+    CHECK(f && fputs(device, f) >= 0 && !fclose(f));
+    snprintf(path, sizeof path, "%s/programs.rlsp", dir);
+    f = fopen(path, "wb");
+    CHECK(f && fwrite(pack, 1, sizeof pack, f) == sizeof pack && !fclose(f));
+    setenv("RELIFT_NVN_SHADERS", dir, 1);
+    unsetenv("RELIFT_NVN_TABLES");
+    unsetenv("RELIFT_NVN_XLATE");
+    rl_nvn_set_table_stamp(rlx_stamp());
+    nvn_shader_set_device(device);
+    unsigned messages = 0;
+    rl_log_tee(count_ambiguous_table, &messages);
+    for (int i = 0; i < 2; ++i) {
+        nvn_xlate_start();
+        nvn_xlate_wait();
+        CHECK(nvn_xlate_table_dir() && strcmp(nvn_xlate_table_dir(), flat));
+        CHECK_EQ(nvn_shader_count(), 0);
+    }
+    rl_log_tee(NULL, NULL);
+    snprintf(path, sizeof path, "%s/table.rlspv", flat);
+    f = fopen(path, "rb");
+    unsigned char saved[sizeof old];
+    CHECK(f && fread(saved, 1, sizeof saved, f) == sizeof saved && !fclose(f));
+    CHECK(!memcmp(saved, old, sizeof saved));
+    CHECK_EQ(messages, 1);
+    nftw(dir, rm_entry, 8, FTW_DEPTH | FTW_PHYS);
+}
+
+#if defined(__linux__)
+static bool generation_in_use(const char *dir, const char *device)
+{
+    const char *name = strrchr(dir, '/');
+    uint8_t key[32];
+    if (!name || rlx_device_key((const uint8_t *)device, strlen(device), key))
+        return false;
+    char path[PATH_MAX + 80], hex[65];
+    for (size_t i = 0; i < sizeof key; i++)
+        snprintf(hex + 2 * i, 3, "%02x", key[i]);
+    snprintf(path, sizeof path, "%.*s/.locks/%s%s", (int)(name - dir), dir, hex, name);
+    FILE *file = fopen(path, "rb");
+    if (!file)
+        return false;
+    bool busy = flock(fileno(file), LOCK_EX | LOCK_NB) != 0;
+    fclose(file);
+    return busy;
+}
+#endif
+
+TEST(nvn_restart_with_supplied_tables_or_no_source_forgets_the_selected_generation)
+{
+    char dir[PATH_MAX], path[PATH_MAX + 64], base[PATH_MAX + 16];
+    CHECK(make_scratch(dir));
+    setenv("RELIFT_NVN_SHADERS", dir, 1);
+    unsetenv("RELIFT_NVN_TABLES");
+    unsetenv("RELIFT_NVN_XLATE");
+    rl_nvn_set_table_stamp(rlx_stamp());
+    const char *device = "{\"devices\":[{}]}";
+    nvn_shader_set_device(device);
+    static const char pack[16] = "RLSPP004", iface[12] = "RLSPI006";
+    snprintf(path, sizeof path, "%s/programs.rlsp", dir);
+    FILE *f = fopen(path, "wb");
+    CHECK(f && fwrite(pack, 1, sizeof pack, f) == sizeof pack && !fclose(f));
+    nvn_xlate_start();
+    nvn_xlate_wait();
+    CHECK(nvn_xlate_table_dir() && nvn_shader_count() == 0);
+#if defined(__linux__)
+    char first[PATH_MAX];
+    snprintf(first, sizeof first, "%s", nvn_xlate_table_dir());
+    CHECK(generation_in_use(first, device));
+    nvn_xlate_start();
+    nvn_xlate_wait();
+    CHECK(generation_in_use(first, device));
+    CHECK_EQ(nvn_shader_count(), 0);
+#endif
+    CHECK(!unlink(path));
+    snprintf(base, sizeof base, "%s/shipped", dir);
+    CHECK(!mkdir(base, 0755));
+    setenv("RELIFT_NVN_TABLES", base, 1);
+    snprintf(path, sizeof path, "%s/table.rlspv", base);
+    unsigned char old[60] = "RLSPV002";
+    old[8] = 1;
+    old[44] = sizeof old;
+    f = fopen(path, "wb");
+    CHECK(f && fwrite(old, 1, sizeof old, f) == sizeof old && !fclose(f));
+    snprintf(path, sizeof path, "%s/table.rlspi", base);
+    f = fopen(path, "wb");
+    CHECK(f && fwrite(iface, 1, sizeof iface, f) == sizeof iface && !fclose(f));
+    snprintf(path, sizeof path, "%s/table.stamp", base);
+    f = fopen(path, "wb");
+    CHECK(f && fprintf(f, "%s\n", rlx_stamp()) > 0 && !fclose(f));
+    snprintf(path, sizeof path, "%s/table.device", base);
+    f = fopen(path, "wb");
+    CHECK(f && fputs(device, f) >= 0 && !fclose(f));
+    nvn_xlate_start();
+    nvn_xlate_wait();
+    CHECK(!nvn_xlate_table_dir() && !strcmp(nvn_shader_table_dir(), base));
+#if defined(__linux__)
+    CHECK(!generation_in_use(first, device));
+#endif
+    CHECK_EQ(nvn_shader_count(), 1);
+    unsetenv("RELIFT_NVN_TABLES");
+    nvn_xlate_start();
+    nvn_xlate_wait();
+    CHECK(!nvn_xlate_table_dir());
+    CHECK_EQ(nvn_shader_count(), 0);
+    nftw(dir, rm_entry, 8, FTW_DEPTH | FTW_PHYS);
+}
+
+TEST(nvn_a_damaged_publication_is_not_handed_to_the_first_reader)
+{
+    char dir[PATH_MAX], path[PATH_MAX + 128], why[256] = "";
+    CHECK(make_scratch(dir));
+    char generation[PATH_MAX + 96];
+    snprintf(generation, sizeof generation, "%s/%s-%064d", dir, rlx_stamp(), 1);
+    const char *device = "{\"devices\":[{}]}";
+    rlx *x = rlx_new(NULL, (const uint8_t *)device, strlen(device), why, sizeof why);
+    CHECK(x);
+    CHECK_EQ(rlx_write_tables(x, generation, true, 1, NULL, NULL, NULL, why, sizeof why), 0);
+    snprintf(path, sizeof path, "%s/table.rlspi", generation);
+    CHECK(!unlink(path));
+    CHECK(!rlx_lease_acquire(x, generation));
+    CHECK_EQ(rlx_write_tables(x, generation, true, 1, NULL, NULL, NULL, why, sizeof why), 0);
+    rlx_lease *reader = rlx_lease_acquire(x, generation);
+    CHECK(reader && !access(path, R_OK));
+    rlx_lease_release(reader);
+    rlx_free(x);
+    nftw(dir, rm_entry, 8, FTW_DEPTH | FTW_PHYS);
+}
+
+TEST(nvn_two_builds_of_one_title_keep_separate_shader_tables)
+{
+    char dir[PATH_MAX], path[PATH_MAX + 64], first[PATH_MAX] = "";
+    CHECK(make_scratch(dir));
+    rl_settings_set_game("same-title");
+    setenv("RELIFT_NVN_SHADERS", dir, 1);
+    unsetenv("RELIFT_NVN_TABLES");
+    unsetenv("RELIFT_NVN_XLATE");
+    rl_nvn_set_table_stamp(rlx_stamp());
+    nvn_shader_set_device("{\"devices\":[{}]}");
+    for (int i = 0; i < 3; i++) {
+        unsigned char pack[26] = "RLSPP004";
+        pack[12] = pack[16] = pack[21] = 1;
+        pack[20] = 'x';
+        pack[25] = (unsigned char)(i % 2);
+        snprintf(path, sizeof path, "%s/programs.rlsp", dir);
+        FILE *file = fopen(path, "wb");
+        CHECK(file && fwrite(pack, 1, sizeof pack, file) == sizeof pack && !fclose(file));
+        nvn_xlate_start();
+        nvn_xlate_wait();
+        const char *hit = nvn_xlate_table_dir();
+        CHECK(hit);
+        if (!i)
+            snprintf(first, sizeof first, "%s", hit);
+        else
+            CHECK((strcmp(first, hit) != 0) == (i == 1));
+    }
+    nftw(dir, rm_entry, 8, FTW_DEPTH | FTW_PHYS);
+}
+
+TEST(nvn_translation_uses_live_probes_despite_readonly_stale_device_json)
+{
+    char dir[PATH_MAX], path[PATH_MAX + 64];
+    CHECK(make_scratch(dir));
+    snprintf(path, sizeof path, "%s/tables", dir);
+    CHECK(!mkdir(path, 0755));
+    snprintf(path, sizeof path, "%s/programs.rlsp", dir);
+    FILE *f = fopen(path, "wb");
+    static const char pack[16] = "RLSPP004";
+    CHECK(f && fwrite(pack, 1, sizeof pack, f) == sizeof pack && !fclose(f));
+    snprintf(path, sizeof path, "%s/device.json", dir);
+    f = fopen(path, "wb");
+    CHECK(f && fputs("stale", f) >= 0 && !fclose(f));
+    CHECK(!chmod(path, 0444) && !chmod(dir, 0555));
+    setenv("RELIFT_NVN_SHADERS", dir, 1);
+    unsetenv("RELIFT_NVN_TABLES");
+    unsetenv("RELIFT_NVN_XLATE");
+    rl_nvn_set_table_stamp(rlx_stamp());
+    bool ready = nvn_vk_ready();
+    nvn_xlate_wait();
+    CHECK(!chmod(dir, 0755));
+    if (ready) {
+        char text[65536] = { 0 };
+        f = fopen(path, "rb");
+        CHECK(f && fread(text, 1, sizeof text, f) == 5 && !fclose(f) && !strcmp(text, "stale"));
+        CHECK(nvn_xlate_table_dir());
+        snprintf(path, sizeof path, "%s/table.device", nvn_xlate_table_dir());
+        f = fopen(path, "rb");
+        CHECK(f && fread(text, 1, sizeof text - 1, f) > 5 && !fclose(f));
+        CHECK(strstr(text, "ReliftDeviceProbes") && strstr(text, "relift runtime, "));
+    } else {
+        CHECK(!getenv("RELIFT_VK_DEVICE"));
+    }
+    nftw(dir, rm_entry, 8, FTW_DEPTH | FTW_PHYS);
+}
+
+static void probe_fixture(const char *dir)
+{
+    char path[PATH_MAX + 64], text[65536];
+    snprintf(path, sizeof path, "%s/device.json", dir);
+    FILE *file = fopen(path, "rb");
+    CHECK(file);
+    size_t n = fread(text, 1, sizeof text - 1, file);
+    CHECK(n && feof(file) && !fclose(file));
+    text[n] = 0;
+    nvn_shader_set_device(text);
+}
 
 /** @brief Whether files a and b hold the same bytes. */
 static bool same(const char *a, const char *b)
@@ -243,10 +583,8 @@ static bool replace_in(const char *path, const char *from, const char *to)
 TEST(nvn_the_device_makes_its_tables_and_keeps_them_until_the_device_changes)
 {
     const char *kat = getenv("RELIFT_XLATE_KAT"), *rust = getenv("RELIFT_XLATE_KAT_RUST");
-    if (!kat || !rust) {
-        fprintf(stderr, "RELIFT_XLATE_KAT and RELIFT_XLATE_KAT_RUST unset: skipped\n");
+    if (!T_PREREQUISITE("RELIFT_XLATE_KAT and RELIFT_XLATE_KAT_RUST are set", kat && rust))
         return;
-    }
     char dir[PATH_MAX], path[PATH_MAX + 64], from[PATH_MAX + 64], table[PATH_MAX + 64];
     CHECK(make_scratch(dir));
     snprintf(path, sizeof path, "%s/programs", dir);
@@ -261,29 +599,66 @@ TEST(nvn_the_device_makes_its_tables_and_keeps_them_until_the_device_changes)
     rl_nvn_set_table_stamp(rlx_stamp());
     CHECK(nvn_shader_count() == 0);
 
+    probe_fixture(dir);
     nvn_xlate_start();
     nvn_xlate_wait();
-    snprintf(path, sizeof path, "%s/tables", dir);
-    CHECK(nvn_xlate_table_dir() && !strcmp(nvn_xlate_table_dir(), path));
-    CHECK(!strcmp(nvn_shader_table_dir(), path));
+    snprintf(path, sizeof path, "%s/tables/", dir);
+    CHECK(nvn_xlate_table_dir() && !strncmp(nvn_xlate_table_dir(), path, strlen(path)));
+    char generation[1100];
+    snprintf(generation, sizeof generation, "%s", nvn_xlate_table_dir());
+    CHECK(!strcmp(nvn_shader_table_dir(), generation));
     static const char *const files[] = { "table.rlspv", "table.rlspi", "table.stamp", "failed.txt" };
     for (int i = 0; i < 4; i++) {
-        snprintf(table, sizeof table, "%s/tables/%s", dir, files[i]);
+        snprintf(table, sizeof table, "%s/%s", generation, files[i]);
         snprintf(from, sizeof from, "%s/%s", rust, files[i]);
         CHECK(same(table, from));
     }
-    snprintf(table, sizeof table, "%s/tables/table.device", dir);
+    snprintf(table, sizeof table, "%s/table.device", generation);
     snprintf(from, sizeof from, "%s/device.json", dir);
     CHECK(same(table, from));
     char why[512] = "";
     CHECK(nvn_shader_stamp_check(why, sizeof why));
     CHECK(nvn_shader_count() > 0);
 
-    snprintf(table, sizeof table, "%s/tables/failed.txt", dir);
+#if defined(__linux__)
+    int watch = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    CHECK(watch >= 0);
+    for (int i = 0; i < 2; i++) {
+        snprintf(table, sizeof table, "%s/%s", generation, files[i]);
+        CHECK(inotify_add_watch(watch, table, IN_CLOSE_WRITE) >= 0);
+        CHECK(!chmod(table, 0444));
+    }
+#endif
+    snprintf(table, sizeof table, "%s/.test-reuse", generation);
     mark(table);
+    probe_fixture(dir);
     nvn_xlate_start();
     nvn_xlate_wait();
     CHECK(marked(table));
+#if defined(__linux__)
+    CHECK(nvn_shader_stamp_check(why, sizeof why));
+    CHECK(nvn_shader_count() > 0);
+    char key[65];
+    CHECK(nvn_shader_key_at(0, key));
+    (void)nvn_shader_iface(key, NULL, 0);
+    FILE *maps = fopen("/proc/self/maps", "r");
+    CHECK(maps);
+    char resolved[PATH_MAX];
+    CHECK(realpath(generation, resolved));
+    bool mapped = false;
+    char line[PATH_MAX + 256];
+    while (fgets(line, sizeof line, maps)) {
+        if (strstr(line, resolved) && strstr(line, "/table.rlspv")) {
+            CHECK(strstr(line, " r--p "));
+            mapped = true;
+        }
+    }
+    fclose(maps);
+    CHECK(mapped);
+    struct inotify_event event;
+    CHECK(read(watch, &event, sizeof event) < 0 && errno == EAGAIN);
+    close(watch);
+#endif
 
     /* What the translator does not read (white space, the sample locations and counts) keeps the tables. */
     FILE *f = fopen(from, "ab");
@@ -293,9 +668,11 @@ TEST(nvn_the_device_makes_its_tables_and_keeps_them_until_the_device_changes)
     CHECK(replace_in(from, "\"maxComputeSharedMemorySize\": ",
                      "\"standardSampleLocations\": true, \"framebufferColorSampleCounts\": 31, "
                      "\"maxComputeSharedMemorySize\": "));
+    probe_fixture(dir);
     nvn_xlate_start();
     nvn_xlate_wait();
-    snprintf(path, sizeof path, "%s/tables/table.device", dir);
+    CHECK(!strcmp(nvn_shader_table_dir(), generation));
+    snprintf(path, sizeof path, "%s/table.device", generation);
     CHECK(!same(path, from));
     CHECK(marked(table));
 
@@ -303,14 +680,20 @@ TEST(nvn_the_device_makes_its_tables_and_keeps_them_until_the_device_changes)
     CHECK(replace_in(from, "\"maxComputeSharedMemorySize\": 49152", "\"maxComputeSharedMemorySize\": 16384") ||
           replace_in(from, "\"maxComputeSharedMemorySize\": 32768", "\"maxComputeSharedMemorySize\": 16384") ||
           replace_in(from, "\"maxComputeSharedMemorySize\": 65536", "\"maxComputeSharedMemorySize\": 16384"));
+    probe_fixture(dir);
     nvn_xlate_start();
     nvn_xlate_wait();
+    CHECK(strcmp(nvn_shader_table_dir(), generation));
+    CHECK(marked(table));
+    snprintf(path, sizeof path, "%s/table.device", nvn_shader_table_dir());
+    snprintf(table, sizeof table, "%s/.test-reuse", nvn_shader_table_dir());
     CHECK(same(path, from));
     CHECK(!marked(table));
 
     rl_nvn_set_table_stamp("0000000000000000");
     remove(path);
     mark(table);
+    probe_fixture(dir);
     nvn_xlate_start();
     nvn_xlate_wait();
     CHECK(marked(table));
@@ -395,10 +778,8 @@ static int64_t rust_iface_count(const char *kat, const char *key)
 TEST(nvn_a_program_missing_from_the_table_is_translated_at_run_time_and_kept)
 {
     const char *kat = getenv("RELIFT_XLATE_KAT");
-    if (!kat) {
-        fprintf(stderr, "RELIFT_XLATE_KAT unset: skipped\n");
+    if (!T_PREREQUISITE("RELIFT_XLATE_KAT is set", kat != NULL))
         return;
-    }
     char dir[PATH_MAX], path[PATH_MAX + 128], from[PATH_MAX + 128];
     CHECK(make_scratch(dir));
     /* the one modules of the whole set; the missing program is the first of them that is in the set */
@@ -455,6 +836,7 @@ TEST(nvn_a_program_missing_from_the_table_is_translated_at_run_time_and_kept)
     unsetenv("RELIFT_NVN_XLATE");
     rl_nvn_set_table_stamp(rlx_stamp());
     nvn_xlate_added_reset();
+    probe_fixture(dir);
     nvn_xlate_start();
     nvn_xlate_wait();
     char why[800] = "";
@@ -479,7 +861,7 @@ TEST(nvn_a_program_missing_from_the_table_is_translated_at_run_time_and_kept)
     uint32_t *first = nvn_shader_spirv(key, &n);
     clock_gettime(CLOCK_MONOTONIC, &done);
     unsetenv("RELIFT_NVN_XLATE");
-    printf("forced miss %s: registration %.3f ms, first lookup %.3f ms\n", key,
+    t_note("forced miss %s: registration %.3f ms, first lookup %.3f ms\n", key,
            (queued.tv_sec - before.tv_sec) * 1e3 + (queued.tv_nsec - before.tv_nsec) / 1e6,
            (done.tv_sec - queued.tv_sec) * 1e3 + (done.tv_nsec - queued.tv_nsec) / 1e6);
     CHECK(first && n);
@@ -587,7 +969,7 @@ TEST(nvn_a_program_missing_from_the_table_is_translated_at_run_time_and_kept)
 
     /* a program an earlier launch recorded whose bytes this run has not seen yet (the game has not set it) is not a
      * refusal: the warm-up leaves it to the draw that first needs it and goes on (it used to name it and stop) */
-    if (nvn_vk_ready()) {
+    if (T_NEED_NVN_READY()) {
         nvn_pipe_rec *rec = calloc(1, sizeof *rec);
         CHECK(rec != NULL);
         rec->kind = NVN_REC_PROGRAM;
@@ -596,11 +978,88 @@ TEST(nvn_a_program_missing_from_the_table_is_translated_at_run_time_and_kept)
         nvn_pipe_recorded_take(rec, 1);
         CHECK(nvn_warm_check_recorded(0, why, sizeof why));
         nvn_pipe_recorded_take(NULL, 0);
-    } else {
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
-        printf("  unseen-bytes warm-up step skipped: no host Vulkan device\n");
     }
 
+    nvn_xlate_added_reset();
+    rl_nvn_set_table_stamp(NULL);
+    unsetenv("RELIFT_NVN_SHADERS");
+    nftw(dir, rm_entry, 8, FTW_DEPTH | FTW_PHYS);
+}
+
+TEST(nvn_warmup_does_not_defer_unreadable_or_mismatched_program_bytes)
+{
+    if (!T_NEED_NVN_READY())
+        return;
+    char dir[PATH_MAX], file[PATH_MAX + 100], why[200], key[65];
+    CHECK(make_scratch(dir));
+    CHECK(setenv("RELIFT_NVN_SHADERS", dir, 1) == 0);
+    rl_nvn_set_table_stamp(rlx_stamp());
+    snprintf(file, sizeof file, "%s/programs", dir);
+    CHECK(mkdir(file, 0700) == 0);
+    memset(key, 'd', 64);
+    key[64] = 0;
+    snprintf(file, sizeof file, "%s/programs/%s.bin", dir, key);
+    FILE *f = fopen(file, "wb");
+    CHECK(f && fputc(0xff, f) != EOF && fclose(f) == 0);
+    CHECK(!nvn_xlate_missing(key, why, sizeof why));
+    CHECK(strstr(why, "SHA-256 mismatch") != NULL);
+    CHECK(unlink(file) == 0);
+    CHECK(mkdir(file, 0700) == 0);
+    CHECK(!nvn_xlate_missing(key, why, sizeof why));
+    CHECK(strstr(why, "cannot read program bytes") != NULL);
+    nvn_xlate_added_reset();
+    rl_nvn_set_table_stamp(NULL);
+    unsetenv("RELIFT_NVN_SHADERS");
+    nftw(dir, rm_entry, 8, FTW_DEPTH | FTW_PHYS);
+}
+
+TEST(nvn_recorded_warmup_defers_absent_bytes_without_hiding_a_hard_failure)
+{
+    if (!T_NEED_NVN_READY())
+        return;
+    char dir[PATH_MAX], why[200], path[PATH_MAX + 32];
+    CHECK(make_scratch(dir));
+    CHECK(setenv("RELIFT_NVN_SHADERS", dir, 1) == 0);
+    snprintf(path, sizeof path, "%s/table.stamp", dir);
+    FILE *stamp = fopen(path, "wb");
+    CHECK(stamp && fprintf(stamp, "%s\n", rlx_stamp()) > 0 && fclose(stamp) == 0);
+    rl_nvn_set_table_stamp(rlx_stamp());
+    char none[65], bad[65];
+    memset(none, 'c', 64);
+    none[64] = 0;
+    uint8_t junk[64];
+    memset(junk, 0xff, sizeof junk);
+    rl_data_sha256(junk, sizeof junk, bad);
+    nvn_shader_pending_note(bad, junk, sizeof junk);
+    const uint32_t kinds[] = { NVN_REC_PROGRAM, NVN_REC_COMPUTE, NVN_REC_GRAPHICS };
+    for (size_t i = 0; i < sizeof kinds / sizeof kinds[0]; i++) {
+        bool graphics = kinds[i] == NVN_REC_GRAPHICS;
+        for (unsigned stage = graphics ? 0 : 5; stage < (graphics ? 5u : 6u); ++stage) {
+            for (unsigned refused = 0; refused < 2; refused++) {
+                nvn_pipe_rec *item = calloc(1, sizeof *item);
+                CHECK(item != NULL);
+                item->kind = kinds[i];
+                memcpy(item->keys[stage], refused ? bad : none, 65);
+                item->k.topology = NVN_STAGE_COMPUTE;
+                nvn_pipe_recorded_take(item, 1);
+                CHECK(nvn_warm_check_recorded(0, why, sizeof why) == !refused);
+                if (refused)
+                    CHECK(strstr(why, "the translator refused program") != NULL);
+                nvn_pipe_recorded_take(NULL, 0);
+            }
+        }
+    }
+    nvn_pipe_rec *rec = calloc(1, sizeof *rec);
+    CHECK(rec != NULL);
+    rec->kind = NVN_REC_GRAPHICS;
+    memcpy(rec->keys[0], none, 65);
+    memcpy(rec->keys[1], bad, 65);
+    nvn_pipe_recorded_take(rec, 1);
+    char failed_key[65] = "";
+    CHECK(!nvn_warm_check_recorded_key(0, why, sizeof why, failed_key));
+    CHECK(strstr(why, "the translator refused program") != NULL);
+    CHECK(strcmp(failed_key, bad) == 0);
+    nvn_pipe_recorded_take(NULL, 0);
     nvn_xlate_added_reset();
     rl_nvn_set_table_stamp(NULL);
     unsetenv("RELIFT_NVN_SHADERS");
@@ -615,10 +1074,8 @@ TEST(nvn_a_program_missing_from_the_table_is_translated_at_run_time_and_kept)
 TEST(nvn1_a_missing_maxwell_program_is_translated_as_maxwell_at_run_time)
 {
     const char *kat = getenv("RELIFT_XLATE_KAT");
-    if (!kat) {
-        fprintf(stderr, "RELIFT_XLATE_KAT unset: skipped\n");
+    if (!T_PREREQUISITE("RELIFT_XLATE_KAT is set", kat != NULL))
         return;
-    }
     static const struct rl_nvn_driver nvn1 = { .generation = 1, .api_major = 55, .api_minor = 15, .sdk = "16.2.0" };
     char dir[PATH_MAX], path[PATH_MAX + 128], from[PATH_MAX + 128], why[800] = "";
     CHECK(make_scratch(dir));
@@ -630,6 +1087,7 @@ TEST(nvn1_a_missing_maxwell_program_is_translated_as_maxwell_at_run_time)
     unsetenv("RELIFT_NVN_XLATE");
     rl_nvn_set_table_stamp(rlx_stamp());
     nvn_xlate_added_reset();
+    probe_fixture(dir);
     rl_nvn_set_driver(&nvn1);
     /* a carved Maxwell fragment program: SPH (kind 2, version 3, stage 5), then one bundle of three EXITs */
     uint8_t prog[0x50 + 32];
@@ -658,6 +1116,25 @@ TEST(nvn1_a_missing_maxwell_program_is_translated_as_maxwell_at_run_time)
     uint8_t *arch = bytes_of(path, &an);
     CHECK(arch && an == 4 && !memcmp(arch, "sm53", 4));
     free(arch);
+    snprintf(path, sizeof path, "%s/added/%s/table.stamp", dir, key);
+    FILE *stale = fopen(path, "wb");
+    CHECK(stale != NULL);
+    CHECK(fputs("obsolete\n", stale) >= 0);
+    CHECK(fclose(stale) == 0);
+    nvn_xlate_added_reset();
+    nvn_shader_pending_note(key, prog, sizeof prog);
+    CHECK(nvn_xlate_missing(key, why, sizeof why));
+    nvn_xlate_added_reset();
+    CHECK(nvn_shader_added_has(key));
+    snprintf(path, sizeof path, "%s/added", dir);
+    DIR *added = opendir(path);
+    CHECK(added != NULL);
+    struct dirent *entry;
+    while ((entry = readdir(added)))
+        CHECK(strstr(entry->d_name, ".tmp-") == NULL);
+    closedir(added);
+    nvn_xlate_added_stats(&translated, &refused, &longest);
+    CHECK_EQ(translated, 0);
     rl_nvn_set_driver(NULL);
     nvn_xlate_added_reset();
     rl_nvn_set_table_stamp(NULL);
@@ -708,6 +1185,7 @@ TEST(nvn_a_trace_table_is_never_replaced_by_the_device_tables)
     setenv("RELIFT_NVN_TABLES", tdir, 1);
     unsetenv("RELIFT_NVN_XLATE");
     rl_nvn_set_table_stamp(rlx_stamp());
+    probe_fixture(dir);
     nvn_xlate_start();
     nvn_xlate_wait();
     CHECK(nvn_xlate_table_dir() == NULL);
@@ -750,6 +1228,7 @@ TEST(nvn_a_stale_native_table_is_refused_without_making_exact_tables)
     CHECK(rl_settings_set("gpu.math", "native") == RL_SETTING_OK);
     nvn_shader_tables_repick();
     rl_nvn_set_table_stamp(rlx_stamp());
+    probe_fixture(dir);
     nvn_xlate_start();
     nvn_xlate_wait();
     CHECK(nvn_xlate_table_dir() == NULL);
@@ -758,6 +1237,30 @@ TEST(nvn_a_stale_native_table_is_refused_without_making_exact_tables)
     CHECK(!nvn_shader_stamp_check(why, sizeof why));
     CHECK(strstr(why, "ffffffffffffffff-native") != NULL);
     CHECK(strstr(why, "native-math") != NULL && strstr(why, "relift shaders --math native") != NULL);
+
+    CHECK(!mkdir(path, 0755));
+    for (int i = 0; i < 3; i++) {
+        snprintf(path, sizeof path, "%s/tables/%s", dir, files[i][0]);
+        f = fopen(path, "wb");
+        CHECK(f);
+        if (i == 2)
+            fprintf(f, "%s-native\n", rlx_stamp());
+        else
+            fputs(files[i][1], f);
+        CHECK(!fclose(f));
+    }
+    const char *device = "{\"devices\":[{}]}";
+    nvn_shader_set_device(device);
+    snprintf(path, sizeof path, "%s/tables/table-native.device", dir);
+    f = fopen(path, "wb");
+    CHECK(f && fputs(device, f) >= 0 && !fclose(f));
+    snprintf(path, sizeof path, "%s/programs.rlsp", dir);
+    static const char pack[16] = "RLSPP004";
+    f = fopen(path, "wb");
+    CHECK(f && fwrite(pack, 1, sizeof pack, f) == sizeof pack && !fclose(f));
+    nvn_xlate_start();
+    nvn_xlate_wait();
+    CHECK(nvn_xlate_table_dir() == NULL);
     CHECK(rl_settings_set("gpu.math", "exact") == RL_SETTING_OK);
     nvn_shader_tables_repick();
     rl_nvn_set_table_stamp(NULL);

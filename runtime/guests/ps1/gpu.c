@@ -12,13 +12,13 @@
  * for index 7. The GPU
  * is DMA channel 2's device: its port feeds GP0 and reads GPUREAD.
  *
- * Commands complete at once: GPUSTAT's busy bits read ready (a drawing
- * time model comes with the renderer).
+ * GPUSTAT's ready bits reflect GP0 FIFO occupancy and the modeled busy
+ * deadline. Texture and CLUT caches are not modeled.
  *
  * Facts: psx-spx "GPU", "GPU Status Register" and "GPU Render
  * Attribute Commands", and the hardware logs of ps1-tests gpu/gpustat and
  * gpu/gp0-e1 (MIT): GPUSTAT bit 25 follows the DMA direction (0 for off,
- * bit 28 for CPU-to-GP0, bit 27 for GPUREAD-to-CPU); E1 sets GPUSTAT bits 0
+ * FIFO room for FIFO DMA, bit 28 for CPU-to-GP0, bit 27 for GPUREAD-to-CPU); E1 sets GPUSTAT bits 0
  * to 10, and bit 15 (texture disable) from bit 11 while GP1(0x09) allows
  * it; while it does not, a write can clear bit 15 but not set it. A
  * textured polygon's texpage word sets bits 0 to 8 and 15 the same way.

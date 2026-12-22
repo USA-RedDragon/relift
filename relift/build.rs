@@ -15,11 +15,14 @@ use std::path::Path;
 // Workspace members inherited by the standalone cpus/rtcode crate. Cargo
 // resolves both optional CPU frontends for its lock, even for an ARM64 build.
 const ENGINE_MEMBERS: &[&str] = &[
+    "core/cache",
     "core/guest",
     "core/ir",
     "core/native",
+    "core/proc",
     "core/rtables",
     "core/rtcode",
+    "core/rtjit",
     "cpus/arm64",
     "cpus/x86",
     "cpus/x86/rt",
@@ -87,6 +90,8 @@ fn pack_workspace(root: &Path) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
 }
 
 fn main() {
+    let target = std::env::var("TARGET").expect("cargo sets TARGET");
+    println!("cargo:rustc-env=RELIFT_TARGET={target}");
     let manifest = std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
     let root = Path::new(&manifest)
         .parent()
@@ -109,8 +114,32 @@ fn main() {
     let gc = lift_hash::gc_hash(root).expect("the GameCube lifting sources can be read");
     let gc_hex: String = gc.iter().map(|b| format!("{b:02x}")).collect();
     println!("cargo:rustc-env=RELIFT_LIFT_HASH_GC={hex}{gc_hex}");
-    let out =
-        Path::new(&std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR")).join("runtime.pack");
+    let out_dir = std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR");
+    let out_dir = Path::new(&out_dir);
+    let out = out_dir.join("runtime.pack");
+    // Generate outside Cargo before release builds. A build script must not
+    // call cargo metadata while Cargo is holding its own locks.
+    println!("cargo:rerun-if-env-changed=RELIFT_CLI_RUST_NOTICES");
+    let notices = std::env::var_os("RELIFT_CLI_RUST_NOTICES").map_or_else(Vec::new, |path| {
+        let path = Path::new(&path);
+        assert!(
+            path.is_absolute(),
+            "RELIFT_CLI_RUST_NOTICES must be absolute"
+        );
+        println!("cargo:rerun-if-changed={}", path.display());
+        let data = std::fs::read(path).expect("the configured Rust notices can be read");
+        let target = std::env::var("TARGET").expect("cargo sets TARGET");
+        assert!(
+            std::str::from_utf8(&data)
+                .expect("Rust notices are UTF-8")
+                .lines()
+                .any(|line| line.starts_with("| ") && line.contains(&target)),
+            "configured Rust notices are missing or belong to another build target"
+        );
+        data
+    });
+    relift_cache::write_if_changed(&out_dir.join("cli-RUST-NOTICES.txt"), &notices)
+        .expect("the CLI notices can be embedded");
     println!("cargo:rerun-if-changed=src/runtime_pack.rs");
     let pack = pack_workspace(root).expect("the runtime sources can be packed");
     relift_cache::write_if_changed(&out, &pack).expect("the runtime pack can be written");

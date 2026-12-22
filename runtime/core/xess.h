@@ -15,7 +15,13 @@ typedef struct xe_requirements {
 xe_requirements rl_xess_requirements(void);
 bool rl_xess_instance(const xe_requirements *req, uint32_t api, const char **exts, uint32_t *count, uint32_t max,
                       char *why, size_t size);
-bool rl_xess_device(const xe_requirements *req, rl_vkdev_build *b, char *why, size_t size);
+typedef struct xe_candidate {
+    struct xe_owned *nodes;
+    const char **extensions;
+} xe_candidate;
+
+void rl_xess_discard(xe_candidate *candidate);
+bool rl_xess_device(const xe_requirements *req, rl_vkdev_build *b, xe_candidate *candidate, char *why, size_t size);
 
 typedef struct xe_image {
     uint64_t view, image;

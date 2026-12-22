@@ -44,6 +44,20 @@ grep -q "signing skipped" <<<"$log" || fail "no key must skip"
 [ ! -e "$w/dist/manifest.json.sig" ] || fail "no signature without a key"
 openssl genpkey -algorithm ed25519 -out "$w/k.pem" 2>/dev/null
 openssl pkey -in "$w/k.pem" -pubout -out "$w/k.pub"
-MANIFEST_SIGNING_KEY=$(cat "$w/k.pem") "$here/release-extras.sh" sign "$w/dist" >/dev/null
+
+# Exercise the real keyguard wrapper without building Rust on a fresh HOME.
+mkdir "$w/bin"
+cat > "$w/bin/cargo" <<'CARGO'
+#!/usr/bin/env bash
+set -eu
+[[ $1 == run && $* == *' -p relift-keyguard -- '* ]]
+[[ ${!#} == "$RUNNER_TEMP/dist/manifest.json.sig" && -s ${!#} ]]
+[[ ! -v MANIFEST_SIGNING_KEY ]]
+: > "$RUNNER_TEMP/scanned"
+CARGO
+chmod +x "$w/bin/cargo"
+PATH="$w/bin:$PATH" RUNNER_TEMP="$w" MANIFEST_SIGNING_KEY=$(cat "$w/k.pem") \
+  "$here/release-extras.sh" sign "$w/dist" >/dev/null
+[ -f "$w/scanned" ] || fail "signature was not scanned"
 openssl pkeyutl -verify -pubin -inkey "$w/k.pub" -rawin -in "$w/dist/manifest.json" -sigfile "$w/dist/manifest.json.sig" >/dev/null || fail "signature does not verify"
 echo "test_release_extras: ok"

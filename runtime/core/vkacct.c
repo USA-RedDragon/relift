@@ -7,6 +7,7 @@
 #if !defined(RL_NO_DEBUG_STUB)
 
 #include "core.h"
+#include "number.h"
 #include "vkmin.h"
 
 #include <pthread.h>
@@ -118,10 +119,15 @@ static uint64_t acct_clock(void) { return test_clock ? test_clock() : rl_clock_n
 static uint32_t env_u32(const char *name, uint32_t def)
 {
     const char *e = getenv(name);
-    if (!e || !*e)
+    if (!e)
         return def;
-    long v = strtol(e, NULL, 10);
-    return v > 0 ? (uint32_t)v : def;
+    uint64_t value;
+    char error[160];
+    if (!rl_number_u64(name, e, 10, 1, UINT32_MAX, &value, error, sizeof error)) {
+        fprintf(stderr, "relift: %s\n", error);
+        exit(2);
+    }
+    return (uint32_t)value;
 }
 
 static void read_env(void)

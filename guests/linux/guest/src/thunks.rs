@@ -21,7 +21,7 @@ pub const SLOT_BYTES: u64 = 16;
 /// The generated libraries that are forwarded to the host: only the GPU
 /// APIs (OpenGL with GLX, EGL, Vulkan). Every other library, zlib and SDL
 /// included, is the guest's own, lifted.
-pub const FORWARDED: [&str; 4] = ["gl", "egl", "vk", "vulkan"];
+pub const FORWARDED: [&str; 3] = ["gl", "egl", "vulkan"];
 
 /// The guest C library functions every i386 library thunk may call:
 /// `__errno_location` to give the guest the errno the host library set,
@@ -88,32 +88,78 @@ impl Wrapped {
     }
 }
 
-/// The wrapped libraries under the runtime root `runtime`: one per
-/// `thunks/gen/<name>/tg_<name>.txt` manifest (its first line names the
-/// soname, the rest the functions), sorted by soname.
+/// The i386 GPU libraries from their generated runtime tables, sorted by soname.
 ///
 /// # Errors
 ///
-/// A manifest cannot be read or has no soname line.
+/// A table cannot be read or its metadata and ordered entries disagree.
 pub fn manifests(runtime: &Path) -> Result<Vec<Wrapped>, String> {
-    let gen_dir = runtime.join("guests/linux/thunks/gen");
-    let Ok(dirs) = std::fs::read_dir(&gen_dir) else {
-        return Ok(Vec::new());
-    };
     let mut out = Vec::new();
-    for d in dirs.flatten() {
-        let name = d.file_name().to_string_lossy().into_owned();
-        let file = d.path().join(format!("tg_{name}.txt"));
-        if !file.is_file() {
-            continue;
-        }
+    for name in FORWARDED {
+        let file = runtime.join(i386_table_source(name));
         let text =
             std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-        out.push(parse_manifest(&name, &text).map_err(|e| format!("{}: {e}", file.display()))?);
+        out.push(parse_i386_table(name, &text).map_err(|e| format!("{}: {e}", file.display()))?);
     }
-    out.retain(|w| FORWARDED.contains(&w.name.as_str()));
     out.sort_by(|a, b| a.soname.cmp(&b.soname));
     Ok(out)
+}
+
+/// Source path of an i386 GPU table relative to the runtime root.
+pub fn i386_table_source(name: &str) -> String {
+    if name == "vulkan" {
+        "gpuapi/vk/gen/i386/vki.c".into()
+    } else {
+        format!("gpuapi/{name}/gen/i386/{name}.c")
+    }
+}
+
+fn parse_i386_table(name: &str, text: &str) -> Result<Wrapped, &'static str> {
+    let head = format!("const tg_lib tg_lib_{name} = {{\"");
+    let (soname, rest) = text
+        .lines()
+        .find_map(|l| l.strip_prefix(&head))
+        .and_then(|l| l.split_once("\", "))
+        .ok_or("missing library declaration")?;
+    let mut fields = rest.split(", ");
+    let count: usize = fields
+        .next()
+        .and_then(|n| n.parse().ok())
+        .ok_or("invalid function count")?;
+    let table = fields.next().ok_or("missing function table name")?;
+    let declaration = format!("static const tg_fn {table}[{count}] = {{");
+    let lines = text
+        .lines()
+        .skip_while(|l| *l != declaration)
+        .skip(1)
+        .take_while(|l| *l != "};");
+    let functions = lines
+        .map(|l| {
+            l.trim()
+                .strip_prefix("{\"")
+                .and_then(|l| l.split_once('"'))
+                .map(|(n, _)| n.to_string())
+                .ok_or("invalid function entry")
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if count == 0 || functions.len() != count || !functions.windows(2).all(|w| w[0] < w[1]) {
+        return Err("function table count or ordering mismatch");
+    }
+    let mut guest_calls = Vec::new();
+    if matches!(name, "gl" | "egl") {
+        guest_calls.extend(["XDisplayString", "XSync"].map(|n| ("libX11.so.6".into(), n.into())));
+    }
+    if name == "gl" {
+        guest_calls.push(("libX11.so.6".into(), "XGetVisualInfo".into()));
+        guest_calls.push(("libc.so.6".into(), "malloc".into()));
+    }
+    Ok(Wrapped {
+        name: name.into(),
+        soname: soname.into(),
+        functions,
+        lifted: Vec::new(),
+        guest_calls,
+    })
 }
 
 /// One manifest: the first line is `<soname>: <count> wrapped`, then one
@@ -683,6 +729,25 @@ mod tests {
     }
 
     #[test]
+    fn i386_manifests_export_generated_egl_glx_and_vulkan() {
+        let libs = manifests(&runtime()).expect("reads the i386 libraries");
+        for (soname, function) in [
+            ("libEGL.so.1", "eglGetError"),
+            ("libGL.so.1", "glXQueryExtension"),
+            ("libvulkan.so.1", "vkEnumerateInstanceVersion"),
+        ] {
+            let lib = libs
+                .iter()
+                .find(|l| l.soname == soname)
+                .unwrap_or_else(|| panic!("missing {soname}"));
+            assert!(
+                lib.functions.iter().any(|f| f == function),
+                "missing {function}"
+            );
+        }
+    }
+
+    #[test]
     fn a_manifest_names_the_soname_and_the_functions_and_checks_the_count() {
         let w = parse_manifest(
             "z",
@@ -702,10 +767,8 @@ mod tests {
         assert!(!libs.iter().any(|l| l.soname == "libz.so.1"));
         assert!(libs.windows(2).all(|w| w[0].soname < w[1].soname));
         for l in &libs {
-            let c = std::fs::read_to_string(
-                runtime().join(format!("guests/linux/thunks/gen/{0}/tg_{0}.c", l.name)),
-            )
-            .expect("table source");
+            let c = std::fs::read_to_string(runtime().join(i386_table_source(&l.name)))
+                .expect("table source");
             let table: Vec<String> = c
                 .lines()
                 .filter_map(|x| x.trim().strip_prefix("{\""))

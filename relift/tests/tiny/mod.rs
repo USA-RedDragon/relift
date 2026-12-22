@@ -318,13 +318,35 @@ pub fn relift(dir: &Path, args: &[&str]) -> std::process::Output {
 
 /// As [`relift`], with `env` set for the run.
 pub fn relift_env(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> std::process::Output {
+    relift_with_cap(dir, args, env, false)
+}
+
+pub fn relift_capped(dir: &Path, args: &[&str]) -> std::process::Output {
+    relift_with_cap(dir, args, &[], true)
+}
+
+fn relift_with_cap(
+    dir: &Path,
+    args: &[&str],
+    env: &[(&str, &str)],
+    cap: bool,
+) -> std::process::Output {
     let bin = std::env::var_os("RELIFT_TEST_BIN").map_or_else(
         || PathBuf::from(env!("CARGO_BIN_EXE_relift")),
         PathBuf::from,
     );
     let unseeded = env.contains(&("RELIFT_TEST_SEED", "off"));
     let run = || {
-        relift_proc::command(&bin)
+        let mut command = if cap && cfg!(unix) {
+            let mut shell = relift_proc::command("sh");
+            shell
+                .args(["-c", r#"ulimit -n 256 && exec "$@""#, "sh"])
+                .arg(&bin);
+            shell
+        } else {
+            relift_proc::command(&bin)
+        };
+        command
             .args(args)
             .env_remove("RELIFT_JOBS")
             .env("RELIFT_PACKAGE_APPIMAGE", "never")
@@ -374,6 +396,39 @@ pub fn dump_with_pointer(root: &Path) -> PathBuf {
 /// As [`dump`], with the function of [`diff_program`].
 pub fn dump_diff(root: &Path) -> PathBuf {
     dump_text(root, diff_program())
+}
+
+pub fn dump_resume(root: &Path) -> PathBuf {
+    let code = [
+        adr(0, 0x1000),
+        bl(0x3c - 0x04),
+        svc(0x27),
+        adr(0, 0x1000 - 0x0c),
+        movz(8, 16),
+        movz(9, 4),
+        mul(8, 8, 9),
+        adr(10, -0x1c),
+        add(8, 10, 8),
+        blr(8),
+        svc(0x27),
+        svc(0x07),
+        b(0),
+    ];
+    let mut text: Vec<u8> = code.iter().flat_map(|w| w.to_le_bytes()).collect();
+    text.resize(0x3c, 0);
+    for w in [movz(1, 0), movz(1, MSG.len() as u32), RET] {
+        text.extend_from_slice(&w.to_le_bytes());
+    }
+    dump_text(root, text)
+}
+
+pub fn dump_live_pair(root: &Path) -> PathBuf {
+    let mut text = program(false, false);
+    text.truncate(0x30);
+    for word in [movz(8, 10), movz(9, 7), add(1, 8, 9), RET] {
+        text.extend_from_slice(&word.to_le_bytes());
+    }
+    dump_text(root, text)
 }
 
 fn dump_text(root: &Path, text: Vec<u8>) -> PathBuf {

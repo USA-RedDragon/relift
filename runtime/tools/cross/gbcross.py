@@ -38,6 +38,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
@@ -118,27 +119,28 @@ class Tool:
 def tool_for(name):
     t = TARGETS[name]
     host = platform.system()
+    clang_cpu = "-march=x86-64" if t["arch"] == "x86_64" else "-mcpu=generic"
     if t["kind"] == "android":
         root, bindir = find_ndk()
         triple = f"{t['ndk']}{ANDROID_API}"
         cc = os.path.join(bindir, f"{triple}-clang")
         if not os.path.isfile(cc):
             raise Missing(f"{cc}: not in the NDK at {root}")
-        return Tool(name, t, [cc], [os.path.join(bindir, "llvm-ar")], [], ["-Wl,-z,max-page-size=16384"], ["-lm", "-ldl"], f"NDK r{ndk_revision(root)} at {root}, API {ANDROID_API}")
+        return Tool(name, t, [cc, clang_cpu], [os.path.join(bindir, "llvm-ar")], [], ["-Wl,-z,max-page-size=16384"], ["-lm", "-ldl", "@" + os.path.join(HERE, "android.rsp")], f"NDK r{ndk_revision(root)} at {root}, API {ANDROID_API}")
     if t["kind"] == "windows":
         libs = ["-lm", "-lws2_32", "-luserenv", "-lntdll", "-lbcrypt", "-lapi-ms-win-core-synch-l1-2-0", "-lunwind"]
         flags = ["-DRL_STATIC_RUNTIME"]
         if shutil.which(t["mingw"]):
-            return Tool(name, t, [t["mingw"]], [t["mingw"].replace("clang", "ar")], flags, [], ["-lpthread"] + libs, t["mingw"])
+            return Tool(name, t, [t["mingw"], clang_cpu], [t["mingw"].replace("clang", "ar")], flags, [], ["-lpthread"] + libs, t["mingw"])
         zig = shutil.which("zig")
         if zig:
-            return Tool(name, t, [zig, "cc", "-target", t["zig"]], [zig, "ar"], flags + ["-fno-sanitize=undefined"], [], ["-lpthread"] + libs, f"zig {run([zig, 'version']).stdout.strip()}")
+            return Tool(name, t, [zig, "cc", "-target", t["zig"], "-mcpu=" + ("x86_64" if t["arch"] == "x86_64" else "generic")], [zig, "ar"], flags + ["-fno-sanitize=undefined"], [], ["-lpthread"] + libs, f"zig {run([zig, 'version']).stdout.strip()}")
         raise Missing(f"{name}: install zig 0.17.1 (https://ziglang.org/download) or llvm-mingw ({t['mingw']}) and put it on PATH")
     if host == "Darwin":
         sdk = run(["xcrun", "--sdk", t["sdk"], "--show-sdk-path"]).stdout.strip()
         if not sdk:
             raise Missing(f"{name}: Xcode with the {t['sdk']} SDK is needed (xcode-select --install, then install Xcode)")
-        cc = ["clang", "-arch", t["apple"], "-isysroot", sdk, t["min"]]
+        cc = ["clang", "-arch", t["apple"], "-isysroot", sdk, t["min"], clang_cpu]
         if t["sdk"] == "iphonesimulator":
             cc[1:1] = ["-target", f"{t['apple']}-apple-ios15.0-simulator"]
             cc.remove("-arch")
@@ -340,6 +342,12 @@ def rust_library(args, tool, env, manifest, name):
     target_dir = os.path.join(args.work, "rustlib", name)
     cmd = ["cargo", "build", "--release", "--locked", "--quiet", "--manifest-path", manifest, "--target", tool.target["rust"]]
     e = dict(env, CARGO_TARGET_DIR=target_dir)
+    cpu = "x86-64" if tool.target["arch"] == "x86_64" else "generic"
+    sep = "\x1f"
+    flags = e.get("CARGO_ENCODED_RUSTFLAGS")
+    if flags is None:
+        flags = sep.join(filter(None, e.get("RUSTFLAGS", "").split(" ")))
+    e["CARGO_ENCODED_RUSTFLAGS"] = sep.join(filter(None, (flags, f"-Ctarget-cpu={cpu}")))
     if os.path.basename(tool.cc[0]).startswith("zig"):
         # a crate with C code (zstd-sys) is compiled by cc-rs for the target: with zig as the cross compiler there is no
         # <triple>-clang on PATH, so name zig's, as the runtime's own objects are built.
@@ -357,6 +365,11 @@ def rust_library(args, tool, env, manifest, name):
         triple = tool.target["rust"].replace("-", "_")
         e["CC_" + triple] = tool.cc[0]
         e["AR_" + triple] = tool.ar[0]
+    if tool.cc[1:2] != ["cc"]:
+        triple = tool.target["rust"].replace("-", "_")
+        for lang in ("CFLAGS", "CXXFLAGS"):
+            key = f"{lang}_{triple}"
+            e[key] = " ".join(filter(None, (e.get(key), tool.cc[-1])))
     if args.rust_toolchain:
         e["RUSTUP_TOOLCHAIN"] = args.rust_toolchain
     r = run(cmd, env=e)
@@ -377,19 +390,18 @@ def device_library(args, tool, env):
     return rust_library(args, tool, env, os.path.join(ROOT, "guests", "gb", "devices", "Cargo.toml"), "relift_gb_devices")
 
 
-def flipperc_library(args, tool, env):
-    """The GameCube GPU front end's C ABI library for the target, which the runtime's gc_run_tests link."""
-    return rust_library(args, tool, env, os.path.join(ROOT, "gpus", "flipperc", "Cargo.toml"), "relift_gpu_flipperc")
-
-
 def adjust(flags, tool):
     out = []
     skip = False
-    for f in flags:
+    for i, f in enumerate(flags):
         if skip:
             skip = False
             continue
-        if f in ("-DRL_HOST_VIDEO", "-fPIC") or "SDL3" in f:
+        if (tool.target["kind"] == "windows" and f == "-mllvm"
+                and flags[i + 1:i + 2] == ["-enable-machine-outliner=always"]):
+            skip = True
+            continue
+        if f in ("-DRL_HOST_VIDEO", "-fPIC", "-mcmodel=large") or "SDL3" in f:
             continue
         if f == "-mcx16" and tool.target["arch"] != "x86_64":
             continue
@@ -521,7 +533,7 @@ def cxx_runtime(tool):
     return ["-lc++"]
 
 
-def runtime_libs(args, tool, flipperc):
+def runtime_libs(args, tool):
     """Builds the runtime libraries and tests with the runtime Makefile for the target.
 
     Apple targets build without MoltenVK: the Makefile would otherwise link
@@ -530,14 +542,15 @@ def runtime_libs(args, tool, flipperc):
     """
     t = TARGETS[args.target]
     cmd = ["make", "-C", os.path.join(ROOT, "runtime"), f"-j{args.jobs}", "CC=" + " ".join(map(shlex.quote, tool.cc)), "AR=" + " ".join(map(shlex.quote, tool.ar)), f"BUILD={os.path.join(args.work, 'rt-' + args.target)}"]
-    cmd.append("FLIPPERC_LIB=" + flipperc)
     if t["kind"] == "apple":
         cmd.append("MOLTENVK_DIR=")
     if t["kind"] == "apple" and platform.system() == "Darwin":
         cmd.append("TARGET_FLAGS=" + " ".join(tool.cc[1:]))
-    elif t["kind"] != "android" and len(tool.cc) > 1:
+    elif tool.cc[1:2] == ["cc"]:
         cmd.append(f"TARGET={t['zig']}")
-    goal = ["libs"] + (["portable"] if t["kind"] == "windows" else ["all"])
+    goal = ["portable", "cross-" + args.guest]
+    if t["kind"] != "windows":
+        goal.append("cross-tests-" + args.guest)
     r = run(cmd + goal)
     if r.returncode:
         sys.exit(f"make {' '.join(goal)} failed for {args.target}:\n" + "\n".join(diagnostics(r.stdout + "\n" + r.stderr)))
@@ -564,22 +577,30 @@ def diagnostics(text, head=10, tail=30):
 
 # Public headers that refuse to compile on their own by design: relift/mod.h is for a bundled mod's source, which
 # relift build compiles after the mod's CPU header (its #error says so); the mods tests build it that way.
-NOT_ALONE = {"mod.h"}
+NOT_ALONE = {"relift/mod.h"}
 
 
 def check_headers(tool):
     """Compiles every public runtime header on its own with the target's compiler: a generated program includes the
     header of its own target (relift/android.h only in an Android program), which this script's host-generated program
     never does, so a header that leans on what another header happens to include fails only here."""
-    inc = os.path.join(ROOT, "runtime", "core", "include")
+    includes = sorted(glob.glob(os.path.join(ROOT, "runtime", "**", "include", "relift"), recursive=True))
+    flags = ["-I" + os.path.dirname(d) for d in includes]
+    arch_flags = ["-mcx16"] if tool.target["arch"] == "x86_64" else []
     bad = []
-    for h in sorted(glob.glob(os.path.join(inc, "relift", "*.h"))):
-        if os.path.basename(h) in NOT_ALONE:
-            continue
-        r = subprocess.run(tool.cc + ["-std=c11", "-c", "-o", os.devnull, "-I" + inc, "-x", "c", "-"],
-                           input=f"#include <relift/{os.path.basename(h)}>\n", capture_output=True, text=True, errors="replace")
-        if r.returncode:
-            bad.append(f"relift/{os.path.basename(h)}:\n{r.stderr.strip()}")
+    with tempfile.TemporaryDirectory() as temp:
+        obj = os.path.join(temp, "header.o")
+        for d in includes:
+            for h in sorted(glob.glob(os.path.join(d, "**", "*.h"), recursive=True)):
+                name = os.path.relpath(h, os.path.dirname(d)).replace(os.sep, "/")
+                if name in NOT_ALONE:
+                    continue
+                source = os.path.join(temp, "header.c")
+                with open(source, "w") as f:
+                    f.write(f"#include <{name}>\n")
+                r = run(tool.cc + ["-std=c11", "-c", "-o", obj, *arch_flags, *flags, source])
+                if r.returncode:
+                    bad.append(f"{name}:\n{r.stderr.strip()}")
     if bad:
         sys.exit("public headers that do not compile on their own:\n" + "\n".join(bad))
 
@@ -609,7 +630,7 @@ def main():
         env = dict(os.environ, RELIFT_CACHE_DIR=os.path.join(args.work, "cache"), RELIFT_JOBS=str(args.jobs), RELIFT_PACKAGE_APPIMAGE="never",
                    RELIFT_SDL3_DIR=none, RELIFT_OPUS_DIR=none, RELIFT_MOLTENVK_DIR=none)
         game, rt = host_build(args, env)
-        runtime_libs(args, tool, flipperc_library(args, tool, env))
+        runtime_libs(args, tool)
         print("runtime libraries build")
         devlib = device_library(args, tool, env) if args.guest == "gb" else None
         objs, n = compile_all(args, tool, [("program", game), ("rt", rt)])

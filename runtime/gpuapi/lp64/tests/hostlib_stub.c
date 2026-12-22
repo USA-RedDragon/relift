@@ -4,8 +4,17 @@
  */
 #include "../tg64.h"
 #include "hostlib.h"
+#include <relift/settings.h>
+#include <relift/window.h>
 
 #include <dlfcn.h>
+#include <stdbool.h>
+#include <string.h>
+
+bool gl64_capture_window, gl64_reject_frame, gl64_reject_open;
+uint32_t gl64_fallback_height;
+unsigned gl64_presented_count;
+uint8_t gl64_presented_pixel[4];
 
 void *rl_hostlib_open(const char *const *names)
 {
@@ -19,21 +28,28 @@ void *rl_hostlib_open(const char *const *names)
 
 void *rl_hostlib_sym(void *lib, const char *name) { return lib ? dlsym(lib, name) : NULL; }
 
-void *tg64_present_open(uint32_t *w, uint32_t *h)
+static rl_window *test_open(const char *title, uint32_t w, uint32_t h)
 {
-    if (!*w || !*h) {
-        *w = 160;
-        *h = 120;
-    }
-    return 0;
+    (void)title;
+    return !gl64_reject_open && w && h ? (rl_window *)&gl64_presented_count : NULL;
 }
 
-void tg64_present(void *window, const uint8_t *rgba, uint32_t w, uint32_t h)
+static void test_close(rl_window *window) { (void)window; }
+
+const rl_window_backend *rl_window_backend_current(void)
 {
-    (void)window;
-    (void)rgba;
-    (void)w;
-    (void)h;
+    static const rl_window_backend stub = {.name = "test", .open = test_open, .close = test_close};
+    return gl64_capture_window ? &stub : NULL;
 }
 
-void tg64_present_close(void *window) { (void)window; }
+bool rl_window_present_rgb(rl_window *window, const uint8_t *rgb, uint32_t w, uint32_t h)
+{
+    if (window != (rl_window *)&gl64_presented_count || !w || !h || gl64_reject_frame)
+        return false;
+    gl64_presented_count++;
+    memcpy(gl64_presented_pixel, rgb, 3);
+    gl64_presented_pixel[3] = 255;
+    return true;
+}
+
+uint32_t rl_render_resolution_lines(void) { return gl64_fallback_height; }

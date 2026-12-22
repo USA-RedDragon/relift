@@ -1,13 +1,22 @@
 //! The ARMv5TE templates that qemu-arm user mode cannot check (CP15
 //! transfers, BKPT, and the ARM946E-S rules taken from GBATEK).
 
-use relift_cpu_arm32::decode::Profile;
+use relift_cpu_arm32::decode::{Encoding, Profile, decode_a32_for};
 use relift_cpu_arm32::lift::{self, COND_FAIL};
 use relift_cpu_arm32::regs::{self, Bank, Mode};
 use relift_ir::interp::{self, Error, FlatMemory, Intrinsics, State};
 use relift_ir::{Flow, Op, Reg};
 
 const PC: u32 = 0x0200_0100;
+
+#[test]
+fn armv5_routes_nv_words_to_their_unconditional_decoders() {
+    let p = Profile::V5te;
+    assert_eq!(decode_a32_for(0xfa00_0000, p), Some(Encoding::BL_i_A2));
+    assert_eq!(decode_a32_for(0xf510_f000, p), Some(Encoding::PLD_i_A1));
+    assert_eq!(decode_a32_for(0xf12f_ff31, p), None);
+    assert_eq!(decode_a32_for(0xe12f_ff31, p), Some(Encoding::BLX_r_A1));
+}
 
 #[derive(Default)]
 struct Cp {

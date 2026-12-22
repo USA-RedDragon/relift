@@ -359,8 +359,8 @@ forms! {
     LeaHiR { Dest: int = 0 & 0xff, SrcA: int = 8 & 0xff, SrcB: int = 20 & 0xff, SrcC: int = 39 & 0xff, Pred: int = 16 & 0x7, PredInv: bool = 0 & 0x80000, WriteCC: bool = 0 & 0x800000000000, X: bool = 0 & 0x4000000000, NegA: bool = 0 & 0x2000000000, ImmU5: int = 28 & 0x1f, DestPred: int = 48 & 0x7 }
     LeaI { Dest: int = 0 & 0xff, SrcA: int = 8 & 0xff, Imm20: int = 37 & 0x80000 | 20 & 0x7ffff, Pred: int = 16 & 0x7, PredInv: bool = 0 & 0x80000, WriteCC: bool = 0 & 0x800000000000, X: bool = 0 & 0x400000000000, NegA: bool = 0 & 0x200000000000, ImmU5: int = 39 & 0x1f, DestPred: int = 48 & 0x7 }
     LeaR { Dest: int = 0 & 0xff, SrcA: int = 8 & 0xff, SrcB: int = 20 & 0xff, Pred: int = 16 & 0x7, PredInv: bool = 0 & 0x80000, WriteCC: bool = 0 & 0x800000000000, X: bool = 0 & 0x400000000000, NegA: bool = 0 & 0x200000000000, ImmU5: int = 39 & 0x1f, DestPred: int = 48 & 0x7 }
-    Lepc {  }
-    Longjmp { Ccc: Ccc = 0 & 0x1f }
+    Lepc { Dest: int = 0 & 0xff, Pred: int = 16 & 0x7, PredInv: bool = 0 & 0x80000 }
+    Longjmp { Pred: int = 16 & 0x7, PredInv: bool = 0 & 0x80000, Ccc: Ccc = 0 & 0x1f }
     Lop32i { Dest: int = 0 & 0xff, SrcA: int = 8 & 0xff, Pred: int = 16 & 0x7, PredInv: bool = 0 & 0x80000, WriteCC: bool = 0 & 0x10000000000000, Imm32: int = 20 & 0xffffffff, X: bool = 0 & 0x200000000000000, LogicOp: LogicOp = 53 & 0x3, NegA: bool = 0 & 0x80000000000000, NegB: bool = 0 & 0x100000000000000 }
     Lop3C { Dest: int = 0 & 0xff, SrcA: int = 8 & 0xff, CbufSlot: int = 34 & 0x1f, CbufOffset: int = 20 & 0x3fff, SrcC: int = 39 & 0xff, Pred: int = 16 & 0x7, PredInv: bool = 0 & 0x80000, WriteCC: bool = 0 & 0x800000000000, X: bool = 0 & 0x100000000000000, Imm: int = 48 & 0xff }
     Lop3I { Dest: int = 0 & 0xff, SrcA: int = 8 & 0xff, Imm20: int = 37 & 0x80000 | 20 & 0x7ffff, SrcC: int = 39 & 0xff, Pred: int = 16 & 0x7, PredInv: bool = 0 & 0x80000, WriteCC: bool = 0 & 0x800000000000, X: bool = 0 & 0x200000000000000, Imm: int = 48 & 0xff }

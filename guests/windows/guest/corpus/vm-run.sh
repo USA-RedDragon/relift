@@ -14,6 +14,6 @@ for f in "$bin"/*.exe "$bin"/*.dll; do
 done
 for exe in "$bin"/*.exe; do
     name=$(basename "$exe" .exe)
-    "$S/vssh" "cmd /c cd /d C:\\work\\$tag\\work && set RELIFT_CORPUS=yes&& set RELIFT_STATS=1&& C:\\work\\$tag\\bin\\$name.exe one \"two words\" 3" >"$out/$name.out" 2>"$out/$name.err"
+    "$S/vssh" "cmd /c cd /d C:\\work\\$tag\\work && set RELIFT_CORPUS=yes&& set RELIFT_JIT_VERIFY=1&& set RELIFT_STATS=1&& C:\\work\\$tag\\bin\\$name.exe one \"two words\" 3" >"$out/$name.out" 2>"$out/$name.err"
     echo "exit $?" >>"$out/$name.out"
 done

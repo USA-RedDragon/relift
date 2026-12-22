@@ -52,9 +52,15 @@ typedef struct rl_mod {
 
 /** @brief First word of the table, deliberately outside the legacy range of mod counts (16-bit indices).
  * Change the tag and the link symbol together with the generator whenever a bundled record layout changes. */
-#define RL_MODS_ABI_V1 UINT32_C(0x524d0001)
+#define RL_MODS_ABI_V2 UINT32_C(0x524d0002)
 /** @brief Symbol the generated program must link against, independent of the generator that wrote mods.c. */
-#define RL_MODS_BUNDLED rl_mods_bundled_v1
+#define RL_MODS_BUNDLED rl_mods_bundled_v2
+
+/** @brief Directed indices: enabling mod also requires dependency to be on. */
+typedef struct rl_mod_requirement {
+    uint32_t mod;
+    uint32_t dependency;
+} rl_mod_requirement;
 
 /** @brief Every bundled mod of a binary. */
 typedef struct rl_mods {
@@ -70,6 +76,9 @@ typedef struct rl_mods {
     uint32_t exclusive_count;
     /** @brief Pairs of mod indices that cannot be on together, two entries per pair. */
     const uint16_t *exclusive;
+    /** @brief Direct dependency edges in declaration order. */
+    uint32_t requirement_count;
+    const rl_mod_requirement *requirements;
 } rl_mods;
 
 /** @brief Check a non-null bundled table before reading its count or entries. Logs a rebuild hint on mismatch. */
@@ -77,25 +86,19 @@ RL_RUNTIME_API bool rl_mods_valid_layout(const rl_mods *m);
 
 /**
  * @brief Chooses which mods are on, from their settings, and publishes their flags. on, when not NULL, receives one
- * flag per mod. Returns 0, or -1 after logging a layout mismatch or two exclusive mods being on.
+ * flag per mod. Returns 0, or -1 after logging a layout mismatch, exclusivity conflict or missing requirement.
  */
 RL_RUNTIME_API int rl_mods_choose(const rl_mods *m, bool *on);
 
 /** @brief One consistent set of on flags for every mod, as published by one start or one live switch. */
 typedef struct rl_mod_snapshot rl_mod_snapshot;
 
-/**
- * @brief The newest snapshot, NULL before rl_mods_choose. It never changes and stays valid until at least 64 newer ones
- * are published, so read what you need from it at once. Lock-free, any thread. Use it when several mods' flags must
- * be read together; a sequence of rl_mod_on calls may span a switch.
- */
 RL_RUNTIME_API const rl_mod_snapshot *rl_mods_snapshot(void);
 /** @brief Whether mod index is on in s; false for a NULL s or an index past the count. */
 RL_RUNTIME_API bool rl_mod_snapshot_on(const rl_mod_snapshot *s, uint32_t index);
 /** @brief The number of mods s covers (0 for NULL). */
 RL_RUNTIME_API uint32_t rl_mod_snapshot_count(const rl_mod_snapshot *s);
 
-/** @brief Whether bundled mod index (its place in rl_mods.mods) is on now; false before rl_mods_choose. Lock-free. */
 RL_RUNTIME_API bool rl_mod_on(uint32_t index);
 
 /** @brief Called by rl_mods_each_data for each write of a mod that is on. */
@@ -119,8 +122,9 @@ RL_RUNTIME_API int rl_mods_attach(const rl_mods *m, rl_mod_read_fn *read, rl_mod
  * on or off. A new flag snapshot is published for the new set (a call already running
  * finishes with the mods it started with), the data of mods turned off is returned to the game's bytes and the data of the
  * mods on is written again in mod order, and rl_mod_on and the mod's pad filters follow. A mod turned on beside one
- * it is exclusive with stays off and its setting is set back to off, with a warning. Called by the core when the guest
- * presents a frame; does nothing before rl_mods_attach. Returns the number of mods switched.
+ * it is exclusive with stays off and its setting is set back to off, with a warning. An unsatisfied dependency rejects the
+ * whole frame change without editing settings. Called by the core when the guest presents a frame;
+ * does nothing before rl_mods_attach. Returns the number of mods switched.
  */
 RL_RUNTIME_API uint32_t rl_mods_frame(void);
 

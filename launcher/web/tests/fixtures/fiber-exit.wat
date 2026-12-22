@@ -1,0 +1,20 @@
+;; Regenerate with: wat2wasm fiber-exit.wat -o fiber-exit.wasm
+(module
+  (import "relift_fiber" "swap" (func $swap (param i32 i32 i32)))
+  (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
+  (memory (export "memory") 1)
+  (global (export "__stack_pointer") (mut i32) (i32.const 1024))
+  (global $mode (export "exit_mode") (mut i32) (i32.const 0))
+  (func (export "_start")
+    (call $swap (i32.const 0) (i32.const 1) (i32.const 2048)))
+  (func (export "relift_fiber_start") (param $id i32)
+    (if (i32.eq (local.get $id) (i32.const 1))
+      (then
+        (call $swap (i32.const 1) (i32.const 2) (i32.const 3072))
+        unreachable))
+    (if (i32.eq (global.get $mode) (i32.const 1))
+      (then (call $exit (i32.const 7))))
+    (if (i32.eq (global.get $mode) (i32.const 2))
+      (then unreachable))
+    (call $swap (i32.const 2) (i32.const 0) (i32.const 0))
+    unreachable))

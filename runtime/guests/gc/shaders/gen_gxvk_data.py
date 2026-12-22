@@ -9,7 +9,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(os.path.dirname(HERE), "gxvk_data.h")
-SHADERS = ["efb_clear", "efb_plane"]
+SHADERS = ["efb_clear", "efb_plane", "efb_resolve"]
 
 
 def words(path):

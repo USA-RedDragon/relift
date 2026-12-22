@@ -170,6 +170,11 @@ TEST(nvn_shadow_a_state_object_rebound_with_the_same_bytes_keeps_its_stamp_and_c
     CHECK(!memcmp(&k1, &k2, sizeof k1));
     CHECK_EQ(k2.depth_test, 1);
     CHECK_EQ(k2.depth_func, 3);
+    nvn_draw_shadow_force(0);
+    before = getters_now();
+    CHECK_EQ(nvn_draw_fixed_key(&r, &k2), RL_OK);
+    CHECK_EQ(getters_now() - before, 8);
+    CHECK(!memcmp(&k1, &k2, sizeof k1));
     /* the getters' own key, in check mode, is the same and counts no mismatch */
     nvn_draw_shadow_force(2);
     uint64_t mm = __atomic_load_n(&nvn_s1.mismatches, __ATOMIC_RELAXED);

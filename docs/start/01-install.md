@@ -14,9 +14,8 @@ components = ["clippy", "rustfmt"]
 ```
 <!-- /docgen:code -->
 
-- clang or `zig cc`, to build the C that relift writes, and ninja.
-- Optional: SDL3 for a window, SDL3 and libopus for sound, and a Vulkan loader (MoltenVK on macOS) for Switch games that render. Without SDL3 a program runs headless. A Switch build fetches the pinned libvpx (VP9) and dav1d (AV1) sources into the cache the first time, with curl and tar. Phone builds need the Android SDK and NDK, or your [Apple SDK](../guides/packaging.md#supplying-an-apple-sdk-on-the-command-line) or Xcode.
-- zig, to build the small Linux program of [the first walkthrough](02-first-program.md).
+- Zig 0.17.1, to build the C that relift writes and to build the small Linux program in [the first walkthrough](02-first-program.md). The desktop launcher can download a host-matched Zig; for a standalone CLI, put `zig` on `PATH`. Ninja is optional for CLI builds.
+- Host dependencies depend on the build. SDL3 provides window, input and audio backends where used; libopus is a separate dependency for Opus decoding, and Switch games that render need a Vulkan loader (MoltenVK on macOS). A build without SDL3 is not necessarily headless: the WebAssembly browser viewer and the separate PlayStation 4 host use other presentation or audio paths. A Switch build fetches the pinned libvpx (VP9) and dav1d (AV1) sources into the cache the first time, with curl and tar. Phone builds need the Android SDK and NDK, or your [Apple SDK](../guides/packaging.md#supplying-an-apple-sdk-on-the-command-line) or Xcode.
 - An input for the workflow you want to use. The [first executable walkthrough](02-first-program.md) includes its own C source. Console guests are optional: their [separate walkthrough](03-first-game.md) requires a supported decrypted dump; relift refuses encrypted dumps and ships no game data.
 
 ## Build the tools

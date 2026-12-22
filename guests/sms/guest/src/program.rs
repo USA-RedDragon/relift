@@ -159,15 +159,19 @@ fn unit_dir(tag: UnitTag) -> String {
     }
 }
 
-/// Four bytes from `rom` at `off`, 0xFF past its end.
+/// Four bytes from the cartridge bus, including mirrored ROM.
 fn rom_bytes(rom: &[u8], off: usize) -> [u8; 4] {
-    let mut b = [0xFF; 4];
-    for (k, x) in b.iter_mut().enumerate() {
-        if let Some(v) = rom.get(off + k) {
-            *x = *v;
-        }
-    }
-    b
+    std::array::from_fn(|i| {
+        relift_sms_formats::banks::mirrored_offset(rom.len(), off + i).map_or(0xFF, |at| rom[at])
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn lifting_reads_the_same_bytes_from_the_mirrored_half() {
+    let mut rom = vec![0xc9; 0x2000];
+    rom[0x10..0x14].copy_from_slice(&[0xc3, 0, 1, 0xc9]);
+    assert_eq!(rom_bytes(&rom, 0x2010), [0xc3, 0, 1, 0xc9]);
 }
 
 type Blocks = BTreeMap<u64, (Result<Block, LiftFailure>, u64)>;
@@ -232,7 +236,18 @@ fn functions<'a>(tag: UnitTag, blocks: &'a Blocks, lens: &BTreeMap<u16, u8>) -> 
     out
 }
 
-fn emit_unit(tag: UnitTag, fns: &[Function<'_>], image_id: [u8; 32], anywhere: bool) -> Unit {
+/// Where a code mod hooks the functions of a unit: given the unit, a
+/// function's entry and its instructions (address, whether it returns), the
+/// hooks by instruction.
+pub type Hooks<'a> =
+    &'a (dyn Fn(UnitTag, u64, &[(u64, bool)]) -> BTreeMap<u64, Vec<relift_emit::Hook>> + Sync);
+
+fn emit_unit(
+    tag: UnitTag,
+    fns: &[Function<'_>],
+    (image_id, anywhere): ([u8; 32], bool),
+    hooks: Option<Hooks<'_>>,
+) -> Unit {
     let symbol = unit_symbol(tag);
     let opts = Options {
         unit_name: unit_dir(tag),
@@ -241,6 +256,9 @@ fn emit_unit(tag: UnitTag, fns: &[Function<'_>], image_id: [u8; 32], anywhere: b
         regs_in_context: true,
         image_id,
         enter_anywhere: anywhere.then_some(0xFFFF),
+        hooks: hooks
+            .map(|h| relift_emit::collect_hooks(fns, &|entry, insts| h(tag, entry, insts)))
+            .unwrap_or_default(),
         ..Options::default()
     };
     let output = relift_emit::emit(&Sms::new(tag), fns, &[], &opts);
@@ -285,7 +303,7 @@ fn entries(image_id: [u8; 32]) -> Unit {
             entries: BTreeMap::new(),
         })
         .collect();
-    emit_unit(UnitTag::Entries, &fns, image_id, false)
+    emit_unit(UnitTag::Entries, &fns, (image_id, false), None)
 }
 
 /// The bytes of `b` that select its template (`opcode_mask`), others zero.
@@ -312,6 +330,17 @@ fn same_opcodes(a: &[u8], b: &[u8]) -> bool {
 /// into units; `image_id` identifies the ROM to the runtime.
 #[must_use]
 pub fn lift(rom: &[u8], code: &Code, image_id: [u8; 32]) -> Lifted {
+    lift_with_hooks(rom, code, image_id, None)
+}
+
+/// [`lift`] with optional hooks in ROM units.
+#[must_use]
+pub fn lift_with_hooks(
+    rom: &[u8],
+    code: &Code,
+    image_id: [u8; 32],
+    hooks: Option<Hooks<'_>>,
+) -> Lifted {
     let mut rom_units: BTreeMap<UnitTag, BTreeMap<u16, u8>> = BTreeMap::new();
     let mut ram_at: BTreeMap<u16, Vec<Vec<u8>>> = BTreeMap::new();
     let mut open = BTreeSet::new();
@@ -363,8 +392,8 @@ pub fn lift(rom: &[u8], code: &Code, image_id: [u8; 32]) -> Lifted {
         units.push(emit_unit(
             *tag,
             &functions(*tag, &blocks, lens),
-            image_id,
-            true,
+            (image_id, true),
+            hooks,
         ));
     }
     let mut ram_groups = Vec::new();
@@ -392,8 +421,8 @@ pub fn lift(rom: &[u8], code: &Code, image_id: [u8; 32]) -> Lifted {
         units.push(emit_unit(
             tag,
             &functions(tag, &blocks, &lens),
-            image_id,
-            true,
+            (image_id, true),
+            None,
         ));
         ram_groups.push(insns.iter().map(|(a, b)| (*a, b.clone())).collect());
     }
@@ -417,8 +446,8 @@ pub fn lift(rom: &[u8], code: &Code, image_id: [u8; 32]) -> Lifted {
         units.push(emit_unit(
             tag,
             &functions(tag, &blocks, &lens),
-            image_id,
-            true,
+            (image_id, true),
+            None,
         ));
     }
     Lifted {
@@ -449,26 +478,23 @@ pub fn rom_c(rom: &[u8]) -> String {
     t
 }
 
-fn c_string(s: &str) -> String {
-    let mut o = String::from("\"");
-    for ch in s.chars() {
-        match ch {
-            '"' => o.push_str("\\\""),
-            '\\' => o.push_str("\\\\"),
-            c if c.is_ascii_graphic() || c == ' ' => o.push(c),
-            _ => o.push('?'),
-        }
-    }
-    o.push('"');
-    o
-}
+use relift_guest::c_string;
 
 /// `program.c`: the unit tables and `main`.
 #[must_use]
 pub fn program_c(p: &Program<'_>, l: &Lifted) -> String {
+    program_c_with_mods(p, l, false)
+}
+
+/// [`program_c`] with the shared runtime bundled-mod table when present.
+#[must_use]
+pub fn program_c_with_mods(p: &Program<'_>, l: &Lifted, bundled: bool) -> String {
     let mut s = String::from(
         "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include <relift/finish.h>\n#include \"smsmain.h\"\n",
     );
+    if bundled {
+        s.push_str("extern const rl_mods RL_MODS_BUNDLED;\n");
+    }
     for u in std::iter::once(&l.entries).chain(&l.units) {
         let _ = writeln!(s, "extern const rl_unit {};", u.symbol);
     }
@@ -559,9 +585,10 @@ pub fn program_c(p: &Program<'_>, l: &Lifted) -> String {
     } else {
         "NULL".into()
     };
+    let mods = if bundled { "&RL_MODS_BUNDLED" } else { "NULL" };
     let _ = write!(
         s,
-        "    rl_sms_program prog = {{ rl_sms_rom, rl_sms_rom_len, {}, {console}, {region}, {mapper}, &{ENTRIES_SYMBOL}, roms, {roms}u, rams, {}u, {open} }};\n    return rl_finish_main(rl_sms_main(&prog, argc, argv));\n}}\n",
+        "    rl_sms_program prog = {{ rl_sms_rom, rl_sms_rom_len, {}, {console}, {region}, {mapper}, &{ENTRIES_SYMBOL}, roms, {roms}u, rams, {}u, {open}, {mods} }};\n    return rl_finish_main(rl_sms_main(&prog, argc, argv));\n}}\n",
         c_string(p.title),
         l.ram_groups.len(),
     );

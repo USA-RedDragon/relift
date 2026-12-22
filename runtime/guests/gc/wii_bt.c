@@ -2,6 +2,7 @@
  * @brief USB HCI controller and the remote ends of its HID L2CAP links.
  * Bluetooth Core v2.0, Vol 2 Part E and Vol 3 Part A. No host Bluetooth.
  */
+#include "input_sample.h"
 #include "wii_bt.h"
 #include "wii_remote.h"
 #include "wii_input.h"
@@ -414,7 +415,7 @@ void rl_wii_bt_tick(rl_wii_bt *bt, uint64_t milliseconds)
     bt->now = milliseconds;
     bt->next = milliseconds + 5;
     rl_input_snapshot snapshot;
-    rl_input_sample(&snapshot);
+    rl_gc_input_sample(&snapshot);
     for (unsigned i = 0; i < SLOTS; i++) {
         link_state *l = bt->links + i;
         if (!l->connected) {

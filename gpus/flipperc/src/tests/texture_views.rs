@@ -34,6 +34,10 @@ struct Probe {
     required_generation: Option<u64>,
     unknown_status: Option<c_int>,
     land_red: *mut u8,
+    ram_base: usize,
+    landing_override: Option<(u32, u32)>,
+    bump_stamp: bool,
+    reports: usize,
     generation: u64,
     cpu_rgba: Vec<u8>,
     alias_rgba: Vec<Vec<u8>>,
@@ -112,11 +116,28 @@ unsafe extern "C" fn typed(user: *mut c_void, draw: *const RlflDrawV1) -> c_int 
                     .fill([0xf8, 0]);
             }
         }
+        if p.bump_stamp {
+            p.generation += 1;
+        }
         DRAW_NEED_CPU
     } else {
         p.accepted += 1;
         DRAW_OK
     }
+}
+
+unsafe extern "C" fn landing(user: *mut c_void, address: *mut u32) -> u32 {
+    let (p, address) = unsafe { (&mut *user.cast::<Probe>(), &mut *address) };
+    p.reports += 1;
+    if let Some((start, len)) = p.landing_override {
+        *address = start;
+        return len;
+    }
+    if p.land_red.is_null() {
+        return 0;
+    }
+    *address = (p.land_red as usize - p.ram_base) as u32;
+    128 * 128 * 2
 }
 
 unsafe extern "C" fn legacy(user: *mut c_void, draw: *const RlflDraw) {
@@ -155,7 +176,10 @@ struct Harness {
 impl Harness {
     fn new() -> Self {
         let mut ram = mem1();
-        let probe = Box::new(UnsafeCell::new(Probe::default()));
+        let probe = Box::new(UnsafeCell::new(Probe {
+            ram_base: ram.as_ptr() as usize,
+            ..Probe::default()
+        }));
         let sink = RlflSink {
             user: probe.get().cast(),
             draw: Some(legacy),
@@ -192,6 +216,7 @@ impl Harness {
                 0
             );
             assert_eq!(rlfl_set_texture_views_v1(self.g, &self.cfg()), 0);
+            assert_eq!(rlfl_set_retry_landing_v1(self.g, Some(landing)), 0);
         }
     }
 
@@ -582,6 +607,175 @@ fn mixed_fifo(manual: bool) -> Vec<u8> {
         ],
     );
     fifo
+}
+
+#[test]
+fn retry_does_not_rehash_an_adjacent_mem1_map() {
+    let mut fifo = mixed_fifo(false);
+    let image3 = fifo
+        .windows(5)
+        .position(|bytes| bytes == [0x61, 0x95, 0, 0x0e, 0x86])
+        .expect("map 1 image address");
+    const IMAGE_BYTES: usize = 128 * 128 * 2;
+    const NEXT: usize = (0xe86 << 5) + IMAGE_BYTES;
+    fifo[image3 + 3..image3 + 5].copy_from_slice(&((NEXT >> 5) as u16).to_be_bytes());
+    let mut h = Harness::new();
+    h._ram[NEXT..NEXT + IMAGE_BYTES]
+        .as_chunks_mut::<2>()
+        .0
+        .fill([0, 0x1f]);
+    h.enable();
+    let tex = h._ram.as_mut_ptr().wrapping_add(0xe86 << 5);
+    let p = h.p();
+    p.generation = 29;
+    p.reject_resident = true;
+    p.land_red = tex;
+    assert_eq!(h.write(&fifo), 0);
+    let p = h.p();
+    assert_eq!((p.queries.len(), p.draws.len(), p.accepted), (1, 2, 1));
+    assert_eq!(p.draws[0].2.kind, MAP_RESIDENT_IMAGE);
+    assert_eq!(p.draws[1].2.kind, MAP_CPU_RGBA);
+    assert_eq!(p.cpu_rgba, [255, 0, 0, 255].repeat(128 * 128));
+    assert_eq!(p.alias_rgba.len(), 2);
+    let blue = [0, 0, 255, 255].repeat(127 * 128);
+    assert!(p.alias_rgba.iter().all(|map| *map == blue));
+    let hashed = unsafe { (*h.g).gpu.texture_bytes_hashed() };
+    assert_eq!(hashed, 2 * IMAGE_BYTES as u64, "hash each image only once");
+}
+
+#[test]
+fn mem1_retry_does_not_rehash_a_disjoint_mem2_map() {
+    let mut fifo = mixed_fifo(false);
+    let image3 = fifo
+        .windows(5)
+        .position(|bytes| bytes == [0x61, 0x95, 0, 0x0e, 0x86])
+        .expect("map 1 image address");
+    fifo[image3 + 2] = 0x80;
+    const IMAGE_BYTES: usize = 128 * 128 * 2;
+    let mut mem2 = vec![0; (0xe86 << 5) + IMAGE_BYTES];
+    mem2[(0xe86 << 5)..].as_chunks_mut::<2>().0.fill([0, 0x1f]);
+    let mut h = Harness::new();
+    h.enable();
+    unsafe { assert_eq!(rlfl_set_mem2(h.g, mem2.as_ptr(), mem2.len()), 0) };
+    let tex = h._ram.as_mut_ptr().wrapping_add(0xe86 << 5);
+    let p = h.p();
+    p.generation = 29;
+    p.reject_resident = true;
+    p.land_red = tex;
+    assert_eq!(h.write(&fifo), 0);
+    let p = h.p();
+    assert_eq!((p.queries.len(), p.draws.len(), p.accepted), (1, 2, 1));
+    assert_eq!(p.draws[0].2.kind, MAP_RESIDENT_IMAGE);
+    assert_eq!(p.draws[1].2.kind, MAP_CPU_RGBA);
+    assert_eq!(p.cpu_rgba, [255, 0, 0, 255].repeat(128 * 128));
+    assert_eq!(p.alias_rgba.len(), 2);
+    let blue = [0, 0, 255, 255].repeat(127 * 128);
+    assert!(p.alias_rgba.iter().all(|map| *map == blue));
+    let hashed = unsafe { (*h.g).gpu.texture_bytes_hashed() };
+    assert_eq!(hashed, 2 * IMAGE_BYTES as u64, "hash each bank only once");
+}
+
+const TEX_START: usize = 0xe86 << 5;
+const TILED_BYTES: usize = 128 * 128 * 2;
+
+fn blue_cpu_map(start: usize) -> (Harness, Vec<u8>) {
+    let mut fifo = mixed_fifo(false);
+    let image3 = fifo
+        .windows(5)
+        .position(|bytes| bytes == [0x61, 0x95, 0, 0x0e, 0x86])
+        .expect("map 1 image address");
+    fifo[image3 + 3..image3 + 5].copy_from_slice(&((start >> 5) as u16).to_be_bytes());
+    let mut h = Harness::new();
+    h._ram[start..start + TILED_BYTES]
+        .as_chunks_mut::<2>()
+        .0
+        .fill([0, 0x1f]);
+    h.enable();
+    h.p().reject_resident = true;
+    (h, fifo)
+}
+
+#[test]
+fn retry_refreshes_only_the_last_tile_of_a_partial_alias() {
+    let (mut h, fifo) = blue_cpu_map(TEX_START - TILED_BYTES + 32);
+    h.p().land_red = h._ram.as_mut_ptr().wrapping_add(TEX_START);
+    assert_eq!(h.write(&fifo), 0);
+    let p = h.p();
+    assert_eq!((p.reports, p.accepted, p.alias_rgba.len()), (1, 1, 2));
+    let mut expected = [0, 0, 255, 255].repeat(127 * 128);
+    assert!(p.alias_rgba[0] == expected);
+    for y in 124..128 {
+        let end = (y + 1) * 127 * 4;
+        expected[end - 12..end].copy_from_slice(&[255, 0, 0, 255].repeat(3));
+    }
+    assert!(p.alias_rgba[1] == expected);
+    assert!(p.cpu_rgba == [255, 0, 0, 255].repeat(128 * 128));
+}
+
+#[test]
+fn retry_rechecks_changed_stamps_outside_the_landing() {
+    let (mut h, fifo) = blue_cpu_map(TEX_START + TILED_BYTES);
+    h.p().land_red = h._ram.as_mut_ptr().wrapping_add(TEX_START);
+    h.p().bump_stamp = true;
+    assert_eq!(h.write(&fifo), 0);
+    let p = h.p();
+    assert_eq!((p.reports, p.generation, p.alias_rgba.len()), (1, 1, 2));
+    let blue = [0, 0, 255, 255].repeat(127 * 128);
+    assert!(p.alias_rgba.iter().all(|map| *map == blue));
+    assert_eq!(
+        unsafe { (*h.g).gpu.texture_bytes_hashed() },
+        3 * TILED_BYTES as u64
+    );
+}
+
+#[test]
+fn unreported_mem2_write_refreshes_the_other_bank_at_the_same_stamp() {
+    let mut fifo = mixed_fifo(false);
+    let image3 = fifo
+        .windows(5)
+        .position(|bytes| bytes == [0x61, 0x95, 0, 0x0e, 0x86])
+        .expect("map 1 image address");
+    fifo[image3 + 2] = 0x80;
+    let mut mem2 = vec![0; TEX_START + TILED_BYTES];
+    mem2[TEX_START..].as_chunks_mut::<2>().0.fill([0, 0x1f]);
+    let mut h = Harness::new();
+    h.enable();
+    unsafe { assert_eq!(rlfl_set_mem2(h.g, mem2.as_mut_ptr(), mem2.len()), 0) };
+    let p = h.p();
+    p.reject_resident = true;
+    p.land_red = mem2.as_mut_ptr().wrapping_add(TEX_START);
+    p.landing_override = Some((0, 0));
+    assert_eq!(h.write(&fifo), 0);
+    let p = h.p();
+    assert_eq!((p.reports, p.alias_rgba.len(), p.accepted), (1, 2, 1));
+    assert!(p.alias_rgba[0] == [0, 0, 255, 255].repeat(127 * 128));
+    assert!(p.alias_rgba[1] == [255, 0, 0, 255].repeat(127 * 128));
+}
+
+#[test]
+fn unrelated_landing_is_visible_with_precise_missing_or_invalid_metadata() {
+    let next = TEX_START + TILED_BYTES;
+    for (replace, report) in [
+        (false, None),
+        (true, None),
+        (false, Some((0, 0))),
+        (false, Some((u32::MAX, 32))),
+        (false, Some((0x1000_0000, 32))),
+        (false, Some((24 << 20, 32))),
+    ] {
+        let (mut h, fifo) = blue_cpu_map(next);
+        if replace {
+            unsafe { assert_eq!(rlfl_set_texture_views_v1(h.g, &h.cfg()), 0) };
+        }
+        h.p().land_red = h._ram.as_mut_ptr().wrapping_add(next);
+        h.p().landing_override = report;
+        assert_eq!(h.write(&fifo), 0);
+        let p = h.p();
+        assert_eq!(p.reports, usize::from(!replace));
+        assert_eq!((p.queries.len(), p.alias_rgba.len(), p.accepted), (1, 2, 1));
+        assert!(p.alias_rgba[0] == [0, 0, 255, 255].repeat(127 * 128));
+        assert!(p.alias_rgba[1] == [255, 0, 0, 255].repeat(127 * 128));
+    }
 }
 
 #[test]

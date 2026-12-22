@@ -29,7 +29,8 @@ const NO_EXP: u32 = -100_000i32 as u32;
 pub(crate) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
     Some(match i.mnemonic {
         "DADD" | "DMUL" | "DFMA" => arith(c, i),
-        "DSETP" => dsetp(c, i),
+        "DMNMX" => dmnmx(c, i),
+        "DSET" | "DSETP" => dsetp(c, i),
         "F2F" if i.has("F64") => f2f(c, i),
         _ => return None,
     })
@@ -116,15 +117,35 @@ fn arith(c: &mut Ctx, i: &Inst) -> Res<()> {
     store64(c, &i.ops[0], r)
 }
 
+/// Maxwell predicate true selects min. Preserve the selected bit pattern,
+/// including the sign of zero; only quiet B when both inputs are NaNs.
+fn dmnmx(c: &mut Ctx, i: &Inst) -> Res<()> {
+    let a = src64(c, &i.ops[1])?;
+    let b = src64(c, &i.ops[2])?;
+    let min = c.pred_operand(&i.ops[3])?;
+    let first_min = c.minmax_first(a, b, false);
+    let first_max = c.minmax_first(a, b, true);
+    let first = c.lor_sel(min, first_min, first_max);
+    let ordered = c.qsel(first, a, b);
+    let na = c.nan64(a);
+    let nb = c.nan64(b);
+    let qb = c.qk(op::BITWISE_OR, b, QUIET);
+    let when_nan = c.qsel(nb, qb, b);
+    let when_number = c.qsel(nb, a, ordered);
+    let result = c.qsel(na, when_nan, when_number);
+    store64(c, &i.ops[0], result)
+}
+
 /// DSETP: the comparison of two doubles combined with a predicate. MAX and
 /// MIN say whether the first source is the result of `fmax` or `fmin`
 /// (with `+0` above `-0`), and their second predicate whether both are NaN.
 fn dsetp(c: &mut Ctx, i: &Inst) -> Res<()> {
     let cmp = i.mods.first().copied().unwrap_or("");
     let bop = i.mods.get(1).copied().unwrap_or("AND");
-    let a = src64(c, &i.ops[2])?;
-    let b = src64(c, &i.ops[3])?;
-    let p = c.pred_operand(&i.ops[4])?;
+    let first_src = if i.mnemonic == "DSET" { 1 } else { 2 };
+    let a = src64(c, &i.ops[first_src])?;
+    let b = src64(c, &i.ops[first_src + 1])?;
+    let p = c.pred_operand(&i.ops[first_src + 2])?;
     let na = c.nan64(a);
     let nb = c.nan64(b);
     let any = c.lor(na, nb);
@@ -176,6 +197,16 @@ fn dsetp(c: &mut Ctx, i: &Inst) -> Res<()> {
         m => bad(format!("DSETP.{m}")),
     };
     let first = comb(c, r)?;
+    if i.mnemonic == "DSET" {
+        let yes = c.kc(if i.has("BF") {
+            1f32.to_bits()
+        } else {
+            u32::MAX
+        });
+        let no = c.kc(0);
+        let value = c.usel(first, yes, no);
+        return c.store_dst(&i.ops[0], value);
+    }
     let other = match second {
         Some(s) => comb(c, s)?,
         None => {

@@ -13,6 +13,13 @@ pub(super) fn install(_: &Path, _: &super::Offer) -> io::Result<()> {
     Err(io::Error::other("Updates are managed by iOS."))
 }
 
+#[cfg(target_arch = "wasm32")]
+pub(super) fn install(_: &Path, _: &super::Offer) -> io::Result<()> {
+    Err(io::Error::other(
+        "Updates arrive with the site; reload to activate them.",
+    ))
+}
+
 #[cfg(target_os = "linux")]
 fn stage(package: &Path, output: &Path, hash: &str) -> io::Result<()> {
     // Only the child opens the new executable for writing. A fork on another
@@ -44,12 +51,13 @@ pub fn stage_copy() -> io::Result<()> {
     copy_package(io::stdin().lock(), Path::new(&output))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_arch = "wasm32")))]
 fn stage(package: &Path, output: &Path, hash: &str) -> io::Result<()> {
     copy_package(fs::File::open(package)?, output)?;
     verify(output, hash)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn copy_package(mut file: impl io::Read, output: &Path) -> io::Result<()> {
     use std::io::Write;
     let mut stream = relift_cache::StreamWriter::new(output)?;
@@ -67,7 +75,7 @@ fn copy_package(mut file: impl io::Read, output: &Path) -> io::Result<()> {
 
 /// Keep the previous executable pinned on the destination volume until the
 /// new process presents its first frame. Never run the download in place.
-#[cfg(any(test, windows, target_os = "linux"))]
+#[cfg(any(all(test, not(target_arch = "wasm32")), windows, target_os = "linux"))]
 fn replace_file(
     dst: &Path,
     package: &Path,
@@ -127,6 +135,7 @@ fn replace_file(
     );
     Ok(())
 }
+#[cfg(not(target_arch = "wasm32"))]
 fn verify(path: &Path, hash: &str) -> io::Result<()> {
     if crate::downloads::sha256_of(path)? != hash {
         return Err(io::Error::other(
@@ -156,9 +165,14 @@ fn appimage(
 
 /// The child must actually present a frame. Successfully spawning a corrupt
 /// AppImage runtime or returning from `open` is not a successful restart.
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
 fn restart(path: &Path, version: &str) -> io::Result<()> {
-    use std::time::{Duration, Instant};
+    #[cfg(target_os = "linux")]
+    use rustix::process::{kill_process_group, waitid, Pid, Signal, WaitId, WaitIdOptions};
+    #[cfg(target_os = "linux")]
+    use std::os::unix::process::CommandExt;
+    use std::{process::Child, time::Duration};
+    use web_time::Instant;
     let temp = tempfile::Builder::new().prefix("relift-ready-").tempdir()?;
     let ready = temp.path().join("presented");
     let mut cmd = relift_proc::command(path);
@@ -168,10 +182,30 @@ fn restart(path: &Path, version: &str) -> io::Result<()> {
         .env_remove("APPIMAGE");
     #[cfg(windows)]
     cmd.env("RELIFT_LAUNCHER_PARENT", std::process::id().to_string());
+    #[cfg(target_os = "linux")]
+    cmd.process_group(0);
     let mut child = cmd.spawn()?;
+    #[cfg(target_os = "linux")]
+    let group = Pid::from_child(&child);
+    let stop_and_wait = |child: &mut Child| {
+        #[cfg(target_os = "linux")]
+        let _ = kill_process_group(group, Signal::KILL);
+        #[cfg(not(target_os = "linux"))]
+        let _ = child.kill();
+        child.wait()
+    };
     let until = Instant::now() + Duration::from_secs(45);
     loop {
-        if let Some(status) = child.try_wait()? {
+        #[cfg(target_os = "linux")]
+        let exited = waitid(
+            WaitId::Pid(group),
+            WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT,
+        )?
+        .is_some();
+        #[cfg(not(target_os = "linux"))]
+        let exited = child.try_wait()?.is_some();
+        if exited {
+            let status = stop_and_wait(&mut child)?;
             return Err(io::Error::other(format!("New launcher exited: {status}")));
         }
         if let Ok(s) = fs::read_to_string(&ready) {
@@ -187,8 +221,7 @@ fn restart(path: &Path, version: &str) -> io::Result<()> {
         }
         std::thread::park_timeout(Duration::from_millis(50));
     }
-    let _ = child.kill();
-    let _ = child.wait();
+    stop_and_wait(&mut child)?;
     Err(io::Error::other(
         "The new launcher did not confirm its version.",
     ))
@@ -216,7 +249,7 @@ fn retire_parent() {
     }
     // SAFETY: OpenProcess returned a new handle; no other owner exists.
     let parent = unsafe { OwnedHandle::from_raw_handle(raw) };
-    std::thread::spawn(move || {
+    crate::platform::tasks::threaded(move || {
         // SAFETY: parent remains live until this bounded wait returns.
         if unsafe { WaitForSingleObject(parent.as_raw_handle(), 60_000) } != WAIT_OBJECT_0 {
             return;
@@ -337,7 +370,7 @@ pub(super) fn install(package: &Path, offer: &super::Offer) -> io::Result<()> {
     }
     Ok(())
 }
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
     #[test]
@@ -410,6 +443,56 @@ mod tests {
             Ok(())
         })
         .unwrap();
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn rollback_disconnects_the_rejected_launcher_behind_its_runtime() {
+        use std::io::Read;
+        use std::os::unix::net::{UnixListener, UnixStream};
+        use std::time::Duration;
+
+        const SOCKET: &str = "RELIFT_TEST_RESTART_SOCKET";
+        const TEST: &str = "upgrade::replace::tests::rollback_disconnects_the_rejected_launcher_behind_its_runtime";
+        if let Some(path) = std::env::var_os(SOCKET) {
+            let mut connection = UnixStream::connect(path).unwrap();
+            connection
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            presented();
+            let _ = connection.read(&mut [0]);
+            return;
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("startup.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let dest = dir.path().join("installed");
+        let package = dir.path().join("candidate");
+        crate::fixture_file(&dest, b"old").unwrap();
+        let script = format!(
+            "#!/bin/sh\n{SOCKET}=\"${{0%/*}}/startup.sock\" /proc/{}/exe --exact {TEST} &\nwait\n",
+            std::process::id(),
+        );
+        crate::fixture_file(&package, script.as_bytes()).unwrap();
+        let hash = crate::downloads::sha256_of(&package).unwrap();
+        let err =
+            replace_file(&dest, &package, &hash, |path| restart(path, "different")).unwrap_err();
+        assert!(
+            err.to_string().contains("did not confirm its version"),
+            "{err}"
+        );
+        assert_eq!(fs::read(&dest).unwrap(), b"old");
+        let (mut connection, _) = listener.accept().unwrap();
+        connection
+            .set_read_timeout(Some(Duration::from_secs(1)))
+            .unwrap();
+        assert_eq!(
+            connection
+                .read(&mut [0])
+                .expect("rejected launcher still connected"),
+            0
+        );
     }
 
     #[test]

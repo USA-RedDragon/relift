@@ -38,7 +38,7 @@ static void make_root(char *out, size_t n)
     const char *tmp = getenv("TMPDIR");
     snprintf(out, n, "%s/relift-aoc-XXXXXX", tmp && *tmp ? tmp : "/tmp");
     if (!mkdtemp(out)) {
-        fprintf(stderr, "  mkdtemp %s failed\n", out);
+        t_note("  mkdtemp %s failed\n", out);
         exit(2);
     }
 }
@@ -58,7 +58,7 @@ static void make_addon(const char *root, uint64_t id, bool with_romfs)
     strcat(path, "/pack.dat");
     fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0 || write(fd, "dlc", 3) != 3) {
-        fprintf(stderr, "  cannot write %s\n", path);
+        t_note("  cannot write %s\n", path);
         exit(2);
     }
     close(fd);

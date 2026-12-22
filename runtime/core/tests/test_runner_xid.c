@@ -39,7 +39,13 @@ TEST(runner_xid_probe_passes_slowly)
     usleep(300000);
 }
 
-TEST(runner_fails_a_passing_test_whose_run_faulted_the_gpu)
+TEST(runner_xid_probe_skips_slowly)
+{
+    usleep(300000);
+    t_skip("synthetic prerequisite");
+}
+
+TEST(runner_fails_a_test_that_faulted_the_gpu_even_if_it_skipped)
 {
 #if defined(__linux__) && !defined(__ANDROID__)
     if (getenv("RELIFT_TEST_KLOG"))
@@ -63,18 +69,28 @@ TEST(runner_fails_a_passing_test_whose_run_faulted_the_gpu)
     CHECK_EQ(chmod(script, 0700), 0);
     CHECK_EQ(setenv("RELIFT_XID_TEST_SCRIPT", script, 1), 0);
     CHECK_EQ(setenv("RELIFT_XID_TEST_SELF", self, 1), 0);
-    FILE *f = popen("RELIFT_TEST_KLOG='\"$RELIFT_XID_TEST_SCRIPT\"' "
-                    "\"$RELIFT_XID_TEST_SELF\" runner_xid_probe_passes_slowly 2>&1", "r");
-    CHECK(f != NULL);
-    char out[8192];
-    size_t n = fread(out, 1, sizeof out - 1, f);
-    out[n] = 0;
-    int st = pclose(f);
+    for (unsigned skip = 0; skip < 2; skip++) {
+        const char *probe = skip ? "runner_xid_probe_skips_slowly" : "runner_xid_probe_passes_slowly";
+        CHECK_EQ(setenv("RELIFT_XID_TEST_PROBE", probe, 1), 0);
+        FILE *f = popen("RELIFT_TEST_KLOG='\"$RELIFT_XID_TEST_SCRIPT\"' "
+                        "\"$RELIFT_XID_TEST_SELF\" \"$RELIFT_XID_TEST_PROBE\" 2>&1", "r");
+        CHECK(f != NULL);
+        char out[8192], fault[160];
+        size_t n = fread(out, 1, sizeof out - 1, f);
+        out[n] = 0;
+        int st = pclose(f);
+        snprintf(fault, sizeof fault, "FAIL %s faulted the GPU: NVIDIA Xid 69", probe);
+        CHECK(strstr(out, fault) != NULL);
+        CHECK(strstr(out, "1 tests, 1 failed (filters:") != NULL);
+        CHECK(strstr(out, "ALL TESTS SKIPPED") == NULL);
+        CHECK(WIFEXITED(st));
+        CHECK_EQ(WEXITSTATUS(st), 1);
+    }
+    unsetenv("RELIFT_XID_TEST_PROBE");
     unsetenv("RELIFT_XID_TEST_SELF");
     unsetenv("RELIFT_XID_TEST_SCRIPT");
     remove(script);
-    CHECK(strstr(out, "FAIL runner_xid_probe_passes_slowly faulted the GPU: NVIDIA Xid 69") != NULL);
-    CHECK(strstr(out, "1 tests, 1 failed") != NULL);
-    CHECK(st != 0);
+#else
+    t_skip("requires Linux kernel log attribution");
 #endif
 }

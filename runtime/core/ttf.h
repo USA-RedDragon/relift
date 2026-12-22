@@ -18,6 +18,7 @@ typedef struct rl_ttf {
     const uint8_t *d;
     size_t n;
     uint32_t glyf, loca, hmtx, cmap;
+    size_t glyf_size, loca_size;
     uint16_t cmap_format;
     bool loca_long;
     uint16_t upem, nglyphs, nmetrics;

@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { shared } from '../shared.js';
+import { EventRing, KIND } from '../events.js';
+
+const page = new EventTarget();
+globalThis.window = globalThis;
+globalThis.document = { baseURI: new URL('../', import.meta.url).href, hidden: false };
+globalThis.location = new URL(document.baseURI);
+globalThis.addEventListener = page.addEventListener.bind(page);
+await import('../bridge.js');
+const { relift_run_keys } = await import('../bridge.js?snippet');
+
+test('hide and pagehide request a guest save without stopping play', () => {
+  const run = shared().run = { ctl: new Int32Array(new SharedArrayBuffer(20)), events: new EventRing(new SharedArrayBuffer(EventRing.bytes(16))) };
+  document.hidden = true;
+  page.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(Atomics.exchange(run.ctl, 4, 0), 1);
+  assert.equal(Atomics.load(run.ctl, 2), 0);
+  page.dispatchEvent(new Event('pagehide'));
+  assert.equal(Atomics.exchange(run.ctl, 4, 0), 1);
+  document.hidden = false;
+  page.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(Atomics.load(run.ctl, 4), 0);
+});
+
+for (const pointerType of ['pen', 'touch', 'mouse']) {
+  for (const loss of ['blur', 'visibilitychange']) {
+    test(`${pointerType}: ${loss} cancels without repaint and held motion cannot restore contact`, () => {
+      const run = shared().run = {
+        ctl: new Int32Array(new SharedArrayBuffer(16)),
+        events: new EventRing(new SharedArrayBuffer(EventRing.bytes(16))),
+        area: { x: 0, y: 0, w: 200, h: 200 }, scale: 1,
+      };
+      const pointer = (type, buttons = 1) => page.dispatchEvent(Object.assign(new Event(type), {
+        pointerType, pointerId: 7, clientX: 15, clientY: 20, buttons, button: 0, isPrimary: true,
+      }));
+      const contact = 0x60801001;
+      pointer('pointerdown');
+      relift_run_keys(run, contact);
+      assert.equal(run.ctl[1], contact);
+      run.events.drain();
+      const wake = run.ctl[0];
+      document.hidden = loss === 'visibilitychange';
+      page.dispatchEvent(new Event(loss));
+      assert.equal(run.ctl[1], 1, 'release contact and coordinates, retain pad');
+      assert.ok(run.ctl[0] > wake);
+      const cancel = new DataView(run.events.drain().buffer);
+      assert.equal(cancel.getInt32(8, true), pointerType === 'mouse' ? KIND.pointer : KIND.touch);
+      assert.equal(cancel.getInt32(12, true), pointerType === 'mouse' ? 3 : (7 << 2) | 3);
+      document.hidden = false;
+      page.dispatchEvent(new Event('visibilitychange'));
+      page.dispatchEvent(new Event('focus'));
+      pointer('pointermove');
+      relift_run_keys(run, contact | (4 << 16));
+      assert.equal(run.ctl[1], 1);
+      assert.equal(run.events.drain().length, 0);
+      pointer('pointerup', 0);
+      pointer('pointerdown');
+      relift_run_keys(run, contact);
+      assert.equal(run.ctl[1], contact);
+      page.dispatchEvent(new Event('visibilitychange'));
+      assert.equal(run.ctl[1], contact, 'visible is not a loss');
+      pointer('pointerup', 0);
+      relift_run_keys(run, 0);
+      assert.equal(run.ctl[1], 0);
+    });
+  }
+}

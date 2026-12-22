@@ -52,6 +52,100 @@ int64_t rl_fg_interval(rl_fg_pacer *p, int64_t completed)
     return interval > 0 ? interval : 0;
 }
 
+uint32_t rl_fg_source_hint(uint32_t hz, uint32_t shown, bool fixed)
+{
+    return fixed && shown == 1 ? hz : 0;
+}
+
+bool rl_fg_near_divisor(int64_t frame, int64_t refresh, uint32_t shown)
+{
+    if (shown != 1 || refresh <= 0 || frame <= 0)
+        return false;
+    int64_t rem = frame % refresh;
+    return rem <= frame / 32 || refresh - rem <= frame / 32;
+}
+
+int64_t rl_fg_source_slot(int64_t last, int64_t now, int64_t refresh, uint32_t hz)
+{
+    if (!hz || refresh <= 0)
+        return 0;
+    int64_t frame = 1000000000 / hz;
+    int64_t period = ((frame + refresh / 2) / refresh) * refresh;
+    if (!period || !rl_fg_near_divisor(frame, refresh, 1))
+        return 0;
+    if (!last || now - last >= period * 2 || last > now)
+        return now;
+    return last + period;
+}
+
+int64_t rl_fg_display_time(int64_t last, int64_t now, int64_t refresh, uint32_t hz)
+{
+    if (!hz || refresh <= 0)
+        return 0;
+
+    int64_t lead = 3 * refresh, frame = 1000000000 / hz;
+    int64_t target = now + (lead < frame ? lead : frame);
+    int64_t due = rl_fg_source_slot(last, target, refresh, hz);
+    return due && llabs(due - target) > refresh ? target : due;
+}
+
+const rl_fg_target *rl_fg_target_for(const rl_fg_target *slots, size_t count, int64_t now, int64_t due)
+{
+    if (count < 2)
+        return NULL;
+    int64_t tick = slots[1].expected - slots[0].expected;
+    for (size_t i = 0; i < count; i++)
+        if (slots[i].deadline > now && slots[i].deadline - now <= tick && slots[i].expected >= due)
+            return &slots[i];
+    return NULL;
+}
+
+const rl_fg_target *rl_fg_target_after(const rl_fg_target *slots, size_t count, int64_t now, int64_t previous, int64_t period)
+{
+    if (count < 2 || previous <= 0 || period <= 0)
+        return NULL;
+    int64_t tick = slots[1].expected - slots[0].expected;
+    for (size_t i = 0; i < count; i++) {
+        if (slots[i].expected < previous + period - tick / 2 || slots[i].deadline <= now)
+            continue;
+        return slots[i].deadline - now <= tick ? &slots[i] : NULL;
+    }
+    return NULL;
+}
+
+int64_t rl_fg_observed_tick(int64_t nominal, int64_t previous, int64_t actual)
+{
+    if (nominal <= 0 || previous <= 0 || actual <= previous || actual - previous >= RL_FG_HITCH_NS)
+        return nominal;
+    int64_t gap = actual - previous;
+    int64_t count = (gap + nominal / 2) / nominal;
+    if (!count || llabs(gap / count - nominal) > nominal / 32)
+        return nominal;
+    return gap / count;
+}
+
+int64_t rl_fg_timeline_slot(int64_t last, int64_t now, int64_t refresh, uint32_t hz, int64_t display, int64_t deadline)
+{
+    if (!hz || refresh <= 0 || deadline <= 0 || deadline >= display || llabs(display - now) > RL_FG_HITCH_NS)
+        return 0;
+    int64_t period = rl_fg_source_slot(1, 1, refresh, hz) - 1;
+    if (period < 4 * refresh)
+        return 0;
+
+    if (last) {
+        int64_t delta = last + period - display;
+        int64_t ticks = (delta + (delta < 0 ? -refresh : refresh) / 2) / refresh;
+        int64_t latch = deadline + ticks * refresh;
+        if (latch > now && latch <= now + 3 * refresh)
+            return display + ticks * refresh;
+
+        if (latch <= now && now - latch < period)
+            return display + (ticks + (now - latch) / refresh + 1) * refresh;
+    }
+    int64_t margin = now + refresh * 3 / 4 - deadline;
+    return display + ((margin + (margin > 0 ? refresh - 1 : 0)) / refresh) * refresh;
+}
+
 int64_t rl_fg_display_period(int64_t frame, int64_t refresh, uint32_t shown, bool variable)
 {
     if (variable || frame <= 0 || refresh <= 0)
@@ -121,7 +215,9 @@ uint32_t rl_fg_shown(uint32_t choice, int64_t frame_ns, int64_t refresh_ns)
     if (refresh_ns <= 0)
         refresh_ns = 16666667;
     int64_t n = (frame_ns + refresh_ns / 2) / refresh_ns;
-    return n < 1 ? 1 : n > (int64_t)RL_FG_MADE_MAX + 1 ? RL_FG_MADE_MAX + 1 : (uint32_t)n;
+    uint32_t shown = n < 1 ? 1 : n > (int64_t)RL_FG_MADE_MAX + 1 ? RL_FG_MADE_MAX + 1 : (uint32_t)n;
+    rl_fg_publish_auto_multiplier(shown);
+    return shown;
 }
 
 int64_t rl_fg_lead(int64_t frame_ns, uint32_t shown)
@@ -133,6 +229,70 @@ void rl_fg_dues(int64_t last, int64_t now, int64_t lead, uint32_t shown, int64_t
 {
     for (uint32_t k = 0; k < shown; k++)
         due[k] = last + (now - last) * (int64_t)(k + 1) / (int64_t)shown + lead;
+}
+
+int64_t rl_fg_align(int64_t delay, int64_t due, int64_t flip, int64_t refresh, bool flips)
+{
+    if (flips && refresh > 0 && flip && due > flip && due - flip < RL_FG_HITCH_NS)
+        delay += (refresh / 2 - (due - flip) % refresh) / 4;
+    return delay;
+}
+
+static int compare_gap(const void *a, const void *b)
+{
+    int64_t x = *(const int64_t *)a, y = *(const int64_t *)b;
+    return (x > y) - (x < y);
+}
+
+bool rl_fg_fifo_update(rl_fg_fifo *f, bool fifo, int64_t at, int64_t period)
+{
+    if (period <= 0) {
+        *f = (rl_fg_fifo){ 0 };
+        return false;
+    }
+    if (f->retry_at) {
+        if (fifo || at < f->retry_at)
+            return true;
+        rl_log(RL_LOG_INFO, "present", "mailbox -> fifo probe after %.2f s, grid %.2f ms",
+               (at - f->last) / 1e9, period / 1e6);
+        *f = (rl_fg_fifo){ .period = period, .probing = true };
+    }
+    if (!fifo)
+        return false;
+    if (period != f->period)
+        *f = (rl_fg_fifo){ .period = period, .probing = f->probing };
+    int64_t last = f->last;
+    f->last = at;
+    if (!last)
+        return false;
+
+    f->gaps[f->cursor] = at - last;
+    f->cursor = (f->cursor + 1) % RL_FG_FIFO_WINDOW;
+    if (f->count < 24)
+        f->count++;
+    if (f->count < RL_FG_FIFO_WINDOW)
+        return false;
+    int64_t sorted[RL_FG_FIFO_WINDOW];
+    memcpy(sorted, f->gaps, sizeof sorted);
+    qsort(sorted, RL_FG_FIFO_WINDOW, sizeof sorted[0], compare_gap);
+    int64_t median = sorted[RL_FG_FIFO_WINDOW / 2];
+    f->slow = median > period + period / 2 ? f->slow + 1 : 0;
+    if (f->probing) {
+        f->healthy = llabs(median - period) <= period * 15 / 100 ? f->healthy + 1 : 0;
+        if (f->healthy >= 5) {
+            f->probing = false;
+            rl_log(RL_LOG_INFO, "present", "fifo probe kept: p50 %.2f ms, grid %.2f ms, %u healthy windows",
+                   median / 1e6, period / 1e6, f->healthy);
+        }
+    }
+    if (f->slow >= 3 || (f->probing && f->count >= 24)) {
+        unsigned seconds = f->probing ? 60 : 10;
+        f->retry_at = at + seconds * 1000000000ll;
+        rl_log(RL_LOG_INFO, "present", "%s -> mailbox: p50 %.2f ms, grid %.2f ms, retry in %u s",
+               f->probing ? "fifo probe" : "fifo", median / 1e6, period / 1e6, seconds);
+        return true;
+    }
+    return false;
 }
 
 int64_t rl_fg_smooth(int64_t avg, int64_t sample)
@@ -317,9 +477,9 @@ static void stats_flush(int64_t now)
     }
     uint32_t *b = S.history.breaks;
     rl_log(RL_LOG_INFO, "present", "FI history in %.3f s: continued %u, start %u, hitch %u, missing field %u, "
-           "resize %u, failed %u, motion source changed %u, missed image %u", secs, b[RL_FG_CONTINUE],
+           "resize %u, failed %u, motion source changed %u, missed image %u, HUD unavailable %u", secs, b[RL_FG_CONTINUE],
            b[RL_FG_START], b[RL_FG_HITCH], b[RL_FG_NO_FIELD], b[RL_FG_SIZE], b[RL_FG_FAILED], b[RL_FG_SOURCE],
-           b[RL_FG_MISSED]);
+           b[RL_FG_MISSED], b[RL_FG_HUD]);
     memset(b, 0, sizeof S.history.breaks);
     S.since = now;
     S.made = S.game = S.on_time = S.skipped = 0;
@@ -354,7 +514,7 @@ void rl_fg_note_skip(rl_fg_break why)
     S.skipped++;
     static const char *const reasons[RL_FG_BREAKS] = {
         [RL_FG_START] = "no game frame before", [RL_FG_HITCH] = "a hitch", [RL_FG_NO_FIELD] = "no motion",
-        [RL_FG_SIZE] = "the size changed", [RL_FG_FAILED] = "the make failed"
+        [RL_FG_SIZE] = "the size changed", [RL_FG_FAILED] = "the make failed", [RL_FG_HUD] = "the HUD pass was unavailable"
     };
     if (S.seeded && why == RL_FG_FAILED)
         S.skip_why = "seeding frame history";
@@ -489,8 +649,8 @@ static struct {
     /** @brief FidelityFX frame interpolation, its output (RGBA16F, blitted into the made frame) and a zero field. */
     rl_ffxfi *fi;
     bool fi_failed;
-    rl_ffx_image fi_out, zero;
-    uint32_t fi_out_w, fi_out_h, zero_w, zero_h;
+    rl_ffx_image fi_out, fi_alternate, zero;
+    uint32_t fi_out_w, fi_out_h, fi_alt_w, fi_alt_h, zero_w, zero_h;
     /** @brief The current and previous HUD-less frames in the presented frames' format, as FidelityFX compares them. */
     made_image hl[2];
 
@@ -805,7 +965,7 @@ static int32_t cap_entry(void)
 
 static void capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_inputs *in, bool tentative)
 {
-    if (!d || !cmd || !in || rl_setting_enum("video.frame_generation") == RL_FG_OFF)
+    if (!d || !cmd || !in || !rl_fg_wanted())
         return;
     bool motion = in->motion.handle != 0, depth = in->depth.handle != 0;
     uint32_t rw = in->in.width, rh = in->in.height;
@@ -971,6 +1131,11 @@ bool rl_fg_still_is_field(uint32_t method) { return method == RL_FG_METHOD_DLSSG
 
 bool rl_fg_wanted(void)
 {
+#ifdef __ANDROID__
+    static rl_setting_cache method;
+    if (rl_setting_cached("video.frame_generation_method", RL_SETTING_ENUM, &method) == RL_FG_METHOD_ADRENO)
+        return false;
+#endif
     static rl_setting_cache generation;
     return rl_setting_cached("video.frame_generation", RL_SETTING_ENUM, &generation) != RL_FG_OFF;
 }
@@ -1124,6 +1289,28 @@ static rlvk_handle nearness_view(rlvk_handle image)
     return G.vk.vkCreateImageView(G.vk.device, &vi, NULL, &v) == RLVK_SUCCESS ? v : 0;
 }
 
+static float ffx_phase(const float *phase, uint32_t k, uint32_t made)
+{
+    return phase ? phase[k] : (float)(k + 1) / (float)(made + 1);
+}
+
+static void ffx_to_made(uint64_t cmd, const rl_ffx_image *src, const made_image *m)
+{
+    const uint32_t rd = RLVK_ACCESS_TRANSFER_READ_BIT;
+    to_layout(cmd, src->image, RLVK_IMAGE_LAYOUT_GENERAL, RLVK_IMAGE_LAYOUT_GENERAL, RW, rd);
+    to_layout(cmd, m->image, RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
+              RLVK_ACCESS_TRANSFER_WRITE_BIT);
+    rlvk_image_blit b = { .srcSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                          .srcOffsets = { { 0, 0, 0 }, { (int32_t)m->w, (int32_t)m->h, 1 } },
+                          .dstSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                          .dstOffsets = { { 0, 0, 0 }, { (int32_t)m->w, (int32_t)m->h, 1 } } };
+    G.vk.vkCmdBlitImage(cmd, src->image, RLVK_IMAGE_LAYOUT_GENERAL, m->image, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                        1, &b, RLVK_FILTER_NEAREST);
+    to_layout(cmd, m->image, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+              RLVK_ACCESS_TRANSFER_WRITE_BIT, rd);
+    to_layout(cmd, src->image, RLVK_IMAGE_LAYOUT_GENERAL, RLVK_IMAGE_LAYOUT_GENERAL, rd, RW);
+}
+
 /**
  * @brief rl_fg_make with FidelityFX frame interpolation (lock held, started, views dropped): the field (or, for optical
  * flow alone, a zero field) as the game's motion and nearness, prev and cur bound as they are; the frame half-way is
@@ -1132,6 +1319,24 @@ static rlvk_handle nearness_view(rlvk_handle image)
 static bool ffx_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame *prev, const rl_fg_frame *cur,
                      uint32_t made, const float *phase, uint64_t out[RL_FG_MADE_MAX])
 {
+    const field *pf = &G.ring[f->previous % RING];
+    bool previous_valid = f->previous && pf->number == f->previous;
+    bool named_ui = prev->hud_field || cur->hud_field;
+    if (named_ui && (!cur->hud_field || cur->hud_field != f->number || !prev->hud_field ||
+                     prev->hud_field != f->previous))
+        return false;
+    bool explicit_ui = named_ui || f->has_ui || (previous_valid && pf->has_ui);
+    bool hudless = f->has_hudless && previous_valid && pf->has_hudless &&
+                   f->hl_w == cur->width && f->hl_h == cur->height && pf->hl_w == cur->width && pf->hl_h == cur->height;
+    if (explicit_ui && (!hudless || !f->has_ui || !pf->has_ui))
+        return false;
+    bool use_prev_ui = false, use_cur_ui = false;
+    for (uint32_t k = 0; explicit_ui && k < made; k++) {
+        float t = ffx_phase(phase, k, made);
+        use_prev_ui |= t >= 0.25f && t < 0.5f;
+        use_cur_ui |= t >= 0.5f && t < 0.75f;
+    }
+    bool alternate = use_prev_ui && use_cur_ui;
     if (!G.fi && !G.fi_failed) {
         G.fi = rl_ffxfi_new(&G.dev);
         G.fi_failed = !G.fi;
@@ -1146,10 +1351,16 @@ static bool ffx_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame 
     if (!flow && f->tentative && !rl_ffxfi_has_optical_flow(G.fi))
         return false;
     rl_ffxfi_retire(G.fi);
-    bool out_fresh = false, zero_fresh = false;
+    bool out_fresh = false, zero_fresh = false, alt_fresh = false;
+    bool copy_scenes = hudless && plain_fit(&G.hl[0], cur->width, cur->height, cur->format, f->linear_scene) &&
+                       plain_fit(&G.hl[1], cur->width, cur->height, cur->format, pf->linear_scene);
+    if (explicit_ui && !copy_scenes)
+        return false;
     if (!fit_image(&G.fi_out, &G.fi_out_w, &G.fi_out_h, cur->width, cur->height, &out_fresh) ||
         (flow && !fit_image(&G.zero, &G.zero_w, &G.zero_h, cur->width, cur->height, &zero_fresh)) ||
-        !made_fit(&G.made[0], cur->width, cur->height, cur->format))
+        !made_fit(&G.made[0], cur->width, cur->height, cur->format) ||
+        (alternate && (!made_fit(&G.made[1], cur->width, cur->height, cur->format) ||
+                       !fit_image(&G.fi_alternate, &G.fi_alt_w, &G.fi_alt_h, cur->width, cur->height, &alt_fresh))))
         return false;
     const rl_ffx_image *motion = flow ? &G.zero : &f->im;
     uint32_t rw = flow ? cur->width : f->w, rh = flow ? cur->height : f->h;
@@ -1160,6 +1371,8 @@ static bool ffx_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame 
         return false;
     if (out_fresh)
         to_layout(cmd, G.fi_out.image, RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_GENERAL, 0, RW);
+    if (alt_fresh)
+        to_layout(cmd, G.fi_alternate.image, RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_GENERAL, 0, RW);
     if (zero_fresh) {
         to_layout(cmd, G.zero.image, RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_GENERAL, 0,
                   RLVK_ACCESS_TRANSFER_WRITE_BIT);
@@ -1182,10 +1395,6 @@ static bool ffx_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame 
         .motion_scale = { (float)rw, (float)rh },
         .depth_inverted = true,
     };
-    /* The frames without their UI, where the upscaler's output was kept for this field and the one before. */
-    const field *pf = &G.ring[f->previous % RING];
-    bool hudless = f->has_hudless && pf->number == f->previous && pf->has_hudless &&
-                   f->hl_w == cur->width && f->hl_h == cur->height && pf->hl_w == cur->width && pf->hl_h == cur->height;
     pthread_mutex_lock(&S.mu);
     bool continuous = rl_fg_history_begin(&S.history, prev->image, flow) == RL_FG_CONTINUE;
     pthread_mutex_unlock(&S.mu);
@@ -1209,15 +1418,20 @@ static bool ffx_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame 
     };
     /* The last pass keeps the real pixel wherever it differs from the scene, so compare both
      * pictures at the precision and transfer function of the real frame. */
-    if (hudless && plain_fit(&G.hl[0], cur->width, cur->height, cur->format, f->linear_scene) &&
-        plain_fit(&G.hl[1], cur->width, cur->height, cur->format, pf->linear_scene)) {
+    if (copy_scenes) {
         blit_into(cmd, f->hudless.image, &G.hl[0]);
         blit_into(cmd, pf->hudless.image, &G.hl[1]);
         rl_ffx_barrier(&G.vk, cmd, RLVK_PIPELINE_STAGE_TRANSFER_BIT, RLVK_ACCESS_TRANSFER_WRITE_BIT,
                        RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | RLVK_PIPELINE_STAGE_TRANSFER_BIT,
                        RLVK_ACCESS_SHADER_READ_BIT | RLVK_ACCESS_TRANSFER_READ_BIT);
         fin.hudless_encoded = G.hl[0].encode;
-        fin.ui = f->has_ui ? f->ui.view : 0;
+        fin.ui = explicit_ui ? (use_prev_ui && !use_cur_ui ? pf->ui.view : f->ui.view) : 0;
+        if (alternate) {
+            fin.alternate_ui = pf->ui.view;
+            fin.alternate_out = fin.out;
+            fin.alternate_out.image = G.fi_alternate.image;
+            fin.alternate_out.handle = G.fi_alternate.view;
+        }
         fin.hudless = (rl_upscale_image){ .handle = G.hl[0].view, .width = cur->width, .height = cur->height,
                                           .image = G.hl[0].image, .format = cur->format };
         fin.previous = (rl_upscale_image){ .handle = G.hl[1].view, .width = cur->width, .height = cur->height };
@@ -1232,6 +1446,7 @@ static bool ffx_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame 
         prime.hudless = hudless ? fin.previous : (rl_upscale_image){ 0 };
         prime.previous = hudless ? fin.previous : prime.color;
         prime.ui = 0;
+        prime.alternate_ui = 0;
         prime.reset = true;
         ok = rl_ffxfi_prepare(G.fi, cmd, &pin) && rl_ffxfi_dispatch(G.fi, cmd, &prime);
         fin.reset = false;
@@ -1246,24 +1461,12 @@ static bool ffx_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame 
     pthread_mutex_unlock(&S.mu);
     if (!ok)
         return false;
-    made_image *m = &G.made[0];
-    rl_ffx_barrier(&G.vk, cmd, RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, RW, RLVK_PIPELINE_STAGE_TRANSFER_BIT, rd);
-    to_layout(cmd, m->image, RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
-              RLVK_ACCESS_TRANSFER_WRITE_BIT);
-    rlvk_image_blit b = { .srcSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
-                          .srcOffsets = { { 0, 0, 0 }, { (int32_t)cur->width, (int32_t)cur->height, 1 } },
-                          .dstSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
-                          .dstOffsets = { { 0, 0, 0 }, { (int32_t)cur->width, (int32_t)cur->height, 1 } } };
-    G.vk.vkCmdBlitImage(cmd, G.fi_out.image, RLVK_IMAGE_LAYOUT_GENERAL, m->image, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                        1, &b, RLVK_FILTER_NEAREST);
-    to_layout(cmd, m->image, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-              RLVK_ACCESS_TRANSFER_WRITE_BIT, rd);
-    to_layout(cmd, G.fi_out.image, RLVK_IMAGE_LAYOUT_GENERAL, RLVK_IMAGE_LAYOUT_GENERAL, rd, RW);
-    /* FidelityFX makes the frame at 1/2 only: a sample at another phase shows the nearest of the frame before, that
-     * one and the new frame. */
+    ffx_to_made(cmd, &G.fi_out, &G.made[0]);
+    if (alternate)
+        ffx_to_made(cmd, &G.fi_alternate, &G.made[1]);
     for (uint32_t k = 0; k < made; k++) {
-        float t = phase ? phase[k] : (float)(k + 1) / (float)(made + 1);
-        out[k] = t < 0.25f ? prev->image : t >= 0.75f ? cur->image : m->image;
+        float t = ffx_phase(phase, k, made);
+        out[k] = t < 0.25f ? prev->image : t >= 0.75f ? cur->image : G.made[alternate && t < 0.5f].image;
     }
     return true;
 }
@@ -1359,6 +1562,17 @@ static bool vendor_pixels(uint64_t cmd, vendor_fg *v)
     return true;
 }
 
+static bool vendor_hud_pair(const field *f, const rl_fg_frame *prev, const rl_fg_frame *cur)
+{
+    if (!prev->hud_field && !cur->hud_field)
+        return true;
+    if (!f->previous || prev->hud_field != f->previous || !f->number || cur->hud_field != f->number)
+        return false;
+    const field *pf = &G.ring[f->previous % RING];
+    return pf->number == f->previous && f->has_hudless && pf->has_hudless && f->has_ui && pf->has_ui &&
+           f->hl_w == cur->width && f->hl_h == cur->height && pf->hl_w == prev->width && pf->hl_h == prev->height;
+}
+
 /**
  * @brief A provider owns history across calls. One dispatch per presenter fence, including the reset frame. The kind
  * that wants the real inputs (DLSS) gets the presentation slot as the back buffer, the game's depth
@@ -1370,6 +1584,8 @@ static bool vendor_pixels(uint64_t cmd, vendor_fg *v)
 static bool vendor_make(rl_vendor_kind kind, uint64_t cmd, const field *f, bool flow, const rl_fg_frame *prev,
                         const rl_fg_frame *cur, uint64_t *out)
 {
+    if (!vendor_hud_pair(f, prev, cur))
+        return false;
     vendor_fg *v = &G.vendor[kind == RL_VENDOR_DLSSGFG];
     const bool real = kind == RL_VENDOR_DLSSGFG;
     made_image *m = &G.made[0];
@@ -1568,6 +1784,7 @@ void rl_fg_reset(void)
         vendor_drop(&G.vendor[1]);
         rl_ffxfi_free(G.fi);
         rl_ffx_image_free(&G.vk, &G.fi_out);
+        rl_ffx_image_free(&G.vk, &G.fi_alternate);
         rl_ffx_image_free(&G.vk, &G.zero);
         for (uint32_t i = 0; i < 2; i++) {
             if (G.hl[i].view)

@@ -7,6 +7,7 @@
  */
 #include "hos.h"
 #include "nvn_priv.h"
+#include "nvn_test_draw.h"
 #include "nvn_test_vm.h"
 #include "nvn_vk.h"
 #include "runner.h"
@@ -219,7 +220,8 @@ enum read_kind { READ_FLOAT, READ_UINT, READ_SINT };
  * that a program fetching them reads the channels in expect, which are what the guest's bytes mean.
  */
 static void fetch_texels(uint32_t format, uint64_t pool, uint64_t tex, const void *texels, uint32_t bpt,
-                         bool exact, enum read_kind kind, const nvn_view *override, void *got, bool *done)
+                         bool exact, enum read_kind kind, const nvn_view *override, void *got, bool *done,
+                         bool attachment_only)
 {
     *done = false;
     VkImageAspectFlags aspect;
@@ -228,10 +230,17 @@ static void fetch_texels(uint32_t format, uint64_t pool, uint64_t tex, const voi
     if (host == VK_FORMAT_UNDEFINED)
         return;
     nvn_probes probes;
-    bool have_vk = nvn_vk_probes(&probes);
-    CHECK(have_vk);
+    bool have_vk = T_NEED_NVN(&probes);
     if (!have_vk)
         return;
+    bool attach = exact;
+    if (format == 0x98) {
+        VkFormatProperties fp;
+        VK(vkGetPhysicalDeviceFormatProperties)(g.phys, host, &fp);
+        attach &= (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) != 0;
+        if (attachment_only && !T_NEED_FEATURE("R5G5B5A1 color attachments", attach))
+            return;
+    }
     static rl_ctx c;
     static uint8_t mem[0x10000];
     nvn_test_guest_memory(mem, sizeof mem);
@@ -257,17 +266,19 @@ static void fetch_texels(uint32_t format, uint64_t pool, uint64_t tex, const voi
     if (!v)
         return;
     /* Only a format in the guest's own bit order is a render target: an attachment view takes no swizzle. */
-    CHECK_EQ(!!(v->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT), exact);
+    CHECK_EQ(!!(v->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT), attach);
     CHECK(nvn_vk_flush(&r));
-    VkImageView view = nvn_vk_view(v, VK_IMAGE_VIEW_TYPE_2D, override);
-    CHECK(view != NULL);
-    const uint32_t *spv = kind == READ_UINT ? fetchrow_u_spv : kind == READ_SINT ? fetchrow_i_spv : fetchrow_spv;
-    size_t size = kind == READ_UINT ? sizeof fetchrow_u_spv : kind == READ_SINT ? sizeof fetchrow_i_spv : sizeof fetchrow_spv;
-    bool fetched = view && fetch_row_with(spv, size, view, 4, got);
-    if (override && view)
-        VK(vkDestroyImageView)(g.dev, view, NULL);
-    CHECK(fetched);
-    if (format >= 0x95 && format <= 0x9c) {
+    if (!attachment_only) {
+        VkImageView view = nvn_vk_view(v, VK_IMAGE_VIEW_TYPE_2D, override);
+        CHECK(view != NULL);
+        const uint32_t *spv = kind == READ_UINT ? fetchrow_u_spv : kind == READ_SINT ? fetchrow_i_spv : fetchrow_spv;
+        size_t size = kind == READ_UINT ? sizeof fetchrow_u_spv : kind == READ_SINT ? sizeof fetchrow_i_spv : sizeof fetchrow_spv;
+        bool fetched = view && fetch_row_with(spv, size, view, 4, got);
+        if (override && view)
+            VK(vkDestroyImageView)(g.dev, view, NULL);
+        CHECK(fetched);
+    }
+    if (format >= 0x95 && format <= 0x9c && (format != 0x98 || attachment_only)) {
         /* An attachment clear of logical red must land in the guest's red bits, not its blue bits. */
         const float red[4] = { 1, 0, 0, 1 };
         uint8_t val[16];
@@ -287,7 +298,7 @@ static void fetch_texels(uint32_t format, uint64_t pool, uint64_t tex, const voi
         }
     }
     CHECK(nvn_vk_flush(&r));
-    *done = fetched;
+    *done = true;
 }
 
 static void texels_read_as_the_guest_means(uint32_t format, uint64_t pool, uint64_t tex, const void *texels,
@@ -295,13 +306,13 @@ static void texels_read_as_the_guest_means(uint32_t format, uint64_t pool, uint6
 {
     float got[4][4];
     bool done;
-    fetch_texels(format, pool, tex, texels, bpt, exact, READ_FLOAT, NULL, got, &done);
+    fetch_texels(format, pool, tex, texels, bpt, exact, READ_FLOAT, NULL, got, &done, false);
     if (!done)
         return;
     for (uint32_t t = 0; t < 4; t++)
         for (uint32_t ch = 0; ch < 4; ch++) {
             if (fabsf(got[t][ch] - expect[t][ch]) > 2e-3f)
-                fprintf(stderr, "format %u texel %u channel %u: read %f, the guest's value is %f\n", format, t, ch,
+                t_note("format %u texel %u channel %u: read %f, the guest's value is %f\n", format, t, ch,
                         got[t][ch], expect[t][ch]);
             CHECK(fabsf(got[t][ch] - expect[t][ch]) <= 2e-3f);
         }
@@ -312,7 +323,7 @@ static void texels_read_as_the_guest_integers(uint32_t format, uint64_t pool, ui
 {
     uint32_t got[4][4];
     bool done;
-    fetch_texels(format, pool, tex, texels, bpt, bpt != 3 && bpt != 6 && bpt != 12, kind, NULL, got, &done);
+    fetch_texels(format, pool, tex, texels, bpt, bpt != 3 && bpt != 6 && bpt != 12, kind, NULL, got, &done, false);
     if (!done)
         return;
     for (uint32_t t = 0; t < 4; t++)
@@ -374,6 +385,14 @@ TEST(nvn_a1bgr5_texels_sample_as_the_guests_red_green_blue_and_alpha)
     const uint16_t words[4] = { 1 | 5 << 1 | 13 << 6 | 26 << 11, 1 << 1, 31 << 6 | 1, 31 << 11 };
     const float e[4][4] = { { 26 / 31.f, 13 / 31.f, 5 / 31.f, 1 }, { 0, 0, 1 / 31.f, 0 }, { 0, 1, 0, 1 }, { 1, 0, 0, 0 } };
     texels_read_as_the_guest_means(0x98, 0x210, 0x310, words, 2, true, e);
+}
+
+TEST(nvn_a1bgr5_attachment_clears_the_guests_red_and_alpha_bits)
+{
+    const uint16_t pixels[4] = { 0 };
+    bool done;
+    fetch_texels(0x98, 0x210, 0x310, pixels, 2, true, READ_FLOAT, NULL, NULL, &done, true);
+    CHECK(done || t_stopped());
 }
 
 /** @brief BGRX8 (0x99): bytes blue, green, red, unused; the unused byte reads as alpha one. */
@@ -674,7 +693,7 @@ TEST(nvn_rgba4_samples_asymmetric_nibbles_and_composes_the_guest_view)
     const nvn_view rrr1 = { .has_swizzle = true, .swizzle = { 2, 2, 2, 1 } };
     float got[4][4];
     bool done;
-    fetch_texels(57, 0x1c0, 0x2c0, words, 2, false, READ_FLOAT, &rrr1, got, &done);
+    fetch_texels(57, 0x1c0, 0x2c0, words, 2, false, READ_FLOAT, &rrr1, got, &done, false);
     CHECK(done);
     for (uint32_t i = 0; i < 4; i++) {
         CHECK_EQ(got[i][3], 1);
@@ -682,6 +701,28 @@ TEST(nvn_rgba4_samples_asymmetric_nibbles_and_composes_the_guest_view)
             CHECK(fabsf(got[i][k] - expect[i][0]) <= 1e-3f);
     }
 }
+static void rgb5_sample_view(uint32_t fmt, const float alpha[4])
+{
+    CHECK_EQ(setenv("RELIFT_NVN_PACKED_RT", "0", 1), 0);
+    const uint16_t words[4] = { 5 | 13 << 5 | 26 << 10, 31 | 1 << 15, 31 << 10, 31 << 5 | 1 << 15 };
+    const nvn_view view = { .has_swizzle = true, .swizzle = { 5, 4, 2, 0 } };
+    const float r[4] = { 5 / 31.f, 1, 0, 0 }, b[4] = { 26 / 31.f, 0, 1, 0 };
+    float got[4][4];
+    bool done;
+    fetch_texels(fmt, 0x1c0, 0x2c0, words, 2, false, READ_FLOAT, &view, got, &done, false);
+    if (!done)
+        return;
+    for (unsigned i = 0; i < 4; ++i) {
+        CHECK_EQ(got[i][0], alpha[i]);
+        CHECK(fabsf(got[i][1] - b[i]) <= 1e-3f);
+        CHECK(fabsf(got[i][2] - r[i]) <= 1e-3f);
+        CHECK_EQ(got[i][3], 0);
+    }
+}
+
+TEST(nvn_rgb5_view_swizzles_unused_alpha_as_one) { rgb5_sample_view(58, (const float[]){ 1, 1, 1, 1 }); }
+TEST(nvn_rgb5a1_view_swizzles_packed_alpha) { rgb5_sample_view(59, (const float[]){ 0, 1, 0, 1 }); }
+
 /** @brief GLSL, by `glslc --target-env=vulkan1.3 -O`: fullscreen triangle from gl_VertexIndex. */
 static const uint32_t packed_draw_vert[] = {
     0x07230203, 0x00010600, 0x000d000b, 0x00000028, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,
@@ -734,28 +775,31 @@ static const uint32_t packed_draw_frag[] = {
 /* A1B5G5R5 is not named in the generated Vulkan header. */
 static const VkFormat exact_rgb5 = (VkFormat)1000470000;
 
-static bool advertises_packed_attachment(bool rgba4, VkFormat format)
+static VkResult packed_attachment_support(bool rgba4, VkFormat format, bool *supported)
 {
+    *supported = false;
     VkFormatProperties props;
     VK(vkGetPhysicalDeviceFormatProperties)(g.phys, format, &props);
     VkFormatFeatureFlags need = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
                                 VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT;
     if ((props.optimalTilingFeatures & need) != need)
-        return false;
+        return VK_SUCCESS;
     uint32_t count = 0;
-    if (VK(vkEnumerateDeviceExtensionProperties)(g.phys, NULL, &count, NULL) != VK_SUCCESS || !count)
-        return false;
+    VkResult status = VK(vkEnumerateDeviceExtensionProperties)(g.phys, NULL, &count, NULL);
+    if (status != VK_SUCCESS || !count)
+        return status;
     VkExtensionProperties *exts = malloc(count * sizeof *exts);
     if (!exts)
-        return false;
+        return VK_ERROR_OUT_OF_HOST_MEMORY;
     bool found = false;
-    if (VK(vkEnumerateDeviceExtensionProperties)(g.phys, NULL, &count, exts) == VK_SUCCESS)
+    status = VK(vkEnumerateDeviceExtensionProperties)(g.phys, NULL, &count, exts);
+    if (status == VK_SUCCESS)
         for (uint32_t i = 0; i < count; i++)
             if (strcmp(exts[i].extensionName, rgba4 ? "VK_EXT_4444_formats" : "VK_KHR_maintenance5") == 0)
                 found = true;
     free(exts);
-    if (!found)
-        return false;
+    if (status != VK_SUCCESS || !found)
+        return status;
     struct {
         VkStructureType sType;
         void *pNext;
@@ -763,10 +807,11 @@ static bool advertises_packed_attachment(bool rgba4, VkFormat format)
     } feat = { .sType = rgba4 ? (VkStructureType)1000340000 : (VkStructureType)1000470000 };
     VkPhysicalDeviceFeatures2 f = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &feat };
     VK(vkGetPhysicalDeviceFeatures2)(g.phys, &f);
-    return feat.feature[rgba4 ? 1 : 0];
+    *supported = feat.feature[rgba4 ? 1 : 0];
+    return VK_SUCCESS;
 }
 
-static bool draw_packed_color(replay *r, vimg *v, const float color[4])
+bool nvn_test_draw_color(replay *r, vimg *v, const float color[4], const VkViewport *viewport)
 {
     VkShaderModule shaders[2] = { NULL, NULL };
     VkPipelineLayout layout = NULL;
@@ -790,8 +835,8 @@ static bool draw_packed_color(replay *r, vimg *v, const float color[4])
     VkPipelineVertexInputStateCreateInfo vi = { .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
     VkPipelineInputAssemblyStateCreateInfo ia = { .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
                                                   .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST };
-    VkViewport vp = { 0, 0, 4, 4, 0, 1 };
-    VkRect2D sc = { { 0, 0 }, { 4, 4 } };
+    VkViewport vp = viewport ? *viewport : (VkViewport){ 0, 0, 4, 4, 0, 1 };
+    VkRect2D sc = { { 0, 0 }, { v->d.width, v->d.height } };
     VkPipelineViewportStateCreateInfo vps = { .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
                                               .viewportCount = 1, .pViewports = &vp, .scissorCount = 1, .pScissors = &sc };
     VkPipelineRasterizationStateCreateInfo rs = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
@@ -817,15 +862,28 @@ static bool draw_packed_color(replay *r, vimg *v, const float color[4])
         VkRenderingInfo render = { .sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = sc, .layerCount = 1,
                                     .colorAttachmentCount = 1, .pColorAttachments = &attachment };
         nvn_vk_barrier(g.cb);
-        VK(vkCmdBeginRendering)(g.cb, &render);
+        if (viewport) {
+            if (!nvn_vk_begin_rendering(r, &sc)) {
+                ok = false;
+                goto done;
+            }
+        } else {
+            VK(vkCmdBeginRendering)(g.cb, &render);
+        }
         VK(vkCmdBindPipeline)(g.cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
         VK(vkCmdPushConstants)(g.cb, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, 4 * sizeof(float), color);
         VK(vkCmdDraw)(g.cb, 3, 1, 0, 0);
-        VK(vkCmdEndRendering)(g.cb);
-        nvn_vk_barrier(g.cb);
-        nvn_vk_written(v);
-        ok = nvn_vk_flush(r);
+        if (viewport) {
+            nvn_vk_pass_drew(NULL, NULL, 3);
+            nvn_vk_end_rendering();
+        } else {
+            VK(vkCmdEndRendering)(g.cb);
+            nvn_vk_barrier(g.cb);
+            nvn_vk_written(v);
+        }
+        ok = nvn_vk_flush(r) && VK(vkQueueWaitIdle)(g.queue) == VK_SUCCESS;
     }
+done:
     if (pipe)
         VK(vkDestroyPipeline)(g.dev, pipe, NULL);
     if (layout)
@@ -840,11 +898,14 @@ static void packed_attachment_round_trip(uint32_t format, bool restricted)
 {
     CHECK_EQ(setenv("RELIFT_NVN_PACKED_RT", restricted ? "0" : "1", 1), 0);
     nvn_probes probes;
-    CHECK(nvn_vk_probes(&probes));
+    if (!T_NEED_NVN(&probes))
+        return;
     bool rgba4 = format == 57;
     VkFormat native = rgba4 ? VK_FORMAT_A4B4G4R4_UNORM_PACK16 : exact_rgb5;
-    bool exact = !restricted && advertises_packed_attachment(rgba4, native);
-    fprintf(stderr, "packed format %u: %s attachment path\n", format, exact ? "exact" : "no");
+    bool exact = false;
+    if (!restricted)
+        CHECK_EQ(packed_attachment_support(rgba4, native, &exact), VK_SUCCESS);
+    t_note("packed format %u: %s attachment path\n", format, exact ? "exact" : "no");
     VkImageAspectFlags aspect;
     CHECK_EQ(nvn_vk_format(format, &aspect), exact ? native : rgba4 ? VK_FORMAT_R4G4B4A4_UNORM_PACK16
                                                                   : VK_FORMAT_A1R5G5B5_UNORM_PACK16);
@@ -877,7 +938,7 @@ static void packed_attachment_round_trip(uint32_t format, bool restricted)
     CHECK_EQ(!!(v->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT), exact);
     CHECK(nvn_vk_flush(&r));
     if (exact) {
-        CHECK(draw_packed_color(&r, v, color));
+        CHECK(nvn_test_draw_color(&r, v, color, NULL));
         CHECK(nvn_vk_store_plain(&r, v));
         for (uint32_t y = 0; y < 4; y++)
             for (uint32_t x = 0; x < 4; x++) {

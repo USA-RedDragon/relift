@@ -66,7 +66,7 @@ uint64_t vkh_vkCreateDescriptorPool(rl_ctx *restrict c, uint8_t *mem)
         vkf_dpool *p = calloc(1, sizeof *p);
         VkDescriptorPoolSize *sizes = malloc((ci->poolSizeCount + 1) * sizeof *sizes);
         if (!p || !sizes)
-            rl_finish_exit(RL_EXIT_SOFTWARE);
+            rl_stop("vk", "cannot allocate descriptor pool metadata");
         memcpy(sizes, ci->pPoolSizes, ci->poolSizeCount * sizeof *sizes);
         p->ci = *ci;
         p->ci.pPoolSizes = sizes;
@@ -111,7 +111,7 @@ uint64_t vkh_vkAllocateDescriptorSets(rl_ctx *restrict c, uint8_t *mem)
                 p->cap_extra = p->cap_extra ? p->cap_extra * 2 : 4;
                 p->extra = realloc(p->extra, p->cap_extra * sizeof *p->extra);
                 if (!p->extra)
-                    rl_finish_exit(RL_EXIT_SOFTWARE);
+                    rl_stop("vk", "cannot allocate extra descriptor pool list");
             }
             VkDescriptorPool np = NULL;
             VkResult cr = VKF_FN(k.fns, vkCreateDescriptorPool)(dev, &ci, NULL, &np);

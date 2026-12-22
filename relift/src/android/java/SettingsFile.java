@@ -54,6 +54,19 @@ final class SettingsFile {
         return null;
     }
 
+    synchronized boolean bool(String key, boolean fallback) {
+        try {
+            for (Entry entry : read()) {
+                if (entry.key.equals(key)) {
+                    return "true".equals(entry.raw) || (!"false".equals(entry.raw) && fallback);
+                }
+            }
+        } catch (IOException e) {
+            return fallback;
+        }
+        return fallback;
+    }
+
     /** Writes key as a string, or removes it (back to its default) when value is null. */
     synchronized void putString(String key, String value) throws IOException {
         List<Entry> all = file.exists() ? read() : new ArrayList<>();

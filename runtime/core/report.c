@@ -16,6 +16,7 @@
 #include <relift/settings.h>
 
 #include <errno.h>
+#include <inttypes.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -416,6 +417,10 @@ static size_t format(rl_ctx *c, const char *kind, const char *summary, const rl_
         }
     if (!g)
         put(&o, "  none\n");
+    char prog[96];
+    uintptr_t base = 0;
+    if (rl_crash_os_program_id(prog, sizeof prog, &base))
+        put(&o, "host program: build %s base 0x%" PRIxPTR "\n", prog, base);
     put(&o, "host backtrace:\n");
     for (int i = 0; i < nframes; i++) {
         char sym[256];
@@ -627,7 +632,7 @@ static char *put_dec(char *p, char *end, unsigned long long v)
 }
 
 /** @brief The crash handler's file writer: the crash report text to a new file `relift-crash-<unix time>-<pid>.txt` in the folder rl_report_prepare found. */
-static void crash_file(const char *text, size_t len)
+static void signal_file(const char *name, const char *text, size_t len)
 {
     if (!g_crash_ready)
         return;
@@ -635,15 +640,14 @@ static void crash_file(const char *text, size_t len)
     char *end = p + sizeof p - 1, *q = p;
     for (const char *s2 = g_crash_dir; *s2 && q < end; s2++)
         *q++ = *s2;
-    const char *name = "/relift-crash-";
 #if defined(_WIN32)
-    name = "\\relift-crash-";
     unsigned long long pid = GetCurrentProcessId();
     unsigned long long now = (unsigned long long)GetTickCount64() / 1000ull;
 #else
     unsigned long long pid = (unsigned long long)getpid();
     struct timespec ts;
-    clock_gettime(CLOCK_REALTIME, &ts);
+    if (clock_gettime(CLOCK_REALTIME, &ts))
+        ts.tv_sec = 0;
     unsigned long long now = (unsigned long long)ts.tv_sec;
 #endif
     for (const char *s2 = name; *s2 && q < end; s2++)
@@ -680,3 +684,39 @@ static void crash_file(const char *text, size_t len)
     close(fd);
 #endif
 }
+
+static void crash_file(const char *text, size_t len)
+{
+#if defined(_WIN32)
+    signal_file("\\relift-crash-", text, len);
+#else
+    signal_file("/relift-crash-", text, len);
+#endif
+}
+
+void rl_emergency_report(const char *reason)
+{
+    char text[512];
+    static const char head[] = "relift stop report 1\nkind: emergency\nsummary: ";
+    static const char tail[] = "\nend of report\n";
+    size_t n = 0;
+    for (size_t i = 0; i < sizeof head - 1; i++)
+        text[n++] = head[i];
+    for (size_t i = 0; n < sizeof text - sizeof tail && reason[i] && reason[i] != '\n'; i++)
+        text[n++] = reason[i];
+    for (size_t i = 0; i < sizeof tail - 1; i++)
+        text[n++] = tail[i];
+#if defined(_WIN32)
+    signal_file("\\relift-stop-", text, n);
+#else
+    signal_file("/relift-stop-", text, n);
+#endif
+}
+
+#if !defined(_WIN32) && !defined(__wasi__)
+void rl_signal_file(const char *text, size_t len);
+void rl_signal_file(const char *text, size_t len)
+{
+    signal_file("/relift-stop-", text, len);
+}
+#endif

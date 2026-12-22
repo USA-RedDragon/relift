@@ -1,0 +1,4 @@
+read: 5, null: 77, faults 1 at +8, kind 0, address 0, rbx 1234
+second: 77, faults 2, address 8
+flags: 66, faults 3 at +52, flags 891, rax 0, rdx 80
+exit 0

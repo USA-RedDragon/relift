@@ -208,6 +208,14 @@ static const rl_setting_def g_input_defs[] = {
       .order = 120,
       .hosts = RL_HOST_DESKTOP,
       .help = "Controllers play the game behind other windows" },
+    { .key = "input.menu",
+      .type = RL_SETTING_BINDING,
+      .label = "Additional menu bindings",
+      .description = "Additional shortcuts for opening the menu; join inputs with & and add a hold such as @250ms",
+      .apply = RL_APPLY_LIVE,
+      .def_str = "",
+      .scope = RL_SCOPE_DEVICE,
+      .audience = RL_AUDIENCE_DEBUG },
 };
 
 /** @brief A stick's x and y with a dead zone of percent applied as a circle: both 0 inside it, as they are outside. */

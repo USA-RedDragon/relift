@@ -5,8 +5,9 @@
  * that finished before the lookup began, and every object is dropped exactly once.
  */
 #include "nvn_priv.h"
-#include "nvn_obj_test_hook.h"
+#include "../nvn_obj_test_hook.h"
 #include "runner.h"
+#include "tests/t.h"
 
 #include <pthread.h>
 #include <string.h>
@@ -105,6 +106,79 @@ TEST(nvn_objects_looked_up_while_finalized_and_made_again_are_found_whole_curren
     CHECK_EQ(bad_obj, 0);
     CHECK_EQ(bad_stale, 0);
     CHECK_EQ(drops, made);
+}
+
+static _Thread_local uint64_t watched_pool;
+static _Thread_local unsigned watched_lookups;
+
+void nvn_obj_lookup_for_test(uint64_t addr, uint32_t kind)
+{
+    if (watched_pool && watched_pool == addr && kind == NVN_POOL)
+        ++watched_lookups;
+}
+
+static uint64_t buffer_builder_getter(rl_ctx *c, uint8_t *mem)
+{
+    size_t word = c->pc == t_code(2) ? 1 : c->pc == t_code(3) ? 2 : 0;
+    c->x[0] = rl_ld64(mem, c->x[0] + 8 * word);
+    return c->x[30];
+}
+
+static uint64_t buffer_builder_loader(rl_ctx *c, uint8_t *mem)
+{
+    static const char *const getters[] = { "nvnBufferBuilderGetMemoryPool", "nvnBufferBuilderGetMemoryOffset",
+                                           "nvnBufferBuilderGetSize" };
+    const char *name = (const char *)(mem + c->x[0]);
+    c->x[0] = 0;
+    for (unsigned i = 0; i < 3; ++i)
+        if (!strcmp(name, getters[i]))
+            c->x[0] = t_code(i + 1);
+    return c->x[30];
+}
+
+TEST(nvn_buffer_initialize_resolves_one_pool_for_both_addresses)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint8_t *mem = t_mem();
+    uint64_t heap = t_heap(c, 0x200000);
+    CHECK(heap != 0);
+    uint64_t pool = heap + 0x100, builder = heap + 0x300, storage = (heap + 0x1ffff) & ~0xffffull;
+    uint64_t addrs[] = { t_code(0), t_code(1), t_code(2), t_code(3) };
+    rl_fn fns[] = { buffer_builder_loader, buffer_builder_getter, buffer_builder_getter, buffer_builder_getter };
+    t_guest_fns(addrs, fns, 4);
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    uint64_t code_free = 0x9000000ull;
+    CHECK_EQ(h->start(h->user, &code_free), 0);
+    rl_dispatch_view(c);
+    h->defined(h->user, "nvnBootstrapLoaderInternal", t_code(0));
+    c->sp = heap + 0x3f000;
+    CHECK(nvn_pool_make(pool, storage, 0x10000, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    const uint64_t offset = 64;
+    rl_st64(mem, builder + 8, offset);
+    rl_st64(mem, builder + 16, 32);
+    unsigned counts[2];
+    for (unsigned i = 0; i < 2; ++i) {
+        uint64_t backing = pool + i * 0x100, buf = heap + 0x400 + i * 0x100, result = 0;
+        rl_st64(mem, builder, backing);
+        watched_pool = backing;
+        watched_lookups = 0;
+        int status = nvn_proc_call(c, mem, "nvnBufferInitialize", (uint64_t[]){buf, builder}, 2, &result);
+        counts[i] = watched_lookups;
+        watched_pool = 0;
+        CHECK_EQ(status, RL_OK);
+        CHECK_EQ(result, 1);
+        CHECK_EQ(nvn_proc_call(c, mem, "nvnBufferMap", &buf, 1, &result), RL_OK);
+        CHECK_EQ(result, i ? 0 : storage + offset);
+        CHECK_EQ(nvn_proc_call(c, mem, "nvnBufferGetAddress", &buf, 1, &result), RL_OK);
+        CHECK_EQ(result, i ? 0 : gpu + offset);
+        CHECK_EQ(nvn_proc_call(c, mem, "nvnBufferFinalize", &buf, 1, NULL), RL_OK);
+        CHECK(nvn_obj_get(buf, NVN_BUFFER) == NULL);
+    }
+    CHECK_EQ(nvn_pool_gpu(pool), gpu);
+    CHECK_EQ(watched_lookups, counts[1]);
+    CHECK_EQ(counts[0], 1);
+    CHECK_EQ(counts[1], 1);
 }
 
 static _Thread_local nvn_obj *pending_replacement;

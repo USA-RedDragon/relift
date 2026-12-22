@@ -28,10 +28,14 @@ mem.c     VRAM mirror and bitmap-mode rules, byte writes to palette, VRAM
           and OAM, the memory control register
                                    gba/ppu/memory.cpp, gba/cpu/memory.cpp
 
-contend.c uses GBATEK
-for documented hardware behavior and observations of the prior relift
-runtime as a black box for compatibility details. Those compatibility
-observations are not fresh hardware measurements.
+Earlier relift bus-contention work measured the picture unit's video RAM,
+palette RAM and OAM access timing against NanoBoyAdvance (the oracle of
+check/oracle/nba) with experiment ROMs. The current contend.c follows a
+behavior specification that distinguished GBATEK's hardware documentation
+from observations of the prior, compiled relift runtime. The handoff records
+that the implementer received the specification and a reduced interface, not
+the older implementation. The gate comparisons are compatibility evidence,
+not new console measurements.
 
 Changes found by the differential tests against NanoBoyAdvance and the
 console probe records: the prefetch buffer ends the Game Pak burst when it

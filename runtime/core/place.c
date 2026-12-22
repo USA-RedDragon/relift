@@ -8,6 +8,14 @@
 #include "place.h"
 #include "core.h"
 
+#if defined(__linux__)
+#include <relift/settings.h>
+#endif
+#if defined(__ANDROID__)
+#include "hostlib.h"
+#include <dlfcn.h>
+#endif
+
 #include <errno.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -62,6 +70,50 @@ int rl_place_pick(const rl_place_core *cores, int n)
         }
     }
     return big >= 4 ? best : -1;
+}
+
+unsigned rl_place_role_arms(uint32_t choice)
+{
+    static const unsigned arms[] = {0, RL_PLACE_AFFINITY, RL_PLACE_UCLAMP, RL_PLACE_HINT,
+                                   RL_PLACE_AFFINITY | RL_PLACE_UCLAMP | RL_PLACE_HINT};
+    return choice < sizeof arms / sizeof *arms ? arms[choice] : 0;
+}
+
+static bool core_in_mask(const rl_place_core *c, const uint64_t *allowed)
+{
+    for (int k = 0; k < c->n; k++)
+        if (has(allowed, c->cpu[k]))
+            return true;
+    return false;
+}
+
+uint32_t rl_place_role_plan(const rl_place_core *cores, int n, const uint64_t *allowed, uint64_t *fast)
+{
+    memset(fast, 0, WORDS * sizeof *fast);
+    uint32_t top = 0, slow = 0;
+    for (int i = 0; i < n; i++)
+        if (cores[i].capacity > top && core_in_mask(&cores[i], allowed))
+            top = cores[i].capacity;
+    for (int i = 0; i < n; i++) {
+        const rl_place_core *c = &cores[i];
+        if (c->capacity && (uint64_t)c->capacity * 4 < (uint64_t)top * 3 &&
+            c->capacity > slow && core_in_mask(c, allowed))
+            slow = c->capacity;
+    }
+    if (!slow)
+        return 0;
+    for (int i = 0; i < n; i++)
+        if ((uint64_t)cores[i].capacity * 4 >= (uint64_t)top * 3)
+            for (int k = 0; k < cores[i].n; k++)
+                if (has(allowed, cores[i].cpu[k]))
+                    put(fast, cores[i].cpu[k]);
+    uint64_t floor = (uint64_t)slow + slow / 4 + 1;
+    return floor < 1024 ? (uint32_t)floor : 1024;
+}
+
+bool rl_place_clamp_unavailable(int error)
+{
+    return error == ENOSYS || error == EOPNOTSUPP || error == EINVAL || error == EPERM || error == EACCES;
 }
 
 bool rl_place_parse_list(const char *s, uint64_t *bits)
@@ -160,6 +212,11 @@ static struct {
     rl_place_core cores[MAX_CORES];
     int ncores;
     uint64_t allowed[WORDS], keep[WORDS], big[WORDS];
+#if defined(__linux__)
+    atomic_uint arms;
+    uint64_t fast[WORDS];
+    uint32_t floor;
+#endif
     atomic_int on; /* what guest threads starting now get */
 } P = { .on = 1, .reserved = -1 };
 
@@ -185,6 +242,23 @@ static void read_topology(void)
             if (CPU_ISSET(i, &s))
                 put(P.allowed, i);
     n = rl_place_read_sysfs("/sys", P.allowed, P.cores, MAX_CORES);
+    unsigned requested = rl_place_role_arms(rl_setting_enum(RL_PLACE_KEY));
+    unsigned supported = RL_PLACE_AFFINITY | RL_PLACE_UCLAMP;
+#if defined(__ANDROID__)
+    supported |= RL_PLACE_HINT;
+#endif
+    unsigned arms = requested & supported;
+    if (arms & (RL_PLACE_AFFINITY | RL_PLACE_UCLAMP)) {
+        P.floor = rl_place_role_plan(P.cores, n, P.allowed, P.fast);
+        if (!P.floor)
+            arms &= ~(RL_PLACE_AFFINITY | RL_PLACE_UCLAMP);
+        else if ((arms & RL_PLACE_AFFINITY) && sched_setaffinity(0, sizeof s, &s) != 0)
+            arms &= ~RL_PLACE_AFFINITY;
+    }
+    atomic_store(&P.arms, arms);
+    if (requested)
+        rl_log(RL_LOG_INFO, "place", "CPU role placement: requested 0x%x, available 0x%x%s", requested, arms,
+               arms & RL_PLACE_AFFINITY ? "" : "; keeping the default render affinity");
 #elif defined(_WIN32)
     DWORD_PTR proc = 0, sys = 0;
     GROUP_AFFINITY ga;
@@ -288,6 +362,235 @@ static void to_set(const uint64_t *bits, cpu_set_t *s)
             CPU_SET(i, s);
 }
 
+static bool apply_clamp(uint32_t floor)
+{
+#if defined(SYS_sched_setattr)
+    struct {
+        uint32_t size, policy;
+        uint64_t flags;
+        int32_t nice;
+        uint32_t priority;
+        uint64_t runtime, deadline, period;
+        uint32_t util_min, util_max;
+    } attr = {.size = sizeof attr, .flags = 0x08 | 0x10 | 0x20, .util_min = floor};
+    int rc;
+    do {
+        rc = (int)syscall(SYS_sched_setattr, 0, &attr, 0);
+    } while (rc < 0 && errno == EINTR);
+    return rc < 0 && rl_place_clamp_unavailable(errno);
+#else
+    (void)floor;
+    return true;
+#endif
+}
+
+#if defined(__ANDROID__)
+typedef struct APerformanceHintManager APerformanceHintManager;
+typedef struct APerformanceHintSession APerformanceHintSession;
+
+#define HINT_THREADS 16
+static struct {
+    pthread_mutex_t lock;
+    APerformanceHintManager *(*manager)(void);
+    APerformanceHintSession *(*create)(APerformanceHintManager *, const int32_t *, size_t, int64_t);
+    void (*close)(APerformanceHintSession *);
+    int (*report)(APerformanceHintSession *, int64_t);
+    APerformanceHintSession *session;
+    struct {
+        int32_t tid;
+        uint64_t last;
+    } thread[MAX_GUESTS];
+    int32_t tids[HINT_THREADS];
+    uint64_t last[HINT_THREADS];
+    unsigned count, frames;
+    uint64_t target;
+    bool tried, dirty;
+} H = {.lock = PTHREAD_MUTEX_INITIALIZER};
+static _Thread_local int hint_slot = -1;
+
+static bool hint_symbols(void)
+{
+    if (!H.tried) {
+        H.tried = true;
+        const char *const names[] = { "libandroid.so", NULL };
+        void *lib = rl_hostlib_open(names);
+        if (lib) {
+            H.manager = (__typeof__(H.manager))rl_hostlib_sym(lib, "APerformanceHint_getManager");
+            H.create = (__typeof__(H.create))rl_hostlib_sym(lib, "APerformanceHint_createSession");
+            H.close = (__typeof__(H.close))rl_hostlib_sym(lib, "APerformanceHint_closeSession");
+            H.report = (__typeof__(H.report))rl_hostlib_sym(lib, "APerformanceHint_reportActualWorkDuration");
+        }
+        if (!H.manager || !H.create || !H.close || !H.report) {
+            if (lib)
+                dlclose(lib);
+            H.manager = NULL;
+            atomic_fetch_and(&P.arms, ~RL_PLACE_HINT);
+            rl_log(RL_LOG_INFO, "place", "Android performance hints are unavailable");
+        }
+    }
+    return H.manager != NULL;
+}
+
+static void hint_enter(void)
+{
+    pthread_mutex_lock(&H.lock);
+    for (int i = 0; i < MAX_GUESTS; i++)
+        if (!H.thread[i].tid) {
+            H.thread[i].tid = self_tid();
+            H.thread[i].last = 0;
+            H.dirty = true;
+            hint_slot = i;
+            break;
+        }
+    pthread_mutex_unlock(&H.lock);
+}
+
+static bool thread_cpu_ns(int32_t tid, uint64_t *ns)
+{
+    char path[64];
+    snprintf(path, sizeof path, "/proc/self/task/%d/schedstat", tid);
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return false;
+    unsigned long long v = 0;
+    bool ok = fscanf(f, "%llu", &v) == 1;
+    fclose(f);
+    *ns = v;
+    return ok;
+}
+
+static void hint_close(void)
+{
+    if (H.session)
+        H.close(H.session);
+    H.session = NULL;
+    H.count = 0;
+}
+
+static void hint_refresh(uint64_t target)
+{
+    hint_close();
+    H.frames = 0;
+    H.dirty = false;
+    H.target = target;
+    APerformanceHintManager *manager = H.manager();
+    if (!manager)
+        return;
+    unsigned count = 0;
+    uint64_t rank[HINT_THREADS] = {0};
+    for (int i = 0; i < MAX_GUESTS; i++) {
+        uint64_t now;
+        if (!H.thread[i].tid || !thread_cpu_ns(H.thread[i].tid, &now))
+            continue;
+        uint64_t last = H.thread[i].last;
+        uint64_t work = now >= last ? now - last : 0;
+        H.thread[i].last = now;
+        unsigned at = count;
+        while (at && work > rank[at - 1]) {
+            if (at < HINT_THREADS) {
+                H.tids[at] = H.tids[at - 1];
+                H.last[at] = H.last[at - 1];
+                rank[at] = rank[at - 1];
+            }
+            at--;
+        }
+        if (at < HINT_THREADS) {
+            H.tids[at] = H.thread[i].tid;
+            H.last[at] = now;
+            rank[at] = work;
+            if (count < HINT_THREADS)
+                count++;
+        }
+    }
+    while (count) {
+        H.session = H.create(manager, H.tids, count, (int64_t)target);
+        if (H.session) {
+            H.count = count;
+            break;
+        }
+        count--;
+    }
+}
+#endif
+
+void rl_place_role_enter(rl_place_role role)
+{
+    static _Thread_local bool entered;
+    if (entered)
+        return;
+    if (role == RL_PLACE_PRESENT && atomic_load(&P.state) != 2 && !rl_setting_enum(RL_PLACE_KEY))
+        return;
+    ensure_topology();
+    entered = true;
+    unsigned arms = atomic_load(&P.arms);
+    if (arms & RL_PLACE_AFFINITY) {
+        cpu_set_t fast, current;
+        to_set(P.fast, &fast);
+        if (sched_getaffinity(0, sizeof current, &current) == 0) {
+            CPU_AND(&fast, &fast, &current);
+            if (CPU_COUNT(&fast) && !CPU_EQUAL(&fast, &current) && sched_setaffinity(0, sizeof fast, &fast) != 0) {
+                static atomic_bool warned;
+                if (!atomic_exchange(&warned, true))
+                    rl_log(RL_LOG_WARN, "place", "CPU role affinity refused; leaving the thread's mask unchanged");
+            }
+        }
+    }
+    if ((arms & RL_PLACE_UCLAMP) && apply_clamp(P.floor) &&
+        (atomic_fetch_and(&P.arms, ~RL_PLACE_UCLAMP) & RL_PLACE_UCLAMP))
+        rl_log(RL_LOG_WARN, "place", "CPU utilization clamps are unavailable; keeping the other placement arms");
+#if defined(__ANDROID__)
+    if (arms & RL_PLACE_HINT)
+        hint_enter();
+#endif
+}
+
+#if defined(__ANDROID__)
+void rl_place_role_leave(void)
+{
+    if (hint_slot >= 0) {
+        pthread_mutex_lock(&H.lock);
+        int32_t tid = H.thread[hint_slot].tid;
+        H.thread[hint_slot].tid = 0;
+        hint_slot = -1;
+        H.dirty = true;
+        for (unsigned i = 0; i < H.count; i++)
+            if (H.tids[i] == tid) {
+                hint_close();
+                break;
+            }
+        pthread_mutex_unlock(&H.lock);
+    }
+}
+
+bool rl_place_hint_enabled(void)
+{
+    return (atomic_load(&P.arms) & RL_PLACE_HINT) != 0;
+}
+
+void rl_place_frame(uint64_t target_ns)
+{
+    if (!rl_place_hint_enabled() || !target_ns || target_ns > INT64_MAX)
+        return;
+    pthread_mutex_lock(&H.lock);
+    if (hint_symbols()) {
+        if (H.dirty || H.target != target_ns || ++H.frames >= 120)
+            hint_refresh(target_ns);
+        uint64_t work = 0;
+        for (unsigned i = 0; i < H.count; i++) {
+            uint64_t now;
+            if (thread_cpu_ns(H.tids[i], &now)) {
+                if (now >= H.last[i] && now - H.last[i] > work)
+                    work = now - H.last[i];
+                H.last[i] = now;
+            }
+        }
+        if (H.session && work && work <= INT64_MAX && H.report(H.session, (int64_t)work) != 0)
+            hint_close();
+    }
+    pthread_mutex_unlock(&H.lock);
+}
+#endif
+
 /** @brief Every thread of the process but the caller: with on, off the kept core when it may run elsewhere; else back to
  * the whole mask when it had exactly the mask without the kept core. Returns how many moved. */
 static int sweep(bool on)
@@ -354,6 +657,24 @@ static int impure(bool on)
 }
 #endif
 
+void rl_place_compile_thread(void)
+{
+#if defined(__linux__)
+    ensure_topology();
+    if (P.reserved < 0 || !atomic_load(&P.on))
+        return;
+    cpu_set_t inherited, keep, all, rest;
+    to_set(P.keep, &keep);
+    if (sched_getaffinity(0, sizeof inherited, &inherited) != 0 || !CPU_EQUAL(&inherited, &keep))
+        return;
+    to_set(P.allowed, &all);
+    CPU_XOR(&rest, &all, &keep);
+    CPU_AND(&rest, &rest, &all);
+    if (CPU_COUNT(&rest))
+        sched_setaffinity(0, sizeof rest, &rest);
+#endif
+}
+
 void rl_place_guest_thread(void)
 {
     if (t_placed || t_render)
@@ -367,7 +688,8 @@ void rl_place_guest_thread(void)
         run_wait(tid, &G.last[slot]);
         atomic_store(&G.tid[slot], tid);
     }
-    if (P.reserved < 0 || !atomic_load(&P.on))
+    rl_place_role_enter(RL_PLACE_GUEST);
+    if (P.reserved < 0 || !atomic_load(&P.on) || (atomic_load(&P.arms) & RL_PLACE_AFFINITY))
         return;
     cpu_set_t m, keep, x;
     if (sched_getaffinity(0, sizeof m, &m) != 0)
@@ -397,7 +719,7 @@ static void set_render(bool on)
     int tid = self_tid();
     cpu_set_t s;
     to_set(on && P.reserved >= 0 ? P.keep : P.allowed, &s);
-    if (P.reserved >= 0 && sched_setaffinity(0, sizeof s, &s) != 0)
+    if (!(atomic_load(&P.arms) & RL_PLACE_AFFINITY) && P.reserved >= 0 && sched_setaffinity(0, sizeof s, &s) != 0)
         rl_log(RL_LOG_WARN, "place", "the render thread could not be kept to its core: it runs where the process may");
     if (R.applied < 0) {
         errno = 0;
@@ -465,7 +787,7 @@ static void report(uint64_t presents)
         rl_log(RL_LOG_INFO, "place", "placement %s over %llu presents: runnable-not-running per present: render thread %.3f ms, "
                "guest threads %.3f ms (%d of them); %d threads moved; %d threads off the arm's placement now",
                R.applied ? "on" : "off", (unsigned long long)n, (double)rw / 1e6 / (double)n, (double)gw / 1e6 / (double)n,
-               alive, R.moved, P.reserved >= 0 ? impure(R.applied) : 0);
+               alive, R.moved, P.reserved >= 0 && !(atomic_load(&P.arms) & RL_PLACE_AFFINITY) ? impure(R.applied) : 0);
     R.moved = 0;
     R.presents_at = presents;
 #else
@@ -478,6 +800,7 @@ void rl_place_render_tick(bool on, uint64_t presents)
     if (!t_render) {
         t_render = true;
         ensure_topology();
+        rl_place_role_enter(RL_PLACE_REPLAY);
     }
     if (R.applied != (int)on) {
         report(presents);
@@ -485,7 +808,7 @@ void rl_place_render_tick(bool on, uint64_t presents)
         set_render(on);
 #if defined(__linux__)
         /* Until a pass moves none: a thread started during a pass inherits its parent's old mask. */
-        if (P.reserved >= 0)
+        if (P.reserved >= 0 && !(atomic_load(&P.arms) & RL_PLACE_AFFINITY))
             for (int k, i = 0; i < 8 && (k = sweep(on)) > 0; i++)
                 R.moved += k;
 #endif
@@ -496,7 +819,7 @@ void rl_place_render_tick(bool on, uint64_t presents)
 #if defined(__linux__)
     /* Threads started since the last pass inherit their parent's mask: the render thread's workers its core, threads a
        guest thread started before an off flip the mask without the core. Put them back now and then, in both arms. */
-    if (P.reserved >= 0 && presents - R.sweep_at >= 60) {
+    if (P.reserved >= 0 && !(atomic_load(&P.arms) & RL_PLACE_AFFINITY) && presents - R.sweep_at >= 60) {
         R.sweep_at = presents;
         R.moved += sweep(on);
     }
@@ -509,7 +832,7 @@ int rl_place_impure(bool on)
 {
     ensure_topology();
 #if defined(__linux__)
-    return P.reserved >= 0 ? impure(on) : -1;
+    return P.reserved >= 0 && !(atomic_load(&P.arms) & RL_PLACE_AFFINITY) ? impure(on) : -1;
 #else
     (void)on;
     return -1;

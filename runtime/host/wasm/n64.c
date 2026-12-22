@@ -5,15 +5,38 @@
  * what the CPU and RSP leave in RDRAM is what VI shows. The end of the host's input stops the program.
  */
 #include "channel.h"
+#include "menu_host.h"
+#include <relift/audio.h>
+#include <relift/touchpad.h>
 #include "cpu.h"
 #include "n64.h"
 #include "n64main.h"
+#include "scheduled.h"
 #include <stdio.h>
 #include <string.h>
 
 static rl_n64_run run;
 static uint8_t rgb[640 * 576 * 3];
 static bool stop;
+static unsigned save_frames;
+static bool save_enabled;
+static bool save_warned;
+static const char save_path[] = "/data/relift/save/cart";
+
+static void save_result(int rc)
+{
+    if (rc < 0 && !save_warned)
+        fprintf(stderr, "relift: could not write %s\n", save_path);
+    save_warned = rc < 0;
+}
+
+static void flush_save(void)
+{
+    if (save_enabled && rl_n64_save_dirty(run.m)) {
+        rl_wasm_battery_prepare();
+        save_result(rl_n64_save_write(run.m, save_path));
+    }
+}
 
 __attribute__((export_name("relift_width"))) uint32_t relift_width(void) { return 640; }
 __attribute__((export_name("relift_height"))) uint32_t relift_height(void) { return 240; }
@@ -23,62 +46,106 @@ int relift_info_main(void) { return 2; }
 
 static bool next_keys(rl_n64 *m)
 {
-    static const uint16_t map[10] = {RL_N64_PAD_A, RL_N64_PAD_B, RL_N64_PAD_Z, RL_N64_PAD_START, RL_N64_PAD_RIGHT,
-                                     RL_N64_PAD_LEFT, RL_N64_PAD_UP, RL_N64_PAD_DOWN, RL_N64_PAD_R, RL_N64_PAD_L};
+    static const uint16_t map[] = {RL_N64_PAD_A, RL_N64_PAD_B, RL_N64_PAD_Z, RL_N64_PAD_START, RL_N64_PAD_RIGHT,
+                                   RL_N64_PAD_LEFT, RL_N64_PAD_UP, RL_N64_PAD_DOWN, RL_N64_PAD_R, RL_N64_PAD_L,
+                                   RL_N64_PAD_C_UP, RL_N64_PAD_C_DOWN, RL_N64_PAD_C_LEFT, RL_N64_PAD_C_RIGHT};
+    static const char *const controls[] = {"a", "b", "z", "start", "right", "left", "up", "down", "r", "l",
+                                          "c_up", "c_down", "c_left", "c_right"};
     uint32_t mask;
-    if (!rl_channel_keys(&mask))
-        return false;
+    do {
+        if (!rl_channel_keys(&mask))
+            return false;
+    } while (rl_wasm_menu_frame());
+    mask |= rl_wasm_pad_bits(controls, sizeof map / sizeof *map);
     uint16_t buttons = 0;
-    for (unsigned i = 0; i < 10; i++)
+    for (unsigned i = 0; i < sizeof map / sizeof *map; i++)
         if (mask >> i & 1u)
             buttons |= map[i];
-    rl_n64_set_pad(m, 0, buttons, 0, 0);
+    rl_n64_set_pad(m, 0, buttons, (int8_t)(rl_wasm_control("stick_x") * 85),
+                   (int8_t)(rl_wasm_control("stick_y") * 85));
+    return true;
+}
+
+static bool send_audio(rl_n64 *m)
+{
+    int16_t pcm[1024 * 2];
+    size_t n;
+    const float gain = rl_audio_gain();
+    while ((n = rl_n64_audio_take(m, pcm, 1024)) != 0) {
+        rl_audio_scale(pcm, pcm, (uint32_t)n * 2, gain);
+        if (!rl_channel_audio(RL_N64_AUDIO_RATE, 2, pcm, n))
+            return false;
+    }
     return true;
 }
 
 static void on_frame(void *user, rl_n64 *m)
 {
     (void)user;
+    if (++save_frames == 60) {
+        save_frames = 0;
+        flush_save();
+    }
     uint32_t w = 0, h = 0;
-    if (rl_n64_scanout(m, rgb, sizeof rgb / 3, &w, &h) && (!rl_channel_video((uint16_t)w, (uint16_t)h, rgb)))
-        stop = true;
-    if (!stop && !next_keys(m))
-        stop = true;
-    if (stop)
-        rl_sched_break(run.k);
-}
-
-static void on_check(void *user, rl_ctx *c)
-{
-    (void)user;
-    (void)c;
-    if (stop)
-        rl_process_exit(0);
+    const bool failed_video = rl_n64_scanout(m, rgb, sizeof rgb / 3, &w, &h) &&
+                              !rl_channel_video((uint16_t)w, (uint16_t)h, rgb);
+    if (failed_video || stop || !send_audio(m) || !next_keys(m)) {
+        flush_save();
+        rl_wasm_scheduled_break(&stop, run.k);
+    }
 }
 
 int rl_n64_main(const rl_n64_program *p, int argc, char **argv)
 {
-    (void)argc;
-    (void)argv;
     static const rl_guest_desc guest = {.name = "n64", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_N64_HZ};
     if (!rl_channel_open() || rl_core_init(&guest, rl_mips_cpu()) != 0)
         return 1;
+    rl_startup *tx = rl_startup_begin();
+    if (!tx)
+        return 1;
     rl_n64 *m = rl_n64_create(p->rom, p->rom_len);
-    if (!m || rl_n64_code_init(m, p->units, p->unit_count, p->code, p->code_count) != 0)
+    if (!m || rl_n64_code_init(m, p->units, p->unit_count, p->code, p->code_count) != 0) {
+        rl_startup_abort(tx);
+        if (m)
+            rl_n64_destroy(m);
         return 1;
+    }
     char why[256];
-    if (rl_n64_run_init(&run, m, p->cic, p->entry) != 0 || rl_n64_run_rsp(&run, p->rsp, p->rsp_count, why, sizeof why) != 0)
+    if (rl_n64_run_init(&run, m, p->cic, p->entry) != 0 || rl_n64_run_rsp(&run, p->rsp, p->rsp_count, why, sizeof why) != 0) {
+        rl_startup_abort(tx);
+        rl_n64_run_free(&run);
+        rl_n64_destroy(m);
         return 1;
+    }
+    rl_wasm_input_declare(rl_n64_ports, rl_n64_ports_count);
+    rl_wasm_menu_start("n64", "Nintendo 64", argc, argv);
+    if (rl_mods_attach(p->mods, NULL, NULL, NULL)) {
+        rl_startup_abort(tx);
+        rl_n64_run_free(&run);
+        rl_n64_destroy(m);
+        return 1;
+    }
+    save_enabled = true;
+    if (rl_n64_save_load(m, save_path) < 0)
+        fprintf(stderr, "relift: could not read %s\n", save_path);
+    rl_wasm_menu_save(flush_save);
     rl_n64_set_frame_hook(m, on_frame, NULL);
-    run.check = on_check;
-    if (!next_keys(m))
-        return 0;
-    int r = rl_n64_run_start(&run);
+    run.check = rl_wasm_scheduled_check;
+    run.check_user = &stop;
+    int r = RL_OK;
+    if ((rl_n64_is_pal(m) && !rl_channel_timing(50)) || !next_keys(m))
+        rl_startup_abort(tx);
+    else if (rl_startup_commit(tx) != 0)
+        r = RL_PENDING;
+    else
+        r = rl_n64_run_start(&run);
+    flush_save();
+    rl_wasm_menu_save(NULL);
     rl_n64_run_free(&run);
     rl_n64_destroy(m);
     return r == RL_OK ? 0 : 1;
 }
 
-extern int rl_wasi_boot(void);
+extern int rl_wasi_boot(int argc, char **argv);
 
-int main(void) { return rl_wasi_boot(); }
+int main(int argc, char **argv) { return rl_wasi_boot(argc, argv); }

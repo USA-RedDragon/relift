@@ -21,12 +21,16 @@
  * is no interpreter: the first instruction with no lifted body writes the
  * stop report and ends the run.
  */
+#define RL_SMS_CART_STORAGE
 #include "smsmain.h"
 
 #include "core.h"
 #include "z80.h"
 
+#include <relift/frame.h>
+#include <relift/pad.h>
 #include <relift/sms/run.h>
+#include <relift/z80/hook.h>
 
 #include <errno.h>
 #include <stdio.h>
@@ -284,7 +288,7 @@ static uint64_t edge_cycle(uint64_t k)
 {
     sms *m = &G.m;
     bool sg = m->system == SMS_SYSTEM_SG;
-    uint64_t lines = sg ? SMS_TMS_LINES : sms_vdp_lines(&m->vdp);
+    uint64_t lines = sg ? sms_tms_lines(&m->tms) : sms_vdp_lines(&m->vdp);
     uint64_t line = sg ? 192u : 240u;
     return sms_cycle_of(m, (k * lines + line) * SMS_VDP_LINE);
 }
@@ -455,11 +459,89 @@ uint8_t rl_sms_halt(rl_ctx *c, uint8_t *mem, uint8_t iff1, uint8_t r)
     return (uint8_t)((r & 0x80u) | ((r + k) & 0x7Fu));
 }
 
+/* The hooks of bundled mods. */
+
+static uint8_t hook_peek(rl_ctx *c, uint16_t a)
+{
+    (void)c;
+    return sms_peek(&G.m, a);
+}
+
+static void hook_poke(rl_ctx *c, uint16_t a, uint8_t v)
+{
+    sms_write(&G.m, a, v, now_in(c));
+}
+
+/** @brief The return address a hook's call pushes: where the callee's RET lands, which the boundary there takes as the end of the call. */
+#define HOOK_RET 0xFFFFu
+
+/**
+ * @brief Runs the guest function at fn from a hook: the clock of the open instruction is flushed to the machine, a
+ * host frame returning to HOOK_RET is opened and the callee runs through dispatch until its RET lands there.
+ */
+static int hook_call(rl_ctx *c, uint8_t *mem, uint16_t fn)
+{
+    G.m.cycles = now_in(c);
+    c->time.budget = 0;
+    uint32_t depth = G.depth;
+    bool done = G.done;
+    uint16_t done_pc = G.done_pc;
+    uint16_t ret_to = G.ret_to;
+    c->sp = (uint16_t)(c->sp - 2u);
+    sms_write(&G.m, c->sp, (uint8_t)HOOK_RET, G.m.cycles);
+    sms_write(&G.m, (uint16_t)(c->sp + 1u), (uint8_t)(HOOK_RET >> 8), G.m.cycles);
+    rl_fn f = find(fn);
+    int r;
+    if (!f) {
+        r = missed(c, fn);
+    } else if (enter_frame(HOOK_RET, 0) != 0) {
+        r = rl_guest_fatal(c, "mods", "the hook call of 0x%04x is too deep", fn);
+    } else {
+        c->pc = fn;
+        r = (int)f(c, mem);
+        rl_pending *p = &rl_common(c)->pend;
+        if (r != RL_OK && p->kind == RL_PEND_REDIRECT && p->pc == HOOK_RET) {
+            p->kind = RL_PEND_NONE;
+            p->sp = RL_SP_NONE;
+            r = RL_OK;
+        }
+    }
+    G.depth = depth;
+    G.done = done;
+    G.done_pc = done_pc;
+    G.ret_to = ret_to;
+    return r;
+}
+
+static const rl_z80_hook_ops g_hook_ops = {.peek = hook_peek, .poke = hook_poke, .call = hook_call};
+
 /* The run. */
+
+
+#ifndef RL_CARTRIDGE
+static void publish_pad(uint32_t mask)
+{
+    static const struct { uint32_t bit, button; } map[] = {
+        {SMS_BUTTON_UP, RL_PAD_UP}, {SMS_BUTTON_DOWN, RL_PAD_DOWN}, {SMS_BUTTON_LEFT, RL_PAD_LEFT},
+        {SMS_BUTTON_RIGHT, RL_PAD_RIGHT}, {SMS_BUTTON_1, RL_PAD_A}, {SMS_BUTTON_2, RL_PAD_B},
+        {SMS_BUTTON_START, RL_PAD_PLUS}, {SMS_BUTTON_RESET, RL_PAD_MINUS},
+    };
+    rl_pad_state pad = {.connected = true};
+    for (size_t i = 0; i < sizeof map / sizeof map[0]; i++)
+        if (mask & map[i].bit)
+            pad.buttons |= map[i].button;
+    rl_pad_publish(0, &pad);
+}
+#endif
 
 static void on_frame(void *user, uint64_t frame)
 {
     (void)user;
+
+#ifndef RL_CARTRIDGE
+    rl_frame_presented();
+    publish_pad(G.m.buttons);
+#endif
     if (G.hook && G.hook(G.user, &G.m, frame))
         G.stop = true;
 }
@@ -540,7 +622,7 @@ static size_t battery_size(const sms *m)
 
 typedef enum battery_mount_result { BATTERY_MISSING, BATTERY_LOADED, BATTERY_REJECTED } battery_mount_result;
 
-static battery_mount_result battery_mount(sms *m, const char *path, size_t len)
+static battery_mount_result battery_mount(sms *m, const char *path, const size_t len)
 {
     FILE *f = rl_file_save_open(path);
     if (!f)
@@ -561,6 +643,12 @@ int rl_sms_run(const rl_sms_program *p, const uint8_t *inputs, size_t input_coun
 int sms_run_saved(const rl_sms_program *p, const uint8_t *inputs, size_t input_count, rl_sms_frame_hook *hook,
                   void *user, const char *save, const char *legacy_save)
 {
+#ifdef RL_CARTRIDGE
+    if (p->mods) {
+        rl_log(RL_LOG_ERROR, "sms", "bundled mods are not supported in the static cartridge profile");
+        return 1;
+    }
+#endif
     memset(&G, 0, sizeof G);
     G.hook = hook;
     G.user = user;
@@ -575,6 +663,9 @@ int sms_run_saved(const rl_sms_program *p, const uint8_t *inputs, size_t input_c
     G.m.input = g_input;
     G.m.input_user = g_input_user;
     G.m.buttons = input_count ? inputs[0] : g_input ? g_input(g_input_user) : 0;
+#ifndef RL_CARTRIDGE
+    publish_pad(G.m.buttons);
+#endif
     G.m.on_frame = on_frame;
     G.ram_edge = edge_cycle(0);
     static rl_guest_desc guest = {.name = "sms", .page_size = 0x400, .address_bits = 18};
@@ -582,44 +673,56 @@ int sms_run_saved(const rl_sms_program *p, const uint8_t *inputs, size_t input_c
     guest.tick_hz_denominator = sms_hz_denominator(G.m.region);
     if (rl_core_init(&guest, rl_z80_cpu()) != 0)
         return 1;
-    rl_units_reset();
+    rl_startup *tx = rl_startup_replace();
     const rl_unit *list[] = {p->entries};
-    if (rl_units_register(list, 1) != 0) {
+    if (rl_startup_units(tx, list, 1) != 0) {
         fprintf(stderr, "relift-sms: the lifted units do not match this runtime\n");
-        return 1;
+        goto fail;
     }
     for (uint32_t k = 0; k < 4; k++) {
-        G.entries[k] = rl_dispatch_find(RL_Z80_ENTRY + k);
+        G.entries[k] = rl_startup_find(tx, RL_Z80_ENTRY + k);
         if (!G.entries[k]) {
             fprintf(stderr, "relift-sms: interrupt entry %u is not lifted\n", k);
-            return 1;
+            goto fail;
         }
     }
     for (uint32_t k = 0; k < p->rom_count; k++)
         if (add_rom(&p->roms[k]) != 0)
-            return 1;
+            goto fail;
     G.ram = calloc(p->ram_count ? p->ram_count : 1, sizeof *G.ram);
     if (!G.ram)
-        return 1;
+        goto fail;
     G.ram_count = p->ram_count;
     for (uint32_t k = 0; k < p->ram_count; k++)
         if (add_ram(&G.ram[k], &p->rams[k]) != 0)
-            return 1;
+            goto fail;
     if (p->open && add_open(p->open) != 0)
-        return 1;
+        goto fail;
+    struct rl_thread *t = rl_thread_alloc();
+    if (!t)
+        goto fail;
+    if (rl_startup_commit(tx) != 0) {
+        rl_thread_free(t);
+        tx = NULL;
+        goto fail;
+    }
     rl_z80_set_miss(miss_fn);
+    rl_z80_set_hook_ops(&g_hook_ops);
+#ifndef RL_CARTRIDGE
+    rl_frame_reset();
+    rl_mods_reset();
+    if (rl_mods_attach(p->mods, NULL, NULL, NULL) != 0)
+        return 1;
+#endif
     rl_report_set_guest(&g_report_guest);
     rl_report_info("guest", "sms");
     rl_report_module("rom", 0, 0x10000, NULL);
-    struct rl_thread *t = rl_thread_alloc();
-    if (!t)
-        return 1;
     rl_thread_bind(t);
     rl_ctx *c = t->ctx;
     G.c = c;
     c->sp = p->system == SMS_SYSTEM_SG ? 0xFFFFu : 0xFFFDu;
     c->time.budget = 0;
-    size_t save_len = battery_size(&G.m);
+    const size_t save_len = battery_size(&G.m);
     bool gg_save_was_missing = false;
     if (save && save_len) {
         battery_mount_result mount = battery_mount(&G.m, save, save_len);
@@ -673,4 +776,10 @@ int sms_run_saved(const rl_sms_program *p, const uint8_t *inputs, size_t input_c
     }
     release();
     return G.stop ? 0 : code;
+
+fail:
+    rl_startup_abort(tx);
+    release();
+    memset(&G, 0, sizeof G);
+    return 1;
 }

@@ -8,7 +8,8 @@
 # /usr/lib32) and a kernel that runs i386 programs. The context comes from
 # EGL through its thunks, so this checks the EGL thunks too.
 set -eu
-out=${1:?usage: gl_check.sh <out-dir>}
+out=${1:?usage: gl_check.sh <out-dir> [case ...]}
+shift
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../../.." && pwd)
 zig=${ZIG:-zig}
@@ -16,7 +17,9 @@ cc=${CC:-cc}
 lib32=${LIB32:-/usr/lib32}
 mkdir -p "$out"
 
-"$zig" cc -target x86-linux-gnu -O2 -o "$out/gl_native" "$here/gl_native.c" -ldl -Wl,-rpath,"$lib32"
+if [ "$#" -eq 0 ]; then
+    "$zig" cc -target x86-linux-gnu -O2 -o "$out/gl_native" "$here/gl_native.c" -ldl -Wl,-rpath,"$lib32"
+fi
 "$cc" -std=gnu11 -O2 -Wall -Wextra -Werror -I"$root/runtime/core/include" -I"$root/runtime/core" -o "$out/gl_harness" \
     "$here/gl_harness.c" "$here/../tg.c" "$root/runtime/core/finish.c" "$here/hostlib_stub.c" "$here/../gl_hand.c" "$here/../glx_hand.c" "$here/../egl_hand.c" "$root/runtime/gpuapi/gl/gen/i386/gl.c" "$root/runtime/gpuapi/egl/gen/i386/egl.c" -ldl -lpthread
 
@@ -31,6 +34,13 @@ run() {
     env __EGL_VENDOR_LIBRARY_FILENAMES="$vendor" EGL_PLATFORM=surfaceless \
         LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe MESA_SHADER_CACHE_DISABLE=1 "$@"
 }
+if [ "$#" -gt 0 ]; then
+    status=0
+    for case in "$@"; do
+        run "$out/gl_harness" "$case" || status=1
+    done
+    exit "$status"
+fi
 run env LD_LIBRARY_PATH="$lib32" "$out/gl_native" > "$out/gl_native.txt"
 run "$out/gl_harness" > "$out/gl_thunks.txt"
 if cmp -s "$out/gl_native.txt" "$out/gl_thunks.txt"; then
@@ -60,4 +70,7 @@ else
     echo "gl: i386 debug output does not reach the guest callback" >&2
     status=1
 fi
+for case in --flush-invalid --map-contexts --debug-contexts; do
+    run "$out/gl_harness" "$case" || status=1
+done
 exit $status

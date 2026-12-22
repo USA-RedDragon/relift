@@ -350,7 +350,7 @@ pub fn inspect_bytes(path: &Path, image: &[u8]) -> Result<Build, Error> {
     build_of(path, doc)
 }
 
-fn build_of(path: &Path, doc: &[u8]) -> Result<Build, Error> {
+pub(crate) fn build_of(path: &Path, doc: &[u8]) -> Result<Build, Error> {
     let info = Info::from_bytes(doc).map_err(|e| Error::BadDocument(e.to_string()))?;
     identity(&info)?;
     Ok(Build {
@@ -429,6 +429,10 @@ fn is_image_magic(path: &Path) -> bool {
 /// one build are merged.
 #[must_use]
 pub fn scan(dirs: &[PathBuf]) -> Library {
+    scan_with(dirs, BTreeMap::new())
+}
+
+pub(crate) fn scan_with(dirs: &[PathBuf], mut supplemental: BTreeMap<PathBuf, Build>) -> Library {
     let mut files = Vec::new();
     for d in dirs {
         if d.is_dir() {
@@ -437,6 +441,7 @@ pub fn scan(dirs: &[PathBuf]) -> Library {
             files.push(d.clone());
         }
     }
+    files.extend(supplemental.keys().cloned());
     files.sort();
     files.dedup();
     let mut games: BTreeMap<GameId, Entry> = BTreeMap::new();
@@ -446,7 +451,10 @@ pub fn scan(dirs: &[PathBuf]) -> Library {
         if !is_image_magic(&p) {
             continue;
         }
-        let found = inspect(&p).and_then(|b| identity(&b.info).map(|id| (id, b)));
+        let found = supplemental
+            .remove(&p)
+            .map_or_else(|| inspect(&p), Ok)
+            .and_then(|b| identity(&b.info).map(|id| (id, b)));
         match found {
             Ok((id, b)) => {
                 games.entry(id.clone()).or_insert_with(|| Entry {
@@ -548,6 +556,64 @@ mod tests {
             crate::fixture_file(&path, elf(ELF_SECTION, &doc("AAAA", "Game", "1"))).unwrap();
             assert!(matches!(inspect(&path), Err(Error::NotAGame)), "{name}");
         }
+    }
+
+    #[test]
+    fn startup_restores_default_library_unless_overridden() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("library");
+        let host = root.join("project/build/host");
+        std::fs::create_dir_all(&host).unwrap();
+        crate::fixture_file(
+            host.join("game"),
+            elf(ELF_SECTION, &doc("AAAA", "Game", "1")),
+        )
+        .unwrap();
+        let open =
+            |paths, profile| crate::Backend::startup(paths, None, profile, Some(root.clone()));
+        let normal = open(vec![], None);
+        assert_eq!(normal.paths(), std::slice::from_ref(&root));
+        assert_eq!(normal.library().entries.len(), 1);
+        let other = home.path().join("other");
+        let explicit = open(vec![other.clone()], Some("library"));
+        assert_eq!(explicit.paths(), &[other]);
+        assert!(explicit.library().entries.is_empty());
+        assert_eq!(
+            open(vec![], Some("library")).paths(),
+            &[PathBuf::from("library")]
+        );
+    }
+
+    #[test]
+    fn startup_retains_only_registered_external_files() {
+        use crate::{Backend, QueueSink};
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("data/library");
+        let game = home.path().join("game");
+        let invalid = home.path().join("invalid");
+        let other = home.path().join("other");
+        crate::fixture_file(&game, elf(ELF_SECTION, &doc("AAAA", "Game", "1"))).unwrap();
+        crate::fixture_file(&other, elf(ELF_SECTION, &doc("BBBB", "Other", "1"))).unwrap();
+        crate::fixture_file(&invalid, b"invalid").unwrap();
+        let open = |paths, profile| Backend::startup(paths, None, profile, Some(root.clone()));
+        let mut first = open(vec![], None);
+        assert!(first.register_output(&invalid).is_none());
+        let registered = first.register_output(&game).unwrap();
+        assert_eq!(first.register_output(&game).unwrap(), registered);
+        drop(first);
+        crate::fixture_file(&invalid, elf(ELF_SECTION, &doc("CCCC", "Invalid", "1"))).unwrap();
+        let mut next = open(vec![], None);
+        assert_eq!(next.library().entries.len(), 1);
+        assert_eq!(next.library().entries[0].id.to_string(), registered.0);
+        assert_eq!(next.paths(), &[root.clone(), game.clone()]);
+        assert!(open(vec![root.clone()], None).library().entries.is_empty());
+        assert!(open(vec![], Some("library")).library().entries.is_empty());
+        std::fs::remove_file(&game).unwrap();
+        std::fs::create_dir(&game).unwrap();
+        std::fs::rename(other, game.join("unrelated")).unwrap();
+        next.rescan();
+        assert!(next.library().entries.is_empty());
+        assert!(open(vec![], None).library().entries.is_empty());
     }
 
     #[test]
@@ -654,19 +720,20 @@ mod tests {
         let d = dir("sparse");
         let small = elf(ELF_SECTION, &doc("0100AAAA", "Big", "1.0"));
         let p = d.join("big");
-        let mut f = File::create_new(&p).unwrap();
-        f.set_len(3 << 30).unwrap();
-        let sh_off = u64::from_le_bytes(small[0x28..0x30].try_into().unwrap());
-        let tail = (3u64 << 30) - (small.len() as u64 - sh_off);
-        let mut big = small.clone();
-        let moved = tail;
-        big[0x28..0x30].copy_from_slice(&moved.to_le_bytes());
-        f.write_all(&big[..usize::try_from(sh_off).unwrap()])
-            .unwrap();
-        f.seek(SeekFrom::Start(moved)).unwrap();
-        f.write_all(&big[usize::try_from(sh_off).unwrap()..])
-            .unwrap();
-        drop(f);
+        {
+            let mut f = File::create_new(&p).unwrap();
+            f.set_len(3 << 30).unwrap();
+            let sh_off = u64::from_le_bytes(small[0x28..0x30].try_into().unwrap());
+            let tail = (3u64 << 30) - (small.len() as u64 - sh_off);
+            let mut big = small.clone();
+            let moved = tail;
+            big[0x28..0x30].copy_from_slice(&moved.to_le_bytes());
+            f.write_all(&big[..usize::try_from(sh_off).unwrap()])
+                .unwrap();
+            f.seek(SeekFrom::Start(moved)).unwrap();
+            f.write_all(&big[usize::try_from(sh_off).unwrap()..])
+                .unwrap();
+        }
         assert_eq!(std::fs::metadata(&p).unwrap().len(), 3 << 30);
         let rss_before = rss_kb();
         let b = inspect(&p).unwrap();

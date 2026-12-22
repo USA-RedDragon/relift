@@ -161,7 +161,7 @@ TEST(nvn_tables_made_for_another_driver_stop_before_any_module_by_name)
     unsetenv("RELIFT_NVN_TABLE_DEVICE");
     put(dir, "table.stamp", "0123456789abcdef\n");
     put(dir, "table.device", turnip);
-    put(dir, "device.json", qualcomm);
+    nvn_shader_set_device(qualcomm);
     rl_nvn_set_table_stamp("0123456789abcdef");
     nvn_shader_tables_repick();
     CHECK(!nvn_shader_stamp_check(why, sizeof why));
@@ -178,14 +178,14 @@ TEST(nvn_tables_made_for_another_driver_stop_before_any_module_by_name)
     nvn_shader_tables_repick();
     CHECK(nvn_shader_stamp_check(why, sizeof why));
     /* A stamp override and even a driver-feature override cannot change descriptor indices. */
-    put(dir, "device.json", "{\"properties\":{\"ReliftDeviceProbes\":{\"integerSamplerBank\":true}}}");
+    nvn_shader_set_device("{\"properties\":{\"ReliftDeviceProbes\":{\"integerSamplerBank\":true}}}");
     put(dir, "table.device", "{\"properties\":{\"ReliftDeviceProbes\":{}}}");
     setenv("RELIFT_NVN_TABLE_STAMP", "allow", 1);
     nvn_shader_tables_repick();
     CHECK(!nvn_shader_stamp_check(why, sizeof why));
     CHECK(strstr(why, "integerSamplerBank") != NULL);
     unsetenv("RELIFT_NVN_TABLE_STAMP");
-    put(dir, "device.json", qualcomm);
+    nvn_shader_set_device(qualcomm);
     unsetenv("RELIFT_NVN_TABLE_DEVICE");
     put(dir, "table.device", qualcomm);
     nvn_shader_tables_repick();
@@ -194,6 +194,61 @@ TEST(nvn_tables_made_for_another_driver_stop_before_any_module_by_name)
     nvn_shader_tables_repick();
     unsetenv("RELIFT_NVN_TABLES");
     unsetenv("RELIFT_NVN_SHADERS");
+    nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
+}
+
+TEST(nvn_tables_require_the_same_guest_memory_mirroring_before_loading_modules)
+{
+    const char *profiles[] = {
+        "{\"properties\":{\"ReliftDeviceProbes\":{\"guestMemoryMirrored\":false}}}",
+        "{\"properties\":{\"ReliftDeviceProbes\":{\"guestMemoryMirrored\":true}}}",
+    };
+    char dir[PATH_MAX], why[3072];
+    const char key[] = "0000000000000000000000000000000000000000000000000000000000000000";
+    const char *base = getenv("TMPDIR");
+    snprintf(dir, sizeof dir, "%s/relift-fit-XXXXXX", base && *base ? base : "/tmp");
+    CHECK(mkdtemp(dir) != NULL);
+    setenv("RELIFT_NVN_TABLES", dir, 1);
+    setenv("RELIFT_NVN_SHADERS", dir, 1);
+    unsetenv("RELIFT_NVN_TABLE_STAMP");
+    unsetenv("RELIFT_NVN_TABLE_DEVICE");
+    rl_nvn_set_table_stamp("0123456789abcdef");
+    put(dir, "table.stamp", "0123456789abcdef\n");
+
+    for (unsigned device = 0; device < 2; device++) {
+        put(dir, "device.json", profiles[!device]);
+        nvn_shader_set_device(profiles[device]);
+        put(dir, "table.device", profiles[device]);
+        nvn_shader_tables_repick();
+        CHECK(nvn_shader_stamp_check(why, sizeof why));
+
+        put(dir, "table.device", profiles[!device]);
+        nvn_shader_tables_repick();
+        CHECK(!nvn_shader_stamp_check(why, sizeof why));
+        CHECK(strstr(why, "guestMemoryMirrored") != NULL);
+        why[0] = '\0';
+        CHECK(nvn_module_get(key, (int)NVN_STAGE_VERTEX, why, sizeof why) == NULL);
+        CHECK(strstr(why, "guestMemoryMirrored") != NULL);
+    }
+
+    put(dir, "table.device", "{\"properties\":{\"ReliftDeviceProbes\":{}}}");
+    nvn_shader_tables_repick();
+    CHECK(!nvn_shader_stamp_check(why, sizeof why));
+    CHECK(strstr(why, "guestMemoryMirrored") != NULL);
+
+    put(dir, "table.device", profiles[1]);
+    put(dir, "table.stamp", "ffffffffffffffff\n");
+    nvn_shader_tables_repick();
+    CHECK(!nvn_shader_stamp_check(why, sizeof why));
+    CHECK(strstr(why, "shader table stamp mismatch") != NULL);
+    why[0] = '\0';
+    CHECK(nvn_module_get(key, (int)NVN_STAGE_VERTEX, why, sizeof why) == NULL);
+    CHECK(strstr(why, "shader table stamp mismatch") != NULL);
+
+    rl_nvn_set_table_stamp(NULL);
+    unsetenv("RELIFT_NVN_TABLES");
+    unsetenv("RELIFT_NVN_SHADERS");
+    nvn_shader_tables_repick();
     nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
 }
 

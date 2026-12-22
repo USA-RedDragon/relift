@@ -284,6 +284,14 @@ static const rl_window_backend g_extra = {
     .touches = x_touches,
 };
 
+JNIEXPORT void JNICALL Java_dev_relift_app_SecondScreenActivity_nativeCompanion(JNIEnv *env, jclass cls, jboolean visible);
+JNIEXPORT void JNICALL Java_dev_relift_app_SecondScreenActivity_nativeCompanion(JNIEnv *env, jclass cls, jboolean visible)
+{
+    (void)env;
+    (void)cls;
+    rl_present_companion(visible == JNI_TRUE);
+}
+
 JNIEXPORT void JNICALL Java_dev_relift_app_MainActivity_nativeDisplaySurface(JNIEnv *env, jclass cls, jint index,
                                                                              jobject surface, jint w, jint h);
 JNIEXPORT void JNICALL Java_dev_relift_app_MainActivity_nativeDisplayTouch(JNIEnv *env, jclass cls, jint index,
@@ -312,7 +320,7 @@ JNIEXPORT void JNICALL Java_dev_relift_app_MainActivity_nativeDisplaySurface(JNI
     d->nw = nw;
     d->width = (uint32_t)(w > 0 ? w : 0);
     d->height = (uint32_t)(h > 0 ? h : 0);
-    __atomic_add_fetch(&d->head.generation, 1, __ATOMIC_RELEASE);
+    rl_present_window_changed(&d->head, nw ? 0 : 1);
     memset(d->fingers, 0, sizeof d->fingers);
     pthread_cond_broadcast(&g_cond);
     pthread_mutex_unlock(&g_lock);

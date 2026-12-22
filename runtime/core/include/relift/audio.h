@@ -13,8 +13,13 @@
  * underruns, frames dropped, queue depth). RELIFT_AUDIO_STATS=1 logs them
  * every 10 s of wall time and at close. RELIFT_AUDIO_WAV=<path> also records
  * what is handed to the host as 16-bit PCM WAV (stream 0 to the path, stream
- * n to <path>.n), whichever backend plays it; the header is kept valid while
- * the run goes on.
+ * n to <path>.n), whichever backend plays it. A native host worker uses a
+ * bounded queue; it may drop recording frames but does not back-pressure
+ * playback. The WAV path contains the last complete checkpoint until close.
+ * The writer checkpoints at increasing intervals to bound copying. After a
+ * crash, uncommitted audio can be lost but the published WAV remains valid.
+ * Adjacent .relift-*.part files are unpublished and removed on the next open;
+ * the adjacent .relift-wav.lock coordinates recorders targeting the same path.
  */
 #ifndef RELIFT_AUDIO_H
 #define RELIFT_AUDIO_H
@@ -52,8 +57,6 @@ struct rl_audio_backend {
     uint32_t (*outputs)(char (*names)[128], uint32_t max);
 };
 
-/** @brief The host's output device names for the audio.output setting (rl_audio_backend.outputs); 0 when unknown. */
-RL_RUNTIME_API uint32_t rl_audio_outputs(char (*names)[128], uint32_t max);
 /** @brief Tells the audio whether the game's window has the focus (audio.mute_background). */
 RL_RUNTIME_API void rl_audio_set_focus(bool focused);
 /** @brief The gain written frames get now, 0 to 1: audio.volume, and 0 while muted in the background. */

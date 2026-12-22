@@ -6,23 +6,37 @@
  */
 #include <relift/finish.h>
 #include "sms.h"
+#include "crc32.h"
+#include "png.h"
+#include "wav.h"
 #include "smsmain.h"
 
 #include "audio.h"
 #include "core.h"
+#include "word_io.h"
 #include "frame_pacing.h"
+#include "number.h"
 
 #include <relift/audio.h>
 #include <relift/pacing.h>
 #include <relift/ports.h>
+#include <relift/post.h>
 #include <relift/settings.h>
 #include <relift/window.h>
 
+#include <ctype.h>
+#include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define AUDIO_CHUNK 1024u
+
+typedef struct input_event {
+    uint64_t frame;
+    uint8_t mask;
+} input_event;
 
 typedef struct host {
     const rl_sms_program *p;
@@ -42,8 +56,9 @@ typedef struct host {
     FILE *insn_log;
     FILE *ram_log;
     uint64_t insn_count;
-    uint8_t *inputs;
-    size_t input_count;
+    input_event *inputs;
+    size_t input_count, input_cap;
+    uint64_t input_end, input_frame;
     rl_pacing_frame_clock frame_clock;
     bool quit;
     uint16_t px[SMS_VDP_W * SMS_VDP_H];
@@ -109,36 +124,9 @@ static void audio_drain(host *H, sms *m)
     }
 }
 
-static void le32(uint8_t *p, uint32_t v)
-{
-    for (int i = 0; i < 4; i++)
-        p[i] = (uint8_t)(v >> (8 * i));
-}
-
 static bool wav_write(const host *H)
 {
-    uint32_t bytes = (uint32_t)(H->wav_frames * 4);
-    uint8_t h[44] = "RIFFxxxxWAVEfmt \x10\0\0\0\1\0\2\0xxxxxxxx\4\0\x10\0data";
-    le32(h + 4, 36 + bytes);
-    le32(h + 24, SMS_AUDIO_RATE);
-    le32(h + 28, SMS_AUDIO_RATE * 4);
-    le32(h + 40, bytes);
-    FILE *f = fopen(H->wav, "wb");
-    bool ok = f && fwrite(h, 1, 44, f) == 44 && (!bytes || fwrite(H->wav_pcm, 1, bytes, f) == bytes);
-    if (f && fclose(f) != 0)
-        ok = false;
-    return ok;
-}
-
-static uint32_t crc32(uint32_t c, const uint8_t *b, size_t n)
-{
-    c = ~c;
-    for (size_t i = 0; i < n; i++) {
-        c ^= b[i];
-        for (int k = 0; k < 8; k++)
-            c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
-    }
-    return ~c;
+    return rl_wav_write(H->wav, SMS_AUDIO_RATE, 2, H->wav_pcm, H->wav_frames);
 }
 
 static uint32_t fnv32(const uint8_t *b, size_t n)
@@ -149,74 +137,10 @@ static uint32_t fnv32(const uint8_t *b, size_t n)
     return h;
 }
 
-static void be32(uint8_t *p, uint32_t v)
-{
-    p[0] = (uint8_t)(v >> 24);
-    p[1] = (uint8_t)(v >> 16);
-    p[2] = (uint8_t)(v >> 8);
-    p[3] = (uint8_t)v;
-}
-
-static bool chunk(FILE *f, const char *type, const uint8_t *data, uint32_t n)
-{
-    uint8_t h[8];
-    be32(h, n);
-    memcpy(h + 4, type, 4);
-    uint32_t c = crc32(crc32(0, h + 4, 4), data, n);
-    uint8_t t[4];
-    be32(t, c);
-    return fwrite(h, 1, 8, f) == 8 && (n == 0 || fwrite(data, 1, n, f) == n) && fwrite(t, 1, 4, f) == 4;
-}
-
-/** @brief Writes w by h RGB pixels as a PNG with stored (uncompressed) deflate blocks. */
+/** @brief Writes w by h RGB pixels as an RGB PNG. */
 static bool write_png(const char *path, const uint8_t *rgb, uint32_t w, uint32_t h)
 {
-    size_t row = 1 + (size_t)w * 3, raw_n = row * h;
-    uint8_t *raw = malloc(raw_n);
-    size_t blocks = (raw_n + 65534) / 65535;
-    uint8_t *z = malloc(2 + blocks * 5 + raw_n + 4);
-    if (!raw || !z) {
-        free(raw);
-        free(z);
-        return false;
-    }
-    for (uint32_t y = 0; y < h; y++) {
-        raw[y * row] = 0;
-        memcpy(raw + y * row + 1, rgb + (size_t)y * w * 3, (size_t)w * 3);
-    }
-    size_t o = 0;
-    z[o++] = 0x78;
-    z[o++] = 0x01;
-    uint32_t a = 1, b = 0;
-    for (size_t i = 0; i < raw_n; i++) {
-        a = (a + raw[i]) % 65521u;
-        b = (b + a) % 65521u;
-    }
-    for (size_t off = 0; off < raw_n; off += 65535) {
-        uint16_t n = (uint16_t)(raw_n - off < 65535 ? raw_n - off : 65535);
-        z[o++] = off + n == raw_n;
-        z[o++] = (uint8_t)n;
-        z[o++] = (uint8_t)(n >> 8);
-        z[o++] = (uint8_t)~n;
-        z[o++] = (uint8_t)(~n >> 8);
-        memcpy(z + o, raw + off, n);
-        o += n;
-    }
-    be32(z + o, (b << 16) | a);
-    o += 4;
-    uint8_t ihdr[13] = {0};
-    be32(ihdr, w);
-    be32(ihdr + 4, h);
-    ihdr[8] = 8;
-    ihdr[9] = 2;
-    FILE *f = fopen(path, "wb");
-    bool ok = f && fwrite("\x89PNG\r\n\x1a\n", 1, 8, f) == 8 && chunk(f, "IHDR", ihdr, 13) &&
-              chunk(f, "IDAT", z, (uint32_t)o) && chunk(f, "IEND", NULL, 0);
-    if (f && fclose(f) != 0)
-        ok = false;
-    free(raw);
-    free(z);
-    return ok;
+    return rl_png_write_rgb24(path, w, h, rgb, (size_t)w * 3);
 }
 
 static void to_rgb(host *H, const sms *m)
@@ -267,7 +191,15 @@ static int on_frame(void *user, sms *m, uint64_t frame)
     sms_screen(m, &H->w, &H->h);
     sms_picture(m, H->px);
     size_t n = (size_t)H->w * H->h;
-    H->last_crc = crc32(0, (const uint8_t *)H->px, n * 2);
+    const uint8_t *bytes = (const uint8_t *)H->px;
+#if RL_HOST_BE
+    for (size_t i = 0; i < n; ++i) {
+        H->rgb[2 * i] = (uint8_t)H->px[i];
+        H->rgb[2 * i + 1] = H->px[i] >> 8;
+    }
+    bytes = H->rgb;
+#endif
+    H->last_crc = rl_crc32(0, bytes, n * 2);
     if (H->frame_log)
         fprintf(H->frame_log, "%llu\t%08x\t%u\t%u\n", (unsigned long long)frame, H->last_crc, H->w, H->h);
     if (H->state_log) {
@@ -286,7 +218,7 @@ static int on_frame(void *user, sms *m, uint64_t frame)
         snprintf(path, sizeof path, "%s/f%06llu.bin", H->raw_dir, (unsigned long long)frame);
         FILE *f = fopen(path, "wb");
         if (f) {
-            fwrite(H->px, 2, n, f);
+            rl_write_le16(f, H->px, n);
             fclose(f);
         }
     }
@@ -352,7 +284,7 @@ static int run_body(void *arg)
         if (H->out)
             rl_audio_pause(H->out, false);
     }
-    H->code = sms_run_saved(H->p, H->inputs, H->input_count, on_frame, H, H->save[0] ? H->save : NULL,
+    H->code = sms_run_saved(H->p, NULL, 0, on_frame, H, H->save[0] ? H->save : NULL,
                             H->legacy_save[0] ? H->legacy_save : NULL);
     rl_audio_close(H->out);
     H->out = NULL;
@@ -379,34 +311,169 @@ static const char *arg_value(int argc, char **argv, int *i)
     return argv[++*i];
 }
 
+static bool frame_arg(const char *option, const char *value, uint64_t *result)
+{
+    char error[160];
+    if (!rl_number_u64(option, value, 10, 0, UINT64_MAX, result, error, sizeof error)) {
+        fprintf(stderr, "relift-sms: %s\n", error);
+        return false;
+    }
+    return true;
+}
+
+static uint8_t input_at(const host *H, uint64_t frame)
+{
+    size_t lo = 0, hi = H->input_count;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (H->inputs[mid].frame <= frame)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return lo ? H->inputs[lo - 1].mask : 0;
+}
+
+static bool input_set(host *H, uint64_t frame, uint8_t mask)
+{
+    size_t lo = 0, hi = H->input_count;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (H->inputs[mid].frame < frame)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    if (lo < H->input_count && H->inputs[lo].frame == frame) {
+        H->inputs[lo].mask = mask;
+        return true;
+    }
+    if (H->input_count == H->input_cap) {
+        size_t cap = H->input_cap ? H->input_cap * 2 : 16;
+        if (cap < H->input_cap || cap > SIZE_MAX / sizeof *H->inputs)
+            return false;
+        input_event *events = realloc(H->inputs, cap * sizeof *events);
+        if (!events)
+            return false;
+        H->inputs = events;
+        H->input_cap = cap;
+    }
+    memmove(H->inputs + lo + 1, H->inputs + lo, (H->input_count - lo) * sizeof *H->inputs);
+    H->inputs[lo] = (input_event){.frame = frame, .mask = mask};
+    H->input_count++;
+    return true;
+}
+
+static uint32_t read_script(void *user)
+{
+    host *H = user;
+    uint8_t value = input_at(H, H->input_frame);
+    if (H->input_frame != UINT64_MAX)
+        H->input_frame++;
+    return value;
+}
+
+static int input_line(FILE *f, char **line, size_t *cap, size_t *length)
+{
+    size_t len = 0;
+    int ch;
+    while ((ch = fgetc(f)) != EOF) {
+        if (len >= *cap - (*cap != 0)) {
+            size_t next = *cap ? *cap * 2 : 256;
+            if (next < *cap) {
+                errno = ENOMEM;
+                return -1;
+            }
+            char *p = realloc(*line, next);
+            if (!p)
+                return -1;
+            *line = p;
+            *cap = next;
+        }
+        (*line)[len++] = (char)ch;
+        if (ch == '\n')
+            break;
+    }
+    if (ferror(f))
+        return -1;
+    if (!len)
+        return 0;
+    (*line)[len] = 0;
+    *length = len;
+    return 1;
+}
+
 /** @brief Reads an input script: lines of a frame number and a hex mask; frames with no line keep the mask before. */
 static int read_inputs(host *H, const char *path)
 {
     FILE *f = fopen(path, "r");
     if (!f)
         return -1;
-    char line[256];
-    while (fgets(line, sizeof line, f)) {
-        unsigned long long frame;
-        unsigned mask;
-        if (sscanf(line, "%llu %x", &frame, &mask) != 2 || frame > 10000000ull)
-            continue;
-        if (frame >= H->input_count) {
-            size_t n = (size_t)frame + 1;
-            uint8_t *x = realloc(H->inputs, n);
-            if (!x) {
-                fclose(f);
-                return -1;
-            }
-            uint8_t fill = H->input_count ? x[H->input_count - 1] : 0;
-            memset(x + H->input_count, fill, n - H->input_count);
-            H->inputs = x;
-            H->input_count = n;
+    char *line = NULL;
+    size_t cap = 0, line_number = 0, length = 0;
+    int result;
+    while ((result = input_line(f, &line, &cap, &length)) > 0) {
+        line_number++;
+        if (memchr(line, 0, length)) {
+            fprintf(stderr, "relift-sms: %s:%zu: invalid NUL in input\n", path, line_number);
+            free(line);
+            fclose(f);
+            return -1;
         }
-        H->inputs[frame] = (uint8_t)mask;
+        char *start = line, *end;
+        while (isspace((unsigned char)*start))
+            start++;
+        if (!*start || *start == '#')
+            continue;
+        if (!isdigit((unsigned char)*start) && !(*start == '+' && isdigit((unsigned char)start[1]))) {
+            fprintf(stderr, "relift-sms: %s:%zu: invalid input frame\n", path, line_number);
+            free(line);
+            fclose(f);
+            return -1;
+        }
+        errno = 0;
+        unsigned long long frame = strtoull(start, &end, 10);
+        if (errno == ERANGE || frame > UINT64_MAX) {
+            fprintf(stderr, "relift-sms: %s:%zu: input frame exceeds limit 18446744073709551615\n", path, line_number);
+            free(line);
+            fclose(f);
+            return -1;
+        }
+        while (isspace((unsigned char)*end))
+            end++;
+        bool negative = *end == '-';
+        if (*end == '+' || *end == '-')
+            end++;
+        char *digits = end, *mask_end;
+        errno = 0;
+        unsigned long long value = strtoull(digits, &mask_end, 16);
+        bool invalid = !isxdigit((unsigned char)*digits) || mask_end == digits || errno == ERANGE || value > UINT_MAX ||
+                       (digits[0] == '0' && (digits[1] == 'x' || digits[1] == 'X') &&
+                        !isxdigit((unsigned char)digits[2]));
+        while (isspace((unsigned char)*mask_end))
+            mask_end++;
+        if (invalid || (*mask_end && *mask_end != '#')) {
+            fprintf(stderr, "relift-sms: %s:%zu: invalid input mask\n", path, line_number);
+            free(line);
+            fclose(f);
+            return -1;
+        }
+        unsigned mask = negative ? 0u - (unsigned)value : (unsigned)value;
+        bool restore = H->input_count && frame < H->input_end;
+        uint8_t next = restore ? input_at(H, frame + 1) : 0;
+        if (!input_set(H, frame, (uint8_t)mask) || (restore && !input_set(H, frame + 1, next))) {
+            free(line);
+            fclose(f);
+            return -1;
+        }
+        if (frame > H->input_end)
+            H->input_end = frame;
     }
+    if (result < 0)
+        fprintf(stderr, "relift-sms: %s:%zu: input read error: %s\n", path, line_number + 1, strerror(errno));
+    free(line);
     fclose(f);
-    return 0;
+    return result < 0 ? -1 : 0;
 }
 
 int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
@@ -417,7 +484,7 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
     H.audio = true;
     H.audio_hash = 0xcbf29ce484222325ull;
     bool headless = false, no_save = false;
-    const char *log = NULL, *save = NULL;
+    const char *log = NULL, *state_log = NULL, *ram_log = NULL, *insn_log = NULL, *save = NULL;
 #if defined(_WIN32)
     char save_arg[RL_FILE_SAVE_PATH_CAP];
 #endif
@@ -439,50 +506,45 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
         const char *a = argv[i];
         if (!strcmp(a, "--headless"))
             headless = true;
-        else if (!strcmp(a, "--frames"))
-            H.stop_frames = strtoull(arg_value(argc, argv, &i), NULL, 10);
-        else if (!strcmp(a, "--input")) {
+        else if (!strcmp(a, "--frames") || !strcmp(a, "--png-every") || !strcmp(a, "--raw-from") ||
+                 !strcmp(a, "--raw-to")) {
+            uint64_t *target = !strcmp(a, "--frames") ? &H.stop_frames :
+                               !strcmp(a, "--png-every") ? &H.png_every :
+                               !strcmp(a, "--raw-from") ? &H.raw_from : &H.raw_to;
+            const char *value = arg_value(argc, argv, &i);
+            if (!frame_arg(a, value, target)) {
+                free(H.inputs);
+                return 2;
+            }
+        } else if (!strcmp(a, "--input")) {
             const char *path = arg_value(argc, argv, &i);
             if (read_inputs(&H, path) != 0) {
                 fprintf(stderr, "relift-sms: cannot read %s\n", path);
+                free(H.inputs);
                 return 2;
             }
         } else if (!strcmp(a, "--frame-log"))
             log = arg_value(argc, argv, &i);
-        else if (!strcmp(a, "--state-log")) {
-            const char *path = arg_value(argc, argv, &i);
-            if (!(H.state_log = fopen(path, "w"))) {
-                fprintf(stderr, "relift-sms: cannot write %s\n", path);
+        else if (!strcmp(a, "--state-log"))
+            state_log = arg_value(argc, argv, &i);
+        else if (!strcmp(a, "--ram-log"))
+            ram_log = arg_value(argc, argv, &i);
+        else if (!strcmp(a, "--insn-log"))
+            insn_log = arg_value(argc, argv, &i);
+        else if (!strcmp(a, "--insn-count")) {
+            const char *value = arg_value(argc, argv, &i);
+            if (!frame_arg(a, value, &H.insn_count)) {
+                free(H.inputs);
                 return 2;
             }
-        } else if (!strcmp(a, "--ram-log")) {
-            const char *path = arg_value(argc, argv, &i);
-            if (!(H.ram_log = fopen(path, "w"))) {
-                fprintf(stderr, "relift-sms: cannot write %s\n", path);
-                return 2;
-            }
-        } else if (!strcmp(a, "--insn-log")) {
-            const char *path = arg_value(argc, argv, &i);
-            if (!(H.insn_log = fopen(path, "w"))) {
-                fprintf(stderr, "relift-sms: cannot write %s\n", path);
-                return 2;
-            }
-        } else if (!strcmp(a, "--insn-count"))
-            H.insn_count = strtoull(arg_value(argc, argv, &i), NULL, 10);
-        else if (!strcmp(a, "--png"))
+        } else if (!strcmp(a, "--png"))
             H.png = arg_value(argc, argv, &i);
         else if (!strcmp(a, "--dump-ram"))
             H.dump_ram = arg_value(argc, argv, &i);
         else if (!strcmp(a, "--png-dir"))
             H.png_dir = arg_value(argc, argv, &i);
-        else if (!strcmp(a, "--png-every"))
-            H.png_every = strtoull(arg_value(argc, argv, &i), NULL, 10);
         else if (!strcmp(a, "--raw-dir"))
             H.raw_dir = arg_value(argc, argv, &i);
-        else if (!strcmp(a, "--raw-from"))
-            H.raw_from = strtoull(arg_value(argc, argv, &i), NULL, 10);
-        else if (!strcmp(a, "--raw-to"))
-            H.raw_to = strtoull(arg_value(argc, argv, &i), NULL, 10);
         else if (!strcmp(a, "--wav"))
             H.wav = arg_value(argc, argv, &i);
         else if (!strcmp(a, "--save")) {
@@ -521,9 +583,17 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
     }
     if (H.png_dir && !H.png_every)
         H.png_every = 1;
-    if (log && !(H.frame_log = fopen(log, "w"))) {
-        fprintf(stderr, "relift-sms: cannot write %s\n", log);
-        return 2;
+    const char *paths[] = {log, state_log, ram_log, insn_log};
+    FILE **files[] = {&H.frame_log, &H.state_log, &H.ram_log, &H.insn_log};
+    for (size_t i = 0; i < sizeof paths / sizeof *paths; i++) {
+        if (paths[i] && !(*files[i] = fopen(paths[i], "w"))) {
+            fprintf(stderr, "relift-sms: cannot write %s\n", paths[i]);
+            for (size_t j = 0; j < i; j++)
+                if (*files[j])
+                    fclose(*files[j]);
+            free(H.inputs);
+            return 2;
+        }
     }
     static pad P;
     bool gg = p->system == SMS_SYSTEM_GG;
@@ -532,7 +602,9 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
         rl_ports_declare(rl_sg1000_ports, rl_sg1000_ports_count);
     else
         rl_ports_declare(gg ? rl_gg_ports : rl_sms_ports, gg ? rl_gg_ports_count : rl_sms_ports_count);
-    if (!H.inputs)
+    if (H.input_count)
+        rl_sms_input(read_script, &H);
+    else
         rl_sms_input(read_pad, &P);
     if (H.insn_log)
         rl_sms_trace(H.insn_log, H.insn_count ? H.insn_count : UINT64_MAX);
@@ -541,7 +613,9 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
     if (headless)
         rl_settings_set("video", "headless");
     rl_window_set_events(on_window, &H);
+    rl_post_set_pixel_art(true);
     int r = rl_window_main(run_body, &H);
+    rl_post_set_pixel_art(false);
     rl_window_set_events(NULL, NULL);
     if (H.audio && (H.wav || H.stop_frames))
         printf("audio frames %llu peak %d hash %016llx\n", (unsigned long long)H.audio_frames, H.audio_peak,

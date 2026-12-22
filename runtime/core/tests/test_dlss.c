@@ -98,8 +98,10 @@ TEST(dlss_sends_six_hints_and_waits_for_retirement_on_live_change)
     for (unsigned i = 0; i < 6; ++i)
         CHECK_EQ(r.hints[i], 11u);
     const rl_setting_def *def = rl_settings_def("picture.dlss_model");
-    CHECK(def && def->audience == RL_AUDIENCE_PLAYER && def->page && !strcmp(def->page, "Picture"));
-    CHECK(def->choice_labels && def->nchoices == 10);
+    CHECK(def && def->audience == RL_AUDIENCE_PLAYER && def->page && !strcmp(def->page, "Graphics"));
+    CHECK(def->choice_labels && def->choice_help && def->nchoices == 10);
+    for (uint32_t i = 0; i < def->nchoices; ++i)
+        CHECK(def->choice_help[i] && *def->choice_help[i]);
     CHECK_EQ(rl_setting_choice("picture.dlss_model", "j"), 7);
     CHECK_EQ(rl_settings_set("picture.dlss_model", "cnn"), RL_SETTING_OK);
     CHECK(!rl_dlss_record(&d, 1, &in));

@@ -71,6 +71,7 @@ void ps4_scanout(void *p, uint64_t field, uint32_t a, uint32_t b, uint32_t w, ui
 }
 void rl_input_sample(rl_input_snapshot *s) { memset(s, 0, sizeof *s); }
 bool rl_ports_declare(const rl_port_decl *p, uint32_t n) { return p && n; }
+bool rl_ports_valid_binding(const char *text) { return text && !*text; }
 rl_control_ref rl_ports_find(const char *p, const char *c) { assert(p && c); return RL_PORT_NONE; }
 float rl_ports_eval(rl_control_ref r, const rl_input_snapshot *s) { assert(s && r == RL_PORT_NONE); return 0; }
 void rl_ports_script_frame(uint64_t n) { (void)n; }

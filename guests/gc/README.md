@@ -45,10 +45,18 @@ The update partition is not imported.
 ### Wii DSP audio limits
 
 Wii AX support is partial. Known command and parameter-block layouts support
-PCM8, PCM16 and ADPCM with explicit linear SRC or SRC bypass. Active ITD,
-coefficient-table SRC, legacy short HPF and legacy remote-IIR modes are
-unsupported; they are rejected rather than silently approximated. relift
-ships no DSP ROM or resampling coefficient tables.
+PCM8, PCM16 and ADPCM with explicit linear SRC or SRC bypass. For coefficient-table
+SRC, import with `relift import --system-data DIR` and put your console's
+`dsp_coef.bin` in `DIR`. The importer caches an exact 4096-byte image beside the
+logical disc and records its SHA-256. The importer and runtime check the tap
+sums in the three used banks. This screens some corruption but does not
+establish that a file came from a console. Replacing different cached bytes
+requires `--replace-system-data`. To use a separate file for one run, set
+`RELIFT_WII_DSP_COEF` to its path. The runtime checks the same size and tap
+sums, rejects an invalid override and leaves the cached file untouched.
+
+Active ITD, legacy short HPF and legacy remote-IIR modes are rejected rather than
+silently approximated. Relift ships no DSP ROM or resampling coefficient tables.
 
 DSP replies use a bounded FIFO. Both halfword and word reads consume the
 mailbox correctly, and a command list must fit all its replies before it

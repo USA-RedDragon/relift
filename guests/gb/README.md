@@ -75,6 +75,10 @@ window the sound goes to the host output, and the frames are paced on that
 output's queue. The battery save is a raw `.sav` next to the imported ROM,
 the format other emulators read.
 
+Bundled C hooks in `[[mods.bundled]]` use the `rom` module and a ROM file offset,
+not the address in the current bank window. Enable a compiled hook mod with
+`--relift-set mod.<name>=true`. See the [SM83 hook reference](../../docs/reference/mod-api.md#sm83-game-boy-and-game-boy-color).
+
 ## Development tools
 
 - `tools/scripts/gbdis.py ROM BANK ADDR [N]` disassembles N instructions

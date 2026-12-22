@@ -8,6 +8,7 @@
 #define RELIFT_SMS_MAIN_H
 
 #include <relift/abi_core.h>
+#include <relift/mods.h>
 
 #include <stddef.h>
 #include <stdint.h>
@@ -58,6 +59,8 @@ typedef struct rl_sms_program {
     uint32_t ram_count;
     /** @brief Code fetched from the open bus (0xFF bytes), or NULL. */
     const rl_unit *open;
+    /** @brief Optional hook-only bundled mod table. */
+    const rl_mods *mods;
 } rl_sms_program;
 
 /** @brief Counters of a run. */

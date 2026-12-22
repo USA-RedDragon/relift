@@ -13,12 +13,13 @@
 //!   module joining the table, and interrupts at sync points, with tail calls
 //!   on and off.
 //!
-//! Each runs a sample sized for CI; `RELIFT_WASM_CHECK=full` runs the full
-//! sizes and `RELIFT_WASM_SEED` picks another seed.
+//! The `ops` blocks, states, interpreter runs and mutations come from
+//! `relift-emit-check`. `RELIFT_EMIT_CHECK=full` runs the full sizes and
+//! `RELIFT_EMIT_SEED` picks another seed.
 
 mod chain;
 mod errors;
 mod hw;
-mod mutate;
 mod ops;
+mod replay;
 mod support;

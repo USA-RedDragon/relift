@@ -15,13 +15,43 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  MIRROR_BASE: ${{ vars.MIRROR_BASE }}
 
 jobs:
+  notices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare the pinned CLI dependencies and library notices
+        run: |
+          rustup toolchain install
+          cargo fetch --locked
+          python3 -B scripts/ci/refresh_rust_toolchain_notices.py \
+            "$RUNNER_TEMP/rust-src.tar.xz" target/rust-toolchain-notices --download
+          python3 -IB scripts/ci/rust_notices.py target/relift-cli-LICENSE.txt
+          RELIFT_RUST_TOOLCHAIN_NOTICE_DIR="$PWD/target/rust-toolchain-notices" python3 -IB scripts/ci/test_cli_notices.py
+          RELIFT_CLI_RUST_NOTICES="$PWD/target/relift-cli-LICENSE.txt" python3 -IB scripts/ci/test_cli_notice_reader.py
+          python3 -IB scripts/ci/test_check_native_cli_paths.py
+      - name: Scan both Rust notice payloads before upload
+        run: bash scripts/ci/keyguard.sh target/relift-cli-LICENSE.txt target/rust-toolchain-notices
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-notices
+          path: |
+            target/relift-cli-LICENSE.txt
+            target/rust-toolchain-notices/
+          if-no-files-found: error
+          retention-days: 1
+
   # Compiles every crate of relift's release build (its library, so not the
   # fat LTO link of the program) and hands its target dir to the relift job
   # below as an artifact of this run, so that job spends its 15 minutes on
   # the link even with a cold cache.
   crates:
+    needs: notices
     name: relift's release crates for ${{ matrix.arch }}
     runs-on: macos-latest
     timeout-minutes: 15
@@ -51,11 +81,24 @@ jobs:
           cache-workspace-crates: true
           shared-key: release-${{ matrix.rust }}
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rust-notices
+          path: target/cli-notices
+      - &cli-version
+        name: Set the CLI release version from the tag
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(scripts/ci/release-components.sh cli-version "$GITHUB_REF_NAME")
+          echo "RELIFT_CLI_VERSION=$version" >> "$GITHUB_ENV"
       - name: Build relift's crates
+        env:
+          RELIFT_CLI_RUST_NOTICES: ${{ github.workspace }}/target/cli-notices/relift-cli-LICENSE.txt
         run: scripts/ci/release-mac.sh crates ${{ matrix.rust }}
 
       - name: Pack the target dir
         run: tar -cf "$RUNNER_TEMP/release-crates.tar" target
+      - run: bash scripts/ci/keyguard.sh "$RUNNER_TEMP/release-crates.tar"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -101,7 +144,10 @@ jobs:
       - name: Unpack the crates job's target dir
         run: tar -xf "$RUNNER_TEMP/release-crates.tar" && rm "$RUNNER_TEMP/release-crates.tar"
 
+      - *cli-version
       - name: Build relift
+        env:
+          RELIFT_CLI_RUST_NOTICES: ${{ github.workspace }}/target/cli-notices/relift-cli-LICENSE.txt
         run: scripts/ci/release-mac.sh relift ${{ matrix.rust }}
 
       - name: Check what was built
@@ -110,6 +156,7 @@ jobs:
           archs=$(lipo -archs "$bin")
           echo "architectures: $archs"
           test "$archs" = "${{ matrix.arch }}"
+          python3 -IB scripts/ci/check_native_cli_paths.py "$bin" --host-root "$PWD" --host-root "$RUNNER_TEMP"
 
       - name: Decide whether to sign
         id: gate
@@ -127,6 +174,9 @@ jobs:
             echo "sign=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Build the scanner before importing signing credentials
+        if: steps.gate.outputs.sign == 'true'
+        run: cargo build --locked --release -p relift-keyguard
       - name: Import the Developer ID into a temporary keychain
         if: steps.gate.outputs.sign == 'true'
         env:
@@ -164,7 +214,7 @@ jobs:
           umask 077
           dist="$RUNNER_TEMP/dist/relift-macos-${{ matrix.arch }}"
           mkdir -p "$dist"
-          cp target/${{ matrix.rust }}/release/relift LICENSE "$dist/"
+          cp target/cli-notices/relift-cli-LICENSE.txt target/${{ matrix.rust }}/release/relift LICENSE "$dist/"
           codesign --force --options runtime --timestamp --identifier relift \
             --sign "$RELIFT_SIGN_ID" --keychain "$RELIFT_SIGN_KEYCHAIN" "$dist/relift"
           codesign --verify --strict --verbose=2 "$dist/relift"
@@ -175,6 +225,7 @@ jobs:
           printf '%s' "$API_KEY_P8" > "$RUNNER_TEMP/api-key.p8"
           zip="$RUNNER_TEMP/dist/relift-macos-${{ matrix.arch }}.zip"
           ditto -c -k --keepParent "$dist" "$zip"
+          target/release/relift-keyguard "$zip"
           xcrun notarytool submit "$zip" --key "$RUNNER_TEMP/api-key.p8" \
             --key-id "$API_KEY_ID" --issuer "$API_ISSUER_ID" --wait --timeout 10m \
             --output-format json > "$RUNNER_TEMP/notary.json" || true
@@ -220,6 +271,7 @@ jobs:
           retention-days: 30
 
   desktop:
+    needs: notices
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/cli-v')
     name: CLI for ${{ matrix.host }}
     runs-on: ubuntu-latest
@@ -243,11 +295,22 @@ jobs:
         with:
           persist-credentials: false
       - run: scripts/ci/free-disk.sh 25
-      - run: scripts/ci/cross-image.sh "${{ matrix.rust }}"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rust-notices
+          path: target/cli-notices
+      - *cli-version
+      - run: scripts/ci/cross-image.sh "${{ matrix.rust }}" --cli-notices
       - name: Name the executable for the launcher
         run: |
           cp "target/cross/${{ matrix.rust }}/${{ matrix.rust }}/release/relift${{ matrix.suffix }}" \
             "relift-${{ matrix.host }}${{ matrix.suffix }}"
+          python3 -IB scripts/ci/check_native_cli_paths.py "relift-${{ matrix.host }}${{ matrix.suffix }}" \
+            --host-root /project --host-root /usr/local/cargo --host-root /usr/local/rustup
+          if [[ "${{ matrix.host }}" == linux-x64 ]]; then
+            ./relift-linux-x64 --licenses | cmp - target/cli-notices/relift-cli-LICENSE.txt
+          fi
+      - run: bash scripts/ci/keyguard.sh "relift-${{ matrix.host }}${{ matrix.suffix }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cli-${{ matrix.host }}
@@ -274,13 +337,31 @@ jobs:
           pattern: relift-macos-*
           path: signed
           merge-multiple: true
+      - name: Require the public AppImage source offer before releasing the packager
+        run: python3 -IB scripts/ci/appimage_runtime_files.py --check-offer
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rust-notices
+          path: target/cli-notices
       - name: Require both notarized binaries and assemble the release
         env:
           MIRROR_BASE: ${{ vars.MIRROR_BASE }}
         run: |
           unzip -p signed/relift-macos-arm64.zip relift-macos-arm64/relift > dist/relift-macos-arm64
           unzip -p signed/relift-macos-x86_64.zip relift-macos-x86_64/relift > dist/relift-macos-x64
+          rustup toolchain install
+          cargo fetch --locked
+          export RELIFT_RUST_TOOLCHAIN_NOTICE_DIR="$PWD/target/cli-notices/rust-toolchain-notices"
           scripts/ci/release-components.sh cli "$GITHUB_REF_NAME" dist
+          cmp target/cli-notices/relift-cli-LICENSE.txt dist/relift-cli-LICENSE.txt
+      - run: scripts/ci/apt-install.sh qemu-user wine64 clang lld
+      - name: Exercise the x86-64 CLI artifacts without AVX
+        run: |
+          chmod +x dist/relift-linux-x64
+          bash scripts/ci/check-release-x64.sh elf dist/relift-linux-x64 --licenses | cmp - dist/relift-cli-LICENSE.txt
+          bash scripts/ci/check-release-x64.sh pe dist/relift-windows-x64.exe --version | grep -F 'relift '
+      - name: Reject Wii common keys in every CLI release file
+        run: bash scripts/ci/keyguard.sh dist signed
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cli-release
@@ -305,17 +386,22 @@ jobs:
         with:
           name: cli-release
           path: dist
-      - name: Sign the manifest (skipped until MANIFEST_SIGNING_KEY exists)
+      - name: Verify the signed component tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/release-extras.sh verify-tag "$GITHUB_REF_NAME"
+      - name: Stage the signed mirror copy
         env:
           MANIFEST_SIGNING_KEY: ${{ secrets.MANIFEST_SIGNING_KEY }}
-        run: scripts/ci/release-extras.sh sign dist
-      - name: Upload to the mirror (skipped until the R2 secrets exist)
-        env:
+          MANIFEST_PUBLIC_KEY_HEX: ${{ vars.MANIFEST_PUBLIC_KEY_HEX }}
+          MIRROR_BASE: ${{ vars.MIRROR_BASE }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
-        run: scripts/ci/release-extras.sh upload "$GITHUB_REF_NAME" dist
+        run: |
+          (cd dist && sha256sum --check --quiet SHA256SUMS)
+          scripts/ci/release-extras.sh stage-mirror "$GITHUB_REF_NAME" dist --create-only
       - name: Write the release notes
         run: scripts/ci/release-extras.sh notes "$GITHUB_REF_NAME" relift core cpus runtime > "$RUNNER_TEMP/notes.md"
       - name: Attach verified components to the existing tag
@@ -326,7 +412,6 @@ jobs:
           [[ $GITHUB_REF_NAME =~ ^cli-v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] || exit 1
           sha256sum --check --quiet SHA256SUMS
           flags=()
-          if [ -f manifest.json.sig ]; then flags+=(manifest.json.sig); fi
           if [[ $GITHUB_REF_NAME == *-v*-* ]]; then flags+=(--prerelease --latest=false); fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}" manifest.json SHA256SUMS relift-*
+            --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}" manifest.json SHA256SUMS manifest.json.sig relift-*

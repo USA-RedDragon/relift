@@ -1,6 +1,7 @@
 //! GameCube disc projects. The host program holds the code images used for
 //! dispatch validation. BS2 and DI read the mounted disc at run time.
 mod import;
+pub(crate) use import::import_with_system_data;
 pub use import::{import, is_disc};
 
 use crate::cross;
@@ -22,7 +23,6 @@ const INCLUDE: &[&str] = &[
     "guests/gc",
     "guests/gc/run",
     "guests/gc/run/include",
-    "../gpus/flipperc/include",
 ];
 
 const LAYERS: Layers = Layers {
@@ -31,30 +31,39 @@ const LAYERS: Layers = Layers {
     rt_inc: INCLUDE,
     cache: "gc-runtime",
     release_compiler: false,
-    libraries: Some(flipper),
     lifted_defines: |_| vec!["-fno-strict-aliasing".into(), "-D_GNU_SOURCE".into()],
     rt_defines: |_| vec!["-fno-strict-aliasing".into()],
     ..Layers::BASE
 };
 
-fn flipper(
-    settings: &Settings,
-    rt: &Path,
-    _: Option<&str>,
-    _: bool,
-) -> Result<Vec<PathBuf>, BoxError> {
+fn flipper(settings: &Settings, rt: &Path) -> Result<(PathBuf, PathBuf), BoxError> {
+    const NAME: &str = "librelift_gpu_flipperc.a";
+    const HINT: &str = "use the launcher to install rustlib-flipper, or build it from a matching source checkout with Cargo";
+    let cache = crate::paths::canonical(cache_root(settings)?)?;
+    let prebuilt = cache.join("gc-flipper-prebuilt");
+    let input = crate::rustlib::Managed {
+        env: "RELIFT_FLIPPER_COMPONENT",
+        alternate: None,
+        slug: "rustlib-flipper",
+        name: NAME,
+        features: &["std"],
+    };
+    if let Some(lib) = input.library(&prebuilt, None)? {
+        let header = include_bytes!("../../gpus/flipperc/include/rlfl.h");
+        return Ok((lib, crate::rustlib::header(&prebuilt, "rlfl.h", header)?));
+    }
     let dir = rt.join("../gpus/flipperc");
-    let target = crate::paths::canonical(cache_root(settings)?)?.join("gc-flipper");
+    let target = cache.join("gc-flipper");
     let out = relift_proc::command("cargo")
         .args(["build", "--locked", "--release", "--quiet", "--target-dir"])
         .arg(&target)
         .current_dir(&dir)
         .output()
-        .map_err(|e| format!("building Flipper in {}: {e}", dir.display()))?;
+        .map_err(|e| format!("building Flipper in {}: {e}; {HINT}", dir.display()))?;
     if !out.status.success() {
         return Err(format!("building Flipper: {}", String::from_utf8_lossy(&out.stderr)).into());
     }
-    Ok(vec![target.join("release/librelift_gpu_flipperc.a")])
+    Ok((target.join("release").join(NAME), dir.join("include")))
 }
 
 fn program(
@@ -129,6 +138,8 @@ fn units(
     dol: &[u8],
     loader: &[u8],
     modules: &std::collections::BTreeMap<u32, Vec<u8>>,
+    ui: &mut Ui,
+    row: usize,
 ) -> Result<Vec<PathBuf>, BoxError> {
     let mut hash = Sha256::new();
     let tool = relift_liftcache::sha256(env!("RELIFT_LIFT_HASH_GC").as_bytes());
@@ -145,6 +156,7 @@ fn units(
     let stamp = cdir.join("gc.key");
     let (files, key) = sources(cdir, hash.clone())?;
     if std::fs::read(&stamp).ok().as_deref() == Some(&key) {
+        ui.begin(row, "lift");
         return Ok(files);
     }
     write_if_changed(&stamp, &[])?;
@@ -160,7 +172,23 @@ fn units(
             std::fs::remove_dir_all(&path)?;
         }
     }
-    relift_gc::disc::emit_with_rels(import, cdir, tool, modules)?;
+    crate::ui::discover(ui, row, "lift", "on disc", |report| {
+        let mut visits = 0;
+        relift_gc::disc::emit_with_progress(import, cdir, tool, modules, &mut |name, count| {
+            visits += count;
+            let unit = if visits == 1 {
+                "entry visit"
+            } else {
+                "entry visits"
+            };
+            let event = crate::ui::Discovery::new(visits as u64, unit).note(name.to_owned());
+            report(if visits == 1 {
+                event.milestone()
+            } else {
+                event
+            });
+        })
+    })?;
     let (files, key) = sources(cdir, hash)?;
     write_if_changed(&stamp, &key)?;
     Ok(files)
@@ -197,8 +225,7 @@ pub fn build(
     let (header, _) = crate::guests::header::<32>(&disc).ok_or("missing disc header")?;
     let wii = relift_gc_formats::disc::is_wii(&header);
     let row = ui.row("DOL, apploader and modules");
-    ui.begin(row, "lift");
-    let files = units(&import, &cdir, &dol, &loader, &modules)?;
+    let files = units(&import, &cdir, &dol, &loader, &modules, ui, row)?;
     ui.done(
         row,
         Line::new().text(format!(
@@ -214,7 +241,7 @@ pub fn build(
         .get("title")
         .and_then(toml::Value::as_str)
         .unwrap_or(&name);
-    let mut doc = relift_info::Info::new(env!("CARGO_PKG_VERSION"));
+    let mut doc = relift_info::Info::new(crate::cli::VERSION);
     doc.identity.platform = "gc".into();
     doc.identity.title_id = game
         .get("title_id")
@@ -233,12 +260,17 @@ pub fn build(
     crate::cpu::stamp(&mut doc, settings, true)?;
     let info = cdir.join(crate::info::C_FILE);
     write_if_changed(&info, crate::info::c_file(&doc).as_bytes())?;
-    compile_layers(
+    let (lib, include) = flipper(settings, &crate::build::runtime_dir(settings)?)?;
+    let layers = Layers {
+        extra_inc: Some(include),
+        ..LAYERS
+    };
+    let screenfx_llvm = compile_layers(
         settings,
         &out,
         &cdir,
         (&files, &[prog, info]),
-        (&LAYERS, &[]),
+        (&layers, &[lib]),
         (release, None),
         ui,
     )?;
@@ -253,6 +285,7 @@ pub fn build(
         source: disc,
         title: title.to_string(),
         cross: None,
+        screenfx_llvm,
     })
 }
 

@@ -92,7 +92,40 @@ try {
                     boxes: [...menu.querySelectorAll('[hidden]')].filter(el => el.getClientRects().length).map(el => el.id) });
             })()`);
             assert.deepEqual(JSON.parse(layout), {open: true, title: 'Licenses', boxes: []});
+            assert.equal(await evaluate('document.querySelector("#notice-list").textContent'), 'The bundled license notices file is missing.');
+            const fixture = ['Notes', '===== Browser fixture =====', 'Group: Screen shaders', 'License: MIT',
+                'Link: Source | https://example.org/source', 'Link: Not allowed | file:///unrelated', '',
+                'Browser notice text.', ''].join('\n');
+            await evaluate(`(() => {
+                const input = document.querySelector('#notices-file');
+                const data = new DataTransfer();
+                data.items.add(new File([${JSON.stringify(fixture)}], 'runtime-NOTICES'));
+                input.files = data.files;
+                input.dispatchEvent(new Event('change'));
+            })()`);
+            await evaluate(`new Promise(resolve => {
+                const observer = new MutationObserver(ready);
+                observer.observe(document.querySelector('#notice-list'), {childList: true});
+                function ready() {
+                    if (document.querySelector('#notice-list button')) { observer.disconnect(); resolve(); }
+                }
+                ready();
+            })`);
+            assert.equal(await evaluate('document.querySelector("#notice-list h3").textContent'), 'Screen shaders');
+            await evaluate('document.querySelector("#notice-list button").click()');
+            const reader = await evaluate(`({
+                title: document.querySelector('#notice-heading').textContent,
+                license: document.querySelector('#notice-sub').textContent,
+                body: document.querySelector('#notice-text').textContent,
+                links: [...document.querySelectorAll('#notice-links a')].map(a => a.href),
+                visible: !!document.querySelector('#notice-reader').getClientRects().length,
+            })`);
+            assert.deepEqual(reader, {title: 'Browser fixture', license: 'MIT', body: 'Browser notice text.',
+                links: ['https://example.org/source'], visible: true});
+            await evaluate('document.querySelector("#notice-back").click()');
+            assert.equal(await evaluate('document.activeElement === document.querySelector("#notice-list button")'), true);
             await evaluate('document.querySelector("#game-menu").close()');
+            console.log('Chromium: Licenses shows the group, text and safe link; Back restores the row focus');
         }
         await matches(40, 'idle');
         await send('Input.dispatchKeyEvent',{type:'keyDown',code:'KeyZ',key:'z'});

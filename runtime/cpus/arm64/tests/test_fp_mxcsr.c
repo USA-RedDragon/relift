@@ -12,6 +12,7 @@
 
 #include "arm64.h"
 #include "runner.h"
+#include "stop_report.h"
 
 #include <relift/arm64/fp_slow.h>
 
@@ -528,20 +529,16 @@ TEST(mxcsr_mode_runtime_entries_keep_the_mode_they_were_entered_with)
     rl_csr_put(rl_csr_get() & ~RL_CSR_FZ);
 }
 
+static void run_wrong_mode(void)
+{
+    rl_csr_put(rl_csr_get() & ~RL_CSR_FZ);
+    volatile uint32_t r = rl_fmul32(0x1C800000u, 0x1C800000u, RL_FPCR_FZ, 0);
+    (void)r;
+}
+
 TEST(mxcsr_mode_checks_catch_lifted_code_run_on_the_wrong_mode)
 {
-    /* RL_CHECKS (on in runtime test builds): an FZ operation on the host's default mode reports and aborts */
-    pid_t p = fork();
-    CHECK(p >= 0);
-    if (p == 0) {
-        rl_csr_put(rl_csr_get() & ~RL_CSR_FZ);
-        volatile uint32_t r = rl_fmul32(0x1C800000u, 0x1C800000u, RL_FPCR_FZ, 0);
-        (void)r;
-        _exit(0);
-    }
-    int st = 0;
-    CHECK_EQ(waitpid(p, &st, 0), p);
-    CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGABRT);
+    check_report_child(run_wrong_mode, "fp", "MXCSR", true);
 }
 
 /** @brief A barrier of two threads: macOS has no pthread_barrier_t. */
@@ -610,6 +607,8 @@ TEST(mxcsr_mode_two_threads_with_different_fz_keep_their_own_modes)
 #endif
 
 /* The stamp check runs on every host: an old build is refused, and the refusal stops the process. */
+static void bad_stamp(void) { rl_arm64_set_fp_mxcsr(1); }
+
 static int set_stamp_dies(int version)
 {
     fflush(NULL);
@@ -630,7 +629,7 @@ TEST(mxcsr_mode_refuses_a_program_built_with_an_older_stamp)
     CHECK(!rl_arm64_fp_mxcsr_version_ok(RL_FP_MXCSR_ENTRY_VERSION + 1));
     CHECK(rl_arm64_fp_mxcsr_version_ok(0));
     CHECK(rl_arm64_fp_mxcsr_version_ok(RL_FP_MXCSR_ENTRY_VERSION));
-    CHECK(set_stamp_dies(1));
+    check_stop_report(bad_stamp, "fpcr", "stamp 1");
     CHECK(!set_stamp_dies(0));
     CHECK(!set_stamp_dies(RL_FP_MXCSR_ENTRY_VERSION));
 }

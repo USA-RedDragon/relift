@@ -9,6 +9,8 @@ pub(super) enum Role {
     Header,
     Footer(usize),
     Button,
+    LicenseRow,
+    LicenseReader,
     Field(bool),
     Key,
     Toggle,
@@ -71,7 +73,15 @@ impl Register for Response {
                 role,
             })
         });
-        if self.has_focus() && !self.interact_rect.contains_rect(self.rect) {
+        let focused = if role == Role::LicenseRow {
+            self.ctx.memory(|m| m.has_focus(self.id))
+                && self
+                    .ctx
+                    .input(|i| i.key_pressed(Key::ArrowUp) || i.key_pressed(Key::ArrowDown))
+        } else {
+            self.has_focus()
+        };
+        if focused && !self.interact_rect.contains_rect(self.rect) {
             self.scroll_to_me_animation(
                 Some(egui::Align::Center),
                 egui::style::ScrollAnimation::none(),
@@ -109,10 +119,18 @@ struct State {
     parent: Option<Id>,
     restore: Option<Id>,
     row_order: bool,
+    document_can_scroll_up: bool,
 }
 
 pub(super) fn active(ctx: &Context) -> bool {
     ctx.data(|d| d.get_temp::<State>(stops()).is_some_and(|s| s.active))
+}
+
+pub(super) fn pad_active(ctx: &Context) -> bool {
+    ctx.data(|d| {
+        d.get_temp::<State>(stops())
+            .is_some_and(|s| s.pad.is_some())
+    })
 }
 
 pub(super) fn gamepad(ctx: &Context, pad: super::gamepad::Family) {
@@ -143,6 +161,13 @@ pub(super) fn rows(ctx: &Context) {
     ctx.data_mut(|d| d.get_temp_mut_or_default::<State>(stops()).row_order = true);
 }
 
+pub(super) fn document_scroll(ctx: &Context, can_scroll_up: bool) {
+    ctx.data_mut(|d| {
+        d.get_temp_mut_or_default::<State>(stops())
+            .document_can_scroll_up = can_scroll_up
+    });
+}
+
 pub(super) fn focus_tab(ctx: &Context) {
     ctx.data_mut(|d| d.get_temp_mut_or_default::<State>(stops()).tab = true);
 }
@@ -154,7 +179,13 @@ fn default_stop(list: &[Stop], selected: usize) -> Option<&Stop> {
             list.iter().find(|s| {
                 matches!(
                     s.role,
-                    Role::Button | Role::Toggle | Role::Field(_) | Role::Slider | Role::Option
+                    Role::Button
+                        | Role::LicenseRow
+                        | Role::LicenseReader
+                        | Role::Toggle
+                        | Role::Field(_)
+                        | Role::Slider
+                        | Role::Option
                 )
             })
         })
@@ -219,22 +250,37 @@ pub(super) fn install(ctx: &Context) {
             });
             // The controller has its own on-screen keyboard. Moving its ring
             // across a text field must not ask Android to raise the IME.
-            if ctx.data(|d| {
-                d.get_temp::<State>(stops())
-                    .is_some_and(|s| s.pad.is_some())
-            }) {
+            let pad = pad_active(ctx);
+            if pad {
                 ctx.output_mut(|output| output.ime = None);
             }
             if let Some(stop) = ring {
                 if let Some(bar) = hint {
                     bar.paint(ctx, stop.role, stop.layer);
                 }
+                if matches!(stop.role, Role::LicenseRow | Role::LicenseReader) {
+                    if let Some(id) = target.filter(|_| target != focus) {
+                        ctx.memory_mut(|m| m.request_focus(id));
+                        ctx.request_repaint();
+                    }
+                    return;
+                }
                 let (offset, width) = if matches!(stop.role, Role::Title(_)) {
                     (0., 4.)
                 } else {
                     (2., 3.)
                 };
-                ctx.layer_painter(stop.layer).rect_stroke(
+                let painter = ctx.layer_painter(stop.layer);
+                if pad && !matches!(stop.role, Role::Title(_)) {
+                    // Builder 30 pairs the accent outline with a six-point soft spread.
+                    painter.rect_stroke(
+                        stop.rect,
+                        8,
+                        egui::Stroke::new(6., super::tone_soft()),
+                        egui::StrokeKind::Outside,
+                    );
+                }
+                painter.rect_stroke(
                     stop.rect.expand(offset),
                     8,
                     egui::Stroke::new(width, super::tone_accent()),
@@ -276,7 +322,7 @@ pub(super) fn begin(ctx: &Context, selected: usize) -> Option<Role> {
             )
         })
     });
-    let (active, pad, rows) = ctx.data_mut(|d| {
+    let (active, pad, rows, document_can_scroll_up) = ctx.data_mut(|d| {
         let state = d.get_temp_mut_or_default::<State>(stops());
         if keyboard || pointer {
             state.pad = None;
@@ -291,6 +337,7 @@ pub(super) fn begin(ctx: &Context, selected: usize) -> Option<Role> {
             state.active,
             state.pad.is_some(),
             std::mem::take(&mut state.row_order),
+            state.document_can_scroll_up,
         )
     });
     if !active {
@@ -312,7 +359,11 @@ pub(super) fn begin(ctx: &Context, selected: usize) -> Option<Role> {
         .find(|(k, _)| i.key_pressed(*k) && !i.modifiers.any())
         .map(|(_, d)| d)
     });
-    let dir = if start.role == Role::Slider
+    let dir = if start.role == Role::LicenseReader
+        && (dir == Some(Vec2::DOWN) || (document_can_scroll_up && dir == Some(Vec2::UP)))
+    {
+        None
+    } else if start.role == Role::Slider
         && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter))
     {
         Some(Vec2::DOWN)

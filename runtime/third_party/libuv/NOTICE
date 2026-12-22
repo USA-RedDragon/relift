@@ -2,6 +2,11 @@ Provenance of the vendored libuv (runtime/third_party/libuv)
 
 src/, include/  libuv v1.52.1 (https://github.com/libuv/libuv, tag v1.52.1,
                 commit 1cfa32ff59c076ffb6ed735bbc8c18361558661f), unchanged.
+                The Windows source closure includes src/idna.c and the
+                Windows backend files it uses, excluding win/dl.c and
+                win/winapi.c. Relift binds the required Windows APIs in
+                runtime/guests/wasm/run/winapi.c instead. The closure also
+                omits unused win/getnameinfo.c and legacy win/snprintf.c.
 
 libuv is MIT licensed (LICENSE). Some files carry their own permissive
 notices, listed in LICENSE-extra (BSD-2-Clause, ISC and others). relift

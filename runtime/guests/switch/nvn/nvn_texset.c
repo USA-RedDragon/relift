@@ -124,6 +124,7 @@ static struct {
     uint32_t *tex_live;
     /** @brief Slots bound since the last nvn_texset_uses_recorded (their epoch reads as busy until then), and whether a program that reads handles from memory ran since. */
     uint32_t *bound, nbound;
+    bool *stores;
     bool bindless_busy;
     /** @brief The slot rebinds that waited for the device, and those that did not because no unfinished work used the slot. */
     uint64_t rebind_flushed, rebind_free;
@@ -144,6 +145,8 @@ static struct {
     uint32_t *slot_ser;
     /** @brief Whether bind_texture_slot's last bind took its texture as its id's registration snapshot described it. */
     bool last_by_snap;
+    bool last_null;
+    uint32_t *null_ser;
     uint64_t ring_taken, ring_exhausted;
     /** @brief The most ring slots held by unfinished batches at once, sampled at every 8th take, since the last nvn_texset_ring_stats. */
     uint32_t ring_high;
@@ -321,6 +324,8 @@ void nvn_texset_log_counts(uint64_t *sweeps, uint64_t *visits)
     *visits = log_visits_total;
 }
 
+static void ml_mark(uint32_t id);
+
 /** @brief Marks the ids the events since the last sweep may have changed (see sd). */
 static void sweep_mark(void)
 {
@@ -345,8 +350,492 @@ static void sweep_mark(void)
         for (uint32_t i = 0; i < t.nsynced; i++)
             if (t.tex_guest[t.synced[i]] == rep[k]) {
                 sd.by_rep += !sd.dirty[t.synced[i]];
+                if (!sd.dirty[t.synced[i]])
+                    ml_mark(t.synced[i]);
                 sd.dirty[t.synced[i]] = 1;
             }
+}
+
+#define ML_RANGES 1024u
+
+#define ML_UNKNOWN 0xffu
+
+static struct {
+    bool tried, ok, valid, sweeping, walking, check, mark_over;
+    int forced;
+
+    uint32_t at;
+    uint32_t cap, *pos, *ver;
+    uint8_t *cls, *lz, *inq, *ina;
+    uint64_t (*key)[2];
+    uint32_t *markq, nmark, *evq, nev, *alist, nalist;
+    struct ml_ent {
+        uint64_t lo, hi;
+        uint32_t id, ver;
+    } *ix, *ixs, *ixn;
+    uint32_t nix, nixn, capixn;
+    uint64_t longest;
+    uint64_t ranges[ML_RANGES][2];
+    uint32_t nranges;
+    bool range_over;
+    uint64_t cursor, map_gen;
+    uint32_t *heap, nheap, *hs, sweep_no, *flip, nflip, *lbuf;
+    uint64_t sweeps, fell_back, fell_into, weighed, misses, rebuilds;
+} ml = { .forced = -1, .at = UINT32_MAX };
+
+void nvn_texset_sweep_list_force(int on) { ml.forced = on; }
+
+void nvn_texset_sweep_list_check_force(bool on) { ml.check = on; }
+
+void nvn_texset_sweep_list_counts(uint64_t out[6])
+{
+    out[0] = ml.sweeps;
+    out[1] = ml.fell_back;
+    out[2] = ml.fell_into;
+    out[3] = ml.weighed;
+    out[4] = ml.misses;
+    out[5] = ml.rebuilds;
+}
+
+static bool sweep_list_on(void) { return ml.forced < 0 ? true : ml.forced != 0; }
+
+static bool ml_make(void)
+{
+    if (ml.tried)
+        return ml.ok;
+    ml.tried = true;
+    uint32_t n = t.ntex;
+    ml.cap = n;
+    ml.pos = calloc(n, sizeof *ml.pos);
+    ml.ver = calloc(n, sizeof *ml.ver);
+    ml.cls = malloc(n);
+    ml.lz = calloc(n, 1);
+    ml.inq = calloc(n, 1);
+    ml.ina = calloc(n, 1);
+    ml.key = calloc(n, sizeof *ml.key);
+    ml.markq = malloc(n * sizeof *ml.markq);
+    ml.evq = malloc(n * sizeof *ml.evq);
+    ml.alist = malloc(n * sizeof *ml.alist);
+    ml.ix = malloc(n * sizeof *ml.ix);
+    ml.ixs = malloc(n * sizeof *ml.ixs);
+    ml.heap = malloc(n * sizeof *ml.heap);
+    ml.hs = calloc(n, sizeof *ml.hs);
+    ml.flip = malloc(n * sizeof *ml.flip);
+    ml.lbuf = malloc(n * sizeof *ml.lbuf);
+    ml.ok = ml.pos && ml.ver && ml.cls && ml.lz && ml.inq && ml.ina && ml.key && ml.markq && ml.evq && ml.alist &&
+            ml.ix && ml.ixs && ml.heap && ml.hs && ml.flip && ml.lbuf;
+    if (!ml.ok)
+        return false;
+    memset(ml.cls, ML_UNKNOWN, n);
+    for (uint32_t i = 0; i < t.nsynced; i++)
+        ml.pos[t.synced[i]] = i;
+    return true;
+}
+
+static bool ml_ahead(uint32_t id) { return ml.sweeping && (ml.at == UINT32_MAX || ml.pos[id] > ml.at); }
+
+static void ml_push(uint32_t id)
+{
+    if (ml.hs[id] == ml.sweep_no)
+        return;
+    ml.hs[id] = ml.sweep_no;
+    uint32_t p = ml.pos[id], i = ml.nheap++;
+    while (i && ml.heap[(i - 1) / 2] > p) {
+        ml.heap[i] = ml.heap[(i - 1) / 2];
+        i = (i - 1) / 2;
+    }
+    ml.heap[i] = p;
+}
+
+static uint32_t ml_pop(void)
+{
+    uint32_t top = ml.heap[0], last = ml.heap[--ml.nheap], i = 0;
+    for (;;) {
+        uint32_t c = 2 * i + 1;
+        if (c >= ml.nheap)
+            break;
+        if (c + 1 < ml.nheap && ml.heap[c + 1] < ml.heap[c])
+            c++;
+        if (ml.heap[c] >= last)
+            break;
+        ml.heap[i] = ml.heap[c];
+        i = c;
+    }
+    if (ml.nheap)
+        ml.heap[i] = last;
+    return top;
+}
+
+static void ml_mark(uint32_t id)
+{
+    if (!ml.ok || id >= t.slots.pinned)
+        return;
+    if (ml.sweeping && t.is_synced[id] && (ml.at == UINT32_MAX || ml.pos[id] >= ml.at)) {
+        if (!ml.walking && ml.pos[id] != ml.at)
+            ml_push(id);
+        return;
+    }
+    if (ml.nmark == ml.cap) {
+        ml.mark_over = true;
+        return;
+    }
+    ml.markq[ml.nmark++] = id;
+}
+
+static void ml_event(uint32_t id)
+{
+    if (ml_ahead(id)) {
+        if (!ml.walking)
+            ml_push(id);
+        return;
+    }
+    if (ml.inq[id])
+        return;
+    ml.inq[id] = 1;
+    ml.evq[ml.nev++] = id;
+}
+
+void nvn_texset_image_event(const vimg *v)
+{
+    if (!ml.ok || !v)
+        return;
+    pthread_mutex_lock(&sd.mu);
+    if (ml.nranges < ML_RANGES) {
+        ml.ranges[ml.nranges][0] = v->storage;
+        ml.ranges[ml.nranges][1] = v->storage + (v->d.size ? v->d.size : 1);
+        ml.nranges++;
+    } else {
+        ml.range_over = true;
+    }
+    pthread_mutex_unlock(&sd.mu);
+}
+
+static bool ml_live(const struct ml_ent *e)
+{
+    return ml.ver[e->id] == e->ver && (ml.cls[e->id] == NVN_QUIET_WRITTEN || ml.cls[e->id] == NVN_QUIET_WATCHED);
+}
+
+static void ml_range(uint64_t lo, uint64_t hi)
+{
+    uint32_t a = 0, b = ml.nix;
+    while (a < b) {
+        uint32_t m = a + (b - a) / 2;
+        if (ml.ix[m].lo < hi)
+            a = m + 1;
+        else
+            b = m;
+    }
+    for (uint32_t j = a; j-- > 0 && ml.ix[j].lo + ml.longest > lo;)
+        if (ml.ix[j].hi > lo && ml_live(&ml.ix[j]))
+            ml_event(ml.ix[j].id);
+    for (uint32_t j = 0; j < ml.nixn; j++)
+        if (ml.ixn[j].lo < hi && ml.ixn[j].hi > lo && ml_live(&ml.ixn[j]))
+            ml_event(ml.ixn[j].id);
+}
+
+static bool ml_poll(void)
+{
+    enum { MAX_LOG = 2048 };
+    static uint64_t buf[MAX_LOG][2], evs[ML_RANGES][2];
+    uint32_t n = nvn_watch_log_read(&ml.cursor, &ml.map_gen, buf, MAX_LOG);
+    if (n == UINT32_MAX)
+        return false;
+    for (uint32_t k = 0; k < n; k++)
+        ml_range(buf[k][0], buf[k][1]);
+    pthread_mutex_lock(&sd.mu);
+    bool over = ml.range_over;
+    uint32_t m = ml.nranges;
+    memcpy(evs, ml.ranges, m * sizeof evs[0]);
+    ml.nranges = 0;
+    ml.range_over = false;
+    pthread_mutex_unlock(&sd.mu);
+    if (over)
+        return false;
+    for (uint32_t k = 0; k < m; k++)
+        ml_range(evs[k][0], evs[k][1]);
+    return true;
+}
+
+static bool ml_loose_bit(const vimg *v) { return v && !v->watch.on && v->d.target != NVN_TARGET_BUFFER; }
+
+static void ml_classify(uint32_t id)
+{
+    vimg *v = t.tex_img[id];
+    bool lz = ml_loose_bit(v);
+    if (lz != ml.lz[id]) {
+        ml.lz[id] = lz;
+        if (!ml.walking)
+            ml.flip[ml.nflip++] = id;
+    }
+    int why = v && t.tex_guest[id] ? nvn_vk_quiet_reason(v) : NVN_QUIET_NOT;
+    if (why != NVN_QUIET_WRITTEN && why != NVN_QUIET_WATCHED) {
+        ml.cls[id] = NVN_QUIET_NOT;
+        if (!ml.ina[id]) {
+            ml.ina[id] = 1;
+            ml.alist[ml.nalist++] = id;
+        }
+        return;
+    }
+    uint64_t lo = v->storage, hi = v->storage + (v->d.size ? v->d.size : 1);
+    if (why == NVN_QUIET_WATCHED) {
+        lo = v->watch.addr < lo ? v->watch.addr : lo;
+        hi = v->watch.addr + v->watch.size > hi ? v->watch.addr + v->watch.size : hi;
+    }
+    if (ml.cls[id] == why && ml.key[id][0] == lo && ml.key[id][1] == hi)
+        return;
+    if (ml.nixn == ml.capixn) {
+        uint32_t cap = ml.capixn ? 2 * ml.capixn : 1024;
+        void *p = realloc(ml.ixn, cap * sizeof *ml.ixn);
+        if (!p) {
+            ml.cls[id] = NVN_QUIET_NOT;
+            if (!ml.ina[id]) {
+                ml.ina[id] = 1;
+                ml.alist[ml.nalist++] = id;
+            }
+            return;
+        }
+        ml.ixn = p;
+        ml.capixn = cap;
+    }
+    ml.cls[id] = (uint8_t)why;
+    ml.key[id][0] = lo;
+    ml.key[id][1] = hi;
+    ml.ixn[ml.nixn++] = (struct ml_ent){ lo, hi, id, ++ml.ver[id] };
+}
+
+static int ml_ent_cmp(const void *a, const void *b)
+{
+    const struct ml_ent *x = a, *y = b;
+    return x->lo < y->lo ? -1 : x->lo > y->lo;
+}
+
+static void ml_merge(bool all)
+{
+    if (!all && ml.nixn < 1024 && (uint64_t)ml.nixn * 8 < ml.nix)
+        return;
+    if (ml.nixn > 1)
+        qsort(ml.ixn, ml.nixn, sizeof *ml.ixn, ml_ent_cmp);
+    uint32_t i = 0, j = 0, n = 0;
+    ml.longest = 0;
+    while (i < ml.nix || j < ml.nixn) {
+        bool from_new = i == ml.nix || (j < ml.nixn && ml.ixn[j].lo < ml.ix[i].lo);
+        struct ml_ent e = from_new ? ml.ixn[j++] : ml.ix[i++];
+        if (!ml_live(&e))
+            continue;
+        ml.ixs[n++] = e;
+        if (e.hi - e.lo > ml.longest)
+            ml.longest = e.hi - e.lo;
+    }
+    struct ml_ent *s = ml.ix;
+    ml.ix = ml.ixs;
+    ml.ixs = s;
+    ml.nix = n;
+    ml.nixn = 0;
+}
+
+static void ml_walk_begin(void)
+{
+    ml.valid = false;
+    ml.sweeping = ml.walking = true;
+    ml.at = UINT32_MAX;
+    ml.nmark = 0;
+    ml.mark_over = false;
+    for (uint32_t i = 0; i < ml.nev; i++)
+        ml.inq[ml.evq[i]] = 0;
+    ml.nev = 0;
+    for (uint32_t i = 0; i < ml.nalist; i++)
+        ml.ina[ml.alist[i]] = 0;
+    ml.nalist = 0;
+    ml.nix = ml.nixn = 0;
+    memset(ml.cls, ML_UNKNOWN, ml.cap);
+    pthread_mutex_lock(&sd.mu);
+    ml.nranges = 0;
+    ml.range_over = false;
+    pthread_mutex_unlock(&sd.mu);
+    (void)nvn_watch_log_read(&ml.cursor, &ml.map_gen, NULL, 0);
+}
+
+static void ml_walk_end(void)
+{
+    ml_merge(true);
+    ml.sweeping = ml.walking = false;
+    ml.valid = true;
+    ml.rebuilds++;
+}
+
+static bool ml_begin(void)
+{
+    ml.sweep_no++;
+    if (!ml.sweep_no) {
+        memset(ml.hs, 0, ml.cap * sizeof *ml.hs);
+        ml.sweep_no = 1;
+    }
+    ml.nheap = ml.nflip = 0;
+    ml.at = UINT32_MAX;
+    ml.sweeping = true;
+    ml.walking = false;
+    for (uint32_t i = 0; i < ml.nmark; i++) {
+        uint32_t id = ml.markq[i];
+        if (t.is_synced[id] && sd.dirty[id])
+            ml_push(id);
+    }
+    ml.nmark = 0;
+    for (uint32_t i = 0; i < ml.nev; i++) {
+        ml.inq[ml.evq[i]] = 0;
+        ml_push(ml.evq[i]);
+    }
+    ml.nev = 0;
+    uint32_t keep = 0;
+    for (uint32_t i = 0; i < ml.nalist; i++) {
+        uint32_t id = ml.alist[i];
+        if (ml.cls[id] != NVN_QUIET_NOT) {
+            ml.ina[id] = 0;
+            continue;
+        }
+        ml.alist[keep++] = id;
+        ml_push(id);
+    }
+    ml.nalist = keep;
+    if (!ml_poll()) {
+        ml.sweeping = false;
+        return false;
+    }
+    return true;
+}
+
+static bool ml_loose(uint32_t end)
+{
+    if (!ml.nflip && end == UINT32_MAX)
+        return true;
+    uint32_t non = 0;
+    for (uint32_t i = 0; i < ml.nflip; i++)
+        if (ml.lz[ml.flip[i]])
+            ml.flip[non++] = ml.flip[i];
+    for (uint32_t i = 1; i < non; i++) {
+        uint32_t id = ml.flip[i], j = i;
+        if (ml.pos[ml.flip[j - 1]] <= ml.pos[id])
+            continue;
+        uint32_t lo = 0, hi = i;
+        while (lo < hi) {
+            uint32_t m = lo + (hi - lo) / 2;
+            if (ml.pos[ml.flip[m]] < ml.pos[id])
+                lo = m + 1;
+            else
+                hi = m;
+        }
+        memmove(&ml.flip[lo + 1], &ml.flip[lo], (i - lo) * sizeof *ml.flip);
+        ml.flip[lo] = id;
+    }
+    uint32_t i = 0, j = 0, n = 0;
+    while (i < t.nloose || j < non) {
+        bool from_on = i == t.nloose || (j < non && ml.pos[ml.flip[j]] < ml.pos[t.loose[i]]);
+        uint32_t id = from_on ? ml.flip[j++] : t.loose[i++];
+        if (ml.pos[id] >= end)
+            break;
+        if (ml.lz[id])
+            ml.lbuf[n++] = id;
+    }
+    if (n > t.caploose) {
+        uint32_t *p = realloc(t.loose, n * sizeof *p);
+        if (!p)
+            return false;
+        t.loose = p;
+        t.caploose = n;
+    }
+    memcpy(t.loose, ml.lbuf, n * sizeof *t.loose);
+    t.nloose = n;
+    ml.nflip = 0;
+    return true;
+}
+
+static void ml_check_skip(uint32_t id)
+{
+    vimg *v = t.tex_img[id];
+    bool clean = !sd.dirty[id] && v && t.tex_guest[id] && nvn_vk_refresh_quiet(v);
+    if (clean && ml_loose_bit(v) == (ml.lz[id] != 0))
+        return;
+    ml.misses++;
+    if (ml.misses <= 20)
+        rl_log(RL_LOG_WARN, "nvn", "sweep list check: id %u passed over, but it is %s", id,
+               !clean ? "not clean" : "of another loose bit");
+}
+
+static void ml_check_loose(void)
+{
+    uint32_t k = 0;
+    bool ok = true;
+    for (uint32_t i = 0; i < t.nsynced && ok; i++)
+        if (ml.lz[t.synced[i]])
+            ok = k < t.nloose && t.loose[k++] == t.synced[i];
+    if (ok && k == t.nloose)
+        return;
+    ml.misses++;
+    rl_log(RL_LOG_WARN, "nvn", "sweep list check: the loose list is not the ids with their loose bit");
+}
+
+static int refresh_synced(replay *r, uint32_t id);
+
+static int sweep_list(replay *r)
+{
+    ml.sweeps++;
+    bool every = false;
+    uint32_t n = t.nsynced, refreshed = 0;
+    for (;;) {
+        uint32_t at;
+        if (every || ml.check) {
+            at = ml.at == UINT32_MAX ? 0 : ml.at + 1;
+            if (at >= n)
+                break;
+            bool listed = ml.nheap && ml.heap[0] == at;
+            if (listed)
+                (void)ml_pop();
+            else if (!every) {
+                ml.at = at;
+                ml_check_skip(t.synced[at]);
+                continue;
+            }
+        } else {
+            if (!ml.nheap)
+                break;
+            at = ml_pop();
+        }
+        ml.at = at;
+        uint32_t id = t.synced[at];
+        ml.weighed++;
+        bool marked = sd.dirty[id] != 0;
+        bool clean = !marked && t.tex_img[id] && t.tex_guest[id] && nvn_vk_refresh_quiet(t.tex_img[id]);
+        sd.not_quiet += !marked && !clean;
+        if (!clean) {
+            refreshed++;
+            sd.dirty[id] = 0;
+            int rc = refresh_synced(r, id);
+            if (rc != RL_OK) {
+                ml.valid = false;
+                ml.sweeping = false;
+                if (!ml_loose(at))
+                    return nvn_vk_stop(r, "out of memory");
+                return rc;
+            }
+            sd.dirty[id] = 0;
+            sd.visited++;
+        }
+        ml_classify(id);
+        if (!clean && !every && !ml_poll()) {
+            every = true;
+            ml.fell_into++;
+        }
+    }
+    sw.refreshed += refreshed;
+    sw.dirty_skip += n - refreshed;
+    sd.skipped += n - refreshed;
+    ml.sweeping = false;
+    ml.valid = !every && !ml.mark_over;
+    if (!ml_loose(UINT32_MAX))
+        return nvn_vk_stop(r, "out of memory");
+    if (ml.check)
+        ml_check_loose();
+    ml_merge(false);
+    return RL_OK;
 }
 
 static void slot_touch(uint32_t sl)
@@ -355,6 +844,8 @@ static void slot_touch(uint32_t sl)
         __atomic_add_fetch(&t.slot_ser[sl], 1, __ATOMIC_RELEASE);
     if (sd.dirty && sl < t.ntex) {
         sd.by_slot += !sd.dirty[sl];
+        if (!sd.dirty[sl])
+            ml_mark(sl);
         sd.dirty[sl] = 1;
     }
     if (t.ring_n && sl >= t.ring_lo && sl < t.ring_lo + t.ring_n &&
@@ -572,6 +1063,7 @@ static bool make(void)
     t.tex_live = calloc(t.ntex, sizeof *t.tex_live);
     t.rewritten = calloc(t.ntex, 1);
     t.bound = calloc(t.ntex, sizeof *t.bound);
+    t.stores = calloc(t.ntex, sizeof *t.stores);
     t.tex_kind = calloc(t.ntex, sizeof *t.tex_kind);
     t.tex_view = calloc(t.ntex, sizeof *t.tex_view);
     t.tex_views = calloc(t.ntex, sizeof *t.tex_views);
@@ -588,9 +1080,10 @@ static bool make(void)
     t.ring_lo = usable - t.ring_n;
     t.slot_seq = calloc(t.ntex, sizeof *t.slot_seq);
     t.slot_ser = calloc(t.ntex, sizeof *t.slot_ser);
+    t.null_ser = calloc(t.ntex, sizeof *t.null_ser);
     t.dyn_of = calloc(pinned ? pinned : 1, sizeof *t.dyn_of);
     t.ring_owner = calloc(t.ntex, sizeof *t.ring_owner);
-    bool slots_ok = nvn_slots_init(&t.slots, usable - t.ring_n, 1u << 20, pinned) && t.slot_seq && t.slot_ser && t.dyn_of &&
+    bool slots_ok = nvn_slots_init(&t.slots, usable - t.ring_n, 1u << 20, pinned) && t.slot_seq && t.slot_ser && t.null_ser && t.dyn_of &&
                     t.ring_owner;
     t.is_synced = calloc(t.ntex, sizeof *t.is_synced);
     sd.dirty = calloc(t.ntex, 1);
@@ -602,7 +1095,7 @@ static bool make(void)
     bool filled = fill_samplers();
     if (!filled)
         rl_log(RL_LOG_WARN, "nvn", "texture set: the descriptors could not be filled");
-    t.ok = filled && t.tex_img && t.tex_guest && t.tex_epoch && t.bound && t.tex_kind && t.tex_view && t.tex_views && t.img_views && t.tex_level && t.tex_target && t.tex_layer && t.tex_layers && t.img_done && t.img_surface && t.is_synced && slots_ok && t.samplers && t.sampler_bytes;
+    t.ok = filled && t.tex_img && t.tex_guest && t.tex_epoch && t.bound && t.stores && t.tex_kind && t.tex_view && t.tex_views && t.img_views && t.tex_level && t.tex_target && t.tex_layer && t.tex_layers && t.img_done && t.img_surface && t.is_synced && slots_ok && t.samplers && t.sampler_bytes;
     return t.ok;
 }
 
@@ -745,6 +1238,20 @@ static int make_sampler(replay *r, const uint64_t b[16], VkSampler *out, VkSampl
     memcpy(&lmin, &lod[0], 4);
     memcpy(&lmax, &lod[1], 4);
     memcpy(bc, border, 16);
+    /* A player floor applies only to linearly filtered mip chains with weighted reduction. The alternate sampler
+     * bank keeps integer images on nearest filtering even when they share this sampler ID. */
+    static rl_setting_cache anisotropy;
+    uint32_t choice = (uint32_t)rl_setting_cached("video.anisotropy", RL_SETTING_ENUM, &anisotropy);
+    float limit = fmaxf(1.0f, g.max_anisotropy);
+    aniso = fminf(limit, fmaxf(1.0f, aniso));
+    bool raised = false;
+    if (choice && choice <= 4 && g.integer_sampler_bank && (min == 3 || min == 5) && mag && lmax > lmin &&
+        !cmp[0] && !red) {
+        float floor = fminf((float)(1u << choice), limit);
+        raised = floor > aniso;
+        if (raised)
+            aniso = floor;
+    }
     VkSamplerReductionModeCreateInfo rm = { .sType = VK_STRUCTURE_TYPE_SAMPLER_REDUCTION_MODE_CREATE_INFO,
                                             .reductionMode = red == 1   ? VK_SAMPLER_REDUCTION_MODE_MIN
                                                              : red == 2 ? VK_SAMPLER_REDUCTION_MODE_MAX
@@ -777,7 +1284,7 @@ static int make_sampler(replay *r, const uint64_t b[16], VkSampler *out, VkSampl
         .addressModeW = wrap(w[2]),
         .mipLodBias = bias,
         .anisotropyEnable = aniso > 1,
-        .maxAnisotropy = aniso > 16 ? 16 : aniso,
+        .maxAnisotropy = aniso,
         .compareEnable = cmp[0] != 0,
         .compareOp = cmp[0] ? (VkCompareOp)(cmp[1] - 1) : VK_COMPARE_OP_NEVER,
         .minLod = min < 2 ? 0 : lmin,
@@ -796,12 +1303,16 @@ static int make_sampler(replay *r, const uint64_t b[16], VkSampler *out, VkSampl
     made_info.ci.pNext = NULL;
     made_info.reduction = (uint32_t)rm.reductionMode;
     *integer = *out;
-    if (g.integer_sampler_bank && bordered && !ci.compareEnable && !(min & 1) && !mag) {
+    if (raised || (g.integer_sampler_bank && bordered && !ci.compareEnable && !(min & 1) && !mag)) {
+        ci.minFilter = ci.magFilter = VK_FILTER_NEAREST;
+        ci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        ci.anisotropyEnable = VK_FALSE;
+        ci.maxAnisotropy = 1.0f;
         /* The builder holds raw words; do not convert their float interpretation to integers. */
         bool black = !border[0] && !border[1] && !border[2];
         bool white = border[0] == 1 && border[1] == 1 && border[2] == 1 && border[3] == 1;
         ci.pNext = custom.pNext;
-        if (black && !border[3])
+        if (!bordered || (black && !border[3]))
             ci.borderColor = VK_BORDER_COLOR_INT_TRANSPARENT_BLACK;
         else if (black && border[3] == 1)
             ci.borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
@@ -1016,6 +1527,7 @@ static int bind_image(replay *r, uint32_t id, uint32_t slot, vimg *v, uint32_t l
                       uint32_t layers)
 {
     uint32_t bpb, bw, bh;
+    bool depth_twin = v->d.format == NVN_FORMAT_DEPTH32F && v->aspect == VK_IMAGE_ASPECT_COLOR_BIT;
     if (!nvn_tex_format(v->d.format, &bpb, &bw, &bh) || bw != 1 || bh != 1 || v->aspect != VK_IMAGE_ASPECT_COLOR_BIT)
         return nvn_vk_stop(r, "image id %u has format %u, which is not a storage format", id, v->d.format);
     uint32_t dims;
@@ -1036,6 +1548,8 @@ static int bind_image(replay *r, uint32_t id, uint32_t slot, vimg *v, uint32_t l
     bool fits = false, formatted = false;
     for (uint32_t k = 0; k < IMAGE_KINDS; k++) {
         VkFormat f = image_format(k, v->format, bpb);
+        if (depth_twin && k == IK_FLOAT)
+            f = VK_FORMAT_R32_SFLOAT;
         if (f == VK_FORMAT_UNDEFINED)
             continue;
         VkFormatProperties fp;
@@ -1176,10 +1690,33 @@ uint32_t nvn_texset_test_bound(uint32_t *out, uint32_t max, uint64_t *calls, uin
     return t.nbound;
 }
 
+bool nvn_texset_draw_reads(const vimg *v, bool only)
+{
+    if (t.bindless_busy)
+        return !only;
+    bool found = false;
+    for (uint32_t i = 0; i < t.nbound; i++) {
+        bool match = t.tex_img[t.bound[i]] == v;
+        if (match != only)
+            return !only;
+        found |= match;
+    }
+    return found;
+}
+
 void nvn_texset_uses_recorded(void)
 {
-    if (!nvn_spec_guard((nvn_effect){ .kind = NVN_TEXTURES_RECORDED }))
-        nvn_texset_publish_uses();
+    if (nvn_spec_guard((nvn_effect){ .kind = NVN_TEXTURES_RECORDED }) || !t.ok)
+        return;
+    for (uint32_t i = 0; i < t.nbound; i++) {
+        uint32_t sl = t.bound[i];
+        if (t.tex_epoch[sl] == SLOT_BUSY && t.stores[sl]) {
+            if (t.tex_img[sl] && t.tex_img[sl]->aspect == VK_IMAGE_ASPECT_COLOR_BIT)
+                nvn_vk_written(t.tex_img[sl]);
+            t.stores[sl] = false;
+        }
+    }
+    nvn_texset_publish_uses();
 }
 
 void nvn_texset_publish_uses(void)
@@ -1190,8 +1727,9 @@ void nvn_texset_publish_uses(void)
     uint64_t batch = nvn_vk_submitted() + 1;
     for (uint32_t i = 0; i < t.nbound; i++)
         if (t.tex_epoch[t.bound[i]] == SLOT_BUSY) {
-            t.tex_epoch[t.bound[i]] = epoch;
-            t.slot_seq[t.bound[i]] = batch;
+            uint32_t sl = t.bound[i];
+            t.tex_epoch[sl] = epoch;
+            t.slot_seq[sl] = batch;
         }
     t.nbound = 0;
     if (t.bindless_busy) {
@@ -1358,6 +1896,7 @@ static int null_slot(replay *r, uint32_t sl, uint32_t *kind, uint32_t *dim)
     t.tex_kind[sl] = 0;
     memset(t.tex_view[sl], 0, sizeof t.tex_view[sl]);
     set_word(sl, *dim, *kind);
+    t.null_ser[sl] = __atomic_load_n(&t.slot_ser[sl], __ATOMIC_ACQUIRE) + 1;
     return RL_OK;
 }
 
@@ -1377,8 +1916,14 @@ static int bind_unwritten(replay *r, uint32_t id, uint32_t sid, uint32_t *kind, 
     int src = slot_for(r, id, false, slot);
     if (src != RL_OK)
         return src;
-    if ((src = null_slot(r, *slot, kind, dim)) != RL_OK)
+    uint32_t serial = __atomic_load_n(&t.slot_ser[*slot], __ATOMIC_ACQUIRE);
+    if (t.null_ser[*slot] && t.null_ser[*slot] == serial + 1) {
+        *kind = 0;
+        *dim = DIM_2D;
+    } else if ((src = null_slot(r, *slot, kind, dim)) != RL_OK) {
         return src;
+    }
+    t.last_null = true;
     return with_sampler ? bind_sampler(r, sid) : RL_OK;
 }
 
@@ -1506,16 +2051,15 @@ static int storage_live(replay *r, uint32_t id, uint64_t tex, bool *live)
                        id, (unsigned long long)tex, (unsigned long long)d.pool, (unsigned long long)d.storage);
 }
 
-/**
- * @brief Writes slot sl's sampled descriptors for image v seen through view nv (NULL for none) as kind and dim, with
- * null ones for the rest; the views made for nv are the slot's own, the slot's earlier own views are destroyed (its
- * earlier readers have run or are in a submitted batch). UINT32_MAX, or the dimension whose view cannot be made.
- */
 static uint32_t write_sampled(uint32_t sl, vimg *v, uint32_t kind, uint32_t dim, const nvn_view *nv)
 {
     for (uint32_t d = 0; d < DIMS; d++)
         if (t.tex_views[sl][d]) {
-            VK(vkDestroyImageView)(g.dev, t.tex_views[sl][d], NULL);
+            uint32_t slot = t.cur_slot;
+            if (t.ndead_views[slot] < DEAD_VIEWS)
+                t.dead_views[slot][t.ndead_views[slot]++] = t.tex_views[sl][d];
+            else
+                VK(vkDestroyImageView)(g.dev, t.tex_views[sl][d], NULL);
             t.tex_views[sl][d] = NULL;
         }
     VkDescriptorImageInfo ii[DIMS];
@@ -1594,6 +2138,7 @@ static int bind_texture_slot(replay *r, uint32_t handle, uint32_t *kind, uint32_
         return nvn_vk_stop(r, "cannot make the texture set");
     uint32_t id = handle & 0xfffffu, sid = handle >> 20;
     t.last_by_snap = false;
+    t.last_null = false;
     if (__builtin_expect(sd.nlate != 0, 0) && !t.syncing)
         sweep_late_bind(id);
     uint8_t view[17] = { 0 };
@@ -1655,8 +2200,6 @@ static int bind_texture_slot(replay *r, uint32_t handle, uint32_t *kind, uint32_
     nvn_vk_reading(v);
     if (!nvn_vk_refresh(r, v))
         return nvn_vk_stop(r, "cannot refill texture id %u from its storage", id);
-    if (image)
-        nvn_vk_written(v);
     if (sl != UINT32_MAX && t.tex_img[sl] == v && t.tex_guest[sl] == tex && !memcmp(t.tex_view[sl], view, sizeof view)) {
         slot_busy(sl);
         nvn_vk_dispatch_image(v, t.tex_level[sl], image, t.tex_layer[sl], t.tex_layers[sl], image);
@@ -1845,6 +2388,35 @@ void nvn_texset_bind_set_report(double frames)
 /** @brief The replay thread's handle set memo, which threads preparing ranges read during a group. */
 static fine_set *main_memo;
 
+static bool memo_matches(const fine_set *entry, const void *owner, uint32_t bank, uint32_t n,
+                         const uint32_t *handles)
+{
+    return entry->owner == owner && entry->bank == bank && entry->n == n &&
+           !memcmp(entry->handle, handles, n * sizeof *handles);
+}
+
+static fine_set *memo_lookup(fine_set *memo, const void *owner, uint32_t bank, uint32_t n,
+                             const uint32_t *handles, fine_set **replace)
+{
+    uint64_t h = ((uintptr_t)owner >> 4) * 0x9E3779B97F4A7C15ull ^ bank * 0xC2B2AE3D27D4EB4Full;
+    for (uint32_t i = 0; i < n; i++)
+        h = (h ^ handles[i]) * 0x100000001b3ull;
+    h *= 0x9E3779B97F4A7C15ull;
+    unsigned ways = 4;
+    fine_set *set = memo + ((h >> 52) & ~UINT64_C(3));
+    fine_set *victim = set;
+    for (unsigned i = 0; i < ways; i++) {
+        fine_set *way = &set[i];
+        if (memo_matches(way, owner, bank, n, handles))
+            return way;
+        if (replace && victim->owner && (!way->owner || way->used < victim->used))
+            victim = way;
+    }
+    if (replace)
+        *replace = victim;
+    return NULL;
+}
+
 /** @brief A range's log of what its handle set binds did to shared state (nvn_texset_log_join applies it). */
 struct nvn_texset_log {
     struct {
@@ -1901,22 +2473,7 @@ static int bind_set_logged(replay *r, const void *owner, uint32_t bank, uint32_t
     fine_set *memo = __atomic_load_n(&main_memo, __ATOMIC_ACQUIRE);
     if (!memo || !nvn_texset_group_on())
         return log_fail(r, "a texture bind outside a group of ranges");
-    uint64_t h = ((uintptr_t)owner >> 4) * 0x9E3779B97F4A7C15ull ^ bank * 0xC2B2AE3D27D4EB4Full;
-    for (uint32_t i = 0; i < n; i++)
-        h = (h ^ handles[i]) * 0x100000001b3ull;
-    fine_set *b = NULL;
-    if (nvn_lean_on()) {
-        uint32_t at = (uint32_t)((h * 0x9E3779B97F4A7C15ull) >> 52) & ~1u;
-        for (uint32_t k = 0; k < 2 && !b; k++) {
-            fine_set *e = &memo[at + (k ? 0 : 1)];
-            if (e->owner == owner && e->bank == bank && e->n == n && !memcmp(e->handle, handles, 4u * n))
-                b = e;
-        }
-    } else {
-        fine_set *e = &memo[(h * 0x9E3779B97F4A7C15ull) >> 54];
-        if (e->owner == owner && e->bank == bank && e->n == n && !memcmp(e->handle, handles, 4u * n))
-            b = e;
-    }
+    fine_set *b = memo_lookup(memo, owner, bank, n, handles, NULL);
     if (!b)
         return log_fail(r, "a texture set the memo does not hold");
     uint64_t rare = nvn_texset_rare_key(), texobj = __atomic_load_n(&nvn_texset_texobj_gen, __ATOMIC_ACQUIRE);
@@ -1928,6 +2485,8 @@ static int bind_set_logged(replay *r, const void *owner, uint32_t bank, uint32_t
             t.tex_img[sl] != b->img[i] ||
             !(sl < t.ring_lo || sl >= t.ring_lo + t.ring_n || (t.ring_owner[sl] == id + 1 && t.dyn_of[id] == sl + 1)))
             return log_fail(r, "a texture set whose slots moved");
+        if (!b->img[i])
+            return log_fail(r, "a texture set with an unregistered handle");
         if (!nvn_vk_image_idle(b->img[i]))
             return log_fail(r, "a texture set with an image to sync or refresh");
     }
@@ -1963,10 +2522,14 @@ bool nvn_texset_log_prepare(const nvn_texset_log *l)
         return false;
     if (l->failed)
         return false;
+    for (uint32_t i = 0; i < t.nbound; i++)
+        if (t.stores[t.bound[i]])
+            return false;
     /* the ranges before this one changed nothing its binds took: every image still needs nothing */
     for (uint32_t k = 0; k < l->nhit; k++)
         for (uint32_t i = 0; i < l->hit[k].n; i++)
-            if (!nvn_vk_image_idle(l->hit[k].img[i]) || t.tex_img[l->hit[k].slot[i]] != l->hit[k].img[i])
+            if (t.stores[l->hit[k].slot[i]] || !nvn_vk_image_idle(l->hit[k].img[i]) ||
+                t.tex_img[l->hit[k].slot[i]] != l->hit[k].img[i])
                 return false;
     return true;
 }
@@ -2008,30 +2571,17 @@ static int bind_set_fine(replay *r, const void *owner, uint32_t bank, uint32_t n
         __atomic_store_n(&main_memo, memo, __ATOMIC_RELEASE);
     fine_n.calls++;
     nvn_texset_bind_set_calls++;
-    uint64_t h = ((uintptr_t)owner >> 4) * 0x9E3779B97F4A7C15ull ^ bank * 0xC2B2AE3D27D4EB4Full;
-    for (uint32_t i = 0; i < n; i++)
-        h = (h ^ handles[i]) * 0x100000001b3ull;
-    /* RELIFT_NVN_LEAN: a set may sit in either of two entries (a pair), so two sets whose hashes meet no longer evict
-     * each other every draw; without it, one entry of the first 1024, as before */
-    fine_set *b;
-    if (nvn_lean_on()) {
-        uint32_t at = (uint32_t)((h * 0x9E3779B97F4A7C15ull) >> 52) & ~1u;
-        fine_set *e0 = &memo[at], *e1 = &memo[at + 1];
-        b = e1->owner == owner && e1->bank == bank && e1->n == n && !memcmp(e1->handle, handles, 4u * n) ? e1
-            : e0->owner == owner && e0->bank == bank && e0->n == n && !memcmp(e0->handle, handles, 4u * n) ? e0
-            : !e0->owner ? e0
-            : !e1->owner ? e1
-            : e0->used <= e1->used ? e0
-                                   : e1;
-    } else {
-        b = &memo[(h * 0x9E3779B97F4A7C15ull) >> 54];
-    }
+    fine_set *victim = NULL;
+    fine_set *b = memo_lookup(memo, owner, bank, n, handles, &victim);
+    bool match = b != NULL;
+    if (!b)
+        b = victim;
     b->used = fine_n.calls + fine_n.total;
     uint64_t rare = nvn_texset_rare_key(), texobj = __atomic_load_n(&nvn_texset_texobj_gen, __ATOMIC_ACQUIRE);
     uint32_t reg[BIND_SET_MAX];
     for (uint32_t i = 0; i < n; i++)
         reg[i] = nvn_tex_reg_serial(handles[i] & 0xfffffu);
-    if (b->owner == owner && b->bank == bank && b->n == n && !memcmp(b->handle, handles, 4u * n)) {
+    if (match) {
         bool ok = b->rare == rare && (!b->texobj || b->texobj == texobj);
         if (!ok)
             fine_n.rare++;
@@ -2052,13 +2602,16 @@ static int bind_set_fine(replay *r, const void *owner, uint32_t bank, uint32_t n
             for (uint32_t i = 0; i < n; i++) {
                 vimg *v = b->img[i];
                 uint32_t sl = b->slot[i];
-                if (!nvn_vk_image_sync(r, v))
-                    return NVN_PENDING();
-                nvn_vk_reading(v);
-                if (!nvn_vk_refresh(r, v))
-                    return nvn_vk_stop(r, "cannot refill a texture from its storage");
+                if (v) {
+                    if (!nvn_vk_image_sync(r, v))
+                        return NVN_PENDING();
+                    nvn_vk_reading(v);
+                    if (!nvn_vk_refresh(r, v))
+                        return nvn_vk_stop(r, "cannot refill a texture from its storage");
+                }
                 slot_busy(sl);
-                nvn_vk_dispatch_image(v, t.tex_level[sl], false, t.tex_layer[sl], t.tex_layers[sl], false);
+                if (v)
+                    nvn_vk_dispatch_image(v, t.tex_level[sl], false, t.tex_layer[sl], t.tex_layers[sl], false);
                 kind[i] = b->kind[i];
                 dim[i] = b->dim[i];
                 slot[i] = sl;
@@ -2080,12 +2633,12 @@ static int bind_set_fine(replay *r, const void *owner, uint32_t bank, uint32_t n
         if (rc != RL_OK)
             return rc;
         uint32_t sl = slot[i];
-        if (sl >= t.ntex || !t.tex_img[sl]) {
+        if (sl >= t.ntex || (!t.tex_img[sl] && !t.last_null)) {
             keep = false;
             null = true;
             continue;
         }
-        live |= !t.last_by_snap;
+        live |= t.tex_img[sl] && !t.last_by_snap;
         b->img[i] = t.tex_img[sl];
         b->ser[i] = __atomic_load_n(&t.slot_ser[sl], __ATOMIC_ACQUIRE);
     }
@@ -2121,7 +2674,6 @@ static int bind_set_fine(replay *r, const void *owner, uint32_t bank, uint32_t n
  * registrations, slots and the rare key (nvn_texset_rare_key) have not changed since, still names the same image in
  * the same slot for each handle (fine_set), so a hit does only what a bind owes per draw: the image's alias sync (what
  * the GPU drew over its bytes since), the read mark, the refresh from guest storage, the slot's use by this batch and
- * the image's barrier use. Sets with an unregistered handle or more than BIND_SET_MAX handles, and binds while the
  * registered sync runs, a late registration is pending or a trace or differential capture is on, are bound the long
  * way.
  */
@@ -2319,11 +2871,11 @@ static bool sweep_index(void)
  * @brief The sweep by the write log: the always-visited textures and those whose watched range a logged write
  * touched. 1 when the log lost writes (the caller sweeps everything); else what refresh_synced returned.
  */
-static int sweep_by_log(replay *r)
+static int sweep_by_log(replay *r, uint64_t *cursor, uint64_t *map_gen)
 {
     enum { MAX_LOG = 2048 };
     static uint64_t ranges[MAX_LOG][2];
-    uint32_t n = nvn_watch_log_read(&t.log_cursor, &t.log_map_gen, ranges, MAX_LOG);
+    uint32_t n = nvn_watch_log_read(cursor, map_gen, ranges, MAX_LOG);
     if (n == UINT32_MAX || !sweep_index()) {
         sw.log_lost++;
         return 1;
@@ -2401,6 +2953,20 @@ void nvn_texset_phase_report(double draws)
                (double)sw.ids / (double)sw.sweeps, (double)sw.quiet_skip / (double)sw.sweeps,
                (double)sw.dirty_skip / (double)sw.sweeps, (double)sw.refreshed / (double)sw.sweeps,
                (double)sw.log_visits / (double)sw.sweeps);
+    static uint64_t ls0, lb0, li0, lw0, lr0;
+    if (ml.sweeps != ls0 || ml.rebuilds != lr0)
+        rl_log(RL_LOG_INFO, "nvn",
+               "registered sweeps by the marked list: %llu (%.0f ids weighed each), %llu full walks instead, %llu "
+               "falling into one partway, %llu rebuilding the list",
+               (unsigned long long)(ml.sweeps - ls0),
+               ml.sweeps != ls0 ? (double)(ml.weighed - lw0) / (double)(ml.sweeps - ls0) : 0.0,
+               (unsigned long long)(ml.fell_back - lb0), (unsigned long long)(ml.fell_into - li0),
+               (unsigned long long)(ml.rebuilds - lr0));
+    ls0 = ml.sweeps;
+    lb0 = ml.fell_back;
+    li0 = ml.fell_into;
+    lw0 = ml.weighed;
+    lr0 = ml.rebuilds;
     memset(&sw, 0, sizeof sw);
     bs0 = sd.by_slot;
     br0 = sd.by_reg;
@@ -2496,6 +3062,8 @@ static int sync_registered_body(replay *r, const uint32_t *named, uint32_t nname
         for (uint32_t i = 0; i < n; i++) {
             if (sd.dirty && ids[i] < t.ntex) {
                 sd.by_reg += !sd.dirty[ids[i]];
+                if (!sd.dirty[ids[i]])
+                    ml_mark(ids[i]);
                 sd.dirty[ids[i]] = 1;
             }
             if (sd.nlate)
@@ -2530,6 +3098,10 @@ static int sync_registered_body(replay *r, const uint32_t *named, uint32_t nname
                 continue;
             if (!t.is_synced[ids[i]]) {
                 t.is_synced[ids[i]] = true;
+                if (ml.ok) {
+                    ml.pos[ids[i]] = t.nsynced;
+                    ml_event(ids[i]);
+                }
                 t.synced[t.nsynced++] = ids[i];
                 if (t.nsynced >= 1024 && !(t.nsynced & (t.nsynced - 1)))
                     rl_log(RL_LOG_INFO, "nvn", "texture set: %u registered textures kept in their slots", t.nsynced);
@@ -2546,14 +3118,13 @@ static int sync_registered_body(replay *r, const uint32_t *named, uint32_t nname
         return sync_named(r, named, nnamed, refresh);
     if (!refresh && t.swept_frame == g.presents + 1)
         return RL_OK;
-    t.swept_frame = g.presents + 1;
+    uint64_t cursor = t.log_cursor, map_gen = t.log_map_gen;
     rsp.sweeps++;
     sw.sweeps++;
     sw.ids += t.nsynced;
     uint64_t stamp = nvn_watch_stamp();
     bool full = stamp != t.seen_stamp || t.nsynced != t.seen_count;
-    t.seen_stamp = stamp;
-    t.seen_count = t.nsynced;
+    uint32_t kept_loose = t.nloose;
     if (full)
         t.nloose = 0;
     uint32_t n_ids = full ? t.nsynced : t.nloose;
@@ -2562,22 +3133,19 @@ static int sync_registered_body(replay *r, const uint32_t *named, uint32_t nname
      * registration, pool and descriptor lookups. */
     uint64_t gen = __atomic_load_n(&nvn_texset_gen, __ATOMIC_RELAXED);
     bool quiet_ok = sweep_quiet_on() && gen == t.sweep_gen;
-    t.sweep_gen = gen;
     sw.full += full;
     sw.quiet += quiet_ok;
+    if (full && quiet_ok)
+        ml.valid = false;
     if (full && quiet_ok && sweep_log_on()) {
-        int lrc = sweep_by_log(r);
+        int lrc = sweep_by_log(r, &cursor, &map_gen);
         if (lrc != 1) {
             if (lrc != RL_OK)
                 return lrc;
-            if (!nvn_vk_sync_aliases(r, t.seen_written))
-                return NVN_PENDING();
-            t.seen_written = g.write_stamp;
-            return RL_OK;
+            goto finish_sweep;
         }
-    } else if (sweep_log_on()) {
-        uint64_t (*sink)[2] = NULL;
-        (void)nvn_watch_log_read(&t.log_cursor, &t.log_map_gen, sink, 0);
+    } else if (full && sweep_log_on()) {
+        (void)nvn_watch_log_read(&cursor, &map_gen, NULL, 0);
     }
     /* The dirty marks refine a full sweep; a sweep with nothing changed since the last visits only the unwatched ids.
      * Check mode makes every sweep a full one, to visit what it would have skipped. */
@@ -2589,11 +3157,32 @@ static int sync_registered_body(replay *r, const uint32_t *named, uint32_t nname
     }
     if (!full)
         dmode = 0;
+    uint64_t all0 = sd.all_marks;
     if (dmode)
         sweep_mark();
+    bool by_list = false, walk_list = false;
+    if (full) {
+        if (dmode != 1 || quiet_ok || !sweep_list_on() || !ml_make()) {
+            ml.valid = false;
+        } else if (ml.valid && sd.all_marks == all0 && !ml.mark_over && ml_begin()) {
+            by_list = true;
+        } else {
+            ml.fell_back += ml.valid;
+            ml_walk_begin();
+            walk_list = true;
+        }
+    }
     uint64_t diffs0 = sd.diffs;
-    for (uint32_t i = 0; i < n_ids; i++) {
+    if (by_list) {
+        t.nloose = kept_loose;
+        int rc = sweep_list(r);
+        if (rc != RL_OK)
+            return rc;
+    }
+    for (uint32_t i = 0; !by_list && i < n_ids; i++) {
         uint32_t id = full ? t.synced[i] : t.loose[i];
+        if (walk_list)
+            ml.at = i;
         if (quiet_ok && t.tex_img[id] && t.tex_guest[id] && nvn_vk_refresh_quiet(t.tex_img[id])) {
             sw.quiet_skip++;
             continue;
@@ -2607,6 +3196,8 @@ static int sync_registered_body(replay *r, const uint32_t *named, uint32_t nname
                 sw.dirty_skip++;
                 if (!loose_note(t.tex_img[id], id))
                     return nvn_vk_stop(r, "out of memory");
+                if (walk_list)
+                    ml_classify(id);
                 continue;
             }
             sw.refreshed++;
@@ -2620,6 +3211,8 @@ static int sync_registered_body(replay *r, const uint32_t *named, uint32_t nname
             sd.visited++;
             if (!loose_note(t.tex_img[id], id))
                 return nvn_vk_stop(r, "out of memory");
+            if (walk_list)
+                ml_classify(id);
             if (clean) {
                 sd.skipped++;
                 /* a registration made by a guest thread after this sync took the pending ids is taken by the next
@@ -2652,6 +3245,8 @@ static int sync_registered_body(replay *r, const uint32_t *named, uint32_t nname
         if (full && !loose_note(t.tex_img[id], id))
             return nvn_vk_stop(r, "out of memory");
     }
+    if (walk_list)
+        ml_walk_end();
     rsp.ids += n_ids;
     rsp_mark(1);
     if (dmode == 2 && sd.late_seen && !(g.presents % 300))
@@ -2662,8 +3257,15 @@ static int sync_registered_body(replay *r, const uint32_t *named, uint32_t nname
     if (dmode == 2 && sd.diffs != diffs0)
         rl_log(RL_LOG_WARN, "nvn", "sweep check: %llu skipped ids differed at present %llu",
                (unsigned long long)(sd.diffs - diffs0), (unsigned long long)g.presents);
+finish_sweep:
     if (!nvn_vk_sync_aliases(r, t.seen_written))
         return NVN_PENDING();
+    t.log_cursor = cursor;
+    t.log_map_gen = map_gen;
+    t.seen_stamp = stamp;
+    t.seen_count = t.nsynced;
+    t.sweep_gen = gen;
+    t.swept_frame = g.presents + 1;
     t.seen_written = g.write_stamp;
     rsp_mark(2);
     return RL_OK;
@@ -2680,6 +3282,9 @@ int nvn_texset_sync_registered(replay *r)
     t.syncing = true;
     int rc = sync_registered_body(r, NULL, 0);
     t.syncing = false;
+    ml.sweeping = ml.walking = false;
+    if (rc != RL_OK)
+        ml.valid = false;
     if (rc == RL_OK)
         t.bindless_busy = true;
     return rc;
@@ -2694,6 +3299,9 @@ int nvn_texset_sync_named(replay *r, const uint32_t *ids, uint32_t n)
     t.syncing = true;
     int rc = sync_registered_body(r, ids, n);
     t.syncing = false;
+    ml.sweeping = ml.walking = false;
+    if (rc != RL_OK)
+        ml.valid = false;
     if (rc == RL_OK)
         t.bindless_busy = true;
     return rc;
@@ -2949,21 +3557,25 @@ int nvn_texset_image(replay *r, uint32_t handle, uint32_t *slot, uint32_t *kind,
     if (rc != RL_OK)
         return rc;
     uint32_t id = handle & 0xfffffu;
-    if (t.img_done[ts]) {
-        *slot = ts;
-        return RL_OK;
+    t.stores[ts] = true;
+    vimg *v = t.tex_img[ts];
+    vimg *storage = v;
+    if (v->aspect == VK_IMAGE_ASPECT_DEPTH_BIT) {
+        storage = nvn_untile_depth_storage(r, v);
+        if (!storage)
+            return nvn_vk_stop(r, "image id %u has format %u, which has no storage twin on this host", id, v->d.format);
     }
-    /* The storage-image descriptors of this slot are rewritten: work still unfinished that used the slot's old ones needs
-     * them. Storage images are bound only from handles read at recording (bind_textures_from), never by a program
-     * reading handles from memory, so the slot's own last use decides, not the bindless programs' (a wait 1.8 times a
-     * present, 5.2 ms, when every rewrite waited for them) */
-    if (t.last_was >= nvn_vk_flush_epoch() &&
-        !slot_settle_since_at(r, t.last_was, "nvn_texset.c: storage image slot rewritten"))
-        return nvn_vk_stop(r, "the host device failed a submit");
-    if ((rc = bind_image(r, id, ts, t.tex_img[ts], t.tex_level[ts], t.tex_target[ts], t.tex_layer[ts],
-                         t.tex_layers[ts])) != RL_OK)
-        return rc;
-    t.img_done[ts] = true;
+    if (!t.img_done[ts]) {
+        if (t.last_was >= nvn_vk_flush_epoch() &&
+            !slot_settle_since_at(r, t.last_was, "nvn_texset.c: storage image slot rewritten"))
+            return nvn_vk_stop(r, "the host device failed a submit");
+        rc = bind_image(r, id, ts, storage, t.tex_level[ts], t.tex_target[ts], t.tex_layer[ts], t.tex_layers[ts]);
+        if (rc != RL_OK)
+            return rc;
+        t.img_done[ts] = true;
+    }
+    if (v != storage && !nvn_untile_depth_prepare(r, v))
+        return nvn_vk_stop(r, "cannot stage the depth storage binding for image id %u", id);
     *slot = ts;
     return RL_OK;
 }

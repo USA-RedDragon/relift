@@ -21,6 +21,7 @@ Tab-separated, UTF-8. Lines starting with `#` are header lines:
 # source: <spec name>, <URL>, <revision: commit, tag or retrieval date>
 # scope: <what is in, what is left out and why>
 # outside: <ids the code handles that the scope leaves out, space-separated; x* matches a prefix>   (optional)
+# evidence: tests   (optional: code with no `coverage-test:` mark reads as partial)
 ```
 
 Then the column line `id	name	group` and one row per entry of the spec. The lane's generator scripts write these from the downloaded spec; edit them only when the spec, or the scope, changes.
@@ -61,6 +62,12 @@ A mark, for an entry that no dispatch table lists (a mode, a register decoded by
 ```text
 /* coverage: gb/modes ppu.mode0 ppu.mode1 */
 // coverage: wiiu/formats rpx.parse
+```
+
+A test mark, in a test or a test program, names the ids it exercises. It only matters in a table whose header has `# evidence: tests`: there an entry with code but no test mark is **partial** (the note column says so), and an entry with both is implemented. A table without that header reads code alone.
+
+```text
+// coverage-test: gc/modes gx.cmd.61
 ```
 
 The id `*` marks every entry of the table (the Windows guest forwards every `Nt*` service to the real ntdll).

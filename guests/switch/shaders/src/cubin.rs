@@ -264,7 +264,7 @@ impl<'a> Elf<'a> {
 }
 
 struct Reloc {
-    off: usize,
+    off: u64,
     kind: u32,
     sym: usize,
     addend: i64,
@@ -284,7 +284,7 @@ fn relocs(elf: &Elf) -> Vec<Vec<(usize, Reloc)>> {
             v[target].push((
                 s.link as usize,
                 Reloc {
-                    off: u64_at(e, 0).unwrap_or(0) as usize,
+                    off: u64_at(e, 0).unwrap_or(0),
                     kind: info as u32,
                     sym: (info >> 32) as usize,
                     addend: if ent == 24 {
@@ -304,11 +304,19 @@ fn is_nop(line: &[u8]) -> bool {
     line[..2] == NOP[..2] && line[2..12].iter().all(|&x| x == 0)
 }
 
-fn put_field(code: &mut [u8], at: usize, lo: u32, width: u32, v: u64) -> bool {
-    let Some(line) = code.get_mut(at..at + LINE) else {
+fn put_field(code: &mut [u8], offset: u64, lo: u32, width: u32, v: u64) -> bool {
+    let Ok(offset) = usize::try_from(offset) else {
         return false;
     };
-    let mut w = u128::from_le_bytes(line.try_into().unwrap_or([0; 16]));
+    let lo = lo + (offset % LINE) as u32 * 8;
+    if lo + width > u128::BITS {
+        return false;
+    }
+    let at = offset - offset % LINE;
+    let Some(line) = code.get_mut(at..).and_then(<[u8]>::first_chunk_mut::<LINE>) else {
+        return false;
+    };
+    let mut w = u128::from_le_bytes(*line);
     let mask = ((1u128 << width) - 1) << lo;
     w = (w & !mask) | ((u128::from(v) << lo) & mask);
     line.copy_from_slice(&w.to_le_bytes());
@@ -378,6 +386,7 @@ fn link(
     let base_of = |sec: usize| place.iter().find(|p| p.0 == sec).map(|p| p.1 as u64);
     let mut unresolved = BTreeSet::new();
     for &(sec, at) in &place {
+        let target = &mut code[at..at + elf.data(sec).len()];
         for (tab, r) in &rels[sec] {
             let Some(s) = syms.get(r.sym).filter(|_| *tab == symtab) else {
                 continue;
@@ -387,12 +396,10 @@ fn link(
                 continue;
             };
             let v = b.wrapping_add(s.value).wrapping_add(r.addend as u64);
-            let line = at + (r.off & !(LINE - 1));
-            let byte = (r.off % LINE) as u32 * 8;
             let ok = match r.kind {
-                R_CUDA_ABS32_LO_32 => put_field(&mut code, line, byte + 32, 32, v & 0xFFFF_FFFF),
-                R_CUDA_ABS32_HI_32 => put_field(&mut code, line, byte + 32, 32, v >> 32),
-                R_CUDA_ABS47_34 => put_field(&mut code, line, byte + 34, 47, v >> 2),
+                R_CUDA_ABS32_LO_32 => put_field(target, r.off, 32, 32, v & 0xFFFF_FFFF),
+                R_CUDA_ABS32_HI_32 => put_field(target, r.off, 32, 32, v >> 32),
+                R_CUDA_ABS47_34 => put_field(target, r.off, 34, 47, v >> 2),
                 _ => false,
             };
             if !ok {
@@ -446,9 +453,12 @@ fn bank_externs(
             let Some(s) = syms.get(r.sym).filter(|s| *tab == symtab && s.shndx == 0) else {
                 continue;
             };
+            let Ok(offset) = u32::try_from(r.off) else {
+                continue;
+            };
             v.push(Extern {
                 bank,
-                offset: r.off as u32,
+                offset,
                 name: sym_name(elf, symtab, s),
             });
         }

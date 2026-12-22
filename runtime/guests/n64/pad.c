@@ -24,6 +24,7 @@
  */
 #include "n64_int.h"
 
+#include <relift/pad.h>
 #include <relift/ports.h>
 
 #include <string.h>
@@ -74,6 +75,31 @@ static int8_t stick_units(float v)
     return (int8_t)(v < 0 ? -r : r);
 }
 
+/** @brief Publishes controller port as the pad a mod's hook reads: Z as ZL, start as plus, the C buttons as the right stick. */
+static void publish(unsigned port, bool present, uint16_t b, int8_t x, int8_t y)
+{
+    static const struct {
+        uint16_t from;
+        uint32_t to;
+    } map[] = {
+        {RL_N64_PAD_A, RL_PAD_A},       {RL_N64_PAD_B, RL_PAD_B},     {RL_N64_PAD_Z, RL_PAD_ZL},
+        {RL_N64_PAD_START, RL_PAD_PLUS}, {RL_N64_PAD_UP, RL_PAD_UP},   {RL_N64_PAD_DOWN, RL_PAD_DOWN},
+        {RL_N64_PAD_LEFT, RL_PAD_LEFT}, {RL_N64_PAD_RIGHT, RL_PAD_RIGHT}, {RL_N64_PAD_L, RL_PAD_L},
+        {RL_N64_PAD_R, RL_PAD_R},
+    };
+    rl_pad_state s = {.connected = present};
+    if (present) {
+        for (unsigned i = 0; i < sizeof map / sizeof map[0]; i++)
+            if (b & map[i].from)
+                s.buttons |= map[i].to;
+        s.lx = (float)x / STICK_MAX;
+        s.ly = (float)y / STICK_MAX;
+        s.rx = (b & RL_N64_PAD_C_RIGHT ? 1.0f : 0.0f) - (b & RL_N64_PAD_C_LEFT ? 1.0f : 0.0f);
+        s.ry = (b & RL_N64_PAD_C_UP ? 1.0f : 0.0f) - (b & RL_N64_PAD_C_DOWN ? 1.0f : 0.0f);
+    }
+    rl_pad_publish(port, &s);
+}
+
 void rl_n64_set_pad(rl_n64 *m, unsigned port, uint16_t buttons, int8_t x, int8_t y)
 {
     if (!m || port >= 4)
@@ -93,12 +119,15 @@ void rl_n64_set_pad(rl_n64 *m, unsigned port, uint16_t buttons, int8_t x, int8_t
     p->buttons = buttons;
     p->x = x;
     p->y = y;
+    publish(port, true, buttons, x, y);
 }
 
 void rl_n64_pad_remove(rl_n64 *m, unsigned port)
 {
     if (m && port < 4)
         memset(&m->pif.pad[port], 0, sizeof m->pif.pad[port]);
+    if (m && port < 4)
+        publish(port, false, 0, 0, 0);
 }
 
 /** @brief Reads the p1 port of the port table into controller 1. */

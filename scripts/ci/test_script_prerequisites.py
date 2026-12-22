@@ -93,6 +93,52 @@ class ScriptPrerequisites(unittest.TestCase):
             self.assertIn("ci_apt_sources", result.stdout)
 
 
+    def test_desktop_release_rustflags(self):
+        # Run the actual build lines, without needing Docker or a foreign target.
+        workflow = (ROOT / ".github/workflows/launcher.yaml").read_text()
+        cross = (ROOT / "scripts/ci/cross-image.sh").read_text()
+        launcher_build = next(line.strip() for line in workflow.splitlines()
+                              if "--release" in line and "--bin relift-launcher" in line)
+        cross_build = next(line.strip() for line in cross.splitlines()
+                           if "--release" in line and "-p relift" in line)
+        local = (ROOT / "scripts/ci/all.sh").read_text()
+        mac = next(line for line in local.splitlines() if 'mac-release-*) on_mac' in line)
+        self.assertIn('scripts/ci/release-mac.sh relift ${1#mac-release-}', mac)
+        with tempfile.TemporaryDirectory(prefix="release flags ", dir=os.environ.get("CI_WORK")) as work:
+            cargo = Path(work) / "cargo"
+            cargo.write_text('#!/bin/sh\nset -eu\nprintf "%s" "${CARGO_ENCODED_RUSTFLAGS-}"\n')
+            cargo.chmod(0o755)
+            cache = Path(work).resolve() / "Cargo Home"
+            cache.mkdir()
+            env = dict(os.environ, PATH=work + os.pathsep + os.environ["PATH"],
+                       CI_WORK=work, CARGO_HOME=str(cache), TARGET="x86_64-unknown-linux-gnu",
+                       CC_SHELL_ESCAPED_FLAGS="1",
+                       CARGO_TARGET_DIR=str(cache / 'out'), CARGO_BUILD_BUILD_DIR=str(cache / 'build'),
+                       RUSTFLAGS='--cfg   plain -C opt-level=1 --cfg feature="two\nlines"')
+            env.pop("CARGO_ENCODED_RUSTFLAGS", None)
+            recipes = [
+                (ROOT, ["bash", "scripts/ci/release-mac.sh", stage, env["TARGET"]])
+                for stage in ("crates", "relift")
+            ] + [(ROOT, ["bash", "-ec", cross_build]),
+                 (ROOT / "launcher", ["bash", "-ec", launcher_build])]
+            cases = [(None, ['--cfg', 'plain', '-C', 'opt-level=1', '--cfg', 'feature="two\nlines"']),
+                     ('', []), ('--cfg\x1ffeature="two words"', ['--cfg', 'feature="two words"'])]
+            for cwd, command in recipes:
+                target = ROOT / 'target/cross/x86_64-unknown-linux-gnu' if command[-1] == cross_build else cache / 'out'
+                for encoded, expected in cases:
+                    with self.subTest(command=command, encoded=encoded):
+                        flags = env.copy()
+                        if encoded is not None:
+                            flags['CARGO_ENCODED_RUSTFLAGS'] = encoded
+                        output = subprocess.check_output(command, cwd=cwd, env=flags, text=True)
+                        actual = output.split('\x1f')
+                        self.assertEqual([a for a in actual if not a.startswith('--remap-path-prefix=')],
+                                         expected + ['-Ctarget-cpu=x86-64', '-Clink-arg=-march=x86-64'])
+                        self.assertIn(f'--remap-path-prefix={ROOT}=/src', actual)
+                        self.assertIn(f'--remap-path-prefix={cache}=/cargo', actual)
+                        self.assertIn(f'--remap-path-prefix={target}=/target', actual)
+                        self.assertIn(f'--remap-path-prefix={cache}/build=/target', actual)
+
     def test_all_gate_lock_survives_mac_token_fifo_open(self):
         source = (ROOT / "scripts/ci/all.sh").read_text()
         lock = source.split("# The lock goes with the process, so a killed run never leaves it held.", 1)[1]
@@ -112,6 +158,45 @@ class ScriptPrerequisites(unittest.TestCase):
                                     env=dict(os.environ, CI_WORK=work),
                                     capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+    def test_linux_default_runtime_job_checks_the_sdl_menu(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("CI_WORK")) as work:
+            root = Path(work)
+            scripts = root / "scripts/ci"
+            scripts.mkdir(parents=True)
+            for name in ("runtime-tests.sh", "lib.sh"):
+                shutil.copy(ROOT / "scripts/ci" / name, scripts / name)
+            suite = root / "runtime/build/host/switch_tests"
+            suite.parent.mkdir(parents=True)
+            suite.write_text("#!/bin/sh\nexit 0\n")
+            suite.chmod(0o755)
+            env = dict(os.environ, CI_WORK=work)
+            for name in ("CI", "RELIFT_VK_REQUIRE"):
+                env.pop(name, None)
+            shell = (
+                'uname() { printf "Linux\\n"; }; pkg-config() { return 0; }; '
+                'make() { printf "make %s\\n" "$*"; }; python3() { return 0; }; '
+                'export -f uname pkg-config make python3; '
+                'bash scripts/ci/runtime-tests.sh default'
+            )
+            result = subprocess.run(["bash", "-c", shell], cwd=root, env=env,
+                                    capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn(" test-menu-sdl3\n", result.stdout)
+
+    def test_runtime_charter_runs_its_python_tests(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("CI_WORK")) as work:
+            shell = ('make() { return 0; }; clang() { return 0; }; '
+                     'python3() { printf "%s\\n" "$*" >> "$PYTHON_CALLS"; }; '
+                     'export -f make clang python3; bash scripts/ci/runtime-charter.sh')
+            calls = Path(work) / "python-calls"
+            result = subprocess.run(["bash", "-c", shell], cwd=ROOT,
+                                    env=dict(os.environ, CI_WORK=work, PYTHON_CALLS=str(calls)),
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("-B -m unittest discover -s runtime/charter -p test_*.py -v",
+                          calls.read_text().splitlines())
 
 
 if __name__ == "__main__":

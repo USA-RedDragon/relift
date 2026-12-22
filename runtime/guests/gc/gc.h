@@ -126,6 +126,7 @@ void rl_gc_set_rtc(rl_gc *m, uint64_t unix_s);
 /** @brief Sets the time the devices see, in time base ticks of the CPU clock (the guest's time base writes do not move
  * it: the video's beam does not follow them); the run layer calls it before each device access. */
 void rl_gc_set_now(rl_gc *m, uint64_t tb);
+void rl_gc_advance(rl_gc *m, uint64_t tb);
 /** @brief Next disc command completion, or UINT64_MAX when idle. */
 uint64_t rl_gc_di_next(const rl_gc *m);
 /** @brief Attach a plain, read-only GameCube disc image. */

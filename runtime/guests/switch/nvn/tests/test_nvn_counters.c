@@ -5,6 +5,7 @@
  */
 #include "nvn_test_vm.h"
 #include "nvn_priv.h"
+#include "nvn_rec.h"
 #include "nvn_vk.h"
 #include "nvn_stats.h"
 #include "runner.h"
@@ -43,7 +44,7 @@ TEST(nvn_report_value_writes_a_zero_extended_word_and_timestamp_in_order)
     replay r = { .c = &c, .mem = mem, .st = &st };
     CHECK(strcmp(nvn_cmd_name(NVN_CMD_REPORT_VALUE), "nvnCommandBufferReportValue") == 0);
     nvn_probes probes;
-    bool deferred = nvn_vk_probes(&probes) && g.timestamp_period_ns > 0 && !hos_fixed();
+    bool deferred = T_NEED_NVN(&probes) && g.timestamp_period_ns > 0 && !hos_fixed();
     const uint64_t at = 0x100;
     memset(mem + at - 8, 0xaa, 40);
     rl_st64(mem, at + 16, 0xfeedbeef);
@@ -151,4 +152,57 @@ TEST(nvn_primitive_restart_takes_any_index_and_the_stats_count_it)
     CHECK_EQ(nvn_stats_restart_count(0xffffu), 1);
     CHECK_EQ(nvn_stats_restart_count(0x99), 0);
     nvn_stats_reset(NULL, false);
+}
+
+static PFN_vkCmdPipelineBarrier predicate_barrier;
+static PFN_vkCmdDispatch predicate_dispatch;
+static unsigned predicate_events, predicate_ran, predicate_host, predicate_marker;
+
+static void observe_predicate_dispatch(VkCommandBuffer cb, uint32_t x, uint32_t y, uint32_t z)
+{
+    predicate_dispatch(cb, x, y, z);
+    predicate_ran = ++predicate_events;
+}
+
+static void observe_predicate_barrier(VkCommandBuffer cb, VkPipelineStageFlags src, VkPipelineStageFlags dst,
+                                      VkDependencyFlags dep, uint32_t nm, const VkMemoryBarrier *m, uint32_t nb,
+                                      const VkBufferMemoryBarrier *b, uint32_t ni, const VkImageMemoryBarrier *i)
+{
+    unsigned seq = ++predicate_events;
+    if (predicate_ran && !predicate_marker && src == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT &&
+        dst == VK_PIPELINE_STAGE_TRANSFER_BIT)
+        predicate_marker = seq;
+    if (predicate_ran && (src & VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT) && (dst & VK_PIPELINE_STAGE_HOST_BIT))
+        for (uint32_t k = 0; k < nm; ++k)
+            if ((m[k].srcAccessMask & VK_ACCESS_SHADER_WRITE_BIT) && (m[k].dstAccessMask & VK_ACCESS_HOST_READ_BIT))
+                predicate_host = seq;
+    predicate_barrier(cb, src, dst, dep, nm, m, nb, b, ni, i);
+}
+
+TEST(nvn_gpu_predicate_publishes_to_the_host_before_slot_completion)
+{
+    nvn_probes p;
+    if (!T_NEED_NVN(&p) || !T_NEED_FEATURE("conditional rendering", p.conditional_rendering))
+        return;
+    nvn_lock();
+    nvn_gfx st = { 0 };
+    nvn_gfx_init(&st);
+    replay r = { .st = &st };
+    predicate_events = predicate_ran = predicate_host = predicate_marker = 0;
+    predicate_barrier = (PFN_vkCmdPipelineBarrier)g.fns.f[VKG_vkCmdPipelineBarrier];
+    predicate_dispatch = (PFN_vkCmdDispatch)g.fns.f[VKG_vkCmdDispatch];
+    g.fns.f[VKG_vkCmdPipelineBarrier] = (void (*)(void))observe_predicate_barrier;
+    g.fns.f[VKG_vkCmdDispatch] = (void (*)(void))observe_predicate_dispatch;
+    uint32_t pred = UINT32_MAX;
+    const uint64_t values[] = { 0xffffffffu, 1 };
+    int rc = nvn_counters_cond_gpu_check(&r, values, 2, 1ull << 32, true, &pred);
+    nvn_rec_sync();
+    g.fns.f[VKG_vkCmdDispatch] = (void (*)(void))predicate_dispatch;
+    g.fns.f[VKG_vkCmdPipelineBarrier] = (void (*)(void))predicate_barrier;
+    nvn_unlock();
+    CHECK_EQ(rc, 0);
+    CHECK_EQ(pred, 1u);
+    CHECK(predicate_ran != 0);
+    CHECK(predicate_marker > predicate_ran);
+    CHECK(predicate_host > predicate_ran && predicate_host < predicate_marker);
 }

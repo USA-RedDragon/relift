@@ -59,7 +59,8 @@ uint64_t nvn_spec_draw(void);
  * Only store values here, never borrowed command, stack, or guest pointers. A
  * counter must have static duration. NVN_REJECT reasons are string literals. */
 typedef struct nvn_effect {
-    enum { NVN_REJECT, NVN_POOL_BIND, NVN_POOL_STORE, NVN_TEXTURES_RECORDED, NVN_STAT_CMD, NVN_STAT_CALL, NVN_PROGRAM_RAN, NVN_COUNT } kind;
+    enum { NVN_REJECT, NVN_POOL_BIND, NVN_POOL_STORE, NVN_TEXTURES_RECORDED, NVN_STAT_CMD, NVN_STAT_CALL,
+           NVN_PROGRAM_RAN, NVN_COUNT, NVN_STAT_NOTE, NVN_IMAGE_WRITE, NVN_IMAGE_RECT } kind;
     union {
         const char *why;
         const char *program; /* process-lifetime module key */
@@ -67,6 +68,7 @@ typedef struct nvn_effect {
         struct { uint64_t generation; uint32_t slot; } binding;
         struct { uint32_t op, event; } stat;
         struct { uint64_t *counter, delta; } count;
+        struct { void *image; uint32_t level, layer, layers; int32_t x, y; uint32_t width, height; } image_write;
     };
 } nvn_effect;
 
@@ -131,13 +133,18 @@ static inline uint64_t nvn_stat_add(uint64_t *counter, uint64_t delta)
     X(nvnWindowSetCrop)                                                                                                \
     X(nvnWindowGetCrop)                                                                                                \
     X(nvnTextureWriteTexels)                                                                                           \
+    X(nvnTextureWriteTexelsStrided)                                                                                    \
     X(nvnTextureReadTexels)                                                                                            \
+    X(nvnTextureReadTexelsStrided)                                                                                      \
     X(nvnTextureFlushTexels)                                                                                           \
     X(nvnTextureInvalidateTexels)                                                                                      \
     X(nvnQueuePresentTexture)                                                                                          \
     X(nvnProgramInitialize)                                                                                            \
     X(nvnProgramFinalize)                                                                                              \
     X(nvnProgramInitializeFromBuilder)                                                                                 \
+    X(nvnProgramGetDeviceComputeMemorySize)                                                                            \
+    X(nvnProgramGetScratchBytesPerWarp)                                                                                 \
+    X(nvnProgramGetSubtileSize)                                                                                         \
     X(nvnProgramSetShaders)                                                                                            \
     X(nvnProgramSetShadersExt)                                                                                         \
     X(nvnProgramSetDebugLabel)                                                                                         \
@@ -163,10 +170,17 @@ static inline uint64_t nvn_stat_add(uint64_t *counter, uint64_t delta)
     X(nvnWindowGetNumActiveTextures)                                                                                   \
     X(nvnWindowSetNumActiveTextures)                                                                                   \
     X(nvnDeviceRegisterFastClearColor)                                                                                 \
+    X(nvnDeviceRegisterFastClearColorIndex)                                                                            \
+    X(nvnDeviceRegisterFastClearColori)                                                                                \
+    X(nvnDeviceRegisterFastClearColoriIndex)                                                                           \
+    X(nvnDeviceRegisterFastClearColorui)                                                                               \
+    X(nvnDeviceRegisterFastClearColoruiIndex)                                                                          \
     X(nvnDeviceRegisterFastClearDepth)                                                                                 \
+    X(nvnDeviceRegisterFastClearDepthIndex)                                                                            \
+    X(nvnDeviceRegisterFastClearStencil)                                                                               \
+    X(nvnDeviceRegisterFastClearStencilIndex)                                                                          \
     X(nvnCommandBufferSetStencilCullCriteria)                                                                          \
     X(nvnCommandBufferOverrideSubtileSize)                                                                             \
-    X(nvnCommandBufferSetSubpixelPrecisionBias)                                                                        \
     X(nvnCommandBufferDiscardColor)                                                                                    \
     X(nvnCommandBufferDiscardDepthStencil)
 
@@ -220,11 +234,16 @@ bool nvn_sync_is_signaled(uint64_t sync);
  * later submits until it is. Returns RL_OK or a stop.
  */
 int nvn_vk_queue_sync(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t sync, bool wait);
+void nvn_vk_zcull_queue_reset(uint64_t queue);
 /** @brief Batches submitted to the host device so far, and the count of them known finished (nvn_vk.c). */
 uint64_t nvn_vk_submitted(void);
 uint64_t nvn_vk_finished(void);
 /** @brief Tests only: submits one empty batch on the host device and returns its sequence number (0 with no device). */
 uint64_t nvn_vk_test_submit_batch(void);
+void nvn_vk_test_fail_submit(uint32_t n);
+enum { NVN_MOVE_KEPT_RELEASE = -1 };
+void nvn_untile_note_page_change(uint64_t guest, uint64_t size, int content);
+const char *nvn_vk_lost_text(void);
 /**
  * @brief Whether nvnSyncWait may wait for the device alone: the sync's sequence number seq
  * names batches already handed to the device (at most submitted). Then the wait is for the device through those
@@ -243,6 +262,9 @@ int nvn_vk_async_check(void);
 bool nvn_vk_chunk_due(int64_t age_ns, bool pass_open, bool compute_open, int64_t limit_ns, bool device_busy);
 /** @brief Checks that two chunks of one command set, each submitted as its own batch, run in order: the second reads what the first wrote, and each takes one timeline value. 0 when they do, -1 with no device. */
 int nvn_vk_chunk_check(void);
+bool nvn_vk_mesh_native(void);
+void nvn_vk_test_driver(uint32_t driver, uint32_t version, const char *info);
+bool nvn_vk_tile_chunk(bool turnip_kgsl, uint32_t colors, bool depth, uint32_t draws);
 /** @brief Checks that a chunk is not handed over while a submitted batch is held unrun, and is once it ran, with the done words made from a pooled buffer that held other bytes; 0 when so, -1 with no device. */
 int nvn_vk_chunk_idle_check(void);
 /** @brief RELIFT_NVN_LOCK_POLL: a fence wait inside a pump lets go of the lock, another thread takes it meanwhile, and the bytes match the locked path; 0 when it holds. */
@@ -303,6 +325,7 @@ int nvn_vk_done_word_check(void);
 int nvn_vk_timeline_check(void);
 /** @brief Whether this Vulkan driver on this kernel needs fence retirement despite a successful submit probe. */
 bool nvn_vk_timeline_needs_fences(uint32_t driver, uint32_t version, bool kgsl);
+bool nvn_vk_mesh_needs_fallback(uint32_t driver, uint32_t version, const char *info);
 /** @brief Waits for every batch nvn_vk_submit left running, oldest first; false on a device failure. */
 bool nvn_vk_settle(void);
 /** @brief Waits for the batches in flight up to the one with sequence number seq; later batches keep running. Needs the lock. */
@@ -539,6 +562,10 @@ bool nvn_copy_plan_of(const nvn_region *sr, const nvn_region *dr, uint32_t flags
                       uint32_t db, uint32_t dw, uint32_t dh, bool same_aspect, bool color, nvn_copy_plan *out,
                       const char **why);
 
+#define NVN_FORMAT_DEPTH32F 52u
+
+bool nvn_copy_reinterprets(uint32_t sf, uint32_t df);
+
 /** @brief The buffer side of a copy between a buffer and a texture region. */
 typedef struct nvn_copy_pitch {
     /** @brief Bytes from one row of blocks to the next, and from one layer or slice to the next. */
@@ -583,7 +610,7 @@ bool nvn_tex_read(const nvn_tex_desc *d, const uint8_t *storage, uint32_t level,
 bool nvn_tex_copy(const nvn_tex_desc *d, uint8_t *storage, uint32_t level, uint32_t layer, const nvn_region *r,
                   uint8_t *packed, bool to_storage);
 bool nvn_tex_guest_transfer(const nvn_tex_desc *d, const uint8_t *mem, uint64_t addr, uint32_t level, uint32_t layer,
-                            const nvn_region *r, uint64_t data, bool write);
+                            const nvn_region *r, uint64_t data, bool write, uint64_t row_pitch, uint64_t slice_pitch);
 /** Guest storage: order each written span, leaving allocation dirty marking to the caller. */
 bool nvn_tex_guest_copy(const nvn_tex_desc *d, const uint8_t *mem, uint64_t addr, uint32_t level, uint32_t layer,
                         const nvn_region *r, uint8_t *packed, bool to_storage);
@@ -614,6 +641,7 @@ uint64_t nvn_register_sampler(rl_ctx *c, const uint8_t builder[128], uint64_t ad
 void nvn_sampler_grow_fail_force(bool on);
 /** @brief Copies the builder bytes of the sampler registered as id (128 bytes) into out; false when none. */
 bool nvn_sampler_registered(uint32_t id, uint8_t out[128]);
+uint64_t nvn_registration_reads(void);
 /**
  * @brief Takes up to max distinct texture or sampler ids dirtied by registration or pool selection.
  */
@@ -664,11 +692,13 @@ typedef struct nvn_probes {
     bool denorm_flush_mode32;
     /** @brief The host device counts draws: it has occlusion and pipeline statistics queries (MoltenVK has not). */
     bool counter_queries;
+    bool conditional_rendering, timelines;
     /** @brief The device was made with VK_EXT_transform_feedback's transformFeedback (device.json reports it). */
     bool transform_feedback;
 } nvn_probes;
 /** @brief Brings the host device up and gives its probe results; false without a host Vulkan device. */
 bool nvn_vk_probes(nvn_probes *out);
+int nvn_vk_probe_status(nvn_probes *out);
 /** @brief The name device.json gives VkShaderStageFlagBits bit (VK_SHADER_STAGE_MESH_BIT_EXT for 7), NULL past the mesh stage. */
 const char *nvn_vk_stage_flag_name(uint32_t bit);
 /** @brief Rows of the single-precision NaN probe (three input words and five output words each). */
@@ -703,6 +733,8 @@ bool nvn_vk_denorm_stress(uint32_t rows, uint32_t seed, nvn_denorm_class *out);
  * failing case's number (from 1, 100 for the fallback) otherwise, -1 with no device.
  */
 int nvn_untile_check(uint32_t seed);
+/** @brief Explicit reports bypass the time gate; periodic reports are developer diagnostics. */
+bool nvn_vk_report_due(uint64_t elapsed, bool forced, int64_t stats_every, bool profiling);
 /** @brief Replay milliseconds per 1000 commands without the device waits; waits longer than the replay count as all of it. */
 double nvn_vk_replay_per_1000(uint64_t replay_ns, uint64_t wait_ns, uint64_t cmds);
 /** @brief With RELIFT_NVN_OP_TIMES=1: logs each command op's count and replay time per present, then starts over. */
@@ -790,16 +822,10 @@ void nvn_mkdirs(const char *dir);
  * reads them as SM86 (relift-gpu-table's Programs::arch) and refuses every one at its SPH word. Nothing on NVN2.
  */
 void nvn_shader_mark_arch(const char *dir);
-/**
- * @brief The shader folder, where programs the table lacks and device.json are written: $RELIFT_NVN_SHADERS, else
- * "shaders" beside the executable (nvn_shader.c).
- */
 const char *nvn_shader_dir(void);
-/**
- * @brief The folder the translation tables are read from: the tables made on this device (nvn_xlate.c) when they are
- * used, else $RELIFT_NVN_TABLES, else the shader folder.
- */
+const char *nvn_shader_legacy_dir(void);
 const char *nvn_shader_table_dir(void);
+const char *nvn_shader_base_dir(void);
 /**
  * @brief Whether the tables in dir are a trace-mode table (relift shaders --trace: its table.stamp holds " trace "
  * after the translator stamp). The on-device translation never replaces one (nvn_xlate_start).
@@ -817,11 +843,10 @@ bool nvn_shader_refusal(const char *key, char *why, size_t why_n);
 void nvn_shader_tables_reopen(void);
 /** @brief The translator stamp the build expects (rl_nvn_set_table_stamp), or NULL. */
 const char *nvn_shader_expected_stamp(void);
-/**
- * @brief Makes the shader tables on this device when the linked translator can and no table fits this device
- * (nvn_xlate.c): right after device.json is written. Does nothing without the translator.
- */
+void nvn_shader_set_device(const char *json);
+char *nvn_shader_device(void);
 void nvn_xlate_start(void);
+void nvn_xlate_presented(void);
 /** @brief Waits for a translation nvn_xlate_start began, showing the compile screen while it runs. */
 void nvn_xlate_wait(void);
 /** @brief The folder of the tables made on this device, when the runtime uses them; else NULL. */
@@ -861,6 +886,8 @@ bool nvn_shader_pending(const char *key, uint8_t **bytes, size_t *n, uint8_t **c
 uint64_t nvn_shader_extent(const uint8_t *mem, uint64_t code);
 /** @brief The key (SHA-256 hex) of the program at code and its length; false when it has no end. */
 bool nvn_shader_key(const uint8_t *mem, uint64_t code, char key[65], uint64_t *len);
+/** @brief The key and stage from a single walk of the program. */
+bool nvn_shader_key_stage(const uint8_t *mem, uint64_t code, char key[65], uint64_t *len, int *stage);
 /**
  * @brief Moves with every change a texture bind reads besides its handle words: registrations, objects made or freed,
  * host images freed, texture set slots and samplers written (RELIFT_NVN_WORDS_MEMO).
@@ -882,13 +909,33 @@ extern uint64_t nvn_texset_texobj_gen;
 void nvn_valid_touch_object(bool texture);
 /** @brief Moves after every change of texture id's registration (object, view, kind or snapshot), never otherwise. */
 uint32_t nvn_tex_reg_serial(uint32_t id);
+uint64_t nvn_vk_guest_call_count(const char *name);
+uint64_t nvn_flag_slow_calls(void);
+extern int nvn_ab_arm;
+int nvn_flag_slow(const char *name, int *cache, int8_t *is_ab, bool default_on);
+
+static inline int nvn_flag_read(const char *name, int *cache, int8_t *is_ab, bool default_on)
+{
+    int c = __atomic_load_n(cache, __ATOMIC_RELAXED);
+    int8_t a = __atomic_load_n(is_ab, __ATOMIC_ACQUIRE);
+    if (__builtin_expect(c >= 0 && a >= 0, 1))
+        return a ? __atomic_load_n(&nvn_ab_arm, __ATOMIC_RELAXED) : c;
+    return nvn_flag_slow(name, cache, is_ab, default_on);
+}
+
 /**
  * @brief A replay setting's value: name from the environment (0 off, "check" 2, anything else 1), read once into
  * *cache; or, when RELIFT_NVN_AB names it, the A/B arm of the present being replayed. *is_ab starts at -1.
  */
-int nvn_flag(const char *name, int *cache, int8_t *is_ab);
+static inline int nvn_flag(const char *name, int *cache, int8_t *is_ab)
+{
+    return nvn_flag_read(name, cache, is_ab, false);
+}
 /** @brief nvn_flag for what is on unless the variable is 0 (a measurement of the path without it). */
-int nvn_flag_on(const char *name, int *cache, int8_t *is_ab);
+static inline int nvn_flag_on(const char *name, int *cache, int8_t *is_ab)
+{
+    return nvn_flag_read(name, cache, is_ab, true);
+}
 /** @brief Whether nvn_vk_getter keeps answers by their inputs (on unless RELIFT_NVN_GETTER_MEMO=0). */
 int nvn_vk_getter_memo_enabled(void);
 /**
@@ -903,7 +950,7 @@ typedef struct nvn_pump_gate {
     uint32_t run;
 } nvn_pump_gate;
 enum { NVN_GATE_FAST = 1u, NVN_GATE_OWED_CHECK = 2u, NVN_STORE_FAST_RUN_MAX = 64 };
-unsigned nvn_pump_gate_before(nvn_pump_gate *g, uint32_t op, bool fast_allowed);
+unsigned nvn_pump_gate_before(nvn_pump_gate *g, bool store_only, bool fast_allowed);
 /** @brief Whether op's replay handler only stores the command's values into the replay state. */
 bool nvn_op_store_only(uint32_t op);
 /** @brief The list nvn_op_store_only's table is made from: op by op, the handlers that only store. For tests. */
@@ -965,6 +1012,16 @@ void nvn_set_key_count(int what);
 uint64_t nvn_set_key_counted(int what);
 /** @brief Records the program at code in the shader folder unless the table has it; its key goes to key. False when it has no end. */
 bool nvn_shader_note(const uint8_t *mem, uint64_t code, char key[65]);
+void nvn_shader_variant(char key[65], const char signature[65]);
+typedef struct nvn_mesh_state {
+    uint8_t task[2];
+    uint8_t mesh[10 + 128 + 128];
+} nvn_mesh_state;
+nvn_mesh_state nvn_mesh_signature(char key[65], const uint8_t *task, const uint8_t *mesh, const uint8_t *sph,
+                                  const uint8_t *primitive);
+void nvn_mesh_key(const nvn_mesh_state *state, char key[65]);
+const nvn_mesh_state *nvn_program_mesh(uint64_t prog);
+bool nvn_shader_register(const uint8_t *mem, uint64_t code, char key[65], uint64_t control, const char signature[65]);
 /**
  * @brief With RELIFT_NVN_RECORD: writes the first bytes (up to 0x800, as far as they are mapped) of the GLSLC control
  * section a program was set with to <shader folder>/programs/<key>.ctl beside the program, once per key. NVN1 keeps
@@ -999,7 +1056,7 @@ int nvn_program_stage(const uint8_t *mem, uint64_t code, uint64_t control);
  * section holds. Before the warm-up has run the program is kept for it; after,
  * its pipeline is made at once (on a worker thread).
  */
-void nvn_warm_program(const uint8_t *mem, uint64_t code, uint64_t control);
+void nvn_warm_program(const uint8_t *mem, uint64_t code, uint64_t control, const char key[65]);
 /** @brief The workgroup size a compute program's control section at control holds, at its layout's offset. */
 void nvn_warm_workgroup(const uint8_t *mem, uint64_t control, uint32_t wg[3]);
 /**
@@ -1014,6 +1071,7 @@ bool nvn_warm_check(const char *key, char *why, size_t why_n);
  * the warm-up would report for it.
  */
 bool nvn_warm_check_recorded(uint32_t i, char *why, size_t why_n);
+bool nvn_warm_check_recorded_key(uint32_t i, char *why, size_t why_n, char failed_key[65]);
 /**
  * @brief How many more compile-check children may start (relift_compile_check): with avail bytes of memory available
  * (already less what the running children will still grow by), at least reserve bytes kept free, and a child's
@@ -1046,7 +1104,11 @@ typedef struct nvn_gate_src {
 } nvn_gate_src;
 /** @brief Sets up the compile gate: at most wanted compiles at once, reserve bytes kept free; src NULL for the system's. */
 void nvn_gate_init(const nvn_gate_src *src, uint32_t wanted, uint64_t reserve);
-/** @brief Waits until a compile of the measured footprint fits, then counts it in; pair with nvn_gate_leave. */
+uint32_t nvn_warm_workers(uint32_t cpus, uint64_t ram, uint32_t big, bool measured);
+uint64_t nvn_warm_reserve_mb(uint64_t total_mb);
+void nvn_gate_enter_warm(void);
+void nvn_warm_activity(bool presenting);
+uint32_t nvn_shader_prefix(void);
 void nvn_gate_enter(void);
 /**
  * @brief Counts a compile out and raises the footprint to the largest per-compile size seen so far: the process's peak
@@ -1100,10 +1162,10 @@ typedef struct nvn_warm_plan {
  * ("registered", or unset) counts the recorded pipelines and holds for them, then makes the rest of the table as
  * extras; "recorded" is that without the extras; a launch without a record has only the table to go by and counts it.
  */
-nvn_warm_plan nvn_warm_plan_for(const char *mode, uint32_t nrecorded, uint32_t nshader);
+nvn_warm_plan nvn_warm_plan_for(const char *mode, uint32_t nrecorded, uint32_t nshader, uint32_t prefix);
 /** @brief Launch items claimed in order, or completed out of order by the game's registration queue. */
 typedef struct nvn_warm_cursor {
-    uint32_t next, total;
+    uint32_t next, total, recorded;
     bool *credited;
 } nvn_warm_cursor;
 /** @brief Credits a registered program at launch index i once, unless the sequential pass already took it. */
@@ -1138,6 +1200,7 @@ void nvn_window_viewport(uint32_t origin, uint32_t height, const float v[4], flo
 int64_t nvn_window_top(uint32_t origin, uint32_t height, int64_t y, int64_t h);
 /** @brief The number of programs in the build's shader table (0 without one). */
 uint32_t nvn_shader_count(void);
+bool nvn_shader_trained_count(uint32_t *count);
 /** @brief Writes the key (hex) at warm-up position i; false past the end. */
 bool nvn_shader_key_at(uint32_t i, char key[65]);
 /** @brief Finds a registered program’s warm-up position in the table opened by nvn_shader_count. */
@@ -1270,6 +1333,7 @@ void nvn_shader_gs_key(const char *name, const char *key, char gs_key[65]);
 /** @brief Record kind: a compute program's loads through a c[0] base plus an offset affine in the ids, five records
  * per entry laid out as NVN_IFACE_STORE_AFFINE's. */
 #define NVN_IFACE_LOAD_AFFINE 26u
+#define NVN_IFACE_BOUND_IMAGE 27u
 /**
  * @brief Record kind: every load, store and atomic of a compute program through the descriptor of its base at the c[0]
  * byte in bank reaches only the bytes from the base plus offset to the base plus spec (both signed 32-bit, inclusive).
@@ -1312,6 +1376,7 @@ enum { NVN_HOP_IMM, NVN_HOP_CBUF, NVN_HOP_LOP3, NVN_HOP_ADD, NVN_HOP_NEG, NVN_HO
 #define NVN_IFACE_SHARED_DECLARED 14u
 /** @brief Record kind: the program is the CUDA kernel whose symbol name has the FNV-1a hash `bank` (nvn_kernel_name_hash). */
 #define NVN_IFACE_KERNEL_NAME 23u
+#define NVN_IFACE_KERNEL_BYTES 28u
 
 /** @brief The 32-bit FNV-1a hash of a CUDA kernel's symbol name, as NVN_IFACE_KERNEL_NAME records hold it. */
 static inline uint32_t nvn_kernel_name_hash(const char *name)
@@ -1322,8 +1387,9 @@ static inline uint32_t nvn_kernel_name_hash(const char *name)
     return h;
 }
 
-/** @brief The key of the translation of the CUDA kernel with name hash name_hash in the interface table; false when none. */
-bool nvn_shader_find_kernel(uint32_t name_hash, char key[65]);
+bool nvn_shader_find_kernel(const char *name, char key[65]);
+bool nvn_shader_resolve_kernel(const char *name, char key[65], char *why, size_t why_n);
+bool nvn_xlate_missing_kernel(const char *name, char key[65], char *why, size_t why_n);
 /** @brief The descriptor set and binding of a trace-mode translation's trace buffer. */
 #define NVN_TRACE_SET 3u
 #define NVN_TRACE_BINDING 7u
@@ -1437,8 +1503,9 @@ void nvn_vk_wait_idle(void);
 /**
  * @brief Calls each with every page number set in the written-page bitmap (a GPU page number modulo the bitmap's
  * size) and clears it; for placed pools, whose GPU writes no readback brings to the CPU.
+ * Returns false if the bitmap cannot be read, without consuming marks or calling each.
  */
-void nvn_mirror_marks_take(void (*each)(uint64_t gpu_page, void *user), void *user);
+bool nvn_mirror_marks_take(void (*each)(uint64_t gpu_page, void *user), void *user);
 extern uint64_t nvn_dbg_lo, nvn_dbg_hi;
 void nvn_dbg_hit(const char *what, uint64_t at, uint64_t size);
 /**
@@ -1459,6 +1526,9 @@ uint32_t nvn_pools_kept(void);
  * bytes at guest (nvn_mirror.c), for a host that cannot import guest pages. False when the device refuses.
  */
 bool nvn_mirror_make(uint64_t guest, uint64_t size, nvn_import *out);
+bool nvn_mirror_back(const void *buffer, uint64_t guest, uint64_t size);
+bool nvn_mirror_sparse_anywhere(void);
+bool nvn_mirror_resident(const void *buffer, uint64_t guest, uint64_t size);
 /**
  * @brief nvn_mirror_make at the device address of again, a freed import of the same bytes: the mirror's buffer and
  * memory are made with again's opaque capture addresses (host address replay), and out keeps its own for a later take
@@ -1684,6 +1754,8 @@ uint64_t nvn_gpu_guest(uint64_t gpu);
 size_t nvn_gpu_describe(uint64_t gpu, char *out, size_t n);
 /** @brief Whether the size bytes at GPU address gpu lie in one imported pool (a program that reads others loses the device). */
 bool nvn_gpu_mapped(uint64_t gpu, uint64_t size);
+/** @brief This thread's mapping checks that took the pool read lock. */
+uint64_t nvn_gpu_mapped_reads(void);
 /**
  * @brief The imported buffer (*buf, a VkBuffer) and offset (*off) that hold
  * the size guest bytes at guest; false when no imported pool holds them all.
@@ -1724,6 +1796,7 @@ bool nvn_gen_cuts_on(void);
 /** @brief Forces RELIFT_NVN_GEN_CUTS on (1) or off (0) over the setting and any A/B, or gives it back (-1), for tests. */
 void nvn_gen_cuts_set(int on);
 /** @brief Whether no pool and no kept import overlaps guest [memory, memory + size). */
+bool nvn_pool_init_wait(uint64_t pool, uint64_t memory, uint64_t size);
 bool nvn_pool_range_fresh(uint64_t memory, uint64_t size);
 
 /**
@@ -1737,6 +1810,8 @@ typedef struct nvn_consts {
     uint64_t addr;
     uint32_t size;
     uint8_t xfb_buffers;
+    uint8_t mesh_stage;
+    char signature[65];
 } nvn_consts;
 /**
  * @brief The constant bank 1 of the NVN1 program whose code (header) is at code and whose control section is at
@@ -1749,7 +1824,15 @@ nvn_consts nvn_v1_consts(const uint8_t *mem, uint64_t code, uint64_t control);
  * get each stage's compiler constants and the guest address of its GLSLC
  * control section (0 for none).
  */
-const uint64_t *nvn_program_code(uint64_t prog, uint32_t *n, const nvn_consts **consts, const uint64_t **control);
+typedef struct nvn_tess_layout {
+    uint32_t values[4];
+    uint8_t declared;
+    bool present, invalid;
+} nvn_tess_layout;
+nvn_tess_layout nvn_tess_decode(bool v1, bool eval, const uint8_t *control, size_t size);
+uint32_t nvn_tess_parameters(nvn_tess_layout control, nvn_tess_layout evaluation);
+const uint64_t *nvn_program_code(uint64_t prog, uint32_t *n, const nvn_consts **consts, const uint64_t **control,
+                                 const nvn_tess_layout **tess);
 /** @brief Test hook: a program object at prog with one stage whose code is at GPU address code. */
 bool nvn_program_test_make(uint64_t prog, uint64_t code);
 /** @brief A BindProgram of prog was recorded: its stage changes wait for queued replay from now on. */
@@ -1854,6 +1937,7 @@ void nvn_view_settle_target(uint32_t generation, const uint8_t view[NVN_VIEW_BYT
     X(nvnCommandBufferGetMemoryCallbackData)                                                                           \
     X(nvnCommandBufferIsRecording)                                                                                     \
     X(nvnCommandBufferSetRecordingMode)                                                                                \
+    X(nvnCommandBufferCopyCommands)                                                                                    \
     X(nvnCommandBufferBeginRecording)                                                                                  \
     X(nvnCommandBufferEndRecording)                                                                                    \
     X(nvnCommandBufferSetCopyRowStride)                                                                                \
@@ -1915,6 +1999,7 @@ void nvn_view_settle_target(uint32_t generation, const uint8_t view[NVN_VIEW_BYT
     X(NVN_CMD_TILED_DOWNSAMPLE_TEXTURE_VIEW, nvnCommandBufferTiledDownsampleTextureView) \
     X(NVN_CMD_DISPATCH_COMPUTE, nvnCommandBufferDispatchCompute) \
     X(NVN_CMD_DISPATCH_COMPUTE_INDIRECT, nvnCommandBufferDispatchComputeIndirect) \
+    X(NVN_CMD_DRAW_TEXTURE, nvnCommandBufferDrawTexture) \
     X(NVN_CMD_DRAW_ARRAYS, nvnCommandBufferDrawArrays) \
     X(NVN_CMD_DRAW_ARRAYS_INSTANCED, nvnCommandBufferDrawArraysInstanced) \
     X(NVN_CMD_DRAW_ELEMENTS_INSTANCED, nvnCommandBufferDrawElementsInstanced) \
@@ -1945,6 +2030,7 @@ void nvn_view_settle_target(uint32_t generation, const uint8_t view[NVN_VIEW_BYT
     X(NVN_CMD_PUSH_COMPUTE_CONSTANTS, nvnCommandBufferPushComputeConstants) \
     X(NVN_CMD_PUSH_GRAPHICS_CONSTANTS, nvnCommandBufferPushGraphicsConstants) \
     X(NVN_CMD_RESET_COUNTER, nvnCommandBufferResetCounter) \
+    X(NVN_CMD_RESOLVE_DEPTH_BUFFER, nvnCommandBufferResolveDepthBuffer) \
     X(NVN_CMD_RESTORE_ZCULL_DATA, nvnCommandBufferRestoreZCullData) \
     X(NVN_CMD_SAVE_ZCULL_DATA, nvnCommandBufferSaveZCullData) \
     X(NVN_CMD_SET_BLEND_COLOR, nvnCommandBufferSetBlendColor) \
@@ -1996,7 +2082,8 @@ void nvn_view_settle_target(uint32_t generation, const uint8_t view[NVN_VIEW_BYT
     X(NVN_CMD_SIGNAL_EVENT, nvnCommandBufferSignalEvent) \
     X(NVN_CMD_CLEAR_BUFFER, nvnCommandBufferClearBuffer) \
     X(NVN_CMD_SET_COLOR_REDUCTION_ENABLE, nvnCommandBufferSetColorReductionEnable) \
-    X(NVN_CMD_SET_COLOR_REDUCTION_THRESHOLDS, nvnCommandBufferSetColorReductionThresholds)
+    X(NVN_CMD_SET_COLOR_REDUCTION_THRESHOLDS, nvnCommandBufferSetColorReductionThresholds) \
+    X(NVN_CMD_SET_SUBPIXEL_PRECISION_BIAS, nvnCommandBufferSetSubpixelPrecisionBias)
 
 /** @brief Normalized debug command: domain x1, saved text x2, engine x3, action x4. */
 enum nvn_debug_engine { NVN_ALL, NVN_GRAPHICS, NVN_COMPUTE };
@@ -2149,10 +2236,13 @@ typedef struct nvn_deferred_snap {
     const nvn_cmd **e;
     uint64_t *at;
     uint8_t *bytes;
+    struct nvn_sched_item *refs;
     uint32_t n;
 } nvn_deferred_snap;
 /** @brief The snap of the submit the render thread is replaying, NULL inline. */
 extern _Thread_local const nvn_deferred_snap *nvn_deferred_now;
+void nvn_deferred_take(nvn_deferred_snap *snap, const uint8_t *mem, const nvn_cmdset *s);
+void nvn_deferred_drop(nvn_deferred_snap *snap);
 /** @brief Replays the submitted command sets that wait for an event and can go on now (nvn_vk.c); the CPU calls it after it signals an event. */
 void nvn_vk_pump(rl_ctx *c, const uint8_t *mem);
 /** @brief The batch number a fence made now is met at: the batch being recorded, else the last one submitted. */
@@ -2218,6 +2308,7 @@ bool nvn_pool_has_host(void);
  * storage, else 0 (the console's GPU would read unmapped memory there).
  */
 uint64_t nvn_tex_storage(const nvn_tex_desc *d);
+uint64_t nvn_tex_gpu(const nvn_tex_desc *d);
 /** @brief The GPU address of a memory pool's first byte. */
 /** @brief Makes the layer's record of a memory pool the driver initialized (imported into the host device unless virtual). */
 bool nvn_pool_make(uint64_t pool, uint64_t memory, uint64_t size, uint32_t flags);
@@ -2276,6 +2367,12 @@ void nvn_xfb_stride_written(uint64_t guest, uint64_t size);
     X(nvnMemoryPoolMap)                                                                                                \
     X(nvnMemoryPoolFlushMappedRange)                                                                                   \
     X(nvnMemoryPoolInvalidateMappedRange)                                                                              \
+    X(nvnDeviceCommandBufferGetHandle)                                                                                 \
+    X(nvnDeviceCommandBufferSetDefaults)                                                                               \
+    X(nvnDeviceCommandBufferSetDevice)                                                                                 \
+    X(nvnDeviceCommandBufferSetStorage)                                                                                \
+    X(nvnDeviceCommandBufferSetCommandMemorySize)                                                                       \
+    X(nvnDeviceCommandBufferSetComputeMemorySize)                                                                       \
     X(nvnMemoryPoolGetBufferAddress)                                                                                   \
     X(nvnMemoryPoolGetFlags)                                                                                           \
     X(nvnMemoryPoolGetSize)                                                                                            \
@@ -2291,6 +2388,8 @@ void nvn_xfb_stride_written(uint64_t guest, uint64_t size);
     X(nvnBufferInvalidateMappedRange)                                                                                  \
     X(nvnSyncInitialize)                                                                                               \
     X(nvnSyncFinalize)                                                                                                 \
+    X(nvnSyncInitializeFromFencedGLSync)                                                                               \
+    X(nvnSyncCreateGLSync)                                                                                              \
     X(nvnSyncWait)
 
 /** @brief Kinds of relift's NVN objects (nvn_obj.kind). */
@@ -2628,6 +2727,7 @@ NVN_RECORDED(NVN_DECLARE_RECORDED)
  * target's memory, as a glyph cache or a vertex buffer the CPU fills). An image nothing is made over is never watched
  * and costs nothing. Takes the NVN lock; returns at once while the GPU has written nothing.
  */
+bool nvn_vk_unmap_images(rl_ctx *c, const uint8_t *mem, uint64_t guest, uint64_t size);
 void nvn_vk_arm_aliases(uint64_t lo, uint64_t size);
 
 /**

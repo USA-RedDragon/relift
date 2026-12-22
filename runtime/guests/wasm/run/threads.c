@@ -42,7 +42,7 @@ static void *run(void *opaque)
 }
 
 /* coverage: wasm/wasi thread-spawn */
-RL_LIFTED(rlw_wasi__thread_spawn)
+RL_LIFTED(rlw0_77617369_7468726561642d737061776e)
 {
     uint32_t arg = (uint32_t)c->fp[0];
     c->fp[0] = UINT32_MAX;

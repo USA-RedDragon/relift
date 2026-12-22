@@ -1,7 +1,6 @@
 [package]
 name = "relift"
 description = "The binary: settings, command dispatch, guest registry"
-version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -11,6 +10,11 @@ publish.workspace = true
 band = "3"
 
 [dependencies]
+bzip2.workspace = true
+flate2.workspace = true
+lzma-rust2.workspace = true
+tar.workspace = true
+zip = { workspace = true, features = ["bzip2-rs", "zstd"] }
 cms = { workspace = true }
 der = { workspace = true }
 rsa = { workspace = true }
@@ -27,6 +31,7 @@ zstd = { workspace = true }
 relift-analyze = { workspace = true }
 relift-build = { workspace = true }
 relift-cache = { workspace = true }
+relift-cli-defaults.workspace = true
 relift-cpu-arm64 = { workspace = true }
 relift-cpu-x86 = { workspace = true }
 relift-cpu-sm83 = { workspace = true }
@@ -70,6 +75,7 @@ relift-progress = { workspace = true }
 relift-prompts = { workspace = true }
 relift-ps1 = { path = "../guests/ps1/guest" }
 relift-sms = { workspace = true }
+relift-sms-analyze = { workspace = true }
 relift-sms-formats = { workspace = true }
 relift-switch = { workspace = true }
 relift-switch-fonts = { workspace = true }
@@ -85,6 +91,7 @@ toml = { workspace = true }
 zstd = { workspace = true }
 
 [dev-dependencies]
+lzma-rust2 = { workspace = true, features = ["encoder"] }
 sha1 = { workspace = true }
 nod = { workspace = true }
 relift-testguest = { workspace = true }
@@ -92,6 +99,12 @@ relift-cpu-arm32-analyze = { workspace = true }
 relift-cpu-ppc = { workspace = true }
 relift-cpu-x86 = { workspace = true }
 relift-cpu-z80 = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+relift-http.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "=1.1.6", features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
 uds_windows = { workspace = true }

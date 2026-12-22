@@ -15,7 +15,9 @@
  * was given and nothing here starts. When Vulkan cannot start or a frame fails, the
  * options are off for the rest of the run and the log says why.
  */
+#include <relift/hwprofile.h>
 #include <relift/post.h>
+#include <relift/scene_upscale.h>
 #include <relift/sceneup.h>
 #include <relift/settings.h>
 #include <relift/upscale.h>
@@ -24,6 +26,7 @@
 #include "grade_int.h"
 #include "post_data.h"
 #include "postgpu.h"
+#include "smaa.h"
 #include "vkdev.h"
 #include "spirvval.h"
 
@@ -77,6 +80,8 @@ enum {
     P_SMAA_BLEND,
     P_COLOUR_VISION,
     P_GRADE,
+    P_CAS,
+    P_RCAS,
     P_COUNT
 };
 
@@ -104,18 +109,11 @@ typedef struct vk {
     uint32_t plan_cv;
     /** @brief The grade the pass applies (rl_grade_pack) and whether there is one: set with the plan. */
     bool grade_on;
+    uint32_t sharpen;
+    float strength;
     float grade[20];
     bool tried, ok;
 } vk;
-
-static uint32_t g_msaa_samples;
-
-void rl_post_msaa_samples(uint32_t mask) { __atomic_store_n(&g_msaa_samples, mask, __ATOMIC_RELEASE); }
-
-bool rl_post_msaa_supported(uint32_t count)
-{
-    return (__atomic_load_n(&g_msaa_samples, __ATOMIC_ACQUIRE) & count) != 0;
-}
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static vk g_vk;
@@ -145,28 +143,53 @@ void rl_sceneup_window(uint32_t *w, uint32_t *h)
     *h = __atomic_load_n(&g_target_h, __ATOMIC_RELAXED);
 }
 
+static uint32_t window_choice(bool presenter, bool stretch)
+{
+    uint32_t choice = rl_setting_enum("picture.upscaler");
+    if (stretch) {
+        const char *enable = getenv("RELIFT_STRETCH_UPSCALE");
+        if (!presenter || (enable && !strcmp(enable, "0")))
+            return RL_UPSCALE_OFF;
+        if (choice == RL_UPSCALE_AUTO || rl_upscale_temporal(choice))
+            return RL_UPSCALE_FSR1;
+    }
+    if (presenter && choice == RL_UPSCALE_AUTO && !rl_post_pixel_art())
+        return RL_UPSCALE_FSR1;
+    return rl_upscale_spatial(choice);
+}
+
 static bool own_plan(void *user, uint32_t width, uint32_t height, uint32_t *out_width, uint32_t *out_height)
 {
     vk *v = user;
-    uint32_t choice = rl_upscale_spatial(rl_setting_enum("picture.upscaler"));
-    if (choice != v->own_choice || !v->own_u) {
-        rl_upscaler_free(v->own_u);
-        v->own_u = choice == RL_UPSCALE_OFF ? NULL : rl_upscaler_new(&v->own_device, choice, RL_UPSCALE_BUFFERS);
-        v->own_choice = choice;
-    }
+    bool stretch = rl_upscale_window_off();
+    uint32_t choice = window_choice(v != &g_vk, stretch);
+    if (choice == RL_UPSCALE_OFF)
+        return false;
     int64_t scale = rl_setting_int("picture.upscale_scale");
+    uint32_t tw, th;
+    rl_sceneup_window(&tw, &th);
     static uint32_t last_in_w, last_in_h, last_out_w, last_out_h;
-    if (scale == 0) {
-        /* To the window: the picture's size where the window shows it, never below the picture itself. */
-        uint32_t tw = __atomic_load_n(&g_target_w, __ATOMIC_RELAXED), th = __atomic_load_n(&g_target_h, __ATOMIC_RELAXED);
+    if (stretch) {
+        if (!tw || !th || ((uint64_t)tw * 4 < (uint64_t)width * 5 && (uint64_t)th * 4 < (uint64_t)height * 5))
+            return false;
+        *out_width = tw;
+        *out_height = th;
+    } else if (scale == 0 || (v != &g_vk && rl_setting_source_of("picture.upscale_scale") == RL_SOURCE_DEFAULT)) {
         /* A guest's scene upscale stage (sceneup.h) already drew the picture at the window's size: nothing to do. */
         if (rl_sceneup_choice() != RL_UPSCALE_OFF && tw && th && width >= tw && height >= th)
+            return false;
+        if (tw <= width && th <= height && rl_setting_enum("picture.upscaler") == RL_UPSCALE_AUTO)
             return false;
         *out_width = tw > width ? tw : width;
         *out_height = th > height ? th : height;
     } else {
         *out_width = width * (uint32_t)scale;
         *out_height = height * (uint32_t)scale;
+    }
+    if (choice != v->own_choice || !v->own_u) {
+        rl_upscaler_free(v->own_u);
+        v->own_u = rl_upscaler_new(&v->own_device, choice, RL_UPSCALE_BUFFERS);
+        v->own_choice = choice;
     }
     if (v->own_u && (width != last_in_w || height != last_in_h || *out_width != last_out_w || *out_height != last_out_h)) {
         last_in_w = width;
@@ -200,7 +223,7 @@ static const rl_post_stage *stage_now(vk *v, void **user)
 {
     const rl_post_stage *s = __atomic_load_n(&g_up, __ATOMIC_ACQUIRE);
     *user = g_up_user;
-    if (!s && !rl_upscale_window_off() && rl_upscale_spatial(rl_setting_enum("picture.upscaler")) != RL_UPSCALE_OFF) {
+    if (!s && window_choice(v != &g_vk, rl_upscale_window_off()) != RL_UPSCALE_OFF) {
         s = &g_own_stage;
         *user = v;
     }
@@ -224,19 +247,8 @@ static const struct {
     [P_SMAA_BLEND] = { rl_post_spv_smaa_blend, sizeof rl_post_spv_smaa_blend },
     [P_COLOUR_VISION] = { rl_post_spv_colour_vision, sizeof rl_post_spv_colour_vision },
     [P_GRADE] = { rl_post_spv_grade, sizeof rl_post_spv_grade },
-};
-
-/** @brief SMAA's quality presets (SMAA.hlsl SMAA_PRESET_*) by picture.aa_quality; low and medium skip the diagonal and
- * corner passes. */
-static const struct {
-    float threshold;
-    int32_t steps, diag_steps, corner;
-    bool fast;
-} g_smaa[] = {
-    { 0.15f, 4, 0, 0, true },
-    { 0.1f, 8, 0, 0, true },
-    { 0.1f, 16, 8, 25, false },
-    { 0.05f, 32, 16, 25, false },
+    [P_CAS] = { rl_post_spv_cas, sizeof rl_post_spv_cas },
+    [P_RCAS] = { rl_post_spv_rcas, sizeof rl_post_spv_rcas },
 };
 
 static bool fail(const char *what, rlvk_result r)
@@ -597,9 +609,9 @@ static bool upscaler_ready(vk *v, const rl_post_stage *stage, void *user)
 
 /**
  * @brief Records the passes between the picture in B_SRC (or B_IN without an upscaler) and the result, which ends in
- * B_OUT with aa on and in B_IN otherwise.
+ * B_OUT with any window pass on and in B_IN otherwise. Returns the result buffer index.
  */
-static void record_passes(vk *v, bool up, uint32_t aa, uint32_t cv, uint32_t sw, uint32_t sh, uint32_t w,
+static int record_passes(vk *v, bool up, uint32_t aa, uint32_t cv, uint32_t sw, uint32_t sh, uint32_t w,
                           uint32_t h)
 {
     const uint32_t xfer = RLVK_PIPELINE_STAGE_TRANSFER_BIT, cs = RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
@@ -610,7 +622,7 @@ static void record_passes(vk *v, bool up, uint32_t aa, uint32_t cv, uint32_t sw,
         v->cur->record(v->cur_user, v->cmd, v->b[B_SRC].buffer, v->b[B_IN].buffer, sw, sh, w, h);
         barrier(v, xfer | cs, any_write, xfer | cs, any_read);
     }
-    if (aa != RL_POST_AA_OFF || cv != RL_POST_CV_OFF || v->grade_on) {
+    if (aa != RL_POST_AA_OFF || cv != RL_POST_CV_OFF || v->grade_on || v->sharpen) {
         v->d->vkCmdBindDescriptorSets(v->cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, v->layout, 0, 1, &v->set, 0, NULL);
         params pc = { .width = (int32_t)w, .height = (int32_t)h };
         memcpy(pc.grade, v->grade, sizeof pc.grade);
@@ -621,15 +633,21 @@ static void record_passes(vk *v, bool up, uint32_t aa, uint32_t cv, uint32_t sw,
         else if (aa == RL_POST_AA_SMAA)
             record_smaa(v, pc, rl_setting_enum("picture.aa_quality"));
         bool in_out = aa != RL_POST_AA_OFF;
-        if (v->grade_on) {
+        const int passes[] = { v->sharpen == RL_POST_SHARPEN_CAS ? P_CAS :
+                               v->sharpen == RL_POST_SHARPEN_RCAS ? P_RCAS : -1,
+                               v->grade_on ? P_GRADE : -1 };
+        pc.threshold = v->strength;
+        for (size_t i = 0; i < sizeof passes / sizeof *passes; i++) {
+            if (passes[i] < 0)
+                continue;
             if (in_out) {
-                barrier(v, cs, RLVK_ACCESS_SHADER_WRITE_BIT, xfer, RLVK_ACCESS_TRANSFER_READ_BIT);
+                barrier(v, xfer | cs, any_write, xfer, RLVK_ACCESS_TRANSFER_READ_BIT | RLVK_ACCESS_TRANSFER_WRITE_BIT);
                 rlvk_buffer_copy back = { .size = (rlvk_size)w * h * 4 };
                 v->d->vkCmdCopyBuffer(v->cmd, v->b[B_OUT].buffer, v->b[B_IN].buffer, 1, &back);
-                barrier(v, xfer, RLVK_ACCESS_TRANSFER_WRITE_BIT, cs, RLVK_ACCESS_SHADER_READ_BIT);
+                barrier(v, xfer, RLVK_ACCESS_TRANSFER_WRITE_BIT, cs, RLVK_ACCESS_SHADER_READ_BIT | RLVK_ACCESS_SHADER_WRITE_BIT);
             }
             pc.corner_rounding = 0;
-            dispatch(v, P_GRADE, &pc);
+            dispatch(v, passes[i], &pc);
             in_out = true;
         }
         if (cv != RL_POST_CV_OFF) {
@@ -639,8 +657,10 @@ static void record_passes(vk *v, bool up, uint32_t aa, uint32_t cv, uint32_t sw,
             pc.corner_rounding = in_out;
             dispatch(v, P_COLOUR_VISION, &pc);
         }
-        barrier(v, cs, RLVK_ACCESS_SHADER_WRITE_BIT, xfer, RLVK_ACCESS_TRANSFER_READ_BIT);
+        barrier(v, xfer | cs, any_write, xfer, RLVK_ACCESS_TRANSFER_READ_BIT);
+        return B_OUT;
     }
+    return B_IN;
 }
 
 /**
@@ -666,9 +686,8 @@ static bool run(vk *v, bool up, uint32_t aa, uint32_t cv, const uint8_t *rgb, ui
         return fail("vkBeginCommandBuffer", r);
     rlvk_buffer_copy in_copy = { .size = (rlvk_size)sw * sh * 4 }, copy = { .size = (rlvk_size)n * 4 };
     v->d->vkCmdCopyBuffer(v->cmd, si->buffer, v->b[up ? B_SRC : B_IN].buffer, 1, &in_copy);
-    record_passes(v, up, aa, cv, sw, sh, w, h);
-    v->d->vkCmdCopyBuffer(v->cmd, v->b[aa != RL_POST_AA_OFF || cv != RL_POST_CV_OFF || v->grade_on ? B_OUT : B_IN].buffer, so->buffer, 1,
-                          &copy);
+    int result = record_passes(v, up, aa, cv, sw, sh, w, h);
+    v->d->vkCmdCopyBuffer(v->cmd, v->b[result].buffer, so->buffer, 1, &copy);
     barrier(v, RLVK_PIPELINE_STAGE_TRANSFER_BIT, RLVK_ACCESS_TRANSFER_WRITE_BIT, RLVK_PIPELINE_STAGE_HOST_BIT,
             RLVK_ACCESS_HOST_READ_BIT);
     r = v->d->vkEndCommandBuffer(v->cmd);
@@ -690,16 +709,13 @@ static bool run(vk *v, bool up, uint32_t aa, uint32_t cv, const uint8_t *rgb, ui
     return true;
 }
 
-bool rl_post_integer(bool fit)
-{
-    rl_settings_declare_runtime();
-    uint32_t f = rl_setting_enum("picture.filter");
-    return f == RL_POST_FILTER_INTEGER || (f == RL_POST_FILTER_DEFAULT && !fit);
-}
-
 int rl_post_sampling(uint32_t src_w, uint32_t src_h, uint32_t dst_w, uint32_t dst_h)
 {
-    if (!src_w || !src_h || (dst_w % src_w == 0 && dst_h % src_h == 0))
+    bool whole = !src_w || !src_h || (dst_w % src_w == 0 && dst_h % src_h == 0);
+    int automatic = whole ? RL_POST_SAMPLE_NEAREST :
+                    dst_w > 2 * src_w && dst_h > 2 * src_h ? RL_POST_SAMPLE_SHARP : RL_POST_SAMPLE_LINEAR;
+    rl_post_publish_auto_filter(automatic);
+    if (whole)
         return RL_POST_SAMPLE_NEAREST;
     rl_settings_declare_runtime();
     uint32_t f = rl_setting_enum("picture.filter");
@@ -707,7 +723,8 @@ int rl_post_sampling(uint32_t src_w, uint32_t src_h, uint32_t dst_w, uint32_t ds
         return RL_POST_SAMPLE_SHARP;
     if (f != RL_POST_FILTER_DEFAULT)
         return RL_POST_SAMPLE_NEAREST;
-    return dst_w > 2 * src_w && dst_h > 2 * src_h ? RL_POST_SAMPLE_SHARP : RL_POST_SAMPLE_LINEAR;
+    return rl_post_pixel_art() || (dst_w > 2 * src_w && dst_h > 2 * src_h)
+               ? RL_POST_SAMPLE_SHARP : RL_POST_SAMPLE_LINEAR;
 }
 
 void rl_post_set_upscaler(const rl_post_stage *stage, void *user)
@@ -717,6 +734,13 @@ void rl_post_set_upscaler(const rl_post_stage *stage, void *user)
     g_up_user = user;
     __atomic_add_fetch(&g_up_gen, 1, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&g_lock);
+}
+
+static uint32_t sharpening(float *strength)
+{
+    int64_t amount = rl_setting_int("picture.sharpness");
+    *strength = (float)amount * 0.01f;
+    return amount > 0 ? rl_setting_enum("picture.sharpening") : RL_POST_SHARPEN_OFF;
 }
 
 const uint8_t *rl_post_apply(const uint8_t *rgb, uint32_t width, uint32_t height, uint32_t *out_width,
@@ -732,9 +756,10 @@ const uint8_t *rl_post_apply(const uint8_t *rgb, uint32_t width, uint32_t height
     void *user = NULL;
     const rl_post_stage *stage = stage_now(&g_vk, &user);
     g_vk.grade_on = grade;
+    g_vk.sharpen = sharpening(&g_vk.strength);
     if (grade)
         rl_grade_pack(&gr, g_vk.grade);
-    if ((aa == RL_POST_AA_OFF && cv == RL_POST_CV_OFF && !grade && !stage) || !width || !height) {
+    if ((aa == RL_POST_AA_OFF && cv == RL_POST_CV_OFF && !grade && !g_vk.sharpen && !stage) || !width || !height) {
         pthread_mutex_unlock(&g_lock);
         return rgb;
     }
@@ -750,7 +775,7 @@ const uint8_t *rl_post_apply(const uint8_t *rgb, uint32_t width, uint32_t height
         w = width;
         h = height;
     }
-    if (!up && aa == RL_POST_AA_OFF && cv == RL_POST_CV_OFF && !grade) {
+    if (!up && aa == RL_POST_AA_OFF && cv == RL_POST_CV_OFF && !grade && !g_vk.sharpen) {
         pthread_mutex_unlock(&g_lock);
         return rgb;
     }
@@ -815,9 +840,10 @@ void rl_post_gpu_free(rl_post_gpu *v)
 bool rl_post_gpu_wanted(void)
 {
     rl_settings_declare_runtime();
-    return window_aa() != RL_POST_AA_OFF || rl_setting_enum("picture.colour_vision") != RL_POST_CV_OFF ||
+    float strength;
+    return sharpening(&strength) || window_aa() != RL_POST_AA_OFF || rl_setting_enum("picture.colour_vision") != RL_POST_CV_OFF ||
            rl_setting_enum("picture.grade") != RL_GRADE_OFF || rl_grade_asked() || __atomic_load_n(&g_up, __ATOMIC_ACQUIRE) ||
-           (!rl_upscale_window_off() && rl_upscale_spatial(rl_setting_enum("picture.upscaler")) != RL_UPSCALE_OFF);
+           window_choice(true, rl_upscale_window_off()) != RL_UPSCALE_OFF;
 }
 
 bool rl_post_gpu_plan(rl_post_gpu *v, uint32_t width, uint32_t height, uint32_t *out_width, uint32_t *out_height)
@@ -830,7 +856,9 @@ bool rl_post_gpu_plan(rl_post_gpu *v, uint32_t width, uint32_t height, uint32_t 
     bool grade = rl_grade_current(&gr);
     void *user = NULL;
     const rl_post_stage *stage = stage_now(v, &user);
-    if ((aa == RL_POST_AA_OFF && cv == RL_POST_CV_OFF && !grade && !stage) || !width || !height)
+    float strength;
+    uint32_t sharp = sharpening(&strength);
+    if ((aa == RL_POST_AA_OFF && cv == RL_POST_CV_OFF && !grade && !sharp && !stage) || !width || !height)
         return false;
     uint32_t w = width, h = height;
     bool up = upscaler_ready(v, stage, user) && v->cur->plan(v->cur_user, width, height, &w, &h) && w && h;
@@ -838,9 +866,11 @@ bool rl_post_gpu_plan(rl_post_gpu *v, uint32_t width, uint32_t height, uint32_t 
         w = width;
         h = height;
     }
-    if (!up && aa == RL_POST_AA_OFF && cv == RL_POST_CV_OFF && !grade)
+    if (!up && aa == RL_POST_AA_OFF && cv == RL_POST_CV_OFF && !grade && !sharp)
         return false;
     v->grade_on = grade;
+    v->sharpen = sharp;
+    v->strength = strength;
     if (grade)
         rl_grade_pack(&gr, v->grade);
     v->plan_up = up;
@@ -865,14 +895,12 @@ bool rl_post_gpu_record(rl_post_gpu *v, uint64_t cmd, uint64_t src, uint32_t sw,
     };
     d->vkCmdCopyImageToBuffer(cmd, src, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, v->b[v->plan_up ? B_SRC : B_IN].buffer,
                               1, &in);
-    record_passes(v, v->plan_up, v->plan_aa, v->plan_cv, sw, sh, w, h);
+    int result = record_passes(v, v->plan_up, v->plan_aa, v->plan_cv, sw, sh, w, h);
     rlvk_buffer_image_copy out = {
         .imageSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
         .imageExtent = { w, h, 1 },
     };
-    d->vkCmdCopyBufferToImage(cmd, v->b[v->plan_aa != RL_POST_AA_OFF || v->plan_cv != RL_POST_CV_OFF || v->grade_on ? B_OUT : B_IN].buffer,
-                          dst,
-                              RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &out);
+    d->vkCmdCopyBufferToImage(cmd, v->b[result].buffer, dst, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &out);
     v->cmd = own;
     return true;
 }

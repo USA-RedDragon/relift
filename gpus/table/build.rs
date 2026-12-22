@@ -26,11 +26,10 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 fn main() {
     let manifest = std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
     let root = Path::new(&manifest).join("../..");
+    let gpus = root.join("gpus");
+    println!("cargo:rerun-if-changed={}", gpus.display());
     let mut files: Vec<PathBuf> = Vec::new();
-    for c in std::fs::read_dir(root.join("gpus"))
-        .expect("the gpus folder")
-        .flatten()
-    {
+    for c in std::fs::read_dir(&gpus).expect("the gpus folder").flatten() {
         if c.file_name() == "xlate" {
             continue;
         }

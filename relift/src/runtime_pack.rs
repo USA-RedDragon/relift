@@ -16,8 +16,69 @@ use std::path::Path;
     allow(dead_code, reason = "relift/build.rs packs; the binary only unpacks")
 )]
 /// Whether `name`, a file or folder name under `runtime/`, goes in the pack.
-fn kept(name: &str) -> bool {
+pub(crate) fn kept(name: &str) -> bool {
     !name.starts_with('.') && !matches!(name, "tests" | "devtests" | "build" | "__pycache__")
+}
+
+pub(crate) fn native_source(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|e| e.to_str()),
+        Some("c" | "cpp" | "m" | "h" | "inc" | "def" | "S" | "asm")
+    )
+}
+
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "used by the runtime pack writer")
+)]
+fn runtime_file(path: &Path) -> bool {
+    let ext = path.extension().and_then(|e| e.to_str());
+    native_source(path)
+        || matches!(
+            ext,
+            Some(
+                "cc" | "cxx"
+                    | "hh"
+                    | "hpp"
+                    | "hxx"
+                    | "s"
+                    | "glsl"
+                    | "comp"
+                    | "frag"
+                    | "vert"
+                    | "geom"
+                    | "hlsl"
+                    | "spvasm"
+                    | "rs"
+                    | "py"
+                    | "sh"
+                    | "pl"
+                    | "js"
+                    | "mjs"
+                    | "html"
+                    | "cmake"
+                    | "am"
+                    | "in"
+                    | "mak"
+                    | "rc"
+                    | "ver"
+                    | "patch"
+                    | "toml"
+                    | "yml"
+                    | "json"
+                    | "csv"
+                    | "tsv"
+                    | "md"
+                    | "txt"
+                    | "png"
+                    | "svg"
+                    | "ttf"
+                    | "trace"
+            )
+        )
+        || include_str!("../../runtime/source-members.txt")
+            .lines()
+            .any(|entry| Path::new(entry) == path)
 }
 
 #[cfg_attr(
@@ -40,7 +101,11 @@ fn walk(root: &Path, rel: &str, out: &mut Vec<(String, Vec<u8>)>) -> std::io::Re
         let ty = e.file_type()?;
         if ty.is_dir() {
             walk(root, &path, out)?;
-        } else if ty.is_file() {
+        } else if ty.is_file()
+            && Path::new(&path)
+                .strip_prefix("runtime")
+                .map_or(true, runtime_file)
+        {
             out.push((path.clone(), std::fs::read(root.join(&path))?));
         }
     }
@@ -62,9 +127,10 @@ pub(crate) fn pack(
 ) -> std::io::Result<Vec<u8>> {
     for path in inputs {
         let input = root.join(path);
-        if std::fs::metadata(&input)?.is_dir() {
+        let kind = std::fs::symlink_metadata(&input)?.file_type();
+        if kind.is_dir() {
             walk(root, path, &mut files)?;
-        } else {
+        } else if kind.is_file() {
             files.push((path.clone(), std::fs::read(input)?));
         }
     }
@@ -225,6 +291,56 @@ mod tests {
     }
 
     #[test]
+    fn runtime_pack_keeps_declared_inputs_and_omits_unrelated_files() {
+        let d = scratch("membership");
+        let rt = d.join("runtime");
+        std::fs::create_dir_all(rt.join("core")).unwrap();
+        for name in [
+            "core/tables.inc",
+            "core/bridge.m",
+            "core/private.key",
+            "core/stray.o",
+            "Makefile",
+        ] {
+            relift_cache::write_if_changed(&rt.join(name), name.as_bytes()).unwrap();
+        }
+        let packed = pack(&d, &["runtime".into()], Vec::new()).unwrap();
+        let names: Vec<_> = files(&packed)
+            .unwrap()
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "runtime/Makefile",
+                "runtime/core/bridge.m",
+                "runtime/core/tables.inc"
+            ]
+        );
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn runtime_staging_ignores_links_and_keeps_dotted_include_directories() {
+        let d = scratch("stage-membership");
+        let rt = d.join("runtime");
+        std::fs::create_dir_all(rt.join("core/include/v1.0")).unwrap();
+        relift_cache::write_if_changed(&rt.join("core/include/v1.0/table.inc"), b"table").unwrap();
+        relift_cache::write_if_changed(&d.join("outside.h"), b"outside").unwrap();
+        std::os::unix::fs::symlink(d.join("outside.h"), rt.join("core/link.h")).unwrap();
+        let staged = d.join("staged");
+        crate::build::mirror_runtime(&rt, &staged, &["core"]).unwrap();
+        assert!(!staged.join("core/link.h").exists());
+        assert_eq!(
+            std::fs::read(staged.join("core/include/v1.0/table.inc")).unwrap(),
+            b"table"
+        );
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
     fn a_path_that_leaves_the_folder_is_refused() {
         let mut raw = Vec::new();
         let p = b"../x";
@@ -239,6 +355,13 @@ mod tests {
     #[test]
     fn the_embedded_pack_holds_the_runtime_every_build_reads() {
         let files = files(crate::build::RUNTIME_PACK).unwrap();
+        for need in [
+            "cpus/rtcode/src/profile.rs",
+            "core/cache/Cargo.toml",
+            "core/cache/src/lib.rs",
+        ] {
+            assert!(files.iter().any(|(p, _)| p == need), "missing {need}");
+        }
         let names: std::collections::BTreeSet<&str> = files
             .iter()
             .filter_map(|(p, _)| p.strip_prefix("runtime/"))
@@ -255,7 +378,7 @@ mod tests {
 
     #[test]
     fn the_embedded_pack_holds_every_source_the_wasi_build_compiles() {
-        use relift_wasm::wasi::{UVWASI, uv};
+        use relift_wasm::wasi::{UVWASI, platform_bridge, uv};
         let files = files(crate::build::RUNTIME_PACK).unwrap();
         let names: std::collections::BTreeSet<&str> = files
             .iter()
@@ -265,7 +388,8 @@ mod tests {
             "third_party/libuv/include/uv.h".to_string(),
             "third_party/uvwasi/include/uvwasi.h".to_string(),
         ];
-        for os in ["linux", "macos", "android"] {
+        for os in ["linux", "macos", "android", "windows"] {
+            need.extend(platform_bridge(os).map(str::to_string));
             for f in uv(os).unwrap() {
                 need.push(format!("third_party/libuv/src/{f}.c"));
             }

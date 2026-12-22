@@ -39,6 +39,74 @@ pub const UNCHECKED: Row = Row::Stop {
 /// The row of `op` in the form `src`.
 pub fn row(op: Op, src: Src) -> Row {
     match (op, src) {
+        (Op::Imad | Op::Imul, _) => Row::Exact {
+            to: "IMAD",
+            evidence: "The low word of A times B plus C is independent of operand signedness. Maxwell EmitImad and SM86 IMAD.U32 wrap at 32 bits; IMUL uses RZ for C, IMAD32I adds the original destination and RC adds the constant. Imm20 is sign extended. High word, .CC, .X, .SAT and negation modes stop.",
+        },
+        (Op::ShfL | Op::ShfR, _) => Row::Exact {
+            to: "SHF",
+            evidence: "Mesa NAK SM50 OpShf encodes the low word in A, high in C, register or immediate count in B, with the same wrap and 32/64-bit clamp widths as SM86 SHF. Left always returns high; right selects with bit 48. Reserved width 1, explicit left .HI, .X and .CC stop.",
+        },
+        (Op::Prmt, _) => Row::Exact {
+            to: "PRMT",
+            evidence: "Mesa NAK SM50 OpPrmt encodes the selector in B between the low and high source and the PTX modes in bits 48..50. SM86 PRMT uses the same selector nibbles (including sign replication) and specialized modes. RC, like BFI.RC, selects with SrcC and takes the high word from the constant. Reserved modes stop.",
+        },
+        (Op::Dadd | Op::Dmul | Op::Dfma, _) => Row::Exact {
+            to: "DADD, DMUL, DFMA",
+            evidence: "Maxwell binary64 register pairs and constants match the SM86 integer FP64 model, with the same four rounding modes. Imm20 supplies the top 20 bits and RC makes the constant the addend (Ryujinx DaddI, DmulI, DfmaRc and SM53 nvdisasm). Negation of the product acts on A. .CC stops.",
+        },
+        (Op::Dset, _) => Row::Pseudo {
+            name: "DSET",
+            evidence: "Maxwell EmitFset with binary64 inputs materializes the DSETP comparison and boolean combination as a 32-bit mask or 1.0f with .BF. Synthetic interpreter tests include zero, NaN and subnormal inputs. .CC and constant comparisons stop.",
+        },
+        (Op::Dsetp, _) => Row::Exact {
+            to: "DSETP",
+            evidence: "Maxwell Dsetp compares binary64 pairs with the same ordered and unordered tests as FSETP. SM86 DSETP combines both the comparison and its inverse with the same guarded predicate. Constant comparisons and the reserved boolean operation stop.",
+        },
+        (Op::Hmul2 | Op::Hfma2, Src::Reg | Src::Imm | Src::Imm32) => Row::Exact {
+            to: "HMUL2, HFMA2",
+            evidence: "Maxwell packed binary16 products and fused multiply-adds use the SM86 half arithmetic path. Compressed immediates are two ten-bit halves; full immediates are bits 20..51. SM53 nvdisasm confirms HFMA2_32I adds Rd, negates it at bit 52 and uses bits 53..54 for A swizzle and 55..56 for flush, unlike the generated fields. F32 source swizzles, HFMA2.F32, merge and FMZ stop on these forms.",
+        },
+        (Op::Hset2, Src::Reg | Src::Imm) => Row::Exact {
+            to: "HSET2",
+            evidence: "Maxwell EmitHset2 and SM86 HSET2 compare each binary16 lane, combine each with the source predicate and store masks or half 1.0 with .BF. Register and compressed immediate, no F32 swizzle.",
+        },
+        (Op::Al2p | Op::Isberd | Op::Out, _) => Row::Exact {
+            to: "IADD3, ISBERD, OUT",
+            evidence: "Mesa NAK SM50 OpAL2P, OpIsberd and OpOut and SM53 nvdisasm: AL2P adds the signed 11-bit input attribute displacement to Ra in the logical attribute space (scalar with no predicate only). ISBERD is the primitive vertex map at Ra. OUT emits, cuts or does both with the handle in Ra. Register and constant-bank stream IDs select among four literal SPIR-V streams at run time.",
+        },
+        (Op::Imadsp, _) => Row::Pseudo {
+            name: "IMADSP",
+            evidence: "SM53 nvdisasm gives U32.U24.U32 or U32.U16H0.U32: mask the multiplier to its low 24 or 16 bits before the wrapping multiply and add. RC places the constant last. Other selects stop.",
+        },
+        (Op::Vadd | Op::Vmad | Op::Vset | Op::Vabsdiff | Op::Vshl | Op::Vshr, _) => Row::Pseudo {
+            name: "VADD, VMAD, VSET, VABSDIFF, VSHL, VSHR",
+            evidence: "PTX scalar video operations, U32 whole-register accumulation as decoded by SM53 nvdisasm. Add C to the low word of the sum, product, zero-or-one comparison, absolute difference or logical shift. Shift counts wrap modulo 32 with .W and otherwise clamp at 32. Other selects, scaling, signedness, saturation, flags and secondary operations stop.",
+        },
+        (Op::Vabsdiff4, _) => Row::Pseudo {
+            name: "VABSDIFF4",
+            evidence: "SM53 nvdisasm identifies selectors 4 and 4 and lane mask 15 with reduction 1 as VABSDIFF4.U8.U8.ACC. PTX vabsdiff4 adds all four unsigned byte differences and C. Other permutations, masks, reductions and flags stop.",
+        },
+        (Op::Vsetp, _) => Row::Exact {
+            to: "ISETP",
+            evidence: "Maxwell Vsetp with matching whole-word register inputs compares as ISETP and combines both the result and its inverse with the source predicate. Subwords, mixed signs and immediate forms stop.",
+        },
+        (Op::Txd | Op::TxdB, _) => Row::Exact {
+            to: "TXD",
+            evidence: "Mesa NAK nak_nir_lower_tex.c for SM50 and later packs the register handle (if bindless), coordinates, then layer and offsets in Ra and interleaves dx,dy per coordinate in Rb. SM86 txd reads that order, with the same mask and bound bank 2 as TEX. Only 1D and 2D, including arrays; .LC, sparse results and dynamic offsets stop.",
+        },
+        (Op::Tld4B, _) => Row::Exact {
+            to: "TLD4",
+            evidence: "Maxwell Tld4B uses the same component, dimension, mask, depth reference and offsets as TLD4, with the register handle first in Rb as in SM86 TLD4.B. .LC, .NDV and sparse results stop.",
+        },
+        (Op::Tld, _) => Row::Exact {
+            to: "TLD",
+            evidence: "Maxwell Tld and SM86 TLD use the bound handle `c[2][TidB * 4]`, integer coordinates in Ra and LOD, offsets and sample in Rb without the bindless handle. Same restrictions as TLD.B.",
+        },
+        (Op::Mov, Src::Imm) => Row::Exact {
+            to: "MOV",
+            evidence: "nvdisasm -b SM53 decodes the split immediate with bit 56 as its sign (0x80005 gives -0x7fffb and 0xfffff gives -1); SM86 MOV copies the sign-extended word. Partial quad masks stop.",
+        },
         (Op::Mov, Src::Imm32) => Row::Exact {
             to: "MOV",
             evidence: "Ryujinx's Mov32i copies Imm32 to Dest and the SM86 translator's MOV \
@@ -91,9 +159,10 @@ pub fn row(op: Op, src: Src) -> Row {
                        before) and computes the program's tests again (sm86 maxwell known \
                        answers)",
         },
-        (Op::Iscadd, _) => Row::Exact {
+        (Op::Iscadd, _) => Row::Split {
             to: "LEA",
-            evidence: "Ryujinx's EmitIscadd gives (SrcA << Imm5) + the second source and with \
+            pseudo: "IADD3.CCF.ISCADD",
+            evidence: "When the program reads Z, N or V, .CC shifts A within 32 bits before applying the full IADD flags to that word and B (EmitIscadd; synthetic flag tests). Otherwise Ryujinx's EmitIscadd gives (SrcA << Imm5) + the second source and with \
                        .CC the carry flag from the unsigned wrap of that add; SM86 LEA Rd, P, \
                        Ra, B, s is the same sum with the same carry out, into the carry flag's \
                        predicate as for IADD. A negated A (bit 49) or B (bit 48), which \
@@ -138,6 +207,18 @@ pub fn row(op: Op, src: Src) -> Row {
                        64-bit address (.E) plus Imm24 and does not read the cache operation; \
                        SM86 STG.E of the same size at [Ra.64+imm] is a weak store of the same \
                        bytes. A 32-bit address and an RZ base stop",
+        },
+        (Op::SuldD | Op::SuldDB | Op::SustD | Op::SustDB, _) => Row::Exact {
+            to: "SULD, SUST",
+            evidence: "Maxwell SuSize and SM86 raw image types agree: 8 or 16 bits with load extension, or 32, 64 or 128 bits in a register tuple. The first destination or store register is Rd, the coordinate base Ra. Bound bank 2 or register handle; byte addressing, UB128, nondefault cache, sparse results and traps stop.",
+        },
+        (Op::Suld | Op::SuldB | Op::Sust, _) => Row::Exact {
+            to: "SULD, SUST",
+            evidence: "Maxwell EmitSuld and EmitSust transfer the selected components at Ra through a register handle or `c[2][TidB * 4]`, with Rd the data tuple. SM86 formatted surface access uses the same dimension and channel order. Only RGBA with default cache and no sparse predicate or trap.",
+        },
+        (Op::Suatom | Op::SuatomB | Op::SuatomB2 | Op::Sured, _) => Row::Exact {
+            to: "SUATOM, SURED",
+            evidence: "As EmitSuatom and EmitSured, SM86 applies a 32-bit integer operation to the texel at Ra, returning its old word to Rd for SUATOM with data in Rb; SURED takes data from Rd without a return. Bound bank 2 or register handle. SM53 nvdisasm shows zero is PT in the inverted sparse field. The bound raw SUATOM prefix is 0xea00..0xea3f; 0xea80 starts CAS, not ADD. Formatted and reserved aliases, byte addressing, INC, DEC, sparse output, trap and other types stop.",
         },
         (Op::SustB, _) => Row::Exact {
             to: "SUST",
@@ -374,6 +455,12 @@ pub fn row(op: Op, src: Src) -> Row {
                        predicate result is LOP3's own. The register form's table is bits 28 to 35 and the \
                        others' bits 48 to 55. .X, the condition code and other predicate results stop",
         },
+        (Op::P2r, _) => Row::Pseudo {
+            name: "P2R",
+            evidence: "Maxwell P2R PR inserts P0..P6 with bit 7 zero into the selected byte of Ra. Only the low \
+                       byte of the register, immediate or constant mask participates. The fifth operand selects \
+                       the byte (Ryujinx EmitP2r; synthetic known answers). Reading the condition code stops",
+        },
         (Op::R2p, _) => Row::Exact {
             to: "R2P",
             evidence: "Ryujinx's EmitR2p sets each predicate P0 to P6 whose mask bit n is set to bit n plus \
@@ -398,6 +485,12 @@ pub fn row(op: Op, src: Src) -> Row {
                        The register-constant form takes the control from SrcC and the base from the \
                        constant (Ryujinx's BfiRc, envydis's operand order). INFERRED from Ryujinx, not run on \
                        hardware. The condition code stops",
+        },
+        (Op::Pset, _) => Row::Pseudo {
+            name: "PSET",
+            evidence: "The first result of PSETP, (A opAB B) opC C, written as for ISET: all ones \
+                       (1.0 with .BF) if true, zero otherwise. The condition code takes the result's \
+                       zero and sign flags (Maxwell known answers)",
         },
         (Op::Psetp, _) => Row::Pseudo {
             name: "PSETP",
@@ -461,7 +554,9 @@ pub fn row(op: Op, src: Src) -> Row {
                        the same register: Ryujinx's S2r reads them as ThreadId, CtaId, the \
                        subgroup id and masks, envydis names the same numbers (laneid, tid.x, \
                        ctaid.x, eqmask...), and both warps are 32 lanes (sm86 maxwell compute \
-                       known answers). The W scale factors (SR_WSCALEFACTOR_XY and _Z) read \
+                       known answers). Invocation ID (0x11) and invocation info (0x1d) are the \
+                       NV graphics invocation registers, lowered to the same named S2R operands. \
+                       The W scale factors (SR_WSCALEFACTOR_XY and _Z) read \
                        1.0 unless the viewport scales W, which this runtime never sets; every \
                        census vertex program reads them in its cull pass only, to test the \
                        clip planes (inferred from the programs' code, not run on hardware): \
@@ -538,10 +633,14 @@ pub fn row(op: Op, src: Src) -> Row {
                        answers). Ryujinx adds Imm20 unsigned where Atom sign-extends it, so an \
                        offset with bit 19 set stops, as do the cases ATOM stops",
         },
-        (Op::AtomCas | Op::AtomsCas, _) => Row::Stop {
-            reason: "compare-and-swap: Ryujinx has no emitter for it, and nouveau's \
-                     handleCasExch says the Maxwell instruction sometimes returns the new \
-                     value instead of the old one, so its result is not settled",
+        (Op::AtomCas | Op::AtomsCas, _) => Row::Exact {
+            to: "ATOMG.CAS, ATOMS.CAS",
+            evidence: "PTX atom.cas returns old. SM53 ptxas stores Rd directly for global \
+                       and shared CAS; nvdisasm and NAK sm50 agree on comparator then \
+                       replacement packed from Rb. Global .E uses a signed 20-bit byte \
+                       offset and 32 or 64 bits; shared subop 4 uses a signed 22-bit word \
+                       offset and 32 bits. Separate RZ modes, CAST, generic aliases, \
+                       shared 64-bit and overflowing register tuples stop",
         },
         (Op::Bar, _) => Row::Exact {
             to: "BAR",
@@ -550,8 +649,7 @@ pub fn row(op: Op, src: Src) -> Row {
                        the register) and the thread count as the immediate at 20 when bit 43 \
                        is set (else the register there), and its sync has bit 39 set, which \
                        the source predicate PT gives. SM86 BAR.SYNC is the same workgroup \
-                       barrier (sm86 maxwell compute known answers). A thread count, ARV, \
-                       RED, SCAN, SYNCALL and a source predicate other than PT stop",
+                       barrier (sm86 maxwell compute known answers). SM53 ptxas 12.9 emits BAR.RED.POPC, AND and OR with immediate ID and zero immediate count for whole-workgroup PTX reductions, followed by B2R.RESULT. Partial barriers, ARV, SCAN, SYNCALL and non-PT SYNC stop",
         },
         (Op::Membar, _) => Row::Exact {
             to: "MEMBAR",
@@ -619,6 +717,10 @@ pub fn row(op: Op, src: Src) -> Row {
                        Ryujinx's Ast and the SM86 translator write the same attribute map as \
                        for ALD; a register in the address stops. Operands equal envydis on \
                        every census word",
+        },
+        (Op::TexsF16 | Op::TldsF16 | Op::Tld4sF16, _) => Row::Exact {
+            to: "TEX, TLD, TLD4",
+            evidence: "The scalar forms retain the same split inputs, target and mask as their full-width counterparts. Maxwell EmitTexs packs selected components into low then high halves, zero padding odd results, in Rd then Rd2. SM86 tex_result with .F16.RN performs that binary16 packing (nearest even as PackHalf2x16).",
         },
         (Op::Texs, _) => Row::Exact {
             to: "TEX",
@@ -721,6 +823,11 @@ pub fn row(op: Op, src: Src) -> Row {
                        of the same negated sources, the shift and halves the pseudo-instruction. envydis \
                        (gm107.c iadd3) names the same rs/ls and h0/h1 bits. .X and the condition code stop",
         },
+        (Op::Cset, _) => Row::Pseudo {
+            name: "PSET",
+            evidence: "The same test and source predicate as CSETP, materialized as a mask or .BF float \
+                       (Ryujinx Cset; synthetic known answers). .CC and clip state tests stop",
+        },
         (Op::Csetp, _) => Row::Pseudo {
             name: "PSETP",
             evidence: "Ryujinx's Csetp: Pd = test bop Ps and Pd2 = !test bop Ps for the condition code test \
@@ -733,29 +840,127 @@ pub fn row(op: Op, src: Src) -> Row {
                        none) plus Imm24, of the size (U8, S8, U16, S16, 32, 64, 128 bits), as SM86 LDL and \
                        STL at the same byte address; the cache operation is not read",
         },
-        (Op::Pcnt | Op::Cont, _) => Row::Stop {
-            reason: "PCNT and CONT: no program of the census uses them",
+        (Op::Pcnt, _) => Row::Exact {
+            to: "BSSY",
+            evidence: "The same push as PBK, recording a continue target rather than a break target (Ryujinx EmitPbkPcntSsy). The flow pass distinguishes the stack entry kinds.",
         },
-        (Op::Cal | Op::Ret | Op::Pret | Op::Jcal, _) => Row::Stop {
-            reason: "subroutine call or return: the SM86 translator inlines CALL.REL through a \
-                     return address register Maxwell does not have",
+        (Op::Cont, _) => Row::Exact {
+            to: "BRA",
+            evidence: "Unwind through the matching PCNT and branch under the original guard (EmitBrkContSync). Synthetic nested PCNT, SSY and PBK exercise both paths. Unmatched or ambiguous guarded pops stop.",
+        },
+        (Op::Cal | Op::Ret | Op::Pret, _) => Row::Exact {
+            to: "BRA, BSSY or BRX.MAXWELL",
+            evidence: "SM53 ptxas emits CAL to the callee and RET to resume after CAL. PRET instead pushes the named relative continuation without branching. The walk unwinds through the nearest return token, preserving the guard and condition. Bank targets and .NOINC stop.",
+        },
+        (Op::Jcal, _) => Row::Exact {
+            to: "BSSY and BRA",
+            evidence: "SM53 ptxas -c emits JCAL to the relocated function, RET resumes after the call. Same token as CAL. Requires program_at with the actual guest bundle base and a direct in-range target; .NOINC stops.",
         },
         (Op::Brx, _) => Row::Exact {
             to: "BRX",
-            evidence: "Ryujinx's Brx jumps to the address after the instruction plus the offset plus the \
-                       register, which comes from the table of constant bank 1; the SM86 translator's BRX \
-                       is the same jump with the cases at Maxwell's addresses (BRX.MAXWELL; a jump to a \
-                       bundle's start runs its first instruction). The cases are exact: the words of the \
-                       bank window the program's key covers (the table of the clamp, scale, load form, \
-                       else every nonzero window word that is a code address), so a bank that differs \
-                       is another program, and a table entry that is no instruction, a table past the \
-                       window, a guard, a condition code test, .CA, .LMT and a program without its bank \
-                       stop. The bank window is the first 0x100 bytes of the bank, after the code at \
-                       the next 0x100 (the scan's layout rule, which the key checks at run time)",
+            evidence: "SM53 nvdisasm and Ryujinx Brx: byte PC + 8 + signed immediate + register, with a bundle start naming the first instruction. A proven clamp/scale/load table uses its keyed cases. Otherwise dispatch every slot at runtime with a private typed control stack; an invalid destination reports the fault. .CA and .LMT stop.",
         },
-        (Op::Jmx | Op::Jmp, _) => Row::Stop {
-            reason: "indirect jump: its targets are in the program's constant bank 1, which the \
-                     scan does not carry",
+        (Op::Jmx | Op::Jmp, _) => Row::Exact {
+            to: "BRA or BRX.MAXWELL",
+            evidence: "SM53 nvdisasm gives an absolute immediate for JMP and register plus absolute immediate for JMX (ptxas indirect calls use PRET then JMX). program_at subtracts the guest bundle base; use the BRX proof for tables and runtime dispatch otherwise. Missing base, bank operands, .LMT and .U stop.",
+        },
+        (Op::B2r, _) => Row::Split {
+            to: "B2R.RESULT",
+            pseudo: "MXB2R, MXB2R.WARP",
+            evidence: "SM53 ptxas 12.9 reads bar.red.popc with B2R.RESULT Rd and bar.red.and/or with B2R.RESULT RZ, Pd. SM53 nvdisasm shows plain B2R takes an eight-bit selector, RESULT and WARP none. Provisional raw named words and last WARP transfer, not hardware arrival state.",
+        },
+        (Op::R2b, _) => Row::Pseudo {
+            name: "MXR2B, MXR2B.RESULT, MXR2B.WARP",
+            evidence: "CUDA Binary Utilities 12.8 Table 4: move register to barrier state. SM53 nvdisasm prints a four-bit name and register. Provisional per-lane raw words, last RESULT and WARP writes visible to unindexed reads. Packing, source lane and cross-warp visibility need measurement.",
+        },
+        (Op::Bpt, _) => Row::Pseudo {
+            name: "BPT.TRAP.MXFAULT",
+            evidence: "SM53 ptxas emits BPT.TRAP for both trap and brkpt. No guest debugger: report TRAP, CAL, PAUSE and INT at execution with PC and original word; fault DRAIN_ILLEGAL and reserved modes. Approximate DRAIN by MEMBAR.GPU with fallthrough. Non-TRAP behavior needs GM20B confirmation.",
+        },
+        (Op::Cctl, _) => Row::Pseudo {
+            name: "CCTL.MAXWELL.IVALL",
+            evidence: "SM53 nvdisasm: data IVALL has RZ, zero offset and cache selector 0. Mesa NAK from_nir emits it for global acquire after MEMBAR. Use device-coherent accesses throughout and an acquire on buffer memory, not a workgroup barrier. Queries, addressed operations and other caches stop.",
+        },
+        (Op::Cctll, _) => Row::Pseudo {
+            name: "CCTLL.MAXWELL.IVALL",
+            evidence: "SM53 nvdisasm: CCTLL.IVALL with RZ, no offset. SM53 ptxas prefetch.local produces CCTLL. Local memory is private to one invocation: force each local load and store (including generic aliases) to access its backing array, without a global fence. Other operations stop.",
+        },
+        (Op::Cctlt, _) => Row::Pseudo {
+            name: "CCTLT.MAXWELL",
+            evidence: "SM53 nvdisasm: IVALL or IVTH with immediate zero or register header index. The decoder mask excludes nonzero immediates. Conservatively bypass descriptor reuse throughout the shader and issue volatile descriptor loads. Report inexact: IVTH widened to all headers and Vulkan bindings cannot reflect mutable guest headers mid-dispatch. Reserved selectors stop.",
+        },
+        (Op::Cs2r, _) => Row::Split {
+            to: "S2R, MOV",
+            pseudo: "S2R.YDIR",
+            evidence: "CUDA Binary Utilities 12.8 §4.1 Table 4 defines both CS2R and S2R as special-register moves. SM53 nvdisasm and envydis gm107 agree on the destination and special-register selector. Stable S2R values use the same paths. SM53 ptxas 12.9 expands clock64 to separate CLOCKHI, CLOCKLO and guarded CLOCKHI reads (0x51, 0x50, 0x51), each a single word. The SM86 S2R clock path uses KHR_shader_clock when enabled or the monotonic counter otherwise, not Maxwell cycle timing. GLOBALTIMER needs device-wide nanoseconds; it and unmodeled registers stop.",
+        },
+        (Op::Dmnmx, _) => Row::Pseudo {
+            name: "DMNMX",
+            evidence: "ptxas 12.8 sm_53 lowers PTX min/max.f64 to DMNMX PT/!PT: -0 below +0 and one NaN selects the number. For two NaNs infer quieted B from the same PTX on sm_86 (DSETP.MIN/MAX selects B and ORs bit 51), not measured on Maxwell. .CC stops.",
+        },
+        (Op::Fchk, _) => Row::Pseudo {
+            name: "FCHK.DIVIDE",
+            evidence: "ptxas 12.8 sm_53 div.rn.f32 takes the slow path on true. Approximate it for non-normal inputs, unbiased dividend exponent below -102 (FFMA residual precision), divisor above exponent 125 (reciprocal underflow), or exponent difference outside -125..126 (quotient range). Exact thresholds and mantissa dependence need GM20B measurement. Reserved modes stop.",
+        },
+        (Op::Getcrsptr | Op::Setcrsptr, _) => Row::Pseudo {
+            name: "MXGETCRS and MXSETCRS (provisional)",
+            evidence: "SM53 nvdisasm GETCRSPTR Rd and SETCRSPTR Ra. Opaque cursor for saving and restoring a live prefix of the invocation's continuation stack; expansion faults. Numeric address, units, backing store and warp behavior need GM20B measurement.",
+        },
+        (Op::Getlmembase | Op::Setlmembase, _) => Row::Pseudo {
+            name: "MOV.LMEMBASE",
+            evidence: "Needs hardware confirmation: SM53 nvdisasm shows one register in each direction. Model only an opaque SET/GET token in straight-line code with a dominating SET and no local address consumers. Report inexact; no reset value, adjustment or window mapping inferred.",
+        },
+        (Op::Hfma2 | Op::Hmul2 | Op::Hset2, _) => Row::Pseudo {
+            name: "HFMA2, HMUL2, HSET2 with a binary32 broadcast",
+            evidence: "SM53 nvdisasm places the HFMA2 constant in the product (C) or addend (RC). Ryujinx GetHalfSrc and GetHalfPacked: broadcast the constant as F32, operate on widened lanes before packing, and keep the low result for F32 output. HSET2 compares before narrowing. FMZ selects zero or the addend for a zero factor (Maxwell SelectFmzProduct). Reserved flush and predicate modes and negative constant offsets stop.",
+        },
+        (Op::Rtt, _) => Row::Pseudo {
+            name: "BPT.TRAP.MXFAULT",
+            evidence: "Provisional: SM53 RTT returns from a trap. Ordinary shader entry has no saved trap PC. Report the missing context at execution instead of using a subroutine return. Behavior outside a trap handler needs GM20B confirmation.",
+        },
+        (Op::Ide | Op::Stp, _) => Row::Pseudo {
+            name: "BPT.TRAP.MXFAULT",
+            evidence: "Provisional unprivileged shader policy: interrupt and execution-stop controls are unavailable. Report IDE, IDE.EN, STP and STP.WAIT as privilege faults at execution, preserving PC and original word. Permissions and resume behavior need GM20B confirmation.",
+        },
+        (Op::Idp, _) => Row::Pseudo {
+            name: "BPT.TRAP.MXFAULT",
+            evidence: "SM53 nvdisasm rejects both IDP encodings accepted on SM61. Model an illegal instruction (CUDA-GDB CUDA_EXCEPTION_4) by reporting the PC and word when the predicate passes. Fault timing and predication need GM20B confirmation.",
+        },
+        (Op::Ld | Op::St, _) => Row::Pseudo {
+            name: "LD.MAXWELL, ST.MAXWELL",
+            evidence: "SM53 nvdisasm: Ra plus signed Imm32, .E for a pair. PTX isspacep.shared/local compiled for sm_53 tests high word zero and low word masked by 0xff000000 against the configured window bases. The low 24 bits address the same arrays as LDS/STS and LDL/STL. The extra source predicate, LD.CV, ST.WT and size 7 stop.",
+        },
+        (Op::Lepc, _) => Row::Pseudo {
+            name: "MOV of guest PC (provisional)",
+            evidence: "NEEDS SM53 HARDWARE CONFIRMATION. nvdisasm shows a predicated register destination. Hypothesis: own PC as on later architectures, low 32 bits as for Maxwell absolute jumps. Verify PC bias and destination width. Requires program_at with an explicit guest base.",
+        },
+        (Op::Longjmp | Op::Plongjmp, _) => Row::Exact {
+            to: "BSSY and BRA or BRX.MAXWELL",
+            evidence: "SM53 nvdisasm -cfg resolves LONGJMP to the PLONGJMP target. Record its own token kind and unwind on the taken edge only. Constant-bank targets stop.",
+        },
+        (Op::Pexit, _) => Row::Pseudo {
+            name: "MXPUSH pre-exit (provisional)",
+            evidence: "SM53 nvdisasm PEXIT names a relative target; -cfg shows fallthrough and no edge from ordinary EXIT to this target. Model a distinct token visible to CRS save/restore and unwinding; EXIT still ends the invocation. Token consumption and warp reconvergence need GM20B measurement.",
+        },
+        (Op::Pixld, _) => Row::Pseudo {
+            name: "PIXLD",
+            evidence: "NAK SM50 OpPixLd, from_nir and SM53 nvdisasm: COVMASK and MY_INDEX use fragment sample mask and ID. Inferred: mode zero raster sample count (SM32 MsCount), COVERED tests sample Ra + signed Imm8, OFFSET uses standard Vulkan positions in IPA signed 12-bit fractional halfwords, CENTROID_OFFSET chooses center on full coverage or first covered sample. Predicate modeled as nonzero result. Custom positions, sample shading masks and centroid tie breaks need GM20B checks.",
+        },
+        (Op::Ram | Op::Sam, _) => Row::Pseudo {
+            name: "MXRAM, MXSAM",
+            evidence: "SM53 nvdisasm shows no operands. Provisional single implicit active-mask save (SAM) and restore (RAM) for votes. No resurrection of inactive host invocations; operation direction, nesting and divergent behavior need hardware measurement.",
+        },
+        (Op::SuatomCas | Op::SuatomCasB, _) => Row::Exact {
+            to: "SUATOM.CAS",
+            evidence: "SM53 nvdisasm distinguishes raw bound and register handles from .P. \
+                       NAK from_nir and sm50 pack the image comparator then replacement \
+                       at Rb and use Rd as the old texel. OpAtomicCompareExchange on the \
+                       image texel pointer does the same. As for SUATOM, only raw 32-bit \
+                       integers without .BA, sparse result or .TRAP; incomplete pairs stop",
+        },
+        (Op::Txa, _) => Row::Pseudo {
+            name: "TXA",
+            evidence: "SM53 nvdisasm: Ra, bound TidB, component mask and optional NDV; no dimension field. Provisional logical address, NOT a physical address or sampled color: x, y, z/layer, mip from the texture view, normalized coordinates clamped to edge and fragment implicit LOD (base elsewhere). NDV assumes a nondivergent quad. Channel meanings, addressing and packing need GM20B measurement.",
         },
         _ => UNCHECKED,
     }

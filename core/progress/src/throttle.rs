@@ -22,6 +22,10 @@ impl Throttle {
         }
     }
 
+    pub(crate) fn interval(&self) -> Duration {
+        self.every
+    }
+
     /// Whether a line is due for `done` of `total` at time `now`; a true
     /// answer restarts both limits.
     pub fn due(&mut self, done: u64, total: Option<u64>, now: Duration) -> bool {

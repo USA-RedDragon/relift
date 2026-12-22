@@ -42,6 +42,18 @@ uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem)
     return RL_PENDING;
 }
 
+/* Lifted calls check the return address even for ordinary CALL/RET pairs.
+ * Propagate the x64 pending record; this command has no redirect loop, so
+ * an unexpected return unwinds to main's failure path. */
+uint64_t rl_x64_ret_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc)
+{
+    if (to != RL_PENDING || c->pend.kind == RL_PEND_NONE) {
+        c->pc = pc;
+        c->pend = (rl_pending){.pc = to, .sp = RL_SP_NONE, .kind = RL_PEND_REDIRECT};
+    }
+    return RL_PENDING;
+}
+
 static int64_t linux_write(uint8_t *mem, uint64_t fd, uint64_t at, uint64_t len)
 {
     if (fd != 1 && fd != 2)

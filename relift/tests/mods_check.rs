@@ -94,6 +94,283 @@ fn inventory_reports_bundled_sources_and_their_schema() {
 }
 
 #[test]
+fn gb_inventory_directs_rom_patches_to_build_mods() {
+    let dir = tiny::scratch("mods-gb-ips");
+    for file in ["palette.ips", "0123456789abcdef.ips"] {
+        put(
+            &dir.join("relift.toml"),
+            &format!("[game]\nguest='gb'\n[[mods.bundled]]\nname='palette'\npatch='{file}'\n"),
+        );
+        put(&dir.join(file), "PATCH\0\x01\x52\0\x019EOF");
+        let out = tiny::relift(&dir, &["--cache-dir", "cache", "mods", "list", "--json"]);
+        let error = refused(&out);
+        assert!(error.contains("relift build --mods"), "{error}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn gb_verify_compiles_sm83_hooks_and_checks_the_bound_rom() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let dir = tiny::scratch("mods-gb-verify");
+    let mut rom = relift_gb_formats::synth::rom(&Default::default());
+    let image = dir.join("demo.gb");
+    relift_cache::write_if_changed(&image, &rom).unwrap();
+    let sha: String = relift_switch_formats::sha256(&rom)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    put(
+        &dir.join("relift.toml"),
+        &format!(
+            "[game]\nguest='gb'\nimport_dir='projects/demo/import'\nrom='demo.gb'\nrom_sha256='{sha}'\n[[mods.bundled]]\nname='palette'\nsource='palette.c'\n"
+        ),
+    );
+    let source =
+        "#include <relift/mod.h>\nRL_HOOK(rom, 0x153, RL_REG(a, uint8_t, a)) { a = 0x39; }\n";
+    put(&dir.join("palette.c"), source);
+    let verify = || {
+        tiny::relift(
+            &dir,
+            &[
+                "--cache-dir",
+                "cache",
+                "--original",
+                "game.rom",
+                image.to_str().unwrap(),
+                "mods",
+                "verify",
+                "--no-build",
+            ],
+        )
+    };
+    ok(&verify());
+    ok(&tiny::relift(
+        &dir,
+        &["--cache-dir", "cache", "mods", "check"],
+    ));
+    assert!(!dir.join("mods.lock").exists());
+    put(&dir.join("palette.c"), &format!("{source}#error broken\n"));
+    assert!(refused(&verify()).contains("broken"));
+    put(
+        &dir.join("palette.c"),
+        &source.replace("0x153", "0x1000000"),
+    );
+    assert!(refused(&verify()).contains("outside"));
+    put(&dir.join("palette.c"), source);
+    rom[0x153] ^= 1;
+    relift_cache::write_if_changed(&image, &rom).unwrap();
+    assert!(refused(&verify()).contains("rom_sha256"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn gb_inventory_uses_sm83_hooks() {
+    let dir = tiny::scratch("mods-gb-hooks");
+    put(
+        &dir.join("relift.toml"),
+        "[game]\nguest='gb'\n[[mods.bundled]]\nname='palette'\nsource='palette.c'\n",
+    );
+    put(
+        &dir.join("palette.c"),
+        "RL_HOOK(rom, 0x153, RL_REG(a, uint8_t, a)) { a = 0x39; }\n",
+    );
+    let list = || tiny::relift(&dir, &["--cache-dir", "cache", "mods", "list", "--json"]);
+    let out = list();
+    ok(&out);
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON");
+    assert_eq!(report["bundled"][0]["key"], "mod.palette");
+    put(&dir.join("palette.c"), "RL_HOOK(main, 0x153) {}\n");
+    assert!(refused(&list()).contains("names module main"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn dependency_project(dir: &Path, addon: &str, middle: &str, base: &str) {
+    let mut manifest = String::from("[game]\nguest='nds'\n");
+    for (name, offset, fields) in [
+        ("addon", 48, addon),
+        ("middle", 64, middle),
+        ("base", 80, base),
+    ] {
+        put(
+            &dir.join(format!("{name}.c")),
+            &format!("RL_HOOK(arm9, {offset}) {{}}\n"),
+        );
+        manifest.push_str(&format!(
+            "[[mods.bundled]]\nname='{name}'\nsource='{name}.c'\n{fields}\n"
+        ));
+    }
+    put(&dir.join("relift.toml"), &manifest);
+}
+
+#[test]
+fn inventory_preserves_direct_requires_without_reordering_mods() {
+    let dir = tiny::scratch("mods-requires");
+    dependency_project(
+        &dir,
+        "requires=['middle','base']",
+        "requires=['base']",
+        "hidden=true",
+    );
+    let out = tiny::relift(&dir, &["--cache-dir", "cache", "mods", "list", "--json"]);
+    ok(&out);
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON");
+    let mods = &report["bundled"];
+    assert_eq!(mods[0]["name"], "addon");
+    assert_eq!(mods[0]["requires"], serde_json::json!(["middle", "base"]));
+    assert_eq!(mods[0]["after"], serde_json::json!([]));
+    assert_eq!(mods[1]["requires"], serde_json::json!(["base"]));
+    assert_eq!(mods[2]["requires"], serde_json::json!([]));
+    assert_eq!(mods[2]["hidden"], true);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn list_and_check_reject_invalid_requires() {
+    let dir = tiny::scratch("mods-invalid-requires");
+    let middle = "requires=['middle']";
+    let base = "requires=['base']";
+    for (a, m, b, want) in [
+        ("requires='base'", "", "", "requires is not a list"),
+        ("requires=['base',1]", "", "", "requires lists a non-string"),
+        (
+            "requires=['missing']",
+            "",
+            "",
+            "requires names unknown mod missing",
+        ),
+        ("requires=['addon']", "", "", "requires cycle"),
+        (middle, base, "requires=['addon']", "requires cycle"),
+        (
+            middle,
+            base,
+            "exclusive=['addon']",
+            "base and addon are exclusive",
+        ),
+        (
+            "requires=['middle','base']",
+            "exclusive=['base']",
+            "",
+            "middle and base are exclusive",
+        ),
+    ] {
+        dependency_project(&dir, a, m, b);
+        for (cmd, flag) in [("list", "--json"), ("check", "--no-compile")] {
+            let out = tiny::relift(&dir, &["--cache-dir", "cache", "mods", cmd, flag]);
+            let error = refused(&out);
+            assert!(error.contains(want), "{cmd}: {error}");
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn nds_inventory_checks_arm32_registers_without_a_rom() {
+    let dir = tiny::scratch("nds-mods-inventory");
+    put(
+        &dir.join("relift.toml"),
+        "[game]\nguest = \"nds\"\n[[mods.bundled]]\nname = \"fast\"\nsource = \"fast.c\"\n",
+    );
+    let list = |reg: &str| {
+        put(
+            &dir.join("fast.c"),
+            &format!("RL_HOOK(arm9, 0x30, RL_REG({reg}, uint32_t, len)) {{ len++; }}\n"),
+        );
+        tiny::relift(&dir, &["--cache-dir", "cache", "mods", "list", "--json"])
+    };
+    let out = list("r0");
+    ok(&out);
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON");
+    assert_eq!(report["guest"], "nds");
+    assert_eq!(report["bundled"][0]["name"], "fast");
+    let error = refused(&list("x0"));
+    assert!(
+        error.contains("\"x0\" is not a register of ARM32"),
+        "{error}"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn nds_check_validates_arm32_hooks_without_a_rom_or_switch_lock() {
+    let dir = tiny::scratch("nds-mods-check");
+    put(
+        &dir.join("relift.toml"),
+        "[game]\nguest = \"nds\"\n[[mods.bundled]]\nname = \"fast\"\nsource = \"fast.c\"\n",
+    );
+    let source = dir.join("fast.c");
+    let valid = "#include <relift/mod.h>\nRL_HOOK(arm9, 0x62, RL_REG(r0, uint32_t, v)) { v++; }\nRL_HOOK(arm7, 0) { rl_put_u32(RL_ADDR(ov3, 4), FLAG(T)); }\nRL_HOOK(arm7_ov3, 2) {}\n";
+    put(&source, valid);
+    let check = || {
+        tiny::relift(
+            &dir,
+            &["--cache-dir", "cache", "mods", "check", "--no-compile"],
+        )
+    };
+    let summary = ok(&check());
+    assert!(
+        summary.contains("not compiled") && !summary.contains("mods.lock"),
+        "{summary}"
+    );
+    for (from, to, want) in [
+        ("r0", "x0", "not a register of ARM32"),
+        ("arm9", "main", "RL_HOOK names module main"),
+        ("ov3, 4", "ovabc, 4", "RL_ADDR names module ovabc"),
+        ("0x62", "0x63", "not aligned"),
+    ] {
+        put(&source, &valid.replace(from, to));
+        let error = refused(&check());
+        assert!(error.contains(want), "{error}");
+    }
+    if relift_build::find_tool("clang").is_some() {
+        let compile = || tiny::relift(&dir, &["--cache-dir", "cache", "mods", "check"]);
+        put(&source, valid);
+        let summary = ok(&compile());
+        assert!(summary.contains("each compiled"), "{summary}");
+        put(&source, &valid.replace("v++", "undeclared++"));
+        ok(&check());
+        let error = refused(&compile());
+        assert!(error.contains("undeclared"), "{error}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn nds_check_exposes_the_same_posix_apis_to_helpers_as_build() {
+    if relift_build::find_tool("clang").is_none() {
+        return;
+    }
+    let dir = tiny::scratch("nds-mods-posix");
+    put(
+        &dir.join("relift.toml"),
+        "[game]\nguest = \"nds\"\n[[mods.bundled]]\nname = \"files\"\nsource = \"hook.c\"\nsources = [\"helper.c\"]\n",
+    );
+    put(&dir.join("hook.c"), "RL_HOOK(arm9, 0) {}\n");
+    put(
+        &dir.join("helper.c"),
+        r#"#define _POSIX_C_SOURCE 200809L
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+FILE *open_temp(char *name) {
+    int fd = mkstemp(name);
+    return fd < 0 || fcntl(fd, F_SETFD, FD_CLOEXEC) < 0 ? NULL : fdopen(fd, "w");
+}
+int read_flags(void) { return O_RDONLY | O_CLOEXEC; }
+"#,
+    );
+    ok(&tiny::relift(
+        &dir,
+        &["--cache-dir", "cache", "mods", "check"],
+    ));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn preview_matches_imported_modules_and_detects_conflicts() {
     let Some(p) = Project::new("mods-preview") else {
         return;

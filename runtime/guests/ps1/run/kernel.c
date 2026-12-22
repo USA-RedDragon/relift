@@ -203,6 +203,8 @@ static void poll_pads(rl_ps1_run *r)
 static uint64_t kernel_b(rl_ctx *c, uint8_t *mem)
 {
     ktrace("B", c);
+    if (c->r[9] == 0x5D)
+        return ps1_kernel_card_wait(c, mem) == RL_OK ? back(c, mem) : RL_PENDING;
     if (ps1_kernel_card_call(c, mem, 'B', c->r[9]))
         return back(c, mem);
     event *e;
@@ -260,6 +262,7 @@ static uint64_t kernel_b(rl_ctx *c, uint8_t *mem)
         wr32(c, 0x874 + 364, KERNEL_STRUCT);
         return (c->r[2] = 0x874, back(c, mem));
     }
+    /// coverage: ps1/modes bios.B0.12 bios.B0.13
     case 0x12: { /* InitPad(buf1, siz1, buf2, siz2): see psx-spx, BIOS Joypad Functions. */
         rl_ps1_run *r = rl_ps1_run_current();
         init_pad(r, 0, c->r[4], c->r[5]);
@@ -287,6 +290,7 @@ static uint64_t kernel_b(rl_ctx *c, uint8_t *mem)
     case 0x19: /* SetCustomExitFromException(addr) */
         g_exit = c->r[4];
         return (c->r[2] = 0, back(c, mem));
+    /// coverage: ps1/modes bios.B0.5B
     case 0x5B: /* ChangeClearPad(int): the pad driver is the runtime's. */
         return (c->r[2] = (0), back(c, mem));
     case 0x02: case 0x03: case 0x04: case 0x05: case 0x06: { /* init_timer, get_timer, enable_timer_irq, disable_timer_irq, restart_timer */
@@ -332,6 +336,8 @@ static uint64_t kernel_b(rl_ctx *c, uint8_t *mem)
 static uint64_t kernel_c(rl_ctx *c, uint8_t *mem)
 {
     ktrace("C", c);
+    if (ps1_kernel_card_call(c, mem, 'C', c->r[9]))
+        return back(c, mem);
     switch (c->r[9]) {
     case 0x02: { /* SysEnqIntRP(priority, struc): at the head of the chain */
         uint32_t p = c->r[4] & 3u;
@@ -357,6 +363,7 @@ static uint64_t kernel_c(rl_ctx *c, uint8_t *mem)
         g_clear_rcnt[t] = c->r[5] != 0;
         return (c->r[2] = old, back(c, mem));
     }
+    /// coverage: ps1/modes bios.C0.0D
     case 0x0D: /* SetIrqAutoAck(irq, flag) */
         return (c->r[2] = 0, back(c, mem));
     default:

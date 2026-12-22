@@ -35,7 +35,8 @@ pub unsafe extern "C" fn rlfl_view_epoch_v1(g: *const Rlfl) -> u64 {
 }
 
 pub use texture_views::{
-    RlflDrawV1, RlflMapV1, RlflTextureViewsV1, RlflViewKeyV1, rlfl_set_texture_views_v1,
+    RlflDrawV1, RlflMapV1, RlflRetryLandingV1, RlflTextureViewsV1, RlflViewKeyV1,
+    rlfl_set_retry_landing_v1, rlfl_set_texture_views_v1,
 };
 
 /// The version of this ABI; `rlfl.h`'s `RLFL_ABI` must equal it.
@@ -154,6 +155,7 @@ pub struct Rlfl {
     sink: RlflSink,
     empty: Option<RlflEmptyFn>,
     views: Option<RlflTextureViewsV1>,
+    retry_landing: Option<RlflRetryLandingV1>,
     epoch: Option<u64>,
     error: CString,
 }
@@ -283,6 +285,7 @@ pub unsafe extern "C" fn rlfl_new(
         sink,
         empty: None,
         views: None,
+        retry_landing: None,
         epoch: Some(0),
         error: CString::default(),
     }))
@@ -351,6 +354,8 @@ pub unsafe extern "C" fn rlfl_set_pe(g: *mut Rlfl, mode: u32) -> c_int {
         1 => Pe::Fetch,
         2 => Pe::Interlock,
         3 => Pe::Ordered,
+        4 => Pe::CoveredInterlock,
+        5 => Pe::CoveredOrdered,
         _ => return -1,
     };
     g.gpu.set_pe(pe);
@@ -465,6 +470,7 @@ pub unsafe extern "C" fn rlfl_write(g: *mut Rlfl, bytes: *const u8, n: usize) ->
             config,
             epoch,
             mem1_len: g.mem_len,
+            retry_landing: g.retry_landing,
         });
     let views = provider
         .as_mut()

@@ -44,3 +44,16 @@ TEST(spirv_check_stops_at_an_invalid_module)
     bad[sizeof bad / 4 - 2] = 0x00010000u;
     CHECK(!child_passes(bad, sizeof bad / 4));
 }
+
+#if defined(RL_TEST_SPIRV_TOOLS)
+TEST(spirv_runner_validates_without_an_external_program)
+{
+    CHECK_EQ(setenv("PATH", "/nonexistent", 1), 0);
+    CHECK_EQ(setenv(RL_SPIRV_VAL_ENV, "spirv-val --target-env vulkan1.3 -", 1), 0);
+    CHECK(child_passes(empty_compute, sizeof empty_compute / 4));
+    uint32_t bad[sizeof empty_compute / 4];
+    memcpy(bad, empty_compute, sizeof bad);
+    bad[sizeof bad / 4 - 2] = 0x00010000u;
+    CHECK(!child_passes(bad, sizeof bad / 4));
+}
+#endif

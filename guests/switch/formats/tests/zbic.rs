@@ -9,6 +9,21 @@ use relift_switch_formats::nso::{self, FLAG_ZBIC, Nso, NsoSpec};
 use relift_switch_formats::sha256;
 use relift_switch_formats::zbic::{Flavor, ZBIC_MAGIC, decompress, read_counts_interpolative};
 
+#[test]
+fn impossible_frame_size_does_not_reserve_before_validation() {
+    assert!(decompress(Flavor::Zbic, &[], usize::MAX).is_err());
+}
+
+#[test]
+fn nso_load_extent_includes_bss() {
+    let bytes = nso::build(&NsoSpec {
+        text: vec![0; 4],
+        bss: u32::MAX,
+        ..NsoSpec::default()
+    });
+    assert!(Nso::parse(&bytes).is_err());
+}
+
 const MIXED: &[u8] = include_bytes!("zbic/mixed.zbic");
 const MIXED_SIZE: usize = 140_000;
 

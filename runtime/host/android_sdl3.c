@@ -18,6 +18,7 @@
 #include <android/log.h>
 #include <sys/auxv.h>
 #include <jni.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -31,16 +32,52 @@
 
 extern const int rl_lifted_rcpc __attribute__((weak));
 
-static int g_pipe[2] = {-1, -1};
+static pthread_mutex_t g_log_lock = PTHREAD_MUTEX_INITIALIZER;
+static int g_log_read = -1;
+static const int g_stdio[] = { STDOUT_FILENO, STDERR_FILENO };
+static struct saved_fd {
+    int fd, flags;
+} g_saved[2];
+
+static void restore_stdio(int target, struct saved_fd saved)
+{
+    int rc;
+    do {
+        rc = dup3(saved.fd, target, saved.flags & FD_CLOEXEC ? O_CLOEXEC : 0);
+    } while (rc < 0 && (errno == EINTR || errno == EBUSY));
+    if (rc < 0) {
+        close(target);
+        __android_log_write(ANDROID_LOG_ERROR, LOG_TAG, "could not restore stdio after log pipe stopped");
+    }
+}
+
+static void close_reader(int input)
+{
+    pthread_mutex_lock(&g_log_lock);
+    if (g_log_read == input) {
+        for (size_t i = 0; i < 2; i++) {
+            restore_stdio(g_stdio[i], g_saved[i]);
+            close(g_saved[i].fd);
+        }
+        g_log_read = -1;
+    }
+    close(input);
+    pthread_mutex_unlock(&g_log_lock);
+}
 
 static void *pump(void *arg)
 {
     rl_thread_name("relift-pump");
-    (void)arg;
+    int input = (int)(intptr_t)arg;
     char line[LINE_MAX_BYTES + 1];
     size_t n = 0;
-    char c;
-    while (read(g_pipe[0], &c, 1) == 1) {
+    for (;;) {
+        char c;
+        ssize_t got = read(input, &c, 1);
+        if (got < 0 && errno == EINTR)
+            continue;
+        if (got != 1)
+            break;
         if (c != '\n' && n < LINE_MAX_BYTES) {
             line[n++] = c;
             continue;
@@ -49,6 +86,7 @@ static void *pump(void *arg)
         __android_log_write(ANDROID_LOG_INFO, LOG_TAG, line);
         n = 0;
     }
+    close_reader(input);
     return NULL;
 }
 
@@ -58,7 +96,13 @@ static void drain(void)
     fflush(stderr);
     for (int i = 0; i < 100; i++) {
         int pending = 0;
-        if (ioctl(g_pipe[0], FIONREAD, &pending) != 0 || pending == 0)
+        pthread_mutex_lock(&g_log_lock);
+        int input = g_log_read;
+        bool available = input >= 0 && ioctl(input, FIONREAD, &pending) == 0;
+        pthread_mutex_unlock(&g_log_lock);
+        if (input < 0)
+            return;
+        if (!available || pending == 0)
             break;
         usleep(2000);
     }
@@ -146,6 +190,63 @@ static void *apk_asset(const char *name, size_t *len)
     return copy;
 }
 
+static bool redirect_fd(int from, int to)
+{
+    int rc;
+    do {
+        rc = dup2(from, to);
+    } while (rc < 0 && (errno == EINTR || errno == EBUSY));
+    return rc >= 0;
+}
+
+static void redirect_stdio(void)
+{
+    struct saved_fd saved[2] = { { -1, 0 }, { -1, 0 } };
+    for (size_t i = 0; i < 2; i++) {
+        saved[i].flags = fcntl(g_stdio[i], F_GETFD);
+        if (saved[i].flags < 0)
+            goto cleanup;
+        saved[i].fd = fcntl(g_stdio[i], F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+        if (saved[i].fd < 0)
+            goto cleanup;
+    }
+    int fds[2];
+    if (pipe2(fds, O_CLOEXEC) != 0)
+        goto cleanup;
+    pthread_mutex_lock(&g_log_lock);
+    pthread_t t;
+    if (pthread_create(&t, NULL, pump, (void *)(intptr_t)fds[0]) != 0) {
+        pthread_mutex_unlock(&g_log_lock);
+        close(fds[0]);
+        close(fds[1]);
+        goto cleanup;
+    }
+    bool out = redirect_fd(fds[1], STDOUT_FILENO);
+    bool err = out && redirect_fd(fds[1], STDERR_FILENO);
+    if (out && !err)
+        restore_stdio(STDOUT_FILENO, saved[0]);
+    close(fds[1]);
+    if (err) {
+        memcpy(g_saved, saved, sizeof saved);
+        g_log_read = fds[0];
+    }
+    pthread_mutex_unlock(&g_log_lock);
+    if (!err) {
+        pthread_join(t, NULL);
+        goto cleanup;
+    }
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    setvbuf(stderr, NULL, _IOLBF, 0);
+    pthread_detach(t);
+    (void)rl_at_runtime_finish(drain);
+    return;
+
+cleanup:
+    for (size_t i = 0; i < 2; i++)
+        if (saved[i].fd >= 0)
+            close(saved[i].fd);
+}
+
 static void init_once(void)
 {
     rl_set_asset_loader(apk_asset);
@@ -164,17 +265,7 @@ static void init_once(void)
         snprintf(reports, sizeof reports, "%s/reports", dir);
         rl_report_set_dir(reports);
     }
-    if (pipe(g_pipe) != 0)
-        return;
-    setvbuf(stdout, NULL, _IOLBF, 0);
-    setvbuf(stderr, NULL, _IOLBF, 0);
-    dup2(g_pipe[1], STDOUT_FILENO);
-    dup2(g_pipe[1], STDERR_FILENO);
-    pthread_t t;
-    if (pthread_create(&t, NULL, pump, NULL) == 0) {
-        pthread_detach(t);
-        (void)rl_at_runtime_finish(drain);
-    }
+    redirect_stdio();
 }
 
 void rl_android_init(void)

@@ -29,14 +29,17 @@ static bool install_shaders(void)
     char dir[PATH_MAX], v[PATH_MAX + 16], i[PATH_MAX + 16];
     if (!t_mkdtemp(dir, sizeof dir, "xfb-XXXXXX"))
         return false;
-    snprintf(v, sizeof v, "%s/table.rlspv", dir);
-    snprintf(i, sizeof i, "%s/table.rlspi", dir);
+    int nv = snprintf(v, sizeof v, "%s/table.rlspv", dir);
+    int ni = snprintf(i, sizeof i, "%s/table.rlspi", dir);
+    if (nv < 0 || (size_t)nv >= sizeof v || ni < 0 || (size_t)ni >= sizeof i) {
+        rmdir(dir);
+        return false;
+    }
     bool ok = table_file(v, xfb_spv, sizeof xfb_spv) && table_file(i, xfb_spi, sizeof xfb_spi) &&
               nvn_shader_added_read(dir) > 0;
-    remove(v);
-    remove(i);
-    rmdir(dir);
-    return ok;
+    ok = remove(v) == 0 && ok;
+    ok = remove(i) == 0 && ok;
+    return rmdir(dir) == 0 && ok;
 }
 
 typedef struct {
@@ -49,12 +52,11 @@ static void setup_memory(capture *f, const char *mode)
 {
     rl_ctx *c = t_boot(NULL);
     if (mode)
-        rl_settings_set("nvn.memory", mode);
-    if (!nvn_vk_ready() || !g.geometry_shader) {
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
-        printf("  skipped: no geometry shader device\n");
+        CHECK_EQ(rl_settings_set("nvn.memory", mode), RL_SETTING_OK);
+    if (!T_NEED_NVN_READY() || !T_NEED_FEATURE("geometry shaders", g.geometry_shader))
         return;
-    }
+    if (mode && !strcmp(mode, "import") && !T_NEED_FEATURE("host memory import", g.host_import))
+        return;
     CHECK(install_shaders());
     uint64_t heap = t_heap(c, 0x200000), hp = hos.vm.host_page, tex = heap + 0x800;
     f->pool = heap + 0x100;
@@ -99,6 +101,233 @@ static void finish(capture *f)
     f->r.c->x[0] = f->pool;
     nvnh_nvnMemoryPoolFinalize(f->r.c, t_mem());
 }
+
+static struct {
+    PFN_vkCmdBeginRendering begin_rendering;
+    PFN_vkCmdDraw draw;
+    void (*draw_bytes)(VkCommandBuffer, uint32_t, uint32_t, VkBuffer, VkDeviceSize, uint32_t, uint32_t);
+    uint64_t guest, gpu, offset, at_redirect, at_draw;
+    VkBuffer buffer;
+    unsigned normal, indirect, changed;
+    uint32_t count, stride;
+    bool redirect;
+} count_probe;
+
+static void count_probe_begin(VkCommandBuffer cb, const VkRenderingInfo *info)
+{
+    if (count_probe.redirect) {
+        count_probe.redirect = false;
+        count_probe.changed++;
+        count_probe.at_redirect = nvn_vk_submitted();
+        uint32_t stride = 12;
+        PFN_vkCmdUpdateBuffer update = (PFN_vkCmdUpdateBuffer)g.fns.f[VKG_vkCmdUpdateBuffer];
+        nvn_vk_barrier(cb);
+        update(cb, count_probe.buffer, count_probe.offset, sizeof stride, &stride);
+        nvn_vk_barrier(cb);
+        nvn_vk_mark_write_range(count_probe.guest, sizeof stride);
+        nvn_mirror_written_by(count_probe.gpu, sizeof stride, NVN_MW_XFB);
+    }
+    count_probe.begin_rendering(cb, info);
+}
+
+static void count_probe_draw(VkCommandBuffer cb, uint32_t n, uint32_t instances, uint32_t first, uint32_t instance)
+{
+    count_probe.normal++;
+    count_probe.at_draw = nvn_vk_submitted();
+    count_probe.count = n;
+    count_probe.draw(cb, n, instances, first, instance);
+}
+
+static void count_probe_draw_bytes(VkCommandBuffer cb, uint32_t n, uint32_t first, VkBuffer buf, VkDeviceSize off,
+                                   uint32_t bias, uint32_t stride)
+{
+    count_probe.indirect++;
+    count_probe.stride = stride;
+    count_probe.draw_bytes(cb, n, first, buf, off, bias, stride);
+}
+
+static void check_recorded_byte_count(const char *memory, bool redirect, bool full_ring)
+{
+    CHECK_EQ(setenv("RELIFT_NVN_RECORDER", "0", 1), 0);
+    capture f = { 0 };
+    setup_memory(&f, memory);
+    if (!f.r.st)
+        return;
+    if (!T_NEED_FEATURE("transform feedback byte-count draw", g.draw_indirect_byte_count && g.xfb_draw_stride_limit >= 24) ||
+        (full_ring && !T_NEED_FEATURE("pipeline statistics queries", g.query_ok))) {
+        nvn_unlock();
+        return;
+    }
+    f.st.code[2] = 0;
+    f.st.xfb.stride0 = 24;
+    f.st.viewports[0][2] = f.st.viewports[0][3] = 8;
+    CHECK(nvn_vk_flush(&f.r));
+    uint64_t ctrl = f.gpu + 0x404;
+    const nvn_cmd cmds[] = {
+        { .op = NVN_CMD_BEGIN_TRANSFORM_FEEDBACK, .x = { 0, ctrl } },
+        { .op = NVN_CMD_END_TRANSFORM_FEEDBACK, .x = { 0, ctrl } },
+        { .op = NVN_CMD_CLEAR_BUFFER, .x = { 0, ctrl + 4, 4, 96 } },
+    };
+    for (unsigned i = 0; i < sizeof cmds / sizeof *cmds; i++)
+        CHECK_EQ(nvn_vk_cmd(&f.r, &cmds[i]), RL_OK);
+    if (full_ring) {
+        CHECK_EQ(nvn_counters_reset(&f.r, 2), RL_OK);
+        VkRect2D area;
+        CHECK(nvn_vk_begin_rendering(&f.r, &area));
+        uint64_t submitted = nvn_vk_submitted();
+        for (uint32_t i = 0; i < 1024; i++) {
+            CHECK_EQ(nvn_counters_begin(&f.st, false, false), i);
+            nvn_counters_close_query();
+        }
+        CHECK_EQ(nvn_vk_submitted(), submitted);
+        VkBuffer pending;
+        VkDeviceSize offset;
+        uint32_t stride;
+        CHECK(nvn_vk_xfb_count(&f.st, ctrl, &pending, &offset, &stride));
+        CHECK_EQ(stride, 24u);
+    }
+    count_probe.guest = nvn_gpu_guest(ctrl);
+    count_probe.gpu = ctrl;
+    CHECK_EQ(count_probe.guest, f.at + 0x404);
+    void *buffer;
+    CHECK(nvn_guest_buffer(count_probe.guest, 4, &buffer, &count_probe.offset));
+    count_probe.buffer = (VkBuffer)buffer;
+    count_probe.redirect = redirect;
+    count_probe.begin_rendering = (PFN_vkCmdBeginRendering)g.fns.f[VKG_vkCmdBeginRendering];
+    count_probe.draw = (PFN_vkCmdDraw)g.fns.f[VKG_vkCmdDraw];
+    count_probe.draw_bytes = g.draw_indirect_byte_count;
+    g.fns.f[VKG_vkCmdBeginRendering] = (PFN_vkVoidFunction)count_probe_begin;
+    g.fns.f[VKG_vkCmdDraw] = (PFN_vkVoidFunction)count_probe_draw;
+    g.draw_indirect_byte_count = count_probe_draw_bytes;
+    uint64_t submit = nvn_vk_submitted();
+    const nvn_cmd draw = { .op = NVN_CMD_DRAW_TRANSFORM_FEEDBACK, .x = { 0, 4, ctrl } };
+    CHECK_EQ(nvn_vk_cmd(&f.r, &draw), RL_OK);
+    g.fns.f[VKG_vkCmdBeginRendering] = (PFN_vkVoidFunction)count_probe.begin_rendering;
+    g.fns.f[VKG_vkCmdDraw] = (PFN_vkVoidFunction)count_probe.draw;
+    g.draw_indirect_byte_count = count_probe.draw_bytes;
+    CHECK_EQ(count_probe.changed, (unsigned)redirect);
+    CHECK_EQ(count_probe.indirect, !redirect);
+    CHECK_EQ(count_probe.normal, (unsigned)redirect);
+    if (redirect) {
+        CHECK_EQ(count_probe.count, 8u);
+        CHECK(nvn_vk_submitted() > submit);
+        if (full_ring) {
+            CHECK_EQ(count_probe.at_redirect, submit + 1);
+            CHECK(count_probe.at_draw > count_probe.at_redirect);
+        }
+    } else {
+        CHECK_EQ(count_probe.stride, 24u);
+        CHECK_EQ(nvn_vk_submitted(), submit);
+    }
+    finish(&f);
+    CHECK_EQ(rl_ld32(t_mem(), f.at + 0x404), redirect ? 12 : 24);
+    CHECK_EQ(rl_ld32(t_mem(), f.at + 0x408), 96u);
+}
+
+TEST(nvn_xfb_byte_count_rechecks_stride_after_staging)
+{
+    check_recorded_byte_count("mirror", true, false);
+}
+
+TEST(nvn_xfb_full_query_ring_retires_before_restaging_the_current_count)
+{
+    check_recorded_byte_count("mirror", true, true);
+}
+
+TEST(nvn_xfb_byte_count_keeps_valid_direct_count_on_device)
+{
+    check_recorded_byte_count("auto", false, false);
+}
+
+TEST(nvn_xfb_byte_count_keeps_valid_mirror_count_on_device)
+{
+    check_recorded_byte_count("mirror", false, false);
+}
+
+static struct {
+    PFN_vkCmdDrawIndirectCount draw;
+    VkBuffer args, count;
+    VkDeviceSize args_off, count_off;
+    uint32_t max, stride, calls;
+} gpu_draw_probe;
+
+static void gpu_draw_count(VkCommandBuffer cb, VkBuffer args, VkDeviceSize args_off, VkBuffer count,
+                           VkDeviceSize count_off, uint32_t max, uint32_t stride)
+{
+    gpu_draw_probe.args = args;
+    gpu_draw_probe.count = count;
+    gpu_draw_probe.args_off = args_off;
+    gpu_draw_probe.count_off = count_off;
+    gpu_draw_probe.max = max;
+    gpu_draw_probe.stride = stride;
+    gpu_draw_probe.calls++;
+    gpu_draw_probe.draw(cb, args, args_off, count, count_off, max, stride);
+}
+
+static void gpu_draw_records(bool indexed, uint32_t bias)
+{
+    capture f = { 0 };
+    setup(&f);
+    if (!f.r.st)
+        return;
+    f.st.code[2] = 0;
+    f.st.viewports[0][2] = f.st.viewports[0][3] = 8;
+    uint64_t args = f.gpu + 0x600 + bias, count = f.gpu + 0x700, indices = f.gpu + 0x800;
+    const uint32_t words[] = { 3, 1, 1, indexed ? 0 : 2, 2 };
+    for (uint32_t i = 0; i < (indexed ? 5u : 4u); i++) {
+        nvn_cmd clear = { .op = NVN_CMD_CLEAR_BUFFER, .x = { 0, args + i * 4, 4, words[i] } };
+        if (bias)
+            rl_st32(t_mem(), nvn_gpu_guest(args + i * 4), words[i]);
+        else
+            CHECK_EQ(nvn_vk_cmd(&f.r, &clear), RL_OK);
+    }
+    const nvn_cmd parameter = { .op = NVN_CMD_CLEAR_BUFFER, .x = { 0, count, 4, 1 } };
+    CHECK_EQ(nvn_vk_cmd(&f.r, &parameter), RL_OK);
+    if (indexed) {
+        rl_st32(t_mem(), nvn_gpu_guest(indices), 0x00010000);
+        rl_st32(t_mem(), nvn_gpu_guest(indices) + 4, 0x00030002);
+    }
+    nvn_cmd draw = indexed
+        ? (nvn_cmd){ .op = NVN_CMD_MULTI_DRAW_ELEMENTS_INDIRECT_COUNT,
+                     .x = { 0, NVN_DRAW_TRIANGLES, 1, indices, args, count, 2, 32 } }
+        : (nvn_cmd){ .op = NVN_CMD_MULTI_DRAW_ARRAYS_INDIRECT_COUNT,
+                     .x = { 0, NVN_DRAW_TRIANGLES, args, count, 2, 32 } };
+    void *args_buffer = NULL, *count_buffer = NULL;
+    uint64_t args_offset = 0, count_offset = 0;
+    CHECK(nvn_guest_buffer(nvn_gpu_guest(args), indexed ? 20 : 16, &args_buffer, &args_offset));
+    CHECK(nvn_guest_buffer(nvn_gpu_guest(count), 4, &count_buffer, &count_offset));
+    uint32_t fn = indexed ? VKG_vkCmdDrawIndexedIndirectCount : VKG_vkCmdDrawIndirectCount;
+    gpu_draw_probe.draw = (PFN_vkCmdDrawIndirectCount)g.fns.f[fn];
+    bool gpu = !bias && g.draw_indirect_count && g.multi_draw_indirect && g.indirect_first_instance && gpu_draw_probe.draw;
+    if (gpu)
+        g.fns.f[fn] = (PFN_vkVoidFunction)gpu_draw_count;
+    uint64_t before = nvn_vk_submitted(), settled[3], after[3];
+    nvn_draw_indirect_counts(settled);
+    CHECK_EQ(nvn_vk_cmd(&f.r, &draw), RL_OK);
+    nvn_draw_indirect_counts(after);
+    if (!gpu) {
+        CHECK(nvn_vk_submitted() > before);
+        CHECK(after[0] > settled[0]);
+    } else {
+        CHECK_EQ(nvn_vk_submitted(), before);
+        for (uint32_t i = 0; i < 3; i++)
+            CHECK_EQ(after[i], settled[i]);
+    }
+    finish(&f);
+    if (gpu) {
+        g.fns.f[fn] = (PFN_vkVoidFunction)gpu_draw_probe.draw;
+        CHECK_EQ(gpu_draw_probe.calls, 1u);
+        CHECK(gpu_draw_probe.args == args_buffer && gpu_draw_probe.count == count_buffer);
+        CHECK_EQ(gpu_draw_probe.args_off, args_offset);
+        CHECK_EQ(gpu_draw_probe.count_off, count_offset);
+        CHECK_EQ(gpu_draw_probe.max, 2u);
+        CHECK_EQ(gpu_draw_probe.stride, 32u);
+    }
+}
+
+TEST(nvn_arrays_indirect_count_consumes_gpu_produced_records) { gpu_draw_records(false, 0); }
+TEST(nvn_elements_indirect_count_consumes_gpu_produced_records) { gpu_draw_records(true, 0); }
+TEST(nvn_unaligned_indirect_records_still_use_cpu_replay) { gpu_draw_records(false, 1); }
 
 typedef struct {
     VkDescriptorPool pool;
@@ -161,7 +390,7 @@ TEST(nvn_xfb_draw_expanded_modes_keep_stream_order_under_last_vertex_provoking)
 {
     capture f = { 0 };
     setup(&f);
-    if (!f.r.st)
+    if (!T_FIXTURE(f.r.st != NULL && !t_stopped()))
         return;
     f.st.provoking_last = true;
     static const struct { uint32_t mode, want[8]; } cases[] = {
@@ -208,7 +437,7 @@ TEST(nvn_xfb_resume_keeps_only_complete_lines_like_native_feedback)
 {
     capture f = { 0 };
     setup(&f);
-    if (!f.r.st)
+    if (!T_FIXTURE(f.r.st != NULL && !t_stopped()))
         return;
     bool native = g.transform_feedback;
     if (native)
@@ -231,11 +460,10 @@ TEST(nvn_xfb_counter14_counts_written_lines_across_instances)
 {
     capture f = { 0 };
     setup(&f);
-    if (!f.r.st)
+    if (!T_FIXTURE(f.r.st != NULL && !t_stopped()))
         return;
-    if (!g.query_ok) {
+    if (!T_NEED_FEATURE("counter queries", g.query_ok)) {
         finish(&f);
-        CHECK(!getenv("RELIFT_VK_REQUIRE"));
         return;
     }
     for (uint32_t tag = 2; tag <= 3; tag++) {
@@ -267,7 +495,7 @@ TEST(nvn_xfb_restarted_quads_complete_each_instance_before_the_next)
 {
     capture f = { 0 };
     setup(&f);
-    if (!f.r.st)
+    if (!T_FIXTURE(f.r.st != NULL && !t_stopped()))
         return;
     rl_st32(t_mem(), f.st.code[2] + 12, 3); /* Compute geometry consumes the original indices. */
     const uint8_t indices[] = { 0, 1, 2, 3, 6, 0x33, 10, 11, 12, 13 };
@@ -291,7 +519,7 @@ static void expanded_integer_restart(uint32_t type)
 {
     capture f = { 0 };
     setup(&f);
-    if (!f.r.st)
+    if (!T_FIXTURE(f.r.st != NULL && !t_stopped()))
         return;
     rl_st32(t_mem(), f.st.code[0] + 12, 5); /* Capture the bits of attribute zero. */
     /* Seed the decoded guest state: R32_UINT at offset zero, stream zero, per vertex. */
@@ -330,7 +558,7 @@ static void instance_range(bool compute)
 {
     capture f = { 0 };
     setup(&f);
-    if (!f.r.st)
+    if (!T_FIXTURE(f.r.st != NULL && !t_stopped()))
         return;
     if (compute)
         rl_st32(t_mem(), f.st.code[2] + 12, 3);
@@ -351,7 +579,7 @@ TEST(nvn_xfb_compute_restart_skips_empty_runs_and_emits_the_final_run_once)
 {
     capture f = { 0 };
     setup(&f);
-    if (!f.r.st)
+    if (!T_FIXTURE(f.r.st != NULL && !t_stopped()))
         return;
     rl_st32(t_mem(), f.st.code[2] + 12, 3);
     const uint32_t indices[] = { 42, 42, 3, 4, 5 };
@@ -374,7 +602,7 @@ static void indirect_instance_range(bool compute, bool indexed)
 {
     capture f = { 0 };
     setup(&f);
-    if (!f.r.st)
+    if (!T_FIXTURE(f.r.st != NULL && !t_stopped()))
         return;
     if (compute)
         rl_st32(t_mem(), f.st.code[2] + 12, 3);
@@ -411,7 +639,7 @@ static void index_bounds(bool compute, bool expand)
 {
     capture f = { 0 };
     setup(&f);
-    if (!f.r.st)
+    if (!T_FIXTURE(f.r.st != NULL && !t_stopped()))
         return;
     if (compute)
         rl_st32(t_mem(), f.st.code[2] + 12, 3);
@@ -439,7 +667,7 @@ TEST(nvn_index_bounds_indirect_first_must_stay_in_the_same_pool)
 {
     capture f = { 0 };
     setup(&f);
-    if (!f.r.st)
+    if (!T_FIXTURE(f.r.st != NULL && !t_stopped()))
         return;
     const uint32_t indices[] = { 0, 1, 2 };
     const uint32_t record[] = { 3, 1, 0x40000000, 0, 0 };
@@ -457,7 +685,7 @@ static void restart_stop(bool conflict)
 {
     capture f = { 0 };
     setup(&f);
-    if (!f.r.st)
+    if (!T_FIXTURE(f.r.st != NULL && !t_stopped()))
         return;
     f.st.code[2] = 0;
     const uint32_t indices[] = { 0, 1, 2, 42, 3, 4, conflict ? UINT32_MAX : 5 };
@@ -556,7 +784,7 @@ TEST(nvn_restart_max_compute_flushes_one_run)
 {
     capture f = { 0 };
     setup(&f);
-    if (!f.r.st)
+    if (!T_FIXTURE(f.r.st != NULL && !t_stopped()))
         return;
     rl_st32(t_mem(), f.st.code[2] + 12, 3);
     const uint8_t indices[] = { 2, 3, 4 };
@@ -597,7 +825,7 @@ static void restart_strip(uint32_t type)
 {
     capture f = { 0 };
     setup(&f);
-    if (!f.r.st)
+    if (!T_FIXTURE(f.r.st != NULL && !t_stopped()))
         return;
     const uint32_t indices[] = { 0, 1, 2, 0x1234002a, 3, 4, 5 };
     for (uint32_t i = 0; i < 7; i++)
@@ -627,13 +855,8 @@ static void recapture(bool mirror)
 {
     capture f = { 0 };
     setup_memory(&f, mirror ? "mirror" : "import");
-    if (!f.r.st)
+    if (!T_FIXTURE(f.r.st != NULL && !t_stopped()))
         return;
-    if (!mirror && !g.host_import) {
-        finish(&f);
-        printf("  skipped: host memory import unavailable\n");
-        return;
-    }
     CHECK_EQ(nvn_mirror_guest(f.at, 1024), mirror);
     /* Of sixteen output vertices only twelve fit. Consume the saved count in the next capture,
      * with no explicit flush, after Begin zeroes the live counters. */
@@ -676,7 +899,7 @@ static void check_instances(bool compute)
 {
     capture f = { 0 };
     setup(&f);
-    if (!f.r.st)
+    if (!T_FIXTURE(f.r.st != NULL && !t_stopped()))
         return;
 
     if (compute)

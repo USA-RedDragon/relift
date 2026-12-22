@@ -67,7 +67,8 @@ void rl_arm64_set_fp_mxcsr(int version)
                "this program was built with an older RL_FP_MXCSR_ENTRY (stamp %d, this runtime needs %d): its lifted "
                "calls between modules would run on the host's FP mode; rebuild the game with this relift",
                version, RL_FP_MXCSR_ENTRY_VERSION);
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("fpcr", "incompatible RL_FP_MXCSR_ENTRY stamp %d, expected %d; rebuild the game",
+                version, RL_FP_MXCSR_ENTRY_VERSION);
     }
 #if defined(__x86_64__)
     rl_arm64_fp_mxcsr_on = version != 0;
@@ -102,8 +103,12 @@ void rl_arm64_set_fpcr_const(int on)
 
 int rl_arm64_fpcr_const(void) { return g_fpcr_const; }
 
+static void clear_reservation(rl_ctx *c) { rl_clrex(&c->excl); }
+
 static void ctx_init(rl_ctx *c)
 {
+    if (c->thread)
+        c->thread->release_context = clear_reservation;
     c->fpcr = RL_FPCR_DEFAULT | (rl_arm64_exact_flags() ? RL_FPCR_EXACT : 0u);
     c->time.budget = INT64_MAX;
 }
@@ -606,6 +611,7 @@ int rl_undefined_trap(rl_ctx *c, uint8_t *mem)
 }
 
 uint32_t rl_excl_gen[RL_EXCL_GENS];
+uint32_t rl_excl_open[RL_EXCL_GENS];
 
 #ifdef RL_EXCL_STATS
 uint64_t rl_excl_stats[8];

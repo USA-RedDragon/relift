@@ -5,6 +5,7 @@
  * the INvDrv2User session over TIPC.
  */
 #include "am.h"
+#include "nv.h"
 #include "nvn/nvn_priv.h"
 #include "tc.h"
 #include "services.h"
@@ -12,6 +13,7 @@
 #include <relift/settings.h>
 #include <relift/video.h>
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -369,6 +371,66 @@ TEST(gsv_syncpt_slot_events_fire_when_a_counter_reaches_the_value)
     CHECK_EQ(tc_send(c, sp, q).result, 0);
 }
 
+static tc_obj syncpt_session(rl_ctx *c, uint32_t h)
+{
+    tc_res r = tc_send(c, (tc_obj){ .handle = h }, (tc_req){ .cmd = 202, .tipc = true });
+    return (tc_obj){ .handle = r.result == 0 && r.nmove == 1 ? r.move[0] : 0 };
+}
+
+static uint32_t syncpt_event(rl_ctx *c, tc_obj sp, uint32_t slot, uint32_t id, uint64_t value)
+{
+    tc_req q = tc_new(22);
+    q.tipc = true;
+    tc_put32(&q, slot);
+    tc_res r = tc_send(c, sp, q);
+    if (r.result != 0 || r.ncopy != 1)
+        return 0;
+    q = tc_new(201);
+    q.tipc = true;
+    tc_put32(&q, slot);
+    tc_put32(&q, ~id);
+    tc_put64(&q, value);
+    tc_put32(&q, 1);
+    return tc_send(c, sp, q).result == 0 ? r.copy[0] : 0;
+}
+
+static void *signal_service_counter(void *arg)
+{
+    rl_gsv_counter_signal(*(const uint32_t *)arg, 1);
+    return NULL;
+}
+
+TEST(gsv_video_completion_does_not_wait_for_an_unrelated_nv_syncpoint_lock)
+{
+    rl_hos_config cfg;
+    rl_hos_default_config(&cfg);
+    rl_hos_switch2_config(&cfg);
+    rl_ctx *c = t_boot(&cfg);
+    uint64_t heap = t_heap(c, 0x200000);
+    uint32_t h = supervisor(c, heap);
+    tc_obj sp = syncpt_session(c, h);
+    CHECK(sp.handle);
+    nv_lock();
+    uint32_t nv = nv_sync_alloc(true);
+    uint32_t threshold = nv_sync_min(nv) + 1;
+    nv_unlock();
+    uint32_t completion = rl_gsv_counter_new();
+    CHECK(nv && completion != UINT32_MAX);
+    CHECK(syncpt_event(c, sp, 0, nv, threshold));
+    uint32_t event = syncpt_event(c, sp, 1, completion, 1);
+    CHECK(event);
+    rl_st32(t_mem(), heap + 0x800, event);
+
+    nv_lock();
+    pthread_t worker;
+    int started = pthread_create(&worker, NULL, signal_service_counter, &completion);
+    uint32_t result = started ? KR_OUT_OF_RESOURCE : t_svc(c, SVC_WAIT_SYNCHRONIZATION, 0, heap + 0x800, 1, 500000000, 0, 0);
+    nv_unlock();
+    CHECK_EQ(started, 0);
+    pthread_join(worker, NULL);
+    CHECK_EQ(result, KR_SUCCESS);
+}
+
 TEST(gsv_counters_are_given_back_and_an_unknown_counter_never_fires)
 {
     rl_hos_config cfg;
@@ -590,7 +652,9 @@ static int fake_decode(void *d, const uint8_t *data, size_t size, rl_video_image
 
 static const rl_vp9_stream_backend g_fake = { "fake", fake_open, fake_close, fake_decode };
 
-TEST(gsv_video_every_submitted_frame_reaches_the_client_however_far_ahead_it_submits)
+static uint32_t rgba_pool(rl_ctx *c, uint32_t h, uint64_t addr, uint32_t count);
+
+TEST(gsv_video_drains_all_admitted_frames_in_order)
 {
     rl_vp9_stream_backend_override(&g_fake);
     g_decodes = 0;
@@ -598,7 +662,7 @@ TEST(gsv_video_every_submitted_frame_reaches_the_client_however_far_ahead_it_sub
     rl_hos_default_config(&cfg);
     rl_hos_switch2_config(&cfg);
     rl_ctx *c = t_boot(&cfg);
-    uint64_t heap = t_heap(c, 0x200000);
+    uint64_t heap = t_heap(c, 0x1200000);
     uint32_t h = supervisor(c, heap);
     CHECK(h != 0);
     tc_res r = tc_send(c, (tc_obj){ .handle = h }, (tc_req){ .cmd = 906, .tipc = true });
@@ -615,7 +679,17 @@ TEST(gsv_video_every_submitted_frame_reaches_the_client_however_far_ahead_it_sub
     tc_put32(&q, 16);
     tc_put32(&q, 60);
     CHECK_EQ(tc_send(c, vs, q).result, 0);
+    q = tc_new(109);
+    q.tipc = true;
+    q.na = 1;
+    q.a_addr[0] = heap + 0x200;
+    q.a_size[0] = (16u << 20) + 1;
+    tc_put64(&q, 0);
+    tc_put32(&q, 0);
+    CHECK_EQ(tc_send(c, vs, q).result, KR_OUT_OF_RESOURCE);
     for (uint32_t i = 0; i < 20; i++) {
+        if (i == 16)
+            rl_gsv_video_settle();
         q = tc_new(109);
         q.tipc = true;
         q.na = 1;
@@ -628,18 +702,21 @@ TEST(gsv_video_every_submitted_frame_reaches_the_client_however_far_ahead_it_sub
     }
     rl_gsv_video_settle();
     CHECK_EQ(g_decodes, 16);
+    uint32_t first = rgba_pool(c, h, heap + 0x100000, 2);
+    CHECK(first);
     uint32_t frames = 0;
     bool end_seen = false;
     for (uint32_t i = 0; i < 40 && !end_seen; i++) {
         q = tc_new(311);
         q.tipc = true;
-        tc_put32(&q, 1 + i % 2);
+        tc_put32(&q, first + i % 2);
         CHECK_EQ(tc_send(c, vs, q).result, 0);
         q = tc_new(213);
         q.tipc = true;
         r = tc_send(c, vs, q);
         CHECK_EQ(r.result, 0);
         end_seen = tc_u32(&r, 32) == 1;
+        CHECK_EQ(tc_u64(&r, 24), (end_seen ? 19u : i) * 1000000u);
         frames++;
     }
     CHECK(end_seen);
@@ -747,6 +824,14 @@ TEST(gsv_video_the_submission_ready_event_is_signaled_only_while_there_is_room)
     submit_frames(c, vs, heap, 31, 1);
     rl_gsv_video_settle();
     CHECK_EQ(t_svc(c, SVC_WAIT_SYNCHRONIZATION, 0, heap + 0x800, 1, 0, 0, 0), KR_TIMED_OUT);
+    q = tc_new(109);
+    q.tipc = true;
+    q.na = 1;
+    q.a_addr[0] = heap + 0x200;
+    q.a_size[0] = 4;
+    tc_put64(&q, 32000);
+    tc_put32(&q, 0);
+    CHECK_EQ(tc_send(c, vs, q).result, KR_OUT_OF_RESOURCE);
     q = tc_new(311);
     q.tipc = true;
     tc_put32(&q, 1);
@@ -754,6 +839,8 @@ TEST(gsv_video_the_submission_ready_event_is_signaled_only_while_there_is_room)
     rl_gsv_video_settle();
     CHECK_EQ(g_decodes, 17);
     CHECK_EQ(t_svc(c, SVC_WAIT_SYNCHRONIZATION, 0, heap + 0x800, 1, 0, 0, 0), 0);
+    submit_frames(c, vs, heap, 32, 1);
+    CHECK_EQ(t_svc(c, SVC_WAIT_SYNCHRONIZATION, 0, heap + 0x800, 1, 0, 0, 0), KR_TIMED_OUT);
     rl_vp9_stream_backend_override(NULL);
 }
 
@@ -803,6 +890,121 @@ static tc_obj video16(rl_ctx *c, uint32_t h, uint64_t heap)
     return vs;
 }
 
+TEST(gsv_video_packet_byte_budget_reopens_after_flush)
+{
+    rl_vp9_stream_backend_override(&g_fake);
+    rl_hos_config cfg;
+    rl_hos_default_config(&cfg);
+    rl_hos_switch2_config(&cfg);
+    rl_ctx *c = t_boot(&cfg);
+    uint64_t heap = t_heap(c, 18u << 20);
+    tc_obj vs = video16(c, supervisor(c, heap), heap);
+    tc_res r = tc_send(c, vs, (tc_req){ .cmd = 3, .tipc = true });
+    CHECK_EQ(r.result, 0);
+    CHECK_EQ(r.ncopy, 1);
+    rl_st32(t_mem(), heap + 0x800, r.copy[0]);
+    submit_frames(c, vs, heap, 0, 16);
+    rl_gsv_video_settle();
+    tc_req q = tc_new(109);
+    q.tipc = true;
+    q.na = 1;
+    q.a_addr[0] = heap + 0x1000;
+    q.a_size[0] = 16u << 20;
+    tc_put64(&q, 16000);
+    tc_put32(&q, 0);
+    CHECK_EQ(tc_send(c, vs, q).result, 0);
+    q.a_size[0] = 4;
+    CHECK_EQ(tc_send(c, vs, q).result, KR_OUT_OF_RESOURCE);
+    CHECK_EQ(t_svc(c, SVC_WAIT_SYNCHRONIZATION, 0, heap + 0x800, 1, 0, 0, 0), KR_TIMED_OUT);
+    CHECK_EQ(tc_send(c, vs, (tc_req){ .cmd = 8, .tipc = true }).result, 0);
+    CHECK_EQ(t_svc(c, SVC_WAIT_SYNCHRONIZATION, 0, heap + 0x800, 1, 0, 0, 0), 0);
+    CHECK_EQ(tc_send(c, vs, q).result, 0);
+    rl_gsv_video_settle();
+    rl_vp9_stream_backend_override(NULL);
+}
+
+static tc_res bind_video_image(rl_ctx *c, tc_obj vs, uint32_t image)
+{
+    tc_req q = tc_new(311);
+    q.tipc = true;
+    tc_put32(&q, image);
+    return tc_send(c, vs, q);
+}
+
+TEST(gsv_video_rejects_an_output_image_when_no_queue_slot_exists)
+{
+    rl_vp9_stream_backend_override(&g_fake);
+    rl_hos_config cfg;
+    rl_hos_default_config(&cfg);
+    rl_hos_switch2_config(&cfg);
+    rl_ctx *c = t_boot(&cfg);
+    uint64_t heap = t_heap(c, 0x200000);
+    uint32_t h = supervisor(c, heap);
+    CHECK(h != 0);
+    tc_obj vs = video16(c, h, heap);
+    uint32_t first = rgba_pool(c, h, heap + 0x100000, 17);
+    CHECK(first != 0);
+    for (uint32_t i = 0; i < 16; i++) {
+        tc_res r = bind_video_image(c, vs, first + i);
+        CHECK_EQ(r.result, 0);
+        CHECK_EQ(tc_u64(&r, 8), i + 1);
+    }
+    CHECK_EQ(bind_video_image(c, vs, first + 16).result, KR_OUT_OF_RESOURCE);
+    tc_req q = tc_new(314);
+    q.tipc = true;
+    tc_put32(&q, first + 16);
+    tc_put32(&q, 0);
+    tc_put64(&q, 0);
+    tc_put64(&q, 0);
+    CHECK_EQ(tc_send(c, vs, q).result, KR_OUT_OF_RESOURCE);
+    q = tc_new(212);
+    q.tipc = true;
+    tc_put32(&q, first + 15);
+    CHECK_EQ(tc_send(c, vs, q).result, 0);
+    tc_res r = bind_video_image(c, vs, first + 16);
+    CHECK_EQ(r.result, 0);
+    CHECK_EQ(tc_u64(&r, 8), 17);
+    rl_vp9_stream_backend_override(NULL);
+}
+
+TEST(gsv_video_never_signals_a_completion_it_cannot_deliver)
+{
+    rl_vp9_stream_backend_override(&g_fake);
+    rl_hos_config cfg;
+    rl_hos_default_config(&cfg);
+    rl_hos_switch2_config(&cfg);
+    rl_ctx *c = t_boot(&cfg);
+    uint64_t heap = t_heap(c, 0x200000);
+    uint32_t h = supervisor(c, heap);
+    CHECK(h != 0);
+    tc_obj vs = video16(c, h, heap);
+    uint32_t first = rgba_pool(c, h, heap + 0x100000, 17);
+    CHECK(first != 0);
+    tc_req q = tc_new(961);
+    q.tipc = true;
+    tc_put32(&q, first);
+    CHECK_EQ(tc_send(c, (tc_obj){ .handle = h }, q).result, 0);
+    for (uint32_t i = 0; i < 16; i++)
+        CHECK_EQ(bind_video_image(c, vs, first + i).result, 0);
+    submit_frames(c, vs, heap, 0, 16);
+    rl_gsv_video_settle();
+    tc_res fence = bind_video_image(c, vs, first + 16);
+    CHECK_EQ(fence.result, 0);
+    uint32_t counter = ~tc_u32(&fence, 0);
+    CHECK_EQ(tc_u64(&fence, 8), 17);
+    submit_frames(c, vs, heap, 16, 1);
+    rl_gsv_video_settle();
+    CHECK_EQ(rl_gsv_counter_get(counter), 16);
+    for (uint32_t i = 0; i < 17; i++) {
+        tc_res done = tc_send(c, vs, (tc_req){ .cmd = 213, .tipc = true });
+        CHECK_EQ(done.result, 0);
+        CHECK_EQ(tc_u32(&done, 0), first + i);
+        CHECK_EQ(tc_u64(&done, 24), i * 1000000u);
+    }
+    CHECK_EQ(rl_gsv_counter_get(counter), 17);
+    rl_vp9_stream_backend_override(NULL);
+}
+
 /** @brief Hands image to session vs, decodes one frame into it and takes it from GetFrame; the image id it names. */
 static uint32_t decode_into(rl_ctx *c, tc_obj vs, uint64_t heap, uint32_t image)
 {
@@ -816,6 +1018,143 @@ static uint32_t decode_into(rl_ctx *c, tc_obj vs, uint64_t heap, uint32_t image)
     q.tipc = true;
     tc_res r = tc_send(c, vs, q);
     return r.result ? 0 : tc_u32(&r, 0);
+}
+
+TEST(gsv_video_get_frame_reports_an_invalid_guest_destination)
+{
+    rl_vp9_stream_backend_override(&g_fake);
+    rl_hos_config cfg;
+    rl_hos_default_config(&cfg);
+    rl_hos_switch2_config(&cfg);
+    rl_ctx *c = t_boot(&cfg);
+    uint64_t heap = t_heap(c, 0x200000);
+    uint32_t h = supervisor(c, heap);
+    tc_obj vs = video16(c, h, heap);
+    uint32_t image = rgba_pool(c, h, hos.vm.size + 0x100000, 1);
+    CHECK(h && vs.handle && image);
+    tc_req q = tc_new(961);
+    q.tipc = true;
+    tc_put32(&q, image);
+    CHECK_EQ(tc_send(c, (tc_obj){ .handle = h }, q).result, 0);
+    tc_res fence = bind_video_image(c, vs, image);
+    CHECK_EQ(fence.result, 0);
+    submit_frames(c, vs, heap, 0, 1);
+    tc_res done = tc_send(c, vs, (tc_req){ .cmd = 213, .tipc = true });
+    CHECK_EQ(done.result, KR_INVALID_MEM_STATE);
+    CHECK_EQ(rl_gsv_counter_get(~tc_u32(&fence, 0)), tc_u64(&fence, 8));
+    rl_vp9_stream_backend_override(NULL);
+}
+
+static uint64_t pending_image_page;
+
+static void land_pending_image_page(uint64_t addr, uint64_t size, int content)
+{
+    if (content == RL_VM_KEEP && addr <= pending_image_page && size > pending_image_page - addr)
+        rl_vm_host_access(&hos.vm, pending_image_page, hos.vm.host_page, true);
+}
+
+static void pending_image_write_done(void) {}
+
+TEST(gsv_video_output_resolves_guest_pages_before_writing)
+{
+    static const rl_vm_change_hook hook = { land_pending_image_page, pending_image_write_done };
+    rl_vp9_stream_backend_override(&g_fake);
+    rl_hos_config cfg;
+    rl_hos_default_config(&cfg);
+    rl_hos_switch2_config(&cfg);
+    rl_ctx *c = t_boot(&cfg);
+    uint64_t heap = t_heap(c, 0x200000), pixels = heap + 0x100000;
+    uint32_t h = supervisor(c, heap);
+    tc_obj vs = video16(c, h, heap);
+    uint32_t image = rgba_pool(c, h, pixels, 1);
+    CHECK(h && vs.handle && image);
+    tc_req q = tc_new(961);
+    q.tipc = true;
+    tc_put32(&q, image);
+    CHECK_EQ(tc_send(c, (tc_obj){ .handle = h }, q).result, 0);
+    memset(t_mem() + pixels, 0x5a, 64);
+    pending_image_page = pixels;
+    CHECK_EQ(rl_vm_host_access(&hos.vm, pixels, hos.vm.host_page, false), 0);
+    const rl_vm_change_hook *previous = __atomic_exchange_n(&hos.vm.change_hook, &hook, __ATOMIC_ACQ_REL);
+    uint32_t done = decode_into(c, vs, heap, image);
+    __atomic_store_n(&hos.vm.change_hook, previous, __ATOMIC_RELEASE);
+    CHECK_EQ(done, image);
+    CHECK(t_mem()[pixels] != 0x5a);
+    rl_vp9_stream_backend_override(NULL);
+}
+
+TEST(gsv_video_deferred_conversion_reports_an_invalid_guest_destination)
+{
+    rl_vp9_stream_backend_override(&g_fake);
+    rl_hos_config cfg;
+    rl_hos_default_config(&cfg);
+    rl_hos_switch2_config(&cfg);
+    rl_ctx *c = t_boot(&cfg);
+    uint64_t heap = t_heap(c, 0x200000);
+    uint32_t h = supervisor(c, heap);
+    tc_obj vs = video16(c, h, heap);
+    uint32_t image = rgba_pool(c, h, hos.vm.size + 0x100000, 1);
+    CHECK(h && vs.handle && image);
+    CHECK_EQ(decode_into(c, vs, heap, image), image);
+    tc_req q = tc_new(961);
+    q.tipc = true;
+    tc_put32(&q, image);
+    CHECK_EQ(tc_send(c, (tc_obj){ .handle = h }, q).result, KR_INVALID_MEM_STATE);
+    rl_vp9_stream_backend_override(NULL);
+}
+
+TEST(gsv_video_release_waits_for_the_readers_fence_before_reusing_image)
+{
+    rl_vp9_stream_backend_override(&g_fake);
+    rl_hos_config cfg;
+    rl_hos_default_config(&cfg);
+    rl_hos_switch2_config(&cfg);
+    rl_ctx *c = t_boot(&cfg);
+    uint64_t heap = t_heap(c, 0x200000), pixels = heap + 0x100000;
+    uint32_t h = supervisor(c, heap);
+    tc_obj vs = video16(c, h, heap);
+    uint32_t image = rgba_pool(c, h, pixels, 1);
+    CHECK(h && vs.handle && image);
+    tc_req q = tc_new(961);
+    q.tipc = true;
+    tc_put32(&q, image);
+    CHECK_EQ(tc_send(c, (tc_obj){ .handle = h }, q).result, 0);
+    nv_lock();
+    uint32_t prior = nv_sync_alloc(true);
+    uint32_t threshold = nv_sync_max_add(prior, 1);
+    nv_unlock();
+    CHECK(prior != 0);
+    q = tc_new(314);
+    q.tipc = true;
+    tc_put32(&q, image);
+    tc_put32(&q, 0);
+    tc_put32(&q, ~prior);
+    tc_put32(&q, 0);
+    tc_put64(&q, threshold);
+    tc_res release = tc_send(c, vs, q);
+    CHECK_EQ(release.result, 0);
+    memset(t_mem() + pixels, 0x5a, 64);
+    submit_frames(c, vs, heap, 0, 1);
+    rl_gsv_video_settle();
+    tc_obj sp = syncpt_session(c, h);
+    CHECK(sp.handle);
+    uint32_t completion = ~tc_u32(&release, 0);
+    uint64_t value = tc_u64(&release, 8);
+    uint32_t event = syncpt_event(c, sp, 0, completion, value);
+    CHECK(event);
+    rl_st32(t_mem(), heap + 0x800, event);
+    CHECK_EQ(t_svc(c, SVC_WAIT_SYNCHRONIZATION, 0, heap + 0x800, 1, 0, 0, 0), KR_TIMED_OUT);
+    CHECK_EQ(t_mem()[pixels], 0x5a);
+    nv_lock();
+    nv_sync_complete(prior);
+    nv_unlock();
+    CHECK_EQ(t_svc(c, SVC_WAIT_SYNCHRONIZATION, 0, heap + 0x800, 1, 500000000, 0, 0), KR_SUCCESS);
+    CHECK_EQ(rl_gsv_counter_get(completion), value);
+    CHECK(t_mem()[pixels] != 0x5a);
+    nv_lock();
+    nv_sync_release(prior);
+    nv_unlock();
+    rl_vp9_stream_backend_override(NULL);
 }
 
 /** @brief Whether the 16x16 image at addr holds g_pic (I420 planes, as fake_decode gives them) as RGBA, block-linear (16-GOB blocks, one GOB across) or pitch-linear. */

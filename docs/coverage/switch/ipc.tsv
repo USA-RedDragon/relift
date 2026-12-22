@@ -388,6 +388,7 @@ hid:3130	InitializeNmouse	hid
 hid:3131	FinalizeNmouse	hid
 hid:3132	SetNmousePointerRanges	hid
 hid:3133	GetNmousePointerRanges	hid
+hid:3134	SetNmousePointerMovementArea	hid
 hid:3135	EnableShowingCursor	hid
 hid:3136	SetNmouseButtonConfigJoyLeftJcms	hid
 hid:3137	SetNmouseButtonConfigJoyRightJcms	hid

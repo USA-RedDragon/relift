@@ -35,6 +35,18 @@ typedef struct rl_switch_module {
     const char *build_id;
 } rl_switch_module;
 
+typedef struct rl_memory_step {
+    double through;
+    uint32_t mib;
+} rl_memory_step;
+
+typedef struct rl_switch_mod_budget {
+    uint32_t mib;
+    const char *key;
+    const rl_memory_step *steps;
+    uint32_t count;
+} rl_switch_mod_budget;
+
 /** @brief A whole program: its modules and the settings its NPDM gives. */
 typedef struct rl_switch_program {
     /** @brief Modules in load order. */
@@ -77,7 +89,7 @@ typedef struct rl_switch_program {
     /** @brief Base application pool in MiB, or zero to keep the console default. */
     uint32_t application_memory_mib;
     /** @brief Extra MiB per bundled mod in declaration order (mods->count entries), or NULL. */
-    const uint32_t *mod_memory_mib;
+    const rl_switch_mod_budget *mod_memory_mib;
 } rl_switch_program;
 
 /**

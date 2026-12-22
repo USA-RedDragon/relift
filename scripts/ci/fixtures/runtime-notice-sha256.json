@@ -1,0 +1,124 @@
+{
+  "pins": {
+    "relift/src/video-pins/libvpx.pin": "1020f184046187baa2985dbde38e0691f49c44088bca7a1842b0236c6081dc0a",
+    "runtime/tools/cross/android_deps.py": "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1",
+    "relift/src/runtime_link.rs": "d977298bb6147610e5984d5db85ddf284020d655a8713913f6982074f1dbdede"
+  },
+  "components": {
+    "librashader and slang-shaders": {
+      "relift/licenses/screen-shader-NOTICE": "a7c5ab2afd11a871e2c6fa374c88cc0b79b64544e46699f1abe29664d95ec6d7",
+      "relift/licenses/slang-shaders-NOTICE": "01e18fc42fa9d1e944f5834add29e6d99e8c77ab4bbc8c07693985d10b6c72af"
+    },
+    "Noto Sans CJK": {
+      "relift/licenses/GAME-FONT-NOTICES": "960a0922ea09a0defafb61d43822a1283c2be435db35357f18454177b6da6aa6",
+      "relift/licenses/NotoCJK-LICENSE": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2"
+    },
+    "Kenney Input Prompts": {
+      "core/prompts/third_party/kenney_input/NOTICE": "1c8ff2bb52cc2c46a1d66c6452396c9bbfc426211add6c37dabb7e1628d9ae01",
+      "core/prompts/third_party/kenney_input/License.txt": "12e0cc92d3d4da782dfd5e9079cd0f141b0ef4102ba03482255ac5d5320a5184"
+    },
+    "ares · Game Boy Advance": {
+      "runtime/guests/gba/NOTICE": "12bf157e049c90004f093d7dbfdc1ea0328d8432e1f58f7705d6ae15bab853c8"
+    },
+    "Cult-of-GBA BIOS": {
+      "runtime/guests/gba/bios/NOTICE": "c27984e64b1a2d54a7b315e7bdd263c1112eebb78cb6fdb65839b48673dc76c2"
+    },
+    "ares · Nintendo 64": {
+      "runtime/guests/n64/NOTICE": "6ee045e251170c605ed491bc4aca07be35380ec670e64192d6018af3da37ec55"
+    },
+    "parallel-rdp and volk": {
+      "runtime/guests/n64/rdp/NOTICE": "74eeed72d375e85f3494cd91ae1a664ab2430f750a09cfdfe25d192a227b0dec"
+    },
+    "ares · Nintendo DS timers": {
+      "runtime/guests/nds/NOTICE": "8bd0484736d17d91fc0aa06b1f6eae3a931e027836e14fafb92bc235f23b7ef8"
+    },
+    "ares · Master System and Game Gear": {
+      "runtime/guests/sms/NOTICE": "1c7a5ea04b9561c2c0a4aa39241b7325014c9bdc8c90bf086ea6fdb154ce9d32"
+    },
+    "Ryujinx and envytools": {
+      "gpus/sm53/NOTICE": "a408e021d16005fcad23d6c6233624b751386817c6e87cee3283055500bee269"
+    },
+    "Berkeley SoftFloat 3e": {
+      "runtime/third_party/softfloat3e/COPYING.txt": "145ea96b4a4a04a1a7738d2a2bf9e830f861971e69606187b018d9e8fc0b95c7"
+    },
+    "ares · Nintendo 64 signal processor": {
+      "cpus/rsp/NOTICE-ares": "b5f636406561af0d7fce15ea781d38f4ccebfa059bdb18465e690f2a8b31ed8c"
+    },
+    "ares · Z80": {
+      "cpus/z80/NOTICE-ares": "28a1774640e07e1e70695c1315be4779ce828135d402a6b17c2489027a74009a"
+    },
+    "relift runtime": {
+      "LICENSE": "7d021527f15700486403180024f959d313177613a7759db5f5c757fc31557b24"
+    },
+    "NVIDIA FXAA": {
+      "runtime/third_party/fxaa/LICENSE": "f1bb3c337cb46fe7dfb6b887ce6cac57b66d6d75b8adc1afdc85b5a53813bf03"
+    },
+    "Intel CMAA2": {
+      "runtime/third_party/cmaa2/LICENSE": "be3cb07dcb1bb6b191d4fa72910d9ccfcdd7d035d2be92c97a7e84a476406c54",
+      "runtime/third_party/cmaa2/Microsoft-PixelPacking-NOTICE": "ef3586ae9898aa0fa3adaa1696ca773f1261a8207eea160799b968abfed014c2"
+    },
+    "SMAA": {
+      "runtime/third_party/smaa/LICENSE": "2b848b67ba50ac40b53e11cf1ccdaee2a190ca83b4652cba695a5f1ce81f52ae"
+    },
+    "AMD FidelityFX Contrast Adaptive Sharpening": {
+      "runtime/third_party/cas/LICENSE": "9f7e32076341566f729a58c60c25336409a69c3139c69f46cb7926210baff2f5",
+      "runtime/third_party/cas/NOTICE": "4621ab72b50ef12a7401bc802c6d3e28d7ca18aeade3add63f6071938c340680"
+    },
+    "AMD FidelityFX Super Resolution 1": {
+      "runtime/third_party/fsr1/LICENSE": "db089274ce766da70f5b7d791029c3486f9f9e27c8c79c652689603d3192e802"
+    },
+    "AMD FidelityFX Super Resolution 2": {
+      "runtime/third_party/fsr2/LICENSE": "6a12d0fdb5410839473f80b5395cf9493e8c007f76faed9f3fa41ab2f273803e"
+    },
+    "AMD FidelityFX Super Resolution 3": {
+      "runtime/third_party/fsr3/LICENSE": "82cf74fc23885107c7f69249ac3f1dac55898ff68320eb2c753984cae6b2d78a"
+    },
+    "Arm Accuracy Super Resolution": {
+      "runtime/third_party/asr/LICENSE": "289b3424fd4ab4e10a7707db7e277a10f0ccab134df82124ecdcf85f60ac6676",
+      "runtime/third_party/asr/NOTICE": "45dcfabdeb89833bda97a031f542a3e05e2260a2cc65e499802ce6058bb8991a"
+    },
+    "NVIDIA Image Scaling": {
+      "runtime/third_party/nis/LICENSE": "62207f1c0fae72800ea7d28ee108e7dbeb852dde20b00c70fc7b0d235e19e46d"
+    },
+    "Snapdragon Game Super Resolution": {
+      "runtime/third_party/sgsr/LICENSE": "78c4ab570e0879c7be7019c711976760915f7cff787f7625315773b0d2d45674"
+    },
+    "RenderDoc": {
+      "runtime/third_party/renderdoc/LICENSE": "fdb2bb2135379e9dbd6154c57059676c3cc16354583b4396d6327c6ea4efd6bb"
+    },
+    "libuv": {
+      "runtime/third_party/libuv/NOTICE": "844cbd1039b8ae3b200ecb1ceaee371a5da51fe5a59f9765bf65671057e20aa5",
+      "runtime/third_party/libuv/LICENSE": "16de0c32b265cb7d46a6d3bd614f259dd4d693a5e26b3407b04aae8d73041f0c",
+      "runtime/third_party/libuv/LICENSE-extra": "262c44bd2cdba037e6d2a82fba15f5800d292bc993a6f5d6b6ea487744d02836"
+    },
+    "uvwasi": {
+      "runtime/third_party/uvwasi/NOTICE": "65327ee4897cd2da1178df6ce7bced3b17d8b24ac691c1de9f52ac2e094ffa69",
+      "runtime/third_party/uvwasi/LICENSE": "3a94b84af77767e64afdf5fc31d4196810c9717ce2ac2be089f06fec4bfc0e99"
+    },
+    "Zstandard": {
+      "runtime/third_party/zstd/LICENSE": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+    },
+    "dav1d": {
+      "runtime/host/dav1d/NOTICE": "13049fd85513704df92b7db0f92f83e9d993fa0751c5bc4124a23b0b10027c09"
+    },
+    "AppImage type 2 runtime": {
+      "relift/licenses/type2-runtime-LICENSE": "aa154fc9070614bbe7921f89db11efd1dba7a1f3a41685958110e2230f9c0ca1"
+    },
+    "libvpx-1.17.0": {
+      "relift/licenses/upstream/libvpx-LICENSE": "8267348d5af1262c11d1a08de2f5afc77457755f1ac658627dd9acf71011d615",
+      "relift/licenses/upstream/libvpx-PATENTS": "cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c"
+    },
+    "opus-1.6.1": {
+      "relift/licenses/upstream/opus-COPYING": "01e1167d54a096d123cf6dfbbeb19587278845c6481d2d66d545669846079551"
+    },
+    "RmlUi-6.3": {
+      "relift/licenses/upstream/RmlUi-LICENSE": "64c049f65ec810b805457dc1f24745002203f919ea5a16b6fcd7ca5f45ea298e"
+    },
+    "bcdec": {
+      "runtime/gpuapi/vk/NOTICE": "bfe191a20b5e4409287127a6a0c09533013de1814a7c88efd00e803ce546c9b1"
+    },
+    "AMD FidelityFX Frame Interpolation and Optical Flow": {
+      "runtime/third_party/ffxfi/NOTICE": "5761bcd49ac8f8e09d2ba9dcece5add0e0cd957d4db70099167af289e93be36e"
+    }
+  }
+}

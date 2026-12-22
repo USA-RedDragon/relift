@@ -127,8 +127,6 @@ pub(crate) enum Op {
         t: u32,
         f: u32,
     },
-    /// Switch: cases at `side[at..at + 2 * k]` as (literal, code position),
-    /// a missing label `u32::MAX`.
     Switch {
         sel: u32,
         default: u32,
@@ -474,7 +472,7 @@ impl Module {
             Some(Ty::Vec(e, n)) => self.flat(*e) * n,
             Some(Ty::Array(e, n)) => self.flat(*e) * *n as u32,
             Some(Ty::Struct(ms)) => ms.iter().map(|&t| self.flat(t)).sum(),
-            Some(Ty::Ptr(_) | Ty::Image) => 2,
+            Some(Ty::Ptr(_) | Ty::Image { .. }) => 2,
             _ => 0,
         }
     }
@@ -901,10 +899,10 @@ impl Cx<'_> {
                             k,
                         };
                         for j in 0..k as usize {
-                            let l = self.p.side[sa as usize + 2 * j + 1];
+                            let l = self.p.side[sa as usize + 3 * j + 2];
                             if l != NONE {
                                 let pc = resolve(self, l);
-                                self.p.side[sa as usize + 2 * j + 1] = pc;
+                                self.p.side[sa as usize + 3 * j + 2] = pc;
                             }
                         }
                     }
@@ -948,9 +946,17 @@ impl Cx<'_> {
                     return;
                 }
                 let mut cases = Vec::new();
-                for c in a[2..].chunks(2) {
+                let wide = self.width(self.ty_of(a[0])) == Some(64);
+                let words = if wide { 2 } else { 1 };
+                let literals = a[2..].chunks_exact(words + 1);
+                if !literals.remainder().is_empty() {
+                    self.panic("OpSwitch has an incomplete case".into());
+                    return;
+                }
+                for c in literals {
                     cases.push(c[0]);
-                    cases.push(c.get(1).copied().unwrap_or(NONE));
+                    cases.push(if wide { c[1] } else { 0 });
+                    cases.push(c[words]);
                 }
                 let at = self.side(&cases);
                 self.fixups.push((self.p.code.len(), 0));
@@ -958,7 +964,7 @@ impl Cx<'_> {
                     sel: self.r(a[0]),
                     default: a[1],
                     at,
-                    k: (cases.len() / 2) as u32,
+                    k: (cases.len() / 3) as u32,
                 });
             }
             253 | 252 | 4416 => self.p.code.push(Op::Return),
@@ -1095,11 +1101,26 @@ impl Cx<'_> {
                 } else {
                     NONE
                 };
-                let lod = match ins.op {
-                    95 if a.len() > 3 && a[2] & 2 != 0 => self.r(a[3]),
-                    103 => self.r(a[1]),
-                    _ => NONE,
-                };
+                let mut lod = if ins.op == 103 { self.r(a[1]) } else { NONE };
+                let mut offset = (NONE, 0);
+                if ins.op == 95 && a.len() > 2 {
+                    let mask = a[2];
+                    if mask & 64 != 0 {
+                        self.panic("OpImageFetch Sample requires multisample storage".into());
+                        return;
+                    }
+                    if mask & !(2 | 8) != 0 || a.len() != 3 + mask.count_ones() as usize {
+                        self.panic(format!("unsupported OpImageFetch operands {mask:#x}"));
+                        return;
+                    }
+                    if mask & 2 != 0 {
+                        lod = self.r(a[3]);
+                    }
+                    if mask & 8 != 0 {
+                        let id = a[3 + usize::from(mask & 2 != 0)];
+                        offset = (self.r(id), self.flat_id(id));
+                    }
+                }
                 let (cr, cn) = if coord == NONE {
                     (NONE, 0)
                 } else {
@@ -1110,7 +1131,22 @@ impl Cx<'_> {
                 } else {
                     (NONE, self.flat_id(ins.id))
                 };
-                let at = self.side(&[self.r(a[0]), cr, cn, lod, val, n]);
+                let Some(&Ty::Image { dim, arrayed }) = m.types.get(&self.ty_of(a[0])) else {
+                    self.panic("missing image type".into());
+                    return;
+                };
+                let at = self.side(&[
+                    self.r(a[0]),
+                    cr,
+                    cn,
+                    lod,
+                    val,
+                    n,
+                    offset.0,
+                    offset.1,
+                    dim,
+                    u32::from(arrayed),
+                ]);
                 self.p.code.push(Op::Image { kind, d, at });
             }
             68 => {

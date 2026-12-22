@@ -101,6 +101,104 @@ fn refused(out: &std::process::Output) -> String {
 }
 
 #[test]
+fn hooks_run_once_on_direct_call_and_computed_resume() {
+    let Some(p) = Project::with("mods-resume", tiny::dump_resume) else {
+        return;
+    };
+    put(
+        &p.dir.join("mods/count.c"),
+        br#"#include <relift/mod.h>
+RL_HOOK_ENTRY(main, 0x3c, RL_REG(x0, uint64_t, start)) { start++; }
+RL_HOOK(main, 0x44, RL_REG(x1, uint64_t, len)) { len -= 3; }
+RL_HOOK_RETURN(main, 0x3c, RL_REG(x1, uint64_t, len)) { len -= 2; }
+"#,
+    );
+    p.add_game_toml(
+        r#"
+[[mods.bundled]]
+name = "count"
+source = "mods/count.c"
+"#,
+    );
+    ok(&p.build(&[]));
+    assert_eq!(p.run(&[]), "hello from relift\n".repeat(2));
+    assert_eq!(
+        p.run(&["--relift-set", "mod.count=true"]),
+        "ello from re\nhello from r\n"
+    );
+}
+
+#[test]
+fn verify_places_hooks_in_a_cold_only_function() {
+    let Some(p) = Project::with("mods-cold-only", tiny::dump_hidden) else {
+        return;
+    };
+    put(
+        &p.dir.join("mods/count.c"),
+        br#"#include <relift/mod.h>
+RL_HOOK_ENTRY(main, 0x40, RL_REG(x0, uint64_t, start)) { start++; }
+RL_HOOK(main, 0x44, RL_REG(x1, uint64_t, len)) { len -= 3; }
+RL_HOOK_RETURN(main, 0x40, RL_REG(x1, uint64_t, len)) { len -= 2; }
+"#,
+    );
+    p.add_game_toml(
+        r#"
+[[mods.bundled]]
+name = "count"
+source = "mods/count.c"
+"#,
+    );
+    let args = ["--cache-dir", &p.cache, "mods", "verify", "--update"];
+    ok(&tiny::relift(&p.dir, &args));
+    assert_eq!(
+        p.run(&["--relift-set", "mod.count=true"]),
+        "ello from re\n".repeat(3)
+    );
+    let err = refused(&tiny::relift_env(
+        &p.dir,
+        &args,
+        &[("RELIFT_EMIT_COLD", "false")],
+    ));
+    assert!(err.contains("is not the entry"), "{err}");
+}
+
+#[test]
+fn cold_resume_chooses_the_same_patched_instruction_and_hooks() {
+    let Some(p) = Project::with("mods-cold-patch", tiny::dump_resume) else {
+        return;
+    };
+    put(
+        &p.dir.join(format!("mods/short/{ID}.ips")),
+        &ips32(&[(0x40, &movz_x1(9))]),
+    );
+    put(
+        &p.dir.join("mods/short.c"),
+        br#"#include <relift/mod.h>
+RL_HOOK(main, 0x40, RL_REG(x0, uint64_t, start)) { start++; }
+RL_HOOK_RETURN(main, 0x3c, RL_REG(x1, uint64_t, len)) { len--; }
+"#,
+    );
+    p.add_game_toml(
+        r#"
+[[mods.bundled]]
+name = "short"
+source = "mods/short.c"
+patch = "mods/short"
+"#,
+    );
+    ok(&tiny::relift_env(
+        &p.dir,
+        &["--cache-dir", &p.cache, "build"],
+        &[("RELIFT_EMIT_COLD_PIECE_KIB", "1")],
+    ));
+    assert_eq!(p.run(&[]), "hello from relift\n".repeat(2));
+    assert_eq!(
+        p.run(&["--relift-set", "mod.short=true"]),
+        "ello fro\n".repeat(2)
+    );
+}
+
+#[test]
 fn a_user_mod_changes_the_patched_function_and_lifts_only_it() {
     let Some(p) = Project::new("mods-e2e-user") else {
         return;
@@ -198,6 +296,33 @@ const HOOK_MODS: &[(&str, &str, &str)] = &[
         "#include <relift/mod.h>\n\nRL_GUEST_STRUCT(msg, RL_FIELD(0, char, first) RL_FIELD(6, char, f));\n\nRL_HOOK_ENTRY(main, 0x30, RL_ARG(0, struct msg *, m), RL_ARG(1, uint64_t, len)) {\n    if (m->first == 'h' && m->f == 'f' && rl_streq(rl_guest_addr(m), \"hello from relift\")) {\n        len = 9;\n        rl_return();\n    }\n}\n",
     ),
 ];
+
+#[test]
+fn adding_a_hook_to_a_cached_function_preserves_live_registers() {
+    let Some(p) = Project::with("mods-e2e-live", tiny::dump_live_pair) else {
+        return;
+    };
+    ok(&p.build(&[]));
+    assert_eq!(p.run(&[]), "hello from relift\n".repeat(3));
+    put(
+        &p.dir.join("mods/live.c"),
+        br#"#include <relift/mod.h>
+RL_HOOK(main, 0x38, RL_REG(x8, uint64_t, a), RL_REG(x9, uint64_t, b)) {
+    if (a == 10 && b == 7) {
+        a = 2;
+        b = 3;
+    }
+}
+"#,
+    );
+    p.add_game_toml("\n[[mods.bundled]]\nname = \"live\"\nsource = \"mods/live.c\"\n");
+    ok(&p.build(&[]));
+    assert_eq!(p.run(&[]), "hello from relift\n".repeat(3));
+    assert_eq!(
+        p.run(&["--relift-set", "mod.live=true"]),
+        "hello\n".repeat(3)
+    );
+}
 
 #[test]
 fn bundled_hooks_bind_registers_and_are_switched_at_start() {

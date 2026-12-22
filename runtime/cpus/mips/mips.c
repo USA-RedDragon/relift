@@ -370,3 +370,39 @@ int rl_undefined(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn)
     return rl_guest_stop_at(c, "undefined instruction", pc, "undefined instruction 0x%08x at guest pc 0x%016llx", insn,
                             (unsigned long long)pc);
 }
+
+/** @brief The return address a hook's call runs its callee with: no guest code is there. */
+#define HOOK_RETURN UINT64_C(0xFFFFFFFFFFFFFFF0)
+
+uint64_t rl_mips_hook_call(rl_ctx *c, uint8_t *mem, uint64_t fn, uint64_t sp, const uint64_t *args, unsigned n,
+                           uint64_t *f0)
+{
+    unsigned char saved[offsetof(rl_ctx, pend)];
+    memcpy(saved, c, sizeof saved);
+    const uint32_t depth = c->depth, irq = c->irq_open;
+    for (unsigned i = 0; i < 4; i++)
+        c->r[4 + i] = i < n ? (uint64_t)(int64_t)(int32_t)args[i] : 0;
+    c->r[29] = (sp - 16) & ~(uint64_t)7;
+    c->r[31] = HOOK_RETURN;
+    rl_mips_call(c, HOOK_RETURN);
+    int r = (int)rl_indirect(c, fn)(c, mem);
+    if (r != RL_OK) {
+        uint32_t kind = c->pend.kind, code = c->pend.code;
+        c->pend.kind = RL_PEND_NONE;
+        if (kind != RL_PEND_EXIT_PROCESS) {
+            rl_guest_fatal(c, "mods",
+                           "the guest function 0x%llx that a hook called (rl_call) did not return to it (an exception, a thread switch or a stop); a call from a hook must return",
+                           (unsigned long long)fn);
+            code = c->pend.code;
+            c->pend.kind = RL_PEND_NONE;
+        }
+        rl_process_exit(code);
+    }
+    uint64_t v0 = c->r[2];
+    if (f0)
+        *f0 = c->f[0];
+    memcpy(c, saved, sizeof saved);
+    c->depth = depth;
+    c->irq_open = irq;
+    return v0;
+}

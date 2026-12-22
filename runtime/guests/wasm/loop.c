@@ -72,7 +72,7 @@ static void *grow(void *p, size_t *cap, size_t need, size_t size)
         c *= 2;
     void *np = realloc(p, c * size);
     if (!np)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot grow the event loop queue");
     *cap = c;
     return np;
 }
@@ -203,7 +203,7 @@ rlw_ticket *rlw_loop_defer(rlw_loop *l, rlw_val fn)
 {
     rlw_ticket *t = calloc(1,sizeof *t);
     if (!t)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot allocate an event loop ticket");
     t->loop = l;
     t->fn = rlw_retain(l->r,fn);
     t->next = l->tickets;

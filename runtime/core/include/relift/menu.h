@@ -112,6 +112,8 @@ RL_RUNTIME_API void rl_menu_set_extras(const rl_menu_extra *rows, uint32_t count
  * @brief Which host this is (RL_HOST_DESKTOP, RL_HOST_ANDROID or RL_HOST_IOS from settings.h): settings marked for
  * other hosts do not show. keyboard: shows the keyboard keys in the hints.
  */
+/** @brief What the host can do (RL_CAP_* of settings.h): settings that need more do not show. Default: all. */
+RL_RUNTIME_API void rl_menu_set_caps(uint32_t caps);
 RL_RUNTIME_API void rl_menu_set_host_kind(uint32_t host_bit, bool keyboard);
 /** @brief The game's name and one line (platform and version) from its own data, and its icon (RGBA8 rows) or NULL. */
 RL_RUNTIME_API void rl_menu_set_game(const char *name, const char *line, const uint8_t *rgba, uint32_t width,
@@ -158,6 +160,8 @@ RL_RUNTIME_API void rl_menu_capture_held(const char *token, uint64_t held_ns);
  * NULL while closed.
  */
 RL_RUNTIME_API const uint8_t *rl_menu_pixels(uint32_t *width, uint32_t *height, int32_t dirty[4]);
+RL_RUNTIME_API const uint8_t *rl_menu_pixels_for_vulkan(const char *adapter, uint32_t *width, uint32_t *height,
+                                                       int32_t dirty[4]);
 /** @brief Waits up to ms while the menu shows and nothing changed; true while it shows (the game stays paused). */
 RL_RUNTIME_API bool rl_menu_hold(uint32_t ms);
 
@@ -220,7 +224,7 @@ typedef struct rl_menu_controls_info {
     float control[4];
 } rl_menu_controls_info;
 RL_RUNTIME_API void rl_menu_test_controls(rl_menu_controls_info *info);
-/** @brief Tests: how many rows of the open page (sliders aside) would draw a value at the right edge; always 0. */
+/** @brief Tests: how many rows on the open page would draw a right-hand value rather than just a subtitle. */
 RL_RUNTIME_API int rl_menu_test_values_at_right(void);
 /** @brief Tests: forgets everything. */
 RL_RUNTIME_API void rl_menu_reset(void);

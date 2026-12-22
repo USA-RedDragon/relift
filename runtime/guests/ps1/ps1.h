@@ -17,10 +17,10 @@
  * spu_reverb.c; the capture buffers and CD audio input not yet), the
  * CD-ROM controller (cdrom.c, with disc images from disc.c), the
  * GPU's command side (gpu.c: GP0 gathering, GP1, GPUSTAT; drawing
- * is a renderer's), the DMA controller (dma.c, transfers not timed yet), the root counters (timers.c, system clock, dot clock and hblank sources; sync modes of T0/T1 not yet:
- * the GPU gating is open) and
- * the interrupt controller (I_STAT and I_MASK) are the machine's too: its
- * output drives the CPU's IP2 through a scheduler line (rl_ps1_attach).
+ * is a renderer's), the DMA controller (dma.c), and the root counters
+ * (timers.c: T0/T1 sync modes 0–3 gate or reset on horizontal/vertical
+ * display-range blanking, respectively). The interrupt controller
+ * (I_STAT and I_MASK) drives IP2 through a scheduler line (rl_ps1_attach).
  *
  * Facts: psx-spx "Memory Map", "Memory Control", "Cache Control" and
  * "Interrupts", "Timers",
@@ -139,6 +139,7 @@ RL_RUNTIME_API uint8_t *rl_ps1_ram(rl_ps1 *m);
 RL_RUNTIME_API uint8_t *rl_ps1_scratch(rl_ps1 *m);
 /** @brief Copies up to RL_PS1_BIOS_SIZE bytes into the BIOS ROM (the rest stays 0xFF). The caller supplies them; relift ships none. */
 RL_RUNTIME_API void rl_ps1_set_bios(rl_ps1 *m, const uint8_t *bytes, size_t len);
+RL_RUNTIME_API void rl_ps1_set_expansion_rom(rl_ps1 *m, const uint8_t *data, size_t size);
 
 /**
  * @brief The devices of the I/O window and of expansion region 2: one pair
@@ -237,6 +238,7 @@ RL_RUNTIME_API void rl_ps1_set_dma_port(rl_ps1 *m, uint32_t ch, const rl_ps1_dma
 
 /** @brief Vertical blanks since the machine was attached to a scheduler (vblank.c: IRQ0, 59.826 Hz). */
 RL_RUNTIME_API uint64_t rl_ps1_vblanks(const rl_ps1 *m);
+RL_RUNTIME_API uint64_t rl_ps1_vblank_cycle(const rl_ps1 *m);
 /** @brief The current guest field/frame duration as exact fractional nanoseconds, independent of host pacing. */
 RL_RUNTIME_API void rl_ps1_video_frame_period_ns(const rl_ps1 *m, uint64_t *numerator, uint32_t *denominator);
 /** @brief Calls hook(user, count) at each vertical blank, from the scheduler; NULL removes it. */
@@ -313,14 +315,27 @@ RL_RUNTIME_API void rl_ps1_set_mdec_trace(rl_ps1 *m, void (*trace)(void *user, u
 #define RL_PS1_CARD_SIZE 0x20000u
 /** @brief Connects (or disconnects) a digital pad on port 0 or 1 with the buttons held, a set bit per pressed button in psx-spx's order (bit 0 Select ... bit 15 Square). */
 RL_RUNTIME_API void rl_ps1_set_pad(rl_ps1 *m, uint32_t port, bool connected, uint16_t buttons);
+RL_RUNTIME_API void rl_ps1_set_pad_sticks(rl_ps1 *m, uint32_t port, uint8_t rx, uint8_t ry, uint8_t lx, uint8_t ly);
+RL_RUNTIME_API bool rl_ps1_pad_analog_button(rl_ps1 *m, uint32_t port);
+RL_RUNTIME_API void rl_ps1_set_rumble_hook(rl_ps1 *m, void (*rumble)(void *, uint32_t, uint8_t, uint8_t), void *user);
+RL_RUNTIME_API void rl_ps1_set_multitap(rl_ps1 *m, uint32_t port, bool present);
+RL_RUNTIME_API void rl_ps1_set_tap_pad(rl_ps1 *m, uint32_t port, uint32_t slot, bool connected, uint16_t buttons);
+RL_RUNTIME_API void rl_ps1_set_tap_sticks(rl_ps1 *m, uint32_t port, uint32_t slot, uint8_t rx, uint8_t ry, uint8_t lx, uint8_t ly);
+RL_RUNTIME_API bool rl_ps1_tap_analog_button(rl_ps1 *m, uint32_t port, uint32_t slot);
+RL_RUNTIME_API void rl_ps1_set_sio1_tx(rl_ps1 *m, void (*tx)(void *, uint8_t), void *user);
+RL_RUNTIME_API void rl_ps1_sio1_rx(rl_ps1 *m, uint8_t byte);
 /** @brief Reads the digital pad report used by the BIOS's vblank handler: status, ID and active-low button bytes. */
 RL_RUNTIME_API bool rl_ps1_pad_data(const rl_ps1 *m, uint32_t port, uint8_t out[4]);
 /** @brief Inserts the RL_PS1_CARD_SIZE-byte memory card image data (kept and written by the machine; NULL removes the card) in slot 0 or 1; its FLAG byte starts at 08h. */
 RL_RUNTIME_API void rl_ps1_set_card(rl_ps1 *m, uint32_t slot, uint8_t *data);
+RL_RUNTIME_API void rl_ps1_set_card_backed(rl_ps1 *m, uint32_t slot, uint8_t *data,
+                                         bool (*can_write)(void *), void *user);
 /** @brief View the inserted image after advancing SIO to the current cycle; NULL if empty. */
 RL_RUNTIME_API const uint8_t *rl_ps1_card_image(rl_ps1 *m, uint32_t slot);
 /** @brief Insertion/validation identity, or 0 when empty. Not a write counter. */
 RL_RUNTIME_API uint64_t rl_ps1_card_insertion(const rl_ps1 *m, uint32_t slot);
+RL_RUNTIME_API bool rl_ps1_card_change_pending(const rl_ps1 *m, uint32_t slot);
+RL_RUNTIME_API bool rl_ps1_card_acknowledge_change(rl_ps1 *m, uint32_t slot);
 /** @brief Write bytes to the inserted image, using the same write counter as SIO. */
 RL_RUNTIME_API bool rl_ps1_card_write_bytes(rl_ps1 *m, uint32_t slot, uint32_t offset, const uint8_t *src, uint32_t size);
 /** @brief Bypasses file operations and updates the raw-sector conflict stamp. */

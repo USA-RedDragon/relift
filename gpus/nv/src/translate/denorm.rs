@@ -94,7 +94,7 @@ impl Ctx {
             matches!(
                 i.mnemonic,
                 "FADD" | "FMUL" | "FFMA" | "FSWZADD" | "FSETP" | "FSET" | "FMNMX"
-            )
+            ) || i.has(super::pseudo::HALF_CBUF_F32)
         });
         if self.math == super::Math::Native {
             let ftz = insts.iter().any(|i| i.has("FTZ"));

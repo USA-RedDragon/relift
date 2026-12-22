@@ -38,6 +38,11 @@ static bool format_ok(VkFormat f)
     return (fp.optimalTilingFeatures & need) == need;
 }
 
+bool nvn_astc_bc_supported(void)
+{
+    return format_ok(VK_FORMAT_BC3_UNORM_BLOCK) && format_ok(VK_FORMAT_BC3_SRGB_BLOCK);
+}
+
 static bool make_scratch(void)
 {
     VkImageCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
@@ -86,8 +91,7 @@ static bool ready(void)
         return !B.failed;
     B.tried = true;
     B.failed = true;
-    if (!nvn_astc_gpu_on() || !format_ok(VK_FORMAT_BC3_UNORM_BLOCK) || !format_ok(VK_FORMAT_BC3_SRGB_BLOCK) ||
-        !make_scratch())
+    if (!nvn_astc_gpu_on() || !nvn_astc_bc_supported() || !make_scratch())
         return false;
     VkDescriptorSetLayoutBinding b[2] = {
         { .binding = 0, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .descriptorCount = 1,

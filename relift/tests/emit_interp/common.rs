@@ -267,6 +267,7 @@ int rl_arm64_fp_flags(void) { return 0; }
 int rl_arm64_fp_flags_on;
 uint32_t rl_coldcall_xsave_bytes;
 uint32_t rl_excl_gen[RL_EXCL_GENS];
+uint32_t rl_excl_open[RL_EXCL_GENS];
 uint64_t rl_arm64_ret_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc) { if (to == RL_PENDING && c->pend.kind != RL_PEND_NONE) return RL_PENDING; c->pc = pc; c->pend.pc = to; c->pend.sp = RL_SP_NONE; c->pend.kind = RL_PEND_REDIRECT; return RL_PENDING; }
 _Noreturn void rl_bad_resume(rl_ctx *c, uint8_t *mem, uint64_t fn) { (void)c; (void)mem; (void)fn; abort(); }
 
@@ -306,7 +307,8 @@ static void load(rl_ctx *c, const uint64_t *r)
     c->excl.size = (uint32_t)r[102];
     c->excl.lo = r[103];
     c->excl.hi = r[104];
-    c->excl.gen = rl_excl_gen_of(c->excl.addr);
+    if (c->excl.size)
+        rl_excl_register(&c->excl, c->excl.addr);
     memcpy(rl_pac_keys, &r[105], sizeof rl_pac_keys);
     c->dit = (uint8_t)(r[115] & 1);
 }
@@ -351,6 +353,7 @@ int main(int argc, char **argv)
     uint64_t rec[2 + CTX];
     uint8_t *mem = (uint8_t *)((uintptr_t)buf - (uintptr_t)BASE);
     while (fread(rec, sizeof rec, 1, in) == 1) {
+        rl_clrex(&ctx.excl);
         memset(&ctx, 0, sizeof ctx);
         load(&ctx, rec + 2);
         fill(rec[1]);
@@ -469,8 +472,12 @@ impl Harness {
         // The FP exact layer, the binary16 helpers, the cipher steps and the
         // pointer authentication keys and cipher the emitted code calls.
         let mut jobs = vec![(harness, dir.join("harness.o"))];
-        for c in ["fp.c", "fp16.c", "crypto.c", "pac.c"] {
-            jobs.push((rt.join("cpus/arm64").join(c), dir.join(format!("{c}.o"))));
+        for c in include_str!("../../../runtime/standalone-sources.txt")
+            .lines()
+            .filter_map(|line| line.strip_prefix("emit "))
+            .chain(["cpus/arm64/pac.c"])
+        {
+            jobs.push((rt.join(c), dir.join(format!("{}.o", c.replace('/', "_")))));
         }
         compile_all(&cc, &flags, &jobs);
         Harness {

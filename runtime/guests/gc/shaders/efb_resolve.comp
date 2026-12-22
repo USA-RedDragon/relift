@@ -1,0 +1,26 @@
+#version 450
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0, r32ui) uniform uimage2D efb;
+layout(push_constant) uniform P {
+    uvec4 rect;
+    uint samples, fmt;
+} p;
+
+void main()
+{
+    uvec2 q = gl_GlobalInvocationID.xy;
+    if (q.x >= p.rect.z || q.y >= p.rect.w)
+        return;
+    ivec2 at = ivec2(p.rect.xy + q);
+    uvec4 sum = uvec4(0);
+    for (uint i = 0; i < p.samples; i++) {
+        uint w = imageLoad(efb, at).r;
+        sum += p.fmt == 1 ? (uvec4(w) >> uvec4(18, 12, 6, 0)) & 63u
+                         : (uvec4(w) >> uvec4(16, 8, 0, 24)) & 255u;
+        at.x += 640;
+    }
+    uvec4 v = (sum + p.samples / 2) / p.samples;
+    uint packed = p.fmt == 1 ? v.r << 18 | v.g << 12 | v.b << 6 | v.a
+                             : v.r << 16 | v.g << 8 | v.b;
+    imageStore(efb, at, uvec4(packed));
+}

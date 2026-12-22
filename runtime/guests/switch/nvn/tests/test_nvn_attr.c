@@ -11,6 +11,8 @@
 #include "nvn_vk.h"
 #include "runner.h"
 
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -89,7 +91,7 @@ TEST(nvn_attr_injected_spin_shows_in_its_phase_and_on_the_render_busy_part)
     CHECK(dph > 1.9 && dph < 2.3 + off_spun);
     CHECK(dbusy > 1.8 - off_base && dbusy < 2.3 + off_spun);
     if (!(dph > 1.9 && dph < 2.3 + off_spun) || !(dbusy > 1.8 - off_base && dbusy < 2.3 + off_spun))
-        printf("  phase +%.3f ms, busy +%.3f ms, off core %.3f ms (base) %.3f ms (spun) per present\n", dph, dbusy, off_base,
+        t_note("  phase +%.3f ms, busy +%.3f ms, off core %.3f ms (base) %.3f ms (spun) per present\n", dph, dbusy, off_base,
                off_spun);
     /* The parts sum to the frame. */
     CHECK_EQ(spun.frame_ns, spun.game_ns + spun.gpu_ns + spun.display_ns + spun.busy_ns);
@@ -161,4 +163,54 @@ TEST(nvn_attr_a_late_game_post_shows_as_the_game_part)
     CHECK(game > 2.9);
     CHECK(game <= frame);
     CHECK_EQ(t.frame_ns, t.game_ns + t.gpu_ns + t.display_ns + t.busy_ns);
+}
+
+TEST(nvn_attr_a_slow_job_gets_its_own_line_with_its_parts)
+{
+    FILE *f = tmpfile();
+    CHECK(f != NULL);
+    if (!f)
+        return;
+    nvn_attr_force(1);
+    frames(2, 0);
+    nvn_attr_items_set(f, 1000000);
+    nvn_attr_spin_set("test: record", 2000000);
+    frames(3, 0);
+    nvn_attr_spin_set(NULL, 0);
+    nvn_attr_items_set(NULL, 0);
+    nvn_attr_force(0);
+    rewind(f);
+    char line[4096];
+    int jobs = 0;
+    while (fgets(line, sizeof line, f)) {
+        if (strstr(line, " nvnQueuePresentTexture "))
+            continue;
+        CHECK(strstr(line, " nvnQueueSubmitCommands ") != NULL);
+        unsigned long long pr = 0, seq = 0;
+        unsigned place = 0, cmds = 0;
+        char entry[64];
+        double ms = 0, cpu = 0;
+        int wb = 0, we = 0;
+        unsigned long long pool = 0, start = 0;
+        CHECK_EQ(sscanf(line, "%llu %u %llu %63s %u %llx %llx %d %d %lf %lf", &pr, &place, &seq, entry, &cmds, &pool, &start,
+                        &wb, &we, &ms, &cpu), 11);
+        CHECK(ms > 1.95);
+        CHECK_EQ(place, 1u);
+        char *r = strstr(line, "\"test: record\" ");
+        CHECK(r != NULL);
+        if (r)
+            CHECK(atof(r + strlen("\"test: record\" ")) > 1.95);
+        double sum = 0;
+        for (char *q = strchr(line, '|'); q && (q = strchr(q + 1, '"'));) {
+            q = strchr(q + 1, '"');
+            if (!q)
+                break;
+            sum += atof(q + 1);
+            q = strchr(q + 2, ' ');
+        }
+        CHECK(sum > ms - 0.001 && sum < ms + 0.001);
+        jobs++;
+    }
+    CHECK_EQ(jobs, 3);
+    fclose(f);
 }

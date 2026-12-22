@@ -7,7 +7,6 @@
  * read.
  */
 #include "vkf.h"
-#include <relift/finish.h>
 #include "vk_overlay.h"
 #include "vk_overlay_spv.h"
 #include "spirvval.h"
@@ -34,8 +33,8 @@ struct vkf_overlay {
     VkFormat format;
     VkExtent2D extent;
     uint32_t n;
-    VkImageView views[VKF_OVERLAY_HOST_MAX];
-    VkFramebuffer fbs[VKF_OVERLAY_HOST_MAX];
+    VkImageView *views;
+    VkFramebuffer *fbs;
     VkRenderPass pass;
     VkDescriptorSetLayout dsl;
     VkDescriptorPool dpool;
@@ -368,13 +367,21 @@ vkf_overlay *vkf_overlay_new(VkDevice dev, const vkf_fns *fns, const vkf_dev *d,
 {
     vkf_overlay *o = calloc(1, sizeof *o);
     if (!o)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        return NULL;
+    o->views = calloc(n, sizeof *o->views);
+    o->fbs = calloc(n, sizeof *o->fbs);
+    if (!o->views || !o->fbs) {
+        free(o->fbs);
+        free(o->views);
+        free(o);
+        return NULL;
+    }
     o->dev = dev;
     o->fns = fns;
     o->d = d;
     o->format = format;
     o->extent = extent;
-    o->n = n < VKF_OVERLAY_HOST_MAX ? n : VKF_OVERLAY_HOST_MAX;
+    o->n = n;
     if (!make_pipeline(o) || !make_targets(o, imgs)) {
         rl_log(RL_LOG_WARN, "vk", "the on-screen controller cannot draw on this host swapchain (format %d)", format);
         vkf_overlay_free(o);
@@ -408,6 +415,8 @@ void vkf_overlay_free(vkf_overlay *o)
         FN(o, vkDestroyDescriptorSetLayout)(o->dev, o->dsl, NULL);
     if (o->pass)
         FN(o, vkDestroyRenderPass)(o->dev, o->pass, NULL);
+    free(o->fbs);
+    free(o->views);
     free(o);
 }
 
@@ -464,14 +473,17 @@ static void upload(vkf_overlay *o, VkCommandBuffer cb, uint32_t slot, const uint
     o->ready = true;
 }
 
-bool vkf_overlay_record(vkf_overlay *o, VkCommandBuffer cb, uint32_t host_index, uint32_t slot, VkImage target)
+bool vkf_overlay_record(vkf_overlay *o, VkCommandBuffer cb, uint32_t host_index, uint32_t slot, VkImage target,
+                        bool (*wait_slots)(void *), void *user)
 {
     if (!o || host_index >= o->n)
         return false;
     uint32_t w = 0, h = 0;
     int32_t dirty[4];
     /* the shared pause sheet and settings screen while it shows (menu.h), else the on-screen controller */
-    const uint8_t *px = rl_menu_state() != RL_MENU_CLOSED ? rl_menu_pixels(&w, &h, dirty) : NULL;
+    const uint8_t *px = rl_menu_state() != RL_MENU_CLOSED
+                            ? rl_menu_pixels_for_vulkan(o->d->host_name, &w, &h, dirty)
+                            : NULL;
     bool menu = px != NULL;
     if (!menu) {
         rl_touchpad_tick(rl_clock_ns());
@@ -485,9 +497,13 @@ bool vkf_overlay_record(vkf_overlay *o, VkCommandBuffer cb, uint32_t host_index,
         o->menu = menu;
         o->last_px = px;
     }
-    if ((w != o->iw || h != o->ih) && !make_image(o, w, h)) {
-        drop_image(o);
-        return false;
+    if (w != o->iw || h != o->ih) {
+        if (o->img && !wait_slots(user))
+            return false;
+        if (!make_image(o, w, h)) {
+            drop_image(o);
+            return false;
+        }
     }
     if (!o->ready) {
         dirty[0] = dirty[1] = 0;

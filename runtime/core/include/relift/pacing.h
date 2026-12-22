@@ -20,15 +20,21 @@ static inline uint64_t rl_pacing_audio_wait(bool quit, rl_audio_out *out, uint32
     return rl_pacing_audio_wait_ns(quit, quit ? 0 : rl_audio_queued(out), sample_rate_hz);
 }
 
+#ifdef __SIZEOF_INT128__
+typedef rl_u128 rl_pacing_fraction;
+#else
+typedef uint64_t rl_pacing_fraction;
+#endif
+
 typedef struct rl_pacing_frame_clock {
     uint64_t deadline_ns;
-    rl_u128 remainder, denominator;
+    rl_pacing_fraction remainder, denominator;
 } rl_pacing_frame_clock;
 
 /** @brief Increase a zero-initialized deadline by numerator_ns/denominator.
  * Keep the exact sub-nanosecond phase as a rational, even on rate changes.
  * The denominator must be nonzero and the LCM of denominators with nonzero
- * fractional contributions must fit in 128 bits. Re-anchor only when strictly
+ * fractional contributions must fit in rl_pacing_fraction (64 bits on PPC32; enough for two uint32_t rates). Re-anchor only when strictly
  * more than four intervals late. Zero return means no sleep.
  */
 static inline uint64_t rl_pacing_frame_wait_ratio_ns(rl_pacing_frame_clock *clock, uint64_t now_ns,
@@ -41,7 +47,7 @@ static inline uint64_t rl_pacing_frame_wait_ratio_ns(rl_pacing_frame_clock *cloc
             clock->denominator = denominator;
             clock->remainder = fraction;
         } else {
-            rl_u128 add = fraction;
+            rl_pacing_fraction add = fraction;
             /* Expand both fractions to the LCM. Once the clock has seen both
              * modes, switching between them no longer changes its timebase. */
             if (clock->denominator != denominator) {
@@ -52,7 +58,7 @@ static inline uint64_t rl_pacing_frame_wait_ratio_ns(rl_pacing_frame_clock *cloc
                     b = r;
                 }
                 uint32_t scale = denominator / a;
-                assert(clock->denominator <= ~(rl_u128)0 / scale);
+                assert(clock->denominator <= ~(rl_pacing_fraction)0 / scale);
                 clock->denominator *= scale;
                 clock->remainder *= scale;
                 add *= clock->denominator / denominator;
@@ -81,13 +87,13 @@ static inline uint64_t rl_pacing_frame_wait_ratio_ns(rl_pacing_frame_clock *cloc
  */
 static inline uint64_t rl_pacing_period_index_ns(uint64_t elapsed_ns, uint64_t numerator_ns, uint32_t denominator)
 {
-    return (uint64_t)(((rl_u128)elapsed_ns * denominator + denominator - 1u) / numerator_ns);
+    return rl_muladddiv64(elapsed_ns, denominator, denominator - 1u, numerator_ns);
 }
 
 /** @brief Elapsed nanoseconds of boundary index on the same rational grid. */
 static inline uint64_t rl_pacing_period_elapsed_ns(uint64_t index, uint64_t numerator_ns, uint32_t denominator)
 {
-    return (uint64_t)((rl_u128)index * numerator_ns / denominator);
+    return rl_muldiv64(index, numerator_ns, denominator);
 }
 
 #endif

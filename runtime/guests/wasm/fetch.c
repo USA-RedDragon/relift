@@ -88,11 +88,11 @@ static rlw_val append_header(rlw_realm *r, void *data, rlw_val self, const rlw_v
     size_t size = strlen(key)+strlen(value)+3;
     char *line = malloc(size);
     if (!line)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot allocate an HTTP header line");
     snprintf(line,size,"%s: %s",key,value);
     struct curl_slist *next = curl_slist_append(h->items,line);
     if (!next)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot append an HTTP header");
     h->items = next;
     free(line);
     return RLW_UNDEFINED;
@@ -104,7 +104,7 @@ static rlw_val make_headers(rlw_realm *r, void *data, rlw_val self, const rlw_va
     rlw_val obj = rlw_instance(r,"Headers");
     headers *h = calloc(1,sizeof *h);
     if (!h)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot allocate HTTP headers");
     rlw_set(r,obj,"\001headers",rlw_host(r,HEADERS,h,free_headers));
     rlw_set(r,obj,"append",rlw_function(r,append_header,NULL));
     return obj;
@@ -248,7 +248,7 @@ static rlw_val response_headers(rlw_realm *r, CURL *easy)
             continue;
         char *key = strdup(h->name);
         if (!key)
-            rl_finish_exit(RL_EXIT_SOFTWARE);
+            rl_stop("wasm", "WebAssembly cannot copy an HTTP header name");
         for (char *p = key; *p; ++p)
             if (*p >= 'A' && *p <= 'Z')
                 *p += 'a' - 'A';
@@ -342,7 +342,7 @@ static rlw_val fetch(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, u
     fetch_config *config = data;
     transfer *t = calloc(1,sizeof *t);
     if (!t)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot allocate a fetch transfer");
     atomic_init(&t->stop,0);
     rlw_val p = rlw_promise(r,&t->resolve,&t->reject);
     rlw_val req = n ? a[0] : RLW_UNDEFINED;
@@ -360,7 +360,7 @@ static rlw_val fetch(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, u
     for (struct curl_slist *i=h ? h->items : NULL;i;i=i->next) {
         t->headers = curl_slist_append(t->headers,i->data);
         if (!t->headers)
-            rl_finish_exit(RL_EXIT_SOFTWARE);
+            rl_stop("wasm", "WebAssembly cannot copy request headers");
     }
     rlw_release(r,url); rlw_release(r,method); rlw_release(r,list);
     rlw_val fn = rlw_function_owning(r,complete,t,release_transfer);
@@ -398,7 +398,7 @@ static rlw_val controller(rlw_realm *r, void *data, rlw_val self, const rlw_val 
     (void)data; (void)self; (void)a; (void)n;
     atomic_int *aborted = malloc(sizeof *aborted);
     if (!aborted)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot allocate an abort signal");
     atomic_init(aborted,0);
     rlw_val obj = rlw_instance(r,"AbortController"), signal = rlw_instance(r,"AbortSignal");
     rlw_set(r,signal,"\001aborted",rlw_host(r,SIGNAL,aborted,free));
@@ -493,7 +493,7 @@ static rlw_val socket_send(rlw_realm *r, void *data, rlw_val self, const rlw_val
     }
     outgoing *msg = calloc(1,sizeof *msg+len);
     if (!msg)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot allocate an outgoing WebSocket message");
     memcpy(msg->buf,ptr,len);
     msg->flags = flags;
     msg->len = len;
@@ -598,7 +598,7 @@ static rlw_val websocket(rlw_realm *r, void *data, rlw_val self, const rlw_val *
     const char *url = n ? clean(r,a[0]) : NULL;
     socket_state *s = calloc(1,sizeof *s);
     if (!s)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot allocate WebSocket state");
     s->failed = !url || !cfg->bundle || init_status || !(s->multi=curl_multi_init()) ||
         !(s->easy=curl_easy_init()) || curl_easy_setopt(s->easy,CURLOPT_URL,url) ||
         curl_easy_setopt(s->easy,CURLOPT_PROTOCOLS_STR,"wss") ||
@@ -634,7 +634,7 @@ void rlw_fetch_attach(rlw_loop *loop, rlw_val global, const char *ca_bundle)
     rlw_realm *r = rlw_loop_realm(loop);
     fetch_config *config = malloc(sizeof *config);
     if (!config)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot allocate fetch configuration");
     rlw_val nav = rlw_get(r,global,"navigator"), ua = rlw_get(r,nav,"userAgent");
     const char *agent = clean(r,ua);
     *config = (fetch_config){loop,host_bundle(ca_bundle),agent ? strdup(agent) : NULL};
@@ -642,7 +642,7 @@ void rlw_fetch_attach(rlw_loop *loop, rlw_val global, const char *ca_bundle)
     rlw_release(r,nav);
     fetch_config *socket_config = malloc(sizeof *socket_config);
     if (!socket_config)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot allocate WebSocket configuration");
     *socket_config = (fetch_config){loop,host_bundle(ca_bundle),config->agent ? strdup(config->agent) : NULL};
     rlw_set(r,global,"WebSocket",rlw_function_owning(r,websocket,socket_config,drop_config));
     rlw_set(r,global,"fetch",rlw_function_owning(r,fetch,config,drop_config));

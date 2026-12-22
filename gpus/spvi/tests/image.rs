@@ -14,8 +14,19 @@ const TEX: u64 = 0x10_0000;
 const IMG: u64 = 0x20_0000;
 const BUF: u64 = 0x30_0000;
 
-#[test]
-fn fetch_write_and_queries() {
+fn instructions(words: &[u32], opcode: u16) -> Vec<usize> {
+    let mut result = Vec::new();
+    let mut at = 5;
+    while at < words.len() {
+        if words[at] as u16 == opcode {
+            result.push(at);
+        }
+        at += (words[at] >> 16) as usize;
+    }
+    result
+}
+
+fn fixture() -> (Vec<u32>, Env, Memory) {
     let words: Vec<u32> = SPV
         .chunks(4)
         .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
@@ -79,6 +90,37 @@ fn fetch_write_and_queries() {
             (BUF, vec![0; 40]),
         ],
     };
+    (words, env, mem)
+}
+
+#[test]
+fn one_dimensional_arrays_use_y_as_the_layer() {
+    let (mut words, mut env, mem) = fixture();
+    let at = instructions(&words, 25)[0];
+    words[at + 3] = 0;
+    words[at + 5] = 1;
+    let img = env.images.get_mut(&(2, 2, 1)).unwrap();
+    img.height = 1;
+    img.layers = 8;
+    let done = run_workgroup(
+        &words,
+        &env,
+        &Memory::default(),
+        mem,
+        [4, 2, 1],
+        32,
+        100_000,
+    )
+    .unwrap_or_else(|f| panic!("{}", f.message));
+    let mut mem = done.mem;
+    let pixel = mem.read(IMG + (104 + 103) * 4, 4);
+    assert_eq!((pixel >> 10) & 1023, 4, "layer 1 green channel");
+    assert_eq!(mem.read(BUF + 4, 4), 8, "mip 1 retains all layers");
+}
+
+#[test]
+fn fetch_write_and_queries() {
+    let (words, env, mem) = fixture();
     let done = run_workgroup(
         &words,
         &env,
@@ -165,4 +207,47 @@ fn a_subgroup_barrier_waits_for_its_subgroup_only() {
     for i in 0..32u64 {
         assert_eq!(mem.read(BUF + 4 * i, 4), (i ^ 1) * 7 + 1);
     }
+}
+#[test]
+fn fetch_honors_const_offset_after_lod() {
+    let (mut words, env, mem) = fixture();
+    let id = words[3];
+    words[3] += 1;
+    let func = instructions(&words, 54)[0];
+    words.splice(func..func, [0x5002c, 7, id, 27, 36]);
+    let at = instructions(&words, 95)[1];
+    assert_eq!(words[at + 5], 2);
+    words[at] += 1 << 16;
+    words[at + 5] |= 8;
+    words.insert(at + 7, id);
+    let done = run_workgroup(
+        &words,
+        &env,
+        &Memory::default(),
+        mem,
+        [4, 2, 1],
+        32,
+        100_000,
+    )
+    .unwrap_or_else(|f| panic!("{}", f.message));
+    let mut mem = done.mem;
+    assert_eq!(f32::from_bits(mem.read(BUF + 16, 4) as u32), 10.0 / 255.0);
+}
+
+#[test]
+fn a_sample_operand_never_reads_a_single_sample_image() {
+    let (mut words, env, mem) = fixture();
+    let at = instructions(&words, 95)[1];
+    words[at + 5] = 64;
+    words[at + 6] = 27;
+    let result = run_workgroup(
+        &words,
+        &env,
+        &Memory::default(),
+        mem,
+        [4, 2, 1],
+        32,
+        100_000,
+    );
+    assert!(result.is_err_and(|e| e.message.contains("Sample")));
 }

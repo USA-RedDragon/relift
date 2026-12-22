@@ -24,9 +24,15 @@ static int required_device(uint64_t instance, uint64_t gpu, uint32_t *count, con
     *names = required;
     return instance == 1 && gpu == 2 ? 0 : -4;
 }
+typedef struct feature_node {
+    uint32_t type;
+    struct feature_node *next;
+    uint32_t flag;
+} feature_node;
+
 static int required_features(uint64_t instance, uint64_t gpu, void **features)
 {
-    static int extra;
+    static feature_node extra = { 1000351000, NULL, 1 };
     if (instance != 1 || gpu != 2 || !*features)
         return -3;
     *features = &extra;
@@ -35,33 +41,74 @@ static int required_features(uint64_t instance, uint64_t gpu, void **features)
 TEST(vendor_xess_negotiates_before_device_creation_without_duplicate_extensions)
 {
     char why[160];
+    xe_candidate candidate = { 0 };
     xe_requirements req = { required_instance, required_device, required_features };
     const char *exts[3] = { "common" };
     uint32_t n = 1;
     CHECK(rl_xess_instance(&req, RLVK_API_VERSION_1_1, exts, &n, 3, why, sizeof why));
     CHECK(n == 2 && !strcmp(exts[1], "instance"));
-    int head;
+    feature_node head = { 1000280000, NULL, 1 };
     rl_vkdev_build b = { .instance = 1, .phys = 2, .pnext = &head, .exts = exts, .nexts = 1, .max_exts = 3 };
-    CHECK(rl_xess_device(&req, &b, why, sizeof why));
-    CHECK(b.pnext != &head && b.nexts == 2 && !strcmp(exts[1], "device"));
+    CHECK(rl_xess_device(&req, &b, &candidate, why, sizeof why));
+    CHECK(b.pnext != &head && b.nexts == 2 && !strcmp(b.exts[1], "device"));
+    rl_xess_discard(&candidate);
+    b.exts = exts;
     b.pnext = NULL;
     b.nexts = 1;
-    CHECK(!rl_xess_device(&req, &b, why, sizeof why));
+    CHECK(!rl_xess_device(&req, &b, &candidate, why, sizeof why));
     CHECK(strstr(why, "-3") && b.nexts == 1 && !b.pnext);
     b.phys = 3;
-    CHECK(!rl_xess_device(&req, &b, why, sizeof why));
+    CHECK(!rl_xess_device(&req, &b, &candidate, why, sizeof why));
     CHECK(strstr(why, "-4"));
 }
 
-typedef struct feature_node {
-    uint32_t type;
-    struct feature_node *next;
-    uint32_t flag;
-} feature_node;
+static int mutate_result;
+static int mutate_features(uint64_t instance, uint64_t gpu, void **features)
+{
+    (void)instance;
+    (void)gpu;
+    feature_node *node = *features;
+    if (!node)
+        return -3;
+    node->flag = 1;
+    return mutate_result;
+}
+
+TEST(vendor_xess_failed_negotiation_preserves_the_build)
+{
+    feature_node original = { 1000351000, NULL, 0 };
+    const char *exts[3] = { "common" };
+    char why[160];
+    xe_candidate candidate = { 0 };
+    xe_requirements req = { required_instance, required_device, mutate_features };
+    rl_vkdev_build b = { .instance = 1, .phys = 2, .pnext = &original, .exts = exts, .nexts = 1, .max_exts = 3 };
+    mutate_result = -3;
+    CHECK(!rl_xess_device(&req, &b, &candidate, why, sizeof why));
+    CHECK(!original.flag && b.pnext == &original);
+    CHECK(b.nexts == 1 && !exts[1]);
+}
+
+TEST(vendor_xess_rejected_device_can_retry_with_the_original_chain)
+{
+    feature_node original = { 1000351000, NULL, 0 };
+    const char *exts[3] = { "common" };
+    char why[160];
+    xe_candidate candidate = { 0 };
+    xe_requirements req = { required_instance, required_device, mutate_features };
+    rl_vkdev_build b = { .instance = 1, .phys = 2, .pnext = &original, .exts = exts, .nexts = 1, .max_exts = 3 };
+    const rl_vkdev_build retry = b;
+    mutate_result = 0;
+    CHECK(rl_xess_device(&req, &b, &candidate, why, sizeof why));
+    CHECK(((const feature_node *)b.pnext)->flag);
+    rl_xess_discard(&candidate);
+    b = retry;
+    CHECK(!((const feature_node *)b.pnext)->flag && !b.exts[1]);
+}
+
+static feature_node mutable_desc = { 1000351000, NULL, 1 };
 
 static int separate_features(uint64_t instance, uint64_t gpu, void **features)
 {
-    static feature_node mutable_desc = { 1000351000, NULL, 1 };
     static feature_node dot = { 1000280000, &mutable_desc, 1 };
     if (instance != 1 || gpu != 2 || *features)
         return -4;
@@ -74,13 +121,16 @@ TEST(vendor_xess_accepts_separate_features_without_duplicating_promoted_flags)
     struct { uint32_t type; void *next; uint32_t flags[15]; } core13 = { .type = 53 };
     core13.flags[13] = 1; /* shaderIntegerDotProduct */
     char why[160];
+    xe_candidate candidate = { 0 };
     xe_requirements req = { required_instance, required_device, separate_features };
     const char *exts[4];
     rl_vkdev_build b = { .instance = 1, .phys = 2, .pnext = &core13, .exts = exts, .max_exts = 4 };
-    CHECK(rl_xess_device(&req, &b, why, sizeof why));
+    CHECK(rl_xess_device(&req, &b, &candidate, why, sizeof why));
     const feature_node *head = b.pnext;
+    CHECK(!mutable_desc.next);
     CHECK_EQ(head->type, 1000351000);
     CHECK(head->flag && (void *)head->next == &core13 && !core13.next);
+    rl_xess_discard(&candidate);
 }
 
 static rl_upscale_inputs frame(void)

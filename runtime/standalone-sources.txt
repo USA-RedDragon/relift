@@ -1,0 +1,5 @@
+emit core/finish.c
+emit cpus/arm64/fp.c
+emit cpus/arm64/fp16.c
+emit cpus/arm64/crypto.c
+ps4 core/report.c

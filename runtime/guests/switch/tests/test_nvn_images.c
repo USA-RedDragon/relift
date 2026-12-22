@@ -16,7 +16,7 @@
 static uint32_t retire_keeping_none(uint64_t idle)
 {
     nvn_vk_supersede_keep_set(0);
-    uint32_t n = nvn_vk_retire_superseded(idle);
+    uint32_t n = nvn_vk_retire_superseded(NULL, idle);
     nvn_vk_supersede_keep_set(UINT64_MAX);
     return n;
 }
@@ -39,8 +39,7 @@ static void add_image(vimg *v, uint64_t pool, uint64_t storage)
     if (g.nimages == g.capimages) {
         uint32_t cap = g.capimages ? 2 * g.capimages : 16;
         vimg **p = realloc(g.images, cap * sizeof *p);
-        if (!p)
-            return;
+        CHECK(p != NULL);
         g.images = p;
         g.capimages = cap;
     }
@@ -148,6 +147,22 @@ TEST(nvn_storage_written_again_with_the_same_bytes_needs_no_refill)
     CHECK(!nvn_vk_bytes_changed(&v, bytes));
 }
 
+TEST(nvn_texture_change_detection_includes_unaligned_tail_bytes)
+{
+    _Alignas(8) uint8_t data[72] = { 0 };
+    uint8_t *bytes = data + 1;
+    for (unsigned size = 63; size <= 65; ++size) {
+        vimg v = { .d = { .size = size }, .hash_unknown = true };
+        CHECK(nvn_vk_bytes_changed(&v, bytes));
+        CHECK(!nvn_vk_bytes_changed(&v, bytes));
+        ++bytes[size];
+        CHECK(!nvn_vk_bytes_changed(&v, bytes));
+        ++bytes[size - 1];
+        CHECK(nvn_vk_bytes_changed(&v, bytes));
+        CHECK(!nvn_vk_bytes_changed(&v, bytes));
+    }
+}
+
 TEST(nvn_a_buffer_read_finds_the_images_over_it_the_gpu_wrote_since_their_write_back_oldest_first)
 {
     vimg newer = { .d = { .size = 0x2000 } }, older = { .d = { .size = 0x1000 } }, saved = { .d = { .size = 0x400 } };
@@ -212,7 +227,7 @@ TEST(nvn_a_heap_that_reuses_one_address_for_many_textures_keeps_only_the_newest_
     vimg *apart = heap_image(pool, at + 0x10000, 0x2000, 50, 50);
     CHECK_EQ(listed_count(), (uint32_t)N + 1);
     uint32_t gone = retire_keeping_none(120);
-    printf("    %u textures over one reused range: %u retired, %u listed\n", N, gone, listed_count());
+    t_note("    %u textures over one reused range: %u retired, %u listed\n", N, gone, listed_count());
     CHECK_EQ(gone, (uint32_t)N - 1);
     CHECK(listed(v[N - 1]));
     CHECK(listed(apart));
@@ -259,8 +274,8 @@ TEST(nvn_superseded_images_within_the_keep_budget_stay_and_the_longest_idle_go_p
     }
     /* 11 superseded images of 1 MiB each, idle: a 5 MiB budget keeps the 5 used last and retires the 6 idle longest */
     nvn_vk_supersede_keep_set(5u << 20);
-    uint32_t gone = nvn_vk_retire_superseded(120);
-    printf("    11 superseded MiB, 5 MiB kept: %u retired, %u listed\n", gone, listed_count());
+    uint32_t gone = nvn_vk_retire_superseded(NULL, 120);
+    t_note("    11 superseded MiB, 5 MiB kept: %u retired, %u listed\n", gone, listed_count());
     CHECK_EQ(gone, 6u);
     for (uint32_t i = 0; i < 6; i++)
         CHECK(!listed(v[i]));
@@ -268,10 +283,10 @@ TEST(nvn_superseded_images_within_the_keep_budget_stay_and_the_longest_idle_go_p
         CHECK(listed(v[i]));
     /* within the budget, nothing more goes */
     g.presents = 2000;
-    CHECK_EQ(nvn_vk_retire_superseded(120), 0u);
+    CHECK_EQ(nvn_vk_retire_superseded(NULL, 120), 0u);
     /* a budget of 0 keeps none: every superseded idle image goes, the newest stays */
     nvn_vk_supersede_keep_set(0);
-    CHECK_EQ(nvn_vk_retire_superseded(120), 5u);
+    CHECK_EQ(nvn_vk_retire_superseded(NULL, 120), 5u);
     CHECK(listed(v[N - 1]));
     CHECK_EQ(listed_count(), 1u);
     nvn_vk_supersede_keep_set(UINT64_MAX);

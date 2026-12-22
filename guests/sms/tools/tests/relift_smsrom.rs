@@ -89,3 +89,51 @@ fn an_empty_file_is_one_line_on_stderr() {
     let e = String::from_utf8_lossy(&out.stderr);
     assert!(e.contains("malformed"), "{e}");
 }
+
+#[test]
+fn lift_emits_a_short_game_gear_rom_without_a_trace() {
+    let d = dir("smsrom-static");
+    let mut rom = vec![0xc9; 0x2000];
+    rom[..3].copy_from_slice(&[0xc3, 0x10, 0x20]);
+    rom[0x10..0x12].copy_from_slice(&[0x18, 0xfe]);
+    let f = put(&d, "fixture.gg", &rom);
+    let out = smsrom(&d, &["lift", path(&f), "--out", "."]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(d.join("c/b000_0").is_dir());
+    assert_eq!(std::fs::read(d.join("c/rom.bin")).unwrap(), rom);
+}
+
+#[test]
+fn functions_follows_a_call() {
+    let d = dir("smsrom-functions");
+    let mut rom = vec![0xFFu8; 0x8000];
+    let code = [0x31, 0xF0, 0xDF, 0xCD, 0x00, 0x10, 0x76, 0x18, 0xFD];
+    rom[..code.len()].copy_from_slice(&code);
+    rom[0x38..0x3A].copy_from_slice(&[0xFB, 0xC9]);
+    rom[0x66..0x68].copy_from_slice(&[0xED, 0x45]);
+    rom[0x1000..0x1002].copy_from_slice(&[0x00, 0xC9]);
+    let f = put(&d, "fixture.sms", &rom);
+    let out = smsrom(&d, &["functions", path(&f), "--json"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON output");
+    let addrs: Vec<u64> = report["instructions"]
+        .as_array()
+        .expect("instructions")
+        .iter()
+        .filter_map(|i| i["addr"].as_u64())
+        .collect();
+    for addr in [0, 3, 6, 7, 0x1000, 0x1001] {
+        assert!(addrs.contains(&addr), "{addr:#x} in {addrs:?}");
+    }
+    assert_eq!(report["unresolved"].as_array().map(Vec::len), Some(0));
+    let text = smsrom(&d, &["functions", path(&f)]);
+    assert!(String::from_utf8_lossy(&text.stdout).contains("unresolved: 0"));
+}

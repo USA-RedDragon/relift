@@ -53,7 +53,7 @@ static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_write_mu = PTHREAD_MUTEX_INITIALIZER;
 static image g_images[IMAGES_MAX];
 
-static void reader_known(uint32_t id, bool gpu, const char *how);
+static rl_result reader_known(uint32_t id, bool gpu, const char *how);
 
 typedef struct layout {
     uint32_t code, width, height;
@@ -160,7 +160,9 @@ rl_result rl_gsv_decoder_image_descriptor(rl_ipc_req *r)
     uint8_t *out = rl_ipc_out(r, 128);
     if (!out)
         return SF_RESULT_INVALID_HEADER;
-    reader_known(id, false, "GetCpuUserImageDescriptor");
+    rl_result rc = reader_known(id, false, "GetCpuUserImageDescriptor");
+    if (rc != KR_SUCCESS)
+        return rc;
     pthread_mutex_lock(&g_mu);
     image m = id < IMAGES_MAX ? g_images[id] : (image){ 0 };
     pthread_mutex_unlock(&g_mu);
@@ -185,7 +187,7 @@ rl_result rl_gsv_decoder_image_descriptor(rl_ipc_req *r)
 
 typedef struct memory {
     bool used;
-    uint64_t size, addr;
+    uint64_t size, addr, bound_size;
 } memory;
 
 static memory g_memories[MEMORIES_MAX];
@@ -240,6 +242,7 @@ rl_result rl_gsv_native_memory_bind(rl_ipc_req *r)
         return SF_RESULT_INVALID_HEADER;
     pthread_mutex_lock(&g_mu);
     g_memories[in.id].addr = in.addr;
+    g_memories[in.id].bound_size = in.size;
     pthread_mutex_unlock(&g_mu);
     return KR_SUCCESS;
 }
@@ -253,10 +256,14 @@ typedef struct frame {
 } frame;
 
 #define RING 16u
+#define INPUT_BYTES (16u << 20)
 
 typedef struct handed {
     uint32_t image;
     uint64_t value;
+    uint32_t read_counter;
+    uint64_t read_value;
+    bool has_read_fence;
 } handed;
 
 /** @brief A submitted frame's bitstream, not decoded yet. */
@@ -271,6 +278,7 @@ typedef struct finished {
     uint32_t image, width, height;
     uint64_t pts;
     bool end;
+    rl_result result;
 } finished;
 
 /** @brief State of a decoder session: its configuration and, once configured, the stream. */
@@ -292,13 +300,9 @@ typedef struct video_session {
     uint32_t npending;
     finished done[RING];
     uint32_t ndone;
-    /**
-     * @brief Submitted frames not decoded yet, oldest first (inputs[head] to inputs[ninputs - 1]): the decoder takes
-     * the next only while the decoded ring has room, as the console's decoder waits for an output image, so no
-     * decoded frame is ever dropped however far ahead the game submits.
-     */
-    input *inputs;
-    size_t head, ninputs, inputs_cap;
+    input inputs[RING];
+    uint32_t input_head, ninputs;
+    size_t input_bytes;
     /** @brief The block-linear frame put_frame converts into, kept between frames; its padding stays zero while the frame size does. */
     uint8_t *scratch;
     size_t scratch_cap;
@@ -311,8 +315,7 @@ typedef struct video_session {
     bool worker_on, stop;
     /** @brief Work the worker may do or is doing (set by kick, cleared by the worker once nothing is left). */
     bool busy;
-    /** @brief worker waits on wake; GetFrame and rl_gsv_video_settle wait on idle. */
-    pthread_cond_t wake, idle;
+    pthread_cond_t idle;
     /** @brief Counts flushes: a frame decoded across a flush is dropped. */
     uint64_t epoch;
     /** @brief Size of a frame that did not decode, reported by the session's next call; 0 when none. */
@@ -352,7 +355,7 @@ static void video_destroy(void *state)
     if (v->worker_on) {
         pthread_mutex_lock(&v->mu);
         v->stop = true;
-        pthread_cond_signal(&v->wake);
+        rl_gsv_counter_notify();
         pthread_mutex_unlock(&v->mu);
         pthread_join(v->worker, NULL);
     }
@@ -362,14 +365,12 @@ static void video_destroy(void *state)
         hos_kobj_unref(&v->input_event->obj);
     for (uint32_t i = 0; i < v->npending; i++)
         frame_free(&v->pending[i]);
-    for (size_t i = v->head; i < v->ninputs; i++)
-        free(v->inputs[i].data);
-    free(v->inputs);
+    for (uint32_t i = 0; i < v->ninputs; i++)
+        free(v->inputs[(v->input_head + i) % RING].data);
     free(v->scratch);
     if (v->dec)
         v->vp9 ? v->vp9->close(v->dec) : v->av1->close(v->dec);
     rl_gsv_counter_free(v->counter);
-    pthread_cond_destroy(&v->wake);
     pthread_cond_destroy(&v->idle);
     pthread_mutex_destroy(&v->mu);
     free(v);
@@ -383,7 +384,6 @@ static video_session *video_new(void)
     if (!v)
         return NULL;
     pthread_mutex_init(&v->mu, NULL);
-    pthread_cond_init(&v->wake, NULL);
     pthread_cond_init(&v->idle, NULL);
     v->counter = rl_gsv_counter_new();
     return v;
@@ -464,19 +464,16 @@ static rl_result video_configure(rl_ipc_req *r)
     return rc;
 }
 
-/**
- * @brief Submitted frames the session holds before the submission-ready event (GetInputEvent, the SDK's
- * Get...DecoderSubmissionReadyEvent) stops being signaled: the event means there is room for another submission.
- * The console's depth is not known; this one matches the decoded ring.
- */
-#define INPUT_SLOTS RING
+static bool can_submit(const video_session *v, uint64_t size)
+{
+    return v->ninputs < RING && size <= INPUT_BYTES - v->input_bytes;
+}
 
-/** @brief Signals the submission-ready event while fewer than INPUT_SLOTS submitted frames wait, clears it otherwise. mu held. */
 static void input_room(video_session *v)
 {
     if (!v->input_event)
         return;
-    if (v->ninputs - v->head < INPUT_SLOTS)
+    if (can_submit(v, 1))
         rl_hos_event_signal(v->input_event);
     else
         rl_hos_event_clear(v->input_event);
@@ -615,34 +612,56 @@ typedef struct scratch {
     uint32_t w, h;
 } scratch;
 
+static bool write_guest(uint64_t addr, const void *data, uint64_t size)
+{
+    hos_lock();
+    bool ok = hos_user_range(addr, size, HOS_PERM_W);
+    if (ok)
+        rl_vm_kernel_write(&hos.vm, addr, data, size);
+    hos_unlock();
+    return ok;
+}
+
 /**
  * @brief Writes frame f into image m (backed by mem) in the layout its reader needs: block-linear RGBA for a GPU
  * reader, else the pool's pitch-linear layout. g_write_mu held.
  */
-static bool write_frame(const image *m, const memory *mem, const frame *f, scratch *s)
+static rl_result write_frame(const image *m, const memory *mem, const frame *f, scratch *s)
 {
     layout l = image_layout(m->pref);
     uint32_t w = f->width < l.width ? f->width : l.width, h = f->height < l.height ? f->height : l.height;
-    uint64_t base = mem->addr + m->offset;
-    if (l.nv12 && !m->gpu_read) {
-        for (uint32_t y = 0; y < h; y++)
-            rl_vm_kernel_write(&hos.vm, base + y * l.pitch, f->data + (uint64_t)y * f->width, w);
-        const uint8_t *chroma = f->data + (uint64_t)f->width * f->height;
-        for (uint32_t y = 0; y < (h + 1) / 2; y++)
-            rl_vm_kernel_write(&hos.vm, base + l.chroma_offset + y * l.pitch, chroma + (uint64_t)y * f->width, w);
-        return true;
-    }
     uint64_t rows = l.chroma_offset / l.pitch;
     uint64_t gobs_wide = l.pitch / 64, gob_rows = (rows + 7) / 8, block_gobs = 1u << GPU_READ_BLOCK_LOG2;
-    uint64_t bytes = (gob_rows + block_gobs - 1) / block_gobs * block_gobs * gobs_wide * 512;
+    uint64_t bytes = m->gpu_read ? (gob_rows + block_gobs - 1) / block_gobs * block_gobs * gobs_wide * 512 : l.size;
+    uint64_t bound = mem->size < mem->bound_size ? mem->size : mem->bound_size;
+    if (m->offset > bound || bytes > bound - m->offset || m->offset > UINT64_MAX - mem->addr)
+        return KR_INVALID_MEM_STATE;
+    uint64_t base = mem->addr + m->offset;
+    hos_lock();
+    bool valid = hos_user_range(base, bytes, HOS_PERM_W);
+    hos_unlock();
+    if (!valid)
+        return KR_INVALID_MEM_STATE;
+    if (l.nv12 && !m->gpu_read) {
+        for (uint32_t y = 0; y < h; y++) {
+            if (!write_guest(base + y * l.pitch, f->data + (uint64_t)y * f->width, w))
+                return KR_INVALID_MEM_STATE;
+        }
+        const uint8_t *chroma = f->data + (uint64_t)f->width * f->height;
+        for (uint32_t y = 0; y < (h + 1) / 2; y++) {
+            if (!write_guest(base + l.chroma_offset + y * l.pitch, chroma + (uint64_t)y * f->width, w))
+                return KR_INVALID_MEM_STATE;
+        }
+        return KR_SUCCESS;
+    }
     if (!m->gpu_read) {
-        uint8_t *linear = calloc(1, l.pitch * rows);
+        uint8_t *linear = calloc(1, bytes);
         if (!linear)
-            return false;
+            return KR_OUT_OF_RESOURCE;
         nv12_to_rgba(f, w, h, linear, l.pitch, l.code == 2 || l.code == 5);
-        rl_vm_kernel_write(&hos.vm, base, linear, l.pitch * rows);
+        bool ok = write_guest(base, linear, bytes);
         free(linear);
-        return true;
+        return ok ? KR_SUCCESS : KR_INVALID_MEM_STATE;
     }
     if (bytes > s->cap || w != s->w || h != s->h) {
         free(s->p);
@@ -652,19 +671,18 @@ static bool write_frame(const image *m, const memory *mem, const frame *f, scrat
         s->h = h;
     }
     if (!s->p)
-        return false;
+        return KR_OUT_OF_RESOURCE;
     /* An image the GPU reads is sampled through the movie player's view of the native image, an RGBA8 texture (NVN format
      * 0x38), so its bytes are R, G, B, A whatever the pool's layout code is. */
     nv12_to_rgba_tiled(f, w, h, s->p, l.pitch, gobs_wide, block_gobs);
-    rl_vm_kernel_write(&hos.vm, base, s->p, bytes);
-    return true;
+    return write_guest(base, s->p, bytes) ? KR_SUCCESS : KR_INVALID_MEM_STATE;
 }
 
 /**
  * @brief Puts the decoded frame f into image image_id: written at once when the image's reader is known, else held in
  * the image (f's bytes move there) until it is (see image).
  */
-static bool put_frame(video_session *v, uint32_t image_id, frame *f)
+static rl_result put_frame(video_session *v, uint32_t image_id, frame *f)
 {
     pthread_mutex_lock(&g_write_mu);
     pthread_mutex_lock(&g_mu);
@@ -673,7 +691,7 @@ static bool put_frame(video_session *v, uint32_t image_id, frame *f)
     if (!im || !mem.addr || !f->data) {
         pthread_mutex_unlock(&g_mu);
         pthread_mutex_unlock(&g_write_mu);
-        return false;
+        return KR_INVALID_MEM_STATE;
     }
     free(im->held);
     im->held = NULL;
@@ -684,18 +702,18 @@ static bool put_frame(video_session *v, uint32_t image_id, frame *f)
         f->data = NULL;
         pthread_mutex_unlock(&g_mu);
         pthread_mutex_unlock(&g_write_mu);
-        return true;
+        return KR_SUCCESS;
     }
     image m = *im;
     pthread_mutex_unlock(&g_mu);
     scratch s = { v->scratch, v->scratch_cap, v->scratch_w, v->scratch_h };
-    bool ok = write_frame(&m, &mem, f, &s);
+    rl_result rc = write_frame(&m, &mem, f, &s);
     v->scratch = s.p;
     v->scratch_cap = s.cap;
     v->scratch_w = s.w;
     v->scratch_h = s.h;
     pthread_mutex_unlock(&g_write_mu);
-    return ok;
+    return rc;
 }
 
 /**
@@ -703,7 +721,7 @@ static bool put_frame(video_session *v, uint32_t image_id, frame *f)
  * is marked, the other images of its pool whose reader is not known yet are marked the same way, and the frames held
  * in any of them are written in that layout. Takes g_write_mu and g_mu.
  */
-static void reader_known(uint32_t id, bool gpu, const char *how)
+static rl_result reader_known(uint32_t id, bool gpu, const char *how)
 {
     struct {
         image m;
@@ -717,7 +735,7 @@ static void reader_known(uint32_t id, bool gpu, const char *how)
     if (!im) {
         pthread_mutex_unlock(&g_mu);
         pthread_mutex_unlock(&g_write_mu);
-        return;
+        return SF_RESULT_INVALID_HEADER;
     }
     uint32_t pool = im->pool, memory_id = im->memory;
     for (uint32_t i = 1; i < IMAGES_MAX; i++) {
@@ -732,26 +750,29 @@ static void reader_known(uint32_t id, bool gpu, const char *how)
         if (!o->held)
             continue;
         memory mem = o->memory < MEMORIES_MAX ? g_memories[o->memory] : (memory){ 0 };
-        if (mem.addr) {
-            todo[n].m = *o;
-            todo[n++].mem = mem;
-        } else {
-            free(o->held);
-        }
+        todo[n].m = *o;
+        todo[n++].mem = mem;
         o->held = NULL;
     }
     pthread_mutex_unlock(&g_mu);
-    if (first)
-        rl_log(RL_LOG_INFO, "gsv", "decoder image pool of image %u: read on the %s (%s first, for image %u); %u held frame%s written",
-               pool, gpu ? "GPU, block-linear RGBA" : "CPU, pitch-linear", how, id, n, n == 1 ? "" : "s");
     scratch s = { 0 };
+    rl_result rc = KR_SUCCESS;
+    uint32_t written = 0;
     for (uint32_t i = 0; i < n; i++) {
         frame f = { .width = todo[i].m.held_w, .height = todo[i].m.held_h, .data = todo[i].m.held };
-        write_frame(&todo[i].m, &todo[i].mem, &f, &s);
+        rl_result result = todo[i].mem.addr ? write_frame(&todo[i].m, &todo[i].mem, &f, &s) : KR_INVALID_MEM_STATE;
+        if (result == KR_SUCCESS)
+            written++;
+        else if (rc == KR_SUCCESS)
+            rc = result;
         free(f.data);
     }
+    if (first)
+        rl_log(RL_LOG_INFO, "gsv", "decoder image pool of image %u: read on the %s (%s first, for image %u); %u held frame%s written",
+               pool, gpu ? "GPU, block-linear RGBA" : "CPU, pitch-linear", how, id, written, written == 1 ? "" : "s");
     free(s.p);
     pthread_mutex_unlock(&g_write_mu);
+    return rc;
 }
 
 /**
@@ -772,8 +793,11 @@ rl_result rl_gsv_native_image_query(rl_ipc_req *r)
     image *m = handle < IMAGES_MAX && g_images[handle].used ? &g_images[handle] : NULL;
     memory mem = m && m->memory < MEMORIES_MAX ? g_memories[m->memory] : (memory){ 0 };
     pthread_mutex_unlock(&g_mu);
-    if (m && mem.addr)
-        reader_known(handle, true, map ? "MapNativeImage" : "QueryNativeImage");
+    if (m && mem.addr) {
+        rl_result rc = reader_known(handle, true, map ? "MapNativeImage" : "QueryNativeImage");
+        if (rc != KR_SUCCESS)
+            return rc;
+    }
     pthread_mutex_lock(&g_mu);
     if (m && mem.addr && map)
         m->gpu_maps++;
@@ -811,8 +835,9 @@ rl_result rl_gsv_native_image_query(rl_ipc_req *r)
 
 bool rl_gsv_native_image_region(uint32_t handle, uint64_t *addr, uint64_t *size)
 {
+    if (reader_known(handle, true, "a memory pool made from it") != KR_SUCCESS)
+        return false;
     bool ok = false;
-    reader_known(handle, true, "a memory pool made from it");
     pthread_mutex_lock(&g_mu);
     image *m = handle < IMAGES_MAX && g_images[handle].used ? &g_images[handle] : NULL;
     if (m && m->memory < MEMORIES_MAX && g_memories[m->memory].addr) {
@@ -887,10 +912,24 @@ static void queue_frame(video_session *v, frame *f)
     v->pending[v->npending++] = *f;
 }
 
-/** @brief Whether a step of the decoder can run: a decoded frame and a free image, or a submitted frame and room in the decoded ring. mu held. */
+static uint32_t ready_image(const video_session *v)
+{
+    if (v->nfree) {
+        const handed *h = &v->free[0];
+        if (!h->has_read_fence || rl_gsv_counter_reached(h->read_counter, h->read_value))
+            return 0;
+    }
+    return v->nfree;
+}
+
+static bool can_deliver(const video_session *v)
+{
+    return v->npending && v->ndone < RING && ready_image(v) < v->nfree;
+}
+
 static bool can_step(const video_session *v)
 {
-    return !v->bad && ((v->npending && v->nfree) || (v->head < v->ninputs && v->npending < RING));
+    return !v->bad && (can_deliver(v) || (v->ninputs && v->npending < RING));
 }
 
 /**
@@ -900,30 +939,29 @@ static bool can_step(const video_session *v)
  */
 static void step(video_session *v)
 {
-    if (v->npending && v->nfree) {
+    if (can_deliver(v)) {
         frame f = v->pending[0];
         memmove(&v->pending[0], &v->pending[1], (v->npending - 1) * sizeof v->pending[0]);
         v->npending--;
-        handed h = v->free[0];
-        memmove(&v->free[0], &v->free[1], (v->nfree - 1) * sizeof v->free[0]);
+        uint32_t slot = ready_image(v);
+        handed h = v->free[slot];
+        memmove(&v->free[slot], &v->free[slot + 1], (v->nfree - slot - 1) * sizeof v->free[0]);
         v->nfree--;
         pthread_mutex_unlock(&v->mu);
         int64_t t0 = rl_trace_now();
-        if (!f.end)
-            put_frame(v, h.image, &f);
+        rl_result rc = f.end ? KR_SUCCESS : put_frame(v, h.image, &f);
         if (t0)
             rl_trace('W', (uint64_t)(rl_trace_now() - t0), h.image, f.pts);
         frame_free(&f);
         pthread_mutex_lock(&v->mu);
-        if (v->ndone < RING)
-            v->done[v->ndone++] = (finished){ h.image, f.width, f.height, f.pts, f.end };
+        v->done[v->ndone++] = (finished){ h.image, f.width, f.height, f.pts, f.end, rc };
         rl_gsv_counter_signal(v->counter, h.value);
         pthread_cond_broadcast(&v->idle);
         return;
     }
-    input in = v->inputs[v->head++];
-    if (v->head == v->ninputs)
-        v->head = v->ninputs = 0;
+    input in = v->inputs[v->input_head];
+    v->input_head = (v->input_head + 1) % RING;
+    v->ninputs--;
     input_room(v);
     uint64_t epoch = v->epoch;
     pthread_mutex_unlock(&v->mu);
@@ -940,6 +978,8 @@ static void step(video_session *v)
         frame_from(&end, NULL, in.pts, true);
     free(in.data);
     pthread_mutex_lock(&v->mu);
+    v->input_bytes -= in.size;
+    input_room(v);
     if (shown < 0) {
         v->bad = in.size;
         return;
@@ -961,7 +1001,12 @@ static void *video_worker(void *arg)
     video_session *v = arg;
     pthread_mutex_lock(&v->mu);
     while (!v->stop) {
+        uint64_t generation = rl_gsv_counter_generation();
         if (can_step(v)) {
+            if (!v->busy) {
+                v->busy = true;
+                busy_add(1);
+            }
             step(v);
             continue;
         }
@@ -970,7 +1015,9 @@ static void *video_worker(void *arg)
             busy_add(-1);
             pthread_cond_broadcast(&v->idle);
         }
-        pthread_cond_wait(&v->wake, &v->mu);
+        pthread_mutex_unlock(&v->mu);
+        rl_gsv_counter_wait_change(generation);
+        pthread_mutex_lock(&v->mu);
     }
     pthread_mutex_unlock(&v->mu);
     return NULL;
@@ -986,16 +1033,22 @@ static bool kick(video_session *v, size_t *bad)
     static int async = -1;
     if (async < 0)
         async = !rl_setting_bool("clock.fixed_step");
-    if (!async || (!v->worker_on && pthread_create(&v->worker, NULL, video_worker, v) != 0)) {
+    bool fenced = false;
+    for (uint32_t i = 0; i < v->nfree; i++)
+        fenced |= v->free[i].has_read_fence;
+    if (!v->worker_on && !async && !fenced) {
         while (can_step(v))
             step(v);
+    } else if (!v->worker_on && pthread_create(&v->worker, NULL, video_worker, v) != 0) {
+        *bad = 1;
+        return false;
     } else {
         v->worker_on = true;
         if (can_step(v) && !v->busy) {
             v->busy = true;
             busy_add(1);
         }
-        pthread_cond_signal(&v->wake);
+        rl_gsv_counter_notify();
     }
     *bad = v->bad;
     return !v->bad;
@@ -1022,28 +1075,21 @@ static rl_result video_submit(rl_ipc_req *r)
     rl_result rc = KR_SUCCESS;
     if (!v->dec) {
         rc = SF_RESULT_INVALID_HEADER;
+    } else if (!can_submit(v, r->a[0].size)) {
+        rc = KR_OUT_OF_RESOURCE;
     } else {
-        uint8_t *data = malloc(r->a[0].size ? r->a[0].size : 1);
-        if (v->head && v->ninputs == v->inputs_cap) {
-            memmove(v->inputs, v->inputs + v->head, (v->ninputs - v->head) * sizeof *v->inputs);
-            v->ninputs -= v->head;
-            v->head = 0;
-        }
-        if (data && v->ninputs == v->inputs_cap) {
-            size_t cap = v->inputs_cap ? v->inputs_cap * 2 : 64;
-            input *grown = realloc(v->inputs, cap * sizeof *grown);
-            if (grown) {
-                v->inputs = grown;
-                v->inputs_cap = cap;
-            }
-        }
+        size_t size = (size_t)r->a[0].size;
+        uint8_t *data = size ? malloc(size) : NULL;
         size_t bad = 0;
-        if (!data || v->ninputs == v->inputs_cap) {
-            free(data);
+        if (size && !data) {
             rc = KR_OUT_OF_RESOURCE;
+        } else if (size && !rl_ipc_buf_read(&r->a[0], data, size)) {
+            free(data);
+            rc = KR_INVALID_MEM_STATE;
         } else {
-            rl_ipc_buf_read(&r->a[0], data, r->a[0].size);
-            v->inputs[v->ninputs++] = (input){ data, r->a[0].size, in.pts, in.end != 0 };
+            v->inputs[(v->input_head + v->ninputs) % RING] = (input){ data, size, in.pts, in.end != 0 };
+            v->ninputs++;
+            v->input_bytes += size;
             if (!kick(v, &bad)) {
                 rl_ipc_stop(r, "gsv", "video decoder: a %llu byte frame did not decode", (unsigned long long)bad);
                 rc = KR_NOT_IMPLEMENTED;
@@ -1057,17 +1103,17 @@ static rl_result video_submit(rl_ipc_req *r)
     return rc;
 }
 
-/** @brief Hands an output image to the stream: queues it for the next frame, writes its counter value and lets the decoder go on; false as kick. mu held. */
-static bool hand_out(video_session *v, uint32_t image, uint8_t *out16, size_t *bad)
+static rl_result hand_out(video_session *v, uint32_t image, uint32_t read_counter, uint64_t read_value, bool has_read_fence, uint8_t *out16, size_t *bad)
 {
+    if (v->nfree == RING)
+        return KR_OUT_OF_RESOURCE;
     uint64_t value = ++v->handed_total;
-    if (v->nfree < RING)
-        v->free[v->nfree++] = (handed){ image, value };
+    v->free[v->nfree++] = (handed){ image, value, read_counter, read_value, has_read_fence };
     uint32_t counter = ~v->counter;
     memset(out16, 0, 16);
     memcpy(out16, &counter, 4);
     memcpy(out16 + 8, &value, 8);
-    return kick(v, bad);
+    return kick(v, bad) ? KR_SUCCESS : KR_NOT_IMPLEMENTED;
 }
 
 /** @brief Command 311 (register an output image): a u32 image id; its NativeSyncHandle, signaled once a frame is in the image. */
@@ -1082,19 +1128,13 @@ static rl_result video_register(rl_ipc_req *r)
         return SF_RESULT_INVALID_HEADER;
     size_t bad = 0;
     pthread_mutex_lock(&v->mu);
-    bool ok = hand_out(v, image, out, &bad);
+    rl_result rc = hand_out(v, image, 0, 0, false, out, &bad);
     pthread_mutex_unlock(&v->mu);
-    if (!ok) {
+    if (rc == KR_NOT_IMPLEMENTED)
         rl_ipc_stop(r, "gsv", "video decoder: a %llu byte frame did not decode", (unsigned long long)bad);
-        return KR_NOT_IMPLEMENTED;
-    }
-    return KR_SUCCESS;
+    return rc;
 }
 
-/**
- * @brief Command 314 (give an output image back): a u32 image id, a u32, and the NativeSyncHandle of the client's
- * reads; the image's next NativeSyncHandle. relift does not wait for the reads before it rewrites the image.
- */
 static rl_result video_release(rl_ipc_req *r)
 {
     video_session *v = r->self->state;
@@ -1108,14 +1148,16 @@ static rl_result video_release(rl_ipc_req *r)
     if (!out)
         return SF_RESULT_INVALID_HEADER;
     size_t bad = 0;
+    uint32_t counter;
+    uint64_t value;
+    memcpy(&counter, in.handle, sizeof counter);
+    memcpy(&value, in.handle + 8, sizeof value);
     pthread_mutex_lock(&v->mu);
-    bool ok = hand_out(v, in.image, out, &bad);
+    rl_result rc = hand_out(v, in.image, ~counter, value, counter != 0 || value != 0, out, &bad);
     pthread_mutex_unlock(&v->mu);
-    if (!ok) {
+    if (rc == KR_NOT_IMPLEMENTED)
         rl_ipc_stop(r, "gsv", "video decoder: a %llu byte frame did not decode", (unsigned long long)bad);
-        return KR_NOT_IMPLEMENTED;
-    }
-    return KR_SUCCESS;
+    return rc;
 }
 
 /** @brief Command 212 (unregister an output image): a u32 image id; the image leaves the free list. */
@@ -1148,19 +1190,26 @@ static rl_result video_get_frame(rl_ipc_req *r)
 {
     video_session *v = r->self->state;
     pthread_mutex_lock(&v->mu);
+    size_t bad;
+    kick(v, &bad);
     while (!v->ndone && v->busy)
         pthread_cond_wait(&v->idle, &v->mu);
     if (!v->ndone) {
         pthread_mutex_unlock(&v->mu);
         return RESULT_NO_FRAME;
     }
+    uint8_t *out = rl_ipc_out(r, 64);
+    if (!out) {
+        pthread_mutex_unlock(&v->mu);
+        return SF_RESULT_INVALID_HEADER;
+    }
     finished f = v->done[0];
     memmove(&v->done[0], &v->done[1], (v->ndone - 1) * sizeof v->done[0]);
     v->ndone--;
+    kick(v, &bad);
     pthread_mutex_unlock(&v->mu);
-    uint8_t *out = rl_ipc_out(r, 64);
-    if (!out)
-        return SF_RESULT_INVALID_HEADER;
+    if (f.result != KR_SUCCESS)
+        return f.result;
     uint32_t w[6] = { f.image, f.width, f.height, f.width, f.height, 0 };
     uint64_t ns = f.pts * 1000;
     uint32_t end = f.end ? 1 : 0;
@@ -1181,9 +1230,12 @@ static rl_result video_flush(rl_ipc_req *r)
     for (uint32_t i = 0; i < v->npending; i++)
         frame_free(&v->pending[i]);
     v->npending = 0;
-    for (size_t i = v->head; i < v->ninputs; i++)
-        free(v->inputs[i].data);
-    v->head = v->ninputs = 0;
+    for (uint32_t i = 0; i < v->ninputs; i++) {
+        input *in = &v->inputs[(v->input_head + i) % RING];
+        v->input_bytes -= in->size;
+        free(in->data);
+    }
+    v->input_head = v->ninputs = 0;
     input_room(v);
     v->epoch++;
     pthread_mutex_unlock(&v->mu);

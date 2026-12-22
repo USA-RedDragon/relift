@@ -1,0 +1,34 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+scratch=$(mktemp -d "${TMPDIR:?set TMPDIR}/mod-file.XXXXXXXX")
+trap 'rm -rf -- "$scratch"' EXIT
+set -- -Icore/include -Icore tests/mod-file.c core/mod_file.c core/mod_save.c core/datacheck.c \
+    -ffunction-sections -fdata-sections -Wl,--gc-sections
+mkdir "$scratch/commit"
+"${CC:-cc}" -D_GNU_SOURCE -mcx16 -Icore/include -Icore -Icpus/arm64/include -Icpus/arm64 -Iguests/switch -Igpuapi/vk \
+    -ffunction-sections -fdata-sections -Wl,--gc-sections tests/mod-file-commit.c core/mod_file.c core/mod_save.c \
+    core/datacheck.c -pthread -o "$scratch/test"
+(cd "$scratch/commit" && "$scratch/test")
+for variant in normal overlap recovery swap allocation; do
+    flags=
+    case $variant in
+        overlap) flags='-DTEST_OVERLAP -Wl,--wrap=rename' ;;
+        recovery) flags=-DTEST_RECOVERY ;;
+        swap) flags='-DTEST_READ_SWAP -Wl,--wrap=fstat' ;;
+        allocation) flags='-DTEST_ALLOC_FAILURE -Wl,--wrap=calloc' ;;
+    esac
+    mkdir "$scratch/$variant"
+    "${CC:-cc}" -Wall -Wextra -Werror -pthread -DTEST_JOURNAL $flags "$@" core/save_journal.c -o "$scratch/test"
+    (cd "$scratch/$variant" && "$scratch/test")
+done
+if [ "${TEST_WINE:-0}" = 1 ]; then
+    for variant in ex plain; do
+        flags=
+        if [ "$variant" = plain ]; then flags=-DRL_TEST_RENAME_PLAIN; fi
+        mkdir "$scratch/$variant"
+        x86_64-w64-mingw32-gcc "$@" -include tests/mod-file-win-trace.h -DRL_STATIC_RUNTIME \
+            -DRL_TEST_RENAME_TRACE -DTEST_STABLE_PARENT -DRL_TEST_SPARSE_WRITE $flags -static -lwinpthread -o "$scratch/$variant/test.exe"
+        (cd "$scratch/$variant" && wine ./test.exe)
+    done
+fi

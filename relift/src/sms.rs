@@ -5,9 +5,8 @@
 //! import directory and writes `relift.toml` with `guest = "sms"` and the
 //! console. The build lifts the ROM's code into one unit per bank and slot
 //! and one per group of code in RAM (`relift-sms`) and links it with the
-//! runtime's core, Z80 and SMS layers. Until discovery gives the code, a
-//! build takes it from the executed instructions of an ares oracle trace
-//! named by `RELIFT_SMS_TRACE` (`exec.tsv`), a development path.
+//! runtime's core, Z80 and SMS layers. Discovery starts from reset and
+//! follows interrupt edges. A project may supplement it with an ares trace.
 
 use std::path::{Path, PathBuf};
 
@@ -28,10 +27,7 @@ const ROM_FILE: &str = "rom.bin";
 /// The runtime directories the program compiles, below the runtime root.
 const LAYERS: [&str; 4] = ["core", "cpus/z80", "guests/sms", "guests/sms/run"];
 
-/// The optimization of lifted code in a dev build (`relift run`), as on the
-/// GBA: -O0 compiles fastest. A release build uses
-/// [`crate::build::RELEASE_LIFTED_OPT`].
-const LIFTED_OPT: &str = "-O0";
+use relift_cli_defaults::SMS_LIFTED_OPT as LIFTED_OPT;
 
 const SMS_LAYERS: Layers = Layers {
     dirs: &LAYERS,
@@ -76,11 +72,6 @@ pub fn is_rom(path: &Path) -> bool {
     std::fs::read(path).is_ok_and(|rom| {
         Cartridge::parse(&rom, ext.as_deref()).is_ok_and(|c| named || c.header.is_some())
     })
-}
-
-fn project_table() -> Option<toml::Table> {
-    let t: toml::Table = std::fs::read_to_string("relift.toml").ok()?.parse().ok()?;
-    t.get("game")?.as_table().cloned()
 }
 
 fn quote(s: &str) -> String {
@@ -163,15 +154,25 @@ struct Project {
     region: Region,
     mapper: program::Mapper,
     copier_header: u32,
+    exec_trace: Option<PathBuf>,
+}
+
+pub(crate) fn check_original() -> Result<(), BoxError> {
+    project().map(drop)
 }
 
 fn project() -> Result<Project, BoxError> {
-    let g = project_table().ok_or("relift.toml has no [game]")?;
+    let t = crate::cartridge::manifest()?;
+    let g = t.get("game").ok_or("relift.toml has no [game]")?;
     let s = |k: &str| g.get(k).and_then(|v| v.as_str()).map(String::from);
-    let dir = PathBuf::from(s("import_dir").ok_or("relift.toml has no game.import_dir")?);
-    let path = dir.join(ROM_FILE);
-    let rom = std::fs::read(&path)
-        .map_err(|e| format!("{}: {e}; run relift import again", path.display()))?;
+    let mut input = crate::cartridge::Input::read(g, ROM_FILE, None)?;
+    if input.selected {
+        let ext = input.source.extension().and_then(|e| e.to_str());
+        let cart = Cartridge::parse(&input.bytes, ext).map_err(|e| format!("game.rom: {e}"))?;
+        input.bytes.drain(..cart.layout.rom_start());
+    }
+    input.verify(&input.bytes)?;
+    let rom = input.bytes;
     let console = match s("console").as_deref() {
         Some("gg") => Console::Gg,
         Some("gg-ms") => Console::GgMs,
@@ -201,6 +202,16 @@ fn project() -> Result<Project, BoxError> {
         console,
         region,
         mapper,
+        exec_trace: g
+            .get("exec_trace")
+            .map(|value| {
+                value
+                    .as_str()
+                    .filter(|path| !path.is_empty())
+                    .map(PathBuf::from)
+                    .ok_or("relift.toml: game.exec_trace must be a nonempty path")
+            })
+            .transpose()?,
         copier_header: g
             .get("copier_header")
             .and_then(toml::Value::as_integer)
@@ -209,19 +220,48 @@ fn project() -> Result<Project, BoxError> {
     })
 }
 
-/// The code to lift: the executed instructions of the ares trace that
-/// `RELIFT_SMS_TRACE` names, whose ROM offsets count the copier header the
-/// import dropped.
-fn code(copier_header: u32) -> Result<relift_sms::code::Code, BoxError> {
-    let Some(path) = std::env::var_os("RELIFT_SMS_TRACE").filter(|v| !v.is_empty()) else {
-        return Err(
-            "Master System code discovery is not in this build yet; set RELIFT_SMS_TRACE to an ares oracle exec.tsv to build from a trace"
-                .into(),
-        );
+/// Discovers cartridge code and adds any instructions observed in a trace.
+fn code(p: &Project) -> Result<relift_sms::code::Code, BoxError> {
+    use relift_sms::code::{Code, CodeSrc, Loc};
+    use relift_sms_formats::mapper::MapperKind;
+
+    let read_trace = |path: &Path| -> Result<Code, BoxError> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("SMS trace {}: {e}", path.display()))?;
+        Code::from_exec_tsv(&text, p.copier_header)
+            .map_err(|e| format!("SMS trace {}: {e}", path.display()).into())
     };
-    let text = std::fs::read_to_string(&path)
-        .map_err(|e| format!("{}: {e}", Path::new(&path).display()))?;
-    Ok(relift_sms::code::Code::from_exec_tsv(&text, copier_header)?)
+    let mut code = if let Some(path) = &p.exec_trace {
+        read_trace(path)?
+    } else if let Some(path) = std::env::var_os("RELIFT_SMS_TRACE").filter(|path| !path.is_empty())
+    {
+        return read_trace(Path::new(&path));
+    } else {
+        Code::default()
+    };
+    let mapper = match p.mapper {
+        program::Mapper::Bios => MapperKind::None,
+        program::Mapper::Sega => MapperKind::Sega,
+        program::Mapper::Codemasters => MapperKind::Codemasters,
+        program::Mapper::Korea => MapperKind::Korea,
+    };
+    let report = relift_sms_analyze::analyze(
+        &p.rom,
+        relift_sms_analyze::Config::new(mapper, !matches!(p.console, Console::Sg)),
+    );
+    for (loc, len) in report.instructions {
+        let src = match loc.src {
+            relift_sms_analyze::CodeSrc::Rom { bank } => CodeSrc::Rom { bank },
+            relift_sms_analyze::CodeSrc::Ram { bytes } => CodeSrc::Ram { bytes },
+        };
+        code.instructions
+            .entry(Loc {
+                addr: loc.addr,
+                src,
+            })
+            .or_insert(len);
+    }
+    Ok(code)
 }
 
 /// `relift build` of the project in the working directory, for this host
@@ -260,8 +300,24 @@ pub fn build(
     ));
     let row = ui.row("rom");
     ui.begin(row, "lift");
-    let code = code(p.copier_header)?;
-    let lifted = program::lift(&p.rom, &code, relift_switch_formats::sha256(&p.rom));
+    let code = code(&p)?;
+    let mods = crate::mods::guest::read_project(crate::mods::cpus::Z80, &["rom"])?;
+    let hook_src = |unit, entry, insts: &[(u64, bool)]| {
+        mods.hooks_of(entry, insts, &|module, off| {
+            let relift_sms::frontend::UnitTag::Rom { bank, slot } = unit else {
+                return None;
+            };
+            (module == "rom" && off < p.rom.len() as u64 && off / 0x4000 == u64::from(bank))
+                .then_some(u64::from(slot) * 0x4000 + off % 0x4000)
+        })
+    };
+    let lifted = program::lift_with_hooks(
+        &p.rom,
+        &code,
+        relift_switch_formats::sha256(&p.rom),
+        (!mods.is_empty()).then_some(&hook_src as program::Hooks<'_>),
+    );
+    mods.check_placed()?;
     let mut files = Vec::new();
     for u in std::iter::once(&lifted.entries).chain(&lifted.units) {
         let udir = cdir.join(&u.dir);
@@ -310,7 +366,10 @@ pub fn build(
     let mut prog = Vec::new();
     for (n, text) in [
         ("rom.c", program::rom_c(&p.rom)),
-        ("program.c", program::program_c(&prog_desc, &lifted)),
+        (
+            "program.c",
+            program::program_c_with_mods(&prog_desc, &lifted, !mods.is_empty()),
+        ),
     ] {
         let path = cdir.join(n);
         relift_cache::write_if_changed(&path, text.as_bytes())?;
@@ -322,8 +381,12 @@ pub fn build(
         Console::Ms | Console::GgMs => "sms",
     };
     let ports = relift_input::native_ports(platform)?;
-    let game_settings = crate::game_settings::read(Path::new("relift.toml"))?;
+    let mut game_settings = crate::game_settings::read(Path::new("relift.toml"))?;
+    game_settings.extend(mods.settings());
+    mods.check_settings(&game_settings)?;
+    prog.extend(mods.write_program_units(&cdir, &[("rom".into(), 0)], false)?);
     let mut doc = crate::info::sms_document(&p.title, platform, game_settings.clone(), &ports);
+    doc.mods.bundled = mods.bundled_keys();
     let defaults =
         crate::game_settings::take_defaults(Path::new("relift.toml"), &mut doc.settings.runtime)?;
     crate::kind::stamp(&mut doc)?;
@@ -345,7 +408,7 @@ pub fn build(
             .as_bytes(),
     )?;
     prog.push(settings_c);
-    compile_layers(
+    let screenfx_llvm = compile_layers(
         settings,
         &out,
         &cdir,
@@ -370,6 +433,7 @@ pub fn build(
         source: PathBuf::new(),
         title: label,
         cross,
+        screenfx_llvm,
     })
 }
 

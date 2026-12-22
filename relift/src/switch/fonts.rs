@@ -6,7 +6,7 @@
 //! `0100000000000814`) holding the title's romfs as `romfs.img`, a romfs map
 //! or an extracted `romfs/` tree. Each `.bfttf` is decoded into
 //! `fonts/<type>.ttf` in the import, `<type>` the `SharedFontType`, which the
-//! runtime's pl:u serves (`RELIFT_FONTS`). relift ships no font data.
+//! runtime's pl:u serves (`RELIFT_FONTS`). relift ships no console fonts.
 //!
 //! For the types the player has not imported, `relift build` makes the open
 //! fallback (relift-switch-fonts) into `fonts/` beside the build: Noto Sans
@@ -165,9 +165,11 @@ fn fetch(cache_root: &Path, source: &Source) -> Result<Vec<u8>, BoxError> {
     Ok(std::fs::read(&dest)?)
 }
 
-/// The stamp of a fallback made by this relift from these sources.
+const FALLBACK_FORMAT: u32 = 2;
+const STAMP_PREFIX: &str = "relift-switch-fonts ";
+
 fn stamp() -> String {
-    let mut s = format!("relift-switch-fonts {}\n", env!("CARGO_PKG_VERSION"));
+    let mut s = format!("{STAMP_PREFIX}v{FALLBACK_FORMAT}\n");
     for src in relift_switch_fonts::SOURCES {
         s.push_str(src.sha256);
         s.push('\n');
@@ -175,9 +177,66 @@ fn stamp() -> String {
     s
 }
 
+fn stamp_matches(record: &str, wanted: &str) -> bool {
+    if record == wanted {
+        return true;
+    }
+    if FALLBACK_FORMAT != 1 {
+        return false;
+    }
+    let Some((legacy, hashes)) = record
+        .strip_prefix(STAMP_PREFIX)
+        .and_then(|s| s.split_once('\n'))
+    else {
+        return false;
+    };
+    let mut numbers = legacy.split('.');
+    (0..3).all(|_| {
+        numbers
+            .next()
+            .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+    }) && numbers.next().is_none()
+        && wanted
+            .split_once('\n')
+            .is_some_and(|(_, current)| hashes == current)
+}
+
+fn fresh_stamp(path: &Path, wanted: &str) -> bool {
+    std::fs::read_to_string(path).is_ok_and(|record| stamp_matches(&record, wanted))
+}
+
+fn cache_write_error(path: &Path, error: std::io::Error) -> std::io::Error {
+    std::io::Error::new(
+        error.kind(),
+        format!("cannot update font cache at {}: {error}", path.display()),
+    )
+}
+
+fn remove_stale(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(cache_write_error(path, e)),
+    }
+}
+
+fn make_font(
+    cache_root: &Path,
+    t: FontType,
+    source: &Source,
+    charset: Charset,
+    table: &str,
+) -> Result<Vec<u8>, BoxError> {
+    relift_switch_fonts::instance(
+        &fetch(cache_root, source)?,
+        &charset.code_points(table),
+        relift_switch_fonts::WEIGHT,
+    )
+    .map_err(|e| format!("the {} fallback font from {}: {e}", t.name(), source.name).into())
+}
+
 /// Makes the fallback of each type in `types` into `out`, unless the one
-/// there was made by this relift from the same sources; returns the types
-/// made or kept.
+/// there has the same format and source hashes; returns the types made or kept.
 ///
 /// # Errors
 ///
@@ -193,27 +252,30 @@ pub fn fallback(
         .filter_map(|&t| fallback_of(t).map(|(s, c)| (t, s, c)))
         .collect();
     let path = |t: FontType| out.join(format!("{}.ttf", t.index()));
-    let fresh = std::fs::read_to_string(&stamp_file).is_ok_and(|s| s == stamp());
-    if wanted.is_empty() || fresh && wanted.iter().all(|(t, _, _)| path(*t).is_file()) {
+    let expected = stamp();
+    let fresh = fresh_stamp(&stamp_file, &expected);
+    if wanted.is_empty() {
+        return Ok(Vec::new());
+    }
+    if fresh && wanted.iter().all(|(t, _, _)| path(*t).is_file()) {
+        crate::runtime_notices::stage_font_dir(out)?;
         return Ok(wanted.iter().map(|w| w.0).collect());
     }
-    let table = String::from_utf8(fetch(cache_root, &relift_switch_fonts::JIS_X_0213)?)?;
-    std::fs::create_dir_all(out)?;
+    std::fs::create_dir_all(out).map_err(|e| cache_write_error(out, e))?;
     if !fresh {
-        let _ = std::fs::remove_file(&stamp_file);
+        remove_stale(&stamp_file)?;
     }
+    let table = String::from_utf8(fetch(cache_root, &relift_switch_fonts::JIS_X_0213)?)?;
     let mut made = Vec::new();
     for (t, source, charset) in wanted {
-        let font = relift_switch_fonts::instance(
-            &fetch(cache_root, &source)?,
-            &charset.code_points(&table),
-            relift_switch_fonts::WEIGHT,
-        )
-        .map_err(|e| format!("the {} fallback font from {}: {e}", t.name(), source.name))?;
-        relift_cache::write_if_changed(&path(t), &font)?;
+        let font = make_font(cache_root, t, &source, charset, &table)?;
+        let dest = path(t);
+        relift_cache::write_if_changed(&dest, &font).map_err(|e| cache_write_error(&dest, e))?;
         made.push(t);
     }
-    relift_cache::write_if_changed(&stamp_file, stamp().as_bytes())?;
+    crate::runtime_notices::stage_font_dir(out)?;
+    relift_cache::write_if_changed(&stamp_file, expected.as_bytes())
+        .map_err(|e| cache_write_error(&stamp_file, e))?;
     Ok(made)
 }
 
@@ -237,26 +299,50 @@ pub fn menu_font(cache_root: &Path, dir: &Path) -> Result<PathBuf, BoxError> {
             .join(relift_switch_fonts::NOTO_TAG)
             .join("ui")
     };
-    let fresh = |d: &Path| {
-        std::fs::read_to_string(d.join("fallback.stamp")).is_ok_and(|s| s == stamp())
-            && d.join(format!("{}.ttf", FontType::Standard.index()))
-                .is_file()
-    };
-    let made = match shared_cache().map(|s| ui(&s)) {
-        Some(d) if !fresh(&ui(cache_root)) && fresh(&d) => d,
-        _ => {
-            let d = ui(cache_root);
-            fallback(cache_root, &d, &[FontType::Standard])?;
-            d
+    let standard = FontType::Standard;
+    let name = format!("{}.ttf", standard.index());
+    let wanted = stamp();
+    let local = ui(cache_root);
+    let shared = shared_cache().filter(|s| s != cache_root).map(|s| ui(&s));
+    let caches = std::iter::once(&local).chain(shared.as_ref());
+    let ready = caches
+        .clone()
+        .find(|d| fresh_stamp(&d.join("fallback.stamp"), &wanted) && d.join(&name).is_file());
+    let font = if let Some(d) = ready {
+        std::fs::read(d.join(&name))?
+    } else {
+        let mut made = None;
+        for d in caches {
+            match fallback(cache_root, d, &[standard]) {
+                Ok(_) => {
+                    made = Some(d);
+                    break;
+                }
+                Err(e)
+                    if e.downcast_ref::<std::io::Error>().is_some_and(|e| {
+                        matches!(
+                            e.kind(),
+                            std::io::ErrorKind::PermissionDenied
+                                | std::io::ErrorKind::ReadOnlyFilesystem
+                        )
+                    }) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        if let Some(d) = made {
+            std::fs::read(d.join(&name))?
+        } else {
+            let table = String::from_utf8(fetch(cache_root, &relift_switch_fonts::JIS_X_0213)?)?;
+            let (source, charset) =
+                fallback_of(standard).ok_or("the standard fallback has no source")?;
+            make_font(cache_root, standard, &source, charset, &table)?
         }
     };
-    let font = std::fs::read(made.join(format!("{}.ttf", FontType::Standard.index())))?;
     let out = dir.join(DIR);
-    std::fs::create_dir_all(&out)?;
-    relift_cache::write_if_changed(
-        &out.join(format!("{}.ttf", FontType::Standard.index())),
-        &font,
-    )?;
+    crate::runtime_notices::stage_font_dir(&out)?;
+    let font_path = out.join(name);
+    relift_cache::write_if_changed(&font_path, &font)
+        .map_err(|e| format!("{}: {e}", font_path.display()))?;
     Ok(out)
 }
 
@@ -384,7 +470,124 @@ mod tests {
         );
         assert_eq!(std::fs::read(out.join("4.ttf")).unwrap(), b"made before");
         assert!(!tmp.join("sdk").exists());
+        assert_canonical_ofl(&out);
         std::fs::remove_dir_all(&tmp).expect("cleanup");
+    }
+
+    fn assert_canonical_ofl(out: &Path) {
+        let actual = std::fs::read(out.join("NotoCJK-LICENSE")).expect("missing font OFL sidecar");
+        assert!(actual == include_bytes!("../../../runtime/assets/settings/NotoCJK-LICENSE"));
+    }
+
+    #[test]
+    fn standalone_menu_font_repairs_receipts_on_reuse() {
+        let tmp = scratch("standalone-menu");
+        let standard = include_bytes!("../../../runtime/assets/settings/0.ttf");
+        let cache = tmp
+            .join("sdk/fonts")
+            .join(relift_switch_fonts::NOTO_TAG)
+            .join("ui");
+        std::fs::create_dir_all(&cache).unwrap();
+        relift_cache::write_if_changed(&cache.join("0.ttf"), standard).unwrap();
+        relift_cache::write_if_changed(&cache.join("fallback.stamp"), stamp().as_bytes()).unwrap();
+        let build = tmp.join("standalone");
+        let out = menu_font(&tmp, &build).unwrap();
+        assert_eq!(out, build.join(DIR));
+        assert!(std::fs::read(out.join("0.ttf")).unwrap() == standard);
+        assert_canonical_ofl(&out);
+        let receipt = out.join("GAME-FONT-NOTICES");
+        assert!(
+            std::fs::read(&receipt).unwrap()
+                == include_bytes!("../../../runtime/assets/settings/GAME-FONT-NOTICES")
+        );
+
+        std::fs::remove_file(&receipt).unwrap();
+        relift_cache::write_if_changed(&out.join("NotoCJK-LICENSE"), b"stale").unwrap();
+        assert_eq!(menu_font(&tmp, &build).unwrap(), out);
+        assert!(std::fs::read(out.join("0.ttf")).unwrap() == standard);
+        assert_canonical_ofl(&out);
+        assert!(
+            std::fs::read(receipt).unwrap()
+                == include_bytes!("../../../runtime/assets/settings/GAME-FONT-NOTICES")
+        );
+        let mut files: Vec<_> = std::fs::read_dir(&out)
+            .unwrap()
+            .map(|f| f.unwrap().file_name().into_string().unwrap())
+            .collect();
+        files.sort();
+        assert_eq!(files, ["0.ttf", "GAME-FONT-NOTICES", "NotoCJK-LICENSE"]);
+        assert!(!build.join("licenses").exists());
+        std::fs::remove_dir_all(&tmp).expect("cleanup");
+    }
+
+    #[test]
+    fn stamps_from_before_name_preservation_are_stale() {
+        let wanted = stamp();
+        let (header, hashes) = wanted.split_once('\n').unwrap();
+        for stale in ["relift-switch-fonts v1", "relift-switch-fonts 0.1.0"] {
+            assert!(!stamp_matches(&format!("{stale}\n{hashes}"), &wanted));
+        }
+        assert_eq!(header, "relift-switch-fonts v2");
+        assert!(stamp_matches(&wanted, &wanted));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn matching_read_only_cache_needs_no_writes() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = scratch("read-only-fresh");
+        let out = tmp.join("fonts");
+        std::fs::create_dir(&out).unwrap();
+        let file = out.join("fallback.stamp");
+        let wanted = stamp();
+        relift_cache::write_if_changed(&out.join("4.ttf"), b"made before").unwrap();
+        relift_cache::write_if_changed(&file, wanted.as_bytes()).unwrap();
+        relift_cache::write_if_changed(
+            &out.join("GAME-FONT-NOTICES"),
+            include_bytes!("../../../runtime/assets/settings/GAME-FONT-NOTICES"),
+        )
+        .unwrap();
+        relift_cache::write_if_changed(
+            &out.join("NotoCJK-LICENSE"),
+            include_bytes!("../../../runtime/assets/settings/NotoCJK-LICENSE"),
+        )
+        .unwrap();
+        std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let result = fallback(&tmp, &out, &[FontType::Korean]);
+        std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(result.unwrap(), vec![FontType::Korean]);
+        assert_eq!(std::fs::read(out.join("4.ttf")).unwrap(), b"made before");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), wanted);
+        assert!(!tmp.join("sdk").exists());
+        std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_to_overwrite_a_stale_read_only_stamp_with_its_path() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = scratch("read-only-stale");
+        let out = tmp.join("fonts");
+        std::fs::create_dir(&out).unwrap();
+        let stamp_file = out.join("fallback.stamp");
+        let stale = stamp().replacen(relift_switch_fonts::NOTO_JP.sha256, &"0".repeat(64), 1);
+        relift_cache::write_if_changed(&stamp_file, stale.as_bytes()).unwrap();
+        std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o555)).unwrap();
+        if std::fs::create_dir(out.join("permission-probe")).is_ok() {
+            std::fs::remove_dir_all(&tmp).unwrap();
+            return;
+        }
+        let result = fallback(&tmp, &out, &[FontType::Standard]);
+        std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(std::fs::read_to_string(&stamp_file).unwrap(), stale);
+        let err = result.unwrap_err();
+        assert!(
+            err.to_string().contains(stamp_file.to_str().unwrap()),
+            "{err}"
+        );
+        std::fs::remove_dir_all(&tmp).unwrap();
     }
 
     #[test]

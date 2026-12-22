@@ -130,6 +130,7 @@ RL_RUNTIME_API void rl_wasm_table_set(rl_ctx *c, uint64_t t, uint64_t i, uint64_
 RL_RUNTIME_API void rl_wasm_table_init(rl_ctx *c, uint64_t t, uint64_t k, uint64_t d, uint64_t s, uint64_t n);
 /** @brief table.copy after the lifted code checked both ranges: n elements of table st from s to table dt at d. */
 RL_RUNTIME_API void rl_wasm_table_copy(rl_ctx *c, uint64_t dt, uint64_t st, uint64_t d, uint64_t s, uint64_t n);
+RL_RUNTIME_API void rl_wasm_table_fill(rl_ctx *c, uint64_t t, uint64_t d, uint64_t v, uint64_t n, uint64_t external);
 
 /** @brief Selectors of the atomic helpers below, as relift-emit names them. */
 #define RL_ORD_PLAIN 0

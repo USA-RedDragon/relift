@@ -119,6 +119,43 @@ static int wrap(const char *s, float size, float maxw, float k, char lines[][LIN
 
 static float tw(const char *s, float size, bool bold, float k) { return rl_wu_text_width(s, size * k, bold) / k; }
 
+/** @brief Slider help wraps within the track width; long words break at a UTF-8 code point. */
+static int slider_lines(const char *s, float width, float k, char lines[LINES_MAX][LINE_LEN])
+{
+    int n = 0;
+    while (*s && n < LINES_MAX) {
+        while (*s == ' ')
+            s++;
+        if (!*s)
+            break;
+        const char *end = s, *space = NULL;
+        char *line = lines[n];
+        while (*end) {
+            const char *next = end + 1;
+            while (((unsigned char)*next & 0xc0u) == 0x80u)
+                next++;
+            size_t size = (size_t)(next - s);
+            if (size >= LINE_LEN)
+                break;
+            if (*end == ' ')
+                space = end;
+            memcpy(line, s, size);
+            line[size] = 0;
+            if (tw(line, 30, false, k) > width)
+                break;
+            end = next;
+        }
+        if (end == s)
+            break; /* Even one glyph cannot fit in this layout. */
+        if (*end && space && space > s)
+            end = space;
+        line[end - s] = 0;
+        n++;
+        s = end;
+    }
+    return n;
+}
+
 /** @brief The height of a row at width w (units), laid out like the mockups' row(). */
 static float row_height(const row *r, float w, float k)
 {
@@ -147,7 +184,10 @@ static float row_height(const row *r, float w, float k)
     case K_HERO:
         return 240;
     case K_SLIDER: {
-        float h = 56 + (r->sub[0] ? 48 : 0) + 56 + 46;
+        int n = slider_lines(r->sub, w - 88, k, l);
+        float h = 56 + (n ? 48 + (float)(n - 1) * 40 : 0) + 56 + 46;
+        if (r->stack_value)
+            h += 48;
         return h + (r->npills ? 54 : 0);
     }
     default:
@@ -811,7 +851,28 @@ static void draw_card(const dc *d, const row *r)
     snprintf(g_info.label_text, sizeof g_info.label_text, "%s", label);
 }
 
-/** @brief A row (the mockups' row(), slider(), note(), banner() and the bindings table). */
+static bool editing_row(const row *rows, int n)
+{
+    return M->editing && !M->dialog && !M->sidebar && M->focus >= 0 && M->focus < n &&
+           rows[M->focus].kind == K_SLIDER;
+}
+
+/** @brief The controls shown in the footer while a slider is being edited. */
+static void edit_hint(const dc *d, float x, float y, float width)
+{
+    const char *change = "Left/Right: change", *keep = "Confirm: keep", *cancel = "Back: cancel";
+    float a = tw(change, 28, true, d->k), b = tw(keep, 28, false, d->k), c = tw(cancel, 28, false, d->k);
+    if (a + b + c + 80 <= width) {
+        text(d, x, y, change, 28, d->c->text, AL, true);
+        text(d, x + a + 40, y, keep, 28, d->c->sub, AL, false);
+        text(d, x + a + b + 80, y, cancel, 28, d->c->sub, AL, false);
+    } else {
+        text(d, x, y - 20, change, 28, d->c->text, AL, true);
+        text(d, x, y + 20, keep, 28, d->c->sub, AL, false);
+        text(d, x + b + 30, y + 20, cancel, 28, d->c->sub, AL, false);
+    }
+}
+
 static void draw_row(const dc *d, const row *r, int index, bool focus)
 {
     const pal *c = d->c;
@@ -911,20 +972,37 @@ static void draw_row(const dc *d, const row *r, int index, bool focus)
     case K_SLIDER: {
         rect(d, x, y, w, h, 28, c->card, 1, ring, rsw);
         text(d, x + 44, y + 56, r->title, 40, c->text, AL, false);
-        text(d, x + w - 44, y + 56, r->value, 34, r->locked ? c->sub : c->acc, AR, false);
+        if (!r->stack_value)
+            text(d, x + w - 44, y + 56, r->value, 34, r->locked ? c->sub : c->acc, AR, false);
         float yy = y + 56;
-        if (*r->sub) {
+        if (r->stack_value) {
             yy += 48;
-            text(d, x + 44, yy, r->sub, 30, c->sub, AL, false);
+            text(d, x + 44, yy, r->value, 34, r->locked ? c->sub : c->acc, AL, false);
+        }
+        int sn = slider_lines(r->sub, w - 88, k, l);
+        for (int i = 0; i < sn; i++) {
+            yy += i ? 40 : 48;
+            text(d, x + 44, yy, l[i], 30, c->sub, AL, false);
         }
         float ty = yy + 56, f = r->frac < 0 ? 0 : r->frac > 1 ? 1 : r->frac;
-        rect(d, x + 44, ty - 7, w - 88, 14, 7, c->track, 1, 0, 0);
-        rect(d, x + 44, ty - 7, (w - 88) * f, 14, 7, c->acc, 1, 0, 0);
-        circle(d, x + 44 + (w - 88) * f, ty, 22, c->acc, 1, 0, 0);
+        bool edit = focus && M->editing && w > 170;
+        if (focus && M->editing)
+            rect(d, x - 10, y - 10, w + 20, h + 20, 36, 0, 0, c->acc, 3);
+        float inset = edit ? 85 : 44;
+        float track = w - 2 * inset;
+        if (edit) {
+            chevron(d, x + 57, ty, c->acc, true);
+            chevron(d, x + w - 44, ty, c->acc, false);
+        }
+        uint32_t ink = r->locked ? c->sub : c->acc;
+        rect(d, x + inset, ty - 7, track, 14, 7, c->track, 1, 0, 0);
+        rect(d, x + inset, ty - 7, track * f, 14, 7, ink, 1, 0, 0);
+        circle(d, x + inset + track * f, ty, 22, ink, 1, 0, 0);
         float px = x + 44;
         for (int i = 0; i < r->npills; i++)
             px += pill(d, px, ty + 34, r->pills[i]) + 14;
-        add_hit(d, x, y, w, h, H_ROW, index);
+        if (focusable(r))
+            add_hit(d, x, y, w, h, H_ROW, index);
         return;
     }
     default:
@@ -1027,12 +1105,15 @@ static void draw_pause(float k, float uw, float uh)
 {
     pitem it[6];
     int n = pause_items(it);
-    static const char *const h1[] = { "F1", "or Home button opens this" };
-    static const char *const h2[] = { "Minus + Plus", "held 1 second, on pads with no Home button" };
+    const char *pad = rl_menu_pad_shortcut();
+    const char *h1[] = { "F1", pad ? pad : "opens this" };
+    const char *action = NULL;
+    const char *extra = rl_menu_extra_shortcut(&action);
+    const char *h2[] = { extra, action };
     float w = 1000;
     float l1 = tw(h1[0], 28, true, k) + 28 + 12 + tw(h1[1], 28, false, k);
-    float l2 = tw(h2[0], 28, true, k) + 28 + 12 + tw(h2[1], 28, false, k);
-    bool one = l1 + 40 + l2 <= uw - 80;
+    float l2 = extra ? 40 + tw(h2[0], 28, true, k) + 28 + 12 + tw(h2[1], 28, false, k) : 0;
+    bool one = !extra || l1 + l2 <= uw - 80;
     float hint_h = M->keyboard ? (one ? 40 : 90) : 0;
     float h = 230 + (float)n * 140 + 40;
     float total = h + (M->keyboard ? 40 + hint_h : 0);
@@ -1041,7 +1122,7 @@ static void draw_pause(float k, float uw, float uh)
         k = (float)M->h / need;
         uw = (float)M->w / k;
         uh = (float)M->h / k;
-        one = l1 + 40 + l2 <= uw - 80;
+        one = !extra || l1 + l2 <= uw - 80;
         hint_h = M->keyboard ? (one ? 40 : 90) : 0;
     }
     g_pause_hint_lines = M->keyboard ? (one ? 1 : 2) : 0;
@@ -1063,11 +1144,12 @@ static void draw_pause(float k, float uw, float uh)
     if (M->keyboard) {
         float hy = y + h + 40;
         if (one) {
-            hints(&d, uw / 2 - (l1 + 40 + l2) / 2, hy, h1, 2);
-            hints(&d, uw / 2 - (l1 + 40 + l2) / 2 + l1 + 40, hy, h2, 2);
+            hints(&d, uw / 2 - (l1 + l2) / 2, hy, h1, 2);
+            if (extra)
+                hints(&d, uw / 2 - (l1 + l2) / 2 + l1 + 40, hy, h2, 2);
         } else {
             hints(&d, uw / 2 - l1 / 2, hy, h1, 2);
-            hints(&d, uw / 2 - l2 / 2, hy + 50, h2, 2);
+            hints(&d, uw / 2 - (l2 - 40) / 2, hy + 50, h2, 2);
         }
     }
 }
@@ -1095,18 +1177,27 @@ static void draw_two_pane(float k, float uw, float uh, row *rows, int n, const c
     char ml[LINES_MAX][LINE_LEN];
     int nm = msg ? wrap(msg, 30, cw - 20, k, ml, LINES_MAX) : 0;
     ty += (float)nm * 42 + (nm ? 20 : 0);
-    float bottom = layout(rows, n, cx, ty, cw, ncols, k);
+    layout(rows, n, cx, ty, cw, ncols, k);
     float sy = scroll_top(rows, n, ty);
+    float right = cx, bottom = sy;
+    for (int i = 0; i < n; i++) {
+        if (rows[i].pin)
+            continue;
+        right = fmaxf(right, rows[i].x + rows[i].w);
+        bottom = fmaxf(bottom, rows[i].y + rows[i].h);
+    }
     /* keep the focused row in sight */
+    bool editing = editing_row(rows, n);
+    float clear = editing ? 24 : 0;
     float view = foot - 20 - sy;
     if (!M->sidebar && M->focus >= 0 && M->focus < n && !rows[M->focus].pin) {
         const row *r = &rows[M->focus];
-        if (r->y + r->h - M->scroll > sy + view)
-            M->scroll = r->y + r->h - sy - view;
+        if (r->y + r->h - M->scroll > sy + view - clear)
+            M->scroll = r->y + r->h - sy - view + clear;
         if (r->y - M->scroll < sy)
             M->scroll = r->y - sy;
     }
-    float most = bottom - sy - view;
+    float most = bottom - sy - view + clear;
     if (M->scroll > most)
         M->scroll = most;
     if (M->scroll < 0)
@@ -1123,10 +1214,26 @@ static void draw_two_pane(float k, float uw, float uh, row *rows, int n, const c
             draw_row(&d, &rows[i], i, !M->sidebar && !M->dialog && i == M->focus);
     fill_px(0, (int32_t)(foot * k), (int32_t)M->w, (int32_t)M->h, c->bg, 1);
     fill_px(0, 0, (int32_t)(sw * k), (int32_t)M->h, c->bg, 1);
-    if (bottom - M->scroll > foot)
-        for (int i = 0; i < 12; i++)
-            fill_px((int32_t)((sw + 2) * k), (int32_t)((foot - 120 + (float)i * 10) * k), (int32_t)M->w,
-                    (int32_t)((foot - 110 + (float)i * 10) * k), c->bg, (float)(i + 1) / 13.0f);
+    float fade = foot - 120;
+    if (!M->sidebar && M->focus >= 0 && M->focus < n) {
+        const row *r = &rows[M->focus];
+        fade = fmaxf(fade, r->y + r->h - (r->pin ? 0 : M->scroll) + 4);
+    }
+    if (bottom - M->scroll > foot && !editing)
+        for (int i = 0; i < 12; i++) {
+            float y = foot - 120 + (float)i * 10;
+            if (y >= fade)
+                fill_px((int32_t)((sw + 2) * k), (int32_t)(y * k), (int32_t)M->w, (int32_t)((y + 10) * k),
+                        c->bg, (float)(i + 1) / 13.0f);
+        }
+    if (most > 0 && view > clear) {
+        float u = uh / 1080, x = right + 15 * u, width = 12 * u * (ncols == 1 ? 1.28f : 1);
+        float inset = ncols == 2 ? 2 : 0;
+        float top = sy - 12 + inset, span = foot - inset - top, all = bottom - sy;
+        rect(&d, x, top, width, span, 7 * u, M->dark ? 0x414956 : c->track, 1, 0, 0);
+        rect(&d, x, top + span * M->scroll / all, width, span * (view - clear) / all, 7 * u,
+             M->dark ? 0x89b4ff : c->acc, 1, 0, 0);
+    }
     /* top bar: the game's icon and name from its own data, and the way back */
     float nx = M->icon ? 160 : 40;
     if (M->icon)
@@ -1187,7 +1294,9 @@ static void draw_two_pane(float k, float uw, float uh, row *rows, int n, const c
         for (int i = 0; i < 6; i += 2)
             kbw += tw(pad0[i], 28, true, k) + 28 + 12 + tw(pad0[i + 1], 28, false, k) + 40;
     }
-    if (M->keyboard && kbw > uw) {
+    if (editing) {
+        edit_hint(&d, 40, foot + 50, uw - 80);
+    } else if (M->keyboard && kbw > uw) {
         static const char *const kb[] = { "updown", "Move", "Enter", "Choose", "Esc", "Back", "Tab", "Pages" };
         hints(&d, 40, foot + 50, kb, 8);
     } else if (M->keyboard) {
@@ -1212,10 +1321,11 @@ static void draw_portrait(float k, float uw, float uh, row *rows, int n, const c
     const pal *c = P();
     dc d = { k, 0, c };
     fill_px(0, 0, (int32_t)M->w, (int32_t)M->h, c->bg, 1);
-    float top = 70, cy0 = top + 170, foot = uh - 40;
+    bool editing = editing_row(rows, n);
+    float top = 70, cy0 = top + 170, foot = uh - 40 - (editing ? 110 : 0);
     float bottom = layout(rows, n, 40, cy0, uw - 80, 1, k);
     float sy = scroll_top(rows, n, cy0);
-    float view = foot - sy;
+    float view = foot - sy - (editing ? 24 : 0);
     if (M->focus >= 0 && M->focus < n && !rows[M->focus].pin) {
         const row *r = &rows[M->focus];
         if (r->y + r->h - M->scroll > sy + view)
@@ -1243,10 +1353,208 @@ static void draw_portrait(float k, float uw, float uh, row *rows, int n, const c
     }
     text(&d, back ? 100 : 50, top + 70, title, 52, c->text, AL, true);
     fill_px(0, (int32_t)((top + 130) * k), (int32_t)M->w, (int32_t)((top + 132) * k), c->line, 1);
+    if (editing) {
+        fill_px(0, (int32_t)(foot * k), (int32_t)M->w, (int32_t)M->h, c->bg, 1);
+        fill_px(0, (int32_t)(foot * k), (int32_t)M->w, (int32_t)((foot + 2) * k), c->line, 1);
+        edit_hint(&d, 40, foot + 55, uw - 80);
+    }
     if (M->dialog)
         draw_dialog(&d, uw, uh);
 }
 
+
+/** @brief Measures and paints the same card; narrow cards may put the value below the name. */
+static float graphics_card(const dc *d, row *r, int index, bool phone, bool draw)
+{
+    const pal *c = d->c;
+    bool radio = r->kind == K_RADIO, arrow_right = !radio && !r->locked;
+    float x = r->x, y = r->y, w = r->w;
+    if (r->kind == K_LABEL) {
+        if (draw)
+            text(d, x, y + 23, r->title, 17, c->sub, AL, true);
+        return 40;
+    }
+    float pad = phone ? 15 : 21.6f, diameter = phone ? 19 : 21.4f;
+    float left = x + pad + (radio ? diameter + (phone ? 12 : 16) : 0);
+    float right = x + w - pad - (arrow_right ? (phone ? 27 : 31) : 0);
+    float width = right - left;
+    float name = phone ? 17.28f : 19.68f, desc = phone ? 14.4f : 15.2f;
+    float value = radio ? (phone ? 12.2f : 13.92f) : (phone ? 16 : 17.28f);
+    const char *v = radio ? (r->locked ? "Unavailable" : r->selected ? "Selected" : "") :
+                    r->kind == K_ALLNAV ? "" : r->sub;
+    const char *help = radio || r->kind == K_ALLNAV ? r->sub : r->sub2;
+    char names[LINES_MAX][LINE_LEN], values[LINES_MAX][LINE_LEN], lines[LINES_MAX][LINE_LEN];
+    int nn = wrap(r->title, name, width, d->k, names, LINES_MAX);
+    int nv = wrap(v, value, width, d->k, values, LINES_MAX);
+    bool stack = nv && (nn > 1 || nv > 1 || tw(r->title, name, false, d->k) + tw(v, value, false, d->k) + 8 > width);
+    char phrase[LINE_LEN];
+    size_t len = strlen(help);
+    snprintf(phrase, sizeof phrase, "%.253s%s", help, len && !strchr(".!?", help[len - 1]) ? "." : "");
+    int nl = wrap(phrase, desc, width, d->k, lines, LINES_MAX);
+    bool next = false;
+    for (int i = 0; i < r->npills; i++)
+        next |= r->pills[i] == PL_NEXT || r->pills[i] == PL_PENDING;
+    float last = nl ? tw(lines[nl - 1], desc, false, d->k) : 0;
+    bool extra = next && (!nl || last + 12 + tw("Next start", 13, true, d->k) > width);
+    float head = 1.36f * (nn * name + (stack ? nv * value : 0)) + (stack ? 2.7f : 0);
+    float body = head + 5.2f + (nl + extra) * 1.36f * desc;
+    float h = fmaxf(phone ? 76 : 72, body + (phone ? 26.2f : 27.2f));
+    if (!draw)
+        return h;
+    bool focus = index == M->focus && !M->sidebar && !M->dialog && !r->locked;
+    uint32_t muted = M->dark ? 0xadb4bf : c->sub;
+    float inset = focus ? 1 : 0;
+    rect(d, x + inset, y + inset, w - 2 * inset, h - 2 * inset, 13, r->locked ? (M->dark ? 0x191c21 : c->card2) : c->card,
+         1, c->acc, focus ? 2 : 0);
+    if (radio) {
+        float cx = x + pad + diameter / 2;
+        circle(d, cx, y + h / 2, diameter / 2 - 1, 0, 0, r->selected ? c->acc : c->pic, 2);
+        if (r->selected)
+            circle(d, cx, y + h / 2, diameter / 2 - 5, c->acc, 1, 0, 0);
+    } else if (arrow_right) {
+        dc ch = { d->k / 2, d->dy * 2, c };
+        chevron(&ch, (x + w - pad - 3) * 2, (y + h / 2) * 2, c->acc, false);
+    }
+    float start = y + (h - body) / 2;
+    for (int i = 0; i < nn; i++)
+        text(d, left, start + (i + 0.5f) * 1.36f * name, names[i], name, r->locked ? muted : c->text, AL, false);
+    for (int i = 0; i < nv; i++) {
+        float cy = stack ? start + head - (nv - i - 0.5f) * value * 1.36f : start + name * 0.68f;
+        text(d, stack ? left : right, cy, values[i], value, r->locked ? muted : c->acc, stack ? AL : AR, false);
+    }
+    float cy = start + head + 5.2f + desc * 0.68f;
+    for (int i = 0; i < nl; i++)
+        text(d, left, cy + i * desc * 1.36f, lines[i], desc, muted, AL, false);
+    if (next)
+        text(d, left + (extra ? 0 : last + 12), cy + (nl + extra - 1) * desc * 1.36f, "Next start", 13, c->amber, AL, true);
+    return h;
+}
+
+static void graphics_chrome(const dc *d, float w, float top, float foot, float side)
+{
+    const pal *c = d->c;
+    uint32_t muted = M->dark ? 0xadb4bf : c->sub;
+    float pad = w * 0.0155f;
+    text(d, pad, top / 2 - 10, "relift", 20.16f, c->text, AL, true);
+    text(d, pad, top / 2 + 14, "Settings", 15, muted, AL, false);
+    const char *back = M->launcher ? "Start game" : "Back to game";
+    float bw = tw(back, 16, true, d->k) + 42;
+    button(d, w - pad - bw, top / 2 - 21, bw, 42, back, true, false, 16);
+    add_hit(d, w - pad - bw, top / 2 - 21, bw, 42, H_TOP, 0);
+    rect(d, 0, top - 1, w, 1, 0, c->line, 1, 0, 0);
+    rect(d, side - 1, top, 1, foot - top, 0, c->line, 1, 0, 0);
+    const char *names[PAGES_MAX];
+    int n = pages(names, PAGES_MAX);
+    float step = fminf(71.45f, (foot - top - 24) / n);
+    for (int i = 0; i < n; i++) {
+        float y = top + 18 + step * i, h = step - 6;
+        bool sel = i == M->page;
+        if (sel) {
+            rect(d, 13, y, side - 26, h, 12, c->card2, 1, c->acc, M->sidebar ? 2 : 0);
+            rect(d, 13, y + h / 4, 5, h / 2, 2.5f, c->acc, 1, 0, 0);
+        }
+        bool sub = step >= 60 && side > 230;
+        float size = fminf(18.4f, h * 0.72f);
+        text(d, 35, y + h / 2 - (sub ? 10 : 0), page_title(names[i]), size, c->text, AL, sel);
+        if (sub) {
+            const char *s = sub_of(names[i]);
+            if (tw(s, 13.92f, false, d->k) < side - 52)
+                text(d, 35, y + h / 2 + 13, s, 13.92f, muted, AL, false);
+        }
+        add_hit(d, 13, y, side - 26, h, H_PAGE, i);
+    }
+    rect(d, 0, foot, w, 1, 0, c->line, 1, 0, 0);
+    static const char *const hints_gfx[] = { "A", "Choose", "B", "Back", "L / R", "Pages" };
+    float x = pad;
+    for (int i = 0; i < 6; i += 2) {
+        float kw = tw(hints_gfx[i], 14.56f, true, d->k) + 18;
+        rect(d, x, foot + 12, kw, 27, 7, c->card2, 1, 0, 0);
+        text(d, x + kw / 2, foot + 25.5f, hints_gfx[i], 14.56f, c->text, AC, true);
+        x += kw + 10;
+        x += text(d, x, foot + 25.5f, hints_gfx[i + 1], 14.56f, c->body, AL, false) + 22;
+    }
+    const char *hint = *M->choice_key ? (rl_wu_has_font() ? "↑ ↓  Browse choices" : "Up/down: Browse choices")
+                                     : (rl_wu_has_font() ? "← →  Change choice" : "Left/right: Change choice");
+    text(d, w - pad, foot + 25.5f, hint, 14.56f, muted, AR, false);
+}
+
+static void draw_graphics(row *rows, int n, const char *title)
+{
+    const pal *c = P();
+    bool phone = portrait() || M->w <= 760;
+    float k = M->scale > 0 ? M->scale * 2 : phone ? 1 : fminf(1.5625f, fmaxf(1, M->w / 1280.0f));
+    k = fminf(k, fminf(M->w / (phone ? 320.0f : 761.0f), M->h / 325.0f));
+    float w = M->w / k, h = M->h / k;
+    dc d = { k, 0, c };
+    float top = phone ? 0 : fmaxf(72, fminf(122, h * 0.094f));
+    float foot = phone ? h : h - 51.2f, side = phone ? 0 : w * 0.2345f;
+    float pad = phone ? 15 : fminf(56, fmaxf(20, w * 0.0274f));
+    float x = side + pad, width = w - x - pad;
+    bool back = phone || *M->choice_key;
+    float indent = phone ? 28 : back ? 35 : 0;
+    float heading = phone ? 23.04f : 27.2f, small = phone ? 12.64f : 15.2f;
+    float desc = phone ? 14.4f : 15.36f, bar = back ? 44 : 34;
+    char gpu[LINES_MAX][LINE_LEN], summary[LINES_MAX][LINE_LEN];
+    int ng = *M->adapter ? wrap(M->adapter, small, width * 0.4f, k, gpu, LINES_MAX) : 0;
+    float gw = 0;
+    for (int i = 0; i < ng; i++)
+        gw = fmaxf(gw, tw(gpu[i], small, false, k));
+    float title_width = width - indent - gw - 6;
+    float measured = tw(title, heading, true, k);
+    if (measured > title_width)
+        heading *= title_width / measured;
+    bar = fmaxf(bar, ng * 1.36f * small);
+    float cy = top + (phone ? 10.72f : 18.88f) + bar / 2;
+    int ns = wrap(M->summary, desc, width - (phone ? 12 : 0), k, summary, LINES_MAX);
+    float sy = cy + bar / 2 + (phone ? 3.68f : 7.36f);
+    float start = sy + ns * desc * 1.36f + (phone ? 14.16f : 19.6f);
+    float bottom = start;
+    for (int i = 0; i < n; i++) {
+        row *r = &rows[i];
+        r->x = x;
+        r->y = bottom;
+        r->w = width;
+        r->h = graphics_card(&d, r, i, phone, false);
+        bottom += r->h + (phone ? 10 : 10.4f);
+    }
+    if (!M->sidebar && M->focus >= 0 && M->focus < n) {
+        const row *r = &rows[M->focus];
+        M->scroll = fminf(r->y - start, fmaxf(M->scroll, r->y + r->h - foot + 6));
+    }
+    M->scroll = fmaxf(0, fminf(M->scroll, bottom - foot));
+    d.dy = -M->scroll;
+    fill_px(0, 0, M->w, M->h, c->bg, 1);
+    for (int i = 0; i < n; i++) {
+        row *r = &rows[i];
+        float first = fmaxf(start - 2, r->y + d.dy), last = fminf(foot, r->y + d.dy + r->h);
+        if (first >= last)
+            continue;
+        graphics_card(&d, r, i, phone, true);
+        if (focusable(r) && !M->dialog)
+            add_hit(&d, x, first - d.dy, width, last - first, H_ROW, i);
+    }
+    d.dy = 0;
+    fill_px(0, 0, M->w, (int32_t)((start - 2) * k), c->bg, 1);
+    fill_px(0, (int32_t)(foot * k), M->w, M->h, c->bg, 1);
+    if (!phone)
+        graphics_chrome(&d, w, top, foot, side);
+    if (back) {
+        dc ch = { k / 2, 0, c };
+        chevron(&ch, (x + 12) * 2, cy * 2, c->text, true);
+        add_hit(&d, x - 10, cy - 22, indent + 20, 44, H_BACKARROW, 0);
+    }
+    text(&d, x + indent, cy, title, heading, c->text, AL, true);
+    uint32_t muted = M->dark ? 0xadb4bf : c->sub;
+    for (int i = 0; i < ng; i++)
+        text(&d, w - pad, cy + (i + 0.5f - ng / 2.0f) * small * 1.36f, gpu[i], small, muted, AR, false);
+    for (int i = 0; i < ns; i++)
+        text(&d, x, sy + (i + 0.5f) * desc * 1.36f, summary[i], desc, muted, AL, false);
+    if (M->dialog) {
+        g_nhits = 0;
+        dc dialog = { k / 2, 0, c };
+        draw_dialog(&dialog, w * 2, h * 2);
+    }
+}
 
 /* ---- licenses: the approved runtime list and full-text reader */
 
@@ -1897,7 +2205,9 @@ static void p_draw_settings(rl_menu_model *m, row *rows, int n, const char *titl
     g_rows = rows;
     g_nrows = n;
     float uw, uh, k = unit(&uw, &uh);
-    if (portrait())
+    if (M->graphics)
+        draw_graphics(rows, n, title);
+    else if (portrait())
         draw_portrait(k, uw, uh, rows, n, title);
     else
         draw_two_pane(k, uw, uh, rows, n, title, two_ok);

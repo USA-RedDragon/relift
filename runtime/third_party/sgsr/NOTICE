@@ -1,6 +1,6 @@
 Provenance of the Snapdragon Game Super Resolution pass (runtime/core/shaders/sgsr.comp)
 
-sgsr1_shader_mobile.frag and LICENSE are the files of
+sgsr1_shader_mobile.frag and the original LICENSE are the files of
 https://github.com/SnapdragonGameStudios/snapdragon-gsr (sgsr/v1/include/glsl/
 and LICENSE) at commit d926f074bcb9d714e179f1ce0fcb9ee2eeb5074e, unchanged
 (SHA-256: sgsr1_shader_mobile.frag 93e8db987dc79f62e68805f968d63989e5d50daebe4d040e4c7104047ad49139,
@@ -14,3 +14,15 @@ the viewport constants taken from the rectangles.
 Snapdragon Game Super Resolution 1 is offered under the BSD 3-Clause license,
 whose text is in LICENSE beside this file (Copyright (c) 2023, Qualcomm
 Innovation Center, Inc.).
+
+Snapdragon Game Super Resolution 2: runtime/core/shaders/sgsr2_convert.comp and
+sgsr2_upscale.comp adapt the same commit's sgsr/v2/include/glsl_2_pass_cs/
+shaders of the same names. Copyright (c) 2024, Qualcomm Innovation Center,
+Inc. All rights reserved. BSD-3-Clause. The shared LICENSE adds this second
+copyright to the upstream text for distribution with both versions.
+
+The Vulkan port uses relift's decoded motion, jitter, depth direction and
+reset signal, clamps taps to the active input rectangle, estimates camera
+stillness per pixel, and uses a bounded inverse tonemap without a fixed
+600-nit bias. It combines the repeated taps into a loop. No Activate pass
+is needed in this variant.

@@ -412,11 +412,11 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "relift-cache"
-version = "0.1.0"
+version = "0.0.0"
 
 [[package]]
 name = "relift-check"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "relift-cache",
  "relift-cpu-arm64",
@@ -433,7 +433,7 @@ dependencies = [
 
 [[package]]
 name = "relift-cpu-arm64"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "relift-guest",
  "relift-ir",
@@ -443,14 +443,14 @@ dependencies = [
 
 [[package]]
 name = "relift-cpu-mips"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "relift-ir",
 ]
 
 [[package]]
 name = "relift-cpu-sm83"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "relift-guest",
  "relift-ir",
@@ -458,7 +458,7 @@ dependencies = [
 
 [[package]]
 name = "relift-cpu-z80"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "relift-guest",
  "relift-ir",
@@ -466,30 +466,33 @@ dependencies = [
 
 [[package]]
 name = "relift-diff"
-version = "0.1.0"
+version = "0.0.0"
 
 [[package]]
 name = "relift-guest"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "relift-ir",
 ]
 
 [[package]]
 name = "relift-ir"
-version = "0.1.0"
+version = "0.0.0"
 
 [[package]]
 name = "relift-native"
-version = "0.1.0"
+version = "0.0.0"
 
 [[package]]
 name = "relift-proc"
-version = "0.1.0"
+version = "0.0.0"
+dependencies = [
+ "nix",
+]
 
 [[package]]
 name = "relift-rtables"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "relift-ir",
 ]

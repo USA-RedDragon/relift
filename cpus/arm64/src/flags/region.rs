@@ -125,6 +125,44 @@ pub struct Program {
     pub starts: BTreeSet<u64>,
 }
 
+impl Program {
+    pub fn resolve_return_observations(
+        &mut self,
+        returned: &BTreeMap<u64, BTreeSet<u64>>,
+        exported: impl IntoIterator<Item = u64>,
+    ) {
+        if returned.is_empty() {
+            return;
+        }
+        let exported: BTreeSet<_> = exported.into_iter().collect();
+        let mut tail = BTreeSet::new();
+        let mut unresolved = false;
+        for b in self.fns.iter().flat_map(|f| &f.blocks) {
+            match &b.end {
+                End::Exit(Targets::Known(ts)) => tail.extend(ts.iter().copied()),
+                End::Call(Targets::Unknown) | End::Exit(Targets::Unknown) => unresolved = true,
+                _ => {}
+            }
+        }
+        for &entry in returned.values().flatten() {
+            if unresolved || exported.contains(&entry) {
+                self.escaped.insert(entry);
+            }
+        }
+        for f in &mut self.fns {
+            f.reads.retain(|(pc, _)| {
+                returned.get(pc).is_none_or(|entries| {
+                    entries.iter().any(|entry| {
+                        self.escaped.contains(entry)
+                            || self.starts.contains(entry)
+                            || tail.contains(entry)
+                    })
+                })
+            });
+        }
+    }
+}
+
 /// Why a function must raise exact flags.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Reason {

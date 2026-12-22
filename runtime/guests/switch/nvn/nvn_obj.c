@@ -12,7 +12,7 @@
  */
 #include "nvn_priv.h"
 #ifdef RL_NVN_OBJ_TEST_HOOK
-#include "tests/nvn_obj_test_hook.h"
+#include "nvn_obj_test_hook.h"
 #endif
 #include <relift/finish.h>
 
@@ -91,8 +91,10 @@ static obj_reader *reader_enter(uint64_t *prev)
 #else
         r = aligned_alloc(64, sizeof *r);
 #endif
-        if (!r)
-            abort(); /* A fault handler can enter a lookup. Do not run finalizers here. */
+        if (!r) {
+            rl_emergency_report("NVN object reader allocation failed");
+            abort();
+        }
         r->epoch = 0;
         r->next = __atomic_load_n(&readers, __ATOMIC_RELAXED);
         while (!__atomic_compare_exchange_n(&readers, &r->next, r, true, __ATOMIC_RELEASE, __ATOMIC_RELAXED))
@@ -119,7 +121,7 @@ static void retire(void *p)
 {
     obj_retired *n = malloc(sizeof *n);
     if (!n)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("nvn", "cannot allocate an object retirement record");
     n->p = p;
     n->tag = __atomic_fetch_add(&epoch, 1, __ATOMIC_SEQ_CST);
     pthread_mutex_lock(&retire_lock);
@@ -302,6 +304,9 @@ static nvn_obj *find(uint64_t addr)
 
 nvn_obj *nvn_obj_get(uint64_t addr, uint32_t kind)
 {
+#ifdef RL_NVN_OBJ_TEST_HOOK
+    nvn_obj_lookup_for_test(addr, kind);
+#endif
     uint64_t prev;
     obj_reader *r = reader_enter(&prev);
     nvn_obj *o = find(addr);
@@ -337,6 +342,9 @@ uint64_t nvn_obj_lookup_retries(void) { return __atomic_load_n(&lookup_retries, 
 
 nvn_obj *nvn_obj_acquire(uint64_t addr, uint32_t kind)
 {
+#ifdef RL_NVN_OBJ_TEST_HOOK
+    nvn_obj_lookup_for_test(addr, kind);
+#endif
     uint64_t prev;
     obj_reader *r = reader_enter(&prev);
     nvn_obj *o;

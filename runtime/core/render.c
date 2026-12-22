@@ -127,9 +127,15 @@ static bool start(rl_render *r)
 {
     if (r->started)
         return true;
-    r->stop = false;
-    if (pthread_create(&r->thread, NULL, thread_main, r) != 0)
+    r->ring = malloc(r->size);
+    if (!r->ring)
         return false;
+    r->stop = false;
+    if (pthread_create(&r->thread, NULL, thread_main, r) != 0) {
+        free(r->ring);
+        r->ring = NULL;
+        return false;
+    }
     r->started = true;
     return true;
 }
@@ -156,11 +162,10 @@ rl_render *rl_render_create(const rl_render_config *cfg)
     r->max = rl_render_max_record(r->size);
     const char *env = getenv("RELIFT_RENDER");
     r->sync = cfg->sync || (env && strcmp(env, "sync") == 0);
-    r->ring = malloc(r->size);
     r->scratch = malloc(r->max);
     pthread_mutex_init(&r->lock, NULL);
     pthread_cond_init(&r->cond, NULL);
-    if (!r->ring || !r->scratch || (!r->sync && !start(r))) {
+    if (!r->scratch || (!r->sync && !start(r))) {
         rl_render_free(r);
         return NULL;
     }

@@ -26,7 +26,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::io::{Read as _, Write as _};
+use std::io::{Read, Write as _};
 use std::path::{Path, PathBuf};
 
 use relift_gpu_nv::translate::Math;
@@ -198,12 +198,21 @@ pub(crate) fn discover_project(
     }
     let programs = dir.join("programs");
     std::fs::create_dir_all(&programs)?;
+    let switch = project.get("shaders").and_then(|s| s.get("switch"));
+    let warmup = dir.join(relift_gpu_table::WARMUP_FILE);
+    match switch.and_then(|s| s.get("warmup")) {
+        Some(value) if value.as_str() == Some("trained") => {
+            relift_cache::write_if_changed(&warmup, b"trained")?;
+        }
+        Some(_) => return Err("[shaders.switch] warmup must be 'trained'".into()),
+        None => match std::fs::remove_file(warmup) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        },
+    }
     let mut priority = Vec::new();
-    if let Some(value) = project
-        .get("shaders")
-        .and_then(|s| s.get("switch"))
-        .and_then(|s| s.get("priority"))
-    {
+    if let Some(value) = switch.and_then(|s| s.get("priority")) {
         let path = value
             .as_str()
             .ok_or("[shaders.switch] priority needs a key file path")?;
@@ -265,7 +274,76 @@ pub(crate) fn discover_project(
 /// A file cannot be read or written, or `device.json` is not capabilities.
 pub fn build(out: &Path, jobs: usize, modes: &[Math]) -> Result<Built, BoxError> {
     let dir = out.join(DIR);
-    build_in(&dir, &dir, jobs, modes)
+    let built = build_in(&dir, &dir, jobs, modes)?;
+    fold_pipeline_lists(&dir)?;
+    Ok(built)
+}
+
+const PIPELINES_PREFIX: &str = "pipelines-";
+const PIPELINE_CACHE_ENV: &str = "RELIFT_PIPELINE_CACHE";
+
+pub(crate) fn pipeline_uuid(s: &str) -> bool {
+    s.len() == 32
+        && s.bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+
+fn pipeline_list_name(s: &str) -> bool {
+    s.strip_prefix(PIPELINES_PREFIX)
+        .and_then(|s| s.strip_suffix(".bin"))
+        .is_some_and(pipeline_uuid)
+}
+
+fn fold_pipeline_lists(dir: &Path) -> std::io::Result<()> {
+    let mut kept = std::collections::BTreeSet::new();
+    let mut old = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let file_type = entry.file_type()?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if file_type.is_file() && pipeline_list_name(name) {
+            old.push(entry.path());
+        }
+        if !file_type.is_dir() || !pipeline_uuid(name) {
+            continue;
+        }
+        let source = entry.path().join("pipeline-keys.bin");
+        let mut from = match std::fs::File::open(&source) {
+            Ok(file) => file,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => return Err(err),
+        };
+        let mut head = [0; 128];
+        match from.read_exact(&mut head) {
+            Ok(()) => (),
+            Err(err) if err.kind() == std::io::ErrorKind::UnexpectedEof => continue,
+            Err(err) => return Err(err),
+        }
+        let size = u64::from(u32::from_le_bytes(
+            head[120..124].try_into().expect("four bytes"),
+        ));
+        let count = u64::from(u32::from_le_bytes(
+            head[124..128].try_into().expect("four bytes"),
+        ));
+        if !matches!(&head[..8], b"RLPLK001" | b"RLPLK002" | b"RLPLK003")
+            || size == 0
+            || count == 0
+            || count >= 1 << 20
+            || from.metadata()?.len() != 128 + size * count
+        {
+            continue;
+        }
+        let target = dir.join(format!("{PIPELINES_PREFIX}{name}.bin"));
+        copy_shader_file(head.as_slice().chain(from), &target)?;
+        kept.insert(target);
+    }
+    for path in old {
+        if !kept.contains(&path) {
+            std::fs::remove_file(path)?;
+        }
+    }
+    Ok(())
 }
 
 /// The modes the host build translates: exact math, and native math too
@@ -293,7 +371,9 @@ pub fn ensure_native(out: &Path, jobs: usize) -> Result<(), BoxError> {
     if program_keys(&dir)?.is_empty() || !dir.join("device.json").is_file() {
         return Ok(());
     }
-    if stamp_of_mode(&dir, Math::Native).as_deref() != Some(stamp(Math::Native).as_str()) {
+    if dir.join(relift_gpu_table::WARMUP_FILE).is_file()
+        || stamp_of_mode(&dir, Math::Native).as_deref() != Some(stamp(Math::Native).as_str())
+    {
         build(out, jobs, &[Math::Native])?;
     }
     Ok(())
@@ -427,6 +507,7 @@ pub fn run(
             toml::Table::new()
         };
         let found = discover_project(import, out, arch_in(out), &project)?;
+        write_pack(out)?;
         ui.note(&relift_progress::Line::new().text(format!(
             "{} programs discovered in {:.1} s",
             found.programs,
@@ -498,7 +579,7 @@ pub fn check_compile(
     let built = work.join("runtime-build");
     let make = relift_proc::command("make")
         .arg("-C")
-        .arg(crate::build::runtime_dir(settings))
+        .arg(crate::build::runtime_dir(settings)?)
         .arg(format!("BUILD={}", built.display()))
         .arg(format!("-j{}", relift_proc::workers::jobs().max(1)))
         .arg("compile-check")
@@ -566,6 +647,19 @@ pub fn packaged(out: &Path, target: Option<&str>) -> Vec<PathBuf> {
     files
 }
 
+pub(crate) fn pipeline_lists(dir: &Path) -> Vec<PathBuf> {
+    let mut lists: Vec<_> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter(|e| e.file_name().to_str().is_some_and(pipeline_list_name))
+        .map(|e| e.path())
+        .collect();
+    lists.sort();
+    lists
+}
+
 fn tables_in(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for m in BOTH {
@@ -589,6 +683,7 @@ fn tables_in(dir: &Path) -> Vec<PathBuf> {
                 out.push(f);
             }
         }
+        out.extend(pipeline_lists(dir));
     }
     out
 }
@@ -609,26 +704,31 @@ pub fn install(files: &[PathBuf], dir: &Path) -> std::io::Result<()> {
         let Some(name) = f.file_name() else {
             continue;
         };
-        let mut from = std::fs::File::open(f)?;
-        let mut to = relift_cache::StreamWriter::new(&dir.join(name))?;
-        let mut buf = vec![0u8; 1 << 20];
-        loop {
-            let n = from.read(&mut buf)?;
-            if n == 0 {
-                break;
-            }
-            to.write_all(&buf[..n])?;
-        }
-        to.finish()?;
+        copy_shader_file(std::fs::File::open(f)?, &dir.join(name))?;
     }
     Ok(())
 }
 
-/// Points a run of the program built in `out` at the build's shader folder,
-/// the one the next build reads, where the program built elsewhere (the dev
-/// build, whose folder is below `out`) would not look.
+fn copy_shader_file(mut from: impl Read, path: &Path) -> std::io::Result<()> {
+    let mut to = relift_cache::StreamWriter::new(path)?;
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = from.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        to.write_all(&buf[..n])?;
+    }
+    to.finish()?;
+    Ok(())
+}
+
 pub fn set_env(cmd: &mut std::process::Command, out: &Path) {
-    cmd.env(SHADERS_ENV, out.join(DIR));
+    let dir = out.join(DIR);
+    cmd.env(SHADERS_ENV, &dir);
+    if std::env::var_os(PIPELINE_CACHE_ENV).is_none() {
+        cmd.env(PIPELINE_CACHE_ENV, &dir);
+    }
 }
 
 /// `s` as a C string literal.
@@ -754,14 +854,12 @@ mod tests {
     fn a_run_is_pointed_at_the_build_folder() {
         let mut cmd = relift_proc::command("true");
         set_env(&mut cmd, Path::new("/b/host"));
-        let env: Vec<_> = cmd.get_envs().collect();
-        assert_eq!(
-            env,
-            [(
-                std::ffi::OsStr::new(SHADERS_ENV),
-                Some(Path::new("/b/host/shaders").as_os_str())
-            )]
-        );
+        let env: std::collections::BTreeMap<_, _> = cmd.get_envs().collect();
+        let dir = Some(Path::new("/b/host/shaders").as_os_str());
+        assert_eq!(env[std::ffi::OsStr::new(SHADERS_ENV)], dir);
+        if std::env::var_os(PIPELINE_CACHE_ENV).is_none() {
+            assert_eq!(env[std::ffi::OsStr::new(PIPELINE_CACHE_ENV)], dir);
+        }
     }
 
     const CAPS: &str =
@@ -796,6 +894,45 @@ mod tests {
         v.extend_from_slice(b);
         v.extend_from_slice(&adler32(b).to_be_bytes());
         v
+    }
+
+    #[test]
+    fn a_second_build_packages_only_complete_driver_pipeline_lists() {
+        let out = scratch("pipeline-package");
+        let dir = out.join(DIR);
+        relift_cache::write_if_changed(&dir.join("device.json"), CAPS.as_bytes()).unwrap();
+        std::fs::create_dir_all(dir.join("programs")).unwrap();
+        let code = words(&[exit(), bra_self()]);
+        let key = hex(&relift_switch_formats::sha256(&code));
+        relift_cache::write_if_changed(&dir.join("programs").join(format!("{key}.bin")), &code)
+            .unwrap();
+        assert_eq!(build(&out, 1, &[Math::Exact]).unwrap().translated, 1);
+        let driver = "0f671e8bac2e21ca7ac472064ba6b947";
+        let other = "12345678123456781234567812345678";
+        let file = format!("pipelines-{driver}.bin");
+        assert!(!packaged(&out, None).contains(&dir.join(&file)));
+
+        let stride = 7136_u32;
+        let mut list = vec![0; 128 + stride as usize];
+        list[..8].copy_from_slice(b"RLPLK003");
+        list[120..124].copy_from_slice(&stride.to_le_bytes());
+        list[124..128].copy_from_slice(&1_u32.to_le_bytes());
+        list[128..136].copy_from_slice(b"pipeline");
+        for (uuid, bytes) in [(driver, list.as_slice()), (other, &list[..list.len() - 1])] {
+            std::fs::create_dir_all(dir.join(uuid)).unwrap();
+            relift_cache::write_if_changed(&dir.join(uuid).join("pipeline-keys.bin"), bytes)
+                .unwrap();
+        }
+        let stale = dir.join("pipelines-11111111111111111111111111111111.bin");
+        relift_cache::write_if_changed(&stale, &list).unwrap();
+        build(&out, 1, &[Math::Exact]).unwrap();
+        let package = out.join("pkg");
+        let files = packaged(&out, None);
+        install(&files, &package).unwrap();
+        assert_eq!(std::fs::read(package.join(file)).unwrap(), list);
+        assert!(!package.join(format!("pipelines-{other}.bin")).exists());
+        assert!(!stale.exists());
+        std::fs::remove_dir_all(&out).unwrap();
     }
 
     #[test]
@@ -1115,6 +1252,62 @@ extract = ["sh", "-ec", 'test -f "$1" && cp "${1%/*}/../decoded" "$2/blob"', "ex
                 .exists()
         );
         std::fs::remove_dir_all(&out).unwrap();
+    }
+
+    #[test]
+    fn compressed_romfs_pack_keeps_untrained_programs_in_shipped_tables() {
+        let out = scratch("archive-warmup");
+        let import = out.join("import");
+        let dir = out.join(DIR);
+        std::fs::create_dir_all(&import).unwrap();
+        let a = words(&[exit(), bra_self()]);
+        let b = words(&[exit(), exit(), bra_self()]);
+        let mut keys = [relift_gpu_table::sha256(&a), relift_gpu_table::sha256(&b)];
+        keys.sort_unstable();
+        let trained = keys[1];
+        let archive = relift_switch_shaders::sarc::build(&[("a.bin", &a), ("b.bin", &b)]);
+        let data = zstd::bulk::compress(&archive, 1).unwrap();
+        let img = relift_switch_formats::romfs::build(&[("content/pack", &data)]);
+        relift_cache::write_if_changed(&import.join("romfs.img"), &img).unwrap();
+        let profile = out.join("trained.keys");
+        let profile_text = format!("{}\n{}\n{}\n", hex(&trained), hex(&[0; 32]), hex(&trained));
+        relift_cache::write_if_changed(&profile, profile_text.as_bytes()).unwrap();
+        let project: toml::Table = format!(
+            "[shaders.switch]\npriority = '{}'\nwarmup = 'trained'",
+            profile.display()
+        )
+        .parse()
+        .unwrap();
+        assert_eq!(
+            discover_project(&import, &out, Arch::Sm86, &project)
+                .unwrap()
+                .programs,
+            2
+        );
+        assert_eq!(program_keys(&dir).unwrap(), keys);
+        relift_cache::write_if_changed(&dir.join("device.json"), CAPS.as_bytes()).unwrap();
+        let built = build(&out, 2, &BOTH).unwrap();
+        assert_eq!((built.programs, built.translated), (2, 2));
+        let dest = out.join("package/shaders");
+        install(&tables(&out), &dest).unwrap();
+        let pack = Programs::open(&write_pack(&out).unwrap().unwrap()).unwrap();
+        assert_eq!(pack.keys(), keys);
+        for mode in BOTH {
+            let name = table_file(mode, "rlspv");
+            let table = std::fs::read(dest.join(&name)).unwrap();
+            assert_eq!(&table[..12], b"RLSPV002\x02\0\0\0");
+            assert_eq!(table[12..44], keys[0]);
+            assert_eq!(table[60..92], trained);
+            assert_eq!(u64::from_le_bytes(table[92..100].try_into().unwrap()), 108);
+            assert!(table.ends_with(b"RLWARM01\x01\0\0\0"), "{name}");
+            let rebuilt = out.join("device");
+            translate_math(&pack, Some(CAPS.as_bytes()), &rebuilt, 2, mode, &|_, _| {
+                true
+            })
+            .unwrap();
+            assert_eq!(std::fs::read(rebuilt.join(name)).unwrap(), table);
+        }
+        std::fs::remove_dir_all(out).unwrap();
     }
 
     #[test]

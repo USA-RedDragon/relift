@@ -1,0 +1,322 @@
+#include "mod_save.h"
+#ifdef TEST_JOURNAL
+#include "save_journal.h"
+#endif
+#ifdef TEST_OVERLAP
+#include <pthread.h>
+#include <stdatomic.h>
+#endif
+#include <assert.h>
+#include <relift/mods.h>
+#include <stdio.h>
+#include <string.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#ifdef _WIN32
+#include <direct.h>
+#define make_dir(path) _mkdir(path)
+#else
+#include <unistd.h>
+#define make_dir(path) mkdir(path, 0700)
+#endif
+
+#include "mod_file.h"
+#include <relift/mod_file.h>
+#ifdef TEST_ALLOC_FAILURE
+static unsigned fail_alloc;
+void *__real_calloc(size_t count, size_t bytes);
+void *__wrap_calloc(size_t count, size_t bytes);
+void *__wrap_calloc(size_t count, size_t bytes)
+{
+    if (fail_alloc && !--fail_alloc)
+        return NULL;
+    return __real_calloc(count, bytes);
+}
+static void check_allocations(const rl_mod_save_file *event)
+{
+    for (unsigned i = 1; i <= (event ? 3u : 2u); ++i) {
+        rl_mod_file_scope *scope = NULL;
+        fail_alloc = i;
+        rl_mod_file_result rc = event ? rl_mod_file_scope_from_save(0, event, &scope)
+                                      : rl_mod_file_scope_open(0, &scope);
+        assert(!fail_alloc && !scope && rc == RL_MOD_FILE_IO);
+    }
+}
+#endif
+#ifdef TEST_READ_SWAP
+static rl_mod_file_scope *replace_on_stat;
+int __real_fstat(int fd, struct stat *st);
+int __wrap_fstat(int fd, struct stat *st);
+int __wrap_fstat(int fd, struct stat *st)
+{
+    if (replace_on_stat) {
+        rl_mod_file_scope *scope = replace_on_stat;
+        replace_on_stat = NULL;
+        assert(rl_mod_file_write(scope, "side.bin", "new", 3) == RL_MOD_FILE_OK);
+    }
+    return __real_fstat(fd, st);
+}
+#endif
+bool rl_mod_on(uint32_t i) { return i < 2; }
+const char *rl_mod_file_key(uint32_t i) { return i == 0 ? "mod.first" : i == 1 ? "mod.second" : NULL; }
+const char *rl_settings_game(void) { return "game"; }
+bool rl_file_save_path(char *out, size_t n, const char *rom, const char *suffix)
+{
+    (void)rom;
+    (void)suffix;
+    return snprintf(out, n, "save/mod-data") > 0;
+}
+static void roundtrip(rl_mod_file_scope *s)
+{
+    char b[5];
+    size_t n;
+    assert(rl_mod_file_read(s, "side.bin", b, sizeof b, &n) == RL_MOD_FILE_NOT_FOUND);
+    for (int i = 1; i <= 2; i++) {
+        rl_mod_file_result rc = rl_mod_file_write(s, "side.bin", "abc", i);
+#ifdef RL_TEST_RENAME_TRACE
+        fprintf(stderr, "publication=%s\n",rc==RL_MOD_FILE_OK?"flushed":rc==RL_MOD_FILE_COMMITTED_UNCERTAIN?"committed-uncertain":"failed");
+#endif
+        assert(rc == RL_MOD_FILE_OK || rc == RL_MOD_FILE_COMMITTED_UNCERTAIN);
+        assert(rl_mod_file_read(s, "side.bin", b, 0, &n) == RL_MOD_FILE_TOO_SMALL && n == (size_t)i);
+        assert(rl_mod_file_read(s, "side.bin", b, sizeof b, &n) == RL_MOD_FILE_OK && n == (size_t)i &&
+               !memcmp(b, "abc", n));
+    }
+}
+static void verify_sibling(const char *dir)
+{
+    DIR *d = opendir(dir);
+    assert(d);
+    int found = 0;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (strlen(e->d_name)!=64)
+            continue;
+        char path[512];
+        snprintf(path, sizeof path, "%s/%s/side.bin", dir, e->d_name);
+        FILE *f = fopen(path, "rb");
+        if(!f) continue;
+        assert(fgetc(f) == 'a' && fgetc(f) == 'b' && fgetc(f) == EOF);
+        assert(!fclose(f));
+        found++;
+    }
+    closedir(d);
+    assert(found == 1 && "expected a namespaced sidecar beside the save");
+}
+#ifdef TEST_OVERLAP
+static pthread_barrier_t staged, written;
+static atomic_bool pause_swap;
+int __real_rename(const char *from, const char *to);
+int __wrap_rename(const char *from, const char *to);
+int __wrap_rename(const char *from, const char *to)
+{
+    if (!strcmp(from, "profile/journal") && atomic_exchange(&pause_swap, false)) {
+        pthread_barrier_wait(&staged);
+        pthread_barrier_wait(&written);
+    }
+    return __real_rename(from, to);
+}
+static void *commit_thread(void *arg)
+{
+    assert(!rl_save_commit(arg));
+    return NULL;
+}
+#endif
+#ifdef RL_TEST_SPARSE
+#include <winioctl.h>
+unsigned char *large_base;
+size_t large_total;
+static void large_read(rl_mod_file_scope *scope)
+{
+    WIN32_FIND_DATAA entry;
+    HANDLE d = FindFirstFileA("save/mod-data/*", &entry);
+    assert(d != INVALID_HANDLE_VALUE);
+    while (strlen(entry.cFileName) != 64)
+        assert(FindNextFileA(d, &entry));
+    FindClose(d);
+    char path[512];
+    snprintf(path, sizeof path, "save/mod-data/%s/global/large", entry.cFileName);
+    HANDLE file = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    assert(file != INVALID_HANDLE_VALUE);
+    DWORD done;
+    assert(DeviceIoControl(file, FSCTL_SET_SPARSE, NULL, 0, NULL, 0, &done, NULL));
+    LARGE_INTEGER offset = {.QuadPart = (LONGLONG)MAXDWORD + 1};
+    assert(SetFilePointerEx(file, offset, NULL, FILE_BEGIN));
+    assert(WriteFile(file, "z", 1, &done, NULL) && done == 1);
+    assert(CloseHandle(file));
+    size_t n;
+    assert(rl_mod_file_read(scope, "large", NULL, 0, &n) == RL_MOD_FILE_TOO_SMALL && n == (size_t)MAXDWORD + 2);
+    large_base = VirtualAlloc(NULL, n, MEM_RESERVE, PAGE_READWRITE);
+    assert(large_base);
+    assert(rl_mod_file_read(scope, "large", large_base, n, &n) == RL_MOD_FILE_OK);
+    assert(large_total == (size_t)MAXDWORD + 2);
+    fprintf(stderr, "sparse read: %zu bytes\n", large_total);
+    assert(VirtualFree(large_base, 0, MEM_RELEASE));
+    large_base = NULL;
+    assert(DeleteFileA(path));
+}
+#endif
+#ifdef RL_TEST_SPARSE_WRITE
+const unsigned char *write_base;
+size_t write_total;
+unsigned write_calls;
+int write_stall;
+static void large_write(rl_mod_file_scope *scope)
+{
+    size_t length = (size_t)MAXDWORD + 2;
+    void *reserved = VirtualAlloc(NULL, length, MEM_RESERVE, PAGE_NOACCESS);
+    assert(reserved);
+    write_base = reserved;
+    rl_mod_file_result rc = rl_mod_file_write(scope, "write-large", reserved, length);
+    assert(rc == RL_MOD_FILE_OK || rc == RL_MOD_FILE_COMMITTED_UNCERTAIN);
+    assert(write_total == length && write_calls > 256);
+    size_t n;
+    assert(rl_mod_file_read(scope, "write-large", NULL, 0, &n) == RL_MOD_FILE_TOO_SMALL && n == length);
+    fprintf(stderr, "sparse write: %zu logical bytes, %u wrapped calls\n", n, write_calls);
+    write_calls = 0;
+    write_total = 0;
+    write_stall = 1;
+    assert(rl_mod_file_write(scope, "write-large", reserved, length) == RL_MOD_FILE_IO);
+    assert(write_calls == 2);
+    assert(rl_mod_file_read(scope, "write-large", NULL, 0, &n) == RL_MOD_FILE_TOO_SMALL && n == length);
+    write_base = NULL;
+    assert(VirtualFree(reserved, 0, MEM_RELEASE));
+}
+#endif
+int main(void)
+{
+    rl_mod_file_scope *s = NULL;
+#ifdef TEST_ALLOC_FAILURE
+    check_allocations(NULL);
+#endif
+    assert(rl_mod_file_scope_open(0, &s) == RL_MOD_FILE_OK);
+#ifdef RL_TEST_SPARSE_WRITE
+    large_write(s);
+#endif
+#ifdef RL_TEST_SPARSE
+    large_read(s);
+#endif
+#ifdef _WIN32
+    rl_mod_file_result short_result = rl_mod_file_write(s, "x", "1", 1);
+    fprintf(stderr, "one-character rename result=%d\n", (int)short_result);
+    assert(short_result == RL_MOD_FILE_OK || short_result == RL_MOD_FILE_COMMITTED_UNCERTAIN);
+    char x;
+    size_t x_bytes;
+    assert(rl_mod_file_read(s, "x", &x, 1, &x_bytes) == RL_MOD_FILE_OK && x_bytes == 1 && x == '1');
+#endif
+    roundtrip(s);
+#ifdef TEST_READ_SWAP
+    char old[3];
+    size_t length;
+    replace_on_stat = s;
+    assert(rl_mod_file_read(s, "side.bin", old, sizeof old, &length) == RL_MOD_FILE_OK);
+    assert(!replace_on_stat && length == 2 && !memcmp(old,"ab",2));
+    assert(rl_mod_file_read(s, "side.bin", old, sizeof old, &length) == RL_MOD_FILE_OK);
+    assert(length == 3 && !memcmp(old,"new",3));
+#endif
+    rl_mod_file_scope_close(s);
+    assert(rl_mod_file_scope_open(1, &s) == RL_MOD_FILE_OK);
+    roundtrip(s);
+    rl_mod_file_scope_close(s);
+    rl_mod_save_file ev;
+    assert(!make_dir("profile"));
+    assert(!make_dir("profile/slot"));
+    FILE *save = fopen("profile/slot/a", "wb");
+    assert(save && fputs("game", save) >= 0 && !fclose(save));
+    assert(rl_save_event_init(&ev, (uint64_t[2]){1, 2}, "profile/slot", "a"));
+
+    assert(rl_mod_file_scope_from_save(0, &ev, &s) == RL_MOD_FILE_UNAVAILABLE && !s);
+    rl_save_event_committed(&ev, rl_save_parent_open("profile/slot", "a"));
+#ifdef TEST_ALLOC_FAILURE
+    check_allocations(&ev);
+#endif
+#ifndef TEST_STABLE_PARENT
+    assert(!rename("profile", "published"));
+    assert(!make_dir("profile"));
+#endif
+    assert(rl_mod_file_scope_from_save(0, &ev, &s) == RL_MOD_FILE_OK);
+    roundtrip(s);
+#ifdef TEST_STABLE_PARENT
+    verify_sibling("profile/.relift-mods");
+#else
+    verify_sibling("published/.relift-mods");
+#endif
+    assert(rl_mod_file_write(s, "../bad", NULL, 0) == RL_MOD_FILE_INVALID);
+    assert(rl_mod_file_write(s, "C:bad", NULL, 0) == RL_MOD_FILE_INVALID);
+    rl_mod_file_scope *other = NULL;
+    assert(rl_mod_file_scope_from_save(1, &ev, &other) == RL_MOD_FILE_OK);
+    char buf[4];
+    size_t n = 0;
+    assert(rl_mod_file_read(other, "side.bin", buf, sizeof buf, &n) == RL_MOD_FILE_NOT_FOUND);
+    rl_mod_file_scope_close(other);
+    rl_mod_save_file forged = ev;
+    forged.user_id[0]++;
+    assert(rl_mod_file_scope_from_save(0, &forged, &other) == RL_MOD_FILE_UNAVAILABLE && !other);
+    for (int i = 0; i < 40; i++) {
+        forged.generation = rl_save_event_generation();
+        rl_save_event_committed(&forged, NULL);
+    }
+    assert(rl_mod_file_scope_from_save(0, &ev, &other) == RL_MOD_FILE_UNAVAILABLE && !other);
+    assert(rl_mod_file_read(s, "side.bin", buf, sizeof buf, &n) == RL_MOD_FILE_OK && n == 2 && !memcmp(buf, "ab", 2));
+    rl_mod_file_scope_close(s);
+    assert(!rl_save_parent_open("profile", "../outside"));
+    assert(!rl_save_parent_open("missing/slot", "child"));
+#ifndef _WIN32
+    assert(!symlink("published", "link"));
+    assert(!rl_save_parent_open("link/slot", "a"));
+#endif
+    ev.path[0] = 'X';
+    assert(rl_mod_file_scope_from_save(0, &ev, &s) == RL_MOD_FILE_UNAVAILABLE && !s);
+
+#ifdef TEST_JOURNAL
+    rl_save_mount *mount = NULL;
+    assert(!rl_save_open("profile/journal", RL_SAVE_JOURNALED, &mount));
+    char game[512];
+    snprintf(game, sizeof game, "%s/main", rl_save_root(mount));
+    FILE *f = fopen(game, "wb");
+    assert(f && fputs("save1", f) >= 0 && !fclose(f));
+    assert(!rl_save_commit(mount));
+    assert(rl_save_event_init(&ev, (uint64_t[2]){1, 2}, "profile/journal", "main"));
+    ev.generation = rl_save_event_generation();
+    rl_save_event_committed(&ev, rl_save_parent_open("profile/journal", "main"));
+    assert(rl_mod_file_scope_from_save(0, &ev, &s) == RL_MOD_FILE_OK);
+#ifdef TEST_OVERLAP
+    assert(!pthread_barrier_init(&staged, NULL, 2));
+    assert(!pthread_barrier_init(&written, NULL, 2));
+    atomic_store(&pause_swap, true);
+    pthread_t thread;
+    assert(!pthread_create(&thread, NULL, commit_thread, mount));
+    pthread_barrier_wait(&staged);
+#endif
+    roundtrip(s);
+    rl_mod_file_scope_close(s);
+    verify_sibling("profile/.relift-mods");
+#ifdef TEST_OVERLAP
+    pthread_barrier_wait(&written);
+    assert(!pthread_join(thread, NULL));
+    pthread_barrier_destroy(&written);
+    pthread_barrier_destroy(&staged);
+#else
+    f = fopen(game, "wb");
+    assert(f && fputs("save2", f) >= 0 && !fclose(f));
+#ifdef TEST_RECOVERY
+    rl_save_set_fault(2);
+    assert(rl_save_commit(mount) != 0);
+    rl_save_close(mount);
+    assert(!rl_save_open("profile/journal", RL_SAVE_JOURNALED, &mount));
+#else
+    assert(!rl_save_commit(mount));
+#endif
+#endif
+    for (int iteration=0;iteration<8;iteration++) {
+        assert(!rl_save_commit(mount));
+        verify_sibling("profile/.relift-mods");
+        ev.generation=rl_save_event_generation();
+        rl_save_event_committed(&ev,rl_save_parent_open("profile/journal","main"));
+        assert(rl_mod_file_scope_from_save(0,&ev,&s)==RL_MOD_FILE_OK);
+        assert(rl_mod_file_read(s,"side.bin",buf,sizeof buf,&n)==RL_MOD_FILE_OK && n==2 && !memcmp(buf,"ab",2));
+        rl_mod_file_scope_close(s);
+    }
+    rl_save_close(mount);
+#endif
+    puts("mod file roundtrip passed");
+}

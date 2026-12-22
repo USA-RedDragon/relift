@@ -22,6 +22,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if !defined(_WIN32)
+#include <sys/file.h>
+#endif
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -41,11 +44,11 @@ struct rl_save_mount {
     int direct;
     int read_only;
     int crashed;
-    rl_save_mount *next;
+    int lock_fd;
+    void *context;
 };
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
-static rl_save_mount *g_active;
 static int g_fault;
 
 static int exists(const char *path)
@@ -224,12 +227,35 @@ static int recover_dir(const rl_save_mount *m)
     return sync_dir(m->parent);
 }
 
-static const rl_save_mount *find_active(const char *dir)
+static int lock_save(const char *path, int *out)
 {
-    for (const rl_save_mount *m = g_active; m; m = m->next)
-        if (!strcmp(m->dir, dir))
-            return m;
-    return NULL;
+#if defined(_WIN32)
+    int fd = open(path, O_RDWR | O_CREAT | _O_BINARY | _O_NOINHERIT, 0666);
+    if (fd < 0)
+        return errno;
+    OVERLAPPED offset = { 0 };
+    if (!LockFileEx((HANDLE)_get_osfhandle(fd), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0,
+                    &offset)) {
+        DWORD error = GetLastError();
+        close(fd);
+        return error == ERROR_LOCK_VIOLATION ? EBUSY : error == ERROR_ACCESS_DENIED ? EACCES : EIO;
+    }
+#else
+    int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0666);
+    if (fd < 0)
+        return errno;
+    int rc;
+    do {
+        rc = flock(fd, LOCK_EX | LOCK_NB);
+    } while (rc < 0 && errno == EINTR);
+    if (rc < 0) {
+        int e = errno;
+        close(fd);
+        return e == EWOULDBLOCK ? EBUSY : e;
+    }
+#endif
+    *out = fd;
+    return 0;
 }
 
 void rl_save_set_fault(int step) { g_fault = step; }
@@ -238,7 +264,7 @@ int rl_save_open(const char *dir, int mode, rl_save_mount **out)
 {
     rl_save_mount *m;
     const char *slash = strrchr(dir, '/');
-    char name[NAME_MAX + 1];
+    char name[NAME_MAX + 1], lock[PATH_MAX];
     int e = 0;
     if (!slash || !slash[1] || strlen(slash + 1) > NAME_MAX)
         return EINVAL;
@@ -249,30 +275,34 @@ int rl_save_open(const char *dir, int mode, rl_save_mount **out)
     snprintf(name, sizeof name, "%s", slash + 1);
     if (snprintf(m->dir, sizeof m->dir, "%s", dir) >= (int)sizeof m->dir || sibling(m->work, m->parent, name, "work") ||
         sibling(m->stage, m->parent, name, "new") || sibling(m->old, m->parent, name, "old") ||
-        sibling(m->marker, m->parent, name, "commit")) {
+        sibling(m->marker, m->parent, name, "commit") || sibling(lock, m->parent, name, "lock")) {
         free(m);
         return ENAMETOOLONG;
     }
     m->direct = mode != RL_SAVE_JOURNALED;
     m->read_only = mode == RL_SAVE_READONLY;
+    m->lock_fd = -1;
     pthread_mutex_lock(&g_lock);
-    if (mode == RL_SAVE_JOURNALED && find_active(m->dir)) {
-        e = EBUSY;
-    } else if (mode != RL_SAVE_DIRECT && !find_active(m->dir)) {
-        e = recover_dir(m);
-        if (!e)
-            e = remove_tree(m->work);
+    e = lock_save(lock, &m->lock_fd);
+    if (e == EBUSY && m->read_only) {
+        e = exists(m->dir) ? 0 : ENOENT;
+    } else if (!e) {
+        if (mode != RL_SAVE_DIRECT) {
+            e = recover_dir(m);
+            if (!e)
+                e = remove_tree(m->work);
+        }
+        if (!e && !exists(m->dir) && mkdir(m->dir, 0777) != 0)
+            e = errno;
+        if (!e && !m->direct) {
+            e = copy_tree(m->dir, m->work, 0);
+            if (e)
+                remove_tree(m->work);
+        }
     }
-    if (!e && !exists(m->dir) && mkdir(m->dir, 0777) != 0)
-        e = errno;
-    if (!e && mode == RL_SAVE_JOURNALED) {
-        e = copy_tree(m->dir, m->work, 0);
-        if (e)
-            remove_tree(m->work);
-    }
-    if (!e && mode == RL_SAVE_JOURNALED) {
-        m->next = g_active;
-        g_active = m;
+    if ((e || m->read_only) && m->lock_fd >= 0) {
+        close(m->lock_fd);
+        m->lock_fd = -1;
     }
     pthread_mutex_unlock(&g_lock);
     if (e) {
@@ -284,6 +314,10 @@ int rl_save_open(const char *dir, int mode, rl_save_mount **out)
 }
 
 int rl_save_read_only(const rl_save_mount *m) { return m->read_only; }
+
+void rl_save_set_context(rl_save_mount *m, void *context) { m->context = context; }
+
+void *rl_save_context(const rl_save_mount *m) { return m ? m->context : NULL; }
 
 const char *rl_save_root(const rl_save_mount *m) { return m->direct ? m->dir : m->work; }
 
@@ -362,13 +396,10 @@ int rl_save_commit(rl_save_mount *m)
 void rl_save_close(rl_save_mount *m)
 {
     pthread_mutex_lock(&g_lock);
-    for (rl_save_mount **p = &g_active; *p; p = &(*p)->next)
-        if (*p == m) {
-            *p = m->next;
-            break;
-        }
     if (!m->direct && !m->crashed)
         remove_tree(m->work);
+    if (m->lock_fd >= 0)
+        close(m->lock_fd);
     pthread_mutex_unlock(&g_lock);
     free(m);
 }

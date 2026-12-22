@@ -13,7 +13,12 @@ export TARGET OWNER CARGO_BUILD_JOBS
 
 mkdir -p "$ROOT/target/cross/$TARGET"
 docker pull -q "$CROSS_IMAGE" >/dev/null
-docker run --rm "${DOCKER_CPUS[@]}" -v "$ROOT:/project" -w /project -e TARGET -e OWNER -e CARGO_BUILD_JOBS "$CROSS_IMAGE" bash -euo pipefail -c '
+notice=()
+if [[ ${2:-} == --cli-notices ]]; then
+  test -s "$ROOT/target/cli-notices/relift-cli-LICENSE.txt"
+  notice=(-e RELIFT_CLI_RUST_NOTICES=/project/target/cli-notices/relift-cli-LICENSE.txt -e RELIFT_CLI_VERSION -e RELIFT_RELEASE_C_PREFIX_MAPS=1)
+fi
+docker run --rm "${notice[@]}" "${DOCKER_CPUS[@]}" -v "$ROOT:/project" -w /project -e TARGET -e OWNER -e CARGO_BUILD_JOBS -e MIRROR_BASE "$CROSS_IMAGE" bash -euo pipefail -c '
   pinned=$(sed -n "s/^channel = \"\(.*\)\"$/\1/p" rust-toolchain.toml)
   test "${RUST_VERSION:?the image must set RUST_VERSION}" = "$pinned" \
     || { echo "error: the image carries Rust $RUST_VERSION but rust-toolchain.toml pins $pinned"; exit 1; }
@@ -21,6 +26,13 @@ docker run --rm "${DOCKER_CPUS[@]}" -v "$ROOT:/project" -w /project -e TARGET -e
   rustup target list --installed | grep -qx "$TARGET" \
     || { echo "error: the image no longer ships $TARGET std"; exit 1; }
   trap "chown -R \"\$OWNER\" target/cross" EXIT
-  CARGO_TARGET_DIR=target/cross/$TARGET cargo build --locked --release -p relift --target "$TARGET"
+  case "$TARGET" in
+    x86_64-pc-windows-gnullvm|aarch64-pc-windows-gnullvm)
+      prefix=${TARGET%%-*}-w64-mingw32
+      key=$(printf "%s" "$TARGET" | tr - _)
+      export "CC_$key=$prefix-clang" "CXX_$key=$prefix-clang++" "AR_$key=$prefix-ar"
+      ;;
+  esac
+  CARGO_TARGET_DIR=target/cross/$TARGET scripts/ci/native-release.sh build --locked --release -p relift --target "$TARGET"
   ls -l target/cross/"$TARGET"/"$TARGET"/release/relift*
 '

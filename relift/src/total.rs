@@ -85,7 +85,10 @@ pub(crate) fn code_map(
         covered.cover(o);
     }
     let words = (hi - lo) / g;
-    let pages = words.div_ceil(PAGE_WORDS);
+    // A segment can start partway into a page. Leave the preceding slots
+    // as traps rather than extending the map past the last executable page.
+    let prefix = (lo / g) % PAGE_WORDS;
+    let pages = (prefix + words).div_ceil(PAGE_WORDS);
     let mut bits = vec![0u8; usize::try_from(pages * PAGE_WORDS / 4).unwrap_or(0)];
     let mut c = Census {
         words,
@@ -118,7 +121,7 @@ pub(crate) fn code_map(
             }
             0u8
         };
-        let i = usize::try_from(k).unwrap_or(0);
+        let i = usize::try_from(prefix + k).unwrap_or(0);
         bits[i / 4] |= class << (2 * (i % 4));
     }
     if let Some(first) = open.first() {
@@ -132,7 +135,7 @@ pub(crate) fn code_map(
         ));
     }
     Ok(CodeMap {
-        lo,
+        lo: lo - prefix * g,
         bits,
         census: c,
     })
@@ -196,10 +199,11 @@ pub(crate) fn code_map_c(
     }
     let _ = write!(
         t,
-        "\n}};\nconst rl_code_map {sym};\nconst rl_code_map {sym} = {{ RL_CODE_MAP_VERSION, {}u, {}u, UINT64_C({:#x}), pages, patterns, &{hot}, &{cold}, {module:?} }};\n",
+        "\n}};\nconst rl_code_map {sym};\nconst rl_code_map {sym} = {{ RL_CODE_MAP_VERSION, {}u, {}u, UINT64_C({:#x}), pages, patterns, &{hot}, &{cold}, {} }};\n",
         pages.len(),
         patterns.len(),
-        map.lo
+        map.lo,
+        relift_guest::c_string(module)
     );
     t
 }
@@ -323,6 +327,29 @@ mod tests {
             ),
             "{e}"
         );
+    }
+
+    #[test]
+    fn a_partial_first_code_page_does_not_extend_the_last_page() {
+        for offset in [0x188, 0xffc] {
+            let mut m = module(&[MOVZ, RET]);
+            m.base += offset;
+            m.sections[0].addr = m.base;
+            m.roots[0].addr = m.base;
+            let cpu = cpu();
+            let layout = relift_analyze::outline_with(&cpu, &m, &mut |_| {});
+            let cold: Vec<_> = layout.functions.values().collect();
+            let map = code_map(&cpu, &m, &BTreeSet::from([m.base]), &cold).expect("total");
+            let (_, hi) = exec_range(&m).expect("code");
+            assert_eq!(map.lo + map.bits.len() as u64 * 16, hi);
+            assert_eq!(map.lo, BASE);
+            for i in 0..map.bits.len() * 4 {
+                let pc = map.lo + i as u64 * 4;
+                let class = (map.bits[i / 4] >> (2 * (i % 4))) & 3;
+                let expected = u8::from(pc == m.base) + 2 * u8::from(pc == m.base + 4);
+                assert_eq!(class, expected, "at {pc:#x}");
+            }
+        }
     }
 
     #[test]

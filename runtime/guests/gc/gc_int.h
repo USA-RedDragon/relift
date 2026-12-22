@@ -90,6 +90,8 @@ struct rl_gc {
     } hw;
     rl_gc_zelda zelda;
     rl_wii_ax wii_ax;
+    uint8_t dsp_coef[4096];
+    bool dsp_coef_loaded;
     /* Per-machine PROCESS undo storage: no large guest-host stack frame or
      * allocation inside rendering. The AX snapshot owns only plain values. */
     struct {
@@ -120,6 +122,7 @@ struct rl_gc {
     struct rl_audio_out *audio;
     /** @brief Streaming sample counter phase, in eighths of a TB tick. */
     uint64_t ais_phase;
+    uint64_t due;
     /** @brief Whether the machine allocated mem1 (rl_gc_create) and frees it. */
     bool owns_mem1;
     rl_gc_exi exi;
@@ -194,6 +197,7 @@ void rl_gc_dsp_write(rl_gc *m, uint32_t offset, uint16_t v);
 void rl_gc_ai_write(rl_gc *m, uint32_t offset, uint32_t value);
 /** @brief Advance DMA status and interrupts to the current time base. */
 void rl_gc_audio_update(rl_gc *m);
+uint64_t rl_gc_audio_due(const rl_gc *m);
 
 /** @brief Whether a falls in EXI's registers. */
 bool rl_gc_exi_owns(uint32_t a);

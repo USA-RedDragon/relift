@@ -216,6 +216,27 @@ fn raw(img: &[u8], base: u32, l: Loc) -> u64 {
 
 type Blocks = BTreeMap<u64, (Result<Block, LiftFailure>, u64)>;
 
+/// C module identifier used for bundled hooks and RL_ADDR.
+#[must_use]
+pub fn hook_module(id: UnitId) -> String {
+    match id {
+        UnitId::Static(Cpu::Arm9) => "arm9".to_owned(),
+        _ => tag(id),
+    }
+}
+
+/// Resolve only within this unit's decompressed image, never by shared VA.
+#[must_use]
+pub fn hook_address(unit: &relift_nds_analyze::Unit, module: &str, offset: u64) -> Option<u64> {
+    (offset < unit.bytes.len() as u64 && hook_module(unit.id) == module)
+        .then(|| u64::from(unit.base) + offset)
+}
+
+/// Where the code mods' hooks go: given a unit, a function's entry and its
+/// instructions (address, whether it returns), the hooks by instruction.
+pub type HookSource<'a> =
+    &'a (dyn Fn(UnitId, u64, &[(u64, bool)]) -> BTreeMap<u64, Vec<relift_emit::Hook>> + Sync);
+
 /// The instructions of a function that neither its entry nor its jump
 /// tables reach by falling through or by constant branches: where its
 /// computed jumps can land inside it. A block that only branches to itself
@@ -296,6 +317,18 @@ pub fn lift(
     reports: &[UnitReport],
     image_id: [u8; 32],
     cold: Option<Cold>,
+) -> Lifted {
+    lift_with_hooks(units, reports, image_id, cold, None)
+}
+
+/// [`lift`] with optional hooks scoped to one static binary or overlay.
+#[must_use]
+pub fn lift_with_hooks(
+    units: &Units,
+    reports: &[UnitReport],
+    image_id: [u8; 32],
+    cold: Option<Cold>,
+    hooks: Option<HookSource<'_>>,
 ) -> Lifted {
     let mut pending: Vec<Pending<'_>> = units
         .units
@@ -426,13 +459,14 @@ pub fn lift(
         let mut blob = Vec::new();
         let mut runs = Vec::new();
         let mut resume_checks = Vec::new();
-        let mut resume_blob = Vec::new();
         let resume_base = p.fns.len();
         for (index, (&(_, _, variant), pf)) in p.fns.iter().enumerate() {
             let (entry, report, images) = (&pf.entry, pf.report, &pf.images);
             let f = &report.functions[entry];
-            if cold.is_some() {
-                let mut spans: Vec<(&[u8], u32, u32, u32)> = Vec::new();
+            let resumes: Vec<_> = pf.resumes.iter().copied().collect();
+            let check_base = resume_base + resume_checks.len();
+            if cold.is_some() || !resumes.is_empty() {
+                let mut spans: Vec<(&[u8], u32, Loc, u32)> = Vec::new();
                 for &l in f.instructions.keys() {
                     let Some((img, base)) = image(images, report, l) else {
                         continue;
@@ -444,18 +478,45 @@ pub fn lift(
                         {
                             *e = (*e).max(end);
                         }
-                        _ => spans.push((img, base, l.addr, end)),
+                        _ => spans.push((img, base, l, end)),
                     }
                 }
-                for (img, base, at, end) in spans {
-                    let off = (at - base) as usize;
-                    let n = ((end - at) as usize).min(img.len() - off);
-                    runs.push(Run {
-                        at,
-                        offset: blob.len() as u32,
-                        len: n as u32,
-                        function: index as u32,
+                let mut spans = spans.into_iter().peekable();
+                while let Some((img, base, begin, end)) = spans.next() {
+                    let at = begin.addr;
+                    let first = resumes.partition_point(|r| *r < begin);
+                    let last = resumes.partition_point(|r| {
+                        r.addr < end && spans.peek().is_none_or(|(_, _, next, _)| r < next)
                     });
+                    let start = if cold.is_some() {
+                        at
+                    } else if first < last {
+                        resumes[first].addr
+                    } else {
+                        continue;
+                    };
+                    let off = (start - base) as usize;
+                    let n = ((end - start) as usize).min(img.len() - off);
+                    let offset = blob.len() as u32;
+                    if cold.is_some() {
+                        runs.push(Run {
+                            at,
+                            offset,
+                            len: n as u32,
+                            function: index as u32,
+                        });
+                    }
+                    // A resume beyond a gap must check its own run, not just the
+                    // first instruction it may share with another overlay.
+                    for &r in &resumes[first..last] {
+                        let skip = r.addr - start;
+                        resume_checks.push(Checked {
+                            at: r.addr | u32::from(r.thumb),
+                            offset: offset + skip,
+                            len: n as u32 - skip,
+                            name: host_name(p.id, r, variant),
+                        });
+                    }
                     blob.extend_from_slice(&img[off..off + n]);
                 }
             }
@@ -466,7 +527,7 @@ pub fn lift(
                     continue;
                 }
                 let at_entry = l.addr == entry.addr && l.thumb == entry.thumb;
-                let resume = pf.resumes.iter().position(|r| *r == l);
+                let resume = resumes.binary_search(&l).ok();
                 let check = if at_entry {
                     Some(Entry {
                         unit: k as u32,
@@ -475,7 +536,7 @@ pub fn lift(
                 } else {
                     resume.map(|i| Entry {
                         unit: k as u32,
-                        function: (resume_base + resume_checks.len() + i) as u32,
+                        function: (check_base + i) as u32,
                     })
                 };
                 let r = match image(images, report, l) {
@@ -528,23 +589,6 @@ pub fn lift(
                         .push(u64::from(e.target.addr));
                 }
             }
-            for r in &pf.resumes {
-                let Some((img, base)) = image(images, report, *r) else {
-                    continue;
-                };
-                let off = (r.addr - base) as usize;
-                let n = (u64::from(entry.addr) + span)
-                    .saturating_sub(u64::from(r.addr))
-                    .max(u64::from(r.size())) as usize;
-                let n = n.min(img.len() - off);
-                resume_checks.push(Checked {
-                    at: r.addr | u32::from(r.thumb),
-                    offset: resume_blob.len() as u32,
-                    len: n as u32,
-                    name: host_name(p.id, *r, variant),
-                });
-                resume_blob.extend_from_slice(&img[off..off + n]);
-            }
             let landing = landings(&blocks, entry.addr, &tables);
             for (&pc, (b, _)) in &blocks {
                 if let Ok(b) = b
@@ -564,22 +608,62 @@ pub fn lift(
                 insts: blocks.into_iter().map(|(pc, (r, w))| (pc, r, w)).collect(),
                 span,
                 tables,
-                resumes: pf.resumes.iter().copied().collect(),
+                resumes,
             });
         }
-        for mut c in resume_checks {
-            c.offset += blob.len() as u32;
-            checks.push(c);
-        }
-        blob.extend_from_slice(&resume_blob);
+        checks.extend(resume_checks);
         let dir = format!("{}_{}", tag(p.id), &hex(&p.hash)[..12]);
         let symbol = format!("rl_unit_nds_{dir}");
         let fns = functions(p.id, &liftings);
+        let unit_hooks = match hooks {
+            Some(h) => {
+                // A byte-identical entry in another resident image cannot
+                // prove overlay identity. Leave its hooks unplaced rather
+                // than letting dispatch order decide which mod runs.
+                let mut ambiguous = BTreeSet::new();
+                if matches!(p.id, UnitId::Overlay(..)) {
+                    for check in &checks {
+                        let at = check.at & !1;
+                        let start = check.offset as usize;
+                        let bytes = &blob[start..start + check.len as usize];
+                        if units.units.iter().any(|other| {
+                            let off = at.wrapping_sub(other.base) as usize;
+                            other.id != p.id
+                                && other.id.cpu() == cpu
+                                && other
+                                    .bytes
+                                    .get(off..)
+                                    .is_some_and(|rest| !rest.is_empty() && same_code(rest, bytes))
+                        }) {
+                            ambiguous.insert(u64::from(at));
+                        }
+                    }
+                }
+                let src = |entry: u64, insts: &[(u64, bool)]| {
+                    if ambiguous.contains(&entry) {
+                        return BTreeMap::new();
+                    }
+                    let sites: Vec<_> = insts
+                        .iter()
+                        .copied()
+                        .filter(|(pc, _)| !ambiguous.contains(pc))
+                        .collect();
+                    h(p.id, entry, &sites)
+                };
+                relift_emit::collect_hooks_by(
+                    &fns,
+                    &src,
+                    |_, inst| matches!(inst, Insn::Lifted { raw, .. } if relift_cpu_arm32::ret::is_return(*raw as u32, *raw & RAW_THUMB != 0)),
+                )
+            }
+            None => BTreeMap::new(),
+        };
         let opts = Options {
             unit_name: dir.clone(),
             unit_symbol: symbol.clone(),
             io_map: device_map(),
             image_id,
+            hooks: unit_hooks,
             ..Options::default()
         };
         let output = relift_emit::emit(&fe, &fns, &[], &opts);
@@ -641,6 +725,7 @@ fn emit_cold(fe: &Nds, fns: &[Function<'_>], hot: &Options, symbol: String, c: C
         calls,
         io_map: device_map(),
         image_id: hot.image_id,
+        hooks: hot.hooks.clone(),
         ..Options::default()
     };
     relift_emit::emit(fe, &cold, &[], &opts)
@@ -678,21 +763,13 @@ fn functions(id: UnitId, lifted: &[Lifting]) -> Vec<Function<'_>> {
         .collect()
 }
 
-fn c_string(s: &str) -> String {
-    let mut o = String::from("\"");
-    for b in s.bytes() {
-        match b {
-            b'"' => o.push_str("\\\""),
-            b'\\' => o.push_str("\\\\"),
-            0x20..=0x7E => o.push(char::from(b)),
-            _ => {
-                let _ = write!(o, "\\{b:03o}");
-            }
-        }
-    }
-    o.push('"');
-    o
+#[cfg(test)]
+#[test]
+fn c_literal_preserves_combining_mark_and_trigraph() {
+    assert_eq!(c_string("e\u{301}??/9"), r#""e\314\201\077\077/9""#);
 }
+
+use relift_guest::c_string;
 
 /// The file name of unit `k`'s blob next to `data.c`.
 #[must_use]
@@ -709,11 +786,17 @@ pub fn data_c(rom: &[u8], blobs: &[&[u8]]) -> String {
     s.push_str("#include <stddef.h>\nextern const size_t rl_nds_rom_len;\n");
     let _ = writeln!(s, "const size_t rl_nds_rom_len = {}u;", rom.len());
     for (k, b) in blobs.iter().enumerate() {
-        s.push_str(&relift_guest::blob::blob_c(
-            &format!("rl_nds_blob{k}"),
-            &format!("c/{}", blob_file(k)),
-            b,
-        ));
+        let symbol = format!("rl_nds_blob{k}");
+        if b.is_empty() {
+            let _ = writeln!(s, "extern const uint8_t {symbol}[];");
+            let _ = writeln!(s, "const uint8_t {symbol}[1] = {{0}};");
+        } else {
+            s.push_str(&relift_guest::blob::blob_c(
+                &symbol,
+                &format!("c/{}", blob_file(k)),
+                b,
+            ));
+        }
     }
     s
 }
@@ -726,6 +809,8 @@ pub struct Host<'a> {
     /// The save file's name in the app's own folder (the entry points other
     /// than [`relift_guest::Entry::Main`]); empty for none.
     pub save: &'a str,
+    /// Link the project's Slot-1 initializer into the entry point.
+    pub slot1: bool,
 }
 
 impl Host<'_> {
@@ -733,6 +818,7 @@ impl Host<'_> {
     pub const MAIN: Host<'static> = Host {
         entry: relift_guest::Entry::Main,
         save: "",
+        slot1: false,
     };
 }
 
@@ -740,9 +826,25 @@ impl Host<'_> {
 /// which runs with the options `args` before the command line's.
 #[must_use]
 pub fn program_c(title: &str, units: &[LiftedUnit], args: &[String], host: Host<'_>) -> String {
+    program_c_with_mods(title, units, args, host, false)
+}
+
+/// [`program_c`] with the shared runtime bundled-mod table when present.
+#[must_use]
+pub fn program_c_with_mods(
+    title: &str,
+    units: &[LiftedUnit],
+    args: &[String],
+    host: Host<'_>,
+    bundled: bool,
+) -> String {
     let mut s = String::from(
         "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include <relift/finish.h>\n#include \"ndsmain.h\"\n",
     );
+    if bundled {
+        s.push_str("extern const rl_mods RL_MODS_BUNDLED;\n");
+    }
+    let mods = if bundled { "&RL_MODS_BUNDLED" } else { "NULL" };
     for (k, u) in units.iter().enumerate() {
         let _ = writeln!(s, "extern const rl_unit {};", u.symbol);
         if let Some((sym, _)) = &u.cold {
@@ -808,7 +910,7 @@ pub fn program_c(title: &str, units: &[LiftedUnit], args: &[String], host: Host<
     s.push_str("    NULL,\n};\n");
     s.push_str("extern const uint8_t rl_nds_rom[];\nextern const size_t rl_nds_rom_len;\nRL_TEXT_BOUNDS_DEFINE()\nextern int relift_info_main(void);\n");
     let program = format!(
-        "rl_nds_program prog = {{ rl_nds_rom, rl_nds_rom_len, units, {}u, {}, args, {}u, {} }};",
+        "rl_nds_program prog = {{ rl_nds_rom, rl_nds_rom_len, units, {}u, {}, args, {}u, {}, {mods} }};",
         units.len(),
         c_string(title),
         args.len(),
@@ -818,10 +920,16 @@ pub fn program_c(title: &str, units: &[LiftedUnit], args: &[String], host: Host<
             "save".to_string()
         }
     );
+    let run = if host.slot1 {
+        s.push_str("extern int rl_nds_slot1_init(rl_nds *m);\n");
+        "rl_nds_main_with_slot1(&prog, argc, argv, rl_nds_slot1_init)"
+    } else {
+        "rl_nds_main(&prog, argc, argv)"
+    };
     let mobile = |s: &mut String, header: &str, sig: &str, init: &str, dir: &str, flush: &str| {
         let _ = write!(
             s,
-            "#include <relift/filesave.h>\n#include <relift/{header}>\n#include <relift/settings.h>\n{sig}\n{{\n    {init}();\n    rl_settings_set_app(\"relift\");\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    const char *dir = {dir}();\n    char save[4096];\n    (void)rl_file_save_path_in(save, sizeof save, dir, {});\n    {program}\n    int status = rl_nds_main(&prog, argc, argv);\n{flush}    return rl_finish_main(status);\n}}\n",
+            "#include <relift/filesave.h>\n#include <relift/{header}>\n#include <relift/settings.h>\n{sig}\n{{\n    {init}();\n    rl_settings_set_app(\"relift\");\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    const char *dir = {dir}();\n    char save[4096];\n    (void)rl_file_save_path_in(save, sizeof save, dir, {});\n    {program}\n    int status = {run};\n{flush}    return rl_finish_main(status);\n}}\n",
             c_string(host.save)
         );
     };
@@ -845,7 +953,7 @@ pub fn program_c(title: &str, units: &[LiftedUnit], args: &[String], host: Host<
         relift_guest::Entry::Main => {
             let _ = write!(
                 s,
-                "int main(int argc, char **argv)\n{{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    {program}\n    return rl_finish_main(rl_nds_main(&prog, argc, argv));\n}}\n"
+                "int main(int argc, char **argv)\n{{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    {program}\n    return rl_finish_main({run});\n}}\n"
             );
         }
     }
@@ -895,6 +1003,148 @@ mod tests {
     }
 
     #[test]
+    fn thumb_resume_after_a_gap_stops_before_trailing_data() {
+        let code = arm(&[
+            0xFA00_0000, // blx to Thumb at +8
+            0xEAFF_FFFE, // b .
+            0xCAFE_E000, // b to +12; skipped halfword
+            0x2001_4798, // blx r3; movs r0, #1
+            0xE7FE_3002, // adds r0, #2; b .
+            0xDEAD_BEEF, // data
+        ]);
+        let l = lifted(&rom(&code, &arm(&[0xEAFF_FFFE])));
+        let unit = &l.units[0];
+        let resume = unit.functions.iter().find(|f| f.at == 0x0200_000f).unwrap();
+        let off = resume.offset as usize;
+        assert_eq!(&unit.blob[off..off + resume.len as usize], &code[14..20]);
+    }
+
+    #[test]
+    fn arm_resume_after_a_gap_stops_before_trailing_data() {
+        let code = arm(&[
+            0xEA00_0000, // b to +8
+            0xCAFE_BABE, // skipped word
+            0xE12F_FF33, // blx r3
+            0xE3A0_0001, // mov r0, #1
+            0xE280_0002, // add r0, r0, #2
+            0xEAFF_FFFE, // b .
+            0xDEAD_BEEF, // data
+        ]);
+        let l = lifted(&rom(&code, &arm(&[0xEAFF_FFFE])));
+        let unit = &l.units[0];
+        let resume = unit.functions.iter().find(|f| f.at == 0x0200_000c).unwrap();
+        let off = resume.offset as usize;
+        assert_eq!(&unit.blob[off..off + resume.len as usize], &code[12..24]);
+    }
+
+    #[test]
+    fn checked_hooks_follow_redirects_in_static_and_overlapping_units() {
+        let code = arm(&[0xE12F_FF1E]);
+        let cart = rom(&code, &code);
+        let mut units = Units::read(&relift_nds_formats::Rom::parse(&cart).unwrap()).unwrap();
+        let base = 0x0201_0000;
+        for id in [3, 7] {
+            let bytes = arm(&[0xE3A0_0000 | id, 0xE12F_FF1E]);
+            units.units.push(relift_nds_analyze::Unit {
+                id: UnitId::Overlay(Cpu::Arm9, id),
+                base,
+                sha256: Some(sha256(&bytes)),
+                bytes,
+                roots: vec![Loc::rom(base, false)],
+            });
+        }
+        let reports = units.analyze(1, &|_| {});
+        let src = |id, entry, _: &[(u64, bool)]| {
+            BTreeMap::from([(
+                entry,
+                vec![relift_emit::Hook {
+                    name: format!("probe_{}", tag(id)),
+                    may_return: true,
+                }],
+            )])
+        };
+        let l = lift_with_hooks(&units, &reports, [0; 32], None, Some(&src));
+        assert_eq!(l.units.len(), 4);
+        for u in &l.units {
+            let text: String = u.output.files.iter().map(|f| f.text.as_str()).collect();
+            let needle = format!("probe_{}(c, mem)", tag(u.id));
+            let call = text.find(&needle).expect("hook placed");
+            assert_eq!(text.matches(&needle).count(), 1);
+            assert!(
+                text[..call].contains("RL_MUSTTAIL return rl_nds_cpu_variant"),
+                "{:?}: redirect must precede hook",
+                u.id
+            );
+            assert!(!text[..call].contains("rl_arm32_fetch_line(c,"));
+        }
+        // An overlay whose checked bytes cannot distinguish it from another
+        // image must not claim the hook. The project rejects unplaced hooks.
+        units.units[3].bytes = units.units[2].bytes.clone();
+        units.units[3].sha256 = units.units[2].sha256;
+        let reports = units.analyze(1, &|_| {});
+        let l = lift_with_hooks(&units, &reports, [0; 32], None, Some(&src));
+        for u in &l.units[2..] {
+            assert!(!u.output.files.iter().any(|f| f.text.contains("probe_")));
+        }
+    }
+
+    #[test]
+    fn modules_are_scoped_to_the_cpu_and_decompressed_unit() {
+        let arm9 = UnitId::Static(Cpu::Arm9);
+        let arm7 = UnitId::Static(Cpu::Arm7);
+        assert_eq!(hook_module(arm9), "arm9");
+        assert_eq!(hook_module(arm7), "arm7");
+        let mut unit = relift_nds_analyze::Unit {
+            id: UnitId::Overlay(Cpu::Arm7, 3),
+            base: 0x0201_0000,
+            bytes: vec![0x70, 0x47],
+            sha256: None,
+            roots: Vec::new(),
+        };
+        assert_eq!(hook_address(&unit, "arm7_ov3", 0), Some(0x0201_0000));
+        assert_eq!(hook_address(&unit, "ov3", 0), None);
+        assert_eq!(hook_address(&unit, "arm7_ov3", 2), None);
+        unit.id = UnitId::Overlay(Cpu::Arm9, 3);
+        assert_eq!(hook_address(&unit, "ov3", 0), Some(0x0201_0000));
+        assert_eq!(hook_address(&unit, "ov7", 0), None);
+        assert_eq!(hook_address(&unit, "arm9", 0), None);
+    }
+
+    #[test]
+    fn missing_entry_guard_does_not_run_the_hook() {
+        let pc = 0x0200_0000;
+        let fe = Nds::new(Cpu::Arm9);
+        let bytes = arm(&[0xE12F_FF1E]);
+        let block = fe.lift_at(&bytes, pc, pc, false, None);
+        assert!(block.is_ok());
+        let lifted = [Lifting {
+            entry: Loc::rom(pc, false),
+            variant: 0,
+            insts: vec![(u64::from(pc), block, 0xE12F_FF1E)],
+            span: 4,
+            tables: BTreeMap::new(),
+            resumes: Vec::new(),
+        }];
+        let fns = functions(UnitId::Static(Cpu::Arm9), &lifted);
+        let opts = Options {
+            hooks: BTreeMap::from([(
+                u64::from(pc),
+                vec![relift_emit::Hook {
+                    name: "unguarded".into(),
+                    may_return: false,
+                }],
+            )]),
+            ..Options::default()
+        };
+        let out = relift_emit::emit(&fe, &fns, &[], &opts);
+        assert!(
+            !out.files
+                .iter()
+                .any(|f| f.text.contains("unguarded(c, mem)"))
+        );
+    }
+
+    #[test]
     fn an_entry_check_stops_at_the_first_gap_in_the_function_s_code() {
         let code9 = arm(&[
             0xE3A0_0001,
@@ -908,6 +1158,43 @@ mod tests {
         let f = &l.units[0].functions[0];
         assert_eq!(f.name, "nds9_static_a_02000000");
         assert_eq!(f.len, 8, "the data the branch skips can change");
+    }
+
+    #[test]
+    fn nested_resume_checks_share_the_same_run_bytes() {
+        let code = arm(&[
+            0xea00_0000,
+            0,
+            0xe12f_ff33,
+            0xe12f_ff34,
+            0xe350_0000,
+            0xe12f_ff1e,
+        ]);
+        let l = lifted(&rom(&code, &arm(&[0xe12f_ff1e])));
+        let unit = &l.units[0];
+        let check = |at| unit.functions.iter().find(|f| f.at == at).unwrap();
+        let first = check(0x0200_000c);
+        let next = check(0x0200_0010);
+        assert_eq!((first.len, next.len), (12, 8));
+        assert_eq!(first.offset + 4, next.offset);
+    }
+
+    #[test]
+    fn a_resume_beyond_a_gap_checks_its_own_contiguous_code() {
+        let code = arm(&[
+            0xEA00_0000, // skip data
+            0x1234_5678,
+            0xE12F_FF33, // blx r3
+            0xE350_0000, // cmp r0, #0
+            0x0A00_0000, // beq to the second return
+            0xE12F_FF1E,
+            0xE12F_FF1E,
+        ]);
+        let l = lifted(&rom(&code, &arm(&[0xE12F_FF1E])));
+        let unit = &l.units[0];
+        let resume = unit.functions.iter().find(|f| f.at == 0x0200_000c).unwrap();
+        let off = resume.offset as usize;
+        assert_eq!(&unit.blob[off..off + resume.len as usize], &code[12..]);
     }
 
     #[test]
@@ -941,6 +1228,33 @@ mod tests {
     }
 
     #[test]
+    fn slot1_is_opt_in_on_every_host() {
+        use relift_guest::Entry;
+        for entry in [Entry::Main, Entry::Android, Entry::Ios] {
+            let host = Host {
+                entry,
+                ..Host::MAIN
+            };
+            assert!(!program_c("test", &[], &[], host).contains("slot1"));
+            let c = program_c(
+                "test",
+                &[],
+                &[],
+                Host {
+                    slot1: true,
+                    ..host
+                },
+            );
+            assert!(c.contains("extern int rl_nds_slot1_init(rl_nds *m);"));
+            assert_eq!(
+                c.matches("rl_nds_main_with_slot1(&prog, argc, argv, rl_nds_slot1_init)")
+                    .count(),
+                1
+            );
+        }
+    }
+
+    #[test]
     fn the_program_lists_each_unit_with_its_checks() {
         let code9 = arm(&[0xEAFF_FFFE]);
         let l = lifted(&rom(&code9, &code9));
@@ -952,7 +1266,10 @@ mod tests {
         );
         assert!(c.contains("static const rl_nds_fn fns0[] = {\n    { 0x2000000u, 0x0u, 0x4u, nds9_static_a_02000000 },"), "{c}");
         assert!(c.contains("{ RL_NDS_ARM7, &rl_unit_nds_arm7_"), "{c}");
-        assert!(c.contains("units, 2u, \"T\\\"\", args, 2u, NULL }"), "{c}");
+        assert!(
+            c.contains("units, 2u, \"T\\\"\", args, 2u, NULL, NULL }"),
+            "{c}"
+        );
         assert!(
             c.contains("    \"--peek\",\n    \"0x10\",\n    NULL,"),
             "{c}"
@@ -962,7 +1279,9 @@ mod tests {
             "{c}"
         );
         let d = data_c(&[1, 2, 3], &[&[1], &[]]);
-        assert!(d.contains("#embed \"c/unit1.bin\""), "{d}");
+        assert!(d.contains("#embed \"c/unit0.bin\""), "{d}");
+        assert!(d.contains("const uint8_t rl_nds_blob1[1] = {0};"), "{d}");
+        assert!(!d.contains("c/unit1.bin"), "{d}");
         assert!(d.contains("rl_nds_rom_len = 3u"), "{d}");
         let android = program_c(
             "T",
@@ -971,6 +1290,7 @@ mod tests {
             Host {
                 entry: relift_guest::Entry::Android,
                 save: "battery.sav",
+                slot1: false,
             },
         );
         assert!(
@@ -981,7 +1301,7 @@ mod tests {
             android.contains("rl_file_save_path_in(save, sizeof save, dir, \"battery.sav\")"),
             "{android}"
         );
-        assert!(android.contains("args, 0u, save }"), "{android}");
+        assert!(android.contains("args, 0u, save, NULL }"), "{android}");
         assert!(!android.contains("rl_android_flush"), "{android}");
         assert!(
             android.contains("return rl_finish_main(status);"),
@@ -995,6 +1315,7 @@ mod tests {
             Host {
                 entry: relift_guest::Entry::Ios,
                 save: "battery.sav",
+                slot1: false,
             },
         );
         assert!(ios.contains("rl_ios_documents_dir()"), "{ios}");

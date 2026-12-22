@@ -1,0 +1,7 @@
+# role   arch     name                     apk-sha256                                                        URL
+host x86_64 make-4.4.1-r2.apk a61bf1442fa3cdee6ea7188e28673dba7b36bf2f469ccaa6b119cb95c3338b43 https://dl-cdn.alpinelinux.org/alpine/v3.21/main/x86_64/make-4.4.1-r2.apk
+host x86_64 patch-2.7.6-r10.apk c0c7b135ac7e08379bde9bd7ac89661dd70d83c924c7455b6f20d91997cb5595 https://dl-cdn.alpinelinux.org/alpine/v3.21/main/x86_64/patch-2.7.6-r10.apk
+target x86_64 linux-headers-6.6-r1.apk 775cfa57ca5475d6dd87527a9889f6934e1dda11331060b7aee761d54a7c9949 https://dl-cdn.alpinelinux.org/alpine/v3.21/main/x86_64/linux-headers-6.6-r1.apk
+target x86_64 mimalloc2-dev-2.1.7-r0.apk 9b140b549613492ad23a8c0749c17e38d9ad737d7b22b7927e035b03f8c4ac3f https://dl-cdn.alpinelinux.org/alpine/v3.21/community/x86_64/mimalloc2-dev-2.1.7-r0.apk
+target aarch64 linux-headers-6.6-r1.apk fa3a64b62ca02bbaab15a1d81f8b5b9b528eea3d80c6e1557262c60e4de48903 https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/linux-headers-6.6-r1.apk
+target aarch64 mimalloc2-dev-2.1.7-r0.apk eabd68a57975453b76e5d8504aa4b0e8b15d7dc6771a41b9e860126b2d574566 https://dl-cdn.alpinelinux.org/alpine/v3.21/community/aarch64/mimalloc2-dev-2.1.7-r0.apk

@@ -98,6 +98,583 @@ fn run(m: &(Module, usize, Vec<(Denorm, bool)>), row: [u32; 4]) -> u32 {
     got.expect("a behavior")
 }
 
+/// PSET combines three predicates left to right and materializes a mask or a float, not a predicate pair.
+#[test]
+fn maxwell_pset_writes_a_register() {
+    let lt = ok(lower(&maxwell(
+        Op::Isetp,
+        Src::Reg,
+        &[
+            ("SrcA", 4),
+            ("SrcB", 5),
+            ("IComp", 1),
+            ("SrcPred", 7),
+            ("DestPred", 1),
+            ("DestPredInv", 7),
+        ],
+    )));
+    let word = relift_gpu_sm53::Inst::decode(0x5088_0380_e007_100c, 0x1488).unwrap();
+    let mask = module(&[lt.clone(), ok(lower(&word))]);
+    let float = module(&[
+        lt,
+        ok(lower(&maxwell(
+            Op::Pset,
+            Src::None,
+            &[
+                ("Dest", 12),
+                ("BVal", 1),
+                ("BoolOpAB", 1),
+                ("BoolOpC", 2),
+                ("Src2Pred", 1),
+                ("Src2PredInv", 1),
+                ("Src1Pred", 7),
+                ("Src1PredInv", 1),
+                ("SrcPred", 7),
+            ],
+        ))),
+    ]);
+    for (a, b, bits, fp) in [(1, 2, u32::MAX, 0x3f80_0000), (2, 1, 0, 0)] {
+        assert_eq!(run(&mask, [a, b, 0, 0]), bits);
+        assert_eq!(run(&float, [a, b, 0, 0]), fp);
+    }
+}
+
+/// Two callers, one early return and one ordinary return. The first adds
+/// one and takes the early return; the second adds one and then ten.
+#[test]
+fn maxwell_shared_conditional_return_executes_both_callers() {
+    use relift_gpu_sm53::lower::flow::offset;
+    let cbuf = |dst, off| {
+        maxwell(
+            Op::Mov,
+            Src::CBuf,
+            &[("Dest", dst), ("CbufOffset", off), ("QuadMask", 15)],
+        )
+        .word
+    };
+    let add = |v| {
+        maxwell(
+            Op::Iadd,
+            Src::Imm,
+            &[("Dest", 12), ("SrcA", 12), ("Imm20", v)],
+        )
+        .word
+    };
+    let opcode = |op| ENCODINGS.iter().find(|e| e.op == op).unwrap().bits;
+    let cal = |site| opcode(Op::Cal) | (offset(7) - offset(site) - 8) << 20 | 0x40;
+    let ret = maxwell(Op::Ret, Src::None, &[("Ccc", 15)]).word;
+    let bundles = [
+        [
+            cbuf(22, 0x168 / 4),
+            cbuf(23, 0x16c / 4),
+            maxwell(
+                Op::Mov,
+                Src::Imm32,
+                &[("Dest", 12), ("Imm32", 0), ("QuadMask", 15)],
+            )
+            .word,
+        ],
+        [
+            cal(3),
+            cal(4),
+            maxwell(
+                Op::Stg,
+                Src::None,
+                &[("Dest", 12), ("SrcA", 22), ("LsSize", 4), ("E", 1)],
+            )
+            .word,
+        ],
+        [
+            maxwell(Op::Exit, Src::None, &[("Ccc", 15)]).word,
+            add(1),
+            maxwell(
+                Op::Isetp,
+                Src::Imm,
+                &[
+                    ("SrcA", 12),
+                    ("Imm20", 2),
+                    ("IComp", 1),
+                    ("SrcPred", 7),
+                    ("DestPred", 0),
+                    ("DestPredInv", 7),
+                ],
+            )
+            .word,
+        ],
+        [ret & !(7 << 16), add(10), ret],
+    ];
+    let code: Vec<u8> = bundles
+        .into_iter()
+        .flat_map(|[a, b, c]| [0, a, b, c])
+        .flat_map(u64::to_le_bytes)
+        .collect();
+    let p = relift_gpu_sm53::lower::carved_program(&code);
+    let o = Options {
+        host: HostProfile::preset("lavapipe").unwrap(),
+        ..Options::default()
+    };
+    let check = |p: &relift_gpu_nv::program::Program, want| {
+        let s = translate_with(p, &o).expect("translate shared return");
+        crate::common::validate(&s.spirv);
+        let module = Module::parse(&s.spirv);
+        assert_eq!(
+            exec(&module, (Denorm::Preserve, false), false, &[0; 4], 1),
+            [want]
+        );
+    };
+    check(&p, 12);
+
+    let base = 0x1234_0000;
+    let mut guest = relift_gpu_sm53::Program {
+        sph: None,
+        code,
+        indirect: true,
+    };
+    let set = |guest: &mut relift_gpu_sm53::Program, site, word: u64| {
+        let pos = offset(site) as usize;
+        guest.code[pos..pos + 8].copy_from_slice(&word.to_le_bytes());
+    };
+    let located =
+        |g: &relift_gpu_sm53::Program| relift_gpu_sm53::lower::program_at(g, base, None).unwrap();
+    let addr = (u64::from(base) + offset(7)) << 20;
+    for k in [3, 4] {
+        set(&mut guest, k, opcode(Op::Jcal) | addr | 0x40);
+    }
+    check(&located(&guest), 12);
+    let continuation = (offset(5) - offset(3) - 8) << 20;
+    set(&mut guest, 3, opcode(Op::Pret) | continuation | 0x40);
+    for op in [Op::Jmp, Op::Jmx] {
+        set(
+            &mut guest,
+            4,
+            opcode(op) | addr | (7 << 16) | (255 << 8) | 15,
+        );
+        check(&located(&guest), 1);
+    }
+    set(&mut guest, 2, opcode(Op::Lepc) | (7 << 16) | 12);
+    let delta = (offset(7) - offset(2)) << 20;
+    set(
+        &mut guest,
+        4,
+        opcode(Op::Jmx) | delta | (7 << 16) | (12 << 8) | 15,
+    );
+    let runtime = located(&guest);
+    assert_eq!(runtime.code[3].as_ref().unwrap().mnemonic, "MXPUSH");
+    check(&runtime, base + offset(2) as u32 + 11);
+    set(&mut guest, 2, bundles[0][2]);
+    set(
+        &mut guest,
+        7,
+        maxwell(Op::Brx, Src::None, &[("SrcA", 255), ("Ccc", 15)]).word,
+    );
+    set(&mut guest, 8, add(1));
+    set(&mut guest, 3, opcode(Op::Plongjmp) | continuation);
+    set(&mut guest, 4, cal(4));
+    set(
+        &mut guest,
+        9,
+        maxwell(Op::Longjmp, Src::None, &[("Ccc", 15)]).word,
+    );
+    check(&relift_gpu_sm53::lower::carved_program(&guest.code), 1);
+
+    set(&mut guest, 3, opcode(Op::Pret) | continuation | 0x40);
+    set(&mut guest, 4, opcode(Op::Jmp) | addr | (7 << 16) | 15);
+    set(&mut guest, 7, opcode(Op::Getcrsptr) | 13);
+    set(
+        &mut guest,
+        8,
+        opcode(Op::Pret) | ((offset(11) - offset(8) - 8) << 20) | 0x40,
+    );
+    set(&mut guest, 9, opcode(Op::Setcrsptr) | (13 << 8));
+    set(&mut guest, 10, ret);
+    set(&mut guest, 11, bundles[2][0]);
+    set(&mut guest, 2, bundles[0][2] | (1 << 20));
+    check(&located(&guest), 1);
+
+    set(
+        &mut guest,
+        3,
+        opcode(Op::Pexit) | ((offset(7) - offset(3) - 8) << 20),
+    );
+    set(&mut guest, 4, opcode(Op::Getcrsptr) | 12);
+    set(&mut guest, 7, add(10));
+    set(
+        &mut guest,
+        8,
+        opcode(Op::Bra)
+            | (7 << 16)
+            | 15
+            | (((offset(5).wrapping_sub(offset(8) + 8)) & 0xffffff) << 20),
+    );
+    check(&located(&guest), 1);
+    set(&mut guest, 3, opcode(Op::Nop) | (7 << 16) | 15);
+    check(&located(&guest), 0);
+}
+
+/// A carved compute program with no reconvergence push. The direct walk
+/// stops at BRX, before any of the three output stores.
+fn carved_brx() -> (Vec<u8>, Vec<u8>) {
+    let mov = |dst, imm| {
+        maxwell(
+            Op::Mov,
+            Src::Imm32,
+            &[("Dest", dst), ("Imm32", imm), ("QuadMask", 15)],
+        )
+        .word
+    };
+    let cbuf = |dst, bank, offset: u64| {
+        maxwell(
+            Op::Mov,
+            Src::CBuf,
+            &[
+                ("Dest", dst),
+                ("CbufSlot", bank),
+                ("CbufOffset", offset / 4),
+                ("QuadMask", 15),
+            ],
+        )
+        .word
+    };
+    let store = maxwell(
+        Op::Stg,
+        Src::None,
+        &[("Dest", 12), ("SrcA", 22), ("LsSize", 4), ("E", 1)],
+    )
+    .word;
+    let exit = 0xe300_0000_0007_000f;
+    let nop = 0x50b0_0000_0007_0f00;
+    let bundles = [
+        [cbuf(22, 0, 0x168), cbuf(23, 0, 0x16c), cbuf(0, 1, 0)],
+        [
+            maxwell(
+                Op::Imnmx,
+                Src::Imm,
+                &[("Dest", 0), ("SrcA", 0), ("Imm20", 2), ("SrcPred", 7)],
+            )
+            .word,
+            maxwell(Op::Shl, Src::Imm, &[("Dest", 0), ("SrcA", 0), ("Imm20", 2)]).word,
+            maxwell(
+                Op::Ldc,
+                Src::None,
+                &[
+                    ("Dest", 0),
+                    ("SrcA", 0),
+                    ("CbufSlot", 1),
+                    ("CbufOffset", 0x80),
+                    ("LsSize", 4),
+                ],
+            )
+            .word,
+        ],
+        [
+            maxwell(Op::Brx, Src::None, &[("SrcA", 0), ("Ccc", 15)]).word,
+            nop,
+            nop,
+        ],
+        [mov(12, 0x1142_00a1), store, exit],
+        [mov(12, 0x2284_00b2), store, exit],
+        [mov(12, 0x33c6_00c3), store, exit],
+    ];
+    let code: Vec<u8> = bundles
+        .into_iter()
+        .flat_map(|[a, b, c]| [0, a, b, c])
+        .flat_map(u64::to_le_bytes)
+        .collect();
+    let mut bank = vec![0; relift_gpu_sm53::lower::BANK_WINDOW];
+    for (dst, entry) in bank[0x80..0x8c]
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip([56u32, 16, 88])
+    {
+        *dst = entry.to_le_bytes();
+    }
+    (relift_gpu_sm53::lower::with_bank(&code, &bank), bank)
+}
+
+#[test]
+fn maxwell_drain_orders_memory_without_triggering_a_fault() {
+    let code: Vec<_> = [0, 0xe3a0_0000_0000_0140u64, 0xe300_0000_0007_000f, 0]
+        .into_iter()
+        .flat_map(u64::to_le_bytes)
+        .collect();
+    let p = relift_gpu_sm53::lower::carved_program(&code);
+    let s = translate_with(&p, &Options::default()).unwrap();
+    crate::common::validate(&s.spirv);
+    assert_eq!(s.interface.trace_words, 0);
+    let mut ops = &s.spirv[5..];
+    let mut fences = 0;
+    while !ops.is_empty() {
+        fences += usize::from(ops[0] == (3 << 16 | 225));
+        ops = &ops[(ops[0] >> 16) as usize..];
+    }
+    assert_eq!(fences, 1);
+}
+
+/// No trace option: an executed fault reports its Maxwell byte PC and original word.
+#[test]
+fn maxwell_runtime_fault() {
+    use relift_gpu_nv::translate::TRACE_STAGE_WORDS;
+    let nop = 0x50b0_0000_0007_0f00;
+    for (word, op, src) in [
+        (0xe390_0001_2340_0000, Op::Ide, Src::None),
+        (0xe390_0001_2340_0020, Op::Ide, Src::None),
+        (0xeea0_0000_0ff0_0000, Op::Stp, Src::None),
+        (0xeea0_0000_8ff0_0000, Op::Stp, Src::None),
+        (0xe3a0_0000_0000_0000, Op::Bpt, Src::None),
+        (0xe3a0_0000_0000_0040, Op::Bpt, Src::None),
+        (0xe3a0_0000_0000_0080, Op::Bpt, Src::None),
+        (0xe3a0_0000_0000_0100, Op::Bpt, Src::None),
+        (0xe3a0_0000_0000_0180, Op::Bpt, Src::None),
+        (0xe3a0_0000_0000_01c0, Op::Bpt, Src::None),
+        (0xe3a0_00ab_cde0_00c0, Op::Bpt, Src::None),
+        (0xe360_0000_0000_0000, Op::Rtt, Src::None),
+        (0x53f8_0000_0007_0000, Op::Idp, Src::Reg),
+        (0x53d8_0000_0007_0000, Op::Idp, Src::CBuf),
+    ] {
+        let i = relift_gpu_sm53::Inst::decode(word, 40).unwrap();
+        assert_eq!((i.op(), i.enc.src), (op, src));
+        let code: Vec<_> = [0, nop, nop, nop, 0, word, u64::MAX, u64::MAX]
+            .into_iter()
+            .flat_map(u64::to_le_bytes)
+            .collect();
+        let p = relift_gpu_sm53::lower::carved_program(&code);
+        let s = translate_with(&p, &Options::default()).expect("fault must translate");
+        crate::common::validate(&s.spirv);
+
+        let m = Module::parse(&s.spirv);
+        let base = 5 * TRACE_STAGE_WORDS as usize;
+        assert_eq!(s.interface.trace_words as usize, base + 16);
+        let (_, data) = super::exec_traced(
+            &m,
+            (Denorm::Preserve, false),
+            false,
+            &[0; 4],
+            0,
+            s.interface.trace_words,
+        );
+        assert_eq!(
+            &data[4 * (base + 1)..4 * (base + 5)],
+            [1, 40, word as u32, (word >> 32) as u32]
+                .map(u32::to_le_bytes)
+                .as_flattened()
+        );
+    }
+}
+
+#[test]
+fn maxwell_predicated_fault_reports_only_the_taken_path() {
+    use relift_gpu_nv::translate::TRACE_STAGE_WORDS;
+    for (cmp, expected_pc) in [(1, 24), (2, 16)] {
+        let compare = maxwell(
+            Op::Isetp,
+            Src::Reg,
+            &[
+                ("SrcA", 255),
+                ("SrcB", 255),
+                ("IComp", cmp),
+                ("SrcPred", 7),
+                ("DestPred", 0),
+                ("DestPredInv", 7),
+            ],
+        );
+        let code: Vec<_> = [
+            0,
+            compare.word,
+            0x53f8_0000_0000_0000,
+            0xe3a0_0000_0000_00c0,
+        ]
+        .into_iter()
+        .flat_map(u64::to_le_bytes)
+        .collect();
+        let p = relift_gpu_sm53::lower::carved_program(&code);
+        let s = translate_with(&p, &Options::default()).unwrap();
+        crate::common::validate(&s.spirv);
+        let m = Module::parse(&s.spirv);
+        let (_, data) = super::exec_traced(
+            &m,
+            (Denorm::Preserve, false),
+            false,
+            &[0; 4],
+            0,
+            s.interface.trace_words,
+        );
+        let at = 4 * (5 * TRACE_STAGE_WORDS as usize + 2);
+        assert_eq!(
+            u32::from_le_bytes(data[at..at + 4].try_into().unwrap()),
+            expected_pc
+        );
+    }
+}
+
+const BRX_ANSWERS: [(u32, u32); 4] = [
+    (0, 0x2284_00b2),
+    (1, 0x1142_00a1),
+    (2, 0x33c6_00c3),
+    (99, 0x33c6_00c3),
+];
+
+#[test]
+fn maxwell_carved_brx_stores_the_selected_case() {
+    let (code, bank) = carved_brx();
+    check_brx(&code, &bank, false);
+}
+
+#[test]
+fn maxwell_runtime_brx_reloads_the_table_each_draw() {
+    let (code, mut bank) = carved_brx();
+    let (raw, _) = relift_gpu_sm53::lower::split_bank(&code);
+    check_brx(raw, &bank, true);
+    bank[0x80..0x84].copy_from_slice(&u32::MAX.to_le_bytes());
+    check_brx(&relift_gpu_sm53::lower::with_bank(raw, &bank), &bank, true);
+}
+
+#[test]
+fn maxwell_runtime_brx_unwinds_only_the_matching_stack_token() {
+    let pbk = ENCODINGS.iter().find(|e| e.op == Op::Pbk).unwrap().bits | (40 << 20);
+    let ssy = ENCODINGS.iter().find(|e| e.op == Op::Ssy).unwrap().bits | (24 << 20);
+    let jump = maxwell(Op::Brx, Src::None, &[("SrcA", 255), ("Ccc", 15)]).word;
+    let brk = maxwell(Op::Brk, Src::None, &[("Ccc", 15)]).word;
+    let trap = ENCODINGS.iter().find(|e| e.op == Op::Bpt).unwrap().bits | (3 << 6);
+    for (jump, pc, word) in [
+        (jump, 56, trap),
+        (jump | (32 << 20), 24, jump | (32 << 20)),
+        (jump | (1 << 20), 24, jump | (1 << 20)),
+    ] {
+        let code: Vec<_> = [0, pbk, ssy, jump, 0, brk, trap, trap]
+            .into_iter()
+            .flat_map(u64::to_le_bytes)
+            .collect();
+        let p = relift_gpu_sm53::lower::carved_program(&code);
+        let shader = translate_with(&p, &Options::default()).unwrap();
+        crate::common::validate(&shader.spirv);
+        let (_, data) = super::exec_traced(
+            &Module::parse(&shader.spirv),
+            (Denorm::Preserve, false),
+            false,
+            &[0; 4],
+            0,
+            shader.interface.trace_words,
+        );
+        let start = 4 * (5 * relift_gpu_nv::translate::TRACE_STAGE_WORDS as usize + 1);
+        assert_eq!(
+            &data[start..start + 16],
+            [1, pc, word as u32, (word >> 32) as u32]
+                .map(u32::to_le_bytes)
+                .as_flattened()
+        );
+    }
+}
+
+fn check_brx(code: &[u8], bank: &[u8], dynamic: bool) {
+    use relift_gpu_nv::translate::{GUEST_MEMORY_SET, cbuf_binding};
+    use relift_gpu_spvi::{Env, Memory, Run};
+    let p = relift_gpu_sm53::lower::carved_program(code);
+    let mut host = super::unmirrored("lavapipe");
+    host.bda = false;
+    let o = Options {
+        host,
+        ..Options::default()
+    };
+    let s = translate_with(&p, &o).expect("translate BRX through bundles after the jump");
+    crate::common::validate(&s.spirv);
+    let module = Module::parse(&s.spirv);
+    let cb = vec![0u8; 0x10000];
+    let (mut uniforms, table) = super::base_bindings(&cb);
+    const BANK: u64 = 0x5_0000_0000;
+    uniforms.insert(cbuf_binding(1), BANK);
+    uniforms.insert((GUEST_MEMORY_SET, super::TRACE_BINDING), super::TRACE);
+    let env = Env {
+        denorm: Denorm::Preserve,
+        canonical_nan: false,
+        mul_zero_positive: false,
+        uniforms,
+        arrays: HashMap::from([((GUEST_MEMORY_SET, 0, 0), super::OUT)]),
+        images: Default::default(),
+        log_stores: false,
+        local_id: [0; 3],
+        group_id: [0; 3],
+        local_index: 0,
+        subgroup_size: 32,
+        fold_identity: true,
+        io: Default::default(),
+    };
+    for (selector, want) in BRX_ANSWERS {
+        let mut bank = bank.to_vec();
+        if dynamic {
+            let delta = [56u32, 16, 88][selector.min(2) as usize];
+            bank[0x80..0x84].copy_from_slice(&delta.to_le_bytes());
+        } else {
+            bank[..4].copy_from_slice(&selector.to_le_bytes());
+        }
+        let mut run = Run::new(
+            &module,
+            &env,
+            Memory {
+                regions: vec![
+                    (super::CBUF, cb.clone()),
+                    (super::BASE_TABLE, table.clone()),
+                    (super::OUT, vec![0; 4]),
+                    (BANK, bank),
+                    (super::TRACE, vec![0; 4 * s.interface.trace_words as usize]),
+                ],
+            },
+        );
+        run.main();
+        assert_eq!(
+            run.mem.read(super::OUT, 4) as u32,
+            want,
+            "selector {selector}"
+        );
+    }
+    if !dynamic && let Some(krun) = std::env::var_os("RELIFT_BRX_KRUN") {
+        check_brx_vulkan(&krun, &s.spirv, bank);
+    }
+}
+
+/// Use the compute KAT's Vulkan runner when supplied, requiring the named device rather than treating its absence as a pass.
+fn check_brx_vulkan(krun: &std::ffi::OsStr, spv: &[u32], bank: &[u8]) {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("maxwell-carved-brx-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let spv_path = dir.join("brx.spv");
+    let bank_path = dir.join("bank.bin");
+    let spec = dir.join("spec");
+    let device = std::env::var("RELIFT_BRX_DEVICE").unwrap_or_else(|_| "llvmpipe".into());
+    relift_cache::write_if_changed(&spv_path, &super::spirv_bytes(spv)).unwrap();
+    relift_cache::write_if_changed(&bank_path, bank).unwrap();
+    for (selector, want) in BRX_ANSWERS {
+        let output = dir.join(format!("out-{selector}.bin"));
+        let text = format!(
+            "spv {}\nlocal 1 1 1\ngroups 1 1 1\nsegments 27\nout {} 4\nbank 1 {}\nput 1 0 u32 {selector}\nput 0 0x168 addr 0\n",
+            spv_path.display(),
+            output.display(),
+            bank_path.display(),
+        );
+        relift_cache::write_if_changed(&spec, text.as_bytes()).unwrap();
+        let child = relift_proc::command(krun)
+            .arg(&spec)
+            .arg(&device)
+            .output()
+            .expect("run the Vulkan KAT");
+        let device_log = String::from_utf8_lossy(&child.stderr);
+        assert!(
+            child.status.success()
+                && device_log
+                    .lines()
+                    .any(|line| line.starts_with("device ") && line.contains(&device)),
+            "{device} selector {selector}: {device_log}"
+        );
+        assert_eq!(
+            std::fs::read(&output).unwrap(),
+            want.to_le_bytes(),
+            "{device} selector {selector}"
+        );
+        eprintln!("{device} selector {selector}: {want:#010x}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// The integer rows of the `int` family plus edge words.
 fn int_rows() -> Vec<[u32; 4]> {
     let mut v: Vec<[u32; 4]> = file::load("int").rows;
@@ -569,6 +1146,38 @@ fn maxwell_bfi_takes_its_base_from_the_constant() {
     }
 }
 
+#[test]
+fn maxwell_p2r_replaces_only_masked_bits_in_one_byte() {
+    let load = ok(lower(&maxwell(
+        Op::R2p,
+        Src::Imm,
+        &[("SrcA", 4), ("Imm20", 127)],
+    )));
+    for k in 0..4 {
+        for (src, field, value) in [
+            (Src::Imm, "Imm20", 0x1ff),
+            (Src::Reg, "SrcB", 5),
+            (Src::CBuf, "CbufOffset", 0),
+        ] {
+            let pack = maxwell(
+                Op::P2r,
+                src,
+                &[("Dest", 12), ("SrcA", 6), ("ByteSel", k), (field, value)],
+            );
+            let m = module(&[load.clone(), ok(lower(&pack))]);
+            for r in int_rows() {
+                let mask = match src {
+                    Src::Reg => r[1] & 255,
+                    Src::CBuf => 1,
+                    _ => 255,
+                };
+                let expected = (r[2] & !(mask << (8 * k))) | ((r[0] & 127 & mask) << (8 * k));
+                assert_eq!(run(&m, r), expected, "{pack} on {r:08x?}");
+            }
+        }
+    }
+}
+
 /// `R2P PR, R4.Bk, R5` after `R2P PR, R7, 0x7f`: each of P0 to P6 whose bit in R5 is set takes bit n + 8k of R4
 /// and the others keep R7's bit n (Ryujinx's EmitR2p). R12 = 0 where Pn holds, else 1.
 #[test]
@@ -785,6 +1394,52 @@ fn cc_ref(t: u64, z: bool, n: bool, c: bool, v: bool) -> bool {
     }
 }
 
+#[test]
+fn maxwell_cset_combines_the_condition_and_predicate_before_materializing() {
+    let fl = flow(1 << 1, true);
+    let add = ok(lower_with(
+        &maxwell(
+            Op::Iadd,
+            Src::Reg,
+            &[("Dest", 13), ("SrcA", 4), ("SrcB", 5), ("WriteCC", 1)],
+        ),
+        &fl,
+    ));
+    let load = ok(lower(&maxwell(
+        Op::R2p,
+        Src::Imm,
+        &[("SrcA", 6), ("Imm20", 1)],
+    )));
+    for (op, bf) in [(0, 0), (1, 1), (2, 0)] {
+        let set = maxwell(
+            Op::Cset,
+            Src::None,
+            &[
+                ("Dest", 12),
+                ("Ccc", 1),
+                ("Bop", op),
+                ("SrcPredInv", 1),
+                ("BVal", bf),
+            ],
+        );
+        let m = module(&[add.clone(), load.clone(), ok(lower_with(&set, &fl))]);
+        for r in int_rows() {
+            let (_, [z, n, c, v]) = iadd_flags(r[0], r[1], false, false, false);
+            let a = cc_ref(1, z, n, c, v);
+            let b = r[2] & 1 == 0;
+            let bit = [a && b, a || b, a ^ b][op as usize];
+            let expected = if !bit {
+                0
+            } else if bf == 1 {
+                1.0f32.to_bits()
+            } else {
+                u32::MAX
+            };
+            assert_eq!(run(&m, r), expected, "{set} on {r:08x?}");
+        }
+    }
+}
+
 /// A condition code writer: its name, the instruction and its result on a row.
 type Writer = (&'static str, relift_gpu_sm53::Inst, fn([u32; 4]) -> u32);
 
@@ -819,7 +1474,22 @@ fn maxwell_condition_code_tests_read_the_flags_writes_set() {
             ))),
         ]
     };
-    let writers: [Writer; 3] = [
+    let writers: [Writer; 4] = [
+        (
+            "PSET.CC AND.AND",
+            maxwell(
+                Op::Pset,
+                Src::None,
+                &[
+                    ("Dest", 13),
+                    ("Src2Pred", 7),
+                    ("Src1Pred", 7),
+                    ("SrcPred", 7),
+                    ("WriteCC", 1),
+                ],
+            ),
+            |_| u32::MAX,
+        ),
         (
             "ISET.CC NE.U32",
             maxwell(
@@ -1059,8 +1729,7 @@ fn group_module_on(seq: &[Inst], host: HostProfile) -> Group {
 /// workgroup id `group` (its x 0: the wrapper indexes rows by the global x). Gives each lane's R12.
 fn run_group(g: &Group, n: u32, group: [u32; 3], rows: &[[u32; 4]]) -> Vec<u32> {
     use relift_gpu_nv::translate::{
-        GUEST_MEMORY_SET, POOL_ARRAY_BINDING, POOL_SET, POOL_TABLE_BINDING, POOL_TABLE_FIRST,
-        POOL_TABLE_STRIDE, TRACE_BINDING,
+        GUEST_MEMORY_SET, POOL_ARRAY_BINDING, POOL_SET, POOL_TABLE_BINDING, TRACE_BINDING,
     };
     use relift_gpu_spvi::group::run_workgroup;
     use relift_gpu_spvi::{Env, Memory, specialize};
@@ -1087,16 +1756,10 @@ fn run_group(g: &Group, n: u32, group: [u32; 3], rows: &[[u32; 4]]) -> Vec<u32> 
         .collect();
     let out_bytes = 64 * n as usize;
     let (mut uniforms, table) = super::base_bindings(&cb);
-    let mut pool_table = vec![0u8; 4 * (POOL_TABLE_FIRST + 2 * POOL_TABLE_STRIDE) as usize];
+    let pieces = [(inp, input.len() as u32), (out, out_bytes as u32)];
+    let pool_table = super::pool_table_bytes(&pieces);
     let mut arrays = HashMap::new();
-    pool_table[..4].copy_from_slice(&2u32.to_le_bytes());
-    for (k, (at, size)) in [(inp, input.len() as u32), (out, out_bytes as u32)]
-        .into_iter()
-        .enumerate()
-    {
-        let w = 4 * (POOL_TABLE_FIRST + POOL_TABLE_STRIDE * k as u32) as usize;
-        pool_table[w..w + 8].copy_from_slice(&at.to_le_bytes());
-        pool_table[w + 8..w + 12].copy_from_slice(&size.to_le_bytes());
+    for (k, (at, _)) in pieces.into_iter().enumerate() {
         arrays.insert((POOL_SET, POOL_ARRAY_BINDING, k as u64), at);
     }
     uniforms.insert((POOL_SET, POOL_TABLE_BINDING), pool);
@@ -1845,6 +2508,423 @@ fn iadd_flags(a: u32, b: u32, x: bool, cin: bool, zin: bool) -> (u32, [bool; 4])
 /// `SetIaddFlags`), and `IADD.X.CC` after it chains the carry and the zero flag; every condition code test then
 /// reads them.
 #[test]
+fn maxwell_dset_masks() {
+    for (cmp, bf) in [(4, 0), (12, 1)] {
+        let i = ok(lower(&maxwell(
+            Op::Dset,
+            Src::Reg,
+            &[
+                ("Dest", 12),
+                ("SrcA", 4),
+                ("SrcB", 6),
+                ("FComp", cmp),
+                ("BVal", bf),
+                ("SrcPred", 7),
+            ],
+        )));
+        let m = module(&[i]);
+        for (a, b) in [
+            (1.0_f64, -2.0_f64),
+            (-0.0, 0.0),
+            (f64::NAN, 1.0),
+            (1.0, f64::INFINITY),
+            (f64::from_bits(1), 0.0),
+        ] {
+            let yes = a > b || (cmp == 12 && (a.is_nan() || b.is_nan()));
+            let expect = if !yes {
+                0
+            } else if bf == 1 {
+                1f32.to_bits()
+            } else {
+                u32::MAX
+            };
+            let (x, y) = (a.to_bits(), b.to_bits());
+            assert_eq!(
+                run(&m, [x as u32, (x >> 32) as u32, y as u32, (y >> 32) as u32]),
+                expect
+            );
+        }
+    }
+}
+
+#[test]
+fn maxwell_double_minmax_bits() {
+    let nan = 0x7ff8_dead_beef_1234_u64;
+    let signaling = 0xfff0_0000_0000_0021_u64;
+    let quiet = 0xfff8_0000_0000_0021_u64;
+    let neg_zero = 1_u64 << 63;
+    for max in [false, true] {
+        let i = ok(lower(&maxwell(
+            Op::Dmnmx,
+            Src::Reg,
+            &[
+                ("Dest", 12),
+                ("SrcA", 4),
+                ("SrcB", 6),
+                ("SrcPred", 7),
+                ("SrcPredInv", max as u64),
+            ],
+        )));
+        let lo = module(std::slice::from_ref(&i));
+        let hi = module(&[i, movr(12, 13)]);
+        for (a, b, min_bits, max_bits) in [
+            (0, neg_zero, neg_zero, 0),
+            (neg_zero, 0, neg_zero, 0),
+            (neg_zero, neg_zero, neg_zero, neg_zero),
+            (neg_zero | 1, 1, neg_zero | 1, 1),
+            (nan, 1, 1, 1),
+            (neg_zero, signaling, neg_zero, neg_zero),
+            (nan, signaling, quiet, quiet),
+            (signaling, nan, nan, nan),
+        ] {
+            let row = [a as u32, (a >> 32) as u32, b as u32, (b >> 32) as u32];
+            let actual = u64::from(run(&lo, row)) | (u64::from(run(&hi, row)) << 32);
+            assert_eq!(
+                actual,
+                if max { max_bits } else { min_bits },
+                "{a:x} {b:x} max={max}"
+            );
+        }
+    }
+}
+
+#[test]
+fn maxwell_divide_fast_path_predicate() {
+    let select = ok(lower(&maxwell(
+        Op::Sel,
+        Src::Imm,
+        &[("Dest", 12), ("SrcA", 255), ("Imm20", 1), ("SrcPred", 1)],
+    )));
+    let one = 1f32.to_bits();
+    for (word, src) in [
+        (0x5c88_0000_0057_0408, Src::Reg),
+        (0x3888_003f_8007_0408_u64, Src::Imm),
+        (0x4c88_0004_0017_0408, Src::CBuf),
+    ] {
+        let chk = relift_gpu_sm53::Inst::decode(word, 8).unwrap();
+        assert_eq!((chk.op(), chk.enc.src), (Op::Fchk, src));
+        let m = module(&[ok(lower(&chk)), select.clone()]);
+        for (a, fast) in [
+            (one, 1),
+            (one | 0x8000_0000, 1),
+            (0, 0),
+            (1, 0),
+            (0x7f80_0000, 0),
+            (0xff80_0001, 0),
+        ] {
+            assert_eq!(run(&m, [a, one, 0, 0]), fast);
+        }
+        if src != Src::Imm {
+            for (a, b, fast) in [
+                (one, 0, 0),
+                (one, 1, 0),
+                (one, 0x7f7f_ffff, 0),
+                (0x7f00_0000, 0x0080_0000, 0),
+                (0x0080_0000, 0x4000_0000, 0),
+                (one, 0xc000_0000, 1),
+                (0x00d1_83e0, 0x3bb1_ba30, 0),
+                (24 << 23, one, 0),
+                (25 << 23, one, 1),
+                (252 << 23, 252 << 23, 1),
+                (253 << 23, 253 << 23, 0),
+                (127 << 23, 252 << 23, 1),
+                (126 << 23, 252 << 23, 0),
+                (127 << 23, 1 << 23, 1),
+                (128 << 23, 1 << 23, 0),
+                (one, 0x8000_0000, 0),
+                (one, 0x7fc0_0000, 0),
+            ] {
+                assert_eq!(run(&m, [a, b, 0, 0]), fast);
+            }
+        }
+    }
+}
+
+#[test]
+fn maxwell_half_constant_float_contract() {
+    for (op, src) in [
+        (Op::Hmul2, Src::CBuf),
+        (Op::Hfma2, Src::CBuf),
+        (Op::Hfma2, Src::RegCBuf),
+        (Op::Hset2, Src::CBuf),
+    ] {
+        let word = maxwell(op, src, &[("Dest", 12), ("SrcA", 4), ("CbufSlot", 1)]).word;
+        let bytes: Vec<_> = [0, word, 0xe300_0000_0007_000f, 0x50b0_0000_0007_0f00]
+            .into_iter()
+            .flat_map(u64::to_le_bytes)
+            .collect();
+        let p = relift_gpu_sm53::lower::carved_program(&bytes);
+        let o = Options {
+            host: HostProfile::lavapipe(),
+            ..Options::default()
+        };
+        let s = translate_with(&p, &o).unwrap();
+        assert!(s.interface.host.check_flush, "{op:?} {src:?}");
+    }
+}
+
+#[test]
+fn maxwell_half_constant_products() {
+    let args = (1 << 34) | (2 << 20) | (7 << 16) | (4 << 8) | 12;
+    for (bits, op, src, expected) in [
+        (0x7880_0000_0000_0000_u64, Op::Hmul2, Src::CBuf, 0x3e01_3c00),
+        (
+            0x7080_0000_0000_0000 | (5 << 39),
+            Op::Hfma2,
+            Src::CBuf,
+            0x3802_1000,
+        ),
+        (
+            0x6080_0000_0000_0000 | (5 << 39),
+            Op::Hfma2,
+            Src::RegCBuf,
+            0xb7fe_1000,
+        ),
+    ] {
+        let inst = relift_gpu_sm53::Inst::decode(bits | args, 8).unwrap();
+        assert_eq!((inst.op(), inst.enc.src), (op, src));
+        let m = module(&[ok(lower(&inst))]);
+        assert_eq!(
+            run(&m, [0x3e00_3c00, 0xbc00_bc00, 0x3f80_1000, 0]),
+            expected
+        );
+    }
+}
+
+#[test]
+fn maxwell_half_constant_comparison() {
+    let bits = 0x7c80_0000_0000_0000_u64
+        | (1 << 49)
+        | (7 << 39)
+        | (1 << 34)
+        | (2 << 20)
+        | (7 << 16)
+        | (4 << 8)
+        | 12;
+    let inst = relift_gpu_sm53::Inst::decode(bits, 8).unwrap();
+    assert_eq!((inst.op(), inst.enc.src), (Op::Hset2, Src::CBuf));
+    let m = module(&[ok(lower(&inst))]);
+    assert_eq!(run(&m, [0x3e00_3c00, 0, 0x3f80_0001, 0]), 0x0000_ffff);
+}
+
+#[test]
+fn maxwell_half_constant_modifiers() {
+    let args = (1 << 34) | (2 << 20) | (7 << 16) | (4 << 8) | 12;
+    let mul = 0x7880_0000_0000_0000_u64 | args;
+    let fma = 0x7080_0000_0000_0000 | (5 << 39) | args;
+    let rc = 0x6080_0000_0000_0000 | (5 << 39) | args;
+    let lt = 0x7c80_0000_0000_0000 | (1 << 49) | (7 << 39) | args;
+    let check = |word, row, want| {
+        let i = relift_gpu_sm53::Inst::decode(word, 8).unwrap();
+        assert_eq!(run(&module(&[ok(lower(&i))]), row), want, "{word:016x}");
+    };
+    let scalar = (1 << 47) | (1 << 49) | (1 << 51) | (1 << 53);
+    check(
+        fma | scalar,
+        [0x3f80_0001, 1f32.to_bits(), 0x3f7f_fffe, 0],
+        0xa880_0000,
+    );
+    check(
+        rc | scalar,
+        [0x3f80_0001, 0x3f7f_fffe, 1f32.to_bits(), 0],
+        0xa880_0000,
+    );
+    check(
+        fma | (2 << 57) | (1 << 52),
+        [0x7c00_fc00, 0x3800_4000, 0, 0],
+        0x3800_3c00,
+    );
+    check(mul | (2 << 39), [0x8000_0000, 0, f32::NAN.to_bits(), 0], 0);
+    check(
+        mul | (2 << 39),
+        [0x0001_0001, 0, f32::INFINITY.to_bits(), 0],
+        0,
+    );
+    check(mul | (2 << 39), [0x7c00_7c00, 0, 1, 0], 0);
+    check(rc | (2 << 57) | (1 << 49), [0, 0, 1, 0], 0);
+    check(
+        mul | (1 << 43) | (1 << 44) | (1 << 54),
+        [0xbc00_4000, 0, (-1f32).to_bits(), 0],
+        0xbc00_c000,
+    );
+    check(
+        mul | (1 << 39),
+        [0x8001_0001, 0, 1f32.to_bits(), 0],
+        0x8000_0000,
+    );
+    check(
+        lt | (1 << 47) | (1 << 56) | (1 << 53) | (2 << 45),
+        [1f32.to_bits(), 0, 0xbf80_0001, 0],
+        0,
+    );
+    check(
+        lt | (1 << 53),
+        [0x3e00_3c00, 0, 0x3f80_0001, 0],
+        0x0000_3c00,
+    );
+    check(lt, [0, 0, 1, 0], u32::MAX);
+    check(lt | (1 << 54), [0, 0, 1, 0], 0);
+}
+
+#[test]
+fn maxwell_half_constant_merges() {
+    let args = (1 << 34) | (2 << 20) | (7 << 16) | (4 << 8) | 12;
+    let seed = ok(lower(&maxwell(
+        Op::Mov,
+        Src::Reg,
+        &[("Dest", 12), ("SrcA", 7), ("QuadMask", 15)],
+    )));
+    for (bits, expected) in [
+        (0x7880_0000_0000_0000_u64 | (2 << 49), 0xabcd_3c00),
+        (
+            0x6080_0000_0000_0000 | (3 << 49) | (5 << 39) | (1 << 56) | (2 << 53),
+            0xbc00_4321,
+        ),
+    ] {
+        let inst = relift_gpu_sm53::Inst::decode(bits | args, 8).unwrap();
+        let m = module(&[seed.clone(), ok(lower(&inst))]);
+        assert_eq!(
+            run(&m, [0x4000_3c00, 0x4000_3c00, 1f32.to_bits(), 0xabcd_4321]),
+            expected
+        );
+    }
+}
+
+#[test]
+fn maxwell_half_products() {
+    let args = (7 << 16) | (4 << 8) | 12;
+    for (bits, expected) in [
+        (0x5d08_0000_0000_0000_u64 | (5 << 20), 0x4600_4000_u32),
+        (
+            0x7800_0000_0000_0000 | (0x100 << 20) | (0x108 << 30),
+            0x4600_4000,
+        ),
+        (0x2a00_0000_0000_0000 | (0x4200_4000 << 20), 0x4600_4000),
+        (0x5d00_0000_0000_0000 | (5 << 20) | (6 << 39), 0x4700_4200),
+        (
+            0x7000_0000_0000_0000 | (0x100 << 20) | (0x108 << 30) | (6 << 39),
+            0x4700_4200,
+        ),
+        (0x2800_0000_0000_0000 | (0x4200_4000 << 20), 0x4700_4200),
+    ] {
+        let seed = ok(lower(&maxwell(
+            Op::Mov,
+            Src::Reg,
+            &[("Dest", 12), ("SrcA", 6), ("QuadMask", 15)],
+        )));
+        let op = ok(lower(
+            &relift_gpu_sm53::Inst::decode(bits | args, 8).unwrap(),
+        ));
+        assert_eq!(
+            run(
+                &module(&[seed, op]),
+                [0x4000_3c00, 0x4200_4000, 0x3c00_3c00, 0]
+            ),
+            expected
+        );
+    }
+}
+
+#[test]
+fn maxwell_half_comparisons() {
+    let args = (7 << 39) | (7 << 16) | (4 << 8) | 12;
+    for (bits, expected) in [
+        (
+            0x5d18_0000_0000_0000_u64 | (5 << 20) | (1 << 35),
+            0x0000_ffff_u32,
+        ),
+        (
+            0x7c00_0000_0000_0000 | (0x100 << 20) | (0xf0 << 30) | (1 << 49) | (1 << 53),
+            0x0000_3c00,
+        ),
+    ] {
+        let op = ok(lower(
+            &relift_gpu_sm53::Inst::decode(bits | args, 8).unwrap(),
+        ));
+        assert_eq!(
+            run(&module(&[op]), [0x4000_3c00, 0x3c00_4000, 0, 0]),
+            expected
+        );
+    }
+}
+
+#[test]
+fn maxwell_imadsp_truncates_the_multiplier() {
+    for (variant, mask) in [(0_u64, 0xff_ffff_u32), (1, 0xffff)] {
+        let word = 0x5a80_0000_0000_0000_u64
+            | (variant << 54)
+            | (6 << 39)
+            | (5 << 20)
+            | (7 << 16)
+            | (4 << 8)
+            | 12;
+        let op = ok(lower(&relift_gpu_sm53::Inst::decode(word, 8).unwrap()));
+        let m = module(&[op]);
+        for row in [
+            [3_u32, 0xabc1_2345, 0xffff_1234, 0],
+            [u32::MAX, u32::MAX, 7, 0],
+        ] {
+            assert_eq!(
+                run(&m, row),
+                row[0].wrapping_mul(row[1] & mask).wrapping_add(row[2])
+            );
+        }
+    }
+}
+
+#[test]
+fn maxwell_whole_word_video() {
+    let args = (6 << 39) | (6 << 36) | (6 << 28) | (5 << 20) | (7 << 16) | (4 << 8) | 12;
+    for base in [0x2024_u64, 0x4064, 0x5424, 0x5626, 0x5726, 0x5f04] {
+        let op = ok(lower(
+            &relift_gpu_sm53::Inst::decode((base << 48) | args, 8).unwrap(),
+        ));
+        let m = module(&[op]);
+        for row in [[3_u32, 33, 13, 0], [u32::MAX, 2, 2, 0], [0, 0, 0, 0]] {
+            let [a, b, c, _] = row;
+            let value = match base {
+                0x2024 => a.wrapping_add(b),
+                0x4064 => u32::from(a < b),
+                0x5424 => a.abs_diff(b),
+                0x5626 => a.wrapping_shr(b),
+                0x5726 => a.wrapping_shl(b),
+                _ => a.wrapping_mul(b),
+            };
+            assert_eq!(run(&m, row), value.wrapping_add(c));
+        }
+    }
+}
+
+#[test]
+fn maxwell_byte_sad() {
+    let word = 0x5038_0000_0000_0000_u64
+        | (6 << 39)
+        | (3 << 36)
+        | (4 << 32)
+        | (4 << 28)
+        | (5 << 20)
+        | (7 << 16)
+        | (4 << 8)
+        | 12;
+    let op = ok(lower(&relift_gpu_sm53::Inst::decode(word, 8).unwrap()));
+    let m = module(&[op]);
+    for row in [
+        [0x00ff_0001_u32, 0xff00_0000, 9, 0],
+        [0x0000_00aa, 0x0000_00aa, 7, 0],
+        [u32::MAX, 0, u32::MAX, 0],
+    ] {
+        let expected = row[0]
+            .to_le_bytes()
+            .into_iter()
+            .zip(row[1].to_le_bytes())
+            .fold(row[2], |acc, (x, y)| {
+                acc.wrapping_add(u32::from(x.abs_diff(y)))
+            });
+        assert_eq!(run(&m, row), expected);
+    }
+}
+
+#[test]
 fn maxwell_iadd_cc_sets_every_flag_where_a_program_reads_them() {
     let rows = int_rows();
     let tests: Vec<u64> = (1..15).chain(16..24).chain(30..32).collect();
@@ -1889,6 +2969,30 @@ fn maxwell_iadd_cc_sets_every_flag_where_a_program_reads_them() {
         ]
     };
     for &t in &tests {
+        let mut scaled = vec![ok(lower_with(
+            &maxwell(
+                Op::Iscadd,
+                Src::Reg,
+                &[
+                    ("Dest", 13),
+                    ("SrcA", 4),
+                    ("SrcB", 5),
+                    ("Imm5", 3),
+                    ("WriteCC", 1),
+                ],
+            ),
+            &fl,
+        ))];
+        scaled.extend(read(t));
+        let scaled = module(&scaled);
+        for r in &rows {
+            let (_, [z, n, c, v]) = iadd_flags(r[0] << 3, r[1], false, false, false);
+            assert_eq!(
+                run(&scaled, *r),
+                u32::from(!cc_ref(t, z, n, c, v)),
+                "ISCADD.CC test {t} on {r:08x?}"
+            );
+        }
         let mut one = vec![iadd(13, 4, 5, 0)];
         one.extend(read(t));
         let mut two = vec![iadd(13, 4, 5, 0), iadd(14, 6, 7, 1)];

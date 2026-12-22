@@ -20,8 +20,10 @@
 #include "nvn_priv.h"
 #include "nvn_async.h"
 #include <relift/progconst.h>
+#include <relift/datacheck.h>
 #include "nvn_watch.h"
 #include "hos.h"
+#include "nvn_vm.h"
 
 #include <pthread.h>
 #include <stdatomic.h>
@@ -42,12 +44,15 @@ typedef struct nvn_program {
     shader_data stages[NVN_PROGRAM_STAGES];
     uint64_t code[NVN_PROGRAM_STAGES];
     nvn_consts consts[NVN_PROGRAM_STAGES];
+    nvn_mesh_state mesh;
     /** @brief Guest address of each stage's GLSLC control section, 0 for none. */
     uint64_t control[NVN_PROGRAM_STAGES];
+    nvn_tess_layout tess[NVN_PROGRAM_STAGES];
     uint32_t n;
     uint64_t sets;
     /** @brief The NVNsampleShadingMode nvnProgramSetSampleShading last set, and the one SetShaders took up. */
     uint32_t shading_mode, shading;
+    _Atomic uint32_t device_compute_size, subtile;
     /** @brief A BindProgram of it was recorded since it was made: queued replay may read its stages. */
     _Atomic bool bound;
 } nvn_program;
@@ -65,6 +70,31 @@ uint64_t nvnh_nvnProgramInitialize(rl_ctx *c, const uint8_t *mem)
         nvn_async_drain();
     }
     c->x[0] = nvn_obj_publish(nvn_obj_new(c->x[0], NVN_PROGRAM, sizeof(nvn_program))) != NULL;
+    return nvn_ret(c);
+}
+
+uint64_t nvnh_nvnProgramGetDeviceComputeMemorySize(rl_ctx *c, const uint8_t *mem)
+{
+    (void)mem;
+    nvn_program *p = (nvn_program *)nvn_obj_acquire(c->x[0], NVN_PROGRAM);
+    c->x[0] = p ? atomic_load_explicit(&p->device_compute_size, memory_order_relaxed) : 0;
+    nvn_obj_release((nvn_obj *)p);
+    return nvn_ret(c);
+}
+
+uint64_t nvnh_nvnProgramGetScratchBytesPerWarp(rl_ctx *c, const uint8_t *mem)
+{
+    (void)mem;
+    c->x[0] = 0;
+    return nvn_ret(c);
+}
+
+uint64_t nvnh_nvnProgramGetSubtileSize(rl_ctx *c, const uint8_t *mem)
+{
+    (void)mem;
+    nvn_program *p = (nvn_program *)nvn_obj_acquire(c->x[0], NVN_PROGRAM);
+    c->x[0] = p ? atomic_load_explicit(&p->subtile, memory_order_relaxed) : 0;
+    nvn_obj_release((nvn_obj *)p);
     return nvn_ret(c);
 }
 
@@ -210,10 +240,9 @@ void nvn_set_key_note(const uint8_t *mem, uint64_t code)
      * it does not read the code again at a draw. */
     if (!nvn_watch_start_exact(&e->w, lo, hi - lo))
         memset(&e->w, 0, sizeof e->w);
-    if (nvn_shader_key(mem, code, key, &len) && len) {
+    if (nvn_shader_key_stage(mem, code, key, &len, &e->stage) && len) {
         memcpy(e->key, key, 65);
         e->len = len;
-        e->stage = nvn_shader_stage(mem, code);
     }
     pthread_mutex_unlock(&g_set.mu);
 }
@@ -235,10 +264,9 @@ static set_key_entry *set_fresh(uint64_t code)
         uint64_t a = e->w.addr, n = e->w.size;
         if (!nvn_watch_start_exact(&e->w, a, n))
             memset(&e->w, 0, sizeof e->w);
-        if (g_set.mem && nvn_shader_key(g_set.mem, code, k2, &l2) && l2) {
+        if (g_set.mem && nvn_shader_key_stage(g_set.mem, code, k2, &l2, &e->stage) && l2) {
             memcpy(e->key, k2, 65);
             e->len = l2;
-            e->stage = nvn_shader_stage(g_set.mem, code);
         } else {
             e->len = 0;
         }
@@ -276,37 +304,205 @@ void nvn_set_key_reset(void)
     pthread_mutex_unlock(&g_set.mu);
 }
 
-/** @brief Notes the n stages already in p->stages; sets x0 to true. */
+nvn_tess_layout nvn_tess_decode(bool v1, bool eval, const uint8_t *control, size_t size)
+{
+    nvn_tess_layout layout = { .present = true, .invalid = true };
+    if (!control || size < 12 || rl_ld32(control, 0) != CONTROL_MAGIC)
+        return layout;
+    uint32_t minor = rl_ld32(control, 8);
+    if (v1 && minor != 16 && !eval)
+        return (nvn_tess_layout){ .present = true };
+    size_t values = !v1 ? 0x58 : eval ? 0x738 : 0x848;
+    size_t mask = !v1 ? 0x68 : minor != 16 ? 0 : eval ? 0x868 : 0x858;
+    if (size < values + 16 || (mask && size < mask + 16))
+        return layout;
+    for (unsigned i = 0; i < 4; i++) {
+        uint32_t present = mask ? rl_ld32(control, mask + 4 * i) : 1;
+        if (present > 1)
+            return layout;
+        if (!present)
+            continue;
+        uint32_t value = rl_ld32(control, values + 4 * i);
+        bool valid = i == 0 ? value == 4 || value == 7 || value == 0x8e7a
+                   : i == 1 ? value == 0x202 || value == 0x8e7b || value == 0x8e7c
+                   : i == 2 ? value <= 1 : value == 0x900 || value == 0x901;
+        if (!valid)
+            return layout;
+        layout.values[i] = value;
+        layout.declared |= 1u << i;
+    }
+    layout.invalid = false;
+    return layout;
+}
+
+uint32_t nvn_tess_parameters(nvn_tess_layout control, nvn_tess_layout evaluation)
+{
+    if (control.invalid || evaluation.invalid)
+        return UINT32_MAX;
+    uint32_t values[4] = { 4, 0x202, 0, 0x901 };
+    for (unsigned i = 0; i < 4; i++) {
+        if (evaluation.declared & (1u << i))
+            values[i] = evaluation.values[i];
+        else if (control.declared & (1u << i))
+            values[i] = control.values[i];
+    }
+    uint32_t domain = values[0] == 0x8e7a ? 0 : values[0] == 4 ? 1 : 2;
+    uint32_t spacing = values[1] == 0x8e7b ? 1 : values[1] == 0x8e7c ? 2 : 0;
+    uint32_t output = values[2] ? 0 : !domain ? 1 : values[3] == 0x901 ? 2 : 3;
+    return domain | (spacing << 4) | (output << 8);
+}
+
+static void snapshot_program_launch(nvn_program *p, const uint8_t *mem)
+{
+    uint32_t compute = 0, subtile = 0;
+    nvn_guest_view view = nvn_guest(mem);
+    if (nvn_generation() == 2) {
+        for (uint32_t i = 0; i < p->n; ++i) {
+            uint64_t ctl = p->control[i];
+            if (!ctl || !nvn_guest_access(view, ctl, 0x57, RL_VM_R) || rl_ld32(mem, ctl + 4) != 201)
+                continue;
+            uint8_t stage = mem[ctl + 0x56];
+            if (stage == 5 && nvn_guest_access(view, ctl, 0xbc, RL_VM_R) && mem[ctl + 0xa8] == 1)
+                compute = (rl_ld16(mem, ctl + 0xba) + 0x130u + 255u) & ~255u;
+            if (stage == 1 && nvn_guest_access(view, ctl, 0x61, RL_VM_R))
+                subtile = mem[ctl + 0x5f] ? 24 : mem[ctl + 0x60] ? 6 : 32;
+        }
+    }
+    atomic_store_explicit(&p->device_compute_size, compute, memory_order_relaxed);
+    atomic_store_explicit(&p->subtile, subtile, memory_order_relaxed);
+}
+
+void nvn_mesh_key(const nvn_mesh_state *state, char key[65])
+{
+    uint8_t bytes[16 + 128 + 128] = { 'm', 's', 'h', '1' };
+    memcpy(bytes + 4, state->task, sizeof state->task);
+    memcpy(bytes + 6, state->mesh, sizeof state->mesh);
+    rl_data_sha256(bytes, bytes[15] ? sizeof bytes : 144, key);
+}
+
+nvn_mesh_state nvn_mesh_signature(char key[65], const uint8_t *task, const uint8_t *mesh, const uint8_t *sph,
+                                  const uint8_t *primitive)
+{
+    nvn_mesh_state state = { .task = { 32, 0 } };
+    if (task)
+        memcpy(state.task, task + 0x58, 2);
+    if (!mesh) {
+        key[0] = 0;
+        return state;
+    }
+    memcpy(state.mesh, mesh + 0x58, 4);
+    state.mesh[4] = mesh[0x5f];
+    memcpy(state.mesh + 5, mesh + 0x60, 4);
+    state.mesh[9] = primitive != NULL;
+    memcpy(state.mesh + 10, sph, 128);
+    if (primitive)
+        memcpy(state.mesh + 138, primitive, 128);
+    nvn_mesh_key(&state, key);
+    return state;
+}
+
+const nvn_mesh_state *nvn_program_mesh(uint64_t prog)
+{
+    nvn_program *p = (nvn_program *)nvn_obj_get(prog, NVN_PROGRAM);
+    return p ? &p->mesh : NULL;
+}
+
+static bool mesh_state(const uint8_t *mem, nvn_program *p, char signature[65])
+{
+    const uint8_t *task = NULL, *mesh = NULL, *primitive = NULL;
+    uint64_t code = 0;
+    for (uint32_t i = 0; i < p->n; ++i) {
+        uint64_t ctl = p->stages[i].control;
+        if (!ctl || !nvn_guest_access(nvn_guest(mem), ctl, 0x57, RL_VM_R) || rl_ld32(mem, ctl) != CONTROL_MAGIC)
+            continue;
+        switch (mem[ctl + NVN_GLSLC_STAGE_BYTE]) {
+        case 6:
+            if (!nvn_guest_access(nvn_guest(mem), ctl, 0x5a, RL_VM_R))
+                return false;
+            task = mem + ctl;
+            break;
+        case 7:
+            code = nvn_gpu_guest(p->stages[i].data);
+            if (!nvn_guest_access(nvn_guest(mem), ctl, 0x6c, RL_VM_R) || !nvn_guest_access(nvn_guest(mem), code, 128, RL_VM_R))
+                return false;
+            mesh = mem + ctl;
+            break;
+        }
+    }
+    if (mesh && rl_ld32(mesh, 0x68) == 128) {
+        uint32_t off = rl_ld32(mesh, 0x64);
+        if (code > UINT64_MAX - off || !nvn_guest_access(nvn_guest(mem), code + off, 128, RL_VM_R))
+            return false;
+        primitive = mem + code + off;
+    }
+    p->mesh = nvn_mesh_signature(signature, task, mesh, mem + code, primitive);
+    return true;
+}
+
 static uint64_t set_stages(rl_ctx *c, const uint8_t *mem, nvn_program *p, uint64_t prog, int32_t n)
 {
     c->x[0] = prog;
     p->n = (uint32_t)n;
     p->shading = p->shading_mode;
+    char mesh[65] = { 0 };
+    if (nvn_generation() != 1 && !mesh_state(mem, p, mesh))
+        return (uint64_t)rl_guest_fatal(c, "nvn", "mesh registration metadata outside guest memory");
     for (uint32_t i = 0; i < p->n; i++) {
         char key[65];
         uint64_t code = nvn_gpu_guest(p->stages[i].data);
         p->code[i] = code;
         p->consts[i] = (nvn_consts){ 0 };
         uint64_t ctl = p->stages[i].control;
-        p->control[i] = ctl && rl_ld32(mem, ctl) == CONTROL_MAGIC ? ctl : 0;
+        p->tess[i] = (nvn_tess_layout){ 0 };
+        int stage = ctl ? nvn_shader_stage(mem, code) : -1;
+        if (stage == 3 || stage == 4) {
+            bool v1 = nvn_generation() == 1;
+            bool eval = stage == 4;
+            size_t span = 0;
+            if (hos_cache_range(ctl, 12) == RL_OK) {
+                uint32_t minor = rl_ld32(mem, ctl + 8);
+                size_t requested = !v1 ? 0x78 : minor == 16 ? (eval ? 0x878 : 0x868) : eval ? 0x748 : 12;
+                if (hos_cache_range(ctl, requested) == RL_OK)
+                    span = requested;
+            }
+            p->tess[i] = nvn_tess_decode(v1, eval, span ? mem + ctl : NULL, span);
+            size_t constants_size = v1 ? 0x708 : 0x44;
+            if (p->tess[i].invalid || (span < constants_size && hos_cache_range(ctl, constants_size) != RL_OK))
+                ctl = 0;
+        }
+        size_t minimum = nvn_generation() == 1 ? 0x708 : 0x57;
+        p->control[i] = ctl && nvn_guest_access(nvn_guest(mem), ctl, minimum, RL_VM_R) && rl_ld32(mem, ctl) == CONTROL_MAGIC
+                            ? ctl : 0;
         if (p->control[i] && nvn_generation() == 1)
             p->consts[i] = nvn_v1_consts(mem, code, p->control[i]);
         else if (p->control[i] && rl_ld32(mem, ctl + 0x3c))
             p->consts[i] = (nvn_consts){ .addr = code + rl_ld32(mem, ctl + 0x40), .size = rl_ld32(mem, ctl + 0x3c) };
         if (nvn_generation() == 1 && p->consts[i].addr)
             nvn_shader_bank_note(code, p->consts[i].addr, p->consts[i].size);
-        if (!nvn_shader_note(mem, code, key))
+        if (p->control[i] && nvn_generation() != 1) {
+            uint8_t s = mem[ctl + NVN_GLSLC_STAGE_BYTE];
+            if (s == 6 || s == 7)
+                p->consts[i].mesh_stage = s;
+        }
+        if (mesh[0]) {
+            stage = nvn_program_stage(mem, code, p->control[i]);
+            if (stage == 1 || stage == 6 || stage == 7)
+                memcpy(p->consts[i].signature, mesh, sizeof mesh);
+        }
+        if (p->consts[i].xfb_buffers && !p->consts[i].signature[0])
+            return (uint64_t)rl_guest_fatal(c, "nvn", "invalid NVN1 transform feedback control");
+        if (!nvn_shader_register(mem, code, key, p->control[i], p->consts[i].signature))
             return (uint64_t)rl_guest_fatal(c, "nvn", "nvnProgramSetShaders(0x%llx): stage %u at 0x%llx has no end",
                                             (unsigned long long)c->x[0], i, (unsigned long long)p->stages[i].data);
-        nvn_shader_note_control(mem, key, p->control[i]);
         if (p->control[i] && rl_prog_const_count())
             learn_stage(mem, code, p->control[i], key);
-        nvn_warm_program(mem, code, p->control[i]);
+        nvn_warm_program(mem, code, p->control[i], key);
         if (set_key_kept())
             nvn_set_key_note(mem, code);
         if (rl_cfg()->trace_os)
             rl_log(RL_LOG_INFO, "nvn", "program 0x%llx stage %u: %s", (unsigned long long)c->x[0], i, key);
     }
+    snapshot_program_launch(p, mem);
     if (p->sets++ == 0 && rl_cfg()->trace_os)
         rl_log(RL_LOG_INFO, "nvn", "nvnProgramSetShaders(0x%llx): %d stages, first code 0x%llx control 0x%llx",
                (unsigned long long)c->x[0], n, (unsigned long long)p->stages[0].data,
@@ -338,16 +534,19 @@ uint64_t nvnh_nvnProgramSetShadersExt(rl_ctx *c, const uint8_t *mem)
     if (!p)
         return (uint64_t)rl_guest_fatal(c, "nvn", "nvnProgramSetShadersExt(0x%llx): not a program",
                                         (unsigned long long)prog);
+    nvn_stats_note(NVN_NOTE_SET_EXT_STAGES, (uint32_t)n);
     shader_data plain[NVN_PROGRAM_STAGES];
     for (int32_t i = 0; i < n; i++) {
         uint64_t e = ext + 24 * (uint64_t)i, more = rl_ld64(mem, e + 16);
-        if (more)
+        if (more) {
+            nvn_stats_note(NVN_NOTE_SET_EXT_EXTRAS, 1);
             return (uint64_t)rl_guest_fatal(c, "nvn",
                                             "nvnProgramSetShadersExt(0x%llx): stage %d has extended data "
                                             "%016llx %016llx %016llx (not implemented)",
                                             (unsigned long long)prog, i, (unsigned long long)rl_ld64(mem, more),
                                             (unsigned long long)rl_ld64(mem, more + 8),
                                             (unsigned long long)rl_ld64(mem, more + 16));
+        }
         plain[i] = (shader_data){ rl_ld64(mem, e), rl_ld64(mem, e + 8) };
     }
     stages_wait(p, "nvnProgramSetShadersExt");
@@ -379,6 +578,9 @@ uint64_t nvnh_nvnProgramInitializeFromBuilder(rl_ctx *c, const uint8_t *mem)
         rc = nvn_guest_call(c, mem, get_modules, &builder, 1, &modules);
     if (rc != RL_OK)
         return (uint64_t)rc;
+    nvn_stats_note(NVN_NOTE_BUILDER_PROGRAMS, 1);
+    nvn_stats_note(NVN_NOTE_BUILDER_LINKAGE, (int32_t)links != 0);
+    nvn_stats_note(NVN_NOTE_BUILDER_MODULES, (int32_t)modules != 0);
     if ((int32_t)modules || (int32_t)links)
         return (uint64_t)rl_guest_fatal(c, "nvn",
                                         "nvnProgramInitializeFromBuilder(0x%llx): %d ray tracing modules and %d "
@@ -404,7 +606,8 @@ bool nvn_program_test_make(uint64_t prog, uint64_t code)
     return nvn_obj_publish((nvn_obj *)p) != NULL;
 }
 
-const uint64_t *nvn_program_code(uint64_t prog, uint32_t *n, const nvn_consts **consts, const uint64_t **control)
+const uint64_t *nvn_program_code(uint64_t prog, uint32_t *n, const nvn_consts **consts, const uint64_t **control,
+                                 const nvn_tess_layout **tess)
 {
     nvn_program *p = (nvn_program *)nvn_obj_get(prog, NVN_PROGRAM);
     *n = p ? p->n : 0;
@@ -412,6 +615,8 @@ const uint64_t *nvn_program_code(uint64_t prog, uint32_t *n, const nvn_consts **
         *consts = p ? p->consts : NULL;
     if (control)
         *control = p ? p->control : NULL;
+    if (tess)
+        *tess = p ? p->tess : NULL;
     return p ? p->code : NULL;
 }
 
@@ -453,21 +658,24 @@ enum v1_flow { V1_NONE, V1_BRANCH, V1_PUSH, V1_END, V1_INDIRECT, V1_INDIRECT_CAL
 static enum v1_flow v1_flow(uint64_t w, bool *bra_or_exit)
 {
     *bra_or_exit = false;
-    if (w >> 51 == 0x1e1f)
+    if (w >> 51 == 0x1e1f || w >> 51 == 0xa7f || w >> 51 == 0xa7b)
         return V1_END;
     switch (w >> 52) {
     case 0xe24:
         *bra_or_exit = true;
         return V1_BRANCH;
     case 0xe26:
+    case 0xe27:
+    case 0xe28:
     case 0xe29:
     case 0xe2a:
     case 0xe2b:
         return V1_PUSH;
     case 0xe30:
+    case 0xe31:
+    case 0xe32:
         *bra_or_exit = true;
         return V1_END;
-    case 0xe32:
     case 0xe33:
     case 0xe34:
     case 0xe35:
@@ -475,8 +683,6 @@ static enum v1_flow v1_flow(uint64_t w, bool *bra_or_exit)
     case 0xe20:
     case 0xe21:
     case 0xe25:
-    case 0xe28:
-    case 0xe31:
         return V1_INDIRECT;
     case 0xe22:
         return V1_INDIRECT_CALL;
@@ -485,7 +691,7 @@ static enum v1_flow v1_flow(uint64_t w, bool *bra_or_exit)
     }
 }
 
-/** @brief Whether w runs on every thread: predicate PT, and condition code T for BRA and EXIT. */
+/** @brief Whether w runs on every thread: predicate PT, and condition code T for BRA, EXIT, LONGJMP and RET. */
 static bool v1_always(uint64_t w, bool bra_or_exit) { return ((w >> 16) & 0xf) == 7 && (!bra_or_exit || (w & 0x1f) == 0xf); }
 
 /**
@@ -504,24 +710,36 @@ static uint64_t v1_code_extent(const uint8_t *c, uint64_t n)
 {
     nvn_stat_add(&v1_walks, 1);
     uint64_t words = n / V1_BUNDLE * 3, end = 0;
-    uint8_t *seen = calloc((size_t)(n / 8 + 1), 1);
+    uint8_t local[1024] = { 0 };
+    uint8_t *seen = local;
     uint64_t *todo = malloc(sizeof *todo * 1024);
     uint32_t ntodo = 0, cap = 1024, visits = 0;
-    if (!seen || !todo) {
-        free(seen);
-        free(todo);
+    if (!todo)
         return 0;
-    }
     todo[ntodo++] = 8;
     bool ok = true;
     while (ok && ntodo) {
         uint64_t at = todo[--ntodo];
         for (;;) {
-            if (seen[at / 8])
-                break;
-            seen[at / 8] = 1;
             uint64_t k = at / V1_BUNDLE * 3 + (at % V1_BUNDLE) / 8 - 1;
-            if (k >= words || ++visits > V1_MAX_VISITS) {
+            if (k >= words) {
+                ok = false;
+                break;
+            }
+            uint64_t byte = at / 64;
+            if (byte >= sizeof local && seen == local) {
+                seen = calloc((size_t)((n + 63) / 64), 1);
+                if (!seen) {
+                    ok = false;
+                    break;
+                }
+                memcpy(seen, local, sizeof local);
+            }
+            uint8_t bit = (uint8_t)(1u << ((at / 8) & 7));
+            if (seen[byte] & bit)
+                break;
+            seen[byte] |= bit;
+            if (++visits > V1_MAX_VISITS) {
                 ok = false;
                 break;
             }
@@ -529,10 +747,17 @@ static uint64_t v1_code_extent(const uint8_t *c, uint64_t n)
             memcpy(&w, c + at, 8);
             if (at + 8 > end)
                 end = at + 8;
+            if (w >> 52 == 0xe36 || w >> 52 == 0xe39 || w >> 51 == 0x1dd4 ||
+                (w >> 52 == 0xe3a && ((w >> 6) & 7) != 5))
+                break;
             uint64_t next = (at + 8) % V1_BUNDLE ? at + 8 : at + 16;
             bool bra_or_exit;
             enum v1_flow f = v1_flow(w, &bra_or_exit);
             bool always = v1_always(w, bra_or_exit);
+            if (f == V1_BRANCH && ((w >> 16) & 15) == 15) {
+                at = next;
+                continue;
+            }
             if (f == V1_BRANCH || f == V1_PUSH) {
                 int64_t imm = (int64_t)(((w >> 20) & 0xffffff) << 40) >> 40;
                 int64_t t = (int64_t)at + 8 + imm;
@@ -559,7 +784,8 @@ static uint64_t v1_code_extent(const uint8_t *c, uint64_t n)
             at = next;
         }
     }
-    free(seen);
+    if (seen != local)
+        free(seen);
     free(todo);
     return ok ? (end + V1_BUNDLE - 1) / V1_BUNDLE * V1_BUNDLE : 0;
 }
@@ -578,6 +804,31 @@ nvn_consts nvn_v1_consts(const uint8_t *mem, uint64_t code, uint64_t control)
     memcpy(&off, mem + control + V1_CTL_CONSTS, 4);
     memcpy(&end, mem + control + V1_CTL_CONSTS_END, 4);
     nvn_consts k = { .xfb_buffers = mem[control + V1_CTL_XFB_BUFFERS] };
+    if (k.xfb_buffers && k.xfb_buffers <= 4) {
+        uint8_t state[5 + 4 * (4 + 32 * 3)] = { 'x', 'f', 'b', '1', k.xfb_buffers };
+        size_t n = 5;
+        const uint8_t *ctl = mem + control;
+        for (unsigned i = 0; i < k.xfb_buffers; ++i) {
+            unsigned count = ctl[0x6e8 + i];
+            if (count > 32)
+                return k;
+            state[n++] = ctl[0x6dc + i * 2];
+            state[n++] = ctl[0x6dd + i * 2];
+            state[n++] = ctl[0x6e4 + i];
+            state[n++] = (uint8_t)count;
+            for (unsigned e = 0; e < count; ++e) {
+                size_t at = i * 0x80 + e * 4;
+                int32_t attr = (int32_t)rl_ld32(ctl, 0xdc + at);
+                uint32_t first = rl_ld32(ctl, 0x2dc + at), components = rl_ld32(ctl, 0x4dc + at);
+                if (attr < INT8_MIN || attr > INT8_MAX || first > UINT8_MAX || components > UINT8_MAX)
+                    return k;
+                state[n++] = (uint8_t)attr;
+                state[n++] = (uint8_t)first;
+                state[n++] = (uint8_t)components;
+            }
+        }
+        rl_data_sha256(state, n, k.signature);
+    }
     if (off && end > off && end - off <= V1_MAX_CONSTS) {
         k.addr = code + off;
         k.size = end - off;

@@ -24,6 +24,7 @@ fn scratch(name: &str) -> PathBuf {
 
 fn put(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
     let p = dir.join(name);
+    std::fs::create_dir_all(p.parent().expect("fixture parent")).expect("fixture directory");
     relift_cache::write_if_changed(&p, bytes).expect("fixture writes");
     p
 }
@@ -73,6 +74,328 @@ fn main_build_id(out: &Path, r: &Report) -> [u8; 32] {
     Nso::parse(&read(out.join(&m.path)))
         .expect("uncompressed NSO parses")
         .build_id
+}
+
+#[test]
+fn rejected_tree_never_creates_a_destination() {
+    let (d, _) = tree(&format!("import-invalid-tree-{}", std::process::id()));
+    let dump = d.join("dump/base");
+    put(&dump, "exefs/main.npdm", b"bad module");
+    let namespace = d.join("projects/game");
+    let out = namespace.join("import");
+    let mut saw_exefs = false;
+    let mut saw_namespace = false;
+    let result = import_with(&dump, &out, &Options::default(), &mut |event| {
+        if matches!(event, Event::Begin { stage: "exefs", .. }) {
+            saw_exefs = true;
+            saw_namespace = namespace.exists();
+        }
+    });
+    assert!(result.is_err());
+    assert!(saw_exefs);
+    assert!(!saw_namespace, "destination was visible during validation");
+    assert!(!namespace.exists());
+}
+
+#[test]
+#[cfg(unix)]
+fn rejects_unsafe_exefs_name_before_staging_the_file() {
+    let (d, _) = tree("import-unsafe-exefs");
+    let dump = d.join("dump");
+    let out = d.join("out");
+    put(&dump, "base/exefs/slot:stream", b"metadata");
+    let err = import(&dump, &out, &select(UpdateSelect::None)).unwrap_err();
+    assert!(
+        matches!(err, Error::Format(ref detail) if detail == "exefs: unsafe file name \"slot:stream\""),
+        "{err}"
+    );
+    assert!(!out.exists());
+}
+
+#[test]
+#[cfg(unix)]
+fn rejects_unsafe_dlc_index_before_importing_content() {
+    let (d, _) = tree("import-unsafe-dlc");
+    let dump = d.join("dump");
+    let addon = dump.join("dlc/0100123456781001");
+    std::fs::rename(addon.join("0"), addon.join("index:stream")).unwrap();
+    let out = d.join("out");
+    let mut started = false;
+    let err = import_with(&dump, &out, &Options::default(), &mut |_| {
+        started = true;
+    })
+    .unwrap_err();
+    assert!(
+        !started,
+        "started importing content before rejecting the DLC index: {err}"
+    );
+    assert!(
+        matches!(err, Error::Format(ref detail) if detail == "DLC: unsafe index \"index:stream\""),
+        "{err}"
+    );
+    assert!(!out.exists());
+}
+
+#[test]
+fn first_import_accepts_a_missing_component_before_parent_dir() {
+    let (d, _) = tree(&format!("import-parent-component-{}", std::process::id()));
+    let out = d.join("not-yet-created/../projects/game/import");
+    let physical = d.join("projects/game/import");
+    let dump = d.join("dump/base");
+    import(&dump, &out, &Options::default()).expect("valid import");
+    assert!(physical.join(".relift-import-v1").is_file());
+}
+
+#[test]
+fn first_import_checks_existing_output_through_a_late_parent_component() {
+    let (d, _) = tree(&format!("import-parent-conflict-{}", std::process::id()));
+    let physical = d.join("projects/game/import");
+    let owned_by_user = put(&physical, "modules.toml", b"keep this file");
+    let out = d.join("not-yet-created/../projects/game/import");
+    assert!(import(&d.join("dump/base"), &out, &Options::default()).is_err());
+    assert_eq!(read(owned_by_user), b"keep this file");
+    assert!(!physical.join(".relift-import-v1").exists());
+    assert!(!d.join("not-yet-created").exists());
+}
+
+#[test]
+fn an_in_flight_staging_area_cannot_be_another_import_destination() {
+    let (d, game) = tree(&format!("import-nested-stage-{}", std::process::id()));
+    let clean = d.join("clean");
+    game.write_tree(&clean).unwrap();
+    let dump = d.join("dump/base");
+    put(&dump, "exefs/main.npdm", b"bad module");
+    let out = d.join("game/import");
+    let mut nested = None;
+    let result = import_with(&dump, &out, &Options::default(), &mut |event| {
+        if matches!(event, Event::Begin { stage: "exefs", .. }) {
+            let work = std::fs::read_dir(&d)
+                .unwrap()
+                .map(|entry| entry.unwrap())
+                .find(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with(".relift-import-")
+                })
+                .expect("private staging area")
+                .path();
+            nested = Some(import(
+                &clean,
+                &work.join("other/import"),
+                &Options::default(),
+            ));
+        }
+    });
+    assert!(result.is_err());
+    assert!(nested.expect("nested import was attempted").is_err());
+}
+
+#[test]
+fn reimport_after_removing_romfs_matches_fresh_import() {
+    let (d, _) = tree("import-remove-romfs");
+    let dump = d.join("dump/base");
+    let out = d.join("out");
+    import(&dump, &out, &Options::default()).expect("initial");
+    assert!(romfs_image::find(&out).is_some());
+    std::fs::remove_dir_all(dump.join("romfs")).expect("remove source romfs");
+    let fresh = d.join("fresh");
+    import(&dump, &fresh, &Options::default()).expect("fresh");
+    assert!(romfs_image::find(&fresh).is_none());
+    import(&dump, &out, &Options::default()).expect("reimport");
+    assert!(romfs_image::find(&out).is_none(), "stale game image");
+}
+
+#[test]
+fn reimport_after_removing_dlc_matches_fresh_import() {
+    let (d, _) = tree("import-remove-dlc");
+    let dump = d.join("dump");
+    let out = d.join("out");
+    let dlc = "dlc/0100123456781001/0";
+    import(&dump, &out, &Options::default()).expect("initial");
+    assert!(romfs_image::find(&out.join(dlc)).is_some());
+    std::fs::remove_dir_all(dump.join("dlc")).expect("remove source dlc");
+    let fresh = d.join("fresh");
+    import(&dump, &fresh, &Options::default()).expect("fresh");
+    assert!(romfs_image::find(&fresh.join(dlc)).is_none());
+    import(&dump, &out, &Options::default()).expect("reimport");
+    assert_eq!(romfs_files(&out), romfs_files(&fresh));
+    assert!(
+        romfs_image::find(&out.join(dlc)).is_none(),
+        "stale DLC image"
+    );
+    assert!(!out.join("dlc").exists());
+}
+
+#[test]
+fn reimport_retires_only_managed_files_and_keeps_live_dlc() {
+    let (d, _) = tree("import-retire-safely");
+    let dump = d.join("dump");
+    let out = d.join("out");
+    let old = "dlc/0100123456781001/0";
+    let live = "dlc/0100123456781001/1";
+    put(&dump.join(live), "romfs/current", b"active");
+    import(&dump, &out, &Options::default()).expect("initial");
+    let original = read(out.join(old).join("romfs.img"));
+    let keep = [
+        put(&out.join(old), "notes", b"mine"),
+        put(&out.join(old), "romfs/mod", b"mine"),
+        put(&out.join(old), "romfs.map", b"mine"),
+        put(&out, "dlc/other/0/romfs.img", b"mine"),
+        put(&out, ".relift-retired-0/saved", b"mine"),
+    ];
+    std::fs::remove_dir_all(dump.join(old)).expect("remove one dlc");
+    import(&dump, &out, &Options::default()).expect("reimport");
+    for file in keep {
+        assert_eq!(read(file), b"mine");
+    }
+    assert_eq!(romfs_files(&out.join(live))["current"], b"active");
+    assert!(!out.join(old).join("romfs.img").exists());
+    assert_eq!(
+        read(out.join(".relift-retired-1").join(old).join("romfs.img")),
+        original
+    );
+}
+
+#[test]
+fn reimport_nup_without_dlc_retires_its_old_map() {
+    let d = scratch("import-retire-nup");
+    let mut g = synth::game();
+    let out = d.join("out");
+    let file = put(&d, "game.nup", &g.nup());
+    let first = import(&file, &out, &Options::default()).expect("initial");
+    let addon = out.join(&first.dlc[0]);
+    assert!(addon.join("romfs.map").is_file());
+    g.dlc.clear();
+    let file = put(&d, "game.nup", &g.nup());
+    import(&file, &out, &Options::default()).expect("reimport");
+    assert!(out.join("romfs.map").is_file());
+    assert!(romfs_image::find(&addon).is_none());
+    assert!(!addon.join("romfs.blob").exists());
+}
+
+#[test]
+fn reimport_preserves_loose_files_beside_live_images() {
+    let (d, _) = tree("import-retire-loose");
+    let dump = d.join("dump");
+    let out = d.join("out");
+    import(&dump, &out, &Options::default()).expect("initial");
+    let game = put(&out, "romfs/custom", b"mine");
+    let addon = put(&out, "dlc/0100123456781001/0/romfs/custom", b"mine");
+    import(&dump, &out, &Options::default()).expect("reimport");
+    assert_eq!(read(game), b"mine");
+    assert_eq!(read(addon), b"mine");
+}
+
+#[cfg(unix)]
+#[test]
+fn reimport_skips_linked_dlc_and_image_paths() {
+    use std::os::unix::fs::symlink;
+    let (d, _) = tree("import-retire-links");
+    let dump = d.join("dump");
+    let out = d.join("out");
+    import(&dump, &out, &Options::default()).expect("initial");
+    let dlc = out.join("dlc");
+    let external = d.join("external");
+    std::fs::rename(&dlc, &external).expect("move aside");
+    symlink(&external, &dlc).expect("link dlc");
+    assert!(
+        import(&dump, &out, &Options::default()).is_err(),
+        "do not write through linked DLC"
+    );
+    std::fs::remove_dir_all(dump.join("dlc")).expect("remove source dlc");
+    import(&dump, &out, &Options::default()).expect("reimport");
+    let img = external.join("0100123456781001/0/romfs.img");
+    assert!(img.is_file());
+    std::fs::remove_file(&dlc).expect("unlink");
+    let unit = dlc.join("0100123456781001/0");
+    std::fs::create_dir_all(&unit).expect("create dir");
+    let link = unit.join("romfs.img");
+    symlink(&img, &link).expect("link image");
+    import(&dump, &out, &Options::default()).expect("reimport");
+    assert!(link.is_symlink() && img.is_file());
+}
+
+#[test]
+fn reimport_keeps_an_empty_romfs_and_only_retires_after_success() {
+    let (d, _) = tree("import-retire-empty");
+    let dump = d.join("dump/base");
+    let out = d.join("out");
+    std::fs::remove_dir_all(dump.join("romfs")).expect("remove source romfs");
+    std::fs::create_dir(dump.join("romfs")).expect("empty romfs");
+    for _ in 0..2 {
+        let report = import(&dump, &out, &Options::default()).expect("import");
+        assert_romfs(&out, &report, &[]);
+    }
+    std::fs::remove_dir(dump.join("romfs")).expect("remove source romfs");
+    put(&dump, "exefs/main.npdm", b"broken");
+    assert!(import(&dump, &out, &Options::default()).is_err());
+    assert!(out.join("romfs.img").is_file());
+}
+
+#[test]
+fn reimport_refuses_to_overwrite_unrecognized_romfs_files() {
+    let (d, g) = tree("import-retire-conflict");
+    let dump = d.join("dump");
+    let nup = put(&d, "game.nup", &g.nup());
+    for (input, name) in [
+        (&dump, "romfs.img"),
+        (&dump, "romfs.map"),
+        (&nup, "romfs.blob"),
+        (&nup, "romfs.map"),
+    ] {
+        let out = d.join(format!("{name}-{}", input.is_file()));
+        import(input, &out, &Options::default()).expect("initial");
+        let other = put(&out, name, b"mine");
+        assert!(import(input, &out, &Options::default()).is_err(), "{name}");
+        assert_eq!(read(other), b"mine");
+    }
+}
+
+#[test]
+fn reimport_retires_owned_metadata_and_exefs_but_keeps_unowned_files() {
+    let (d, _) = tree("import-retire-metadata");
+    let dump = d.join("dump/base");
+    let out = d.join("out");
+    let icon = put(&dump, "icon.jpg", b"old icon");
+    let extra = put(&dump, "exefs/extra", &synth::nso("extra", 123));
+    let opts = Options::default();
+    let first = import(&dump, &out, &opts).expect("initial import");
+    let module = first.modules.iter().find(|m| m.slot == "extra").unwrap();
+    let notes = put(&out, "exefs/notes", b"keep");
+    let saved = read(out.join(&module.path));
+    std::fs::remove_file(icon).unwrap();
+    std::fs::remove_file(extra).unwrap();
+    import(&dump, &out, &opts).expect("reimport");
+    for stale in ["icon.jpg", "exefs/extra", module.path.as_str()] {
+        assert!(!out.join(stale).exists(), "stale {stale}");
+        assert!(out.join(".relift-retired-0").join(stale).is_file());
+    }
+    assert_eq!(
+        read(out.join(".relift-retired-0").join(&module.path)),
+        saved
+    );
+    assert_eq!(read(notes), b"keep");
+}
+
+#[test]
+fn module_files_are_distinct_when_names_have_the_same_sanitized_spelling() {
+    let (d, _) = tree("import-module-collision");
+    let exefs = d.join("dump/base/exefs");
+    put(&exefs, "main", &synth::nso("code+a", 0x12));
+    put(&exefs, "sdk", &synth::nso("code=a", 0x34));
+    let out = d.join("out");
+    let r = import(&d.join("dump"), &out, &select(UpdateSelect::None)).expect("import");
+    let a = r.modules.iter().find(|m| m.slot == "main").unwrap();
+    let b = r.modules.iter().find(|m| m.slot == "sdk").unwrap();
+    assert_ne!(a.path, b.path);
+    for (module, name, id) in [(a, "code+a", 0x12), (b, "code=a", 0x34)] {
+        assert_eq!(module.name, name);
+        assert_eq!(
+            Nso::parse(&read(out.join(&module.path))).unwrap().build_id,
+            [id; 32]
+        );
+    }
 }
 
 #[test]
@@ -521,4 +844,118 @@ fn a_container_of_two_programs_imports_the_switch2_one_and_the_others_romfs() {
         (r.program_id, r.programs.clone()),
         (S1_ID, vec!["programs/040000000000a001".to_string()])
     );
+}
+#[test]
+fn preflight_rejects_unowned_non_image_outputs() {
+    let (d, _) = tree("import-unowned-output");
+    let dump = d.join("dump");
+    let clean = import(&dump, &d.join("clean"), &Options::default()).unwrap();
+    let main = clean.modules.iter().find(|m| m.slot == "main").unwrap();
+    for (i, name) in ["modules.toml", "exefs/main", &main.path]
+        .into_iter()
+        .enumerate()
+    {
+        let out = d.join(format!("out-{i}"));
+        let file = put(&out, name, b"mine");
+        let result = import(&dump, &out, &Options::default());
+        assert_eq!(read(file), b"mine", "{name}");
+        assert!(result.is_err());
+        assert!(!out.join("romfs.img").exists());
+    }
+}
+#[cfg(unix)]
+#[test]
+fn trailing_slash_does_not_bypass_root_link_check() {
+    let (d, _) = tree("import-linked-output");
+    let target = d.join("target");
+    std::fs::create_dir(&target).expect("dir");
+    std::os::unix::fs::symlink(&target, d.join("link")).expect("link");
+    assert!(import(&d.join("dump"), &d.join("link/"), &Options::default()).is_err());
+    assert!(!target.join("romfs.img").exists());
+}
+
+#[test]
+fn preflight_rechecks_the_receipt_after_progress_callbacks() {
+    let (d, _) = tree("import-receipt-conflict");
+    let out = d.join("out");
+    let receipt = out.join(".relift-import-v1");
+    let result = import_with(&d.join("dump"), &out, &Options::default(), &mut |_| {
+        if !receipt.exists() {
+            put(&out, ".relift-import-v1", b"mine");
+        }
+    });
+    assert!(result.is_err());
+    assert_eq!(read(receipt), b"mine");
+    assert!(!out.join("romfs.img").exists());
+}
+
+#[test]
+fn preflight_checks_all_units_before_changing_format() {
+    let (d, g) = tree("import-late-dlc");
+    let out = d.join("out");
+    let first = import(&d.join("dump"), &out, &Options::default()).expect("initial");
+    let img = out.join("romfs.img");
+    let before = read(img.clone());
+    let nup = put(&d, "game.nup", &g.nup());
+    let conflict = put(&out.join(&first.dlc[0]), "romfs.map", b"mine");
+    assert!(import(&nup, &out, &Options::default()).is_err());
+    assert_eq!(read(conflict.clone()), b"mine");
+    assert_eq!(read(img.clone()), before);
+    assert!(!out.join("romfs.map").exists());
+    assert!(!out.join(".relift-retired-0").exists());
+    std::fs::remove_file(conflict).expect("resolve");
+    let retry = import(&nup, &out, &Options::default()).expect("retry");
+    assert_eq!(read(out.join(".relift-retired-0/romfs.img")), before);
+    assert!(!img.exists());
+    assert_romfs(&out, &retry, &g.updates[1].1.romfs);
+    import(&d.join("dump"), &out, &Options::default()).expect("return to tree");
+    assert!(!out.join("romfs.map").exists());
+    assert_eq!(read(img), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn replacing_an_image_with_identical_bytes_does_not_transfer_ownership() {
+    let (d, _) = tree("import-replaced-image");
+    let dump = d.join("dump/base");
+    let out = d.join("out");
+    import(&dump, &out, &Options::default()).expect("initial");
+    let img = out.join("romfs.img");
+    let before = read(img.clone());
+    let copy = put(&d, "copy", &before);
+    std::fs::rename(copy, &img).expect("replace");
+    std::fs::remove_dir_all(dump.join("romfs")).expect("remove source");
+    for _ in 0..2 {
+        import(&dump, &out, &Options::default()).expect("reimport");
+        assert_eq!(read(img.clone()), before);
+    }
+}
+#[cfg(unix)]
+#[test]
+fn failed_second_retirement_restores_first_and_can_retry() {
+    use std::os::unix::fs::PermissionsExt;
+    let (d, _) = tree("import-rollback");
+    let dump = d.join("dump");
+    let out = d.join("out");
+    let second = "dlc/0100123456781001/1";
+    put(&dump.join(second), "romfs/second", b"second");
+    let initial = import(&dump, &out, &Options::default()).expect("initial");
+    let before = read(out.join(".relift-import-v1"));
+    std::fs::remove_dir_all(dump.join("dlc")).expect("remove DLC");
+    let blocked = out.join(second);
+    std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o555)).expect("block");
+    let result = import(&dump, &out, &Options::default());
+    if result.is_ok() {
+        // A privileged runner can rename through a read-only parent.
+        assert!(!blocked.exists());
+        return;
+    }
+    std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o755)).expect("restore");
+    assert_eq!(read(out.join(".relift-import-v1")), before);
+    for rel in &initial.dlc {
+        assert!(out.join(rel).join("romfs.img").is_file());
+    }
+    assert!(!out.join(".relift-retired-0").exists());
+    import(&dump, &out, &Options::default()).expect("retry");
+    assert!(!out.join("dlc").exists());
 }

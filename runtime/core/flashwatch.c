@@ -5,8 +5,10 @@
 #include "flashwatch.h"
 
 #include "core.h"
+#include "number.h"
 #include "png.h"
 
+#include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,17 +26,36 @@ bool rl_flashwatch_open(rl_flashwatch *f, const char *spec)
     memset(f, 0, sizeof *f);
     if (!spec || !*spec)
         return false;
-    char buf[sizeof f->dir];
-    snprintf(buf, sizeof buf, "%s", spec);
-    char *colon = strrchr(buf, ':');
-    if (colon && colon != buf && colon[1] >= '0' && colon[1] <= '9') {
-        char *end;
-        unsigned long t = strtoul(colon + 1, &end, 10);
-        if (!*end && t) {
-            f->jump.threshold = (uint32_t)t * 16u;
-            *colon = 0;
+    const char *colon = strrchr(spec, ':');
+    const char *slash = strrchr(spec, '/');
+    const char *backslash = strrchr(spec, '\\');
+    if (colon && ((slash && slash > colon) || (backslash && backslash > colon)))
+        colon = NULL;
+#if defined(_WIN32)
+    if (colon == spec + 1 && ((spec[0] >= 'A' && spec[0] <= 'Z') || (spec[0] >= 'a' && spec[0] <= 'z')))
+        colon = NULL;
+#endif
+    if (colon && !((colon[1] >= '0' && colon[1] <= '9') || colon[1] == '-' || colon[1] == '+' ||
+                   isspace((unsigned char)colon[1])))
+        colon = NULL;
+    if (colon) {
+        char error[128];
+        uint64_t threshold;
+        if (!rl_number_u64("present.flash threshold", colon + 1, 10, 1, UINT32_MAX / 16u,
+                           &threshold, error, sizeof error)) {
+            rl_log(RL_LOG_WARN, "present", "%s", error);
+            return false;
         }
+        f->jump.threshold = (uint32_t)(threshold * 16u);
     }
+    size_t len = colon ? (size_t)(colon - spec) : strlen(spec);
+    if (!len || len >= sizeof f->dir) {
+        rl_log(RL_LOG_WARN, "present", "present.flash: folder length must be 1..%zu", sizeof f->dir - 1);
+        return false;
+    }
+    char buf[sizeof f->dir];
+    memcpy(buf, spec, len);
+    buf[len] = 0;
     for (char *s = buf + 1; *s; s++)
         if (*s == '/' || *s == '\\') {
             char sep = *s;

@@ -14,3 +14,9 @@ check_miss() {
 }
 check_miss "$1" nvn_color_reduction_preserves_neighboring_colors_on_the_target_and_its_alias
 check_miss "$2" vk_instance_and_physical_devices
+
+names=$(RELIFT_VIDEO=headless RELIFT_VK_LIST_DEVICES=1 "$2" 2>/dev/null)
+name=$(printf '%s\n' "$names" | LC_ALL=C tr '[:lower:][:upper:]' '[:upper:][:lower:]' | LC_ALL=C awk '/[[:alpha:]]/ { print; exit }')
+test -n "$name"
+RELIFT_VIDEO=headless RELIFT_VK_DEVICE="$name" "$1" nvn_color_reduction_preserves_neighboring_colors_on_the_target_and_its_alias
+RELIFT_VIDEO=headless RELIFT_VK_DEVICE="$name" "$2" vk_instance_and_physical_devices

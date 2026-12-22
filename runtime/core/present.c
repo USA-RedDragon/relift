@@ -12,6 +12,12 @@
 #include "capture.h"
 #include "flashwatch.h"
 #include "framegen.h"
+#if defined(__ANDROID__)
+#include "afme_phase.h"
+#include "afme_vk.h"
+#endif
+#include "number.h"
+#include "place.h"
 #include "png.h"
 #include "present.h"
 #include "vkacct.h"
@@ -29,8 +35,22 @@
 #include "post_data.h"
 #include "postgpu.h"
 #include "vkdev.h"
+#if RL_HAVE_SCREENFX
+#include <rlsfx.h>
+#endif
 
+#ifdef __ANDROID__
+#include <android/choreographer.h>
+#include <android/looper.h>
+#include <android/native_window.h>
+#include <relift/android_surface.h>
+#include <vulkan/vulkan.h>
+#include <vulkan/vulkan_android.h>
+static void layer_drop(rl_present *p);
+#include <dlfcn.h>
+#endif
 #include <errno.h>
+#include <math.h>
 #include <pthread.h>
 #include <relift/thread_name.h>
 #include <stdatomic.h>
@@ -70,10 +90,13 @@ typedef struct image {
     int32_t format;
 } image;
 
-enum { SLOT_FREE, SLOT_FILLING, SLOT_READY, SLOT_SHOWN };
+enum { SLOT_FREE, SLOT_FILLING, SLOT_READY, SLOT_SHOWN, SLOT_PENDING };
 
 typedef struct slot {
     image im;
+#if defined(__ANDROID__)
+    rl_afme_image shared;
+#endif
     int state;
     /** @brief A timeline semaphore and value the slot's copy signals (rl_present_slot_end_after); 0 when finished. */
     rlvk_handle wait_sem;
@@ -82,6 +105,8 @@ typedef struct slot {
     bool wait_cpu;
     /** @brief The newest frame generation motion field when the slot was handed over (rl_fg_latest). */
     uint64_t fg_field;
+    bool fg_hud_refused;
+    uint64_t fg_hud_field;
 } slot;
 
 struct rl_present {
@@ -106,7 +131,12 @@ struct rl_present {
     size_t next_cap;
     uint32_t next_w, next_h, next_sw, next_sh;
     bool next_fit, fresh, quit;
-    bool surface_ok, holds, retry;
+    bool surface_ok, holds, retry, thread_started;
+#ifdef __ANDROID__
+    bool drop_pending, acquiring, close_handed_off, pinned_surface;
+    rlvk_handle present_fences[MAX_IMAGES];
+    uint32_t present_next, present_pending, legacy_pending, acquire_index;
+#endif
     rl_present_stats stats;
     bool capture_want;
     uint8_t *captured;
@@ -149,11 +179,24 @@ struct rl_present {
     rlvk_handle images[MAX_IMAGES], done[MAX_IMAGES];
     uint32_t nimages, sc_w, sc_h;
     uint32_t sc_transform, made_extent_w, made_extent_h, made_current;
+    /** Quarter turns on the direct output only; the scene and readbacks remain logical. */
+    uint32_t output_turn;
+    bool turn_failed;
     int32_t sc_format, mode;
+    float hdr_peak, hdr_paper;
     bool sc_readable;
     rlvk_handle pool, cmd, fence, acquired;
     rlvk_buf stage, readback;
     image src, pre;
+#if RL_HAVE_SCREENFX
+    struct {
+        rlsfx *chain;
+        image input, output;
+        char preset[2048];
+        uint64_t frame;
+        bool refused;
+    } screenfx;
+#endif
     /** @brief The picture's sides (rl_post_sides): the blur's halvings, and a black pixel. */
     image blur[4], black;
     uint64_t last_present_ns, last_log_ns;
@@ -188,7 +231,23 @@ struct rl_present {
     int64_t fg_spacing;
     bool fg_announced;
     /** @brief Host display time only. No generated samples are sent to the guest clock. */
+#ifdef __ANDROID__
+    struct android_layer *layer;
+    struct layer_image *pending_image;
+    rlvk_handle layer_image;
+    bool layer_failed, retry_wsi;
+    _Atomic uint32_t source_hz;
+    uint32_t hinted_hz, timing_id;
+    int64_t source_last, source_tick, source_actual, observed_tick;
+    rlvk_result(RLVK_CALL *past_timing)(rlvk_handle, rlvk_handle, uint32_t *, void *);
+    uint32_t source_hint;
+#endif
     int64_t grid_next, grid_period, grid_delay, grid_refresh, candidate;
+    uint64_t grid_epoch;
+    _Atomic uint64_t fifo_slow_epoch;
+    uint64_t measured_epoch;
+    rl_fg_fifo fifo;
+    bool sc_adaptive, fifo_slow, measured_fifo;
     unsigned stable, probing;
     bool variable, phased;
     float phase[RL_FG_MADE_MAX];
@@ -202,6 +261,13 @@ struct rl_present {
     uint64_t fg_last_field;
     /** @brief The made frame the next draw shows (-1: the game's), and the make its record does first. */
     int fg_show;
+#if defined(__ANDROID__)
+    rl_afme_gl *afme_gl;
+    rl_afme_image prediction;
+    bool predicting;
+    _Atomic bool afme_failed;
+    uint64_t afme_cost, afme_total, afme_count;
+#endif
     bool fg_make_due, fg_make_failed;
     uint64_t fg_field;
     uint32_t fg_made_n;
@@ -213,6 +279,9 @@ struct rl_present {
 /** @brief The blend pass's push constants (overlay.comp). */
 typedef struct ov_params {
     uint32_t width, height, view_w, view_h, over_w, over_h, turn, swap_rb;
+    float peak, paper;
+    uint32_t fx_x, fx_y, fx_w, fx_h;
+    float fx_strength;
 } ov_params;
 
 static bool fail(const char *what, rlvk_result r)
@@ -220,30 +289,6 @@ static bool fail(const char *what, rlvk_result r)
     rl_vkdev_result(r);
     rl_log(RL_LOG_WARN, "present", "%s failed (VkResult %d)", what, (int)r);
     return false;
-}
-
-void rl_present_place(uint32_t shown_w, uint32_t shown_h, uint32_t win_w, uint32_t win_h, bool integer,
-                      rl_present_rect *out)
-{
-    memset(out, 0, sizeof *out);
-    if (!shown_w || !shown_h || !win_w || !win_h)
-        return;
-    uint64_t w, h;
-    uint32_t k = win_w / shown_w < win_h / shown_h ? win_w / shown_w : win_h / shown_h;
-    if (integer && k >= 1) {
-        w = (uint64_t)shown_w * k;
-        h = (uint64_t)shown_h * k;
-    } else if ((uint64_t)win_w * shown_h <= (uint64_t)win_h * shown_w) {
-        w = win_w;
-        h = ((uint64_t)win_w * shown_h + shown_w / 2) / shown_w;
-    } else {
-        h = win_h;
-        w = ((uint64_t)win_h * shown_w + shown_h / 2) / shown_h;
-    }
-    out->w = (uint32_t)(w < win_w ? w : win_w);
-    out->h = (uint32_t)(h < win_h ? h : win_h);
-    out->x = (win_w - out->w) / 2;
-    out->y = (win_h - out->h) / 2;
 }
 
 void rl_present_turn(const rl_present_rect *in, uint32_t lw, uint32_t lh, uint32_t transform, rl_present_rect *out)
@@ -267,7 +312,7 @@ static void image_free(rl_present *p, image *im)
     memset(im, 0, sizeof *im);
 }
 
-static bool image_make(rl_present *p, image *im, uint32_t w, uint32_t h, int32_t format)
+static bool image_make_for(rl_present *p, image *im, uint32_t w, uint32_t h, int32_t format, uint32_t extra_usage)
 {
     if (im->image && im->w == w && im->h == h && im->format == format)
         return true;
@@ -283,7 +328,8 @@ static bool image_make(rl_present *p, image *im, uint32_t w, uint32_t h, int32_t
         .samples = RLVK_SAMPLE_COUNT_1_BIT,
         .tiling = RLVK_IMAGE_TILING_OPTIMAL,
         /* Sampled: frame generation reads the slots' pictures (framegen.c). */
-        .usage = RLVK_IMAGE_USAGE_TRANSFER_SRC_BIT | RLVK_IMAGE_USAGE_TRANSFER_DST_BIT | RLVK_IMAGE_USAGE_SAMPLED_BIT,
+        .usage = RLVK_IMAGE_USAGE_TRANSFER_SRC_BIT | RLVK_IMAGE_USAGE_TRANSFER_DST_BIT | RLVK_IMAGE_USAGE_SAMPLED_BIT |
+                 extra_usage,
         .initialLayout = RLVK_IMAGE_LAYOUT_UNDEFINED,
     };
     rlvk_result r = d->vkCreateImage(d->device, &ci, NULL, &im->image);
@@ -310,6 +356,46 @@ static bool image_make(rl_present *p, image *im, uint32_t w, uint32_t h, int32_t
     return true;
 }
 
+static bool image_make(rl_present *p, image *im, uint32_t w, uint32_t h, int32_t format)
+{
+    return image_make_for(p, im, w, h, format, 0);
+}
+
+static void slot_free(rl_present *p, slot *s)
+{
+#if defined(__ANDROID__)
+    if (s->shared.buffer) {
+        rl_afme_image_free(p->d, &s->shared);
+        memset(&s->im, 0, sizeof s->im);
+        return;
+    }
+#endif
+    image_free(p, &s->im);
+}
+
+static bool slot_image(rl_present *p, slot *s, uint32_t w, uint32_t h, int32_t format)
+{
+#if defined(__ANDROID__)
+    if (format == RLVK_FORMAT_R8G8B8A8_UNORM && !atomic_load(&p->afme_failed) &&
+        rl_setting_enum("video.frame_generation") != RL_FG_OFF &&
+        rl_setting_enum("video.frame_generation_method") == RL_FG_METHOD_ADRENO) {
+        if (!s->shared.buffer)
+            image_free(p, &s->im);
+        if (p->d->hardware_buffers && rl_adreno_fg_available(NULL, 0) && rl_afme_image_make(p->d, &s->shared, w, h, format)) {
+            s->im = (image){ s->shared.image, s->shared.memory, w, h, format };
+            return true;
+        }
+        rl_afme_image_free(p->d, &s->shared);
+        memset(&s->im, 0, sizeof s->im);
+        atomic_store(&p->afme_failed, true);
+        rl_log(RL_LOG_WARN, "present", "Snapdragon extrapolation unavailable (GLES or Vulkan buffer import); using real frames");
+    }
+    if (s->shared.buffer)
+        slot_free(p, s);
+#endif
+    return image_make(p, &s->im, w, h, format);
+}
+
 static bool start_objects(rl_present *p)
 {
     const rlvk_dev *d = p->d;
@@ -334,22 +420,117 @@ static bool start_objects(rl_present *p)
     r = d->vkCreateFence(d->device, &fi, NULL, &p->fence);
     if (r != RLVK_SUCCESS)
         return fail("vkCreateFence", r);
+#ifdef __ANDROID__
+    fi.flags = 0;
+    r = d->vkCreateFence(d->device, &fi, NULL, &p->acquired);
+    return r == RLVK_SUCCESS || fail("vkCreateFence", r);
+#else
     rlvk_semaphore_create_info si = { .sType = RLVK_ST_SEMAPHORE_CREATE_INFO };
     r = d->vkCreateSemaphore(d->device, &si, NULL, &p->acquired);
     return r == RLVK_SUCCESS || fail("vkCreateSemaphore", r);
+#endif
 }
 
+#ifndef __ANDROID__
 /** @brief Waits until the device is done with everything, so a swapchain or surface can go. */
 static void idle(rl_present *p)
 {
     rl_vkdev_wait_idle(p->d);
 }
+#endif
+
+#ifdef __ANDROID__
+#define WAIT_SLICE_NS 10000000ull
+
+static bool surface_live(rl_present *p)
+{
+    pthread_mutex_lock(&p->lock);
+    bool live = p->surface_ok && !p->quit && !__atomic_load_n(&p->win->background, __ATOMIC_ACQUIRE);
+    pthread_mutex_unlock(&p->lock);
+    return live;
+}
+
+static rlvk_result wait_fence(rl_present *p, rlvk_handle fence, bool cancel)
+{
+    const rlvk_dev *d = p->d;
+    for (;;) {
+        if (cancel && !surface_live(p))
+            return RLVK_TIMEOUT;
+        rlvk_result r = rl_vkdev_result(d->checked_WaitForFences(d->device, 1, &fence, 1, WAIT_SLICE_NS));
+        if (r != RLVK_TIMEOUT)
+            return r;
+    }
+}
+
+static bool finish_fence(rl_present *p, rlvk_handle fence)
+{
+    if (!fence)
+        return true;
+    rlvk_result r = wait_fence(p, fence, false);
+    return r == RLVK_SUCCESS || r == RLVK_ERROR_DEVICE_LOST;
+}
+
+static bool prepare_present(rl_present *p)
+{
+    const rlvk_dev *d = p->d;
+    rlvk_handle *f = &p->present_fences[p->present_next];
+    if (!*f) {
+        rlvk_fence_create_info fi = { .sType = RLVK_ST_FENCE_CREATE_INFO };
+        rlvk_handle created;
+        if (rl_vkdev_result(d->vkCreateFence(d->device, &fi, NULL, &created)) != RLVK_SUCCESS)
+            return false;
+        *f = created;
+        return true;
+    }
+    uint32_t bit = 1u << p->present_next;
+    if ((p->present_pending & bit) && wait_fence(p, *f, true) != RLVK_SUCCESS)
+        return false;
+    p->present_pending &= ~bit;
+    return rl_vkdev_result(d->vkResetFences(d->device, 1, f)) == RLVK_SUCCESS;
+}
+
+typedef struct legacy_retired {
+    struct legacy_retired *next;
+    rlvk_handle device, surface, swapchain, images[MAX_IMAGES], done[MAX_IMAGES];
+} legacy_retired;
+
+static bool retain_legacy(rl_present *p)
+{
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static legacy_retired *retired;
+    legacy_retired *old = calloc(1, sizeof *old);
+    if (!old)
+        return false;
+    old->device = p->d->device;
+    old->surface = p->surface;
+    old->swapchain = p->swapchain;
+    memcpy(old->images, p->images, sizeof old->images);
+    for (unsigned i = 0; i < p->nimages; ++i)
+        if (p->legacy_pending & (1u << i)) {
+            old->done[i] = p->done[i];
+            p->done[i] = 0;
+        }
+    pthread_mutex_lock(&lock);
+    old->next = retired;
+    retired = old;
+    pthread_mutex_unlock(&lock);
+    p->pinned_surface = true;
+    p->swapchain = 0;
+    p->legacy_pending = 0;
+    return true;
+}
+#endif
 
 static void trace_drain(rl_present *p);
 
 static void drop_swapchain(rl_present *p, bool keep_handle)
 {
     trace_drain(p);
+#ifdef __ANDROID__
+    layer_drop(p);
+    p->layer_failed = p->retry_wsi = false;
+    p->layer_image = 0;
+#endif
     const rlvk_dev *d = p->d;
     for (uint32_t i = 0; i < p->nimages; i++)
         if (p->done[i])
@@ -363,17 +544,55 @@ static void drop_swapchain(rl_present *p, bool keep_handle)
     }
 }
 
+static pthread_mutex_t g_window_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void publish_window_size(rl_present *p, uint32_t width, uint32_t height);
+
 static void drop_surface(rl_present *p)
 {
+    publish_window_size(p, 0, 0);
     if (!p->surface && !p->swapchain)
         return;
+#ifdef __ANDROID__
+    while ((!p->pending_image && !finish_fence(p, p->fence)) || (p->acquiring && !finish_fence(p, p->acquired)))
+        rl_sleep_ns(WAIT_SLICE_NS);
+    if (p->acquiring)
+        p->legacy_pending &= ~(1u << p->acquire_index);
+    p->acquiring = false;
+    trace_drain(p);
+    for (unsigned i = 0; i < MAX_IMAGES; ++i)
+        if (p->present_pending & (1u << i))
+            while (!finish_fence(p, p->present_fences[i]))
+                rl_sleep_ns(WAIT_SLICE_NS);
+    for (unsigned i = 0; i < MAX_IMAGES; ++i)
+        if (p->present_fences[i])
+            p->d->vkDestroyFence(p->d->device, p->present_fences[i], NULL);
+    memset(p->present_fences, 0, sizeof p->present_fences);
+    p->present_next = p->present_pending = 0;
+    while (p->legacy_pending && !retain_legacy(p))
+        rl_sleep_ns(WAIT_SLICE_NS);
+    if (p->pinned_surface) {
+        p->surface = 0;
+        p->pinned_surface = false;
+    }
+#else
     idle(p);
+#endif
     drop_swapchain(p, false);
     if (p->surface)
         p->d->vkDestroySurfaceKHR(p->d->instance, p->surface, NULL);
     p->surface = 0;
     p->stats.mode = -1;
     p->stats.width = p->stats.height = 0;
+}
+
+static void request_surface_drop(rl_present *p)
+{
+#ifdef __ANDROID__
+    p->drop_pending = true;
+#else
+    drop_surface(p);
+#endif
 }
 
 static bool make_surface(rl_present *p)
@@ -429,43 +648,101 @@ int32_t rl_present_mode_choose(uint32_t choice, int32_t base, const int32_t *ava
     return offered(avail, n, base) ? base : RLVK_PRESENT_MODE_FIFO_KHR;
 }
 
+int32_t rl_present_grid_mode(uint32_t choice, bool grid, bool variable, const int32_t *modes, uint32_t n)
+{
+    int32_t base = grid && !variable ? RLVK_PRESENT_MODE_FIFO_KHR : RLVK_PRESENT_MODE_MAILBOX_KHR;
+    if (variable && offered(modes, n, RLVK_PRESENT_MODE_FIFO_RELAXED_KHR))
+        base = RLVK_PRESENT_MODE_FIFO_RELAXED_KHR;
+    return rl_present_mode_choose(choice, base, modes, n);
+}
+
 static int32_t pick_mode(rl_present *p)
 {
     int32_t modes[16];
     uint32_t n = 16;
     if (p->d->vkGetPhysicalDeviceSurfacePresentModesKHR(p->d->phys, p->surface, &n, modes) < RLVK_SUCCESS)
         n = 0;
-    int32_t base = RLVK_PRESENT_MODE_MAILBOX_KHR;
-    if (p->variable && offered(modes, n, RLVK_PRESENT_MODE_FIFO_RELAXED_KHR))
-        base = RLVK_PRESENT_MODE_FIFO_RELAXED_KHR;
-    return rl_present_mode_choose(rl_setting_enum("video.present_mode"), base, modes, n);
+    uint32_t choice = rl_setting_enum("video.present_mode");
+    p->sc_adaptive = choice == RL_PRESENT_MODE_AUTO && p->d->present_wait && offered(modes, n, RLVK_PRESENT_MODE_MAILBOX_KHR);
+    bool fifo_grid = p->grid_period && !(p->sc_adaptive && p->fifo_slow);
+    return rl_present_grid_mode(choice, fifo_grid, p->variable, modes, n);
 }
 
-static bool pick_format(rl_present *p, int32_t *format, int32_t *space)
+static bool ov_ready(rl_present *p, uint32_t w, uint32_t h, int32_t format, bool over, rlvk_size effect_bytes);
+
+static bool extension_enabled(const char *const *exts, uint32_t count, const char *name)
 {
-    rlvk_surface_format f[32];
-    uint32_t n = 32;
-    if (p->d->vkGetPhysicalDeviceSurfaceFormatsKHR(p->d->phys, p->surface, &n, f) < RLVK_SUCCESS || !n)
+    for (uint32_t i = 0; i < count; i++)
+        if (!strcmp(exts[i], name))
+            return true;
+    return false;
+}
+
+static void hdr_metadata(rl_present *p)
+{
+    const rlvk_dev *d = p->d;
+    struct metadata {
+        int32_t sType;
+        const void *pNext;
+        float red[2], green[2], blue[2], white[2];
+        float max_luminance, min_luminance, max_cll, max_fall;
+    } m = { RLVK_ST_HDR_METADATA_EXT, NULL, { 0.708f, 0.292f }, { 0.170f, 0.797f }, { 0.131f, 0.046f },
+            { 0.3127f, 0.3290f }, p->hdr_peak, 0, p->hdr_peak, p->hdr_peak };
+    typedef void(RLVK_CALL *set_fn)(rlvk_handle, uint32_t, const rlvk_handle *, const struct metadata *);
+    set_fn set = NULL;
+    if (p->win->b != rl_offscreen_backend() && extension_enabled(d->device_exts, d->ndevice_exts, "VK_EXT_hdr_metadata"))
+        set = (set_fn)d->vkGetDeviceProcAddr(d->device, "vkSetHdrMetadataEXT");
+    if (set)
+        set(d->device, 1, &p->swapchain, &m);
+    rl_log(RL_LOG_INFO, "present", "HDR10 ST.2084 BT.2020/D65: peak %.0f and paper white %.0f nits; metadata %s",
+           p->hdr_peak, p->hdr_paper, set ? "submitted" : "unavailable");
+}
+
+static bool pick_format(rl_present *p, bool hdr, int32_t *format, int32_t *space)
+{
+    const rlvk_dev *d = p->d;
+    if (hdr && p->win->b != rl_offscreen_backend() &&
+        !extension_enabled(d->instance_exts, d->ninstance_exts, "VK_EXT_swapchain_colorspace"))
         return false;
-    static const int32_t pref[] = { RLVK_FORMAT_R8G8B8A8_UNORM, RLVK_FORMAT_B8G8R8A8_UNORM, RLVK_FORMAT_R8G8B8A8_SRGB,
-                                    RLVK_FORMAT_B8G8R8A8_SRGB };
-    for (size_t k = 0; k < sizeof pref / sizeof pref[0]; k++)
+    uint32_t n = 0;
+    if (d->vkGetPhysicalDeviceSurfaceFormatsKHR(d->phys, p->surface, &n, NULL) != RLVK_SUCCESS || !n)
+        return false;
+    rlvk_surface_format *f = calloc(n, sizeof *f);
+    if (!f)
+        return false;
+    rlvk_result r = d->vkGetPhysicalDeviceSurfaceFormatsKHR(d->phys, p->surface, &n, f);
+    static const int32_t sdr_formats[] = { RLVK_FORMAT_R8G8B8A8_UNORM, RLVK_FORMAT_B8G8R8A8_UNORM,
+                                           RLVK_FORMAT_R8G8B8A8_SRGB, RLVK_FORMAT_B8G8R8A8_SRGB };
+    static const int32_t hdr_formats[] = { RLVK_FORMAT_A2B10G10R10_UNORM_PACK32, RLVK_FORMAT_A2R10G10B10_UNORM_PACK32 };
+    const int32_t *pref = hdr ? hdr_formats : sdr_formats;
+    size_t count = hdr ? sizeof hdr_formats / sizeof hdr_formats[0] : sizeof sdr_formats / sizeof sdr_formats[0];
+    int32_t wanted_space = hdr ? RLVK_COLOR_SPACE_HDR10_ST2084_EXT : RLVK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+    bool found = false;
+    for (size_t k = 0; r >= RLVK_SUCCESS && k < count && !found; k++)
         for (uint32_t i = 0; i < n; i++)
-            if (f[i].format == pref[k] && f[i].colorSpace == RLVK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
+            if (f[i].format == pref[k] && f[i].colorSpace == wanted_space) {
                 *format = f[i].format;
                 *space = f[i].colorSpace;
-                return true;
+                found = true;
+                break;
             }
-    return false;
+    free(f);
+    return found;
 }
 
 static bool make_swapchain(rl_present *p)
 {
+#ifdef __ANDROID__
+    if (p->swapchain && !p->legacy_pending) {
+        request_surface_drop(p);
+        return false;
+    }
+#endif
     const rlvk_dev *d = p->d;
     rlvk_surface_capabilities caps;
     rlvk_result r = d->vkGetPhysicalDeviceSurfaceCapabilitiesKHR(d->phys, p->surface, &caps);
     if (r == RLVK_ERROR_SURFACE_LOST_KHR) {
-        drop_surface(p);
+        request_surface_drop(p);
         return false;
     }
     if (r != RLVK_SUCCESS)
@@ -481,8 +758,10 @@ static bool make_swapchain(rl_present *p)
     p->made_extent_w = w;
     p->made_extent_h = h;
     p->made_current = caps.currentTransform;
+    bool unknown = false;
     if (w == ~0u || h == ~0u) {
         rl_window_size(p->win, &w, &h);
+        unknown = !w || !h;
         w = w < caps.minImageExtent.width ? caps.minImageExtent.width : w > caps.maxImageExtent.width ? caps.maxImageExtent.width : w;
         h = h < caps.minImageExtent.height ? caps.minImageExtent.height : h > caps.maxImageExtent.height ? caps.maxImageExtent.height : h;
     } else if ((caps.currentTransform & QUARTER_TURNS) && (transform & QUARTER_TURNS)) {
@@ -490,11 +769,10 @@ static bool make_swapchain(rl_present *p)
         w = h;
         h = t;
     }
+    bool quarter = (transform & QUARTER_TURNS) != 0;
+    publish_window_size(p, quarter ? h : w, unknown ? 0 : (quarter ? w : h));
     if (!w || !h)
         return false;
-    int32_t format, space;
-    if (!pick_format(p, &format, &space))
-        return fail("finding an RGBA8 surface format", 0);
     uint32_t count = caps.minImageCount + 1;
     if (caps.maxImageCount && count > caps.maxImageCount)
         count = caps.maxImageCount;
@@ -506,8 +784,25 @@ static bool make_swapchain(rl_present *p)
         return fail("a swapchain the presenter can copy into", 0);
     p->sc_readable = (caps.supportedUsageFlags & RLVK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
     int32_t mode = pick_mode(p);
+#ifndef __ANDROID__
     idle(p);
+#endif
     rlvk_handle old = p->swapchain;
+#ifdef __ANDROID__
+    if (p->legacy_pending && (wait_fence(p, p->fence, true) != RLVK_SUCCESS || !retain_legacy(p))) {
+        request_surface_drop(p);
+        return false;
+    }
+#endif
+    int32_t format, space;
+    bool hdr = rl_setting_enum("picture.hdr") != 0;
+    if (hdr && (!pick_format(p, true, &format, &space) || !ov_ready(p, w, h, RLVK_FORMAT_R8G8B8A8_UNORM, false, 0))) {
+        rl_log(RL_LOG_WARN, "present", "HDR10 surface or conversion unavailable; using SDR");
+        hdr = false;
+    }
+    if (!hdr && !pick_format(p, false, &format, &space))
+        return fail("finding an RGBA8 surface format", 0);
+    bool destroy_old = p->swapchain != 0;
     drop_swapchain(p, true);
     rlvk_swapchain_create_info ci = {
         .sType = RLVK_ST_SWAPCHAIN_CREATE_INFO_KHR,
@@ -526,14 +821,39 @@ static bool make_swapchain(rl_present *p)
         .pNext = rl_lowlat_swapchain_chain(),
     };
     r = d->vkCreateSwapchainKHR(d->device, &ci, NULL, &p->swapchain);
-    if (old)
+    if (destroy_old)
         d->vkDestroySwapchainKHR(d->device, old, NULL);
+    if (hdr && r != RLVK_SUCCESS && r != RLVK_ERROR_SURFACE_LOST_KHR && pick_format(p, false, &format, &space)) {
+        rl_log(RL_LOG_WARN, "present", "HDR10 swapchain rejected (%d); retrying in SDR", (int)r);
+        hdr = false;
+        ci.oldSwapchain = 0;
+        ci.imageFormat = format;
+        ci.imageColorSpace = space;
+        r = d->vkCreateSwapchainKHR(d->device, &ci, NULL, &p->swapchain);
+    }
     if (r != RLVK_SUCCESS) {
         p->swapchain = 0;
         if (r == RLVK_ERROR_SURFACE_LOST_KHR)
-            drop_surface(p);
+            request_surface_drop(p);
         return fail("vkCreateSwapchainKHR", r);
     }
+    p->hdr_peak = hdr ? (float)rl_setting_int("picture.hdr_peak") : 0;
+    p->hdr_paper = hdr ? (float)rl_setting_int("picture.hdr_paper_white") : 0;
+    if (hdr)
+        hdr_metadata(p);
+    atomic_store(&p->flip_ns, 0);
+#ifdef __ANDROID__
+    p->source_last = p->source_tick = 0;
+    p->hinted_hz = UINT32_MAX;
+    uint64_t duration = 0;
+    if (d->refresh_duration && d->refresh_duration(d->device, p->swapchain, &duration) == RLVK_SUCCESS)
+        p->source_tick = duration < RL_FG_HITCH_NS ? (int64_t)duration : 0;
+    p->source_actual = p->observed_tick = 0;
+    p->past_timing = p->source_tick ? (rlvk_result(RLVK_CALL *)(rlvk_handle, rlvk_handle, uint32_t *, void *))
+        d->vkGetDeviceProcAddr(d->device, "vkGetPastPresentationTimingGOOGLE") : NULL;
+    rl_log(RL_LOG_INFO, "present", "Android cadence: %s, refresh %lld ns",
+           p->source_tick ? "GOOGLE_display_timing" : "Choreographer", (long long)p->source_tick);
+#endif
     rl_lowlat_swapchain_made(d, p->swapchain);
     uint32_t n = MAX_IMAGES;
     r = d->vkGetSwapchainImagesKHR(d->device, p->swapchain, &n, p->images);
@@ -576,6 +896,18 @@ static void layout(rl_present *p, rlvk_handle img, int32_t from, int32_t to, uin
         .image = img,
         .subresourceRange = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
     };
+#ifdef __ANDROID__
+    if (img == p->layer_image && img) {
+        if (from == RLVK_IMAGE_LAYOUT_UNDEFINED) {
+            b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_FOREIGN_EXT;
+            b.dstQueueFamilyIndex = p->d->family;
+        } else if (to == RLVK_IMAGE_LAYOUT_PRESENT_SRC_KHR) {
+            b.srcQueueFamilyIndex = p->d->family;
+            b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_FOREIGN_EXT;
+            b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+        }
+    }
+#endif
     p->d->vkCmdPipelineBarrier(p->cmd, src_stage, dst_stage, 0, 0, NULL, 0, NULL, 1, &b);
 }
 
@@ -701,6 +1033,144 @@ static void copy_whole(rl_present *p, rlvk_handle from, rlvk_handle to, uint32_t
                          RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
 }
 
+#if RL_HAVE_SCREENFX
+static void screenfx_reset(rl_present *p)
+{
+    rlsfx_free(p->screenfx.chain);
+    p->screenfx.chain = NULL;
+    image_free(p, &p->screenfx.input);
+    image_free(p, &p->screenfx.output);
+    p->screenfx.frame = 0;
+}
+
+static bool screenfx_refuse(rl_present *p, const char *why)
+{
+    rl_log(RL_LOG_WARN, "screenfx", "screen shader %s refused: %s; using normal scaling", p->screenfx.preset, why);
+    p->screenfx.refused = true;
+    return false;
+}
+
+static bool screenfx_path(const char *preset, char *path, size_t cap)
+{
+    bool absolute = preset[0] == '/';
+#ifdef _WIN32
+    absolute = absolute || (preset[0] == '\\' && preset[1] == '\\') ||
+               (preset[0] && preset[1] == ':' && (preset[2] == '\\' || preset[2] == '/'));
+#endif
+    if (absolute) {
+        int n = snprintf(path, cap, "%s", preset);
+        return n >= 0 && (size_t)n < cap;
+    }
+    char user[2048];
+    if (!rl_settings_user_dir(user, sizeof user, "relift"))
+        return false;
+    if (!strncmp(preset, "relift:", 7)) {
+        char dir[2048];
+        int n = snprintf(dir, sizeof dir, "%s/cache/screen-looks", user);
+        if (n < 0 || (size_t)n >= sizeof dir)
+            return false;
+        return rlsfx_look_write(dir, preset + 7, path, cap) != 0;
+    }
+    int n = snprintf(path, cap, "%s/screen-shaders/%s", user, preset);
+    return n >= 0 && (size_t)n < cap;
+}
+
+static bool screenfx_device_ready(const rlvk_dev *d)
+{
+    if (rlsfx_abi() != RLSFX_ABI)
+        return false;
+    rlvk_queue_family_properties families[16];
+    uint32_t count = sizeof families / sizeof families[0];
+    d->vkGetPhysicalDeviceQueueFamilyProperties(d->phys, &count, families);
+    const uint32_t needed = RLVK_QUEUE_GRAPHICS_BIT | RLVK_QUEUE_COMPUTE_BIT;
+    return d->family < count && (families[d->family].queueFlags & needed) == needed;
+}
+
+static bool screenfx_matches(const image *im, uint32_t w, uint32_t h, int32_t format)
+{
+    return im->image && im->w == w && im->h == h && im->format == format;
+}
+
+/** @brief Called after the present fence retires, before recording. Release chain-owned views before their images. */
+static bool screenfx_prepare(rl_present *p, uint32_t w, uint32_t h, const rl_present_rect *at, int32_t format,
+                             unsigned strength)
+{
+    char preset[sizeof p->screenfx.preset] = "";
+    rl_setting_text("picture.screen_shader", RL_SOURCE_ENV, preset, sizeof preset);
+    if (strcmp(p->screenfx.preset, preset)) {
+        screenfx_reset(p);
+        strcpy(p->screenfx.preset, preset);
+        p->screenfx.refused = false;
+    }
+    if (p->screenfx.refused) {
+        if (p->screenfx.chain)
+            screenfx_reset(p);
+        return false;
+    }
+    if (!*preset || !strength)
+        return false;
+    if (p->screenfx.chain) {
+        if (screenfx_matches(&p->screenfx.input, w, h, format) &&
+            screenfx_matches(&p->screenfx.output, at->w, at->h, format))
+            return true;
+        screenfx_reset(p);
+    }
+    if (strlen(preset) == sizeof preset - 1)
+        return screenfx_refuse(p, "preset name is too long");
+    const rlvk_dev *d = p->d;
+    if (!screenfx_device_ready(d))
+        return screenfx_refuse(p, "incompatible ScreenFX ABI or Vulkan presenter queue");
+    char path[4096] = "";
+    if (!screenfx_path(preset, path, sizeof path))
+        return screenfx_refuse(p, *path ? path : "cannot resolve preset path");
+    if (!image_make(p, &p->screenfx.input, w, h, format) ||
+        !image_make_for(p, &p->screenfx.output, at->w, at->h, format, RLVK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) {
+        screenfx_reset(p);
+        return screenfx_refuse(p, "cannot allocate filter images");
+    }
+    rlsfx_vulkan vk = { .instance = (uint64_t)d->instance,
+                        .physical_device = (uint64_t)d->phys,
+                        .device = (uint64_t)d->device,
+                        .queue = (uint64_t)d->queue };
+    _Static_assert(sizeof vk.get_instance_proc_addr == sizeof d->gipa, "ScreenFX Vulkan dispatch ABI");
+    memcpy(&vk.get_instance_proc_addr, &d->gipa, sizeof vk.get_instance_proc_addr);
+    char why[1024] = "";
+    rl_vkdev_queue_lock();
+    p->screenfx.chain = rlsfx_new(&vk, path, why, sizeof why);
+    rl_vkdev_queue_unlock();
+    if (!p->screenfx.chain) {
+        screenfx_reset(p);
+        return screenfx_refuse(p, why);
+    }
+    return true;
+}
+
+static bool screenfx_record(rl_present *p, rlvk_handle source, rlvk_handle dst, const rl_present_rect *at)
+{
+    const uint32_t xfer = RLVK_PIPELINE_STAGE_TRANSFER_BIT, all = RLVK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+    const uint32_t wr = RLVK_ACCESS_TRANSFER_WRITE_BIT, rd = RLVK_ACCESS_TRANSFER_READ_BIT;
+    const uint32_t color = RLVK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    const image *in = &p->screenfx.input, *out = &p->screenfx.output;
+    layout(p, in->image, RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, wr, xfer, xfer);
+    copy_whole(p, source, in->image, in->w, in->h);
+    layout(p, in->image, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, RLVK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, wr,
+           RLVK_ACCESS_SHADER_READ_BIT | rd, xfer, all);
+    layout(p, out->image, RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, color, xfer,
+           all);
+    rlsfx_image input = { (uint64_t)in->image, (uint32_t)in->format, in->w, in->h };
+    rlsfx_image output = { (uint64_t)out->image, (uint32_t)out->format, out->w, out->h };
+    char why[1024] = "";
+    if (!rlsfx_frame(p->screenfx.chain, (uint64_t)p->cmd, &input, &output, p->screenfx.frame, why, sizeof why))
+        return screenfx_refuse(p, why);
+    p->screenfx.frame++;
+    layout(p, out->image, RLVK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+           color, rd, all, xfer);
+    if (dst)
+        blit(p, out->image, out->w, out->h, dst, at->x, at->y, at->w, at->h, RLVK_FILTER_NEAREST);
+    return true;
+}
+#endif
+
 int32_t rl_present_slot_format(int32_t swapchain_format)
 {
     return is_srgb(swapchain_format) ? RLVK_FORMAT_R8G8B8A8_SRGB : RLVK_FORMAT_R8G8B8A8_UNORM;
@@ -709,21 +1179,6 @@ int32_t rl_present_slot_format(int32_t swapchain_format)
 static int32_t source_format(const rl_present *p)
 {
     return rl_present_slot_format(__atomic_load_n(&p->sc_format, __ATOMIC_RELAXED));
-}
-
-uint32_t rl_present_overlay_blend(uint32_t frame, uint32_t over)
-{
-    uint32_t a = over >> 24;
-    if (a == 255)
-        return over | 0xff000000u;
-    if (!over)
-        return frame | 0xff000000u;
-    uint32_t k = 255 - a, r = 0;
-    for (uint32_t s = 0; s < 24; s += 8) {
-        uint32_t c = ((over >> s) & 255) + (((frame >> s) & 255) * k + 127) / 255;
-        r |= (c > 255 ? 255 : c) << s;
-    }
-    return r | 0xff000000u;
 }
 
 /** @brief Makes the blend pass's pipeline (overlay.comp) and its descriptor set, once; false (logged) when it cannot. */
@@ -808,30 +1263,42 @@ static bool ov_pipeline(rl_present *p)
  * and buffer, and the overlay buffer with the rows that changed copied in. False when the pass cannot run, which
  * leaves the frame without its overlay (logged once).
  */
-static bool ov_ready(rl_present *p, uint32_t w, uint32_t h, int32_t format)
+static bool ov_ready(rl_present *p, uint32_t w, uint32_t h, int32_t format, bool over, rlvk_size effect_bytes)
 {
     const rlvk_dev *d = p->d;
     if (p->ov_failed)
         return false;
-    rlvk_size fbytes = (rlvk_size)w * h * 4, obytes = (rlvk_size)p->ov_w * p->ov_h * 4;
+    rlvk_size fbytes = (rlvk_size)w * h * (p->output_turn ? 8 : 4) + effect_bytes;
+    rlvk_size obytes = over ? (rlvk_size)p->ov_w * p->ov_h * 4 : 4;
+#ifndef __ANDROID__
     /* the last frame's commands may still use the image and buffers that change now */
     if ((p->frame.image && (p->frame.w != w || p->frame.h != h || p->frame.format != format)) ||
         (p->fr_buf.buffer && p->fr_buf.size < fbytes) || (p->ov_buf.buffer && p->ov_buf.size < obytes))
         idle(p);
+#endif
     bool ok = ov_pipeline(p) && image_make(p, &p->frame, w, h, format);
     if (ok && p->fr_buf.size < fbytes) {
+        rlvk_buf next = {0};
+        if (!rl_vkdev_buf_make(d, &next, fbytes,
+                              RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT | RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+                                  RLVK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                              false, false)) {
+            rl_vkdev_buf_free(d, &next);
+            return false;
+        }
         rl_vkdev_buf_free(d, &p->fr_buf);
+        p->fr_buf = next;
         p->ov_bound_fr = 0;
-        ok = rl_vkdev_buf_make(d, &p->fr_buf, fbytes,
-                               RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT | RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT |
-                                   RLVK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                               false, false);
     }
     if (ok && p->ov_buf.size < obytes) {
-        p->ov_bound_ov = 0;
+        rlvk_buf next = { 0 };
+        if (!rl_vkdev_buf_make(d, &next, obytes, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, false)) {
+            rl_vkdev_buf_free(d, &next);
+            return false;
+        }
         rl_vkdev_buf_free(d, &p->ov_buf);
-        p->ov_bound_fr = 0;
-        ok = rl_vkdev_buf_make(d, &p->ov_buf, obytes, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, false);
+        p->ov_buf = next;
+        p->ov_bound_ov = 0;
         p->ov_upload_all = true;
     }
     if (!ok) {
@@ -842,13 +1309,15 @@ static bool ov_ready(rl_present *p, uint32_t w, uint32_t h, int32_t format)
     uint32_t y0 = p->ov_upload_all ? 0 : p->ov_y0, y1 = p->ov_upload_all ? p->ov_h : p->ov_y1;
     if (y1 > p->ov_h)
         y1 = p->ov_h;
-    if (y0 < y1) {
-        size_t row = (size_t)p->ov_w * 4;
-        memcpy((uint8_t *)p->ov_buf.map + y0 * row, p->ov_px + y0 * row, (y1 - y0) * row);
-        rl_vkdev_buf_flush(d, &p->ov_buf);
+    if (over) {
+        if (y0 < y1) {
+            size_t row = (size_t)p->ov_w * 4;
+            memcpy((uint8_t *)p->ov_buf.map + y0 * row, p->ov_px + y0 * row, (y1 - y0) * row);
+            rl_vkdev_buf_flush(d, &p->ov_buf);
+        }
+        p->ov_upload_all = false;
+        p->ov_y0 = p->ov_y1 = 0;
     }
-    p->ov_upload_all = false;
-    p->ov_y0 = p->ov_y1 = 0;
     /* A buffer made again can get the handle of the one it replaced, so a remake clears ov_bound_fr. */
     if (p->ov_bound_fr != p->fr_buf.buffer || p->ov_bound_ov != p->ov_buf.buffer) {
         rlvk_descriptor_buffer_info info[2] = {
@@ -888,7 +1357,8 @@ static uint32_t ov_turn(uint32_t transform)
  * @brief Records the blend pass: the frame image (the picture as it would go to the swapchain, TRANSFER_DST) through
  * the frame buffer and overlay.comp into swapchain image sc, left in TRANSFER_DST.
  */
-static void ov_record(rl_present *p, rlvk_handle sc, uint32_t transform, uint32_t lw, uint32_t lh)
+static void ov_record(rl_present *p, rlvk_handle sc, uint32_t transform, uint32_t lw, uint32_t lh, bool over,
+                      bool capture, rlvk_handle effect, const rl_present_rect *at, unsigned strength)
 {
     const rlvk_dev *d = p->d;
     const uint32_t xfer = RLVK_PIPELINE_STAGE_TRANSFER_BIT, cs = RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
@@ -902,6 +1372,13 @@ static void ov_record(rl_present *p, rlvk_handle sc, uint32_t transform, uint32_
     };
     d->vkCmdCopyImageToBuffer(p->cmd, p->frame.image, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, p->fr_buf.buffer, 1,
                               &whole);
+    if (effect) {
+        rlvk_buffer_image_copy filtered = whole;
+        filtered.bufferOffset = (rlvk_size)w * h * (p->output_turn ? 8 : 4);
+        filtered.imageExtent = (rlvk_extent3d){at->w, at->h, 1};
+        d->vkCmdCopyImageToBuffer(p->cmd, effect, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, p->fr_buf.buffer, 1,
+                                  &filtered);
+    }
     rlvk_memory_barrier mb = { .sType = RLVK_ST_MEMORY_BARRIER,
                                .srcAccessMask = wr | RLVK_ACCESS_HOST_WRITE_BIT,
                                .dstAccessMask = RLVK_ACCESS_SHADER_READ_BIT | RLVK_ACCESS_SHADER_WRITE_BIT };
@@ -912,11 +1389,22 @@ static void ov_record(rl_present *p, rlvk_handle sc, uint32_t transform, uint32_
         .height = h,
         .view_w = lw,
         .view_h = lh,
-        .over_w = p->ov_w,
-        .over_h = p->ov_h,
+        .over_w = over ? p->ov_w : 0,
+        .over_h = over ? p->ov_h : 0,
         .turn = ov_turn(transform),
-        .swap_rb = f == RLVK_FORMAT_B8G8R8A8_UNORM || f == RLVK_FORMAT_B8G8R8A8_SRGB,
+        .swap_rb = f == RLVK_FORMAT_B8G8R8A8_UNORM || f == RLVK_FORMAT_B8G8R8A8_SRGB ||
+                   f == RLVK_FORMAT_A2R10G10B10_UNORM_PACK32,
+        .peak = p->hdr_peak,
+        .paper = p->hdr_paper,
+        .fx_x = at->x, .fx_y = at->y, .fx_w = at->w, .fx_h = at->h,
+        .fx_strength = effect ? strength / 100.0f : 0.0f,
     };
+    if (p->output_turn) {
+        pc.swap_rb |= (p->output_turn << 1) | (capture ? 8u : 0u);
+        whole.bufferOffset = (rlvk_size)w * h * 4;
+        whole.imageExtent.width = h;
+        whole.imageExtent.height = w;
+    }
     d->vkCmdBindPipeline(p->cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, p->ov_pipe);
     d->vkCmdBindDescriptorSets(p->cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, p->ov_layout, 0, 1, &p->ov_set, 0, NULL);
     d->vkCmdPushConstants(p->cmd, p->ov_layout, RLVK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
@@ -1028,11 +1516,20 @@ static void gpu_time_read(const rlvk_dev *d)
  */
 static void made_source(rl_present *p, rlvk_handle *img)
 {
+#if defined(__ANDROID__)
+    if (p->predicting) {
+        *img = p->prediction.image;
+        p->drew.source = "extrapolated";
+        return;
+    }
+#endif
     const rlvk_dev *d = p->d;
     if (p->fg_make_due) {
         p->fg_make_due = false;
-        const image *a = &p->slots[p->prev_slot].im, *b = &p->slots[p->cur_slot].im;
-        rl_fg_frame fp = { (uint64_t)a->image, a->format, a->w, a->h }, fc = { (uint64_t)b->image, b->format, b->w, b->h };
+        const slot *sp = &p->slots[p->prev_slot], *sc = &p->slots[p->cur_slot];
+        const image *a = &sp->im, *b = &sc->im;
+        rl_fg_frame fp = { (uint64_t)a->image, a->format, a->w, a->h, sp->fg_hud_field },
+                    fc = { (uint64_t)b->image, b->format, b->w, b->h, sc->fg_hud_field };
         rl_post_device dev = { .instance = (uint64_t)d->instance,
                                .physical_device = (uint64_t)d->phys,
                                .device = (uint64_t)d->device,
@@ -1082,21 +1579,6 @@ static bool record(rl_present *p, uint32_t index, bool capture)
     int32_t src_format = source_format(p);
     rlvk_handle img = 0;
     uint32_t cw = fw, ch = fh;
-    bool post = false;
-    if (!still && !p->post_failed && rl_post_gpu_wanted()) {
-        if (!p->post && !(p->post = rl_post_gpu_new()))
-            p->post_failed = true;
-        if (p->post) {
-            rl_present_rect fit;
-            rl_present_place(psw, psh, lw, lh, rl_post_integer(pfit), &fit);
-            rl_post_gpu_target(quarter ? fit.h : fit.w, quarter ? fit.w : fit.h);
-        }
-        post = p->post && rl_post_gpu_plan(p->post, fw, fh, &cw, &ch);
-    }
-    if (!post) {
-        cw = fw;
-        ch = fh;
-    }
     rl_present_rect logical, at;
     int32_t ov_at[4];
     if (!still && p->ov_on && p->ov.place && p->ov.place(p->ov.user, ov_at) && ov_at[2] > 0 && ov_at[3] > 0 &&
@@ -1104,8 +1586,44 @@ static bool record(rl_present *p, uint32_t index, bool capture)
         logical = (rl_present_rect){ (uint32_t)ov_at[0], (uint32_t)ov_at[1], (uint32_t)ov_at[2], (uint32_t)ov_at[3] };
     else
         rl_present_place(psw, psh, lw, lh, rl_post_integer(pfit), &logical);
+    if (!still)
+        rl_post_gpu_target(quarter ? logical.h : logical.w, quarter ? logical.w : logical.h);
+    bool post = false;
+    if (!still && !p->post_failed && rl_post_gpu_wanted()) {
+        if (!p->post && !(p->post = rl_post_gpu_new()))
+            p->post_failed = true;
+        post = p->post && rl_post_gpu_plan(p->post, fw, fh, &cw, &ch);
+    }
+    if (!post) {
+        cw = fw;
+        ch = fh;
+    }
     rl_present_turn(&logical, lw, lh, t, &at);
-    bool over = !still && p->ov_on && p->ov_px && p->ov_w && p->ov_h && ov_ready(p, p->sc_w, p->sc_h, src_format);
+    bool hdr = p->hdr_peak > 0;
+    unsigned strength = 0;
+    rlvk_handle effect = 0;
+#if RL_HAVE_SCREENFX
+    if (!still && at.w && at.h) {
+        strength = (unsigned)rl_setting_int("picture.screen_shader_strength");
+        if (!screenfx_prepare(p, cw, ch, &at, src_format, strength))
+            strength = 0;
+    }
+#endif
+    bool mix = strength && strength < 100;
+    rlvk_size effect_bytes = mix ? (rlvk_size)at.w * at.h * 4 : 0;
+    bool want_overlay = !still && p->ov_on && p->ov_px && p->ov_w && p->ov_h;
+    bool required = hdr || p->output_turn;
+    bool over = want_overlay && ov_ready(p, p->sc_w, p->sc_h, src_format, true, effect_bytes);
+    bool compose = over || required || mix;
+    if (compose && !over && !ov_ready(p, p->sc_w, p->sc_h, src_format, false, effect_bytes)) {
+        if (!mix)
+            return false;
+        strength = 0;
+        over = want_overlay && ov_ready(p, p->sc_w, p->sc_h, src_format, true, 0);
+        compose = over || required;
+        if (required && !over && !ov_ready(p, p->sc_w, p->sc_h, src_format, false, 0))
+            return false;
+    }
     float sides_x0 = 0.0f;
     int sides = still || quarter ? RL_SIDES_OFF : rl_post_sides_now(&sides_x0);
     uint32_t sides_w = sides && at.h ? rl_post_sides_width(sides_x0, at.w) : 0;
@@ -1168,7 +1686,11 @@ static bool record(rl_present *p, uint32_t index, bool capture)
     if (r != RLVK_SUCCESS)
         return fail("vkBeginCommandBuffer", r);
     rlvk_handle sc = p->images[index];
-    rlvk_handle dst = over ? p->frame.image : sc;
+#ifdef __ANDROID__
+    if (p->layer_image)
+        sc = p->layer_image;
+#endif
+    rlvk_handle dst = compose ? p->frame.image : sc;
     if (!gpu) {
         layout(p, p->src.image, RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, wr,
                RLVK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, xfer);
@@ -1209,26 +1731,38 @@ static bool record(rl_present *p, uint32_t index, bool capture)
     d->vkCmdClearColorImage(p->cmd, dst, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &all);
     layout(p, dst, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, wr, wr, xfer, xfer);
     if (at.w && at.h) {
-        if (sharp) {
+        bool filtered = false;
+#if RL_HAVE_SCREENFX
+        if (strength && screenfx_record(p, img, strength == 100 ? dst : 0, &at)) {
+            filtered = strength == 100;
+            if (!filtered)
+                effect = p->screenfx.output.image;
+        }
+#endif
+        if (!filtered && sharp) {
             layout(p, p->pre.image, RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, wr, xfer,
                    xfer);
             blit(p, img, cw, ch, p->pre.image, 0, 0, p->pre.w, p->pre.h, RLVK_FILTER_NEAREST);
             layout(p, p->pre.image, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, wr,
                    rd, xfer, xfer);
             blit(p, p->pre.image, p->pre.w, p->pre.h, dst, at.x, at.y, at.w, at.h, RLVK_FILTER_LINEAR);
-        } else {
+        } else if (!filtered) {
             blit(p, img, cw, ch, dst, at.x, at.y, at.w, at.h,
                  sampling == RL_POST_SAMPLE_LINEAR ? RLVK_FILTER_LINEAR : RLVK_FILTER_NEAREST);
         }
         if (sides_w)
             sides_record(p, img, cw, ch, dst, &at, sides, sides_x0, sides_w);
     }
-    if (over) {
+    if (compose) {
         layout(p, dst, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, wr, wr, xfer,
                xfer);
-        ov_record(p, sc, t, lw, lh);
+        ov_record(p, sc, t, lw, lh, over, capture, effect, &at, strength);
     }
-    if (capture) {
+    if (capture && p->output_turn) {
+
+        rlvk_buffer_copy back = { .size = (rlvk_size)p->sc_w * p->sc_h * 4 };
+        d->vkCmdCopyBuffer(p->cmd, p->fr_buf.buffer, p->readback.buffer, 1, &back);
+    } else if (capture) {
         layout(p, sc, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, wr, rd, xfer, xfer);
         rlvk_buffer_image_copy back = {
             .imageSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
@@ -1237,9 +1771,12 @@ static bool record(rl_present *p, uint32_t index, bool capture)
         d->vkCmdCopyImageToBuffer(p->cmd, sc, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, p->readback.buffer, 1, &back);
         layout(p, sc, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, RLVK_IMAGE_LAYOUT_PRESENT_SRC_KHR, rd, 0, xfer,
                RLVK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
+    }
+    if (capture) {
         rlvk_memory_barrier host = { .sType = RLVK_ST_MEMORY_BARRIER, .srcAccessMask = wr, .dstAccessMask = RLVK_ACCESS_HOST_READ_BIT };
         d->vkCmdPipelineBarrier(p->cmd, xfer, RLVK_PIPELINE_STAGE_HOST_BIT, 0, 1, &host, 0, NULL, 0, NULL);
-    } else {
+    }
+    if (!capture || p->output_turn) {
         layout(p, sc, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, RLVK_IMAGE_LAYOUT_PRESENT_SRC_KHR, wr, 0, xfer,
                RLVK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
     }
@@ -1249,6 +1786,37 @@ static bool record(rl_present *p, uint32_t index, bool capture)
     }
     r = d->vkEndCommandBuffer(p->cmd);
     return r == RLVK_SUCCESS || fail("vkEndCommandBuffer", r);
+}
+
+/** @brief Decodes packed HDR10 readback to an sRGB preview with the selected peak mapped to white. */
+static void hdr_preview(const rl_present *p, uint8_t *pixels, size_t count)
+{
+    if (!p->hdr_peak)
+        return;
+    float light[1024];
+    for (unsigned i = 0; i < 1024; i++) {
+        double v = pow(i / 1023.0, 32.0 / 2523.0);
+        double y = fmax(v - 3424.0 / 4096.0, 0.0) / (2413.0 / 128.0 - v * (2392.0 / 128.0));
+        light[i] = (float)(pow(y, 16384.0 / 2610.0) * 10000.0 / p->hdr_peak);
+    }
+    uint8_t srgb[4096];
+    for (unsigned i = 0; i < 4096; i++) {
+        double v = i / 4095.0;
+        srgb[i] = (uint8_t)(0.5 + 255.0 * (v <= 0.0031308 ? 12.92 * v : 1.055 * pow(v, 1.0 / 2.4) - 0.055));
+    }
+    unsigned red = p->sc_format == RLVK_FORMAT_A2R10G10B10_UNORM_PACK32 ? 20 : 0;
+    for (size_t i = 0; i < count; i++) {
+        uint8_t *rgba = pixels + i * 4;
+        uint32_t u;
+        memcpy(&u, rgba, sizeof u);
+        float r = light[(u >> red) & 1023], g = light[(u >> 10) & 1023], b = light[(u >> (20 - red)) & 1023];
+        float rgb[3] = { 1.660491f * r - 0.587641f * g - 0.072850f * b,
+                         -0.124550f * r + 1.132900f * g - 0.008350f * b,
+                         -0.018151f * r - 0.100579f * g + 1.118730f * b };
+        for (unsigned c = 0; c < 3; c++)
+            rgba[c] = srgb[rgb[c] <= 0 ? 0 : rgb[c] >= 1 ? 4095 : (unsigned)(rgb[c] * 4095 + 0.5f)];
+        rgba[3] = 255;
+    }
 }
 
 /** @brief Keeps the captured image of a frame, swapping B and R for a BGRA swapchain. */
@@ -1264,6 +1832,7 @@ static void keep_capture(rl_present *p)
     }
     memcpy(out, p->readback.map, n * 4);
     rl_vkdev_read_end();
+    hdr_preview(p, out, n);
     if (p->sc_format == RLVK_FORMAT_B8G8R8A8_UNORM || p->sc_format == RLVK_FORMAT_B8G8R8A8_SRGB)
         for (size_t i = 0; i < n; i++) {
             uint8_t t = out[i * 4];
@@ -1322,19 +1891,62 @@ static bool caps_moved(rl_present *p)
            caps.currentTransform != p->made_current;
 }
 
-/** @brief Wait for the last draw before returning its obsolete source slots to the producer. */
-static void retire_draw(rl_present *p)
+static rlvk_result wait_source(const rlvk_dev *d, const slot *s, uint64_t timeout)
 {
+    struct {
+        int32_t sType;
+        const void *pNext;
+        rlvk_flags flags;
+        uint32_t semaphoreCount;
+        const rlvk_handle *pSemaphores;
+        const uint64_t *pValues;
+    } wi = { 1000207004, NULL, 0, 1, &s->wait_sem, &s->wait_value };
+    return d->checked_WaitSemaphores ? rl_vkdev_result(d->checked_WaitSemaphores(d->device, &wi, timeout)) : -1;
+}
+
+#ifdef __ANDROID__
+static bool source_finished(const rlvk_dev *d, const slot *s)
+{
+    if (!s->wait_sem)
+        return true;
+    rlvk_result r = wait_source(d, s, 0);
+    return r == RLVK_SUCCESS || r == RLVK_ERROR_DEVICE_LOST;
+}
+#endif
+
+static void release_slot(slot *s)
+{
+#ifdef __ANDROID__
+    s->state = s->wait_sem ? SLOT_PENDING : SLOT_FREE;
+#else
+    s->state = SLOT_FREE;
+#endif
+}
+
+static bool wait_draw(rl_present *p)
+{
+#ifdef __ANDROID__
+    return wait_fence(p, p->fence, true) == RLVK_SUCCESS && surface_live(p);
+#else
     const rlvk_dev *d = p->d;
-    rl_vkdev_result(d->checked_WaitForFences(d->device, 1, &p->fence, 1, ~(uint64_t)0));
-    gpu_time_read(d);
+    return rl_vkdev_result(d->checked_WaitForFences(d->device, 1, &p->fence, 1, UINT64_MAX)) == RLVK_SUCCESS;
+#endif
+}
+
+/** @brief Wait for the last draw before returning its obsolete source slots to the producer. */
+static bool retire_draw(rl_present *p)
+{
+    if (!wait_draw(p))
+        return false;
+    gpu_time_read(p->d);
     pthread_mutex_lock(&p->lock);
     for (uint32_t i = 0; i < SLOTS; i++)
         if (p->release_mask & (1u << i))
-            p->slots[i].state = SLOT_FREE;
+            release_slot(&p->slots[i]);
     p->release_mask = 0;
     pthread_cond_broadcast(&p->cond);
     pthread_mutex_unlock(&p->lock);
+    return true;
 }
 
 /** @brief A present the trace thread waits to be shown. */
@@ -1344,8 +1956,9 @@ typedef struct trace_job {
     /** @brief The present showed a new frame (not a repaint of the last one for the overlay). */
     bool frame;
     rl_present *owner;
-    int64_t refresh;
-    bool host_grid;
+    int64_t refresh, period;
+    uint64_t epoch;
+    bool host_grid, flips;
 } trace_job;
 
 #define TRACE_QUEUE 32u
@@ -1376,8 +1989,15 @@ static int interval_cmp(const void *a, const void *b)
 static void display_feedback(trace_job j, int64_t at)
 {
     rl_present *p = j.owner;
-    if (j.refresh != p->measured_refresh) {
+    if (j.epoch != p->measured_epoch) {
+        p->measured_epoch = j.epoch;
+        p->fifo = (rl_fg_fifo){ 0 };
+    }
+    bool slow = rl_fg_fifo_update(&p->fifo, j.flips, at, j.period);
+    atomic_store(&p->fifo_slow_epoch, slow ? j.epoch : 0);
+    if (j.refresh != p->measured_refresh || j.flips != p->measured_fifo) {
         p->measured_refresh = j.refresh;
+        p->measured_fifo = j.flips;
         p->samples = p->tracking = 0;
         p->measured_shown = 0;
     }
@@ -1390,7 +2010,8 @@ static void display_feedback(trace_job j, int64_t at)
             atomic_store(&p->tracks_ready, true);
         if (p->samples == 240) {
             qsort(p->intervals, p->samples, sizeof p->intervals[0], interval_cmp);
-            rl_log(RL_LOG_INFO, "present", "display interval (KHR wait) p50 %.2f p90 %.2f p99 %.2f ms, min %.2f max %.2f",
+            rl_log(RL_LOG_INFO, "present", "display interval (KHR wait, %s) p50 %.2f p90 %.2f p99 %.2f ms, min %.2f max %.2f",
+                   j.flips ? "fifo flips" : "non-fifo completions",
                    p->intervals[120] / 1e6, p->intervals[216] / 1e6, p->intervals[237] / 1e6,
                    p->intervals[0] / 1e6, p->intervals[239] / 1e6);
             p->samples = p->tracking = 0;
@@ -1398,7 +2019,8 @@ static void display_feedback(trace_job j, int64_t at)
     }
     p->measured_shown = at;
     p->measured_queued = (int64_t)j.queued_ns;
-    atomic_store(&p->flip_ns, at);
+    if (j.flips)
+        atomic_store(&p->flip_ns, at);
 }
 
 /** @brief Called with the time each present was shown (rl_present_set_shown_hook). */
@@ -1480,7 +2102,9 @@ static void trace_queue(rl_present *p, uint64_t id, uint64_t ready_ns, uint64_t 
         p->watching++;
         g_trace_q[(g_trace_head + g_trace_count) % TRACE_QUEUE] =
             (trace_job){ p->swapchain, id, ready_ns, queued_ns, frame, p, p->grid_refresh,
-                         p->grid_period != 0 || (p->fg_show >= 0 && !p->fg_make_failed) };
+                         p->sc_adaptive ? p->grid_period : 0, p->grid_epoch,
+                         p->grid_period != 0 || (p->fg_show >= 0 && !p->fg_make_failed),
+                         p->mode == RLVK_PRESENT_MODE_FIFO_KHR };
         g_trace_count++;
         pthread_cond_signal(&g_trace_cond);
     }
@@ -1505,25 +2129,54 @@ static void pc_read(rl_present *p)
     p->pc_from = p->pc_to = 0;
     if (!spec || !*spec)
         return;
-    char buf[sizeof p->pc_dir];
-    snprintf(buf, sizeof buf, "%s", spec);
+    size_t spec_len = strlen(spec);
+    char *buf = malloc(spec_len + 1);
+    if (!buf) {
+        rl_log(RL_LOG_WARN, "present", "present.capture: out of memory; no captures");
+        return;
+    }
+    memcpy(buf, spec, spec_len + 1);
     char *range = strrchr(buf, ':');
-    if (range && strchr(range, '-') && range != buf) {
-        unsigned long long a = 0, b = 0;
-        if (sscanf(range + 1, "%llu-%llu", &a, &b) == 2 && b > a) {
-            p->pc_from = a;
-            p->pc_to = b;
-            *range = 0;
+    char *dash = range ? strchr(range + 1, '-') : NULL;
+    if (range && range != buf && !strchr(range + 1, '/') && !strchr(range + 1, '\\') && dash &&
+        range[1] >= '0' && range[1] <= '9') {
+        uint64_t a, b;
+        char error[160];
+        *dash = 0;
+        if (!rl_number_u64("present.capture from", range + 1, 10, 0, UINT64_MAX, &a, error, sizeof error) ||
+            !rl_number_u64("present.capture to", dash + 1, 10, 0, UINT64_MAX, &b, error, sizeof error)) {
+            rl_log(RL_LOG_WARN, "present", "%s; no captures", error);
+            free(buf);
+            return;
         }
+        if (b <= a) {
+            rl_log(RL_LOG_WARN, "present", "invalid present.capture range (expected from < to, 0..%llu); no captures",
+                   (unsigned long long)UINT64_MAX);
+            free(buf);
+            return;
+        }
+        p->pc_from = a;
+        p->pc_to = b;
+        *range = 0;
     }
     char *every = strrchr(buf, ':');
-    if (every && every != buf && every[1] >= '0' && every[1] <= '9') {
-        char *end;
-        unsigned long long e = strtoull(every + 1, &end, 10);
-        if (!*end && e) {
-            p->pc_every = e;
-            *every = 0;
+    if (every && every != buf && !strchr(every + 1, '/') && !strchr(every + 1, '\\') &&
+        (!every[1] || (every[1] >= '0' && every[1] <= '9') || every[1] == '-' || every[1] == '+' ||
+         every[1] == ' ' || every[1] == '\t' || every[1] == '\n' || every[1] == '\r')) {
+        uint64_t e;
+        char error[160];
+        if (!rl_number_u64("present.capture every", every + 1, 10, 1, UINT64_MAX, &e, error, sizeof error)) {
+            rl_log(RL_LOG_WARN, "present", "%s; no captures", error);
+            free(buf);
+            return;
         }
+        p->pc_every = e;
+        *every = 0;
+    }
+    if (strlen(buf) >= sizeof p->pc_dir) {
+        rl_log(RL_LOG_WARN, "present", "present.capture: folder exceeds %zu bytes; no captures", sizeof p->pc_dir - 1);
+        free(buf);
+        return;
     }
     for (char *s = buf + 1; *s; s++)
         if (*s == '/' || *s == '\\') {
@@ -1535,9 +2188,11 @@ static void pc_read(rl_present *p)
     if (MKDIR(buf) != 0 && errno != EEXIST) {
         rl_log(RL_LOG_WARN, "present", "present.capture: cannot make the folder %s (%s); no captures", buf,
                strerror(errno));
+        free(buf);
         return;
     }
-    memcpy(p->pc_dir, buf, sizeof buf);
+    memcpy(p->pc_dir, buf, strlen(buf) + 1);
+    free(buf);
     rl_log(RL_LOG_INFO, "present", "present.capture: every %llu window pictures into %s",
            (unsigned long long)p->pc_every, p->pc_dir);
 }
@@ -1564,6 +2219,17 @@ static void pc_write(rl_present *p, uint64_t n)
     memcpy(pixels, p->readback.map, bytes);
     rl_vkdev_read_end();
     char path[sizeof p->pc_dir + 64];
+    if (p->hdr_peak) {
+        snprintf(path, sizeof path, "%s/present-%06llu-d%06llu.hdr10", p->pc_dir,
+                 (unsigned long long)p->work_number, (unsigned long long)n);
+        FILE *file = fopen(path, "wb");
+        bool ok = file && fwrite(pixels, 1, bytes, file) == bytes;
+        if (file && fclose(file))
+            ok = false;
+        if (!ok)
+            rl_log(RL_LOG_ERROR, "present", "present.capture: cannot write %s", path);
+        hdr_preview(p, pixels, bytes / 4);
+    }
     snprintf(path, sizeof path, "%s/present-%06llu-d%06llu.png", p->pc_dir, (unsigned long long)p->work_number,
              (unsigned long long)n);
     bool bgra = p->sc_format == RLVK_FORMAT_B8G8R8A8_UNORM || p->sc_format == RLVK_FORMAT_B8G8R8A8_SRGB;
@@ -1643,14 +2309,39 @@ static void frame_limit(rl_present *p)
     p->limit_last_ns = now;
 }
 
+static bool sleep_frame(rl_present *p, uint64_t delay)
+{
+#ifdef __ANDROID__
+    uint64_t last = rl_clock_ns();
+    while (delay > WAIT_SLICE_NS) {
+        if (!surface_live(p))
+            return false;
+        rl_sleep_ns(WAIT_SLICE_NS);
+        uint64_t now = rl_clock_ns(), elapsed = now - last;
+        delay = elapsed < delay ? delay - elapsed : 0;
+        last = now;
+    }
+    if (!surface_live(p))
+        return false;
+#else
+    (void)p;
+#endif
+    if (delay)
+        rl_sleep_ns(delay);
+#ifdef __ANDROID__
+    return surface_live(p);
+#else
+    return true;
+#endif
+}
+
 /** @brief Like the FidelityFX Vulkan swapchain, time a pair from the completion of interpolation,
  * then space each present from the actual preceding present. Composition shares the interpolation
  * submission here. Never hold the shared Vulkan queue lock during a fence wait or a sleep. */
 static int64_t pace_pair(rl_present *p)
 {
     if (p->fg_show >= 0) {
-        const rlvk_dev *d = p->d;
-        if (rl_vkdev_result(d->checked_WaitForFences(d->device, 1, &p->fence, 1, UINT64_MAX)) != RLVK_SUCCESS)
+        if (!wait_draw(p))
             return 0;
         p->fg_spacing = rl_fg_interval(&p->fg_pacer, (int64_t)rl_clock_ns());
         if (p->fg_spacing && !p->fg_announced) {
@@ -1662,14 +2353,174 @@ static int64_t pace_pair(rl_present *p)
     int64_t due = p->last_queued_ns + p->fg_spacing;
     if (due <= now)
         return now;
-    rl_sleep_ns((uint64_t)(due - now));
+    return sleep_frame(p, (uint64_t)(due - now)) ? due : 0;
+}
+
+#ifdef __ANDROID__
+void rl_present_source_rate(rl_present *p, uint32_t hz) { atomic_store(&p->source_hz, hz); }
+
+static _Thread_local int64_t source_vsync;
+static _Thread_local bool vsync_pending;
+
+static _Thread_local struct {
+    bool initialized, pending;
+    void (*post)(AChoreographer *, AChoreographer_vsyncCallback, void *);
+    size_t (*preferred)(const AChoreographerFrameCallbackData *);
+    int64_t (*display)(const AChoreographerFrameCallbackData *, size_t);
+    int64_t (*deadline)(const AChoreographerFrameCallbackData *, size_t);
+    size_t (*length)(const AChoreographerFrameCallbackData *);
+    int64_t (*vsync)(const AChoreographerFrameCallbackData *, size_t);
+    void (*target)(ASurfaceTransaction *, int64_t);
+
+    rl_fg_target slots[64];
+    size_t count;
+    int64_t expected, latch, tick;
+} timeline;
+
+static void note_timeline(const AChoreographerFrameCallbackData *data, void *arg)
+{
+    (void)arg;
+    size_t i = timeline.preferred(data);
+    timeline.expected = timeline.display(data, i);
+    timeline.latch = timeline.deadline(data, i);
+    timeline.pending = false;
+    timeline.count = 0;
+    if (!timeline.target || !timeline.length || !timeline.vsync)
+        return;
+    size_t n = timeline.length(data);
+    if (n < 2 || n > sizeof timeline.slots / sizeof timeline.slots[0])
+        return;
+    for (size_t j = 0; j < n; j++)
+        timeline.slots[j] = (rl_fg_target){ timeline.vsync(data, j), timeline.display(data, j), timeline.deadline(data, j) };
+    timeline.count = n;
+    timeline.tick = timeline.slots[1].expected - timeline.slots[0].expected;
+}
+
+static void sample_timeline(void)
+{
+    if (!timeline.initialized) {
+        timeline.initialized = true;
+        timeline.target = dlsym(RTLD_DEFAULT, "ASurfaceTransaction_setFrameTimeline");
+        timeline.length = dlsym(RTLD_DEFAULT, "AChoreographerFrameCallbackData_getFrameTimelinesLength");
+        timeline.vsync = dlsym(RTLD_DEFAULT, "AChoreographerFrameCallbackData_getFrameTimelineVsyncId");
+        timeline.post = dlsym(RTLD_DEFAULT, "AChoreographer_postVsyncCallback");
+        timeline.preferred = dlsym(RTLD_DEFAULT, "AChoreographerFrameCallbackData_getPreferredFrameTimelineIndex");
+        timeline.display = dlsym(RTLD_DEFAULT, "AChoreographerFrameCallbackData_getFrameTimelineExpectedPresentationTimeNanos");
+        timeline.deadline = dlsym(RTLD_DEFAULT, "AChoreographerFrameCallbackData_getFrameTimelineDeadlineNanos");
+    }
+    if (!timeline.post || !timeline.preferred || !timeline.display || !timeline.deadline)
+        return;
+    if (!ALooper_forThread() && !ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS))
+        return;
+    AChoreographer *c = AChoreographer_getInstance();
+    if (!c)
+        return;
+    ALooper_pollOnce(0, NULL, NULL, NULL);
+    if (!timeline.pending) {
+        timeline.pending = true;
+        timeline.post(c, note_timeline, NULL);
+    }
+}
+
+static _Atomic unsigned g_companions;
+
+void rl_present_companion(bool visible)
+{
+    if (visible)
+        atomic_fetch_add(&g_companions, 1);
+    else {
+        unsigned n = atomic_load(&g_companions);
+        while (n && !atomic_compare_exchange_weak(&g_companions, &n, n - 1))
+            ;
+    }
+}
+
+#include "present_android.h"
+
+static void note_vsync(int64_t when, void *data)
+{
+    (void)data;
+    source_vsync = when;
+    vsync_pending = false;
+}
+
+static int64_t source_slot(rl_present *p, uint32_t hz)
+{
+    int64_t tick = p->source_tick ? p->source_tick : p->grid_refresh;
+    if (!tick)
+        return 0;
+    if (!p->source_tick) {
+        if (!ALooper_forThread() && !ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS))
+            return 0;
+        AChoreographer *c = AChoreographer_getInstance();
+        if (!c)
+            return 0;
+        ALooper_pollOnce(0, NULL, NULL, NULL);
+        if (!vsync_pending) {
+            vsync_pending = true;
+            AChoreographer_postFrameCallback64(c, note_vsync, NULL);
+        }
+        if (!source_vsync)
+            return 0;
+    }
+    if (p->source_tick && hz && rl_fg_near_divisor(1000000000 / hz, tick, 1) && 1000000000 / hz > 3 * tick) {
+        sample_timeline();
+        if (p->past_timing) {
+            struct { uint32_t id; uint64_t desired, actual, earliest, margin; } history[16];
+            uint32_t n = 16;
+            if (p->past_timing(p->d->device, p->swapchain, &n, history) >= 0) {
+                for (uint32_t i = 0; i < n; i++) {
+                    int64_t actual = (int64_t)history[i].actual;
+                    if (actual <= p->source_actual || actual > (int64_t)rl_clock_ns())
+                        continue;
+                    p->observed_tick = rl_fg_observed_tick(p->source_tick, p->source_actual, actual);
+                    p->source_actual = actual;
+                    void (*shown)(int64_t) = __atomic_load_n(&g_shown_fn, __ATOMIC_ACQUIRE);
+                    if (shown)
+                        shown(actual);
+                }
+            }
+        }
+    }
+    int64_t now = (int64_t)rl_clock_ns();
+    if (p->source_tick) {
+        int64_t display = timeline.expected, composition = display - timeline.latch;
+        if (p->observed_tick && now - p->source_actual < 5 * RL_FG_HITCH_NS) {
+            tick = p->observed_tick;
+            display = p->source_actual + (now - p->source_actual) / tick * tick;
+        }
+        int64_t slot = rl_fg_timeline_slot(p->source_last, now, tick, hz, display, display - composition);
+        if (slot) {
+            if (p->timing_id % 300 == 0)
+                rl_log(RL_LOG_INFO, "present", "timeline lead %lld ns, composition %lld ns, observed tick %lld ns",
+                       (long long)(slot - now), (long long)composition, (long long)p->observed_tick);
+            p->source_last = slot;
+
+            return slot - tick / 2;
+        }
+    }
+    int64_t due = p->source_tick ? rl_fg_display_time(p->source_last, now, tick, hz)
+                                 : rl_fg_source_slot(p->source_last, now, tick, hz);
+    if (due && !p->source_tick && source_vsync <= now && now - source_vsync < RL_FG_HITCH_NS) {
+
+        int64_t delta = due - source_vsync;
+        due = source_vsync + ((delta + tick / 2) / tick) * tick;
+    }
+    p->source_last = due;
     return due;
 }
+#endif
 
 static bool draw(rl_present *p, bool capture, bool frame, int64_t *pair_due)
 {
     const rlvk_dev *d = p->d;
     uint64_t t0 = rl_clock_ns();
+#ifdef __ANDROID__
+    if (!surface_live(p))
+        return false;
+    if (p->surface && __atomic_load_n(&p->win->generation, __ATOMIC_ACQUIRE) != p->gen_seen)
+        drop_surface(p);
+#endif
     if (!p->surface && !make_surface(p)) {
         p->create_failed = true;
         return false;
@@ -1681,11 +2532,22 @@ static bool draw(rl_present *p, bool capture, bool frame, int64_t *pair_due)
     uint32_t modes = __atomic_load_n(&g_mode_changes, __ATOMIC_ACQUIRE);
     if (modes != p->mode_seen && p->swapchain) {
         p->stale = true;
+        p->grid_epoch++;
         rl_log(RL_LOG_INFO, "present", "vertical sync changed: making the swapchain again");
     }
     p->mode_seen = modes;
+    bool slow = p->grid_period && p->sc_adaptive && atomic_load(&p->fifo_slow_epoch) == p->grid_epoch;
+    if (slow != p->fifo_slow) {
+        p->fifo_slow = slow;
+        if (p->grid_period && p->sc_adaptive)
+            p->stale = true;
+    }
     if ((p->stale || !p->swapchain) && !make_swapchain(p)) {
+#ifdef __ANDROID__
+        p->create_failed = p->surface != 0 && !p->drop_pending;
+#else
         p->create_failed = p->surface != 0;
+#endif
         return false;
     }
     if (p->still_shown ? !p->still_w || !p->still_h : !p->work_w || !p->work_h)
@@ -1697,19 +2559,99 @@ static bool draw(rl_present *p, bool capture, bool frame, int64_t *pair_due)
         pthread_mutex_unlock(&p->lock);
         capture = false;
     }
-    retire_draw(p);
+    if (!retire_draw(p))
+        return false;
+    slot *src = !p->still_shown && p->cur_slot >= 0 ? &p->slots[p->cur_slot] : NULL;
     uint32_t index = 0;
-    rlvk_result r = rl_vkdev_result(d->vkAcquireNextImageKHR(d->device, p->swapchain, ~(uint64_t)0, p->acquired, 0, &index));
+#ifdef __ANDROID__
+    bool direct = false;
+    if (src && src->wait_sem && src->wait_cpu) {
+        for (;;) {
+            if (!surface_live(p))
+                return false;
+            rlvk_result copy = wait_source(d, src, WAIT_SLICE_NS);
+            if (copy == RLVK_SUCCESS) {
+                src->wait_sem = 0;
+                break;
+            }
+            if (copy != RLVK_TIMEOUT)
+                return fail("waiting for the frame's copy", copy);
+        }
+    }
+    layer_image *buffer = NULL;
+    if (p->layer && !layer_advance(p))
+        return false;
+    if (p->source_hint && d->hardware_buffers && !p->layer_failed && p->win->b && p->win->b->create_layer &&
+        p->sc_format == RLVK_FORMAT_R8G8B8A8_UNORM && p->sc_transform == RLVK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) {
+        sample_timeline();
+        if (timeline.count && timeline.tick > 0 && llabs(timeline.expected - (int64_t)rl_clock_ns()) < RL_FG_HITCH_NS) {
+            void (*panel)(int64_t, int64_t) = __atomic_load_n(&panel_hook, __ATOMIC_ACQUIRE);
+            if (panel)
+                panel(timeline.expected, timeline.tick);
+            int64_t period = 1000000000 / p->source_hint;
+            if (period > 3 * timeline.tick && rl_fg_near_divisor(period, timeline.tick, 1)) {
+                if (p->layer || layer_open(p)) {
+                    if (!p->output_turn || ov_ready(p, p->sc_w, p->sc_h, source_format(p),
+                                                     p->ov_on && p->ov_px && p->ov_w && p->ov_h, 0))
+                        buffer = layer_acquire(p);
+                    if (!buffer && p->output_turn && !p->layer->pool_busy) {
+
+                        p->turn_failed = true;
+                        layer_drop(p);
+                        if (layer_open(p))
+                            buffer = layer_acquire(p);
+                    }
+                }
+                if (!buffer && p->layer && p->layer->pool_busy)
+                    return false;
+                if (!buffer)
+                    p->layer_failed = true;
+            }
+        }
+    }
+    if (!buffer && p->layer)
+        layer_drop(p);
+    direct = buffer != NULL;
+    p->layer_image = buffer ? (rlvk_handle)buffer->image : 0;
+    rlvk_result r = RLVK_SUCCESS;
+    if (!direct) {
+        if (d->present_fences && !prepare_present(p))
+            return false;
+        r = rl_vkdev_result(d->vkResetFences(d->device, 1, &p->acquired));
+        if (r != RLVK_SUCCESS)
+            return fail("resetting the acquire fence", r);
+        do {
+            if (!surface_live(p))
+                return false;
+            r = rl_vkdev_result(d->vkAcquireNextImageKHR(d->device, p->swapchain, WAIT_SLICE_NS, 0, p->acquired, &index));
+        } while (r == RLVK_TIMEOUT || r == RLVK_NOT_READY);
+    }
+#else
+    rlvk_result r = rl_vkdev_result(d->vkAcquireNextImageKHR(d->device, p->swapchain, UINT64_MAX, p->acquired, 0, &index));
+#endif
     if (r == RLVK_ERROR_OUT_OF_DATE_KHR) {
         p->stale = true;
         return false;
     }
     if (r == RLVK_ERROR_SURFACE_LOST_KHR) {
-        drop_surface(p);
+        request_surface_drop(p);
         return false;
     }
     if (r != RLVK_SUCCESS && r != RLVK_SUBOPTIMAL_KHR)
         return fail("vkAcquireNextImageKHR", r);
+#ifdef __ANDROID__
+    if (!direct) {
+        p->acquiring = true;
+        p->acquire_index = index;
+        rlvk_result ready = wait_fence(p, p->acquired, true);
+        if (ready != RLVK_SUCCESS || !surface_live(p)) {
+            request_surface_drop(p);
+            return false;
+        }
+        p->acquiring = false;
+        p->legacy_pending &= ~(1u << index);
+    }
+#endif
     if (r == RLVK_SUBOPTIMAL_KHR && caps_moved(p))
         p->stale = true;
     d->vkResetCommandBuffer(p->cmd, 0);
@@ -1717,14 +2659,12 @@ static bool draw(rl_present *p, bool capture, bool frame, int64_t *pair_due)
     bool keep = p->pc_dir[0] && p->sc_readable && rl_present_capture_due(n, p->work_number, p->pc_every, p->pc_from, p->pc_to);
     bool watch = frame && p->fg_show < 0 && p->sc_readable && rl_flashwatch_on(&p->flash);
     if (!record(p, index, capture || keep || watch)) {
-        drop_surface(p);
+        request_surface_drop(p);
         p->create_failed = true;
         return false;
     }
-    d->vkResetFences(d->device, 1, &p->fence);
     uint32_t wait_stage[2] = { RLVK_PIPELINE_STAGE_TRANSFER_BIT, RLVK_PIPELINE_STAGE_TRANSFER_BIT };
     /* A slot whose copy was handed over unfinished: this submit waits on the GPU for it, not the guest's thread. */
-    const slot *src = !p->still_shown && p->cur_slot >= 0 ? &p->slots[p->cur_slot] : NULL;
     rlvk_handle waits[2] = { p->acquired, src ? src->wait_sem : 0 };
     uint64_t values[2] = { 0, src ? src->wait_value : 0 };
     struct {
@@ -1736,21 +2676,15 @@ static bool draw(rl_present *p, bool capture, bool frame, int64_t *pair_due)
         const uint64_t *pSignalSemaphoreValues;
     } tsi = { 1000207003, NULL, 2, values, 0, NULL };
     bool after = src && src->wait_sem;
+#ifndef __ANDROID__
     if (after && src->wait_cpu) {
         /* The host signals the value once the copy's batch ended; nothing on the queue waits for that signal. */
-        struct {
-            int32_t sType;
-            const void *pNext;
-            rlvk_flags flags;
-            uint32_t semaphoreCount;
-            const rlvk_handle *pSemaphores;
-            const uint64_t *pValues;
-        } wi = { 1000207004, NULL, 0, 1, &src->wait_sem, &src->wait_value };
-        rlvk_result wr = d->checked_WaitSemaphores ? rl_vkdev_result(d->checked_WaitSemaphores(d->device, &wi, UINT64_MAX)) : -1;
+        rlvk_result wr = wait_source(d, src, UINT64_MAX);
         if (wr != RLVK_SUCCESS)
             rl_log(RL_LOG_ERROR, "present", "waiting for the frame's copy failed (%d)", (int)wr);
         after = false;
     }
+#endif
     rlvk_submit_info sub = {
         .sType = RLVK_ST_SUBMIT_INFO,
         .pNext = after ? &tsi : NULL,
@@ -1762,6 +2696,17 @@ static bool draw(rl_present *p, bool capture, bool frame, int64_t *pair_due)
         .signalSemaphoreCount = 1,
         .pSignalSemaphores = &p->done[index],
     };
+#ifdef __ANDROID__
+    sub.pWaitSemaphores = waits + 1;
+    sub.pWaitDstStageMask = wait_stage + 1;
+    sub.waitSemaphoreCount = after ? 1 : 0;
+    tsi.waitSemaphoreValueCount = 1;
+    tsi.pWaitSemaphoreValues = values + 1;
+    if (!surface_live(p)) {
+        request_surface_drop(p);
+        return false;
+    }
+#endif
     struct {
         int32_t sType;
         const void *pNext;
@@ -1780,25 +2725,114 @@ static bool draw(rl_present *p, bool capture, bool frame, int64_t *pair_due)
         .pSwapchains = &p->swapchain,
         .pImageIndices = &index,
     };
+#ifdef __ANDROID__
+    struct {
+        int32_t sType;
+        const void *pNext;
+        uint32_t swapchainCount;
+        const rlvk_handle *pFences;
+    } receipt = { 1000275001, pi.pNext, 1, &p->present_fences[p->present_next] };
+    if (d->present_fences)
+        pi.pNext = &receipt;
+    if (direct) {
+        sub.signalSemaphoreCount = 0;
+        watch_present = false;
+    }
+    uint32_t hz = p->source_hint;
+
+    uint32_t vote = hz && p->win && !p->win->extra && atomic_load(&g_companions) ? 120 : hz;
+    if (vote != p->hinted_hz) {
+        if (p->win && p->win->b && p->win->b->source_rate)
+            p->win->b->source_rate(p->win, vote);
+        p->hinted_hz = vote;
+        p->source_last = 0;
+    }
+    int64_t due = 0;
+    if (direct && frame) {
+        p->source_last = rl_fg_timeline_slot(p->source_last, (int64_t)rl_clock_ns(), timeline.tick, hz,
+                                             timeline.expected, timeline.latch);
+        due = p->source_last - timeline.tick / 2;
+    } else if (frame && hz)
+        due = source_slot(p, hz);
+    struct { uint32_t id; uint64_t time; } timing = { ++p->timing_id, (uint64_t)due };
+    struct { int32_t type; const void *next; uint32_t count; const void *times; } times = {
+        1000092000, pi.pNext, 1, &timing
+    };
+    if (due && p->source_tick)
+        pi.pNext = &times;
+    else if (due && !direct) {
+        int64_t now = (int64_t)rl_clock_ns();
+        if (due > now)
+            rl_sleep_ns((uint64_t)(due - now));
+    }
+#endif
+    r = rl_vkdev_result(d->vkResetFences(d->device, 1, &p->fence));
+    if (r != RLVK_SUCCESS) {
+        request_surface_drop(p);
+        return false;
+    }
     uint64_t queued_ns = rl_clock_ns();
     rl_vkdev_queue_lock();
     r = rl_vkdev_result(d->checked_QueueSubmit(d->queue, 1, &sub, p->fence));
+#ifdef __ANDROID__
+    if (r == RLVK_SUCCESS && after)
+        src->wait_sem = 0;
+#endif
     if (pair_due && r == RLVK_SUCCESS && !p->fg_make_failed) {
         rl_vkdev_queue_unlock();
         *pair_due = pace_pair(p);
+#ifdef __ANDROID__
+        if (!*pair_due || !surface_live(p)) {
+            request_surface_drop(p);
+            return false;
+        }
+#endif
         rl_vkdev_queue_lock();
         queued_ns = rl_clock_ns();
     }
     rl_lowlat_present_begin(d, p->swapchain, id);
-    rlvk_result pr = r == RLVK_SUCCESS ? rl_vkdev_result(d->vkQueuePresentKHR(d->queue, &pi)) : r;
+    rlvk_result pr = r;
+#ifdef __ANDROID__
+    if (!direct)
+#endif
+        pr = r == RLVK_SUCCESS ? rl_vkdev_result(d->vkQueuePresentKHR(d->queue, &pi)) : r;
     rl_vkdev_queue_unlock();
     rl_lowlat_present_end(d, p->swapchain, id);
+#ifdef __ANDROID__
+    if (buffer && r == RLVK_SUCCESS && layer_submit(p, buffer, due) == LAYER_FAILED) {
+        if (p->pending_image) {
+            drop_surface(p);
+            return false;
+        }
+        layer_drop(p);
+        p->layer_failed = true;
+        p->retry_wsi = true;
+        return false;
+    }
+#endif
     if (r != RLVK_SUCCESS) {
         rlvk_fence_create_info fi = { .sType = RLVK_ST_FENCE_CREATE_INFO, .flags = RLVK_FENCE_CREATE_SIGNALED_BIT };
         d->vkDestroyFence(d->device, p->fence, NULL);
-        d->vkCreateFence(d->device, &fi, NULL, &p->fence);
+        p->fence = 0;
+        if (d->vkCreateFence(d->device, &fi, NULL, &p->fence) != RLVK_SUCCESS)
+            p->create_failed = true;
+#ifdef __ANDROID__
+        request_surface_drop(p);
+#endif
         return fail("vkQueueSubmit", r);
     }
+#ifdef __ANDROID__
+    if (!direct) {
+        if (pr == RLVK_ERROR_OUT_OF_HOST_MEMORY || pr == RLVK_ERROR_OUT_OF_DEVICE_MEMORY)
+            p->stale = true;
+        else if (!d->present_fences)
+            p->legacy_pending |= 1u << index;
+        else {
+            p->present_pending |= 1u << p->present_next;
+            p->present_next = (p->present_next + 1) % MAX_IMAGES;
+        }
+    }
+#endif
     if (pr == RLVK_ERROR_OUT_OF_DATE_KHR || (pr == RLVK_SUBOPTIMAL_KHR && caps_moved(p))) {
         p->stale = true;
     } else if (pr == RLVK_SUBOPTIMAL_KHR) {
@@ -1809,17 +2843,24 @@ static bool draw(rl_present *p, bool capture, bool frame, int64_t *pair_due)
             rl_log(RL_LOG_DEBUG, "present", "presents are suboptimal: swapchain transform %#x, display transform %#x",
                    p->sc_transform, p->made_current);
         p->suboptimal_seen = true;
-    } else if (pr == RLVK_ERROR_SURFACE_LOST_KHR)
-        drop_surface(p);
-    else if (pr != RLVK_SUCCESS)
+    } else if (pr == RLVK_ERROR_SURFACE_LOST_KHR) {
+        request_surface_drop(p);
+    } else if (pr != RLVK_SUCCESS) {
         fail("vkQueuePresentKHR", pr);
+    }
     p->last_queued_ns = (int64_t)queued_ns;
     if (watch_present && pr == RLVK_SUCCESS)
         trace_queue(p, id, p->work_ready_ns, queued_ns, frame);
     count_present(p, rl_clock_ns() - t0);
-    if ((capture || keep || watch) &&
-        rl_vkdev_result(d->checked_WaitForFences(d->device, 1, &p->fence, 1, ~(uint64_t)0)) != RLVK_SUCCESS)
+    if ((capture || keep || watch) && !wait_draw(p)) {
+        if (capture) {
+            pthread_mutex_lock(&p->lock);
+            p->capture_want = false;
+            pthread_cond_broadcast(&p->cond);
+            pthread_mutex_unlock(&p->lock);
+        }
         return false;
+    }
     if (keep)
         pc_write(p, n);
     if (watch) {
@@ -1828,6 +2869,7 @@ static bool draw(rl_present *p, bool capture, bool frame, int64_t *pair_due)
         if (pixels && rl_vkdev_read_begin(p->d, &p->readback) == RLVK_SUCCESS) {
             memcpy(pixels, p->readback.map, stride * p->sc_h);
             rl_vkdev_read_end();
+            hdr_preview(p, pixels, (size_t)p->sc_w * p->sc_h);
             bool bgra = p->sc_format == RLVK_FORMAT_B8G8R8A8_UNORM || p->sc_format == RLVK_FORMAT_B8G8R8A8_SRGB;
             rl_flashwatch_push(&p->flash, p->work_number, pixels, p->sc_w, p->sc_h, stride, bgra);
         }
@@ -1844,11 +2886,10 @@ static uint64_t (*g_frame_clock)(void) = rl_clock_ns;
 void rl_present_test_clock(uint64_t (*clock)(void)) { g_frame_clock = clock ? clock : rl_clock_ns; }
 
 /** @brief Sleeps the presenter's thread until due (the frame clock); a time already past returns at once. */
-static void wait_until(int64_t due)
+static bool wait_until(rl_present *p, int64_t due)
 {
     int64_t now = (int64_t)g_frame_clock();
-    if (due > now)
-        rl_sleep_ns((uint64_t)(due - now));
+    return due <= now || sleep_frame(p, (uint64_t)(due - now));
 }
 
 /** @brief The refresh period of the window's screen in ns, 0 when the backend does not know it. */
@@ -1864,8 +2905,11 @@ static int64_t refresh_ns(const rl_present *p)
 static int64_t display_period(rl_present *p, int64_t refresh, uint32_t shown, bool pairs)
 {
     uint32_t mode = rl_setting_enum("video.present_mode");
+    bool had_grid = p->grid_period != 0;
+    int64_t old_period = p->grid_period;
     if (refresh != p->grid_refresh) {
         p->grid_refresh = refresh;
+        p->grid_epoch++;
         p->probing = p->stable = 0;
         p->grid_period = 0;
         atomic_store(&p->tracks_ready, false);
@@ -1879,10 +2923,19 @@ static int64_t display_period(rl_present *p, int64_t refresh, uint32_t shown, bo
         rl_log(RL_LOG_INFO, "present", "host cadence: %s", variable ? "ready-driven (VRR or explicit mode)" : "fixed");
     }
     bool enabled = rl_setting_bool("video.frame_pacing") || rl_setting_source_of("video.frame_pacing") == RL_SOURCE_DEFAULT;
+#ifdef __ANDROID__
+    p->source_hint = rl_fg_source_hint(atomic_load(&p->source_hz), shown, enabled && !pairs && !variable);
+    if (p->source_hint && rl_fg_near_divisor(1000000000 / p->source_hint, refresh, shown))
+        enabled = false;
+#endif
     if (pairs || !enabled || variable || !refresh ||
         (p->d->present_wait && mode == RL_PRESENT_MODE_AUTO && p->probing++ < 40)) {
         p->grid_period = 0;
         p->stable = 0;
+        if (had_grid)
+            p->grid_epoch++;
+        if (had_grid && mode == RL_PRESENT_MODE_AUTO)
+            p->stale = true;
         return 0;
     }
     int64_t frame = p->fg_frame;
@@ -1904,6 +2957,10 @@ static int64_t display_period(rl_present *p, int64_t refresh, uint32_t shown, bo
                "(0 = source timing), %s", 1e9 / refresh, 1e9 / frame, (long long)(period / refresh),
                p->d->present_wait ? "KHR wait feedback" : "estimated phase");
     }
+    if (old_period != p->grid_period)
+        p->grid_epoch++;
+    if (had_grid != (p->grid_period != 0) && mode == RL_PRESENT_MODE_AUTO)
+        p->stale = true;
     return p->grid_period;
 }
 
@@ -1912,18 +2969,78 @@ static int64_t display_period(rl_present *p, int64_t refresh, uint32_t shown, bo
 static void align_grid(rl_present *p, int64_t due)
 {
     int64_t flip = atomic_load(&p->flip_ns), refresh = p->grid_refresh;
-    if (p->win && p->win->b == rl_offscreen_backend())
+    bool offscreen = p->win && p->win->b == rl_offscreen_backend();
+    if (offscreen)
         flip = rl_offscreen_flip_ns();
-    if (flip && due > flip && due - flip < RL_FG_HITCH_NS) {
-        int64_t error = refresh / 2 - (due - flip) % refresh;
-        p->grid_delay += error / 4;
-    }
+    p->grid_delay = rl_fg_align(p->grid_delay, due, flip, refresh,
+                               offscreen || p->mode == RLVK_PRESENT_MODE_FIFO_KHR);
 }
 
 /**
  * @brief Shows the samples spanning the last two inputs (lock not held). Host-grid samples can all be
  * interpolations; on the source timeline the last picture is always the unmodified current input.
  */
+#if defined(__ANDROID__)
+/** @brief Present the real picture without waiting for another input. Only then predict one half-step ahead from
+ * the last two colors. AFME has no depth or motion-vector parameter. A fresh real frame supersedes a prediction.
+ */
+static bool extrapolate(rl_present *p, bool capture, int64_t gap, uint32_t shown)
+{
+    if (!draw(p, capture, true, NULL))
+        return false;
+    int64_t queued = p->last_queued_ns;
+    rl_fg_note_present(false, queued, queued);
+    float scale = rl_afme_scale(gap, p->fg_frame, shown);
+    if (!scale || p->prev_slot < 0 || p->cur_slot < 0 || p->still_shown || atomic_load(&p->afme_failed))
+        return true;
+    const rl_afme_image *a = &p->slots[p->prev_slot].shared, *b = &p->slots[p->cur_slot].shared;
+    if (!a->buffer || !b->buffer || a->width != b->width || a->height != b->height || a->format != b->format)
+        return true;
+    if (!p->afme_gl)
+        p->afme_gl = rl_afme_gl_open();
+    const rlvk_dev *d = p->d;
+    if (!p->afme_gl || !rl_afme_image_make(d, &p->prediction, b->width, b->height, b->format))
+        goto unavailable;
+    uint64_t start = rl_clock_ns();
+    if (!rl_afme_handoff(d, p->cmd, p->fence, a, b, &p->prediction, true))
+        goto unavailable;
+    uint64_t before = rl_clock_ns();
+    bool made = rl_afme_gl_predict(p->afme_gl, a->buffer, b->buffer, p->prediction.buffer, scale);
+    uint64_t after = rl_clock_ns();
+    if (!rl_afme_handoff(d, p->cmd, p->fence, a, b, &p->prediction, false) || !made)
+        goto unavailable;
+    p->afme_cost += after - before;
+    p->afme_total += rl_clock_ns() - start;
+    if (++p->afme_count == 60) {
+        rl_log(RL_LOG_INFO, "present", "Snapdragon frame extrapolation: %ux%u, 60 predictions, GLES %.3f ms, including waits and ownership %.3f ms",
+               b->width, b->height, (double)p->afme_cost / 60000000.0, (double)p->afme_total / 60000000.0);
+        p->afme_cost = p->afme_total = p->afme_count = 0;
+    }
+    int64_t due = queued + p->fg_frame / 2;
+    if (!wait_until(p, due))
+        return true;
+    pthread_mutex_lock(&p->lock);
+    bool superseded = p->fresh || p->quit || !p->surface_ok;
+    pthread_mutex_unlock(&p->lock);
+    if (superseded) {
+        rl_fg_note_skip(RL_FG_SOURCE);
+        return true;
+    }
+    p->predicting = true;
+    p->fg_show = 0;
+    bool ok = draw(p, false, true, NULL);
+    p->fg_show = -1;
+    p->predicting = false;
+    if (ok)
+        rl_fg_note_present(true, due, p->last_queued_ns);
+    return ok;
+unavailable:
+    atomic_store(&p->afme_failed, true);
+    rl_log(RL_LOG_WARN, "present", "Snapdragon frame extrapolation failed; showing real frames only");
+    return true;
+}
+#endif
+
 static bool show_frame(rl_present *p, bool capture)
 {
     int64_t ready = (int64_t)p->work_ready_ns;
@@ -1934,6 +3051,12 @@ static bool show_frame(rl_present *p, bool capture)
     uint32_t choice = rl_setting_enum("video.frame_generation");
     uint64_t field = p->cur_slot >= 0 ? p->slots[p->cur_slot].fg_field : 0;
     uint32_t method = rl_setting_enum("video.frame_generation_method");
+#ifdef __ANDROID__
+    if (choice != RL_FG_OFF && method == RL_FG_METHOD_ADRENO) {
+        p->source_hint = 0;
+        return extrapolate(p, capture, gap, rl_fg_shown(choice, p->fg_frame, refresh_ns(p)));
+    }
+#endif
     bool scene = field && field != p->fg_last_field && rl_fg_scene_only(field);
     /* A still frame is a field (zero motion) for a generator that takes one, never a gap in the game's motion. */
     bool new_field = field && field != p->fg_last_field && (!scene || rl_fg_still_is_field(method));
@@ -1955,6 +3078,8 @@ static bool show_frame(rl_present *p, bool capture)
     if (shown > 1) {
         if (p->prev_slot < 0 || p->cur_slot < 0)
             why = RL_FG_START;
+        else if (p->slots[p->prev_slot].fg_hud_refused || p->slots[p->cur_slot].fg_hud_refused)
+            why = RL_FG_HUD;
         else if (gap <= 0 || gap >= RL_FG_HITCH_NS)
             why = RL_FG_HITCH;
         else if (!new_field && !flow)
@@ -1983,9 +3108,7 @@ static bool show_frame(rl_present *p, bool capture)
         if (!shown && !capture) {
             /* The source advanced even without an output. Waiting for the next draw to retire
              * its predecessor can strand every slot and block the producer of that very draw. */
-            if (p->release_mask)
-                retire_draw(p);
-            return true;
+            return !p->release_mask || retire_draw(p);
         }
         if (!shown)
             due[shown++] = ready;
@@ -2015,8 +3138,8 @@ static bool show_frame(rl_present *p, bool capture)
     p->fg_make_failed = false;
     bool ok = true;
     for (uint32_t k = 0; k < shown && ok; k++) {
-        if (!pair)
-            wait_until(due[k]);
+        if (!pair && !wait_until(p, due[k]))
+            return false;
         p->fg_show = k < made ? (int)k : -1;
         ok = draw(p, capture && k + 1 == shown, true, pair ? &due[k] : NULL);
         p->fg_show = -1;
@@ -2082,14 +3205,58 @@ static void ov_poll(rl_present *p)
     }
 }
 
+static void destroy_presenter(rl_present *p);
+
 static void *thread_main(void *arg)
 {
     rl_thread_name("relift-present");
+    rl_place_role_enter(RL_PLACE_PRESENT);
     rl_present *p = arg;
     pc_read(p);
     rl_flashwatch_open(&p->flash, rl_setting_str("present.flash"));
     pthread_mutex_lock(&p->lock);
     for (;;) {
+#ifdef __ANDROID__
+        bool background = !p->quit && __atomic_load_n(&p->win->background, __ATOMIC_ACQUIRE);
+        if (!p->surface_ok || p->quit || p->drop_pending || background) {
+            if (p->layer) {
+                pthread_mutex_unlock(&p->lock);
+                layer_drop(p);
+                pthread_mutex_lock(&p->lock);
+            }
+            p->holds = false;
+            if (!p->surface_ok || p->quit)
+                p->capture_want = false;
+            pthread_cond_broadcast(&p->cond);
+            if (p->quit)
+                break;
+            if (p->surface || p->swapchain) {
+                p->drop_pending = false;
+                pthread_mutex_unlock(&p->lock);
+                drop_surface(p);
+                pthread_mutex_lock(&p->lock);
+                continue;
+            }
+            p->drop_pending = false;
+            if (!p->surface_ok) {
+                pthread_cond_wait(&p->cond, &p->lock);
+                continue;
+            }
+        }
+        if (background) {
+            struct timespec t;
+            deadline(&t, IDLE_WAIT_MS);
+            pthread_cond_timedwait(&p->cond, &p->lock, &t);
+            continue;
+        }
+        if (p->pending_image) {
+
+            pthread_mutex_unlock(&p->lock);
+            layer_collect_copy(p, 10000000ull);
+            pthread_mutex_lock(&p->lock);
+            continue;
+        }
+#else
         if (p->holds && (!p->surface_ok || p->quit)) {
             pthread_mutex_unlock(&p->lock);
             drop_surface(p);
@@ -2100,6 +3267,7 @@ static void *thread_main(void *arg)
         }
         if (p->quit)
             break;
+#endif
         if (p->retry) {
             p->retry = false;
             p->create_failed = false;
@@ -2108,14 +3276,21 @@ static void *thread_main(void *arg)
         bool moved = __atomic_load_n(&p->win->generation, __ATOMIC_ACQUIRE) != p->gen_seen;
         if (moved)
             p->create_failed = false;
-        if (p->ov_on && p->surface_ok && (p->have_frame || p->fresh))
+        if (p->ov_on && p->surface_ok && (p->have_frame || p->fresh)) {
+#ifdef __ANDROID__
+            p->holds = true;
+#endif
             ov_poll(p);
+        }
         bool redo = (p->have_frame || p->still_shown) && (p->stale || moved || (p->ov_on && p->ov_due));
         /* The compile screen is a live surface even when a driver compile takes seconds. Present the
          * cached pixels on this thread without waiting for another completion or rerasterizing the text. */
         bool ticking = p->warmup && p->still_shown && p->surface_ok && !p->create_failed;
         bool still_due = p->still_fresh;
         redo = redo || ticking;
+#ifdef __ANDROID__
+        redo = redo || p->retry_wsi;
+#endif
         uint64_t since = rl_clock_ns() - p->last_draw_ns;
         if (redo && !p->stale && !moved && !p->fresh && !p->capture_want && !still_due && since < OVERLAY_MIN_NS) {
             struct timespec t;
@@ -2143,6 +3318,9 @@ static void *thread_main(void *arg)
             if (p->fresh) {
                 /* Frame generation keeps the frame shown as the one before; otherwise both go. */
                 bool keep = p->next_slot >= 0 && p->cur_slot >= 0 &&
+#ifdef __ANDROID__
+                            !p->slots[p->cur_slot].wait_sem &&
+#endif
                             rl_setting_enum("video.frame_generation") != RL_FG_OFF;
                 if (p->prev_slot >= 0)
                     p->release_mask |= 1u << p->prev_slot;
@@ -2179,14 +3357,22 @@ static void *thread_main(void *arg)
             }
             bool capture = p->capture_want;
             p->ov_due = false;
+#ifdef __ANDROID__
+            p->retry_wsi = false;
+#endif
             p->holds = true;
             p->last_draw_ns = rl_clock_ns();
             pthread_mutex_unlock(&p->lock);
             bool shown = frame ? show_frame(p, capture) : draw(p, capture, false, NULL);
             pthread_mutex_lock(&p->lock);
+#ifdef __ANDROID__
+            if (!p->surface_ok || p->quit || p->drop_pending)
+                continue;
+#else
             if (!p->surface)
                 p->holds = false;
-            if (!shown && !p->fresh && p->surface_ok) {
+#endif
+            if (!shown && !p->fresh && p->surface_ok && !p->quit) {
                 struct timespec t;
                 deadline(&t, IDLE_WAIT_MS);
                 pthread_cond_timedwait(&p->cond, &p->lock, &t);
@@ -2197,12 +3383,29 @@ static void *thread_main(void *arg)
         deadline(&t, p->ov_on && p->have_frame ? OVERLAY_POLL_MS : IDLE_WAIT_MS);
         pthread_cond_timedwait(&p->cond, &p->lock, &t);
     }
+#ifdef __ANDROID__
+    rl_afme_gl_close(p->afme_gl);
+    while (!p->close_handed_off)
+        pthread_cond_wait(&p->cond, &p->lock);
+#endif
     pthread_mutex_unlock(&p->lock);
+    rl_place_role_leave();
+#ifdef __ANDROID__
+    destroy_presenter(p);
+#endif
     return NULL;
 }
 
 /** @brief The newest open presenter, for rl_present_last_picture; cleared by rl_present_close. */
 static _Atomic(rl_present *) g_last_open;
+
+static void publish_window_size(rl_present *p, uint32_t width, uint32_t height)
+{
+    pthread_mutex_lock(&g_window_lock);
+    if (atomic_load(&g_last_open) == p)
+        rl_render_window_size_set(width, height);
+    pthread_mutex_unlock(&g_window_lock);
+}
 
 uint8_t *rl_present_last_picture(uint32_t timeout_ms, uint32_t *width, uint32_t *height)
 {
@@ -2239,7 +3442,16 @@ rl_present *rl_present_open(rl_window *w)
         rl_present_close(p);
         return NULL;
     }
+    p->thread_started = true;
+    uint32_t width, height;
+    rl_window_size(w, &width, &height);
+    pthread_mutex_lock(&g_window_lock);
+    rl_render_window_size_set(width, height);
     atomic_store(&g_last_open, p);
+#if RL_HAVE_SCREENFX
+    rl_post_publish_screenfx(screenfx_device_ready(d));
+#endif
+    pthread_mutex_unlock(&g_window_lock);
     if (rl_setting_enum("video.frame_generation") != RL_FG_OFF) {
         rl_post_device dev = { .instance = (uint64_t)d->instance,
                                .physical_device = (uint64_t)d->phys,
@@ -2248,7 +3460,8 @@ rl_present *rl_present_open(rl_window *w)
                                .queue_family = d->family };
         void *gdpa = d->gipa(d->instance, "vkGetDeviceProcAddr");
         memcpy(&dev.get_device_proc_addr, &gdpa, sizeof gdpa);
-        rl_fg_prepare(&dev);
+        if (rl_fg_wanted())
+            rl_fg_prepare(&dev);
     }
     return p;
 }
@@ -2256,7 +3469,9 @@ rl_present *rl_present_open(rl_window *w)
 static void free_objects(rl_present *p)
 {
     const rlvk_dev *d = p->d;
+#ifndef __ANDROID__
     idle(p);
+#endif
     image_free(p, &p->src);
     image_free(p, &p->pre);
     image_free(p, &p->pic);
@@ -2275,32 +3490,42 @@ static void free_objects(rl_present *p)
     if (p->ov_set_layout)
         d->vkDestroyDescriptorSetLayout(d->device, p->ov_set_layout, NULL);
     for (uint32_t i = 0; i < SLOTS; i++)
-        image_free(p, &p->slots[i].im);
+        slot_free(p, &p->slots[i]);
+#if defined(__ANDROID__)
+    rl_afme_image_free(d, &p->prediction);
+#endif
     rl_post_gpu_free(p->post);
+#if RL_HAVE_SCREENFX
+    screenfx_reset(p);
+#endif
     rl_vkdev_buf_free(d, &p->stage);
     rl_vkdev_buf_free(d, &p->readback);
     rl_flashwatch_close(&p->flash);
-    if (p->acquired)
+    if (p->acquired) {
+#ifdef __ANDROID__
+        d->vkDestroyFence(d->device, p->acquired, NULL);
+#else
         d->vkDestroySemaphore(d->device, p->acquired, NULL);
+#endif
+    }
     if (p->fence)
         d->vkDestroyFence(d->device, p->fence, NULL);
     if (p->pool)
         d->vkDestroyCommandPool(d->device, p->pool, NULL);
 }
 
-void rl_present_close(rl_present *p)
+static void destroy_presenter(rl_present *p)
 {
-    rl_present *self = p;
-    atomic_compare_exchange_strong(&g_last_open, &self, NULL);
-    if (!p)
-        return;
-    if (p->pool && p->fence && p->acquired) {
-        pthread_mutex_lock(&p->lock);
-        p->quit = true;
-        pthread_cond_broadcast(&p->cond);
-        pthread_mutex_unlock(&p->lock);
-        pthread_join(p->thread, NULL);
-    }
+#ifdef __ANDROID__
+    layer_drop(p);
+    while (!layer_collect_copy(p, WAIT_SLICE_NS))
+        rl_sleep_ns(WAIT_SLICE_NS);
+    while (!finish_fence(p, p->fence))
+        rl_sleep_ns(WAIT_SLICE_NS);
+    for (uint32_t i = 0; i < SLOTS; i++)
+        while (!source_finished(p->d, &p->slots[i]))
+            rl_sleep_ns(WAIT_SLICE_NS);
+#endif
     drop_surface(p);
     free_objects(p);
     pthread_mutex_destroy(&p->lock);
@@ -2311,6 +3536,39 @@ void rl_present_close(rl_present *p)
     free(p->still_next);
     free(p->captured);
     free(p);
+}
+
+void rl_present_close(rl_present *p)
+{
+    if (!p)
+        return;
+    pthread_mutex_lock(&g_window_lock);
+    if (atomic_load(&g_last_open) == p) {
+        atomic_store(&g_last_open, NULL);
+#if RL_HAVE_SCREENFX
+        rl_post_publish_screenfx(false);
+#endif
+        rl_render_window_size_set(0, 0);
+    }
+    pthread_mutex_unlock(&g_window_lock);
+    if (p->thread_started) {
+        pthread_mutex_lock(&p->lock);
+        p->quit = true;
+        pthread_cond_broadcast(&p->cond);
+#ifdef __ANDROID__
+        pthread_detach(p->thread);
+        while (p->holds)
+            pthread_cond_wait(&p->cond, &p->lock);
+        p->close_handed_off = true;
+        pthread_cond_broadcast(&p->cond);
+        pthread_mutex_unlock(&p->lock);
+        return;
+#else
+        pthread_mutex_unlock(&p->lock);
+        pthread_join(p->thread, NULL);
+#endif
+    }
+    destroy_presenter(p);
 }
 
 void rl_present_frame(rl_present *p, const uint8_t *rgb, uint32_t width, uint32_t height, uint32_t shown_w,
@@ -2338,7 +3596,7 @@ void rl_present_frame(rl_present *p, const uint8_t *rgb, uint32_t width, uint32_
     if (p->fresh)
         p->stats.replaced++;
     if (p->next_slot >= 0)
-        p->slots[p->next_slot].state = SLOT_FREE;
+        release_slot(&p->slots[p->next_slot]);
     p->next_slot = -1;
     p->next_w = width;
     p->next_h = height;
@@ -2369,10 +3627,30 @@ static bool slot_begin(rl_present *p, uint32_t w, uint32_t h, rl_present_slot *o
         deadline(&t, SLOT_WAIT_MS);
     int found = -1;
     for (;;) {
-        for (int i = 0; i < SLOTS && found < 0; i++)
-            if (p->slots[i].state == SLOT_FREE)
+        bool pending = false;
+        for (int i = 0; i < SLOTS && found < 0; i++) {
+            slot *s = &p->slots[i];
+#ifdef __ANDROID__
+            if (s->state == SLOT_PENDING && source_finished(p->d, s)) {
+                s->wait_sem = 0;
+                s->state = SLOT_FREE;
+            }
+#endif
+            pending |= s->state == SLOT_PENDING;
+            if (s->state == SLOT_FREE)
                 found = i;
-        if (found >= 0 || p->quit || busy || pthread_cond_timedwait(&p->cond, &p->lock, &t) != 0)
+        }
+        if (found >= 0 || p->quit || busy)
+            break;
+        if (pending) {
+            struct timespec probe;
+            deadline(&probe, 10);
+            if (probe.tv_sec < t.tv_sec || (probe.tv_sec == t.tv_sec && probe.tv_nsec < t.tv_nsec)) {
+                pthread_cond_timedwait(&p->cond, &p->lock, &probe);
+                continue;
+            }
+        }
+        if (pthread_cond_timedwait(&p->cond, &p->lock, &t) != 0)
             break;
     }
     if (found < 0 || p->quit) {
@@ -2385,7 +3663,7 @@ static bool slot_begin(rl_present *p, uint32_t w, uint32_t h, rl_present_slot *o
     pthread_mutex_unlock(&p->lock);
     rl_capture_present_begin();
     int32_t format = source_format(p);
-    if (!image_make(p, &p->slots[found].im, w, h, format)) {
+    if (!slot_image(p, &p->slots[found], w, h, format)) {
         pthread_mutex_lock(&p->lock);
         p->slots[found].state = SLOT_FREE;
         pthread_mutex_unlock(&p->lock);
@@ -2394,6 +3672,8 @@ static bool slot_begin(rl_present *p, uint32_t w, uint32_t h, rl_present_slot *o
     out->image = p->slots[found].im.image;
     out->format = format;
     out->index = (uint32_t)found;
+    out->fg_hud_refused = false;
+    out->fg_hud_field = 0;
     return true;
 }
 
@@ -2430,10 +3710,12 @@ void rl_present_slot_end_after(rl_present *p, const rl_present_slot *s, uint32_t
     sl->wait_value = value;
     sl->wait_cpu = host_signaled && semaphore;
     sl->fg_field = rl_fg_latest();
+    sl->fg_hud_refused = s->fg_hud_refused;
+    sl->fg_hud_field = s->fg_hud_field;
     if (p->fresh)
         p->stats.replaced++;
     if (p->next_slot >= 0)
-        p->slots[p->next_slot].state = SLOT_FREE;
+        release_slot(&p->slots[p->next_slot]);
     sl->state = SLOT_READY;
     p->next_slot = (int)s->index;
     p->next_w = sl->im.w;
@@ -2488,6 +3770,8 @@ void rl_present_surface(rl_present *p, bool have)
             rl_log(RL_LOG_WARN, "present", "still waiting for the presenter to let the surface go");
         }
     }
+    if (!have)
+        publish_window_size(p, 0, 0);
     pthread_mutex_unlock(&p->lock);
 }
 

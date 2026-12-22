@@ -19,8 +19,10 @@ pub struct Options {
     /// than its word must open a stack frame, and a Thumb candidate only
     /// this scan gives is rejected when its run covers ARM code.
     pub scan_words: bool,
-    /// Switches: the compare that bounds a jump table may sit further back
-    /// past instructions that leave the flags, and a jump to the address
+    /// Switches: a jump table may be bounded by a compare with a constant
+    /// register or paired signed upper and lower guards in ARM state.
+    /// The compare may sit further back past
+    /// instructions that leave the flags, and a jump to the address
     /// after it plus an index with no bound enters a table of branches
     /// there, or the code there part way (an unrolled loop).
     pub switches: bool,

@@ -116,6 +116,9 @@ pub struct Header {
     /// purpose (the scope says why), space-separated; `x*` is every id that
     /// starts with `x`.
     pub outside: Vec<String>,
+    /// `# evidence: tests`: an entry whose code has no `coverage-test:`
+    /// mark is partial, not implemented.
+    pub needs_tests: bool,
 }
 
 impl Header {
@@ -293,6 +296,13 @@ fn parse_tsv(path: &Path, text: &str) -> Parsed {
                     "outside" => header
                         .outside
                         .extend(value.split_whitespace().map(str::to_string)),
+                    "evidence" => match value.as_str() {
+                        "tests" => header.needs_tests = true,
+                        "code" => {}
+                        other => problems.push(format!(
+                            "{shown}:{line}: '# evidence:' is 'tests' or 'code', not {other:?}"
+                        )),
+                    },
                     _ => {}
                 }
             }
@@ -643,7 +653,22 @@ pub fn derive_all<'a>(guests: &'a [Guest], sources: &Sources) -> Report<'a> {
                 None => {}
             }
             let mut marks = 0;
-            for m in sources.marks.iter().filter(|m| m.table == key) {
+            let mut tested: BTreeSet<String> = BTreeSet::new();
+            for m in sources.marks.iter().filter(|m| m.table == key && m.test) {
+                for id in &m.ids {
+                    if id != "*" && !spec.contains(id) && !t.header.is_outside(id) {
+                        problems.push(format!(
+                            "{}:{}: unknown id: {key} {id} is tested but has no spec row in {shown}",
+                            m.file, m.line
+                        ));
+                    } else if id == "*" {
+                        tested.extend(t.entries.iter().map(|e| e.id.clone()));
+                    } else {
+                        tested.insert(id.clone());
+                    }
+                }
+            }
+            for m in sources.marks.iter().filter(|m| m.table == key && !m.test) {
                 marks += 1;
                 for id in &m.ids {
                     if id == "*" {
@@ -665,6 +690,21 @@ pub fn derive_all<'a>(guests: &'a [Guest], sources: &Sources) -> Report<'a> {
             if marks > 0 {
                 how.push(format!("{marks} `coverage:` marks"));
             }
+            if t.header.needs_tests {
+                how.push(format!(
+                    "{} entries with a `coverage-test:` mark; code with no test is partial",
+                    tested.len()
+                ));
+            }
+            if t.header.needs_tests {
+                for id in &tested {
+                    if spec.contains(id) && !handled.contains_key(id) {
+                        problems.push(format!(
+                            "{shown}: {key} {id} is tested but no code handles it (drop the test mark or mark the code)"
+                        ));
+                    }
+                }
+            }
             for e in &t.entries {
                 if t.header.is_outside(&e.id) {
                     problems.push(format!(
@@ -684,7 +724,9 @@ pub fn derive_all<'a>(guests: &'a [Guest], sources: &Sources) -> Report<'a> {
                 }
                 let file = handled.get(&e.id).cloned();
                 let note = notes.get(&(t.name.as_str(), e.id.as_str()));
+                let untested = t.header.needs_tests && !tested.contains(&e.id);
                 let status = match (&file, note.and_then(|(n, _)| n.status)) {
+                    (Some(_), None) if untested => Status::Partial,
                     (Some(_), None) => Status::Implemented,
                     (Some(_), Some(Status::Partial)) => Status::Partial,
                     (Some(f), Some(_)) => {
@@ -706,11 +748,18 @@ pub fn derive_all<'a>(guests: &'a [Guest], sources: &Sources) -> Report<'a> {
                     }
                     (None, None) => Status::Missing,
                 };
+                let note = match note {
+                    Some((_, r)) => Some(*r),
+                    None if status == Status::Partial && untested => {
+                        Some("handled in code; no test exercises it")
+                    }
+                    None => None,
+                };
                 rows.push(Row {
                     entry: e,
                     status,
                     file,
-                    note: note.map(|(_, r)| *r),
+                    note,
                 });
             }
             tables.push(Derived {

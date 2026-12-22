@@ -50,6 +50,8 @@ RL_RUNTIME_API void rl_camfind_row_major(const float m[16], uint32_t flags, floa
  */
 RL_RUNTIME_API double rl_camfind_score(const float *cur, const float *prev, uint32_t flags, const float *cur_depth,
                                        const float *prev_depth, float tol);
+RL_RUNTIME_API double rl_camfind_score_sparse(const float *cur, const float *prev, uint32_t flags,
+                                              const float *cur_depth, const float *prev_depth, float tol);
 
 /**
  * @brief As rl_camfind_score, but a sample holds when its reprojected depth lies within the range of the frame

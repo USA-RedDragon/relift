@@ -400,23 +400,15 @@ static uint32_t run(rig *k, uint32_t stride_idx, uint32_t n, uint32_t preload, u
     return px;
 }
 
-/** @brief Whether the host device has what the test draws with; *required says it must (RELIFT_VK_REQUIRE). */
-static bool device_has(bool *required)
+static bool device_has(void)
 {
-    bool up = nvn_vk_ready();
-    *required = getenv("RELIFT_VK_REQUIRE") != NULL;
-    return up && g.transform_feedback && g.xfb_draw_stride_limit >= 32;
+    return T_NEED_NVN_READY() && T_NEED_FEATURE("transform feedback byte-count draw", g.transform_feedback && g.xfb_draw_stride_limit >= 32);
 }
 
 TEST(nvn_xfb_draw_by_byte_count_draws_the_vertices_captured_at_each_stride)
 {
-    bool required;
-    bool has = device_has(&required);
-    CHECK(has || !required);
-    if (!has) {
-        printf("  skipped: no host Vulkan device with transform feedback and vkCmdDrawIndirectByteCountEXT\n");
+    if (!T_FIXTURE(device_has()))
         return;
-    }
     static rig k;
     CHECK(rig_up(&k));
     static const struct { uint32_t stride_idx, n, preload; } cases[] = {
@@ -435,13 +427,8 @@ TEST(nvn_xfb_draw_by_byte_count_draws_the_vertices_captured_at_each_stride)
 /** The check above sees the stride: a draw that divides by another stride gives another count. */
 TEST(nvn_xfb_draw_by_byte_count_gives_another_count_for_another_stride)
 {
-    bool required;
-    bool has = device_has(&required);
-    CHECK(has || !required);
-    if (!has) {
-        printf("  skipped: no host Vulkan device with transform feedback and vkCmdDrawIndirectByteCountEXT\n");
+    if (!T_FIXTURE(device_has()))
         return;
-    }
     static rig k;
     CHECK(rig_up(&k));
     CHECK_EQ(run(&k, 1, 8, 0, 16, true), 16u); /* 8 vertices of 32 bytes, divided by 16: 16 */

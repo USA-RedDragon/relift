@@ -318,13 +318,14 @@ impl<'a> Driver<'a> {
     }
 
     fn resolve_irq(&mut self) {
-        let mut addrs: Vec<u32> = self.irq.iter().copied().collect();
+        let mut addrs: Vec<_> = self.irq.iter().map(|&v| (v, v & 1 != 0)).collect();
         if let Some((e, m)) = self.image.platform.irq_entry() {
             self.mirror_vectors(e, m);
-            addrs.push(e);
+            addrs.push((e, false));
         }
-        for v in addrs {
-            if let Ok(ls) = func::locs(&self.image, Loc::rom(v & !3, false), v & !3, false) {
+        for (v, thumb) in addrs {
+            let addr = if thumb { v & !1 } else { v & !3 };
+            if let Ok(ls) = func::locs(&self.image, Loc::rom(addr, thumb), addr, thumb) {
                 for l in ls {
                     self.add_root(l, Origin::Irq);
                 }

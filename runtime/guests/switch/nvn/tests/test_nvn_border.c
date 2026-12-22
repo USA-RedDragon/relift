@@ -4,6 +4,7 @@
 #include "hos.h"
 #include "nvn_vk.h"
 #include "runner.h"
+#include <relift/settings.h>
 
 #include <string.h>
 
@@ -90,8 +91,56 @@ static const uint32_t border_spv[] = {
     0x00010038,
 };
 
-static void sample_border(replay *r, uint32_t expected)
+static const uint32_t gradient_spv[] = {
+    0x07230203, 0x00010500, 0x000d000b, 0x00000031, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,
+    0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001,
+    0x0008000f, 0x00000005, 0x00000004, 0x6e69616d, 0x00000000, 0x00000009, 0x00000011, 0x0000001a,
+    0x00060010, 0x00000004, 0x00000011, 0x00000001, 0x00000001, 0x00000001, 0x00030047, 0x00000007,
+    0x00000002, 0x00040048, 0x00000007, 0x00000000, 0x00000019, 0x00050048, 0x00000007, 0x00000000,
+    0x00000023, 0x00000000, 0x00030047, 0x00000009, 0x00000019, 0x00040047, 0x00000009, 0x00000021,
+    0x00000000, 0x00040047, 0x00000009, 0x00000022, 0x00000001, 0x00040047, 0x00000011, 0x00000021,
+    0x00000002, 0x00040047, 0x00000011, 0x00000022, 0x00000000, 0x00040047, 0x0000001a, 0x00000021,
+    0x00000000, 0x00040047, 0x0000001a, 0x00000022, 0x00000000, 0x00040047, 0x00000030, 0x0000000b,
+    0x00000019, 0x00020013, 0x00000002, 0x00030021, 0x00000003, 0x00000002, 0x00040015, 0x00000006,
+    0x00000020, 0x00000000, 0x0003001e, 0x00000007, 0x00000006, 0x00040020, 0x00000008, 0x0000000c,
+    0x00000007, 0x0004003b, 0x00000008, 0x00000009, 0x0000000c, 0x00040015, 0x0000000a, 0x00000020,
+    0x00000001, 0x0004002b, 0x0000000a, 0x0000000b, 0x00000000, 0x00030016, 0x0000000c, 0x00000020,
+    0x00090019, 0x0000000d, 0x0000000c, 0x00000001, 0x00000000, 0x00000000, 0x00000000, 0x00000001,
+    0x00000000, 0x0004002b, 0x00000006, 0x0000000e, 0x00000008, 0x0004001c, 0x0000000f, 0x0000000d,
+    0x0000000e, 0x00040020, 0x00000010, 0x00000000, 0x0000000f, 0x0004003b, 0x00000010, 0x00000011,
+    0x00000000, 0x0004002b, 0x0000000a, 0x00000012, 0x00000005, 0x00040020, 0x00000013, 0x00000000,
+    0x0000000d, 0x0002001a, 0x00000016, 0x0004002b, 0x00000006, 0x00000017, 0x00000130, 0x0004001c,
+    0x00000018, 0x00000016, 0x00000017, 0x00040020, 0x00000019, 0x00000000, 0x00000018, 0x0004003b,
+    0x00000019, 0x0000001a, 0x00000000, 0x0004002b, 0x0000000a, 0x0000001b, 0x0000012f, 0x00040020,
+    0x0000001c, 0x00000000, 0x00000016, 0x0003001b, 0x0000001f, 0x0000000d, 0x00040017, 0x00000021,
+    0x0000000c, 0x00000002, 0x0004002b, 0x0000000c, 0x00000022, 0x3e000000, 0x0004002b, 0x0000000c,
+    0x00000023, 0x3f000000, 0x0005002c, 0x00000021, 0x00000024, 0x00000022, 0x00000023, 0x0004002b,
+    0x0000000c, 0x00000025, 0x3f800000, 0x0004002b, 0x0000000c, 0x00000026, 0x00000000, 0x0005002c,
+    0x00000021, 0x00000027, 0x00000025, 0x00000026, 0x0005002c, 0x00000021, 0x00000028, 0x00000026,
+    0x00000025, 0x00040017, 0x00000029, 0x0000000c, 0x00000004, 0x00040020, 0x0000002c, 0x0000000c,
+    0x00000006, 0x00040017, 0x0000002e, 0x00000006, 0x00000003, 0x0004002b, 0x00000006, 0x0000002f,
+    0x00000001, 0x0006002c, 0x0000002e, 0x00000030, 0x0000002f, 0x0000002f, 0x0000002f, 0x00050036,
+    0x00000002, 0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005, 0x00050041, 0x00000013,
+    0x00000014, 0x00000011, 0x00000012, 0x0004003d, 0x0000000d, 0x00000015, 0x00000014, 0x00050041,
+    0x0000001c, 0x0000001d, 0x0000001a, 0x0000001b, 0x0004003d, 0x00000016, 0x0000001e, 0x0000001d,
+    0x00050056, 0x0000001f, 0x00000020, 0x00000015, 0x0000001e, 0x00080058, 0x00000029, 0x0000002a,
+    0x00000020, 0x00000024, 0x00000004, 0x00000027, 0x00000028, 0x0006000c, 0x00000006, 0x0000002b,
+    0x00000001, 0x00000037, 0x0000002a, 0x00050041, 0x0000002c, 0x0000002d, 0x00000009, 0x0000000b,
+    0x0003003e, 0x0000002d, 0x0000002b, 0x000100fd, 0x00010038,
+};
+
+static void sample_border(replay *r, uint32_t expected, uint32_t *gradient, uint32_t sampler)
 {
+    uint32_t gradient_code[sizeof gradient_spv / sizeof gradient_spv[0]];
+    if (gradient) {
+        memcpy(gradient_code, gradient_spv, sizeof gradient_code);
+        for (size_t i = 5; i < sizeof gradient_code / sizeof gradient_code[0]; i += gradient_code[i] >> 16) {
+            if (gradient_code[i] == 0x0004002bu && gradient_code[i + 2] == 0x17)
+                gradient_code[i + 3] = sampler + 1;
+            if (gradient_code[i] == 0x0004002bu && gradient_code[i + 2] == 0x1b)
+                gradient_code[i + 3] = sampler;
+        }
+    }
     VkDescriptorSetLayout tex = nvn_texset_layout();
     VkDescriptorSet tex_set = nvn_texset();
     VkDescriptorSetLayoutBinding ob = { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL };
@@ -106,8 +155,8 @@ static void sample_border(replay *r, uint32_t expected)
     VkPipelineLayout pl;
     CHECK_EQ(VK(vkCreatePipelineLayout)(g.dev, &pli, NULL, &pl), VK_SUCCESS);
     VkShaderModuleCreateInfo smi = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-                                     .codeSize = sizeof border_spv,
-                                     .pCode = border_spv };
+                                     .codeSize = gradient ? sizeof gradient_spv : sizeof border_spv,
+                                     .pCode = gradient ? gradient_code : border_spv };
     VkShaderModule sm;
     CHECK_EQ(VK(vkCreateShaderModule)(g.dev, &smi, NULL, &sm), VK_SUCCESS);
     VkComputePipelineCreateInfo cpi = { .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
@@ -146,10 +195,14 @@ static void sample_border(replay *r, uint32_t expected)
     CHECK(nvn_vk_flush(r));
     uint32_t out[4];
     memcpy(out, result.map, sizeof out);
-    CHECK_EQ(out[0], expected);
-    CHECK_EQ(out[1], 0xf1234567u);
-    CHECK_EQ(out[2], 1);
-    CHECK_EQ(out[3], 0);
+    if (gradient) {
+        *gradient = out[0];
+    } else {
+        CHECK_EQ(out[0], expected);
+        CHECK_EQ(out[1], 0xf1234567u);
+        CHECK_EQ(out[2], 1);
+        CHECK_EQ(out[3], 0);
+    }
     nvn_vk_staging_free(&result);
     VK(vkDestroyDescriptorPool)(g.dev, pool, NULL);
     VK(vkDestroyPipeline)(g.dev, pipe, NULL);
@@ -165,6 +218,8 @@ static uint64_t sample_loader(rl_ctx *c, uint8_t *mem)
     c->x[0] = !strcmp(name, "nvnSamplerBuilderGetWrapMode") ? 0x8000100
               : !strcmp(name, "nvnSamplerBuilderGetMinMagFilter") ? 0x8000300
               : !strcmp(name, "nvnSamplerBuilderGetCompare") ? 0x8000400
+              : strstr(name, "GetLodClamp") ? 0x8000600
+              : strstr(name, "GetMaxAnisotropy") ? 0x8000700
               : strstr(name, "GetBorderColor") ? 0x8000500 : 0x8000200;
     return c->x[30];
 }
@@ -180,7 +235,7 @@ static uint64_t sample_get(rl_ctx *c, uint8_t *mem)
 static uint64_t sample_filter(rl_ctx *c, uint8_t *mem)
 {
     rl_st32(mem, c->x[1], mem[c->x[0]]);
-    rl_st32(mem, c->x[2], mem[c->x[0]]);
+    rl_st32(mem, c->x[2], mem[c->x[0]] & 1u);
     return c->x[30];
 }
 
@@ -205,6 +260,20 @@ static uint64_t sample_other(rl_ctx *c, uint8_t *mem)
     return c->x[30];
 }
 
+static uint64_t sample_lod(rl_ctx *c, uint8_t *mem)
+{
+    rl_st32(mem, c->x[1], 0);
+    rl_st32(mem, c->x[2], 0x41000000u); /* 8.0f */
+    return c->x[30];
+}
+
+static uint64_t sample_aniso(rl_ctx *c, uint8_t *mem)
+{
+    memset(&c->v[0], 0, sizeof c->v[0]);
+    memcpy(&c->v[0], mem + c->x[0] + 20, sizeof(float));
+    return c->x[30];
+}
+
 TEST(nvn_custom_border_filters_each_tap_and_compares_before_filtering)
 {
     CHECK_EQ(rl_hos_init(NULL), 0);
@@ -212,13 +281,14 @@ TEST(nvn_custom_border_filters_each_tap_and_compares_before_filtering)
     CHECK(c);
     nvn_probes probes;
     /* This shader statically indexes the optional second descriptor bank. */
-    if (!nvn_vk_probes(&probes) || !g.integer_sampler_bank)
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("integer sampler bank", g.integer_sampler_bank))
         return;
     CHECK(nvn_texset_layout());
     static const rl_fn_entry entries[] = { { 0x8000000, 4, 0, sample_loader }, { 0x8000100, 4, 0, sample_get },
                                            { 0x8000200, 4, 0, sample_other }, { 0x8000300, 4, 0, sample_filter },
-                                           { 0x8000400, 4, 0, sample_compare }, { 0x8000500, 4, 0, sample_color } };
-    static const rl_unit unit = { .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 6,
+                                           { 0x8000400, 4, 0, sample_compare }, { 0x8000500, 4, 0, sample_color },
+                                           { 0x8000600, 4, 0, sample_lod }, { 0x8000700, 4, 0, sample_aniso } };
+    static const rl_unit unit = { .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 8,
                                   .fns = entries, .name = "sampler-getters", .flags = RL_UNIT_HOST };
     const rl_unit *u = &unit;
     CHECK_EQ(rl_units_register(&u, 1), 0);
@@ -244,7 +314,12 @@ TEST(nvn_custom_border_filters_each_tap_and_compares_before_filtering)
     for (unsigned i = 0; i < 3; i++) {
         d.format = formats[i];
         d.offset = 0x4000 + i * 0x1000;
+        d.levels = i ? 1 : 3;
+        d.flags = i ? 1u << 4 : 0;
+        d.stride = i ? 32 : 0;
         CHECK(nvn_tex_layout(&d));
+        if (!i)
+            memset(mem + base + d.offset + d.level_offset[1], 255, d.size - d.level_offset[1]);
         CHECK(nvn_texture_record(tex + i * 16, &d, NULL));
         CHECK_EQ(nvn_proc_call(c, mem, "nvnTexturePoolRegisterTexture", (uint64_t[]){ 0, 5 + i, tex + i * 16, 0 }, 4, NULL), RL_OK);
     }
@@ -265,6 +340,64 @@ TEST(nvn_custom_border_filters_each_tap_and_compares_before_filtering)
         }
         CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
         /* Half of the footprint comes from the zero first texel; the other half is border. */
-        sample_border(&r, pass == 1 ? 32 : 64);
+        sample_border(&r, pass == 1 ? 32 : 64, NULL, 0);
+    }
+
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("video.anisotropy", "4"), RL_SETTING_OK);
+    VkPhysicalDeviceProperties props;
+    VK(vkGetPhysicalDeviceProperties)(g.phys, &props);
+    VkPhysicalDeviceFeatures features;
+    VK(vkGetPhysicalDeviceFeatures)(g.phys, &features);
+    const float cap = features.samplerAnisotropy ? props.limits.maxSamplerAnisotropy : 1.0f;
+    static const struct {
+        uint8_t filter, compare;
+        float guest, desired;
+    } cases[] = { { 5, 0, 1, 4 }, { 3, 0, 8, 8 }, { 5, 0, 32, 32 }, { 0, 0, 1, 1 },
+                  { 5, 1, 1, 1 }, { 1, 0, 1, 1 } };
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        mem[builder] = cases[i].filter;
+        mem[builder + 1] = cases[i].compare;
+        memset(mem + builder + 4, 0, 16);
+        memcpy(mem + builder + 20, &cases[i].guest, sizeof(float));
+        uint64_t obj = base + 0xb00 + 128u * i;
+        CHECK_EQ(nvn_proc_call(c, mem, "nvnSamplerInitialize", (uint64_t[]){ obj, builder }, 2, NULL), RL_OK);
+        CHECK_EQ(nvn_proc_call(c, mem, "nvnSamplerPoolRegisterSampler", (uint64_t[]){ 0, 303 + i, obj }, 3, NULL), RL_OK);
+        CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+        nvn_sampler_info info;
+        CHECK(nvn_texset_sampler_info(303 + i, &info));
+        float desired = cases[i].desired < cap ? cases[i].desired : cap;
+        CHECK_EQ(info.ci.anisotropyEnable, desired > 1.0f);
+        CHECK(info.ci.maxAnisotropy == desired);
+    }
+    static const struct { const char *setting; float guest, wanted; } gradient_cases[] = {
+        {"0", 1, 1}, {"0", 4, 4}, {"4", 1, 4}, {"16", 1, 16}, {"0", 1, 1},
+    };
+    uint32_t measured[sizeof gradient_cases / sizeof gradient_cases[0]];
+    for (unsigned i = 0; i < sizeof gradient_cases / sizeof gradient_cases[0]; i++) {
+        CHECK_EQ(rl_settings_set("video.anisotropy", gradient_cases[i].setting), RL_SETTING_OK);
+        mem[builder] = 5;
+        mem[builder + 1] = 0;
+        memcpy(mem + builder + 4, (float[]){1, 1, 1, 1}, 16);
+        memcpy(mem + builder + 20, &gradient_cases[i].guest, sizeof(float));
+        uint64_t obj = base + 0xe00 + 128u * i;
+        uint32_t id = 320 + i;
+        CHECK_EQ(nvn_proc_call(c, mem, "nvnSamplerInitialize", (uint64_t[]){obj, builder}, 2, NULL), RL_OK);
+        CHECK_EQ(nvn_proc_call(c, mem, "nvnSamplerPoolRegisterSampler", (uint64_t[]){0, id, obj}, 3, NULL), RL_OK);
+        CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+        nvn_sampler_info info;
+        CHECK(nvn_texset_sampler_info(id, &info));
+        float wanted = gradient_cases[i].wanted < cap ? gradient_cases[i].wanted : cap;
+        CHECK_EQ(info.ci.anisotropyEnable, wanted > 1.0f);
+        CHECK(info.ci.maxAnisotropy == wanted);
+        sample_border(&r, 0, &measured[i], id);
+        t_note("anisotropy fixture %u: factor %.1f, red %u\n", i, info.ci.maxAnisotropy, measured[i] & 255);
+    }
+    CHECK_EQ(measured[0] & 255, 255);
+    CHECK_EQ(measured[4], measured[0]);
+    CHECK_EQ(measured[1], measured[2]);
+    if (g.device_on_cpu && cap >= 4) {
+        CHECK((measured[2] & 255) < 128);
+        CHECK((measured[3] & 255) < 128);
     }
 }

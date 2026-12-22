@@ -19,6 +19,16 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
+
+/** @brief A copied display timeline entry; the platform callback owns its source. */
+typedef struct { int64_t id, expected, deadline; } rl_fg_target;
+/** @brief Only admit a transaction in the final refresh before its latch deadline. */
+const rl_fg_target *rl_fg_target_for(const rl_fg_target *slots, size_t count, int64_t now, int64_t due);
+/** @brief The successor of a layer's previous display time: the first refresh at or after `previous + period` whose latch
+ * is still ahead, so the arrival phase inside a refresh cannot move a 30 Hz source between 3, 4 and 5 refreshes.
+ * NULL while that latch is more than one refresh away (wait), or without a previous time. */
+const rl_fg_target *rl_fg_target_after(const rl_fg_target *slots, size_t count, int64_t now, int64_t previous, int64_t period);
 
 /** @brief Choices of `video.frame_generation`: off, auto, then 2x (index 2): the index is the count shown. */
 enum { RL_FG_OFF, RL_FG_AUTO, RL_FG_CHOICES = 3 };
@@ -32,7 +42,7 @@ enum { RL_FG_OFF, RL_FG_AUTO, RL_FG_CHOICES = 3 };
 /** @brief Why the next FidelityFX dispatch has to seed its history from the previous picture. */
 typedef enum rl_fg_break {
     RL_FG_CONTINUE, RL_FG_START, RL_FG_HITCH, RL_FG_NO_FIELD, RL_FG_SIZE, RL_FG_FAILED, RL_FG_SOURCE,
-    RL_FG_MISSED, RL_FG_BREAKS
+    RL_FG_MISSED, RL_FG_HUD, RL_FG_BREAKS
 } rl_fg_break;
 
 /** @brief A skip is not a reset: a run of skipped pairs leads to at most one re-seed. */
@@ -108,6 +118,19 @@ typedef struct rl_fg_pacer {
 /** @brief Minimum spacing of both presents in a pair; zero until the window fills or on a hitch. */
 int64_t rl_fg_interval(rl_fg_pacer *p, int64_t completed);
 
+/** @brief Hint the source rate even before the OS switches to a compatible refresh mode. */
+uint32_t rl_fg_source_hint(uint32_t hz, uint32_t shown, bool fixed);
+/** @brief Earliest requested display time, allowing for rendering and composition. */
+int64_t rl_fg_display_time(int64_t last, int64_t now, int64_t refresh, uint32_t hz);
+/** @brief Refine a nominal refresh period from two completed display timestamps. */
+int64_t rl_fg_observed_tick(int64_t nominal, int64_t previous, int64_t actual);
+/** @brief Choose a display slot on a sampled Android timeline, or zero without a usable deadline. */
+int64_t rl_fg_timeline_slot(int64_t last, int64_t now, int64_t refresh, uint32_t hz, int64_t display, int64_t deadline);
+/** @brief Whether source timing avoids dropping pictures near a whole display divisor. */
+bool rl_fg_near_divisor(int64_t frame, int64_t refresh, uint32_t shown);
+/** @brief Next fixed-source slot, or zero for incompatible rates. Re-anchor after a missed period. */
+int64_t rl_fg_source_slot(int64_t last, int64_t now, int64_t refresh, uint32_t hz);
+
 /** @brief Host clock: variable refresh is ready-driven (0); fixed displays sample on vblanks. */
 int64_t rl_fg_display_period(int64_t frame, int64_t refresh, uint32_t shown, bool variable);
 
@@ -121,12 +144,27 @@ int64_t rl_fg_period(int64_t frame, int64_t refresh, uint32_t shown);
  * Returns sample times on the source timeline and their fractional positions between the two inputs. */
 uint32_t rl_fg_grid(int64_t *next, int64_t now, int64_t gap, int64_t period, int64_t *due, float *phase);
 
+int64_t rl_fg_align(int64_t delay, int64_t due, int64_t flip, int64_t refresh, bool flips);
+
+#define RL_FG_FIFO_WINDOW 9u
+
+typedef struct rl_fg_fifo {
+    int64_t gaps[RL_FG_FIFO_WINDOW], last, period, retry_at;
+    unsigned cursor, count, slow, healthy;
+    bool probing;
+} rl_fg_fifo;
+
+bool rl_fg_fifo_update(rl_fg_fifo *f, bool fifo, int64_t at, int64_t period);
+
 /**
  * @brief How many frames a set shows for one game frame (its made frames plus the game's): the choice's count for
  * 2x; for auto, one for each refresh (refresh_ns, 0 for 60 Hz) the game frame (frame_ns, its smoothed time)
  * spans, rounded, at most 8; 1 (none made) for off, an unknown frame time or a game at or above the refresh.
  */
 uint32_t rl_fg_shown(uint32_t choice, int64_t frame_ns, int64_t refresh_ns);
+
+/** @brief Auto multiplier at the last measured frame rate, or zero before a frame. */
+uint32_t rl_fg_auto_multiplier(void);
 
 /**
  * @brief How much later than the game frame's own time a set is shown, so its first made frame is not due before the
@@ -142,10 +180,6 @@ void rl_fg_dues(int64_t last, int64_t now, int64_t lead, uint32_t shown, int64_t
 
 /** @brief The smoothed game frame time: an eighth of the way to sample, samples clamped to 2 to 100 ms; 0 starts it. */
 int64_t rl_fg_smooth(int64_t avg, int64_t sample);
-
-
-
-
 
 /** @brief The most frames a set shows (its game frame included): 2, FidelityFX makes the frame half-way only. */
 uint32_t rl_fg_most(void);
@@ -168,6 +202,7 @@ typedef struct rl_fg_frame {
     uint64_t image;
     int32_t format;
     uint32_t width, height;
+    uint64_t hud_field;
 } rl_fg_frame;
 
 /**

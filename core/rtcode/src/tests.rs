@@ -129,6 +129,7 @@ impl Decoder for Toy {
                     },
                 )
             }
+            11 => k.jump(4, next.wrapping_add(u64::from(b) * 4)),
             7 => {
                 let x = k.get(r(a));
                 let z = k.konst(Width::W32, 0);
@@ -162,6 +163,7 @@ struct Fake {
     log: Vec<String>,
     polls: u32,
     direct: bool,
+    slow_repairs: bool,
 }
 
 impl GuestMemory for Fake {
@@ -215,6 +217,7 @@ impl Fake {
             log: Vec::new(),
             polls: 0,
             direct: false,
+            slow_repairs: false,
         }
     }
 
@@ -316,11 +319,18 @@ impl Host for H<'_> {
 
     fn slow(&mut self, code: u32, pc: u64, _insn: u64) -> Step {
         self.0.log.push(format!("slow {code} at {pc:#x}"));
+        if self.0.slow_repairs {
+            self.0.put(pc + 4, &[[1, 2, 9, 0]]);
+        }
         Step::Continue
     }
 
     fn stop(&mut self, pc: u64, why: &Stop) {
         self.0.log.push(format!("stop at {pc:#x}: {why:?}"));
+    }
+
+    fn compiles(&mut self) -> bool {
+        true
     }
 
     fn direct(&self) -> bool {
@@ -396,7 +406,36 @@ fn a_loop_reuses_its_traces() {
     assert_eq!(f.regs[0], 0);
     assert_eq!(f.regs[2], 55);
     assert_eq!(f.log.iter().filter(|l| l.starts_with("trap 1")).count(), 10);
-    assert_eq!(e.stats.traces.load(Ordering::Relaxed), 4);
+    // The loop branch now includes the exit trap on its not-taken path.
+    assert_eq!(e.stats.traces.load(Ordering::Relaxed), 3);
+}
+
+#[test]
+fn a_page_write_reuses_only_traces_whose_bytes_are_unchanged() {
+    let mut f = Fake::new();
+    f.put(0x200, &[[1, 0, 1, 0], [5, 0, 0, 0]]);
+    let e = engine();
+    assert_eq!(run(&e, &mut f, 0x200), Exit::Pending);
+    assert_eq!(f.regs[0], 1);
+
+    f.host_write(0x2f0, &[7]);
+    assert_eq!(f.gens[2], 1, "the same page was invalidated");
+    assert_eq!(run(&e, &mut f, 0x200), Exit::Pending);
+    assert_eq!(f.regs[0], 1);
+    assert_eq!(
+        e.stats.traces.load(Ordering::Relaxed),
+        1,
+        "identical bytes reuse the trace"
+    );
+    assert!(
+        f.watched[2],
+        "the trace is protected against the next write"
+    );
+
+    f.host_write(0x202, &[2]);
+    assert_eq!(run(&e, &mut f, 0x200), Exit::Pending);
+    assert_eq!(f.regs[0], 2, "changed byte must execute fresh code");
+    assert_eq!(e.stats.traces.load(Ordering::Relaxed), 2);
 }
 
 #[test]
@@ -412,6 +451,92 @@ fn rewritten_code_is_decoded_again() {
     assert_eq!(e.stats.stale.load(Ordering::Relaxed), 1);
     assert_eq!(run(&e, &mut f, 0x200), Exit::Pending);
     assert_eq!(e.stats.traces.load(Ordering::Relaxed), 2);
+}
+
+struct OneJump;
+
+impl Compiler for OneJump {
+    fn compile(&self, blocks: &[Block]) -> Option<Box<dyn Native>> {
+        assert_eq!(blocks.len(), 1);
+        Some(Box::new(OneJump))
+    }
+}
+
+impl Native for OneJump {
+    fn run(&self, _: &mut [u128], _: &mut dyn Host, _: u64) -> NativeExit {
+        NativeExit::End(0, 0xFFFF_FFF0)
+    }
+}
+
+#[test]
+fn profile_counts_three_entries_and_one_compile_and_is_opt_in() {
+    let mut f = Fake::new();
+    f.regs[0] = 0xFFFF_FFF0;
+    f.put(0x200, &[[4, 0, 0, 0]]);
+    let e = engine().with_compiler(Box::new(OneJump)).with_profile();
+    for _ in 0..3 {
+        assert_eq!(run(&e, &mut f, 0x200), Exit::At(0xFFFF_FFF0));
+    }
+    assert_eq!(e.stats.compiled.load(Ordering::Relaxed), 1);
+    let profile = e.profile();
+    assert_eq!(profile.len(), 1);
+    let trace = &profile[0];
+    assert_eq!((trace.pc, trace.entries, trace.ran), (0x200, 3, 3));
+    assert!(trace.compiled && !trace.replaced);
+    assert!(trace.compile_ns.is_some());
+
+    let silent = engine().with_compiler(Box::new(OneJump));
+    assert_eq!(run(&silent, &mut f, 0x200), Exit::At(0xFFFF_FFF0));
+    assert_eq!(silent.stats.compiled.load(Ordering::Relaxed), 1);
+    assert!(silent.profile().is_empty());
+}
+
+#[test]
+fn a_profile_counts_each_traces_entries_and_replacements() {
+    let mut f = Fake::new();
+    f.put(0x200, &[[1, 0, 1, 0], [5, 0, 0, 0]]);
+    let e = engine().with_profile();
+    assert_eq!(run(&e, &mut f, 0x200), Exit::Pending);
+    f.host_write(0x200, &[1, 0, 2, 0]);
+    assert_eq!(run(&e, &mut f, 0x200), Exit::Pending);
+    assert_eq!(run(&e, &mut f, 0x200), Exit::Pending);
+    let p = e.profile();
+    assert_eq!(p.len(), 2);
+    assert_eq!(
+        (p[0].pc, p[0].insns, p[0].entries, p[0].replaced),
+        (0x200, 2, 1, true)
+    );
+    assert_eq!((p[1].pc, p[1].entries, p[1].replaced), (0x200, 2, false));
+    assert!(!p[0].compiled && p[0].compile_ns.is_none());
+    assert_eq!(e.try_profile(), Some(p));
+    let _held = e.cache.lock().unwrap();
+    assert!(e.try_profile().is_none());
+}
+
+#[test]
+fn a_region_follows_direct_jumps_but_exits_at_the_page_boundary() {
+    let mut f = Fake::new();
+    f.put(0x200, &[[1, 0, 1, 0], [11, 0, 2, 0]]);
+    f.put(0x208, &[[1, 0, 99, 0]]);
+    f.put(0x210, &[[1, 1, 2, 0], [11, 0, 58, 0]]);
+    f.put(0x300, &[[2, 2, 0, 1], [5, 0, 0, 0]]);
+    let e = engine().with_profile();
+    assert_eq!(run(&e, &mut f, 0x200), Exit::Pending);
+    assert_eq!(f.regs[..3], [1, 2, 3]);
+    assert_eq!(
+        e.profile()
+            .iter()
+            .map(|t| (t.pc, t.insns))
+            .collect::<Vec<_>>(),
+        [(0x200, 4), (0x300, 2)]
+    );
+    f.host_write(0x208, &[1, 0, 98, 0]);
+    assert_eq!(run(&e, &mut f, 0x200), Exit::Pending);
+    assert_eq!(e.stats.kept.load(Ordering::Relaxed), 1);
+    f.host_write(0x210, &[1, 1, 5, 0]);
+    assert_eq!(run(&e, &mut f, 0x200), Exit::Pending);
+    assert_eq!(f.regs[..3], [1, 5, 6]);
+    assert_eq!(e.profile().len(), 3);
 }
 
 #[test]
@@ -545,4 +670,84 @@ fn direct_builds_call_lifted_code_and_return_to_it() {
         ["call 0x10"],
         "a tail call is a call that returns for the code"
     );
+}
+
+#[test]
+fn review_checked_repair() {
+    let mut f = Fake::new();
+    f.checked[2] = true;
+    f.put(0x200, &[[1, 0, 1, 0], [0xee, 0, 0, 0], [5, 0, 0, 0]]);
+    let e = engine();
+    assert_eq!(run(&e, &mut f, 0x200), Exit::Pending);
+    f.mem[0x204..0x208].copy_from_slice(&[1, 0, 9, 0]);
+    assert_eq!(run(&e, &mut f, 0x200), Exit::Pending);
+    assert_eq!(f.regs[0], 9);
+}
+struct ReviewGuard;
+impl Compiler for ReviewGuard {
+    fn compile(&self, blocks: &[Block]) -> Option<Box<dyn Native>> {
+        if blocks[0].pc == 0x200 {
+            Some(Box::new(ReviewGuard))
+        } else {
+            None
+        }
+    }
+}
+impl Native for ReviewGuard {
+    fn run(&self, regs: &mut [u128], _: &mut dyn Host, _: u64) -> NativeExit {
+        regs[1] = 1;
+        NativeExit::Guard(1, 9)
+    }
+}
+#[test]
+fn review_guard_count() {
+    let mut f = Fake::new();
+    f.put(
+        0x200,
+        &[[1, 1, 1, 0], [7, 1, 0, 0], [1, 2, 3, 0], [5, 0, 0, 0]],
+    );
+    let e = engine().with_compiler(Box::new(ReviewGuard)).with_profile();
+    assert_eq!(run(&e, &mut f, 0x200), Exit::Pending);
+    assert_eq!(f.regs[2], 3);
+    assert_eq!(e.stats.native_insns.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn repaired_first_instruction_on_checked_page_is_decoded_again() {
+    let mut f = Fake::new();
+    f.checked[2] = true;
+    f.put(0x200, &[[0xee, 0, 0, 0], [5, 0, 0, 0]]);
+    let e = engine();
+    assert_eq!(run(&e, &mut f, 0x200), Exit::Pending);
+    f.put(0x200, &[[1, 0, 9, 0]]);
+    assert_eq!(run(&e, &mut f, 0x200), Exit::Pending);
+    assert_eq!(f.regs[0], 9);
+}
+
+#[test]
+fn opening_the_next_page_repairs_a_short_decode() {
+    let mut f = Fake::new();
+    f.kinds[3] = Kind::None;
+    f.put(0x2fa, &[[1, 0, 1, 0], [1, 0, 9, 0], [5, 0, 0, 0]]);
+    let e = engine();
+    assert_eq!(run(&e, &mut f, 0x2fa), Exit::Pending);
+    assert_eq!(f.regs[0], 1);
+    f.kinds[3] = Kind::Run;
+    assert_eq!(run(&e, &mut f, 0x2fa), Exit::Pending);
+    assert_eq!(f.regs[0], 9);
+}
+
+#[test]
+fn slow_guard_rechecks_a_repaired_fallthrough() {
+    for e in [engine(), engine().with_compiler(Box::new(ReviewGuard))] {
+        let mut f = Fake::new();
+        f.checked[2] = true;
+        f.slow_repairs = true;
+        f.put(
+            0x200,
+            &[[1, 1, 1, 0], [7, 1, 0, 0], [0xee, 0, 0, 0], [5, 0, 0, 0]],
+        );
+        assert_eq!(run(&e, &mut f, 0x200), Exit::Pending);
+        assert_eq!(f.regs[2], 9);
+    }
 }

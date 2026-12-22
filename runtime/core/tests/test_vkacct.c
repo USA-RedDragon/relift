@@ -291,6 +291,49 @@ TEST(vkacct_equal_handles_at_one_call_site_keep_separate_device_totals)
     equal_handles(0xaa);
 }
 
+TEST(vkacct_equal_handles_survive_table_growth_and_retire_in_reverse_device_order)
+{
+    enum { pairs = 4096 };
+    setup(1, 1);
+    rlvk_gipa_fn gipa = (rlvk_gipa_fn)rl_vkacct_wrap_gipa((void *)(uintptr_t)f_gipa);
+    void_fn (RLVK_CALL *gdpa)(rlvk_handle, const char *);
+    void *raw = gipa(0, "vkGetDeviceProcAddr");
+    memcpy(&gdpa, &raw, sizeof gdpa);
+    create_fn make2 = (create_fn)gdpa(2, "vkCreateBuffer");
+    destroy_fn drop2 = (destroy_fn)gdpa(2, "vkDestroyBuffer");
+    static rlvk_handle handles[pairs];
+    for (unsigned i = 0; i < pairs; i++) {
+        rlvk_buffer_create_info bi = { .size = 64 };
+        uint64_t seed = next_handle;
+        rl_vkacct_from(0xab);
+        CHECK_EQ(V.cbuf(1, &bi, NULL, &handles[i]), RLVK_SUCCESS);
+        next_handle = seed;
+        bi.size = 128;
+        rlvk_handle other;
+        rl_vkacct_from(0xab);
+        CHECK_EQ(make2(2, &bi, NULL, &other), RLVK_SUCCESS);
+        CHECK_EQ(other, handles[i]);
+    }
+    CHECK_EQ(rl_vkacct_sites(), 2);
+    rl_vkacct_tick(RL_VKACCT_FROM_GUEST);
+    for (unsigned device = 2; device; device--) {
+        destroy_fn drop = device == 2 ? drop2 : V.dbuf;
+        for (unsigned i = pairs; i; i--)
+            drop(device, handles[i - 1], NULL);
+        for (unsigned k = 1; k <= 2; k++) {
+            rl_vkacct_site_stats s;
+            CHECK(rl_vkacct_site_get(k - 1, &s));
+            CHECK_EQ(s.device, k);
+            CHECK_EQ(s.at, 0xab);
+            CHECK_EQ(s.made, pairs);
+            CHECK_EQ(s.gone, k >= device ? pairs : 0);
+            CHECK_EQ(s.bytes, 64u * k * pairs);
+        }
+        rl_vkacct_tick(RL_VKACCT_FROM_GUEST);
+    }
+    done();
+}
+
 TEST(vkacct_a_wrapper_above_names_its_own_caller)
 {
     setup(10, 1);

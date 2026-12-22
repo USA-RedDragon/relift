@@ -7,58 +7,26 @@ static void observed_copy(gx_memory, const gx_source *);
 #include "../run/gxresident.h"
 #include <assert.h>
 #include <relift/settings.h>
-#include <signal.h>
+#include <fcntl.h>
 #include <sys/mman.h>
-#include "relift/window.h"
-/* No window, input, capture UI or process-wide fault handler in this test. */
-const rl_window_backend *rl_window_backend_current(void) { return NULL; }
-const rl_window_backend *rl_offscreen_backend(void) { return NULL; }
-void rl_offscreen_wsi(rlvk_dev *d) { (void)d; }
-void rl_input_declare(void) {}
-void rl_input_measure_watch(void) {}
-void rl_mouse_declare(void) {}
-void rl_presets_start(void) {}
-void rl_pipeline_list_start(void) {}
-void rl_driver_cache_setup(void) {}
-bool rl_dlss_installed(char *s, size_t n)
-{
-    (void)s;
-    (void)n;
-    return false;
-}
-bool rl_ports_apply_setting(const char *key, const char *value)
-{
-    (void)key;
-    (void)value;
-    return false;
-}
-bool rl_ports_valid_binding(const char *s)
-{
-    (void)s;
-    return false;
-}
-const char *rl_upscale_name(uint32_t choice)
-{
-    (void)choice;
-    return "off";
-}
-void rl_sleep_ns(uint64_t ns)
-{
-    (void)ns;
-    abort();
-}
+
 static rl_fault_hook *stamp_fault;
-bool rl_fault_installed(void) { return true; }
-bool rl_fault_add_hook(rl_fault_hook *h)
+bool __wrap_rl_fault_installed(void);
+bool __wrap_rl_fault_add_hook(rl_fault_hook *h);
+int __wrap_rl_vm_host_access(rl_vm *v, uint64_t a, uint64_t n, bool on);
+int __wrap_rl_vm_host_watch(rl_vm *v, uint64_t a, uint64_t n, bool watch);
+
+bool __wrap_rl_fault_installed(void) { return true; }
+bool __wrap_rl_fault_add_hook(rl_fault_hook *h)
 {
     stamp_fault = h;
     return true;
 }
-int rl_vm_host_access(rl_vm *v, uint64_t a, uint64_t n, bool on)
+int __wrap_rl_vm_host_access(rl_vm *v, uint64_t a, uint64_t n, bool on)
 {
     return mprotect(v->base + a, n, on ? PROT_READ | PROT_WRITE : PROT_NONE);
 }
-int rl_vm_host_watch(rl_vm *v, uint64_t a, uint64_t n, bool watch)
+int __wrap_rl_vm_host_watch(rl_vm *v, uint64_t a, uint64_t n, bool watch)
 {
     return mprotect(v->base + a, n, watch ? PROT_READ : PROT_READ | PROT_WRITE);
 }
@@ -221,8 +189,8 @@ static void run_case(rl_gxvk *g, rlfl *fl, rlfl_texture_views_v1 cfg, uint8_t *f
         if (!mode) {
             memcpy(reference, pixels, sizeof pixels);
             size_t coloured = 0;
-            for (size_t i = 0; i < sizeof pixels; i += 4)
-                coloured += pixels[i] || pixels[i + 1] || pixels[i + 2];
+            for (size_t p = 0; p < sizeof pixels; p += 4)
+                coloured += pixels[p] || pixels[p + 1] || pixels[p + 2];
             printf("coloured=%zu\n", coloured);
             assert(coloured);
         } else
@@ -514,19 +482,10 @@ static void RLVK_CALL check_destroy_buffer(rlvk_handle d, rlvk_handle b, const v
     real_dev->vkDestroyBuffer(d, b, a);
 }
 
-/* Installed only around the live resolve, after proving both batch outcomes. */
-static void expected_copy_abort(int sig)
-{
-    static const char message[] = "older snapshot: fail-stop after later device loss\n";
-    (void)write(STDOUT_FILENO, message, sizeof message - 1);
-    _Exit(sig == SIGABRT ? 0 : 1);
-}
-
 static void create_failure(bool at_exit);
 
 static void resolve_after_loss(uint32_t dest, uint32_t len)
 {
-    assert(signal(SIGABRT, expected_copy_abort) != SIG_ERR);
     rl_wstamp_resolve(tracker, RL_GC_MEM1_CACHED + dest, len);
     for (uint32_t i = 0; i < len; ++i)
         if (ram[dest + i] != 255) {
@@ -746,6 +705,9 @@ static void discard_entry(rlvk_retired *entry)
 
 int main(int argc, char **argv)
 {
+    const char *device = getenv("RELIFT_VK_DEVICE");
+    if (!device)
+        device = "";
     if (argc == 3 && !strcmp(argv[2], "--public-lookup")) {
         /* Even a resolver cached before singleton creation must not expose
          * the raw completion commands via a copied instance and device. */
@@ -831,7 +793,7 @@ int main(int argc, char **argv)
             gc_load_resident(1, args);
         rl_settings_declare_runtime();
         assert(!rl_setting_bool("gpu.gc_resident"));
-        assert(!strcmp(rl_setting_str("vk.device"), ""));
+        assert(!strcmp(rl_setting_str("vk.device"), device));
         assert(!rl_settings_game());
         rl_gxvk_require();
         rl_gxvk *g = rl_gxvk_create();
@@ -859,7 +821,7 @@ int main(int argc, char **argv)
     /* File variant: isolated XDG_DATA_HOME with games/gc-test/settings.json and no flags. */
     assert(gc_load_resident(game_file ? 1 : 3, args) && rl_setting_bool(def->key));
     rl_settings_declare_runtime();
-    assert(!strcmp(rl_setting_str("vk.device"), "") && !rl_settings_game());
+    assert(!strcmp(rl_setting_str("vk.device"), device) && !rl_settings_game());
     printf("per-game setting: default off, enabled via %s\n", game_file ? "game file" : "--relift-set");
     rl_gxvk_require();
     if (fail_create) {
@@ -868,7 +830,16 @@ int main(int argc, char **argv)
     }
     rl_gxvk *g = rl_gxvk_create();
     assert(g && g->d->instance_api == RLVK_API_VERSION_1_2);
-    ram = mmap(NULL, RL_GC_MEM1_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    const char *shared_ram = getenv("RELIFT_GXVK_TEST_RAM");
+    int fd = -1;
+    if (shared_ram) {
+        fd = open(shared_ram, O_RDWR);
+        assert(fd >= 0 && !ftruncate(fd, RL_GC_MEM1_SIZE));
+    }
+    ram = mmap(NULL, RL_GC_MEM1_SIZE, PROT_READ | PROT_WRITE,
+               shared_ram ? MAP_SHARED : MAP_PRIVATE | MAP_ANONYMOUS, fd, 0);
+    if (shared_ram)
+        assert(!close(fd));
     assert(ram != MAP_FAILED);
     rl_vm vm = {.host_page = sysconf(_SC_PAGESIZE),
                 .base = (uint8_t *)((uintptr_t)ram - RL_GC_MEM1_CACHED),

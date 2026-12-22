@@ -54,7 +54,9 @@ public class MainActivity extends SDLActivity implements Runnable, OnBackInvoked
     /** The shader math the game started with (gpu.math). */
     private String launchedMath;
     private Displays displays;
+    private SecondScreen second;
     private DisplayManager.DisplayListener watch;
+    private boolean visible;
     private boolean resumed;
 
     @Override
@@ -62,6 +64,7 @@ public class MainActivity extends SDLActivity implements Runnable, OnBackInvoked
         super.onCreate(state);
         drivers = new Drivers(this);
         displays = new Displays(this);
+        second = new SecondScreen(this, displays);
         ui = new Ui(this, drivers, this, false);
         applyOrientation();
         watch = new DisplayManager.DisplayListener() {
@@ -77,6 +80,7 @@ public class MainActivity extends SDLActivity implements Runnable, OnBackInvoked
 
             @Override
             public void onDisplayChanged(int id) {
+                displayEvent();
             }
         };
         getSystemService(DisplayManager.class).registerDisplayListener(watch, null);
@@ -100,8 +104,20 @@ public class MainActivity extends SDLActivity implements Runnable, OnBackInvoked
     }
 
     private void displayEvent() {
+        syncSecondScreen();
         displays.sync();
         applyOrientation();
+    }
+
+    void syncSecondScreen() {
+        second.sync(visible, resumed);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        visible = true;
+        second.startWatching();
     }
 
     @Override
@@ -141,7 +157,16 @@ public class MainActivity extends SDLActivity implements Runnable, OnBackInvoked
     }
 
     @Override
+    protected void onStop() {
+        visible = false;
+        second.stopWatching();
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
+        visible = false;
+        second.stopWatching();
         if (watch != null) {
             getSystemService(DisplayManager.class).unregisterDisplayListener(watch);
         }
@@ -371,6 +396,7 @@ public class MainActivity extends SDLActivity implements Runnable, OnBackInvoked
 
     @Override
     public void closed(int next) {
+        syncSecondScreen();
         nativeSettingsDone(next);
     }
 

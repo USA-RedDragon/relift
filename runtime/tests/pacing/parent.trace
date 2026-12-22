@@ -37,16 +37,19 @@ zero-vi: cycles=14625000 show-w=320 show-h=240 view-w=640 view-h=480 clock=26960
 sound-does-not-gate-vi: pcm-left=123 pcm-right=65080 cycles=16125000 show-w=320 show-h=240 view-w=640 view-h=480 clock=2696000000 sleep=20000000 deadline=2716000000
 [nds]
 headless: deadline=0
-first: show=1 clock=1000000000 sleep=16715279 pen-x=12 pen-y=34 deadline=1016715279
-right-on-deadline: show=1 clock=1033430558 pen-x=12 pen-y=34 deadline=1033430558
-at-reset-boundary: show=1 clock=1100291674 pen-x=12 pen-y=34 deadline=1050145837
-past-reset-boundary-by-one: show=1 clock=1117006954 sleep=16715279 pen-x=12 pen-y=34 deadline=1133722233
-clock-jumps-back: show=1 clock=1000000000 sleep=150437512 pen-x=12 pen-y=34 deadline=1150437512
-clock-jumps-forward: show=1 clock=2671527900 sleep=16715279 pen-x=12 pen-y=34 deadline=2688243179
-equal-limit: show=1 pcm-left=123 pcm-right=65080 queue=1636 pen-x=12 pen-y=34 deadline=2688243179
-above-then-below: show=1 pcm-left=123 pcm-right=65080 queue=1637 sleep=1000000 queue=1638 sleep=1000000 queue=1635 pen-x=12 pen-y=34 deadline=2688243179
-quit-during-backlog: show=1 pcm-left=123 pcm-right=65080 queue=1637 quit=1 sleep=1000000 pen-x=12 pen-y=34 exit=0 deadline=2688243179
-quit-before-queue-read: show=1 pcm-left=123 pcm-right=65080 pen-x=12 pen-y=34 exit=0 deadline=2688243179
+first: show=1 clock=1000000000 sleep=16715113 pen-x=12 pen-y=34 deadline=1016715113
+right-on-deadline: show=1 clock=1033430226 pen-x=12 pen-y=34 deadline=1033430226
+at-reset-boundary: show=1 clock=1100290678 pen-x=12 pen-y=34 deadline=1050145339
+past-reset-boundary-by-one: show=1 clock=1117005792 sleep=16715113 pen-x=12 pen-y=34 deadline=1133720905
+clock-jumps-back: show=1 clock=1000000000 sleep=150436018 pen-x=12 pen-y=34 deadline=1150436018
+clock-jumps-forward: show=1 clock=2671511300 sleep=16715113 pen-x=12 pen-y=34 deadline=2688226413
+frame-7: show=1 clock=2688226413 sleep=16715113 pen-x=12 pen-y=34 deadline=2704941526
+frame-8: show=1 clock=2704941526 sleep=16715113 pen-x=12 pen-y=34 deadline=2721656639
+frame-9: show=1 clock=2721656639 sleep=16715114 pen-x=12 pen-y=34 deadline=2738371753
+equal-limit: show=1 pcm-left=123 pcm-right=65080 queue=1636 pen-x=12 pen-y=34 deadline=2738371753
+above-then-below: show=1 pcm-left=123 pcm-right=65080 queue=1637 sleep=1000000 queue=1638 sleep=1000000 queue=1635 pen-x=12 pen-y=34 deadline=2738371753
+quit-during-backlog: show=1 pcm-left=123 pcm-right=65080 queue=1637 quit=1 sleep=1000000 pen-x=12 pen-y=34 exit=0 deadline=2738371753
+quit-before-queue-read: show=1 pcm-left=123 pcm-right=65080 pen-x=12 pen-y=34 exit=0 deadline=2738371753
 [sms]
 headless: deadline=0
 first: show-w=1 show-h=1 clock=1000000000 sleep=16688154 deadline=1016688154

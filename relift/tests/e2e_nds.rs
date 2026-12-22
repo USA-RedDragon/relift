@@ -21,9 +21,19 @@ mod tiny;
 
 use std::path::{Path, PathBuf};
 
+const FAR_COLD: bool = cfg!(all(target_os = "linux", target_arch = "x86_64"));
+
 const ARM9_C: &str = r#"
 #define R16(a) (*(volatile unsigned short *)(a))
 #define R32(a) (*(volatile unsigned *)(a))
+
+static void backup(unsigned value, unsigned hold)
+{
+    R16(0x040001A0) = hold ? 0xA040 : 0xA000;
+    R16(0x040001A2) = value;
+    while (R16(0x040001A0) & 0x80)
+        ;
+}
 
 static unsigned divide(unsigned n, unsigned d)
 {
@@ -50,6 +60,12 @@ __attribute__((section(".text.start"), noreturn)) void _start(void)
     R32(0x02100000) = answer;
     R32(0x02100004) = ticks != 0;
     R32(0x02100008) = 0xC0DE;
+    backup(0x06, 0);
+    backup(0x02, 1);
+    backup(0x12, 1);
+    backup(0x34, 1);
+    backup(0xA5, 1);
+    backup(0x5A, 0);
     while (R16(0x04000006) != 194)
         ;
     R16(0x04000102) = 0;
@@ -184,12 +200,84 @@ fn tools() -> bool {
 }
 
 #[test]
-fn two_cpus_trade_words_over_the_fifo_lifted_end_to_end() {
-    if !tools() {
-        relift_build::skip_test("clang, ld.lld or llvm-objcopy is not on PATH");
+fn wasi_runs_both_cpus_through_the_launcher() {
+    if !tools() || relift_build::find_tool("zig").is_none() {
+        relift_build::skip_test("clang, ld.lld, llvm-objcopy or zig is not on PATH");
         return;
     }
-    let root = tiny::scratch("e2e-nds-fifo");
+    let root = tiny::scratch("e2e-nds-wasi");
+    let (project, cache) = fifo_project(&root);
+    let out = tiny::relift(
+        &project,
+        &[
+            "--cache-dir",
+            &cache,
+            "-j",
+            "2",
+            "build",
+            "--target",
+            "wasm32-wasip1",
+        ],
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("in 2 units,") && stderr.contains("instructions, 0 not lifted"),
+        "{stderr}"
+    );
+    let dir = root.join("cache/projects/sample/build/wasm32-wasip1");
+    assert_eq!(
+        std::fs::read(dir.join("c/rom.bin")).unwrap(),
+        std::fs::read(root.join("fifo.nds")).unwrap()
+    );
+    for unit in ["unit0.bin", "unit1.bin"] {
+        assert!(dir.join("c").join(unit).metadata().unwrap().len() > 0);
+    }
+    let mut objects = Vec::new();
+    for item in std::fs::read_dir(dir.join("obj")).unwrap() {
+        let object = std::fs::read(item.unwrap().path()).unwrap();
+        assert!(object.starts_with(b"\0asm"));
+        objects.extend(object);
+    }
+    for symbol in ["nds9_static_", "nds7_", "rl_nds_main", "rl_nds_rom"] {
+        assert!(
+            objects
+                .windows(symbol.len())
+                .any(|s| s == symbol.as_bytes()),
+            "{symbol}"
+        );
+    }
+    let wasm = project.join("program.wasm");
+    assert!(wasm.is_file());
+    let viewer = std::fs::read_to_string(project.join("index.html")).expect("standalone DS viewer");
+    assert!(viewer.contains(r#"id="game-title""#));
+    let Some(node) = relift_build::find_tool("node") else {
+        relift_build::skip_test("node is not on PATH to run the linked DS module");
+        return;
+    };
+    if !relift_proc::command(&node)
+        .args(["-e", "process.exit(WebAssembly.Suspending ? 0 : 1)"])
+        .status()
+        .unwrap()
+        .success()
+    {
+        relift_build::skip_test("node lacks WebAssembly JSPI");
+        return;
+    }
+    // The launcher fixture checks the IPC and timer words, one stacked frame,
+    // stereo samples and ARM7 power-off (not an early EOF on the input channel).
+    let run = relift_proc::command(node)
+        .arg("../runtime/host/wasm/tests/nds.mjs")
+        .arg(wasm)
+        .output()
+        .expect("the launcher fixture runs");
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(run.status.success(), "{stdout}{stderr}");
+    println!("{stdout}");
+}
+
+fn fifo_project(root: &Path) -> (PathBuf, String) {
     let src = root.join("src");
     std::fs::create_dir_all(&src).expect("the source dir is creatable");
     let arm9 = binary(
@@ -224,7 +312,19 @@ fn two_cpus_trade_words_over_the_fifo_lifted_end_to_end() {
     let text = std::fs::read_to_string(&manifest).expect("relift.toml");
     assert!(text.contains("guest = \"nds\""), "{text}");
     let text = text.replace("peek = []", "peek = [0x02100000, 0x02100004, 0x02100008]");
+    let text = format!("{text}\n[defaults]\nsave.type = \"eeprom8k\"\n");
     relift_cache::write_if_changed(&manifest, text.as_bytes()).expect("relift.toml is writable");
+    (project, cache)
+}
+
+#[test]
+fn two_cpus_trade_words_over_the_fifo_lifted_end_to_end() {
+    if !tools() {
+        relift_build::skip_test("clang, ld.lld or llvm-objcopy is not on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-nds-fifo");
+    let (project, cache) = fifo_project(&root);
     let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{stderr}");
@@ -233,19 +333,45 @@ fn two_cpus_trade_words_over_the_fifo_lifted_end_to_end() {
         "{stderr}"
     );
     let host = root.join("cache/projects/sample/build/host");
-    let out = relift_proc::command(host.join("sample"))
-        .args([
-            "--headless",
-            "--stats",
-            "--frame-log",
-            "--max-ticks",
-            "200000000",
-        ])
-        .output()
-        .expect("the program runs");
+    if FAR_COLD {
+        let bytes = std::fs::read(host.join("sample")).expect("linked program");
+        let elf = relift_objfile::elf::parse(&bytes).expect("host ELF");
+        let section = |name: &str| {
+            elf.sections
+                .iter()
+                .find(|s| s.name == name)
+                .unwrap_or_else(|| panic!("missing {name}"))
+        };
+        let cold = section("relift_cold");
+        let bss = section(".bss");
+        assert!(cold.exec && cold.size > 0 && cold.addr >= bss.addr + bss.size);
+        assert!(section("relift_text").addr < bss.addr);
+    }
+    let run = |path: &str, chip: &str, size: usize| {
+        let save = root.join(path);
+        let out = relift_proc::command(host.join("sample"))
+            .env("RELIFT_SAVE_TYPE", chip)
+            .arg("--save")
+            .arg(&save)
+            .args([
+                "--headless",
+                "--stats",
+                "--frame-log",
+                "--max-ticks",
+                "200000000",
+            ])
+            .output()
+            .expect("the program runs");
+        assert!(out.status.success(), "{out:?}");
+        let backup = std::fs::read(save).expect("the cartridge wrote a backup");
+        assert_eq!(backup.len(), size);
+        (out, backup)
+    };
+    run("auto.sav", "auto", 131072);
+    let (out, backup) = run("backup.sav", "", 8192);
+    assert_eq!(&backup[0x1234..0x1236], &[0xA5, 0x5A]);
     let stdout = String::from_utf8_lossy(&out.stdout);
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(out.status.success(), "{stdout}{err}");
     let frame = stdout
         .lines()
         .find(|l| l.starts_with("F 1 tick="))

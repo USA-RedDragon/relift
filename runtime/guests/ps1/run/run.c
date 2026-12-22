@@ -13,7 +13,12 @@
 
 static rl_ps1_run *g_run;
 
-rl_ps1_run *rl_ps1_run_current(void) { return g_run; }
+rl_ps1_run *rl_ps1_run_current(void)
+{
+    rl_ps1_run *binding = __atomic_load_n(&g_run, __ATOMIC_ACQUIRE);
+    rl_startup_read_barrier();
+    return binding;
+}
 
 static rl_ps1 *machine(rl_ctx *c) { return c->machine; }
 
@@ -113,8 +118,19 @@ static uint64_t irq_return(rl_ctx *c, uint8_t *mem, uint64_t expected)
     return c->pc;
 }
 
-int rl_ps1_run_init(rl_ps1_run *r, rl_ps1 *m, const rl_ps1_exe *x)
+static void publish_run(void *data)
 {
+    __atomic_store_n(&g_run, data, __ATOMIC_RELEASE);
+    rl_ps1_kernel_install();
+}
+
+int rl_ps1_run_unit(rl_ps1_run *r, rl_ps1 *m, const rl_ps1_exe *x, const rl_unit *unit)
+{
+    rl_startup *tx = unit ? rl_startup_replace() : rl_startup_begin();
+    if ((unit && rl_startup_units(tx, &unit, 1) != 0) || rl_startup_defer(tx, publish_run, NULL, r) != 0) {
+        rl_startup_abort(tx);
+        return -1;
+    }
     memset(r, 0, sizeof *r);
     r->m = m;
     r->s = rl_sched_create(NULL);
@@ -122,6 +138,7 @@ int rl_ps1_run_init(rl_ps1_run *r, rl_ps1 *m, const rl_ps1_exe *x)
     r->t = rl_thread_alloc();
     if (!r->k || !r->t || rl_sched_attach(r->k, r->t) != 0) {
         rl_ps1_run_free(r);
+        rl_startup_abort(tx);
         return -1;
     }
     rl_thread_bind(r->t);
@@ -132,8 +149,6 @@ int rl_ps1_run_init(rl_ps1_run *r, rl_ps1 *m, const rl_ps1_exe *x)
     rl_ps1_write(m, RL_PS1_CACHE_CTRL, 4, 0x0001E988u);
     rl_ps1_icache_flush(m);
     rl_ps1_attach(m, r->s, r->k);
-    g_run = r;
-    rl_ps1_kernel_install();
     rl_sched_set_irq(r->k, irq_enter);
     rl_sched_set_irq_return(r->k, irq_return);
     r->c->r[28] = x->gp;
@@ -144,7 +159,12 @@ int rl_ps1_run_init(rl_ps1_run *r, rl_ps1 *m, const rl_ps1_exe *x)
     r->entry = x->pc;
     r->c->cp0_status = RL_R3000A_SR_CU2;
     rl_r3000a_cp0_sync(r->c);
-    return 0;
+    return rl_startup_commit(tx);
+}
+
+int rl_ps1_run_init(rl_ps1_run *r, rl_ps1 *m, const rl_ps1_exe *x)
+{
+    return rl_ps1_run_unit(r, m, x, NULL);
 }
 
 int rl_ps1_run_start(rl_ps1_run *r)
@@ -154,10 +174,16 @@ int rl_ps1_run_start(rl_ps1_run *r)
 
 void rl_ps1_run_free(rl_ps1_run *r)
 {
+    if (r->c) {
+        rl_ps1_set_now(r->m, rl_sched_now(r->k));
+        rl_ps1_attach(r->m, NULL, NULL);
+    }
     if (r->s)
         rl_sched_destroy(r->s);
-    if (g_run == r)
-        g_run = NULL;
+    if (g_run == r) {
+        __atomic_store_n(&g_run, NULL, __ATOMIC_RELEASE);
+        rl_r3000a_set_lookup_hook(NULL);
+    }
     if (r->t && rl_thread_current() == r->t)
         rl_thread_bind(NULL);
     rl_thread_free(r->t);

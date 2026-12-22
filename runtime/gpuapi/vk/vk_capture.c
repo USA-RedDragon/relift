@@ -25,7 +25,8 @@ static pthread_mutex_t g_cap_lock = PTHREAD_MUTEX_INITIALIZER;
 static bool g_cap_read;
 static char g_cap_dir[PATH_MAX];
 static uint64_t g_cap_every = 1;
-static uint64_t g_cap_frame;
+static uint64_t g_cap_frame, g_cap_origin;
+static bool g_cap_origin_set;
 /** @brief The presents [from, to) that RELIFT_VK_CAPTURE_WINDOW=<from>-<to> limits capturing to; to is 0 without a window. */
 static uint64_t g_cap_from, g_cap_to;
 /**
@@ -40,7 +41,8 @@ static void set_spec(const char *spec)
 {
     g_cap_dir[0] = 0;
     g_cap_every = 1;
-    g_cap_frame = 0;
+    g_cap_frame = g_cap_origin = 0;
+    g_cap_origin_set = false;
     g_cap_from = g_cap_to = 0;
     g_scene_set = g_scene_late_said = false;
     g_scene_at = 0;
@@ -211,7 +213,7 @@ void rl_vk_capture(const char *spec)
     pthread_mutex_unlock(&g_cap_lock);
 }
 
-bool vkf_capture_due(uint64_t *frame)
+static bool capture_due(uint64_t *frame, uint64_t *elapsed)
 {
     pthread_mutex_lock(&g_cap_lock);
     if (!g_cap_read) {
@@ -233,9 +235,27 @@ bool vkf_capture_due(uint64_t *frame)
                "first present after it does",
                (unsigned long long)g_cap_from, (unsigned long long)g_cap_to, (unsigned long long)f);
     }
+    if (elapsed && g_cap_dir[0] && (due || !g_cap_origin_set)) {
+        uint64_t now = rl_clock_ns();
+        if (!g_cap_origin_set) {
+            g_cap_origin = now;
+            g_cap_origin_set = true;
+        }
+        *elapsed = now < g_cap_origin ? 0 : now - g_cap_origin;
+    }
     pthread_mutex_unlock(&g_cap_lock);
     *frame = f;
     return due;
+}
+
+bool vkf_capture_due(uint64_t *frame)
+{
+    return capture_due(frame, NULL);
+}
+
+bool vkf_capture_due_guest(uint64_t *frame, uint64_t *elapsed)
+{
+    return capture_due(frame, elapsed);
 }
 
 void vkf_capture_scene_layer(void)
@@ -263,6 +283,22 @@ void vkf_capture_scene(void)
                    (unsigned long long)(g_scene_at + g_cap_from), (unsigned long long)(g_scene_at + g_cap_to - 1));
     }
     pthread_mutex_unlock(&g_cap_lock);
+}
+
+bool vkf_capture_write_stop(uint64_t frame, uint32_t image, uint32_t w, uint32_t h, const uint8_t *px, size_t stride)
+{
+    char path[PATH_MAX + 80];
+    pthread_mutex_lock(&g_cap_lock);
+    int n = g_cap_dir[0] ? snprintf(path, sizeof path, "%s/stop-%06llu-image%02u-%ux%u.png", g_cap_dir,
+                                    (unsigned long long)frame, image, w, h)
+                         : 0;
+    pthread_mutex_unlock(&g_cap_lock);
+    if (n <= 0 || (size_t)n >= sizeof path)
+        return false;
+    bool ok = rl_png_write_rgb(path, w, h, px, stride, false);
+    if (!ok)
+        rl_log(RL_LOG_ERROR, "vk", "capture: cannot write %s", path);
+    return ok;
 }
 
 bool vkf_capture_write(uint64_t frame, uint64_t guest_ns, uint32_t w, uint32_t h, const uint8_t *px, size_t stride,

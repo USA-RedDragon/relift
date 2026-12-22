@@ -7,9 +7,51 @@
 //! [`StreamWriter`] beside it, and an unchanged output keeps its mtime. Both
 //! open files for writing through one private funnel function.
 
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+
+fn canonical_directory(path: &Path) -> io::Result<PathBuf> {
+    let path = fs::canonicalize(path)?;
+    if !fs::metadata(&path)?.is_dir() {
+        return Err(io::ErrorKind::NotADirectory.into());
+    }
+    Ok(path)
+}
+
+pub fn directory_identity(path: &Path) -> io::Result<PathBuf> {
+    let path = std::path::absolute(path)?;
+    match canonical_directory(&path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        result => return result,
+    }
+
+    let mut resolved = PathBuf::new();
+    let mut missing = 0usize;
+    for component in path.components() {
+        match component {
+            Component::Prefix(_) | Component::RootDir => resolved.push(component),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                resolved.pop();
+                missing = missing.saturating_sub(1);
+            }
+            Component::Normal(name) => {
+                resolved.push(name);
+                if missing > 0 {
+                    missing += 1;
+                    continue;
+                }
+                match fs::symlink_metadata(&resolved) {
+                    Ok(_) => resolved = canonical_directory(&resolved)?,
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => missing = 1,
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+    }
+    Ok(resolved)
+}
 
 /// Open `path` for writing, creating it when missing, and emptying it when
 /// `truncate`. Callers pass a path no other name shares, or a lock file.
@@ -160,10 +202,54 @@ fn create_fresh(path: &Path) -> io::Result<File> {
 ///
 /// Any error reading `from` or writing `to`.
 pub fn sync_tree(from: &Path, to: &Path, keep: &dyn Fn(&Path) -> bool) -> io::Result<usize> {
-    sync_dir(from, to, Path::new(""), keep)
+    sync_tree_preserving(from, to, &[], &|path, _| keep(path))
 }
 
-fn sync_dir(from: &Path, to: &Path, rel: &Path, keep: &dyn Fn(&Path) -> bool) -> io::Result<usize> {
+/// Makes `to` hold the regular files and directories of `from` that `keep`
+/// accepts by relative path and type, without following links. Writes only
+/// changed files, preserves other mtimes, and drops entries no longer wanted.
+/// `generated` lists top-level names reserved for regular output files, not
+/// copied or removed by synchronization. Returns the number of files written.
+///
+/// # Errors
+///
+/// Any error reading `from` or writing `to`, or an output link where a kept
+/// file or directory should be.
+pub fn sync_tree_preserving(
+    from: &Path,
+    to: &Path,
+    generated: &[&str],
+    keep: &dyn Fn(&Path, std::fs::FileType) -> bool,
+) -> io::Result<usize> {
+    if !std::fs::symlink_metadata(from)?.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotADirectory,
+            "source must be a real directory",
+        ));
+    }
+    sync_dir(from, to, Path::new(""), generated, keep)
+}
+
+fn reject_output_link(path: &Path) -> io::Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Ok(m) if m.is_symlink() => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{}: refusing to follow a staging symlink", path.display()),
+        )),
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+fn sync_dir(
+    from: &Path,
+    to: &Path,
+    rel: &Path,
+    generated: &[&str],
+    keep: &dyn Fn(&Path, std::fs::FileType) -> bool,
+) -> io::Result<usize> {
+    reject_output_link(to)?;
     std::fs::create_dir_all(to)?;
     let mut wanted = std::collections::BTreeSet::new();
     let mut written = 0;
@@ -172,22 +258,31 @@ fn sync_dir(from: &Path, to: &Path, rel: &Path, keep: &dyn Fn(&Path) -> bool) ->
         let name = e.file_name();
         let rel = rel.join(&name);
         let kind = e.file_type()?;
-        if kind.is_dir() {
-            if keep(&rel) {
-                written += sync_dir(&e.path(), &to.join(&name), &rel, keep)?;
-                wanted.insert(name);
-            }
-        } else if keep(&rel) {
-            written += usize::from(write_if_changed(
-                &to.join(&name),
-                &std::fs::read(e.path())?,
-            )?);
-            wanted.insert(name);
+        if generated.iter().any(|p| name == *p) || !keep(&rel, kind) {
+            continue;
         }
+        let out = to.join(&name);
+        if kind.is_dir() {
+            written += sync_dir(&e.path(), &out, &rel, &[], keep)?;
+        } else if kind.is_file() {
+            reject_output_link(&out)?;
+            written += usize::from(write_if_changed(&out, &std::fs::read(e.path())?)?);
+        } else {
+            continue;
+        }
+        wanted.insert(name);
     }
     for e in std::fs::read_dir(to)? {
         let e = e?;
-        if !wanted.contains(&e.file_name()) {
+        let name = e.file_name();
+        if generated.iter().any(|p| name == *p) {
+            if !e.file_type()?.is_file() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("{}: expected a regular generated file", e.path().display()),
+                ));
+            }
+        } else if !wanted.contains(&name) {
             if e.file_type()?.is_dir() {
                 std::fs::remove_dir_all(e.path())?;
             } else {

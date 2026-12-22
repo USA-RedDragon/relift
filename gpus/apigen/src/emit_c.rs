@@ -651,7 +651,11 @@ pub fn emit(m: &mut Model) -> Result<CFiles, Error> {
     for t in &conv {
         emit_struct(m, t, &mut cv)?;
     }
-    writeln!(cv, "void *vkg_chain_in(vkf_call *k, uint64_t g)\n{{\n    while (g) {{\n        switch (vkf_g32(k, g)) {{").ok();
+    if win64(m) {
+        writeln!(cv, "static void *vkg_chain_node(vkf_call *k, uint64_t g);\n\nvoid *vkg_chain_in(vkf_call *k, uint64_t g)\n{{\n    if (!g || !vkf_chain_enter(k, g))\n        return NULL;\n    void *h = vkg_chain_node(k, g);\n    vkf_chain_leave(k);\n    return h;\n}}\n\nstatic void *vkg_chain_node(vkf_call *k, uint64_t g)\n{{\n    switch (vkf_g32(k, g)) {{").ok();
+    } else {
+        writeln!(cv, "void *vkg_chain_in(vkf_call *k, uint64_t g)\n{{\n    while (g) {{\n        switch (vkf_g32(k, g)) {{").ok();
+    }
     let mut stypes = Vec::new();
     for t in &sel.types {
         if let Some(Kind::Struct { members, .. }) = reg.types.get(t).map(|x| &x.kind)
@@ -668,7 +672,11 @@ pub fn emit(m: &mut Model) -> Result<CFiles, Error> {
         )
         .ok();
     }
-    writeln!(cv, "        default:\n            vkf_unknown_stype(k, vkf_g32(k, g));\n            g = vkf_g64(k, g + 8);\n        }}\n    }}\n    return NULL;\n}}\n").ok();
+    if win64(m) {
+        writeln!(cv, "        default:\n            vkf_unknown_stype(k, vkf_g32(k, g));\n            return NULL;\n    }}\n}}\n").ok();
+    } else {
+        writeln!(cv, "        default:\n            vkf_unknown_stype(k, vkf_g32(k, g));\n            g = vkf_g64(k, g + 8);\n        }}\n    }}\n    return NULL;\n}}\n").ok();
+    }
     writeln!(cv, "void vkg_chain_out(vkf_call *k, uint64_t g, const void *h)\n{{\n    while (g && h) {{\n        switch (vkf_g32(k, g)) {{").ok();
     for (t, v) in &stypes {
         writeln!(

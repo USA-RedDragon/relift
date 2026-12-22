@@ -52,17 +52,20 @@ uint64_t vkh_vkCreateRenderPass(rl_ctx *restrict c, uint8_t *mem)
     VkRenderPassCreateInfo *ci = vkg_ain_VkRenderPassCreateInfo(&k, c->x[1], 1);
     const vkf_dev *d = k.obj->dev;
     uint64_t mask = ci ? vkf_depth_pass_mask(d, ci->pAttachments, ci->attachmentCount, ci->pSubpasses, ci->subpassCount) : 0;
-    if (ci && ci->attachmentCount && (d->keep_attachments || d->depth24)) {
+    const bool store = d->keep_attachments || (ci && vkf_split_can_resume(ci->subpassCount));
+    if (ci && ci->attachmentCount && (store || d->depth24)) {
         VkAttachmentDescription *a = vkf_alloc(&k, ci->attachmentCount * sizeof *a);
         memcpy(a, ci->pAttachments, ci->attachmentCount * sizeof *a);
         for (uint32_t i = 0; i < ci->attachmentCount; i++) {
             a[i].format = vkf_depth_format(d, a[i].format);
-            if (!d->keep_attachments)
-                continue;
-            keep_load(&a[i].loadOp);
-            keep_load(&a[i].stencilLoadOp);
-            keep_store(&a[i].storeOp);
-            keep_store(&a[i].stencilStoreOp);
+            if (d->keep_attachments) {
+                keep_load(&a[i].loadOp);
+                keep_load(&a[i].stencilLoadOp);
+            }
+            if (store) {
+                keep_store(&a[i].storeOp);
+                keep_store(&a[i].stencilStoreOp);
+            }
         }
         ci->pAttachments = a;
     }
@@ -86,16 +89,19 @@ uint64_t vkh_vkCreateRenderPass2(rl_ctx *restrict c, uint8_t *mem)
     VkRenderPassCreateInfo2 *ci = vkg_ain_VkRenderPassCreateInfo2(&k, c->x[1], 1);
     const vkf_dev *d = k.obj->dev;
     uint64_t mask = vkf_depth_pass_mask2(d, ci);
-    if (ci && (d->keep_attachments || d->depth24)) {
+    const bool store = d->keep_attachments || (ci && vkf_split_can_resume(ci->subpassCount));
+    if (ci && (store || d->depth24)) {
         VkAttachmentDescription2 *a = (VkAttachmentDescription2 *)ci->pAttachments;
         for (uint32_t i = 0; a && i < ci->attachmentCount; i++) {
             a[i].format = vkf_depth_format(d, a[i].format);
-            if (!d->keep_attachments)
-                continue;
-            keep_load(&a[i].loadOp);
-            keep_load(&a[i].stencilLoadOp);
-            keep_store(&a[i].storeOp);
-            keep_store(&a[i].stencilStoreOp);
+            if (d->keep_attachments) {
+                keep_load(&a[i].loadOp);
+                keep_load(&a[i].stencilLoadOp);
+            }
+            if (store) {
+                keep_store(&a[i].storeOp);
+                keep_store(&a[i].stencilStoreOp);
+            }
         }
     }
     VkRenderPass *out = vkf_ptr(&k, c->x[3]);

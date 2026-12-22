@@ -101,6 +101,24 @@ fn gekko_fp_unavailable_precedes_register_and_memory_effects() {
     assert_eq!(c.reg(regs::ps1(1)), 1.0f64.to_bits());
 }
 
+#[test]
+fn broadway_lazy_fp_switch_retries_the_interrupted_store() {
+    let mut c = Cpu::new(Profile::Broadway);
+    c.set(regs::MSR, 0xb032);
+    c.mem.bytes[..4].copy_from_slice(&f32::MAX.to_be_bytes());
+    assert_eq!(c.run(0xc020_0000), Ok((PC + 4, Flow::Jump)));
+    let saved = c.reg(regs::fpr(1));
+    c.set(regs::fpr(1), 0.125f64.to_bits());
+    c.set(regs::MSR, 0x9032);
+    let store = 0xd020_0004;
+    assert_eq!(c.run(store), Ok((PC, Flow::Trap(0x800))));
+    assert_eq!(&c.mem.bytes[4..8], &[0; 4]);
+    c.set(regs::fpr(1), saved);
+    c.set(regs::MSR, 0xb032);
+    assert_eq!(c.run(store), Ok((PC + 4, Flow::Jump)));
+    assert_eq!(&c.mem.bytes[4..8], &f32::MAX.to_be_bytes());
+}
+
 /// The SPR field of mtspr and mfspr: the number's two halves swapped.
 fn spr_field(n: u32) -> u32 {
     ((n & 0x1F) << 5 | (n >> 5) & 0x1F) << 11
@@ -123,7 +141,7 @@ const PLAIN: &[u32] = &[
     26, 27, 272, 273, 274, 275, 19, 18, 25, 282, 528, 529, 530, 531, 532, 533, 534, 535, 536, 537,
     538, 539, 540, 541, 542, 543, 560, 561, 562, 563, 564, 565, 566, 567, 568, 569, 570, 571, 572,
     573, 574, 575, 921, 922, 923, 952, 953, 954, 955, 956, 957, 958, 936, 939, 940, 1008, 1009,
-    1010, 1011, 1013, 1017, 1019, 1020, 1021, 1022,
+    1010, 1011, 1013, 1017, 1019, 1020, 1021, 1022, 280, 943, 959,
 ];
 
 #[test]
@@ -243,6 +261,25 @@ fn every_plain_spr_slot_round_trips() {
             assert_eq!(c.reg(regs::gpr(6)), v, "SPR {n} reads back");
             assert!(c.rt.calls.is_empty(), "SPR {n} is plain state");
         }
+    }
+}
+
+#[test]
+fn compatibility_sprs_start_at_zero_and_store_independently() {
+    let ids = [280, 943, 959];
+    for p in [Profile::Gekko, Profile::Broadway] {
+        let mut c = Cpu::new(p);
+        for n in ids {
+            c.run(mfspr(6, n)).expect("read compatibility SPR");
+            assert_eq!(c.reg(regs::gpr(6)), 0, "SPR {n} at reset");
+            c.set(regs::gpr(5), u64::from(n));
+            c.run(mtspr(n, 5)).expect("write compatibility SPR");
+        }
+        for n in ids {
+            c.run(mfspr(6, n)).expect("read written compatibility SPR");
+            assert_eq!(c.reg(regs::gpr(6)), u64::from(n), "SPR {n} readback");
+        }
+        assert!(c.rt.calls.is_empty());
     }
 }
 

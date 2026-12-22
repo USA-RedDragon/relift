@@ -44,7 +44,6 @@ CARGO_DENY_VERSION=0.20.2
 CARGO_DENY_SHA256=9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f
 PANDOC_VERSION=3.13
 PANDOC_SHA256=38aa33b325a2bc96a4c39409631212db55702f564250bcdbead180b3bf646389
-APPIMAGE_RUNTIME_TAG=20251108
 APPIMAGETOOL_VERSION=1.9.1
 APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
 SPIRV_TOOLS_VERSION=2026.4
@@ -87,26 +86,39 @@ ci_apt_sources() {
   APT_SOURCE_OPTS=(-o "Dir::Etc::sourcelist=$out/sources.list" -o "Dir::Etc::sourceparts=$out/sources.list.d")
 }
 
+ci_sha256_matches() {
+  local sum=$1 file=$2 digest
+  [ -f "$file" ] || return 1
+  if command -v sha256sum >/dev/null; then
+    digest=$(sha256sum <"$file") || return 1
+  else
+    digest=$(shasum -a 256 <"$file") || return 1
+  fi
+  [ "${digest%% *}" = "$sum" ]
+}
+
 # fetch URL SHA256 OUT [MAX_SECONDS [RETRIES]]: download once into the work dir and check the hash.
 # When CI_MIRROR_BASE (an https address of our own mirror) is set, the same bytes are also tried
 # at $CI_MIRROR_BASE/<sha256> after URL fails: files there are named by their hash, so a
 # mirror can never hand out different bytes than the pin.
 fetch() {
-  local url=$1 sum=$2 out=$3 src
-  if [ ! -f "$out" ] || ! echo "$sum  $out" | sha256sum -c - >/dev/null 2>&1; then
+  local url=$1 sum=$2 out=$3 src part
+  if ! ci_sha256_matches "$sum" "$out"; then
     mkdir -p "$(dirname "$out")" || return 1
     local sources=("$url")
     if [ -n "${CI_MIRROR_BASE:-}" ]; then sources+=("${CI_MIRROR_BASE%/}/$sum"); fi
     for src in "${sources[@]}"; do
+      part=$(mktemp "$out.part.XXXXXXXX") || return 1
       # Callers trying mirrors use fetch in an if, which disables errexit
       # throughout the function. Never publish a partial or unverified file.
       if curl -fsSL --connect-timeout 20 --max-time "${4:-180}" --speed-limit 200000 --speed-time 20 \
-        --retry "${5:-3}" --retry-all-errors -o "$out.part" "$src" &&
-        echo "$sum  $out.part" | sha256sum -c - >/dev/null; then
-        mv "$out.part" "$out"
-        return 0
+        --retry "${5:-3}" --retry-all-errors -o "$part" "$src" &&
+        ci_sha256_matches "$sum" "$part"; then
+        if mv "$part" "$out"; then return 0; fi
+        rm -f "$part"
+        return 1
       fi
-      rm -f "$out.part"
+      rm -f "$part"
       echo "fetch: $src failed or did not match its pinned sha256" >&2
     done
     return 1

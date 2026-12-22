@@ -5,6 +5,7 @@
  * that links them, and the persistent cache is read back only when its header
  * matches the device, the driver and the shader table.
  */
+#include "nvn_depth.h"
 #include "nvn_pipe.h"
 #include "nvn_crumb.h"
 #include "nvn_module.h"
@@ -14,6 +15,7 @@
 #include "gdbstub.h"
 
 #include "core.h"
+#include <relift/camfind.h>
 
 #include <pthread.h>
 #include <sched.h>
@@ -34,47 +36,38 @@
 #define ZU "00000000000000000000000000000000"
 static const uint8_t zero_uuid[16];
 
-/* The fake available-memory probe runs under the gate lock. Its second call proves the demand thread has
- * reached admission while the first background compile still owns the sole slot. */
-static _Atomic uint32_t gate_probes, gate_background_done;
+static _Atomic bool gate_busy, gate_release;
 
-static uint64_t gate_probe(void)
-{
-    atomic_fetch_add(&gate_probes, 1);
-    return 0;
-}
-
-static void *gate_background_loop(void *arg)
+static void *gate_busy_background(void *arg)
 {
     (void)arg;
     nvn_pipe_screen_quiet();
-    for (unsigned i = 0; i < 1024; i++) {
-        nvn_gate_enter();
-        while (atomic_load(&gate_probes) < 2)
-            sched_yield();
-        atomic_fetch_add(&gate_background_done, 1);
-        nvn_gate_leave();
+    nvn_gate_enter();
+    atomic_store(&gate_busy, true);
+    for (unsigned i = 0; i < 1000 && !atomic_load(&gate_release); i++) {
+        struct timespec ts = { 0, 1000000 };
+        nanosleep(&ts, NULL);
     }
+    nvn_gate_leave();
     return NULL;
 }
 
-TEST(nvn_demand_compile_gets_the_next_slot_before_background_warmup)
+TEST(nvn_demand_compile_does_not_wait_for_a_background_slot)
 {
-    nvn_gate_src src = { .avail = gate_probe };
+    nvn_gate_src src = { 0 };
     nvn_gate_init(&src, 1, 0);
-    atomic_store(&gate_probes, 0);
-    atomic_store(&gate_background_done, 0);
+    atomic_store(&gate_busy, false);
+    atomic_store(&gate_release, false);
     pthread_t worker;
-    CHECK_EQ(pthread_create(&worker, NULL, gate_background_loop, NULL), 0);
-    while (!atomic_load(&gate_probes))
+    CHECK_EQ(pthread_create(&worker, NULL, gate_busy_background, NULL), 0);
+    while (!atomic_load(&gate_busy))
         sched_yield();
     nvn_gate_enter();
-    uint32_t finished = atomic_load(&gate_background_done);
+    atomic_store(&gate_release, true);
     nvn_gate_leave();
     pthread_join(worker, NULL);
+    CHECK_EQ(nvn_gate_high_water(), 2u);
     nvn_gate_init(NULL, 8, 0);
-    CHECK_EQ(finished, 1u);
-    CHECK_EQ(atomic_load(&gate_background_done), 1024u);
 }
 
 /** @brief A 64-wide default with a selectable wave32 must run the subgroup translation at 32, not the default. */
@@ -84,9 +77,9 @@ TEST(nvn_pipe_pins_the_translated_warp_size_on_each_supported_stage)
     VkPhysicalDeviceVulkan13Properties p = { .minSubgroupSize = 32, .maxSubgroupSize = 64,
                                              .requiredSubgroupSizeStages = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT |
                                                                            VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT };
-    VkShaderStageFlags mask = nvn_pipe_warp32(&f, &p);
+    nvn_subgroup_policy policy = nvn_subgroup_select(&f, &p, VK_SHADER_STAGE_ALL);
     for (uint32_t bit = 1; bit <= VK_SHADER_STAGE_MESH_BIT_EXT; bit <<= 1) {
-        VkPipelineShaderStageCreateInfo s = nvn_pipe_stage(mask, (VkShaderStageFlagBits)bit, NULL, NULL);
+        VkPipelineShaderStageCreateInfo s = nvn_pipe_stage(policy, (VkShaderStageFlagBits)bit, NULL, NULL);
         const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo *size = s.pNext;
         if (!(p.requiredSubgroupSizeStages & bit)) {
             CHECK(!size);
@@ -99,12 +92,52 @@ TEST(nvn_pipe_pins_the_translated_warp_size_on_each_supported_stage)
         }
     }
     f.computeFullSubgroups = false;
-    CHECK(!(nvn_pipe_warp32(&f, &p) & VK_SHADER_STAGE_COMPUTE_BIT));
+    policy = nvn_subgroup_select(&f, &p, VK_SHADER_STAGE_ALL);
+    CHECK_EQ(nvn_subgroup_required(policy, VK_SHADER_STAGE_COMPUTE_BIT), 0u);
     f.subgroupSizeControl = false;
-    CHECK_EQ(nvn_pipe_warp32(&f, &p), 0u);
+    CHECK_EQ(nvn_subgroup_select(&f, &p, VK_SHADER_STAGE_ALL).required, 0u);
     f.subgroupSizeControl = true;
-    p.minSubgroupSize = 64;
-    CHECK_EQ(nvn_pipe_warp32(&f, &p), 0u);
+    p.maxSubgroupSize = 32;
+    policy = nvn_subgroup_select(&f, &p, VK_SHADER_STAGE_ALL);
+    CHECK(!nvn_pipe_stage(policy, VK_SHADER_STAGE_FRAGMENT_BIT, NULL, NULL).pNext);
+}
+
+TEST(nvn_pipe_requests_the_smallest_legal_wide_subgroup_on_supported_stages)
+{
+    VkPhysicalDeviceVulkan13Features f = { .subgroupSizeControl = true, .computeFullSubgroups = true };
+    VkPhysicalDeviceVulkan13Properties p = {
+        .minSubgroupSize = 64, .maxSubgroupSize = 128,
+        .requiredSubgroupSizeStages = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT,
+        .maxComputeWorkgroupSubgroups = 16,
+    };
+    nvn_subgroup_policy required = nvn_subgroup_select(&f, &p, VK_SHADER_STAGE_ALL);
+    const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo *compute =
+        nvn_pipe_stage(required, VK_SHADER_STAGE_COMPUTE_BIT, NULL, NULL).pNext;
+    const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo *frag =
+        nvn_pipe_stage(required, VK_SHADER_STAGE_FRAGMENT_BIT, NULL, NULL).pNext;
+    CHECK_EQ(compute ? compute->requiredSubgroupSize : 0, 64u);
+    CHECK_EQ(frag ? frag->requiredSubgroupSize : 0, 64u);
+    CHECK(!nvn_pipe_stage(required, VK_SHADER_STAGE_VERTEX_BIT, NULL, NULL).pNext);
+    CHECK_EQ(nvn_subgroup_reject_wide(required, VK_SHADER_STAGE_COMPUTE_BIT, 1024, &p), 0u);
+    CHECK_EQ(nvn_subgroup_reject_wide(required, VK_SHADER_STAGE_COMPUTE_BIT, 1025, &p),
+             VK_SHADER_STAGE_COMPUTE_BIT);
+    CHECK_EQ(nvn_subgroup_reject_wide(required, VK_SHADER_STAGE_COMPUTE_BIT, 0, &p), VK_SHADER_STAGE_COMPUTE_BIT);
+    required = nvn_subgroup_select(&f, &p, VK_SHADER_STAGE_FRAGMENT_BIT);
+    CHECK(!nvn_pipe_stage(required, VK_SHADER_STAGE_COMPUTE_BIT, NULL, NULL).pNext);
+    p.minSubgroupSize = p.maxSubgroupSize = 128;
+    required = nvn_subgroup_select(&f, &p, VK_SHADER_STAGE_ALL);
+    CHECK(!nvn_pipe_stage(required, VK_SHADER_STAGE_COMPUTE_BIT, NULL, NULL).pNext);
+}
+
+TEST(nvn_pixld_count_independent_of_alpha_to_coverage)
+{
+    static nvn_module frag;
+    frag.pixld_count = true;
+    nvn_pipe_key k = { .samples = 2, .raster_samples = 4 };
+    CHECK_EQ(nvn_draw_a2c_spec_for_test(NULL, &frag, &k), RL_OK);
+    CHECK_EQ(k.nspec[1], 1u);
+    CHECK_EQ(k.spec_map[1][0].constantID, 0x403u);
+    CHECK_EQ(k.spec[1][0], 4u);
 }
 
 TEST(nvn_alpha_to_coverage_uses_raster_samples_over_one_color_sample)
@@ -324,7 +357,7 @@ static void make_key(nvn_pipe_key *k, VkShaderModule vs, VkShaderModule fs, VkFo
     k->nattr = 1;
     k->nbind = 1;
     k->attr[0] = (VkVertexInputAttributeDescription){ 0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0 };
-    k->bind[0] = (VkVertexInputBindingDescription){ 0, stride, VK_VERTEX_INPUT_RATE_VERTEX };
+    k->bind[0] = (nvn_vertex_binding){ 0, stride, 0 };
     k->ncolor = 1;
     k->color[0] = fmt;
     k->depth = VK_FORMAT_UNDEFINED;
@@ -438,7 +471,7 @@ TEST(nvn_program_stage_takes_task_and_mesh_from_the_control_section)
 TEST(nvn_pipe_libraries_are_made_once_and_linked_by_every_pipeline)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_draw_layouts());
     VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
@@ -488,7 +521,7 @@ TEST(nvn_pipe_libraries_are_made_once_and_linked_by_every_pipeline)
 TEST(nvn_pipe_reuses_a_warmed_runtime_kind_library_without_another_driver_call)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("pipeline libraries", nvn_pipe_uses_libraries()))
         return;
     CHECK(nvn_draw_layouts());
     VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
@@ -512,7 +545,7 @@ TEST(nvn_pipe_reuses_a_warmed_runtime_kind_library_without_another_driver_call)
 TEST(nvn_pipe_recorded_fallback_handles_are_bounded)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("pipeline libraries", nvn_pipe_uses_libraries()))
         return;
     CHECK(nvn_draw_layouts());
     VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
@@ -545,14 +578,15 @@ TEST(nvn_pipe_recorded_fallback_handles_are_bounded)
 TEST(nvn_pipe_depth_clamp_toggles_share_one_pre_raster_library)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("pipeline libraries", nvn_pipe_uses_libraries()))
         return;
     VkPhysicalDeviceExtendedDynamicState3FeaturesEXT dyn = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT
     };
     VkPhysicalDeviceFeatures2 query = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &dyn };
     VK(vkGetPhysicalDeviceFeatures2)(g.phys, &query);
-    if (!query.features.depthClamp || !dyn.extendedDynamicState3DepthClampEnable)
+    if (!T_NEED_FEATURE("depth clamp and dynamic depth clamp enable",
+                        query.features.depthClamp && dyn.extendedDynamicState3DepthClampEnable))
         return;
     CHECK(nvn_draw_layouts());
     VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
@@ -586,14 +620,14 @@ TEST(nvn_pipe_depth_clamp_toggles_share_one_pre_raster_library)
 TEST(nvn_pipe_native_coverage_reuses_the_warm_fragment_library_with_dynamic_state)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("pipeline libraries", nvn_pipe_uses_libraries()))
         return;
     VkPhysicalDeviceExtendedDynamicState3FeaturesEXT dyn = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT
     };
     VkPhysicalDeviceFeatures2 query = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &dyn };
     VK(vkGetPhysicalDeviceFeatures2)(g.phys, &query);
-    if (!dyn.extendedDynamicState3AlphaToCoverageEnable)
+    if (!T_NEED_FEATURE("dynamic alpha-to-coverage enable", dyn.extendedDynamicState3AlphaToCoverageEnable))
         return;
     CHECK(nvn_draw_layouts());
     VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
@@ -669,7 +703,7 @@ static VkResult track_create(VkDevice dev, VkPipelineCache cache, uint32_t count
 TEST(nvn_pipe_independent_texture_specializations_overlap_on_workers)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("pipeline libraries", nvn_pipe_uses_libraries()))
         return;
     CHECK(nvn_draw_layouts());
     VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
@@ -712,10 +746,10 @@ TEST(nvn_pipe_independent_texture_specializations_overlap_on_workers)
 static void cold_texture_kinds(bool warmed, uint32_t kind)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_draw_layouts());
-    if (!nvn_pipe_uses_libraries())
+    if (!T_NEED_FEATURE("pipeline libraries", nvn_pipe_uses_libraries()))
         return;
     VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
     CHECK(vs && fs);
@@ -760,7 +794,7 @@ static void *warm_recorded_dispatch(void *arg)
 TEST(nvn_pipe_a_recorded_dispatch_also_warms_its_generic_pipeline)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_draw_layouts());
     VkShaderModule cs = make_module(empty_compute, sizeof empty_compute);
@@ -781,7 +815,7 @@ TEST(nvn_pipe_a_recorded_dispatch_also_warms_its_generic_pipeline)
 TEST(nvn_pipe_registered_stages_survive_until_the_first_draw)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("pipeline libraries", nvn_pipe_uses_libraries()))
         return;
     CHECK(nvn_draw_layouts());
     VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
@@ -811,7 +845,7 @@ static void *warm_recorded_draw(void *arg)
 TEST(nvn_pipe_an_unseen_kind_uses_the_recorded_draws_resident_generic_partner)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("pipeline libraries", nvn_pipe_uses_libraries()))
         return;
     CHECK(nvn_draw_layouts());
     VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
@@ -849,10 +883,10 @@ TEST(nvn_pipe_an_unseen_kind_uses_the_recorded_draws_resident_generic_partner)
 #if defined(RL_DEBUG_STUB) /* rl_log_tail reads the diagnostic snapshot ring. */
 TEST(nvn_pipe_key_log_includes_baked_stage_state)
 {
-    setenv("RELIFT_PIPE_KEYS", "1", 1);
+    CHECK_EQ(setenv("RELIFT_PIPE_KEYS", "1", 1), 0);
     cold_texture_kinds(false, 0);
-    unsetenv("RELIFT_PIPE_KEYS");
-    if (!nvn_pipe_uses_libraries())
+    CHECK_EQ(unsetenv("RELIFT_PIPE_KEYS"), 0);
+    if (t_stopped())
         return;
     char log[8192];
     rl_log_tail(log, sizeof log, 20);
@@ -868,13 +902,202 @@ TEST(nvn_pipe_cold_texture_kinds_already_generic_use_the_worker)
     cold_texture_kinds(true, NVN_KIND_AT_RUN_TIME);
 }
 
+TEST(nvn_depth_snapshot_packed_tail)
+{
+    if (!T_NEED_NVN_READY())
+        return;
+    const VkFormat formats[] = { VK_FORMAT_D16_UNORM, VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT };
+    bool supported[sizeof formats / sizeof formats[0]];
+    unsigned supported_count = 0;
+    for (unsigned i = 0; i < sizeof formats / sizeof formats[0]; i++) {
+        VkFormat fmt = formats[i], dst = i == 1 ? fmt : VK_FORMAT_D32_SFLOAT_S8_UINT;
+        VkFormatProperties src_props, dst_props;
+        VK(vkGetPhysicalDeviceFormatProperties)(g.phys, fmt, &src_props);
+        VK(vkGetPhysicalDeviceFormatProperties)(g.phys, dst, &dst_props);
+        supported[i] = (src_props.optimalTilingFeatures & dst_props.optimalTilingFeatures &
+                        VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0;
+        supported_count += supported[i];
+    }
+    if (!T_NEED_FEATURE("depth snapshot attachment format pair", supported_count != 0))
+        return;
+    static nvn_gfx st;
+    nvn_gfx_init(&st);
+    replay r = { .st = &st };
+    st.depth_bounds_range[0] = 0.25f;
+    st.depth_bounds_range[1] = 0.75f;
+    unsigned completed = 0;
+    for (unsigned i = 0; i < sizeof formats / sizeof formats[0]; i++) {
+        if (!supported[i])
+            continue;
+        VkFormat fmt = formats[i], dst = i == 1 ? fmt : VK_FORMAT_D32_SFLOAT_S8_UINT;
+        VkExtent3D size = { 5, 1, 1 };
+        nvn_depth_mask src = { 0 }, mask = { 0 };
+        CHECK(nvn_depth_attachment(&src.image, fmt, size));
+        CHECK(nvn_vk_readback_new(&src.data, 64));
+        const uint16_t d16[] = { 0, 16384, 32768, 49151, 65535 };
+        const uint32_t d24[] = { 0, 0x400000, 0x800000, 0xbfffff, 0xffffff };
+        const float d32[] = { 0, 0.25f, 0.5f, 0.75f, 1 };
+        memcpy(src.data.map, !i ? (const void *)d16 : i == 1 ? (const void *)d24 : (const void *)d32, i ? 20 : 10);
+        CHECK(nvn_vk_begin(&r));
+        VkImageMemoryBarrier init = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+                                      .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                      .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                      .image = src.image.image, .subresourceRange = { src.image.aspect, 0, 1, 0, 1 } };
+        VK(vkCmdPipelineBarrier)(g.cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                                 0, NULL, 0, NULL, 1, &init);
+        VkBufferImageCopy copy = { .imageSubresource = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 }, .imageExtent = size };
+        VK(vkCmdCopyBufferToImage)(g.cb, src.data.buf, src.image.image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+        st.depth = (rt){ .v = &src.image, .view = src.image.view, .layers = 1, .format = fmt };
+        uint64_t before = nvn_vk_submitted();
+        CHECK(nvn_depth_snapshot(&r, &mask, dst));
+        CHECK_EQ(nvn_vk_submitted(), before);
+        VkBufferImageCopy parts[] = { copy, copy };
+        parts[1].bufferOffset = 20;
+        parts[1].imageSubresource.aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT;
+        VK(vkCmdCopyImageToBuffer)(g.cb, mask.image.image, VK_IMAGE_LAYOUT_GENERAL, src.data.buf, 2, parts);
+        CHECK(nvn_vk_flush(&r));
+        CHECK(!memcmp(src.data.map + 20, (uint8_t[]){ 0, 1, 1, 1, 0 }, 5));
+        for (unsigned j = 0; j < 5; j++) {
+            if (i == 1)
+                CHECK_EQ(rl_ld32(src.data.map, 4 * j) & 0xffffff, d24[j]);
+            else {
+                float z;
+                memcpy(&z, src.data.map + 4 * j, 4);
+                CHECK(z == (i ? d32[j] : d16[j] / 65535.0f));
+            }
+        }
+        CHECK(nvn_depth_release(&r, &mask));
+        CHECK(nvn_depth_release(&r, &src));
+        completed++;
+    }
+    CHECK_EQ(completed, supported_count);
+}
+
+TEST(nvn_depth_native_and_forced_off_draws)
+{
+    if (!T_NEED_NVN_READY())
+        return;
+    const VkFormat fmt = VK_FORMAT_D32_SFLOAT_S8_UINT;
+    VkFormatProperties props;
+    VK(vkGetPhysicalDeviceFormatProperties)(g.phys, fmt, &props);
+    if (!T_NEED_FEATURE("D32_SFLOAT_S8_UINT depth/stencil attachment",
+                        props.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT))
+        return;
+    VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
+    CHECK(vs && fs);
+    t_note("  depth paths: native bounds %d, private stencil 1, native clamp %d, separate clip + clamp %d\n",
+           g.depth_bounds, g.depth_clamp, g.depth_clip_enable && g.depth_zero_one);
+    static nvn_gfx st;
+    nvn_gfx_init(&st);
+    replay r = { .st = &st };
+    VkExtent3D size = { 4, 1, 1 };
+    VkBufferImageCopy copy = { .imageSubresource = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 }, .imageExtent = size };
+    const float stored[] = { 0.125f, 0.25f, 0.75f, 0.875f };
+    const float expected[][4] = { { 0.125f, 0.5f, 0.5f, 0.875f }, { 0, 0.125f, 0.875f, 1 }, { 1, 0.875f, 0.125f, 0 } };
+    for (int mode = 0; mode < 3; mode++) {
+        for (int native = 0; native <= 1; native++) {
+            if (native && !(mode ? g.depth_clamp : g.depth_bounds))
+                continue;
+            if (!native && mode && !(g.depth_clip_enable && g.depth_zero_one))
+                continue;
+            nvn_depth_mask src = { 0 }, mask = { 0 };
+            CHECK(nvn_depth_attachment(&src.image, fmt, size));
+            CHECK(nvn_vk_readback_new(&src.data, 64));
+            memcpy(src.data.map, stored, sizeof stored);
+            float near = mode ? -1 : 0.5f, far = mode ? 5 : 0.5f;
+            float vertices[] = { -1, -1, near, 1, 3, -1, far, 1, -1, 3, near, 1 };
+            memcpy(src.data.map + 16, vertices, sizeof vertices);
+            CHECK(nvn_vk_begin(&r));
+            VkImageMemoryBarrier init = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+                                          .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                          .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                          .image = src.image.image, .subresourceRange = { src.image.aspect, 0, 1, 0, 1 } };
+            VK(vkCmdPipelineBarrier)(g.cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                                     0, NULL, 0, NULL, 1, &init);
+            VK(vkCmdCopyBufferToImage)(g.cb, src.data.buf, src.image.image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+            nvn_vk_barrier(g.cb);
+            st.depth = (rt){ .v = &src.image, .view = src.image.view, .layers = 1, .format = fmt };
+            st.depth_bounds = mode == 0;
+            st.depth_clamp = mode != 0;
+            st.depth_bounds_range[0] = 0.25f;
+            st.depth_bounds_range[1] = 0.75f;
+            nvn_pipe_key k;
+            make_key(&k, vs, fs, VK_FORMAT_UNDEFINED, 16);
+            k.ncolor = 0;
+            k.depth = k.stencil = fmt;
+            k.depth_test = k.sample_mask = 1;
+            st.depth_ranges[0][0] = mode == 2 ? 1 : 0;
+            st.depth_ranges[0][1] = mode == 2 ? 0 : 1;
+            CHECK(nvn_depth_plan(&k, &st, native, native, g.depth_clip_enable, g.depth_zero_one));
+            uint64_t before = nvn_vk_submitted();
+            VkImage first = NULL;
+            if (!mode && !native) {
+                st.depth_bounds_range[0] = 0.8f;
+                nvn_depth_mask previous = { 0 };
+                CHECK(nvn_depth_snapshot(&r, &previous, fmt));
+                first = previous.image.image;
+                CHECK(nvn_depth_release(&r, &previous));
+                st.depth_bounds_range[0] = 0.25f;
+                CHECK(nvn_depth_snapshot(&r, &mask, fmt));
+                st.depth = (rt){ .v = &mask.image, .view = mask.image.view, .layers = 1, .format = fmt };
+            }
+            k.depth_write = 1;
+            VkPipeline pipeline = nvn_pipe_graphics(&k);
+            CHECK(pipeline);
+            VkRect2D area;
+            CHECK(nvn_vk_begin_rendering(&r, &area));
+            VK(vkCmdBindPipeline)(g.cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+            nvn_pipe_set_dynamic(g.cb, &k);
+            VkViewport vp = { 0, 0, 4, 1, mode == 2 ? 1 : 0, mode == 2 ? 0 : 1 };
+            if (nvn_pipe_dynamic_count(&k)) {
+                VK(vkCmdSetViewportWithCount)(g.cb, 1, &vp);
+                VK(vkCmdSetScissorWithCount)(g.cb, 1, &area);
+            } else {
+                VK(vkCmdSetViewport)(g.cb, 0, 1, &vp);
+                VK(vkCmdSetScissor)(g.cb, 0, 1, &area);
+            }
+            VK(vkCmdSetStencilCompareMask)(g.cb, VK_STENCIL_FACE_FRONT_AND_BACK, 1);
+            VK(vkCmdSetStencilReference)(g.cb, VK_STENCIL_FACE_FRONT_AND_BACK, 1);
+            VK(vkCmdSetStencilWriteMask)(g.cb, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
+            VK(vkCmdSetDepthBias)(g.cb, 0, 0, 0);
+            VK(vkCmdSetBlendConstants)(g.cb, (float[4]){ 0 });
+            VK(vkCmdSetLineWidth)(g.cb, 1);
+            if (k.depth_bounds)
+                VK(vkCmdSetDepthBounds)(g.cb, 0.25f, 0.75f);
+            VkDeviceSize off = 16;
+            VK(vkCmdBindVertexBuffers)(g.cb, 0, 1, &src.data.buf, &off);
+            VK(vkCmdDraw)(g.cb, 3, 1, 0, 0);
+            nvn_vk_end_rendering();
+            nvn_vk_barrier(g.cb);
+            VK(vkCmdCopyImageToBuffer)(g.cb, st.depth.v->image, VK_IMAGE_LAYOUT_GENERAL, src.data.buf, 1, &copy);
+            uint64_t extra = nvn_vk_submitted() - before;
+            CHECK(nvn_vk_flush(&r));
+            float actual[4];
+            memcpy(actual, src.data.map, sizeof actual);
+            printf("  depth witness mode=%d native=%d z=%g,%g,%g,%g extra submits=%llu\n", mode, native,
+                   actual[0], actual[1], actual[2], actual[3], (unsigned long long)extra);
+            if (mask.image.image) {
+                CHECK_EQ(extra, 0u);
+                CHECK(first == mask.image.image);
+                CHECK(nvn_depth_release(&r, &mask));
+            }
+            CHECK(nvn_depth_release(&r, &src));
+            for (int i = 0; i < 4; i++)
+                CHECK(actual[i] == expected[mode][i]);
+        }
+    }
+    VK(vkDestroyShaderModule)(g.dev, vs, NULL);
+    VK(vkDestroyShaderModule)(g.dev, fs, NULL);
+}
+
+
 TEST(nvn_pipe_the_depth_bounds_test_makes_its_own_fragment_library_only)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_draw_layouts());
-    if (!g.depth_bounds)
+    if (!T_NEED_FEATURE("depth bounds", g.depth_bounds))
         return;
     VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
     CHECK(vs && fs);
@@ -900,7 +1123,7 @@ TEST(nvn_pipe_the_depth_bounds_test_makes_its_own_fragment_library_only)
 TEST(nvn_khr_rate_compute_maps_packed_indices_without_touching_guard)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !g.bda)
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("buffer device address", g.bda))
         return;
     static const uint8_t lut[16] = { 0, 0, 0, 0, 1, 1, 1, 1, 5, 5, 5, 6, 6, 10, 5, 10 };
     static const uint8_t grid[] = { 0, 4, 8, 11, 15, 14, 6, 2, 16, 12, 13, 9, 0xaa };
@@ -1016,7 +1239,7 @@ TEST(nvn_pipe_padding_has_space_for_every_added_variable_and_location)
 TEST(nvn_pipe_padded_and_exact_links_write_identical_pixels)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("pipeline libraries", nvn_pipe_uses_libraries()))
         return;
     CHECK(nvn_draw_layouts());
     /* The fragment reads only location zero. Compare the exact one-location
@@ -1107,11 +1330,12 @@ static void pipe_image(vimg *a, unsigned w)
                                .memoryTypeIndex = (uint32_t)nvn_vk_mem_type(req.memoryTypeBits, 0)};
     CHECK(!VK(vkAllocateMemory)(g.dev, &ai, NULL, &a->memory));
     CHECK(!VK(vkBindImageMemory)(g.dev, a->image, a->memory, 0));
+    a->ci = ci;
     VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
                                 .image = a->image,
                                 .viewType = VK_IMAGE_VIEW_TYPE_2D,
                                 .format = a->format,
-                                .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+                                .subresourceRange = {a->aspect ? a->aspect : VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
     CHECK(!VK(vkCreateImageView)(g.dev, &vi, NULL, &a->view));
     VkImageMemoryBarrier ib = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
                                .image = a->image,
@@ -1122,6 +1346,478 @@ static void pipe_image(vimg *a, unsigned w)
                                .dstAccessMask = VK_ACCESS_MEMORY_WRITE_BIT};
     VK(vkCmdPipelineBarrier)(g.cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL, 0,
                              NULL, 1, &ib);
+}
+
+static const uint32_t pair_frag[] = {
+0x07230203,0x00010000,0x000d000b,0x0000004c,
+0x00000000,0x00020011,0x00000001,0x0006000b,
+0x00000001,0x4c534c47,0x6474732e,0x3035342e,
+0x00000000,0x0003000e,0x00000000,0x00000001,
+0x000b000f,0x00000004,0x00000004,0x6e69616d,
+0x00000000,0x0000001e,0x0000002a,0x0000002f,
+0x00000031,0x0000003c,0x00000045,0x00030010,
+0x00000004,0x00000007,0x00030010,0x00000004,
+0x0000000c,0x00040047,0x0000000d,0x00000021,
+0x00000000,0x00040047,0x0000000d,0x00000022,
+0x00000000,0x00040047,0x00000016,0x00000021,
+0x00000001,0x00040047,0x00000016,0x00000022,
+0x00000000,0x00040047,0x0000001e,0x0000001e,
+0x00000000,0x00040047,0x0000002a,0x0000001e,
+0x00000001,0x00040047,0x0000002f,0x0000001e,
+0x00000002,0x00040047,0x00000031,0x0000000b,
+0x0000000f,0x00040047,0x0000003c,0x0000001e,
+0x00000003,0x00040047,0x00000045,0x0000000b,
+0x00000016,0x00020013,0x00000002,0x00030021,
+0x00000003,0x00000002,0x00030016,0x00000006,
+0x00000020,0x00040017,0x00000007,0x00000006,
+0x00000004,0x00090019,0x0000000a,0x00000006,
+0x00000001,0x00000000,0x00000000,0x00000000,
+0x00000001,0x00000000,0x0003001b,0x0000000b,
+0x0000000a,0x00040020,0x0000000c,0x00000000,
+0x0000000b,0x0004003b,0x0000000c,0x0000000d,
+0x00000000,0x00040015,0x0000000f,0x00000020,
+0x00000001,0x00040017,0x00000010,0x0000000f,
+0x00000002,0x0004002b,0x0000000f,0x00000011,
+0x00000001,0x0005002c,0x00000010,0x00000012,
+0x00000011,0x00000011,0x0004002b,0x0000000f,
+0x00000013,0x00000000,0x0004003b,0x0000000c,
+0x00000016,0x00000000,0x0004002b,0x00000006,
+0x0000001a,0x3e000000,0x00040020,0x0000001d,
+0x00000003,0x00000007,0x0004003b,0x0000001d,
+0x0000001e,0x00000003,0x0004002b,0x00000006,
+0x00000024,0x3e800000,0x0004002b,0x00000006,
+0x00000026,0x3e99999a,0x0004002b,0x00000006,
+0x00000027,0x3e4ccccd,0x0004002b,0x00000006,
+0x00000028,0x3f800000,0x0004003b,0x0000001d,
+0x0000002a,0x00000003,0x0004002b,0x00000006,
+0x0000002c,0x3dcccccd,0x0004003b,0x0000001d,
+0x0000002f,0x00000003,0x00040020,0x00000030,
+0x00000001,0x00000007,0x0004003b,0x00000030,
+0x00000031,0x00000001,0x00040017,0x00000032,
+0x00000006,0x00000002,0x0004002b,0x00000006,
+0x00000038,0x3f000000,0x0004003b,0x0000001d,
+0x0000003c,0x00000003,0x0004002b,0x00000006,
+0x00000040,0x3ecccccd,0x0004002b,0x00000006,
+0x00000042,0x00000000,0x00040020,0x00000044,
+0x00000003,0x00000006,0x0004003b,0x00000044,
+0x00000045,0x00000003,0x0004002b,0x00000006,
+0x00000046,0x3f400000,0x0007002c,0x00000007,
+0x00000049,0x0000002c,0x0000002c,0x0000002c,
+0x0000002c,0x0005002c,0x00000032,0x0000004b,
+0x0000001a,0x0000001a,0x00050036,0x00000002,
+0x00000004,0x00000000,0x00000003,0x000200f8,
+0x00000005,0x0004003d,0x0000000b,0x0000000e,
+0x0000000d,0x00040064,0x0000000a,0x00000014,
+0x0000000e,0x0007005f,0x00000007,0x00000015,
+0x00000014,0x00000012,0x00000002,0x00000013,
+0x0004003d,0x0000000b,0x00000017,0x00000016,
+0x00040064,0x0000000a,0x00000018,0x00000017,
+0x0007005f,0x00000007,0x00000019,0x00000018,
+0x00000012,0x00000002,0x00000013,0x0005008e,
+0x00000007,0x0000001b,0x00000019,0x0000001a,
+0x00050081,0x00000007,0x0000001c,0x00000015,
+0x0000001b,0x00050051,0x00000006,0x00000023,
+0x0000001c,0x00000000,0x00050081,0x00000006,
+0x00000025,0x00000023,0x00000024,0x00070050,
+0x00000007,0x00000029,0x00000025,0x00000026,
+0x00000027,0x00000028,0x0003003e,0x0000001e,
+0x00000029,0x00050081,0x00000007,0x0000002e,
+0x0000001c,0x00000049,0x0003003e,0x0000002a,
+0x0000002e,0x0004003d,0x00000007,0x00000033,
+0x00000031,0x0007004f,0x00000032,0x00000034,
+0x00000033,0x00000033,0x00000000,0x00000001,
+0x00050085,0x00000032,0x00000037,0x00000034,
+0x0000004b,0x00050051,0x00000006,0x00000039,
+0x00000037,0x00000000,0x00050051,0x00000006,
+0x0000003a,0x00000037,0x00000001,0x00070050,
+0x00000007,0x0000003b,0x00000039,0x0000003a,
+0x00000038,0x00000028,0x0003003e,0x0000002f,
+0x0000003b,0x00050051,0x00000006,0x0000003f,
+0x0000001c,0x00000001,0x00050081,0x00000006,
+0x00000041,0x0000003f,0x00000040,0x00070050,
+0x00000007,0x00000043,0x00000041,0x00000038,
+0x00000042,0x00000042,0x0003003e,0x0000003c,
+0x00000043,0x0003003e,0x00000045,0x00000046,
+0x000100fd,0x00010038
+
+};
+#define GOOD(x) CHECK((x) == VK_SUCCESS)
+TEST(nvn_pass_different_view_readback_matches_unmerged)
+{
+    nvn_probes p;
+    if (!T_NEED_NVN(&p))
+        return;
+    CHECK(nvn_draw_layouts());
+    static nvn_gfx st;
+    replay r = {.st = &st};
+    CHECK(nvn_vk_begin(&r));
+    VkFormat fmt[] = {VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM,
+                      VK_FORMAT_R16G16_SFLOAT,       VK_FORMAT_D32_SFLOAT,          VK_FORMAT_R16G16B16A16_SFLOAT,
+                      VK_FORMAT_R16G16B16A16_SFLOAT};
+    vimg *im[7];
+    for (unsigned i = 0; i < 7; i++) {
+        vimg *u = im[i] = calloc(1, sizeof *u);
+        CHECK(u);
+        u->format = fmt[i];
+        u->d.width = u->d.height = 8;
+        u->d.samples = u->d.target = 1;
+        u->aspect = i == 4 ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+        u->usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                   (i == 4 ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+        pipe_image(u, 8);
+    }
+    im[6]->storage = im[0]->storage = 0x1000;
+    VkImageViewCreateInfo sampled_ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+                                        .image = im[0]->image,
+                                        .viewType = VK_IMAGE_VIEW_TYPE_2D,
+                                        .format = im[0]->format,
+                                        .components.g = VK_COMPONENT_SWIZZLE_B,
+                                        .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+    VkImageView sampled_view;
+    GOOD(VK(vkCreateImageView)(g.dev, &sampled_ci, NULL, &sampled_view));
+    CHECK(sampled_view != im[0]->view);
+    VkDescriptorSetLayoutBinding bind[2] = {
+        {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+        {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL}};
+    VkDescriptorSetLayoutCreateInfo li = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 2, .pBindings = bind};
+    VkDescriptorSetLayout dl;
+    GOOD(VK(vkCreateDescriptorSetLayout)(g.dev, &li, NULL, &dl));
+    VkPipelineLayoutCreateInfo pi = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &dl};
+    VkPipelineLayout pl;
+    GOOD(VK(vkCreatePipelineLayout)(g.dev, &pi, NULL, &pl));
+    VkSamplerCreateInfo si = {.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    VkSampler sm;
+    GOOD(VK(vkCreateSampler)(g.dev, &si, NULL, &sm));
+    VkDescriptorPoolSize sz = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4};
+    VkDescriptorPoolCreateInfo dp = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .poolSizeCount = 1, .pPoolSizes = &sz, .maxSets = 2};
+    VkDescriptorPool pool;
+    GOOD(VK(vkCreateDescriptorPool)(g.dev, &dp, NULL, &pool));
+    VkDescriptorSet sets[2];
+    for (int i = 0; i < 2; i++) {
+        VkDescriptorSetAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+                                          .descriptorPool = pool,
+                                          .descriptorSetCount = 1,
+                                          .pSetLayouts = &dl};
+        GOOD(VK(vkAllocateDescriptorSets)(g.dev, &ai, &sets[i]));
+        VkDescriptorImageInfo di[2] = {{sm, i ? sampled_view : im[6]->view, VK_IMAGE_LAYOUT_GENERAL},
+                                       {sm, im[6]->view, VK_IMAGE_LAYOUT_GENERAL}};
+        VkWriteDescriptorSet wr[2] = {{.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                                       .dstSet = sets[i],
+                                       .dstBinding = 0,
+                                       .descriptorCount = 1,
+                                       .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                                       .pImageInfo = &di[0]},
+                                      {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                                       .dstSet = sets[i],
+                                       .dstBinding = 1,
+                                       .descriptorCount = 1,
+                                       .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                                       .pImageInfo = &di[1]}};
+        VK(vkUpdateDescriptorSets)(g.dev, 2, wr, 0, NULL);
+    }
+    VkPipelineShaderStageCreateInfo sh[2] = {{.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                              .stage = VK_SHADER_STAGE_VERTEX_BIT,
+                                              .module = make_module(rate_vert, sizeof rate_vert),
+                                              .pName = "main"},
+                                             {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                              .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
+                                              .module = make_module(pair_frag, sizeof pair_frag),
+                                              .pName = "main"}};
+    VkPipelineRenderingCreateInfo ri = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+                                        .colorAttachmentCount = 4,
+                                        .pColorAttachmentFormats = fmt,
+                                        .depthAttachmentFormat = fmt[4]};
+    VkPipelineVertexInputStateCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    VkPipelineInputAssemblyStateCreateInfo ia = {.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+                                                 .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
+    VkViewport vp = {0, 0, 8, 8, 0, 1};
+    VkPipelineViewportStateCreateInfo vs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+                                            .viewportCount = 1,
+                                            .pViewports = &vp,
+                                            .scissorCount = 1};
+    VkDynamicState dyn = VK_DYNAMIC_STATE_SCISSOR;
+    VkPipelineDynamicStateCreateInfo ds = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, .dynamicStateCount = 1, .pDynamicStates = &dyn};
+    VkPipelineRasterizationStateCreateInfo rs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+                                                 .lineWidth = 1};
+    VkPipelineMultisampleStateCreateInfo ms = {.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+                                               .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT};
+    VkPipelineDepthStencilStateCreateInfo z = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+                                               .depthTestEnable = 1,
+                                               .depthWriteEnable = 1,
+                                               .depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL};
+    VkPipelineColorBlendAttachmentState masks[4] = {0};
+    for (int i = 0; i < 4; i++)
+        masks[i].colorWriteMask = 15;
+    VkPipelineColorBlendStateCreateInfo bs = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, .attachmentCount = 4, .pAttachments = masks};
+    VkGraphicsPipelineCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+                                       .pNext = &ri,
+                                       .stageCount = 2,
+                                       .pStages = sh,
+                                       .pVertexInputState = &vi,
+                                       .pInputAssemblyState = &ia,
+                                       .pViewportState = &vs,
+                                       .pRasterizationState = &rs,
+                                       .pMultisampleState = &ms,
+                                       .pDepthStencilState = &z,
+                                       .pColorBlendState = &bs,
+                                       .pDynamicState = &ds,
+                                       .layout = pl};
+    VkPipeline pipe, read_pipe;
+    GOOD(VK(vkCreateGraphicsPipelines)(g.dev, NULL, 1, &ci, NULL, &pipe));
+    masks[0].colorWriteMask = 0;
+    GOOD(VK(vkCreateGraphicsPipelines)(g.dev, NULL, 1, &ci, NULL, &read_pipe));
+    masks[0].colorWriteMask = 15;
+    staging s;
+    CHECK(nvn_vk_staging_new(&s, 3072));
+    uint8_t expected[3072];
+    for (int mode = 1; mode < 3; mode++)
+        for (int old = 1; old >= 0; old--) {
+            CHECK(nvn_vk_begin(&r));
+            nvn_vk_barrier(g.cb);
+            for (unsigned i = 0; i < 7; i++) {
+                VkImageSubresourceRange sub = {im[i]->aspect, 0, 1, 0, 1};
+                if (i == 4) {
+                    VkClearDepthStencilValue clear = {0, 0};
+                    VK(vkCmdClearDepthStencilImage)(g.cb, im[i]->image, VK_IMAGE_LAYOUT_GENERAL, &clear, 1, &sub);
+                } else {
+                    VkClearColorValue clear = {{0, i == 6 ? 1.0f : 0.0f, 0, 0}};
+                    VK(vkCmdClearColorImage)(g.cb, im[i]->image, VK_IMAGE_LAYOUT_GENERAL, &clear, 1, &sub);
+                }
+            }
+            nvn_vk_barrier(g.cb);
+            st.ncolor = 4;
+            for (int i = 0; i < 4; i++)
+                st.color[i] = (rt){.v = im[i], .view = im[i]->view};
+            st.depth = (rt){.v = im[4], .view = im[4]->view};
+            uint64_t start = nvn_vk_passes_begun();
+            for (int j = 0; j < 2; j++) {
+                if (old && j)
+                    nvn_vk_end_rendering();
+                nvn_vk_reading(im[6]);
+                int sample = mode == 1 ? j : !j;
+                nvn_vk_reading(im[sample ? 0 : 6]);
+                if (mode == 1 && sample)
+                    CHECK(!nvn_vk_pass_open());
+                if (mode == 1 && sample)
+                    st.color[0] = (rt){.v = im[5], .view = im[5]->view};
+                if (mode == 2 && !j)
+                    nvn_vk_pass_next_writes(~1u);
+                VkRect2D area;
+                CHECK(nvn_vk_begin_rendering(&r, &area));
+                area.offset.x = 4 * j;
+                area.extent.width = 4;
+                VK(vkCmdSetScissor)(g.cb, 0, 1, &area);
+                VK(vkCmdBindPipeline)(g.cb, VK_PIPELINE_BIND_POINT_GRAPHICS, mode == 2 && !j ? read_pipe : pipe);
+                VK(vkCmdBindDescriptorSets)(g.cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pl, 0, 1, &sets[sample], 0, NULL);
+                VK(vkCmdDraw)(g.cb, 3, 1, 0, 0);
+            }
+            nvn_vk_end_rendering();
+            uint64_t passes = nvn_vk_passes_begun() - start;
+            memset(s.map, 0, 3072);
+            for (unsigned i = 0; i < 6; i++) {
+                VkBufferImageCopy reg = {
+                    .bufferOffset = i * 512, .imageSubresource = {im[i]->aspect, 0, 0, 1}, .imageExtent = {8, 8, 1}};
+                VK(vkCmdCopyImageToBuffer)(g.cb, im[i]->image, VK_IMAGE_LAYOUT_GENERAL, s.buf, 1, &reg);
+            }
+            CHECK(nvn_vk_flush(&r));
+            if (old) {
+                memcpy(expected, s.map, 3072);
+                CHECK_EQ(passes, 2u);
+            } else {
+                CHECK(!memcmp(expected, s.map, 3072));
+                if (mode == 1) {
+                    const uint8_t *red = (const uint8_t *)s.map + 5 * 512 + 4 * 8;
+                    CHECK_EQ(red[0], 0u);
+                    CHECK_EQ(red[1], 0x38u);
+                }
+                CHECK_EQ(rl_ld32(s.map, 2048), 0x3f400000u);
+                CHECK_EQ(rl_ld32(s.map, 2048 + 28), 0x3f400000u);
+                CHECK_EQ(passes, 2u);
+                const uint8_t *pixels = s.map;
+                unsigned column = mode == 1 ? 0 : 4;
+                CHECK_EQ(rl_ld16(pixels, column * 8), 0x3400u);
+                CHECK_EQ(rl_ld16(pixels, 512 + column * 8), 0x2e66u);
+                CHECK(abs((int)pixels[1024 + 4 * column + 2] - 128) <= 1);
+                CHECK_EQ(pixels[1024 + 4 * column + 3], 255);
+                CHECK(abs((int)rl_ld16(pixels, 1536 + column * 4) - 0x3e1a) <= 1);
+                if (mode == 1) {
+                    CHECK(abs((int)rl_ld16(pixels, 512 + 4 * 8 + 2) - 0x36cd) <= 1);
+                    CHECK(abs((int)rl_ld16(pixels, 1536 + 4 * 4) - 0x39cd) <= 1);
+                }
+                CHECK_EQ(rl_ld16(pixels, 1536 + column * 4 + 2), 0x3800u);
+            }
+        }
+    VK(vkDestroyImageView)(g.dev, sampled_view, NULL);
+    VK(vkDestroyPipeline)(g.dev, read_pipe, NULL);
+    VK(vkDestroyPipeline)(g.dev, pipe, NULL);
+    VK(vkDestroyPipelineLayout)(g.dev, pl, NULL);
+    VK(vkDestroyDescriptorPool)(g.dev, pool, NULL);
+    VK(vkDestroyDescriptorSetLayout)(g.dev, dl, NULL);
+    VK(vkDestroySampler)(g.dev, sm, NULL);
+    for (int i = 0; i < 2; i++)
+        VK(vkDestroyShaderModule)(g.dev, sh[i].module, NULL);
+    nvn_vk_staging_free(&s);
+    for (int i = 0; i < 7; i++)
+        nvn_vk_image_drop(im[i]);
+}
+#undef GOOD
+
+static struct {
+    PFN_vkCmdBlitImage blit;
+    PFN_vkCmdCopyImageToBuffer copy;
+    PFN_vkGetPhysicalDeviceFormatProperties properties;
+    uint32_t blits, copies, regions;
+    bool block_blits;
+    VkFilter filter;
+    VkImage grid;
+} depth_calls;
+
+static void VKAPI_PTR depth_blit(VkCommandBuffer cb, VkImage src, VkImageLayout sl, VkImage dst, VkImageLayout dl,
+                                 uint32_t n, const VkImageBlit *regions, VkFilter filter)
+{
+    depth_calls.blits += n;
+    depth_calls.filter = filter;
+    depth_calls.grid = dst;
+    depth_calls.blit(cb, src, sl, dst, dl, n, regions, filter);
+}
+
+static void VKAPI_PTR depth_copy(VkCommandBuffer cb, VkImage src, VkImageLayout layout, VkBuffer dst, uint32_t n,
+                                 const VkBufferImageCopy *regions)
+{
+    depth_calls.copies++;
+    depth_calls.regions += n;
+    depth_calls.copy(cb, src, layout, dst, n, regions);
+}
+
+static void VKAPI_PTR depth_properties(VkPhysicalDevice phys, VkFormat format, VkFormatProperties *props)
+{
+    depth_calls.properties(phys, format, props);
+    if (depth_calls.block_blits)
+        props->optimalTilingFeatures &= ~VK_FORMAT_FEATURE_BLIT_DST_BIT;
+}
+
+TEST(nvn_pipe_camera_depth_samples_use_nearest_blit_with_exact_fallback)
+{
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes) ||
+        !T_PREREQUISITE("llvmpipe CPU Vulkan for camera depth blit expectations",
+                        g.device_on_cpu && strstr(g.name, "llvmpipe")))
+        return;
+    static nvn_gfx st;
+    replay r = { .st = &st };
+    enum { W = 207, N = RL_CAMFIND_W * RL_CAMFIND_H };
+    static const struct {
+        VkFormat format;
+        VkImageAspectFlags aspect;
+        uint32_t rect[4];
+        bool no_blit, expect_blit;
+    } cases[] = {
+        { VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_DEPTH_BIT, { 7, 5, 192, 108 }, false, true },
+        { VK_FORMAT_D24_UNORM_S8_UINT, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT,
+          { 11, 19, 192, 108 }, false, false },
+        { VK_FORMAT_X8_D24_UNORM_PACK32, VK_IMAGE_ASPECT_DEPTH_BIT, { 11, 19, 192, 108 }, false, false },
+        { VK_FORMAT_D16_UNORM, VK_IMAGE_ASPECT_DEPTH_BIT, { 2, 4, 192, 108 }, true, false },
+        { VK_FORMAT_D16_UNORM, VK_IMAGE_ASPECT_DEPTH_BIT, { 2, 4, 192, 108 }, false, true },
+        { VK_FORMAT_D16_UNORM, VK_IMAGE_ASPECT_DEPTH_BIT, { 2, 4, 128, 72 }, false, false },
+        { VK_FORMAT_D32_SFLOAT_S8_UINT, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT,
+          { 8, 20, 192, 108 }, false, true },
+        { VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_DEPTH_BIT, { W - 128, W - 72, 128, 72 }, false, false },
+        { VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_DEPTH_BIT, { 13, 22, 192, 108 }, false, true },
+    };
+    depth_calls.blit = (PFN_vkCmdBlitImage)g.fns.f[VKG_vkCmdBlitImage];
+    depth_calls.copy = (PFN_vkCmdCopyImageToBuffer)g.fns.f[VKG_vkCmdCopyImageToBuffer];
+    depth_calls.properties = (PFN_vkGetPhysicalDeviceFormatProperties)g.fns.f[VKG_vkGetPhysicalDeviceFormatProperties];
+    VkImage d32_grid = 0;
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        bool d24 = cases[i].format == VK_FORMAT_D24_UNORM_S8_UINT || cases[i].format == VK_FORMAT_X8_D24_UNORM_PACK32;
+        bool d16 = cases[i].format == VK_FORMAT_D16_UNORM;
+        vimg *v = calloc(1, sizeof *v);
+        CHECK(v);
+        v->d.width = v->d.height = W;
+        v->d.target = v->d.samples = 1;
+        v->format = cases[i].format;
+        v->aspect = cases[i].aspect;
+        v->usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                   VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+        CHECK(nvn_vk_begin(&r));
+        pipe_image(v, W);
+        staging upload;
+        CHECK(nvn_vk_staging_new(&upload, W * W * 4));
+        for (uint32_t y = 0; y < W; y++)
+            for (uint32_t x = 0; x < W; x++) {
+                uint32_t code = y * W + x;
+                float value = (float)code / 65536.0f;
+                uint8_t *at = upload.map + (d16 ? 2 : 4) * code;
+                if (d24) {
+                    uint32_t packed = (code * 727) & 0xffffffu;
+                    memcpy(at, &packed, sizeof packed);
+                } else if (d16) {
+                    uint16_t packed = (uint16_t)code;
+                    memcpy(at, &packed, sizeof packed);
+                } else
+                    memcpy(at, &value, sizeof value);
+            }
+        VkBufferImageCopy in = { .imageSubresource = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 },
+                                 .imageExtent = { W, W, 1 } };
+        VK(vkCmdCopyBufferToImage)(g.cb, upload.buf, v->image, VK_IMAGE_LAYOUT_GENERAL, 1, &in);
+        const uint32_t *rect = cases[i].rect;
+        const float cleared_depth = 0.8125f;
+        if (i == 0) {
+            nvn_vk_barrier(g.cb);
+            st.depth = (rt){ .v = v, .view = v->view, .layers = 1 };
+            VkRect2D area;
+            CHECK(nvn_vk_begin_rendering(&r, &area));
+            VkClearAttachment clear = { .aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT,
+                                        .clearValue.depthStencil.depth = cleared_depth };
+            VkClearRect pixel = { .rect = { { (int32_t)rect[0] + 1, (int32_t)rect[1] + 1 }, { 1, 1 } },
+                                  .layerCount = 1 };
+            VK(vkCmdClearAttachments)(g.cb, 1, &clear, 1, &pixel);
+        }
+        depth_calls.blits = depth_calls.copies = depth_calls.regions = 0;
+        depth_calls.block_blits = cases[i].no_blit;
+        float got[N] = { 0 };
+        g.fns.f[VKG_vkCmdBlitImage] = (void (*)(void))depth_blit;
+        g.fns.f[VKG_vkCmdCopyImageToBuffer] = (void (*)(void))depth_copy;
+        g.fns.f[VKG_vkGetPhysicalDeviceFormatProperties] = (void (*)(void))depth_properties;
+        bool sampled = nvn_motion_depth_for_test(&r, v, rect, got);
+        g.fns.f[VKG_vkCmdBlitImage] = (void (*)(void))depth_calls.blit;
+        g.fns.f[VKG_vkCmdCopyImageToBuffer] = (void (*)(void))depth_calls.copy;
+        g.fns.f[VKG_vkGetPhysicalDeviceFormatProperties] = (void (*)(void))depth_calls.properties;
+        st.depth = (rt){ 0 };
+        CHECK(sampled);
+        for (uint32_t y = 0; y < RL_CAMFIND_H; ++y)
+            for (uint32_t x = 0; x < RL_CAMFIND_W; ++x) {
+                uint32_t sx = rect[0] + (2 * x + 1) * rect[2] / (2 * RL_CAMFIND_W);
+                uint32_t sy = rect[1] + (2 * y + 1) * rect[3] / (2 * RL_CAMFIND_H);
+                uint32_t code = sy * W + sx;
+                float want = d24 ? (float)((code * 727) & 0xffffffu) / 16777215.0f :
+                                  d16 ? (float)code / 65535.0f : (float)code / 65536.0f;
+                if (i == 0 && x == 0 && y == 0)
+                    want = cleared_depth;
+                if (got[y * RL_CAMFIND_W + x] != want)
+                    t_note("camera depth format=%u sample (%u,%u) expected=%a got=%a\n",
+                           (unsigned)v->format, x, y, (double)want, (double)got[y * RL_CAMFIND_W + x]);
+                CHECK(got[y * RL_CAMFIND_W + x] == want);
+            }
+        t_note("camera depth format=%u blits=%u copies=%u regions=%u\n", (unsigned)v->format,
+               depth_calls.blits, depth_calls.copies, depth_calls.regions);
+        CHECK_EQ(depth_calls.blits, cases[i].expect_blit ? 1u : 0u);
+        CHECK_EQ(depth_calls.copies, 1u);
+        CHECK_EQ(depth_calls.regions, cases[i].expect_blit ? 1u : N);
+        if (cases[i].expect_blit)
+            CHECK_EQ(depth_calls.filter, VK_FILTER_NEAREST);
+        if (cases[i].expect_blit && v->format == VK_FORMAT_D32_SFLOAT) {
+            CHECK(depth_calls.grid && (!d32_grid || depth_calls.grid == d32_grid));
+            d32_grid = depth_calls.grid;
+        }
+        nvn_vk_staging_free(&upload);
+        nvn_vk_image_drop(v);
+    }
 }
 
 TEST(nvn_pipe_motion_accepts_only_the_same_depth_after_camera_selection)
@@ -1158,7 +1854,7 @@ TEST(nvn_pipe_motion_accepts_only_the_same_depth_after_camera_selection)
 TEST(nvn_pipe_motion_clears_in_a_fresh_command_buffer)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     static nvn_gfx st;
     replay r = { .st = &st };
@@ -1218,7 +1914,7 @@ TEST(nvn_pipe_jitter_follows_scene_depth_across_sparse_viewport_sets)
 TEST(nvn_pipe_jitter_moves_a_one_pixel_line_without_a_camera_bank)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_draw_layouts());
     static nvn_gfx st;
@@ -1290,7 +1986,7 @@ TEST(nvn_pipe_jitter_moves_a_one_pixel_line_without_a_camera_bank)
 TEST(nvn_shading_rate_hardware_grid)
 {
     const char *mode = getenv("RL_VRS_TEST");
-    if (!mode)
+    if (!T_PREREQUISITE("RL_VRS_TEST is set", mode != NULL))
         return;
     bool khr = !strcmp(mode, "khr");
     CHECK(khr || !strcmp(mode, "nv"));
@@ -1396,7 +2092,7 @@ TEST(nvn_shading_rate_hardware_grid)
     CHECK_EQ(fwrite(&n, sizeof n, 1, o), 1);
     CHECK_EQ(fclose(o), 0);
     CHECK_EQ(remove(path), 0);
-    fprintf(stderr, "VRS %s invocations=%llu\n", khr ? "KHR" : "NV", (unsigned long long)n);
+    t_note("VRS %s invocations=%llu\n", khr ? "KHR" : "NV", (unsigned long long)n);
     VK(vkDestroyQueryPool)(g.dev, qp, NULL);
     VK(vkDestroyShaderModule)(g.dev, vs, NULL);
     VK(vkDestroyShaderModule)(g.dev, fs, NULL);
@@ -1408,10 +2104,10 @@ TEST(nvn_shading_rate_hardware_grid)
 TEST(nvn_pipe_a_shading_rate_image_makes_its_own_pre_raster_library_only)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_draw_layouts());
-    if (!g.shading_rate_image)
+    if (!T_NEED_FEATURE("shading rate image", g.shading_rate_image))
         return;
     VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
     CHECK(vs && fs);
@@ -1434,10 +2130,10 @@ TEST(nvn_pipe_a_shading_rate_image_makes_its_own_pre_raster_library_only)
 TEST(nvn_pipe_a_fragment_library_is_found_whatever_order_its_constants_come_in)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_draw_layouts());
-    if (!nvn_pipe_uses_libraries())
+    if (!T_NEED_FEATURE("pipeline libraries", nvn_pipe_uses_libraries()))
         return;
     VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
     CHECK(vs && fs);
@@ -1466,10 +2162,9 @@ TEST(nvn_pipe_a_fragment_library_is_found_whatever_order_its_constants_come_in)
 TEST(nvn_pipe_patch_size_selects_and_reuses_only_patch_pipelines)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
-    if (!g.tessellation_shader) {
-        printf("  skipped: the host device has no tessellation shaders\n");
+    if (!T_NEED_FEATURE("tessellation shaders", g.tessellation_shader)) {
         return;
     }
     CHECK(nvn_draw_layouts());
@@ -1540,7 +2235,7 @@ TEST(nvn_pipe_indexed_swizzle_selects_the_final_position_and_shares_identity_cou
     CHECK_EQ(selects, 4u);
     CHECK_EQ(index_loads, 1u);
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !g.multi_viewport) {
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("multiple viewports", g.multi_viewport)) {
         free(words);
         return;
     }
@@ -1577,10 +2272,9 @@ TEST(nvn_pipe_indexed_swizzle_selects_the_final_position_and_shares_identity_cou
 TEST(nvn_pipe_a_pipeline_with_a_geometry_program_is_made_whole_once)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
-    if (!g.geometry_shader) {
-        printf("  skipped: the host device has no geometry shaders\n");
+    if (!T_NEED_FEATURE("geometry shaders", g.geometry_shader)) {
         return;
     }
     CHECK(nvn_draw_layouts());
@@ -1622,7 +2316,7 @@ static void flip_byte(const char *path, long offset)
 TEST(nvn_pipe_cache_is_read_back_and_discarded_on_a_changed_header_or_body)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     char dir[PATH_MAX];
     CHECK(t_mkdtemp(dir, sizeof dir, "nvn_pipe_cache_test_XXXXXX"));
@@ -1700,7 +2394,7 @@ TEST(nvn_pipe_cache_is_read_back_and_discarded_on_a_changed_header_or_body)
 TEST(nvn_pipe_cache_is_kept_per_driver_and_a_switch_back_reuses_it)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     char dir[PATH_MAX];
     CHECK(t_mkdtemp(dir, sizeof dir, "nvn_pipe_drivers_XXXXXX"));
@@ -1751,7 +2445,7 @@ TEST(nvn_pipe_cache_is_kept_per_driver_and_a_switch_back_reuses_it)
 TEST(nvn_pipe_without_libraries_makes_whole_pipelines_and_warms_no_stage)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     char dir[PATH_MAX];
     CHECK(t_mkdtemp(dir, sizeof dir, "nvn_pipe_mono_XXXXXX"));
@@ -1927,7 +2621,7 @@ static void *warm_draw_variant(void *arg)
 TEST(nvn_pipe_records_the_exact_texture_kinds_queued_behind_a_ready_library)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("pipeline libraries", nvn_pipe_uses_libraries()))
         return;
     char dir[PATH_MAX];
     CHECK(t_mkdtemp(dir, sizeof dir, "nvn_pipe_spec_XXXXXX"));
@@ -2014,7 +2708,7 @@ TEST(nvn_pipe_records_the_exact_texture_kinds_queued_behind_a_ready_library)
 TEST(nvn_pipe_records_what_the_game_made_and_reads_it_back_on_the_same_device)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     char dir[PATH_MAX];
     CHECK(t_mkdtemp(dir, sizeof dir, "nvn_pipe_keys_XXXXXX"));
@@ -2071,6 +2765,52 @@ TEST(nvn_pipe_records_what_the_game_made_and_reads_it_back_on_the_same_device)
     VK(vkDestroyShaderModule)(g.dev, fs, NULL);
 }
 
+TEST(nvn_pipe_shipped_keys_are_a_compatible_cold_install_fallback)
+{
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes))
+        return;
+    char root[PATH_MAX], tables[PATH_MAX], local[PATH_MAX + 128], shipped[PATH_MAX + 128];
+    CHECK(t_mkdtemp(root, sizeof root, "pipeline-local-XXXXXX"));
+    CHECK(t_mkdtemp(tables, sizeof tables, "pipeline-shipped-XXXXXX"));
+    CHECK_EQ(setenv("RELIFT_PIPELINE_CACHE", root, 1), 0);
+    CHECK_EQ(setenv("RELIFT_NVN_TABLES", tables, 1), 0);
+    nvn_pipe_cache_uuid_for_test(zero_uuid);
+    nvn_pipe_init();
+    nvn_pipe_record_compute("shipped-program", 0, NULL, NULL);
+    nvn_pipe_save();
+    snprintf(local, sizeof local, "%s/" ZU "/pipeline-keys.bin", root);
+    snprintf(shipped, sizeof shipped, "%s/pipelines-" ZU ".bin", tables);
+    CHECK_EQ(rename(local, shipped), 0);
+    nvn_pipe_init();
+    CHECK_EQ(nvn_pipe_recorded(), 1u);
+    CHECK(!strcmp(nvn_pipe_recorded_at(0)->keys[5], "shipped-program"));
+
+    flip_byte(shipped, 8 + 16);
+    nvn_pipe_init();
+    CHECK_EQ(nvn_pipe_recorded(), 0u);
+    CHECK(nvn_draw_layouts());
+    VkShaderModule cs = make_module(empty_compute, sizeof empty_compute);
+    CHECK(cs != NULL);
+    CHECK(nvn_pipe_compute(nvn_module_wrap(cs), 0, NULL, NULL) != NULL);
+    nvn_pipe_record_compute("player-program", 0, NULL, NULL);
+    nvn_pipe_save();
+    flip_byte(shipped, 8 + 16);
+    nvn_pipe_init();
+    bool player = false;
+    for (uint32_t i = 0; i < nvn_pipe_recorded(); i++)
+        player |= !strcmp(nvn_pipe_recorded_at(i)->keys[5], "player-program");
+    CHECK(player);
+    VK(vkDestroyShaderModule)(g.dev, cs, NULL);
+    CHECK_EQ(remove(local), 0);
+    CHECK_EQ(remove(shipped), 0);
+    CHECK_EQ(rmdir(tables), 0);
+    rm_cache_dir(root);
+    unsetenv("RELIFT_PIPELINE_CACHE");
+    unsetenv("RELIFT_NVN_TABLES");
+    nvn_pipe_cache_uuid_for_test(NULL);
+}
+
 TEST(nvn_pipelines_compiled_in_play_are_saved_two_seconds_later)
 {
     const uint64_t s = 1000000000ull;
@@ -2085,7 +2825,7 @@ TEST(nvn_pipelines_compiled_in_play_are_saved_two_seconds_later)
 TEST(nvn_pipe_new_registration_handles_are_bounded)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("pipeline libraries", nvn_pipe_uses_libraries()))
         return;
     CHECK(nvn_draw_layouts());
     VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
@@ -2118,7 +2858,7 @@ TEST(nvn_pipe_new_registration_handles_are_bounded)
 TEST(nvn_pipe_warm_vertex_covers_mismatched_float_inputs)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("pipeline libraries", nvn_pipe_uses_libraries()))
         return;
     /* A pre-existing variant models the module cache, not the pipeline cache. */
     nvn_module vs = { .id = 0x12340, .stage = NVN_STAGE_VERTEX, .outputs = 0x7f, .nvariants = 1 };
@@ -2139,6 +2879,15 @@ TEST(nvn_pipe_warm_vertex_covers_mismatched_float_inputs)
     CHECK(nvn_module_link(mods, link));
     CHECK_EQ(warm.mods[0], vs.id | 1u);
     CHECK_EQ(link[0], warm.mods[0]);
+    if (g.max_vertex_output_components >= 68) {
+        vs.outputs = 0xff;
+        vs.variants[0].mask = 0x100;
+        fs.inputs = 0x1ff;
+        nvn_warm_key(&warm, &vs, 0);
+        CHECK(nvn_module_link(mods, link));
+        CHECK_EQ(link[0], vs.id | 1u);
+        CHECK_EQ(warm.mods[0], link[0]);
+    }
 }
 
 TEST(nvn_the_warm_up_makes_the_libraries_a_first_draw_links)
@@ -2186,7 +2935,7 @@ static void *make_other(void *arg)
 TEST(nvn_pipe_a_draw_makes_its_pipeline_while_a_warm_up_thread_makes_another)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     CHECK(nvn_draw_layouts());
     VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
@@ -2204,57 +2953,40 @@ TEST(nvn_pipe_a_draw_makes_its_pipeline_while_a_warm_up_thread_makes_another)
     VK(vkDestroyShaderModule)(g.dev, fs, NULL);
 }
 
-/** @brief A warm-up worker finishing one item may not reclaim the only slot ahead of a waiting draw. */
-static _Atomic bool gate_held, gate_draw_waiting;
-static _Thread_local bool gate_draw;
-static unsigned gate_first;
-
-static uint64_t priority_avail(void)
-{
-    if (gate_draw)
-        atomic_store(&gate_draw_waiting, true);
-    return 0;
-}
-
-static void *gate_background(void *arg)
+static void *gate_warm_item(void *arg)
 {
     (void)arg;
     nvn_pipe_screen_quiet();
     nvn_gate_enter();
-    atomic_store(&gate_held, true);
-    while (!atomic_load(&gate_draw_waiting))
-        sched_yield();
-    nvn_gate_leave();
-    nvn_gate_enter();
-    if (!gate_first)
-        gate_first = 2;
+    struct timespec ts = { 0, 10000000 };
+    nanosleep(&ts, NULL);
     nvn_gate_leave();
     return NULL;
 }
 
-TEST(nvn_pipe_gate_gives_a_waiting_draw_the_next_slot)
+static void gate_wave(void)
 {
-    nvn_gate_src src = { .avail = priority_avail };
-    nvn_gate_init(&src, 1, 0);
-    atomic_store(&gate_held, false);
-    atomic_store(&gate_draw_waiting, false);
-    gate_first = 0;
-    pthread_t worker;
-    CHECK(pthread_create(&worker, NULL, gate_background, NULL) == 0);
-    while (!atomic_load(&gate_held))
-        sched_yield();
-    gate_draw = true;
-    nvn_gate_enter();
-    gate_draw = false;
-    if (!gate_first)
-        gate_first = 1;
-    nvn_gate_leave();
-    pthread_join(worker, NULL);
-    unsigned high = nvn_gate_high_water();
-    nvn_gate_init(NULL, 8, 0);
-    CHECK(gate_first == 1u);
-    CHECK(high == 1u);
+    nvn_gate_src src = { 0 };
+    nvn_gate_init(&src, 4, 0);
+    pthread_t workers[4];
+    for (unsigned i = 0; i < 4; ++i)
+        CHECK(pthread_create(&workers[i], NULL, gate_warm_item, NULL) == 0);
+    for (unsigned i = 0; i < 4; ++i)
+        pthread_join(workers[i], NULL);
 }
+
+TEST(nvn_pipe_gate_yields_worker_capacity_to_frames)
+{
+    struct timespec gap = { 0, 300000000 };
+    nanosleep(&gap, NULL);
+    gate_wave();
+    CHECK(nvn_gate_high_water() > 1);
+    nvn_frame_presented(1);
+    gate_wave();
+    CHECK(nvn_gate_high_water() == 1);
+    nvn_gate_init(NULL, 8, 0);
+}
+
 
 static uint64_t g_quiet_late;
 
@@ -2275,10 +3007,10 @@ TEST(nvn_pipe_only_a_compile_a_draw_waits_for_after_the_warm_up_is_late)
 {
     /* The driver's own shader disk cache keeps the late compile from an earlier run and answers the probe for it, so
      * it is turned off before this test's process brings the device up (each test runs in its own child). */
-    setenv("__GL_SHADER_DISK_CACHE", "0", 1);
-    setenv("MESA_SHADER_CACHE_DISABLE", "true", 1);
+    CHECK_EQ(setenv("__GL_SHADER_DISK_CACHE", "0", 1), 0);
+    CHECK_EQ(setenv("MESA_SHADER_CACHE_DISABLE", "true", 1), 0);
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("pipeline libraries", nvn_pipe_uses_libraries()))
         return;
     CHECK(nvn_draw_layouts());
     VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
@@ -2317,23 +3049,22 @@ TEST(nvn_pipe_only_a_compile_a_draw_waits_for_after_the_warm_up_is_late)
  */
 static int libraries_in_a_process(const char *dir, bool save, uint32_t salt)
 {
-    fflush(NULL);
+    if (fflush(NULL) != 0)
+        return 1 << 8;
     pid_t pid = fork();
     if (pid < 0)
-        return -1;
+        return 1 << 8;
     if (pid) {
         int st = 0;
-        if (waitpid(pid, &st, 0) != pid || !WIFEXITED(st))
-            return -1;
-        return WEXITSTATUS(st) == 255 ? -1 : WEXITSTATUS(st);
+        return waitpid(pid, &st, 0) == pid ? st : 1 << 8;
     }
     /* Only the cache this test hands over may answer: the driver's own disk cache is off in the new process. */
-    setenv("__GL_SHADER_DISK_CACHE", "0", 1);
-    setenv("MESA_SHADER_CACHE_DISABLE", "true", 1);
-    setenv("RELIFT_PIPELINE_CACHE", dir, 1);
+    if (setenv("__GL_SHADER_DISK_CACHE", "0", 1) || setenv("MESA_SHADER_CACHE_DISABLE", "true", 1) ||
+        setenv("RELIFT_PIPELINE_CACHE", dir, 1))
+        _exit(1);
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
-        _exit(254);
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("pipeline libraries", nvn_pipe_uses_libraries()))
+        _exit(save ? t_result() : 1);
     nvn_pipe_cache_uuid_for_test(zero_uuid);
     nvn_pipe_init();
     if (!nvn_draw_layouts())
@@ -2347,8 +3078,9 @@ static int libraries_in_a_process(const char *dir, bool save, uint32_t salt)
     k.nspec[1] = 1;
     k.spec_map[1][0] = (VkSpecializationMapEntry){ 0x7002, 0, 4 };
     k.spec[1][0] = salt;
-    if (!save && nvn_pipe_cache_bytes() && nvn_pipe_cache_bytes() <= sizeof(VkPipelineCacheHeaderVersionOne))
-        _exit(254);
+    if (!save && !T_NEED_FEATURE("persistent pipeline cache payload",
+                                 !nvn_pipe_cache_bytes() || nvn_pipe_cache_bytes() > sizeof(VkPipelineCacheHeaderVersionOne)))
+        _exit(t_result());
     if (!save && (!nvn_pipe_cache_bytes() || nvn_pipe_recorded()))
         _exit(255);
     nvn_pipe_set_warmed(!save);
@@ -2359,7 +3091,11 @@ static int libraries_in_a_process(const char *dir, bool save, uint32_t salt)
     nvn_pipe_stats(&made, &ns, &late1, &lns);
     if (save)
         nvn_pipe_save();
-    _exit((int)(late1 - late0 < 250 ? late1 - late0 : 250));
+    if (late1 != late0) {
+        fprintf(stderr, "pipeline cache: %llu late compiles\n", (unsigned long long)(late1 - late0));
+        _exit(1);
+    }
+    _exit(0);
 }
 
 TEST(nvn_pipe_a_second_process_finds_its_libraries_in_the_cache_file_alone)
@@ -2367,20 +3103,15 @@ TEST(nvn_pipe_a_second_process_finds_its_libraries_in_the_cache_file_alone)
     char dir[PATH_MAX];
     CHECK(t_mkdtemp(dir, sizeof dir, "nvn_pipe_procs_XXXXXX"));
     uint32_t salt = (uint32_t)getpid() * 2654435761u | 1u;
-    int first = libraries_in_a_process(dir, true, salt);
-    if (first == 254) {
+    T_CHECK_CHILD(libraries_in_a_process(dir, true, salt), "cold pipeline-library fixture");
+    if (t_stopped()) {
         rm_cache_dir(dir);
         return;
     }
-    CHECK_EQ(first, 0);
     /* The first process made the vertex input, pre-raster, fragment and output libraries and their link cold; the
      * second, warmed, must take every one from the file without a compile. */
     int second = libraries_in_a_process(dir, false, salt);
-    if (second == 254)
-        fprintf(stderr, "nvn_pipe_a_second_process_finds_its_libraries_in_the_cache_file_alone: the device's pipeline "
-                        "cache keeps no pipelines (its data is a bare header), skipped\n");
-    else
-        CHECK_EQ(second, 0);
+    T_CHECK_CHILD(second, "warm pipeline-library fixture or persistent cache payload");
     rm_cache_dir(dir);
 }
 #endif
@@ -2407,7 +3138,7 @@ TEST(nvn_a_draw_without_its_exact_library_reads_texture_kinds_at_run_time)
  */
 TEST(nvn_draw_slots_made_before_the_layouts_child)
 {
-    if (!getenv("RL_SLOT_POOLS_CHILD"))
+    if (!T_PREREQUISITE("RL_SLOT_POOLS_CHILD is set", getenv("RL_SLOT_POOLS_CHILD") != NULL))
         return;
     /* three batches: the slots grow to two and slot 1 records when the layouts are made, so slot 0, made at bring-up,
      * and slot 1 both predate them */
@@ -2424,8 +3155,9 @@ TEST(nvn_draw_slots_made_before_the_layouts_child)
 TEST(nvn_draw_slots_made_before_the_layouts_get_their_pools)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !nvn_vk_test_submit_batch())
+    if (!T_NEED_NVN(&probes))
         return;
+    CHECK(nvn_vk_test_submit_batch());
     char me[PATH_MAX];
     CHECK(rl_exe_path(me, sizeof me));
     fflush(stdout);
@@ -2458,8 +3190,9 @@ static double now_us(void)
 TEST(nvn_crumbs_cost_one_marker_pair_per_draw_and_the_device_reaches_the_last_draw)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes) || !nvn_crumb_on())
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("GPU breadcrumb extension", nvn_crumb_supported()))
         return;
+    CHECK(nvn_crumb_on());
     CHECK(nvn_draw_layouts());
     const char *env = getenv("RELIFT_CRUMB_BENCH");
     unsigned pairs = env ? (unsigned)atoi(env) : 1, draws = env ? 4000 : 50;
@@ -2523,7 +3256,7 @@ TEST(nvn_crumbs_cost_one_marker_pair_per_draw_and_the_device_reaches_the_last_dr
     }
     nvn_crumb_test_force(-1);
     if (env)
-        printf("  crumb bench %u pairs x %u draws: record off %.1f ns/draw on %.1f ns/draw; flush off %.1f us on %.1f us per batch\n",
+        t_note("  crumb bench %u pairs x %u draws: record off %.1f ns/draw on %.1f ns/draw; flush off %.1f us on %.1f us per batch\n",
                pairs, draws, rec[0] * 1e3 / (pairs * draws), rec[1] * 1e3 / (pairs * draws), flush[0] / pairs, flush[1] / pairs);
     VK(vkDestroyShaderModule)(g.dev, vs, NULL);
     VK(vkDestroyShaderModule)(g.dev, fs, NULL);

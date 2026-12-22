@@ -73,7 +73,7 @@ static rlw_val log_text(rlw_realm *r, const rlw_val *a, int shader)
         return rlw_string(r,"",0);
     char *text = malloc((size_t)length);
     if (!text)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "WebAssembly cannot allocate the WebGL info log");
     GLsizei written = 0;
     if (shader)
         glGetShaderInfoLog(id,length,&written,text);

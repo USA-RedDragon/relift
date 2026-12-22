@@ -49,4 +49,6 @@ bool rl_wii_ax_command(rl_gc *m, rl_wii_ax *ax, unsigned op, const uint16_t *arg
  * never silently disappear. All addresses are guest byte addresses except
  * the explicitly nibble/sample-unit source cursor fields. */
 bool rl_wii_ax_voices(rl_gc *m, rl_wii_ax *ax, uint32_t address);
+bool rl_wii_ax_load_coef(rl_gc *m, const char *path);
+void rl_wii_ax_load_disc_coef(rl_gc *m, const char *disc);
 #endif

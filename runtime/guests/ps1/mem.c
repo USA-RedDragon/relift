@@ -104,6 +104,12 @@ void rl_ps1_set_bios(rl_ps1 *m, const uint8_t *bytes, size_t len)
     memcpy(m->bios, bytes, len);
 }
 
+void rl_ps1_set_expansion_rom(rl_ps1 *m, const uint8_t *data, size_t size)
+{
+    m->exp1_rom = data;
+    m->exp1_size = data ? size : 0;
+}
+
 void rl_ps1_set_io(rl_ps1 *m, const rl_ps1_io *io)
 {
     m->io = io ? *io : (rl_ps1_io){0};
@@ -245,7 +251,12 @@ bool rl_ps1_read(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t *value)
         return true;
     }
     if (paddr >= RL_PS1_EXP1_BASE && paddr < RL_PS1_EXP1_END) {
-        *value = size == 4 ? 0xFFFFFFFFu : (1u << (8 * size)) - 1u;
+        uint32_t off = paddr - RL_PS1_EXP1_BASE;
+        size_t end = (size_t)off + size;
+        if (end <= m->exp1_size && end <= RL_PS1_EXP1_END - RL_PS1_EXP1_BASE)
+            *value = get_le(m->exp1_rom + off, size);
+        else
+            *value = size == 4 ? 0xFFFFFFFFu : (1u << (8 * size)) - 1u;
         return true;
     }
     if (paddr >= RL_PS1_SCRATCH_BASE && paddr < RL_PS1_SCRATCH_BASE + RL_PS1_SCRATCH_SIZE) {
@@ -279,7 +290,7 @@ bool rl_ps1_read(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t *value)
             *value = w;
             return true;
         }
-        if (paddr >= 0x1F801040u && paddr < 0x1F801050u) {
+        if (paddr >= 0x1F801040u && paddr < 0x1F801060u) {
             *value = ps1_sio_read(m, paddr, size);
             return true;
         }
@@ -370,7 +381,7 @@ bool rl_ps1_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t value)
                 ps1_spu_write16(m, (paddr & ~1u) + 2u, (uint16_t)(value >> 16));
             return true;
         }
-        if (paddr >= 0x1F801040u && paddr < 0x1F801050u) {
+        if (paddr >= 0x1F801040u && paddr < 0x1F801060u) {
             ps1_sio_write(m, paddr, size, value);
             return true;
         }

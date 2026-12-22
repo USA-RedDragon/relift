@@ -26,39 +26,46 @@ typedef struct rig {
     replay r;
 } rig;
 
-/** @brief Whether the host makes RGBA8 render targets of n samples (lavapipe has no 2). */
-static bool host_samples(uint32_t n)
+static bool host_sample_counts(VkSampleCountFlags *counts)
 {
     VkImageFormatProperties ifp;
-    return VK(vkGetPhysicalDeviceImageFormatProperties)(g.phys, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_TYPE_2D,
-                                                         VK_IMAGE_TILING_OPTIMAL,
-                                                         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-                                                             VK_IMAGE_USAGE_SAMPLED_BIT,
-                                                         0, &ifp) == VK_SUCCESS &&
-           (ifp.sampleCounts & n);
+    VkResult r = VK(vkGetPhysicalDeviceImageFormatProperties)(g.phys, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_TYPE_2D,
+                                                             VK_IMAGE_TILING_OPTIMAL,
+                                                             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                                                                 VK_IMAGE_USAGE_SAMPLED_BIT,
+                                                             0, &ifp);
+    if (!T_CHECK_SETUP(r == VK_SUCCESS || r == VK_ERROR_FORMAT_NOT_SUPPORTED))
+        return false;
+    *counts = r == VK_SUCCESS ? ifp.sampleCounts : 0;
+    return true;
+}
+
+static bool need_host_samples(const char *name, VkSampleCountFlags samples)
+{
+    VkSampleCountFlags supported;
+    return host_sample_counts(&supported) && T_NEED_FEATURE(name, supported & samples);
 }
 
 static bool rig_up(rig *g_, uint64_t pool)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return false;
     memset(g_, 0, sizeof *g_);
     g_->r.c = &g_->c;
     nvn_test_guest_memory(g_->mem, sizeof g_->mem);
     g_->r.mem = g_->mem;
     g_->r.st = &g_->st;
-    return nvn_pool_make(pool, 0, 0x10000, 0x2a1);
+    return T_CHECK_SETUP(nvn_pool_make(pool, 0, 0x10000, 0x2a1));
 }
 
 TEST(nvn_a_multisample_texture_gets_a_host_image_of_its_sample_count)
 {
     static rig k;
     const uint64_t pool = 0x110, tex = 0x210, arr = 0x310;
-    if (!rig_up(&k, pool))
+    if (!T_FIXTURE(rig_up(&k, pool)))
         return;
-    if (!host_samples(8)) {
-        fprintf(stderr, "nvn_a_multisample_texture_gets_a_host_image_of_its_sample_count: the host device has no 8-sample color targets, skipped\n");
+    if (!T_FIXTURE(need_host_samples("8-sample color targets", 8))) {
         return;
     }
     nvn_tex_desc d = { .target = NVN_TARGET_2D_MULTISAMPLE, .format = 37, .width = 16, .height = 8, .depth = 1,
@@ -137,7 +144,7 @@ TEST(nvn_rgb565_default_samples_and_image_preflight_report_distinct_reasons)
                                          .tick_hz = 19200000 };
     CHECK_EQ(rl_core_init(&guest, rl_arm64_cpu()), 0);
     const uint64_t pool = 0x110;
-    if (!rig_up(&k, pool))
+    if (!T_FIXTURE(rig_up(&k, pool)))
         return;
     nvn_tex_desc d = { .target = 1, .format = 60, .width = 4, .height = 4, .depth = 1, .levels = 1,
                        .pool = pool, .offset = 0x1000 };
@@ -383,10 +390,9 @@ TEST(nvn_texset_a_multisample_texture_reads_each_sample_it_was_drawn_with)
 {
     static rig k;
     const uint64_t pool = 0x120, tex = 0x220;
-    if (!rig_up(&k, pool))
+    if (!T_FIXTURE(rig_up(&k, pool)))
         return;
-    if (!host_samples(8)) {
-        fprintf(stderr, "nvn_texset_a_multisample_texture_reads_each_sample_it_was_drawn_with: the host device has no 8-sample color targets, skipped\n");
+    if (!T_FIXTURE(need_host_samples("8-sample color targets", 8))) {
         return;
     }
     CHECK(nvn_texset_layout());
@@ -402,8 +408,6 @@ TEST(nvn_texset_a_multisample_texture_reads_each_sample_it_was_drawn_with)
     vimg *v = nvn_vk_image(&k.r, tex);
     CHECK(v != NULL);
     CHECK(nvn_vk_flush(&k.r));
-    if (!v)
-        return;
     VkBuffer buf;
     VkDeviceMemory mem;
     uint32_t *map;
@@ -658,16 +662,20 @@ static uint32_t twin_word(uint32_t x, uint32_t y, uint32_t samples) { return 0x8
 TEST(nvn_multisample_texels_move_between_guest_storage_and_each_sample_both_ways)
 {
     static const uint32_t counts[3] = { 2, 4, 8 };
+    unsigned ran = 0;
     for (uint32_t c = 0; c < 3; c++) {
         static rig k;
         const uint64_t pool = 0x130, tex = 0x230;
-        if (!rig_up(&k, pool))
+        if (!T_FIXTURE(rig_up(&k, pool)))
             return;
         CHECK(nvn_texset_layout());
         uint32_t n = counts[c], gw, gh, w = 5, h = 3;
         uint64_t cells;
-        if (!host_samples(n))
+        VkSampleCountFlags supported;
+        CHECK(host_sample_counts(&supported));
+        if (!(supported & n))
             continue;
+        ran++;
         CHECK(nvn_msaa_cells(n, &gw, &gh, &cells));
         nvn_tex_desc d = { .target = NVN_TARGET_2D_MULTISAMPLE, .format = 37, .width = w, .height = h, .depth = 1,
                            .levels = 1, .samples = n, .swizzle = { 2, 3, 4, 5 }, .pool = pool, .offset = 0x4000 };
@@ -689,13 +697,11 @@ TEST(nvn_multisample_texels_move_between_guest_storage_and_each_sample_both_ways
         k.c.x[1] = 11;
         k.c.x[2] = tex;
         k.c.x[3] = 0;
-        nvnh_nvnTexturePoolRegisterTexture(&k.c, k.mem);
+        CHECK_EQ(nvnh_nvnTexturePoolRegisterTexture(&k.c, k.mem), k.c.x[30]);
         CHECK_EQ(nvn_texset_sync_registered(&k.r), RL_OK);
         vimg *v = nvn_vk_image(&k.r, tex);
         CHECK(v != NULL);
         CHECK(nvn_vk_flush(&k.r));
-        if (!v)
-            return;
         uint32_t got[5 * 3 * 8];
         fetch_all(11, w, h, n, got);
         uint32_t bad = 0;
@@ -714,16 +720,75 @@ TEST(nvn_multisample_texels_move_between_guest_storage_and_each_sample_both_ways
         CHECK(nvn_tex_copy(&t, k.mem + d.offset, 0, 0, &rg, (uint8_t *)back, false));
         CHECK(!memcmp(back, packed, (size_t)t.width * t.height * 4));
     }
+    (void)T_NEED_FEATURE("2-, 4- or 8-sample color targets", ran != 0);
+}
+
+TEST(nvn_msaa_live_color_round_trips_each_supported_texel_width)
+{
+    static rig k;
+    const uint64_t pool = 0x155;
+    if (!T_FIXTURE(rig_up(&k, pool)) ||
+        !T_NEED_FEATURE("sample shading and formatless image writes", g.sample_shading && g.formatless_write))
+        return;
+    static const uint32_t formats[] = {3, 8, 11, 22, 37, 41, 47};
+    static const VkFormat uint_format[] = {VK_FORMAT_R8_UINT, VK_FORMAT_R16_UINT, VK_FORMAT_R32_UINT,
+                                           VK_FORMAT_R32G32_UINT, VK_FORMAT_R32G32B32A32_UINT};
+    uint32_t ran = 0;
+    for (uint32_t i = 0; i < sizeof formats / sizeof formats[0]; i++) {
+        VkImageAspectFlags aspect;
+        VkFormat format = nvn_vk_format(formats[i], &aspect);
+        uint32_t bytes, bw, bh;
+        CHECK(nvn_tex_format(formats[i], &bytes, &bw, &bh));
+        uint32_t index = 0;
+        while (index < 5 && (1u << index) != bytes)
+            index++;
+        CHECK(index < 5 && bw == 1 && bh == 1 && aspect == VK_IMAGE_ASPECT_COLOR_BIT);
+        VkImageFormatProperties color, integer;
+        VkImageUsageFlags use = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        if (VK(vkGetPhysicalDeviceImageFormatProperties)(g.phys, format, VK_IMAGE_TYPE_2D,
+                VK_IMAGE_TILING_OPTIMAL, use, 0, &color) != VK_SUCCESS ||
+            VK(vkGetPhysicalDeviceImageFormatProperties)(g.phys, uint_format[index], VK_IMAGE_TYPE_2D,
+                VK_IMAGE_TILING_OPTIMAL, use, 0, &integer) != VK_SUCCESS ||
+            !(color.sampleCounts & integer.sampleCounts & VK_SAMPLE_COUNT_4_BIT))
+            continue;
+        nvn_tex_desc d = {.target = NVN_TARGET_2D_MULTISAMPLE, .format = formats[i], .width = 5, .height = 3,
+                          .depth = 1, .levels = 1, .samples = 4, .swizzle = {2, 3, 4, 5}, .pool = pool, .offset = 0x4000};
+        CHECK(nvn_tex_layout(&d));
+        nvn_tex_desc twin = d;
+        twin.target = 1;
+        twin.samples = 0;
+        twin.width *= 2;
+        twin.height *= 2;
+        CHECK(nvn_tex_layout(&twin));
+        CHECK_EQ(twin.size, d.size);
+        uint8_t want[5 * 3 * 4 * 16], got[sizeof want];
+        uint32_t len = twin.width * twin.height * bytes;
+        for (uint32_t j = 0; j < len; j++)
+            want[j] = (uint8_t)(j * 29u + (j >> 4) * 53u + 13u * i);
+        nvn_region region = {0, 0, 0, (int32_t)twin.width, (int32_t)twin.height, 1};
+        CHECK(nvn_tex_copy(&twin, k.mem + d.offset, 0, 0, &region, want, true));
+        uint64_t tex = 0x400 + 0x40u * i;
+        CHECK(nvn_texture_record(tex, &d, NULL));
+        vimg *v = nvn_vk_image(&k.r, tex);
+        CHECK(v != NULL);
+        CHECK(nvn_vk_flush(&k.r));
+        memset(k.mem + d.offset, 0, d.size);
+        CHECK(nvn_msaa_write_back(&k.r, v));
+        CHECK(nvn_vk_flush(&k.r));
+        CHECK(nvn_tex_copy(&twin, k.mem + d.offset, 0, 0, &region, got, false));
+        CHECK_EQ(memcmp(want, got, len), 0);
+        ran |= 1u << index;
+    }
+    (void)T_NEED_FEATURE("4-sample color and unsigned image formats", ran != 0);
 }
 
 TEST(nvn_a_drawn_sample_is_stored_in_its_grid_cell)
 {
     static rig k;
     const uint64_t pool = 0x140, tex = 0x240;
-    if (!rig_up(&k, pool))
+    if (!T_FIXTURE(rig_up(&k, pool)))
         return;
-    if (!host_samples(8)) {
-        fprintf(stderr, "nvn_a_drawn_sample_is_stored_in_its_grid_cell: the host device has no 8-sample color targets, skipped\n");
+    if (!T_FIXTURE(need_host_samples("8-sample color targets", 8))) {
         return;
     }
     nvn_tex_desc d = { .target = NVN_TARGET_2D_MULTISAMPLE, .format = 37, .width = 4, .height = 4, .depth = 1,
@@ -733,8 +798,6 @@ TEST(nvn_a_drawn_sample_is_stored_in_its_grid_cell)
     vimg *v = nvn_vk_image(&k.r, tex);
     CHECK(v != NULL);
     CHECK(nvn_vk_flush(&k.r));
-    if (!v)
-        return;
     VkCommandBufferAllocateInfo cai = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
                                         .commandPool = g.pool, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
                                         .commandBufferCount = 1 };
@@ -774,15 +837,19 @@ TEST(nvn_a_drawn_sample_is_stored_in_its_grid_cell)
 TEST(nvn_downsample_averages_the_drivers_taps_of_each_sample_count)
 {
     static const uint32_t counts[3] = { 2, 4, 8 };
+    unsigned ran = 0;
     for (uint32_t c = 0; c < 3; c++) {
         static rig k;
         const uint64_t pool = 0x150, src = 0x250, dst = 0x350;
-        if (!rig_up(&k, pool))
+        if (!T_FIXTURE(rig_up(&k, pool)))
             return;
         uint32_t n = counts[c], gw, gh, taps, ntaps, w = 4, h = 2;
         uint64_t cells;
-        if (!host_samples(n))
+        VkSampleCountFlags supported;
+        CHECK(host_sample_counts(&supported));
+        if (!(supported & n))
             continue;
+        ran++;
         CHECK(nvn_msaa_cells(n, &gw, &gh, &cells));
         CHECK(nvn_msaa_downsample_taps(n, &taps, &ntaps));
         nvn_tex_desc d = { .target = NVN_TARGET_2D_MULTISAMPLE, .format = 37, .width = w, .height = h, .depth = 1,
@@ -815,8 +882,6 @@ TEST(nvn_downsample_averages_the_drivers_taps_of_each_sample_count)
         CHECK(nvn_texture_record(dst, &o, NULL));
         vimg *sv = nvn_vk_image(&k.r, src), *dv = nvn_vk_image(&k.r, dst);
         CHECK(sv != NULL && dv != NULL);
-        if (!sv || !dv)
-            return;
         VkImageViewCreateInfo vci = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = dv->image,
                                       .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = dv->format,
                                       .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
@@ -845,6 +910,7 @@ TEST(nvn_downsample_averages_the_drivers_taps_of_each_sample_count)
         free(px);
         VK(vkDestroyImageView)(g.dev, target, NULL);
     }
+    (void)T_NEED_FEATURE("2-, 4- or 8-sample color targets", ran != 0);
 }
 
 TEST(nvn_downsample_views_select_the_source_layer_and_destination_mip_and_layer)
@@ -853,7 +919,7 @@ TEST(nvn_downsample_views_select_the_source_layer_and_destination_mip_and_layer)
     static const rl_guest_desc guest = { .name = "msaa", .page_size = 4096, .address_bits = 36, .tick_hz = 19200000 };
     CHECK_EQ(rl_core_init(&guest, rl_arm64_cpu()), 0);
     const uint64_t pool = 0x155, src = 0x255, dst = 0x355;
-    if (!rig_up(&k, pool) || !host_samples(4))
+    if (!T_FIXTURE(rig_up(&k, pool)) || !T_FIXTURE(need_host_samples("4-sample color targets", 4)))
         return;
     nvn_tex_desc d = { .target = NVN_TARGET_2D_MULTISAMPLE_ARRAY, .format = 37, .width = 4, .height = 2,
                        .depth = 2, .levels = 1, .samples = 4, .pool = pool, .offset = 0x4000 };
@@ -889,8 +955,6 @@ TEST(nvn_downsample_views_select_the_source_layer_and_destination_mip_and_layer)
         }
         int rc = nvn_vk_downsample(&k.r, &e, views);
         CHECK_EQ(rc, RL_OK);
-        if (rc != RL_OK)
-            return;
         vimg *dv = nvn_vk_image(&k.r, dst);
         CHECK(dv && nvn_vk_store_plain(&k.r, dv));
         CHECK(nvn_vk_flush(&k.r));
@@ -917,7 +981,7 @@ TEST(nvn_downsample_filters_linear_srgb_and_signed_normalized_taps)
     static const int srgb[] = { 135, 185, 222, 252 };
     static const rl_guest_desc guest = { .name = "msaa", .page_size = 4096, .address_bits = 36, .tick_hz = 19200000 };
     CHECK_EQ(rl_core_init(&guest, rl_arm64_cpu()), 0);
-    if (!rig_up(&k, 0x156) || !host_samples(4))
+    if (!T_FIXTURE(rig_up(&k, 0x156)) || !T_FIXTURE(need_host_samples("4-sample color targets", 4)))
         return;
     for (unsigned f = 0; f < 3; f++) {
         uint64_t src = 0x260 + f, dst = 0x360 + f;
@@ -947,8 +1011,6 @@ TEST(nvn_downsample_filters_linear_srgb_and_signed_normalized_taps)
         nvn_cmd e = { .op = NVN_CMD_DOWNSAMPLE, .x = { 0, src, dst } };
         int rc = nvn_vk_cmd(&k.r, &e);
         CHECK_EQ(rc, RL_OK);
-        if (rc != RL_OK)
-            return;
         vimg *dv = nvn_vk_image(&k.r, dst);
         CHECK(dv && nvn_vk_store_plain(&k.r, dv));
         CHECK(nvn_vk_flush(&k.r));
@@ -1319,22 +1381,18 @@ static void edge_mask(loc_rig *k, uint32_t n, float e, uint32_t axis, uint32_t *
 TEST(nvn_programmable_sample_locations_land_on_nvns_sixteenths)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
-    if (!g.sample_locations || !g.sample_location_counts) {
-        fprintf(stderr, "nvn_programmable_sample_locations_land_on_nvns_sixteenths: no exact sample locations, skipped\n");
+    if (!T_NEED_FEATURE("programmable sample locations", g.sample_locations && g.sample_location_counts))
         return;
-    }
-    VkImageFormatProperties ifp;
-    CHECK_EQ(VK(vkGetPhysicalDeviceImageFormatProperties)(g.phys, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_TYPE_2D,
-                                                          VK_IMAGE_TILING_OPTIMAL,
-                                                          VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-                                                              VK_IMAGE_USAGE_SAMPLED_BIT,
-                                                          0, &ifp),
-             VK_SUCCESS);
+    VkSampleCountFlags supported;
+    CHECK(host_sample_counts(&supported));
+    supported &= g.sample_location_counts & (2u | 4u | 8u | 16u);
+    if (!T_NEED_FEATURE("programmable locations on multisample RGBA8 targets", supported != 0))
+        return;
     uint32_t seed = 0x2468ace1u;
     for (uint32_t n = 2; n <= 16; n *= 2) {
-        if (!(g.sample_location_counts & ifp.sampleCounts & n))
+        if (!(supported & n))
             continue;
         for (uint32_t round = 0; round < 3; round++) {
             uint8_t nib[16];
@@ -1569,10 +1627,9 @@ static void tir_draw(uint32_t n, float e, const tir_extra *x, uint32_t *mask, ui
 TEST(nvn_raster_samples_give_coverage_to_color_and_modulation_by_standard_positions)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
-    if (!g.mixed_samples || !g.coverage_to_color) {
-        fprintf(stderr, "nvn_raster_samples_give_coverage_to_color_and_modulation: no NVIDIA mixed samples, skipped\n");
+    if (!T_NEED_FEATURE("coverage to color", g.mixed_samples && g.coverage_to_color)) {
         return;
     }
     static const uint8_t standard[3][8] = { { 12, 4 }, { 6, 14, 2, 10 }, { 9, 7, 13, 5, 3, 1, 11, 15 } };
@@ -1607,10 +1664,9 @@ TEST(nvn_raster_samples_give_coverage_to_color_and_modulation_by_standard_positi
 TEST(nvn_coverage_modulation_tables_and_truncation_by_standard_positions)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
-    if (!g.mixed_samples || !g.coverage_to_color || !g.coverage_reduction) {
-        fprintf(stderr, "nvn_coverage_modulation_tables_and_truncation: no NVIDIA mixed samples, skipped\n");
+    if (!T_NEED_FEATURE("coverage reduction", g.mixed_samples && g.coverage_to_color && g.coverage_reduction)) {
         return;
     }
     static const uint8_t standard[3][8] = { { 12, 4 }, { 6, 14, 2, 10 }, { 9, 7, 13, 5, 3, 1, 11, 15 } };

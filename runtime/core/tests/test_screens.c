@@ -354,3 +354,73 @@ TEST(two_displays_each_show_a_screen_touches_on_the_second_reach_the_pen_and_unp
     CHECK_EQ(g_snap.back_presents, 1);
     CHECK_EQ(g_snap.back_opens, 3);
 }
+
+static bool g_secondary_available, g_secondary_focus;
+static bool g_fallback, g_ignored, g_extra;
+static unsigned g_attempts;
+
+static rl_window *fake_open_secondary(const char *title, uint32_t width, uint32_t height)
+{
+    g_attempts++;
+    if (!g_secondary_available || strcmp(title, "Touch screen") || width != 256 || height != 192)
+        return NULL;
+    g_second_w.head = (rl_window){0};
+    return fake_open(0);
+}
+
+static bool desktop_point(rl_window *w, int32_t x, int32_t y, uint32_t *fx, uint32_t *fy)
+{
+    return w == (g_secondary_focus ? &g_second_w.head : &g_main_w.head) && fake_frame_point(w, x, y, fx, fy);
+}
+
+static int desktop_body(void *arg)
+{
+    (void)arg;
+    uint8_t top[256 * 192 * 3] = {3}, bottom[256 * 192 * 3] = {7};
+    rl_screens_frame frames[RL_SCREENS] = {{top, 256, 192}, {bottom, 256, 192}};
+    rl_screens_config cfg = {.layout = RL_SCREENS_STACKED, .displays = RL_SCREENS_DISPLAYS_AUTO};
+    cfg.secondary_title = "Touch screen";
+    g_main_w.head.b = &g_back;
+    g_displays = 0;
+    rl_screens_declare(g_sizes, 1);
+    rl_screens_present(&g_main_w.head, &cfg, frames);
+    rl_screens_present(&g_main_w.head, &cfg, frames);
+    g_fallback = g_attempts == 1 && !g_opens && !g_closes && g_main_w.shown_h == 384;
+    rl_screens_reset();
+    rl_screens_declare(g_sizes, 1);
+    g_secondary_available = true;
+    rl_screens_present(&g_main_w.head, &cfg, frames);
+    rl_screens_present(&g_main_w.head, &cfg, frames);
+    bool ok = g_attempts == 2 && g_opens == 1 && g_main_w.shown_h == 192 && g_main_w.first[0] == 3 &&
+              g_second_w.shown_h == 192 && g_second_w.first[0] == 7;
+    g_extra = g_second_w.head.extra;
+    rl_input_snapshot s = {.pointer = {.x = 10, .y = 20, .buttons = 1u << RL_PTR_LEFT}};
+    rl_screens_pen pen = rl_screens_touch(&g_main_w.head, &s);
+    g_ignored = pen.active && !pen.down;
+    g_secondary_focus = true;
+    pen = rl_screens_touch(&g_main_w.head, &s);
+    ok = ok && pen.down && pen.x == 10 && pen.y == 20;
+    cfg.displays = RL_SCREENS_DISPLAYS_SINGLE;
+    rl_screens_present(&g_main_w.head, &cfg, frames);
+    ok = ok && g_closes == 1 && g_main_w.shown_h == 384;
+    rl_screens_reset();
+    return !ok;
+}
+
+TEST(screens_desktop_secondary_renders_and_routes_pointer_then_closes)
+{
+    g_opens = g_closes = g_attempts = 0;
+    g_secondary_available = g_secondary_focus = false;
+    g_back = (rl_window_backend){.name = "fake", .init = fake_init, .run = fake_run, .wake = fake_wake,
+                                 .present_rgb = fake_present, .size = fake_size, .display_count = fake_count,
+                                 .close = fake_close, .frame_point = desktop_point};
+    g_back.open_secondary = fake_open_secondary;
+    unsetenv(RL_WINDOW_ENV);
+    rl_window_set_backend(&g_back);
+    int result = rl_window_main(desktop_body, NULL);
+    rl_window_set_backend(NULL);
+    CHECK(g_fallback);
+    CHECK(g_ignored);
+    CHECK(g_extra);
+    CHECK_EQ(result, 0);
+}

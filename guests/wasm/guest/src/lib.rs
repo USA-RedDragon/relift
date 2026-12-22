@@ -15,6 +15,9 @@ use std::collections::BTreeMap;
 
 use relift_emit::{Function, Insn, Options, Override, emit};
 
+pub const NATIVE_RUNTIME_SOURCES: &str =
+    include_str!("../../../../runtime/cpus/wasm/native-sources.txt");
+
 /// What [`build`] makes.
 #[derive(Debug)]
 pub struct Built {
@@ -37,6 +40,15 @@ pub struct Built {
 /// shape in stage 1.
 pub fn build(bytes: &[u8], prefix: &str) -> Result<Built, String> {
     let m = relift_wasm_formats::parse(bytes).map_err(|e| format!("{e:?}"))?;
+    if let Some(index) = m
+        .global_types()
+        .iter()
+        .position(|g| g.ty == relift_wasm_formats::ValType::V128)
+    {
+        return Err(format!(
+            "v128 global {index} is not supported by the AOT ABI"
+        ));
+    }
     let (mut fe, lifted) = lift::lift_module(&m, bytes)?;
     fe.abi = Some(direct::Abi::new(&m, &lifted, prefix));
     let mut failed = Vec::new();

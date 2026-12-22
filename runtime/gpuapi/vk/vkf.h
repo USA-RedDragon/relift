@@ -108,6 +108,7 @@ struct vkf_call {
     int rc;
     /** @brief The call this one runs inside (a guest callback that called Vulkan again). */
     struct vkf_call *outer;
+    struct vkf_cb *pending_callbacks;
     /** @brief The calling thread gave its core up for a host wait (vkf_wait_enter). */
     bool left;
     /** @brief Frame trace: when the call began (0 when the trace is off) and the thunk that made it. */
@@ -199,8 +200,7 @@ struct vkf_dev {
     pthread_mutex_t wrap_lock;
     /** @brief Attachment DONT_CARE load and store ops reach the host as LOAD and STORE (vk_pass.c). */
     bool keep_attachments;
-    /** @brief The host has no 24-bit depth: D24S8 and X8D24 reach it as D32S8 and D32 (vk_format.c). */
-    bool depth24;
+    uint8_t depth24;
     /** @brief With depth24: the host gives an exact float depth bias (VK_EXT_depth_bias_control), on in the device. */
     bool bias_float;
     /** @brief The formatless storage features are on: shaders' storage image formats become Unknown (vk_spirv.c). */
@@ -215,6 +215,7 @@ struct vkf_dev {
     struct vkf_map *images;
     /** @brief Upload records of command buffers that copy to those images, keyed by host VkCommandBuffer. */
     struct vkf_map *uploads;
+    uint64_t upload_walk;
     /** @brief Memory and offset each buffer is bound to, keyed by VkBuffer. */
     struct vkf_map *buffers;
     /** @brief Protects images, uploads and buffers. */
@@ -274,15 +275,18 @@ void vkf_decode_device_features(vkf_call *k, VkPhysicalDevice pd, VkDeviceCreate
 /** @brief Destroys the upload staging and the host memory of decoded images of a device (before the host device goes). */
 void vkf_image_device_teardown(const vkf_fns *fns, void *dev, vkf_dev *d);
 /** @brief Decodes the uploads of command buffers that a submit is about to run. */
-void vkf_decode_uploads(vkf_call *k, VkDevice dev, const VkCommandBuffer *cbs, uint32_t n);
+VkResult vkf_decode_uploads(vkf_call *k, VkDevice dev, const VkCommandBuffer *cbs, uint32_t n, bool waits, const char *call);
+void vkf_decode_buffer(vkf_dev *d, uint64_t buffer, uint64_t size, bool gpu_writable);
 /** @brief Releases the upload records of a command buffer that is reset or freed. */
 void vkf_decode_cb_reset(const vkf_fns *fns, void *dev, vkf_dev *d, void *cb, bool freed);
 /**
  * @brief Bytes of guest memory at offset off of a VkDeviceMemory; *unmap set
  * when the layer mapped it for the caller, *cached when the CPU caches them.
  */
-const uint8_t *vkf_mem_bytes(vkf_call *k, VkDevice dev, uint64_t memory, uint64_t off, uint64_t size, bool *unmap, bool *cached);
-/** @brief Ends vkf_mem_bytes. */
+VkResult vkf_mem_upload_bytes(vkf_call *k, VkDevice dev, uint64_t memory, uint64_t off, uint64_t size,
+                              const uint8_t **out, bool *unmap, bool *cached);
+void vkf_mem_gpu_write(vkf_dev *d, uint64_t memory, uint64_t offset, uint64_t size, uint64_t object, bool image);
+void vkf_mem_forget_writer(vkf_dev *d, uint64_t object, bool image);
 void vkf_mem_bytes_done(vkf_call *k, VkDevice dev, uint64_t memory, bool unmap);
 /** @brief Fails a vkCreateImage past a host limit below the Switch's (vk_props.c). */
 VkResult vkf_check_image(vkf_call *k);
@@ -319,6 +323,7 @@ typedef struct vkf_state {
 
 /** @brief The layer state. */
 extern vkf_state vkf;
+extern pthread_mutex_t vkf_placement_lock;
 
 /** @brief Starts a thunk call. */
 void vkf_begin(vkf_call *k, rl_ctx *c, uint8_t *mem);
@@ -372,8 +377,7 @@ void vkf_obj_remove(vkf_obj *o);
 void vkf_obj_remove_children(vkf_obj *owner);
 /** @brief The object of a host handle, NULL when unknown. */
 vkf_obj *vkf_obj_find_host(uint32_t kind, const void *host);
-/** @brief Swaps a command buffer's host handle with its other-level twin (o->other), keeping the by-host lookup. */
-void vkf_obj_swap_twin(vkf_obj *o);
+void vkf_obj_replace_host(vkf_obj *o, void *next, bool keep_as_twin);
 
 /** @brief Unwraps the call's first dispatchable handle and takes its function table. */
 void *vkf_first(vkf_call *k, uint32_t kind, uint64_t g);
@@ -507,6 +511,8 @@ void vkf_depth_cb_begin(vkf_obj *o, const VkCommandBufferBeginInfo *bi);
 void vkf_depth_begin_pass(vkf_call *k);
 /** @brief Makes the resume variant of a single-subpass render pass the guest created (vk_split.c). */
 void vkf_split_note_pass(vkf_call *k, VkDevice dev, const VkRenderPassCreateInfo *ci, VkRenderPass pass);
+
+static inline bool vkf_split_can_resume(uint32_t subpasses) { return subpasses == 1; }
 void vkf_split_note_pass2(vkf_call *k, VkDevice dev, const VkRenderPassCreateInfo2 *ci, VkRenderPass pass);
 /** @brief Forgets the split state at vkBeginCommandBuffer. */
 void vkf_split_reset(vkf_obj *o);
@@ -562,6 +568,7 @@ VkResult vkf_device_wait_idle(vkf_dev *d, const vkf_fns *fns, VkDevice dev);
 
 /** @brief vkf_queue_lock, then vkf_shadow_flush: before a submit. */
 void vkf_queue_enter(vkf_call *k);
+void vkf_sparse_enter(vkf_call *k);
 
 /** @brief Gives the calling guest thread's core up for a host wait with a timeout other than 0. */
 void vkf_wait_enter(vkf_call *k, uint64_t timeout);
@@ -617,6 +624,8 @@ void vkf_shadow_flush(vkf_call *k);
 /** @brief Copies host-cached shadow-mapped ranges of the call's device from host to guest. */
 void vkf_shadow_pull(vkf_call *k);
 
+/** @brief Allocates a guest surface token that must never be passed to the Vulkan driver. */
+uint64_t vkf_virtual_surface(void);
 /** @brief The surface provider is offscreen: guest surfaces are the layer's own and never reach the host. */
 bool vkf_offscreen(void);
 /** @brief Guest extent (the layer's size), host drawable extent and its generation for a surface, from the provider. */
@@ -628,10 +637,8 @@ void vkf_swap_device_teardown(const vkf_obj *dobj);
 /** @brief True for commands on swapchains the layer does not forward: their lookups return NULL. */
 bool vkf_swap_unsupported(const char *name);
 
-/** @brief Frees callback records owned by a host handle (a messenger or callback); 0 frees the unowned ones. */
 void vkf_cb_release(uint64_t owner);
-/** @brief Gives the unowned callback records made during this call to owner. */
-void vkf_cb_adopt(uint64_t owner);
+void vkf_cb_finish(vkf_call *k, uint64_t owner);
 
 /**
  * @brief The part of a guest swapchain image a present shows, its width and height in out, from the top-left corner:
@@ -641,6 +648,7 @@ void vkf_present_crop(uint32_t image_w, uint32_t image_h, uint32_t surface_w, ui
 
 /** @brief Counts one present; true when capture is on and this frame (its number in *frame) is to be written. */
 bool vkf_capture_due(uint64_t *frame);
+bool vkf_capture_due_guest(uint64_t *frame, uint64_t *elapsed);
 /**
  * @brief A guest layer that knows when the game's scene draws says so at its start: RELIFT_VK_CAPTURE_WINDOW then counts
  * from the first present after the scene first drew (vkf_capture_scene), not from boot, so a load that runs longer
@@ -652,6 +660,8 @@ void vkf_capture_scene(void);
 /** @brief Writes a w x h image of 4-byte RGBA (or BGRA) pixels, rows stride bytes apart, as the PNG of frame. */
 bool vkf_capture_write(uint64_t frame, uint64_t guest_ns, uint32_t w, uint32_t h, const uint8_t *px, size_t stride,
                        bool bgra);
+/** @brief Writes a stop's RGBA8 readback by capture number, image index and extent, without a present time. */
+bool vkf_capture_write_stop(uint64_t frame, uint32_t image, uint32_t w, uint32_t h, const uint8_t *px, size_t stride);
 
 /** @brief VkPresentIdKHR for one swapchain, with the id it points at. */
 typedef struct vkf_present_id {

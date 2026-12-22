@@ -4,7 +4,7 @@
  * chip when the save does not name it, and how the two screens are laid out
  * and scaled in the window, and the LCD's response.
  */
-#include "nds.h"
+#include "nds_dev.h"
 
 #include <relift/settings.h>
 
@@ -31,13 +31,21 @@ static const char *const g_ui_video_nds_displays_labels[] = {
 
 static const rl_setting_def g_defs[] = {
     {
+        .key = "rtc.time",
+        .type = RL_SETTING_STRING,
+        .label = "RTC start time",
+        .description = "Clock start as YYYY-MM-DD HH:MM:SS from 2000 through 2099; empty uses host local time",
+        .env = "RELIFT_NDS_RTC_TIME",
+        .audience = RL_AUDIENCE_DEBUG,
+    },
+    {
         .key = "save.type",
         .type = RL_SETTING_STRING,
         .label = "Backup chip",
         .description = "The cartridge's backup chip when no save file names it by its length: auto, eeprom512, eeprom8k, "
                        "eeprom64k, eeprom128k, fram8k, fram32k, flash256k, flash512k or flash1m",
         .env = "RELIFT_SAVE_TYPE",
-        .audience = RL_AUDIENCE_ADVANCED,
+        .audience = RL_AUDIENCE_DEBUG,
     },
     {
         .key = "video.nds_layout",
@@ -105,8 +113,13 @@ static const rl_setting_def g_defs[] = {
     },
 };
 
+void nds_declare_device_settings(void)
+{
+    rl_settings_declare(g_defs, sizeof g_defs / sizeof g_defs[0]);
+}
+
 void rl_nds_declare_settings(void)
 {
     rl_settings_declare_runtime();
-    rl_settings_declare(g_defs, sizeof g_defs / sizeof g_defs[0]);
+    nds_declare_device_settings();
 }

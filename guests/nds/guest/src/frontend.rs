@@ -448,6 +448,22 @@ impl Frontend for Nds {
         Some(regs::r(13))
     }
 
+    fn hook_guard(&self) -> Option<u32> {
+        Some(CODE_CHANGED)
+    }
+
+    /// A hook that ends a function at its entry returns as `bx lr` does:
+    /// Thumb state from bit 0 of LR, the pipeline refilled at the target.
+    fn entry_return(&self, at: &Block) -> Option<Block> {
+        let thumb = at.len == 2;
+        let word = if thumb { 0x4770u32 } else { 0xE12F_FF1E };
+        let pc = at.pc as u32;
+        let bytes = word.to_le_bytes();
+        Self::new(self.cpu)
+            .lift_at(&bytes, pc, pc, thumb, None)
+            .ok()
+    }
+
     fn preserved(&self) -> Vec<Reg> {
         (4..12).chain([13]).map(regs::r).collect()
     }
@@ -525,6 +541,10 @@ impl Frontend for Nds {
 
     fn clock(&self) -> Option<&'static str> {
         Some("c->time")
+    }
+
+    fn call_pending(&self) -> Option<&'static str> {
+        Some("rl_arm32_call_pending")
     }
 
     fn clocked_intrinsic(&self, name: &str) -> bool {

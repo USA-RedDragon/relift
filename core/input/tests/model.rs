@@ -51,6 +51,46 @@ fn host_inputs_round_trip() {
 }
 
 #[test]
+fn binding_lists_allow_eight_alternatives_but_not_nine() {
+    let eight = "key:a,key:b,key:c,key:d,key:e,key:f,key:g,key:h";
+    assert_eq!(
+        HostInput::list_string(&HostInput::parse_list(eight).unwrap()),
+        eight
+    );
+    let nine = format!("{eight},key:i");
+    let err = HostInput::parse_list(&nine).expect_err("nine alternatives must be rejected");
+    assert!(err.to_string().contains("at most 8"), "{err}");
+}
+
+#[test]
+fn menu_chord_names_parse_and_roundtrip() {
+    let text = "gamepad:touchpad,gamepad:left_paddle1,gamepad:back&gamepad:start";
+    assert_eq!(
+        HostInput::list_string(&HostInput::parse_list(text).unwrap()),
+        text
+    );
+    assert!(HostInput::parse("gamepad:back&gamepad:no_such_button").is_err());
+    assert!(HostInput::parse("gamepad:back&").is_err());
+}
+
+#[test]
+fn menu_hold_suffix_parses_and_normalizes() {
+    let text = "gamepad:back&gamepad:start@1.25s";
+    assert_eq!(
+        HostInput::parse(text).unwrap().to_string(),
+        "gamepad:back&gamepad:start@1250ms"
+    );
+    for input in [
+        "key:f5@0ms",
+        "key:f5@60001ms",
+        "key:f5@1.0011s",
+        "key:f5@99999999999999999999999ms",
+    ] {
+        assert!(HostInput::parse(input).is_err(), "{input}");
+    }
+}
+
+#[test]
 fn bad_inputs_are_refused() {
     for t in [
         "south",

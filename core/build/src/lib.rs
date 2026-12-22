@@ -10,6 +10,8 @@ use std::fmt::Write as _;
 use std::io;
 use std::path::{Path, PathBuf};
 
+mod elf;
+
 /// Clang flags for lifted code outside the x86-64 ELF small code model.
 /// Even unwind records may have 32-bit displacements to the code.
 pub const FAR_CFLAGS: &str =
@@ -274,7 +276,7 @@ fn linked(root: &Path, dir: &Path) -> bool {
 
 /// A flag whose value is a path: the path moved by `relative`.
 fn relative_flag(root: &Path, dir: &Path, flag: &str) -> String {
-    for prefix in ["", "-I", "-L"] {
+    for prefix in ["", "-I", "-L", "-fprofile-instr-use="] {
         if let Some(rest) = flag.strip_prefix(prefix) {
             let p = Path::new(rest);
             if p.is_absolute() && p.starts_with(root) {
@@ -321,6 +323,28 @@ fn nv(s: &str) -> String {
     s.replace('$', "$$")
 }
 
+fn ninja_driver(args: &[String]) -> String {
+    let mut setup = String::new();
+    let mut command = String::new();
+    for (i, arg) in args.iter().enumerate() {
+        if i != 0 {
+            command.push(' ');
+        }
+        if arg.contains(['\n', '\r']) {
+            let _ = write!(setup, "relift_arg{i}=$$(printf '");
+            for byte in arg.bytes() {
+                let _ = write!(setup, "\\{byte:03o}");
+            }
+            setup.push_str("x'); ");
+            let _ = write!(command, "\"$${{relift_arg{i}%x}}\"");
+        } else {
+            command.push_str(&nv(&sh(arg)));
+        }
+    }
+    setup.push_str(&command);
+    setup
+}
+
 /// Whether the link of `cc` writes a Mach-O file (macOS or iOS): by the
 /// triple the compiler is given with `-target` or `--target=`, else by one
 /// in the compiler's own name (an NDK `<triple>-clang`), else by the host.
@@ -355,13 +379,18 @@ fn links_mach_o(cc: &[String]) -> bool {
     cfg!(target_vendor = "apple")
 }
 
+fn uses_zig_cc(cc: &[String]) -> bool {
+    cc.get(1).is_some_and(|arg| arg == "cc")
+}
+
 /// The link flag that keeps the build directory out of a Mach-O program:
 /// the linker records every object's absolute path in the program's debug
 /// map (`N_OSO`), and `-oso_prefix` takes `prefix` off them, leaving paths
 /// relative to the build directory. None for other formats and for a plan
 /// without a root, whose paths are absolute as given.
 fn debug_map_flag(plan: &Plan, prefix: &str) -> Option<String> {
-    (plan.root.is_some() && links_mach_o(&plan.cc)).then(|| format!("-Wl,-oso_prefix,{prefix}"))
+    (plan.root.is_some() && links_mach_o(&plan.cc) && !uses_zig_cc(&plan.cc))
+        .then(|| format!("-Wl,-oso_prefix,{prefix}"))
 }
 
 /// Whether `src` is NASM-syntax assembly, assembled by the plan's assembler instead of the C compiler.
@@ -382,8 +411,121 @@ fn nasm_dir(flag: &str) -> String {
 /// response file: ninja runs each command as one `sh -c` string, which
 /// Linux caps at 128 KiB, and a game's thousands of shard objects pass it.
 pub fn ninja_file(plan: &Plan, dir: &Path) -> String {
+    ninja_file_with_env_stamp(plan, dir, None, None)
+}
+
+struct RuntimeArchive<'a> {
+    zig: &'a str,
+    objects: &'a std::collections::BTreeSet<PathBuf>,
+    output: PathBuf,
+    mach_o: bool,
+}
+
+impl RuntimeArchive<'_> {
+    fn step<'p>(
+        &self,
+        plan: &'p Plan,
+        dir: &Path,
+        env: &[(String, String)],
+        ninja: bool,
+    ) -> ArchiveStep<'p> {
+        let paths = Paths::new(ninja.then_some(plan.root.as_deref()).flatten(), dir);
+        let members: Vec<_> = plan
+            .compiles
+            .iter()
+            .filter(|c| self.objects.contains(&c.obj))
+            .map(|c| &c.obj)
+            .collect();
+        let inputs: Vec<_> = members.iter().map(|p| paths.path(p)).collect();
+        let response = response_file(inputs.iter().map(PathBuf::as_path));
+        let rsp = dir.join("runtime.rsp");
+        let mut at = std::ffi::OsString::from("@");
+        at.push(paths.path(&rsp));
+        let mut command = relift_proc::command(self.zig);
+        command
+            .args(["ar", "qcs"])
+            .arg(paths.path(&self.output))
+            .arg(at)
+            .envs(env.iter().map(|(k, v)| (k, v)));
+        if ninja {
+            command.current_dir(dir);
+        }
+        ArchiveStep {
+            members,
+            response,
+            rsp,
+            command,
+        }
+    }
+
+    /// Whole loading retains constructors and other unreferenced entry points.
+    fn flags(&self, path: &Path) -> Vec<String> {
+        let path = path.display().to_string();
+        if self.mach_o {
+            [
+                "-Xlinker".into(),
+                "-force_load".into(),
+                "-Xlinker".into(),
+                path,
+            ]
+            .into()
+        } else {
+            [
+                "-Wl,--whole-archive".into(),
+                path,
+                "-Wl,--no-whole-archive".into(),
+            ]
+            .into()
+        }
+    }
+}
+
+struct ArchiveStep<'a> {
+    members: Vec<&'a PathBuf>,
+    response: String,
+    rsp: PathBuf,
+    command: std::process::Command,
+}
+
+impl ArchiveStep<'_> {
+    fn dirty(&self, output: &Path, driver: &Direct<'_>) -> bool {
+        self.members.iter().any(|p| newer(p, output))
+            || !driver.made_by(output, &self.command, self.response.as_bytes())
+    }
+
+    fn run(
+        mut self,
+        output: &Path,
+        driver: &Direct<'_>,
+        on: &mut dyn FnMut(Event),
+    ) -> Result<(), Error> {
+        forget_command(output)?;
+        match std::fs::remove_file(output) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+        relift_cache::write_if_changed(&self.rsp, self.response.as_bytes())?;
+        run(&mut self.command, "archive", on, |_, _| false)?;
+        driver.record(output, &self.command, self.response.as_bytes())
+    }
+}
+
+fn ninja_file_with_env_stamp(
+    plan: &Plan,
+    dir: &Path,
+    env_stamp: Option<&Path>,
+    archive: Option<&RuntimeArchive<'_>>,
+) -> String {
     let at = Paths::new(plan.root.as_deref(), dir);
     let p = |x: &Path| at.path(x);
+    let implicit = |paths: Vec<String>| {
+        if paths.is_empty() {
+            String::new()
+        } else {
+            format!(" | {}", paths.join(" "))
+        }
+    };
+    let env_input: Vec<_> = env_stamp.into_iter().map(|x| nj(&p(x))).collect();
     let f = |x: &String| at.flag(x);
     let debug_dir = if plan.root.is_some() {
         " -fdebug-compilation-dir=."
@@ -391,7 +533,7 @@ pub fn ninja_file(plan: &Plan, dir: &Path) -> String {
         ""
     };
     let oso = debug_map_flag(plan, ".").map_or(String::new(), |f| format!(" {}", sh(&f)));
-    let cc: Vec<String> = plan.cc.iter().map(|s| sh(s)).collect();
+    let cc = ninja_driver(&plan.cc);
     let asm_rule = plan.asm.as_ref().map_or(String::new(), |a| {
         let a: Vec<String> = a.iter().map(|s| sh(s)).collect();
         format!(
@@ -401,7 +543,7 @@ pub fn ninja_file(plan: &Plan, dir: &Path) -> String {
     });
     let mut t = format!(
         "ninja_required_version = 1.3\ncc = {}\n\nrule cc\n  command = $cc $flags{debug_dir} -MD -MF $out.d -c $in -o $out\n  depfile = $out.d\n  deps = gcc\n  description = cc $in\n\nrule link\n  command = $cc @$out.rsp{oso} -o $out $libs\n  rspfile = $out.rsp\n  rspfile_content = $in\n  description = link $out\n\n{asm_rule}",
-        cc.join(" ")
+        cc
     );
     // Stage `k` waits (order-only) on the phony `stage<k-1>`, which stands
     // for every object of stages up to `k - 1`.
@@ -436,10 +578,15 @@ pub fn ninja_file(plan: &Plan, dir: &Path) -> String {
         } else {
             String::new()
         };
-        let rule = if is_asm(&c.src) { "asm" } else { "cc" };
+        let rule = if asm { "asm" } else { "cc" };
+        let env_dep = if asm {
+            String::new()
+        } else {
+            implicit(env_input.clone())
+        };
         let _ = writeln!(
             t,
-            "build {}: {rule} {}{after}\n  flags = {}",
+            "build {}: {rule} {}{env_dep}{after}\n  flags = {}",
             nj(&p(&c.obj)),
             nj(&p(&c.src)),
             flags.join(" ")
@@ -448,17 +595,51 @@ pub fn ninja_file(plan: &Plan, dir: &Path) -> String {
             let _ = writeln!(t, "  pool = {p}");
         }
     }
-    let objs: Vec<String> = plan.compiles.iter().map(|c| nj(&p(&c.obj))).collect();
-    let libs: Vec<String> = plan.link_flags.iter().map(|s| nv(&sh(&f(s)))).collect();
-    let implicit = if plan.link_inputs.is_empty() {
-        String::new()
+    let mut archive_flags = Vec::new();
+    let mut archive_input = None;
+    if let Some(ar) = archive {
+        let members = plan
+            .compiles
+            .iter()
+            .filter(|c| ar.objects.contains(&c.obj))
+            .map(|c| nj(&p(&c.obj)))
+            .collect::<Vec<_>>();
+        let _ = writeln!(t, "\nbuild archive_inputs: phony {}", members.join(" "));
+        let output = p(&ar.output);
+        archive_flags = ar.flags(&output);
+        archive_input = Some(nj(&output));
+    }
+    let objs: Vec<String> = plan
+        .compiles
+        .iter()
+        .filter(|c| !archive.is_some_and(|a| a.objects.contains(&c.obj)))
+        .map(|c| nj(&p(&c.obj)))
+        .collect();
+    let rule = if objs.is_empty() && archive.is_some() {
+        let _ = writeln!(
+            t,
+            "\nrule link_archive\n  command = $cc{oso} -o $out $libs\n  description = link $out"
+        );
+        "link_archive"
     } else {
-        let paths: Vec<_> = plan.link_inputs.iter().map(|input| nj(&p(input))).collect();
-        format!(" | {}", paths.join(" "))
+        "link"
     };
+    let libs: Vec<String> = archive_flags
+        .iter()
+        .map(|s| nv(&sh(s)))
+        .chain(plan.link_flags.iter().map(|s| nv(&sh(&f(s)))))
+        .collect();
+    let implicit = implicit(
+        plan.link_inputs
+            .iter()
+            .map(|input| nj(&p(input)))
+            .chain(archive_input)
+            .chain(env_input)
+            .collect(),
+    );
     let _ = writeln!(
         t,
-        "\nbuild {}: link {}{implicit}\n  libs = {}\n\ndefault {}",
+        "\nbuild {}: {rule} {}{implicit}\n  libs = {}\n\ndefault {}",
         nj(&p(&plan.output)),
         objs.join(" "),
         libs.join(" "),
@@ -498,10 +679,10 @@ pub struct Graph {
 
 /// The text of `build.ninja` for `graph`.
 pub fn graph_file(graph: &Graph) -> String {
-    let cc: Vec<String> = graph.cc.iter().map(|s| sh(s)).collect();
+    let cc = ninja_driver(&graph.cc);
     let mut t = format!(
         "ninja_required_version = 1.3\ncc = {}\n\nrule cc\n  command = $cc $flags -MD -MF $out.d -c $in -o $out\n  depfile = $out.d\n  deps = gcc\n  description = cc $in\n\nrule link\n  command = $cc @$out.rsp -o $out $libs\n  rspfile = $out.rsp\n  rspfile_content = $in\n  description = link $out\n\n",
-        cc.join(" ")
+        cc
     );
     let last = graph.compiles.iter().map(|c| c.stage).max().unwrap_or(0);
     for k in 0..last {
@@ -938,6 +1119,7 @@ struct Direct<'a> {
     prog: &'a str,
     pre: &'a [String],
     asm: Option<&'a [String]>,
+    env: &'a [(String, String)],
     cwd: PathBuf,
 }
 
@@ -950,13 +1132,15 @@ impl<'a> Direct<'a> {
             prog,
             pre,
             asm,
+            env: &[],
             cwd: std::env::current_dir()?,
         })
     }
 
     fn cc(&self) -> std::process::Command {
         let mut cmd = relift_proc::command(self.prog);
-        cmd.args(self.pre);
+        cmd.args(self.pre)
+            .envs(self.env.iter().map(|(k, v)| (k, v)));
         cmd
     }
 
@@ -1044,6 +1228,13 @@ impl<'a> Direct<'a> {
         field(cmd.get_program().as_encoded_bytes());
         for arg in cmd.get_args() {
             field(arg.as_encoded_bytes());
+        }
+        if cmd.get_envs().len() > 0 {
+            field(b"environment");
+            for (key, value) in cmd.get_envs() {
+                field(key.as_encoded_bytes());
+                field(value.unwrap_or_default().as_encoded_bytes());
+            }
         }
         Ok(bytes)
     }
@@ -1161,7 +1352,17 @@ pub fn elf_library(
     shared: bool,
     archive: bool,
 ) -> Result<(), Error> {
-    build(plan, dir, ninja, jobs)?;
+    let archived = uses_zig_cc(&plan.cc).then(|| {
+        plan.compiles
+            .iter()
+            .map(|compile| compile.obj.clone())
+            .collect()
+    });
+    let options = BuildOptions {
+        env: &[],
+        archived: archived.as_ref(),
+    };
+    build_with_env(plan, dir, ninja, jobs, options, &mut |_| {})?;
     let invoke = |cmd: &mut std::process::Command| -> Result<(), Error> {
         let output = cmd.current_dir(dir).output()?;
         if !output.status.success() {
@@ -1172,41 +1373,29 @@ pub fn elf_library(
         }
         Ok(())
     };
-    invoke(
-        relift_proc::command("objcopy")
-            .arg("--keep-global-symbols=symbols")
-            .arg(&plan.output)
-            .arg("product.o"),
-    )?;
     let so = format!("lib{name}.so");
     let (cc, args) = plan
         .cc
         .split_first()
         .ok_or_else(|| Error::Failed("no compiler".into()))?;
-    invoke(relift_proc::command(cc).args(args).args([
-        "-shared",
-        "-Wl,-z,defs,-z,now,-z,relro,--version-script=exports.map",
-        "product.o",
-        "-pthread",
-        "-lm",
-        "-o",
-        &so,
-    ]))?;
+    invoke(
+        relift_proc::command(cc)
+            .args(args)
+            .args([
+                "-shared",
+                "-Wl,-z,defs,-z,now,-z,relro,--version-script=exports.map",
+            ])
+            .arg(format!("-Wl,-soname,{so}"))
+            .arg(&plan.output)
+            .args(["-pthread", "-lm", "-o", &so]),
+    )?;
     if !shared {
         std::fs::remove_file(dir.join(so))?;
     }
     if archive {
-        let fresh = dir.join("fresh.a");
-        if fresh.exists() {
-            std::fs::remove_file(&fresh)?;
-        }
-        invoke(
-            relift_proc::command("ar")
-                .arg("rcsD")
-                .arg(&fresh)
-                .arg("product.o"),
-        )?;
-        std::fs::rename(fresh, dir.join(format!("lib{name}.a")))?;
+        let joined = std::fs::read(&plan.output)?;
+        let exports = std::fs::read(dir.join("symbols"))?;
+        elf::archive(&dir.join(format!("lib{name}.a")), &joined, &exports)?;
     }
     Ok(())
 }
@@ -1225,6 +1414,28 @@ pub fn build_with(
     jobs: u32,
     on: &mut dyn FnMut(Event),
 ) -> Result<(), Error> {
+    build_with_env(plan, dir, ninja, jobs, BuildOptions::default(), on)
+}
+
+/// Optional settings shared by the Ninja and direct build drivers.
+#[derive(Clone, Copy, Default)]
+pub struct BuildOptions<'a> {
+    /// Overrides inherited by compiler and archiver processes.
+    pub env: &'a [(String, String)],
+    /// Objects to pass to the Zig archiver instead of the final link.
+    pub archived: Option<&'a std::collections::BTreeSet<PathBuf>>,
+}
+
+/// Build with a compiler environment, optionally whole-linking a set of
+/// runtime objects through the Zig driver's static archiver.
+pub fn build_with_env(
+    plan: &Plan,
+    dir: &Path,
+    ninja: Option<&Path>,
+    jobs: u32,
+    BuildOptions { env, archived }: BuildOptions<'_>,
+    on: &mut dyn FnMut(Event),
+) -> Result<(), Error> {
     if plan.asm.is_none()
         && let Some(c) = plan.compiles.iter().find(|c| is_asm(&c.src))
     {
@@ -1239,22 +1450,85 @@ pub fn build_with(
             std::fs::create_dir_all(p)?;
         }
     }
+    let archive = archived
+        .filter(|objects| plan.compiles.iter().any(|c| objects.contains(&c.obj)))
+        .map(|objects| RuntimeArchive {
+            zig: &plan.cc[0],
+            objects,
+            output: dir.join("librelift_rt.a"),
+            mach_o: links_mach_o(&plan.cc),
+        });
     if let Some(n) = ninja {
-        relift_cache::write_if_changed(&dir.join("build.ninja"), ninja_file(plan, dir).as_bytes())?;
-        let mut cmd = relift_proc::command(n);
-        cmd.current_dir(dir)
-            .env("NINJA_STATUS", "@%f/%t/%r ")
-            .arg("-j")
-            .arg(job_count(jobs).to_string());
-        return run(&mut cmd, "ninja", on, |l, on| match status(l) {
+        let stamp = dir.join(".compiler-env");
+        let env_stamp = if env.is_empty() && !stamp.exists() {
+            None
+        } else {
+            relift_cache::write_if_changed(&stamp, format!("{env:?}").as_bytes())?;
+            Some(stamp.as_path())
+        };
+        relift_cache::write_if_changed(
+            &dir.join("build.ninja"),
+            ninja_file_with_env_stamp(plan, dir, env_stamp, archive.as_ref()).as_bytes(),
+        )?;
+        let ninja_cmd = || {
+            let mut cmd = relift_proc::command(n);
+            cmd.current_dir(dir)
+                .envs(env.iter().map(|(k, v)| (k, v)))
+                .env("NINJA_STATUS", "@%f/%t/%r ")
+                .arg("-j")
+                .arg(job_count(jobs).to_string());
+            cmd
+        };
+        let mut base = 0;
+        if let Some(a) = &archive {
+            run(
+                ninja_cmd().arg("archive_inputs"),
+                "ninja",
+                on,
+                |l, on| match status(l) {
+                    Some((done, total, what)) => {
+                        base = done;
+                        on(Event::Step {
+                            done,
+                            total: total + 1,
+                            what,
+                        });
+                        true
+                    }
+                    None => false,
+                },
+            )?;
+            let step = a.step(plan, dir, env, true);
+            let driver = Direct {
+                cwd: PathBuf::new(),
+                ..Direct::new(&plan.cc, plan.asm.as_deref())?
+            };
+            if step.dirty(&a.output, &driver) {
+                step.run(&a.output, &driver, on)?;
+                base += 1;
+                on(Event::Step {
+                    done: base,
+                    total: base + 1,
+                    what: &format!("archive {}", a.output.display()),
+                });
+            }
+        }
+        return run(&mut ninja_cmd(), "ninja", on, |l, on| match status(l) {
             Some((done, total, what)) => {
-                on(Event::Step { done, total, what });
+                on(Event::Step {
+                    done: base + done,
+                    total: base + total,
+                    what,
+                });
                 true
             }
             None => false,
         });
     }
-    let driver = Direct::new(&plan.cc, plan.asm.as_deref())?;
+    let driver = Direct {
+        env,
+        ..Direct::new(&plan.cc, plan.asm.as_deref())?
+    };
     let stale: Vec<&Compile> = plan
         .compiles
         .iter()
@@ -1262,16 +1536,37 @@ pub fn build_with(
         .collect();
     // The object list is in a response file to stay within host argv limits.
     let rsp = dir.join("link.rsp");
-    let response = response_file(plan.compiles.iter().map(|c| c.obj.as_path()));
+    let response = response_file(
+        plan.compiles
+            .iter()
+            .filter(|c| !archived.is_some_and(|objects| objects.contains(&c.obj)))
+            .map(|c| c.obj.as_path()),
+    );
+    let archive_flags = archive
+        .as_ref()
+        .map_or_else(Vec::new, |a| a.flags(&a.output));
+    let archive_step = archive.as_ref().and_then(|a| {
+        let step = a.step(plan, dir, env, false);
+        (stale.iter().any(|c| a.objects.contains(&c.obj)) || step.dirty(&a.output, &driver))
+            .then_some((a, step))
+    });
+    let archive_dirty = archive_step.is_some();
     let mut at = std::ffi::OsString::from("@");
     at.push(&rsp);
     let mut cmd = driver.cc();
-    cmd.arg(at)
-        .arg("-o")
+    if archive.is_none() || !response.is_empty() {
+        cmd.arg(at);
+    }
+    cmd.arg("-o")
         .arg(&plan.output)
+        .args(archive_flags)
         .args(&plan.link_flags)
         .args(debug_map_flag(plan, &dir.display().to_string()));
-    let relink = !stale.is_empty()
+    let relink = archive_dirty
+        || archive
+            .as_ref()
+            .is_some_and(|a| newer(&a.output, &plan.output))
+        || !stale.is_empty()
         || plan.compiles.iter().any(|c| newer(&c.obj, &plan.output))
         || plan
             .link_inputs
@@ -1281,8 +1576,16 @@ pub fn build_with(
     if relink {
         forget_command(&plan.output)?;
     }
-    let total = stale.len() + usize::from(relink);
+    let total = stale.len() + usize::from(archive_dirty) + usize::from(relink);
     compile_parallel(&driver, &stale, job_count(jobs) as usize, total, on)?;
+    if let Some((a, step)) = archive_step {
+        step.run(&a.output, &driver, on)?;
+        on(Event::Step {
+            done: stale.len() + 1,
+            total,
+            what: &format!("archive {}", a.output.display()),
+        });
+    }
     if relink {
         relift_cache::write_if_changed(&rsp, response.as_bytes())?;
         run(&mut cmd, "link", on, |_, _| false)?;
@@ -1320,6 +1623,17 @@ fn skip_with(why: &str, ci: bool, log: Option<&Path>) {
         old.extend_from_slice(line.as_bytes());
         let _ = relift_cache::write_if_changed(log, &old);
     }
+}
+
+/// Converts a compiler executable path for the string-based [`Plan`] and [`Graph`].
+///
+/// # Errors
+///
+/// Rejects a non-UTF-8 path rather than selecting a different executable.
+pub fn compiler_path(path: &Path) -> Result<String, Error> {
+    path.to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| Error::Failed(format!("compiler path is not valid UTF-8: {path:?}")))
 }
 
 /// Finds `name` on `PATH`, with the host's executable suffix when it has
@@ -1523,6 +1837,24 @@ mod tests {
     }
 
     #[test]
+    fn zig_mach_o_links_do_not_use_the_apple_debug_map_flag() {
+        let (mut plan, dir) = moved("/c");
+        plan.cc = ["/toolchain/bin/zig", "cc", "-target", "aarch64-macos"]
+            .map(str::to_owned)
+            .into();
+        assert!(links_mach_o(&plan.cc));
+        assert_eq!(debug_map_flag(&plan, "/c/b"), None);
+        assert!(!ninja_file(&plan, &dir).contains("-oso_prefix"));
+
+        if cfg!(target_vendor = "apple") {
+            plan.cc.truncate(2);
+            assert!(links_mach_o(&plan.cc));
+            assert_eq!(debug_map_flag(&plan, "/c/b"), None);
+            assert!(!ninja_file(&plan, &dir).contains("-oso_prefix"));
+        }
+    }
+
+    #[test]
     fn paths_under_the_root_do_not_depend_on_where_it_is() {
         let (a, da) = moved("/home/a/cache");
         let (b, db) = moved("/mnt/other place/cache");
@@ -1557,6 +1889,24 @@ mod tests {
         assert_eq!(
             relative(root, dir, Path::new("/usr/lib")),
             Path::new("/usr/lib")
+        );
+    }
+
+    #[test]
+    fn a_profile_flag_moves_with_the_cache() {
+        let root = Path::new("/c");
+        let dir = Path::new("/c/projects/g/build/host");
+        assert_eq!(
+            relative_flag(
+                root,
+                dir,
+                "-fprofile-instr-use=/c/projects/g/build/host/profile/0123.profdata"
+            ),
+            "-fprofile-instr-use=profile/0123.profdata"
+        );
+        assert_eq!(
+            relative_flag(root, dir, "-fprofile-instr-use=/elsewhere/p.profdata"),
+            "-fprofile-instr-use=/elsewhere/p.profdata"
         );
     }
 

@@ -27,7 +27,9 @@
 
 #include "core.h"
 #include "png.h"
+#include "gc.h"
 #include "vkdev.h"
+#include <relift/post.h>
 #include <relift/settings.h>
 
 #include <assert.h>
@@ -110,8 +112,18 @@ struct rl_gxvk {
     pthread_t worker;
     int request, reply;
     bool worker_live, discard_copies;
+    rlfl_texture_views_v1 views;
+    bool deferred_only;
+    struct {
+        bool collecting, unknown;
+        uint32_t first, end;
+    } retry;
 #endif
     gx_memory mem;
+    rl_gxvk *ms;
+    uint32_t samples;
+    bool veto, ms_failed, publishes_samples;
+    rlvk_handle resolve_pipe;
     /* Replay can fault and wake the worker before the caller finishes
      * its rows. Keep each producer's safety scratch independent. */
     gx_rows sync_rows, worker_rows;
@@ -165,7 +177,8 @@ struct rl_gxvk {
     size_t npipe, cappipe;
     uint64_t batch;
     uint8_t *frame;
-    uint32_t fw, fh;
+    uint32_t fw, fh, aspect_num, aspect_den;
+    const rl_gc *display_machine;
     uint64_t fno;
     char dump_dir[512];
     uint64_t dumps[MAX_DUMPS];
@@ -173,6 +186,12 @@ struct rl_gxvk {
     rl_gxvk_stats stats;
     bool warned_pipe;
 };
+
+static void veto_msaa(rl_gxvk *g)
+{
+    if (g->ms)
+        g->veto = true;
+}
 
 static bool batch_ok(const rl_gxvk *g)
 {
@@ -361,19 +380,40 @@ static bool gxvk_hook(void *user, rl_vkdev_build *b)
     return true;
 }
 
-static void gxvk_require_once(void)
+static uint32_t chosen_samples(void)
+{
+    rl_settings_declare_runtime();
+    uint32_t aa = rl_setting_enum("picture.aa");
+    return aa >= RL_POST_AA_MSAA2X && aa <= RL_POST_AA_MSAA8X ? 2u << (aa - RL_POST_AA_MSAA2X) : 1;
+}
+
+static void require_target(bool gamecube)
 {
     /* The opt-in Flipper programs are SPIR-V 1.5. Preserve the legacy device floor otherwise. */
-    uint32_t api = rl_setting_bool("gpu.gc_resident") ? RLVK_API_VERSION_1_2 : RLVK_API_VERSION_1_1;
+    bool api12 = rl_setting_bool("gpu.gc_resident") || (gamecube && chosen_samples() > 1);
+    uint32_t api = api12 ? RLVK_API_VERSION_1_2 : RLVK_API_VERSION_1_1;
     rl_vkdev_require("gc gx renderer", api, RLVK_QUEUE_GRAPHICS_BIT, gxvk_hook, NULL);
 }
 
-uint32_t rl_gxvk_pe(const rl_gxvk *g) { return g->pe; }
+static void require_gc(void) { require_target(true); }
+static void require_wii(void) { require_target(false); }
+
+void rl_gxvk_require_for(bool gamecube)
+{
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, gamecube ? require_gc : require_wii);
+}
+
+uint32_t rl_gxvk_pe(const rl_gxvk *g)
+{
+    if (!g->ms)
+        return g->pe;
+    return g->pe == RLFL_PE_INTERLOCK ? RLFL_PE_COVERED_INTERLOCK : RLFL_PE_COVERED_ORDERED;
+}
 
 void rl_gxvk_require(void)
 {
-    static pthread_once_t once = PTHREAD_ONCE_INIT;
-    pthread_once(&once, gxvk_require_once);
+    rl_gxvk_require_for(true);
 }
 
 /* ---- images ---- */
@@ -907,6 +947,20 @@ static rlvk_handle pipe_make(rl_gxvk *g, const rlfl_draw *dr, uint32_t state)
             { .sType = RLVK_ST_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = GXV_SHADER_STAGE_FRAGMENT, .module = fs,
               .pName = "main" },
         };
+        typedef struct { uint32_t id, offset; size_t size; } spec_entry;
+        const spec_entry entries[] = { { 0, 0, 4 }, { 1, 4, 4 }, { 2, 8, 4 } };
+        static const uint32_t locations[][2] = { { 0x4c, 0x4c }, { 0xa2e6, 0xea62 }, { 0xfb135d79, 0x1f7d39b5 } };
+        uint32_t values[3];
+        struct { uint32_t count; const spec_entry *entries; size_t size; const void *data; } spec = {
+            3, entries, sizeof values, values,
+        };
+        if (g->samples > 1) {
+            unsigned i = g->samples == 2 ? 0 : g->samples == 4 ? 1 : 2;
+            values[0] = locations[i][0];
+            values[1] = locations[i][1];
+            values[2] = g->samples;
+            st[1].pSpecializationInfo = &spec;
+        }
         gxv_vertex_binding vb = { 0, VTX_STRIDE, 0 };
         gxv_vertex_attribute va[13];
         for (uint32_t i = 0; i < 13; i++)
@@ -924,7 +978,7 @@ static rlvk_handle pipe_make(rl_gxvk *g, const rlfl_draw *dr, uint32_t state)
                                        .cullMode = GXV_CULL_NONE,
                                        .frontFace = GXV_FRONT_FACE_CLOCKWISE,
                                        .lineWidth = 1.0f };
-        gxv_multisample_state ms = { .sType = GXV_ST_PIPELINE_MULTISAMPLE_STATE, .rasterizationSamples = 1 };
+        gxv_multisample_state ms = { .sType = GXV_ST_PIPELINE_MULTISAMPLE_STATE, .rasterizationSamples = g->samples };
         /* Framebuffer fetch writes the EFB's two words as colour attachments, unblended, in rasterization order. */
         gxv_blend_attachment ba[2] = { { .colorWriteMask = 0xF }, { .colorWriteMask = 0xF } };
         bool fetch = g->pe == RLFL_PE_FETCH;
@@ -1067,6 +1121,8 @@ void rl_gxvk_empty(void *user, uint32_t gen_mode, uint32_t pe_control)
     rl_gxvk *g = user;
     pthread_mutex_lock(&g->lock);
     draw_format(g, gen_mode, pe_control);
+    if ((gen_mode & (1u << 9)) || g->fmt > 1)
+        veto_msaa(g);
     pthread_mutex_unlock(&g->lock);
 }
 
@@ -1288,11 +1344,29 @@ static void draw_locked(rl_gxvk *g, const rlfl_draw *dr, unsigned resident)
     }
 }
 
+static void draw_with_msaa(rl_gxvk *g, const rlfl_draw *dr, unsigned resident)
+{
+    uint64_t dropped_before = g->stats.dropped;
+    draw_locked(g, dr, resident);
+    if (!g->ms || g->ms_failed || g->veto)
+        return;
+    if (resident || (bp(dr, 0) & (1u << 9)) || (bp(dr, 0x43) & 7) > 1 ||
+        g->stats.dropped != dropped_before || !batch_ok(g)) {
+        veto_msaa(g);
+        return;
+    }
+    rl_gxvk *ms = g->ms;
+    dropped_before = ms->stats.dropped;
+    draw_locked(ms, dr, 0);
+    if (ms->stats.dropped != dropped_before || !batch_ok(ms))
+        veto_msaa(g);
+}
+
 void rl_gxvk_draw(void *user, const rlfl_draw *dr)
 {
     rl_gxvk *g = user;
     pthread_mutex_lock(&g->lock);
-    draw_locked(g, dr, 0);
+    draw_with_msaa(g, dr, 0);
     pthread_mutex_unlock(&g->lock);
 }
 
@@ -1381,7 +1455,7 @@ static int view_draw(void *user, const rlfl_draw_v1 *d)
                                 .rgba = m->rgba, .wrap_s = m->wrap_s, .wrap_t = m->wrap_t,
                                 .mag_linear = m->mag_linear, .min_linear = m->min_linear, .levels = m->levels };
     }
-    draw_locked(g, &r, resident);
+    draw_with_msaa(g, &r, resident);
     pthread_mutex_unlock(&g->lock);
     return RLFL_DRAW_OK;
 }
@@ -1419,8 +1493,23 @@ static bool stage_copy(rl_gxvk *g, const rlvk_buf *buf, const gx_source *src, gx
     if (rows->failed)
         return false;
     uint64_t addr = src->copy->dest;
-    for (size_t i = 0; i < rows->used; i += rows->width, addr += src->copy->stride)
-        gx_store(mem, addr, rows->data + i, rows->width);
+    for (size_t i = 0; i < rows->used; i += rows->width, addr += src->copy->stride) {
+        bool stored = gx_store(mem, addr, rows->data + i, rows->width);
+#if defined(__linux__)
+        if (stored && g->retry.collecting) {
+            if (addr >= RL_GC_MEM1_SIZE || rows->width > RL_GC_MEM1_SIZE - addr) {
+                g->retry.unknown = true;
+            } else {
+                if (!g->retry.end || addr < g->retry.first)
+                    g->retry.first = (uint32_t)addr;
+                if (addr + rows->width > g->retry.end)
+                    g->retry.end = (uint32_t)(addr + rows->width);
+            }
+        }
+#else
+        (void)stored;
+#endif
+    }
     return true;
 }
 
@@ -1442,6 +1531,51 @@ static void rendezvous(int fd, bool send)
     }
 }
 
+extern int rlfl_set_texture_views_v1(rlfl *, const rlfl_texture_views_v1 *) __attribute__((weak));
+extern int rlfl_set_retry_landing_v1(rlfl *, rlfl_retry_landing_v1) __attribute__((weak));
+
+static uint64_t retry_query(void *user, const rlfl_view_key_v1 *key)
+{
+    rl_gxvk *g = user;
+    return g->views.query(g->views.user, key);
+}
+
+static int retry_draw(void *user, const rlfl_draw_v1 *draw)
+{
+    rl_gxvk *g = user;
+    memset(&g->retry, 0, sizeof g->retry);
+    g->retry.collecting = g->deferred_only;
+    int status = g->views.draw(g->views.user, draw);
+    g->retry.collecting = false;
+    if (status != RLFL_DRAW_NEED_CPU)
+        g->retry.end = 0;
+    return status;
+}
+
+static uint32_t retry_landing(void *user, uint32_t *address)
+{
+    rl_gxvk *g = user;
+    uint32_t end = g->retry.end;
+    g->retry.end = 0;
+    if (g->retry.unknown || !end)
+        return 0;
+    *address = g->retry.first;
+    return end - g->retry.first;
+}
+
+int rl_gxvk_bind_views(rl_gxvk *g, rlfl *fl, const rlfl_texture_views_v1 *v, bool deferred_only)
+{
+    if (!g || !fl || !v || v->version != RLFL_TEXTURE_VIEWS_V1 || v->size != sizeof *v ||
+        !v->draw || !v->query || !rlfl_set_texture_views_v1)
+        return -1;
+    rlfl_texture_views_v1 cfg = {RLFL_TEXTURE_VIEWS_V1, sizeof cfg, g, retry_query, retry_draw};
+    if (rlfl_set_texture_views_v1(fl, &cfg))
+        return -1;
+    g->views = *v;
+    g->deferred_only = rlfl_set_retry_landing_v1 && !rlfl_set_retry_landing_v1(fl, retry_landing) && deferred_only;
+    return 0;
+}
+
 static void *copy_worker(void *arg)
 {
     rl_gxvk *g = arg;
@@ -1453,8 +1587,9 @@ static void *copy_worker(void *arg)
         if (!g->discard_copies) {
             gx_memory mem = g->mem;
             mem.stamps = NULL; /* Already resolving this stamped range. */
-            if ((s->batch == g->batch && !flush(g)) || !stage_copy(g, &s->buf, &s->src, mem, &g->worker_rows))
-                rl_finish_exit(RL_EXIT_SOFTWARE); /* Never expose stale bytes. */
+            if ((s->batch == g->batch && !flush(g)) || !stage_copy(g, &s->buf, &s->src, mem, &g->worker_rows)) {
+                rl_stop("gc-gx", "Cannot resolve a deferred EFB copy into guest RAM");
+            }
         }
         s->pending = false;
         __atomic_store_n(&g->job, NULL, __ATOMIC_RELEASE);
@@ -1470,8 +1605,10 @@ static void land_copy(void *arg)
     __atomic_store_n(&g->job, s, __ATOMIC_RELEASE);
     rendezvous(g->request, true);
     rendezvous(g->reply, false);
-    if (__atomic_load_n(&g->job, __ATOMIC_ACQUIRE))
-        abort();
+    if (__atomic_load_n(&g->job, __ATOMIC_ACQUIRE)) {
+        static const char msg[] = "relift: GameCube copy worker did not publish the copy\n";
+        rl_signal_stop(msg, sizeof msg - 1);
+    }
     errno = saved;
 }
 
@@ -1606,7 +1743,8 @@ static void efb_barrier(rl_gxvk *g, uint32_t dst_stage, uint32_t dst_access)
 
 /** @brief Records the copy of EFB rectangle r's colour words, and depth words when want_depth, into the readback buffer
  * (colour from offset 0, depth after a whole EFB of colour). */
-static void record_readback(rl_gxvk *g, const gxv_rect2d *r, bool want_depth)
+static void record_readback_from(rl_gxvk *g, const gxv_rect2d *r, bool want_depth,
+                                 rlvk_handle color, uint32_t color_x)
 {
     const rlvk_dev *d = g->d;
     rlvk_handle cmd = g->cmd_draw;
@@ -1616,7 +1754,9 @@ static void record_readback(rl_gxvk *g, const gxv_rect2d *r, bool want_depth)
                                  .imageSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
                                  .imageOffset = { r->x, r->y, 0 },
                                  .imageExtent = { r->width, r->height, 1 } };
-    d->vkCmdCopyImageToBuffer(cmd, g->efb[0], RLVK_IMAGE_LAYOUT_GENERAL, g->rb.buffer, 1, &c);
+    c.imageOffset.x += (int32_t)color_x;
+    d->vkCmdCopyImageToBuffer(cmd, color, RLVK_IMAGE_LAYOUT_GENERAL, g->rb.buffer, 1, &c);
+    c.imageOffset.x = r->x;
     if (g->aa) {
         for (uint32_t sample = 1; sample < 3; sample++) {
             c.bufferOffset = (rlvk_size)(sample + 1) * RL_GXVK_EFB_W * RL_GXVK_EFB_H * 4;
@@ -1636,6 +1776,11 @@ static void record_readback(rl_gxvk *g, const gxv_rect2d *r, bool want_depth)
     /* The next draws read the EFB again; the copy only read it, so an execution dependency suffices. */
     d->vkCmdPipelineBarrier(cmd, GXV_STAGE_TRANSFER, GXV_STAGE_FRAGMENT_SHADER | GXV_STAGE_COLOR_ATTACHMENT_OUTPUT | GX_STAGE_COMPUTE, 0,
                             0, NULL, 0, NULL, 0, NULL);
+}
+
+static void record_readback(rl_gxvk *g, const gxv_rect2d *r, bool depth)
+{
+    record_readback_from(g, r, depth, g->efb[0], 0);
 }
 
 static void clamp_rect(gxv_rect2d *r, uint32_t x, uint32_t y, uint32_t w, uint32_t h)
@@ -1714,8 +1859,11 @@ static void record_clear(rl_gxvk *g, const gxv_rect2d *r, uint32_t fmt, bool col
     d->vkCmdBindDescriptorSets(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, g->clear_layout, 0, 1, &g->clear_set, 0, NULL);
     for (uint32_t sample = 0; sample < (g->aa ? 3u : 1u); sample++) {
         p[1] = (uint32_t)r->y + sample * RL_GXVK_EFB_H;
-        d->vkCmdPushConstants(cmd, g->clear_layout, RLVK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof p, p);
-        d->vkCmdDispatch(cmd, (r->width + 7) / 8, (r->height + 7) / 8, 1);
+        for (uint32_t x = 0; x < g->samples; x++) {
+            p[0] = (uint32_t)r->x + x * RL_GXVK_EFB_W;
+            d->vkCmdPushConstants(cmd, g->clear_layout, RLVK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof p, p);
+            d->vkCmdDispatch(cmd, (r->width + 7) / 8, (r->height + 7) / 8, 1);
+        }
     }
     rlvk_memory_barrier mb = { .sType = RLVK_ST_MEMORY_BARRIER,
                                .srcAccessMask = GX_ACCESS_SHADER_WRITE,
@@ -1809,6 +1957,7 @@ uint32_t rl_gxvk_efb(rl_gxvk *g, uint32_t zcontrol, const rl_gc_efb *op)
     gxv_rect2d r = { (int32_t)op->x, (int32_t)op->y, 1, 1 };
     uint32_t result = 0, old = 0;
     pthread_mutex_lock(&g->lock);
+    veto_msaa(g);
     g->fmt = zcontrol & 7;
     g->zfmt = (zcontrol >> 3) & 7;
     unsigned zfunc = op->zmode & 1 ? op->zmode >> 1 & 7 : 7;
@@ -1862,6 +2011,25 @@ static void resolve_rgba(const rl_gxvk *g, size_t i, uint8_t *out)
 }
 
 
+void rl_gxvk_set_display_machine(rl_gxvk *g, const rl_gc *m)
+{
+    g->display_machine = m;
+}
+
+static void latch_aspect(rl_gxvk *g)
+{
+    uint32_t choice = rl_setting_enum("picture.aspect");
+    bool wide = choice == 2 || (!choice && g->display_machine && rl_gc_widescreen(g->display_machine));
+    g->aspect_num = wide ? 16 : 4;
+    g->aspect_den = wide ? 9 : 3;
+}
+
+static bool write_frame_png(const rl_gxvk *g, const char *path)
+{
+    return g->frame && rl_png_write_rgb_aspect(path, g->fw, g->fh, g->frame, (size_t)g->fw * 4, false,
+                                              g->fw * g->aspect_den, g->fh * g->aspect_num);
+}
+
 static void dump_frame(rl_gxvk *g, uint64_t n)
 {
     for (int i = 0; i < g->ndumps; i++) {
@@ -1869,7 +2037,7 @@ static void dump_frame(rl_gxvk *g, uint64_t n)
             continue;
         char path[600];
         snprintf(path, sizeof path, "%s/gc-frame-%" PRIu64 ".png", g->dump_dir, n);
-        if (rl_png_write_rgb(path, g->fw, g->fh, g->frame, (size_t)g->fw * 4, false))
+        if (write_frame_png(g, path))
             rl_log(RL_LOG_INFO, "gc-gx", "frame %" PRIu64 " written to %s", n, path);
         else
             rl_log(RL_LOG_ERROR, "gc-gx", "frame %" PRIu64 " could not be written to %s", n, path);
@@ -1900,8 +2068,10 @@ void rl_gxvk_raw_capture(rl_gxvk *g, bool enable)
 static bool deliver_xfb_frame(rl_gxvk *g, uint64_t field, uint32_t addr, uint32_t odd, uint32_t width,
                               uint32_t height, uint32_t stride)
 {
+    if (!width || !height || width > 2032 || height > 1023)
+        return false;
     size_t span = (size_t)(height - 1) * stride + 2 * width;
-    const uint8_t *even = width && height ? gx_ram(g->mem, addr, span) : NULL;
+    const uint8_t *even = gx_ram(g->mem, addr, span);
     const uint8_t *oddp = odd ? gx_ram(g->mem, odd, span) : NULL;
     if (g->raw_capture || !even || (odd && !oddp) || (width & 1) || width > 2032 || height > 1023 ||
         !frame_size(g, width, odd ? 2 * height : height))
@@ -1922,6 +2092,7 @@ void rl_gxvk_scanout(void *user, uint64_t field, uint32_t addr, uint32_t odd, ui
     rl_gxvk *g = user;
     pthread_mutex_lock(&g->lock);
     if (deliver_xfb_frame(g, field, addr, odd, width, height, stride)) {
+        latch_aspect(g);
         dump_frame(g, field);
         tex_trim(g);
     }
@@ -2038,6 +2209,66 @@ static void record_plane(rl_gxvk *g, const gxv_rect2d *r, const rlfl_copy *c)
 }
 #endif
 
+static bool resolve_msaa(rl_gxvk *g, const gxv_rect2d *r, uint32_t fmt)
+{
+    if (!g->ms || g->ms_failed || g->veto)
+        return false;
+    rl_gxvk *ms = g->ms;
+    if (!flush(g) || !begin(ms)) {
+        g->ms_failed = true;
+        return false;
+    }
+    pass_end(ms);
+    efb_barrier(ms, GX_STAGE_COMPUTE, GXV_ACCESS_SHADER_READ | GX_ACCESS_SHADER_WRITE);
+    const rlvk_dev *d = ms->d;
+    rlvk_handle cmd = ms->cmd_draw;
+    uint32_t push[] = { (uint32_t)r->x, (uint32_t)r->y, r->width, r->height, ms->samples, fmt };
+    d->vkCmdBindPipeline(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, ms->resolve_pipe);
+    d->vkCmdBindDescriptorSets(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, ms->clear_layout, 0, 1, &ms->clear_set, 0, NULL);
+    d->vkCmdPushConstants(cmd, ms->clear_layout, RLVK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof push, push);
+    d->vkCmdDispatch(cmd, (r->width + 7) / 8, (r->height + 7) / 8, 1);
+    if (!flush(ms)) {
+        g->ms_failed = true;
+        return false;
+    }
+    return true;
+}
+
+static void finish_msaa_copy(rl_gxvk *g, const gxv_rect2d *r, const rlfl_copy *c)
+{
+    rl_gxvk *ms = g->ms;
+    if (!ms || g->ms_failed || c->to_texture)
+        return;
+    if (!g->veto) {
+        if (!begin(ms)) {
+            g->ms_failed = true;
+            return;
+        }
+        record_clear(ms, r, c->pixel_format, c->clear_color, c->clear_alpha, c->clear_z, c->clear_rgba, c->clear_zvalue);
+        return;
+    }
+    if (!flush(g) || !begin(ms)) {
+        g->ms_failed = true;
+        return;
+    }
+    pass_end(ms);
+    efb_barrier(ms, GXV_STAGE_TRANSFER, GXV_ACCESS_TRANSFER_READ | GXV_ACCESS_TRANSFER_WRITE);
+    for (unsigned plane = 0; plane < 2; plane++) {
+        for (uint32_t sample = 0; sample < ms->samples; sample++) {
+            rlvk_image_copy copy = {
+                .srcSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                .dstSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                .dstOffset = { (int32_t)(sample * RL_GXVK_EFB_W), 0, 0 },
+                .extent = { RL_GXVK_EFB_W, RL_GXVK_EFB_H, 1 },
+            };
+            ms->d->vkCmdCopyImage(ms->cmd_draw, g->efb[plane], RLVK_IMAGE_LAYOUT_GENERAL,
+                                  ms->efb[plane], RLVK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+        }
+    }
+    g->ms_failed = !flush(ms);
+    g->veto = false;
+}
+
 void rl_gxvk_copy(void *user, const rlfl_copy *c)
 {
     rl_gxvk *g = user;
@@ -2059,6 +2290,11 @@ void rl_gxvk_copy(void *user, const rlfl_copy *c)
     unsigned top = write_ram && !(c->clamp & 1) && r.y > 0;
     unsigned bottom = write_ram && !(c->clamp & 2) && (uint32_t)r.y + r.height < RL_GXVK_EFB_H;
     gxv_rect2d area = { r.x, r.y - (int32_t)top, r.width, r.height + top + bottom };
+    if (c->to_texture || c->depth || c->pixel_format > 1 || (c->gen_mode & (1u << 9)))
+        veto_msaa(g);
+    bool resolved = xfb && resolve_msaa(g, &area, c->pixel_format);
+    rlvk_handle color = resolved ? g->ms->efb[0] : g->efb[0];
+    uint32_t color_x = resolved ? g->ms->samples * RL_GXVK_EFB_W : 0;
 #if defined(__linux__)
     bool plane = write_ram && g->copy_epoch && prepare_plane(g, c, &r);
     gx_snapshot *s = write_ram ? reserve_copy(g, c, &r, top, bottom) : NULL;
@@ -2106,8 +2342,9 @@ void rl_gxvk_copy(void *user, const rlfl_copy *c)
     }
 #endif
     if (xfb || write_ram)
-        record_readback(g, &area, write_ram && c->depth);
+        record_readback_from(g, &area, write_ram && c->depth, color, color_x);
     record_clear(g, &r, c->pixel_format, c->clear_color, c->clear_alpha, c->clear_z, c->clear_rgba, c->clear_zvalue);
+    finish_msaa_copy(g, &r, c);
     if ((!xfb && !write_ram) || !flush(g))
         goto out;
     if (write_ram) {
@@ -2135,6 +2372,7 @@ void rl_gxvk_copy(void *user, const rlfl_copy *c)
     }
     rl_vkdev_read_end();
     g->fno = c->frame ? c->frame : g->fno + 1;
+    g->aspect_num = g->aspect_den = 0;
     dump_frame(g, g->fno);
     tex_trim(g);
 out:
@@ -2145,6 +2383,7 @@ bool rl_gxvk_read_efb(rl_gxvk *g, uint32_t x, uint32_t y, uint32_t w, uint32_t h
 {
     pthread_mutex_lock(&g->lock);
     gxv_rect2d r;
+    veto_msaa(g);
     clamp_rect(&r, x, y, w, h);
     bool good = r.width && r.height && begin(g);
     if (good) {
@@ -2169,12 +2408,20 @@ bool rl_gxvk_read_efb(rl_gxvk *g, uint32_t x, uint32_t y, uint32_t w, uint32_t h
     return good;
 }
 
-uint64_t rl_gxvk_frame(rl_gxvk *g, uint8_t *out, size_t cap, uint32_t *w, uint32_t *h)
+uint64_t rl_gxvk_frame_shown(rl_gxvk *g, uint8_t *out, size_t cap, uint32_t *w, uint32_t *h,
+                             uint32_t *sw, uint32_t *sh)
 {
     pthread_mutex_lock(&g->lock);
     uint64_t n = g->fno;
     *w = g->fw;
     *h = g->fh;
+    if (sw && sh) {
+        uint32_t units = g->aspect_den ? (g->fh + g->aspect_den / 2) / g->aspect_den : 0;
+        if (g->aspect_den && !units)
+            units = 1;
+        *sw = units ? units * g->aspect_num : g->fw;
+        *sh = units ? units * g->aspect_den : g->fh;
+    }
     size_t need = (size_t)g->fw * g->fh * 4;
     if (!g->frame || cap < need || !out)
         n = 0;
@@ -2184,10 +2431,15 @@ uint64_t rl_gxvk_frame(rl_gxvk *g, uint8_t *out, size_t cap, uint32_t *w, uint32
     return n;
 }
 
+uint64_t rl_gxvk_frame(rl_gxvk *g, uint8_t *out, size_t cap, uint32_t *w, uint32_t *h)
+{
+    return rl_gxvk_frame_shown(g, out, cap, w, h, NULL, NULL);
+}
+
 bool rl_gxvk_frame_png(rl_gxvk *g, const char *path)
 {
     pthread_mutex_lock(&g->lock);
-    bool good = g->frame && rl_png_write_rgb(path, g->fw, g->fh, g->frame, (size_t)g->fw * 4, false);
+    bool good = write_frame_png(g, path);
     pthread_mutex_unlock(&g->lock);
     return good;
 }
@@ -2225,6 +2477,7 @@ uint16_t rl_gxvk_pe_read(void *user, uint32_t offset)
     if (offset < 0x18) {
         rl_gxvk *vk = user;
         pthread_mutex_lock(&vk->lock);
+        veto_msaa(vk);
         const uint32_t *words = feedback_words(vk, vk->bbox_active);
         uint16_t result = words ? (uint16_t)words[(offset - 0x10) / 2] : 0;
         if (vk->bbox_active) {
@@ -2243,6 +2496,7 @@ uint16_t rl_gxvk_pe_read(void *user, uint32_t offset)
     rl_gxvk *g = user;
     pthread_mutex_lock(&g->lock);
     uint32_t value = 0;
+    veto_msaa(g);
     const uint32_t *words = feedback_words(g, true);
     if (words) {
         uint32_t index = 4 + 2 * ((offset - 0x18) / 4);
@@ -2314,7 +2568,7 @@ static bool clear_setup(rl_gxvk *g)
     if (!efb_set(g, &g->clear_set))
         return false;
     efb_bind(g, g->clear_set, g->efb_view[1]);
-    return true;
+    return g->samples == 1 || efb_pipeline(g, rl_gxvk_spv_efb_resolve, sizeof rl_gxvk_spv_efb_resolve / 4, &g->resolve_pipe);
 }
 
 static bool setup(rl_gxvk *g)
@@ -2335,12 +2589,13 @@ static bool setup(rl_gxvk *g)
         rl_log(RL_LOG_ERROR, "gc-gx", "the renderer needs Vulkan 1.1 (rl_gxvk_require at startup)");
         return false;
     }
-    g->pe = g_pe ? g_pe : RLFL_PE_ORDERED;
     bool fetch = g->pe == RLFL_PE_FETCH;
     uint32_t efb_usage = GX_IMAGE_USAGE_STORAGE | GXV_IMAGE_USAGE_TRANSFER_SRC | RLVK_IMAGE_USAGE_TRANSFER_DST_BIT |
                          (fetch ? GXV_IMAGE_USAGE_COLOR_ATTACHMENT | GX_IMAGE_USAGE_INPUT_ATTACHMENT : 0);
+    uint32_t image_w = g->samples > 1 ? (g->samples + 1) * RL_GXVK_EFB_W : RL_GXVK_EFB_W;
+    uint32_t image_h = (g->samples > 1 ? 1 : 3) * RL_GXVK_EFB_H;
     for (int k = 0; k < 2; k++)
-        if (!image_make(g, RL_GXVK_EFB_W, 3 * RL_GXVK_EFB_H, RLVK_FORMAT_R32_UINT, efb_usage, RLVK_IMAGE_ASPECT_COLOR_BIT,
+        if (!image_make(g, image_w, image_h, RLVK_FORMAT_R32_UINT, efb_usage, RLVK_IMAGE_ASPECT_COLOR_BIT,
                         &g->efb[k], &g->efb_mem[k], &g->efb_view[k]))
             return false;
     if (!image_make(g, 1, 1, RLVK_FORMAT_R8G8B8A8_UNORM,
@@ -2475,28 +2730,85 @@ static bool setup(rl_gxvk *g)
     return flush(g);
 }
 
-rl_gxvk *rl_gxvk_create(void)
+static rl_gxvk *create_target(const rlvk_dev *d, uint32_t pe, uint32_t samples)
 {
-    rl_vkdev_reap();
-    const rlvk_dev *d = rl_vkdev();
-    if (!d || rl_vkdev_lost())
-        return NULL;
     rl_gxvk *g = calloc(1, sizeof *g);
     if (!g)
         return NULL;
     pthread_mutex_init(&g->lock, NULL);
     g->d = d;
+    g->pe = pe;
+    g->samples = samples;
     /* RELIFT_GC_DISABLE_COPY_FILTER=1 matches reference dumps made without vertical XFB filtering. */
     const char *filter = getenv("RELIFT_GC_DISABLE_COPY_FILTER");
     g->disable_copy_filter = filter && !strcmp(filter, "1");
-    dump_env(g);
+    if (samples == 1)
+        dump_env(g);
     if (!setup(g)) {
         rl_gxvk_destroy(g);
         return NULL;
     }
+    return g;
+}
+
+static uint32_t coverage_mask(const rlvk_dev *d)
+{
+    typedef void(RLVK_CALL *props_fn)(rlvk_handle, void *);
+    props_fn props = (props_fn)d->gipa(d->instance, "vkGetPhysicalDeviceProperties");
+    if (!props || sizeof(void *) != 8)
+        return 0;
+    _Alignas(8) uint32_t words[512] = { 0 };
+    props(d->phys, words);
+    enum { LIMITS = 296 / 4, IMAGE_DIMENSION_2D = 1, NO_ATTACHMENTS = 388 / 4, STANDARD_LOCATIONS = 472 / 4 };
+    if (words[0] < RLVK_API_VERSION_1_2 || !words[LIMITS + STANDARD_LOCATIONS])
+        return 0;
+    uint32_t mask = 0;
+    for (uint32_t n = 2; n <= 8; n *= 2)
+        if ((words[LIMITS + NO_ATTACHMENTS] & n) && words[LIMITS + IMAGE_DIMENSION_2D] >= (n + 1) * RL_GXVK_EFB_W)
+            mask |= n;
+    return mask;
+}
+
+rl_gxvk *rl_gxvk_create_for(bool gamecube)
+{
+    rl_vkdev_reap();
+    const rlvk_dev *d = rl_vkdev();
+    if (!d || rl_vkdev_lost())
+        return NULL;
+    uint32_t pe = g_pe ? g_pe : RLFL_PE_ORDERED;
+    uint32_t mask = 0, samples = 1;
+    rl_gxvk *ms = NULL;
+    if (gamecube) {
+        samples = chosen_samples();
+        const char *explicit_pe = getenv("RELIFT_GC_PE");
+        if (!explicit_pe || strcmp(explicit_pe, "fetch"))
+            mask = coverage_mask(d);
+        if ((samples & mask) && d->instance_api >= RLVK_API_VERSION_1_2) {
+            uint32_t access = pe == RLFL_PE_FETCH ? RLFL_PE_ORDERED : pe;
+            ms = create_target(d, access, samples);
+            if (ms)
+                pe = access;
+            else
+                mask &= ~samples;
+        }
+    }
+    rl_gxvk *g = create_target(d, pe, 1);
+    if (!g) {
+        rl_gxvk_destroy(ms);
+        return NULL;
+    }
+    g->ms = ms;
+    if (gamecube) {
+        g->publishes_samples = true;
+        rl_post_msaa_samples(mask);
+        if (samples > 1 && !g->ms)
+            rl_log(RL_LOG_INFO, "gc-gx", "%ux MSAA unavailable on %s; keeping native EFB", samples, d->name);
+    }
     rl_log(RL_LOG_INFO, "gc-gx", "renderer up on %s", d->name);
     return g;
 }
+
+rl_gxvk *rl_gxvk_create(void) { return rl_gxvk_create_for(true); }
 
 static void destroy_retired(rlvk_retired *entry);
 
@@ -2506,8 +2818,11 @@ void rl_gxvk_destroy(rl_gxvk *g)
         return;
     rl_vkdev_reap();
     const rlvk_dev *d = g->d;
+    if (g->publishes_samples)
+        rl_post_msaa_samples(0);
     if (g->recording)
         flush(g);
+    rl_gxvk_destroy(g->ms);
     rlvk_result idle = rl_vkdev_wait_idle(d);
     ok(idle, "vkDeviceWaitIdle");
     /* Vulkan treats DEVICE_LOST as success only for determining whether
@@ -2563,6 +2878,8 @@ static void destroy_retired(rlvk_retired *entry)
     arena_free(d, &g->sets);
     if (g->copy_pipe)
         d->vkDestroyPipeline(d->device, g->copy_pipe, NULL);
+    if (g->resolve_pipe)
+        d->vkDestroyPipeline(d->device, g->resolve_pipe, NULL);
     if (g->clear_pipe)
         d->vkDestroyPipeline(d->device, g->clear_pipe, NULL);
     if (g->clear_pool)

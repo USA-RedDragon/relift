@@ -6,6 +6,7 @@
 #include "place.h"
 #include "runner.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,6 +26,41 @@ static int cores_of(rl_place_core *c, int n, int smt, const uint32_t *caps)
         c[i].allowed = true;
     }
     return n;
+}
+
+TEST(place_role_affinity_uses_fast_allowed_cpus_with_both_smt_lanes)
+{
+    const uint32_t caps[] = {512, 825, 1024, 2048};
+    rl_place_core c[4];
+    cores_of(c, 4, 4, caps);
+    c[3].allowed = false;
+    const uint64_t allowed[RL_PLACE_CPUS / 64] = {0x77};
+    uint64_t fast[RL_PLACE_CPUS / 64];
+    CHECK_EQ(rl_place_role_plan(c, 4, allowed, fast), 641);
+    CHECK_EQ(fast[0], 0x66);
+}
+
+TEST(place_keeps_legacy_policy_on_uniform_or_disabled_topology)
+{
+    rl_place_core c[4];
+    const uint64_t allowed[RL_PLACE_CPUS / 64] = {0xff};
+    uint64_t fast[RL_PLACE_CPUS / 64];
+    CHECK_EQ(rl_place_role_plan(c, cores_of(c, 4, 4, NULL), allowed, fast), 0);
+    CHECK_EQ(fast[0], 0);
+    CHECK_EQ(rl_place_role_arms(0), 0);
+    CHECK_EQ(rl_place_role_arms(5), 0);
+    CHECK_EQ(rl_place_role_arms(4), RL_PLACE_AFFINITY | RL_PLACE_UCLAMP | RL_PLACE_HINT);
+}
+
+TEST(place_retires_only_a_globally_unsupported_clamp)
+{
+    CHECK(rl_place_clamp_unavailable(EOPNOTSUPP));
+    CHECK(rl_place_clamp_unavailable(ENOSYS));
+    CHECK(rl_place_clamp_unavailable(EINVAL));
+    CHECK(rl_place_clamp_unavailable(EPERM));
+    CHECK(!rl_place_clamp_unavailable(ESRCH));
+    CHECK(!rl_place_clamp_unavailable(EINTR));
+    CHECK(!rl_place_clamp_unavailable(0));
 }
 
 TEST(place_keeps_the_last_core_with_its_smt_sibling)
@@ -160,6 +196,19 @@ static void sysfs_checks(const char *root)
     CHECK_EQ(c[3].capacity, 1024u);
 }
 
+TEST(place_reads_no_cores_from_empty_sysfs)
+{
+    char root[256];
+    int len = snprintf(root, sizeof root, "%s/rl-place-XXXXXX", t_tmpdir());
+    if (!T_CHECK_SETUP(len > 0 && (size_t)len < sizeof root && mkdtemp(root)))
+        return;
+    uint64_t allowed[RL_PLACE_CPUS / 64] = { 0xff };
+    rl_place_core core;
+    int n = rl_place_read_sysfs(root, allowed, &core, 1);
+    nftw(root, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+    CHECK_EQ(n, 0);
+}
+
 TEST(place_reads_sysfs_smt_and_capacity)
 {
     char root[256];
@@ -175,6 +224,31 @@ TEST(place_reads_sysfs_smt_and_capacity)
 #include <semaphore.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+
+static void *warm_worker_affinity(void *out)
+{
+    rl_place_compile_thread();
+    return (void *)(intptr_t)sched_getaffinity(0, sizeof(cpu_set_t), out);
+}
+
+TEST(place_compile_worker_can_escape_the_inherited_render_core)
+{
+    if (rl_place_impure(true) < 0)
+        return;
+    cpu_set_t all, kept, rest, actual;
+    CHECK_EQ(sched_getaffinity(0, sizeof all, &all), 0);
+    rl_place_render_tick(true, 0);
+    CHECK_EQ(sched_getaffinity(0, sizeof kept, &kept), 0);
+    CPU_XOR(&rest, &all, &kept);
+    pthread_t worker;
+    if (T_CHECK_SETUP(pthread_create(&worker, NULL, warm_worker_affinity, &actual) == 0)) {
+        void *result;
+        CHECK_EQ(pthread_join(worker, &result), 0);
+        CHECK_EQ((intptr_t)result, 0);
+        CHECK(CPU_EQUAL(&actual, &rest));
+    }
+    rl_place_render_tick(false, 1);
+}
 
 static sem_t g_ready, g_go;
 static volatile pid_t g_child_tid;

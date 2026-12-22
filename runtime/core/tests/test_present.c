@@ -6,20 +6,25 @@
  * bilinear blending only at pixel edges, the surface let go and made again,
  * a resize making a new swapchain, a caller never waiting on the display, and present.capture writing the
  * swapchain image the window shows.
- * The swapchain test runs on lavapipe (VK_LOADER_DRIVERS_SELECT), whose
- * queues present to headless surfaces as GPU drivers' may not.
+ * Native headless swapchains require a presenting queue on the selected device. Virtual offscreen windows do not.
  */
 #include "runner.h"
 
 #include "ffx.h"
 #include "framegen.h"
 #include "hostlib.h"
+#include "png.h"
+#include "warmup_int.h"
+#include "postgpu.h"
 #include "present.h"
 #include "vkdev.h"
 #include "vkmin.h"
 
+#include <relift/menu.h>
 #include <relift/post.h>
+#include <relift/sceneup.h>
 #include <relift/settings.h>
+#include <relift/upscale.h>
 #include <relift/warmup.h>
 #include <relift/window.h>
 
@@ -43,6 +48,18 @@ TEST(present_capture_picks_every_nth_draw_of_the_frames_in_its_window)
     CHECK(!rl_present_capture_due(61, 8, 1, 5, 8));
     CHECK(rl_present_capture_due(43, 6, 2, 5, 8));
     CHECK(!rl_present_capture_due(44, 6, 2, 5, 8));
+}
+
+TEST(present_place_match_window_tracks_the_rounded_picture_height)
+{
+    rl_present_rect r;
+    rl_present_place(1280, 720, 1281, 900, false, &r);
+    CHECK_EQ(r.h, 721u);
+    rl_render_window_size_set(1281, 900);
+    CHECK_EQ(rl_render_window_lines(), r.h);
+    rl_render_window_size_set(1080, 1920);
+    CHECK_EQ(rl_render_window_lines(), 608u);
+    rl_render_window_size_set(0, 0);
 }
 
 TEST(present_place_integer_and_fill)
@@ -135,6 +152,17 @@ TEST(present_mode_choice_follows_the_setting_and_falls_back)
     CHECK_EQ(rl_present_mode_choose(99, RLVK_PRESENT_MODE_FIFO_KHR, wayland, 4), RLVK_PRESENT_MODE_FIFO_KHR);
 }
 
+TEST(present_auto_uses_fifo_only_while_the_fixed_grid_is_active)
+{
+    const int32_t modes[] = { RLVK_PRESENT_MODE_MAILBOX_KHR, RLVK_PRESENT_MODE_FIFO_KHR,
+                              RLVK_PRESENT_MODE_FIFO_RELAXED_KHR };
+    CHECK_EQ(rl_present_grid_mode(RL_PRESENT_MODE_AUTO, true, false, modes, 3), RLVK_PRESENT_MODE_FIFO_KHR);
+    CHECK_EQ(rl_present_grid_mode(RL_PRESENT_MODE_AUTO, false, false, modes, 3), RLVK_PRESENT_MODE_MAILBOX_KHR);
+    CHECK_EQ(rl_present_grid_mode(RL_PRESENT_MODE_AUTO, true, true, modes, 3), RLVK_PRESENT_MODE_FIFO_RELAXED_KHR);
+    CHECK_EQ(rl_present_grid_mode(RL_PRESENT_MODE_MAILBOX, true, false, modes, 3), RLVK_PRESENT_MODE_MAILBOX_KHR);
+    CHECK_EQ(rl_present_grid_mode(RL_PRESENT_MODE_FIFO, false, false, modes, 3), RLVK_PRESENT_MODE_FIFO_KHR);
+}
+
 TEST(present_filter_setting_picks_the_scaling)
 {
     rl_settings_reset();
@@ -173,6 +201,100 @@ typedef rlvk_result(RLVK_CALL *headless_fn)(rlvk_handle, const headless_info *, 
 static const char *const g_exts[] = { "VK_KHR_surface", "VK_EXT_headless_surface", NULL };
 static uint32_t g_w = 300, g_h = 200;
 static rl_window g_win;
+static int32_t h_surface(rl_window *w, void *instance, uint64_t *surface);
+
+typedef struct test_vk_properties {
+    uint32_t api, driver, vendor, device;
+    int32_t type;
+    char name[256];
+    uint8_t uuid[16];
+    uint64_t rest[128];
+} test_vk_properties;
+
+static bool headless_device_select(void)
+{
+    rlvk_gipa_fn get = (rlvk_gipa_fn)rl_hostlib_vulkan_gipa();
+    rlvk_create_instance_fn create = get ? (rlvk_create_instance_fn)get(0, "vkCreateInstance") : NULL;
+    const char *want = getenv("RELIFT_VK_DEVICE");
+    if (!create) {
+        T_NEED_VK(0);
+        return false;
+    }
+    rlvk_instance_create_info ci = { .sType = RLVK_ST_INSTANCE_CREATE_INFO,
+                                     .enabledExtensionCount = 2, .ppEnabledExtensionNames = g_exts };
+    rlvk_handle instance = 0, surface = 0;
+    rlvk_result rc = create(&ci, NULL, &instance);
+    if (rc == RLVK_ERROR_EXTENSION_NOT_PRESENT || rc == RLVK_ERROR_INCOMPATIBLE_DRIVER) {
+        if (T_NEED_VK(rl_vkdev_probe()))
+            t_skip("Vulkan driver lacks VK_EXT_headless_surface");
+        return false;
+    }
+    if (!T_CHECK_SETUP(rc == RLVK_SUCCESS && instance))
+        return false;
+    void (RLVK_CALL *destroy)(rlvk_handle, const void *) = (void *)get(instance, "vkDestroyInstance");
+    void (RLVK_CALL *destroy_surface)(rlvk_handle, rlvk_handle, const void *) =
+        (void *)get(instance, "vkDestroySurfaceKHR");
+    rlvk_result (RLVK_CALL *enumerate)(rlvk_handle, uint32_t *, rlvk_handle *) =
+        (void *)get(instance, "vkEnumeratePhysicalDevices");
+    void (RLVK_CALL *families)(rlvk_handle, uint32_t *, rlvk_queue_family_properties *) =
+        (void *)get(instance, "vkGetPhysicalDeviceQueueFamilyProperties");
+    void (RLVK_CALL *properties)(rlvk_handle, test_vk_properties *) =
+        (void *)get(instance, "vkGetPhysicalDeviceProperties");
+    rlvk_result (RLVK_CALL *support)(rlvk_handle, uint32_t, rlvk_handle, uint32_t *) =
+        (void *)get(instance, "vkGetPhysicalDeviceSurfaceSupportKHR");
+    bool found = false;
+    if (!T_CHECK_SETUP(destroy && destroy_surface && enumerate && families && properties && support))
+        goto done;
+    if (!T_CHECK_SETUP(h_surface(&g_win, (void *)(uintptr_t)instance, &surface) == RLVK_SUCCESS && surface))
+        goto done;
+    uint32_t count = 0;
+    if (!T_CHECK_SETUP(enumerate(instance, &count, NULL) == RLVK_SUCCESS))
+        goto done;
+    rlvk_handle *devices = calloc(count ? count : 1, sizeof *devices);
+    if (!T_CHECK_SETUP(devices != NULL))
+        goto done;
+    if (!T_CHECK_SETUP(enumerate(instance, &count, devices) == RLVK_SUCCESS)) {
+        free(devices);
+        goto done;
+    }
+    for (uint32_t i = 0; i < count && !found; i++) {
+        test_vk_properties p = { 0 };
+        properties(devices[i], &p);
+        if (want && *want && !rl_vkdev_name_matches(p.name, want))
+            continue;
+        rlvk_queue_family_properties fam[16];
+        uint32_t n = 0;
+        families(devices[i], &n, NULL);
+        if (n > 16)
+            n = 16;
+        families(devices[i], &n, fam);
+        int chosen = -1;
+        for (uint32_t j = 0; j < n; j++) {
+            if (!(fam[j].queueFlags & RLVK_QUEUE_COMPUTE_BIT) || !fam[j].queueCount)
+                continue;
+            if (chosen < 0 || (!(fam[chosen].queueFlags & RLVK_QUEUE_GRAPHICS_BIT) &&
+                               (fam[j].queueFlags & RLVK_QUEUE_GRAPHICS_BIT)))
+                chosen = (int)j;
+        }
+        uint32_t supported = 0;
+        if (chosen < 0)
+            continue;
+        if (!T_CHECK_SETUP(support(devices[i], (uint32_t)chosen, surface, &supported) == RLVK_SUCCESS))
+            break;
+        if (supported) {
+            found = T_CHECK_SETUP(rl_settings_set("vk.device", p.name) == RL_SETTING_OK);
+        }
+    }
+    free(devices);
+    if (!found && !t_stopped() && T_NEED_VK(rl_vkdev_probe()))
+        t_skip("selected Vulkan device has no queue supporting headless presentation");
+done:
+    if (surface && destroy_surface)
+        destroy_surface(instance, surface, NULL);
+    if (destroy)
+        destroy(instance, NULL);
+    return found;
+}
 
 static int h_init(void) { return 0; }
 
@@ -302,7 +424,8 @@ static bool fill_slot(const rl_present_slot *s, const uint8_t *rgba, uint32_t w,
 }
 
 /** @brief Shows a w by h RGB picture through a slot, as a GPU guest layer would, and captures the window. */
-static uint8_t *capture_slot(rl_present *p, const uint8_t *rgb, uint32_t w, uint32_t h, uint32_t *cw, uint32_t *ch)
+static uint8_t *capture_slot_with_fit(rl_present *p, const uint8_t *rgb, uint32_t w, uint32_t h, bool request_fit,
+                                      uint32_t *cw, uint32_t *ch)
 {
     uint8_t *rgba = malloc((size_t)w * h * 4);
     rl_present_slot s;
@@ -320,9 +443,15 @@ static uint8_t *capture_slot(rl_present *p, const uint8_t *rgb, uint32_t w, uint
         return NULL;
     }
     free(rgba);
-    rl_present_set_fit(p, true);
+    if (request_fit)
+        rl_present_set_fit(p, true);
     rl_present_slot_end(p, &s, w, h);
     return rl_present_capture(p, 5000, cw, ch);
+}
+
+static uint8_t *capture_slot(rl_present *p, const uint8_t *rgb, uint32_t w, uint32_t h, uint32_t *cw, uint32_t *ch)
+{
+    return capture_slot_with_fit(p, rgb, w, h, true, cw, ch);
 }
 
 /** @brief A w by h picture with a diagonal edge, to give the anti-aliasing passes something to change. */
@@ -547,7 +676,9 @@ static int body(void *arg)
         printf("    (no Vulkan with headless surfaces: the swapchain is not run)\n");
         return 0;
     }
+    EXPECT(rl_render_window_lines() == 169u);
     rl_settings_set("picture.filter", "integer");
+    rl_settings_set("picture.upscaler", "off");
     uint32_t w = 0, h = 0;
     uint8_t *img = capture(p, &w, &h);
     EXPECT(img && w == 300 && h == 200);
@@ -568,6 +699,7 @@ static int body(void *arg)
     rl_settings_set("picture.filter", "sharp_bilinear");
     img = capture(p, &w, &h);
     EXPECT(img && w == 310 && h == 200);
+    EXPECT(rl_render_window_lines() == 174u);
     if (img && w == 310) {
         EXPECT(same(px(img, w, 10, 30), &g_frame[0]));
         const uint8_t *edge = px(img, w, 77, 50);
@@ -579,9 +711,11 @@ static int body(void *arg)
     rl_present_stats st;
     rl_present_stats_get(p, &st);
     EXPECT(st.mode == -1);
+    EXPECT(rl_render_window_lines() == 0u);
     rl_present_surface(p, true);
     img = capture(p, &w, &h);
     EXPECT(img && w == 310);
+    EXPECT(rl_render_window_lines() == 174u);
     free(img);
     rl_present_stats_get(p, &st);
     EXPECT(st.swapchains == 3);
@@ -614,6 +748,31 @@ static int body(void *arg)
     uint8_t *plain = NULL, *aa_cpu = NULL, *aa_gpu = NULL;
     rl_present_frame(p, edge, 48, 32, 48, 32, true, g_w, g_h, NULL);
     plain = rl_present_capture(p, 5000, &w, &h);
+    uint8_t soft[48 * 32 * 3];
+    for (size_t i = 0; i < sizeof soft; i++)
+        soft[i] = (uint8_t)(32 + (i * 7 + i / 13) % 190);
+    EXPECT(rl_settings_set("picture.upscaler", "off") == RL_SETTING_OK);
+    EXPECT(rl_settings_set("picture.sharpness", "100") == RL_SETTING_OK);
+    rl_present_frame(p, soft, 48, 32, 48, 32, true, g_w, g_h, NULL);
+    uint32_t bw = 0, bh = 0;
+    uint8_t *unfiltered = rl_present_capture(p, 5000, &bw, &bh);
+    const char *const methods[] = { "cas", "rcas" };
+    for (size_t i = 0; i < sizeof methods / sizeof *methods; i++) {
+        EXPECT(rl_settings_set("picture.sharpening", methods[i]) == RL_SETTING_OK);
+        rl_present_frame(p, soft, 48, 32, 48, 32, true, g_w, g_h, NULL);
+        uint32_t cw = 0, ch = 0;
+        uint8_t *filtered = rl_present_capture(p, 5000, &cw, &ch);
+        uint8_t *slot = capture_slot(p, soft, 48, 32, &sw, &sh);
+        EXPECT(unfiltered && filtered && slot && cw == bw && ch == bh && sw == bw && sh == bh);
+        if (unfiltered && filtered && slot && cw == bw && ch == bh && sw == bw && sh == bh) {
+            EXPECT(memcmp(unfiltered, filtered, (size_t)bw * bh * 4) != 0);
+            EXPECT(!memcmp(filtered, slot, (size_t)bw * bh * 4));
+        }
+        free(slot);
+        free(filtered);
+    }
+    free(unfiltered);
+    EXPECT(rl_settings_set("picture.sharpening", "off") == RL_SETTING_OK);
     EXPECT(rl_settings_set("picture.aa", "fxaa") == RL_SETTING_OK);
     rl_present_frame(p, edge, 48, 32, 48, 32, true, g_w, g_h, NULL);
     aa_cpu = rl_present_capture(p, 5000, &w, &h);
@@ -665,6 +824,7 @@ static int body(void *arg)
     for (uint32_t i = 0; i < got; i++)
         rl_present_slot_abort(p, &s[i]);
     rl_present_close(p);
+    EXPECT(rl_render_window_lines() == 0u);
     return 0;
 }
 
@@ -692,10 +852,11 @@ static int still_body(void *arg)
 
 TEST(a_still_taken_away_before_the_first_frame_lets_the_frame_through)
 {
-    setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
     unsetenv(RL_WINDOW_ENV);
     rl_settings_reset();
     rl_settings_declare_runtime();
+    if (!headless_device_select())
+        return;
     g_win.b = &g_headless;
     rl_window_set_backend(&g_headless);
     int failures = 0;
@@ -816,10 +977,11 @@ static int capture_body(void *arg)
 
 TEST(present_capture_writes_the_swapchain_image_the_window_shows)
 {
-    setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
     unsetenv(RL_WINDOW_ENV);
     rl_settings_reset();
     rl_settings_declare_runtime();
+    if (!headless_device_select())
+        return;
     CHECK(rl_settings_set("present.capture", pc_folder()) == RL_SETTING_OK);
     g_win.b = &g_headless;
     rl_window_set_backend(&g_headless);
@@ -830,12 +992,473 @@ TEST(present_capture_writes_the_swapchain_image_the_window_shows)
     rl_settings_reset();
 }
 
-TEST(present_headless_swapchain_shows_frames)
+static int default_slot_fit_body(void *unused)
 {
-    setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
+    (void)unused;
+    const rl_window_backend *b = rl_window_backend_current();
+    if (!T_CHECK_SETUP(b && b->open))
+        return 0;
+    rl_window *win = b->open("present fit test", 310, 200);
+    if (!T_CHECK_SETUP(win != NULL))
+        return 0;
+    rl_present *p = rl_window_presenter(win);
+    if (T_NEED_VK(rl_vkdev_probe()) && T_CHECK_SETUP(p != NULL)) {
+        const char *filters[] = { "default", "integer" };
+        const uint32_t widths[] = { 310, 308 };
+        for (size_t i = 0; i < sizeof widths / sizeof widths[0]; i++) {
+            if (!T_CHECK_SETUP(rl_settings_set("picture.filter", filters[i]) == RL_SETTING_OK))
+                break;
+            uint32_t w = 0, h = 0, fw = 0, fh = 0;
+            uint8_t *img = capture_slot_with_fit(p, g_frame, 4, 2, false, &w, &h);
+            rl_present_rect at = { 0 };
+            bool shown = rl_present_shown(p, &at, &fw, &fh);
+            if (!T_CHECK_SETUP(img && shown && w == 310 && h == 200 && fw == 4 && fh == 2)) {
+                free(img);
+                break;
+            }
+            free(img);
+            if (!T_CHECK_SETUP(at.w == widths[i] && at.h == widths[i] / 2 &&
+                               at.x == (w - at.w) / 2 && at.y == (h - at.h) / 2))
+                break;
+        }
+    }
+    b->close(win);
+    return 0;
+}
+
+TEST(a_fresh_gpu_slot_fits_without_an_explicit_request_until_integer_is_selected)
+{
     unsetenv(RL_WINDOW_ENV);
     rl_settings_reset();
     rl_settings_declare_runtime();
+    rl_window_set_backend(rl_offscreen_backend());
+    int rc = rl_window_main(default_slot_fit_body, NULL);
+    rl_window_set_backend(NULL);
+    rl_settings_reset();
+    CHECK_EQ(rc, 0);
+}
+
+#if defined(__linux__) && defined(__x86_64__)
+#if RL_HAVE_SCREENFX
+static bool screenfx_fixture(char *path, size_t size)
+{
+    static const char shader[] =
+        "#version 450\n"
+        "layout(push_constant) uniform Push { uint FrameCount; } params;\n"
+        "layout(std140, set=0, binding=0) uniform UBO { mat4 MVP; } global;\n"
+        "#pragma stage vertex\n"
+        "layout(location=0) in vec4 Position;\n"
+        "layout(location=1) in vec2 TexCoord;\n"
+        "layout(location=0) out vec2 uv;\n"
+        "void main() { gl_Position = global.MVP * Position; uv = TexCoord; }\n"
+        "#pragma stage fragment\n"
+        "layout(location=0) in vec2 uv;\n"
+        "layout(location=0) out vec4 color;\n"
+        "layout(set=0, binding=1) uniform sampler2D OriginalHistory1;\n"
+        "void main() { color = vec4(0.0, texture(OriginalHistory1, uv).r, float(params.FrameCount) / 16.0, 1.0); }\n";
+    int n = snprintf(path, size, "%s/frame.slang", getenv("XDG_DATA_HOME"));
+    if (n < 0 || (size_t)n >= size)
+        return false;
+    FILE *f = fopen(path, "wb");
+    if (!f)
+        return false;
+    bool ok = fwrite(shader, 1, sizeof shader - 1, f) == sizeof shader - 1;
+    return fclose(f) == 0 && ok;
+}
+
+static void screenfx_temporal_checks(rl_present *p, uint32_t w, uint32_t h, int *failures)
+{
+    char preset[1024];
+    if (!T_CHECK_SETUP(screenfx_fixture(preset, sizeof preset)))
+        return;
+    EXPECT(rl_settings_set("picture.screen_shader", preset) == RL_SETTING_OK);
+    uint32_t bw = 0, bh = 0;
+    uint8_t *prev = capture(p, &bw, &bh);
+    if (!T_CHECK_SETUP(prev && bw == w && bh == h)) {
+        free(prev);
+        return;
+    }
+    uint8_t *next = rl_present_capture(p, 5000, &bw, &bh);
+    if (T_CHECK_SETUP(next && bw == w && bh == h)) {
+        const uint8_t *a = px(prev, w, 12, 35), *b = px(next, w, 12, 35);
+        EXPECT(b[0] == 0 && b[1] == 255 && b[2] - a[2] == 16);
+    }
+    free(next);
+    free(prev);
+    uint8_t resized[8 * 4 * 3];
+    memset(resized, 0, sizeof resized);
+    rl_present_frame(p, resized, 8, 4, 8, 4, true, w, h, NULL);
+    next = rl_present_capture(p, 5000, &bw, &bh);
+    if (T_CHECK_SETUP(next && bw == w && bh == h)) {
+        const uint8_t *b = px(next, w, 12, 35);
+        EXPECT(b[0] == 0 && b[1] == 0 && b[2] <= 16);
+    }
+    free(next);
+}
+
+static void screenfx_check_validation(const char *log)
+{
+    FILE *f = fopen(log, "r");
+    if (!f) {
+        CHECK(!getenv("RELIFT_TEST_REQUIRE_SCREENFX_VALIDATION"));
+        return;
+    }
+    char line[1024];
+    while (fgets(line, sizeof line, f)) {
+        if (strstr(line, "Validation Error")) {
+            fputs(line, stderr);
+            CHECK(false);
+        }
+    }
+    CHECK(!ferror(f));
+    fclose(f);
+}
+#endif
+
+#if RL_HAVE_SCREENFX
+static bool screenfx_focus(const char *label)
+{
+    char title[128], rows[64][128];
+    uint32_t n = rl_menu_test_rows(title, sizeof title, rows, 64);
+    for (uint32_t i = 0; i < n; i++) {
+        int focus = rl_menu_test_focus();
+        if (focus >= 0 && (uint32_t)focus < n && !strcmp(label, rows[focus]))
+            return true;
+        rl_menu_nav(RL_MENU_DOWN);
+    }
+    return false;
+}
+
+static void screenfx_menu_shots(const char *dir, int *failures)
+{
+    const char *font = getenv("RELIFT_TEST_SCREENFX_FONT");
+    FILE *f = font ? fopen(font, "rb") : NULL;
+    if (f) {
+        fseek(f, 0, SEEK_END);
+        long len = ftell(f);
+        rewind(f);
+        uint8_t *data = len > 0 ? malloc((size_t)len) : NULL;
+        if (data && fread(data, 1, (size_t)len, f) == (size_t)len)
+            rl_wu_add_font(data, (size_t)len);
+        else
+            free(data);
+        fclose(f);
+    }
+    const uint32_t sizes[][2] = {{1280, 800}, {390, 844}};
+    for (unsigned i = 0; i < 2; i++) {
+        rl_menu_view(sizes[i][0], sizes[i][1], 0);
+        for (unsigned dark = 0; dark < 2; dark++) {
+            rl_menu_set_dark(dark);
+            EXPECT(rl_menu_show_page("Picture"));
+            EXPECT(screenfx_focus("Strength"));
+            uint32_t w, h;
+            int32_t dirty[4];
+            const uint8_t *pixels = rl_menu_pixels(&w, &h, dirty);
+            char path[600];
+            snprintf(path, sizeof path, "%s/runtime-%s-%s.png", dir, i ? "phone" : "desktop", dark ? "dark" : "light");
+            EXPECT(pixels && w == sizes[i][0] && h == sizes[i][1] &&
+                   rl_png_write_rgb(path, w, h, pixels, (size_t)w * 4, false));
+        }
+    }
+    rl_wu_reset_fonts();
+}
+
+static void screenfx_menu_checks(int *failures)
+{
+    rl_menu_reset();
+    rl_menu_set_game("relift", "", NULL, 0, 0);
+    rl_menu_view(1280, 800, 0);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    EXPECT(rl_menu_show_page("Picture"));
+    EXPECT(rl_present_screenfx_available());
+    char value[96];
+    EXPECT(rl_menu_test_row_value("Strength", value, sizeof value) == 1 && !strcmp(value, "100%"));
+    if (T_CHECK_SETUP(screenfx_focus("ScreenFX preset"))) {
+        rl_menu_nav(RL_MENU_ACCEPT);
+        char title[128], rows[64][128];
+        uint32_t n = rl_menu_test_rows(title, sizeof title, rows, 64);
+        static const char *const expected[] = {"Off", "Scanlines (relift)", "xBR Level 2", "HQ2x (Halphon)",
+                                               "ScaleFX", "CRT (Lottes)", "LCD grid (LCD3x)"};
+        unsigned found = 0;
+        for (uint32_t i = 0; i < n && found < sizeof expected / sizeof expected[0]; i++)
+            if (!strcmp(rows[i], expected[found]))
+                found++;
+        EXPECT(found == sizeof expected / sizeof expected[0]);
+        if (T_CHECK_SETUP(screenfx_focus("Scanlines (relift)"))) {
+            rl_menu_nav(RL_MENU_ACCEPT);
+            rl_setting_text("picture.screen_shader", RL_SOURCE_ENV, value, sizeof value);
+            EXPECT(!strcmp(value, "relift:scanlines"));
+            EXPECT(rl_menu_show_page("Picture"));
+            if (T_CHECK_SETUP(screenfx_focus("Strength"))) {
+                rl_menu_nav(RL_MENU_ACCEPT);
+                rl_menu_nav(RL_MENU_LEFT);
+                EXPECT(rl_setting_int("picture.screen_shader_strength") == 95);
+                rl_menu_nav(RL_MENU_RIGHT);
+                rl_menu_nav(RL_MENU_ACCEPT);
+                EXPECT(rl_setting_int("picture.screen_shader_strength") == 100);
+            }
+            const char *dir = getenv("RELIFT_MENU_SHOTS");
+            if (dir && *dir)
+                screenfx_menu_shots(dir, failures);
+        }
+    }
+    rl_menu_reset();
+    EXPECT(rl_settings_set("picture.screen_shader", "") == RL_SETTING_OK);
+}
+#endif
+
+static int screenfx_body(void *arg)
+{
+    int *failures = arg;
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return 0;
+    rl_present *p = rl_present_open(&g_win);
+    if (!T_CHECK_SETUP(p != NULL))
+        return 0;
+#if RL_HAVE_SCREENFX
+    screenfx_menu_checks(failures);
+#else
+    EXPECT(!rl_present_screenfx_available());
+#endif
+    g_ov = calloc((size_t)g_w * g_h, 4);
+    if (!T_CHECK_SETUP(g_ov != NULL)) {
+        rl_present_close(p);
+        return 0;
+    }
+    ov_paint(200);
+    for (uint32_t y = 36; y < 46; y++)
+        for (uint32_t x = 12; x < 22; x++)
+            memcpy(g_ov + ((size_t)y * g_w + x) * 4, (const uint8_t[4]){ 0, 0, 255, 255 }, 4);
+    rl_present_overlay ov = { .place = ov_place, .pixels = ov_pixels };
+    rl_present_set_overlay(p, &ov);
+    uint32_t w = 0, h = 0, bw = 0, bh = 0;
+    uint8_t *plain = capture(p, &w, &h);
+    rl_setting_status selected = rl_settings_set("picture.screen_shader", "relift:scanlines");
+    uint8_t *filtered = capture(p, &bw, &bh);
+    if (T_CHECK_SETUP(plain && filtered && w == g_w && h == g_h && bw == w && bh == h)) {
+#if RL_HAVE_SCREENFX
+        unsigned changed = 0;
+        for (uint32_t y = 30; y < 70; y++)
+            for (uint32_t x = 10; x < 110; x++)
+                changed += !same(px(filtered, w, x, y), px(plain, w, x, y));
+        EXPECT(changed > 100);
+        EXPECT(selected == RL_SETTING_OK);
+        EXPECT(rl_settings_set("picture.screen_shader_strength", "0") == RL_SETTING_OK);
+        uint8_t *zero = capture(p, &bw, &bh);
+        EXPECT(zero && bw == w && bh == h && !memcmp(plain, zero, (size_t)w * h * 4));
+        free(zero);
+        EXPECT(rl_settings_set("picture.screen_shader_strength", "50") == RL_SETTING_OK);
+        uint8_t *half = capture(p, &bw, &bh);
+        if (T_CHECK_SETUP(half && bw == w && bh == h)) {
+            unsigned blended = 0;
+            for (uint32_t y = 30; y < 70; y++)
+                for (uint32_t x = 10; x < 110; x++) {
+                    const uint8_t *a = px(plain, w, x, y), *b = px(filtered, w, x, y), *c = px(half, w, x, y);
+                    blended += c[0] > (a[0] < b[0] ? a[0] : b[0]) && c[0] < (a[0] > b[0] ? a[0] : b[0]);
+                }
+            EXPECT(blended > 100);
+            EXPECT(same(px(half, w, 15, 40), px(plain, w, 15, 40)));
+        }
+        free(half);
+        EXPECT(rl_settings_set("picture.screen_shader_strength", "100") == RL_SETTING_OK);
+#else
+        EXPECT(!memcmp(plain, filtered, (size_t)w * h * 4));
+        EXPECT(selected == RL_SETTING_UNKNOWN);
+#endif
+        static const uint8_t blue[3] = { 0, 0, 255 };
+        EXPECT(same(px(filtered, w, 205, 155), blue));
+        for (uint32_t y = 36; y < 46; y++)
+            EXPECT(same(px(filtered, w, 15, y), blue));
+        EXPECT(same(px(filtered, w, 120, 45), px(plain, w, 120, 45)));
+#if RL_HAVE_SCREENFX
+        EXPECT(rl_settings_set("picture.screen_shader", "unavailable.slangp") == RL_SETTING_OK);
+        uint8_t *fallback = capture(p, &bw, &bh);
+        EXPECT(fallback && bw == w && bh == h && !memcmp(plain, fallback, (size_t)w * h * 4));
+        free(fallback);
+        EXPECT(rl_settings_set("picture.screen_shader", "") == RL_SETTING_OK);
+        uint8_t *restored = capture(p, &bw, &bh);
+        EXPECT(restored && bw == w && bh == h && !memcmp(plain, restored, (size_t)w * h * 4));
+        free(restored);
+        screenfx_temporal_checks(p, w, h, failures);
+#endif
+    }
+    free(filtered);
+    free(plain);
+    rl_present_close(p);
+    free(g_ov);
+    g_ov = NULL;
+    return 0;
+}
+
+TEST(present_screenfx_filters_picture_before_overlays_and_preserves_fallback)
+{
+    unsetenv(RL_WINDOW_ENV);
+    T_SCOPED_DIR(data);
+    if (!T_CHECK_SETUP(t_scoped_dir_make(&data, "screenfx.XXXXXX")))
+        return;
+    CHECK_EQ(setenv("XDG_DATA_HOME", data.path, 1), 0);
+#if RL_HAVE_SCREENFX
+    char log[sizeof data.path + sizeof "/validation.txt"];
+    snprintf(log, sizeof log, "%s/validation.txt", data.path);
+    setenv("VK_INSTANCE_LAYERS", "VK_LAYER_KHRONOS_validation", 1);
+    setenv("VK_KHRONOS_VALIDATION_VALIDATE_SYNC", "true", 1);
+    setenv("VK_KHRONOS_VALIDATION_REPORT_FLAGS", "error", 1);
+    setenv("VK_KHRONOS_VALIDATION_DEBUG_ACTION", "VK_DBG_LAYER_ACTION_LOG_MSG", 1);
+    setenv("VK_KHRONOS_VALIDATION_LOG_FILENAME", log, 1);
+#endif
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    if (!headless_device_select())
+        return;
+    CHECK(rl_settings_set("picture.upscaler", "off") == RL_SETTING_OK);
+    CHECK(rl_settings_set("picture.aa", "off") == RL_SETTING_OK);
+    CHECK(rl_settings_set("picture.filter", "sharp_bilinear") == RL_SETTING_OK);
+    g_win.b = &g_headless;
+    rl_window_set_backend(&g_headless);
+    int failures = 0;
+    CHECK_EQ(rl_window_main(screenfx_body, &failures), 0);
+    CHECK_EQ(failures, 0);
+    rl_window_set_backend(NULL);
+    rl_settings_reset();
+#if RL_HAVE_SCREENFX
+    screenfx_check_validation(log);
+#endif
+}
+#endif
+
+static int overlay_target_body(void *arg)
+{
+    int *failures = arg;
+    const rlvk_dev *d = rl_vkdev();
+    if (!T_CHECK_SETUP(d && d->surfaces))
+        return 0;
+    uint64_t surface = 0;
+    if (h_surface(&g_win, (void *)(uintptr_t)d->instance, &surface) != RLVK_SUCCESS || !surface) {
+        t_fail(__FILE__, __LINE__, "create headless surface", 0, 0, 0);
+        return 0;
+    }
+    uint32_t supported = 0;
+    rlvk_result result = d->vkGetPhysicalDeviceSurfaceSupportKHR(d->phys, d->family, surface, &supported);
+    d->vkDestroySurfaceKHR(d->instance, surface, NULL);
+    if (result != RLVK_SUCCESS) {
+        t_fail(__FILE__, __LINE__, "query headless surface support", 0, 0, 0);
+        return 0;
+    }
+    if (!T_CHECK_SETUP(supported))
+        return 0;
+    rl_present *p = rl_present_open(&g_win);
+    if (!p) {
+        t_fail(__FILE__, __LINE__, "open headless presenter", 0, 0, 0);
+        return 0;
+    }
+    g_ov_empty = true;
+    rl_present_overlay ov = { .place = ov_place, .pixels = ov_pixels };
+    rl_present_set_overlay(p, &ov);
+    uint32_t w = 0, h = 0;
+    uint8_t *pixels = capture(p, &w, &h);
+    EXPECT(pixels != NULL);
+    free(pixels);
+    rl_present_close(p);
+    g_ov_empty = false;
+    rl_sceneup_window(&w, &h);
+    EXPECT(w == (uint32_t)g_ov_place[2] && h == (uint32_t)g_ov_place[3]);
+    return 0;
+}
+
+TEST(present_upscale_target_follows_overlay_picture)
+{
+    unsetenv(RL_WINDOW_ENV);
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    if (!headless_device_select())
+        return;
+    CHECK(rl_settings_set("picture.upscaler", "fsr1") == RL_SETTING_OK);
+    g_win.b = &g_headless;
+    rl_window_set_backend(&g_headless);
+    int failures = 0;
+    CHECK_EQ(rl_window_main(overlay_target_body, &failures), 0);
+    CHECK_EQ(failures, 0);
+    rl_window_set_backend(NULL);
+    rl_settings_reset();
+}
+
+TEST(present_publishes_the_fitted_picture_without_a_window_post_pass)
+{
+    unsetenv(RL_WINDOW_ENV);
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("picture.aa", "off"), RL_SETTING_OK);
+    if (!headless_device_select())
+        return;
+    CHECK(rl_settings_set("picture.upscaler", "dlss") == RL_SETTING_OK);
+    setenv("RELIFT_STRETCH_UPSCALE", "0", 1);
+    rl_upscale_in_frame();
+    rl_post_gpu_target(0, 0);
+    CHECK(!rl_post_gpu_wanted());
+    g_win.b = &g_headless;
+    rl_window_set_backend(&g_headless);
+    int failures = 0;
+    CHECK_EQ(rl_window_main(overlay_target_body, &failures), 0);
+    rl_upscale_set_in_frame(false);
+    unsetenv("RELIFT_STRETCH_UPSCALE");
+    CHECK_EQ(failures, 0);
+    rl_window_set_backend(NULL);
+    rl_settings_reset();
+}
+
+static int stretch_body(void *arg)
+{
+    int *failures = arg;
+    setenv("RELIFT_STRETCH_UPSCALE", "0", 1);
+    rl_present *p = rl_present_open(&g_win);
+    if (!p) {
+        unsetenv("RELIFT_STRETCH_UPSCALE");
+        printf("    (no Vulkan with headless surfaces: the swapchain is not run)\n");
+        return 0;
+    }
+    rl_upscale_in_frame();
+    uint32_t fw = 0, fh = 0, pw = 0, ph = 0;
+    uint8_t *plain = capture(p, &pw, &ph);
+    rl_present_close(p);
+    unsetenv("RELIFT_STRETCH_UPSCALE");
+    p = rl_present_open(&g_win);
+    uint8_t *filtered = p ? capture(p, &fw, &fh) : NULL;
+    if (p)
+        rl_present_close(p);
+    rl_upscale_set_in_frame(false);
+    EXPECT(plain && filtered && fw == pw && fh == ph);
+    if (plain && filtered && fw == pw && fh == ph)
+        EXPECT(memcmp(plain, filtered, (size_t)fw * fh * 4) != 0);
+    free(filtered);
+    free(plain);
+    return 0;
+}
+
+TEST(present_upscales_a_large_stretch_after_in_frame_upscale)
+{
+    unsetenv(RL_WINDOW_ENV);
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    if (!headless_device_select())
+        return;
+    CHECK(rl_settings_set("picture.upscaler", "auto") == RL_SETTING_OK);
+    g_win.b = &g_headless;
+    rl_window_set_backend(&g_headless);
+    int failures = 0;
+    CHECK_EQ(rl_window_main(stretch_body, &failures), 0);
+    CHECK_EQ(failures, 0);
+    rl_window_set_backend(NULL);
+    rl_settings_reset();
+}
+
+TEST(present_headless_swapchain_shows_frames)
+{
+    unsetenv(RL_WINDOW_ENV);
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    if (!headless_device_select())
+        return;
+    CHECK_EQ(rl_settings_set("picture.aa", "off"), RL_SETTING_OK);
     g_win.b = &g_headless;
     rl_window_set_backend(&g_headless);
     int failures = 0;
@@ -1024,7 +1647,6 @@ static int grid_burst_body(void *arg)
 
 TEST(presenter_recycles_slots_between_display_samples)
 {
-    setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
     unsetenv(RL_WINDOW_ENV);
     rl_settings_reset();
     rl_settings_declare_runtime();
@@ -1038,8 +1660,103 @@ TEST(presenter_recycles_slots_between_display_samples)
     rl_settings_reset();
 }
 
+static int fg_off_retention_body(void *arg)
+{
+    int *failures = arg;
+    enum { W = 64, H = 32, FRAMES = 24 };
+    const rl_window_backend *b = rl_window_backend_current();
+    rl_window *win = b && b->open ? b->open("FG-off retention", W, H) : NULL;
+    rl_present *p = win ? rl_window_presenter(win) : NULL;
+    EXPECT(p != NULL);
+    if (!p) {
+        if (win)
+            b->close(win);
+        return 0;
+    }
+    rl_present_test_clock(fg_clock);
+    uint64_t start = rl_clock_ns();
+    unsigned submitted = 0;
+    rl_present_stats stats = { 0 };
+    for (unsigned i = 1; i <= FRAMES; i++) {
+        uint8_t rgba[W * H * 4];
+        memset(rgba, (int)i * 8, sizeof rgba);
+        for (unsigned k = 3; k < sizeof rgba; k += 4)
+            rgba[k] = 255;
+        rl_present_slot s;
+        bool got = rl_present_slot_begin(p, W, H, &s);
+        EXPECT(got);
+        if (!got)
+            break;
+        bool filled = fill_slot(&s, rgba, W, H);
+        EXPECT(filled);
+        if (!filled) {
+            rl_present_slot_abort(p, &s);
+            break;
+        }
+        __atomic_store_n(&g_fg_now, start + i * UINT64_C(1000000000) / 30, __ATOMIC_RELEASE);
+        rl_present_slot_end(p, &s, W, H);
+        submitted++;
+
+        uint64_t deadline = rl_clock_ns() + UINT64_C(2000000000);
+        do {
+            rl_present_stats_get(p, &stats);
+            if (stats.presented >= i)
+                break;
+            rl_sleep_ns(1000000);
+        } while (rl_clock_ns() < deadline);
+        if (stats.presented != i) {
+            fprintf(stderr, "    %s Hz: source frame %u was not presented once (total %llu)\n",
+                    getenv("RELIFT_OFFSCREEN_HZ"), i, (unsigned long long)stats.presented);
+            break;
+        }
+    }
+    EXPECT(submitted == FRAMES && stats.presented == FRAMES && stats.replaced == 0);
+    b->close(win);
+    rl_present_test_clock(NULL);
+
+    for (unsigned i = 1; i <= FRAMES; i++) {
+        uint32_t w = 0, h = 0;
+        uint8_t *pixels = pc_draw(i, &w, &h);
+        size_t center = ((size_t)(H / 2) * W + W / 2) * 4;
+        bool tagged = pixels && w == W && h == H && pixels[center] == i * 8;
+        free(pixels);
+        EXPECT(tagged);
+        if (!tagged)
+            break;
+    }
+    uint32_t w, h;
+    uint8_t *extra = pc_draw(FRAMES + 1, &w, &h);
+    EXPECT(extra == NULL);
+    free(extra);
+    pc_clean();
+    return 0;
+}
+
+TEST(framegen_off_presents_every_source_frame_on_divisor_and_non_divisor_displays)
+{
+    const char *hz[] = { "164.96", "144", "120", "60" };
+    unsetenv(RL_WINDOW_ENV);
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK(rl_settings_set("present.capture", pc_folder()) == RL_SETTING_OK);
+    CHECK(rl_settings_set("picture.filter", "integer") == RL_SETTING_OK);
+    CHECK(rl_settings_set("video.present_mode", "fifo") == RL_SETTING_OK);
+    CHECK(rl_settings_set("video.frame_generation", "off") == RL_SETTING_OK);
+    rl_window_set_backend(rl_offscreen_backend());
+    for (size_t i = 0; i < sizeof hz / sizeof hz[0]; i++) {
+        setenv("RELIFT_OFFSCREEN_HZ", hz[i], 1);
+        int failures = 0;
+        CHECK_EQ(rl_window_main(fg_off_retention_body, &failures), 0);
+        CHECK_EQ(failures, 0);
+    }
+    unsetenv("RELIFT_OFFSCREEN_HZ");
+    rl_window_set_backend(NULL);
+    rl_settings_reset();
+}
+
 /** @brief framegen_body's choice: the second game frame this long after the first, by the test's clock. */
 static uint64_t g_fg_gap;
+static unsigned g_fg_refused;
 
 /**
  * @brief Frame generation through the presenter on the offscreen backend: two game frames g_fg_gap apart by a fixed
@@ -1067,6 +1784,7 @@ static int framegen_body(void *arg)
     __atomic_store_n(&g_fg_now, rl_clock_ns(), __ATOMIC_RELEASE);
     rl_present_slot s;
     EXPECT(rl_present_slot_begin(p, W, H, &s) && fill_slot(&s, a, W, H));
+    s.fg_hud_refused = g_fg_refused == 1;
     rl_present_slot_end(p, &s, W, H);
     /* Mailbox presentation can replace the first frame if both are posted before the worker runs. */
     EXPECT(wait_for_draws(p, 1) == 1);
@@ -1075,16 +1793,18 @@ static int framegen_body(void *arg)
     /* The first draw has established the swapchain. Even a BGRA surface must leave the slot RGBA. */
     EXPECT(s.format == RLVK_FORMAT_R8G8B8A8_UNORM);
     __atomic_add_fetch(&g_fg_now, g_fg_gap, __ATOMIC_ACQ_REL);
+    s.fg_hud_refused = g_fg_refused == 2;
     rl_present_slot_end(p, &s, W, H);
     bool hitch = g_fg_gap >= (uint64_t)RL_FG_HITCH_NS;
-    unsigned expected = hitch ? 2 : 3;
+    bool skip = hitch || g_fg_refused;
+    unsigned expected = skip ? 2 : 3;
     EXPECT(wait_for_draws(p, expected) == expected);
     b->close(win);
     rl_present_test_clock(NULL);
     uint32_t w = 0, h = 0;
     uint8_t *d1 = pc_draw(1, &w, &h), *d2 = pc_draw(2, &w, &h), *d3 = pc_draw(3, &w, &h), *d4 = pc_draw(4, &w, &h);
-    uint8_t *last_d = hitch ? d2 : d3;
-    EXPECT(d1 && last_d && (hitch ? !d3 : !d4) && w == W && h == H);
+    uint8_t *last_d = skip ? d2 : d3;
+    EXPECT(d1 && last_d && (skip ? !d3 : !d4) && w == W && h == H);
     int first = 0, made = 0, last = 0;
     static uint8_t half[W * H * 4];
     stripes(half, W, H, SHIFT / 2);
@@ -1092,13 +1812,13 @@ static int framegen_body(void *arg)
         for (uint32_t x = SHIFT; x < W - SHIFT; x++) {
             size_t i = ((size_t)y * W + x) * 4;
             first += memcmp(d1 + i, a + i, 3) != 0;
-            if (!hitch && d2)
+            if (!skip && d2)
                 made += abs((int)d2[i] - (int)half[i]) > 2 || abs((int)d2[i + 1] - (int)half[i + 1]) > 2;
             last += memcmp(last_d + i, c + i, 3) != 0;
         }
     printf("    framegen through the presenter, frames %.0f ms apart: pixels off in the first game frame %d, the made "
            "frame %d%s, the second game frame %d\n",
-           (double)g_fg_gap / 1e6, first, made, hitch ? " (none: a hitch)" : "", last);
+           (double)g_fg_gap / 1e6, first, made, hitch ? " (none: a hitch)" : g_fg_refused ? " (none: HUD refused)" : "", last);
     EXPECT(first == 0 && made == 0 && last == 0);
     free(d1);
     free(d2);
@@ -1109,9 +1829,8 @@ static int framegen_body(void *arg)
 }
 
 /** @brief Runs framegen_body with the second game frame gap ns after the first. */
-static void framegen_run(uint64_t gap)
+static void framegen_run(uint64_t gap, unsigned refused)
 {
-    setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
     unsetenv(RL_WINDOW_ENV);
     rl_settings_reset();
     rl_settings_declare_runtime();
@@ -1120,6 +1839,7 @@ static void framegen_run(uint64_t gap)
     CHECK(rl_settings_set("video.frame_generation", "2x") == RL_SETTING_OK);
     rl_window_set_backend(rl_offscreen_backend());
     g_fg_gap = gap;
+    g_fg_refused = refused;
     int failures = 0;
     CHECK_EQ(rl_window_main(framegen_body, &failures), 0);
     CHECK_EQ(failures, 0);
@@ -1128,7 +1848,13 @@ static void framegen_run(uint64_t gap)
     rl_settings_reset();
 }
 
-TEST(framegen_presenter_shows_a_made_frame_between_two_game_frames) { framegen_run(16000000); }
+TEST(framegen_presenter_shows_a_made_frame_between_two_game_frames) { framegen_run(16000000, 0); }
+
+TEST(framegen_r158_presenter_does_not_make_frames_next_to_refused_hud)
+{
+    framegen_run(16000000, 1);
+    framegen_run(16000000, 2);
+}
 
 /** @brief Three real slots: the first pair seeds DLSS, the second must record a midpoint. */
 static int dlss_bgra_body(void *arg)
@@ -1221,11 +1947,12 @@ TEST(framegen_presenter_blits_rgba_slots_to_a_bgra_swapchain)
     CHECK_EQ(failures, 0);
 }
 
-TEST(framegen_presenter_makes_no_frame_across_a_hitch) { framegen_run((uint64_t)RL_FG_HITCH_NS + 50000000); }
+TEST(framegen_presenter_makes_no_frame_across_a_hitch) { framegen_run((uint64_t)RL_FG_HITCH_NS + 50000000, 0); }
 
-/** @brief At 120 Hz the eighth 34 ms gap selects a five-refresh period. No output falls in that gap,
- * but the previous source must still retire without a later draw to drive its release. */
-static int skipped_frame_body(void *arg)
+/** @brief With interpolation off, non-divisor source frames are all presented, and the previous
+ * source slot must retire when the next frame is drawn. Since 93678eff2, interpolation-off cadence
+ * only accepts near-divisor rates, which the presenter leaves off its fixed grid, so this case cannot skip. */
+static int source_frame_retires_previous_slot_body(void *arg)
 {
     int *failures = arg;
     enum { W = 64, H = 32 };
@@ -1262,14 +1989,14 @@ static int skipped_frame_body(void *arg)
         } while (rl_clock_ns() < until);
         EXPECT(stats.presented == i);
     }
-    /* One of four slots stays current for repaints; all the others must be available. */
     rl_present_slot spare[3];
     unsigned got = 0;
     while (got < 3 && rl_present_slot_begin(p, W, H, &spare[got]))
         got++;
     EXPECT(got == 3);
+    EXPECT(wait_for_draws(p, 9) == 9);
     rl_present_stats_get(p, &stats);
-    EXPECT(stats.presented == 8 && stats.replaced == 0);
+    EXPECT(stats.presented == 9 && stats.replaced == 0);
     while (got)
         rl_present_slot_abort(p, &spare[--got]);
     b->close(win);
@@ -1277,9 +2004,8 @@ static int skipped_frame_body(void *arg)
     return 0;
 }
 
-TEST(a_skipped_grid_frame_releases_the_previous_gpu_slot)
+TEST(a_source_frame_releases_the_previous_gpu_slot)
 {
-    setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
     setenv("RELIFT_OFFSCREEN_HZ", "120", 1);
     unsetenv(RL_WINDOW_ENV);
     rl_settings_reset();
@@ -1288,7 +2014,7 @@ TEST(a_skipped_grid_frame_releases_the_previous_gpu_slot)
     CHECK(rl_settings_set("video.frame_generation", "off") == RL_SETTING_OK);
     rl_window_set_backend(rl_offscreen_backend());
     int failures = 0;
-    CHECK_EQ(rl_window_main(skipped_frame_body, &failures), 0);
+    CHECK_EQ(rl_window_main(source_frame_retires_previous_slot_body, &failures), 0);
     CHECK_EQ(failures, 0);
     rl_window_set_backend(NULL);
     rl_settings_reset();
@@ -1330,9 +2056,83 @@ static int fsr3_pairs_body(void *arg)
     return 0;
 }
 
+#ifndef __ANDROID__
+static int real_skipped_frame_body(void *arg)
+{
+    int *failures = arg;
+    enum { W = 64, H = 32 };
+    const rl_window_backend *b = rl_window_backend_current();
+    rl_window *win = b->open("skipped grid", W, H);
+    rl_present *p = win ? rl_window_presenter(win) : NULL;
+    EXPECT(p != NULL);
+    if (!p) {
+        if (win)
+            b->close(win);
+        return 0;
+    }
+    rl_present_test_clock(fg_clock);
+    __atomic_store_n(&g_fg_now, rl_clock_ns(), __ATOMIC_RELEASE);
+    uint8_t pixels[W * H * 4] = { 0 };
+    for (unsigned i = 0; i < 11; i++) {
+        rl_present_slot slot;
+        bool got = rl_present_slot_begin(p, W, H, &slot);
+        EXPECT(got);
+        if (!got)
+            goto done;
+        EXPECT(fill_slot(&slot, pixels, W, H));
+        __atomic_add_fetch(&g_fg_now, 34000000, __ATOMIC_ACQ_REL);
+        rl_present_slot_end(p, &slot, W, H);
+        uint32_t w, h;
+        uint8_t *capture = rl_present_capture(p, 5000, &w, &h);
+        EXPECT(capture != NULL);
+        free(capture);
+        if (!capture)
+            goto done;
+    }
+    rl_present_stats before, after;
+    rl_present_stats_get(p, &before);
+    rl_present_slot next, spare[2];
+    bool got = rl_present_slot_begin(p, W, H, &next);
+    EXPECT(got);
+    if (!got)
+        goto done;
+    EXPECT(fill_slot(&next, pixels, W, H));
+    __atomic_add_fetch(&g_fg_now, 1, __ATOMIC_ACQ_REL);
+    rl_present_slot_end(p, &next, W, H);
+    unsigned count = 0;
+    while (count < 2 && rl_present_slot_begin(p, W, H, &spare[count]))
+        count++;
+    EXPECT(count == 2);
+    rl_present_stats_get(p, &after);
+    EXPECT(after.presented == before.presented && after.replaced == before.replaced);
+    while (count)
+        rl_present_slot_abort(p, &spare[--count]);
+done:
+    b->close(win);
+    rl_present_test_clock(NULL);
+    return 0;
+}
+
+TEST(a_real_skipped_grid_frame_releases_previous_gpu_slot)
+{
+    setenv("RELIFT_OFFSCREEN_HZ", "120", 1);
+    unsetenv(RL_WINDOW_ENV);
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK(rl_settings_set("video.present_mode", "fifo") == RL_SETTING_OK);
+    CHECK(rl_settings_set("video.frame_generation", "2x") == RL_SETTING_OK);
+    CHECK(rl_settings_set("video.frame_generation_method", "adreno") == RL_SETTING_OK);
+    rl_window_set_backend(rl_offscreen_backend());
+    int failures = 0;
+    CHECK_EQ(rl_window_main(real_skipped_frame_body, &failures), 0);
+    CHECK_EQ(failures, 0);
+    rl_window_set_backend(NULL);
+    rl_settings_reset();
+}
+#endif
+
 TEST(framegen_fsr3_presents_one_midpoint_and_one_original_per_pair)
 {
-    setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
     setenv("RELIFT_OFFSCREEN_HZ", "120", 1);
     unsetenv(RL_WINDOW_ENV);
     rl_settings_reset();
@@ -1385,12 +2185,12 @@ static int offscreen_rgb_body(void *arg)
 
 TEST(an_rgb_frame_on_the_offscreen_window_reaches_the_presenter)
 {
-    setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
     unsetenv(RL_WINDOW_ENV);
     rl_settings_reset();
     rl_settings_declare_runtime();
     CHECK(rl_settings_set("present.capture", pc_folder()) == RL_SETTING_OK);
     CHECK(rl_settings_set("picture.filter", "integer") == RL_SETTING_OK);
+    CHECK(rl_settings_set("picture.upscaler", "off") == RL_SETTING_OK);
     rl_window_set_backend(rl_offscreen_backend());
     int failures = 0;
     CHECK_EQ(rl_window_main(offscreen_rgb_body, &failures), 0);
@@ -1398,6 +2198,155 @@ TEST(an_rgb_frame_on_the_offscreen_window_reaches_the_presenter)
     rl_window_set_backend(NULL);
     rl_settings_reset();
 }
+
+typedef struct hdr_case {
+    int failures;
+    bool request, native, low;
+} hdr_case;
+
+static int headless_hdr10(void)
+{
+    const rlvk_dev *d = rl_vkdev();
+    if (!d || !d->surfaces)
+        return -1;
+    bool colorspace = false;
+    for (uint32_t i = 0; i < d->ninstance_exts; i++)
+        colorspace |= !strcmp(d->instance_exts[i], "VK_EXT_swapchain_colorspace");
+    if (!colorspace)
+        return 0;
+    rlvk_handle surface = 0;
+    if (h_surface(&g_win, (void *)(uintptr_t)d->instance, &surface) != RLVK_SUCCESS || !surface)
+        return -1;
+    int hdr = -1;
+    uint32_t n = 0;
+    if (d->vkGetPhysicalDeviceSurfaceFormatsKHR(d->phys, surface, &n, NULL) == RLVK_SUCCESS && n) {
+        rlvk_surface_format *formats = calloc(n, sizeof *formats);
+        if (formats && d->vkGetPhysicalDeviceSurfaceFormatsKHR(d->phys, surface, &n, formats) == RLVK_SUCCESS) {
+            hdr = 0;
+            for (uint32_t i = 0; i < n; i++)
+                if (formats[i].colorSpace == RLVK_COLOR_SPACE_HDR10_ST2084_EXT &&
+                    (formats[i].format == RLVK_FORMAT_A2B10G10R10_UNORM_PACK32 ||
+                     formats[i].format == RLVK_FORMAT_A2R10G10B10_UNORM_PACK32))
+                    hdr = 1;
+        }
+        free(formats);
+    }
+    d->vkDestroySurfaceKHR(d->instance, surface, NULL);
+    return hdr;
+}
+
+static int hdr_body(void *arg)
+{
+    hdr_case *c = arg;
+    int *failures = &c->failures;
+    enum { W = 256, H = 4 };
+    const rl_window_backend *b = rl_window_backend_current();
+    int supported = c->native ? headless_hdr10() : 1;
+    EXPECT(supported >= 0);
+    if (c->native)
+        printf("    native headless HDR10 support: %d\n", supported);
+    rl_window *win = c->native ? &g_win : b->open("HDR10", W, H);
+    rl_present *p = win ? (c->native ? rl_present_open(win) : rl_window_presenter(win)) : NULL;
+    if (!p) {
+        EXPECT(!c->native);
+        printf("    (no Vulkan presenter: HDR10 case not run)\n");
+        if (win && !c->native)
+            b->close(win);
+        return 0;
+    }
+    uint8_t rgb[H][W][3] = { 0 };
+    for (unsigned x = 0; x < W; x++)
+        for (unsigned ch = 0; ch < 3; ch++)
+            rgb[0][x][ch] = rgb[1 + ch][x][ch] = (uint8_t)x;
+    if (c->native) {
+        rl_present_frame(p, rgb[0][0], W, H, W, H, true, g_w, g_h, NULL);
+    } else {
+        EXPECT(rl_window_present_rgb(win, rgb[0][0], W, H));
+    }
+    uint32_t w = 0, h = 0;
+    uint8_t *preview = rl_present_capture(p, 5000, &w, &h);
+    EXPECT(preview != NULL);
+    bool hdr = c->request && supported > 0;
+    if (preview && !c->native && w == W && h == H) {
+        EXPECT(preview[0] == 0 && preview[255 * 4] == 255);
+        if (!hdr)
+            EXPECT(preview[128 * 4] == 128);
+    }
+    free(preview);
+    if (c->native)
+        rl_present_close(p);
+    else
+        b->close(win);
+    char path[1024];
+    snprintf(path, sizeof path, "%s/present-000001-d000001.hdr10", pc_folder());
+    FILE *fp = fopen(path, "rb");
+    EXPECT((fp != NULL) == hdr);
+    if (fp && c->native) {
+        EXPECT(fseek(fp, 0, SEEK_END) == 0);
+        long length = ftell(fp);
+        EXPECT(length > 0 && (uint64_t)length == (uint64_t)w * h * sizeof(uint32_t));
+        fclose(fp);
+    } else if (fp) {
+        uint32_t raw[H][W];
+        size_t got = fread(raw, sizeof raw, 1, fp);
+        EXPECT(got == 1 && fgetc(fp) == EOF);
+        fclose(fp);
+        if (got) {
+            int last = -1;
+            for (unsigned x = 0; x < W; x++) {
+                uint32_t u = raw[0][x];
+                int code = (int)(u & 1023u);
+                EXPECT((u >> 30) == 3 && abs(code - (int)((u >> 10) & 1023u)) <= 1 &&
+                       abs(code - (int)((u >> 20) & 1023u)) <= 1);
+                EXPECT(code >= last);
+                last = code;
+            }
+            int mid = (int)(raw[0][128] & 1023u);
+            printf("    HDR10 grey ramp: 0=%u 128=%d 255=%d\n", raw[0][0] & 1023u, mid, last);
+            EXPECT((raw[0][0] & 1023u) == 0);
+            EXPECT(abs(mid - (c->low ? 352 : 438)) <= 2 && abs(last - (c->low ? 668 : 769)) <= 2);
+            EXPECT(abs((int)(raw[0][230] & 1023u) - (c->low ? 561 : 660)) <= 2);
+            static const int ref[2][3][3] = {
+                { { 545, 335, 225 }, { 535, 644, 405 }, { 296, 201, 582 } },
+                { { 451, 261, 168 }, { 442, 545, 323 }, { 228, 148, 486 } },
+            };
+            for (unsigned ch = 0; ch < 3; ch++)
+                for (unsigned i = 0; i < 3; i++)
+                    EXPECT(abs((int)((raw[1 + ch][255] >> (i * 10)) & 1023u) - ref[c->low][ch][i]) <= 2);
+        }
+    }
+    pc_clean();
+    return 0;
+}
+
+static void hdr_run(hdr_case c)
+{
+    unsetenv(RL_WINDOW_ENV);
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    if (c.native && !headless_device_select())
+        return;
+    CHECK(rl_settings_set("present.capture", pc_folder()) == RL_SETTING_OK);
+    CHECK(rl_settings_set("picture.filter", "integer") == RL_SETTING_OK);
+    CHECK(rl_settings_set("picture.upscaler", "off") == RL_SETTING_OK);
+    if (c.request)
+        CHECK(rl_settings_set("picture.hdr", "hdr10") == RL_SETTING_OK);
+    if (c.low) {
+        CHECK(rl_settings_set("picture.hdr_peak", "400") == RL_SETTING_OK);
+        CHECK(rl_settings_set("picture.hdr_paper_white", "80") == RL_SETTING_OK);
+    }
+    g_win.b = &g_headless;
+    rl_window_set_backend(c.native ? &g_headless : rl_offscreen_backend());
+    CHECK_EQ(rl_window_main(hdr_body, &c), 0);
+    CHECK_EQ(c.failures, 0);
+    rl_window_set_backend(NULL);
+    rl_settings_reset();
+}
+
+TEST(hdr10_offscreen_is_opt_in) { hdr_run((hdr_case){ 0 }); }
+TEST(hdr10_offscreen_encodes_an_srgb_ramp_and_primaries_as_bt2020_pq) { hdr_run((hdr_case){ .request = true }); }
+TEST(hdr10_offscreen_uses_the_selected_paper_white_and_peak) { hdr_run((hdr_case){ .request = true, .low = true }); }
+TEST(hdr10_native_headless_uses_hdr10_only_when_supported) { hdr_run((hdr_case){ .request = true, .native = true }); }
 
 /** @brief No guest picture: two points in a long compile must reach the display before it finishes. */
 static int compiling_body(void *arg)
@@ -1450,7 +2399,6 @@ static int compiling_body(void *arg)
 
 TEST(offscreen_presents_progress_while_thousands_of_pipelines_are_still_compiling)
 {
-    setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
     unsetenv(RL_WINDOW_ENV);
     rl_settings_reset();
     rl_settings_declare_runtime();
@@ -1518,7 +2466,6 @@ TEST(an_unknown_video_value_is_a_startup_error_naming_the_allowed_ones)
 
 TEST(headless_and_offscreen_video_never_open_a_desktop_window)
 {
-    setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
     const char *const modes[] = { "headless", "none", "offscreen" };
     for (unsigned i = 0; i < 3; i++) {
         CHECK_EQ(video_run(modes[i]), 0);
@@ -1561,9 +2508,12 @@ static int sdl_body(void *arg)
     if (img && w && h && r.w && r.h) {
         EXPECT(same(px(img, w, r.x + 1, r.y + 1), &g_frame[0]));
         EXPECT(same(px(img, w, r.x + r.w - 2, r.y + r.h - 2), &g_frame[21]));
-        EXPECT(rl_window_frame_point(win, (int32_t)(r.x + 1), (int32_t)(r.y + 1), &fx, &fy));
+        rl_present_rect logical;
+        rl_present_place(4, 2, 320, 240, true, &logical);
+        EXPECT(rl_window_frame_point(win, (int32_t)(logical.x + 1), (int32_t)(logical.y + 1), &fx, &fy));
         EXPECT(fx == 0 && fy == 0);
-        EXPECT(rl_window_frame_point(win, (int32_t)(r.x + r.w - 2), (int32_t)(r.y + r.h - 2), &fx, &fy));
+        EXPECT(rl_window_frame_point(win, (int32_t)(logical.x + logical.w - 2), (int32_t)(logical.y + logical.h - 2),
+                                     &fx, &fy));
         EXPECT(fx == 3 && fy == 1);
         EXPECT(!rl_window_frame_point(win, 0, 0, &fx, &fy));
     }
@@ -1591,6 +2541,30 @@ TEST(present_sdl_window_shows_cpu_and_gpu_frames)
     rl_settings_reset();
 }
 #endif
+
+static rlvk_result RLVK_CALL reject_device(rlvk_handle gpu, const rlvk_device_create_info *ci,
+                                          const void *allocator, rlvk_handle *device)
+{
+    (void)gpu;
+    (void)allocator;
+    (void)device;
+    return ci->pEnabledFeatures ? -2 : -1;
+}
+
+TEST(vkdev_rejected_attempt_does_not_leave_merged_flags_in_the_retry_chain)
+{
+    uint32_t want[55] = { [8] = 1 };
+    struct {
+        int32_t type;
+        void *next;
+        uint32_t features[55];
+    } f2 = { 1000059000, NULL, { [24] = 1 } };
+    rlvk_dev d = { .vkCreateDevice = reject_device };
+    rlvk_device_create_info ci = { .pNext = &f2, .pEnabledFeatures = want };
+    CHECK_EQ(rl_vkdev_attempt(&d, ci), -1);
+    CHECK_EQ(f2.features[8], 0u);
+    CHECK_EQ(f2.features[24], 1u);
+}
 
 TEST(vkdev_create_info_merges_core_features_into_a_chained_features2)
 {
@@ -1639,10 +2613,10 @@ TEST(vkdev_chain_links_a_whole_chain_in_front_of_what_was_there)
 
 TEST(present_headless_swapchain_frames_pass_validation)
 {
-    char dir[PATH_MAX], log[PATH_MAX + 32];
-    CHECK(t_mkdtemp(dir, sizeof dir, "relift-present-validation-XXXXXX"));
-    snprintf(log, sizeof log, "%s/validation.txt", dir);
-    setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
+    T_SCOPED_DIR(dir);
+    char log[sizeof dir.path + sizeof "/validation.txt"];
+    CHECK(t_scoped_dir_make(&dir, "relift-present-validation-XXXXXX"));
+    snprintf(log, sizeof log, "%s/validation.txt", dir.path);
     setenv("VK_INSTANCE_LAYERS", "VK_LAYER_KHRONOS_validation", 1);
     setenv("VK_KHRONOS_VALIDATION_VALIDATE_SYNC", "true", 1);
     setenv("VK_KHRONOS_VALIDATION_REPORT_FLAGS", "error", 1);
@@ -1651,6 +2625,9 @@ TEST(present_headless_swapchain_frames_pass_validation)
     unsetenv(RL_WINDOW_ENV);
     rl_settings_reset();
     rl_settings_declare_runtime();
+    if (!headless_device_select())
+        return;
+    CHECK_EQ(rl_settings_set("picture.aa", "off"), RL_SETTING_OK);
     g_win.b = &g_headless;
     rl_window_set_backend(&g_headless);
     int failures = 0;
@@ -1660,7 +2637,6 @@ TEST(present_headless_swapchain_frames_pass_validation)
     rl_settings_reset();
     FILE *f = fopen(log, "r");
     if (!f) {
-        CHECK_EQ(rmdir(dir), 0);
         printf("    (no validation layer: not checked)\n");
         return;
     }
@@ -1668,7 +2644,6 @@ TEST(present_headless_swapchain_frames_pass_validation)
     size_t n = fread(text, 1, sizeof text - 1, f);
     fclose(f);
     CHECK_EQ(remove(log), 0);
-    CHECK_EQ(rmdir(dir), 0);
     text[n] = 0;
     if (strstr(text, "Validation Error"))
         printf("%s\n", text);
@@ -1681,12 +2656,9 @@ TEST(vkdev_instance_is_made_for_vulkan_1_1_where_the_loader_has_it)
     /* Android's loader calls the driver's vkGetPhysicalDeviceImageFormatProperties2 inside
        vkGetPhysicalDeviceSurfaceFormatsKHR and fills that entry only for a 1.1 instance (or one with
        VK_KHR_get_physical_device_properties2): a 1.0 instance crashed at swapchain creation on a custom driver. */
-    setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
-    const rlvk_dev *d = rl_vkdev();
-    if (!d) {
-        printf("    (no Vulkan device: skipped)\n");
+    if (!T_NEED_VK(rl_vkdev_probe()))
         return;
-    }
+    const rlvk_dev *d = rl_vkdev();
     CHECK(d->instance_api >= RLVK_API_VERSION_1_1);
 }
 

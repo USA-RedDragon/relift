@@ -167,11 +167,15 @@ uint64_t rl_x64_ret_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc)
 
 uint64_t rl_rtcode_enter(rl_ctx *c, uint8_t *mem)
 {
-    (void)mem;
-    return (uint64_t)rl_guest_fatal(c, "code",
-                                    "the lifted function at 0x%llx was written over, and x86-64 programs have no "
-                                    "run-time code engine to run its new bytes",
-                                    (unsigned long long)c->pc);
+    uint64_t at;
+    int rt = rl_rtcode_miss(c, mem, c->pc, &at);
+    if (rt == 0 || rt == 1)
+        return rt ? RL_PENDING : at;
+    rl_fn f;
+    if (rt == 2 && (f = rl_dispatch_find_ctx(c, c->pc)) != NULL)
+        RL_MUSTTAIL return f(c, mem);
+    return (uint64_t)rl_guest_fatal(c, "code", "refusing to execute unlifted x86-64 code at 0x%llx: "
+                                               "no run-time lift for this page", (unsigned long long)c->pc);
 }
 
 uint64_t rl_x64_pad_resume(rl_ctx *c, uint8_t *mem)

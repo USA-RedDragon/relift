@@ -151,6 +151,14 @@ void rl_crash_signal_kind(int sig, void *siginfo, void *ucontext, const char *ki
     rl_crash_signal(sig, siginfo, ucontext);
 }
 
+bool rl_crash_os_program_id(char *buf, size_t n, uintptr_t *base)
+{
+    (void)buf;
+    (void)n;
+    (void)base;
+    return false;
+}
+
 bool rl_crash_os_symbolize(uintptr_t pc, char *buf, size_t n)
 {
     HMODULE m = NULL;

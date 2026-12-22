@@ -12,6 +12,7 @@
 #define RELIFT_TOUCHPAD_MATRIX_H
 
 #include "runner.h"
+#include "png.h"
 
 #include <relift/screens.h>
 #include <relift/settings.h>
@@ -82,79 +83,6 @@ static bool tpm_meet(const tpm_shape *a, const tpm_shape *b)
     float cx = (c->x0 + c->x1) / 2, cy = (c->y0 + c->y1) / 2, rad = (c->x1 - c->x0) / 2;
     float nx = fminf(fmaxf(cx, r->x0), r->x1), ny = fminf(fmaxf(cy, r->y0), r->y1);
     return hypotf(cx - nx, cy - ny) < rad - 0.01f;
-}
-
-static void tpm_png_chunk(FILE *f, const char *type, const uint8_t *data, uint32_t n)
-{
-    static uint32_t table[256];
-    if (!table[1])
-        for (uint32_t i = 0; i < 256; i++) {
-            uint32_t c = i;
-            for (int k = 0; k < 8; k++)
-                c = c & 1 ? 0xedb88320u ^ (c >> 1) : c >> 1;
-            table[i] = c;
-        }
-    uint8_t len[4] = { (uint8_t)(n >> 24), (uint8_t)(n >> 16), (uint8_t)(n >> 8), (uint8_t)n };
-    fwrite(len, 1, 4, f);
-    fwrite(type, 1, 4, f);
-    uint32_t crc = 0xffffffffu;
-    for (int i = 0; i < 4; i++)
-        crc = table[(crc ^ (uint8_t)type[i]) & 255] ^ (crc >> 8);
-    for (uint32_t i = 0; i < n; i++)
-        crc = table[(crc ^ data[i]) & 255] ^ (crc >> 8);
-    crc = ~crc;
-    if (n)
-        fwrite(data, 1, n, f);
-    uint8_t c[4] = { (uint8_t)(crc >> 24), (uint8_t)(crc >> 16), (uint8_t)(crc >> 8), (uint8_t)crc };
-    fwrite(c, 1, 4, f);
-}
-
-/** Writes RGB8 pixels as a PNG with stored (uncompressed) deflate blocks. */
-static void tpm_png_write(const char *path, const uint8_t *rgb, uint32_t w, uint32_t h)
-{
-    FILE *f = fopen(path, "wb");
-    if (!f)
-        return;
-    static const uint8_t sig[8] = { 0x89, 'P', 'N', 'G', 13, 10, 26, 10 };
-    fwrite(sig, 1, 8, f);
-    uint8_t ihdr[13] = { (uint8_t)(w >> 24), (uint8_t)(w >> 16), (uint8_t)(w >> 8), (uint8_t)w, (uint8_t)(h >> 24),
-                         (uint8_t)(h >> 16), (uint8_t)(h >> 8), (uint8_t)h, 8, 2, 0, 0, 0 };
-    tpm_png_chunk(f, "IHDR", ihdr, 13);
-    size_t raw = (size_t)h * (1 + (size_t)w * 3), blocks = (raw + 65534) / 65535;
-    uint8_t *z = malloc(2 + raw + blocks * 5 + 4);
-    if (!z) {
-        fclose(f);
-        return;
-    }
-    size_t n = 0;
-    z[n++] = 0x78;
-    z[n++] = 0x01;
-    uint32_t a = 1, b = 0;
-    size_t at = 0;
-    while (at < raw) {
-        size_t len = raw - at < 65535 ? raw - at : 65535;
-        z[n++] = at + len >= raw;
-        z[n++] = (uint8_t)len;
-        z[n++] = (uint8_t)(len >> 8);
-        z[n++] = (uint8_t)~len;
-        z[n++] = (uint8_t)(~len >> 8);
-        for (size_t i = 0; i < len; i++, at++) {
-            size_t row = at / (1 + (size_t)w * 3), col = at % (1 + (size_t)w * 3);
-            uint8_t v = col == 0 ? 0 : rgb[row * (size_t)w * 3 + col - 1];
-            z[n++] = v;
-            a = (a + v) % 65521u;
-            b = (b + a) % 65521u;
-        }
-    }
-    uint32_t ad = (b << 16) | a;
-    z[n++] = (uint8_t)(ad >> 24);
-    z[n++] = (uint8_t)(ad >> 16);
-    z[n++] = (uint8_t)(ad >> 8);
-    z[n++] = (uint8_t)ad;
-    tpm_png_chunk(f, "IDAT", z, (uint32_t)n);
-    tpm_png_chunk(f, "IEND", NULL, 0);
-    free(z);
-    fclose(f);
 }
 
 static void tpm_fill(uint8_t *rgb, uint32_t w, uint32_t h, int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint8_t r,
@@ -294,7 +222,7 @@ static void tpm_draw(const char *dir, const char *guest, const tpm_view *v, cons
     tpm_frame(rgb, v->w, v->h, r[0], r[1], r[0] + r[2], r[1] + r[3], 255, 255, 255);
     char path[700];
     snprintf(path, sizeof path, "%s/touchpad-%s-%s-%s.png", dir, guest, tag, v->name);
-    tpm_png_write(path, rgb, v->w, v->h);
+    rl_png_write_rgb24(path, v->w, v->h, rgb, (size_t)v->w * 3);
     free(rgb);
 }
 

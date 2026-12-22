@@ -5,7 +5,9 @@
 #include "ffx.h"
 
 #include "core.h"
+#include <relift/finish.h>
 #include "hostlib.h"
+#include "number.h"
 #include "spirvval.h"
 
 #include <math.h>
@@ -270,7 +272,6 @@ void rl_ffx_rcas(float sharpness, uint32_t rcas[4])
     rcas[2] = rcas[3] = 0;
 }
 
-#define DUMP_FRAMES 16u
 #define DUMP_IMAGES 32u
 
 /** @brief One evaluation being dumped: a host-visible buffer per image and what to write. */
@@ -284,20 +285,24 @@ typedef struct dump_frame {
 
 struct rl_ffx_dump {
     char dir[512], who[16];
-    uint32_t first, last, count, pending;
-    dump_frame frames[DUMP_FRAMES];
+    uint32_t first, last;
+    uint64_t count;
+    size_t pending, capacity;
+    dump_frame *frames;
 };
 
 /** @brief Bytes per pixel of the formats the ports' images have, 0 for another. */
 static uint32_t dump_bpp(int32_t format)
 {
     switch (format) {
+    case RLVK_FORMAT_R8_SNORM:
     case RLVK_FORMAT_R8_UNORM:
     case RLVK_FORMAT_R8_UINT:
         return 1;
     case RLVK_FORMAT_R8G8_UNORM:
     case RLVK_FORMAT_R16_SFLOAT:
         return 2;
+    case RLVK_FORMAT_B10G11R11_UFLOAT_PACK32:
     case RLVK_FORMAT_R8G8B8A8_UNORM:
     case RLVK_FORMAT_R8G8B8A8_SRGB:
     case RLVK_FORMAT_B8G8R8A8_UNORM:
@@ -321,21 +326,55 @@ rl_ffx_dump *rl_ffx_dump_new(const char *who)
 {
     const char *e = getenv("RELIFT_UPSCALER_DUMP");
     const char *colon = e ? strrchr(e, ':') : NULL;
-    if (!colon || colon == e)
+    if (!e)
         return NULL;
+    if (!colon || colon == e) {
+        fprintf(stderr, "relift: invalid RELIFT_UPSCALER_DUMP (expected directory:1..4294967295 or directory:first-last)\n");
+        exit(2);
+    }
     rl_ffx_dump *d = calloc(1, sizeof *d);
-    if (!d)
-        return NULL;
-    size_t len = (size_t)(colon - e) < sizeof d->dir - 1 ? (size_t)(colon - e) : sizeof d->dir - 1;
+    if (!d) {
+        fprintf(stderr, "relift: RELIFT_UPSCALER_DUMP allocation failed\n");
+        exit(2);
+    }
+    size_t len = (size_t)(colon - e);
+    if (len >= sizeof d->dir) {
+        fprintf(stderr, "relift: invalid RELIFT_UPSCALER_DUMP directory (maximum %zu bytes)\n", sizeof d->dir - 1);
+        free(d);
+        exit(2);
+    }
     memcpy(d->dir, e, len);
     snprintf(d->who, sizeof d->who, "%s", who);
-    char *end;
-    d->first = (uint32_t)strtoul(colon + 1, &end, 10);
-    d->last = *end == '-' ? (uint32_t)strtoul(end + 1, NULL, 10) : d->first;
-    if (d->last < d->first)
-        d->last = d->first;
-    if (d->last - d->first >= DUMP_FRAMES)
-        d->last = d->first + DUMP_FRAMES - 1;
+    size_t number_len = strlen(colon + 1);
+    char *numbers = malloc(number_len + 1);
+    if (!numbers) {
+        free(d);
+        fprintf(stderr, "relift: RELIFT_UPSCALER_DUMP allocation failed\n");
+        exit(2);
+    }
+    memcpy(numbers, colon + 1, number_len + 1);
+    char *end = strchr(numbers, '-');
+    if (end)
+        *end++ = 0;
+    uint64_t first, last;
+    char error[160];
+    if (!rl_number_u64("RELIFT_UPSCALER_DUMP", numbers, 10, 1, UINT32_MAX, &first, error, sizeof error) ||
+        (end && !rl_number_u64("RELIFT_UPSCALER_DUMP", end, 10, 1, UINT32_MAX, &last, error, sizeof error))) {
+        fprintf(stderr, "relift: %s\n", error);
+        free(numbers);
+        free(d);
+        exit(2);
+    }
+    if (!end)
+        last = first;
+    free(numbers);
+    if (last < first) {
+        fprintf(stderr, "relift: invalid RELIFT_UPSCALER_DUMP (expected ordered range 1..4294967295)\n");
+        free(d);
+        exit(2);
+    }
+    d->first = (uint32_t)first;
+    d->last = (uint32_t)last;
     for (char *s = d->dir + 1; *s; s++)
         if (*s == '/') {
             *s = 0;
@@ -363,9 +402,22 @@ void rl_ffx_dump_record(rl_ffx_dump *d, const rl_ffx_vk *vk, uint64_t cmd, const
 {
     if (!d)
         return;
-    uint32_t ev = ++d->count;
-    if (ev < d->first || ev > d->last || d->pending == DUMP_FRAMES)
+    if (d->count >= d->last)
         return;
+    uint32_t ev = (uint32_t)++d->count;
+    if (ev < d->first)
+        return;
+    if (d->pending == d->capacity) {
+        size_t max = SIZE_MAX / sizeof *d->frames;
+        size_t capacity = d->capacity ? (d->capacity > max / 2 ? max : d->capacity * 2) : 16;
+        if (capacity <= d->capacity)
+            rl_stop("ffx", "RELIFT_UPSCALER_DUMP has too many pending frames");
+        dump_frame *frames = realloc(d->frames, capacity * sizeof *frames);
+        if (!frames)
+            rl_stop("ffx", "RELIFT_UPSCALER_DUMP could not allocate pending frames");
+        d->frames = frames;
+        d->capacity = capacity;
+    }
     dump_frame *f = &d->frames[d->pending];
     memset(f, 0, sizeof *f);
     f->evaluation = ev;
@@ -429,7 +481,7 @@ void rl_ffx_dump_retire(rl_ffx_dump *d, const rl_ffx_vk *vk)
     char path[700];
     snprintf(path, sizeof path, "%s/%s-manifest.txt", d->dir, d->who);
     FILE *m = fopen(path, "a");
-    for (uint32_t i = 0; i < d->pending; i++) {
+    for (size_t i = 0; i < d->pending; i++) {
         dump_frame *f = &d->frames[i];
         for (uint32_t k = 0; k < f->n; k++) {
             void *p = NULL;
@@ -465,7 +517,8 @@ void rl_ffx_dump_free(rl_ffx_dump *d, const rl_ffx_vk *vk)
 {
     if (!d)
         return;
-    for (uint32_t i = 0; i < d->pending; i++)
+    for (size_t i = 0; i < d->pending; i++)
         dump_drop(vk, &d->frames[i]);
+    free(d->frames);
     free(d);
 }

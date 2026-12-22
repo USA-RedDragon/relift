@@ -15,6 +15,7 @@
 #include <relift/finish.h>
 
 #include <stdatomic.h>
+#include <errno.h>
 #if defined(_WIN32)
 #include <windows.h>
 #else
@@ -49,16 +50,17 @@
  */
 enum phase { IDLE, RUNNING, CLEANUP_OWNED, CRT_SHUTDOWN, FINALIZING, HARD_STOP, DONE_RESET };
 enum event {
-    REQUEST, MAIN, TERMINAL, SIGNAL, RELEASE, WATCHDOG, TIMEOUT, CHECK_OWNER,
+    REQUEST, MAIN, TERMINAL, SIGNAL, WINDOW_CLOSE, WINDOW_EVENT, RELEASE, WATCHDOG, TIMEOUT, CHECK_OWNER,
     NEXT_GUEST, INTERCEPTED, NEXT_SINK, SINK_DONE, FLUSHED,
-    SET_GRACE, SET_HOOK, ADD_GUEST, ADD_SINK, SET_LISTENER, GET_LISTENER, DRAIN_STATUS
+    SET_GRACE, SET_HOOK, ADD_GUEST, ADD_SINK, SET_LISTENER, DRAIN_STATUS
 };
 typedef void (*callback)(void);
 struct machine {
     enum phase phase;
-    uintptr_t owner, waiter;
+    uintptr_t owner, waiter, dispatcher;
+    struct rl_quit_event *events;
     unsigned queued;
-    bool mobile, watched, dispatching, returning, pending_main;
+    bool mobile, watched, listener_active, returning, pending_main, skip_drain;
     uint32_t request, status, pending, signal_code, grace_ms;
     bool grace_set;
     rl_exit_hook *hook;
@@ -69,6 +71,8 @@ struct machine {
 };
 struct input {
     enum event event;
+    struct rl_quit_event *delivery;
+    bool expired;
     uintptr_t who;
     uint32_t code;
     callback fn;
@@ -78,9 +82,10 @@ struct input {
 };
 struct action {
     enum { NOTHING, CONTINUE_GUEST, CALL_GUEST, CALL_HOOK, CONTINUE_SINK, CALL_SINK,
-           FLUSH, RETURN_MAIN, WAIT, STOP } kind;
+           FLUSH, RETURN_MAIN, WAIT, WAIT_LISTENER, STOP } kind;
+    enum event retry;
     uint32_t code, wait_ms;
-    bool ok, arm, dispatch;
+    bool ok, arm, dispatch, skip_drain;
     callback fn, batch[8];
     unsigned count;
     rl_exit_hook *hook;
@@ -93,19 +98,16 @@ static struct action transition(struct machine *m, struct input in)
     struct action a = { 0 };
     bool open = m->phase == IDLE || m->phase == DONE_RESET || m->phase == RUNNING;
     bool committed = m->phase == FINALIZING || m->phase == CRT_SHUTDOWN || m->phase == HARD_STOP;
-    if (open && in.event != GET_LISTENER && in.event != DRAIN_STATUS)
+    bool other_listener = m->listener_active && m->dispatcher != in.who;
+    for (const struct rl_quit_event *e = m->events; e && !other_listener; e = e->next)
+        other_listener = e->owner != in.who;
+    if (open && in.event != DRAIN_STATUS)
         m->phase = RUNNING;
     switch (in.event) {
     case SET_LISTENER:
         if (!committed) {
             m->listener = in.listener;
             m->user = in.listener ? in.user : NULL;
-        }
-        break;
-    case GET_LISTENER:
-        if (open) {
-            a.listener = m->listener;
-            a.user = m->user;
         }
         break;
     case SET_HOOK:
@@ -136,20 +138,43 @@ static struct action transition(struct machine *m, struct input in)
         break;
     case SIGNAL:
         a.wait_ms = m->grace_set ? m->grace_ms : 3000;
-        if (m->phase != HARD_STOP) {
-            a.arm = !m->watched;
-            if (a.arm)
-                m->signal_code = in.code;
-            m->watched = true;
-            if (open && !m->dispatching) {
-                m->dispatching = a.dispatch = true;
-                a.listener = m->listener;
-                a.user = m->user;
-            }
+        if (m->phase == HARD_STOP)
+            break;
+        a.arm = !m->watched;
+        if (a.arm)
+            m->signal_code = in.code;
+        m->watched = true;
+        __attribute__((fallthrough));
+    case WINDOW_CLOSE:
+        if (open && !m->dispatcher) {
+            m->dispatcher = in.who;
+            a.dispatch = true;
+            a.listener = m->listener;
+            a.user = m->user;
+            m->listener_active = a.listener != NULL;
+        }
+        break;
+    case WINDOW_EVENT:
+        if (open && !m->watched && m->listener) {
+            in.delivery->owner = in.who;
+            in.delivery->next = m->events;
+            m->events = in.delivery;
+            a.dispatch = true;
+            a.listener = m->listener;
+            a.user = m->user;
         }
         break;
     case RELEASE:
-        m->dispatching = false;
+        if (in.delivery) {
+            struct rl_quit_event **slot = &m->events;
+            while (*slot && *slot != in.delivery)
+                slot = &(*slot)->next;
+            if (*slot)
+                *slot = in.delivery->next;
+        } else if (m->dispatcher == in.who) {
+            m->dispatcher = 0;
+            m->listener_active = false;
+        }
         break;
     case REQUEST:
         if (open) {
@@ -220,6 +245,11 @@ static struct action transition(struct machine *m, struct input in)
     case NEXT_SINK:
         if (m->phase != FINALIZING)
             goto stop;
+        if (other_listener) {
+            if (m->watched || !in.expired)
+                goto wait_listener;
+            goto stop;
+        }
         if (m->remaining) {
             ++m->active;
             a.kind = CALL_SINK;
@@ -241,7 +271,7 @@ static struct action transition(struct machine *m, struct input in)
         a.code = m->status;
         if (m->mobile) {
             /* Keep only process-lifetime sinks, e.g. the Android log pump. */
-            struct machine clean = { .phase = DONE_RESET, .mobile = true, .nsinks = m->nsinks };
+            struct machine clean = { .phase = DONE_RESET, .mobile = true, .nsinks = m->nsinks, .events = m->events };
             for (unsigned i = 0; i < m->nsinks; ++i)
                 clean.sinks[i] = m->sinks[i];
             *m = clean;
@@ -251,20 +281,38 @@ static struct action transition(struct machine *m, struct input in)
         }
         break;
     case TIMEOUT:
+        if (m->watched && other_listener && m->phase != HARD_STOP)
+            goto wait_listener;
+        __attribute__((fallthrough));
     case WATCHDOG:
         if (!committed)
             m->status = in.event == TIMEOUT ? m->pending : m->watched ? m->signal_code : in.code;
     stop:
+        if (m->phase != HARD_STOP && in.event != WATCHDOG && in.event != TIMEOUT &&
+            other_listener && (m->watched || !in.expired))
+            goto wait_listener;
+        if (m->listener_active || m->events)
+            m->skip_drain = true;
         if (!committed)
             m->remaining = m->nsinks;
         m->phase = HARD_STOP;
         a.kind = STOP;
         a.code = m->status;
+        a.skip_drain = m->skip_drain;
+        if (a.skip_drain)
+            m->remaining = 0;
         while (m->remaining)
             a.batch[a.count++] = m->sinks[--m->remaining];
         m->active += a.count;
         break;
     }
+    return a;
+
+wait_listener:
+    a.kind = WAIT_LISTENER;
+    a.retry = in.event;
+    a.code = in.code;
+    a.wait_ms = m->watched ? 0 : 500;
     return a;
 }
 
@@ -293,26 +341,56 @@ void rl_set_exit_hook(rl_exit_hook *hook) { step((struct input){ .event = SET_HO
 bool rl_at_process_exit(callback fn) { return step((struct input){ .event = ADD_GUEST, .fn = fn }).ok; }
 bool rl_at_runtime_finish(callback fn) { return step((struct input){ .event = ADD_SINK, .fn = fn }).ok; }
 
+#if defined(RL_PROFILE_GENERATE)
+#include <stdlib.h>
+#include <string.h>
+
+int __llvm_profile_dump(void);
+void __llvm_profile_set_filename(const char *name);
+
+static void profile_dump(void) { (void)__llvm_profile_dump(); }
+
+__attribute__((constructor)) static void profile_start(void)
+{
+    static char name[4096 + 32];
+    char dir[4096];
+    const char *env = getenv("LLVM_PROFILE_FILE");
+    if ((!env || !*env) && rl_exe_dir(dir, sizeof dir)) {
+        size_t n = strlen(dir);
+        snprintf(name, sizeof name, "%s%sprofile/raw/%%p.profraw", dir,
+                 n && dir[n - 1] == '/' ? "" : "/");
+        __llvm_profile_set_filename(name);
+    }
+    /* The process sink runs before _exit and dump marks the LLVM atexit
+     * hook finished, so return from main does not count the same run twice. */
+    if (!rl_at_runtime_finish(profile_dump))
+        rl_log(RL_LOG_WARN, "profile", "cannot register LLVM profile output");
+}
+#endif
+
 void rl_window_set_events(rl_window_event_fn *fn, void *user)
 {
     step((struct input){ .event = SET_LISTENER, .listener = fn, .user = user });
 }
 
-rl_window_event_fn *rl_quit_listener(void **user)
-{
-    struct action a = send_event(GET_LISTENER);
-    *user = a.user;
-    return a.listener;
-}
-
 void rl_window_set_quit_grace(uint32_t ms) { step((struct input){ .event = SET_GRACE, .code = ms }); }
 
-struct rl_quit_dispatch rl_quit_begin(uint32_t code)
+static struct rl_quit_dispatch begin_dispatch(enum event e, uint32_t code, struct rl_quit_event *delivery)
 {
-    struct action a = step((struct input){ .event = SIGNAL, .code = code });
+    struct action a = step((struct input){ .event = e, .code = code, .delivery = delivery });
     return (struct rl_quit_dispatch){ a.arm, a.dispatch, a.wait_ms, a.listener, a.user };
 }
 
+struct rl_quit_dispatch rl_quit_begin(uint32_t code) { return begin_dispatch(SIGNAL, code, NULL); }
+struct rl_quit_dispatch rl_quit_begin_close(void) { return begin_dispatch(WINDOW_CLOSE, 0, NULL); }
+struct rl_quit_dispatch rl_quit_begin_event(struct rl_quit_event *delivery)
+{
+    return begin_dispatch(WINDOW_EVENT, 0, delivery);
+}
+void rl_quit_end_event(struct rl_quit_event *delivery)
+{
+    step((struct input){ .event = RELEASE, .delivery = delivery });
+}
 void rl_quit_end(void) { send_event(RELEASE); }
 
 static uint64_t now_ms(void)
@@ -329,15 +407,20 @@ static uint64_t now_ms(void)
 #endif
 }
 
-static bool before_deadline(uint64_t start, unsigned ms)
+static void yield_wait(void)
 {
-    if (!start || now_ms() - start >= ms)
-        return false;
 #if defined(_WIN32)
     Sleep(1);
 #elif !defined(__wasi__)
     nanosleep(&(struct timespec){ .tv_nsec = 1000000 }, NULL);
 #endif
+}
+
+static bool before_deadline(uint64_t start, unsigned ms)
+{
+    if (!start || now_ms() - start >= ms)
+        return false;
+    yield_wait();
     return true;
 }
 
@@ -351,15 +434,15 @@ static void *emergency_sink(void *arg)
 }
 #endif
 
-static _Noreturn void hard_stop(struct action a)
+static void drain(struct action a)
 {
 #if !defined(__wasi__)
-    /* Arguments live until process death. A second stopper can observe
-     * active claims, but never steal one or restart the output loop. */
+    static callback args[sizeof a.batch / sizeof a.batch[0]];
     uint64_t start = now_ms();
     for (unsigned i = 0; i < a.count; ++i) {
         pthread_t worker;
-        if (pthread_create(&worker, NULL, emergency_sink, &a.batch[i]))
+        args[i] = a.batch[i];
+        if (pthread_create(&worker, NULL, emergency_sink, &args[i]))
             send_event(SINK_DONE);
     }
     while (!send_event(DRAIN_STATUS).ok && before_deadline(start, 100))
@@ -368,6 +451,12 @@ static _Noreturn void hard_stop(struct action a)
     for (unsigned i = 0; i < a.count; ++i)
         a.batch[i]();
 #endif
+}
+
+static _Noreturn void hard_stop(struct action a)
+{
+    if (!a.skip_drain)
+        drain(a);
 #if defined(_WIN32)
     TerminateProcess(GetCurrentProcess(), a.code);
     __builtin_unreachable();
@@ -384,7 +473,11 @@ _Noreturn void rl_quit_stop(uint32_t code)
 static int finish(enum event e, uint32_t code)
 {
     struct action a = step((struct input){ .event = e, .code = code });
+    uint64_t listener_start = 0;
+    bool waiting_listener = false;
     for (;;) {
+        if (a.kind != WAIT_LISTENER)
+            waiting_listener = false;
         switch (a.kind) {
         case NOTHING:
             return 0;
@@ -426,10 +519,104 @@ static int finish(enum event e, uint32_t code)
                 a = send_event(TIMEOUT);
             break;
         }
+        case WAIT_LISTENER: {
+            if (!waiting_listener) {
+                listener_start = now_ms();
+                waiting_listener = true;
+            }
+            bool expired = false;
+            if (a.wait_ms)
+                expired = !before_deadline(listener_start, a.wait_ms);
+            else
+                yield_wait();
+            a = step((struct input){ .event = a.retry, .code = a.code, .expired = expired });
+            break;
+        }
         case STOP:
             hard_stop(a);
         }
     }
+}
+
+#include <stdlib.h>
+#if !defined(__wasi__)
+#include <sys/stat.h>
+#if defined(_WIN32)
+#include <direct.h>
+#endif
+#endif
+
+#if !defined(__APPLE__)
+extern __typeof__(rl_report_stop) rl_report_stop __attribute__((weak));
+#endif
+
+static void standalone_stop(const char *kind, const char *summary)
+{
+    char text[1400];
+    snprintf(text, sizeof text, "relift stop report 1\nkind: %s\nsummary: %s\nend of report\n", kind, summary);
+    fputs(text, stderr);
+#if !defined(__wasi__)
+    const char *dir = getenv("RELIFT_REPORT_DIR");
+    if (!dir || !*dir)
+        dir = ".";
+#if defined(_WIN32)
+    _mkdir(dir);
+    unsigned long pid = GetCurrentProcessId();
+#else
+    mkdir(dir, 0700);
+    unsigned long pid = (unsigned long)getpid();
+#endif
+    for (unsigned i = 0; i < 100; i++) {
+        char path[1300];
+        int n = snprintf(path, sizeof path, "%s/relift-stop-%lu-%u.txt", dir, pid, i);
+        if (n < 0 || (size_t)n >= sizeof path)
+            return;
+        FILE *f = fopen(path, "wx");
+        if (f) {
+            fputs(text, f);
+            fclose(f);
+            return;
+        }
+        if (errno != EEXIST)
+            return;
+    }
+#endif
+}
+
+#if defined(__APPLE__)
+__attribute__((weak)) int rl_report_stop(rl_ctx *c, const char *kind, const char *summary, const rl_miss_info *m,
+                                        char *path, size_t n)
+{
+    (void)c;
+    (void)m;
+    if (path && n)
+        path[0] = 0;
+    standalone_stop(kind, summary);
+    return -1;
+}
+#endif
+
+_Noreturn void rl_check_fail(const char *kind, const char *what)
+{
+    if (rl_report_stop)
+        rl_report_stop(NULL, kind, what, NULL, NULL, 0);
+    else
+        standalone_stop(kind, what);
+    abort();
+}
+
+_Noreturn void rl_stop(const char *kind, const char *fmt, ...)
+{
+    char summary[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(summary, sizeof summary, fmt, ap);
+    va_end(ap);
+    if (rl_report_stop)
+        rl_report_stop(NULL, kind, summary, NULL, NULL, 0);
+    else
+        standalone_stop(kind, summary);
+    rl_finish_exit(RL_EXIT_SOFTWARE);
 }
 
 void rl_process_exit(uint32_t code) { (void)finish(REQUEST, code); }

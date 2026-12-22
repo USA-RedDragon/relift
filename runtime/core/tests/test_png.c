@@ -34,6 +34,79 @@ static const uint8_t k_dyn_png[] = {
     197, 136, 15,  119, 20,  121, 11,  252, 135, 144, 160, 140, 170, 143, 20,  187, 237, 76,  193, 133, 115, 171, 127,
     44,  166, 19,  152, 64,  216, 145, 3,   0,   0,   0,   0,   73,  69,  78,  68,  174, 66,  96,  130};
 
+static const char rgb_png[] =
+    "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52"
+    "\x00\x00\x00\x02\x00\x00\x00\x02\x08\x02\x00\x00\x00\xfd\xd4\x9a"
+    "\x73\x00\x00\x00\x19\x49\x44\x41\x54\x78\x01\x01\x0e\x00\xf1\xff"
+    "\x00\x10\x20\x30\x90\x80\x70\x00\x01\x02\x03\xe0\xd0\xc0\x17\x2a"
+    "\x04\x57\xee\x25\x9c\xa0\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42"
+    "\x60\x82";
+static const char rgba_png[] =
+    "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52"
+    "\x00\x00\x00\x02\x00\x00\x00\x01\x08\x06\x00\x00\x00\xf4\x22\x7f"
+    "\x8a\x00\x00\x00\x14\x49\x44\x41\x54\x78\x01\x01\x09\x00\xf6\xff"
+    "\x00\x20\x40\x80\x80\x00\x00\x00\x00\x08\x49\x01\x61\x2a\xf7\xd1"
+    "\x22\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
+
+static void check_golden_png(const uint8_t *pixels, size_t stride, int height, bool alpha,
+                             const char *expected, size_t size)
+{
+    char path[PATH_MAX];
+    int fd = t_mkstemp(path, sizeof path, "png.XXXXXX");
+    if (!T_CHECK_SETUP(fd >= 0))
+        return;
+    close(fd);
+    bool wrote = alpha ? rl_png_write_rgba(path, 2, height, pixels, stride, true)
+                       : rl_png_write_rgb(path, 2, height, pixels, stride, true);
+    FILE *f = wrote ? fopen(path, "rb") : NULL;
+    uint8_t got[128];
+    size_t n = f ? fread(got, 1, sizeof got, f) : 0;
+    bool read_ok = f && !ferror(f);
+    if (f)
+        fclose(f);
+    unlink(path);
+    if (!T_CHECK_SETUP(wrote && read_ok))
+        return;
+    CHECK_EQ(n, size);
+    CHECK(!memcmp(got, expected, size));
+}
+
+TEST(png_rgb_writer_matches_golden_bytes_for_padded_bgra)
+{
+    const uint8_t bgra[] = { 0x30, 0x20, 0x10, 0, 0x70, 0x80, 0x90, 255, 0xff,
+                             0x03, 0x02, 0x01, 99, 0xc0, 0xd0, 0xe0, 128, 0xff };
+    check_golden_png(bgra, 9, 2, false, rgb_png, sizeof rgb_png - 1);
+}
+
+TEST(png_rgba_writer_matches_golden_bytes_for_premultiplied_alpha)
+{
+    const uint8_t rgba[] = { 16, 32, 64, 128, 77, 66, 55, 0 };
+    check_golden_png(rgba, 8, 1, true, rgba_png, sizeof rgba_png - 1);
+}
+
+TEST(png_writer_rejects_dimensions_and_stride_that_cannot_describe_a_picture)
+{
+    char path[PATH_MAX];
+    int fd = t_mkstemp(path, sizeof path, "png-invalid.XXXXXX");
+    if (!T_CHECK_SETUP(fd >= 0))
+        return;
+    close(fd);
+    const uint8_t pixels[8] = { 0 };
+    CHECK(!rl_png_write_rgb(path, 0, 1, pixels, sizeof pixels, false));
+    CHECK(!rl_png_write_rgba(path, 1, 0, pixels, sizeof pixels, false));
+    CHECK(!rl_png_write_rgb(path, 1, UINT32_MAX, pixels, sizeof pixels, false));
+    CHECK(!rl_png_write_rgba(path, 2, 1, pixels, 4, false));
+    CHECK(!rl_png_write_rgb24(path, 1, 1, NULL, 3));
+    CHECK(!rl_png_write_rgb24(path, 2, 1, pixels, 5));
+    CHECK(!rl_png_write_rgb24(path, 1, 2, pixels, SIZE_MAX));
+    FILE *f = fopen(path, "rb");
+    if (T_CHECK_SETUP(f != NULL)) {
+        CHECK_EQ(fgetc(f), EOF);
+        fclose(f);
+    }
+    unlink(path);
+}
+
 TEST(png_read_gives_back_what_the_writer_wrote)
 {
     char path[512];

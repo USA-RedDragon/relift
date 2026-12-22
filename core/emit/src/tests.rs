@@ -492,6 +492,102 @@ fn hooks_are_called_before_their_instruction_and_may_return() {
 }
 
 #[test]
+fn hooks_keep_the_full_sign_extended_guest_address() {
+    let pc = 0xffff_ffff_8000_0100;
+    let blocks = lift_all(&[word(0x04, 0, 5), word(0x03, 0, 0)], pc);
+    let hook = Hook {
+        name: "h_signed_pc".into(),
+        may_return: false,
+    };
+    let opts = Options {
+        hooks: BTreeMap::from([(pc, vec![hook])]),
+        ..Options::default()
+    };
+    let code = emit(&Toy, &[function(pc, &blocks)], &[], &opts);
+    assert!(shard(&code).contains("(void)h_signed_pc(c, mem);"));
+}
+
+#[test]
+fn shared_returns_install_one_callback() {
+    let blocks = lift_all(&[word(0x04, 0, 5), word(0x03, 0, 0)], 0x100);
+    let fns = [function(0x100, &blocks), function(0x104, &blocks[1..])];
+    let hooks = collect_hooks(&fns, &|_, insts| {
+        insts
+            .iter()
+            .filter(|&&(_, returns)| returns)
+            .map(|&(pc, _)| {
+                (
+                    pc,
+                    vec![Hook {
+                        name: "h_ret".into(),
+                        may_return: false,
+                    }],
+                )
+            })
+            .collect()
+    });
+    assert_eq!(hooks.keys().copied().collect::<Vec<_>>(), [0x104]);
+    assert_eq!(hooks[&0x104].len(), 1);
+}
+
+#[test]
+fn a_returning_hook_is_rejected_when_the_frontend_has_no_return() {
+    let blocks = lift_all(&[word(0x04, 0, 5), word(0x03, 0, 0)], 0x100);
+    let fns = [function(0x100, &blocks)];
+    let no_hook = emit(&PREEMPT, &fns, &[], &Options::default());
+    assert!(!shard(&no_hook).contains("h_entry"));
+    let opts = Options {
+        hooks: BTreeMap::from([(
+            0x100,
+            vec![Hook {
+                name: "h_entry".into(),
+                may_return: true,
+            }],
+        )]),
+        ..Options::default()
+    };
+    let hooked = emit(&PREEMPT, &fns, &[], &opts);
+    let c = shard(&hooked);
+    assert!(
+        c.contains("#error \"h_entry: no frontend entry return\""),
+        "{c}"
+    );
+}
+
+#[test]
+fn a_hook_can_observe_an_otherwise_dead_local_register_write() {
+    let code = [
+        word(0x04, 0, 5),
+        word(0x04, 0, 6),
+        word(0x05, 0, 1),
+        word(0x03, 0, 0),
+    ];
+    let blocks = lift_all(&code, 0x100);
+    let fns = [function(0x100, &blocks)];
+    let control = emit(&Toy, &fns, &[], &Options::default());
+    assert!(!shard(&control).contains("r0 = UINT64_C(0x5)"));
+    let opts = Options {
+        hooks: BTreeMap::from([(
+            0x104,
+            vec![Hook {
+                name: "h_read".into(),
+                may_return: false,
+            }],
+        )]),
+        ..Options::default()
+    };
+    let hooked = emit(&Toy, &fns, &[], &opts);
+    let c = shard(&hooked);
+    let (before, after) = c.split_once("(void)h_read(c, mem);").unwrap();
+    assert!(before.contains("r0 = UINT64_C(0x5);"), "{c}");
+    assert!(before.contains("c->x[0] = r0;"), "{c}");
+    assert!(
+        after.trim_start().starts_with("r0 = rl_e_ld64(&c->x[0]);"),
+        "{c}"
+    );
+}
+
+#[test]
 fn calls_check_pending_and_tail_calls_use_musttail() {
     let code = [
         branch(0x02, 0, 2),
@@ -1125,6 +1221,41 @@ fn guards_share_slow_paths_by_what_they_find_dirty() {
     assert!(s.contains("    case 0: goto L_204;\n"), "{s}");
     assert!(s.contains("    case 1: goto L_208;\n"), "{s}");
     assert!(s.contains("    uint64_t r2;\n"), "{s}");
+}
+
+#[test]
+fn long_clocked_runs_bound_shared_continuations_per_piece() {
+    use relift_ir::{Inst, Op};
+    let n = 1600;
+    let mut code = vec![word(0x05, 2, 0); n];
+    code.push(word(0x03, 0, 0));
+    let mut blocks = lift_all(&code, 0x100);
+    for (i, (pc, block)) in blocks[..n].iter_mut().enumerate() {
+        if i % 10 == 0 {
+            let mut b = relift_ir::Builder::new(Toy.regs(), Width::W64, *pc);
+            let x = b.get(Reg(1));
+            let z = b.konst(Width::W64, 0);
+            let ne = b.cmp(relift_ir::CmpOp::Ne, x, z);
+            b.guard(ne, 7);
+            *block = b.jump(4, *pc + 4);
+        }
+        for op in [Op::Tick(1), Op::Sync] {
+            block.insts.push(Inst { op, width: None });
+        }
+    }
+    let opts = Options {
+        piece_bytes: usize::MAX,
+        ..Options::default()
+    };
+    let out = emit(&CLOCKED, &[function(0x100, &blocks)], &[], &opts);
+    let s = shard(&out);
+    assert_eq!(s.matches("rl_sync(c, mem,").count(), n);
+    assert_eq!(s.matches("toy_slow(c, mem,").count(), n / 10);
+    assert!(s.contains("RL_MUSTTAIL return F_100_part2(c, mem)"));
+    for body in s.split("RL_TEXT RL_LIFTED(").skip(1) {
+        let sites = body.matches("goto rl_sync").count() + body.matches("goto rl_slow").count();
+        assert!(sites <= 192, "{sites} shared continuations in one body");
+    }
 }
 
 #[test]
@@ -1960,6 +2091,42 @@ fn a_split_function_in_parts_lands_whole_in_its_part() {
 }
 
 #[test]
+fn carry_lowering_leaves_no_unused_wide_tree() {
+    use relift_ir::{Builder, CmpOp};
+    let mut b = Builder::new(Toy.regs(), Width::W64, 0x100);
+    let x = b.get(Reg(0));
+    let y = b.get(Reg(1));
+    let ny = b.not(y);
+    let a = b.zext(x, Width::W128);
+    let d = b.zext(ny, Width::W128);
+    let sum = b.add(a, d);
+    let one = b.konst(Width::W128, 1);
+    let diff = b.add(sum, one);
+    let lo = b.extract(diff, 0, Width::W64);
+    let back = b.zext(lo, Width::W128);
+    let carry = b.cmp(CmpOp::Ne, back, diff);
+    b.set(Reg(4), carry);
+    let mut blocks = vec![(0x100, b.jump(4, 0x104))];
+    blocks.extend(lift_all(&[word(0x03, 0, 0)], 0x104));
+    let out = emit(&Toy, &[function(0x100, &blocks)], &[], &Options::default());
+    let s = shard(&out);
+    assert!(s.contains("rl_e_cf_sub64(r0, r1)"), "{s}");
+    assert!(!s.contains("rl_u128 v"), "{s}");
+}
+
+#[test]
+fn a_single_use_integer_result_needs_no_temporary() {
+    let blocks = lift_all(&[word(0x05, 2, 3), word(0x03, 0, 0)], 0x100);
+    let out = emit(&Toy, &[function(0x100, &blocks)], &[], &Options::default());
+    let s = shard(&out);
+    assert!(
+        s.lines()
+            .any(|line| line.contains("r2 = ") && line.contains(" + ")),
+        "{s}"
+    );
+}
+
+#[test]
 fn a_write_every_path_overwrites_before_a_read_is_dropped() {
     let code = [
         word(0x0d, 0, 0),
@@ -2140,9 +2307,9 @@ fn shards_hold_one_window_each_and_are_named_by_it() {
 }
 
 #[derive(Default)]
-struct Mem {
+pub(crate) struct Mem {
     kept: std::sync::Mutex<BTreeMap<Key, Vec<u8>>>,
-    reused: std::sync::Mutex<Vec<(u64, bool)>>,
+    pub(crate) reused: std::sync::Mutex<Vec<(u64, bool)>>,
 }
 
 impl Store for Mem {
@@ -2166,10 +2333,11 @@ impl Store for Mem {
 }
 
 fn emit_with_store(fns: &[Function<'_>], overrides: &[Override], store: &Mem) -> Vec<File> {
-    emit_with_store_opts(fns, overrides, store, &Options::default())
+    emit_with_store_opts(&Toy, fns, overrides, store, &Options::default())
 }
 
-fn emit_with_store_opts(
+pub(crate) fn emit_with_store_opts(
+    fe: &(dyn Frontend + Sync),
     fns: &[Function<'_>],
     overrides: &[Override],
     store: &Mem,
@@ -2188,7 +2356,7 @@ fn emit_with_store_opts(
         lend: &lend,
         store: Some(store),
     };
-    emit_reusing(&Toy, &from, overrides, opts, &mut |_, _| {}, &mut |f| {
+    emit_reusing(fe, &from, overrides, opts, &mut |_, _| {}, &mut |f| {
         files.push(f)
     });
     files
@@ -2211,7 +2379,7 @@ fn a_streamed_region_matches_the_buffered_region_across_shards() {
             .contains(&format!("L_{:x}: {{", alt_key(0x200, 1)))
     );
     assert_eq!(
-        emit_with_store_opts(&fns, &[], &Mem::default(), &opts),
+        emit_with_store_opts(&Toy, &fns, &[], &Mem::default(), &opts),
         buffered
     );
 }
@@ -2238,11 +2406,11 @@ fn the_emit_store_invalidates_callers_of_changed_copies_only() {
     };
     let store = Mem::default();
     let fns = funcs(&leaf);
-    let first = emit_with_store_opts(&fns, &[], &store, &opts);
-    assert_eq!(emit_with_store_opts(&fns, &[], &store, &opts), first);
+    let first = emit_with_store_opts(&Toy, &fns, &[], &store, &opts);
+    assert_eq!(emit_with_store_opts(&Toy, &fns, &[], &store, &opts), first);
     assert!(store.reused.lock().unwrap().iter().all(|r| r.1));
     let changed = funcs(&changed_leaf);
-    let after = emit_with_store_opts(&changed, &[], &store, &opts);
+    let after = emit_with_store_opts(&Toy, &changed, &[], &store, &opts);
     assert_eq!(
         *store.reused.lock().unwrap(),
         [
@@ -2259,7 +2427,7 @@ fn the_emit_store_invalidates_callers_of_changed_copies_only() {
         ..opts.clone()
     };
     assert_eq!(
-        emit_with_store_opts(&changed, &[], &store, &plain),
+        emit_with_store_opts(&Toy, &changed, &[], &store, &plain),
         emit(&Toy, &changed, &[], &plain).files
     );
     assert!(!store.reused.lock().unwrap()[0].1);
@@ -2330,11 +2498,11 @@ fn a_store_keeps_apart_the_c_of_functions_entered_anywhere() {
     };
     let store = Mem::default();
     let plain = emit_with_store(&fns, &[], &store);
-    let out = emit_with_store_opts(&fns, &[], &store, &anywhere);
+    let out = emit_with_store_opts(&Toy, &fns, &[], &store, &anywhere);
     assert_eq!(out, emit(&Toy, &fns, &[], &anywhere).files);
     assert_ne!(out, plain);
     assert_eq!(*store.reused.lock().unwrap(), [(0x100, false)]);
-    let again = emit_with_store_opts(&fns, &[], &store, &anywhere);
+    let again = emit_with_store_opts(&Toy, &fns, &[], &store, &anywhere);
     assert_eq!(again, out);
     assert_eq!(*store.reused.lock().unwrap(), [(0x100, true)]);
 }
@@ -3099,6 +3267,42 @@ fn choice(switch: usize, pc: u64) -> Choice {
         on: Box::new(Choice::Key(alt_key(pc, 1))),
         off: Box::new(Choice::Key(pc)),
     }
+}
+
+#[test]
+fn cold_alternatives_share_their_instruction_piece_but_not_its_dispatch_slot() {
+    let blocks = lift_all(&[word(0x03, 0, 0), word(0x03, 0, 0)], 0x100);
+    let key = alt_key(0x104, 1);
+    let alts = [(key, Toy.lift(&word(0x04, 3, 7), 0x104).unwrap())];
+    let f = with_alternatives(&blocks, &alts);
+    let opts = Options {
+        piece_bytes: 1,
+        enter_anywhere: Some(u64::MAX),
+        entry_guard: true,
+        alternatives: BTreeMap::from([(
+            0x100,
+            Alternatives {
+                at: BTreeMap::from([(0x104, choice(0, 0x104))]),
+                cond: vec!["SW0".into()],
+                ..Alternatives::default()
+            },
+        )]),
+        ..Options::default()
+    };
+    let out = emit(&Toy, &[f], &[], &opts);
+    let text = out
+        .files
+        .iter()
+        .map(|file| file.text.as_str())
+        .collect::<String>();
+    assert!(text.contains("case UINT64_C(0x104): goto L_104;"));
+    assert!(!text.contains(&format!("UINT64_C({key:#x})")));
+    let piece = text
+        .split("RL_TEXT RL_LIFTED(")
+        .find(|p| p.contains("L_104: {"))
+        .unwrap();
+    assert!(piece.contains(&format!("L_{key:x}: {{")));
+    assert!(text.contains("RL_ENTRY_GUARD(c->pc, UINT64_C(0x100), UINT64_C(0x108));"));
 }
 
 #[test]

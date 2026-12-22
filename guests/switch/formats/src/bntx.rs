@@ -36,22 +36,12 @@ pub struct Texture {
     pub switch2: bool,
 }
 
-fn u16_at(b: &[u8], at: usize) -> Result<u16> {
-    b.get(at..at + 2)
-        .map(|s| u16::from_le_bytes([s[0], s[1]]))
-        .ok_or_else(|| Error::Format(format!("bntx: offset {at:#x} past the end")))
-}
-
 fn u32_at(b: &[u8], at: usize) -> Result<u32> {
-    b.get(at..at + 4)
-        .map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
-        .ok_or_else(|| Error::Format(format!("bntx: offset {at:#x} past the end")))
+    crate::bytes::u32_at(b, at, "bntx")
 }
 
 fn off_at(b: &[u8], at: usize) -> Result<usize> {
-    let lo = u64::from(u32_at(b, at)?);
-    let hi = u64::from(u32_at(b, at + 4)?);
-    usize::try_from(hi << 32 | lo).map_err(|_| Error::Format("bntx: offset too large".into()))
+    crate::bytes::to_usize(crate::bytes::u64_at(b, at, "bntx")?, "bntx")
 }
 
 /// The textures of a BNTX file.
@@ -66,14 +56,20 @@ pub fn textures(b: &[u8]) -> Result<Vec<Texture>> {
     let switch2 = b.get(0x20..0x24) == Some(b"Ounc");
     let count = u32_at(b, 0x24)? as usize;
     let info = off_at(b, 0x28)?;
-    let mut out = Vec::with_capacity(count);
+    let len = count
+        .checked_mul(8)
+        .ok_or_else(|| Error::Format("bntx: table size overflow".into()))?;
+    crate::bytes::slice(b, info, len, "bntx texture table")?;
+    let mut out = Vec::new();
+    out.try_reserve_exact(count)
+        .map_err(|e| Error::Format(format!("bntx: texture table: {e}")))?;
     for i in 0..count {
         let p = off_at(b, info + 8 * i)?;
-        if b.get(p..p + 4) != Some(b"BRTI") {
+        if !crate::bytes::slice(b, p, 0x78, "bntx texture")?.starts_with(b"BRTI") {
             return Err(Error::Format(format!("bntx: texture {i} has no BRTI")));
         }
         let name_at = off_at(b, p + 0x60)?;
-        let n = usize::from(u16_at(b, name_at)?);
+        let n = usize::from(crate::bytes::u16_at(b, name_at, "bntx name")?);
         let name = b
             .get(name_at + 2..name_at + 2 + n)
             .and_then(|s| std::str::from_utf8(s).ok())
@@ -118,10 +114,21 @@ impl Texture {
 
     /// The file offset of block (bx, by).
     pub fn block_offset(&self, bx: u32, by: u32) -> usize {
-        let bpe = self.block_bytes().unwrap_or(16);
+        self.checked_block_offset(bx, by).unwrap_or(usize::MAX)
+    }
+
+    fn checked_block_offset(&self, bx: u32, by: u32) -> Option<usize> {
+        let bpe = self.block_bytes()? as u64;
         let (bw, _) = self.blocks();
-        let pitch = (bw as usize * bpe).div_ceil(64);
-        let (x, y, g) = (bx as usize * bpe, by as usize, self.block_gobs as usize);
+        let pitch = (u64::from(bw) * bpe).div_ceil(64);
+        let (x, y, g) = (
+            u64::from(bx) * bpe,
+            u64::from(by),
+            u64::from(self.block_gobs),
+        );
+        if !g.is_power_of_two() || g > 32 {
+            return None;
+        }
         let a = (y / (8 * g)) * 512 * g * pitch + (x / 64) * 512 * g + (y % (8 * g) / 8) * 512;
         let inside = if self.switch2 {
             (x & 63) >> 5 << 8
@@ -133,7 +140,24 @@ impl Texture {
         } else {
             (x & 63) >> 5 << 8 | (y & 7) >> 1 << 6 | (x & 31) >> 4 << 5 | (y & 1) << 4 | (x & 15)
         };
-        self.data + a + inside
+        self.data.checked_add(usize::try_from(a + inside).ok()?)
+    }
+
+    fn pixels(&self, b: &[u8], channels: usize) -> Result<Vec<u8>> {
+        let (bw, bh) = self.blocks();
+        let bad = || Error::Format(format!("bntx: {}: invalid texture extent", self.name));
+        let last = self
+            .checked_block_offset(
+                bw.checked_sub(1).ok_or_else(bad)?,
+                bh.checked_sub(1).ok_or_else(bad)?,
+            )
+            .ok_or_else(bad)?;
+        crate::bytes::slice(b, last, 8 * channels, "bntx last block")?;
+        let len = (self.width as usize)
+            .checked_mul(self.height as usize)
+            .and_then(|n| n.checked_mul(channels))
+            .ok_or_else(bad)?;
+        crate::bytes::buffer(len, "bntx pixels")
     }
 
     /// A BC4 texture's pixels (one byte each, row-major), from the file `b`.
@@ -150,7 +174,7 @@ impl Texture {
         }
         let (w, h) = (self.width as usize, self.height as usize);
         let (bw, bh) = self.blocks();
-        let mut out = vec![0u8; w * h];
+        let mut out = self.pixels(b, 1)?;
         for by in 0..bh {
             for bx in 0..bw {
                 let at = self.block_offset(bx, by);
@@ -184,7 +208,7 @@ impl Texture {
         }
         let (w, h) = (self.width as usize, self.height as usize);
         let (bw, bh) = self.blocks();
-        let mut out = vec![0u8; w * h * 2];
+        let mut out = self.pixels(b, 2)?;
         for by in 0..bh {
             for bx in 0..bw {
                 let at = self.block_offset(bx, by);
@@ -219,7 +243,7 @@ impl Texture {
             Error::Unsupported(format!("bntx: {}: format {:#x}", self.name, self.format))
         })?;
         let (w, h) = (self.width as usize, self.height as usize);
-        if rgba.len() != w * h * 4 {
+        if w.checked_mul(h).and_then(|n| n.checked_mul(4)) != Some(rgba.len()) {
             return Err(Error::Format(format!(
                 "bntx: {}: the image is {} bytes, the texture {w}x{h}",
                 self.name,
@@ -247,7 +271,11 @@ impl Texture {
                 } else {
                     texenc::bc4_block(&texels.map(|p| p[0])).to_vec()
                 };
-                pieces.push((self.block_offset(bx, by), bytes));
+                let at = self
+                    .checked_block_offset(bx, by)
+                    .filter(|at| at.checked_add(bytes.len()).is_some())
+                    .ok_or_else(|| Error::Format("bntx: block offset overflow".into()))?;
+                pieces.push((at, bytes));
             }
         }
         pieces.sort_by_key(|p| p.0);
@@ -286,6 +314,33 @@ mod tests {
         b[0x402..0x405].copy_from_slice(b"Pic");
         b[0x500..0x508].copy_from_slice(&0x1000u64.to_le_bytes());
         b
+    }
+
+    #[test]
+    fn malformed_texture_table_is_rejected_before_reserving() {
+        let mut b = one(0x1D01, 4, 4, 0, 8);
+        b[0x28..0x30].copy_from_slice(&u64::MAX.to_le_bytes());
+        assert!(textures(&b).is_err());
+    }
+
+    #[test]
+    fn encoded_blocks_must_have_representable_offsets() {
+        let b = one(FORMAT_BC4 << 8, 8, 4, 0, 16);
+        let mut texture = textures(&b).unwrap().remove(0);
+        texture.data = usize::MAX - 7;
+        assert!(texture.encode(&[0; 128], None).is_err());
+    }
+
+    #[test]
+    fn bc4_rejects_impossible_pixel_counts() {
+        let b = one(FORMAT_BC4 << 8, u32::MAX, u32::MAX, 0, 8);
+        assert!(textures(&b).unwrap()[0].decode_bc4(&b).is_err());
+    }
+
+    #[test]
+    fn bc5_rejects_impossible_pixel_counts() {
+        let b = one(FORMAT_BC5 << 8, u32::MAX, u32::MAX, 0, 16);
+        assert!(textures(&b).unwrap()[0].decode_bc5(&b).is_err());
     }
 
     #[test]

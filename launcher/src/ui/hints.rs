@@ -1,6 +1,6 @@
 //! Builder-26 button strip, sized in points. Draw the geometric face buttons
 //! directly: not every system face contains the PlayStation symbols.
-use super::{bold, gamepad::Family, tone_ink, tone_line, tone_paper, Role, NARROW_WIDTH};
+use super::{bold, control, gamepad::Family, tone_ink, tone_line, tone_paper, Role, NARROW_WIDTH};
 use egui::{vec2, Context, LayerId, Rect, Stroke};
 
 #[derive(Clone, Copy)]
@@ -74,17 +74,14 @@ impl Bar {
         p.hline(area.x_range(), area.top(), Stroke::new(1., tone_line()));
         let phone = area.width() < NARROW_WIDTH;
         let mut size = if phone { 12. } else { 14. };
-        let width = |s: &str, size: f32| {
-            p.layout_no_wrap(s.to_owned(), bold(size), tone_ink())
-                .size()
-                .x
-        };
+        let text_width = |s: &str, face| p.layout_no_wrap(s.to_owned(), face, tone_ink()).size().x;
+        let width = |s: &str, size: f32| text_width(s, control(size));
         let spacing = if phone { 0.5 } else { 1. };
         let badge = |key: &str, size: f32| {
             if matches!(key, "×" | "○" | "□" | "△") {
                 1.6 * size
             } else {
-                (width(key, size) + size * 0.8).max(size * 1.6)
+                (text_width(key, bold(size)) + size * 0.8).max(size * 1.6)
             }
         };
         let total = |size: f32| {
@@ -151,7 +148,7 @@ impl Bar {
                 egui::pos2(x, c.y),
                 egui::Align2::LEFT_CENTER,
                 label,
-                bold(size),
+                control(size),
                 tone_ink(),
             );
             x += width(label, size) + size * spacing;

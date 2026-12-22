@@ -40,7 +40,49 @@ pub enum Half {
     Negative,
 }
 
-/// One host input in a binding: `gamepad:south`, `gamepad2:left_x-`, `key:z`, `mouse:left`.
+/// Most inputs one chord joins with `&` (the runtime's `MAX_PARTS`).
+pub const MAX_CHORD: usize = 4;
+
+/// Most milliseconds a hold suffix (`@1s`) may ask for (the runtime's `MAX_HOLD_MS`).
+pub const MAX_HOLD_MS: u32 = 60_000;
+
+fn parse_hold(text: &str, whole: &str) -> Result<u32, Error> {
+    let t = text.trim();
+    let ms = if let Some(n) = t.strip_suffix("ms") {
+        if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(bad(whole, "a hold is a time such as @1s or @1500ms"));
+        }
+        n.parse::<u64>().unwrap_or(u64::MAX)
+    } else if let Some(n) = t.strip_suffix('s') {
+        let (w, f) = n.split_once('.').unwrap_or((n, ""));
+        let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+        if (w.is_empty() && f.is_empty()) || !digits(w) || !digits(f) || f.len() > 3 {
+            return Err(bad(whole, "a hold is a time such as @1s or @1500ms"));
+        }
+        let w: u64 = if w.is_empty() {
+            0
+        } else {
+            w.parse().unwrap_or(u64::MAX / 2000)
+        };
+        let mut frac = 0u64;
+        let mut scale = 1u64;
+        for b in f.bytes() {
+            frac = frac * 10 + u64::from(b - b'0');
+            scale *= 10;
+        }
+        w.saturating_mul(1000).saturating_add(frac * 1000 / scale)
+    } else {
+        return Err(bad(whole, "a hold is a time such as @1s or @1500ms"));
+    };
+    if ms == 0 || ms > u64::from(MAX_HOLD_MS) {
+        return Err(bad(whole, "a hold runs from 1 ms to 60 s"));
+    }
+    Ok(u32::try_from(ms).unwrap_or(MAX_HOLD_MS))
+}
+
+/// One entry of a binding: a host input such as `gamepad:south`, `gamepad2:left_x-`, `key:z`, `mouse:left`, or a
+/// chord of inputs joined by `&` (`gamepad:back&gamepad:start`). A chord reads as its last input while every other
+/// one is held, so it goes down when the last of them does, in any order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostInput {
     /// The device.
@@ -51,6 +93,10 @@ pub struct HostInput {
     pub name: String,
     /// The part of the range used.
     pub half: Half,
+    /// The chord's other inputs, in the order written after this one; empty for a single input.
+    pub with: Vec<HostInput>,
+    /// A press needs the entry held this many milliseconds (suffix `@1s`, `@1500ms`); 0 for at once.
+    pub hold_ms: u32,
 }
 
 fn bad(text: &str, why: &str) -> Error {
@@ -61,8 +107,36 @@ fn bad(text: &str, why: &str) -> Error {
 }
 
 impl HostInput {
-    /// Parses one input.
+    /// Parses one entry: an input, or up to [`MAX_CHORD`] inputs joined by `&`, then an optional hold `@<time>`.
     pub fn parse(text: &str) -> Result<HostInput, Error> {
+        let text = text.trim();
+        let (inputs, hold_ms) = match text.split_once('@') {
+            Some((i, h)) => (i, parse_hold(h, text)?),
+            None => (text, 0),
+        };
+        let mut first = HostInput::parse_chord(inputs, text)?;
+        first.hold_ms = hold_ms;
+        Ok(first)
+    }
+
+    fn parse_chord(inputs: &str, text: &str) -> Result<HostInput, Error> {
+        let mut parts = inputs.split('&');
+        let mut first = HostInput::parse_one(parts.next().unwrap_or_default())?;
+        for p in parts {
+            if first.with.len() + 1 == MAX_CHORD {
+                return Err(bad(text, "a chord joins at most 4 inputs"));
+            }
+            first.with.push(HostInput::parse_one(p)?);
+        }
+        Ok(first)
+    }
+
+    /// The inputs of the entry: itself, then the chord's other inputs.
+    pub fn parts(&self) -> impl Iterator<Item = &HostInput> {
+        std::iter::once(self).chain(self.with.iter())
+    }
+
+    fn parse_one(text: &str) -> Result<HostInput, Error> {
         let text = text.trim();
         let (dev, rest) = text
             .split_once(':')
@@ -101,16 +175,26 @@ impl HostInput {
             pad,
             name: name.to_string(),
             half,
+            with: Vec::new(),
+            hold_ms: 0,
         })
     }
 
-    /// Parses a comma separated list; an empty text is an empty list.
+    /// Parses a comma separated list within the runtime's limit; an empty text is an empty list.
     pub fn parse_list(text: &str) -> Result<Vec<HostInput>, Error> {
         let text = text.trim();
         if text.is_empty() {
             return Ok(Vec::new());
         }
-        text.split(',').map(HostInput::parse).collect()
+        let entries = text.split(',');
+        let limit = crate::names::binding_list_limit();
+        if entries.clone().nth(limit).is_some() {
+            return Err(bad(
+                text,
+                &format!("a binding list has at most {limit} alternatives"),
+            ));
+        }
+        entries.map(HostInput::parse).collect()
     }
 
     /// The list as comma separated text.
@@ -128,9 +212,17 @@ impl fmt::Display for HostInput {
         }
         write!(f, ":{}", self.name)?;
         match self.half {
-            Half::Full => Ok(()),
-            Half::Positive => write!(f, "+"),
-            Half::Negative => write!(f, "-"),
+            Half::Full => {}
+            Half::Positive => write!(f, "+")?,
+            Half::Negative => write!(f, "-")?,
+        }
+        for w in &self.with {
+            write!(f, "&{w}")?;
+        }
+        match self.hold_ms {
+            0 => Ok(()),
+            ms if ms % 1000 == 0 => write!(f, "@{}s", ms / 1000),
+            ms => write!(f, "@{ms}ms"),
         }
     }
 }

@@ -16,10 +16,12 @@
  * host. eglGetProcAddress gives guest addresses of thunks.
  */
 #include "tg64.h"
+#include "../gl/context.h"
 
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -38,6 +40,14 @@ enum {
     TG64_EGL_HEIGHT = 0x3056,
     TG64_EGL_PBUFFER_BIT = 1,
     TG64_EGL_WINDOW_BIT = 4,
+    TG64_EGL_DRAW = 0x3059,
+    TG64_EGL_READ = 0x305a,
+    TG64_EGL_OPENGL_API = 0x30a2,
+    TG64_EGL_GLES_API = 0x30a0,
+    TG64_EGL_RENDERABLE_TYPE = 0x3040,
+    TG64_EGL_CONTEXT_CLIENT_VERSION = 0x3098,
+    TG64_EGL_GLES2_BIT = 4,
+    TG64_EGL_GLES3_BIT = 0x40,
     TG64_GL_RGBA = 0x1908,
     TG64_GL_UNSIGNED_BYTE = 0x1401,
     TG64_CONFIG_ATTRS = 128,
@@ -45,12 +55,16 @@ enum {
 
 /** @brief A window surface of the guest: the host pbuffer, relift's window for it (NULL headless) and the size. */
 typedef struct tg64_wsurf {
-    void *surface;
-    void *window;
+    struct tg64_wsurf *next;
+    void *display, *config, *surface, *window;
     uint32_t w, h;
+    unsigned refs;
+    pthread_mutex_t read_lock;
+    void *read_gl, *read_gles;
+    uint8_t *pixels;
 } tg64_wsurf;
 
-static tg64_wsurf tg64_wsurfs[32];
+static tg64_wsurf *tg64_wsurfs;
 static pthread_mutex_t tg64_wlock = PTHREAD_MUTEX_INITIALIZER;
 
 static void *tg64_egl_fn(const char *name)
@@ -78,8 +92,245 @@ static void *tg64_relift_display(void)
     return d;
 }
 
+typedef struct tg64_egl_binding {
+    struct tg64_egl_binding *next;
+    void *display, *context, *draw, *read;
+} tg64_egl_binding;
+
+typedef struct tg64_egl_deleted {
+    struct tg64_egl_deleted *next;
+    void *display, *object;
+    bool context;
+} tg64_egl_deleted;
+
+static pthread_mutex_t tg64_egl_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_once_t tg64_egl_binding_once = PTHREAD_ONCE_INIT;
+static pthread_key_t tg64_egl_binding_key;
+static tg64_egl_binding *tg64_egl_bindings;
+static tg64_egl_deleted *tg64_egl_deleted_objects;
+
+static tg64_wsurf *tg64_window_get(void *dpy, void *s, bool remove);
+static void tg64_window_release(tg64_wsurf *ws);
+
+static bool tg64_egl_is_bound(void *dpy, void *object, bool context)
+{
+    for (const tg64_egl_binding *b = tg64_egl_bindings; object && b; b = b->next)
+        if (b->display == dpy && (context ? b->context == object : (b->draw == object || b->read == object)))
+            return true;
+    return false;
+}
+
+static bool tg64_egl_is_deleted(void *dpy, void *object, bool context)
+{
+    for (const tg64_egl_deleted *d = tg64_egl_deleted_objects; object && d; d = d->next)
+        if (d->display == dpy && d->object == object && d->context == context)
+            return true;
+    return false;
+}
+
+static uint32_t tg64_egl_destroy_native(void *dpy, void *object, bool context)
+{
+    const char *call = context ? "eglDestroyContext" : "eglDestroySurface";
+    return ((uint32_t (*)(void *, void *))tg64_egl_fn(call))(dpy, object);
+}
+
+static void tg64_egl_retire(void *terminating)
+{
+    for (tg64_egl_deleted **link = &tg64_egl_deleted_objects; *link;) {
+        tg64_egl_deleted *d = *link;
+        if (terminating ? d->display != terminating : tg64_egl_is_bound(d->display, d->object, d->context)) {
+            link = &d->next;
+            continue;
+        }
+        *link = d->next;
+        if (!terminating && !tg64_egl_destroy_native(d->display, d->object, d->context))
+            fprintf(stderr, "relift EGL: %s: could not retire unbound object %p on display %p\n",
+                    d->context ? "eglDestroyContext" : "eglDestroySurface", d->object, d->display);
+        if (!d->context)
+            tg64_window_release(tg64_window_get(d->display, d->object, true));
+        free(d);
+    }
+}
+
+static void tg64_egl_binding_exit(void *arg)
+{
+    tg64_egl_binding *b = arg;
+    pthread_mutex_lock(&tg64_egl_lock);
+    tg64_egl_binding **link = &tg64_egl_bindings;
+    while (*link != b)
+        link = &(*link)->next;
+    *link = b->next;
+    tg64_egl_retire(NULL);
+    pthread_mutex_unlock(&tg64_egl_lock);
+    free(b);
+}
+
+static void tg64_egl_binding_init(void)
+{
+    if (pthread_key_create(&tg64_egl_binding_key, tg64_egl_binding_exit))
+        tg64_fail("eglMakeCurrent", "could not allocate the guest binding key");
+}
+
+static void tg64_egl_set_binding(void *dpy, void *draw, void *read, void *ctx)
+{
+    pthread_once(&tg64_egl_binding_once, tg64_egl_binding_init);
+    tg64_egl_binding *b = pthread_getspecific(tg64_egl_binding_key);
+    if (!b && ctx) {
+        b = calloc(1, sizeof *b);
+        if (!b || pthread_setspecific(tg64_egl_binding_key, b))
+            tg64_fail("eglMakeCurrent", "could not record the guest binding");
+        b->next = tg64_egl_bindings;
+        tg64_egl_bindings = b;
+    }
+    if (b) {
+        b->display = ctx ? dpy : NULL;
+        b->draw = draw;
+        b->read = read;
+        b->context = ctx;
+    }
+    tg64_gl_context_bind(TG_GL_EGL, dpy, ctx);
+    tg64_egl_retire(NULL);
+}
+
+static uint32_t tg64_egl_reject_deleted(const char *call, void *dpy, void *object, bool context)
+{
+    fprintf(stderr, "relift EGL: %s: %s %p on display %p was already destroyed\n",
+            call, context ? "context" : "surface", object, dpy);
+    return tg64_egl_destroy_native(dpy, NULL, context);
+}
+
+static uint32_t tg64_egl_destroy_guest(void *dpy, void *object, bool context)
+{
+    pthread_mutex_lock(&tg64_egl_lock);
+    uint32_t r;
+    if (tg64_egl_is_deleted(dpy, object, context)) {
+        r = tg64_egl_reject_deleted(context ? "eglDestroyContext" : "eglDestroySurface", dpy, object, context);
+    } else if (tg64_egl_is_bound(dpy, object, context)) {
+        tg64_egl_deleted *d = malloc(sizeof *d);
+        if (!d)
+            tg64_fail(context ? "eglDestroyContext" : "eglDestroySurface", "could not defer destruction of a current object");
+        *d = (tg64_egl_deleted){ .next = tg64_egl_deleted_objects, .display = dpy, .object = object, .context = context };
+        tg64_egl_deleted_objects = d;
+        r = 1;
+    } else {
+        r = tg64_egl_destroy_native(dpy, object, context);
+        if (r && !context)
+            tg64_window_release(tg64_window_get(dpy, object, true));
+    }
+    if (r && context)
+        tg64_gl_context_destroy(TG_GL_EGL, dpy, object);
+    pthread_mutex_unlock(&tg64_egl_lock);
+    return r;
+}
+
+static uint32_t tg64_egl_make_current(void *dpy, void *draw, void *read, void *ctx)
+{
+    pthread_mutex_lock(&tg64_egl_lock);
+    uint32_t r;
+    if (tg64_egl_is_deleted(dpy, ctx, true)) {
+        r = tg64_egl_reject_deleted("eglMakeCurrent", dpy, ctx, true);
+    } else if (tg64_egl_is_deleted(dpy, draw, false) || tg64_egl_is_deleted(dpy, read, false)) {
+        void *s = tg64_egl_is_deleted(dpy, draw, false) ? draw : read;
+        r = tg64_egl_reject_deleted("eglMakeCurrent", dpy, s, false);
+    } else {
+        r = ((uint32_t (*)(void *, void *, void *, void *))tg64_egl_fn("eglMakeCurrent"))(dpy, draw, read, ctx);
+        if (r)
+            tg64_egl_set_binding(dpy, draw, read, ctx);
+    }
+    pthread_mutex_unlock(&tg64_egl_lock);
+    return r;
+}
+
 /** @brief The guest's X11 Display the guest gave EGL (a guest address), 0 for none: its windows' sizes come from it. */
 static uint64_t tg64_x_display;
+
+uint64_t tgh_eglCreateContext(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglDestroyContext(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglMakeCurrent(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglReleaseThread(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglTerminate(rl_ctx *c, uint8_t *mem);
+
+static void *tg64_egl_create_context(void *display, void *config, void *share, const int32_t *attrs)
+{
+    pthread_mutex_lock(&tg64_egl_lock);
+    void *ctx = NULL;
+    if (tg64_egl_is_deleted(display, share, true))
+        tg64_egl_reject_deleted("eglCreateContext", display, share, true);
+    else
+        ctx = ((void *(*)(void *, void *, void *, const int32_t *))tg64_egl_fn("eglCreateContext"))(display, config, share, attrs);
+    tg64_gl_context_create(TG_GL_EGL, display, ctx, share);
+    pthread_mutex_unlock(&tg64_egl_lock);
+    return ctx;
+}
+
+uint64_t tgh_eglCreateContext(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *display = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *config = (void *)(uintptr_t)tg64_ai(k, 1), *share = (void *)(uintptr_t)tg64_ai(k, 2);
+    const int32_t *attrs = tg64_ptr(k, tg64_ai(k, 3));
+    void *ctx = tg64_egl_create_context(display, config, share, attrs);
+    tg64_set_ret(c, (uint64_t)(uintptr_t)ctx);
+    return tg64_end(k);
+}
+
+uint64_t tgh_eglDestroyContext(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *display = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *ctx = (void *)(uintptr_t)tg64_ai(k, 1);
+    uint32_t r = tg64_egl_destroy_guest(display, ctx, true);
+    tg64_set_ret(c, r);
+    return tg64_end(k);
+}
+
+uint64_t tgh_eglMakeCurrent(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *display = (void *)(uintptr_t)tg64_ai(k, 0);
+    void *draw = (void *)(uintptr_t)tg64_ai(k, 1), *read = (void *)(uintptr_t)tg64_ai(k, 2);
+    void *ctx = (void *)(uintptr_t)tg64_ai(k, 3);
+    uint32_t r = tg64_egl_make_current(display, draw, read, ctx);
+    tg64_set_ret(c, r);
+    return tg64_end(k);
+}
+
+uint64_t tgh_eglReleaseThread(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    pthread_mutex_lock(&tg64_egl_lock);
+    uint32_t r = ((uint32_t (*)(void))tg64_egl_fn("eglReleaseThread"))();
+    if (r)
+        tg64_egl_set_binding(NULL, NULL, NULL, NULL);
+    pthread_mutex_unlock(&tg64_egl_lock);
+    tg64_set_ret(c, r);
+    return tg64_end(k);
+}
+
+uint64_t tgh_eglTerminate(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *display = (void *)(uintptr_t)tg64_ai(k, 0);
+    pthread_mutex_lock(&tg64_egl_lock);
+    uint32_t r = ((uint32_t (*)(void *))tg64_egl_fn("eglTerminate"))(display);
+    if (r) {
+        tg64_gl_context_terminate(TG_GL_EGL, display);
+        if (display) {
+            tg64_egl_retire(display);
+            for (tg64_egl_binding *b = tg64_egl_bindings; b; b = b->next)
+                if (b->display == display)
+                    b->display = NULL;
+        }
+    }
+    pthread_mutex_unlock(&tg64_egl_lock);
+    tg64_set_ret(c, r);
+    return tg64_end(k);
+}
 
 uint64_t tgh_eglGetDisplay(rl_ctx *c, uint8_t *mem)
 {
@@ -182,24 +433,37 @@ static void *tg64_window_surface(tg64_call *k, void *dpy, void *cfg, uint64_t xw
 {
     uint32_t w = 0, h = 0;
     tg64_x_window_size(k, xwin, &w, &h);
-    void *win = tg64_present_open(&w, &h);
-    const int32_t attrs[] = {TG64_EGL_WIDTH, (int32_t)w, TG64_EGL_HEIGHT, (int32_t)h, TG64_EGL_NONE};
-    void *s = ((void *(*)(void *, void *, const int32_t *))tg64_egl_fn("eglCreatePbufferSurface"))(dpy, cfg, attrs);
-    if (!s) {
-        tg64_present_close(win);
+    tg64_wsurf *ws = calloc(1, sizeof *ws);
+    if (!ws)
+        return NULL;
+    if (pthread_mutex_init(&ws->read_lock, NULL)) {
+        free(ws);
         return NULL;
     }
-    pthread_mutex_lock(&tg64_wlock);
-    unsigned i = 0;
-    while (i < 32 && tg64_wsurfs[i].surface)
-        i++;
-    if (i == 32) {
-        pthread_mutex_unlock(&tg64_wlock);
-        tg64_fail("eglCreateWindowSurface", "too many window surfaces");
+    ws->display = dpy;
+    ws->config = cfg;
+    if (!tg64_present_open(&w, &h, &ws->window)) {
+        fprintf(stderr, "relift EGL: could not open the guest window\n");
+        pthread_mutex_destroy(&ws->read_lock);
+        free(ws);
+        return NULL;
     }
-    tg64_wsurfs[i] = (tg64_wsurf){s, win, w, h};
+    ws->w = w;
+    ws->h = h;
+    const int32_t attrs[] = {TG64_EGL_WIDTH, (int32_t)w, TG64_EGL_HEIGHT, (int32_t)h, TG64_EGL_NONE};
+    ws->surface = ((void *(*)(void *, void *, const int32_t *))tg64_egl_fn("eglCreatePbufferSurface"))(dpy, cfg, attrs);
+    if (!ws->surface) {
+        tg64_present_close(ws->window);
+        pthread_mutex_destroy(&ws->read_lock);
+        free(ws);
+        return NULL;
+    }
+    ws->refs = 1;
+    pthread_mutex_lock(&tg64_wlock);
+    ws->next = tg64_wsurfs;
+    tg64_wsurfs = ws;
     pthread_mutex_unlock(&tg64_wlock);
-    return s;
+    return ws->surface;
 }
 
 uint64_t tgh_eglCreateWindowSurface(rl_ctx *c, uint8_t *mem)
@@ -224,20 +488,50 @@ uint64_t tgh_eglCreatePlatformWindowSurface(rl_ctx *c, uint8_t *mem)
     return tg64_end(k);
 }
 
+static tg64_wsurf *tg64_window_get(void *dpy, void *s, bool remove)
+{
+    pthread_mutex_lock(&tg64_wlock);
+    tg64_wsurf **p = &tg64_wsurfs;
+    while (*p && ((*p)->display != dpy || (*p)->surface != s))
+        p = &(*p)->next;
+    tg64_wsurf *ws = *p;
+    if (ws) {
+        if (remove)
+            *p = ws->next;
+        else
+            ws->refs++;
+    }
+    pthread_mutex_unlock(&tg64_wlock);
+    return ws;
+}
+
+static void tg64_window_release(tg64_wsurf *ws)
+{
+    if (!ws)
+        return;
+    pthread_mutex_lock(&tg64_wlock);
+    bool last = --ws->refs == 0;
+    pthread_mutex_unlock(&tg64_wlock);
+    if (!last)
+        return;
+    uint32_t (*destroy)(void *, void *) = (uint32_t (*)(void *, void *))tg64_egl_fn("eglDestroyContext");
+    if (ws->read_gl && !destroy(ws->display, ws->read_gl))
+        fprintf(stderr, "relift EGL: could not destroy the GL readback context\n");
+    if (ws->read_gles && !destroy(ws->display, ws->read_gles))
+        fprintf(stderr, "relift EGL: could not destroy the GLES readback context\n");
+    tg64_present_close(ws->window);
+    pthread_mutex_destroy(&ws->read_lock);
+    free(ws->pixels);
+    free(ws);
+}
+
 uint64_t tgh_eglDestroySurface(rl_ctx *c, uint8_t *mem)
 {
     tg64_call kk, *k = &kk;
     tg64_begin(k, c, mem);
-    void *s = (void *)(uintptr_t)tg64_ai(k, 1);
-    pthread_mutex_lock(&tg64_wlock);
-    for (unsigned i = 0; i < 32; i++)
-        if (tg64_wsurfs[i].surface == s) {
-            tg64_present_close(tg64_wsurfs[i].window);
-            tg64_wsurfs[i] = (tg64_wsurf){0};
-        }
-    pthread_mutex_unlock(&tg64_wlock);
-    uint32_t r = ((uint32_t(*)(void *, void *))tg64_egl_fn("eglDestroySurface"))((void *)(uintptr_t)tg64_ai(k, 0), s);
-    tg64_set_ret(c, (uint64_t)r);
+    void *dpy = (void *)(uintptr_t)tg64_ai(k, 0), *s = (void *)(uintptr_t)tg64_ai(k, 1);
+    uint32_t r = tg64_egl_destroy_guest(dpy, s, false);
+    tg64_set_ret(c, r);
     return tg64_end(k);
 }
 
@@ -283,34 +577,103 @@ static void tg64_dump_frame(const uint8_t *rgba, uint32_t w, uint32_t h)
     fclose(f);
 }
 
-/** @brief Shows the frame of host surface s in relift's window when it is a guest window surface with one. */
-static void tg64_swap_surface(tg64_call *k, void *s)
+static void *tg64_read_context(tg64_wsurf *ws)
 {
-    tg64_wsurf ws = {0};
-    pthread_mutex_lock(&tg64_wlock);
-    for (unsigned i = 0; i < 32; i++)
-        if (tg64_wsurfs[i].surface == s)
-            ws = tg64_wsurfs[i];
-    pthread_mutex_unlock(&tg64_wlock);
-    if (ws.surface && (ws.window || getenv("RELIFT_GL_DUMP"))) {
-        void (*read)(int, int, int, int, unsigned, unsigned, void *) =
-            (void (*)(int, int, int, int, unsigned, unsigned, void *))tg64_dlsym("libGL.so.1", "glReadPixels", "glXGetProcAddressARB");
-        if (read) {
-            uint8_t *rgba = tg64_alloc(k, (size_t)ws.w * ws.h * 4);
-            read(0, 0, (int)ws.w, (int)ws.h, TG64_GL_RGBA, TG64_GL_UNSIGNED_BYTE, rgba);
-            tg64_dump_frame(rgba, ws.w, ws.h);
-            if (ws.window)
-                tg64_present(ws.window, rgba, ws.w, ws.h);
+    uint32_t api = ((uint32_t (*)(void))tg64_egl_fn("eglQueryAPI"))();
+    if (api != TG64_EGL_OPENGL_API && api != TG64_EGL_GLES_API)
+        return NULL;
+    void **ctx = api == TG64_EGL_OPENGL_API ? &ws->read_gl : &ws->read_gles;
+    if (*ctx)
+        return *ctx;
+    int32_t attrs[] = {TG64_EGL_CONTEXT_CLIENT_VERSION, 1, TG64_EGL_NONE};
+    if (api == TG64_EGL_GLES_API) {
+        int32_t types;
+        uint32_t (*attrib)(void *, void *, int32_t, int32_t *) =
+            (uint32_t (*)(void *, void *, int32_t, int32_t *))tg64_egl_fn("eglGetConfigAttrib");
+        if (!attrib(ws->display, ws->config, TG64_EGL_RENDERABLE_TYPE, &types))
+            return NULL;
+        if (types & TG64_EGL_GLES2_BIT)
+            attrs[1] = 2;
+        else if (types & TG64_EGL_GLES3_BIT)
+            attrs[1] = 3;
+    }
+    void *(*create)(void *, void *, void *, const int32_t *) =
+        (void *(*)(void *, void *, void *, const int32_t *))tg64_egl_fn("eglCreateContext");
+    *ctx = create(ws->display, ws->config, NULL, api == TG64_EGL_GLES_API ? attrs : NULL);
+    return *ctx;
+}
+
+static bool tg64_read_surface(tg64_wsurf *ws)
+{
+    void (*read)(int, int, int, int, unsigned, unsigned, void *) =
+        (void (*)(int, int, int, int, unsigned, unsigned, void *))tg64_dlsym("libGL.so.1", "glReadPixels", "glXGetProcAddressARB");
+    void (*finish)(void) = (void (*)(void))tg64_dlsym("libGL.so.1", "glFinish", "glXGetProcAddressARB");
+    unsigned (*error)(void) = (unsigned (*)(void))tg64_dlsym("libGL.so.1", "glGetError", "glXGetProcAddressARB");
+    if (!read || !finish || !error || !ws->w || !ws->h || ws->w > INT_MAX || ws->h > INT_MAX ||
+        SIZE_MAX / 4 / ws->w < ws->h)
+        return false;
+    if (!ws->pixels) {
+        ws->pixels = malloc(4 * (size_t)ws->w * ws->h);
+        if (!ws->pixels)
+            return false;
+    }
+    void *read_ctx = tg64_read_context(ws);
+    if (!read_ctx)
+        return false;
+    void *(*current_surface)(int32_t) = (void *(*)(int32_t))tg64_egl_fn("eglGetCurrentSurface");
+    uint32_t (*make_current)(void *, void *, void *, void *) =
+        (uint32_t (*)(void *, void *, void *, void *))tg64_egl_fn("eglMakeCurrent");
+    void *dpy = ((void *(*)(void))tg64_egl_fn("eglGetCurrentDisplay"))();
+    void *ctx = ((void *(*)(void))tg64_egl_fn("eglGetCurrentContext"))();
+    void *draw = current_surface(TG64_EGL_DRAW), *old_read = current_surface(TG64_EGL_READ);
+    if (ctx)
+        finish();
+    if (!make_current(ws->display, ws->surface, ws->surface, read_ctx))
+        return false;
+    read(0, 0, (int)ws->w, (int)ws->h, TG64_GL_RGBA, TG64_GL_UNSIGNED_BYTE, ws->pixels);
+    bool ok = error() == 0;
+    return make_current(dpy ? dpy : ws->display, draw, old_read, ctx) && ok;
+}
+
+static uint32_t tg64_swap_surface(void *dpy, void *s)
+{
+    uint32_t (*swap)(void *, void *) = (uint32_t (*)(void *, void *))tg64_egl_fn("eglSwapBuffers");
+    tg64_wsurf *ws = tg64_window_get(dpy, s, false);
+    if (!ws) {
+        pthread_mutex_lock(&tg64_egl_lock);
+        uint32_t result = tg64_egl_is_deleted(dpy, s, false)
+                            ? tg64_egl_reject_deleted("eglSwapBuffers", dpy, s, false) : swap(dpy, s);
+        pthread_mutex_unlock(&tg64_egl_lock);
+        return result;
+    }
+    pthread_mutex_lock(&ws->read_lock);
+    bool capture = ws->window || getenv("RELIFT_GL_DUMP");
+    pthread_mutex_lock(&tg64_egl_lock);
+    bool deleted = tg64_egl_is_deleted(dpy, s, false);
+    bool read = !capture || (!deleted && tg64_read_surface(ws));
+    uint32_t swapped = deleted ? tg64_egl_reject_deleted("eglSwapBuffers", dpy, s, false) : swap(dpy, s);
+    pthread_mutex_unlock(&tg64_egl_lock);
+    if (!read)
+        fprintf(stderr, "relift EGL: could not read the swapped surface\n");
+    else if (capture && swapped) {
+        if (ws->window && !tg64_present(ws->window, ws->pixels, ws->w, ws->h)) {
+            fprintf(stderr, "relift EGL: the host window rejected the frame\n");
+            swapped = 0;
+        } else {
+            tg64_dump_frame(ws->pixels, ws->w, ws->h);
         }
     }
+    pthread_mutex_unlock(&ws->read_lock);
+    tg64_window_release(ws);
+    return read && swapped;
 }
 
 uint64_t tgh_eglSwapBuffers(rl_ctx *c, uint8_t *mem)
 {
     tg64_call kk, *k = &kk;
     tg64_begin(k, c, mem);
-    tg64_swap_surface(k, (void *)(uintptr_t)tg64_ai(k, 1));
-    tg64_set_ret(c, 1);
+    uint32_t r = tg64_swap_surface((void *)(uintptr_t)tg64_ai(k, 0), (void *)(uintptr_t)tg64_ai(k, 1));
+    tg64_set_ret(c, r);
     return tg64_end(k);
 }
 
@@ -516,16 +879,13 @@ enum {
     TG64_GLX_SAMPLE_BUFFERS = 100000,
     TG64_GLX_SAMPLES = 100001,
     TG64_GLX_BAD_ATTRIBUTE = 2,
-    TG64_EGL_OPENGL_API = 0x30A2,
     TG64_EGL_OPENGL_BIT = 8,
-    TG64_EGL_RENDERABLE_TYPE = 0x3040,
     TG64_EGL_RED_SIZE = 0x3024,
     TG64_EGL_GREEN_SIZE = 0x3023,
     TG64_EGL_BLUE_SIZE = 0x3022,
     TG64_EGL_ALPHA_SIZE = 0x3021,
     TG64_EGL_DEPTH_SIZE = 0x3025,
     TG64_EGL_STENCIL_SIZE = 0x3026,
-    TG64_EGL_DRAW = 0x3059,
     /** @brief Xlib: XVisualInfo on LP64 is 64 bytes, depth at 20 and class at 24; TrueColor is 4. */
     TG64_XVI_SIZE = 64,
     TG64_XVI_DEPTH = 20,
@@ -902,7 +1262,7 @@ uint64_t tgh_glXDestroyPbuffer(rl_ctx *c, uint8_t *mem)
         }
     pthread_mutex_unlock(&tg64_glx_lock);
     if (s)
-        ((uint32_t(*)(void *, void *))tg64_egl_fn("eglDestroySurface"))(tg64_relift_display(), s);
+        tg64_egl_destroy_guest(tg64_relift_display(), s, false);
     return tg64_end(k);
 }
 
@@ -926,7 +1286,7 @@ static void *tg64_glx_new_context(void *share, const int32_t *attribs)
         out[n++] = attribs[i + 1];
     }
     out[n] = TG64_EGL_NONE;
-    return ((void *(*)(void *, void *, void *, const int32_t *))tg64_egl_fn("eglCreateContext"))(tg64_relift_display(), tg64_glx_cfg(), share, out);
+    return tg64_egl_create_context(tg64_relift_display(), tg64_glx_cfg(), share, out);
 }
 
 uint64_t tgh_glXCreateContext(rl_ctx *c, uint8_t *mem)
@@ -954,7 +1314,7 @@ uint64_t tgh_glXDestroyContext(rl_ctx *c, uint8_t *mem)
 {
     tg64_call kk, *k = &kk;
     tg64_begin(k, c, mem);
-    ((uint32_t(*)(void *, void *))tg64_egl_fn("eglDestroyContext"))(tg64_relift_display(), (void *)(uintptr_t)tg64_ai(k, 1));
+    tg64_egl_destroy_guest(tg64_relift_display(), (void *)(uintptr_t)tg64_ai(k, 1), true);
     return tg64_end(k);
 }
 
@@ -997,7 +1357,7 @@ uint64_t tgh_glXMakeCurrent(rl_ctx *c, uint8_t *mem)
         __atomic_store_n(&tg64_x_display, dpy, __ATOMIC_RELEASE);
     tg64_glx_bind();
     void *s = ctx && xwin ? tg64_glx_surface(k, xwin) : NULL;
-    uint32_t r = ((uint32_t(*)(void *, void *, void *, void *))tg64_egl_fn("eglMakeCurrent"))(tg64_relift_display(), s, s, ctx);
+    uint32_t r = tg64_egl_make_current(tg64_relift_display(), s, s, ctx);
     tg64_set_ret(c, r);
     return tg64_end(k);
 }
@@ -1008,7 +1368,7 @@ uint64_t tgh_glXSwapBuffers(rl_ctx *c, uint8_t *mem)
     tg64_begin(k, c, mem);
     if (tg64_glx_trace())
         fprintf(stderr, "relift glx: glXSwapBuffers drawable 0x%llx\n", (unsigned long long)tg64_ai(k, 1));
-    tg64_swap_surface(k, tg64_glx_surface(k, tg64_ai(k, 1)));
+    tg64_swap_surface(tg64_relift_display(), tg64_glx_surface(k, tg64_ai(k, 1)));
     return tg64_end(k);
 }
 
@@ -1086,7 +1446,7 @@ uint64_t tgh_glXMakeContextCurrent(rl_ctx *c, uint8_t *mem)
         __atomic_store_n(&tg64_x_display, dpy, __ATOMIC_RELEASE);
     tg64_glx_bind();
     void *s = ctx && xwin ? tg64_glx_surface(k, xwin) : NULL;
-    uint32_t r = ((uint32_t(*)(void *, void *, void *, void *))tg64_egl_fn("eglMakeCurrent"))(tg64_relift_display(), s, s, ctx);
+    uint32_t r = tg64_egl_make_current(tg64_relift_display(), s, s, ctx);
     tg64_set_ret(c, r);
     return tg64_end(k);
 }

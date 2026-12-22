@@ -126,13 +126,12 @@ static uint8_t language(const char *locale)
     }
     return 1;
 }
-void rl_wii_settings(uint8_t sys[16384], uint8_t text[256], char region, const char *locale)
+void rl_wii_settings(uint8_t sys[16384], uint8_t text[256], char region, const char *locale, bool wide)
 {
     rl_wii_declare_settings();
     uint32_t selected = rl_setting_enum("system.language");
     if (selected)
         locale = codes[selected];
-    bool wide = rl_setting_bool("system.widescreen");
     uint8_t bar_above = rl_setting_enum("wii.sensor_bar") == 0;
     const char *area = "USA", *game = "US";
     uint8_t country = 49, code = 1;

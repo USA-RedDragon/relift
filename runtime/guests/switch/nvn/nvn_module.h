@@ -10,6 +10,9 @@
 
 /** @brief The specialization constant id of a fragment program's alpha test compare function (the translator's ALPHA_FUNC_SPEC). */
 #define ALPHA_FUNC_SPEC 0x400u
+#define VERTEX_PULL_SPEC 0x460u
+#define VERTEX_PULL_SLOTS 3u
+#define PUSH_VERTEX_RANGES 80u
 /** @brief The specialization constant id of a fragment program's own alpha to coverage, its samples (the translator's A2C_SPEC). */
 #define A2C_SPEC 0x401u
 /** @brief The A2C_SPEC value that has the program store every sample's bit (the translator's A2C_FULL). */
@@ -31,6 +34,8 @@ static inline uint32_t nvn_a2c_spec_value(uint32_t a2c, bool native)
 }
 /** @brief The specialization constant id of a Switch 1 program's SR_Y_DIRECTION, the bits of 1.0 or -1.0 (the translator's Y_DIRECTION_SPEC). */
 #define Y_DIRECTION_SPEC 0x402u
+/** @brief Fragment raster sample count for Maxwell pixel queries. */
+#define PIXLD_COUNT_SPEC 0x403u
 /** @brief The first specialization constant id of a fetch's texture kind (the translator's TEXTURE_FETCH_KIND_SPEC). */
 #define NVN_FETCH_KIND_SPEC 0x500u
 /** @brief The value of a fetch kind constant that has the program read the kind at run time (KIND_AT_RUN_TIME). */
@@ -60,12 +65,13 @@ typedef struct nvn_module {
     uint32_t user, driver;
     /** @brief Input locations (vertex attributes) the program reads. */
     uint32_t inputs;
+    uint32_t vertex_pulls;
     /** @brief Bindings of set 2 the program declares (bit n: binding n, for n < 32), and whether it has others. */
     uint32_t texture_bindings;
     bool images, other_sets;
     /** @brief The program reads or writes the compute back end's mesh buffer (set NVN_MESH_BUFFER_SET, binding NVN_MESH_BUFFER_BINDING). */
     bool mesh_buffer;
-    /** @brief Words of its trace buffer (NVN_IFACE_TRACE); 0 for a translation not in trace mode. */
+    /** @brief Words of its trace buffer (NVN_IFACE_TRACE); 0 without fault reporting or tracing. */
     uint32_t trace_words;
     /** @brief A CUDA kernel's static shared bytes (NVN_IFACE_SHARED_DECLARED), when has_shared_declared. */
     uint32_t shared_declared;
@@ -126,6 +132,7 @@ typedef struct nvn_module {
     uint32_t outputs;
     /** @brief The program writes the Layer or the ViewportIndex built-in (a geometry program's layered output). */
     bool writes_layer, writes_viewport;
+    bool span_incompatible, affine_span, span_depth_unused;
     /** @brief It has an input at a location decorated Flat (taken from the provoking vertex). */
     bool flat_inputs;
     /** @brief It reads the PrimitiveId built-in. */
@@ -158,6 +165,8 @@ typedef struct nvn_module {
     bool a2c;
     /** @brief The program reads SR_Y_DIRECTION (Y_DIRECTION_SPEC). */
     bool y_direction;
+    /** @brief The program queries raster sample count or positions (PIXLD_COUNT_SPEC). */
+    bool pixld_count;
     /** @brief Its interface records (nvn_shader_iface), as many as the translation has. */
     nvn_iface_rec *recs;
     uint32_t nrecs;
@@ -173,6 +182,8 @@ typedef struct nvn_module {
     uint32_t nvariants;
     /** @brief For a fragment program: 0 not checked yet, 1 some input is not a 32-bit float scalar or vector, 2 all are. */
     uint8_t float_inputs;
+    /** @brief The fragment reads raster X/Y or cannot prove that it reads only Z/W. */
+    bool reads_frag_coord;
 } nvn_module;
 
 
@@ -182,6 +193,8 @@ typedef struct nvn_module {
  * has none.
  */
 bool nvn_spirv_stage(const uint32_t *w, size_t n, int *stage);
+nvn_shader_id nvn_module_tess_for(nvn_module *module, uint32_t parameters);
+uint32_t *nvn_spirv_tess_modes(const uint32_t *words, size_t n, uint32_t parameters, size_t *out_n);
 
 /**
  * @brief Whether the SPIR-V w (n words) can write guest memory: a store, a memory copy or an atomic that writes,
@@ -317,6 +330,7 @@ uint64_t nvn_module_handles_made(void);
  * remade here, and the same handle always gets the same id. 0 when memory runs out.
  */
 nvn_shader_id nvn_module_wrap(VkShaderModule m);
+bool nvn_module_spans(nvn_shader_id id, bool affine, bool require_unused_depth);
 
 
 /**

@@ -41,7 +41,7 @@
 #define RL_PPC_TRAP_ALIGNMENT 0x600u
 /** @brief Floating-point unavailable on Gekko: MSR[FP] clear. */
 #define RL_PPC_TRAP_FP_UNAVAILABLE 0x800u
-#define RL_PPC_SPRS 65u
+#define RL_PPC_SPRS 68u
 /** @brief X(slot, name, SPR number) for each plain supervisor SPR slot of rl_ctx.spr. */
 #define RL_PPC_SPR_SLOTS(X) \
     X(0, srr0, 26) \
@@ -108,7 +108,10 @@
     X(61, ictc, 1019) \
     X(62, thrm1, 1020) \
     X(63, thrm2, 1021) \
-    X(64, thrm3, 1022)
+    X(64, thrm3, 1022) \
+    X(65, asr, 280) \
+    X(66, usda, 943) \
+    X(67, sda, 959)
 
 /** @brief Generations of the reservation monitors, one per hashed 16-byte granule (as the arm64 layer's rl_excl_gen). */
 #define RL_PPC_EXCL_GENS 65536u
@@ -357,6 +360,8 @@ RL_RUNTIME_API uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem);
 static inline rl_fn rl_find(const rl_ctx *c, uint64_t target)
 {
 #if defined(RL_CODE_WINDOWS)
+    if (RL_UNLIKELY(!rl_code_win))
+        return NULL;
     uint64_t i = (rl_code_index(target) - c->disp_lo) >> RL_PPC_CODE_SHIFT;
 #else
     uint64_t i = (target - c->disp_lo) >> RL_PPC_CODE_SHIFT;

@@ -1,46 +1,29 @@
-# The in-browser C toolchain: clang, wasm-ld and a wasm32-wasip1 sysroot, built
-# from LLVM source as WebAssembly modules (scripts/toolchain/llvm-wasm).
-#
-# This is the ONE exception to the 15-minute rule for CI jobs. Jacob's words:
-# "Build our own from the start. It's the ONLY exception to the 15 minute rule,
-# made bearable by making it only run when the llvm version needs a rare update
-# or the rare bug fix. So build it locally first and get it proven then add it
-# to CI after in a low risk way."
-#
-# So it runs only when the pin file or the build scripts change, or by hand. A
-# stage is a job with its own cache of the work directory, so a job that hits
-# the six-hour limit or fails is re-run and resumes (build.sh skips finished
-# stages and ninja continues). The archive is published as a draft Release of
-# its own, tag toolchain-llvm-wasm-<llvm>-r<N>, never with the runtime, CLI or launcher.
+# Build our pinned LLVM as WebAssembly. LLVM compilation is the only job
+# allowed past 15 minutes, and only pin/patch changes on main start it.
+# A release tag only packages the exact cached inputs; it never starts LLVM.
 name: LLVM wasm toolchain
 
 on:
   push:
     branches: [main]
+    tags: ["toolchain-llvm-wasm-v*"]
     paths:
-      - scripts/toolchain/llvm-wasm/**
-      - scripts/ci/release_manifest.py
-      - .github/workflows/llvm-wasm.yaml
-  workflow_dispatch:
-    inputs:
-      publish:
-        description: Create the draft Release when the build and the smoke test pass
-        type: boolean
-        default: false
+      - scripts/toolchain/llvm-wasm/pins.env
+      - scripts/toolchain/llvm-wasm/patches/*.patch
 
 permissions:
   contents: read
 
 concurrency:
-  group: llvm-wasm
+  group: llvm-wasm-${{ github.ref }}
   cancel-in-progress: false
 
 env:
   WORK: ${{ github.workspace }}/llvm-wasm-work
 
 jobs:
-  native:
-    name: Bootstrap clang and lld (native)
+  build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
@@ -49,85 +32,46 @@ jobs:
           persist-credentials: false
       - id: key
         run: echo "hash=${{ hashFiles('scripts/toolchain/llvm-wasm/**') }}" >>"$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: llvm-wasm-work
-          key: llvm-wasm-native-${{ steps.key.outputs.hash }}
-          restore-keys: llvm-wasm-native-
-      - run: scripts/toolchain/llvm-wasm/build.sh "$WORK" fetch native
+          key: llvm-wasm-v2-${{ steps.key.outputs.hash }}
+          restore-keys: llvm-wasm-v2-${{ steps.key.outputs.hash }}-partial-
+      - id: compile
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: scripts/toolchain/llvm-wasm/build.sh "$WORK" fetch native sysroot libcxx wasm
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: always()
+        if: steps.compile.outcome == 'success'
         with:
           path: llvm-wasm-work
-          key: llvm-wasm-native-${{ steps.key.outputs.hash }}
-
-  sysroot:
-    name: wasi-libc, compiler-rt and libc++
-    needs: native
-    runs-on: ubuntu-latest
-    timeout-minutes: 350
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - id: key
-        run: echo "hash=${{ hashFiles('scripts/toolchain/llvm-wasm/**') }}" >>"$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: llvm-wasm-work
-          key: llvm-wasm-sysroot-${{ steps.key.outputs.hash }}
-          restore-keys: |
-            llvm-wasm-sysroot-
-            llvm-wasm-native-${{ steps.key.outputs.hash }}
-      - run: scripts/toolchain/llvm-wasm/build.sh "$WORK" fetch native sysroot libcxx
+          key: llvm-wasm-v2-${{ steps.key.outputs.hash }}
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: always()
+        if: ${{ failure() && steps.compile.outcome == 'failure' }}
         with:
           path: llvm-wasm-work
-          key: llvm-wasm-sysroot-${{ steps.key.outputs.hash }}
-
-  wasm:
-    name: clang and wasm-ld as WebAssembly
-    needs: sysroot
-    runs-on: ubuntu-latest
-    timeout-minutes: 350
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - id: key
-        run: echo "hash=${{ hashFiles('scripts/toolchain/llvm-wasm/**') }}" >>"$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: llvm-wasm-work
-          key: llvm-wasm-wasm-${{ steps.key.outputs.hash }}
-          restore-keys: |
-            llvm-wasm-wasm-
-            llvm-wasm-sysroot-${{ steps.key.outputs.hash }}
-      - run: scripts/toolchain/llvm-wasm/build.sh "$WORK" fetch native sysroot libcxx wasm
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: always()
-        with:
-          path: llvm-wasm-work
-          key: llvm-wasm-wasm-${{ steps.key.outputs.hash }}
+          key: llvm-wasm-v2-${{ steps.key.outputs.hash }}-partial-${{ github.run_id }}-${{ github.run_attempt }}
 
   pack:
-    name: Pack, smoke test and publish
-    needs: wasm
+    needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || startsWith(github.ref, 'refs/tags/toolchain-llvm-wasm-v')) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: write
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Require a verified annotated tag on this commit
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/release-extras.sh verify-tag "$GITHUB_REF_NAME"
       - id: key
         run: echo "hash=${{ hashFiles('scripts/toolchain/llvm-wasm/**') }}" >>"$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: llvm-wasm-work
-          key: llvm-wasm-wasm-${{ steps.key.outputs.hash }}
+          key: llvm-wasm-v2-${{ steps.key.outputs.hash }}
           fail-on-cache-miss: true
       - run: scripts/toolchain/llvm-wasm/build.sh "$WORK" pack
       - name: The packed toolchain compiles, links and runs a C program in Node
@@ -135,25 +79,66 @@ jobs:
           mkdir unpacked
           zstd -dc "$WORK"/out/release/*.tar.zst | tar -x -C unpacked
           scripts/toolchain/llvm-wasm/smoke.sh unpacked/relift-llvm-wasm smoke
-      - name: Write the release manifest and SHA256SUMS
+      - name: Assemble the independently versioned release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          MIRROR_BASE: ${{ vars.MIRROR_BASE }}
         run: |
+          : "${MIRROR_BASE:?Set the public component mirror URL}"
           . scripts/toolchain/llvm-wasm/pins.env
-          python3 -I scripts/ci/release_manifest.py --tag "toolchain-llvm-wasm-$LLVM_VERSION-r$TOOLCHAIN_REVISION" \
-            --dir "$WORK/out/release" --github-base "https://github.com/$GITHUB_REPOSITORY/releases/download"
+          out=$WORK/out/release
+          version=${GITHUB_REF_NAME#toolchain-llvm-wasm-v}
+          mv "$out/relift-llvm-wasm-$LLVM_VERSION-r$TOOLCHAIN_REVISION.tar.zst" "$out/relift-llvm-wasm-$version.tar.zst"
+          python3 -I scripts/ci/release_manifest.py --tag "$GITHUB_REF_NAME" --dir "$out" \
+            --llvm-version "$LLVM_VERSION" --llvm-revision "$TOOLCHAIN_REVISION" \
+            --github-base "https://github.com/$GITHUB_REPOSITORY/releases/download" --mirror-base "$MIRROR_BASE"
+          (cd "$out" && sha256sum --check --quiet SHA256SUMS)
+      - name: Reject Wii common keys in every toolchain release file
+        timeout-minutes: 10
+        run: bash scripts/ci/keyguard.sh "$WORK/out/release"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: relift-llvm-wasm
           path: llvm-wasm-work/out/release/*
           if-no-files-found: error
-      - name: Draft the Release of this toolchain version
-        if: github.event_name == 'workflow_dispatch' && inputs.publish
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    needs: pack
+    if: startsWith(github.ref, 'refs/tags/toolchain-llvm-wasm-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: relift-llvm-wasm
+          path: dist
+      - name: Stage the signed mirror copy
+        env:
+          MANIFEST_SIGNING_KEY: ${{ secrets.MANIFEST_SIGNING_KEY }}
+          MANIFEST_PUBLIC_KEY_HEX: ${{ vars.MANIFEST_PUBLIC_KEY_HEX }}
+          MIRROR_BASE: ${{ vars.MIRROR_BASE }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          (cd dist && sha256sum --check --quiet SHA256SUMS)
+          scripts/ci/release-extras.sh stage-mirror "$GITHUB_REF_NAME" dist
+      - name: Attach the verified package to the existing tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          . scripts/toolchain/llvm-wasm/pins.env
-          tag="toolchain-llvm-wasm-$LLVM_VERSION-r$TOOLCHAIN_REVISION"
-          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --latest=false \
-            --title "relift in-browser LLVM $LLVM_VERSION (r$TOOLCHAIN_REVISION)" \
-            --notes "clang, wasm-ld and a wasm32-wasip1 sysroot as WebAssembly. Toolchain only; runtime, CLI and launcher releases are separate." \
-            "$WORK"/out/release/*
+          scripts/ci/release-extras.sh notes "$GITHUB_REF_NAME" scripts/toolchain/llvm-wasm > "$RUNNER_TEMP/notes.md"
+          flags=(--latest=false)
+          if [[ $GITHUB_REF_NAME == toolchain-llvm-wasm-v*-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}" dist/manifest.json \
+            dist/manifest.json.sig dist/SHA256SUMS dist/relift-llvm-wasm-*.tar.zst

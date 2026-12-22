@@ -25,6 +25,7 @@
 #include "rdp_device.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <set>
@@ -38,6 +39,8 @@
 #define RL_PRDP_CACHE_FRAMES 300u
 
 namespace {
+
+constexpr char variants_name[] = "rdp-variants.txt";
 
 /** @brief A compute pipeline's shader (by the FNV-1a hash of its SPIR-V) and specialization constants. */
 struct Variant {
@@ -60,7 +63,6 @@ struct Warm {
     std::set<Variant> known, seen;
     std::set<uint64_t> warmed;
     std::vector<std::thread> threads;
-    char path[4096] = {};
     bool dirty = false;
 };
 
@@ -198,7 +200,7 @@ void parse_variants(const char *text, std::set<Variant> &out)
 void save_variants()
 {
     std::lock_guard<std::mutex> l(g_warm.lock);
-    if (!g_warm.dirty || !g_warm.path[0])
+    if (!g_warm.dirty || !rl_n64_cache_writable())
         return;
     std::set<Variant> all = g_warm.known;
     all.insert(g_warm.seen.begin(), g_warm.seen.end());
@@ -213,7 +215,7 @@ void save_variants()
         }
         text += '\n';
     }
-    if (rl_n64_write_file(g_warm.path, reinterpret_cast<const uint8_t *>(text.data()), text.size())) {
+    if (rl_n64_cache_store(variants_name, reinterpret_cast<const uint8_t *>(text.data()), text.size())) {
         g_warm.known = all;
         g_warm.dirty = false;
     }
@@ -229,16 +231,10 @@ void hook_device(Vulkan::Context &context)
     table.vkCreateShaderModule = hook_module;
     table.vkCreateComputePipelines = hook_pipelines;
     parse_variants(rl_n64_rdp_variants, g_warm.known);
-    if (rl_n64_cache_path(g_warm.path, sizeof g_warm.path, "rdp-variants.txt")) {
-        if (FILE *f = std::fopen(g_warm.path, "rb")) {
-            std::string text;
-            char buf[4096];
-            size_t n;
-            while ((n = std::fread(buf, 1, sizeof buf, f)) > 0)
-                text.append(buf, n);
-            std::fclose(f);
-            parse_variants(text.c_str(), g_warm.known);
-        }
+    size_t size;
+    if (uint8_t *data = rl_n64_cache_load(variants_name, &size)) {
+        parse_variants(reinterpret_cast<const char *>(data), g_warm.known);
+        std::free(data);
     }
 }
 
@@ -269,8 +265,7 @@ struct Renderer {
     std::vector<uint8_t> picture;
     uint32_t width = 0, height = 0;
     bool fresh = false;
-    /** The pipeline cache file, empty for none; the size last saved; frames until the next look. */
-    char cache[4096] = {};
+    char cache[96] = {};
     size_t cache_saved = 0;
     unsigned cache_wait = RL_PRDP_CACHE_FRAMES;
 
@@ -280,7 +275,7 @@ struct Renderer {
 /** @brief Saves the device's pipeline cache when it grew since the last save. */
 void save_cache(Renderer *r)
 {
-    if (!r->cache[0])
+    if (!rl_n64_cache_writable())
         return;
     size_t size = r->device.get_pipeline_cache_size();
     if (size <= r->cache_saved)
@@ -288,7 +283,7 @@ void save_cache(Renderer *r)
     std::vector<uint8_t> data(size);
     if (!r->device.get_pipeline_cache_data(data.data(), size))
         return;
-    if (rl_n64_write_file(r->cache, data.data(), size))
+    if (rl_n64_cache_store(r->cache, data.data(), size))
         r->cache_saved = size;
 }
 
@@ -306,21 +301,13 @@ Renderer::~Renderer()
 void load_cache(Renderer *r)
 {
     const VkPhysicalDeviceProperties &p = r->device.get_gpu_properties();
-    char name[96];
-    std::snprintf(name, sizeof name, "vulkan-pipelines-%04x-%08x-%08x.bin", unsigned(p.vendorID), unsigned(p.deviceID),
-                  unsigned(p.driverVersion));
-    std::vector<uint8_t> data;
-    if (rl_n64_cache_path(r->cache, sizeof r->cache, name)) {
-        if (FILE *f = std::fopen(r->cache, "rb")) {
-            uint8_t buf[65536];
-            size_t n;
-            while ((n = std::fread(buf, 1, sizeof buf, f)) > 0)
-                data.insert(data.end(), buf, buf + n);
-            std::fclose(f);
-        }
-    }
-    r->device.init_pipeline_cache(data.empty() ? nullptr : data.data(), data.size());
-    r->cache_saved = data.size();
+    std::snprintf(r->cache, sizeof r->cache, "vulkan-pipelines-%04x-%08x-%08x.bin", unsigned(p.vendorID),
+                  unsigned(p.deviceID), unsigned(p.driverVersion));
+    size_t size;
+    uint8_t *data = rl_n64_cache_load(r->cache, &size);
+    r->device.init_pipeline_cache(size ? data : nullptr, size);
+    std::free(data);
+    r->cache_saved = size;
 }
 
 void command(void *user, const uint32_t *words, unsigned count)

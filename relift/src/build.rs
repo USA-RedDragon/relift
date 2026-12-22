@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use relift_analyze::{EntryKind, Insn, Outline, Progress};
-use relift_build::{COLD_SCRIPT, Compile, Event, Plan};
+use relift_build::{BuildOptions, COLD_SCRIPT, Compile, Event, Plan};
 use relift_cpu_arm64::cpu::Cpu;
 use relift_cpu_arm64::frontend::Arm64;
 use relift_guest::{Frontend, Root, RootKind};
@@ -25,13 +25,10 @@ use crate::ui::Ui;
 
 mod web;
 
-/// The runtime sources this binary was built beside, used when the
-/// `runtime-dir` setting is empty.
-pub(crate) const RUNTIME_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../runtime");
-
-/// The runtime sources this relift was built with, packed
-/// ([`crate::runtime_pack`]): the default when [`RUNTIME_DIR`] is not there.
+/// The runtime sources embedded for use outside a development checkout.
 pub(crate) const RUNTIME_PACK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/runtime.pack"));
+const HAS_EMBEDDED_RUST_NOTICES: bool =
+    !include_bytes!(concat!(env!("OUT_DIR"), "/cli-RUST-NOTICES.txt")).is_empty();
 
 fn read_toml(path: &Path) -> Result<toml::Table, BoxError> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -432,12 +429,11 @@ fn emit_modules(
             cond: format!("(!rl_switch_hooked[{j}] || rl_indirect(c, $target) == $function)"),
         })
         .collect();
+    let hot_list = crate::hot::HotList::load(settings)?;
     let mut analyses = Vec::with_capacity(placed.len());
     for (i, (p, &row)) in placed.iter().zip(&rows).enumerate() {
         let module = module_with_hints(p, hints);
-        ui.begin(row, "discover");
         let mut lifting = false;
-        let mut found = 0;
         let mine = fpsr.slots_of(p);
         let visit = |f: &relift_analyze::Function| fpsr.visit(&module, &mine, f);
         let original = stage.originals[i].clone().map(|nso| {
@@ -450,24 +446,26 @@ fn emit_modules(
                 hints,
             )
         });
-        let analyzed = stage.analyze(
-            &cpu,
-            i,
-            &Input {
-                module: &module,
-                original: original.as_ref(),
+        let analyzed = crate::ui::discover_events(
+            ui,
+            row,
+            "discover",
+            "",
+            |mut send| {
+                stage.analyze(
+                    &cpu,
+                    i,
+                    &Input {
+                        module: &module,
+                        original: original.as_ref(),
+                    },
+                    &mut send,
+                    &visit,
+                )
             },
-            &mut |event| match event {
+            |ui, event| match event {
                 Progress::Found { entries, .. } => {
-                    found = entries;
-                    ui.update(
-                        row,
-                        Metrics {
-                            done: entries as u64,
-                            unit: "functions found",
-                            ..Metrics::default()
-                        },
-                    );
+                    crate::ui::Discovery::new(entries as u64, "functions found").render(ui, row);
                 }
                 Progress::Lifted {
                     done,
@@ -491,7 +489,6 @@ fn emit_modules(
                     );
                 }
             },
-            &visit,
         )?;
         let Analyzed {
             layout,
@@ -504,7 +501,9 @@ fn emit_modules(
             )));
         }
         if !lifting {
-            ui.done(row, Line::new().text(noun(found as u64, "function")));
+            let found = layout.functions.len() as u64;
+            crate::ui::Discovery::new(found, "functions found").render(ui, row);
+            ui.done(row, Line::new().text(noun(found, "function")));
             ui.begin(row, "lift");
         }
         analyses.push((module, layout, visits));
@@ -512,14 +511,14 @@ fn emit_modules(
     let mut plans: Vec<Option<(ModulePlan, Vec<String>)>> = Vec::with_capacity(placed.len());
     for (j, (p, (module, layout, _))) in placed.iter().zip(&analyses).enumerate() {
         plans.push(if stage.needs_plan(j) {
-            let known_overrides: BTreeMap<u64, String> = layout
-                .functions
-                .keys()
-                .filter_map(|&a| {
-                    Some((a, program::known(module.bytes_at(a)?)?.host_fn.to_string()))
-                })
-                .collect();
-            Some(stage.plan(&cpu, j, module, &p.nso.build_id, layout, &known_overrides)?)
+            Some(stage.plan(
+                &cpu,
+                j,
+                module,
+                &p.nso.build_id,
+                layout,
+                settings.emit.cold && settings.emit.exec != "native" && !table_only(),
+            )?)
         } else {
             None
         });
@@ -631,6 +630,20 @@ fn emit_modules(
             .filter(|&k| !swapped.contains(&all[k].entry))
             .collect();
         let heads: Vec<relift_emit::Head> = keep.iter().map(|&k| head(all[k])).collect();
+        let hot_groups = hot_list.as_ref().map_or_else(Vec::new, |list| {
+            let candidates: Vec<_> = keep
+                .iter()
+                .zip(&heads)
+                .map(|(&k, h)| crate::hot::Candidate {
+                    entry: h.entry,
+                    name: &h.name,
+                    span: h.span,
+                    calls: all[k].calls.iter().map(|c| c.0).collect(),
+                })
+                .collect();
+            list.groups(&p.name, p.base, &candidates, kib(settings.emit.shard_kib))
+        });
+        let group_slices: Vec<_> = hot_groups.iter().map(Vec::as_slice).collect();
         let mut overrides: Vec<relift_emit::Override> = layout
             .functions
             .keys()
@@ -763,7 +776,7 @@ fn emit_modules(
             store: Some(&store),
         };
         let (undefined, written) = with_writers(&mut |write| {
-            relift_emit::emit_reusing(
+            relift_emit::emit_reusing_grouped(
                 &cpu,
                 &from,
                 &overrides,
@@ -785,6 +798,7 @@ fn emit_modules(
                     entry_guard: guard.is_some(),
                     ..relift_emit::Options::default()
                 },
+                &group_slices,
                 &mut |d, total| {
                     ui.update(
                         row,
@@ -867,6 +881,7 @@ fn emit_modules(
                 heads: &heads_by,
                 overrides: &overrides,
                 hot_unit: &unit,
+                plan: &plan,
                 dir: &dir,
                 window,
                 shard_bytes: kib(settings.emit.shard_kib),
@@ -1008,7 +1023,7 @@ fn emit_function<'a>(
 /// `.bss` ([`COLD_SCRIPT`]): on x86-64 ELF, where hot code reaches its data
 /// and the runtime's only within 2 GiB, so the cold copy must not sit
 /// between them.
-const COLD_FAR: bool =
+pub(crate) const COLD_FAR: bool =
     cfg!(target_arch = "x86_64") && !cfg!(windows) && !cfg!(target_vendor = "apple");
 
 /// What [`emit_cold`] takes of one module.
@@ -1024,6 +1039,7 @@ struct ColdModule<'a> {
     /// The hot unit's overrides.
     overrides: &'a [relift_emit::Override],
     hot_unit: &'a str,
+    plan: &'a ModulePlan,
     /// The module's C directory; the cold copy goes in its `cold`.
     dir: &'a Path,
     window: u64,
@@ -1115,7 +1131,9 @@ fn emit_cold(
         relift_analyze::lift_each(cpu, module, &group, &mut |_, f| {
             let k = ks[n];
             n += 1;
-            sink(k, &emit_function(f, &heads[k], &raw));
+            let mut body = emit_function(f, &heads[k], &raw);
+            m.plan.cold.apply(&mut body);
+            sink(k, &body);
         });
     };
     let unit = format!("rl_cold_{i}_{}", c_ident(&p.name));
@@ -1150,6 +1168,8 @@ fn emit_cold(
                 module_base: p.base,
                 window: m.window,
                 enter_anywhere: Some(u64::MAX),
+                hooks: m.plan.cold.hooks.clone(),
+                alternatives: m.plan.cold.alternatives.clone(),
                 calls: calls.clone(),
                 entry_ranges: true,
                 piece_syms: false,
@@ -1382,14 +1402,19 @@ pub(crate) fn memory_pools(compiles: &mut [Compile], jobs: u32) -> Vec<(String, 
     pools
 }
 
-/// The C compiler command: the configured or `PATH` clang, else `zig cc`
-/// from the configured or `PATH` zig.
 pub(crate) fn c_compiler(t: &crate::settings::Toolchain) -> Result<Vec<String>, BoxError> {
-    if let Some(clang) = tool(&t.clang, "clang") {
-        return Ok(vec![clang.display().to_string()]);
+    if !t.clang.as_os_str().is_empty() {
+        return Ok(vec![relift_build::compiler_path(&t.clang)?]);
     }
-    let zig = tool(&t.zig, "zig").ok_or("no clang or zig on PATH")?;
-    Ok(vec![zig.display().to_string(), "cc".into()])
+    if let Some(zig) = tool(&t.zig, "zig") {
+        let mut cc = vec![relift_build::compiler_path(&zig)?, "cc".into()];
+        if cfg!(target_os = "macos") {
+            cc.extend(macos_sdk_flags().into_iter().flatten());
+        }
+        return Ok(cc);
+    }
+    let clang = relift_build::find_tool("clang").ok_or("no clang or zig on PATH")?;
+    Ok(vec![relift_build::compiler_path(&clang)?])
 }
 
 /// The glibc the pinned SDK was built for (`runtime/tools/linux-sdk.sh`
@@ -1406,17 +1431,7 @@ pub(crate) fn pinned_glibc(cache_root: &Path) -> Option<String> {
     (!v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == '.')).then(|| v.to_string())
 }
 
-/// The optimization of lifted C in a release build: `relift build` for this
-/// host or for any `--target`, and the packages made from it (AppImage,
-/// macOS app, APK, iOS app, Windows program). A release build is made
-/// rarely and kept, so it pays for the smaller, faster code: a Nintendo DS
-/// game's 650 lifted files hold 469 MB of x86-64 code at -O2 against 898 MB
-/// at -O0, and run 3000 frames in 21.2 s against 27.4 s, for 4660 CPU
-/// seconds of compiling against 1040 at -O0 and 4150 at -O1. A dev build
-/// (`relift run`, `relift build --dev`) compiles lifted C at its guest's
-/// own choice, the `LIFTED_OPT` of each guest module, which favors compile
-/// time.
-pub(crate) const RELEASE_LIFTED_OPT: &str = "-O2";
+pub(crate) use relift_cli_defaults::RELEASE_LIFTED_OPT;
 
 /// The architecture flag that lets the compiler lower the guest's RCpc
 /// acquire loads (LDAPR) to the host's LDAPR instead of LDAR, which costs up
@@ -1477,7 +1492,7 @@ pub(crate) fn release_compiler(settings: &Settings) -> Result<Vec<String>, BoxEr
         )
     {
         return Ok(vec![
-            zig.display().to_string(),
+            relift_build::compiler_path(&zig)?,
             "cc".into(),
             "-target".into(),
             format!("{}-linux-gnu.{v}", std::env::consts::ARCH),
@@ -1495,9 +1510,42 @@ fn cc_name(cc: &[String]) -> String {
     cc.iter().map(stem).collect::<Vec<_>>().join(" ")
 }
 
+pub(crate) fn managed_tool(name: &str) -> Option<PathBuf> {
+    let key = match name {
+        "llvm-profdata" => "RELIFT_LLVM_PROFDATA",
+        "zig" => "RELIFT_ZIG",
+        "ninja" => "RELIFT_NINJA",
+        "appimagetool" => "RELIFT_APPIMAGETOOL",
+        _ => return None,
+    };
+    std::env::var_os(key)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+}
+
+fn macos_sdk_flags() -> Option<[String; 3]> {
+    let out = relift_proc::command("xcrun")
+        .args(["--sdk", "macosx", "--show-sdk-path"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let path = std::str::from_utf8(&out.stdout).ok()?.trim();
+    let sdk = Path::new(path);
+    let frameworks = sdk.join("System/Library/Frameworks");
+    (sdk.is_absolute() && frameworks.is_dir()).then(|| {
+        [
+            "-isysroot".into(),
+            path.into(),
+            format!("-F{}", frameworks.display()),
+        ]
+    })
+}
+
 pub(crate) fn tool(setting: &Path, name: &str) -> Option<PathBuf> {
     if setting.as_os_str().is_empty() {
-        relift_build::find_tool(name)
+        managed_tool(name).or_else(|| relift_build::find_tool(name))
     } else {
         Some(setting.to_path_buf())
     }
@@ -1592,6 +1640,7 @@ pub fn check_toolchain(settings: &Settings) -> Result<(), BoxError> {
 /// into the lifting child: it lifts and emits, writes the record of what it
 /// emitted to the named file and exits. Not a setting (no `RELIFT_` prefix).
 const EMIT_RECORD: &str = "_RELIFT_EMIT_RECORD";
+const EMIT_DAV1D_ASM: &str = "_RELIFT_EMIT_DAV1D_ASM";
 
 /// The entry list the lifting child writes into the build directory
 /// ([`entries_line`]).
@@ -1689,14 +1738,13 @@ impl EmitRecord {
 /// Makes a build without `--cpu` use the CPU the project last built for
 /// ([`crate::cpu::sticky`]), and returns a note when the choice changes.
 /// A folder that is no project yet is left alone.
-pub fn keep_cpu(settings: &mut Settings) -> Result<Option<String>, BoxError> {
+pub fn keep_cpu(settings: &mut Settings, explicit: bool) -> Result<Option<String>, BoxError> {
     let Ok((_, out)) = project_out(settings) else {
         return Ok(None);
     };
     if !out.parent().is_some_and(Path::exists) {
         return Ok(None);
     }
-    let explicit = std::env::args().any(|a| a == "--cpu" || a.starts_with("--cpu="));
     let (cpu, note) = crate::cpu::sticky(&out, &settings.cpu, explicit)?;
     settings.cpu = cpu;
     Ok(note)
@@ -1704,15 +1752,14 @@ pub fn keep_cpu(settings: &mut Settings) -> Result<Option<String>, BoxError> {
 
 /// The project's name and its host build directory.
 pub(crate) fn project_out(settings: &Settings) -> Result<(String, PathBuf), BoxError> {
-    let name = crate::paths::canonical(".")?
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "project".into());
+    let name =
+        crate::import::cache_project_name(Path::new("."))?.unwrap_or_else(|| "project".into());
     let root = cache_root(settings)?;
     std::fs::create_dir_all(&root)?;
     let root = crate::paths::canonical(root)?;
     check_project_dir(&root, &name)?;
-    let out = root.join("projects").join(&name).join("build").join("host");
+    let slot = crate::import::project_cache_slot(&root, Path::new("."), &name, true)?;
+    let out = root.join(slot).join("build/host");
     Ok((name, out))
 }
 
@@ -1728,7 +1775,13 @@ pub(crate) fn check_project_dir(root: &Path, name: &str) -> Result<(), BoxError>
     let others: Vec<String> = match std::fs::read_dir(&projects) {
         Ok(rd) => rd
             .filter_map(Result::ok)
-            .filter(|e| e.path().is_dir())
+            .filter(|e| {
+                let project = e.path();
+                let import = project.join("import");
+                project.join("build").is_dir()
+                    || std::fs::read_dir(&import)
+                        .map_or_else(|_| import.is_dir(), |mut files| files.next().is_some())
+            })
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect(),
         Err(_) => return Ok(()),
@@ -1755,14 +1808,28 @@ fn uses_shared_fonts(nso: &Nso) -> bool {
         .is_some_and(|b| b.windows(5).any(|w| w == b"pl:u\0"))
 }
 
-/// Puts the runtime screens' font (crate::switch::fonts::menu_font) in `dir/fonts`,
-/// beside the program; every guest's build carries it.
+/// Puts the runtime's standard JIS subset beside the program in `dir/fonts`.
+/// Older runtimes lack this asset, so keep the pinned source builder for them.
 ///
 /// # Errors
 ///
 /// The font cannot be fetched or made: a build without it could not show a
 /// game's name from its own data.
 pub fn menu_font(settings: &Settings, dir: &Path) -> Result<PathBuf, BoxError> {
+    use sha2::Digest;
+    let asset = runtime_dir(settings)?.join("assets/settings/0.ttf");
+    if asset.try_exists()? {
+        let font = std::fs::read(&asset)?;
+        let digest = sha2::Sha256::digest(&font);
+        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        if hex != "21f20ea20182aafa34f1f0e454b6d613e8170cc38dd15f7543774718e4b5647c" {
+            return Err(format!("{}: wrong settings font SHA-256", asset.display()).into());
+        }
+        let out = dir.join(crate::switch::fonts::DIR);
+        std::fs::create_dir_all(&out)?;
+        relift_cache::write_if_changed(&out.join("0.ttf"), &font)?;
+        return Ok(out);
+    }
     crate::switch::fonts::menu_font(&cache_root(settings)?, dir).map_err(|e| {
         format!(
             "the settings screen's font (Noto Sans CJK JP, fetched once into the cache by its pinned hash): {e}"
@@ -2021,6 +2088,9 @@ fn lift_and_emit(
         crate::game_settings::take_defaults(Path::new("relift.toml"), &mut doc.settings.runtime)?;
     crate::kind::stamp(&mut doc)?;
     crate::cpu::stamp(&mut doc, settings, !touchpad)?;
+    if let Ok(mode) = std::env::var(EMIT_DAV1D_ASM) {
+        doc.other.insert("dav1d_asm".into(), mode.into());
+    }
     let info_c = cdir.join(crate::info::C_FILE);
     relift_cache::write_if_changed(
         &info_c,
@@ -2146,7 +2216,7 @@ fn lift_and_emit(
             mod_memory_mib: &stage
                 .bundled
                 .iter()
-                .map(|b| b.extra_memory_mib)
+                .map(|b| b.extra_memory_mib.clone())
                 .collect::<Vec<_>>(),
         },
         &units,
@@ -2196,19 +2266,14 @@ use std::env::current_exe as lift_executable;
 /// Runs the lift and emit in a child relift (this executable, the same
 /// arguments, [`EMIT_RECORD`] set), so the memory they use is gone before
 /// the compilers start, and reads back what it emitted.
-fn lift_in_child(out: &Path) -> Result<EmitRecord, BoxError> {
-    if !Path::new("relift.toml").is_file() {
-        return Err(
-            "relift.toml: not found in this folder; run `relift import <dump>` here first, or change to the project folder"
-                .into(),
-        );
-    }
+fn lift_in_child(out: &Path, dav1d_asm: &str) -> Result<EmitRecord, BoxError> {
     std::fs::create_dir_all(out)?;
     let rec = out.join("emit.txt");
     let _ = std::fs::remove_file(&rec);
     let status = relift_proc::command(lift_executable()?)
         .args(std::env::args_os().skip(1))
         .env(EMIT_RECORD, &rec)
+        .env(EMIT_DAV1D_ASM, dav1d_asm)
         .status()?;
     if !status.success() {
         return Err(format!("lifting failed ({status})").into());
@@ -2270,6 +2335,12 @@ fn shlib_flags(name: &str) -> Vec<String> {
     }
 }
 
+/// Give native Linux executables a stable ID for crash and stop reports,
+/// including when the linker does not issue one by default.
+pub(crate) fn program_build_id(native: bool) -> Option<String> {
+    (cfg!(target_os = "linux") && native).then(|| "-Wl,--build-id=sha1".into())
+}
+
 /// The link flag that finds the shared library in `dir` beside the program,
 /// wherever the pair lives.
 pub(crate) fn rpath_here(dir: &str) -> Option<String> {
@@ -2316,6 +2387,21 @@ pub(crate) struct Built {
     pub(crate) out: PathBuf,
     pub(crate) toolchain: BuildTools,
     pub(crate) cross: Option<crate::cross::Build>,
+    pub(crate) screenfx_llvm: bool,
+}
+
+pub(crate) struct Compiler {
+    pub(crate) args: Vec<String>,
+    pub(crate) env: Vec<(String, String)>,
+}
+
+impl Compiler {
+    pub(crate) fn plain(args: Vec<String>) -> Self {
+        Self {
+            args,
+            env: Vec::new(),
+        }
+    }
 }
 
 /// Builds `plans` in order, each in its own directory, showing progress
@@ -2324,7 +2410,7 @@ pub(crate) fn build_plans(
     ui: &mut Ui,
     row: usize,
     plans: &[(Plan, PathBuf)],
-    ninja: Option<&Path>,
+    (ninja, options): (Option<&Path>, BuildOptions<'_>),
     jobs: u32,
     note: &str,
 ) -> Result<usize, BoxError> {
@@ -2340,7 +2426,7 @@ pub(crate) fn build_plans(
     for (plan, dir) in plans {
         std::fs::create_dir_all(dir)?;
         let base = finished;
-        relift_build::build_with(plan, dir, ninja, jobs, &mut |e| match e {
+        relift_build::build_with_env(plan, dir, ninja, jobs, options, &mut |e| match e {
             Event::Tick => ui.tick(),
             Event::Step { done, total, what } => {
                 finished = base + done;
@@ -2361,54 +2447,83 @@ pub(crate) fn build_plans(
     Ok(finished)
 }
 
-/// The runtime sources: the `runtime-dir` setting, else the ones this
-/// binary was built beside (a relink after a runtime change needs no new
-/// relift), else the copy packed into the binary, unpacked once into the
-/// cache under the pack's hash. When the copy cannot be written, the path
-/// beside the binary, so the build names what is missing.
-pub(crate) fn runtime_dir(settings: &Settings) -> PathBuf {
-    pick_runtime(
-        &settings.runtime_dir,
-        Path::new(RUNTIME_DIR),
-        crate::import::cache_root(settings).ok().as_deref(),
-    )
+/// A local `cargo build --release` can use live sources without recording
+/// an absolute build path. Only recognize the workspace's own target layout.
+fn release_checkout(exe: &Path) -> Option<PathBuf> {
+    let profile = exe.parent()?;
+    let target = profile.parent()?;
+    let root = target.parent()?;
+    (exe.is_absolute()
+        && profile.ends_with("release")
+        && target.ends_with("target")
+        && root.join("Cargo.toml").is_file()
+        && root.join("relift/Cargo.toml").is_file()
+        && root
+            .join("runtime/core/include/relift/abi_core.h")
+            .is_file())
+    .then(|| root.join("runtime"))
 }
 
-/// [`runtime_dir`] from the `setting`, the source tree's runtime `beside`
-/// and the cache root.
-fn pick_runtime(setting: &Path, beside: &Path, cache: Option<&Path>) -> PathBuf {
-    if !setting.as_os_str().is_empty() {
-        return setting.to_path_buf();
+/// Distribution builds embed dependency notices and use only the pack by
+/// default. Debug builds also support custom Cargo target directories.
+pub(crate) fn checkout_runtime() -> Option<PathBuf> {
+    if HAS_EMBEDDED_RUST_NOTICES {
+        return None;
     }
-    if beside.join("core").is_dir() {
-        return beside.to_path_buf();
+    if cfg!(debug_assertions) {
+        let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+        return rt.join("core").is_dir().then_some(rt);
     }
-    cache
-        .and_then(packed_runtime)
-        .unwrap_or_else(|| beside.to_path_buf())
+    release_checkout(&std::env::current_exe().ok()?)
+}
+
+/// An explicit runtime takes priority over local sources, then the pack.
+/// Propagate cache errors rather than looking in the working directory.
+pub(crate) fn runtime_dir(settings: &Settings) -> Result<PathBuf, BoxError> {
+    if !settings.runtime_dir.as_os_str().is_empty() {
+        return Ok(settings.runtime_dir.clone());
+    }
+    if let Some(rt) = checkout_runtime() {
+        return Ok(rt);
+    }
+    packed_runtime(&cache_root(settings)?)
 }
 
 /// [`RUNTIME_PACK`] unpacked under the cache root `cache`.
-fn packed_runtime(cache: &Path) -> Option<PathBuf> {
+fn packed_runtime(cache: &Path) -> Result<PathBuf, BoxError> {
     use sha2::Digest;
     let hash = sha2::Sha256::digest(RUNTIME_PACK);
     let hex: String = hash[..8].iter().map(|b| format!("{b:02x}")).collect();
     let dst = cache.join("runtime").join(hex);
-    crate::runtime_pack::unpack(RUNTIME_PACK, &dst).ok()?;
-    crate::paths::canonical(dst.join("runtime")).ok()
+    crate::runtime_pack::unpack(RUNTIME_PACK, &dst)?;
+    Ok(crate::paths::canonical(dst.join("runtime"))?)
 }
 
 #[cfg(test)]
 mod runtime_dir_tests {
     use super::*;
 
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn a_relocated_release_uses_the_pack_even_when_the_checkout_exists() {
+        let mut settings = configulator::Configulator::<Settings>::new()
+            .load()
+            .unwrap();
+        let cache = std::env::temp_dir().join(format!("relift-release-{}", std::process::id()));
+        settings.cache_dir = cache.clone();
+        settings.runtime_dir.clear();
+        let rt = runtime_dir(&settings).unwrap();
+        assert!(rt.starts_with(crate::paths::canonical(&cache).unwrap()));
+        assert!(rt.join("tools/gdb/relift_diff.py").is_file());
+        std::fs::remove_dir_all(cache).unwrap();
+    }
+
     #[test]
     fn without_a_source_tree_the_packed_runtime_is_unpacked_into_the_cache() {
         let cache =
             std::env::temp_dir().join(format!("relift-packed-runtime-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&cache);
-        let gone = cache.join("no-source-tree").join("runtime");
-        let rt = pick_runtime(Path::new(""), &gone, Some(&cache));
+        let rt = packed_runtime(&cache).unwrap();
         let packed_root = crate::paths::canonical(cache.join("runtime")).unwrap();
         assert!(rt.starts_with(packed_root), "{}", rt.display());
         assert!(rt.join("core/include/relift/abi_core.h").is_file());
@@ -2437,7 +2552,7 @@ mod runtime_dir_tests {
             String::from_utf8_lossy(&result.stderr)
         );
         // The same folder again, already complete.
-        assert_eq!(pick_runtime(Path::new(""), &gone, Some(&cache)), rt);
+        assert_eq!(packed_runtime(&cache).unwrap(), rt);
         std::fs::remove_dir_all(&cache).unwrap();
     }
 
@@ -2481,14 +2596,153 @@ mod runtime_dir_tests {
         std::fs::remove_dir_all(&top).unwrap();
     }
 
+    #[cfg(unix)]
+    fn add_symlink_fixtures(top: &Path, src: &Path) {
+        let outside = top.join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        relift_cache::write_if_changed(&outside.join("secret.h"), b"not in the runtime").unwrap();
+        std::os::unix::fs::symlink(outside.join("secret.h"), src.join("core/leak.h")).unwrap();
+        std::os::unix::fs::symlink(&outside, src.join("core/leak-dir")).unwrap();
+        std::os::unix::fs::symlink(&outside, src.join("untrusted-layer")).unwrap();
+    }
+
+    #[cfg(not(unix))]
+    fn add_symlink_fixtures(_: &Path, _: &Path) {}
+
+    #[test]
+    fn pack_and_staging_share_safe_runtime_membership() {
+        let top = std::env::temp_dir().join(format!("relift-membership-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let src = top.join("runtime");
+        let dst = top.join("staged");
+        std::fs::create_dir_all(src.join("core")).unwrap();
+        std::fs::create_dir_all(dst.join("core")).unwrap();
+        relift_cache::write_if_changed(&dst.join("core/private.key"), b"stale staged entry")
+            .unwrap();
+        for name in [
+            "source.c",
+            "table.def",
+            "piece.inc",
+            "private.key",
+            "stray.o",
+        ] {
+            relift_cache::write_if_changed(&src.join("core").join(name), b"placeholder").unwrap();
+        }
+        add_symlink_fixtures(&top, &src);
+        mirror_runtime(&src, &dst, &["core", "untrusted-layer"]).unwrap();
+        assert!(!dst.join("untrusted-layer").exists());
+        let mut staged: Vec<_> = std::fs::read_dir(dst.join("core"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        staged.sort();
+        let packed = crate::runtime_pack::pack(&top, &["runtime".to_string()], Vec::new()).unwrap();
+        let packed: Vec<_> = crate::runtime_pack::files(&packed)
+            .unwrap()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        std::fs::remove_dir_all(&top).unwrap();
+        assert_eq!(
+            (staged, packed),
+            (
+                ["piece.inc", "source.c", "table.def"]
+                    .map(str::to_owned)
+                    .to_vec(),
+                [
+                    "runtime/core/piece.inc",
+                    "runtime/core/source.c",
+                    "runtime/core/table.def"
+                ]
+                .map(str::to_owned)
+                .to_vec(),
+            )
+        );
+    }
+
+    #[test]
+    fn the_nvn_hook_test_names_the_header_beside_its_production_includer() {
+        let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../runtime"))
+            .join("guests/switch/nvn/tests");
+        let test = std::fs::read_to_string(dir.join("test_nvn_obj.c")).unwrap();
+        let include = test
+            .lines()
+            .filter_map(|line| line.strip_prefix("#include \""))
+            .find_map(|line| {
+                line.strip_suffix('"')
+                    .filter(|p| p.ends_with("nvn_obj_test_hook.h"))
+            })
+            .unwrap();
+        assert!(
+            dir.join(include).is_file(),
+            "{include} does not resolve from the test's directory"
+        );
+    }
+
+    #[test]
+    fn native_switch_staging_does_not_carry_the_browser_host() {
+        let src = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../runtime"));
+        let dst = std::env::temp_dir().join(format!("relift-switch-stage-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dst);
+        std::fs::create_dir_all(&dst).unwrap();
+        crate::switch::nvndriver::write_stamp(&dst, "test translator").unwrap();
+        let stamp = dst.join("nvn_stamp.h");
+        let before = mtime(&stamp);
+        mirror_runtime(src, &dst, SWITCH_LAYERS.mirror).unwrap();
+        let found = dst.join("host/wasm/gb.c").is_file();
+        let stamp_after = std::fs::metadata(&stamp).and_then(|meta| meta.modified());
+        std::fs::remove_dir_all(&dst).unwrap();
+        assert_eq!(
+            stamp_after.unwrap(),
+            before,
+            "a refresh changed the generated translator stamp"
+        );
+        assert!(
+            !found,
+            "Switch stages a browser TU without its guest headers"
+        );
+    }
+
+    #[test]
+    fn runtime_mirror_keeps_included_c_fragments() {
+        let root = std::env::temp_dir().join(format!("relift-mirror-inc-{}", std::process::id()));
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+        let fragment = Path::new("guests/switch/nvn/nvn_rec_diff.inc");
+        let expected = std::fs::read(src.join(fragment)).unwrap();
+        mirror_runtime(&src, &root, &["guests/switch/nvn"]).unwrap();
+        let mirrored = std::fs::read(root.join(fragment));
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(
+            mirrored.expect("the C include must survive mirroring"),
+            expected
+        );
+    }
+
     #[test]
     fn the_source_tree_and_the_setting_come_first() {
-        let beside = Path::new(RUNTIME_DIR);
-        assert_eq!(pick_runtime(Path::new(""), beside, None), beside);
-        assert_eq!(
-            pick_runtime(Path::new("/x/rt"), beside, None),
-            Path::new("/x/rt")
-        );
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let exe = root.join("target/release/relift");
+        assert_eq!(release_checkout(&exe), Some(root.join("runtime")));
+        assert_eq!(release_checkout(&root.join("bin/relift")), None);
+        assert_eq!(release_checkout(Path::new("target/release/relift")), None);
+        let mut settings = configulator::Configulator::<Settings>::new()
+            .load()
+            .unwrap();
+        settings.runtime_dir = root.join("custom");
+        assert_eq!(runtime_dir(&settings).unwrap(), settings.runtime_dir);
+        if cfg!(debug_assertions) && !HAS_EMBEDDED_RUST_NOTICES {
+            settings.runtime_dir.clear();
+            assert_eq!(
+                runtime_dir(&settings).unwrap().canonicalize().unwrap(),
+                root.join("runtime").canonicalize().unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn unpack_failure_does_not_select_a_relative_runtime() {
+        let file = std::env::current_exe().unwrap();
+        assert!(packed_runtime(&file).is_err());
     }
 }
 
@@ -2496,22 +2750,38 @@ mod runtime_dir_tests {
 /// directory (`layers` of `src` into `dst`), so the compile commands name
 /// files inside the cache and read the same wherever the cache or relift
 /// lives. Only what changed is written, so a copy of another version of
-/// the runtime rebuilds only what differs. C, header and assembly files are
-/// copied (`.asm` is dav1d's NASM configuration, `config.asm`).
+/// the runtime rebuilds only what differs. C, headers, included fragments
+/// and assembly are copied (`.asm` covers dav1d's NASM configuration).
 pub(crate) fn mirror_runtime(src: &Path, dst: &Path, layers: &[&str]) -> Result<PathBuf, BoxError> {
-    for layer in layers {
-        relift_cache::sync_tree(
-            &src.join(layer),
-            &dst.join(layer),
-            &|rel| match rel.extension() {
-                Some(e) => e == "c" || e == "cpp" || e == "h" || e == "S" || e == "asm",
-                None => !rel
-                    .file_name()
-                    .is_some_and(|n| n == "tests" || n == "devtests"),
-            },
-        )
-        .map_err(|e| format!("{}: {e}", src.join(layer).display()))?;
-    }
+    const NOT_NATIVE_INPUTS: &[&str] = &[
+        "core/shaders",
+        "core/embed",
+        "cpus/arm64/embed",
+        "gpuapi/vk/gen/i386",
+        "gpuapi/vk/gen/win64",
+        "guests/switch/nvn/tools",
+        "guests/switch/vk/demo",
+    ];
+    let generated: &[&str] = if layers.contains(&"guests/switch") {
+        &["nvn_stamp.h"]
+    } else {
+        &[]
+    };
+    relift_cache::sync_tree_preserving(src, dst, generated, &|rel, kind| {
+        if NOT_NATIVE_INPUTS.iter().any(|p| rel.starts_with(p))
+            || !layers.iter().any(|layer| {
+                let layer = Path::new(layer);
+                rel.starts_with(layer) || layer.starts_with(rel)
+            })
+        {
+            return false;
+        }
+        rel.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(crate::runtime_pack::kept)
+            && (kind.is_dir() || (kind.is_file() && crate::runtime_pack::native_source(rel)))
+    })
+    .map_err(|e| format!("{}: {e}", src.display()))?;
     Ok(dst.to_path_buf())
 }
 
@@ -2522,22 +2792,37 @@ pub(crate) fn build_project(
     mode: Mode,
     ui: &mut Ui,
 ) -> Result<Built, BoxError> {
+    if let [target, _, ..] = targets {
+        return Err(format!("target {target}: only one target builds at a time").into());
+    }
+    if !Path::new("relift.toml").is_file() {
+        return Err(
+            "relift.toml: not found in this folder; run `relift import <dump>` here first, or change to the project folder"
+                .into(),
+        );
+    }
     let (name, out) = project_out(settings)?;
-    crate::runtime_link::ensure_video_sources(&cache_root(settings)?)?;
-    let cross = match targets {
-        [] => None,
-        [t] => match crate::cross::target(t)? {
-            None => None,
-            Some(c) if mode == Mode::Shipped => Some(crate::cross::Build::prepare(
-                settings,
-                c,
-                &name,
-                crate::switch::build::RESERVATION,
-            )?),
-            Some(_) => return Err(format!("relift run does not run on {t} yet").into()),
-        },
-        [t, ..] => return Err(format!("target {t}: only one target builds at a time").into()),
-    };
+    let target = targets.first();
+    let cross_target = target
+        .map(|t| crate::cross::target(t))
+        .transpose()?
+        .flatten();
+    if let Some(t) = target
+        && cross_target.is_some()
+        && mode == Mode::Dev
+    {
+        return Err(format!("relift run does not run on {t} yet").into());
+    }
+    let croot = crate::paths::canonical(cache_root(settings)?)?;
+    let emit_record = std::env::var_os(EMIT_RECORD);
+    if emit_record.is_none() {
+        crate::runtime_link::ensure_video_sources(&croot)?;
+    }
+    let cross = cross_target
+        .map(|c| {
+            crate::cross::Build::prepare(settings, c, &name, crate::switch::build::RESERVATION)
+        })
+        .transpose()?;
     let os = match &cross {
         None => std::env::consts::OS,
         Some(crate::cross::Build::Android(_)) => "android",
@@ -2547,12 +2832,21 @@ pub(crate) fn build_project(
     if let Some(why) = fp_mxcsr_os_refusal(os).filter(|_| settings.emit.fp_mxcsr_entry) {
         return Err(why.into());
     }
-    if let Some(rec) = std::env::var_os(EMIT_RECORD) {
+    if let Some(rec) = emit_record {
         let r = lift_and_emit(settings, &name, &out, mods, cross.is_some(), ui)?;
         relift_cache::write_if_changed(Path::new(&rec), r.to_text().as_bytes())?;
         std::process::exit(0);
     }
-    let emitted = lift_in_child(&out)?;
+    let rt = mirror_runtime(
+        &runtime_dir(settings)?,
+        &out.join("runtime"),
+        SWITCH_LAYERS.mirror,
+    )?;
+    let mut extras = match &cross {
+        Some(c) => c.extras(&rt, true)?,
+        None => crate::runtime_link::extras(&rt, &croot)?,
+    };
+    let emitted = lift_in_child(&out, &extras.dav1d_asm_mode())?;
     // The child printed the module rows; registering them again keeps the
     // compile row's columns in line with them.
     for m in &emitted.modules {
@@ -2562,12 +2856,6 @@ pub(crate) fn build_project(
     let cdir = out.join("c");
     let unlifted_file = out.join("unlifted.txt");
     let (lifted, prog) = (emitted.lifted, emitted.prog);
-    let croot = crate::paths::canonical(cache_root(settings)?)?;
-    let rt = mirror_runtime(
-        &runtime_dir(settings),
-        &out.join("runtime"),
-        SWITCH_LAYERS.mirror,
-    )?;
     crate::switch::nvndriver::write_stamp(&rt, crate::switch::shaders::STAMP)?;
     let dev = mode == Mode::Dev;
     let stub = debug_stub_built(
@@ -2588,7 +2876,7 @@ pub(crate) fn build_project(
     };
     let inc = |p: &str| format!("-I{}", rt.join(p).display());
     let cc = match &cross {
-        Some(c) => c.cc(),
+        Some(c) => c.cc()?,
         None if dev => c_compiler(&settings.toolchain)?,
         None => release_compiler(settings)?,
     };
@@ -2614,11 +2902,20 @@ pub(crate) fn build_project(
         Some(c) => rcpc_flags(c.name()),
         None => host_arch_flags(cpu_target.as_ref(), &cpu_flags),
     };
+    let pgo = if dev {
+        crate::pgo::Pgo::Off
+    } else {
+        crate::pgo::Pgo::prepare(settings, &out, &cc)?
+    };
+    if pgo.is_generate() && cross.is_some() {
+        return Err("--profile-generate needs a native host build".into());
+    }
     let zig = cross.is_none() && cc.len() > 1;
     let base: Vec<String> = ["-std=c11", "-O2", "-g", "-ffp-contract=off"]
         .iter()
         .map(|s| s.to_string())
         .chain(arch)
+        .chain(pgo.compile_flags())
         .chain(zig.then_some("-fno-sanitize=undefined".to_string()))
         .chain(
             cross
@@ -2709,17 +3006,13 @@ pub(crate) fn build_project(
     } else {
         lifted_flags
     };
-    let mut extras = match &cross {
-        Some(c) => c.extras(&rt, true)?,
-        None => crate::runtime_link::extras(&rt, &croot)?,
-    };
+    extras.with_screenfx(&croot, cross.as_ref())?;
     if crate::switch::shaders::has_programs(&out) {
-        let lib = crate::xlate::library(&croot, &runtime_dir(settings), cross.as_ref())?;
-        extras.with_xlate(crate::runtime_link::Xlate {
-            lib,
-            include: runtime_dir(settings).join("..").join("gpus/xlate/include"),
-            libs: crate::xlate::system_libs(cross.as_ref().map(crate::cross::Build::triple)),
-        });
+        extras.with_xlate(crate::xlate::library(
+            &croot,
+            &runtime_dir(settings)?,
+            cross.as_ref(),
+        )?);
         ui.note(&Line::new().text(
             "shaders: the program makes its shader tables on the device when they do not fit it",
         ));
@@ -2752,6 +3045,10 @@ pub(crate) fn build_project(
         .chain(extras.defines())
         .chain(hotload.iter().cloned())
         .chain(
+            pgo.is_generate()
+                .then(|| crate::pgo::GENERATE_DEFINE.to_string()),
+        )
+        .chain(
             (!stub)
                 .then(|| ["-DRL_NO_DEBUG_STUB", "-DRL_NO_NATIVE_EXEC"].map(String::from))
                 .into_iter()
@@ -2777,7 +3074,10 @@ pub(crate) fn build_project(
             .strip_prefix(&cdir)
             .or_else(|_| src.strip_prefix(&rt))
             .unwrap_or(src);
-        bdir.join("obj").join(tag).join(stem).with_extension("o")
+        bdir.join("obj")
+            .join(pgo.obj_tag(tag))
+            .join(stem)
+            .with_extension("o")
     };
     let mut compiles: Vec<Compile> = lifted
         .iter()
@@ -2830,21 +3130,38 @@ pub(crate) fn build_project(
             stage: 0,
         });
     }
+    if settings.build.profile_scope == "hot" && pgo != crate::pgo::Pgo::Off {
+        let own = pgo.compile_flags();
+        for compile in &mut compiles {
+            if crate::hot::is_hot_shard(&compile.src) {
+                continue;
+            }
+            if let Some(at) = compile
+                .flags
+                .windows(own.len())
+                .position(|flags| flags == own)
+            {
+                compile.flags.drain(at..at + own.len());
+            }
+            compile.flags.retain(|f| f != crate::pgo::GENERATE_DEFINE);
+            let tagged = bdir.join("obj").join(pgo.obj_tag("lifted"));
+            if let Ok(rest) = compile.obj.strip_prefix(tagged) {
+                compile.obj = bdir.join("obj").join("lifted").join(rest);
+            }
+        }
+    }
     let mut rt_compiles: Vec<Compile> = crate::layers::runtime_sources(&rt, &SWITCH_LAYERS)?
         .into_iter()
         .map(|s| Compile {
             obj: obj(&s, "rt"),
-            flags: if crate::cpu::is_check_source(&s) {
-                crate::cpu::check_flags(&lib_flags, &cpu_flags, !dev)
-            } else {
-                lib_flags.clone()
-            },
+            flags: lib_flags.clone(),
             src: s,
             pool: None,
             stage: 0,
         })
         .collect();
     rt_compiles.extend(extras.compiles(&rt, &lib_flags, &|s| obj(s, "rt")));
+    crate::cpu::apply_runtime_cpu(&mut rt_compiles, &cpu_flags, !dev);
     let exe = match &cross {
         Some(c) => bdir.join(c.program(&crate::progname::stem())),
         None => bdir.join(crate::progname::program()),
@@ -2863,7 +3180,7 @@ pub(crate) fn build_project(
         .then(|| {
             crate::rtcode::library(
                 settings,
-                &runtime_dir(settings),
+                &runtime_dir(settings)?,
                 cross.as_ref().map(crate::cross::Build::triple),
                 "arm64",
             )
@@ -2872,6 +3189,9 @@ pub(crate) fn build_project(
     if let Some(lib) = &engine {
         libs.push(lib.display().to_string());
     }
+    let link_cpu = crate::cpu::zig_link_flags(&cc, &cpu_flags);
+    libs.extend(link_cpu.iter().cloned());
+    libs.extend(pgo.link_flags());
     if COLD_FAR && cross.is_none() && !emitted.cold.is_empty() {
         let script = out.join("cold.ld");
         relift_cache::write_if_changed(&script, COLD_SCRIPT.as_bytes())?;
@@ -2904,6 +3224,7 @@ pub(crate) fn build_project(
         bdir.join("rt").join(runtime_lib_name())
     };
     let mut plans = Vec::new();
+    let archived = zig.then(|| rt_compiles.iter().map(|c| c.obj.clone()).collect());
     if dev {
         let pools = memory_pools(&mut rt_compiles, jobs);
         plans.push((
@@ -2936,6 +3257,7 @@ pub(crate) fn build_project(
                     .chain(resources.iter().cloned())
                     .chain(rpath_here("rt"))
                     .chain(libs.iter().cloned())
+                    .chain(program_build_id(cross.is_none()))
                     .collect(),
                 pools,
                 root: Some(croot.clone()),
@@ -2951,12 +3273,16 @@ pub(crate) fn build_project(
                 asm: extras.assembler(),
                 compiles,
                 output: exe.clone(),
-                link_inputs: engine.into_iter().collect(),
+                link_inputs: engine
+                    .into_iter()
+                    .chain(pgo.link_input().cloned())
+                    .collect(),
                 link_flags: resources
                     .iter()
                     .cloned()
                     .chain(libs.iter().cloned())
                     .chain(extras.libs())
+                    .chain(program_build_id(cross.is_none()))
                     .collect(),
                 pools,
                 root: Some(croot.clone()),
@@ -2965,15 +3291,29 @@ pub(crate) fn build_project(
         ));
     }
     let note = format!(
-        "{} {}, -j{jobs}",
+        "{} {}{}, -j{jobs}",
         cc_name(&cc),
         lifted_flags
             .iter()
             .find(|f| f.starts_with("-O"))
-            .map_or("", String::as_str)
+            .map_or("", String::as_str),
+        pgo.note().map_or_else(String::new, |n| format!(", {n}"))
     );
     ui.begin(compile_row, "compile");
-    let finished = build_plans(ui, compile_row, &plans, ninja.as_deref(), jobs, &note)?;
+    let finished = build_plans(
+        ui,
+        compile_row,
+        &plans,
+        (
+            ninja.as_deref(),
+            BuildOptions {
+                env: &[],
+                archived: archived.as_ref(),
+            },
+        ),
+        jobs,
+        &note,
+    )?;
     ui.done(
         compile_row,
         if finished == 0 {
@@ -2989,13 +3329,22 @@ pub(crate) fn build_project(
         &unlifted_file,
         &exe,
     );
+    let screenfx_llvm = crate::runtime_notices::screenfx_llvm(
+        extras.screenfx.is_some() || extras.xlate.is_some(),
+        cross
+            .as_ref()
+            .map_or(env!("RELIFT_TARGET"), crate::cross::Build::triple),
+        zig,
+    );
     if cross.is_none() {
         crate::mods::data::install(Path::new("data-mods"), &bdir)?;
+        crate::runtime_notices::beside(&exe, screenfx_llvm)?;
     }
     Ok(Built {
         exe,
         out,
         cross,
+        screenfx_llvm,
         toolchain: BuildTools {
             cc,
             ninja,
@@ -3004,6 +3353,7 @@ pub(crate) fn build_project(
             hot_link: shlib_flags("unit")
                 .into_iter()
                 .filter(|f| !f.contains("soname") && !f.contains("install_name"))
+                .chain(link_cpu)
                 .chain([rt_lib.display().to_string()])
                 .collect(),
         },
@@ -3063,28 +3413,31 @@ pub fn run_build(
     dev: bool,
     ui: &mut Ui,
 ) -> Result<(), BoxError> {
-    let guest = crate::guests::of_project();
+    let guest = crate::guests::of_project()?;
     if targets == ["wasm32-wasip1"] {
-        if dev || !mods.is_empty() {
-            return Err("wasm32-wasip1 supports release builds without mods".into());
+        if (dev || !mods.is_empty())
+            && !matches!(guest.map(|g| g.key), Some("gb" | "gba" | "nds" | "n64"))
+        {
+            return Err("--dev and --mods require a cartridge project for wasm32-wasip1".into());
         }
         match guest.map(|g| g.key) {
             None if !Path::new("relift.toml").exists() && Path::new("input.wasm").is_file() => {
                 crate::wasm_command::build(settings, ui)?;
             }
-            Some("gb") => crate::gb::build_wasi(settings, ui)?,
-            Some("gba") => crate::gba::build_wasi(settings, ui)?,
-            Some("n64") => crate::n64::build_wasi(settings, ui)?,
+            Some("gb") => crate::gb::build_wasi(settings, mods, !dev, ui)?,
+            Some("gba") => crate::gba::build_wasi(settings, mods, !dev, ui)?,
+            Some("nds") => crate::nds::build_wasi(settings, mods, !dev, ui)?,
+            Some("n64") => crate::n64::build_wasi(settings, mods, !dev, ui)?,
             Some("linux") => crate::wasm_linux::build(settings, ui)?,
             _ => return Err(
-                "wasm32-wasip1 needs a Game Boy, Game Boy Advance or Nintendo 64 project, a static x86_64 Linux project or input.wasm"
+                "wasm32-wasip1 needs a Game Boy, Game Boy Advance, Nintendo DS or Nintendo 64 project, a static x86_64 Linux project or input.wasm"
                     .into(),
             ),
         }
         // The native CLI leaves a linked module here. The WASI CLI emits C
         // for a separate linker; keep the same notices available to it.
         crate::runtime_notices::stage_dir(Path::new("licenses"))?;
-        if matches!(guest.map(|g| g.key), Some("gb" | "gba" | "n64")) {
+        if matches!(guest.map(|g| g.key), Some("gb" | "gba" | "nds" | "n64")) {
             web::stage_viewer(Path::new("."))?;
         }
         return Ok(());
@@ -3131,7 +3484,7 @@ pub fn run_build(
         )?;
         if !packaged {
             if cfg!(windows) && !dev && built.cross.is_none() && guest.key != "windows" {
-                crate::runtime_notices::beside(&built.exe)?;
+                crate::runtime_notices::beside(&built.exe, built.screenfx_llvm)?;
             }
             return Ok(());
         }
@@ -3140,6 +3493,7 @@ pub fn run_build(
             name: &name,
             label: &built.title,
             exe: &built.exe,
+            screenfx_llvm: built.screenfx_llvm,
             import: None,
             fonts: Some(&fonts),
             android: match &built.cross {
@@ -3163,6 +3517,7 @@ pub fn run_build(
         name: &name,
         label: "",
         exe: &built.exe,
+        screenfx_llvm: built.screenfx_llvm,
         import: Some(&import),
         fonts: None,
         android: match &built.cross {
@@ -3185,6 +3540,7 @@ struct PackageRequest<'a> {
     /// The title the game goes by; empty to use `name`.
     label: &'a str,
     exe: &'a Path,
+    screenfx_llvm: bool,
     /// The import directory of a Switch game, whose `romfs/` and `dlc/` go
     /// with the program.
     import: Option<&'a Path>,
@@ -3299,19 +3655,20 @@ fn package(settings: &Settings, req: &PackageRequest<'_>, ui: &mut Ui) -> Result
             &stem,
             &l,
             data_manifest.as_deref(),
-            fonts.as_deref(),
+            (fonts.as_deref(), req.screenfx_llvm),
             ui,
         )?;
         ui.summary(&Line::new().text(format!("  apk: {}", apk.display())));
         return Ok(());
     }
     if cfg!(windows) && mac.is_none() {
-        crate::runtime_notices::beside(req.exe)?;
+        crate::runtime_notices::beside(req.exe, req.screenfx_llvm)?;
         return Ok(());
     }
     let request = crate::appimage::Request {
         name: req.name,
         exe: req.exe,
+        screenfx_llvm: req.screenfx_llvm,
         import: req.import,
         shaders: &shaders,
         fonts: fonts.as_deref(),
@@ -3385,7 +3742,7 @@ pub fn run_run(
     args: &[String],
     ui: &mut Ui,
 ) -> Result<i32, BoxError> {
-    let guest = crate::guests::of_project();
+    let guest = crate::guests::of_project()?;
     check_fp_mxcsr(settings, guest)?;
     check_toolchain(settings)?;
     if let Some(guest) = guest {
@@ -3400,7 +3757,7 @@ pub fn run_run(
     let (mods, _) = load(&import)?;
     let placed = program::place(mods);
     let known = parse_entries(&std::fs::read_to_string(built.out.join(ENTRIES))?)?;
-    let rt = runtime_dir(settings);
+    let rt = runtime_dir(settings)?;
     let abi = crate::dev::abi_version(&rt.join("core/include/relift/abi_core.h"))?;
     let hot = built.out.join("dev").join("hot");
     let _ = std::fs::remove_dir_all(&hot);
@@ -3612,7 +3969,7 @@ mod project_dir_tests {
     #[test]
     fn a_folder_named_otherwise_than_the_one_cached_project_is_refused_with_both_names() {
         let root = scratch("one");
-        std::fs::create_dir_all(root.join("projects").join("clockwork-harbor")).unwrap();
+        std::fs::create_dir_all(root.join("projects/clockwork-harbor/build/host")).unwrap();
         let e = check_project_dir(&root, "relink").unwrap_err().to_string();
         assert!(
             e.contains("`relink`")
@@ -3625,11 +3982,23 @@ mod project_dir_tests {
     }
 
     #[test]
+    fn an_empty_import_or_staging_directory_is_not_a_cached_project() {
+        let root = scratch("staging");
+        std::fs::create_dir_all(root.join("projects/incomplete/import")).unwrap();
+        assert!(check_project_dir(&root, "new").is_ok());
+        std::fs::remove_dir_all(root.join("projects/incomplete")).unwrap();
+        std::fs::create_dir_all(root.join("projects/.relift-import-stage-0/next")).unwrap();
+        assert!(check_project_dir(&root, "new").is_ok());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn a_first_project_or_one_of_several_starts_without_a_refusal() {
         let root = scratch("many");
         assert!(check_project_dir(&root, "new").is_ok());
-        std::fs::create_dir_all(root.join("projects").join("a")).unwrap();
-        std::fs::create_dir_all(root.join("projects").join("b")).unwrap();
+        std::fs::create_dir_all(root.join("projects/a/build/host")).unwrap();
+        std::fs::create_dir_all(root.join("projects/b/import")).unwrap();
+        relift_cache::write_if_changed(&root.join("projects/b/import/rom"), b"rom").unwrap();
         assert!(check_project_dir(&root, "c").is_ok());
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -3668,6 +4037,173 @@ mod fp_mxcsr_tests {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
+    #[test]
+    fn compiler_path_refuses_a_lossy_substitution() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let mut tools = configulator::Configulator::<Settings>::new()
+            .load()
+            .unwrap()
+            .toolchain;
+        tools.clang = std::ffi::OsStr::from_bytes(b"sdk-\xff/clang").into();
+        let error = c_compiler(&tools).unwrap_err().to_string();
+        assert!(error.contains("not valid UTF-8"), "{error}");
+        assert!(error.contains(r"sdk-\xFF/clang"), "{error}");
+        let literal = "sdk-\u{fffd}/clang";
+        tools.clang = literal.into();
+        assert_eq!(c_compiler(&tools).unwrap(), [literal]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn path_zig_precedes_unconfigured_clang() {
+        const CHILD: &str = "RELIFT_TEST_PATH_ZIG";
+        let exe = std::env::current_exe().unwrap();
+        if let Some(zig) = std::env::var_os(CHILD) {
+            let settings = configulator::Configulator::<Settings>::new()
+                .load()
+                .unwrap();
+            assert_eq!(
+                c_compiler(&settings.toolchain).unwrap(),
+                [Path::new(&zig).display().to_string(), "cc".into()]
+            );
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("relift-test-path-zig-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let zig = dir.join("zig");
+        std::os::unix::fs::symlink(&exe, &zig).unwrap();
+        std::os::unix::fs::symlink(&exe, dir.join("clang")).unwrap();
+        let out = relift_proc::command(&exe)
+            .args([
+                "--exact",
+                "build::tests::path_zig_precedes_unconfigured_clang",
+            ])
+            .current_dir(&dir)
+            .env(CHILD, &zig)
+            .env("PATH", &dir)
+            .env_remove("RELIFT_ZIG")
+            .env_remove("RELIFT_TOOLCHAIN_CLANG")
+            .env_remove("RELIFT_TOOLCHAIN_ZIG")
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(
+            out.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_zig_uses_xcrun_sdk_flags() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        const SDK: &str = "RELIFT_TEST_MACOS_ZIG_SDK";
+        const TEST: &str = "build::tests::macos_zig_uses_xcrun_sdk_flags";
+        let exe = std::env::current_exe().unwrap();
+        if let Some(sdk) = std::env::var_os(SDK) {
+            let settings = configulator::Configulator::<Settings>::new()
+                .load()
+                .unwrap();
+            let cc = c_compiler(&settings.toolchain).unwrap();
+            let sdk = Path::new(&sdk);
+            assert_eq!(
+                cc,
+                [
+                    sdk.with_file_name("zig").display().to_string(),
+                    "cc".into(),
+                    "-isysroot".into(),
+                    sdk.display().to_string(),
+                    format!("-F{}", sdk.join("System/Library/Frameworks").display()),
+                ],
+            );
+            return;
+        }
+
+        let dir =
+            std::env::temp_dir().join(format!("relift-test-macos-zig-{}", std::process::id()));
+        let sdk = dir.join("MacOSX test.sdk");
+        std::fs::create_dir_all(sdk.join("System/Library/Frameworks")).unwrap();
+        symlink(&exe, dir.join("zig")).unwrap();
+        let xcrun = dir.join("xcrun");
+        std::fs::write(
+            &xcrun,
+            "#!/bin/sh\n[ \"$*\" = '--sdk macosx --show-sdk-path' ] || exit 1\nprintf '%s\\n' \"$RELIFT_TEST_MACOS_ZIG_SDK\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&xcrun, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let out = relift_proc::command(&exe)
+            .args(["--exact", TEST])
+            .current_dir(&dir)
+            .env(SDK, &sdk)
+            .env("PATH", &dir)
+            .env_remove("RELIFT_ZIG")
+            .env_remove("RELIFT_TOOLCHAIN_CLANG")
+            .env_remove("RELIFT_TOOLCHAIN_ZIG")
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(
+            out.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[test]
+    fn managed_tools_precede_path_and_preserve_explicit_configuration() {
+        let exe = std::env::current_exe().unwrap();
+        if std::env::var_os("RELIFT_TEST_MANAGED_TOOLS").is_none() {
+            let result = relift_proc::command(&exe)
+                .args([
+                    "--exact",
+                    "build::tests::managed_tools_precede_path_and_preserve_explicit_configuration",
+                ])
+                .env("RELIFT_TEST_MANAGED_TOOLS", "yes")
+                .env("RELIFT_ZIG", &exe)
+                .env("RELIFT_NINJA", &exe)
+                .env("RELIFT_APPIMAGETOOL", &exe)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}{}",
+                String::from_utf8_lossy(&result.stdout),
+                String::from_utf8_lossy(&result.stderr)
+            );
+            return;
+        }
+        let mut t = crate::settings::Toolchain {
+            clang: PathBuf::new(),
+            zig: PathBuf::new(),
+            ninja: PathBuf::new(),
+            appimagetool: PathBuf::new(),
+            android_sdk: PathBuf::new(),
+            android_ndk: PathBuf::new(),
+            codesign_identity: String::new(),
+            codesign_keychain: PathBuf::new(),
+            llvm_profdata: PathBuf::new(),
+        };
+        assert_eq!(tool(&t.zig, "zig"), Some(exe.clone()));
+        assert_eq!(tool(&t.ninja, "ninja"), Some(exe.clone()));
+        assert_eq!(tool(&t.appimagetool, "appimagetool"), Some(exe.clone()));
+        assert_eq!(
+            c_compiler(&t).unwrap(),
+            [exe.display().to_string(), "cc".into()]
+        );
+        t.clang = PathBuf::from("my-clang");
+        t.ninja = PathBuf::from("my-ninja");
+        t.appimagetool = PathBuf::from("my-appimagetool");
+        assert_eq!(c_compiler(&t).unwrap(), ["my-clang"]);
+        assert_eq!(tool(&t.ninja, "ninja"), Some(t.ninja));
+        assert_eq!(tool(&t.appimagetool, "appimagetool"), Some(t.appimagetool));
+    }
+
     /// A compiler or updater may replace the executable between startup and the lift.
     #[cfg(target_os = "linux")]
     #[test]
@@ -3684,7 +4220,7 @@ mod tests {
             }
             // The parent closes the pipe only after replacing our executable.
             assert_eq!(std::io::stdin().read(&mut [0]).unwrap(), 0);
-            let record = lift_in_child(Path::new("out")).unwrap();
+            let record = lift_in_child(Path::new("out"), "disabled").unwrap();
             assert_eq!(record.modules, ["original"]);
             return;
         }

@@ -31,6 +31,7 @@ layout(set = 0, binding = 10, r32ui) coherent uniform uimage2D efb_z;
 layout(set = 0, binding = 9, r32ui) uniform uimage2D efb_c;
 layout(set = 0, binding = 10, r32ui) uniform uimage2D efb_z;
 #endif
+layout(constant_id = 2) const uint samples = 1;
 void main()
 {
     uvec2 w = words();
@@ -39,8 +40,14 @@ void main()
 #endif
     if (regs.w[0x1201] != 0u)
         w.x = (w.x + imageLoad(efb_c, ivec2(gl_FragCoord.xy)).x) >> 1;
-    imageStore(efb_c, ivec2(gl_FragCoord.xy), uvec4(w.x));
-    imageStore(efb_z, ivec2(gl_FragCoord.xy), uvec4(w.y));
+    uint mask = samples == 1 ? 1u : uint(gl_SampleMaskIn[0]);
+    for (uint i = 0; i < samples; i++) {
+        if ((mask & (1u << i)) != 0u) {
+            ivec2 at = ivec2(gl_FragCoord.xy) + ivec2(i * 640, 0);
+            imageStore(efb_c, at, uvec4(w.x));
+            imageStore(efb_z, at, uvec4(w.y));
+        }
+    }
 #ifdef INTERLOCK
     endInvocationInterlockARB();
 #endif

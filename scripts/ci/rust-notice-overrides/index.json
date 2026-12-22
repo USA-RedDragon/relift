@@ -1,0 +1,32 @@
+[
+  {
+    "packages": [
+      "cms 0.2.3"
+    ],
+    "revision": "5821a21553509dbd03eae593b0a1fad4e2083d4e",
+    "texts": [
+      {
+        "source": "https://raw.githubusercontent.com/RustCrypto/formats/5821a21553509dbd03eae593b0a1fad4e2083d4e/cms/README.md",
+        "sha256": "279211a02ae388bfb1053f8453d77c0eeee261d002d4b235ed66d740e52677c1",
+        "note": "upstream Apache-2.0 or MIT grant"
+      },
+      {
+        "source": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "note": "verbatim Apache-2.0 text linked by upstream README; selected alternative"
+      }
+    ]
+  },
+  {
+    "packages": [
+      "configulator-rs 0.5.3"
+    ],
+    "revision": "ba7305f5d04985720fe0d1b932b4320ad7e77c61",
+    "texts": [
+      {
+        "source": "https://raw.githubusercontent.com/USA-RedDragon/configulator-rs/ba7305f5d04985720fe0d1b932b4320ad7e77c61/LICENSE",
+        "sha256": "6ea7dd90a9d7919d6975a5c6b69cbdbd13888f24d8e5792ed852b79276918cc2"
+      }
+    ]
+  }
+]

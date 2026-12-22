@@ -8,7 +8,10 @@
 #include <relift/settings.h>
 
 #include "core.h"
+#include "number.h"
+#include "wav_record.h"
 
+#include <errno.h>
 #include <pthread.h>
 #include <relift/thread_name.h>
 #include <stdio.h>
@@ -121,8 +124,8 @@ typedef struct tap_out {
     int16_t *scaled;
     size_t scaled_cap;
     uint32_t rate, channels, index;
-    FILE *wav;
-    uint64_t frames, dropped, underruns, writes, wav_frames, opened_ns, resumed_ns, active_ns, last_report_ns;
+    rl_wav_worker *wav;
+    uint64_t frames, dropped, underruns, opened_ns, resumed_ns, active_ns, last_report_ns;
     uint32_t min_queued, max_queued;
     uint64_t period_frames, period_underruns, period_dropped;
     bool paused, started, report;
@@ -130,39 +133,6 @@ typedef struct tap_out {
 
 static const rl_audio_backend g_tap;
 static uint32_t g_streams;
-
-static void put_le32(uint8_t *p, uint32_t v)
-{
-    for (int i = 0; i < 4; i++)
-        p[i] = (uint8_t)(v >> (8 * i));
-}
-
-static void wav_header(tap_out *t)
-{
-    uint8_t h[44];
-    uint32_t bytes = (uint32_t)(t->wav_frames * t->channels * 2);
-    memcpy(h, "RIFF", 4);
-    put_le32(h + 4, 36 + bytes);
-    memcpy(h + 8, "WAVEfmt ", 8);
-    put_le32(h + 16, 16);
-    h[20] = 1;
-    h[21] = 0;
-    h[22] = (uint8_t)t->channels;
-    h[23] = 0;
-    put_le32(h + 24, t->rate);
-    put_le32(h + 28, t->rate * t->channels * 2);
-    h[32] = (uint8_t)(t->channels * 2);
-    h[33] = 0;
-    h[34] = 16;
-    h[35] = 0;
-    memcpy(h + 36, "data", 4);
-    put_le32(h + 40, bytes);
-    long at = ftell(t->wav);
-    fseek(t->wav, 0, SEEK_SET);
-    fwrite(h, 1, sizeof h, t->wav);
-    fseek(t->wav, at, SEEK_SET);
-    fflush(t->wav);
-}
 
 static void tap_report(tap_out *t, uint64_t now)
 {
@@ -243,9 +213,15 @@ static void *open_job_main(void *arg)
 static uint32_t open_timeout_ms(void)
 {
     const char *e = getenv("RELIFT_AUDIO_OPEN_MS");
-    if (e && *e)
-        return (uint32_t)strtoul(e, NULL, 10);
-    return 3000;
+    if (!e)
+        return 3000;
+    uint64_t parsed;
+    char error[160];
+    if (!rl_number_u64("RELIFT_AUDIO_OPEN_MS", e, 10, 0, UINT32_MAX, &parsed, error, sizeof error)) {
+        fprintf(stderr, "relift: %s\n", error);
+        exit(2);
+    }
+    return (uint32_t)parsed;
 }
 
 static void late_close(rl_audio_out *o)
@@ -393,20 +369,17 @@ static rl_audio_out *tap_open(const rl_audio_backend *b, uint32_t rate, uint32_t
     const char *w = getenv("RELIFT_AUDIO_WAV");
     if (w && *w) {
         char path[4096];
-        if (t->index)
-            snprintf(path, sizeof path, "%s.%u", w, t->index);
+        int n = t->index ? snprintf(path, sizeof path, "%s.%u", w, t->index)
+                         : snprintf(path, sizeof path, "%s", w);
+        if (n >= 0 && (size_t)n < sizeof path)
+            t->wav = rl_wav_worker_start(path, rate, channels, t->index);
         else
-            snprintf(path, sizeof path, "%s", w);
-        t->wav = fopen(path, "wb");
-        if (t->wav) {
-            uint8_t zero[44] = { 0 };
-            fwrite(zero, 1, sizeof zero, t->wav);
-            wav_header(t);
+            errno = n >= 0 ? ENAMETOOLONG : EINVAL;
+        if (t->wav)
             t->report = true;
-            rl_log(RL_LOG_INFO, "audio", "stream %u: recording to %s", t->index, path);
-        } else {
-            rl_log(RL_LOG_WARN, "audio", "cannot write %s", path);
-        }
+        else
+            rl_log(RL_LOG_WARN, "audio", "stream %u: %s: cannot start WAV recording: %s", t->index,
+                   n >= 0 && (size_t)n < sizeof path ? path : w, strerror(errno));
     }
     return &t->head;
 }
@@ -417,11 +390,9 @@ static void tap_close(rl_audio_out *o)
     uint64_t now = rl_clock_ns();
     if (t->report)
         tap_report(t, now);
-    if (t->wav) {
-        wav_header(t);
-        fclose(t->wav);
-    }
     t->in->b->close(t->in);
+    if (t->wav)
+        rl_wav_worker_stop(t->wav);
     free(t->scaled);
     free(t);
 }
@@ -444,12 +415,6 @@ void rl_audio_scale(const int16_t *in, int16_t *out, uint32_t n, float gain)
         float v = (float)in[i] * gain;
         out[i] = (int16_t)(v >= 0 ? v + 0.5f : v - 0.5f);
     }
-}
-
-uint32_t rl_audio_outputs(char (*names)[128], uint32_t max)
-{
-    const rl_audio_backend *b = rl_audio_backend_current();
-    return b && b->outputs ? b->outputs(names, max) : 0;
 }
 
 static void tap_write(rl_audio_out *o, const int16_t *pcm, uint32_t frames)
@@ -484,13 +449,8 @@ static void tap_write(rl_audio_out *o, const int16_t *pcm, uint32_t frames)
     t->started = true;
     t->frames += frames;
     t->period_frames += frames;
-    t->writes++;
-    if (t->wav) {
-        fwrite(pcm, sizeof *pcm * t->channels, frames, t->wav);
-        t->wav_frames += frames;
-        if (t->writes % 200 == 0)
-            wav_header(t);
-    }
+    if (t->wav)
+        rl_wav_worker_queue(t->wav, pcm, frames);
     if (t->report && now - t->last_report_ns >= 10000000000ull)
         tap_report(t, now);
 }

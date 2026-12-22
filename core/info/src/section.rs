@@ -89,15 +89,26 @@ fn elf(b: &[u8]) -> Result<&[u8], Error> {
     let shnum = u16_at(b, 0x3c).ok_or(bad.clone())?;
     let shstrndx = u16_at(b, 0x3e).ok_or(bad)?;
     let bad = Error::Malformed("an ELF section table");
-    let header = |i: usize| shoff.checked_add(i.checked_mul(shentsize)?);
-    let strtab = header(shstrndx).ok_or(bad.clone())?;
-    let str_off = u64_at(b, strtab + 0x18).ok_or(bad.clone())?;
-    for i in 0..shnum {
-        let h = header(i).ok_or(bad.clone())?;
-        let name = u32_at(b, h).ok_or(bad.clone())?;
-        if name_at(b, str_off.saturating_add(name)) == Some(ELF_SECTION.as_bytes()) {
-            let off = u64_at(b, h + 0x18).ok_or(bad.clone())?;
-            let size = u64_at(b, h + 0x20).ok_or(bad)?;
+    if shoff == 0 && shnum == 0 && shstrndx == 0 {
+        return Err(Error::NoSection);
+    }
+    if shentsize < 0x40 || shstrndx >= shnum {
+        return Err(bad);
+    }
+    let sections = slice(b, shoff, shnum.checked_mul(shentsize).ok_or(bad.clone())?)?;
+    if shstrndx == 0 {
+        return Err(Error::NoSection);
+    }
+    let strtab = &sections[shstrndx * shentsize..][..shentsize];
+    let str_off = u64_at(strtab, 0x18).ok_or(bad.clone())?;
+    let str_len = u64_at(strtab, 0x20).ok_or(bad.clone())?;
+    let strings = slice(b, str_off, str_len)?;
+    for h in sections.chunks_exact(shentsize) {
+        let name = u32_at(h, 0).ok_or(bad.clone())?;
+        let name = name_at(strings, name).ok_or(bad.clone())?;
+        if name == ELF_SECTION.as_bytes() {
+            let off = u64_at(h, 0x18).ok_or(bad.clone())?;
+            let size = u64_at(h, 0x20).ok_or(bad)?;
             return slice(b, off, size);
         }
     }
@@ -107,25 +118,28 @@ fn elf(b: &[u8]) -> Result<&[u8], Error> {
 fn macho(b: &[u8]) -> Result<&[u8], Error> {
     let bad = Error::Malformed("a Mach-O load command");
     let ncmds = u32_at(b, 0x10).ok_or(bad.clone())?;
-    let mut at = 0x20;
+    let cmd_bytes = u32_at(b, 0x14).ok_or(bad.clone())?;
+    let mut commands = slice(b, 0x20, cmd_bytes)?;
     for _ in 0..ncmds {
-        let cmd = u32_at(b, at).ok_or(bad.clone())?;
-        let size = u32_at(b, at + 4).ok_or(bad.clone())?;
-        if cmd == 0x19 {
-            let nsects = u32_at(b, at + 0x40).ok_or(bad.clone())?;
-            for s in 0..nsects {
-                let h = at + 0x48 + s * 0x50;
-                if fixed_name(b, h, 16) == Some(MACHO_SECTION.as_bytes()) {
-                    let len = u64_at(b, h + 0x28).ok_or(bad.clone())?;
-                    let off = u32_at(b, h + 0x30).ok_or(bad)?;
-                    return slice(b, off, len);
-                }
-            }
-        }
+        let cmd = u32_at(commands, 0).ok_or(bad.clone())?;
+        let size = u32_at(commands, 4).ok_or(bad.clone())?;
         if size < 8 {
             return Err(bad);
         }
-        at += size;
+        let (command, next) = commands.split_at_checked(size).ok_or(bad.clone())?;
+        commands = next;
+        if cmd != 0x19 {
+            continue;
+        }
+        let nsects = u32_at(command, 0x40).ok_or(bad.clone())?;
+        let len = nsects.checked_mul(0x50).ok_or(bad.clone())?;
+        for h in slice(command, 0x48, len)?.as_chunks::<0x50>().0 {
+            if fixed_name(h, 0, 16) == Some(MACHO_SECTION.as_bytes()) {
+                let len = u64_at(h, 0x28).ok_or(bad.clone())?;
+                let off = u32_at(h, 0x30).ok_or(bad)?;
+                return slice(b, off, len);
+            }
+        }
     }
     Err(Error::NoSection)
 }
@@ -168,8 +182,14 @@ mod tests {
         put(&mut v, 0x3a, &0x40u16.to_le_bytes());
         put(&mut v, 0x3c, &3u16.to_le_bytes());
         put(&mut v, 0x3e, &1u16.to_le_bytes());
-        put(&mut v, 0x100, b"\0.shstrtab\0.relift_info\0");
+        let strings = b"\0.shstrtab\0.relift_info\0";
+        put(&mut v, 0x100, strings);
         put(&mut v, 0x200 + 0x40 + 0x18, &0x100u64.to_le_bytes());
+        put(
+            &mut v,
+            0x200 + 0x40 + 0x20,
+            &(strings.len() as u64).to_le_bytes(),
+        );
         put(&mut v, 0x200 + 0x80, &11u32.to_le_bytes());
         put(&mut v, 0x200 + 0x80 + 0x18, &0x300u64.to_le_bytes());
         put(
@@ -185,6 +205,7 @@ mod tests {
         let mut v = vec![0u8; 0x400];
         put(&mut v, 0, &[0xcf, 0xfa, 0xed, 0xfe]);
         put(&mut v, 0x10, &2u32.to_le_bytes());
+        put(&mut v, 0x14, &(0x18u32 + 0x48 + 0x50).to_le_bytes());
         put(&mut v, 0x20, &0x1bu32.to_le_bytes());
         put(&mut v, 0x24, &0x18u32.to_le_bytes());
         let seg = 0x38;
@@ -221,6 +242,20 @@ mod tests {
         for image in [synthetic_elf(), synthetic_macho(), synthetic_pe()] {
             assert_eq!(read(&image), Ok(DOC));
         }
+    }
+
+    #[test]
+    fn elf_does_not_use_names_outside_its_string_table() {
+        let mut image = synthetic_elf();
+        put(&mut image, 0x200 + 0x40 + 0x20, &11u64.to_le_bytes());
+        assert!(matches!(read(&image), Err(Error::Malformed(_))));
+    }
+
+    #[test]
+    fn macho_does_not_use_sections_outside_the_segment_command() {
+        let mut image = synthetic_macho();
+        put(&mut image, 0x38 + 4, &0x48u32.to_le_bytes());
+        assert!(matches!(read(&image), Err(Error::Malformed(_))));
     }
 
     #[test]

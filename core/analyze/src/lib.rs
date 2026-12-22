@@ -264,8 +264,7 @@ impl Lifter<'_> {
         if let Some(i) = self.cache.get(&pc) {
             return i.clone();
         }
-        let bytes = self.module.bytes_at(pc).unwrap_or(&[]);
-        let i = match self.fe.lift(bytes, pc) {
+        let i = match self.fe.lift_in_module(self.module, pc) {
             Ok(mut b) => {
                 b.insts.shrink_to_fit();
                 Insn::Lifted(Arc::new(b))
@@ -695,7 +694,7 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
 /// Direct call targets and computed code addresses in `insts`.
 fn new_entries(
     module: &Module,
-    granule: u64,
+    fe: &dyn Frontend,
     insts: &BTreeMap<u64, Insn>,
     bookkeeping: &[Reg],
     seeds: &HashMap<u64, HashMap<Reg, u128>>,
@@ -708,8 +707,11 @@ fn new_entries(
             out.push((t, EntryKind::Called));
         }
     }
+    let granule = fe.granule();
     for a in consts::code_addresses(module, granule, insts, bookkeeping, seeds) {
-        out.push((a, EntryKind::AddressTaken));
+        if fe.plausible_entry(module, a) {
+            out.push((a, EntryKind::AddressTaken));
+        }
     }
     out.retain(|(a, _)| module.is_code(*a) && a % granule == 0);
     out
@@ -1222,7 +1224,7 @@ fn explore<T: Send>(
                             &|t| kept.get(&t).cloned().flatten(),
                             &bookkeeping,
                         );
-                        let new = new_entries(module, granule, &ext.0, &bookkeeping, &seeds);
+                        let new = new_entries(module, fe, &ext.0, &bookkeeping, &seeds);
                         let o = outline(e, kinds[&e], ext);
                         lifter.keep_from(group.get(k + 1).copied());
                         (o, new)

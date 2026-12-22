@@ -41,7 +41,7 @@ mod tests;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use relift_ir::Block;
+use relift_ir::{Block, Op};
 
 pub use interp::Check;
 
@@ -161,6 +161,17 @@ pub fn prove(
         if fns.is_empty() {
             out.constant = false;
             out.reason = Some(format!("MSR FPCR at {site:#x} is in no function"));
+            return out;
+        }
+        let writes_fpcr = (code.block)(site).is_some_and(|b| {
+            b.pc == site
+                && b.insts
+                    .iter()
+                    .any(|i| matches!(i.op, Op::Set(r, _) if r == crate::regs::FPCR))
+        });
+        if !writes_fpcr {
+            out.constant = false;
+            out.reason = Some(format!("MSR FPCR at {site:#x} has no lifted FPCR write"));
             return out;
         }
         todo.extend(fns.iter().map(|&f| (f, 0)));

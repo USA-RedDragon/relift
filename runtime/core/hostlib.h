@@ -14,6 +14,10 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#if defined(_WIN32)
+void *rl_hostlib_system32(const wchar_t *name);
+#endif
+
 /** @brief Opens the first library of a NULL-terminated name list that loads; NULL when none does. */
 RL_RUNTIME_API void *rl_hostlib_open(const char *const *names);
 /**

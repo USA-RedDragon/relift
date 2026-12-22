@@ -9,7 +9,10 @@
  */
 #include "fs_priv.h"
 #include "hos_fs.h"
+#include "save_journal.h"
 #include "t.h"
+
+#include <relift/mod_save.h>
 
 #include <dirent.h>
 #include <errno.h>
@@ -530,6 +533,37 @@ TEST(fs_paths_and_renames)
     tmp_clean();
 }
 
+TEST(fs_refuses_links_outside_the_mounted_directory)
+{
+    fsx x;
+    uint32_t handle = 0;
+    tmp_make("fs-links");
+    CHECK(*g_tmp);
+    CHECK_EQ(mkdir(host("/mount"), 0700), 0);
+    CHECK_EQ(mkdir(host("/mount/sub"), 0700), 0);
+    CHECK_EQ(mkdir(host("/outside"), 0700), 0);
+    int fd = open(host("/outside/file"), O_CREAT | O_WRONLY | O_EXCL, 0600);
+    CHECK(fd >= 0);
+    CHECK_EQ(close(fd), 0);
+    CHECK_EQ(symlink("../outside", host("/mount/link")), 0);
+    CHECK_EQ(symlink("../outside/file", host("/mount/leaf")), 0);
+    CHECK(fs_open(&x, host("/mount")));
+    CHECK_EQ(create_file(&x, "/sub/local", 0), KR_SUCCESS);
+    CHECK_EQ(open_file(&x, "/sub/local", 1, &handle), KR_SUCCESS);
+    CHECK_EQ(t_svc(x.c, SVC_CLOSE_HANDLE, handle, 0, 0, 0, 0, 0), KR_SUCCESS);
+    uint32_t leaf = open_file(&x, "/leaf", 1, &handle);
+    uint32_t nested = open_file(&x, "/link/file", 1, &handle);
+    uint32_t create = create_file(&x, "/link/created", 0);
+    uint32_t clean = fs_result(&x, 13, "/link", NULL, NULL, 0);
+    bool untouched = access(host("/outside/file"), F_OK) == 0;
+    tmp_clean();
+    CHECK_EQ(leaf, FS_PATH_NOT_FOUND);
+    CHECK_EQ(nested, FS_PATH_NOT_FOUND);
+    CHECK_EQ(create, FS_PATH_NOT_FOUND);
+    CHECK_EQ(clean, FS_PATH_NOT_FOUND);
+    CHECK(untouched);
+}
+
 TEST(fs_directory_listing)
 {
     fsx x;
@@ -738,11 +772,102 @@ TEST(fs_save_writes_are_visible_but_not_durable_until_commit)
     tmp_clean();
 }
 
-TEST(fs_save_commit_leaves_only_the_plain_save_directory)
+static rl_mod_save_file got_event[8];
+static size_t event_count;
+
+static void capture_save(const rl_mod_save_file *event, void *userdata)
+{
+    size_t *count = userdata;
+    if (*count < sizeof got_event / sizeof got_event[0])
+        got_event[*count] = *event;
+    ++*count;
+}
+
+TEST(fs_mod_save_events_follow_successful_reads_and_commits)
+{
+    static const uint8_t abc_sha[32] = { 0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea, 0x41, 0x41, 0x40,
+                                         0xde, 0x5d, 0xae, 0x22, 0x23, 0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17,
+                                         0x7a, 0x9c, 0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00, 0x15, 0xad };
+    fsx x;
+    uint32_t h, fh;
+    rl_mod_save_file meta;
+    const char *slots[] = { "main", "backup" };
+    CHECK_EQ(rl_mod_save_on_commit(-1, capture_save, &event_count), 0);
+    save_setup(&x, "fs-mod-save", &h);
+    CHECK(!rl_mod_save_last_read(NULL, NULL, 0, &meta));
+    guest_put(&x, "/temp", "abc");
+    CHECK_EQ(fs_result(&x, 5, "/temp", "/main", NULL, 0), 0);
+    CHECK_EQ(event_count, 0);
+    CHECK_EQ(fs_result(&x, 10, NULL, NULL, NULL, 0), 0);
+    CHECK_EQ(event_count, 1);
+    CHECK_EQ(got_event[0].user_id[0], 1);
+    CHECK_EQ(got_event[0].user_id[1], 0);
+    CHECK_EQ(got_event[0].size, 3);
+    CHECK(got_event[0].generation > 0);
+    CHECK(!strcmp(got_event[0].mount, host(SAVE_DIR)));
+    CHECK(!strcmp(got_event[0].path, host(SAVE_DIR "/main")));
+    CHECK(!strcmp(got_event[0].name, "main"));
+    CHECK(!memcmp(got_event[0].sha256, abc_sha, sizeof abc_sha));
+    CHECK_EQ(fs_result(&x, 10, NULL, NULL, NULL, 0), 0);
+    CHECK_EQ(event_count, 1);
+    CHECK(guest_has(&x, "/main", "abc"));
+    CHECK(rl_mod_save_last_read(host(SAVE_DIR), slots, 2, &meta));
+    CHECK(!strcmp(meta.name, "main"));
+    CHECK_EQ(meta.size, 3);
+    CHECK(!memcmp(meta.sha256, abc_sha, sizeof abc_sha));
+    guest_put(&x, "/backup", "def");
+    guest_put(&x, "/unrelated", "ghi");
+    CHECK(guest_has(&x, "/backup", "def"));
+    CHECK(guest_has(&x, "/unrelated", "ghi"));
+    CHECK(rl_mod_save_last_read(NULL, slots, 2, &meta));
+    CHECK(!strcmp(meta.name, "backup"));
+    CHECK_EQ(open_file(&x, "/main", 1, &fh), 0);
+    char buf[2];
+    uint64_t got;
+    CHECK_EQ(file_read(&x, fh, 0, 2, sizeof buf, buf, &got), 0);
+    unmount_save(&x, fh);
+    CHECK(rl_mod_save_last_read(NULL, slots, 2, &meta));
+    CHECK(!strcmp(meta.name, "backup"));
+    rl_save_set_fault(1);
+    CHECK(fs_result(&x, 10, NULL, NULL, NULL, 0) != 0);
+    CHECK_EQ(event_count, 1);
+    CHECK(!host_has(SAVE_DIR "/backup", "def"));
+    unmount_save(&x, h);
+
+    uint64_t in[9] = { 1, 0, 2, 3, 0, 1, 0, 0, 0 };
+    rq q = { .cmd = 51 };
+    put_data(&q, in, sizeof in);
+    rs r = call(x.c, x.proxy, &q);
+    CHECK_EQ(r.result, 0);
+    CHECK_EQ(r.nmove, 1);
+    x.fs = r.move[0];
+    guest_put(&x, "/main", "abc");
+    guest_put(&x, "/backup", "def");
+    CHECK_EQ(fs_result(&x, 10, NULL, NULL, NULL, 0), 0);
+    CHECK_EQ(event_count, 3);
+    CHECK_EQ(got_event[1].generation, got_event[2].generation);
+    CHECK(got_event[1].generation > got_event[0].generation);
+    CHECK_EQ(got_event[1].user_id[0], 2);
+    CHECK_EQ(got_event[1].user_id[1], 3);
+    CHECK(guest_has(&x, "/main", "abc"));
+    CHECK(rl_mod_save_last_read(NULL, slots, 2, &meta));
+    CHECK_EQ(meta.user_id[0], 2);
+    CHECK(rl_mod_save_last_read(host(SAVE_DIR), slots, 2, &meta));
+    CHECK_EQ(meta.user_id[0], 1);
+    CHECK(!strcmp(meta.name, "backup"));
+    unmount_save(&x, x.fs);
+    rl_hos_fs_set_save(NULL);
+    tmp_clean();
+}
+
+TEST(fs_save_commit_leaves_no_staging_data)
 {
     fsx x;
     uint32_t h;
-    char path[PATH_MAX];
+    char path[PATH_MAX], work[64], lock[64];
+    const char *name = strrchr(SAVE_DIR, '/') + 1;
+    snprintf(work, sizeof work, ".%s.work", name);
+    snprintf(lock, sizeof lock, ".%s.lock", name);
     DIR *d;
     struct dirent *de;
     int entries = 0;
@@ -756,19 +881,22 @@ TEST(fs_save_commit_leaves_only_the_plain_save_directory)
     while ((de = readdir(d)) != NULL)
         if (strcmp(de->d_name, ".") && strcmp(de->d_name, "..")) {
             entries++;
-            CHECK(strncmp(de->d_name, "user-", 5) == 0 || de->d_name[0] == '.');
+            CHECK(!strcmp(de->d_name, name) || !strcmp(de->d_name, work) || !strcmp(de->d_name, lock));
         }
     closedir(d);
-    CHECK_EQ(entries, 2);
+    CHECK_EQ(entries, 3);
     CHECK(host_has(SAVE_DIR "/dir/f", "x"));
     unmount_save(&x, h);
     d = opendir(path);
+    CHECK(d != NULL);
     entries = 0;
     while ((de = readdir(d)) != NULL)
-        if (strcmp(de->d_name, ".") && strcmp(de->d_name, ".."))
+        if (strcmp(de->d_name, ".") && strcmp(de->d_name, "..")) {
+            CHECK(!strcmp(de->d_name, name) || !strcmp(de->d_name, lock));
             entries++;
+        }
     closedir(d);
-    CHECK_EQ(entries, 1);
+    CHECK_EQ(entries, 2);
     rl_hos_fs_set_save(NULL);
     tmp_clean();
 }

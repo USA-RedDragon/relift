@@ -1,0 +1,24 @@
+[game]
+guest = "switch"
+
+[[game.module]]
+name = "main"
+build_id = "1234567890abcdef000000000000000000000000000000000000000000000000"
+
+[[mods.bundled]]
+name = "scale"
+source = "scale.c"
+
+[[mods.bundled]]
+name = "callbacks"
+source = "callbacks.c"
+
+[[mods.bundled]]
+name = "mod_files"
+source = "mod_files.c"
+
+[settings.scale_factor]
+type = "float"
+default = 1.0
+min = 0.5
+max = 2.0

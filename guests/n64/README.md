@@ -39,6 +39,11 @@ variants whose checksum is computed from the game's own data (6101, 6102,
 6103, 6106); for the others it reports `not checked`. `info --cic 6102`
 checks as that variant, for images with a custom boot code.
 
+A bundled VR4300 code hook uses the `rdram` module and a physical RDRAM address
+as its offset. Enable it with `--relift-set mod.<name>=true`. The RSP mod header
+exists for C consumers, but the build does not place hooks in microcode. See the
+[VR4300 hook reference](../../docs/reference/mod-api.md#mips-nintendo-64-vr4300).
+
 ## Running a ROM
 
 ```sh

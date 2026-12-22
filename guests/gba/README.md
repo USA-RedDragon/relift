@@ -26,6 +26,11 @@ pieces live elsewhere:
 | Machine core (bus timing, interrupts, timers, DMA, display), picture unit, cartridge saves, keypad, high-level BIOS, the program | `runtime/guests/gba` |
 | Reference emulator for comparisons | `check/oracle/nba` (NanoBoyAdvance) |
 
+Bundled C hooks name the `rom` module at a ROM file offset. A Thumb entry uses
+its even offset; set bit 0 only when passing a Thumb address to `rl_call`.
+Enable the compiled mod with `--relift-set mod.<name>=true`. See the
+[ARM32 hook reference](../../docs/reference/mod-api.md#arm32-and-thumb-gba-and-ds).
+
 ## Building a game
 
 ```sh

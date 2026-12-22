@@ -92,6 +92,7 @@ const STANDALONE: &[&str] = &[
     "relift-nds-tools",
     "relift-ps1",
     "relift-ps3",
+    "relift-sms-analyze",
     "relift-sms-tools",
     "relift-switch-shaders",
     "relift-switch-tools",
@@ -144,6 +145,13 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-http",
+        why: "native HTTPS client configuration and bounded response reads",
+        normal: &["rustls", "rustls-native-certs", "ureq"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-host",
         why: "the host target list, a leaf",
         normal: NONE,
@@ -152,8 +160,8 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-proc",
-        why: "the one subprocess runner and worker count, a leaf",
-        normal: NONE,
+        why: "the one subprocess runner and worker count; nix wraps Unix process resource limits",
+        normal: &["nix"],
         dev: NONE,
         build: NONE,
     },
@@ -182,6 +190,13 @@ const CHARTERS: &[Charter] = &[
         member: "relift-diff",
         why: "the differential check's wire protocol, page cache and comparison; knows no CPU, a leaf",
         normal: NONE,
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-emit-check",
+        why: "test-only seeded IR generation, interpretation, and mutation for both emitters",
+        normal: &["relift-ir"],
         dev: NONE,
         build: NONE,
     },
@@ -216,22 +231,27 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-rtjit",
         why: "the in-process code generator for code written at run time: IR to host code with Cranelift; never built for iOS",
-        normal: &["cranelift-codegen", "cranelift-frontend", "target-lexicon"],
-        dev: NONE,
+        normal: &[
+            "cranelift-codegen",
+            "cranelift-frontend",
+            "relift-ir",
+            "target-lexicon",
+        ],
+        dev: &["relift-proc"],
         build: NONE,
     },
     Charter {
         member: "relift-emit",
         why: "IR to C per host target; knows no CPU and no guest",
         normal: &["relift-guest", "relift-ir", "relift-proc"],
-        dev: NONE,
+        dev: &["relift-cache", "relift-emit-check"],
         build: NONE,
     },
     Charter {
         member: "relift-emit-wasm",
         why: "IR to WebAssembly modules; knows no CPU and no guest; wasmtime runs its differential tests only",
         normal: &["relift-guest", "relift-ir", "wasm-encoder"],
-        dev: &["wasmtime"],
+        dev: &["relift-emit-check", "wasmtime"],
         build: NONE,
     },
     Charter {
@@ -252,8 +272,8 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-build",
-        why: "toolchains and Ninja, running compilers through relift-proc and writing through relift-cache",
-        normal: &["relift-cache", "relift-proc"],
+        why: "toolchains and Ninja: runs compilers through relift-proc, rewrites ELF relocatables through object, and writes through relift-cache",
+        normal: &["object", "relift-cache", "relift-proc"],
         dev: NONE,
         build: NONE,
     },
@@ -418,6 +438,7 @@ const CHARTERS: &[Charter] = &[
             "relift-gpu-sm53",
             "relift-gpu-sm86",
             "relift-proc",
+            "serde",
             "serde_json",
             "sha2",
             "zstd",
@@ -691,12 +712,20 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-sms-analyze",
+        why: "build-time Master System and Game Gear code discovery over the mapper, work RAM and stack",
+        normal: &["relift-cpu-z80", "relift-ir", "relift-sms-formats"],
+        dev: &["relift-sms-formats"],
+        build: NONE,
+    },
+    Charter {
         member: "relift-sms-tools",
-        why: "single-purpose tools for Master System, Game Gear and SG-1000 files, thin wrappers over relift-sms-formats and relift-sms",
+        why: "single-purpose tools for Master System, Game Gear and SG-1000 files, including build-time code discovery",
         normal: &[
             "clap",
             "relift-cache",
             "relift-sms",
+            "relift-sms-analyze",
             "relift-sms-formats",
             "serde_json",
         ],
@@ -1080,19 +1109,30 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-cli-defaults",
+        why: "dependency-free CLI defaults evaluated by docgen without building the CLI unit tests",
+        normal: NONE,
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift",
         why: "the binary: settings, dispatch and the guest registry",
         normal: &[
+            "bzip2",
             "clap",
             "cms",
             "configulator-rs",
             "der",
+            "flate2",
             "image-webp",
             "jpeg-decoder",
+            "lzma-rust2",
             "png",
             "relift-analyze",
             "relift-build",
             "relift-cache",
+            "relift-cli-defaults",
             "relift-cpu-arm64",
             "relift-cpu-x86",
             "relift-cpu-sm83",
@@ -1110,6 +1150,7 @@ const CHARTERS: &[Charter] = &[
             "relift-gpu-sm86",
             "relift-gpu-table",
             "relift-guest",
+            "relift-http",
             "relift-info",
             "relift-input",
             "relift-ir",
@@ -1133,6 +1174,7 @@ const CHARTERS: &[Charter] = &[
             "relift-prompts",
             "relift-ps1",
             "relift-sms",
+            "relift-sms-analyze",
             "relift-sms-formats",
             "relift-switch",
             "relift-switch-fonts",
@@ -1143,15 +1185,19 @@ const CHARTERS: &[Charter] = &[
             "relift-wasm-formats",
             "relift-windows",
             "rsa",
+            "rustix",
             "serde",
             "serde_json",
             "sha2",
+            "tar",
             "toml",
             "uds_windows",
             "x509-cert",
+            "zip",
             "zstd",
         ],
         dev: &[
+            "lzma-rust2",
             "nod",
             "relift-cpu-arm32-analyze",
             "relift-cpu-ppc",
@@ -1161,6 +1207,21 @@ const CHARTERS: &[Charter] = &[
             "sha1",
         ],
         build: &["relift-cache", "sha2", "toml", "zstd"],
+    },
+    Charter {
+        member: "relift-keyguard",
+        why: "CI-only distribution scanner; SHA-256 fingerprints and archive readers",
+        normal: &[
+            "flate2",
+            "relift-proc",
+            "sha2",
+            "tar",
+            "tempfile",
+            "zip",
+            "zstd",
+        ],
+        dev: &["relift-cache"],
+        build: NONE,
     },
     Charter {
         member: "relift-override-macros",
@@ -1190,7 +1251,7 @@ enum Folder {
     /// `testguest/`, a guest of its own.
     TestGuest,
     Override,
-    /// `relift/`, the binary.
+    /// `relift/`, the CLI, its shared defaults and its release check.
     Tool,
     /// `cpus/<cpu>/gen`, a generator run by hand to refresh committed code.
     Generator,
@@ -1206,7 +1267,7 @@ impl Folder {
             ["guests", name, _] => Folder::Guest((*name).to_string()),
             ["testguest"] => Folder::TestGuest,
             ["override", _] => Folder::Override,
-            ["relift"] => Folder::Tool,
+            ["relift"] | ["relift", "defaults" | "keyguard"] => Folder::Tool,
             ["cpus", _, "gen"] => Folder::Generator,
             ["cpus", _, "templates", _] => Folder::Cpus,
             ["cpus", _, _] => Folder::Cpus,
@@ -1222,6 +1283,7 @@ impl Folder {
 }
 
 /// One member as the metadata lists it.
+#[derive(Clone)]
 struct Member {
     name: String,
     /// The graph band, from `[package.metadata.relift]` of the manifest. A
@@ -1236,6 +1298,7 @@ struct Member {
 }
 
 /// The whole workspace as one `cargo metadata` read.
+#[derive(Clone)]
 struct Workspace {
     root: PathBuf,
     /// Members by package id.
@@ -1741,6 +1804,10 @@ fn core_reaches_no_cpu_and_no_guest() {
             m.name
         );
     }
+    report("core/ reaches no CPU and no guest", core_violations(ws));
+}
+
+fn core_violations(ws: &Workspace) -> Vec<String> {
     let mut broken = Vec::new();
     let core = ws.in_folder(|f| *f == Folder::Core);
     assert!(
@@ -1760,7 +1827,25 @@ fn core_reaches_no_cpu_and_no_guest() {
             }
         }
     }
-    report("core/ reaches no CPU and no guest", broken);
+    broken
+}
+
+#[test]
+fn core_cut_detects_an_indirect_build_edge() {
+    let mut ws = workspace().clone();
+    let ir = ws.id_of("relift-ir").to_owned();
+    let guest = ws.id_of("relift-testguest").to_owned();
+    assert!(core_violations(&ws).is_empty());
+    ws.resolved
+        .entry(ir)
+        .or_default()
+        .push((guest, BTreeSet::from([Kind::Build])));
+    let broken = core_violations(&ws);
+    assert!(
+        broken.iter().any(|error| error
+            .ends_with("relift-guest -> (normal) relift-ir -> (build) relift-testguest")),
+        "indirect cut not reported: {broken:?}"
+    );
 }
 
 /// `cpus/` crates reach only `core/ir` and `core/guest` among the members
@@ -2035,7 +2120,12 @@ fn the_reader_reads_this_workspace() {
 /// The packages only a test may link: a WebAssembly runtime is how
 /// `relift-emit-wasm` checks its modules, never part of a shipped build.
 /// The code generator is the one exception ([`JIT_ONLY`]).
-const TEST_ONLY: &[&str] = &["wasmtime", "cranelift-codegen", "cranelift-frontend"];
+const TEST_ONLY: &[&str] = &[
+    "relift-emit-check",
+    "wasmtime",
+    "cranelift-codegen",
+    "cranelift-frontend",
+];
 
 /// The test-only packages one member may link into a build: Cranelift is the
 /// in-process code generator of `relift-rtjit` (Jacob 2026-12-05: shipped for

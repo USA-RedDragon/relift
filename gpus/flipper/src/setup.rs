@@ -212,9 +212,9 @@ impl Ctx<'_> {
             }
         }
         let ntex = self.c.texgens.len();
-        let tex = v.map(|v| &v.v.tex[..ntex]);
-        for n in 0..ntex {
-            let coords = [tex[0][n], tex[1][n], tex[2][n]];
+        let [tex0, tex1, tex2] = v.map(|v| &v.v.tex[..ntex]);
+        for ((&a, &b), &c) in tex0.iter().zip(tex1).zip(tex2) {
+            let coords = [a, b, c];
             for plane in [0, 1, 2].map(|j| [0, 1, 2].map(|i| coords[i][j] * w[i])) {
                 push(plane);
             }

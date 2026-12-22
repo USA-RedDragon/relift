@@ -28,12 +28,25 @@ pub(super) struct Draft {
     build: BuildDefaults,
     view: LibraryView,
     limit: usize,
-    targets: Option<Vec<(String, String)>>,
+    targets: Option<TargetInventory>,
     error: String,
 }
 
+/// Only the available choices belong to the CLI. Selections live in the draft.
+struct TargetInventory {
+    cli: Option<std::path::PathBuf>,
+    generation: u64,
+    choices: Vec<(String, String)>,
+}
+
 impl Draft {
-    fn controls(&mut self, ui: &mut Ui, phone: bool, cli: Option<&std::path::Path>) {
+    fn controls(
+        &mut self,
+        ui: &mut Ui,
+        phone: bool,
+        cli: Option<&std::path::Path>,
+        generation: u64,
+    ) {
         let build = &mut self.build;
         ui.label(RichText::new("New build defaults").font(bold(16.)));
         ui.label(RichText::new("Existing projects keep their saved settings. You can change these defaults for a single build in Builder.").size(13.).color(tone_mut()));
@@ -119,12 +132,19 @@ impl Draft {
                     .clicked()
             })
             .inner;
-        if toggle {
-            self.targets = if self.targets.is_some() {
-                None
-            } else {
-                Some(super::settings_view::default_targets(cli))
-            };
+        if toggle && self.targets.is_some() {
+            self.targets = None;
+        } else if toggle
+            || self
+                .targets
+                .as_ref()
+                .is_some_and(|t| t.cli.as_deref() != cli || t.generation != generation)
+        {
+            self.targets = Some(TargetInventory {
+                cli: cli.map(Into::into),
+                generation,
+                choices: super::settings_view::default_targets(cli),
+            });
         }
         if let Some(targets) = &self.targets {
             let columns = if phone {
@@ -132,7 +152,7 @@ impl Draft {
             } else {
                 (ui.available_width() / 180.).floor() as usize
             };
-            for row in targets.chunks(columns.max(1)) {
+            for row in targets.choices.chunks(columns.max(1)) {
                 ui.columns(columns.max(1), |cols| {
                     for ((id, label), ui) in row.iter().zip(cols) {
                         let mut checked = build.targets.contains(id);
@@ -162,6 +182,11 @@ fn tile(ui: &mut Ui, phone: bool, label: &str, description: &str) -> bool {
     if label == "Upscalers and add-ons" {
         ui.ctx()
             .data_mut(|d| d.insert_temp(egui::Id::new("addon-tile"), response.id));
+    }
+    if label == "Licenses" {
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(super::licenses::tile_id(), response.id));
+        crate::platform::test_run_target(label, rect);
     }
     let p = ui.painter();
     p.rect_stroke(
@@ -295,8 +320,19 @@ impl Launcher {
     }
 
     pub(super) fn preferences(&mut self, ui: &mut Ui, body: egui::Rect) {
-        let phone = body.width() <= 730.;
-        let body = body.shrink2(vec2(if phone { 7. } else { 15. }, 0.));
+        let width = body.width();
+        let phone = width <= 730.;
+        let releases = self.upgrade.open;
+        let pad = if releases && width <= 600. {
+            14.
+        } else if releases {
+            (width * 0.05).clamp(24., 64.)
+        } else if phone {
+            7.
+        } else {
+            15.
+        };
+        let body = body.shrink2(vec2(pad, 0.));
         ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
             // The handle must never cover the last word of a release note.
             let scroll = &mut ui.spacing_mut().scroll;
@@ -311,9 +347,10 @@ impl Launcher {
                 .id_salt("preferences")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    ui.set_width(ui.available_width() - 11.);
+                    let width = ui.available_width() - if releases { 0. } else { 11. };
+                    ui.set_width(width);
                     ui.spacing_mut().item_spacing.y = 8.;
-                    ui.add_space(15.);
+                    ui.add_space(if releases { 14. } else { 15. });
                     if self.updates.runtime.is_some() || self.updates.graphics.is_some() {
                         self.runtime_settings(ui);
                         return;
@@ -336,12 +373,22 @@ impl Launcher {
                     } else {
                         "Check versions and manage updates"
                     };
-                    if tile(ui, phone, "Updates", detail) {
+                    if crate::upgrade::SUPPORTED && tile(ui, phone, "Updates", detail) {
                         self.upgrade.open = true;
                         self.upgrade.prompt = false;
+                        super::upgrade_view::focus_automatic_update(ui.ctx());
+                        ui.ctx().request_repaint();
                     }
                     if tile(ui, phone, "Upscalers and add-ons", "Extra libraries folder") {
                         self.addons.open();
+                    }
+                    if tile(
+                        ui,
+                        phone,
+                        "Licenses",
+                        "Licenses for relift, fonts and downloads",
+                    ) {
+                        self.licenses.enter(ui.ctx());
                     }
                     ui.add_space(10.);
                     ui.label(RichText::new("Downloads").font(bold(16.)));
@@ -359,6 +406,9 @@ impl Launcher {
                         ),
                     ] {
                         if tile(ui, phone, name, &detail) {
+                            if tab == Tab::Get {
+                                self.components.refresh();
+                            }
                             self.queue_view.open_tab(tab);
                             self.queue_open = true;
                         }
@@ -402,7 +452,8 @@ impl Launcher {
                             }
                         },
                     );
-                    draft.controls(ui, phone, self.relift.as_deref());
+                    let cli = self.relift.as_deref();
+                    draft.controls(ui, phone, cli, self.components.cli_generation(cli));
                     if !draft.error.is_empty() {
                         ui.colored_label(ui.visuals().error_fg_color, &draft.error);
                     }
@@ -462,10 +513,14 @@ mod tests {
                 view: LibraryView::Grid,
                 limit: 3,
                 error: String::new(),
-                targets: Some(vec![
-                    ("host".into(), "This device".into()),
-                    ("android-arm64".into(), "Android · ARM64".into()),
-                ]),
+                targets: Some(TargetInventory {
+                    cli: None,
+                    generation: 0,
+                    choices: vec![
+                        ("host".into(), "This device".into()),
+                        ("android-arm64".into(), "Android · ARM64".into()),
+                    ],
+                }),
             };
             let output = ctx.run_ui(
                 egui::RawInput {
@@ -475,7 +530,7 @@ mod tests {
                     )),
                     ..Default::default()
                 },
-                |ui| draft.controls(ui, width < 730., None),
+                |ui| draft.controls(ui, width < 730., None, 0),
             );
             let pos = |label: &str| {
                 output
@@ -491,6 +546,53 @@ mod tests {
             assert!(pos("Default targets").y < pos("This device").y);
             assert!(output.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Circle(c) if c.radius==7.5 && c.fill==super::super::tone_accent())));
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn expanded_targets_follow_the_selected_cli_without_resetting_the_draft() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let cli = dir.path().join("relift");
+        crate::fixture_file(
+            &cli,
+            r#"#!/bin/sh
+[ "$*" = 'settings --json' ] || exit 1
+echo call >> "$0.calls"
+echo '{"x-relift-targets":[{"id":"android-arm64","os":"Android","arch":"ARM64"}]}'
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut draft = Draft {
+            build: BuildDefaults {
+                targets: vec!["android-arm64".into()],
+                ..Default::default()
+            },
+            view: LibraryView::Grid,
+            limit: 3,
+            targets: Some(TargetInventory {
+                cli: None,
+                generation: 0,
+                choices: super::super::settings_view::default_targets(None),
+            }),
+            error: String::new(),
+        };
+        let ctx = egui::Context::default();
+        super::super::install_fonts(&ctx);
+        // Selection changes once, then a managed reinstall reuses its path.
+        for generation in [0, 0, 1, 1] {
+            let frame = ctx.run_ui(Default::default(), |ui| {
+                draft.controls(ui, false, Some(&cli), generation)
+            });
+            assert!(frame.shapes.iter().any(|s| matches!(&s.shape,
+                egui::Shape::Text(t) if t.galley.text() == "Android · ARM64")));
+        }
+        assert_eq!(draft.build.targets, ["android-arm64"]);
+        assert_eq!(
+            std::fs::read_to_string(cli.with_extension("calls")).unwrap(),
+            "call\ncall\n"
+        );
     }
 
     #[test]
@@ -539,7 +641,7 @@ mod tests {
         assert!(first.development());
         assert_eq!(first.target_ids().collect::<Vec<_>>(), ["android-arm64"]);
         let resources = Resources::open(&cli, &path, &first).unwrap();
-        assert_eq!(resources.budget, 4);
+        assert_eq!(resources.budget_gib(), 4);
         assert_eq!(resources.jobs(), 1);
         let second = open();
         assert!(!second.development());

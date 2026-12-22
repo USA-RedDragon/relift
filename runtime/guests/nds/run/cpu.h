@@ -76,17 +76,24 @@ typedef struct rl_nds_arm {
     /** @brief How the CPU stopped: 0 running, 1 halted for good, 2 the program stopped. */
     int stopped;
     rl_nds_arm_stats stats;
+    struct {
+        uint8_t state[offsetof(rl_ctx, reserved0)];
+        uint64_t next, tick, period;
+        uint32_t depth, addr, value;
+        bool debug;
+    } poll;
 } rl_nds_arm;
 
 /** @brief Both CPUs on one machine. */
 struct rl_nds_run {
+    bool hooks;
     const rl_nds_program *p;
     rl_nds *m;
     rl_sched *s;
     rl_nds_arm cpu[2];
     /** @brief Per unit, the index of its first function in seen. */
     uint32_t *first;
-    /** @brief Per function, the code epoch plus one at its last good entry check, 0 for none. */
+    /** @brief Per function, the epoch and mode stamp at its last good entry check, 0 for none. */
     uint64_t *seen;
     uint32_t fn_total;
     /** @brief Stop with a report once a CPU passes this tick (0: never). */

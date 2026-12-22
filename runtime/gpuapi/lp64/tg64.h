@@ -17,6 +17,7 @@
 
 #include <relift/abi_core.h>
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -53,14 +54,8 @@ int tg64_guest_fd(int host);
 /** @brief The guest address of symbol name of the guest's library soname: the thunk slot for a wrapped library; 0 when there is none (the guest layer gives it). */
 uint64_t tg64_guest_symbol(const char *soname, const char *name);
 
-/**
- * @brief Opens relift's window for a guest window surface of *w by *h pixels (the guest's own window size); when the
- * size is not known (0), gives RELIFT_GL_SIZE (WIDTHxHEIGHT, default 640x480). The window is NULL when the run is
- * headless.
- */
-void *tg64_present_open(uint32_t *w, uint32_t *h);
-/** @brief Shows a frame of w by h RGBA pixels, bottom row first (as glReadPixels gives it), in the window tg64_present_open gave. */
-void tg64_present(void *window, const uint8_t *rgba, uint32_t w, uint32_t h);
+bool tg64_present_open(uint32_t *w, uint32_t *h, void **window);
+bool tg64_present(void *window, const uint8_t *rgba, uint32_t w, uint32_t h);
 /** @brief Closes the window (NULL is fine). */
 void tg64_present_close(void *window);
 

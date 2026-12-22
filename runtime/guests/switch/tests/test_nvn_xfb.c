@@ -3,11 +3,14 @@
  * @brief Transform feedback: what the replay keeps of the buffer binds, and the memory path's packing of the records a
  * capturing program wrote (nvn_xfb_pack) as the hardware streams the vertices out.
  */
+#include "nvn/nvn.h"
 #include "nvn/nvn_capture.h"
 #include "nvn/nvn_gs_table.h"
 #include "nvn/nvn_module.h"
+#include "nvn/nvn_pipe.h"
 #include "tc.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 /** A legacy pack can supply working shader code but omit the NVN1 control section's capture layout. */
@@ -63,7 +66,7 @@ TEST(nvn_xfb_capacity_stops_one_stream_without_stopping_the_next)
 TEST(nvn_xfb_tracked_strip_keeps_all_expanded_vertices_and_gaps)
 {
     rl_ctx *c = t_boot(NULL);
-    if (!nvn_vk_ready())
+    if (!T_NEED_NVN_READY())
         return;
     uint64_t heap = t_heap(c, 0x200000);
     nvn_gfx st = { 0 };
@@ -184,7 +187,8 @@ TEST(nvn_xfb_tracked_strip_count_and_order)
 {
     const uint32_t lengths[] = { 0, 1, 2, 3, 4, 1000 };
     nvn_probes probes;
-    CHECK(nvn_vk_probes(&probes));
+    if (!T_NEED_NVN(&probes))
+        return;
     rl_ctx *c = t_boot(NULL);
     uint64_t heap = t_heap(c, 0x200000);
     static nvn_gfx st;
@@ -252,6 +256,132 @@ TEST(nvn_gs_input_strip_fan_count_and_order)
         }
 }
 
+/** Drive the common memory-capture finish with the records a geometry shader would emit. */
+static void finish_strips(replay *r, uint64_t heap, uint32_t corners, uint32_t length, uint32_t strips, bool tight)
+{
+    enum { STRIDE = 12, RECORD = STRIDE + 4, GUARD = 16 };
+    nvn_gfx *st = r->st;
+    nvn_module m = { .xfb_mask = 1, .xfb_stride = { STRIDE }, .xfb_record = RECORD,
+                     .xfb_topology = corners == 2 ? 6 : 7 };
+    memset(m.xfb_select, 0xff, sizeof m.xfb_select);
+    m.xfb_select[0][0] = 0x20;
+    m.xfb_select[0][2] = 0x22;
+    const uint32_t slots = length * strips;
+    uint8_t *scratch = calloc(slots ? slots : 1, RECORD);
+    CHECK(scratch != NULL);
+    for (uint32_t i = 0; i < slots; i++) {
+        rl_st32(scratch, RECORD * i, 0x10203000u + i);
+        rl_st32(scratch, RECORD * i + 8, 0x80706000u + i);
+        rl_st32(scratch, RECORD * i + STRIDE, i % length + 1);
+    }
+    const uint32_t prims = length >= corners ? (length - corners + 1) * strips : 0;
+    uint32_t verts = prims * corners;
+    uint32_t room = (verts + 3) * STRIDE;
+    if (tight) {
+        verts /= 2;
+        room = verts * STRIDE + 5;
+        verts -= verts % corners;
+    }
+    uint8_t counters[16] = { 0 };
+    rl_st32(counters, 0, STRIDE);
+    st->xfb.scratch.map = scratch;
+    st->xfb.scratch.size = (uint64_t)slots * RECORD;
+    st->xfb.counters.map = counters;
+    st->xfb.addr[0] = heap + GUARD;
+    st->xfb.size[0] = STRIDE + room;
+    uint8_t *begin = t_mem() + heap;
+    const size_t span = GUARD + STRIDE + room + GUARD;
+    uint8_t *want = malloc(span);
+    CHECK(want != NULL);
+    memset(begin, 0xa5, span);
+    memset(want, 0xa5, span);
+    for (uint32_t v = 0; v < verts; v++) {
+        const uint32_t p = v / corners, c = v % corners;
+        const uint32_t per_strip = length - corners + 1;
+        const uint32_t local = p % per_strip;
+        const uint32_t corner = corners == 3 && (local & 1) && c != 0 ? 3 - c : c;
+        const uint32_t i = (p / per_strip) * length + local + corner;
+        rl_st32(want, GUARD + STRIDE * (v + 1), 0x10203000u + i);
+        rl_st32(want, GUARD + STRIDE * (v + 1) + 8, 0x80706000u + i);
+    }
+    nvn_xfb_draw draw = { .mem = &m, .slots = slots };
+    st->counter_valid |= 1u << 14;
+    st->counter_acc[14] = 0;
+    nvn_lock();
+    bool ok = nvn_vk_begin(r) && nvn_xfb_draw_finish(r, &draw) == RL_OK && nvn_vk_flush(r);
+    nvn_unlock();
+    const bool bytes_match = !memcmp(begin, want, span);
+    free(want);
+    free(scratch);
+    CHECK(ok);
+    CHECK_EQ(rl_ld32(counters, 0), (verts + 1) * STRIDE);
+    CHECK_EQ(st->counter_acc[14], verts / corners);
+    CHECK(bytes_match);
+}
+
+TEST(nvn_xfb_capture_expands_line_and_triangle_strip_records)
+{
+    nvn_probes p;
+    if (!T_NEED_NVN(&p))
+        return;
+    rl_ctx *c = t_boot(NULL);
+    const uint64_t heap = t_heap(c, 0x200000);
+    CHECK(heap != 0);
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    nvn_gfx_init(&st);
+    replay r = { .c = c, .mem = t_mem(), .st = &st };
+    const uint32_t lengths[] = { 0, 1, 2, 3, 4, 4097 };
+    nvn_capture_force(1);
+    for (uint32_t tracked = 0; tracked <= 1; tracked++) {
+        nvn_replay_writes_force(tracked);
+        CHECK_EQ(nvn_replay_writes_on(), tracked);
+        for (uint32_t corners = 2; corners <= 3; corners++)
+            for (uint32_t k = 0; k < sizeof lengths / sizeof lengths[0]; k++) {
+                finish_strips(&r, heap, corners, lengths[k], 1, false);
+                finish_strips(&r, heap, corners, lengths[k], 1, true);
+            }
+    }
+    nvn_replay_writes_force(-1);
+    nvn_capture_force(-1);
+}
+
+TEST(nvn_xfb_capture_expands_gs_strips_from_fans_and_adjacency)
+{
+    nvn_probes p;
+    if (!T_NEED_NVN(&p))
+        return;
+    rl_ctx *c = t_boot(NULL);
+    const uint64_t heap = t_heap(c, 0x200000);
+    CHECK(heap != 0);
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    nvn_gfx_init(&st);
+    replay r = { .c = c, .mem = t_mem(), .st = &st };
+    const uint32_t lengths[] = { 0, 1, 2, 3, 4, 5, 6, 7, 4097 };
+    const struct {
+        uint32_t mode, corners, prims[9];
+    } cases[] = {
+        { 3, 2, { 0, 0, 1, 2, 3, 4, 5, 6, 4096 } },
+        { 5, 3, { 0, 0, 0, 1, 2, 3, 4, 5, 4095 } },
+        { 6, 3, { 0, 0, 0, 1, 2, 3, 4, 5, 4095 } },
+        { 11, 2, { 0, 0, 0, 0, 1, 2, 3, 4, 4094 } },
+        { 13, 3, { 0, 0, 0, 0, 0, 0, 1, 1, 2046 } },
+    };
+    nvn_capture_force(1);
+    nvn_replay_writes_force(1);
+    CHECK(nvn_replay_writes_on());
+    for (uint32_t t = 0; t < sizeof cases / sizeof cases[0]; t++)
+        for (uint32_t k = 0; k < sizeof lengths / sizeof lengths[0]; k++) {
+            uint32_t prims = 0;
+            CHECK(nvn_xfb_primitives(cases[t].mode, lengths[k], &prims));
+            CHECK_EQ(prims, cases[t].prims[k]);
+            finish_strips(&r, heap, cases[t].corners, 4, prims, false);
+        }
+    nvn_replay_writes_force(-1);
+    nvn_capture_force(-1);
+}
+
 TEST(nvn_gs_table_orders_the_vertices_of_each_input_primitive)
 {
     CHECK_EQ(nvn_gs_vertex_at(5, 1, 1, 8), 3u);
@@ -298,7 +428,7 @@ TEST(nvn_xfb_uses_the_streamed_primitives_for_each_input_mode)
 TEST(nvn_xfb_counter_reports_only_complete_primitives_across_submits)
 {
     nvn_probes p;
-    if (!nvn_vk_probes(&p) || !p.counter_queries)
+    if (!T_NEED_NVN(&p) || !T_NEED_FEATURE("counter queries", p.counter_queries))
         return;
     rl_ctx *c = t_boot(NULL);
     uint64_t heap = t_heap(c, 0x200000);
@@ -336,24 +466,82 @@ TEST(nvn_xfb_counter_reports_only_complete_primitives_across_submits)
     CHECK_EQ(rl_ld64(t_mem(), heap + 96), 0u);
 }
 
-TEST(nvn_zcull_counters_do_not_pretend_to_be_scalar_reports)
+TEST(nvn_zcull_counter_orders_earlier_receipts_and_writes_only_four_zero_words)
 {
     rl_ctx *c = t_boot(NULL);
-    uint64_t heap = t_heap(c, 0x200000);
-    CHECK(heap != 0);
-    nvn_gfx st = { 0 };
+    if (!T_NEED_NVN_READY())
+        return;
+    uint64_t heap = t_heap(c, 0x200000), dst = heap + 16;
+    nvn_gfx st = { .drew_uncounted = true };
     replay r = { .c = c, .mem = t_mem(), .st = &st };
-    memset(t_mem() + heap, 0xa5, 64);
-    CHECK(nvn_counters_reset(&r, 15) != RL_OK);
-    CHECK(nvn_counters_report(&r, 15, heap) != RL_OK);
-    for (uint32_t i = 0; i < 64; i++)
-        CHECK_EQ(t_mem()[heap + i], 0xa5u);
+    memset(t_mem() + heap, 0xcb, 64);
+    nvn_lock();
+    bool recorded = nvn_counters_report_value(&r, 0x9876, dst) == RL_OK;
+    bool reset = recorded && nvn_counters_reset(&r, 15) == RL_OK;
+    int report = recorded ? nvn_counters_report(&r, 15, dst) : -1;
+    bool flushed = nvn_vk_flush(&r);
+    nvn_unlock();
+    CHECK(recorded && flushed);
+    CHECK_EQ(report, RL_OK);
+    CHECK(reset && !st.counting);
+    for (unsigned i = 0; i < 64; i++)
+        CHECK_EQ(t_mem()[heap + i], i >= 16 && i < 32 ? 0 : 0xcb);
+}
+
+static void record_queue_zcull(rl_ctx *c, uint64_t cb, const char *name, uint64_t addr, uint64_t size,
+                               const nvn_cmdset **out)
+{
+    uint64_t handle = 0;
+    CHECK_EQ(nvn_proc_call(c, t_mem(), "nvnCommandBufferBeginRecording", &cb, 1, NULL), RL_OK);
+    CHECK_EQ(nvn_proc_call(c, t_mem(), name, (uint64_t[]){ cb, addr, size }, 3, NULL), RL_OK);
+    CHECK_EQ(nvn_proc_call(c, t_mem(), "nvnCommandBufferEndRecording", &cb, 1, &handle), RL_OK);
+    *out = nvn_cmdset_of(handle);
+}
+
+TEST(nvn_zcull_queue_snapshot_is_opaque_isolated_and_cleared_on_finalize)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (!T_NEED_NVN_READY())
+        return;
+    uint64_t heap = t_heap(c, 0x200000), src = heap + 0x1800, dst = heap + 0x1a00, cb = heap + 0x400;
+    uint64_t queue = heap + 0x800, other = heap + 0x1000, code = 0x9000000ull;
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    CHECK_EQ(h->start(h->user, &code), 0);
+    rl_dispatch_view(c);
+    CHECK(nvn_obj_publish(nvn_obj_new(queue, NVN_QUEUE, sizeof(nvn_obj))));
+    CHECK(nvn_obj_publish(nvn_obj_new(other, NVN_QUEUE, sizeof(nvn_obj))));
+    CHECK_EQ(nvn_proc_call(c, t_mem(), "nvnCommandBufferInitialize", (uint64_t[]){cb, heap}, 2, NULL), RL_OK);
+    const nvn_cmdset *restore = NULL, *save = NULL;
+    enum { RESTORED = 113, SAVED = 257 };
+    record_queue_zcull(c, cb, "nvnCommandBufferRestoreZCullData", src, RESTORED, &restore);
+    record_queue_zcull(c, cb, "nvnCommandBufferSaveZCullData", dst, SAVED, &save);
+    CHECK(restore && save);
+    uint8_t *mem = t_mem();
+    for (unsigned i = 0; i < RESTORED; i++)
+        mem[src + i] = (uint8_t)(i * 11 + 37);
+    memset(mem + dst - 1, 0xcb, SAVED + 2);
+    CHECK_EQ(nvn_vk_run(c, mem, queue, restore), RL_OK);
+    memset(mem + src, 0xee, RESTORED);
+    CHECK_EQ(nvn_vk_run(c, mem, queue, save), RL_OK);
+    for (unsigned i = 0; i < SAVED; i++)
+        CHECK_EQ(mem[dst + i], i < RESTORED ? (uint8_t)(i * 11 + 37) : 0);
+    CHECK_EQ(mem[dst - 1], 0xcb);
+    CHECK_EQ(mem[dst + SAVED], 0xcb);
+    CHECK_EQ(nvn_vk_run(c, mem, other, save), RL_OK);
+    for (unsigned i = 0; i < SAVED; i++)
+        CHECK_EQ(mem[dst + i], 0);
+    CHECK_EQ(nvn_proc_call(c, mem, "nvnQueueFinalize", &queue, 1, NULL), RL_OK);
+    CHECK(nvn_obj_publish(nvn_obj_new(queue, NVN_QUEUE, sizeof(nvn_obj))));
+    memset(mem + dst, 0xcb, SAVED);
+    CHECK_EQ(nvn_vk_run(c, mem, queue, save), RL_OK);
+    for (unsigned i = 0; i < SAVED; i++)
+        CHECK_EQ(mem[dst + i], 0);
 }
 
 TEST(nvn_xfb_stream_queries_split_at_capture_boundaries)
 {
     nvn_probes p;
-    if (!nvn_vk_probes(&p) || !p.counter_queries || !p.transform_feedback)
+    if (!T_NEED_NVN(&p) || !T_NEED_FEATURE("counter queries", p.counter_queries) || !T_NEED_FEATURE("transform feedback", p.transform_feedback))
         return;
     rl_ctx *c = t_boot(NULL);
     nvn_gfx st = { 0 };
@@ -443,6 +631,23 @@ TEST(nvn_xfb_demote_names_the_path_that_needs_the_count_on_the_cpu)
     CHECK_EQ(nvn_xfb_demote_why(false, false, false, false, true), NVN_XFB_AUTO_DEMOTE_OBJMOTION);
 }
 
+TEST(nvn_xfb_expanded_primitives_need_the_vertex_count_before_staging_indices)
+{
+    nvn_pipe_key key = { 0 };
+    CHECK_EQ(nvn_xfb_input_why(NVN_DRAW_LINE_LOOP, &key), NVN_XFB_AUTO_DEMOTE_INDEXED);
+    CHECK_EQ(nvn_xfb_input_why(NVN_DRAW_QUADS, &key), NVN_XFB_AUTO_DEMOTE_INDEXED);
+    CHECK_EQ(nvn_xfb_input_why(NVN_DRAW_QUAD_STRIP, &key), NVN_XFB_AUTO_DEMOTE_INDEXED);
+    CHECK_EQ(nvn_xfb_input_why(NVN_DRAW_POLYGON, &key), NVN_XFB_AUTO_DEMOTE_INDEXED);
+}
+
+TEST(nvn_xfb_per_vertex_integer_conversion_needs_the_count_but_per_instance_does_not)
+{
+    nvn_pipe_key key = { .nint = 1, .ints = { { .per_instance = true } } };
+    CHECK_EQ(nvn_xfb_input_why(0, &key), NVN_XFB_AUTO_DEVICE);
+    key.nint = 2;
+    CHECK_EQ(nvn_xfb_input_why(0, &key), NVN_XFB_AUTO_DEMOTE_INDEXED);
+}
+
 TEST(nvn_xfb_counts_every_auto_draw_under_one_reason)
 {
     uint64_t was[NVN_XFB_AUTO_KINDS], now[NVN_XFB_AUTO_KINDS];
@@ -457,11 +662,50 @@ TEST(nvn_xfb_counts_every_auto_draw_under_one_reason)
     CHECK_EQ(now[NVN_XFB_AUTO_DEMOTE_GS] - was[NVN_XFB_AUTO_DEMOTE_GS], 1u);
     CHECK_EQ(now[NVN_XFB_AUTO_NO_EXT] - was[NVN_XFB_AUTO_NO_EXT], 0u);
 }
+static int ui_decide(replay *r, bool same_resolve, bool *bytecount, uint32_t *count, bool *boundary)
+{
+    return nvn_motion_ui_decide(r, same_resolve, false, true, false, bytecount, count, boundary);
+}
+
+TEST(nvn_xfb_first_blended_ui_boundary_uses_the_control_words)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (!T_NEED_NVN_READY())
+        return;
+    uint64_t heap = t_heap(c, 0x200000), hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, pool = heap + 0x200;
+    CHECK(nvn_pool_make(pool, at, hp, 0));
+    nvn_gfx st = { .ncolor = 1 };
+    st.xfb.bc.control = nvn_pool_gpu(pool) + 4;
+    uint8_t *mem = t_mem();
+    replay r = { .c = c, .mem = mem, .st = &st };
+    rl_st32(mem, at + 4, 16);
+    const uint32_t sizes[] = { 6, 30, 5 };
+    for (uint32_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
+        rl_st32(mem, at + 8, 16 * sizes[i]);
+        bool bytecount = true, boundary = false;
+        uint32_t count = 0;
+        CHECK_EQ(ui_decide(&r, false, &bytecount, &count, &boundary), RL_OK);
+        CHECK(!boundary && bytecount);
+        nvn_xfb_auto_count(NVN_XFB_AUTO_DEVICE);
+        CHECK_EQ(ui_decide(&r, true, &bytecount, &count, &boundary), RL_OK);
+        CHECK_EQ(boundary, i < 2);
+        CHECK_EQ(count, sizes[i]);
+        CHECK(!bytecount);
+    }
+    rl_st32(mem, at + 4, 0);
+    bool bytecount = true, boundary = false;
+    uint32_t count = 0;
+    CHECK(ui_decide(&r, true, &bytecount, &count, &boundary) != RL_OK);
+    CHECK(!boundary && bytecount);
+    CHECK_EQ(count, 0u);
+}
 
 TEST(nvn_xfb_memory_path_packs_each_instance_after_the_one_before)
 {
     rl_ctx *c = t_boot(NULL);
-    CHECK(nvn_vk_ready());
+    if (!T_NEED_NVN_READY())
+        return;
     uint64_t heap = t_heap(c, 0x200000), hp = hos.vm.host_page;
     uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, pool = heap + 0x200;
     CHECK(nvn_pool_make(pool, at, 4 * hp, 0));

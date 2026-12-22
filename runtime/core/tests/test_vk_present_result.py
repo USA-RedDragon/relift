@@ -17,6 +17,7 @@ run(preamble + '''
 #define RLVK_FORMAT_B8G8R8A8_UNORM 1
 #define RLVK_FORMAT_B8G8R8A8_SRGB 2
 #define pc_write(...) ((void)0)
+#define hdr_preview(...) ((void)0)
 #define rl_flashwatch_push(f,work,pixels,w,h,stride,bgra) png(pixels)
 typedef int rlvk_result;
 typedef uint64_t rlvk_handle;

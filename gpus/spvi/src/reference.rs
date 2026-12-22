@@ -134,6 +134,7 @@ impl<'m> Run<'m> {
         let mut pc = 0;
         let mut prev_label = 0;
         let mut cur_label = 0;
+        let mut incoming = Vec::new();
         loop {
             let ins = &f.code[pc];
             pc += 1;
@@ -164,9 +165,17 @@ impl<'m> Run<'m> {
                 251 => {
                     let sel = self.sv(a[0]);
                     let mut t = a[1];
-                    for c in a[2..].chunks(2) {
-                        if u64::from(c[0]) == sel {
-                            t = c[1];
+                    let words = if self.src_width(a[0]) == 64 { 2 } else { 1 };
+                    let cases = a[2..].chunks_exact(words + 1);
+                    assert!(
+                        cases.remainder().is_empty(),
+                        "OpSwitch has an incomplete case"
+                    );
+                    for c in cases {
+                        let literal =
+                            u64::from(c[0]) | if words == 2 { u64::from(c[1]) << 32 } else { 0 };
+                        if literal == sel {
+                            t = c[words];
                         }
                     }
                     pc = f.labels[&t];
@@ -185,7 +194,12 @@ impl<'m> Run<'m> {
                         .find(|c| c[1] == prev_label)
                         .map(|c| self.val(c[0]))
                         .unwrap_or_else(|| panic!("phi without edge from %{prev_label}"));
-                    self.vals[ins.id as usize] = v;
+                    incoming.push((ins.id, v));
+                    if !f.code.get(pc).is_some_and(|next| next.op == 245) {
+                        for (id, value) in incoming.drain(..) {
+                            self.vals[id as usize] = value;
+                        }
+                    }
                 }
                 OP_VARIABLE => {
                     let Ty::Ptr(pointee) = *m.ty(ins.ty) else {

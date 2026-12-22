@@ -306,3 +306,15 @@ TEST(machine_bios_image_is_banked_and_unmapped_by_the_memory_control_port)
     sms_out(&m, 0x3E, 0x00, 0);
     CHECK_EQ(sms_read(&m, 0x8000, 0), bank_byte(5));
 }
+
+TEST(pal_sg_frame_period)
+{
+    sms_config cfg = {.system = SMS_SYSTEM_SG, .region = SMS_REGION_PAL, .mapper = SMS_MAPPER_SEGA};
+    sms_free(&m);
+    CHECK_EQ(sms_init(&m, &cfg, rom, 0x4000), 0);
+    uint64_t first = m.frame_pos;
+    sms_catch_up(&m, sms_cycle_of(&m, first));
+    CHECK_EQ(m.frames, 1);
+    CHECK_EQ(m.frame_pos - first, 313u * SMS_TMS_LINE);
+    sms_free(&m);
+}

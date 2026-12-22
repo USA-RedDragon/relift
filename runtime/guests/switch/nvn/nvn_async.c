@@ -227,12 +227,16 @@ static void *worker_main(void *arg)
             A.tail = NULL;
         A.busy = true;
         A.running = it;
+        bool waited = A.waiters != 0;
         A.run_t0 = nvn_why_on() ? rl_clock_ns() : 0;
         pthread_mutex_unlock(&A.mu);
         nvn_capture_replay_begin(it->take);
         t_seq = it->seq;
-        if (NVN_ATTR_ON())
+        if (NVN_ATTR_ON()) {
+            nvn_attr_item_begin(it->seq, it->entry, it->set ? it->set->n : 0, it->set ? it->set->pool : 0,
+                                it->set ? it->set->start : 0, waited);
             nvn_attr_begin(it->entry ? it->entry : "job");
+        }
         run_t0[it->seq % VK_RING] = rl_clock_ns();
         run_entry[it->seq % VK_RING] = it->entry;
         run_cmds[it->seq % VK_RING] = it->set ? it->set->n : 0;
@@ -241,6 +245,10 @@ static void *worker_main(void *arg)
         nvn_vk_tline_span('J', run_t0[it->seq % VK_RING], run_t1[it->seq % VK_RING], it->entry);
         if (NVN_ATTR_ON()) {
             nvn_attr_end();
+            pthread_mutex_lock(&A.mu);
+            waited = A.waiters != 0;
+            pthread_mutex_unlock(&A.mu);
+            nvn_attr_item_end(waited);
             if (it->entry && !strcmp(it->entry, "nvnQueuePresentTexture"))
                 nvn_attr_present(nvn_ab_arm_now());
         }
@@ -566,6 +574,17 @@ bool nvn_async_await_drain_for_test(unsigned ms)
 }
 
 bool nvn_async_on_worker(void) { return t_worker; }
+
+bool nvn_async_adjacent_submit(uint64_t queue)
+{
+    if (!t_worker)
+        return false;
+    pthread_mutex_lock(&A.mu);
+    bool adjacent = A.running && A.running->set && A.running->queue == queue && A.head && A.head->set &&
+                    A.head->queue == queue && A.head->take == A.running->take;
+    pthread_mutex_unlock(&A.mu);
+    return adjacent;
+}
 
 uint64_t nvn_async_replay_seq(void) { return t_seq; }
 
@@ -1579,6 +1598,7 @@ static bool op_uses_targets(uint32_t op)
     case NVN_CMD_CLEAR_COLORI:
     case NVN_CMD_CLEAR_COLORUI:
     case NVN_CMD_CLEAR_DEPTH_STENCIL:
+    case NVN_CMD_DRAW_TEXTURE:
     case NVN_CMD_SAVE_ZCULL_DATA:
     case NVN_CMD_RESTORE_ZCULL_DATA:
     case NVN_CMD_SET_TILED_CACHE_ACTION:
@@ -1709,7 +1729,10 @@ static int walk_submit(walk *w, const item *it)
         if (w->tex) {
             /* texture storage is reached only through texture ids and objects the commands name */
             bool tnamed = false;
-            if (op_tex_bind(e->op)) {
+            if (e->op == NVN_CMD_DRAW_TEXTURE) {
+                if (!reach && tid_in(w, (uint32_t)e->x[1]))
+                    reach = 1;
+            } else if (op_tex_bind(e->op)) {
                 tnamed = tid_in(w, (uint32_t)e->x[3]) ||
                          (e->op == NVN_CMD_BIND_SEPARATE_TEXTURE && tid_in(w, (uint32_t)e->x[2]));
             } else if (op_tex_binds(e->op)) {
@@ -1750,7 +1773,7 @@ static int walk_submit(walk *w, const item *it)
             uint32_t nc = 0, mask = (uint32_t)e->x[2] & 0xffu;
             const nvn_consts *consts = NULL;
             const uint64_t *control = NULL;
-            const uint64_t *code = e->x[1] ? nvn_program_code(e->x[1], &nc, &consts, &control) : NULL;
+            const uint64_t *code = e->x[1] ? nvn_program_code(e->x[1], &nc, &consts, &control, NULL) : NULL;
             int8_t kind = 1, tkind = 1;
             char key[17] = "";
             for (uint32_t c = 0; c < nc && code; c++) {

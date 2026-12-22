@@ -13,3 +13,24 @@ wasmtime command.wasm > actual
 sed -n '/^raw write$/p' "$corpus/expected.x86_64.stdout" > expected
 test -s expected
 diff -u expected actual
+
+# Force a direct call even under optimization. The callee supplies the exit
+# status, and only the continuation after RET can issue the exit syscall.
+mkdir -p call-ret
+cd call-ret
+cat > probe.s <<'EOF'
+.globl _start
+_start:
+    call foo
+    mov $60, %eax
+    syscall
+foo:
+    mov $37, %edi
+    ret
+EOF
+zig cc -target x86_64-linux-musl -nostdlib -static probe.s -o probe
+"$relift" import --cache-dir "$PWD/cache" ./probe
+"$relift" build --target wasm32-wasip1
+status=0
+wasmtime command.wasm || status=$?
+test "$status" -eq 37

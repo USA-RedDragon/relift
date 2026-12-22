@@ -24,7 +24,8 @@ void sms_audio_init(sms_audio *a, const sms *m, uint32_t rate)
 /** @brief The CPU clock at which output frame k ends. */
 static uint64_t frame_end(const sms_audio *a, uint64_t k)
 {
-    return (uint64_t)(((rl_u128)k + 1) * a->clock_hz_numerator / ((uint64_t)a->rate * a->clock_hz_denominator));
+    return rl_muladddiv64(k, a->clock_hz_numerator, a->clock_hz_numerator,
+                          (uint64_t)a->rate * a->clock_hz_denominator);
 }
 
 static int32_t mean(int64_t sum, uint32_t n, int32_t last) { return n ? (int32_t)(sum / (int64_t)n) : last; }

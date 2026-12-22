@@ -18,9 +18,7 @@
 //! there and the address are counted on, so an access costs a few loads
 //! whatever the number of pieces. The access goes through that piece when
 //! the address lies inside it. An address in no piece, which faults on the
-//! console, keeps the buffer device address. Graphics programs search the
-//! table where they miss the slots; compute programs keep the buffer
-//! device address.
+//! console, keeps the buffer device address.
 
 use super::super::{Ctx, Stage, op};
 
@@ -145,20 +143,20 @@ impl Ctx {
     /// wrong load.
     pub(crate) fn pool_search(&mut self, addr: u32) -> (u32, u32, u32) {
         let (lo, hi) = self.addr_words(addr);
-        self.pool_search_words(lo, hi)
+        self.pool_search_words(lo, hi, false)
     }
 
-    fn pool_search_words(&mut self, lo: u32, hi: u32) -> (u32, u32, u32) {
+    fn pool_search_words(&mut self, lo: u32, hi: u32, page_fallback: bool) -> (u32, u32, u32) {
         let u = self.u32t();
         let b = self.boolt();
-        let control = if matches!(self.stage, Stage::Task | Stage::Mesh) {
-            FUNCTION_INLINE
+        let (name, control) = if page_fallback || matches!(self.stage, Stage::Task | Stage::Mesh) {
+            ("pool_search_inline", FUNCTION_INLINE)
         } else {
-            FUNCTION_DONT_INLINE
+            ("pool_search", FUNCTION_DONT_INLINE)
         };
         let table = self.pool_table();
         let r = self.shared_fn::<std::convert::Infallible>(
-            "pool_search".to_string(),
+            name.to_owned(),
             &[lo, hi],
             control,
             |c, p| {
@@ -409,7 +407,7 @@ impl Ctx {
         self.m
             .emit_void(op::BRANCH_CONDITIONAL, &[missed, sparse, done]);
         self.m.emit_void(op::LABEL, &[sparse]);
-        let (found, piece, base) = self.pool_search_words(lo, hi);
+        let (found, piece, base) = self.pool_search_words(lo, hi, true);
         let slot = self.piece_word(table, piece, 3);
         let offset = self.m.emit(op::I_SUB, u, &[lo, base]);
         let found = self.select(u, found, one, z);

@@ -657,6 +657,8 @@ static bool feed(int id, const char *data, size_t n)
     rl_ctl_buf out = { 0 };
     bool ok = true;
     for (size_t i = 0; i < n && ok; i++) {
+        if (!__atomic_load_n(&g.running, __ATOMIC_ACQUIRE))
+            break;
         char ch = data[i];
         if (ch == '\n') {
             if (c->skipping) {
@@ -698,7 +700,7 @@ static void *serve(void *arg)
     (void)arg;
     char buf[4096];
     while (__atomic_load_n(&g.running, __ATOMIC_ACQUIRE)) {
-        for (int id; (id = rl_ctl_io_accept()) >= 0;) {
+        for (int id; __atomic_load_n(&g.running, __ATOMIC_ACQUIRE) && (id = rl_ctl_io_accept()) >= 0;) {
             if (id >= RL_CTL_CLIENTS) {
                 rl_ctl_io_close_client(id);
                 continue;
@@ -721,10 +723,13 @@ static void *serve(void *arg)
                 continue;
             long got;
             bool alive = true;
-            while (alive && (got = rl_ctl_io_read(id, buf, sizeof buf)) != 0) {
+            while (alive && __atomic_load_n(&g.running, __ATOMIC_ACQUIRE) &&
+                   (got = rl_ctl_io_read(id, buf, sizeof buf)) != 0) {
                 if (got < 0 || !feed(id, buf, (size_t)got))
                     alive = false;
             }
+            if (!__atomic_load_n(&g.running, __ATOMIC_ACQUIRE))
+                break;
             if (alive) {
                 rl_ctl_buf ev = { 0 };
                 if (rl_ctl_event(&c->proto, frame, &ev))
@@ -741,7 +746,8 @@ static void *serve(void *arg)
         rl_ctl_set_clients(open);
         if (want)
             __atomic_store_n(&g_want, 1, __ATOMIC_RELAXED);
-        rl_ctl_io_wait(TICK_MS);
+        if (__atomic_load_n(&g.running, __ATOMIC_ACQUIRE))
+            rl_ctl_io_wait(TICK_MS);
     }
     for (int id = 0; id < RL_CTL_CLIENTS; id++)
         if (g_conn[id].open)

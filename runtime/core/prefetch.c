@@ -309,7 +309,7 @@ static uint64_t limit_to_cgroup(uint64_t available)
     return mapped ? available : 0;
 }
 
-static uint64_t available_memory(void)
+uint64_t rl_linux_memory_available(void)
 {
     FILE *f = fopen("/proc/meminfo", "r");
     char line[128];
@@ -328,7 +328,7 @@ static void read_image(rl_prefetch *job)
     pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL);
 #endif
     if (setpriority(PRIO_PROCESS, 0, 19) == 0)
-        (void)prefetch_image(job->code, available_memory(), &job->stop, true);
+        (void)prefetch_image(job->code, rl_linux_memory_available(), &job->stop, true);
 }
 
 #elif defined(__APPLE__)

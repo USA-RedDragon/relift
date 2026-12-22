@@ -72,6 +72,27 @@ static void audio(void *user, int16_t l, int16_t r)
     g_samples++;
 }
 static uint64_t g_frame_limit, g_reinsert_frame;
+static FILE *g_frame_log;
+
+static void log_frame(uint64_t frame)
+{
+    static uint8_t rgb[640 * 480 * 3];
+    uint32_t width, height;
+    rl_ps1_display(g_m, rgb, &width, &height);
+    size_t pixels = (size_t)width * height;
+    uint64_t luma = 0;
+    uint32_t hash = 2166136261u;
+    for (size_t i = 0; i < pixels * 3; i += 3) {
+        luma += (299u * rgb[i] + 587u * rgb[i + 1] + 114u * rgb[i + 2]) / 1000u;
+        for (size_t j = 0; j < 3; ++j)
+            hash = (hash ^ rgb[i + j]) * 16777619u;
+    }
+    fprintf(g_frame_log, "%llu %llu %ux%u %.3f %08x\n", (unsigned long long)frame,
+            (unsigned long long)rl_ps1_vblank_cycle(g_m), width, height,
+            pixels ? (double)luma / (double)pixels : 0.0, hash);
+    fflush(g_frame_log);
+}
+
 static const char *g_shot;
 static const char *g_shot_frames;
 static const char *g_shot_prefix;
@@ -107,6 +128,8 @@ static void screenshot(void) { screenshot_to(g_shot); }
 static void on_vblank(void *user, uint64_t n)
 {
     (void)user;
+    if (g_frame_log)
+        log_frame(n);
     if (n == g_reinsert_frame) {
         rl_ps1_set_card(g_m, 0, NULL);
         rl_ps1_set_card(g_m, 0, g_card);
@@ -177,10 +200,6 @@ int main(int argc, char **argv)
     fclose(f);
     if (rl_core_init(&guest, rl_r3000a_cpu()) != 0)
         return 3;
-    rl_units_reset();
-    const rl_unit *list[] = {&rl_unit_ps1};
-    if (rl_units_register(list, 1) != 0)
-        return 4;
     rl_ps1 *m = rl_ps1_create();
     rl_ps1_exe x;
     if (!m || !rl_ps1_load_exe(m, bytes, len, &x))
@@ -240,7 +259,13 @@ int main(int argc, char **argv)
         g_frame_limit = (uint64_t)atoll(fl);
     if (!g_cards && argc > 7)
         g_reinsert_frame = strtoull(argv[7], NULL, 0);
-    if (g_frame_limit || g_reinsert_frame || (g_shot_frames && g_shot_prefix))
+    const char *frame_log = getenv("RELIFT_PS1_FRAME_LOG");
+    if (frame_log && *frame_log) {
+        g_frame_log = fopen(frame_log, "w");
+        if (!g_frame_log)
+            return 14;
+    }
+    if (g_frame_log || g_frame_limit || g_reinsert_frame || (g_shot_frames && g_shot_prefix))
         rl_ps1_set_vblank_hook(m, on_vblank, NULL);
     rl_at_process_exit(report);
     const char *limit = getenv("RELIFT_PS1_TIME_LIMIT");
@@ -249,7 +274,7 @@ int main(int argc, char **argv)
         pthread_create(&t, NULL, time_limit, (void *)(uintptr_t)atoi(limit));
     }
     rl_ps1_run r;
-    if (rl_ps1_run_init(&r, m, &x) != 0)
+    if (rl_ps1_run_unit(&r, m, &x, &rl_unit_ps1) != 0)
         return 6;
     if (argc > 6)
         r.c->r[4] = (uint32_t)strtoul(argv[6], NULL, 0);

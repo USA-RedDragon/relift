@@ -44,6 +44,13 @@ impl Arch {
         }
     }
 
+    fn baseline(self) -> &'static str {
+        match self {
+            Arch::X86_64 => "x86-64",
+            Arch::Aarch64 => "generic",
+        }
+    }
+
     fn label(self) -> &'static str {
         match self {
             Arch::X86_64 => "x86-64",
@@ -68,8 +75,7 @@ pub struct Choice {
     pub aarch64: Option<&'static str>,
 }
 
-/// The default choice: the building computer's own CPU.
-pub const THIS_COMPUTER: &str = "this-computer";
+pub use relift_cli_defaults::THIS_COMPUTER;
 
 /// The choices, in the order help and docs list them.
 pub const CHOICES: &[Choice] = &[
@@ -367,6 +373,17 @@ pub fn flag(arch: Arch, cpu: &str, zig: bool) -> String {
         Arch::X86_64 => format!("-march={cpu}"),
         Arch::Aarch64 => format!("-mcpu={cpu}"),
     }
+}
+
+pub(crate) fn zig_link_flags(cc: &[String], cpu_flags: &[String]) -> Vec<String> {
+    if !cc.get(1).is_some_and(|subcommand| subcommand == "cc") {
+        return Vec::new();
+    }
+    cpu_flags
+        .iter()
+        .filter(|flag| flag.starts_with("-mcpu="))
+        .cloned()
+        .collect()
 }
 
 /// The macro names a compiler predefines (`-E -dM`).
@@ -720,10 +737,7 @@ pub fn resolve(parsed: Parsed, arch: Arch, cc: &[String]) -> Result<Target, BoxE
             .chain(extra.iter().cloned())
             .collect()
     };
-    let baseline_cpu = match arch {
-        Arch::X86_64 => "x86-64",
-        Arch::Aarch64 => "generic",
-    };
+    let baseline_cpu = arch.baseline();
     let (have, cpu) = probe(cc, &with(&parsed.compiler)).map_err(|e| {
         format!(
             "cpu: the compiler does not take {:?} ({}): {e}",
@@ -856,6 +870,18 @@ fn is_default(value: &str) -> bool {
     matches!(value.trim(), "" | "native" | THIS_COMPUTER)
 }
 
+/// `infer` recovers a choice key even when the build used its compiler name.
+/// Compare targets for the note, but keep the spelling the caller requested.
+fn same_target(old: &str, requested: &str) -> bool {
+    old == requested.trim()
+        || Arch::host().is_some_and(|arch| {
+            matches!(
+                (parse(old, arch), parse(requested, arch)),
+                (Ok(a), Ok(b)) if a.compiler == b.compiler
+            )
+        })
+}
+
 /// The CPU a build of the project in `out` uses: `requested` when it was
 /// given (`explicit`: on the command line, or set to anything but the
 /// default), else the one the project last built for, so a build without
@@ -882,7 +908,7 @@ pub fn sticky(
         });
     let (cpu, note) = match old {
         Some(o) if !explicit && is_default(requested) => (o, None),
-        Some(o) if o != requested.trim() && !(is_default(&o) && is_default(requested)) => (
+        Some(o) if !same_target(&o, requested) => (
             requested.trim().to_string(),
             Some(format!(
                 "cpu: {} (was {o}): the compiled objects are rebuilt",
@@ -931,12 +957,44 @@ pub fn is_check_source(src: &Path) -> bool {
 /// record of its CPU).
 #[must_use]
 pub fn check_flags(flags: &[String], cpu: &[String], release: bool) -> Vec<String> {
+    let baseline = baseline_flag(cpu);
     flags
         .iter()
         .filter(|f| !cpu.contains(f))
+        .filter(|f| cpu.is_empty() || !matches!(f.as_str(), "-mcx16" | "-DRL_LIFTED_RCPC=1"))
         .cloned()
+        .chain(baseline)
         .chain(release.then(|| "-DRL_CPU_CHECK".to_string()))
         .collect()
+}
+
+fn baseline_flag(cpu: &[String]) -> Option<String> {
+    let arch = Arch::host()?;
+    let target = cpu
+        .iter()
+        .find(|f| f.starts_with("-mcpu=") || f.starts_with("-march="))?;
+    Some(flag(arch, arch.baseline(), target.starts_with("-mcpu=")))
+}
+
+pub(crate) fn apply_runtime_cpu(
+    compiles: &mut [relift_build::Compile],
+    cpu: &[String],
+    release: bool,
+) {
+    for compile in compiles {
+        let src = &compile.src;
+        if src.extension().is_some_and(|ext| ext == "asm") {
+            continue;
+        }
+        let check = is_check_source(src);
+        if check || src.ends_with("core/finish.c") {
+            compile.flags = check_flags(&compile.flags, cpu, check && release);
+        } else if let Some(target) = cpu.first()
+            && !compile.flags.contains(target)
+        {
+            compile.flags.extend_from_slice(cpu);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1331,14 +1389,23 @@ esac"#,
     }
 
     #[test]
-    fn the_check_compiles_without_the_cpu_flag() {
-        let flags = ["-O2".to_string(), "-march=znver4".into(), "-mcx16".into()];
-        let cpu = ["-march=znver4".to_string()];
-        assert_eq!(
-            check_flags(&flags, &cpu, true),
-            ["-O2", "-mcx16", "-DRL_CPU_CHECK"]
-        );
-        assert_eq!(check_flags(&flags, &cpu, false), ["-O2", "-mcx16"]);
+    fn the_check_compiles_for_the_baseline() {
+        let Some(arch) = Arch::host() else { return };
+        for zig in [false, true] {
+            let target = flag(arch, "native", zig);
+            let flags = ["-O2".to_string(), target.clone(), "-mcx16".into()];
+            let cpu = [target];
+            let baseline = match (arch, zig) {
+                (Arch::X86_64, true) => "-mcpu=x86_64",
+                (Arch::X86_64, false) => "-march=x86-64",
+                (Arch::Aarch64, _) => "-mcpu=generic",
+            };
+            assert_eq!(
+                check_flags(&flags, &cpu, true),
+                ["-O2", baseline, "-DRL_CPU_CHECK"]
+            );
+            assert_eq!(check_flags(&flags, &cpu, false), ["-O2", baseline]);
+        }
         assert!(is_check_source(Path::new("/r/runtime/core/cpucheck.c")));
         assert!(!is_check_source(Path::new("/r/runtime/core/crash.c")));
     }
@@ -1360,6 +1427,25 @@ esac"#,
         assert!(n.unwrap().contains("was modern-pc"));
         let (c, _) = sticky(&d, THIS_COMPUTER, true).unwrap();
         assert_eq!(c, THIS_COMPUTER, "an explicit default resets it");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_inferred_cpu_and_its_compiler_name_do_not_signal_a_rebuild() {
+        let d = scratch("sticky-alias");
+        let (flag, cpu, changed) = match Arch::host().unwrap() {
+            Arch::X86_64 => ("-march=x86-64", "x86-64", "modern-pc"),
+            Arch::Aarch64 => ("-mcpu=generic", "generic", "apple-silicon"),
+        };
+        let ninja = format!("  flags = {flag}\n");
+        relift_cache::write_if_changed(&d.join("build.ninja"), ninja.as_bytes()).unwrap();
+        assert_eq!(sticky(&d, cpu, true).unwrap(), (cpu.into(), None));
+        assert_eq!(std::fs::read_to_string(d.join("cpu")).unwrap().trim(), cpu);
+        let (_, note) = sticky(&d, changed, true).unwrap();
+        assert_eq!(
+            note.unwrap(),
+            format!("cpu: {changed} (was {cpu}): the compiled objects are rebuilt")
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 

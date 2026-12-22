@@ -220,12 +220,24 @@ fn thunks_and_converters_have_the_expected_shape() {
 }
 
 #[test]
+fn vulkan_rejects_an_extra_registry() {
+    let mut c = config();
+    c.merge("[[registry.extra]]\nfile='other.xml'").unwrap();
+    for result in [
+        generate(&xml(), &c),
+        relift_gpu_apigen::generate_from(&[xml(), xml()], &c),
+    ] {
+        assert!(result.is_err_and(|e| e.0.contains("registry.extra")));
+    }
+}
+
+#[test]
 fn refusals() {
     let mut cfg = config();
-    cfg.registry_sha256 = "00".into();
+    cfg.registry_sha256 = Some("00".repeat(32));
     let e = generate(&xml(), &cfg).unwrap_err();
     assert!(e.0.contains("sha256"), "{e}");
-    cfg.registry_sha256 = sha256_hex(xml().as_bytes());
+    cfg.registry_sha256 = Some(sha256_hex(xml().as_bytes()));
     assert!(generate(&xml(), &cfg).is_ok());
     let bad = xml().replace("len=\"bufferCount\"", "len=\"bufferCount * 2\"");
     let e = generate(&bad, &config()).unwrap_err();

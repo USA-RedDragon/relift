@@ -31,6 +31,25 @@ class ReleaseGuard(unittest.TestCase):
         text = "int f(MEMORY_BASIC_INFORMATION m) { return !!(m.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ |\n PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)); }\n"
         self.assertEqual(guard("--sources", self.source(text)).returncode, 0)
 
+    def test_windows_protection_inspection_and_downgrade(self):
+        text = """
+        if (m->Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ)) return 1;
+        if (prot & (PAGE_READWRITE | PAGE_EXECUTE_READWRITE)) dirty();
+        switch (prot) { case PAGE_EXECUTE_READ: return PAGE_READONLY; }
+        *access = original & ~FILE_MAP_EXECUTE;
+        return access & FILE_MAP_EXECUTE ? guest : data;
+        """
+        self.assertEqual(guard("--sources", self.source(text)).returncode, 0)
+        for call in ("VirtualProtect(p, n, PAGE_EXECUTE_READ, &old)",
+                     "MapViewOfFile(h, original | FILE_MAP_EXECUTE, 0, 0, 0)",
+                     "VirtualAlloc(p, n, flags, prot & PAGE_EXECUTE_READWRITE)"):
+            with self.subTest(call=call):
+                self.assertEqual(guard("--sources", self.source(text + call + ";")).returncode, 1)
+
+    def test_system_loader_outside_hostlib_fails(self):
+        text = 'LoadLibraryExW(L"iphlpapi.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);'
+        self.assertEqual(guard("--sources", self.source(text)).returncode, 1)
+
     def test_a_mask_macro_of_executable_protections_passes(self):
         text = "#define EXEC_PROT (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE)\nint f(unsigned p) { return !!(p & EXEC_PROT); }\n"
         self.assertEqual(guard("--sources", self.source(text)).returncode, 0)

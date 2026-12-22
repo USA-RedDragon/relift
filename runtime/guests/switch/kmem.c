@@ -352,6 +352,23 @@ rl_result rl_hos_reserve(uint64_t size, uint64_t align, uint64_t *addr)
     return rc;
 }
 
+rl_result rl_hos_reserve_code_top(uint64_t floor, uint64_t size, uint64_t *addr)
+{
+    uint64_t start = floor > hos.lay.code_start ? floor : hos.lay.code_start;
+    uint64_t end = hos.lay.code_end;
+    if (!size || ((start | size) & (HOS_PAGE - 1)) || end <= start || size > end - start)
+        return KR_OUT_OF_MEMORY;
+    hos_lock();
+    uint64_t a = find_free_top(start, end, size);
+    rl_result rc = KR_OUT_OF_MEMORY;
+    if (a && !vm_set(a, size, RL_VM_NONE, tag_of(MS_INACCESSIBLE, 0), RL_VM_DISCARD)) {
+        *addr = a;
+        rc = KR_SUCCESS;
+    }
+    hos_unlock();
+    return rc;
+}
+
 int rl_hos_reserved_set(uint64_t addr, uint64_t size, uint32_t perm, int content)
 {
     hos_lock();

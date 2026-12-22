@@ -12,6 +12,7 @@ fn run(dir: &Path, env: &[(&str, &str)], args: &[&str]) -> Output {
     let mut cmd = relift_proc::command(env!("CARGO_BIN_EXE_relift"));
     cmd.args(args)
         .env_remove("RELIFT_JOBS")
+        .env_remove("RELIFT_TOOLCHAIN_CLANG")
         .env_remove("RELIFT_COLOR")
         .env_remove("NO_COLOR")
         .env_remove("CI")
@@ -33,6 +34,8 @@ fn stderr(out: &Output) -> String {
 /// directories, and the in-progress compile lines (their number depends on
 /// timing).
 fn mask(text: &str, root: &Path) -> String {
+    let resolved = root.canonicalize().expect("the scratch dir resolves");
+    let text = text.replace(&*resolved.to_string_lossy(), "<root>");
     let root = root.display().to_string();
     let mut out = Vec::new();
     for line in text.lines() {
@@ -57,6 +60,12 @@ fn mask(text: &str, root: &Path) -> String {
         }
         let mut line = words.join(" ");
         if line.trim_start().starts_with("compile") {
+            if cfg!(target_os = "macos")
+                && let Some((prefix, sdk_flags)) = line.split_once("zig cc -isysroot ")
+                && let Some((_, rest)) = sdk_flags.split_once(" Frameworks,")
+            {
+                line = format!("{prefix}zig cc,{rest}");
+            }
             line = line
                 .split(' ')
                 .map(|w| if w.parse::<u32>().is_ok() { "<n>" } else { w })
@@ -75,8 +84,9 @@ fn sgr(text: &str) -> bool {
     })
 }
 
-fn has_clang_and_ninja() -> bool {
-    relift_build::find_tool("clang").is_some() && relift_build::find_tool("ninja").is_some()
+fn has_compiler_and_ninja() -> bool {
+    (relift_build::find_tool("zig").is_some() || relift_build::find_tool("clang").is_some())
+        && relift_build::find_tool("ninja").is_some()
 }
 
 #[test]
@@ -98,8 +108,8 @@ fn import_prints_one_plain_line_per_stage_when_not_a_terminal() {
 
 #[test]
 fn build_prints_plain_lines_that_match_the_snapshot() {
-    if !has_clang_and_ninja() {
-        relift_build::skip_test("no clang or ninja on PATH");
+    if relift_build::find_tool("zig").is_none() || relift_build::find_tool("ninja").is_none() {
+        relift_build::skip_test("no zig or ninja on PATH");
         return;
     }
     let root = tiny::scratch("progress-build");
@@ -114,6 +124,7 @@ fn build_prints_plain_lines_that_match_the_snapshot() {
     let no_moltenvk = root.join("no-moltenvk").display().to_string();
     let no_opus = root.join("no-opus").display().to_string();
     let env = [
+        ("RELIFT_TOOLCHAIN_ZIG", "zig"),
         ("RELIFT_SDL3_DIR", no_sdl3.as_str()),
         ("RELIFT_MOLTENVK_DIR", no_moltenvk.as_str()),
         ("RELIFT_OPUS_DIR", no_opus.as_str()),
@@ -137,6 +148,7 @@ fn build_prints_plain_lines_that_match_the_snapshot() {
     assert!(!err.contains('\x1b') && !err.contains('\r'), "{err:?}");
     let want = format!(
         "relift build: tiny (1 module, {}-{})\n\
+        \x20 main discover discovering code  <time>\n\
         \x20 main discover 2 functions  <time>\n\
         entry guard: none (Horizon keeps every module's text read and execute: no module calls svcSetProcessMemoryPermission, or the NPDM does not grant it); \
         run-time code engine: not needed (the NPDM grants no code memory call and no jit:u)\n\
@@ -150,7 +162,7 @@ fn build_prints_plain_lines_that_match_the_snapshot() {
         opus: libopus not found, Opus streams decode to silence (set RELIFT_OPUS_DIR); \
         vp9: libvpx off (RELIFT_LIBVPX_DIR=off), VP9 video stays undecoded; \
         av1: dav1d off (RELIFT_DAV1D_DIR=off), AV1 video stays undecoded\n\
-        \x20      compile  <n> files, clang -O2, -j4  <time>\n\
+        \x20      compile  <n> files, zig cc -O2, -j4  <time>\n\
         built 2 functions, 0 instructions not lifted, <time> in all\n\
         \x20 output: <root>/cache/projects/tiny/build/host/tiny\n",
         std::env::consts::OS,
@@ -159,8 +171,9 @@ fn build_prints_plain_lines_that_match_the_snapshot() {
     assert_eq!(mask(&err, &root), want);
 
     let again = run(&project, &env, &["--cache-dir", &cache, "-j", "4", "build"]);
+    assert!(again.status.success(), "{}", stderr(&again));
     assert!(
-        mask(&stderr(&again), &root).contains("compile  up to date, clang -O2, -j4  <time>\n"),
+        mask(&stderr(&again), &root).contains("compile  up to date, zig cc -O2, -j4  <time>\n"),
         "{}",
         stderr(&again)
     );
@@ -168,8 +181,8 @@ fn build_prints_plain_lines_that_match_the_snapshot() {
 
 #[test]
 fn quiet_prints_only_the_summary_and_verbose_adds_shards_and_unlifted_lists() {
-    if !has_clang_and_ninja() {
-        relift_build::skip_test("no clang or ninja on PATH");
+    if !has_compiler_and_ninja() {
+        relift_build::skip_test("no C compiler or ninja on PATH");
         return;
     }
     let root = tiny::scratch("progress-verbosity");
@@ -219,8 +232,8 @@ fn quiet_prints_only_the_summary_and_verbose_adds_shards_and_unlifted_lists() {
 
 #[test]
 fn verbose_names_each_compiled_file() {
-    if !has_clang_and_ninja() {
-        relift_build::skip_test("no clang or ninja on PATH");
+    if !has_compiler_and_ninja() {
+        relift_build::skip_test("no C compiler or ninja on PATH");
         return;
     }
     let root = tiny::scratch("progress-verbose-files");

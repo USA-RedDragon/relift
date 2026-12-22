@@ -67,7 +67,7 @@ static void write_file(const char *dir, const char *rel, const void *data, size_
     snprintf(path, sizeof path, "%s/%s", dir, rel);
     fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0 || (n && write(fd, data, n) != (ssize_t)n)) {
-        fprintf(stderr, "  cannot write %s\n", path);
+        t_note("  cannot write %s\n", path);
         exit(2);
     }
     close(fd);
@@ -78,7 +78,7 @@ static void make_dir(const char *dir, const char *rel)
     char path[1024];
     snprintf(path, sizeof path, "%s/%s", dir, rel);
     if (mkdir(path, 0777) != 0) {
-        fprintf(stderr, "  cannot create %s\n", path);
+        t_note("  cannot create %s\n", path);
         exit(2);
     }
 }
@@ -88,7 +88,7 @@ static void make_root(char *out, size_t n)
     const char *tmp = getenv("TMPDIR");
     snprintf(out, n, "%s/relift-romfs-XXXXXX", tmp && *tmp ? tmp : "/tmp");
     if (!mkdtemp(out)) {
-        fprintf(stderr, "  mkdtemp %s failed\n", out);
+        t_note("  mkdtemp %s failed\n", out);
         exit(2);
     }
 }
@@ -1067,7 +1067,7 @@ static void write_at(const char *path, const void *data, size_t n, bool append)
 {
     FILE *f = fopen(path, append ? "ab" : "wb");
     if (!f || (n && fwrite(data, 1, n, f) != n)) {
-        fprintf(stderr, "  cannot write %s\n", path);
+        t_note("  cannot write %s\n", path);
         exit(2);
     }
     fclose(f);
@@ -1156,7 +1156,7 @@ static void make_map(const char *dir, const uint8_t *img, uint64_t size, char *m
         for (uint64_t i = 0; i < nfiles; i++) {
             uint8_t *p = pieces + i * 0x20;
             if (rd64(p) < prev) {
-                fprintf(stderr, "  pieces out of order\n");
+                t_note("  pieces out of order\n");
                 exit(2);
             }
             prev = rd64(p);
@@ -1184,7 +1184,7 @@ TEST(romfs_image_file_and_map_serve_the_tree_bytes)
     CHECK(bytes != NULL);
     rl_data_sha256(bytes, (size_t)size, hex);
     if (strcmp(hex, TREE_IMAGE_SHA256) != 0)
-        fprintf(stderr, "  tree image sha256 %s\n", hex);
+        t_note("  tree image sha256 %s\n", hex);
     CHECK_EQ(strcmp(hex, TREE_IMAGE_SHA256), 0);
     CHECK_EQ(rl_romfs_image_file_count(tree), 45);
 

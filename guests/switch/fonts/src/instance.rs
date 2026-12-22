@@ -140,18 +140,17 @@ pub fn instance(variable: &[u8], code_points: &[u32], wght: f32) -> Result<Vec<u
     }
     let unicodes: IntSet<u32> = code_points.iter().copied().collect();
     let dropped: IntSet<Tag> = DROPPED.iter().map(|t| Tag::new(t)).collect();
-    let names: IntSet<NameId> = (0..=6u16).map(NameId::new).collect();
-    let languages: IntSet<u16> = [0x409u16].into_iter().collect();
+    let names: IntSet<NameId> = (0..=14u16).map(NameId::new).collect();
     let plan = skera::Plan::new(
         &IntSet::empty(),
         &unicodes,
         &font,
-        skera::SubsetFlags::default(),
+        skera::SubsetFlags::SUBSET_FLAGS_NAME_LEGACY,
         &dropped,
         &IntSet::empty(),
         &IntSet::empty(),
         &names,
-        &languages,
+        &IntSet::all(),
     );
     let subset = skera::subset_font(&font, &plan).map_err(|e| Error::Subset(e.to_string()))?;
     static_font(&subset, wght)
@@ -328,13 +327,26 @@ mod tests {
             Vec::new(),
         );
         let cmap = Cmap::from_mappings([('A', GlyphId::new(1)), ('B', GlyphId::new(2))]).unwrap();
-        let name = Name::new(vec![NameRecord::new(
-            3,
-            1,
-            0x409,
-            NameId::new(1),
-            OffsetMarker::new("Test".to_string()),
-        )]);
+        let name = Name::new(
+            [NameRecord::new(
+                1,
+                0,
+                0,
+                NameId::new(7),
+                OffsetMarker::new("Test trademark".to_string()),
+            )]
+            .into_iter()
+            .chain((0..=14).map(|id| {
+                NameRecord::new(
+                    3,
+                    1,
+                    0x411,
+                    NameId::new(id),
+                    OffsetMarker::new(format!("Test name {id}")),
+                )
+            }))
+            .collect(),
+        );
         let axis = VariationAxisRecord::new(
             Tag::new(b"wght"),
             Fixed::from_f64(100.0),
@@ -406,6 +418,29 @@ mod tests {
         let xs: Vec<i16> = g.points().map(|p| p.x).collect();
         assert_eq!(xs, vec![30, 30, 530, 530]);
         assert_eq!((g.x_min(), g.x_max(), g.y_max()), (30, 530, 700));
+    }
+
+    #[test]
+    fn instances_preserve_standard_names() {
+        let source = variable_font();
+        let out = instance(&source, &[u32::from('A')], crate::WEIGHT).unwrap();
+        let records = |bytes: &[u8]| {
+            let table = FontRef::new(bytes).unwrap().name().unwrap();
+            table
+                .name_record()
+                .iter()
+                .map(|r| {
+                    (
+                        r.platform_id(),
+                        r.encoding_id(),
+                        r.language_id(),
+                        r.name_id().to_u16(),
+                        r.string(table.string_data()).unwrap().to_string(),
+                    )
+                })
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        assert_eq!(records(&out), records(&source));
     }
 
     #[test]

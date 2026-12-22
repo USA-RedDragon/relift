@@ -4,14 +4,15 @@
 #[path = "support/scratch.rs"]
 mod support;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-fn run(test: &str, sources: &[&str]) {
+fn build(test: &str, sources: &[&str]) -> Option<(PathBuf, PathBuf)> {
     if !support::have_clang() {
         eprintln!("skipped: no clang");
-        return;
+        return None;
     }
-    let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../runtime/guests/wasm");
+    let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../runtime");
+    let rt = runtime.join("guests/wasm");
     let dir = support::scratch(&format!("wasm-host-{test}"));
     let exe = dir.join(test);
     let mut cmd = relift_proc::command("clang");
@@ -24,7 +25,14 @@ fn run(test: &str, sources: &[&str]) {
         "-Werror",
         "-fsanitize=address,undefined",
     ]);
+    cmd.arg(format!("-I{}", runtime.join("core/include").display()));
     cmd.arg(format!("-I{}", rt.display()));
+    cmd.args(
+        relift_wasm::NATIVE_RUNTIME_SOURCES
+            .lines()
+            .filter(|source| source.starts_with("core/"))
+            .map(|source| runtime.join(source)),
+    );
     cmd.arg(rt.join(format!("tests/test_{test}.c")));
     for s in sources {
         cmd.arg(rt.join(s));
@@ -48,6 +56,13 @@ fn run(test: &str, sources: &[&str]) {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
+    Some((dir, exe))
+}
+
+fn run(test: &str, sources: &[&str]) {
+    let Some((dir, exe)) = build(test, sources) else {
+        return;
+    };
     let run = relift_proc::command(&exe).output().expect("runs");
     let text = String::from_utf8_lossy(&run.stdout);
     assert!(
@@ -56,6 +71,30 @@ fn run(test: &str, sources: &[&str]) {
         String::from_utf8_lossy(&run.stderr)
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn standalone_runtime_reports_a_stop_without_the_full_reporter() {
+    let Some((dir, exe)) = build("stop", &[]) else {
+        return;
+    };
+    let run = relift_proc::command(&exe)
+        .env("RELIFT_REPORT_DIR", &dir)
+        .output()
+        .expect("runs");
+    let reports: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "txt"))
+        .map(|path| std::fs::read(path).unwrap())
+        .collect();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(run.status.code(), Some(70));
+    assert_eq!(
+        run.stderr,
+        b"relift stop report 1\nkind: wasm host test\nsummary: standalone stop 42\nend of report\n"
+    );
+    assert_eq!(reports, [run.stderr]);
 }
 
 #[test]

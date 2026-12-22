@@ -3,14 +3,20 @@ members = ["."]
 resolver = "2"
 
 [workspace.dependencies]
+base64 = "=0.23.1"
+flate2 = { version = "=1.1.11", default-features = false, features = ["zlib-rs"] }
 image-webp = "=0.2.5"
 jpeg-decoder = { version = "=0.3.2", default-features = false }
-jni = "=0.22.5"
+jni = "=0.22.4"
+serde_json = "=1.0.157"
+sha2 = "=0.11.3"
+tar = { version = "=0.4.46", default-features = false }
+toml = "=1.2.3"
 
 [package]
 name = "relift-launcher"
-version = "0.0.0"
 edition = "2021"
+license = "GPL-3.0-or-later"
 publish = false
 
 [lib]
@@ -20,37 +26,70 @@ path = "src/lib.rs"
 name = "relift-launcher"
 path = "src/main.rs"
 
+[[test]]
+name = "dependency_notices"
+path = "notices/test_generator.rs"
+
 [dependencies]
+ed25519-dalek = { version = "=3.0.0", default-features = false }
 image-webp = { workspace = true }
 jpeg-decoder = { workspace = true }
 zip = { version = "=9.10.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 gilrs = "=0.11.2"
-tar = { version = "=0.4.47", default-features = false }
+tar.workspace = true
 tempfile = "=3.27.0"
 zstd = "=0.14.5"
 semver = "=1.0.28"
 relift-cache = { path = "../core/cache" }
-egui = { version = "=0.38.1", default-features = false, features = ["default_fonts"] }
-egui-wgpu = { version = "=0.38.1", features = ["winit"] }
-egui-winit = { version = "=0.38.1", default-features = false, features = ["x11", "wayland", "links"] }
+egui = { version = "=0.35.0", default-features = false, features = ["default_fonts"] }
+egui-wgpu = { version = "=0.35.0", features = ["winit"] }
+egui-winit = { version = "=0.35.0", default-features = false, features = ["x11", "wayland", "links"] }
 winit = { version = "=0.30.13", default-features = false, features = ["x11", "wayland", "rwh_06"] }
 wgpu = "=29.0.4"
-pollster = "=0.4.0"
+web-time = "=1.1.0"
 png = "=0.18.1"
-base64 = "=0.23.1"
+base64.workspace = true
 relift-info = { path = "../core/info" }
+relift-input = { path = "../core/input" }
+relift-nds-formats = { path = "../guests/nds/formats" }
+relift-objfile = { path = "../core/objfile" }
 relift-proc = { path = "../core/proc" }
 serde = { version = "=1.0.230", features = ["derive"] }
-serde_json = "=1.0.157"
-sha2 = "=0.11.3"
-toml = "=1.2.3"
+serde_json.workspace = true
+sha2.workspace = true
+toml.workspace = true
+
+[build-dependencies]
+base64.workspace = true
+flate2.workspace = true
+relift-cache = { path = "../core/cache" }
+serde_json.workspace = true
+sha2.workspace = true
+tar.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+flate2.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+relift-http = { path = "../core/http" }
+flate2.workspace = true
+sha1 = { version = "=0.11.0", default-features = false }
+pollster = "=0.4.0"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "=0.4.80"
+console_error_panic_hook = "=0.1.7"
+web-sys = { version = "=0.3.107", features = ["Window", "Document", "HtmlInputElement", "HtmlElement", "FileList", "File", "Blob", "Event", "EventTarget", "Url", "HtmlAnchorElement", "Navigator", "StorageManager"] }
+js-sys = "=0.3.107"
 
 [target.'cfg(target_os = "android")'.dependencies]
 winit = { version = "=0.30.13", default-features = false, features = ["android-native-activity"] }
 jni.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.101.0", features = ["Win32_Foundation", "Win32_System_Threading"] }
+windows-sys = { version = "=0.61.2", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "=1.1.6", features = ["process"] }
+rustix = { version = "=1.1.6", features = ["fs", "process"] }

@@ -1,0 +1,48 @@
+cdrom/disc-swap/disc-swap	known-fail	text line 4: want '> CD IRQ=2, status=0x02', got '> CD IRQ=2, status=0x00'
+cdrom/getloc/getloc	known-fail	text line 5: want '> GetStat -> 0x02', got '> GetStat -> 0x00'
+cdrom/terminal/terminal	known-fail	ps1: kernel call B(48h) is not implemented
+cdrom/timing/timing	known-fail	text line 3: want 'init ack: min 69456, max 93696, average 75086', got 'init ack: min 75096, max 75144, average 75100'
+cpu/access-time/access-time	known-fail	text line 5: want 'RAM        (0x80000000)    5.21     5.3      5.14', got 'RAM        (0x80000000)    5.1      5.1      5.8'
+cpu/code-in-io/code-in-io	known-fail	missed code: no function at guest 0x40000
+cpu/cop/cop	known-fail	ps1: exception CpU at 0x8001022c has no kernel handler
+cpu/io-access-bitwidth/io-access-bitwidth	known-fail	ps1: exception AdES at 0x8001431c has no kernel handler
+dma/chain-looping/chain-looping	known-fail	text line 4: want '  Work took 16040 ticks', got '  Work took 11024 ticks'
+dma/chopping/chopping	known-fail	text line 2: want 'DMA2, SyncMode: 1, 8192 bytes, blockSize:   1                            ... took 22819 CPU cycles.', got 'DMA2, SyncMode: 1, 8192 bytes, blo
+dma/dpcr/dpcr	pass	text ok
+dma/otc-test/otc-test	known-fail	text line 3: want 'pass - testOtcWontStartOnAutomaticMode', got 'pass - testOtcBigTransfer'
+gpu/animated-triangle/animated-triangle	nocap	completed without a capture
+gpu/bandwidth/bandwidth	known-fail	text line 2: want 'vramToCpu                      dT:   999.5780  ms (hblanks: 15770), speed: 60 MB/s', got 'vramToCpu                      dT:  1357.13540 ms (
+gpu/benchmark/benchmark	skip	lift exceeds the CI budget
+gpu/clipping/clipping	pass	vram.png ok
+gpu/clut-cache/clut-cache	known-fail	vram.png: 921 pixels differ
+gpu/gp0-e1/gp0-e1	pass	text ok
+gpu/lines/lines	known-fail	vram.png: 362 pixels differ
+gpu/mask-bit/mask-bit	pass	text ok
+gpu/quad/quad	pass	vram.png ok
+gpu/rectangles/rectangles	pass	vram.png ok
+gpu/texture-flip/texture-flip	known-fail	vram.png: 134144 pixels differ
+gpu/texture-overflow/texture-overflow	pass	vram.png ok
+gpu/transparency/transparency	known-fail	vram.png: 447488 pixels differ
+gpu/triangle/triangle	pass	vram.png ok
+gpu/uv-interpolation/uv-interpolation	pass	vram.png ok
+gpu/version-detect/version-detect	nocap	completed without a capture
+gpu/vram-to-vram-overlap/vram-to-vram-overlap	known-fail	vram.png: 3335 pixels differ
+gte-fuzz/gte-fuzz	nocap	completed without a capture
+gte/test-all/test-all	skip	lift exceeds the CI budget
+input/pad/pad	nocap	completed without a capture
+mdec/4bit/4bit	known-fail	text line 8: want 'mdec_readDecodedDma(addr=0x801ffe0c, bytes=0x20, [blockSize=0x8])... ok', got 'mdec_readDecodedDma(addr=0x801ffeb8, bytes=0x20, [blockSize=0x
+mdec/8bit/8bit	known-fail	text line 8: want 'mdec_readDecodedDma(addr=0x801ffdec, bytes=0x40, [blockSize=0x8])... ok', got 'mdec_readDecodedDma(addr=0x801ffe98, bytes=0x40, [blockSize=0x
+mdec/frame/frame-15bit	known-fail	vram-15bit.png: 3840 pixels differ
+mdec/frame/frame-15bit-dma	pass	vram-15bit.png ok
+mdec/frame/frame-24bit	known-fail	vram-24bit.png: 97308 pixels differ
+mdec/frame/frame-24bit-dma	pass	vram-24bit.png ok
+mdec/movie/movie-15bit	skip	lift exceeds the CI budget
+mdec/movie/movie-24bit	skip	lift exceeds the CI budget
+mdec/step-by-step-log/step-by-step-log	known-fail	text line 6: want 'mdec_quantTable(addr=0x80013ba4, color=1)... ok', got 'mdec_quantTable(addr=0x8001364c, color=1)... ok'
+spu/memory-transfer/memory-transfer	known-fail	text line 9: want 'pass - testControlBitsAreCopiedToStatusRegister', got 'fail - testDMAWriteToRamSyncMode0:298 `SPU::waitDmaTransferDone() == true`, given: 0x0
+spu/ram-sandbox/ram-sandbox	nocap	completed without a capture
+spu/stereo/stereo	nocap	completed without a capture
+spu/test/test	known-fail	ps1: exception RI at 0x8001015c has no kernel handler
+spu/toolbox/toolbox	skip	lift exceeds the CI budget
+timer-dump/timer-dump	pass	text ok
+timers/timers	known-fail	text line 4: want 'Timer0, clock:   System clock, 1000 cycles delay:   1011,   1011,   1011,   1011,   1011,   1011,   1011,   1011,   1011,   1011,', got 'Time

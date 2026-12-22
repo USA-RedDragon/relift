@@ -197,7 +197,7 @@ static bool configure(rl_wii_nand *n, const uint8_t *defaults)
     rl_wii_settings_update(updated, defaults);
     return !memcmp(old, updated, sizeof updated) || replace(path, updated, sizeof updated);
 }
-rl_wii_nand *rl_wii_nand_mount(const char *root, uint32_t game_id)
+rl_wii_nand *rl_wii_nand_mount(const char *root, uint32_t game_id, bool wide)
 {
     rl_wii_nand *n = calloc(1, sizeof *n);
     if (!n)
@@ -231,7 +231,7 @@ rl_wii_nand *rl_wii_nand_mount(const char *root, uint32_t game_id)
     if (!locale || !*locale)
         locale = getenv("LANG");
     uint8_t sys[16384], text[256], zeros[0x1020] = {0};
-    rl_wii_settings(sys, text, (char)game_id, locale);
+    rl_wii_settings(sys, text, (char)game_id, locale, wide);
     char host[PATH_CAP];
     if (resolve(n, SETTINGS, host, true))
         goto fail;

@@ -25,7 +25,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use relift_guest::{Frontend, Module};
+use relift_guest::{Frontend, Module, SectionKind};
 use relift_ir::interp::{self, Fault, GuestMemory, NoDevices, State};
 use relift_ir::{Block, Flow, IoKind, Next, Op, Reg, Value};
 
@@ -131,8 +131,8 @@ fn frame_at(bits: u32) -> (u64, u64) {
 /// Reads at `frame_at` plus an offset (wrapping at `mask`) give the frame
 /// slot there.
 struct Image<'a> {
-    base: u64,
-    bytes: &'a [u8],
+    module: &'a Module,
+    immutable_only: bool,
     frame: BTreeMap<u64, Vec<u8>>,
     frame_at: u64,
     mask: u64,
@@ -162,15 +162,25 @@ impl GuestMemory for Image<'_> {
                 return Ok(());
             }
         }
-        let off = self
-            .fe
-            .analysis_address(addr, self.base)
-            .checked_sub(self.base)
-            .and_then(|o| usize::try_from(o).ok())
-            .ok_or(fault)?;
-        let src = off
-            .checked_add(buf.len())
-            .and_then(|end| self.bytes.get(off..end))
+        let address = self.fe.analysis_address(addr, self.module.base);
+        if self.immutable_only
+            && !self.module.sections.iter().any(|s| {
+                matches!(
+                    s.kind,
+                    SectionKind::Code | SectionKind::ReadOnly | SectionKind::PackedReadOnly(_)
+                ) && address.checked_sub(s.addr).is_some_and(|offset| {
+                    s.size
+                        .checked_sub(buf.len() as u64)
+                        .is_some_and(|end| offset <= end)
+                })
+            })
+        {
+            return Err(fault);
+        }
+        let src = self
+            .module
+            .bytes_at(address)
+            .and_then(|bytes| bytes.get(..buf.len()))
             .ok_or(fault)?;
         buf.copy_from_slice(src);
         Ok(())
@@ -475,6 +485,7 @@ fn resolve_with(
     // preserved one, which the call does not change.
     let mut before_call: Vec<Arc<Block>> = Vec::new();
     let mut crossed = false;
+    let mut non_stack_store = false;
     let branch = loop {
         if body.len() + before_call.len() > RUN_BACK {
             return None;
@@ -491,9 +502,7 @@ fn resolve_with(
                 at = a;
             }
             Some((a, b)) if falls_into(&b, at) && !is_conditional(&b) => {
-                if !stores_to_stack(&b, &stack_of(all, sp, &b)) {
-                    return None;
-                }
+                non_stack_store |= !stores_to_stack(&b, &stack_of(all, sp, &b));
                 if crossed {
                     before_call.insert(0, b);
                 } else {
@@ -600,6 +609,9 @@ fn resolve_with(
         let mut slots = BTreeMap::new();
         let (mut frame_at_, mut mask) = frame_at(64);
         if let Some((r, s)) = frame_base(&body, &seeds, frame, stack) {
+            if non_stack_store {
+                continue;
+            }
             (frame_at_, mask) = frame_at(body[0].regs.width(r).bits().min(fe.address_bits()));
             seeds.insert(r, u128::from(frame_at_));
             slots = s;
@@ -639,8 +651,8 @@ fn resolve_with(
             }
         }
         let mut mem = Image {
-            base: module.base,
-            bytes: &module.image,
+            module,
+            immutable_only: non_stack_store,
             frame: slots,
             frame_at: frame_at_,
             mask,
@@ -825,6 +837,7 @@ fn resolve_with(
         }
     }
     if best.is_none()
+        && !non_stack_store
         && !crossed
         && let Some(branch) = &branch
     {
@@ -908,8 +921,8 @@ fn slot_index(
         frame_at(width)
     };
     let mut mem = Image {
-        base: module.base,
-        bytes: &module.image,
+        module,
+        immutable_only: false,
         frame: frame(r, body[0].pc),
         frame_at: at,
         mask,

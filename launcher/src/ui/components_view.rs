@@ -4,6 +4,7 @@
 use super::source_view::build::remaining;
 use super::source_view::tone_error;
 use super::*;
+use crate::components::{Component, Tool};
 use crate::downloads::{bytes, eta_ms, DownloadId, State, View};
 use crate::manager::Manager;
 use egui::{pos2, vec2, Rect, Sense, Stroke};
@@ -40,6 +41,7 @@ fn tone_well() -> Color32 {
     }
 }
 
+#[cfg(target_os = "linux")]
 pub(super) fn outlined(label: &str) -> egui::Button<'_> {
     egui::Button::new(RichText::new(label).font(bold(13.)).color(tone_ink()))
         .fill(tone_paper())
@@ -104,6 +106,8 @@ pub(super) fn headline(views: &[View]) -> String {
             .filter(|v| matches!(v.state, State::Failed(_)))
             .count();
         return match failed {
+            0 if views.iter().any(|v| v.state == State::Cancelling) => "Stopping downloads".into(),
+            0 if views.iter().any(|v| v.state == State::Cancelled) => "Downloads cancelled".into(),
             0 => "Downloads complete".into(),
             1 => "1 download failed".into(),
             n => format!("{n} downloads failed"),
@@ -156,9 +160,10 @@ pub(super) fn percent(got: u64, size: u64) -> u64 {
 }
 
 /// Paints a link-style button and says whether it was clicked.
-fn link(ui: &mut egui::Ui, label: &str) -> bool {
+fn link(ui: &mut egui::Ui, label: &str, phone: bool) -> bool {
+    let font = super::typography::Link::ComponentSelection { phone }.font();
     ui.add(
-        egui::Button::new(RichText::new(label).font(bold(14.)).color(tone_accent()))
+        egui::Button::new(RichText::new(label).font(font).color(tone_accent()))
             .fill(Color32::TRANSPARENT)
             .stroke(Stroke::NONE),
     )
@@ -173,8 +178,9 @@ pub(super) fn downloads(
     mgr: &mut Manager,
     ask: &mut Option<Confirm>,
     goto: &mut Option<Tab>,
-) {
+) -> bool {
     let mut views = mgr.views();
+    let ready = !views.is_empty() && views.iter().all(|v| v.state == State::Done);
     // Running files first and finished ones last, so what is happening is what you see.
     views.sort_by_key(|v| match v.state {
         State::Active | State::Cancelling => 0,
@@ -188,7 +194,10 @@ pub(super) fn downloads(
         ui.label(RichText::new("Downloads").font(bold(17.)));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
-                .add_sized([if phone { 55. } else { 71. }, 44.], outlined("+ Add"))
+                .add_sized(
+                    [if phone { 55. } else { 71. }, 44.],
+                    secondary_button("+ Add", phone),
+                )
                 .nav()
                 .clicked()
             {
@@ -239,9 +248,14 @@ pub(super) fn downloads(
                     .size(13.)
                     .color(tone_mut()),
             );
-            if let Some(ms) = eta_ms(&t) {
+            let status = if ready {
+                Some("Ready".to_owned())
+            } else {
+                eta_ms(&t).map(remaining)
+            };
+            if let Some(text) = status {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new(remaining(ms)).size(13.).color(tone_mut()));
+                    ui.label(RichText::new(text).size(13.).color(tone_mut()));
                 });
             }
         });
@@ -273,8 +287,15 @@ pub(super) fn downloads(
             mgr.set_limit(limit);
         }
     };
-    let transfer = |ui: &mut egui::Ui, mgr: &mut Manager, width: f32| {
-        if let Some(label) = transfer_label(&views) {
+    let mut leave = false;
+    let mut transfer = |ui: &mut egui::Ui, mgr: &mut Manager, width: f32| {
+        if ready {
+            let width = if width > 0. { width } else { 100. };
+            leave = ui
+                .add_sized([width, 44.], primary("Continue"))
+                .nav()
+                .clicked();
+        } else if let Some(label) = transfer_label(&views) {
             let width = if width > 0. {
                 width
             } else if label == "Pause" {
@@ -308,6 +329,7 @@ pub(super) fn downloads(
         file_row(ui, phone, v, mgr, ask);
     }
     ui.add_space(8.);
+    leave
 }
 
 fn file_row(
@@ -334,13 +356,17 @@ fn file_row(
                 } else {
                     ("Cancel download", 132.)
                 };
-                if ui.add_sized([width, 36.], outlined(label)).nav().clicked() {
+                if ui
+                    .add_sized([width, 36.], secondary_button(label, phone))
+                    .nav()
+                    .clicked()
+                {
                     *ask = Some(Confirm::Download(v.id));
                 }
             }
             if matches!(v.state, State::Failed(_) | State::Cancelled)
                 && ui
-                    .add_sized([88., 36.], outlined("Try again"))
+                    .add_sized([88., 36.], secondary_button("Try again", phone))
                     .nav()
                     .clicked()
             {
@@ -391,9 +417,20 @@ pub(super) fn check_box(ui: &mut egui::Ui, on: &mut bool, label: &str, width: f3
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), *on, label)
     });
+    paint_checkbox(ui, rect, &response, *on);
+    ui.painter().text(
+        pos2(rect.left() + 32., rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        egui::FontId::proportional(13.),
+        tone_ink(),
+    );
+}
+
+fn paint_checkbox(ui: &egui::Ui, rect: Rect, response: &egui::Response, on: bool) {
     let b = Rect::from_center_size(pos2(rect.left() + 13., rect.center().y), vec2(19., 19.));
     let p = ui.painter();
-    if *on {
+    if on {
         p.rect_filled(b, 4, tone_accent());
         p.line_segment(
             [b.left_top() + vec2(4.5, 10.), b.left_top() + vec2(8., 13.5)],
@@ -417,13 +454,6 @@ pub(super) fn check_box(ui: &mut egui::Ui, on: &mut bool, label: &str, width: f3
             egui::StrokeKind::Outside,
         );
     }
-    p.text(
-        pos2(rect.left() + 32., rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        label,
-        egui::FontId::proportional(13.),
-        tone_ink(),
-    );
 }
 
 /// A grid of check boxes: the picks in `chosen` change as the user ticks.
@@ -457,16 +487,147 @@ fn choices(
     ui.spacing_mut().item_spacing = vec2(12., 8.);
 }
 
-fn section(ui: &mut egui::Ui, title: &str, all: &mut bool, clear: &mut bool) {
+fn section(ui: &mut egui::Ui, title: &str, phone: bool, all: &mut bool, clear: &mut bool) {
     ui.horizontal(|ui| {
         ui.label(RichText::new(title).font(bold(15.)));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 0.;
             ui.spacing_mut().button_padding.x = 5.;
-            *clear = link(ui, "Clear");
-            *all = link(ui, "All");
+            *clear = link(ui, "Clear", phone);
+            *all = link(ui, "All", phone);
         });
     });
+}
+
+#[derive(Clone, Default)]
+struct ScreenFxSelection {
+    offer: Option<Component>,
+    error: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ScreenFxStatus {
+    Available,
+    Installed,
+    Queued,
+    Unavailable,
+    Unlisted,
+}
+
+fn screenfx_row(
+    ui: &mut egui::Ui,
+    mgr: &Manager,
+    selection: &mut ScreenFxSelection,
+) -> ScreenFxStatus {
+    let tool = Tool::ScreenFx;
+    let offer = mgr.tool_offer(tool);
+    let installed = mgr
+        .installed()
+        .versions(&tool.id(mgr.host()))
+        .into_iter()
+        .any(|p| tool.accepts_version(&p.version));
+    let status = if installed {
+        ScreenFxStatus::Installed
+    } else if mgr.tool_state(tool).is_some_and(|(_, state)| {
+        matches!(
+            state,
+            State::Queued | State::Active | State::Paused | State::Cancelling
+        )
+    }) {
+        ScreenFxStatus::Queued
+    } else if offer.is_some() {
+        ScreenFxStatus::Available
+    } else if mgr.catalog().is_ok_and(|catalog| {
+        catalog
+            .components
+            .iter()
+            .any(|item| item.native_tool() == Some(tool))
+    }) {
+        ScreenFxStatus::Unavailable
+    } else {
+        *selection = ScreenFxSelection::default();
+        return ScreenFxStatus::Unlisted;
+    };
+    let available = status == ScreenFxStatus::Available;
+    if !available
+        || selection
+            .offer
+            .as_ref()
+            .is_some_and(|selected| Some(selected) != offer)
+    {
+        *selection = ScreenFxSelection::default();
+    }
+    ui.label(RichText::new("Optional").font(bold(15.)));
+    let stamp = match status {
+        ScreenFxStatus::Available => "Not installed",
+        ScreenFxStatus::Installed => "Installed",
+        ScreenFxStatus::Queued => "Queued",
+        ScreenFxStatus::Unavailable | ScreenFxStatus::Unlisted => "Unavailable",
+    };
+    let stamp =
+        ui.painter()
+            .layout_no_wrap(stamp.into(), egui::FontId::proportional(13.), tone_mut());
+    let label = ui
+        .painter()
+        .layout_no_wrap(tool.label().into(), bold(15.), tone_ink());
+    let help = ui.painter().layout(
+        "Display effects for games built with Vulkan. Supports Linux, macOS, and Windows on x64 or ARM64, and Android and iOS on ARM64.".into(),
+        egui::FontId::proportional(13.), tone_mut(),
+        (ui.available_width() - stamp.size().x - 69.).max(1.),
+    );
+    let text_height = label.size().y + 3. + help.size().y;
+    let (row, response) = ui.allocate_exact_size(
+        vec2(ui.available_width(), (text_height + 22.).max(60.)),
+        if available {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
+    let response = if available {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    };
+    if available {
+        response.register(Role::Toggle);
+        if response.clicked() {
+            selection.offer = if selection.offer.is_some() {
+                None
+            } else {
+                offer.cloned()
+            };
+            selection.error = None;
+        }
+    }
+    let checked = selection.offer.is_some() || status == ScreenFxStatus::Installed;
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::Checkbox,
+            available && ui.is_enabled(),
+            checked,
+            tool.label(),
+        )
+    });
+    let p = ui.painter();
+    p.rect_filled(row, 10, tone_well());
+    p.rect_stroke(
+        row,
+        10,
+        Stroke::new(1., tone_line()),
+        egui::StrokeKind::Inside,
+    );
+    paint_checkbox(ui, row.translate(vec2(10., 0.)), &response, checked);
+    let at = pos2(row.left() + 43., row.center().y - text_height / 2.);
+    let label_height = label.size().y;
+    p.galley(at, label, tone_ink());
+    p.galley(at + vec2(0., label_height + 3.), help, tone_mut());
+    p.galley(
+        pos2(row.right() - 12. - stamp.size().x, at.y),
+        stamp,
+        tone_mut(),
+    );
+    status
 }
 
 /// Get components: pick what to fetch; review the total before expanding the file list.
@@ -495,7 +656,7 @@ pub(super) fn get(
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Get components").font(bold(if phone { 24. } else { 28. })));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add_sized([if phone { 120. } else { 150. }, 44.], outlined("Select everything")).nav().clicked() {
+                        if ui.add_sized([if phone { 120. } else { 150. }, 44.], secondary_button("Select everything", phone)).nav().clicked() {
                             mgr.selection.guests =
                                 catalog.guests().into_iter().map(|(id, _)| id).collect();
                             mgr.selection.hosts =
@@ -505,7 +666,7 @@ pub(super) fn get(
                 });
                 ui.label(
                     RichText::new(
-                        "Choose what you want to build and where it will run. Nothing downloads until you press Download.",
+                        "Choose what you want to build and where it will run. Shared tools download once.",
                     )
                     .size(13.)
                     .color(tone_mut()),
@@ -514,7 +675,7 @@ pub(super) fn get(
                 cli_well(ui, phone, mgr);
                 ui.add_space(8.);
                 let (mut all, mut clear) = (false, false);
-                section(ui, "Source platforms", &mut all, &mut clear);
+                section(ui, "Source platforms", phone, &mut all, &mut clear);
                 let guests = catalog.guests();
                 if all {
                     mgr.selection.guests = guests.iter().map(|(id, _)| id.clone()).collect();
@@ -524,7 +685,7 @@ pub(super) fn get(
                 }
                 choices(ui, phone, &guests, &mut mgr.selection.guests);
                 ui.add_space(10.);
-                section(ui, "Build targets", &mut all, &mut clear);
+                section(ui, "Build targets", phone, &mut all, &mut clear);
                 let hosts = catalog.hosts();
                 if all {
                     mgr.selection.hosts = hosts.iter().map(|(id, _)| id.clone()).collect();
@@ -538,17 +699,23 @@ pub(super) fn get(
                     ui.label(RichText::new("Apple SDKs and signing tools require a Mac and are not included.").size(13.).color(tone_mut()));
                 }
                 ui.add_space(8.);
+                let key = ui.make_persistent_id("screenfx-selection");
+                let mut screenfx = ui.data(|data| data.get_temp::<ScreenFxSelection>(key)).unwrap_or_default();
+                let status = screenfx_row(ui, mgr, &mut screenfx);
                 let plan = mgr.plan();
-                download_bar(ui, mgr, goto, &plan);
+                download_bar(ui, mgr, goto, &plan, status, &mut screenfx);
+                if let Some(error) = &screenfx.error {
+                    ui.label(RichText::new(error).color(tone_error()));
+                }
                 egui::CollapsingHeader::new(RichText::new("Files to download").font(bold(14.)).color(tone_accent()))
                     .id_salt("files-to-download")
                     .show(ui, |ui| {
                         if let Some(why) = &plan.refusal {
                             ui.label(RichText::new(why).color(tone_error()));
-                        } else if plan.fetch.is_empty() {
+                        } else if plan.fetch.is_empty() && screenfx.offer.is_none() {
                             ui.label(RichText::new("Nothing new to download.").color(tone_mut()));
                         }
-                        for c in &plan.fetch {
+                        for c in plan.fetch.iter().chain(&screenfx.offer) {
                             ui.horizontal(|ui| {
                                 ui.label(c.title());
                                 ui.with_layout(
@@ -560,6 +727,7 @@ pub(super) fn get(
                             });
                         }
                     });
+                ui.data_mut(|data| data.insert_temp(key, screenfx));
                 ui.add_space(12.);
             });
     });
@@ -570,6 +738,8 @@ fn download_bar(
     mgr: &mut Manager,
     goto: &mut Option<Tab>,
     plan: &crate::components::Plan,
+    status: ScreenFxStatus,
+    screenfx: &mut ScreenFxSelection,
 ) {
     let sel = &mgr.selection;
     let (_, strip) = ui.allocate_space(vec2(ui.available_width(), 64.));
@@ -577,7 +747,31 @@ fn download_bar(
     ui.painter()
         .hline(strip.x_range(), strip.top(), Stroke::new(1., tone_line()));
     let picked = sel.cli || (!sel.guests.is_empty() && !sel.hosts.is_empty());
-    let headline = if !picked {
+    let selected = screenfx.offer.is_some();
+    let optional_only = plan.fetch.is_empty()
+        && (selected
+            || (!picked
+                && matches!(
+                    status,
+                    ScreenFxStatus::Available | ScreenFxStatus::Installed | ScreenFxStatus::Queued
+                )));
+    let count = plan.fetch.len() + usize::from(selected);
+    let size = bytes(
+        plan.bytes()
+            .saturating_add(screenfx.offer.as_ref().map_or(0, |c| c.size)),
+    );
+    let headline = if optional_only {
+        if selected {
+            "ScreenFX selected."
+        } else if status == ScreenFxStatus::Installed {
+            "ScreenFX installed."
+        } else {
+            "Nothing new to download."
+        }
+        .to_owned()
+    } else if selected {
+        format!("{count} files · {size}")
+    } else if !picked {
         "Select a source and target".to_string()
     } else if plan.refusal.is_some() {
         "These versions do not work together".to_string()
@@ -586,22 +780,34 @@ fn download_bar(
     } else if plan.fetch.is_empty() {
         "Already installed or queued".to_string()
     } else {
+        format!("{count} file{} · {size}", if count == 1 { "" } else { "s" })
+    };
+    let sub = if optional_only {
+        if selected {
+            size
+        } else {
+            String::new()
+        }
+    } else if selected {
+        "ScreenFX selected.".to_owned()
+    } else {
         format!(
-            "{} file{} · {}",
-            plan.fetch.len(),
-            if plan.fetch.len() == 1 { "" } else { "s" },
-            bytes(plan.bytes())
+            "{} source{} · {} target{}",
+            sel.guests.len(),
+            if sel.guests.len() == 1 { "" } else { "s" },
+            sel.hosts.len(),
+            if sel.hosts.len() == 1 { "" } else { "s" }
         )
     };
-    let sub = format!(
-        "{} source{} · {} target{}",
-        sel.guests.len(),
-        if sel.guests.len() == 1 { "" } else { "s" },
-        sel.hosts.len(),
-        if sel.hosts.len() == 1 { "" } else { "s" }
-    );
     ui.painter().text(
-        pos2(strip.left() + 2., strip.top() + 24.),
+        pos2(
+            strip.left() + 2.,
+            if sub.is_empty() {
+                strip.center().y
+            } else {
+                strip.top() + 24.
+            },
+        ),
         egui::Align2::LEFT_CENTER,
         headline,
         bold(15.),
@@ -615,27 +821,36 @@ fn download_bar(
         tone_mut(),
     );
     let go = Rect::from_center_size(pos2(strip.right() - 56., strip.center().y), vec2(104., 44.));
-    let enabled = !plan.fetch.is_empty();
-    let response = ui.put(
-        go,
-        egui::Button::new(
-            RichText::new("Download")
-                .font(bold(14.))
-                .color(tone_paper()),
-        )
-        .fill(if enabled {
-            tone_accent()
-        } else {
-            tone_accent().gamma_multiply(0.4)
-        }),
-    );
+    if download_button(ui, go, count > 0) {
+        if let Some(offer) = &screenfx.offer {
+            if let Err(why) = mgr.download_tool(&[Tool::ScreenFx.label().into()], offer) {
+                screenfx.error = Some(why);
+                return;
+            }
+            *screenfx = ScreenFxSelection::default();
+        }
+        if !plan.fetch.is_empty() {
+            mgr.download_selected();
+        }
+        *goto = Some(Tab::Queue);
+    }
+}
+
+pub(super) fn download_button(ui: &mut egui::Ui, go: Rect, enabled: bool) -> bool {
+    let builder = egui::UiBuilder::new()
+        .max_rect(go)
+        .layout(egui::Layout::centered_and_justified(
+            egui::Direction::TopDown,
+        ));
+    let response = ui
+        .scope_builder(if enabled { builder } else { builder.disabled() }, |ui| {
+            ui.add(primary("Download"))
+        })
+        .inner;
     if enabled {
         response.register(Role::Footer(0));
     }
-    if enabled && response.clicked() {
-        mgr.download_selected();
-        *goto = Some(Tab::Queue);
-    }
+    enabled && response.clicked()
 }
 
 fn cli_well(ui: &mut egui::Ui, phone: bool, mgr: &mut Manager) {
@@ -669,9 +884,9 @@ fn cli_well(ui: &mut egui::Ui, phone: bool, mgr: &mut Manager) {
             let title = match &cli {
                 None => "relift CLI",
                 Some(c)
-                    if mgr
-                        .catalog()
-                        .is_ok_and(|catalog| catalog.prereleases.contains(&c.version)) =>
+                    if mgr.catalog().is_ok_and(|catalog| {
+                        catalog.prereleases.contains(&format!("cli-v{}", c.version))
+                    }) =>
                 {
                     "relift CLI · Preview"
                 }
@@ -680,31 +895,49 @@ fn cli_well(ui: &mut egui::Ui, phone: bool, mgr: &mut Manager) {
             ui.label(RichText::new(title).font(bold(15.)));
             ui.label(RichText::new(status).size(13.).color(tone_mut()));
             ui.visuals_mut().hyperlink_color = tone_accent();
-            ui.add_sized(
-                [if phone { ui.available_width() } else { 180. }, 44.],
-                egui::Hyperlink::from_label_and_url(
-                    "Get launcher releases…",
-                    "https://github.com/USA-RedDragon/relift/releases",
-                ),
-            )
-            .nav();
-            if cli.is_some() && !installed && !queued {
-                let mut on = mgr.selection.cli;
-                check_box(
-                    ui,
-                    &mut on,
-                    "Also get the relift CLI with this download",
-                    ui.available_width(),
-                );
-                mgr.selection.cli = on;
-                let width = if phone { ui.available_width() } else { 190. };
-                if ui
-                    .add_sized([width, 44.], outlined("Install relift CLI only"))
-                    .nav()
-                    .clicked()
+            let offer_cli = cli.is_some() && !installed && !queued;
+            let actions = |ui: &mut egui::Ui| {
+                let width = ui.available_width();
+                if phone {
+                    ui.spacing_mut().item_spacing.y = 8.;
+                }
+                if offer_cli
+                    && ui
+                        .add_sized(
+                            [if phone { width } else { 156. }, 44.],
+                            secondary_button("Install relift CLI only", phone),
+                        )
+                        .nav()
+                        .clicked()
                 {
                     mgr.download_cli_only();
                 }
+                ui.add_sized(
+                    [if phone { width } else { 150. }, 44.],
+                    egui::Hyperlink::from_label_and_url(
+                        "Get launcher releases…",
+                        "https://github.com/USA-RedDragon/relift/releases",
+                    ),
+                )
+                .nav();
+            };
+            if phone {
+                ui.vertical_centered(actions);
+            } else {
+                ui.horizontal_wrapped(actions);
+            }
+            if offer_cli {
+                let mut on = mgr.selection.cli;
+                let label = "Also get the relift CLI with this download";
+                let width = ui.fonts_mut(|fonts| {
+                    fonts
+                        .layout_no_wrap(label.into(), egui::FontId::proportional(13.), tone_ink())
+                        .size()
+                        .x
+                        + 40.
+                });
+                check_box(ui, &mut on, label, width.min(ui.available_width()));
+                mgr.selection.cli = on;
             }
         });
 }
@@ -738,7 +971,7 @@ fn installed_body(
         ui.label(RichText::new("Installed").font(bold(if phone { 24. } else { 28. })));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
-                .add_sized([100., 44.], outlined("Add more"))
+                .add_sized([100., 44.], secondary_button("Add more", phone))
                 .nav()
                 .clicked()
             {
@@ -770,7 +1003,11 @@ fn installed_body(
                 ui.label(RichText::new(line).size(13.).color(tone_mut()));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add_sized([88., 40.], outlined("Remove")).nav().clicked() {
+                if ui
+                    .add_sized([88., 40.], secondary_button("Remove", phone))
+                    .nav()
+                    .clicked()
+                {
                     *ask = Some(Confirm::Remove {
                         id: p.id.clone(),
                         version: p.version.clone(),
@@ -845,6 +1082,10 @@ fn installed_body(
     }
     ui.add_space(12.);
 }
+
+#[cfg(test)]
+#[path = "screenfx_tests.rs"]
+mod screenfx_tests;
 
 #[cfg(test)]
 mod tests {

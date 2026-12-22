@@ -670,9 +670,10 @@ pub(super) fn out(c: &mut Ctx, i: &Inst) -> Res<()> {
         return bad(format!("OUT form {i}"));
     }
     let stream = match &i.ops[2] {
-        Operand::Reg(255, _) => 0,
-        Operand::Int(v) if (0..4).contains(v) => *v as u32,
-        Operand::Hex(v) if *v < 4 => *v as u32,
+        Operand::Reg(255, _) => Some(0),
+        Operand::Int(v) if (0..4).contains(v) => Some(*v as u32),
+        Operand::Hex(v) if *v < 4 => Some(*v as u32),
+        Operand::Reg(..) | Operand::CBuf { .. } => None,
         o => return bad(format!("OUT stream {o}")),
     };
     let h = match &i.ops[1] {
@@ -681,6 +682,23 @@ pub(super) fn out(c: &mut Ctx, i: &Inst) -> Res<()> {
     };
     let emit = i.has("EMIT") || i.has("EMIT_THEN_CUT");
     let cut = i.has("CUT") || i.has("EMIT_THEN_CUT");
+    if let Some(stream) = stream {
+        out_stream(c, stream, emit, cut)?;
+    } else {
+        let (index, _) = c.raw(&i.ops[2])?;
+        let b = c.boolt();
+        for stream in 0..4 {
+            let literal = c.m.c_u32(stream);
+            let selected = c.m.emit(op::I_EQUAL, b, &[index, literal]);
+            let mut result = Ok(());
+            c.if_then(selected, |c| result = out_stream(c, stream, emit, cut));
+            result?;
+        }
+    }
+    c.store_dst(&i.ops[0], h)
+}
+
+fn out_stream(c: &mut Ctx, stream: u32, emit: bool, cut: bool) -> Res<()> {
     if c.gs_compute && stream != 0 && c.sph().output_topology() != 1 {
         return bad("a geometry program as a compute shader that emits strips to another stream");
     }
@@ -713,7 +731,7 @@ pub(super) fn out(c: &mut Ctx, i: &Inst) -> Res<()> {
             c.m.emit_void(OP_END_STREAM_PRIMITIVE, &[s]);
         }
     }
-    c.store_dst(&i.ops[0], h)
+    Ok(())
 }
 
 /// LEPC that only builds an ATEXIT handler address.

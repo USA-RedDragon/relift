@@ -18,7 +18,7 @@
 #include <unistd.h>
 
 static struct {
-    unsigned begins, ends, barriers;
+    unsigned begins, ends, barriers, shader_edges;
     bool rate;
     char order[64];
     unsigned n;
@@ -65,8 +65,14 @@ static void fake_barrier(VkCommandBuffer cb, VkPipelineStageFlags src, VkPipelin
                                     const VkBufferMemoryBarrier *b, uint32_t ni, const VkImageMemoryBarrier *i)
 {
     (void)cb, (void)dep, (void)nm, (void)m, (void)nb, (void)b, (void)ni, (void)i;
-    if (src == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT && dst == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT)
+    const VkAccessFlags full = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+    if (src == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT && dst == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT &&
+        nm == 1 && m[0].srcAccessMask == full && m[0].dstAccessMask == full)
         calls.barriers++;
+    if (src == VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT && dst == VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT &&
+        nm == 1 && m[0].srcAccessMask == VK_ACCESS_SHADER_WRITE_BIT &&
+        m[0].dstAccessMask == (VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_UNIFORM_READ_BIT))
+        calls.shader_edges++;
     note('|');
 }
 
@@ -103,6 +109,225 @@ static void teardown(fixture *f)
     g.fns = f->saved;
 }
 
+static void fake_direct(VkCommandBuffer cb, uint32_t x, uint32_t y, uint32_t z)
+{
+    (void)cb, (void)x, (void)y, (void)z;
+}
+
+TEST(nvn_shader_invalidate_orders_compute_reads_and_preserves_graphics_boundaries)
+{
+    static fixture f;
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes))
+        return;
+    CHECK(nvn_vk_begin(&f.r));
+    nvn_rec_sync();
+    setup(&f);
+    g.fns.f[VKG_vkCmdDispatch] = (void (*)(void))fake_direct;
+    VkRect2D area;
+    CHECK(nvn_vk_begin_rendering(&f.r, &area));
+    nvn_vk_game_barrier_bits(&f.r, 0x21);
+    nvn_rec_sync();
+    CHECK_EQ(calls.ends, 1u);
+    CHECK_EQ(calls.barriers, 1u);
+    nvn_vk_dispatch_reset();
+    nvn_vk_dispatch_buffer(0x100000, 512, true);
+    CHECK(nvn_vk_begin_dispatch(&f.r));
+    VK(vkCmdDispatch)(g.cb, 1, 1, 1);
+    nvn_vk_dispatched();
+    nvn_vk_game_barrier_bits(&f.r, 0x20);
+    nvn_vk_dispatch_buffer(0x100000, 512, false);
+    CHECK(nvn_vk_begin_dispatch(&f.r));
+    nvn_rec_sync();
+    CHECK_EQ(calls.shader_edges, 1u);
+    CHECK_EQ(calls.barriers, 1u);
+    VK(vkCmdDispatch)(g.cb, 1, 1, 1);
+    nvn_vk_dispatched();
+    nvn_vk_game_barrier_bits(&f.r, 0x20);
+    nvn_vk_dispatch_buffer(0x200000, 512, false);
+    CHECK(nvn_vk_begin_dispatch(&f.r));
+    nvn_rec_sync();
+    CHECK_EQ(calls.shader_edges, 2u);
+    VK(vkCmdDispatch)(g.cb, 1, 1, 1);
+    nvn_vk_dispatched();
+    nvn_vk_game_barrier_bits(&f.r, 0x20);
+    CHECK(nvn_vk_begin_rendering(&f.r, &area));
+    nvn_rec_sync();
+    CHECK_EQ(calls.barriers, 2u);
+    CHECK_EQ(calls.begins, 2u);
+    nvn_vk_game_barrier_bits(&f.r, 0x20);
+    nvn_rec_sync();
+    CHECK_EQ(calls.ends, 2u);
+    CHECK_EQ(calls.barriers, 3u);
+    teardown(&f);
+}
+
+static void fake_indirect(VkCommandBuffer cb, VkBuffer buf, VkDeviceSize off)
+{
+    (void)cb, (void)buf, (void)off;
+    note('I');
+}
+
+static void fake_fill(VkCommandBuffer cb, VkBuffer buf, VkDeviceSize off, VkDeviceSize size, uint32_t data)
+{
+    (void)cb, (void)buf, (void)off, (void)size, (void)data;
+    note('F');
+}
+
+TEST(nvn_shader_invalidate_does_not_narrow_indirect_transfer_or_mixed_barriers)
+{
+    static fixture f;
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes))
+        return;
+    CHECK(nvn_vk_begin(&f.r));
+    nvn_rec_sync();
+    setup(&f);
+    g.fns.f[VKG_vkCmdDispatch] = (void (*)(void))fake_direct;
+    g.fns.f[VKG_vkCmdDispatchIndirect] = (void (*)(void))fake_indirect;
+    g.fns.f[VKG_vkCmdFillBuffer] = (void (*)(void))fake_fill;
+    VkBuffer buf = (VkBuffer)(uintptr_t)0x1000;
+    for (unsigned i = 0; i < 3; i++) {
+        nvn_vk_dispatch_reset();
+        nvn_vk_dispatch_buffer(0x100000, 512, true);
+        CHECK(nvn_vk_begin_dispatch(&f.r));
+        VK(vkCmdDispatch)(g.cb, 1, 1, 1);
+        nvn_vk_dispatched();
+        nvn_vk_game_barrier_bits(&f.r, 0x20);
+        if (i == 0) {
+            CHECK(nvn_vk_begin(&f.r));
+            nvn_vk_dispatch_indirect(g.cb, buf, 0, NULL, 0);
+        } else if (i == 1) {
+            CHECK(nvn_vk_begin(&f.r));
+            CHECK(nvn_vk_fill(g.cb, buf, 0, 512, 0));
+        } else {
+            nvn_vk_game_barrier_bits(&f.r, 0x21);
+        }
+        nvn_rec_sync();
+        CHECK_EQ(calls.barriers, i + 1);
+        CHECK_EQ(calls.shader_edges, 0u);
+    }
+    CHECK(!strcmp(calls.order, "|I|F|"));
+    teardown(&f);
+}
+
+static const uint32_t hazard_spv[] = {
+    0x07230203, 0x00010500, 0x0008000b, 0x00000033, 0x00000000, 0x00020011, 0x00000001, 0x00020011,
+    0x000014e3, 0x0006000b, 0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e,
+    0x000014e4, 0x00000001, 0x0007000f, 0x00000005, 0x00000004, 0x6e69616d, 0x00000000, 0x0000000b,
+    0x00000016, 0x00060010, 0x00000004, 0x00000011, 0x00000020, 0x00000001, 0x00000001, 0x00040047,
+    0x0000000b, 0x0000000b, 0x0000001c, 0x00030047, 0x00000012, 0x00000002, 0x00050048, 0x00000012,
+    0x00000000, 0x00000023, 0x00000000, 0x00050048, 0x00000012, 0x00000001, 0x00000023, 0x00000008,
+    0x00050048, 0x00000012, 0x00000002, 0x00000023, 0x00000010, 0x00040047, 0x00000013, 0x00000006,
+    0x00000004, 0x00030047, 0x00000014, 0x00000002, 0x00050048, 0x00000014, 0x00000000, 0x00000023,
+    0x00000000, 0x00040047, 0x00000031, 0x0000000b, 0x00000019, 0x00020013, 0x00000002, 0x00030021,
+    0x00000003, 0x00000002, 0x00040015, 0x00000006, 0x00000020, 0x00000000, 0x00040017, 0x00000009,
+    0x00000006, 0x00000003, 0x00040020, 0x0000000a, 0x00000001, 0x00000009, 0x0004003b, 0x0000000a,
+    0x0000000b, 0x00000001, 0x0004002b, 0x00000006, 0x0000000c, 0x00000000, 0x00040020, 0x0000000d,
+    0x00000001, 0x00000006, 0x00030027, 0x00000011, 0x000014e5, 0x0005001e, 0x00000012, 0x00000011,
+    0x00000011, 0x00000011, 0x0003001d, 0x00000013, 0x00000006, 0x0003001e, 0x00000014, 0x00000013,
+    0x00040020, 0x00000011, 0x000014e5, 0x00000014, 0x00040020, 0x00000015, 0x00000009, 0x00000012,
+    0x0004003b, 0x00000015, 0x00000016, 0x00000009, 0x00040015, 0x00000017, 0x00000020, 0x00000001,
+    0x0004002b, 0x00000017, 0x00000018, 0x00000000, 0x00040020, 0x00000019, 0x00000009, 0x00000011,
+    0x00040020, 0x0000001d, 0x000014e5, 0x00000006, 0x0004002b, 0x00000006, 0x00000020, 0x00000001,
+    0x0004002b, 0x00000017, 0x00000022, 0x00000001, 0x0004002b, 0x00000017, 0x00000028, 0x00000002,
+    0x0004002b, 0x00000006, 0x00000030, 0x00000020, 0x0006002c, 0x00000009, 0x00000031, 0x00000030,
+    0x00000020, 0x00000020, 0x0004002b, 0x00000006, 0x00000032, 0x00000008, 0x00050036, 0x00000002,
+    0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005, 0x00050041, 0x0000000d, 0x0000000e,
+    0x0000000b, 0x0000000c, 0x0004003d, 0x00000006, 0x0000000f, 0x0000000e, 0x00050041, 0x00000019,
+    0x0000001a, 0x00000016, 0x00000018, 0x0004003d, 0x00000011, 0x0000001b, 0x0000001a, 0x00060041,
+    0x0000001d, 0x0000001e, 0x0000001b, 0x00000018, 0x0000000f, 0x0006003d, 0x00000006, 0x0000001f,
+    0x0000001e, 0x00000002, 0x00000004, 0x00050080, 0x00000006, 0x00000021, 0x0000001f, 0x00000020,
+    0x00050041, 0x00000019, 0x00000023, 0x00000016, 0x00000022, 0x0004003d, 0x00000011, 0x00000024,
+    0x00000023, 0x00060041, 0x0000001d, 0x00000027, 0x00000024, 0x00000018, 0x0000000f, 0x0005003e,
+    0x00000027, 0x00000021, 0x00000002, 0x00000004, 0x00050041, 0x00000019, 0x00000029, 0x00000016,
+    0x00000028, 0x0004003d, 0x00000011, 0x0000002a, 0x00000029, 0x00050080, 0x00000006, 0x0000002e,
+    0x0000001f, 0x00000032, 0x00060041, 0x0000001d, 0x0000002f, 0x0000002a, 0x00000018, 0x0000000f,
+    0x0005003e, 0x0000002f, 0x0000002e, 0x00000002, 0x00000004, 0x000100fd, 0x00010038,
+};
+
+static PFN_vkCmdPipelineBarrier forward_barrier;
+
+static void observe_barrier(VkCommandBuffer cb, VkPipelineStageFlags src, VkPipelineStageFlags dst,
+                            VkDependencyFlags dep, uint32_t nm, const VkMemoryBarrier *m, uint32_t nb,
+                            const VkBufferMemoryBarrier *b, uint32_t ni, const VkImageMemoryBarrier *i)
+{
+    fake_barrier(cb, src, dst, dep, nm, m, nb, b, ni, i);
+    forward_barrier(cb, src, dst, dep, nm, m, nb, b, ni, i);
+}
+
+TEST(nvn_shader_invalidate_shared_storage_matches_full_barriers_and_submit_closes_compute)
+{
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes) || !T_NEED_FEATURE("buffer device address", g.bda))
+        return;
+    static nvn_gfx st;
+    replay r = { .st = &st };
+    st.compute_overlap = 1;
+    VkPushConstantRange range = { VK_SHADER_STAGE_COMPUTE_BIT, 0, 3 * sizeof(uint64_t) };
+    VkPipelineLayoutCreateInfo li = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+                                      .pushConstantRangeCount = 1, .pPushConstantRanges = &range };
+    VkPipelineLayout layout;
+    CHECK_EQ(VK(vkCreatePipelineLayout)(g.dev, &li, NULL, &layout), VK_SUCCESS);
+    VkShaderModuleCreateInfo mi = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+                                    .codeSize = sizeof hazard_spv, .pCode = hazard_spv };
+    VkShaderModule mod;
+    CHECK_EQ(VK(vkCreateShaderModule)(g.dev, &mi, NULL, &mod), VK_SUCCESS);
+    VkComputePipelineCreateInfo pi = { .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+                                       .stage = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                                  .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = mod, .pName = "main" },
+                                       .layout = layout };
+    VkPipeline pipe;
+    CHECK_EQ(VK(vkCreateComputePipelines)(g.dev, NULL, 1, &pi, NULL, &pipe), VK_SUCCESS);
+    enum { LANES = 32, BYTES = LANES * sizeof(uint32_t) };
+    uint32_t reference[4 * LANES];
+    staging out;
+    uint64_t gpu;
+    CHECK(nvn_vk_xfb_scratch_new(&out, sizeof reference, &gpu));
+    for (unsigned narrow = 0; narrow < 2; narrow++) {
+        memset(out.map, 0, sizeof reference);
+        CHECK(nvn_vk_begin(&r));
+        nvn_rec_sync();
+        memset(&calls, 0, sizeof calls);
+        forward_barrier = (PFN_vkCmdPipelineBarrier)g.fns.f[VKG_vkCmdPipelineBarrier];
+        g.fns.f[VKG_vkCmdPipelineBarrier] = (void (*)(void))observe_barrier;
+        for (unsigned k = 0; k < 256; k++) {
+            uint64_t args[] = { gpu + (k % 2) * BYTES, gpu + (1 - k % 2) * BYTES, gpu + 2 * BYTES };
+            nvn_vk_dispatch_reset();
+            for (unsigned j = 0; j < 3; j++)
+                nvn_vk_dispatch_buffer(args[j], BYTES, j != 0);
+            CHECK(nvn_vk_begin_dispatch(&r));
+            nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
+            nvn_cmd_push(layout, VK_SHADER_STAGE_COMPUTE_BIT, sizeof args, args);
+            VK(vkCmdDispatch)(g.cb, 1, 1, 1);
+            nvn_vk_dispatched();
+            nvn_vk_game_barrier_bits(&r, narrow ? 0x20 : 0x21);
+        }
+        nvn_rec_sync();
+        CHECK_EQ(calls.shader_edges, narrow ? 255u : 0u);
+        CHECK_EQ(calls.barriers, narrow ? 0u : 256u);
+        CHECK(nvn_vk_submit(&r));
+        nvn_rec_sync();
+        g.fns.f[VKG_vkCmdPipelineBarrier] = (void (*)(void))forward_barrier;
+        CHECK_EQ(calls.barriers, narrow ? 1u : 256u);
+        CHECK(nvn_vk_settle());
+        if (!narrow)
+            memcpy(reference, out.map, sizeof reference);
+        else
+            CHECK(!memcmp(reference, out.map, sizeof reference));
+    }
+    for (unsigned i = 0; i < LANES; i++) {
+        CHECK_EQ(reference[i], 256u);
+        CHECK_EQ(reference[LANES + i], 255u);
+        CHECK_EQ(reference[2 * LANES + i], 263u);
+        CHECK_EQ(reference[3 * LANES + i], 0u);
+    }
+    nvn_vk_staging_free(&out);
+    VK(vkDestroyPipeline)(g.dev, pipe, NULL);
+    VK(vkDestroyShaderModule)(g.dev, mod, NULL);
+    VK(vkDestroyPipelineLayout)(g.dev, layout, NULL);
+}
+
 TEST(nvn_khr_rate_attachment_changes_split_a_pass)
 {
     fixture f;
@@ -127,6 +352,37 @@ TEST(nvn_khr_rate_attachment_changes_split_a_pass)
 static void target(fixture *f, vimg *v, uintptr_t view)
 {
     f->st.color[0] = (rt){ .v = v, .view = (VkImageView)view };
+}
+
+TEST(nvn_many_texture_reads_only_split_on_a_real_attachment_hazard)
+{
+    static fixture f;
+    static vimg textures[33];
+    setup(&f);
+    VkRect2D area;
+    for (unsigned i = 0; i < 54; ++i)
+        nvn_vk_reading(&textures[i % 22]);
+    CHECK(nvn_vk_begin_rendering(&f.r, &area));
+    CHECK(nvn_vk_begin_rendering(&f.r, &area));
+    CHECK_EQ(calls.begins, 1u);
+    nvn_vk_game_barrier(&f.r);
+
+    for (unsigned i = 0; i < 54; ++i)
+        nvn_vk_reading(&textures[i % 22]);
+    nvn_vk_reading(&f.a);
+    nvn_vk_pass_next_writes(0);
+    CHECK(nvn_vk_begin_rendering(&f.r, &area));
+    CHECK(nvn_vk_begin_rendering(&f.r, &area));
+    CHECK_EQ(calls.begins, 3u);
+    nvn_vk_reading(&f.a);
+    CHECK_EQ(calls.ends, 3u);
+
+    for (unsigned i = 0; i < 33; ++i)
+        nvn_vk_reading(&textures[i]);
+    CHECK(nvn_vk_begin_rendering(&f.r, &area));
+    CHECK(nvn_vk_begin_rendering(&f.r, &area));
+    CHECK_EQ(calls.begins, 5u);
+    teardown(&f);
 }
 
 TEST(nvn_draws_into_the_same_targets_share_one_pass)
@@ -308,6 +564,34 @@ TEST(nvn_sampling_an_attachment_no_op_of_the_pass_wrote_keeps_the_pass)
     nvn_vk_reading(&f.b);
     CHECK_EQ(calls.ends, 3u);
     teardown(&f);
+}
+
+TEST(nvn_sampled_image_tracking_falls_back_only_when_distinct_images_overflow)
+{
+    static fixture f;
+    static vimg samples[33];
+    unsigned repeated_fallbacks = 0, distinct_fallbacks = 0;
+    setup(&f);
+    for (unsigned i = 0; i < 64; i++) {
+        VkRect2D area;
+        const bool distinct = i % 4 == 0;
+        for (unsigned j = 0; j < 33; j++)
+            nvn_vk_reading(&samples[distinct ? j : j % 4]);
+        nvn_vk_pass_next_writes(1u);
+        CHECK(nvn_vk_begin_rendering(&f.r, &area));
+        unsigned before = calls.ends;
+        nvn_vk_pass_next_writes(1u);
+        CHECK(nvn_vk_begin_rendering(&f.r, &area));
+        if (distinct)
+            distinct_fallbacks += calls.ends - before;
+        else
+            repeated_fallbacks += calls.ends - before;
+        nvn_vk_end_rendering();
+    }
+    teardown(&f);
+    t_note("full sampled-image tracking: repeated %u/48, distinct %u/16\n", repeated_fallbacks, distinct_fallbacks);
+    CHECK_EQ(repeated_fallbacks, 0u);
+    CHECK_EQ(distinct_fallbacks, 16u);
 }
 
 TEST(nvn_a_command_outside_a_pass_ends_the_open_one)
@@ -688,12 +972,60 @@ static void workload_dispatch(fixture *f, bool write)
 }
 
 static VkClearColorValue workload_color;
+static VkRect2D cleared;
 
 static void workload_clear(VkCommandBuffer cb, uint32_t na, const VkClearAttachment *a, uint32_t nr, const VkClearRect *rr)
 {
     (void)cb, (void)na, (void)nr, (void)rr;
+    cleared = rr->rect;
     workload_color = a->clearValue.color;
     note('C');
+}
+
+TEST(nvn_pass_damage_limits_a_repeat_display_clear_only_after_a_bounded_draw)
+{
+    static fixture f;
+    setup(&f);
+    float rgba[4] = { 0, 0, 0, 1 };
+    nvn_cmdset set = { .bytes = (uint8_t *)rgba, .nbytes = sizeof rgba };
+    nvn_cmd clear = { .op = NVN_CMD_CLEAR_COLOR, .x = { 0, 0, NVN_SNAP, 0xf } };
+    f.r.s = &set;
+    f.st.render_mode = NVN_RENDER_ALWAYS;
+    f.a.d.flags = 1;
+    f.a.d.target = 1;
+    f.a.d.size = 3840u * 2160u * 4u;
+    f.a.d.width = 3840;
+    f.a.d.height = 2160;
+    f.a.format = VK_FORMAT_R8G8B8A8_SRGB;
+    f.a.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+    g.fns.f[VKG_vkCmdClearAttachments] = (void (*)(void))workload_clear;
+    for (unsigned i = 0; i < 8; ++i) {
+        rgba[1] = i == 2 ? 1.f : 0.f;
+        if (i == 4)
+            nvn_vk_written(&f.a);
+        f.st.ncolor = 1;
+        f.st.scissor_set = false;
+        cleared = (VkRect2D){ 0 };
+        CHECK_EQ(nvn_vk_cmd(&f.r, &clear), RL_OK);
+        nvn_vk_end_rendering();
+        CHECK_EQ(cleared.extent.width, i == 1 ? 1280 : 3840);
+        CHECK_EQ(cleared.extent.height, i == 1 ? 720 : 2160);
+        f.st.scissor_set = true;
+        CHECK_EQ(cleared.offset.x, i == 1 ? 64 : 0);
+        CHECK_EQ(cleared.offset.y, i == 1 ? 720 : 0);
+        f.st.scissor = (VkRect2D){ { 64, 720 }, { 1280, 720 } };
+        f.st.last_viewport = i == 4 ? 1 : 0;
+        f.st.ncolor = i == 6 ? 2 : 1;
+        VkRect2D area;
+        CHECK(nvn_vk_begin_rendering(&f.r, &area));
+        nvn_vk_pass_drew(NULL, NULL, 3);
+        if (i == 5) {
+            f.st.scissor.offset.x = 640;
+            CHECK(nvn_vk_begin_rendering(&f.r, &area));
+        }
+        nvn_vk_end_rendering();
+    }
+    teardown(&f);
 }
 
 /** @brief Compute writes a target, graphics clears it, then compute reads it. Neither priority nor the share of
@@ -797,7 +1129,7 @@ static void observe_dispatch_fill(VkCommandBuffer cb, VkBuffer buffer, VkDeviceS
 TEST(nvn_guest_barrier_makes_producer_visible_to_next_dispatch)
 {
     nvn_probes probes;
-    if (!nvn_vk_probes(&probes))
+    if (!T_NEED_NVN(&probes))
         return;
     staging buf;
     CHECK(nvn_vk_staging_new(&buf, 8));
@@ -849,7 +1181,10 @@ TEST(nvn_guest_barrier_makes_producer_visible_to_next_dispatch)
         nvn_vk_dispatched();
         dispatch_dependency_narrow = dispatch_dependency_full = 0;
         g.fns.f[VKG_vkCmdPipelineBarrier] = (void (*)(void))count_dispatch_dependency;
+        CHECK(!nvn_vk_chunk_due(3000000, false, true, 2000000, false));
         nvn_vk_game_barrier_bits(&r, 0x20);
+        CHECK(nvn_vk_chunk_due(3000000, false, true, 2000000, false));
+        CHECK(!nvn_vk_chunk_due(3000000, false, true, 2000000, true));
         phase = 1;
         VK(vkCmdPushConstants)(g.cb, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, 4, &phase);
         if (mixed) {
@@ -864,6 +1199,7 @@ TEST(nvn_guest_barrier_makes_producer_visible_to_next_dispatch)
         CHECK(nvn_vk_begin_dispatch(&r));
         nvn_rec_sync();
         CHECK_EQ(dispatch_dependency_narrow, mixed ? 0u : 1u);
+        CHECK(!nvn_vk_chunk_due(3000000, false, true, 2000000, false));
         if (!mixed)
             CHECK_EQ(dispatch_dependency_full, 0u);
         VK(vkCmdDispatch)(g.cb, 1, 1, 1);

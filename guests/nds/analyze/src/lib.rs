@@ -232,6 +232,33 @@ impl Platform for Nds<'_> {
         }
     }
 
+    fn bios_copy(
+        &self,
+        call: BiosCall,
+        src: u32,
+        dst: u32,
+        control: u32,
+    ) -> Option<(u32, u32, u32)> {
+        if control & (1 << 24) != 0 {
+            return None;
+        }
+        let count = control & 0x1f_ffff;
+        let unit = if call == BiosCall::CpuSet && control & (1 << 26) == 0 {
+            2
+        } else {
+            4
+        };
+        if !matches!(call, BiosCall::CpuSet | BiosCall::CpuFastSet) || (src | dst) & (unit - 1) != 0
+        {
+            return None;
+        }
+        let end = src.wrapping_add(count * 4);
+        if self.cpu == Cpu::Arm7 && (src & 0x0e00_0000 == 0 || end & 0x0e00_0000 == 0) {
+            return None;
+        }
+        Some((src, dst, count * unit))
+    }
+
     fn dma(&self, d: &Dma) -> Option<(u32, u32, u32)> {
         let c = u32::from(d.control);
         let (immediate, count, max) = match self.cpu {
@@ -442,6 +469,10 @@ impl Program {
                 })
             }
         };
+        let mut after_pool = BTreeSet::new();
+        for &(base, bytes) in &code {
+            arm_pool_ends(base, bytes, &mut after_pool);
+        }
         // A leaf function the code before it ends with a return: the
         // pointer to it in a table names no frame to recognize.
         let after_return = |l: Loc| {
@@ -452,10 +483,9 @@ impl Program {
             if l.thumb {
                 at(prev, 2).is_some_and(|b| b == [0x70, 0x47] || (b[1] == 0xBD))
             } else {
-                at(prev, 4).is_some_and(|b| {
-                    let w = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-                    w == 0xE12F_FF1E || w == 0xE1A0_F00E || w & 0xFFFF_8000 == 0xE8BD_8000
-                })
+                at(prev, 4)
+                    .is_some_and(|b| arm_return(u32::from_le_bytes([b[0], b[1], b[2], b[3]])))
+                    || after_pool.contains(&l.addr)
             }
         };
         let others = self
@@ -509,16 +539,25 @@ impl Program {
         jobs: usize,
         progress: &(dyn Fn(&UnitReport) + Sync),
     ) -> Vec<(usize, UnitReport)> {
+        let run = |&i: &usize| {
+            let r = self.run(i, &seeds[i], runs[i]);
+            progress(&r);
+            (i, r)
+        };
+        let workers = jobs.max(1).min(todo.len());
+        // A single job must also work on hosts without threads (WASI).
+        if workers <= 1 {
+            return todo.iter().map(run).collect();
+        }
         let next = AtomicUsize::new(0);
         let out = Mutex::new(Vec::new());
         std::thread::scope(|s| {
-            for _ in 0..jobs.clamp(1, todo.len().max(1)) {
+            for _ in 0..workers {
                 s.spawn(|| {
-                    while let Some(&i) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        let r = self.run(i, &seeds[i], runs[i]);
-                        progress(&r);
+                    while let Some(i) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let result = run(i);
                         if let Ok(mut o) = out.lock() {
-                            o.push((i, r));
+                            o.push(result);
                         }
                     }
                 });
@@ -554,6 +593,40 @@ impl Program {
     }
 }
 
+fn arm_return(w: u32) -> bool {
+    w == 0xE12F_FF1E || w == 0xE1A0_F00E || w & 0xFFFF_8000 == 0xE8BD_8000
+}
+
+/// A function with several exits can share one literal pool after the last
+/// return. Only cross words an earlier `LDR Rd,[PC,#imm12]` names exactly,
+/// never interpreting those words as instructions themselves.
+fn arm_pool_ends(base: u32, bytes: &[u8], ends: &mut BTreeSet<u32>) {
+    let skip = (base.wrapping_neg() & 3) as usize;
+    let Some(aligned) = bytes.get(skip..) else {
+        return;
+    };
+    let words = aligned.as_chunks::<4>().0;
+    let mut literal = vec![false; words.len()];
+    let mut returned = false;
+    for (i, &bytes) in words.iter().enumerate() {
+        if literal[i] {
+            continue;
+        }
+        let w = u32::from_le_bytes(bytes);
+        // Require an unconditional ARM instruction at the first nonliteral.
+        if returned && i > 0 && literal[i - 1] && w >> 28 == 0xE {
+            ends.insert(base.wrapping_add((skip + i * 4) as u32));
+        }
+        returned = arm_return(w);
+        if w & 0xFFFF_0003 == 0xE59F_0000 && w & 0xF000 != 0xF000 {
+            let target = i + 2 + ((w & 0xFFF) >> 2) as usize;
+            if let Some(slot) = literal.get_mut(target) {
+                *slot = true;
+            }
+        }
+    }
+}
+
 /// The code a processor's runs share, from its static binary: the binary
 /// itself, its autoload blocks that hold code (all but the ARM9's data
 /// TCM block, the SDK's second one when it is in main RAM) and the IRQ
@@ -579,5 +652,63 @@ fn processor(s: &StaticUnit<'_>) -> Processor {
         cpu: s.cpu,
         segments,
         irq_vector,
+    }
+}
+
+#[cfg(test)]
+mod bios_copy_tests {
+    use super::*;
+
+    fn fast_set_copy(cpu: Cpu, source_words: usize) -> Vec<RamCopy> {
+        let base = 0x0200_0000u32;
+        let dst = 0x0200_1000u32;
+        let data = [1u32, 2, 3, 4, 5, 6, 7, 8];
+        let words = [
+            0xE59F_000C,
+            0xE59F_100C,
+            0xE3A0_2005,
+            0xEF0C_0000,
+            0xE12F_FF1E,
+            base + 28,
+            dst,
+        ];
+        let image: Vec<_> = words
+            .into_iter()
+            .chain(data.into_iter().take(source_words))
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        let platform = Nds {
+            cpu,
+            segments: vec![(base, &image)],
+            irq_vector: 0,
+            external: Vec::new(),
+            owns: None,
+        };
+        let cfg = Config {
+            roots: vec![Loc::rom(base, false)],
+            ..Config::default()
+        };
+        discover(&platform, &cfg).copies
+    }
+
+    #[test]
+    fn fast_set_copies_the_exact_odd_word_count() {
+        for cpu in [Cpu::Arm7, Cpu::Arm9] {
+            let copies = fast_set_copy(cpu, 8);
+            assert_eq!(copies.len(), 1);
+            assert_eq!(copies[0].kind, CopyKind::CpuFastSet);
+            let expected: Vec<_> = (1u32..=5).flat_map(u32::to_le_bytes).collect();
+            assert_eq!(&*copies[0].bytes, expected);
+        }
+    }
+
+    #[test]
+    fn fast_set_can_copy_up_to_the_end_of_the_source_segment() {
+        for cpu in [Cpu::Arm7, Cpu::Arm9] {
+            let copies = fast_set_copy(cpu, 5);
+            assert_eq!(copies.len(), 1);
+            assert_eq!(copies[0].len(), 20);
+            assert!(fast_set_copy(cpu, 4).is_empty());
+        }
     }
 }

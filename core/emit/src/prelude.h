@@ -8,7 +8,9 @@
 #include RL_EMBED_HEADER
 #endif
 
+#if defined(__SIZEOF_INT128__)
 typedef __int128 rl_e_s128;
+#endif
 
 #if defined(RL_GDB_BREAKS)
 /* Dev builds: a breakpoint at a guest pc stops here, with the registers stored; no budget or clock is touched. */
@@ -75,6 +77,7 @@ static inline uint64_t rl_e_ld64(const uint64_t *p)
     return v;
 }
 
+#if defined(__SIZEOF_INT128__)
 /*
  * rl_e_vq: the type of 128-bit registers and of most 128-bit values. On
  * arm64 a vector of two 64-bit lanes, which keeps them in NEON registers;
@@ -120,6 +123,7 @@ static inline rl_e_vq rl_e_u2v(rl_u128 u) { return u; }
 
 static inline rl_u128 rl_e_v2u(rl_e_vq v) { return v; }
 #endif
+#endif
 
 /* A doubleword of word-layout RAM: its two host-order words swapped into one value. */
 static inline uint64_t rl_e_rot32(uint64_t x) { return x << 32 | x >> 32; }
@@ -158,19 +162,24 @@ static inline int64_t rl_e_sx64(uint64_t v, unsigned w)
     return w >= 64 ? (int64_t)v : (int64_t)(v << (64 - w)) >> (64 - w);
 }
 
+#if defined(__SIZEOF_INT128__)
 static inline rl_e_s128 rl_e_sx128(rl_u128 v, unsigned w)
 {
     return w >= 128 ? (rl_e_s128)v : (rl_e_s128)(v << (128 - w)) >> (128 - w);
 }
+#endif
 
 static inline uint64_t rl_e_m64(unsigned w) { return w >= 64 ? ~UINT64_C(0) : (UINT64_C(1) << w) - 1; }
 
+#if defined(__SIZEOF_INT128__)
 static inline rl_u128 rl_e_m128(unsigned w) { return w >= 128 ? ~(rl_u128)0 : ((rl_u128)1 << w) - 1; }
+#endif
 
 static inline uint64_t rl_e_clz64(uint64_t x, unsigned w) { return x ? (uint64_t)__builtin_clzll(x) - (64 - w) : w; }
 
 static inline uint64_t rl_e_ctz64(uint64_t x, unsigned w) { return x ? (uint64_t)__builtin_ctzll(x) : w; }
 
+#if defined(__SIZEOF_INT128__)
 static inline rl_u128 rl_e_clz128(rl_u128 x, unsigned w)
 {
     uint64_t hi = (uint64_t)(x >> 64), lo = (uint64_t)x;
@@ -191,6 +200,7 @@ static inline rl_u128 rl_e_popcount128(rl_u128 x)
 {
     return (rl_u128)(__builtin_popcountll((uint64_t)x) + __builtin_popcountll((uint64_t)(x >> 64)));
 }
+#endif
 
 static inline uint64_t rl_e_rbit64(uint64_t x)
 {
@@ -200,6 +210,7 @@ static inline uint64_t rl_e_rbit64(uint64_t x)
     return r;
 }
 
+#if defined(__SIZEOF_INT128__)
 static inline rl_u128 rl_e_rbit128(rl_u128 x)
 {
     return ((rl_u128)rl_e_rbit64((uint64_t)x) << 64) | rl_e_rbit64((uint64_t)(x >> 64));
@@ -209,6 +220,7 @@ static inline rl_u128 rl_e_bswap128(rl_u128 x)
 {
     return ((rl_u128)__builtin_bswap64((uint64_t)x) << 64) | __builtin_bswap64((uint64_t)(x >> 64));
 }
+#endif
 
 static inline uint64_t rl_e_sdiv64(uint64_t a, uint64_t b, unsigned w)
 {
@@ -230,6 +242,7 @@ static inline uint64_t rl_e_srem64(uint64_t a, uint64_t b, unsigned w)
     return (uint64_t)(x % y);
 }
 
+#if defined(__SIZEOF_INT128__)
 static inline rl_u128 rl_e_sdiv128(rl_u128 a, rl_u128 b, unsigned w)
 {
     rl_e_s128 x = rl_e_sx128(a, w), y = rl_e_sx128(b, w);
@@ -249,12 +262,14 @@ static inline rl_u128 rl_e_srem128(rl_u128 a, rl_u128 b, unsigned w)
         return 0;
     return (rl_u128)(x % y);
 }
+#endif
 
 static inline uint64_t rl_e_ror64(uint64_t a, unsigned r, unsigned w)
 {
     return r == 0 ? a : ((a >> r) | (a << (w - r))) & rl_e_m64(w);
 }
 
+#if defined(__SIZEOF_INT128__)
 static inline rl_u128 rl_e_ror128(rl_u128 a, unsigned r, unsigned w)
 {
     return r == 0 ? a : ((a >> r) | (a << (w - r))) & rl_e_m128(w);
@@ -295,6 +310,7 @@ static inline rl_u128 rl_e_ashr128(rl_e_s128 x, unsigned s)
         l = h, h = sign;
     return ((rl_u128)h << 64) | l;
 }
+#endif
 
 static inline float rl_e_f32(uint32_t b) { float f; memcpy(&f, &b, 4); return f; }
 
@@ -304,6 +320,7 @@ static inline uint32_t rl_e_b32(float f) { uint32_t b; memcpy(&b, &f, 4); return
 
 static inline uint64_t rl_e_b64(double f) { uint64_t b; memcpy(&b, &f, 8); return b; }
 
+#if defined(__SIZEOF_INT128__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
 /*
  * Lane operations (relift_ir::lane, docs/abi.md section 16.1) on rl_e_vq
  * values read as 8, 16, 32 or 64-bit lanes, lane 0 the least significant.
@@ -314,7 +331,7 @@ static inline uint64_t rl_e_b64(double f) { uint64_t b; memcpy(&b, &f, 8); retur
  * SSE2, SSSE3, SSE4.1 or wasm SIMD128 instruction that the build's target
  * flags allow. Defining RL_LANE_SCALAR before this header, or a compiler
  * without the extensions, gives the portable per-lane loops instead. Both
- * assume a little-endian host, as the rest of the prelude does.
+ * require little-endian lane order.
  */
 #if !defined(RL_LANE_SCALAR) && defined(__clang__) && defined(__has_builtin)
 #if __has_builtin(__builtin_elementwise_add_sat) && __has_builtin(__builtin_elementwise_min) &&                       \
@@ -820,5 +837,6 @@ static inline rl_e_vq rl_lane_or(rl_e_vq a, rl_e_vq b) { return a | b; }
 static inline rl_e_vq rl_lane_xor(rl_e_vq a, rl_e_vq b) { return a ^ b; }
 static inline rl_e_vq rl_lane_and_not(rl_e_vq a, rl_e_vq b) { return a & ~b; }
 static inline rl_e_vq rl_lane_not(rl_e_vq a) { return ~a; }
+#endif
 
 #endif

@@ -153,12 +153,26 @@ static uint64_t worker_wait_event(rl_ctx *c, uint8_t *mem)
     return RL_OK;
 }
 
+static uint64_t worker_pong(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    for (int k = 0; k < S.iters; k++) {
+        uint32_t want = 2u * (uint32_t)k + 1;
+        while (__atomic_load_n(word(S.arb), __ATOMIC_ACQUIRE) < want)
+            svc_c(c, SVC_WAIT_FOR_ADDRESS, S.arb, 0, want, (uint64_t)-1);
+        __atomic_store_n(word(S.arb), want + 1, __ATOMIC_RELEASE);
+        svc_c(c, SVC_SIGNAL_TO_ADDRESS, S.arb, 0, 0, 1);
+    }
+    return RL_OK;
+}
+
 static rl_ctx *setup(uint64_t *heap)
 {
     rl_ctx *c = t_boot(NULL);
-    static const uint64_t addrs[] = { 0x8000000, 0x8000100, 0x8000200, 0x8000300, 0x8000400, 0x8000500 };
-    static rl_fn const fns[] = { worker_mutex, worker_tls, worker_exit, worker_condvar, worker_arb, worker_wait_event };
-    t_guest_fns(addrs, fns, 6);
+    static const uint64_t addrs[] = { 0x8000000, 0x8000100, 0x8000200, 0x8000300, 0x8000400, 0x8000500, 0x8000600 };
+    static rl_fn const fns[] = { worker_mutex, worker_tls, worker_exit, worker_condvar, worker_arb, worker_wait_event,
+                                 worker_pong };
+    t_guest_fns(addrs, fns, 7);
     *heap = t_heap(c, 0x200000);
     memset(&S, 0, sizeof S);
     S.mutex = *heap + 0x100;
@@ -221,6 +235,30 @@ static int cv_waiter_count(void)
         n++;
     hos_unlock();
     return n;
+}
+
+TEST(timeline_close_allows_an_already_dispatched_mutex_event)
+{
+    char path[PATH_MAX];
+    int fd = t_mkstemp(path, sizeof path, "tline-close-XXXXXX");
+    CHECK(fd >= 0);
+    CHECK_EQ(close(fd), 0);
+    nvn_vk_tline_open(path);
+    void (*event)(const char *, const hos_thread *, uint64_t, uint64_t) =
+        __atomic_load_n(&hos_mutex_event, __ATOMIC_ACQUIRE);
+    CHECK(event);
+    hos_thread waiter = { .id = 42 };
+    event("lock", &waiter, 0, 7);
+    nvn_vk_tline_open(NULL);
+    CHECK(!__atomic_load_n(&hos_mutex_event, __ATOMIC_ACQUIRE));
+    event("grant", &waiter, 0, 7);
+    FILE *f = fopen(path, "r");
+    CHECK(f);
+    char line[256];
+    CHECK(fgets(line, sizeof line, f) && strstr(line, " lock 42 "));
+    CHECK(!fgets(line, sizeof line, f));
+    fclose(f);
+    unlink(path);
 }
 
 TEST(timeline_distinguishes_condition_sleep_from_mutex_reacquisition)
@@ -604,6 +642,127 @@ TEST(a_timeline_records_each_guest_kernel_block_with_its_kind_and_address)
     fclose(f);
     CHECK(found);
     remove(path);
+}
+
+static void ping_pong(rl_ctx *c, uint64_t heap, int rounds, uint64_t *wakes)
+{
+    *wakes = UINT64_MAX;
+    S.iters = rounds;
+    *word(S.arb) = 0;
+    uint64_t stack = heap + 0x100000;
+    CHECK_EQ(t_svc(c, SVC_CREATE_THREAD, 0, 0x8000600, 0, stack, 44, 1), 0);
+    uint32_t h = (uint32_t)c->x[1];
+    CHECK_EQ(start(c, h), 0);
+    uint64_t w0 = hos_host_wakes();
+    for (int k = 0; k < rounds; k++) {
+        uint32_t want = 2u * (uint32_t)k + 2;
+        __atomic_store_n(word(S.arb), want - 1, __ATOMIC_RELEASE);
+        t_svc(c, SVC_SIGNAL_TO_ADDRESS, S.arb, 0, 0, 1, 0, 0);
+        while (__atomic_load_n(word(S.arb), __ATOMIC_ACQUIRE) < want)
+            t_svc(c, SVC_WAIT_FOR_ADDRESS, S.arb, 0, want, (uint64_t)-1, 0, 0);
+    }
+    uint64_t n = hos_host_wakes() - w0;
+    CHECK_EQ(join(c, heap, h), 0);
+    CHECK_EQ(*word(S.arb), 2u * (uint32_t)rounds);
+    CHECK_EQ(t_svc(c, SVC_CLOSE_HANDLE, h, 0, 0, 0, 0, 0), 0);
+    *wakes = n;
+}
+
+TEST(park_ping_pong_wakes_a_spinning_thread_without_a_host_wake)
+{
+    uint64_t heap;
+    rl_ctx *c = setup(&heap);
+    hos.sched.park_spin_ns = 1000000000ull;
+    hos.sched.park_spinners_max = 4;
+    uint64_t wakes;
+    ping_pong(c, heap, 2000, &wakes);
+    CHECK(wakes < 200);
+}
+
+TEST(park_ping_pong_without_a_spin_sleeps_every_time)
+{
+    uint64_t heap;
+    rl_ctx *c = setup(&heap);
+    hos.sched.park_spin_ns = 0;
+    uint64_t wakes;
+    ping_pong(c, heap, 2000, &wakes);
+    CHECK(wakes != UINT64_MAX && wakes >= 1000);
+}
+
+TEST(park_spin_ends_at_the_wait_deadline)
+{
+    uint64_t heap;
+    rl_ctx *c = setup(&heap);
+    hos.sched.park_spin_ns = 1000000000ull;
+    hos.sched.park_spinners_max = 4;
+    *word(S.arb) = 7;
+    uint64_t t0 = rl_clock_ns();
+    CHECK_EQ(t_svc(c, SVC_WAIT_FOR_ADDRESS, S.arb, 2, 7, 2000000, 0, 0), KR_TIMED_OUT);
+    uint64_t d = rl_clock_ns() - t0;
+    CHECK(d >= 2000000 && d < 200000000);
+}
+
+TEST(park_spins_only_up_to_the_spinner_limit)
+{
+    uint64_t heap;
+    rl_ctx *c = setup(&heap);
+    hos.sched.park_spin_ns = 1000000000ull;
+    hos.sched.park_spinners_max = 0;
+    uint64_t wakes;
+    ping_pong(c, heap, 500, &wakes);
+    CHECK(wakes != UINT64_MAX && wakes >= 250);
+}
+
+static struct {
+    int rounds;
+    int ready;
+    uint64_t count;
+} L;
+
+static void *lock_hammer(void *arg)
+{
+    (void)arg;
+    __atomic_add_fetch(&L.ready, 1, __ATOMIC_SEQ_CST);
+    while (__atomic_load_n(&L.ready, __ATOMIC_SEQ_CST) < 4)
+        ;
+    for (int k = 0; k < L.rounds; k++) {
+        hos_lock();
+        uint64_t v = L.count;
+        for (int i = 0; i < 50; i++)
+            __asm__ volatile("" ::: "memory");
+        L.count = v + 1;
+        hos_unlock();
+    }
+    return NULL;
+}
+
+static void lock_contention(int rounds, uint64_t *waits)
+{
+    L.rounds = rounds;
+    L.ready = 0;
+    L.count = 0;
+    pthread_t th[4];
+    uint64_t w0 = hos_lock_waits();
+    for (int i = 0; i < 4; i++)
+        pthread_create(&th[i], NULL, lock_hammer, NULL);
+    for (int i = 0; i < 4; i++)
+        pthread_join(th[i], NULL);
+    *waits = hos_lock_waits() - w0;
+    CHECK_EQ(L.count, 4u * (uint64_t)rounds);
+}
+
+TEST(kernel_lock_spins_before_it_sleeps)
+{
+    uint64_t heap, spun, slept;
+    setup(&heap);
+    hos.sched.park_spinners_max = 0;
+    lock_contention(20000, &slept);
+    CHECK(slept > 0);
+    if (rl_os_cpu_count() >= 6) {
+        hos.sched.park_spinners_max = 4;
+        lock_contention(20000, &spun);
+        CHECK(spun * 4 < slept);
+    }
 }
 
 TEST(wait_for_address_64bit_on_the_switch2)

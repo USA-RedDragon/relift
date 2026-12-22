@@ -11,6 +11,7 @@
 #include <relift/menu.h>
 #include <relift/settings.h>
 
+#include "menu_notices.h"
 #include "warmup_int.h"
 
 #include <pthread.h>
@@ -65,7 +66,7 @@ typedef struct rl_menu_row {
     bool to_all;
     char title[128], sub[LINE_LEN], sub2[LINE_LEN], value[96];
     int pills[3], npills;
-    bool on, selected;
+    bool on, selected, stack_value;
     /** @brief A locked_when holds: the row takes no input and its value is the locked note. */
     bool locked;
     float frac;
@@ -101,33 +102,6 @@ enum {
 /** @brief The controls a presenter reports under a pointer (rl_menu_presenter.hit). */
 enum { H_ROW, H_PAGE, H_TOP, H_PAUSE, H_DLG, H_TAB, H_BACKARROW, H_NOTICE, H_NOTICE_LINK };
 
-enum { NOTICE_SHADERS, NOTICE_FONTS, NOTICE_COMPONENTS, NOTICE_OTHER, NOTICE_GROUPS };
-#define RL_NOTICES_LIMIT (16u * 1024u * 1024u)
-#define RL_NOTICE_MISSING "The bundled license notices file is missing."
-extern const char *const rl_notice_groups[NOTICE_GROUPS];
-
-typedef struct rl_notice_link {
-    const char *label, *url;
-} rl_notice_link;
-
-typedef struct rl_notice {
-    const char *title, *license, *body;
-    size_t body_len, first_link, nlinks;
-    int group;
-} rl_notice;
-
-typedef struct rl_notices {
-    char *storage;
-    rl_notice *items;
-    rl_notice_link *links;
-    int count;
-    size_t nlinks;
-    bool invalid;
-} rl_notices;
-
-/** @brief Replaces parsed notices; strings are views into the owned copy of text. */
-bool rl_notices_parse(rl_notices *n, const char *text, size_t len);
-
 /** @brief The dialog over the screen (rl_menu_model.dlg_kind). */
 enum { DLG_RESTART = 1, DLG_CAPTURE = 2 };
 
@@ -147,6 +121,8 @@ struct rl_menu_model {
     const rl_menu_extra *extras;
     uint32_t nextras;
     uint32_t host_bit;
+    /** @brief RL_CAP_* bits the host has (rl_menu_set_caps). */
+    uint32_t caps;
     bool keyboard, dark;
     char name[256], line[256];
     uint8_t *icon;
@@ -162,6 +138,12 @@ struct rl_menu_model {
     char sub[64];
     char choice_key[96];
     bool choice_all;
+    /** @brief The default Graphics page uses one list of pickers. */
+    bool graphics, leave_armed;
+    char summary[LINE_LEN];
+    char adapter[256];
+    int choice_focus;
+    float choice_scroll;
     int player;
     bool capture;
     char capture_key[96];
@@ -188,11 +170,14 @@ struct rl_menu_model {
     int grid_cols, grid_per_page;
     /** @brief An edit step runs on the focused row (RL_MENU_ENTER_EDIT): Left and Right change its value. */
     bool editing;
+    bool edit_has_value, edit_changed;
+    char edit_key[96], edit_value[256];
     /** @brief The focus on the page an action row opened a page from, given back when that page is left. */
     int opener_focus;
     /* the message over the screen */
     bool dialog;
     char dlg_title[192], dlg_body[384];
+    const char *armed_key;
     int dlg_focus, dlg_kind;
     /* the canvas the presenter draws on */
     rl_tp_canvas cv;
@@ -204,6 +189,9 @@ struct rl_menu_model {
     int ntodo;
     /* the row list of the last drawing, for navigation */
     int nrows;
+    char layout_title[192];
+    int layout_count;
+    struct { float x, y, w, h; } row_layout[ROWS_MAX];
     int focusable[ROWS_MAX];
     int nfocus;
 };
@@ -218,6 +206,8 @@ const char *rl_menu_page_title(const char *page);
 const char *rl_menu_page_sub(const char *page);
 /** @brief Whether a row takes the focus (and a pointer press). */
 bool rl_menu_row_focusable(const rl_menu_row *r);
+const char *rl_menu_pad_shortcut(void);
+const char *rl_menu_extra_shortcut(const char **action);
 
 /**
  * @brief What draws the model. Every member is called with the model's lock held and must not call back into
@@ -267,6 +257,7 @@ typedef struct rl_menu_presenter {
     bool no_bind_head;
     /** @brief Tests: what the last drawing of the controls page laid out (zeroed when it drew none). NULL: nothing. */
     void (*test_controls)(const rl_menu_model *m, rl_menu_controls_info *info);
+    bool (*live_backdrop)(void);
 } rl_menu_presenter;
 
 /** @brief The approved mockups on the compile screen's canvas (menu_draw.c). */

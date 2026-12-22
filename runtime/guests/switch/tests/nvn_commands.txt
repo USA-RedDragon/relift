@@ -4,27 +4,36 @@ nvn_clear.c:nvn_clear_draw vkCmdDraw 1
 nvn_counters.c:cond_compute vkCmdDispatch 1
 nvn_draw.c:<file> draw_mesh_indirect 1
 nvn_draw.c:<file> draw_mesh_tasks 1
-nvn_draw.c:dispatch_from if (!dispatch_reports(r, m, c0, dims, nssbo, storage_at, &probe)) 1
-nvn_draw.c:dispatch_from vkCmdDispatch 1
+nvn_draw.c:cuda_dispatch_inner vkCmdDispatch 1
+nvn_draw.c:dispatch_from_inner if (!dispatch_reports(r, m, c0, dims, nssbo, storage_at, &probe)) 1
+nvn_draw.c:dispatch_from_inner vkCmdDispatch 1
 nvn_draw.c:draw_gs_compute vkCmdDispatch 1
 nvn_draw.c:draw_gs_compute vkCmdDraw 2
 nvn_draw.c:draw_gs_compute vkCmdDrawIndexed 1
-nvn_draw.c:draw_mesh if (!graphics_reports(r, mods, mi.native)) 1
 nvn_draw.c:draw_mesh_compute vkCmdDispatch 2
 nvn_draw.c:draw_mesh_compute vkCmdDispatchIndirect 1
 nvn_draw.c:draw_mesh_compute vkCmdDrawIndexedIndirect 1
 nvn_draw.c:draw_mesh_compute vkCmdDrawIndirect 1
+nvn_draw.c:draw_mesh_grid_indirect draw_mesh_indirect 1
+nvn_draw.c:draw_mesh_grid_indirect draw_mesh_indirect_count 1
+nvn_draw.c:draw_mesh_grid_inner if (!graphics_reports(r, mods, mi.native)) 1
 nvn_draw.c:draw_mesh_native draw_mesh_tasks 1
-nvn_draw.c:draw_record draw_indirect_byte_count 1
-nvn_draw.c:draw_record if (!graphics_reports(r, mods, !gsc)) 1
-nvn_draw.c:draw_record vkCmdDraw 3
-nvn_draw.c:draw_record vkCmdDrawIndexed 5
+nvn_draw.c:draw_record_one draw_indirect_byte_count 1
+nvn_draw.c:draw_record_one if (!graphics_reports(r, mods, !gsc)) 1
+nvn_draw.c:draw_record_one vkCmdDraw 3
+nvn_draw.c:draw_record_one vkCmdDrawIndexed 5
+nvn_draw.c:draw_record_one vkCmdDrawIndexedIndirect 1
+nvn_draw.c:draw_record_one vkCmdDrawIndexedIndirectCount 1
+nvn_draw.c:draw_record_one vkCmdDrawIndirect 1
+nvn_draw.c:draw_record_one vkCmdDrawIndirectCount 1
+nvn_draw.c:draw_texture_rect vkCmdDraw 1
 nvn_draw.c:mesh_ind_plan draw_mesh_indirect 1
 nvn_draw.c:mesh_ind_plan draw_mesh_indirect_count 1
-nvn_draw.c:nvn_cuda_dispatch vkCmdDispatch 1
 nvn_draw.c:nvn_draw_range_cmd draw_mesh_indirect 3
 nvn_draw.c:nvn_mesh_ind_draw draw_mesh_indirect 1
 nvn_draw.c:nvn_mesh_ind_draw draw_mesh_indirect_count 1
+nvn_draw.c:try_vertex_indirect vkCmdDrawIndexedIndirectCount 1
+nvn_draw.c:try_vertex_indirect vkCmdDrawIndirectCount 1
 nvn_msaa.c:draw_into vkCmdDraw 1
 nvn_msaa.c:nvn_msaa_write_back vkCmdDispatch 1
 nvn_objmotion.c:hook vkCmdDraw 1
@@ -34,7 +43,9 @@ nvn_rec.c:<file> vkCmdDispatchIndirect 2
 nvn_rec.c:<file> vkCmdDraw 2
 nvn_rec.c:<file> vkCmdDrawIndexed 2
 nvn_rec.c:<file> vkCmdDrawIndexedIndirect 2
+nvn_rec.c:<file> vkCmdDrawIndexedIndirectCount 2
 nvn_rec.c:<file> vkCmdDrawIndirect 2
+nvn_rec.c:<file> vkCmdDrawIndirectCount 2
 nvn_rec.c:nvn_rec_seg_rebase_buffer vkCmdDispatchIndirect 2
 nvn_rec.c:nvn_rec_seg_rebase_buffer vkCmdDrawIndexedIndirect 3
 nvn_rec.c:nvn_rec_seg_rebase_buffer vkCmdDrawIndirect 3

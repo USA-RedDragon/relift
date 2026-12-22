@@ -1,0 +1,16 @@
+[[mods.bundled]]
+name = "grid"
+label = "Tile grid"
+source = "mods/grid.c"
+page = "Tile demo"
+order = 10
+apply = "live"
+
+[settings."grid.wide"]
+type = "bool"
+label = "Wider stripes"
+page = "Tile demo"
+order = 20
+default = false
+mod = "grid"
+apply = "live"

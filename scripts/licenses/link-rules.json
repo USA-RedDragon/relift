@@ -1,0 +1,61 @@
+{
+  "sources": {
+    "runtime/core/": "@relift",
+    "runtime/cpus/": "@relift",
+    "runtime/guests/": "@relift",
+    "runtime/gpuapi/": "@relift",
+    "runtime/host/": "@relift",
+    "runtime/host/dav1d/": "dav1d",
+    "runtime/hosts/ps4/": "@relift",
+    "runtime/guests/gb/": "@relift",
+    "runtime/guests/gba/": "ares · Game Boy Advance",
+    "runtime/guests/gba/bios/": "Cult-of-GBA BIOS",
+    "runtime/guests/nds/": "ares · Nintendo DS timers",
+    "runtime/guests/n64/": "ares · Nintendo 64",
+    "runtime/guests/n64/rdp/": "parallel-rdp and volk",
+    "runtime/guests/sms/": "ares · Master System and Game Gear",
+    "runtime/guests/wiiu/surface.c": "amd-addrlib",
+    "runtime/third_party/libuv/": "libuv",
+    "runtime/third_party/libuv/src/inet.c": "libuv-extra",
+    "runtime/third_party/uvwasi/": "uvwasi",
+    "runtime/third_party/softfloat3e/": "Berkeley SoftFloat 3e",
+    "runtime/third_party/fsr3/": "AMD FidelityFX Super Resolution 3",
+    "runtime/third_party/ffxfi/": "AMD FidelityFX Frame Interpolation and Optical Flow",
+    "runtime/third_party/cmaa2/": "Intel CMAA2",
+    "runtime/third_party/wgpu-native/ffi/webgpu-headers/": "webgpu-headers",
+    "runtime/gpuapi/vk/bcdec.c": "bcdec",
+    "cpus/arm64/src/lift/": "sail-arm",
+    "cpus/arm64/src/decode/generated.rs": "aarchmrs",
+    "cpus/arm32/src/lift/": "sail-arm",
+    "cpus/x86/src/lift/": "sail-x86",
+    "cpus/mips/src/lift/": "sail-cheri-mips",
+    "cpus/rsp/src/lift/": "sail-cheri-mips",
+    "cpus/ppc/src/lift/": "sail-power"
+  },
+  "archive_members": {
+    "libc.a": {
+      "dlmalloc.c.obj": {
+        "path_part": "wasm32-wasip1",
+        "source": "wasi-libc:dlmalloc/",
+        "notice": "wasi-dlmalloc"
+      }
+    }
+  },
+  "bundled": {
+    "libMoltenVK.dylib": "moltenvk",
+    "libdav1d.so": "dav1d",
+    "libdav1d.so.7": "dav1d",
+    "libopus.so": "opus-1.6.1",
+    "libopus.so.0": "opus-1.6.1",
+    "libuv.so": "libuv",
+    "libuv.so.1": "libuv",
+    "libvpx.so": "libvpx-1.17.0",
+    "libuvwasi.so": "uvwasi"
+  },
+  "system": [
+    "libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "librt.so.1", "ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1",
+    "libc.so", "libdl.so", "libm.so", "libandroid.so", "libvulkan.so", "liblog.so", "libGLESv2.so", "libEGL.so",
+    "/usr/lib/libSystem.B.dylib", "/usr/lib/libc++.1.dylib", "/usr/lib/libobjc.A.dylib",
+    "libkernel.so", "libSceGnmDriver.so", "libScePad.so", "libSceSystemService.so", "libSceUserService.so", "libSceVideoOut.so"
+  ]
+}

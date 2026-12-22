@@ -7,6 +7,7 @@
  * eglGetProcAddress gives guest addresses of thunks.
  */
 #include "tg.h"
+#include "../gl/context.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -70,6 +71,75 @@ static void *tg_egl_x11(uint32_t dpy, const char *fn)
     }
     pthread_mutex_unlock(&tg_egl_lock);
     return h;
+}
+
+uint64_t tgh_eglCreateContext(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglDestroyContext(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglMakeCurrent(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglReleaseThread(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_eglTerminate(rl_ctx *c, uint8_t *mem);
+
+uint64_t tgh_eglCreateContext(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    void *display = tg_unhandle(tg_arg32(k, 0), "eglCreateContext");
+    void *config = tg_unhandle(tg_arg32(k, 4), "eglCreateContext"), *share = tg_unhandle(tg_arg32(k, 8), "eglCreateContext");
+    const int32_t *attrs = tg_ptr(k, tg_arg32(k, 12));
+    void *ctx = ((void *(*)(void *, void *, void *, const int32_t *))tg_egl_fn("eglCreateContext"))(display, config, share, attrs);
+    tg_gl_context_create(TG_GL_EGL, display, ctx, share);
+    tg_i386_set_eax(c, tg_handle(ctx));
+    return tg_end(k, 0);
+}
+
+uint64_t tgh_eglDestroyContext(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    void *display = tg_unhandle(tg_arg32(k, 0), "eglDestroyContext");
+    void *ctx = tg_unhandle(tg_arg32(k, 4), "eglDestroyContext");
+    uint32_t r = ((uint32_t (*)(void *, void *))tg_egl_fn("eglDestroyContext"))(display, ctx);
+    if (r)
+        tg_gl_context_destroy(TG_GL_EGL, display, ctx);
+    tg_i386_set_eax(c, r);
+    return tg_end(k, 0);
+}
+
+uint64_t tgh_eglMakeCurrent(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    void *display = tg_unhandle(tg_arg32(k, 0), "eglMakeCurrent");
+    void *draw = tg_unhandle(tg_arg32(k, 4), "eglMakeCurrent"), *read = tg_unhandle(tg_arg32(k, 8), "eglMakeCurrent");
+    void *ctx = tg_unhandle(tg_arg32(k, 12), "eglMakeCurrent");
+    uint32_t r = ((uint32_t (*)(void *, void *, void *, void *))tg_egl_fn("eglMakeCurrent"))(display, draw, read, ctx);
+    if (r)
+        tg_gl_context_bind(TG_GL_EGL, display, ctx);
+    tg_i386_set_eax(c, r);
+    return tg_end(k, 0);
+}
+
+uint64_t tgh_eglReleaseThread(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    uint32_t r = ((uint32_t (*)(void))tg_egl_fn("eglReleaseThread"))();
+    if (r)
+        tg_gl_context_bind(TG_GL_EGL, NULL, NULL);
+    tg_i386_set_eax(c, r);
+    return tg_end(k, 0);
+}
+
+uint64_t tgh_eglTerminate(rl_ctx *c, uint8_t *mem)
+{
+    tg_call kk, *k = &kk;
+    tg_begin(k, c, mem);
+    void *display = tg_unhandle(tg_arg32(k, 0), "eglTerminate");
+    uint32_t r = ((uint32_t (*)(void *))tg_egl_fn("eglTerminate"))(display);
+    if (r)
+        tg_gl_context_terminate(TG_GL_EGL, display);
+    tg_i386_set_eax(c, r);
+    return tg_end(k, 0);
 }
 
 uint64_t tgh_eglGetDisplay(rl_ctx *c, uint8_t *mem)

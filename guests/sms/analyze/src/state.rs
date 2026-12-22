@@ -1,0 +1,175 @@
+use relift_cpu_z80::regs;
+
+use crate::ram::Ram;
+use crate::val::Abs;
+
+pub(crate) const RAM: u16 = 0xC000;
+
+pub(crate) fn ram_cell(a: u16) -> u16 {
+    RAM | (a & 0x1FFF)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) struct Frame {
+    pub ret: u16,
+    pub sp: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct State {
+    pub pc: u16,
+    pub regs: Vec<Abs>,
+    pub ram: Ram,
+    pub banks: [Abs; 3],
+    pub ctl: Abs,
+    pub calls: Vec<Frame>,
+    pub irq: bool,
+    pub irq_sp: Option<u16>,
+    pub tag: Option<(u16, u32)>,
+    pub tag_age: u16,
+}
+
+const CALLS_MAX: usize = 24;
+
+pub(crate) const TAG_LIFE: u16 = 12;
+
+impl State {
+    pub(crate) fn reset(banks: [u32; 3]) -> State {
+        let mut regs = vec![Abs::T; regs::DECLS.len()];
+        for r in [regs::IFF1, regs::IFF2, regs::IM, regs::EIDELAY] {
+            regs[r.index()] = Abs::K(0);
+        }
+        State {
+            pc: 0,
+            regs,
+            ram: Ram::default(),
+            banks: banks.map(Abs::K),
+            ctl: Abs::K(0),
+            calls: Vec::new(),
+            irq: false,
+            irq_sp: None,
+            tag: None,
+            tag_age: 0,
+        }
+    }
+
+    pub(crate) fn reg(&self, r: relift_ir::Reg) -> &Abs {
+        &self.regs[r.index()]
+    }
+
+    pub(crate) fn sp(&self) -> Option<u16> {
+        self.reg(regs::SP).k().map(|v| v as u16)
+    }
+
+    pub(crate) fn track_calls(&mut self, push: Option<Frame>) {
+        if let Some(sp) = self.sp() {
+            while self.calls.last().is_some_and(|f| f.sp < sp) {
+                self.calls.pop();
+            }
+        }
+        if let Some(f) = push {
+            self.calls.push(f);
+            if self.calls.len() > CALLS_MAX {
+                self.calls.remove(0);
+            }
+        }
+    }
+
+    pub(crate) fn interruptible(&self) -> bool {
+        self.reg(regs::IFF1) != &Abs::K(0) && self.reg(regs::EIDELAY) != &Abs::K(1)
+    }
+
+    pub(crate) fn key(&self) -> Key {
+        let rep = |a: &Abs| a.k().unwrap_or(u32::MAX);
+        Key {
+            pc: self.pc,
+            banks: [
+                rep(&self.banks[0]),
+                rep(&self.banks[1]),
+                rep(&self.banks[2]),
+            ],
+            ctl: rep(&self.ctl),
+            sp: rep(self.reg(regs::SP)),
+            calls: self.calls.iter().map(|f| f.ret).collect(),
+            irq: self.irq,
+            irq_sp: self.irq_sp,
+            tag: self.tag,
+        }
+    }
+
+    pub(crate) fn widen(&self, o: &State) -> State {
+        let regs = self
+            .regs
+            .iter()
+            .zip(&o.regs)
+            .map(|(a, b)| a.widen(b))
+            .collect();
+        let ram = self.ram.merge(&o.ram, Abs::widen);
+        State {
+            pc: self.pc,
+            regs,
+            ram,
+            banks: [0, 1, 2].map(|i| self.banks[i].widen(&o.banks[i])),
+            ctl: self.ctl.widen(&o.ctl),
+            calls: self.calls.clone(),
+            irq: self.irq,
+            irq_sp: self.irq_sp,
+            tag: self.tag,
+            tag_age: self.tag_age.min(o.tag_age),
+        }
+    }
+
+    pub(crate) fn join(&self, o: &State) -> State {
+        let mut s = self.widen(o);
+        for (i, r) in s.regs.iter_mut().enumerate() {
+            *r = self.regs[i].join(&o.regs[i]);
+        }
+        s.ram = self.ram.merge(&o.ram, Abs::join);
+        s
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Key {
+    pub pc: u16,
+    pub banks: [u32; 3],
+    pub ctl: u32,
+    pub sp: u32,
+    pub calls: Vec<u16>,
+    pub irq: bool,
+    pub irq_sp: Option<u16>,
+    pub tag: Option<(u16, u32)>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn calls_unwind_with_the_stack() {
+        let mut s = State::reset([0, 1, 2]);
+        s.regs[regs::SP.index()] = Abs::K(0xDFEE);
+        s.track_calls(Some(Frame {
+            ret: 0x123,
+            sp: 0xDFEE,
+        }));
+        s.regs[regs::SP.index()] = Abs::K(0xDFEC);
+        s.track_calls(None);
+        assert_eq!(s.calls.len(), 1, "a push inside the call keeps it");
+        s.regs[regs::SP.index()] = Abs::K(0xDFF0);
+        s.track_calls(None);
+        assert!(s.calls.is_empty(), "the return popped it");
+    }
+
+    #[test]
+    fn widen_and_join() {
+        let mut a = State::reset([0, 1, 2]);
+        let mut b = a.clone();
+        a.regs[0] = Abs::K(1);
+        b.regs[0] = Abs::K(2);
+        a.ram.insert(0xC000, Abs::K(5));
+        assert_eq!(a.widen(&b).regs[0], Abs::T);
+        assert_eq!(a.join(&b).regs[0], Abs::of(vec![1, 2]));
+        assert_eq!(a.widen(&b).ram.get(0xC000), Some(&Abs::T));
+    }
+}

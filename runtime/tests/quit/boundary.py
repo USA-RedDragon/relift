@@ -29,6 +29,15 @@ with tempfile.TemporaryDirectory() as directory:
     check("queued", 64, b"f")
     check("nested", 62, b"f")
     check("nested-code", 62, b"f")
+    check("deadline-listener", 143, b"b")
+    for case, minimum in (("stuck-window-close", 0.08), ("late-listener-stuck-sink", 0.20)):
+        start = time.monotonic()
+        check(case, 42, b"b")
+        elapsed = time.monotonic() - start
+        if not sys.argv[1:] or case in sys.argv[1:]:
+            assert minimum <= elapsed < 1, (case, elapsed)
+    check("finish-during-listener", 42, b"bef")
+    check("event-outlives-finish", 42, b"b")
     check("emergency", 143, b"f")
     check("stuck-sink", 143, b"f")
     check("owner", 47)

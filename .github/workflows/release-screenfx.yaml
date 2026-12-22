@@ -1,0 +1,173 @@
+name: Release ScreenFX
+
+on:
+  push:
+    tags: ["toolchain-rustlib-screenfx-v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release-screenfx.yaml
+      - .github/actions/install-zig/**
+      - gpus/screenfx/**
+      - scripts/ci/*screenfx*
+      - scripts/ci/build-rustlib.sh
+      - scripts/ci/release-extras.sh
+      - scripts/ci/release_manifest.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build ${{ matrix.host }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {host: linux-x64, target: x86_64-unknown-linux-gnu, runner: ubuntu-latest}
+          - {host: linux-arm64, target: aarch64-unknown-linux-gnu, runner: ubuntu-latest}
+          - {host: windows-x64, target: x86_64-pc-windows-gnullvm, runner: ubuntu-latest}
+          - {host: windows-arm64, target: aarch64-pc-windows-gnullvm, runner: ubuntu-latest}
+          - {host: macos-x64, target: x86_64-apple-darwin, runner: macos-26}
+          - {host: macos-arm64, target: aarch64-apple-darwin, runner: macos-26}
+          - {host: android-arm64, target: aarch64-linux-android, runner: ubuntu-latest}
+          - {host: ios-arm64, target: aarch64-apple-ios, runner: macos-26}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/install-zig
+      - name: Add the pinned Rust target
+        working-directory: gpus/screenfx
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+      - name: Select the Apple SDK and signing CLI
+        if: runner.os == 'macOS'
+        run: |
+          developer=/Applications/Xcode_26.5.app/Contents/Developer
+          test -d "$developer"
+          printf 'DEVELOPER_DIR=%s\n' "$developer" >> "$GITHUB_ENV"
+          printf '%s\n' "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+      - name: Select the Android SDK
+        if: matrix.host == 'android-arm64'
+        run: |
+          ndk="$ANDROID_HOME/ndk/27.3.13750724"
+          test -d "$ndk"
+          printf 'ANDROID_NDK_HOME=%s\n' "$ndk" >> "$GITHUB_ENV"
+      - name: Build and link the static archive
+        env:
+          HOST: ${{ matrix.host }}
+          CARGO_BUILD_JOBS: '4'
+        run: bash scripts/ci/test-screenfx-package.sh "$RUNNER_TEMP/screenfx" "$HOST"
+      - name: Package the archive, notice and checksums
+        env:
+          HOST: ${{ matrix.host }}
+          MIRROR_BASE: ${{ vars.MIRROR_BASE }}
+        run: |
+          tag="toolchain-rustlib-screenfx-v$(<gpus/screenfx/RELEASE)"
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            [[ $GITHUB_REF_NAME == "$tag" && -n $MIRROR_BASE ]] || exit 1
+          else
+            export MIRROR_BASE=https://example.invalid
+          fi
+          bash scripts/ci/package-screenfx.sh "$tag" "$RUNNER_TEMP/screenfx" "$RUNNER_TEMP/dist" "$HOST"
+      - name: Verify the signed component tag
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/release-extras.sh verify-tag "$GITHUB_REF_NAME"
+      - name: Sign the archive's manifest
+        if: github.event_name == 'push'
+        env:
+          MANIFEST_SIGNING_KEY: ${{ secrets.MANIFEST_SIGNING_KEY }}
+          MANIFEST_PUBLIC_KEY_HEX: ${{ vars.MANIFEST_PUBLIC_KEY_HEX }}
+        run: scripts/ci/release-extras.sh sign-file "$RUNNER_TEMP/dist/manifest.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenfx-${{ matrix.host }}
+          path: ${{ runner.temp }}/dist/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  assemble:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: screenfx-*
+          path: ${{ runner.temp }}/screenfx
+      - run: python3 -IB scripts/ci/test_screenfx_release.py
+      - name: Assemble the verified archive matrix
+        env:
+          MIRROR_BASE: ${{ vars.MIRROR_BASE }}
+          MANIFEST_PUBLIC_KEY_HEX: ${{ vars.MANIFEST_PUBLIC_KEY_HEX }}
+        run: |
+          tag="toolchain-rustlib-screenfx-v$(<gpus/screenfx/RELEASE)"
+          if [[ $GITHUB_EVENT_NAME != push ]]; then export MIRROR_BASE=https://example.invalid; fi
+          python3 -IB scripts/ci/assemble_screenfx.py "$tag" "$RUNNER_TEMP/screenfx" "$RUNNER_TEMP/dist"
+          bash scripts/ci/keyguard.sh "$RUNNER_TEMP/dist"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenfx-release
+          path: ${{ runner.temp }}/dist/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/toolchain-rustlib-screenfx-v')
+    needs: assemble
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: screenfx-release
+          path: dist
+      - name: Verify the signed component tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/release-extras.sh verify-tag "$GITHUB_REF_NAME"
+      - name: Verify artifacts and stage the signed mirror copy
+        env:
+          MANIFEST_SIGNING_KEY: ${{ secrets.MANIFEST_SIGNING_KEY }}
+          MANIFEST_PUBLIC_KEY_HEX: ${{ vars.MANIFEST_PUBLIC_KEY_HEX }}
+          MIRROR_BASE: ${{ vars.MIRROR_BASE }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          python3 -IB scripts/ci/release_manifest.py --tag "$GITHUB_REF_NAME" --dir dist --require-all-hosts \
+            --github-base "https://github.com/$GITHUB_REPOSITORY/releases/download" --mirror-base "$MIRROR_BASE"
+          scripts/ci/release-extras.sh stage-mirror "$GITHUB_REF_NAME" dist --create-only
+      - name: Attach the verified ScreenFX component to the existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/ci/release-extras.sh notes "$GITHUB_REF_NAME" gpus/screenfx LICENSE > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false \
+            --notes-file "$RUNNER_TEMP/notes.md" dist/manifest.json dist/manifest.json.sig dist/SHA256SUMS \
+            dist/toolchain-rustlib-screenfx-*.tar.zst dist/rustlib-screenfx-LICENSE.txt

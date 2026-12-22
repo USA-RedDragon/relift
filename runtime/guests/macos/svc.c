@@ -38,17 +38,60 @@ int mac_errno(int e)
     }
 }
 
+bool mac_user_span(uint64_t at, uint64_t n, uint32_t need)
+{
+    if (!n)
+        return true;
+    if (!at || !rl_vm_contains(&mac.vm, at, n))
+        return false;
+    while (n) {
+        rl_vm_block b = rl_vm_query(&mac.vm, at);
+        if ((b.perm & need) != need || at - b.addr >= b.size)
+            return false;
+        uint64_t available = b.size - (at - b.addr);
+        if (n <= available)
+            return true;
+        at += available;
+        n -= available;
+    }
+    return true;
+}
+
+bool mac_copyin(void *dst, uint64_t at, uint64_t n)
+{
+    if (!mac_user_span(at, n, RL_VM_R))
+        return false;
+    if (n)
+        memcpy(dst, mac_host(at), n);
+    return true;
+}
+
+bool mac_copyout(uint64_t at, const void *src, uint64_t n)
+{
+    if (!mac_user_span(at, n, RL_VM_W))
+        return false;
+    if (n)
+        memcpy(mac_host(at), src, n);
+    return true;
+}
+
 bool mac_get_str(char *buf, uint64_t at, size_t n)
 {
-    for (size_t i = 0; i + 1 < n; i++) {
-        if (!rl_vm_contains(&mac.vm, at + i, 1))
+    while (n) {
+        size_t part = MAC_PAGE - (at & (MAC_PAGE - 1));
+        if (part > n)
+            part = n;
+        if (!mac_user_span(at, part, RL_VM_R))
             return false;
-        buf[i] = (char)*mac_host(at + i);
-        if (!buf[i])
+        const uint8_t *p = mac_host(at), *end = memchr(p, 0, part);
+        memcpy(buf, p, end ? (size_t)(end - p) + 1 : part);
+        if (end)
             return true;
+        at += part;
+        buf += part;
+        n -= part;
     }
-    buf[n - 1] = 0;
-    return true;
+    return false;
 }
 
 void mac_log_call(const char *kind, const char *name, int64_t nr, const uint64_t a[8])
@@ -66,8 +109,11 @@ static int bsd_call(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8])
     uint64_t r[2] = { 0, 0 };
     int pend = 0;
     int err = mac_bsd(c, mem, nr, a, r, &pend);
-    if (pend)
+    if (pend) {
+        if (nr == 184)
+            mac_signal_check(c, c->pc);
         return RL_PENDING;
+    }
     if (err) {
         c->x[0] = (uint64_t)err;
         c->nzcv[2] = 1;
@@ -78,7 +124,7 @@ static int bsd_call(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8])
     }
     if (trace)
         rl_log(RL_LOG_INFO, "macos", "  = %s0x%llx", err ? "errno " : "", (unsigned long long)c->x[0]);
-    return RL_OK;
+    return mac_signal_check(c, c->pc + 4);
 }
 
 int rl_svc(rl_ctx *c, uint8_t *mem, uint32_t imm)
@@ -117,15 +163,14 @@ int rl_svc(rl_ctx *c, uint8_t *mem, uint32_t imm)
     c->x[0] = mac_mach(c, mem, t, a);
     if (rl_cfg()->trace_os)
         rl_log(RL_LOG_INFO, "macos", "  = 0x%llx", (unsigned long long)c->x[0]);
-    return RL_OK;
+    return mac_signal_check(c, c->pc + 4);
 }
 
 static void put8(uint64_t at, uint8_t v) { rl_vm_kernel_write(&mac.vm, at, &v, 1); }
 static void put16(uint64_t at, uint16_t v) { rl_vm_kernel_write(&mac.vm, at, &v, 2); }
-#endif
-
 static inline void put32(uint64_t at, uint32_t v) { rl_vm_kernel_write(&mac.vm, at, &v, 4); }
 static inline void put64(uint64_t at, uint64_t v) { rl_vm_kernel_write(&mac.vm, at, &v, 8); }
+#endif
 
 /**
  * @brief The commpage's CPU capability bits (cpu_capabilities.h). The feature bits are relift's macOS CPU profile
@@ -182,7 +227,8 @@ static uint64_t t_vm_allocate(rl_ctx *c, const uint64_t a[8])
 {
     (void)c;
     uint64_t at = 0;
-    rl_vm_kernel_read(&mac.vm, &at, a[1], 8);
+    if (!mac_user_span(a[1], 8, RL_VM_RW) || !mac_copyin(&at, a[1], 8))
+        return 1;
     if (!(a[3] & 1) && at) {
         uint64_t size = (a[2] + MAC_PAGE - 1) & ~(MAC_PAGE - 1);
         if (mac_beyond_window(at, size) || rl_vm_set(&mac.vm, at, size, RL_VM_RW, 1, RL_VM_FRESH) != 0)
@@ -192,42 +238,44 @@ static uint64_t t_vm_allocate(rl_ctx *c, const uint64_t a[8])
         if (!at)
             return 3;
     }
-    put64(a[1], at);
-    return 0;
+    return mac_copyout(a[1], &at, 8) ? 0 : 1;
 }
 
 static uint64_t t_vm_map(rl_ctx *c, const uint64_t a[8])
 {
     (void)c;
     uint64_t at = 0;
-    rl_vm_kernel_read(&mac.vm, &at, a[1], 8);
+    if (!mac_user_span(a[1], 8, RL_VM_RW) || !mac_copyin(&at, a[1], 8))
+        return 1;
     at = mac_map_anon(at, a[2], a[3], (int)(a[4] & 1), (uint32_t)a[5]);
     if (!at)
         return 3;
-    put64(a[1], at);
-    return 0;
+    return mac_copyout(a[1], &at, 8) ? 0 : 1;
 }
 
 static uint64_t t_vm_protect(rl_ctx *c, const uint64_t a[8])
 {
     (void)c;
     uint64_t lo = a[1] & ~(MAC_PAGE - 1), hi = (a[1] + a[2] + MAC_PAGE - 1) & ~(MAC_PAGE - 1);
-    rl_vm_set(&mac.vm, lo, hi - lo, mac_vm_perm((uint32_t)a[4]), 1, RL_VM_KEEP);
-    return 0;
+    return rl_vm_set(&mac.vm, lo, hi - lo, mac_vm_perm((uint32_t)a[4]), 1, RL_VM_KEEP) ? 3 : 0;
 }
 
 static uint64_t t_port_allocate(rl_ctx *c, const uint64_t a[8])
 {
     (void)c;
-    put32(a[2], mac_new_port());
-    return 0;
+    if (!mac_user_span(a[2], 4, RL_VM_W))
+        return 1;
+    uint32_t port = mac_new_port();
+    return mac_copyout(a[2], &port, 4) ? 0 : 1;
 }
 
 static uint64_t t_port_construct(rl_ctx *c, const uint64_t a[8])
 {
     (void)c;
-    put32(a[3], mac_new_port());
-    return 0;
+    if (!mac_user_span(a[3], 4, RL_VM_W))
+        return 1;
+    uint32_t port = mac_new_port();
+    return mac_copyout(a[3], &port, 4) ? 0 : 1;
 }
 
 /** @brief A trap the layer answers with success and nothing else: port references and guards (no port rights are
@@ -313,17 +361,16 @@ static uint64_t t_mach_msg2(rl_ctx *c, const uint64_t a[8])
 
 /** @brief mach_timebase_info: 125/3 (24 MHz ticks) on Apple silicon; 1/1 for an x86_64 process, whose ticks are
  * nanoseconds (rdtsc and the commpage's scale, runtime/tools/macos/x86cap.c). */
+#if defined(RL_MAC_X64)
+static const uint32_t timebase[2] = { 1, 1 };
+#else
+static const uint32_t timebase[2] = { 125, 3 };
+#endif
+
 static uint64_t t_timebase_info(rl_ctx *c, const uint64_t a[8])
 {
     (void)c;
-#if defined(RL_MAC_X64)
-    put32(a[0], 1);
-    put32(a[0] + 4, 1);
-#else
-    put32(a[0], 125);
-    put32(a[0] + 4, 3);
-#endif
-    return 0;
+    return mac_copyout(a[0], timebase, sizeof timebase) ? 0 : 1;
 }
 
 /** @brief The Mach traps the layer answers, by trap number: one handler per number, each entry naming the xnu trap it

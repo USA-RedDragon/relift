@@ -179,23 +179,7 @@ pub fn stubs_asm(stubs: &[u64], lands: &[u64]) -> String {
     s
 }
 
-fn c_string(s: &str) -> String {
-    let mut o = String::from("\"");
-    for ch in s.chars() {
-        match ch {
-            '"' | '\\' => {
-                o.push('\\');
-                o.push(ch);
-            }
-            c if c.is_ascii_graphic() || c == ' ' => o.push(c),
-            c => {
-                let _ = write!(o, "\\x{:02x}", u32::from(c) & 0xFF);
-            }
-        }
-    }
-    o.push('"');
-    o
-}
+use relift_guest::c_string;
 
 /// The description of one image (`module.c`): its units (C symbols), its
 /// stubs in order, its import slots, and the program's address range.

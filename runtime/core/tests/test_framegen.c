@@ -5,11 +5,145 @@
  */
 #include "runner.h"
 #include "framegen.h"
+#include <relift/settings.h>
 
 #include <math.h>
 #include <stdlib.h>
 
 #define MS 1000000ll
+#define GRID_NS 6062075ll
+
+TEST(framegen_wanted_is_read_without_a_lookup_and_follows_the_setting)
+{
+    unsetenv("RELIFT_FRAME_GENERATION");
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("video.frame_generation", "off"), RL_SETTING_OK);
+    CHECK(!rl_fg_wanted());
+    uint64_t before = rl_settings_lookups();
+    for (unsigned i = 0; i < 100000; ++i)
+        CHECK(!rl_fg_wanted());
+    CHECK_EQ(rl_settings_lookups(), before);
+    CHECK_EQ(rl_settings_set("video.frame_generation", "2x"), RL_SETTING_OK);
+    CHECK(rl_fg_wanted());
+    CHECK_EQ(rl_settings_set("video.frame_generation", "off"), RL_SETTING_OK);
+    CHECK(!rl_fg_wanted());
+    rl_settings_reset();
+}
+
+static const int64_t slow_gap[] = {
+    50537169, 50549259, 50139679, 50485386, 50343849, 50585621, 50440774, 50475315,
+    50647595, 50523998, 50808382,
+};
+
+static const int64_t hitch_gap[] = {
+#include "fifo_hitch_intervals.inc"
+};
+
+TEST(framegen_fifo_keeps_measured_hitches_before_and_during_recovery)
+{
+    rl_fg_fifo f = { 0 };
+    int64_t at = 1;
+    CHECK(!rl_fg_fifo_update(&f, true, at, GRID_NS));
+    for (size_t i = 0; i < sizeof hitch_gap / sizeof *hitch_gap; i++)
+        CHECK(!rl_fg_fifo_update(&f, true, at += hitch_gap[i], GRID_NS));
+    const int64_t start = at;
+    for (size_t i = 0; i < sizeof slow_gap / sizeof *slow_gap; i++) {
+        if (rl_fg_fifo_update(&f, true, at += slow_gap[i], GRID_NS))
+            break;
+    }
+    CHECK(rl_fg_fifo_update(&f, true, at += GRID_NS, GRID_NS));
+    CHECK(at - start < 1000 * MS);
+    CHECK(!rl_fg_fifo_update(&f, false, at += 10000 * MS, GRID_NS));
+    CHECK(!rl_fg_fifo_update(&f, true, at += GRID_NS, GRID_NS));
+    for (size_t i = 0; i < sizeof hitch_gap / sizeof *hitch_gap; i++)
+        CHECK(!rl_fg_fifo_update(&f, true, at += hitch_gap[i], GRID_NS));
+    for (size_t i = 0; i < 7; i++)
+        CHECK_EQ(rl_fg_fifo_update(&f, true, at += slow_gap[i], GRID_NS), i == 6);
+    CHECK(!rl_fg_fifo_update(&f, false, at += 10000 * MS, GRID_NS));
+}
+
+TEST(framegen_fifo_switches_to_mailbox_promptly_after_a_healthy_run)
+{
+    rl_fg_fifo f = { 0 };
+    int64_t at = 1;
+    CHECK(!rl_fg_fifo_update(&f, true, at, GRID_NS));
+    for (unsigned i = 0; i < 500; i++)
+        CHECK(!rl_fg_fifo_update(&f, true, at += i % 10 == 4 ? 50 * MS : GRID_NS, GRID_NS));
+    const int64_t start = at;
+    for (unsigned i = 0; i < sizeof slow_gap / sizeof *slow_gap; i++) {
+        if (rl_fg_fifo_update(&f, true, at += slow_gap[i], GRID_NS))
+            break;
+    }
+    CHECK(rl_fg_fifo_update(&f, true, at += GRID_NS, GRID_NS));
+    CHECK(at - start < 1000 * MS);
+}
+
+TEST(framegen_fifo_reprobes_real_flips_after_cooldown)
+{
+    rl_fg_fifo f = { 0 };
+    int64_t at = 1;
+    CHECK(!rl_fg_fifo_update(&f, true, at, GRID_NS));
+    for (unsigned i = 0; i < 11; i++)
+        CHECK_EQ(rl_fg_fifo_update(&f, true, at += slow_gap[i], GRID_NS), i == 10);
+    CHECK(rl_fg_fifo_update(&f, true, at + 11000 * MS, GRID_NS));
+    CHECK(rl_fg_fifo_update(&f, false, at += 9000 * MS, GRID_NS));
+    CHECK(!rl_fg_fifo_update(&f, false, at += 1000 * MS, GRID_NS));
+    CHECK(!rl_fg_fifo_update(&f, false, at += GRID_NS, GRID_NS));
+    CHECK(!rl_fg_fifo_update(&f, true, at += GRID_NS, GRID_NS));
+    for (unsigned i = 0; i < 11; i++)
+        CHECK_EQ(rl_fg_fifo_update(&f, true, at += slow_gap[i], GRID_NS), i == 10);
+    CHECK(rl_fg_fifo_update(&f, false, at += 10000 * MS, GRID_NS));
+    CHECK(!rl_fg_fifo_update(&f, false, at += 50000 * MS, GRID_NS));
+    for (unsigned i = 0; i < 15; i++)
+        CHECK(!rl_fg_fifo_update(&f, true, at += GRID_NS, GRID_NS));
+    for (unsigned i = 0; i < 7; i++)
+        CHECK_EQ(rl_fg_fifo_update(&f, true, at += slow_gap[i], GRID_NS), i == 6);
+    CHECK(!rl_fg_fifo_update(&f, false, at += 10000 * MS, GRID_NS));
+}
+
+TEST(framegen_fifo_backs_off_an_inconclusive_probe_and_resets_when_disabled)
+{
+    rl_fg_fifo f = { 0 };
+    int64_t at = 1;
+    CHECK(!rl_fg_fifo_update(&f, true, at, GRID_NS));
+    for (unsigned i = 0; i < 11; i++)
+        CHECK_EQ(rl_fg_fifo_update(&f, true, at += slow_gap[i], GRID_NS), i == 10);
+    CHECK(!rl_fg_fifo_update(&f, false, at += 10000 * MS, GRID_NS));
+    for (unsigned i = 0; i <= 24; i++)
+        CHECK_EQ(rl_fg_fifo_update(&f, true, at += i < 15 ? GRID_NS / 2 : GRID_NS * 5 / 4, GRID_NS), i == 24);
+    CHECK(!rl_fg_fifo_update(&f, false, at += GRID_NS, 0));
+    CHECK(!rl_fg_fifo_update(&f, true, at += GRID_NS, GRID_NS));
+}
+
+TEST(framegen_mailbox_replacements_leave_grid_delay_unchanged)
+{
+    const int64_t refresh = 6062000, frame = 33400000, base = frame + refresh / 2;
+    int64_t next = 0, delay = base, completion = 0, last = 0;
+    for (int n = 1; n <= 600; n++) {
+        int64_t ready = n * frame, due[RL_FG_MADE_MAX + 1];
+        float phase[RL_FG_MADE_MAX];
+        uint32_t count = rl_fg_grid(&next, ready, frame, refresh, due, phase);
+        CHECK(count > 1);
+        delay = rl_fg_align(delay, due[0] + delay, completion <= ready ? completion : 0, refresh, false);
+        CHECK_EQ(delay, base);
+        for (uint32_t i = 0; i < count; i++) {
+            int64_t queued = due[i] + delay;
+            if (last)
+                CHECK_EQ(queued - last, refresh);
+            last = queued;
+        }
+        completion = due[count - 2] + delay + 100000;
+    }
+}
+
+TEST(framegen_fifo_flips_correct_grid_phase)
+{
+    const int64_t refresh = 6 * MS, base = 36 * MS, due = 100 * MS;
+    CHECK_EQ(rl_fg_align(base, due, due - refresh / 2, refresh, true), base);
+    CHECK_EQ(rl_fg_align(base, due, due - refresh / 4, refresh, true), base + refresh / 16);
+    CHECK_EQ(rl_fg_align(base, due, 0, refresh, true), base);
+}
 
 TEST(framegen_vendor_requires_a_contiguous_pair_and_the_same_motion_source)
 {
@@ -89,6 +223,117 @@ TEST(framegen_auto_fills_the_refreshes_a_game_frame_spans)
     CHECK_EQ(rl_fg_shown(RL_FG_AUTO, 0, hz120), 1u);
 }
 
+TEST(framegen_source_timing_near_a_display_divisor_does_not_drop_a_refresh)
+{
+    const int64_t refresh = 8333333;
+    CHECK(rl_fg_near_divisor(34153005, refresh, 1));
+    CHECK(rl_fg_near_divisor(32457000, refresh, 1));
+    CHECK(rl_fg_near_divisor(33333333, refresh, 1));
+    CHECK(!rl_fg_near_divisor(37037037, refresh, 1));
+    CHECK(!rl_fg_near_divisor(34153005, refresh, 2));
+    CHECK(!rl_fg_near_divisor(34153005, 0, 1));
+}
+
+TEST(framegen_fixed_source_uses_four_ticks_for_30_on_120_even_when_a_frame_is_late)
+{
+    const int64_t tick = 8333333, last = 1000000000;
+    CHECK_EQ(rl_fg_source_slot(last, last + 3 * tick, tick, 30), last + 4 * tick);
+    CHECK_EQ(rl_fg_source_slot(last, last + 4 * tick + MS, tick, 30), last + 4 * tick);
+    CHECK_EQ(rl_fg_source_slot(last, last + 20 * tick, tick, 30), last + 20 * tick);
+    CHECK_EQ(rl_fg_source_slot(last, last + 2 * tick, tick, 60), last + 2 * tick);
+    CHECK_EQ(rl_fg_source_slot(last, last + 3 * tick, tick, 0), 0);
+    CHECK_EQ(rl_fg_source_slot(last, last + 3 * tick, 6944444, 30), 0);
+}
+
+TEST(framegen_fixed_source_hint_survives_incompatible_display_mode)
+{
+    uint32_t hz = rl_fg_source_hint(30, 1, true);
+    CHECK_EQ(hz, 30u);
+    CHECK_EQ(rl_fg_source_slot(0, MS, 6944444, hz), 0);
+    CHECK_EQ(rl_fg_source_slot(0, MS, 8333333, hz), MS);
+    CHECK_EQ(rl_fg_source_hint(30, 2, true), 0u);
+    CHECK_EQ(rl_fg_source_hint(30, 1, false), 0u);
+}
+
+TEST(framegen_display_time_leaves_room_for_render_and_composition_without_accumulating_lag)
+{
+    const int64_t tick = 8333333, now = 1000000000;
+    int64_t first = rl_fg_display_time(0, now, tick, 30);
+    CHECK_EQ(first, now + 3 * tick);
+    CHECK_EQ(rl_fg_display_time(first, now + 4 * tick + MS, tick, 30), first + 4 * tick);
+    CHECK_EQ(rl_fg_display_time(first, now + 8 * tick, tick, 30), now + 11 * tick);
+    CHECK_EQ(rl_fg_display_time(first, now + 4 * tick, 6944444, 30), 0);
+}
+
+TEST(framegen_timeline_uses_the_first_safe_display_deadline_then_tracks_its_phase)
+{
+    const int64_t tick = 8333333, now = 1000000000;
+
+    int64_t first = rl_fg_timeline_slot(0, now, tick, 30, now + 15 * MS, now + 3 * MS);
+    CHECK_EQ(first, now + 15 * MS + tick);
+    CHECK_EQ(rl_fg_timeline_slot(first, now + 4 * tick + 6 * MS, tick, 30,
+                                 now + 15 * MS + 4 * tick, now + 3 * MS + 4 * tick), first + 4 * tick);
+    CHECK_EQ(rl_fg_timeline_slot(first, now, tick, 30, 0, 0), 0);
+    CHECK_EQ(rl_fg_timeline_slot(first, now, tick, 0, now + 15 * MS, now + 3 * MS), 0);
+}
+
+TEST(framegen_timeline_recovers_at_the_next_live_latch_without_skipping_a_second_tick)
+{
+    const int64_t tick = 8350000, display = 1000000000, deadline = display - 15666666;
+    const int64_t last = display - 4 * tick;
+    CHECK_EQ(rl_fg_timeline_slot(last, deadline - 1, tick, 30, display, deadline), display);
+    CHECK_EQ(rl_fg_timeline_slot(last, deadline, tick, 30, display, deadline), display + tick);
+    CHECK_EQ(rl_fg_timeline_slot(last, deadline + 3 * MS, tick, 30, display, deadline), display + tick);
+    CHECK_EQ(rl_fg_timeline_slot(last, deadline + tick, tick, 30, display, deadline), display + 2 * tick);
+}
+
+TEST(framegen_timeline_does_not_drift_from_the_panel_over_a_thousand_slots)
+{
+    const int64_t tick = 8350000, start = 1000000000;
+    int64_t last = 0;
+    for (int64_t i = 0; i < 1000; i++) {
+        int64_t display = start + i * tick * 4;
+        int64_t now = display - 23 * MS;
+        int64_t measured = rl_fg_observed_tick(8440750, display - 8 * tick, display - 4 * tick);
+        last = rl_fg_timeline_slot(last, now, measured, 30, display - 4 * tick, display - 4 * tick - 12 * MS);
+        CHECK_EQ(last, display);
+    }
+}
+
+TEST(framegen_android_rejects_stale_targets_and_tracks_only_live_divisible_timelines)
+{
+    const int64_t now = 1000000000, tick = 8350469;
+    rl_fg_target slots[] = { { 100, now + 2 * tick, now }, { 105, now + 3 * tick, now + tick },
+                             { 109, now + 4 * tick, now + 2 * tick } };
+    CHECK(!rl_fg_target_for(NULL, 0, now, 0));
+
+    CHECK(!rl_fg_target_for(slots, 3, now, now + 4 * tick));
+    CHECK(rl_fg_target_for(slots, 3, now, 0) == &slots[1]);
+    CHECK(rl_fg_target_for(slots, 3, now + tick, now + 4 * tick) == &slots[2]);
+    CHECK(!rl_fg_target_for(slots, 3, now, now + 5 * tick));
+    CHECK(!rl_fg_target_for(slots, 3, now + 2 * tick, 0));
+}
+
+TEST(framegen_android_keeps_the_previous_targets_grid_whatever_the_arrival_phase)
+{
+    const int64_t tick = 8350469, prev = 1000000000, lead = 15666666;
+    rl_fg_target slots[7];
+    for (int i = 0; i < 7; i++)
+        slots[i] = (rl_fg_target){ 100 + i, prev + (i + 1) * tick, prev + (i + 1) * tick - lead };
+
+    int64_t deadline = slots[3].deadline;
+    for (int64_t ahead = tick; ahead >= 1; ahead -= tick / 4)
+        CHECK(rl_fg_target_after(slots, 7, deadline - ahead, prev, 4 * tick) == &slots[3]);
+
+    CHECK(!rl_fg_target_after(slots, 7, deadline - tick - 1, prev, 4 * tick));
+
+    CHECK(rl_fg_target_after(slots, 7, deadline + 1, prev, 4 * tick) == &slots[4]);
+    CHECK(rl_fg_target_after(slots, 7, deadline + 2 * MS, prev, 4 * tick) == &slots[4]);
+
+    CHECK(!rl_fg_target_after(slots, 7, deadline - 1, 0, 4 * tick));
+    CHECK(!rl_fg_target_after(slots, 1, deadline - 1, prev, 4 * tick));
+}
+
 TEST(framegen_vblank_or_variable_refresh)
 {
     const int64_t mhz[] = { 164960, 144000, 120000, 60000 };
@@ -145,6 +390,15 @@ TEST(framegen_off_never_drops_a_game_frame_on_a_fixed_display)
             }
             CHECK_EQ(shown, game);
         }
+}
+
+TEST(framegen_off_uses_a_divisor_only_within_half_a_percent)
+{
+    const int64_t frame = 20 * MS;
+    CHECK_EQ(rl_fg_display_period(frame, 4975000, 1, false), 19900000);
+    CHECK_EQ(rl_fg_display_period(frame, 4974999, 1, false), 0);
+    CHECK_EQ(rl_fg_display_period(frame, 5025000, 1, false), 20100000);
+    CHECK_EQ(rl_fg_display_period(frame, 5025001, 1, false), 0);
 }
 
 TEST(framegen_fixed_display_has_one_interval_across_game_frame_boundaries)

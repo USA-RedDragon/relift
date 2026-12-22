@@ -20,11 +20,7 @@ use crate::layers::{Layers, compile_layers};
 use crate::settings::Settings;
 use crate::ui::Ui;
 
-/// The optimization of lifted code in a dev build (`relift run`); a release
-/// build uses [`crate::build::RELEASE_LIFTED_OPT`]. Every access is a bus
-/// call, so the lifted bodies are a small part of a run, and -O0 compiles
-/// fastest.
-const LIFTED_OPT: &str = "-O0";
+use relift_cli_defaults::GBA_LIFTED_OPT as LIFTED_OPT;
 
 /// The ROM's file name in the import directory.
 const ROM_FILE: &str = "rom.gba";
@@ -128,20 +124,18 @@ pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxEr
     Ok(())
 }
 
-fn project_rom() -> Result<(Vec<u8>, String, String), BoxError> {
-    let text = std::fs::read_to_string("relift.toml").map_err(|e| format!("relift.toml: {e}"))?;
-    let t: toml::Table = text.parse().map_err(|e| format!("relift.toml: {e}"))?;
+pub(crate) fn check_original() -> Result<(), BoxError> {
+    project_rom().map(drop)
+}
+
+fn project_rom() -> Result<(Vec<u8>, String, PathBuf), BoxError> {
+    let t = crate::cartridge::manifest()?;
     let g = t.get("game").ok_or("relift.toml has no [game]")?;
     let s = |k: &str| g.get(k).and_then(|v| v.as_str()).map(String::from);
-    let dir = PathBuf::from(s("import_dir").ok_or("relift.toml has no game.import_dir")?);
-    let path = dir.join(ROM_FILE);
-    let rom = std::fs::read(&path)
-        .map_err(|e| format!("{}: {e}; run relift import again", path.display()))?;
-    Ok((
-        rom,
-        s("title").unwrap_or_default(),
-        s("rom").unwrap_or_default(),
-    ))
+    let input = crate::cartridge::Input::read(g, ROM_FILE, None)?;
+    input.verify(&input.bytes)?;
+    let rom = input.bytes;
+    Ok((rom, s("title").unwrap_or_default(), input.source))
 }
 
 /// `relift build` of the Game Boy Advance project in the working directory,
@@ -162,8 +156,13 @@ pub fn build(
     build_for(settings, mods, release, target, false, ui)
 }
 
-pub(crate) fn build_wasi(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
-    build_for(settings, &[], true, None, true, ui).map(|_| ())
+pub(crate) fn build_wasi(
+    settings: &Settings,
+    mods: &[PathBuf],
+    release: bool,
+    ui: &mut Ui,
+) -> Result<(), BoxError> {
+    build_for(settings, mods, release, None, true, ui).map(|_| ())
 }
 
 fn build_for(
@@ -174,7 +173,9 @@ fn build_for(
     wasi: bool,
     ui: &mut Ui,
 ) -> Result<Built, BoxError> {
-    let (rom, project_title, rom_path) = project_rom()?;
+    let (rom, project_title, source) = project_rom()?;
+    let save_marker = wasi.then(|| crate::wasm_c::save_marker("gba", &rom));
+    let rom_path = source.to_string_lossy();
     let (rom, hack, mods_section) = crate::mods::rom::patched(rom, mods, true, ui, false)?;
     let (name, host_out) = crate::build::project_out(settings)?;
     let host_out = if wasi {
@@ -205,10 +206,11 @@ fn build_for(
         )
     ));
     let row = ui.row("rom");
-    ui.begin(row, "analyze");
     let hints = rom_hints(&crate::hints::read(Path::new("relift.toml"))?);
-    let report =
-        relift_gba_analyze::analyze_with(&rom, &hints).map_err(|e| format!("analyze: {e}"))?;
+    let report = crate::ui::discover(ui, row, "analyze", "in ROM", |_| {
+        relift_gba_analyze::analyze_with(&rom, &hints)
+    })
+    .map_err(|e| format!("analyze: {e}"))?;
     ui.done(
         row,
         Line::new().text(format!(
@@ -225,7 +227,20 @@ fn build_for(
     }
     relift_cache::write_if_changed(&out.join("unresolved.txt"), notes.as_bytes())?;
     ui.begin(row, "lift");
-    let lifted = relift_gba::program::lift(&rom, &report, relift_switch_formats::sha256(&rom));
+    const ROM_BASE: u64 = 0x0800_0000;
+    let mods = crate::mods::guest::read_project(crate::mods::cpus::ARM32, &["rom"])?;
+    let hook_src = |entry, insts: &[(u64, bool)]| {
+        mods.hooks_of(entry, insts, &|m, off| {
+            (m == "rom" && off < rom.len() as u64).then(|| ROM_BASE + off)
+        })
+    };
+    let lifted = relift_gba::program::lift_with_hooks(
+        &rom,
+        &report,
+        relift_switch_formats::sha256(&rom),
+        (!mods.is_empty()).then_some(&hook_src as relift_emit::HookSource<'_>),
+    );
+    mods.check_placed()?;
     let mut files = Vec::new();
     let outputs = std::iter::once(&lifted.output).chain(&lifted.variants);
     for (k, output) in outputs.enumerate() {
@@ -286,42 +301,55 @@ fn build_for(
     } else if cross.is_some() {
         ("", "battery.sav")
     } else {
-        (rom_path.as_str(), "")
+        (rom_path.as_ref(), "")
     };
     for (n, text) in [
         ("rom.c", relift_gba::program::rom_c(&rom)),
         (
             "program.c",
-            relift_gba::program::program_c(&relift_gba::program::Program {
-                title: &title,
-                rom_path,
-                save,
-                entry,
-                variant_units: lifted.variants.len(),
-                ram: &lifted.ram,
-            }),
+            relift_gba::program::program_c_with_mods(
+                &relift_gba::program::Program {
+                    title: &title,
+                    rom_path,
+                    save,
+                    entry,
+                    variant_units: lifted.variants.len(),
+                    ram: &lifted.ram,
+                },
+                !mods.is_empty(),
+            ),
         ),
     ] {
         let path = cdir.join(n);
         relift_cache::write_if_changed(&path, text.as_bytes())?;
         prog.push(path);
     }
-    if wasi {
+    let mut game_settings = crate::game_settings::read(Path::new("relift.toml"))?;
+    game_settings.extend(mods.settings());
+    mods.check_settings(&game_settings)?;
+    prog.extend(mods.write_program_units(&cdir, &[("rom".into(), ROM_BASE)], false)?);
+    if let Some(save_marker) = save_marker {
+        prog.push(crate::wasm_c::write_settings(&cdir, &game_settings)?);
+        let path = cdir.join("wasm_save_id.c");
+        relift_cache::write_if_changed(&path, save_marker.as_bytes())?;
+        prog.push(path);
         let Some(exe) = compile_wasi(settings, (&out, &files, &prog))? else {
             ui.summary(&Line::new().text(crate::wasm_c::stopped_at_c(&out)));
             return Ok(Built {
                 exe: PathBuf::new(),
-                source: PathBuf::from(rom_path),
+                source,
                 title,
                 cross: None,
+                screenfx_llvm: false,
             });
         };
         ui.summary(&Line::new().text(format!("output: {}", exe.display())));
         return Ok(Built {
             exe,
-            source: PathBuf::from(rom_path),
+            source,
             title,
             cross: None,
+            screenfx_llvm: false,
         });
     }
     let mut ports = relift_input::native_ports("gba")?;
@@ -330,7 +358,8 @@ fn build_for(
     {
         ports.add_port(t)?;
     }
-    let game_settings = crate::game_settings::read(Path::new("relift.toml"))?;
+    let mut mods_section = mods_section;
+    mods_section.bundled = mods.bundled_keys();
     let mut doc = crate::info::handheld_document(
         &title,
         &rom,
@@ -361,7 +390,7 @@ fn build_for(
             .as_bytes(),
     )?;
     prog.push(settings_c);
-    compile(
+    let screenfx_llvm = compile(
         settings,
         &out,
         &cdir,
@@ -383,57 +412,66 @@ fn build_for(
     ui.summary(&Line::new().text(format!("  output: {}", exe.display())));
     Ok(Built {
         exe,
-        source: PathBuf::from(rom_path),
+        source,
         title: label,
         cross,
+        screenfx_llvm,
     })
 }
 
 /// The program for `wasm32-wasip1`: the lifted units, the Game Boy Advance
 /// machine and the ARM32 layer with the single-CPU WASI frame host in place
 /// of the window, audio and settings layers.
+pub(crate) const WASI_RUNTIME: crate::wasm_c::RuntimePlan = crate::wasm_c::RuntimePlan {
+    include: &[
+        "core",
+        "core/include",
+        "cpus/arm32",
+        "cpus/arm32/include",
+        "guests/gba",
+        "guests/gba/ppu",
+        "guests/gba/run",
+        "guests/gba/run/include",
+    ],
+    sources: &[
+        "core/desc.c",
+        "core/dispatch.c",
+        "core/crash.c",
+        "core/sched.c",
+        "core/sync.c",
+        "core/finish.c",
+        "core/thread.c",
+        "cpus/arm32/arm32.c",
+        "cpus/arm32/cp15.c",
+        "guests/gba/run/cpu.c",
+        "host/wasm/gba.c",
+    ],
+    globs: &[
+        "guests/gba/*.c",
+        "guests/gba/ppu/*.c",
+        "guests/gba/bios/*.c",
+    ],
+};
+
 fn compile_wasi(
     settings: &Settings,
     (out, lifted, prog): (&Path, &[PathBuf], &[PathBuf]),
 ) -> Result<Option<PathBuf>, BoxError> {
-    let runtime = crate::build::runtime_dir(settings);
+    if !crate::wasm_c::can_compile() {
+        return Ok(None);
+    }
+    let runtime = crate::build::runtime_dir(settings)?;
     let exe = std::env::current_dir()?.join("program.wasm");
     let built = crate::wasm_c::compile(
         settings,
         &runtime,
         &crate::wasm_c::Program {
+            host: crate::wasm_c::Host::Console,
             out,
             exe: &exe,
             lifted,
             prog,
-            include: &[
-                "core",
-                "core/include",
-                "cpus/arm32",
-                "cpus/arm32/include",
-                "guests/gba",
-                "guests/gba/ppu",
-                "guests/gba/run",
-                "guests/gba/run/include",
-            ],
-            sources: &[
-                "core/desc.c",
-                "core/dispatch.c",
-                "core/crash.c",
-                "core/sched.c",
-                "core/sync.c",
-                "core/finish.c",
-                "core/thread.c",
-                "cpus/arm32/arm32.c",
-                "cpus/arm32/cp15.c",
-                "guests/gba/run/cpu.c",
-                "host/wasm/gba.c",
-            ],
-            globs: &[
-                "guests/gba/*.c",
-                "guests/gba/ppu/*.c",
-                "guests/gba/bios/*.c",
-            ],
+            runtime: &WASI_RUNTIME,
         },
     )?;
     Ok(built.then_some(exe))
@@ -470,7 +508,7 @@ fn compile(
     prog: &[PathBuf],
     (release, cross): (bool, Option<&cross::Build>),
     ui: &mut Ui,
-) -> Result<(), BoxError> {
+) -> Result<bool, BoxError> {
     compile_layers(
         settings,
         out,

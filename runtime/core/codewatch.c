@@ -75,6 +75,16 @@ static unsigned log2u(uint64_t v)
     return s;
 }
 
+static int install_watch(void)
+{
+#if !defined(_WIN32)
+    const char *log = getenv("RELIFT_SELF_WRITE_LOG");
+    if (log && *log && g_self_log < 0)
+        g_self_log = open(log, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+#endif
+    return rl_fault_installed() && !rl_fault_add_hook(rl_cw_fault) ? -1 : 0;
+}
+
 int rl_cw_init(rl_vm *vm)
 {
     if (vm && vm->slot) {
@@ -102,29 +112,111 @@ int rl_cw_init(rl_vm *vm)
         }
     }
     pthread_mutex_unlock(&g_lock);
-#if !defined(_WIN32)
-    const char *log = getenv("RELIFT_SELF_WRITE_LOG");
-    if (rc == 0 && log && *log && g_self_log < 0)
-        g_self_log = open(log, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
-#endif
-    if (rc == 0 && rl_fault_installed() && !rl_fault_add_hook(rl_cw_fault))
-        rc = -1;
-    return rc;
+    return rc == 0 ? install_watch() : rc;
 }
 
 /** @brief The chunk of guest page p, allocating it when make is set (normal context, g_lock held). */
-static cw_chunk *chunk_of(uint64_t p, bool make)
+static cw_chunk *chunk_in(cw_chunk **chunks, uint64_t count, uint64_t p, bool make)
 {
     uint64_t c = p / CHUNK_PAGES;
-    if (c >= g_nchunks)
+    if (c >= count)
         return NULL;
-    cw_chunk *ck = __atomic_load_n(&g_chunks[c], __ATOMIC_ACQUIRE);
+    cw_chunk *ck = __atomic_load_n(&chunks[c], __ATOMIC_ACQUIRE);
     if (!ck && make) {
         ck = calloc(1, sizeof *ck);
         if (ck)
-            __atomic_store_n(&g_chunks[c], ck, __ATOMIC_RELEASE);
+            __atomic_store_n(&chunks[c], ck, __ATOMIC_RELEASE);
     }
     return ck;
+}
+
+static cw_chunk *chunk_of(uint64_t p, bool make) { return chunk_in(g_chunks, g_nchunks, p, make); }
+
+struct rl_startup_watch {
+    rl_startup *tx;
+    rl_vm *vm;
+    rl_cw_verify_fn *verify;
+    uint64_t shift, count, watched;
+    cw_chunk **chunks;
+};
+
+static _Thread_local rl_startup_watch *applying;
+
+static void release_watch(void *data)
+{
+    rl_startup_watch *w = data;
+    for (uint64_t i = 0; i < w->count; i++)
+        free(w->chunks[i]);
+    free(w->chunks);
+    free(w);
+}
+
+static void publish_watch(void *data)
+{
+    rl_startup_watch *w = data;
+    pthread_mutex_lock(&g_lock);
+    cw_chunk **old = g_chunks;
+    uint64_t count = g_nchunks;
+    g_chunks = w->chunks;
+    g_nchunks = w->count;
+    g_page_shift = w->shift;
+    g_base = w->vm->base;
+    memset(&g_stats, 0, sizeof g_stats);
+    __atomic_store_n(&g_watched, w->watched, __ATOMIC_RELEASE);
+    rl_cw_set_verify(w->verify);
+    __atomic_store_n(&g_vm, w->vm, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&g_lock);
+    w->chunks = old;
+    w->count = count;
+    release_watch(w);
+}
+
+rl_startup_watch *rl_startup_watch_begin(rl_startup *tx, rl_vm *vm, rl_cw_verify_fn *verify)
+{
+    if (!tx || tx != rl_startup_current() || !vm || vm->slot || install_watch() != 0)
+        goto failed;
+    rl_startup_watch *w = calloc(1, sizeof *w);
+    if (!w)
+        goto failed;
+    w->tx = tx;
+    w->vm = vm;
+    w->verify = verify;
+    w->shift = log2u(vm->guest_page);
+    w->count = (vm->size >> w->shift) / CHUNK_PAGES + 1;
+    w->chunks = calloc(w->count, sizeof *w->chunks);
+    if (!w->chunks || rl_startup_defer(tx, publish_watch, release_watch, w) != 0) {
+        free(w->chunks);
+        free(w);
+        goto failed;
+    }
+    return w;
+failed:
+    rl_startup_reject(tx);
+    return NULL;
+}
+
+int rl_startup_watch_file(rl_startup_watch *w, uint64_t addr, uint64_t size)
+{
+    if (!w || w->tx != rl_startup_current())
+        return -1;
+    if (!size || ((addr | size) & (w->vm->guest_page - 1)) || !rl_vm_contains(w->vm, addr, size) ||
+        rl_dispatch_keep_range(addr, size) != 0)
+        return rl_startup_reject(w->tx);
+    for (uint64_t p = addr >> w->shift; p < (addr + size) >> w->shift; p++) {
+        cw_chunk *ck = chunk_in(w->chunks, w->count, p, true);
+        if (!ck)
+            return rl_startup_reject(w->tx);
+        uint8_t *flags = &ck->flags[p % CHUNK_PAGES];
+        if (!*flags)
+            w->watched++;
+        *flags = E_FILE | E_PRISTINE | E_WATCHED;
+    }
+    uint64_t mask = w->vm->host_page - 1;
+    uint64_t first = addr & ~mask, end = (addr + size + mask) & ~mask;
+    applying = w;
+    int rc = rl_vm_host_reapply(w->vm, first, end - first);
+    applying = NULL;
+    return rc == 0 ? 0 : rl_startup_reject(w->tx);
 }
 
 /** @brief Resets the host protection of the host pages over guest [addr, addr+size) to the policy (vm.c). */
@@ -394,6 +486,15 @@ bool rl_cw_fault(const rl_fault *f)
 
 bool rl_cw_host_masked(const rl_vm *vm, uint64_t addr, uint64_t size)
 {
+    if (applying && applying->vm == vm) {
+        for (uint64_t a = addr & ~(vm->guest_page - 1); a < addr + size; a += vm->guest_page) {
+            uint64_t p = a >> applying->shift;
+            cw_chunk *ck = chunk_in(applying->chunks, applying->count, p, false);
+            if (ck && (ck->flags[p % CHUNK_PAGES] & E_WATCHED))
+                return true;
+        }
+        return false;
+    }
     if (__atomic_load_n(&g_vm, __ATOMIC_ACQUIRE) != vm || !__atomic_load_n(&g_watched, __ATOMIC_ACQUIRE))
         return false;
     uint64_t end = addr + size;

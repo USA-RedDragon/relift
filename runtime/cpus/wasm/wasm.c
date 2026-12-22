@@ -254,6 +254,12 @@ void rl_wasm_table_copy(rl_ctx *c, uint64_t dt, uint64_t st, uint64_t d, uint64_
     memmove(&c->tables[dt].e[d], &c->tables[st].e[s], (size_t)n * sizeof(rl_wasm_elem));
 }
 
+void rl_wasm_table_fill(rl_ctx *c, uint64_t t, uint64_t d, uint64_t v, uint64_t n, uint64_t external)
+{
+    for (uint64_t i = 0; i < n; i++)
+        rl_wasm_table_set(c, t, d + i, v, external);
+}
+
 rl_ctx *rl_wasm_new(const rl_wasm_module *m, uint8_t **mem) { return create(m, m->mem_min, m->mem_max, mem); }
 
 rl_ctx *rl_wasm_new_import(const rl_wasm_module *m, uint64_t pages, uint64_t max_pages, uint8_t **mem)
@@ -420,7 +426,7 @@ rl_wasm_waiter *rl_wasm_wait_async(uint8_t *mem, uint64_t a, uint32_t expected, 
     unsigned b = bucket(mem, a);
     waiter *w = calloc(1,sizeof *w);
     if (!w)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("wasm", "could not allocate a memory waiter at offset %llu", (unsigned long long)a);
     w->addr = (uint64_t)(uintptr_t)(mem+a);
     w->bucket = b;
     w->wake = wake;

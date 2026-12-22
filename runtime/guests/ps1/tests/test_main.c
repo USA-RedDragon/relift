@@ -2,6 +2,7 @@
  * @brief The lifted runner through shared window, audio, input and SIO APIs.
  */
 #include "runner.h"
+#include "cards.h"
 #include "pacing_test.h"
 #include "ps1_int.h"
 #include "ps1main.h"
@@ -28,6 +29,10 @@ static struct fixture {
     uint64_t time[3], elapsed_ns, hold_ns;
     uint32_t simulated_frames, dropped, resume_fill;
     uint16_t pad[2][2];
+    uint8_t analog_poll[4][9];
+    bool analog, audio_saw_pad;
+    uint16_t button_samples[16];
+    bool noisy_tail;
     int16_t first[4];
     bool red, pause_on_close, bios, bios_zeroed, saving, pal;
 } f;
@@ -103,10 +108,29 @@ static void window_present(rl_window *w, const uint8_t *rgb, uint32_t width, uin
         in.pads[0].buttons = 1u << RL_BTN_SOUTH;
         in.pads[1].buttons = 1u << RL_BTN_EAST;
     }
+    if (f.analog && f.presents != 3u) {
+        in.pads[0].buttons |= (1u << RL_BTN_GUIDE) | (1u << RL_BTN_LEFT_STICK) | (1u << RL_BTN_RIGHT_STICK);
+        in.pads[0].rx = -32767;
+        in.pads[0].ry = 32767;
+        in.pads[0].lx = 1000;
+        in.pads[0].ly = -32767;
+    }
+    if (f.analog && f.simulated_frames && f.presents <= 16) {
+        static const unsigned button[] = {
+            RL_BTN_BACK, RL_BTN_LEFT_STICK, RL_BTN_RIGHT_STICK, RL_BTN_START,
+            RL_BTN_DPAD_UP, RL_BTN_DPAD_RIGHT, RL_BTN_DPAD_DOWN, RL_BTN_DPAD_LEFT,
+            RL_BTN_LEFT_TRIGGER, RL_BTN_RIGHT_TRIGGER, RL_BTN_LEFT_SHOULDER, RL_BTN_RIGHT_SHOULDER,
+            RL_BTN_NORTH, RL_BTN_EAST, RL_BTN_SOUTH, RL_BTN_WEST
+        };
+        unsigned bit = f.presents - 1;
+        in.pads[0].buttons = bit == 8 || bit == 9 ? 0 : 1u << button[bit];
+        in.pads[0].lt = bit == 8 ? 128 : 127;
+        in.pads[0].rt = bit == 9 ? 128 : 127;
+    }
     rl_input_publish(&in);
     if (simulated_ns)
         f.elapsed_ns = simulated_ns - 1u;
-    if (f.presents == (f.simulated_frames ? f.simulated_frames : 4u)) {
+    if (f.presents == (f.simulated_frames ? f.simulated_frames : f.analog ? 6u : 4u)) {
         if (f.pause_on_close)
             rl_menu_open(RL_MENU_PAUSE, false);
         rl_window_emit(w, RL_WINDOW_CLOSE);
@@ -143,6 +167,13 @@ static void audio_write(rl_audio_out *out, const int16_t *pcm, uint32_t n)
     (void)out;
     if (!f.audio_frames && n >= 2)
         memcpy(f.first, pcm, sizeof f.first);
+    if (f.analog && f.presents == 1) {
+        rl_ps1_run *run = rl_ps1_run_current();
+        f.audio_saw_pad = run && run->m->sio.pad[0].analog && run->m->sio.pad[0].sticks[3] == 255;
+    }
+    for (uint32_t i = 0; i < n; i++)
+        if (f.audio_frames + i >= 2 && (pcm[2 * i] || pcm[2 * i + 1]))
+            f.noisy_tail = true;
     f.audio_frames += n;
 }
 static const rl_audio_backend audio = {
@@ -150,18 +181,25 @@ static const rl_audio_backend audio = {
     .pause = audio_pause, .write = audio_write
 };
 
-static uint16_t pad_read(rl_ps1_run *run, unsigned pad)
+static void pad_poll(rl_ps1_run *run, unsigned pad, uint8_t *out, unsigned n)
 {
     rl_ps1 *m = run->m;
     rl_ps1_write(m, 0x1F80104Au, 2, 0x0003u | (pad ? 0x2000u : 0u));
-    static const uint8_t send[] = {1, 0x42, 0, 0, 0};
-    uint32_t v[5];
-    for (unsigned i = 0; i < 5; i++) {
+    static const uint8_t send[9] = {1, 0x42};
+    for (unsigned i = 0; i < n; i++) {
+        uint32_t v = 0;
         rl_ps1_write(m, 0x1F801040u, 1, send[i]);
         rl_sched_stall(run->k, 1400);
-        rl_ps1_read(m, 0x1F801040u, 1, &v[i]);
+        rl_ps1_read(m, 0x1F801040u, 1, &v);
+        out[i] = (uint8_t)v;
     }
     rl_ps1_write(m, 0x1F80104Au, 2, 0);
+}
+
+static uint16_t pad_read(rl_ps1_run *run, unsigned pad)
+{
+    uint8_t v[5];
+    pad_poll(run, pad, v, sizeof v);
     return v[1] == 0x41 && v[2] == 0x5A ? (uint16_t)(v[3] | v[4] << 8) : 0;
 }
 
@@ -171,6 +209,110 @@ static uint32_t call_pad_bios(rl_ctx *c, uint8_t *mem, uint32_t fn)
     c->r[31] = c->pc;
     rl_dispatch_miss(c, mem);
     return c->r[2];
+}
+
+TEST(bu_init_sets_errno_to_badf)
+{
+    const rl_guest_desc guest = {.name = "ps1", .page_size = 0x1000, .address_bits = 32, .tick_hz = 33868800};
+    CHECK_EQ(rl_core_init(&guest, rl_r3000a_cpu()), 0);
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    rl_ps1_run run;
+    const rl_ps1_exe exe = {0};
+    CHECK_EQ(rl_ps1_run_init(&run, m, &exe), 0);
+    uint8_t *mem = rl_ps1_ram(m);
+    run.c->pc = 0xB0;
+    CHECK_EQ(call_pad_bios(run.c, mem, 0x54), 0u);
+    run.c->pc = 0xA0;
+    CHECK_EQ(call_pad_bios(run.c, mem, 0x70), 0u);
+    run.c->pc = 0xB0;
+    CHECK_EQ(call_pad_bios(run.c, mem, 0x54), 9u);
+    CHECK_EQ(call_pad_bios(run.c, mem, 0x54), 9u);
+    rl_ps1_run_free(&run);
+    rl_ps1_destroy(m);
+}
+
+TEST(card_bios_rejects_stale_backing_before_creating_a_file)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "ps1-bios-XXXXXX"));
+    char path[4096];
+    int n = snprintf(path, sizeof path, "%s/card.mcr", dir.path);
+    CHECK(n > 0 && (size_t)n < sizeof path);
+    const rl_guest_desc guest = {.name = "ps1", .page_size = 0x1000, .address_bits = 32, .tick_hz = 33868800};
+    CHECK_EQ(rl_core_init(&guest, rl_r3000a_cpu()), 0);
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    rl_ps1_cards *cards = rl_ps1_cards_open(m, path, NULL);
+    CHECK(cards != NULL);
+    FILE *fout = fopen(path, "wb");
+    CHECK(fout != NULL);
+    CHECK_EQ(fclose(fout), 0);
+    rl_ps1_run run;
+    const rl_ps1_exe exe = {0};
+    CHECK_EQ(rl_ps1_run_init(&run, m, &exe), 0);
+    uint8_t *mem = rl_ps1_ram(m);
+    memcpy(mem + 0x3000, "bu00:test", sizeof "bu00:test");
+    run.c->pc = 0xB0;
+    run.c->r[4] = 0x80003000u;
+    run.c->r[5] = 0x10200u;
+    CHECK_EQ(call_pad_bios(run.c, mem, 0x32), UINT32_MAX);
+    CHECK_EQ(call_pad_bios(run.c, mem, 0x54), 5u);
+    CHECK_EQ(rl_ps1_card_writes(m, 0), 0u);
+    rl_ps1_run_free(&run);
+    rl_ps1_cards_close(cards);
+    rl_ps1_destroy(m);
+}
+
+TEST(card_bios_get_error_checks_live_descriptors)
+{
+    const rl_guest_desc guest = {.name = "ps1", .page_size = 0x1000, .address_bits = 32, .tick_hz = 33868800};
+    CHECK_EQ(rl_core_init(&guest, rl_r3000a_cpu()), 0);
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    uint8_t data[RL_PS1_CARD_SIZE];
+    rl_ps1_card_format(data);
+    rl_ps1_set_card(m, 0, data);
+    rl_ps1_run run;
+    const rl_ps1_exe exe = {0};
+    CHECK_EQ(rl_ps1_run_init(&run, m, &exe), 0);
+    uint8_t *mem = rl_ps1_ram(m);
+    memcpy(mem + 0x3000, "bu00:test", sizeof "bu00:test");
+    run.c->pc = 0xB0;
+    run.c->r[4] = 0x80003000u;
+    run.c->r[5] = 0x10200u;
+    uint32_t fd = call_pad_bios(run.c, mem, 0x32);
+    CHECK(fd >= 2u && fd < 16u);
+    run.c->r[4] = fd;
+    CHECK_EQ(call_pad_bios(run.c, mem, 0x55), 0u);
+    CHECK_EQ(call_pad_bios(run.c, mem, 0x36), fd);
+    CHECK_EQ(call_pad_bios(run.c, mem, 0x55), UINT32_MAX);
+    run.c->r[4] = UINT32_MAX;
+    CHECK_EQ(call_pad_bios(run.c, mem, 0x55), UINT32_MAX);
+    rl_ps1_run_free(&run);
+    rl_ps1_destroy(m);
+}
+
+TEST(ps1_run_free_detaches_devices_at_the_last_guest_cycle)
+{
+    const rl_guest_desc guest = {.name = "ps1", .page_size = 0x1000, .address_bits = 32, .tick_hz = 33868800};
+    CHECK_EQ(rl_core_init(&guest, rl_r3000a_cpu()), 0);
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m != NULL);
+    rl_ps1_run run;
+    const rl_ps1_exe exe = {.pc = 0x80010000u};
+    CHECK_EQ(rl_ps1_run_init(&run, m, &exe), 0);
+    rl_sched_stall(run.k, 1234);
+    uint64_t final_cycle = ps1_now(m);
+    CHECK_EQ(final_cycle, 1234u);
+    rl_ps1_run_free(&run);
+    bool detached = !m->s && !m->k;
+    uint64_t last = m->now;
+    rl_ps1_run_free(&run);
+    rl_ps1_destroy(m);
+    CHECK(detached);
+    CHECK_EQ(last, final_cycle);
+    CHECK(rl_thread_current() == NULL);
 }
 
 static uint16_t bios_pad(const uint8_t *buf)
@@ -234,7 +376,7 @@ static uint64_t program(rl_ctx *c, uint8_t *mem)
     rl_ps1_write(m, 0x1F80104Eu, 2, 0x0088u);
     if (f.simulated_frames)
         simulated_ns = 1;
-    uint32_t limit = f.simulated_frames ? f.simulated_frames + 1u : 5u;
+    uint32_t limit = f.simulated_frames ? f.simulated_frames + 1u : f.analog ? 7u : 5u;
     for (unsigned i = 0; i < limit; i++) {
         // Do not overshoot the event by a whole frame, or skip device events.
         for (unsigned step = 0; step < 100000 && rl_ps1_vblanks(m) <= i; step++) {
@@ -244,6 +386,10 @@ static uint64_t program(rl_ctx *c, uint8_t *mem)
         }
         if (i == 0 && f.saving && !write_cards(run))
             return rl_pend_exit_process(c, 98);
+        if (f.analog && f.simulated_frames && i >= 1 && i <= 16)
+            f.button_samples[i - 1] = m->sio.pad[0].buttons;
+        if (f.analog && i >= 1 && i <= 4)
+            pad_poll(run, 0, f.analog_poll[i - 1], sizeof f.analog_poll[0]);
         if (i == 1 || i == 2) {
             f.pad[i - 1][0] = f.bios ? bios_pad(mem + 0x3000) : pad_read(run, 0);
             f.pad[i - 1][1] = f.bios ? bios_pad(mem + 0x3040) : pad_read(run, 1);
@@ -252,11 +398,12 @@ static uint64_t program(rl_ctx *c, uint8_t *mem)
     return rl_pend_exit_process(c, 82);
 }
 
-static int run_fixture_with_options(bool pause, bool bios, const char *save_dir, bool pal, uint32_t queued,
-                                    uint32_t simulated_frames, uint64_t hold_ns)
+static int run_fixture_config(bool pause, bool bios, const char *save_dir, bool pal, uint32_t queued,
+                              uint32_t simulated_frames, uint64_t hold_ns, bool analog)
 {
     memset(&f, 0, sizeof f);
     f.pause_on_close = pause;
+    f.analog = analog;
     f.bios = bios;
     f.saving = save_dir != NULL;
     f.pal = pal;
@@ -301,6 +448,12 @@ static int run_fixture_with_options(bool pause, bool bios, const char *save_dir,
     return status;
 }
 
+static int run_fixture_with_options(bool pause, bool bios, const char *save_dir, bool pal, uint32_t queued,
+                                    uint32_t simulated_frames, uint64_t hold_ns)
+{
+    return run_fixture_config(pause, bios, save_dir, pal, queued, simulated_frames, hold_ns, false);
+}
+
 static int run_fixture(bool pause, bool bios)
 {
     return run_fixture_with_options(pause, bios, NULL, false, 0, 0, 0);
@@ -308,15 +461,52 @@ static int run_fixture(bool pause, bool bios)
 
 #ifdef RL_PS1_TEST_WRAP_SAVE
 static unsigned interrupted_saves;
-rl_file_save_result __real_rl_file_save_end(rl_file_save *save, bool ok);
-rl_file_save_result __wrap_rl_file_save_end(rl_file_save *save, bool ok);
-rl_file_save_result __wrap_rl_file_save_end(rl_file_save *save, bool ok)
+static bool swap_stage;
+static char swapped_path[4096];
+rl_file_save_result __real_rl_file_save_end_checked(rl_file_save *save, bool ok, const rl_file_save_guard *guard);
+rl_file_save_result __wrap_rl_file_save_end_checked(rl_file_save *save, bool ok, const rl_file_save_guard *guard);
+rl_file_save_result __wrap_rl_file_save_end_checked(rl_file_save *save, bool ok, const rl_file_save_guard *guard)
 {
+    if (swap_stage) {
+        swap_stage = false;
+        if (strlen(save->tmp) >= sizeof swapped_path || unlink(save->tmp))
+            abort();
+        strcpy(swapped_path, save->tmp);
+        FILE *other = fopen(swapped_path, "wbx");
+        if (!other || fputc(0x55, other) == EOF || fclose(other))
+            abort();
+    }
     if (f.saving && interrupted_saves++ == 0) {
         fprintf(stderr, "quit request before atomic replace: %s\n", save->path);
         rl_quit_request(143);
     }
-    return __real_rl_file_save_end(save, ok);
+    return __real_rl_file_save_end_checked(save, ok, guard);
+}
+
+TEST(ps1_card_save_leaves_another_writers_stage_alone)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "ps1-stage-XXXXXX"));
+    char path[4096];
+    int n = snprintf(path, sizeof path, "%s/card.mcr", dir.path);
+    CHECK(n > 0 && (size_t)n < sizeof path);
+    rl_ps1 *m = rl_ps1_create();
+    CHECK(m);
+    rl_ps1_cards *cards = rl_ps1_cards_open(m, path, NULL);
+    CHECK(cards);
+    uint8_t sector[128] = {0xAA};
+    CHECK(rl_ps1_card_write_sector(m, 0, 60, sector));
+    swap_stage = true;
+    CHECK(!rl_ps1_cards_flush(cards));
+    CHECK(!swap_stage);
+    CHECK(access(path, F_OK) != 0);
+    FILE *other = fopen(swapped_path, "rb");
+    CHECK(other);
+    CHECK_EQ(fgetc(other), 0x55);
+    CHECK_EQ(fclose(other), 0);
+    CHECK(rl_ps1_cards_flush(cards));
+    rl_ps1_cards_close(cards);
+    rl_ps1_destroy(m);
 }
 
 TEST(ps1_main_quit_during_close_commits_both_cards)
@@ -377,6 +567,26 @@ TEST(ps1_main_presents_on_vblank_feeds_audio_maps_both_pads_and_closes)
     CHECK_EQ(f.pad[1][1], 0xFFFFu);
 }
 
+/**
+ * coverage: ps1/modes sio.pad.host
+ */
+TEST(ps1_main_samples_dualshock_before_audio_and_toggles_only_on_press)
+{
+    CHECK_EQ(run_fixture_config(false, false, NULL, false, 0, 0, 0, true), 0);
+    CHECK_EQ(f.analog_poll[0][1], 0x73u);
+    CHECK_EQ(f.analog_poll[0][3], 0xf9u);
+    CHECK_EQ(f.analog_poll[0][5], 0x00u);
+    CHECK_EQ(f.analog_poll[0][6], 0x00u);
+    CHECK_EQ(f.analog_poll[0][7], 0x80u);
+    CHECK_EQ(f.analog_poll[0][8], 0xffu);
+    CHECK_EQ(f.analog_poll[1][1], 0x73u);
+    CHECK_EQ(f.analog_poll[2][1], 0x73u);
+    CHECK_EQ(f.analog_poll[2][3], 0xffu);
+    CHECK_EQ(f.analog_poll[2][5], 0x80u);
+    CHECK_EQ(f.analog_poll[3][1], 0x41u);
+    CHECK(f.audio_saw_pad);
+}
+
 TEST(ps1_main_paces_pal_at_50_hz)
 {
     CHECK_EQ(run_fixture_with_options(false, false, NULL, true, 0, 0, 0), 0);
@@ -415,6 +625,21 @@ TEST(ps1_progressive_ntsc_pal_switches_preserve_fractional_phase)
 }
 
 #ifdef RL_PS1_TEST_WRAP_CLOCK
+TEST(ps1_main_maps_each_pad_button_and_separates_trigger_depths)
+{
+    CHECK_EQ(run_fixture_config(false, false, NULL, false, 0, 18, 0, true), 0);
+    for (unsigned i = 0; i < 16; i++)
+        CHECK_EQ(f.button_samples[i], 1u << i);
+}
+
+TEST(ps1_main_streams_silence_after_the_two_seed_frames_at_the_guest_rate)
+{
+    CHECK_EQ(run_fixture_with_options(false, false, NULL, false, 0, 60, 0), 0);
+    CHECK(!f.noisy_tail);
+    uint64_t frames = 60ull * 6825 * 263 * 44100 / (2u * 53693175u);
+    CHECK(f.audio_frames >= frames - 1 && f.audio_frames <= frames + 3);
+}
+
 TEST(ps1_main_progressive_ntsc_does_not_outpace_the_audio_device)
 {
     enum { frames = PACING_TEST_FRAMES };

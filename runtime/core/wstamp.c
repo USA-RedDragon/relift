@@ -173,8 +173,10 @@ void rl_wstamp_resolve(rl_wstamp *w, uint64_t addr, uint64_t size)
     if (!w->pending || !pages_of(w, addr, size, &first, &end))
         return;
     for (uint64_t p = first; p < end; ++p)
-        if (w->pending[p].land && !land_page(w, p))
-            abort(); /* A previously protected mapping cannot be restored. */
+        if (w->pending[p].land && !land_page(w, p)) {
+            rl_emergency_report("cannot restore a protected guest mapping after a write stamp");
+            abort();
+        }
 }
 
 bool rl_wstamp_defer(rl_wstamp *w, uint64_t addr, uint64_t size, void (*land)(void *), void *user)

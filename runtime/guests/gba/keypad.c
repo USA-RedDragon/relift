@@ -7,11 +7,24 @@
  */
 #include "gba_int.h"
 
+#include <relift/pad.h>
 #include <relift/ports.h>
 
 enum { KEY_COUNT = 10, KEY_MASK = 0x3FF, CNT_MASK = 0xC3FF, CNT_IRQ = 0x4000, CNT_AND = 0x8000 };
 
 static const char *const key_names[KEY_COUNT] = {"a", "b", "select", "start", "right", "left", "up", "down", "r", "l"};
+
+/** @brief Publishes the keys the game reads as the pad hooks see it (select and start as minus and plus). */
+static void publish(const gba_keypad *k)
+{
+    static const uint32_t map[KEY_COUNT] = {RL_PAD_A,     RL_PAD_B,    RL_PAD_MINUS, RL_PAD_PLUS, RL_PAD_RIGHT,
+                                            RL_PAD_LEFT, RL_PAD_UP,   RL_PAD_DOWN,  RL_PAD_R,    RL_PAD_L};
+    rl_pad_state s = {.connected = true};
+    for (unsigned i = 0; i < KEY_COUNT; i++)
+        if (k->keys & (1u << i))
+            s.buttons |= map[i];
+    rl_pad_publish(0, &s);
+}
 
 static bool condition(const gba_keypad *k)
 {
@@ -25,6 +38,7 @@ static bool condition(const gba_keypad *k)
 
 static void evaluate(rl_gba *g, uint64_t now)
 {
+    publish(&g->pad);
     if (condition(&g->pad))
         gba_irq_set(g, RL_GBA_IRQ_KEYPAD, now);
 }
@@ -143,6 +157,7 @@ void rl_gba_keypad_use_ports(rl_gba *g)
 {
     g->pad.manual = false;
     g->pad.sampled_once = false;
+    publish(&g->pad);
     repost(g, gba_now(g));
 }
 

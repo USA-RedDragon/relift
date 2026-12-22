@@ -160,7 +160,7 @@ static bool random_option(const char *name, uint32_t fallback, uint32_t *out)
 TEST(nvn_random_streams)
 {
     const char *path = getenv("NVN_RANDOM_OUT");
-    if (!path)
+    if (!T_PREREQUISITE("NVN_RANDOM_OUT is unset", path != NULL))
         return;
     uint32_t seed, first, count, worker, mask, dump, scenario, completion;
     CHECK(random_option("NVN_RANDOM_COMPLETION_AT", UINT32_MAX, &completion));
@@ -233,7 +233,7 @@ TEST(nvn_random_streams)
         nvn_diff_stream(index);
         nvn_vk_chunk_force_due((key & 3) == 0);
         if (verbose)
-            fprintf(stderr, "seed=%#x index=%u keep=%#x chunk=%d\n", seed, index, keep, (key & 3) == 0);
+            t_note("seed=%#x index=%u keep=%#x chunk=%d\n", seed, index, keep, (key & 3) == 0);
         if (k) {
             CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, cb, heap, 0, 0x4000), RET);
             CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
@@ -411,7 +411,7 @@ TEST(nvn_random_streams)
                 "dispatch", "dispatch", "scissor", "enable", "bind", "barrier", "query", "clear"
             };
             if (verbose)
-                fprintf(stderr, "  %2u %-12s arg=%#x\n", i, names[op], arg);
+                t_note("  %2u %-12s arg=%#x\n", i, names[op], arg);
             switch (op) {
             case 0: case 1: case 2:
                 CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArrays, cb, 4, (arg & 1) * 6, (arg & 2) ? 6 : 3), RET);

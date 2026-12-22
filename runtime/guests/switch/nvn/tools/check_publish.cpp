@@ -152,6 +152,7 @@ int main(int argc, char **argv)
                                        "nvn_texset_log_publish",
                                        "nvn_texset_publish_uses",
                                        "nvn_vk_publish_idle_image",
+                                       "publish_resident_write",
                                        "rctx_publish_state",
                                        "rl_frame_program_ran",
                                        "slot_busy_owner"};

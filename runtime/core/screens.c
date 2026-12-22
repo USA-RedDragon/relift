@@ -145,7 +145,7 @@ typedef struct output {
 static struct {
     uint32_t sizes[RL_SCREENS][2];
     uint32_t touch;
-    bool declared;
+    bool declared, desktop_secondary, desktop_attempted;
     output out[2];
 } S;
 
@@ -226,8 +226,7 @@ static rl_screens_layout swapped(rl_screens_layout l)
     }
 }
 
-static void draw(output *o, rl_window *win, const rl_screens_config *cfg, int content,
-                 const rl_screens_frame frames[RL_SCREENS])
+static void place(output *o, rl_window *win, const rl_screens_config *cfg, int content)
 {
     uint32_t pw, ph;
     rl_window_size(win, &pw, &ph);
@@ -244,6 +243,18 @@ static void draw(output *o, rl_window *win, const rl_screens_config *cfg, int co
     } else {
         rl_screens_plan(S.sizes, l, content, ph > pw, &o->plan);
     }
+    o->win = win;
+    o->drawn = true;
+    rl_window_set_fit(win, !cfg->integer_scale);
+}
+
+static void draw(output *o, const rl_screens_frame frames[RL_SCREENS], rl_screens_draw_fn *custom, void *user)
+{
+    rl_screens_frame picture[RL_SCREENS] = {0};
+    if (frames)
+        memcpy(picture, frames, sizeof picture);
+    if (custom && custom(o->win, &o->plan, picture, user))
+        return;
     size_t need = (size_t)o->plan.width * o->plan.height * 3u;
     if (need > o->cap) {
         uint8_t *g = realloc(o->rgb, need);
@@ -252,17 +263,18 @@ static void draw(output *o, rl_window *win, const rl_screens_config *cfg, int co
         o->rgb = g;
         o->cap = need;
     }
-    o->win = win;
-    o->drawn = true;
-    rl_screens_compose(&o->plan, frames, o->rgb);
-    rl_window_set_fit(win, !cfg->integer_scale);
+    rl_screens_compose(&o->plan, picture, o->rgb);
+    rl_window_present_rgb(o->win, o->rgb, o->plan.width, o->plan.height);
 }
 
-void rl_screens_present(rl_window *main, const rl_screens_config *cfg, const rl_screens_frame frames[RL_SCREENS])
+static void present(rl_window *main, const rl_screens_config *cfg, const rl_screens_frame frames[RL_SCREENS],
+                    rl_screens_draw_fn *custom, void *user)
 {
     if (!S.declared || !main)
         return;
-    uint32_t count = cfg->displays == RL_SCREENS_DISPLAYS_SINGLE ? 0 : rl_window_display_count();
+    bool split = cfg->displays != RL_SCREENS_DISPLAYS_SINGLE;
+    bool desktop = split && cfg->secondary_title && main->b && main->b->open_secondary;
+    uint32_t count = !split ? 0 : desktop ? 1 : rl_window_display_count();
     rl_screens_displays dsp = cfg->displays;
     if (cfg->swap && dsp == RL_SCREENS_DISPLAYS_AUTO)
         dsp = RL_SCREENS_DISPLAYS_SWAPPED;
@@ -270,21 +282,43 @@ void rl_screens_present(rl_window *main, const rl_screens_config *cfg, const rl_
         dsp = RL_SCREENS_DISPLAYS_AUTO;
     int second = rl_screens_content(dsp, 1, count);
     output *o1 = &S.out[1];
-    if (second == NO_WINDOW && o1->win) {
+    if (o1->win && (second == NO_WINDOW || S.desktop_secondary != desktop ||
+                    (desktop && __atomic_load_n(&o1->win->close_requested, __ATOMIC_ACQUIRE)))) {
         rl_window_close_display(o1->win);
         o1->win = NULL;
         o1->drawn = false;
-    } else if (second != NO_WINDOW && !o1->win) {
-        o1->win = rl_window_open_display(0);
     }
-    if (o1->win && second != NO_WINDOW) {
-        draw(o1, o1->win, cfg, second, frames);
-        rl_window_present_rgb(o1->win, o1->rgb, o1->plan.width, o1->plan.height);
+    if (!desktop)
+        S.desktop_attempted = false;
+    if (second != NO_WINDOW && !o1->win) {
+        if (!desktop) {
+            o1->win = rl_window_open_display(0);
+        } else if (!S.desktop_attempted) {
+            S.desktop_attempted = true;
+            o1->win = rl_window_open_secondary(main, cfg->secondary_title, S.sizes[second][0], S.sizes[second][1]);
+        }
+        S.desktop_secondary = desktop;
+    }
+    if (o1->win) {
+        place(o1, o1->win, cfg, second);
+        draw(o1, frames, custom, user);
+    } else {
+        count = 0;
     }
     output *o0 = &S.out[0];
-    draw(o0, main, cfg, rl_screens_content(dsp, 0, count), frames);
+    place(o0, main, cfg, rl_screens_content(dsp, 0, count));
     rl_touchpad_set_picture(o0->plan.width, o0->plan.height, rl_post_integer(!cfg->integer_scale));
-    rl_window_present_rgb(main, o0->rgb, o0->plan.width, o0->plan.height);
+    draw(o0, frames, custom, user);
+}
+
+void rl_screens_present(rl_window *main, const rl_screens_config *cfg, const rl_screens_frame frames[RL_SCREENS])
+{
+    present(main, cfg, frames, NULL, NULL);
+}
+
+void rl_screens_present_custom(rl_window *main, const rl_screens_config *cfg, rl_screens_draw_fn *draw, void *user)
+{
+    present(main, cfg, NULL, draw, user);
 }
 
 static bool on_touch_screen(const output *o, uint32_t x, uint32_t y, rl_screens_pen *pen)
@@ -317,6 +351,12 @@ rl_screens_pen rl_screens_touch(rl_window *main, const rl_input_snapshot *s)
     }
     const output *o1 = &S.out[1];
     if (o1->win) {
+        if (S.desktop_secondary && !rl_touchpad_wanted() && (s->pointer.buttons & (1u << RL_PTR_LEFT))) {
+            uint32_t fx, fy;
+            if (rl_window_frame_point(o1->win, s->pointer.x, s->pointer.y, &fx, &fy) &&
+                on_touch_screen(o1, fx, fy, &pen))
+                return pen;
+        }
         rl_window_touch t[4];
         uint32_t n = rl_window_touches(o1->win, t, 4);
         for (uint32_t i = 0; i < n; i++) {

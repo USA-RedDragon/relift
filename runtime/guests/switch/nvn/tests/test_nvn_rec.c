@@ -24,8 +24,25 @@
 static struct {
     uint64_t h;
     uint64_t calls, at_end, off_thread, draws, barriers;
+    uint32_t last_set_count;
     pthread_t main;
 } drv;
+
+TEST(nvn_rec_drain_summary_orders_frequent_causes_and_excludes_rare_ones)
+{
+    uint64_t now[VKG_COUNT + 16] = { 0 }, before[VKG_COUNT + 16] = { 0 };
+    now[VKG_vkCmdDraw] = 30;
+    now[VKG_vkCmdDrawIndexed] = 225;
+    before[VKG_vkCmdDrawIndexed] = 105;
+    now[VKG_vkCmdDispatch] = 90;
+    now[VKG_vkCmdFillBuffer] = 60;
+    now[VKG_vkCmdCopyBuffer] = 29;
+    char summary[640];
+    nvn_rec_drain_summary(summary, sizeof summary, now, before);
+    CHECK(!strcmp(summary, "vkCmdDrawIndexed 0.4, vkCmdDispatch 0.3, vkCmdFillBuffer 0.2, vkCmdDraw 0.1"));
+    nvn_rec_drain_summary(summary, sizeof summary, now, now);
+    CHECK(!summary[0]);
+}
 
 static void mix(const void *p, size_t n)
 {
@@ -73,6 +90,7 @@ static void f_bind_sets(VkCommandBuffer cb, VkPipelineBindPoint at, VkPipelineLa
                         const VkDescriptorSet *sets, uint32_t nd, const uint32_t *dyn)
 {
     note(9);
+    drv.last_set_count = n;
     MIX(cb), MIX(at), MIX(l), MIX(first);
     mix(sets, n * sizeof *sets);
     mix(dyn, nd * sizeof *dyn);
@@ -235,6 +253,31 @@ static void *background_dispatch(void *arg)
     return NULL;
 }
 
+TEST(nvn_recorder_publishes_image_writes_only_on_adoption)
+{
+    nvn_rctx *rc = nvn_vk_rctx_new();
+    CHECK(rc);
+    vimg image = { 0 };
+    nvn_vk_rctx_use(rc);
+    nvn_vk_written(&image);
+    nvn_vk_rctx_use(NULL);
+    CHECK(!nvn_vk_rctx_failed(rc, NULL));
+    CHECK_EQ(image.drawn, 0u);
+    nvn_vk_rctx_use(rc);
+    nvn_vk_range_fail("discard the speculative write");
+    nvn_vk_rctx_use(NULL);
+    nvn_vk_rctx_adopt(rc);
+    CHECK_EQ(image.drawn, 0u);
+    nvn_vk_rctx_copy(rc, NULL);
+    nvn_vk_rctx_use(rc);
+    nvn_vk_written(&image);
+    nvn_vk_rctx_use(NULL);
+    nvn_vk_rctx_adopt(rc);
+    CHECK(image.drawn != 0);
+    CHECK_EQ(image.written, image.drawn);
+    nvn_vk_rctx_free(rc);
+}
+
 TEST(nvn_only_encoded_commands_separate_producer_barriers)
 {
     static const struct {
@@ -269,8 +312,8 @@ TEST(nvn_only_encoded_commands_separate_producer_barriers)
         nvn_vk_barrier(cb);
         CHECK_EQ(nvn_vk_calls[id] - stats, 1u);
         if (drv.barriers - before != 1) {
-            fprintf(stderr, "%s %s: %llu barriers, expected one\n", sources[i].thread, vkg_cmds[id].name,
-                    (unsigned long long)(drv.barriers - before));
+            t_note("%s %s: %llu barriers, expected one\n", sources[i].thread, vkg_cmds[id].name,
+                   (unsigned long long)(drv.barriers - before));
             failures++;
         }
     }
@@ -737,6 +780,69 @@ TEST(nvn_recorder_hands_the_batch_back_before_an_external_capture)
     g.fns = saved;
 }
 
+
+TEST(nvn_external_compute_pass_disturbs_guest_bindings)
+{
+    vkf_fns saved = g.fns;
+    VkCommandBuffer saved_cb = g.cb;
+    install();
+    memset(&drv, 0, sizeof drv);
+    drv.main = pthread_self();
+    nvn_rec_test_mode(0, true);
+    g.cb = (VkCommandBuffer)H(0x99);
+    nvn_dyn_reset();
+    VkPipelineBindPoint at = VK_PIPELINE_BIND_POINT_COMPUTE;
+    VkPipelineLayout layout = (VkPipelineLayout)H(0x700);
+    VkPipeline pipe = (VkPipeline)H(0x300);
+    VkDescriptorSet sets[] = { (VkDescriptorSet)H(1), (VkDescriptorSet)H(2), (VkDescriptorSet)H(3) };
+    uint32_t push = 42;
+    nvn_cmd_bind_pipeline(at, pipe);
+    nvn_cmd_bind_sets(at, layout, 0, 3, sets);
+    nvn_cmd_push(layout, VK_SHADER_STAGE_COMPUTE_BIT, sizeof push, &push);
+    nvn_rec_external(g.cb);
+    f_bind_pipeline(g.cb, at, (VkPipeline)H(0x301));
+    f_bind_sets(g.cb, at, (VkPipelineLayout)H(0x701), 0, 1, sets, 0, NULL);
+    uint64_t made = drv.calls;
+    sets[0] = (VkDescriptorSet)H(4);
+    sets[1] = (VkDescriptorSet)H(5);
+    nvn_cmd_bind_pipeline(at, pipe);
+    nvn_cmd_bind_sets(at, layout, 0, 3, sets);
+    nvn_cmd_push(layout, VK_SHADER_STAGE_COMPUTE_BIT, sizeof push, &push);
+    CHECK_EQ(drv.last_set_count, 3u);
+    CHECK_EQ(drv.calls, made + 3);
+    nvn_dyn_reset();
+    g.cb = saved_cb;
+    nvn_rec_test_mode(-1, true);
+    g.fns = saved;
+}
+
+TEST(nvn_incompatible_upper_set_bind_invalidates_the_cached_lower_set)
+{
+    vkf_fns saved = g.fns;
+    VkCommandBuffer saved_cb = g.cb;
+    install();
+    memset(&drv, 0, sizeof drv);
+    drv.main = pthread_self();
+    nvn_rec_test_mode(0, true);
+    g.cb = (VkCommandBuffer)H(0x99);
+    nvn_dyn_reset();
+    VkPipelineBindPoint at = VK_PIPELINE_BIND_POINT_COMPUTE;
+    VkPipelineLayout a = (VkPipelineLayout)H(0x700), b = (VkPipelineLayout)H(0x701);
+    VkDescriptorSet sets[] = { (VkDescriptorSet)H(1), (VkDescriptorSet)H(2) };
+    nvn_cmd_bind_sets(at, a, 0, 1, sets);
+    nvn_cmd_bind_sets(at, a, 1, 1, sets + 1);
+    nvn_cmd_bind_sets(at, a, 0, 1, sets);
+    CHECK_EQ(drv.calls, 2u);
+    nvn_cmd_bind_sets(at, b, 1, 1, sets + 1);
+    nvn_cmd_bind_sets(at, a, 0, 1, sets);
+    CHECK_EQ(drv.calls, 4u);
+    nvn_cmd_bind_sets(at, a, 0, 1, sets);
+    CHECK_EQ(drv.calls, 4u);
+    nvn_dyn_reset();
+    g.cb = saved_cb;
+    nvn_rec_test_mode(-1, true);
+    g.fns = saved;
+}
 
 TEST(nvn_recorder_owns_draw_buffer_writes_even_for_wide_sets)
 {
@@ -1547,6 +1653,98 @@ TEST(nvn_recorder_refuses_alias_sync_before_mutating_image)
     nvn_vk_rctx_free(rc);
 }
 
+static unsigned worker_queries, depth_calls;
+static struct depth_call {
+    VkCommandBuffer cb;
+    VkImage image;
+    VkImageLayout layout;
+    uint32_t count;
+    VkClearDepthStencilValue clear;
+    VkImageSubresourceRange range;
+} depth_trace[4];
+
+static void depth_properties(VkPhysicalDevice phys, VkFormat format, VkFormatProperties *out)
+{
+    (void)phys;
+    worker_queries += nvn_vk_range_worker();
+    *out = (VkFormatProperties){0};
+    if (format == VK_FORMAT_S8_UINT)
+        out->optimalTilingFeatures = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;
+}
+
+static void capture_depth(VkCommandBuffer cb, VkImage image, VkImageLayout layout, const VkClearDepthStencilValue *clear,
+                          uint32_t count, const VkImageSubresourceRange *range)
+{
+    if (depth_calls < 4) {
+        struct depth_call *call = &depth_trace[depth_calls];
+        call->cb = cb;
+        call->image = image;
+        call->layout = layout;
+        call->count = count;
+        call->clear = *clear;
+        call->range = *range;
+    }
+    depth_calls++;
+}
+
+TEST(nvn_recorder_depth_variants_match_serial_without_worker_queries)
+{
+    vkf_fns saved = g.fns;
+    VkPhysicalDevice phys = g.phys;
+    VkCommandBuffer saved_cb = g.cb;
+    nvn_rctx *rc = nvn_vk_rctx_new();
+    nvn_rec_seg *seg = nvn_rec_seg_new();
+    CHECK(rc && seg);
+    install();
+    SET(vkGetPhysicalDeviceFormatProperties, depth_properties);
+    SET(vkCmdClearDepthStencilImage, capture_depth);
+    g.phys = (VkPhysicalDevice)H(0x21);
+    g.cb = (VkCommandBuffer)H(0x22);
+    nvn_vk_probe_depth_variants();
+    depth_calls = worker_queries = 0;
+    memset(depth_trace, 0, sizeof depth_trace);
+    VkFormat formats[4];
+    bool joined = false;
+    for (unsigned worker = 0; worker < 2; worker++) {
+        nvn_rec_test_mode(worker, true);
+        nvn_rec_start(g.cb);
+        if (worker) {
+            nvn_vk_rctx_copy(rc, NULL);
+            nvn_rec_seg_reset(seg, g.cb);
+            nvn_vk_rctx_use(rc);
+            nvn_rec_seg_begin(seg);
+        }
+        for (unsigned i = 0; i < 2; i++) {
+            VkImageSubresourceRange range = { 0, 0, 1, i, 1 };
+            formats[2 * worker + i] = nvn_vk_format(i ? 0x33 : 0x31, &range.aspectMask);
+            VkClearDepthStencilValue clear = { 0.25f, 17 + i };
+            VK(vkCmdClearDepthStencilImage)(g.cb, (VkImage)H(0x23 + i), VK_IMAGE_LAYOUT_GENERAL, &clear, 1, &range);
+        }
+        if (worker) {
+            nvn_rec_seg_end();
+            nvn_vk_rctx_use(NULL);
+            joined = !nvn_vk_rctx_failed(rc, NULL) && nvn_rec_seg_calls(seg) == 2 && nvn_rec_seg_join(seg);
+        }
+        VK(vkEndCommandBuffer)(g.cb);
+    }
+    nvn_rec_test_mode(-1, true);
+    g.cb = saved_cb;
+    g.phys = phys;
+    g.fns = saved;
+    nvn_vk_probe_depth_variants();
+    nvn_rec_seg_free(seg);
+    nvn_vk_rctx_free(rc);
+    CHECK_EQ(worker_queries, 0u);
+    CHECK(joined);
+    CHECK_EQ(depth_calls, 4u);
+    CHECK_EQ(formats[0], VK_FORMAT_S8_UINT);
+    CHECK_EQ(formats[1], VK_FORMAT_D32_SFLOAT_S8_UINT);
+    CHECK_EQ(depth_trace[0].range.aspectMask, VK_IMAGE_ASPECT_STENCIL_BIT);
+    CHECK_EQ(depth_trace[1].range.aspectMask, VK_IMAGE_ASPECT_STENCIL_BIT | VK_IMAGE_ASPECT_DEPTH_BIT);
+    CHECK(!memcmp(formats, formats + 2, 2 * sizeof *formats));
+    CHECK(!memcmp(depth_trace, depth_trace + 2, 2 * sizeof *depth_trace));
+}
+
 static void status_draw(VkCommandBuffer cb, VkBuffer buf, VkDeviceSize off, uint32_t count, uint32_t stride)
 {
     (void)buf;
@@ -1599,7 +1797,7 @@ TEST(nvn_recorder_refusal_after_draw_mesh_status)
     g.cb = saved_cb;
     nvn_rec_test_mode(-1, true);
     g.fns = saved;
-    fprintf(stderr, "mesh before=%u local=%u,%u owner=%u,%u joined=%u\n", before, local[0], local[1], owner[0], owner[1], after);
+    t_note("mesh before=%u local=%u,%u owner=%u,%u joined=%u\n", before, local[0], local[1], owner[0], owner[1], after);
     CHECK_EQ(owner[0], before);
     CHECK_EQ(owner[1], before);
     CHECK_EQ(local[0], before + 1);

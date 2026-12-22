@@ -9,6 +9,9 @@
  * synthetic.
  */
 #include "cpu.h"
+#include "crash.h"
+#include "n64_int.h"
+#include "n64main.h"
 #include "runner.h"
 
 #include <stddef.h>
@@ -100,6 +103,58 @@ static uint64_t main_fn(rl_ctx *c, uint8_t *mem)
     return RL_OK;
 }
 
+static void check_failed_code_init(bool bad_map)
+{
+    rl_units_reset();
+    CHECK_EQ(rl_core_init(&test_guest, rl_mips_cpu()), 0);
+    const uint64_t pc = K0(0x1000);
+    rl_fn_info first_info = {pc, pc, 4, 0, main_fn, "first", "first"};
+    rl_fn_info second_info = {pc + 4, pc + 4, 4, 0, boot_fn, "second", "second"};
+    rl_fn_map first_map = {RL_FN_MAP_VERSION, 1, &first_info, "first", "first", pc, NULL, NULL};
+    rl_fn_map second_map = {bad_map ? 0 : RL_FN_MAP_VERSION, 1, &second_info, "second", "second", pc + 4, NULL, NULL};
+    const rl_fn_map *first_maps[] = {&first_map}, *second_maps[] = {&second_map};
+    rl_unit first = {.abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .name = "first",
+                     .image_id = {1}, .map_count = 1, .maps = first_maps};
+    rl_unit second = {.abi_version = bad_map ? RL_ABI_VERSION : 0, .ctx_size = sizeof(rl_ctx),
+                      .name = "second", .map_count = 1, .maps = second_maps};
+    const rl_unit *units[] = {&first, &second};
+    const rl_n64_code code[] = {{.link = pc, .len = 8}, {.link = K1(0x04000000), .len = 4}};
+    uint8_t rom[0x40] = {0x80, 0x37, 0x12, 0x40};
+    rl_n64 *m = rl_n64_create(rom, sizeof rom);
+    CHECK(m != NULL);
+    CHECK_EQ(rl_n64_code_init(m, units, 2, code, 2), -1);
+    rl_fn_hit hit;
+    CHECK(!rl_fn_find_guest(pc, &hit));
+    CHECK(!rl_fn_find_host((uintptr_t)main_fn, &hit));
+    CHECK(rl_dispatch_image() == NULL);
+    CHECK_EQ(rl_dispatch_set(pc, main_fn), -1);
+    CHECK(m->code.units == NULL && m->code.code == NULL);
+    CHECK(m->code.state == NULL && m->code.sp_runs == NULL);
+    CHECK_EQ(m->code.sp_count, 0);
+    second.abi_version = RL_ABI_VERSION;
+    second_map.version = RL_FN_MAP_VERSION;
+    CHECK_EQ(rl_n64_code_init(m, units, 2, code, 2), 0);
+    CHECK(rl_fn_find_guest(pc, &hit) && hit.map == &first_map);
+    CHECK(rl_fn_find_guest(pc + 4, &hit) && hit.map == &second_map);
+    CHECK(rl_dispatch_image() != NULL && rl_dispatch_image()[0] == 1);
+    CHECK_EQ(m->code.sp_count, 1);
+    rl_n64_code_set_stub(m, main_fn);
+    CHECK(rl_dispatch_find(pc) == main_fn);
+    CHECK(rl_n64_code_sp_slot(m, code[1].link) == main_fn);
+    rl_n64_destroy(m);
+    rl_units_reset();
+}
+
+TEST(n64_code_init_rejects_a_later_bad_unit_without_publishing)
+{
+    check_failed_code_init(false);
+}
+
+TEST(n64_code_init_rejects_a_later_bad_map_without_publishing)
+{
+    check_failed_code_init(true);
+}
+
 static uint64_t spin_fn(rl_ctx *c, uint8_t *mem)
 {
     hs.mains++;
@@ -183,6 +238,125 @@ static int boot_with(const rl_fn_entry *fns, uint32_t n, bool dmem)
 }
 
 static int boot(const rl_fn_entry *fns, uint32_t n) { return boot_with(fns, n, false); }
+
+uint32_t test_rsp_ctx_size(void);
+
+#if defined(__linux__)
+static char graphics_path[4096];
+
+static void *record_graphics_path(rl_n64 *m, void *gipa, char *why, size_t cap)
+{
+    (void)m;
+    (void)gipa;
+    (void)why;
+    (void)cap;
+    graphics_path[0] = 0;
+    rl_n64_cache_path(graphics_path, sizeof graphics_path, "rdp-variants.txt");
+    return graphics_path;
+}
+
+static void release_graphics_path(void *opaque) { (void)opaque; }
+
+TEST(n64_graphics_cache_is_keyed_by_contents_not_save_path)
+{
+    CHECK_EQ(boot(fns_main, 1), 0);
+    rl_n64_run_free(&run);
+    rl_n64_destroy(mach);
+    mach = NULL;
+    memcpy(rom, "\x80\x37\x12\x40", 4);
+    const rl_unit *units[] = {&unit};
+    const rl_n64_renderer renderer = {.create = record_graphics_path, .destroy = release_graphics_path};
+    const rl_n64_program p = {.rom = rom, .rom_len = sizeof rom, .units = units, .unit_count = 1,
+                              .code = code, .code_count = 1, .cic = 6102, .entry = 0x80001000u,
+                              .renderer = &renderer};
+    char *argv[] = {"n64-cache-test", "--headless", "--no-audio", "--no-save", NULL};
+    CHECK_EQ(rl_n64_main(&p, 4, argv), 0);
+    CHECK(graphics_path[0] != 0);
+    char first[sizeof graphics_path];
+    memcpy(first, graphics_path, sizeof first);
+    rom[sizeof rom - 1] ^= 1;
+    CHECK_EQ(rl_n64_main(&p, 4, argv), 0);
+    CHECK(graphics_path[0] != 0);
+    CHECK(strcmp(first, graphics_path) != 0);
+}
+
+static bool fail_window, exposed;
+bool __real_rl_rsp_images_ok(const rl_rsp_image *const *, uint32_t, char *, size_t);
+bool __wrap_rl_rsp_images_ok(const rl_rsp_image *const *, uint32_t, char *, size_t);
+bool __wrap_rl_rsp_images_ok(const rl_rsp_image *const *images, uint32_t count, char *why, size_t n)
+{
+    exposed = rl_n64_run_current() != NULL;
+    return __real_rl_rsp_images_ok(images, count, why, n);
+}
+
+int __real_rl_window_main(int (*body)(void *), void *arg);
+int __wrap_rl_window_main(int (*body)(void *), void *arg);
+int __wrap_rl_window_main(int (*body)(void *), void *arg)
+{
+    if (fail_window) {
+        fail_window = false;
+        return 1;
+    }
+    return __real_rl_window_main(body, arg);
+}
+
+TEST(n64_start_can_retry_after_window_failure_with_rsp_maps)
+{
+    const uint64_t pc = K0(0x1000);
+    const rl_fn_info info = {pc, pc, 4, 0, main_fn, "main", "main"};
+    const rl_fn_map map = {RL_FN_MAP_VERSION, 1, &info, "main", "main", pc, NULL, NULL};
+    const rl_fn_map *maps[] = {&map};
+    const rl_unit cpu = {.abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .image_id = {3},
+                         .fn_count = 1, .fns = fns_main, .map_count = 1, .maps = maps};
+    const rl_unit *units[] = {&cpu};
+    const rl_fn_info audio = {4, 4, 4, 0, boot_fn, "audio", "audio"};
+    rl_fn_map rsp_map = {RL_FN_MAP_VERSION, 1, &audio, "audio", "audio", 4, NULL, NULL};
+    const rl_fn_map *rsp_maps[] = {&rsp_map};
+    const rl_unit rsp = {.abi_version = RL_ABI_VERSION, .ctx_size = test_rsp_ctx_size(), .map_count = 1, .maps = rsp_maps};
+    const rl_rsp_image image = {.unit = &rsp};
+    const rl_rsp_image *images[] = {&image};
+    rom[0x3e] = 'E';
+    const rl_n64_code segment = {0, 0, 0x1000, 8, pc, fnv(rom + 0x1000, 8)};
+    const rl_n64_program p = {.rom = rom, .rom_len = sizeof rom, .units = units, .unit_count = 1,
+                              .code = &segment, .code_count = 1, .rsp = images, .rsp_count = 1,
+                              .title = "startup", .cic = 6102, .entry = 0x80001000u};
+    char *args[] = {"n64", "--headless", "--no-audio", "--no-save"};
+    fail_window = true;
+    CHECK_EQ(rl_n64_main(&p, 4, args), 1);
+    CHECK(!fail_window);
+    rl_fn_hit hit;
+    CHECK(!rl_dispatch_find(pc) && !rl_dispatch_image() && !rl_fn_find_guest(4, &hit) && !rl_fn_find_guest(pc, &hit));
+    rsp_map.version = 0;
+    CHECK_EQ(rl_n64_main(&p, 4, args), 1);
+    CHECK(!exposed && !rl_n64_run_current() && !rl_thread_current());
+    CHECK(!rl_dispatch_find(pc) && !rl_dispatch_image() && !rl_fn_find_guest(4, &hit) && !rl_fn_find_guest(pc, &hit));
+    CHECK_EQ(rl_dispatch_set(pc, main_fn), -1);
+    rsp_map.version = RL_FN_MAP_VERSION;
+    CHECK_EQ(rl_n64_main(&p, 4, args), 0);
+    CHECK(rl_dispatch_image() && rl_dispatch_find(pc) && rl_fn_find_guest(pc, &hit) && rl_fn_find_guest(4, &hit));
+}
+#endif
+
+TEST(n64_run_reports_the_unit_with_a_malformed_rsp_function_map)
+{
+    CHECK(boot(fns_main, 1) == 0);
+    rl_fn_map map = {0, 0, NULL, "bad-map", "bad-map", 0, NULL, NULL};
+    const rl_fn_map *maps[] = {&map};
+    const rl_unit rsp_unit = {.abi_version = RL_ABI_VERSION, .ctx_size = test_rsp_ctx_size(), .name = "audio-ucode",
+                              .map_count = 1, .maps = maps};
+    const rl_rsp_image image = {.unit = &rsp_unit};
+    const rl_rsp_image *images[] = {&image};
+    char why[128];
+    CHECK_EQ(rl_n64_run_rsp(&run, images, 1, why, sizeof why), -1);
+    CHECK(strstr(why, "audio-ucode") != NULL && strstr(why, "malformed function map") != NULL);
+    CHECK(run.rsp == NULL);
+    map.version = RL_FN_MAP_VERSION;
+    CHECK_EQ(rl_n64_run_rsp(&run, images, 1, why, sizeof why), 0);
+    CHECK(run.rsp != NULL);
+    rl_n64_run_free(&run);
+    rl_n64_destroy(mach);
+    rl_units_reset();
+}
 
 TEST(n64_run_boots_with_the_registers_the_boot_code_leaves)
 {

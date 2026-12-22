@@ -9,6 +9,7 @@
 #include "n64.h"
 #include "n64_int.h"
 
+#include <relift/settings.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -300,6 +301,36 @@ static size_t file_size(const char *base, const char *ext)
     size_t n = (size_t)ftell(f);
     fclose(f);
     return n;
+}
+
+TEST(n64_save_path_preserves_root_precedence_and_stem)
+{
+    static const struct {
+        const char *rom, *base;
+    } cases[] = {{"game.z64", "./game"}, {"/roms/Game.v1.z64", "/roms/Game.v1"}, {"/game", "/game"},
+                 {"roms\\.hidden", "roms/.hidden"}, {"roms\\.hidden.n64", "roms/.hidden"}};
+    char out[512];
+    rl_settings_declare_runtime();
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        size_t n = strlen(cases[i].base);
+        CHECK(rl_n64_save_path(out, n + 1, cases[i].rom));
+        CHECK(strcmp(out, cases[i].base) == 0);
+        CHECK(!rl_n64_save_path(out, n, cases[i].rom));
+    }
+    CHECK(!rl_n64_save_path(out, sizeof out, NULL));
+    CHECK(!rl_n64_save_path(out, sizeof out, ""));
+    CHECK(!rl_n64_save_path(out, sizeof out, "/roms/"));
+
+    rl_settings_set_app("relift-save-test");
+    char user[4096], want[sizeof user + sizeof "/save/game"];
+    CHECK(rl_settings_user_dir(user, sizeof user, "relift-save-test"));
+    snprintf(want, sizeof want, "%s/save/game", user);
+    CHECK(rl_n64_save_path(out, sizeof out, "/roms/game.z64"));
+    CHECK(strcmp(out, want) == 0);
+    CHECK_EQ(rl_settings_set("save.dir", "/chosen\\\\"), RL_SETTING_OK);
+    CHECK(rl_n64_save_path(out, sizeof out, "/roms/game.z64"));
+    CHECK(strcmp(out, "/chosen/game") == 0);
+    rl_settings_reset();
 }
 
 TEST(n64_the_save_files_hold_only_what_the_game_changed_and_load_back)

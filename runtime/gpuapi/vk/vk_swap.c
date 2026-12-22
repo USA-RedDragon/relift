@@ -56,9 +56,7 @@
 #include <time.h>
 
 #define SWAP_MAX 8u
-#define HOST_MAX 16u
 #define OFFSCREEN_IMAGES 2u
-#define RETIRED_MAX 64u
 #define SWAP_TAG 0x5700000000000000ull
 
 typedef struct shot_resources {
@@ -115,14 +113,13 @@ typedef struct vkf_swap {
     uint32_t next;
     VkSwapchainKHR host;
     uint32_t host_n;
-    VkImage host_img[HOST_MAX];
-    VkDeviceMemory host_mem[HOST_MAX];
+    VkImage *host_img;
+    VkImage offscreen_img[OFFSCREEN_IMAGES];
+    VkDeviceMemory host_mem[OFFSCREEN_IMAGES];
     bool offscreen;
-    VkSemaphore ready[HOST_MAX];
+    VkSemaphore *ready;
     VkExtent2D host_extent;
     VkSurfaceTransformFlagBitsKHR host_hint;
-    VkSemaphore retired[RETIRED_MAX];
-    uint32_t nretired;
     bool stale;
     bool old;
     uint64_t gen;
@@ -427,8 +424,9 @@ static bool capture_drain(vkf_swap *s)
     return true;
 }
 
-static bool wait_all(vkf_swap *s)
+static bool wait_all(void *arg)
 {
+    vkf_swap *s = arg;
     for (uint32_t i = 0; i < s->n; i++)
         if (s->busy[i]) {
             if (vkf_device_result(s->dobj->dev, DFN(s, vkWaitForFences)(s->dev, 1, &s->done[i], VK_TRUE, UINT64_MAX)) != VK_SUCCESS)
@@ -439,19 +437,59 @@ static bool wait_all(vkf_swap *s)
     return true;
 }
 
-static void retire_semaphores(vkf_swap *s)
+static void host_release(vkf_swap *s)
 {
-    for (uint32_t i = 0; i < s->host_n; i++) {
-        if (s->nretired == RETIRED_MAX) {
-            vkf_device_wait_idle(s->dobj->dev, s->fns, s->dev);
-            for (uint32_t j = 0; j < s->nretired; j++)
-                DFN(s, vkDestroySemaphore)(s->dev, s->retired[j], NULL);
-            s->nretired = 0;
-        }
-        s->retired[s->nretired++] = s->ready[i];
-        s->ready[i] = NULL;
+    if (!s->host)
+        return;
+    vkf_overlay_free(s->ov);
+    s->ov = NULL;
+    if (s->again) {
+        DFN(s, vkDestroySemaphore)(s->dev, s->again, NULL);
+        s->again = NULL;
     }
+    vkf_flip_forget(s->host);
+    DFN(s, vkDestroySwapchainKHR)(s->dev, s->host, NULL);
+    for (uint32_t i = 0; i < s->host_n; i++)
+        DFN(s, vkDestroySemaphore)(s->dev, s->ready[i], NULL);
+    free(s->ready);
+    free(s->host_img);
+    s->ready = NULL;
+    s->host_img = NULL;
+    s->host = NULL;
     s->host_n = 0;
+}
+
+static VkResult host_images(vkf_swap *s, VkSwapchainKHR sw, VkImage **out, uint32_t *count)
+{
+    for (;;) {
+        uint32_t n = 0;
+        VkResult r = DFN(s, vkGetSwapchainImagesKHR)(s->dev, sw, &n, NULL);
+        if (r != VK_SUCCESS)
+            return r;
+        if (!n)
+            return VK_ERROR_INITIALIZATION_FAILED;
+        VkImage *images = calloc(n, sizeof *images);
+        if (!images)
+            return VK_ERROR_OUT_OF_HOST_MEMORY;
+        r = DFN(s, vkGetSwapchainImagesKHR)(s->dev, sw, &n, images);
+        if (r == VK_SUCCESS && n) {
+            *out = images;
+            *count = n;
+            return VK_SUCCESS;
+        }
+        free(images);
+        if (r != VK_INCOMPLETE)
+            return r == VK_SUCCESS ? VK_ERROR_INITIALIZATION_FAILED : r;
+    }
+}
+
+static bool host_index_ok(vkf_swap *s, uint32_t index)
+{
+    if (index < s->host_n)
+        return true;
+    rl_log(RL_LOG_ERROR, "vk", "host swapchain acquired image %u of %u", index, s->host_n);
+    s->stale = true;
+    return false;
 }
 
 static VkSurfaceFormatKHR pick_format(vkf_swap *s)
@@ -460,7 +498,7 @@ static VkSurfaceFormatKHR pick_format(vkf_swap *s)
     IFN(s, vkGetPhysicalDeviceSurfaceFormatsKHR)(s->phys, s->hsurf, &n, NULL);
     VkSurfaceFormatKHR *f = calloc(n ? n : 1, sizeof *f);
     if (!f)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("vk", "cannot allocate surface format list");
     IFN(s, vkGetPhysicalDeviceSurfaceFormatsKHR)(s->phys, s->hsurf, &n, f);
     bool srgb = s->format == VK_FORMAT_B8G8R8A8_SRGB || s->format == VK_FORMAT_R8G8B8A8_SRGB ||
                 s->format == VK_FORMAT_A8B8G8R8_SRGB_PACK32;
@@ -518,6 +556,7 @@ static VkResult offscreen_create(vkf_swap *s)
     if (!host[0] || !host[1])
         return VK_NOT_READY;
     offscreen_destroy(s);
+    s->host_img = s->offscreen_img;
     const vkf_dev *d = s->dobj->dev;
     VkImageCreateInfo ii = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
@@ -575,16 +614,7 @@ static void lose(vkf_swap *s)
         s->stale = true;
         return;
     }
-    if (s->ov) {
-        vkf_overlay_free(s->ov);
-        s->ov = NULL;
-    }
-    if (s->host) {
-        vkf_flip_forget(s->host);
-        DFN(s, vkDestroySwapchainKHR)(s->dev, s->host, NULL);
-        s->host = NULL;
-    }
-    retire_semaphores(s);
+    host_release(s);
     s->lost = true;
 }
 
@@ -664,11 +694,9 @@ static VkResult host_create(vkf_swap *s)
     if (!e.width || !e.height)
         return VK_NOT_READY;
     VkSurfaceFormatKHR fmt = pick_format(s);
-    uint32_t count = caps.minImageCount + 1;
+    uint32_t count = caps.minImageCount + (caps.minImageCount != UINT32_MAX);
     if (caps.maxImageCount && count > caps.maxImageCount)
         count = caps.maxImageCount;
-    if (count > HOST_MAX)
-        count = HOST_MAX;
     VkCompositeAlphaFlagBitsKHR alpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     if (!(caps.supportedCompositeAlpha & alpha))
         alpha = (VkCompositeAlphaFlagBitsKHR)(caps.supportedCompositeAlpha & -caps.supportedCompositeAlpha);
@@ -691,10 +719,14 @@ static VkResult host_create(vkf_swap *s)
         .clipped = VK_TRUE,
         .oldSwapchain = s->host,
     };
-    if (s->ov && vkf_device_wait_idle(s->dobj->dev, s->fns, s->dev) != VK_SUCCESS)
-        return VK_NOT_READY;
+    if (s->host) {
+        r = vkf_device_wait_idle(s->dobj->dev, s->fns, s->dev);
+        if (r != VK_SUCCESS)
+            return r;
+    }
     VkSwapchainKHR sw = NULL;
     r = DFN(s, vkCreateSwapchainKHR)(s->dev, &ci, NULL, &sw);
+    host_release(s);
     if (r == VK_ERROR_SURFACE_LOST_KHR || r == VK_ERROR_NATIVE_WINDOW_IN_USE_KHR) {
         lose(s);
         return VK_NOT_READY;
@@ -703,36 +735,33 @@ static VkResult host_create(vkf_swap *s)
         rl_log(RL_LOG_ERROR, "vk", "host swapchain %ux%u: %d", e.width, e.height, r);
         return r;
     }
-    uint32_t n = 0;
-    DFN(s, vkGetSwapchainImagesKHR)(s->dev, sw, &n, NULL);
-    if (n > HOST_MAX)
-        n = HOST_MAX;
-    VkSemaphore ready[HOST_MAX] = { 0 };
+    uint32_t n = 0, made = 0;
+    VkImage *images = NULL;
+    VkSemaphore *ready = NULL;
+    r = host_images(s, sw, &images, &n);
+    if (r == VK_SUCCESS) {
+        ready = calloc(n, sizeof *ready);
+        if (!ready)
+            r = VK_ERROR_OUT_OF_HOST_MEMORY;
+    }
     VkSemaphoreCreateInfo sci = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
-    for (uint32_t i = 0; i < n && r >= 0; i++)
-        r = DFN(s, vkCreateSemaphore)(s->dev, &sci, NULL, &ready[i]);
-    if (r < 0) {
-        rl_log(RL_LOG_ERROR, "vk", "host swapchain semaphore: %d", r);
-        for (uint32_t i = 0; i < n; i++)
-            if (ready[i])
-                DFN(s, vkDestroySemaphore)(s->dev, ready[i], NULL);
+    while (made < n && r == VK_SUCCESS) {
+        r = DFN(s, vkCreateSemaphore)(s->dev, &sci, NULL, &ready[made]);
+        if (r == VK_SUCCESS)
+            made++;
+    }
+    if (r != VK_SUCCESS) {
+        for (uint32_t i = 0; i < made; i++)
+            DFN(s, vkDestroySemaphore)(s->dev, ready[i], NULL);
+        free(ready);
+        free(images);
         DFN(s, vkDestroySwapchainKHR)(s->dev, sw, NULL);
         s->stale = true;
         return r;
     }
-    if (s->ov) {
-        vkf_overlay_free(s->ov);
-        s->ov = NULL;
-    }
-    if (s->host) {
-        vkf_flip_forget(s->host);
-        DFN(s, vkDestroySwapchainKHR)(s->dev, s->host, NULL);
-    }
-    retire_semaphores(s);
     s->host = sw;
-    DFN(s, vkGetSwapchainImagesKHR)(s->dev, sw, &n, s->host_img);
-    for (uint32_t i = 0; i < n; i++)
-        s->ready[i] = ready[i];
+    s->host_img = images;
+    s->ready = ready;
     s->host_n = n;
     s->host_extent = e;
     s->host_hint = caps.currentTransform;
@@ -768,12 +797,26 @@ static bool suboptimal_stale(vkf_swap *s)
                                                       caps.currentExtent.height != s->host_extent.height);
 }
 
+static void capture_release(vkf_swap *s)
+{
+    if (s->cap_ptr)
+        DFN(s, vkUnmapMemory)(s->dev, s->cap_mem);
+    shot_free(s, (shot_resources){ .fence = s->cap_fence, .cb = s->cap_cmd, .buf = s->cap_buf, .mem = s->cap_mem });
+    s->cap_ptr = NULL;
+    s->cap_fence = NULL;
+    s->cap_cmd = NULL;
+    s->cap_buf = NULL;
+    s->cap_mem = NULL;
+    s->cap_img = 0;
+    s->cap_lost = false;
+}
+
 static void swap_free(vkf_swap *s)
 {
     vkf_dev *d = s->dobj->dev;
     bool captured = capture_drain(s);
     bool shot = shot_drain(s);
-    if (s->host || s->nretired || s->host_n || !captured || !shot || !wait_all(s)) {
+    if (s->host || s->host_n || !captured || !shot || !wait_all(s)) {
         /* Shared forwarding substitutes guest-queue idle for device idle.
          * Teardown holds neither queue: get a real all-queue proof here. */
         bool idle = d->shared ? rl_vkdev_wait_idle(rl_vkdev()) == RLVK_SUCCESS
@@ -794,28 +837,14 @@ static void swap_free(vkf_swap *s)
         DFN(s, vkFreeMemory)(s->dev, s->mem[i], NULL);
         DFN(s, vkDestroyFence)(s->dev, s->done[i], NULL);
     }
-    if (s->cap_fence)
-        DFN(s, vkDestroyFence)(s->dev, s->cap_fence, NULL);
-    if (s->cap_buf)
-        DFN(s, vkDestroyBuffer)(s->dev, s->cap_buf, NULL);
-    if (s->cap_mem)
-        DFN(s, vkFreeMemory)(s->dev, s->cap_mem, NULL);
+    capture_release(s);
     if (s->pool)
         DFN(s, vkDestroyCommandPool)(s->dev, s->pool, NULL);
-    vkf_overlay_free(s->ov);
-    if (s->again)
-        DFN(s, vkDestroySemaphore)(s->dev, s->again, NULL);
-    if (s->host) {
-        vkf_flip_forget(s->host);
-        DFN(s, vkDestroySwapchainKHR)(s->dev, s->host, NULL);
-    }
+    host_release(s);
     if (s->hsurf_own)
         VKF_FN(s->gfns, vkDestroySurfaceKHR)(s->inst, s->hsurf, NULL);
     if (s->offscreen)
         offscreen_destroy(s);
-    retire_semaphores(s);
-    for (uint32_t j = 0; j < s->nretired; j++)
-        DFN(s, vkDestroySemaphore)(s->dev, s->retired[j], NULL);
     pthread_mutex_destroy(&s->lock);
     free(s);
 }
@@ -922,14 +951,13 @@ uint64_t vkh_vkCreateSwapchainKHR(rl_ctx *restrict c, uint8_t *mem)
     if (s)
         s->last_k = -1;
     if (!s)
-        rl_finish_exit(RL_EXIT_SOFTWARE);
+        rl_stop("vk", "cannot allocate swapchain state");
     pthread_mutex_init(&s->lock, NULL);
     s->dobj = k.obj;
     s->dev = dev;
     s->fns = k.fns;
     s->phys = k.obj->parent->host;
     s->ifns = k.obj->parent->fns;
-    s->offscreen = vkf_offscreen();
     s->surface = ci->surface;
     s->hsurf = ci->surface;
     s->inst = k.obj->parent->parent->host;
@@ -959,16 +987,26 @@ uint64_t vkh_vkCreateSwapchainKHR(rl_ctx *restrict c, uint8_t *mem)
         }
         if (old->surface == s->surface && old->host) {
             s->host = old->host;
+            s->host_img = old->host_img;
+            s->ready = old->ready;
+            s->host_n = old->host_n;
+            s->ov = old->ov;
+            s->again = old->again;
             old->host = NULL;
-            retire_semaphores(old);
+            old->host_img = NULL;
+            old->ready = NULL;
+            old->host_n = 0;
+            old->ov = NULL;
+            old->again = NULL;
             s->stale = true;
         }
         old->old = true;
         pthread_mutex_unlock(&old->lock);
     }
     const rl_vk_surface_provider *sp = vkf.cfg.surfaces;
-    if (!s->offscreen && k.obj->dev->shared && sp && sp->presenter)
+    if (k.obj->dev->shared && sp && sp->presenter)
         s->pres = sp->presenter(sp->user, (uint64_t)(uintptr_t)ci->surface);
+    s->offscreen = vkf_offscreen() && !s->pres;
     if (s->pres)
         rl_present_set_shown_hook(vi_host_flip);
     VkResult r = swap_images(s, ci);
@@ -1199,6 +1237,10 @@ static VkResult swap_acquire(vkf_swap *s, uint64_t timeout, VkSemaphore sem, VkF
         }
         if (r != VK_SUCCESS)
             break;
+        if (!s->pres && !host_index_ok(s, hi)) {
+            r = vkf_device_result(s->dobj->dev, VK_ERROR_DEVICE_LOST);
+            break;
+        }
         s->held[i] = true;
         s->host_idx[i] = hi;
         s->next = (i + 1) % s->n;
@@ -1307,35 +1349,34 @@ static VkResult ensure_pool(vkf_swap *s, uint32_t family)
         return VK_SUCCESS;
     if (!shot_drain(s) || !capture_drain(s) || !wait_all(s))
         return VK_ERROR_OUT_OF_DATE_KHR;
+    capture_release(s);
     if (s->pool)
         DFN(s, vkDestroyCommandPool)(s->dev, s->pool, NULL);
     s->pool = NULL;
-    if (s->cap_buf) {
-        DFN(s, vkDestroyFence)(s->dev, s->cap_fence, NULL);
-        DFN(s, vkDestroyBuffer)(s->dev, s->cap_buf, NULL);
-        DFN(s, vkFreeMemory)(s->dev, s->cap_mem, NULL);
-        s->cap_ptr = NULL;
-        s->cap_fence = NULL;
-        s->cap_buf = NULL;
-        s->cap_mem = NULL;
-        s->cap_img = 0;
-    }
+    memset(s->cmd, 0, sizeof s->cmd);
     VkCommandPoolCreateInfo pci = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
         .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
         .queueFamilyIndex = family,
     };
-    VkResult r = DFN(s, vkCreateCommandPool)(s->dev, &pci, NULL, &s->pool);
-    if (r < 0)
-        return r;
-    s->pool_family = family;
+    VkCommandPool pool = NULL;
+    VkResult r = DFN(s, vkCreateCommandPool)(s->dev, &pci, NULL, &pool);
+    if (r != VK_SUCCESS)
+        return vkf_device_result(s->dobj->dev, r);
     VkCommandBufferAllocateInfo ai = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-        .commandPool = s->pool,
+        .commandPool = pool,
         .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
         .commandBufferCount = s->n,
     };
-    return DFN(s, vkAllocateCommandBuffers)(s->dev, &ai, s->cmd);
+    r = DFN(s, vkAllocateCommandBuffers)(s->dev, &ai, s->cmd);
+    if (r != VK_SUCCESS) {
+        DFN(s, vkDestroyCommandPool)(s->dev, pool, NULL);
+        return vkf_device_result(s->dobj->dev, r);
+    }
+    s->pool = pool;
+    s->pool_family = family;
+    return VK_SUCCESS;
 }
 
 static void barrier(vkf_swap *s, VkCommandBuffer cb, VkImage img, VkImageLayout from, VkImageLayout to,
@@ -1362,6 +1403,15 @@ void vkf_present_crop(uint32_t image_w, uint32_t image_h, uint32_t surface_w, ui
     out[1] = fits ? surface_h : image_h;
 }
 
+static VkExtent2D shown_extent(const vkf_swap *s)
+{
+    uint32_t cur[2], sh[2], crop[2];
+    uint64_t sgen;
+    vkf_surface_extent((uint64_t)(uintptr_t)s->surface, cur, sh, &sgen);
+    vkf_present_crop(s->extent.width, s->extent.height, cur[0], cur[1], crop);
+    return (VkExtent2D){ crop[0], crop[1] };
+}
+
 static void record(vkf_swap *s, uint32_t i, uint32_t hi)
 {
     VkCommandBuffer cb = s->cmd[i];
@@ -1378,11 +1428,8 @@ static void record(vkf_swap *s, uint32_t i, uint32_t hi)
             VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
     /* a game that makes its images larger than the surface (1080p images on a 720p handheld display) draws its picture in
      * the surface's size at the top-left; that part is what the display shows */
-    uint32_t cur[2], sh[2], crop[2];
-    uint64_t sgen;
-    vkf_surface_extent((uint64_t)(uintptr_t)s->surface, cur, sh, &sgen);
-    vkf_present_crop(s->extent.width, s->extent.height, cur[0], cur[1], crop);
-    uint32_t gw = crop[0], gh = crop[1], hw = s->host_extent.width, hh = s->host_extent.height;
+    VkExtent2D shown = shown_extent(s);
+    uint32_t gw = shown.width, gh = shown.height, hw = s->host_extent.width, hh = s->host_extent.height;
     uint32_t dw = hw, dh = hh;
     if ((uint64_t)hw * gh > (uint64_t)hh * gw)
         dw = (uint32_t)((uint64_t)gw * hh / gh);
@@ -1420,7 +1467,7 @@ static void record(vkf_swap *s, uint32_t i, uint32_t hi)
     };
     DFN(s, vkCmdBlitImage)(cb, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
                            &blit, s->filter);
-    if (!vkf_overlay_record(s->ov, cb, hi, i, dst))
+    if (!vkf_overlay_record(s->ov, cb, hi, i, dst, wait_all, s))
         barrier(s, cb, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
                 VK_ACCESS_TRANSFER_WRITE_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
     barrier(s, cb, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_ACCESS_TRANSFER_READ_BIT,
@@ -1456,10 +1503,13 @@ static bool capture_ready(vkf_swap *s)
         .size = (VkDeviceSize)s->extent.width * s->extent.height * 4,
         .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT,
     };
-    if (DFN(s, vkCreateBuffer)(s->dev, &bi, NULL, &s->cap_buf) < 0)
-        return false;
+    shot_resources fresh = {0};
+    void *pixels = NULL;
+    VkResult r = DFN(s, vkCreateBuffer)(s->dev, &bi, NULL, &fresh.buf);
+    if (r != VK_SUCCESS)
+        goto failed;
     VkMemoryRequirements req;
-    DFN(s, vkGetBufferMemoryRequirements)(s->dev, s->cap_buf, &req);
+    DFN(s, vkGetBufferMemoryRequirements)(s->dev, fresh.buf, &req);
     const uint32_t want = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     uint32_t type = UINT32_MAX;
     for (uint32_t i = 0; i < d->type_count && type == UINT32_MAX; i++)
@@ -1477,17 +1527,29 @@ static bool capture_ready(vkf_swap *s)
         .commandBufferCount = 1,
     };
     VkFenceCreateInfo fci = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
-    if (type == UINT32_MAX || DFN(s, vkAllocateMemory)(s->dev, &ai, NULL, &s->cap_mem) < 0 ||
-        DFN(s, vkBindBufferMemory)(s->dev, s->cap_buf, s->cap_mem, 0) < 0 ||
-        DFN(s, vkAllocateCommandBuffers)(s->dev, &ci, &s->cap_cmd) < 0 ||
-        DFN(s, vkCreateFence)(s->dev, &fci, NULL, &s->cap_fence) < 0 ||
-        DFN(s, vkMapMemory)(s->dev, s->cap_mem, 0, VK_WHOLE_SIZE, 0, &s->cap_ptr) < 0) {
-        rl_log(RL_LOG_ERROR, "vk", "capture: no host-visible buffer for a %ux%u image", s->extent.width,
-               s->extent.height);
-        s->cap_ptr = NULL;
-        return false;
+    if (type == UINT32_MAX) {
+        r = VK_ERROR_FEATURE_NOT_PRESENT;
+        goto failed;
     }
+    if ((r = DFN(s, vkAllocateMemory)(s->dev, &ai, NULL, &fresh.mem)) != VK_SUCCESS ||
+        (r = DFN(s, vkBindBufferMemory)(s->dev, fresh.buf, fresh.mem, 0)) != VK_SUCCESS ||
+        (r = DFN(s, vkAllocateCommandBuffers)(s->dev, &ci, &fresh.cb)) != VK_SUCCESS ||
+        (r = DFN(s, vkCreateFence)(s->dev, &fci, NULL, &fresh.fence)) != VK_SUCCESS ||
+        (r = DFN(s, vkMapMemory)(s->dev, fresh.mem, 0, VK_WHOLE_SIZE, 0, &pixels)) != VK_SUCCESS)
+        goto failed;
+    s->cap_buf = fresh.buf;
+    s->cap_mem = fresh.mem;
+    s->cap_cmd = fresh.cb;
+    s->cap_fence = fresh.fence;
+    s->cap_ptr = pixels;
     return true;
+
+failed:
+    vkf_device_result(s->dobj->dev, r);
+    shot_free(s, fresh);
+    rl_log(RL_LOG_ERROR, "vk", "capture: could not create a host readback buffer for a %ux%u image (%d)",
+           s->extent.width, s->extent.height, r);
+    return false;
 }
 
 static bool capture_copied(void *arg)
@@ -1509,7 +1571,7 @@ static void capture_written(void *arg)
  * (queue order: the barrier waits for all earlier commands, the blit and its
  * semaphore waits included) and leaves the wait and the PNG to the writer.
  */
-static void capture(vkf_swap *s, VkQueue q, uint32_t i, uint64_t frame)
+static void capture(vkf_swap *s, VkQueue q, uint32_t i, uint64_t frame, uint64_t at)
 {
     bool bgra = s->format == VK_FORMAT_B8G8R8A8_UNORM || s->format == VK_FORMAT_B8G8R8A8_SRGB;
     bool rgba = s->format == VK_FORMAT_R8G8B8A8_UNORM || s->format == VK_FORMAT_R8G8B8A8_SRGB ||
@@ -1518,7 +1580,6 @@ static void capture(vkf_swap *s, VkQueue q, uint32_t i, uint64_t frame)
         return;
     if (!capture_drain(s) || (s->dobj->dev->shared && rl_vkdev_lost()))
         return;
-    uint64_t at = rl_clock_ns();
     VkCommandBuffer cb = s->cap_cmd;
     DFN(s, vkResetCommandBuffer)(cb, 0);
     VkCommandBufferBeginInfo bi = {
@@ -1568,10 +1629,11 @@ static void capture(vkf_swap *s, VkQueue q, uint32_t i, uint64_t frame)
  * format to the slot's RGBA8) after the guest's semaphores, waited for, then handed over. A frame the presenter has no
  * slot for is dropped, as a present to a lost surface is. Lock held.
  */
-static VkResult present_slot(vkf_swap *s, VkQueue q, const VkSemaphore *waits, uint32_t nwaits, uint32_t i)
+static VkResult present_slot(vkf_swap *s, VkQueue q, const VkSubmitInfo *wait_info, uint32_t i, bool *submitted)
 {
+    VkExtent2D shown = shown_extent(s);
     rl_present_slot slot;
-    bool have = rl_present_slot_begin(s->pres, s->extent.width, s->extent.height, &slot);
+    bool have = rl_present_slot_begin(s->pres, shown.width, shown.height, &slot);
     VkCommandBuffer cb = s->cmd[i];
     DFN(s, vkResetCommandBuffer)(cb, 0);
     VkCommandBufferBeginInfo bi = {
@@ -1588,9 +1650,9 @@ static VkResult present_slot(vkf_swap *s, VkQueue q, const VkSemaphore *waits, u
                 VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
         VkImageBlit blit = {
             .srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
-            .srcOffsets = { { 0, 0, 0 }, { (int32_t)s->extent.width, (int32_t)s->extent.height, 1 } },
+            .srcOffsets = { { 0, 0, 0 }, { (int32_t)shown.width, (int32_t)shown.height, 1 } },
             .dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
-            .dstOffsets = { { 0, 0, 0 }, { (int32_t)s->extent.width, (int32_t)s->extent.height, 1 } },
+            .dstOffsets = { { 0, 0, 0 }, { (int32_t)shown.width, (int32_t)shown.height, 1 } },
         };
         DFN(s, vkCmdBlitImage)(cb, s->img[i], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst,
                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_NEAREST);
@@ -1601,17 +1663,9 @@ static VkResult present_slot(vkf_swap *s, VkQueue q, const VkSemaphore *waits, u
                 VK_ACCESS_TRANSFER_READ_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
     }
     DFN(s, vkEndCommandBuffer)(cb);
-    VkPipelineStageFlags stages[16];
-    for (uint32_t w = 0; w < nwaits && w < 16; w++)
-        stages[w] = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
-    VkSubmitInfo si = {
-        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-        .waitSemaphoreCount = nwaits < 16 ? nwaits : 16,
-        .pWaitSemaphores = waits,
-        .pWaitDstStageMask = stages,
-        .commandBufferCount = 1,
-        .pCommandBuffers = &cb,
-    };
+    VkSubmitInfo si = *wait_info;
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &cb;
     VkResult r = vkf_device_result(s->dobj->dev, DFN(s, vkQueueSubmit)(q, 1, &si, s->done[i]));
     s->held[i] = false;
     if (r < 0) {
@@ -1619,15 +1673,16 @@ static VkResult present_slot(vkf_swap *s, VkQueue q, const VkSemaphore *waits, u
             rl_present_slot_abort(s->pres, &slot);
         return r;
     }
+    *submitted = true;
     s->busy[i] = true;
-    uint64_t frame;
-    if (vkf_capture_due(&frame))
-        capture(s, q, i, frame);
+    uint64_t frame, elapsed;
+    if (vkf_capture_due_guest(&frame, &elapsed))
+        capture(s, q, i, frame, elapsed);
     vkf_decode_stats_frame(frame + 1);
     vkf_shadow_stats_frame(frame + 1);
     if (have) {
         vkf_device_result(s->dobj->dev, DFN(s, vkWaitForFences)(s->dev, 1, &s->done[i], VK_TRUE, UINT64_MAX));
-        rl_present_slot_end(s->pres, &slot, s->extent.width, s->extent.height);
+        rl_present_slot_end(s->pres, &slot, shown.width, shown.height);
     }
     vkf_settle(s->dobj->dev, s->fns, q);
     show(s, i);
@@ -1758,12 +1813,12 @@ static void window_shot(vkf_swap *s, VkQueue q, uint32_t hi)
     VkSubmitInfo si = {
         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
         .waitSemaphoreCount = s->offscreen ? 0 : 1,
-        .pWaitSemaphores = &s->ready[hi],
+        .pWaitSemaphores = s->offscreen ? NULL : &s->ready[hi],
         .pWaitDstStageMask = &stage,
         .commandBufferCount = 1,
         .pCommandBuffers = &cb,
         .signalSemaphoreCount = s->offscreen ? 0 : 1,
-        .pSignalSemaphores = &s->ready[hi],
+        .pSignalSemaphores = s->offscreen ? NULL : &s->ready[hi],
     };
     if (vkf_device_result(s->dobj->dev, DFN(s, vkQueueSubmit)(q, 1, &si, fence)) < 0)
         goto done;
@@ -1796,8 +1851,8 @@ done:
     shot_free(s, (shot_resources){ fence, cb, buf, mem, false });
 }
 
-static VkResult swap_present(vkf_swap *s, const vkf_dev *d, VkQueue q, const VkSemaphore *waits, uint32_t nwaits,
-                             uint32_t i)
+static VkResult swap_present(vkf_swap *s, const vkf_dev *d, VkQueue q, const VkSubmitInfo *wait_info, uint32_t i,
+                             bool *submitted)
 {
     static bool shot_registered;
     if (!shot_registered && !s->pres) {
@@ -1812,58 +1867,45 @@ static VkResult swap_present(vkf_swap *s, const vkf_dev *d, VkQueue q, const VkS
         r = VK_ERROR_UNKNOWN;
         goto out;
     }
-    if (s->pres) {
-        r = ensure_pool(s, family_of(d, s->fns, s->dev, q));
-        if (r >= 0)
-            r = present_slot(s, q, waits, nwaits, i);
-        goto out;
-    }
-    if (!s->offscreen && (!s->host || s->lost)) {
-        VkPipelineStageFlags drop[16];
-        for (uint32_t w = 0; w < nwaits && w < 16; w++)
-            drop[w] = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
-        VkSubmitInfo none = {
-            .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-            .waitSemaphoreCount = nwaits < 16 ? nwaits : 16,
-            .pWaitSemaphores = waits,
-            .pWaitDstStageMask = drop,
-        };
-        r = vkf_device_result(s->dobj->dev, DFN(s, vkQueueSubmit)(q, 1, &none, s->done[i]));
+    if (!s->pres && !s->offscreen && (!s->host || s->lost)) {
+        r = vkf_device_result(s->dobj->dev, DFN(s, vkQueueSubmit)(q, 1, wait_info, s->done[i]));
         s->held[i] = false;
-        if (r >= 0)
+        if (r >= 0) {
+            *submitted = true;
             s->busy[i] = true;
+        }
         show(s, i);
         r = r < 0 ? r : VK_SUCCESS;
         goto out;
     }
     r = ensure_pool(s, family_of(d, s->fns, s->dev, q));
-    if (r < 0)
+    if (r < 0) {
+        rl_log(RL_LOG_WARN, "vk", "vkQueuePresentKHR: swapchain 0x%llx could not prepare its command pool (%d)",
+               (unsigned long long)s->id, (int)r);
         goto out;
+    }
+    if (s->pres) {
+        r = present_slot(s, q, wait_info, i, submitted);
+        goto out;
+    }
     uint32_t hi = s->host_idx[i];
     record(s, i, hi);
-    VkPipelineStageFlags stages[16];
-    for (uint32_t w = 0; w < nwaits && w < 16; w++)
-        stages[w] = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
-    VkSubmitInfo si = {
-        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-        .waitSemaphoreCount = nwaits < 16 ? nwaits : 16,
-        .pWaitSemaphores = waits,
-        .pWaitDstStageMask = stages,
-        .commandBufferCount = 1,
-        .pCommandBuffers = &s->cmd[i],
-        .signalSemaphoreCount = s->offscreen ? 0 : 1,
-        .pSignalSemaphores = &s->ready[hi],
-    };
+    VkSubmitInfo si = *wait_info;
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &s->cmd[i];
+    si.signalSemaphoreCount = s->offscreen ? 0 : 1;
+    si.pSignalSemaphores = s->offscreen ? NULL : &s->ready[hi];
     int64_t t_s = rl_trace_now();
     r = vkf_device_result(s->dobj->dev, DFN(s, vkQueueSubmit)(q, 1, &si, s->done[i]));
     int64_t t_h = rl_trace_now();
     s->held[i] = false;
     if (r < 0)
         goto out;
+    *submitted = true;
     s->busy[i] = true;
-    uint64_t frame;
-    if (vkf_capture_due(&frame))
-        capture(s, q, i, frame);
+    uint64_t frame, elapsed;
+    if (vkf_capture_due_guest(&frame, &elapsed))
+        capture(s, q, i, frame, elapsed);
     vkf_decode_stats_frame(frame + 1);
     vkf_shadow_stats_frame(frame + 1);
     vkf_present_id pid;
@@ -1871,7 +1913,7 @@ static VkResult swap_present(vkf_swap *s, const vkf_dev *d, VkQueue q, const VkS
         .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
         .pNext = vkf_flip_chain(d, &pid, NULL, ++s->present_id),
         .waitSemaphoreCount = 1,
-        .pWaitSemaphores = &s->ready[hi],
+        .pWaitSemaphores = s->offscreen ? NULL : &s->ready[hi],
         .swapchainCount = 1,
         .pSwapchains = &s->host,
         .pImageIndices = &hi,
@@ -1944,6 +1986,8 @@ static void repaint(vkf_swap *s, VkQueue q, uint32_t i)
     }
     uint32_t hi = 0;
     VkResult r = DFN(s, vkAcquireNextImageKHR)(s->dev, s->host, UINT64_MAX, s->again, NULL, &hi);
+    if ((r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) && !host_index_ok(s, hi))
+        r = vkf_device_result(s->dobj->dev, VK_ERROR_DEVICE_LOST);
     if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) {
         record(s, i, hi);
         VkPipelineStageFlags stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
@@ -1991,22 +2035,45 @@ uint64_t vkh_vkQueuePresentKHR(rl_ctx *restrict c, uint8_t *mem)
         c->x[0] = (uint32_t)vkf_result(&k, VKG_vkQueuePresentKHR, VK_ERROR_INITIALIZATION_FAILED);
         return vkf_end(&k);
     }
-    vkf_wait_enter(&k, 1);
-    vkf_queue_enter(&k);
-    int64_t t_q = rl_trace_now();
     uint32_t nwaits = vkf_g32(&k, g + offsetof(VkPresentInfoKHR, waitSemaphoreCount));
     uint64_t gwaits = vkf_g64(&k, g + offsetof(VkPresentInfoKHR, pWaitSemaphores));
     uint32_t nsw = vkf_g32(&k, g + offsetof(VkPresentInfoKHR, swapchainCount));
     uint64_t gsw = vkf_g64(&k, g + offsetof(VkPresentInfoKHR, pSwapchains));
     uint64_t gidx = vkf_g64(&k, g + offsetof(VkPresentInfoKHR, pImageIndices));
     uint64_t gres = vkf_g64(&k, g + offsetof(VkPresentInfoKHR, pResults));
-    const VkSemaphore *waits = gwaits ? (const VkSemaphore *)vkf_ptr(&k, gwaits) : NULL;
+    if (nwaits && !gwaits) {
+        c->x[0] = (uint32_t)vkf_result(&k, VKG_vkQueuePresentKHR, VK_ERROR_INITIALIZATION_FAILED);
+        return vkf_end(&k);
+    }
+    VkPipelineStageFlags local[16];
+    VkPipelineStageFlags *stages = nwaits <= sizeof local / sizeof *local ? local : calloc(nwaits, sizeof *stages);
+    if (!stages) {
+        c->x[0] = (uint32_t)vkf_result(&k, VKG_vkQueuePresentKHR, VK_ERROR_OUT_OF_HOST_MEMORY);
+        return vkf_end(&k);
+    }
+    for (uint32_t i = 0; i < nwaits; i++)
+        stages[i] = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+    const VkSubmitInfo first = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+                                 .waitSemaphoreCount = nwaits,
+                                 .pWaitSemaphores = vkf_ptr(&k, gwaits),
+                                 .pWaitDstStageMask = nwaits ? stages : NULL };
+    const VkSubmitInfo empty = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO };
+    vkf_wait_enter(&k, 1);
+    vkf_queue_enter(&k);
+    int64_t t_q = rl_trace_now();
     VkResult all = VK_SUCCESS;
     vkf_obj *dobj = k.obj->parent;
+    bool submitted = false;
     for (uint32_t j = 0; j < nsw && gsw && gidx; j++) {
-        vkf_swap *s = swap_of(vkf_g64(&k, gsw + 8u * j), dobj);
-        VkResult r = s ? swap_present(s, k.obj->dev, q, j ? NULL : waits, j ? 0 : nwaits, vkf_g32(&k, gidx + 4u * j))
-                       : VK_ERROR_UNKNOWN;
+        uint64_t handle = vkf_g64(&k, gsw + 8u * j);
+        vkf_swap *s = swap_of(handle, dobj);
+        VkResult r = VK_ERROR_UNKNOWN;
+        if (s) {
+            r = swap_present(s, k.obj->dev, q, submitted ? &empty : &first, vkf_g32(&k, gidx + 4u * j), &submitted);
+        } else {
+            rl_log(RL_LOG_WARN, "vk", "vkQueuePresentKHR: swapchain 0x%llx is not owned by this device",
+                   (unsigned long long)handle);
+        }
         if (gres)
             rl_st32(mem, gres + 4u * j, (uint32_t)r);
         if (r < 0 && all >= 0)
@@ -2016,6 +2083,8 @@ uint64_t vkh_vkQueuePresentKHR(rl_ctx *restrict c, uint8_t *mem)
                 repaint(s, q, vkf_g32(&k, gidx));
     }
     vkf_queue_unlock(&k);
+    if (stages != local)
+        free(stages);
     int64_t t_p = rl_trace_now();
     vkf_wait_return(&k);
     if (t_q)

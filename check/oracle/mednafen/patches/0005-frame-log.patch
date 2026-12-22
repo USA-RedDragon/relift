@@ -1,0 +1,44 @@
+--- a/src/psx/psx.cpp
++++ b/src/psx/psx.cpp
+@@ -1204,7 +1204,41 @@
+   static const char* dump = getenv("RELIFT_FRAME_DUMP");
+   static const char* list = getenv("RELIFT_FRAME_LIST");
+   static const char* stop = getenv("RELIFT_FRAME_EXIT");
++  static const char* log_path = getenv("RELIFT_FRAME_LOG");
++  static FILE* frame_log = log_path && *log_path ? fopen(log_path, "w") : NULL;
++  static unsigned long long cycles = 0;
++  cycles += (unsigned)timestamp;
+   relift_frame++;
++  if(frame_log && !espec->skip)
++  {
++   const MDFN_Surface* surface = espec->surface;
++   const int x0 = espec->DisplayRect.x, y0 = espec->DisplayRect.y, h = espec->DisplayRect.h;
++   int w = espec->DisplayRect.w;
++   if(espec->LineWidths && espec->LineWidths[0] != ~0 && h > 0)
++   {
++    int widest = 0;
++    for(int y = 0; y < h; ++y)
++     if(espec->LineWidths[y0 + y] > widest && espec->LineWidths[y0 + y] < 2000)
++      widest = espec->LineWidths[y0 + y];
++    if(widest)
++     w = widest;
++   }
++   unsigned long long luma = 0;
++   uint32 hash = 2166136261u;
++   for(int y = 0; y < h; ++y)
++    for(int x = 0; x < w; ++x)
++    {
++     int r, g, b, a;
++     surface->format.DecodeColor(surface->pixels[(y0 + y) * surface->pitchinpix + x0 + x], r, g, b, a);
++     luma += (unsigned)(299 * r + 587 * g + 114 * b) / 1000;
++     hash = (hash ^ (unsigned)r) * 16777619u;
++     hash = (hash ^ (unsigned)g) * 16777619u;
++     hash = (hash ^ (unsigned)b) * 16777619u;
++    }
++   fprintf(frame_log, "%u %llu %dx%d %.3f %08x\n", relift_frame, cycles, w, h,
++           (w > 0 && h > 0) ? (double)luma / ((double)w * h) : 0.0, hash);
++   fflush(frame_log);
++  }
+   if(dump && list && !espec->skip)
+   {
+    char key[16];

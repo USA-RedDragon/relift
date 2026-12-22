@@ -151,7 +151,7 @@ static int do_open(int64_t dirfd, uint64_t path_at, uint64_t flags, uint64_t mod
 }
 
 /** @brief Writes Darwin's struct stat (the 64-bit-inode one, 144 bytes) at guest address at. */
-static void put_stat(uint64_t at, const mh_file *st)
+static int put_stat(uint64_t at, const mh_file *st)
 {
     uint8_t s[144];
     memset(s, 0, sizeof s);
@@ -170,7 +170,7 @@ static void put_stat(uint64_t at, const mh_file *st)
     memcpy(s + 96, &st->size, 8);
     memcpy(s + 104, &st->blocks, 8);
     memcpy(s + 112, &blksize, 4);
-    rl_vm_kernel_write(&mac.vm, at, s, sizeof s);
+    return mac_copyout(at, s, sizeof s) ? 0 : D_EFAULT;
 }
 
 static int do_fstat(uint64_t fd, uint64_t at)
@@ -199,8 +199,7 @@ static int do_fstat(uint64_t fd, uint64_t at)
             st.ino = MAC_CACHE_INODE;
         }
     }
-    put_stat(at, &st);
-    return 0;
+    return put_stat(at, &st);
 }
 
 static int do_stat(int64_t dirfd, uint64_t path_at, uint64_t at, bool nofollow)
@@ -221,8 +220,7 @@ static int do_stat(int64_t dirfd, uint64_t path_at, uint64_t at, bool nofollow)
         st.dev = MAC_CACHE_FSID;
         st.ino = MAC_CACHE_INODE;
     }
-    put_stat(at, &st);
-    return 0;
+    return put_stat(at, &st);
 }
 
 static int do_read(uint64_t fd, uint64_t buf, uint64_t n, int64_t off, uint64_t r[2])
@@ -230,14 +228,15 @@ static int do_read(uint64_t fd, uint64_t buf, uint64_t n, int64_t off, uint64_t 
     mac_fd *f = fd_of(fd);
     if (!f)
         return D_EBADF;
-    if (!rl_vm_contains(&mac.vm, buf, n))
+    if (!mac_user_span(buf, n, RL_VM_W))
         return D_EFAULT;
     if (f->mem) {
         uint64_t pos = off >= 0 ? (uint64_t)off : f->off;
         uint64_t k = pos < f->size ? f->size - pos : 0;
         if (k > n)
             k = n;
-        rl_vm_kernel_write(&mac.vm, buf, f->mem + pos, k);
+        if (k)
+            memcpy(mac_host(buf), f->mem + pos, k);
         if (off < 0)
             f->off += k;
         r[0] = k;
@@ -255,7 +254,7 @@ static int do_write(uint64_t fd, uint64_t buf, uint64_t n, uint64_t r[2])
     mac_fd *f = fd_of(fd);
     if (!f || f->host < 0)
         return D_EBADF;
-    if (!rl_vm_contains(&mac.vm, buf, n))
+    if (!mac_user_span(buf, n, RL_VM_R))
         return D_EFAULT;
     int64_t k = mh_write(f->host, mac_host(buf), n);
     if (k < 0)
@@ -264,40 +263,130 @@ static int do_write(uint64_t fd, uint64_t buf, uint64_t n, uint64_t r[2])
     return 0;
 }
 
-static int do_mmap(const uint64_t a[8], uint64_t r[2])
+typedef struct old_map {
+    struct old_map *next;
+    rl_vm_block block;
+    uint8_t *bytes;
+} old_map;
+
+static void finish_maps(old_map *saved, bool rollback)
 {
-    uint64_t addr = a[0], len = a[1], flags = a[3];
-    uint32_t prot = (uint32_t)a[2];
-    int64_t fd = (int64_t)(int32_t)a[4];
-    uint64_t off = a[5];
-    if (len == 0)
-        return D_EINVAL;
-    uint64_t size = (len + MAC_PAGE - 1) & ~(MAC_PAGE - 1), at;
-    if (flags & D_MAP_FIXED) {
-        at = addr;
-        if (mac_beyond_window(at, size))
-            return D_ENOMEM;
-        if (rl_vm_set(&mac.vm, at, size, RL_VM_RW, 1, RL_VM_FRESH) != 0)
-            return D_ENOMEM;
-    } else {
-        at = mac_alloc(size, 3);
-        if (!at)
-            return D_ENOMEM;
+    while (saved) {
+        old_map *next = saved->next;
+        rl_vm_block *b = &saved->block;
+        if (rollback) {
+            int content = saved->bytes ? RL_VM_KEEP : RL_VM_DISCARD;
+            if (rl_vm_set(&mac.vm, b->addr, b->size, b->perm, b->tag, content) ||
+                (saved->bytes && rl_vm_kernel_write_checked(&mac.vm, b->addr, saved->bytes, b->size)))
+                rl_log(RL_LOG_ERROR, "macos", "could not restore mapping at 0x%llx", (unsigned long long)b->addr);
+        }
+        free(saved->bytes);
+        free(saved);
+        saved = next;
     }
-    if (!(flags & D_MAP_ANON) && fd >= 0) {
-        mac_fd *f = fd_of((uint64_t)fd);
-        if (!f)
-            return D_EBADF;
-        if (f->mem) {
-            uint64_t k = off < f->size ? f->size - off : 0;
-            rl_vm_kernel_write(&mac.vm, at, f->mem + off, k < len ? k : len);
-        } else {
-            int64_t k = mh_pread(f->host, mac_host(at), len, off);
-            if (k < 0)
-                return (int)-k;
+}
+
+static int replace_mapping(uint64_t at, uint64_t size, uint32_t prot, const void *data, uint64_t n, old_map **undo)
+{
+    old_map *before = *undo;
+    for (uint64_t p = at; p < at + size;) {
+        rl_vm_block block = rl_vm_query(&mac.vm, p);
+        uint64_t end = block.addr + block.size;
+        if (end <= p)
+            return D_ENOMEM;
+        if (end > at + size)
+            end = at + size;
+        block.addr = p;
+        block.size = end - p;
+        old_map *old = malloc(sizeof *old);
+        if (!old)
+            return D_ENOMEM;
+        *old = (old_map){ .block = block, .next = *undo };
+        if (block.tag || block.perm) {
+            old->bytes = malloc(block.size);
+            if (!old->bytes || rl_vm_kernel_read_checked(&mac.vm, old->bytes, p, block.size)) {
+                if (old->bytes)
+                    rl_vm_set(&mac.vm, p, block.size, block.perm, block.tag, RL_VM_KEEP);
+                free(old->bytes);
+                free(old);
+                return D_ENOMEM;
+            }
+        }
+        *undo = old;
+        p = end;
+    }
+    if (rl_vm_set(&mac.vm, at, size, mac_vm_perm(prot), 1, RL_VM_FRESH) ||
+        (n && rl_vm_kernel_write_checked(&mac.vm, at, data, n)))
+        return D_ENOMEM;
+
+    static const uint8_t zero[MAC_PAGE];
+    for (old_map *old = *undo; old != before; old = old->next) {
+        rl_vm_block *b = &old->block;
+        if (!old->bytes)
+            continue;
+        uint64_t p = b->addr < at + n ? at + n : b->addr;
+        while (p < b->addr + b->size) {
+            uint64_t k = b->addr + b->size - p;
+            if (k > MAC_PAGE)
+                k = MAC_PAGE;
+            if (rl_vm_kernel_write_checked(&mac.vm, p, zero, k))
+                return D_ENOMEM;
+            p += k;
         }
     }
-    rl_vm_set(&mac.vm, at, size, mac_vm_perm(prot), 1, RL_VM_KEEP);
+    return 0;
+}
+
+static int do_mmap(const uint64_t a[8], uint64_t r[2], old_map **undo)
+{
+    uint64_t len = a[1], flags = a[3], off = a[5];
+    if (!len || len > UINT64_MAX - (MAC_PAGE - 1))
+        return D_EINVAL;
+    uint64_t size = (len + MAC_PAGE - 1) & ~(MAC_PAGE - 1);
+    uint64_t at = flags & D_MAP_FIXED ? a[0] : mac.heap_next;
+    if (at & (MAC_PAGE - 1))
+        return D_EINVAL;
+    if (mac_beyond_window(at, size) || (!(flags & D_MAP_FIXED) && at + size > MAC_HEAP_HI))
+        return D_ENOMEM;
+    uint8_t *staged = NULL;
+    const uint8_t *data = NULL;
+    uint64_t n = 0;
+    if (!(flags & D_MAP_ANON)) {
+        mac_fd *f = fd_of((uint32_t)a[4]);
+        if (!f)
+            return D_EBADF;
+        if (off > INT64_MAX || len - 1 > INT64_MAX - off)
+            return D_EINVAL;
+        if (f->mem) {
+            if (off < f->size) {
+                n = f->size - off < len ? f->size - off : len;
+                data = f->mem + off;
+            }
+        } else {
+            staged = malloc(len);
+            if (!staged)
+                return D_ENOMEM;
+            while (n < len) {
+                int64_t got = mh_pread(f->host, staged + n, len - n, off + n);
+                if (got < 0) {
+                    free(staged);
+                    return (int)-got;
+                }
+                if (!got)
+                    break;
+                n += (uint64_t)got;
+            }
+            data = staged;
+        }
+    }
+    old_map *single = NULL;
+    int err = replace_mapping(at, size, (uint32_t)a[2], data, n, undo ? undo : &single);
+    finish_maps(single, err != 0);
+    free(staged);
+    if (err)
+        return err;
+    if (!(flags & D_MAP_FIXED))
+        mac.heap_next = at + size + MAC_PAGE;
     r[0] = at;
     return 0;
 }
@@ -311,7 +400,8 @@ static int do_ioctl(uint64_t fd, uint64_t req, uint64_t arg)
         return D_ENOTTY;
     if (req == 0x40487413u) {
         uint8_t z[72] = { 0 };
-        rl_vm_kernel_write(&mac.vm, arg, z, sizeof z);
+        if (!mac_copyout(arg, z, sizeof z))
+            return D_EFAULT;
         return 0;
     }
     return D_ENOTTY;
@@ -336,7 +426,8 @@ static int do_fcntl(uint64_t fd, uint64_t cmd, uint64_t arg, uint64_t r[2])
         return 0;
     case 50: {
         size_t n = strlen(f->path) + 1;
-        rl_vm_kernel_write(&mac.vm, arg, f->path, n);
+        if (!mac_copyout(arg, f->path, n))
+            return D_EFAULT;
         return 0;
     }
     default:
@@ -351,15 +442,16 @@ static int do_fcntl(uint64_t fd, uint64_t cmd, uint64_t arg, uint64_t r[2])
 static int sysctl_out(const void *v, uint64_t size, uint64_t old, uint64_t oldlenp)
 {
     uint64_t have = 0;
-    if (oldlenp)
-        rl_vm_kernel_read(&mac.vm, &have, oldlenp, 8);
+    if (oldlenp && !mac_copyin(&have, oldlenp, 8))
+        return D_EFAULT;
     if (old) {
         if (have < size)
             return D_ENOMEM;
-        rl_vm_kernel_write(&mac.vm, old, v, size);
+        if (!mac_copyout(old, v, size))
+            return D_EFAULT;
     }
-    if (oldlenp)
-        rl_vm_kernel_write(&mac.vm, oldlenp, &size, 8);
+    if (oldlenp && !mac_copyout(oldlenp, &size, 8))
+        return D_EFAULT;
     return 0;
 }
 
@@ -497,7 +589,8 @@ static int do_sysctlbyname(uint64_t name_at, uint64_t name_len, uint64_t old, ui
     char name[128];
     if (name_len >= sizeof name)
         return D_ENOENT;
-    rl_vm_kernel_read(&mac.vm, name, name_at, name_len);
+    if (!mac_copyin(name, name_at, name_len))
+        return D_EFAULT;
     name[name_len] = 0;
     int err;
     if (computed_out(name, old, oldlenp, &err))
@@ -517,12 +610,14 @@ static int do_sysctl(uint64_t mib_at, uint64_t n, uint64_t old, uint64_t oldlenp
     int32_t mib[16];
     if (n == 0 || n > 16)
         return D_EINVAL;
-    rl_vm_kernel_read(&mac.vm, mib, mib_at, n * 4);
+    if (!mac_copyin(mib, mib_at, n * 4))
+        return D_EFAULT;
     if (mib[0] == 0 && n == 2 && mib[1] == 3) {
         char name[128];
         if (newlen == 0 || newlen >= sizeof name)
             return D_ENOENT;
-        rl_vm_kernel_read(&mac.vm, name, newp, newlen);
+        if (!mac_copyin(name, newp, newlen))
+            return D_EFAULT;
         name[newlen] = 0;
         const mac_sysctl *s = sysctl_by_name(name);
         if (!s)
@@ -560,10 +655,11 @@ static int do_mac_syscall(uint64_t policy_at, uint64_t call, uint64_t arg)
         return D_EFAULT;
     if (strcmp(policy, "AMFI") == 0 && call == 0x5a) {
         uint64_t out = 0;
-        rl_vm_kernel_read(&mac.vm, &out, arg + 8, 8);
+        if (arg > UINT64_MAX - 8 || !mac_copyin(&out, arg + 8, 8))
+            return D_EFAULT;
         uint64_t flags = MAC_AMFI_DYLD_FLAGS;
-        if (out)
-            rl_vm_kernel_write(&mac.vm, out, &flags, 8);
+        if (out && !mac_copyout(out, &flags, 8))
+            return D_EFAULT;
         return 0;
     }
     if (strcmp(policy, "Sandbox") == 0)
@@ -583,15 +679,19 @@ static int do_map_with_linking(const uint64_t a[8])
     uint64_t regions = a[0], count = a[1], info_at = a[2], info_size = a[3];
     if (count == 0 || count > 8 || info_size < 40 || info_size > (1u << 20))
         return D_EINVAL;
+    if (!mac_user_span(info_at, info_size, RL_VM_R) || !mac_user_span(regions, 32 * count, RL_VM_R))
+        return D_EFAULT;
     uint8_t *info = malloc(info_size);
     if (!info)
         return D_ENOMEM;
-    rl_vm_kernel_read(&mac.vm, info, info_at, info_size);
+    memcpy(info, mac_host(info_at), info_size);
+    uint8_t table[8][32];
+    memcpy(table, mac_host(regions), 32 * count);
+    old_map *undo = NULL;
     mac_link l;
     int err = mac_link_parse(info, info_size, &l);
     for (uint64_t i = 0; !err && i < count; i++) {
-        uint8_t rg[32];
-        rl_vm_kernel_read(&mac.vm, rg, regions + 32 * i, sizeof rg);
+        const uint8_t *rg = table[i];
         int32_t fd;
         uint32_t prot;
         uint64_t off, at, size;
@@ -606,12 +706,13 @@ static int do_map_with_linking(const uint64_t a[8])
         }
         const uint64_t m[8] = { at, size, prot | 3u, D_MAP_FIXED, (uint64_t)(int64_t)fd, off, 0, 0 };
         uint64_t r[2];
-        err = do_mmap(m, r);
+        err = do_mmap(m, r, &undo);
         if (!err)
             err = mac_link_apply(&l, at, at + size);
-        if (!err)
-            rl_vm_set(&mac.vm, at, size, mac_vm_perm(prot), 1, RL_VM_KEEP);
+        if (!err && rl_vm_set(&mac.vm, at, size, mac_vm_perm(prot), 1, RL_VM_KEEP))
+            err = D_ENOMEM;
     }
+    finish_maps(undo, err != 0);
     free(info);
     return err;
 }
@@ -713,7 +814,7 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         return do_fcntl(a[0], a[1], a[2], r);
     case 197:
         /* coverage: macos/bsd-syscalls 197 */
-        return do_mmap(a, r);
+        return do_mmap(a, r, NULL);
     /* coverage: macos/bsd-syscalls 73 */
     case 73:
     /* coverage: macos/bsd-syscalls 75 */
@@ -722,8 +823,7 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
     /* coverage: macos/bsd-syscalls 74 */
     case 74: {
         uint64_t lo = a[0] & ~(MAC_PAGE - 1), hi = (a[0] + a[1] + MAC_PAGE - 1) & ~(MAC_PAGE - 1);
-        rl_vm_set(&mac.vm, lo, hi - lo, mac_vm_perm((uint32_t)a[2]), 1, RL_VM_KEEP);
-        return 0;
+        return rl_vm_set(&mac.vm, lo, hi - lo, mac_vm_perm((uint32_t)a[2]), 1, RL_VM_KEEP) ? D_ENOMEM : 0;
     }
     case 20:
         /* coverage: macos/bsd-syscalls 20 */
@@ -758,9 +858,8 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
     case 294:
         if (a[0] == UINT64_MAX)
             return 0;
-        if (!a[0] || !rl_vm_contains(&mac.vm, a[0], 8))
+        if (!mac_copyout(a[0], &mac.cache_base, 8))
             return D_EFAULT;
-        rl_vm_kernel_write(&mac.vm, a[0], &mac.cache_base, 8);
         return 0;
     /* coverage: macos/bsd-syscalls 169 */
     case 169:
@@ -768,13 +867,16 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
     case 170:
         if (a[2] && a[3]) {
             uint8_t z[64] = { 0 };
-            rl_vm_kernel_write(&mac.vm, a[2], z, a[3] < sizeof z ? a[3] : sizeof z);
+            if (!mac_copyout(a[2], z, a[3] < sizeof z ? a[3] : sizeof z))
+                return D_EFAULT;
         }
         return 0;
     /* coverage: macos/bsd-syscalls 500 */
     case 500:
         if (a[1] > 256)
             return D_EINVAL;
+        if (!mac_user_span(a[0], a[1], RL_VM_W))
+            return D_EFAULT;
         if (!rl_host_random(mac_host(a[0]), a[1]))
             return D_EINVAL;
         return 0;
@@ -784,27 +886,36 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         gettimeofday(&tv, NULL);
         if (a[0]) {
             int64_t t[2] = { tv.tv_sec, tv.tv_usec };
-            rl_vm_kernel_write(&mac.vm, a[0], t, 12);
+            if (!mac_copyout(a[0], t, 12))
+                return D_EFAULT;
         }
         if (a[2]) {
             uint64_t now = mac_ticks(c);
-            rl_vm_kernel_write(&mac.vm, a[2], &now, 8);
+            if (!mac_copyout(a[2], &now, 8))
+                return D_EFAULT;
         }
         r[0] = 0;
         return 0;
     }
+    case 83:
+    case 86:
+        return mac_timer_call(c, nr == 83, a);
+    case 37:
     /* coverage: macos/bsd-syscalls 46 */
     case 46:
     case 48:
     /* coverage: macos/bsd-syscalls 329 */
     case 329:
-        if (nr != 46 && a[2]) {
-            uint32_t z = 0;
-            rl_vm_kernel_write(&mac.vm, a[2], &z, 4);
-        }
-        return 0;
     /* coverage: macos/bsd-syscalls 53 */
     case 53:
+    case 52:
+    case 111:
+    case 328:
+    case 330:
+    case 333:
+    case 410:
+    case 422:
+        return mac_signal_call(c, nr, a, r);
     /* coverage: macos/bsd-syscalls 366 */
     case 366:
     /* coverage: macos/bsd-syscalls 515 */
@@ -817,7 +928,8 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         uint64_t lim[2] = { 0x7fffffffffffffffull, 0x7fffffffffffffffull };
         if ((a[0] & 0xff) == 3)
             lim[0] = MAC_STACK_SIZE;
-        rl_vm_kernel_write(&mac.vm, a[1], lim, 16);
+        if (!mac_copyout(a[1], lim, 16))
+            return D_EFAULT;
         return 0;
     }
     case 381:
@@ -826,7 +938,8 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
     /* coverage: macos/bsd-syscalls 427 */
     case 427: {
         uint32_t fsid[2] = { 0, 0 };
-        rl_vm_kernel_read(&mac.vm, fsid, a[2], 8);
+        if (!mac_copyin(fsid, a[2], 8))
+            return D_EFAULT;
         if (fsid[0] != MAC_CACHE_FSID || a[3] != MAC_CACHE_INODE) {
             rl_report_unknown(0x4653475041544800ull, "macos", "fsgetpath of fsid 0x%x inode 0x%llx is not answered (ENOENT)", fsid[0],
                               (unsigned long long)a[3]);
@@ -835,7 +948,8 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         uint64_t need = sizeof MAC_CACHE_GUEST_PATH;
         if (a[1] < need)
             return D_ENOSPC;
-        rl_vm_kernel_write(&mac.vm, a[0], MAC_CACHE_GUEST_PATH, need);
+        if (!mac_copyout(a[0], MAC_CACHE_GUEST_PATH, need))
+            return D_EFAULT;
         r[0] = need;
         return 0;
     }
@@ -913,7 +1027,7 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         /* coverage: macos/bsd-syscalls 336 */
         return mac_proc_info(a, r);
     case 184:
-        return mac_sigreturn(a);
+        return mac_sigreturn(c, a, pend);
     case 483:
         /* coverage: macos/bsd-syscalls 483 */
         return mac_csrctl(a);

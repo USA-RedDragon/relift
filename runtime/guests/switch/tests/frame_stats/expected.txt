@@ -1,0 +1,8 @@
+frames 1-101: frame time median 2.00 p95 10.00 p99 30.00 worst 30.00 ms
+frames 1-101: 359.71 frames/s, process 2.00 cores, presenting thread 0.500 ms per frame, memory 12 MiB, host input 34 events
+frames 101-201: frame time median 4.00 p95 4.00 p99 4.00 worst 4.00 ms
+frames 101-201: 333.33 frames/s, process 2.00 cores, presenting thread 0.500 ms per frame, memory 12 MiB, host input 34 events
+frames 65537-131073: frame time median 0.00 p95 0.00 p99 0.00 worst 0.00 ms
+frames 65537-131073: 1000.00 frames/s, process 2.00 cores, presenting thread 0.500 ms per frame, memory 12 MiB, host input 34 events
+frames 131073-196609: frame time median 2.00 p95 2.00 p99 2.00 worst 2.00 ms
+frames 131073-196609: 500.00 frames/s, process 2.00 cores, presenting thread 0.500 ms per frame, memory 12 MiB, host input 34 events
