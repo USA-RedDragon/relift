@@ -77,6 +77,7 @@ fi
 out=$build/gdb-stub
 mkdir -p "$out"
 port=$((30000 + $$ % 20000))
+: >"$out/serve.log"
 RELIFT_VIDEO=headless RELIFT_GDB_TEST_PORT=$port "$tests" gdb_serve_for_a_debugger >"$out/serve.log" 2>&1 &
 pid=$!
 heap=
@@ -125,12 +126,17 @@ fi
 # writes 1 to the word at 0x03000000.
 gba=$build/gba_run_tests
 if [ -x "$gba" ] && "$gdb_bin" -batch -nx -ex "set architecture arm" >/dev/null 2>&1; then
+    : >"$out/gba-serve.log"
     RELIFT_VIDEO=headless RELIFT_GDB_TEST_PORT=$((port + 1)) "$gba" gdb_serve_a_gba_run_for_a_debugger >"$out/gba-serve.log" 2>&1 &
     gpid=$!
+    ready=
     for _ in $(seq 1 200); do
-        grep -q 'gdb-serve: gba' "$out/gba-serve.log" && break
+        if grep -q 'gdb-serve: gba' "$out/gba-serve.log"; then ready=1; break; fi
         sleep 0.05
     done
+    if [ -z "$ready" ]; then
+        echo "stub-test: the GBA guest did not start"; cat "$out/gba-serve.log"; kill "$gpid" 2>/dev/null || :; wait "$gpid" 2>/dev/null || :; exit 1
+    fi
     "$gdb_bin" -batch -nx -iex "set debuginfod enabled off" -ex "set architecture arm" \
         -ex "target remote 127.0.0.1:$((port + 1))" -ex 'info threads' -ex 'p/x $r5' -ex 'p/x $pc' -ex 'p/x $cpsr' \
         -ex 'x/2hx 0x04000200' \
@@ -150,12 +156,17 @@ fi
 # gdb writes 1 to the word at 0x80002000.
 n64=$build/n64_run_tests
 if [ -x "$n64" ] && "$gdb_bin" -batch -nx -ex "set architecture mips:4300" >/dev/null 2>&1; then
+    : >"$out/n64-serve.log"
     RELIFT_VIDEO=headless RELIFT_GDB_TEST_PORT=$((port + 2)) "$n64" gdb_serve_an_n64_run_for_a_debugger >"$out/n64-serve.log" 2>&1 &
     npid=$!
+    ready=
     for _ in $(seq 1 200); do
-        grep -q 'gdb-serve: n64' "$out/n64-serve.log" && break
+        if grep -q 'gdb-serve: n64' "$out/n64-serve.log"; then ready=1; break; fi
         sleep 0.05
     done
+    if [ -z "$ready" ]; then
+        echo "stub-test: the N64 guest did not start"; cat "$out/n64-serve.log"; kill "$npid" 2>/dev/null || :; wait "$npid" 2>/dev/null || :; exit 1
+    fi
     "$gdb_bin" -batch -nx -iex "set debuginfod enabled off" -ex "set endian big" \
         -ex "target remote 127.0.0.1:$((port + 2))" -ex 'info threads' -ex 'p/x $t1' -ex 'p/x $pc' \
         -ex 'x/wx 0x80002004' -ex 'set {int}0x80002000 = 1' -ex detach >"$out/n64-gdb.log" 2>&1 || true
