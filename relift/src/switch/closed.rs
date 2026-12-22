@@ -1,7 +1,7 @@
 //! The closed-world check of a Switch build: whether the program's NPDM
 //! lets it make executable memory at run time that neither a build nor the
-//! run-time code engine takes (process code mapping, or `ldr:ro` with an
-//! NRO or NRR in its data). Code memory and `jit:u` are the engine's
+//! run-time code engine takes (process code mapping, or a registration
+//! without a matching module). Code memory and `jit:u` are the engine's
 //! (docs/abi.md section 6.1).
 
 use std::collections::HashSet;
@@ -136,15 +136,16 @@ const SHOWN: usize = 5;
 /// Checks that every executable byte of the program is in its modules or
 /// in code memory, which the run-time code engine runs: `npdm` grants no
 /// other way to make code, or grants only `ldr:ro` (`ro:1`) and
-/// no file of the data of `import` (its romfs and add-on content, in
-/// whatever form crate::gamedata finds them) is an NRO or NRR image for it
-/// to load. Gives a note for the build log when the program
-/// may use a code loader.
+/// every authorized image is available to lift. Returns the verified
+/// images with the build note so the build uses the exact bytes checked.
 ///
 /// # Errors
 ///
 /// What opens executable memory, as a message for the user.
-pub(crate) fn check(npdm: Option<&Npdm>, import: &Path) -> Result<Option<String>, String> {
+pub(crate) fn check(
+    npdm: Option<&Npdm>,
+    import: &Path,
+) -> Result<(Option<String>, Catalog), String> {
     let Some(npdm) = npdm else {
         return Err(
             "executable memory is not closed: the import has no main.npdm, so relift \
@@ -169,27 +170,37 @@ pub(crate) fn check(npdm: Option<&Npdm>, import: &Path) -> Result<Option<String>
         .iter()
         .find_map(|n| npdm.uses_service(n).map(|s| (n, s)))
     else {
-        return Ok(None);
+        return Ok((None, Catalog::default()));
+    };
+    let cause = match discover(Some(npdm), import) {
+        Ok(catalog) => {
+            let note = if catalog.nros.is_empty() {
+                format!(
+                    "closed world: the NPDM grants {} (entry {}) but the program's data holds no NRO or NRR for it to load",
+                    ro.0, ro.1.name
+                )
+            } else {
+                format!(
+                    "closed world: {} has {} NROs authorized by {} NRRs",
+                    ro.0,
+                    catalog.nros.len(),
+                    catalog.nrrs.len()
+                )
+            };
+            return Ok((Some(note), catalog));
+        }
+        Err(e) => e,
     };
     let mut images = Vec::new();
-    let mut files = 0usize;
     let units = crate::gamedata::units(import).map_err(|e| format!("{}: {e}", import.display()))?;
     for u in &units {
         let heads = crate::gamedata::heads(u, 0x14).map_err(|e| e.to_string())?;
-        files += heads.len();
         let base = u.found.path();
         for (path, head) in heads {
             if let Some(k) = image_kind(&head) {
                 images.push((base.join(path), k));
             }
         }
-    }
-    if images.is_empty() {
-        return Ok(Some(format!(
-            "closed world: the NPDM grants {} (entry {}) but the program's data ({files} files) \
-             holds no NRO or NRR for it to load",
-            ro.0, ro.1.name
-        )));
     }
     images.sort();
     let shown: Vec<String> = images
@@ -199,7 +210,7 @@ pub(crate) fn check(npdm: Option<&Npdm>, import: &Path) -> Result<Option<String>
         .collect();
     Err(format!(
         "executable memory is not closed: the NPDM grants {} and the program's data holds {} \
-         code image{} it can load at run time: {}{}",
+         code image{} it can load at run time: {}{}; {cause}",
         ro.0,
         images.len(),
         if images.len() == 1 { "" } else { "s" },
@@ -266,7 +277,7 @@ mod tests {
     #[test]
     fn process_code_svcs_open_the_world() {
         let n = npdm(&[], &[0x01, 0x73, 0x77]);
-        let e = check(Some(&n), &none()).expect_err("open");
+        let e = check(Some(&n), &none()).err().expect("open");
         assert!(
             e.contains("svc 0x73 SetProcessMemoryPermission, svc 0x77 MapProcessCodeMemory"),
             "{e}"
@@ -285,7 +296,7 @@ mod tests {
         let n = npdm(&[("ldr:ro", false)], &[]);
         let d = dir("ro");
         relift_cache::write_if_changed(&d.join("romfs/sub/a.bin"), b"plain data").expect("write");
-        let note = check(Some(&n), &d).expect("closed").expect("a note");
+        let note = check(Some(&n), &d).expect("closed").0.expect("a note");
         assert!(note.contains("holds no NRO or NRR"), "{note}");
         let mut nro = vec![0u8; 0x20];
         nro[0x10..0x14].copy_from_slice(b"NRO0");
@@ -293,7 +304,7 @@ mod tests {
         std::fs::create_dir_all(d.join("dlc/0100000000001001/0/romfs")).expect("mkdir");
         relift_cache::write_if_changed(&d.join("dlc/0100000000001001/0/romfs/x.nrr"), b"NRR0....")
             .expect("write");
-        let e = check(Some(&n), &d).expect_err("open");
+        let e = check(Some(&n), &d).err().expect("open");
         assert!(e.contains("2 code images"), "{e}");
         assert!(
             e.contains("plugin.nro (NRO)") && e.contains("x.nrr (NRR)"),
@@ -302,7 +313,7 @@ mod tests {
         let img = d.with_extension("img");
         std::fs::create_dir_all(&img).expect("mkdir");
         crate::gamedata::write_images(&d, &img, false).expect("images");
-        let e = check(Some(&n), &img).expect_err("open in an image");
+        let e = check(Some(&n), &img).err().expect("open in an image");
         assert!(e.contains("2 code images"), "{e}");
         std::fs::remove_dir_all(&d).expect("clean");
         std::fs::remove_dir_all(&img).expect("clean");
@@ -338,7 +349,8 @@ mod tests {
         relift_cache::write_if_changed(&d.join(record_path), &record).expect("list");
         crate::gamedata::write_images(&d, &img, false).expect("images");
         for root in [&d, &img] {
-            let catalog = discover(Some(&n), root).expect("catalog");
+            let (note, catalog) = check(Some(&n), root).expect("catalog");
+            assert!(note.expect("note").contains("1 NRO"));
             assert_eq!(catalog.nros.len(), 1);
             let (path, digest, parsed) = &catalog.nros[0];
             assert_eq!(path, "romfs/sub/module");
@@ -402,7 +414,8 @@ mod tests {
     fn no_npdm_is_not_closed() {
         assert!(
             check(None, &none())
-                .expect_err("open")
+                .err()
+                .expect("open")
                 .contains("no main.npdm")
         );
         let n = Npdm::parse(&build("g", 1, 0x1000, &[])).expect("parses");

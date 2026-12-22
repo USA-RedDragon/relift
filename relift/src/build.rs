@@ -1948,8 +1948,7 @@ fn lift_and_emit(
         .into());
     }
     let (mut loaded, npdm) = load_slots(&import)?;
-    let closed = crate::switch::closed::check(npdm.as_ref(), &import)?;
-    let catalog = crate::switch::closed::discover(npdm.as_ref(), &import)?;
+    let (closed, catalog) = crate::switch::closed::check(npdm.as_ref(), &import)?;
     let boot = loaded.len();
     if !catalog.nros.is_empty() && (exec.native() || table_only() || !settings.emit.cold) {
         return Err("ldr:ro modules require --emit.exec lifted and --emit.cold=true".into());

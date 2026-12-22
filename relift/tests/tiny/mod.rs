@@ -497,7 +497,7 @@ pub fn spin_matches_source() -> Option<bool> {
 }
 
 /// Whether `<name>.bin` here is `bin`, the text of `<name>.s` assembled.
-fn matches_source(name: &str, bin_want: &[u8]) -> Option<bool> {
+pub(crate) fn matches_source(name: &str, bin_want: &[u8]) -> Option<bool> {
     let tool = relift_build::find_tool("llvm-mc")?;
     let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/tiny");
     let out = scratch(&format!("{name}-source")).join(format!("{name}.o"));
