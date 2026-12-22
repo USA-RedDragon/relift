@@ -389,7 +389,7 @@ fn emit_modules(
     placed: &[Placed],
     cdir: &Path,
     ui: &mut Ui,
-    (hints, grants, text_writes): (&BTreeSet<Hint>, Option<&str>, bool),
+    (hints, grants, text_writes, boot): (&BTreeSet<Hint>, Option<&str>, bool, usize),
     stage: &mut Stage,
 ) -> Result<Emitted, BoxError> {
     let mut done = Emitted {
@@ -418,11 +418,12 @@ fn emit_modules(
     }
     let mut fpcr = crate::a64::fpcr::Fpcr::default();
     let cpu = Arm64 { cpu };
-    let bound = program::bound_slots(placed);
+    let mut bound = program::bound_slots(&placed[..boot]);
+    bound.resize_with(placed.len(), BTreeMap::new);
     let guess_ranges: Vec<relift_emit::GuessRange> = placed
         .iter()
         .enumerate()
-        .take(HOOKED_MODULES)
+        .take(HOOKED_MODULES.min(boot))
         .map(|(j, p)| relift_emit::GuessRange {
             lo: p.base,
             hi: p.base + p.nso.image.len() as u64,
@@ -1948,6 +1949,29 @@ fn lift_and_emit(
     }
     let (mut loaded, npdm) = load_slots(&import)?;
     let closed = crate::switch::closed::check(npdm.as_ref(), &import)?;
+    let catalog = crate::switch::closed::discover(npdm.as_ref(), &import)?;
+    let boot = loaded.len();
+    if !catalog.nros.is_empty() && (exec.native() || table_only() || !settings.emit.cold) {
+        return Err("ldr:ro modules require --emit.exec lifted and --emit.cold=true".into());
+    }
+    let mut nro_paths = Vec::new();
+    let nrr_hashes: Vec<_> = catalog.nrrs.into_iter().map(|(_, hash, _)| hash).collect();
+    for (path, hash, nro) in catalog.nros {
+        let nso = Nso::try_from(nro).map_err(|e| format!("{path}: {e}"))?;
+        if relift_switch_formats::sha256(&nso.image) != hash {
+            return Err(format!("{path}: NRR must identify the exact loadable NRO image").into());
+        }
+        let name = format!("nro_{}", loaded.len());
+        if loaded.iter().any(|m| m.name == name) {
+            return Err(format!("duplicate module name {name}").into());
+        }
+        loaded.push(crate::mods::user::Loaded {
+            slot: name.clone(),
+            name,
+            nso,
+        });
+        nro_paths.push(path);
+    }
     if let Some(n) = closed {
         ui.note(&Line::new().text(n));
     }
@@ -1966,6 +1990,9 @@ fn lift_and_emit(
         &mut loaded,
         out.join("analysis"),
     )?;
+    if stage.writes[boot..].iter().any(|w| !w.is_empty()) {
+        return Err("a code mod changed an NRR-authorized module".into());
+    }
     for n in &stage.notes {
         ui.note(&Line::new().text(n.clone()));
     }
@@ -1997,6 +2024,7 @@ fn lift_and_emit(
             &hints,
             grants.as_deref(),
             crate::switch::closed::grants_text_writes(npdm.as_ref()),
+            boot,
         ),
         &mut stage,
     )?;
@@ -2213,6 +2241,8 @@ fn lift_and_emit(
             console,
             display_version: display_version.as_deref(),
             application_memory_mib: application_memory_mib(&game)?,
+            nro_paths: &nro_paths,
+            nrr_hashes: &nrr_hashes,
             mod_memory_mib: &stage
                 .bundled
                 .iter()
@@ -3761,6 +3791,7 @@ pub fn run_run(
     let abi = crate::dev::abi_version(&rt.join("core/include/relift/abi_core.h"))?;
     let hot = built.out.join("dev").join("hot");
     let _ = std::fs::remove_dir_all(&hot);
+    let static_only = known.len() > placed.len();
     let mut server = crate::dev::Server::new(
         project_cpu(settings)?,
         placed,
@@ -3776,7 +3807,11 @@ pub fn run_run(
     let listener =
         crate::devsock::bind(&sock).map_err(|e| format!("dev socket {}: {e}", sock.display()))?;
     let mut cmd = relift_proc::command(&built.exe);
-    cmd.env(crate::dev::SOCKET_ENV, &sock);
+    if static_only {
+        cmd.env_remove(crate::dev::SOCKET_ENV);
+    } else {
+        cmd.env(crate::dev::SOCKET_ENV, &sock);
+    }
     crate::gamedata::set_env(&mut cmd, &import);
     crate::switch::shaders::set_env(&mut cmd, &built.out);
     if trace_os {

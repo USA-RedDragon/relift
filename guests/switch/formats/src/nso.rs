@@ -84,6 +84,49 @@ pub struct Nso {
     pub image: Vec<u8>,
 }
 
+impl TryFrom<crate::nro::Nro> for Nso {
+    type Error = Error;
+
+    fn try_from(nro: crate::nro::Nro) -> Result<Self> {
+        let mut header = [0u8; HEADER_SIZE];
+        header[..4].copy_from_slice(b"NSO0");
+        let mut end = 0u32;
+        for (i, seg) in nro.segments.iter().enumerate() {
+            if seg.memory_offset != end || seg.size % 4096 != 0 {
+                return malformed("NRO: expected contiguous page-aligned segments");
+            }
+            end = seg.memory_offset + seg.size;
+            let at = 0x14 + i * 16;
+            header[at..at + 4].copy_from_slice(&seg.memory_offset.to_le_bytes());
+            header[at + 4..at + 8].copy_from_slice(&seg.size.to_le_bytes());
+        }
+        if end != nro.size || !nro.bss_size.is_multiple_of(4096) || nro.segments[0].size == 0 {
+            return malformed("NRO: invalid module or BSS size");
+        }
+        header[0x3c..0x40].copy_from_slice(&nro.bss_size.to_le_bytes());
+        header[0x40..0x60].copy_from_slice(&nro.build_id);
+        for (at, (offset, size)) in [(0x90, nro.dynstr), (0x98, nro.dynsym)] {
+            if size != 0 {
+                let Some(relative) = offset.checked_sub(nro.segments[1].memory_offset) else {
+                    return malformed("NRO: dynamic table before rodata");
+                };
+                header[at..at + 4].copy_from_slice(&relative.to_le_bytes());
+                header[at + 4..at + 8].copy_from_slice(&size.to_le_bytes());
+            }
+        }
+        let image = Self {
+            header,
+            segments: nro.segments,
+            bss_size: nro.bss_size,
+            build_id: nro.build_id,
+            image: nro.image,
+        };
+        image.symbols()?;
+        image.mod0()?;
+        Ok(image)
+    }
+}
+
 impl Nso {
     /// Parse and decompress an NSO, checking each segment's SHA-256 when
     /// the header asks for it.

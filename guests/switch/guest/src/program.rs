@@ -833,6 +833,10 @@ pub struct Process<'a> {
     pub application_memory_mib: u32,
     /// Extra MiB per bundled mod in declaration order.
     pub mod_memory_mib: &'a [ModMemory],
+    /// Guest paths of the loadable suffix of the module table.
+    pub nro_paths: &'a [String],
+    /// Digests of the registration records that authorize these modules.
+    pub nrr_hashes: &'a [[u8; 32]],
 }
 
 /// `s` as a C string literal; printable ASCII passes through, anything else
@@ -972,6 +976,8 @@ fn program_c(
         display_version,
         application_memory_mib,
         mod_memory_mib,
+        nro_paths,
+        nrr_hashes,
     }: Process<'_>,
     units: &[String],
     code_maps: &[String],
@@ -1010,13 +1016,36 @@ fn program_c(
     for i in 0..placed.len() {
         let _ = writeln!(t, "extern const uint8_t rl_image{i}[];");
     }
+    let boot = placed.len() - nro_paths.len();
+    let loader = if nro_paths.is_empty() {
+        String::new()
+    } else {
+        t.push_str("static const uint8_t nrr_hashes[][32] = {\n");
+        for hash in nrr_hashes {
+            t.push('{');
+            for byte in hash {
+                let _ = write!(t, "{byte},");
+            }
+            t.push_str("},\n");
+        }
+        t.push_str("};\n");
+        format!(
+            ", modules + {boot}, {}u, nrr_hashes, {}u",
+            nro_paths.len(),
+            nrr_hashes.len()
+        )
+    };
     t.push_str("static const rl_switch_module modules[] = {\n");
     for (i, p) in placed.iter().enumerate() {
         let s = p.nso.segments;
         let _ = writeln!(
             t,
             "    {{ {}, UINT64_C({:#x}), rl_image{i}, {}u, {}u, {}u, {}u, {}u, {}u, {}u, {}u, \"{}\" }},",
-            c_string(&p.name),
+            c_string(if i < boot {
+                &p.name
+            } else {
+                &nro_paths[i - boot]
+            }),
             p.base,
             p.nso.image.len(),
             s[0].memory_offset,
@@ -1061,8 +1090,8 @@ fn program_c(
         .unwrap_or(CODE_START);
     let _ = write!(
         t,
-        "}};\nconst rl_switch_program rl_program = {{ modules, {}u, UINT64_C({entry:#x}), {space}u, {prio}, {core}, UINT64_C({stack:#x}), UINT64_C({pid:#x}), static_units, {}u, {}, {}, {}, {}u, {}u, UINT64_C({sysres:#x}), {}, {application_memory_mib}u, {extras} }};\n",
-        placed.len(),
+        "}};\nconst rl_switch_program rl_program = {{ modules, {}u, UINT64_C({entry:#x}), {space}u, {prio}, {core}, UINT64_C({stack:#x}), UINT64_C({pid:#x}), static_units, {}u, {}, {}, {}, {}u, {}u, UINT64_C({sysres:#x}), {}, {application_memory_mib}u, {extras}{loader} }};\n",
+        boot,
         units.len(),
         mods.map_or_else(|| "0".to_string(), |m| format!("&{m}")),
         if with_image_id { "rl_image_id" } else { "0" },
@@ -1442,6 +1471,8 @@ mod tests {
                 console: Console::Switch,
                 display_version: None,
                 application_memory_mib: 4096,
+                nro_paths: &[],
+                nrr_hashes: &[],
                 mod_memory_mib: &[
                     ModMemory::Fixed(0),
                     ModMemory::Fixed(32),
@@ -1478,6 +1509,8 @@ mod tests {
                     console: Console::Switch,
                     display_version: v,
                     application_memory_mib: 0,
+                    nro_paths: &[],
+                    nrr_hashes: &[],
                     mod_memory_mib: &[],
                 },
                 &[],
@@ -1511,6 +1544,8 @@ mod tests {
                     console: Console::Switch,
                     display_version: None,
                     application_memory_mib: 0,
+                    nro_paths: &[],
+                    nrr_hashes: &[],
                     mod_memory_mib: &[],
                 },
                 &["rl_unit_main".into()],
@@ -1550,6 +1585,54 @@ mod tests {
     }
 
     #[test]
+    fn loadable_modules_have_distinct_entries_outside_the_boot_set() {
+        use relift_switch_formats::nro;
+        let raw = nro::build(&nro::NroSpec {
+            text: 0xd65f03c0u32.to_le_bytes().to_vec(),
+            rodata: vec![],
+            data: vec![1],
+            bss: 4096,
+            build_id: [9; 32],
+            symbols: vec![("answer".into(), 0xa0, 4)],
+            icon: None,
+            nacp: None,
+            romfs: None,
+        });
+        let image = Nso::try_from(nro::parse(raw.clone()).expect("nro")).expect("analysis image");
+        let p = place(vec![
+            ("main".into(), nso(vec![1, 2, 3, 4])),
+            ("nro1".into(), image),
+        ]);
+        assert_eq!(p[1].nso.image, raw);
+        assert_eq!(
+            linkage(&p[1]).exports,
+            vec![("answer".into(), p[1].base + 0xa0)]
+        );
+        let files = program_files(
+            &p,
+            Process {
+                npdm: None,
+                console: Console::Switch,
+                display_version: None,
+                application_memory_mib: 0,
+                mod_memory_mib: &[],
+                nro_paths: &["sub/one.nro".into()],
+                nrr_hashes: &[[42; 32]],
+            },
+            &["rl_unit_main".into(), "rl_unit_nro1".into()],
+            &[],
+            Fp::default(),
+            None,
+            true,
+        );
+        let c = String::from_utf8_lossy(&files[4].bytes);
+        assert!(c.contains("rl_program = { modules, 1u,"));
+        assert!(c.contains("\"sub/one.nro\""));
+        assert!(c.contains("modules + 1, 1u, nrr_hashes, 1u"));
+        assert!(c.contains("42,42,42,"));
+    }
+
+    #[test]
     fn program_c_names_the_loader_contract() {
         let p = place(vec![("main".into(), nso(vec![1, 2, 3, 4]))]);
         let files = program_files(
@@ -1559,6 +1642,8 @@ mod tests {
                 console: Console::Switch,
                 display_version: None,
                 application_memory_mib: 0,
+                nro_paths: &[],
+                nrr_hashes: &[],
                 mod_memory_mib: &[],
             },
             &["rl_unit_main".into()],
@@ -1594,6 +1679,8 @@ mod tests {
                 console: Console::Switch,
                 display_version: None,
                 application_memory_mib: 0,
+                nro_paths: &[],
+                nrr_hashes: &[],
                 mod_memory_mib: &[],
             },
             &["rl_unit_main".into(), "rl_cold_main".into()],
@@ -1635,6 +1722,8 @@ mod tests {
                 console: Console::Switch,
                 display_version: None,
                 application_memory_mib: 0,
+                nro_paths: &[],
+                nrr_hashes: &[],
                 mod_memory_mib: &[],
             },
             &[],
