@@ -996,7 +996,7 @@ mod tests {
         std::fs::remove_dir_all(&out).unwrap();
     }
 
-    /// A table made for the build machine's GPU (Jacob's app build: an RTX
+    /// A table made for the build machine's GPU (an app build: an RTX
     /// 3070) is refused by every other device (an RX 7900 XTX turned down
     /// 5331 of 5331 programs); the program makes tables for the player's
     /// device from the program pack, so every package carries the pack beside

@@ -2,7 +2,7 @@
 
 Round 4 reuses the round-3 photos and their rectified frames (`../v3/work/<dev>/`); nothing new was downloaded.
 relift ships only geometry derived from them (outlines and control positions as SVG paths), never the photos.
-Ruling (Jacob, round 3): tracing an object's physical outline from a CC BY / BY-SA photo is fine. No Valve CAD,
+Ruling (round 3): tracing an object's physical outline from a CC BY / BY-SA photo is fine. No Valve CAD,
 engineering drawings or product renders were opened or used. Full-resolution originals: `dl/` (round 2, CC0/PD) and
 `dl3/` (round 3); metadata, sha1 and license in each folder's `meta.jsonl` (`scripts/fetch_cc.py` refuses NC/ND).
 
@@ -56,4 +56,4 @@ Trademarks remain with their owners; relift ships the outline as an icon only.
 |---|---|---|---|
 | Xbox 360-era sphere with swept X | Wikimedia Commons File:X Box 360 logo.svg (refs/X_Box_360_logo.svg; already checked in v7) | Public domain (Commons: PD, trademarked) | xbox360 guide (scripts/logo360.py flattens its sphere group) |
 | Real 360 guide button photo (comparison only) | v3's File:Xbox 360 controller top (3455250267).jpg | CC0 | qa/xbox360_guide_4x*.png |
-| Official Switch Pro front photo | Jacob's attachment image-52.png | proportions only, not shipped, not traced as art | switchpro body fit target, control positions, bumper extent |
+| Official Switch Pro front photo | Provided attachment image-52.png | proportions only, not shipped, not traced as art | switchpro body fit target, control positions, bumper extent |

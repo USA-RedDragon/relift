@@ -1,5 +1,5 @@
-# title: The guests Jacob plans that have no folder on this branch yet
-# source: Jacob's guest plan (GAPS.md, "New guests"), 2026-12-07
+# title: The planned guests that have no folder on this branch yet
+# source: Guest plan (GAPS.md, "New guests"), 2026-12-07
 # scope: One row per planned guest; `branch` names the branch that holds code for it (empty when none), and the README shows such a guest as on a branch instead of planned. A guest with a spec table has a folder of the same name here, and its coverage is derived like any other (every entry reads missing until code lands); a guest whose row says no public spec table yet has no folder until a source is chosen. When a guest's folder lands on this branch, drop its row and write guests/<guest>/STATE.md.
 guest	name	cpu	state	branch
 xbox	Xbox	Pentium III (x86), NV2A	Planned; not on main.	

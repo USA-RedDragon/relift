@@ -1174,7 +1174,7 @@ code generator on desktop and Android: design
   C function of a Linux build first checks `rl_code_rewritten`; once a page
   of lifted code was written, a function whose range is not pristine ends
   the lifted code of its whole range and runs through the engine, so a
-  direct call by name reaches rewritten code too. [decided, Jacob
+  direct call by name reaches rewritten code too. [decided,
   2026-11-24: on every function wherever code can be rewritten]
 - **Functions that write their own code.** A write that faults on a page
   holding a lifted function with a live host frame (the storing one, or one

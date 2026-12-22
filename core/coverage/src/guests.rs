@@ -103,7 +103,7 @@ fn named_paths(state: &str) -> Vec<String> {
         .collect()
 }
 
-/// One planned guest from `docs/coverage/planned.tsv`: a guest Jacob plans
+/// One planned guest from `docs/coverage/planned.tsv`: a planned guest
 /// with no folder on this branch yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Planned {

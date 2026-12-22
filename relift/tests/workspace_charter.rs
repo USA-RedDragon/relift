@@ -2128,7 +2128,7 @@ const TEST_ONLY: &[&str] = &[
 ];
 
 /// The test-only packages one member may link into a build: Cranelift is the
-/// in-process code generator of `relift-rtjit` (Jacob 2026-12-05: shipped for
+/// in-process code generator of `relift-rtjit` (2026-12-05: shipped for
 /// the JIT tier, never on iOS; [`no_ios_build_links_the_code_generator`]).
 const JIT_ONLY: (&str, &[&str]) = ("relift-rtjit", &["cranelift-codegen", "cranelift-frontend"]);
 
