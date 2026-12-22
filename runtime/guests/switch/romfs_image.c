@@ -779,10 +779,15 @@ static int read_dir(const rl_romfs_image *img, uint32_t d, scan_ent **out, size_
         m[k] = e[j];
         m[k].under_layer = NONE;
         m[k].under_src = m[k].under_size = 0;
-        if (e[j].splice && j > i && !e[j - 1].dir && !e[j - 1].splice) {
-            m[k].under_layer = e[j - 1].layer;
-            m[k].under_src = e[j - 1].src;
-            m[k].under_size = e[j - 1].size;
+        if (e[j].splice) {
+            size_t below = j;
+            while (below > i && e[below - 1].splice)
+                below--;
+            if (below > i && !e[below - 1].dir) {
+                m[k].under_layer = e[below - 1].layer;
+                m[k].under_src = e[below - 1].src;
+                m[k].under_size = e[below - 1].size;
+            }
         }
         k++;
         for (size_t t = i; t < j; t++)

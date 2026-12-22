@@ -675,6 +675,41 @@ TEST(romfs_splice_file_rejects_ranges_outside_the_underlying_file)
     tree_remove(mod);
 }
 
+TEST(romfs_competing_splices_read_the_winner_against_the_plain_file)
+{
+    env e = boot();
+    tc_obj st;
+    image im;
+    warns w = { 0 };
+    char base[512], low[512], high[512];
+    const char *const files[] = { "data", "abcd", NULL };
+    const uint64_t lower[][3] = { { 1, 0, 1 }, { 0, 0, 4 } };
+    const uint64_t upper[][3] = { { 0, 0, 2 }, { 1, 0, 1 }, { 0, 3, 1 } };
+    uint8_t sp[128];
+    make_root(base, sizeof base);
+    make_root(low, sizeof low);
+    make_root(high, sizeof high);
+    layer_tree(base, files);
+    size_t n = splice_bytes(sp, "X", lower, 2);
+    write_file(low, "data.rlsplice", sp, n);
+    n = splice_bytes(sp, "Y", upper, 3);
+    write_file(high, "data.rlsplice", sp, n);
+    rl_romfs_layer layers[] = { { "base", base, true }, { "low", low, false }, { "high", high, false } };
+    rl_hos_fs_set_romfs_layers(layers, 3, on_conflict, &w);
+    CHECK_EQ(open_cmd(&e, 200, NULL, 0, &st), 0);
+    CHECK(image_open(&im, &e, st));
+    CHECK(image_has(&im, "data", "abYd"));
+    CHECK_EQ(w.n, 1);
+    CHECK_EQ(strcmp(w.winner[0], "high"), 0);
+    CHECK_EQ(strcmp(w.loser[0], "low"), 0);
+    image_close(&im);
+    tc_close(e.c, st.handle);
+    rl_hos_fs_set_romfs(NULL);
+    tree_remove(base);
+    tree_remove(low);
+    tree_remove(high);
+}
+
 TEST(romfs_splice_file_reads_as_pieces_of_the_file_below_and_own_bytes)
 {
     env e = boot();
