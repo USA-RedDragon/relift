@@ -235,7 +235,7 @@ fn wide_lanes(c: &mut Ctx, o: &Operand, ftz: bool) -> Res<[u32; 2]> {
     }
 }
 
-/// The mixed-precision path does a binary32 multiply or fused operation
+/// The mixed-precision path does a binary32 add, multiply or fused operation
 /// before packing (Ryujinx EmitHfma2/GetHalfPacked). Neither a native half
 /// operation nor half_product (which assumes an exact product) works here.
 fn mixed_product(c: &mut Ctx, i: &Inst) -> Res<()> {
@@ -248,6 +248,7 @@ fn mixed_product(c: &mut Ctx, i: &Inst) -> Res<()> {
     let mut result = [0; 2];
     for k in 0..2 {
         let mut r = match z {
+            _ if i.mnemonic == "HADD2" => c.fadd_exact(a[k], b[k], Round::Nearest, ftz),
             Some(z) => c.ffma_exact(a[k], b[k], z[k], Round::Nearest, ftz),
             None => c.fmul_exact(a[k], b[k], Round::Nearest, ftz, 0),
         };

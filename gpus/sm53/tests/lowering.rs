@@ -2252,3 +2252,91 @@ fn compute_forms_lower_to_these_instructions() {
         assert_eq!(sm86_text(&lower(i)), *want, "{:016x}", i.word);
     }
 }
+
+/// HADD2 with a constant reads it as one binary32 on both lanes (Ryujinx's Hadd2C), the mixed form CBUF_F32; the
+/// 32-bit immediate holds two whole halves, low lane in bits 0 to 15 (Hadd232i), with the binary16 output only.
+#[test]
+fn half_add_constant_and_wide_immediate_forms() {
+    let cases: &[(Inst, &str)] = &[
+        (
+            maxwell(
+                Op::Hadd2,
+                Src::CBuf,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 255),
+                    ("CbufSlot", 1),
+                    ("CbufOffset", 0),
+                    ("OFmt", 2),
+                    ("ASwizzle", 2),
+                    ("NegA", 1),
+                ],
+            ),
+            "pseudo HADD2.CBUF_F32.MRG_H0 R1, -RZ.H0_H0, c[0x1][0x0].F32",
+        ),
+        (
+            maxwell(
+                Op::Hadd2,
+                Src::CBuf,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("CbufSlot", 3),
+                    ("CbufOffset", 5),
+                    ("OFmt", 1),
+                    ("ASwizzle", 3),
+                    ("NegB", 1),
+                    ("AbsB", 1),
+                    ("Sat", 1),
+                    ("Ftz", 1),
+                ],
+            ),
+            "pseudo HADD2.CBUF_F32.F32.FTZ.SAT R1, R2.H1_H1, -|c[0x3][0x14]|.F32",
+        ),
+        (
+            maxwell(
+                Op::Hadd2,
+                Src::CBuf,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("CbufSlot", 1),
+                    ("OFmt", 3),
+                    ("ASwizzle", 1),
+                ],
+            ),
+            "pseudo HADD2.CBUF_F32.MRG_H1 R1, R2.F32, c[0x1][0x0].F32",
+        ),
+        (
+            maxwell(
+                Op::Hadd2,
+                Src::Imm32,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("Imm", 0x3c00_4000),
+                    ("NegA", 1),
+                    ("Sat", 1),
+                ],
+            ),
+            "HADD2.SAT R1, -R2, 1, 2",
+        ),
+        (
+            maxwell(
+                Op::Hadd2,
+                Src::Imm32,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("Imm", 0xbc00_0001),
+                    ("ASwizzle", 2),
+                    ("Ftz", 1),
+                ],
+            ),
+            "HADD2.FTZ R1, R2.H0_H0, -1, 5.9604644775390625e-08",
+        ),
+    ];
+    for (i, want) in cases {
+        assert_eq!(sm86_text(&lower(i)), *want, "{:016x}", i.word);
+    }
+}

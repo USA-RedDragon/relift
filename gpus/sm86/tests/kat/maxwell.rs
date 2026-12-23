@@ -3133,3 +3133,212 @@ fn maxwell_vmnmx_selects_compares_and_combines() {
         }
     }
 }
+
+/// The binary16 nearest `x` (binary32 bits) with ties to even, overflow to infinity and a NaN as `0x7fff`; with
+/// `ftz` a subnormal result is the signed zero.
+fn f32_to_half(x: u32, ftz: bool) -> u32 {
+    let s = (x >> 16) & 0x8000;
+    let a = x & 0x7fff_ffff;
+    if a > 0x7f80_0000 {
+        return 0x7fff;
+    }
+    let v = f64::from(f32::from_bits(a));
+    let exp = |v: f64| ((v.to_bits() >> 52) as i32) - 1023;
+    let e = if v < 2f64.powi(-14) { -14 } else { exp(v) };
+    let ulp = 2f64.powi(e - 10);
+    let r = (v / ulp).round_ties_even() * ulp;
+    if r >= 65536.0 {
+        return s | 0x7c00;
+    }
+    let h = if r < 2f64.powi(-14) {
+        (r / 2f64.powi(-24)) as u32
+    } else {
+        let e = exp(r);
+        (((e + 15) as u32) << 10) | ((r / 2f64.powi(e) * 1024.0) as u32 - 1024)
+    };
+    if ftz && h < 0x400 { s } else { s | h }
+}
+
+/// The two binary32 lanes a half source gives: its halves (low, high) after the swizzle (0 both, 1 the word as one
+/// binary32, 2 the low half twice, 3 the high half twice), then the absolute value and negation, widened exactly;
+/// with `ftz` a subnormal reads as the signed zero.
+fn half_lanes(w: u32, swz: u64, neg: bool, abs: bool, ftz: bool) -> [u32; 2] {
+    let flush = |b: u32, e: u32, m: u32| if ftz && b & e == 0 { b & !m } else { b };
+    if swz == 1 {
+        let mut b = if abs { w & 0x7fff_ffff } else { w };
+        if neg {
+            b ^= 0x8000_0000;
+        }
+        let b = flush(b, 0x7f80_0000, 0x7fff_ffff);
+        return [b, b];
+    }
+    let (lo, hi) = (w & 0xffff, w >> 16);
+    let (l, h) = match swz {
+        2 => (lo, lo),
+        3 => (hi, hi),
+        _ => (lo, hi),
+    };
+    [l, h].map(|x| {
+        let x = if abs { x & 0x7fff } else { x };
+        let x = if neg { x ^ 0x8000 } else { x };
+        let x = flush(x, 0x7c00, 0x7fff);
+        if x & 0x7fff > 0x7c00 {
+            0x7fff_ffff
+        } else {
+            half_to_f32(x as u16).to_bits()
+        }
+    })
+}
+
+/// A binary32 result as the mixed form gives it: a NaN canonical, with `ftz` a subnormal the signed zero, and with
+/// `sat` clamped to [0, 1].
+fn wide_result(r: f32, ftz: bool, saturate: bool) -> u32 {
+    let mut b = if r.is_nan() { 0x7fff_ffff } else { r.to_bits() };
+    if ftz && b & 0x7f80_0000 == 0 {
+        b &= 0x8000_0000;
+    }
+    if saturate { sat(b) } else { b }
+}
+
+/// Half rows: R4 and R5 made of binary16 edges (zeros, subnormals, the largest finite, infinities, NaN), R6 a
+/// binary32 edge (zeros, subnormals, halfway cases between binary16 values, overflow) and R7 a distinct old value.
+fn half_rows() -> Vec<[u32; 4]> {
+    let halves = [
+        0u32, 0x8000, 0x0001, 0x8001, 0x03ff, 0x3c00, 0xbc00, 0x7bff, 0x7c00, 0xfc00, 0x7e00,
+        0x3555,
+    ];
+    let wides = [
+        0u32,
+        0x8000_0000,
+        1,
+        0x8000_0001,
+        0x0080_0000,
+        0x3f80_1000,
+        0x3f80_3000,
+        0xbf80_1000,
+        0x477f_e000,
+        0x477f_f000,
+        0x7f80_0000,
+        0xff80_0000,
+        0x7fc0_0000,
+        0xffc0_0001,
+        0x3380_0000,
+        0x3300_0000,
+        0x33c0_0000,
+        0x3eaa_aaab,
+    ];
+    let mut v = Vec::new();
+    for (n, &c) in wides.iter().enumerate() {
+        for (k, &lo) in halves.iter().enumerate() {
+            let hi = halves[(k + n) % halves.len()];
+            let b = halves[(k * 5 + n) % halves.len()] | (halves[(k + 3 * n) % halves.len()] << 16);
+            v.push([lo | (hi << 16), b, c, 0x1234_5678 ^ c]);
+        }
+    }
+    v
+}
+
+/// HADD2 with a constant: each lane of A widened, plus the constant read as one binary32 on both lanes, rounded
+/// to binary32 then to binary16 (Ryujinx's Hadd2C and GetHalfPacked); the F32 output is the low lane's sum and
+/// the merge outputs keep the other half of the destination (here R7 first).
+#[test]
+fn maxwell_hadd2_adds_a_binary32_constant_on_each_lane() {
+    let mov = ok(lower(&maxwell(
+        Op::Mov,
+        Src::Reg,
+        &[("Dest", 12), ("SrcA", 7), ("QuadMask", 0xf)],
+    )));
+    let configs: [[u64; 8]; 8] = [
+        [4, 0, 0, 0, 0, 0, 0, 0],
+        [255, 2, 1, 0, 0, 2, 0, 0],
+        [255, 2, 1, 0, 0, 3, 0, 0],
+        [4, 3, 0, 1, 1, 1, 1, 0],
+        [4, 2, 1, 0, 1, 0, 0, 1],
+        [4, 1, 0, 1, 0, 0, 1, 1],
+        [4, 0, 0, 0, 0, 1, 0, 0],
+        [4, 0, 1, 1, 0, 0, 1, 0],
+    ];
+    for [a, swz, neg_a, neg_b, abs_b, ofmt, sat_, ftz] in configs {
+        let i = maxwell(
+            Op::Hadd2,
+            Src::CBuf,
+            &[
+                ("Dest", 12),
+                ("SrcA", a),
+                ("CbufSlot", 1),
+                ("CbufOffset", 2),
+                ("ASwizzle", swz),
+                ("NegA", neg_a),
+                ("NegB", neg_b),
+                ("AbsB", abs_b),
+                ("OFmt", ofmt),
+                ("Sat", sat_),
+                ("Ftz", ftz),
+            ],
+        );
+        let m = module(&[mov.clone(), ok(lower(&i))]);
+        let (ftz, saturate) = (ftz != 0, sat_ != 0);
+        for r in half_rows() {
+            let x = half_lanes(if a == 255 { 0 } else { r[0] }, swz, neg_a != 0, false, ftz);
+            let y = half_lanes(r[2], 1, neg_b != 0, abs_b != 0, ftz);
+            let lane =
+                |k: usize| wide_result(f32::from_bits(x[k]) + f32::from_bits(y[k]), ftz, saturate);
+            let h = |k: usize| f32_to_half(lane(k), ftz);
+            let want = match ofmt {
+                0 => h(0) | (h(1) << 16),
+                1 => lane(0),
+                2 => (r[3] & 0xffff_0000) | h(0),
+                _ => (r[3] & 0xffff) | (h(1) << 16),
+            };
+            assert_eq!(run(&m, r), want, "HADD2 {i:?} on {r:08x?}");
+        }
+    }
+}
+
+/// HADD2_32I: the immediate's low 16 bits are the low lane's half and its high 16 bits the high lane's, added to
+/// A's halves with one rounding to binary16 (Ryujinx's Hadd232i).
+#[test]
+fn maxwell_hadd2_adds_a_full_immediate() {
+    for (imm, swz, neg_a, sat_, ftz) in [
+        (0x3c00_4000u64, 0u64, 0u64, 0u64, 0u64),
+        (0xbc00_0001, 2, 1, 0, 1),
+        (0x7c00_8001, 3, 0, 1, 0),
+        (0x0400_7bff, 0, 1, 1, 1),
+    ] {
+        let i = maxwell(
+            Op::Hadd2,
+            Src::Imm32,
+            &[
+                ("Dest", 12),
+                ("SrcA", 4),
+                ("Imm", imm),
+                ("ASwizzle", swz),
+                ("NegA", neg_a),
+                ("Sat", sat_),
+                ("Ftz", ftz),
+            ],
+        );
+        let m = module(&[ok(lower(&i))]);
+        let ftz = ftz != 0;
+        for r in half_rows() {
+            let x = half_lanes(r[0], swz, neg_a != 0, false, ftz);
+            let y = half_lanes(imm as u32, 0, false, false, ftz);
+            let h = |k: usize| {
+                let s = f32::from_bits(x[k]) + f32::from_bits(y[k]);
+                let h = f32_to_half(wide_result(s, false, false), ftz);
+                if sat_ == 0 {
+                    h
+                } else if h & 0x7fff > 0x7c00 || h & 0x8000 != 0 {
+                    0
+                } else {
+                    h.min(0x3c00)
+                }
+            };
+            assert_eq!(
+                run(&m, r),
+                h(0) | (h(1) << 16),
+                "HADD2_32I {imm:08x} on {r:08x?}"
+            );
+        }
+    }
+}

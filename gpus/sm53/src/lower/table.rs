@@ -412,7 +412,7 @@ pub fn row(op: Op, src: Src) -> Row {
                        every census word",
         },
         (Op::Hadd2, _) => Row::Split {
-            pseudo: "HADD2.MRG_H0, HADD2.MRG_H1",
+            pseudo: "HADD2.MRG_H0, HADD2.MRG_H1, HADD2.CBUF_F32",
             to: "HADD2",
             evidence: "Ryujinx's Hadd2 adds the two binary16 halves of the sources (negation, absolute value and \
                        a half swizzle on each, an immediate holding each half without its low 6 bits) with \
@@ -420,7 +420,12 @@ pub fn row(op: Op, src: Src) -> Row {
                        (OFmt 1) is SM86 HADD2.F32, the low lanes' sum as one float (Ryujinx's GetHalfPacked \
                        takes results[0]); the merge outputs (MRG_H0, MRG_H1) write one half and keep the \
                        destination's other half (GetHalfPacked), the pseudo-instruction HADD2.MRG_H0 or \
-                       .MRG_H1. An F32 source swizzle, the 32-bit immediate and the constant forms stop",
+                       .MRG_H1. The 32-bit immediate holds two whole halves, the low lane in bits 0 to 15, with \
+                       the binary16 output only (Hadd232i). The constant is one binary32 on both lanes with its \
+                       own negation and absolute value (Hadd2C reads it with the F32 swizzle): the \
+                       pseudo-instruction HADD2.CBUF_F32 adds in binary32 on each lane, then rounds to binary16 \
+                       or keeps the low lane for F32 (known answers with zeros, subnormals, ties, NaN and \
+                       infinities). An F32 source swizzle in the other forms stops",
         },
         (Op::Hsetp2, _) => Row::Exact {
             to: "HSETP2",

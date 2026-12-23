@@ -2800,6 +2800,9 @@ fn himm(i: &Inst) -> Operand {
 /// `GetHalfPacked` writes for it (`results[0]`); the merge outputs (`OFmt` 2 and 3) are the pseudo-instruction
 /// `HADD2.MRG_H0` or `.MRG_H1` (see `relift_gpu_nv::translate::pseudo`). The F32 source swizzle stops.
 fn hadd2(i: &Inst) -> Lowered {
+    if i.enc.src == Src::CBuf {
+        return mixed_sum(i).map_or_else(Lowered::Stop, Lowered::Pseudo);
+    }
     let ofmt = f(i, "OFmt");
     match hadd2_inst(i) {
         Err(e) => Lowered::Stop(e),
@@ -2816,9 +2819,35 @@ fn hadd2(i: &Inst) -> Lowered {
     }
 }
 
+/// `HADD2` in binary32 on each lane (see `mixed_product`): a constant is one binary32 on both lanes, with its own
+/// negation and absolute value.
+fn mixed_sum(i: &Inst) -> Res {
+    let format = ["", "F32", HADD2_MRG_H0, HADD2_MRG_H1][f(i, "OFmt") as usize & 3];
+    let ftz = if f(i, "Ftz") != 0 { "FTZ" } else { "" };
+    let sat = if f(i, "Sat") != 0 { "SAT" } else { "" };
+    let mut p = with(inst(i, "HADD2"), &[HALF_CBUF_F32, format, ftz, sat]);
+    let a = mixed_reg(
+        f(i, "SrcA"),
+        f(i, "NegA") != 0,
+        f(i, "AbsA") != 0,
+        f(i, "ASwizzle"),
+    )?;
+    let (neg_b, abs_b) = (f(i, "NegB") != 0, f(i, "AbsB") != 0);
+    let b = match i.enc.src {
+        Src::CBuf => half_constant(i, neg_b, abs_b)?,
+        _ => return Err("HADD2 form with a 32-bit immediate or a constant"),
+    };
+    p.ops.extend([reg(f(i, "Dest")), a, b]);
+    Ok(p)
+}
+
 fn hadd2_inst(i: &Inst) -> Res {
     let b = match i.enc.src {
-        Src::Imm | Src::Imm32 if i.get("BimmH0").is_some() => himm(i),
+        Src::Imm => himm(i),
+        Src::Imm32 => {
+            let v = f(i, "Imm");
+            Operand::F16x2((v >> 16) as u16, v as u16)
+        }
         Src::Reg => hreg(
             f(i, "SrcB"),
             f(i, "NegB") != 0,
