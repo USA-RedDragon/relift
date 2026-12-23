@@ -115,7 +115,7 @@ suite	source	license	status	runs	results	note
 
 ## The meter
 
-A guest's bar is one bar for the whole platform, split into equal-width sections, one per measured area, each filling by its own measured share (no weighting) and tinted by the kind of area (CPU, GPU, audio, input, OS calls and services, hardware modes, registers and devices, formats and loaders; one legend sits under the README table). The README shows only the bar: each section has a `<title>` naming the area and its share, the image title lists them all, the image links to the guest's `docs/coverage/<guest>/` folder, and the docs site inlines the SVGs so the section titles show on hover.
+A guest's bar is one bar for the whole platform, split into equal-width sections, one per measured area, each filling by its own measured share (no weighting) and tinted by the kind of area (CPU, GPU, audio, input, OS calls and services, hardware modes, registers and devices, formats and loaders; one legend sits under the README table). The share of the bar that is filled, the plain mean of the area shares (sections are equal width, so it matches what the eye sees), is printed to the right of the bar as a whole percent, rounded half up, `<1%` when above 0 and under half a percent, `0%` for a guest with nothing measured; the image title and the aria label lead with it. The README shows only the bar and that number: each section has a `<title>` naming the area and its share, the image title lists them all, the image links to the guest's `docs/coverage/<guest>/` folder, and the docs site inlines the SVGs so the section titles show on hover.
 
 An area is one of:
 

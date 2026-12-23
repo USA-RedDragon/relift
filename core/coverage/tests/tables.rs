@@ -124,6 +124,57 @@ fn each_section_fills_by_its_own_measured_share() {
     }
 }
 
+#[test]
+fn each_bar_prints_the_mean_of_its_area_fractions() {
+    let root = root();
+    let (guests, _) = relift_coverage::load(&root);
+    let sources = Sources::read(&root);
+    let report = derive_all(&guests, &sources);
+    let areas = relift_coverage::guests::areas(&root, &sources, &report).unwrap();
+    assert!(!areas.is_empty());
+    let mut zero = 0;
+    for (id, list) in &areas {
+        let svg = std::fs::read_to_string(root.join(format!("assets/coverage/{id}.svg"))).unwrap();
+        let printed = svg
+            .split("<text ")
+            .nth(1)
+            .and_then(|t| t.split('>').nth(1))
+            .and_then(|t| t.strip_suffix("</text"))
+            .unwrap_or_else(|| panic!("{id}: no percentage in the bar"));
+        let mean = if list.is_empty() {
+            0.0
+        } else {
+            100.0
+                * list
+                    .iter()
+                    .map(|a| a.have as f64 / a.total.max(1) as f64)
+                    .sum::<f64>()
+                / list.len() as f64
+        };
+        let want = if mean <= 0.0 {
+            "0%".to_string()
+        } else if mean < 0.5 {
+            "<1%".to_string()
+        } else {
+            format!("{}%", (mean + 0.5 + 1e-9).floor())
+        };
+        assert_eq!(printed, want, "{id}: printed share is not the mean {mean}");
+        assert!(
+            svg.contains(&format!("aria-label='Overall {want}")),
+            "{id}: label does not lead with the overall share"
+        );
+        let readme = std::fs::read_to_string(root.join("README.md")).unwrap();
+        assert!(
+            readme.contains(&format!("assets/coverage/{id}.svg \"Overall {want}")),
+            "{id}: README title does not lead with the overall share"
+        );
+        if want == "0%" {
+            zero += 1;
+        }
+    }
+    assert!(zero > 0, "control: a guest with nothing measured shows 0%");
+}
+
 /// A fresh scratch directory owned by one test, under cargo's target
 /// area. `create_dir` fails on an existing path, so nothing is reused or
 /// deleted before it is made; only this directory is removed afterwards.

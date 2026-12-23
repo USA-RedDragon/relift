@@ -98,8 +98,8 @@ main { min-width: 0; }
 .lede p { margin: 0; }
 .meter { display: inline-block; line-height: 0; vertical-align: middle; }
 .meter svg { max-width: 100%; height: auto; }
-.meter svg g { cursor: pointer; outline: none; }
-.meter svg g:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.meter svg g, .meter svg text { cursor: pointer; outline: none; }
+.meter svg g:focus-visible, .meter svg text:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .meter-tip { position: fixed; z-index: 50; pointer-events: none; padding: 5px 9px; border-radius: 6px; background: oklch(0.22 0 0); color: oklch(0.98 0 0); font: 13px/1.3 var(--font-sans, sans-serif); max-width: min(320px, calc(100vw - 16px)); box-shadow: 0 2px 8px rgb(0 0 0 / 0.3); }
 .meter-tip[hidden] { display: none; }
 .figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; margin: 12px 0 20px; }
@@ -276,7 +276,8 @@ if (window.matchMedia("(max-width: 800px)").matches) { document.querySelector(".
   var tapped = null;
   function show(g) {
     var t = g.querySelector("title");
-    tip.textContent = t ? t.textContent : "";
+    var wrap = g.closest(".meter");
+    tip.textContent = t ? t.textContent : (wrap ? wrap.getAttribute("data-title") : "");
     tip.hidden = false;
     var r = g.getBoundingClientRect();
     var w = tip.offsetWidth, h = tip.offsetHeight;
@@ -288,11 +289,12 @@ if (window.matchMedia("(max-width: 800px)").matches) { document.querySelector(".
     current = g;
   }
   function hide() { tip.hidden = true; current = null; tapped = null; }
-  document.querySelectorAll(".meter svg g").forEach(function (g) {
+  document.querySelectorAll(".meter svg g, .meter svg text").forEach(function (g) {
     var t = g.querySelector("title");
+    var wrap = g.closest(".meter");
     g.setAttribute("tabindex", "0");
     g.setAttribute("role", "img");
-    g.setAttribute("aria-label", t ? t.textContent : "");
+    g.setAttribute("aria-label", t ? t.textContent : (wrap ? wrap.getAttribute("data-title") : ""));
     g.addEventListener("pointerenter", function (e) { if (e.pointerType === "mouse") { show(g); } });
     g.addEventListener("pointerleave", function (e) { if (e.pointerType === "mouse") { hide(); } });
     g.addEventListener("focus", function () { show(g); });

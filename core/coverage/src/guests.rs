@@ -484,43 +484,78 @@ fn shown(id: &str) -> bool {
 }
 
 const SECTION_GAP: f64 = 2.0;
+const BAR_W: f64 = 144.0;
+const BAR_H: f64 = 14.0;
+const LABEL_X: f64 = 150.0;
+const VIEW_W: f64 = 184.0;
 
 fn percent(a: &Area) -> String {
     format!("{:.1}%", 100.0 * a.fraction())
 }
 
+/// The share of a guest's bar that is filled, as the text printed beside
+/// it: the plain mean of the area fractions (sections are equal width, so
+/// it matches what the eye sees), a whole percent rounded half up, `<1%`
+/// for a share above 0 below half a percent, `0%` for none.
+pub fn overall(areas: &[Area]) -> String {
+    if areas.is_empty() {
+        return "0%".to_string();
+    }
+    let mean = areas.iter().map(Area::fraction).sum::<f64>() / areas.len() as f64;
+    let pct = 100.0 * mean;
+    if pct <= 0.0 {
+        "0%".to_string()
+    } else if pct < 0.5 - 1e-9 {
+        "<1%".to_string()
+    } else {
+        format!("{}%", (pct + 0.5 + 1e-9).floor())
+    }
+}
+
 /// A guest's meter as SVG: one bar made of an equal-width section per
 /// measured area, each tinted by the kind of area and filled by its own
-/// measured share, with a hover title naming the area and its share. A
-/// guest with no areas is one empty track. The label lists the areas.
+/// measured share, with a hover title naming the area and its share, and
+/// the overall share as text to the right of the bar. A guest with no
+/// areas is one empty track. The label lists the overall share, then the
+/// areas.
 pub fn bar_svg(areas: &[Area]) -> String {
     let label = xml(&bar_title(areas));
     let mut body = String::new();
     if areas.is_empty() {
-        body.push_str("<rect width='144' height='14' rx='4' fill='#8794a6' opacity='.3'/>");
+        let _ = write!(
+            body,
+            "<rect width='{BAR_W}' height='{BAR_H}' rx='4' fill='#8794a6' opacity='.3'/>"
+        );
     }
     let n = areas.len().max(1) as f64;
-    let w = (144.0 - SECTION_GAP * (n - 1.0)) / n;
+    let w = (BAR_W - SECTION_GAP * (n - 1.0)) / n;
     for (i, a) in areas.iter().enumerate() {
         let x = i as f64 * (w + SECTION_GAP);
         let c = a.kind.color();
         let _ = write!(
             body,
-            "<g><title>{}: {}</title><rect x='{x:.2}' width='{w:.2}' height='14' rx='3' fill='{c}' opacity='.25'/>",
+            "<g><title>{}: {}</title><rect x='{x:.2}' width='{w:.2}' height='{BAR_H}' rx='3' fill='{c}' opacity='.25'/>",
             xml(&a.name),
             percent(a)
         );
         if a.have > 0 {
             let _ = write!(
                 body,
-                "<rect x='{x:.2}' width='{:.2}' height='14' rx='3' fill='{c}'/>",
+                "<rect x='{x:.2}' width='{:.2}' height='{BAR_H}' rx='3' fill='{c}'/>",
                 (w * a.fraction()).max(1.0)
             );
         }
         body.push_str("</g>");
     }
+    let _ = write!(
+        body,
+        "<text x='{LABEL_X}' y='{:.1}' font-family='sans-serif' font-size='{:.1}' fill='#8794a6'>{}</text>",
+        BAR_H * 0.82,
+        BAR_H * 0.86,
+        xml(&overall(areas))
+    );
     format!(
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 144 14' width='144' height='14' role='img' aria-label='{label}'>{body}</svg>\n"
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {VIEW_W} {BAR_H}' width='{VIEW_W}' height='{BAR_H}' role='img' aria-label='{label}'>{body}</svg>\n"
     )
 }
 
@@ -558,13 +593,19 @@ pub fn legend_svg() -> String {
     )
 }
 
-/// The image title of a guest's bar: each area and its share.
+/// The image title of a guest's bar: the overall share, then each area
+/// and its share.
 fn bar_title(areas: &[Area]) -> String {
-    areas
+    let list = areas
         .iter()
         .map(|a| format!("{}: {}", a.name.replace('"', ""), percent(a)))
         .collect::<Vec<_>>()
-        .join("; ")
+        .join("; ");
+    if list.is_empty() {
+        format!("Overall {}", overall(areas))
+    } else {
+        format!("Overall {}: {list}", overall(areas))
+    }
 }
 
 /// Each shown guest's areas: (guest id, areas).
@@ -745,13 +786,34 @@ mod tests {
             area(Kind::Gpu, 0, 4),
             area(Kind::Os, 1, 2),
         ]);
-        assert!(svg.contains("aria-label='x: 100.0%; x: 0.0%; x: 50.0%'"));
+        assert!(svg.contains("aria-label='Overall 50%: x: 100.0%; x: 0.0%; x: 50.0%'"));
+        assert!(svg.contains(">50%</text>"));
         assert_eq!(svg.matches("<title>").count(), 3);
         assert!(svg.contains("<title>x: 50.0%</title>"));
         assert!(svg.contains("width='46.67'"));
         assert!(svg.contains("width='23.33'"));
-        assert!(!svg.contains("<text"));
         assert!(bar_svg(&[]).contains("opacity='.3'"));
+    }
+
+    #[test]
+    fn the_overall_share_is_rounded_for_reading() {
+        use crate::instructions::Kind;
+        let one = |have, total| {
+            vec![Area {
+                kind: Kind::Cpu,
+                name: "x".to_string(),
+                have,
+                total,
+            }]
+        };
+        assert_eq!(overall(&[]), "0%");
+        assert_eq!(overall(&one(0, 9)), "0%");
+        assert_eq!(overall(&one(0, 0)), "0%");
+        assert_eq!(overall(&one(1, 1000)), "<1%");
+        assert_eq!(overall(&one(1, 200)), "1%");
+        assert_eq!(overall(&one(3, 200)), "2%");
+        assert_eq!(overall(&one(199, 200)), "100%");
+        assert_eq!(overall(&one(1, 1)), "100%");
     }
 
     #[test]
