@@ -1,6 +1,6 @@
 # Install
 
-This step builds relift and its tools from the repository, so that you can run the commands of the next steps. relift is in early development and has no release builds yet.
+This step builds relift and its tools from the repository, so that you can run the commands of the next steps. relift has no release builds yet.
 
 ## What you need
 

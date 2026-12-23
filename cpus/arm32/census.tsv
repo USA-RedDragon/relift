@@ -1,0 +1,4 @@
+# title: ARM and Thumb encodings of each profile's Sail model, and how many have a template
+# profile	lifting	defined
+armv4t	171	171
+armv5te	194	194

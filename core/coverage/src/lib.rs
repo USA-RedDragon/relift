@@ -22,8 +22,10 @@
 //! the Markdown of `docs/reference/coverage.md`, its per-guest pages and the
 //! README's guest table. `docs/coverage/README.md` defines the formats.
 
+pub mod areas;
 pub mod derive;
 pub mod guests;
+pub mod instructions;
 pub mod scan;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -432,6 +434,9 @@ pub fn parse_guest(
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
+        if stem == "areas" {
+            continue;
+        }
         let parsed = parse_tsv(&path, &text);
         problems.extend(parsed.problems);
         match stem.as_str() {

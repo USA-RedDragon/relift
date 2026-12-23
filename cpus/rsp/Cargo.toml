@@ -13,6 +13,9 @@ band = "2"
 [dependencies]
 relift-ir = { workspace = true }
 
+[dev-dependencies]
+relift-cache = { workspace = true }
+
 [lints]
 workspace = true
 

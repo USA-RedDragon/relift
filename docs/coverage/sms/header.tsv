@@ -1,0 +1,15 @@
+# title: Master System, Game Gear and SG-1000 ROM headers and sizes
+# source: SMS Power, Sega Master System / Mark III Cartridge ROM Header, https://www.smspower.org/Development/ROMHeader, the page as served on 2026-12-23
+# scope: In: the TMR SEGA header at 7FF0h, its region and size codes and checksum, and the Codemasters header at 7FE0h. Out: the SDSC header
+id	name	group
+hdr.signature	TMR SEGA signature (7FF0h)	header
+hdr.reserved	Reserved bytes (7FF8h)	header
+hdr.checksum	Checksum (7FFAh)	header
+hdr.product	Product code and version (7FFCh)	header
+hdr.region	Region code (7FFFh high nibble)	header
+hdr.size	ROM size code (7FFFh low nibble)	header
+hdr.offsets	Header at 1FF0h, 3FF0h or 7FF0h by ROM size	header
+cm.banks	Codemasters bank count (7FE2h)	codemasters
+cm.date	Codemasters date (7FE3h)	codemasters
+cm.checksum	Codemasters checksum and its negation (7FE6h)	codemasters
+sys.detect	System detection (SMS, Game Gear, SG-1000)	system

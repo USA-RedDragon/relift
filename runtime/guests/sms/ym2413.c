@@ -443,14 +443,12 @@ void sms_ym2413_write(sms_ym2413 *y, uint64_t time, uint8_t data)
         return;
     }
     if (a >= 0x10 && a <= 0x1F) {
-        /* coverage: sms/registers ym2413:0x10 */
         v->fnumber = (uint16_t)((v->fnumber & 0x100u) | data);
         voice_update(v, NULL);
         return;
     }
     if (a >= 0x20 && a <= 0x2F) {
         v->fnumber = (uint16_t)((v->fnumber & 0xFFu) | (data & 1u) << 8);
-        /* coverage: sms/registers ym2413:0x20 */
         v->block = (data >> 1) & 7u;
         voice_update(v, NULL);
         op_trigger(&v->car, (data >> 4) & 1u, (data >> 5) & 1u);

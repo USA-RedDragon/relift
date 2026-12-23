@@ -1,0 +1,191 @@
+# title: which area of a guest's meter measures each piece of code
+# source: relift's own tree: every directory of runtime/guests, cpus and gpus
+# scope: one row per directory and guest it serves; guest - is for tooling no guest area measures, with the reason
+path	guest	area	why
+cpus/arm32	gba	ARMv4T instructions	
+cpus/arm32	nds	ARMv5TE instructions	
+cpus/arm64	linux	A64 encodings (Cortex-A57)	
+cpus/arm64	macos	A64 encodings (Apple M2)	
+cpus/arm64	switch	A64 encodings (Cortex-A57)	
+cpus/mips	n64	CPU: exceptions, COP0, TLB and RSP	
+cpus/mips	n64	VR4300 instructions	
+cpus/mips	ps1	CPU: COP0, exceptions, GTE	
+cpus/mips	ps1	R3000A and GTE instructions	
+cpus/mips	ps2	CPU: COP0, COP1, COP2, MMI, VU	
+cpus/mips	ps2	R5900 instructions	
+cpus/ppc	gc	CPU: paired singles and extras	
+cpus/ppc	gc	Gekko/Broadway instructions	
+cpus/ppc	linux	PowerPC 750 instructions	
+cpus/ppc	ps3	Cell PPE instructions	
+cpus/ppc	wiiu	Broadway instructions	
+cpus/rsp	n64	CPU: exceptions, COP0, TLB and RSP	
+cpus/rsp	n64	RSP instructions	
+cpus/rtcode	-		the runtime-code CPU used by tests and the interpreter, not a guest CPU
+cpus/sm83	gb	Hardware: CPU, timers, DMA, serial, SGB	
+cpus/sm83	gb	SM83 opcodes	
+cpus/spu	ps3	CPU: SPU and PPU	
+cpus/spu	ps3	Cell SPU instructions	
+cpus/x86	linux	x86 opcodes	
+cpus/x86	macos	x86-64 opcodes	
+cpus/x86	windows	x86-64 opcodes	
+cpus/z80	sms	Hardware: CPU, memory, system	
+cpus/z80	sms	Z80 opcodes	
+gpus/apigen	-		generator of the Vulkan forwarding tables, a tool
+gpus/flipper	gc	Graphics: GX, BP, XF, TEV, texture	
+gpus/flipperc	gc	Graphics: GX, BP, XF, TEV, texture	wraps gpus/flipper
+gpus/latte	wiiu	R700 shader instructions	
+gpus/nv	switch	Maxwell shader forms and operand variants	
+gpus/r700	wiiu	R700 shader instructions	
+gpus/r700c	wiiu	R700 shader instructions	
+gpus/screenfx	-		post-processing effects shared by every guest, not a platform part
+gpus/sm53	switch	Maxwell shader forms and operand variants	
+gpus/sm86	switch	Maxwell shader forms and operand variants	
+gpus/spvi	switch	Maxwell shader forms and operand variants	
+gpus/table	switch	Maxwell shader forms and operand variants	
+gpus/xlate	switch	Maxwell shader forms and operand variants	
+guests/gb/analyze	-		function discovery tool for lifting, no platform part
+guests/gb/devices	-		rustyboi device library behind the gb runtime
+guests/gb/formats	gb	Cartridge: mappers and header	
+guests/gb/guest	gb	Hardware: CPU, timers, DMA, serial, SGB	
+guests/gb/guest	gb	SM83 opcodes	
+guests/gb/tools	-		command line tool over the formats and analysis crates
+guests/gba/analyze	-		function discovery tool for lifting, no platform part
+guests/gba/formats	gba	Cartridge and backup	
+guests/gba/formats	gba	Cartridge and backup	
+guests/gba/guest	gba	ARMv4T instructions	
+guests/gba/tools	-		command line tool over the formats and analysis crates
+guests/gc/formats	gc	Hardware: EXI, DI, VI	
+guests/gc/formats	gc	Program formats	
+guests/gc/formats	gc	Program formats	
+guests/gc/guest	gc	Gekko/Broadway instructions	
+guests/linux/guest	linux	A64 encodings (Cortex-A57)	
+guests/linux/guest	linux	PowerPC 750 instructions	
+guests/linux/guest	linux	x86 opcodes	
+guests/linux/guest	linux	x86-64 opcodes	
+guests/linux/thunkgen	-		generator of library thunks, a tool
+guests/macos/formats	-		dyld shared cache reader: the macOS reference lists syscalls, traps and services only
+guests/macos/guest	macos	A64 encodings (Apple M2)	
+guests/macos/guest	macos	x86-64 opcodes	
+guests/n64/analyze	-		function discovery tool for lifting, no platform part
+guests/n64/formats	n64	Hardware: PIF, PI, SI	
+guests/n64/formats	n64	Saves and cartridge	
+guests/n64/guest	n64	RSP instructions	
+guests/n64/guest	n64	VR4300 instructions	
+guests/n64/tools	-		command line tool over the formats and analysis crates
+guests/nds/analyze	-		function discovery tool for lifting, no platform part
+guests/nds/formats	nds	Cartridge formats	
+guests/nds/guest	nds	ARMv4T instructions	
+guests/nds/guest	nds	ARMv5TE instructions	
+guests/nds/tools	-		command line tool over the formats and analysis crates
+guests/ps1/guest	ps1	BIOS calls	
+guests/ps1/guest	ps1	R3000A and GTE instructions	
+guests/ps2/guest	ps2	R5900 instructions	
+guests/ps3/guest	ps3	Cell PPE instructions	
+guests/ps3/guest	ps3	Cell SPU instructions	
+guests/sms/analyze	-		function discovery tool for lifting, no platform part
+guests/sms/formats	sms	Cartridge and mappers	
+guests/sms/guest	sms	Z80 opcodes	
+guests/sms/tools	-		command line tool over the formats and analysis crates
+guests/switch/fonts	-		open fallback fonts: data, not a platform part with a spec list
+guests/switch/formats	-		Switch formats reader: the Switch reference lists services, calls, shader forms and input only
+guests/switch/guest	switch	A64 encodings (Cortex-A57)	
+guests/switch/shaders	-		shader scanner tool: finds programs in packages, the GPU area counts the translator
+guests/switch/tools	-		command line tools over the formats crate
+guests/wasm/formats	wasm	Module sections	
+guests/wasm/formats	wasm	Module sections	
+guests/wasm/guest	wasm	WebAssembly operators	
+guests/wiiu/formats	wiiu	Loader and formats	
+guests/wiiu/formats	wiiu	Loader and formats	
+guests/wiiu/guest	wiiu	Broadway instructions	
+guests/windows/guest	windows	Runtime	
+guests/windows/guest	windows	x86-64 opcodes	
+guests/windows/thunkgen	-		generator of the callback table, a tool
+runtime/cpus/arm32	gba	ARMv4T instructions	
+runtime/cpus/arm32	nds	ARMv5TE instructions	
+runtime/cpus/arm64	linux	A64 encodings (Cortex-A57)	
+runtime/cpus/arm64	macos	A64 encodings (Apple M2)	
+runtime/cpus/arm64	switch	A64 encodings (Cortex-A57)	
+runtime/cpus/mips	n64	CPU: exceptions, COP0, TLB and RSP	
+runtime/cpus/mips	n64	VR4300 instructions	
+runtime/cpus/mips	ps1	R3000A and GTE instructions	
+runtime/cpus/mips	ps2	R5900 instructions	
+runtime/cpus/ppc	gc	Gekko/Broadway instructions	
+runtime/cpus/ppc	linux	PowerPC 750 instructions	
+runtime/cpus/ppc	ps3	Cell PPE instructions	
+runtime/cpus/ppc	wiiu	Broadway instructions	
+runtime/cpus/r3000a	ps1	CPU: COP0, exceptions, GTE	
+runtime/cpus/r3000a	ps1	R3000A and GTE instructions	
+runtime/cpus/r5900	ps2	R5900 instructions	
+runtime/cpus/rsp	n64	CPU: exceptions, COP0, TLB and RSP	
+runtime/cpus/rsp	n64	RSP instructions	
+runtime/cpus/sm83	gb	SM83 opcodes	
+runtime/cpus/wasm	wasm	WASI calls	
+runtime/cpus/wasm	wasm	WebAssembly operators	
+runtime/cpus/x64	macos	x86-64 opcodes	
+runtime/cpus/x64	windows	x86-64 opcodes	
+runtime/cpus/x86	linux	x86 opcodes	
+runtime/cpus/z80	sms	Z80 opcodes	
+runtime/guests/gb	gb	Audio: APU	
+runtime/guests/gb	gb	Cartridge: mappers and header	
+runtime/guests/gb	gb	Graphics: PPU and CGB	
+runtime/guests/gb	gb	Hardware: CPU, timers, DMA, serial, SGB	
+runtime/guests/gb	gb	Input	
+runtime/guests/gb	gb	Registers and memory map	
+runtime/guests/gba	gba	Audio: sound	
+runtime/guests/gba	gba	BIOS calls	
+runtime/guests/gba	gba	Cartridge and backup	
+runtime/guests/gba	gba	Graphics: LCD	
+runtime/guests/gba	gba	Hardware: DMA, timers, serial, system	
+runtime/guests/gba	gba	Input	
+runtime/guests/gba	gba	Registers	
+runtime/guests/gc	gc	Audio: DSP and AI	
+runtime/guests/gc	gc	CPU: paired singles and extras	
+runtime/guests/gc	gc	Graphics: GX, BP, XF, TEV, texture	
+runtime/guests/gc	gc	Hardware: EXI, DI, VI	
+runtime/guests/gc	gc	Input: SI controllers	
+runtime/guests/gc	gc	Registers: Hollywood, MI, PI, EXI, DI	
+runtime/guests/gc	gc	Wii IOS and IPC	
+runtime/guests/linux	linux	arm64 syscalls	
+runtime/guests/linux	linux	i386 syscalls	
+runtime/guests/linux	linux	x86-64 syscalls	
+runtime/guests/macos	macos	BSD syscalls	
+runtime/guests/macos	macos	MIG services	
+runtime/guests/macos	macos	Mach traps	
+runtime/guests/n64	n64	Audio: AI	
+runtime/guests/n64	n64	CPU: exceptions, COP0, TLB and RSP	
+runtime/guests/n64	n64	Graphics: RDP and VI	
+runtime/guests/n64	n64	Hardware: PIF, PI, SI	
+runtime/guests/n64	n64	Input: controllers	
+runtime/guests/n64	n64	Registers: PI, MI, RI, RDRAM	
+runtime/guests/n64	n64	Saves and cartridge	
+runtime/guests/nds	nds	Audio: sound	
+runtime/guests/nds	nds	BIOS calls	
+runtime/guests/nds	nds	Graphics: 2D and 3D engines	
+runtime/guests/nds	nds	Input	
+runtime/guests/nds	nds	Registers: DMA, timers, card, IPC	
+runtime/guests/ps1	ps1	Audio: SPU	
+runtime/guests/ps1	ps1	BIOS calls	
+runtime/guests/ps1	ps1	CPU: COP0, exceptions, GTE	
+runtime/guests/ps1	ps1	Graphics: GPU	
+runtime/guests/ps1	ps1	Hardware: CD-ROM, DMA, timers	
+runtime/guests/ps1	ps1	Input: pads and memory cards	
+runtime/guests/ps1	ps1	Registers: CD-ROM, DMA, timers	
+runtime/guests/ps2	ps2	Kernel and IOP modules	
+runtime/guests/sms	sms	Audio: PSG and FM	
+runtime/guests/sms	sms	Cartridge and mappers	
+runtime/guests/sms	sms	Graphics: VDP	
+runtime/guests/sms	sms	Hardware: CPU, memory, system	
+runtime/guests/sms	sms	Input	
+runtime/guests/sms	sms	Registers: ports and memory	
+runtime/guests/switch	switch	Audio	
+runtime/guests/switch	switch	Graphics: nvdrv and vi	
+runtime/guests/switch	switch	Input: hid and controllers	
+runtime/guests/switch	switch	Kernel calls (SVC)	
+runtime/guests/switch	switch	Services (IPC)	
+runtime/guests/wasm	wasm	WASI calls	
+runtime/guests/wiiu	wiiu	Cafe OS exports	
+runtime/guests/wiiu	wiiu	Graphics: Latte registers	
+runtime/guests/windows	windows	Runtime	
+runtime/guests/windows	windows	ntdll syscalls	
+runtime/guests/ps2	ps2	Hardware: DMAC, SIF	
+runtime/guests/ps2	ps2	Registers: DMAC, timers, CDVD, IOP	

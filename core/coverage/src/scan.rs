@@ -178,7 +178,91 @@ impl Sources {
             }
             s.scan(&rel, &text);
         }
+        s.read_sidecar();
         s
+    }
+
+    /// The marks kept in `docs/coverage/marks.tsv` (file, kind, table, ids)
+    /// for code that carries no comments.
+    fn read_sidecar(&mut self) {
+        let path = "docs/coverage/marks.tsv";
+        let Ok(text) = std::fs::read_to_string(self.root.join(path)) else {
+            return;
+        };
+        for (i, row) in text.lines().enumerate() {
+            if row.starts_with('#') || row.trim().is_empty() || row.starts_with("file\t") {
+                continue;
+            }
+            let f: Vec<&str> = row.split('\t').collect();
+            let [file, kind, table, ids] = f.as_slice() else {
+                self.problems
+                    .push(format!("{path}:{}: want file, kind, table, ids", i + 1));
+                continue;
+            };
+            if !self.root.join(file).is_file() {
+                self.problems
+                    .push(format!("{path}:{}: {file} does not exist", i + 1));
+                continue;
+            }
+            if *kind == "region" {
+                self.sidecar_region(path, i + 1, file, table, ids);
+                continue;
+            }
+            let ids: Vec<String> = ids.split_whitespace().map(str::to_string).collect();
+            if ids.is_empty() || !matches!(*kind, "coverage" | "coverage-test") {
+                self.problems
+                    .push(format!("{path}:{}: bad kind or no ids", i + 1));
+                continue;
+            }
+            self.marks.push(Mark {
+                table: (*table).to_string(),
+                ids,
+                file: (*file).to_string(),
+                line: i + 1,
+                test: *kind == "coverage-test",
+            });
+        }
+    }
+
+    /// A region kept in `docs/coverage/marks.tsv`: the row's ids column is
+    /// `anchor=<text>` and the region's options; the region is the text of
+    /// the file after the first `<text>`.
+    fn sidecar_region(&mut self, path: &str, row: usize, file: &str, table: &str, spec: &str) {
+        let mut anchor = None;
+        let mut options = Vec::new();
+        for word in spec.split_whitespace() {
+            match word.strip_prefix("anchor=") {
+                Some(a) => anchor = Some(a),
+                None => options.push(word),
+            }
+        }
+        let Some(anchor) = anchor else {
+            self.problems
+                .push(format!("{path}:{row}: a region row wants anchor=<text>"));
+            return;
+        };
+        let Some(text) = self.text(file) else {
+            self.problems
+                .push(format!("{path}:{row}: {file} cannot be read"));
+            return;
+        };
+        let Some(at) = text.find(anchor) else {
+            self.problems.push(format!(
+                "{path}:{row}: {file} has no {anchor:?} to start the region"
+            ));
+            return;
+        };
+        let start = at + anchor.len();
+        let name = std::iter::once(table)
+            .chain(options.iter().copied())
+            .collect::<Vec<_>>()
+            .join(" ");
+        self.regions.push(Region {
+            name,
+            file: file.to_string(),
+            line: text[..start].matches('\n').count() + 1,
+            body: text[start..].to_string(),
+        });
     }
 
     /// A source made of the given files only (for tests).

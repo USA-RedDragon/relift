@@ -324,6 +324,11 @@ impl<'a> SpecIds<'a> {
             .collect()
     }
 
+    /// The spec id with exactly this text.
+    pub fn named(&self, id: &str) -> Option<&'a str> {
+        self.all.get(id).copied()
+    }
+
     /// The spec ids with any of the prefixes and this value.
     pub fn get_any(&self, prefixes: &[&str], value: i128) -> Vec<&'a str> {
         prefixes.iter().filter_map(|p| self.get(p, value)).collect()
@@ -710,7 +715,23 @@ fn read_region(
     }
     for (key, line) in keys {
         let at = format!("{}:{}", region.file, region.line + line - 1);
-        let ids = if let Some((lo, hi)) = key.split_once("...") {
+        let ids = if let Some(name) = key.strip_prefix('"').and_then(|k| k.strip_suffix('"')) {
+            let ids: Vec<&str> = if o.prefixes.is_empty() {
+                spec.named(name).into_iter().collect()
+            } else {
+                o.prefixes
+                    .iter()
+                    .filter_map(|p| spec.named(&format!("{p}{name}")))
+                    .collect()
+            };
+            if ids.is_empty() && !o.internal.contains(&name) {
+                found.unknown.push((
+                    format!("{at} ({name})"),
+                    o.prefixes.iter().map(|p| format!("{p}{name}")).collect(),
+                ));
+            }
+            ids
+        } else if let Some((lo, hi)) = key.split_once("...") {
             match (names.value(lo, 0), names.value(hi, 0)) {
                 (Some(lo), Some(hi)) => spec.range_any(&o.prefixes, lo, hi),
                 _ => return Err(format!("{at}: cannot read the range {key:?}")),

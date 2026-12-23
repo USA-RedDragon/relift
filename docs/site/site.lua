@@ -150,6 +150,10 @@ function Pandoc(doc)
       if not data then
         error(src .. ": image " .. img.src .. " not found")
       end
+      if p:match("^assets/coverage/[%w_-]+%.svg$") then
+        local title = img.title:gsub("&", "&amp;"):gsub('"', "&quot;"):gsub("<", "&lt;")
+        return pandoc.RawInline("html", '<span class="meter" data-title="' .. title .. '">' .. data:gsub("\n$", "") .. "</span>")
+      end
       write_file(outdir .. "/" .. out_path(p), data)
       img.src = relative(page_dir, out_path(p))
       return img

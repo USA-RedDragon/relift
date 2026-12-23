@@ -94,6 +94,11 @@ impl From<DecodeError> for LiftError {
     }
 }
 
+/// Whether `enc` has a generated template.
+pub fn has_template(enc: Encoding) -> bool {
+    generated::template(enc).is_some()
+}
+
 /// A generated template: emits the instruction's operations.
 pub(crate) type GenFn = fn(u32, &mut Builder, &mut St) -> Result<(), LiftError>;
 

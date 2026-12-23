@@ -17,15 +17,16 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | dreamcast | modes | 298 | 0 | 0 | 291 | 7 | 0% |
 | dreamcast | registers | 1545 | 0 | 0 | 1545 | 0 | 0% |
 | **dreamcast** | all | **1843** | **0** | **0** | **1836** | **7** | **0%** |
+| gb | header | 15 | 15 | 0 | 0 | 0 | 100% |
 | gb | modes | 308 | 44 | 7 | 256 | 1 | 14% |
 | gb | registers | 217 | 105 | 31 | 32 | 49 | 62% |
-| **gb** | all | **525** | **149** | **38** | **288** | **50** | **31%** |
-| gba | modes | 140 | 96 | 8 | 33 | 3 | 70% |
-| gba | registers | 139 | 78 | 29 | 9 | 23 | 67% |
-| **gba** | all | **279** | **174** | **37** | **42** | **26** | **68%** |
-| gc | modes | 325 | 0 | 0 | 325 | 0 | 0% |
-| gc | registers | 467 | 0 | 0 | 467 | 0 | 0% |
-| **gc** | all | **792** | **0** | **0** | **792** | **0** | **0%** |
+| **gb** | all | **540** | **164** | **38** | **288** | **50** | **33%** |
+| gba | modes | 140 | 104 | 6 | 27 | 3 | 75% |
+| gba | registers | 139 | 95 | 12 | 9 | 23 | 81% |
+| **gba** | all | **279** | **199** | **18** | **36** | **26** | **78%** |
+| gc | modes | 325 | 255 | 0 | 70 | 0 | 78% |
+| gc | registers | 467 | 230 | 0 | 237 | 0 | 49% |
+| **gc** | all | **792** | **485** | **0** | **307** | **0** | **61%** |
 | genesis | modes | 256 | 0 | 0 | 256 | 0 | 0% |
 | genesis | registers | 85 | 0 | 0 | 83 | 2 | 0% |
 | genesis | sound | 216 | 0 | 0 | 216 | 0 | 0% |
@@ -38,12 +39,14 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | macos | mach-traps | 64 | 15 | 15 | 33 | 1 | 23% |
 | macos | mig | 294 | 4 | 8 | 282 | 0 | 1% |
 | **macos** | all | **916** | **68** | **42** | **701** | **105** | **8%** |
+| n64 | header | 18 | 18 | 0 | 0 | 0 | 100% |
 | n64 | modes | 295 | 218 | 24 | 27 | 26 | 81% |
 | n64 | registers | 150 | 61 | 34 | 19 | 36 | 53% |
-| **n64** | all | **445** | **279** | **58** | **46** | **62** | **72%** |
+| **n64** | all | **463** | **297** | **58** | **46** | **62** | **74%** |
+| nds | formats | 35 | 26 | 0 | 9 | 0 | 74% |
 | nds | modes | 269 | 226 | 2 | 20 | 21 | 91% |
 | nds | registers | 365 | 285 | 12 | 66 | 2 | 78% |
-| **nds** | all | **634** | **511** | **14** | **86** | **23** | **83%** |
+| **nds** | all | **669** | **537** | **14** | **95** | **23** | **83%** |
 | nes | mappers | 521 | 0 | 0 | 517 | 4 | 0% |
 | nes | modes | 149 | 0 | 0 | 149 | 0 | 0% |
 | nes | registers | 69 | 0 | 0 | 67 | 2 | 0% |
@@ -51,12 +54,12 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | ps1 | modes | 434 | 276 | 71 | 78 | 9 | 64% |
 | ps1 | registers | 406 | 354 | 31 | 5 | 16 | 90% |
 | **ps1** | all | **840** | **630** | **102** | **83** | **25** | **77%** |
-| ps2 | modes | 374 | 41 | 10 | 321 | 2 | 11% |
-| ps2 | registers | 266 | 0 | 0 | 266 | 0 | 0% |
-| **ps2** | all | **640** | **41** | **10** | **587** | **2** | **6%** |
-| ps3 | modules | 236 | 14 | 2 | 220 | 0 | 5% |
-| ps3 | syscalls | 1023 | 0 | 0 | 634 | 389 | 0% |
-| **ps3** | all | **1259** | **14** | **2** | **854** | **389** | **1%** |
+| ps2 | modes | 374 | 79 | 40 | 253 | 2 | 21% |
+| ps2 | registers | 266 | 20 | 20 | 226 | 0 | 7% |
+| **ps2** | all | **640** | **99** | **60** | **479** | **2** | **15%** |
+| ps3 | modules | 236 | 14 | 21 | 201 | 0 | 5% |
+| ps3 | syscalls | 1023 | 0 | 18 | 616 | 389 | 0% |
+| **ps3** | all | **1259** | **14** | **39** | **817** | **389** | **1%** |
 | ps4 | gpu-isa | 987 | 0 | 0 | 987 | 0 | 0% |
 | ps4 | syscalls | 536 | 0 | 0 | 534 | 2 | 0% |
 | **ps4** | all | **1523** | **0** | **0** | **1521** | **2** | **0%** |
@@ -66,9 +69,10 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | saturn | modes | 489 | 0 | 0 | 489 | 0 | 0% |
 | saturn | registers | 727 | 0 | 0 | 727 | 0 | 0% |
 | **saturn** | all | **1216** | **0** | **0** | **1216** | **0** | **0%** |
-| sms | modes | 136 | 29 | 5 | 102 | 0 | 21% |
-| sms | registers | 127 | 68 | 6 | 48 | 5 | 55% |
-| **sms** | all | **263** | **97** | **11** | **150** | **5** | **37%** |
+| sms | header | 11 | 11 | 0 | 0 | 0 | 100% |
+| sms | modes | 136 | 37 | 5 | 94 | 0 | 27% |
+| sms | registers | 127 | 74 | 6 | 42 | 5 | 60% |
+| **sms** | all | **274** | **122** | **11** | **136** | **5** | **45%** |
 | snes | apu | 119 | 0 | 0 | 119 | 0 | 0% |
 | snes | coprocessors | 303 | 0 | 0 | 303 | 0 | 0% |
 | snes | modes | 110 | 0 | 0 | 110 | 0 | 0% |
@@ -80,9 +84,11 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | wasm | sections | 13 | 13 | 0 | 0 | 0 | 100% |
 | wasm | wasi | 47 | 42 | 5 | 0 | 0 | 89% |
 | **wasm** | all | **60** | **55** | **5** | **0** | **0** | **91%** |
-| wiiu | formats | 34 | 20 | 3 | 11 | 0 | 58% |
-| wiiu | os | 258 | 0 | 0 | 196 | 62 | 0% |
-| **wiiu** | all | **292** | **20** | **3** | **207** | **62** | **8%** |
+| wiiu | exports | 2424 | 201 | 0 | 2223 | 0 | 8% |
+| wiiu | formats | 34 | 20 | 8 | 6 | 0 | 58% |
+| wiiu | os | 258 | 0 | 8 | 188 | 62 | 0% |
+| wiiu | registers | 273 | 64 | 0 | 209 | 0 | 23% |
+| **wiiu** | all | **2989** | **285** | **16** | **2626** | **62** | **9%** |
 | windows | ntdll-syscalls | 489 | 474 | 15 | 0 | 0 | 96% |
 | windows | runtime | 88 | 58 | 22 | 8 | 0 | 65% |
 | **windows** | all | **577** | **532** | **37** | **8** | **0** | **92%** |
@@ -99,7 +105,7 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | **xboxone** | all | **1006** | **0** | **0** | **1006** | **0** | **0%** |
 | xboxseries | isa | 1492 | 0 | 0 | 1492 | 0 | 0% |
 | **xboxseries** | all | **1492** | **0** | **0** | **1492** | **0** | **0%** |
-| **all** | all | **30484** | **3935** | **560** | **24935** | **1054** | **13%** |
+| **all** | all | **33260** | **4852** | **641** | **26713** | **1054** | **15%** |
 <!-- /docgen:output -->
 
 "Implemented of applicable" leaves the `n/a` rows out. A `partial` row has a handler that stubs, ignores arguments or covers only some modes; its note in the table says what is missing.
@@ -332,26 +338,26 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 |---|---:|---:|---:|---:|---|---|
 | 3ds | 2272 | 0 | 0 | 2272 | 0 / 0 / 9 | gpu pica fragment lighting registers: 192, ipc fs:USER: 137, gpu pica geometry pipeline registers: 128 |
 | dreamcast | 1836 | 0 | 0 | 1836 | 0 / 0 / 4 | registers aica.channel: 1152, registers holly.sb.g2: 50, registers aica.common: 25 |
-| gb | 475 | 149 | 38 | 288 | 8 / 14 / 8 | modes ppu: 70, modes sgb: 34, modes serial: 29 |
-| gba | 253 | 174 | 37 | 42 | 1 / 5 / 3 | modes BIOS: 13, registers Cartridge: 9, modes Cartridge: 7 |
-| gc | 792 | 0 | 0 | 792 | 0 / 0 / 6 | registers Hollywood (Wii only): 136, registers Gekko SPR/HID/GQR: 91, modes BP registers: 73 |
+| gb | 490 | 164 | 38 | 288 | 8 / 14 / 8 | modes ppu: 70, modes sgb: 34, modes serial: 29 |
+| gba | 253 | 199 | 18 | 36 | 1 / 5 / 3 | modes BIOS: 13, registers Cartridge: 9, modes Cartridge: 7 |
+| gc | 792 | 485 | 0 | 307 | 0 / 0 / 6 | registers Hollywood (Wii only): 123, registers IOS resources (Wii only): 28, registers MI memory interface: 23 |
 | genesis | 555 | 0 | 0 | 555 | 0 / 0 / 6 | sound YM2612 bank 0 operator: 84, sound YM2612 bank 1 operator: 84, modes VDP register fields: 51 |
 | linux | 1124 | 408 | 8 | 708 | 1 / 0 / 4 | syscalls-i386 file system: 130, syscalls-x86_64 file system: 107, syscalls-i386 process: 87 |
 | macos | 811 | 68 | 42 | 701 | 0 / 1 / 3 | bsd-syscalls AUE_NULL: 98, mig task: 61, mig mach_port: 43 |
-| n64 | 383 | 279 | 58 | 46 | 1 / 5 / 6 | registers Joybus command: 7, modes Controller: 4, modes Controller accessory: 4 |
-| nds | 611 | 511 | 14 | 86 | 3 / 1 / 7 | registers dsi: 62, modes dsi features: 19, registers wifi: 3 |
+| n64 | 401 | 297 | 58 | 46 | 1 / 5 / 6 | registers Joybus command: 7, modes Controller: 4, modes Controller accessory: 4 |
+| nds | 646 | 537 | 14 | 95 | 3 / 1 / 7 | registers dsi: 62, modes dsi features: 19, formats header: 6 |
 | nes | 733 | 0 | 0 | 733 | 0 / 0 / 13 | mappers plane 1: bootleg boards (not MMC3): 70, mappers plane 0: bootleg boards (not MMC3): 41, modes Input and I/O devices: 39 |
 | ps1 | 815 | 630 | 102 | 83 | 3 / 3 / 2 | modes BIOS A0 functions: 24, modes BIOS C0 functions: 19, modes BIOS B0 functions: 15 |
-| ps2 | 638 | 41 | 10 | 587 | 1 / 0 / 3 | modes gs.general: 54, modes ee.kernel.syscalls: 39, modes ee.cop1: 30 |
-| ps3 | 870 | 14 | 2 | 854 | 3 / 0 / 3 | modules ppu.libraries: 132, syscalls dbg: 64, syscalls fs: 48 |
+| ps2 | 638 | 99 | 60 | 479 | 1 / 0 / 3 | modes gs.general: 54, modes ee.kernel.syscalls: 38, modes iop.modules.boot: 28 |
+| ps3 | 870 | 14 | 39 | 817 | 3 / 0 / 3 | modules ppu.libraries: 131, syscalls dbg: 64, syscalls fs: 42 |
 | ps4 | 1521 | 0 | 0 | 1521 | 0 / 0 / 2 | syscalls freebsd: 380, gpu-isa vopc: 196, gpu-isa vop3: 163 |
 | ps5 | 730 | 0 | 0 | 730 | 0 / 0 / 1 | syscalls freebsd: 321, libraries libSce: 241, syscalls sony: 164 |
 | saturn | 1216 | 0 | 0 | 1216 | 0 / 0 / 5 | registers VDP2: 142, modes CD block commands: 48, registers SMPC: 48 |
-| sms | 258 | 97 | 11 | 150 | 4 / 5 / 5 | modes cartridge: 28, modes VDP: 22, registers SG-1000 ports: 13 |
+| sms | 269 | 122 | 11 | 136 | 4 / 5 / 5 | modes VDP: 22, modes cartridge: 21, registers SG-1000 ports: 13 |
 | snes | 740 | 0 | 0 | 740 | 0 / 0 / 7 | coprocessors sa1.write: 69, registers ppu.write: 52, coprocessors spc7110.io: 44 |
 | switch | 2804 | 957 | 193 | 1654 | 2 / 2 / 3 | ipc set:sys: 150, ipc fsp-srv: 134, ipc pctl IParentalControlService: 129 |
 | wasm | 60 | 55 | 5 | 0 | 0 / 3 / 0 |  |
-| wiiu | 230 | 20 | 3 | 207 | 0 / 1 / 3 | os kernel syscall (process table): 98, os RPL library (exports as a group): 66, os kernel fastcall: 32 |
+| wiiu | 2927 | 285 | 16 | 2626 | 0 / 1 / 3 | exports coreinit: 1117, exports gx2: 318, exports sndcore2: 269 |
 | windows | 577 | 532 | 37 | 8 | 1 / 0 / 4 | runtime Exceptions: 5, runtime Loader: 2, runtime Threads and the TEB: 1 |
 | xbox | 1239 | 0 | 0 | 1239 | 0 / 0 / 7 | gpu nv2a.pgraph: 139, kernel Ke: 67, kernel Rtl: 66 |
 | xbox360 | 5389 | 0 | 0 | 5389 | 0 / 0 / 3 | gpu shader.float_constants: 2048, xam Xui: 204, gpu shader.fetch_constants: 192 |
@@ -368,64 +374,76 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 
 GameCube and Wii: GX, TEV, textures, VI, DSP, DI, EXI, SI and Gekko modes. Source: YAGCD (https://www.gc-forever.com/yagcd/), libogc gx.h (https://github.com/devkitPro/libogc), WiiBrew (https://wiibrew.org), retrieved 2026-12-06. Scope: In: GX command opcodes, CP, XF and BP register sets at register or contiguous-range granularity, TEV as a group, one row per texture format, EFB copy, VI modes, DSP microcode classes, DI commands, EXI and SI devices, Paired Singles and CPU modes, program formats. relift has no PowerPC CPU on main, so all rows are missing.
 
-Status read from: none.
+Status read from: 44 `coverage:` marks.
 
-325 entries: 0 implemented, 0 partial, 325 missing, 0 n/a.
+325 entries: 255 implemented, 0 partial, 70 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
-| Audio interface | 5 | 0 | 0 | 5 | 0 |
-| BP registers | 73 | 0 | 0 | 73 | 0 |
-| CP registers (via LOAD_CP_REG) | 19 | 0 | 0 | 19 | 0 |
-| DI commands | 13 | 0 | 0 | 13 | 0 |
-| DSP microcode | 11 | 0 | 0 | 11 | 0 |
-| EFB | 6 | 0 | 0 | 6 | 0 |
-| EXI devices | 27 | 0 | 0 | 27 | 0 |
-| GX command stream | 18 | 0 | 0 | 18 | 0 |
-| GX vertex attributes | 22 | 0 | 0 | 22 | 0 |
-| Gekko Paired Singles and CPU | 16 | 0 | 0 | 16 | 0 |
-| Pixel engine | 9 | 0 | 0 | 9 | 0 |
-| Program formats | 6 | 0 | 0 | 6 | 0 |
-| SI devices | 15 | 0 | 0 | 15 | 0 |
-| TEV | 10 | 0 | 0 | 10 | 0 |
-| Texture formats | 20 | 0 | 0 | 20 | 0 |
-| VI modes | 12 | 0 | 0 | 12 | 0 |
-| XF functions | 3 | 0 | 0 | 3 | 0 |
-| XF memory | 4 | 0 | 0 | 4 | 0 |
-| XF registers | 36 | 0 | 0 | 36 | 0 |
+| Audio interface | 5 | 4 | 0 | 1 | 0 |
+| BP registers | 73 | 58 | 0 | 15 | 0 |
+| CP registers (via LOAD_CP_REG) | 19 | 17 | 0 | 2 | 0 |
+| DI commands | 13 | 11 | 0 | 2 | 0 |
+| DSP microcode | 11 | 5 | 0 | 6 | 0 |
+| EFB | 6 | 6 | 0 | 0 | 0 |
+| EXI devices | 27 | 12 | 0 | 15 | 0 |
+| GX command stream | 18 | 18 | 0 | 0 | 0 |
+| GX vertex attributes | 22 | 22 | 0 | 0 | 0 |
+| Gekko Paired Singles and CPU | 16 | 14 | 0 | 2 | 0 |
+| Pixel engine | 9 | 8 | 0 | 1 | 0 |
+| Program formats | 6 | 3 | 0 | 3 | 0 |
+| SI devices | 15 | 7 | 0 | 8 | 0 |
+| TEV | 10 | 10 | 0 | 0 | 0 |
+| Texture formats | 20 | 18 | 0 | 2 | 0 |
+| VI modes | 12 | 5 | 0 | 7 | 0 |
+| XF functions | 3 | 3 | 0 | 0 | 0 |
+| XF memory | 4 | 4 | 0 | 0 | 0 |
+| XF registers | 36 | 30 | 0 | 6 | 0 |
 
 #### gc `registers`
 
 GameCube and Wii: hardware registers, memory map, Gekko SPRs, Hollywood and IOS. Source: YAGCD chapter 5 (https://www.gc-forever.com/yagcd/chap5.html), libogc headers (https://github.com/devkitPro/libogc, gc/ogc), WiiBrew Hollywood Registers and IOS pages (https://wiibrew.org), retrieved 2026-12-06. Scope: In: every hardware register block at register granularity (CP, PE, VI, PI, MI, DSP and ARAM and audio DMA, DI, SI, EXI, AI), the memory map regions, Gekko SPRs, the Hollywood register list (Wii), the IOS device resources and IPC commands. Out: the video encoder and DVD firmware internals. relift has no PowerPC CPU on main, so all rows are missing.
 
-Status read from: none.
+Status read from: 18 `coverage:` marks.
 
-467 entries: 0 implemented, 0 partial, 467 missing, 0 n/a.
+467 entries: 230 implemented, 0 partial, 237 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
-| AI audio DMA | 4 | 0 | 0 | 4 | 0 |
-| AI audio interface | 4 | 0 | 0 | 4 | 0 |
-| ARAM interface | 9 | 0 | 0 | 9 | 0 |
-| CP command processor | 42 | 0 | 0 | 42 | 0 |
-| DI disc interface | 10 | 0 | 0 | 10 | 0 |
-| DSP interface | 5 | 0 | 0 | 5 | 0 |
-| EXI external interface | 15 | 0 | 0 | 15 | 0 |
-| Gekko SPR/HID/GQR | 91 | 0 | 0 | 91 | 0 |
-| Gekko memory map | 7 | 0 | 0 | 7 | 0 |
-| Hollywood (Wii only) | 136 | 0 | 0 | 136 | 0 |
-| IOS resources (Wii only) | 36 | 0 | 0 | 36 | 0 |
-| IPC commands (Wii only) | 8 | 0 | 0 | 8 | 0 |
+| AI audio DMA | 4 | 4 | 0 | 0 | 0 |
+| AI audio interface | 4 | 4 | 0 | 0 | 0 |
+| ARAM interface | 9 | 9 | 0 | 0 | 0 |
+| CP command processor | 42 | 20 | 0 | 22 | 0 |
+| DI disc interface | 10 | 9 | 0 | 1 | 0 |
+| DSP interface | 5 | 5 | 0 | 0 | 0 |
+| EXI external interface | 15 | 15 | 0 | 0 | 0 |
+| Gekko SPR/HID/GQR | 91 | 80 | 0 | 11 | 0 |
+| Gekko memory map | 7 | 6 | 0 | 1 | 0 |
+| Hollywood (Wii only) | 136 | 13 | 0 | 123 | 0 |
+| IOS resources (Wii only) | 36 | 8 | 0 | 28 | 0 |
+| IPC commands (Wii only) | 8 | 8 | 0 | 0 | 0 |
 | MI memory interface | 23 | 0 | 0 | 23 | 0 |
-| PE pixel engine | 15 | 0 | 0 | 15 | 0 |
-| PI processor interface | 10 | 0 | 0 | 10 | 0 |
-| SI serial interface | 17 | 0 | 0 | 17 | 0 |
-| VI video interface | 35 | 0 | 0 | 35 | 0 |
+| PE pixel engine | 15 | 15 | 0 | 0 | 0 |
+| PI processor interface | 10 | 5 | 0 | 5 | 0 |
+| SI serial interface | 17 | 17 | 0 | 0 | 0 |
+| VI video interface | 35 | 12 | 0 | 23 | 0 |
 <!-- /docgen:output -->
 
 ### Game Boy and Game Boy Color
 
 <!-- docgen:output crate=relift-coverage bin=relift-coverage args="guest gb" code=false -->
+#### gb `header`
+
+Game Boy cartridge header, 0100h-014Fh. Source: Pan Docs, The Cartridge Header, https://gbdev.io/pandocs/The_Cartridge_Header.html, the page as served on 2026-12-23. Scope: In: each field of the header at 0100h-014Fh. Out: the mapper registers and save RAM, which the registers table lists
+
+Status read from: 2 `coverage:` marks.
+
+15 entries: 15 implemented, 0 partial, 0 missing, 0 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| header | 15 | 15 | 0 | 0 | 0 |
+
 #### gb `modes`
 
 Game Boy and Game Boy Color modes and behaviors: PPU, DMA, speed, STOP and HALT, timer, serial, APU, interrupts, boot, models, SGB commands and mapper types. Source: Pan Docs, https://gbdev.io/pandocs/ , markdown source of github.com/gbdev/pandocs at commit ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b (committed 2026-12-06T22:20:28Z, retrieved 2026-12-07); pages: https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Accessing_VRAM_and_OAM.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Audio.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Audio_Registers.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Audio_details.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/CGB_Registers.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/CPU_Registers_and_Flags.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Four_Player_Adapter.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Gameboy_Camera.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Gameboy_Printer.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Graphics.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/HuC1.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/HuC3.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/IR.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Interrupt_Sources.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Interrupts.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Joypad_Input.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/LCDC.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/M161.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/MBC1.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/MBC2.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/MBC3.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/MBC5.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/MBC6.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/MBC7.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/MBCs.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/MMM01.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Memory_Map.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/OAM.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/OAM_Corruption_Bug.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/OAM_DMA_Transfer.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Palettes.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Power_Up_Sequence.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Reducing_Power_Consumption.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Rendering.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/SGB_Color_Palettes.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/SGB_Command_Multiplayer.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/SGB_Command_Packet.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/SGB_Command_Summary.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/SGB_Command_Undocumented.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/SGB_Functions.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/SGB_Unlocking.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/SGB_VRAM_Transfer.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/STAT.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Scrolling.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Serial_Data_Transfer_(Link_Cable).md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Shark_Cheats.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Tile_Data.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Tile_Maps.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Timer_Obscure_Behaviour.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Timer_and_Divider_Registers.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/VDMA.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Window.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/halt.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/nombc.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/othermbc.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/pixel_fifo.md. Scope: one row per level 1-3 heading of the listed pages (the page title is the overview row), plus the PPU mode table rows (Rendering) and the SGB command table rows (SGB_Command_Summary). Left out: level 4+ headings and prose that has no heading; headings that are one register (FFxx, rows of registers.tsv) except FF4D speed switch; OAM byte headings; pages that are reference listings, not behavior (CPU_Instruction_Set, CPU_Comparison_with_Z80, External_Connectors, The_Cartridge_Header, Specifications, History, Authors, About, GBC_Approval_Process, Hardware_Reg_List, Tools, Developer pages), the SGB per-command pages (each command is a row of the command table), and Gekkio's Game Boy: Complete Technical Reference (gbctr, PDF only, not fetched). Mapper rows are the MBC page titles plus MBC30 and MBC1M sections and the Other_MBCs sections
@@ -505,9 +523,9 @@ Status read from: 49 `coverage:` marks.
 
 Game Boy Advance modes, functions and save types. Source: GBATEK, https://problemkaputt.de/gbatek.htm, retrieved 2026-12-07. Scope: BG modes and sprite modes, windows, blending, mosaic, DMA timing, timers, sound channels, serial modes, BIOS functions 0x00-0x2A (the BIOS is high-level in relift), backup chips and cartridge devices. Bit-level register fields stay in registers.tsv
 
-Status read from: 93 `coverage:` marks.
+Status read from: 94 `coverage:` marks.
 
-140 entries: 96 implemented, 8 partial, 33 missing, 3 n/a.
+140 entries: 104 implemented, 6 partial, 27 missing, 3 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -517,7 +535,7 @@ Status read from: 93 `coverage:` marks.
 | DMA | 12 | 11 | 1 | 0 | 0 |
 | LCD | 34 | 30 | 1 | 0 | 3 |
 | Serial | 8 | 0 | 2 | 6 | 0 |
-| Sound | 8 | 0 | 2 | 6 | 0 |
+| Sound | 8 | 8 | 0 | 0 | 0 |
 | System | 8 | 7 | 1 | 0 | 0 |
 | Timer | 5 | 5 | 0 | 0 | 0 |
 
@@ -525,9 +543,9 @@ Status read from: 93 `coverage:` marks.
 
 Game Boy Advance I/O registers and cartridge-mapped registers. Source: GBATEK GBA I/O Map and Game Pak sections, https://problemkaputt.de/gbatek.htm, retrieved 2026-12-07. Scope: Every I/O register from 0x04000000 up (LCD, sound, DMA, timers, serial, keypad, system), the cartridge bus entries (ROM, EEPROM, SRAM, Flash commands), the GPIO port and the tilt sensor registers. Unused addresses the spec lists get an n/a row. Memory areas (RAM, PRAM, VRAM, OAM) are not registers and are left out; their behavior is in modes.tsv
 
-Status read from: 49 `coverage:` marks.
+Status read from: 50 `coverage:` marks.
 
-139 entries: 78 implemented, 29 partial, 9 missing, 23 n/a.
+139 entries: 95 implemented, 12 partial, 9 missing, 23 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -536,7 +554,7 @@ Status read from: 49 `coverage:` marks.
 | Keypad | 2 | 2 | 0 | 0 | 0 |
 | LCD | 38 | 37 | 1 | 0 | 0 |
 | Serial | 12 | 0 | 11 | 0 | 1 |
-| Sound | 17 | 0 | 17 | 0 | 0 |
+| Sound | 17 | 17 | 0 | 0 | 0 |
 | System | 10 | 8 | 0 | 0 | 2 |
 | Timer | 8 | 8 | 0 | 0 | 0 |
 | Unused | 20 | 0 | 0 | 0 | 20 |
@@ -947,6 +965,20 @@ Status read from: 12 `coverage:` marks.
 ### Nintendo 64
 
 <!-- docgen:output crate=relift-coverage bin=relift-coverage args="guest n64" code=false -->
+#### n64 `header`
+
+Nintendo 64 ROM header, 0000h-003Fh, byte orders and compressed streams. Source: n64brew wiki, ROM Header, https://n64brew.dev/wiki/ROM_Header, the page as served on 2026-12-23. Scope: In: each field of the 40h-byte header, the three byte orders of a dump, and the three compression formats cartridges carry (Yay0, Yaz0, MIO0). Out: the boot code (IPL3) bytes and the CIC lockout seeds beyond the checksum variant
+
+Status read from: 4 `coverage:` marks.
+
+18 entries: 18 implemented, 0 partial, 0 missing, 0 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| byte order | 3 | 3 | 0 | 0 | 0 |
+| compression | 3 | 3 | 0 | 0 | 0 |
+| header | 12 | 12 | 0 | 0 | 0 |
+
 #### n64 `modes`
 
 Nintendo 64 CPU, RCP and peripheral modes. Source: n64brew wiki (VR4300, Reality Display Processor/Commands, Video Interface, Audio Interface, Parallel Interface, Serial Interface, PIF-NUS, Joybus Protocol, Controller Pak, Rumble Pak, Transfer Pak, Flash) and the NEC VR4300 user's manual, https://n64brew.dev/, retrieved 2026-12-07. Scope: VR4300 COP0 registers, exceptions, TLB, address spaces, caches and FPU modes; the RSP as a group (the per-instruction vector unit table is in cpus/rsp/tests); every RDP command 0x00 to 0x3F and the cycle modes; VI, AI, PI, SI and PIF modes; controller devices and accessories; save types and FlashRAM commands. The bits of other_modes and the per-instruction CPU table are not rows.
@@ -1010,6 +1042,21 @@ Status read from: 79 `coverage:` marks.
 ### Nintendo DS
 
 <!-- docgen:output crate=relift-coverage bin=relift-coverage args="guest nds" code=false -->
+#### nds `formats`
+
+Nintendo DS cartridge formats: the cartridge header, secure area, icon and title block and NitroROM file system. Source: GBATEK by Martin Korth, https://problemkaputt.de/gbatek.htm, sections DS Cartridge Header, DS Cartridge Secure Area, DS Cartridge Icon/Title and DS Cartridge NitroROM and NitroARC File Systems, the page as served on 2026-12-23. Scope: In: each field or block of the sections (consecutive fields with one purpose are one row; reserved ranges are left out). Out: the KEY1 and KEY2 encryption of the cartridge protocol (relift reads decrypted inputs only) and the DSi extended header
+
+Status read from: 4 `coverage:` marks.
+
+35 entries: 26 implemented, 0 partial, 9 missing, 0 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| header | 25 | 19 | 0 | 6 | 0 |
+| icon-title | 5 | 4 | 0 | 1 | 0 |
+| nitrofs | 3 | 3 | 0 | 0 | 0 |
+| secure | 2 | 0 | 0 | 2 | 0 |
+
 #### nds `modes`
 
 Nintendo DS video modes, VRAM mappings, capture, 3D commands and features, BIOS calls, DSi-only features. Source: GBATEK (Martin Korth), https://problemkaputt.de/gbatek.htm, DS I/O Maps and DSi I/O Map as retrieved 2026-12-07; BIOS Function Summary. Scope: In: 2D BG modes and types, extended palettes, OBJ modes, display and capture modes, every VRAM bank MST mapping, every GXFIFO command (0x00 and 0x10 to 0x72), the 3D rendering features, every BIOS SWI number per CPU (HLE), and the DSi-only features as a group. Out: GBA-mode video and the CP15 coprocessor.
@@ -1198,20 +1245,20 @@ Status read from: 115 `coverage:` marks.
 
 PlayStation 2 modes: R5900 CPU groups, COP0 COP1 COP2, MMI, GS general registers, GIF tags, VIF and IPU commands, DMAC modes, EE kernel syscalls, IOP modules. Source: ps2tek, https://psi-rockin.github.io/ps2tek/, retrieved 2026-12-07; the EE Core User's Manual for the instruction groups. Scope: Every GS general register with its address, the three GIF tag modes and PACKED descriptors, every VIF command and UNPACK format, IPU commands, DMAtag IDs, every EE kernel syscall ps2tek lists, the IOP modules the BIOS carries, and the R5900 instruction classes as groups (the MMI as four sub-opcode groups); VU micro instructions are listed in groups of related instructions, not one row each; the IOP library functions of each module are not enumerated
 
-Status read from: 22 `coverage:` marks.
+Status read from: 34 `coverage:` marks.
 
-374 entries: 41 implemented, 10 partial, 321 missing, 2 n/a.
+374 entries: 79 implemented, 40 partial, 253 missing, 2 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
 | bios | 1 | 0 | 0 | 1 | 0 |
 | dmac.chain | 8 | 0 | 0 | 8 | 0 |
 | dmac.modes | 6 | 0 | 0 | 6 | 0 |
-| ee.cop0 | 28 | 0 | 6 | 22 | 0 |
-| ee.cop1 | 36 | 6 | 0 | 30 | 0 |
-| ee.cop2 | 11 | 6 | 0 | 5 | 0 |
-| ee.cpu | 5 | 1 | 3 | 1 | 0 |
-| ee.kernel.syscalls | 63 | 24 | 0 | 39 | 0 |
+| ee.cop0 | 28 | 0 | 23 | 5 | 0 |
+| ee.cop1 | 36 | 36 | 0 | 0 | 0 |
+| ee.cop2 | 11 | 11 | 0 | 0 | 0 |
+| ee.cpu | 5 | 2 | 3 | 0 | 0 |
+| ee.kernel.syscalls | 63 | 25 | 0 | 38 | 0 |
 | ee.mmi | 5 | 4 | 1 | 0 | 0 |
 | gif.behavior | 4 | 0 | 0 | 4 | 0 |
 | gif.packed | 16 | 0 | 0 | 15 | 1 |
@@ -1223,42 +1270,42 @@ Status read from: 22 `coverage:` marks.
 | iop.compat | 1 | 0 | 0 | 1 | 0 |
 | iop.modules.boot | 28 | 0 | 0 | 28 | 0 |
 | iop.modules.loaded-by-ee | 5 | 0 | 0 | 5 | 0 |
-| iop.sif | 2 | 0 | 0 | 2 | 0 |
+| iop.sif | 2 | 1 | 1 | 0 | 0 |
 | ipu.commands | 10 | 0 | 0 | 10 | 0 |
 | vif.behavior | 5 | 0 | 0 | 5 | 0 |
 | vif.commands | 20 | 0 | 0 | 20 | 0 |
 | vif.unpack | 13 | 0 | 0 | 13 | 0 |
-| vu.lower | 9 | 0 | 0 | 9 | 0 |
+| vu.lower | 9 | 0 | 4 | 5 | 0 |
 | vu.timing | 1 | 0 | 0 | 1 | 0 |
-| vu.upper | 8 | 0 | 0 | 8 | 0 |
+| vu.upper | 8 | 0 | 8 | 0 | 0 |
 
 #### ps2 `registers`
 
 PlayStation 2 hardware registers: Emotion Engine, GS privileged, VU, and IOP register blocks. Source: ps2tek, https://psi-rockin.github.io/ps2tek/, retrieved 2026-12-07 (I/O maps and the register sections). Scope: EE I/O maps (timers, IPU, GIF, VIF0 and VIF1, DMAC channels and globals, INTC, SIF, GS privileged, VU memories and COP2 control registers), plus the IOP register blocks as one row per register for SIF, INTC, DMA, CDVD, SIO2, and SPU2 and one row per block for DEV9, USB, SIO0, SIO1, bus control and the PS1-compatible devices; per-voice and per-effect SPU2 register offsets, DEV9 sub-registers and USB OHCI registers are left as block rows. The same-address IOP registers that the PS1 guest implements (I_STAT, timers, DMA) are a different device model there and are not counted
 
-Status read from: none.
+Status read from: 6 `coverage:` marks.
 
-266 entries: 0 implemented, 0 partial, 266 missing, 0 n/a.
+266 entries: 20 implemented, 20 partial, 226 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
-| ee.dmac | 9 | 0 | 0 | 9 | 0 |
+| ee.dmac | 9 | 0 | 2 | 7 | 0 |
 | ee.dmac.ch0.vif0 | 6 | 0 | 0 | 6 | 0 |
 | ee.dmac.ch1.vif1 | 6 | 0 | 0 | 6 | 0 |
 | ee.dmac.ch2.gif | 6 | 0 | 0 | 6 | 0 |
 | ee.dmac.ch3.ipu_from | 4 | 0 | 0 | 4 | 0 |
 | ee.dmac.ch4.ipu_to | 4 | 0 | 0 | 4 | 0 |
-| ee.dmac.ch5.sif0 | 4 | 0 | 0 | 4 | 0 |
+| ee.dmac.ch5.sif0 | 4 | 0 | 1 | 3 | 0 |
 | ee.dmac.ch6.sif1 | 4 | 0 | 0 | 4 | 0 |
 | ee.dmac.ch7.sif2 | 4 | 0 | 0 | 4 | 0 |
 | ee.dmac.ch8.spr_from | 5 | 0 | 0 | 5 | 0 |
 | ee.dmac.ch9.spr_to | 5 | 0 | 0 | 5 | 0 |
 | ee.gif | 11 | 0 | 0 | 11 | 0 |
-| ee.intc | 2 | 0 | 0 | 2 | 0 |
+| ee.intc | 2 | 0 | 2 | 0 | 0 |
 | ee.ipu | 6 | 0 | 0 | 6 | 0 |
 | ee.misc | 3 | 0 | 0 | 3 | 0 |
 | ee.sif | 5 | 0 | 0 | 5 | 0 |
-| ee.timers | 14 | 0 | 0 | 14 | 0 |
+| ee.timers | 14 | 8 | 6 | 0 | 0 |
 | ee.vif0 | 20 | 0 | 0 | 20 | 0 |
 | ee.vif1 | 24 | 0 | 0 | 24 | 0 |
 | gs.privileged | 19 | 0 | 0 | 19 | 0 |
@@ -1278,10 +1325,10 @@ Status read from: none.
 | iop.spu2 | 18 | 0 | 0 | 18 | 0 |
 | iop.timers | 6 | 0 | 0 | 6 | 0 |
 | iop.usb | 1 | 0 | 0 | 1 | 0 |
-| vu.regs | 7 | 0 | 0 | 7 | 0 |
-| vu0.control | 11 | 0 | 0 | 11 | 0 |
-| vu0.memory | 2 | 0 | 0 | 2 | 0 |
-| vu1.memory | 2 | 0 | 0 | 2 | 0 |
+| vu.regs | 7 | 5 | 1 | 1 | 0 |
+| vu0.control | 11 | 7 | 4 | 0 | 0 |
+| vu0.memory | 2 | 0 | 2 | 0 | 0 |
+| vu1.memory | 2 | 0 | 2 | 0 | 0 |
 <!-- /docgen:output -->
 
 ### PlayStation 3
@@ -1291,15 +1338,15 @@ Status read from: none.
 
 PlayStation 3 libraries, RSX method groups, SPU channels, MFC commands and SPU instruction classes. Source: PS3 Developer wiki (https://www.psdevwiki.com/ps3/), Cell Broadband Engine Programming Handbook (channel and MFC command tables), Synergistic Processor Unit ISA 1.2; retrieved 2026-12-07. Scope: One row per PRX or HLE library by name (functions inside each library are not enumerated), RSX method groups (not each NV4097 method), every documented SPU channel and every MFC command, and the SPU ISA as classes. SPU channels 5, 6, 9, 10 and 12 are not listed because the handbook does not define them. The first use of these rows is the SPU lifter in cpus/spu
 
-Status read from: 7 `coverage:` marks.
+Status read from: 15 `coverage:` marks.
 
-236 entries: 14 implemented, 2 partial, 220 missing, 0 n/a.
+236 entries: 14 implemented, 21 partial, 201 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
-| ppu.cpu | 2 | 0 | 0 | 2 | 0 |
-| ppu.libraries | 132 | 0 | 0 | 132 | 0 |
-| ppu.loader | 2 | 0 | 0 | 2 | 0 |
+| ppu.cpu | 2 | 0 | 1 | 1 | 0 |
+| ppu.libraries | 132 | 0 | 1 | 131 | 0 |
+| ppu.loader | 2 | 0 | 1 | 1 | 0 |
 | rsx.driver | 3 | 0 | 0 | 3 | 0 |
 | rsx.nv0039 | 1 | 0 | 0 | 1 | 0 |
 | rsx.nv3089 | 1 | 0 | 0 | 1 | 0 |
@@ -1309,18 +1356,18 @@ Status read from: 7 `coverage:` marks.
 | rsx.nv406e-and-fifo | 1 | 0 | 0 | 1 | 0 |
 | rsx.nv4097 | 15 | 0 | 0 | 15 | 0 |
 | rsx.translation | 2 | 0 | 0 | 2 | 0 |
-| spu.channels | 26 | 0 | 0 | 26 | 0 |
-| spu.core | 8 | 2 | 2 | 4 | 0 |
+| spu.channels | 26 | 0 | 10 | 16 | 0 |
+| spu.core | 8 | 2 | 6 | 0 | 0 |
 | spu.isa | 12 | 12 | 0 | 0 | 0 |
-| spu.mfc | 28 | 0 | 0 | 28 | 0 |
+| spu.mfc | 28 | 0 | 2 | 26 | 0 |
 
 #### ps3 `syscalls`
 
 PlayStation 3 LV2 syscalls, numbers 1 to 1023. Source: LV2 Functions and Syscalls, https://www.psdevwiki.com/ps3/LV2_Functions_and_Syscalls, oldid 78585, retrieved 2026-12-07 (the page text could only be read to syscall 177); names for the full number range from the syscall table in rpcs3/Emu/Cell/lv2/lv2.cpp at master, retrieved 2026-12-07. Scope: Every number 1 to 1023 has a row. Numbers the table marks unused are n/a, slots with no known name are n/a. Names come from the table; argument lists and the firmware-type flags (debug, DEX, root) are not recorded. No syscall is implemented because relift has no PS3 guest
 
-Status read from: none.
+Status read from: 1 `coverage:` marks.
 
-1023 entries: 0 implemented, 0 partial, 634 missing, 389 n/a.
+1023 entries: 0 implemented, 18 partial, 616 missing, 389 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -1336,7 +1383,7 @@ Status read from: none.
 | dbg | 64 | 0 | 0 | 64 | 0 |
 | deci3 | 15 | 0 | 0 | 15 | 0 |
 | event | 19 | 0 | 0 | 19 | 0 |
-| fs | 48 | 0 | 0 | 48 | 0 |
+| fs | 48 | 0 | 6 | 42 | 0 |
 | fsw | 2 | 0 | 0 | 2 | 0 |
 | game | 9 | 0 | 0 | 9 | 0 |
 | gamepad | 1 | 0 | 0 | 1 | 0 |
@@ -1348,7 +1395,7 @@ Status read from: none.
 | lv1 | 5 | 0 | 0 | 5 | 0 |
 | lwcond | 5 | 0 | 0 | 5 | 0 |
 | lwmutex | 6 | 0 | 0 | 6 | 0 |
-| memory | 15 | 0 | 0 | 15 | 0 |
+| memory | 15 | 0 | 2 | 13 | 0 |
 | mmapper | 15 | 0 | 0 | 15 | 0 |
 | mutex | 5 | 0 | 0 | 5 | 0 |
 | net | 27 | 0 | 0 | 27 | 0 |
@@ -1357,7 +1404,7 @@ Status read from: none.
 | pad | 6 | 0 | 0 | 6 | 0 |
 | performance | 2 | 0 | 0 | 2 | 0 |
 | ppu | 15 | 0 | 0 | 15 | 0 |
-| process | 20 | 0 | 0 | 20 | 0 |
+| process | 20 | 0 | 2 | 18 | 0 |
 | prx | 26 | 0 | 0 | 26 | 0 |
 | raw | 11 | 0 | 0 | 11 | 0 |
 | rsx | 13 | 0 | 0 | 13 | 0 |
@@ -1365,13 +1412,13 @@ Status read from: none.
 | rwlock | 9 | 0 | 0 | 9 | 0 |
 | semaphore | 6 | 0 | 0 | 6 | 0 |
 | sm | 22 | 0 | 0 | 22 | 0 |
-| spu | 43 | 0 | 0 | 43 | 0 |
+| spu | 43 | 0 | 5 | 38 | 0 |
 | ss | 19 | 0 | 0 | 19 | 0 |
 | storage | 22 | 0 | 0 | 22 | 0 |
-| time | 7 | 0 | 0 | 7 | 0 |
-| timer | 9 | 0 | 0 | 9 | 0 |
+| time | 7 | 0 | 1 | 6 | 0 |
+| timer | 9 | 0 | 1 | 8 | 0 |
 | trace | 11 | 0 | 0 | 11 | 0 |
-| tty | 2 | 0 | 0 | 2 | 0 |
+| tty | 2 | 0 | 1 | 1 | 0 |
 | uart | 4 | 0 | 0 | 4 | 0 |
 | unnamed | 115 | 0 | 0 | 0 | 115 |
 | unused | 274 | 0 | 0 | 0 | 274 |
@@ -1383,13 +1430,27 @@ Status read from: none.
 ### Master System, Game Gear and SG-1000
 
 <!-- docgen:output crate=relift-coverage bin=relift-coverage args="guest sms" code=false -->
+#### sms `header`
+
+Master System, Game Gear and SG-1000 ROM headers and sizes. Source: SMS Power, Sega Master System / Mark III Cartridge ROM Header, https://www.smspower.org/Development/ROMHeader, the page as served on 2026-12-23. Scope: In: the TMR SEGA header at 7FF0h, its region and size codes and checksum, and the Codemasters header at 7FE0h. Out: the SDSC header
+
+Status read from: 3 `coverage:` marks.
+
+11 entries: 11 implemented, 0 partial, 0 missing, 0 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| codemasters | 3 | 3 | 0 | 0 | 0 |
+| header | 7 | 7 | 0 | 0 | 0 |
+| system | 1 | 1 | 0 | 0 | 0 |
+
 #### sms `modes`
 
 Master System, Game Gear and SG-1000 behaviors: video modes, VDP register bits, timing, CPU interrupts, memory control, cartridge header, sound. Source: SMS Power! development documents (MediaWiki, no per-page revision footer), retrieved 2026-12-07T06:24Z with curl from https://www.smspower.org/Development/Index and the pages it links: Modes, VDPRegisters, ScanlineCounter, ClockRate, SMS1SMS2VDPs, TilemapMirroring, TecToyVDP, GGVDP, CollisionDetection, Sprites, Tilemap, Palette, VRAMMemoryMap, InstructionSet, Registers, Flags, InterruptMechanism, InterruptVectors, Port3E, CardSlot, RAM, BusSignals, ROMHeader, CodemastersHeader, BIOS, RegionDetection, TVTypeDetection, FMChipDetection, AudioControlPort, YM2413, GameGearStereo, SN76489, IOPortMap, IOPortMapSG, SMSPagingChips (each page is https://www.smspower.org/Development/<Page>). Scope: one row per page section or table row of those pages; the Zilog UM0080 manual returned HTTP 403 so Z80 halt, wait-state, refresh and undocumented-flag rows are left out (only the SMS Power Z80 pages are used); GG LCD scaling, hardware modifications, game pages and library pages are left out
 
-Status read from: 34 `coverage:` marks.
+Status read from: 37 `coverage:` marks.
 
-136 entries: 29 implemented, 5 partial, 102 missing, 0 n/a.
+136 entries: 37 implemented, 5 partial, 94 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -1400,10 +1461,10 @@ Status read from: 34 `coverage:` marks.
 | VDP register bits | 16 | 4 | 0 | 12 | 0 |
 | VDP timing | 8 | 3 | 0 | 5 | 0 |
 | boot | 1 | 0 | 1 | 0 | 0 |
-| cartridge | 28 | 0 | 0 | 28 | 0 |
+| cartridge | 28 | 7 | 0 | 21 | 0 |
 | mapper | 3 | 0 | 0 | 3 | 0 |
 | memory | 4 | 1 | 0 | 3 | 0 |
-| sound | 14 | 4 | 0 | 10 | 0 |
+| sound | 14 | 5 | 0 | 9 | 0 |
 | system | 6 | 1 | 0 | 5 | 0 |
 
 #### sms `registers`
@@ -1412,7 +1473,7 @@ Master System, Game Gear and SG-1000 registers: VDP and TMS9918A registers, I/O 
 
 Status read from: 83 `coverage:` marks.
 
-127 entries: 68 implemented, 6 partial, 48 missing, 5 n/a.
+127 entries: 74 implemented, 6 partial, 42 missing, 5 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -1425,7 +1486,7 @@ Status read from: 83 `coverage:` marks.
 | TMS9918A register | 6 | 5 | 1 | 0 | 0 |
 | VDP | 7 | 7 | 0 | 0 | 0 |
 | VDP register | 16 | 11 | 0 | 0 | 5 |
-| YM2413 (FM unit) | 6 | 0 | 0 | 6 | 0 |
+| YM2413 (FM unit) | 6 | 6 | 0 | 0 | 0 |
 | mapper | 1 | 1 | 0 | 0 | 0 |
 | memory | 11 | 5 | 0 | 6 | 0 |
 | peripheral ports | 3 | 0 | 0 | 3 | 0 |
@@ -1671,39 +1732,78 @@ Status read from: 47 `coverage:` marks.
 ### Wii U
 
 <!-- docgen:output crate=relift-coverage bin=relift-coverage args="guest wiiu" code=false -->
+#### wiiu `exports`
+
+Wii U system library exports: every function and data export of the system libraries a game links first. Source: devkitPro wut, the cafe/*.def export lists (coreinit, gx2, vpad, proc_ui, nn_ac, nsysnet, sndcore2, nn_save), https://github.com/devkitPro/wut at commit e278713e089927d330f52955db1fa53507bbed72, retrieved 2026-12-23; names only. Scope: In: each export name of the eight libraries relift answers for (the id and name are the export name, the group the library). Out: the other system libraries, which the os table lists by library, and the kernel syscalls. A name that two libraries export would be one row; none does
+
+Status read from: the dispatch table in `runtime/guests/wiiu/ax.c`, the dispatch table in `runtime/guests/wiiu/coreinit.c`, the dispatch table in `runtime/guests/wiiu/fs.c`, the dispatch table in `runtime/guests/wiiu/gx2.c`, the dispatch table in `runtime/guests/wiiu/sysmods.c`, the dispatch table in `runtime/guests/wiiu/threads.c`.
+
+2424 entries: 201 implemented, 0 partial, 2223 missing, 0 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| coreinit | 1205 | 88 | 0 | 1117 | 0 |
+| gx2 | 370 | 52 | 0 | 318 | 0 |
+| nn_ac | 219 | 4 | 0 | 215 | 0 |
+| nn_save | 68 | 7 | 0 | 61 | 0 |
+| nsysnet | 171 | 13 | 0 | 158 | 0 |
+| proc_ui | 19 | 7 | 0 | 12 | 0 |
+| sndcore2 | 295 | 26 | 0 | 269 | 0 |
+| vpad | 77 | 4 | 0 | 73 | 0 |
+
 #### wiiu `formats`
 
 Wii U formats and the CPU, GPU and IOS surfaces a guest needs. Source: WiiUBrew RPX/RPL, Cafe OS and Latte pages, https://wiiubrew.org/wiki/RPX and https://wiiubrew.org/wiki/Cafe_OS, retrieved 2026-12-06. Scope: In: the RPX/RPL container and relocation types (the one piece of Wii U code on main, guests/wiiu/formats), and one row for each large missing component. Out: encrypted title formats (relift reads decrypted inputs only).
 
-Status read from: the dispatch table in `guests/wiiu/formats/src/reloc.rs`; 12 `coverage:` marks.
+Status read from: the dispatch table in `guests/wiiu/formats/src/reloc.rs`; 16 `coverage:` marks.
 
-34 entries: 20 implemented, 3 partial, 11 missing, 0 n/a.
+34 entries: 20 implemented, 8 partial, 6 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
 | container | 7 | 7 | 0 | 0 | 0 |
-| cpu | 2 | 0 | 0 | 2 | 0 |
-| gpu | 1 | 0 | 0 | 1 | 0 |
-| hardware | 2 | 0 | 0 | 2 | 0 |
+| cpu | 2 | 0 | 1 | 1 | 0 |
+| gpu | 1 | 0 | 1 | 0 | 0 |
+| hardware | 2 | 0 | 2 | 0 | 0 |
 | ios | 1 | 0 | 0 | 1 | 0 |
 | loader | 4 | 1 | 1 | 2 | 0 |
 | relocation | 15 | 12 | 2 | 1 | 0 |
-| title | 2 | 0 | 0 | 2 | 0 |
+| title | 2 | 0 | 1 | 1 | 0 |
 
 #### wiiu `os`
 
 Cafe OS: kernel syscalls, fastcalls and system libraries (Wii U). Source: WiiUBrew Cafe OS and Cafe OS/Kernel pages, https://wiiubrew.org/wiki/Cafe_OS and https://wiiubrew.org/wiki/Cafe_OS/Kernel, retrieved 2026-12-06. Scope: In: every kernel syscall in the process and loader tables, every fastcall, and one row per system RPL library (exports as a group, not per function; coreinit has thousands). Out: per-function export lists, IOS (CAFE-IOS) resources and the Latte hardware registers. Loader-table-only calls and numbers the game table lacks are n/a because an application cannot issue them. relift has no PowerPC CPU and no Cafe OS runtime on main, so every reachable row is missing.
 
-Status read from: none.
+Status read from: 5 `coverage:` marks.
 
-258 entries: 0 implemented, 0 partial, 196 missing, 62 n/a.
+258 entries: 0 implemented, 8 partial, 188 missing, 62 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
-| RPL library (exports as a group) | 66 | 0 | 0 | 66 | 0 |
+| RPL library (exports as a group) | 66 | 0 | 8 | 58 | 0 |
 | kernel fastcall | 32 | 0 | 0 | 32 | 0 |
 | kernel syscall (loader table) | 45 | 0 | 0 | 0 | 45 |
 | kernel syscall (process table) | 115 | 0 | 0 | 98 | 17 |
+
+#### wiiu `registers`
+
+Latte (R7xx-class) GPU 3D registers: the context, config and resource registers a GX2 command buffer sets. Source: AMD Radeon R6xx/R7xx 3D Register Reference Guide, https://xorg.freedesktop.org/docs/AMD/old/R6xx_3D_Registers.pdf, as parsed by gpus/latte/tools/gen_regs.py into gpus/latte/src/regs_table.rs and runtime/guests/wiiu/latte_regs.h in this tree. Scope: In: every register of that guide that the Latte crate lists (273), one row each, id is the guide's register name, the name column the byte offset (array registers: the first element). Out: the registers of the guide's other chapters, the Wii U-specific Latte blocks (GX2 fixed state, display controller, memory controller) that no public guide documents, and the PM4 packet opcodes. A register counts as handled when the GX2 layer writes it into a command buffer or the Vulkan translation reads it
+
+Status read from: 24 `coverage:` marks.
+
+273 entries: 64 implemented, 0 partial, 209 missing, 0 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| CB | 19 | 8 | 0 | 11 | 0 |
+| DB | 17 | 14 | 0 | 3 | 0 |
+| PA | 50 | 13 | 0 | 37 | 0 |
+| SMX | 3 | 0 | 0 | 3 | 0 |
+| SPI | 10 | 5 | 0 | 5 | 0 |
+| SQ | 71 | 13 | 0 | 58 | 0 |
+| SX | 6 | 2 | 0 | 4 | 0 |
+| TP | 15 | 0 | 0 | 15 | 0 |
+| VGT | 82 | 9 | 0 | 73 | 0 |
 <!-- /docgen:output -->
 
 ### Windows

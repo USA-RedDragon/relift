@@ -1,0 +1,3 @@
+# title: Z80 opcodes of the Sail model (prefix bytes are not instructions), and how many have a template
+# profile	lifting	defined
+z80	1780	1780

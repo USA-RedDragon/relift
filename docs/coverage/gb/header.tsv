@@ -1,0 +1,19 @@
+# title: Game Boy cartridge header, 0100h-014Fh
+# source: Pan Docs, The Cartridge Header, https://gbdev.io/pandocs/The_Cartridge_Header.html, the page as served on 2026-12-23
+# scope: In: each field of the header at 0100h-014Fh. Out: the mapper registers and save RAM, which the registers table lists
+id	name	group
+hdr.entry	Entry point (0100h-0103h)	header
+hdr.logo	Nintendo logo (0104h-0133h)	header
+hdr.title	Title (0134h-0143h)	header
+hdr.manufacturer	Manufacturer code (013Fh-0142h)	header
+hdr.cgb	CGB flag (0143h)	header
+hdr.newlicensee	New licensee code (0144h-0145h)	header
+hdr.sgb	SGB flag (0146h)	header
+hdr.type	Cartridge type (0147h)	header
+hdr.romsize	ROM size (0148h)	header
+hdr.ramsize	RAM size (0149h)	header
+hdr.dest	Destination code (014Ah)	header
+hdr.oldlicensee	Old licensee code (014Bh)	header
+hdr.version	Mask ROM version number (014Ch)	header
+hdr.hcsum	Header checksum (014Dh)	header
+hdr.gcsum	Global checksum (014Eh-014Fh)	header

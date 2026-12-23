@@ -1,0 +1,39 @@
+# title: Nintendo DS cartridge formats: the cartridge header, secure area, icon and title block and NitroROM file system
+# source: GBATEK by Martin Korth, https://problemkaputt.de/gbatek.htm, sections DS Cartridge Header, DS Cartridge Secure Area, DS Cartridge Icon/Title and DS Cartridge NitroROM and NitroARC File Systems, the page as served on 2026-12-23
+# scope: In: each field or block of the sections (consecutive fields with one purpose are one row; reserved ranges are left out). Out: the KEY1 and KEY2 encryption of the cartridge protocol (relift reads decrypted inputs only) and the DSi extended header
+id	name	group
+hdr.title	Game title (000h, 12 bytes)	header
+hdr.gamecode	Gamecode (00Ch)	header
+hdr.makercode	Makercode (010h)	header
+hdr.unitcode	Unitcode (012h)	header
+hdr.seed	Encryption seed select (013h)	header
+hdr.capacity	Device capacity (014h)	header
+hdr.region	NDS region (01Dh)	header
+hdr.version	ROM version (01Eh)	header
+hdr.autostart	Autostart (01Fh)	header
+hdr.arm9	ARM9 rom offset, entry, RAM address and size (020h-02Ch)	header
+hdr.arm7	ARM7 rom offset, entry, RAM address and size (030h-03Ch)	header
+hdr.fnt	File Name Table offset and size (040h-044h)	header
+hdr.fat	File Allocation Table offset and size (048h-04Ch)	header
+hdr.ovt	ARM9 and ARM7 overlay table offset and size (050h-05Ch)	header
+hdr.portsettings	Port 40001A4h settings for normal and KEY1 commands (060h-064h)	header
+hdr.icon	Icon/Title offset (068h)	header
+hdr.securecrc	Secure Area checksum (06Ch) and delay (06Eh)	header
+hdr.autoload	ARM9 and ARM7 auto load list hook addresses (070h-074h)	header
+hdr.securedisable	Secure Area disable (078h)	header
+hdr.usedsize	Total used ROM size (080h)	header
+hdr.headersize	ROM header size (084h)	header
+hdr.nand	NAND end of ROM area and start of RW area (094h-096h)	header
+hdr.logo	Nintendo logo (0C0h) and its checksum (15Ch)	header
+hdr.crc	Header checksum (15Eh)	header
+hdr.debug	Debug rom offset, size and RAM address (160h-168h)	header
+secure.area	Secure Area at 4000h-7FFFh (ARM9 boot code only)	secure
+secure.id	Secure Area ID (encryObj)	secure
+icon.version	Icon/Title version (0000h)	icon-title
+icon.crc	Icon/Title CRC16s (0002h-0008h)	icon-title
+icon.bitmap	Icon bitmap and palette (0020h-023Fh)	icon-title
+icon.titles	Titles 0-7: Japanese, English, French, German, Italian, Spanish, Chinese, Korean (0240h-093Fh)	icon-title
+icon.anim	DSi animated icon bitmaps and palettes (1240h and up)	icon-title
+fs.fnt	NitroROM File Name Table: directory table and name entries	nitrofs
+fs.fat	NitroROM File Allocation Table: start and end offset of each file	nitrofs
+fs.overlay	Overlay table entries and overlay files	nitrofs

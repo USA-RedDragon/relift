@@ -163,6 +163,11 @@ impl From<DecodeError> for LiftError {
     }
 }
 
+/// Whether the opcode byte `code` of `group` has a generated template.
+pub fn has_template(group: Group, code: u8) -> bool {
+    generated::template(group as u8, code).is_some()
+}
+
 /// One lifted block with what the template recorded.
 pub struct Lifted {
     /// The block.

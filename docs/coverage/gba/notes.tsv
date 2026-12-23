@@ -7,8 +7,6 @@ modes	n/a	ppu.mode7	As mode 6
 modes	partial	ppu.greenswap	Stored only; no swap in the output
 modes	n/a	ppu.obj.prohibited	The spec lists it as prohibited; the sprite is not drawn
 modes	partial	dma.drq	The bit raises the cartridge IRQ at the end; no cartridge request line
-modes	partial	sound.fifo-a	Queue and DMA request timing only; never played
-modes	partial	sound.fifo-b	As A
 modes	partial	sio.gpio	Pin direction and data loop back; no external device
 modes	partial	sio.multiboot	Returns at once with r0 set to 1; no image is sent or received
 modes	partial	sys.bios-read	The BIOS is high-level; the region does not hold console code
@@ -16,10 +14,6 @@ modes	partial	swi.0x25	Returns r0 = 1 without any transfer
 registers	partial	0x04000002	The bit is stored and read back; the output does not swap the green of neighboring pixels
 registers	n/a	0x0400004E 0x04000066 0x0400006A 0x0400006E 0x04000076 0x0400007A 0x0400007E 0x04000086 0x04000206	Unused address in the spec; reads return open bus or stored bytes and nothing depends on it
 registers	n/a	0x04000056	Unused address in the spec; the PPU slot covers it and ignores it
-registers	partial	0x04000060 0x04000062 0x04000064 0x04000068 0x0400006C 0x04000070 0x04000072 0x04000074 0x04000078 0x0400007C 0x04000080 0x04000082 0x04000084	Register bytes are stored and read back; no audio is produced (GAPS.md, GBA sound unit)
-registers	partial	0x04000088	Register bytes are stored and read back; no audio is produced (GAPS.md, GBA sound unit); SWI 0x19 is separate
-registers	partial	0x04000090	Register bytes are stored and read back; no audio is produced (GAPS.md, GBA sound unit); the two banks are not switched
-registers	partial	0x040000A0 0x040000A4	Queued only to time the sound DMA requests; the bytes are never played
 registers	n/a	0x0400008A	Unused range 0x0400008A-0x0400008F in the spec
 registers	n/a	0x040000A8	Unused range 0x040000A8-0x040000AF in the spec
 registers	n/a	0x040000E0	Unused range 0x040000E0-0x040000FF in the spec

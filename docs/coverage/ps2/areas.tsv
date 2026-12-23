@@ -1,0 +1,13 @@
+# title: which area of the meter each group of each table of ps2 feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+area	kind	table	groups
+CPU: COP0, COP1, COP2, MMI, VU	cpu	modes	ee.cop|ee.mmi|ee.cpu|vu
+Graphics: GS, VIF, GIF, IPU	gpu	modes	gs|vif|gif|ipu
+Kernel and IOP modules	os	modes	ee.kernel|iop.modules|iop.compat|bios
+Hardware: DMAC, SIF	hardware	modes	*
+Graphics: GS, VIF, GIF, IPU	gpu	registers	ee.vif|gs|ee.gif|ee.ipu|ee.dmac.ch0|ee.dmac.ch1|ee.dmac.ch2|ee.dmac.ch3|ee.dmac.ch4
+CPU: COP0, COP1, COP2, MMI, VU	cpu	registers	vu
+Audio: SPU2	audio	registers	iop.spu2
+Input: SIO2	input	registers	iop.sio2
+Registers: DMAC, timers, CDVD, IOP	registers	registers	*

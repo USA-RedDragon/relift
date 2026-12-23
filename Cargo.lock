@@ -1791,6 +1791,7 @@ dependencies = [
 name = "relift-cpu-arm32"
 version = "0.0.0"
 dependencies = [
+ "relift-cache",
  "relift-ir",
 ]
 
@@ -1814,6 +1815,7 @@ dependencies = [
 name = "relift-cpu-arm64"
 version = "0.0.0"
 dependencies = [
+ "relift-cache",
  "relift-guest",
  "relift-ir",
  "relift-native",
@@ -1833,6 +1835,7 @@ dependencies = [
 name = "relift-cpu-mips"
 version = "0.0.0"
 dependencies = [
+ "relift-cache",
  "relift-ir",
 ]
 
@@ -1848,6 +1851,7 @@ dependencies = [
 name = "relift-cpu-ppc"
 version = "0.0.0"
 dependencies = [
+ "relift-cache",
  "relift-guest",
  "relift-ir",
 ]
@@ -1864,6 +1868,7 @@ dependencies = [
 name = "relift-cpu-rsp"
 version = "0.0.0"
 dependencies = [
+ "relift-cache",
  "relift-ir",
 ]
 
@@ -1879,6 +1884,7 @@ dependencies = [
 name = "relift-cpu-sm83"
 version = "0.0.0"
 dependencies = [
+ "relift-cache",
  "relift-guest",
  "relift-ir",
 ]
@@ -1895,6 +1901,7 @@ dependencies = [
 name = "relift-cpu-spu"
 version = "0.0.0"
 dependencies = [
+ "relift-cache",
  "relift-ir",
  "zstd",
 ]
@@ -2255,6 +2262,7 @@ dependencies = [
 name = "relift-cpu-z80"
 version = "0.0.0"
 dependencies = [
+ "relift-cache",
  "relift-guest",
  "relift-ir",
 ]

@@ -112,3 +112,15 @@ suite	source	license	status	runs	results	note
 ## STATE.md
 
 `guests/<guest>/STATE.md` is a title line (`# Game Boy Advance`) and one line of prose: the guest's state on this branch. It is the State column of the README's guest table. Work on other branches goes to GAPS.md, not here.
+
+## The meter
+
+A guest's bar is one bar for the whole platform, split into equal-width sections, one per measured area, each filling by its own measured share (no weighting) and tinted by the kind of area (CPU, GPU, audio, input, OS calls and services, hardware modes, registers and devices, formats and loaders; one legend sits under the README table). The README shows only the bar: each section has a `<title>` naming the area and its share, the image title lists them all, the image links to the guest's `docs/coverage/<guest>/` folder, and the docs site inlines the SVGs so the section titles show on hover.
+
+An area is one of:
+
+- spec entries grouped by `docs/coverage/<guest>/areas.tsv` (columns `area`, `kind`, `table`, `groups`: the first rule whose `|`-separated group prefixes, or `*`, take an entry's group wins; the share is the entries relift handles of those that apply). A group no rule takes, and a rule that matches nothing, fail `relift-coverage check`. A guest with no `areas.tsv` gets one area per table;
+- a CPU instruction set: the forms that lift of the forms the generated model defines, from `cpus/<cpu>/census.tsv` (the CPU crate's `census` test writes it with `RELIFT_BLESS=1`), x86 from `cpus/x86/gen/missing*.txt`, WebAssembly operators from `guests/wasm/guest/census.tsv`;
+- a shader set: Maxwell forms with a translation, out of those forms plus each distinct operand variant the lowering refuses (every refusal reason in `gpus/sm53/src/lower`), from `gpus/sm53/LOWERING.md` and the sources; R700 entries from `gpus/r700/census.tsv`.
+
+`docs/coverage/components.tsv` names, for every directory of `runtime/guests`, `cpus` and `gpus`, the area of each guest that measures it (or `-` with a reason for tooling). `relift-coverage check` fails on a directory with no row, on an area that does not exist, on an area with nothing to measure and on an area of code that counts nothing implemented. `relift-coverage areas` lists every guest's areas and shares.

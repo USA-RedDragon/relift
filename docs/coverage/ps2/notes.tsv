@@ -3,10 +3,20 @@
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
 modes	partial	ee.cpu.mmi2	templates exist; PMADDW and PMSUBW differ from the reference interpreter in cpus/mips/tests/r5900.rs notes and are not checked against the console
-modes	partial	ee.cpu.ldst	decode only for the 19 integer forms; no templates yet; LQ, SQ, LWC1, SWC1, LQC2, SQC2 are not decoded; no EE address map, TLB or scratchpad
-modes	partial	ee.cpu.branch	decode only (20 forms); no templates; BC0x, BC1x, BC2x not decoded
-modes	partial	ee.cpu.system	decode only; no templates; SYNC.L and SYNC.P and the EE cache ops have no model
-modes	partial	cop0.8 cop0.12 cop0.13 cop0.14 cop0.30	register slot only; no exception entry, no interrupt delivery, no MTC0 side effects
-modes	partial	cop0.mfc0	MFC0, MTC0, TLB ops and ERET decode with no templates; EI, DI and BC0x are not decoded
+modes	partial	ee.cpu.ldst	templates exist for the integer, LQ, SQ, LWC1, SWC1, LQC2 and SQC2 forms; the runtime has no TLB or scratchpad, and its EE I/O is the timers, VU memory and a few DMAC and INTC stubs
+modes	partial	ee.cpu.branch	templates exist for the branches and the BC0x, BC1x, BC2x forms; BC0x tests a constant CPCOND0 (rl_ee_cpcond0 returns 1) because no DMAC drives it
+modes	partial	ee.cpu.system	templates exist; SYNC.L and SYNC.P and the EE cache ops have no model (CACHE and PREF do nothing, the runtime keeps no caches)
+modes	partial	cop0.8 cop0.12 cop0.13 cop0.14 cop0.30	MFC0 and MTC0 read and write the register (Status takes its writable bits, Cause has none); the runtime enters no exception except SYSCALL (HLE kernel) and delivers no interrupt from Status or Cause
+modes	partial	cop0.mfc0	MFC0, MTC0, EI, DI, ERET and BC0x have templates; the TLB ops go to a no-op in the runtime (rl_ee_tlb) and BC0x tests a constant
 modes	n/a	gs.prim.7	the spec marks it prohibited; hardware behavior is undefined
 modes	n/a	gif.packed.11	the spec leaves descriptor 11 unused
+modes	partial	cop0.0 cop0.1 cop0.2 cop0.3 cop0.4 cop0.5 cop0.6 cop0.9 cop0.10 cop0.11 cop0.15 cop0.16 cop0.23 cop0.24 cop0.25 cop0.28 cop0.29	MFC0 and MTC0 reach rl_ee_cop0_read and rl_ee_cop0_write, a plain latch per register (PRId starts at 0x2E20; Count adds 0x1000 per read); no TLB, Random, Count timing or Compare interrupt
+registers	partial	vu.macflags	modeled in the cycle-free COP2 macro mode model (cpus/mips/gen/vu.sail); the MAC flag four-stage pipeline is not modeled
+modes	partial	vu.up.add vu.up.sub vu.up.mul vu.up.madd vu.up.msub vu.up.minmax vu.up.misc vu.up.convert vu.lo.move vu.lo.div vu.lo.random	lifted in COP2 macro mode (VU0) only; VU micro mode does not run (VCALLMS stops the guest), and the micro-only forms of vu.lo.move (LQ, SQ, ILW, ISW, MOVE with its pair slot) are not modeled
+modes	partial	vu.lo.int	macro mode has VIADD, VISUB, VIADDI, VIAND, VIOR; IADDIU and ISUBIU exist only in micro mode, which does not run
+registers	partial	0x10000000 0x10000030 0x10000800 0x10000830 0x10001000 0x10001800	COUNT advances 0x100 per read and HOLD never captures: no clocking, no compare or overflow interrupt. MODE and COMP read back what was written, as the registers do before a timer is clocked
+registers	partial	0x1000C000 0x1000E000 0x1000E010 0x1000F000 0x1000F010	stubs: D5_CHCR reads 0x100, the others read 0 and ignore writes; no DMA runs and no interrupt is raised
+registers	partial	0x11000000 0x11004000 0x11008000 0x1100C000	plain byte storage at the address (m->vu); no VU runs on it
+registers	partial	vu0.vi26 vu0.vi28 vu0.vi29 vu0.vi31	CFC2 and CTC2 reach the runtime's latch (rl_ee_vu_ctrl): VPU_STAT reads 0, FBRST and CMSAR1 start nothing
+
+modes	partial	iop.sifrpc	the SIF command layer serves INIT_CMD, CHANGE_SADDR, RPC_BIND and RPC_CALL for the fileio server only (kernel.c command); any other server stops the run

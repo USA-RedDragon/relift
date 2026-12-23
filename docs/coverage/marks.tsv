@@ -1,0 +1,154 @@
+# title: coverage marks kept outside the source, which carries no comments
+# source: relift: each row is a `coverage:` mark of the code in the file; the status derives from the file as from an in-source mark
+# scope: added by hand with the code that handles the ids; relift-coverage check fails on a row whose file does not exist
+file	kind	table	ids
+cpus/mips/gen/r5900-cop0.sail	coverage	ps2/modes	cop0.mfc0 cop0.0 cop0.1 cop0.2 cop0.3 cop0.4 cop0.5 cop0.6 cop0.9 cop0.10 cop0.11 cop0.15 cop0.16 cop0.23 cop0.24 cop0.25 cop0.28 cop0.29
+cpus/mips/gen/r5900-fpu.sail	coverage	ps2/modes	ee.fpu.format
+cpus/mips/gen/r5900-fpu.sail	coverage	ps2/modes	ee.cpu.fpu-instr ee.fpu.mfc1 ee.fpu.cfc1 ee.fpu.mtc1 ee.fpu.ctc1 ee.fpu.fcr31
+cpus/mips/gen/r5900-fpu.sail	coverage	ps2/modes	ee.fpu.add.s ee.fpu.sub.s ee.fpu.mul.s ee.fpu.div.s ee.fpu.sqrt.s ee.fpu.abs.s ee.fpu.mov.s ee.fpu.neg.s
+cpus/mips/gen/r5900-fpu.sail	coverage	ps2/modes	ee.fpu.rsqrt.s ee.fpu.adda.s ee.fpu.suba.s ee.fpu.mula.s ee.fpu.madd.s ee.fpu.msub.s ee.fpu.madda.s ee.fpu.msuba.s
+cpus/mips/gen/r5900-fpu.sail	coverage	ps2/modes	ee.fpu.cvt.w.s ee.fpu.max.s ee.fpu.min.s ee.fpu.c.f.s ee.fpu.c.eq.s ee.fpu.c.lt.s ee.fpu.c.le.s
+cpus/mips/gen/r5900-fpu.sail	coverage	ps2/modes	ee.fpu.cvt.s.w
+cpus/mips/gen/vu.sail	coverage	ps2/registers	vu.vf vu.vi vu.acc vu.macflags vu.clipflags vu.statusflags
+cpus/mips/gen/vu.sail	coverage	ps2/registers	vu0.vi16 vu0.vi17 vu0.vi18 vu0.vi20 vu0.vi21 vu0.vi22 vu0.vi26 vu0.vi27 vu0.vi28 vu0.vi29 vu0.vi31
+cpus/mips/gen/vu.sail	coverage	ps2/modes	ee.cop2.cfc2 ee.cop2.ctc2 ee.cop2.qmfc2 ee.cop2.qmtc2
+cpus/mips/gen/vu.sail	coverage	ps2/modes	vu.lo.int
+cpus/mips/gen/vu.sail	coverage	ps2/modes	ee.cop2.macro vu.up.add vu.up.sub vu.up.mul vu.up.madd vu.up.msub vu.up.minmax vu.up.misc
+cpus/mips/gen/vu.sail	coverage	ps2/modes	vu.up.add vu.up.sub vu.up.mul vu.up.madd vu.up.msub vu.up.misc vu.up.convert
+cpus/mips/gen/vu.sail	coverage	ps2/modes	vu.lo.move vu.lo.div vu.lo.random
+cpus/ppc/src/lib.rs	coverage	ps3/modules	ppu.isa
+cpus/ppc/src/lift/mod.rs	coverage	gc/modes	ps.arith ps.madd ps.merge ps.cmp ps.psq ps.gqr ps.dcbz_l ps.fpscr ps.fres ps.fp ps.lswx ps.atomic ps.cache
+cpus/ppc/src/lift/mod.rs	coverage	gc/modes	ps.timebase
+cpus/ppc/src/regs.rs	coverage	gc/registers	spr:1 spr:8 spr:9 spr:18 spr:19 spr:25 spr:26 spr:27 spr:272 spr:273 spr:274 spr:275 spr:282 spr:528 spr:529 spr:530 spr:531 spr:532 spr:533 spr:534 spr:535 spr:536 spr:537 spr:538 spr:539 spr:540 spr:541 spr:542 spr:543 spr:560 spr:561 spr:562 spr:563 spr:564 spr:565 spr:566 spr:567 spr:568 spr:569 spr:570 spr:571 spr:572 spr:573 spr:574 spr:575 spr:912 spr:913 spr:914 spr:915 spr:916 spr:917 spr:918 spr:919 spr:920 spr:921 spr:922 spr:923 spr:936 spr:939 spr:940 spr:952 spr:953 spr:954 spr:955 spr:956 spr:957 spr:958 spr:1008 spr:1009 spr:1010 spr:1013 spr:1017 spr:1019 spr:1020 spr:1021 spr:1022 gekko:msr gekko:cr gekko:fpscr gekko:sr0-sr15
+gpus/flipper/src/config.rs	coverage	gc/modes	bp.00 bp.10-1f bp.25 bp.26 bp.27 bp.28-2f bp.f3 bp.f6-fd bp.c0-df bp.ee bp.ef bp.f0 bp.f1 bp.e8
+gpus/flipper/src/config.rs	coverage	gc/modes	pe.cull
+gpus/flipper/src/config.rs	coverage	gc/modes	xf.1012 xf.1050-1057 xf.func.texgen
+gpus/flipper/src/gpu.rs	coverage	gc/modes	bp.49 bp.4a bp.4b bp.4d bp.4e bp.4f bp.50 bp.51 bp.52 bp.53 bp.54 efb.copy.color efb.copy.z efb.copy.xfb efb.copy.scale efb.clear
+gpus/flipper/src/gpu.rs	coverage	gc/modes	bp.45 bp.47 bp.48 bp.55 bp.56 pe.tokens pe.bbox
+gpus/flipper/src/lib.rs	coverage	gc/modes	gx.cmd.00 gx.cmd.08 gx.cmd.10 gx.cmd.20 gx.cmd.28 gx.cmd.30 gx.cmd.38 gx.cmd.40 gx.cmd.44 gx.cmd.48 gx.cmd.61
+gpus/flipper/src/lib.rs	coverage	gc/modes	gx.cmd.80 gx.cmd.90 gx.cmd.98 gx.cmd.a0 gx.cmd.a8 gx.cmd.b0 gx.cmd.b8
+gpus/flipper/src/setup.rs	coverage	gc/modes	xf.1005
+gpus/flipper/src/setup.rs	coverage	gc/modes	bp.20 bp.21 bp.22 bp.59
+gpus/flipper/src/shader.rs	coverage	gc/modes	bp.40 bp.41 bp.42 bp.43 bp.f2 bp.f4 bp.f5 tev.color_in tev.alpha_in tev.ops tev.compare tev.swap tev.konst tev.order tev.indirect tev.alphacomp tev.stages pe.blend pe.z pe.fog pe.dither pe.dstalpha bp.06-0e
+gpus/flipper/src/shader.rs	coverage	gc/modes	bp.84-87 tex.lod
+gpus/flipper/src/state.rs	coverage	gc/modes	bp.60 bp.61 bp.62 bp.63 bp.64 bp.65 bp.fe bp.e0-e7
+gpus/flipper/src/state.rs	coverage	gc/modes	xf.mem.0000 xf.mem.0400 xf.mem.0500 xf.mem.0600 xf.1008 xf.1009 xf.100a xf.100b xf.100c xf.100d xf.100e xf.100f xf.1010 xf.1011 xf.1018 xf.1019 xf.101a xf.101b xf.101c xf.101d xf.101e xf.101f xf.1020 xf.1021 xf.1022 xf.1023 xf.1024 xf.1025 xf.1026 xf.103f xf.1040-1047
+gpus/flipper/src/state.rs	coverage	gc/modes	cp.a0 cp.a1 cp.a2 cp.a3 cp.a4 cp.ac cp.b0 cp.b1 cp.b2 cp.b3 cp.b4 cp.bc
+gpus/flipper/src/texture.rs	coverage	gc/modes	bp.80-83 bp.88-8b bp.8c-8f bp.90-93 bp.94-97 bp.98-9b bp.a0-bf tex.wrap tex.filter texfmt.0 texfmt.1 texfmt.2 texfmt.3 texfmt.4 texfmt.5 texfmt.6 texfmt.8 texfmt.9 texfmt.a texfmt.e tlut.0 tlut.1 tlut.2 tex.tmem
+gpus/flipper/src/vertex.rs	coverage	gc/modes	cp.50 cp.60 cp.70 cp.80 cp.90 vtx.attr.0 vtx.attr.1 vtx.attr.2 vtx.attr.3 vtx.attr.4 vtx.attr.5 vtx.attr.6 vtx.fmt.direct vtx.fmt.index8 vtx.fmt.index16 vtx.normal.nbt
+gpus/flipper/src/vertex.rs	coverage	gc/modes	vtx.comp.u8 vtx.comp.s8 vtx.comp.u16 vtx.comp.s16 vtx.comp.f32
+gpus/flipper/src/vertex.rs	coverage	gc/modes	vtx.color.rgb565 vtx.color.rgb8 vtx.color.rgbx8 vtx.color.rgba4 vtx.color.rgba6 vtx.color.rgba8
+gpus/flipper/src/xf.rs	coverage	gc/modes	xf.func.lightingcha
+gpus/flipper/src/xf.rs	coverage	gc/modes	xf.func.projectiontyp
+guests/gc/formats/src/disc.rs	coverage	gc/modes	fmt.disc di.fst
+guests/gc/formats/src/disc.rs	coverage	gc/modes	fmt.apploader
+guests/gc/formats/src/dol.rs	coverage	gc/modes	fmt.dol
+guests/ps3/guest/tests/ps3.rs	coverage	ps3/modules	ppu.loader
+guests/ps3/guest/tests/ps3.rs	coverage	ps3/modules	spu.ch.16 spu.ch.17 spu.ch.18 spu.ch.19 spu.ch.20 spu.ch.22 spu.ch.23 spu.ch.28 spu.mailbox
+guests/ps3/guest/tests/ps3.rs	coverage	ps3/modules	spu.ch.21 mfc.0x20 mfc.0x40 spu.mfc.queue
+guests/ps3/guest/tests/ps3.rs	coverage	ps3/modules	spu.ch.24
+guests/ps3/guest/tests/ps3.rs	coverage	ps3/modules	spu.threads
+guests/ps3/guest/tests/ps3.rs	coverage	ps3/modules	lib.sysPrxForUser
+guests/ps3/guest/tests/ps3.rs	coverage	ps3/modules	spu.loader
+runtime/guests/gc/audio.c	coverage	gc/registers	0xCC005012 0xCC005016 0xCC00501A 0xCC005020 0xCC005022 0xCC005024 0xCC005026 0xCC005028 0xCC00502A 0x81800000
+runtime/guests/gc/audio.c	coverage	gc/registers	0xCC005030 0xCC005032 0xCC005034 0xCC005036
+runtime/guests/gc/audio.c	coverage	gc/modes	ai.dma ai.32k ai.48k
+runtime/guests/gc/audio.c	coverage	gc/modes	ai.sample_counter
+runtime/guests/gc/disc.c	coverage	gc/modes	di.image
+runtime/guests/gc/disc.c	coverage	gc/modes	di.12 di.a8 di.ab di.e0 di.e1 di.e2 di.e3 di.e4 di.cover
+runtime/guests/gc/dsp.c	coverage	gc/modes	dsp.mailbox dsp.ucode.upload dsp.ax dsp.ax.wii
+runtime/guests/gc/exi.c	coverage	gc/modes	exi.memcard.00 exi.memcard.52 exi.memcard.81 exi.memcard.83 exi.memcard.89 exi.memcard.f1 exi.memcard.f2
+runtime/guests/gc/exi.c	coverage	gc/modes	exi.ipl.rtc exi.ipl.sram exi.uart exi.id exi.dma
+runtime/guests/gc/gxcopy.c	coverage	gc/modes	efb.copy.xfb
+runtime/guests/gc/gxcopy.c	coverage	gc/modes	efb.copy.color efb.copy.z efb.copy.scale
+runtime/guests/gc/gxvk.c	coverage	gc/modes	efb.clear
+runtime/guests/gc/gxvk.c	coverage	gc/modes	efb.peek
+runtime/guests/gc/gxvk.c	coverage	gc/modes	bp.55 bp.56 pe.bbox
+runtime/guests/gc/hollywood.c	coverage	gc/registers	ipc:8
+runtime/guests/gc/hollywood.c	coverage	gc/registers	0x0D800000 0x0D800004 0x0D800008 0x0D80000C 0x0D800010 0x0D800014 0x0D800030 0x0D800034 0x0D800064 0x0D8000C0 0x0D8000C4 0x0D8000C8 0x0D8000FC
+runtime/guests/gc/ios.c	coverage	gc/registers	ios:/dev/di ios:/dev/fs ios:/dev/es ios:/dev/stm/immediate ios:/dev/stm/eventhook ios:/dev/sdio/slot0 ios:/dev/usb/oh1 ios:/dev/net/ncd/manage
+runtime/guests/gc/ios.c	coverage	gc/registers	ipc:1 ipc:2 ipc:3 ipc:4 ipc:5 ipc:6 ipc:7
+runtime/guests/gc/machine.c	coverage	gc/registers	0x80000000 0xC0000000
+runtime/guests/gc/machine.c	coverage	gc/modes	vi.interrupts
+runtime/guests/gc/machine.c	coverage	gc/registers	0xCC002030 0xCC002034 0xCC002038 0xCC00203C
+runtime/guests/gc/machine.c	coverage	gc/registers	0xCC00202C 0xCC00202E
+runtime/guests/gc/machine.c	coverage	gc/registers	0xCC000000 0xCC000002 0xCC000004 0xCC000020 0xCC000022 0xCC000024 0xCC000026 0xCC000028 0xCC00002A 0xCC00002C 0xCC00002E 0xCC000030 0xCC000032 0xCC000034 0xCC000036 0xCC000038 0xCC00003A 0xCC00003C 0xCC00003E
+runtime/guests/gc/machine.c	coverage	gc/registers	0xCC003000 0xCC003004 0xCC00100A 0xCC00100E
+runtime/guests/gc/machine.c	coverage	gc/registers	0xCC001000 0xCC001002 0xCC001004 0xCC001006 0xCC001008
+runtime/guests/gc/machine.c	coverage	gc/registers	0xCD000000
+runtime/guests/gc/machine.c	coverage	gc/registers	0xCC001010 0xCC001012 0xCC001014 0xCC001016 0xCC001018 0xCC00101A 0xCC00101C 0xCC00101E 0xCC005004 0xCC005006 0xCC006000 0xCC006004 0xCC006008 0xCC00600C 0xCC006010 0xCC006014 0xCC006018 0xCC00601C 0xCC006020 0xCC006400 0xCC006404 0xCC006408 0xCC00640C 0xCC006410 0xCC006414 0xCC006418 0xCC00641C 0xCC006420 0xCC006424 0xCC006428 0xCC00642C 0xCC006430 0xCC006434 0xCC006438 0xCC00643C 0xCC006480 0xCC006800 0xCC006804 0xCC006808 0xCC00680C 0xCC006810 0xCC006814 0xCC006818 0xCC00681C 0xCC006820 0xCC006824 0xCC006828 0xCC00682C 0xCC006830 0xCC006834 0xCC006838 0xE0000000 0xCC000000-area
+runtime/guests/gc/machine.c	coverage	gc/modes	vi.widescreen
+runtime/guests/gc/machine.c	coverage	gc/modes	vi.xfb vi.ntsc480i vi.ntsc480p
+runtime/guests/gc/machine.c	coverage	gc/registers	0xCC002000 0xCC002002 0xCC002004 0xCC00201C 0xCC002024 0xCC002048
+runtime/guests/gc/machine.c	coverage	gc/registers	0xCC00300C 0xCC003010 0xCC003014 0xCC008000
+runtime/guests/gc/machine.c	coverage	gc/registers	0xCC005000 0xCC005002 0xCC00500A 0xCC006C00 0xCC006C04 0xCC006C08 0xCC006C0C
+runtime/guests/gc/si.c	coverage	gc/modes	si.pad.modes
+runtime/guests/gc/si.c	coverage	gc/modes	si.id si.pad.40 si.pad.41 si.pad.42 si.pad.rumble
+runtime/guests/gc/si.c	coverage	gc/modes	si.poll
+runtime/guests/gc/zelda_mail.c	coverage	gc/modes	dsp.zelda
+runtime/guests/ps2/kernel.c	coverage	ps2/modes	ee.sys.0x46 ee.sys.0x64 ee.sys.0x77 ee.sys.0x78
+runtime/guests/ps2/ps2.c	coverage	ps2/registers	0x10000000 0x10000010 0x10000020 0x10000030 0x10000800 0x10000810 0x10000820 0x10000830
+runtime/guests/ps2/ps2.c	coverage	ps2/registers	0x10001000 0x10001010 0x10001020 0x10001800 0x10001810 0x10001820
+runtime/guests/ps2/ps2.c	coverage	ps2/registers	0x1000C000 0x1000E000 0x1000E010 0x1000F000 0x1000F010
+runtime/guests/ps2/ps2.c	coverage	ps2/registers	0x11000000 0x11004000 0x11008000 0x1100C000
+runtime/guests/sms/gameid.c	coverage	sms/modes	mem.header mem.header.tmr mem.header.product mem.header.version
+runtime/guests/sms/gameid.c	coverage	sms/modes	mem.header.region.5 mem.header.region.6 mem.header.region.7
+runtime/guests/sms/ym2413.c	coverage	sms/modes	snd.fm.rhythm
+runtime/guests/sms/ym2413.c	coverage	sms/registers	ym2413:0x10 ym2413:0x16 ym2413:0x17 ym2413:0x18
+runtime/guests/sms/ym2413.c	coverage	sms/registers	ym2413:0x20 ym2413:0x26 ym2413:0x27 ym2413:0x28
+runtime/guests/wiiu/ax.c	coverage	wiiu/os	rpl:sndcore2
+runtime/guests/wiiu/coreinit.c	coverage	wiiu/os	rpl:coreinit
+runtime/guests/wiiu/fs.c	coverage	wiiu/formats	wud.tree
+runtime/guests/wiiu/fs.c	coverage	wiiu/os	rpl:nn_save
+runtime/guests/wiiu/gx2.c	coverage	wiiu/registers	CB_BLEND_ALPHA CB_BLEND_BLUE CB_BLEND_CONTROL CB_BLEND_GREEN
+runtime/guests/wiiu/gx2.c	coverage	wiiu/registers	CB_BLEND_RED CB_COLOR_CONTROL CB_SHADER_MASK CB_TARGET_MASK
+runtime/guests/wiiu/gx2.c	coverage	wiiu/registers	DB_DEPTH_BASE DB_DEPTH_CLEAR DB_DEPTH_CONTROL DB_DEPTH_INFO
+runtime/guests/wiiu/gx2.c	coverage	wiiu/registers	DB_DEPTH_SIZE DB_DEPTH_VIEW DB_HTILE_DATA_BASE DB_HTILE_SURFACE
+runtime/guests/wiiu/gx2.c	coverage	wiiu/registers	DB_PREFETCH_LIMIT DB_PRELOAD_CONTROL DB_SHADER_CONTROL DB_STENCILREFMASK
+runtime/guests/wiiu/gx2.c	coverage	wiiu/registers	DB_STENCILREFMASK_BF DB_STENCIL_CLEAR PA_CL_CLIP_CNTL PA_CL_NANINF_CNTL
+runtime/guests/wiiu/gx2.c	coverage	wiiu/registers	PA_CL_VS_OUT_CNTL PA_CL_VTE_CNTL PA_SC_CLIPRECT_RULE PA_SC_GENERIC_SCISSOR_BR
+runtime/guests/wiiu/gx2.c	coverage	wiiu/registers	PA_SC_GENERIC_SCISSOR_TL PA_SC_SCREEN_SCISSOR_TL PA_SC_WINDOW_OFFSET PA_SC_WINDOW_SCISSOR_TL
+runtime/guests/wiiu/gx2.c	coverage	wiiu/registers	PA_SU_POLY_OFFSET_DB_FMT_CNTL PA_SU_SC_MODE_CNTL PA_SU_VTX_CNTL SPI_INPUT_Z
+runtime/guests/wiiu/gx2.c	coverage	wiiu/registers	SPI_PS_IN_CONTROL_0 SPI_PS_IN_CONTROL_1 SPI_VS_OUT_CONFIG SQ_ALU_CONSTANT0_0
+runtime/guests/wiiu/gx2.c	coverage	wiiu/registers	SQ_LOOP_CONST_0 SQ_PGM_EXPORTS_PS SQ_PGM_RESOURCES_FS SQ_PGM_RESOURCES_PS
+runtime/guests/wiiu/gx2.c	coverage	wiiu/registers	SQ_PGM_RESOURCES_VS SQ_PGM_START_FS SQ_PGM_START_PS SQ_PGM_START_VS
+runtime/guests/wiiu/gx2.c	coverage	wiiu/registers	SQ_VTX_BASE_VTX_LOC SQ_VTX_CONSTANT_WORD0_0 SQ_VTX_SEMANTIC_CLEAR SQ_VTX_START_INST_LOC
+runtime/guests/wiiu/gx2.c	coverage	wiiu/registers	SX_ALPHA_REF SX_ALPHA_TEST_CONTROL VGT_DMA_NUM_INSTANCES VGT_HOS_REUSE_DEPTH
+runtime/guests/wiiu/gx2.c	coverage	wiiu/registers	VGT_INSTANCE_STEP_RATE_0 VGT_INSTANCE_STEP_RATE_1 VGT_NUM_INDICES VGT_PRIMITIVEID_EN
+runtime/guests/wiiu/gx2.c	coverage	wiiu/registers	VGT_PRIMITIVE_TYPE VGT_STRMOUT_BUFFER_EN VGT_VERTEX_REUSE_BLOCK_CNTL
+runtime/guests/wiiu/gx2.c	coverage	wiiu/os	rpl:gx2
+runtime/guests/wiiu/gx2_vk.c	coverage	wiiu/registers	CB_BLEND_ALPHA CB_BLEND_BLUE CB_BLEND_GREEN CB_BLEND_RED
+runtime/guests/wiiu/gx2_vk.c	coverage	wiiu/registers	CB_COLOR_CONTROL CB_SHADER_MASK CB_TARGET_MASK DB_DEPTH_BASE
+runtime/guests/wiiu/gx2_vk.c	coverage	wiiu/registers	DB_DEPTH_CONTROL DB_DEPTH_INFO DB_DEPTH_SIZE PA_CL_CLIP_CNTL
+runtime/guests/wiiu/gx2_vk.c	coverage	wiiu/registers	PA_CL_VTE_CNTL PA_SC_GENERIC_SCISSOR_TL PA_SC_SCREEN_SCISSOR_TL PA_SC_WINDOW_OFFSET
+runtime/guests/wiiu/gx2_vk.c	coverage	wiiu/registers	PA_SC_WINDOW_SCISSOR_TL PA_SU_SC_MODE_CNTL PA_SU_VTX_CNTL SPI_INTERP_CONTROL_0
+runtime/guests/wiiu/gx2_vk.c	coverage	wiiu/registers	SPI_PS_IN_CONTROL_0 SPI_PS_IN_CONTROL_1 SPI_VS_OUT_CONFIG SQ_PGM_RESOURCES_PS
+runtime/guests/wiiu/gx2_vk.c	coverage	wiiu/registers	SQ_PGM_RESOURCES_VS SQ_PGM_START_FS SQ_PGM_START_PS SQ_PGM_START_VS
+runtime/guests/wiiu/gx2_vk.c	coverage	wiiu/registers	SX_ALPHA_TEST_CONTROL
+runtime/guests/wiiu/gx2_vk.c	coverage	wiiu/formats	gpu.latte
+runtime/guests/wiiu/sysmods.c	coverage	wiiu/os	rpl:proc_ui rpl:vpad rpl:nn_ac rpl:nsysnet
+runtime/guests/wiiu/sysmods.c	coverage	wiiu/formats	ui.proc_ui ui.gamepad
+runtime/guests/wiiu/threads.c	coverage	wiiu/formats	cpu.espresso.multicore
+guests/ps3/guest/tests/ps3.rs	coverage	ps3/syscalls	3 22 141 145 169 170 172 173 178 348 352 403 801 803 804 809 818 834
+runtime/guests/gba/apu.c	coverage	gba/modes	sound.psg1 sound.psg2 sound.psg3 sound.psg4 sound.fifo-a sound.fifo-b sound.mixer sound.bias
+runtime/guests/gba/apu.c	coverage	gba/registers	0x04000060 0x04000062 0x04000064 0x04000068 0x0400006C 0x04000070 0x04000072 0x04000074 0x04000078 0x0400007C 0x04000080 0x04000082 0x04000084 0x04000088 0x04000090 0x040000A0 0x040000A4
+runtime/guests/wiiu/ax.c	region	wiiu/exports	anchor=g_fns[] kind=entries
+runtime/guests/wiiu/coreinit.c	region	wiiu/exports	anchor=g_fns[] kind=entries
+runtime/guests/wiiu/fs.c	region	wiiu/exports	anchor=g_fns[] kind=entries
+runtime/guests/wiiu/gx2.c	region	wiiu/exports	anchor=g_fns[] kind=entries
+runtime/guests/wiiu/sysmods.c	region	wiiu/exports	anchor=g_fns[] kind=entries
+runtime/guests/wiiu/threads.c	region	wiiu/exports	anchor=g_fns[] kind=entries
+guests/nds/formats/src/header.rs	coverage	nds/formats	hdr.title hdr.gamecode hdr.makercode hdr.unitcode hdr.seed hdr.capacity hdr.version hdr.autostart hdr.arm9 hdr.arm7 hdr.fnt hdr.fat hdr.ovt hdr.securecrc hdr.usedsize hdr.headersize hdr.logo hdr.crc
+guests/nds/formats/src/banner.rs	coverage	nds/formats	hdr.icon icon.version icon.crc icon.bitmap icon.titles
+guests/nds/formats/src/fs.rs	coverage	nds/formats	fs.fnt fs.fat
+guests/nds/formats/src/overlay.rs	coverage	nds/formats	fs.overlay
+guests/gb/formats/src/header.rs	coverage	gb/header	hdr.entry hdr.logo hdr.title hdr.manufacturer hdr.cgb hdr.newlicensee hdr.sgb hdr.type hdr.romsize hdr.ramsize hdr.dest hdr.oldlicensee hdr.version hdr.hcsum
+guests/gb/formats/src/checksum.rs	coverage	gb/header	hdr.gcsum
+guests/n64/formats/src/header.rs	coverage	n64/header	hdr.pi hdr.clock hdr.entry hdr.release hdr.crc1 hdr.crc2 hdr.name hdr.media hdr.gameid hdr.region hdr.version
+guests/n64/formats/src/order.rs	coverage	n64/header	order.z64 order.v64 order.n64
+guests/n64/formats/src/cic.rs	coverage	n64/header	cic.variant
+guests/n64/formats/src/compress.rs	coverage	n64/header	comp.yay0 comp.yaz0 comp.mio0
+guests/sms/formats/src/header.rs	coverage	sms/header	hdr.signature hdr.reserved hdr.checksum hdr.product hdr.region hdr.size hdr.offsets
+guests/sms/formats/src/codemasters.rs	coverage	sms/header	cm.banks cm.date cm.checksum
+guests/sms/formats/src/system.rs	coverage	sms/header	sys.detect
+runtime/guests/ps2/kernel.c	coverage	ps2/modes	iop.sifrpc iop.sifdma

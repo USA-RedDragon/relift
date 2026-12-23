@@ -1,0 +1,15 @@
+# title: which area of the meter each group of each table of gb feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+area	kind	table	groups
+Graphics: PPU and CGB	gpu	modes	ppu|cgb
+Audio: APU	audio	modes	apu
+Cartridge: mappers and header	formats	modes	mapper|cartridge
+Input	input	modes	input
+Hardware: CPU, timers, DMA, serial, SGB	hardware	modes	*
+Audio: APU	audio	registers	Audio|Wave pattern
+Graphics: PPU and CGB	gpu	registers	LCD|BG / OBJ|VRAM|Object priority|OAM
+Cartridge: mappers and header	formats	registers	MBC|HuC|MMM01|M161|EMS|Wisdom|No MBC|Pocket Camera|Boot ROM
+Input	input	registers	Joypad
+Registers and memory map	registers	registers	*
+Cartridge: mappers and header	formats	header	*

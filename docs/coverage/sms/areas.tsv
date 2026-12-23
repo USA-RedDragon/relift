@@ -1,0 +1,14 @@
+# title: which area of the meter each group of each table of sms feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+area	kind	table	groups
+Graphics: VDP	gpu	modes	VDP|TMS9918A
+Audio: PSG and FM	audio	modes	sound
+Cartridge and mappers	formats	modes	cartridge|mapper|boot
+Hardware: CPU, memory, system	hardware	modes	*
+Graphics: VDP	gpu	registers	VDP|TMS9918A
+Audio: PSG and FM	audio	registers	PSG|YM2413
+Cartridge and mappers	formats	registers	Sega mapper|Korean|Codemasters|mapper
+Input	input	registers	peripherals|peripheral ports
+Registers: ports and memory	registers	registers	*
+Cartridge and mappers	formats	header	*

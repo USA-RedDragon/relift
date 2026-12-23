@@ -528,6 +528,15 @@ fn lift_one(cx: &mut Cx, ins: &Instruction) -> Lifted<Done> {
     }
 }
 
+/// Whether the opcode `code` after `prefix` has a template generated from the
+/// Sail model.
+pub fn has_sail_template(prefix: crate::Prefix, code: u8) -> bool {
+    match prefix {
+        crate::Prefix::Cb => sail::has_cb(code),
+        crate::Prefix::None => sail::has_base(code),
+    }
+}
+
 /// Which lifter makes the instruction's operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Engine {

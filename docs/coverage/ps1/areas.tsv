@@ -1,0 +1,14 @@
+# title: which area of the meter each group of each table of ps1 feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+area	kind	table	groups
+CPU: COP0, exceptions, GTE	cpu	modes	COP0|CPU|exception|GTE
+Graphics: GPU	gpu	modes	GPU|GP0|GP1|MDEC
+Audio: SPU	audio	modes	SPU
+Input: pads and memory cards	input	modes	pad|memcard|SIO0
+BIOS calls	os	modes	BIOS
+Hardware: CD-ROM, DMA, timers	hardware	modes	*
+Audio: SPU	audio	registers	SPU
+Graphics: GPU	gpu	registers	GPU|MDEC
+Input: pads and memory cards	input	registers	peripheral SIO0
+Registers: CD-ROM, DMA, timers	registers	registers	*

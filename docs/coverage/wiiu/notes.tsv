@@ -8,3 +8,15 @@ os	n/a	proc:0x700 proc:0x900-0xA00 proc:0x2300-0x2600 proc:0x2D00 proc:0x3400-0x
 os	n/a	proc:0x1800	Not in the foreground game process table, so a game cannot reach it.
 os	n/a	proc:0x6400 proc:0x7300 proc:0x7900 proc:0x8100	Not in the foreground game process table (root or system processes only), so a game cannot reach it.
 os	n/a	loader:0x0 loader:0x100 loader:0x500 loader:0xF00 loader:0x1700 loader:0x1E00 loader:0x1F00 loader:0x2000 loader:0x3F00 loader:0x4000 loader:0x4100 loader:0x4200 loader:0x4300 loader:0x5000 loader:0x5200 loader:0x5300 loader:0x5400 loader:0x5500 loader:0x5600 loader:0x5700 loader:0x5800 loader:0x5B00 loader:0x5C00 loader:0x5E00 loader:0x5F00 loader:0x6000 loader:0x6600 loader:0x6D00 loader:0x7400 loader:0x8200 loader:0x8300 loader:0x8400	Loader process table only: the loader runs before the application, and relift replaces the loader, so an application never issues it.
+os	partial	rpl:coreinit	host functions for the threads, mutexes, queues, heaps, OSDynLoad, FS and a few dozen other exports (runtime/guests/wiiu coreinit.c, threads.c, fs.c); coreinit has thousands of exports
+os	partial	rpl:gx2	52 GX2 and GX2R exports (gx2.c); the rest of gx2.rpl is not handled
+os	partial	rpl:sndcore2	the AX voice, init and frame-callback exports only (ax.c); AXOut, effects and device output mixes are not handled
+os	partial	rpl:proc_ui	ProcUIInit, InitEx, RegisterCallback, ProcessMessages, SubProcessMessages, DrawDoneRelease, Shutdown only (sysmods.c)
+os	partial	rpl:vpad	VPADRead, VPADGetTPCalibratedPoint(Ex) and VPADSetGyroAngle only (sysmods.c); no sensors, motor or speaker calls
+os	partial	rpl:nn_ac	ACInitialize, ACConnectAsync, ACClose and ACFinalize answer for a console with no network (sysmods.c)
+os	partial	rpl:nsysnet	socket calls that exist and drop what they send (sysmods.c); no network
+os	partial	rpl:nn_save	a handful of SAVE* calls over a host folder (fs.c)
+formats	partial	ui.proc_ui ui.gamepad	proc_ui answers a foreground loop with a frame-count exit; the GamePad is host input through VPAD, touch included, but no camera, microphone or sensors
+formats	partial	cpu.espresso.multicore	three cores with a run token per core and OSThread affinity (threads.c); no Espresso-specific timing or interrupts
+formats	partial	gpu.latte	GX2 command buffers are decoded and each draw translated to Vulkan (gx2_vk.c, gpus/latte, gpus/r700); a draw that uses unsupported state stops with a report
+formats	partial	wud.tree	only the content/ folder as a directory (wiiu.content_dir); no code/ or meta/ reading, no title.tik

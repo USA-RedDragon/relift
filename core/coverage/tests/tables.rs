@@ -40,7 +40,7 @@ fn the_readme_bars_are_current() {
     let (guests, _) = relift_coverage::load(&root);
     let sources = Sources::read(&root);
     let report = derive_all(&guests, &sources);
-    let bars = relift_coverage::guests::bars(&root, &sources, &report);
+    let bars = relift_coverage::guests::bars(&root, &sources, &report).unwrap();
     assert!(!bars.is_empty());
     let problems = relift_coverage::guests::bar_problems(&root, &bars);
     assert!(
@@ -48,6 +48,80 @@ fn the_readme_bars_are_current() {
         "run relift-coverage bars (docs/coverage/README.md):\n{}",
         problems.join("\n")
     );
+}
+
+#[test]
+fn each_section_fills_by_its_own_measured_share() {
+    let root = root();
+    let (guests, _) = relift_coverage::load(&root);
+    let sources = Sources::read(&root);
+    let report = derive_all(&guests, &sources);
+    let areas = relift_coverage::guests::areas(&root, &sources, &report).unwrap();
+    assert!(!areas.is_empty());
+    let mut census = Vec::new();
+    for dir in ["cpus", "guests/wasm/guest", "gpus/r700"] {
+        let base = root.join(dir);
+        let files: Vec<PathBuf> = if dir == "cpus" {
+            std::fs::read_dir(&base)
+                .unwrap()
+                .map(|e| e.unwrap().path().join("census.tsv"))
+                .filter(|p| p.is_file())
+                .collect()
+        } else {
+            vec![base.join("census.tsv")]
+        };
+        for f in files {
+            let text = std::fs::read_to_string(&f).unwrap();
+            for line in text.lines().filter(|l| !l.starts_with('#')) {
+                let c: Vec<&str> = line.split('\t').collect();
+                if c[0] == "cortex-a78c" {
+                    continue;
+                }
+                let (have, total): (f64, f64) = (c[1].parse().unwrap(), c[2].parse().unwrap());
+                census.push(format!("{:.1}%", 100.0 * have / total));
+            }
+        }
+    }
+    assert_eq!(census.len(), 17, "control: census rows were not all read");
+    let mut seen = std::collections::BTreeSet::new();
+    for (id, list) in &areas {
+        let svg = std::fs::read_to_string(root.join(format!("assets/coverage/{id}.svg"))).unwrap();
+        let sections: Vec<&str> = svg.split("<g>").skip(1).collect();
+        assert_eq!(sections.len(), list.len(), "{id}: one section per area");
+        for (sec, area) in sections.iter().zip(list) {
+            let widths: Vec<f64> = sec
+                .split("width='")
+                .skip(1)
+                .map(|w| w.split('\'').next().unwrap().parse().unwrap())
+                .collect();
+            let want = if area.have == 0 {
+                None
+            } else {
+                Some((widths[0] * area.have as f64 / area.total as f64).max(1.0))
+            };
+            match (want, widths.get(1)) {
+                (None, None) => {}
+                (Some(w), Some(got)) => assert!(
+                    (w - got).abs() < 0.011,
+                    "{id}: {} fills {got}, wants {w}",
+                    area.name
+                ),
+                (w, g) => panic!("{id}: {}: want {w:?}, got {g:?}", area.name),
+            }
+            seen.insert(format!("{:.1}%", 100.0 * area.fraction()));
+            assert!(sec.contains(&format!(
+                "<title>{}: {:.1}%</title>",
+                area.name,
+                100.0 * area.fraction()
+            )));
+        }
+    }
+    for pct in census {
+        assert!(
+            seen.contains(&pct),
+            "no section shows the census share {pct}"
+        );
+    }
 }
 
 /// A fresh scratch directory owned by one test, under cargo's target
@@ -234,4 +308,65 @@ fn a_stale_note_and_an_unknown_id_fail() {
     assert_eq!(r.problems.len(), 4, "{all}");
     assert_eq!(all.matches("stale note").count(), 3, "{all}");
     assert!(all.contains("unknown id: demo/calls 7"), "{all}");
+}
+
+fn write(dir: &std::path::Path, rel: &str, text: &str) {
+    let path = dir.join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    relift_cache::write_if_changed(&path, text.as_bytes()).unwrap();
+}
+
+#[test]
+fn a_group_pattern_with_whitespace_is_an_error() {
+    let s = Scratch::new("relift-areas-space");
+    write(
+        &s.0,
+        "docs/coverage/demo/areas.tsv",
+        "area\tkind\ttable\tgroups\nGraphics\tgpu\tcalls\tnvdrv|vi \n",
+    );
+    write(&s.0, "docs/coverage/demo/calls.tsv", SPEC);
+    let (guests, _) = relift_coverage::load(&s.0);
+    let sources = Sources::from_texts(&s.0, &[]);
+    let report = derive_all(&guests, &sources);
+    let (_, problems) = relift_coverage::areas::from_tables(&s.0, &report, "demo");
+    let all = problems.join("\n");
+    assert!(all.contains("leading or trailing whitespace"), "{all}");
+}
+
+#[test]
+fn code_that_maps_to_no_area_or_to_an_unmeasured_one_fails() {
+    let s = Scratch::new("relift-components");
+    write(&s.0, "runtime/guests/demo/a.c", "int a;\n");
+    write(&s.0, "cpus/other/a.rs", "fn a() {}\n");
+    write(&s.0, "gpus/lonely/a.rs", "fn a() {}\n");
+    write(
+        &s.0,
+        "docs/coverage/components.tsv",
+        "path\tguest\tarea\twhy\nruntime/guests/demo\tdemo\tCalls\t\ncpus/other\tdemo\tEmpty\t\n",
+    );
+    let areas = vec![(
+        "demo".to_string(),
+        vec![
+            relift_coverage::instructions::Area {
+                kind: relift_coverage::instructions::Kind::Os,
+                name: "Calls".into(),
+                have: 1,
+                total: 2,
+            },
+            relift_coverage::instructions::Area {
+                kind: relift_coverage::instructions::Kind::Os,
+                name: "Empty".into(),
+                have: 0,
+                total: 2,
+            },
+        ],
+    )];
+    let all =
+        relift_coverage::areas::component_problems(&s.0, &areas, &Default::default()).join("\n");
+    assert!(
+        all.contains("gpus/lonely: has code but maps to no area"),
+        "{all}"
+    );
+    assert!(all.contains("counts nothing implemented"), "{all}");
+    assert!(!all.contains("runtime/guests/demo:"), "{all}");
 }

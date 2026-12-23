@@ -10,7 +10,7 @@ relift dev
 ```
 <!-- /docgen:output -->
 
-relift is in early development. A game that builds and runs is a good result, and a game that stops early is the expected one. Most of this page is about the second case.
+A game that builds and runs is a good result, and a game that stops early is the expected one. Most of this page is about the second case.
 
 ## 1. Is my console supported?
 

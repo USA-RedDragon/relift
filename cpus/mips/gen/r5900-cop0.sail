@@ -34,7 +34,6 @@ val MIPS_Cache : (bits(5), bits(64)) -> unit
 $relift drop_clause decode Some(MFC0(
 $relift drop_clause decode Some(MTC0(
 
-/* coverage: ps2/modes cop0.mfc0 */
 /* MFC0 and MTC0 */
 union clause ast = EE_MF0 : (bool, regno, regno, bits(11))
 function clause decode (0b010000 @ 0b00000 @ rt : regno @ rd : regno @ low : bits(11)) = Some(EE_MF0(true, rt, rd, low))

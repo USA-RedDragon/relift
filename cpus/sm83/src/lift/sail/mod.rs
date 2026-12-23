@@ -21,6 +21,14 @@ use rt::{Mode, St};
 /// A generated template: emits the instruction's operations.
 type GenFn = fn(u32, &mut Builder, &mut St) -> Result<(), rt::LiftError>;
 
+pub(super) fn has_base(code: u8) -> bool {
+    generated::base(code).is_some()
+}
+
+pub(super) fn has_cb(code: u8) -> bool {
+    generated::cb(code).is_some()
+}
+
 /// The bytes of `ins`, padded with zeros.
 fn bytes_of(ins: &Instruction) -> [u8; 3] {
     let op = ins.opcode;

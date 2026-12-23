@@ -9,6 +9,7 @@
 //! relift-coverage guest <name>     one guest's tables: source, counts per group
 //! relift-coverage entries <name>   one guest's entries with status, file and note
 //! relift-coverage guests [--text]  the README's guest table (Markdown, or plain text)
+//! relift-coverage areas            every shown guest's measured areas as TSV: guest, area, have, total, share
 //! relift-coverage bars             write the README's progress-bar SVGs
 //! relift-coverage status           every entry as TSV: guest, table, id, status, file
 //! relift-coverage check            every rule the coverage breaks; exit 1 if any
@@ -29,15 +30,21 @@ fn main() -> ExitCode {
         eprintln!("relift-coverage: no docs/coverage at or above the working directory");
         return ExitCode::from(1);
     };
-    let usage = "usage: relift-coverage summary | plan | suites | guest <name> | entries <name> | guests [--text] | bars | status | check";
+    let usage = "usage: relift-coverage summary | plan | suites | guest <name> | entries <name> | guests [--text] | areas | bars | status | check";
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     if args.as_slice() == ["check"] {
         let mut problems = relift_coverage::check(&root);
         let (gs, _) = relift_coverage::load(&root);
         let sources = Sources::read(&root);
         let report = relift_coverage::derive_all(&gs, &sources);
-        let bars = relift_coverage::guests::bars(&root, &sources, &report);
-        problems.extend(relift_coverage::guests::bar_problems(&root, &bars));
+        match relift_coverage::guests::bars(&root, &sources, &report) {
+            Ok(bars) => problems.extend(relift_coverage::guests::bar_problems(&root, &bars)),
+            Err(e) => problems.push(e),
+        }
+        match relift_coverage::guests::area_problems(&root, &sources, &report) {
+            Ok(list) => problems.extend(list),
+            Err(e) => problems.push(e),
+        }
         for p in &problems {
             eprintln!("{p}");
         }
@@ -81,22 +88,54 @@ fn main() -> ExitCode {
         }
         ["guest", name] => one(name, relift_coverage::guest_page),
         ["entries", name] => one(name, relift_coverage::entries),
-        ["guests"] => {
-            print!(
-                "{}",
-                relift_coverage::guests(&root, &sources, &report, true)
-            );
-            ExitCode::SUCCESS
-        }
-        ["guests", "--text"] => {
-            print!(
-                "{}",
-                relift_coverage::guests(&root, &sources, &report, false)
-            );
-            ExitCode::SUCCESS
-        }
+        ["guests"] => match relift_coverage::guests(&root, &sources, &report, true) {
+            Ok(text) => {
+                print!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("relift-coverage: {e}");
+                ExitCode::from(1)
+            }
+        },
+        ["guests", "--text"] => match relift_coverage::guests(&root, &sources, &report, false) {
+            Ok(text) => {
+                print!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("relift-coverage: {e}");
+                ExitCode::from(1)
+            }
+        },
+        ["areas"] => match relift_coverage::guests::areas(&root, &sources, &report) {
+            Ok(list) => {
+                for (id, areas) in list {
+                    for a in &areas {
+                        println!(
+                            "{id}\t{}\t{}\t{}\t{:.4}",
+                            a.name,
+                            a.have,
+                            a.total,
+                            a.fraction()
+                        );
+                    }
+                }
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("relift-coverage: {e}");
+                ExitCode::from(1)
+            }
+        },
         ["bars"] => {
-            let bars = relift_coverage::guests::bars(&root, &sources, &report);
+            let bars = match relift_coverage::guests::bars(&root, &sources, &report) {
+                Ok(bars) => bars,
+                Err(e) => {
+                    eprintln!("relift-coverage: {e}");
+                    return ExitCode::from(1);
+                }
+            };
             let bad = relift_coverage::guests::bar_id_problems(&bars);
             if !bad.is_empty() {
                 for p in &bad {

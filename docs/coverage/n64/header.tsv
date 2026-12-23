@@ -1,0 +1,22 @@
+# title: Nintendo 64 ROM header, 0000h-003Fh, byte orders and compressed streams
+# source: n64brew wiki, ROM Header, https://n64brew.dev/wiki/ROM_Header, the page as served on 2026-12-23
+# scope: In: each field of the 40h-byte header, the three byte orders of a dump, and the three compression formats cartridges carry (Yay0, Yaz0, MIO0). Out: the boot code (IPL3) bytes and the CIC lockout seeds beyond the checksum variant
+id	name	group
+hdr.pi	PI BSD domain 1 configuration (00h)	header
+hdr.clock	Clock rate (04h)	header
+hdr.entry	Boot address (08h)	header
+hdr.release	Release (0Ch)	header
+hdr.crc1	CRC1 (10h)	header
+hdr.crc2	CRC2 (14h)	header
+hdr.name	Image name (20h)	header
+hdr.media	Media format (38h)	header
+hdr.gameid	Cartridge ID (3Ch)	header
+hdr.region	Region (3Eh)	header
+hdr.version	Version (3Fh)	header
+order.z64	Big-endian dump (z64)	byte order
+order.v64	Byte-swapped dump (v64)	byte order
+order.n64	Little-endian dump (n64)	byte order
+cic.variant	CIC boot variant by CRC of the boot code	header
+comp.yay0	Yay0 compression	compression
+comp.yaz0	Yaz0 compression	compression
+comp.mio0	MIO0 compression	compression

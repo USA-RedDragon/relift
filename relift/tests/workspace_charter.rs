@@ -314,42 +314,42 @@ const CHARTERS: &[Charter] = &[
             "relift-native",
             "relift-rtables",
         ],
-        dev: NONE,
+        dev: &["relift-cache"],
         build: NONE,
     },
     Charter {
         member: "relift-cpu-arm32",
         why: "the ARMv4T (GBA ARM7TDMI) decoder and lifter, over the IR only; no guest uses it yet",
         normal: &["relift-ir"],
-        dev: NONE,
+        dev: &["relift-cache"],
         build: NONE,
     },
     Charter {
         member: "relift-cpu-mips",
         why: "the VR4300 (N64 CPU) decoder and lifter, over the IR only; no guest uses it yet",
         normal: &["relift-ir"],
-        dev: NONE,
+        dev: &["relift-cache"],
         build: NONE,
     },
     Charter {
         member: "relift-cpu-spu",
         why: "the Cell SPU (PS3) decoder and lifter over the templates generated from relift's own Sail model of the SPU ISA, over the IR only; its tests read a zstd-packed console fixture; no guest uses it yet",
         normal: &["relift-ir"],
-        dev: &["zstd"],
+        dev: &["relift-cache", "zstd"],
         build: NONE,
     },
     Charter {
         member: "relift-cpu-ppc",
         why: "the PowerPC (Xenon, Gekko, Broadway) decoder and lifter over the templates generated from the Sail POWER model, with its emitter frontend over relift-guest",
         normal: &["relift-guest", "relift-ir"],
-        dev: NONE,
+        dev: &["relift-cache"],
         build: NONE,
     },
     Charter {
         member: "relift-cpu-rsp",
         why: "the RSP (N64 signal processor) decoder and lifter, its vector unit over the IR's lane operations; no guest uses it yet",
         normal: &["relift-ir"],
-        dev: NONE,
+        dev: &["relift-cache"],
         build: NONE,
     },
     Charter {
@@ -363,7 +363,7 @@ const CHARTERS: &[Charter] = &[
         member: "relift-cpu-sm83",
         why: "the SM83 decoder, opcode table and frontend, over the IR and the guest contract only",
         normal: &["relift-guest", "relift-ir"],
-        dev: NONE,
+        dev: &["relift-cache"],
         build: NONE,
     },
     Charter {
@@ -534,7 +534,7 @@ const CHARTERS: &[Charter] = &[
         member: "relift-cpu-z80",
         why: "the Z80 decoder, lifter and frontend over the templates generated from our Sail model; no guest uses it yet",
         normal: &["relift-guest", "relift-ir"],
-        dev: NONE,
+        dev: &["relift-cache"],
         build: NONE,
     },
     Charter {
@@ -1859,7 +1859,7 @@ fn core_cut_detects_an_indirect_build_edge() {
 fn cpus_reach_only_ir_and_guest() {
     let ws = workspace();
     let allowed = ["core/ir", "core/guest"];
-    let optional = ["core/rtables", "core/native"];
+    let optional = ["core/rtables", "core/native", "core/cache"];
     let cpus = ws.in_folder(|f| *f == Folder::Cpus);
     assert!(!cpus.is_empty(), "control: no member under cpus/");
     let frontend = |rel: &str| rel.split('/').take(2).collect::<Vec<_>>().join("/");

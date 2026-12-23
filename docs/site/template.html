@@ -96,6 +96,12 @@ main { min-width: 0; }
 .home h1 { font-family: var(--font-mono); font-size: clamp(44px, 8vw, 72px); margin: 0 0 8px; letter-spacing: 0; }
 .lede { font-size: 20px; color: var(--soft); border-left: 4px solid var(--accent); padding-left: 16px; margin: 0 0 28px; }
 .lede p { margin: 0; }
+.meter { display: inline-block; line-height: 0; vertical-align: middle; }
+.meter svg { max-width: 100%; height: auto; }
+.meter svg g { cursor: pointer; outline: none; }
+.meter svg g:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.meter-tip { position: fixed; z-index: 50; pointer-events: none; padding: 5px 9px; border-radius: 6px; background: oklch(0.22 0 0); color: oklch(0.98 0 0); font: 13px/1.3 var(--font-sans, sans-serif); max-width: min(320px, calc(100vw - 16px)); box-shadow: 0 2px 8px rgb(0 0 0 / 0.3); }
+.meter-tip[hidden] { display: none; }
 .figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; margin: 12px 0 20px; }
 .figs img { width: 100%; height: auto; background: oklch(0.99 0 0); border: 1px solid var(--line); }
 img { max-width: 100%; }
@@ -257,6 +263,48 @@ if (window.matchMedia("(max-width: 800px)").matches) { document.querySelector(".
   document.addEventListener("click", function (e) { if (!box.contains(e.target)) { list.hidden = true; } });
   var q = new URLSearchParams(location.search).get("q");
   if (q) { input.value = q; load(show); }
+})();
+</script>
+<script>
+(function () {
+  var tip = document.createElement("div");
+  tip.className = "meter-tip";
+  tip.hidden = true;
+  tip.setAttribute("role", "tooltip");
+  document.body.appendChild(tip);
+  var current = null;
+  var tapped = null;
+  function show(g) {
+    var t = g.querySelector("title");
+    tip.textContent = t ? t.textContent : "";
+    tip.hidden = false;
+    var r = g.getBoundingClientRect();
+    var w = tip.offsetWidth, h = tip.offsetHeight;
+    var x = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8);
+    var y = r.top - h - 8;
+    if (y < 8) { y = r.bottom + 8; }
+    tip.style.left = x + "px";
+    tip.style.top = y + "px";
+    current = g;
+  }
+  function hide() { tip.hidden = true; current = null; tapped = null; }
+  document.querySelectorAll(".meter svg g").forEach(function (g) {
+    var t = g.querySelector("title");
+    g.setAttribute("tabindex", "0");
+    g.setAttribute("role", "img");
+    g.setAttribute("aria-label", t ? t.textContent : "");
+    g.addEventListener("pointerenter", function (e) { if (e.pointerType === "mouse") { show(g); } });
+    g.addEventListener("pointerleave", function (e) { if (e.pointerType === "mouse") { hide(); } });
+    g.addEventListener("focus", function () { show(g); });
+    g.addEventListener("blur", hide);
+    g.addEventListener("click", function (e) {
+      e.stopPropagation();
+      if (e.pointerType === "touch") { e.preventDefault(); }
+      if (tapped === g && !tip.hidden) { hide(); tapped = null; } else { show(g); tapped = e.pointerType === "touch" ? g : null; }
+    });
+  });
+  document.addEventListener("click", hide);
+  document.addEventListener("scroll", hide, true);
 })();
 </script>
 </body>

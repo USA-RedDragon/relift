@@ -57,6 +57,22 @@ pub fn decode(word: u32, profile: Profile) -> Result<Encoding, DecodeError> {
     })
 }
 
+/// Every encoding `profile`'s CPU has, in table order.
+pub fn forms_for(profile: Profile) -> Vec<Encoding> {
+    let on = |cpus: &str| match cpus {
+        "xenon" => profile.is_64(),
+        "750" => !profile.is_64(),
+        _ => true,
+    };
+    generated::FORMS
+        .iter()
+        .filter(|(enc, _, _, _, cpus)| {
+            on(cpus) && (profile.has_vmx128() || !class(*enc).starts_with("vmx128"))
+        })
+        .map(|f| f.0)
+        .collect()
+}
+
 /// The template class of `enc` (`int`, `branch`, `cr`, `ldst`, `system`,
 /// `fp`, `fpldst`, `ps`, `psldst`).
 pub fn class(enc: Encoding) -> &'static str {

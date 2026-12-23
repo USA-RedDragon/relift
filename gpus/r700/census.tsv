@@ -1,0 +1,3 @@
+# title: R700 shader instructions of AMD's R700-Family ISA tables (CF, CF ALU, OP2, OP3, vertex and texture fetch), and how many the translator lifts
+# profile	lifting	defined
+r700	147	214

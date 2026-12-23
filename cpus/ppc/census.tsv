@@ -1,0 +1,6 @@
+# title: PowerPC encodings of the Sail model that exist on each profile, and how many have a template
+# profile	lifting	defined
+gekko	216	216
+broadway	216	216
+cell-ppe	370	370
+xenon	447	447

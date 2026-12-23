@@ -17,8 +17,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
+use crate::instructions::Area;
 use crate::scan::Sources;
-use crate::{Guest, Report, SuiteStatus, guest_counts};
+use crate::{Guest, Report, SuiteStatus};
 
 /// The guest folders on this branch: the folder names under `guests/` and
 /// `runtime/guests/`, sorted.
@@ -343,16 +344,64 @@ pub fn suite_results(root: &Path, rel: &str) -> Result<(usize, usize), String> {
 /// One row of the guest table.
 struct GuestRow {
     id: String,
-    implemented: usize,
-    total: usize,
+    areas: Vec<Area>,
     guest: String,
     cpu: String,
-    coverage: String,
     suites: String,
     state: String,
 }
 
-fn rows(root: &Path, sources: &Sources, report: &Report<'_>) -> Vec<GuestRow> {
+/// A guest's measured areas: those its `areas.tsv` draws from its tables,
+/// then `extra`.
+fn areas_of(root: &Path, report: &Report<'_>, guest: &str, extra: Vec<Area>) -> Vec<Area> {
+    let (mut out, _) = crate::areas::from_tables(root, report, guest);
+    out.extend(extra);
+    out.sort_by_key(|a| a.kind);
+    out
+}
+
+/// Every problem with the areas: rules that fit no entry, entries no rule
+/// takes, areas nothing measures and code that maps to no area.
+pub fn area_problems(
+    root: &Path,
+    sources: &Sources,
+    report: &Report<'_>,
+) -> Result<Vec<String>, String> {
+    let mut problems = unmeasured(root, sources, report)?;
+    for g in folders(root) {
+        if shown(&g) {
+            problems.extend(crate::areas::from_tables(root, report, &g).1);
+        }
+    }
+    let list = areas(root, sources, report)?;
+    let mut evidence = std::collections::BTreeMap::new();
+    for (g, _) in &list {
+        for (area, files) in crate::areas::evidence(root, report, g) {
+            evidence.insert((g.clone(), area), files);
+        }
+    }
+    problems.extend(crate::areas::component_problems(root, &list, &evidence));
+    Ok(problems)
+}
+
+/// The areas of the shown guests that nothing measures: (guest, area).
+pub fn unmeasured(
+    root: &Path,
+    sources: &Sources,
+    report: &Report<'_>,
+) -> Result<Vec<String>, String> {
+    Ok(areas(root, sources, report)?
+        .into_iter()
+        .flat_map(|(id, areas)| {
+            areas
+                .into_iter()
+                .filter(|a| a.total == 0)
+                .map(move |a| format!("{id}: area {} has no measurement", a.name))
+        })
+        .collect())
+}
+
+fn rows(root: &Path, sources: &Sources, report: &Report<'_>) -> Result<Vec<GuestRow>, String> {
     let mut out = Vec::new();
     for g in folders(root) {
         let state = std::fs::read_to_string(root.join(state_path(&g)))
@@ -366,17 +415,8 @@ fn rows(root: &Path, sources: &Sources, report: &Report<'_>) -> Vec<GuestRow> {
             c if c.is_empty() => "none yet".to_string(),
             c => c,
         };
-        let (mut implemented, mut total) = (0, 0);
-        let (coverage, suites) = match report.guest(&g) {
-            Some((guest, tables)) => {
-                let c = guest_counts(tables);
-                (implemented, total) = (c.implemented, c.applicable());
-                let coverage = format!(
-                    "{} ({} of {})",
-                    c.percent_text(),
-                    c.implemented,
-                    c.applicable()
-                );
+        let suites = match report.guest(&g) {
+            Some((guest, _)) => {
                 // Wired suites by name (with pass/total when a results file
                 // is committed); the ones run in part or by hand as a count.
                 let mut parts = Vec::new();
@@ -403,52 +443,34 @@ fn rows(root: &Path, sources: &Sources, report: &Report<'_>) -> Vec<GuestRow> {
                 if by_hand > 0 {
                     let _ = write!(suites, " (and {by_hand} run in part or by hand)");
                 }
-                (coverage, suites)
+                suites
             }
-            None => ("no tables".to_string(), "not wired".to_string()),
+            None => "not wired".to_string(),
         };
         out.push(GuestRow {
             id: g.clone(),
-            implemented,
-            total,
+            areas: areas_of(root, report, &g, crate::instructions::guest(root, &g)?),
             guest: format!("{title} (`{g}`)"),
             cpu,
-            coverage,
             suites,
             state,
         });
     }
     for p in planned(root).unwrap_or_default() {
-        let (mut implemented, mut total) = (0, 0);
-        let coverage = match report.guest(&p.guest) {
-            Some((_, tables)) => {
-                let c = guest_counts(tables);
-                (implemented, total) = (c.implemented, c.applicable());
-                format!(
-                    "{} ({} of {})",
-                    c.percent_text(),
-                    c.implemented,
-                    c.applicable()
-                )
-            }
-            None => "no public spec table yet".to_string(),
-        };
         out.push(GuestRow {
             id: p.guest.clone(),
-            implemented,
-            total,
+            areas: areas_of(root, report, &p.guest, Vec::new()),
             guest: if p.branch.is_empty() {
                 format!("{} (`{}`, planned)", p.name, p.guest)
             } else {
                 format!("{} (`{}`, on a branch: `{}`)", p.name, p.guest, p.branch)
             },
             cpu: p.cpu,
-            coverage,
             suites: "not wired".to_string(),
             state: p.state,
         });
     }
-    out
+    Ok(out)
 }
 
 /// Where the progress-bar SVGs live, relative to the root.
@@ -461,37 +483,118 @@ fn shown(id: &str) -> bool {
     !OMITTED.contains(&id)
 }
 
-/// A progress bar as SVG: a track and a fill of `implemented/total` of
-/// its width (144 units), so a zero is an empty track and no nonzero
-/// value rounds to nothing.
-pub fn bar_svg(implemented: usize, total: usize) -> String {
-    let w = if total == 0 {
-        0.0
-    } else {
-        144.0 * implemented as f64 / total as f64
-    };
-    let fill = if implemented > 0 {
-        format!("<rect width='{w:.2}' height='9' rx='2' fill='#219e89'/>")
-    } else {
-        String::new()
-    };
+const SECTION_GAP: f64 = 2.0;
+
+fn percent(a: &Area) -> String {
+    format!("{:.1}%", 100.0 * a.fraction())
+}
+
+/// A guest's meter as SVG: one bar made of an equal-width section per
+/// measured area, each tinted by the kind of area and filled by its own
+/// measured share, with a hover title naming the area and its share. A
+/// guest with no areas is one empty track. The label lists the areas.
+pub fn bar_svg(areas: &[Area]) -> String {
+    let label = xml(&bar_title(areas));
+    let mut body = String::new();
+    if areas.is_empty() {
+        body.push_str("<rect width='144' height='14' rx='4' fill='#8794a6' opacity='.3'/>");
+    }
+    let n = areas.len().max(1) as f64;
+    let w = (144.0 - SECTION_GAP * (n - 1.0)) / n;
+    for (i, a) in areas.iter().enumerate() {
+        let x = i as f64 * (w + SECTION_GAP);
+        let c = a.kind.color();
+        let _ = write!(
+            body,
+            "<g><title>{}: {}</title><rect x='{x:.2}' width='{w:.2}' height='14' rx='3' fill='{c}' opacity='.25'/>",
+            xml(&a.name),
+            percent(a)
+        );
+        if a.have > 0 {
+            let _ = write!(
+                body,
+                "<rect x='{x:.2}' width='{:.2}' height='14' rx='3' fill='{c}'/>",
+                (w * a.fraction()).max(1.0)
+            );
+        }
+        body.push_str("</g>");
+    }
     format!(
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 144 9' width='144' height='9' role='img' aria-label='{implemented} of {total}'><rect width='144' height='9' rx='3' fill='#8794a6' opacity='.3'/>{fill}</svg>\n"
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 144 14' width='144' height='14' role='img' aria-label='{label}'>{body}</svg>\n"
     )
 }
 
+fn xml(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('\'', "&apos;")
+}
+
+/// The legend under the guest table: one swatch and name per kind of area.
+pub fn legend_svg() -> String {
+    let mut body = String::new();
+    let mut widest: f64 = 0.0;
+    for (row, kinds) in crate::instructions::Kind::ALL.chunks(4).enumerate() {
+        let y = row as f64 * 22.0;
+        let mut x = 0.0;
+        for k in kinds {
+            let label = k.label();
+            let _ = write!(
+                body,
+                "<rect x='{x:.0}' y='{:.0}' width='15' height='15' rx='3' fill='{}'/><text x='{:.0}' y='{:.0}' font-family='sans-serif' font-size='11' fill='#8794a6'>{label}</text>",
+                y + 2.0,
+                k.color(),
+                x + 20.0,
+                y + 14.0
+            );
+            x += 20.0 + label.len() as f64 * 6.0 + 14.0;
+        }
+        widest = widest.max(x);
+    }
+    let w = widest.ceil();
+    format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {w} 41' width='{w}' height='41' role='img' aria-label='Colour of each kind of area'>{body}</svg>\n"
+    )
+}
+
+/// The image title of a guest's bar: each area and its share.
+fn bar_title(areas: &[Area]) -> String {
+    areas
+        .iter()
+        .map(|a| format!("{}: {}", a.name.replace('"', ""), percent(a)))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// Each shown guest's areas: (guest id, areas).
+pub fn areas(
+    root: &Path,
+    sources: &Sources,
+    report: &Report<'_>,
+) -> Result<Vec<(String, Vec<Area>)>, String> {
+    Ok(rows(root, sources, report)?
+        .into_iter()
+        .filter(|r| shown(&r.id))
+        .map(|r| (r.id, r.areas))
+        .collect())
+}
+
 /// The bar files of every shown guest: (path from the root, SVG).
-pub fn bars(root: &Path, sources: &Sources, report: &Report<'_>) -> Vec<(String, String)> {
-    rows(root, sources, report)
+pub fn bars(
+    root: &Path,
+    sources: &Sources,
+    report: &Report<'_>,
+) -> Result<Vec<(String, String)>, String> {
+    Ok(rows(root, sources, report)?
         .iter()
         .filter(|r| shown(&r.id))
-        .map(|r| {
-            (
-                format!("{BARS_DIR}/{}.svg", r.id),
-                bar_svg(r.implemented, r.total),
-            )
-        })
-        .collect()
+        .map(|r| (format!("{BARS_DIR}/{}.svg", r.id), bar_svg(&r.areas)))
+        .chain(std::iter::once((
+            format!("{BARS_DIR}/legend.svg"),
+            legend_svg(),
+        )))
+        .collect())
 }
 
 /// A guest id that may name a bar file: lowercase letters, digits, `-`, `_`.
@@ -573,24 +676,32 @@ pub fn bar_problems(root: &Path, bars: &[(String, String)]) -> Vec<String> {
 
 /// The README's guest table: as aligned plain text (one block per guest,
 /// for a fenced block) or, with `markdown`, as a Markdown table.
-pub fn guests(root: &Path, sources: &Sources, report: &Report<'_>, markdown: bool) -> String {
-    let rows = rows(root, sources, report);
+pub fn guests(
+    root: &Path,
+    sources: &Sources,
+    report: &Report<'_>,
+    markdown: bool,
+) -> Result<String, String> {
+    let rows = rows(root, sources, report)?;
     let mut out = String::new();
     if markdown {
-        out.push_str("| Guest and CPU | Spec coverage |\n|---|---|\n");
+        out.push_str("| Guest and CPU | Coverage |\n|---|---|\n");
         for r in rows.iter().filter(|r| shown(&r.id)) {
             let _ = writeln!(
                 out,
-                "| {}<br><sub>{}</sub> | ![{} of {}]({}/{}.svg)<br>{} |",
+                "| {}<br><sub>{}</sub> | [![Coverage by area]({}/{}.svg \"{}\")](docs/coverage/{}/) |",
                 r.guest.replace('|', "\\|"),
                 r.cpu,
-                r.implemented,
-                r.total,
                 BARS_DIR,
                 r.id,
-                r.coverage
+                bar_title(&r.areas),
+                r.id
             );
         }
+        let _ = writeln!(
+            out,
+            "\n![Colour of each kind of area]({BARS_DIR}/legend.svg)\n\nWhat's still missing for each platform is listed in [GAPS.md](GAPS.md)."
+        );
         out.push_str("\n<details><summary>Conformance suites and status</summary>\n\n");
         for r in rows.iter().filter(|r| shown(&r.id)) {
             let _ = writeln!(
@@ -602,7 +713,7 @@ pub fn guests(root: &Path, sources: &Sources, report: &Report<'_>, markdown: boo
             );
         }
         out.push_str("</details>\n");
-        return out;
+        return Ok(out);
     }
     for (i, r) in rows.iter().enumerate() {
         if i > 0 {
@@ -610,15 +721,10 @@ pub fn guests(root: &Path, sources: &Sources, report: &Report<'_>, markdown: boo
         }
         let _ = writeln!(out, "{}", r.guest.replace('`', ""));
         let _ = writeln!(out, "  CPU:      {}", r.cpu);
-        let _ = writeln!(
-            out,
-            "  Coverage: {} of the spec entries that apply",
-            r.coverage
-        );
         let _ = writeln!(out, "  Suites:   {}", r.suites);
         let _ = writeln!(out, "  State:    {}", r.state);
     }
-    out
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -626,12 +732,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bars_are_proportional_and_zero_is_empty() {
-        assert!(bar_svg(0, 100).contains("aria-label='0 of 100'"));
-        assert!(!bar_svg(0, 100).contains("#219e89"));
-        assert!(bar_svg(50, 100).contains("width='72.00'"));
-        assert!(bar_svg(1, 870).contains("#219e89"));
-        assert!(bar_svg(0, 0).starts_with("<svg"));
+    fn sections_fill_by_their_own_share() {
+        let area = |kind, have, total| Area {
+            kind,
+            name: "x".to_string(),
+            have,
+            total,
+        };
+        use crate::instructions::Kind;
+        let svg = bar_svg(&[
+            area(Kind::Cpu, 1, 1),
+            area(Kind::Gpu, 0, 4),
+            area(Kind::Os, 1, 2),
+        ]);
+        assert!(svg.contains("aria-label='x: 100.0%; x: 0.0%; x: 50.0%'"));
+        assert_eq!(svg.matches("<title>").count(), 3);
+        assert!(svg.contains("<title>x: 50.0%</title>"));
+        assert!(svg.contains("width='46.67'"));
+        assert!(svg.contains("width='23.33'"));
+        assert!(!svg.contains("<text"));
+        assert!(bar_svg(&[]).contains("opacity='.3'"));
     }
 
     #[test]

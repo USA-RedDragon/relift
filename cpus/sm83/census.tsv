@@ -1,0 +1,3 @@
+# title: SM83 opcodes of the Sail model (the 11 unused codes and the CB prefix are not instructions), and how many have a template
+# profile	lifting	defined
+sm83	500	500

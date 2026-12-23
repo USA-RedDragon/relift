@@ -1,0 +1,17 @@
+# title: which area of the meter each group of each table of n64 feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+area	kind	table	groups
+Graphics: RDP and VI	gpu	modes	RDP|VI mode
+CPU: exceptions, COP0, TLB and RSP	cpu	modes	VR4300|RSP
+Audio: AI	audio	modes	AI
+Input: controllers	input	modes	Controller
+Saves and cartridge	formats	modes	Save type
+Hardware: PIF, PI, SI	hardware	modes	*
+Graphics: RDP and VI	gpu	registers	RDP|VI
+CPU: exceptions, COP0, TLB and RSP	cpu	registers	RSP
+Audio: AI	audio	registers	AI
+Input: controllers	input	registers	Joybus|PIF RAM|SI
+Saves and cartridge	formats	registers	Cartridge|64DD
+Registers: PI, MI, RI, RDRAM	registers	registers	*
+Saves and cartridge	formats	header	*

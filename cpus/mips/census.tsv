@@ -1,0 +1,5 @@
+# title: MIPS encodings of each profile's Sail model, and how many have a template
+# profile	lifting	defined
+vr4300	137	137
+r3000a	68	68
+r5900	391	391

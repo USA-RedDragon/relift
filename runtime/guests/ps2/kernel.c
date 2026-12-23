@@ -274,7 +274,6 @@ static rl_ee_sema *sema(rl_ee *m, uint32_t id) { return id < RL_EE_SEMAS && m->s
 /* coverage: ps2/modes ee.sys.0x04 ee.sys.0x10 ee.sys.0x11 ee.sys.0x12 ee.sys.0x13 ee.sys.0x14 ee.sys.0x15 */
 /* coverage: ps2/modes ee.sys.0x16 ee.sys.0x17 ee.sys.0x23 ee.sys.0x24 ee.sys.0x34 ee.sys.0x3C ee.sys.0x3D */
 /* coverage: ps2/modes ee.sys.0x3E ee.sys.0x40 ee.sys.0x41 ee.sys.0x42 ee.sys.0x43 ee.sys.0x44 ee.sys.0x45 */
-/* coverage: ps2/modes ee.sys.0x64 ee.sys.0x77 ee.sys.0x78 */
 static bool syscall(rl_ee *m, rl_ctx *c, int64_t *ret)
 {
     int32_t n = (int32_t)(uint32_t)rl_r5900_gpr(c, 3);

@@ -1,0 +1,5 @@
+# title: A64 encodings of the specification (AARCHMRS) that exist on each CPU profile, and how many lift
+# profile	lifting	defined
+cortex-a57	1061	1061
+cortex-a78c	1484	1487
+apple-m2	1511	1527
