@@ -1,7 +1,7 @@
-# Sega 8-bit oracle (sega-oracle)
+# Sega 8-bit, ColecoVision and MSX1 oracle (sega-oracle)
 
-`sega-oracle` is a headless build of the ares Master System II, Game Gear
-and SG-1000 cores that runs a cartridge for a number of frames with
+`sega-oracle` is a headless build of the ares Master System II, Game Gear,
+SG-1000, ColecoVision and MSX (NTSC) cores that runs a cartridge for a number of frames with
 scripted input and writes trace files: the executed instructions, every
 frame's picture, per-frame RAM, VRAM and CRAM hashes, and optionally an
 instruction-by-instruction log. The Sega 8-bit guest's exactness runs
@@ -27,7 +27,7 @@ ares-derived and ISC:
     ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
     OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-The harness (`main.cpp`, `ms.cpp`, `sg.cpp`, `oracle.hpp`, `platform.hpp`,
+The harness (`main.cpp`, `ms.cpp`, `sg.cpp`, `cv.cpp`, `msx.cpp`, `oracle.hpp`, `platform.hpp`, `tms.hpp`,
 `stubs/`) is MIT. The binary is a separate process that nothing in relift
 links. No game data is here; ROMs are passed on the command line.
 
@@ -40,7 +40,7 @@ clang (`CC`/`CXX` override it; `JOBS` sets parallelism, default 4). The
 script downloads the GitHub archive of ares commit
 `0b928930af4cc59ed99e942996f0d3c815379388`, checks its SHA-256, unpacks it to
 `<cache>/src` (default cache `~/.cache/relift/sega-oracle`), applies
-`patches/*.patch` in name order, builds the ms and sg cores with the harness,
+`patches/*.patch` in name order, builds the ms, sg, cv and msx cores with the harness,
 and copies the binary to `<cache>/bin/sega-oracle`.
 
 The patches:
@@ -54,10 +54,16 @@ The patches:
   increment R, as the chip does; stock ares waits 1 T-state per halted step
   and leaves R alone.
 
+- `0003-coleco-msx-oracle-hooks.patch`: the same hooks on the cv and msx
+  cores (CPU boundary, interrupt, port and memory write hooks, frame hook),
+  ROM offset queries on the ColecoVision boards (`coleco`, `megacart`,
+  `xin1`) and the MSX boards (`Linear`, `ASC8`, `ASC16`, `Konami`,
+  `KonamiSCC`), and access to private CPU state.
+
 ## Running
 
-    sega-oracle --rom FILE --id NAME --out DIR [--system ms|gg|sg]
-                [--mapper sega|codemasters|korea] [--bios] [--frames N]
+    sega-oracle --rom FILE --id NAME --out DIR [--system ms|gg|sg|cv|msx]
+                [--mapper sega|codemasters|korea] [--bios [FILE]] [--frames N]
                 [--input SCRIPT] [--rand-from FRAME] [--seed N]
                 [--rand-block N] [--raw-dump FROM:TO] [--shot N] [--quiet]
 
@@ -93,3 +99,55 @@ collection (12 SG-1000, 717 Master System including 13 BIOS images run with
 3,000: picture, VRAM, CRAM and `ramhash.tsv`; the SG-1000 instruction logs
 matched for 300 frames. This is a local check, not CI: it needs the ROMs and
 runs for hours.
+
+## ColecoVision and MSX1
+
+    sega-oracle --system cv  --bios BIOS.bin [--rom CART] --id NAME --out DIR [--mapper coleco|megacart|xin1]
+    sega-oracle --system msx --bios MAIN.rom [--rom CART] --id NAME --out DIR [--mapper linear|ascii8|ascii16|konami|konami-scc]
+
+`--bios FILE` is required for both: an 8192-byte ColecoVision BIOS, or an
+MSX main ROM of at most 32 KiB (a logo or sub ROM is not loaded; C-BIOS MSX1
+runs without it). `--rom` is optional, so a run without a cartridge shows
+the BIOS's own no-cartridge screen. The default ColecoVision board is
+`coleco`, or `megacart` above 32 KiB. The default MSX board is `linear`
+up to 32 KiB, `konami` above; other boards (`ascii16r`, `linear-page2`,
+`mirrored`) are also accepted. The ColecoVision ROM is one 32 KiB window at
+0x8000; MSX cartridges sit in slot 1. The files are those of the Sega runs;
+what differs:
+
+- `exec.tsv` regions: `rom` (cartridge file offset), `bios` (BIOS offset),
+  `ram` (0x6000 on ColecoVision, the whole 64 KiB on MSX, offset = address
+  on MSX), `open` (nothing drives the bus; reads 0xFF), `unk` (a mapper
+  register window or expansion RAM). ColecoVision RAM is 1 KiB mirrored
+  through 0x6000-0x7FFF, so its `ram` offset is address & 0x3FF.
+- `ramhash.tsv` and `state.tsv` hash the 1 KiB (ColecoVision) or 64 KiB
+  (MSX) RAM; `ramhash.tsv` is taken at the first instruction boundary at or
+  after the start of line 192, with the same CPU T-state mapping as the SG-1000
+  (CPU 3579545 Hz). The state hash column of the VDP holds the register
+  state (mode, enables, table addresses) and, on MSX, the slot selection.
+- `frames_raw.tsv`: the 256x192 picture as TMS9918A palette indices.
+- `input.tsv`: ColecoVision, a 64-bit hex mask per frame: bits 0-5 are port 1
+  up, down, left, right, fire (left button), fire2 (right button), bits 8-13
+  port 2, bits 16-27 the port 1 keypad 1-9, `*`, 0, `#`, bits 28-39 port 2.
+  MSX: a 16-bit mask of port 1 (bits 0-5) and port 2 (bits 8-13), then the
+  keys held that frame (`k:a`, `k:return`, `k:space`, ...; the names of the
+  Japanese layout rows, such as `k:left`, `k:f1`, `k:kp5`), or `-`.
+- Input script names: `up down left right fire fire2` (`a` and `b` also
+  press fire and fire2), `p2.` before any of them for port 2, ColecoVision
+  keypad `k0`..`k9 kstar kpound` (`p2.k1`), `reset`, MSX keys `k:NAME`.
+  `--rand-from` presses random directions and fires on port 1.
+- `mapper.tsv`: ColecoVision `megacart` and `xin1` bank switches (reads of
+  0xFFC0-0xFFFF) and MSX mapper register writes, with the bank state.
+- `meta.json` lists the BIOS file name and SHA-256.
+- `insn.tsv` with `ORACLE_ILOG` has the same columns as on the Sega side.
+
+A run without a cartridge on the MSX writes `[unimplemented]` lines to
+standard error for ports 0xAA and 0xAB, which C-BIOS uses; ares ignores them.
+
+### Checked
+
+With ColecoJam (MIT, built from source) and C-BIOS 0.29a MSX1: both BIOSes
+boot without a cartridge to their own screens; a 55AA-header ColecoVision
+cartridge and an AB-header MSX cartridge run; two runs of each are
+byte-identical in every trace file; the Sega, Game Gear and SG-1000 traces
+of a synthetic ROM match the pre-0003 binary file for file.

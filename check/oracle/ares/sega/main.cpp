@@ -192,6 +192,19 @@ void recRawFrame(const uint16_t* px, uint32_t w, uint32_t h) {
     if(f) { fwrite(px, 2, (size_t)w * h, f); fclose(f); }
   }
 }
+void recInputRow(const std::string& cols) { fprintf(f_input, "%llu\t%s\n", (unsigned long long)g_frame, cols.c_str()); }
+bool loadFile(const std::string& path, std::vector<uint8_t>& out) {
+  FILE* f = fopen(path.c_str(), "rb");
+  if(!f) return false;
+  fseek(f, 0, SEEK_END);
+  long n = ftell(f);
+  fseek(f, 0, SEEK_SET);
+  out.assign(n, 0);
+  bool ok = fread(out.data(), 1, n, f) == (size_t)n;
+  fclose(f);
+  return ok;
+}
+std::string fileSha256(const std::string& path) { return sha256File(path); }
 void recInput(uint32_t mask) { fprintf(f_input, "%llu\t%02x\n", (unsigned long long)g_frame, mask); }
 void recState(const std::string& row) { fprintf(f_state, "%llu\t%s\n", (unsigned long long)g_frame, row.c_str()); }
 void onVideo(const uint32_t* data, uint32_t pitch, uint32_t w, uint32_t h) {
@@ -211,8 +224,8 @@ using namespace orc;
 
 static void usage() {
   fprintf(stderr,
-          "usage: sega-oracle --rom FILE --id NAME --out DIR [--system auto|ms|gg|sg]\n"
-          "       [--mapper auto|sega|codemasters|korea] [--bios] [--no-cart-ram] [--frames N]\n"
+          "usage: sega-oracle [--rom FILE] --id NAME --out DIR [--system auto|ms|gg|sg|cv|msx]\n"
+          "       [--mapper auto|sega|codemasters|korea|coleco|megacart|xin1|linear|ascii8|ascii16|konami|konami-scc] [--bios [FILE]] [--no-cart-ram] [--frames N]\n"
           "       [--input SCRIPT] [--rand-from FRAME] [--seed N] [--rand-block N] [--shot N]\n"
           "       [--raw-dump FROM:TO] [--quiet]\n"
           "input script lines: FRAME BUTTON [HOLD_FRAMES] (default hold 4); buttons Up Down Left Right 1 2 A B Start Pause\n"
@@ -242,12 +255,16 @@ int main(int argc, char** argv) {
       opt.rawFrom = x; opt.rawTo = y;
     }
     else if(a == "--no-cart-ram") opt.cartRam = false;
-    else if(a == "--bios") opt.bios = true;
+    else if(a == "--bios") {
+      opt.bios = true;
+      if(i + 1 < argc && strncmp(argv[i + 1], "--", 2) != 0) opt.biosFile = argv[++i];
+    }
     else usage();
   }
-  if(opt.rom.empty() || opt.id.empty() || opt.outDir.empty()) usage();
+  bool console = opt.system == "cv" || opt.system == "msx";
+  if((opt.rom.empty() && !console) || opt.id.empty() || opt.outDir.empty()) usage();
   if(opt.randBlock == 0) opt.randBlock = 1;
-  {
+  if(!opt.rom.empty()) {
     FILE* f = fopen(opt.rom.c_str(), "rb");
     if(!f) { perror(opt.rom.c_str()); return 2; }
     fseek(f, 0, SEEK_END);
@@ -261,8 +278,9 @@ int main(int argc, char** argv) {
   std::string sys = opt.system;
   size_t dot = opt.rom.find_last_of('.');
   std::string ext = dot == std::string::npos ? "" : lower(opt.rom.substr(dot));
-  if(sys == "auto") sys = ext == ".gg" ? "gg" : (ext == ".sg" || ext == ".sc") ? "sg" : "ms";
-  if(sys != "ms" && sys != "gg" && sys != "sg") usage();
+  if(sys == "auto") sys = ext == ".gg" ? "gg" : (ext == ".sg" || ext == ".sc") ? "sg" : ext == ".col" ? "cv" : (ext == ".mx1") ? "msx" : "ms";
+  if(sys != "ms" && sys != "gg" && sys != "sg" && sys != "cv" && sys != "msx") usage();
+  if((sys == "cv" || sys == "msx") && opt.biosFile.empty()) { fprintf(stderr, "--system %s needs --bios FILE\n", sys.c_str()); return 2; }
   g_trace = opt.outDir + "/" + opt.id;
   mkdirs(g_trace + "/shots");
   mkdirs(g_trace + "/raw");
@@ -277,7 +295,7 @@ int main(int argc, char** argv) {
   fputs("frame\tline\tcpu\tkind\tvector\tpc\n", f_irq);
   fputs("frame\tcrc32\twidth\theight\tvideo_calls\n", f_frames);
 
-  Sys* S = sys == "sg" ? makeSG() : makeMS(sys == "gg");
+  Sys* S = sys == "sg" ? makeSG() : sys == "cv" ? makeCV() : sys == "msx" ? makeMSX() : makeMS(sys == "gg");
   if(!S->boot()) { fprintf(stderr, "boot failed\n"); return 3; }
   auto t0 = std::chrono::steady_clock::now();
   for(g_frame = 0; g_frame < opt.frames; g_frame++) {
@@ -343,7 +361,7 @@ int main(int argc, char** argv) {
 
   FILE* fm = openOut("meta.json");
   fprintf(fm, "{\n  \"rom_id\": \"%s\",\n  \"rom_size\": %u,\n  \"rom_sha256\": \"%s\",\n  \"system\": \"%s\",\n  \"ares_commit\": \"0b928930\",\n",
-          opt.id.c_str(), g_romSize, sha256File(opt.rom).c_str(), S->name());
+          opt.id.c_str(), g_romSize, opt.rom.empty() ? "" : sha256File(opt.rom).c_str(), S->name());
   fprintf(fm, "  \"frames\": %llu,\n  \"input_script\": \"%s\",\n  \"random_from_frame\": %lld,\n  \"seed\": %u,\n  \"random_block_frames\": %u,\n",
           (unsigned long long)framesRun, opt.input.empty() ? "" : opt.input.substr(opt.input.find_last_of('/') + 1).c_str(),
           opt.randFrom == UINT64_MAX ? -1LL : (long long)opt.randFrom, opt.seed, opt.randBlock);

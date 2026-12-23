@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// sega-oracle: a headless ares (ISC) Master System, Game Gear and SG-1000
-// that runs a cartridge for a number of frames and writes trace files. The
+// sega-oracle: a headless ares (ISC) Master System, Game Gear, SG-1000,
+// ColecoVision and MSX1 that runs a cartridge for a number of frames and writes trace files. The
 // ares sources it is built with are ISC; this file is MIT. See README.md.
 #pragma once
 #include <cstdint>
@@ -18,6 +18,7 @@ struct Opt {
   uint64_t rawFrom = UINT64_MAX, rawTo = 0;
   bool cartRam = true;
   bool bios = false;
+  std::string biosFile;
 };
 extern Opt opt;
 /** The index of the frame being run. */
@@ -27,7 +28,7 @@ extern std::vector<uint8_t> g_rom;
 extern uint32_t g_romSize;
 
 /** Where the bytes of an executed instruction came from. */
-enum Space { ROM = 0, RAM = 1, SRAM = 2, UNK = 5, OPEN = 6 };
+enum Space { ROM = 0, RAM = 1, SRAM = 2, BIOS = 3, UNK = 5, OPEN = 6 };
 
 void recExec(uint32_t pc, int space, int64_t off, const uint8_t bytes[4]);
 void recMapper(uint32_t pc, uint32_t reg, uint32_t val, const std::string& desc);
@@ -40,6 +41,10 @@ void setRandomButtons(std::vector<std::string> names);
 
 void recRawFrame(const uint16_t* px, uint32_t w, uint32_t h);
 void recInput(uint32_t mask);
+/** One input.tsv row after the frame number, tab separated columns as text. */
+void recInputRow(const std::string& cols);
+bool loadFile(const std::string& path, std::vector<uint8_t>& out);
+std::string fileSha256(const std::string& path);
 void recState(const std::string& row);
 std::string traceDir();
 void onVideo(const uint32_t* data, uint32_t pitch, uint32_t w, uint32_t h);
@@ -54,6 +59,8 @@ struct Sys {
 };
 Sys* makeMS(bool gg);
 Sys* makeSG();
+Sys* makeCV();
+Sys* makeMSX();
 
 /** nall's mirror(): the offset an address past the end of a ROM of any size reads. */
 inline uint32_t mirrorAddr(uint32_t addr, uint32_t size) {

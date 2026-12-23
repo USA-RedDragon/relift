@@ -1,0 +1,369 @@
+Oracle hooks for the ColecoVision and MSX cores (same hook struct as 0001): CPU boundary, interrupt, port and memory write hooks, frame hook, ROM offset queries on the cartridge boards, and access to private CPU state.
+
+ares is ISC licensed; see 0001-sega-oracle-hooks.patch for the notice (Copyright (c) 2004-2025 ares team, Near et al).
+
+--- a/ares/cv/cartridge/board/board.hpp
++++ b/ares/cv/cartridge/board/board.hpp
+@@ -12,6 +12,10 @@
+   virtual auto write(n16 address, n8 data) -> void {}
+   virtual auto power() -> void {}
+   virtual auto serialize(serializer&) -> void {}
++  //relift oracle: ROM byte offset of a cartridge address (-2 if not ROM, -3 if a mapper register), mapper register test, bank state text
++  virtual auto oracleOffset(n16 address) -> s64 { return -2; }
++  virtual auto oracleIsMapperReg(n16 address) -> bool { return false; }
++  virtual auto oracleBanks() -> string { return {}; }
+ 
+   auto load(Memory::Readable<n8>&, string name) -> bool;
+   auto load(Memory::Writable<n8>&, string name) -> bool;
+--- a/ares/cv/cartridge/board/coleco.cpp
++++ b/ares/cv/cartridge/board/coleco.cpp
+@@ -18,6 +18,8 @@
+     return;
+   }
+ 
++  auto oracleOffset(n16 address) -> s64 override { return address & rom.mask(); }
++
+   auto power() -> void override {}
+ 
+   auto serialize(serializer& s) -> void override {}
+--- a/ares/cv/cartridge/board/megacart.cpp
++++ b/ares/cv/cartridge/board/megacart.cpp
+@@ -12,7 +12,11 @@
+   auto unload() -> void override {}
+ 
+   auto read(n16 address) -> n8 override {
+-    if(address >= 0x7fc0) return bank = address & (bankCount - 1);
++    if(address >= 0x7fc0) {
++      bank = address & (bankCount - 1);
++      if(oracleHooks.msWrite) oracleHooks.msWrite(address + 0x8000, bank);
++      return bank;
++    }
+     if(address >= 0x4000) return rom.read((bank << 14) + (address - 0x4000));
+     return rom.read((bankCount << 14) + (address - 0x4000));
+   }
+@@ -21,6 +25,14 @@
+     return;
+   }
+ 
++  auto oracleOffset(n16 address) -> s64 override {
++    if(address >= 0x7fc0) return -3;
++    if(address >= 0x4000) return (((u32)bank << 14) + (address - 0x4000)) & rom.mask();
++    return (u32)(((s32)bankCount << 14) + (s32)address - 0x4000) & rom.mask();
++  }
++  auto oracleIsMapperReg(n16 address) -> bool override { return address >= 0x7fc0; }
++  auto oracleBanks() -> string override { return {"bank=", hex(bank, 2L)}; }
++
+   auto power() -> void override {
+     bank = 0;
+   }
+--- a/ares/cv/cartridge/board/xin1.cpp
++++ b/ares/cv/cartridge/board/xin1.cpp
+@@ -12,7 +12,11 @@
+   auto unload() -> void override {}
+ 
+   auto read(n16 address) -> n8 override {
+-    if(address >= 0x7fc0) return bank = (address - 0x7fc0) % bankCount;
++    if(address >= 0x7fc0) {
++      bank = (address - 0x7fc0) % bankCount;
++      if(oracleHooks.msWrite) oracleHooks.msWrite(address + 0x8000, bank);
++      return bank;
++    }
+     return rom.read(address + (bank * 0x8000));
+   }
+ 
+@@ -20,6 +24,13 @@
+     return;
+   }
+ 
++  auto oracleOffset(n16 address) -> s64 override {
++    if(address >= 0x7fc0) return -3;
++    return ((u32)address + (u32)bank * 0x8000) & rom.mask();
++  }
++  auto oracleIsMapperReg(n16 address) -> bool override { return address >= 0x7fc0; }
++  auto oracleBanks() -> string override { return {"bank=", hex(bank, 2L)}; }
++
+   auto power() -> void override {
+     bank = bankCount - 1;
+   }
+--- a/ares/cv/cpu/cpu.cpp
++++ b/ares/cv/cpu/cpu.cpp
+@@ -24,23 +24,26 @@
+ }
+ 
+ auto CPU::main() -> void {
++  if(oracleHooks.cpuBoundary) oracleHooks.cpuBoundary();
+   if(state.nmiPending) {
+     state.nmiPending = 0;  //edge-sensitive
+     debugger.interrupt("NMI");
+-    nmi();
++    if(nmi() && oracleHooks.irq) oracleHooks.irq(0, "nmi", 0, PC);
+   }
+ 
+   if(state.irqLine) {
+     //level-sensitive
+     debugger.interrupt("IRQ");
+-    irq();
++    if(irq() && oracleHooks.irq) oracleHooks.irq(0, "irq", 0, PC);
+   }
+ 
++  if(oracleHooks.cpuBoundary) oracleHooks.cpuBoundary();
+   debugger.instruction();
+   instruction();
+ }
+ 
+ auto CPU::step(uint clocks) -> void {
++  oracleHooks.msCycles += clocks;
+   Thread::step(clocks);
+   Thread::synchronize();
+ }
+--- a/ares/cv/cpu/cpu.hpp
++++ b/ares/cv/cpu/cpu.hpp
+@@ -39,12 +39,13 @@
+   auto write(n16 address, n8 data) -> void override;
+ 
+   auto in(n16 address) -> n8 override;
++  auto inPort(n16 address) -> n8;
+   auto out(n16 address, n8 data) -> void override;
+ 
+   //serialization.cpp
+   auto serialize(serializer&) -> void;
+ 
+-private:
++public: //relift oracle
+   struct State {
+     bool nmiPending = 0;
+     bool nmiLine = 0;
+--- a/ares/cv/cpu/memory.cpp
++++ b/ares/cv/cpu/memory.cpp
+@@ -12,11 +12,21 @@
+ auto CPU::write(n16 address, n8 data) -> void {
+   if(address >= 0x0000 && address <= 0x1fff && io.replaceBIOS) return expansion.write(address, data);
+   if(address >= 0x2000 && address <= 0x7fff && io.replaceRAM)  return expansion.write(address, data);
+-  if(address >= 0x6000 && address <= 0x7fff) return ram.write(address - 0x6000, data);
++  if(address >= 0x6000 && address <= 0x7fff) {
++    ram.write(address - 0x6000, data);
++    if(oracleHooks.msWrite) oracleHooks.msWrite(address, data);
++    return;
++  }
+   if(address >= 0x8000 && address <= 0xffff) return;
+ }
+ 
+ auto CPU::in(n16 address) -> n8 {
++  n8 r = inPort(address);
++  if(oracleHooks.msPort) oracleHooks.msPort(false, address, r);
++  return r;
++}
++
++auto CPU::inPort(n16 address) -> n8 {
+   address &= 0xff;
+   n8 data = 0xff;
+   if(address >= 0xa0 && address <= 0xbf) return !address.bit(0) ? vdp.data() : vdp.status();
+@@ -26,6 +36,7 @@
+ }
+ 
+ auto CPU::out(n16 address, n8 data) -> void {
++  if(oracleHooks.msPort) oracleHooks.msPort(true, address, data);
+   address &= 0xff;
+   if(address == 0x53) io.replaceRAM  = data.bit(0);
+   if(address == 0x7f) io.replaceBIOS = data.bit(1);
+--- a/ares/cv/vdp/vdp.cpp
++++ b/ares/cv/vdp/vdp.cpp
+@@ -53,6 +53,7 @@
+     screen->setViewport(x, y, width, height);
+   }
+ 
++  if(oracleHooks.frameReady) oracleHooks.frameReady();
+   screen->frame();
+   scheduler.exit(Event::Frame);
+ }
+--- a/ares/msx/cartridge/board/asc16.cpp
++++ b/ares/msx/cartridge/board/asc16.cpp
+@@ -26,6 +26,13 @@
+     return data;
+   }
+ 
++  auto oracleOffset(n16 address) -> s64 override {
++    u32 b = bank[(address >> 14) & 1 ? 0 : 1];
++    return (b << 14 | (u32)(address & 0x3fff)) & rom.mask();
++  }
++  auto oracleIsMapperReg(n16 address) -> bool override { return address >= 0x6000 && address <= 0xbfff; }
++  auto oracleBanks() -> string override { return {"b0=", hex(bank[0], 2L), " ", "b1=", hex(bank[1], 2L)}; }
++
+   auto write(n16 address, n8 data) -> void override {
+     if(address >= 0x6000 && address <= 0x6fff) bank[0] = data;
+     if(address >= 0x7000 && address <= 0xbfff) bank[1] = data;
+--- a/ares/msx/cartridge/board/asc8.cpp
++++ b/ares/msx/cartridge/board/asc8.cpp
+@@ -28,6 +28,13 @@
+     return data;
+   }
+ 
++  auto oracleOffset(n16 address) -> s64 override {
++    u32 b = bank[((address >> 13) - 2) & 3];
++    return (b << 13 | (u32)(address & 0x1fff)) & rom.mask();
++  }
++  auto oracleIsMapperReg(n16 address) -> bool override { return address >= 0x6000 && address <= 0x7fff; }
++  auto oracleBanks() -> string override { return {"b0=", hex(bank[0], 2L), " ", "b1=", hex(bank[1], 2L), " ", "b2=", hex(bank[2], 2L), " ", "b3=", hex(bank[3], 2L)}; }
++
+   auto write(n16 address, n8 data) -> void override {
+     if(address >= 0x6000 && address <= 0x67ff) bank[0] = data;
+     if(address >= 0x6800 && address <= 0x6fff) bank[1] = data;
+--- a/ares/msx/cartridge/board/board.hpp
++++ b/ares/msx/cartridge/board/board.hpp
+@@ -13,6 +13,10 @@
+   virtual auto write(n16 address, n8 data) -> void {}
+   virtual auto power() -> void {}
+   virtual auto serialize(serializer&) -> void {}
++  //relift oracle: ROM byte offset of a Z80 address (-2 if the board does not drive it), mapper register test, bank state text
++  virtual auto oracleOffset(n16 address) -> s64 { return -2; }
++  virtual auto oracleIsMapperReg(n16 address) -> bool { return false; }
++  virtual auto oracleBanks() -> string { return {}; }
+ 
+   auto load(Memory::Readable<n8>&, string name) -> bool;
+   auto load(Memory::Writable<n8>&, string name) -> bool;
+--- a/ares/msx/cartridge/board/konami.cpp
++++ b/ares/msx/cartridge/board/konami.cpp
+@@ -22,6 +22,13 @@
+     return data;
+   }
+ 
++  auto oracleOffset(n16 address) -> s64 override {
++    if(address >> 13 < 2 || address >> 13 > 5) return -2;
++    return ((u32)bank[(address >> 13) - 2] << 13 | (u32)(address & 0x1fff)) & rom.mask();
++  }
++  auto oracleIsMapperReg(n16 address) -> bool override { return address >> 13 >= 2 && address >> 13 <= 5; }
++  auto oracleBanks() -> string override { return {"b0=", hex(bank[0], 2L), " ", "b1=", hex(bank[1], 2L), " ", "b2=", hex(bank[2], 2L), " ", "b3=", hex(bank[3], 2L)}; }
++
+   auto write(n16 address, n8 data) -> void override {
+     if(address >> 13 == 2) bank[0] = 0;
+     if(address >> 13 == 3) bank[1] = data;
+--- a/ares/msx/cartridge/board/konami-scc.cpp
++++ b/ares/msx/cartridge/board/konami-scc.cpp
+@@ -85,6 +85,15 @@
+     return data;
+   }
+ 
++  auto oracleOffset(n16 address) -> s64 override {
++    if(bank[2].bit(0, 5) == 0x3f && address >= 0x9800 && address <= 0x98ff) return -3;
++    return ((u32)bank[((address >> 13) - 2) & 3] << 13 | (u32)(address & 0x1fff)) & rom.mask();
++  }
++  auto oracleIsMapperReg(n16 address) -> bool override {
++    return (address & 0xf800) == 0x5000 || (address & 0xf800) == 0x7000 || (address & 0xf800) == 0x9000 || (address & 0xf800) == 0xb000;
++  }
++  auto oracleBanks() -> string override { return {"b0=", hex(bank[0], 2L), " ", "b1=", hex(bank[1], 2L), " ", "b2=", hex(bank[2], 2L), " ", "b3=", hex(bank[3], 2L)}; }
++
+   auto write(n16 address, n8 data) -> void override {
+     if(address >= 0x5000 && address <= 0x57ff) bank[0] = data;
+     if(address >= 0x7000 && address <= 0x77ff) bank[1] = data;
+--- a/ares/msx/cartridge/board/linear.cpp
++++ b/ares/msx/cartridge/board/linear.cpp
+@@ -21,6 +21,12 @@
+     return data;
+   }
+ 
++  auto oracleOffset(n16 address) -> s64 override {
++    n16 a = address - base;
++    if(a < rom.size()) return a;
++    return -2;
++  }
++
+   auto write(n16 address, n8 data) -> void override {
+   }
+ 
+--- a/ares/msx/cpu/cpu.cpp
++++ b/ares/msx/cpu/cpu.cpp
+@@ -23,16 +23,19 @@
+ }
+ 
+ auto CPU::main() -> void {
++  if(oracleHooks.cpuBoundary) oracleHooks.cpuBoundary();
+   if(io.irqLine) {
+     debugger.interrupt("IRQ");
+-    irq();
++    if(irq() && oracleHooks.irq) oracleHooks.irq(0, "irq", 0, PC);
+   }
+ 
++  if(oracleHooks.cpuBoundary) oracleHooks.cpuBoundary();
+   debugger.instruction();
+   instruction();
+ }
+ 
+ auto CPU::step(u32 clocks) -> void {
++  oracleHooks.msCycles += clocks;
+   Thread::step(clocks);
+   Thread::synchronize();
+ }
+--- a/ares/msx/cpu/cpu.hpp
++++ b/ares/msx/cpu/cpu.hpp
+@@ -35,6 +35,7 @@
+   auto write(n16 address, n8 data) -> void override;
+ 
+   auto in(n16 address) -> n8 override;
++  auto inPort(n16 address) -> n8;
+   auto out(n16 address, n8 data) -> void override;
+ 
+   auto readPrimarySlot() -> n8;
+@@ -46,7 +47,7 @@
+   //serialization.cpp
+   auto serialize(serializer&) -> void;
+ 
+-private:
++public: //relift oracle
+   struct Slot {
+     n8 memory;
+     n2 primary;
+--- a/ares/msx/cpu/memory.cpp
++++ b/ares/msx/cpu/memory.cpp
+@@ -42,7 +42,9 @@
+   }
+ 
+   if(primary == 1) {
+-    return cartridge.write(address, data);
++    cartridge.write(address, data);
++    if(oracleHooks.msWrite) oracleHooks.msWrite(address, data);
++    return;
+   }
+ 
+   if(primary == 2) {
+@@ -53,7 +55,9 @@
+     if (Model::MSX2() && address == 0xffff) return writeSecondarySlot(data);
+ 
+     if (secondary == 0 && Model::MSX()) {
+-      return ram.write(address, data);
++      ram.write(address, data);
++      if(oracleHooks.msWrite) oracleHooks.msWrite(address, data);
++      return;
+     }
+ 
+     if(secondary == 0 && Model::MSX2()) {
+@@ -66,6 +70,12 @@
+ //
+ 
+ auto CPU::in(n16 address) -> n8 {
++  n8 r = inPort(address);
++  if(oracleHooks.msPort) oracleHooks.msPort(false, address, r);
++  return r;
++}
++
++auto CPU::inPort(n16 address) -> n8 {
+   switch((n8)address) {
+   case 0x98: return vdp.read(0);
+   case 0x99: return vdp.read(1);
+@@ -89,6 +99,7 @@
+ }
+ 
+ auto CPU::out(n16 address, n8 data) -> void {
++  if(oracleHooks.msPort) oracleHooks.msPort(true, address, data);
+   switch((n8)address) {
+   case 0x98: return vdp.write(0, data);
+   case 0x99: return vdp.write(1, data);
+--- a/ares/msx/vdp/vdp.cpp
++++ b/ares/msx/vdp/vdp.cpp
+@@ -73,6 +73,7 @@
+     screen->setViewport(x * screenScale, y * screenScale, width * screenScale, height * screenScale);
+   }
+ 
++  if(oracleHooks.frameReady) oracleHooks.frameReady();
+   screen->frame();
+   scheduler.exit(Event::Frame);
+ }

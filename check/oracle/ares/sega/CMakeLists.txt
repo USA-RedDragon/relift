@@ -21,7 +21,7 @@ target_include_directories(sljit PUBLIC ${A}/thirdparty)
 target_compile_definitions(sljit PUBLIC SLJIT_HAVE_CONFIG_PRE=1 SLJIT_HAVE_CONFIG_POST=1)
 
 set(COMMON_FLAGS -fno-strict-aliasing -fwrapv -fno-char8_t -w)
-set(COMMON_DEFS PROFILE_PERFORMANCE BUILD_RELEASE BUILD_LOCAL CORE_MS CORE_SG)
+set(COMMON_DEFS PROFILE_PERFORMANCE BUILD_RELEASE BUILD_LOCAL CORE_MS CORE_SG CORE_CV CORE_MSX)
 
 add_library(nallobj OBJECT ${A}/nall/nall/nall.cpp ${A}/nall/nall/sljitAllocator.cpp)
 target_include_directories(nallobj PRIVATE ${A} ${A}/nall ${A}/thirdparty)
@@ -34,11 +34,12 @@ add_library(aressega STATIC
   ${C}/processor/z80/z80.cpp
   ${C}/audio/sn76489/sn76489.cpp ${C}/video/tms9918/tms9918.cpp ${C}/audio/ym2413/ym2413.cpp
   ${C}/io/i8255/i8255.cpp ${C}/arcade/dip-switches.cpp
-  ${A}/ares/ms/ms.cpp ${A}/ares/sg/sg.cpp)
+  ${C}/audio/ay38910/ay38910.cpp ${C}/video/v9938/v9938.cpp
+  ${A}/ares/ms/ms.cpp ${A}/ares/sg/sg.cpp ${A}/ares/cv/cv.cpp ${A}/ares/msx/msx.cpp)
 target_include_directories(aressega PUBLIC ${A}/ares ${A} ${A}/nall ${A}/thirdparty)
 target_compile_definitions(aressega PUBLIC ${COMMON_DEFS})
 target_compile_options(aressega PUBLIC ${COMMON_FLAGS})
 target_link_libraries(aressega PUBLIC libco sljit pthread dl)
 
-add_executable(sega-oracle main.cpp ms.cpp sg.cpp $<TARGET_OBJECTS:nallobj>)
+add_executable(sega-oracle main.cpp ms.cpp sg.cpp cv.cpp msx.cpp $<TARGET_OBJECTS:nallobj>)
 target_link_libraries(sega-oracle PRIVATE aressega z)
