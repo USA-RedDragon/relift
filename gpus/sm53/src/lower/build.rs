@@ -9,8 +9,8 @@
 use relift_gpu_nv::fields::{Cbuf, CbufIndex, Fields, Handle, Tex};
 use relift_gpu_nv::translate::pseudo::{
     CC_ZERO, FCMP as FCMP_OP, FRND_SAT, HADD2_MRG_H0, HADD2_MRG_H1, HALF_CBUF_F32, HALF_FMZ,
-    I2F_IABS, I2F_INEG, I2I_MAXWELL, IADD_FLAGS, ICMP as ICMP_OP, IPA_MUL, IPA_SAT, MUFU_SAT,
-    RRO_EX2, RRO_SINCOS, VMNMX, XMAD, cc_test_pred,
+    HALF_IN_FTZ, I2F_IABS, I2F_INEG, I2I_MAXWELL, IADD_FLAGS, ICMP as ICMP_OP, IPA_MUL, IPA_SAT,
+    MUFU_SAT, MXF2F, RRO_EX2, RRO_SINCOS, VMNMX, XMAD, cc_test_pred,
 };
 use relift_gpu_nv::{CBank, Inst as Inst86, Operand, RegMods};
 
@@ -255,7 +255,13 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         }
         (Op::Votevtg, _) => Ok(inst(i, "NOP")),
         (Op::I2f, _) => return Some(i2f(i)),
-        (Op::F2i, _) => f2i(i),
+        (Op::F2i, _) => {
+            return Some(match f2i(i) {
+                Err(e) => Lowered::Stop(e),
+                Ok(p) if p.has(HALF_IN_FTZ) => Lowered::Pseudo(p),
+                Ok(p) => Lowered::Exact(p),
+            });
+        }
         (Op::F2f, _) => return Some(f2f(i)),
         (Op::Ast, _) => ast(i),
         (Op::Texs | Op::TexsF16, _) => texs(i),
@@ -2040,12 +2046,15 @@ fn f2i(i: &Inst) -> Res {
     if f(i, "WriteCC") != 0 {
         return Err("F2I that writes the condition code");
     }
-    let half = match (f(i, "SrcFmt"), f(i, "Sh")) {
-        (2, 0) => false,
-        (1, _) if f(i, "Ftz") != 0 => return Err("F2I from F16 with .FTZ"),
-        (1, _) => true,
-        (3, _) => return Err("F2I from F64"),
-        _ => return Err("F2I.SH from a format other than F16"),
+    let src = f(i, "SrcFmt");
+    if f(i, "Sh") != 0 && src != 1 {
+        return Err("F2I.SH from a format other than F16");
+    }
+    let (half, wide) = match src {
+        1 => (true, false),
+        2 => (false, false),
+        3 => (false, true),
+        _ => return Err("F2I of a reserved format"),
     };
     let dst = f(i, "IDstFmt");
     let ty = match (dst >> 2 != 0, dst & 3) {
@@ -2053,16 +2062,31 @@ fn f2i(i: &Inst) -> Res {
         (true, 3) => "S64",
         (s, n) => ity(s, n),
     };
-    let b = if half { half_cvt_src(i)? } else { cvt_src(i)? };
-    let ftz = if f(i, "Ftz") != 0 { "FTZ" } else { "" };
+    let b = match src {
+        1 => half_cvt_src(i)?,
+        3 => double_cvt_src(i)?,
+        _ => cvt_src(i)?,
+    };
+    let ftz = f(i, "Ftz") != 0 && !half && !wide;
     let mut p = with(
         inst(i, "F2I"),
         &[
-            ftz,
+            if ftz { "FTZ" } else { "" },
             ty,
-            if half { "F16" } else { "" },
+            if half {
+                "F16"
+            } else if wide {
+                "F64"
+            } else {
+                ""
+            },
             IRND[f(i, "RoundMode") as usize & 3],
             "NTZ",
+            if half && f(i, "Ftz") != 0 {
+                HALF_IN_FTZ
+            } else {
+                ""
+            },
         ],
     );
     p.ops.push(reg(f(i, "Dest")));
@@ -2070,43 +2094,70 @@ fn f2i(i: &Inst) -> Res {
     Ok(p)
 }
 
-/// The half source of a conversion: the register's low half, or its high half with `.SH`, with the operand's
-/// negation and absolute value. Only the register form holds a half.
+/// The half source of a conversion: the low half of the register, constant or immediate word, or its high half
+/// with `.SH`, with the operand's negation and absolute value (Ryujinx's UnpackReg, UnpackCbuf and UnpackImm; the
+/// immediate word is Imm20 shifted left 12, its half folded here with the modifiers on the half).
 fn half_cvt_src(i: &Inst) -> Result<Operand, &'static str> {
-    if i.enc.src != Src::Reg {
-        return Err("conversion from an F16 immediate or constant");
+    let (neg, abs) = (f(i, "NegB") != 0, f(i, "AbsB") != 0);
+    let sel = f(i, "Sh") as u8;
+    match i.enc.src {
+        Src::Imm => {
+            let w = f(i, "Imm20") << 12;
+            let mut h = if sel != 0 { w >> 16 } else { w } & 0xffff;
+            if abs {
+                h &= 0x7fff;
+            }
+            if neg {
+                h ^= 0x8000;
+            }
+            Ok(Operand::Hex(h))
+        }
+        Src::CBuf => {
+            let mut c = cbuf_of(i, neg, abs)?;
+            if let Operand::CBuf { mods, .. } = &mut c {
+                mods.swz = relift_gpu_nv::Swz::H(sel);
+            }
+            Ok(c)
+        }
+        _ => Ok(Operand::Reg(
+            f(i, "SrcB") as u8,
+            RegMods {
+                neg,
+                abs,
+                swz: relift_gpu_nv::Swz::H(sel),
+                ..RegMods::default()
+            },
+        )),
     }
-    Ok(Operand::Reg(
-        f(i, "SrcB") as u8,
-        RegMods {
-            neg: f(i, "NegB") != 0,
-            abs: f(i, "AbsB") != 0,
-            swz: relift_gpu_nv::Swz::H(f(i, "Sh") as u8),
-            ..RegMods::default()
-        },
-    ))
+}
+
+/// The binary64 source of a conversion: the register pair, the constant pair or the immediate's top 20 bits
+/// (Ryujinx's GetSrcImm with isFP64), with the operand's negation and absolute value.
+fn double_cvt_src(i: &Inst) -> Result<Operand, &'static str> {
+    double_b(i)
 }
 
 /// `F2F` between formats (DstFmt and SrcFmt 1 F16, 2 F32, 3 F64), as Ryujinx's `EmitF2F` converts: an integer
-/// rounding of F16 to F16 is SM86 `FRND.F16` and a plain F16 to F16 the pseudo-instruction `F2F.F16.F16` (the half
-/// with its sign modifiers, a NaN canonical, the high half zero as `WriteFP` packs it); F16 and F32, F32 and F64
-/// convert with the float rounding as SM86 `F2F`. `.SAT`, an integer rounding between formats, F16 with F64 and
-/// `.FTZ` with F64 stop.
+/// rounding of F16 to F16 is SM86 `FRND.F16`, a plain F16 to F16 the pseudo-instruction `F2F.F16.F16` (the half
+/// with its sign modifiers, a NaN canonical, the high half zero as `WriteFP` packs it), F16 and F32, F32 and F64
+/// without `.FTZ` SM86 `F2F` with the float rounding. Every other combination (`.SAT`, F16 with F64, an integer
+/// rounding between formats or from F64 to F64, `.FTZ` with F64, F32 to F32 without an integer rounding) is the
+/// pseudo-instruction `MXF2F` (see `relift_gpu_nv::translate::pseudo::MXF2F`).
 fn f2f_formats(i: &Inst) -> Lowered {
     match f2f_formats_inst(i) {
         Err(e) => Lowered::Stop(e),
-        Ok(p) if p.mnemonic == "F2F" && p.has("F16") && !p.has("F32") => Lowered::Pseudo(p),
+        Ok(p) if p.mnemonic == MXF2F || (p.mnemonic == "F2F" && p.has("F16") && !p.has("F32")) => {
+            Lowered::Pseudo(p)
+        }
         Ok(p) => Lowered::Exact(p),
     }
 }
 
 fn f2f_formats_inst(i: &Inst) -> Res {
-    if f(i, "Sat") != 0 {
-        return Err("F2F to or from F16 or F64 with .SAT");
-    }
     let (src, dst) = (f(i, "SrcFmt"), f(i, "DstFmt"));
     let mode = f(i, "RoundMode");
     let ftz = if f(i, "Ftz") != 0 { "FTZ" } else { "" };
+    let sat = f(i, "Sat") != 0;
     const FTY: [&str; 4] = ["", "F16", "F32", "F64"];
     if src == 0 || dst == 0 {
         return Err("F2F of a reserved format");
@@ -2114,27 +2165,24 @@ fn f2f_formats_inst(i: &Inst) -> Res {
     if f(i, "Sh") != 0 && src != 1 {
         return Err("F2F.SH from a format other than F16");
     }
-    if (src == 1 && dst == 3) || (src == 3 && dst == 1) {
-        return Err("F2F between F16 and F64");
-    }
-    if src == 3 && dst == 3 {
-        return Err("F2F from F64 to F64");
-    }
-    if (src == 3 || dst == 3) && !ftz.is_empty() {
-        return Err("F2F between F32 and F64 with .FTZ");
-    }
     let b = match src {
         1 => half_cvt_src(i)?,
-        3 if i.enc.src == Src::Imm => return Err("F2F from an F64 immediate"),
+        3 => double_cvt_src(i)?,
         _ => cvt_src(i)?,
     };
-    let mut p = if src == 1 && dst == 1 && mode >= 4 {
-        with(inst(i, "FRND"), &[ftz, "F16", IRND[mode as usize & 3]])
-    } else if mode >= 4 && src != dst {
-        return Err("F2F between formats with an integer rounding");
-    } else if src == dst {
-        with(inst(i, "F2F"), &[ftz, "F16", "F16"])
-    } else {
+    let exact_cvt = !sat
+        && mode < 4
+        && src != dst
+        && !(src == 1 && dst == 3)
+        && !(src == 3 && dst == 1)
+        && ((src != 3 && dst != 3) || ftz.is_empty());
+    let mut p = if !sat && src == 1 && dst == 1 {
+        if mode >= 4 {
+            with(inst(i, "FRND"), &[ftz, "F16", IRND[mode as usize & 3]])
+        } else {
+            with(inst(i, "F2F"), &[ftz, "F16", "F16"])
+        }
+    } else if exact_cvt {
         with(
             inst(i, "F2F"),
             &[
@@ -2142,6 +2190,22 @@ fn f2f_formats_inst(i: &Inst) -> Res {
                 FTY[dst as usize],
                 FTY[src as usize],
                 RND[mode as usize & 3],
+            ],
+        )
+    } else {
+        let rounding = if mode >= 4 {
+            ["ROUND", "FLOOR", "CEIL", "TRUNC"][mode as usize & 3]
+        } else {
+            RND[mode as usize & 3]
+        };
+        with(
+            inst(i, MXF2F),
+            &[
+                ftz,
+                FTY[dst as usize],
+                FTY[src as usize],
+                rounding,
+                if sat { "SAT" } else { "" },
             ],
         )
     };
@@ -2154,7 +2218,9 @@ fn f2f_formats_inst(i: &Inst) -> Res {
 /// same rounding, `.FTZ` and operand modifiers; with `.SAT` the pseudo-instruction `FRND.SAT`. Other formats see
 /// `f2f_formats`.
 fn f2f(i: &Inst) -> Lowered {
-    if f(i, "WriteCC") == 0 && (f(i, "SrcFmt") != 2 || f(i, "DstFmt") != 2 || f(i, "Sh") != 0) {
+    if f(i, "WriteCC") == 0
+        && (f(i, "SrcFmt") != 2 || f(i, "DstFmt") != 2 || f(i, "Sh") != 0 || f(i, "RoundMode") < 4)
+    {
         return f2f_formats(i);
     }
     let sat = f(i, "Sat") != 0;

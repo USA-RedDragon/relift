@@ -445,6 +445,7 @@ fn f2i(c: &mut Ctx, i: &Inst) -> Res<()> {
     let mut ftz = false;
     let mut ntz = false;
     let mut f16 = false;
+    let mut flush_half = false;
     let mut signed = true;
     let mut size = 32u32;
     let mut how = glsl::ROUND_EVEN;
@@ -454,6 +455,7 @@ fn f2i(c: &mut Ctx, i: &Inst) -> Res<()> {
             "FTZ" => ftz = true,
             "NTZ" => ntz = true,
             "F16" => f16 = true,
+            crate::translate::pseudo::HALF_IN_FTZ => flush_half = true,
             "FLOOR" => (how, mode) = (glsl::FLOOR, 1),
             "CEIL" => (how, mode) = (glsl::CEIL, 2),
             "TRUNC" => (how, mode) = (glsl::TRUNC, 3),
@@ -501,7 +503,7 @@ fn f2i(c: &mut Ctx, i: &Inst) -> Res<()> {
         } else {
             h
         };
-        (c.f16_to_f32(h, false), None)
+        (c.f16_to_f32(h, flush_half), None)
     } else {
         if m.swz != Swz::None {
             return bad("F2I source selector");

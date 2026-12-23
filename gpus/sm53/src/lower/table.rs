@@ -727,12 +727,18 @@ pub fn row(op: Op, src: Src) -> Row {
                        s2-console-questions). An F16 source is the register's low half, or its \
                        high half with .SH (Ryujinx's UnpackReg), SM86 F2I.F16 with the half \
                        selected; Ryujinx clamps the converted half to a 16-bit destination's \
-                       range (f2i_f16 and Maxwell known answers). F64 sources, .FTZ with F16 and \
-                       the condition code stop. Operands equal envydis on every census word",
+                       range (f2i_f16 and Maxwell known answers). An F64 source is SM86 \
+                       F2I.F64 of the pair (or the constant pair, or the immediate as the top 20 \
+                       bits): rounded by the mode, saturated to the range, a NaN 0; .FTZ flushes \
+                       only binary32 inputs (PTX), so it is dropped there. .FTZ with F16 reads a \
+                       subnormal half as the signed zero, the pseudo-modifier FTZ_IN (Ryujinx \
+                       ignores .FTZ). Maxwell known answers cover every integer range bound, \
+                       ties, infinities and NaNs. The condition code stops. Operands equal \
+                       envydis on every census word",
         },
         (Op::F2f, _) => Row::Split {
             to: "FRND, FRND.F16, F2F",
-            pseudo: "FRND.SAT, F2F.F16.F16",
+            pseudo: "FRND.SAT, F2F.F16.F16, F2I.F16.FTZ_IN, MXF2F",
             evidence: "F2F.F32.F32 with an integer rounding (nearest even, floor, ceiling, \
                        toward zero) is SM86 FRND with the same rounding, .FTZ and operand \
                        .NEG and .ABS (frnd known answers); Ryujinx's F2f rounds the same way. \
@@ -746,10 +752,25 @@ pub fn row(op: Op, src: Src) -> Row {
                        F2F.F16.F16 (a NaN canonical, .FTZ flushes a subnormal). F16 to F32 \
                        (exact), F32 to F16 and F64 to F32 with the float rounding (RN, RM, RP, \
                        RZ) and F32 to F64 are SM86 F2F (Maxwell known answers for the half \
-                       conversions); Ryujinx always rounds to nearest. .SAT outside F32 to F32, \
-                       an integer rounding between formats, F16 with F64, .FTZ with F64, F32 \
-                       to F32 without an integer rounding and the condition code stop. Operands \
-                       equal envydis on every census word",
+                       conversions); Ryujinx always rounds to nearest. F16 immediates and \
+                       constants are the selected half of the word (UnpackImm, UnpackCbuf). Every \
+                       other combination is the pseudo-instruction MXF2F: the source widened \
+                       exactly to binary64, then rounded once to the destination (binary16 by way \
+                       of round-to-odd binary32), .FTZ flushing binary16 and binary32 subnormal \
+                       inputs and results only (PTX cvt.ftz), .SAT clamping the converted value \
+                       to [0, 1] with NaN and negatives +0 (Ryujinx's FPSaturate after the \
+                       conversion). F16 with F64 converts (Ryujinx calls it invalid and leaves \
+                       the value unconverted; PTX cvt.f16.f64 rounds once). An integer rounding \
+                       between formats (PTX leaves it undefined, Ryujinx ignores it) is taken as \
+                       one rounding of the value to an integer of that direction where the \
+                       destination's grid is finer than 1 and to the destination's grid in that \
+                       direction elsewhere (inferred, not run on hardware). F32 to F32 without an \
+                       integer rounding keeps the value with its sign modifiers, F64 to F64 with \
+                       an integer rounding rounds the pair. NaNs: a half NaN is canonical, \
+                       binary32 and binary64 NaNs keep their payload quieted, as SM86 F2F. \
+                       Maxwell known answers with zeros, subnormals, ties, overflow bounds, \
+                       infinities and NaN payloads in every direction. The condition code \
+                       stops. Operands equal envydis on every census word",
         },
         (Op::Ast, _) => Row::Exact {
             to: "AST",

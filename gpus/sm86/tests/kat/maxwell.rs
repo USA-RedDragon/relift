@@ -4180,3 +4180,517 @@ fn maxwell_indexed_ipa_reads_the_input_at_the_al2p_address() {
         }
     }
 }
+
+/// binary32 `b` widened to binary64 bits exactly, a NaN quieted with its payload.
+fn widen_bits(b: u32) -> u64 {
+    if b & 0x7fff_ffff > 0x7f80_0000 {
+        let s = u64::from(b >> 31) << 63;
+        let m = u64::from((b & 0x7f_ffff) | 0x40_0000);
+        return s | (0x7ff << 52) | (m << 29);
+    }
+    f64::from(f32::from_bits(b)).to_bits()
+}
+
+/// The next binary32 above (`up`) or below `b`, through the signed zeros.
+fn f32_step(b: u32, up: bool) -> u32 {
+    let neg = b & 0x8000_0000 != 0;
+    match (b & 0x7fff_ffff == 0, up) {
+        (true, true) => 1,
+        (true, false) => 0x8000_0001,
+        _ if neg == up => b - 1,
+        _ => b + 1,
+    }
+}
+
+/// The binary64 `v` (bits) rounded to binary32 by `mode` (0 nearest even, 1 down, 2 up, 3 toward zero); a NaN
+/// keeps its payload quieted; with `ftz` a subnormal result is the signed zero.
+fn f64_to_f32_ref(x: u64, mode: u32, ftz: bool) -> u32 {
+    let v = f64::from_bits(x);
+    if v.is_nan() {
+        let s = ((x >> 63) as u32) << 31;
+        return s | 0x7fc0_0000 | ((x & ((1 << 52) - 1)) >> 29) as u32;
+    }
+    let r = (v as f32).to_bits();
+    let rv = f64::from(f32::from_bits(r));
+    let (lo, hi) = if rv == v {
+        (r, r)
+    } else if rv > v {
+        (f32_step(r, false), r)
+    } else {
+        (r, f32_step(r, true))
+    };
+    let mut out = match mode {
+        0 => r,
+        1 => lo,
+        2 => hi,
+        _ if v > 0.0 => lo,
+        _ => hi,
+    };
+    if rv == v && mode != 0 {
+        out = r;
+    }
+    if ftz && out & 0x7f80_0000 == 0 {
+        out &= 0x8000_0000;
+    }
+    out
+}
+
+/// The binary64 `v` (bits) rounded once to binary16 by `mode`; a NaN is `0x7fff`; with `ftz` a subnormal result is
+/// the signed zero.
+fn f64_to_f16_ref(x: u64, mode: u32, ftz: bool) -> u32 {
+    let v = f64::from_bits(x);
+    if v.is_nan() {
+        return 0x7fff;
+    }
+    let s = ((x >> 63) as u32) << 15;
+    let a = v.abs();
+    if a.is_infinite() {
+        return s | 0x7c00;
+    }
+    let neg = s != 0;
+    let away = match mode {
+        1 => neg,
+        2 => !neg,
+        _ => false,
+    };
+    let exp = |v: f64| ((v.to_bits() >> 52) as i32) - 1023;
+    let e = if a < 2f64.powi(-14) { -14 } else { exp(a) };
+    let ulp = 2f64.powi(e - 10);
+    let t = a / ulp;
+    let r = match mode {
+        0 => t.round_ties_even(),
+        _ if away => t.ceil(),
+        _ => t.trunc(),
+    } * ulp;
+    let h = if r >= 65536.0 || (mode == 0 && r >= 65520.0) {
+        if mode == 0 || away { 0x7c00 } else { 0x7bff }
+    } else if r > 65504.0 {
+        if away { 0x7c00 } else { 0x7bff }
+    } else {
+        f32_to_half((r as f32).to_bits(), false)
+    };
+    if ftz && h & 0x7c00 == 0 { s } else { s | h }
+}
+
+/// The binary64 `x` (bits) rounded to an integral value by `dir` (0 nearest even, 1 floor, 2 ceiling, 3 trunc).
+fn rint_bits(x: u64, dir: u32) -> u64 {
+    let v = f64::from_bits(x);
+    if !v.is_finite() {
+        return x;
+    }
+    match dir {
+        0 => v.round_ties_even(),
+        1 => v.floor(),
+        2 => v.ceil(),
+        _ => v.trunc(),
+    }
+    .to_bits()
+}
+
+/// `MXF2F` by its definition: binary64 `x` rounded once to `dst` bits by the float rounding `mode`, or with an
+/// integer rounding to an integer where the destination's grid is finer than 1 and to the grid in that direction
+/// elsewhere; then `.SAT`.
+fn mxf2f_ref(x: u64, dst: u32, mode: u32, int: bool, ftz: bool, saturate: bool) -> u64 {
+    let conv = |x: u64, mode: u32| -> u64 {
+        match dst {
+            16 => u64::from(f64_to_f16_ref(x, mode, ftz)),
+            32 => u64::from(f64_to_f32_ref(x, mode, ftz)),
+            _ => x,
+        }
+    };
+    let out = if int {
+        let r = rint_bits(x, mode);
+        let grid = match dst {
+            16 => 2048.0,
+            32 => 16_777_216.0,
+            _ => 9_007_199_254_740_992.0,
+        };
+        if f64::from_bits(r & !(1 << 63)) < grid {
+            conv(r, 0)
+        } else {
+            conv(x, mode)
+        }
+    } else {
+        conv(x, mode)
+    };
+    if !saturate {
+        return out;
+    }
+    match dst {
+        16 => {
+            let h = out as u32;
+            u64::from(if h & 0x7fff > 0x7c00 || h & 0x8000 != 0 {
+                0
+            } else {
+                h.min(0x3c00)
+            })
+        }
+        32 => u64::from(sat(out as u32)),
+        _ => {
+            let v = f64::from_bits(out);
+            if v.is_nan() || out >> 63 != 0 {
+                0
+            } else if v >= 1.0 {
+                1f64.to_bits()
+            } else {
+                out
+            }
+        }
+    }
+}
+
+/// binary32 edge words: zeros, subnormals, halfway and integral cases for binary16 and integers, the binary16
+/// overflow boundary, the largest finite, infinities and NaNs.
+const F32_EDGES: [u32; 30] = [
+    0,
+    0x8000_0000,
+    1,
+    0x8000_0001,
+    0x007f_ffff,
+    0x3300_0000,
+    0x3380_0000,
+    0x33c0_0000,
+    0x3f00_0000,
+    0xbf00_0000,
+    0x3f40_0000,
+    0x3fc0_0000,
+    0xc020_0000,
+    0x4020_0000,
+    0x3f80_1000,
+    0x3f80_3000,
+    0xbf80_1001,
+    0x4500_1800,
+    0x4500_1666,
+    0x44ff_f800,
+    0x477f_e000,
+    0x477f_f000,
+    0x477f_efff,
+    0x4b80_0001,
+    0x7f7f_ffff,
+    0xff7f_ffff,
+    0x7f80_0000,
+    0xff80_0000,
+    0x7fc0_0001,
+    0xffa0_0001,
+];
+
+/// binary64 edge values: zeros, subnormals, halves and ties for integers, binary16 and binary32, the binary32 and
+/// binary16 overflow boundaries, values past every integer range, infinities and NaNs with payloads.
+const F64_EDGES: [u64; 33] = [
+    0,
+    0x8000_0000_0000_0000,
+    1,
+    0x800f_ffff_ffff_ffff,
+    0x3fe0_0000_0000_0000,
+    0xbfe0_0000_0000_0001,
+    0x3ff8_0000_0000_0000,
+    0xc004_0000_0000_0000,
+    0x4004_0000_0000_0000,
+    0x40a0_04cc_cccc_cccd,
+    0x40a0_0300_0000_0000,
+    0x40ef_fdff_ffff_ffff,
+    0x40ef_fe00_0000_0000,
+    0x3ff0_0000_1000_0000,
+    0x3ff0_0000_1000_0001,
+    0x3ff0_0200_0000_0000,
+    0x3ff0_0200_0000_0001,
+    0x47ef_ffff_f000_0000,
+    0x47ef_ffff_efff_ffff,
+    0x3690_0000_0000_0001,
+    0x3800_0000_0000_0000,
+    0x41df_ffff_ffe0_0000,
+    0xc1e0_0000_0010_0000,
+    0x41ef_ffff_ffff_0000,
+    0x43e0_0000_0000_0000,
+    0xc3e0_0000_0000_0001,
+    0x43f0_0000_0000_0000,
+    0x4340_0000_0000_0001,
+    0x7e37_e43c_8800_759c,
+    0x7ff0_0000_0000_0000,
+    0xfff0_0000_0000_0000,
+    0x7ff4_0000_0000_0001,
+    0xfff8_0000_0000_0000,
+];
+
+/// The source of an `F2F`/`F2I` row as exact binary64 bits, as the conversion reads it: a half by its selector
+/// with its sign modifiers (a NaN the canonical binary32 NaN widened), a binary32 with its sign modifiers on the
+/// bits, a binary64 pair with its sign modifiers unless it is a NaN; `.FTZ` reads a binary16 or binary32 subnormal
+/// as the signed zero.
+fn cvt_source(src: u32, r: [u32; 4], sh: u64, neg: bool, abs: bool, ftz: bool) -> u64 {
+    match src {
+        16 => {
+            let mut h = if sh != 0 { r[1] >> 16 } else { r[1] & 0xffff };
+            if abs {
+                h &= 0x7fff;
+            }
+            if neg {
+                h ^= 0x8000;
+            }
+            if ftz && h & 0x7c00 == 0 {
+                h &= 0x8000;
+            }
+            if h & 0x7fff > 0x7c00 {
+                widen_bits(0x7fff_ffff)
+            } else {
+                widen_bits(half_to_f32(h as u16).to_bits())
+            }
+        }
+        32 => {
+            let mut b = r[2];
+            if abs {
+                b &= 0x7fff_ffff;
+            }
+            if neg {
+                b ^= 0x8000_0000;
+            }
+            if ftz && b & 0x7f80_0000 == 0 {
+                b &= 0x8000_0000;
+            }
+            widen_bits(b)
+        }
+        _ => {
+            let x = u64::from(r[2]) | (u64::from(r[3]) << 32);
+            if f64::from_bits(x).is_nan() {
+                return x;
+            }
+            let x = if abs { x & !(1 << 63) } else { x };
+            if neg { x ^ (1 << 63) } else { x }
+        }
+    }
+}
+
+/// Rows for every source format: binary16 edges in R5 (both halves), binary32 edges in R6, binary64 edges in R6:R7.
+fn cvt_rows() -> Vec<[u32; 4]> {
+    let mut v = conversion_rows();
+    let n = v.len();
+    for (k, &b) in F32_EDGES.iter().enumerate() {
+        let x = F64_EDGES[k % F64_EDGES.len()];
+        v.push([0, v[k % n][1], b, (x >> 32) as u32]);
+    }
+    for (k, &x) in F64_EDGES.iter().enumerate() {
+        v.push([0, v[k % n][1], x as u32, (x >> 32) as u32]);
+    }
+    v
+}
+
+/// The 32-bit result of `seq` and, for a binary64 destination in R12:R13, the high word moved into R12.
+fn run_wide(seq: &[Inst], wide: bool) -> impl Fn([u32; 4]) -> u64 + use<> {
+    let lo = module(seq);
+    let hi = wide.then(|| {
+        let mut s = seq.to_vec();
+        s.push(ok(lower(&maxwell(
+            Op::Mov,
+            Src::Reg,
+            &[("Dest", 12), ("SrcA", 13), ("QuadMask", 0xf)],
+        ))));
+        module(&s)
+    });
+    move |r| {
+        let l = u64::from(run(&lo, r));
+        match &hi {
+            Some(h) => l | (u64::from(run(h, r)) << 32),
+            None => l,
+        }
+    }
+}
+
+/// F2F through `MXF2F`: every combination the SM86 forms do not cover (.SAT, F16 with F64, an integer rounding
+/// between formats or of F64, .FTZ with F64, F32 to F32 without an integer rounding), each lane rounded once.
+#[test]
+fn maxwell_f2f_converts_any_formats_exactly() {
+    let combos: &[(u64, u64, u64, u64, u64, u64, u64)] = &[
+        (1, 3, 0, 0, 0, 1, 0),
+        (1, 3, 0, 0, 1, 0, 1),
+        (3, 1, 0, 0, 0, 0, 0),
+        (3, 1, 1, 0, 0, 0, 0),
+        (3, 1, 2, 1, 0, 0, 0),
+        (3, 1, 3, 0, 0, 0, 1),
+        (3, 1, 0, 0, 1, 0, 0),
+        (2, 1, 4, 0, 0, 0, 0),
+        (2, 1, 5, 0, 0, 0, 0),
+        (2, 1, 6, 1, 0, 0, 0),
+        (2, 1, 7, 0, 1, 0, 0),
+        (1, 2, 5, 0, 0, 1, 0),
+        (1, 2, 6, 0, 0, 0, 0),
+        (3, 2, 4, 0, 0, 0, 0),
+        (3, 2, 5, 0, 0, 0, 0),
+        (3, 2, 6, 0, 0, 0, 0),
+        (3, 2, 7, 0, 0, 0, 0),
+        (2, 3, 6, 0, 0, 0, 0),
+        (1, 3, 5, 0, 0, 1, 0),
+        (3, 1, 4, 0, 0, 0, 0),
+        (3, 1, 5, 0, 0, 0, 0),
+        (3, 3, 4, 0, 0, 0, 0),
+        (3, 3, 5, 0, 0, 0, 0),
+        (3, 3, 6, 0, 0, 0, 0),
+        (3, 3, 7, 0, 0, 0, 0),
+        (2, 3, 0, 1, 0, 0, 0),
+        (3, 2, 0, 1, 0, 0, 0),
+        (3, 2, 1, 1, 0, 0, 0),
+        (3, 2, 2, 1, 0, 0, 0),
+        (3, 2, 3, 1, 0, 0, 0),
+        (2, 2, 0, 0, 0, 0, 0),
+        (2, 2, 0, 1, 0, 0, 1),
+        (3, 3, 0, 0, 0, 0, 0),
+        (1, 1, 5, 0, 1, 0, 0),
+        (1, 1, 0, 1, 1, 1, 0),
+        (2, 1, 0, 0, 1, 0, 0),
+        (2, 1, 3, 0, 1, 0, 0),
+        (2, 2, 5, 0, 1, 0, 0),
+        (2, 3, 0, 0, 1, 0, 1),
+        (3, 2, 0, 0, 1, 0, 0),
+        (3, 3, 6, 0, 1, 0, 0),
+        (1, 2, 0, 1, 1, 0, 0),
+    ];
+    for &(src, dst, mode, ftz, sat_, sh, neg) in combos {
+        if src == 2 && dst == 2 && mode >= 4 && sat_ == 0 {
+            continue;
+        }
+        let (srcb, dest) = match src {
+            1 => (5, 12),
+            _ => (6, 12),
+        };
+        let i = maxwell(
+            Op::F2f,
+            Src::Reg,
+            &[
+                ("Dest", dest),
+                ("SrcB", srcb),
+                ("SrcFmt", src),
+                ("DstFmt", dst),
+                ("RoundMode", mode),
+                ("Ftz", ftz),
+                ("Sat", sat_),
+                ("Sh", sh),
+                ("NegB", neg),
+            ],
+        );
+        let lowered = lower(&i);
+        let go = run_wide(&[ok(lowered)], dst == 3);
+        let bits = [0, 16, 32, 64];
+        for r in cvt_rows() {
+            let x = cvt_source(bits[src as usize], r, sh, neg != 0, false, ftz != 0);
+            let want = mxf2f_ref(
+                x,
+                bits[dst as usize],
+                (mode & 3) as u32,
+                mode >= 4,
+                ftz != 0,
+                sat_ != 0,
+            );
+            assert_eq!(
+                go(r),
+                want,
+                "F2F {src}->{dst} mode {mode} ftz {ftz} sat {sat_} on {r:08x?} ({x:016x})"
+            );
+        }
+    }
+}
+
+/// F2I from F64: rounded to an integer by the mode, a NaN 0, saturated to the destination's range (out of range
+/// and infinite values to the bound, negative values to 0 for unsigned destinations).
+#[test]
+fn maxwell_f2i_converts_a_double() {
+    for (dst, mode, neg) in [
+        (6u64, 0u64, 0u64),
+        (6, 1, 1),
+        (6, 2, 0),
+        (6, 3, 0),
+        (2, 0, 0),
+        (2, 1, 0),
+        (5, 2, 0),
+        (1, 3, 1),
+        (7, 0, 0),
+        (7, 1, 0),
+        (3, 2, 0),
+        (3, 3, 1),
+    ] {
+        let i = maxwell(
+            Op::F2i,
+            Src::Reg,
+            &[
+                ("Dest", 12),
+                ("SrcB", 6),
+                ("SrcFmt", 3),
+                ("IDstFmt", dst),
+                ("RoundMode", mode),
+                ("NegB", neg),
+            ],
+        );
+        let go = run_wide(&[ok(lower(&i))], dst & 3 == 3);
+        let (signed, size) = (dst & 4 != 0, [8u32, 16, 32, 64][dst as usize & 3]);
+        let (lo, hi) = if signed {
+            (-(1i128 << (size - 1)), (1i128 << (size - 1)) - 1)
+        } else {
+            (0, (1i128 << size) - 1)
+        };
+        for r in cvt_rows() {
+            let x = cvt_source(64, r, 0, neg != 0, false, false);
+            let v = f64::from_bits(rint_bits(x, mode as u32));
+            let want = if v.is_nan() {
+                0
+            } else if v.is_infinite() {
+                if v > 0.0 { hi } else { lo }
+            } else {
+                (v as i128).clamp(lo, hi)
+            };
+            let mask = if size == 64 {
+                u64::MAX
+            } else {
+                u64::from(u32::MAX)
+            };
+            let want = (want as u64) & mask;
+            assert_eq!(go(r), want, "F2I {dst} mode {mode} on {x:016x}");
+        }
+    }
+}
+
+/// F2I.F16.FTZ: a subnormal half reads as the signed zero, so floor and ceiling of it give 0.
+#[test]
+fn maxwell_f2i_flushes_a_subnormal_half() {
+    for (dst, mode, sh) in [(1u64, 2u64, 0u64), (6, 1, 1), (5, 0, 0)] {
+        let i = maxwell(
+            Op::F2i,
+            Src::Reg,
+            &[
+                ("Dest", 12),
+                ("SrcB", 5),
+                ("SrcFmt", 1),
+                ("IDstFmt", dst),
+                ("RoundMode", mode),
+                ("Sh", sh),
+                ("Ftz", 1),
+            ],
+        );
+        let m = module(&[ok(lower(&i))]);
+        let (signed, size) = (dst & 4 != 0, [8u32, 16, 32, 64][dst as usize & 3]);
+        let (lo, hi) = if signed {
+            (
+                -(2f64.powi(size as i32 - 1)),
+                2f64.powi(size as i32 - 1) - 1.0,
+            )
+        } else {
+            (0.0, 2f64.powi(size as i32) - 1.0)
+        };
+        for r in conversion_rows() {
+            let x = f64::from_bits(cvt_source(16, r, sh, false, false, true));
+            let y = match mode {
+                0 => x.round_ties_even(),
+                1 => x.floor(),
+                2 => x.ceil(),
+                _ => x.trunc(),
+            };
+            let want = if x.is_nan() {
+                0
+            } else {
+                y.clamp(lo, hi) as i64 as u32
+            };
+            assert_eq!(
+                run(&m, r),
+                want,
+                "F2I.FTZ {dst} mode {mode} on {:08x}",
+                r[1]
+            );
+        }
+    }
+}

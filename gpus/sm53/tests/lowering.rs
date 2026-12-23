@@ -1475,7 +1475,7 @@ fn compare_and_conversion_forms_lower_by_their_fields() {
                 Src::Reg,
                 &[("Dest", 1), ("SrcB", 2), ("SrcFmt", 3), ("IDstFmt", 6)],
             ),
-            "stop: F2I from F64",
+            "F2I.F64.NTZ R1, R2",
         ),
         (
             maxwell(
@@ -2834,19 +2834,90 @@ fn conversions_between_float_formats() {
         ),
         (
             f2f(&[("SrcFmt", 1), ("DstFmt", 1), ("RoundMode", 5), ("Sat", 1)]),
-            "stop: F2F to or from F16 or F64 with .SAT",
+            "pseudo MXF2F.F16.F16.FLOOR.SAT R1, R2.H0",
         ),
         (
-            f2f(&[("SrcFmt", 1), ("DstFmt", 3)]),
-            "stop: F2F between F16 and F64",
+            f2f(&[("SrcFmt", 1), ("DstFmt", 3), ("Sh", 1)]),
+            "pseudo MXF2F.F64.F16 R1, R2.H1",
+        ),
+        (
+            f2f(&[("SrcFmt", 3), ("DstFmt", 1), ("RoundMode", 1), ("NegB", 1)]),
+            "pseudo MXF2F.F16.F64.RM R1, -R2",
         ),
         (
             f2f(&[("SrcFmt", 1), ("DstFmt", 2), ("RoundMode", 5)]),
-            "stop: F2F between formats with an integer rounding",
+            "pseudo MXF2F.F32.F16.FLOOR R1, R2.H0",
+        ),
+        (
+            f2f(&[("SrcFmt", 2), ("DstFmt", 1), ("RoundMode", 4), ("AbsB", 1)]),
+            "pseudo MXF2F.F16.F32.ROUND R1, |R2|",
+        ),
+        (
+            f2f(&[("SrcFmt", 3), ("DstFmt", 2), ("RoundMode", 7), ("Sat", 1)]),
+            "pseudo MXF2F.F32.F64.TRUNC.SAT R1, R2",
         ),
         (
             f2f(&[("SrcFmt", 2), ("DstFmt", 3), ("Ftz", 1)]),
-            "stop: F2F between F32 and F64 with .FTZ",
+            "pseudo MXF2F.FTZ.F64.F32 R1, R2",
+        ),
+        (
+            f2f(&[("SrcFmt", 3), ("DstFmt", 2), ("Ftz", 1), ("RoundMode", 2)]),
+            "pseudo MXF2F.FTZ.F32.F64.RP R1, R2",
+        ),
+        (
+            f2f(&[("SrcFmt", 2), ("DstFmt", 2), ("NegB", 1)]),
+            "pseudo MXF2F.F32.F32 R1, -R2",
+        ),
+        (
+            f2f(&[("SrcFmt", 3), ("DstFmt", 3), ("RoundMode", 6)]),
+            "pseudo MXF2F.F64.F64.CEIL R1, R2",
+        ),
+        (
+            f2f(&[("SrcFmt", 2), ("DstFmt", 1), ("Sat", 1), ("RoundMode", 3)]),
+            "pseudo MXF2F.F16.F32.RZ.SAT R1, R2",
+        ),
+        (
+            maxwell(
+                Op::F2f,
+                Src::CBuf,
+                &[
+                    ("Dest", 1),
+                    ("CbufSlot", 3),
+                    ("CbufOffset", 5),
+                    ("SrcFmt", 1),
+                    ("DstFmt", 2),
+                    ("Sh", 1),
+                ],
+            ),
+            "F2F.F32.F16 R1, c[0x3][0x14].H1",
+        ),
+        (
+            maxwell(
+                Op::F2f,
+                Src::Imm,
+                &[
+                    ("Dest", 1),
+                    ("Imm20", 0x3e000),
+                    ("SrcFmt", 1),
+                    ("DstFmt", 2),
+                    ("Sh", 1),
+                    ("NegB", 1),
+                ],
+            ),
+            "F2F.F32.F16 R1, 0xbe00",
+        ),
+        (
+            maxwell(
+                Op::F2f,
+                Src::Imm,
+                &[
+                    ("Dest", 2),
+                    ("Imm20", 0x3ff00),
+                    ("SrcFmt", 3),
+                    ("DstFmt", 2),
+                ],
+            ),
+            "F2F.F32.F64 R2, 1",
         ),
         (
             maxwell(
@@ -2884,10 +2955,37 @@ fn conversions_between_float_formats() {
                     ("Ftz", 1),
                 ],
             ),
-            "stop: F2I from F16 with .FTZ",
+            "pseudo F2I.U16.F16.NTZ.FTZ_IN R1, R2.H0",
         ),
     ];
     for (i, want) in cases {
         assert_eq!(sm86_text(&lower(i)), *want, "{:016x}", i.word);
+    }
+}
+
+/// F2I from F64 is SM86 F2I.F64 of the register pair (Ryujinx's UnpackReg reads it as one binary64); .FTZ flushes
+/// only binary32 inputs, so it has no effect on a binary64 source.
+#[test]
+fn f2i_from_f64_reads_the_pair() {
+    for (fields, want) in [
+        (
+            &[("SrcFmt", 3), ("IDstFmt", 7), ("RoundMode", 1), ("Ftz", 1)][..],
+            "F2I.S64.F64.FLOOR.NTZ R2, R4",
+        ),
+        (
+            &[("SrcFmt", 3), ("IDstFmt", 3), ("NegB", 1)],
+            "F2I.U64.F64.NTZ R2, -R4",
+        ),
+        (
+            &[("SrcFmt", 3), ("IDstFmt", 5), ("AbsB", 1)],
+            "F2I.S16.F64.NTZ R2, |R4|",
+        ),
+    ] {
+        let i = maxwell(
+            Op::F2i,
+            Src::Reg,
+            &[&[("Dest", 2), ("SrcB", 4)], fields].concat(),
+        );
+        assert_eq!(sm86_text(&lower(&i)), want, "{:016x}", i.word);
     }
 }

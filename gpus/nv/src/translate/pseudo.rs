@@ -868,6 +868,19 @@ fn iadd3(c: &mut Ctx, i: &Inst) -> Res<()> {
 /// Maxwell arithmetic or comparison with a binary32 constant broadcast.
 pub const HALF_CBUF_F32: &str = "CBUF_F32";
 
+/// Maxwell `F2F` between any two of F16, F32 and F64 with any rounding, `.FTZ` and `.SAT`: `MXF2F.[FTZ.]dst.src
+/// [.RM|.RP|.RZ|.ROUND|.FLOOR|.CEIL|.TRUNC][.SAT] Rd, src`. The source (a half by its selector, a binary32 or a
+/// binary64 pair, with its sign modifiers; `.FTZ` reads a binary16 or binary32 subnormal as the signed zero) is
+/// widened exactly to binary64 and rounded once to the destination: by the float rounding, or with an integer
+/// rounding to the nearest integer of that direction where the destination's grid is finer than 1 and to the
+/// destination's grid in that direction elsewhere. `.FTZ` writes a binary16 or binary32 subnormal result as the
+/// signed zero, `.SAT` clamps the result to [0, 1] with a NaN and any negative value +0. A binary16 result fills
+/// the low half with the high half zero, a binary64 result the register pair.
+pub const MXF2F: &str = "MXF2F";
+
+/// The modifier of Maxwell `F2I.F16.FTZ`: the half source reads as the signed zero when it is subnormal.
+pub const HALF_IN_FTZ: &str = "FTZ_IN";
+
 /// The flush mode of Maxwell half products that makes a product with a zero factor +0 whatever the other factor
 /// (infinity and NaN included) and reads and writes subnormals as zero; the sum of a fused operation is +0 plus
 /// the addend.

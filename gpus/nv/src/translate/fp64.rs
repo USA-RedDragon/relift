@@ -32,6 +32,8 @@ pub(crate) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
         "DMNMX" => dmnmx(c, i),
         "DSET" | "DSETP" => dsetp(c, i),
         "F2F" if i.has("F64") => f2f(c, i),
+        "F2I" if i.has("F64") => f2i(c, i),
+        super::pseudo::MXF2F => mxf2f(c, i),
         _ => return None,
     })
 }
@@ -247,7 +249,309 @@ fn f2f(c: &mut Ctx, i: &Inst) -> Res<()> {
     }
 }
 
+/// SM86 `F2I.F64`: the binary64 source rounded to an integer by the mode (nearest even, floor, ceiling, toward
+/// zero) and saturated to the destination's range; a NaN gives 0 with `.NTZ`. `.FTZ` has no effect on binary64.
+fn f2i(c: &mut Ctx, i: &Inst) -> Res<()> {
+    let mut dir = 0;
+    let mut ntz = false;
+    let (mut signed, mut size) = (true, 32u32);
+    for m in &i.mods {
+        match *m {
+            "F64" | "FTZ" => {}
+            "NTZ" => ntz = true,
+            "FLOOR" => dir = 1,
+            "CEIL" => dir = 2,
+            "TRUNC" => dir = 3,
+            "U8" => (signed, size) = (false, 8),
+            "S8" => (signed, size) = (true, 8),
+            "U16" => (signed, size) = (false, 16),
+            "S16" => (signed, size) = (true, 16),
+            "U32" => (signed, size) = (false, 32),
+            "U64" => (signed, size) = (false, 64),
+            "S64" => (signed, size) = (true, 64),
+            m => return bad(format!("F2I.F64.{m}")),
+        }
+    }
+    let x = src64(c, &i.ops[1])?;
+    let r = c.round_int64(x, dir);
+    let (_, hi) = c.halves64(r);
+    let s = c.and_k(hi, 0x8000_0000);
+    let neg = c.cmp_k(op::I_NOT_EQUAL, s, 0);
+    let mag = c.qk(op::BITWISE_AND, r, !(1 << 63));
+    let u = c.u32t();
+    let e = c.qsk(op::SHIFT_RIGHT_LOGICAL, mag, 52);
+    let e = c.m.emit(op::U_CONVERT, u, &[e]);
+    let f = c.qk(op::BITWISE_AND, mag, (1 << 52) - 1);
+    let sig = c.qk(op::BITWISE_OR, f, 1 << 52);
+    let big = c.cmp_k(op::U_GREATER_THAN_EQUAL, e, 1075);
+    let k63 = c.m.c_u32(63);
+    let left = {
+        let k = c.m.c_u32(1075);
+        let d = c.m.emit(op::I_SUB, u, &[e, k]);
+        let d = c.ext(u, glsl::U_MIN, &[d, k63]);
+        let z = c.m.c_u32(0);
+        let d = c.usel(big, d, z);
+        c.qs(op::SHIFT_LEFT_LOGICAL, sig, d)
+    };
+    let right = {
+        let k = c.m.c_u32(1075);
+        let d = c.m.emit(op::I_SUB, u, &[k, e]);
+        let d = c.ext(u, glsl::U_MIN, &[d, k63]);
+        let z = c.m.c_u32(0);
+        let d = c.usel(big, z, d);
+        c.qs(op::SHIFT_RIGHT_LOGICAL, sig, d)
+    };
+    let m = c.qsel(big, left, right);
+    let one = c.cmp_k(op::U_GREATER_THAN_EQUAL, e, 1023);
+    let z64 = c.c64(0);
+    let m = c.qsel(one, m, z64);
+    let ovf = c.cmp_k(op::U_GREATER_THAN_EQUAL, e, 1023 + 64);
+    let (pos_lim, neg_lim) = if signed {
+        ((1u64 << (size - 1)) - 1, 1u64 << (size - 1))
+    } else {
+        (u64::MAX >> (64 - size), 0)
+    };
+    let pl = c.c64(pos_lim);
+    let pos = {
+        let over = c.qb(op::U_GREATER_THAN, m, pl);
+        let clamp = c.lor(over, ovf);
+        c.qsel(clamp, pl, m)
+    };
+    let negv = if signed {
+        let nl = c.c64(neg_lim);
+        let over = c.qb(op::U_GREATER_THAN, m, nl);
+        let clamp = c.lor(over, ovf);
+        let mm = c.qsel(clamp, nl, m);
+        c.q(op::I_SUB, z64, mm)
+    } else {
+        z64
+    };
+    let v = c.qsel(neg, negv, pos);
+    let nan = c.nan64(r);
+    let nanv = c.c64(if ntz { 0 } else { 1u64 << (size - 1) });
+    let v = c.qsel(nan, nanv, v);
+    if size == 64 {
+        return store64(c, &i.ops[0], v);
+    }
+    let (lo, _) = c.halves64(v);
+    c.store_dst(&i.ops[0], lo)
+}
+
+/// The modifiers of an `MXF2F`: destination and source format sizes, the rounding (0 to 3: nearest even, down,
+/// up, toward zero) and whether it is an integer rounding, `.FTZ` and `.SAT`.
+struct Cvt {
+    dst: u32,
+    src: u32,
+    mode: u32,
+    int: bool,
+    ftz: bool,
+    sat: bool,
+}
+
+fn cvt_of(i: &Inst) -> Res<Cvt> {
+    let mut tys = Vec::new();
+    let mut r = Cvt {
+        dst: 0,
+        src: 0,
+        mode: 0,
+        int: false,
+        ftz: false,
+        sat: false,
+    };
+    for m in &i.mods {
+        match *m {
+            "F16" => tys.push(16),
+            "F32" => tys.push(32),
+            "F64" => tys.push(64),
+            "FTZ" => r.ftz = true,
+            "SAT" => r.sat = true,
+            "RM" => r.mode = 1,
+            "RP" => r.mode = 2,
+            "RZ" => r.mode = 3,
+            "ROUND" => (r.mode, r.int) = (0, true),
+            "FLOOR" => (r.mode, r.int) = (1, true),
+            "CEIL" => (r.mode, r.int) = (2, true),
+            "TRUNC" => (r.mode, r.int) = (3, true),
+            m => return bad(format!("{}.{m}", i.mnemonic)),
+        }
+    }
+    match tys.as_slice() {
+        [d, s] => (r.dst, r.src) = (*d, *s),
+        _ => return bad(format!("{} formats", i.mnemonic)),
+    }
+    Ok(r)
+}
+
+/// See [`super::pseudo::MXF2F`].
+fn mxf2f(c: &mut Ctx, i: &Inst) -> Res<()> {
+    let k = cvt_of(i)?;
+    let x = match k.src {
+        16 => {
+            let (v, m) = c.raw(&i.ops[1])?;
+            let h = match m.swz {
+                crate::Swz::H(1) => c.sh(op::SHIFT_RIGHT_LOGICAL, v, 16),
+                _ => c.and_k(v, 0xffff),
+            };
+            let h = if m.abs { c.and_k(h, 0x7fff) } else { h };
+            let h = if m.neg {
+                c.sh(op::BITWISE_XOR, h, 0x8000)
+            } else {
+                h
+            };
+            let w = c.f16_to_f32(h, k.ftz);
+            c.widen(w)
+        }
+        32 => {
+            let b = c.fsrc_bits(&i.ops[1])?;
+            let b = if k.ftz { c.flush_in(b) } else { b };
+            c.widen(b)
+        }
+        _ => src64(c, &i.ops[1])?,
+    };
+    let out = if k.int {
+        let r = c.round_int64(x, k.mode);
+        let grid = match k.dst {
+            16 => 0x40a0_0000_0000_0000,
+            32 => 0x4170_0000_0000_0000,
+            _ => 0x4340_0000_0000_0000,
+        };
+        let mag = c.qk(op::BITWISE_AND, r, !(1 << 63));
+        let fine = c.qbk(op::U_LESS_THAN, mag, grid);
+        let a = c.f64_to(r, k.dst, 0, k.ftz);
+        let b = c.f64_to(x, k.dst, k.mode, k.ftz);
+        if k.dst == 64 {
+            c.qsel(fine, a, b)
+        } else {
+            c.usel(fine, a, b)
+        }
+    } else {
+        c.f64_to(x, k.dst, k.mode, k.ftz)
+    };
+    match k.dst {
+        64 => {
+            let v = if k.sat { c.sat64(out) } else { out };
+            store64(c, &i.ops[0], v)
+        }
+        32 => {
+            let v = c.sat_bits(out, k.sat);
+            c.store_dst(&i.ops[0], v)
+        }
+        _ => {
+            let v = if k.sat { c.half_sat(out) } else { out };
+            c.store_dst(&i.ops[0], v)
+        }
+    }
+}
+
 impl Ctx {
+    /// The binary64 `x` rounded to an integral value by `dir` (0 nearest even, 1 floor, 2 ceiling, 3 toward zero);
+    /// infinities and NaNs as they are.
+    fn round_int64(&mut self, x: u32, dir: u32) -> u32 {
+        let u = self.u32t();
+        let (_, hi) = self.halves64(x);
+        let s = self.and_k(hi, 0x8000_0000);
+        let neg = self.cmp_k(op::I_NOT_EQUAL, s, 0);
+        let sign = self.qk(op::BITWISE_AND, x, 1 << 63);
+        let mag = self.qk(op::BITWISE_AND, x, !(1 << 63));
+        let e = self.qsk(op::SHIFT_RIGHT_LOGICAL, mag, 52);
+        let e = self.m.emit(op::U_CONVERT, u, &[e]);
+        let integral = self.cmp_k(op::U_GREATER_THAN_EQUAL, e, 1075);
+        let small = self.cmp_k(op::U_LESS_THAN, e, 1023);
+        let one = self.c64(0x3ff0_0000_0000_0000);
+        let z64 = self.c64(0);
+        let small_up = match dir {
+            0 => self.qbk(op::U_GREATER_THAN, mag, 0x3fe0_0000_0000_0000),
+            1 | 2 => {
+                let nz = self.qbk(op::I_NOT_EQUAL, mag, 0);
+                let side = if dir == 1 { neg } else { self.lnot(neg) };
+                self.land(nz, side)
+            }
+            _ => self.m.c_bool(false),
+        };
+        let small_mag = self.qsel(small_up, one, z64);
+        let fb = {
+            let k = self.m.c_u32(1075);
+            let d = self.m.emit(op::I_SUB, u, &[k, e]);
+            let k1 = self.m.c_u32(1);
+            let k52 = self.m.c_u32(52);
+            let d = self.ext(u, glsl::U_MAX, &[d, k1]);
+            self.ext(u, glsl::U_MIN, &[d, k52])
+        };
+        let k1 = self.c64(1);
+        let p = self.qs(op::SHIFT_LEFT_LOGICAL, k1, fb);
+        let low = self.q(op::I_SUB, p, k1);
+        let rem = self.q(op::BITWISE_AND, mag, low);
+        let all = self.c64(u64::MAX);
+        let keep = self.q(op::BITWISE_XOR, low, all);
+        let tr = self.q(op::BITWISE_AND, mag, keep);
+        let q = self.qs(op::SHIFT_RIGHT_LOGICAL, tr, fb);
+        let half = self.qsk(op::SHIFT_RIGHT_LOGICAL, p, 1);
+        let up = self.round_up(q, rem, half, neg, dir);
+        let inc = self.qsel(up, p, z64);
+        let mid_mag = self.q(op::I_ADD, tr, inc);
+        let m = self.qsel(small, small_mag, mid_mag);
+        let m = self.q(op::BITWISE_OR, m, sign);
+        self.qsel(integral, x, m)
+    }
+
+    /// The binary64 `x` rounded once to the destination of `size` bits by `mode` (0 to 3: nearest even, down, up,
+    /// toward zero); with `ftz` a binary16 or binary32 subnormal result is the signed zero. A binary16 result is
+    /// rounded to odd in binary32 first, which then rounds to binary16 as `x` itself would.
+    fn f64_to(&mut self, x: u32, size: u32, mode: u32, ftz: bool) -> u32 {
+        match size {
+            64 => x,
+            32 => {
+                let r = self.narrow(x, mode);
+                if !ftz {
+                    return r;
+                }
+                let ex = self.and_k(r, 0x7f80_0000);
+                let tiny = self.cmp_k(op::I_EQUAL, ex, 0);
+                let s = self.and_k(r, 0x8000_0000);
+                self.usel(tiny, s, r)
+            }
+            _ => {
+                let t = self.narrow(x, 3);
+                let back = self.widen(t);
+                let differs = self.qb(op::I_NOT_EQUAL, back, x);
+                let nan = self.nan64(x);
+                let num = self.lnot(nan);
+                let inexact = self.land(differs, num);
+                let odd = self.sh(op::BITWISE_OR, t, 1);
+                let t = self.usel(inexact, odd, t);
+                self.f32_to_f16(t, mode, ftz)
+            }
+        }
+    }
+
+    /// SAT on binary64 bits: a NaN and any value with the sign bit set are +0, values from 1 up are 1.
+    fn sat64(&mut self, x: u32) -> u32 {
+        let (_, hi) = self.halves64(x);
+        let s = self.and_k(hi, 0x8000_0000);
+        let neg = self.cmp_k(op::I_NOT_EQUAL, s, 0);
+        let nan = self.nan64(x);
+        let one = self.c64(0x3ff0_0000_0000_0000);
+        let big = self.qb(op::U_GREATER_THAN_EQUAL, x, one);
+        let v = self.qsel(big, one, x);
+        let zero = self.lor(neg, nan);
+        let z = self.c64(0);
+        self.qsel(zero, z, v)
+    }
+
+    /// SAT on binary16 bits: a NaN and any value with the sign bit set are +0, values from 1 up are 1.
+    fn half_sat(&mut self, h: u32) -> u32 {
+        let ab = self.and_k(h, 0x7fff);
+        let nan = self.cmp_k(op::U_GREATER_THAN, ab, 0x7c00);
+        let s = self.and_k(h, 0x8000);
+        let neg = self.cmp_k(op::I_NOT_EQUAL, s, 0);
+        let k = self.m.c_u32(0x3c00);
+        let u = self.u32t();
+        let v = self.ext(u, glsl::U_MIN, &[h, k]);
+        let zero = self.lor(nan, neg);
+        let z = self.m.c_u32(0);
+        self.usel(zero, z, v)
+    }
+
     fn c64(&mut self, v: u64) -> u32 {
         self.cap(CAP_INT64);
         self.m.c_u64(v)
