@@ -285,6 +285,36 @@ pub fn brx_cases(
     table_cases(insts, k, bank, None).map(|t| t.0)
 }
 
+/// Whether `x` may stand between two steps of a `BRX` table form whose later step reads `reg`: it transfers no
+/// control and writes at most one register, which is not `reg`. A compiler schedules unrelated arithmetic among the
+/// steps; a program that fell back to the dispatch loop for it made the NVIDIA compiler spend minutes on one
+/// pipeline.
+fn leaves_register(x: &Inst, reg: u64) -> bool {
+    let single = matches!(
+        x.op(),
+        Op::Mov
+            | Op::Fadd
+            | Op::Fmul
+            | Op::Ffma
+            | Op::Fmnmx
+            | Op::Iadd
+            | Op::Iadd3
+            | Op::Iscadd
+            | Op::Imnmx
+            | Op::Lop
+            | Op::Lop3
+            | Op::Shl
+            | Op::Shr
+            | Op::Sel
+            | Op::Xmad
+            | Op::Mufu
+    );
+    match x.op() {
+        Op::Nop | Op::Fsetp | Op::Isetp | Op::Psetp => true,
+        _ => single && x.get("Dest").is_some_and(|d| d != reg),
+    }
+}
+
 fn table_cases(
     insts: &[Option<Inst>],
     k: usize,
@@ -327,7 +357,7 @@ fn table_cases(
                 if x.op() == want && x.get("Dest") == Some(reg) {
                     return (x.guard() == Some((7, false))).then_some(x);
                 }
-                if x.op() != Op::Mov || x.get("Dest")? == reg {
+                if !leaves_register(x, reg) {
                     return None;
                 }
             }

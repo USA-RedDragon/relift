@@ -1092,8 +1092,8 @@ fn a_brx_accepts_zero_displacement_and_dispatches_bypassed_producers() {
 
 /// The table form with the clamp read from another register and moves of other registers between its steps
 /// (one after the load writes the index register): instructions 2 (`IMNMX R0, R7, 2`), 4, 5 and the `BRX` at 7
-/// through R5, base 0. Cases: instructions 8, 10 and 11. Only moves may stand between the steps, and none may
-/// write the register the next step reads.
+/// through R5, base 0. Cases: instructions 8, 10 and 11. Moves and other one-register arithmetic may stand between
+/// the steps, and none may write the register the next step reads.
 fn spread_table(mid: I) -> Vec<u8> {
     let imm = |op: Op, f: &[(&'static str, u64)]| I {
         src: Src::Imm,
@@ -1142,16 +1142,73 @@ fn a_brx_table_with_moves_between_its_steps_resolves() {
     relift_gpu_nv::translate::translate(&l).expect("translates");
     let p = Program::parse(&spread_table(mov(5, 3))).unwrap();
     assert_eq!(flow_with(&p.code, Some(&b)).unwrap().brx[&7], [8, 10, 11]);
-    for other in [mov(0, 3), i(Op::Nop, &[])] {
-        let p = Program::parse(&spread_table(other)).unwrap();
-        assert!(flow_with(&p.code, Some(&b)).unwrap().dispatch);
-    }
+    let p = Program::parse(&spread_table(mov(0, 3))).unwrap();
+    assert!(flow_with(&p.code, Some(&b)).unwrap().dispatch);
     let mut p = Program::parse(&spread_table(mov(9, 3))).unwrap();
     let at = offset(1) as usize;
     p.code[at..at + 8].copy_from_slice(&word(1, &to(Op::Bra, 3, &[T, P0])).to_le_bytes());
     assert!(
         flow_with(&p.code, Some(&b)).unwrap().dispatch,
         "a jump into the steps"
+    );
+}
+
+fn fmul(d: u64, guard: Option<u64>) -> I {
+    let mut f = vec![("Dest", d), ("SrcA", 1), ("SrcB", 2)];
+    f.extend(guard.map(|p| ("Pred", p)));
+    I {
+        src: Src::Reg,
+        ..i(Op::Fmul, &f)
+    }
+}
+
+/// `spread_table` with `x` in place of the move after the load (instruction 6, between the `LDC` into R5 and the
+/// `BRX`).
+fn after_load(x: &I) -> Program {
+    let mut p = Program::parse(&spread_table(mov(9, 3))).unwrap();
+    let at = offset(6) as usize;
+    p.code[at..at + 8].copy_from_slice(&word(6, x).to_le_bytes());
+    p
+}
+
+#[test]
+fn a_brx_table_with_unrelated_arithmetic_between_its_steps_resolves() {
+    use relift_gpu_sm53::lower::flow::flow_with;
+    let b = bank(&[88, 112, 120]);
+    let resolved = |p: &Program| {
+        let f = flow_with(&p.code, Some(&b)).expect("resolves");
+        assert!(!f.dispatch);
+        assert_eq!(f.brx.get(&7), Some(&vec![8, 10, 11]));
+        let l = relift_gpu_sm53::lower::program_with_bank(p, Some(&b)).expect("lowers");
+        relift_gpu_nv::translate::translate(&l).expect("translates");
+    };
+    for mid in [fmul(9, None), fmul(3, Some(0)), i(Op::Nop, &[])] {
+        resolved(&Program::parse(&spread_table(mid)).unwrap());
+    }
+    resolved(&after_load(&fmul(43, None)));
+    resolved(&after_load(&fmul(4, Some(0))));
+    let dispatches = |p: &Program| flow_with(&p.code, Some(&b)).unwrap().dispatch;
+    assert!(dispatches(
+        &Program::parse(&spread_table(fmul(0, None))).unwrap()
+    ));
+    assert!(dispatches(
+        &Program::parse(&spread_table(fmul(0, Some(0)))).unwrap()
+    ));
+    assert!(dispatches(&after_load(&fmul(5, None))));
+    assert!(dispatches(&after_load(&fmul(5, Some(0)))));
+    let wide = i(
+        Op::Ldc,
+        &[
+            ("Dest", 4),
+            ("SrcA", 255),
+            ("CbufSlot", 1),
+            ("CbufOffset", 0x40),
+            ("LsSize", 5),
+        ],
+    );
+    assert!(
+        dispatches(&after_load(&wide)),
+        "a load whose pair reaches R5"
     );
 }
 
