@@ -325,6 +325,145 @@ fn pixel_inputs_use_the_fragment_sample_builtins() {
     assert_eq!(classes, [1, 3]);
 }
 
+fn al2p(d: u64, a: u64, imm: u64, pred: u64) -> I {
+    i(
+        Op::Al2p,
+        &[("Dest", d), ("SrcA", a), ("Imm11", imm), ("DestPred", pred)],
+    )
+}
+
+fn isetp_p(d: u64, a: u64) -> I {
+    I {
+        src: Src::Reg,
+        ..i(
+            Op::Isetp,
+            &[
+                ("DestPred", d),
+                ("DestPredInv", 7),
+                ("SrcA", a),
+                ("SrcB", 255),
+                ("SrcPred", 7),
+                ("IComp", 2),
+            ],
+        )
+    }
+}
+
+const AL2P_READ: &str = "AL2P whose destination predicate the program may read";
+
+#[test]
+fn al2p_with_a_predicate_lowers_and_translates() {
+    let p = fragment(&[
+        al2p(0, 4, 0x80, 0),
+        al2p(7, 0, 0x84, 1),
+        al2p(1, 7, 0x84, 5),
+        i(Op::Exit, &[T]),
+    ]);
+    assert_eq!(
+        lowered(&p)[..3],
+        [
+            "IADD3 R0, R4, 0x80, RZ",
+            "IADD3 R7, R0, 0x84, RZ",
+            "IADD3 R1, R7, 0x84, RZ"
+        ]
+    );
+    translates(&p);
+}
+
+#[test]
+fn al2p_predicate_overwritten_on_every_path_lowers() {
+    let p = fragment(&[
+        al2p(1, 4, 0x80, 0),
+        to(Op::Bra, 4, &[T, ("Pred", 2)]),
+        isetp_p(0, 1),
+        to(Op::Bra, 5, &[T]),
+        isetp_p(0, 2),
+        i(Op::Exit, &[T, P0]),
+        i(Op::Exit, &[T]),
+    ]);
+    assert_eq!(lowered(&p)[0], "IADD3 R1, R4, 0x80, RZ");
+    translates(&p);
+}
+
+#[test]
+fn a_logic_operation_overwrites_the_predicate() {
+    let lop = I {
+        src: Src::Reg,
+        ..i(
+            Op::Lop,
+            &[
+                ("Dest", 9),
+                ("SrcA", 4),
+                ("SrcB", 6),
+                ("DestPred", 0),
+                ("PredicateOp", 3),
+            ],
+        )
+    };
+    let p = fragment(&[
+        al2p(1, 4, 0x80, 0),
+        lop,
+        i(Op::Exit, &[T, P0]),
+        i(Op::Exit, &[T]),
+    ]);
+    assert_eq!(lowered(&p)[0], "IADD3 R1, R4, 0x80, RZ");
+}
+
+#[test]
+fn al2p_predicate_read_on_some_path_stops() {
+    let guarded_read = fragment(&[al2p(1, 4, 0x80, 0), i(Op::Exit, &[T, P0])]);
+    assert_eq!(reasons(&guarded_read), [AL2P_READ]);
+    let one_path = fragment(&[
+        al2p(1, 4, 0x80, 0),
+        to(Op::Bra, 3, &[T, ("Pred", 2)]),
+        isetp_p(0, 1),
+        i(Op::Exit, &[T, P0]),
+        i(Op::Exit, &[T]),
+    ]);
+    assert_eq!(reasons(&one_path), [AL2P_READ]);
+    let guarded_write = fragment(&[
+        al2p(1, 4, 0x80, 0),
+        I {
+            fields: [isetp_p(0, 1).fields, vec![("Pred", 2)]].concat(),
+            ..isetp_p(0, 1)
+        },
+        i(Op::Exit, &[T, P0]),
+        i(Op::Exit, &[T]),
+    ]);
+    assert_eq!(reasons(&guarded_write), [AL2P_READ]);
+    let source = fragment(&[
+        al2p(1, 4, 0x80, 0),
+        I {
+            fields: [isetp_p(3, 1).fields, vec![("SrcPred", 0)]].concat(),
+            ..isetp_p(3, 1)
+        },
+        i(Op::Exit, &[T]),
+    ]);
+    assert_eq!(reasons(&source), [AL2P_READ]);
+}
+
+#[test]
+fn al2p_predicate_in_a_dispatch_program_follows_every_jump() {
+    let brx = || i(Op::Brx, &[("SrcA", 3), ("Pred", 2), T]);
+    let written = fragment(&[
+        al2p(1, 4, 0x80, 0),
+        isetp_p(0, 1),
+        brx(),
+        i(Op::Exit, &[T, P0]),
+        i(Op::Exit, &[T]),
+    ]);
+    assert!(flow(&written.code).unwrap().dispatch);
+    assert_eq!(lowered(&written)[0], "IADD3 R1, R4, 0x80, RZ");
+    let jumped = fragment(&[
+        al2p(1, 4, 0x80, 0),
+        brx(),
+        isetp_p(0, 1),
+        i(Op::Exit, &[T]),
+        i(Op::Exit, &[T, P0]),
+    ]);
+    assert_eq!(reasons(&jumped), [AL2P_READ]);
+}
+
 fn reasons(p: &Program) -> Vec<&'static str> {
     stops(p).iter().map(|s| s.reason).collect()
 }

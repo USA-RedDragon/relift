@@ -207,7 +207,7 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         }
         (Op::Hmul2 | Op::Hfma2, _) => return Some(half_product(i)),
         (Op::Hset2, _) => return Some(half_form(half_compare(i))),
-        (Op::Al2p | Op::Isberd | Op::Out, _) => geometry_io(i),
+        (Op::Al2p | Op::Isberd | Op::Out, _) => geometry_io(i, f),
         (Op::Pixld, _) => return Some(pixel_input(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::Imadsp, _) => return Some(imadsp(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::Vadd | Op::Vmad | Op::Vset | Op::Vabsdiff | Op::Vshl | Op::Vshr, _) => {
@@ -1639,14 +1639,16 @@ fn half_compare(i: &Inst) -> Res {
     Ok(p)
 }
 
-fn geometry_io(i: &Inst) -> Res {
+fn geometry_io(i: &Inst, fl: Option<&Flow>) -> Res {
     let d = reg(f(i, "Dest"));
     let ra = f(i, "SrcA");
     let a = reg(ra);
     match i.op() {
         Op::Al2p => {
-            if f(i, "DestPred") != PT || f(i, "AlSize") != 0 || f(i, "Aio") != 0 {
-                return Err("AL2P with predicate, output address or vector size");
+            if flow::undefined_predicate(i).is_some()
+                && !fl.is_some_and(|w| w.dead_preds.contains(&flow::index(i.at)))
+            {
+                return Err("AL2P whose destination predicate the program may read");
             }
             let mut p = inst(i, "IADD3");
             let off = sext(f(i, "Imm11"), 11) as u32;

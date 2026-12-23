@@ -126,6 +126,7 @@ fn program_in(
     let mut f = flow::flow_at(&p.code, bank, base).map_err(|s| vec![s])?;
     f.cc = Some(relift_gpu_nv::translate::pseudo::CC_C);
     (f.cc_tests, f.cc_znv) = flow::cc_reads(&p.code, &f.reached);
+    f.dead_preds = flow::dead_predicate_writes(&p.code, &f);
     if !f.selected.is_empty() {
         let top = f.selected.values().map(|(d, _)| *d).max();
         let base = flow::highest_register(&p.code) + 8;

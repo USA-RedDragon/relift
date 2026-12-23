@@ -103,6 +103,11 @@ pub struct Flow {
     pub push_slot: BTreeMap<usize, usize>,
     /// Per pop, each popped target with the targets still on the stack below it (see the nesting check).
     pub pop_rest: BTreeMap<usize, Vec<(usize, BTreeSet<usize>)>>,
+    /// Per reached instruction, the instructions control can go to next (none at an end).
+    pub succ: BTreeMap<usize, BTreeSet<usize>>,
+    /// The instructions whose predicate destination no path reads before an unguarded write or the end (see
+    /// [`dead_predicate_writes`]).
+    pub dead_preds: BTreeSet<usize>,
 }
 
 /// The highest predicate of P0 to P6 that no instruction of `code` names
@@ -477,7 +482,9 @@ pub(super) fn flow_at(code: &[u8], bank: Option<&[u8]>, base: Option<u32>) -> Re
         let modeled = i.get("Ccc").is_none_or(|c| cc_read(c).is_some());
         let guarded = guarded || !cc_t;
         let mut next = vec![(k + 1, stack.clone())];
+        f.succ.entry(k).or_default();
         if never {
+            f.succ.entry(k).or_default().insert(k + 1);
             work.extend(next);
             continue;
         }
@@ -627,6 +634,7 @@ pub(super) fn flow_at(code: &[u8], bank: Option<&[u8]>, base: Option<u32>) -> Re
             if t != k + 1 {
                 entries.insert(t);
             }
+            f.succ.entry(k).or_default().insert(t);
             work.push((t, s));
         }
     }
@@ -705,6 +713,156 @@ pub(super) fn flow_at(code: &[u8], bank: Option<&[u8]>, base: Option<u32>) -> Re
         f.lmem_token = isolated_lmem_token(&insts, &f.reached, code);
     }
     Ok(f)
+}
+
+/// The predicate an instruction of the attribute class writes whose value no source defines: `AL2P`'s
+/// destination predicate and, for `IPA.IDX`, the predicate field Mesa NAK encodes as a destination.
+pub fn undefined_predicate(i: &Inst) -> Option<u8> {
+    let p = match i.op() {
+        Op::Al2p => i.get("DestPred"),
+        Op::Ipa if i.get("Idx") == Some(1) => i.get("SrcPred"),
+        _ => None,
+    }?;
+    (p != 7).then_some(p as u8)
+}
+
+/// Whether `i` reads predicate `p`: as its guard, a predicate source, or (`P2R`, `VOTE`) every predicate.
+fn reads_predicate(i: &Inst, p: u8) -> bool {
+    if matches!(i.op(), Op::P2r) {
+        return true;
+    }
+    if i.guard().is_some_and(|g| g.0 == p) {
+        return true;
+    }
+    if undefined_predicate(i).is_some() {
+        return false;
+    }
+    ["SrcPred", "Src1Pred", "Src2Pred", "Ccpr"]
+        .iter()
+        .any(|f| i.get(f) == Some(u64::from(p)))
+}
+
+/// Whether `i` sets predicate `p` on every run: an unguarded compare, or a logic operation (Ryujinx's
+/// EmitLopPredWrite writes it for every predicate operation), with `p` as a destination, or an
+/// instruction of the attribute class with `p` as its undefined predicate (it overwrites it).
+fn writes_predicate(i: &Inst, p: u8) -> bool {
+    if i.guard().is_some_and(|g| g != (7, false)) {
+        return false;
+    }
+    if undefined_predicate(i) == Some(p) {
+        return true;
+    }
+    matches!(
+        i.op(),
+        Op::Isetp
+            | Op::Fsetp
+            | Op::Dsetp
+            | Op::Hsetp2
+            | Op::Psetp
+            | Op::Csetp
+            | Op::Vsetp
+            | Op::Lop
+            | Op::Lop3
+    ) && ["DestPred", "DestPredInv"]
+        .iter()
+        .any(|f| i.get(f) == Some(u64::from(p)))
+}
+
+/// Where control can go after each instruction of a program entered at any instruction (`dispatch`): the next
+/// instruction unless an unguarded `EXIT` or branch ends the path, a branch's or call's target, and every
+/// instruction after a pop or an indirect jump, whose targets the pass did not resolve.
+fn dispatch_succ(insts: &[Option<Inst>]) -> BTreeMap<usize, BTreeSet<usize>> {
+    let n = insts.len();
+    let mut succ = BTreeMap::new();
+    for (k, i) in insts.iter().enumerate() {
+        let Some(i) = i else {
+            succ.insert(k, BTreeSet::new());
+            continue;
+        };
+        let unguarded =
+            i.guard().is_none_or(|g| g == (7, false)) && i.get("Ccc").is_none_or(|c| c == CC_T);
+        let mut next: BTreeSet<usize> = BTreeSet::new();
+        let direct = match i.op() {
+            Op::Bra | Op::Cal if i.get("Ca") != Some(1) => branch_target(i.at, i.word),
+            _ => None,
+        };
+        match i.op() {
+            Op::Sync
+            | Op::Brk
+            | Op::Cont
+            | Op::Ret
+            | Op::Longjmp
+            | Op::Brx
+            | Op::Jmx
+            | Op::Jmp
+            | Op::Jcal => {
+                next.extend(0..n);
+            }
+            Op::Bra | Op::Cal => match direct {
+                Some(t) => {
+                    next.insert(t);
+                    if !(unguarded && i.op() == Op::Bra) {
+                        next.insert(k + 1);
+                    }
+                }
+                None => next.extend(0..n),
+            },
+            Op::Exit if unguarded && i.get("Ccc") != Some(CC_FCSM_TR) => {}
+            _ => {
+                next.insert(k + 1);
+            }
+        }
+        next.retain(|&t| t < n);
+        succ.insert(k, next);
+    }
+    succ
+}
+
+/// The reached instructions of `code` with an [`undefined_predicate`] that no path from them reads before an
+/// instruction sets it on every run or the program ends. Leaving such a predicate unwritten cannot change the
+/// program. In a program entered at any instruction (`dispatch`) the paths are those of [`dispatch_succ`].
+pub fn dead_predicate_writes(code: &[u8], f: &Flow) -> BTreeSet<usize> {
+    let insts: Vec<Option<Inst>> = slots(code).map(|s| Inst::decode(s.word, s.at)).collect();
+    let mut out = BTreeSet::new();
+    let owned;
+    let succ = if f.dispatch {
+        owned = dispatch_succ(&insts);
+        &owned
+    } else {
+        &f.succ
+    };
+    for (k, i) in insts.iter().enumerate() {
+        let (Some(i), true) = (i, f.reached.get(k).copied().unwrap_or(false)) else {
+            continue;
+        };
+        let Some(p) = undefined_predicate(i) else {
+            continue;
+        };
+        let mut seen = BTreeSet::new();
+        let mut work: Vec<usize> = succ.get(&k).into_iter().flatten().copied().collect();
+        let mut dead = true;
+        while let Some(j) = work.pop() {
+            if !seen.insert(j) {
+                continue;
+            }
+            let Some(Some(x)) = insts.get(j) else {
+                dead = false;
+                break;
+            };
+            if reads_predicate(x, p) {
+                dead = false;
+                break;
+            }
+            if writes_predicate(x, p) {
+                continue;
+            }
+            work.extend(succ.get(&j).into_iter().flatten().copied());
+        }
+        if dead {
+            out.insert(k);
+        }
+    }
+    out
 }
 
 /// Do not guess the initial base, address units, or its interaction with

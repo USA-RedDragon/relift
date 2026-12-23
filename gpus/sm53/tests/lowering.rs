@@ -44,7 +44,7 @@ fn a_program_names_each_form_that_stops_once() {
     let masked = 0x0100_0000_0007_0000u64;
     let mov = masked | 0xf000;
     let exit = 0xe300_0000_0007_000fu64;
-    let unchecked = maxwell(Op::Al2p, Src::None, &[]).word;
+    let unchecked = maxwell(Op::Isberd, Src::None, &[("O", 1)]).word;
     for w in [0u64, masked, mov, masked, unchecked, unchecked, exit, exit] {
         b.extend(w.to_le_bytes());
     }
@@ -55,11 +55,7 @@ fn a_program_names_each_form_that_stops_once() {
         names,
         [
             ("MOV", 8, "MOV32I with a lane mask other than 0xf"),
-            (
-                "AL2P",
-                40,
-                "AL2P with predicate, output address or vector size"
-            )
+            ("ISBERD", 40, "ISBERD other than map access")
         ]
     );
 }
@@ -771,6 +767,48 @@ fn checked_forms_lower_to_these_sm86_instructions() {
             ),
             "stop: ALD with a register in the attribute address",
         ),
+    ];
+    for (i, want) in cases {
+        assert_eq!(sm86_text(&lower(i)), *want, "{:016x}", i.word);
+    }
+}
+
+fn al2p(d: u64, a: u64, imm: u64, pred: u64, size: u64, out: u64) -> Inst {
+    maxwell(
+        Op::Al2p,
+        Src::None,
+        &[
+            ("Dest", d),
+            ("SrcA", a),
+            ("Imm11", imm),
+            ("DestPred", pred),
+            ("AlSize", size),
+            ("Aio", out),
+        ],
+    )
+}
+
+#[test]
+fn al2p_lowers_to_the_address_sum_in_every_form() {
+    const STOP: &str = "stop: AL2P whose destination predicate the program may read";
+    let cases: &[(Inst, &str)] = &[
+        (al2p(1, 4, 0x80, 7, 0, 0), "IADD3 R1, R4, 0x80, RZ"),
+        (al2p(0, 4, 0x80, 0, 0, 0), STOP),
+        (al2p(7, 0, 0x84, 1, 0, 0), STOP),
+        (al2p(1, 7, 0x84, 2, 0, 0), STOP),
+        (al2p(1, 7, 0x84, 3, 0, 0), STOP),
+        (al2p(1, 7, 0x84, 4, 0, 0), STOP),
+        (al2p(1, 7, 0x80, 5, 0, 0), STOP),
+        (al2p(1, 7, 0x84, 5, 0, 0), STOP),
+        (al2p(1, 7, 0x7fc, 0, 0, 0), STOP),
+        (al2p(1, 4, 0x80, 0, 1, 0), STOP),
+        (al2p(1, 4, 0x80, 0, 3, 0), STOP),
+        (al2p(1, 4, 0x80, 7, 0, 1), "IADD3 R1, R4, 0x80, RZ"),
+        (al2p(2, 3, 0x400, 6, 2, 1), STOP),
+        (al2p(1, 7, 0x7fc, 7, 0, 0), "IADD3 R1, R7, 0xfffffffc, RZ"),
+        (al2p(1, 4, 0x80, 7, 1, 0), "IADD3 R1, R4, 0x80, RZ"),
+        (al2p(1, 4, 0x80, 7, 3, 0), "IADD3 R1, R4, 0x80, RZ"),
+        (al2p(2, 3, 0x400, 7, 2, 1), "IADD3 R2, R3, 0xfffffc00, RZ"),
     ];
     for (i, want) in cases {
         assert_eq!(sm86_text(&lower(i)), *want, "{:016x}", i.word);

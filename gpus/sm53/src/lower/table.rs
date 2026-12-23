@@ -75,7 +75,7 @@ pub fn row(op: Op, src: Src) -> Row {
         },
         (Op::Al2p | Op::Isberd | Op::Out, _) => Row::Exact {
             to: "IADD3, ISBERD, OUT",
-            evidence: "Mesa NAK SM50 OpAL2P, OpIsberd and OpOut and SM53 nvdisasm: AL2P adds the signed 11-bit input attribute displacement to Ra in the logical attribute space (scalar with no predicate only). ISBERD is the primitive vertex map at Ra. OUT emits, cuts or does both with the handle in Ra. Register and constant-bank stream IDs select among four literal SPIR-V streams at run time.",
+            evidence: "Mesa NAK SM50 OpAL2P, OpIsberd and OpOut and SM53 nvdisasm: AL2P adds the signed 11-bit attribute displacement to Ra in the logical attribute space, for inputs and outputs (.O) and every vector size, as Ryujinx's Al2p and yuzu's attribute_memory_to_physical AL2P do. No source defines the destination predicate: Ryujinx decodes it and never writes it, yuzu does not decode it, Mesa NAK encodes it as no destination. So an AL2P with a destination predicate lowers only when no path reads that predicate before an unguarded compare (or the predicate field of an IPA.IDX, a destination to NAK) sets it, or the program ends (flow::dead_predicate_writes); otherwise it stops. In every census program the AL2P predicate is next named by the predicate field of the IPA.IDX after it, and that field is overwritten by an ISETP or the next IPA.IDX, or never named again, before any read. ISBERD is the primitive vertex map at Ra. OUT emits, cuts or does both with the handle in Ra. Register and constant-bank stream IDs select among four literal SPIR-V streams at run time.",
         },
         (Op::Imadsp, _) => Row::Pseudo {
             name: "IMADSP",
