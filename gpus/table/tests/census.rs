@@ -13,6 +13,8 @@ use relift_gpu_table::{ARCH_FILE, Arch, One, Programs, Translator, hex, sha256};
 
 #[path = "census/cache.rs"]
 mod cache;
+#[path = "census/half.rs"]
+mod half;
 #[path = "census/tex.rs"]
 mod tex;
 
@@ -92,7 +94,7 @@ const DEVICE: &str = r#"{"capabilities": {"device": {"extensions": {}, "features
 
 #[test]
 fn every_corpus_word_translates() {
-    let cases: Vec<Case> = [cache::cases(), tex::cases()]
+    let cases: Vec<Case> = [cache::cases(), tex::cases(), half::cases()]
         .into_iter()
         .flatten()
         .collect();
