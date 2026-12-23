@@ -191,6 +191,7 @@ static void unmap_module(ro_mapping *slot)
     }
     discard(m);
     release(slot->src, m->image_size);
+    rl_log(RL_LOG_INFO, "ldr:ro", "unloaded %s at 0x%llx", m->name, (unsigned long long)m->base);
     *slot = (ro_mapping){ 0 };
 }
 
