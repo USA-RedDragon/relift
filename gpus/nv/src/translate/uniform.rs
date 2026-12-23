@@ -473,13 +473,15 @@ fn global_load(m: &str) -> bool {
 fn exact_width(i: &Inst) -> Option<usize> {
     let w = if i.has("128") {
         4
+    } else if i.has("96") {
+        3
     } else if i.has("64") || i.has("WIDE") {
         2
     } else {
         1
     };
     match i.mnemonic {
-        "LDG" | "LD" | "LDC" | "ULDC" => Some(w),
+        "LDG" | "LD" | "LDC" | "ULDC" | "ALD" => Some(w),
         "IMAD" | "UIMAD" if i.has("WIDE") => Some(2),
         _ => None,
     }

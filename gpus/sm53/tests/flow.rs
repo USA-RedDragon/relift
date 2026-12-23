@@ -1277,3 +1277,160 @@ fn carved_brx_reaches_bundles_after_the_jump_without_a_push() {
         relift_gpu_nv::translate::translate(&l).expect("translates");
     }
 }
+
+#[test]
+fn a_single_attribute_load_keeps_the_offset_register_after_it() {
+    let ald = |size: u64| {
+        i(
+            Op::Ald,
+            &[
+                ("Dest", 7),
+                ("SrcA", 255),
+                ("SrcB", 255),
+                ("Imm11", 0x80),
+                ("AlSize", size),
+            ],
+        )
+    };
+    let tex = i(
+        Op::Tex,
+        &[
+            ("Dest", 4),
+            ("SrcA", 0),
+            ("SrcB", 9),
+            ("TidB", 0x10),
+            ("Dim", 2),
+            ("Aoffi", 1),
+            ("WMask", 1),
+            ("DestPred", 7),
+        ],
+    );
+    let p = |size| {
+        fragment(&[
+            mov(9, 0xffff_ffff),
+            mov(0, u64::from(0.25f32.to_bits())),
+            mov(1, u64::from(0.75f32.to_bits())),
+            ald(size),
+            I {
+                fields: tex.fields.clone(),
+                ..i(Op::Tex, &[])
+            },
+            i(Op::Exit, &[T]),
+        ])
+    };
+    translates(&p(0));
+    translates(&p(1));
+    let l = program(&p(2)).expect("lowers");
+    let e = relift_gpu_nv::translate::translate(&l)
+        .err()
+        .expect("ALD.96 writes R9");
+    assert!(format!("{e:?}").contains("TEX offsets not known"), "{e:?}");
+}
+
+fn spirv_ops(words: &[u32]) -> Vec<&[u32]> {
+    let mut out = Vec::new();
+    let mut k = 5;
+    while k < words.len() {
+        let n = ((words[k] >> 16) as usize).max(1);
+        out.push(&words[k..k + n]);
+        k += n;
+    }
+    out
+}
+
+#[test]
+fn run_time_texture_offsets_sample_with_their_own_constant_offset() {
+    let tex = |lod: u64| {
+        i(
+            Op::Tex,
+            &[
+                ("Dest", 4),
+                ("SrcA", 0),
+                ("SrcB", 9),
+                ("TidB", 0x10),
+                ("Dim", 2),
+                ("Lod", lod),
+                ("Aoffi", 1),
+                ("WMask", 1),
+                ("DestPred", 7),
+            ],
+        )
+    };
+    let p = |lod| {
+        fragment(&[
+            I {
+                src: Src::CBuf,
+                ..i(
+                    Op::Mov,
+                    &[
+                        ("Dest", 9),
+                        ("CbufSlot", 1),
+                        ("CbufOffset", 0x10),
+                        ("QuadMask", 0xf),
+                    ],
+                )
+            },
+            mov(0, u64::from(0.25f32.to_bits())),
+            mov(1, u64::from(0.75f32.to_bits())),
+            tex(lod),
+            i(Op::Exit, &[T]),
+        ])
+    };
+    let l = program(&p(0)).expect("lowers");
+    let e = relift_gpu_nv::translate::translate(&l)
+        .err()
+        .expect("an implicit LOD cannot sample in a switch");
+    assert!(format!("{e:?}").contains("implicit LOD"), "{e:?}");
+    let l = program(&p(1)).expect("lowers");
+    let s = relift_gpu_nv::translate::translate(&l).unwrap_or_else(|e| panic!("{e:?}"));
+    let ops = spirv_ops(&s.spirv);
+    let mut consts = std::collections::HashMap::new();
+    let mut pairs = std::collections::HashMap::new();
+    for o in &ops {
+        match o[0] & 0xffff {
+            43 => {
+                consts.insert(o[2], o[3] as i32);
+            }
+            44 if o.len() == 5 => {
+                pairs.insert(o[2], (o[3], o[4]));
+            }
+            _ => {}
+        }
+    }
+    let offset_of = |id: u32| {
+        let (x, y) = pairs[&id];
+        (consts[&x], consts[&y])
+    };
+    let field = |v: u32, k: u32| (((v >> (4 * k)) & 15) as i32) << 28 >> 28;
+    let mut switches = 0;
+    for (n, o) in ops.iter().enumerate() {
+        if o[0] & 0xffff != 251 {
+            continue;
+        }
+        let mut targets = vec![(0u32, o[2])];
+        targets.extend(o[3..].chunks(2).map(|c| (c[0], c[1])));
+        if targets.len() != 256 {
+            continue;
+        }
+        switches += 1;
+        let mut seen = std::collections::BTreeSet::new();
+        for (v, label) in targets {
+            let at = ops[n..]
+                .iter()
+                .position(|x| x[0] & 0xffff == 248 && x[1] == label)
+                .expect("the case block")
+                + n;
+            let sample = ops[at..]
+                .iter()
+                .find(|x| x[0] & 0xffff == 88)
+                .expect("a sample in the case");
+            let mask_at = 5;
+            assert_eq!(sample[mask_at] & 8, 8, "ConstOffset");
+            let off = sample[mask_at + 1 + usize::from(sample[mask_at] & 2 != 0)];
+            assert_eq!(offset_of(off), (field(v, 0), field(v, 1)), "case {v:#x}");
+            seen.insert(v);
+        }
+        assert_eq!(seen.len(), 256);
+    }
+    assert!(switches >= 1, "a switch over the 256 offsets");
+}

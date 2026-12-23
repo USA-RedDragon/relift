@@ -13,6 +13,8 @@ use relift_gpu_table::{ARCH_FILE, Arch, One, Programs, Translator, hex, sha256};
 
 #[path = "census/cache.rs"]
 mod cache;
+#[path = "census/tex.rs"]
+mod tex;
 
 /// The stage a corpus program is carved for (its program header).
 #[derive(Clone, Copy, Debug)]
@@ -90,7 +92,10 @@ const DEVICE: &str = r#"{"capabilities": {"device": {"extensions": {}, "features
 
 #[test]
 fn every_corpus_word_translates() {
-    let cases: Vec<Case> = [cache::cases()].into_iter().flatten().collect();
+    let cases: Vec<Case> = [cache::cases(), tex::cases()]
+        .into_iter()
+        .flatten()
+        .collect();
     assert!(!cases.is_empty());
     let d = scratch();
     relift_cache::write_if_changed(&d.join(ARCH_FILE), Arch::Sm53.name().as_bytes()).unwrap();

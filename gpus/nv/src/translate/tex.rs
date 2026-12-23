@@ -2076,6 +2076,44 @@ impl Ctx {
         self.m.c_composite(t, &parts)
     }
 
+    /// An explicit-LOD sample `opc` of type `ty` with the operands `a`, whose operand at `at` is the constant
+    /// offset, for the run-time offsets of `off` (`n` signed 4-bit fields from bit 0): a switch on the fields with
+    /// one case per value, each sampling with that value as its constant offset, so every invocation samples with
+    /// exactly its own offsets (SPIR-V's ConstOffset must be a constant).
+    fn sample_each_offset(
+        &mut self,
+        opc: u16,
+        ty: u32,
+        a: &[u32],
+        at: usize,
+        off: u32,
+        n: usize,
+    ) -> u32 {
+        let cases = 1u32 << (4 * n);
+        let sel = self.tx_opk(op::BITWISE_AND, off, cases - 1);
+        let merge = self.m.id();
+        let labels: Vec<u32> = (0..cases).map(|_| self.m.id()).collect();
+        let mut sw = vec![sel, labels[0]];
+        for v in 1..cases {
+            sw.push(v);
+            sw.push(labels[v as usize]);
+        }
+        self.m.emit_void(op::SELECTION_MERGE, &[merge, 0]);
+        self.m.emit_void(op::SWITCH, &sw);
+        let mut phi = Vec::new();
+        for v in 0..cases {
+            let l = labels[v as usize];
+            self.m.emit_void(op::LABEL, &[l]);
+            let mut a = a.to_vec();
+            a[at] = self.const_offset(v, n, 4);
+            let r = self.m.emit(opc, ty, &a);
+            self.m.emit_void(op::BRANCH, &[merge]);
+            phi.extend([r, l]);
+        }
+        self.m.emit_void(op::LABEL, &[merge]);
+        self.m.emit(op::PHI, ty, &phi)
+    }
+
     /// Run-time texel offsets: `bits`-bit signed fields of `v` from bit
     /// `at`.
     fn dyn_offsets(&mut self, v: u32, n: usize, bits: u32, at: u32) -> Vec<u32> {
@@ -2379,10 +2417,18 @@ fn tex(c: &mut Ctx) -> Res<()> {
         base_bias = lod == 2;
     }
     let konst = if aoffi {
-        match c.known_offset(s.reg(Slot::Off), d, 4, 0) {
-            Some(k) => Some(k),
-            None => return bad("TEX offsets not known at translation"),
+        c.known_offset(s.reg(Slot::Off), d, 4, 0)
+    } else {
+        None
+    };
+    let dyn_off = if aoffi && konst.is_none() {
+        if implicit {
+            return bad("TEX offsets not known at translation with an implicit LOD");
         }
+        if d.offsets() > 2 {
+            return bad("TEX offsets not known at translation in three dimensions");
+        }
+        Some(s.get(Slot::Off)?)
     } else {
         None
     };
@@ -2421,7 +2467,7 @@ fn tex(c: &mut Ctx) -> Res<()> {
         mask |= 2;
         args.push((l, f32t));
     }
-    if konst.is_some() {
+    if konst.is_some() || dyn_off.is_some() {
         mask |= 8;
     }
     if implicit && lc {
@@ -2434,8 +2480,20 @@ fn tex(c: &mut Ctx) -> Res<()> {
     if let Some(r) = dref {
         args.push((r, f32t));
     }
-    let tag = format!("TEX {d:?} {mask} {nu} {konst:?} {dc} {implicit}");
+    if let Some(o) = dyn_off {
+        let u = c.u32t();
+        args.push((o, u));
+    }
+    let noff = d.offsets();
+    let tag = format!(
+        "TEX {d:?} {mask} {nu} {konst:?} {dc} {implicit} {}",
+        dyn_off.is_some()
+    );
     let v = c.kinded(key, !dc, tag, &args, &|c, k, p| {
+        let (p, off) = match dyn_off {
+            Some(_) => (&p[..p.len() - 1], p.last().copied()),
+            None => (p, None),
+        };
         let smp = c.sampler(k, p[0], nu);
         let (si, image) = c.sampled_with(k, d, p[0], nu, smp);
         let mut a = vec![si, p[1]];
@@ -2447,8 +2505,9 @@ fn tex(c: &mut Ctx) -> Res<()> {
         if mask & 2 != 0 {
             ops.extend(rest.next());
         }
+        let at_off = (mask & 8 != 0).then_some(ops.len());
         if mask & 8 != 0 {
-            ops.extend(konst);
+            ops.extend(konst.or(Some(0)));
         }
         if mask & 0x80 != 0 {
             ops.extend(rest.next());
@@ -2456,6 +2515,7 @@ fn tex(c: &mut Ctx) -> Res<()> {
         if dc {
             a.extend(rest.next());
         }
+        let at_off = at_off.map(|k| a.len() + 1 + k);
         if mask != 0 {
             a.push(mask);
             a.extend(ops);
@@ -2466,15 +2526,21 @@ fn tex(c: &mut Ctx) -> Res<()> {
             (true, true) => op::IMAGE_SAMPLE_DREF_IMPLICIT_LOD,
             (true, false) => op::IMAGE_SAMPLE_DREF_EXPLICIT_LOD,
         };
+        let rt = if dc {
+            c.f32t()
+        } else {
+            let st = c.sampled_type(k);
+            c.m.t_vec(st, 4)
+        };
+        let r = match (off, at_off) {
+            (Some(o), Some(at)) => c.sample_each_offset(opc, rt, &a, at, o, noff),
+            _ => c.m.emit(opc, rt, &a),
+        };
         if dc {
-            let f = c.f32t();
-            let r = c.m.emit(opc, f, &a);
             let v4 = c.f4_from_scalar(r);
             Ok(c.texel_bits(v4, Kind::Float))
         } else {
-            let st = c.sampled_type(k);
-            let t = c.m.t_vec(st, 4);
-            let mut r = c.m.emit(opc, t, &a);
+            let mut r = r;
             if c.host.rdna_exact
                 && k == Kind::Float
                 && d == Dim::D2
