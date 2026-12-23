@@ -894,6 +894,18 @@ fn f2f(c: &mut Ctx, i: &Inst) -> Res<()> {
             let r = c.f16_to_f32(h, ftz);
             c.store_dst(&i.ops[0], r)
         }
+        ["F16", "F16"] => {
+            let h = pick(c, v, m.swz, 16, false)?;
+            let h = if m.abs { c.and_k(h, 0x7fff) } else { h };
+            let h = if m.neg {
+                c.sh(op::BITWISE_XOR, h, 0x8000)
+            } else {
+                h
+            };
+            let w = c.f16_to_f32(h, ftz);
+            let r = c.f32_to_f16(w, 0, ftz);
+            c.store_dst(&i.ops[0], r)
+        }
         t => bad(format!("F2F {t:?}")),
     }
 }

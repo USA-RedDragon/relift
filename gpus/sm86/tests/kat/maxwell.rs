@@ -3814,3 +3814,217 @@ fn maxwell_hfma2_of_halves_writes_one_f32() {
         }
     }
 }
+
+/// Every binary16 value's edges for the conversion rows: zeros, subnormals, halfway and integral values, the
+/// largest finite, infinities and NaNs, each in the low half of R5 with a different high half and the other way
+/// round.
+fn conversion_rows() -> Vec<[u32; 4]> {
+    let halves = [
+        0u32, 0x8000, 0x0001, 0x8001, 0x03ff, 0x0400, 0x3800, 0xb800, 0x3c00, 0xbc00, 0x3e00,
+        0xbe00, 0x4100, 0xc100, 0x3bff, 0xbbff, 0x6400, 0x7bff, 0xfbff, 0x7c00, 0xfc00, 0x7e00,
+        0xfe01, 0x7c01, 0x4a00, 0xca00,
+    ];
+    let mut v = Vec::new();
+    for (k, &h) in halves.iter().enumerate() {
+        let other = halves[(k * 7 + 3) % halves.len()];
+        v.push([0, h | (other << 16), 0, 0]);
+        v.push([0, other | (h << 16), 0, 0]);
+    }
+    v
+}
+
+/// The binary16 nearest `x` (binary32 bits) under the rounding `mode` (0 nearest even, 1 down, 2 up, 3 toward zero):
+/// a NaN is `0x7fff`, an infinity stays, a finite overflow is infinity or the largest finite as the mode rounds it.
+fn f32_to_half_mode(x: u32, mode: u32) -> u32 {
+    let s = (x >> 16) & 0x8000;
+    let a = x & 0x7fff_ffff;
+    if a > 0x7f80_0000 {
+        return 0x7fff;
+    }
+    if a == 0x7f80_0000 {
+        return s | 0x7c00;
+    }
+    let neg = s != 0;
+    let away = match mode {
+        1 => neg,
+        2 => !neg,
+        _ => false,
+    };
+    let v = f64::from(f32::from_bits(a));
+    let exp = |v: f64| ((v.to_bits() >> 52) as i32) - 1023;
+    let e = if v < 2f64.powi(-14) { -14 } else { exp(v) };
+    let ulp = 2f64.powi(e - 10);
+    let t = v / ulp;
+    let r = match mode {
+        0 => t.round_ties_even(),
+        _ if away => t.ceil(),
+        _ => t.trunc(),
+    } * ulp;
+    if r >= 65536.0 || (mode == 0 && r >= 65520.0) {
+        return s | if mode == 0 || away { 0x7c00 } else { 0x7bff };
+    }
+    s | f32_to_half((r as f32).to_bits(), false)
+}
+
+/// F2F of F16 to F16: with an integer rounding SM86 FRND.F16 of the selected half, else the half itself with its
+/// sign modifiers (a NaN canonical, with .FTZ a subnormal the signed zero); the high half of the result is zero
+/// (Ryujinx's EmitF2F and WriteFP).
+#[test]
+fn maxwell_f2f_rounds_and_copies_halves() {
+    for (mode, sh, ftz, abs, neg) in [
+        (5u64, 0u64, 0u64, 0u64, 0u64),
+        (5, 1, 0, 0, 0),
+        (5, 0, 1, 0, 1),
+        (4, 1, 0, 1, 0),
+        (6, 0, 0, 0, 1),
+        (7, 1, 1, 1, 1),
+        (0, 0, 0, 1, 0),
+        (0, 1, 0, 1, 0),
+        (0, 0, 1, 0, 1),
+        (2, 1, 0, 0, 0),
+    ] {
+        let i = maxwell(
+            Op::F2f,
+            Src::Reg,
+            &[
+                ("Dest", 12),
+                ("SrcB", 5),
+                ("SrcFmt", 1),
+                ("DstFmt", 1),
+                ("RoundMode", mode),
+                ("Sh", sh),
+                ("Ftz", ftz),
+                ("AbsB", abs),
+                ("NegB", neg),
+            ],
+        );
+        let m = module(&[ok(lower(&i))]);
+        for r in conversion_rows() {
+            let mut h = if sh != 0 { r[1] >> 16 } else { r[1] & 0xffff };
+            if abs != 0 {
+                h &= 0x7fff;
+            }
+            if neg != 0 {
+                h ^= 0x8000;
+            }
+            if ftz != 0 && h & 0x7c00 == 0 {
+                h &= 0x8000;
+            }
+            let x = half_to_f32(h as u16);
+            let y = match mode {
+                4 => x.round_ties_even(),
+                5 => x.floor(),
+                6 => x.ceil(),
+                7 => x.trunc(),
+                _ => x,
+            };
+            let want = if h & 0x7fff > 0x7c00 {
+                0x7fff
+            } else {
+                f32_to_half(y.to_bits(), false)
+            };
+            assert_eq!(run(&m, r), want, "F2F mode {mode} sh {sh} on {:08x}", r[1]);
+        }
+    }
+}
+
+/// F2F between F16 and F32: the selected half widened exactly, or a binary32 rounded to binary16 by the float
+/// rounding into the low half.
+#[test]
+fn maxwell_f2f_converts_between_f16_and_f32() {
+    for (sh, ftz, neg) in [(0u64, 0u64, 0u64), (1, 0, 1), (0, 1, 0)] {
+        let i = maxwell(
+            Op::F2f,
+            Src::Reg,
+            &[
+                ("Dest", 12),
+                ("SrcB", 5),
+                ("SrcFmt", 1),
+                ("DstFmt", 2),
+                ("Sh", sh),
+                ("Ftz", ftz),
+                ("NegB", neg),
+            ],
+        );
+        let m = module(&[ok(lower(&i))]);
+        for r in conversion_rows() {
+            let h = if sh != 0 { r[1] >> 16 } else { r[1] & 0xffff };
+            let want = half_lanes(h, 0, neg != 0, false, ftz != 0)[0];
+            assert_eq!(run(&m, r), want, "F2F.F32.F16 sh {sh} on {:08x}", r[1]);
+        }
+    }
+    for (mode, abs) in [(0u64, 0u64), (1, 0), (2, 1), (3, 0)] {
+        let i = maxwell(
+            Op::F2f,
+            Src::Reg,
+            &[
+                ("Dest", 12),
+                ("SrcB", 6),
+                ("SrcFmt", 2),
+                ("DstFmt", 1),
+                ("RoundMode", mode),
+                ("AbsB", abs),
+            ],
+        );
+        let m = module(&[ok(lower(&i))]);
+        for r in half_rows() {
+            let x = if abs != 0 { r[2] & 0x7fff_ffff } else { r[2] };
+            let want = f32_to_half_mode(x, mode as u32);
+            assert_eq!(run(&m, r), want, "F2F.F16.F32 mode {mode} on {:08x}", r[2]);
+        }
+    }
+}
+
+/// F2I from F16: the selected half rounded by the mode, a NaN 0, clamped to the destination's range (Ryujinx's
+/// EmitF2I clamps a 16-bit result).
+#[test]
+fn maxwell_f2i_converts_a_half() {
+    for (dst, mode, sh, neg) in [
+        (1u64, 0u64, 0u64, 0u64),
+        (1, 1, 1, 0),
+        (5, 2, 0, 1),
+        (6, 3, 1, 0),
+        (2, 0, 0, 1),
+    ] {
+        let i = maxwell(
+            Op::F2i,
+            Src::Reg,
+            &[
+                ("Dest", 12),
+                ("SrcB", 5),
+                ("SrcFmt", 1),
+                ("IDstFmt", dst),
+                ("RoundMode", mode),
+                ("Sh", sh),
+                ("NegB", neg),
+            ],
+        );
+        let m = module(&[ok(lower(&i))]);
+        let (signed, size) = (dst & 4 != 0, [8u32, 16, 32, 64][dst as usize & 3]);
+        let (lo, hi) = if signed {
+            (
+                -(2f64.powi(size as i32 - 1)),
+                2f64.powi(size as i32 - 1) - 1.0,
+            )
+        } else {
+            (0.0, 2f64.powi(size as i32) - 1.0)
+        };
+        for r in conversion_rows() {
+            let h = (if sh != 0 { r[1] >> 16 } else { r[1] & 0xffff })
+                ^ if neg != 0 { 0x8000 } else { 0 };
+            let x = f64::from(half_to_f32(h as u16));
+            let y = match mode {
+                0 => x.round_ties_even(),
+                1 => x.floor(),
+                2 => x.ceil(),
+                _ => x.trunc(),
+            };
+            let want = if x.is_nan() {
+                0
+            } else {
+                y.clamp(lo, hi) as i64 as u32
+            };
+            assert_eq!(run(&m, r), want, "F2I {dst} mode {mode} on {:08x}", r[1]);
+        }
+    }
+}

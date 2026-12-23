@@ -1375,7 +1375,7 @@ fn compare_and_conversion_forms_lower_by_their_fields() {
                 Src::Reg,
                 &[("Dest", 1), ("SrcB", 2), ("SrcFmt", 3), ("IDstFmt", 6)],
             ),
-            "stop: F2I from F16 or F64",
+            "stop: F2I from F64",
         ),
         (
             maxwell(
@@ -1398,7 +1398,7 @@ fn compare_and_conversion_forms_lower_by_their_fields() {
                 Src::Reg,
                 &[("Dest", 1), ("SrcB", 2), ("SrcFmt", 1), ("DstFmt", 2)],
             ),
-            "stop: F2F between formats",
+            "F2F.F32.F16 R1, R2.H0",
         ),
         (
             maxwell(
@@ -2662,6 +2662,129 @@ fn half_products_merge_and_flush_to_zero_products() {
                 ],
             ),
             "pseudo HFMA2.CBUF_F32.F32 R1, R2.H0_H0, R3.H1_H1, R4.H0_H0",
+        ),
+    ];
+    for (i, want) in cases {
+        assert_eq!(sm86_text(&lower(i)), *want, "{:016x}", i.word);
+    }
+}
+
+/// F2F between formats and from F16 to F16, and F2I from F16: the half source is the low or (with .SH) the high half
+/// of the register; an integer rounding of F16 to F16 is SM86 FRND.F16, a plain F16 to F16 the pseudo-instruction
+/// F2F.F16.F16 (sign modifiers, a NaN canonical); conversions between F16, F32 and F64 keep the float rounding.
+#[test]
+fn conversions_between_float_formats() {
+    let f2f = |fields: &[(&str, u64)]| {
+        maxwell(
+            Op::F2f,
+            Src::Reg,
+            &[&[("Dest", 1), ("SrcB", 2)], fields].concat(),
+        )
+    };
+    let cases: &[(Inst, &str)] = &[
+        (
+            f2f(&[("SrcFmt", 1), ("DstFmt", 1), ("RoundMode", 5)]),
+            "FRND.F16.FLOOR R1, R2.H0",
+        ),
+        (
+            f2f(&[
+                ("SrcFmt", 1),
+                ("DstFmt", 1),
+                ("RoundMode", 5),
+                ("Sh", 1),
+                ("Ftz", 1),
+            ]),
+            "FRND.FTZ.F16.FLOOR R1, R2.H1",
+        ),
+        (
+            f2f(&[("SrcFmt", 1), ("DstFmt", 1), ("AbsB", 1)]),
+            "pseudo F2F.F16.F16 R1, |R2.H0|",
+        ),
+        (
+            f2f(&[
+                ("SrcFmt", 1),
+                ("DstFmt", 1),
+                ("AbsB", 1),
+                ("Sh", 1),
+                ("NegB", 1),
+            ]),
+            "pseudo F2F.F16.F16 R1, -|R2.H1|",
+        ),
+        (
+            f2f(&[
+                ("SrcFmt", 1),
+                ("DstFmt", 2),
+                ("Sh", 1),
+                ("Ftz", 1),
+                ("NegB", 1),
+            ]),
+            "F2F.FTZ.F32.F16 R1, -R2.H1",
+        ),
+        (
+            f2f(&[("SrcFmt", 2), ("DstFmt", 1), ("RoundMode", 3), ("AbsB", 1)]),
+            "F2F.F16.F32.RZ R1, |R2|",
+        ),
+        (
+            f2f(&[("SrcFmt", 2), ("DstFmt", 3), ("NegB", 1)]),
+            "F2F.F64.F32 R1, -R2",
+        ),
+        (
+            f2f(&[("SrcFmt", 3), ("DstFmt", 2), ("RoundMode", 2)]),
+            "F2F.F32.F64.RP R1, R2",
+        ),
+        (
+            f2f(&[("SrcFmt", 1), ("DstFmt", 1), ("RoundMode", 5), ("Sat", 1)]),
+            "stop: F2F to or from F16 or F64 with .SAT",
+        ),
+        (
+            f2f(&[("SrcFmt", 1), ("DstFmt", 3)]),
+            "stop: F2F between F16 and F64",
+        ),
+        (
+            f2f(&[("SrcFmt", 1), ("DstFmt", 2), ("RoundMode", 5)]),
+            "stop: F2F between formats with an integer rounding",
+        ),
+        (
+            f2f(&[("SrcFmt", 2), ("DstFmt", 3), ("Ftz", 1)]),
+            "stop: F2F between F32 and F64 with .FTZ",
+        ),
+        (
+            maxwell(
+                Op::F2i,
+                Src::Reg,
+                &[("Dest", 1), ("SrcB", 2), ("SrcFmt", 1), ("IDstFmt", 1)],
+            ),
+            "F2I.U16.F16.NTZ R1, R2.H0",
+        ),
+        (
+            maxwell(
+                Op::F2i,
+                Src::Reg,
+                &[
+                    ("Dest", 1),
+                    ("SrcB", 2),
+                    ("SrcFmt", 1),
+                    ("IDstFmt", 6),
+                    ("Sh", 1),
+                    ("RoundMode", 3),
+                    ("NegB", 1),
+                ],
+            ),
+            "F2I.F16.TRUNC.NTZ R1, -R2.H1",
+        ),
+        (
+            maxwell(
+                Op::F2i,
+                Src::Reg,
+                &[
+                    ("Dest", 1),
+                    ("SrcB", 2),
+                    ("SrcFmt", 1),
+                    ("IDstFmt", 1),
+                    ("Ftz", 1),
+                ],
+            ),
+            "stop: F2I from F16 with .FTZ",
         ),
     ];
     for (i, want) in cases {

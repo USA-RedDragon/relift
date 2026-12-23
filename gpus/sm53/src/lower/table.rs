@@ -707,20 +707,32 @@ pub fn row(op: Op, src: Src) -> Row {
                        word sets .NTZ, which ptxas adds for PTX's cvt (NaN to 0) on SM70 and \
                        later, while Maxwell's F2I has no such bit (envydis, Mesa NAK's SM50 \
                        encoder) and is taken to give 0 itself (inferred, \
-                       s2-console-questions). F16 and F64 sources and the condition code \
-                       stop. Operands equal envydis on every census word",
+                       s2-console-questions). An F16 source is the register's low half, or its \
+                       high half with .SH (Ryujinx's UnpackReg), SM86 F2I.F16 with the half \
+                       selected; Ryujinx clamps the converted half to a 16-bit destination's \
+                       range (f2i_f16 and Maxwell known answers). F64 sources, .FTZ with F16 and \
+                       the condition code stop. Operands equal envydis on every census word",
         },
         (Op::F2f, _) => Row::Split {
-            to: "FRND",
-            pseudo: "FRND.SAT",
+            to: "FRND, FRND.F16, F2F",
+            pseudo: "FRND.SAT, F2F.F16.F16",
             evidence: "F2F.F32.F32 with an integer rounding (nearest even, floor, ceiling, \
                        toward zero) is SM86 FRND with the same rounding, .FTZ and operand \
                        .NEG and .ABS (frnd known answers); Ryujinx's F2f rounds the same way. \
                        .SAT is the pseudo-instruction FRND.SAT: Ryujinx saturates the rounded \
                        result (FPSaturate after the round), the clamp of every saturating float \
-                       result (NaN to 0). Conversions between formats, F32 to F32 without an \
-                       integer rounding and the condition code stop. Operands equal envydis on \
-                       every census word",
+                       result (NaN to 0). F16 sources are the low half, or the high half with \
+                       .SH, and an F16 result fills the low half with the high half zero \
+                       (Ryujinx's UnpackReg and WriteFP). F16 to F16 with an integer rounding is \
+                       SM86 FRND.F16 (exact: an integral binary16 is representable); without one \
+                       Ryujinx only applies the sign modifiers, the pseudo-instruction \
+                       F2F.F16.F16 (a NaN canonical, .FTZ flushes a subnormal). F16 to F32 \
+                       (exact), F32 to F16 and F64 to F32 with the float rounding (RN, RM, RP, \
+                       RZ) and F32 to F64 are SM86 F2F (Maxwell known answers for the half \
+                       conversions); Ryujinx always rounds to nearest. .SAT outside F32 to F32, \
+                       an integer rounding between formats, F16 with F64, .FTZ with F64, F32 \
+                       to F32 without an integer rounding and the condition code stop. Operands \
+                       equal envydis on every census word",
         },
         (Op::Ast, _) => Row::Exact {
             to: "AST",
