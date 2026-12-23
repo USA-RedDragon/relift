@@ -592,8 +592,11 @@ pub fn row(op: Op, src: Src) -> Row {
                        1.0, or -1.0 where the draw negates Y (the 3D window origin's NegateY, \
                        Ryujinx's YControl; NVN sets it for the lower-left window origin mode; \
                        yuzu's EmitYDirection), a specialization constant the runtime sets from \
-                       the device's origin mode (Ryujinx itself reads 1.0, a TODO). Other \
-                       special registers stop",
+                       the device's origin mode (Ryujinx itself reads 1.0, a TODO). \
+                       SR_THREAD_KILL (0x13) is S2R SR_THREAD_KILL: all ones in a helper \
+                       invocation and zero elsewhere, Ryujinx's ThreadKill \
+                       (gl_HelperInvocation, true as -1; 0 outside a fragment program), the \
+                       SPIR-V OpIsHelperInvocationEXT. Other special registers stop",
         },
         (Op::Vote, _) => Row::Exact {
             to: "VOTE",

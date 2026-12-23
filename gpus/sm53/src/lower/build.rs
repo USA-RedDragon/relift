@@ -3519,6 +3519,7 @@ const Y_DIRECTION_SR: u64 = 0x12;
 
 /// The SM86 name of a shared Maxwell special register: graphics invocation identifiers, the lane, the thread
 /// and workgroup ids, and the lane masks. A warp is 32 lanes on both, so the lane id and masks are the same bits.
+/// `SR_THREAD_KILL` (19, Ryujinx's `ThreadKill`) is all ones in a helper invocation and zero elsewhere.
 fn sreg86(n: u64) -> Option<&'static str> {
     Some(match n {
         0 => "SR_LANEID",
@@ -3535,6 +3536,7 @@ fn sreg86(n: u64) -> Option<&'static str> {
         58 => "SR_LEMASK",
         59 => "SR_GTMASK",
         60 => "SR_GEMASK",
+        19 => "SR_THREAD_KILL",
         _ => return None,
     })
 }

@@ -4694,3 +4694,14 @@ fn maxwell_f2i_flushes_a_subnormal_half() {
         }
     }
 }
+
+/// `SR_THREAD_KILL` outside a fragment program is zero (Ryujinx's `ThreadKill`); a compute invocation is never a
+/// helper.
+#[test]
+fn maxwell_thread_kill_is_zero_outside_a_fragment_program() {
+    let i = maxwell(Op::S2r, Src::None, &[("Dest", 12), ("SReg", 19)]);
+    let m = module(&[ok(lower(&i))]);
+    for r in int_rows().into_iter().take(8) {
+        assert_eq!(run(&m, r), 0);
+    }
+}

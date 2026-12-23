@@ -17,6 +17,8 @@ mod attr;
 mod cache;
 #[path = "census/half.rs"]
 mod half;
+#[path = "census/sreg.rs"]
+mod sreg;
 #[path = "census/tex.rs"]
 mod tex;
 
@@ -96,10 +98,16 @@ const DEVICE: &str = r#"{"capabilities": {"device": {"extensions": {}, "features
 
 #[test]
 fn every_corpus_word_translates() {
-    let cases: Vec<Case> = [cache::cases(), tex::cases(), half::cases(), attr::cases()]
-        .into_iter()
-        .flatten()
-        .collect();
+    let cases: Vec<Case> = [
+        cache::cases(),
+        tex::cases(),
+        half::cases(),
+        attr::cases(),
+        sreg::cases(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     assert!(!cases.is_empty());
     let d = scratch();
     relift_cache::write_if_changed(&d.join(ARCH_FILE), Arch::Sm53.name().as_bytes()).unwrap();

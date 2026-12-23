@@ -1371,6 +1371,10 @@ fn compare_and_conversion_forms_lower_by_their_fields() {
             "MOV R3, 0x3f800000",
         ),
         (
+            maxwell(Op::S2r, Src::None, &[("Dest", 3), ("SReg", 19)]),
+            "S2R R3, SR_THREAD_KILL",
+        ),
+        (
             maxwell(Op::S2r, Src::None, &[("Dest", 3), ("SReg", 1)]),
             "stop: S2R of a special register no draw value is known for",
         ),

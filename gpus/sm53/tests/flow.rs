@@ -1685,3 +1685,28 @@ fn run_time_texture_offsets_sample_with_their_own_constant_offset() {
     }
     assert!(switches >= 1, "a switch over the 256 offsets");
 }
+
+#[test]
+fn thread_kill_reads_whether_the_invocation_is_a_helper() {
+    let s2r = |d: u64| i(Op::S2r, &[("Dest", d), ("SReg", 19)]);
+    let p = fragment(&[s2r(0), i(Op::Exit, &[T])]);
+    let l = program(&p).expect("lowers");
+    let s = relift_gpu_nv::translate::translate(&l).unwrap_or_else(|e| panic!("{e:?}"));
+    let ops = spirv_ops(&s.spirv);
+    let helper = ops
+        .iter()
+        .find(|o| o[0] & 0xffff == 5381)
+        .expect("OpIsHelperInvocationEXT");
+    assert!(ops.iter().any(|o| o[0] & 0xffff == 17 && o[1] == 5379));
+    let mut consts = std::collections::HashMap::new();
+    for o in &ops {
+        if o[0] & 0xffff == 43 {
+            consts.insert(o[2], o[3]);
+        }
+    }
+    let pick = ops
+        .iter()
+        .find(|o| o[0] & 0xffff == 169 && o[3] == helper[2])
+        .expect("a select on it");
+    assert_eq!((consts[&pick[4]], consts[&pick[5]]), (u32::MAX, 0));
+}

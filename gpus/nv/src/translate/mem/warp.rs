@@ -114,6 +114,13 @@ fn lane_mask(c: &mut Ctx, name: &str) -> Option<u32> {
     })
 }
 
+/// `SR_THREAD_KILL`: all ones in a fragment invocation that is a helper (of a quad's derivatives or demoted by a
+/// kill), else zero, as Ryujinx reads it (`gl_HelperInvocation`, its true being -1); outside a fragment program
+/// zero. `OpIsHelperInvocationEXT` answers for a demoted invocation too, which the `HelperInvocation` built-in need
+/// not.
+const OP_IS_HELPER_INVOCATION: u16 = 5381;
+const CAP_DEMOTE_TO_HELPER: u32 = 5379;
+
 fn s2r(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
     let Operand::Sym(name) = &i.ops[1] else {
         return None;
@@ -136,6 +143,15 @@ fn s2r(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
             );
             let two = c.m.c_u32(2);
             c.bin(op::SHIFT_LEFT_LOGICAL, words, two)
+        }
+        "SR_THREAD_KILL" if c.stage == Stage::Fragment => {
+            let b = c.boolt();
+            c.cap(CAP_DEMOTE_TO_HELPER);
+            c.exts.insert("SPV_EXT_demote_to_helper_invocation");
+            let helper = c.m.emit(OP_IS_HELPER_INVOCATION, b, &[]);
+            let (ones, zero) = (c.m.c_u32(u32::MAX), c.m.c_u32(0));
+            let u = c.u32t();
+            c.m.emit(op::SELECT, u, &[helper, ones, zero])
         }
         "SR_VIRTID"
         | "SR_VIRTUALSMID"
