@@ -210,11 +210,11 @@ pub fn row(op: Op, src: Src) -> Row {
         },
         (Op::SuldD | Op::SuldDB | Op::SustD | Op::SustDB, _) => Row::Exact {
             to: "SULD, SUST",
-            evidence: "Maxwell SuSize and SM86 raw image types agree: 8 or 16 bits with load extension, or 32, 64 or 128 bits in a register tuple. The first destination or store register is Rd, the coordinate base Ra. Bound bank 2 or register handle; byte addressing, UB128, nondefault cache, sparse results and traps stop.",
+            evidence: "Maxwell SuSize and SM86 raw image types agree: 8 or 16 bits with load extension, or 32, 64 or 128 bits in a register tuple. The first destination or store register is Rd, the coordinate base Ra. Bound bank 2 or register handle; The cache operation orders the access: .CG and .WT (stores) as STRONG.GPU, whose storage images are Coherent, .CI as MMIO.GPU, Volatile and Coherent; a load's .CV, byte addressing, UB128, sparse results and traps stop.",
         },
         (Op::Suld | Op::SuldB | Op::Sust, _) => Row::Exact {
             to: "SULD, SUST",
-            evidence: "Maxwell EmitSuld and EmitSust transfer the selected components at Ra through a register handle or `c[2][TidB * 4]`, with Rd the data tuple. SM86 formatted surface access uses the same dimension and channel order. Only RGBA with default cache and no sparse predicate or trap.",
+            evidence: "Maxwell EmitSuld and EmitSust transfer the selected components at Ra through a register handle or `c[2][TidB * 4]`, with Rd the data tuple. SM86 formatted surface access uses the same dimension and channel order. Only RGBA with no sparse predicate or trap; the cache operation orders the access as for the raw forms (.CG and .WT STRONG.GPU, .CI MMIO.GPU, a load's .CV stops).",
         },
         (Op::Suatom | Op::SuatomB | Op::SuatomB2 | Op::Sured, _) => Row::Exact {
             to: "SUATOM, SURED",
@@ -227,8 +227,9 @@ pub fn row(op: Op, src: Src) -> Row {
                        handle in SrcC, in the image's format; SM86 SUST.P of the same dimension takes \
                        the coordinates from Ra, the data from Rb and the handle from Rc, and the \
                        dimension codes are the same in both (1D, 1D_BUFFER, 1D_ARRAY, 2D, 2D_ARRAY, \
-                       3D). The four-component mask only; fewer components, .TRAP and cache \
-                       operations other than .WB stop. The census word's fields (Dest R4, SrcA R0, SrcC \
+                       3D). The four-component mask only; fewer components and .TRAP stop. The \
+                       cache operation orders the store: .CG and .WT as STRONG.GPU (Coherent \
+                       storage images), .CI as MMIO.GPU (Volatile and Coherent). The census word's fields (Dest R4, SrcA R0, SrcC \
                        R2, 2D, IGN, WB, RGBA) lower to SUST.P.2D.IGN [R0], R4, R2",
         },
         (Op::SuredB, _) => Row::Exact {

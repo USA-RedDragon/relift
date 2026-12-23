@@ -409,6 +409,44 @@ fn maxwell_raw_images() {
 }
 
 #[test]
+fn maxwell_surface_cache_operations_order_the_access() {
+    for (base, store) in [
+        (0xeb18_u64, false),
+        (0xeb10, false),
+        (0xeb38, true),
+        (0xeb30, true),
+    ] {
+        let reg = base & 8 == 0;
+        let handle = if reg { 6 << 39 } else { 8 << 36 };
+        let word = (base << 48) | handle | (3 << 33) | (7 << 16) | (2 << 8) | 4;
+        for (cache, want) in [
+            (0_u64, Some(None)),
+            (1, Some(Some("STRONG.GPU"))),
+            (2, Some(Some("MMIO.GPU"))),
+            (
+                3,
+                if store {
+                    Some(Some("STRONG.GPU"))
+                } else {
+                    None
+                },
+            ),
+        ] {
+            let l = lower(&Inst::decode(word | (cache << 24), 8).unwrap());
+            match (want, l) {
+                (Some(order), Lowered::Exact(op)) => {
+                    for m in ["STRONG.GPU", "MMIO.GPU"] {
+                        assert_eq!(op.has(m), order == Some(m), "{base:#x} cache {cache}: {m}");
+                    }
+                }
+                (None, Lowered::Stop(r)) => assert_eq!(r, "SULD.CV"),
+                (want, l) => panic!("{base:#x} cache {cache}: {want:?} but {}", sm86_text(&l)),
+            }
+        }
+    }
+}
+
+#[test]
 fn maxwell_geometry_io() {
     for (word, want) in [
         (0xefa0_7000_0047_0201_u64, "IADD3 R1, R2, 0x4, RZ"),
@@ -1678,7 +1716,7 @@ fn bindless_surface_stores_and_reductions_lower_to_sm86_surface_forms() {
                     ("CacheOp", 1),
                 ],
             ),
-            "stop: SUST with a cache operation other than .WB",
+            "SUST.P.2D.STRONG.GPU.IGN [R0], R4, R2",
         ),
         (
             maxwell(

@@ -28,6 +28,9 @@
 //! Storage images are decorated Coherent in a program whose global
 //! accesses must be coherent (see `mem::order`), so that the surface
 //! accesses a fence or barrier orders are visible to other invocations.
+//! A strong surface access (`.STRONG.GPU`, a Maxwell `.CG` or `.WT`) makes
+//! them Coherent too, and an MMIO one (a Maxwell `.CI`) also Volatile, so
+//! every such access reads or writes the memory other invocations see.
 //!
 //! Binary (`.D`) surface accesses read and write unsigned texels of the
 //! access size (8 to 128 bits; `.BA` byte x coordinates are divided by it),
@@ -103,6 +106,7 @@ const OP_ARRAY_LENGTH: u16 = 68;
 const IMAGE_CLASS: u32 = 11;
 const NON_UNIFORM: u32 = 5300;
 const COHERENT: u32 = 23;
+const VOLATILE: u32 = 21;
 const CAP_COMPUTE_DERIVATIVE_GROUP_LINEAR: u32 = 5350;
 
 /// Binding of the sampler pool in set [`TEXTURE_SET`](super::TEXTURE_SET).
@@ -1788,8 +1792,13 @@ impl Ctx {
         let var = self.m.global(p, UNIFORM_CONSTANT);
         self.m.deco(var, 34, &[TEXTURE_SET]);
         self.m.deco(var, 33, &[binding]);
-        if binding >= image_binding(ImageKind::Float, ImageDim::D1) && self.mem.coherent() {
-            self.m.deco(var, COHERENT, &[]);
+        if binding >= image_binding(ImageKind::Float, ImageDim::D1) {
+            if self.mem.coherent() || self.mem.images_coherent {
+                self.m.deco(var, COHERENT, &[]);
+            }
+            if self.mem.images_volatile {
+                self.m.deco(var, VOLATILE, &[]);
+            }
         }
         self.globals.push(var);
         self.iface.texture_bindings.insert(binding);

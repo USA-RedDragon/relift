@@ -813,14 +813,14 @@ fn surface(i: &Inst) -> Res {
     if f(i, "DestPred2") != 0 || f(i, "DestPred") != 0 {
         return Err("surface access with a sparse result");
     }
+    let mut order = None;
     if load || store {
-        if f(i, "CacheOp") != 0 {
-            return Err(if store {
-                "SUST with a cache operation other than .WB"
-            } else {
-                "SULD cache operation"
-            });
-        }
+        order = match (store, f(i, "CacheOp")) {
+            (_, 0) => None,
+            (_, 1) | (true, 3) => Some("STRONG.GPU"),
+            (_, 2) => Some("MMIO.GPU"),
+            _ => return Err("SULD.CV"),
+        };
         if formatted {
             if f(i, "Rgba") != 15 {
                 return Err(if store {
@@ -871,6 +871,9 @@ fn surface(i: &Inst) -> Res {
         if ty == 1 {
             p.mods.push("S32");
         }
+    }
+    if let Some(o) = order {
+        p.mods.push(o);
     }
     surface_clamp(i, &mut p)?;
     let ra = f(i, "SrcA");

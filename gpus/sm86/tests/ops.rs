@@ -312,6 +312,49 @@ fn hmma_f16() {
 
 mod common;
 
+/// Under the Vulkan memory model a cooperative-matrix program needs, an
+/// MMIO surface read keeps its meaning without the banned decorations: the
+/// read is non-private, made visible at device scope and volatile.
+#[test]
+fn mmio_surface_reads_stay_volatile_under_the_vulkan_memory_model() {
+    const DECORATE: u32 = 71;
+    const IMAGE_READ: u32 = 98;
+    const VOLATILE_TEXEL: u32 = 0x800;
+    const NON_PRIVATE_TEXEL: u32 = 0x400;
+    let words = [
+        w(0x0c4f_f000_0000_080a, 0x0000_0008_040c_723c),
+        w(0x000f_c000_001f_0900, 0x6080_1300_0800_7b99),
+    ];
+    let mut host = HostProfile::nvidia();
+    host.coop_hmma = true;
+    let opts = Options {
+        host,
+        ..Options::default()
+    };
+    let s = translate_with(&program(&words), &opts).unwrap_or_else(|e| panic!("{e}"));
+    let mut i = 5;
+    let (mut decorated, mut reads) = (false, Vec::new());
+    while i < s.spirv.len() {
+        let (n, opc) = ((s.spirv[i] >> 16) as usize, s.spirv[i] & 0xffff);
+        let a = &s.spirv[i + 1..i + n];
+        if opc == DECORATE && matches!(a.get(1), Some(21 | 23)) {
+            decorated = true;
+        }
+        if opc == IMAGE_READ {
+            reads.push(a.get(4).copied().unwrap_or(0));
+        }
+        i += n.max(1);
+    }
+    assert!(!decorated, "no Volatile or Coherent decoration");
+    assert!(
+        reads
+            .iter()
+            .any(|m| m & VOLATILE_TEXEL != 0 && m & NON_PRIVATE_TEXEL != 0),
+        "{reads:x?}"
+    );
+    common::validate(&s.spirv);
+}
+
 #[test]
 fn native_math_does_not_load_the_half_tanh_table() {
     let p = program(&[w(0x000f_e200_0000_2600, 0x0000_0004_000e_7308)]);

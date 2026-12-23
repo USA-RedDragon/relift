@@ -94,6 +94,10 @@ pub(crate) struct Plan {
     pub(crate) volatile_headers: bool,
     /// Never reuse a local-memory value across a Maxwell CCTLL.IVALL.
     pub(super) volatile_local: bool,
+    /// A surface access is strong: storage images must be coherent.
+    pub(crate) images_coherent: bool,
+    /// A surface access is MMIO: storage images must also be volatile.
+    pub(crate) images_volatile: bool,
     /// Scope of weak accesses that must be coherent.
     weak: Option<u32>,
     /// Scope of CTA-strong accesses that must be coherent.
@@ -138,10 +142,22 @@ impl Ctx {
         let volatile_headers = insts
             .iter()
             .any(|i| i.mnemonic == "CCTLT" && i.has("MAXWELL"));
+        let surface_orders: Vec<&str> = insts
+            .iter()
+            .filter(|i| matches!(i.mnemonic, "SULD" | "SUST" | "SUATOM" | "SURED"))
+            .flat_map(|i| i.mods.iter().copied())
+            .collect();
+        let images_volatile = surface_orders.iter().any(|m| m.starts_with("MMIO"));
+        let images_coherent = images_volatile
+            || surface_orders
+                .iter()
+                .any(|m| Order::of(m).is_some_and(Order::strong));
         self.mem = if device_fence {
             Plan {
                 volatile_headers,
                 volatile_local,
+                images_coherent,
+                images_volatile,
                 weak: Some(SCOPE_DEVICE),
                 cta: Some(SCOPE_DEVICE),
             }
@@ -149,6 +165,8 @@ impl Ctx {
             Plan {
                 volatile_headers,
                 volatile_local,
+                images_coherent,
+                images_volatile,
                 weak: (local_sync && writes).then_some(cta),
                 cta: writes.then_some(cta),
             }

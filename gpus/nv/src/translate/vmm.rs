@@ -29,6 +29,7 @@ use crate::translate::Ctx;
 const CAP_VULKAN_MEMORY_MODEL: u32 = 5345;
 const CAP_VULKAN_MEMORY_MODEL_DEVICE_SCOPE: u32 = 5346;
 const STORAGE_WORKGROUP: u32 = 4;
+const DECORATION_VOLATILE: u32 = 21;
 const DECORATION_COHERENT: u32 = 23;
 const SCOPE_DEVICE: u32 = 1;
 const NON_PRIVATE_POINTER: u32 = 0x20;
@@ -41,6 +42,7 @@ const MAKE_VISIBLE: u32 = 0x4000;
 const MAKE_TEXEL_AVAILABLE: u32 = 0x100;
 const MAKE_TEXEL_VISIBLE: u32 = 0x200;
 const NON_PRIVATE_TEXEL: u32 = 0x400;
+const VOLATILE_TEXEL: u32 = 0x800;
 
 const FUNCTION_PARAMETER: u16 = 55;
 const IN_BOUNDS_ACCESS_CHAIN: u16 = 66;
@@ -86,8 +88,9 @@ pub(crate) fn lower(c: &mut Ctx) {
             _ => {}
         }
     }
-    let coherent = drop_coherent(&mut c.m.decos);
+    let (coherent, volatile) = drop_coherent(&mut c.m.decos);
     let mut derived: HashSet<u32> = coherent;
+    let mut derived_volatile: HashSet<u32> = volatile;
     for (opc, a) in insts(&c.m.body) {
         let result_ptr = matches!(
             opc,
@@ -116,6 +119,9 @@ pub(crate) fn lower(c: &mut Ctx) {
             | COPY_OBJECT => a.get(2),
             _ => None,
         };
+        if from.is_some_and(|f| derived_volatile.contains(f)) {
+            derived_volatile.insert(a[1]);
+        }
         if from.is_some_and(|f| derived.contains(f)) {
             derived.insert(a[1]);
         }
@@ -148,10 +154,18 @@ pub(crate) fn lower(c: &mut Ctx) {
             | ATOMIC_F_MAX
             | ATOMIC_F_ADD => semantics(c, &consts, &mut a, 4),
             op::IMAGE_READ if derived.contains(&a[2]) => {
+                let v = derived_volatile.contains(&a[2]);
                 image_operands(&mut a, 4, MAKE_TEXEL_VISIBLE, device);
+                if v {
+                    a[4] |= VOLATILE_TEXEL;
+                }
             }
             op::IMAGE_WRITE if derived.contains(&a[0]) => {
+                let v = derived_volatile.contains(&a[0]);
                 image_operands(&mut a, 3, MAKE_TEXEL_AVAILABLE, device);
+                if v {
+                    a[3] |= VOLATILE_TEXEL;
+                }
             }
             _ => {}
         }
@@ -172,19 +186,23 @@ fn insts(words: &[u32]) -> Vec<(u16, &[u32])> {
     out
 }
 
-/// Removes every `Coherent` decoration and gives the decorated ids.
-fn drop_coherent(decos: &mut Vec<u32>) -> HashSet<u32> {
+/// Removes every `Coherent` and `Volatile` decoration and gives the ids
+/// decorated with each.
+fn drop_coherent(decos: &mut Vec<u32>) -> (HashSet<u32>, HashSet<u32>) {
     let mut ids = HashSet::new();
+    let mut volatile = HashSet::new();
     let mut kept = Vec::with_capacity(decos.len());
     for (opc, a) in insts(decos) {
         if opc == op::DECORATE && a.get(1) == Some(&DECORATION_COHERENT) {
             ids.insert(a[0]);
+        } else if opc == op::DECORATE && a.get(1) == Some(&DECORATION_VOLATILE) {
+            volatile.insert(a[0]);
         } else {
             crate::spirv::inst(&mut kept, opc, a);
         }
     }
     *decos = kept;
-    ids
+    (ids, volatile)
 }
 
 /// Ors `bit` into the memory operands at `at`, adding them if absent; the

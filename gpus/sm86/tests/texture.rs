@@ -598,6 +598,30 @@ fn written_storage_images_are_coherent() {
     assert!(!coherent(&compute(&[suld])));
 }
 
+/// A strong surface access must see the other invocations' writes on its
+/// own, so its program's storage images are Coherent; an MMIO access must
+/// also read and write memory every time, so they are Volatile as well.
+#[test]
+fn strong_and_mmio_surface_accesses_mark_storage_images() {
+    const VOLATILE: u32 = 21;
+    const COHERENT: u32 = 23;
+    let decorated = |s: &relift_gpu_nv::translate::Shader, d: u32| {
+        insts(&s.spirv, 71).iter().any(|i| i[2] == d)
+    };
+    let (sust, suld) = surface_words();
+    let order = |w: [u8; 16], o: u128| {
+        let v = u128::from_le_bytes(w);
+        ((v & !(0xf << 77)) | (o << 77)).to_le_bytes()
+    };
+    for (o, coherent, volatile) in [(0, false, false), (7, true, false), (8, true, true)] {
+        let s = compute(&[order(suld, o)]);
+        assert_eq!(decorated(&s, COHERENT), coherent, "SULD order {o}");
+        assert_eq!(decorated(&s, VOLATILE), volatile, "SULD order {o}");
+    }
+    let s = compute(&[order(sust, 8)]);
+    assert!(decorated(&s, COHERENT) && decorated(&s, VOLATILE));
+}
+
 /// SUST has no sparse fault predicate: the bits SULD uses for one hold
 /// something else, and a store must leave P0 as it was. SULD with one
 /// writes it (as resident).
