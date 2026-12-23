@@ -1185,9 +1185,16 @@ static rl_result open_save_data_file_system(rl_ipc_req *r)
     return push_mount(r, rl_save_root(mount), mount);
 }
 
+static rl_result open_data_file_system_current(rl_ipc_req *r)
+{
+    (void)r;
+    return FS_TARGET_NOT_FOUND;
+}
+
 /* coverage:region switch/ipc kind=entries prefix=fsp-srv: */
 static const rl_ipc_cmd proxy_cmds[] = {
     { 1, "SetCurrentProcess", set_current_process },
+    { 2, "OpenDataFileSystemByCurrentProcess", open_data_file_system_current },
     { 18, "OpenSdCardFileSystem", open_sd_card_file_system },
     { 51, "OpenSaveDataFileSystem", open_save_data_file_system },
     { 52, "OpenSaveDataFileSystemBySystemSaveDataId", open_save_data_file_system },

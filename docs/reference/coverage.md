@@ -74,9 +74,9 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | snes | modes | 110 | 0 | 0 | 110 | 0 | 0% |
 | snes | registers | 208 | 0 | 0 | 208 | 0 | 0% |
 | **snes** | all | **740** | **0** | **0** | **740** | **0** | **0%** |
-| switch | ipc | 2677 | 894 | 196 | 1587 | 0 | 33% |
+| switch | ipc | 2677 | 895 | 196 | 1586 | 0 | 33% |
 | switch | svc | 131 | 50 | 5 | 72 | 4 | 39% |
-| **switch** | all | **2808** | **944** | **201** | **1659** | **4** | **33%** |
+| **switch** | all | **2808** | **945** | **201** | **1658** | **4** | **33%** |
 | wasm | sections | 13 | 13 | 0 | 0 | 0 | 100% |
 | wasm | wasi | 47 | 42 | 5 | 0 | 0 | 89% |
 | **wasm** | all | **60** | **55** | **5** | **0** | **0** | **91%** |
@@ -99,7 +99,7 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | **xboxone** | all | **1006** | **0** | **0** | **1006** | **0** | **0%** |
 | xboxseries | isa | 1492 | 0 | 0 | 1492 | 0 | 0% |
 | **xboxseries** | all | **1492** | **0** | **0** | **1492** | **0** | **0%** |
-| **all** | all | **30484** | **3922** | **568** | **24940** | **1054** | **13%** |
+| **all** | all | **30484** | **3923** | **568** | **24939** | **1054** | **13%** |
 <!-- /docgen:output -->
 
 "Implemented of applicable" leaves the `n/a` rows out. A `partial` row has a handler that stubs, ignores arguments or covers only some modes; its note in the table says what is missing.
@@ -349,7 +349,7 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 | saturn | 1216 | 0 | 0 | 1216 | 0 / 0 / 5 | registers VDP2: 142, modes CD block commands: 48, registers SMPC: 48 |
 | sms | 258 | 97 | 11 | 150 | 4 / 5 / 5 | modes cartridge: 28, modes VDP: 22, registers SG-1000 ports: 13 |
 | snes | 740 | 0 | 0 | 740 | 0 / 0 / 7 | coprocessors sa1.write: 69, registers ppu.write: 52, coprocessors spc7110.io: 44 |
-| switch | 2804 | 944 | 201 | 1659 | 2 / 2 / 3 | ipc set:sys: 150, ipc fsp-srv: 135, ipc pctl IParentalControlService: 129 |
+| switch | 2804 | 945 | 201 | 1658 | 2 / 2 / 3 | ipc set:sys: 150, ipc fsp-srv: 134, ipc pctl IParentalControlService: 129 |
 | wasm | 60 | 55 | 5 | 0 | 0 / 3 / 0 |  |
 | wiiu | 230 | 20 | 3 | 207 | 0 / 1 / 3 | os kernel syscall (process table): 98, os RPL library (exports as a group): 66, os kernel fastcall: 32 |
 | windows | 577 | 532 | 37 | 8 | 1 / 0 / 4 | runtime Exceptions: 5, runtime Loader: 2, runtime Threads and the TEB: 1 |
@@ -1442,7 +1442,7 @@ Switch (Horizon) IPC services and commands a retail application can reach. Sourc
 
 Status read from: the dispatch table in `runtime/guests/switch/audio_svc.c`, 2 dispatch tables in `runtime/guests/switch/audout.c`, 3 dispatch tables in `runtime/guests/switch/audren.c`, 4 dispatch tables in `runtime/guests/switch/fs.c`, the dispatch table in `runtime/guests/switch/fs_romfs.c`, 2 dispatch tables in `runtime/guests/switch/hwopus.c`, the dispatch table in `runtime/guests/switch/sm.c`, 3 dispatch tables in `runtime/guests/switch/srv_acc.c`, 4 dispatch tables in `runtime/guests/switch/srv_am.c`, 2 dispatch tables in `runtime/guests/switch/srv_am_app.c`, 2 dispatch tables in `runtime/guests/switch/srv_am_applet.c`, 5 dispatch tables in `runtime/guests/switch/srv_am_ctl.c`, 2 dispatch tables in `runtime/guests/switch/srv_am_s2.c`, 3 dispatch tables in `runtime/guests/switch/srv_am_storage.c`, 2 dispatch tables in `runtime/guests/switch/srv_aoc.c`, 4 dispatch tables in `runtime/guests/switch/srv_apm.c`, 2 dispatch tables in `runtime/guests/switch/srv_auddmg.c`, 3 dispatch tables in `runtime/guests/switch/srv_audsmx.c`, 3 dispatch tables in `runtime/guests/switch/srv_bcat.c`, the dispatch table in `runtime/guests/switch/srv_bsd.c`, the dispatch table in `runtime/guests/switch/srv_csrng.c`, 2 dispatch tables in `runtime/guests/switch/srv_ectx.c`, 2 dispatch tables in `runtime/guests/switch/srv_friend.c`, 3 dispatch tables in `runtime/guests/switch/srv_hid.c`, the dispatch table in `runtime/guests/switch/srv_hid_sys.c`, 3 dispatch tables in `runtime/guests/switch/srv_ldn.c`, 2 dispatch tables in `runtime/guests/switch/srv_lm.c`, the dispatch table in `runtime/guests/switch/srv_mm.c`, 2 dispatch tables in `runtime/guests/switch/srv_nfp.c`, 3 dispatch tables in `runtime/guests/switch/srv_nifm.c`, the dispatch table in `runtime/guests/switch/srv_nsd.c`, 2 dispatch tables in `runtime/guests/switch/srv_nv.c`, 2 dispatch tables in `runtime/guests/switch/srv_pctl.c`, the dispatch table in `runtime/guests/switch/srv_pl.c`, the dispatch table in `runtime/guests/switch/srv_prepo.c`, 3 dispatch tables in `runtime/guests/switch/srv_set.c`, 3 dispatch tables in `runtime/guests/switch/srv_ssl.c`, 4 dispatch tables in `runtime/guests/switch/srv_time.c`, 3 dispatch tables in `runtime/guests/switch/srv_vi.c`, the dispatch table in `runtime/guests/switch/srv_vi_binder.c`, the services registered in `runtime/guests/switch`; 3 `coverage:` marks.
 
-2677 entries: 894 implemented, 196 partial, 1587 missing, 0 n/a.
+2677 entries: 895 implemented, 196 partial, 1586 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -1521,7 +1521,7 @@ Status read from: the dispatch table in `runtime/guests/switch/audio_svc.c`, 2 d
 | friend:u | 4 | 3 | 0 | 1 | 0 |
 | friend:u IFriendService | 115 | 2 | 2 | 111 | 0 |
 | friend:u INotificationService | 3 | 0 | 0 | 3 | 0 |
-| fsp-srv | 150 | 11 | 4 | 135 | 0 |
+| fsp-srv | 150 | 12 | 4 | 134 | 0 |
 | fsp-srv IDirectory | 2 | 2 | 0 | 0 | 0 |
 | fsp-srv IEventNotifier | 1 | 0 | 0 | 1 | 0 |
 | fsp-srv IFile | 7 | 4 | 1 | 2 | 0 |

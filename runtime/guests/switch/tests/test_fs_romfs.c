@@ -520,6 +520,19 @@ TEST(romfs_absent)
     tree_remove(root);
 }
 
+TEST(romfs_data_file_system_sends_the_sdk_to_the_storage)
+{
+    env e = boot();
+    tc_obj st;
+    char root[512];
+    make_root(root, sizeof root);
+    make_tree(root);
+    rl_hos_fs_set_romfs(root);
+    CHECK_EQ(open_cmd(&e, 2, NULL, 0, &st), FS_TARGET_NOT_FOUND);
+    CHECK_EQ(open_cmd(&e, 200, NULL, 0, &st), 0);
+    tree_remove(root);
+}
+
 typedef struct warns {
     int n;
     char path[4][128];
