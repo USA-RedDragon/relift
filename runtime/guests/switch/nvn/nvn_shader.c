@@ -341,6 +341,8 @@ static bool read_stamp(char *out, size_t size)
     return n > 0;
 }
 
+bool nvn_shader_table_stamp(char *out, size_t n) { return n && read_stamp(out, n); }
+
 /** @brief The text of file path (malloc'd, NUL-terminated), or NULL when it cannot be read. */
 static char *read_text(const char *path)
 {

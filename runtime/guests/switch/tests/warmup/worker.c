@@ -12,6 +12,8 @@
 #undef t_fail
 #include "runner.h"
 
+#include <stdatomic.h>
+
 static uint32_t elapsed, finished_at, hits, progress_at_first_registration, screen;
 
 static bool mixed, programs_only;
@@ -25,9 +27,19 @@ const nvn_pipe_rec *cached_record(uint32_t i)
     return i < W.nrecorded ? &rec : NULL;
 }
 
+/** @brief Arms one pipeline make that stalls, like a driver compile that runs for minutes, until released. */
+static _Atomic int stall_armed, stall_in, stall_release, warm_finished;
+
 VkPipeline cached_graphics(const nvn_pipe_key *key)
 {
     (void)key;
+    if (atomic_exchange(&stall_armed, 0)) {
+        atomic_store(&stall_in, 1);
+        while (!atomic_load(&stall_release)) {
+            struct timespec ts = { 0, 1000 * 1000 };
+            nanosleep(&ts, NULL);
+        }
+    }
     hits++;
     elapsed++;
     return (VkPipeline)(uintptr_t)1;
@@ -42,7 +54,11 @@ bool slow_registration(void)
 }
 
 void screen_done(uint32_t n, uint32_t failed) { screen += n - failed; }
-void finish_cache(void) { finished_at = elapsed; }
+void finish_cache(void)
+{
+    finished_at = elapsed;
+    atomic_store(&warm_finished, 1);
+}
 
 static void run_cached(uint32_t count)
 {
@@ -94,6 +110,56 @@ TEST(persisted_registrations_are_warmed_after_recorded_draws)
     CHECK_EQ(finished_at, 3u);
     CHECK_EQ(progress_at_first_registration, 3u);
     CHECK_EQ(elapsed, 3u + (4u + 8u) * 1000u);
+}
+
+static void *worker_thread(void *arg)
+{
+    (void)arg;
+    launch_worker(NULL);
+    return NULL;
+}
+
+/**
+ * One pipeline the driver spends minutes on (the NVIDIA compiler took ten on one translated program) is counted out
+ * once it passes the slow limit: the counted warm-up ends without it, and its own late finish is not counted again.
+ */
+TEST(a_slow_pipeline_is_counted_out_so_the_warm_up_ends_without_it)
+{
+    mixed = programs_only = false;
+    W.queue = NULL;
+    W.nqueue = 0;
+    W.launched = true;
+    W.nrecorded = 40;
+    launch_plan("recorded");
+    W.done = W.failed = W.exited = W.cursor.next = 0;
+    W.ready = W.counted_done = false;
+    W.started = 2;
+    W.t0 = W.last_log = rl_clock_ns();
+    rl_warmup_begin(W.total, RL_WARMUP_BLOCKING);
+    nvn_gate_set_slow_ms(50);
+    atomic_store(&warm_finished, 0);
+    atomic_store(&stall_in, 0);
+    atomic_store(&stall_release, 0);
+    atomic_store(&stall_armed, 1);
+    pthread_t t[2], watch;
+    for (int i = 0; i < 2; i++)
+        CHECK_EQ(pthread_create(&t[i], NULL, worker_thread, NULL), 0);
+    CHECK_EQ(pthread_create(&watch, NULL, warm_watch, NULL), 0);
+    uint64_t start = rl_clock_ns();
+    while (!atomic_load(&warm_finished) && rl_clock_ns() - start < 3000ull * 1000000ull) {
+        struct timespec ts = { 0, 1000 * 1000 };
+        nanosleep(&ts, NULL);
+    }
+    bool ended_while_stalled = atomic_load(&warm_finished) && atomic_load(&stall_in);
+    atomic_store(&stall_release, 1);
+    for (int i = 0; i < 2; i++)
+        pthread_join(t[i], NULL);
+    pthread_join(watch, NULL);
+    nvn_gate_set_slow_ms(0);
+    rl_warmup_reset();
+    CHECK(ended_while_stalled);
+    CHECK_EQ(W.done, W.total);
+    CHECK_EQ(W.slow, 1u);
 }
 
 TEST(only_mixed_records_split_and_only_when_the_table_is_not_counted)

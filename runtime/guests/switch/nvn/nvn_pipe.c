@@ -3127,3 +3127,29 @@ static void save_locked(void)
         cache_prune();
     }
 }
+
+bool nvn_pipe_cache_dir(char *out, size_t n)
+{
+    char cache[1100];
+    if ((!g.phys && !g_test_uuid_on) || !cache_path(cache, sizeof cache))
+        return false;
+    char *slash = strrchr(cache, '/');
+    if (!slash || (size_t)(slash - cache) >= n)
+        return false;
+    memcpy(out, cache, (size_t)(slash - cache));
+    out[slash - cache] = 0;
+    return true;
+}
+
+bool nvn_pipe_device(char name[256], uint32_t *vendor, uint32_t *driver_version)
+{
+    if (!g.phys)
+        return false;
+    VkPhysicalDeviceProperties dp;
+    VK(vkGetPhysicalDeviceProperties)(g.phys, &dp);
+    memcpy(name, dp.deviceName, 256);
+    name[255] = 0;
+    *vendor = dp.vendorID;
+    *driver_version = dp.driverVersion;
+    return true;
+}

@@ -1055,6 +1055,8 @@ nvn_module *nvn_module_get(const char key[65], int stage, char *why, size_t why_
         return have;
     if (NVN_OWNER("a shader module cache miss"))
         return NULL;
+    if (nvn_guard_bad(key, why, why_n))
+        return NULL;
     char stamp_why[3072];
     if (!nvn_shader_stamp_check(stamp_why, sizeof stamp_why)) {
         why_set(why, why_n, "%s", stamp_why);

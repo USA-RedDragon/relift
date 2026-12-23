@@ -35,6 +35,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sched.h>
+#include <signal.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -351,6 +353,141 @@ TEST(nvn_warm_gate_init_keeps_compiles_in_flight)
     else
         pthread_detach(t);
 }
+
+static _Atomic int gate_slow_in, gate_slow_release, gate_quick_in;
+
+static void *gate_slow_compile(void *arg)
+{
+    (void)arg;
+    nvn_gate_enter_warm();
+    atomic_store(&gate_slow_in, 1);
+    while (!atomic_load(&gate_slow_release)) {
+        struct timespec ts = { 0, 1000 * 1000 };
+        nanosleep(&ts, NULL);
+    }
+    nvn_gate_leave();
+    return NULL;
+}
+
+static void *gate_quick_compile(void *arg)
+{
+    (void)arg;
+    nvn_gate_enter_warm();
+    atomic_store(&gate_quick_in, 1);
+    nvn_gate_leave();
+    return NULL;
+}
+
+/**
+ * While the game presents, the warm-up compiles one program at a time. A compile that runs past the slow limit no
+ * longer holds the others: one program the NVIDIA compiler took ten minutes over froze a launch's warm-up counter
+ * for all of them.
+ */
+TEST(nvn_warm_gate_a_slow_compile_does_not_hold_the_others_while_the_game_presents)
+{
+    nvn_gate_src unmeasured = { 0 };
+    nvn_gate_init(&unmeasured, 8, 0);
+    nvn_gate_set_slow_ms(100);
+    atomic_store(&gate_slow_in, 0);
+    atomic_store(&gate_slow_release, 0);
+    atomic_store(&gate_quick_in, 0);
+    nvn_frame_presented(1);
+    pthread_t slow, quick;
+    CHECK_EQ(pthread_create(&slow, NULL, gate_slow_compile, NULL), 0);
+    while (!atomic_load(&gate_slow_in)) {
+        struct timespec ts = { 0, 1000 * 1000 };
+        nanosleep(&ts, NULL);
+    }
+    CHECK_EQ(pthread_create(&quick, NULL, gate_quick_compile, NULL), 0);
+    uint64_t start = rl_clock_ns();
+    bool early = false;
+    while (rl_clock_ns() - start < 2000ull * 1000000ull) {
+        nvn_frame_presented(1);
+        if (atomic_load(&gate_quick_in)) {
+            early = true;
+            break;
+        }
+        struct timespec ts = { 0, 10 * 1000 * 1000 };
+        nanosleep(&ts, NULL);
+    }
+    uint64_t waited = rl_clock_ns() - start;
+    atomic_store(&gate_slow_release, 1);
+    pthread_join(slow, NULL);
+    pthread_join(quick, NULL);
+    nvn_gate_set_slow_ms(0);
+    nvn_warm_activity(false);
+    t_note("second compile admitted after %llu ms\n", (unsigned long long)(waited / 1000000));
+    CHECK(early);
+    CHECK(waited < 1000ull * 1000000ull);
+}
+
+#if !defined(_WIN32)
+struct nvn_module *nvn_module_get(const char key[65], int stage, char *why, size_t why_n);
+
+static const char guard_bad[] = "0e709eea9987c443882045a671fb81076b9835fca0c3a73a8324476929ec96af";
+static const char guard_good[] = "076b2637c6c230fdcf78af38410ac1b01e48893514e16aabaa282e39e5518a0c";
+static _Atomic int guard_other_in;
+
+static void *guard_other_compile(void *arg)
+{
+    (void)arg;
+    (void)nvn_guard_begin(guard_good);
+    atomic_store(&guard_other_in, 1);
+    for (;;)
+        pause();
+    return NULL;
+}
+
+/**
+ * A driver crash while it compiles one program (NVIDIA's compiler took a launch's warm-up down on one translated
+ * program) names that program, and the next launch neither compiles it again nor runs past it: it is refused with
+ * the reason, so its draw stops with a report naming it. A program another warm-up thread was compiling when the
+ * driver crashed is not blamed.
+ */
+TEST(nvn_a_program_that_crashed_the_driver_compiler_is_refused_on_the_next_launch)
+{
+    T_SCOPED_DIR(scratch);
+    CHECK(t_scoped_dir_make(&scratch, "nvn-guard-XXXXXX"));
+    const char *dir = scratch.path;
+    const char *driver = "NVIDIA GeForce RTX 3090 driver 615.78.08", *stamp = "b3c147a044e18e38";
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (pid == 0) {
+        nvn_guard_open_at(dir, driver, stamp);
+        pthread_t other;
+        if (pthread_create(&other, NULL, guard_other_compile, NULL))
+            _exit(3);
+        while (!atomic_load(&guard_other_in))
+            sched_yield();
+        (void)nvn_guard_begin(guard_bad);
+        raise(SIGSEGV);
+        _exit(4);
+    }
+    int st = 0;
+    CHECK_EQ(waitpid(pid, &st, 0), pid);
+    CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGSEGV);
+    nvn_guard_open_at(dir, driver, stamp);
+    char why[800] = "";
+    CHECK(nvn_guard_bad(guard_bad, why, sizeof why));
+    CHECK(strstr(why, guard_bad) && strstr(why, "crashed the GPU driver") && strstr(why, "earlier launch"));
+    CHECK(strstr(why, driver) != NULL);
+    CHECK(!nvn_guard_bad(guard_good, why, sizeof why));
+    CHECK(!nvn_module_get(guard_bad, -1, why, sizeof why));
+    CHECK(strstr(why, "crashed the GPU driver") && strstr(why, "615.78.08"));
+    nvn_guard_open_at(dir, "NVIDIA GeForce RTX 3090 driver 615.80.01", stamp);
+    CHECK(!nvn_guard_bad(guard_bad, why, sizeof why));
+    nvn_guard_open_at(dir, driver, "c0ffee0000000000");
+    CHECK(!nvn_guard_bad(guard_bad, why, sizeof why));
+    nvn_guard_open_at(dir, driver, stamp);
+    CHECK(nvn_guard_bad(guard_bad, why, sizeof why));
+    uint32_t s = nvn_guard_begin(guard_good);
+    CHECK(s != 0);
+    nvn_guard_end(s);
+    nvn_guard_open_at(dir, driver, stamp);
+    CHECK(!nvn_guard_bad(guard_good, why, sizeof why));
+    nvn_guard_open_at(NULL, NULL, NULL);
+}
+#endif
 
 /** @brief The replay worker: items run in the order they were posted, a drain waits for all of them, and a drain made by the worker itself returns. */
 static _Atomic uint32_t async_seen[64];

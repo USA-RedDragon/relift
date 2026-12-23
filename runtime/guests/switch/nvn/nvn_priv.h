@@ -1107,6 +1107,31 @@ void nvn_gate_init(const nvn_gate_src *src, uint32_t wanted, uint64_t reserve);
 uint32_t nvn_warm_workers(uint32_t cpus, uint64_t ram, uint32_t big, bool measured);
 uint64_t nvn_warm_reserve_mb(uint64_t total_mb);
 void nvn_gate_enter_warm(void);
+/**
+ * @brief Sets how long a compile may run before it stops holding back the warm-up's other compiles while the game
+ * presents (0: the default, RELIFT_WARM_SLOW_S or 30 s).
+ */
+void nvn_gate_set_slow_ms(uint32_t ms);
+/**
+ * @brief The programs that crashed the GPU driver's shader compiler (nvn_guard.c). Each compile of one program is
+ * noted in a journal in the pipeline cache folder of the device (nvn_guard_begin, nvn_guard_end); a crash on a
+ * thread with a noted compile marks it there. The next launch on that device (nvn_guard_open_at, or the first
+ * nvn_guard_bad) lists the marked programs in driver-crashes.txt with the driver and translator stamp, and refuses
+ * them while both are unchanged (nvn_guard_bad, through nvn_module_get), so the draw that needs one stops with a
+ * report naming it instead of crashing again.
+ */
+void nvn_guard_open_at(const char *dir, const char *driver, const char *stamp);
+/** @brief Notes that the calling thread compiles the program key; returns what nvn_guard_end takes (0: not noted). */
+uint32_t nvn_guard_begin(const char key[65]);
+void nvn_guard_end(uint32_t noted);
+/** @brief True when program key crashed the driver's compiler on this device, with why. */
+bool nvn_guard_bad(const char key[65], char *why, size_t why_n);
+/** @brief The pipeline cache folder of the device (where the guard keeps its files); false before the device is up. */
+bool nvn_pipe_cache_dir(char *out, size_t n);
+/** @brief The device's name, PCI vendor and driver version; false before the device is up. */
+bool nvn_pipe_device(char name[256], uint32_t *vendor, uint32_t *driver_version);
+/** @brief The translator stamp of the loaded shader tables (table.stamp); false without one. */
+bool nvn_shader_table_stamp(char *out, size_t n);
 void nvn_warm_activity(bool presenting);
 uint32_t nvn_shader_prefix(void);
 void nvn_gate_enter(void);

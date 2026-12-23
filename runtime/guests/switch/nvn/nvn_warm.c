@@ -54,6 +54,7 @@
 #include "vkdev.h"
 
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -74,6 +75,9 @@ typedef struct job {
     uint32_t stage;
     uint32_t wg[3];
 } job;
+
+/** @brief The launch workers whose items the warm-up watches for slow compiles. */
+#define WARM_SLOTS 256u
 
 static struct {
     pthread_mutex_t lock;
@@ -96,8 +100,21 @@ static struct {
     bool ready;
     /** @brief The RELIFT_WARM_THREADS count, 0 when unset. */
     uint32_t forced;
+    /** @brief The counted items the warm-up stopped waiting for because the driver took past the slow limit. */
+    uint32_t slow;
+    /** @brief Per launch worker, the counted item it is making: when it began (0: none), its key, and whether the
+     * warm-up stopped waiting for it. */
+    struct {
+        uint64_t start;
+        bool released;
+        char key[65];
+    } busy[WARM_SLOTS];
     uint64_t t0, last_log;
 } W = { .lock = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
+
+/** @brief The calling launch worker's place in W.busy. */
+static _Thread_local uint32_t t_busy;
+static _Atomic uint32_t g_busy_next;
 
 /** @brief How long the launch warm-up runs before the compile screen shows: a warm start never shows it. */
 #define SCREEN_NS (1000ull * 1000000ull)
@@ -146,19 +163,19 @@ static void note_failed(uint32_t i, const char failed_key[65])
 /** @brief Writes the report of the programs the driver refused and tells the screen where it is (W.lock held). */
 static void write_failed_report(void)
 {
-    if (!W.lfailed)
+    if (!W.lfailed && !W.slow)
         return;
     size_t cap = 512 + (size_t)W.nfailkeys * 275;
     char *text = malloc(cap);
     if (!text)
         return;
     int n = snprintf(text, cap,
-                     "relift shader report\n\nThe GPU driver turned down %u of %u shaders while relift prepared the "
-                     "graphics at launch. The game can still run, but some effects may be missing or look wrong. "
-                     "Updating the GPU driver may fix this.\n\n%u shader%s, by their keys in the build's shader "
-                     "table%s, each with why it failed:\n",
-                     W.lfailed, W.total, W.lfailed, W.lfailed == 1 ? "" : "s",
-                     W.nfailkeys < W.lfailed ? " (the first ones)" : "");
+                     "relift shader report\n\nThe GPU driver turned down %u and took minutes over %u of %u shaders while "
+                     "relift prepared the graphics at launch. The game can still run, but some effects may be missing "
+                     "or look wrong, or a scene may wait for its shaders. Updating the GPU driver may fix this.\n\n%u "
+                     "shader%s, by their keys in the build's shader table%s, each with why:\n",
+                     W.lfailed, W.slow, W.total, W.lfailed + W.slow, W.lfailed + W.slow == 1 ? "" : "s",
+                     W.nfailkeys < W.lfailed + W.slow ? " (the first ones)" : "");
     for (uint32_t i = 0; i < W.nfailkeys && n > 0 && (size_t)n + 275 < cap; i++)
         n += snprintf(text + n, cap - (size_t)n, "%s\n", W.failkeys[i]);
     char path[1300];
@@ -351,6 +368,9 @@ static void sys_reset_peak(void)
     }
 }
 
+/** @brief The compiles whose start the gate keeps; more run without one and never count as slow. */
+#define GATE_PLACES 128u
+
 static struct {
     pthread_mutex_t lock;
     pthread_cond_t cv;
@@ -362,7 +382,13 @@ static struct {
     /** @brief How long a lone compile waits for memory before it runs anyway, and how many ran so. */
     uint32_t lone_wait_ms, lone_runs;
     uint64_t lone_level;
+    /** @brief When each compile in the gate entered (0: a free place), and how long one runs before it counts as slow. */
+    uint64_t since[GATE_PLACES];
+    uint32_t slow_ms;
 } G = { .lock = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .wanted = 0xffffffffu, .lone_wait_ms = 2000 };
+
+/** @brief The place in G.since of the calling thread's compile, plus one (0: none). */
+static _Thread_local uint32_t t_gate_place;
 
 uint32_t nvn_warm_gate_fit(uint64_t avail, uint64_t reserve, uint64_t est, uint64_t in_use, uint32_t running, uint32_t wanted)
 {
@@ -398,6 +424,38 @@ static _Thread_local uint32_t t_gate_depth;
 
 void nvn_gate_set_lone_wait(uint32_t ms) { G.lone_wait_ms = ms; }
 
+void nvn_gate_set_slow_ms(uint32_t ms)
+{
+    pthread_mutex_lock(&G.lock);
+    G.slow_ms = ms;
+    pthread_cond_broadcast(&G.cv);
+    pthread_mutex_unlock(&G.lock);
+}
+
+/** @brief How long a compile runs before it counts as slow, in nanoseconds. */
+static uint64_t slow_ns(void)
+{
+    if (G.slow_ms)
+        return (uint64_t)G.slow_ms * 1000000ull;
+    const char *s = getenv("RELIFT_WARM_SLOW_S");
+    uint64_t secs = s && atoi(s) > 0 ? (uint64_t)atoi(s) : 30;
+    return secs * 1000000000ull;
+}
+
+/**
+ * @brief The compiles in the gate that have run past the slow limit (G.lock held). While the game presents the
+ * warm-up compiles one program at a time, but one of these no longer holds the rest: it may run for minutes (or never
+ * end), and every other program would wait behind it.
+ */
+static uint32_t slow_running(uint64_t now)
+{
+    uint32_t n = 0;
+    uint64_t limit = slow_ns();
+    for (uint32_t i = 0; i < GATE_PLACES; i++)
+        n += G.since[i] && now - G.since[i] >= limit;
+    return n;
+}
+
 uint32_t nvn_gate_lone_runs(void) { return G.lone_runs; }
 
 uint64_t nvn_warm_reserve_mb(uint64_t total_mb)
@@ -431,8 +489,15 @@ static void gate_enter(bool background)
     struct timespec until = { 0, 0 };
     bool timed = false;
     while (background) {
-        if (G.running && replay_active(false)) {
-            pthread_cond_wait(&G.cv, &G.lock);
+        if (G.running > slow_running(rl_clock_ns()) && replay_active(false)) {
+            struct timespec step;
+            clock_gettime(CLOCK_REALTIME, &step);
+            step.tv_nsec += 50 * 1000000L;
+            if (step.tv_nsec >= 1000000000L) {
+                step.tv_sec++;
+                step.tv_nsec -= 1000000000L;
+            }
+            pthread_cond_timedwait(&G.cv, &G.lock, &step);
             continue;
         }
         /* The process's size is read before the free memory: what running compiles take between the two reads then
@@ -501,7 +566,20 @@ static void gate_enter(bool background)
         G.high = G.running;
     if (G.running > G.busy_max)
         G.busy_max = G.running;
+    for (uint32_t i = 0; i < GATE_PLACES && !t_gate_place; i++)
+        if (!G.since[i]) {
+            G.since[i] = rl_clock_ns();
+            t_gate_place = i + 1;
+        }
     pthread_mutex_unlock(&G.lock);
+}
+
+/** @brief Frees the calling thread's place in G.since (G.lock held). */
+static void gate_free_place(void)
+{
+    if (t_gate_place)
+        G.since[t_gate_place - 1] = 0;
+    t_gate_place = 0;
 }
 
 void nvn_gate_enter(void) { gate_enter(nvn_pipe_is_warm_worker()); }
@@ -527,6 +605,7 @@ void nvn_gate_leave(void)
             G.src.reset_peak();
     }
     G.running--;
+    gate_free_place();
     pthread_cond_broadcast(&G.cv);
     pthread_mutex_unlock(&G.lock);
 }
@@ -539,6 +618,7 @@ uint32_t nvn_gate_pause(void)
     t_gate_depth = 0;
     pthread_mutex_lock(&G.lock);
     G.running--;
+    gate_free_place();
     pthread_cond_broadcast(&G.cv);
     pthread_mutex_unlock(&G.lock);
     return depth;
@@ -651,7 +731,9 @@ static bool warm_program_inner(const char *key, int stage, const uint32_t wg[3],
 static bool warm_program(const char *key, int stage, const uint32_t wg[3], bool registered)
 {
     nvn_gate_enter_warm();
+    uint32_t noted = nvn_guard_begin(key);
     bool ok = warm_program_inner(key, stage, wg, registered);
+    nvn_guard_end(noted);
     nvn_gate_leave();
     return ok;
 }
@@ -932,6 +1014,7 @@ static void counted_finished(void)
  */
 static void *launch_worker(void *arg)
 {
+    t_busy = atomic_fetch_add(&g_busy_next, 1) % WARM_SLOTS;
     if (arg) {
         rl_thread_number("rl-warm", (unsigned)(uintptr_t)arg);
         rl_place_compile_thread();
@@ -978,28 +1061,99 @@ static void *launch_worker(void *arg)
             continue;
         }
         bool ok = true;
-        char failed_key[65] = "";
+        char failed_key[65] = "", key[65] = "";
         t_fail[0] = 0;
-        if (i < W.nrecorded) {
-            ok = make_recorded(launch_record(i), failed_key);
-        } else {
-            char key[65];
+        bool recorded = i < W.nrecorded;
+        const nvn_pipe_rec *rec = recorded ? launch_record(i) : NULL;
+        for (uint32_t s = 0; rec && s < 6 && !key[0]; s++)
+            memcpy(key, rec->keys[(s + 5) % 6], 65);
+        bool in_table = !recorded && nvn_shader_key_at(i - W.nrecorded, key);
+        pthread_mutex_lock(&W.lock);
+        W.busy[t_busy].start = rl_clock_ns();
+        W.busy[t_busy].released = false;
+        memcpy(W.busy[t_busy].key, key, 65);
+        pthread_mutex_unlock(&W.lock);
+        if (recorded) {
+            ok = make_recorded(rec, failed_key);
+        } else if (in_table) {
             uint32_t wg[3] = { 0, 0, 0 };
-            if (nvn_shader_key_at(i - W.nrecorded, key))
-                ok = warm_program(key, -1, wg, false);
+            ok = warm_program(key, -1, wg, false);
         }
         pthread_mutex_lock(&W.lock);
-        W.done++;
+        bool counted_out = W.busy[t_busy].released;
+        W.busy[t_busy].start = 0;
+        if (!counted_out)
+            W.done++;
         W.failed += !ok;
         if (!ok) {
             W.lfailed++;
             note_failed(i, failed_key);
         }
-        rl_warmup_done(1, ok ? 0u : 1u);
+        if (!counted_out)
+            rl_warmup_done(1, ok ? 0u : 1u);
         progress(false, i < W.nrecorded ? "recorded" : "table");
         bool counted = W.done == W.total;
         pthread_mutex_unlock(&W.lock);
         if (counted)
+            counted_finished();
+    }
+}
+
+/**
+ * @brief Stops waiting for each counted item a launch worker has made for longer than the slow limit (W.lock held):
+ * it counts as made, its compile goes on in the background (a draw that needs it waits for it), and the report names
+ * it. One translated program kept the NVIDIA compiler busy for ten minutes and the counter stood still that long.
+ */
+static void count_out_slow(uint64_t now)
+{
+    uint64_t limit = slow_ns();
+    for (uint32_t s = 0; s < WARM_SLOTS; s++) {
+        if (!W.busy[s].start || W.busy[s].released || now - W.busy[s].start < limit)
+            continue;
+        W.busy[s].released = true;
+        W.done++;
+        W.slow++;
+        rl_warmup_done(1, 0);
+        const char *key = W.busy[s].key[0] ? W.busy[s].key : "with no key";
+        rl_log(RL_LOG_WARN, "nvn",
+               "shader warm-up: the GPU driver has compiled program %s for %.0f s; the warm-up goes on without it (it "
+               "is made in the background, and a draw that needs it waits for it)",
+               key, (now - W.busy[s].start) / 1e9);
+        if (W.nfailkeys < MAX_FAIL_KEYS && (W.failkeys || (W.failkeys = calloc(MAX_FAIL_KEYS, sizeof *W.failkeys))))
+            snprintf(W.failkeys[W.nfailkeys++], sizeof *W.failkeys,
+                     "%.64s\tthe GPU driver took more than %.0f s to compile it; the warm-up did not wait for it", key,
+                     limit / 1e9);
+    }
+}
+
+/** @brief Watches the launch workers until the counted warm-up ends, counting out the items the driver is slow on. */
+static void *warm_watch(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        pthread_mutex_lock(&W.lock);
+        if (W.counted_done) {
+            pthread_mutex_unlock(&W.lock);
+            return NULL;
+        }
+        count_out_slow(rl_clock_ns());
+        bool finish = W.total && W.done >= W.total;
+        uint64_t step = slow_ns() / 4;
+        if (step > 1000000000ull)
+            step = 1000000000ull;
+        if (!finish) {
+            struct timespec ts;
+            clock_gettime(CLOCK_REALTIME, &ts);
+            ts.tv_sec += (time_t)(step / 1000000000ull);
+            ts.tv_nsec += (long)(step % 1000000000ull);
+            if (ts.tv_nsec >= 1000000000L) {
+                ts.tv_sec++;
+                ts.tv_nsec -= 1000000000L;
+            }
+            pthread_cond_timedwait(&W.cv, &W.lock, &ts);
+        }
+        pthread_mutex_unlock(&W.lock);
+        if (finish)
             counted_finished();
     }
 }
@@ -1141,6 +1295,9 @@ static void launch(void)
     pthread_mutex_lock(&W.lock);
     W.started = started;
     pthread_mutex_unlock(&W.lock);
+    pthread_t watch;
+    if (started && total && pthread_create(&watch, NULL, warm_watch, NULL) == 0)
+        pthread_detach(watch);
     if (!started) {
         pthread_mutex_lock(&W.lock);
         W.started = 1;
