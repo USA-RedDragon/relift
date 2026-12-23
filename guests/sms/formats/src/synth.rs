@@ -93,3 +93,113 @@ pub fn rom(spec: &Spec) -> Vec<u8> {
     }
     r
 }
+
+/// What a synthetic ColecoVision image looks like.
+#[derive(Clone, Debug)]
+pub struct ColecoSpec {
+    /// The ROM length.
+    pub len: usize,
+    /// `AA 55` (title screen) when true, `55 AA` when false.
+    pub title_screen: bool,
+    /// The game start address.
+    pub start: u16,
+    /// The title text after the vectors.
+    pub title: String,
+}
+
+impl Default for ColecoSpec {
+    fn default() -> ColecoSpec {
+        ColecoSpec {
+            len: 0x2000,
+            title_screen: true,
+            start: 0x8040,
+            title: "LINE2/LINE1/1983".to_owned(),
+        }
+    }
+}
+
+/// Build a ColecoVision image from `spec`. Filler bytes are odd. Images over
+/// 32 KiB carry the header in the last 16 KiB bank.
+#[must_use]
+pub fn coleco_rom(spec: &ColecoSpec) -> Vec<u8> {
+    let mut r: Vec<u8> = (0..spec.len).map(|i| (i % 251) as u8 | 1).collect();
+    let o = crate::coleco::ColecoHeader::offset_for(spec.len);
+    let end = o + crate::coleco::LEN + spec.title.len() + 1;
+    if r.len() >= end {
+        r[o] = if spec.title_screen { 0xAA } else { 0x55 };
+        r[o + 1] = if spec.title_screen { 0x55 } else { 0xAA };
+        for (i, v) in [0x7000u16, 0x7080, 0x7100, 0x7200, spec.start]
+            .into_iter()
+            .enumerate()
+        {
+            r[o + 2 + i * 2..o + 4 + i * 2].copy_from_slice(&v.to_le_bytes());
+        }
+        for n in 0..8usize {
+            let t = 0x8100u16 + n as u16 * 0x10;
+            r[o + 12 + n * 3] = 0xC3;
+            r[o + 13 + n * 3..o + 15 + n * 3].copy_from_slice(&t.to_le_bytes());
+        }
+        r[o + 36..o + 36 + spec.title.len()].copy_from_slice(spec.title.as_bytes());
+        r[o + 36 + spec.title.len()] = 0;
+    }
+    r
+}
+
+/// What a synthetic MSX image looks like.
+#[derive(Clone, Debug)]
+pub struct MsxSpec {
+    /// The ROM length.
+    pub len: usize,
+    /// Where the `AB` header sits (`0` or `0x4000`); `None` for no header.
+    pub header_at: Option<usize>,
+    /// The INIT address.
+    pub init: u16,
+    /// The STATEMENT address.
+    pub statement: u16,
+    /// The DEVICE address.
+    pub device: u16,
+    /// The TEXT address.
+    pub text: u16,
+    /// `ld (nn),a` stores to write from `$0100`, one per address.
+    pub stores: Vec<u16>,
+}
+
+impl Default for MsxSpec {
+    fn default() -> MsxSpec {
+        MsxSpec {
+            len: 0x4000,
+            header_at: Some(0),
+            init: 0x4010,
+            statement: 0,
+            device: 0,
+            text: 0,
+            stores: Vec::new(),
+        }
+    }
+}
+
+/// Build an MSX image from `spec`. Filler bytes are odd, so they never form
+/// the store opcode `$32` nor the header letters.
+#[must_use]
+pub fn msx_rom(spec: &MsxSpec) -> Vec<u8> {
+    let mut r: Vec<u8> = (0..spec.len).map(|i| (i % 251) as u8 | 1).collect();
+    for (n, addr) in spec.stores.iter().enumerate() {
+        let at = 0x100 + n * 4;
+        r[at] = 0x32;
+        r[at + 1..at + 3].copy_from_slice(&addr.to_le_bytes());
+        r[at + 3] = 0;
+    }
+    if let Some(o) = spec.header_at
+        && r.len() >= o + crate::msx::LEN
+    {
+        r[o..o + 2].copy_from_slice(b"AB");
+        for (i, v) in [spec.init, spec.statement, spec.device, spec.text]
+            .into_iter()
+            .enumerate()
+        {
+            r[o + 2 + i * 2..o + 4 + i * 2].copy_from_slice(&v.to_le_bytes());
+        }
+        r[o + 10..o + 16].fill(0);
+    }
+    r
+}

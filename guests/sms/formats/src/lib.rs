@@ -1,4 +1,5 @@
-//! The Sega Master System, Game Gear and SG-1000 cartridge format: image
+//! The Sega Master System, Game Gear, SG-1000, ColecoVision and MSX1
+//! cartridge format: image
 //! size and bank layout, the `TMR SEGA` header, the export BIOS checksum,
 //! the Codemasters header and checksum, system detection and a static
 //! first guess at the mapper.
@@ -12,16 +13,20 @@
 pub mod banks;
 pub mod cartridge;
 pub mod codemasters;
+pub mod coleco;
 pub mod error;
 pub mod header;
 pub mod mapper;
+pub mod msx;
 pub mod synth;
 pub mod system;
 
 pub use banks::Layout;
 pub use cartridge::Cartridge;
 pub use codemasters::CodemastersHeader;
+pub use coleco::ColecoHeader;
 pub use error::{Error, Result};
 pub use header::Header;
 pub use mapper::{MapperDecision, MapperKind};
+pub use msx::{MsxHeader, MsxStores};
 pub use system::{System, SystemSource};

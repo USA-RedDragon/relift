@@ -14,6 +14,20 @@ pub enum MapperKind {
     Codemasters,
     /// The Korean mapper, one register at `$A000`.
     Korea,
+    /// The ColecoVision MegaCart: 16 KiB banks at `$C000`, selected by reads
+    /// of `$FFC0-$FFFF`.
+    MegaCart,
+    /// MSX ASCII8: four 8 KiB banks, registers at `$6000`, `$6800`, `$7000`
+    /// and `$7800`.
+    Ascii8,
+    /// MSX ASCII16: two 16 KiB banks, registers at `$6000` and `$7000`.
+    Ascii16,
+    /// MSX Konami without SCC: 8 KiB banks, registers at `$6000`, `$8000`
+    /// and `$A000`.
+    Konami,
+    /// MSX Konami with SCC: 8 KiB banks, registers at `$5000`, `$7000`,
+    /// `$9000` and `$B000`.
+    KonamiScc,
 }
 
 impl MapperKind {
@@ -25,6 +39,11 @@ impl MapperKind {
             MapperKind::Sega => "sega",
             MapperKind::Codemasters => "codemasters",
             MapperKind::Korea => "korea",
+            MapperKind::MegaCart => "megacart",
+            MapperKind::Ascii8 => "ascii8",
+            MapperKind::Ascii16 => "ascii16",
+            MapperKind::Konami => "konami",
+            MapperKind::KonamiScc => "konami-scc",
         }
     }
 }

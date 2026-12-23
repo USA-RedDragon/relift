@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 
-use relift_sms_formats::synth::{self, Spec};
+use relift_sms_formats::synth::{self, ColecoSpec, MsxSpec, Spec};
 
 fn dir(name: &str) -> PathBuf {
     let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -136,4 +136,56 @@ fn functions_follows_a_call() {
     assert_eq!(report["unresolved"].as_array().map(Vec::len), Some(0));
     let text = smsrom(&d, &["functions", path(&f)]);
     assert!(String::from_utf8_lossy(&text.stdout).contains("unresolved: 0"));
+}
+
+#[test]
+fn info_reports_coleco_text_and_json() {
+    let d = dir("smsrom-cv");
+    let rom = synth::coleco_rom(&ColecoSpec::default());
+    let f = put(&d, "game.col", &rom);
+    let out = smsrom(&d, &["info", path(&f)]);
+    assert!(out.status.success());
+    let t = String::from_utf8_lossy(&out.stdout);
+    assert!(t.contains("system: cv (from extension)"), "{t}");
+    assert!(t.contains("boot: title-screen"), "{t}");
+    assert!(t.contains("start: $8040"), "{t}");
+    assert!(t.contains("title: LINE2/LINE1/1983"), "{t}");
+    let out = smsrom(&d, &["info", path(&f), "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON output");
+    assert_eq!(v["system"], "cv");
+    assert_eq!(v["coleco"]["start"], 0x8040);
+    assert_eq!(v["coleco"]["boot"], "title-screen");
+    assert_eq!(v["mapper"]["kind"], "none");
+}
+
+#[test]
+fn info_reports_msx_text_and_json() {
+    let d = dir("smsrom-msx");
+    let rom = synth::msx_rom(&MsxSpec {
+        len: 0x20000,
+        stores: vec![0x6000, 0x6800, 0x7000, 0x7800],
+        ..MsxSpec::default()
+    });
+    let f = put(&d, "game.rom", &rom);
+    let out = smsrom(&d, &["info", path(&f)]);
+    assert!(out.status.success());
+    let t = String::from_utf8_lossy(&out.stdout);
+    assert!(t.contains("system: msx1"), "{t}");
+    assert!(t.contains("init: $4010"), "{t}");
+    assert!(t.contains("mapper: ascii8"), "{t}");
+    let out = smsrom(&d, &["info", path(&f), "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON output");
+    assert_eq!(v["system"], "msx1");
+    assert_eq!(v["msx"]["load_address"], 0x4000);
+    assert_eq!(v["mapper"]["kind"], "ascii8");
+    assert_eq!(v["msx_stores"]["ascii8"], 2);
+}
+
+#[test]
+fn sms_json_has_no_new_keys() {
+    let d = dir("smsrom-sms-keys");
+    let f = put(&d, "g.sms", &synth::rom(&Spec::default()));
+    let out = smsrom(&d, &["info", path(&f), "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON output");
+    assert!(v.get("coleco").is_none() && v.get("msx").is_none());
 }

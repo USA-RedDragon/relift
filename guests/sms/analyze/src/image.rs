@@ -89,7 +89,12 @@ impl<'a> Image<'a> {
                 _ => None,
             },
             MapperKind::Korea => (addr == 0xA000).then_some(MapperReg::Bank(2)),
-            MapperKind::None => None,
+            MapperKind::None
+            | MapperKind::MegaCart
+            | MapperKind::Ascii8
+            | MapperKind::Ascii16
+            | MapperKind::Konami
+            | MapperKind::KonamiScc => None,
             MapperKind::Sega => match addr {
                 0xFFFC => Some(MapperReg::Control),
                 0xFFFD => Some(MapperReg::Bank(0)),

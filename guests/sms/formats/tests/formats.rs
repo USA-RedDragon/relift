@@ -2,8 +2,10 @@
 
 use relift_sms_formats::banks::{BANK_SIZE, COPIER_HEADER};
 use relift_sms_formats::codemasters::{self, CodemastersHeader};
+use relift_sms_formats::coleco::{Banking, Boot};
 use relift_sms_formats::header::{Header, Region, bios_checksum, size_from_code};
-use relift_sms_formats::synth::{self, Spec};
+use relift_sms_formats::msx::LoadAddr;
+use relift_sms_formats::synth::{self, ColecoSpec, MsxSpec, Spec};
 use relift_sms_formats::{Cartridge, Error, Layout, MapperKind, System, SystemSource};
 
 #[test]
@@ -214,4 +216,156 @@ fn mapper_follows_the_stores() {
     assert_eq!(m.kind, MapperKind::None);
     let m = mk(3 * BANK_SIZE, &[0xFFFC]);
     assert_eq!(m.kind, MapperKind::Sega);
+}
+
+#[test]
+fn coleco_plain_header_decodes() {
+    let rom = synth::coleco_rom(&ColecoSpec::default());
+    let c = Cartridge::parse(&rom, Some("col")).expect("a valid image");
+    assert_eq!(c.system, Some((System::Coleco, SystemSource::Extension)));
+    assert_eq!(c.mapper.kind, MapperKind::None);
+    let h = c.coleco.expect("a header");
+    assert_eq!(h.boot, Boot::TitleScreen);
+    assert_eq!(h.start, 0x8040);
+    assert_eq!(h.work_buffer, 0x7100);
+    assert_eq!(h.vector_target(7), Some(0x8170));
+    assert_eq!(h.title, "LINE2/LINE1/1983");
+    assert_eq!(h.banking, Banking::Plain);
+}
+
+#[test]
+fn coleco_skip_boot_and_detection_without_extension() {
+    let rom = synth::coleco_rom(&ColecoSpec {
+        title_screen: false,
+        ..ColecoSpec::default()
+    });
+    let c = Cartridge::parse(&rom, None).expect("a valid image");
+    assert_eq!(c.system, Some((System::Coleco, SystemSource::Cartridge)));
+    assert_eq!(c.coleco.expect("a header").boot, Boot::Skip);
+    let c = Cartridge::parse(&rom, Some("cv")).expect("a valid image");
+    assert_eq!(c.system, Some((System::Coleco, SystemSource::Extension)));
+}
+
+#[test]
+fn coleco_over_32k_is_megacart_with_header_in_last_bank() {
+    let rom = synth::coleco_rom(&ColecoSpec {
+        len: 8 * BANK_SIZE,
+        ..ColecoSpec::default()
+    });
+    let c = Cartridge::parse(&rom, Some("col")).expect("a valid image");
+    assert_eq!(c.mapper.kind, MapperKind::MegaCart);
+    let h = c.coleco.expect("a header");
+    assert_eq!(h.offset, 7 * BANK_SIZE);
+    assert_eq!(h.banking, Banking::MegaCart { banks: 8 });
+    let c32 = synth::coleco_rom(&ColecoSpec {
+        len: 0x8000,
+        ..ColecoSpec::default()
+    });
+    let c = Cartridge::parse(&c32, Some("col")).expect("a valid image");
+    assert_eq!(c.mapper.kind, MapperKind::None);
+}
+
+#[test]
+fn coleco_without_boot_bytes_has_no_header() {
+    let mut rom = synth::coleco_rom(&ColecoSpec::default());
+    rom[0] = 1;
+    let c = Cartridge::parse(&rom, Some("col")).expect("a valid image");
+    assert!(c.coleco.is_none());
+}
+
+#[test]
+fn msx_header_and_load_address() {
+    let rom = synth::msx_rom(&MsxSpec::default());
+    let c = Cartridge::parse(&rom, Some("rom")).expect("a valid image");
+    assert_eq!(c.system, Some((System::Msx1, SystemSource::Extension)));
+    let h = c.msx.expect("a header");
+    assert_eq!((h.init, h.load), (0x4010, LoadAddr::Page1));
+    let rom = synth::msx_rom(&MsxSpec {
+        init: 0x8010,
+        statement: 0x8100,
+        ..MsxSpec::default()
+    });
+    let h = Cartridge::parse(&rom, Some("mx1"))
+        .expect("ok")
+        .msx
+        .expect("h");
+    assert_eq!((h.load, h.load.addr()), (LoadAddr::Page2, 0x8000));
+    let rom = synth::msx_rom(&MsxSpec {
+        len: 0xC000,
+        header_at: Some(0x4000),
+        ..MsxSpec::default()
+    });
+    let h = Cartridge::parse(&rom, Some("rom"))
+        .expect("ok")
+        .msx
+        .expect("h");
+    assert_eq!(
+        (h.offset, h.load, h.load.addr()),
+        (0x4000, LoadAddr::Page0, 0)
+    );
+}
+
+#[test]
+fn rom_extension_needs_the_ab_header() {
+    let rom = synth::msx_rom(&MsxSpec {
+        header_at: None,
+        ..MsxSpec::default()
+    });
+    let c = Cartridge::parse(&rom, Some("rom")).expect("a valid image");
+    assert_eq!(c.system, None);
+    assert!(c.msx.is_none());
+    let rom = synth::msx_rom(&MsxSpec::default());
+    let c = Cartridge::parse(&rom, None).expect("a valid image");
+    assert_eq!(c.system, Some((System::Msx1, SystemSource::Cartridge)));
+}
+
+#[test]
+fn sms_rom_extension_keeps_sms_header_system() {
+    let rom = synth::rom(&Spec::default());
+    let c = Cartridge::parse(&rom, Some("rom")).expect("a valid image");
+    assert_eq!(c.system, Some((System::Sms, SystemSource::Header)));
+    assert!(c.msx.is_none() && c.coleco.is_none());
+}
+
+#[test]
+fn msx_mapper_guess_from_stores() {
+    let kind = |len: usize, stores: &[u16]| {
+        let rom = synth::msx_rom(&MsxSpec {
+            len,
+            stores: stores.to_vec(),
+            ..MsxSpec::default()
+        });
+        Cartridge::parse(&rom, Some("rom")).expect("ok").mapper.kind
+    };
+    assert_eq!(kind(0x4000, &[]), MapperKind::None);
+    assert_eq!(kind(0x10000, &[]), MapperKind::None);
+    assert_eq!(kind(0x20000, &[]), MapperKind::Ascii16);
+    assert_eq!(kind(0x20000, &[0x6000, 0x8000]), MapperKind::Konami);
+    assert_eq!(kind(0x20000, &[0x6000, 0x8000, 0xA000]), MapperKind::Konami);
+    assert_eq!(
+        kind(0x20000, &[0x5000, 0x7000, 0x9000, 0xB000]),
+        MapperKind::KonamiScc
+    );
+    assert_eq!(
+        kind(0x20000, &[0x6000, 0x6800, 0x7000, 0x7800]),
+        MapperKind::Ascii8
+    );
+    assert_eq!(
+        kind(0x20000, &[0x6000, 0x7000, 0x77FF]),
+        MapperKind::Ascii16
+    );
+    assert_eq!(kind(0x20000, &[0x6000, 0x7000]), MapperKind::Ascii16);
+}
+
+#[test]
+fn msx_plain_sizes_stay_plain() {
+    for len in [0x2000, 0x4000, 0x8000, 0xC000, 0x10000] {
+        let rom = synth::msx_rom(&MsxSpec {
+            len,
+            header_at: Some(if len == 0xC000 { 0x4000 } else { 0 }),
+            ..MsxSpec::default()
+        });
+        let c = Cartridge::parse(&rom, Some("rom")).expect("ok");
+        assert_eq!(c.mapper.kind, MapperKind::None, "{len}");
+    }
 }

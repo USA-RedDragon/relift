@@ -9,6 +9,10 @@ pub enum System {
     Gg,
     /// SG-1000 and SC-3000.
     Sg1000,
+    /// ColecoVision.
+    Coleco,
+    /// MSX1.
+    Msx1,
 }
 
 /// Where the system came from.
@@ -18,6 +22,8 @@ pub enum SystemSource {
     Header,
     /// The file extension the caller passed in.
     Extension,
+    /// The ColecoVision or MSX header found in the image.
+    Cartridge,
 }
 
 impl System {
@@ -28,6 +34,8 @@ impl System {
             System::Sms => "sms",
             System::Gg => "gg",
             System::Sg1000 => "sg1000",
+            System::Coleco => "cv",
+            System::Msx1 => "msx1",
         }
     }
 
@@ -41,7 +49,8 @@ impl System {
         }
     }
 
-    /// The system a file extension names (`sms`, `gg`, `sg`, `sc`, any case,
+    /// The system a file extension names (`sms`, `gg`, `sg`, `sc`, `col`,
+    /// `cv`, `rom`, `mx1`, any case,
     /// with or without the dot).
     #[must_use]
     pub fn from_extension(ext: &str) -> Option<System> {
@@ -52,6 +61,10 @@ impl System {
             Some(System::Gg)
         } else if e.eq_ignore_ascii_case("sg") || e.eq_ignore_ascii_case("sc") {
             Some(System::Sg1000)
+        } else if e.eq_ignore_ascii_case("col") || e.eq_ignore_ascii_case("cv") {
+            Some(System::Coleco)
+        } else if e.eq_ignore_ascii_case("rom") || e.eq_ignore_ascii_case("mx1") {
+            Some(System::Msx1)
         } else {
             None
         }
@@ -65,6 +78,7 @@ impl SystemSource {
         match self {
             SystemSource::Header => "header",
             SystemSource::Extension => "extension",
+            SystemSource::Cartridge => "cartridge",
         }
     }
 }

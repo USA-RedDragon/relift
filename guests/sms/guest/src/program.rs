@@ -101,14 +101,19 @@ pub enum Mapper {
     Bios,
 }
 
-impl From<relift_sms_formats::MapperKind> for Mapper {
-    fn from(k: relift_sms_formats::MapperKind) -> Mapper {
+impl TryFrom<relift_sms_formats::MapperKind> for Mapper {
+    type Error = String;
+
+    fn try_from(k: relift_sms_formats::MapperKind) -> Result<Mapper, String> {
+        use relift_sms_formats::MapperKind as K;
         match k {
-            relift_sms_formats::MapperKind::None | relift_sms_formats::MapperKind::Sega => {
-                Mapper::Sega
-            }
-            relift_sms_formats::MapperKind::Codemasters => Mapper::Codemasters,
-            relift_sms_formats::MapperKind::Korea => Mapper::Korea,
+            K::None | K::Sega => Ok(Mapper::Sega),
+            K::Codemasters => Ok(Mapper::Codemasters),
+            K::Korea => Ok(Mapper::Korea),
+            K::MegaCart | K::Ascii8 | K::Ascii16 | K::Konami | K::KonamiScc => Err(format!(
+                "unsupported: the {} mapper is not supported yet",
+                k.name()
+            )),
         }
     }
 }

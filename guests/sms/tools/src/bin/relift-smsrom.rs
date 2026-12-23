@@ -7,6 +7,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use relift_sms_analyze::{CodeSrc, Config, Report, analyze};
+use relift_sms_formats::coleco::Banking;
 use relift_sms_formats::{Cartridge, System};
 use relift_sms_tools::{BoxError, input, print_json, run};
 use serde_json::{Value, json};
@@ -197,6 +198,14 @@ fn lift(
     let cart = Cartridge::parse(&image, ext).map_err(|e| format!("{}: {e}", file.display()))?;
     let start = cart.layout.rom_start();
     let rom = &image[start..];
+    if !bios && matches!(cart.system, Some((System::Coleco | System::Msx1, _))) {
+        return Err(format!(
+            "{}: unsupported: {} cartridges are not liftable yet",
+            file.display(),
+            cart.system.map_or("", |(s, _)| s.name())
+        )
+        .into());
+    }
     let console = match (console, cart.system) {
         (Some("gg"), _) | (None, Some((System::Gg, _))) => Console::Gg,
         (Some("gg-ms"), _) => Console::GgMs,
@@ -236,7 +245,7 @@ fn lift(
         mapper: if bios {
             Mapper::Bios
         } else {
-            cart.mapper.kind.into()
+            Mapper::try_from(cart.mapper.kind)?
         },
         entry: program::Entry::Main,
     };
@@ -302,7 +311,44 @@ fn to_json(c: &Cartridge) -> Value {
             "ok": m.checksum_ok,
         })
     });
-    json!({
+    let coleco = c.coleco.as_ref().map(|h| {
+        json!({
+            "offset": h.offset,
+            "boot": h.boot.name(),
+            "sprite_name_table": h.sprite_name_table,
+            "sprite_order_table": h.sprite_order_table,
+            "work_buffer": h.work_buffer,
+            "controller_map": h.controller_map,
+            "start": h.start,
+            "vectors": h.vectors.iter().map(|v| hex(v)).collect::<Vec<_>>(),
+            "title": h.title,
+            "megacart_banks": match h.banking {
+                Banking::MegaCart { banks } => Some(banks),
+                Banking::Plain => None,
+            },
+        })
+    });
+    let msx = c.msx.as_ref().map(|h| {
+        json!({
+            "offset": h.offset,
+            "init": h.init,
+            "statement": h.statement,
+            "device": h.device,
+            "text": h.text,
+            "load_address": h.load.addr(),
+        })
+    });
+    let msx_stores = c.msx_stores.map(|s| {
+        json!({
+            "a6000": s.a6000,
+            "a7000": s.a7000,
+            "konami": s.konami,
+            "scc": s.scc,
+            "ascii8": s.ascii8,
+            "ascii16": s.ascii16,
+        })
+    });
+    let mut v = json!({
         "image_bytes": l.image_bytes,
         "copier_header": l.copier_header,
         "rom_bytes": l.rom_bytes,
@@ -320,7 +366,13 @@ fn to_json(c: &Cartridge) -> Value {
             "codemasters_stores": c.mapper.codemasters_stores,
             "korea_stores": c.mapper.korea_stores,
         },
-    })
+    });
+    if matches!(c.system, Some((System::Coleco | System::Msx1, _))) {
+        v["coleco"] = json!(coleco);
+        v["msx"] = json!(msx);
+        v["msx_stores"] = json!(msx_stores);
+    }
+    v
 }
 
 fn print_text(c: &Cartridge) -> Result<(), BoxError> {
@@ -352,6 +404,9 @@ fn print_text(c: &Cartridge) -> Result<(), BoxError> {
             ""
         },
     )?;
+    if matches!(c.system, Some((System::Coleco | System::Msx1, _))) {
+        return print_text_cv_msx(c, &mut out);
+    }
     match &c.header {
         None => writeln!(out, "header: none")?,
         Some(h) => {
@@ -411,5 +466,48 @@ fn print_text(c: &Cartridge) -> Result<(), BoxError> {
         "  stores: {} sega, {} codemasters, {} korea",
         c.mapper.sega_stores, c.mapper.codemasters_stores, c.mapper.korea_stores
     )?;
+    Ok(())
+}
+
+fn print_text_cv_msx(c: &Cartridge, out: &mut impl Write) -> Result<(), BoxError> {
+    if let Some(h) = &c.coleco {
+        writeln!(out, "header: ColecoVision at ${:04X}", h.offset)?;
+        writeln!(out, "  boot: {}", h.boot.name())?;
+        writeln!(out, "  sprite name table: ${:04X}", h.sprite_name_table)?;
+        writeln!(out, "  sprite order table: ${:04X}", h.sprite_order_table)?;
+        writeln!(out, "  work buffer: ${:04X}", h.work_buffer)?;
+        writeln!(out, "  controller map: ${:04X}", h.controller_map)?;
+        writeln!(out, "  start: ${:04X}", h.start)?;
+        for (n, name) in relift_sms_formats::coleco::VECTOR_NAMES.iter().enumerate() {
+            writeln!(out, "  {name}: {}", hex(&h.vectors[n]))?;
+        }
+        writeln!(out, "  title: {}", h.title)?;
+        match h.banking {
+            Banking::Plain => writeln!(out, "  banking: plain")?,
+            Banking::MegaCart { banks } => writeln!(out, "  banking: MegaCart, {banks} banks")?,
+        }
+    } else if let Some(h) = &c.msx {
+        writeln!(out, "header: MSX AB at ${:04X}", h.offset)?;
+        writeln!(out, "  load address: ${:04X}", h.load.addr())?;
+        writeln!(out, "  init: ${:04X}", h.init)?;
+        writeln!(out, "  statement: ${:04X}", h.statement)?;
+        writeln!(out, "  device: ${:04X}", h.device)?;
+        writeln!(out, "  text: ${:04X}", h.text)?;
+    } else {
+        writeln!(out, "header: none")?;
+    }
+    writeln!(
+        out,
+        "mapper: {} ({})",
+        c.mapper.kind.name(),
+        c.mapper.reason
+    )?;
+    if let Some(s) = &c.msx_stores {
+        writeln!(
+            out,
+            "  stores: {} $6000, {} $7000, {} konami, {} scc, {} ascii8, {} ascii16",
+            s.a6000, s.a7000, s.konami, s.scc, s.ascii8, s.ascii16
+        )?;
+    }
     Ok(())
 }
