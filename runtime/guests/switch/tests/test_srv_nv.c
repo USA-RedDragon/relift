@@ -293,7 +293,7 @@ TEST(nv_session_rules)
     q = tc_new(13);
     tc_put64(&q, 0);
     CHECK_EQ(tc_send(t.c, t.o, q).result, 0);
-    CHECK_EQ(tc_cmd(t.c, t.o, 10), SF_RESULT_UNKNOWN_COMMAND);
+    CHECK_EQ(tc_cmd(t.c, t.o, 10), 0);
 
     tc_obj a = tc_open_service(t.c, t.heap, "nvdrv:a");
     CHECK(a.handle);
@@ -1342,4 +1342,94 @@ TEST(nv_vic_copies_nv12_to_pitch_linear)
         for (uint32_t x = 0; x < W; x++)
             same = same && dc[y * 256 + x] == (uint8_t)(200 - x - y * 5);
     CHECK(same);
+}
+
+static uint32_t nv_devtools(nvt *t, tc_obj o, uint32_t tmem, uint32_t size)
+{
+    tc_req q = tc_new(10);
+    tc_put32(&q, size);
+    if (tmem) {
+        q.ncopy = 1;
+        q.copy[0] = tmem;
+    }
+    tc_res r = tc_send(t->c, o, q);
+    return r.svc_rc || r.result ? 0xBAD00000u | r.svc_rc | r.result : tc_u32(&r, 0);
+}
+
+static uint32_t nv_u64cmd(nvt *t, tc_obj o, uint32_t cmd, uint64_t v)
+{
+    tc_req q = tc_new(cmd);
+    tc_put64(&q, v);
+    return tc_send(t->c, o, q).result;
+}
+
+TEST(nv_dump_status_takes_and_gives_nothing)
+{
+    nvt t;
+    CHECK(nv_boot(&t, "nvdrv", false));
+    tc_res r = tc_send(t.c, t.o, tc_new(9));
+    CHECK_EQ(r.svc_rc, 0);
+    CHECK_EQ(r.result, 0);
+    CHECK_EQ(r.ncopy + r.nmove + r.nobjects, 0);
+    CHECK(nv_init(&t, t.o));
+    CHECK_EQ(tc_cmd(t.c, t.o, 9), 0);
+}
+
+TEST(nv_initialize_devtools_checks_its_transfer_memory)
+{
+    nvt t;
+    CHECK(nv_boot(&t, "nvdrv", false));
+    uint32_t tm = nv_tmem(&t);
+    CHECK(tm);
+    CHECK_EQ(nv_devtools(&t, t.o, tm, 0x10000), NVR_SUCCESS);
+    CHECK_EQ(nv_devtools(&t, t.o, 0x1234, 0x10000), NVR_INVALID_PARAMETER);
+    CHECK_EQ(nv_devtools(&t, t.o, HOS_CUR_PROCESS, 0x10000), NVR_INVALID_PARAMETER);
+    CHECK_EQ(nv_devtools(&t, t.o, 0, 0x10000), NVR_INVALID_PARAMETER);
+    int32_t fd;
+    CHECK_EQ(nv_open(&t, t.o, "/dev/nvmap", &fd), NVR_NOT_INITIALIZED);
+    tc_close(t.c, tm);
+}
+
+TEST(nv_graphics_firmware_memory_margin_is_set_by_nvdrv_only)
+{
+    nvt t;
+    CHECK(nv_boot(&t, "nvdrv", true));
+    CHECK(!rl_nv_graphics_margin());
+    CHECK_EQ(nv_u64cmd(&t, t.o, 13, 1), 0);
+    CHECK(rl_nv_graphics_margin());
+    CHECK_EQ(nv_u64cmd(&t, t.o, 13, 0), 0);
+    CHECK(!rl_nv_graphics_margin());
+    CHECK_EQ(nv_u64cmd(&t, t.o, 13, 1), 0);
+    tc_obj a = tc_open_service(t.c, t.heap, "nvdrv:a");
+    CHECK(a.handle);
+    CHECK_EQ(nv_u64cmd(&t, a, 13, 0), 0);
+    CHECK(rl_nv_graphics_margin());
+    rl_nv_reset();
+    CHECK(!rl_nv_graphics_margin());
+}
+
+TEST(nv2_user_session_dump_devtools_and_configuration)
+{
+    rl_hos_config cfg;
+    rl_hos_default_config(&cfg);
+    rl_hos_switch2_config(&cfg);
+    nvt t;
+    memset(&t, 0, sizeof t);
+    t.c = t_boot(&cfg);
+    t.heap = t_heap(t.c, HEAP_SIZE);
+    CHECK(t.heap);
+    uint32_t h = 0;
+    CHECK_EQ(rl_srv_nv2_open(&h), 0);
+    tc_obj o = { .handle = h };
+    CHECK_EQ(tc_cmd(t.c, o, 9), 0);
+    uint32_t tm = nv_tmem(&t);
+    CHECK(tm);
+    CHECK_EQ(nv_devtools(&t, o, tm, 0x10000), NVR_SUCCESS);
+    CHECK_EQ(nv_devtools(&t, o, 0x1234, 0x10000), NVR_INVALID_PARAMETER);
+    CHECK_EQ(rl_nv_configuration(), 0);
+    CHECK_EQ(nv_u64cmd(&t, o, 13, 0x5), 0);
+    CHECK_EQ(rl_nv_configuration(), 0x5);
+    tc_close(t.c, tm);
+    rl_nv_reset();
+    CHECK_EQ(rl_nv_configuration(), 0);
 }

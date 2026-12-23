@@ -31,6 +31,7 @@ enum { VI_TYPE_APPLICATION = 0, VI_TYPE_MANAGER = 1, VI_TYPE_SYSTEM = 2 };
 static const char *const display_names[VI_DISPLAYS] = { "Default", "External", "Edid", "Internal", "Null" };
 
 static uint32_t res_w, res_h;
+static bool display_off[VI_DISPLAYS];
 
 static pthread_mutex_t vsync_lock = PTHREAD_MUTEX_INITIALIZER;
 static hos_revent *vsync_ev;
@@ -60,6 +61,11 @@ void rl_vi_set_resolution(uint32_t width, uint32_t height)
 {
     __atomic_store_n(&res_w, width, __ATOMIC_RELAXED);
     __atomic_store_n(&res_h, height, __ATOMIC_RELAXED);
+}
+
+bool rl_vi_display_enabled(uint32_t display)
+{
+    return display < VI_DISPLAYS && !__atomic_load_n(&display_off[display], __ATOMIC_RELAXED);
 }
 
 void vi_get_resolution(uint32_t *w, uint32_t *h)
@@ -356,6 +362,7 @@ void rl_vi_stop(void)
 
 static void vsync_reset(void)
 {
+    memset(display_off, 0, sizeof display_off);
     rl_frame_reset();
     pthread_mutex_lock(&present_clock_lock);
     present_clock = 0;
@@ -665,6 +672,60 @@ static rl_result d_convert_scaling_mode(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+static rl_result d_set_display_enabled(rl_ipc_req *r)
+{
+    struct {
+        uint32_t enabled, pad;
+        uint64_t display;
+    } a;
+    if (!rl_srv_in(r, &a, sizeof a))
+        return SF_RESULT_INVALID_HEADER;
+    disp_state *s = ds(r);
+    if (a.display >= VI_DISPLAYS || !s->opened[a.display])
+        return VI_RESULT_INVALID_VALUE;
+    __atomic_store_n(&display_off[a.display], (a.enabled & 0xffu) == 0, __ATOMIC_RELAXED);
+    return KR_SUCCESS;
+}
+
+static rl_result d_set_layer_scaling_mode(rl_ipc_req *r)
+{
+    struct {
+        uint32_t mode, pad;
+        uint64_t layer;
+    } a;
+    if (!rl_srv_in(r, &a, sizeof a))
+        return SF_RESULT_INVALID_HEADER;
+    if (a.mode > 4)
+        return VI_RESULT_INVALID_ARGUMENTS;
+    if (a.mode != 2 && a.mode != 4)
+        return VI_RESULT_INVALID_SCALING_MODE;
+    return vi_layer_set_scaling(a.layer, a.mode);
+}
+
+static rl_result d_cmd_2103(rl_ipc_req *r)
+{
+    memset(rl_ipc_out(r, 0x18), 0, 0x18);
+    return KR_SUCCESS;
+}
+
+/**
+ * @brief GetIndirectLayerImageMap (the crop floats absent) and GetIndirectLayerImageCropMap: no indirect layer has a
+ * producer here, so the consumer handle names no layer and the console's answer for that is vi's not-found result.
+ */
+static rl_result indirect_layer_image(rl_ipc_req *r, bool crop)
+{
+    uint8_t in[0x30];
+    if (!rl_srv_in(r, in, crop ? sizeof in : sizeof in - 16))
+        return SF_RESULT_INVALID_HEADER;
+    if (!rl_ipc_auto_out(r, 0).size)
+        return SF_RESULT_INVALID_HEADER;
+    return VI_RESULT_INVALID_VALUE;
+}
+
+static rl_result d_indirect_layer_image_map(rl_ipc_req *r) { return indirect_layer_image(r, false); }
+
+static rl_result d_indirect_layer_image_crop_map(rl_ipc_req *r) { return indirect_layer_image(r, true); }
+
 static rl_result d_layer_memory_info(rl_ipc_req *r)
 {
     uint64_t in[2];
@@ -717,15 +778,17 @@ static const rl_ipc_cmd display_cmds[] = {
     { 1010, "OpenDisplay", d_open_display },
     { 1011, "OpenDefaultDisplay", d_open_default_display },
     { 1020, "CloseDisplay", d_close_display },
-    RL_SRV_STUB(1101, "SetDisplayEnabled"),
+    { 1101, "SetDisplayEnabled", d_set_display_enabled },
     { 1102, "GetDisplayResolution", get_display_resolution },
     { 2020, "OpenLayer", d_open_layer },
     { 2021, "CloseLayer", d_close_layer },
     { 2030, "CreateStrayLayer", create_stray_layer },
     { 2031, "DestroyStrayLayer", d_destroy_stray_layer },
-    RL_SRV_STUB(2101, "SetLayerScalingMode"),
+    { 2101, "SetLayerScalingMode", d_set_layer_scaling_mode },
     { 2102, "ConvertScalingMode", d_convert_scaling_mode },
-    RL_SRV_STUB(2450, "GetIndirectLayerImageMap"),
+    { 2103, "Cmd2103", d_cmd_2103 },
+    { 2450, "GetIndirectLayerImageMap", d_indirect_layer_image_map },
+    { 2451, "GetIndirectLayerImageCropMap", d_indirect_layer_image_crop_map },
     { 2460, "GetIndirectLayerImageRequiredMemoryInfo", d_layer_memory_info },
     { 5202, "GetDisplayVsyncEvent", d_vsync },
     { 5203, "GetDisplayVsyncEventForDebug", d_vsync_debug },
@@ -762,12 +825,13 @@ static rl_result root_system(rl_ipc_req *r) { return get_display_service(r, allo
 static rl_result root_manager(rl_ipc_req *r) { return get_display_service(r, allow_manager, VI_TYPE_MANAGER); }
 
 /* coverage:region switch/ipc kind=entries prefix=vi:u: */
-static const rl_ipc_cmd user_cmds[] = { { 0, "GetDisplayService", root_user } };
+static const rl_ipc_cmd user_cmds[] = { { 0, "GetDisplayService", root_user },
+                                        { 1, "GetDisplayServiceWithProxyNameExchange", root_user } };
 /* coverage:end */
 static const rl_ipc_cmd system_root_cmds[] = { { 1, "GetDisplayService", root_system } };
 static const rl_ipc_cmd manager_root_cmds[] = { { 2, "GetDisplayService", root_manager } };
 
-static const rl_ipc_class user_class = { "vi:u", user_cmds, 1, 0, NULL };
+static const rl_ipc_class user_class = { "vi:u", user_cmds, sizeof user_cmds / sizeof user_cmds[0], 0, NULL };
 static const rl_ipc_class system_root_class = { "vi:s", system_root_cmds, 1, 0, NULL };
 static const rl_ipc_class manager_root_class = { "vi:m", manager_root_cmds, 1, 0, NULL };
 

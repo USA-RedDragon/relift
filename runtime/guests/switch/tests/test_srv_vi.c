@@ -368,7 +368,42 @@ TEST(vi_display_basic)
     r = tc_send(c, f.disp, res);
     CHECK_EQ(tc_u64(&r, 0), 1920);
     CHECK_EQ(tc_u64(&r, 8), 1080);
-    CHECK_EQ(u64cmd(c, f.disp, 1101, 0), 0);
+}
+
+static uint32_t set_enabled(rl_ctx *c, tc_obj o, uint32_t on, uint64_t display)
+{
+    tc_req q = tc_new(1101);
+    tc_put32(&q, on);
+    tc_put32(&q, 0);
+    tc_put64(&q, display);
+    return tc_send(c, o, q).result;
+}
+
+TEST(vi_set_display_enabled_records_the_state_of_an_open_display)
+{
+    fx f;
+    CHECK(fx_setup(&f, false));
+    CHECK(rl_vi_display_enabled(0));
+    CHECK_EQ(set_enabled(f.c, f.disp, 0, 0), 0);
+    CHECK(!rl_vi_display_enabled(0));
+    CHECK_EQ(set_enabled(f.c, f.disp, 1, 0), 0);
+    CHECK(rl_vi_display_enabled(0));
+    CHECK_EQ(set_enabled(f.c, f.disp, 0, 3), VI_RESULT_INVALID_VALUE);
+    CHECK_EQ(set_enabled(f.c, f.disp, 0, 99), VI_RESULT_INVALID_VALUE);
+    CHECK(rl_vi_display_enabled(0));
+}
+
+TEST(vi_user_root_proxy_name_exchange_gives_the_application_display_service)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000);
+    tc_obj u = tc_open_service(c, heap, "vi:u");
+    CHECK(u.handle);
+    tc_obj d, relay;
+    CHECK_EQ(get_display(c, u, 1, 0, &d), 0);
+    CHECK_EQ(sub0(c, d, 100, &relay), 0);
+    CHECK_EQ(sub0(c, d, 101, &relay), VI_RESULT_PERMISSION_DENIED);
+    CHECK_EQ(get_display(c, u, 1, 1, &d), VI_RESULT_PERMISSION_DENIED);
 }
 
 TEST(vi_permissions)
@@ -1405,11 +1440,99 @@ TEST(vi_scaling_and_memory)
     tc_put64(&neg, 0xFFFFFFFFull);
     tc_put64(&neg, 720);
     CHECK_EQ(tc_send(c, f.disp, neg).result, VI_RESULT_INVALID_LAYER_SIZE);
-    tc_req ss = tc_new(2101);
-    tc_put32(&ss, 2);
-    tc_put32(&ss, 0);
-    tc_put64(&ss, 1);
-    CHECK_EQ(tc_send(c, f.disp, ss).result, 0);
+}
+
+static uint32_t set_layer_scaling(rl_ctx *c, tc_obj o, uint64_t mode, uint64_t layer)
+{
+    tc_req q = tc_new(2101);
+    tc_put64(&q, mode);
+    tc_put64(&q, layer);
+    return tc_send(c, o, q).result;
+}
+
+TEST(vi_layer_scaling_mode_is_stored_and_reaches_presented_frames)
+{
+    fx f;
+    CHECK(fx_setup(&f, true));
+    uint32_t mode = 99;
+    CHECK(rl_vi_layer_scaling_mode(f.layer, &mode));
+    CHECK_EQ(mode, 0);
+    CHECK_EQ(set_layer_scaling(f.c, f.disp, 5, f.layer), VI_RESULT_INVALID_ARGUMENTS);
+    CHECK_EQ(set_layer_scaling(f.c, f.disp, 1, f.layer), VI_RESULT_INVALID_SCALING_MODE);
+    CHECK_EQ(set_layer_scaling(f.c, f.disp, 3, f.layer), VI_RESULT_INVALID_SCALING_MODE);
+    CHECK(rl_vi_layer_scaling_mode(f.layer, &mode));
+    CHECK_EQ(mode, 0);
+    CHECK_EQ(set_layer_scaling(f.c, f.disp, 2, f.layer), 0);
+    CHECK(rl_vi_layer_scaling_mode(f.layer, &mode));
+    CHECK_EQ(mode, 2);
+    CHECK_EQ(set_layer_scaling(f.c, f.disp, 2, f.layer + 100), VI_RESULT_INVALID_VALUE);
+    CHECK_EQ(set_layer_scaling(f.c, f.disp, 4, f.layer), 0);
+    CHECK(rl_vi_layer_scaling_mode(f.layer, &mode));
+    CHECK_EQ(mode, 4);
+    CHECK(!rl_vi_layer_scaling_mode(f.layer + 100, &mode));
+
+    rep rp;
+    CHECK_EQ(t_connect(&f, 1, 2, &rp), 0);
+    CHECK_EQ(t_prealloc(&f, 1, 0, 1280, 720, 0x10), 0);
+    CHECK_EQ(t_prealloc(&f, 1, 1, 1280, 720, 0x11), 0);
+    int slot = -1;
+    CHECK_EQ(t_dequeue(&f, 1, false, &slot), 0);
+    CHECK_EQ(t_request(&f, 1, slot, &rp), 0);
+    const int32_t crop[4] = { 0, 0, 1280, 720 };
+    CHECK_EQ(t_queue(&f, 1, slot, crop, 0, NULL), 0);
+    rl_vi_frame fr;
+    CHECK_EQ(rl_vi_acquire_frame(f.layer, &fr), 0);
+    CHECK_EQ(fr.scaling_mode, 4);
+}
+
+static uint32_t indirect_image_map(rl_ctx *c, tc_obj o, uint64_t heap)
+{
+    tc_req q = tc_new(2450);
+    tc_put64(&q, 1280);
+    tc_put64(&q, 720);
+    tc_put64(&q, 0x1001);
+    tc_put64(&q, 0);
+    q.send_pid = true;
+    q.nb = 1;
+    q.b_addr[0] = heap + WIN_BUF;
+    q.b_size[0] = 0x1000;
+    return tc_send(c, o, q).result;
+}
+
+TEST(vi_indirect_layer_image_maps_report_no_such_layer)
+{
+    fx f;
+    CHECK(fx_setup(&f, false));
+    CHECK_EQ(indirect_image_map(f.c, f.disp, f.heap), VI_RESULT_INVALID_VALUE);
+    tc_req q = tc_new(2451);
+    float crop[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
+    tc_put(&q, crop, sizeof crop);
+    tc_put64(&q, 1280);
+    tc_put64(&q, 720);
+    tc_put64(&q, 0x1001);
+    tc_put64(&q, 0);
+    q.send_pid = true;
+    q.nb = 1;
+    q.b_addr[0] = f.heap + WIN_BUF;
+    q.b_size[0] = 0x1000;
+    CHECK_EQ(tc_send(f.c, f.disp, q).result, VI_RESULT_INVALID_VALUE);
+    tc_req nobuf = tc_new(2450);
+    tc_put64(&nobuf, 1280);
+    tc_put64(&nobuf, 720);
+    tc_put64(&nobuf, 0x1001);
+    tc_put64(&nobuf, 0);
+    nobuf.send_pid = true;
+    CHECK_EQ(tc_send(f.c, f.disp, nobuf).result, SF_RESULT_INVALID_HEADER);
+}
+
+TEST(vi_display_command_2103_answers_with_its_24_byte_result)
+{
+    fx f;
+    CHECK(fx_setup(&f, false));
+    tc_res r = tc_send(f.c, f.disp, tc_new(2103));
+    CHECK_EQ(r.result, 0);
+    for (uint32_t i = 0; i < 0x18; i += 8)
+        CHECK_EQ(tc_u64(&r, i), 0);
 }
 
 static uint64_t cb_layer;

@@ -23,12 +23,15 @@
 struct nv_session {
     uint64_t owner;
     uint64_t aruid;
+    bool margin_service;
     nv_file **files;
     uint32_t cap;
 };
 
 static pthread_mutex_t nv_mu = PTHREAD_MUTEX_INITIALIZER;
 static bool debug_mode;
+static bool graphics_margin;
+static uint64_t configuration;
 
 static const nv_dev_class *const devices[] = {
     &nv_dev_nvmap, &nv_dev_ctrl, &nv_dev_ctrl_gpu, &nv_dev_as_gpu, &nv_dev_gpu,     &nv_dev_nvdec,
@@ -52,7 +55,25 @@ void rl_nv_reset(void)
     nv_sync_reset();
     nv_ch_reset();
     debug_mode = false;
+    graphics_margin = false;
+    configuration = 0;
     nv_unlock();
+}
+
+bool rl_nv_graphics_margin(void)
+{
+    nv_lock();
+    bool on = graphics_margin;
+    nv_unlock();
+    return on;
+}
+
+uint64_t rl_nv_configuration(void)
+{
+    nv_lock();
+    uint64_t v = configuration;
+    nv_unlock();
+    return v;
 }
 
 static uint32_t convert_error(int32_t e)
@@ -419,6 +440,70 @@ static rl_result cmd_set_client_pid(rl_ipc_req *r)
     return put_error(r, NVR_SUCCESS);
 }
 
+/**
+ * @brief DumpStatus: nvdrv writes its state to its own log and gives the application nothing back: no input, no
+ * output, success.
+ */
+static rl_result cmd_dump_status(rl_ipc_req *r)
+{
+    (void)r;
+    return KR_SUCCESS;
+}
+
+/**
+ * @brief InitializeDevtools: the transfer memory the debug tools would map. An application has no debug tools, so the
+ * session keeps nothing from it; the handle is still checked as Initialize checks its own.
+ */
+static rl_result cmd_initialize_devtools(rl_ipc_req *r)
+{
+    uint32_t size;
+    if (!rl_srv_in(r, &size, 4))
+        return SF_RESULT_INVALID_HEADER;
+    uint32_t err = NVR_SUCCESS;
+    if (r->n_in_copy < 1) {
+        err = NVR_INVALID_PARAMETER;
+    } else {
+        hos_lock();
+        hos_kobj *tm = hos_handle_get(r->in_copy[0], KOBJ_TRANSFER_MEMORY);
+        hos_unlock();
+        if (!tm)
+            err = NVR_INVALID_PARAMETER;
+        else
+            hos_kobj_unref(tm);
+    }
+    return put_error(r, err);
+}
+
+/**
+ * @brief SetGraphicsFirmwareMemoryMarginEnabled: the nvdrv service keeps the flag (the other nvdrv services start
+ * false and keep it false).
+ */
+static rl_result cmd_set_graphics_margin(rl_ipc_req *r)
+{
+    nv_session *s = session_of(r);
+    uint64_t on;
+    if (!rl_srv_in(r, &on, 8))
+        return SF_RESULT_INVALID_HEADER;
+    if (s->margin_service) {
+        nv_lock();
+        graphics_margin = on != 0;
+        nv_unlock();
+    }
+    return KR_SUCCESS;
+}
+
+/** @brief The Switch 2's SetConfiguration: one u64, whose bit 0 is the graphics firmware memory margin. */
+static rl_result cmd_set_configuration(rl_ipc_req *r)
+{
+    uint64_t v;
+    if (!rl_srv_in(r, &v, 8))
+        return SF_RESULT_INVALID_HEADER;
+    nv_lock();
+    configuration = v;
+    nv_unlock();
+    return KR_SUCCESS;
+}
+
 /* coverage:region switch/ipc kind=entries prefix=nvdrv:,nvdrv:v:INvDrv2User: */
 static const rl_ipc_cmd nv_cmds[] = {
     { 0, "Open", cmd_open },
@@ -430,10 +515,11 @@ static const rl_ipc_cmd nv_cmds[] = {
     { 6, "GetStatus", cmd_get_status },
     { 7, "ForceSetClientPid*", cmd_set_client_pid },
     { 8, "SetClientPID", cmd_set_client_pid },
-    RL_SRV_STUB(9, "DumpGraphicsMemoryInfo"),
+    { 9, "DumpStatus", cmd_dump_status },
+    { 10, "InitializeDevtools", cmd_initialize_devtools },
     { 11, "Ioctl2", cmd_ioctl2 },
     { 12, "Ioctl3", cmd_ioctl3 },
-    RL_SRV_STUB(13, "FinishInitialize"),
+    { 13, "SetGraphicsFirmwareMemoryMarginEnabled", cmd_set_graphics_margin },
 };
 /* coverage:end */
 
@@ -445,16 +531,21 @@ static const rl_ipc_class nv_class = {
     .destroy = session_destroy,
 };
 
-static rl_ipc_object *nv_open_session(void)
+static rl_ipc_object *open_session(bool margin_service)
 {
     nv_session *s = calloc(1, sizeof *s);
     if (!s)
         return NULL;
+    s->margin_service = margin_service;
     rl_ipc_object *o = rl_srv_object(&nv_class, s);
     if (!o)
         free(s);
     return o;
 }
+
+static rl_ipc_object *nv_open_session(void) { return open_session(true); }
+
+static rl_ipc_object *nv_open_session_other(void) { return open_session(false); }
 
 /**
  * @brief nn::nvdrv::INvDrv2User, the Switch 2's nvdrv session from gsv
@@ -468,11 +559,11 @@ static const rl_ipc_cmd nv2_cmds[] = {
     { 1, "Ioctl", cmd_ioctl },
     { 2, "Close", cmd_close },
     { 4, "QueryEvent", cmd_query_event },
-    RL_SRV_STUB(9, "DumpStatus"),
-    RL_SRV_STUB(10, "InitializeDevtools"),
+    { 9, "DumpStatus", cmd_dump_status },
+    { 10, "InitializeDevtools", cmd_initialize_devtools },
     { 11, "Ioctl2", cmd_ioctl2 },
     { 12, "Ioctl3", cmd_ioctl3 },
-    RL_SRV_STUB(13, "SetConfiguration"),
+    { 13, "SetConfiguration", cmd_set_configuration },
 };
 /* coverage:end */
 
@@ -504,7 +595,7 @@ void rl_srv_install_nv(void)
 {
     /* coverage: switch/ipc nvdrv:v:* */
     rl_ipc_register_service("nvdrv", nv_open_session);
-    rl_ipc_register_service("nvdrv:a", nv_open_session);
-    rl_ipc_register_service("nvdrv:s", nv_open_session);
-    rl_ipc_register_service("nvdrv:t", nv_open_session);
+    rl_ipc_register_service("nvdrv:a", nv_open_session_other);
+    rl_ipc_register_service("nvdrv:s", nv_open_session_other);
+    rl_ipc_register_service("nvdrv:t", nv_open_session_other);
 }

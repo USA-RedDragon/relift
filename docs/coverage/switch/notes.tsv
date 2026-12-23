@@ -4,7 +4,7 @@
 table	status	ids	note
 ipc	partial	fsp-srv:1 fsp-srv:IStorage:2 fsp-srv:IFile:2 appletOE:IGraphicsScalingParametersFunctions:1050 notif:a:1000 ectx:aw:1 nifm:u:IRequest:3 nifm:u:IRequest:6 nifm:u:IRequest:8 nifm:u:IRequest:9 nifm:u:IRequest:10 nifm:u:IRequest:11 nifm:u:IRequest:12 nifm:u:IRequest:13 nifm:u:IRequest:14 nifm:u:IRequest:15 nifm:u:IRequest:16 nifm:u:IRequest:17 bsd:u:1 ssl:ISslContext:6 ssl:ISslContext:7 ssl:ISslContext:9 ssl:ISslConnection:15 ssl:ISslConnection:19 ssl:ISslConnection:22 friend:u:IFriendService:10610 friend:u:IFriendService:10702 nfp:user:IUser:0 nfp:user:IUser:1 prepo:u:10200 ldn:u:IUserLocalCommunicationService:208 ldn:u:IUserLocalCommunicationService:209 ldn:u:IClientProcessMonitor:0	handler returns success and does nothing
 ipc	partial	fsp-srv:1003	handler returns success and does nothing; wiki: 1.0.0-21.2.0
-ipc	partial	fsp-srv:1004 fsp-srv:1006 hid:51 hid:66 hid:67 hid:91 hid:104 hid:107 hid:125 hid:126 hid:127 hid:130 hid:IActiveVibrationDeviceList:0 irs:302 irs:303 irs:305 irs:306 irs:307 irs:308 irs:310 vi:u:IApplicationDisplayService:1101 vi:u:IApplicationDisplayService:2101 vi:u:IApplicationDisplayService:2450 nvdrv:9 appletOE:IApplicationFunctions:30 appletOE:IApplicationFunctions:31 appletOE:IApplicationFunctions:33 appletOE:ILibraryAppletAccessor:50 appletOE:ICommonStateGetter:10 appletOE:IWindowController:10 appletOE:IWindowController:11 appletOE:IWindowController:12 psm:5 psm:6 psm:8 psm:9 psm:10 psm:11 psm:IPsmSession:2 psm:IPsmSession:3 psm:IPsmSession:4 acc:u0:100 aoc:u:7 aoc:u:IPurchaseEventManager:0 aoc:u:IPurchaseEventManager:1 pctl:IParentalControlService:1001	stub: returns success and does nothing
+ipc	partial	fsp-srv:1004 fsp-srv:1006 hid:51 hid:66 hid:67 hid:91 hid:104 hid:107 hid:125 hid:126 hid:127 hid:130 hid:IActiveVibrationDeviceList:0 irs:302 irs:303 irs:305 irs:306 irs:307 irs:308 irs:310 appletOE:IApplicationFunctions:30 appletOE:IApplicationFunctions:31 appletOE:IApplicationFunctions:33 appletOE:ILibraryAppletAccessor:50 appletOE:ICommonStateGetter:10 appletOE:IWindowController:10 appletOE:IWindowController:11 appletOE:IWindowController:12 psm:5 psm:6 psm:8 psm:9 psm:10 psm:11 psm:IPsmSession:2 psm:IPsmSession:3 psm:IPsmSession:4 acc:u0:100 aoc:u:7 aoc:u:IPurchaseEventManager:0 aoc:u:IPurchaseEventManager:1 pctl:IParentalControlService:1001	stub: returns success and does nothing
 ipc	partial	fsp-srv:IStorage:1 fsp-srv:IStorage:3	handler always returns FS_WRITE_NOT_PERMITTED
 ipc	partial	hid:32 hid:310 acc:u0:140	stub: returns success and does nothing; wiki: 6.0.0+
 ipc	partial	hid:41 hid:56 hid:58 hid:60 hid:61 hid:62 hid:63 hid:64 hid:65	stub: returns success and does nothing; wiki: 1.0.0-22.5.0
@@ -17,7 +17,7 @@ ipc	partial	hid:207 hid:209 hid:210 irs:318 irs:319	stub: returns success and do
 ipc	partial	hid:208 hid:403 hid:404 hid:405 hid:406	stub: returns a fixed value and does nothing else; wiki: 4.0.0+
 ipc	partial	hid:211	stub: returns a fixed value and does nothing else; wiki: 7.0.0+
 ipc	partial	hid:214	stub: returns success and does nothing; wiki: 17.0.0+
-ipc	partial	hid:300 hid:301 hid:302 irs:314 nvdrv:13 appletOE:IApplicationFunctions:66 lm:ILogger:1	stub: returns success and does nothing; wiki: 3.0.0+
+ipc	partial	hid:300 hid:301 hid:302 irs:314 appletOE:IApplicationFunctions:66 lm:ILogger:1	stub: returns success and does nothing; wiki: 3.0.0+
 ipc	partial	hid:303 hid:304 hid:305 hid:306 hid:307 hid:506 hid:509 hid:511 hid:512 appletOE:IApplicationFunctions:1001 acc:u0:IManagerForApplication:160 pctl:IParentalControlService:1064	stub: returns success and does nothing; wiki: 5.0.0+
 ipc	partial	hid:402	stub: returns a fixed value and does nothing else; wiki: 3.0.0+
 ipc	partial	hid:500 hid:503	stub: returns a fixed value and does nothing else; wiki: 5.0.0+
@@ -27,7 +27,6 @@ ipc	partial	hid:1004	stub: returns success and does nothing; wiki: 20.0.0+ 17.0.
 ipc	partial	hid:3110	stub: returns success and does nothing; wiki: S2
 ipc	partial	hid:3135 hid:3136 hid:3137 hid:3138 hid:3139	stub: returns success and does nothing; wiki: S2 20.0.0+
 ipc	partial	hid:3150	stub: returns success and does nothing; wiki: 21.0.0+
-ipc	partial	nvdrv:v:INvDrv2User:9 nvdrv:v:INvDrv2User:10 nvdrv:v:INvDrv2User:13	stub: returns success and does nothing; Switch 2 only
 ipc	partial	appletOE:IApplicationFunctions:141	handler always returns AM_NOT_AVAILABLE; wiki: 9.0.0+
 ipc	partial	appletOE:ILibraryAppletAccessor:60 pctl:IParentalControlService:1017 pctl:IParentalControlService:1018	stub: returns success and does nothing; wiki: 10.0.0+
 ipc	partial	appletOE:ILibraryAppletAccessor:110 appletOE:ILibraryAppletAccessor:150	handler always returns AM_STUBBED

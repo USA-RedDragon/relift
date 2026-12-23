@@ -92,6 +92,10 @@ typedef struct rl_vi_frame {
 
 /** @brief Sets the display resolution reported to guests (default 1280x720). */
 RL_RUNTIME_API void rl_vi_set_resolution(uint32_t width, uint32_t height);
+/** @brief Whether the display with id (0 is Default) is enabled: SetDisplayEnabled's last value, true until set. */
+RL_RUNTIME_API bool rl_vi_display_enabled(uint32_t display);
+/** @brief The scaling mode (0 to 4) SetLayerScalingMode gave layer, 0 until set; false for an unknown layer. */
+RL_RUNTIME_API bool rl_vi_layer_scaling_mode(uint64_t layer, uint32_t *mode);
 /** @brief Number of layers that exist. */
 RL_RUNTIME_API uint32_t rl_vi_layer_count(void);
 /** @brief Id of the index-th layer (in creation order); false when index is out of range. */
@@ -298,6 +302,8 @@ typedef struct vi_layer {
     int32_t binder_id;
     uint64_t owner;
     uint32_t width, height;
+    bool scaling_set;
+    uint32_t scaling_mode;
     vi_core core;
 } vi_layer;
 
@@ -323,6 +329,8 @@ rl_result vi_layer_destroy_managed(uint64_t id);
 rl_result vi_layer_destroy_stray(uint64_t id);
 /** @brief SetLayerSize: records the size a host window for the layer starts with. */
 rl_result vi_layer_set_size(uint64_t id, uint64_t width, uint64_t height);
+/** @brief SetLayerScalingMode: the mode every frame the layer presents carries from then on. */
+rl_result vi_layer_set_scaling(uint64_t id, uint32_t mode);
 /** @brief Makes id the layer to present. */
 void vi_layer_set_render(uint64_t id);
 /** @brief Binder id of a layer's producer, or 0. */

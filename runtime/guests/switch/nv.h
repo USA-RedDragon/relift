@@ -44,6 +44,11 @@ RL_RUNTIME_API void rl_nv_reset(void);
 /** @brief Turns debug mode on or off; /dev/nvhost-dbg-gpu and /dev/nvhost-prof-gpu only open while it is on. */
 RL_RUNTIME_API void rl_nv_set_debug_mode(bool on);
 
+/** @brief The graphics firmware memory margin nvdrv's SetGraphicsFirmwareMemoryMarginEnabled set; false until set. */
+RL_RUNTIME_API bool rl_nv_graphics_margin(void);
+/** @brief The configuration word a Switch 2 INvDrv2User's SetConfiguration gave; 0 until set. */
+RL_RUNTIME_API uint64_t rl_nv_configuration(void);
+
 /** @brief Result codes of the nvdrv commands (Ryujinx NvResult). */
 enum {
     NVR_SUCCESS = 0,

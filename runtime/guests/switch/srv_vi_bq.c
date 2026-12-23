@@ -1000,6 +1000,31 @@ rl_result vi_layer_set_size(uint64_t id, uint64_t width, uint64_t height)
     return KR_SUCCESS;
 }
 
+rl_result vi_layer_set_scaling(uint64_t id, uint32_t mode)
+{
+    vi_layer *l = vi_layer_get(id);
+    if (!l)
+        return VI_RESULT_INVALID_VALUE;
+    pthread_mutex_lock(&reg_lock);
+    l->scaling_set = true;
+    l->scaling_mode = mode;
+    pthread_mutex_unlock(&reg_lock);
+    vi_layer_unref(l);
+    return KR_SUCCESS;
+}
+
+bool rl_vi_layer_scaling_mode(uint64_t layer, uint32_t *mode)
+{
+    vi_layer *l = vi_layer_get(layer);
+    if (!l)
+        return false;
+    pthread_mutex_lock(&reg_lock);
+    *mode = l->scaling_set ? l->scaling_mode : 0;
+    pthread_mutex_unlock(&reg_lock);
+    vi_layer_unref(l);
+    return true;
+}
+
 bool rl_vi_render_layer(uint64_t *id)
 {
     pthread_mutex_lock(&reg_lock);
@@ -1048,6 +1073,10 @@ rl_result rl_vi_acquire_frame(uint64_t layer, rl_vi_frame *out)
     memcpy(out->crop, it.crop, sizeof out->crop);
     out->transform = it.transform;
     out->scaling_mode = it.scaling;
+    pthread_mutex_lock(&reg_lock);
+    if (l->scaling_set)
+        out->scaling_mode = l->scaling_mode;
+    pthread_mutex_unlock(&reg_lock);
     out->swap_interval = (uint32_t)it.swap_interval;
     uint32_t fc;
     memcpy(&fc, it.fence, 4);
