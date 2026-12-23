@@ -104,6 +104,9 @@ pub fn lift_insn(insn: Insn, pc: u64, cpu: &Cpu) -> Result<Block, LiftError> {
     {
         return Ok(b);
     }
+    if insn.encoding == Encoding::MSR_SI_pstate {
+        return msr_pstate(insn, pc, cpu);
+    }
     if sail::has_part(&insn, cpu) {
         return sail::lift_insn(insn, pc, cpu);
     }
@@ -114,6 +117,30 @@ pub fn lift_insn(insn: Insn, pc: u64, cpu: &Cpu) -> Result<Block, LiftError> {
         return sail::lift_insn(insn, pc, cpu);
     }
     hand_insn(insn, pc)
+}
+
+/// `MSR (immediate)` at EL0 under Horizon (`SCTLR_EL1.UMA` clear): the
+/// fields of `PSTATE` that EL0 may write are `DIT`, `SSBS`, `TCO` and
+/// `SVCR`, each only where its feature exists; every other form, and each of
+/// those where the feature is missing, raises the undefined-instruction
+/// exception.
+fn msr_pstate(insn: Insn, pc: u64, cpu: &Cpu) -> Result<Block, LiftError> {
+    use crate::decode::Feature;
+    let (op1, op2) = (insn.get("op1"), insn.get("op2"));
+    if op1 == 3 && op2 == 2 && cpu.features.has(Feature::DIT) {
+        return sail::lift_insn(insn, pc, cpu);
+    }
+    let legal = match (op1, op2) {
+        (3, 1) => cpu.features.has(Feature::SSBS),
+        (3, 4) => cpu.features.has(Feature::MTE),
+        (3, 3) => cpu.features.has(Feature::SME),
+        _ => false,
+    };
+    if legal {
+        return Err(LiftError::Unsupported(insn.encoding));
+    }
+    let f = system::lifter(insn.encoding).ok_or(LiftError::Unsupported(insn.encoding))?;
+    run_lifter(f, insn, pc)
 }
 
 /// Lifts `word` at `pc` for the emitter: as [`lift`], except that the

@@ -181,15 +181,13 @@ impl IrEngine {
             )));
         }
         let word = u32::from_le_bytes(w);
-        lift::lift(word, pc, &self.cpu).map_err(|e| {
-            if word == 0 {
-                Status::Left(format!(
-                    "pc {pc:#x} holds no guest code: a runtime-provided function"
-                ))
-            } else {
-                Status::Failed(format!("lift {word:08x} at {pc:#x}: {e}"))
-            }
-        })
+        if word == 0 {
+            return Err(Status::Left(format!(
+                "pc {pc:#x} holds no guest code: a runtime-provided function"
+            )));
+        }
+        lift::lift(word, pc, &self.cpu)
+            .map_err(|e| Status::Failed(format!("lift {word:08x} at {pc:#x}: {e}")))
     }
 }
 

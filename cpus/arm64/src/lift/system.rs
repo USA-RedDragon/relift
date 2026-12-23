@@ -112,12 +112,29 @@ pub fn lifter(enc: Encoding) -> Option<LiftFn> {
         MRS_RS_systemmove => mrs,
         MSR_SR_systemmove => msr,
         SYS_CR_systeminstrs => sys,
-        WFE_HI_hints => wfe,
+        WFE_HI_hints | WFI_HI_hints => wfe,
+        UDF_only_perm_undef | HVC_EX_exception | SMC_EX_exception | HLT_EX_exception
+        | DCPS1_DC_exception | DCPS2_DC_exception | DCPS3_DC_exception | MSR_SI_pstate
+        | SYSL_RC_systeminstrs | ERET_64E_branch_reg | DRPS_64E_branch_reg => undefined_insn,
         SEV_HI_hints => sev,
         BTI_HB_hints | CHKFEAT_HF_hints | XPACLRI_HI_hints | HINT_HM_hints | CSDB_HI_hints => nop,
         _ => return None,
     };
     Some(f)
+}
+
+/// An instruction that EL0 may not execute (an exception generator, an
+/// exception return, a debug state change, a `SYSL`, a write to a `PSTATE`
+/// field of EL1) or the permanently undefined `UDF`: the kernel reports it
+/// as an undefined instruction.
+fn undefined_insn(_insn: Insn, b: &mut Builder) -> Result<End, LiftError> {
+    let pc = b.pc();
+    let site = b.konst(Width::W64, u128::from(pc));
+    b.intrinsic(SVC_SITE, &[site], None);
+    Ok(End::Exit(Exit {
+        next: Next::Const(pc),
+        flow: Flow::Trap(TRAP_UNDEF),
+    }))
 }
 
 fn svc(insn: Insn, b: &mut Builder) -> Result<End, LiftError> {
@@ -295,6 +312,8 @@ fn sys(insn: Insn, b: &mut Builder) -> Result<End, LiftError> {
     Ok(End::Next)
 }
 
+/// `WFE` and `WFI`: Horizon sets `SCTLR_EL1.nTWE` and `nTWI`, so neither traps
+/// at EL0; both are a bounded wait the runtime may end at once.
 fn wfe(_insn: Insn, b: &mut Builder) -> Result<End, LiftError> {
     b.intrinsic(WFE, &[], None);
     Ok(End::Next)
