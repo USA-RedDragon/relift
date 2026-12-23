@@ -871,6 +871,113 @@ fn maxwell_ipa_pseudo_instructions() {
     assert!(e.0.contains("pseudo IPA form"), "{}", e.0);
 }
 
+/// Maxwell's `IPA.IDX` reaches the translator as `IPA.PASS` of `a[Rn]`,
+/// with `.MUL` as the pseudo-instruction: each SPH input component is
+/// interpolated and the one at the run-time address is picked, times
+/// FragCoord.w only for perspective inputs, then times the multiplier. The
+/// index may be the destination.
+#[test]
+fn maxwell_indexed_ipa_picks_the_input_at_run_time() {
+    let reg = |n| Operand::Reg(n, RegMods::default());
+    let at = |n| Operand::Attr {
+        index: Some(Box::new(reg(n))),
+        offset: 0,
+        patch: false,
+    };
+    let pseudo = |mods: &[&'static str], ops: Vec<Operand>| {
+        let mut i = Inst::new("IPA");
+        i.mods = mods.to_vec();
+        i.ops = ops;
+        i
+    };
+    let build = |imap: u32, form: u8| {
+        let mut b = sph(2, 5, &[(6, imap), (18, 0xf)]);
+        b.extend(word(0x118, 4, &[]));
+        exit_and_halt(&mut b);
+        let mut p = relift_gpu_sm86::program::parse(&b);
+        match form {
+            1 => p.code[0] = Ok(pseudo(&["PASS"], vec![reg(3), at(4)])),
+            2 => p.code[0] = Ok(pseudo(&["PASS", IPA_MUL], vec![reg(1), at(1), reg(2)])),
+            _ => {}
+        }
+        p
+    };
+    let counts = |imap: u32, form: u8| {
+        let s = translate(&build(imap, form)).unwrap_or_else(|e| panic!("{e}"));
+        (
+            count_op(&s.spirv, 169),
+            count_op(&s.spirv, 170),
+            count_op(&s.spirv, 133),
+            s,
+        )
+    };
+    let (sel, test, mul, _) = counts(0xaaaa, 0);
+    assert_eq!(text(&build(0xaaaa, 1))[0], "IPA.PASS R3, a[R4]");
+    let (s1, t1, m1, s) = counts(0xaaaa, 1);
+    dump("maxwell_indexed_ipa", &s.spirv);
+    assert_eq!(s.interface.inputs.get(&0), Some(&Some(Interp::Perspective)));
+    assert_eq!(s.interface.inputs.get(&1), Some(&Some(Interp::Perspective)));
+    assert_eq!(
+        (s1, t1),
+        (sel + 8, test + 8),
+        "a test and a select per component"
+    );
+    assert_eq!(m1, mul + 1, "times w once, after the pick");
+    assert!(builtin_used(&s.spirv, 15), "no FragCoord");
+    let (s2, t2, m2, s) = counts(0xffff, 1);
+    assert_eq!(s.interface.inputs.get(&0), Some(&Some(Interp::Linear)));
+    assert_eq!(
+        (s2, t2, m2),
+        (sel + 8, test + 8, mul),
+        "no w for linear inputs"
+    );
+    let (s3, t3, m3, s) = counts(0x55, 1);
+    assert_eq!(s.interface.inputs.get(&0), Some(&Some(Interp::Flat)));
+    assert_eq!(
+        (s3, t3, m3),
+        (sel + 4, test + 4, mul),
+        "no w for flat inputs"
+    );
+    assert_eq!(text(&build(0xaaaa, 2))[0], "IPA.PASS.MUL R1, a[R1], R2");
+    let (_, _, m4, s) = counts(0xaaaa, 2);
+    let (_, _, plain, _) = counts(0xaaaa, 1);
+    let (_, _, linear, _) = counts(0xffff, 2);
+    assert!(m4 > plain, "the multiplier is applied");
+    assert_eq!(
+        m4,
+        linear + 1,
+        "w before the multiplier only for perspective"
+    );
+    assert!(builtin_used(&s.spirv, 15), "no FragCoord");
+    let e = translate(&build(0x5a, 1)).err().expect("mixed modes");
+    assert!(e.0.contains("mixed interpolation"), "{}", e.0);
+}
+
+/// An indexed IPA samples every input it may pick at the center, so a
+/// centroid IPA of one of them must not move the input to the centroid.
+#[test]
+fn maxwell_indexed_ipa_keeps_its_inputs_at_the_center() {
+    let mut b = sph(2, 5, &[(6, 0xaa), (18, 0xf)]);
+    b.extend(ipa(0, 0x80, 1, 0));
+    b.extend(word(0x118, 4, &[]));
+    exit_and_halt(&mut b);
+    let mut p = relift_gpu_sm86::program::parse(&b);
+    let mut i = Inst::new("IPA");
+    i.mods = vec!["PASS"];
+    i.ops = vec![
+        Operand::Reg(1, RegMods::default()),
+        Operand::Attr {
+            index: Some(Box::new(Operand::Reg(4, RegMods::default()))),
+            offset: 0,
+            patch: false,
+        },
+    ];
+    p.code[1] = Ok(i);
+    let s = translate(&p).unwrap_or_else(|e| panic!("{e}"));
+    assert!(!decorated(&s.spirv, 16), "the input moved to the centroid");
+    assert!(spirv_has(&s.spirv, 12), "no InterpolateAtCentroid");
+}
+
 #[test]
 fn fragment_outputs_take_four_registers_per_target() {
     let mut b = sph(2, 5, &[(18, 0x31), (19, 3)]);

@@ -4028,3 +4028,155 @@ fn maxwell_f2i_converts_a_half() {
         }
     }
 }
+
+/// Runs a Maxwell fragment program of `code` whose SPH input map word 6 is `imap` with generic input `loc`
+/// component `c` holding `inputs(loc, c)` and FragCoord `frag`, and returns the red, green and blue of its color
+/// target 0 (no alpha, so no alpha to coverage).
+fn fragment_run(
+    code: &[u64],
+    imap: u32,
+    inputs: impl Fn(u32, u32) -> f32,
+    frag: [f32; 4],
+) -> [u32; 3] {
+    use relift_gpu_spvi::io_key;
+    let mut sph = [0u32; 20];
+    sph[0] = 2 | (3 << 5) | (5 << 10);
+    sph[6] = imap;
+    sph[18] = 0x7;
+    let mut bytes: Vec<u8> = sph.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let exit = 0xe300_0000_0007_000f_u64;
+    let mut words = code.to_vec();
+    words.push(exit);
+    for bundle in words.chunks(3) {
+        bytes.extend(0u64.to_le_bytes());
+        for w in bundle
+            .iter()
+            .copied()
+            .chain(std::iter::repeat(exit))
+            .take(3)
+        {
+            bytes.extend(w.to_le_bytes());
+        }
+    }
+    let shader = relift_gpu_sm53::lower::carved_program(&bytes);
+    let s = crate::common::translate(&shader).unwrap_or_else(|e| panic!("{e}"));
+    let module = Module::parse(&s.spirv);
+    let base = 0x20_000u64;
+    let mut region = Vec::new();
+    let mut io = HashMap::new();
+    for loc in 0..4u32 {
+        io.insert(io_key(1, loc, false), base + region.len() as u64);
+        for c in 0..4 {
+            region.extend(inputs(loc, c).to_bits().to_le_bytes());
+        }
+    }
+    io.insert(io_key(1, 15, true), base + region.len() as u64);
+    for v in frag {
+        region.extend(v.to_bits().to_le_bytes());
+    }
+    let out = base + region.len() as u64;
+    io.insert(io_key(3, 0, false), out);
+    region.extend([0u8; 16]);
+    let env = relift_gpu_spvi::Env {
+        denorm: Denorm::Preserve,
+        canonical_nan: false,
+        mul_zero_positive: false,
+        uniforms: Default::default(),
+        arrays: Default::default(),
+        images: Default::default(),
+        log_stores: false,
+        local_id: [0; 3],
+        group_id: [0; 3],
+        local_index: 0,
+        subgroup_size: 32,
+        fold_identity: false,
+        io,
+    };
+    let mut run = relift_gpu_spvi::Run::new(
+        &module,
+        &env,
+        relift_gpu_spvi::Memory {
+            regions: vec![(base, region)],
+        },
+    );
+    run.main();
+    std::array::from_fn(|c| run.mem.read(out + 4 * c as u64, 4) as u32)
+}
+
+/// AL2P (with its destination predicate) gives `Ra + Imm11` and IPA.IDX reads the generic input component at that
+/// address at run time, as Ryujinx's Al2p and Ipa: times FragCoord.w for a perspective input (none for a linear
+/// one, as for a direct IPA of it), then times the multiplier with .MUL and clamped with .SAT. The destination may
+/// be the index register; an address off the generic inputs reads zero.
+#[test]
+fn maxwell_indexed_ipa_reads_the_input_at_the_al2p_address() {
+    let mov = |d: u64, v: u32| {
+        maxwell(
+            Op::Mov,
+            Src::Imm32,
+            &[("Dest", d), ("Imm32", u64::from(v)), ("QuadMask", 0xf)],
+        )
+        .word
+    };
+    let al2p = |d: u64, a: u64, imm: u64, p: u64| {
+        maxwell(
+            Op::Al2p,
+            Src::None,
+            &[("Dest", d), ("SrcA", a), ("Imm11", imm), ("DestPred", p)],
+        )
+        .word
+    };
+    let ipa = |d: u64, a: u64, b: u64, op: u64, sat: u64, p: u64| {
+        maxwell(
+            Op::Ipa,
+            Src::None,
+            &[
+                ("Dest", d),
+                ("SrcA", a),
+                ("SrcB", b),
+                ("SrcC", 255),
+                ("IpaOp", op),
+                ("Sat", sat),
+                ("Idx", 1),
+                ("Imm10", 0x80),
+                ("SrcPred", p),
+            ],
+        )
+        .word
+    };
+    let inputs = |loc: u32, c: u32| 0.125 * (1 + 4 * loc + c) as f32;
+    let frag = [0.5, 1.5, 0.25, 4.0];
+    for (imap, w) in [(0xaaaa_aaaa_u32, 4.0f32), (0x5555_5555, 1.0)] {
+        for k in 0..5u32 {
+            let code = [
+                mov(4, 16 * k),
+                mov(5, 0.5f32.to_bits()),
+                al2p(6, 4, 0x80, 0),
+                al2p(7, 4, 0x84, 1),
+                ipa(0, 6, 5, 1, 0, 0),
+                ipa(7, 7, 5, 1, 1, 1),
+                al2p(1, 4, 0x88, 5),
+                ipa(1, 1, 255, 0, 0, 5),
+                maxwell(
+                    Op::Mov,
+                    Src::Reg,
+                    &[("Dest", 2), ("SrcA", 7), ("QuadMask", 0xf)],
+                )
+                .word,
+            ];
+            let want = |c: u32, mul: f32, sat: bool| {
+                let v = if k < 4 { inputs(k, c) * w * mul } else { 0.0 };
+                if sat { v.clamp(0.0, 1.0) } else { v }
+            };
+            let got = fragment_run(&code, imap, inputs, frag);
+            assert_eq!(
+                got,
+                [
+                    want(0, 0.5, false).to_bits(),
+                    want(2, 1.0, false).to_bits(),
+                    want(1, 0.5, true).to_bits(),
+                ],
+                "imap {imap:#x} input {k}"
+            );
+        }
+    }
+}

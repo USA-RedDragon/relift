@@ -206,13 +206,21 @@ pub(crate) fn prescan(c: &mut Ctx, insts: &[Inst]) {
             )
     });
     for i in insts.iter().filter(|i| i.mnemonic == "IPA") {
-        let Some(Operand::Attr {
-            index: None,
-            offset,
-            ..
-        }) = i.ops.get(1)
-        else {
-            continue;
+        let offset = match i.ops.get(1) {
+            Some(Operand::Attr {
+                index: None,
+                offset,
+                ..
+            }) => offset,
+            Some(Operand::Attr { index: Some(_), .. }) if !i.has("CENTROID") => {
+                for loc in 0..32 {
+                    if (0..4).any(|comp| c.imap(loc, comp) != 0) {
+                        c.io.sites.entry(loc).or_default().0 = true;
+                    }
+                }
+                continue;
+            }
+            _ => continue,
         };
         if !(0x80..0x280).contains(offset) && !(0x300..0x3a0).contains(offset) {
             continue;

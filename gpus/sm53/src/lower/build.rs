@@ -270,7 +270,7 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::Txq, _) => txq(i, false),
         (Op::TxqB, _) => txq(i, true),
         (Op::Ald, _) => ald(i),
-        (Op::Ipa, _) => return Some(ipa(i)),
+        (Op::Ipa, _) => return Some(ipa(i, f)),
         (Op::Iadd | Op::Iscadd, _) => {
             let add = if i.op() == Op::Iadd { iadd } else { iscadd };
             return Some(match add(i, f) {
@@ -2232,9 +2232,9 @@ fn ald(i: &Inst) -> Res {
 /// `IPA`: SM86 `IPA` for `.PASS` and `.CONSTANT` at the center or the
 /// centroid; with `.MUL` or `.SAT` the pseudo-instruction `IPA` with those
 /// modifiers and the multiplier as its third operand.
-fn ipa(i: &Inst) -> Lowered {
+fn ipa(i: &Inst, fl: Option<&Flow>) -> Lowered {
     if f(i, "Idx") != 0 {
-        return Lowered::Stop("indexed IPA");
+        return ipa_indexed(i, fl);
     }
     if f(i, "SrcA") != RZ || f(i, "SrcC") != RZ {
         return Lowered::Stop("IPA with a register in the address or an offset register");
@@ -2268,6 +2268,62 @@ fn ipa(i: &Inst) -> Lowered {
     );
     p.ops.push(reg(f(i, "Dest")));
     p.ops.push(attr(off));
+    if !mul && !sat {
+        return Lowered::Exact(p);
+    }
+    if mul {
+        p.mods.push(IPA_MUL);
+    }
+    if sat {
+        p.mods.push(IPA_SAT);
+    }
+    if mul {
+        p.ops.push(reg(b));
+    }
+    Lowered::Pseudo(p)
+}
+
+/// `IPA.IDX Rd, a[Ra], Rb`: the SM86 `IPA.PASS` of `a[Ra]`, which picks the
+/// generic input component at that address at run time (zero for any other
+/// address) with that input's SPH interpolation mode, as the pseudo
+/// `IPA.MUL` when `.MUL` or `.SAT`. As Ryujinx's `Ipa`, `Imm10` and the
+/// predicate (the one an `AL2P` before it wrote) take no part.
+fn ipa_indexed(i: &Inst, fl: Option<&Flow>) -> Lowered {
+    let a = f(i, "SrcA");
+    if a == RZ {
+        return Lowered::Stop("indexed IPA of RZ");
+    }
+    if f(i, "SrcC") != RZ {
+        return Lowered::Stop("IPA with a register in the address or an offset register");
+    }
+    if f(i, "SrcPredInv") != 0 {
+        return Lowered::Stop("IPA with a source predicate other than PT");
+    }
+    if flow::undefined_predicate(i).is_some()
+        && !fl.is_some_and(|w| w.dead_preds.contains(&flow::index(i.at)))
+    {
+        return Lowered::Stop("indexed IPA whose predicate field the program may read");
+    }
+    if f(i, "Imm10") != 0x80 {
+        return Lowered::Stop("indexed IPA with an attribute base other than 0x80");
+    }
+    let mul = match (f(i, "IpaOp"), f(i, "Msi")) {
+        (0, 0) => false,
+        (1, 0) => true,
+        _ => return Lowered::Stop("indexed IPA other than .PASS at the center"),
+    };
+    let b = f(i, "SrcB");
+    if !mul && b != RZ {
+        return Lowered::Stop("IPA with a multiplier register but no .MUL");
+    }
+    let sat = f(i, "Sat") != 0;
+    let mut p = with(inst(i, "IPA"), &["PASS"]);
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(Operand::Attr {
+        index: Some(Box::new(reg(a))),
+        offset: 0,
+        patch: false,
+    });
     if !mul && !sat {
         return Lowered::Exact(p);
     }

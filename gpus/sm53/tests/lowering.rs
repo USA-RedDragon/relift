@@ -863,6 +863,68 @@ fn ipa_lowers_by_case() {
     }
 }
 
+fn ipa_idx(d: u64, a: u64, b: u64, op: u64, pred: u64, more: &[(&str, u64)]) -> Inst {
+    let mut fields = vec![
+        ("Dest", d),
+        ("SrcA", a),
+        ("SrcB", b),
+        ("SrcC", 255),
+        ("IpaOp", op),
+        ("Idx", 1),
+        ("Imm10", 0x80),
+        ("SrcPred", pred),
+    ];
+    fields.extend_from_slice(more);
+    maxwell(Op::Ipa, Src::None, &fields)
+}
+
+#[test]
+fn indexed_ipa_lowers_to_the_indexed_attribute() {
+    const STOP: &str = "stop: indexed IPA whose predicate field the program may read";
+    let cases: &[(Inst, &str)] = &[
+        (ipa_idx(0, 0, 2, 1, 0, &[]), STOP),
+        (ipa_idx(1, 1, 2, 1, 1, &[]), STOP),
+        (ipa_idx(5, 1, 2, 1, 2, &[]), STOP),
+        (ipa_idx(6, 7, 2, 1, 3, &[]), STOP),
+        (ipa_idx(0, 11, 2, 1, 4, &[]), STOP),
+        (ipa_idx(1, 1, 2, 1, 5, &[]), STOP),
+        (
+            ipa_idx(1, 1, 2, 1, 7, &[]),
+            "pseudo IPA.PASS.MUL R1, a[R1], R2",
+        ),
+        (ipa_idx(3, 4, 255, 0, 0, &[]), STOP),
+        (ipa_idx(3, 4, 255, 0, 7, &[]), "IPA.PASS R3, a[R4]"),
+        (
+            ipa_idx(3, 4, 2, 1, 7, &[("Sat", 1)]),
+            "pseudo IPA.PASS.MUL.SAT R3, a[R4], R2",
+        ),
+        (
+            ipa_idx(3, 4, 255, 2, 7, &[]),
+            "stop: indexed IPA other than .PASS at the center",
+        ),
+        (
+            ipa_idx(3, 4, 2, 1, 7, &[("Msi", 1)]),
+            "stop: indexed IPA other than .PASS at the center",
+        ),
+        (
+            ipa_idx(3, 4, 2, 1, 7, &[("Imm10", 0)]),
+            "stop: indexed IPA with an attribute base other than 0x80",
+        ),
+        (
+            ipa_idx(3, 4, 2, 1, 7, &[("SrcC", 5)]),
+            "stop: IPA with a register in the address or an offset register",
+        ),
+        (
+            ipa_idx(3, 4, 2, 1, 7, &[("SrcPredInv", 1)]),
+            "stop: IPA with a source predicate other than PT",
+        ),
+        (ipa_idx(3, 255, 2, 1, 7, &[]), "stop: indexed IPA of RZ"),
+    ];
+    for (i, want) in cases {
+        assert_eq!(sm86_text(&lower(i)), *want, "{:016x}", i.word);
+    }
+}
+
 #[test]
 fn every_checked_row_lowers_its_encodings() {
     for e in &ENCODINGS {

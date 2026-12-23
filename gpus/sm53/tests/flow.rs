@@ -464,6 +464,53 @@ fn al2p_predicate_in_a_dispatch_program_follows_every_jump() {
     assert_eq!(reasons(&jumped), [AL2P_READ]);
 }
 
+fn ipa_idx(d: u64, a: u64, pred: u64) -> I {
+    i(
+        Op::Ipa,
+        &[
+            ("Dest", d),
+            ("SrcA", a),
+            ("SrcB", 2),
+            ("SrcC", 255),
+            ("IpaOp", 1),
+            ("Idx", 1),
+            ("Imm10", 0x80),
+            ("SrcPred", pred),
+        ],
+    )
+}
+
+const IPA_READ: &str = "indexed IPA whose predicate field the program may read";
+
+#[test]
+fn indexed_ipa_predicate_field_unread_lowers() {
+    let p = fragment(&[
+        al2p(1, 4, 0x80, 0),
+        al2p(7, 4, 0x84, 1),
+        ipa_idx(0, 1, 0),
+        ipa_idx(1, 7, 1),
+        isetp_p(0, 5),
+        i(Op::Exit, &[T, P0]),
+        i(Op::Exit, &[T]),
+    ]);
+    assert_eq!(
+        lowered(&p)[2..4],
+        ["IPA.PASS.MUL R0, a[R1], R2", "IPA.PASS.MUL R1, a[R7], R2"]
+    );
+    translates(&p);
+}
+
+#[test]
+fn indexed_ipa_predicate_field_read_stops() {
+    let p = fragment(&[
+        al2p(1, 4, 0x80, 0),
+        ipa_idx(0, 1, 0),
+        i(Op::Exit, &[T, P0]),
+        i(Op::Exit, &[T]),
+    ]);
+    assert_eq!(reasons(&p), [IPA_READ]);
+}
+
 fn reasons(p: &Program) -> Vec<&'static str> {
     stops(p).iter().map(|s| s.reason).collect()
 }

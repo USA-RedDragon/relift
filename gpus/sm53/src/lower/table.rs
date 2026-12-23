@@ -138,9 +138,26 @@ pub fn row(op: Op, src: Src) -> Row {
                        (words 6 to 13 in both headers); .CONSTANT of a non-flat input stops \
                        in the translator. .MUL (times SrcB) and .SAT (clamp, NaN to 0) have no \
                        SM86 IPA form: pseudo, as Ryujinx (round to nearest, denormals kept, \
-                       inferred). Indexed, offset, sample and .SC forms and a source \
-                       predicate other than PT stop; operands equal envydis on every census \
-                       word",
+                       inferred). IPA.IDX is the SM86 IPA.PASS of a[Ra]: the translator \
+                       picks the generic input component at that address at run time (zero \
+                       off the inputs), as Ryujinx's Ipa reads a[Ra - 0x80] and yuzu's \
+                       GetAttributeIndexed(Ra) both ignore Imm10 (the 0x80 base AL2P already \
+                       added; metrist38 adds Imm10 to Ra instead, picking input k + 8 on these \
+                       words; Ryujinx and yuzu agree, so it is not followed). No source says \
+                       which SPH mode hardware applies to an indexed read (Ryujinx multiplies \
+                       by w for every mode, yuzu takes the mode of the Imm10 attribute): the \
+                       translator uses the picked inputs' common mode (times FragCoord.w only \
+                       when perspective) and stops on a program whose inputs mix modes; every \
+                       census input is perspective. No source defines the predicate field \
+                       (Ryujinx ignores it, NAK encodes it as a destination): an IPA.IDX with \
+                       one lowers only when no path reads it before an unguarded compare sets \
+                       it or the program ends (flow::dead_predicate_writes), else it stops; in \
+                       every census program it is overwritten or never named again. Known \
+                       answers in sm86 kat. Indexed IPA other than .PASS or .MUL at the \
+                       center, with Imm10 other than 0x80 or an inverted predicate field (no \
+                       census word), RZ as the address or an offset register, and on a \
+                       direct IPA offset, sample and .SC forms and a source predicate other \
+                       than PT stop; operands equal envydis on every census word",
         },
         (Op::Iadd, _) => Row::Split {
             to: "IADD3",
