@@ -409,6 +409,35 @@ fn maxwell_raw_images() {
 }
 
 #[test]
+fn volatile_and_write_through_global_accesses_order_the_access() {
+    for (op, cache, want) in [
+        (Op::Ldg, 0_u64, None),
+        (Op::Ldg, 3, Some("MMIO.GPU")),
+        (Op::Ld, 3, Some("MMIO.GPU")),
+        (Op::St, 3, Some("STRONG.GPU")),
+        (Op::Stg, 3, None),
+    ] {
+        let mut fields = vec![
+            ("Dest", 0),
+            ("SrcA", 2),
+            ("E", 1),
+            ("LsSize", 4),
+            ("CacheOp", cache),
+        ];
+        if matches!(op, Op::Ld | Op::St) {
+            fields.push(("SrcPred", 7));
+        }
+        let l = lower(&maxwell(op, Src::None, &fields));
+        let (Lowered::Exact(i) | Lowered::Pseudo(i)) = l else {
+            panic!("{op:?} cache {cache}: {}", sm86_text(&l))
+        };
+        for m in ["STRONG.GPU", "MMIO.GPU"] {
+            assert_eq!(i.has(m), want == Some(m), "{op:?} cache {cache}: {m}");
+        }
+    }
+}
+
+#[test]
 fn maxwell_surface_cache_operations_order_the_access() {
     for (base, store) in [
         (0xeb18_u64, false),
@@ -419,28 +448,18 @@ fn maxwell_surface_cache_operations_order_the_access() {
         let reg = base & 8 == 0;
         let handle = if reg { 6 << 39 } else { 8 << 36 };
         let word = (base << 48) | handle | (3 << 33) | (7 << 16) | (2 << 8) | 4;
-        for (cache, want) in [
-            (0_u64, Some(None)),
-            (1, Some(Some("STRONG.GPU"))),
-            (2, Some(Some("MMIO.GPU"))),
-            (
-                3,
-                if store {
-                    Some(Some("STRONG.GPU"))
-                } else {
-                    None
-                },
-            ),
+        for (cache, order) in [
+            (0_u64, None),
+            (1, Some("STRONG.GPU")),
+            (2, Some("MMIO.GPU")),
+            (3, Some(if store { "STRONG.GPU" } else { "MMIO.GPU" })),
         ] {
             let l = lower(&Inst::decode(word | (cache << 24), 8).unwrap());
-            match (want, l) {
-                (Some(order), Lowered::Exact(op)) => {
-                    for m in ["STRONG.GPU", "MMIO.GPU"] {
-                        assert_eq!(op.has(m), order == Some(m), "{base:#x} cache {cache}: {m}");
-                    }
-                }
-                (None, Lowered::Stop(r)) => assert_eq!(r, "SULD.CV"),
-                (want, l) => panic!("{base:#x} cache {cache}: {want:?} but {}", sm86_text(&l)),
+            let Lowered::Exact(op) = l else {
+                panic!("{base:#x} cache {cache}: {}", sm86_text(&l))
+            };
+            for m in ["STRONG.GPU", "MMIO.GPU"] {
+                assert_eq!(op.has(m), order == Some(m), "{base:#x} cache {cache}: {m}");
             }
         }
     }

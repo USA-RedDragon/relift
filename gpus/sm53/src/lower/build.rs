@@ -686,10 +686,12 @@ fn generic(i: &Inst) -> Res {
     if f(i, "SrcPred") != PT {
         return Err("generic access with a source predicate");
     }
-    if f(i, "CacheOp") == 3 {
-        return Err("generic LD.CV or ST.WT");
-    }
     let load = i.op() == Op::Ld;
+    let order = match (load, f(i, "CacheOp")) {
+        (true, 3) => "MMIO.GPU",
+        (false, 3) => "STRONG.GPU",
+        _ => "",
+    };
     let wide = f(i, "E") != 0;
     let size = ls_size(f(i, "LsSize"))?;
     let mut p = with(
@@ -698,6 +700,7 @@ fn generic(i: &Inst) -> Res {
             relift_gpu_nv::translate::pseudo::MAXWELL_WINDOW,
             if wide { "E" } else { "" },
             size,
+            order,
         ],
     );
     let ra = f(i, "SrcA");
@@ -750,18 +753,17 @@ fn global_addr(i: &Inst) -> Result<Operand, &'static str> {
 
 /// `LDG.E Rd, [Ra+imm]`: SM86 `LDG.E Rd, [Ra.64+imm]` of the same size, a
 /// weak load. Ryujinx's EmitLdg loads each word of the size at the address
-/// and does not read the cache operation; `.CV` (volatile) stops. Size 7
+/// and does not read the cache operation; `.CV` (volatile, fetched again
+/// on every load) is an MMIO.GPU load, one device-scope access. Size 7
 /// (envydis's `u b128`, Ryujinx's `UB128`) loads the same four words as
 /// `B128` (Ryujinx's `GetVectorCount` gives both 4).
 fn ldg(i: &Inst) -> Res {
-    if f(i, "CacheOp") == 3 {
-        return Err("LDG.CV");
-    }
     let size = match f(i, "LsSize") {
         7 => "128",
         s => ls_size(s)?,
     };
-    let mut p = with(inst(i, "LDG"), &["E", size]);
+    let volatile = if f(i, "CacheOp") == 3 { "MMIO.GPU" } else { "" };
+    let mut p = with(inst(i, "LDG"), &["E", size, volatile]);
     p.ops.push(reg(f(i, "Dest")));
     p.ops.push(global_addr(i)?);
     Ok(p)
@@ -818,8 +820,7 @@ fn surface(i: &Inst) -> Res {
         order = match (store, f(i, "CacheOp")) {
             (_, 0) => None,
             (_, 1) | (true, 3) => Some("STRONG.GPU"),
-            (_, 2) => Some("MMIO.GPU"),
-            _ => return Err("SULD.CV"),
+            _ => Some("MMIO.GPU"),
         };
         if formatted {
             if f(i, "Rgba") != 15 {

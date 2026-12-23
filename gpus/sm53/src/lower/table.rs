@@ -199,7 +199,7 @@ pub fn row(op: Op, src: Src) -> Row {
                        same size at [Ra.64+imm] is a weak load of the same bytes. Size 7 \
                        (envydis's u b128, Ryujinx's UB128) loads the same four words as B128 \
                        (Ryujinx's GetVectorCount); the sm86 maxwell compute known answers run \
-                       every size. A 32-bit address, an RZ base and .CV stop",
+                       every size. .CV, fetched again on every load, is an MMIO.GPU load (one device-scope access each time). A 32-bit address and an RZ base stop",
         },
         (Op::Stg, _) => Row::Exact {
             to: "STG",
@@ -210,11 +210,11 @@ pub fn row(op: Op, src: Src) -> Row {
         },
         (Op::SuldD | Op::SuldDB | Op::SustD | Op::SustDB, _) => Row::Exact {
             to: "SULD, SUST",
-            evidence: "Maxwell SuSize and SM86 raw image types agree: 8 or 16 bits with load extension, or 32, 64 or 128 bits in a register tuple. The first destination or store register is Rd, the coordinate base Ra. Bound bank 2 or register handle; The cache operation orders the access: .CG and .WT (stores) as STRONG.GPU, whose storage images are Coherent, .CI as MMIO.GPU, Volatile and Coherent; a load's .CV, byte addressing, UB128, sparse results and traps stop.",
+            evidence: "Maxwell SuSize and SM86 raw image types agree: 8 or 16 bits with load extension, or 32, 64 or 128 bits in a register tuple. The first destination or store register is Rd, the coordinate base Ra. Bound bank 2 or register handle; The cache operation orders the access: .CG and .WT (stores) as STRONG.GPU, whose storage images are Coherent, .CI as MMIO.GPU, Volatile and Coherent; a load's .CV (fetched again on every load) as MMIO.GPU too; byte addressing, UB128, sparse results and traps stop.",
         },
         (Op::Suld | Op::SuldB | Op::Sust, _) => Row::Exact {
             to: "SULD, SUST",
-            evidence: "Maxwell EmitSuld and EmitSust transfer the selected components at Ra through a register handle or `c[2][TidB * 4]`, with Rd the data tuple. SM86 formatted surface access uses the same dimension and channel order. Only RGBA with no sparse predicate or trap; the cache operation orders the access as for the raw forms (.CG and .WT STRONG.GPU, .CI MMIO.GPU, a load's .CV stops).",
+            evidence: "Maxwell EmitSuld and EmitSust transfer the selected components at Ra through a register handle or `c[2][TidB * 4]`, with Rd the data tuple. SM86 formatted surface access uses the same dimension and channel order. Only RGBA with no sparse predicate or trap; the cache operation orders the access as for the raw forms (.CG and .WT STRONG.GPU, .CI and a load's .CV MMIO.GPU).",
         },
         (Op::Suatom | Op::SuatomB | Op::SuatomB2 | Op::Sured, _) => Row::Exact {
             to: "SUATOM, SURED",
@@ -929,7 +929,7 @@ pub fn row(op: Op, src: Src) -> Row {
         },
         (Op::Ld | Op::St, _) => Row::Pseudo {
             name: "LD.MAXWELL, ST.MAXWELL",
-            evidence: "SM53 nvdisasm: Ra plus signed Imm32, .E for a pair. PTX isspacep.shared/local compiled for sm_53 tests high word zero and low word masked by 0xff000000 against the configured window bases. The low 24 bits address the same arrays as LDS/STS and LDL/STL. The extra source predicate, LD.CV, ST.WT and size 7 stop.",
+            evidence: "SM53 nvdisasm: Ra plus signed Imm32, .E for a pair. PTX isspacep.shared/local compiled for sm_53 tests high word zero and low word masked by 0xff000000 against the configured window bases. The low 24 bits address the same arrays as LDS/STS and LDL/STL. LD.CV (fetched again on every load) is an MMIO.GPU access and ST.WT (written through) a STRONG.GPU one. The extra source predicate and size 7 stop.",
         },
         (Op::Lepc, _) => Row::Pseudo {
             name: "MOV of guest PC (provisional)",
