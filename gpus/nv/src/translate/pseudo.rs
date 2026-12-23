@@ -868,6 +868,11 @@ fn iadd3(c: &mut Ctx, i: &Inst) -> Res<()> {
 /// Maxwell arithmetic or comparison with a binary32 constant broadcast.
 pub const HALF_CBUF_F32: &str = "CBUF_F32";
 
+/// The flush mode of Maxwell half products that makes a product with a zero factor +0 whatever the other factor
+/// (infinity and NaN included) and reads and writes subnormals as zero; the sum of a fused operation is +0 plus
+/// the addend.
+pub const HALF_FMZ: &str = "FMZ";
+
 /// The modifiers of Maxwell half arithmetic that writes one half of its destination and keeps the other (`OFmt` MRG_H0
 /// and MRG_H1): the low half of the two-half result into the low half (`MRG_H0`), or the high half into the high
 /// half (`MRG_H1`), as Ryujinx's `GetHalfPacked` merges them. The destination is read before it is written.

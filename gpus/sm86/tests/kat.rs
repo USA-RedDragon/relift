@@ -33,8 +33,6 @@ const REJECTED: &[&str] = &[
     "F2FP.SATFINITE.BF16.PACK_AB.RZ",
     "HADD2 bit 85",
     "HMUL2 bit 85",
-    "HMUL2.FMZ",
-    "HFMA2.FMZ",
     "HFMA2.BF16_V2",
     // Rejected on the hosts without shaderInt64 only (the double precision model).
 ];

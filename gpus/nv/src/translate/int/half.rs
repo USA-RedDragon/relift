@@ -10,7 +10,7 @@
 //! rounding it again to half precision cannot double-round.
 
 use crate::spirv::op;
-use crate::translate::pseudo::HALF_CBUF_F32;
+use crate::translate::pseudo::{HALF_CBUF_F32, HALF_FMZ};
 use crate::translate::{Ctx, FIX_ZERO_SIGN, Res, bad};
 use crate::{Inst, Operand, Swz};
 
@@ -187,6 +187,7 @@ impl Ctx {
 
 struct Mods {
     ftz: bool,
+    fmz: bool,
     sat: bool,
     relu: bool,
     f32: bool,
@@ -195,6 +196,7 @@ struct Mods {
 fn mods(i: &Inst) -> Res<Mods> {
     let mut r = Mods {
         ftz: false,
+        fmz: false,
         sat: false,
         relu: false,
         f32: false,
@@ -202,6 +204,7 @@ fn mods(i: &Inst) -> Res<Mods> {
     for m in &i.mods {
         match *m {
             "FTZ" => r.ftz = true,
+            HALF_FMZ => (r.ftz, r.fmz) = (true, true),
             "SAT" => r.sat = true,
             "RELU" => r.relu = true,
             "F32" => r.f32 = true,
@@ -240,8 +243,8 @@ fn wide_lanes(c: &mut Ctx, o: &Operand, ftz: bool) -> Res<[u32; 2]> {
 /// operation nor half_product (which assumes an exact product) works here.
 fn mixed_product(c: &mut Ctx, i: &Inst) -> Res<()> {
     use crate::translate::float::Round;
-    Ctx::mods_ok(i, &[HALF_CBUF_F32, "F32", "FTZ", "FMZ", "SAT"])?;
-    let ftz = i.has("FTZ") || i.has("FMZ");
+    Ctx::mods_ok(i, &[HALF_CBUF_F32, "F32", "FTZ", HALF_FMZ, "SAT"])?;
+    let ftz = i.has("FTZ") || i.has(HALF_FMZ);
     let a = wide_lanes(c, &i.ops[1], ftz)?;
     let b = wide_lanes(c, &i.ops[2], ftz)?;
     let z = i.ops.get(3).map(|o| wide_lanes(c, o, ftz)).transpose()?;
@@ -252,13 +255,21 @@ fn mixed_product(c: &mut Ctx, i: &Inst) -> Res<()> {
             Some(z) => c.ffma_exact(a[k], b[k], z[k], Round::Nearest, ftz),
             None => c.fmul_exact(a[k], b[k], Round::Nearest, ftz, 0),
         };
-        if i.has("FMZ") {
+        if i.has(HALF_FMZ) {
             let x = c.and_k(a[k], 0x7fff_ffff);
             let y = c.and_k(b[k], 0x7fff_ffff);
             let xz = c.cmp_k(op::I_EQUAL, x, 0);
             let yz = c.cmp_k(op::I_EQUAL, y, 0);
             let zero = c.lor(xz, yz);
-            let addend = z.map_or_else(|| c.kc(0), |z| z[k]);
+            let addend = match z {
+                Some(z) => {
+                    let mag = c.and_k(z[k], 0x7fff_ffff);
+                    let signed_zero = c.cmp_k(op::I_EQUAL, mag, 0);
+                    let pz = c.kc(0);
+                    c.bpick(signed_zero, pz, z[k])
+                }
+                None => c.kc(0),
+            };
             r = c.bpick(zero, addend, r);
         }
         r = c.sat_bits(r, i.has("SAT"));
@@ -337,20 +348,34 @@ fn arith(c: &mut Ctx, i: &Inst) -> Res<()> {
     let mut outs = Vec::new();
     for &k in lanes {
         let pick = |t: (u32, u32)| if k == 0 { t.0 } else { t.1 };
-        let (ftz, f32) = (md.ftz, md.f32);
-        let key = format!("{} {kind} {ftz} {f32}", i.mnemonic);
+        let (ftz, f32, fmz) = (md.ftz, md.f32, md.fmz);
+        let key = format!("{} {kind} {ftz} {f32} {fmz}", i.mnemonic);
         let vb = c.shared_pure(key, &[pick(a), pick(b), pick(z)], |c, p| {
             let x = c.f16_to_f32(p[0], ftz);
             let y = c.f16_to_f32(p[1], ftz);
             let xf = c.as_float(x);
             let yf = c.as_float(y);
+            let product = |c: &mut Ctx| {
+                let p = c.half_product(xf, yf);
+                if !fmz {
+                    return p;
+                }
+                let ax = c.and_k(x, 0x7fff_ffff);
+                let ay = c.and_k(y, 0x7fff_ffff);
+                let xz = c.cmp_k(op::I_EQUAL, ax, 0);
+                let yz = c.cmp_k(op::I_EQUAL, ay, 0);
+                let zero = c.lor(xz, yz);
+                let pz = c.m.c_f32(0);
+                let f = c.f32t();
+                c.select(f, zero, pz, p)
+            };
             let v = match kind {
                 0 => c.nc(op::F_ADD, xf, yf),
-                1 => c.half_product(xf, yf),
+                1 => product(c),
                 _ => {
                     let zz = c.f16_to_f32(p[2], ftz);
                     let zf = c.as_float(zz);
-                    let p = c.half_product(xf, yf);
+                    let p = product(c);
                     c.sum_odd(p, zf)
                 }
             };

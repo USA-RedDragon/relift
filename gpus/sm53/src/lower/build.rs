@@ -8,9 +8,9 @@
 
 use relift_gpu_nv::fields::{Cbuf, CbufIndex, Fields, Handle, Tex};
 use relift_gpu_nv::translate::pseudo::{
-    CC_ZERO, FCMP as FCMP_OP, FRND_SAT, HADD2_MRG_H0, HADD2_MRG_H1, HALF_CBUF_F32, I2F_IABS,
-    I2F_INEG, I2I_MAXWELL, IADD_FLAGS, ICMP as ICMP_OP, IPA_MUL, IPA_SAT, MUFU_SAT, RRO_EX2,
-    RRO_SINCOS, VMNMX, XMAD, cc_test_pred,
+    CC_ZERO, FCMP as FCMP_OP, FRND_SAT, HADD2_MRG_H0, HADD2_MRG_H1, HALF_CBUF_F32, HALF_FMZ,
+    I2F_IABS, I2F_INEG, I2I_MAXWELL, IADD_FLAGS, ICMP as ICMP_OP, IPA_MUL, IPA_SAT, MUFU_SAT,
+    RRO_EX2, RRO_SINCOS, VMNMX, XMAD, cc_test_pred,
 };
 use relift_gpu_nv::{CBank, Inst as Inst86, Operand, RegMods};
 
@@ -1526,7 +1526,13 @@ fn mixed_product(i: &Inst) -> Res {
 fn half_form(r: Res) -> Lowered {
     match r {
         Err(e) => Lowered::Stop(e),
-        Ok(p) if p.has(HALF_CBUF_F32) => Lowered::Pseudo(p),
+        Ok(p)
+            if [HALF_CBUF_F32, HALF_FMZ, HADD2_MRG_H0, HADD2_MRG_H1]
+                .iter()
+                .any(|m| p.has(m)) =>
+        {
+            Lowered::Pseudo(p)
+        }
         Ok(p) => Lowered::Exact(p),
     }
 }
@@ -1554,16 +1560,17 @@ fn half_product_inst(i: &Inst) -> Res {
     } else {
         (f(i, "ASwizzle"), f(i, "NegC") != 0, f(i, "Fmz"))
     };
-    let wide = [swz, f(i, "BSwizzle"), f(i, "CSwizzle")].contains(&1);
+    let flush = match fmz {
+        0 => "",
+        1 => "FTZ",
+        2 => HALF_FMZ,
+        _ => return Err("reserved half flush mode"),
+    };
+    let ofmt = f(i, "OFmt") as usize & 3;
+    let format = ["", "F32", HADD2_MRG_H0, HADD2_MRG_H1][ofmt];
+    let sat = if f(i, "Sat") != 0 { "SAT" } else { "" };
+    let wide = [swz, f(i, "BSwizzle"), f(i, "CSwizzle")].contains(&1) || (fused && ofmt == 1);
     if wide {
-        let flush = match fmz {
-            0 => "",
-            1 => "FTZ",
-            2 => "FMZ",
-            _ => return Err("reserved half flush mode"),
-        };
-        let format = ["", "F32", HADD2_MRG_H0, HADD2_MRG_H1][f(i, "OFmt") as usize & 3];
-        let sat = if f(i, "Sat") != 0 { "SAT" } else { "" };
         let mut p = with(inst(i, i.op().name()), &[HALF_CBUF_F32, format, flush, sat]);
         let a = mixed_reg(f(i, "SrcA"), f(i, "NegA") != 0, f(i, "AbsA") != 0, swz)?;
         let b = match i.enc.src {
@@ -1578,17 +1585,7 @@ fn half_product_inst(i: &Inst) -> Res {
         }
         return Ok(p);
     }
-    if fmz > 1 || f(i, "OFmt") > 1 {
-        return Err("half product with FMZ, reserved flush mode or merge output");
-    }
-    let mut p = with(
-        inst(i, i.op().name()),
-        &[
-            if fmz == 1 { "FTZ" } else { "" },
-            if f(i, "Sat") != 0 { "SAT" } else { "" },
-            if f(i, "OFmt") == 1 { "F32" } else { "" },
-        ],
-    );
+    let mut p = with(inst(i, i.op().name()), &[flush, sat, format]);
     let a = hreg(f(i, "SrcA"), f(i, "NegA") != 0, f(i, "AbsA") != 0, swz)?;
     let b = match i.enc.src {
         Src::Reg => hreg(f(i, "SrcB"), false, f(i, "AbsB") != 0, f(i, "BSwizzle"))?,

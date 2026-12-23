@@ -2536,3 +2536,135 @@ fn half_sources_read_as_f32_take_the_mixed_form() {
         assert_eq!(sm86_text(&lower(i)), *want, "{:016x}", i.word);
     }
 }
+
+/// HMUL2 and HFMA2 of binary16 sources with a merge output write one half of the result and keep the other
+/// (MRG_H0, MRG_H1); FMZ flushes subnormals and makes a product with a zero factor +0. The reserved flush mode stops.
+#[test]
+fn half_products_merge_and_flush_to_zero_products() {
+    let cases: &[(Inst, &str)] = &[
+        (
+            maxwell(
+                Op::Hmul2,
+                Src::Reg,
+                &[
+                    ("Dest", 4),
+                    ("SrcA", 5),
+                    ("SrcB", 4),
+                    ("OFmt", 2),
+                    ("ASwizzle", 2),
+                    ("BSwizzle", 2),
+                ],
+            ),
+            "pseudo HMUL2.MRG_H0 R4, R5.H0_H0, R4.H0_H0",
+        ),
+        (
+            maxwell(
+                Op::Hmul2,
+                Src::Reg,
+                &[
+                    ("Dest", 4),
+                    ("SrcA", 5),
+                    ("SrcB", 4),
+                    ("OFmt", 3),
+                    ("ASwizzle", 3),
+                    ("BSwizzle", 3),
+                    ("Sat", 1),
+                ],
+            ),
+            "pseudo HMUL2.SAT.MRG_H1 R4, R5.H1_H1, R4.H1_H1",
+        ),
+        (
+            maxwell(
+                Op::Hfma2,
+                Src::Reg,
+                &[
+                    ("Dest", 3),
+                    ("SrcA", 4),
+                    ("SrcB", 3),
+                    ("SrcC", 6),
+                    ("OFmt", 2),
+                    ("ASwizzle", 2),
+                    ("BSwizzle", 2),
+                    ("CSwizzle", 3),
+                    ("NegA", 1),
+                ],
+            ),
+            "pseudo HFMA2.MRG_H0 R3, -R4.H0_H0, R3.H0_H0, R6.H1_H1",
+        ),
+        (
+            maxwell(
+                Op::Hfma2,
+                Src::Imm,
+                &[
+                    ("Dest", 3),
+                    ("SrcA", 4),
+                    ("BimmH0", 0xf0),
+                    ("BimmH1", 0xf0),
+                    ("SrcC", 6),
+                    ("OFmt", 3),
+                    ("NegC", 1),
+                ],
+            ),
+            "pseudo HFMA2.MRG_H1 R3, R4, 1, 1, -R6",
+        ),
+        (
+            maxwell(
+                Op::Hmul2,
+                Src::Reg,
+                &[("Dest", 1), ("SrcA", 2), ("SrcB", 3), ("Fmz", 2)],
+            ),
+            "pseudo HMUL2.FMZ R1, R2, R3",
+        ),
+        (
+            maxwell(
+                Op::Hfma2,
+                Src::Reg,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("SrcB", 3),
+                    ("SrcC", 4),
+                    ("Fmz", 2),
+                    ("OFmt", 2),
+                ],
+            ),
+            "pseudo HFMA2.FMZ.MRG_H0 R1, R2, R3, R4",
+        ),
+        (
+            maxwell(
+                Op::Hmul2,
+                Src::Imm32,
+                &[("Dest", 1), ("SrcA", 2), ("Imm32", 0x3c00_4000), ("Fmz", 2)],
+            ),
+            "pseudo HMUL2.FMZ R1, R2, 1, 2",
+        ),
+        (
+            maxwell(
+                Op::Hmul2,
+                Src::Reg,
+                &[("Dest", 1), ("SrcA", 2), ("SrcB", 3), ("Fmz", 3)],
+            ),
+            "stop: reserved half flush mode",
+        ),
+        (
+            maxwell(
+                Op::Hfma2,
+                Src::Reg,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("SrcB", 3),
+                    ("SrcC", 4),
+                    ("OFmt", 1),
+                    ("ASwizzle", 2),
+                    ("BSwizzle", 3),
+                    ("CSwizzle", 2),
+                ],
+            ),
+            "pseudo HFMA2.CBUF_F32.F32 R1, R2.H0_H0, R3.H1_H1, R4.H0_H0",
+        ),
+    ];
+    for (i, want) in cases {
+        assert_eq!(sm86_text(&lower(i)), *want, "{:016x}", i.word);
+    }
+}

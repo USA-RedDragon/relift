@@ -3621,3 +3621,196 @@ fn maxwell_hsetp2_compares_a_source_read_as_f32() {
         }
     }
 }
+
+/// The binary16 product (`kind` 1) or fused `x * y + z` (2) of binary16 lanes rounded once to nearest even: with
+/// `ftz` subnormal inputs read and results write as zero, with `fmz` also a zero factor makes the product +0, with
+/// `sat` the result clamped to [0, 1] (a NaN to +0). A NaN result is `0x7fff`.
+fn half_op_ref(kind: u8, x: u32, y: u32, z: u32, ftz: bool, fmz: bool, saturate: bool) -> u32 {
+    let flush = |h: u32| {
+        if ftz && h & 0x7c00 == 0 {
+            h & 0x8000
+        } else {
+            h
+        }
+    };
+    let (x, y, z) = (flush(x), flush(y), if kind == 2 { flush(z) } else { 0 });
+    let wide = |h: u32| half_to_f32(h as u16);
+    let zero_factor = fmz && (x & 0x7fff == 0 || y & 0x7fff == 0);
+    let special = [x, y, z].iter().any(|h| h & 0x7c00 == 0x7c00);
+    let units = |h: u32| {
+        let m = i128::from(h & 0x3ff);
+        let e = (h >> 10) & 0x1f;
+        let v = if e == 0 { m } else { (m | 0x400) << (e - 1) };
+        if h & 0x8000 != 0 { -v } else { v }
+    };
+    let h = if zero_factor || special {
+        let p = if zero_factor { 0.0 } else { wide(x) * wide(y) };
+        let r = if kind == 2 { p + wide(z) } else { p };
+        f32_to_half(if r.is_nan() { 0x7fff_ffff } else { r.to_bits() }, false)
+    } else {
+        let n = units(x) * units(y) + if kind == 2 { units(z) << 24 } else { 0 };
+        if n == 0 {
+            let p = wide(x) * wide(y);
+            let r = if kind == 2 { p + wide(z) } else { p };
+            (r.to_bits() >> 16) & 0x8000
+        } else {
+            let mag = n.unsigned_abs();
+            let top = 127 - mag.leading_zeros() as i32;
+            let q = (top - 48).max(-14) - 10;
+            let sh = (q + 48) as u32;
+            let (mut r, rem) = (mag >> sh, mag & ((1u128 << sh) - 1));
+            let half = 1u128 << (sh - 1);
+            if rem > half || (rem == half && r & 1 == 1) {
+                r += 1;
+            }
+            let v = (r as f64) * 2f64.powi(q);
+            let bits = (v as f32).to_bits() | if n < 0 { 0x8000_0000 } else { 0 };
+            f32_to_half(bits, false)
+        }
+    };
+    let h = flush(h);
+    if !saturate {
+        h
+    } else if h & 0x7fff > 0x7c00 || h & 0x8000 != 0 {
+        0
+    } else {
+        h.min(0x3c00)
+    }
+}
+
+/// HMUL2 and HFMA2 of binary16 sources with a merge output or FMZ: each lane rounded once to binary16 (the SM86
+/// half path; Ryujinx's EmitHfma2 rounds the fused sum to binary32 first and ignores FMZ), then MRG_H0 or MRG_H1
+/// keeps the other half of the destination (R12 holds R7 first).
+#[test]
+fn maxwell_half_products_merge_and_flush_zero_products() {
+    let mov = ok(lower(&maxwell(
+        Op::Mov,
+        Src::Reg,
+        &[("Dest", 12), ("SrcA", 7), ("QuadMask", 0xf)],
+    )));
+    for (op, ofmt, fmz, sat_, swz, neg) in [
+        (Op::Hmul2, 2u64, 0u64, 0u64, [2u64, 2, 0], [0u64, 0]),
+        (Op::Hmul2, 3, 0, 1, [3, 3, 0], [1, 0]),
+        (Op::Hmul2, 0, 2, 0, [0, 0, 0], [0, 0]),
+        (Op::Hmul2, 2, 2, 1, [2, 3, 0], [1, 0]),
+        (Op::Hfma2, 2, 0, 0, [2, 2, 3], [0, 0]),
+        (Op::Hfma2, 3, 0, 0, [0, 0, 0], [1, 1]),
+        (Op::Hfma2, 0, 2, 0, [0, 0, 0], [0, 1]),
+        (Op::Hfma2, 3, 2, 1, [3, 2, 2], [1, 0]),
+    ] {
+        let mut fields = vec![
+            ("Dest", 12),
+            ("SrcA", 4),
+            ("SrcB", 5),
+            ("ASwizzle", swz[0]),
+            ("BSwizzle", swz[1]),
+            ("OFmt", ofmt),
+            ("Fmz", fmz),
+            ("Sat", sat_),
+            ("NegA", neg[0]),
+        ];
+        if op == Op::Hfma2 {
+            fields.extend([("SrcC", 6), ("CSwizzle", swz[2]), ("NegC", neg[1])]);
+        }
+        let i = maxwell(op, Src::Reg, &fields);
+        let m = module(&[mov.clone(), ok(lower(&i))]);
+        let kind = if op == Op::Hmul2 { 1 } else { 2 };
+        let pick = |w: u32, s: u64, k: usize| match s {
+            2 => w & 0xffff,
+            3 => w >> 16,
+            _ if k == 0 => w & 0xffff,
+            _ => w >> 16,
+        };
+        for r in half_rows() {
+            let mut rows = vec![r];
+            for k in 0..3 {
+                let mut q = r;
+                q[2] = [0x0000_8000, 0x7c00_fc00, 0x0001_8001][k] ^ (r[2] & 0x3c00_3c00);
+                rows.push(q);
+            }
+            for r in rows {
+                let lane = |k: usize| {
+                    let x = pick(r[0], swz[0], k) ^ if neg[0] != 0 { 0x8000 } else { 0 };
+                    let y = pick(r[1], swz[1], k);
+                    let z = pick(r[2], swz[2], k) ^ if neg[1] != 0 { 0x8000 } else { 0 };
+                    half_op_ref(kind, x, y, z, fmz != 0, fmz == 2, sat_ != 0)
+                };
+                let want = match ofmt {
+                    2 => (r[3] & 0xffff_0000) | lane(0),
+                    3 => (r[3] & 0xffff) | (lane(1) << 16),
+                    _ => lane(0) | (lane(1) << 16),
+                };
+                let got = run(&m, [r[0], r[1], r[2], r[3]]);
+                assert_eq!(got, want, "{i:?} on {r:08x?}");
+            }
+        }
+    }
+}
+
+/// The mixed form with FMZ: a zero factor gives the product +0, so a fused result is +0 plus the addend (+0 for an
+/// addend of -0).
+#[test]
+fn maxwell_half_fmz_product_is_positive_zero_plus_the_addend() {
+    let i = maxwell(
+        Op::Hfma2,
+        Src::Reg,
+        &[
+            ("Dest", 12),
+            ("SrcA", 4),
+            ("SrcB", 5),
+            ("SrcC", 6),
+            ("ASwizzle", 1),
+            ("CSwizzle", 1),
+            ("Fmz", 2),
+            ("OFmt", 1),
+        ],
+    );
+    let m = module(&[ok(lower(&i))]);
+    for (a, b, c, want) in [
+        (0u32, 0x7c00_7c00u32, 0x8000_0000u32, 0u32),
+        (0x8000_0000, 0x3c00_3c00, 0x8000_0000, 0),
+        (f32::INFINITY.to_bits(), 0, 0x8000_0000, 0),
+        (f32::NAN.to_bits(), 0, 0x3f80_0000, 0x3f80_0000),
+        (0x0000_0001, 0x7c00_7c00, 0xbf80_0000, 0xbf80_0000),
+        (0x3f80_0000, 0x4000_4000, 0x8000_0000, 0x4000_0000),
+    ] {
+        assert_eq!(run(&m, [a, b, c, 0]), want, "{a:08x} {b:08x} {c:08x}");
+    }
+}
+
+/// HFMA2 of binary16 sources with the F32 output: the low lanes' product is exact in binary32, so the fused sum is
+/// rounded once to binary32 (the mixed form; Ryujinx's EmitHfma2 keeps results[0]).
+#[test]
+fn maxwell_hfma2_of_halves_writes_one_f32() {
+    for (swz, neg, sat_) in [
+        ([0u64, 0, 0], [0u64, 0], 0u64),
+        ([2, 3, 2], [1, 1], 1),
+        ([3, 3, 0], [0, 1], 0),
+    ] {
+        let i = maxwell(
+            Op::Hfma2,
+            Src::Reg,
+            &[
+                ("Dest", 12),
+                ("SrcA", 4),
+                ("SrcB", 5),
+                ("SrcC", 6),
+                ("ASwizzle", swz[0]),
+                ("BSwizzle", swz[1]),
+                ("CSwizzle", swz[2]),
+                ("NegA", neg[0]),
+                ("NegC", neg[1]),
+                ("OFmt", 1),
+                ("Sat", sat_),
+            ],
+        );
+        let m = module(&[ok(lower(&i))]);
+        for r in half_rows() {
+            let x = half_lanes(r[0], swz[0], neg[0] != 0, false, false);
+            let y = half_lanes(r[1], swz[1], false, false, false);
+            let z = half_lanes(r[2], swz[2], neg[1] != 0, false, false);
+            let want = mixed_lane(2, x[0], y[0], z[0], false, sat_ != 0);
+            assert_eq!(run(&m, r), want, "{i:?} on {r:08x?}");
+        }
+    }
+}
