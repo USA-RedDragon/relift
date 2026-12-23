@@ -1090,6 +1090,71 @@ fn a_brx_accepts_zero_displacement_and_dispatches_bypassed_producers() {
     );
 }
 
+/// The table form with the clamp read from another register and moves of other registers between its steps
+/// (one after the load writes the index register): instructions 2 (`IMNMX R0, R7, 2`), 4, 5 and the `BRX` at 7
+/// through R5, base 0. Cases: instructions 8, 10 and 11. Only moves may stand between the steps, and none may
+/// write the register the next step reads.
+fn spread_table(mid: I) -> Vec<u8> {
+    let imm = |op: Op, f: &[(&'static str, u64)]| I {
+        src: Src::Imm,
+        ..i(op, f)
+    };
+    fragment_bytes(&[
+        to(Op::Ssy, 11, &[]),
+        mov(7, 1),
+        imm(
+            Op::Imnmx,
+            &[("Dest", 0), ("SrcA", 7), ("Imm20", 2), ("SrcPred", 7)],
+        ),
+        mid,
+        imm(Op::Shl, &[("Dest", 0), ("SrcA", 0), ("Imm20", 2)]),
+        i(
+            Op::Ldc,
+            &[
+                ("Dest", 5),
+                ("SrcA", 0),
+                ("CbufSlot", 1),
+                ("CbufOffset", 0x80),
+                ("LsSize", 4),
+            ],
+        ),
+        mov(0, 4),
+        i(
+            Op::Brx,
+            &[("SrcA", 5), T, ("Imm24", (-88i64 as u64) & 0xff_ffff)],
+        ),
+        mov(1, 5),
+        i(Op::Exit, &[T]),
+        mov(1, 7),
+        i(Op::Exit, &[T]),
+    ])
+}
+
+#[test]
+fn a_brx_table_with_moves_between_its_steps_resolves() {
+    use relift_gpu_sm53::lower::flow::flow_with;
+    let b = bank(&[88, 112, 120]);
+    let p = Program::parse(&spread_table(mov(9, 3))).unwrap();
+    let f = flow_with(&p.code, Some(&b)).expect("resolves");
+    assert!(!f.dispatch);
+    assert_eq!(f.brx.get(&7), Some(&vec![8, 10, 11]));
+    let l = relift_gpu_sm53::lower::program_with_bank(&p, Some(&b)).expect("lowers");
+    relift_gpu_nv::translate::translate(&l).expect("translates");
+    let p = Program::parse(&spread_table(mov(5, 3))).unwrap();
+    assert_eq!(flow_with(&p.code, Some(&b)).unwrap().brx[&7], [8, 10, 11]);
+    for other in [mov(0, 3), i(Op::Nop, &[])] {
+        let p = Program::parse(&spread_table(other)).unwrap();
+        assert!(flow_with(&p.code, Some(&b)).unwrap().dispatch);
+    }
+    let mut p = Program::parse(&spread_table(mov(9, 3))).unwrap();
+    let at = offset(1) as usize;
+    p.code[at..at + 8].copy_from_slice(&word(1, &to(Op::Bra, 3, &[T, P0])).to_le_bytes());
+    assert!(
+        flow_with(&p.code, Some(&b)).unwrap().dispatch,
+        "a jump into the steps"
+    );
+}
+
 #[test]
 fn a_carved_program_carries_its_bank_in_its_key_bytes() {
     use relift_gpu_sm53::lower::{BANK_TAG, split_bank, with_bank};

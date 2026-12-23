@@ -282,7 +282,7 @@ pub fn brx_cases(
     k: usize,
     bank: &[u8],
 ) -> Result<Vec<usize>, &'static str> {
-    table_cases(insts, k, bank, None)
+    table_cases(insts, k, bank, None).map(|t| t.0)
 }
 
 fn table_cases(
@@ -290,7 +290,7 @@ fn table_cases(
     k: usize,
     bank: &[u8],
     code_base: Option<u32>,
-) -> Result<Vec<usize>, &'static str> {
+) -> Result<(Vec<usize>, usize), &'static str> {
     let Some(i) = insts[k].as_ref() else {
         return Err("no Maxwell form matches a reachable word");
     };
@@ -319,23 +319,30 @@ fn table_cases(
         (t < insts.len() && insts[t].is_some()).then_some(t)
     };
     let table = (|| {
-        let get = |d: usize| k.checked_sub(d).and_then(|j| insts[j].as_ref());
-        let (ld, shl, mn) = (get(1)?, get(2)?, get(3)?);
+        let mut j = k;
+        let mut step = |want: Op, reg: u64| -> Option<&Inst> {
+            loop {
+                j = j.checked_sub(1)?;
+                let x = insts[j].as_ref()?;
+                if x.op() == want && x.get("Dest") == Some(reg) {
+                    return (x.guard() == Some((7, false))).then_some(x);
+                }
+                if x.op() != Op::Mov || x.get("Dest")? == reg {
+                    return None;
+                }
+            }
+        };
         let reg = i.get("SrcA")?;
-        let ok = [ld, shl, mn].iter().all(|x| x.guard() == Some((7, false)))
-            && reg != 255
-            && ld.op() == Op::Ldc
+        let ld = step(Op::Ldc, reg)?;
+        let idx = ld.get("SrcA")?;
+        let shl = step(Op::Shl, idx)?;
+        let mn = step(Op::Imnmx, shl.get("SrcA")?)?;
+        let ok = reg != 255
             && ld.get("LsSize") == Some(4)
-            && ld.get("Dest") == Some(reg)
             && ld.get("CbufSlot") == Some(1)
             && ld.get("AddressMode") == Some(0)
-            && shl.op() == Op::Shl
-            && shl.get("Dest") == ld.get("SrcA")
-            && shl.get("SrcA") == shl.get("Dest")
+            && shl.get("SrcA") == Some(idx)
             && shl.get("Imm20") == Some(2)
-            && mn.op() == Op::Imnmx
-            && mn.get("Dest") == shl.get("SrcA")
-            && mn.get("SrcA") == mn.get("Dest")
             && mn.get("Signed") == Some(0)
             && mn.get("Imm20").is_some()
             && mn.get("SrcPred") == Some(7)
@@ -344,11 +351,12 @@ fn table_cases(
             (
                 ld.get("CbufOffset").unwrap_or(0) as usize,
                 mn.get("Imm20").unwrap_or(0) as usize,
+                j,
             )
         })
     })();
     let mut cases = Vec::new();
-    let (off, bound) = table.ok_or("BRX without a proven constant bank table")?;
+    let (off, bound, start) = table.ok_or("BRX without a proven constant bank table")?;
     if off % 4 != 0 || off / 4 + bound + 1 > BANK_WINDOW / 4 {
         return Err("BRX table outside the constant bank window");
     }
@@ -358,7 +366,7 @@ fn table_cases(
     }
     cases.sort_unstable();
     cases.dedup();
-    Ok(cases)
+    Ok((cases, start))
 }
 
 fn stop(i: &Inst, reason: &'static str) -> Stop {
@@ -453,6 +461,7 @@ pub(super) fn flow_at(code: &[u8], bank: Option<&[u8]>, base: Option<u32>) -> Re
         reason: "control runs past the code",
     };
     let mut entries = BTreeSet::new();
+    let mut spans: BTreeMap<usize, usize> = BTreeMap::new();
     while let Some((k, stack)) = work.pop() {
         if !seen.insert((k, stack.clone())) {
             continue;
@@ -618,10 +627,12 @@ pub(super) fn flow_at(code: &[u8], bank: Option<&[u8]>, base: Option<u32>) -> Re
                 if guarded {
                     return dispatch();
                 }
-                let Some(cases) = bank.and_then(|bytes| table_cases(&insts, k, bytes, base).ok())
+                let Some((cases, start)) =
+                    bank.and_then(|bytes| table_cases(&insts, k, bytes, base).ok())
                 else {
                     return dispatch();
                 };
+                spans.insert(k, start);
                 f.brx.insert(k, cases.clone());
                 next = cases.into_iter().map(|t| (t, stack.clone())).collect();
             }
@@ -638,8 +649,8 @@ pub(super) fn flow_at(code: &[u8], bank: Option<&[u8]>, base: Option<u32>) -> Re
             work.push((t, s));
         }
     }
-    for &k in f.brx.keys() {
-        if entries.range(k - 2..=k).next().is_some() {
+    for (&k, &start) in &spans {
+        if entries.range(start + 1..=k).next().is_some() {
             return dispatch();
         }
     }
