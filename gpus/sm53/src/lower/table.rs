@@ -63,13 +63,15 @@ pub fn row(op: Op, src: Src) -> Row {
             to: "DSETP",
             evidence: "Maxwell Dsetp compares binary64 pairs with the same ordered and unordered tests as FSETP. SM86 DSETP combines both the comparison and its inverse with the same guarded predicate. Constant comparisons and the reserved boolean operation stop.",
         },
-        (Op::Hmul2 | Op::Hfma2, Src::Reg | Src::Imm | Src::Imm32) => Row::Exact {
+        (Op::Hmul2 | Op::Hfma2, Src::Reg | Src::Imm | Src::Imm32) => Row::Split {
             to: "HMUL2, HFMA2",
-            evidence: "Maxwell packed binary16 products and fused multiply-adds use the SM86 half arithmetic path. Compressed immediates are two ten-bit halves; full immediates are bits 20..51. SM53 nvdisasm confirms HFMA2_32I adds Rd, negates it at bit 52 and uses bits 53..54 for A swizzle and 55..56 for flush, unlike the generated fields. F32 source swizzles, HFMA2.F32, merge and FMZ stop on these forms.",
+            pseudo: "HMUL2.CBUF_F32, HFMA2.CBUF_F32",
+            evidence: "Maxwell packed binary16 products and fused multiply-adds use the SM86 half arithmetic path. Compressed immediates are two ten-bit halves; full immediates are bits 20..51. SM53 nvdisasm confirms HFMA2_32I adds Rd, negates it at bit 52 and uses bits 53..54 for A swizzle and 55..56 for flush, unlike the generated fields. A source swizzle of F32 reads the register as one binary32 on both lanes (Ryujinx GetHalfUnpacked): the mixed pseudo-instruction CBUF_F32 multiplies or fuses in binary32 on each lane before packing, as with a constant. HFMA2.F32, merge and FMZ of binary16 sources stop on these forms.",
         },
-        (Op::Hset2, Src::Reg | Src::Imm) => Row::Exact {
+        (Op::Hset2, Src::Reg | Src::Imm) => Row::Split {
             to: "HSET2",
-            evidence: "Maxwell EmitHset2 and SM86 HSET2 compare each binary16 lane, combine each with the source predicate and store masks or half 1.0 with .BF. Register and compressed immediate, no F32 swizzle.",
+            pseudo: "HSET2.CBUF_F32",
+            evidence: "Maxwell EmitHset2 and SM86 HSET2 compare each binary16 lane, combine each with the source predicate and store masks or half 1.0 with .BF. Register and compressed immediate. A source swizzle of F32 compares the register as one binary32 on both lanes, the mixed pseudo-instruction HSET2.CBUF_F32.",
         },
         (Op::Al2p | Op::Isberd | Op::Out, _) => Row::Exact {
             to: "IADD3, ISBERD, OUT",
@@ -425,14 +427,17 @@ pub fn row(op: Op, src: Src) -> Row {
                        own negation and absolute value (Hadd2C reads it with the F32 swizzle): the \
                        pseudo-instruction HADD2.CBUF_F32 adds in binary32 on each lane, then rounds to binary16 \
                        or keeps the low lane for F32 (known answers with zeros, subnormals, ties, NaN and \
-                       infinities). An F32 source swizzle in the other forms stops",
+                       infinities). A source swizzle of F32 reads the register the same way, the same \
+                       pseudo-instruction",
         },
-        (Op::Hsetp2, _) => Row::Exact {
+        (Op::Hsetp2, _) => Row::Split {
+            pseudo: "HSETP2.CBUF_F32",
             to: "HSETP2",
             evidence: "Ryujinx's Hsetp2 compares each half with the form's test, combines each result with the \
                        source predicate by AND, OR or XOR, and with .H_AND takes both halves together (the \
-                       second predicate their negation), as the SM86 translator's HSETP2. The constant form and \
-                       an F32 swizzle stop",
+                       second predicate their negation), as the SM86 translator's HSETP2. A source swizzle of F32 \
+                       compares the register as one binary32 on both lanes (GetHalfUnpacked), the mixed \
+                       pseudo-instruction HSETP2.CBUF_F32. The constant form stops",
         },
         (Op::Shfl, _) => Row::Exact {
             to: "SHFL",

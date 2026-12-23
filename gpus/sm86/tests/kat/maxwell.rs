@@ -3342,3 +3342,282 @@ fn maxwell_hadd2_adds_a_full_immediate() {
         }
     }
 }
+
+/// One lane of the mixed form: `x op y` (or `x * y + z`) in binary32 rounded once, then flushed with `ftz`,
+/// saturated with `sat`.
+fn mixed_lane(kind: u8, x: u32, y: u32, z: u32, ftz: bool, saturate: bool) -> u32 {
+    let (x, y, z) = (f32::from_bits(x), f32::from_bits(y), f32::from_bits(z));
+    let r = match kind {
+        0 => x + y,
+        1 => x * y,
+        _ => x.mul_add(y, z),
+    };
+    wide_result(r, ftz, saturate)
+}
+
+/// The packed result of the mixed form with output format `ofmt` (binary16, F32, MRG_H0, MRG_H1) from its two
+/// binary32 lanes, the destination holding `old` first.
+fn mixed_out(lanes: [u32; 2], ofmt: u64, ftz: bool, old: u32) -> u32 {
+    let h = |k: usize| f32_to_half(lanes[k], ftz);
+    match ofmt {
+        0 => h(0) | (h(1) << 16),
+        1 => lanes[0],
+        2 => (old & 0xffff_0000) | h(0),
+        _ => (old & 0xffff) | (h(1) << 16),
+    }
+}
+
+/// HADD2, HMUL2 and HFMA2 with a source read as F32: that source is one binary32 on both lanes, the halves of the
+/// others are widened, each lane computed in binary32 (Ryujinx's EmitHadd2Hmul2 and EmitHfma2) and packed by the
+/// output format (here R12 holds R7 first for the merge outputs).
+#[test]
+fn maxwell_half_arithmetic_reads_a_source_as_f32() {
+    let mov = ok(lower(&maxwell(
+        Op::Mov,
+        Src::Reg,
+        &[("Dest", 12), ("SrcA", 7), ("QuadMask", 0xf)],
+    )));
+    struct Case {
+        op: Op,
+        swz: [u64; 3],
+        neg: [u64; 3],
+        abs: [u64; 2],
+        ofmt: u64,
+        sat: u64,
+        ftz: u64,
+    }
+    let cases = [
+        Case {
+            op: Op::Hadd2,
+            swz: [1, 2, 0],
+            neg: [0, 1, 0],
+            abs: [0, 0],
+            ofmt: 2,
+            sat: 0,
+            ftz: 0,
+        },
+        Case {
+            op: Op::Hadd2,
+            swz: [1, 3, 0],
+            neg: [0, 1, 0],
+            abs: [0, 0],
+            ofmt: 3,
+            sat: 0,
+            ftz: 0,
+        },
+        Case {
+            op: Op::Hadd2,
+            swz: [1, 1, 0],
+            neg: [0, 1, 0],
+            abs: [1, 0],
+            ofmt: 1,
+            sat: 1,
+            ftz: 0,
+        },
+        Case {
+            op: Op::Hadd2,
+            swz: [1, 1, 0],
+            neg: [1, 0, 0],
+            abs: [0, 1],
+            ofmt: 0,
+            sat: 1,
+            ftz: 1,
+        },
+        Case {
+            op: Op::Hadd2,
+            swz: [0, 1, 0],
+            neg: [0, 0, 0],
+            abs: [0, 0],
+            ofmt: 2,
+            sat: 0,
+            ftz: 0,
+        },
+        Case {
+            op: Op::Hmul2,
+            swz: [1, 1, 0],
+            neg: [0, 0, 0],
+            abs: [0, 0],
+            ofmt: 1,
+            sat: 1,
+            ftz: 0,
+        },
+        Case {
+            op: Op::Hmul2,
+            swz: [2, 1, 0],
+            neg: [1, 0, 0],
+            abs: [1, 1],
+            ofmt: 2,
+            sat: 0,
+            ftz: 1,
+        },
+        Case {
+            op: Op::Hmul2,
+            swz: [1, 3, 0],
+            neg: [0, 0, 0],
+            abs: [0, 0],
+            ofmt: 0,
+            sat: 0,
+            ftz: 0,
+        },
+        Case {
+            op: Op::Hfma2,
+            swz: [2, 2, 1],
+            neg: [0, 0, 0],
+            abs: [0, 0],
+            ofmt: 1,
+            sat: 0,
+            ftz: 0,
+        },
+        Case {
+            op: Op::Hfma2,
+            swz: [3, 2, 1],
+            neg: [1, 0, 1],
+            abs: [0, 0],
+            ofmt: 0,
+            sat: 0,
+            ftz: 1,
+        },
+        Case {
+            op: Op::Hfma2,
+            swz: [1, 1, 3],
+            neg: [1, 0, 0],
+            abs: [0, 0],
+            ofmt: 3,
+            sat: 1,
+            ftz: 0,
+        },
+    ];
+    for c in cases {
+        let kind = match c.op {
+            Op::Hadd2 => 0u8,
+            Op::Hmul2 => 1,
+            _ => 2,
+        };
+        let mut fields = vec![
+            ("Dest", 12),
+            ("SrcA", 4),
+            ("SrcB", 6),
+            ("ASwizzle", c.swz[0]),
+            ("BSwizzle", c.swz[1]),
+            ("NegA", c.neg[0]),
+            ("OFmt", c.ofmt),
+            ("Sat", c.sat),
+        ];
+        match c.op {
+            Op::Hadd2 => fields.extend([
+                ("NegB", c.neg[1]),
+                ("AbsA", c.abs[0]),
+                ("AbsB", c.abs[1]),
+                ("Ftz", c.ftz),
+            ]),
+            Op::Hmul2 => fields.extend([("AbsA", c.abs[0]), ("AbsB", c.abs[1]), ("Fmz", c.ftz)]),
+            _ => fields.extend([
+                ("SrcC", 5),
+                ("CSwizzle", c.swz[2]),
+                ("NegC", c.neg[2]),
+                ("Fmz", c.ftz),
+            ]),
+        }
+        let i = maxwell(c.op, Src::Reg, &fields);
+        let m = module(&[mov.clone(), ok(lower(&i))]);
+        let ftz = c.ftz != 0;
+        let neg_b = kind == 0 && c.neg[1] != 0;
+        let abs = |k: usize| kind < 2 && c.abs[k] != 0;
+        for r in half_rows() {
+            let x = half_lanes(r[0], c.swz[0], c.neg[0] != 0, abs(0), ftz);
+            let y = half_lanes(r[2], c.swz[1], neg_b, abs(1), ftz);
+            let z = half_lanes(r[1], c.swz[2], c.neg[2] != 0, false, ftz);
+            let lanes = [0, 1].map(|k| mixed_lane(kind, x[k], y[k], z[k], ftz, c.sat != 0));
+            let want = mixed_out(lanes, c.ofmt, ftz, r[3]);
+            assert_eq!(run(&m, [r[0], r[1], r[2], r[3]]), want, "{i:?} on {r:08x?}");
+        }
+    }
+}
+
+/// The compressed-immediate forms with A read as F32: the immediate's halves are widened, A is one binary32.
+#[test]
+fn maxwell_half_immediates_with_a_source_read_as_f32() {
+    for (op, ofmt, neg_a) in [
+        (Op::Hadd2, 3u64, 0u64),
+        (Op::Hadd2, 1, 1),
+        (Op::Hmul2, 1, 0),
+        (Op::Hfma2, 1, 0),
+    ] {
+        let mut fields = vec![
+            ("Dest", 12),
+            ("SrcA", 6),
+            ("BimmH0", 0xe0),
+            ("BimmH1", 0x2f0),
+            ("ASwizzle", 1),
+            ("OFmt", ofmt),
+        ];
+        if op == Op::Hfma2 {
+            fields.extend([("SrcC", 4), ("CSwizzle", 3), ("NegC", 1)]);
+        } else {
+            fields.push(("NegA", neg_a));
+        }
+        let i = maxwell(op, Src::Imm, &fields);
+        let mov = ok(lower(&maxwell(
+            Op::Mov,
+            Src::Reg,
+            &[("Dest", 12), ("SrcA", 7), ("QuadMask", 0xf)],
+        )));
+        let m = module(&[mov, ok(lower(&i))]);
+        let kind = match op {
+            Op::Hadd2 => 0u8,
+            Op::Hmul2 => 1,
+            _ => 2,
+        };
+        for r in half_rows() {
+            let x = half_lanes(r[2], 1, neg_a != 0, false, false);
+            let y = half_lanes(0xbc00_3800, 0, false, false, false);
+            let z = half_lanes(r[0], 3, true, false, false);
+            let lanes = [0, 1].map(|k| mixed_lane(kind, x[k], y[k], z[k], false, false));
+            assert_eq!(
+                run(&m, r),
+                mixed_out(lanes, ofmt, false, r[3]),
+                "{i:?} on {r:08x?}"
+            );
+        }
+    }
+}
+
+/// HSETP2 with A read as F32 compares the binary32 with each widened half of B (Ryujinx's Hsetp2R and Hsetp2I).
+#[test]
+fn maxwell_hsetp2_compares_a_source_read_as_f32() {
+    for (src, cmp, bswz) in [(Src::Reg, 6u64, 2u64), (Src::Reg, 1, 0), (Src::Imm, 3, 0)] {
+        for (pd, sel) in [(0u64, 0u64), (1, 1)] {
+            let mut fields = vec![
+                ("DestPred", 0),
+                ("DestPredInv", 1),
+                ("SrcA", 6),
+                ("SrcPred", 7),
+                ("ASwizzle", 1),
+            ];
+            let cmp_field = if src == Src::Reg { "FComp2" } else { "FComp" };
+            fields.push((cmp_field, cmp));
+            if src == Src::Reg {
+                fields.extend([("SrcB", 4), ("BSwizzle", bswz)]);
+            } else {
+                fields.extend([("BimmH0", 0xe0), ("BimmH1", 0x2f0)]);
+            }
+            let i = maxwell(Op::Hsetp2, src, &fields);
+            let select = ok(lower(&maxwell(
+                Op::Sel,
+                Src::Imm,
+                &[("Dest", 12), ("SrcA", 255), ("Imm20", 1), ("SrcPred", sel)],
+            )));
+            let m = module(&[ok(lower(&i)), select]);
+            for r in half_rows() {
+                let a = f32::from_bits(half_lanes(r[2], 1, false, false, false)[0]);
+                let b = if src == Src::Reg {
+                    half_lanes(r[0], bswz, false, false, false)
+                } else {
+                    half_lanes(0xbc00_3800, 0, false, false, false)
+                };
+                let holds = fcomp(cmp, a, f32::from_bits(b[pd as usize]));
+                assert_eq!(run(&m, r), u32::from(!holds), "{i:?} P{pd} on {r:08x?}");
+            }
+        }
+    }
+}

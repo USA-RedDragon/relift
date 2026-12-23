@@ -2340,3 +2340,199 @@ fn half_add_constant_and_wide_immediate_forms() {
         assert_eq!(sm86_text(&lower(i)), *want, "{:016x}", i.word);
     }
 }
+
+/// A source swizzle of F32 reads the register as one binary32 on both lanes (Ryujinx's GetHalfUnpacked), so the
+/// instruction takes the mixed form CBUF_F32: lanes widened to binary32, then each result rounded once to binary16.
+#[test]
+fn half_sources_read_as_f32_take_the_mixed_form() {
+    let cases: &[(Inst, &str)] = &[
+        (
+            maxwell(
+                Op::Hadd2,
+                Src::Reg,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 1),
+                    ("SrcB", 255),
+                    ("OFmt", 2),
+                    ("ASwizzle", 1),
+                    ("BSwizzle", 2),
+                    ("NegB", 1),
+                ],
+            ),
+            "pseudo HADD2.CBUF_F32.MRG_H0 R1, R1.F32, -RZ.H0_H0",
+        ),
+        (
+            maxwell(
+                Op::Hadd2,
+                Src::Reg,
+                &[
+                    ("Dest", 3),
+                    ("SrcA", 3),
+                    ("SrcB", 8),
+                    ("OFmt", 1),
+                    ("ASwizzle", 1),
+                    ("BSwizzle", 1),
+                    ("AbsA", 1),
+                    ("Sat", 1),
+                    ("Ftz", 1),
+                ],
+            ),
+            "pseudo HADD2.CBUF_F32.F32.FTZ.SAT R3, |R3|.F32, R8.F32",
+        ),
+        (
+            maxwell(
+                Op::Hadd2,
+                Src::Imm,
+                &[
+                    ("Dest", 4),
+                    ("SrcA", 4),
+                    ("BimmH0", 0xe0),
+                    ("BimmH1", 0xe0),
+                    ("OFmt", 3),
+                    ("ASwizzle", 1),
+                    ("NegA", 1),
+                ],
+            ),
+            "pseudo HADD2.CBUF_F32.MRG_H1 R4, -R4.F32, 0.5, 0.5",
+        ),
+        (
+            maxwell(
+                Op::Hmul2,
+                Src::Reg,
+                &[
+                    ("Dest", 3),
+                    ("SrcA", 3),
+                    ("SrcB", 0),
+                    ("OFmt", 1),
+                    ("ASwizzle", 1),
+                    ("BSwizzle", 1),
+                    ("Sat", 1),
+                    ("NegA", 1),
+                ],
+            ),
+            "pseudo HMUL2.CBUF_F32.F32.SAT R3, -R3.F32, R0.F32",
+        ),
+        (
+            maxwell(
+                Op::Hmul2,
+                Src::Reg,
+                &[
+                    ("Dest", 4),
+                    ("SrcA", 5),
+                    ("SrcB", 4),
+                    ("OFmt", 2),
+                    ("ASwizzle", 2),
+                    ("BSwizzle", 1),
+                    ("AbsB", 1),
+                    ("Fmz", 1),
+                ],
+            ),
+            "pseudo HMUL2.CBUF_F32.MRG_H0.FTZ R4, R5.H0_H0, |R4|.F32",
+        ),
+        (
+            maxwell(
+                Op::Hmul2,
+                Src::Imm,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("BimmH0", 0xf0),
+                    ("BimmH1", 0x2f0),
+                    ("OFmt", 1),
+                    ("ASwizzle", 1),
+                ],
+            ),
+            "pseudo HMUL2.CBUF_F32.F32 R1, R2.F32, -1, 1",
+        ),
+        (
+            maxwell(
+                Op::Hfma2,
+                Src::Reg,
+                &[
+                    ("Dest", 3),
+                    ("SrcA", 4),
+                    ("SrcB", 3),
+                    ("SrcC", 2),
+                    ("OFmt", 1),
+                    ("ASwizzle", 3),
+                    ("BSwizzle", 2),
+                    ("CSwizzle", 1),
+                    ("NegA", 1),
+                    ("NegC", 1),
+                ],
+            ),
+            "pseudo HFMA2.CBUF_F32.F32 R3, -R4.H1_H1, R3.H0_H0, -R2.F32",
+        ),
+        (
+            maxwell(
+                Op::Hfma2,
+                Src::Imm,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("BimmH0", 0xf0),
+                    ("BimmH1", 0xf0),
+                    ("SrcC", 6),
+                    ("OFmt", 1),
+                    ("ASwizzle", 1),
+                    ("CSwizzle", 3),
+                    ("NegC", 1),
+                    ("Sat", 1),
+                ],
+            ),
+            "pseudo HFMA2.CBUF_F32.F32.SAT R1, R2.F32, 1, 1, -R6.H1_H1",
+        ),
+        (
+            maxwell(
+                Op::Hsetp2,
+                Src::Reg,
+                &[
+                    ("DestPred", 0),
+                    ("DestPredInv", 7),
+                    ("SrcA", 2),
+                    ("SrcB", 255),
+                    ("FComp2", 6),
+                    ("SrcPred", 7),
+                    ("ASwizzle", 1),
+                    ("BSwizzle", 2),
+                ],
+            ),
+            "pseudo HSETP2.GE.AND.CBUF_F32 P0, PT, R2.F32, RZ.H0_H0, PT",
+        ),
+        (
+            maxwell(
+                Op::Hsetp2,
+                Src::Imm,
+                &[
+                    ("DestPred", 1),
+                    ("DestPredInv", 7),
+                    ("SrcA", 2),
+                    ("FComp", 3),
+                    ("SrcPred", 1),
+                    ("ASwizzle", 1),
+                ],
+            ),
+            "pseudo HSETP2.LE.AND.CBUF_F32 P1, PT, R2.F32, 0, 0, P1",
+        ),
+        (
+            maxwell(
+                Op::Hset2,
+                Src::Reg,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("SrcB", 3),
+                    ("Cmp", 1),
+                    ("SrcPred", 7),
+                    ("BSwizzle", 1),
+                    ("Bval", 1),
+                ],
+            ),
+            "pseudo HSET2.LT.BF.AND.CBUF_F32 R1, R2, R3.F32, PT",
+        ),
+    ];
+    for (i, want) in cases {
+        assert_eq!(sm86_text(&lower(i)), *want, "{:016x}", i.word);
+    }
+}

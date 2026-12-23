@@ -205,8 +205,8 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::Hset2, Src::CBuf) => {
             return Some(half_compare(i).map_or_else(Lowered::Stop, Lowered::Pseudo));
         }
-        (Op::Hmul2 | Op::Hfma2, _) => half_product(i),
-        (Op::Hset2, _) => half_compare(i),
+        (Op::Hmul2 | Op::Hfma2, _) => return Some(half_product(i)),
+        (Op::Hset2, _) => return Some(half_form(half_compare(i))),
         (Op::Al2p | Op::Isberd | Op::Out, _) => geometry_io(i),
         (Op::Pixld, _) => return Some(pixel_input(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::Imadsp, _) => return Some(imadsp(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
@@ -236,7 +236,7 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::R2p, _) => r2p(i),
         (Op::Shfl, _) => shfl(i),
         (Op::Fswzadd, _) => fswzadd(i),
-        (Op::Hsetp2, _) => hsetp2(i),
+        (Op::Hsetp2, _) => return Some(half_form(hsetp2(i))),
         (Op::Bfe, _) => return Some(bfe(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::Bfi, _) => return Some(bfi(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::Pset | Op::Psetp, _) => {
@@ -1522,7 +1522,27 @@ fn mixed_product(i: &Inst) -> Res {
     Ok(p)
 }
 
-fn half_product(i: &Inst) -> Res {
+/// A half lowering: the mixed form is a pseudo-instruction, the rest SM86 forms.
+fn half_form(r: Res) -> Lowered {
+    match r {
+        Err(e) => Lowered::Stop(e),
+        Ok(p) if p.has(HALF_CBUF_F32) => Lowered::Pseudo(p),
+        Ok(p) => Lowered::Exact(p),
+    }
+}
+
+/// The source of a half instruction: read as one binary32 in the mixed form, else as two halves.
+fn half_src(wide: bool) -> fn(u64, bool, bool, u64) -> Result<Operand, &'static str> {
+    if wide { mixed_reg } else { hreg }
+}
+
+/// `HMUL2` and `HFMA2` with a register or immediate second source. A source swizzle of F32 makes it the mixed form
+/// (see `mixed_product`) with the same operands.
+fn half_product(i: &Inst) -> Lowered {
+    half_form(half_product_inst(i))
+}
+
+fn half_product_inst(i: &Inst) -> Res {
     let fused = i.op() == Op::Hfma2;
     let full = i.enc.src == Src::Imm32;
     let (swz, neg_c, fmz) = if fused && full {
@@ -1534,6 +1554,30 @@ fn half_product(i: &Inst) -> Res {
     } else {
         (f(i, "ASwizzle"), f(i, "NegC") != 0, f(i, "Fmz"))
     };
+    let wide = [swz, f(i, "BSwizzle"), f(i, "CSwizzle")].contains(&1);
+    if wide {
+        let flush = match fmz {
+            0 => "",
+            1 => "FTZ",
+            2 => "FMZ",
+            _ => return Err("reserved half flush mode"),
+        };
+        let format = ["", "F32", HADD2_MRG_H0, HADD2_MRG_H1][f(i, "OFmt") as usize & 3];
+        let sat = if f(i, "Sat") != 0 { "SAT" } else { "" };
+        let mut p = with(inst(i, i.op().name()), &[HALF_CBUF_F32, format, flush, sat]);
+        let a = mixed_reg(f(i, "SrcA"), f(i, "NegA") != 0, f(i, "AbsA") != 0, swz)?;
+        let b = match i.enc.src {
+            Src::Reg => mixed_reg(f(i, "SrcB"), false, f(i, "AbsB") != 0, f(i, "BSwizzle"))?,
+            Src::Imm => himm(i),
+            _ => Operand::F16x2((i.word >> 36) as u16, (i.word >> 20) as u16),
+        };
+        p.ops.extend([reg(f(i, "Dest")), a, b]);
+        if fused {
+            let c = if full { f(i, "Dest") } else { f(i, "SrcC") };
+            p.ops.push(mixed_reg(c, neg_c, false, f(i, "CSwizzle"))?);
+        }
+        return Ok(p);
+    }
     if fmz > 1 || f(i, "OFmt") > 1 {
         return Err("half product with FMZ, reserved flush mode or merge output");
     }
@@ -1561,8 +1605,9 @@ fn half_product(i: &Inst) -> Res {
 }
 
 fn half_compare(i: &Inst) -> Res {
+    let wide = i.enc.src == Src::CBuf || [f(i, "ASwizzle"), f(i, "BSwizzle")].contains(&1);
     let b = match i.enc.src {
-        Src::Reg => hreg(
+        Src::Reg => half_src(wide)(
             f(i, "SrcB"),
             f(i, "NegB") != 0,
             f(i, "AbsB") != 0,
@@ -1584,13 +1629,10 @@ fn half_compare(i: &Inst) -> Res {
             bop,
         ],
     );
-    let source = if i.enc.src == Src::CBuf {
+    if wide {
         p.mods.push(HALF_CBUF_F32);
-        mixed_reg
-    } else {
-        hreg
-    };
-    let a = source(
+    }
+    let a = half_src(wide)(
         f(i, "SrcA"),
         f(i, "NegA") != 0,
         f(i, "AbsA") != 0,
@@ -2766,7 +2808,7 @@ fn imnmx(i: &Inst) -> Res {
     Ok(p)
 }
 
-/// The SM86 swizzle of a Maxwell half-float source swizzle (F16: as is, F32 and the merge forms stop).
+/// The SM86 swizzle of a Maxwell half-float source swizzle (F16: as is; F32 takes the mixed form, see `mixed_reg`).
 fn hswz(v: u64) -> Result<relift_gpu_nv::Swz, &'static str> {
     Ok(match v {
         0 => relift_gpu_nv::Swz::None,
@@ -2800,7 +2842,7 @@ fn himm(i: &Inst) -> Operand {
 /// `GetHalfPacked` writes for it (`results[0]`); the merge outputs (`OFmt` 2 and 3) are the pseudo-instruction
 /// `HADD2.MRG_H0` or `.MRG_H1` (see `relift_gpu_nv::translate::pseudo`). The F32 source swizzle stops.
 fn hadd2(i: &Inst) -> Lowered {
-    if i.enc.src == Src::CBuf {
+    if i.enc.src == Src::CBuf || [f(i, "ASwizzle"), f(i, "BSwizzle")].contains(&1) {
         return mixed_sum(i).map_or_else(Lowered::Stop, Lowered::Pseudo);
     }
     let ofmt = f(i, "OFmt");
@@ -2819,8 +2861,8 @@ fn hadd2(i: &Inst) -> Lowered {
     }
 }
 
-/// `HADD2` in binary32 on each lane (see `mixed_product`): a constant is one binary32 on both lanes, with its own
-/// negation and absolute value.
+/// `HADD2` in binary32 on each lane (see `mixed_product`), for a constant or a source swizzle of F32: either is one
+/// binary32 on both lanes, with its own negation and absolute value.
 fn mixed_sum(i: &Inst) -> Res {
     let format = ["", "F32", HADD2_MRG_H0, HADD2_MRG_H1][f(i, "OFmt") as usize & 3];
     let ftz = if f(i, "Ftz") != 0 { "FTZ" } else { "" };
@@ -2835,7 +2877,12 @@ fn mixed_sum(i: &Inst) -> Res {
     let (neg_b, abs_b) = (f(i, "NegB") != 0, f(i, "AbsB") != 0);
     let b = match i.enc.src {
         Src::CBuf => half_constant(i, neg_b, abs_b)?,
-        _ => return Err("HADD2 form with a 32-bit immediate or a constant"),
+        Src::Reg => mixed_reg(f(i, "SrcB"), neg_b, abs_b, f(i, "BSwizzle"))?,
+        Src::Imm => himm(i),
+        _ => {
+            let v = f(i, "Imm");
+            Operand::F16x2((v >> 16) as u16, v as u16)
+        }
     };
     p.ops.extend([reg(f(i, "Dest")), a, b]);
     Ok(p)
@@ -2876,11 +2923,12 @@ fn hsetp2(i: &Inst) -> Res {
     let Some(bop) = BOOL.get(f(i, "Bop") as usize) else {
         return Err("HSETP2 with an invalid boolean operation");
     };
+    let wide = [f(i, "ASwizzle"), f(i, "BSwizzle")].contains(&1);
     let (cmp, b) = match i.enc.src {
         Src::Imm => (f(i, "FComp"), himm(i)),
         Src::Reg => (
             f(i, "FComp2"),
-            hreg(
+            half_src(wide)(
                 f(i, "SrcB"),
                 f(i, "NegB") != 0,
                 f(i, "AbsB") != 0,
@@ -2895,9 +2943,12 @@ fn hsetp2(i: &Inst) -> Res {
         inst(i, "HSETP2"),
         &[FCMP[cmp as usize & 15], ftz, bop, hand],
     );
+    if wide {
+        p.mods.push(HALF_CBUF_F32);
+    }
     p.ops.push(pred(f(i, "DestPred"), false));
     p.ops.push(pred(f(i, "DestPredInv"), false));
-    p.ops.push(hreg(
+    p.ops.push(half_src(wide)(
         f(i, "SrcA"),
         f(i, "NegA") != 0,
         f(i, "AbsA") != 0,
