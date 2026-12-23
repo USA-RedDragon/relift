@@ -1975,21 +1975,24 @@ impl Ctx {
         self.m.emit_void(op::BRANCH_CONDITIONAL, &[is_f, lf, ln]);
         self.m.emit_void(op::LABEL, &[lf]);
         let vf = f(self, Kind::Float)?;
+        let ef = self.m.block();
         self.m.emit_void(op::BRANCH, &[m]);
         self.m.emit_void(op::LABEL, &[ln]);
         self.m.emit_void(op::SELECTION_MERGE, &[m2, 0]);
         self.m.emit_void(op::BRANCH_CONDITIONAL, &[is_s, ls, lu]);
         self.m.emit_void(op::LABEL, &[ls]);
         let vs = f(self, Kind::Sint)?;
+        let es = self.m.block();
         self.m.emit_void(op::BRANCH, &[m2]);
         self.m.emit_void(op::LABEL, &[lu]);
         let vu = f(self, Kind::Uint)?;
+        let eu = self.m.block();
         self.m.emit_void(op::BRANCH, &[m2]);
         self.m.emit_void(op::LABEL, &[m2]);
-        let vn = self.m.emit(op::PHI, t, &[vs, ls, vu, lu]);
+        let vn = self.m.emit(op::PHI, t, &[vs, es, vu, eu]);
         self.m.emit_void(op::BRANCH, &[m]);
         self.m.emit_void(op::LABEL, &[m]);
-        Ok(self.m.emit(op::PHI, t, &[vf, lf, vn, m2]))
+        Ok(self.m.emit(op::PHI, t, &[vf, ef, vn, m2]))
     }
 
     /// [`Ctx::by_kind`] as a function shared by every fetch of the same
@@ -2079,7 +2082,9 @@ impl Ctx {
     /// An explicit-LOD sample `opc` of type `ty` with the operands `a`, whose operand at `at` is the constant
     /// offset, for the run-time offsets of `off` (`n` signed 4-bit fields from bit 0): a switch on the fields with
     /// one case per value, each sampling with that value as its constant offset, so every invocation samples with
-    /// exactly its own offsets (SPIR-V's ConstOffset must be a constant).
+    /// exactly its own offsets (SPIR-V's ConstOffset must be a constant). The sampled image `a[0]` is made again
+    /// in each case from `si`'s image and sampler: SPIR-V lets an OpSampledImage be used only in its own block.
+    #[allow(clippy::too_many_arguments)]
     fn sample_each_offset(
         &mut self,
         opc: u16,
@@ -2088,6 +2093,7 @@ impl Ctx {
         at: usize,
         off: u32,
         n: usize,
+        si: (u32, u32, u32, bool),
     ) -> u32 {
         let cases = 1u32 << (4 * n);
         let sel = self.tx_opk(op::BITWISE_AND, off, cases - 1);
@@ -2105,6 +2111,11 @@ impl Ctx {
             let l = labels[v as usize];
             self.m.emit_void(op::LABEL, &[l]);
             let mut a = a.to_vec();
+            let (sit, img, smp, nonuniform) = si;
+            a[0] = self.m.emit(op::SAMPLED_IMAGE, sit, &[img, smp]);
+            if nonuniform {
+                self.m.deco(a[0], NON_UNIFORM, &[]);
+            }
             a[at] = self.const_offset(v, n, 4);
             let r = self.m.emit(opc, ty, &a);
             self.m.emit_void(op::BRANCH, &[merge]);
@@ -2533,7 +2544,11 @@ fn tex(c: &mut Ctx) -> Res<()> {
             c.m.t_vec(st, 4)
         };
         let r = match (off, at_off) {
-            (Some(o), Some(at)) => c.sample_each_offset(opc, rt, &a, at, o, noff),
+            (Some(o), Some(at)) => {
+                let ity = c.texture_type(k, d);
+                let sit = c.m.t_sampled_image(ity);
+                c.sample_each_offset(opc, rt, &a, at, o, noff, (sit, image, smp, nu))
+            }
             _ => c.m.emit(opc, rt, &a),
         };
         if dc {

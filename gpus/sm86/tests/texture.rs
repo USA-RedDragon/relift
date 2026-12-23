@@ -124,6 +124,22 @@ fn insts(words: &[u32], opcode: u32) -> Vec<Vec<u32>> {
     out
 }
 
+/// A sample whose offsets are only known at run time: an `OpSwitch` over the 256 offset pairs (two signed 4-bit
+/// fields), each case a sample with that pair as its `ConstOffset`.
+fn samples_each_offset(b: &[u8]) {
+    let s = translate(&relift_gpu_sm86::program::parse(b)).unwrap_or_else(|e| panic!("{e}"));
+    let switches: Vec<_> = insts(&s.spirv, 251)
+        .into_iter()
+        .filter(|i| i.len() == 3 + 2 * 255)
+        .collect();
+    assert!(!switches.is_empty(), "a switch over the 256 offset pairs");
+    let offset = insts(&s.spirv, 88)
+        .into_iter()
+        .filter(|i| i[5] & 8 != 0)
+        .count();
+    assert!(offset >= 256, "{offset} samples with a constant offset");
+}
+
 fn compute(body: &[[u8; 16]]) -> relift_gpu_nv::translate::Shader {
     let mut b = Vec::new();
     for w in body {
@@ -433,10 +449,7 @@ fn offsets_set_in_an_earlier_block_stay_constant() {
     ] {
         let mut b: Vec<u8> = body.iter().flatten().copied().collect();
         exit_and_halt(&mut b);
-        let e = translate(&relift_gpu_sm86::program::parse(&b))
-            .err()
-            .map(|e| e.to_string());
-        assert!(e.is_some_and(|e| e.contains("offsets")), "{body:?}");
+        samples_each_offset(&b);
     }
 }
 
@@ -502,18 +515,19 @@ fn a_later_brx_does_not_reach_an_earlier_sample() {
 }
 
 #[test]
-fn run_time_sample_offsets_are_rejected() {
-    for w in [
-        tex(0x160, &[(61, 3, 1), (76, 1, 1), (87, 3, 1)]),
-        tex(0x16c, &[(61, 3, 1), (76, 1, 1)]),
-    ] {
-        let mut b = w.to_vec();
-        exit_and_halt(&mut b);
-        let e = translate(&relift_gpu_sm86::program::parse(&b))
-            .err()
-            .map(|e| e.to_string());
-        assert!(e.is_some_and(|e| e.contains("offsets")));
-    }
+fn run_time_sample_offsets_sample_in_a_switch() {
+    let mut b = tex(0x160, &[(61, 3, 1), (76, 1, 1), (87, 3, 1)]).to_vec();
+    exit_and_halt(&mut b);
+    samples_each_offset(&b);
+    let mut b = tex(0x16c, &[(61, 3, 1), (76, 1, 1)]).to_vec();
+    exit_and_halt(&mut b);
+    let e = translate(&relift_gpu_sm86::program::parse(&b))
+        .err()
+        .map(|e| e.to_string());
+    assert!(
+        e.is_some_and(|e| e.contains("offsets")),
+        "TLD4 run-time offsets"
+    );
 }
 
 #[test]
@@ -1022,10 +1036,7 @@ fn offsets_are_followed_through_calls() {
     let s = translate(&relift_gpu_sm86::program::parse(&program(mov(9, 0))))
         .unwrap_or_else(|e| panic!("{e}"));
     assert!(insts(&s.spirv, 88).iter().any(|i| i[5] & 8 != 0));
-    let e = translate(&relift_gpu_sm86::program::parse(&program(iadd)))
-        .err()
-        .map(|e| e.to_string());
-    assert!(e.is_some_and(|e| e.contains("offsets")));
+    samples_each_offset(&program(iadd));
 }
 
 /// Trace mode's `handle` condition records the handle word of a texture read through a register handle (one loaded
