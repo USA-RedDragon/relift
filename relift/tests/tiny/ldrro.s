@@ -59,12 +59,14 @@ load:
     b.ne fail
     lsr x4, x4, #32
     mov x5, #24
+    ldr w10, [x23, #0x28]
+    add x10, x23, x10
     ldr w6, [x23, #0x78]
-    add x6, x23, x6
+    add x6, x10, x6
     madd x7, x4, x5, x6
     ldr w8, [x7]
     ldr w9, [x23, #0x70]
-    add x9, x23, x9
+    add x9, x10, x9
     ldr w8, [x9, x8]
     adr x9, callback_name
     ldr w9, [x9]
@@ -181,7 +183,7 @@ nro:
     .word 0, 0x1000, 0x1000, 0x1000, 0x2000, 0x1000, 0x1000, 0
     .fill 32, 1, 0x22
     .word 0, 0, 0, 0
-    .word names-nro, names_end-names, symbols-nro, symbols_end-symbols
+    .word names-nro-0x1000, names_end-names, symbols-nro-0x1000, symbols_end-symbols
 entry:
     stp x29, x30, [sp, #-16]!
     adr x9, slots

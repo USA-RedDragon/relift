@@ -6,8 +6,8 @@
 //! header `ASET`). The module header is `0x80` bytes: a start word, the MOD0
 //! offset, `NRO0`, version, size, flags, text, rodata and data extents, the
 //! .bss size, the module ID, the DSO handle offset, the embedded (API info)
-//! extent and the .dynstr and .dynsym extents. Those extents are image
-//! offsets, unlike an NSO's, which count from .rodata.
+//! extent and the .dynstr and .dynsym extents. Those extents count from the
+//! start of .rodata, as an NSO's do.
 //!
 //! Round trips: [`Nro::header_bytes`] and the file keep every reserved
 //! field as read, so a writer can reproduce an NRO from the parsed parts.
@@ -212,8 +212,8 @@ impl Nro {
         parse_mod0(&self.image)
     }
 
-    /// The dynamic symbols, from the .dynstr and .dynsym extents (image
-    /// offsets). Empty extents give no symbols.
+    /// The dynamic symbols, from the .dynstr and .dynsym extents (offsets
+    /// from the start of .rodata). Empty extents give no symbols.
     ///
     /// # Errors
     ///
@@ -222,14 +222,15 @@ impl Nro {
         if self.dynsym.1 == 0 {
             return Ok(Vec::new());
         }
+        let rodata = self.segment_bytes(1)?;
         let strtab = slice(
-            &self.image,
+            rodata,
             self.dynstr.0 as usize,
             self.dynstr.1 as usize,
             ".dynstr",
         )?;
         let symtab = slice(
-            &self.image,
+            rodata,
             self.dynsym.0 as usize,
             self.dynsym.1 as usize,
             ".dynsym",
@@ -415,9 +416,9 @@ pub fn build(spec: &NroSpec) -> Vec<u8> {
     put32(&mut file, 0x34, to32(data.len()));
     put32(&mut file, 0x38, spec.bss);
     file[0x40..0x60].copy_from_slice(&spec.build_id);
-    put32(&mut file, 0x70, to32(ro_at));
+    put32(&mut file, 0x70, 0);
     put32(&mut file, 0x74, to32(strtab.len()));
-    put32(&mut file, 0x78, to32(ro_at + symtab_at));
+    put32(&mut file, 0x78, to32(symtab_at));
     put32(&mut file, 0x7C, to32(symtab.len()));
     if spec.icon.is_some() || spec.nacp.is_some() || spec.romfs.is_some() {
         let mut a = vec![0u8; ASSET_HEADER_SIZE as usize];

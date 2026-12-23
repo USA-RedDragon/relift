@@ -41,6 +41,66 @@ fn reads_header_segments_symbols_and_mod0() {
     assert_eq!(n.build_id_hex(), "5c".repeat(32));
 }
 
+fn sdk_layout() -> Vec<u8> {
+    let put = |b: &mut Vec<u8>, at: usize, v: u32| b[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    let mut f = vec![0u8; 0x3000];
+    let rel = |to: u32| to.wrapping_sub(0x80);
+    put(&mut f, 4, 0x80);
+    f[0x10..0x14].copy_from_slice(b"NRO0");
+    for (at, v) in [
+        (0x18, 0x3000),
+        (0x24, 0x1000),
+        (0x28, 0x1000),
+        (0x2C, 0x1000),
+        (0x30, 0x2000),
+        (0x34, 0x1000),
+        (0x38, 0x1000),
+        (0x70, 0),
+        (0x74, 7),
+        (0x78, 0x10),
+        (0x7C, 48),
+        (0x84, rel(0x2000)),
+        (0x88, rel(0x3000)),
+        (0x8C, rel(0x4000)),
+        (0x90, rel(0x1000)),
+        (0x94, rel(0x1000)),
+        (0x98, rel(0x3000)),
+    ] {
+        put(&mut f, at, v);
+    }
+    f[0x40..0x60].copy_from_slice(&[0x5D; 32]);
+    f[0x80..0x84].copy_from_slice(b"MOD0");
+    f[0x1001..0x1007].copy_from_slice(b"alpha\0");
+    let sym = 0x1010 + 24;
+    put(&mut f, sym, 1);
+    f[sym + 4] = 0x12;
+    f[sym + 6] = 1;
+    f[sym + 8..sym + 16].copy_from_slice(&0x100u64.to_le_bytes());
+    f[sym + 16..sym + 24].copy_from_slice(&8u64.to_le_bytes());
+    f
+}
+
+#[test]
+fn dynamic_extents_count_from_rodata_as_the_sdk_writes_them() {
+    let n = nro::parse(sdk_layout()).expect("opens");
+    let names = |s: Vec<relift_switch_formats::nso::Symbol>| -> Vec<String> {
+        s.into_iter().map(|s| s.name).collect()
+    };
+    assert_eq!(names(n.symbols().expect("nro symbols")), ["alpha"]);
+    let image = relift_switch_formats::nso::Nso::try_from(n).expect("analysis image");
+    assert_eq!(names(image.symbols().expect("nso symbols")), ["alpha"]);
+}
+
+#[test]
+fn built_nros_keep_the_dynamic_extents_relative_to_rodata() {
+    let n = nro::parse(nro::build(&spec())).expect("opens");
+    let ro = n.segments[1];
+    assert!(n.dynstr.0 + n.dynstr.1 <= ro.size);
+    assert!(n.dynsym.0 + n.dynsym.1 <= ro.size);
+    let image = relift_switch_formats::nso::Nso::try_from(n).expect("analysis image");
+    assert_eq!(image.symbols().expect("syms").len(), 2);
+}
+
 #[test]
 fn reads_the_assets() {
     let n = nro::parse(nro::build(&spec())).expect("opens");

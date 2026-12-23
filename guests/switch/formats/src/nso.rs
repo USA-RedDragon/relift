@@ -107,10 +107,7 @@ impl TryFrom<crate::nro::Nro> for Nso {
         header[0x40..0x60].copy_from_slice(&nro.build_id);
         for (at, (offset, size)) in [(0x90, nro.dynstr), (0x98, nro.dynsym)] {
             if size != 0 {
-                let Some(relative) = offset.checked_sub(nro.segments[1].memory_offset) else {
-                    return malformed("NRO: dynamic table before rodata");
-                };
-                header[at..at + 4].copy_from_slice(&relative.to_le_bytes());
+                header[at..at + 4].copy_from_slice(&offset.to_le_bytes());
                 header[at + 4..at + 8].copy_from_slice(&size.to_le_bytes());
             }
         }
