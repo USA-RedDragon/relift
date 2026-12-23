@@ -212,10 +212,16 @@ pub(crate) fn prescan(c: &mut Ctx, insts: &[Inst]) {
                 offset,
                 ..
             }) => offset,
-            Some(Operand::Attr { index: Some(_), .. }) if !i.has("CENTROID") => {
+            Some(Operand::Attr { index: Some(_), .. }) => {
+                let centroid = i.has("CENTROID");
                 for loc in 0..32 {
                     if (0..4).any(|comp| c.imap(loc, comp) != 0) {
-                        c.io.sites.entry(loc).or_default().0 = true;
+                        let e = c.io.sites.entry(loc).or_default();
+                        if centroid {
+                            e.1 = true;
+                        } else {
+                            e.0 = true;
+                        }
                     }
                 }
                 continue;
@@ -1422,51 +1428,58 @@ fn ast(c: &mut Ctx, i: &Inst) -> Res<()> {
 }
 
 /// IPA of `a[index + offset]`: every generic component the SPH input map
-/// names is interpolated and the one the address picks is selected. The
-/// components must share one interpolation mode.
+/// names is interpolated with its own input's mode, at the center or (with
+/// `.CENTROID`) the centroid as a direct IPA of it is, times FragCoord.w when
+/// perspective, and the one the address picks is selected (zero for any
+/// other address).
 fn ipa_indexed(c: &mut Ctx, i: &Inst, ix: &Operand, offset: u32) -> Res<u32> {
     let index = match ix {
         Operand::Reg(n, m) if !m.neg && !m.abs => c.load_reg(*n),
         Operand::UReg(n, m) if !m.neg && !m.abs => c.load_ureg(*n),
         o => return bad(format!("attribute index {o}")),
     };
-    if i.has("CENTROID") {
-        return bad("indexed IPA.CENTROID");
-    }
+    let centroid = i.has("CENTROID");
     let u = c.u32t();
     let o = c.m.c_u32(offset);
     let addr = c.m.emit(op::I_ADD, u, &[index, o]);
     let f = c.f32t();
     let b = c.boolt();
     let mut acc = c.m.c_u32(0);
-    let mut mode = None;
+    let mut w = None;
     for loc in 0..32 {
+        if (0..4).all(|comp| c.imap(loc, comp) == 0) {
+            continue;
+        }
+        let mode = c.location_interp(loc, i.has("CONSTANT"))?;
+        let var = c.input_var(loc);
+        let (center, at_centroid) = c.io.sites.get(&loc).copied().unwrap_or_default();
+        if centroid {
+            c.io.centroid.insert(loc, at_centroid && !center);
+        }
         for comp in 0..4 {
-            let m = c.imap(loc, comp);
-            if m == 0 {
+            if c.imap(loc, comp) == 0 {
                 continue;
             }
-            if mode.is_some_and(|x| x != m) {
-                return bad("mixed interpolation in an indexed IPA");
-            }
-            mode = Some(m);
-            c.location_interp(loc, i.has("CONSTANT"))?;
-            let var = c.input_var(loc);
             let p = c.component_ptr(var, INPUT, comp);
-            let v = c.m.emit(op::LOAD, f, &[p]);
+            let mut v = if centroid && center && mode != Interp::Flat {
+                c.cap(CAP_INTERPOLATION_FUNCTION);
+                c.ext(f, glsl::INTERPOLATE_AT_CENTROID, &[p])
+            } else {
+                c.m.emit(op::LOAD, f, &[p])
+            };
+            if mode == Interp::Perspective {
+                let wv = *w.get_or_insert_with(|| {
+                    let fc = c.vec_builtin(B_FRAG_COORD, INPUT, 4);
+                    let wp = c.component_ptr(fc, INPUT, 3);
+                    c.m.emit(op::LOAD, f, &[wp])
+                });
+                v = c.m.emit(op::F_MUL, f, &[v, wv]);
+            }
             let bits = c.as_bits(v);
             let k = c.m.c_u32(0x80 + 16 * loc + 4 * comp);
             let hit = c.m.emit(op::I_EQUAL, b, &[addr, k]);
             acc = c.m.emit(op::SELECT, u, &[hit, bits, acc]);
         }
-    }
-    if mode == Some(2) {
-        let fc = c.vec_builtin(B_FRAG_COORD, INPUT, 4);
-        let wp = c.component_ptr(fc, INPUT, 3);
-        let w = c.m.emit(op::LOAD, f, &[wp]);
-        let v = c.as_float(acc);
-        let v = c.m.emit(op::F_MUL, f, &[v, w]);
-        acc = c.as_bits(v);
     }
     Ok(acc)
 }

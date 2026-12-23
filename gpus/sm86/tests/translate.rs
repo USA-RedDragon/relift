@@ -873,8 +873,8 @@ fn maxwell_ipa_pseudo_instructions() {
 
 /// Maxwell's `IPA.IDX` reaches the translator as `IPA.PASS` of `a[Rn]`,
 /// with `.MUL` as the pseudo-instruction: each SPH input component is
-/// interpolated and the one at the run-time address is picked, times
-/// FragCoord.w only for perspective inputs, then times the multiplier. The
+/// interpolated, times FragCoord.w when perspective, and the one at the
+/// run-time address is picked, then times the multiplier. The
 /// index may be the destination.
 #[test]
 fn maxwell_indexed_ipa_picks_the_input_at_run_time() {
@@ -922,7 +922,7 @@ fn maxwell_indexed_ipa_picks_the_input_at_run_time() {
         (sel + 8, test + 8),
         "a test and a select per component"
     );
-    assert_eq!(m1, mul + 1, "times w once, after the pick");
+    assert_eq!(m1, mul + 8, "times w for each perspective component");
     assert!(builtin_used(&s.spirv, 15), "no FragCoord");
     let (s2, t2, m2, s) = counts(0xffff, 1);
     assert_eq!(s.interface.inputs.get(&0), Some(&Some(Interp::Linear)));
@@ -945,12 +945,64 @@ fn maxwell_indexed_ipa_picks_the_input_at_run_time() {
     assert!(m4 > plain, "the multiplier is applied");
     assert_eq!(
         m4,
-        linear + 1,
+        linear + 8,
         "w before the multiplier only for perspective"
     );
     assert!(builtin_used(&s.spirv, 15), "no FragCoord");
-    let e = translate(&build(0x5a, 1)).err().expect("mixed modes");
-    assert!(e.0.contains("mixed interpolation"), "{}", e.0);
+    let e = translate(&build(0x9, 1))
+        .err()
+        .expect("mixed modes in one input");
+    assert!(
+        e.0.contains("mixed interpolation in one attribute"),
+        "{}",
+        e.0
+    );
+}
+
+/// An indexed IPA picks among inputs of different modes, each with its own
+/// (perspective, linear, flat), at the center or the centroid.
+#[test]
+fn maxwell_indexed_ipa_takes_each_inputs_own_mode_and_site() {
+    let reg = |n| Operand::Reg(n, RegMods::default());
+    let at = |n| Operand::Attr {
+        index: Some(Box::new(reg(n))),
+        offset: 0,
+        patch: false,
+    };
+    let build = |imap: u32, mods: &[&'static str], index: u8, direct: bool| {
+        let mut b = sph(2, 5, &[(6, imap), (18, 0xf)]);
+        if direct {
+            b.extend(ipa(0, 0x80, 0, 0));
+        }
+        b.extend(word(0x118, 4, &[]));
+        exit_and_halt(&mut b);
+        let mut p = relift_gpu_sm86::program::parse(&b);
+        let mut i = Inst::new("IPA");
+        i.mods = mods.to_vec();
+        i.ops = vec![reg(3), at(index)];
+        p.code[usize::from(direct)] = Ok(i);
+        p
+    };
+    let s = translate(&build(0x0055_ffaa, &["PASS"], 4, false)).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(s.interface.inputs.get(&0), Some(&Some(Interp::Perspective)));
+    assert_eq!(s.interface.inputs.get(&1), Some(&Some(Interp::Linear)));
+    assert_eq!(s.interface.inputs.get(&2), Some(&Some(Interp::Flat)));
+    assert!(builtin_used(&s.spirv, 15), "no FragCoord");
+    let s = translate(&build(0x55, &["CONSTANT"], 4, false)).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(s.interface.inputs.get(&0), Some(&Some(Interp::Flat)));
+    let s =
+        translate(&build(0xaa, &["PASS", "CENTROID"], 4, false)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        decorated(&s.spirv, 16),
+        "a centroid-only input is not Centroid"
+    );
+    let s =
+        translate(&build(0xaa, &["PASS", "CENTROID"], 4, true)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        !decorated(&s.spirv, 16),
+        "a center read moved to the centroid"
+    );
+    assert!(spirv_has(&s.spirv, 12), "no InterpolateAtCentroid");
 }
 
 /// An indexed IPA samples every input it may pick at the center, so a

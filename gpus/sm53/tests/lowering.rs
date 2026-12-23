@@ -898,27 +898,63 @@ fn indexed_ipa_lowers_to_the_indexed_attribute() {
             ipa_idx(3, 4, 2, 1, 7, &[("Sat", 1)]),
             "pseudo IPA.PASS.MUL.SAT R3, a[R4], R2",
         ),
-        (
-            ipa_idx(3, 4, 255, 2, 7, &[]),
-            "stop: indexed IPA other than .PASS at the center",
-        ),
+        (ipa_idx(3, 4, 255, 2, 7, &[]), "IPA.CONSTANT R3, a[R4]"),
+        (ipa_idx(3, 4, 255, 3, 7, &[]), "IPA.PASS R3, a[R4]"),
         (
             ipa_idx(3, 4, 2, 1, 7, &[("Msi", 1)]),
-            "stop: indexed IPA other than .PASS at the center",
+            "pseudo IPA.PASS.CENTROID.MUL R3, a[R4], R2",
         ),
         (
-            ipa_idx(3, 4, 2, 1, 7, &[("Imm10", 0)]),
-            "stop: indexed IPA with an attribute base other than 0x80",
+            ipa_idx(3, 4, 255, 2, 7, &[("Msi", 1), ("Sat", 1)]),
+            "pseudo IPA.CONSTANT.CENTROID.SAT R3, a[R4]",
         ),
         (
-            ipa_idx(3, 4, 2, 1, 7, &[("SrcC", 5)]),
-            "stop: IPA with a register in the address or an offset register",
+            ipa_idx(3, 4, 2, 1, 7, &[("Msi", 2), ("SrcC", 5)]),
+            "stop: IPA at an offset or a sample",
+        ),
+        (
+            ipa_idx(3, 4, 255, 0, 7, &[("Msi", 3)]),
+            "stop: IPA with the reserved sample mode 3",
+        ),
+        (
+            ipa_idx(3, 4, 255, 0, 7, &[("Imm10", 0)]),
+            "IPA.PASS R3, a[R4]",
+        ),
+        (
+            ipa_idx(3, 4, 255, 0, 7, &[("Imm10", 0x13d)]),
+            "IPA.PASS R3, a[R4]",
+        ),
+        (
+            ipa_idx(3, 4, 255, 0, 7, &[("SrcC", 5)]),
+            "IPA.PASS R3, a[R4]",
+        ),
+        (
+            ipa_idx(3, 4, 255, 0, 7, &[("Msi", 1), ("SrcC", 5)]),
+            "IPA.PASS.CENTROID R3, a[R4]",
         ),
         (
             ipa_idx(3, 4, 2, 1, 7, &[("SrcPredInv", 1)]),
-            "stop: IPA with a source predicate other than PT",
+            "pseudo IPA.PASS.MUL R3, a[R4], R2",
         ),
-        (ipa_idx(3, 255, 2, 1, 7, &[]), "stop: indexed IPA of RZ"),
+        (ipa_idx(3, 4, 255, 0, 0, &[("SrcPredInv", 1)]), STOP),
+        (
+            ipa_idx(3, 255, 2, 1, 7, &[]),
+            "pseudo IPA.PASS.MUL R3, a[0x80], R2",
+        ),
+        (
+            ipa_idx(3, 255, 255, 0, 7, &[("Imm10", 0x94), ("Msi", 1)]),
+            "IPA.PASS.CENTROID R3, a[0x94]",
+        ),
+        (ipa_idx(3, 255, 255, 3, 7, &[]), "stop: IPA.SC"),
+        (
+            ipa_idx(3, 255, 255, 0, 7, &[("Imm10", 0x81)]),
+            "stop: IPA of an unaligned attribute",
+        ),
+        (ipa_idx(3, 4, 255, 0, 7, &[]), "IPA.PASS R3, a[R4]"),
+        (
+            ipa_idx(3, 4, 7, 0, 7, &[]),
+            "stop: IPA with a multiplier register but no .MUL",
+        ),
     ];
     for (i, want) in cases {
         assert_eq!(sm86_text(&lower(i)), *want, "{:016x}", i.word);

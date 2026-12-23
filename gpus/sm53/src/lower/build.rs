@@ -2349,47 +2349,59 @@ fn ipa(i: &Inst, fl: Option<&Flow>) -> Lowered {
     Lowered::Pseudo(p)
 }
 
-/// `IPA.IDX Rd, a[Ra], Rb`: the SM86 `IPA.PASS` of `a[Ra]`, which picks the
-/// generic input component at that address at run time (zero for any other
-/// address) with that input's SPH interpolation mode, as the pseudo
-/// `IPA.MUL` when `.MUL` or `.SAT`. As Ryujinx's `Ipa`, `Imm10` and the
-/// predicate (the one an `AL2P` before it wrote) take no part.
+/// `IPA.IDX Rd, a[Ra], Rb`: the SM86 `IPA` of `a[Ra]`, which picks the
+/// generic input component at the address in `Ra` at run time (zero for any
+/// other address) with that input's own SPH interpolation mode, as the
+/// pseudo `IPA.MUL` when `.MUL` or `.SAT`. As Ryujinx's and yuzu's `Ipa`,
+/// `Imm10` and the offset register take no part and `.SC` reads a generic
+/// input as `.PASS` does. With `Ra` RZ it is the direct `IPA` of
+/// `a[Imm10]`, as yuzu's (Ryujinx's index `0 - 0x80` is out of range). At the center or the centroid, as a direct `IPA`; an offset
+/// or a sample stops as it does there, and mode 3 has no source. The
+/// predicate field is a destination no source defines (see
+/// `flow::undefined_predicate`).
 fn ipa_indexed(i: &Inst, fl: Option<&Flow>) -> Lowered {
-    let a = f(i, "SrcA");
-    if a == RZ {
-        return Lowered::Stop("indexed IPA of RZ");
-    }
-    if f(i, "SrcC") != RZ {
-        return Lowered::Stop("IPA with a register in the address or an offset register");
-    }
-    if f(i, "SrcPredInv") != 0 {
-        return Lowered::Stop("IPA with a source predicate other than PT");
-    }
     if flow::undefined_predicate(i).is_some()
         && !fl.is_some_and(|w| w.dead_preds.contains(&flow::index(i.at)))
     {
         return Lowered::Stop("indexed IPA whose predicate field the program may read");
     }
-    if f(i, "Imm10") != 0x80 {
-        return Lowered::Stop("indexed IPA with an attribute base other than 0x80");
-    }
-    let mul = match (f(i, "IpaOp"), f(i, "Msi")) {
-        (0, 0) => false,
-        (1, 0) => true,
-        _ => return Lowered::Stop("indexed IPA other than .PASS at the center"),
+    let centroid = match f(i, "Msi") {
+        0 => false,
+        1 => true,
+        2 => return Lowered::Stop("IPA at an offset or a sample"),
+        _ => return Lowered::Stop("IPA with the reserved sample mode 3"),
+    };
+    let a = f(i, "SrcA");
+    let (freq, mul) = match f(i, "IpaOp") {
+        1 => ("PASS", true),
+        2 => ("CONSTANT", false),
+        3 if a == RZ => return Lowered::Stop("IPA.SC"),
+        _ => ("PASS", false),
+    };
+    let address = if a == RZ {
+        let off = f(i, "Imm10");
+        if !off.is_multiple_of(4) {
+            return Lowered::Stop("IPA of an unaligned attribute");
+        }
+        attr(off)
+    } else {
+        Operand::Attr {
+            index: Some(Box::new(reg(a))),
+            offset: 0,
+            patch: false,
+        }
     };
     let b = f(i, "SrcB");
     if !mul && b != RZ {
         return Lowered::Stop("IPA with a multiplier register but no .MUL");
     }
     let sat = f(i, "Sat") != 0;
-    let mut p = with(inst(i, "IPA"), &["PASS"]);
+    let mut p = with(
+        inst(i, "IPA"),
+        &[freq, if centroid { "CENTROID" } else { "" }],
+    );
     p.ops.push(reg(f(i, "Dest")));
-    p.ops.push(Operand::Attr {
-        index: Some(Box::new(reg(a))),
-        offset: 0,
-        patch: false,
-    });
+    p.ops.push(address);
     if !mul && !sat {
         return Lowered::Exact(p);
     }

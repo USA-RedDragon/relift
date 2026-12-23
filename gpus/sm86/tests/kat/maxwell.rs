@@ -4705,3 +4705,52 @@ fn maxwell_thread_kill_is_zero_outside_a_fragment_program() {
         assert_eq!(run(&m, r), 0);
     }
 }
+
+/// IPA.IDX over inputs of three modes reads each with its own: input 0 perspective (times FragCoord.w), input 1
+/// linear and input 2 flat (as read), as a direct IPA of each does.
+#[test]
+fn maxwell_indexed_ipa_reads_each_input_with_its_own_mode() {
+    let mov = |d: u64, v: u32| {
+        maxwell(
+            Op::Mov,
+            Src::Imm32,
+            &[("Dest", d), ("Imm32", u64::from(v)), ("QuadMask", 0xf)],
+        )
+        .word
+    };
+    let ipa = |d: u64, a: u64| {
+        maxwell(
+            Op::Ipa,
+            Src::None,
+            &[
+                ("Dest", d),
+                ("SrcA", a),
+                ("SrcB", 255),
+                ("SrcC", 255),
+                ("Idx", 1),
+                ("Imm10", 0x80),
+                ("SrcPred", 7),
+            ],
+        )
+        .word
+    };
+    let inputs = |loc: u32, c: u32| 0.125 * (1 + 4 * loc + c) as f32;
+    let frag = [0.5, 1.5, 0.25, 4.0];
+    let code = [
+        mov(4, 0x84),
+        mov(5, 0x98),
+        mov(6, 0xa8),
+        ipa(0, 4),
+        ipa(1, 5),
+        ipa(2, 6),
+    ];
+    let got = fragment_run(&code, 0x0055_ffaa, inputs, frag);
+    assert_eq!(
+        got,
+        [
+            (inputs(0, 1) * 4.0).to_bits(),
+            inputs(1, 2).to_bits(),
+            inputs(2, 2).to_bits(),
+        ]
+    );
+}

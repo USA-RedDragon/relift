@@ -74,11 +74,37 @@ pub fn cases() -> Vec<Case> {
         ("IPA.IDX index as destination", ipa_idx(1, 1, 2, 1, 0, 1)),
         ("IPA.IDX without .MUL", ipa_idx(3, 4, 255, 0, 0, 0)),
         ("IPA.IDX.MUL.SAT", ipa_idx(3, 4, 2, 1, 1, 7)),
+        ("IPA.IDX.CONSTANT", ipa_idx(3, 4, 255, 2, 0, 7)),
+        ("IPA.IDX.SC", ipa_idx(3, 4, 255, 3, 0, 7)),
     ] {
         out.push(Case {
             name: name.into(),
             stage: Stage::Fragment,
             code: vec![word],
+        });
+    }
+    for (name, fields) in [
+        ("IPA.IDX.CENTROID", &[("Msi", 1)][..]),
+        ("IPA.IDX Imm10 0", &[("Imm10", 0)]),
+        ("IPA.IDX offset register", &[("SrcC", 5)]),
+        ("IPA.IDX inverted predicate field", &[("SrcPredInv", 1)]),
+        ("IPA.IDX of RZ", &[("SrcA", 255)]),
+    ] {
+        let mut f = vec![
+            ("Dest", 3),
+            ("SrcA", 4),
+            ("SrcB", 2),
+            ("SrcC", 255),
+            ("IpaOp", 1),
+            ("Idx", 1),
+            ("Imm10", 0x80),
+            ("SrcPred", 7),
+        ];
+        f.extend_from_slice(fields);
+        out.push(Case {
+            name: name.into(),
+            stage: Stage::Fragment,
+            code: vec![maxwell(Op::Ipa, Src::None, &f)],
         });
     }
     out
