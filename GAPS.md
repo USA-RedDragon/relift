@@ -64,13 +64,14 @@ Also coordinate before editing [PowerPC estimates](cpus/ppc/SPEC.md), the R5900 
 - Read first: Switchbrew's SVC entry and the scheduler's runnable and wait states.
 - Verify: an SVC test pauses another thread before and during a wait and shows it only runs after resume. Check invalid handles and activity values too.
 
-#### Runtime loading of NRO modules (large)
+#### Runtime loading of NRO modules (medium)
 
-- Missing: The importer can identify NRO content and distinguish a loader-service declaration from a module that may need loading. There is no `ldr:ro` IPC service that maps predeclared modules to their ahead-of-time lifted code or manages their lifetime.
-- Why: an executable that loads plugins through the SDK cannot call them.
-- Where: `runtime/guests/switch/sm.c`, `runtime/guests/switch/services.c`, `runtime/guests/switch/loader.c`, `guests/switch/formats` and the Switch build path.
-- Read first: Switchbrew's loader service and the existing NRO parser. Agree on the build manifest for known modules before writing the service.
-- Verify: Build a synthetic executable and declared NRO together. Register, map, call and unload the module over IPC. Reject an unlisted module without interpreting its code.
+- Done: `ldr:ro` and `ro:1` register NRR records and map, relocate and unload NROs that the build lifted ahead of time. The build lifts every NRO a romfs NRR lists as its own module and treats the program as closed only when all of them are lifted. An unlisted or unbuilt module stops with its SHA-256 and is never interpreted. Tests: `relift/tests/e2e_ldrro.rs` (register, two loads, a callback through relocations, unload), `runtime/guests/switch/tests/test_loader.c` and `test_srv_ldrro.c`. A retail program with 126 listed NROs lifts all of them with no unlifted instructions.
+- Missing: no retail program has loaded a module at run time yet; the first one tried stops on a missing shared font before its first `LoadModule`. A session holds at most 64 records and 64 mapped modules. `ro:1` shares `ldr:ro`'s table and has no behavior of its own.
+- Why: a program that loads a module the synthetic fixture does not cover (several NRRs, many modules mapped at once, a module that imports another module's symbols) can still fail at run time.
+- Where: `runtime/guests/switch/srv_ldrro.c`, `runtime/guests/switch/loader.c`, `relift/src/switch/closed.rs`, `guests/switch/formats/src/nrr.rs`.
+- Read first: Switchbrew's RO service page and the `nn::ro` calls the program makes; the `ldr:ro` log lines name each module loaded and unloaded with its address.
+- Verify: run a program that loads, calls and unloads several listed modules, and check the log lines and results; extend `e2e_ldrro.rs` with more than one NRR and a module that resolves a symbol from another loaded module.
 
 #### Open fallback for the extension font (small)
 
