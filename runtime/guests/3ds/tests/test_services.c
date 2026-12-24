@@ -539,3 +539,174 @@ TEST(fs_reads_the_romfs_and_writes_the_sd_card_and_save_data)
     CHECK_EQ(request(c, fs, close2, 3, out), RL_OK);
     CHECK_EQ(out[1], CTR_OK);
 }
+
+#define RNONE 0xFFFFFFFFu
+
+/** @brief One record of a synthetic level 3 RomFS: a directory or a file, its parent, its name (UTF-16 units). */
+typedef struct rnode {
+    bool dir;
+    int parent;
+    const uint16_t *name;
+    uint32_t name_units;
+    uint32_t size;
+    uint32_t at;
+} rnode;
+
+static void w32(uint8_t *p, uint32_t v)
+{
+    for (unsigned i = 0; i < 4; i++)
+        p[i] = (uint8_t)(v >> (8 * i));
+}
+
+static uint32_t first_of(const rnode *n, size_t count, int parent, bool dir, size_t after)
+{
+    for (size_t i = after; i < count; i++)
+        if (n[i].dir == dir && n[i].parent == parent && (int)i != parent)
+            return n[i].at;
+    return RNONE;
+}
+
+static size_t index_of(const rnode *n, size_t count, size_t i)
+{
+    for (size_t j = i + 1; j < count; j++)
+        if (n[j].dir == n[i].dir && n[j].parent == n[i].parent)
+            return j;
+    return count;
+}
+
+/** @brief The level 3 image of nodes n (node 0 the root directory) into out; its size. */
+static size_t romfs_image(rnode *n, size_t count, uint8_t *out, size_t cap)
+{
+    uint32_t dlen = 0, flen = 0, data = 0;
+    for (size_t i = 0; i < count; i++) {
+        uint32_t rec = (n[i].dir ? 0x18u : 0x20u) + ((n[i].name_units * 2u + 3u) & ~3u);
+        n[i].at = n[i].dir ? dlen : flen;
+        if (n[i].dir)
+            dlen += rec;
+        else
+            flen += rec;
+    }
+    uint32_t dmeta = 0x2C, fhash = dmeta + dlen, fmeta = fhash + 4, dat = (fmeta + flen + 0xFu) & ~0xFu;
+    memset(out, 0, cap);
+    uint32_t hdr[10] = { 0x28, 0x28, 4, dmeta, dlen, fhash, 4, fmeta, flen, dat };
+    for (unsigned i = 0; i < 10; i++)
+        w32(out + 4 * i, hdr[i]);
+    w32(out + 0x28, RNONE);
+    w32(out + fhash, RNONE);
+    for (size_t i = 0; i < count; i++) {
+        uint8_t *r = out + (n[i].dir ? dmeta : fmeta) + n[i].at;
+        size_t next = index_of(n, count, i);
+        uint32_t sib = i == 0 || next == count ? RNONE : n[next].at;
+        w32(r + 0, i == 0 ? 0 : n[n[i].parent].at);
+        w32(r + 4, sib);
+        if (n[i].dir) {
+            w32(r + 8, first_of(n, count, (int)i, true, 1));
+            w32(r + 12, first_of(n, count, (int)i, false, 0));
+            w32(r + 16, RNONE);
+            w32(r + 20, n[i].name_units * 2u);
+        } else {
+            w32(r + 8, data);
+            w32(r + 16, n[i].size);
+            w32(r + 24, RNONE);
+            w32(r + 28, n[i].name_units * 2u);
+            data += (n[i].size + 0xFu) & ~0xFu;
+        }
+        uint8_t *name = r + (n[i].dir ? 0x18 : 0x20);
+        for (uint32_t u = 0; u < n[i].name_units; u++) {
+            name[2 * u] = (uint8_t)n[i].name[u];
+            name[2 * u + 1] = (uint8_t)(n[i].name[u] >> 8);
+        }
+    }
+    return dat + data;
+}
+
+/** @brief Reads count entries of directory session dh into BUF + 0x2000; the count read, or ~0u on a failed reply. */
+static uint32_t read_entries(rl_ctx *c, uint32_t dh, uint32_t count)
+{
+    uint32_t out[16];
+    uint32_t rdd[] = { 0x08010042u, count, 0xCu | (count * 0x228u) << 4, BUF + 0x2000u };
+    if (request(c, dh, rdd, 4, out) != RL_OK || out[1] != CTR_OK)
+        return ~0u;
+    return out[2];
+}
+
+static uint16_t entry_unit(uint32_t entry, uint32_t at) { return (uint16_t)(ctr_read32(BUF + 0x2000u + entry * 0x228u + at) & 0xFFFFu); }
+
+TEST(fs_lists_the_romfs_directories)
+{
+    static const uint16_t sub[] = { 's', 'u', 'b' }, empty[] = { 0xE9, 'm', 'p', 't', 'y' };
+    static const uint16_t btxt[] = { 'b', '.', 't', 'x', 't' }, abin[] = { 'a', '.', 'b', 'i', 'n' };
+    static const uint16_t cdat[] = { 'c', '.', 'd', 'a', 't' };
+    rnode nodes[] = {
+        { true, 0, NULL, 0, 0, 0 },  { true, 0, sub, 3, 0, 0 },   { true, 0, empty, 5, 0, 0 },
+        { false, 0, btxt, 5, 3, 0 }, { false, 0, abin, 5, 5, 0 }, { false, 1, cdat, 5, 7, 0 },
+    };
+    static uint8_t img[0x400];
+    char dir[512], romfs[600];
+    if (!T_FIXTURE(t_fixture_mkdtemp(dir, sizeof dir, "rl_3dsrd_XXXXXX")) || !T_FIXTURE(boot()))
+        return;
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
+    size_t n = romfs_image(nodes, sizeof nodes / sizeof nodes[0], img, sizeof img);
+    snprintf(romfs, sizeof romfs, "%s/romfs.bin", dir);
+    FILE *f = fopen(romfs, "wb");
+    CHECK(f != NULL);
+    if (!f)
+        return;
+    fwrite(img, 1, n, f);
+    fclose(f);
+    ctr_fs_configure(romfs, "romfs dir test");
+    rl_ctx *c = caller();
+    uint32_t fs = service(c, "fs:USER");
+    CHECK(fs != 0);
+    uint32_t out[16];
+    uint32_t hi = 0, lo = sdmc_archive(c, fs, 3, &hi);
+    CHECK(lo != 0);
+    uint32_t d = text_at(BUF + 0x900u, "/", 0);
+    uint32_t od[] = { 0x080B0102u, lo, hi, 3, 2, d, BUF + 0x900u };
+    CHECK_EQ(request(c, fs, od, 7, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    uint32_t root = out[3];
+    CHECK_EQ(read_entries(c, root, 3), 3u);
+    CHECK_EQ(ctr_read32(BUF + 0x2000u), 's' | 'u' << 16);
+    CHECK_EQ(entry_unit(0, 4), 'b');
+    CHECK_EQ(entry_unit(0, 6), 0u);
+    CHECK_EQ(ctr_read32(BUF + 0x2000u + 0x21Cu), 1u);
+    CHECK_EQ(entry_unit(1, 0), 0xE9u);
+    CHECK_EQ(entry_unit(1, 8), 'y');
+    CHECK_EQ(ctr_read32(BUF + 0x2000u + 0x228u + 0x21Cu), 1u);
+    CHECK_EQ(entry_unit(2, 0), 'b');
+    CHECK_EQ(ctr_read32(BUF + 0x2000u + 2u * 0x228u + 0x20Cu), 'B');
+    CHECK_EQ(ctr_read32(BUF + 0x2000u + 2u * 0x228u + 0x216u) & 0xFFFFFFu, 'T' | 'X' << 8 | 'T' << 16);
+    CHECK_EQ(ctr_read32(BUF + 0x2000u + 2u * 0x228u + 0x21Cu), 0u);
+    CHECK_EQ(ctr_read32(BUF + 0x2000u + 2u * 0x228u + 0x220u), 3u);
+    CHECK_EQ(read_entries(c, root, 3), 1u);
+    CHECK_EQ(entry_unit(0, 0), 'a');
+    CHECK_EQ(ctr_read32(BUF + 0x2000u + 0x220u), 5u);
+    CHECK_EQ(read_entries(c, root, 3), 0u);
+    uint32_t closed[] = { 0x08020000u };
+    CHECK_EQ(request(c, root, closed, 1, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    static const uint16_t wide[] = { '/', 's', 'u', 'b', 0 };
+    ctr_write(BUF + 0x900u, wide, sizeof wide);
+    uint32_t ow[] = { 0x080B0102u, lo, hi, 4, sizeof wide, 0x2u | (uint32_t)sizeof wide << 14, BUF + 0x900u };
+    CHECK_EQ(request(c, fs, ow, 7, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    uint32_t sd = out[3];
+    CHECK_EQ(read_entries(c, sd, 4), 1u);
+    CHECK_EQ(entry_unit(0, 0), 'c');
+    CHECK_EQ(ctr_read32(BUF + 0x2000u + 0x220u), 7u);
+    CHECK_EQ(read_entries(c, sd, 4), 0u);
+    d = text_at(BUF + 0x900u, "/sub/c.dat", 0);
+    uint32_t of[] = { 0x080B0102u, lo, hi, 3, 11, d, BUF + 0x900u };
+    CHECK_EQ(request(c, fs, of, 7, out), RL_OK);
+    CHECK_EQ(out[1], 0xC8804478u);
+    d = text_at(BUF + 0x900u, "/nope", 0);
+    uint32_t on[] = { 0x080B0102u, lo, hi, 3, 6, d, BUF + 0x900u };
+    CHECK_EQ(request(c, fs, on, 7, out), RL_OK);
+    CHECK_EQ(out[1], 0xC8804478u);
+    d = text_at(BUF + 0x900u, "/sub/..", 0);
+    uint32_t oe[] = { 0x080B0102u, lo, hi, 3, 8, d, BUF + 0x900u };
+    CHECK_EQ(request(c, fs, oe, 7, out), RL_OK);
+    CHECK_EQ(out[1], 0xE0E046BEu);
+}

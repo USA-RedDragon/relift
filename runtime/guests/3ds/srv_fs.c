@@ -4,7 +4,8 @@
  * sessions): archives on host files and directories.
  *
  * - RomFS (0x3): the program's level 3 RomFS image, read only, opened with
- *   the 12-byte binary path of zeros libctru's romfsInit sends.
+ *   the 12-byte binary path of zeros libctru's romfsInit sends; its
+ *   directories list through OpenDirectory from the image's metadata.
  * - SD card (0x9, and 0xA write only): a host directory per program.
  * - Save data (0x4): a host directory mounted through the save journal; a
  *   program's changes become the committed state at ControlArchive's commit
@@ -179,6 +180,33 @@ bool ctr_fs_host_dir(uint32_t archive, char *out, size_t size)
 }
 
 /** @brief Reads the path the request sent in static buffer index as type and size: UTF-8 text in out, or the bytes of a binary path. */
+/** @brief Appends code point u as UTF-8 at out + *n, leaving room for a terminator in cap; false when it does not fit. */
+static bool utf8_put(uint32_t u, char *out, size_t *n, size_t cap)
+{
+    char b[4];
+    size_t m = 0;
+    if (u < 0x80) {
+        b[m++] = (char)u;
+    } else if (u < 0x800) {
+        b[m++] = (char)(0xC0 | u >> 6);
+        b[m++] = (char)(0x80 | (u & 0x3F));
+    } else if (u < 0x10000) {
+        b[m++] = (char)(0xE0 | u >> 12);
+        b[m++] = (char)(0x80 | ((u >> 6) & 0x3F));
+        b[m++] = (char)(0x80 | (u & 0x3F));
+    } else {
+        b[m++] = (char)(0xF0 | u >> 18);
+        b[m++] = (char)(0x80 | ((u >> 12) & 0x3F));
+        b[m++] = (char)(0x80 | ((u >> 6) & 0x3F));
+        b[m++] = (char)(0x80 | (u & 0x3F));
+    }
+    if (*n + m + 1 >= cap)
+        return false;
+    memcpy(out + *n, b, m);
+    *n += m;
+    return true;
+}
+
 static uint32_t read_path(const ctr_call *k, uint32_t index, uint32_t type, uint32_t size, char *out, size_t cap,
                           uint32_t *len)
 {
@@ -220,27 +248,8 @@ static uint32_t read_path(const ctr_call *k, uint32_t index, uint32_t type, uint
                     i += 2;
                 }
             }
-            char b[4];
-            size_t m = 0;
-            if (u < 0x80) {
-                b[m++] = (char)u;
-            } else if (u < 0x800) {
-                b[m++] = (char)(0xC0 | u >> 6);
-                b[m++] = (char)(0x80 | (u & 0x3F));
-            } else if (u < 0x10000) {
-                b[m++] = (char)(0xE0 | u >> 12);
-                b[m++] = (char)(0x80 | ((u >> 6) & 0x3F));
-                b[m++] = (char)(0x80 | (u & 0x3F));
-            } else {
-                b[m++] = (char)(0xF0 | u >> 18);
-                b[m++] = (char)(0x80 | ((u >> 12) & 0x3F));
-                b[m++] = (char)(0x80 | ((u >> 6) & 0x3F));
-                b[m++] = (char)(0x80 | (u & 0x3F));
-            }
-            if (n + m + 1 >= cap)
+            if (!utf8_put(u, out, &n, cap))
                 return FS_PATH_TOO_LONG;
-            memcpy(out + n, b, m);
-            n += m;
         }
     } else {
         return FS_INVALID_PATH;
@@ -645,6 +654,149 @@ static uint32_t list_dir(const char *path, fs_dir *d)
         qsort(d->e, d->n, sizeof *d->e, entry_cmp);
     return CTR_OK;
 }
+
+/** @brief A metadata table of the RomFS image: directories (records of 0x18 bytes and the name) or files (0x20). */
+typedef struct romfs_table {
+    uint8_t *b;
+    uint32_t len, fixed;
+} romfs_table;
+
+static uint32_t get32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+
+/** @brief The record at offset at of t, NULL when it or its name passes the table's end. */
+static const uint8_t *romfs_rec(const romfs_table *t, uint32_t at)
+{
+    if (at >= t->len || t->len - at < t->fixed)
+        return NULL;
+    const uint8_t *r = t->b + at;
+    uint32_t name = get32(r + t->fixed - 4);
+    return name <= t->len - at - t->fixed && !(name & 1u) ? r : NULL;
+}
+
+/** @brief The UTF-8 name of record r of t into out; false when it does not fit. */
+static bool romfs_name(const romfs_table *t, const uint8_t *r, char *out, size_t cap)
+{
+    uint32_t bytes = get32(r + t->fixed - 4);
+    const uint8_t *s = r + t->fixed;
+    size_t n = 0;
+    out[0] = 0;
+    for (uint32_t i = 0; i + 1 < bytes; i += 2) {
+        uint32_t u = s[i] | (uint32_t)s[i + 1] << 8;
+        if (u >= 0xD800 && u < 0xDC00 && i + 3 < bytes) {
+            uint32_t lo = s[i + 2] | (uint32_t)s[i + 3] << 8;
+            if (lo >= 0xDC00 && lo < 0xE000) {
+                u = 0x10000u + ((u - 0xD800u) << 10) + (lo - 0xDC00u);
+                i += 2;
+            }
+        }
+        if (!utf8_put(u, out, &n, cap))
+            return false;
+    }
+    out[n] = 0;
+    return true;
+}
+
+/** @brief Reads the table at the header's words off and len of the image fd into t. */
+static uint32_t romfs_table_read(int fd, const uint8_t *hdr, unsigned word, uint32_t fixed, romfs_table *t)
+{
+    uint32_t off = get32(hdr + 4 * word), len = get32(hdr + 4 * word + 4);
+    t->fixed = fixed;
+    t->len = len;
+    t->b = malloc(len ? len : 1u);
+    if (!t->b)
+        return CTR_OUT_OF_MEMORY;
+    if (len && pread(fd, t->b, len, (off_t)off) != (ssize_t)len)
+        return FS_IO;
+    return CTR_OK;
+}
+
+static bool dirent_push(fs_dir *d, uint32_t *cap, const romfs_table *t, const uint8_t *r, bool dir)
+{
+    if (d->n == *cap) {
+        uint32_t grown = *cap ? *cap * 2u : 16u;
+        fs_dirent *e = realloc(d->e, grown * sizeof *e);
+        if (!e)
+            return false;
+        d->e = e;
+        *cap = grown;
+    }
+    fs_dirent *e = &d->e[d->n];
+    if (!romfs_name(t, r, e->name, sizeof e->name))
+        return false;
+    e->dir = dir;
+    e->size = dir ? 0 : get32(r + 0x10) | (uint64_t)get32(r + 0x14) << 32;
+    d->n++;
+    return true;
+}
+
+/**
+ * @brief The entries of directory path of the program's RomFS image (its level 3 header and the directory and file
+ * metadata, read from the image file): the subdirectories, then the files, each in the order of the image's lists.
+ */
+static uint32_t romfs_list(const char *path, fs_dir *d)
+{
+    if (path[0] && path[0] != '/')
+        return FS_INVALID_PATH;
+    int fd = open(g_romfs, O_RDONLY | O_BINARY);
+    if (fd < 0)
+        return host_error(errno);
+    uint8_t hdr[0x28];
+    romfs_table dirs = { 0 }, files = { 0 };
+    uint32_t r = pread(fd, hdr, sizeof hdr, 0) == (ssize_t)sizeof hdr && get32(hdr) >= 0x28 ? CTR_OK : FS_IO;
+    if (r == CTR_OK)
+        r = romfs_table_read(fd, hdr, 3, 0x18, &dirs);
+    if (r == CTR_OK)
+        r = romfs_table_read(fd, hdr, 7, 0x20, &files);
+    close(fd);
+    uint32_t cap = 0;
+    char name[256];
+    const uint8_t *cur = r == CTR_OK ? romfs_rec(&dirs, 0) : NULL;
+    if (r == CTR_OK && !cur)
+        r = FS_IO;
+    for (const char *s = path; r == CTR_OK && *s;) {
+        while (*s == '/')
+            s++;
+        if (!*s)
+            break;
+        const char *e = strchr(s, '/');
+        size_t m = e ? (size_t)(e - s) : strlen(s);
+        if ((m == 1 && s[0] == '.') || (m == 2 && s[0] == '.' && s[1] == '.') || memchr(s, '\\', m) || memchr(s, ':', m)) {
+            r = FS_INVALID_PATH;
+            break;
+        }
+        uint32_t child = get32(cur + 8), steps = 0;
+        cur = NULL;
+        while (child != 0xFFFFFFFFu && steps++ <= dirs.len / 0x18u) {
+            const uint8_t *c = romfs_rec(&dirs, child);
+            if (!c || !romfs_name(&dirs, c, name, sizeof name))
+                break;
+            if (strlen(name) == m && !memcmp(name, s, m)) {
+                cur = c;
+                break;
+            }
+            child = get32(c + 4);
+        }
+        if (!cur)
+            r = FS_NOT_FOUND;
+        s += m;
+    }
+    for (unsigned kind = 0; r == CTR_OK && kind < 2; kind++) {
+        const romfs_table *t = kind ? &files : &dirs;
+        uint32_t next = get32(cur + (kind ? 12 : 8)), steps = 0;
+        while (r == CTR_OK && next != 0xFFFFFFFFu) {
+            const uint8_t *c = romfs_rec(t, next);
+            if (!c || steps++ > t->len / t->fixed)
+                r = FS_IO;
+            else if (!dirent_push(d, &cap, t, c, !kind))
+                r = CTR_OUT_OF_MEMORY;
+            else
+                next = get32(c + 4);
+        }
+    }
+    free(dirs.b);
+    free(files.b);
+    return r;
+}
 /** @} */
 
 /** @name The fs:USER commands. */
@@ -942,21 +1094,21 @@ static int fs_open_directory(ctr_call *k)
     uint32_t type = k->cmd[3], size = k->cmd[4];
     if (!a)
         return ctr_reply(k, FS_BAD_ARCHIVE, 1);
-    if (a->id == AR_ROMFS)
-        return ctr_unsupported(k, "a directory of the RomFS archive (libctru reads the RomFS image itself)");
     char path[0x400], host[PATH_MAX];
     uint32_t len = 0;
     uint32_t r = read_path(k, 0, type, size, path, sizeof path, &len);
-    if (r == CTR_OK)
+    if (r == CTR_OK && a->id == AR_ROMFS && type != PATH_ASCII && type != PATH_UTF16 && type != PATH_EMPTY)
+        r = FS_INVALID_PATH;
+    if (r == CTR_OK && a->id != AR_ROMFS)
         r = host_path(a->root, path, host, sizeof host);
     bool dir = false;
-    if (r == CTR_OK && (!exists(host, &dir) || !dir))
+    if (r == CTR_OK && a->id != AR_ROMFS && (!exists(host, &dir) || !dir))
         r = FS_NOT_FOUND;
     fs_dir *d = r == CTR_OK ? calloc(1, sizeof *d) : NULL;
     if (r == CTR_OK && !d)
         r = CTR_OUT_OF_MEMORY;
     if (r == CTR_OK)
-        r = list_dir(host, d);
+        r = a->id == AR_ROMFS ? romfs_list(path, d) : list_dir(host, d);
     ctr_session *s = r == CTR_OK ? ctr_session_new(&g_dir_service) : NULL;
     if (r == CTR_OK && !s)
         r = CTR_OUT_OF_MEMORY;
