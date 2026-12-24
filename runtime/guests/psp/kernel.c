@@ -1601,7 +1601,7 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
         copy_name(m, a1, name);
         uint32_t uid = 0;
         if (!mem_alloc(m, name, type == 4 ? 1 : type == 3 ? 0 : type, size, addr, &uid))
-            RET(PSP_NO_MEMORY);
+            RET(PSP_MEMBLOCK_ALLOC_FAILED);
         RET(uid);
     }
     case RL_PSP_HLE_FREE_PARTITION_MEMORY: {
