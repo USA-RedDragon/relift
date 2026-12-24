@@ -614,6 +614,18 @@ bool nvn_tex_guest_transfer(const nvn_tex_desc *d, const uint8_t *mem, uint64_t 
 /** Guest storage: order each written span, leaving allocation dirty marking to the caller. */
 bool nvn_tex_guest_copy(const nvn_tex_desc *d, const uint8_t *mem, uint64_t addr, uint32_t level, uint32_t layer,
                         const nvn_region *r, uint8_t *packed, bool to_storage);
+/**
+ * @brief Splits count DEPTH24_STENCIL8 texels into the planes of a Vulkan copy of each aspect. A texel is the
+ * console's Z24S8 word (NVN Programming Guide 9.2): unsigned normalized depth in bits 31:8, stencil in bits 7:0. The
+ * depth plane has a 32-bit word a texel, the 24-bit value in bits 23:0 (D24S8) or its float (float_depth, a D32 float
+ * host image); the stencil plane a byte a texel.
+ */
+void nvn_z24s8_split(const uint8_t *texels, uint64_t count, bool float_depth, uint8_t *depth, uint8_t *stencil);
+/**
+ * @brief The inverse of nvn_z24s8_split. Bits 31:24 of a D24S8 depth word are ignored (Vulkan leaves them
+ * unspecified); a float depth is clamped to [0, 1] (NaN to 0) and rounded to the nearest 24-bit step.
+ */
+void nvn_z24s8_join(const uint8_t *depth, const uint8_t *stencil, uint64_t count, bool float_depth, uint8_t *texels);
 /** @brief Copies the layout of the texture at guest address tex into out; false when there is none. No pointer into the object escapes. */
 bool nvn_texture_desc(uint64_t tex, nvn_tex_desc *out);
 /** @brief Bytes of an NVN1 texture builder the layer keeps with the texture it initializes (the driver's builder reads up to +108). */

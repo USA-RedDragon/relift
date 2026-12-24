@@ -164,3 +164,34 @@ bool nvn_tex_guest_transfer(const nvn_tex_desc *d, const uint8_t *mem, uint64_t 
 {
     return copy_region(d, mem + addr, level, layer, r, mem + data, write, NULL, row_pitch, slice_pitch);
 }
+
+void nvn_z24s8_split(const uint8_t *texels, uint64_t count, bool float_depth, uint8_t *depth, uint8_t *stencil)
+{
+    for (uint64_t i = 0; i < count; i++) {
+        uint32_t w, z;
+        memcpy(&w, texels + 4 * i, 4);
+        z = w >> 8;
+        stencil[i] = (uint8_t)w;
+        if (float_depth) {
+            float f = (float)(z / 16777215.0);
+            memcpy(depth + 4 * i, &f, 4);
+        } else {
+            memcpy(depth + 4 * i, &z, 4);
+        }
+    }
+}
+
+void nvn_z24s8_join(const uint8_t *depth, const uint8_t *stencil, uint64_t count, bool float_depth, uint8_t *texels)
+{
+    for (uint64_t i = 0; i < count; i++) {
+        uint32_t z, w;
+        memcpy(&z, depth + 4 * i, 4);
+        if (float_depth) {
+            float f;
+            memcpy(&f, &z, 4);
+            z = !(f > 0) ? 0 : f >= 1 ? 0xffffffu : (uint32_t)(f * 16777215.0 + 0.5);
+        }
+        w = (z & 0xffffffu) << 8 | stencil[i];
+        memcpy(texels + 4 * i, &w, 4);
+    }
+}

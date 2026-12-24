@@ -10113,6 +10113,90 @@ static void rgb_contract(uint8_t *data, uint64_t count, uint32_t component)
         memmove(data + i * 3 * component, data + i * 4 * component, 3 * component);
 }
 
+/**
+ * @brief Moves every level and layer of a DEPTH24_STENCIL8 image between its guest storage and the host image on the
+ * CPU (write_back: into the storage). A Vulkan buffer copy names one aspect, so each level is a copy of the depth
+ * words and one of the stencil bytes, which nvn_z24s8_join and nvn_z24s8_split turn into and from the guest's texels.
+ */
+static bool ds_move(replay *r, vimg *v, bool write_back)
+{
+    const nvn_tex_desc *d = &v->d;
+    bool float_depth = v->format == VK_FORMAT_D32_SFLOAT_S8_UINT;
+    VkImageSubresourceRange rr = range_of(v);
+    uint32_t n = rr.levelCount < NVN_TEX_MAX_LEVELS ? rr.levelCount : NVN_TEX_MAX_LEVELS;
+    VkBufferImageCopy bic[2 * NVN_TEX_MAX_LEVELS];
+    uint64_t total = 0, most = 0;
+    for (uint32_t l = 0; l < n; l++) {
+        uint32_t w = d->width >> l ? d->width >> l : 1, h = d->height >> l ? d->height >> l : 1, dl = depth_of(d, l);
+        uint64_t count = (uint64_t)w * h * dl * rr.layerCount;
+        bic[2 * l] = (VkBufferImageCopy){ .bufferOffset = total,
+                                          .imageSubresource = { .aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT,
+                                                                .mipLevel = l,
+                                                                .layerCount = rr.layerCount },
+                                          .imageExtent = { w, h, dl } };
+        bic[2 * l + 1] = bic[2 * l];
+        bic[2 * l + 1].imageSubresource.aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT;
+        bic[2 * l + 1].bufferOffset = total + 4 * count;
+        total += 4 * count + (count + 3) / 4 * 4;
+        most = count > most ? count : most;
+    }
+    uint8_t *words = malloc(most * 4);
+    staging s;
+    if (!words || !(write_back ? nvn_vk_readback_new(&s, total) : nvn_vk_staging_new(&s, total))) {
+        free(words);
+        return false;
+    }
+    bool ok = true;
+    if (write_back) {
+        ok = nvn_vk_begin_report(r, NULL);
+        if (ok) {
+            nvn_vk_barrier(g.cb);
+            VK(vkCmdCopyImageToBuffer)(g.cb, v->image, VK_IMAGE_LAYOUT_GENERAL, s.buf, 2 * n, bic);
+            nvn_vk_barrier(g.cb);
+        }
+        uint8_t *copy = ok && nvn_vk_flush(r) ? nvn_vk_snapshot(s.map, total) : NULL;
+        ok = copy != NULL;
+        for (uint32_t l = 0; ok && l < n; l++) {
+            uint32_t w = d->width >> l ? d->width >> l : 1, h = d->height >> l ? d->height >> l : 1, dl = depth_of(d, l);
+            uint64_t layer = (uint64_t)w * h * dl;
+            nvn_region rg = { 0, 0, 0, (int32_t)w, (int32_t)h, (int32_t)dl };
+            nvn_z24s8_join(copy + bic[2 * l].bufferOffset, copy + bic[2 * l + 1].bufferOffset, layer * rr.layerCount,
+                           float_depth, words);
+            for (uint32_t k = 0; ok && k < rr.layerCount; k++)
+                ok = nvn_tex_guest_copy(d, r->mem, v->storage, l, k, &rg, words + 4 * layer * k, true);
+        }
+        free(copy);
+        free(words);
+        if (ok)
+            nvn_mark_dirty(nvn_guest(r->mem), v->storage, d->size);
+        nvn_vk_staging_free(&s);
+        return ok;
+    }
+    const uint8_t *from = nvn_rd("texture upload", r->mem, v->storage, d->size);
+    for (uint32_t l = 0; ok && l < n; l++) {
+        uint32_t w = d->width >> l ? d->width >> l : 1, h = d->height >> l ? d->height >> l : 1, dl = depth_of(d, l);
+        uint64_t layer = (uint64_t)w * h * dl;
+        nvn_region rg = { 0, 0, 0, (int32_t)w, (int32_t)h, (int32_t)dl };
+        for (uint32_t k = 0; ok && k < rr.layerCount; k++)
+            ok = nvn_tex_read(d, from, l, k, &rg, words + 4 * layer * k);
+        if (ok)
+            nvn_z24s8_split(words, layer * rr.layerCount, float_depth, s.map + bic[2 * l].bufferOffset,
+                            s.map + bic[2 * l + 1].bufferOffset);
+    }
+    free(words);
+    if (!ok || !nvn_vk_begin_report(r, NULL)) {
+        nvn_vk_staging_free(&s);
+        return false;
+    }
+    VK(vkCmdCopyBufferToImage)(g.cb, s.buf, v->image, VK_IMAGE_LAYOUT_GENERAL, 2 * n, bic);
+    nvn_vk_barrier(g.cb);
+    if (nvn_untile_keep_buffer(s.buf, s.memory))
+        return true;
+    ok = nvn_vk_flush(r);
+    nvn_vk_staging_free(&s);
+    return ok;
+}
+
 static bool upload_body(replay *r, vimg *v)
 {
     /* The combined fallback has two Vulkan planes, not the guest's single raw depth/stencil plane. */
@@ -10188,6 +10272,8 @@ static bool upload_body(replay *r, vimg *v)
         nvn_vk_barrier(g.cb);
         return true;
     }
+    if (d->format == 53 && v->aspect == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT))
+        return ds_move(r, v, false);
     VkImageSubresourceRange rr = range_of(v);
     /* ASTC on a host without it: the GPU decodes the blocks into the image (nvn_astc_gpu.c), bit for bit the CPU
      * decoder's, unless the image has depth slices, the decoder is not up or the batch has no room for more
@@ -10290,8 +10376,9 @@ static bool overlaps(const vimg *u, const vimg *v)
 /**
  * @brief Writes every level and layer of u back to its guest storage, in
  * the guest's layout, so a texture of another layout over the same bytes
- * reads what the GPU last wrote. Color images and depth images of one
- * aspect (whose host texels are the guest's bytes) only.
+ * reads what the GPU last wrote. Color images, depth images of one
+ * aspect (whose host texels are the guest's bytes) and DEPTH24_STENCIL8
+ * images (ds_move) only.
  */
 static bool write_back_body(replay *r, vimg *u, bool defer_mirror);
 
@@ -10479,6 +10566,12 @@ static bool write_back_body(replay *r, vimg *u, bool defer_mirror)
     if (r->begin_failed)
         return false;
     wb_open(u);
+    if (d->format == 53 && u->aspect == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT) &&
+        d->target != NVN_TARGET_BUFFER) {
+        cpu_move_count(u, true, true);
+        move_path = "cpu";
+        return ds_move(r, u, true);
+    }
     uint32_t bpb, bw, bh;
     if (!nvn_tex_format(d->format, &bpb, &bw, &bh) || d->target == NVN_TARGET_BUFFER ||
         (u->aspect != VK_IMAGE_ASPECT_COLOR_BIT && u->aspect != VK_IMAGE_ASPECT_DEPTH_BIT) ||
@@ -14218,38 +14311,28 @@ static void copy_ds_regions(VkBufferImageCopy regions[2], uint64_t count)
     regions[1].bufferOffset += 4 * count;
 }
 
-/** D24S8 has depth in the low 24 bits. D32FS8 has a second word with stencil in its low byte.
- * A host without D24S8 stores the normalized value in float; round only at the conversion boundary. */
+/** D24S8 is the Z24S8 word of nvn_z24s8_split, on either host format. D32FS8 has a second word with stencil in its
+ * low byte. */
 static void copy_ds_texels(const vimg *v, uint8_t *planes, uint8_t *packed, uint64_t count, bool upload_data)
 {
-    bool d24 = v->d.format == 53, substitute = d24 && v->format == VK_FORMAT_D32_SFLOAT_S8_UINT;
     uint8_t *stencil = planes + count * 4;
-    for (uint64_t i = 0; i < count; i++, packed += d24 ? 4 : 8) {
+    if (v->d.format == 53) {
+        bool float_depth = v->format == VK_FORMAT_D32_SFLOAT_S8_UINT;
+        if (upload_data)
+            nvn_z24s8_split(packed, count, float_depth, planes, stencil);
+        else
+            nvn_z24s8_join(planes, stencil, count, float_depth, packed);
+        return;
+    }
+    for (uint64_t i = 0; i < count; i++, packed += 8) {
         uint8_t *depth = planes + i * 4;
         if (upload_data) {
-            stencil[i] = packed[d24 ? 3 : 4];
-            if (substitute) {
-                uint32_t word;
-                memcpy(&word, packed, 4);
-                float f = (float)((word & 0xffffffu) / 16777215.0);
-                memcpy(depth, &f, 4);
-            } else {
-                memcpy(depth, packed, 4);
-                if (d24)
-                    depth[3] = 0;
-            }
+            stencil[i] = packed[4];
+            memcpy(depth, packed, 4);
         } else {
-            if (substitute) {
-                float f;
-                memcpy(&f, depth, 4);
-                uint32_t word = !(f > 0) ? 0 : f >= 1 ? 0xffffffu : (uint32_t)(f * 16777215.0 + 0.5);
-                memcpy(packed, &word, 4);
-            } else {
-                memcpy(packed, depth, 4);
-            }
-            if (!d24)
-                memset(packed + 5, 0, 3);
-            packed[d24 ? 3 : 4] = stencil[i];
+            memcpy(packed, depth, 4);
+            memset(packed + 5, 0, 3);
+            packed[4] = stencil[i];
         }
     }
 }

@@ -239,11 +239,11 @@ static void alias_z24s8(bool fallback)
     nvn_region box = { 0, 0, 0, 4, 1, 1 };
     nvn_cmdset set = { .bytes = (uint8_t *)&box, .nbytes = sizeof box };
     r.s = &set;
-    nvn_cmd in = { .op = NVN_CMD_COPY_BUFFER_TO_TEXTURE, .x = { 0, 0x3000, pool + 0x200, 0, NVN_SNAP | sizeof box } };
+    nvn_cmd in = { .op = NVN_CMD_COPY_BUFFER_TO_TEXTURE, .x = { 0, 0x3000, pool + 0x200, 0, NVN_SNAP } };
     CHECK_EQ(nvn_vk_cmd(&r, &in), RL_OK);
     CHECK(z24s8_read(&r, tex, got));
     CHECK(!memcmp(got, words, sizeof words));
-    nvn_cmd out = { .op = NVN_CMD_COPY_TEXTURE_TO_BUFFER, .x = { 0, pool + 0x200, 0, NVN_SNAP | sizeof box, 0x3100 } };
+    nvn_cmd out = { .op = NVN_CMD_COPY_TEXTURE_TO_BUFFER, .x = { 0, pool + 0x200, 0, NVN_SNAP, 0x3100 } };
     CHECK_EQ(nvn_vk_cmd(&r, &out), RL_OK);
     CHECK(nvn_vk_flush(&r));
     CHECK(!memcmp(mem + 0x3100, words, sizeof words));
