@@ -5018,6 +5018,114 @@ typedef struct vertex_indirect {
 
 enum { DRAW_INDIRECT_CPU = -27 };
 
+/**
+ * @brief How a draw of a fragment program with an ordered pixel lock is drawn on a device without pixel interlock (or
+ * with RELIFT_NVN_INTERLOCK=fallback): one primitive per render pass, in primitive order, instance by instance, with a
+ * full memory barrier (every stage's writes before every stage's reads and writes, not by region) between passes, so
+ * each pixel's read-modify-write in the lock's section runs one primitive at a time in the order the console's ticket
+ * gives. A list without primitive restart draws ranges of its own vertices or indices; strips, fans and restart draw
+ * each primitive's vertices (nvn_interlock_prims, read from the settled guest index buffer) from an index buffer in the
+ * upload arena, in the host's order for that primitive. Indirect draws take the CPU path (DRAW_INDIRECT_CPU), which
+ * settles and reads their records and draws each as a direct draw.
+ */
+typedef struct interlock_split {
+    bool on, expanded;
+    uint32_t size, prims;
+    uint32_t *tuples;
+} interlock_split;
+
+static uint64_t interlock_stat[2];
+
+void nvn_draw_interlock_counts(uint64_t *draws, uint64_t *passes)
+{
+    *draws = __atomic_load_n(&interlock_stat[0], __ATOMIC_RELAXED);
+    *passes = __atomic_load_n(&interlock_stat[1], __ATOMIC_RELAXED);
+}
+
+static int interlock_prepare(replay *r, interlock_split *sp, const pipe_key *k, module *const *mods, const module *last,
+                             bool xp, bool indexed, uint32_t itype, uint64_t iaddr, uint32_t first, uint32_t count,
+                             bool bytecount, bool depth_bounds)
+{
+    const nvn_gfx *st = r->st;
+    nvn_interlock_draw what = { .topology = k->topology,
+                             .geometry = mods[2] != NULL,
+                             .tessellation = mods[3] != NULL || mods[4] != NULL,
+                             .primitive_id = mods[1]->reads_primitive_id,
+                             .feedback = st->xfb.on || bytecount || (last && last->xfb_record),
+                             .counting = st->counting,
+                             .depth_bounds = depth_bounds };
+    const char *why = nvn_interlock_refuse(&what);
+    if (why)
+        return nvn_vk_stop(r, "the fragment program %s holds an ordered pixel lock, the device draws it without pixel "
+                              "interlock, and the exact fallback cannot split this draw: %s",
+                           mods[1]->key, why);
+    sp->on = true;
+    sp->expanded = xp;
+    sp->size = nvn_interlock_size(k->topology);
+    bool listed = k->topology == VK_PRIMITIVE_TOPOLOGY_POINT_LIST || k->topology == VK_PRIMITIVE_TOPOLOGY_LINE_LIST ||
+                k->topology == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    if (xp || (listed && !(indexed && k->primitive_restart)))
+        return RL_OK;
+    const void *idx = NULL;
+    if (indexed) {
+        uint64_t bytes = (uint64_t)count << itype;
+        if (itype > 2 || !nvn_gpu_mapped(iaddr, bytes))
+            return nvn_vk_stop(r, "the indices of a draw with an ordered pixel lock are in no one pool");
+        if (!nvn_draw_indirect_settle(r, nvn_gpu_guest(iaddr), bytes))
+            return nvn_vk_stop(r, "the host device failed a submit");
+        if (!(idx = nvn_rd("ordered pixel lock indices", r->mem, nvn_gpu_guest(iaddr), bytes)))
+            return RL_PENDING;
+    }
+    if (!(sp->tuples = malloc(4ull * 3 * (count + 1u))))
+        return nvn_vk_stop(r, "out of memory for an ordered pixel lock's primitives");
+    sp->prims = nvn_interlock_prims(k->topology, idx, itype, indexed ? 0 : first, count, indexed && k->primitive_restart,
+                                    st->restart_index, k->provoking_last, sp->tuples);
+    if (sp->prims == UINT32_MAX) {
+        free(sp->tuples);
+        sp->tuples = NULL;
+        return nvn_vk_stop(r, "a draw with an ordered pixel lock has an index the host takes for a restart");
+    }
+    return RL_OK;
+}
+
+static int interlock_draws(replay *r, interlock_split *sp, VkRect2D *area, pipe_key *k, module *const *mods,
+                           const module *last, uint32_t count, bool indexed, int32_t base, uint32_t first)
+{
+    nvn_gfx *st = r->st;
+    uint32_t prims = sp->tuples ? sp->prims : count / sp->size;
+    if (sp->tuples) {
+        uint64_t off;
+        uint64_t bytes = 4ull * sp->size * sp->prims;
+        if (sp->prims && !nvn_vk_upload_bytes(r, sp->tuples, bytes, bytes, 4, &off))
+            return nvn_vk_stop(r, "the upload arena is full");
+        if (sp->prims)
+            nvn_cmd_bind_index(nvn_vk_arena_buf(), off, VK_INDEX_TYPE_UINT32);
+    }
+    nvn_stat_add(&interlock_stat[0], 1);
+    bool any = false;
+    for (uint32_t inst = 0; inst < st->inst_count; inst++)
+        for (uint32_t p = 0; p < prims; p++) {
+            if (any) {
+                nvn_cond_end(st);
+                nvn_vk_command_note();
+                nvn_vk_end_rendering();
+                if (!begin_draw_targets(r, area, last->writes_layer, k, NULL, mods[1]))
+                    return stop_no_targets(r);
+                nvn_cond_begin(st);
+            }
+            any = true;
+            nvn_stat_add(&interlock_stat[1], 1);
+            uint32_t at = st->inst_base + inst;
+            if (sp->tuples)
+                VK(vkCmdDrawIndexed)(g.cb, sp->size, 1, p * sp->size, indexed ? base : 0, at);
+            else if (indexed || sp->expanded)
+                VK(vkCmdDrawIndexed)(g.cb, sp->size, 1, p * sp->size, indexed ? base : (int32_t)first, at);
+            else
+                VK(vkCmdDraw)(g.cb, sp->size, 1, first + p * sp->size, at);
+        }
+    return RL_OK;
+}
+
 /** @brief A draw: mode, then indexed (index type, index address, base vertex) or not (first vertex), and count. */
 static int draw_record_one(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t iaddr, int32_t base,
                            uint32_t first, uint32_t count, uint64_t args, uint32_t first_index, nvn_depth_mask *mask,
@@ -5126,7 +5234,8 @@ static int draw_record_one(replay *r, uint32_t mode, bool indexed, uint32_t ityp
         return rc;
     const module *last = nvn_module_last_stage(mods);
     bool gsc = mods[2] && mods[2]->gs_row_words;
-    if (ind && (xp || gsc || (mods[0]->driver & 1u) || mods[0]->vertex_pulls ||
+    bool lock = mods[1] && mods[1]->interlock && !mods[1]->interlock_native;
+    if (ind && (lock || xp || gsc || (mods[0]->driver & 1u) || mods[0]->vertex_pulls ||
                 (last && last->xfb_record) ||
                 (indexed && k.primitive_restart && (st->restart_index & nvn_index_mask(itype)) != nvn_index_mask(itype))))
         return DRAW_INDIRECT_CPU;
@@ -5230,6 +5339,12 @@ static int draw_record_one(replay *r, uint32_t mode, bool indexed, uint32_t ityp
             if (k.bind[i].divisor > 1)
                 return DRAW_INDIRECT_CPU;
     }
+    interlock_split split = { 0 };
+    if (lock && !k.rasterizer_discard && NVN_OWNER("an ordered pixel lock fallback draw"))
+        return RL_PENDING;
+    if (lock && !k.rasterizer_discard && (rc = interlock_prepare(r, &split, &k, mods, last, xp, indexed, itype, iaddr,
+                                                                  first, count, bytecount, mask != NULL)) != RL_OK)
+        return rc;
     if (bytecount && (demote = nvn_xfb_input_why(mode, &k)) != NVN_XFB_AUTO_DEVICE) {
         nvn_xfb_auto_demoted(demote);
         if ((rc = nvn_xfb_read_count(r, st->xfb.bc.control, &count)) != RL_OK)
@@ -5508,7 +5623,13 @@ static int draw_record_one(replay *r, uint32_t mode, bool indexed, uint32_t ityp
         VK(vkCmdDrawIndexedIndirect)(g.cb, ind->buf, ind->off, ind->max, ind->stride);
     else if (ind)
         VK(vkCmdDrawIndirect)(g.cb, ind->buf, ind->off, ind->max, ind->stride);
-    for (uint32_t inst = 0; !ind && inst < (each ? st->inst_count : 1); inst++) {
+    if (split.on) {
+        rc = interlock_draws(r, &split, &area, &k, mods, last, xp ? dd.xcount : count, indexed, base, first);
+        free(split.tuples);
+        if (rc != RL_OK)
+            return rc;
+    }
+    for (uint32_t inst = 0; !ind && !split.on && inst < (each ? st->inst_count : 1); inst++) {
         uint32_t n = each ? 1 : st->inst_count, at = st->inst_base + inst;
         if (each) {
             fp.xfb_scratch = xd.scratch + (uint64_t)inst * xd.slots * xd.mem->xfb_record;

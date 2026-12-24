@@ -304,6 +304,8 @@ static bool patch_spirv(uint32_t *w, size_t n, int stage, nvn_module *m)
             m->span_incompatible = true;
         if (stage == 2 && op == 16 && len == 4 && w[i + 2] == 0)
             m->gs_invocations = w[i + 3];
+        if (stage == 1 && op == 16 && len == 3 && w[i + 2] == 5366)
+            m->interlock_native = true;
         if (op == 71 && len >= 4 && w[i + 1] < bound) {
             spv_var *x = &v[w[i + 1]];
             if (w[i + 2] == 34)
@@ -1121,6 +1123,7 @@ nvn_module *nvn_module_get(const char key[65], int stage, char *why, size_t why_
             m->xfb_topology = m->recs[i].spec;
         }
         m->word_mask |= m->recs[i].kind == NVN_IFACE_WORD_MASK;
+        m->interlock |= m->recs[i].kind == NVN_IFACE_INTERLOCK;
         if (m->recs[i].kind == NVN_IFACE_GS_COMPUTE) {
             m->gs_row_words = m->recs[i].bank;
             m->gs_max_vertices = m->recs[i].offset;

@@ -581,6 +581,12 @@ typedef struct nvn_vkdev {
      * past the range it was made in, and a range's calls depend only on the range.
      */
     uint64_t memo_gen;
+    /**
+     * @brief The device was made with VK_EXT_fragment_shader_interlock's fragmentShaderPixelInterlock (absent, or
+     * RELIFT_NVN_INTERLOCK=fallback, leaves it off): device.json reports it, so ordered pixel locks translate to
+     * PixelInterlockOrderedEXT; without it their draws are split (nvn_interlock_prims).
+     */
+    bool pixel_interlock;
 } nvn_vkdev;
 
 extern nvn_vkdev g;
@@ -3014,6 +3020,41 @@ typedef struct nvn_prim_draw {
  * the last vertex convention; else why it does not, for the stop.
  */
 const char *nvn_prim_inexact(uint32_t mode, bool guest_last, const nvn_prim_draw *d);
+/**
+ * @brief The vertices of one primitive of host topology t for the ordered pixel lock fallback (nvn_interlock_prims): 1,
+ * 2 or 3, or 0 for the adjacency forms and patches, which it does not split.
+ */
+uint32_t nvn_interlock_size(VkPrimitiveTopology t);
+/**
+ * @brief The primitives a draw of topology t makes, in draw order, each as the nvn_interlock_size(t) vertices that a
+ * draw of the same topology with only them makes it of: in the host's own order for that primitive (an odd strip
+ * triangle as the host orders it under the provoking convention last, a fan's centre first), so the winding and
+ * provoking vertex stay. idx NULL: the vertices first to first + count - 1; else count indices of type itype (0 to 2)
+ * from idx at index first, where with restart an index equal to marker (in the index's width) ends a strip, a fan or a
+ * list's partial primitive. Writes at most count tuples to out and returns the number of primitives, or UINT32_MAX
+ * when t has no tuple form, itype is not 0 to 2, or a 32-bit index that is not the marker is 0xffffffff (the host's
+ * restart index for an index buffer of its own).
+ */
+uint32_t nvn_interlock_prims(VkPrimitiveTopology t, const void *idx, uint32_t itype, uint32_t first, uint32_t count,
+                             bool restart, uint32_t marker, bool last, uint32_t *out);
+/** @brief What of a draw of a program with an ordered pixel lock decides whether its fallback is exact. */
+typedef struct nvn_interlock_draw {
+    VkPrimitiveTopology topology;
+    /** @brief A geometry or tessellation program runs: one input primitive can make overlapping ones. */
+    bool geometry, tessellation;
+    /** @brief The fragment program reads gl_PrimitiveID, which restarts at each draw the fallback splits. */
+    bool primitive_id;
+    /** @brief Transform feedback, counters or a depth bounds snapshot span the draw. */
+    bool feedback, counting, depth_bounds;
+} nvn_interlock_draw;
+/** @brief NULL when the fallback draws d exactly, one primitive per render pass in order; else why not, for the stop. */
+const char *nvn_interlock_refuse(const nvn_interlock_draw *d);
+/** @brief RELIFT_NVN_INTERLOCK: auto uses fragmentShaderPixelInterlock where the device has it, fallback never. */
+enum { NVN_INTERLOCK_AUTO, NVN_INTERLOCK_FALLBACK };
+/** @brief The RELIFT_NVN_INTERLOCK value v (NULL when unset); an unknown value is auto. */
+int nvn_interlock_mode(const char *v);
+/** @brief Draws split by the ordered pixel lock fallback, and the render passes (one primitive each) they took. */
+void nvn_draw_interlock_counts(uint64_t *draws, uint64_t *passes);
 /**
  * @brief Whether a geometry program runs after a draw of primitive mode: points, lines, line strips, triangles, their
  * strips and fans and the adjacency forms. NVIDIA's geometry stage takes its input primitive from the draw, so the

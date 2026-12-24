@@ -29,6 +29,8 @@
 #include "nvn_vk.h"
 #include "nvn_index.h"
 
+#include <string.h>
+
 bool nvn_prim_expands(uint32_t mode)
 {
     return mode == NVN_DRAW_LINE_LOOP || mode == NVN_DRAW_QUADS || mode == NVN_DRAW_QUAD_STRIP ||
@@ -160,3 +162,106 @@ const char *nvn_prim_inexact(uint32_t mode, bool guest_last, const nvn_prim_draw
                "triangle list repeats";
     return NULL;
 }
+
+uint32_t nvn_interlock_size(VkPrimitiveTopology t)
+{
+    switch (t) {
+    case VK_PRIMITIVE_TOPOLOGY_POINT_LIST:
+        return 1;
+    case VK_PRIMITIVE_TOPOLOGY_LINE_LIST:
+    case VK_PRIMITIVE_TOPOLOGY_LINE_STRIP:
+        return 2;
+    case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST:
+    case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP:
+    case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN:
+        return 3;
+    default:
+        return 0;
+    }
+}
+
+uint32_t nvn_interlock_prims(VkPrimitiveTopology t, const void *idx, uint32_t itype, uint32_t first, uint32_t count,
+                             bool restart, uint32_t marker, bool last, uint32_t *out)
+{
+    uint32_t size = nvn_interlock_size(t);
+    if (!size || (idx && itype > 2))
+        return UINT32_MAX;
+    bool list = t == VK_PRIMITIVE_TOPOLOGY_POINT_LIST || t == VK_PRIMITIVE_TOPOLOGY_LINE_LIST ||
+                t == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    uint32_t all = idx ? marker & nvn_index_mask(itype) : 0, n = 0, j = 0, w[3] = { 0 }, centre = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t x = idx ? nvn_index_load(idx, itype, first + i) : first + i;
+        if (idx && restart && x == all) {
+            j = 0;
+            continue;
+        }
+        if (idx && x == 0xffffffffu)
+            return UINT32_MAX;
+        uint32_t *o = out + (size_t)n * size;
+        if (list) {
+            w[j++] = x;
+            if (j == size) {
+                memcpy(o, w, 4u * size);
+                n++;
+                j = 0;
+            }
+            continue;
+        }
+        if (j == 0)
+            centre = x;
+        if (j >= size - 1) {
+            if (t == VK_PRIMITIVE_TOPOLOGY_LINE_STRIP) {
+                o[0] = w[0];
+                o[1] = x;
+            } else if (t == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN) {
+                o[0] = centre;
+                o[1] = w[1];
+                o[2] = x;
+            } else if ((j - 2) % 2 == 0) {
+                o[0] = w[0];
+                o[1] = w[1];
+                o[2] = x;
+            } else if (last) {
+                o[0] = w[1];
+                o[1] = w[0];
+                o[2] = x;
+            } else {
+                o[0] = w[0];
+                o[1] = x;
+                o[2] = w[1];
+            }
+            n++;
+        }
+        if (size == 2)
+            w[0] = x;
+        else if (j == 0)
+            w[0] = x;
+        else if (j == 1)
+            w[1] = x;
+        else {
+            w[0] = w[1];
+            w[1] = x;
+        }
+        j++;
+    }
+    return n;
+}
+
+const char *nvn_interlock_refuse(const nvn_interlock_draw *d)
+{
+    if (!nvn_interlock_size(d->topology))
+        return "its topology (adjacency or patches) is not split into primitives";
+    if (d->geometry || d->tessellation)
+        return "a geometry or tessellation program can make overlapping primitives of one input primitive";
+    if (d->primitive_id)
+        return "its fragment program reads PrimitiveId, which restarts at each sub-draw";
+    if (d->feedback)
+        return "transform feedback captures the draw";
+    if (d->counting)
+        return "counters count the draw";
+    if (d->depth_bounds)
+        return "a depth bounds snapshot spans the draw";
+    return NULL;
+}
+
+int nvn_interlock_mode(const char *v) { return v && !strcmp(v, "fallback") ? NVN_INTERLOCK_FALLBACK : NVN_INTERLOCK_AUTO; }

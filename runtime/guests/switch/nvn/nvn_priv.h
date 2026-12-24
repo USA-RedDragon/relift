@@ -1437,6 +1437,11 @@ bool nvn_xlate_missing_kernel(const char *name, char key[65], char *why, size_t 
 /** @brief Record kind: memory capture buffer `bank`'s words from `offset` take the four select bytes of `spec`. */
 #define NVN_IFACE_XFB_SELECT 17u
 /**
+ * @brief Record kind: the fragment program holds a Maxwell ordered pixel lock (the table's RECORD_INTERLOCK). Without
+ * PixelInterlockOrderedEXT in its translation, each draw of it is split into one render pass per primitive, in order.
+ */
+#define NVN_IFACE_INTERLOCK 29u
+/**
  * @brief The storage image arrays the programs of the shader table use, as bits (binding - 32) / 8 * 6 + (binding - 32)
  * % 8 of *used; false when the table records none (a table without such records, or no table), and then every array
  * counts as used.

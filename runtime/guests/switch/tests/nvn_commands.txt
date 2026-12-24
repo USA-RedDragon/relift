@@ -27,6 +27,8 @@ nvn_draw.c:draw_record_one vkCmdDrawIndexedIndirectCount 1
 nvn_draw.c:draw_record_one vkCmdDrawIndirect 1
 nvn_draw.c:draw_record_one vkCmdDrawIndirectCount 1
 nvn_draw.c:draw_texture_rect vkCmdDraw 1
+nvn_draw.c:interlock_draws vkCmdDraw 1
+nvn_draw.c:interlock_draws vkCmdDrawIndexed 2
 nvn_draw.c:mesh_ind_plan draw_mesh_indirect 1
 nvn_draw.c:mesh_ind_plan draw_mesh_indirect_count 1
 nvn_draw.c:nvn_draw_range_cmd draw_mesh_indirect 3

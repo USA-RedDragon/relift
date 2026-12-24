@@ -184,6 +184,11 @@ typedef struct nvn_module {
     uint8_t float_inputs;
     /** @brief The fragment reads raster X/Y or cannot prove that it reads only Z/W. */
     bool reads_frag_coord;
+    /**
+     * @brief The fragment program holds a Maxwell ordered pixel lock (NVN_IFACE_INTERLOCK), and its translation has the
+     * PixelInterlockOrderedEXT execution mode; with the lock and without the mode the draw takes the fallback.
+     */
+    bool interlock, interlock_native;
 } nvn_module;
 
 

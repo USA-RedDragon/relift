@@ -1648,7 +1648,8 @@ static const char *const device_exts[] = { "VK_EXT_depth_clip_control",         
                                            "VK_KHR_performance_query",
                                            "VK_EXT_conditional_rendering",         "VK_KHR_fragment_shading_rate",
                                            "VK_AMD_buffer_marker",               "VK_NV_device_diagnostic_checkpoints",
-                                           "VK_EXT_depth_clip_enable",           "VK_EXT_depth_clamp_zero_one" };
+                                           "VK_EXT_depth_clip_enable",           "VK_EXT_depth_clamp_zero_one",
+                                           "VK_EXT_fragment_shader_interlock" };
 #define DEVICE_EXTS (sizeof device_exts / sizeof device_exts[0])
 
 /** @brief The feature chain the device is made with; it lives until the core's vkCreateDevice returns. */
@@ -1659,6 +1660,7 @@ static struct {
     VkPhysicalDeviceVulkan12Features f12;
     VkPhysicalDeviceVulkan11Features f11;
     VkPhysicalDeviceFeatures2 f2;
+    ext_features interlock;
 } feat;
 
 /**
@@ -1826,7 +1828,9 @@ static bool device_hook(void *user, rl_vkdev_build *b)
                                                &feat.recon,        &feat.fma,   &feat.coop,   &feat.rob2,
                                                &feat.provoking,    NULL,        &feat.gpl,          &feat.mesh,
                                                &feat.fault,        &feat.xfb,          &feat.sri,          &feat.pexec,        &feat.pq,
-                                               &feat.cond, &feat.fsr, NULL, NULL, &feat.clip_enable, &feat.zero_one };
+                                               &feat.cond, &feat.fsr, NULL, NULL, &feat.clip_enable, &feat.zero_one,
+                                               &feat.interlock };
+    feat.interlock = (ext_features){ .sType = (VkStructureType)1000251000 };
     feat.clip_enable = (ext_features){ .sType = (VkStructureType)1000102000 };
     feat.zero_one = (ext_features){ .sType = (VkStructureType)1000421000 };
     feat.fsr = (ext_features){ .sType = (VkStructureType)1000226003 };
@@ -1842,7 +1846,7 @@ static bool device_hook(void *user, rl_vkdev_build *b)
     VkPhysicalDeviceVulkan13Features *f13 = &feat.f13;
     rob2_on = false;
     bool provoking_on = false, gpl_on = false, mesh_on = false, fault_on = false, xfb_on = false, sri_on = false,
-         cond_on = false;
+         cond_on = false, interlock_on = false;
     VkPhysicalDeviceDriverProperties drv = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES };
     VkPhysicalDeviceProperties2 driver = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &drv };
     VK(vkGetPhysicalDeviceProperties2)(g.phys, &driver);
@@ -1855,7 +1859,9 @@ static bool device_hook(void *user, rl_vkdev_build *b)
     for (uint32_t k = 0; k < DEVICE_EXTS; k++)
         for (uint32_t i = 0; exts && i < next; i++)
             if (!strcmp(exts[i].extensionName, device_exts[k]) && !(mesh_off && feats[k] == &feat.mesh) &&
-                (feats[k] != &feat.pexec || nvn_pipe_stats_on()) && (feats[k] != &feat.pq || getenv("RELIFT_GPU_COUNTERS"))) {
+                (feats[k] != &feat.pexec || nvn_pipe_stats_on()) && (feats[k] != &feat.pq || getenv("RELIFT_GPU_COUNTERS")) &&
+                (feats[k] != &feat.interlock ||
+                 nvn_interlock_mode(getenv("RELIFT_NVN_INTERLOCK")) == NVN_INTERLOCK_AUTO)) {
                 rl_vkdev_add_ext(b, device_exts[k]);
                 if (feats[k]) {
                     feats[k]->pNext = f13->pNext;
@@ -1870,6 +1876,7 @@ static bool device_hook(void *user, rl_vkdev_build *b)
                 xfb_on |= feats[k] == &feat.xfb;
                 sri_on |= feats[k] == &feat.sri;
                 cond_on |= feats[k] == &feat.cond;
+                interlock_on |= feats[k] == &feat.interlock;
                 g.buffer_marker |= !strcmp(device_exts[k], "VK_AMD_buffer_marker");
                 g.checkpoints |= !strcmp(device_exts[k], "VK_NV_device_diagnostic_checkpoints");
                 break;
@@ -2094,6 +2101,7 @@ static bool device_hook(void *user, rl_vkdev_build *b)
         g.gpl = gp.graphicsPipelineLibraryFastLinking && gp.graphicsPipelineLibraryIndependentInterpolationDecoration;
     }
     g.mesh_shader = mesh_on && feat.mesh.b[0] && feat.mesh.b[1];
+    g.pixel_interlock = interlock_on && feat.interlock.b[1];
     g.bda = feat.f12.bufferDeviceAddress;
     g.multi_draw_indirect = feat.f2.features.multiDrawIndirect;
     g.draw_indirect_count = feat.f12.drawIndirectCount;
@@ -2815,6 +2823,12 @@ static void write_caps(void)
             first = false;
             break;
         }
+    for (uint32_t i = 0; g.pixel_interlock && i < n; i++)
+        if (!strcmp(ext[i].extensionName, "VK_EXT_fragment_shader_interlock")) {
+            caps_append(f, "%s\n    \"VK_EXT_fragment_shader_interlock\": %u", first ? "" : ",", ext[i].specVersion);
+            first = false;
+            break;
+        }
     caps_append(f, "\n   },\n   \"features\": {\n");
     caps_append(f, "    \"VkPhysicalDeviceFeatures\": { \"shaderInt64\": %s },\n", B(f2.features.shaderInt64));
     caps_append(f, "    \"VkPhysicalDeviceShaderAtomicFloatFeaturesEXT\": { \"shaderBufferFloat32AtomicAdd\": %s },\n",
@@ -2846,6 +2860,8 @@ static void write_caps(void)
                 B(mesh.b[0]), B(mesh.b[1]));
     if (g.transform_feedback)
         caps_append(f, ",\n    \"VkPhysicalDeviceTransformFeedbackFeaturesEXT\": { \"transformFeedback\": true }");
+    if (g.pixel_interlock)
+        caps_append(f, ",\n    \"VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT\": { \"fragmentShaderPixelInterlock\": true }");
     /* Required for table compatibility, unlike advisory numerical probes. */
     uint32_t id = p2.properties.deviceID;
     bool rdna3 = p2.properties.vendorID == 0x1002 && p12.driverID == VK_DRIVER_ID_MESA_RADV &&
