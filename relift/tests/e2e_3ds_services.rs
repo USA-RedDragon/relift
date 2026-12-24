@@ -6,7 +6,11 @@
 //! to a file on the SD card, reads that file back and prints it with
 //! `svcOutputDebugString`; then it opens `hid:USER`, maps the HID shared
 //! memory and polls the pad ring until Start is held, which the input script
-//! presses, and prints "start". The test checks the debug output, the host
+//! presses, and prints "start", then polls the touch ring until the scripted
+//! pen is down at the centre of the bottom screen and prints "touch". Before
+//! the SD card it lists the RomFS root through `OpenDirectory` and prints the
+//! entry count and the short names of the first two entries (the
+//! subdirectory, then the file). The test checks the debug output, the host
 //! file in the SD card directory, the exit status and that no stop report
 //! was written. Skipped with a note when clang is not on `PATH`.
 
@@ -128,7 +132,7 @@ fn name_words(name: &str) -> [u32; 2] {
 }
 
 fn program() -> Vec<u8> {
-    let romfs = romfs_level3(&[("hello.txt", TEXT.to_vec())]);
+    let romfs = romfs_level3(&[("hello.txt", TEXT.to_vec()), ("sub/x.bin", vec![1, 2, 3])]);
     let fs = RomFs::parse(&romfs).expect("the synthetic RomFS parses");
     let Some(Kind::File { offset, .. }) = fs.lookup("hello.txt").expect("the lookup reads") else {
         panic!("hello.txt is a file of the RomFS");
@@ -144,6 +148,12 @@ fn program() -> Vec<u8> {
     let back = d.space(0x40);
     let started = d.put(b"start\n");
     let timeout = d.put(b"timeout\n");
+    let touched = d.put(b"touch\n");
+    let misplaced = d.put(b"misplaced\n");
+    let newline = d.put(b"\n");
+    let slash = d.put(b"/\0");
+    let digit = d.space(4);
+    let list = d.space(4 * 0x228);
     let fsn = name_words("fs:USER");
     let hidn = name_words("hid:USER");
     let get_fs = d.words(&[0x0005_0100, fsn[0], fsn[1], 7, 0]);
@@ -172,6 +182,10 @@ fn program() -> Vec<u8> {
     let close = d.words(&[0x0808_0000]);
     let get_hid = d.words(&[0x0005_0100, hidn[0], hidn[1], 8, 0]);
     let hid_handles = d.words(&[0x000A_0000]);
+    let open_romfs = d.words(&[0x080C_00C2, 3, 1, 1, sdesc(1, 0), empty]);
+    let open_dir = d.words(&[0x080B_0102, 0, 0, 3, 2, sdesc(2, 0), slash]);
+    let dir_read = d.words(&[0x0801_0042, 4, 0xC | (4 * 0x228) << 4, list]);
+    let dir_close = d.words(&[0x0802_0000]);
     let s = |d: &mut Data, v: u32| d.slot(v);
     let (s_port, s_get_fs, s_fs_init, s_romfs_open, s_romfs_read) = (
         s(&mut d, port),
@@ -195,6 +209,23 @@ fn program() -> Vec<u8> {
         s(&mut d, started),
         s(&mut d, timeout),
     );
+    let (s_open_romfs, s_open_dir, s_dir_read, s_dir_close) = (
+        s(&mut d, open_romfs),
+        s(&mut d, open_dir),
+        s(&mut d, dir_read),
+        s(&mut d, dir_close),
+    );
+    let (s_digit, s_first, s_second, s_newline) = (
+        s(&mut d, digit),
+        s(&mut d, list + 0x20C),
+        s(&mut d, list + 0x228 + 0x20C),
+        s(&mut d, newline),
+    );
+    let (s_touched, s_misplaced, s_centre) = (
+        s(&mut d, touched),
+        s(&mut d, misplaced),
+        s(&mut d, 120 << 16 | 160),
+    );
     let s_sleep = d.slot(16_000_000);
     let s_tries = d.slot(900);
     let mut a = Asm::default();
@@ -210,6 +241,32 @@ fn program() -> Vec<u8> {
     a.send(7, s_romfs_open, 13);
     a.ldr(8, 5, 0x8C);
     a.send(8, s_romfs_read, 6);
+    a.send(7, s_open_romfs, 6);
+    a.ldr(0, 5, 0x88);
+    a.ldr(1, 5, 0x8C);
+    a.ldr(2, 4, s_open_dir);
+    a.str(0, 2, 4);
+    a.str(1, 2, 8);
+    a.send(7, s_open_dir, 7);
+    a.ldr(8, 5, 0x8C);
+    a.send(8, s_dir_read, 4);
+    a.ldr(0, 5, 0x88);
+    a.emit(0xE280_0030);
+    a.ldr(2, 4, s_digit);
+    a.str(0, 2, 0);
+    a.send(8, s_dir_close, 1);
+    a.ldr(0, 4, s_digit);
+    a.mov(1, 1);
+    a.svc(0x3D);
+    a.ldr(0, 4, s_first);
+    a.mov(1, 3);
+    a.svc(0x3D);
+    a.ldr(0, 4, s_second);
+    a.mov(1, 5);
+    a.svc(0x3D);
+    a.ldr(0, 4, s_newline);
+    a.mov(1, 1);
+    a.svc(0x3D);
     a.send(7, s_open_sdmc, 6);
     a.ldr(0, 5, 0x88);
     a.ldr(1, 5, 0x8C);
@@ -262,6 +319,37 @@ fn program() -> Vec<u8> {
     a.ldr(0, 4, s_started);
     a.mov(1, 6);
     a.svc(0x3D);
+    a.mov(8, 0);
+    a.label("tpoll");
+    a.ldr(0, 9, 0xB8);
+    a.emit(0xE1A0_0180);
+    a.emit(0xE080_0009);
+    a.ldr(1, 0, 0xCC);
+    a.emit(0xE311_0001);
+    a.branch(0x1, false, "pen");
+    a.ldr(0, 4, s_sleep);
+    a.mov(1, 0);
+    a.svc(0x0A);
+    a.emit(0xE288_8001);
+    a.emit(0xE158_000A);
+    a.branch(0xB, false, "tpoll");
+    a.ldr(0, 4, s_timeout);
+    a.mov(1, 8);
+    a.svc(0x3D);
+    a.svc(0x03);
+    a.label("pen");
+    a.ldr(1, 0, 0xC8);
+    a.ldr(2, 4, s_centre);
+    a.emit(0xE151_0002);
+    a.branch(0x0, false, "touched");
+    a.ldr(0, 4, s_misplaced);
+    a.mov(1, 10);
+    a.svc(0x3D);
+    a.svc(0x03);
+    a.label("touched");
+    a.ldr(0, 4, s_touched);
+    a.mov(1, 6);
+    a.svc(0x3D);
     a.svc(0x03);
     a.label("send");
     a.emit(0xE285_3080);
@@ -303,7 +391,7 @@ fn find(dir: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
 }
 
 #[test]
-fn a_synthetic_3dsx_reads_its_romfs_writes_the_sd_card_and_sees_start() {
+fn a_synthetic_3dsx_lists_and_reads_its_romfs_writes_the_sd_card_and_sees_start_and_touch() {
     if relift_build::find_tool("clang").is_none() {
         relift_build::skip_test("no clang on PATH");
         return;
@@ -330,13 +418,16 @@ fn a_synthetic_3dsx_reads_its_romfs_writes_the_sd_card_and_sees_start() {
         .args(["--headless", "--debug-out", "-"])
         .env("RELIFT_REPORT_DIR", &reports)
         .env("RELIFT_SAVE", &save)
-        .env("RELIFT_INPUT_SCRIPT", "20+60:p1.start")
+        .env(
+            "RELIFT_INPUT_SCRIPT",
+            "20+60:p1.start,40+60:touch.press,40+60:touch.x=0.5,40+60:touch.y=0.5",
+        )
         .output()
         .expect("the program runs");
     let stdout = String::from_utf8_lossy(&out.stdout);
     let err = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{stdout}{err}");
-    let expected = format!("{}start\n", String::from_utf8_lossy(TEXT));
+    let expected = format!("2SUBHELLO\n{}start\ntouch\n", String::from_utf8_lossy(TEXT));
     assert_eq!(stdout, expected, "{err}");
     let written = find(&save, "out.txt").expect("the SD card file is on the host");
     assert!(
