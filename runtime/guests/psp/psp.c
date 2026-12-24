@@ -33,7 +33,6 @@ rl_psp *rl_psp_create(void)
     }
     m->sink = host_sink;
     m->next_uid = 0x00010001u;
-    m->sdk_version = 0x06060010u;
     snprintf(m->cwd, sizeof m->cwd, "host0:");
     return m;
 }
