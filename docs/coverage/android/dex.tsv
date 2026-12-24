@@ -1,0 +1,25 @@
+# title: DEX file item types: the type codes of the map list, one per section or data item kind
+# source: Android Open Source Project, Dalvik executable format, https://source.android.com/docs/core/runtime/dex-format (Type codes table; page last updated 2026-10-09)
+# scope: Every item type of the Type codes table. Bytecode (the Dalvik instruction set) is not here: it will be a Sail model with its own table.
+id	name	group
+0x0000	header_item	index sections
+0x0001	string_id_item	index sections
+0x0002	type_id_item	index sections
+0x0003	proto_id_item	index sections
+0x0004	field_id_item	index sections
+0x0005	method_id_item	index sections
+0x0006	class_def_item	index sections
+0x0007	call_site_id_item	index sections
+0x0008	method_handle_item	index sections
+0x1000	map_list	data items
+0x1001	type_list	data items
+0x1002	annotation_set_ref_list	data items
+0x1003	annotation_set_item	data items
+0x2000	class_data_item	data items
+0x2001	code_item	data items
+0x2002	string_data_item	data items
+0x2003	debug_info_item	data items
+0x2004	annotation_item	data items
+0x2005	encoded_array_item	data items
+0x2006	annotations_directory_item	data items
+0xf000	hiddenapi_class_data_item	data items

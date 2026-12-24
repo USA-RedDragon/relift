@@ -1,0 +1,8 @@
+# title: Android NDK ABIs: the native library directories an APK carries
+# source: Android Developers, Android ABIs, https://developer.android.com/ndk/guides/abis (Table 1, Supported ABIs; page last updated 2026-12-15)
+# scope: Every ABI of Table 1. The ABIs the note there says were removed in NDK r17 (armeabi, mips, mips64) are not rows.
+id	name	group
+arm64-v8a	AArch64 (Armv8.0)	64-bit
+x86_64	x86-64 (x86-64-v2)	64-bit
+armeabi-v7a	32-bit ARM with Thumb-2 and Neon	32-bit
+x86	IA-32 (32-bit subset of x86-64-v2)	32-bit

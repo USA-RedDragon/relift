@@ -9,11 +9,20 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 <!-- docgen:output crate=relift-coverage bin=relift-coverage args="summary" code=false -->
 | Guest | Table | Entries | Implemented | Partial | Missing | n/a | Implemented of applicable |
 |---|---|---:|---:|---:|---:|---:|---:|
-| 3ds | gpu | 871 | 328 | 0 | 543 | 0 | 37% |
+| 3ds | gpu | 871 | 343 | 0 | 528 | 0 | 39% |
 | 3ds | ipc | 1227 | 145 | 8 | 1074 | 0 | 11% |
 | 3ds | registers | 63 | 0 | 0 | 63 | 0 | 0% |
 | 3ds | svc | 111 | 42 | 5 | 64 | 0 | 37% |
-| **3ds** | all | **2272** | **515** | **13** | **1744** | **0** | **22%** |
+| **3ds** | all | **2272** | **530** | **13** | **1729** | **0** | **23%** |
+| a2600 | formats | 20 | 0 | 0 | 20 | 0 | 0% |
+| **a2600** | all | **20** | **0** | **0** | **20** | **0** | **0%** |
+| a5200 | formats | 6 | 0 | 0 | 6 | 0 | 0% |
+| **a5200** | all | **6** | **0** | **0** | **6** | **0** | **0%** |
+| a7800 | formats | 10 | 0 | 0 | 10 | 0 | 0% |
+| **a7800** | all | **10** | **0** | **0** | **10** | **0** | **0%** |
+| android | abis | 4 | 2 | 0 | 2 | 0 | 50% |
+| android | dex | 21 | 15 | 1 | 5 | 0 | 71% |
+| **android** | all | **25** | **17** | **1** | **7** | **0** | **68%** |
 | dreamcast | modes | 298 | 0 | 0 | 291 | 7 | 0% |
 | dreamcast | registers | 1545 | 0 | 0 | 1545 | 0 | 0% |
 | **dreamcast** | all | **1843** | **0** | **0** | **1836** | **7** | **0%** |
@@ -31,10 +40,16 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | genesis | registers | 85 | 68 | 9 | 6 | 2 | 81% |
 | genesis | sound | 216 | 214 | 1 | 1 | 0 | 99% |
 | **genesis** | all | **557** | **412** | **13** | **130** | **2** | **74%** |
+| ios | platforms | 12 | 2 | 0 | 0 | 10 | 100% |
+| **ios** | all | **12** | **2** | **0** | **0** | **10** | **100%** |
+| jaguar | formats | 6 | 0 | 0 | 6 | 0 | 0% |
+| **jaguar** | all | **6** | **0** | **0** | **6** | **0** | **0%** |
 | linux | syscalls-arm64 | 324 | 138 | 4 | 180 | 2 | 42% |
 | linux | syscalls-i386 | 459 | 142 | 2 | 294 | 21 | 32% |
 | linux | syscalls-x86_64 | 382 | 128 | 2 | 234 | 18 | 35% |
 | **linux** | all | **1165** | **408** | **8** | **708** | **41** | **36%** |
+| lynx | formats | 4 | 0 | 0 | 4 | 0 | 0% |
+| **lynx** | all | **4** | **0** | **0** | **4** | **0** | **0%** |
 | macos | bsd-syscalls | 558 | 49 | 19 | 386 | 104 | 10% |
 | macos | mach-traps | 64 | 15 | 15 | 33 | 1 | 23% |
 | macos | mig | 294 | 4 | 8 | 282 | 0 | 1% |
@@ -58,6 +73,8 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | ngp | sound | 20 | 12 | 0 | 8 | 0 | 60% |
 | ngp | video | 37 | 36 | 0 | 1 | 0 | 97% |
 | **ngp** | all | **74** | **64** | **0** | **10** | **0** | **86%** |
+| pce | formats | 5 | 0 | 0 | 5 | 0 | 0% |
+| **pce** | all | **5** | **0** | **0** | **5** | **0** | **0%** |
 | ps1 | modes | 434 | 276 | 71 | 78 | 9 | 64% |
 | ps1 | registers | 406 | 354 | 31 | 5 | 16 | 90% |
 | **ps1** | all | **840** | **630** | **102** | **83** | **25** | **77%** |
@@ -114,7 +131,7 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | **xboxone** | all | **1006** | **0** | **0** | **1006** | **0** | **0%** |
 | xboxseries | isa | 1492 | 0 | 0 | 1492 | 0 | 0% |
 | **xboxseries** | all | **1492** | **0** | **0** | **1492** | **0** | **0%** |
-| **all** | all | **33910** | **6231** | **662** | **25963** | **1054** | **18%** |
+| **all** | all | **33998** | **6265** | **663** | **26006** | **1064** | **19%** |
 <!-- /docgen:output -->
 
 "Implemented of applicable" leaves the `n/a` rows out. A `partial` row has a handler that stubs, ignores arguments or covers only some modes; its note in the table says what is missing.
@@ -139,6 +156,8 @@ How to read the numbers per guest:
 | 3ds | MerryMage 3ds-audio | missing | unclear | DSP service tests that compare the DSP output buffers with values recorded on a real 3DS | dsp::DSP and the DSP firmware's audio pipeline (biquad filter, mixing) |
 | 3ds | 3ds-examples (devkitPro) | missing | unclear | Each example built as 3dsx, run lifted and headless with scripted input, compared with a stored frame hash or log from a reference run; harness not written | libctru and citro3d samples: graphics (citro3d, gpu), audio (ndsp, csnd), input, fs, network, threads, camera, mic, y2r; README says Public Domain Mark 1.0, no LICENSE file |
 | 3ds | Azahar unit tests | missing | GPL-3.0-or-later | Catch2 tests of an emulator's own code; not runnable against relift, kept as a list of documented behaviors to write relift tests for (facts only, no code copied) | kernel HLE IPC, memory and VM manager, core timing, FS path parsing, PICA shader and types, DSP HLE/LLE |
+| android | dexdump agreement | partial | Apache-2.0 | guests/android/formats/tests/dex.rs with RELIFT_DEXDUMP set; not in CI | fixtures are our own Java |
+| android | aapt2 agreement | partial | Apache-2.0 | guests/android/formats/tests/fixture.rs with RELIFT_AAPT2 set; not in CI | fixture app is our own |
 | dreamcast | KallistiOS examples | missing | BSD-3-Clause | native homebrew built with the KOS toolchain; no expected output, so the reference is a recorded run of the same binary on flycast (framebuffer hashes and serial/dcload stdout) and, where available, a console capture | PVR TA lists, texture formats, modifier volumes, AICA streaming, Maple controllers and VMU, GD-ROM/ISO9660, SCIF, store queues and DMA; samples, not tests |
 | dreamcast | KallistiOS kernel tests | missing | BSD-3-Clause | self-checking programs that print pass/fail to the dcload or SCIF console; run headless by lifting each ELF and diffing stdout against a console run | FPU exceptions, MMU, threads, TMU timers, watchdog, DMA and memory; few touch Holly |
 | dreamcast | flycast unit tests | missing | GPL-2.0-only | C++ gtest cases against flycast's own SH-4 interpreter, MMU and AICA ARM; usable only as a source of known answers (facts, no code copied) | SH-4 instruction semantics (Sh4InterpreterTest), MMU/UTLB (MmuTest), div32 sequences, AICA ARM7, translucent sorter |
@@ -349,19 +368,27 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 <!-- docgen:output crate=relift-coverage bin=relift-coverage args="plan" code=false -->
 | Guest | Applicable | Implemented | Partial | Missing | Suites used / partial / not wired | Most missing (group: entries) |
 |---|---:|---:|---:|---:|---|---|
-| 3ds | 2272 | 515 | 13 | 1744 | 0 / 0 / 9 | ipc fs:USER: 113, gpu pica fragment lighting registers: 86, gpu pica geometry pipeline registers: 78 |
+| 3ds | 2272 | 530 | 13 | 1729 | 0 / 0 / 9 | ipc fs:USER: 113, gpu pica fragment lighting registers: 86, gpu pica geometry pipeline registers: 78 |
+| a2600 | 20 | 0 | 0 | 20 | 0 / 0 / 0 | formats Formats: 20 |
+| a5200 | 6 | 0 | 0 | 6 | 0 / 0 / 0 | formats Formats: 6 |
+| a7800 | 10 | 0 | 0 | 10 | 0 / 0 / 0 | formats Formats: 10 |
+| android | 25 | 17 | 1 | 7 | 0 / 2 / 0 | dex data items: 5, abis 32-bit: 2 |
 | dreamcast | 1836 | 0 | 0 | 1836 | 0 / 0 / 4 | registers aica.channel: 1152, registers holly.sb.g2: 50, registers aica.common: 25 |
 | gb | 490 | 164 | 38 | 288 | 8 / 14 / 8 | modes ppu: 70, modes sgb: 34, modes serial: 29 |
 | gba | 253 | 199 | 18 | 36 | 1 / 5 / 3 | modes BIOS: 13, registers Cartridge: 9, modes Cartridge: 7 |
 | gc | 792 | 485 | 0 | 307 | 0 / 0 / 6 | registers Hollywood (Wii only): 123, registers IOS resources (Wii only): 28, registers MI memory interface: 23 |
 | genesis | 555 | 412 | 13 | 130 | 0 / 0 / 6 | modes Kabuto hardware notes: 28, modes Hardware issues: 21, modes Cartridge slot: 10 |
+| ios | 2 | 2 | 0 | 0 | 0 / 0 / 0 |  |
+| jaguar | 6 | 0 | 0 | 6 | 0 / 0 / 0 | formats Formats: 6 |
 | linux | 1124 | 408 | 8 | 708 | 1 / 0 / 4 | syscalls-i386 file system: 130, syscalls-x86_64 file system: 107, syscalls-i386 process: 87 |
+| lynx | 4 | 0 | 0 | 4 | 0 / 0 / 0 | formats Formats: 4 |
 | macos | 811 | 68 | 42 | 701 | 0 / 1 / 3 | bsd-syscalls AUE_NULL: 98, mig task: 61, mig mach_port: 43 |
 | n64 | 401 | 297 | 58 | 46 | 1 / 5 / 6 | registers Joybus command: 7, modes Controller: 4, modes Controller accessory: 4 |
 | nds | 646 | 537 | 14 | 95 | 3 / 1 / 7 | registers dsi: 62, modes dsi features: 19, formats header: 6 |
 | neogeo | 310 | 295 | 1 | 14 | 0 / 1 / 1 | formats File types: 11, formats Disc structure: 2, formats IPL file: 1 |
 | nes | 733 | 0 | 0 | 733 | 0 / 0 / 13 | mappers plane 1: bootleg boards (not MMC3): 70, mappers plane 0: bootleg boards (not MMC3): 41, modes Input and I/O devices: 39 |
 | ngp | 74 | 64 | 0 | 10 | 0 / 0 / 1 | sound Z80 map: 5, sound TLCS-900H I/O: 3, formats Header: 1 |
+| pce | 5 | 0 | 0 | 5 | 0 / 0 / 0 | formats Formats: 5 |
 | ps1 | 815 | 630 | 102 | 83 | 3 / 3 / 2 | modes BIOS A0 functions: 24, modes BIOS C0 functions: 19, modes BIOS B0 functions: 15 |
 | ps2 | 638 | 99 | 60 | 479 | 1 / 0 / 3 | modes gs.general: 54, modes ee.kernel.syscalls: 38, modes iop.modules.boot: 28 |
 | ps3 | 870 | 102 | 29 | 739 | 3 / 0 / 3 | modules ppu.libraries: 129, syscalls dbg: 64, syscalls fs: 42 |

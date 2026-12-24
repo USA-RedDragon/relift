@@ -1,0 +1,27 @@
+[package]
+name = "relift-android-formats"
+description = "Android guest formats, read from bytes: the APK zip container, the manifest view over binary XML, resources.arsc tables, the native library inventory per ABI, and DEX files (classes, code items, tries, line tables, call sites) with bounds and checksum checks and a multidex index; never verifies signatures"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+adler2 = { workspace = true }
+apk-info-axml = { workspace = true }
+apk-info-xml = { workspace = true }
+relift-objfile = { workspace = true }
+zip = { workspace = true }
+
+[dev-dependencies]
+relift-proc = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

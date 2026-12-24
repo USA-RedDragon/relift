@@ -81,6 +81,7 @@ const STANDALONE: &[&str] = &[
     "relift-emit-wasm",
     "relift-wasm",
     "relift-wasm-formats",
+    "relift-android-formats",
     "relift-gb-analyze",
     "relift-gb-tools",
     "relift-gba-tools",
@@ -697,6 +698,19 @@ const CHARTERS: &[Charter] = &[
         why: "the WebAssembly module format: binary parsing and validation over wasmparser, and the module relift lifts; reads bytes only",
         normal: &["wasmparser"],
         dev: &["serde_json"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-android-formats",
+        why: "the Android application formats: the APK zip container, the manifest over binary XML, resources.arsc tables, the native library inventory per ABI and DEX files with bounds and checksum checks; reads bytes only; not wired into relift yet",
+        normal: &[
+            "adler2",
+            "apk-info-axml",
+            "apk-info-xml",
+            "relift-objfile",
+            "zip",
+        ],
+        dev: &["relift-proc"],
         build: NONE,
     },
     Charter {

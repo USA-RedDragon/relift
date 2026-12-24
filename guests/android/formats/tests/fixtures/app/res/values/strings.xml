@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Fixture Café</string>
+    <string name="native_label">Native</string>
+    <integer name="answer">42</integer>
+    <bool name="flag">true</bool>
+    <color name="tint">#ff336699</color>
+    <dimen name="pad">16dp</dimen>
+    <string-array name="names">
+        <item>one</item>
+        <item>two</item>
+    </string-array>
+</resources>
