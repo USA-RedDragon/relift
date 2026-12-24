@@ -21,6 +21,8 @@
 //!   and `VU_StoreQ`, a quadword of VU0 data memory, `VU_CtrlRead` and
 //!   `VU_CtrlWrite`, the control registers the runtime owns, and
 //!   `VU_CallMS`, the start of a VU0 microprogram.
+//! - VFPU (Allegrex COP2, `vfpu.sail`): `rVR` and `wVR`, the 128 single
+//!   registers by slot (matrix, column, row), and `MIPS_Cop2Usable`.
 //! - SYS: every other model register (HI, LO, the CP0 registers, FCR31)
 //!   through `st.reg` and `st.set_reg` by name, when the lifter's register
 //!   file has a slot of that name. `PC` is the instruction's
@@ -89,6 +91,8 @@ const CUT: &[&str] = &[
     "MIPS_Cop2Usable",
     "rVF",
     "wVF",
+    "rVR",
+    "wVR",
     "rVI",
     "wVI",
     "VU_LoadQ",
@@ -243,6 +247,7 @@ impl Stage for Mips {
         "st.fpr(",
         "st.vf(",
         "st.vi(",
+        "st.vr(",
     ];
 }
 
@@ -358,6 +363,17 @@ fn cut(g: &mut Gen<'_, Mips>, name: &str, a: &[V]) -> R<Option<V>> {
             let x = value(g, &a[1])?;
             let gd = g.gd();
             g.effect(format!("st.set_gpr128(b, {r}, {x}, {gd});"));
+            V::Unit
+        }
+        "rVR" => {
+            let r = reg_no(g, &a[0])?;
+            g.dy(K::Bits(32), format!("st.vr(b, {r})"))
+        }
+        "wVR" => {
+            let r = reg_no(g, &a[0])?;
+            let x = value(g, &a[1])?;
+            let gd = g.gd();
+            g.effect(format!("st.set_vr(b, {r}, {x}, {gd});"));
             V::Unit
         }
         "rVF" | "rVI" => {

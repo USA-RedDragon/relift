@@ -51,7 +51,9 @@ fn binding(s: &Stmt) -> Option<(usize, u32, Ex)> {
 }
 
 /// `t`'s lines with their bindings in arrays when it has more than
-/// [`LIMIT`] of them; else its text as it is. The R3000A COP2 tape also
+/// [`LIMIT`] of them; else its text as it is. A name is resolved to the
+/// kind of its latest binding, in line order: the arms of a split template
+/// number their bindings alike, with kinds of their own. The R3000A COP2 tape also
 /// splits into bounded codegen functions.
 pub fn flatten(t: &Template, shard_cop2: bool) -> Result<String, &'static str> {
     let mut kind_of: HashMap<(char, u32), usize> = HashMap::new();
@@ -70,7 +72,7 @@ pub fn flatten(t: &Template, shard_cop2: bool) -> Result<String, &'static str> {
     if count <= LIMIT {
         return Ok(t.code.clone());
     }
-    let slot = |w: &str| -> Option<Ex> {
+    let slot_in = |kind_of: &HashMap<(char, u32), usize>, w: &str| -> Option<Ex> {
         let c = w.chars().next()?;
         let digits = &w[1..];
         if !(c == 'v' || c == 's')
@@ -88,11 +90,16 @@ pub fn flatten(t: &Template, shard_cop2: bool) -> Result<String, &'static str> {
     for l in &t.lines {
         out.push(match l {
             Line::Stmt(s) => Line::Stmt(match binding(s) {
-                Some((k, n, value)) => Stmt::Set(ir::slot(KINDS[k].2, n), value.subst(&slot)),
-                None => s.subst(&slot),
+                Some((k, n, value)) => {
+                    let value = value.subst(&|w: &str| slot_in(&kind_of, w));
+                    let first = KINDS[k].0.as_bytes()[0] as char;
+                    kind_of.insert((first, n), k);
+                    Stmt::Set(ir::slot(KINDS[k].2, n), value)
+                }
+                None => s.subst(&|w: &str| slot_in(&kind_of, w)),
             }),
             Line::Raw(r) => Line::Raw(ir::rename_text(r, &|w: &str| {
-                slot(w).map(|e| e.to_string())
+                slot_in(&kind_of, w).map(|e| e.to_string())
             })),
         });
         if let Line::Raw(r) = l

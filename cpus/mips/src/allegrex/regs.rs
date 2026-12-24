@@ -1,7 +1,9 @@
 //! The Allegrex register file, with the model's register names: slots 0 to
 //! 31 are the general registers `r0` to `r31` (`r0` reads 0 and is never
 //! written), then `HI` and `LO`, the COP0 registers the overlay keeps, the LL/SC link
-//! (`CP0LLBit`, `CP0LLAddr`), the FPU registers `f0` to `f31` and `FCR31`. The model's registers are 64
+//! (`CP0LLBit`, `CP0LLAddr`), the FPU registers `f0` to `f31` and `FCR31`, the VFPU registers `v0` to `v127`
+//! (slot matrix * 16 + column * 4 + row) and the VFPU control registers
+//! `VFPU_PFXS`, `VFPU_PFXT`, `VFPU_PFXD` and `VFPU_CC`. The model's registers are 64
 //! bits; `St` sign-extends a read of a general register, HI or LO and keeps
 //! the low word of a write. The PC is not a slot: a block's exit gives it.
 
@@ -11,7 +13,7 @@ const fn decl(name: &'static str, width: Width) -> RegDecl {
     RegDecl { name, width }
 }
 
-static DECLS: [RegDecl; 73] = [
+static DECLS: [RegDecl; 205] = [
     decl("r0", Width::W32),
     decl("r1", Width::W32),
     decl("r2", Width::W32),
@@ -85,6 +87,138 @@ static DECLS: [RegDecl; 73] = [
     decl("f30", Width::W32),
     decl("f31", Width::W32),
     decl("FCR31", Width::W32),
+    decl("v0", Width::W32),
+    decl("v1", Width::W32),
+    decl("v2", Width::W32),
+    decl("v3", Width::W32),
+    decl("v4", Width::W32),
+    decl("v5", Width::W32),
+    decl("v6", Width::W32),
+    decl("v7", Width::W32),
+    decl("v8", Width::W32),
+    decl("v9", Width::W32),
+    decl("v10", Width::W32),
+    decl("v11", Width::W32),
+    decl("v12", Width::W32),
+    decl("v13", Width::W32),
+    decl("v14", Width::W32),
+    decl("v15", Width::W32),
+    decl("v16", Width::W32),
+    decl("v17", Width::W32),
+    decl("v18", Width::W32),
+    decl("v19", Width::W32),
+    decl("v20", Width::W32),
+    decl("v21", Width::W32),
+    decl("v22", Width::W32),
+    decl("v23", Width::W32),
+    decl("v24", Width::W32),
+    decl("v25", Width::W32),
+    decl("v26", Width::W32),
+    decl("v27", Width::W32),
+    decl("v28", Width::W32),
+    decl("v29", Width::W32),
+    decl("v30", Width::W32),
+    decl("v31", Width::W32),
+    decl("v32", Width::W32),
+    decl("v33", Width::W32),
+    decl("v34", Width::W32),
+    decl("v35", Width::W32),
+    decl("v36", Width::W32),
+    decl("v37", Width::W32),
+    decl("v38", Width::W32),
+    decl("v39", Width::W32),
+    decl("v40", Width::W32),
+    decl("v41", Width::W32),
+    decl("v42", Width::W32),
+    decl("v43", Width::W32),
+    decl("v44", Width::W32),
+    decl("v45", Width::W32),
+    decl("v46", Width::W32),
+    decl("v47", Width::W32),
+    decl("v48", Width::W32),
+    decl("v49", Width::W32),
+    decl("v50", Width::W32),
+    decl("v51", Width::W32),
+    decl("v52", Width::W32),
+    decl("v53", Width::W32),
+    decl("v54", Width::W32),
+    decl("v55", Width::W32),
+    decl("v56", Width::W32),
+    decl("v57", Width::W32),
+    decl("v58", Width::W32),
+    decl("v59", Width::W32),
+    decl("v60", Width::W32),
+    decl("v61", Width::W32),
+    decl("v62", Width::W32),
+    decl("v63", Width::W32),
+    decl("v64", Width::W32),
+    decl("v65", Width::W32),
+    decl("v66", Width::W32),
+    decl("v67", Width::W32),
+    decl("v68", Width::W32),
+    decl("v69", Width::W32),
+    decl("v70", Width::W32),
+    decl("v71", Width::W32),
+    decl("v72", Width::W32),
+    decl("v73", Width::W32),
+    decl("v74", Width::W32),
+    decl("v75", Width::W32),
+    decl("v76", Width::W32),
+    decl("v77", Width::W32),
+    decl("v78", Width::W32),
+    decl("v79", Width::W32),
+    decl("v80", Width::W32),
+    decl("v81", Width::W32),
+    decl("v82", Width::W32),
+    decl("v83", Width::W32),
+    decl("v84", Width::W32),
+    decl("v85", Width::W32),
+    decl("v86", Width::W32),
+    decl("v87", Width::W32),
+    decl("v88", Width::W32),
+    decl("v89", Width::W32),
+    decl("v90", Width::W32),
+    decl("v91", Width::W32),
+    decl("v92", Width::W32),
+    decl("v93", Width::W32),
+    decl("v94", Width::W32),
+    decl("v95", Width::W32),
+    decl("v96", Width::W32),
+    decl("v97", Width::W32),
+    decl("v98", Width::W32),
+    decl("v99", Width::W32),
+    decl("v100", Width::W32),
+    decl("v101", Width::W32),
+    decl("v102", Width::W32),
+    decl("v103", Width::W32),
+    decl("v104", Width::W32),
+    decl("v105", Width::W32),
+    decl("v106", Width::W32),
+    decl("v107", Width::W32),
+    decl("v108", Width::W32),
+    decl("v109", Width::W32),
+    decl("v110", Width::W32),
+    decl("v111", Width::W32),
+    decl("v112", Width::W32),
+    decl("v113", Width::W32),
+    decl("v114", Width::W32),
+    decl("v115", Width::W32),
+    decl("v116", Width::W32),
+    decl("v117", Width::W32),
+    decl("v118", Width::W32),
+    decl("v119", Width::W32),
+    decl("v120", Width::W32),
+    decl("v121", Width::W32),
+    decl("v122", Width::W32),
+    decl("v123", Width::W32),
+    decl("v124", Width::W32),
+    decl("v125", Width::W32),
+    decl("v126", Width::W32),
+    decl("v127", Width::W32),
+    decl("VFPU_PFXS", Width::W32),
+    decl("VFPU_PFXT", Width::W32),
+    decl("VFPU_PFXD", Width::W32),
+    decl("VFPU_CC", Width::W32),
 ];
 
 /// The register file.
@@ -132,3 +266,18 @@ pub fn fpr(n: u8) -> Reg {
 
 /// `FCR31`, the FPU control and status register.
 pub const FCR31: Reg = Reg(72);
+/// VFPU register `n` (0 to 127): matrix `n / 16`, column `n / 4 % 4`, row
+/// `n % 4`.
+pub fn vr(n: u8) -> Reg {
+    assert!(n < 128, "no VFPU register {n}");
+    Reg(73 + u16::from(n))
+}
+
+/// The source prefix VPFXS (control register 128).
+pub const VFPU_PFXS: Reg = Reg(201);
+/// The source prefix VPFXT (129).
+pub const VFPU_PFXT: Reg = Reg(202);
+/// The destination prefix VPFXD (130).
+pub const VFPU_PFXD: Reg = Reg(203);
+/// The condition code (131).
+pub const VFPU_CC: Reg = Reg(204);

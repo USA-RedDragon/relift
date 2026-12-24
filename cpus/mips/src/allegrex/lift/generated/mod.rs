@@ -2,6 +2,7 @@
 
 mod branch;
 mod cop1;
+mod cop2;
 mod int;
 mod ldst;
 mod system;
@@ -16,4 +17,5 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
         .or_else(|| branch::template(enc))
         .or_else(|| system::template(enc))
         .or_else(|| cop1::template(enc))
+        .or_else(|| cop2::template(enc))
 }

@@ -12,6 +12,168 @@ use crate::allegrex::decode::Encoding;
 use crate::allegrex::lift::rt::{self, Access, Exc, St, Target};
 use crate::allegrex::lift::{GenFn, LiftError};
 
+/// `Bvf`.
+///
+/// Cut: DELAY, MIPS_Branch, MIPS_Cop2Usable, SYS, SignalException.
+pub(super) fn Bvf(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Bvf;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 18) & 0x7;
+    let s2: u128 = (w >> 0) & 0xffff;
+    st.check_cop(b, 2, None);
+    let s3: u128 = u128::from(st.in_delay());
+    let s4: bool = s3 == 1;
+    if s4 {
+        st.exception(b, Exc::ResI, None, None);
+    }
+    let s5: bool = !s4;
+    let v6 = st.reg(b, "VFPU_CC");
+    let v7 = b.extract(v6, 0, Width::new(8));
+    let v8 = b.konst(Width::new(8), 0x3f);
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let s10: i128 = s1 as i128;
+    let v11 = b.konst(Width::new(128), (s10) as u128);
+    let v12 = b.bin(BinOp::LShr, v9, v11);
+    let v13 = b.extract(v12, 0, Width::new(1));
+    let v14 = b.konst(Width::new(1), 0x0);
+    let v15 = b.cmp(CmpOp::Eq, v13, v14);
+    let s16: u128 = (s2 << 2) | 0x0u128;
+    let s17: u128 = rt::sext(s16, 18, 64);
+    let s18: u128 = s17.wrapping_add(0x4u128) & 0xffffffffffffffff;
+    let s19: u128 = st.pc().wrapping_add(s18) & 0xffffffffffffffff;
+    if s5 {
+        st.branch(b, Target::Const((s19) as u64), Some(v15));
+    }
+    let v20 = b.not(v15);
+    if s5 {
+        st.delay_slot(b, Some(v20));
+    }
+    Ok(())
+}
+
+/// `Bvt`.
+///
+/// Cut: DELAY, MIPS_Branch, MIPS_Cop2Usable, SYS, SignalException.
+pub(super) fn Bvt(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Bvt;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 18) & 0x7;
+    let s2: u128 = (w >> 0) & 0xffff;
+    st.check_cop(b, 2, None);
+    let s3: u128 = u128::from(st.in_delay());
+    let s4: bool = s3 == 1;
+    if s4 {
+        st.exception(b, Exc::ResI, None, None);
+    }
+    let s5: bool = !s4;
+    let v6 = st.reg(b, "VFPU_CC");
+    let v7 = b.extract(v6, 0, Width::new(8));
+    let v8 = b.konst(Width::new(8), 0x3f);
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let s10: i128 = s1 as i128;
+    let v11 = b.konst(Width::new(128), (s10) as u128);
+    let v12 = b.bin(BinOp::LShr, v9, v11);
+    let v13 = b.extract(v12, 0, Width::new(1));
+    let v14 = b.konst(Width::new(1), 0x1);
+    let v15 = b.cmp(CmpOp::Eq, v13, v14);
+    let s16: u128 = (s2 << 2) | 0x0u128;
+    let s17: u128 = rt::sext(s16, 18, 64);
+    let s18: u128 = s17.wrapping_add(0x4u128) & 0xffffffffffffffff;
+    let s19: u128 = st.pc().wrapping_add(s18) & 0xffffffffffffffff;
+    if s5 {
+        st.branch(b, Target::Const((s19) as u64), Some(v15));
+    }
+    let v20 = b.not(v15);
+    if s5 {
+        st.delay_slot(b, Some(v20));
+    }
+    Ok(())
+}
+
+/// `Bvfl`.
+///
+/// Cut: DELAY, MIPS_Branch, MIPS_Cop2Usable, SYS, SignalException.
+pub(super) fn Bvfl(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Bvfl;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 18) & 0x7;
+    let s2: u128 = (w >> 0) & 0xffff;
+    st.check_cop(b, 2, None);
+    let s3: u128 = u128::from(st.in_delay());
+    let s4: bool = s3 == 1;
+    if s4 {
+        st.exception(b, Exc::ResI, None, None);
+    }
+    let s5: bool = !s4;
+    let v6 = st.reg(b, "VFPU_CC");
+    let v7 = b.extract(v6, 0, Width::new(8));
+    let v8 = b.konst(Width::new(8), 0x3f);
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let s10: i128 = s1 as i128;
+    let v11 = b.konst(Width::new(128), (s10) as u128);
+    let v12 = b.bin(BinOp::LShr, v9, v11);
+    let v13 = b.extract(v12, 0, Width::new(1));
+    let v14 = b.konst(Width::new(1), 0x0);
+    let v15 = b.cmp(CmpOp::Eq, v13, v14);
+    let s16: u128 = (s2 << 2) | 0x0u128;
+    let s17: u128 = rt::sext(s16, 18, 64);
+    let s18: u128 = s17.wrapping_add(0x4u128) & 0xffffffffffffffff;
+    let s19: u128 = st.pc().wrapping_add(s18) & 0xffffffffffffffff;
+    if s5 {
+        st.branch(b, Target::Const((s19) as u64), Some(v15));
+    }
+    let v20 = b.not(v15);
+    let s21: u128 = st.pc().wrapping_add(0x8u128) & 0xffffffffffffffff;
+    if s5 {
+        st.annul(b, (s21) as u64, Some(v20));
+    }
+    Ok(())
+}
+
+/// `Bvtl`.
+///
+/// Cut: DELAY, MIPS_Branch, MIPS_Cop2Usable, SYS, SignalException.
+pub(super) fn Bvtl(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Bvtl;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 18) & 0x7;
+    let s2: u128 = (w >> 0) & 0xffff;
+    st.check_cop(b, 2, None);
+    let s3: u128 = u128::from(st.in_delay());
+    let s4: bool = s3 == 1;
+    if s4 {
+        st.exception(b, Exc::ResI, None, None);
+    }
+    let s5: bool = !s4;
+    let v6 = st.reg(b, "VFPU_CC");
+    let v7 = b.extract(v6, 0, Width::new(8));
+    let v8 = b.konst(Width::new(8), 0x3f);
+    let v9 = b.bin(BinOp::And, v7, v8);
+    let s10: i128 = s1 as i128;
+    let v11 = b.konst(Width::new(128), (s10) as u128);
+    let v12 = b.bin(BinOp::LShr, v9, v11);
+    let v13 = b.extract(v12, 0, Width::new(1));
+    let v14 = b.konst(Width::new(1), 0x1);
+    let v15 = b.cmp(CmpOp::Eq, v13, v14);
+    let s16: u128 = (s2 << 2) | 0x0u128;
+    let s17: u128 = rt::sext(s16, 18, 64);
+    let s18: u128 = s17.wrapping_add(0x4u128) & 0xffffffffffffffff;
+    let s19: u128 = st.pc().wrapping_add(s18) & 0xffffffffffffffff;
+    if s5 {
+        st.branch(b, Target::Const((s19) as u64), Some(v15));
+    }
+    let v20 = b.not(v15);
+    let s21: u128 = st.pc().wrapping_add(0x8u128) & 0xffffffffffffffff;
+    if s5 {
+        st.annul(b, (s21) as u64, Some(v20));
+    }
+    Ok(())
+}
+
 /// `Bc1f`.
 ///
 /// Cut: DELAY, MIPS_Branch, MIPS_Cop1Usable, SYS, SignalException.
@@ -814,6 +976,10 @@ pub(super) fn Blezl(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
 /// The generated template of `enc`, if there is one.
 pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
     Some(match enc {
+        Encoding::Bvf => Bvf,
+        Encoding::Bvt => Bvt,
+        Encoding::Bvfl => Bvfl,
+        Encoding::Bvtl => Bvtl,
         Encoding::Bc1f => Bc1f,
         Encoding::Bc1t => Bc1t,
         Encoding::Bc1fl => Bc1fl,

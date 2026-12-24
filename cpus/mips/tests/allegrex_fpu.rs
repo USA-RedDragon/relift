@@ -170,8 +170,6 @@ fn doubles_and_the_other_formats_are_reserved() {
         cop1(0x11, 0, 2, 1, 0x20),
         cop1(0x01, 4, 2, 0, 0),
         cop1(0x05, 4, 2, 0, 0),
-        0xD483_0000,
-        0xF483_0000,
         s_op(0x08, 0, 2, 1),
         s_op(0x11, 0, 2, 1),
         s_op(0x16, 0, 2, 1),

@@ -62,7 +62,7 @@ pub static ALLEGREX: Profile = Profile {
     name: "allegrex",
     title: "Allegrex",
     module: "crate::allegrex",
-    classes: &["int", "ldst", "branch", "system", "cop1"],
+    classes: &["int", "ldst", "branch", "system", "cop1", "cop2"],
     mnemonics: ALLEGREX_MNEMONICS,
     has_slot: |n| allegrex::regs::slot(n).is_some(),
 };
@@ -524,7 +524,7 @@ const R5900_MNEMONICS: Mnemonics = &[
 /// The Allegrex table: MIPS II without the traps, the TLB and the 64-bit
 /// operations, plus MOVN and MOVZ, LL and SC, and the Allegrex's own
 /// encodings (`allegrex.sail`) and its single-precision FPU
-/// (`allegrex-fpu.sail`). The VFPU is a later stage.
+/// (`allegrex-fpu.sail`) and part A of the VFPU (`vfpu.sail`).
 const ALLEGREX_MNEMONICS: Mnemonics = &[
     ("ADD", &["ADD"], "int"),
     ("ADDI", &["ADDI"], "int"),
@@ -635,5 +635,27 @@ const ALLEGREX_MNEMONICS: Mnemonics = &[
             "C.SF.S", "C.NGLE.S", "C.SEQ.S", "C.NGL.S", "C.LT.S", "C.NGE.S", "C.LE.S", "C.NGT.S",
         ],
         "cop1",
+    ),
+    (
+        "AL_VMem",
+        &[
+            "LV.S", "SV.S", "LV.Q", "SV.Q", "VWB.Q", "LVL.Q", "LVR.Q", "SVL.Q", "SVR.Q",
+        ],
+        "ldst",
+    ),
+    ("AL_VMove", &["MFV", "MFVC", "MTV", "MTVC"], "cop2"),
+    ("AL_VMvc", &["VMFVC", "VMTVC"], "cop2"),
+    ("AL_VBC", &["BVF", "BVT", "BVFL", "BVTL"], "branch"),
+    ("AL_VPfx", &["VPFXS", "VPFXT", "VPFXD"], "cop2"),
+    ("AL_VImm", &["VIIM", "VFIM"], "cop2"),
+    ("AL_VSync", &["VSYNC"], "cop2"),
+    (
+        "AL_VOp",
+        &[
+            "VADD", "VSUB", "VDIV", "VMUL", "VDOT", "VSCL", "VHDP", "VCRS", "VDET", "VCMP", "VMIN",
+            "VMAX", "VSCMP", "VSGE", "VSLT", "VMOV", "VABS", "VNEG", "VIDT", "VSAT0", "VSAT1",
+            "VZERO", "VONE", "VSGN", "VFAD", "VAVG", "VCST", "VCMOV", "VCRSP",
+        ],
+        "cop2",
     ),
 ];

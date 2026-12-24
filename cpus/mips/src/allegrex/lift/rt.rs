@@ -106,6 +106,17 @@ impl St {
         self.core.set(b, regs::fpr(n), v, g);
     }
 
+    /// VFPU register `n`.
+    pub fn vr(&mut self, b: &mut Builder, n: u8) -> Value {
+        self.core.get(b, regs::vr(n))
+    }
+
+    /// Writes VFPU register `n`.
+    pub fn set_vr(&mut self, b: &mut Builder, n: u8, v: Value, g: Option<Value>) {
+        let v = b.trunc(v, Width::W32);
+        self.core.set(b, regs::vr(n), v, g);
+    }
+
     /// The IR operation of the model's `MIPS_Fp(op, fmt, p, q)`: `op` is
     /// the COP1 funct field and `fmt` 0x10 (single), 0x11 (double, the
     /// overlay's exact intermediate), or 0x14 (a word, for CVT.S.W). The

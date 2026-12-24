@@ -156,8 +156,8 @@ fn dropped_encodings_are_reserved() {
             r(1, 2, 3, 0, 0x2C) | (1 << 6),
             "MAX with a nonzero sa field",
         ),
-        (i(0x19, 1, 2, 1), "DADDIU"),
-        (i(0x37, 1, 2, 0), "LD"),
+        (i(0x1A, 1, 2, 1), "LDL"),
+        (i(0x2C, 1, 2, 0), "SDL"),
         (i(0x3F, 1, 2, 0), "SD"),
         (r(1, 2, 3, 0, 0x2D) | (1 << 6), "MIN with sa"),
     ] {
@@ -180,12 +180,10 @@ fn coprocessor_two_and_double_words_are_rejected_cleanly() {
         0x4620_0842,
         0x4420_0000 | (1 << 16),
         0x44A0_0000 | (1 << 16),
-        0xD422_0000,
-        0xF422_0000,
-        0x4900_0000,
-        0xD820_0000,
-        0xF820_0000,
         0x4800_0000,
+        0x4840_0000,
+        0xD012_8080,
+        0xF000_8080,
     ] {
         match lift::lift(PC, w, 0) {
             Err(LiftError::Reserved(x)) => assert_eq!(x, w),

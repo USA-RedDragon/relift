@@ -62,6 +62,22 @@ it, flushes tiny results under FCR31.FS, and gives the NaN rules, the
 saturating conversions and the cause and flag bits in integer Sail. The
 rules are pinned by `tests/allegrex_fpu.rs` (known answers).
 
+`vfpu.sail` is the Allegrex's COP2, the VFPU, part A, an overlay of our own
+(no Sail VFPU model exists): the 128 single registers through the cut
+`rVR`/`wVR` (slot matrix * 16 + column * 4 + row), register fields
+addressed by size (S, P, T, Q), row or column and start in Sail
+(`vr_lane`), the prefix registers and CC as model registers with slots,
+the prefixes (swizzle, abs, constants, negate; saturation and write mask)
+applied lane by lane, LV.S, SV.S, LV.Q, SV.Q (and its write-back form),
+LVL.Q, LVR.Q, SVL.Q, SVR.Q, MFV, MTV, MFVC, MTVC, VMFVC, VMTVC, VPFXS,
+VPFXT, VPFXD, VIIM, VFIM, the VSYNC group, BVF, BVT, BVFL, BVTL, and VADD,
+VSUB, VMUL, VDIV, VDOT, VSCL, VHDP, VCRS, VCRSP, VDET, VCMP, VMIN, VMAX,
+VSCMP, VSGE, VSLT, VMOV, VABS, VNEG, VIDT, VSAT0, VSAT1, VZERO, VONE,
+VSGN, VFAD, VAVG, VCST and VCMOVT/VCMOVF. The lane arithmetic is
+`allegrex-fpu.sail`'s `fq` (the `MIPS_Fp` cut at nearest even) with
+denormals as zero and the VFPU's NaN; the rest is integer Sail. The rules
+are pinned by `tests/allegrex_vfpu.rs` (known answers).
+
 `r3000a.sail` is loaded the same way. It keeps the MIPS I clauses (no
 MIPS II or III, no likely branches, no LL and SC, no TLB instructions) and
 gives the `int` class the R3000A rules: 32-bit registers and the

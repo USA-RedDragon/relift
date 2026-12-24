@@ -22,9 +22,9 @@
  *   3 WSBW, 0x10 SEB, 0x14 BITREV, 0x18 SEH;
  *   SPECIAL2 0x70000000 HALT, funct 0x24 MFIC, funct 0x26 MTIC.
  *
- * COP1 (FPU) is allegrex-fpu.sail, loaded after this file. COP2 (VFPU) is
- * a later stage: its words have no clause and decode as reserved, which
- * the lifter reports as not yet.
+ * COP1 (FPU) is allegrex-fpu.sail and COP2 (VFPU) vfpu.sail, loaded after
+ * this file; the VFPU words vfpu.sail has no clause for yet decode as
+ * reserved.
  *
  * Loaded after the model like r3000a.sail: every `function` here replaces
  * the model's function of that name, a `function clause` goes before the

@@ -7,6 +7,114 @@
 /// A Allegrex encoding: a decode clause of sail-cheri-mips or the overlay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Encoding {
+    /// `LV.S`.
+    LvS,
+    /// `SV.S`.
+    SvS,
+    /// `LV.Q`.
+    LvQ,
+    /// `SV.Q`.
+    SvQ,
+    /// `VWB.Q`.
+    VwbQ,
+    /// `LVL.Q`.
+    LvlQ,
+    /// `LVR.Q`.
+    LvrQ,
+    /// `SVL.Q`.
+    SvlQ,
+    /// `SVR.Q`.
+    SvrQ,
+    /// `MFV`.
+    Mfv,
+    /// `MFVC`.
+    Mfvc,
+    /// `MTV`.
+    Mtv,
+    /// `MTVC`.
+    Mtvc,
+    /// `VMFVC`.
+    Vmfvc,
+    /// `VMTVC`.
+    Vmtvc,
+    /// `BVF`.
+    Bvf,
+    /// `BVT`.
+    Bvt,
+    /// `BVFL`.
+    Bvfl,
+    /// `BVTL`.
+    Bvtl,
+    /// `VPFXS`.
+    Vpfxs,
+    /// `VPFXT`.
+    Vpfxt,
+    /// `VPFXD`.
+    Vpfxd,
+    /// `VIIM`.
+    Viim,
+    /// `VFIM`.
+    Vfim,
+    /// `VSYNC`.
+    Vsync,
+    /// `VADD`.
+    Vadd,
+    /// `VSUB`.
+    Vsub,
+    /// `VDIV`.
+    Vdiv,
+    /// `VMUL`.
+    Vmul,
+    /// `VDOT`.
+    Vdot,
+    /// `VSCL`.
+    Vscl,
+    /// `VHDP`.
+    Vhdp,
+    /// `VCRS`.
+    Vcrs,
+    /// `VDET`.
+    Vdet,
+    /// `VCMP`.
+    Vcmp,
+    /// `VMIN`.
+    Vmin,
+    /// `VMAX`.
+    Vmax,
+    /// `VSCMP`.
+    Vscmp,
+    /// `VSGE`.
+    Vsge,
+    /// `VSLT`.
+    Vslt,
+    /// `VMOV`.
+    Vmov,
+    /// `VABS`.
+    Vabs,
+    /// `VNEG`.
+    Vneg,
+    /// `VIDT`.
+    Vidt,
+    /// `VSAT0`.
+    Vsat0,
+    /// `VSAT1`.
+    Vsat1,
+    /// `VZERO`.
+    Vzero,
+    /// `VONE`.
+    Vone,
+    /// `VSGN`.
+    Vsgn,
+    /// `VFAD`.
+    Vfad,
+    /// `VAVG`.
+    Vavg,
+    /// `VCST`.
+    Vcst,
+    /// `VCMOV`.
+    Vcmov,
+    /// `VCRSP`.
+    Vcrsp,
     /// `MFC1`.
     Mfc1,
     /// `CFC1`.
@@ -279,6 +387,60 @@ pub enum Encoding {
 
 /// The mnemonic of every encoding, in `Encoding` order.
 pub(crate) const NAMES: &[&str] = &[
+    "LV.S",
+    "SV.S",
+    "LV.Q",
+    "SV.Q",
+    "VWB.Q",
+    "LVL.Q",
+    "LVR.Q",
+    "SVL.Q",
+    "SVR.Q",
+    "MFV",
+    "MFVC",
+    "MTV",
+    "MTVC",
+    "VMFVC",
+    "VMTVC",
+    "BVF",
+    "BVT",
+    "BVFL",
+    "BVTL",
+    "VPFXS",
+    "VPFXT",
+    "VPFXD",
+    "VIIM",
+    "VFIM",
+    "VSYNC",
+    "VADD",
+    "VSUB",
+    "VDIV",
+    "VMUL",
+    "VDOT",
+    "VSCL",
+    "VHDP",
+    "VCRS",
+    "VDET",
+    "VCMP",
+    "VMIN",
+    "VMAX",
+    "VSCMP",
+    "VSGE",
+    "VSLT",
+    "VMOV",
+    "VABS",
+    "VNEG",
+    "VIDT",
+    "VSAT0",
+    "VSAT1",
+    "VZERO",
+    "VONE",
+    "VSGN",
+    "VFAD",
+    "VAVG",
+    "VCST",
+    "VCMOV",
+    "VCRSP",
     "MFC1",
     "CFC1",
     "MTC1",
@@ -418,6 +580,60 @@ pub(crate) const NAMES: &[&str] = &[
 /// Every encoding with its fixed bits and template class, in the
 /// model's decode order.
 pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
+    (Encoding::LvS, 0xfc000000, 0xc8000000, "ldst"),
+    (Encoding::SvS, 0xfc000000, 0xe8000000, "ldst"),
+    (Encoding::LvQ, 0xfc000002, 0xd8000000, "ldst"),
+    (Encoding::SvQ, 0xfc000002, 0xf8000000, "ldst"),
+    (Encoding::VwbQ, 0xfc000002, 0xf8000002, "ldst"),
+    (Encoding::LvlQ, 0xfc000002, 0xd4000000, "ldst"),
+    (Encoding::LvrQ, 0xfc000002, 0xd4000002, "ldst"),
+    (Encoding::SvlQ, 0xfc000002, 0xf4000000, "ldst"),
+    (Encoding::SvrQ, 0xfc000002, 0xf4000002, "ldst"),
+    (Encoding::Mfv, 0xffe0ff80, 0x48600000, "cop2"),
+    (Encoding::Mfvc, 0xffe0ff80, 0x48600080, "cop2"),
+    (Encoding::Mtv, 0xffe0ff80, 0x48e00000, "cop2"),
+    (Encoding::Mtvc, 0xffe0ff80, 0x48e00080, "cop2"),
+    (Encoding::Vmfvc, 0xffff0080, 0xd0500000, "cop2"),
+    (Encoding::Vmtvc, 0xffff8000, 0xd0510000, "cop2"),
+    (Encoding::Bvf, 0xffe30000, 0x49000000, "branch"),
+    (Encoding::Bvt, 0xffe30000, 0x49010000, "branch"),
+    (Encoding::Bvfl, 0xffe30000, 0x49020000, "branch"),
+    (Encoding::Bvtl, 0xffe30000, 0x49030000, "branch"),
+    (Encoding::Vpfxs, 0xff000000, 0xdc000000, "cop2"),
+    (Encoding::Vpfxt, 0xff000000, 0xdd000000, "cop2"),
+    (Encoding::Vpfxd, 0xff000000, 0xde000000, "cop2"),
+    (Encoding::Viim, 0xff800000, 0xdf000000, "cop2"),
+    (Encoding::Vfim, 0xff800000, 0xdf800000, "cop2"),
+    (Encoding::Vsync, 0xffff0000, 0xffff0000, "cop2"),
+    (Encoding::Vadd, 0xff800000, 0x60000000, "cop2"),
+    (Encoding::Vsub, 0xff800000, 0x60800000, "cop2"),
+    (Encoding::Vdiv, 0xff800000, 0x63800000, "cop2"),
+    (Encoding::Vmul, 0xff800000, 0x64000000, "cop2"),
+    (Encoding::Vdot, 0xff800000, 0x64800000, "cop2"),
+    (Encoding::Vscl, 0xff800000, 0x65000000, "cop2"),
+    (Encoding::Vhdp, 0xff800000, 0x66000000, "cop2"),
+    (Encoding::Vcrs, 0xff808080, 0x66808000, "cop2"),
+    (Encoding::Vdet, 0xff808080, 0x67000080, "cop2"),
+    (Encoding::Vcmp, 0xff800070, 0x6c000000, "cop2"),
+    (Encoding::Vmin, 0xff800000, 0x6d000000, "cop2"),
+    (Encoding::Vmax, 0xff800000, 0x6d800000, "cop2"),
+    (Encoding::Vscmp, 0xff800000, 0x6e800000, "cop2"),
+    (Encoding::Vsge, 0xff800000, 0x6f000000, "cop2"),
+    (Encoding::Vslt, 0xff800000, 0x6f800000, "cop2"),
+    (Encoding::Vmov, 0xffff0000, 0xd0000000, "cop2"),
+    (Encoding::Vabs, 0xffff0000, 0xd0010000, "cop2"),
+    (Encoding::Vneg, 0xffff0000, 0xd0020000, "cop2"),
+    (Encoding::Vidt, 0xffff7f00, 0xd0030000, "cop2"),
+    (Encoding::Vsat0, 0xffff0000, 0xd0040000, "cop2"),
+    (Encoding::Vsat1, 0xffff0000, 0xd0050000, "cop2"),
+    (Encoding::Vzero, 0xffff7f00, 0xd0060000, "cop2"),
+    (Encoding::Vone, 0xffff7f00, 0xd0070000, "cop2"),
+    (Encoding::Vsgn, 0xffff0000, 0xd04a0000, "cop2"),
+    (Encoding::Vfad, 0xffff0000, 0xd0460000, "cop2"),
+    (Encoding::Vavg, 0xffff0000, 0xd0470000, "cop2"),
+    (Encoding::Vcst, 0xffe07f00, 0xd0600000, "cop2"),
+    (Encoding::Vcmov, 0xfff00000, 0xd2a00000, "cop2"),
+    (Encoding::Vcrsp, 0xff808080, 0xf2808000, "cop2"),
     (Encoding::Mfc1, 0xffe007ff, 0x44000000, "cop1"),
     (Encoding::Cfc1, 0xffe007ff, 0x44400000, "cop1"),
     (Encoding::Mtc1, 0xffe007ff, 0x44800000, "cop1"),
