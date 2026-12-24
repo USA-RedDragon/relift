@@ -168,6 +168,14 @@ in `<cache>/sdk/appimage-runtime/<tag>/<arch>`. Later builds use the same
 verified cached file without network access. For an offline machine, copy
 the matching `runtime-<arch>` asset to that cache path as `<arch>`.
 
+`RELIFT_APPIMAGE_RUNTIME` names a local copy instead: a `runtime-<arch>` file,
+or a folder holding it (the output of `scripts/toolchain/appimage-runtime`,
+or the release assets). It is the way to package before the release is
+published, or on a machine with no network. The file must have the same
+pinned SHA-256 as a download, or the build fails and nothing is cached; one
+that matches is copied into the cache path above like a download, and no
+download is tried. It takes effect even with `RELIFT_APPIMAGE_CACHE_ONLY=1`.
+
 The stub is separate from the application and statically links libraries,
 including LGPL-2.1 libfuse. `usr/share/licenses/<game>/appimage-runtime-NOTICES.txt`
 carries their full license texts and the source offer. The

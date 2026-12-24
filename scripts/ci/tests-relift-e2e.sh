@@ -51,6 +51,11 @@ if [ ${#all[@]} -eq 0 ]; then
   done
 fi
 
+if [ -n "${RELIFT_APPIMAGE_RUNTIME:-}" ]; then
+  [ -e "$RELIFT_APPIMAGE_RUNTIME" ] || { echo "RELIFT_APPIMAGE_RUNTIME $RELIFT_APPIMAGE_RUNTIME does not exist" >&2; exit 1; }
+  export RELIFT_APPIMAGE_RUNTIME
+fi
+
 # The WebAssembly GPU test links the pinned wgpu-native release.
 if [ "${1:-all}" = wasm ] && [ -z "${RELIFT_WGPU_NATIVE:-}" ]; then
   RELIFT_WGPU_NATIVE=$(wgpu_native_lib)

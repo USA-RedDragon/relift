@@ -32,6 +32,7 @@ fn local_original_is_verified_without_modifying_the_project() {
             .arg(&original)
             .args(["build", "--package.appimage", policy])
             .env("RELIFT_APPIMAGE_CACHE_ONLY", "1")
+            .env_remove("RELIFT_APPIMAGE_RUNTIME")
             .args(["--toolchain.appimagetool", "appimagetool"])
             .output()
             .unwrap()

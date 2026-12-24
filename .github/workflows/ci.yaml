@@ -581,8 +581,41 @@ jobs:
         if: cancelled()
         run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
+  appimage-runtime-local:
+    name: AppImage runtime for the tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore the built runtime
+        id: runtime-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/appimage-runtime
+          key: appimage-runtime-built-${{ hashFiles('scripts/toolchain/appimage-runtime/**', 'relift/licenses/appimage-runtime/**') }}
+
+      - name: Build both pinned runtimes from the recipe
+        if: steps.runtime-cache.outputs.cache-hit != 'true'
+        run: bash scripts/toolchain/appimage-runtime/verify.sh "$RUNNER_TEMP/appimage-runtime"
+
+      - name: Check them against the pins
+        run: python3 -IB scripts/ci/appimage_runtime_files.py --check-stage "$RUNNER_TEMP/appimage-runtime"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: appimage-runtime-local
+          path: |
+            ${{ runner.temp }}/appimage-runtime/runtime-x86_64
+            ${{ runner.temp }}/appimage-runtime/runtime-aarch64
+          if-no-files-found: error
+          compression-level: 0
+
   tests-relift-e2e:
     name: end-to-end tests of relift (${{ matrix.part }})
+    needs: [appimage-runtime-local]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -657,8 +690,15 @@ jobs:
         if: matrix.part == 'wasm' || matrix.part == 'rest'
         uses: ./.github/actions/install-zig
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: appimage-runtime-local
+          path: ${{ runner.temp }}/appimage-runtime
+
       - name: end-to-end tests of relift
         run: scripts/ci/tests-relift-e2e.sh ${{ matrix.part }}
+        env:
+          RELIFT_APPIMAGE_RUNTIME: ${{ runner.temp }}/appimage-runtime
 
       - name: Keep a cancelled job's partial build out of the Rust cache
         if: cancelled()

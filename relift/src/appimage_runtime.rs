@@ -275,20 +275,92 @@ pub fn ensure(cache_root: &Path, arch: &str) -> Result<PathBuf, BoxError> {
             "no AppImage runtime is pinned for {arch}; package.appimage=never skips the AppImage"
         )
     })?;
+    let mirror = std::env::var("RELIFT_MIRROR_BASE").ok();
+    resolve(
+        cache_root,
+        arch,
+        want,
+        &Origin {
+            local: std::env::var_os("RELIFT_APPIMAGE_RUNTIME").map(PathBuf::from),
+            cache_only: std::env::var_os("RELIFT_APPIMAGE_CACHE_ONLY").is_some(),
+            mirror: mirror.as_deref().or(option_env!("MIRROR_BASE")),
+        },
+    )
+}
+
+/// Where `ensure` may get a runtime that is not in the cache.
+struct Origin<'a> {
+    local: Option<PathBuf>,
+    cache_only: bool,
+    mirror: Option<&'a str>,
+}
+
+fn resolve(
+    cache_root: &Path,
+    arch: &str,
+    want: &str,
+    origin: &Origin<'_>,
+) -> Result<PathBuf, BoxError> {
+    if let Some(local) = &origin.local {
+        return ensure_local(cache_root, arch, local, want);
+    }
     if let Some(runtime) = cached(cache_root, arch) {
         return Ok(runtime);
     }
-    let dest = path(cache_root, arch);
-    if std::env::var_os("RELIFT_APPIMAGE_CACHE_ONLY").is_some() {
+    acquire(&path(cache_root, arch), arch, want, origin)
+}
+
+/// The runtime of an explicit local source (`RELIFT_APPIMAGE_RUNTIME`): the
+/// file itself, or a folder holding `runtime-<arch>`. It must have the
+/// pinned hash, exactly as a download must, and is copied into the cache the
+/// way a download is, so later builds find it there.
+fn ensure_local(
+    cache_root: &Path,
+    arch: &str,
+    local: &Path,
+    want: &str,
+) -> Result<PathBuf, BoxError> {
+    let file = if local.is_dir() {
+        local.join(format!("runtime-{arch}"))
+    } else {
+        local.to_path_buf()
+    };
+    if !matches(&file, want) {
         return Err(format!(
-            "AppImage runtime not cached. Download {} to {} (SHA-256 {want}) or select Executable only.",
+            "RELIFT_APPIMAGE_RUNTIME: {} is not the pinned AppImage runtime for {arch} (SHA-256 {want})",
+            file.display()
+        )
+        .into());
+    }
+    let dest = path(cache_root, arch);
+    if matches(&dest, want) {
+        return Ok(dest);
+    }
+    let dir = dest.parent().ok_or("the runtime has no folder")?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let part = dir.join(format!(".part-{}", unique()));
+    let placed = download(&format!("file://{}", file.display()), &part).and_then(|()| {
+        if matches(&part, want) {
+            std::fs::rename(&part, &dest).map_err(|e| e.to_string())
+        } else {
+            Err(format!("{} changed while it was copied", file.display()))
+        }
+    });
+    if let Err(error) = placed {
+        let _ = std::fs::remove_file(&part);
+        return Err(format!("RELIFT_APPIMAGE_RUNTIME: {error}").into());
+    }
+    Ok(dest)
+}
+
+fn acquire(dest: &Path, arch: &str, want: &str, origin: &Origin<'_>) -> Result<PathBuf, BoxError> {
+    if origin.cache_only {
+        return Err(format!(
+            "AppImage runtime not cached. Download {} to {} (SHA-256 {want}), point RELIFT_APPIMAGE_RUNTIME at a copy, or select Executable only.",
             url(arch), dest.display()
         ).into());
     }
-    let mirror = std::env::var("RELIFT_MIRROR_BASE").ok();
-    let mirror = mirror.as_deref().or(option_env!("MIRROR_BASE"));
-    let urls = sources(arch, mirror);
-    fetch_once(&dest, &urls, want)
+    fetch_once(dest, &sources(arch, origin.mirror), want)
 }
 
 fn sources(arch: &str, mirror: Option<&str>) -> Vec<String> {
@@ -335,7 +407,7 @@ fn fetch_once(dest: &Path, urls: &[String], want: &str) -> Result<PathBuf, BoxEr
     }
     Err(format!(
         "the AppImage runtime {TAG} is not in the cache and could not be fetched:\n{}\n\
-         Download it on a machine with network access and put it at {} (SHA-256 {want}), or set package.appimage=never",
+         Download it on a machine with network access and put it at {} (SHA-256 {want}), point RELIFT_APPIMAGE_RUNTIME at a copy of it, or set package.appimage=never",
         errors.join("\n"),
         dest.display()
     ).into())
@@ -493,6 +565,101 @@ mod tests {
             .to_string();
         assert!(e.contains("not in the cache") && e.contains("package.appimage=never"));
         assert!(e.contains(&dest.display().to_string()) && e.contains(ABC));
+    }
+
+    fn origin(local: Option<PathBuf>) -> Origin<'static> {
+        Origin {
+            local,
+            cache_only: false,
+            mirror: Some("https://127.0.0.1:9"),
+        }
+    }
+
+    fn pinned_runtime(dir: &Path) -> PathBuf {
+        let file = dir.join("runtime-x86_64");
+        relift_cache::write_if_changed(&file, b"abc").unwrap();
+        file
+    }
+
+    #[test]
+    fn a_local_runtime_with_the_wrong_hash_is_rejected() {
+        let d = scratch("local-bad");
+        let bad = d.join("runtime-x86_64");
+        relift_cache::write_if_changed(&bad, b"not the runtime").unwrap();
+        let cache = d.join("cache");
+        let e = ensure_local(&cache, "x86_64", &bad, ABC)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("RELIFT_APPIMAGE_RUNTIME") && e.contains(ABC),
+            "{e}"
+        );
+        assert!(!path(&cache, "x86_64").exists());
+        let e = resolve(&cache, "x86_64", ABC, &origin(Some(bad)))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("RELIFT_APPIMAGE_RUNTIME"), "{e}");
+        assert!(!path(&cache, "x86_64").exists());
+    }
+
+    #[test]
+    fn a_local_runtime_with_the_right_hash_is_cached_without_network() {
+        let d = scratch("local-good");
+        let file = pinned_runtime(&d);
+        let cache = d.join("cache");
+        let got = ensure_local(&cache, "x86_64", &file, ABC).unwrap();
+        assert_eq!(got, path(&cache, "x86_64"));
+        assert_eq!(std::fs::read(&got).unwrap(), b"abc");
+        let folder = got.parent().unwrap();
+        assert_eq!(std::fs::read_dir(folder).unwrap().count(), 1);
+        let again = ensure_local(&cache, "x86_64", &d, ABC).unwrap();
+        assert_eq!(again, got);
+    }
+
+    #[test]
+    fn a_local_folder_supplies_the_runtime_of_each_architecture() {
+        let d = scratch("local-dir");
+        pinned_runtime(&d);
+        let cache = d.join("cache");
+        let got = ensure_local(&cache, "x86_64", &d, ABC).unwrap();
+        assert_eq!(std::fs::read(got).unwrap(), b"abc");
+        let e = ensure_local(&cache, "aarch64", &d, ABC)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("runtime-aarch64"), "{e}");
+    }
+
+    #[test]
+    fn a_local_runtime_is_used_while_every_download_would_fail() {
+        let d = scratch("local-resolve");
+        let file = pinned_runtime(&d);
+        let cache = d.join("cache");
+        let got = resolve(&cache, "x86_64", ABC, &origin(Some(file))).unwrap();
+        assert_eq!(got, path(&cache, "x86_64"));
+        assert_eq!(std::fs::read(&got).unwrap(), b"abc");
+        let e = resolve(&cache, "x86_64", ABC, &origin(None)).map(|p| p == got);
+        assert!(e.unwrap(), "the cached copy serves later builds");
+    }
+
+    #[test]
+    fn a_local_runtime_needs_no_mirror_and_works_under_cache_only() {
+        let d = scratch("local-offline");
+        let file = pinned_runtime(&d);
+        let cache = d.join("cache");
+        let dest = path(&cache, "x86_64");
+        let origin = Origin {
+            local: Some(file),
+            cache_only: true,
+            mirror: Some("https://127.0.0.1:9"),
+        };
+        let none = acquire(&dest, "x86_64", ABC, &origin)
+            .unwrap_err()
+            .to_string();
+        assert!(none.contains("RELIFT_APPIMAGE_RUNTIME"), "{none}");
+        assert!(!dest.exists());
+        let local = origin.local.as_deref().unwrap();
+        assert_eq!(ensure_local(&cache, "x86_64", local, ABC).unwrap(), dest);
+        assert_eq!(std::fs::read(&dest).unwrap(), b"abc");
     }
 
     #[test]
