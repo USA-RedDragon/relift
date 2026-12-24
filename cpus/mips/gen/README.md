@@ -11,6 +11,7 @@ folder. Neither the generator nor the Sail sources are needed to build;
 | Profile | Overlay | Classes |
 |---|---|---|
 | `vr4300` | `vr4300.sail` | `int`, `ldst`, `branch`, `system`, `cop1` |
+| `allegrex` | `allegrex.sail` | `int`, `ldst`, `branch`, `system` |
 | `r3000a` | `r3000a.sail`, `gte.sail` | `int`, `ldst`, `branch`, `system`, `cop2` |
 | `r5900` | `r5900.sail`, `r5900-mmi.sail`, `r5900-fpu.sail`, `vu.sail`, `r5900-cop0.sail` | `int`, `mmi`, `cop1`, `cop2`, `ldst`, `branch`, `system` |
 
@@ -40,6 +41,14 @@ conversions and compares, with the FR=0 and FR=1 register views.
 `mips_run` charges each instruction's cycles beyond its issue cycle through
 the cut `MIPS_Cycles` (`cycles` and `fp_cycles`: the multiplier, the
 divider and the FPU, as ares counts them); the templates call `st.cycles`.
+
+`allegrex.sail` is loaded the same way. It keeps the MIPS I and II integer
+clauses, likely branches, LL, SC, MOVN and MOVZ, drops the 64-bit
+operations, traps, EI, DI and the 3-operand MUL, and adds the Allegrex
+encodings (CLZ, CLO, MIN, MAX, MADD, MADDU, MSUB, MSUBU, ROTR, ROTRV, SEB,
+SEH, WSBH, WSBW, BITREV, EXT, INS, HALT, MFIC, MTIC) as binutils' table
+gives them. SYSCALL, SYSREAD and SYSWRITE are cuts (`MIPS_Syscall`,
+`MIPS_SysRead`, `MIPS_SysWrite`).
 
 `r3000a.sail` is loaded the same way. It keeps the MIPS I clauses (no
 MIPS II or III, no likely branches, no LL and SC, no TLB instructions) and

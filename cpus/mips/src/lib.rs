@@ -6,6 +6,7 @@
 //!
 //! - [`vr4300`]: the Nintendo 64 CPU (MIPS III, `gen/vr4300.sail`). Its
 //!   modules are also at the crate root ([`decode`], [`lift`], [`regs`]).
+//! - [`allegrex`]: the PSP CPU (MIPS32 integer profile, `gen/allegrex.sail`).
 //! - [`r3000a`]: the PlayStation CPU (MIPS I, `gen/r3000a.sail`), a stub
 //!   with the `int` class only.
 //! - [`r5900`]: the PlayStation 2 CPU (MIPS III with 128-bit registers and
@@ -17,6 +18,7 @@
 //! exceptions and the slow paths leave the block through guards before any
 //! effect (see [`lift::rt`]).
 
+pub mod allegrex;
 mod common;
 pub mod r3000a;
 pub mod r5900;

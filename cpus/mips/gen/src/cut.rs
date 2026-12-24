@@ -38,6 +38,9 @@
 //!   each template, and `MIPS_FpUnimpl`, the unimplemented-operation FPE.
 //! - CP0: `MIPS_Random`, `MIPS_Tlb`, `MIPS_Cache` and `MIPS_Cp0Sync`, state
 //!   and effects the runtime owns.
+//! - ALLEGREX: `MIPS_Syscall` (the 20-bit code of SYSCALL), `MIPS_SysRead`
+//!   and `MIPS_SysWrite` (a register of a space the runtime owns: COP0
+//!   registers without a slot, the interrupt controller, HALT).
 //! - CYCLES: `MIPS_Cycles`, the cycles the instruction takes beyond its
 //!   issue cycle (known in each template).
 
@@ -110,6 +113,9 @@ const CUT: &[&str] = &[
     "MIPS_Tlb",
     "MIPS_Cache",
     "MIPS_Cp0Sync",
+    "MIPS_Syscall",
+    "MIPS_SysRead",
+    "MIPS_SysWrite",
     "EE_Cop0Read",
     "EE_Cop0Write",
     "EE_Cpcond0",
@@ -521,6 +527,25 @@ fn cut(g: &mut Gen<'_, Mips>, name: &str, a: &[V]) -> R<Option<V>> {
         "MIPS_Cp0Sync" => {
             let gd = g.gd();
             g.effect(format!("st.cp0_sync(b, {gd});"));
+            V::Unit
+        }
+        "MIPS_Syscall" => {
+            let x = value(g, &a[0])?;
+            let gd = g.gd();
+            g.effect(format!("st.syscall(b, {x}, {gd});"));
+            V::Unit
+        }
+        "MIPS_SysRead" => {
+            let space = concrete(&a[0], "system register space")?;
+            let rd = value(g, &a[1])?;
+            g.dy(K::Bits(32), format!("st.sys_read(b, {space}, {rd})"))
+        }
+        "MIPS_SysWrite" => {
+            let space = concrete(&a[0], "system register space")?;
+            let rd = value(g, &a[1])?;
+            let x = value(g, &a[2])?;
+            let gd = g.gd();
+            g.effect(format!("st.sys_write(b, {space}, {rd}, {x}, {gd});"));
             V::Unit
         }
         "EE_Cop0Read" => {

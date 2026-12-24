@@ -4,7 +4,7 @@
 //! cut checks register names against, and the Rust paths of the generated
 //! files.
 
-use relift_cpu_mips::{r3000a, r5900, vr4300};
+use relift_cpu_mips::{allegrex, r3000a, r5900, vr4300};
 
 /// A mnemonic table: by AST constructor and in clause order, the
 /// mnemonic of every decode clause, with the class of its template.
@@ -57,9 +57,19 @@ pub static R5900: Profile = Profile {
     has_slot: |n| r5900::regs::slot(n).is_some(),
 };
 
+/// The Allegrex (PlayStation Portable CPU).
+pub static ALLEGREX: Profile = Profile {
+    name: "allegrex",
+    title: "Allegrex",
+    module: "crate::allegrex",
+    classes: &["int", "ldst", "branch", "system"],
+    mnemonics: ALLEGREX_MNEMONICS,
+    has_slot: |n| allegrex::regs::slot(n).is_some(),
+};
+
 /// The profile named `name`.
 pub fn by_name(name: &str) -> Option<&'static Profile> {
-    [&VR4300, &R3000A, &R5900]
+    [&VR4300, &R3000A, &R5900, &ALLEGREX]
         .into_iter()
         .find(|p| p.name == name)
 }
@@ -509,4 +519,89 @@ const R5900_MNEMONICS: Mnemonics = &[
         ],
         "cop2",
     ),
+];
+
+/// The Allegrex table: MIPS II without the traps, the TLB and the 64-bit
+/// operations, plus MOVN and MOVZ, LL and SC, and the Allegrex's own
+/// encodings (`allegrex.sail`). The FPU and the VFPU are later stages.
+const ALLEGREX_MNEMONICS: Mnemonics = &[
+    ("ADD", &["ADD"], "int"),
+    ("ADDI", &["ADDI"], "int"),
+    ("ADDU", &["ADDU"], "int"),
+    ("ADDIU", &["ADDIU"], "int"),
+    ("SUB", &["SUB"], "int"),
+    ("SUBU", &["SUBU"], "int"),
+    ("AND", &["AND"], "int"),
+    ("ANDI", &["ANDI"], "int"),
+    ("OR", &["OR"], "int"),
+    ("ORI", &["ORI"], "int"),
+    ("NOR", &["NOR"], "int"),
+    ("XOR", &["XOR"], "int"),
+    ("XORI", &["XORI"], "int"),
+    ("LUI", &["LUI"], "int"),
+    ("SLL", &["SLL"], "int"),
+    ("SLLV", &["SLLV"], "int"),
+    ("SRA", &["SRA"], "int"),
+    ("SRAV", &["SRAV"], "int"),
+    ("SRL", &["SRL"], "int"),
+    ("SRLV", &["SRLV"], "int"),
+    ("SLT", &["SLT"], "int"),
+    ("SLTI", &["SLTI"], "int"),
+    ("SLTU", &["SLTU"], "int"),
+    ("SLTIU", &["SLTIU"], "int"),
+    ("MFHI", &["MFHI"], "int"),
+    ("MFLO", &["MFLO"], "int"),
+    ("MTHI", &["MTHI"], "int"),
+    ("MTLO", &["MTLO"], "int"),
+    ("MULT", &["MULT"], "int"),
+    ("MULTU", &["MULTU"], "int"),
+    ("DIV", &["DIV"], "int"),
+    ("DIVU", &["DIVU"], "int"),
+    ("MOVN", &["MOVN"], "int"),
+    ("MOVZ", &["MOVZ"], "int"),
+    ("AL_CLZ", &["CLZ"], "int"),
+    ("AL_CLO", &["CLO"], "int"),
+    ("AL_MAX", &["MAX"], "int"),
+    ("AL_MIN", &["MIN"], "int"),
+    ("AL_MADD", &["MADD"], "int"),
+    ("AL_MADDU", &["MADDU"], "int"),
+    ("AL_MSUB", &["MSUB"], "int"),
+    ("AL_MSUBU", &["MSUBU"], "int"),
+    ("AL_ROTR", &["ROTR"], "int"),
+    ("AL_ROTRV", &["ROTRV"], "int"),
+    ("AL_SEB", &["SEB"], "int"),
+    ("AL_SEH", &["SEH"], "int"),
+    ("AL_WSBH", &["WSBH"], "int"),
+    ("AL_WSBW", &["WSBW"], "int"),
+    ("AL_BITREV", &["BITREV"], "int"),
+    ("AL_EXT", &["EXT"], "int"),
+    ("AL_INS", &["INS"], "int"),
+    ("J", &["J"], "branch"),
+    ("JAL", &["JAL"], "branch"),
+    ("JR", &["JR"], "branch"),
+    ("JALR", &["JALR"], "branch"),
+    ("BEQ", &["BEQ", "BEQL", "BNE", "BNEL"], "branch"),
+    (
+        "BCMPZ",
+        &[
+            "BLTZ", "BLTZAL", "BLTZL", "BLTZALL", "BGEZ", "BGEZAL", "BGEZL", "BGEZALL", "BGTZ",
+            "BGTZL", "BLEZ", "BLEZL",
+        ],
+        "branch",
+    ),
+    ("Load", &["LB", "LBU", "LH", "LHU", "LW", "LL"], "ldst"),
+    ("Store", &["SB", "SH", "SW", "SC"], "ldst"),
+    ("LWL", &["LWL"], "ldst"),
+    ("LWR", &["LWR"], "ldst"),
+    ("SWL", &["SWL"], "ldst"),
+    ("SWR", &["SWR"], "ldst"),
+    ("AL_SYSCALL", &["SYSCALL"], "system"),
+    ("BREAK", &["BREAK"], "system"),
+    ("CACHE", &["CACHE"], "system"),
+    ("SYNC", &["SYNC"], "system"),
+    ("AL_MFC0", &["MFC0"], "system"),
+    ("AL_MTC0", &["MTC0"], "system"),
+    ("AL_HALT", &["HALT"], "system"),
+    ("AL_MFIC", &["MFIC"], "system"),
+    ("AL_MTIC", &["MTIC"], "system"),
 ];
