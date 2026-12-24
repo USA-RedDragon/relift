@@ -393,7 +393,7 @@ TEST(dirty_take_then_copy_never_misses_a_store_with_linger)
     race_rule(RL_DIRTY_LINGER);
 }
 
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(__linux__)
 static int asks_huge_pages(const void *p)
 {
     FILE *f = fopen("/proc/self/smaps", "r");
@@ -415,14 +415,23 @@ static int asks_huge_pages(const void *p)
     return result;
 }
 
-TEST(guest_space_huge_page_advice_survives_discard)
+TEST(guest_space_never_asks_for_huge_pages_that_faults_compact)
 {
     rl_vm vm;
     CHECK_EQ(boot(&vm, true, 36), 0);
-    CHECK_EQ(asks_huge_pages(vm.base + 0x300000), 1);
-    CHECK_EQ(asks_huge_pages(vm.dirty), 1);
+    CHECK_EQ(asks_huge_pages(vm.base + 0x300000), 0);
+    CHECK_EQ(asks_huge_pages(vm.dirty), 0);
     CHECK_EQ(rl_vm_set(&vm, 0x200000, 0x400000, RL_VM_R | RL_VM_W, 0, RL_VM_DISCARD), 0);
-    CHECK_EQ(asks_huge_pages(vm.base + 0x300000), 1);
+    CHECK_EQ(asks_huge_pages(vm.base + 0x300000), 0);
+    vm.base[0x300000] = 1;
+    CHECK_EQ(asks_huge_pages(vm.base + 0x300000), 0);
+    CHECK_EQ(rl_vm_set(&vm, 0x200000, 0x400000, RL_VM_NONE, 0, RL_VM_DISCARD), 0);
+    CHECK_EQ(asks_huge_pages(vm.base + 0x300000), 0);
     rl_vm_destroy(&vm);
+}
+#else
+TEST(guest_space_never_asks_for_huge_pages_that_faults_compact)
+{
+    t_skip("needs Linux /proc/self/smaps VmFlags to see madvise(MADV_HUGEPAGE)");
 }
 #endif

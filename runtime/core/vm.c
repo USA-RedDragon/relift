@@ -43,28 +43,13 @@
 #include <mach/mach.h>
 #endif
 
-#if !defined(_WIN32)
-static void os_advise_huge(void *p, uint64_t len)
-{
-#if defined(MADV_HUGEPAGE)
-    (void)madvise(p, len, MADV_HUGEPAGE);
-#else
-    (void)p;
-    (void)len;
-#endif
-}
-#endif
-
 #if defined(_WIN32)
 #include "vm_win.h"
 #else
 static void *os_reserve(uint64_t len)
 {
     void *p = mmap(NULL, len, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-    if (p == MAP_FAILED)
-        return NULL;
-    os_advise_huge(p, len);
-    return p;
+    return p == MAP_FAILED ? NULL : p;
 }
 
 #if defined(RL_NATIVE_EXEC)
@@ -102,10 +87,7 @@ static int os_protect(void *p, uint64_t len, int prot, uint64_t granule)
 
 static int os_decommit(void *p, uint64_t len)
 {
-    if (mmap(p, len, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0) == MAP_FAILED)
-        return -1;
-    os_advise_huge(p, len);
-    return 0;
+    return mmap(p, len, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0) == MAP_FAILED ? -1 : 0;
 }
 #endif
 
