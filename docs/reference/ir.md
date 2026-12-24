@@ -690,8 +690,9 @@ block 0x1008 len 4 regs arm64
   v2:i128 = const 0x3f
   v3:i128 = and v1, v2
   v4:i64 = get x1
-  v5:i64 = shl v4, v3
-  set x0, v5
+  v5:i64 = extract v3, 0
+  v6:i64 = shl v4, v5
+  set x0, v6
   exit jump 0x100c
 ```
 <!-- /docgen:output -->
@@ -736,19 +737,21 @@ block 0x1000 len 4 regs arm64
 block 0x1004 len 4 regs arm64
   v0:i64 = get x1
   v1:i128 = const 0x4
-  v2:i64 = lshr v0, v1
-  v3:i128 = const 0x3c
-  v4:i64 = shl v0, v3
-  v5:i64 = or v2, v4
-  v6:i64 = const 0xf0000000000000ff
-  v7:i64 = and v5, v6
-  v8:i64 = const 0x0
-  v9:i64 = or v8, v7
-  v10:i64 = const 0xff
-  v11:i64 = and v9, v10
-  v12:i64 = const 0x0
-  v13:i64 = or v12, v11
-  set x0, v13
+  v2:i64 = extract v1, 0
+  v3:i64 = lshr v0, v2
+  v4:i128 = const 0x3c
+  v5:i64 = extract v4, 0
+  v6:i64 = shl v0, v5
+  v7:i64 = or v3, v6
+  v8:i64 = const 0xf0000000000000ff
+  v9:i64 = and v7, v8
+  v10:i64 = const 0x0
+  v11:i64 = or v10, v9
+  v12:i64 = const 0xff
+  v13:i64 = and v11, v12
+  v14:i64 = const 0x0
+  v15:i64 = or v14, v13
+  set x0, v15
   exit jump 0x1008
 ; 0x1008 93c12020 EXTR_64_extract
 block 0x1008 len 4 regs arm64
