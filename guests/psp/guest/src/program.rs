@@ -22,7 +22,7 @@ use std::fmt::{self, Write as _};
 use relift_analyze::{Analysis, EntryKind, Insn, discover};
 use relift_emit::{File, Head, Options, Output};
 use relift_guest::{Module, Root, RootKind, Section, SectionKind};
-use relift_psp_formats::{Elf, Error as FormatError, Kind};
+use relift_psp_formats::{Elf, Error as FormatError, Kind, Pbp};
 
 use crate::frontend::{Allegrex, Stub, io_map};
 use crate::hle;
@@ -92,14 +92,27 @@ fn stop(file: &str) -> impl Fn(FormatError) -> Stop + '_ {
 }
 
 impl Program {
-    /// Loads the decrypted ELF or PRX module `bytes`, read from `file`.
+    /// Loads the decrypted ELF or PRX module `bytes`, read from `file`, or
+    /// the `DATA.PSP` of an `EBOOT.PBP`.
     ///
     /// # Errors
     ///
     /// A stop report naming `file`: an encrypted (`~PSP`) or wrapped
-    /// (`~SCE`) executable, or a file that is not a PSP module.
+    /// (`~SCE`) executable, a PBP without `DATA.PSP`, or a file that is not
+    /// a PSP module.
     pub fn load(file: &str, bytes: &[u8]) -> Result<Program, Stop> {
         let s = stop(file);
+        let bytes = if bytes.starts_with(b"\0PBP") {
+            let pbp = Pbp::parse(bytes).map_err(&s)?;
+            pbp.check_plain().map_err(&s)?;
+            let data = pbp.data_psp();
+            if data.is_empty() {
+                return Err(s(FormatError::Invalid("the PBP has no DATA.PSP")));
+            }
+            data
+        } else {
+            bytes
+        };
         let elf = Elf::parse(bytes).map_err(&s)?;
         let prx = elf.kind == Kind::Prx;
         let delta = if prx { PRX_BASE } else { 0 };
@@ -449,5 +462,30 @@ mod tests {
         let e = Program::load("EBOOT.PBP", &bytes).expect_err("refused");
         assert_eq!(e.error, FormatError::SceWrapper);
         assert!(e.to_string().starts_with("stop: EBOOT.PBP: "));
+    }
+
+    fn pbp(data: &[u8]) -> Vec<u8> {
+        let mut b = b"\0PBP".to_vec();
+        b.extend_from_slice(&0x0001_0000u32.to_le_bytes());
+        for i in 0..8u32 {
+            let off = 0x28 + if i < 7 { 0 } else { data.len() as u32 };
+            b.extend_from_slice(&off.to_le_bytes());
+        }
+        b.extend_from_slice(data);
+        b
+    }
+
+    #[test]
+    fn a_pbp_with_an_encrypted_data_psp_is_a_stop_report() {
+        let mut data = b"~PSP".to_vec();
+        data.resize(0x150, 0);
+        let e = Program::load("EBOOT.PBP", &pbp(&data)).expect_err("refused");
+        assert_eq!(e.error, FormatError::Encrypted);
+    }
+
+    #[test]
+    fn a_pbp_without_data_psp_is_a_stop_report() {
+        let e = Program::load("EBOOT.PBP", &pbp(&[])).expect_err("refused");
+        assert!(e.to_string().contains("DATA.PSP"), "{e}");
     }
 }
