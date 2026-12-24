@@ -2523,7 +2523,7 @@ const TEXTURE_BANK: u32 = 2;
 
 /// The components each `TEXS` write mask selects, by whether `Rd2` is a
 /// register (Ryujinx's TEXS table, envydis's component names).
-const TEXS_MASKS: [[u8; 8]; 2] = [
+pub(super) const TEXS_MASKS: [[u8; 8]; 2] = [
     [
         0b0001, 0b0010, 0b0100, 0b1000, 0b0011, 0b1001, 0b1010, 0b1100,
     ],
@@ -3675,6 +3675,11 @@ fn s2r(i: &Inst) -> Res {
         );
         p.ops.push(reg(f(i, "Dest")));
         return Ok(p);
+    }
+    match f(i, "SReg") {
+        15 => return Err("S2R SR_ORDERING_TICKET outside a recognised ordered pixel lock"),
+        28 => return Err("S2R SR_AFFINITY outside a recognised ordered pixel lock"),
+        _ => {}
     }
     if !matches!(f(i, "SReg"), WSCALE_XY | WSCALE_Z) {
         if i.enc.op == Op::Cs2r {

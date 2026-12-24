@@ -21,6 +21,8 @@ mod carry;
 mod compare;
 #[path = "census/half.rs"]
 mod half;
+#[path = "census/interlock.rs"]
+mod interlock;
 #[path = "census/sreg.rs"]
 mod sreg;
 #[path = "census/tex.rs"]
@@ -52,7 +54,12 @@ pub fn maxwell(op: Op, src: Src, fields: &[(&str, u64)]) -> u64 {
         .find(|e| (e.op, e.src) == (op, src))
         .expect("an encoding");
     let mut w = e.bits;
-    for &(name, v) in fields.iter().chain(&[("Pred", 7)]) {
+    let guard: &[(&str, u64)] = if e.form.field("Pred").is_some() {
+        &[("Pred", 7)]
+    } else {
+        &[]
+    };
+    for &(name, v) in guard.iter().chain(fields) {
         let f = e.form.field(name).expect("a field");
         for &(shift, mask) in f.parts {
             let v = if f.kind == Kind::Bool && v != 0 {
@@ -113,6 +120,7 @@ fn every_corpus_word_translates() {
         video::cases(),
         compare::cases(),
         carry::cases(),
+        interlock::cases(),
     ]
     .into_iter()
     .flatten()

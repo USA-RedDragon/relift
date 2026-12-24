@@ -15,6 +15,7 @@
 
 mod build;
 pub mod flow;
+pub mod lock;
 pub mod table;
 
 pub use build::Lowered;
@@ -124,12 +125,44 @@ fn program_in(
     mut every: Option<&mut Vec<(Inst, &'static str)>>,
 ) -> Result<Program86, Vec<Stop>> {
     let mut f = flow::flow_at(&p.code, bank, base).map_err(|s| vec![s])?;
+    let mut held = None;
+    let mut refused = None;
+    let patched;
+    let mut bytes: &[u8] = &p.code;
+    if lock::uses_ticket(&p.code, &f) {
+        match lock::plan(p, &f) {
+            Ok(plan) => {
+                patched = lock::without_calls(&p.code, &plan);
+                bytes = &patched;
+                f = flow::flow_at(bytes, bank, base).map_err(|s| vec![s])?;
+                held = Some(plan);
+            }
+            Err(why) => refused = Some(why),
+        }
+    }
+    if let Some(i) = lock::slot_base_read(bytes, &f, &Default::default())
+        && refused.is_none()
+        && p.stage() == relift_gpu_nv::program::Stage::Fragment
+    {
+        let why = "c[0][0x650], the ordered pixel lock's slot base, outside a recognised lock";
+        match every.as_deref_mut() {
+            Some(v) => v.push((i, why)),
+            None => {
+                return Err(vec![Stop {
+                    at: i.at,
+                    op: i.op(),
+                    src: i.enc.src,
+                    reason: why,
+                }]);
+            }
+        }
+    }
     f.cc = Some(relift_gpu_nv::translate::pseudo::CC_C);
-    (f.cc_tests, f.cc_znv) = flow::cc_reads(&p.code, &f.reached);
-    f.dead_preds = flow::dead_predicate_writes(&p.code, &f);
+    (f.cc_tests, f.cc_znv) = flow::cc_reads(bytes, &f.reached);
+    f.dead_preds = flow::dead_predicate_writes(bytes, &f);
     if !f.selected.is_empty() {
         let top = f.selected.values().map(|(d, _)| *d).max();
-        let base = flow::highest_register(&p.code) + 8;
+        let base = flow::highest_register(bytes) + 8;
         if base + top.unwrap_or(0) >= 255 {
             return Err(vec![Stop {
                 at: 0,
@@ -152,7 +185,7 @@ fn program_in(
         }]
     })?;
     let mut n = f.reached.len().max(f.kil_exits.last().map_or(0, |k| k + 1));
-    if !f.dispatch && guarded_cc_exit(&p.code, &f.reached) {
+    if !f.dispatch && guarded_cc_exit(bytes, &f.reached) {
         f.tail_exit = Some(n);
         n += 1;
     }
@@ -161,7 +194,7 @@ fn program_in(
         code[t] = Inst86::new("EXIT");
     }
     let mut out: Vec<Stop> = Vec::new();
-    for s in slots(&p.code) {
+    for s in slots(bytes) {
         let k = flow::index(s.at);
         if !f.reached[k] {
             continue;
@@ -191,6 +224,21 @@ fn program_in(
             f.brx.remove(&k);
             f.brx.insert(site, targets.clone());
             code.push(build::selector_jump(site, reg));
+        }
+        if let Some(why) = refused
+            && i.op() == Op::S2r
+            && matches!(i.get("SReg"), Some(15 | 28))
+        {
+            match every.as_deref_mut() {
+                Some(v) => v.push((i, why)),
+                None if !out.iter().any(|x| x.reason == why) => out.push(Stop {
+                    at: s.at,
+                    op: i.op(),
+                    src: i.enc.src,
+                    reason: why,
+                }),
+                None => {}
+            }
         }
         match lower_in(&i, Some(&f)) {
             Lowered::Exact(branch) if f.calls.contains_key(&k) => {
@@ -226,6 +274,14 @@ fn program_in(
     }
     for &k in &f.kil_exits {
         code[k] = Inst86::new("EXIT");
+    }
+    if let Some(plan) = held {
+        use relift_gpu_nv::translate::pseudo::{MXLOCK, MXLOCK_BEGIN, MXLOCK_END};
+        for (k, m) in [(plan.wait, MXLOCK_BEGIN), (plan.release, MXLOCK_END)] {
+            let mut x = Inst86::new(MXLOCK);
+            x.mods.push(m);
+            code[k] = x;
+        }
     }
     if !out.is_empty() {
         return Err(out);

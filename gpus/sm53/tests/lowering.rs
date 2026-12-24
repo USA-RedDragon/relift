@@ -68,8 +68,16 @@ fn maxwell(op: Op, src: Src, fields: &[(&str, u64)]) -> Inst {
         .find(|e| (e.op, e.src) == (op, src))
         .expect("an encoding");
     let mut w = e.bits;
-    for &(name, v) in fields.iter().chain(&[("Pred", 7)]) {
-        let f = e.form.field(name).expect("a field");
+    let guard: &[(&str, u64)] = if e.form.field("Pred").is_some() {
+        &[("Pred", 7)]
+    } else {
+        &[]
+    };
+    for &(name, v) in guard.iter().chain(fields) {
+        let f = e
+            .form
+            .field(name)
+            .unwrap_or_else(|| panic!("{op:?} {src:?} has no field {name}"));
         for &(shift, mask) in f.parts {
             let v = if f.kind == Kind::Bool && v != 0 {
                 mask
@@ -3186,4 +3194,453 @@ fn f2i_from_f64_reads_the_pair() {
         );
         assert_eq!(sm86_text(&lower(&i)), want, "{:016x}", i.word);
     }
+}
+
+struct Lk {
+    op: Op,
+    src: Src,
+    fields: Vec<(&'static str, u64)>,
+    to: Option<usize>,
+}
+
+fn lk(op: Op, src: Src, fields: &[(&'static str, u64)]) -> Lk {
+    Lk {
+        op,
+        src,
+        fields: fields.to_vec(),
+        to: None,
+    }
+}
+
+fn lk_to(op: Op, to: usize, fields: &[(&'static str, u64)]) -> Lk {
+    Lk {
+        to: Some(to),
+        ..lk(op, Src::None, fields)
+    }
+}
+
+fn lk_word(k: usize, x: &Lk) -> u64 {
+    let offset = relift_gpu_sm53::lower::flow::offset;
+    let mut fields = x.fields.clone();
+    if let Some(t) = x.to {
+        let off = offset(t) as i64 - (offset(k) as i64 + 8);
+        fields.push(("Imm24", (off as u64) & 0xff_ffff));
+    }
+    maxwell(x.op, x.src, &fields).word
+}
+
+fn lk_bytes(code: &[Lk]) -> Vec<u8> {
+    let mut b = 0x1234_5678u32.to_le_bytes().to_vec();
+    b.resize(0x30, 0);
+    let mut sph = [0u32; 20];
+    sph[0] = 2 | (3 << 5) | (5 << 10);
+    sph[18] = 0xf;
+    for w in sph {
+        b.extend(w.to_le_bytes());
+    }
+    let mut words: Vec<u64> = code
+        .iter()
+        .enumerate()
+        .map(|(k, x)| lk_word(k, x))
+        .collect();
+    let k = words.len();
+    words.push(lk_word(k, &lk_to(Op::Bra, k, &[("Ccc", 15)])));
+    while !words.len().is_multiple_of(3) {
+        words.push(maxwell(Op::Nop, Src::None, &[("Ccc", 15)]).word);
+    }
+    for c in words.chunks(3) {
+        b.extend(0u64.to_le_bytes());
+        for w in c {
+            b.extend(w.to_le_bytes());
+        }
+    }
+    b
+}
+
+const LK_SETUP: usize = 9;
+const LK_ELECT: usize = 19;
+const LK_WAIT: usize = 27;
+const LK_RELEASE: usize = 38;
+
+fn lk_ret(guard: Option<(u64, bool)>) -> Lk {
+    let mut f = vec![("Ccc", 15)];
+    if let Some((p, inv)) = guard {
+        f.extend([("Pred", p), ("PredInv", u64::from(inv))]);
+    }
+    lk(Op::Ret, Src::None, &f)
+}
+
+fn lk_mov(d: u64, v: u64) -> Lk {
+    lk(
+        Op::Mov,
+        Src::Imm32,
+        &[("Dest", d), ("Imm32", v), ("QuadMask", 0xf)],
+    )
+}
+
+fn lk_s2r(d: u64, sr: u64) -> Lk {
+    lk(Op::S2r, Src::None, &[("Dest", d), ("SReg", sr)])
+}
+
+fn lk_isetp(p: u64, a: u64, b: u64, cmp: u64) -> Lk {
+    lk(
+        Op::Isetp,
+        Src::Reg,
+        &[
+            ("SrcA", a),
+            ("SrcB", b),
+            ("IComp", cmp),
+            ("SrcPred", 7),
+            ("DestPred", p),
+            ("DestPredInv", 7),
+        ],
+    )
+}
+
+fn lk_load(d: u64, a: u64) -> Lk {
+    lk(
+        Op::Ldg,
+        Src::None,
+        &[
+            ("Dest", d),
+            ("SrcA", a),
+            ("LsSize", 4),
+            ("CacheOp", 1),
+            ("E", 1),
+        ],
+    )
+}
+
+fn lk_shr16(d: u64, a: u64) -> Lk {
+    lk(
+        Op::Shr,
+        Src::Imm,
+        &[("Dest", d), ("SrcA", a), ("Imm20", 0x10), ("M", 1)],
+    )
+}
+
+fn lk_program() -> Vec<Lk> {
+    vec![
+        lk_to(Op::Cal, LK_SETUP, &[("Inc", 1)]),
+        lk_to(Op::Cal, LK_WAIT, &[("Inc", 1)]),
+        lk_mov(9, 0x3f80_0000),
+        lk_to(Op::Cal, LK_RELEASE, &[("Inc", 1)]),
+        lk_mov(0, 0),
+        lk_mov(1, 0),
+        lk_mov(2, 0x3e80_0000),
+        lk_mov(3, 0x3f80_0000),
+        lk(Op::Exit, Src::None, &[("Ccc", 15)]),
+        lk_s2r(1, 15),
+        lk_s2r(2, 28),
+        lk(
+            Op::Lop,
+            Src::Imm32,
+            &[("Dest", 0), ("SrcA", 1), ("Imm32", 0xff)],
+        ),
+        lk(
+            Op::Lop,
+            Src::Imm32,
+            &[("Dest", 10), ("SrcA", 1), ("Imm32", 0xfe00)],
+        ),
+        lk(
+            Op::Bfi,
+            Src::Imm,
+            &[("Dest", 0), ("SrcA", 2), ("Imm20", 0x808), ("SrcC", 0)],
+        ),
+        lk(
+            Op::Iadd,
+            Src::Imm32,
+            &[("Dest", 10), ("SrcA", 10), ("Imm32", 0x200)],
+        ),
+        lk(
+            Op::Iscadd,
+            Src::CBuf,
+            &[
+                ("Dest", 6),
+                ("SrcA", 0),
+                ("CbufOffset", 0x194),
+                ("WriteCC", 1),
+                ("Imm5", 2),
+            ],
+        ),
+        lk_shr16(0, 1),
+        lk(
+            Op::Iadd,
+            Src::CBuf,
+            &[("Dest", 7), ("SrcA", 0xff), ("CbufOffset", 0x195), ("X", 1)],
+        ),
+        lk_ret(None),
+        lk_s2r(2, 19),
+        lk_s2r(3, 0),
+        lk(
+            Op::Lop,
+            Src::Reg,
+            &[
+                ("Dest", 2),
+                ("SrcA", 0xff),
+                ("SrcB", 2),
+                ("DestPred", 7),
+                ("Lop", 3),
+                ("NegB", 1),
+            ],
+        ),
+        lk_isetp(1, 2, 0xff, 5),
+        lk(
+            Op::Vote,
+            Src::None,
+            &[("Dest", 2), ("SrcPred", 1), ("VoteMode", 1), ("VpDest", 7)],
+        ),
+        lk(Op::Flo, Src::Reg, &[("Dest", 2), ("SrcB", 2)]),
+        lk_isetp(1, 2, 3, 2),
+        lk_ret(None),
+        lk_to(Op::Cal, LK_ELECT, &[("Inc", 1)]),
+        lk_ret(Some((1, true))),
+        lk_load(2, 6),
+        lk_shr16(2, 2),
+        lk_isetp(1, 2, 0, 2),
+        lk_ret(Some((1, false))),
+        lk_load(2, 6),
+        lk_shr16(2, 2),
+        lk_isetp(1, 2, 0, 2),
+        lk_to(Op::Bra, 33, &[("Ccc", 15), ("Pred", 1), ("PredInv", 1)]),
+        lk_ret(None),
+        lk_to(Op::Cal, LK_ELECT, &[("Inc", 1)]),
+        lk_ret(Some((1, true))),
+        lk_s2r(0, 19),
+        lk_isetp(0, 0, 0xff, 5),
+        lk(Op::Membar, Src::None, &[("Membar", 3)]),
+        lk_ret(Some((0, false))),
+        lk(
+            Op::Vote,
+            Src::None,
+            &[("Dest", 0), ("SrcPred", 7), ("VpDest", 7)],
+        ),
+        lk_s2r(3, 0),
+        lk(Op::Flo, Src::Reg, &[("Dest", 2), ("SrcB", 0)]),
+        lk(Op::Popc, Src::Reg, &[("Dest", 1), ("SrcB", 0)]),
+        lk_isetp(0, 2, 3, 2),
+        lk(
+            Op::Xmad,
+            Src::Reg,
+            &[("Dest", 3), ("SrcA", 10), ("SrcB", 1), ("SrcC", 0xff)],
+        ),
+        lk(
+            Op::Xmad,
+            Src::Reg,
+            &[
+                ("Dest", 1),
+                ("SrcA", 10),
+                ("SrcB", 1),
+                ("SrcC", 0xff),
+                ("Mrg", 1),
+                ("HiloB", 1),
+            ],
+        ),
+        lk(
+            Op::Xmad,
+            Src::Reg,
+            &[
+                ("Dest", 1),
+                ("SrcA", 10),
+                ("SrcB", 1),
+                ("SrcC", 3),
+                ("HiloA", 1),
+                ("XmadCop", 4),
+                ("Psl", 1),
+                ("HiloB", 1),
+            ],
+        ),
+        lk(
+            Op::Red,
+            Src::None,
+            &[("SrcA", 6), ("SrcB", 1), ("E", 1), ("Pred", 0)],
+        ),
+        lk_ret(None),
+    ]
+}
+
+fn lk_lowered(code: &[Lk]) -> Result<Vec<String>, Vec<String>> {
+    let p = relift_gpu_sm53::Program::parse(&lk_bytes(code)).expect("parses");
+    match relift_gpu_sm53::lower::program(&p) {
+        Ok(l) => Ok(l
+            .code
+            .iter()
+            .map(|d| match d {
+                Ok(i) => i.to_string(),
+                Err(e) => format!("?? {e}"),
+            })
+            .collect()),
+        Err(s) => Err(s.iter().map(|x| x.reason.to_string()).collect()),
+    }
+}
+
+#[test]
+fn ordered_ticket_lock_lowers_to_a_pixel_interlock() {
+    let code = lk_lowered(&lk_program()).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(code[0], "NOP");
+    assert_eq!(code[1], "MXLOCK.BEGIN");
+    assert_eq!(code[3], "MXLOCK.END");
+    assert_eq!(code[8], "EXIT");
+    assert_eq!(code.iter().filter(|c| c.starts_with("MXLOCK")).count(), 2);
+    assert!(code[LK_SETUP..].iter().all(|c| c == "NOP"), "{code:?}");
+}
+
+#[test]
+fn ordered_ticket_lock_lowering_translates_with_the_interlock() {
+    let p = relift_gpu_sm53::Program::parse(&lk_bytes(&lk_program())).expect("parses");
+    let l = relift_gpu_sm53::lower::program(&p).expect("lowers");
+    let s = relift_gpu_nv::translate::translate(&l).unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(s.interface.interlock);
+}
+
+fn lk_refuses(edit: impl FnOnce(&mut Vec<Lk>), what: &str) {
+    let mut code = lk_program();
+    edit(&mut code);
+    match lk_lowered(&code) {
+        Ok(c) => panic!("{what}: lowered {c:?}"),
+        Err(r) => assert!(
+            r.iter().any(|x| x.contains("SR_ORDERING_TICKET")),
+            "{what}: {r:?}"
+        ),
+    }
+}
+
+fn lk_set(code: &mut [Lk], k: usize, name: &'static str, v: u64) {
+    match code[k].fields.iter_mut().find(|(n, _)| *n == name) {
+        Some(f) => f.1 = v,
+        None => code[k].fields.push((name, v)),
+    }
+}
+
+#[test]
+fn ordered_ticket_lock_refuses_every_perturbation() {
+    let nop = || lk(Op::Nop, Src::None, &[("Ccc", 15)]);
+    lk_refuses(|c| lk_set(c, 14, "Imm32", 0x300), "hold step");
+    lk_refuses(|c| lk_set(c, 12, "Imm32", 0xff00), "hold mask");
+    lk_refuses(|c| lk_set(c, 11, "Imm32", 0x7f), "slot mask");
+    lk_refuses(|c| lk_set(c, 13, "Imm20", 0x810), "affinity field");
+    lk_refuses(|c| lk_set(c, 15, "CbufOffset", 0x196), "slot base");
+    lk_refuses(|c| lk_set(c, 17, "CbufOffset", 0x196), "slot base high");
+    lk_refuses(|c| lk_set(c, 15, "Imm5", 3), "slot stride");
+    lk_refuses(|c| lk_set(c, 10, "SReg", 15), "affinity register");
+    lk_refuses(
+        |c| lk_set(c, 31, "SrcB", 1),
+        "wait compares the whole ticket",
+    );
+    lk_refuses(
+        |c| lk_set(c, 35, "SrcB", 1),
+        "loop compares the whole ticket",
+    );
+    lk_refuses(|c| lk_set(c, 33, "SrcA", 8), "loop loads another word");
+    lk_refuses(|c| lk_set(c, 29, "CacheOp", 0), "wait load not .CG");
+    lk_refuses(|c| lk_set(c, 31, "IComp", 5), "wait not equal");
+    lk_refuses(|c| lk_set(c, 52, "SrcA", 8), "release address");
+    lk_refuses(|c| lk_set(c, 52, "SrcB", 3), "release amount");
+    lk_refuses(|c| lk_set(c, 52, "Pred", 1), "release guard");
+    lk_refuses(
+        |c| lk_set(c, 49, "SrcA", 9),
+        "release multiplies another value",
+    );
+    lk_refuses(|c| lk_set(c, 47, "SrcB", 2), "release counts another mask");
+    lk_refuses(|c| c[23] = nop(), "elect without the vote");
+    lk_refuses(|c| lk_set(c, 25, "SrcB", 2), "elect compares another lane");
+    lk_refuses(
+        |c| lk_set(c, 19, "SReg", 0),
+        "elect without the helper test",
+    );
+    lk_refuses(
+        |c| lk_set(c, 43, "PredInv", 1),
+        "release helper test inverted",
+    );
+    lk_refuses(|c| c[42] = nop(), "release without the barrier");
+    lk_refuses(
+        |c| c[2] = lk(Op::Exit, Src::None, &[("Ccc", 15), ("Pred", 0)]),
+        "a guarded exit in the section",
+    );
+    lk_refuses(|c| c.swap(1, 3), "release before wait");
+    lk_refuses(
+        |c| c[2] = lk_to(Op::Cal, LK_SETUP, &[("Inc", 1)]),
+        "the setup called twice",
+    );
+    lk_refuses(|c| c.swap(0, 1), "the wait before the setup");
+    lk_refuses(|c| c[3] = nop(), "no release");
+    lk_refuses(|c| c[2] = lk_mov(6, 0), "address clobbered in the section");
+    lk_refuses(|c| c[2] = lk_mov(10, 0), "hold clobbered in the section");
+    lk_refuses(
+        |c| {
+            c[2] = lk(
+                Op::Mov,
+                Src::Reg,
+                &[("Dest", 9), ("SrcA", 2), ("QuadMask", 0xf)],
+            )
+        },
+        "the section reads a lock temporary",
+    );
+    lk_refuses(
+        |c| {
+            c[4] = lk(
+                Op::Mov,
+                Src::Reg,
+                &[("Dest", 0), ("SrcA", 1), ("QuadMask", 0xf)],
+            )
+        },
+        "the output reads the release's count",
+    );
+    lk_refuses(
+        |c| {
+            c[4] = lk(
+                Op::Sel,
+                Src::Reg,
+                &[("Dest", 0), ("SrcA", 9), ("SrcB", 9), ("SrcPred", 0)],
+            )
+        },
+        "the output reads the release's predicate",
+    );
+    lk_refuses(
+        |c| {
+            c[2] = lk(
+                Op::Mov,
+                Src::CBuf,
+                &[("Dest", 9), ("CbufOffset", 0x194), ("QuadMask", 0xf)],
+            )
+        },
+        "the section reads the slot base",
+    );
+    lk_refuses(
+        |c| c[2] = lk_to(Op::Bra, 4, &[("Ccc", 15), ("Pred", 0)]),
+        "a branch past the release",
+    );
+    lk_refuses(
+        |c| c[2] = lk_to(Op::Cal, LK_ELECT, &[("Inc", 1)]),
+        "the elect called from the section",
+    );
+    lk_refuses(
+        |c| c[2] = lk_to(Op::Cal, LK_WAIT, &[("Inc", 1)]),
+        "a second wait",
+    );
+}
+
+#[test]
+fn ordering_ticket_alone_stays_a_named_stop() {
+    for (sr, name) in [(15, "SR_ORDERING_TICKET"), (28, "SR_AFFINITY")] {
+        match lower(&maxwell(Op::S2r, Src::None, &[("Dest", 2), ("SReg", sr)])) {
+            Lowered::Stop(r) => assert!(r.contains(name), "{r}"),
+            other => panic!("{sr}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn the_lock_slot_base_outside_a_lock_stops() {
+    let mut code = lk_program();
+    for k in [9, 10] {
+        code[k] = lk_mov(9 + k as u64, 0);
+    }
+    code[15] = lk(
+        Op::Mov,
+        Src::CBuf,
+        &[("Dest", 6), ("CbufOffset", 0x194), ("QuadMask", 0xf)],
+    );
+    let r = lk_lowered(&code).expect_err("reads the slot base");
+    assert!(r.iter().any(|x| x.contains("slot base")), "{r:?}");
 }

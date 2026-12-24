@@ -611,7 +611,21 @@ pub fn row(op: Op, src: Src) -> Row {
                        SR_THREAD_KILL (0x13) is S2R SR_THREAD_KILL: all ones in a helper \
                        invocation and zero elsewhere, Ryujinx's ThreadKill \
                        (gl_HelperInvocation, true as -1; 0 outside a fragment program), the \
-                       SPIR-V OpIsHelperInvocationEXT. Other special registers stop",
+                       SPIR-V OpIsHelperInvocationEXT. SR_ORDERING_TICKET (0x0f) and \
+                       SR_AFFINITY (0x1c) lower only inside the whole ordered pixel lock \
+                       lower::lock recognises (setup, lane election, wait, release, each \
+                       instruction and register role checked, the program not reading \
+                       what the lock writes nor the slot base c[0][0x650]): the wait call \
+                       becomes MXLOCK.BEGIN and the release call MXLOCK.END, an ordered \
+                       pixel interlock (PixelInterlockOrderedEXT, or the runtime's ordered \
+                       non-overlapping sub-draws), which gives the section what the lock \
+                       gives it: one invocation of a pixel at a time, in primitive order. \
+                       Not bit-exact: the lock's slot words (the driver's array at \
+                       c[0][0x650]) no longer count. The runtime fills that bank word with 0 \
+                       and keeps no such array, and a program that reads c[0][0x650] or \
+                       c[0][0x654] outside a recognised lock stops, so nothing can observe \
+                       the counts. Elsewhere both registers stop by name. Other special \
+                       registers stop",
         },
         (Op::Vote, _) => Row::Exact {
             to: "VOTE",
