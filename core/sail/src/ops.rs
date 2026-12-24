@@ -369,7 +369,8 @@ impl<C: Cpu> Gen<'_, C> {
             }
             _ => return None,
         };
-        let lo = self.slices.get(e).copied()?;
+        let (lo, fw) = self.slices.get(e).copied()?;
+        let w = w.min(fw);
         if lo + w > 64 {
             return None;
         }
@@ -646,8 +647,15 @@ impl<C: Cpu> Gen<'_, C> {
                     if self.is_word(e) {
                         return Ok(self.word_bits(l, w));
                     }
-                    if let Some(off) = self.slices.get(e).copied() {
-                        return Ok(self.word_bits(off + l, w));
+                    if let Some((off, fw)) = self.slices.get(e).copied() {
+                        if l >= fw {
+                            return Ok(V::Bits(w, 0));
+                        }
+                        if l + w <= fw {
+                            return Ok(self.word_bits(off + l, w));
+                        }
+                        let v = self.word_bits(off + l, fw - l);
+                        return self.extend(&v, w, false);
                     }
                     if l == 0 && w == aw {
                         a.clone()
@@ -760,7 +768,8 @@ impl<C: Cpu> Gen<'_, C> {
             return Ok(V::Bits(w, (x << wl) | y));
         }
         if let (V::Bits(_, x), V::S(_, e, _)) = (&hi, &lo)
-            && let Some(off) = self.slices.get(e).copied()
+            && let Some((off, fw)) = self.slices.get(e).copied()
+            && fw == wl
             && off + w <= 64
         {
             let m = (mask(wh) as u64) << (off + wl);

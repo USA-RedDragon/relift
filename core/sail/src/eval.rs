@@ -252,9 +252,11 @@ pub struct Gen<'m, C: Cpu> {
     /// the shared helpers of [`crate::outline`] only.
     pub(crate) roll: bool,
     /// Static locals that are a slice of the instruction word, with the
-    /// word bit of their bit 0: an extract of one reads only the bits it
-    /// covers, so a split asks for exactly those.
-    pub slices: HashMap<Rc<str>, u32>,
+    /// word bit of their bit 0 and the slice's own width: an extract of one
+    /// reads only the bits it covers, so a split asks for exactly those. A
+    /// zero extension keeps the name, so the local's bits from that width
+    /// up are zero and never the word's.
+    pub slices: HashMap<Rc<str>, (u32, u32)>,
 }
 
 impl<'m, C: Cpu> Gen<'m, C> {
@@ -328,7 +330,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
         );
         let v = self.st(K::Bits(w), e, m & !self.known);
         if let V::S(_, n, _) = &v {
-            self.slices.insert(n.clone(), lo);
+            self.slices.insert(n.clone(), (lo, w));
         }
         v
     }
@@ -2081,7 +2083,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
             BTreeSet<&'static str>,
             Vec<Vec<(Guard, V)>>,
             Guard,
-            HashMap<Rc<str>, u32>,
+            HashMap<Rc<str>, (u32, u32)>,
         );
         let restore = |g: &mut Self, s: &Snap| {
             g.out.truncate(s.0);
