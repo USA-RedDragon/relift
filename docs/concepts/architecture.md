@@ -65,9 +65,11 @@ list of hard rules; read it before changing anything.
   (from AARCHMRS) and `cpus/arm64/src/lift/sail/generated/*.rs` (from sail-arm,
   one file per instruction class, `linguist-generated` in `.gitattributes`)
   `cpus/sm83/src/lift/sail/generated.rs` (from our SM83 Sail model) and
-  `cpus/z80/src/lift/generated.rs` (from our Z80 Sail model) are
+  `cpus/z80/src/lift/generated.rs` (from our Z80 Sail model) and
+  `cpus/tlcs900h/src/lift/generated.rs` (from our TLCS-900/H Sail model) are
   never edited by hand; `cpus/arm64/gen/README.md`,
-  `cpus/sm83/gen/README.md` and `cpus/z80/gen/README.md` say how to regenerate them, and their notices sit next to the crate manifest. CI's
+  `cpus/sm83/gen/README.md`, `cpus/z80/gen/README.md` and
+  `cpus/tlcs900h/gen/README.md` say how to regenerate them, and their notices sit next to the crate manifest. CI's
   `generated templates are current` job fetches the pinned Sail files,
   reruns both generators and fails on any difference. A form joins
   `cpus/arm64/gen/forms.txt` only after `relift-check forms` passes it and its
@@ -275,6 +277,8 @@ each choice.
 | `relift-cpu-sm83-gen` | `cpus/sm83/gen` | bin | `relift-cpu-sm83`, `relift-sail` | Generates the SM83 lifting templates (`cpus/sm83/src/lift/sail/generated.rs`) from our Sail model `cpus/sm83/sail/sm83.sail`: the SM83 cut and `Form` over `relift-sail`; run by hand, linked by nothing | 3 |
 | `relift-cpu-spu` | `cpus/spu` | lib | `relift-ir` | Cell SPU decoder and lifter to `relift-ir` over templates generated from relift's Sail model of the SPU ISA (memory, constant, integer, logical, shift and rotate classes); no guest uses it yet | 2 |
 | `relift-cpu-spu-gen` | `cpus/spu/gen` | bin | `relift-cpu-spu`, `relift-sail` | Generates the SPU decode table and lifting templates from `cpus/spu/sail` (relift's own Sail model of the SPU ISA): the SPU cut and `Form` over `relift-sail`; run by hand, linked by nothing | 3 |
+| `relift-cpu-tlcs900h` | `cpus/tlcs900h` | lib | `relift-guest`, `relift-ir` | TLCS-900/H decoder, lifter to `relift-ir` over the templates generated from the TLCS-900/H Sail model (every page by operand size, the register banks, the interrupt entries and the clock and width of every bus access) and the `Frontend` for the C emitter; no guest uses it yet | 2 |
+| `relift-cpu-tlcs900h-gen` | `cpus/tlcs900h/gen` | bin | `relift-cpu-tlcs900h`, `relift-sail` | Generates the TLCS-900/H lifting templates (`cpus/tlcs900h/src/lift/generated.rs`) from our Sail model `cpus/tlcs900h/sail/tlcs900h.sail`: the TLCS-900/H cut and `Form` over `relift-sail`; run by hand, linked by nothing | 3 |
 | `relift-cpu-x86` | `cpus/x86` | lib | `relift-cpu-x86-rt`, `relift-cpu-x86-t32-base-0`, `relift-cpu-x86-t32-base-1`, `relift-cpu-x86-t32-base-2`, `relift-cpu-x86-t32-m0f-0`, `relift-cpu-x86-t32-m0f-1`, `relift-cpu-x86-t32-m0f-2`, `relift-cpu-x86-t32-m0f38-0`, `relift-cpu-x86-t32-m0f3a-0`, `relift-cpu-x86-t32-v0f-0`, `relift-cpu-x86-t32-v0f-1`, `relift-cpu-x86-t32-v0f-2`, `relift-cpu-x86-t32-v0f38-0`, `relift-cpu-x86-t32-v0f38-1`, `relift-cpu-x86-t32-v0f3a-0`, `relift-cpu-x86-t64-base-0`, `relift-cpu-x86-t64-base-1`, `relift-cpu-x86-t64-base-2`, `relift-cpu-x86-t64-base-3`, `relift-cpu-x86-t64-m0f-0`, `relift-cpu-x86-t64-m0f-1`, `relift-cpu-x86-t64-m0f-2`, `relift-cpu-x86-t64-m0f-3`, `relift-cpu-x86-t64-m0f38-0`, `relift-cpu-x86-t64-m0f3a-0`, `relift-cpu-x86-t64-v0f-0`, `relift-cpu-x86-t64-v0f-1`, `relift-cpu-x86-t64-v0f-2`, `relift-cpu-x86-t64-v0f38-0`, `relift-cpu-x86-t64-v0f38-1`, `relift-cpu-x86-t64-v0f3a-0`, `relift-guest`, `relift-ir` | IA-32 decoder and lifter to `relift-ir` over the templates generated from the MIT Sail x86 model (32-bit protected-mode user code: general purpose, x87, MMX, SSE, SSE2) | 2 |
 | `relift-cpu-x86-gen` | `cpus/x86/gen` | bin | `relift-cache`, `relift-cpu-x86`, `relift-ir`, `relift-proc`, `relift-sail` | Generates the IA-32 lifting templates from the MIT Sail x86 model (shina-lab/sail-x86): the x86 cut and `Form` over `relift-sail`; run by hand, linked by nothing | 3 |
 | `relift-cpu-x86-rt` | `cpus/x86/rt` | lib | `relift-ir`, `relift-rtables` | What the IA-32 and x86-64 lifter of relift-cpu-x86 shares with its generated templates: the decoder, the register files, the template runtime (the cut line) and the template names | 2 |

@@ -1,0 +1,18 @@
+[package]
+name = "relift-cpu-tlcs900h-gen"
+description = "Generates the TLCS-900/H lifting templates (`cpus/tlcs900h/src/lift/generated.rs`) from our Sail model `cpus/tlcs900h/sail/tlcs900h.sail`: the TLCS-900/H cut and `Form` over `relift-sail`; run by hand, linked by nothing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "3"
+
+[dependencies]
+relift-cpu-tlcs900h = { workspace = true }
+relift-sail = { workspace = true }
+
+[lints]
+workspace = true

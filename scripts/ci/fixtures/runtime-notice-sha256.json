@@ -50,6 +50,9 @@
     "ares · Z80": {
       "cpus/z80/NOTICE-ares": "28a1774640e07e1e70695c1315be4779ce828135d402a6b17c2489027a74009a"
     },
+    "ares · TLCS-900/H": {
+      "cpus/tlcs900h/NOTICE-ares": "0bb6d3a9fecd5d7b8fa214f0c23ae76b28635b3f10774609070de3f1b4dbd878"
+    },
     "relift runtime": {
       "LICENSE": "7d021527f15700486403180024f959d313177613a7759db5f5c757fc31557b24"
     },

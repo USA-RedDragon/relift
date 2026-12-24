@@ -1231,6 +1231,38 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
+===== ares · TLCS-900/H =====
+License: ISC
+Link: ares source | https://github.com/ares-emulator/ares
+Source in relift: cpus/tlcs900h/NOTICE-ares
+
+ares-derived TLCS-900/H CPU components
+
+sail/tlcs900h.sail identifies ares component/processor/tlcs900h as the source
+of the ported instruction semantics, flag algorithms, register-code and
+control-register maps and clock counts. The generated implementation is
+src/lift/generated.rs.
+Upstream project: https://github.com/ares-emulator/ares
+The upstream revision used for this CPU port is not recorded in the inspected
+source and remains unresolved; no runtime machine-layer revision is asserted here.
+This supplements, and does not replace, existing model/source attribution.
+
+The complete ISC notice retained at the end of sail/tlcs900h.sail follows:
+
+Copyright (c) 2004-2025 ares team, Near et al
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
+IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
 ===== relift runtime =====
 License: MIT and third-party terms
 Link: relift runtime source | https://github.com/USA-RedDragon/relift/tree/main/runtime

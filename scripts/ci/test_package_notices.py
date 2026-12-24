@@ -138,6 +138,7 @@ class PackageNotices(unittest.TestCase):
         expected = [
             ('cpus/rsp/NOTICE-ares', b'removed:\n\n', '5ee57af761e25f55d4d7a48803b20ec96f28962ea4b6c32983c629b1b472e692'),
             ('cpus/z80/NOTICE-ares', b'follows:\n\n', '2fc64483c82a44677957929824bccc69d489125687109f0af6f2478b19670458'),
+            ('cpus/tlcs900h/NOTICE-ares', b'follows:\n\n', '2fc64483c82a44677957929824bccc69d489125687109f0af6f2478b19670458'),
         ]
         for relative, marker, digest in expected:
             with self.subTest(relative=relative):

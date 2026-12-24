@@ -1965,6 +1965,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-tlcs900h"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-guest",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-tlcs900h-gen"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-tlcs900h",
+ "relift-sail",
+]
+
+[[package]]
 name = "relift-cpu-x86"
 version = "0.0.0"
 dependencies = [
