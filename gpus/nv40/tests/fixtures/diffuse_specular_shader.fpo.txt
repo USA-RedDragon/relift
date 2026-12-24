@@ -1,0 +1,30 @@
+  0: MOVR R0.xyz, f[TEX0]
+  1: ADDR R1.xyz, {0.0, 0.0, 0.0, 0.0}.xyzz, -R0.xyzz
+  2: ADDR R0.xyz, {0.0, 0.0, 0.0, 0.0}.xyzz, -R0.xyzz
+  3: DP3R R1.w, R1.xyzz, R1.xyzz
+  4: DIVSQR R1.xyz, R1.xyzz, R1.w
+  5: DP3R R0.w, R0.xyzz, R0.xyzz
+  6: DIVSQR R0.xyz, R0.xyzz, R0.w
+  7: ADDR R0.xyz, R1.xyzz, R0.xyzz
+  8: DP3R R4.x, g[TEX1].xyzz, g[TEX1].xyzz
+  9: DP3R R3.x, R0.xyzz, R0.xyzz
+ 10: DIVSQR R4.xyz, g[TEX1].xyzz, R4.x
+ 11: MOVR R2, {0.0, 0.0, 0.0, 0.0}
+ 12: DIVSQR R0.xyz, R0.xyzz, R3.x
+ 13: DP3R R0.x, R0.xyzz, R4.xyzz
+ 14: DP3R R1.x, R4.xyzz, R1.xyzz
+ 15: MAXR R0.x, R0.x, {0.0, 1.0, 0.0, 0.0}.x
+ 16: MAXR R0.w, R1.x, {0.0, 1.0, 0.0, 0.0}.x
+ 17: MULR R2.xyz, {0.0, 0.0, 0.0, 0.0}.xyzz, R2.xyzz
+ 18: MOVRC RC.w, R0.w
+ 19: LG2R R0.x, R0.x
+ 20: MULR R2.xyz, R2.xyzz, R0.w
+ 21: MULR R0.x, R0.x, {0.0, 0.0, 0.0, 0.0}.x
+ 22: EX2R R0.w, R0.x
+ 23: ADDR R2.xyz, R2.xyzz, {0.0, 0.0, 0.0, 0.0}.xyzz
+ 24: MOVR (LE.w) R0.w, {0.0, 1.0, 0.0, 0.0}.x
+ 25: MULR R0.xyz, {0.0, 0.0, 0.0, 0.0}.xyzz, R0.w
+ 26: TEXR R3.xyz, f[TEX2].xyyy, TEX0
+ 27: MADR R0.xyz, R3.xyzz, R2.xyzz, R0.xyzz
+ 28: MOVR R0.w, {0.0, 1.0, 0.0, 0.0}.y
+     END

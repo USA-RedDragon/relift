@@ -1,0 +1,4 @@
+  0: MOV o[0], v[0]
+  1: MOV o[1], v[3]
+  2: MOV o[7].xy, v[8].xyyy
+     END

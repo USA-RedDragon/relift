@@ -1,0 +1,10 @@
+  0: MUL R0, v[8].y, c[1]
+  1: MAD R0, v[8].x, c[0], R0
+  2: MAD R0, v[8].z, c[2], R0
+  3: MAD R0, v[8].w, c[3], R0
+  4: MAD R0, v[9].x, c[4], R0
+  5: MAD R0, v[9].y, c[5], R0
+  6: MAD R0, v[9].z, c[6], R0
+  7: MAD o[1], v[9].w, c[7], R0
+  8: MOV o[0], v[0]
+     END

@@ -1,0 +1,2 @@
+  0: MOVR R0, f[COL0]
+     END

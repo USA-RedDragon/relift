@@ -2545,6 +2545,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-gpu-nv40"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-gpu-nv",
+ "relift-gpu-spvi",
+ "relift-proc",
+]
+
+[[package]]
 name = "relift-gpu-pica"
 version = "0.0.0"
 dependencies = [

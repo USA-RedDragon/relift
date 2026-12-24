@@ -1,0 +1,5 @@
+  0: DPH o[0].x, v[0].xyzz, c[0]
+  1: DPH o[0].y, v[0].xyzz, c[1]
+  2: DPH o[0].z, v[0].xyzz, c[2]
+  3: DPH o[0].w, v[0].xyzz, c[3]
+     END

@@ -64,9 +64,9 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | ps2 | modes | 374 | 79 | 40 | 253 | 2 | 21% |
 | ps2 | registers | 266 | 20 | 20 | 226 | 0 | 7% |
 | **ps2** | all | **640** | **99** | **60** | **479** | **2** | **15%** |
-| ps3 | modules | 236 | 14 | 21 | 201 | 0 | 5% |
-| ps3 | syscalls | 1023 | 71 | 3 | 560 | 389 | 11% |
-| **ps3** | all | **1259** | **85** | **24** | **761** | **389** | **9%** |
+| ps3 | modules | 236 | 21 | 26 | 189 | 0 | 8% |
+| ps3 | syscalls | 1023 | 81 | 3 | 550 | 389 | 12% |
+| **ps3** | all | **1259** | **102** | **29** | **739** | **389** | **11%** |
 | ps4 | gpu-isa | 987 | 0 | 0 | 987 | 0 | 0% |
 | ps4 | syscalls | 536 | 0 | 0 | 534 | 2 | 0% |
 | **ps4** | all | **1523** | **0** | **0** | **1521** | **2** | **0%** |
@@ -114,7 +114,7 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | **xboxone** | all | **1006** | **0** | **0** | **1006** | **0** | **0%** |
 | xboxseries | isa | 1492 | 0 | 0 | 1492 | 0 | 0% |
 | **xboxseries** | all | **1492** | **0** | **0** | **1492** | **0** | **0%** |
-| **all** | all | **33910** | **5305** | **631** | **26920** | **1054** | **16%** |
+| **all** | all | **33910** | **5322** | **636** | **26898** | **1054** | **16%** |
 <!-- /docgen:output -->
 
 "Implemented of applicable" leaves the `n/a` rows out. A `partial` row has a handler that stubs, ignores arguments or covers only some modes; its note in the table says what is missing.
@@ -364,7 +364,7 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 | ngp | 74 | 64 | 0 | 10 | 0 / 0 / 1 | sound Z80 map: 5, sound TLCS-900H I/O: 3, formats Header: 1 |
 | ps1 | 815 | 630 | 102 | 83 | 3 / 3 / 2 | modes BIOS A0 functions: 24, modes BIOS C0 functions: 19, modes BIOS B0 functions: 15 |
 | ps2 | 638 | 99 | 60 | 479 | 1 / 0 / 3 | modes gs.general: 54, modes ee.kernel.syscalls: 38, modes iop.modules.boot: 28 |
-| ps3 | 870 | 85 | 24 | 761 | 3 / 0 / 3 | modules ppu.libraries: 131, syscalls dbg: 64, syscalls fs: 42 |
+| ps3 | 870 | 102 | 29 | 739 | 3 / 0 / 3 | modules ppu.libraries: 129, syscalls dbg: 64, syscalls fs: 42 |
 | ps4 | 1521 | 0 | 0 | 1521 | 0 / 0 / 2 | syscalls freebsd: 380, gpu-isa vopc: 196, gpu-isa vop3: 163 |
 | ps5 | 730 | 0 | 0 | 730 | 0 / 0 / 1 | syscalls freebsd: 321, libraries libSce: 241, syscalls sony: 164 |
 | psp | 266 | 5 | 4 | 257 | 0 / 0 / 1 | imports ThreadManForUser: 125, imports IoFileMgrForUser: 35, imports UtilsForUser: 26 |
@@ -1354,24 +1354,24 @@ Status read from: 6 `coverage:` marks.
 
 PlayStation 3 libraries, RSX method groups, SPU channels, MFC commands and SPU instruction classes. Source: PS3 Developer wiki (https://www.psdevwiki.com/ps3/), Cell Broadband Engine Programming Handbook (channel and MFC command tables), Synergistic Processor Unit ISA 1.2; retrieved 2026-12-07. Scope: One row per PRX or HLE library by name (functions inside each library are not enumerated), RSX method groups (not each NV4097 method), every documented SPU channel and every MFC command, and the SPU ISA as classes. SPU channels 5, 6, 9, 10 and 12 are not listed because the handbook does not define them. The first use of these rows is the SPU lifter in cpus/spu
 
-Status read from: 15 `coverage:` marks.
+Status read from: 21 `coverage:` marks.
 
-236 entries: 14 implemented, 21 partial, 201 missing, 0 n/a.
+236 entries: 21 implemented, 26 partial, 189 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
 | ppu.cpu | 2 | 0 | 1 | 1 | 0 |
-| ppu.libraries | 132 | 0 | 1 | 131 | 0 |
-| ppu.loader | 2 | 0 | 1 | 1 | 0 |
-| rsx.driver | 3 | 0 | 0 | 3 | 0 |
+| ppu.libraries | 132 | 0 | 3 | 129 | 0 |
+| ppu.loader | 2 | 1 | 1 | 0 | 0 |
+| rsx.driver | 3 | 2 | 1 | 0 | 0 |
 | rsx.nv0039 | 1 | 0 | 0 | 1 | 0 |
 | rsx.nv3089 | 1 | 0 | 0 | 1 | 0 |
 | rsx.nv308a | 1 | 0 | 0 | 1 | 0 |
 | rsx.nv309e | 1 | 0 | 0 | 1 | 0 |
-| rsx.nv406e | 1 | 0 | 0 | 1 | 0 |
-| rsx.nv406e-and-fifo | 1 | 0 | 0 | 1 | 0 |
-| rsx.nv4097 | 15 | 0 | 0 | 15 | 0 |
-| rsx.translation | 2 | 0 | 0 | 2 | 0 |
+| rsx.nv406e | 1 | 1 | 0 | 0 | 0 |
+| rsx.nv406e-and-fifo | 1 | 1 | 0 | 0 | 0 |
+| rsx.nv4097 | 15 | 1 | 2 | 12 | 0 |
+| rsx.translation | 2 | 1 | 0 | 1 | 0 |
 | spu.channels | 26 | 0 | 10 | 16 | 0 |
 | spu.core | 8 | 2 | 6 | 0 | 0 |
 | spu.isa | 12 | 12 | 0 | 0 | 0 |
@@ -1381,9 +1381,9 @@ Status read from: 15 `coverage:` marks.
 
 PlayStation 3 LV2 syscalls, numbers 1 to 1023. Source: LV2 Functions and Syscalls, https://www.psdevwiki.com/ps3/LV2_Functions_and_Syscalls, oldid 78585, retrieved 2026-12-07 (the page text could only be read to syscall 177); names for the full number range from the syscall table in rpcs3/Emu/Cell/lv2/lv2.cpp at master, retrieved 2026-12-07. Scope: Every number 1 to 1023 has a row. Numbers the table marks unused are n/a, slots with no known name are n/a. Names come from the table; argument lists and the firmware-type flags (debug, DEX, root) are not recorded. No syscall is implemented because relift has no PS3 guest
 
-Status read from: the dispatch table in `runtime/guests/ps3/lv2.c`, the dispatch table in `runtime/guests/ps3/mmapper.c`, 2 dispatch tables in `runtime/guests/ps3/ppu_sync.c`; 1 `coverage:` marks.
+Status read from: the dispatch table in `runtime/guests/ps3/gcm.c`, the dispatch table in `runtime/guests/ps3/lv2.c`, the dispatch table in `runtime/guests/ps3/mmapper.c`, 2 dispatch tables in `runtime/guests/ps3/ppu_sync.c`; 1 `coverage:` marks.
 
-1023 entries: 71 implemented, 3 partial, 560 missing, 389 n/a.
+1023 entries: 81 implemented, 3 partial, 550 missing, 389 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -1423,7 +1423,7 @@ Status read from: the dispatch table in `runtime/guests/ps3/lv2.c`, the dispatch
 | process | 20 | 2 | 0 | 18 | 0 |
 | prx | 26 | 0 | 0 | 26 | 0 |
 | raw | 11 | 0 | 0 | 11 | 0 |
-| rsx | 13 | 0 | 0 | 13 | 0 |
+| rsx | 13 | 10 | 0 | 3 | 0 |
 | rsxaudio | 10 | 0 | 0 | 10 | 0 |
 | rwlock | 9 | 0 | 0 | 9 | 0 |
 | semaphore | 6 | 6 | 0 | 0 | 0 |

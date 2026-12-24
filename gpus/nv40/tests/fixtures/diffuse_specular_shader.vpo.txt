@@ -1,0 +1,13 @@
+  0: DPH R0.x, v[0].xyzz, c[4]
+  1: DPH R0.y, v[0].xyzz, c[5]
+  2: DPH R0.z, v[0].xyzz, c[6]
+  3: DPH R0.w, v[0].xyzz, c[7]
+  4: DP4 o[0].x, c[0], R0
+  5: DP4 o[0].y, c[1], R0
+  6: DP4 o[0].z, c[2], R0
+  7: DP4 o[0].w, c[3], R0
+  8: MOV o[7].w, c[8].x
+  9: MOV o[7].xyz, v[0].xyzz
+ 10: MOV o[8].xyz, v[2].xyzz
+ 11: MOV o[9].xy, v[8].xyyy
+     END

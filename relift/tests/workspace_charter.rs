@@ -87,6 +87,7 @@ const STANDALONE: &[&str] = &[
     "relift-gpu-latte",
     "relift-gpu-pica",
     "relift-gpu-r700",
+    "relift-gpu-nv40",
     "relift-linux-thunkgen",
     "relift-n64-tools",
     "relift-ps2",
@@ -407,6 +408,13 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-gpu-r700",
         why: "AMD R600/R700 (Wii U Latte) shader microcode: decoder, GX2-style listing, GFD parser and translation to SPIR-V with relift-gpu-nv's module builder; its tests run the programs on relift-gpu-spvi",
+        normal: &["relift-gpu-nv"],
+        dev: &["relift-cache", "relift-gpu-spvi", "relift-proc"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-gpu-nv40",
+        why: "NVIDIA NV40-family (PS3 RSX) vertex and fragment program microcode: decoder, listing, RSXS container parser and translation to SPIR-V with relift-gpu-nv's module builder; its tests run the programs on relift-gpu-spvi",
         normal: &["relift-gpu-nv"],
         dev: &["relift-cache", "relift-gpu-spvi", "relift-proc"],
         build: NONE,

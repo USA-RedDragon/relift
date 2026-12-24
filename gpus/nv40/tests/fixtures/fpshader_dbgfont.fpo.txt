@@ -1,0 +1,5 @@
+  0: TEXR R1.w, f[TEX0].xyyy, TEX0
+  1: SLERC RC.x, R1.w, {0.0, 5e-1, 0.0, 0.0}.y
+  2: MOVR (EQ.x) R0.xyz, f[COL0].xyzz
+  3: MOVR (EQ.x) R0.w, f[COL0].w
+     END

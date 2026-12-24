@@ -1,0 +1,87 @@
+  0: MOVR R1.xyz, f[TEX1]
+  1: ADDR R2.xyz, {0.0, 0.0, 0.0, 0.0}.xyzz, -R1.xyzz
+  2: ADDR R3.xyz, {0.0, 0.0, 0.0, 0.0}.xyzz, -R1.xyzz
+  3: DP3R R2.w, R2.xyzz, R2.xyzz
+  4: ADDR R5.xyz, {0.0, 0.0, 0.0, 0.0}.xyzz, -R1.xyzz
+  5: DP3R R0.w, R3.xyzz, R3.xyzz
+  6: DIVSQR R2.xyz, R2.xyzz, R2.w
+  7: ADDR R1.xyz, {0.0, 0.0, 0.0, 0.0}.xyzz, -R1.xyzz
+  8: RSQR R3.w, |R0.w|
+  9: MOVR R0.xyz, {0.0, 0.0, 0.0, 0.0}
+ 10: MULR R3.xyz, R3.xyzz, R3.w
+ 11: ADDR R4.xyz, R3.xyzz, R2.xyzz
+ 12: DP3R R1.w, R5.xyzz, R5.xyzz
+ 13: RSQR R5.w, |R1.w|
+ 14: TEXR R7.xyz, f[TEX0].xyyy, TEX1
+ 15: MADR R7.xyz, R7.xyzz, {2.0, 1.0, 5e-1, 8.0}.x, -{2.0, 1.0, 5e-1, 8.0}.y
+ 16: MULR R7.xy, R7.xyyy, {0.0, 0.0, 0.0, 0.0}.x
+ 17: DP3R R7.w, R7.xyzz, R7.xyzz
+ 18: DIVSQR R7.xyz, R7.xyzz, R7.w
+ 19: DP3R R2.w, R1.xyzz, R1.xyzz
+ 20: MULR R8.xyz, g[TEX3].xyzz, R7.y
+ 21: MULR R5.xyz, R5.xyzz, R5.w
+ 22: RSQR R6.x, |R2.w|
+ 23: ADDR R9.xyz, R5.xyzz, R2.xyzz
+ 24: DP3R R9.w, R9.xyzz, R9.xyzz
+ 25: MADR R7.xyw, g[TEX2].xyzz, R7.x, R8.xyzz
+ 26: MULR R1.xyz, R1.xyzz, R6.x
+ 27: MOVR R8.yw, {2.0, 1.0, 5e-1, 8.0}
+ 28: DP3R R4.w, R4.xyzz, R4.xyzz
+ 29: MADR R7.xyz, g[TEX4].xyzz, R7.z, R7.xywz
+ 30: DP3R R6.w, R7.xyzz, R7.xyzz
+ 31: ADDR R2.xyz, R1.xyzz, R2.xyzz
+ 32: DP3R R6.x, R2.xyzz, R2.xyzz
+ 33: MADR_SAT R0.w, -R0.w, {0.0, 0.0, 0.0, 0.0}.w, R8.y
+ 34: ADDR R0.xyz, {0.0, 0.0, 0.0, 0.0}.xyzz, -R0.xyzz
+ 35: MULR R0.w, R0.w, R0.w
+ 36: DIVSQR R7.xyz, R7.xyzz, R6.w
+ 37: DP3R_SAT R3.w, R7.xyzz, R3.xyzz
+ 38: DIVSQR R4.xyz, R4.xyzz, R4.w
+ 39: DP3R_SAT R3.x, R7.xyzz, R4.xyzz
+ 40: MADR R4.w, R7.y, {2.0, 1.0, 5e-1, 8.0}.z, {2.0, 1.0, 5e-1, 8.0}.z
+ 41: DP3R_SAT R5.z, R7.xyzz, R5.xyzz
+ 42: MADR R0.xyz, R4.w, R0.xyzz, {0.0, 0.0, 0.0, 0.0}.xyzz
+ 43: TEXR R4, f[TEX0].xyyy, TEX0
+ 44: DIVSQR R9.xyz, R9.xyzz, R9.w
+ 45: DP3R_SAT R5.x, R7.xyzz, R9.xyzz
+ 46: DP3R_SAT R9.z, R7.xyzz, R1.xyzz
+ 47: LG2R R1.x, R3.x
+ 48: MULR R1.x, R1.x, {0.0, 0.0, 0.0, 0.0}.x
+ 49: LG2R R3.x, R5.x
+ 50: MULR R3.x, R3.x, {0.0, 0.0, 0.0, 0.0}.x
+ 51: MADR_SAT R1.z, -R1.w, {0.0, 0.0, 0.0, 0.0}.w, R8.y
+ 52: MULR R5.w, R1.z, R1.z
+ 53: EX2R R1.x, R1.x
+ 54: MULR R9.x, R5.w, R5.z
+ 55: EX2R R3.x, R3.x
+ 56: MULR R5.x, R0.w, R3.w
+ 57: MOVR R0.w, {2.0, 1.0, 5e-1, 8.0}.y
+ 58: MULR R5.xyz, {0.0, 0.0, 0.0, 0.0}.xyzz, R5.x
+ 59: DIVSQR R2.xyz, R2.xyzz, R6.x
+ 60: DP3R_SAT R2.x, R7.xyzz, R2.xyzz
+ 61: ADDR R1.w, {0.0, 0.0, 0.0, 0.0}.x, R8.w
+ 62: LG2R R2.x, R2.x
+ 63: MADR_SAT R1.z, -R2.w, {0.0, 0.0, 0.0, 0.0}.w, R8.y
+ 64: MULR R2.x, R2.x, {0.0, 0.0, 0.0, 0.0}.x
+ 65: EX2R R2.x, R2.x
+ 66: MULR_d8 R1.y, R3.x, R1.w
+ 67: MULR R9.w, R1.z, R1.z
+ 68: MULR_d8 R2.y, R2.x, R1.w
+ 69: MULR_d8 R6.w, R1.x, R1.w
+ 70: MULR R6.xyz, {0.0, 0.0, 0.0, 0.0}.xyzz, R4.w
+ 71: MULR R1.xzw, R4.xyzy, R4.xyzy
+ 72: MADR R2.xzw, R6.xyzy, R6.w, R1.xwzw
+ 73: MULR R7.x, R9.w, R9.z
+ 74: MULR R5.xyz, R5.xyzz, R2.xwzz
+ 75: MADR R5.xyz, R1.xwzz, R0.xyzz, R5.xyzz
+ 76: MULR R9.xyz, {0.0, 0.0, 0.0, 0.0}.xyzz, R9.x
+ 77: MULR R7.xyz, {0.0, 0.0, 0.0, 0.0}.xyzz, R7.x
+ 78: MADR R0.xyz, R6.xyzz, R1.y, R1.xwzz
+ 79: MADR R5.xyz, R9.xyzz, R0.xyzz, R5.xyzz
+ 80: MADR R0.xyz, R6.xyzz, R2.y, R1.xwzz
+ 81: MADR R5.xyz, R7.xyzz, R0.xyzz, R5.xyzz
+ 82: MOVR_SAT R5.xyz, R5.xyzz
+ 83: DIVSQR R0.x, |R5.x|, R5.x
+ 84: DIVSQR R0.z, |R5.z|, R5.z
+ 85: DIVSQR R0.y, |R5.y|, R5.y
+     END
