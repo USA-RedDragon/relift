@@ -83,6 +83,13 @@ pub fn field(r: Reg) -> String {
     match r.index() {
         i @ 0..=31 => format!("r[{i}]"),
         i @ 32..=39 => NAMED[i - 32].into(),
+        i @ 40..=71 => format!("f[{}]", i - 40),
+        72 => "fcr31".into(),
+        i @ 73..=200 => format!("v[{}]", i - 73),
+        201 => "vpfx_s".into(),
+        202 => "vpfx_t".into(),
+        203 => "vpfx_d".into(),
+        204 => "vfpu_cc".into(),
         _ => "?".into(),
     }
 }

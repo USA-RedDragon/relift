@@ -71,7 +71,172 @@
     X(CP0Cause, cp0_cause, 32) \
     X(CP0EPC, cp0_epc, 32) \
     X(CP0LLBit, ll_bit, 1) \
-    X(CP0LLAddr, ll_addr, 64)
+    X(CP0LLAddr, ll_addr, 64) \
+    X(f0, f[0], 32) \
+    X(f1, f[1], 32) \
+    X(f2, f[2], 32) \
+    X(f3, f[3], 32) \
+    X(f4, f[4], 32) \
+    X(f5, f[5], 32) \
+    X(f6, f[6], 32) \
+    X(f7, f[7], 32) \
+    X(f8, f[8], 32) \
+    X(f9, f[9], 32) \
+    X(f10, f[10], 32) \
+    X(f11, f[11], 32) \
+    X(f12, f[12], 32) \
+    X(f13, f[13], 32) \
+    X(f14, f[14], 32) \
+    X(f15, f[15], 32) \
+    X(f16, f[16], 32) \
+    X(f17, f[17], 32) \
+    X(f18, f[18], 32) \
+    X(f19, f[19], 32) \
+    X(f20, f[20], 32) \
+    X(f21, f[21], 32) \
+    X(f22, f[22], 32) \
+    X(f23, f[23], 32) \
+    X(f24, f[24], 32) \
+    X(f25, f[25], 32) \
+    X(f26, f[26], 32) \
+    X(f27, f[27], 32) \
+    X(f28, f[28], 32) \
+    X(f29, f[29], 32) \
+    X(f30, f[30], 32) \
+    X(f31, f[31], 32) \
+    X(FCR31, fcr31, 32) \
+    X(v0, v[0], 32) \
+    X(v1, v[1], 32) \
+    X(v2, v[2], 32) \
+    X(v3, v[3], 32) \
+    X(v4, v[4], 32) \
+    X(v5, v[5], 32) \
+    X(v6, v[6], 32) \
+    X(v7, v[7], 32) \
+    X(v8, v[8], 32) \
+    X(v9, v[9], 32) \
+    X(v10, v[10], 32) \
+    X(v11, v[11], 32) \
+    X(v12, v[12], 32) \
+    X(v13, v[13], 32) \
+    X(v14, v[14], 32) \
+    X(v15, v[15], 32) \
+    X(v16, v[16], 32) \
+    X(v17, v[17], 32) \
+    X(v18, v[18], 32) \
+    X(v19, v[19], 32) \
+    X(v20, v[20], 32) \
+    X(v21, v[21], 32) \
+    X(v22, v[22], 32) \
+    X(v23, v[23], 32) \
+    X(v24, v[24], 32) \
+    X(v25, v[25], 32) \
+    X(v26, v[26], 32) \
+    X(v27, v[27], 32) \
+    X(v28, v[28], 32) \
+    X(v29, v[29], 32) \
+    X(v30, v[30], 32) \
+    X(v31, v[31], 32) \
+    X(v32, v[32], 32) \
+    X(v33, v[33], 32) \
+    X(v34, v[34], 32) \
+    X(v35, v[35], 32) \
+    X(v36, v[36], 32) \
+    X(v37, v[37], 32) \
+    X(v38, v[38], 32) \
+    X(v39, v[39], 32) \
+    X(v40, v[40], 32) \
+    X(v41, v[41], 32) \
+    X(v42, v[42], 32) \
+    X(v43, v[43], 32) \
+    X(v44, v[44], 32) \
+    X(v45, v[45], 32) \
+    X(v46, v[46], 32) \
+    X(v47, v[47], 32) \
+    X(v48, v[48], 32) \
+    X(v49, v[49], 32) \
+    X(v50, v[50], 32) \
+    X(v51, v[51], 32) \
+    X(v52, v[52], 32) \
+    X(v53, v[53], 32) \
+    X(v54, v[54], 32) \
+    X(v55, v[55], 32) \
+    X(v56, v[56], 32) \
+    X(v57, v[57], 32) \
+    X(v58, v[58], 32) \
+    X(v59, v[59], 32) \
+    X(v60, v[60], 32) \
+    X(v61, v[61], 32) \
+    X(v62, v[62], 32) \
+    X(v63, v[63], 32) \
+    X(v64, v[64], 32) \
+    X(v65, v[65], 32) \
+    X(v66, v[66], 32) \
+    X(v67, v[67], 32) \
+    X(v68, v[68], 32) \
+    X(v69, v[69], 32) \
+    X(v70, v[70], 32) \
+    X(v71, v[71], 32) \
+    X(v72, v[72], 32) \
+    X(v73, v[73], 32) \
+    X(v74, v[74], 32) \
+    X(v75, v[75], 32) \
+    X(v76, v[76], 32) \
+    X(v77, v[77], 32) \
+    X(v78, v[78], 32) \
+    X(v79, v[79], 32) \
+    X(v80, v[80], 32) \
+    X(v81, v[81], 32) \
+    X(v82, v[82], 32) \
+    X(v83, v[83], 32) \
+    X(v84, v[84], 32) \
+    X(v85, v[85], 32) \
+    X(v86, v[86], 32) \
+    X(v87, v[87], 32) \
+    X(v88, v[88], 32) \
+    X(v89, v[89], 32) \
+    X(v90, v[90], 32) \
+    X(v91, v[91], 32) \
+    X(v92, v[92], 32) \
+    X(v93, v[93], 32) \
+    X(v94, v[94], 32) \
+    X(v95, v[95], 32) \
+    X(v96, v[96], 32) \
+    X(v97, v[97], 32) \
+    X(v98, v[98], 32) \
+    X(v99, v[99], 32) \
+    X(v100, v[100], 32) \
+    X(v101, v[101], 32) \
+    X(v102, v[102], 32) \
+    X(v103, v[103], 32) \
+    X(v104, v[104], 32) \
+    X(v105, v[105], 32) \
+    X(v106, v[106], 32) \
+    X(v107, v[107], 32) \
+    X(v108, v[108], 32) \
+    X(v109, v[109], 32) \
+    X(v110, v[110], 32) \
+    X(v111, v[111], 32) \
+    X(v112, v[112], 32) \
+    X(v113, v[113], 32) \
+    X(v114, v[114], 32) \
+    X(v115, v[115], 32) \
+    X(v116, v[116], 32) \
+    X(v117, v[117], 32) \
+    X(v118, v[118], 32) \
+    X(v119, v[119], 32) \
+    X(v120, v[120], 32) \
+    X(v121, v[121], 32) \
+    X(v122, v[122], 32) \
+    X(v123, v[123], 32) \
+    X(v124, v[124], 32) \
+    X(v125, v[125], 32) \
+    X(v126, v[126], 32) \
+    X(v127, v[127], 32) \
+    X(VFPU_PFXS, vpfx_s, 32) \
+    X(VFPU_PFXT, vpfx_t, 32) \
+    X(VFPU_PFXD, vpfx_d, 32) \
+    X(VFPU_CC, vfpu_cc, 32)
 
 /** @brief The guard codes of relift-cpu-mips (cpus/mips/src/common/rt.rs): EXC + ExcCode, plus IN_DELAY in a delay slot. */
 enum {
@@ -80,10 +245,10 @@ enum {
 };
 
 /**
- * @brief Guest thread context. The fields from r to ll_addr are
- * relift-cpu-mips's register slots (RL_ALLEGREX_SLOTS); r[0] stays 0. The
- * fields after them belong to the runtime: lifted code reads only pc, time
- * and the frame stack.
+ * @brief Guest thread context. The fields from r to ll_addr and from f to
+ * vfpu_cc are relift-cpu-mips's register slots (RL_ALLEGREX_SLOTS); r[0]
+ * stays 0. The other fields belong to the runtime: lifted code reads only
+ * pc, time and the frame stack.
  */
 struct rl_ctx {
     /** @brief r0 to r31. */
@@ -118,6 +283,16 @@ struct rl_ctx {
     uint32_t depth;
     /** @brief Unused. */
     uint32_t pad1;
+    /** @brief The FPU registers f0 to f31 (single-precision bits). */
+    uint32_t f[32];
+    /** @brief The FPU control and status register (FCR31). */
+    uint32_t fcr31;
+    /** @brief The VFPU registers, slot matrix * 16 + column * 4 + row (single-precision bits). */
+    uint32_t v[128];
+    /** @brief The VFPU prefixes of the source S, the source T and the destination. */
+    uint32_t vpfx_s, vpfx_t, vpfx_d;
+    /** @brief The VFPU condition codes. */
+    uint32_t vfpu_cc;
     /** @brief Return addresses of the open host frames of lifted calls, innermost last. */
     uint64_t shadow[RL_ALLEGREX_SHADOW];
 };
