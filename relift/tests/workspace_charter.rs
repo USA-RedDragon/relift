@@ -85,6 +85,7 @@ const STANDALONE: &[&str] = &[
     "relift-gba-tools",
     "relift-gpu-flipper",
     "relift-gpu-latte",
+    "relift-gpu-pica",
     "relift-gpu-r700",
     "relift-linux-thunkgen",
     "relift-n64-tools",
@@ -394,6 +395,13 @@ const CHARTERS: &[Charter] = &[
         why: "the Wii U GPU (Latte, an AMD R7xx part): its register table from AMD's public register guide and GX2 surface sizes and tiling; a leaf of tables and arithmetic",
         normal: NONE,
         dev: &["relift-cache"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-gpu-pica",
+        why: "DMP PICA200 (Nintendo 3DS) vertex and geometry shaders: decoder, picasso-style listing, SHBIN parser and translation to SPIR-V with relift-gpu-nv's module builder; its tests run the programs on relift-gpu-spvi and assemble fixtures with picasso",
+        normal: &["relift-gpu-nv"],
+        dev: &["relift-cache", "relift-gpu-spvi", "relift-proc"],
         build: NONE,
     },
     Charter {
