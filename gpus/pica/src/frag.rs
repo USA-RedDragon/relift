@@ -1,0 +1,1110 @@
+//! The PICA200 fixed-function fragment stage as SPIR-V: the six texture
+//! combiners with the combiner buffer, fog and the alpha test.
+//!
+//! A program is made for a [`Config`], the part of [`FragState`] that
+//! changes the code (sources, operands, operations, scales, buffer update
+//! masks, fog mode, alpha function); [`Config::key`] hashes it. The values
+//! (constant colours, buffer colour, fog colour and table, alpha
+//! reference) are data the program reads ([`data`], laid out as
+//! [`DATA_LEN`] `uvec4`s), as `gpus/flipper` keeps its TEV registers.
+//!
+//! Colours are 8-bit integers and the arithmetic is integer, with the
+//! rounding rules of README.md ("Fragment stage"). [`eval`] is the same
+//! arithmetic in Rust. Two forms are made: [`shader`], a Vulkan fragment
+//! shader, and [`kat`], a compute entry point whose inputs and outputs are
+//! one storage buffer ([`KAT_BINDING`]), which `relift-gpu-spvi` runs in
+//! the tests.
+
+use crate::regs::{Combiner, FragState};
+use relift_gpu_nv::spirv::{Module, inst, op, str_words};
+use std::fmt;
+
+/// A state the translation does not cover.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unsupported(pub String);
+
+impl fmt::Display for Unsupported {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "unsupported: {}", self.0)
+    }
+}
+
+impl std::error::Error for Unsupported {}
+
+/// The code-shaping fields of one combiner stage.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Stage {
+    pub rgb_src: [u8; 3],
+    pub alpha_src: [u8; 3],
+    pub rgb_op: [u8; 3],
+    pub alpha_op: [u8; 3],
+    pub rgb_func: u8,
+    pub alpha_func: u8,
+    pub rgb_scale: u8,
+    pub alpha_scale: u8,
+}
+
+impl Stage {
+    pub fn of(c: &Combiner) -> Stage {
+        Stage {
+            rgb_src: c.rgb_src,
+            alpha_src: c.alpha_src,
+            rgb_op: c.rgb_op,
+            alpha_op: c.alpha_op,
+            rgb_func: c.rgb_func,
+            alpha_func: c.alpha_func,
+            rgb_scale: c.rgb_scale,
+            alpha_scale: c.alpha_scale,
+        }
+    }
+}
+
+/// Combiner sources (`GPUREG_TEXENVi_SOURCE`).
+pub mod src {
+    pub const PRIMARY: u8 = 0;
+    pub const FRAG_PRIMARY: u8 = 1;
+    pub const FRAG_SECONDARY: u8 = 2;
+    pub const TEX0: u8 = 3;
+    pub const TEX1: u8 = 4;
+    pub const TEX2: u8 = 5;
+    pub const TEX3: u8 = 6;
+    pub const PREVIOUS_BUFFER: u8 = 13;
+    pub const CONSTANT: u8 = 14;
+    pub const PREVIOUS: u8 = 15;
+}
+
+/// Combiner operations (`GPUREG_TEXENVi_COMBINER`).
+pub mod func {
+    pub const REPLACE: u8 = 0;
+    pub const MODULATE: u8 = 1;
+    pub const ADD: u8 = 2;
+    pub const ADD_SIGNED: u8 = 3;
+    pub const INTERPOLATE: u8 = 4;
+    pub const SUBTRACT: u8 = 5;
+    pub const DOT3_RGB: u8 = 6;
+    pub const DOT3_RGBA: u8 = 7;
+    pub const MULTIPLY_ADD: u8 = 8;
+    pub const ADD_MULTIPLY: u8 = 9;
+}
+
+/// What the fragment program's code depends on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Config {
+    pub stages: [Stage; 6],
+    pub rgb_update: u8,
+    pub alpha_update: u8,
+    /// 0 off, 1 linear, 5 table, 7 gas (other values: off).
+    pub fog_mode: u8,
+    pub z_flip: bool,
+    /// The alpha function when the test is on.
+    pub alpha_test: Option<u8>,
+    /// Texture units 0-2 enabled, and texture 3 (procedural).
+    pub tex_enabled: [bool; 4],
+    /// Texture unit 0's type (0 2D).
+    pub tex0_kind: u8,
+    pub tex2_uses_coord1: bool,
+    pub lighting: bool,
+}
+
+impl Config {
+    pub fn of(s: &FragState) -> Config {
+        Config {
+            stages: s.combiners.each_ref().map(Stage::of),
+            rgb_update: s.buffer.rgb_update,
+            alpha_update: s.buffer.alpha_update,
+            fog_mode: s.fog.mode,
+            z_flip: s.fog.z_flip,
+            alpha_test: s.alpha_test.enabled.then_some(s.alpha_test.func),
+            tex_enabled: [
+                s.tex[0].enabled,
+                s.tex[1].enabled,
+                s.tex[2].enabled,
+                s.tex_config.tex3_enabled,
+            ],
+            tex0_kind: s.tex[0].kind,
+            tex2_uses_coord1: s.tex_config.tex2_uses_coord1,
+            lighting: s.lighting.enabled,
+        }
+    }
+
+    /// A canonical word encoding of the configuration.
+    pub fn words(&self) -> Vec<u32> {
+        let mut w = Vec::new();
+        for s in &self.stages {
+            let c = Combiner {
+                rgb_src: s.rgb_src,
+                alpha_src: s.alpha_src,
+                rgb_op: s.rgb_op,
+                alpha_op: s.alpha_op,
+                rgb_func: s.rgb_func,
+                alpha_func: s.alpha_func,
+                color: [0; 4],
+                rgb_scale: s.rgb_scale,
+                alpha_scale: s.alpha_scale,
+            };
+            let [a, b, f, _, sc] = c.words();
+            w.extend([a, b, f, sc]);
+        }
+        let tex = self
+            .tex_enabled
+            .iter()
+            .enumerate()
+            .fold(0, |a, (i, &e)| a | u32::from(e) << i);
+        w.extend([
+            u32::from(self.rgb_update) | u32::from(self.alpha_update) << 4,
+            u32::from(self.fog_mode) | u32::from(self.z_flip) << 8,
+            self.alpha_test.map_or(0, |f| 0x100 | u32::from(f)),
+            tex | u32::from(self.tex0_kind) << 4 | u32::from(self.tex2_uses_coord1) << 8,
+            u32::from(self.lighting),
+        ]);
+        w
+    }
+
+    /// The program key: 64-bit FNV-1a of [`Config::words`].
+    pub fn key(&self) -> u64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for w in self.words() {
+            for b in w.to_le_bytes() {
+                h ^= u64::from(b);
+                h = h.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
+        h
+    }
+
+    fn fog(&self) -> u8 {
+        match self.fog_mode {
+            1 | 5 | 7 => self.fog_mode,
+            _ => 0,
+        }
+    }
+}
+
+/// Data elements (`uvec4`): constant colours of stages 0-5.
+pub const DATA_CONST: u32 = 0;
+/// The combiner buffer's initial colour.
+pub const DATA_BUFFER: u32 = 6;
+/// The fog colour (r, g, b, 0).
+pub const DATA_FOG_COLOR: u32 = 7;
+/// (alpha reference, linear fog slope, linear fog offset, 0) as register
+/// values.
+pub const DATA_PARAMS: u32 = 8;
+/// The 128 fog table entries, four to an element.
+pub const DATA_FOG_LUT: u32 = 9;
+pub const DATA_LEN: u32 = 41;
+
+/// The data words of `s` ([`DATA_LEN`] × 4).
+pub fn data(s: &FragState) -> Vec<u32> {
+    let mut d = vec![0u32; 4 * DATA_LEN as usize];
+    let mut put = |e: u32, c: usize, v: u32| d[4 * e as usize + c] = v;
+    for (i, c) in s.combiners.iter().enumerate() {
+        for (k, &v) in c.color.iter().enumerate() {
+            put(DATA_CONST + i as u32, k, u32::from(v));
+        }
+    }
+    for (k, &v) in s.buffer.color.iter().enumerate() {
+        put(DATA_BUFFER, k, u32::from(v));
+    }
+    for (k, &v) in s.fog.color.iter().enumerate() {
+        put(DATA_FOG_COLOR, k, u32::from(v));
+    }
+    put(DATA_PARAMS, 0, u32::from(s.alpha_test.reference));
+    put(DATA_PARAMS, 1, u32::from(s.fog.linear_slope));
+    put(DATA_PARAMS, 2, u32::from(s.fog.linear_offset));
+    for (i, &e) in s.fog.lut.iter().enumerate().take(128) {
+        put(DATA_FOG_LUT + i as u32 / 4, i % 4, e & 0xff_ffff);
+    }
+    d
+}
+
+/// The known-answer buffer: set 0, this binding, [`KAT_LEN`] × `uvec4`.
+/// In: [`KAT_IN_PRIMARY`] the primary colour, then the fragment primary
+/// and secondary colours and textures 0-3 (8-bit components), then
+/// [`KAT_IN_DEPTH`] (`.x` the f32 bits of the fog depth), and the data at
+/// [`KAT_DATA`]. Out: [`KAT_OUT_COLOR`], [`KAT_OUT_STATE`] = (killed, fog
+/// factor in 0..255 or 255 without fog, 0, 0), each stage's output at
+/// [`KAT_OUT_STAGES`] and the buffer after each stage at
+/// [`KAT_OUT_BUFFERS`].
+pub const KAT_BINDING: u32 = 15;
+pub const KAT_LEN: u32 = 80;
+pub const KAT_IN_PRIMARY: u32 = 0;
+pub const KAT_IN_DEPTH: u32 = 7;
+pub const KAT_DATA: u32 = 8;
+pub const KAT_OUT_COLOR: u32 = 64;
+pub const KAT_OUT_STATE: u32 = 65;
+pub const KAT_OUT_STAGES: u32 = 66;
+pub const KAT_OUT_BUFFERS: u32 = 72;
+
+/// The fragment form's data: set 0, this binding, a uniform block of
+/// [`DATA_LEN`] `uvec4`.
+pub const DATA_BINDING: u32 = 0;
+/// Texture unit n: set 0, binding `TEX_BINDING + n`, a combined image and
+/// sampler.
+pub const TEX_BINDING: u32 = 1;
+/// The fragment form's inputs: the vertex shader's output locations (the
+/// output types of `crate::shbin::Semantic`).
+pub const LOC_COLOR: u32 = 2;
+pub const LOC_TEXCOORD: [u32; 3] = [3, 5, 6];
+
+const STORAGE_INPUT: u32 = 1;
+const STORAGE_UNIFORM: u32 = 2;
+const STORAGE_OUTPUT: u32 = 3;
+const STORAGE_UNIFORM_CONSTANT: u32 = 0;
+const STORAGE_BUFFER: u32 = 12;
+const DECO_BLOCK: u32 = 2;
+const DECO_ARRAY_STRIDE: u32 = 6;
+const DECO_BUILTIN: u32 = 11;
+const DECO_LOCATION: u32 = 30;
+const DECO_BINDING: u32 = 33;
+const DECO_DESCRIPTOR_SET: u32 = 34;
+const DECO_OFFSET: u32 = 35;
+const DECO_NO_CONTRACTION: u32 = 42;
+const BUILTIN_FRAG_COORD: u32 = 15;
+const GLSL_FLOOR: u32 = 8;
+const GLSL_FMIN: u32 = 37;
+const GLSL_FMAX: u32 = 40;
+
+type Rgba = [u32; 4];
+
+struct Gen<'a> {
+    c: &'a Config,
+    kat: bool,
+    m: Module,
+    u32t: u32,
+    f32t: u32,
+    boolt: u32,
+    glsl: u32,
+    buf: u32,
+    interface: Vec<u32>,
+    srcs: [Option<Rgba>; 7],
+    color_in: Option<u32>,
+    texcoords: [Option<u32>; 3],
+    frag_coord: Option<u32>,
+}
+
+impl<'a> Gen<'a> {
+    fn new(c: &'a Config, kat: bool) -> Gen<'a> {
+        let mut m = Module::new();
+        let u32t = m.t_u32();
+        let f32t = m.t_f32();
+        let boolt = m.t_bool();
+        let glsl = m.id();
+        let mut g = Gen {
+            c,
+            kat,
+            m,
+            u32t,
+            f32t,
+            boolt,
+            glsl,
+            buf: 0,
+            interface: Vec::new(),
+            srcs: [None; 7],
+            color_in: None,
+            texcoords: [None; 3],
+            frag_coord: None,
+        };
+        g.buf = g.buffer();
+        g
+    }
+
+    fn buffer(&mut self) -> u32 {
+        let v4 = self.m.t_vec(self.u32t, 4);
+        let (len, class, binding) = if self.kat {
+            (KAT_LEN, STORAGE_BUFFER, KAT_BINDING)
+        } else {
+            (DATA_LEN, STORAGE_UNIFORM, DATA_BINDING)
+        };
+        let lenc = self.m.c_u32(len);
+        let arr = self.m.id();
+        inst(&mut self.m.types, op::TYPE_ARRAY, &[arr, v4, lenc]);
+        self.m.deco(arr, DECO_ARRAY_STRIDE, &[16]);
+        let st = self.m.t_struct_unique(&[arr]);
+        self.m.deco(st, DECO_BLOCK, &[]);
+        self.m.member_deco(st, 0, DECO_OFFSET, &[0]);
+        let pt = self.m.t_ptr(class, st);
+        let v = self.m.global(pt, class);
+        self.m.deco(v, DECO_DESCRIPTOR_SET, &[0]);
+        self.m.deco(v, DECO_BINDING, &[binding]);
+        self.interface.push(v);
+        v
+    }
+
+    fn cu(&mut self, v: u32) -> u32 {
+        self.m.c_u32(v)
+    }
+
+    fn cf(&mut self, v: f32) -> u32 {
+        self.m.c_f32(v.to_bits())
+    }
+
+    fn ptr(&mut self, e: u32, c: u32) -> u32 {
+        let class = if self.kat {
+            STORAGE_BUFFER
+        } else {
+            STORAGE_UNIFORM
+        };
+        let pt = self.m.t_ptr(class, self.u32t);
+        let z = self.cu(0);
+        self.m.emit(op::ACCESS_CHAIN, pt, &[self.buf, z, e, c])
+    }
+
+    fn word(&mut self, e: u32, c: u32) -> u32 {
+        let e = self.cu(e);
+        let c = self.cu(c);
+        let p = self.ptr(e, c);
+        self.m.emit(op::LOAD, self.u32t, &[p])
+    }
+
+    fn data(&mut self, e: u32, c: u32) -> u32 {
+        let base = if self.kat { KAT_DATA } else { 0 };
+        self.word(base + e, c)
+    }
+
+    fn store(&mut self, e: u32, c: u32, v: u32) {
+        let e = self.cu(e);
+        let c = self.cu(c);
+        let p = self.ptr(e, c);
+        self.m.emit_void(op::STORE, &[p, v]);
+    }
+
+    fn store4(&mut self, e: u32, v: Rgba) {
+        for (c, x) in v.into_iter().enumerate() {
+            self.store(e, c as u32, x);
+        }
+    }
+
+    fn u2(&mut self, o: u16, a: u32, b: u32) -> u32 {
+        self.m.emit(o, self.u32t, &[a, b])
+    }
+
+    fn uk(&mut self, o: u16, a: u32, k: u32) -> u32 {
+        let k = self.cu(k);
+        self.u2(o, a, k)
+    }
+
+    fn b2(&mut self, o: u16, a: u32, b: u32) -> u32 {
+        self.m.emit(o, self.boolt, &[a, b])
+    }
+
+    fn bk(&mut self, o: u16, a: u32, k: u32) -> u32 {
+        let k = self.cu(k);
+        self.b2(o, a, k)
+    }
+
+    fn sel(&mut self, c: u32, a: u32, b: u32) -> u32 {
+        self.m.emit(op::SELECT, self.u32t, &[c, a, b])
+    }
+
+    fn f2(&mut self, o: u16, a: u32, b: u32) -> u32 {
+        let r = self.m.emit(o, self.f32t, &[a, b]);
+        self.m.deco(r, DECO_NO_CONTRACTION, &[]);
+        r
+    }
+
+    fn ext(&mut self, ty: u32, i: u32, args: &[u32]) -> u32 {
+        let mut a = vec![self.glsl, i];
+        a.extend_from_slice(args);
+        self.m.emit(op::EXT_INST, ty, &a)
+    }
+
+    fn fclamp01(&mut self, x: u32) -> u32 {
+        let z = self.cf(0.0);
+        let one = self.cf(1.0);
+        let x = self.ext(self.f32t, GLSL_FMAX, &[x, z]);
+        self.ext(self.f32t, GLSL_FMIN, &[x, one])
+    }
+
+    /// `round(clamp(x, 0, 1) * 255)` as an integer.
+    fn unorm8(&mut self, x: u32) -> u32 {
+        let x = self.fclamp01(x);
+        let k = self.cf(255.0);
+        let h = self.cf(0.5);
+        let x = self.f2(op::F_MUL, x, k);
+        let x = self.f2(op::F_ADD, x, h);
+        self.m.emit(op::CONVERT_F_TO_U, self.u32t, &[x])
+    }
+
+    fn zero4(&mut self) -> Rgba {
+        let z = self.cu(0);
+        [z; 4]
+    }
+
+    fn input(&mut self, loc: u32) -> u32 {
+        let v4 = self.m.t_vec(self.f32t, 4);
+        let pt = self.m.t_ptr(STORAGE_INPUT, v4);
+        let v = self.m.global(pt, STORAGE_INPUT);
+        self.m.deco(v, DECO_LOCATION, &[loc]);
+        self.interface.push(v);
+        v
+    }
+
+    fn vec_comp(&mut self, var: u32, class: u32, c: u32) -> u32 {
+        let pf = self.m.t_ptr(class, self.f32t);
+        let cc = self.cu(c);
+        let p = self.m.emit(op::ACCESS_CHAIN, pf, &[var, cc]);
+        self.m.emit(op::LOAD, self.f32t, &[p])
+    }
+
+    fn unorm4(&mut self, v: [u32; 4]) -> Rgba {
+        v.map(|x| self.unorm8(x))
+    }
+
+    fn sample(&mut self, unit: u32) -> Result<Rgba, Unsupported> {
+        if unit == 3 {
+            return Err(Unsupported("texture 3 (procedural texture)".into()));
+        }
+        if unit == 0 && self.c.tex0_kind != 0 {
+            return Err(Unsupported(format!(
+                "texture unit 0 type {}",
+                self.c.tex0_kind
+            )));
+        }
+        let coord = if unit == 2 && self.c.tex2_uses_coord1 {
+            1
+        } else {
+            unit
+        };
+        let tc = match self.texcoords[coord as usize] {
+            Some(v) => v,
+            None => {
+                let v = self.input(LOC_TEXCOORD[coord as usize]);
+                self.texcoords[coord as usize] = Some(v);
+                v
+            }
+        };
+        let img = self.m.t_image([self.f32t, 1, 0, 0, 0, 1, 0]);
+        let si = self.m.t_sampled_image(img);
+        let pt = self.m.t_ptr(STORAGE_UNIFORM_CONSTANT, si);
+        let var = self.m.global(pt, STORAGE_UNIFORM_CONSTANT);
+        self.m.deco(var, DECO_DESCRIPTOR_SET, &[0]);
+        self.m.deco(var, DECO_BINDING, &[TEX_BINDING + unit]);
+        self.interface.push(var);
+        let s = self.m.emit(op::LOAD, si, &[var]);
+        let v4 = self.m.t_vec(self.f32t, 4);
+        let v2 = self.m.t_vec(self.f32t, 2);
+        let t = self.m.emit(op::LOAD, v4, &[tc]);
+        let st = self.m.emit(op::VECTOR_SHUFFLE, v2, &[t, t, 0, 1]);
+        let texel = self.m.emit(op::IMAGE_SAMPLE_IMPLICIT_LOD, v4, &[s, st]);
+        let comps =
+            [0, 1, 2, 3].map(|c| self.m.emit(op::COMPOSITE_EXTRACT, self.f32t, &[texel, c]));
+        Ok(self.unorm4(comps))
+    }
+
+    /// The colour of input source `id` (0..6).
+    fn input_src(&mut self, id: u8) -> Result<Rgba, Unsupported> {
+        if let Some(v) = self.srcs[id as usize] {
+            return Ok(v);
+        }
+        let v = if self.kat {
+            let e = KAT_IN_PRIMARY + u32::from(id);
+            [0, 1, 2, 3].map(|c| self.word(e, c))
+        } else {
+            match id {
+                src::PRIMARY => {
+                    let var = match self.color_in {
+                        Some(v) => v,
+                        None => {
+                            let v = self.input(LOC_COLOR);
+                            self.color_in = Some(v);
+                            v
+                        }
+                    };
+                    let comps = [0, 1, 2, 3].map(|c| self.vec_comp(var, STORAGE_INPUT, c));
+                    self.unorm4(comps)
+                }
+                src::FRAG_PRIMARY | src::FRAG_SECONDARY => {
+                    if self.c.lighting {
+                        return Err(Unsupported("fragment lighting".into()));
+                    }
+                    self.zero4()
+                }
+                _ => {
+                    let unit = u32::from(id - src::TEX0);
+                    if self.c.tex_enabled[unit as usize] {
+                        self.sample(unit)?
+                    } else {
+                        self.zero4()
+                    }
+                }
+            }
+        };
+        self.srcs[id as usize] = Some(v);
+        Ok(v)
+    }
+
+    fn source(
+        &mut self,
+        stage: usize,
+        id: u8,
+        third: u8,
+        prev: Rgba,
+        buf: Rgba,
+    ) -> Result<Rgba, Unsupported> {
+        Ok(match id {
+            0..=6 => self.input_src(id)?,
+            src::PREVIOUS_BUFFER if stage == 0 => self.zero4(),
+            src::PREVIOUS_BUFFER => buf,
+            src::CONSTANT => [0, 1, 2, 3].map(|c| self.data(DATA_CONST + stage as u32, c)),
+            src::PREVIOUS if stage == 0 => {
+                if third == src::PREVIOUS {
+                    self.zero4()
+                } else {
+                    return self.source(0, third, src::PREVIOUS, prev, buf);
+                }
+            }
+            src::PREVIOUS => prev,
+            _ => self.zero4(),
+        })
+    }
+
+    fn inv(&mut self, x: u32) -> u32 {
+        let k = self.cu(255);
+        self.u2(op::I_SUB, k, x)
+    }
+
+    fn rgb_operand(&mut self, o: u8, v: Rgba) -> [u32; 3] {
+        let base = if o >> 2 == 0 {
+            match o & 2 {
+                0 => [v[0], v[1], v[2]],
+                _ => [v[3]; 3],
+            }
+        } else {
+            [v[usize::from((o >> 2) - 1)]; 3]
+        };
+        if o & 1 != 0 {
+            base.map(|x| self.inv(x))
+        } else {
+            base
+        }
+    }
+
+    fn alpha_operand(&mut self, o: u8, v: Rgba) -> u32 {
+        let ch = match o >> 1 {
+            0 => 3,
+            n => usize::from(n - 1),
+        };
+        if o & 1 != 0 { self.inv(v[ch]) } else { v[ch] }
+    }
+
+    fn mul255(&mut self, a: u32, b: u32) -> u32 {
+        let p = self.u2(op::I_MUL, a, b);
+        let p = self.uk(op::I_ADD, p, 127);
+        self.uk(op::U_DIV, p, 255)
+    }
+
+    /// `x <= 0 ? 0 : (x + 127) / 255` for a signed `x`.
+    fn div255_pos(&mut self, x: u32) -> u32 {
+        let le = self.bk(op::S_LESS_THAN_EQUAL, x, 0);
+        let p = self.uk(op::I_ADD, x, 127);
+        let q = self.uk(op::U_DIV, p, 255);
+        let z = self.cu(0);
+        self.sel(le, z, q)
+    }
+
+    fn centered(&mut self, a: u32) -> u32 {
+        let d = self.uk(op::SHIFT_LEFT_LOGICAL, a, 1);
+        self.uk(op::I_SUB, d, 255)
+    }
+
+    fn dot3(&mut self, a: &[u32], b: &[u32]) -> u32 {
+        let mut s = self.cu(0);
+        for (&x, &y) in a.iter().zip(b) {
+            let x = self.centered(x);
+            let y = self.centered(y);
+            let p = self.u2(op::I_MUL, x, y);
+            s = self.u2(op::I_ADD, s, p);
+        }
+        self.div255_pos(s)
+    }
+
+    /// One channel of a non-dot operation, before scale and clamp.
+    fn combine(&mut self, f: u8, a: u32, b: u32, c: u32) -> u32 {
+        match f {
+            func::MODULATE => self.mul255(a, b),
+            func::ADD => self.u2(op::I_ADD, a, b),
+            func::ADD_SIGNED => {
+                let s = self.u2(op::I_ADD, a, b);
+                self.uk(op::I_SUB, s, 128)
+            }
+            func::INTERPOLATE => {
+                let ac = self.u2(op::I_MUL, a, c);
+                let ic = self.inv(c);
+                let bc = self.u2(op::I_MUL, b, ic);
+                let s = self.u2(op::I_ADD, ac, bc);
+                let s = self.uk(op::I_ADD, s, 127);
+                self.uk(op::U_DIV, s, 255)
+            }
+            func::SUBTRACT => self.u2(op::I_SUB, a, b),
+            func::MULTIPLY_ADD => {
+                let p = self.mul255(a, b);
+                self.u2(op::I_ADD, p, c)
+            }
+            func::ADD_MULTIPLY => {
+                let s = self.u2(op::I_ADD, a, b);
+                let k = self.cu(255);
+                let lt = self.b2(op::U_LESS_THAN, s, k);
+                let s = self.sel(lt, s, k);
+                self.mul255(s, c)
+            }
+            _ => a,
+        }
+    }
+
+    fn finish_channel(&mut self, x: u32, scale: u8) -> u32 {
+        let x = match scale {
+            1 | 2 => self.uk(op::SHIFT_LEFT_LOGICAL, x, u32::from(scale)),
+            _ => x,
+        };
+        let neg = self.bk(op::S_LESS_THAN, x, 0);
+        let z = self.cu(0);
+        let x = self.sel(neg, z, x);
+        let k = self.cu(255);
+        let big = self.b2(op::S_GREATER_THAN, x, k);
+        self.sel(big, k, x)
+    }
+
+    fn stage(&mut self, i: usize, prev: Rgba, buf: Rgba) -> Result<Rgba, Unsupported> {
+        let s = self.c.stages[i];
+        let mut rgb_in = [[0u32; 3]; 3];
+        let mut a_in = [0u32; 3];
+        for k in 0..3 {
+            let v = self.source(i, s.rgb_src[k], s.rgb_src[2], prev, buf)?;
+            rgb_in[k] = self.rgb_operand(s.rgb_op[k], v);
+            let v = self.source(i, s.alpha_src[k], s.alpha_src[2], prev, buf)?;
+            a_in[k] = self.alpha_operand(s.alpha_op[k], v);
+        }
+        let rgb = if matches!(s.rgb_func, func::DOT3_RGB | func::DOT3_RGBA) {
+            let d = self.dot3(&rgb_in[0], &rgb_in[1]);
+            [d; 3]
+        } else {
+            [0, 1, 2].map(|c| self.combine(s.rgb_func, rgb_in[0][c], rgb_in[1][c], rgb_in[2][c]))
+        };
+        let rgb = rgb.map(|x| self.finish_channel(x, s.rgb_scale));
+        let a = if s.rgb_func == func::DOT3_RGBA {
+            rgb[0]
+        } else {
+            let a = if matches!(s.alpha_func, func::DOT3_RGB | func::DOT3_RGBA) {
+                self.dot3(&a_in[..1], &a_in[1..2])
+            } else {
+                self.combine(s.alpha_func, a_in[0], a_in[1], a_in[2])
+            };
+            self.finish_channel(a, s.alpha_scale)
+        };
+        Ok([rgb[0], rgb[1], rgb[2], a])
+    }
+
+    fn depth(&mut self) -> u32 {
+        if self.kat {
+            let b = self.word(KAT_IN_DEPTH, 0);
+            return self.m.emit(op::BITCAST, self.f32t, &[b]);
+        }
+        let var = match self.frag_coord {
+            Some(v) => v,
+            None => {
+                let v4 = self.m.t_vec(self.f32t, 4);
+                let pt = self.m.t_ptr(STORAGE_INPUT, v4);
+                let v = self.m.global(pt, STORAGE_INPUT);
+                self.m.deco(v, DECO_BUILTIN, &[BUILTIN_FRAG_COORD]);
+                self.interface.push(v);
+                self.frag_coord = Some(v);
+                v
+            }
+        };
+        self.vec_comp(var, STORAGE_INPUT, 2)
+    }
+
+    fn sext(&mut self, v: u32, bits: u32) -> u32 {
+        let z = self.cu(0);
+        let n = self.cu(bits);
+        self.m.emit(op::BIT_FIELD_S_EXTRACT, self.u32t, &[v, z, n])
+    }
+
+    fn s2f(&mut self, v: u32) -> u32 {
+        self.m.emit(op::CONVERT_S_TO_F, self.f32t, &[v])
+    }
+
+    /// The fog factor in 0..255.
+    fn fog_factor(&mut self) -> u32 {
+        let mut d = self.depth();
+        if self.c.z_flip {
+            let one = self.cf(1.0);
+            d = self.f2(op::F_SUB, one, d);
+        }
+        let k = self.cf(1.0 / 2048.0);
+        let f = if self.c.fog() == 1 {
+            let s = self.data(DATA_PARAMS, 1);
+            let s = self.sext(s, 16);
+            let s = self.s2f(s);
+            let s = self.f2(op::F_MUL, s, k);
+            let o = self.data(DATA_PARAMS, 2);
+            let o = self.sext(o, 16);
+            let o = self.s2f(o);
+            let o = self.f2(op::F_MUL, o, k);
+            let p = self.f2(op::F_MUL, s, d);
+            self.f2(op::F_ADD, p, o)
+        } else {
+            let d = self.fclamp01(d);
+            let n = self.cf(128.0);
+            let x = self.f2(op::F_MUL, d, n);
+            let fl = self.ext(self.f32t, GLSL_FLOOR, &[x]);
+            let i = self.m.emit(op::CONVERT_F_TO_U, self.u32t, &[fl]);
+            let lim = self.cu(127);
+            let big = self.b2(op::U_GREATER_THAN, i, lim);
+            let i = self.sel(big, lim, i);
+            let fi = self.m.emit(op::CONVERT_U_TO_F, self.f32t, &[i]);
+            let frac = self.f2(op::F_SUB, x, fi);
+            let el = self.uk(op::SHIFT_RIGHT_LOGICAL, i, 2);
+            let base = if self.kat { KAT_DATA } else { 0 };
+            let el = self.uk(op::I_ADD, el, base + DATA_FOG_LUT);
+            let comp = self.uk(op::BITWISE_AND, i, 3);
+            let p = self.ptr(el, comp);
+            let e = self.m.emit(op::LOAD, self.u32t, &[p]);
+            let v = self.uk(op::SHIFT_RIGHT_LOGICAL, e, 13);
+            let v = self.uk(op::BITWISE_AND, v, 0x7ff);
+            let v = self.m.emit(op::CONVERT_U_TO_F, self.f32t, &[v]);
+            let diff = self.sext(e, 13);
+            let diff = self.s2f(diff);
+            let t = self.f2(op::F_MUL, diff, frac);
+            let s = self.f2(op::F_ADD, v, t);
+            self.f2(op::F_MUL, s, k)
+        };
+        self.unorm8(f)
+    }
+
+    fn fog(&mut self, c: Rgba) -> (Rgba, u32) {
+        let f = self.fog_factor();
+        let inv = self.inv(f);
+        let mut out = c;
+        for k in 0..3 {
+            let fc = self.data(DATA_FOG_COLOR, k as u32);
+            let a = self.u2(op::I_MUL, f, c[k]);
+            let b = self.u2(op::I_MUL, inv, fc);
+            let s = self.u2(op::I_ADD, a, b);
+            let s = self.uk(op::I_ADD, s, 127);
+            out[k] = self.uk(op::U_DIV, s, 255);
+        }
+        (out, f)
+    }
+
+    fn alpha_pass(&mut self, f: u8, a: u32) -> u32 {
+        let r = self.data(DATA_PARAMS, 0);
+        let o = match f {
+            0 => return self.m.c_bool(false),
+            1 => return self.m.c_bool(true),
+            2 => op::I_EQUAL,
+            3 => op::I_NOT_EQUAL,
+            4 => op::U_LESS_THAN,
+            5 => op::U_LESS_THAN_EQUAL,
+            6 => op::U_GREATER_THAN,
+            _ => op::U_GREATER_THAN_EQUAL,
+        };
+        self.b2(o, a, r)
+    }
+
+    fn body(&mut self) -> Result<(Rgba, Option<u32>, u32), Unsupported> {
+        if self.c.fog() == 7 {
+            return Err(Unsupported("gas (fog mode 7)".into()));
+        }
+        let mut buf = [0, 1, 2, 3].map(|c| self.data(DATA_BUFFER, c));
+        let mut prev = self.zero4();
+        for i in 0..6 {
+            let out = self.stage(i, prev, buf)?;
+            if self.kat {
+                self.store4(KAT_OUT_STAGES + i as u32, out);
+            }
+            if i < 4 {
+                for c in 0..3 {
+                    if self.c.rgb_update >> i & 1 != 0 {
+                        buf[c] = out[c];
+                    }
+                }
+                if self.c.alpha_update >> i & 1 != 0 {
+                    buf[3] = out[3];
+                }
+            }
+            if self.kat {
+                self.store4(KAT_OUT_BUFFERS + i as u32, buf);
+            }
+            prev = out;
+        }
+        let (color, fogf) = if self.c.fog() == 0 {
+            (prev, self.cu(255))
+        } else {
+            self.fog(prev)
+        };
+        let pass = self.c.alpha_test.map(|f| self.alpha_pass(f, color[3]));
+        Ok((color, pass, fogf))
+    }
+}
+
+fn header(g: &mut Gen<'_>, model: u32, main: u32) {
+    g.m.caps.extend([0x0002_0011, 1]);
+    let mut imp = vec![g.glsl];
+    imp.extend(str_words("GLSL.std.450"));
+    inst(&mut g.m.head, op::EXT_INST_IMPORT, &imp);
+    inst(&mut g.m.head, op::MEMORY_MODEL, &[0, 1]);
+    let mut ep = vec![model, main];
+    ep.extend(str_words("main"));
+    ep.extend(&g.interface);
+    inst(&mut g.m.head, op::ENTRY_POINT, &ep);
+    if model == 5 {
+        inst(&mut g.m.modes, op::EXECUTION_MODE, &[main, 17, 1, 1, 1]);
+    } else {
+        inst(&mut g.m.modes, op::EXECUTION_MODE, &[main, 7]);
+    }
+}
+
+fn build(c: &Config, kat: bool) -> Result<Vec<u32>, Unsupported> {
+    let mut g = Gen::new(c, kat);
+    let void = g.m.t_void();
+    let fnt = g.m.t_fn(void);
+    let main = g.m.id();
+    let entry = g.m.id();
+    g.m.emit_void(op::FUNCTION, &[void, main, 0, fnt]);
+    g.m.emit_void(op::LABEL, &[entry]);
+    let (color, pass, fogf) = g.body()?;
+    if kat {
+        g.store4(KAT_OUT_COLOR, color);
+        let killed = match pass {
+            Some(p) => {
+                let one = g.cu(1);
+                let z = g.cu(0);
+                g.sel(p, z, one)
+            }
+            None => g.cu(0),
+        };
+        let z = g.cu(0);
+        g.store4(KAT_OUT_STATE, [killed, fogf, z, z]);
+    } else {
+        let v4 = g.m.t_vec(g.f32t, 4);
+        let pt = g.m.t_ptr(STORAGE_OUTPUT, v4);
+        let out = g.m.global(pt, STORAGE_OUTPUT);
+        g.m.deco(out, DECO_LOCATION, &[0]);
+        g.interface.push(out);
+        let k = g.cf(1.0 / 255.0);
+        let comps = color.map(|x| {
+            let f = g.m.emit(op::CONVERT_U_TO_F, g.f32t, &[x]);
+            g.f2(op::F_MUL, f, k)
+        });
+        let v = g.m.emit(op::COMPOSITE_CONSTRUCT, v4, &comps);
+        if let Some(p) = pass {
+            let kill = g.m.id();
+            let merge = g.m.id();
+            g.m.emit_void(op::SELECTION_MERGE, &[merge, 0]);
+            g.m.emit_void(op::BRANCH_CONDITIONAL, &[p, merge, kill]);
+            g.m.emit_void(op::LABEL, &[kill]);
+            g.m.emit_void(op::KILL, &[]);
+            g.m.emit_void(op::LABEL, &[merge]);
+        }
+        g.m.emit_void(op::STORE, &[out, v]);
+    }
+    g.m.emit_void(op::RETURN, &[]);
+    g.m.emit_void(op::FUNCTION_END, &[]);
+    header(&mut g, if kat { 5 } else { 4 }, main);
+    Ok(g.m.finish())
+}
+
+/// The fragment shader of `c` (SPIR-V 1.5 for Vulkan).
+pub fn shader(c: &Config) -> Result<Vec<u32>, Unsupported> {
+    build(c, false)
+}
+
+/// The known-answer form of `c` (see [`KAT_BINDING`]).
+pub fn kat(c: &Config) -> Result<Vec<u32>, Unsupported> {
+    build(c, true)
+}
+
+/// What one fragment starts from: the primary colour, the fragment primary
+/// and secondary colours, textures 0-3, and the fog depth.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Inputs {
+    pub colors: [[u8; 4]; 7],
+    pub depth: f32,
+}
+
+/// What [`eval`] gives.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Outputs {
+    pub color: [u8; 4],
+    pub killed: bool,
+    pub fog: u8,
+    pub stages: [[u8; 4]; 6],
+    pub buffers: [[u8; 4]; 6],
+}
+
+fn rgb_operand(o: u8, v: [i32; 4]) -> [i32; 3] {
+    let base = if o >> 2 == 0 {
+        if o & 2 == 0 {
+            [v[0], v[1], v[2]]
+        } else {
+            [v[3]; 3]
+        }
+    } else {
+        [v[usize::from((o >> 2) - 1)]; 3]
+    };
+    if o & 1 != 0 {
+        base.map(|x| 255 - x)
+    } else {
+        base
+    }
+}
+
+fn alpha_operand(o: u8, v: [i32; 4]) -> i32 {
+    let ch = match o >> 1 {
+        0 => 3,
+        n => usize::from(n - 1),
+    };
+    if o & 1 != 0 { 255 - v[ch] } else { v[ch] }
+}
+
+fn mul255(a: i32, b: i32) -> i32 {
+    (a * b + 127) / 255
+}
+
+fn dot3(a: &[i32], b: &[i32]) -> i32 {
+    let s: i32 = a
+        .iter()
+        .zip(b)
+        .map(|(x, y)| (2 * x - 255) * (2 * y - 255))
+        .sum();
+    if s <= 0 { 0 } else { (s + 127) / 255 }
+}
+
+fn combine(f: u8, a: i32, b: i32, c: i32) -> i32 {
+    match f {
+        func::MODULATE => mul255(a, b),
+        func::ADD => a + b,
+        func::ADD_SIGNED => a + b - 128,
+        func::INTERPOLATE => (a * c + b * (255 - c) + 127) / 255,
+        func::SUBTRACT => a - b,
+        func::MULTIPLY_ADD => mul255(a, b) + c,
+        func::ADD_MULTIPLY => mul255((a + b).min(255), c),
+        _ => a,
+    }
+}
+
+fn finish(x: i32, scale: u8) -> i32 {
+    let x = match scale {
+        1 | 2 => x << scale,
+        _ => x,
+    };
+    x.clamp(0, 255)
+}
+
+fn sext(v: u32, bits: u32) -> i32 {
+    ((v << (32 - bits)) as i32) >> (32 - bits)
+}
+
+fn unorm8(f: f32) -> u32 {
+    (f.clamp(0.0, 1.0) * 255.0 + 0.5) as u32
+}
+
+/// The fragment stage of `c` on `data` ([`data`]) and `inp`, in Rust,
+/// with the arithmetic of the SPIR-V.
+pub fn eval(c: &Config, data: &[u32], inp: &Inputs) -> Outputs {
+    let d = |e: u32, k: u32| data[(4 * e + k) as usize] as i32;
+    let to = |v: [u8; 4]| v.map(i32::from);
+    let mut buf = [0, 1, 2, 3].map(|k| d(DATA_BUFFER, k));
+    let mut prev = [0; 4];
+    let mut o = Outputs::default();
+    for i in 0..6 {
+        let s = c.stages[i];
+        let source = |id: u8, third: u8| -> [i32; 4] {
+            let get = |id: u8| match id {
+                0..=6 => to(inp.colors[id as usize]),
+                src::PREVIOUS_BUFFER if i == 0 => [0; 4],
+                src::PREVIOUS_BUFFER => buf,
+                src::CONSTANT => [0, 1, 2, 3].map(|k| d(DATA_CONST + i as u32, k)),
+                src::PREVIOUS => prev,
+                _ => [0; 4],
+            };
+            if id == src::PREVIOUS && i == 0 {
+                if third == src::PREVIOUS {
+                    [0; 4]
+                } else {
+                    get(third)
+                }
+            } else {
+                get(id)
+            }
+        };
+        let rgb_in: [[i32; 3]; 3] =
+            core::array::from_fn(|k| rgb_operand(s.rgb_op[k], source(s.rgb_src[k], s.rgb_src[2])));
+        let a_in: [i32; 3] = core::array::from_fn(|k| {
+            alpha_operand(s.alpha_op[k], source(s.alpha_src[k], s.alpha_src[2]))
+        });
+        let rgb = if matches!(s.rgb_func, func::DOT3_RGB | func::DOT3_RGBA) {
+            [dot3(&rgb_in[0], &rgb_in[1]); 3]
+        } else {
+            [0, 1, 2].map(|k| combine(s.rgb_func, rgb_in[0][k], rgb_in[1][k], rgb_in[2][k]))
+        }
+        .map(|x| finish(x, s.rgb_scale));
+        let a = if s.rgb_func == func::DOT3_RGBA {
+            rgb[0]
+        } else if matches!(s.alpha_func, func::DOT3_RGB | func::DOT3_RGBA) {
+            finish(dot3(&a_in[..1], &a_in[1..2]), s.alpha_scale)
+        } else {
+            finish(
+                combine(s.alpha_func, a_in[0], a_in[1], a_in[2]),
+                s.alpha_scale,
+            )
+        };
+        let out = [rgb[0], rgb[1], rgb[2], a];
+        o.stages[i] = out.map(|x| x as u8);
+        if i < 4 {
+            if c.rgb_update >> i & 1 != 0 {
+                buf[..3].copy_from_slice(&out[..3]);
+            }
+            if c.alpha_update >> i & 1 != 0 {
+                buf[3] = out[3];
+            }
+        }
+        o.buffers[i] = buf.map(|x| x as u8);
+        prev = out;
+    }
+    let mut color = prev;
+    o.fog = 255;
+    if matches!(c.fog(), 1 | 5) {
+        let mut z = inp.depth;
+        if c.z_flip {
+            z = 1.0 - z;
+        }
+        let k = 1.0f32 / 2048.0;
+        let f = if c.fog() == 1 {
+            let s = sext(data[(4 * DATA_PARAMS + 1) as usize], 16) as f32 * k;
+            let off = sext(data[(4 * DATA_PARAMS + 2) as usize], 16) as f32 * k;
+            s * z + off
+        } else {
+            let x = z.clamp(0.0, 1.0) * 128.0;
+            let i = (x.floor() as u32).min(127);
+            let frac = x - i as f32;
+            let e = data[(4 * DATA_FOG_LUT + i) as usize];
+            let v = (e >> 13 & 0x7ff) as f32;
+            let diff = sext(e, 13) as f32;
+            (v + diff * frac) * k
+        };
+        let f8 = unorm8(f) as i32;
+        for (k, ch) in color.iter_mut().enumerate().take(3) {
+            *ch = (f8 * *ch + (255 - f8) * d(DATA_FOG_COLOR, k as u32) + 127) / 255;
+        }
+        o.fog = f8 as u8;
+    }
+    if let Some(f) = c.alpha_test {
+        let a = color[3];
+        let r = d(DATA_PARAMS, 0);
+        let pass = match f {
+            0 => false,
+            1 => true,
+            2 => a == r,
+            3 => a != r,
+            4 => a < r,
+            5 => a <= r,
+            6 => a > r,
+            _ => a >= r,
+        };
+        o.killed = !pass;
+    }
+    o.color = color.map(|x| x as u8);
+    o
+}

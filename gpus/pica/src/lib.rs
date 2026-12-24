@@ -13,7 +13,9 @@
 pub mod decode;
 pub mod disasm;
 pub mod f24;
+pub mod frag;
 pub mod isa;
+pub mod regs;
 pub mod shbin;
 pub mod texture;
 pub mod translate;
