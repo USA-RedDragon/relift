@@ -1391,6 +1391,8 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
         RET(n);
     }
     case RL_PSP_HLE_CHANGE_CURRENT_THREAD_ATTR:
+        if ((a0 | a1) & ~0x4000u)
+            RET(PSP_ILLEGAL_ATTR);
         me->attr = (me->attr & ~a0) | a1;
         RET(0);
     case RL_PSP_HLE_SUSPEND_DISPATCH_THREAD: {
