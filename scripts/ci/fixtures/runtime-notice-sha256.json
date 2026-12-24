@@ -39,7 +39,7 @@
       "runtime/guests/ngp/NOTICE": "fc3a21a68e5e90b71fa564f315bb9f863a021c70e021000ad077fa8e9d1cfc1f"
     },
     "ares · Master System and Game Gear": {
-      "runtime/guests/sms/NOTICE": "1764c1b5313ba0c71f4f50e57f35f7c88ff38529e96c164d685d7acdd9d0a558"
+      "runtime/guests/sms/NOTICE": "144ded0c050ce652d725c9df217485f965d8216220976e8cf069a18edad450db"
     },
     "ares · TLCS-900/H interrupts and micro-DMA": {
       "runtime/cpus/tlcs900h/NOTICE": "131a76380709c95803ea3cb404e3f6f3b006b6e8483a71e63f513c0a8476cdce"

@@ -8,7 +8,7 @@
  * ms/system/controls.cpp and the scheduler's clock steps) and, for the
  * ColecoVision, from ares cv/cpu/memory.cpp, cv/cpu/cpu.cpp,
  * cv/cartridge/board/coleco.cpp, megacart.cpp and
- * cv/controller/gamepad/gamepad.cpp. It carries this
+ * cv/controller/gamepad/gamepad.cpp; the MSX1 is in msx.c. It carries this
  * notice:
  *
  * Copyright (c) 2004-2025 ares team, Near et al
@@ -40,8 +40,10 @@ static bool is_sg(const sms *m) { return m->system == SMS_SYSTEM_SG; }
 
 static bool is_cv(const sms *m) { return m->system == SMS_SYSTEM_CV; }
 
+static bool is_msx(const sms *m) { return m->system == SMS_SYSTEM_MSX1; }
+
 /** @brief Whether the video chip is the TMS9918A. */
-static bool is_tms(const sms *m) { return is_sg(m) || is_cv(m); }
+static bool is_tms(const sms *m) { return is_sg(m) || is_cv(m) || is_msx(m); }
 
 static bool gg_mode(const sms *m) { return m->system == SMS_SYSTEM_GG; }
 
@@ -222,7 +224,7 @@ bool sms_int_line(sms *m, uint64_t now)
         sms_catch_up(m, now);
     if (is_cv(m))
         return false;
-    return is_sg(m) ? m->tms.irq_level : m->vdp.irq_level;
+    return is_sg(m) || is_msx(m) ? m->tms.irq_level : m->vdp.irq_level;
 }
 
 
@@ -289,11 +291,15 @@ int sms_init(sms *m, const sms_config *cfg, const uint8_t *rom, size_t rom_len)
     sms_ym2413_reset(&m->fm_chip);
     clock_init(&m->clock, pal);
     plan(m);
+    if (is_msx(m) && sms_msx_init(m, cfg->bios, cfg->bios_len, &cfg->msx) < 0)
+        return -1;
     return 0;
 }
 
 void sms_free(sms *m)
 {
+    if (is_msx(m))
+        sms_msx_free(m);
     free(m->rom);
     m->rom = NULL;
 }
@@ -359,11 +365,9 @@ static uint8_t cart_read(const sms *m, uint16_t a, uint8_t data)
         return data;
     /* coverage: sms/registers bios */
     /* coverage: sms/modes sys.bios */
-    case SMS_MAPPER_BIOS:
-    case SMS_MAPPER_MEGACART:
+    default:
         return data;
     }
-    return data;
 }
 
 static void cart_ram_write(sms *m, uint32_t addr, uint8_t data)
@@ -429,8 +433,7 @@ static void cart_write(sms *m, uint16_t a, uint8_t data)
         if (a >= 0xA000 && a <= 0xBFFF)
             m->bank[2] = data;
         return;
-    case SMS_MAPPER_BIOS:
-    case SMS_MAPPER_MEGACART:
+    default:
         return;
     }
 }
@@ -461,6 +464,8 @@ static uint8_t cv_peek(const sms *m, uint16_t a)
 
 uint8_t sms_peek(const sms *m, uint16_t a)
 {
+    if (is_msx(m))
+        return sms_msx_peek(m, a);
     if (is_cv(m))
         return cv_peek(m, a);
     if (is_sg(m)) {
@@ -492,6 +497,10 @@ uint8_t sms_read(sms *m, uint16_t a, uint64_t now)
 void sms_write(sms *m, uint16_t a, uint8_t data, uint64_t now)
 {
     (void)now;
+    if (is_msx(m)) {
+        sms_msx_write(m, a, data);
+        return;
+    }
     if (is_cv(m)) {
         if (a >= 0x6000 && a <= 0x7FFF)
             m->ram[a & 0x3FFu] = data;
@@ -516,6 +525,13 @@ void sms_write(sms *m, uint16_t a, uint8_t data, uint64_t now)
 
 static int32_t padded_slot_bank(const sms *m, unsigned s)
 {
+    if (is_msx(m)) {
+        sms_msx_page v;
+        sms_msx_page_view(m, s, &v);
+        if (v.device != SMS_MSX_CART1 || v.unit[0] < 0 || (v.unit[0] & 1) || v.unit[1] != v.unit[0] + 1)
+            return -1;
+        return v.unit[0] >> 1;
+    }
     if (is_cv(m)) {
         if (s < 2 || s > 3)
             return -1;
@@ -535,10 +551,10 @@ static int32_t padded_slot_bank(const sms *m, unsigned s)
     case SMS_MAPPER_KOREA:
         return s < 2 ? (int32_t)s : (int32_t)((((uint32_t)m->bank[2] << 14) & m->rom_mask) >> 14);
     case SMS_MAPPER_BIOS:
-        return m->bios_enable ? (int32_t)((((uint32_t)m->bank[s] << 14) & m->rom_mask) >> 14) : -1;    case SMS_MAPPER_MEGACART:
+        return m->bios_enable ? (int32_t)((((uint32_t)m->bank[s] << 14) & m->rom_mask) >> 14) : -1;
+    default:
         return -1;
     }
-    return -1;
 }
 
 int32_t sms_slot_bank(const sms *m, unsigned s)
@@ -676,9 +692,36 @@ static void sg_out(sms *m, uint8_t p, uint8_t data, uint64_t now)
     }
 }
 
+static uint8_t msx_in(sms *m, uint8_t p, uint64_t now)
+{
+    if (p == 0x98 || p == 0x99) {
+        sms_catch_up(m, now);
+        uint8_t data = p & 1u ? sms_tms_status(&m->tms) : sms_tms_data_read(&m->tms);
+        plan(m);
+        return data;
+    }
+    return sms_msx_in(m, p, now);
+}
+
+static void msx_out(sms *m, uint8_t p, uint8_t data, uint64_t now)
+{
+    if (p == 0x98 || p == 0x99) {
+        sms_catch_up(m, now);
+        if (p & 1u)
+            sms_tms_control(&m->tms, data);
+        else
+            sms_tms_data_write(&m->tms, data);
+        plan(m);
+        return;
+    }
+    sms_msx_out(m, p, data, now);
+}
+
 uint8_t sms_in(sms *m, uint16_t port, uint64_t now)
 {
     uint8_t p = (uint8_t)port;
+    if (is_msx(m))
+        return msx_in(m, p, now);
     if (is_cv(m))
         return cv_in(m, p, now);
     if (is_sg(m))
@@ -790,6 +833,10 @@ uint8_t sms_in(sms *m, uint16_t port, uint64_t now)
 void sms_out(sms *m, uint16_t port, uint8_t data, uint64_t now)
 {
     uint8_t p = (uint8_t)port;
+    if (is_msx(m)) {
+        msx_out(m, p, data, now);
+        return;
+    }
     if (is_cv(m)) {
         cv_out(m, p, data, now);
         return;

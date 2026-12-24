@@ -24,6 +24,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "msx.h"
 #include "psg.h"
 #include "tms9918.h"
 #include "vdp.h"
@@ -44,10 +45,25 @@ typedef enum sms_system {
      * 0x0000, 1 KiB of RAM at 0x6000 mirrored to 0x7FFF and the cartridge at 0x8000.
      */
     SMS_SYSTEM_CV = 4,
+    /**
+     * @brief An MSX1 (msx.h): the TMS9918A at ports 0x98 and 0x99 with its interrupt on the Z80's INT line, the
+     * AY-3-8910 at 0xA0 to 0xA2, the i8255 PPI at 0xA8 to 0xAB, four primary slots (the 32 KiB BIOS in slot 0, the
+     * cartridge in slot 1, a second cartridge or nothing in slot 2, 64 KiB of RAM in slot 3).
+     *
+     * A real MSX1 adds one wait state to every M1 cycle: each opcode fetch, each prefix byte included, takes one
+     * T-state more. The machine cannot see fetches, so the run loop charges it: sms_msx_m1_extra gives the extra
+     * T-states of an instruction (the lifted-code cost model needs this per-console extra-cycles-per-M1 hook). It is
+     * on by default; sms_msx_config.no_m1_wait leaves it out, which ares does, only for frame-by-frame comparisons
+     * with the ares oracle. A later check should measure the timing against openMSX run as an unmodified binary.
+     */
+    SMS_SYSTEM_MSX1 = 5,
 } sms_system;
 
 /** @brief Whether the console's video chip is the TMS9918A (sms.tms) rather than the Sega VDP (sms.vdp). */
-static inline bool sms_system_tms(sms_system system) { return system == SMS_SYSTEM_SG || system == SMS_SYSTEM_CV; }
+static inline bool sms_system_tms(sms_system system)
+{
+    return system == SMS_SYSTEM_SG || system == SMS_SYSTEM_CV || system == SMS_SYSTEM_MSX1;
+}
 
 /** @brief The video standard and region of the console. */
 typedef enum sms_region {
@@ -83,6 +99,17 @@ typedef enum sms_mapper {
      * the bank at 0xC000 (and returns its number). On a ColecoVision every other mapper is the plain 32 KiB board.
      */
     SMS_MAPPER_MEGACART = 4,
+    /** @brief MSX ASCII8: four 8 KiB banks at 0x4000-0xBFFF, registers at 0x6000, 0x6800, 0x7000 and 0x7800. */
+    SMS_MAPPER_ASCII8 = 5,
+    /** @brief MSX ASCII16: two 16 KiB banks at 0x4000 and 0x8000, registers at 0x6000-0x6FFF and 0x7000-0xBFFF. */
+    SMS_MAPPER_ASCII16 = 6,
+    /** @brief MSX Konami: 8 KiB banks, the first fixed to bank 0, registers at 0x6000, 0x8000 and 0xA000. */
+    SMS_MAPPER_KONAMI = 7,
+    /**
+     * @brief MSX Konami SCC: four 8 KiB banks, registers at 0x5000, 0x7000, 0x9000 and 0xB000. The SCC sound chip is
+     * not there yet: its window (0x9800-0x98FF with bank 0x3F at 0x8000) reads the ROM and ignores writes.
+     */
+    SMS_MAPPER_KONAMI_SCC = 8,
 } sms_mapper;
 
 /** @brief Bits of an input mask: one per button, set while it is held. */
@@ -180,6 +207,8 @@ typedef struct sms {
     uint32_t cv_bank;
     /** @brief The ColecoVision controllers' mode: the keypad (port 0x80) or the joystick (port 0xC0). */
     bool cv_joystick;
+    /** @brief The MSX1's slots, BIOS, RAM, cartridges, PPI and AY (SMS_SYSTEM_MSX1 only). */
+    sms_msx msx;
     /** @brief The level of the ColecoVision's NMI input (the VDP's interrupt output) at the last catch-up. */
     bool nmi_line;
 
@@ -240,9 +269,14 @@ typedef struct sms_config {
     sms_system system;
     sms_region region;
     sms_mapper mapper;
-    /** @brief The ColecoVision's BIOS image (at most 8 KiB, copied), supplied by the user; unused on other systems. */
+    /**
+     * @brief The BIOS image supplied by the user (copied): the ColecoVision's (at most 8 KiB) or the MSX1's (at most
+     * 32 KiB, in slot 0); unused on other systems. The machine never carries a BIOS of its own.
+     */
     const uint8_t *bios;
     size_t bios_len;
+    /** @brief The MSX1's settings; unused on other systems. */
+    sms_msx_config msx;
 } sms_config;
 
 /** @brief Powers the machine on with the ROM rom (copied, mirrored to a power of two). Returns 0, or -1 when out of memory. */
@@ -263,11 +297,15 @@ void sms_out(sms *m, uint16_t port, uint8_t data, uint64_t now);
 
 /** @brief Brings the VDP and the frame edges up to T-state now. */
 void sms_catch_up(sms *m, uint64_t now);
-/** @brief Whether the maskable interrupt input is asserted at T-state now (the machine is caught up first); never on a ColecoVision. */
+/**
+ * @brief Whether the maskable interrupt input is asserted at T-state now (the machine is caught up first); never on a
+ * ColecoVision. On an MSX1 it is the TMS9918A's interrupt output (the BIOS runs IM 1).
+ */
 bool sms_int_line(sms *m, uint64_t now);
 /**
  * @brief The 16 KiB ROM bank the CPU sees in slot s (0 to 2, and 3 on a ColecoVision) for code, or -1 when the slot
- * shows RAM, the ColecoVision's BIOS or nothing.
+ * shows RAM, the ColecoVision's BIOS or nothing. On an MSX1, s is a page (0 to 3) and the bank is the cartridge's in
+ * slot 1 when both 8 KiB halves show one aligned 16 KiB bank of it; sms_msx_page_view tells the whole view.
  */
 int32_t sms_slot_bank(const sms *m, unsigned s);
 /** @brief The VDP count whose work is visible at T-state now. */

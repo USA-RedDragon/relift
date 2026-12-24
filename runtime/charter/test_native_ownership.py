@@ -41,6 +41,9 @@ class NativeOwnershipTest(unittest.TestCase):
             shutil.copytree(
                 ROOT / "third_party/renderdoc", root / "third_party/renderdoc"
             )
+            shutil.copytree(
+                ROOT / "third_party/emu2149", root / "third_party/emu2149"
+            )
             (top / "core/emit/src").mkdir(parents=True)
             shutil.copyfile(
                 ROOT.parent / "core/emit/src/prelude.h", top / "core/emit/src/prelude.h"
@@ -123,6 +126,7 @@ void independent_decode(const uint8_t *in, uint8_t *out, unsigned width, struct 
                         "-Icpus/z80/include",
                         "-Iguests/sms",
                         "-Iguests/sms/run/include",
+                        "-Ithird_party/emu2149",
                         "-I../gpus/flipperc/include",
                         "-fsyntax-only",
                         unit,

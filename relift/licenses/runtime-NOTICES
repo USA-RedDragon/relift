@@ -959,7 +959,7 @@ License: ISC
 Link: ares source | https://github.com/ares-emulator/ares
 Source in relift: runtime/guests/sms/NOTICE
 
-Provenance of the Master System, Game Gear, SG-1000 and ColecoVision machine layer (runtime/guests/sms)
+Provenance of the Master System, Game Gear, SG-1000, ColecoVision and MSX1 machine layer (runtime/guests/sms)
 
 Device behavior is ported from ares, https://github.com/ares-emulator/ares,
 commit 0b928930af4cc59ed99e942996f0d3c815379388, ISC license (text below).
@@ -1011,6 +1011,18 @@ ay8910.c  the AY-3-8910 catch-up wrapper (clock, register file, I/O port
           check/oracle/ares/ay-compare.py
 ppi8255.c the MSX's Intel 8255 and keyboard matrix, from the 8255 data sheet
           and the MSX Technical Handbook (relift's own code)
+msx.c     the MSX1 machine: the primary slots of port 0xA8 and the subslot
+          register at 0xFFFF, the BIOS, RAM and cartridge slots, the plain
+          (linear), ASCII8, ASCII16, Konami and Konami SCC bank registers,
+          the AY port A joystick multiplexer selected by port B bit 6, the
+          gamepad direction latches, the keyboard row read
+                                   msx/cpu/memory.cpp, msx/cpu/cpu.cpp,
+                                   msx/cartridge/board/linear.cpp,
+                                   asc8.cpp, asc16.cpp, konami.cpp,
+                                   konami-scc.cpp, msx/psg/psg.cpp,
+                                   msx/controller/mux.cpp,
+                                   msx/controller/gamepad/gamepad.cpp,
+                                   msx/keyboard/keyboard.cpp
 
 ares license:
 

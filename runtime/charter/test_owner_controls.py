@@ -256,6 +256,7 @@ class OwnershipTest(unittest.TestCase):
         cls.root = Path(scratch.name) / 'runtime'
         shutil.copytree(ROOT, cls.root, ignore=shutil.ignore_patterns('build', '__pycache__', 'third_party'))
         shutil.copytree(ROOT.parent / 'gpus/flipperc/include', cls.root.parent / 'gpus/flipperc/include')
+        shutil.copytree(ROOT / 'third_party/emu2149', cls.root / 'third_party/emu2149')
 
     def test_unmodified_owners(self):
         for unit in UNITS.values():

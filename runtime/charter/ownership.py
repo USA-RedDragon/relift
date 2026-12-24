@@ -84,6 +84,8 @@ def compiler(unit):
     }.get(guest)
     if cpu:
         args += [f"-Icpus/{cpu}", f"-Icpus/{cpu}/include"]
+    if guest == "sms":
+        args += ["-Ithird_party/emu2149"]
     args += [
         f"-Iguests/{guest}",
         f"-Iguests/{guest}/run",
