@@ -1,0 +1,275 @@
+Oracle hooks for the Mega Drive and Mega 32X cores: 68000, Z80 and SH-2
+instruction hooks, interrupt hooks on all of them, hooks on the work RAM,
+Z80 RAM, cartridge ROM reads, bus request and reset writes and VDP DMA, ROM
+offset queries on the cartridge boards, and access to the private Z80 state.
+Also initializes the standard board's save RAM and EEPROM state, which
+upstream leaves indeterminate when a cartridge has none.
+
+ares (https://github.com/ares-emulator/ares) is ISC licensed:
+
+Copyright (c) 2004-2025 ares team, Near et al
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+diff --git a/ares/ares/ares.hpp b/ares/ares/ares.hpp
+--- a/ares/ares/ares.hpp
++++ b/ares/ares/ares.hpp
+@@ -106,6 +106,14 @@
+     void (*frameReady)() = nullptr;
+     void (*cpuBoundary)() = nullptr;
+     void (*lineDrawn)(unsigned line, bool drawn) = nullptr;
++    void (*m68kInsn)(unsigned pc) = nullptr;
++    void (*mdZ80Write)(unsigned z80addr, unsigned data) = nullptr;
++    void (*mdWram)(unsigned address, unsigned data, bool upper, bool lower) = nullptr;
++    void (*mdRomRead)(unsigned address, unsigned data) = nullptr;
++    void (*mdBus)(const char* what, unsigned value) = nullptr;
++    void (*sh2Insn)(int which, unsigned pc) = nullptr;
++    void (*sh2Write)(unsigned address, unsigned data, bool upper, bool lower) = nullptr;
++    void (*vdpDma)(unsigned mode, unsigned source, unsigned length, unsigned target, unsigned address, unsigned increment, unsigned vline) = nullptr;
+   };
+   inline OracleHooks oracleHooks;
+ }
+diff --git a/ares/md/apu/apu.cpp b/ares/md/apu/apu.cpp
+--- a/ares/md/apu/apu.cpp
++++ b/ares/md/apu/apu.cpp
+@@ -28,13 +28,15 @@
+   if(state.nmiLine) {
+     state.nmiLine = 0;  //edge-sensitive
+     debugger.interrupt("NMI");
++    if(oracleHooks.irq) oracleHooks.irq(1, "nmi", 0, PC);
+     nmi();
+   }
+ 
+   if(state.intLine) {
+     //level-sensitive
+     debugger.interrupt("IRQ");
+-    irq();
++    unsigned oraclePc = PC;
++    if(irq() && oracleHooks.irq) oracleHooks.irq(1, "irq", 0, oraclePc);  //only accepted interrupts (the line stays asserted while masked)
+   }
+ 
+   debugger.instruction();
+diff --git a/ares/md/apu/apu.hpp b/ares/md/apu/apu.hpp
+--- a/ares/md/apu/apu.hpp
++++ b/ares/md/apu/apu.hpp
+@@ -54,7 +54,7 @@
+   //serialization.cpp
+   auto serialize(serializer&) -> void;
+ 
+-private:
++public: //relift oracle
+   struct State {
+     n1 nmiLine;
+     n1 intLine;
+diff --git a/ares/md/apu/bus.cpp b/ares/md/apu/bus.cpp
+--- a/ares/md/apu/bus.cpp
++++ b/ares/md/apu/bus.cpp
+@@ -15,7 +15,10 @@
+ }
+ 
+ auto APU::write(n16 address, n8 data) -> void {
+-  if(address >= 0x0000 && address <= 0x3fff) return ram.write(address, data);  //$2000-3fff mirrors $0000-1fff
++  if(address >= 0x0000 && address <= 0x3fff) {  //$2000-3fff mirrors $0000-1fff
++    if(oracleHooks.mdZ80Write) oracleHooks.mdZ80Write(address & 0x1fff | 1 << 17, data);
++    return ram.write(address, data);
++  }
+   if(address >= 0x4000 && address <= 0x5fff) {
+     switch(0x4000 | address & 3) {
+     case 0x4000: return opn2.writeAddress(0 << 8 | data);
+diff --git a/ares/md/bus/inline.hpp b/ares/md/bus/inline.hpp
+--- a/ares/md/bus/inline.hpp
++++ b/ares/md/bus/inline.hpp
+@@ -6,6 +6,7 @@
+       data = cpu.tmss[address >> 1];
+     } else if(cartridge.bootable()) {
+       data = cartridge.read(upper, lower, address, data);
++      if(oracleHooks.mdRomRead) oracleHooks.mdRomRead(address, data);
+     } else {
+       data = mcd.readExternal(upper, lower, address, data);
+     }
+@@ -97,6 +98,7 @@
+     if(!apu.busgrantedCPU()) return;
+     if(cpu.active()) cpu.wait(1); // wait cycle for cpu->apu bus access (prevents Pac-Man 2 audio driver crash)
+     address.bit(15) = 0;  //a08000-a0ffff mirrors a00000-a07fff
++    if(oracleHooks.mdZ80Write && cpu.active() && address <= 0xa03fff) oracleHooks.mdZ80Write((address | !upper) & 0x1fff, data.byte(upper));
+     //word writes store the upper input byte into the lower output byte
+     return apu.write(address | !upper, data.byte(upper));  //upper==0 only on odd byte reads
+   }
+@@ -117,6 +119,7 @@
+ 
+   if(address >= 0xe00000 && address <= 0xffffff) {
+     waitRefreshRAM();
++    if(oracleHooks.mdWram) oracleHooks.mdWram(address, data, upper, lower);
+     if(upper) cpu.ram[address >> 1].byte(1) = data.byte(1);
+     if(lower) cpu.ram[address >> 1].byte(0) = data.byte(0);
+     return;
+diff --git a/ares/md/cartridge/board/board.hpp b/ares/md/cartridge/board/board.hpp
+--- a/ares/md/cartridge/board/board.hpp
++++ b/ares/md/cartridge/board/board.hpp
+@@ -19,6 +19,8 @@
+   virtual auto hblank(bool line) -> void {}
+   virtual auto power(bool reset) -> void {}
+   virtual auto serialize(serializer&) -> void {}
++  virtual auto oracleOffset(n24 address) -> s64 { return -1; }
++  virtual auto oracleOffsetSh2(n32 address) -> s64 { return -1; }  //relift oracle: ROM byte offset of a 68000 address, -1 if not ROM
+ 
+   auto load(Memory::Readable<n16>& rom, string name) -> bool;
+   auto load(u32& addr, u32 &size, Memory::Writable<n16>& wram, Memory::Writable<n8>& uram, Memory::Writable<n8>& lram, string name) -> bool;
+diff --git a/ares/md/cartridge/board/mega-32x.cpp b/ares/md/cartridge/board/mega-32x.cpp
+--- a/ares/md/cartridge/board/mega-32x.cpp
++++ b/ares/md/cartridge/board/mega-32x.cpp
+@@ -61,6 +61,15 @@
+     return m32x.writeExternalIO(upper, lower, address, data);
+   }
+ 
++  //relift oracle: 68000 view of the 32X cartridge window (adapter enabled) or the plain cartridge
++  auto oracleOffset(n24 address) -> s64 override {
++    if(!m32x.io.adapterEnable) return board->oracleOffset(address);
++    if(address >= 0x880000 && address <= 0x8fffff) return board->oracleOffset(address & 0x7ffff);
++    if(address >= 0x900000 && address <= 0x9fffff) return board->oracleOffset(m32x.io.romBank * 0x100000 | address & 0x0fffff);
++    return -1;
++  }
++  auto oracleOffsetSh2(n32 address) -> s64 override { return board->oracleOffset(address & 0xffffff); }
++
+   auto vblank(bool line) -> void override {
+     return m32x.vblank(line);
+   }
+diff --git a/ares/md/cartridge/board/standard.cpp b/ares/md/cartridge/board/standard.cpp
+--- a/ares/md/cartridge/board/standard.cpp
++++ b/ares/md/cartridge/board/standard.cpp
+@@ -4,7 +4,7 @@
+   Memory::Writable<n16> wram;
+   Memory::Writable<n8 > uram;
+   Memory::Writable<n8 > lram;
+-  u32 sramAddr, sramSize;
++  u32 sramAddr = 0, sramSize = 0;  //relift oracle: initialized (indeterminate in upstream when there is no save RAM)
+   M24C m24c;
+ 
+   auto load() -> void override {
+@@ -96,6 +96,15 @@
+     }
+   }
+ 
++  auto oracleOffset(n24 address) -> s64 override {
++    if(address >= 0x400000) return address < rom.size() * 2 ? (s64)address : -1;
++    auto bank = romBank[address >> 19];
++    if(address >= sramAddr && address < sramAddr + sramSize && (wram || uram || lram || m24c) && (ramEnable || bank > 0x3f)) return -1;
++    if(bank > 0x3f) return -1;
++    u32 offset = bank << 19 | (n19)address;
++    return offset < rom.size() * 2 ? (s64)offset : -1;
++  }
++
+   auto readIO(n1 upper, n1 lower, n24 address, n16 data) -> n16 override {
+     return data;
+   }
+@@ -151,7 +160,7 @@
+   n1 ramEnable = 0;
+   n1 ramWritable;
+   n1 eepromEnable;
+-  n4 rsda;
+-  n4 wsda;
+-  n4 wscl;
++  n4 rsda = 0;
++  n4 wsda = 0;
++  n4 wscl = 0;
+ };
+diff --git a/ares/md/cpu/cpu.cpp b/ares/md/cpu/cpu.cpp
+--- a/ares/md/cpu/cpu.cpp
++++ b/ares/md/cpu/cpu.cpp
+@@ -38,23 +38,27 @@
+ 
+     if(6 > r.i && lower(Interrupt::VerticalBlank)) {
+       debugger.interrupt("Vblank");
++      if(oracleHooks.irq) oracleHooks.irq(0, "vblank", 6, r.pc - 4);
+       vdp.irq.acknowledge(6);
+       return interrupt(Vector::Level6, 6);
+     }
+ 
+     if(4 > r.i && lower(Interrupt::HorizontalBlank)) {
+       debugger.interrupt("Hblank");
++      if(oracleHooks.irq) oracleHooks.irq(0, "hblank", 4, r.pc - 4);
+       vdp.irq.acknowledge(4);
+       return interrupt(Vector::Level4, 4);
+     }
+ 
+     if(2 > r.i && lower(Interrupt::External)) {
+       debugger.interrupt("External");
++      if(oracleHooks.irq) oracleHooks.irq(0, "external", 2, r.pc - 4);
+       vdp.irq.acknowledge(2);
+       return interrupt(Vector::Level2, 2);
+     }
+   }
+ 
++  if(oracleHooks.m68kInsn) oracleHooks.m68kInsn(r.pc - 4);
+   debugger.instruction();
+   instruction();
+ }
+diff --git a/ares/md/cpu/io.cpp b/ares/md/cpu/io.cpp
+--- a/ares/md/cpu/io.cpp
++++ b/ares/md/cpu/io.cpp
+@@ -157,12 +157,14 @@
+ 
+   if(address >= 0xa11100 && address <= 0xa111ff) {
+     if(!upper) return;  //unconfirmed
++    if(oracleHooks.mdBus) oracleHooks.mdBus("busreq", data.bit(8));
+     apu.setBUSREQ(data.bit(8));
+     return;
+   }
+ 
+   if(address >= 0xa11200 && address <= 0xa112ff) {
+     if(!upper) return;  //unconfirmed
++    if(oracleHooks.mdBus) oracleHooks.mdBus("reset", data.bit(8));
+     apu.setRES(data.bit(8));
+     return;
+   }
+diff --git a/ares/md/m32x/bus-internal.cpp b/ares/md/m32x/bus-internal.cpp
+--- a/ares/md/m32x/bus-internal.cpp
++++ b/ares/md/m32x/bus-internal.cpp
+@@ -64,6 +64,7 @@
+   }
+ 
+   if(address >= 0x0600'0000 && address <= 0x0603'ffff) {
++    if(oracleHooks.sh2Write) oracleHooks.sh2Write(address & 0x3ffff, data, upper, lower);  //relift oracle
+     if(upper) sdram[address >> 1 & 0x1ffff].byte(1) = data.byte(1);
+     if(lower) sdram[address >> 1 & 0x1ffff].byte(0) = data.byte(0);
+     return;
+diff --git a/ares/md/m32x/sh7604.cpp b/ares/md/m32x/sh7604.cpp
+--- a/ares/md/m32x/sh7604.cpp
++++ b/ares/md/m32x/sh7604.cpp
+@@ -21,6 +21,7 @@
+       if(SH2::inDelaySlot()) SH2::cyclesUntilRecompilerExit = 0; \
+       else { \
+         debugger.interrupt(type); \
++        if(oracleHooks.irq) oracleHooks.irq(this == &m32x.shm ? 2 : 3, type, level, regs.PC - 4); \
+         __VA_ARGS__; \
+         return regs.ET = 1, interrupt(level, vector); \
+       }
+@@ -46,6 +47,7 @@
+ }
+ 
+ auto M32X::SH7604::instructionPrologue(u16 instruction) -> void {
++  if(oracleHooks.sh2Insn) oracleHooks.sh2Insn(this == &m32x.shs, regs.PC - 4);  //relift oracle
+   debugger.instruction(instruction);
+ }
+ 
+diff --git a/ares/md/vdp/io.cpp b/ares/md/vdp/io.cpp
+--- a/ares/md/vdp/io.cpp
++++ b/ares/md/vdp/io.cpp
+@@ -188,6 +188,7 @@
+       dma.wait = 0;
+     }
+ 
++    if(command.pending && oracleHooks.vdpDma) oracleHooks.vdpDma(dma.mode, dma.source, dma.length, command.target, command.address, command.increment, vcounter());
+     dma.synchronize();
+     return;
+   }

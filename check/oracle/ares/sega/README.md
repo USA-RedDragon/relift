@@ -1,7 +1,7 @@
-# Sega 8-bit, ColecoVision and MSX1 oracle (sega-oracle)
+# Sega 8-bit, ColecoVision, MSX1, Mega Drive and 32X oracle (sega-oracle)
 
 `sega-oracle` is a headless build of the ares Master System II, Game Gear,
-SG-1000, ColecoVision and MSX (NTSC) cores that runs a cartridge for a number of frames with
+SG-1000, ColecoVision, MSX (NTSC), Mega Drive and Mega 32X cores that runs a cartridge for a number of frames with
 scripted input and writes trace files: the executed instructions, every
 frame's picture, per-frame RAM, VRAM and CRAM hashes, and optionally an
 instruction-by-instruction log. The Sega 8-bit guest's exactness runs
@@ -27,7 +27,7 @@ ares-derived and ISC:
     ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
     OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-The harness (`main.cpp`, `ms.cpp`, `sg.cpp`, `cv.cpp`, `msx.cpp`, `oracle.hpp`, `platform.hpp`, `tms.hpp`,
+The harness (`main.cpp`, `ms.cpp`, `sg.cpp`, `cv.cpp`, `msx.cpp`, `md.cpp`, `oracle.hpp`, `platform.hpp`, `tms.hpp`,
 `stubs/`) is MIT. The binary is a separate process that nothing in relift
 links. No game data is here; ROMs are passed on the command line.
 
@@ -40,7 +40,7 @@ clang (`CC`/`CXX` override it; `JOBS` sets parallelism, default 4). The
 script downloads the GitHub archive of ares commit
 `0b928930af4cc59ed99e942996f0d3c815379388`, checks its SHA-256, unpacks it to
 `<cache>/src` (default cache `~/.cache/relift/sega-oracle`), applies
-`patches/*.patch` in name order, builds the ms, sg, cv and msx cores with the harness,
+`patches/*.patch` in name order, builds the ms, sg, cv, msx and md cores with the harness,
 and copies the binary to `<cache>/bin/sega-oracle`.
 
 The patches:
@@ -59,6 +59,13 @@ The patches:
   ROM offset queries on the ColecoVision boards (`coleco`, `megacart`,
   `xin1`) and the MSX boards (`Linear`, `ASC8`, `ASC16`, `Konami`,
   `KonamiSCC`), and access to private CPU state.
+
+- `0004-md-32x-oracle-hooks.patch`: instruction hooks on the 68000, the
+  Mega Drive Z80 and both SH-2s, interrupt hooks on all of them, hooks on
+  work RAM and Z80 RAM writes, cartridge ROM reads, bus request and reset
+  writes and VDP DMA, ROM offset queries on the standard and 32X boards,
+  and access to the Z80 state. It also initializes the standard board's
+  save RAM and EEPROM state, which upstream leaves indeterminate.
 
 ## Running
 
@@ -151,3 +158,52 @@ boot without a cartridge to their own screens; a 55AA-header ColecoVision
 cartridge and an AB-header MSX cartridge run; two runs of each are
 byte-identical in every trace file; the Sega, Game Gear and SG-1000 traces
 of a synthetic ROM match the pre-0003 binary file for file.
+
+## Mega Drive and 32X
+
+    sega-oracle --system md  --rom FILE --id NAME --out DIR [--frames N] [--input SCRIPT] [--shot N]
+    sega-oracle --system 32x --rom FILE --fw DIR --id NAME --out DIR [...]
+
+`--system` is detected from a `SEGA 32X` or `SEGA` header at 0x100 (or a
+`.32x`, `.md`, `.gen`, `.smd` name). The region is chosen from the header
+as ares' loader does (NTSC-U when allowed, then NTSC-J, then PAL). There is
+no TMSS or boot ROM and no save RAM or EEPROM; a header that declares save
+RAM gets a warning. Controller 1 is a three button pad; script buttons are
+`up down left right a b c start`. `default-input-md.txt` is the input
+script of the corpus runs, used with `--rand-from 1000 --seed 1
+--rand-block 6`.
+
+The 32X needs the user's own firmware images in `--fw DIR` (`vector.rom`,
+`sh2.boot.mrom`, `sh2.boot.srom`); relift neither ships nor downloads them.
+The 32X core builds and runs, but it has only been smoke-tested with
+synthetic firmware and a header-patched Mega Drive ROM: no real 32X
+software has run yet, so treat its traces as unverified.
+
+The Mega Drive writes `frames.tsv`, `irq.tsv`, `irq_summary.tsv`,
+`exec.tsv`, `ramcode.tsv` and `meta.json` as above, and none of
+`frames_raw.tsv`, `state.tsv`, `ramhash.tsv`, `input.tsv`, `mapper.tsv`.
+What differs:
+
+| File | Content |
+|---|---|
+| `exec.tsv`, `ramcode.tsv` | the first column names the processor: `m68k`, `z80` (the sound Z80), and on the 32X `sh2m`, `sh2s`. Regions: `rom` (cartridge file offset; for the Z80 through its bank register), `ram` (68000 work RAM, offset = address & 0xFFFF), `z80ram` (8 KiB), `sdram` (32X, 256 KiB), `bios` (SH-2 boot ROM), `sram` (cartridge RAM or open bus), `unk` |
+| `frames.tsv` | per frame the CRC-32 of the ares screen buffer, its width and height, and the number of pictures delivered (one, as the run waits for the video thread). `shots/*.png` are scaled to 320 columns |
+| `audio.tsv` | per frame the sample count and an FNV-64 hash of every output sample of every audio stream (YM2612 and SN76489 mix, 32X PWM) in call order |
+| `irq.tsv` | accepted interrupts: `m68k` `vblank`, `hblank`, `external`; `z80` `irq`, `nmi`; SH-2 interrupts; with the VDP line, the vector and the pc |
+| `z80load.tsv` | every byte the 68000 wrote into Z80 RAM: frame, 68000 pc, Z80 address, value |
+| `z80rel.tsv`, `z80ram_at_release/` | at each bus release and reset release, the hash of the Z80's 8 KiB of RAM and a dump for every distinct content (the first 2000 events and every change are listed) |
+| `dma.tsv` | every VDP DMA: frame, line, type (`load`, `fill`, `copy`), source, ROM offset of the source (`-1` if none), destination kind (`vram`, `cram`, `vsram`), destination address, length in words, increment |
+| `meta.json` | adds the counts of these files |
+
+`m68k-step` (built by `build-step.sh`) runs one instruction of ares' 68000
+per SingleStepTests/680x0 test and reports the final registers, RAM,
+prefetch, bus transactions and cycle count; `--check` compares them with
+the file.
+
+### Checked
+
+With four MIT-licensed homebrew ROMs (none in the repository): two runs of
+1,500 frames with the corpus input script are byte-identical in every trace
+file, apart from the timings in `meta.json`. About 70 frames a second on
+one core. The 32X path ran 600 frames twice, byte-identical, with synthetic
+firmware; both SH-2s fetched from their boot ROMs.

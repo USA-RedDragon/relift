@@ -19,6 +19,8 @@ struct Opt {
   bool cartRam = true;
   bool bios = false;
   std::string biosFile;
+  /** The directory of the 32X firmware: vector.rom, sh2.boot.mrom, sh2.boot.srom. */
+  std::string fwDir;
 };
 extern Opt opt;
 /** The index of the frame being run. */
@@ -28,12 +30,29 @@ extern std::vector<uint8_t> g_rom;
 extern uint32_t g_romSize;
 
 /** Where the bytes of an executed instruction came from. */
-enum Space { ROM = 0, RAM = 1, SRAM = 2, BIOS = 3, UNK = 5, OPEN = 6 };
+enum Space { ROM = 0, RAM = 1, SRAM = 2, BIOS = 3, Z80RAM = 4, UNK = 5, OPEN = 6, SDRAM = 7 };
+
+/** The processors a trace row can name. */
+enum Cpu { Z80 = 0, M68K = 1, SH2M = 2, SH2S = 3 };
 
 void recExec(uint32_t pc, int space, int64_t off, const uint8_t bytes[4]);
 void recMapper(uint32_t pc, uint32_t reg, uint32_t val, const std::string& desc);
 void recIrq(const char* kind, uint32_t line, uint32_t vector, uint32_t pc);
 void recStore(uint32_t off, uint32_t pc, int64_t romSrc);
+
+/** The same records for a system with several processors. */
+void recExec(int cpu, uint32_t pc, int space, int64_t off, const uint8_t bytes[4]);
+void recIrq(int cpu, const char* kind, uint32_t line, uint32_t vector, uint32_t pc);
+/** A store of one byte into RAM, Z80 RAM or SDRAM by the processor at pc; romSrc is the ROM offset the value was copied from, or -1. */
+void recStore(int space, uint32_t off, int cpu, uint32_t pc, int64_t romSrc);
+/** A byte the 68000 wrote into the Z80's RAM. */
+void recZ80Load(uint32_t m68kPc, uint32_t z80addr, uint32_t value);
+/** A VDP DMA: the type is load, fill or copy, the destination vram, cram, vsram or other. */
+void recDma(uint32_t line, const char* type, uint32_t src, int64_t srcRom, const char* dstKind, uint32_t dst, uint32_t len, uint32_t incr);
+/** The Z80 given the bus back or released from reset: its 8 KiB of RAM is dumped when the content is new. */
+void recZ80Release(const char* kind, uint32_t m68kPc, const uint8_t* ram8k);
+/** One output sample of one stream; hashed per frame into audio.tsv. */
+void recAudio(const double* samples, unsigned channels);
 
 /** Whether the input script holds the named button in the current frame. */
 bool buttonHeld(const std::string& name);
@@ -48,6 +67,8 @@ std::string fileSha256(const std::string& path);
 void recState(const std::string& row);
 std::string traceDir();
 void onVideo(const uint32_t* data, uint32_t pitch, uint32_t w, uint32_t h);
+/** Blocks until the video thread has delivered the given number of pictures in all, so each one is attributed to its own frame. */
+void awaitVideo(uint64_t calls);
 
 struct Sys {
   virtual ~Sys() {}
@@ -61,6 +82,7 @@ Sys* makeMS(bool gg);
 Sys* makeSG();
 Sys* makeCV();
 Sys* makeMSX();
+Sys* makeMD(bool x32);
 
 /** nall's mirror(): the offset an address past the end of a ROM of any size reads. */
 inline uint32_t mirrorAddr(uint32_t addr, uint32_t size) {

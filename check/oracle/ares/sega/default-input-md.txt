@@ -1,0 +1,10 @@
+# Mega Drive scripted input: Start/A/C presses at fixed frames, then pseudo-random input (see --rand-from)
+200 start 4
+400 start 4
+600 c 4
+800 start 4
+1000 a 4
+1200 start 4
+1500 c 4
+1800 start 4
+2100 start 4

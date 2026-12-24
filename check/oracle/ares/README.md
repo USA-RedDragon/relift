@@ -2,11 +2,10 @@
 
 Separate builds from the same pinned ares commit: `build.sh` builds the
 Nintendo 64 oracle for the VR4300 lifter, `build-step.sh` builds the
-steppers for the Z80 and TLCS-900H templates and the SN76489 and YM2413
-devices, and
-`sega/build.sh` builds the Master System, Game Gear and SG-1000 oracle the
-Sega 8-bit guest's frame-by-frame runs compare against (see
-`sega/README.md`).
+steppers for the Z80, MC68000 and TLCS-900H templates and the SN76489 and
+YM2413 devices, and `sega/build.sh` builds the Master System, Game Gear,
+SG-1000, ColecoVision, MSX1, Mega Drive and 32X oracle the Sega guests'
+frame-by-frame runs compare against (see `sega/README.md`).
 
 ## VR4300 oracle (n64-oracle)
 

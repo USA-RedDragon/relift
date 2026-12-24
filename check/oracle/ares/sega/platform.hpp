@@ -15,7 +15,7 @@ struct OraclePlatform : ares::Platform {
   bool pauseIsStart = false;
   auto pak(ares::Node::Object node) -> std::shared_ptr<vfs::directory> override {
     auto n = node->name();
-    if(n == "Master System" || n == "Game Gear") return sysPak;
+    if(n == "Master System" || n == "Game Gear" || n == "Mega Drive") return sysPak;
     return cartPak;
   }
   auto video(ares::Node::Video::Screen, const u32* data, u32 pitch, u32 width, u32 height) -> void override {
@@ -23,7 +23,11 @@ struct OraclePlatform : ares::Platform {
   }
   auto audio(ares::Node::Audio::Stream stream) -> void override {
     f64 samples[2];
-    while(stream->pending()) stream->read(samples);
+    unsigned channels = stream->channels();
+    while(stream->pending()) {
+      stream->read(samples);
+      orc::recAudio(samples, channels);
+    }
   }
   auto input(ares::Node::Input::Input node) -> void override {
     if(auto button = std::dynamic_pointer_cast<ares::Core::Input::Button>(node)) {
