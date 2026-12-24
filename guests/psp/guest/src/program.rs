@@ -309,15 +309,10 @@ fn module(p: &Program, roots: Vec<Root>) -> Module {
 /// entry of its own.
 const SHARED: usize = 4;
 
-/// Whether `w` is a branch or a jump, whose next word is its delay slot.
+/// Whether `w` is a branch or a jump, whose next word is its delay slot, as
+/// the generated Allegrex decode table says.
 fn has_slot(w: u32) -> bool {
-    let op = w >> 26;
-    let rt = (w >> 16) & 31;
-    matches!(op, 2..=7 | 0x14..=0x17)
-        || (op == 0 && matches!(w & 0x3F, 0x08 | 0x09))
-        || (op == 1 && matches!(rt, 0..=3 | 0x10..=0x13))
-        || (op == 0x11 && (w >> 21) & 31 == 8)
-        || (op == 0x12 && (w >> 21) & 31 == 8)
+    relift_cpu_mips::allegrex::decode::decode(w).is_some_and(|e| e.has_delay_slot())
 }
 
 /// The first instruction of each run of code that more than [`SHARED`]
@@ -509,6 +504,21 @@ mod tests {
         }
         for w in [0x27BD_FFF0, 0x8FBF_0000, 0x0000_0000, 0x0000_000C] {
             assert!(!has_slot(w), "{w:#010x}");
+        }
+    }
+
+    #[test]
+    fn every_branch_form_of_the_decode_table_has_a_slot_and_no_other_form_does() {
+        let forms = relift_cpu_mips::allegrex::decode::forms();
+        let branches = forms.iter().filter(|f| f.3 == "branch").count();
+        assert!(branches > 0);
+        for &(enc, mask, value, class) in forms {
+            for free in [0, !mask] {
+                let w = value | (free & !mask);
+                if relift_cpu_mips::allegrex::decode::decode(w) == Some(enc) {
+                    assert_eq!(has_slot(w), class == "branch", "{} {w:#010x}", enc.name());
+                }
+            }
         }
     }
 
