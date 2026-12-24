@@ -1009,9 +1009,15 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-ps3",
-        why: "the PlayStation 3 guest, so far its end-to-end test: the Cell PPE and SPU frontends run an SDK sample under a small LV2 on the IR interpreter; not yet reached from the relift binary",
-        normal: NONE,
-        dev: &["relift-cpu-ppc", "relift-cpu-spu", "relift-ir"],
+        why: "the PlayStation 3 guest: a decrypted PPU program discovered and emitted as C over the PPU ELF reader, discovery, the C emitter and the PowerPC frontend (the Cell PPE), and an SDK sample run on the IR interpreter; not yet reached from the relift binary",
+        normal: &[
+            "relift-analyze",
+            "relift-cpu-ppc",
+            "relift-emit",
+            "relift-guest",
+            "relift-ps3-formats",
+        ],
+        dev: &["relift-cache", "relift-cpu-spu", "relift-ir", "relift-proc"],
         build: NONE,
     },
     Charter {

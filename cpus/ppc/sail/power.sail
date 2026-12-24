@@ -1047,8 +1047,8 @@ function clause execute (Mfspr(RT, spr)) = {
   else if n == 0b0000001001 then wGPR(RT, CTR)
   else if Impl64 == 0b0 & n[9 .. 3] == 0b1110010 then wGPR(RT, EXTZ(rGQR(n[2 .. 0])))
   else if Impl64 == 0b0 & n == 0b1110011000 then wGPR(RT, EXTZ(HID2))
-  else if Impl64 == 0b0 & n == 0b0100001100 then wGPR(RT, EXTZ(TimeBase()[31 .. 0]))
-  else if Impl64 == 0b0 & n == 0b0100001101 then wGPR(RT, EXTZ(TimeBase()[63 .. 32]))
+  else if n == 0b0100001100 then wGPR(RT, if Impl64 == 0b1 then TimeBase() else EXTZ(TimeBase()[31 .. 0]))
+  else if n == 0b0100001101 then wGPR(RT, EXTZ(TimeBase()[63 .. 32]))
   else if Impl64 == 0b0 then SupMfspr(RT, spr[4 .. 0] @ spr[9 .. 5])
   else throw(Error_Undefined())
 }

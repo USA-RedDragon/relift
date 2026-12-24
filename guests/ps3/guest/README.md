@@ -1,4 +1,12 @@
-# relift-ps3: the PlayStation 3 guest (end to end so far)
+# relift-ps3: the PlayStation 3 guest
+
+`src/program.rs` loads a decrypted PPU ELF through `relift-ps3-formats`,
+finds its code ahead of time (the entry descriptor, every `.opd` function
+descriptor, exports, code addresses in the data, then calls and jump tables)
+and emits C over the Cell PPE profile. Imported functions get descriptors in
+a window at `IMPORT_BASE`, bound by library and FNID. Computed transfers
+discovery does not resolve are listed as named stops (`Lifted::unresolved`).
+`tests/program.rs` lifts the sample below and compiles the C to objects.
 
 `tests/ps3/hello_spu_simd.elf` is the SDK sample `hello-spu-simd` (a PPU program that
 starts an SPU thread; the SPU fills a results block by DMA and the PPU

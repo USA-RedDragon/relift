@@ -1,6 +1,6 @@
 [package]
 name = "relift-ps3"
-description = "The PlayStation 3 guest, so far its end-to-end test: the Cell PPE and SPU frontends run an SDK sample under a small LV2 on the IR interpreter"
+description = "The PlayStation 3 guest: decrypted PPU programs discovered and lifted to C over relift-ps3-formats and relift-cpu-ppc (the Cell PPE), and an SDK sample run on the IR interpreter"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,10 +10,18 @@ publish.workspace = true
 [package.metadata.relift]
 band = "2"
 
-[dev-dependencies]
+[dependencies]
+relift-analyze = { workspace = true }
 relift-cpu-ppc = { workspace = true }
+relift-emit = { workspace = true }
+relift-guest = { workspace = true }
+relift-ps3-formats = { workspace = true }
+
+[dev-dependencies]
+relift-cache = { workspace = true }
 relift-cpu-spu = { workspace = true }
 relift-ir = { workspace = true }
+relift-proc = { workspace = true }
 
 [lints]
 workspace = true
