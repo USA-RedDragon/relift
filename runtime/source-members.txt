@@ -11,6 +11,8 @@ guests/nds/NOTICE
 guests/neogeo/NOTICE
 guests/sms/NOTICE
 guests/switch/nvn/tools/check_spec.review
+guests/wiiu/LICENSE-addrlib
+guests/wiiu/NOTICE-addrlib
 host/dav1d/NOTICE
 host/wasm/console-gb-sources.txt
 host/wasm/console-sources.txt
@@ -18,7 +20,10 @@ host/wasm/nds-sources.txt
 standalone-sources.txt
 third_party/asr/LICENSE
 third_party/asr/NOTICE
+third_party/cas/LICENSE
+third_party/cas/NOTICE
 third_party/cmaa2/LICENSE
+third_party/cmaa2/Microsoft-PixelPacking-NOTICE
 third_party/cmaa2/NOTICE
 third_party/curl/COPYING
 third_party/curl/README

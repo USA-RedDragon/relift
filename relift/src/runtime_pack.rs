@@ -340,6 +340,172 @@ mod tests {
         std::fs::remove_dir_all(d).unwrap();
     }
 
+    fn notice_named(name: &str) -> bool {
+        let lower = name.to_ascii_lowercase();
+        [
+            "license",
+            "licence",
+            "notice",
+            "copying",
+            "copyright",
+            "patents",
+        ]
+        .iter()
+        .any(|word| lower.contains(word))
+    }
+
+    fn tree_files(root: &Path, rel: &str, out: &mut Vec<String>) {
+        let mut entries: Vec<_> = std::fs::read_dir(root.join(rel))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        entries.sort_by_key(std::fs::DirEntry::file_name);
+        for e in entries {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if !kept(&name) {
+                continue;
+            }
+            let path = format!("{rel}/{name}");
+            let ty = e.file_type().unwrap();
+            if ty.is_dir() {
+                tree_files(root, &path, out);
+            } else if ty.is_file() {
+                out.push(path);
+            }
+        }
+    }
+
+    fn dropped_notices(root: &Path, listed: &str, manifest: &str) -> Vec<String> {
+        let mut referenced = std::collections::BTreeSet::new();
+        let spec: serde_json::Value = serde_json::from_str(manifest).unwrap();
+        for component in spec["components"].as_array().unwrap() {
+            let own = component["notice"].as_str();
+            let also = component["also"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str());
+            for path in own.into_iter().chain(also) {
+                if path.starts_with("runtime/") {
+                    referenced.insert(path.to_string());
+                }
+            }
+        }
+        let mut all = Vec::new();
+        tree_files(root, "runtime", &mut all);
+        let members: Vec<&str> = listed.lines().collect();
+        let mut dropped = Vec::new();
+        for path in all {
+            let rel = path.strip_prefix("runtime/").unwrap();
+            let file = rel.rsplit('/').next().unwrap();
+            let third_party_readme = rel.starts_with("third_party/") && file.starts_with("README");
+            let required = notice_named(file) || third_party_readme || referenced.contains(&path);
+            let rel_path = Path::new(rel);
+            let ext = rel_path.extension().and_then(|e| e.to_str());
+            let by_extension = native_source(rel_path)
+                || matches!(
+                    ext,
+                    Some("txt" | "md" | "json" | "toml" | "html" | "py" | "sh" | "rs")
+                );
+            if required && !by_extension && !members.contains(&rel) {
+                dropped.push(path);
+            }
+        }
+        for path in &referenced {
+            if !root.join(path).is_file() {
+                dropped.push(format!("{path} (named by runtime-notices.json, absent)"));
+            }
+        }
+        dropped
+    }
+
+    fn repo_root() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .to_path_buf()
+    }
+
+    #[test]
+    fn every_license_and_notice_file_is_kept_by_the_runtime_pack() {
+        let root = repo_root();
+        let manifest =
+            std::fs::read_to_string(root.join("relift/licenses/runtime-notices.json")).unwrap();
+        let listed = std::fs::read_to_string(root.join("runtime/source-members.txt")).unwrap();
+        let dropped = dropped_notices(&root, &listed, &manifest);
+        assert!(dropped.is_empty(), "the pack drops notices: {dropped:?}");
+        assert_eq!(listed, include_str!("../../runtime/source-members.txt"));
+    }
+
+    #[test]
+    fn the_notice_check_flags_an_emptied_list_and_a_missing_entry() {
+        let root = repo_root();
+        let manifest =
+            std::fs::read_to_string(root.join("relift/licenses/runtime-notices.json")).unwrap();
+        let listed = std::fs::read_to_string(root.join("runtime/source-members.txt")).unwrap();
+        let emptied = dropped_notices(&root, "", &manifest);
+        assert!(
+            emptied
+                .iter()
+                .any(|p| p == "runtime/third_party/zstd/LICENSE")
+        );
+        let without_cas: String = listed
+            .lines()
+            .filter(|l| !l.starts_with("third_party/cas/"))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        let dropped = dropped_notices(&root, &without_cas, &manifest);
+        assert!(
+            dropped
+                .iter()
+                .any(|p| p == "runtime/third_party/cas/LICENSE")
+        );
+        assert!(
+            dropped
+                .iter()
+                .any(|p| p == "runtime/third_party/cas/NOTICE")
+        );
+    }
+
+    #[test]
+    fn every_source_member_names_a_tracked_runtime_file() {
+        let root = repo_root();
+        let listed = std::fs::read_to_string(root.join("runtime/source-members.txt")).unwrap();
+        assert!(listed.lines().count() > 0, "source-members.txt is empty");
+        for entry in listed.lines() {
+            assert!(
+                root.join("runtime").join(entry).is_file(),
+                "source-members.txt names a missing file: {entry}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_embedded_pack_holds_every_notice_file() {
+        let root = repo_root();
+        let manifest =
+            std::fs::read_to_string(root.join("relift/licenses/runtime-notices.json")).unwrap();
+        let packed: std::collections::BTreeSet<String> = files(crate::build::RUNTIME_PACK)
+            .unwrap()
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
+        let spec: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+        for component in spec["components"].as_array().unwrap() {
+            let own = component["notice"].as_str();
+            let also = component["also"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str());
+            for path in own.into_iter().chain(also) {
+                if path.starts_with("runtime/") {
+                    assert!(packed.contains(path), "{path} is missing from the pack");
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_path_that_leaves_the_folder_is_refused() {
         let mut raw = Vec::new();
