@@ -75,6 +75,26 @@ pub trait Platform {
     /// What BIOS call `number` does.
     fn bios_call(&self, number: u8) -> BiosCall;
 
+    /// The call number of the `SWI`/`SVC` instruction `word`: the GBA and
+    /// DS BIOS read bits 16 to 23 of an ARM word (the low byte of a Thumb
+    /// halfword); a kernel that reads the low byte of both says so here.
+    fn swi_number(&self, word: u32, thumb: bool) -> u8 {
+        if thumb {
+            (word & 0xFF) as u8
+        } else {
+            ((word >> 16) & 0xFF) as u8
+        }
+    }
+
+    /// An instruction word that stands in, for discovery only, for `word`
+    /// when the profile does not lift it: one with the same effect on what
+    /// discovery tracks (the core registers, the flags, the stack pointer
+    /// and the flow). `None` leaves `word` an undefined instruction.
+    fn stand_in(&self, word: u32, thumb: bool) -> Option<u32> {
+        let _ = (word, thumb);
+        None
+    }
+
     fn bios_copy(
         &self,
         call: BiosCall,

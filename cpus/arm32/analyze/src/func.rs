@@ -378,7 +378,12 @@ impl Env<'_> {
 
     /// Lifts the instruction `word` at `loc` without keeping it.
     pub(crate) fn lift_uncached(&self, loc: Loc, word: u32) -> Lifted {
-        lift::lift_for(word, loc.addr, loc.thumb, self.image.platform.profile())
+        let profile = self.image.platform.profile();
+        lift::lift_for(word, loc.addr, loc.thumb, profile)
+            .or_else(|e| {
+                let w = self.image.platform.stand_in(word, loc.thumb).ok_or(e)?;
+                lift::lift_for(w, loc.addr, loc.thumb, profile)
+            })
             .map(|l| Rc::new((l.enc, relift_ir::simplify(&l.block))))
     }
 
@@ -1024,11 +1029,7 @@ impl Run<'_> {
             if !out.may_run {
                 return;
             }
-            let number = if loc.thumb {
-                word & 0xFF
-            } else {
-                (word >> 16) & 0xFF
-            } as u8;
+            let number = self.env.image.platform.swi_number(word, loc.thumb);
             self.swi(loc, number, st);
             if self.env.image.platform.bios_call(number) != BiosCall::NoReturn {
                 let mut s = st.clone();
