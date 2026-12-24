@@ -495,8 +495,8 @@ fn random_states() {
     }
 }
 
-/// Fragment forms validate; lighting, gas, the procedural texture and
-/// non-2D unit 0 are refused.
+/// Fragment forms validate (the procedural texture too); gas and non-2D
+/// unit 0 are refused.
 #[test]
 fn fragment_forms() {
     let mut c = Config::default();
@@ -529,7 +529,11 @@ fn fragment_forms() {
     let mut p = c;
     p.tex_enabled[3] = true;
     p.stages[4] = stage([src::TEX3, P, P], func::REPLACE);
-    assert!(refused(&p));
+    for noise in [false, true] {
+        p.proctex.noise = noise;
+        p.proctex.separate_alpha = noise;
+        spirv_val(&frag::shader(&p).expect("procedural fragment form"));
+    }
     let mut cube = c;
     cube.tex_enabled[0] = true;
     cube.tex0_kind = 1;

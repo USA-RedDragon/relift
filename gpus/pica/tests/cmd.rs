@@ -112,3 +112,42 @@ fn the_geometry_primitive_mode_without_a_geometry_shader_is_a_list() {
     let v = seen[0].as_ref().expect("a draw");
     assert_eq!(v.len(), 3 * VERTEX_FLOATS);
 }
+
+/// Procedural texture state written as a list does reaches the draw: the
+/// fragment program is the one of the procedural configuration and the
+/// data carries its tables.
+#[test]
+fn a_draw_carries_the_procedural_texture() {
+    use relift_gpu_pica::frag::{self, DATA_PT_LUT};
+    use relift_gpu_pica::proctex::T_COLOR;
+    use relift_gpu_pica::regs::{Regs, id as rid};
+    let mut pre = Vec::new();
+    cmd(&mut pre, rid::TEXUNIT_CONFIG, &[1 << 10 | 1 << 12]);
+    cmd(&mut pre, rid::PROCTEX, &[1 | 1 << 3, 0, 0, 0, 2 << 11, 0]);
+    cmd(&mut pre, rid::PROCTEX_LUT, &[4 << 8]);
+    pre.extend([
+        0xff00_ff00,
+        u32::from(rid::PROCTEX_LUT_DATA) | 0xf << 16 | 1 << 20,
+        0xffff_0000,
+        0,
+    ]);
+    cmd(&mut pre, rid::TEXENV[0], &[6 | 6 << 16, 0, 0, 0, 0]);
+    let mut l = pre.clone();
+    l.extend(list(3, 0));
+    let mut g = Gpu::new();
+    let mut seen = Vec::new();
+    g.run(&l, &ram(), &mut |e| {
+        if let Event::Draw(d) = e {
+            seen.push((d.fs_key, d.frag_data.clone()));
+        }
+    });
+    let mut r = Regs::default();
+    r.run(&pre);
+    let c = frag::Config::of(&r.frag());
+    assert!(c.tex_enabled[3]);
+    assert_eq!(c.stages[0].rgb_src[0], 6);
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].0, c.key());
+    let at = (4 * DATA_PT_LUT + T_COLOR) as usize;
+    assert_eq!(seen[0].1[at..at + 2], [0xff00_ff00, 0xffff_0000]);
+}

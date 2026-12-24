@@ -5,7 +5,7 @@
 
 use relift_gpu_pica::frag::{
     self, Config, Inputs, KAT_BINDING, KAT_DATA, KAT_IN_DEPTH, KAT_IN_PRIMARY, KAT_IN_QUAT,
-    KAT_IN_VIEW, KAT_LEN, KAT_OUT_BUFFERS, KAT_OUT_COLOR, KAT_OUT_LIGHT, KAT_OUT_STAGES,
+    KAT_IN_UV, KAT_IN_VIEW, KAT_LEN, KAT_OUT_BUFFERS, KAT_OUT_COLOR, KAT_OUT_LIGHT, KAT_OUT_STAGES,
     KAT_OUT_STATE, Outputs,
 };
 use relift_gpu_spvi::{Denorm, Env, Memory, Module, Run};
@@ -82,6 +82,9 @@ pub fn run_module(m: &Module, data: &[u32], inp: &Inputs) -> Outputs {
     }
     for (k, v) in inp.view.iter().enumerate() {
         put(KAT_IN_VIEW, k, v.to_bits());
+    }
+    for (k, v) in inp.uv.iter().enumerate() {
+        put(KAT_IN_UV, k, v.to_bits());
     }
     for (i, &w) in data.iter().enumerate() {
         put(KAT_DATA + i as u32 / 4, i % 4, w);

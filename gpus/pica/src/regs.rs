@@ -311,6 +311,70 @@ pub struct TexConfig {
     pub tex2_uses_coord1: bool,
 }
 
+/// The procedural texture unit (`GPUREG_TEXUNIT3_PROCTEX0..5`) and its
+/// tables.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ProcTex {
+    pub u_clamp: u8,
+    pub v_clamp: u8,
+    pub rgb_func: u8,
+    pub alpha_func: u8,
+    pub separate_alpha: bool,
+    pub noise: bool,
+    pub u_shift: u8,
+    pub v_shift: u8,
+    /// float1.5.10 (PROCTEX0 bits 20-27 low byte, PROCTEX4 bits 19-26
+    /// high byte).
+    pub lod_bias: u16,
+    /// fixed1.3.12.
+    pub u_amp: u16,
+    pub v_amp: u16,
+    /// float1.5.10.
+    pub u_phase: u16,
+    pub v_phase: u16,
+    pub u_freq: u16,
+    pub v_freq: u16,
+    pub min_filter: u8,
+    pub min_lod: u8,
+    pub max_lod: u8,
+    pub width: u8,
+    /// The colour table offsets of levels 0-3.
+    pub offset: [u8; 4],
+    /// [`Regs::proctex_lut`]: table n (noise 0, RGB map 2, alpha map 3,
+    /// colour 4, colour difference 5) at `n * 256`.
+    pub luts: Vec<u32>,
+}
+
+impl ProcTex {
+    pub fn of(r: &Regs) -> ProcTex {
+        let p0 = r.get(id::PROCTEX);
+        let [p1, p2, p3, p4, p5] = [1, 2, 3, 4, 5].map(|k| r.get(id::PROCTEX + k));
+        ProcTex {
+            u_clamp: field(p0, 0, 3) as u8,
+            v_clamp: field(p0, 3, 3) as u8,
+            rgb_func: field(p0, 6, 4) as u8,
+            alpha_func: field(p0, 10, 4) as u8,
+            separate_alpha: p0 >> 14 & 1 != 0,
+            noise: p0 >> 15 & 1 != 0,
+            u_shift: field(p0, 16, 2) as u8,
+            v_shift: field(p0, 18, 2) as u8,
+            lod_bias: (field(p0, 20, 8) | field(p4, 19, 8) << 8) as u16,
+            u_amp: p1 as u16,
+            u_phase: (p1 >> 16) as u16,
+            v_amp: p2 as u16,
+            v_phase: (p2 >> 16) as u16,
+            u_freq: p3 as u16,
+            v_freq: (p3 >> 16) as u16,
+            min_filter: field(p4, 0, 3) as u8,
+            min_lod: field(p4, 3, 4) as u8,
+            max_lod: field(p4, 7, 4) as u8,
+            width: field(p4, 11, 8) as u8,
+            offset: p5.to_le_bytes(),
+            luts: r.proctex_lut.clone(),
+        }
+    }
+}
+
 /// One light (`GPUREG_LIGHTi_*`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Light {
@@ -408,6 +472,7 @@ pub struct FragState {
     pub tex_config: TexConfig,
     pub tex: [TexUnit; 3],
     pub lighting: Lighting,
+    pub proctex: ProcTex,
 }
 
 impl FragState {
@@ -433,6 +498,8 @@ impl FragState {
     /// coverage: 3ds/gpu pica:0x01BB pica:0x01C0 pica:0x01C2 pica:0x01C3 pica:0x01C4 pica:0x01C5 pica:0x01C6 pica:0x01C8
     /// coverage: 3ds/gpu pica:0x01C9 pica:0x01CA pica:0x01CB pica:0x01CC pica:0x01CD pica:0x01CE pica:0x01CF pica:0x01D0
     /// coverage: 3ds/gpu pica:0x01D1 pica:0x01D2 pica:0x01D9
+    /// coverage: 3ds/gpu pica:0x00A8 pica:0x00A9 pica:0x00AA pica:0x00AB pica:0x00AC pica:0x00AD pica:0x00AF pica:0x00B0
+    /// coverage: 3ds/gpu pica:0x00B1 pica:0x00B2 pica:0x00B3 pica:0x00B4 pica:0x00B5 pica:0x00B6 pica:0x00B7
     pub fn of(r: &Regs) -> FragState {
         let combiners = id::TEXENV.map(|b| Combiner::of([0, 1, 2, 3, 4].map(|k| r.get(b + k))));
         let ub = r.get(id::TEXENV_UPDATE_BUFFER);
@@ -540,6 +607,7 @@ impl FragState {
             tex_config,
             tex,
             lighting,
+            proctex: ProcTex::of(r),
         }
     }
 }

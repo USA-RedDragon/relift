@@ -194,3 +194,68 @@ fn config_key() {
     r.write(id::TEXENV[4] + 4, 0, 0xf);
     assert_eq!(Config::of(&r.frag()).key(), k1);
 }
+
+/// The procedural texture registers as one consecutive six-word command
+/// (citro3d's `C3Di_ProcTexUpdate`), and the table FIFO: a selected table
+/// and index, nine writes advancing the index, a second table.
+#[test]
+fn proctex_registers() {
+    let mut r = Regs::default();
+    let p0 = 3 | 2 << 3 | 6 << 6 | 9 << 10 | 1 << 14 | 1 << 15 | 1 << 16 | 2 << 18 | 0xab << 20;
+    let list = [
+        p0,
+        header(id::PROCTEX, 0xf, 5, true),
+        0x3555_0199,
+        0x2c00_fe67,
+        0x4400_3c00,
+        5 | 2 << 3 | 6 << 7 | 0x80 << 11 | 0x3c << 19,
+        0xe0c0_8011,
+        0,
+        0x0000_0405,
+        header(id::TEXUNIT_CONFIG, 0xf, 0, false),
+    ];
+    r.run(&list);
+    let s = r.frag();
+    assert!(s.tex_config.tex3_enabled);
+    assert_eq!(s.tex_config.tex3_coords, 0);
+    let p = &s.proctex;
+    assert_eq!((p.u_clamp, p.v_clamp), (3, 2));
+    assert_eq!((p.rgb_func, p.alpha_func), (6, 9));
+    assert!(p.separate_alpha && p.noise);
+    assert_eq!((p.u_shift, p.v_shift), (1, 2));
+    assert_eq!(p.lod_bias, 0x3cab);
+    assert_eq!((p.u_amp, p.u_phase), (0x0199, 0x3555));
+    assert_eq!((p.v_amp, p.v_phase), (0xfe67, 0x2c00));
+    assert_eq!((p.u_freq, p.v_freq), (0x3c00, 0x4400));
+    assert_eq!((p.min_filter, p.min_lod, p.max_lod), (5, 2, 6));
+    assert_eq!(p.width, 0x80);
+    assert_eq!(p.offset, [0x11, 0x80, 0xc0, 0xe0]);
+    let c = Config::of(&s);
+    assert!(c.tex_enabled[3]);
+    assert_eq!(c.proctex.filter, 5);
+    assert!(c.proctex.linear());
+
+    let mut list = vec![4 << 8 | 250, header(id::PROCTEX_LUT, 0xf, 0, false)];
+    list.push(0x1000_0000);
+    list.push(header(id::PROCTEX_LUT_DATA, 0xf, 7, true));
+    list.extend((1..8).map(|i| 0x1000_0000 | i));
+    list.push(0);
+    list.extend([0x1000_0008, header(id::PROCTEX_LUT_DATA, 0xf, 0, false)]);
+    list.extend([2 << 8 | 127, header(id::PROCTEX_LUT, 0xf, 0, false)]);
+    list.extend([0xabc_def, header(id::PROCTEX_LUT_DATA + 3, 0xf, 0, false)]);
+    let mut r = Regs::default();
+    r.run(&list);
+    let lut = &r.frag().proctex.luts;
+    for i in 0..6u32 {
+        assert_eq!(lut[4 * 256 + 250 + i as usize], 0x1000_0000 | i);
+    }
+    for i in 6..9u32 {
+        assert_eq!(
+            lut[4 * 256 + (i - 6) as usize],
+            0x1000_0000 | i,
+            "index wraps in 8 bits"
+        );
+    }
+    assert_eq!(lut[2 * 256 + 127], 0xabc_def);
+    assert_eq!(r.get(id::PROCTEX_LUT), 2 << 8 | 128);
+}

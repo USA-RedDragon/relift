@@ -20,6 +20,7 @@ pub mod framebuffer;
 pub mod isa;
 pub mod light;
 pub mod merger;
+pub mod proctex;
 pub mod regs;
 pub mod shbin;
 pub mod texture;

@@ -1,6 +1,6 @@
 //! The PICA200 fixed-function fragment stage as SPIR-V: fragment lighting
-//! ([`crate::light`]), the six texture combiners with the combiner
-//! buffer, fog and the alpha test.
+//! ([`crate::light`]), the procedural texture ([`crate::proctex`]), the
+//! six texture combiners with the combiner buffer, fog and the alpha test.
 //!
 //! A program is made for a [`Config`], the part of [`FragState`] that
 //! changes the code (sources, operands, operations, scales, buffer update
@@ -17,6 +17,7 @@
 //! the tests.
 
 use crate::light::{self, Ar, LightConfig};
+use crate::proctex::{self, ProcTexConfig, Pt};
 use crate::regs::{Combiner, FragState};
 use relift_gpu_nv::spirv::{Module, inst, op, str_words};
 use std::fmt;
@@ -108,6 +109,8 @@ pub struct Config {
     pub lighting: bool,
     /// The lighting code's state (default when lighting is off).
     pub light: LightConfig,
+    /// The procedural texture's state (default when texture 3 is off).
+    pub proctex: ProcTexConfig,
 }
 
 impl Config {
@@ -132,6 +135,11 @@ impl Config {
                 LightConfig::of(&s.lighting)
             } else {
                 LightConfig::default()
+            },
+            proctex: if s.tex_config.tex3_enabled {
+                ProcTexConfig::of(&s.proctex, s.tex_config.tex3_coords)
+            } else {
+                ProcTexConfig::default()
             },
         }
     }
@@ -169,6 +177,9 @@ impl Config {
         if self.lighting {
             w.extend(self.light.words());
         }
+        if self.tex_enabled[3] {
+            w.extend(self.proctex.words());
+        }
         w
     }
 
@@ -203,18 +214,26 @@ pub const DATA_FOG_COLOR: u32 = 7;
 pub const DATA_PARAMS: u32 = 8;
 /// The 128 fog table entries, four to an element.
 pub const DATA_FOG_LUT: u32 = 9;
-/// The lighting data ([`light::LIGHT_AMBIENT`], [`light::LIGHTS`]).
-pub const DATA_LEN: u32 = light::LIGHT_DATA_END;
-/// The lighting tables ([`light::LUT_LEN`] elements) follow the data; the
-/// fragment form reads them from [`LUT_BINDING`].
+/// The lighting data ([`light::LIGHT_AMBIENT`], [`light::LIGHTS`]) ends
+/// here; the procedural texture's parameters ([`proctex::P_U_AMP`] and
+/// on, f32) take [`proctex::DATA_ELEMENTS`] elements.
+pub const DATA_PROCTEX: u32 = light::LIGHT_DATA_END;
+pub const DATA_LEN: u32 = DATA_PROCTEX + proctex::DATA_ELEMENTS;
+/// The tables follow the data, and the fragment form reads them from
+/// [`LUT_BINDING`]: the lighting tables ([`light::LUT_LEN`] elements),
+/// then the procedural texture's ([`proctex::LUT_LEN`], from
+/// [`DATA_PT_LUT`]).
 pub const DATA_LUT: u32 = DATA_LEN;
-pub const DATA_TOTAL: u32 = DATA_LEN + light::LUT_LEN;
+pub const DATA_PT_LUT: u32 = DATA_LUT + light::LUT_LEN;
+pub const LUT_TOTAL: u32 = light::LUT_LEN + proctex::LUT_LEN;
+pub const DATA_TOTAL: u32 = DATA_LEN + LUT_TOTAL;
 
 /// The data words of `s` ([`DATA_TOTAL`] × 4: the data, then the
-/// lighting tables).
+/// tables).
 pub fn data(s: &FragState) -> Vec<u32> {
     let mut d = vec![0u32; 4 * DATA_TOTAL as usize];
     light::put_data(&s.lighting, &mut d, DATA_LUT);
+    proctex::put_data(&s.proctex, &mut d, DATA_PROCTEX, 4 * DATA_PT_LUT);
     let mut put = |e: u32, c: usize, v: u32| d[4 * e as usize + c] = v;
     for (i, c) in s.combiners.iter().enumerate() {
         for (k, &v) in c.color.iter().enumerate() {
@@ -240,8 +259,10 @@ pub fn data(s: &FragState) -> Vec<u32> {
 /// In: [`KAT_IN_PRIMARY`] the primary colour, then the fragment primary
 /// and secondary colours (used without lighting) and textures 0-3 (8-bit
 /// components), then [`KAT_IN_DEPTH`] (`.x` the f32 bits of the fog
-/// depth), [`KAT_IN_QUAT`] and [`KAT_IN_VIEW`] (f32 bits), and the data
-/// and tables ([`data`]) at [`KAT_DATA`]. Out: [`KAT_OUT_COLOR`],
+/// depth), [`KAT_IN_QUAT`] and [`KAT_IN_VIEW`] (f32 bits), [`KAT_IN_UV`]
+/// (texture 3's coordinate, f32 bits; with texture 3 enabled the form
+/// computes the procedural texel from it instead of reading texture 3's
+/// colour), and the data and tables ([`data`]) at [`KAT_DATA`]. Out: [`KAT_OUT_COLOR`],
 /// [`KAT_OUT_STATE`] = (killed, fog factor in 0..255 or 255 without fog,
 /// 0, 0), each stage's output at [`KAT_OUT_STAGES`], the buffer after
 /// each stage at [`KAT_OUT_BUFFERS`] and the lighting's primary and
@@ -251,7 +272,8 @@ pub const KAT_IN_PRIMARY: u32 = 0;
 pub const KAT_IN_DEPTH: u32 = 7;
 pub const KAT_IN_QUAT: u32 = 8;
 pub const KAT_IN_VIEW: u32 = 9;
-pub const KAT_DATA: u32 = 10;
+pub const KAT_IN_UV: u32 = 10;
+pub const KAT_DATA: u32 = 11;
 pub const KAT_OUT_COLOR: u32 = KAT_DATA + DATA_TOTAL;
 pub const KAT_OUT_STATE: u32 = KAT_OUT_COLOR + 1;
 pub const KAT_OUT_STAGES: u32 = KAT_OUT_COLOR + 2;
@@ -265,8 +287,8 @@ pub const DATA_BINDING: u32 = 0;
 /// Texture unit n: set 0, binding `TEX_BINDING + n`, a combined image and
 /// sampler.
 pub const TEX_BINDING: u32 = 1;
-/// The lighting tables: set 0, this binding, a read-only storage block of
-/// [`light::LUT_LEN`] `uvec4`.
+/// The tables: set 0, this binding, a read-only storage block of
+/// [`LUT_TOTAL`] `uvec4`.
 pub const LUT_BINDING: u32 = 5;
 /// The fragment form's inputs: the vertex shader's output locations (the
 /// output types of `crate::shbin::Semantic`).
@@ -487,9 +509,6 @@ impl<'a> Gen<'a> {
     }
 
     fn sample(&mut self, unit: u32) -> Result<Rgba, Unsupported> {
-        if unit == 3 {
-            return Err(Unsupported("texture 3 (procedural texture)".into()));
-        }
         if unit == 0 && self.c.tex0_kind != 0 {
             return Err(Unsupported(format!(
                 "texture unit 0 type {}",
@@ -532,7 +551,7 @@ impl<'a> Gen<'a> {
             return self.lut;
         }
         let v4 = self.m.t_vec(self.u32t, 4);
-        let lenc = self.m.c_u32(light::LUT_LEN);
+        let lenc = self.m.c_u32(LUT_TOTAL);
         let arr = self.m.id();
         inst(&mut self.m.types, op::TYPE_ARRAY, &[arr, v4, lenc]);
         self.m.deco(arr, DECO_ARRAY_STRIDE, &[16]);
@@ -561,6 +580,56 @@ impl<'a> Gen<'a> {
         Ok(l)
     }
 
+    /// The variable of texture coordinate `coord`.
+    fn texcoord(&mut self, coord: usize) -> u32 {
+        match self.texcoords[coord] {
+            Some(v) => v,
+            None => {
+                let v = self.input(LOC_TEXCOORD[coord]);
+                self.texcoords[coord] = Some(v);
+                v
+            }
+        }
+    }
+
+    /// Word `w` (an id) of the tables, counted from [`DATA_LUT`].
+    fn lut_load(&mut self, w: u32) -> u32 {
+        let el = self.uk(op::SHIFT_RIGHT_LOGICAL, w, 2);
+        let comp = self.uk(op::BITWISE_AND, w, 3);
+        if self.kat {
+            let el = self.uk(op::I_ADD, el, KAT_DATA + DATA_LUT);
+            let p = self.ptr(el, comp);
+            self.m.emit(op::LOAD, self.u32t, &[p])
+        } else {
+            let var = self.lut_buffer();
+            let pt = self.m.t_ptr(STORAGE_BUFFER, self.u32t);
+            let z = self.cu(0);
+            let p = self.m.emit(op::ACCESS_CHAIN, pt, &[var, z, el, comp]);
+            self.m.emit(op::LOAD, self.u32t, &[p])
+        }
+    }
+
+    /// Word `t + index` of the procedural tables (`index` an f32 id).
+    fn pt_word(&mut self, t: u32, index: u32) -> u32 {
+        let i = self.m.emit(op::CONVERT_F_TO_U, self.u32t, &[index]);
+        let w = self.uk(op::I_ADD, i, 4 * (DATA_PT_LUT - DATA_LUT) + t);
+        self.lut_load(w)
+    }
+
+    fn sext_at(&mut self, v: u32, at: u32, bits: u32) -> u32 {
+        let a = self.cu(at);
+        let n = self.cu(bits);
+        let x = self.m.emit(op::BIT_FIELD_S_EXTRACT, self.u32t, &[v, a, n]);
+        self.m.emit(op::CONVERT_S_TO_F, self.f32t, &[x])
+    }
+
+    fn ubits_f(&mut self, v: u32, at: u32, bits: u32) -> u32 {
+        let a = self.cu(at);
+        let n = self.cu(bits);
+        let x = self.m.emit(op::BIT_FIELD_U_EXTRACT, self.u32t, &[v, a, n]);
+        self.m.emit(op::CONVERT_U_TO_F, self.f32t, &[x])
+    }
+
     fn input_vec(&mut self, loc: u32, n: u32) -> Vec<u32> {
         let var = self.input(loc);
         (0..n)
@@ -580,6 +649,13 @@ impl<'a> Gen<'a> {
     /// The colour of input source `id` (0..6).
     fn input_src(&mut self, id: u8) -> Result<Rgba, Unsupported> {
         if let Some(v) = self.srcs[id as usize] {
+            return Ok(v);
+        }
+        if id == src::TEX3 && self.c.tex_enabled[3] {
+            let pc = self.c.proctex;
+            let t = proctex::sample(self, &pc);
+            let v = t.map(|x| self.m.emit(op::CONVERT_F_TO_U, self.u32t, &[x]));
+            self.srcs[id as usize] = Some(v);
             return Ok(v);
         }
         if self.c.lighting && matches!(id, src::FRAG_PRIMARY | src::FRAG_SECONDARY) {
@@ -984,19 +1060,7 @@ impl Ar for Gen<'_> {
     fn lut(&mut self, t: u32, index: u32) -> (u32, u32) {
         let i = self.m.emit(op::CONVERT_F_TO_U, self.u32t, &[index]);
         let w = self.uk(op::I_ADD, i, t - 4 * DATA_LUT);
-        let el = self.uk(op::SHIFT_RIGHT_LOGICAL, w, 2);
-        let comp = self.uk(op::BITWISE_AND, w, 3);
-        let word = if self.kat {
-            let el = self.uk(op::I_ADD, el, KAT_DATA + DATA_LUT);
-            let p = self.ptr(el, comp);
-            self.m.emit(op::LOAD, self.u32t, &[p])
-        } else {
-            let var = self.lut_buffer();
-            let pt = self.m.t_ptr(STORAGE_BUFFER, self.u32t);
-            let z = self.cu(0);
-            let p = self.m.emit(op::ACCESS_CHAIN, pt, &[var, z, el, comp]);
-            self.m.emit(op::LOAD, self.u32t, &[p])
-        };
+        let word = self.lut_load(w);
         let v = self.uk(op::BITWISE_AND, word, 0xfff);
         let v = self.m.emit(op::CONVERT_U_TO_F, self.f32t, &[v]);
         let k = self.cf(1.0 / 4096.0);
@@ -1036,6 +1100,54 @@ impl Ar for Gen<'_> {
             let f = self.m.emit(op::CONVERT_U_TO_F, self.f32t, &[x]);
             self.f2(op::F_MUL, f, k)
         }))
+    }
+}
+
+impl Pt for Gen<'_> {
+    fn pt_uv(&mut self) -> [u32; 2] {
+        let v = if self.kat {
+            self.kat_floats(KAT_IN_UV, 2)
+        } else {
+            let var = self.texcoord(usize::from(self.c.proctex.coord.min(2)));
+            (0..2)
+                .map(|c| self.vec_comp(var, STORAGE_INPUT, c))
+                .collect()
+        };
+        [v[0], v[1]]
+    }
+    fn pt_param(&mut self, k: u32) -> u32 {
+        self.float(DATA_PROCTEX + k / 4, k % 4)
+    }
+    fn pt_lut(&mut self, t: u32, index: u32) -> (u32, u32) {
+        let w = self.pt_word(t, index);
+        let k = self.cf(1.0 / 4096.0);
+        let v = self.ubits_f(w, 0, 12);
+        let v = self.f2(op::F_MUL, v, k);
+        let d = self.sext_at(w, 12, 12);
+        let d = self.f2(op::F_MUL, d, k);
+        (v, d)
+    }
+    fn pt_color(&mut self, index: u32) -> ([u32; 4], [u32; 4]) {
+        let c = self.pt_word(proctex::T_COLOR, index);
+        let d = self.pt_word(proctex::T_DIFF, index);
+        (
+            [0, 8, 16, 24].map(|s| self.ubits_f(c, s, 8)),
+            [0, 8, 16, 24].map(|s| self.sext_at(d, s, 8)),
+        )
+    }
+    fn pt_hash(&mut self, x: u32, y: u32) -> u32 {
+        let x = self.m.emit(op::CONVERT_F_TO_S, self.u32t, &[x]);
+        let y = self.m.emit(op::CONVERT_F_TO_S, self.u32t, &[y]);
+        let x = self.uk(op::I_MUL, x, 0x8da6_b343);
+        let y = self.uk(op::I_MUL, y, 0xd816_3841);
+        let a = self.u2(op::BITWISE_XOR, x, y);
+        let s = self.uk(op::SHIFT_RIGHT_LOGICAL, a, 13);
+        let a = self.u2(op::BITWISE_XOR, a, s);
+        let a = self.uk(op::I_MUL, a, 0x85eb_ca6b);
+        let s = self.uk(op::SHIFT_RIGHT_LOGICAL, a, 16);
+        let a = self.u2(op::BITWISE_XOR, a, s);
+        let a = self.uk(op::SHIFT_RIGHT_LOGICAL, a, 30);
+        self.m.emit(op::CONVERT_U_TO_F, self.f32t, &[a])
     }
 }
 
@@ -1117,15 +1229,17 @@ pub fn kat(c: &Config) -> Result<Vec<u32>, Unsupported> {
 }
 
 /// What one fragment starts from: the primary colour, the fragment primary
-/// and secondary colours (read without lighting), textures 0-3, the fog
-/// depth, and the interpolated normal quaternion (x, y, z, w) and view
-/// vector.
+/// and secondary colours (read without lighting), textures 0-3 (texture 3
+/// is computed from `uv` when it is enabled), the fog depth, the
+/// interpolated normal quaternion (x, y, z, w) and view vector, and
+/// texture 3's coordinate.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Inputs {
     pub colors: [[u8; 4]; 7],
     pub depth: f32,
     pub quat: [f32; 4],
     pub view: [f32; 3],
+    pub uv: [f32; 2],
 }
 
 /// What [`eval`] gives.
@@ -1217,6 +1331,9 @@ pub fn eval(c: &Config, data: &[u32], inp: &Inputs) -> Outputs {
     let mut prev = [0; 4];
     let mut o = Outputs::default();
     let mut inp = *inp;
+    if c.tex_enabled[3] {
+        inp.colors[6] = proctex::texel(&c.proctex, data, inp.uv);
+    }
     if c.lighting {
         let mut h = light::Host {
             data,
