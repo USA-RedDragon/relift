@@ -53,6 +53,7 @@ pub mod progname;
 pub mod projectfile;
 pub mod prompts;
 pub mod ps1;
+pub mod ps3;
 pub mod push;
 pub mod report;
 pub mod resources;

@@ -120,7 +120,9 @@ bool rl_ps3_spu_run(uint32_t image, const uint64_t args[4], unsigned index, uint
 
 /** @brief Sets the host folder that holds dev_hdd0 (copied). */
 bool rl_ps3_fs_init(const char *root);
-/** @brief Closes every open file and forgets the folder; false when a close failed. */
+/** @brief Mounts the host folder dir as /dev_bdvd, read only (copied); NULL unmounts. */
+bool rl_ps3_fs_mount_bdvd(const char *dir);
+/** @brief Closes every open file and forgets the folders; false when a close failed. */
 bool rl_ps3_fs_shutdown(void);
 /** @brief sys_fs_open: the guest path, the CELL_FS_O_ flags; gives the descriptor. */
 uint32_t rl_ps3_fs_open(const char *path, uint32_t flags, uint32_t *fd);
@@ -162,5 +164,28 @@ bool rl_ps3_exited(int *status);
  * dev_hdd0. Gives the exit status, or 64 + a step number when it could not start, or 1 when the run stopped.
  */
 int rl_ps3_run(const rl_unit *ppu, const rl_unit *const *spu, const uint8_t *elf, size_t len, const char *root);
+
+/** @brief A built program: what `relift build` embeds and hands to rl_ps3_main. */
+typedef struct rl_ps3_program {
+    /** @brief The lifted PPU unit. */
+    const rl_unit *ppu;
+    /** @brief The lifted SPU units, NULL-terminated. */
+    const rl_unit *const *spu;
+    /** @brief The decrypted PPU ELF. */
+    const uint8_t *elf;
+    /** @brief Its length in bytes. */
+    size_t elf_len;
+    /** @brief The host folder that holds dev_hdd0 when no --root is given. */
+    const char *root;
+    /** @brief The host folder mounted as /dev_bdvd when no --dev-bdvd is given, or NULL for none. */
+    const char *bdvd;
+} rl_ps3_program;
+
+/**
+ * @brief The main of a built program: `--root DIR` names the folder that holds dev_hdd0 and `--dev-bdvd DIR` the
+ * folder mounted as /dev_bdvd, each defaulting to the program's own. Gives what rl_ps3_run gives, or 2 for an unknown
+ * option.
+ */
+int rl_ps3_main(const rl_ps3_program *p, int argc, char **argv);
 
 #endif

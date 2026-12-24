@@ -167,6 +167,11 @@ TEST(ps3_the_hdd_folder_reads_back_what_was_written)
     uint32_t fd = 0;
     CHECK_EQ(rl_ps3_fs_open("/dev_hdd0/../x", 0x241u, &fd), RL_PS3_ENOENT);
     CHECK_EQ(rl_ps3_fs_open("/dev_usb/x", 0x241u, &fd), RL_PS3_ENOENT);
+    CHECK_EQ(rl_ps3_fs_open("/dev_bdvd/x", 0u, &fd), RL_PS3_ENOENT);
+    CHECK(rl_ps3_fs_mount_bdvd(root));
+    CHECK_EQ(rl_ps3_fs_open("/dev_bdvd/x", 0x241u, &fd), RL_PS3_EINVAL);
+    CHECK_EQ(rl_ps3_fs_open("/dev_bdvd/../x", 0u, &fd), RL_PS3_ENOENT);
+    CHECK_EQ(rl_ps3_fs_open("/dev_bdvdx/x", 0u, &fd), RL_PS3_ENOENT);
     FILE *probe = fopen(dir, "rb");
     if (!probe) {
         CHECK(rl_ps3_fs_shutdown());

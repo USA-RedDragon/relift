@@ -93,7 +93,7 @@ What's still missing for each platform is listed in [GAPS.md](GAPS.md).
 
 **PlayStation 2 (`ps2`)**<br>Suites: relift R5900 known answers<br>State: EE programs without the GS, VU micro mode or DMA run lifted and headless on a high-level EE kernel; ps2autotests' cpu/ee_fpu/arithmetic prints what a console printed, byte for byte. No IOP code, GS, VU micro mode or DMA yet.
 
-**PlayStation 3 (`ps3`)**<br>Suites: SPU instruction known answers; SPU console probe replay; SPU program kat.elf<br>State: The PPU and SPU lifters and a shim LV2 run the SDK sample hello-spu-simd end to end on the IR interpreter; the program printing is checked against what its own headings announce, not yet a console recording. No emitted-C build, RSX or most LV2 services yet.
+**PlayStation 3 (`ps3`)**<br>Suites: SPU instruction known answers; SPU console probe replay; SPU program kat.elf<br>State: The PPU and SPU lifters and a C LV2 runtime run the SDK sample hello-spu-simd natively: `relift import` takes a decrypted PPU ELF or an extracted PS3_GAME tree, and `relift build` and `relift run` give a host program whose output file matches the sample's expected output. Host builds only; no RSX, packaging or most LV2 services yet.
 
 **Master System, Game Gear and SG-1000 (`sms`)**<br>Suites: ZEXDOC; SingleStepTests z80; relift SG-1000 test ROM; relift synthetic SMS ROM (and 5 run in part or by hand)<br>State: relift imports, builds and runs cartridges and BIOS images, compared with the ares oracle; code discovery is not written yet, so a build takes its code from an ares trace.
 

@@ -10,6 +10,8 @@ pub enum Error {
     Encrypted,
     /// The bytes are not a PPU ELF (or SPU ELF): the message says what is wrong.
     Format(String),
+    /// A `PARAM.SFO` that does not parse: the message says what is wrong.
+    Sfo(String),
     /// A field or table lies outside the file or the loaded segments.
     Range {
         /// What was being read.
@@ -33,6 +35,7 @@ impl fmt::Display for Error {
                 "this is a signed SELF or SPRX container (SCE magic): decrypt it to an ELF first"
             ),
             Error::Format(m) => write!(f, "not a PS3 ELF: {m}"),
+            Error::Sfo(m) => write!(f, "PARAM.SFO: {m}"),
             Error::Range { what, offset, len } => {
                 write!(f, "{what}: {len} bytes at {offset:#x} run past the end")
             }

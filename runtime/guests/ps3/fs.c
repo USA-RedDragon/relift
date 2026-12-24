@@ -1,7 +1,9 @@
 /**
  * @file fs.c
- * @brief The file system calls over a host folder: /dev_hdd0/<path> is
- * <root>/dev_hdd0/<path>. Descriptors are small numbers from 3, as LV2
+ * @brief The file system calls over host folders: /dev_hdd0/<path> is
+ * <root>/dev_hdd0/<path>, and /dev_bdvd/<path> is <disc>/<path> when a
+ * disc folder is mounted (rl_ps3_fs_mount_bdvd), opened for reading only.
+ * Descriptors are small numbers from 3, as LV2
  * gives them; stdio streams keep it portable to every host.
  */
 #include "ps3.h"
@@ -19,6 +21,7 @@
 #define O_APPEND 0x400u
 
 static char *g_root;
+static char *g_bdvd;
 static FILE *g_files[FILES];
 
 bool rl_ps3_fs_init(const char *root)
@@ -38,25 +41,44 @@ bool rl_ps3_fs_shutdown(void)
         }
     free(g_root);
     g_root = NULL;
+    free(g_bdvd);
+    g_bdvd = NULL;
     return ok;
+}
+
+bool rl_ps3_fs_mount_bdvd(const char *dir)
+{
+    free(g_bdvd);
+    g_bdvd = dir ? strdup(dir) : NULL;
+    return !dir || g_bdvd;
 }
 
 static FILE *file(uint32_t fd) { return fd >= FD_BASE && fd - FD_BASE < FILES ? g_files[fd - FD_BASE] : NULL; }
 
-/** @brief The host path of a guest path under /dev_hdd0, or false; no component may be "..". */
-static bool host_path(const char *path, char *out, size_t n)
+/**
+ * @brief The host path of a guest path under /dev_hdd0 or the mounted /dev_bdvd, or false; no component may be "..".
+ * disc tells which of the two it is.
+ */
+static bool host_path(const char *path, char *out, size_t n, bool *disc)
 {
-    static const char dev[] = "/dev_hdd0/";
-    if (!g_root || strncmp(path, dev, sizeof dev - 1) != 0 || strstr(path, ".."))
+    static const char hdd[] = "/dev_hdd0/";
+    static const char bdvd[] = "/dev_bdvd";
+    if (strstr(path, ".."))
         return false;
-    int w = snprintf(out, n, "%s%s", g_root, path);
+    int w = -1;
+    *disc = strncmp(path, bdvd, sizeof bdvd - 1) == 0 && path[sizeof bdvd - 1] == '/';
+    if (*disc && g_bdvd)
+        w = snprintf(out, n, "%s%s", g_bdvd, path + sizeof bdvd - 1);
+    else if (g_root && strncmp(path, hdd, sizeof hdd - 1) == 0)
+        w = snprintf(out, n, "%s%s", g_root, path);
     return w > 0 && (size_t)w < n;
 }
 
 uint32_t rl_ps3_fs_open(const char *path, uint32_t flags, uint32_t *fd)
 {
     char host[1024];
-    if (!host_path(path, host, sizeof host))
+    bool disc = false;
+    if (!host_path(path, host, sizeof host, &disc))
         return RL_PS3_ENOENT;
     unsigned slot = 0;
     while (slot < FILES && g_files[slot])
@@ -64,6 +86,8 @@ uint32_t rl_ps3_fs_open(const char *path, uint32_t flags, uint32_t *fd)
     if (slot == FILES)
         return RL_PS3_EINVAL;
     bool read_only = (flags & O_ACCMODE) == 0;
+    if (disc && (!read_only || (flags & (O_CREAT | O_TRUNC | O_APPEND))))
+        return RL_PS3_EINVAL;
     FILE *f = NULL;
     if (read_only)
         f = fopen(host, "rb");

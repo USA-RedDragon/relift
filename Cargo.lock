@@ -1730,6 +1730,8 @@ dependencies = [
  "relift-progress",
  "relift-prompts",
  "relift-ps1",
+ "relift-ps3",
+ "relift-ps3-formats",
  "relift-rtcode",
  "relift-sms",
  "relift-sms-analyze",

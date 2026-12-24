@@ -621,7 +621,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [slow, gb-1, gb-2, n64, mods, tools, tiny, wasm, rest]
+        part: [slow, gb-1, gb-2, n64, mods, tools, tiny, wasm, ps3, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

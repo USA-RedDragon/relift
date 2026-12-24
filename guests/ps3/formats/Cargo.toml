@@ -1,6 +1,6 @@
 [package]
 name = "relift-ps3-formats"
-description = "PlayStation 3 executable format: decrypted PPU ELF64 files with their process and PRX parameters, import and export library tables, FNIDs and embedded SPU ELFs; reads bytes only"
+description = "PlayStation 3 executable format: decrypted PPU ELF64 files with their process and PRX parameters, import and export library tables, FNIDs, embedded SPU ELFs and the PARAM.SFO of a game tree; reads bytes only"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
