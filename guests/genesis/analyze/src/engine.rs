@@ -123,6 +123,11 @@ const STORE_CAP: usize = 64;
 /// The offset of a write through a pointer argument at an unknown index.
 const ANY: u32 = u32::MAX;
 
+/// The most distinct offsets a function writes through one pointer
+/// argument before the rest count as writes at an unknown index (a fill
+/// loop whose count the walk does not know).
+const OUT_OFFSETS: usize = 8;
+
 /// The most records of a strided RAM run a field is read from.
 const RECORDS: u32 = 64;
 const CTX_CAP: usize = 8;
@@ -147,6 +152,16 @@ struct PtrWatch {
     depth: u8,
 }
 
+/// A state's place: frame, block address and the stack depth it is kept
+/// apart by ([`ANY_DEPTH`] when the stack pointer is not a known offset).
+type SKey = (Fid, u64, u32);
+
+/// The depth of states whose stack pointer is not a known offset.
+const ANY_DEPTH: u32 = u32::MAX;
+
+/// The most stack depths kept apart at one block of a frame; more join.
+const DEPTHS: usize = 4;
+
 /// The tunable limits of a walk.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Limits {
@@ -159,9 +174,10 @@ pub(crate) struct Engine<'a> {
     fids: HashMap<(u32, Sig), Fid>,
     pub funcs: BTreeMap<u32, String>,
     nctx: HashMap<u32, HashSet<Sig>>,
-    states: HashMap<(Fid, u64), State>,
-    visits: HashMap<(Fid, u64), u16>,
-    wl: VecDeque<(Fid, u64)>,
+    states: HashMap<SKey, State>,
+    visits: HashMap<SKey, u16>,
+    wl: VecDeque<SKey>,
+    depths: HashMap<(Fid, u64), Vec<u32>>,
     labels: HashSet<u64>,
     pub found: BTreeMap<u32, u8>,
     pub frame_of: HashMap<u32, BTreeSet<Fid>>,
@@ -173,6 +189,7 @@ pub(crate) struct Engine<'a> {
     copies: HashMap<Key, BTreeSet<Key>>,
     straddle_seen: HashSet<(Fid, u64, u32)>,
     out_updates: HashMap<(u32, (Val, u32, u8)), u16>,
+    out_offsets: HashMap<(u32, Val, u8), BTreeSet<u32>>,
     dstores: HashMap<u32, BTreeSet<(u32, Key)>>,
     pub indirect: BTreeMap<u64, Site>,
     tables: HashMap<(u8, u32, u8, u32), Rc<[u32]>>,
@@ -217,6 +234,7 @@ impl<'a> Engine<'a> {
             states: HashMap::new(),
             visits: HashMap::new(),
             wl: VecDeque::new(),
+            depths: HashMap::new(),
             labels: HashSet::new(),
             found: BTreeMap::new(),
             frame_of: HashMap::new(),
@@ -228,6 +246,7 @@ impl<'a> Engine<'a> {
             copies: HashMap::new(),
             straddle_seen: HashSet::new(),
             out_updates: HashMap::new(),
+            out_offsets: HashMap::new(),
             dstores: HashMap::new(),
             indirect: BTreeMap::new(),
             tables: HashMap::new(),
@@ -337,7 +356,20 @@ impl<'a> Engine<'a> {
     }
 
     fn push(&mut self, fid: Fid, pc: u64, ctx: State) -> bool {
-        let k = (fid, pc);
+        let depth = match ctx.regs[usize::from(self.arch.sp())] {
+            Val::Sp(o) => o,
+            _ => ANY_DEPTH,
+        };
+        let known = self.depths.entry((fid, pc)).or_default();
+        let depth = if known.contains(&depth) || known.len() < DEPTHS {
+            depth
+        } else {
+            ANY_DEPTH
+        };
+        if !known.contains(&depth) {
+            known.push(depth);
+        }
+        let k = (fid, pc, depth);
         let ctx = match self.states.get(&k) {
             Some(old) => {
                 let v = self.visits.entry(k).or_insert(0);
@@ -398,8 +430,9 @@ impl<'a> Engine<'a> {
     }
 
     fn drain(&mut self) {
-        while let Some((fid, pc)) = self.wl.pop_front() {
-            let Some(ctx) = self.states.get(&(fid, pc)).cloned() else {
+        while let Some(k) = self.wl.pop_front() {
+            let (fid, pc, _) = k;
+            let Some(ctx) = self.states.get(&k).cloned() else {
                 continue;
             };
             self.block(fid, pc, ctx);
@@ -416,7 +449,7 @@ impl<'a> Engine<'a> {
         let mut pc = start;
         let mut first = true;
         loop {
-            if !first && self.states.contains_key(&(fid, pc)) {
+            if !first && self.depths.contains_key(&(fid, pc)) {
                 self.push(fid, pc, st);
                 return;
             }
@@ -848,6 +881,20 @@ impl<'a> Engine<'a> {
     /// arguments, and resumes its callers again with it.
     fn add_out(&mut self, fid: Fid, key: (Val, u32, u8), v: Val) {
         let entry = self.frames[fid].entry;
+        let key = if key.1 == ANY {
+            key
+        } else {
+            let offs = self
+                .out_offsets
+                .entry((entry, key.0.clone(), key.2))
+                .or_default();
+            if offs.contains(&key.1) || offs.len() < OUT_OFFSETS {
+                offs.insert(key.1);
+                key
+            } else {
+                (key.0, ANY, key.2)
+            }
+        };
         let n = self.out_updates.entry((entry, key.clone())).or_insert(0);
         *n += 1;
         let widen = *n > MAX_VISITS;

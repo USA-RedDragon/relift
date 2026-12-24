@@ -580,3 +580,44 @@ fn a_callback_field_copied_by_longs_at_another_alignment() {
     assert!(found(&r, 0x4A00), "{:?}", r.m68k.indirect);
     assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
 }
+
+#[test]
+fn a_fill_loop_through_a_pointer_does_not_reach_the_callers_return_address() {
+    let mut c = cart();
+    c.words(RESET, &[0x4EB9, 0x0000, 0x1E00])
+        .words(RESET + 6, &STOP_MASKED);
+    c.words(
+        0x1E00,
+        &[
+            0x4FEF, 0xFFD8, 0x486F, 0x0000, 0x4EB9, 0x0000, 0x1F00, 0x588F, 0x4FEF, 0x0028, 0x4E75,
+        ],
+    );
+    c.words(
+        0x1F00,
+        &[
+            0x206F, 0x0004, 0x3439, 0x00FF, 0x0000, 0x20C1, 0x20C1, 0x20C1, 0x20C1, 0x20C1, 0x20C1,
+            0x20C1, 0x20C1, 0x51CA, 0xFFEE, 0x4E75,
+        ],
+    );
+    let r = run(&c);
+    assert!(found(&r, RESET + 6), "{:?}", r.m68k.unresolved);
+    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+}
+
+#[test]
+fn paths_at_different_stack_depths_keep_their_own_returns() {
+    let mut c = cart();
+    c.words(RESET, &[0x4EB9, 0x0000, 0x2200])
+        .words(RESET + 6, &STOP_MASKED);
+    c.words(
+        0x2200,
+        &[
+            0x4A39, 0x00FF, 0x0000, 0x6706, 0x4879, 0x0000, 0x2A00, 0x4E75,
+        ],
+    );
+    c.words(0x2A00, &STOP_MASKED);
+    let r = run(&c);
+    assert!(found(&r, RESET + 6), "the plain return");
+    assert!(found(&r, 0x2A00), "the pushed return");
+    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+}
