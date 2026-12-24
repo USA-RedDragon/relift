@@ -619,9 +619,9 @@ static void fiber_main(void *arg)
 static void info_thread(rl_psp *m, rl_psp_thread *t, uint32_t va)
 {
     uint32_t size = rl_psp_rd32(m, va);
-    uint8_t buf[104];
+    uint8_t buf[108];
     memset(buf, 0, sizeof buf);
-    uint32_t full = sizeof buf;
+    uint32_t full = m->sdk_version > 0x2060010u ? 108u : 104u;
     uint32_t w[] = {t->attr,       t->status == PSP_RUNNING ? 1u : t->status,
                     t->entry,      t->stack,
                     t->stack_size, t->gp,
@@ -632,9 +632,10 @@ static void info_thread(rl_psp *m, rl_psp_thread *t, uint32_t va)
     memcpy(buf + 4, t->name, 32);
     memcpy(buf + 36, w, sizeof w);
     memcpy(buf + 100, &t->release_count, 4);
-    uint8_t *p = rl_psp_ptr(m, va, size < sizeof buf ? size : sizeof buf);
+    uint32_t n = size < full ? size : full;
+    uint8_t *p = rl_psp_ptr(m, va, n);
     if (p)
-        memcpy(p, buf, size < sizeof buf ? size : sizeof buf);
+        memcpy(p, buf, n);
 }
 
 static int32_t create_thread(rl_psp *m, rl_ctx *c)
@@ -694,17 +695,21 @@ static int32_t start_thread(rl_psp *m, rl_ctx *c)
         return (int32_t)(rl_psp_arg(c, 0) == 0 ? PSP_ILLEGAL_THID : PSP_UNKNOWN_THID);
     if (t->status != PSP_DORMANT_STATE)
         return (int32_t)PSP_NOT_DORMANT;
+    uint32_t len = rl_psp_arg(c, 1), argp = rl_psp_arg(c, 2);
+    if ((int32_t)len < 0 || (argp && len && (argp >= 0x80000000u || !rl_psp_ptr(m, argp, len))))
+        return (int32_t)PSP_ILLEGAL_ADDR;
     if (t->own_fiber) {
         rl_fiber_free(&t->fiber);
         t->own_fiber = false;
         t->zombie = false;
     }
-    uint32_t len = rl_psp_arg(c, 1), argp = rl_psp_arg(c, 2);
     rl_ctx *x = t->rt->ctx;
     memset(x->r, 0, sizeof x->r);
     x->hi = x->lo = 0;
     x->cp0_status = 0x20000000u;
-    uint32_t sp = t->stack + t->stack_size - 0x100u;
+    uint32_t end = t->stack + t->stack_size, sp = end - 0x100u;
+    rl_psp_wr32(m, end - 0x40u, t->uid);
+    rl_psp_wr32(m, end - 0x38u, t->stack);
     uint32_t a1 = 0;
     if (argp && len) {
         sp = (sp - len) & ~15u;
@@ -716,6 +721,7 @@ static int32_t start_thread(rl_psp *m, rl_ctx *c)
     x->r[4] = a1 ? len : 0;
     x->r[5] = a1;
     x->r[28] = t->gp;
+    x->r[26] = sp;
     x->r[29] = sp - 0x40u;
     x->r[31] = THREAD_RET;
     t->prio = t->init_prio;
@@ -1192,7 +1198,7 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
     case RL_PSP_HLE_GET_THREAD_CURRENT_PRIORITY:
         RET(me->prio);
     case RL_PSP_HLE_GET_THREAD_EXIT_STATUS: {
-        rl_psp_thread *t = thread(m, a0);
+        rl_psp_thread *t = a0 ? thread(m, a0) : NULL;
         if (!t)
             RET(PSP_UNKNOWN_THID);
         if (t->status != PSP_DORMANT_STATE)
@@ -1205,6 +1211,8 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
             RET(PSP_UNKNOWN_THID);
         if (!rl_psp_ptr(m, a1, 4))
             RET(PSP_ILLEGAL_ADDR);
+        if (m->sdk_version > 0x2060010u && rl_psp_rd32(m, a1) > 108u)
+            RET(PSP_ILLEGAL_SIZE);
         info_thread(m, t, a1);
         RET(0);
     }
@@ -1343,6 +1351,8 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
     }
     case RL_PSP_HLE_RESUME_THREAD: {
         rl_psp_thread *t = thread(m, a0);
+        if (a0 == 0 || t == me)
+            RET(PSP_ILLEGAL_THID);
         if (!t)
             RET(PSP_UNKNOWN_THID);
         if (!(t->status & PSP_SUSPENDED))
