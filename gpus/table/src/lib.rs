@@ -163,6 +163,12 @@ pub const RECORD_SHARED_DECLARED: u32 = 14;
 pub const RECORD_KERNEL_NAME: u32 = 23;
 pub const RECORD_BOUND_IMAGE: u32 = 27;
 const RECORD_KERNEL_BYTES: u32 = 28;
+/// An interface record: the fragment program holds a Maxwell ordered pixel
+/// lock (`Interface::interlock`). Its translation has
+/// `PixelInterlockOrderedEXT` where the device has
+/// `fragmentShaderPixelInterlock`; otherwise the runtime draws the
+/// program's primitives in order without overlap within one draw.
+pub const RECORD_INTERLOCK: u32 = 29;
 
 /// The 32-bit FNV-1a hash of a CUDA kernel's symbol name, as
 /// [`RECORD_KERNEL_NAME`] holds it.
@@ -1433,6 +1439,9 @@ pub fn records(i: &Interface) -> Vec<[u32; 4]> {
     if i.bindless {
         recs.push([RECORD_BINDLESS, 0, 0, 0]);
     }
+    if i.interlock {
+        recs.push([RECORD_INTERLOCK, 0, 0, 0]);
+    }
     if i.register_handles {
         recs.push([RECORD_REGISTER_HANDLES, 0, 0, 0]);
     }
@@ -1702,6 +1711,14 @@ pub(crate) mod tests {
         assert_eq!(ours, theirs);
         i.unranged_loads = true;
         assert!(records(&i).contains(&[RECORD_GLOBAL_MEMORY, 0, 0, 0]));
+    }
+
+    #[test]
+    fn an_interlocked_fragment_program_has_its_record() {
+        let mut i = Interface::default();
+        assert!(!records(&i).iter().any(|r| r[0] == RECORD_INTERLOCK));
+        i.interlock = true;
+        assert!(records(&i).contains(&[RECORD_INTERLOCK, 0, 0, 0]));
     }
 
     /// The runtime finds a vertex program's position capture variant at

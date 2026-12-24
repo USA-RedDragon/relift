@@ -109,6 +109,10 @@ pub(crate) const PHYSICAL_STORAGE_BUFFER: u32 = 5349;
 const DONT_INLINE: u32 = 2;
 const CBUF_VEC4S: u32 = 4096;
 const EXECUTION_MODE_MAXIMALLY_RECONVERGES: u32 = 6023;
+const EXECUTION_MODE_PIXEL_INTERLOCK_ORDERED: u32 = 5366;
+const CAPABILITY_PIXEL_INTERLOCK: u32 = 5378;
+const OP_BEGIN_INTERLOCK: u16 = 5364;
+const OP_END_INTERLOCK: u16 = 5365;
 const MEMORY_MODEL_GLSL450: u32 = 1;
 const MEMORY_MODEL_VULKAN: u32 = 3;
 
@@ -335,6 +339,14 @@ pub struct Interface {
     pub writes_depth: bool,
     /// The fragment shader writes the sample mask (SPH output map).
     pub writes_sample_mask: bool,
+    /// The fragment program holds a Maxwell ordered pixel lock
+    /// ([`pseudo::MXLOCK`]): its invocations of one pixel must run their
+    /// locked part one at a time in primitive order. With
+    /// [`HostProfile::pixel_interlock`] the translation asks for it
+    /// (`PixelInterlockOrderedEXT`); otherwise the runtime must draw the
+    /// program's primitives so that no two of one draw cover a pixel
+    /// together, with the shader writes of each made visible to the next.
+    pub interlock: bool,
     /// The fragment shader kills invocations (OpDemoteToHelperInvocation:
     /// the device needs shaderDemoteToHelperInvocation).
     pub kills: bool,
@@ -1268,6 +1280,17 @@ impl Ctx {
                 self.report_fault(*at as u32, *word);
                 return Ok(());
             }
+            pseudo::MXLOCK => {
+                if self.host.pixel_interlock {
+                    let opcode = if i.has(pseudo::MXLOCK_BEGIN) {
+                        OP_BEGIN_INTERLOCK
+                    } else {
+                        OP_END_INTERLOCK
+                    };
+                    self.m.emit_void(opcode, &[]);
+                }
+                return Ok(());
+            }
             "BSSY" if i.has(pseudo::BSSY_SELECT) => {
                 // BSSY.SEL B, R, value, target: as BSSY, and the selector register R gets `value`, which a
                 // later jump through R (a BRX) uses to find where the reconvergence it names is.
@@ -1440,6 +1463,32 @@ pub fn translate(p: &Program) -> Res<Shader> {
     translate_with(p, &Options::default())
 }
 
+/// Whether the program holds a Maxwell ordered pixel lock: one
+/// `MXLOCK.BEGIN` before one `MXLOCK.END` in a fragment program.
+fn interlock_plan(stage: Stage, insts: &[Inst]) -> Res<bool> {
+    let at = |m: &str| -> Vec<usize> {
+        insts
+            .iter()
+            .enumerate()
+            .filter(|(_, i)| i.mnemonic == pseudo::MXLOCK && i.has(m))
+            .map(|(k, _)| k)
+            .collect()
+    };
+    let (begin, end) = (at(pseudo::MXLOCK_BEGIN), at(pseudo::MXLOCK_END));
+    let all = insts
+        .iter()
+        .filter(|i| i.mnemonic == pseudo::MXLOCK)
+        .count();
+    match (begin.as_slice(), end.as_slice()) {
+        ([], []) if all == 0 => Ok(false),
+        ([b], [e]) if all == 2 && b < e && stage == Stage::Fragment => Ok(true),
+        _ if stage != Stage::Fragment => {
+            bad("a Maxwell pixel interlock outside a fragment program")
+        }
+        _ => bad("a Maxwell pixel interlock needs one MXLOCK.BEGIN before one MXLOCK.END"),
+    }
+}
+
 /// Translates one program for the device `o.host`.
 pub fn translate_with(p: &Program, o: &Options) -> Res<Shader> {
     match translate_once(p, o, false) {
@@ -1497,7 +1546,15 @@ fn translate_once(p: &Program, o: &Options, split: bool) -> Res<Shader> {
         .filter(|i| i.mnemonic == "HMMA")
         .nth(15)
         .is_some();
+    c.iface.interlock = interlock_plan(stage, &code.insts)?;
+    if c.iface.interlock && c.host.pixel_interlock {
+        c.cap(CAPABILITY_PIXEL_INTERLOCK);
+        c.exts.insert("SPV_EXT_fragment_shader_interlock");
+    }
     let dispatch = code.insts.iter().any(|i| i.has(pseudo::MX_DISPATCH));
+    if dispatch && c.iface.interlock {
+        return bad("a Maxwell pixel interlock in a program dispatched at run time");
+    }
     if !dispatch {
         c.warp_plan(&code);
     }
@@ -1831,7 +1888,16 @@ fn finish(mut c: Ctx, main: u32, entry: u32, var_at: usize) -> Res<Shader> {
     ep.extend(iface);
     crate::spirv::inst(&mut c.m.head, op::ENTRY_POINT, &ep);
     match stage {
-        Stage::Fragment => crate::spirv::inst(&mut c.m.modes, op::EXECUTION_MODE, &[entry, 7]),
+        Stage::Fragment => {
+            crate::spirv::inst(&mut c.m.modes, op::EXECUTION_MODE, &[entry, 7]);
+            if c.iface.interlock && c.host.pixel_interlock {
+                crate::spirv::inst(
+                    &mut c.m.modes,
+                    op::EXECUTION_MODE,
+                    &[entry, EXECUTION_MODE_PIXEL_INTERLOCK_ORDERED],
+                );
+            }
+        }
         Stage::Task | Stage::Mesh => io::mesh::modes(&mut c, entry),
         Stage::Geometry if c.gs_compute => crate::spirv::inst(
             &mut c.m.modes,

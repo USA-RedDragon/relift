@@ -7,7 +7,8 @@
     "VK_EXT_shader_image_atomic_int64": 1,
     "VK_KHR_shader_clock": 1,
     "VK_KHR_shader_maximal_reconvergence": 1,
-    "VK_EXT_transform_feedback": 1
+    "VK_EXT_transform_feedback": 1,
+    "VK_EXT_fragment_shader_interlock": 1
    },
    "features": {
     "VkPhysicalDeviceFeatures": {
@@ -42,6 +43,9 @@
     },
     "VkPhysicalDeviceTransformFeedbackFeaturesEXT": {
      "transformFeedback": true
+    },
+    "VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT": {
+     "fragmentShaderPixelInterlock": true
     }
    },
    "properties": {
@@ -118,5 +122,5 @@
    }
   }
  },
- "source": "vulkaninfo --json, llvmpipe (LLVM 23.1.1), Mesa 26.2.4, Linux; ReliftDeviceProbes from the relift runtime probe on the same device; VK_EXT_transform_feedback and transformFeedback from vulkaninfo --json of the same device, 2026-11-24"
+ "source": "vulkaninfo --json, llvmpipe (LLVM 23.1.1), Mesa 26.2.4, Linux; ReliftDeviceProbes from the relift runtime probe on the same device; VK_EXT_transform_feedback and transformFeedback from vulkaninfo --json of the same device, 2026-11-24; VK_EXT_fragment_shader_interlock and fragmentShaderPixelInterlock from vulkaninfo on the same device, 2026-12-24"
 }

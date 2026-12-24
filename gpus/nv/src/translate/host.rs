@@ -88,6 +88,12 @@ pub struct HostProfile {
     /// `OpDemoteToHelperInvocation` keeps a demoted invocation running as a
     /// helper (false where it maps to a terminating discard).
     pub demote: bool,
+    /// `fragmentShaderPixelInterlock` (VK_EXT_fragment_shader_interlock): a
+    /// Maxwell ordered pixel lock becomes `PixelInterlockOrderedEXT` with
+    /// `OpBeginInvocationInterlockEXT` and `OpEndInvocationInterlockEXT`;
+    /// without it the translation only marks the interface and the runtime
+    /// orders the program's draws itself.
+    pub pixel_interlock: bool,
     /// `VK_EXT_transform_feedback` with `transformFeedback`: a capturing
     /// program's outputs are decorated for the host's capture (`io::xfb`);
     /// without it a geometry program writes them to memory the runtime
@@ -269,6 +275,7 @@ impl HostProfile {
             subgroup_ops: SUBGROUP_ALL,
             maximal_reconvergence: true,
             demote: true,
+            pixel_interlock: true,
             transform_feedback: true,
             geometry_shader: true,
             bda: true,
@@ -343,6 +350,7 @@ impl HostProfile {
             max_workgroup_size: [1024, 1024, 1024],
             subgroup_sizes: (32, 64),
             float32_atomic_add_ftz: false,
+            pixel_interlock: false,
             ..HostProfile::nvidia()
         }
     }
@@ -376,6 +384,7 @@ impl HostProfile {
             max_workgroup_size: [1024, 1024, 1024],
             subgroup_sizes: (32, 64),
             float32_atomic_add_ftz: false,
+            pixel_interlock: false,
             ..HostProfile::nvidia()
         }
     }
@@ -412,6 +421,7 @@ impl HostProfile {
             max_workgroup_size: [1024, 1024, 1024],
             subgroup_sizes: (8, 32),
             float32_atomic_add_ftz: false,
+            pixel_interlock: false,
             ..HostProfile::nvidia()
         }
     }
@@ -429,6 +439,7 @@ impl HostProfile {
             mesh_shader: None,
             warp_mesh: Warp::Absent,
             demote: false,
+            pixel_interlock: false,
             int64_atomics_buffer: false,
             int64_atomics_shared: false,
             int64_atomics_image: false,
@@ -490,6 +501,7 @@ impl HostProfile {
             subgroup_sizes: (64, 128),
             compute_subgroup: Some(64),
             mesh_slots: 2,
+            pixel_interlock: false,
             ..HostProfile::nvidia()
         }
     }
@@ -533,6 +545,7 @@ impl HostProfile {
             subgroup_sizes: (64, 128),
             compute_subgroup: Some(64),
             mesh_slots: 2,
+            pixel_interlock: false,
             ..HostProfile::nvidia()
         }
     }
@@ -570,6 +583,7 @@ impl HostProfile {
             max_workgroup_size: [1024, 1024, 1024],
             subgroup_sizes: (16, 16),
             compute_subgroup: None,
+            pixel_interlock: false,
             ..HostProfile::nvidia()
         }
     }
@@ -651,6 +665,7 @@ impl HostProfile {
             subgroup_ops: SUBGROUP_ALL,
             maximal_reconvergence: false,
             demote: false,
+            pixel_interlock: false,
             bda: false,
             direct_graphics_reads: false,
             int64: false,
@@ -746,6 +761,10 @@ impl HostProfile {
             maximal_reconvergence: caps.extension_on(
                 "VK_KHR_shader_maximal_reconvergence",
                 "shaderMaximalReconvergence",
+            ),
+            pixel_interlock: caps.extension_on(
+                "VK_EXT_fragment_shader_interlock",
+                "fragmentShaderPixelInterlock",
             ),
             demote: caps.on("shaderDemoteToHelperInvocation")
                 && caps.get("driverID") != DRIVER_MOLTENVK,

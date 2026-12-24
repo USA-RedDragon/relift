@@ -41,6 +41,17 @@ pub const XMAD: &str = "XMAD";
 /// BPT.TRAP.MXFAULT pc, word: also report this Maxwell fault to the runtime.
 pub const MXFAULT: &str = "MXFAULT";
 
+/// `MXLOCK.BEGIN` and `MXLOCK.END`: where a fragment program's Maxwell
+/// ordered pixel lock (the ordering ticket spin lock the SM53 lowering
+/// recognises) is taken and given back. Each appears once, `BEGIN` first,
+/// on every path through the program; between them each pixel's
+/// invocations run one at a time in primitive order.
+pub const MXLOCK: &str = "MXLOCK";
+/// See [`MXLOCK`].
+pub const MXLOCK_BEGIN: &str = "BEGIN";
+/// See [`MXLOCK`].
+pub const MXLOCK_END: &str = "END";
+
 /// The modifiers of [`XMAD`]: signed A and B halves, the high half of A
 /// and of B, the product shifted left 16 bits, the result's high half
 /// replaced by B's low half, and the C modes (none is the whole C).

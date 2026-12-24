@@ -22,9 +22,10 @@ EXTENSIONS = {
     'VK_EXT_shader_image_atomic_int64',
     'VK_EXT_mesh_shader',
     'VK_EXT_transform_feedback',
+    'VK_EXT_fragment_shader_interlock',
 }
 MEMBERS = {
-    'transformFeedback',
+    'transformFeedback', 'fragmentShaderPixelInterlock',
     'deviceName', 'vendorID', 'deviceID', 'driverID',
     'subgroupSize', 'supportedStages', 'supportedOperations', 'subgroupSupportedStages', 'subgroupSupportedOperations',
     'subgroupSizeControl', 'computeFullSubgroups', 'minSubgroupSize', 'maxSubgroupSize',

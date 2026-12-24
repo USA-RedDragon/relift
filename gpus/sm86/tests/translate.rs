@@ -2436,3 +2436,96 @@ fn specialization_constant_ranges_do_not_overlap() {
         }
     }
 }
+
+fn interlock_program(stage: u32, begin_at: usize, end_at: usize) -> Program {
+    let kind = if stage == 5 { 2 } else { 1 };
+    let mut b = sph(kind, stage, &[(18, 0xf)]);
+    for _ in 0..4 {
+        b.extend(word(0x118, 4, &[]));
+    }
+    exit_and_halt(&mut b);
+    let mut p = relift_gpu_sm86::program::parse(&b);
+    let lock = |m: &'static str| {
+        let mut i = Inst::new(relift_gpu_nv::translate::pseudo::MXLOCK);
+        i.mods = vec![m];
+        i
+    };
+    p.code[begin_at] = Ok(lock(relift_gpu_nv::translate::pseudo::MXLOCK_BEGIN));
+    p.code[end_at] = Ok(lock(relift_gpu_nv::translate::pseudo::MXLOCK_END));
+    p
+}
+
+fn spirv_ops(words: &[u32]) -> Vec<(u16, Vec<u32>)> {
+    let mut out = Vec::new();
+    let mut k = 5;
+    while k < words.len() {
+        let n = (words[k] >> 16) as usize;
+        out.push((words[k] as u16, words[k + 1..k + n].to_vec()));
+        k += n.max(1);
+    }
+    out
+}
+
+#[test]
+fn maxwell_ordered_interlock_brackets_the_section_in_main() {
+    let p = interlock_program(5, 1, 3);
+    let s = translate(&p).unwrap_or_else(|e| panic!("{e}"));
+    assert!(s.interface.interlock);
+    let ops = spirv_ops(&s.spirv);
+    assert!(ops.iter().any(|(o, a)| *o == 17 && a == &[5378]));
+    assert!(ops.iter().any(|(o, a)| *o == 16 && a.get(1) == Some(&5366)));
+    assert!(ops.iter().any(|(o, a)| *o == 10
+        && relift_gpu_nv::spirv::str_words("SPV_EXT_fragment_shader_interlock") == *a));
+    let begin = ops.iter().position(|(o, _)| *o == 5364).expect("a begin");
+    let end = ops.iter().position(|(o, _)| *o == 5365).expect("an end");
+    assert!(begin < end);
+    assert_eq!(ops.iter().filter(|(o, _)| *o == 5364).count(), 1);
+    assert_eq!(ops.iter().filter(|(o, _)| *o == 5365).count(), 1);
+    let first_fn = ops.iter().position(|(o, _)| *o == 54).unwrap();
+    let first_end = ops.iter().position(|(o, _)| *o == 56).unwrap();
+    assert!(first_fn < begin && end < first_end, "both in main");
+}
+
+#[test]
+fn maxwell_ordered_interlock_without_the_feature_marks_only_the_interface() {
+    let p = interlock_program(5, 1, 3);
+    let o = Options {
+        host: HostProfile {
+            pixel_interlock: false,
+            ..HostProfile::nvidia()
+        },
+        ..Options::default()
+    };
+    let s = translate_with(&p, &o).unwrap_or_else(|e| panic!("{e}"));
+    assert!(s.interface.interlock);
+    let ops = spirv_ops(&s.spirv);
+    assert!(!ops.iter().any(|(o, a)| *o == 17 && a == &[5378]));
+    assert!(!ops.iter().any(|(o, _)| *o == 5364 || *o == 5365));
+}
+
+#[test]
+fn maxwell_ordered_interlock_refuses_other_shapes() {
+    let e = translate(&interlock_program(1, 1, 3))
+        .err()
+        .expect("a vertex program");
+    assert!(e.0.contains("interlock"), "{}", e.0);
+    let e = translate(&interlock_program(5, 3, 1))
+        .err()
+        .expect("end before begin");
+    assert!(e.0.contains("interlock"), "{}", e.0);
+    let mut p = interlock_program(5, 1, 3);
+    p.code[2] = p.code[1].clone();
+    let e = translate(&p).err().expect("two begins");
+    assert!(e.0.contains("interlock"), "{}", e.0);
+}
+
+#[test]
+fn every_host_profile_reads_pixel_interlock_from_the_device() {
+    let mut caps = relift_gpu_nv::translate::DeviceCaps::default();
+    assert!(!HostProfile::from_device("x", &caps).pixel_interlock);
+    caps.values.insert("fragmentShaderPixelInterlock".into(), 1);
+    assert!(!HostProfile::from_device("x", &caps).pixel_interlock);
+    caps.extensions
+        .insert("VK_EXT_fragment_shader_interlock".into());
+    assert!(HostProfile::from_device("x", &caps).pixel_interlock);
+}
