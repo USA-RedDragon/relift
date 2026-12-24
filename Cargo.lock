@@ -2003,6 +2003,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-mos6502"
+version = "0.0.0"
+dependencies = [
+ "relift-guest",
+ "relift-ir",
+ "serde_json",
+]
+
+[[package]]
+name = "relift-cpu-mos6502-gen"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-mos6502",
+ "relift-sail",
+]
+
+[[package]]
 name = "relift-cpu-ppc"
 version = "0.0.0"
 dependencies = [

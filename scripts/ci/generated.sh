@@ -15,6 +15,7 @@ export CARGO_TARGET_DIR="$CI_WORK/generated-target"
 cpus/arm64/gen/regen.sh "$CI_WORK/sail/lib" "$CI_WORK/sail/model"
 cpus/sm83/gen/regen.sh "$CI_WORK/sail/lib"
 cpus/z80/gen/regen.sh "$CI_WORK/sail/lib"
+cpus/mos6502/gen/regen.sh "$CI_WORK/sail/lib"
 cpus/tlcs900h/gen/regen.sh "$CI_WORK/sail/lib"
 cpus/ppc/gen/regen.sh "$CI_WORK/sail/lib"
 cpus/spu/gen/regen.sh "$CI_WORK/sail/lib"
@@ -36,7 +37,7 @@ for p in cpus/arm64/src/lift/sail/generated cpus/sm83/src/lift/sail/generated.rs
   cpus/mips/src/r5900/decode/generated.rs cpus/mips/src/r5900/lift/generated \
   cpus/mips/src/allegrex/decode/generated.rs cpus/mips/src/allegrex/lift/generated \
   cpus/rsp/src/decode/generated.rs cpus/rsp/src/lift/generated \
-  cpus/z80/src/lift/generated.rs cpus/tlcs900h/src/lift/generated.rs cpus/ppc/src/decode/generated.rs cpus/ppc/src/lift/generated.rs \
+  cpus/z80/src/lift/generated.rs cpus/mos6502/src/lift/generated.rs cpus/tlcs900h/src/lift/generated.rs cpus/ppc/src/decode/generated.rs cpus/ppc/src/lift/generated.rs \
   cpus/x86/src/lift/generated cpus/x86/gen/missing.txt \
   cpus/x86/src/lift/generated64 cpus/x86/gen/missing64.txt \
   cpus/x86/templates cpus/spu/src/lift/generated.rs cpus/m68k/src/lift/generated; do

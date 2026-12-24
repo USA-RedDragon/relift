@@ -1,0 +1,23 @@
+[package]
+name = "relift-cpu-mos6502-gen"
+description = "Generates the 6502 lifting templates (`cpus/mos6502/src/lift/generated.rs`) from our Sail model `cpus/mos6502/sail/mos6502.sail`: the 6502 cut and `Form` over `relift-sail`; run by hand, linked by nothing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "3"
+
+[dependencies]
+relift-cpu-mos6502 = { workspace = true }
+relift-sail = { workspace = true }
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "relift-cpu-mos6502-gen"
+path = "src/main.rs"
+test = false

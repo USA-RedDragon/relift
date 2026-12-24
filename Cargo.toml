@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core/*", "cpus/*", "gpus/*", "cpus/arm64/gen", "cpus/arm32/analyze", "cpus/arm32/gen", "cpus/mips/gen", "cpus/spu/gen", "cpus/rsp/gen", "cpus/sm83/gen", "cpus/z80/gen", "cpus/tlcs900h/gen", "cpus/m68k/gen", "cpus/x86/gen", "cpus/x86/rt", "cpus/x86/templates/*", "guests/*/*", "override/*", "relift", "relift/defaults", "relift/keyguard", "testguest", "cpus/ppc/gen"]
+members = ["core/*", "cpus/*", "gpus/*", "cpus/arm64/gen", "cpus/arm32/analyze", "cpus/arm32/gen", "cpus/mips/gen", "cpus/spu/gen", "cpus/rsp/gen", "cpus/sm83/gen", "cpus/z80/gen", "cpus/tlcs900h/gen", "cpus/m68k/gen", "cpus/mos6502/gen", "cpus/x86/gen", "cpus/x86/rt", "cpus/x86/templates/*", "guests/*/*", "override/*", "relift", "relift/defaults", "relift/keyguard", "testguest", "cpus/ppc/gen"]
 exclude = ["check", "guests/gb/devices", "cpus/rtcode", "gpus/flipperc", "gpus/picac", "gpus/r700c", "gpus/screenfx", "gpus/xlate"]
 
 [workspace.package]
@@ -43,6 +43,7 @@ relift-cpu-x86-rt = { path = "cpus/x86/rt" }
 relift-cpu-x86-t32-shared = { path = "cpus/x86/templates/32-shared" }
 relift-cpu-x86-t64-shared = { path = "cpus/x86/templates/64-shared" }
 relift-cpu-z80 = { path = "cpus/z80" }
+relift-cpu-mos6502 = { path = "cpus/mos6502" }
 relift-cpu-tlcs900h = { path = "cpus/tlcs900h" }
 relift-cpu-m68k = { path = "cpus/m68k" }
 relift-gb = { path = "guests/gb/guest" }
