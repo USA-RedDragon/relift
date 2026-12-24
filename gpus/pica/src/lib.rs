@@ -3,8 +3,9 @@
 //! spelling, the SHBIN (DVLB/DVLP/DVLE) container, translation of vertex
 //! shaders to SPIR-V with the GPU's 24-bit float arithmetic, the register
 //! state of texturing and the fragment stage, the fragment stage
-//! (texture combiners, fog, alpha test, fragment lighting) as SPIR-V, and
-//! the texture formats.
+//! (texture combiners, fog, alpha test, fragment lighting) as SPIR-V, the
+//! output merger as Vulkan state with a reference in Rust, and the
+//! texture and framebuffer formats.
 //!
 //! The references are 3dbrew's "GPU/Shader Instruction Set" and "SHBIN"
 //! pages, picasso's sources and manual (MIT) and libctru's `shbin.h`
@@ -14,8 +15,10 @@ pub mod decode;
 pub mod disasm;
 pub mod f24;
 pub mod frag;
+pub mod framebuffer;
 pub mod isa;
 pub mod light;
+pub mod merger;
 pub mod regs;
 pub mod shbin;
 pub mod texture;

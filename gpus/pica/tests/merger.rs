@@ -1,0 +1,462 @@
+//! Known answers for the output merger and the framebuffer formats:
+//! register decoding, blending per equation and factor, the 16 logic
+//! ops, stencil and depth cases, the Vulkan state mapping, pixel round
+//! trips and the 8x8 tiling; expected values worked by hand from 3dbrew
+//! and README.md ("Output merger").
+
+use relift_gpu_pica::framebuffer::{self as fb, ColorFormat, DepthFormat};
+use relift_gpu_pica::merger::{self, BlendEq, Merger, Pixel, Stencil};
+use relift_gpu_pica::regs::{Regs, id};
+
+fn w(r: &mut Regs, reg: u16, v: u32) {
+    r.write(reg, v, 15);
+}
+
+fn blending(rgb: BlendEq, alpha: BlendEq, constant: [u8; 4]) -> Merger {
+    Merger {
+        blend: true,
+        rgb,
+        alpha,
+        blend_color: constant,
+        color_mask: [true; 4],
+        color_read: true,
+        color_write: true,
+        depth_read: [true; 2],
+        depth_access: [true; 2],
+        ..Merger::default()
+    }
+}
+
+fn eq(op: u8, src: u8, dst: u8) -> BlendEq {
+    BlendEq { op, src, dst }
+}
+
+/// Register fields as citro3d writes them (`C3D_AlphaBlend`,
+/// `C3D_StencilTest`, `C3D_DepthTest`, the framebuffer registers).
+#[test]
+fn decode() {
+    let mut r = Regs::default();
+    w(&mut r, id::COLOR_OPERATION, 0x00e4_0100);
+    w(&mut r, id::BLEND_FUNC, 0x7676_0102);
+    w(&mut r, id::LOGIC_OP, 11);
+    w(&mut r, id::BLEND_COLOR, 0x4030_2010);
+    w(&mut r, id::STENCIL_TEST, 0x0f80_3c51);
+    w(&mut r, id::STENCIL_OP, 0x0000_0352);
+    w(&mut r, id::DEPTH_COLOR_MASK, 0x1f41);
+    w(&mut r, id::COLORBUFFER_READ, 15);
+    w(&mut r, id::COLORBUFFER_WRITE, 15);
+    w(&mut r, id::DEPTHBUFFER_READ, 3);
+    w(&mut r, id::DEPTHBUFFER_WRITE, 2);
+    w(&mut r, id::DEPTHBUFFER_FORMAT, 3);
+    w(&mut r, id::COLORBUFFER_FORMAT, 2 << 16);
+    w(&mut r, id::FRAMEBUFFER_DIM, 240 | 399 << 12 | 1 << 24);
+    w(&mut r, id::COLORBUFFER_LOC, 0x1800_0000 >> 3);
+    w(&mut r, id::EARLYDEPTH_TEST2, 1);
+    w(&mut r, id::EARLYDEPTH_FUNC, 3);
+    let m = Merger::of(&r);
+    assert!(m.blend && m.mode == 0);
+    assert_eq!((m.rgb, m.alpha), (eq(2, 6, 7), eq(1, 6, 7)));
+    assert_eq!(m.logic_op, 11);
+    assert_eq!(m.blend_color, [0x10, 0x20, 0x30, 0x40]);
+    assert_eq!(
+        m.stencil,
+        Stencil {
+            enabled: true,
+            func: 5,
+            write_mask: 0x3c,
+            reference: 0x80,
+            mask: 0x0f,
+            fail: 2,
+            zfail: 5,
+            zpass: 3,
+        }
+    );
+    assert!(m.depth_test && m.depth_func == 4 && m.depth_write);
+    assert_eq!(m.color_mask, [true, true, true, true]);
+    assert!(m.writes_depth() && !m.writes_stencil());
+    assert_eq!(m.color_format, Some(ColorFormat::Rgba5551));
+    assert_eq!(m.depth_format, Some(DepthFormat::D24S8));
+    assert_eq!((m.width, m.height), (240, 400));
+    assert_eq!(m.color_addr, 0x1800_0000);
+    assert!(m.early_depth && m.early_func == 3);
+}
+
+/// Each equation with ONE/ONE on s = 200, d = 100: add 255 (300
+/// clamped), subtract 100, reverse subtract 0 (−100 clamped), min 100,
+/// max 200; 5-7 act as add.
+#[test]
+fn equations() {
+    let s = [200; 4];
+    let d = [100; 4];
+    for (op, v) in [(0, 255), (1, 100), (2, 0), (3, 100), (4, 200), (6, 255)] {
+        let m = blending(eq(op, 1, 1), eq(op, 1, 1), [0; 4]);
+        assert_eq!(merger::blend(&m, s, d), [v; 4], "equation {op}");
+    }
+    let m = blending(eq(3, 0, 0), eq(4, 0, 0), [0; 4]);
+    assert_eq!(merger::blend(&m, s, d), [100, 100, 100, 200]);
+}
+
+/// Every factor as the source factor (destination ZERO) with s = (200,
+/// 100, 50, 128), d = (60, 120, 180, 64), constant (10, 20, 30, 40):
+/// result = (s · f + 127) / 255.
+#[test]
+fn factors() {
+    let s = [200u8, 100, 50, 128];
+    let d = [60u8, 120, 180, 64];
+    let c = [10u8, 20, 30, 40];
+    let f: [[u32; 4]; 15] = [
+        [0; 4],
+        [255; 4],
+        [200, 100, 50, 128],
+        [55, 155, 205, 127],
+        [60, 120, 180, 64],
+        [195, 135, 75, 191],
+        [128; 4],
+        [127; 4],
+        [64; 4],
+        [191; 4],
+        [10, 20, 30, 40],
+        [245, 235, 225, 215],
+        [40; 4],
+        [215; 4],
+        [128, 128, 128, 255],
+    ];
+    for (n, fac) in f.iter().enumerate() {
+        let m = blending(eq(0, n as u8, 0), eq(0, n as u8, 0), c);
+        let want: [u8; 4] =
+            core::array::from_fn(|k| ((u32::from(s[k]) * fac[k] + 127) / 255) as u8);
+        assert_eq!(merger::blend(&m, s, d), want, "factor {n}");
+    }
+    let m = blending(eq(0, 6, 7), eq(0, 1, 0), [0; 4]);
+    assert_eq!(merger::blend(&m, s, d), [130, 110, 115, 128]);
+}
+
+/// The 16 logic ops on s = 0xcc, d = 0xaa.
+#[test]
+fn logic_ops() {
+    let want = [
+        0x00, 0x88, 0x44, 0xcc, 0xff, 0x33, 0xaa, 0x55, 0x77, 0xee, 0x11, 0x66, 0x99, 0x22, 0xdd,
+        0xbb,
+    ];
+    for (op, &v) in want.iter().enumerate() {
+        assert_eq!(merger::logic(op as u8, 0xcc, 0xaa), v, "logic op {op}");
+        let mut m = blending(eq(0, 1, 0), eq(0, 1, 0), [0; 4]);
+        m.blend = false;
+        m.logic_op = op as u8;
+        let o = merger::merge(
+            &m,
+            [0xcc; 4],
+            0,
+            Pixel {
+                color: [0xaa; 4],
+                ..Pixel::default()
+            },
+        );
+        assert_eq!(o.pixel.color, [v; 4]);
+    }
+}
+
+fn depth_stencil(func: u8, stencil: Stencil) -> Merger {
+    let mut m = blending(eq(0, 1, 0), eq(0, 1, 0), [0; 4]);
+    m.depth_test = true;
+    m.depth_func = func;
+    m.depth_write = true;
+    m.stencil = stencil;
+    m
+}
+
+/// Depth functions with fragment z 100 against stored 100 and 200; a
+/// failing test keeps colour and depth; the depth test bit off acts as
+/// always yet still writes depth; the write bit off keeps the depth.
+#[test]
+fn depth() {
+    let at = |m: &Merger, stored: u32| {
+        merger::merge(
+            m,
+            [9; 4],
+            100,
+            Pixel {
+                color: [1; 4],
+                depth: stored,
+                stencil: 0,
+            },
+        )
+    };
+    let want = [
+        [false, false],
+        [true, true],
+        [true, false],
+        [false, true],
+        [false, true],
+        [true, true],
+        [false, false],
+        [true, false],
+    ];
+    for (func, w) in want.iter().enumerate() {
+        let m = depth_stencil(func as u8, Stencil::default());
+        for (k, stored) in [100, 200].into_iter().enumerate() {
+            let o = at(&m, stored);
+            assert_eq!(o.depth_pass, w[k], "func {func} stored {stored}");
+            let (c, z) = if w[k] { (9, 100) } else { (1, stored) };
+            assert_eq!((o.pixel.color, o.pixel.depth), ([c; 4], z));
+        }
+    }
+    let mut m = depth_stencil(0, Stencil::default());
+    m.depth_test = false;
+    assert_eq!(at(&m, 200).pixel.depth, 100);
+    m.depth_write = false;
+    assert_eq!(
+        at(&m, 200).pixel,
+        Pixel {
+            color: [9; 4],
+            depth: 200,
+            stencil: 0
+        }
+    );
+}
+
+/// Stencil: reference 0x35, compare mask 0x0f (0x5 against stored & 0xf),
+/// write mask 0xf0. EQUAL against stored 0x15 passes; with depth passing
+/// the zpass op INCR gives 0x16, of which only the high nibble (1) lands:
+/// 0x15 again. Against 0x16 the test fails: fail op REPLACE writes 0x35's high
+/// nibble over 0x16: 0x36. Depth failing takes zfail (INVERT: 0xea → 0xe5).
+#[test]
+fn stencil() {
+    let st = Stencil {
+        enabled: true,
+        func: 2,
+        write_mask: 0xf0,
+        reference: 0x35,
+        mask: 0x0f,
+        fail: 2,
+        zfail: 5,
+        zpass: 3,
+    };
+    let m = depth_stencil(1, st);
+    let px = |s: u8, z: u32| Pixel {
+        color: [0; 4],
+        depth: z,
+        stencil: s,
+    };
+    let o = merger::merge(&m, [7; 4], 50, px(0x15, 0));
+    assert!(o.stencil_pass && o.depth_pass);
+    assert_eq!(o.pixel.stencil, 0x15);
+    let o = merger::merge(&m, [7; 4], 50, px(0x16, 0));
+    assert!(!o.stencil_pass && !o.depth_pass);
+    assert_eq!((o.pixel.stencil, o.pixel.color), (0x36, [0; 4]));
+    let m = depth_stencil(0, st);
+    let o = merger::merge(&m, [7; 4], 50, px(0x15, 0));
+    assert!(o.stencil_pass && !o.depth_pass);
+    assert_eq!(o.pixel.stencil, 0xe5);
+    let m = depth_stencil(
+        1,
+        Stencil {
+            write_mask: 0xff,
+            ..st
+        },
+    );
+    assert_eq!(
+        merger::merge(&m, [7; 4], 50, px(0x15, 0)).pixel.stencil,
+        0x16
+    );
+    let ops = [
+        (0, 0xff, 0xff),
+        (1, 0xff, 0),
+        (2, 0xff, 0x35),
+        (3, 0xff, 0xff),
+        (4, 0, 0),
+        (5, 0x0f, 0xf0),
+        (6, 0xff, 0),
+        (7, 0, 0xff),
+    ];
+    for (op, v, want) in ops {
+        assert_eq!(merger::stencil_op(op, v, 0x35), want, "stencil op {op}");
+    }
+}
+
+/// Colour write masks: only G and A change; COLORBUFFER_WRITE off writes
+/// nothing.
+#[test]
+fn write_masks() {
+    let mut m = blending(eq(0, 1, 0), eq(0, 1, 0), [0; 4]);
+    m.color_mask = [false, true, false, true];
+    let dst = Pixel {
+        color: [1, 2, 3, 4],
+        ..Pixel::default()
+    };
+    assert_eq!(merger::merge(&m, [9; 4], 0, dst).pixel.color, [1, 9, 3, 9]);
+    m.color_write = false;
+    assert_eq!(merger::merge(&m, [9; 4], 0, dst).pixel.color, [1, 2, 3, 4]);
+}
+
+/// The Vulkan state: compare, blend, logic and stencil numbers.
+#[test]
+fn vulkan_state() {
+    assert_eq!(
+        (0..8).map(merger::vk_compare).collect::<Vec<_>>(),
+        [0, 7, 2, 5, 1, 3, 4, 6]
+    );
+    assert_eq!(
+        (0..4).map(merger::vk_early_compare).collect::<Vec<_>>(),
+        [6, 4, 3, 1]
+    );
+    let mut m = depth_stencil(
+        4,
+        Stencil {
+            enabled: true,
+            func: 7,
+            write_mask: 0xf0,
+            reference: 3,
+            mask: 0xff,
+            fail: 1,
+            zfail: 6,
+            zpass: 7,
+        },
+    );
+    m.rgb = eq(2, 6, 7);
+    m.alpha = eq(6, 1, 0);
+    m.color_mask = [true, false, true, false];
+    m.blend_color = [255, 0, 51, 255];
+    let v = merger::vulkan(&m, true).expect("state");
+    assert!(v.blend_enable && v.logic_op.is_none());
+    assert_eq!((v.src_color, v.dst_color, v.color_op), (6, 7, 2));
+    assert_eq!((v.src_alpha, v.dst_alpha, v.alpha_op), (1, 0, 0));
+    assert_eq!(v.write_mask, 0b0101);
+    assert_eq!(v.blend_constants, [1.0, 0.0, 0.2, 1.0]);
+    assert!(v.depth_test && v.depth_write && v.depth_compare == 1);
+    assert_eq!(
+        (
+            v.stencil.fail_op,
+            v.stencil.depth_fail_op,
+            v.stencil.pass_op
+        ),
+        (1, 6, 7)
+    );
+    assert_eq!((v.stencil.compare_op, v.stencil.write_mask), (6, 0xf0));
+    m.depth_test = false;
+    let v = merger::vulkan(&m, true).expect("state");
+    assert!(v.depth_test && v.depth_write && v.depth_compare == 7);
+    m.blend = false;
+    m.logic_op = 13;
+    assert_eq!(merger::vulkan(&m, true).expect("state").logic_op, Some(4));
+    assert!(merger::vulkan(&m, false).is_err());
+    m.logic_op = 3;
+    let v = merger::vulkan(&m, false).expect("copy");
+    assert!(!v.blend_enable && v.write_mask == 0b0101);
+    m.logic_op = 6;
+    assert_eq!(merger::vulkan(&m, false).expect("noop").write_mask, 0);
+    m.logic_op = 0;
+    let v = merger::vulkan(&m, false).expect("clear");
+    assert!(v.blend_enable && v.src_color == 0 && v.dst_color == 0);
+    m.mode = 1;
+    assert!(merger::vulkan(&m, true).is_err());
+    m.mode = 0;
+    m.block32 = true;
+    assert!(merger::vulkan(&m, true).is_err());
+}
+
+/// Colour pixels: RGBA8 (0x11223344) is bytes 44 33 22 11; RGB565 of
+/// (255, 128, 64) is 0xfc08 → (255, 130, 66) by bit replication;
+/// RGBA5551 alpha is bit 0; RGBA4 (0x12, 0x34, 0x56, 0x78) packs 0x1357.
+#[test]
+fn color_formats() {
+    use ColorFormat::*;
+    assert_eq!(
+        fb::encode_color(Rgba8, [0x11, 0x22, 0x33, 0x44]),
+        [0x44, 0x33, 0x22, 0x11]
+    );
+    assert_eq!(
+        fb::encode_color(Rgb8, [0x11, 0x22, 0x33, 0x44]),
+        [0x33, 0x22, 0x11]
+    );
+    assert_eq!(fb::pack(Rgb565, [255, 128, 64, 0]), 0xfc08);
+    assert_eq!(fb::unpack(Rgb565, 0xfc08), [255, 130, 66, 255]);
+    assert_eq!(fb::pack(Rgba5551, [255, 0, 255, 128]), 0xf83f);
+    assert_eq!(fb::pack(Rgba5551, [255, 0, 255, 127]), 0xf83e);
+    assert_eq!(fb::unpack(Rgba5551, 0xf83f), [255, 0, 255, 255]);
+    assert_eq!(fb::pack(Rgba4, [0x12, 0x34, 0x56, 0x78]), 0x1357);
+    assert_eq!(fb::unpack(Rgba4, 0x1357), [0x11, 0x33, 0x55, 0x77]);
+    for f in [Rgba8, Rgb8, Rgba5551, Rgb565, Rgba4] {
+        let b = f.bits();
+        for v in 0..=255u8 {
+            let c = [v, v.wrapping_mul(7), v.wrapping_mul(13), v ^ 0x5a];
+            let back = fb::decode_color(f, &fb::encode_color(f, c));
+            for k in 0..4 {
+                if b[k] == 0 {
+                    assert_eq!(back[k], 255);
+                } else {
+                    assert_eq!(fb::narrow(back[k], b[k]), fb::narrow(c[k], b[k]), "{f:?}");
+                }
+            }
+            assert_eq!(fb::encode_color(f, back), fb::encode_color(f, c));
+        }
+    }
+}
+
+/// Depth pixels: D16 little-endian, D24 three bytes, D24S8 stencil in the
+/// top byte; quantization rounds `z (2^n - 1)`.
+#[test]
+fn depth_formats() {
+    use DepthFormat::*;
+    assert_eq!(fb::encode_depth(D16, 0x1234, 9), [0x34, 0x12]);
+    assert_eq!(fb::encode_depth(D24, 0xab_cdef, 9), [0xef, 0xcd, 0xab]);
+    assert_eq!(
+        fb::encode_depth(D24S8, 0xab_cdef, 0x5a),
+        [0xef, 0xcd, 0xab, 0x5a]
+    );
+    assert_eq!(
+        fb::decode_depth(D24S8, &[0xef, 0xcd, 0xab, 0x5a]),
+        (0xab_cdef, 0x5a)
+    );
+    assert_eq!(fb::decode_depth(D16, &[0x34, 0x12]), (0x1234, 0));
+    assert_eq!(D16.quantize(1.0), 0xffff);
+    assert_eq!(D16.quantize(0.5), 0x8000);
+    assert_eq!(D24.quantize(0.25), 0x40_0000);
+    assert_eq!(D24.quantize(-1.0), 0);
+    assert_eq!(
+        [0, 2, 3].map(DepthFormat::from_raw),
+        [Some(D16), Some(D24), Some(D24S8)]
+    );
+    assert_eq!(DepthFormat::from_raw(1), None);
+}
+
+/// 8x8 tiling: pixel (x, y) of a 16-wide RGBA8 buffer is at tile
+/// (y/8)·2 + x/8, Z order inside: (1, 0) → 1, (0, 1) → 2, (2, 0) → 4,
+/// (7, 7) → 63, (8, 0) → 64, (0, 8) → 128 pixels; 32x32 blocks refused.
+#[test]
+fn tiling() {
+    let o = |x, y| fb::offset(x, y, 16, 4, false).expect("8x8") / 4;
+    assert_eq!(
+        [
+            o(0, 0),
+            o(1, 0),
+            o(0, 1),
+            o(2, 0),
+            o(7, 7),
+            o(8, 0),
+            o(0, 8),
+            o(9, 9)
+        ],
+        [0, 1, 2, 4, 63, 64, 128, 195]
+    );
+    assert_eq!(fb::offset(0, 0, 16, 4, true), None);
+    let (w, h) = (16, 24);
+    let rgba: Vec<u8> = (0..w * h * 4).map(|i| (i * 7 + i / 5) as u8).collect();
+    for f in [ColorFormat::Rgba8, ColorFormat::Rgb8] {
+        let t = fb::tile_color(f, w, h, &rgba);
+        assert_eq!(t.len(), (w * h) as usize * f.bytes());
+        let back = fb::untile_color(f, w, h, &t);
+        for i in 0..(w * h) as usize {
+            assert_eq!(back[4 * i..4 * i + 3], rgba[4 * i..4 * i + 3]);
+        }
+    }
+    let px: Vec<(u32, u8)> = (0..w * h)
+        .map(|i| ((i * 40_009) & 0xff_ffff, i as u8))
+        .collect();
+    let t = fb::tile_depth(DepthFormat::D24S8, w, h, &px);
+    assert_eq!(fb::untile_depth(DepthFormat::D24S8, w, h, &t), px);
+    assert_eq!(
+        &t[4 * 2..4 * 3],
+        &fb::encode_depth(DepthFormat::D24S8, px[16].0, px[16].1)[..]
+    );
+}
