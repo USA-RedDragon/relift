@@ -765,8 +765,6 @@ static int32_t terminate(rl_psp *m, uint32_t uid, bool del)
 static int32_t delete_thread(rl_psp *m, uint32_t uid)
 {
     rl_psp_thread *t = thread(m, uid);
-    if (uid == 0 || (t && t == m->cur))
-        return (int32_t)PSP_ILLEGAL_THID;
     if (!t)
         return (int32_t)PSP_UNKNOWN_THID;
     if (t->status != PSP_DORMANT_STATE)
@@ -1388,7 +1386,7 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
             RET(PSP_UNKNOWN_THID);
         uint32_t n = 0;
         uint8_t *p = rl_psp_ptr(m, t->stack, t->stack_size);
-        while (p && n < t->stack_size && p[4 + n] == 0xFF)
+        while (p && 16 + n < t->stack_size && p[16 + n] == 0xFF)
             n++;
         RET(n);
     }
