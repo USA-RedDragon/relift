@@ -10,6 +10,7 @@
 #include "png.h"
 #include "wav.h"
 #include "smsmain.h"
+#include "msxkeys.h"
 
 #include "audio.h"
 #include "core.h"
@@ -36,11 +37,13 @@
 typedef struct input_event {
     uint64_t frame;
     uint32_t mask;
+    uint8_t keys[SMS_PPI_ROWS];
 } input_event;
 
 typedef struct press {
     uint64_t frame, hold;
     uint32_t bit;
+    int key;
 } press;
 
 typedef struct host {
@@ -67,6 +70,8 @@ typedef struct host {
     press *presses;
     size_t press_count, press_cap;
     bool cv;
+    bool msx;
+    uint8_t cur_keys[SMS_PPI_ROWS];
     rl_pacing_frame_clock frame_clock;
     bool quit;
     uint16_t px[SMS_VDP_W * SMS_VDP_H];
@@ -176,11 +181,19 @@ extern const rl_port_decl rl_sg1000_ports[];
 extern const uint32_t rl_sg1000_ports_count;
 extern const rl_port_decl rl_cv_ports[];
 extern const uint32_t rl_cv_ports_count;
+extern const rl_port_decl rl_msx1_ports[];
+extern const uint32_t rl_msx1_ports_count;
 
 static const char *const button_names[8] = {"up", "down", "left", "right", "1", "2", NULL, "reset"};
 
 const char *sms_pad_control(sms_system system, const char *start, unsigned bit)
 {
+    if (system == SMS_SYSTEM_MSX1) {
+        static const char *const stick[6] = {"up", "down", "left", "right", "a", "b"};
+        if (bit < 6)
+            return stick[bit];
+        return bit >= 8 && bit < 14 ? stick[bit - 8u] : NULL;
+    }
     if (system != SMS_SYSTEM_CV)
         return bit < 8 ? (bit == 6 ? start : button_names[bit]) : NULL;
     static const char *const names[20] = {"up", "down", "left", "right", "fire", "fire2", NULL, NULL, "k0", "k1",
@@ -188,11 +201,18 @@ const char *sms_pad_control(sms_system system, const char *start, unsigned bit)
     return bit < 20 ? names[bit] : NULL;
 }
 
+const char *sms_pad_port(sms_system system, unsigned bit)
+{
+    return system == SMS_SYSTEM_MSX1 && bit >= 8 ? "p2" : "p1";
+}
+
 typedef struct pad {
     rl_control_ref ref[SMS_PAD_CONTROLS];
     bool resolved;
     const char *start;
     sms_system system;
+    rl_control_ref key[SMS_MSX_KEY_COUNT];
+    bool keys_resolved;
 } pad;
 
 static uint32_t read_pad(void *user)
@@ -202,7 +222,7 @@ static uint32_t read_pad(void *user)
         p->resolved = true;
         for (unsigned i = 0; i < SMS_PAD_CONTROLS; i++) {
             const char *n = sms_pad_control(p->system, p->start, i);
-            p->ref[i] = n ? rl_ports_find("p1", n) : RL_PORT_NONE;
+            p->ref[i] = n ? rl_ports_find(sms_pad_port(p->system, i), n) : RL_PORT_NONE;
         }
     }
     uint32_t mask = 0;
@@ -210,6 +230,19 @@ static uint32_t read_pad(void *user)
         if (p->ref[i] != RL_PORT_NONE && rl_ports_read(p->ref[i]) >= 0.5f)
             mask |= 1u << i;
     return mask;
+}
+
+static void read_keys(void *user, uint8_t rows[SMS_PPI_ROWS])
+{
+    pad *p = user;
+    if (!p->keys_resolved) {
+        p->keys_resolved = true;
+        for (unsigned i = 0; i < SMS_MSX_KEY_COUNT; i++)
+            p->key[i] = rl_ports_find("keyboard", sms_msx_key_id(i));
+    }
+    for (unsigned i = 0; i < SMS_MSX_KEY_COUNT; i++)
+        if (p->key[i] != RL_PORT_NONE && rl_ports_read(p->key[i]) >= 0.5f)
+            sms_msx_key_press(rows, i);
 }
 
 static int on_frame(void *user, sms *m, uint64_t frame)
@@ -370,7 +403,7 @@ static uint32_t input_at(const host *H, uint64_t frame)
     return lo ? H->inputs[lo - 1].mask : 0;
 }
 
-static bool input_set(host *H, uint64_t frame, uint32_t mask)
+static bool input_set_keys(host *H, uint64_t frame, uint32_t mask, const uint8_t *keys)
 {
     size_t lo = 0, hi = H->input_count;
     while (lo < hi) {
@@ -382,6 +415,8 @@ static bool input_set(host *H, uint64_t frame, uint32_t mask)
     }
     if (lo < H->input_count && H->inputs[lo].frame == frame) {
         H->inputs[lo].mask = mask;
+        if (keys)
+            memcpy(H->inputs[lo].keys, keys, SMS_PPI_ROWS);
         return true;
     }
     if (H->input_count == H->input_cap) {
@@ -396,14 +431,41 @@ static bool input_set(host *H, uint64_t frame, uint32_t mask)
     }
     memmove(H->inputs + lo + 1, H->inputs + lo, (H->input_count - lo) * sizeof *H->inputs);
     H->inputs[lo] = (input_event){.frame = frame, .mask = mask};
+    if (keys)
+        memcpy(H->inputs[lo].keys, keys, SMS_PPI_ROWS);
     H->input_count++;
     return true;
+}
+
+static bool input_set(host *H, uint64_t frame, uint32_t mask)
+{
+    return input_set_keys(H, frame, mask, NULL);
+}
+
+static const uint8_t *input_keys_at(const host *H, uint64_t frame)
+{
+    static const uint8_t none[SMS_PPI_ROWS];
+    size_t lo = 0, hi = H->input_count;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (H->inputs[mid].frame <= frame)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return lo ? H->inputs[lo - 1].keys : none;
+}
+
+static void read_script_keys(void *user, uint8_t rows[SMS_PPI_ROWS])
+{
+    memcpy(rows, ((host *)user)->cur_keys, SMS_PPI_ROWS);
 }
 
 static uint32_t read_script(void *user)
 {
     host *H = user;
     uint32_t value = input_at(H, H->input_frame);
+    memcpy(H->cur_keys, input_keys_at(H, H->input_frame), SMS_PPI_ROWS);
     if (H->input_frame != UINT64_MAX)
         H->input_frame++;
     return value;
@@ -455,7 +517,7 @@ static const struct {
     {"p2.b", SMS_CV_P2_FIRE_RIGHT},
 };
 
-static bool press_add(host *H, uint64_t frame, uint64_t hold, uint32_t bit)
+static bool press_add(host *H, uint64_t frame, uint64_t hold, uint32_t bit, int key)
 {
     if (H->press_count == H->press_cap) {
         size_t cap = H->press_cap ? H->press_cap * 2 : 16;
@@ -467,7 +529,7 @@ static bool press_add(host *H, uint64_t frame, uint64_t hold, uint32_t bit)
         H->presses = grown;
         H->press_cap = cap;
     }
-    H->presses[H->press_count++] = (press){.frame = frame, .hold = hold, .bit = bit};
+    H->presses[H->press_count++] = (press){.frame = frame, .hold = hold, .bit = bit, .key = key};
     return true;
 }
 
@@ -476,7 +538,8 @@ static bool press_add(host *H, uint64_t frame, uint64_t hold, uint32_t bit)
  * (the ares oracle's form), when the line has a name that is not a hex mask or a hold. Returns 1 for a named
  * press, 0 for a hex mask line, -1 for an error.
  */
-static int input_named(const char *path, size_t line_number, const char *rest, uint64_t *hold, uint32_t *bit)
+static int input_named(const host *H, const char *path, size_t line_number, const char *rest, uint64_t *hold, uint32_t *bit,
+                       int *key)
 {
     const char *word = rest, *end = rest;
     while (*end && !isspace((unsigned char)*end) && *end != '#')
@@ -491,6 +554,7 @@ static int input_named(const char *path, size_t line_number, const char *rest, u
     if (hexword && (!*after || *after == '#'))
         return 0;
     char name[16];
+    *key = -1;
     if (length == 0 || length >= sizeof name) {
         fprintf(stderr, "relift-sms: %s:%zu: unknown button\n", path, line_number);
         return -1;
@@ -499,10 +563,38 @@ static int input_named(const char *path, size_t line_number, const char *rest, u
         name[i] = (char)tolower((unsigned char)word[i]);
     name[length] = 0;
     *bit = 0;
-    for (size_t i = 0; i < sizeof cv_buttons / sizeof cv_buttons[0]; i++)
-        if (!strcmp(name, cv_buttons[i].name))
-            *bit = cv_buttons[i].bit;
-    if (!*bit) {
+    if (H->msx) {
+        const char *base = name;
+        unsigned shift = 0;
+        if (!strncmp(base, "p1.", 3))
+            base += 3;
+        else if (!strncmp(base, "p2.", 3)) {
+            base += 3;
+            shift = SMS_MSX_PORT2_SHIFT;
+        }
+        if (!strncmp(name, "k:", 2)) {
+            *key = sms_msx_key_find(name + 2);
+        } else {
+            static const struct {
+                const char *name;
+                uint32_t bit;
+            } stick[] = {{"up", SMS_BUTTON_UP},   {"down", SMS_BUTTON_DOWN}, {"left", SMS_BUTTON_LEFT},
+                         {"right", SMS_BUTTON_RIGHT}, {"fire", SMS_BUTTON_1}, {"a", SMS_BUTTON_1},
+                         {"fire2", SMS_BUTTON_2}, {"b", SMS_BUTTON_2}};
+            for (size_t i = 0; i < sizeof stick / sizeof stick[0]; i++)
+                if (!strcmp(base, stick[i].name))
+                    *bit = stick[i].bit << shift;
+        }
+        if (*key < 0 && !*bit) {
+            fprintf(stderr, "relift-sms: %s:%zu: unknown button %s\n", path, line_number, name);
+            return -1;
+        }
+    } else {
+        for (size_t i = 0; i < sizeof cv_buttons / sizeof cv_buttons[0]; i++)
+            if (!strcmp(name, cv_buttons[i].name))
+                *bit = cv_buttons[i].bit;
+    }
+    if (!*bit && *key < 0) {
         fprintf(stderr, "relift-sms: %s:%zu: unknown button %s\n", path, line_number, name);
         return -1;
     }
@@ -529,12 +621,16 @@ static bool presses_apply(host *H)
         uint64_t edges[2] = {H->presses[i].frame, H->presses[i].frame + H->presses[i].hold};
         for (unsigned e = 0; e < 2; e++) {
             uint32_t mask = 0;
+            uint8_t keys[SMS_PPI_ROWS] = {0};
             for (size_t j = 0; j < H->press_count; j++) {
                 const press *q = &H->presses[j];
-                if (edges[e] >= q->frame && edges[e] - q->frame < q->hold)
+                if (edges[e] >= q->frame && edges[e] - q->frame < q->hold) {
                     mask |= q->bit;
+                    if (q->key >= 0)
+                        sms_msx_key_press(keys, (unsigned)q->key);
+                }
             }
-            if (!input_set(H, edges[e], mask))
+            if (!input_set_keys(H, edges[e], mask, keys))
                 return false;
             if (edges[e] > H->input_end)
                 H->input_end = edges[e];
@@ -581,17 +677,18 @@ static int read_inputs(host *H, const char *path)
         }
         while (isspace((unsigned char)*end))
             end++;
-        if (H->cv) {
+        if (H->cv || H->msx) {
             uint64_t named_hold = 0;
             uint32_t named_bit = 0;
-            int named = input_named(path, line_number, end, &named_hold, &named_bit);
+            int named_key = -1;
+            int named = input_named(H, path, line_number, end, &named_hold, &named_bit, &named_key);
             if (named < 0) {
                 free(line);
                 fclose(f);
                 return -1;
             }
             if (named > 0) {
-                if (!press_add(H, frame, named_hold, named_bit)) {
+                if (!press_add(H, frame, named_hold, named_bit, named_key)) {
                     free(line);
                     fclose(f);
                     return -1;
@@ -652,6 +749,7 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
     memset(&H, 0, sizeof H);
     H.p = p;
     H.cv = p->system == SMS_SYSTEM_CV;
+    H.msx = p->system == SMS_SYSTEM_MSX1;
     H.audio = true;
     H.audio_hash = 0xcbf29ce484222325ull;
     bool headless = false, no_save = false;
@@ -781,14 +879,19 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
     P.system = p->system;
     if (p->system == SMS_SYSTEM_CV)
         rl_ports_declare(rl_cv_ports, rl_cv_ports_count);
+    else if (p->system == SMS_SYSTEM_MSX1)
+        rl_ports_declare(rl_msx1_ports, rl_msx1_ports_count);
     else if (sms_system_tms(p->system))
         rl_ports_declare(rl_sg1000_ports, rl_sg1000_ports_count);
     else
         rl_ports_declare(gg ? rl_gg_ports : rl_sms_ports, gg ? rl_gg_ports_count : rl_sms_ports_count);
-    if (H.input_count)
+    if (H.input_count) {
         rl_sms_input(read_script, &H);
-    else
+        rl_sms_keys(H.msx ? read_script_keys : NULL, &H);
+    } else {
         rl_sms_input(read_pad, &P);
+        rl_sms_keys(H.msx ? read_keys : NULL, &P);
+    }
     if (H.insn_log)
         rl_sms_trace(H.insn_log, H.insn_count ? H.insn_count : UINT64_MAX);
     if (H.ram_log)

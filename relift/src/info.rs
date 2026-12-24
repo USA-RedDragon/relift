@@ -565,7 +565,7 @@ pub fn linux_document(name: &str) -> Info {
 }
 
 /// The document of a Master System, Game Gear or SG-1000 build
-/// (`platform` `sms`, `gg`, `sg1000` or `cv`): the name, the platform and the input section of its ports;
+/// (`platform` `sms`, `gg`, `sg1000`, `cv` or `msx1`): the name, the platform and the input section of its ports;
 /// the cartridge has no title or save information in its header.
 #[must_use]
 pub fn sms_document(name: &str, platform: &str, settings: Vec<Setting>, ports: &PortSet) -> Info {

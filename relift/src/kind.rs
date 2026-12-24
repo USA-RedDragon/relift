@@ -169,6 +169,7 @@ mod tests {
     fn every_guest_but_linux_is_a_game_by_default() {
         for p in [
             "switch", "switch2", "gb", "gbc", "gba", "nds", "n64", "sms", "gg", "sg1000", "cv",
+            "msx1",
         ] {
             assert!(default_for(p), "{p}");
             assert!(resolve(p, None), "{p}");

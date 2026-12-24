@@ -581,6 +581,7 @@ pub fn platform_name(platform: &str) -> &str {
         "gg" => "Game Gear",
         "sg1000" => "SG-1000",
         "cv" => "ColecoVision",
+        "msx1" => "MSX",
         other => other,
     }
 }

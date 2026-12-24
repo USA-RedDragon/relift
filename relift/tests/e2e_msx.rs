@@ -51,6 +51,74 @@ struct Ares {
     ram: &'static str,
 }
 
+/// Reads the keyboard matrix rows 0 to 10 through the PPI (ports 0xAA, 0xA9) into 0xE100, then joystick 1 and
+/// joystick 2 through the AY (register 14, port 15 bit 6 selects) into 0xE10B and 0xE10C, every frame.
+const KEYS: &[(usize, &str)] = &[
+    (0x0000, "4142 1040 0000 0000 0000 0000 0000 0000"),
+    (
+        0x0010,
+        "fb762100e1060078d3aadba977230478fe0b20f33e0fd3a03e0fd3a13e0ed3a0dba2320be13e0fd3a03e4fd3a13e0ed3a0dba2320ce13e0fd3a03e0fd3a118c0",
+    ),
+];
+
+/// The script of the keyboard run, in the oracle's format.
+const KEYS_INPUT: &str = "20 k:a 6\n30 k:space 4\n40 k:shift 8\n44 k:return 3\n50 up 5\n55 right 4\n60 p2.fire 4\n64 p2.left 4\n70 k:1 3\n75 k:left 4\n80 k:kp5 4\n85 k:esc 4\n90 fire 3\n92 k:ctrl 3\n95 k:stop 4\n100 k:z 5\n105 k:graph 3\n110 k:f3 3\n115 k:select 2\n";
+
+const KEYS_ARES: Ares = Ares {
+    frames: &[
+        (0, 8, "9b32eafb"),
+        (9, 9, "d3334e4f"),
+        (10, 11, "925e5b65"),
+        (12, 12, "5b3ec81d"),
+        (13, 13, "fe8126c5"),
+        (14, 132, "58a9cac7"),
+        (133, 134, "4bdd28c9"),
+        (135, 135, "1ea5d2c6"),
+        (136, 136, "d947e3aa"),
+        (137, 299, "cb45f352"),
+    ],
+    ram: concat!(
+        "974fba98 cfcac573 964fb905 e7503888 212b4363 865132d5 3d3ea479 10cced4e ",
+        "8ebb6859 d5f4ec69 b06da639 9e813fe5 4cbdbd44 48516f1b de0c5e43 fb73869c ",
+        "638dd549 db4873ea 6427ca5f cd56dad0 ac85aa85 3472320e 006b1efb fef5ed24 ",
+        "f8a93be1 23f2ee12 1a42cc57 3e6bab58 72ed5ffd e52598d6 ad15ef73 33c1b98c ",
+        "75f7e0b9 44fe8fda 9df4528f be8bf640 c366ea35 a1dbd85e 5f55b26b 502f26d4 ",
+        "dda825d1 b4720a42 fbeefb47 fe20c1c8 124cfa2d 53246826 8164d0a3 ffc9743c ",
+        "24e3e4a9 4414b5ca ae1bff3f c51af670 c7d64ee5 616c2aee e1ae915b 36704d44 ",
+        "d2fc9b41 5e259bf2 d6597eb7 f88b23f8 019406dd cd6a2db6 50553f53 b0284dac ",
+        "e6131819 3d1154ba 644d2cef 498d71e0 ba356a15 35aa4b3e 6fd72c4b 873d78f4 ",
+        "0510f131 cf502522 e7bb39a7 22d9bb68 37c99c8d d45b5806 934b3903 ac49badc ",
+        "ba2f2409 73ff11aa 61300c9f de783690 9456fac5 78d168ce f340babb 96265f64 ",
+        "b63f23a1 f7d9c952 25b3c697 ac2f7898 f563f93d 75fd4e96 796bab33 f7a11f4c ",
+        "e96f7a79 ad82ba9a 5319bfcf 6cef5d80 645f7775 6f65e51e 07eabe2b 5ab5b794 ",
+        "d5c80991 fae85d82 33300c87 f524ad88 3daf836d b180d9e6 7a596e63 fb09927c ",
+        "03980f69 2083be8a c1a8827f cd172230 f5095525 d79e2eae a119371b 8c55a284 ",
+        "dbcd2e01 411b4332 107058f7 7b482b38 6318951d d454ee76 a4dcdb13 03e55c6c ",
+        "ed7020d9 1c030a7a 6725ad2f f33fff20 c0b7e355 aedf7725 da3a5535 08ad2cb8 ",
+        "872d1fc1 bad72c34 6cca118e d21a93bc 3318b266 025ab100 1ff989b6 d9fabbac ",
+        "6745dd7e 8ef33938 a3d5bf6e 19182e2c 17c16db6 8c7312c0 5b3903e6 080361dc ",
+        "886546fe 013d08c8 61f4402e 4cf0279c d0518e46 bd2da900 c07a22f6 ab1c58ac ",
+        "4b988e7e 8dfbf278 187d724e a73349ec 48aa85f6 e840e540 ce31ef06 d14b967c ",
+        "c7ed50fe e680cba8 9d3d4f4e df6b707c 2bc8e426 2f0ca400 a2fd8e76 beb9a92c ",
+        "9eddf67e 568ca4f8 9f933d6e 67c5e52c 5dbf69f6 128921c0 dbe19da6 ce0120dc ",
+        "57b9da7e 26ee4d48 ff38e7ae cb6c9d1c 4e3f1a46 67c39400 6dba9236 ac87432c ",
+        "b89ff97e 5e70b8b8 f703e68e fc8dfd6c 0809f636 1edc7ec0 53804606 dcb72cbc ",
+        "6e9720fe 4c42ede8 44c59e8e d0c922bc 9d60b366 b5bd7480 da609e36 8a33982c ",
+        "5b64adfe 019b6938 ce19ceee 2e95d9ac 11204536 229d0cc0 2dc147e6 56d100dc ",
+        "23c68c7e b3efffc8 8affda2e f3a4501c b3e5abc6 f2852d80 b0ebbbf6 a6b0452c ",
+        "93addffe 3a13f1f8 2cb04dce b1a572ec 888ffef6 85d15240 d861db06 2a5454fc ",
+        "314b8d7e 5efe56a8 9ccfdcce 444f4dfc 62f5d9a6 5dbb3880 f833d676 f256e8ac ",
+        "696e5cfe e3d2c578 a4a957ee 3e90c7ac 84a1a6f6 827ca1c0 4511cb26 ca4b1edc ",
+        "392358fe 14d42348 d1273aae acdb659c 7e5f59c6 1db50180 42da92b6 71691bac ",
+        "cae59ffe 00a4feb8 f7439d8e 85df2d6c 6cb40db6 a62f7fc0 c8112c06 917d74bc ",
+        "9fca4bf9 4d46286f 787c9a3f bd2d2db1 a6b859c1 dacfcb5b c7dfb799 ff1303eb ",
+        "6c949fb3 13a02de1 1252a4d1 7a7f9167 be97d169 918b307f 3af526bf 1d896261 ",
+        "5df54989 8afd6633 cebbb969 d90a9b13 fb5707fb 741de621 6784dba9 aa6cdb77 ",
+        "d1f56fa9 a4a9b5ff fab1717f 8e5c1151 259e1a81 a1db95eb 6953cdc9 abd6b08b ",
+        "79084c73 b1ef8aa1 04b38511"
+    ),
+};
+
 const PLAIN_ARES: Ares = Ares {
     frames: &[
         (0, 8, "9b32eafb"),
@@ -247,6 +315,18 @@ fn run_saved(
     frames: u32,
     save: Option<&std::path::Path>,
 ) -> (String, String) {
+    run_input(name, rom, mapper, frames, save, None)
+}
+
+/// [`run_saved`] with an input script (oracle format) when given.
+fn run_input(
+    name: &str,
+    rom: &[u8],
+    mapper: &str,
+    frames: u32,
+    save: Option<&std::path::Path>,
+    input: Option<&str>,
+) -> (String, String) {
     let root = tiny::scratch(&format!("e2e-msx-{name}"));
     let project = root.join("sample");
     std::fs::create_dir_all(&project).expect("the project dir is creatable");
@@ -302,6 +382,11 @@ fn run_saved(
         .arg(frames.to_string());
     if let Some(save) = save {
         cmd.arg("--save").arg(save);
+    }
+    if let Some(input) = input {
+        let path = root.join("input.txt");
+        relift_cache::write_if_changed(&path, input.as_bytes()).expect("the input is writable");
+        cmd.arg("--input").arg(path);
     }
     let out = cmd
         .arg("--frame-log")
@@ -380,6 +465,22 @@ fn a_konami_cartridge_on_the_shipped_c_bios_matches_ares() {
     }
     let (log, ram_log) = run("konami", &image(0x8000, KONAMI), "konami", 300);
     check(&log, &ram_log, &KONAMI_ARES);
+}
+
+#[test]
+fn the_keyboard_and_both_joysticks_reach_the_machine_as_in_ares() {
+    if skip() {
+        return;
+    }
+    let (log, ram_log) = run_input(
+        "keys",
+        &image(0x4000, KEYS),
+        "none",
+        300,
+        None,
+        Some(KEYS_INPUT),
+    );
+    check(&log, &ram_log, &KEYS_ARES);
 }
 
 #[test]

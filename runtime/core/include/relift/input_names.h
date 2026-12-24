@@ -106,10 +106,31 @@
     X(KEY, "f10", 67) \
     X(KEY, "f11", 68) \
     X(KEY, "f12", 69) \
+    X(KEY, "pause", 72) \
+    X(KEY, "insert", 73) \
+    X(KEY, "home", 74) \
+    X(KEY, "delete", 76) \
+    X(KEY, "end", 77) \
     X(KEY, "right", 79) \
     X(KEY, "left", 80) \
     X(KEY, "down", 81) \
     X(KEY, "up", 82) \
+    X(KEY, "kp_divide", 84) \
+    X(KEY, "kp_multiply", 85) \
+    X(KEY, "kp_minus", 86) \
+    X(KEY, "kp_plus", 87) \
+    X(KEY, "kp_enter", 88) \
+    X(KEY, "kp_1", 89) \
+    X(KEY, "kp_2", 90) \
+    X(KEY, "kp_3", 91) \
+    X(KEY, "kp_4", 92) \
+    X(KEY, "kp_5", 93) \
+    X(KEY, "kp_6", 94) \
+    X(KEY, "kp_7", 95) \
+    X(KEY, "kp_8", 96) \
+    X(KEY, "kp_9", 97) \
+    X(KEY, "kp_0", 98) \
+    X(KEY, "kp_period", 99) \
     X(KEY, "left_ctrl", 224) \
     X(KEY, "left_shift", 225) \
     X(KEY, "left_alt", 226) \

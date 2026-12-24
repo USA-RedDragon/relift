@@ -274,6 +274,160 @@ fn cv_pad() -> Port {
     .labeled("Player 1")
 }
 
+/// The MSX keyboard in matrix order: control id, label and default binding of the key at row `i / 8`, column
+/// `i % 8` of the international layout (MSX Technical Handbook, keyboard matrix). The host's F2 to F6 are the
+/// MSX F1 to F5, because F1 opens the menu; Select is on End and Stop on Pause. A gamepad's Start is Space and
+/// its Back is Esc, as the pad of the Master System reaches its Pause and Reset.
+const MSX_KEYS: [(&str, &str, &str); 88] = [
+    ("0", "0", "key:0"),
+    ("1", "1", "key:1"),
+    ("2", "2", "key:2"),
+    ("3", "3", "key:3"),
+    ("4", "4", "key:4"),
+    ("5", "5", "key:5"),
+    ("6", "6", "key:6"),
+    ("7", "7", "key:7"),
+    ("8", "8", "key:8"),
+    ("9", "9", "key:9"),
+    ("minus", "-", "key:minus"),
+    ("equals", "=", "key:equals"),
+    ("backslash", "\\", "key:backslash"),
+    ("lbracket", "[", "key:left_bracket"),
+    ("rbracket", "]", "key:right_bracket"),
+    ("semicolon", ";", "key:semicolon"),
+    ("apostrophe", "'", "key:apostrophe"),
+    ("grave", "`", "key:grave"),
+    ("comma", ",", "key:comma"),
+    ("period", ".", "key:period"),
+    ("slash", "/", "key:slash"),
+    ("dead", "Dead key", ""),
+    ("a", "A", "key:a"),
+    ("b", "B", "key:b"),
+    ("c", "C", "key:c"),
+    ("d", "D", "key:d"),
+    ("e", "E", "key:e"),
+    ("f", "F", "key:f"),
+    ("g", "G", "key:g"),
+    ("h", "H", "key:h"),
+    ("i", "I", "key:i"),
+    ("j", "J", "key:j"),
+    ("k", "K", "key:k"),
+    ("l", "L", "key:l"),
+    ("m", "M", "key:m"),
+    ("n", "N", "key:n"),
+    ("o", "O", "key:o"),
+    ("p", "P", "key:p"),
+    ("q", "Q", "key:q"),
+    ("r", "R", "key:r"),
+    ("s", "S", "key:s"),
+    ("t", "T", "key:t"),
+    ("u", "U", "key:u"),
+    ("v", "V", "key:v"),
+    ("w", "W", "key:w"),
+    ("x", "X", "key:x"),
+    ("y", "Y", "key:y"),
+    ("z", "Z", "key:z"),
+    ("shift", "Shift", "key:left_shift,key:right_shift"),
+    ("ctrl", "Ctrl", "key:left_ctrl,key:right_ctrl"),
+    ("graph", "Graph", "key:left_alt"),
+    ("caps", "Caps", "key:caps_lock"),
+    ("code", "Code", "key:right_alt"),
+    ("f1", "F1", "key:f2"),
+    ("f2", "F2", "key:f3"),
+    ("f3", "F3", "key:f4"),
+    ("f4", "F4", "key:f5"),
+    ("f5", "F5", "key:f6"),
+    ("esc", "Esc", "gamepad1:back,key:escape"),
+    ("tab", "Tab", "key:tab"),
+    ("stop", "Stop", "key:pause"),
+    ("bs", "BS", "key:backspace"),
+    ("select", "Select", "key:end"),
+    ("return", "Return", "key:enter"),
+    ("space", "Space", "gamepad1:start,key:space"),
+    ("home", "Home", "key:home"),
+    ("ins", "Ins", "key:insert"),
+    ("del", "Del", "key:delete"),
+    ("left", "Cursor left", "key:left"),
+    ("up", "Cursor up", "key:up"),
+    ("down", "Cursor down", "key:down"),
+    ("right", "Cursor right", "key:right"),
+    ("kp_multiply", "Keypad *", "key:kp_multiply"),
+    ("kp_plus", "Keypad +", "key:kp_plus"),
+    ("kp_divide", "Keypad /", "key:kp_divide"),
+    ("kp_0", "Keypad 0", "key:kp_0"),
+    ("kp_1", "Keypad 1", "key:kp_1"),
+    ("kp_2", "Keypad 2", "key:kp_2"),
+    ("kp_3", "Keypad 3", "key:kp_3"),
+    ("kp_4", "Keypad 4", "key:kp_4"),
+    ("kp_5", "Keypad 5", "key:kp_5"),
+    ("kp_6", "Keypad 6", "key:kp_6"),
+    ("kp_7", "Keypad 7", "key:kp_7"),
+    ("kp_8", "Keypad 8", "key:kp_8"),
+    ("kp_9", "Keypad 9", "key:kp_9"),
+    ("kp_minus", "Keypad -", "key:kp_minus"),
+    ("kp_comma", "Keypad ,", "key:kp_enter"),
+    ("kp_period", "Keypad .", "key:kp_period"),
+];
+
+fn msx_joystick(id: &str, kind: &str, label: &str, bindings: [&str; 6]) -> Port {
+    let rows: [(&str, &str); 6] = [
+        ("up", "Up"),
+        ("down", "Down"),
+        ("left", "Left"),
+        ("right", "Right"),
+        ("a", "Trigger A"),
+        ("b", "Trigger B"),
+    ];
+    Port::new(
+        id,
+        kind,
+        rows.iter()
+            .zip(bindings)
+            .map(|((id, label), d)| Control::new(id, B).labeled(label).bound(d))
+            .collect(),
+    )
+    .labeled(label)
+}
+
+/// The MSX1's two joystick ports and its keyboard. Joystick 1 is the first gamepad's d-pad and left stick, with
+/// the cursor keys as well, and its two triggers are the face buttons; joystick 2 is the second gamepad. The
+/// keyboard port has the 88 keys of the matrix (see `MSX_KEYS`).
+fn msx1_ports() -> Vec<Port> {
+    let keys = MSX_KEYS
+        .iter()
+        .map(|(id, label, d)| Control::new(id, B).labeled(label).bound(d))
+        .collect();
+    vec![
+        msx_joystick(
+            "p1",
+            "MSX joystick",
+            "Joystick 1",
+            [
+                "gamepad:dpad_up,gamepad:left_y+,key:up",
+                "gamepad:dpad_down,gamepad:left_y-,key:down",
+                "gamepad:dpad_left,gamepad:left_x-,key:left",
+                "gamepad:dpad_right,gamepad:left_x+,key:right",
+                "gamepad:south,key:z",
+                "gamepad:east,key:x",
+            ],
+        ),
+        msx_joystick(
+            "p2",
+            "MSX joystick",
+            "Joystick 2",
+            [
+                "gamepad:dpad_up,gamepad:left_y+",
+                "gamepad:dpad_down,gamepad:left_y-",
+                "gamepad:dpad_left,gamepad:left_x-",
+                "gamepad:dpad_right,gamepad:left_x+",
+                "gamepad:south",
+                "gamepad:east",
+            ],
+        ),
+        Port::new("keyboard", "MSX keyboard", keys).labeled("Keyboard"),
+    ]
+}
+
 const AB: &[(&str, &str, &str)] = &[
     ("a", "A", "gamepad:east,key:x"),
     ("b", "B", "gamepad:south,key:z"),
@@ -354,7 +508,7 @@ const CTR_PAD: &[Row] = &[
 /// The platform's native ports. Platforms: `switch` (eight players, each a
 /// Pro Controller, plus touch), `gb`, `gbc`, `gba` (one pad), `nds` (one
 /// pad plus touch), `3ds` (one pad with the Circle Pad, the C-stick and ZL
-/// and ZR of the New 3DS, plus touch), `n64` (one controller), and `sms`, `gg`, `sg1000` and `cv`
+/// and ZR of the New 3DS, plus touch), `n64` (one controller), and `sms`, `gg`, `sg1000`, `cv` and `msx1`
 /// (one pad with the console's own buttons: Pause and Reset on a Master
 /// System, Start on a Game Gear, Pause on an SG-1000; the ColecoVision
 /// controller has a stick, two fire buttons and a twelve-key keypad), and
@@ -395,6 +549,7 @@ pub fn native_ports(platform: &str) -> Result<PortSet, Error> {
             &[("pause", "Pause", "gamepad:start,key:enter")],
         )],
         "cv" => vec![cv_pad()],
+        "msx1" => msx1_ports(),
         "ngp" => vec![ngp_pad()],
         "n64" => vec![
             Port::new("p1", "Nintendo 64 controller", controls(&[N64_PAD], true))

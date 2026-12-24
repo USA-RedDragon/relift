@@ -135,6 +135,44 @@ fn handhelds_have_one_pad() {
 }
 
 #[test]
+fn the_msx1_has_two_joysticks_and_the_88_key_matrix() {
+    let s = native_ports("msx1").unwrap();
+    let ids: Vec<&str> = s.ports().iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(ids, ["p1", "p2", "keyboard"]);
+    for port in ["p1", "p2"] {
+        let p = s.port(port).unwrap();
+        let c: Vec<&str> = p.controls.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(c, ["up", "down", "left", "right", "a", "b"], "{port}");
+    }
+    let kb = s.port("keyboard").unwrap();
+    assert_eq!(kb.controls.len(), 88);
+    let ids: Vec<&str> = kb.controls.iter().map(|c| c.id.as_str()).collect();
+    let at = |name: &str| ids.iter().position(|i| *i == name).unwrap();
+    assert_eq!((at("0"), at("a"), at("z")), (0, 22, 47));
+    assert_eq!((at("shift"), at("ctrl"), at("graph")), (48, 49, 50));
+    assert_eq!(
+        (at("caps"), at("code"), at("f1"), at("f5")),
+        (51, 52, 53, 57)
+    );
+    assert_eq!(
+        (at("esc"), at("tab"), at("stop"), at("bs")),
+        (58, 59, 60, 61)
+    );
+    assert_eq!((at("select"), at("return"), at("space")), (62, 63, 64));
+    assert_eq!((at("home"), at("ins"), at("del")), (65, 66, 67));
+    assert_eq!(
+        (at("left"), at("up"), at("down"), at("right")),
+        (68, 69, 70, 71)
+    );
+    assert_eq!((at("kp_multiply"), at("kp_period")), (72, 87));
+    let b = Bindings::defaults(&s);
+    assert_eq!(b.get("keyboard", "space").unwrap().len(), 2);
+    assert_eq!(b.get("keyboard", "esc").unwrap().len(), 2);
+    assert_eq!(b.get("keyboard", "f1").unwrap()[0].to_string(), "key:f2");
+    assert!(touchpad_port("msx1").is_none());
+}
+
+#[test]
 fn the_n64_has_one_controller_with_a_stick_and_c_buttons() {
     let s = native_ports("n64").unwrap();
     assert_eq!(s.ports().len(), 1);
@@ -188,6 +226,7 @@ fn generated_c_files_are_current() {
         ("gg", "rl_gg_ports"),
         ("sg1000", "rl_sg1000_ports"),
         ("cv", "rl_cv_ports"),
+        ("msx1", "rl_msx1_ports"),
     ] {
         let f = native_c_file(platform, symbol).unwrap();
         if sms.is_empty() {

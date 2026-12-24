@@ -662,8 +662,9 @@ pub fn build(
     }
     let platform = match p.console {
         Console::Gg => "gg",
-        Console::Sg | Console::Msx1 => "sg1000",
+        Console::Sg => "sg1000",
         Console::Cv => "cv",
+        Console::Msx1 => "msx1",
         Console::Ms | Console::GgMs => "sms",
     };
     let ports = relift_input::native_ports(platform)?;

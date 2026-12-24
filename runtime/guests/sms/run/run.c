@@ -106,6 +106,24 @@ void rl_sms_input(sms_input_fn *fn, void *user)
     g_input_user = user;
 }
 
+static sms_keys_fn *g_keys;
+static void *g_keys_user;
+
+void rl_sms_keys(sms_keys_fn *fn, void *user)
+{
+    g_keys = fn;
+    g_keys_user = user;
+}
+
+static void keys_pull(void)
+{
+    if (!g_keys || G.m.system != SMS_SYSTEM_MSX1)
+        return;
+    uint8_t rows[SMS_PPI_ROWS] = {0};
+    g_keys(g_keys_user, rows);
+    sms_msx_keys(&G.m, rows);
+}
+
 static FILE *g_trace;
 static uint64_t g_trace_count;
 static FILE *g_ram_log;
@@ -661,6 +679,7 @@ static void publish_pad(uint32_t mask)
 static void on_frame(void *user, uint64_t frame)
 {
     (void)user;
+    keys_pull();
 
 #ifndef RL_CARTRIDGE
     rl_frame_presented();
@@ -842,6 +861,7 @@ int sms_run_saved(const rl_sms_program *p, const uint32_t *inputs, size_t input_
     G.m.input = g_input;
     G.m.input_user = g_input_user;
     G.m.buttons = input_count ? inputs[0] : g_input ? g_input(g_input_user) : 0;
+    keys_pull();
 #ifndef RL_CARTRIDGE
     publish_pad(G.m.buttons);
 #endif

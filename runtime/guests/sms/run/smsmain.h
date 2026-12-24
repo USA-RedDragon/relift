@@ -112,6 +112,10 @@ RL_RUNTIME_API void rl_sms_trace(FILE *f, uint64_t count);
 RL_RUNTIME_API void rl_sms_ram_log(FILE *f);
 /** @brief Makes the next runs without an input script read the buttons from fn at each frame edge; NULL for none held. */
 RL_RUNTIME_API void rl_sms_input(sms_input_fn *fn, void *user);
+/** @brief Fills the MSX keyboard matrix (SMS_PPI_ROWS row bytes, a set bit for a pressed key). */
+typedef void sms_keys_fn(void *user, uint8_t rows[SMS_PPI_ROWS]);
+/** @brief Makes the next MSX runs take the keyboard from fn at power on and at each frame edge, with the mask of rl_sms_input; NULL for none held. */
+RL_RUNTIME_API void rl_sms_keys(sms_keys_fn *fn, void *user);
 /** @brief The number of bits of an input mask a pad reads. */
 #define SMS_PAD_CONTROLS 20u
 /**
@@ -119,6 +123,8 @@ RL_RUNTIME_API void rl_sms_input(sms_input_fn *fn, void *user);
  * own button, bit 6), or NULL when the bit has none.
  */
 const char *sms_pad_control(sms_system system, const char *start, unsigned bit);
+/** @brief The port of the control sms_pad_control names for bit: `p2` for the MSX1's second joystick (bits 8 to 13), else `p1`. */
+const char *sms_pad_port(sms_system system, unsigned bit);
 /** @brief The counters of the current or last run. */
 RL_RUNTIME_API const rl_sms_stats *rl_sms_stats_get(void);
 

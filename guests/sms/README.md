@@ -106,6 +106,26 @@ System, Game Gear and SG-1000 keep the one-byte hex mask per line. The
 ColecoVision masks are 32 bits: bits 0-5 stick and fire buttons, 8-19
 keypad, 20-25 controller 2.
 
+The MSX1 window has three ports (`msx1` platform): `p1` and `p2` are the two
+joysticks (`up down left right a b`; `p1` is the first gamepad's d-pad, left
+stick and face buttons plus the cursor keys, `z` and `x`; `p2` is the second
+gamepad) and `keyboard` has the 88 keys of the international matrix (MSX
+Technical Handbook, keyboard matrix; MSX.org wiki "Keyboard matrix"), in
+matrix order, row `i / 8`, column `i % 8`: `0`-`9`, symbols, `a`-`z`, `shift`,
+`ctrl`, `graph`, `caps`, `code`, `f1`-`f5`, `esc`, `tab`, `stop`, `bs`,
+`select`, `return`, `space`, `home`, `ins`, `del`, the cursor keys and the
+keypad. Host keys match the letters, digits and symbols; Shift, Ctrl, Alt
+(Graph), Right Alt (Code), Caps Lock, Tab, Backspace, Enter, Insert, Home,
+Delete and the cursor keys are themselves; the MSX F1-F5 are the host F2-F6
+(F1 opens the menu), Select is End, Stop is Pause. A gamepad's Start is
+Space and its Back is Esc, the way the Master System pad reaches Pause and
+Reset. The window feeds the keyboard through `sms_msx_keys` at power on and at
+each frame edge. An MSX input script is names, `FRAME NAME [HOLD]`: `up down
+left right fire fire2` (also `a` and `b`) and `p2.` forms for the joysticks,
+and `k:NAME` for a key, with the ares oracle's names (`k:space`, `k:a`,
+`k:return`, `k:kp5`, `k:kana` or `k:code`); hex masks still work for the
+joystick and the keys of the input mask in msx.h.
+
 Bundled C hooks in `[[mods.bundled]]` use the `rom` module and a ROM file offset
 after any copier header has been removed. The static analysis or optional
 trace must cover the site. Enable a compiled hook mod with `--relift-set mod.<name>=true`. See the
