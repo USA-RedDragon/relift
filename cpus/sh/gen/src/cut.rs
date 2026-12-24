@@ -9,8 +9,10 @@
 //! - BUS: `MemRead8/16/32` and `MemWrite8/16/32`, values of a width; the
 //!   `St` gives them the variant's byte order.
 //! - TIME: `Cycles`, issue cycles added to the clock.
-//! - CTRL: `BranchTo`, the block's exit, and `DelaySlot`, where the slot's
-//!   template runs inline.
+//! - CTRL: `BranchTo`, the block's exit.
+//! - SLOT: `DelaySlot`, where the slot's template runs inline, with the
+//!   address execution goes to after it, and `PCData`, the PC a
+//!   PC-relative data operand reads, which depends on it.
 //! - SLEEP: `SH_Sleep`, the per-CPU layer.
 //! - ENTRY: `EntryReturn` and `EntryLevel`, the inputs of an entry block.
 
@@ -49,6 +51,7 @@ const CUT: &[(&str, &str)] = &[
     ("Cycles", "TIME"),
     ("BranchTo", "CTRL"),
     ("DelaySlot", "SLOT"),
+    ("PCData", "SLOT"),
     ("SH_Sleep", "SLEEP"),
     ("EntryReturn", "ENTRY"),
     ("EntryLevel", "ENTRY"),
@@ -114,7 +117,8 @@ impl Cpu for Sh {
 }
 
 impl Stage for Sh {
-    const PURE_READS: &'static [&'static str] = &["st.r(", "st.ret(", "st.level(", "st.pc("];
+    const PURE_READS: &'static [&'static str] =
+        &["st.r(", "st.ret(", "st.level(", "st.pc(", "st.pc_data("];
 }
 
 fn size_of(name: &str) -> u32 {
@@ -195,10 +199,13 @@ fn cut(g: &mut Gen<'_, Sh>, name: &str, a: &[V]) -> R<Option<V>> {
             V::Unit
         }
         "DelaySlot" => {
+            let next = g.bitify(&a[0])?;
+            let x = g.dx(&next)?;
             let gd = g.gd();
-            g.effect(format!("st.delay_slot(b, {gd})?;"));
+            g.effect(format!("st.delay_slot(b, {x}, {gd})?;"));
             V::Unit
         }
+        "PCData" => g.dy(K::Bits(32), "st.pc_data(b)".to_string()),
         "SH_Sleep" => {
             let gd = g.gd();
             g.effect(format!("st.sleep(b, {gd});"));

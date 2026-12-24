@@ -11,8 +11,8 @@ State: R0 to R15 through rGPR and wGPR, the SR fields T, S, Q, M and IMASK
 as registers of their own (SR is built only where an instruction reads it
 whole), GBR, VBR, MACH, MACL and PR. PC holds the address of the
 instruction; reading PC in a PC-relative operand gives PC + 4, as the
-manual says. In a delay slot PC is the slot's address, so a PC-relative
-operand there is the slot's address plus 4.
+manual says. In a delay slot PC is the slot's address; a PC-relative data
+operand reads PCData instead (see the cut line).
 
 An instruction is one clause of __DecodeSH: the clause's bit pattern fixes
 the opcode bits and binds the operand fields, and its body calls one
@@ -33,8 +33,11 @@ variant, big-endian on the SH-2, so an overlay never replaces them; a device
 address reaches the IoMap), Cycles for the instruction's issue cycles (a
 taken branch gives the taken count; bus contention is not modelled),
 BranchTo for a control transfer, DelaySlot where the instruction in the
-delay slot runs (the lifter lifts it inline there; an instruction that may
-not be in a slot lifts to the slot illegal instruction exception), SH_Sleep
+delay slot runs, given the address execution goes to after it (the lifter
+lifts the slot inline there; an instruction that may not be in a slot
+lifts to the slot illegal instruction exception), PCData for the PC a
+PC-relative data operand reads (PC + 4, or in a delay slot that address
+plus 2, as the manual's notes on MOV and MOVA say), SH_Sleep
 for SLEEP, for the per-CPU layer, and EntryReturn and EntryLevel, the
 return address and the interrupt level of an entry block.
 */
@@ -79,7 +82,9 @@ val Cycles : int -> unit
 
 val BranchTo : (bits(32), BranchType) -> unit
 
-val DelaySlot : unit -> unit
+val DelaySlot : bits(32) -> unit
+
+val PCData : unit -> bits(32)
 
 val SH_Sleep : unit -> unit
 
@@ -343,7 +348,7 @@ function execute_RTE () -> unit = {
     wGPR(0xF, sp + 0x00000008);
     SetSR(sr);
     Cycles(4);
-    DelaySlot();
+    DelaySlot(pc);
     BranchTo(pc, BranchType_RET)
 }
 
@@ -360,18 +365,18 @@ function execute_MOV_imm (i : bits(8), n : bits(4)) -> unit = {
 }
 
 function execute_MOVW_pc (d : bits(8), n : bits(4)) -> unit = {
-    wGPR(n, SignExtend(MemRead16(PCOp() + Disp8(d, 1)), 32));
+    wGPR(n, SignExtend(MemRead16(PCData() + Disp8(d, 1)), 32));
     Cycles(1)
 }
 
 function execute_MOVL_pc (d : bits(8), n : bits(4)) -> unit = {
-    let base = PCOp() & 0xFFFFFFFC;
+    let base = PCData() & 0xFFFFFFFC;
     wGPR(n, MemRead32(base + Disp8(d, 2)));
     Cycles(1)
 }
 
 function execute_MOVA (d : bits(8)) -> unit = {
-    let base = PCOp() & 0xFFFFFFFC;
+    let base = PCData() & 0xFFFFFFFC;
     wGPR(0x0, base + Disp8(d, 2));
     Cycles(1)
 }
@@ -409,13 +414,15 @@ function execute_MOV_load (s : bits(2), m : bits(4), n : bits(4)) -> unit = {
     Cycles(1)
 }
 
-/** @-Rn: Rn is decremented first and Rm read after, as the manual's C has it. */
+/** @-Rn: Rm is read before Rn is decremented, as the manual's C has it,
+   so MOV.L Rn,@-Rn stores the old Rn. */
 
 function execute_MOV_predec (s : bits(2), m : bits(4), n : bits(4)) -> unit = {
     let k = Size(s);
+    let v = rGPR(m);
     let a = rGPR(n) - get_slice_int(32, k, 0);
     wGPR(n, a);
-    Store(a, rGPR(m), k);
+    Store(a, v, k);
     Cycles(1)
 }
 
@@ -658,14 +665,15 @@ function execute_DIV0S (m : bits(4), n : bits(4)) -> unit = {
 
 /** One step: Rn shifts left through T; the divisor is subtracted when the
    old Q equals M and added otherwise; Q becomes the old Rn bit 31 xor the
-   step's carry or borrow xor M, and T is Q == M. */
+   step's carry or borrow xor M, and T is Q == M. With m equal to n the
+   divisor is the shifted Rn, as the manual's C reads it. */
 
 function execute_DIV1 (m : bits(4), n : bits(4)) -> unit = {
     let oq = Q;
     let x = rGPR(n);
-    let y = rGPR(m);
     let hi = [x[31]];
     let r = x[30 .. 0] @ T;
+    let y = if m == n then r else rGPR(m);
     let sub = oq == M;
     let s : bits(33) = if sub then Sub33(r, y, 0b0) else Add33(r, y, 0b0);
     wGPR(n, s[31 .. 0]);
@@ -949,7 +957,7 @@ function execute_BF (d : bits(8)) -> unit =
 function execute_BTS (d : bits(8)) -> unit = {
     let c = T == 0b1;
     let t = DispB(d);
-    DelaySlot();
+    DelaySlot(if c then t else PC + 0x00000004);
     if c then {
         BranchTo(t, BranchType_JMP);
         Cycles(2)
@@ -959,7 +967,7 @@ function execute_BTS (d : bits(8)) -> unit = {
 function execute_BFS (d : bits(8)) -> unit = {
     let c = T == 0b0;
     let t = DispB(d);
-    DelaySlot();
+    DelaySlot(if c then t else PC + 0x00000004);
     if c then {
         BranchTo(t, BranchType_JMP);
         Cycles(2)
@@ -969,7 +977,7 @@ function execute_BFS (d : bits(8)) -> unit = {
 function execute_BRA (d : bits(12)) -> unit = {
     let t = Disp12(d);
     Cycles(2);
-    DelaySlot();
+    DelaySlot(t);
     BranchTo(t, BranchType_JMP)
 }
 
@@ -977,14 +985,14 @@ function execute_BSR (d : bits(12)) -> unit = {
     let t = Disp12(d);
     PR = PCOp();
     Cycles(2);
-    DelaySlot();
+    DelaySlot(t);
     BranchTo(t, BranchType_CALL)
 }
 
 function execute_BRAF (m : bits(4)) -> unit = {
     let t = PCOp() + rGPR(m);
     Cycles(2);
-    DelaySlot();
+    DelaySlot(t);
     BranchTo(t, BranchType_JMP)
 }
 
@@ -992,14 +1000,14 @@ function execute_BSRF (m : bits(4)) -> unit = {
     let t = PCOp() + rGPR(m);
     PR = PCOp();
     Cycles(2);
-    DelaySlot();
+    DelaySlot(t);
     BranchTo(t, BranchType_CALL)
 }
 
 function execute_JMP (m : bits(4)) -> unit = {
     let t = rGPR(m);
     Cycles(2);
-    DelaySlot();
+    DelaySlot(t);
     BranchTo(t, BranchType_JMP)
 }
 
@@ -1007,14 +1015,14 @@ function execute_JSR (m : bits(4)) -> unit = {
     let t = rGPR(m);
     PR = PCOp();
     Cycles(2);
-    DelaySlot();
+    DelaySlot(t);
     BranchTo(t, BranchType_CALL)
 }
 
 function execute_RTS () -> unit = {
     let t = PR;
     Cycles(2);
-    DelaySlot();
+    DelaySlot(t);
     BranchTo(t, BranchType_RET)
 }
 

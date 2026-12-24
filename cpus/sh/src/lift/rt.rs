@@ -43,6 +43,7 @@ pub struct St {
     pc: u32,
     ret: Option<u32>,
     in_slot: bool,
+    slot_next: Option<Value>,
     cur: Vec<Option<Value>>,
     cycles: u32,
     guarded: Vec<(u32, Value)>,
@@ -76,6 +77,7 @@ impl St {
             pc,
             ret: None,
             in_slot: false,
+            slot_next: None,
             cur: Vec::new(),
             cycles: 0,
             guarded: Vec::new(),
@@ -95,6 +97,19 @@ impl St {
     /// The address of the instruction running: the slot's in a delay slot.
     pub fn pc(&self) -> u128 {
         u128::from(self.pc)
+    }
+
+    /// The PC a PC-relative data operand reads: the instruction's address
+    /// plus 4, or in a delay slot the address execution goes to after the
+    /// slot plus 2.
+    pub fn pc_data(&mut self, b: &mut Builder) -> Value {
+        match (self.in_slot, self.slot_next) {
+            (true, Some(n)) => {
+                let two = b.konst(Width::W32, 2);
+                b.bin(relift_ir::BinOp::Add, n, two)
+            }
+            _ => b.konst(Width::W32, u128::from(self.pc.wrapping_add(4))),
+        }
     }
 
     /// The address an entry block returns to.
@@ -197,14 +212,20 @@ impl St {
     }
 
     /// Runs the delay slot: the template of the word after the instruction,
-    /// at its address, in the same block.
+    /// at its address, in the same block; `next` is where execution goes
+    /// after the slot.
     ///
     /// # Errors
     ///
     /// [`LiftError::SlotIllegal`] when the slot holds an illegal word or an
     /// instruction that may not be in a slot (one that branches); the
     /// lifter then lifts the slot illegal instruction exception instead.
-    pub fn delay_slot(&mut self, b: &mut Builder, g: Option<Value>) -> Result<(), LiftError> {
+    pub fn delay_slot(
+        &mut self,
+        b: &mut Builder,
+        next: Value,
+        g: Option<Value>,
+    ) -> Result<(), LiftError> {
         if g.is_some() || self.in_slot || self.slot {
             return Err(LiftError::SlotIllegal(u64::from(self.start)));
         }
@@ -214,6 +235,7 @@ impl St {
             .ok_or(LiftError::SlotIllegal(u64::from(self.start)))?;
         self.slot = true;
         self.in_slot = true;
+        self.slot_next = Some(next);
         self.pc = at;
         let r = f(u32::from(word), b, self);
         self.in_slot = false;

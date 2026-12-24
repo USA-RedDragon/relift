@@ -339,7 +339,7 @@ pub(super) fn Rts(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErr
     let pc = u128::from(b.pc());
     let v1 = st.get(b, regs::PR);
     st.cycles(b, 2, None);
-    st.delay_slot(b, None)?;
+    st.delay_slot(b, v1, None)?;
     st.branch(b, Target::Dynamic(v1), Kind::Return, None);
     Ok(())
 }
@@ -427,7 +427,7 @@ pub(super) fn Rte(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErr
     let v12 = b.extract(v5, 0, Width::new(1));
     st.set(b, regs::T, v12, None);
     st.cycles(b, 4, None);
-    st.delay_slot(b, None)?;
+    st.delay_slot(b, v2, None)?;
     st.branch(b, Target::Dynamic(v2), Kind::Return, None);
     Ok(())
 }
@@ -502,7 +502,7 @@ pub(super) fn Bsrf(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v7 = b.konst(Width::new(32), s6);
     st.set(b, regs::PR, v7, None);
     st.cycles(b, 2, None);
-    st.delay_slot(b, None)?;
+    st.delay_slot(b, v5, None)?;
     st.branch(b, Target::Dynamic(v5), Kind::Call, None);
     Ok(())
 }
@@ -520,7 +520,7 @@ pub(super) fn Braf(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v4 = b.konst(Width::new(32), s2);
     let v5 = b.bin(BinOp::Add, v4, v3);
     st.cycles(b, 2, None);
-    st.delay_slot(b, None)?;
+    st.delay_slot(b, v5, None)?;
     st.branch(b, Target::Dynamic(v5), Kind::Jump, None);
     Ok(())
 }
@@ -790,13 +790,13 @@ pub(super) fn MovPredecB(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 8) & 0xf;
     let s2: u128 = (w >> 4) & 0xf;
-    let v3 = st.r(b, ((s1) as u32));
-    let v4 = b.konst(Width::new(32), 0x1);
-    let v5 = b.bin(BinOp::Sub, v3, v4);
-    st.set_r(b, ((s1) as u32), v5, None);
-    let v6 = st.r(b, ((s2) as u32));
-    let v7 = b.extract(v6, 0, Width::new(8));
-    st.write(b, v5, 1, v7, None);
+    let v3 = st.r(b, ((s2) as u32));
+    let v4 = st.r(b, ((s1) as u32));
+    let v5 = b.konst(Width::new(32), 0x1);
+    let v6 = b.bin(BinOp::Sub, v4, v5);
+    st.set_r(b, ((s1) as u32), v6, None);
+    let v7 = b.extract(v3, 0, Width::new(8));
+    st.write(b, v6, 1, v7, None);
     st.cycles(b, 1, None);
     Ok(())
 }
@@ -810,13 +810,13 @@ pub(super) fn MovPredecW(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 8) & 0xf;
     let s2: u128 = (w >> 4) & 0xf;
-    let v3 = st.r(b, ((s1) as u32));
-    let v4 = b.konst(Width::new(32), 0x2);
-    let v5 = b.bin(BinOp::Sub, v3, v4);
-    st.set_r(b, ((s1) as u32), v5, None);
-    let v6 = st.r(b, ((s2) as u32));
-    let v7 = b.extract(v6, 0, Width::new(16));
-    st.write(b, v5, 2, v7, None);
+    let v3 = st.r(b, ((s2) as u32));
+    let v4 = st.r(b, ((s1) as u32));
+    let v5 = b.konst(Width::new(32), 0x2);
+    let v6 = b.bin(BinOp::Sub, v4, v5);
+    st.set_r(b, ((s1) as u32), v6, None);
+    let v7 = b.extract(v3, 0, Width::new(16));
+    st.write(b, v6, 2, v7, None);
     st.cycles(b, 1, None);
     Ok(())
 }
@@ -830,12 +830,12 @@ pub(super) fn MovPredecL(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 8) & 0xf;
     let s2: u128 = (w >> 4) & 0xf;
-    let v3 = st.r(b, ((s1) as u32));
-    let v4 = b.konst(Width::new(32), 0x4);
-    let v5 = b.bin(BinOp::Sub, v3, v4);
-    st.set_r(b, ((s1) as u32), v5, None);
-    let v6 = st.r(b, ((s2) as u32));
-    st.write(b, v5, 4, v6, None);
+    let v3 = st.r(b, ((s2) as u32));
+    let v4 = st.r(b, ((s1) as u32));
+    let v5 = b.konst(Width::new(32), 0x4);
+    let v6 = b.bin(BinOp::Sub, v4, v5);
+    st.set_r(b, ((s1) as u32), v6, None);
+    st.write(b, v6, 4, v3, None);
     st.cycles(b, 1, None);
     Ok(())
 }
@@ -1105,37 +1105,39 @@ pub(super) fn Div1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s2: u128 = (w >> 4) & 0xf;
     let v3 = st.get(b, regs::Q);
     let v4 = st.r(b, ((s1) as u32));
-    let v5 = st.r(b, ((s2) as u32));
-    let v6 = b.extract(v4, 31, Width::new(1));
-    let v7 = b.extract(v4, 0, Width::new(31));
-    let v8 = st.get(b, regs::T);
-    let v9 = b.concat(v7, v8);
-    let v10 = st.get(b, regs::M);
-    let v11 = b.cmp(CmpOp::Eq, v3, v10);
-    let v12 = b.zext(v9, Width::new(33));
-    let v13 = b.zext(v5, Width::new(33));
-    let v14 = b.bin(BinOp::Sub, v12, v13);
-    let v15 = b.konst(Width::new(33), 0x0);
-    let v16 = b.bin(BinOp::Sub, v14, v15);
-    let v18 = b.zext(v9, Width::new(33));
-    let v19 = b.zext(v5, Width::new(33));
-    let v20 = b.bin(BinOp::Add, v18, v19);
-    let v21 = b.konst(Width::new(33), 0x0);
-    let v22 = b.bin(BinOp::Add, v20, v21);
-    let v23 = b.select(v11, v16, v22);
-    let v24 = b.extract(v23, 0, Width::new(32));
-    st.set_r(b, ((s1) as u32), v24, None);
-    let v25 = b.extract(v23, 32, Width::new(1));
-    let v26 = b.bin(BinOp::Xor, v6, v25);
-    let v27 = st.get(b, regs::M);
-    let v28 = b.bin(BinOp::Xor, v26, v27);
-    st.set(b, regs::Q, v28, None);
-    let v29 = st.get(b, regs::M);
-    let v30 = b.cmp(CmpOp::Eq, v28, v29);
-    let v32 = b.konst(Width::new(1), 0x1);
-    let v33 = b.konst(Width::new(1), 0x0);
-    let v34 = b.select(v30, v32, v33);
-    st.set(b, regs::T, v34, None);
+    let v5 = b.extract(v4, 31, Width::new(1));
+    let v6 = b.extract(v4, 0, Width::new(31));
+    let v7 = st.get(b, regs::T);
+    let v8 = b.concat(v6, v7);
+    let s9: bool = s2 == s1;
+    let v11 = st.r(b, ((s2) as u32));
+    let v12 = if s9 { v8 } else { v11 };
+    let v13 = st.get(b, regs::M);
+    let v14 = b.cmp(CmpOp::Eq, v3, v13);
+    let v15 = b.zext(v8, Width::new(33));
+    let v16 = b.zext(v12, Width::new(33));
+    let v17 = b.bin(BinOp::Sub, v15, v16);
+    let v18 = b.konst(Width::new(33), 0x0);
+    let v19 = b.bin(BinOp::Sub, v17, v18);
+    let v21 = b.zext(v8, Width::new(33));
+    let v22 = b.zext(v12, Width::new(33));
+    let v23 = b.bin(BinOp::Add, v21, v22);
+    let v24 = b.konst(Width::new(33), 0x0);
+    let v25 = b.bin(BinOp::Add, v23, v24);
+    let v26 = b.select(v14, v19, v25);
+    let v27 = b.extract(v26, 0, Width::new(32));
+    st.set_r(b, ((s1) as u32), v27, None);
+    let v28 = b.extract(v26, 32, Width::new(1));
+    let v29 = b.bin(BinOp::Xor, v5, v28);
+    let v30 = st.get(b, regs::M);
+    let v31 = b.bin(BinOp::Xor, v29, v30);
+    st.set(b, regs::Q, v31, None);
+    let v32 = st.get(b, regs::M);
+    let v33 = b.cmp(CmpOp::Eq, v31, v32);
+    let v35 = b.konst(Width::new(1), 0x1);
+    let v36 = b.konst(Width::new(1), 0x0);
+    let v37 = b.select(v33, v35, v36);
+    st.set(b, regs::T, v37, None);
     st.cycles(b, 1, None);
     Ok(())
 }
@@ -1587,7 +1589,7 @@ pub(super) fn Jsr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErr
     let v4 = b.konst(Width::new(32), s3);
     st.set(b, regs::PR, v4, None);
     st.cycles(b, 2, None);
-    st.delay_slot(b, None)?;
+    st.delay_slot(b, v2, None)?;
     st.branch(b, Target::Dynamic(v2), Kind::Call, None);
     Ok(())
 }
@@ -2024,7 +2026,7 @@ pub(super) fn Jmp(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErr
     let s1: u128 = (w >> 8) & 0xf;
     let v2 = st.r(b, ((s1) as u32));
     st.cycles(b, 2, None);
-    st.delay_slot(b, None)?;
+    st.delay_slot(b, v2, None)?;
     st.branch(b, Target::Dynamic(v2), Kind::Jump, None);
     Ok(())
 }
@@ -2652,11 +2654,15 @@ pub(super) fn Bts(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErr
     let s6: u128 = rt::sext(s1, 8, 32);
     let s7: u128 = rt::shl(s6, (1i128), 32);
     let s8: u128 = s5.wrapping_add(s7) & 0xffffffff;
-    st.delay_slot(b, None)?;
+    let s10: u128 = st.pc().wrapping_add(0x4u128) & 0xffffffff;
+    let v11 = b.konst(Width::new(32), s8);
+    let v12 = b.konst(Width::new(32), s10);
+    let v13 = b.select(v4, v11, v12);
+    st.delay_slot(b, v13, None)?;
     st.branch(b, Target::Const((s8) as u32), Kind::Jump, Some(v4));
     st.cycles(b, 2, Some(v4));
-    let v9 = b.not(v4);
-    st.cycles(b, 1, Some(v9));
+    let v14 = b.not(v4);
+    st.cycles(b, 1, Some(v14));
     Ok(())
 }
 
@@ -2675,27 +2681,31 @@ pub(super) fn Bfs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErr
     let s6: u128 = rt::sext(s1, 8, 32);
     let s7: u128 = rt::shl(s6, (1i128), 32);
     let s8: u128 = s5.wrapping_add(s7) & 0xffffffff;
-    st.delay_slot(b, None)?;
+    let s10: u128 = st.pc().wrapping_add(0x4u128) & 0xffffffff;
+    let v11 = b.konst(Width::new(32), s8);
+    let v12 = b.konst(Width::new(32), s10);
+    let v13 = b.select(v4, v11, v12);
+    st.delay_slot(b, v13, None)?;
     st.branch(b, Target::Const((s8) as u32), Kind::Jump, Some(v4));
     st.cycles(b, 2, Some(v4));
-    let v9 = b.not(v4);
-    st.cycles(b, 1, Some(v9));
+    let v14 = b.not(v4);
+    st.cycles(b, 1, Some(v14));
     Ok(())
 }
 
 /// `MovwPc`.
 ///
-/// Cut: BUS, REG, TIME.
+/// Cut: BUS, REG, SLOT, TIME.
 pub(super) fn MovwPc(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::MovwPc;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 8) & 0xf;
     let s2: u128 = (w >> 0) & 0xff;
-    let s3: u128 = st.pc().wrapping_add(0x4u128) & 0xffffffff;
+    let v3 = st.pc_data(b);
     let s4: u128 = rt::shl(s2, (1i128), 32);
-    let s5: u128 = s3.wrapping_add(s4) & 0xffffffff;
-    let v6 = b.konst(Width::new(32), s5);
+    let v5 = b.konst(Width::new(32), s4);
+    let v6 = b.bin(BinOp::Add, v3, v5);
     let v7 = st.read(b, v6, 2, None);
     let v8 = b.sext(v7, Width::new(32));
     st.set_r(b, ((s1) as u32), v8, None);
@@ -2716,7 +2726,8 @@ pub(super) fn Bra(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErr
     let s4: u128 = rt::shl(s3, (1i128), 32);
     let s5: u128 = s2.wrapping_add(s4) & 0xffffffff;
     st.cycles(b, 2, None);
-    st.delay_slot(b, None)?;
+    let v6 = b.konst(Width::new(32), s5);
+    st.delay_slot(b, v6, None)?;
     st.branch(b, Target::Const((s5) as u32), Kind::Jump, None);
     Ok(())
 }
@@ -2737,7 +2748,8 @@ pub(super) fn Bsr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErr
     let v7 = b.konst(Width::new(32), s6);
     st.set(b, regs::PR, v7, None);
     st.cycles(b, 2, None);
-    st.delay_slot(b, None)?;
+    let v8 = b.konst(Width::new(32), s5);
+    st.delay_slot(b, v8, None)?;
     st.branch(b, Target::Const((s5) as u32), Kind::Call, None);
     Ok(())
 }
@@ -2899,18 +2911,19 @@ pub(super) fn MovLoadGbrL(word: u32, b: &mut Builder, st: &mut St) -> Result<(),
 
 /// `Mova`.
 ///
-/// Cut: REG, TIME.
+/// Cut: REG, SLOT, TIME.
 pub(super) fn Mova(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Mova;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0xff;
-    let s2: u128 = st.pc().wrapping_add(0x4u128) & 0xffffffff;
-    let s3: u128 = s2 & 0xfffffffcu128;
-    let s4: u128 = rt::shl(s1, (2i128), 32);
-    let s5: u128 = s3.wrapping_add(s4) & 0xffffffff;
+    let v2 = st.pc_data(b);
+    let v3 = b.konst(Width::new(32), 0xfffffffc);
+    let v4 = b.bin(BinOp::And, v2, v3);
+    let s5: u128 = rt::shl(s1, (2i128), 32);
     let v6 = b.konst(Width::new(32), s5);
-    st.set_r(b, 0u32, v6, None);
+    let v7 = b.bin(BinOp::Add, v4, v6);
+    st.set_r(b, 0u32, v7, None);
     st.cycles(b, 1, None);
     Ok(())
 }
@@ -3067,20 +3080,21 @@ pub(super) fn OrbGbr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
 
 /// `MovlPc`.
 ///
-/// Cut: BUS, REG, TIME.
+/// Cut: BUS, REG, SLOT, TIME.
 pub(super) fn MovlPc(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::MovlPc;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 8) & 0xf;
     let s2: u128 = (w >> 0) & 0xff;
-    let s3: u128 = st.pc().wrapping_add(0x4u128) & 0xffffffff;
-    let s4: u128 = s3 & 0xfffffffcu128;
-    let s5: u128 = rt::shl(s2, (2i128), 32);
-    let s6: u128 = s4.wrapping_add(s5) & 0xffffffff;
+    let v3 = st.pc_data(b);
+    let v4 = b.konst(Width::new(32), 0xfffffffc);
+    let v5 = b.bin(BinOp::And, v3, v4);
+    let s6: u128 = rt::shl(s2, (2i128), 32);
     let v7 = b.konst(Width::new(32), s6);
-    let v8 = st.read(b, v7, 4, None);
-    st.set_r(b, ((s1) as u32), v8, None);
+    let v8 = b.bin(BinOp::Add, v5, v7);
+    let v9 = st.read(b, v8, 4, None);
+    st.set_r(b, ((s1) as u32), v9, None);
     st.cycles(b, 1, None);
     Ok(())
 }
