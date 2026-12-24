@@ -74,6 +74,7 @@ relift-windows = { path = "guests/windows/guest" }
 relift-n64 = { path = "guests/n64/guest" }
 relift-n64-analyze = { path = "guests/n64/analyze" }
 relift-n64-formats = { path = "guests/n64/formats" }
+relift-psp-formats = { path = "guests/psp/formats" }
 relift-override-macros = { path = "override/macros" }
 relift-proc = { path = "core/proc" }
 relift-rtcode = { path = "core/rtcode" }

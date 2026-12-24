@@ -1,0 +1,21 @@
+[package]
+name = "relift-psp-formats"
+description = "PlayStation Portable file formats: EBOOT.PBP, PARAM.SFO, ELF and PRX modules (module info, import and export tables by NID, relocations), UMD ISO 9660 and extracted trees; reads decrypted bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false
+
+[dependencies]
+object = { version = "=0.40.0", default-features = false, features = ["elf", "read_core", "std"] }

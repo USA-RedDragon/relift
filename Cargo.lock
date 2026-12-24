@@ -2812,6 +2812,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-psp-formats"
+version = "0.0.0"
+dependencies = [
+ "object",
+]
+
+[[package]]
 name = "relift-rtables"
 version = "0.0.0"
 dependencies = [
