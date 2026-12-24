@@ -158,7 +158,7 @@ fn program(cache: &Path, name: &str) -> Vec<u8> {
 }
 
 fn up_to_date(text: &str) -> bool {
-    text.contains("compile  up to date") || text.contains("compile  0 files")
+    text.contains("compile  up to date,") || text.contains("compile  0 files,")
 }
 
 fn why_dirty(cache: &Path) -> String {
@@ -171,6 +171,16 @@ fn why_dirty(cache: &Path) -> String {
         |e| e.to_string(),
         |o| String::from_utf8_lossy(&o.stderr).into_owned(),
     )
+}
+
+#[test]
+fn a_progress_line_of_a_slow_build_is_not_an_up_to_date_build() {
+    let slow = "       compile  0 files  zig cc -O2, -j4  10.1 s\n\
+        \x20      compile  321 files, zig cc -O2, -j4  15m02s\n";
+    assert!(!up_to_date(slow));
+    assert!(up_to_date(
+        "       compile  up to date, zig cc -O2, -j4  0.1 s\n"
+    ));
 }
 
 #[test]

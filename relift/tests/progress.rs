@@ -32,14 +32,15 @@ fn stderr(out: &Output) -> String {
 
 /// Masks what changes between runs: times, the number of files compiled,
 /// directories, and the in-progress compile lines (their number depends on
-/// timing).
+/// timing; a build slower than the 10 seconds between plain lines prints
+/// one with no total yet).
 fn mask(text: &str, root: &Path) -> String {
     let resolved = root.canonicalize().expect("the scratch dir resolves");
     let text = text.replace(&*resolved.to_string_lossy(), "<root>");
     let root = root.display().to_string();
     let mut out = Vec::new();
     for line in text.lines() {
-        if line.contains("%)") {
+        if line.contains("%)") || in_progress_compile(line) {
             continue;
         }
         let line = line.replace(&root, "<root>");
@@ -77,6 +78,12 @@ fn mask(text: &str, root: &Path) -> String {
     out.join("\n") + "\n"
 }
 
+fn in_progress_compile(line: &str) -> bool {
+    line.trim_start().starts_with("compile")
+        && !line.contains("files, ")
+        && !line.contains("up to date,")
+}
+
 fn sgr(text: &str) -> bool {
     text.split("\x1b[").skip(1).any(|rest| {
         rest.split_once('m')
@@ -87,6 +94,19 @@ fn sgr(text: &str) -> bool {
 fn has_compiler_and_ninja() -> bool {
     (relift_build::find_tool("zig").is_some() || relift_build::find_tool("clang").is_some())
         && relift_build::find_tool("ninja").is_some()
+}
+
+#[test]
+fn mask_drops_every_in_progress_compile_line_and_keeps_the_final_one() {
+    let root = tiny::scratch("progress-mask");
+    let text = "       compile  0 files  zig cc -O2, -j4  10.1 s\n\
+        \x20      compile  2/321 files (0%)  zig cc -O2, -j4  30.4 s\n\
+        \x20      compile  321 files, zig cc -O2, -j4  15m02s\n\
+        built 2 functions\n";
+    assert_eq!(
+        mask(text, &root),
+        "       compile  <n> files, zig cc -O2, -j4  <time>\nbuilt 2 functions\n"
+    );
 }
 
 #[test]
