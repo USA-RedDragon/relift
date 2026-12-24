@@ -135,7 +135,9 @@ impl V {
     pub fn is_concrete(&self) -> bool {
         match self {
             V::S(..) | V::D(..) | V::Poison(_) => false,
-            V::Wide(ps) => ps.iter().all(V::is_concrete),
+            V::Wide(ps) | V::Tuple(ps) => ps.iter().all(V::is_concrete),
+            V::Struct(_, fs) => fs.iter().all(|(_, v)| v.is_concrete()),
+            V::Bf(_, v) | V::Union(_, v) => v.is_concrete(),
             _ => true,
         }
     }

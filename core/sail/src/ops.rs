@@ -325,13 +325,28 @@ impl<C: Cpu> Gen<'_, C> {
                     ir::b("select", vec![t, x, y])
                 }
             }
+            IOp::FDiv | IOp::FMod if !matches!(b, V::Int(m) if m > 0 && m.count_ones() == 1) => {
+                let q = Ex::Atom(self.dy_name(bin_op("SDiv", x.clone(), y.clone())));
+                let r = Ex::Atom(self.dy_name(bin_op("SRem", x, y.clone())));
+                let z = Ex::Atom(self.dy_name(ir::b("konst", vec![width(128), num(0)])));
+                let nz = Ex::Atom(self.dy_name(cmp_op("Ne", r.clone(), z.clone())));
+                let rn = Ex::Atom(self.dy_name(cmp_op("Slt", r.clone(), z.clone())));
+                let yn = Ex::Atom(self.dy_name(cmp_op("Slt", y.clone(), z)));
+                let d = Ex::Atom(self.dy_name(ir::b("xor", vec![rn, yn])));
+                let c = Ex::Atom(self.dy_name(ir::b("and", vec![nz, d])));
+                if op == IOp::FDiv {
+                    let one = Ex::Atom(self.dy_name(ir::b("konst", vec![width(128), num(1)])));
+                    let q1 = Ex::Atom(self.dy_name(bin_op("Sub", q.clone(), one)));
+                    ir::b("select", vec![c, q1, q])
+                } else {
+                    let r1 = Ex::Atom(self.dy_name(bin_op("Add", r.clone(), y)));
+                    ir::b("select", vec![c, r1, r])
+                }
+            }
             IOp::FDiv | IOp::FMod => {
                 let V::Int(m) = b else {
                     return fail("dynamic floor division");
                 };
-                if m <= 0 || m.count_ones() != 1 {
-                    return fail("dynamic floor division");
-                }
                 if op == IOp::FMod {
                     let k = self.de(&V::Int(m - 1))?;
                     bin_op("And", x, k)
@@ -604,6 +619,9 @@ impl<C: Cpu> Gen<'_, C> {
                     if self.is_word(e) {
                         return Ok(self.word_bits(l, w));
                     }
+                    if let Some(off) = self.slices.get(e).copied() {
+                        return Ok(self.word_bits(off + l, w));
+                    }
                     if l == 0 && w == aw {
                         a.clone()
                     } else {
@@ -713,6 +731,15 @@ impl<C: Cpu> Gen<'_, C> {
         let w = wh + wl;
         if let (V::Bits(_, x), V::Bits(_, y)) = (&hi, &lo) {
             return Ok(V::Bits(w, (x << wl) | y));
+        }
+        if let (V::Bits(_, x), V::S(_, e, _)) = (&hi, &lo)
+            && let Some(off) = self.slices.get(e).copied()
+            && off + w <= 64
+        {
+            let m = (mask(wh) as u64) << (off + wl);
+            if self.known & m == m && (self.value & m) >> (off + wl) == *x as u64 {
+                return Ok(self.word_bits(off, w));
+            }
         }
         if !hi.is_dyn() && !lo.is_dyn() {
             let (x, y) = (self.se(&hi)?, self.se(&lo)?);
@@ -844,6 +871,15 @@ impl<C: Cpu> Gen<'_, C> {
         }
         let x = self.de(&a)?;
         let s = self.de(n)?;
+        let nw = match n {
+            V::D(K::Int, _) | V::Int(_) | V::S(K::Int, ..) => 128,
+            v => v.width().unwrap_or(128),
+        };
+        let s = match nw.cmp(&w) {
+            std::cmp::Ordering::Equal => s,
+            std::cmp::Ordering::Less => Ex::Atom(self.dy_name(ir::b("zext", vec![s, width(w)]))),
+            std::cmp::Ordering::Greater => Ex::Atom(self.dy_name(extract(s, 0, w))),
+        };
         let op = match kind {
             "shl" => "Shl",
             "lshr" => "LShr",
@@ -1005,6 +1041,16 @@ impl<C: Cpu> Gen<'_, C> {
                 return Ok(V::Bf(t.clone(), Box::new(v)));
             }
             (V::Str(_), V::Str(_)) => return Ok(a.clone()),
+            (V::Union(x, p), V::Union(y, q)) => {
+                if x == y {
+                    let v = self.select(&c, p, q)?;
+                    return Ok(V::Union(x.clone(), Box::new(v)));
+                }
+                if !c.is_dyn() && c.deps() != 0 {
+                    return Err(crate::eval::E::Split(top_bit(c.deps())));
+                }
+                return fail(format!("select of unions {x} and {y}"));
+            }
             (V::Wide(x), V::Wide(y))
                 if x.len() == y.len()
                     && x.iter().zip(y.iter()).all(|(p, q)| p.width() == q.width()) =>
@@ -1100,4 +1146,13 @@ pub fn cmp_op(op: &str, x: Ex, y: Ex) -> Ex {
 /// `b.extract(x, lo, Width::new(w))`.
 pub fn extract(x: Ex, lo: u32, w: u32) -> Ex {
     ir::b("extract", vec![x, num(lo), width(w)])
+}
+
+/// The highest set bit of `d`.
+pub fn top_bit(d: u64) -> u64 {
+    if d == 0 {
+        0
+    } else {
+        1 << (63 - d.leading_zeros())
+    }
 }

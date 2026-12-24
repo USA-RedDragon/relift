@@ -194,6 +194,20 @@ pub trait Cpu: Default + Sized {
     fn undefined(_g: &mut Gen<'_, Self>, _width: Option<u32>) -> Option<R<V>> {
         None
     }
+
+    /// The most iterations of a `while` loop whose condition is known only
+    /// at run time; 0 refuses such loops. The CPU layer vouches that no
+    /// loop of the model runs longer.
+    const LOOP_UNROLL: usize = 0;
+}
+
+/// The two arms of a branch for [`Gen::merge_branch`]: the locals and
+/// registers before it, and each arm's locals, registers and value.
+struct Arms<'a> {
+    l0: &'a HashMap<String, V>,
+    r0: &'a HashMap<String, V>,
+    then: (HashMap<String, V>, HashMap<String, V>, V),
+    other: (HashMap<String, V>, HashMap<String, V>, V),
 }
 
 /// The evaluator for one encoding and one assignment of its split bits.
@@ -230,6 +244,10 @@ pub struct Gen<'m, C: Cpu> {
     /// Whether `foreach` loops may stay loops (see [`Gen::roll`]); set for
     /// the shared helpers of [`crate::outline`] only.
     pub(crate) roll: bool,
+    /// Static locals that are a slice of the instruction word, with the
+    /// word bit of their bit 0: an extract of one reads only the bits it
+    /// covers, so a split asks for exactly those.
+    pub slices: HashMap<Rc<str>, u32>,
 }
 
 impl<'m, C: Cpu> Gen<'m, C> {
@@ -255,6 +273,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
             invocations: 0,
             undef_target: None,
             roll: false,
+            slices: HashMap::new(),
         }
     }
 
@@ -300,7 +319,11 @@ impl<'m, C: Cpu> Gen<'m, C> {
             "&",
             ir::hex(mask(w)),
         );
-        self.st(K::Bits(w), e, m & !self.known)
+        let v = self.st(K::Bits(w), e, m & !self.known);
+        if let V::S(_, n, _) = &v {
+            self.slices.insert(n.clone(), lo);
+        }
+        v
     }
 
     /// The guard's dynamic part as a helper argument.
@@ -605,6 +628,13 @@ impl<'m, C: Cpu> Gen<'m, C> {
         Ok(())
     }
 
+    /// Runs `then` under the extra condition `cond` and merges its effects
+    /// on locals and registers back, as an `if` without `else` does; for
+    /// cut code that evaluates model functions on one path.
+    pub fn run_if(&mut self, cond: &V, then: &mut dyn FnMut(&mut Self) -> R<V>) -> R<V> {
+        self.run_branch(cond, then, &mut |_| Ok(V::Unit))
+    }
+
     fn run_branch(
         &mut self,
         cond: &V,
@@ -657,6 +687,33 @@ impl<'m, C: Cpu> Gen<'m, C> {
             self.guard = gt;
             return Ok(vt);
         }
+        let outer = g0.s.as_ref().map(|(_, d)| *d).unwrap_or(0);
+        let arms = Arms {
+            l0: &l0,
+            r0: &r0,
+            then: (lt, rt, vt),
+            other: (le, re, ve),
+        };
+        let guards = [&g0, &gt, &ge, &gt0, &ge0];
+        match self.merge_branch(cond, arms, guards) {
+            Err(E::Split(d)) if outer != 0 && outer & !d != 0 => {
+                Err(E::Split(crate::ops::top_bit(outer)))
+            }
+            r => r,
+        }
+    }
+
+    /// Joins the two arms of [`Gen::run_branch`]. A join that needs fixed
+    /// bits fixes those of the enclosing static condition first (the
+    /// caller's rule), so nested decode matches split outside in.
+    fn merge_branch(&mut self, cond: &V, arms: Arms<'_>, guards: [&Guard; 5]) -> R<V> {
+        let Arms {
+            l0,
+            r0,
+            then: (lt, rt, vt),
+            other: (le, re, ve),
+        } = arms;
+        let [g0, gt, ge, gt0, ge0] = guards;
         let mut ml = HashMap::new();
         let mut names: Vec<&String> = l0.keys().collect();
         names.sort();
@@ -694,9 +751,9 @@ impl<'m, C: Cpu> Gen<'m, C> {
         self.locals = ml;
         self.regs = mr;
         self.guard = if gt == gt0 && ge == ge0 {
-            g0
+            g0.clone()
         } else {
-            self.guard_or(&gt, &ge)?
+            self.guard_or(gt, ge)?
         };
         match self.select(cond, &vt, &ve) {
             Ok(v) => Ok(v),
@@ -833,12 +890,26 @@ impl<'m, C: Cpu> Gen<'m, C> {
                 Ok(V::Unit)
             }
             Expr::While(c, body) => {
+                let mut unrolled = 0;
                 while !self.guard.dead {
                     let c = self.eval(c, None)?;
-                    if self.guard.dead || !self.cbool(&c)? {
+                    if self.guard.dead {
                         break;
                     }
-                    self.eval(body, None)?;
+                    let c = self.truth(&c)?;
+                    match c {
+                        V::D(..) if unrolled < C::LOOP_UNROLL => {
+                            unrolled += 1;
+                            self.run_if(&c, &mut |g| g.eval(body, None))?;
+                        }
+                        V::D(..) if C::LOOP_UNROLL > 0 => break,
+                        c => {
+                            if !self.cbool(&c)? {
+                                break;
+                            }
+                            self.eval(body, None)?;
+                        }
+                    }
                 }
                 Ok(V::Unit)
             }
