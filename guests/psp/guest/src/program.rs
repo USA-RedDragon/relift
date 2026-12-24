@@ -305,6 +305,57 @@ fn module(p: &Program, roots: Vec<Root>) -> Module {
     }
 }
 
+/// How many functions may hold the same instruction before it becomes an
+/// entry of its own.
+const SHARED: usize = 4;
+
+/// Whether `w` is a branch or a jump, whose next word is its delay slot.
+fn has_slot(w: u32) -> bool {
+    let op = w >> 26;
+    let rt = (w >> 16) & 31;
+    matches!(op, 2..=7 | 0x14..=0x17)
+        || (op == 0 && matches!(w & 0x3F, 0x08 | 0x09))
+        || (op == 1 && matches!(rt, 0..=3 | 0x10..=0x13))
+        || (op == 0x11 && (w >> 21) & 31 == 8)
+        || (op == 0x12 && (w >> 21) & 31 == 8)
+}
+
+/// The first instruction of each run of code that more than [`SHARED`]
+/// functions hold, such as an epilogue many functions jump to: as roots,
+/// they are lifted once and the jumps to them leave for their functions,
+/// where each function would otherwise hold its own copy of all the code
+/// the run reaches.
+fn shared_runs(p: &Program, a: &Analysis) -> BTreeSet<u32> {
+    let mut holders: BTreeMap<u64, usize> = BTreeMap::new();
+    for f in a.functions.values() {
+        for &pc in f.insts.keys() {
+            *holders.entry(pc).or_default() += 1;
+        }
+    }
+    let word = |a: u32| {
+        let i = a.wrapping_sub(p.base) as usize;
+        p.image
+            .get(i..i + 4)
+            .map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    holders
+        .iter()
+        .filter(|&(&pc, &n)| {
+            let pc = pc as u32;
+            n > SHARED
+                && p.in_code(pc)
+                && !p.is_stub(pc)
+                && holders
+                    .get(&u64::from(pc.wrapping_sub(4)))
+                    .copied()
+                    .unwrap_or(0)
+                    < n
+                && !has_slot(word(pc.wrapping_sub(4)))
+        })
+        .map(|(&pc, _)| pc as u32)
+        .collect()
+}
+
 /// Lifts `p`.
 #[must_use]
 pub fn lift(p: &Program) -> Lifted {
@@ -324,6 +375,7 @@ pub fn lift(p: &Program) -> Lifted {
                 targets.extend(ts.iter().map(|&t| t as u32).filter(|&t| p.in_code(t)));
             }
         }
+        targets.extend(shared_runs(p, &analysis));
         rounds += 1;
         if targets.len() == before || rounds > 8 {
             break;
@@ -443,6 +495,22 @@ fn emit(fe: &Allegrex, a: &Analysis) -> Lifted {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn branches_and_jumps_have_delay_slots_and_other_words_do_not() {
+        for w in [
+            0x03E0_0008,
+            0x1000_FFFC,
+            0x0C20_1010,
+            0x0411_0002,
+            0x0000_F809,
+        ] {
+            assert!(has_slot(w), "{w:#010x}");
+        }
+        for w in [0x27BD_FFF0, 0x8FBF_0000, 0x0000_0000, 0x0000_000C] {
+            assert!(!has_slot(w), "{w:#010x}");
+        }
+    }
 
     #[test]
     fn an_encrypted_executable_is_a_stop_report_naming_the_file() {
