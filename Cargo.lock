@@ -1679,6 +1679,9 @@ dependencies = [
  "lzma-rust2",
  "nod",
  "png",
+ "relift-3ds",
+ "relift-3ds-analyze",
+ "relift-3ds-formats",
  "relift-analyze",
  "relift-build",
  "relift-cache",
@@ -1750,6 +1753,27 @@ dependencies = [
  "x509-cert",
  "zip",
  "zstd",
+]
+
+[[package]]
+name = "relift-3ds"
+version = "0.0.0"
+dependencies = [
+ "relift-3ds-analyze",
+ "relift-3ds-formats",
+ "relift-cpu-arm32",
+ "relift-emit",
+ "relift-guest",
+ "relift-ir",
+ "sha2 0.11.3",
+]
+
+[[package]]
+name = "relift-3ds-analyze"
+version = "0.0.0"
+dependencies = [
+ "relift-3ds-formats",
+ "relift-cpu-arm32-analyze",
 ]
 
 [[package]]

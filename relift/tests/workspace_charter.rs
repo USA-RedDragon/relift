@@ -79,7 +79,6 @@ const STANDALONE: &[&str] = &[
     "relift-emit-wasm",
     "relift-wasm",
     "relift-wasm-formats",
-    "relift-3ds-formats",
     "relift-gb-analyze",
     "relift-gb-tools",
     "relift-gba-tools",
@@ -775,6 +774,13 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-3ds-analyze",
+        why: "Nintendo 3DS function discovery: the ARM11 user memory map, Horizon SVC numbers, VFP stand-ins and the main executable's entry, relocation and tail-call seeds over the shared arm32 discovery and the 3DS formats; analysis only",
+        normal: &["relift-3ds-formats", "relift-cpu-arm32-analyze"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-3ds-formats",
         why: "the Nintendo 3DS formats: 3DSX with its relocating loader, decrypted NCCH with the extended header, ExeFS and RomFS, SMDH and CRO; reads bytes only",
         normal: &["sha2"],
@@ -1082,6 +1088,21 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-3ds",
+        why: "the Nintendo 3DS guest: the ARM11 frontend for the runtime's 3DS layer (SVC traps, TLS, exclusives) and a 3DSX or CXI program's code lifted and emitted, over discovery and the C emitter",
+        normal: &[
+            "relift-3ds-analyze",
+            "relift-3ds-formats",
+            "relift-cpu-arm32",
+            "relift-emit",
+            "relift-guest",
+            "relift-ir",
+            "sha2",
+        ],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-nds",
         why: "the Nintendo DS guest: the frontend of both CPUs for the runtime's NDS layer and a cartridge's units lifted and emitted, over discovery and the C emitter",
         normal: &[
@@ -1252,6 +1273,9 @@ const CHARTERS: &[Charter] = &[
             "jpeg-decoder",
             "lzma-rust2",
             "png",
+            "relift-3ds",
+            "relift-3ds-analyze",
+            "relift-3ds-formats",
             "relift-analyze",
             "relift-build",
             "relift-cache",

@@ -83,6 +83,7 @@ pub fn preflight(settings: &crate::settings::Settings) -> Result<(), BoxError> {
         Some("gb") => crate::gb::check_original(settings),
         Some("gba") => crate::gba::check_original(),
         Some("nds") => crate::nds::check_original(),
+        Some("3ds") => crate::ctr::check_original(),
         Some("sms") => crate::sms::check_original(),
         Some("n64") => crate::n64::check_original(),
         _ => Ok(()),
