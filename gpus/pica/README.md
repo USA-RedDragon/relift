@@ -25,9 +25,10 @@ framebuffer formats.
   command lists write them (byte masks, consecutive mode, the fog,
   lighting and procedural-texture table FIFOs), decoded into `FragState`:
   the six combiners, the combiner buffer, fog, alpha test, texture units
-  0-2 and `GPUREG_TEXUNIT_CONFIG`, and the fragment lighting registers
-  (eight lights, CONFIG0/1, table inputs, scales, permutation, the 24
-  tables).
+  textures 0-2 and `GPUREG_TEXUNIT_CONFIG`, the fragment lighting
+  registers (eight lights, CONFIG0/1, table inputs, scales, permutation, the 24
+  tables) and the procedural texture (`GPUREG_TEXUNIT3_PROCTEX0..5`, the
+  noise, map, colour and colour-difference tables).
 - `frag`: the fragment stage as SPIR-V, made per `Config` (the fields that
   change the code; `Config::key` is its 64-bit FNV-1a) with the values as
   data (`frag::data`, as `gpus/flipper` keeps its TEV registers): a Vulkan
@@ -38,6 +39,10 @@ framebuffer formats.
   lighting registers, part of `frag::Config`), its data and tables, and the
   equations written once over an arithmetic trait that `frag` implements
   as SPIR-V and `frag::eval` as f32.
+- `proctex`: the procedural texture (texture unit 3): `ProcTexConfig`
+  (part of `frag::Config`), its parameters and five tables as data, and
+  the steps written once over the same arithmetic, with `proctex::texel`
+  the Rust reference.
 - `merger`: the output merger (`GPUREG_COLOR_OPERATION` to
   `GPUREG_FRAMEBUFFER_DIM`) decoded into `Merger`, mapped to Vulkan pipeline
   state (`merger::vulkan`), and `merger::merge`, a reference in Rust.
@@ -312,6 +317,59 @@ block at binding 5 (`frag::LUT_BINDING`; `frag::data` puts them after the
 data). The SPIR-V and `frag::eval` run the same f32 operations in the same
 order (one generic implementation), and the tests require equal outputs.
 
+## Procedural texture
+
+Sources: 3dbrew "GPU/Internal Registers" (`GPUREG_TEXUNIT3_PROCTEX0..5`,
+`GPUREG_PROCTEX_LUT`, `GPUREG_PROCTEX_LUT_DATAi` and the five table
+formats) and "GPU/Procedural Texture Generation" (the four stages: noise,
+repeat, base shape G, then F and the table, from reports of a DMP
+presentation), and citro3d's `proctex.c` and `proctex.h` (zlib; read for
+the field layouts, how tables are built and what citro2d programs set).
+No emulator source was read. The page says little is known about the
+noise; the hardware's precision is not documented, so most of the
+arithmetic below is assumed, and the arithmetic is f32.
+
+For texture coordinate (u, v) (unit 3 reads coordinate 0, 1 or 2 by
+`GPUREG_TEXUNIT_CONFIG` bits 8-9):
+
+    with noise:  n = noise(u f_u + p_u, v f_v + p_v);  u += a_u n;  v += a_v n
+    shift:       u += 0.5 · [floor(v) odd] (odd) or [floor(v) even] (even); v likewise by u
+    clamp:       u, v by their modes;  g = clamp(G(u, v), 0, 1)
+    colour:      f = clamp(F_rgb(g), 0, 1);  x = f · width;  i = min(floor(x), width - 1)
+                 texel = colour[(offset + i) mod 256] (+ 2 · diff · (x - i) when linear)
+    alpha:       separate: 255 · F_alpha(G_alpha(u, v)), else the colour table's alpha
+
+with `F(x)` a 128-entry table read at `min(floor(128 x), 127)` plus its
+difference times the rest, and the noise a gradient noise: for each corner
+of the unit cell, a 2-bit hash picks the gradient (±1, ±1), the corner's
+value is its dot product with the offset to the point, and the four are
+blended by the noise table of the fractional coordinates.
+
+| Rule | Status |
+|---|---|
+| Register fields: clamps (0-2, 3-5), RGB and alpha functions (6-9, 10-13), separate alpha (14), noise (15), shifts (16-17, 18-19), LOD bias float1.5.10 split over PROCTEX0 20-27 and PROCTEX4 19-26; amplitude fixed1.3.12, phase and frequency float1.5.10; filter, min/max LOD, width (11-18); four level offsets | documented |
+| Table numbers (noise 0, RGB map 2, alpha map 3, colour 4, colour difference 5), FIFO from the index, index wrapping in 8 bits | documented numbers (the wrap, as the lighting FIFO, assumed) |
+| Map and noise entries: bits 0-11 the value, 12-23 the signed difference, both over 4096 | documented (citro3d `ProcTexLut_FromArray` scales by 0xFFF and masks the difference) |
+| Colour table: RGBA8 entries; the difference table holds half the forward difference (signed 8-bit) | documented |
+| Base functions U, U², V, V², (U+V)/2, (U²+V²)/2, sqrt(U²+V²), min, max | documented |
+| rmax = ((U + V) / 2 + sqrt(U² + V²)) / 2 | assumed (the page names it only) |
+| Functions 10-15 act as U; G clamped to [0, 1] | assumed |
+| Clamp to zero: 0 outside [0, 1]; edge: clamp to [0, 1]; symmetrical repeat: the fraction; mirrored repeat: period 2, reflected; pulse: 0 below half a period, 1 above; modes 5-7 act as edge | documented names; the formulas assumed |
+| Odd/even shift: add half a period where the other coordinate's integer part is odd/even, before the clamp | assumed |
+| Map tables read at `min(floor(128 x), 127)`, value + difference times the rest | assumed (the lighting tables' rule; citro3d builds entry i from f(i/128)) |
+| Colour index `min(floor(f width), width - 1)` from the level-0 offset, mod 256; linear adds `2 · diff · rest` | assumed |
+| Filters 1, 3, 5 interpolate, 0, 2, 4 do not; the mipmap levels, min/max LOD and LOD bias are not modeled (level 0 always) | assumed |
+| Separate alpha: `255 · F_alpha(G_alpha)` rounded; else alpha from the colour table | documented bit; the value assumed |
+| Noise: gradient noise from amplitude, frequency and phase, blended by the noise table | documented parameters; the noise function, its hash and its lattice are relift's choice |
+| Texel components rounded to 8 bits as `floor(x + 0.5)` clamped to 0..255 | relift's choice |
+
+The fragment form reads the parameters at `frag::DATA_PROCTEX` (f32) and
+the tables after the lighting tables at binding 5 (`frag::DATA_PT_LUT`).
+The tests (`tests/proctex.rs`) pin each function, clamp mode, filter, the
+shift, separate alpha, the offset, the RGB map and the noise against
+values worked by hand, and run random register states on the compute form
+against `frag::eval`.
+
 ## Output merger
 
 Sources: 3dbrew framebuffer registers (0x100-0x11E) and early depth
@@ -364,8 +422,8 @@ What fixed function cannot do exactly, and how it is handled:
   colour images stand for every colour format (narrow formats are
   quantized on write-back); the attribute loaders' fixed per-buffer
   layout follows libctru's `GPUREG_ATTRIBBUFFERi_CONFIG` reading; texture
-  units 1 and 2 use their own coordinates; shadow, cube and procedural
-  textures and the geometry shader stop the draw.
+  units 1 and 2 use their own coordinates; shadow and cube textures and
+  the geometry shader stop the draw.
 
 - Geometry shaders: EMIT and SETEMIT decode and list; translation stops
   with `Error::Unsupported` (census: 37 of 39 operations).
@@ -381,8 +439,11 @@ What fixed function cannot do exactly, and how it is handled:
   shadow maps are taken as the bound texture's colour (no depth compare,
   no penumbra from `GPUREG_FRAGOP_SHADOW`); the hardware's fixed-point
   precision for the vector math is unknown (f32 here).
-- Gas (fog mode 7), the procedural texture (texture 3), shadow textures and
-  cube maps (unit 0 types 1-4) are refused by the fragment form; texture
+- The procedural texture's arithmetic is assumed beyond the register
+  layout (see "Procedural texture"): its noise is not the hardware's, and
+  its mipmap levels and LOD are not modeled.
+- Gas (fog mode 7), shadow textures and cube maps (unit 0 types 1-4) are
+  refused by the fragment form; texture
   filtering, wrap, border colour and LOD are the sampler the runtime binds.
 - The combiner and fog rounding marked assumed above needs hardware or an
   unmodified-binary oracle run.
