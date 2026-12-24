@@ -1,5 +1,6 @@
-//! The PICA200 fixed-function fragment stage as SPIR-V: the six texture
-//! combiners with the combiner buffer, fog and the alpha test.
+//! The PICA200 fixed-function fragment stage as SPIR-V: fragment lighting
+//! ([`crate::light`]), the six texture combiners with the combiner
+//! buffer, fog and the alpha test.
 //!
 //! A program is made for a [`Config`], the part of [`FragState`] that
 //! changes the code (sources, operands, operations, scales, buffer update
@@ -15,6 +16,7 @@
 //! one storage buffer ([`KAT_BINDING`]), which `relift-gpu-spvi` runs in
 //! the tests.
 
+use crate::light::{self, Ar, LightConfig};
 use crate::regs::{Combiner, FragState};
 use relift_gpu_nv::spirv::{Module, inst, op, str_words};
 use std::fmt;
@@ -104,6 +106,8 @@ pub struct Config {
     pub tex0_kind: u8,
     pub tex2_uses_coord1: bool,
     pub lighting: bool,
+    /// The lighting code's state (default when lighting is off).
+    pub light: LightConfig,
 }
 
 impl Config {
@@ -124,6 +128,11 @@ impl Config {
             tex0_kind: s.tex[0].kind,
             tex2_uses_coord1: s.tex_config.tex2_uses_coord1,
             lighting: s.lighting.enabled,
+            light: if s.lighting.enabled {
+                LightConfig::of(&s.lighting)
+            } else {
+                LightConfig::default()
+            },
         }
     }
 
@@ -157,6 +166,9 @@ impl Config {
             tex | u32::from(self.tex0_kind) << 4 | u32::from(self.tex2_uses_coord1) << 8,
             u32::from(self.lighting),
         ]);
+        if self.lighting {
+            w.extend(self.light.words());
+        }
         w
     }
 
@@ -191,11 +203,18 @@ pub const DATA_FOG_COLOR: u32 = 7;
 pub const DATA_PARAMS: u32 = 8;
 /// The 128 fog table entries, four to an element.
 pub const DATA_FOG_LUT: u32 = 9;
-pub const DATA_LEN: u32 = 41;
+/// The lighting data ([`light::LIGHT_AMBIENT`], [`light::LIGHTS`]).
+pub const DATA_LEN: u32 = light::LIGHT_DATA_END;
+/// The lighting tables ([`light::LUT_LEN`] elements) follow the data; the
+/// fragment form reads them from [`LUT_BINDING`].
+pub const DATA_LUT: u32 = DATA_LEN;
+pub const DATA_TOTAL: u32 = DATA_LEN + light::LUT_LEN;
 
-/// The data words of `s` ([`DATA_LEN`] × 4).
+/// The data words of `s` ([`DATA_TOTAL`] × 4: the data, then the
+/// lighting tables).
 pub fn data(s: &FragState) -> Vec<u32> {
-    let mut d = vec![0u32; 4 * DATA_LEN as usize];
+    let mut d = vec![0u32; 4 * DATA_TOTAL as usize];
+    light::put_data(&s.lighting, &mut d, DATA_LUT);
     let mut put = |e: u32, c: usize, v: u32| d[4 * e as usize + c] = v;
     for (i, c) in s.combiners.iter().enumerate() {
         for (k, &v) in c.color.iter().enumerate() {
@@ -219,21 +238,26 @@ pub fn data(s: &FragState) -> Vec<u32> {
 
 /// The known-answer buffer: set 0, this binding, [`KAT_LEN`] × `uvec4`.
 /// In: [`KAT_IN_PRIMARY`] the primary colour, then the fragment primary
-/// and secondary colours and textures 0-3 (8-bit components), then
-/// [`KAT_IN_DEPTH`] (`.x` the f32 bits of the fog depth), and the data at
-/// [`KAT_DATA`]. Out: [`KAT_OUT_COLOR`], [`KAT_OUT_STATE`] = (killed, fog
-/// factor in 0..255 or 255 without fog, 0, 0), each stage's output at
-/// [`KAT_OUT_STAGES`] and the buffer after each stage at
-/// [`KAT_OUT_BUFFERS`].
+/// and secondary colours (used without lighting) and textures 0-3 (8-bit
+/// components), then [`KAT_IN_DEPTH`] (`.x` the f32 bits of the fog
+/// depth), [`KAT_IN_QUAT`] and [`KAT_IN_VIEW`] (f32 bits), and the data
+/// and tables ([`data`]) at [`KAT_DATA`]. Out: [`KAT_OUT_COLOR`],
+/// [`KAT_OUT_STATE`] = (killed, fog factor in 0..255 or 255 without fog,
+/// 0, 0), each stage's output at [`KAT_OUT_STAGES`], the buffer after
+/// each stage at [`KAT_OUT_BUFFERS`] and the lighting's primary and
+/// secondary colours at [`KAT_OUT_LIGHT`].
 pub const KAT_BINDING: u32 = 15;
-pub const KAT_LEN: u32 = 80;
 pub const KAT_IN_PRIMARY: u32 = 0;
 pub const KAT_IN_DEPTH: u32 = 7;
-pub const KAT_DATA: u32 = 8;
-pub const KAT_OUT_COLOR: u32 = 64;
-pub const KAT_OUT_STATE: u32 = 65;
-pub const KAT_OUT_STAGES: u32 = 66;
-pub const KAT_OUT_BUFFERS: u32 = 72;
+pub const KAT_IN_QUAT: u32 = 8;
+pub const KAT_IN_VIEW: u32 = 9;
+pub const KAT_DATA: u32 = 10;
+pub const KAT_OUT_COLOR: u32 = KAT_DATA + DATA_TOTAL;
+pub const KAT_OUT_STATE: u32 = KAT_OUT_COLOR + 1;
+pub const KAT_OUT_STAGES: u32 = KAT_OUT_COLOR + 2;
+pub const KAT_OUT_BUFFERS: u32 = KAT_OUT_COLOR + 8;
+pub const KAT_OUT_LIGHT: u32 = KAT_OUT_COLOR + 14;
+pub const KAT_LEN: u32 = KAT_OUT_COLOR + 16;
 
 /// The fragment form's data: set 0, this binding, a uniform block of
 /// [`DATA_LEN`] `uvec4`.
@@ -241,10 +265,15 @@ pub const DATA_BINDING: u32 = 0;
 /// Texture unit n: set 0, binding `TEX_BINDING + n`, a combined image and
 /// sampler.
 pub const TEX_BINDING: u32 = 1;
+/// The lighting tables: set 0, this binding, a read-only storage block of
+/// [`light::LUT_LEN`] `uvec4`.
+pub const LUT_BINDING: u32 = 5;
 /// The fragment form's inputs: the vertex shader's output locations (the
 /// output types of `crate::shbin::Semantic`).
+pub const LOC_QUAT: u32 = 1;
 pub const LOC_COLOR: u32 = 2;
 pub const LOC_TEXCOORD: [u32; 3] = [3, 5, 6];
+pub const LOC_VIEW: u32 = 8;
 
 const STORAGE_INPUT: u32 = 1;
 const STORAGE_UNIFORM: u32 = 2;
@@ -252,6 +281,7 @@ const STORAGE_OUTPUT: u32 = 3;
 const STORAGE_UNIFORM_CONSTANT: u32 = 0;
 const STORAGE_BUFFER: u32 = 12;
 const DECO_BLOCK: u32 = 2;
+const DECO_NON_WRITABLE: u32 = 24;
 const DECO_ARRAY_STRIDE: u32 = 6;
 const DECO_BUILTIN: u32 = 11;
 const DECO_LOCATION: u32 = 30;
@@ -260,7 +290,9 @@ const DECO_DESCRIPTOR_SET: u32 = 34;
 const DECO_OFFSET: u32 = 35;
 const DECO_NO_CONTRACTION: u32 = 42;
 const BUILTIN_FRAG_COORD: u32 = 15;
+const GLSL_FABS: u32 = 4;
 const GLSL_FLOOR: u32 = 8;
+const GLSL_SQRT: u32 = 31;
 const GLSL_FMIN: u32 = 37;
 const GLSL_FMAX: u32 = 40;
 
@@ -280,6 +312,8 @@ struct Gen<'a> {
     color_in: Option<u32>,
     texcoords: [Option<u32>; 3],
     frag_coord: Option<u32>,
+    lut: u32,
+    light: Option<[Rgba; 2]>,
 }
 
 impl<'a> Gen<'a> {
@@ -303,6 +337,8 @@ impl<'a> Gen<'a> {
             color_in: None,
             texcoords: [None; 3],
             frag_coord: None,
+            lut: 0,
+            light: None,
         };
         g.buf = g.buffer();
         g
@@ -491,9 +527,64 @@ impl<'a> Gen<'a> {
         Ok(self.unorm4(comps))
     }
 
+    fn lut_buffer(&mut self) -> u32 {
+        if self.lut != 0 {
+            return self.lut;
+        }
+        let v4 = self.m.t_vec(self.u32t, 4);
+        let lenc = self.m.c_u32(light::LUT_LEN);
+        let arr = self.m.id();
+        inst(&mut self.m.types, op::TYPE_ARRAY, &[arr, v4, lenc]);
+        self.m.deco(arr, DECO_ARRAY_STRIDE, &[16]);
+        let st = self.m.t_struct_unique(&[arr]);
+        self.m.deco(st, DECO_BLOCK, &[]);
+        self.m.member_deco(st, 0, DECO_OFFSET, &[0]);
+        self.m.member_deco(st, 0, DECO_NON_WRITABLE, &[]);
+        let pt = self.m.t_ptr(STORAGE_BUFFER, st);
+        let v = self.m.global(pt, STORAGE_BUFFER);
+        self.m.deco(v, DECO_DESCRIPTOR_SET, &[0]);
+        self.m.deco(v, DECO_BINDING, &[LUT_BINDING]);
+        self.interface.push(v);
+        self.lut = v;
+        v
+    }
+
+    /// The lighting's fragment primary and secondary colours.
+    fn lit(&mut self) -> Result<[Rgba; 2], Unsupported> {
+        if let Some(l) = self.light {
+            return Ok(l);
+        }
+        let c = self.c.light;
+        let (p, s) = light::lighting(self, &c, DATA_LUT)?;
+        let l = [p.map(|x| self.unorm8(x)), s.map(|x| self.unorm8(x))];
+        self.light = Some(l);
+        Ok(l)
+    }
+
+    fn input_vec(&mut self, loc: u32, n: u32) -> Vec<u32> {
+        let var = self.input(loc);
+        (0..n)
+            .map(|c| self.vec_comp(var, STORAGE_INPUT, c))
+            .collect()
+    }
+
+    fn kat_floats(&mut self, e: u32, n: u32) -> Vec<u32> {
+        (0..n)
+            .map(|c| {
+                let w = self.word(e, c);
+                self.m.emit(op::BITCAST, self.f32t, &[w])
+            })
+            .collect()
+    }
+
     /// The colour of input source `id` (0..6).
     fn input_src(&mut self, id: u8) -> Result<Rgba, Unsupported> {
         if let Some(v) = self.srcs[id as usize] {
+            return Ok(v);
+        }
+        if self.c.lighting && matches!(id, src::FRAG_PRIMARY | src::FRAG_SECONDARY) {
+            let v = self.lit()?[usize::from(id - src::FRAG_PRIMARY)];
+            self.srcs[id as usize] = Some(v);
             return Ok(v);
         }
         let v = if self.kat {
@@ -513,12 +604,7 @@ impl<'a> Gen<'a> {
                     let comps = [0, 1, 2, 3].map(|c| self.vec_comp(var, STORAGE_INPUT, c));
                     self.unorm4(comps)
                 }
-                src::FRAG_PRIMARY | src::FRAG_SECONDARY => {
-                    if self.c.lighting {
-                        return Err(Unsupported("fragment lighting".into()));
-                    }
-                    self.zero4()
-                }
+                src::FRAG_PRIMARY | src::FRAG_SECONDARY => self.zero4(),
                 _ => {
                     let unit = u32::from(id - src::TEX0);
                     if self.c.tex_enabled[unit as usize] {
@@ -806,6 +892,11 @@ impl<'a> Gen<'a> {
         if self.c.fog() == 7 {
             return Err(Unsupported("gas (fog mode 7)".into()));
         }
+        if self.kat && self.c.lighting {
+            let l = self.lit()?;
+            self.store4(KAT_OUT_LIGHT, l[0]);
+            self.store4(KAT_OUT_LIGHT + 1, l[1]);
+        }
         let mut buf = [0, 1, 2, 3].map(|c| self.data(DATA_BUFFER, c));
         let mut prev = self.zero4();
         for i in 0..6 {
@@ -835,6 +926,116 @@ impl<'a> Gen<'a> {
         };
         let pass = self.c.alpha_test.map(|f| self.alpha_pass(f, color[3]));
         Ok((color, pass, fogf))
+    }
+}
+
+impl Ar for Gen<'_> {
+    type V = u32;
+    fn k(&mut self, v: f32) -> u32 {
+        self.cf(v)
+    }
+    fn add(&mut self, a: u32, b: u32) -> u32 {
+        self.f2(op::F_ADD, a, b)
+    }
+    fn sub(&mut self, a: u32, b: u32) -> u32 {
+        self.f2(op::F_SUB, a, b)
+    }
+    fn mul(&mut self, a: u32, b: u32) -> u32 {
+        self.f2(op::F_MUL, a, b)
+    }
+    fn div(&mut self, a: u32, b: u32) -> u32 {
+        self.f2(op::F_DIV, a, b)
+    }
+    fn sqrt(&mut self, a: u32) -> u32 {
+        self.ext(self.f32t, GLSL_SQRT, &[a])
+    }
+    fn floor(&mut self, a: u32) -> u32 {
+        self.ext(self.f32t, GLSL_FLOOR, &[a])
+    }
+    fn min(&mut self, a: u32, b: u32) -> u32 {
+        self.ext(self.f32t, GLSL_FMIN, &[a, b])
+    }
+    fn max(&mut self, a: u32, b: u32) -> u32 {
+        self.ext(self.f32t, GLSL_FMAX, &[a, b])
+    }
+    fn abs(&mut self, a: u32) -> u32 {
+        self.ext(self.f32t, GLSL_FABS, &[a])
+    }
+    fn pos(&mut self, c: u32, a: u32, b: u32) -> u32 {
+        let z = self.cf(0.0);
+        let t = self.m.emit(op::F_ORD_GREATER_THAN, self.boolt, &[c, z]);
+        self.m.emit(op::SELECT, self.f32t, &[t, a, b])
+    }
+    fn neg(&mut self, c: u32, a: u32, b: u32) -> u32 {
+        let z = self.cf(0.0);
+        let t = self.m.emit(op::F_ORD_LESS_THAN, self.boolt, &[c, z]);
+        self.m.emit(op::SELECT, self.f32t, &[t, a, b])
+    }
+    fn color(&mut self, e: u32, c: u32) -> u32 {
+        let w = self.data(e, c);
+        let f = self.m.emit(op::CONVERT_U_TO_F, self.f32t, &[w]);
+        let k = self.cf(1.0 / 255.0);
+        self.f2(op::F_MUL, f, k)
+    }
+    fn float(&mut self, e: u32, c: u32) -> u32 {
+        let w = self.data(e, c);
+        self.m.emit(op::BITCAST, self.f32t, &[w])
+    }
+    fn lut(&mut self, t: u32, index: u32) -> (u32, u32) {
+        let i = self.m.emit(op::CONVERT_F_TO_U, self.u32t, &[index]);
+        let w = self.uk(op::I_ADD, i, t - 4 * DATA_LUT);
+        let el = self.uk(op::SHIFT_RIGHT_LOGICAL, w, 2);
+        let comp = self.uk(op::BITWISE_AND, w, 3);
+        let word = if self.kat {
+            let el = self.uk(op::I_ADD, el, KAT_DATA + DATA_LUT);
+            let p = self.ptr(el, comp);
+            self.m.emit(op::LOAD, self.u32t, &[p])
+        } else {
+            let var = self.lut_buffer();
+            let pt = self.m.t_ptr(STORAGE_BUFFER, self.u32t);
+            let z = self.cu(0);
+            let p = self.m.emit(op::ACCESS_CHAIN, pt, &[var, z, el, comp]);
+            self.m.emit(op::LOAD, self.u32t, &[p])
+        };
+        let v = self.uk(op::BITWISE_AND, word, 0xfff);
+        let v = self.m.emit(op::CONVERT_U_TO_F, self.f32t, &[v]);
+        let k = self.cf(1.0 / 4096.0);
+        let v = self.f2(op::F_MUL, v, k);
+        let d = self.uk(op::SHIFT_RIGHT_LOGICAL, word, 12);
+        let d = self.uk(op::BITWISE_AND, d, 0x7ff);
+        let d = self.m.emit(op::CONVERT_U_TO_F, self.f32t, &[d]);
+        let k = self.cf(1.0 / 2048.0);
+        let d = self.f2(op::F_MUL, d, k);
+        let nd = self.m.emit(op::F_NEGATE, self.f32t, &[d]);
+        let s = self.uk(op::SHIFT_RIGHT_LOGICAL, word, 23);
+        let s = self.uk(op::BITWISE_AND, s, 1);
+        let s = self.bk(op::I_NOT_EQUAL, s, 0);
+        let d = self.m.emit(op::SELECT, self.f32t, &[s, nd, d]);
+        (v, d)
+    }
+    fn quat(&mut self) -> [u32; 4] {
+        let v = if self.kat {
+            self.kat_floats(KAT_IN_QUAT, 4)
+        } else {
+            self.input_vec(LOC_QUAT, 4)
+        };
+        [v[0], v[1], v[2], v[3]]
+    }
+    fn view(&mut self) -> [u32; 3] {
+        let v = if self.kat {
+            self.kat_floats(KAT_IN_VIEW, 3)
+        } else {
+            self.input_vec(LOC_VIEW, 3)
+        };
+        [v[0], v[1], v[2]]
+    }
+    fn tex(&mut self, u: u8) -> Result<[u32; 4], Unsupported> {
+        let v = self.input_src(src::TEX0 + (u & 3))?;
+        let k = self.cf(1.0 / 255.0);
+        Ok(v.map(|x| {
+            let f = self.m.emit(op::CONVERT_U_TO_F, self.f32t, &[x]);
+            self.f2(op::F_MUL, f, k)
+        }))
     }
 }
 
@@ -916,11 +1117,15 @@ pub fn kat(c: &Config) -> Result<Vec<u32>, Unsupported> {
 }
 
 /// What one fragment starts from: the primary colour, the fragment primary
-/// and secondary colours, textures 0-3, and the fog depth.
+/// and secondary colours (read without lighting), textures 0-3, the fog
+/// depth, and the interpolated normal quaternion (x, y, z, w) and view
+/// vector.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Inputs {
     pub colors: [[u8; 4]; 7],
     pub depth: f32,
+    pub quat: [f32; 4],
+    pub view: [f32; 3],
 }
 
 /// What [`eval`] gives.
@@ -931,6 +1136,9 @@ pub struct Outputs {
     pub fog: u8,
     pub stages: [[u8; 4]; 6],
     pub buffers: [[u8; 4]; 6],
+    /// The lighting's fragment primary and secondary colours (zero without
+    /// lighting).
+    pub light: [[u8; 4]; 2],
 }
 
 fn rgb_operand(o: u8, v: [i32; 4]) -> [i32; 3] {
@@ -1008,6 +1216,21 @@ pub fn eval(c: &Config, data: &[u32], inp: &Inputs) -> Outputs {
     let mut buf = [0, 1, 2, 3].map(|k| d(DATA_BUFFER, k));
     let mut prev = [0; 4];
     let mut o = Outputs::default();
+    let mut inp = *inp;
+    if c.lighting {
+        let mut h = light::Host {
+            data,
+            quat: inp.quat,
+            view: inp.view,
+            tex: [inp.colors[3], inp.colors[4], inp.colors[5], inp.colors[6]],
+        };
+        if let Ok((p, s)) = light::lighting(&mut h, &c.light, DATA_LUT) {
+            o.light = [p.map(|x| unorm8(x) as u8), s.map(|x| unorm8(x) as u8)];
+            inp.colors[1] = o.light[0];
+            inp.colors[2] = o.light[1];
+        }
+    }
+    let inp = &inp;
     for i in 0..6 {
         let s = c.stages[i];
         let source = |id: u8, third: u8| -> [i32; 4] {
