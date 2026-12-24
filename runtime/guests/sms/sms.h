@@ -128,7 +128,7 @@ enum {
 
 /**
  * @brief Bits of a ColecoVision input mask, for controller 1. The stick uses the SMS_BUTTON_UP, DOWN, LEFT and RIGHT
- * bits; the keypad bits sit above the 8 bits an input script carries.
+ * bits; the keypad bits sit above the 8 bits of the other consoles.
  */
 enum {
     /** @brief The left fire button, read in joystick mode. */
@@ -147,7 +147,17 @@ enum {
     SMS_CV_KEY_9 = 1u << 17,
     SMS_CV_KEY_STAR = 1u << 18,
     SMS_CV_KEY_POUND = 1u << 19,
+    /** @brief Controller 2's stick and fire buttons, in the order and meaning of controller 1's SMS_BUTTON_UP to SMS_BUTTON_2 shifted up by SMS_CV_P2_SHIFT. */
+    SMS_CV_P2_UP = 1u << 20,
+    SMS_CV_P2_DOWN = 1u << 21,
+    SMS_CV_P2_LEFT = 1u << 22,
+    SMS_CV_P2_RIGHT = 1u << 23,
+    SMS_CV_P2_FIRE_LEFT = 1u << 24,
+    SMS_CV_P2_FIRE_RIGHT = 1u << 25,
 };
+
+/** @brief The shift from controller 1's stick and fire bits to controller 2's. */
+#define SMS_CV_P2_SHIFT 20u
 
 /** @brief The CPU's T-states before the VDP work of a count is visible: the clock steps of ares. */
 typedef struct sms_clock {
@@ -220,6 +230,8 @@ typedef struct sms {
     /** @brief The I/O control port (0x3F): TR and TH directions and levels of each controller port. */
     bool tr_dir[2], th_dir[2], tr_level[2], th_level[2];
     sms_pad pad;
+    /** @brief The direction latches of ColecoVision controller 2. */
+    sms_pad pad2;
     /** @brief The Game Gear's serial and parallel port registers. */
     uint8_t gg_parallel, gg_direction, gg_transmit, gg_receive, gg_serial;
     bool gg_nmi_enable;
@@ -228,7 +240,7 @@ typedef struct sms {
     uint32_t buttons;
     bool start_value, reset_value;
     /** @brief The input script: the mask of frame n is inputs[n]; frames past the end use the last one. */
-    const uint8_t *inputs;
+    const uint32_t *inputs;
     size_t input_count;
     /** @brief With no input script: read at power on and at each frame edge. */
     sms_input_fn *input;

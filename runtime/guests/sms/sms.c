@@ -586,7 +586,7 @@ static uint8_t gg_line(const sms *m, unsigned bit)
 }
 
 /** @brief A ColecoVision controller: the keypad (and the right fire button) or the stick (and the left one). */
-static uint8_t cv_pad(sms *m, uint32_t b, bool latch)
+static uint8_t cv_pad(sms *m, sms_pad *pad, uint32_t b)
 {
     static const struct {
         uint32_t key;
@@ -594,8 +594,6 @@ static uint8_t cv_pad(sms *m, uint32_t b, bool latch)
     } keys[12] = {{SMS_CV_KEY_1, 0xD}, {SMS_CV_KEY_2, 0x7}, {SMS_CV_KEY_3, 0xC}, {SMS_CV_KEY_4, 0x2},
                   {SMS_CV_KEY_5, 0x3}, {SMS_CV_KEY_6, 0xE}, {SMS_CV_KEY_7, 0x5}, {SMS_CV_KEY_8, 0x1},
                   {SMS_CV_KEY_9, 0xB}, {SMS_CV_KEY_STAR, 0x9}, {SMS_CV_KEY_0, 0xA}, {SMS_CV_KEY_POUND, 0x6}};
-    sms_pad idle = {0};
-    sms_pad *pad = latch ? &m->pad : &idle;
     pad_latch(pad, b);
     uint8_t data = 0x7F;
     if (!m->cv_joystick) {
@@ -627,7 +625,8 @@ static uint8_t cv_in(sms *m, uint8_t p, uint64_t now)
     }
     if (p >= 0xE0) {
         sms_catch_up(m, now);
-        return (p >> 1) & 1u ? cv_pad(m, 0, false) : cv_pad(m, m->buttons, true);
+        return (p >> 1) & 1u ? cv_pad(m, &m->pad2, (m->buttons >> SMS_CV_P2_SHIFT) & 0x3Fu)
+                             : cv_pad(m, &m->pad, m->buttons);
     }
     return 0xFF;
 }

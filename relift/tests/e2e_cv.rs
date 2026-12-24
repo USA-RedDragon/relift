@@ -17,7 +17,10 @@
 //! relift ships, lifted by discovery alone: with its `55 AA` header the
 //! BIOS starts it at once, with `AA 55` after the BIOS's title screen,
 //! which the fire button held at frame 150 ends. The frame CRCs and RAM
-//! hashes are again those of ares with the same BIOS image and input. Skipped with a note when clang is not on `PATH`.
+//! hashes are again those of ares with the same BIOS image and input. A
+//! further cartridge reads the keypad and controller 2; its input script
+//! names the buttons as the oracle's does and ares gives the same numbers.
+//! Skipped with a note when clang is not on `PATH`.
 
 mod tiny;
 
@@ -81,6 +84,23 @@ const MEGA: &[(usize, &str)] = &[
     (0x8000, "3A1170 3C 321170 C9"),
 ];
 
+/// The NMI handler of the keypad cartridge: as the main cartridge's, and
+/// controller 2's stick read as well, into 0x7006.
+const KEYPAD: &[(usize, &str)] = &[(
+    0x0040,
+    "F5 DBBF 320070 3A0170 3C 320170 D3C0 DBFC 320270 DBFF 320670 D380 DBFC 320470 DBFE 320570 F1 ED45",
+)];
+
+/// The input script of the keypad cartridge, in the oracle's own form
+/// (`frame button hold`, keys as `k0` to `k9`, `kstar` and `kpound`): every
+/// key alone, two keys together, both fire buttons, controller 2's stick and
+/// a held key across several frames.
+const KEYPAD_INPUT: &str = "\
+60 k1 6\n70 k2 6\n80 k3 6\n90 k4 6\n100 k5 6\n110 k6 6\n120 k7 6\n130 k8 6\n\
+140 k9 6\n150 kstar 6\n160 k0 6\n170 kpound 6\n180 k3 8\n180 k9 8\n\
+200 fire2 6\n210 fire 6\n220 p2.up 6\n220 p2.fire 6\n230 p2.left 6\n\
+230 p2.down 6\n240 left 6\n240 up 6\n250 k5 20\n";
+
 /// The joystick and fire buttons held at some frames, as the oracle's
 /// `input.tsv` (frame and mask): right, then fire and up, then left and the
 /// right fire button.
@@ -115,6 +135,15 @@ fn cart() -> Vec<u8> {
         x ^= x >> 17;
         x ^= x << 5;
         *b = x as u8;
+    }
+    rom
+}
+
+fn keypad_cart() -> Vec<u8> {
+    let mut rom = cart();
+    for (at, h) in KEYPAD {
+        let b = hex(h);
+        rom[*at..*at + b.len()].copy_from_slice(&b);
     }
     rom
 }
@@ -190,6 +219,26 @@ fn run(
         ),
     };
     assert!(stderr.contains(&named), "{stderr}");
+    if matches!(bios, Bios::Test) {
+        let toml = std::fs::read_to_string(&manifest).expect("relift.toml");
+        let want = relift_nds_formats::checksum::hex(&relift_switch_formats::sha256(&self::bios()));
+        assert!(
+            toml.contains(&format!("bios = \"bios.bin\"\nbios_sha256 = \"{want}\"")),
+            "{toml}"
+        );
+        let copy = root.join("cache/projects/sample/import/bios.bin");
+        assert_eq!(
+            std::fs::read(&copy).expect("the imported BIOS"),
+            self::bios()
+        );
+        std::fs::remove_file(project.join("bios.bin")).expect("the original goes");
+        let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
     let exe = root.join("cache/projects/sample/build/host/sample");
     let out = relift_proc::command(&exe)
         .arg("--relift-info")
@@ -351,6 +400,48 @@ fn the_shipped_colecojam_bios_shows_its_title_before_an_aa55_cartridge() {
             ("179", "09993aa0", "af965bdc"),
             ("239", "1bbf920e", "82d4284f"),
             ("599", "a31e0196", "adb00083"),
+        ],
+    );
+}
+
+#[test]
+fn a_named_button_script_of_keypad_presses_matches_ares_on_the_default_bios() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let (log, ram_log, info) = run(
+        "keypad",
+        &keypad_cart(),
+        300,
+        Some(KEYPAD_INPUT),
+        &Bios::Default,
+    );
+    check_default(
+        &log,
+        &ram_log,
+        &info,
+        &[
+            ("65", "5bb0dfa4", "c1513141"),
+            ("75", "d9d2f4f3", "74d766aa"),
+            ("85", "111ab9b7", "fe438d0f"),
+            ("95", "2f390ccf", "b93ea023"),
+            ("105", "90085c3c", "13aaec34"),
+            ("115", "5fd313ce", "1e5bb5bf"),
+            ("125", "409d14b0", "f3b3327a"),
+            ("135", "a31e0196", "1a79b5dd"),
+            ("145", "a31e0196", "35c921dd"),
+            ("155", "a31e0196", "33f6f0f5"),
+            ("165", "a31e0196", "5ba134f4"),
+            ("175", "a31e0196", "6a66914e"),
+            ("185", "a31e0196", "ca8bb01b"),
+            ("205", "b21cc470", "f5e4b39e"),
+            ("215", "b21cc470", "c7d638fc"),
+            ("225", "b21cc470", "7053e13b"),
+            ("235", "b21cc470", "c7dbbc20"),
+            ("245", "b21cc470", "ce089183"),
+            ("255", "6667123b", "1079d8e4"),
+            ("268", "3ea92ad4", "edfa2396"),
         ],
     );
 }

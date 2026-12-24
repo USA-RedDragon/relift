@@ -183,7 +183,7 @@ TEST(machine_game_gear_start_reads_through_port_0)
 TEST(machine_pause_raises_the_nmi_at_the_frame_edge_it_is_first_held)
 {
     boot(SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000);
-    static const uint8_t inputs[3] = {0, SMS_BUTTON_START, SMS_BUTTON_START};
+    static const uint32_t inputs[3] = {0, SMS_BUTTON_START, SMS_BUTTON_START};
     m.inputs = inputs;
     m.input_count = 3;
     uint64_t frame = sms_cycle_of(&m, 240u * SMS_VDP_LINE);

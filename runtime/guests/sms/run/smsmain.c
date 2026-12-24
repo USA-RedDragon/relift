@@ -35,8 +35,13 @@
 
 typedef struct input_event {
     uint64_t frame;
-    uint8_t mask;
+    uint32_t mask;
 } input_event;
+
+typedef struct press {
+    uint64_t frame, hold;
+    uint32_t bit;
+} press;
 
 typedef struct host {
     const rl_sms_program *p;
@@ -59,6 +64,9 @@ typedef struct host {
     input_event *inputs;
     size_t input_count, input_cap;
     uint64_t input_end, input_frame;
+    press *presses;
+    size_t press_count, press_cap;
+    bool cv;
     rl_pacing_frame_clock frame_clock;
     bool quit;
     uint16_t px[SMS_VDP_W * SMS_VDP_H];
@@ -155,14 +163,25 @@ extern const rl_port_decl rl_gg_ports[];
 extern const uint32_t rl_gg_ports_count;
 extern const rl_port_decl rl_sg1000_ports[];
 extern const uint32_t rl_sg1000_ports_count;
+extern const rl_port_decl rl_cv_ports[];
+extern const uint32_t rl_cv_ports_count;
 
-/** @brief The controls of p1 in the order of the SMS_BUTTON_* bits; the console's start or pause, and reset. */
 static const char *const button_names[8] = {"up", "down", "left", "right", "1", "2", NULL, "reset"};
 
+const char *sms_pad_control(sms_system system, const char *start, unsigned bit)
+{
+    if (system != SMS_SYSTEM_CV)
+        return bit < 8 ? (bit == 6 ? start : button_names[bit]) : NULL;
+    static const char *const names[20] = {"up", "down", "left", "right", "fire", "fire2", NULL, NULL, "k0", "k1",
+                                          "k2", "k3", "k4", "k5", "k6", "k7", "k8", "k9", "kstar", "kpound"};
+    return bit < 20 ? names[bit] : NULL;
+}
+
 typedef struct pad {
-    rl_control_ref ref[8];
+    rl_control_ref ref[SMS_PAD_CONTROLS];
     bool resolved;
     const char *start;
+    sms_system system;
 } pad;
 
 static uint32_t read_pad(void *user)
@@ -170,13 +189,13 @@ static uint32_t read_pad(void *user)
     pad *p = user;
     if (!p->resolved) {
         p->resolved = true;
-        for (unsigned i = 0; i < 8; i++) {
-            const char *n = i == 6 ? p->start : button_names[i];
+        for (unsigned i = 0; i < SMS_PAD_CONTROLS; i++) {
+            const char *n = sms_pad_control(p->system, p->start, i);
             p->ref[i] = n ? rl_ports_find("p1", n) : RL_PORT_NONE;
         }
     }
     uint32_t mask = 0;
-    for (unsigned i = 0; i < 8; i++)
+    for (unsigned i = 0; i < SMS_PAD_CONTROLS; i++)
         if (p->ref[i] != RL_PORT_NONE && rl_ports_read(p->ref[i]) >= 0.5f)
             mask |= 1u << i;
     return mask;
@@ -321,7 +340,7 @@ static bool frame_arg(const char *option, const char *value, uint64_t *result)
     return true;
 }
 
-static uint8_t input_at(const host *H, uint64_t frame)
+static uint32_t input_at(const host *H, uint64_t frame)
 {
     size_t lo = 0, hi = H->input_count;
     while (lo < hi) {
@@ -334,7 +353,7 @@ static uint8_t input_at(const host *H, uint64_t frame)
     return lo ? H->inputs[lo - 1].mask : 0;
 }
 
-static bool input_set(host *H, uint64_t frame, uint8_t mask)
+static bool input_set(host *H, uint64_t frame, uint32_t mask)
 {
     size_t lo = 0, hi = H->input_count;
     while (lo < hi) {
@@ -367,7 +386,7 @@ static bool input_set(host *H, uint64_t frame, uint8_t mask)
 static uint32_t read_script(void *user)
 {
     host *H = user;
-    uint8_t value = input_at(H, H->input_frame);
+    uint32_t value = input_at(H, H->input_frame);
     if (H->input_frame != UINT64_MAX)
         H->input_frame++;
     return value;
@@ -403,7 +422,111 @@ static int input_line(FILE *f, char **line, size_t *cap, size_t *length)
     return 1;
 }
 
-/** @brief Reads an input script: lines of a frame number and a hex mask; frames with no line keep the mask before. */
+static const struct {
+    const char *name;
+    uint32_t bit;
+} cv_buttons[] = {
+    {"up", SMS_BUTTON_UP},          {"down", SMS_BUTTON_DOWN},        {"left", SMS_BUTTON_LEFT},
+    {"right", SMS_BUTTON_RIGHT},    {"fire", SMS_CV_FIRE_LEFT},       {"a", SMS_CV_FIRE_LEFT},
+    {"fire2", SMS_CV_FIRE_RIGHT},   {"b", SMS_CV_FIRE_RIGHT},         {"k0", SMS_CV_KEY_0},
+    {"k1", SMS_CV_KEY_1},           {"k2", SMS_CV_KEY_2},             {"k3", SMS_CV_KEY_3},
+    {"k4", SMS_CV_KEY_4},           {"k5", SMS_CV_KEY_5},             {"k6", SMS_CV_KEY_6},
+    {"k7", SMS_CV_KEY_7},           {"k8", SMS_CV_KEY_8},             {"k9", SMS_CV_KEY_9},
+    {"kstar", SMS_CV_KEY_STAR},     {"kpound", SMS_CV_KEY_POUND},     {"p2.up", SMS_CV_P2_UP},
+    {"p2.down", SMS_CV_P2_DOWN},    {"p2.left", SMS_CV_P2_LEFT},      {"p2.right", SMS_CV_P2_RIGHT},
+    {"p2.fire", SMS_CV_P2_FIRE_LEFT}, {"p2.a", SMS_CV_P2_FIRE_LEFT},  {"p2.fire2", SMS_CV_P2_FIRE_RIGHT},
+    {"p2.b", SMS_CV_P2_FIRE_RIGHT},
+};
+
+static bool press_add(host *H, uint64_t frame, uint64_t hold, uint32_t bit)
+{
+    if (H->press_count == H->press_cap) {
+        size_t cap = H->press_cap ? H->press_cap * 2 : 16;
+        if (cap < H->press_cap || cap > SIZE_MAX / sizeof *H->presses)
+            return false;
+        press *grown = realloc(H->presses, cap * sizeof *grown);
+        if (!grown)
+            return false;
+        H->presses = grown;
+        H->press_cap = cap;
+    }
+    H->presses[H->press_count++] = (press){.frame = frame, .hold = hold, .bit = bit};
+    return true;
+}
+
+/**
+ * @brief Reads the rest of a ColecoVision script line after its frame: a button name and an optional hold in frames
+ * (the ares oracle's form), when the line has a name that is not a hex mask or a hold. Returns 1 for a named
+ * press, 0 for a hex mask line, -1 for an error.
+ */
+static int input_named(const char *path, size_t line_number, const char *rest, uint64_t *hold, uint32_t *bit)
+{
+    const char *word = rest, *end = rest;
+    while (*end && !isspace((unsigned char)*end) && *end != '#')
+        end++;
+    size_t length = (size_t)(end - word);
+    const char *after = end;
+    while (isspace((unsigned char)*after))
+        after++;
+    bool hexword = length > 0;
+    for (size_t i = 0; i < length; i++)
+        hexword = hexword && (isxdigit((unsigned char)word[i]) || (i == 0 && (word[i] == '+' || word[i] == '-')));
+    if (hexword && (!*after || *after == '#'))
+        return 0;
+    char name[16];
+    if (length == 0 || length >= sizeof name) {
+        fprintf(stderr, "relift-sms: %s:%zu: unknown button\n", path, line_number);
+        return -1;
+    }
+    for (size_t i = 0; i < length; i++)
+        name[i] = (char)tolower((unsigned char)word[i]);
+    name[length] = 0;
+    *bit = 0;
+    for (size_t i = 0; i < sizeof cv_buttons / sizeof cv_buttons[0]; i++)
+        if (!strcmp(name, cv_buttons[i].name))
+            *bit = cv_buttons[i].bit;
+    if (!*bit) {
+        fprintf(stderr, "relift-sms: %s:%zu: unknown button %s\n", path, line_number, name);
+        return -1;
+    }
+    *hold = 4;
+    if (*after && *after != '#') {
+        char *stop;
+        errno = 0;
+        unsigned long long value = strtoull(after, &stop, 10);
+        while (isspace((unsigned char)*stop))
+            stop++;
+        if (!isdigit((unsigned char)*after) || errno == ERANGE || value == 0 || (*stop && *stop != '#')) {
+            fprintf(stderr, "relift-sms: %s:%zu: invalid hold\n", path, line_number);
+            return -1;
+        }
+        *hold = value;
+    }
+    return 1;
+}
+
+/** @brief Turns the named presses into events: from each frame where a press starts or ends, the union of the presses held. */
+static bool presses_apply(host *H)
+{
+    for (size_t i = 0; i < H->press_count; i++) {
+        uint64_t edges[2] = {H->presses[i].frame, H->presses[i].frame + H->presses[i].hold};
+        for (unsigned e = 0; e < 2; e++) {
+            uint32_t mask = 0;
+            for (size_t j = 0; j < H->press_count; j++) {
+                const press *q = &H->presses[j];
+                if (edges[e] >= q->frame && edges[e] - q->frame < q->hold)
+                    mask |= q->bit;
+            }
+            if (!input_set(H, edges[e], mask))
+                return false;
+            if (edges[e] > H->input_end)
+                H->input_end = edges[e];
+        }
+    }
+    return true;
+}
+
+/** @brief Reads an input script: lines of a frame number and a hex mask; frames with no line keep the mask before. A ColecoVision script may instead have lines of a frame, a button name and a hold in frames. */
 static int read_inputs(host *H, const char *path)
 {
     FILE *f = fopen(path, "r");
@@ -441,6 +564,24 @@ static int read_inputs(host *H, const char *path)
         }
         while (isspace((unsigned char)*end))
             end++;
+        if (H->cv) {
+            uint64_t named_hold = 0;
+            uint32_t named_bit = 0;
+            int named = input_named(path, line_number, end, &named_hold, &named_bit);
+            if (named < 0) {
+                free(line);
+                fclose(f);
+                return -1;
+            }
+            if (named > 0) {
+                if (!press_add(H, frame, named_hold, named_bit)) {
+                    free(line);
+                    fclose(f);
+                    return -1;
+                }
+                continue;
+            }
+        }
         bool negative = *end == '-';
         if (*end == '+' || *end == '-')
             end++;
@@ -460,14 +601,26 @@ static int read_inputs(host *H, const char *path)
         }
         unsigned mask = negative ? 0u - (unsigned)value : (unsigned)value;
         bool restore = H->input_count && frame < H->input_end;
-        uint8_t next = restore ? input_at(H, frame + 1) : 0;
-        if (!input_set(H, frame, (uint8_t)mask) || (restore && !input_set(H, frame + 1, next))) {
+        uint32_t next = restore ? input_at(H, frame + 1) : 0;
+        if (!H->cv)
+            mask = (uint8_t)mask;
+        if (!input_set(H, frame, mask) || (restore && !input_set(H, frame + 1, next))) {
             free(line);
             fclose(f);
             return -1;
         }
         if (frame > H->input_end)
             H->input_end = frame;
+    }
+    if (result >= 0 && H->press_count) {
+        bool mixed = H->input_count != 0;
+        if (mixed || !presses_apply(H)) {
+            if (mixed)
+                fprintf(stderr, "relift-sms: %s: named buttons and hex masks cannot share a script\n", path);
+            free(line);
+            fclose(f);
+            return -1;
+        }
     }
     if (result < 0)
         fprintf(stderr, "relift-sms: %s:%zu: input read error: %s\n", path, line_number + 1, strerror(errno));
@@ -481,6 +634,7 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
     static host H;
     memset(&H, 0, sizeof H);
     H.p = p;
+    H.cv = p->system == SMS_SYSTEM_CV;
     H.audio = true;
     H.audio_hash = 0xcbf29ce484222325ull;
     bool headless = false, no_save = false;
@@ -515,6 +669,7 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
             const char *value = arg_value(argc, argv, &i);
             if (!frame_arg(a, value, target)) {
                 free(H.inputs);
+                free(H.presses);
                 return 2;
             }
         } else if (!strcmp(a, "--input")) {
@@ -522,6 +677,7 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
             if (read_inputs(&H, path) != 0) {
                 fprintf(stderr, "relift-sms: cannot read %s\n", path);
                 free(H.inputs);
+                free(H.presses);
                 return 2;
             }
         } else if (!strcmp(a, "--frame-log"))
@@ -536,6 +692,7 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
             const char *value = arg_value(argc, argv, &i);
             if (!frame_arg(a, value, &H.insn_count)) {
                 free(H.inputs);
+                free(H.presses);
                 return 2;
             }
         } else if (!strcmp(a, "--png"))
@@ -593,13 +750,17 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
                 if (*files[j])
                     fclose(*files[j]);
             free(H.inputs);
+            free(H.presses);
             return 2;
         }
     }
     static pad P;
     bool gg = p->system == SMS_SYSTEM_GG;
     P.start = gg ? "start" : "pause";
-    if (sms_system_tms(p->system))
+    P.system = p->system;
+    if (p->system == SMS_SYSTEM_CV)
+        rl_ports_declare(rl_cv_ports, rl_cv_ports_count);
+    else if (sms_system_tms(p->system))
         rl_ports_declare(rl_sg1000_ports, rl_sg1000_ports_count);
     else
         rl_ports_declare(gg ? rl_gg_ports : rl_sms_ports, gg ? rl_gg_ports_count : rl_sms_ports_count);
@@ -635,5 +796,6 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
     if (H.ram_log)
         fclose(H.ram_log);
     free(H.inputs);
+    free(H.presses);
     return r;
 }

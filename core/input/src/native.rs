@@ -214,6 +214,44 @@ fn sega_pad(kind: &str, console: &[(&str, &str, &str)]) -> Port {
     .labeled("Player 1")
 }
 
+/// The ColecoVision controller: the stick, both fire buttons and the twelve keypad keys. The keypad is on the
+/// number keys, `-` is the star key and `=` the pound key; a gamepad reaches the keys games ask for most (1, 2, 3,
+/// 4, star and pound) on Start, Back, the face buttons and the shoulders.
+fn cv_pad() -> Port {
+    let rows: [(&str, &str, &str); 18] = [
+        ("fire", "Left fire button", "gamepad:south,key:z"),
+        ("fire2", "Right fire button", "gamepad:east,key:x"),
+        ("up", "Up", "gamepad:dpad_up,gamepad:left_y+,key:up"),
+        ("down", "Down", "gamepad:dpad_down,gamepad:left_y-,key:down"),
+        ("left", "Left", "gamepad:dpad_left,gamepad:left_x-,key:left"),
+        (
+            "right",
+            "Right",
+            "gamepad:dpad_right,gamepad:left_x+,key:right",
+        ),
+        ("k1", "Keypad 1", "gamepad:start,key:1"),
+        ("k2", "Keypad 2", "gamepad:back,key:2"),
+        ("k3", "Keypad 3", "gamepad:west,key:3"),
+        ("k4", "Keypad 4", "gamepad:north,key:4"),
+        ("k5", "Keypad 5", "key:5"),
+        ("k6", "Keypad 6", "key:6"),
+        ("k7", "Keypad 7", "key:7"),
+        ("k8", "Keypad 8", "key:8"),
+        ("k9", "Keypad 9", "key:9"),
+        ("kstar", "Keypad *", "gamepad:left_shoulder,key:minus"),
+        ("k0", "Keypad 0", "key:0"),
+        ("kpound", "Keypad #", "gamepad:right_shoulder,key:equals"),
+    ];
+    Port::new(
+        "p1",
+        "ColecoVision controller",
+        rows.iter()
+            .map(|(id, label, d)| Control::new(id, B).labeled(label).bound(d))
+            .collect(),
+    )
+    .labeled("Player 1")
+}
+
 const AB: &[(&str, &str, &str)] = &[
     ("a", "A", "gamepad:east,key:x"),
     ("b", "B", "gamepad:south,key:z"),
@@ -262,9 +300,10 @@ const N64_PAD: &[Row] = &[
 
 /// The platform's native ports. Platforms: `switch` (eight players, each a
 /// Pro Controller, plus touch), `gb`, `gbc`, `gba` (one pad), `nds` (one
-/// pad plus touch), `n64` (one controller), and `sms`, `gg` and `sg1000`
+/// pad plus touch), `n64` (one controller), and `sms`, `gg`, `sg1000` and `cv`
 /// (one pad with the console's own buttons: Pause and Reset on a Master
-/// System, Start on a Game Gear, Pause on an SG-1000).
+/// System, Start on a Game Gear, Pause on an SG-1000; the ColecoVision
+/// controller has a stick, two fire buttons and a twelve-key keypad).
 pub fn native_ports(platform: &str) -> Result<PortSet, Error> {
     let ports = match platform {
         "switch" => {
@@ -296,6 +335,7 @@ pub fn native_ports(platform: &str) -> Result<PortSet, Error> {
             "SG-1000 pad",
             &[("pause", "Pause", "gamepad:start,key:enter")],
         )],
+        "cv" => vec![cv_pad()],
         "n64" => vec![
             Port::new("p1", "Nintendo 64 controller", controls(&[N64_PAD], true))
                 .labeled("Player 1"),

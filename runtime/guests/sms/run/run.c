@@ -699,12 +699,12 @@ static battery_mount_result battery_mount(sms *m, const char *path, const size_t
     return ok ? BATTERY_LOADED : BATTERY_REJECTED;
 }
 
-int rl_sms_run(const rl_sms_program *p, const uint8_t *inputs, size_t input_count, rl_sms_frame_hook *hook, void *user)
+int rl_sms_run(const rl_sms_program *p, const uint32_t *inputs, size_t input_count, rl_sms_frame_hook *hook, void *user)
 {
     return sms_run_saved(p, inputs, input_count, hook, user, NULL, NULL);
 }
 
-int sms_run_saved(const rl_sms_program *p, const uint8_t *inputs, size_t input_count, rl_sms_frame_hook *hook,
+int sms_run_saved(const rl_sms_program *p, const uint32_t *inputs, size_t input_count, rl_sms_frame_hook *hook,
                   void *user, const char *save, const char *legacy_save)
 {
 #ifdef RL_CARTRIDGE

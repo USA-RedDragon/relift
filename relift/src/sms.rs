@@ -69,6 +69,9 @@ const EXTENSIONS: [&str; 6] = ["sms", "gg", "sg", "sc", "col", "cv"];
 /// The largest ColecoVision BIOS image: the 8 KiB at 0x0000.
 const BIOS_MAX: u64 = 0x2000;
 
+/// The name of a user's BIOS image in the import directory, beside the ROM.
+const BIOS_FILE: &str = "bios.bin";
+
 /// The largest image a cartridge parses from (the ROM and a copier header):
 /// a larger file is not read to check, so a many-GB game dump is not loaded
 /// into memory.
@@ -143,6 +146,7 @@ pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxEr
     );
     let manifest = Path::new("relift.toml");
     let wrote = crate::projectfile::write_stub(manifest, &text)?;
+    stage_named_bios(manifest, &out)?;
     ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
         " {title} ({} bytes, {}, {} mapper), into {}{}, {}",
         rom.len(),
@@ -182,6 +186,8 @@ struct Project {
 struct Bios {
     bytes: Vec<u8>,
     origin: BiosOrigin,
+    /// The SHA-256 to write to `game.bios_sha256`, when the project names a BIOS and has no pin yet.
+    record: Option<String>,
 }
 
 /// Where a build's BIOS came from.
@@ -220,15 +226,31 @@ impl Bios {
     }
 }
 
-/// The ColecoVision BIOS: the image `game.bios` names, read from the
-/// project directory, or else the one relift ships.
-fn read_bios(g: &toml::Value) -> Result<Bios, BoxError> {
+/// The SHA-256 of `bytes` in hex.
+fn sha_hex(bytes: &[u8]) -> String {
+    relift_nds_formats::checksum::hex(&relift_switch_formats::sha256(bytes))
+}
+
+/// The import directory the project's `relift.toml` names.
+fn game_import_dir(g: &toml::Value) -> Result<PathBuf, BoxError> {
+    Ok(g.get("import_dir")
+        .and_then(toml::Value::as_str)
+        .map(PathBuf::from)
+        .ok_or("relift.toml has no game.import_dir")?)
+}
+
+/// The ColecoVision BIOS: the image `game.bios` names, copied into the import
+/// directory (`dir`) as `bios.bin` like the game file and checked against
+/// `game.bios_sha256` when the project has one, or else the one relift ships.
+/// A project whose named file is gone builds from the copy.
+fn read_bios(g: &toml::Value, dir: &Path) -> Result<Bios, BoxError> {
     let Some(path) = g.get("bios") else {
         let image = relift_sms_formats::bios::default_image(System::Coleco)
             .ok_or("no default ColecoVision BIOS")?;
         return Ok(Bios {
             bytes: image.bytes.to_vec(),
             origin: BiosOrigin::Default(image),
+            record: None,
         });
     };
     let path = path
@@ -236,19 +258,97 @@ fn read_bios(g: &toml::Value) -> Result<Bios, BoxError> {
         .filter(|p| !p.is_empty())
         .ok_or("relift.toml: game.bios must be the nonempty path of a BIOS image")?;
     let path = Path::new(path);
-    if std::fs::metadata(path).is_ok_and(|m| m.len() > BIOS_MAX) {
-        return Err(format!(
-            "relift.toml: game.bios {} is larger than the 8 KiB BIOS",
-            path.display()
-        )
-        .into());
-    }
-    let bytes = std::fs::read(path)
-        .map_err(|e| format!("relift.toml: game.bios {}: {e}", path.display()))?;
+    let pin = g
+        .get("bios_sha256")
+        .map(|v| {
+            v.as_str()
+                .filter(|p| p.len() == 64 && p.bytes().all(|b| b.is_ascii_hexdigit()))
+                .ok_or("relift.toml: game.bios_sha256 must be 64 hex digits")
+        })
+        .transpose()?;
+    let staged = dir.join(BIOS_FILE);
+    let bytes = match std::fs::metadata(path) {
+        Ok(m) if m.len() > BIOS_MAX => {
+            return Err(format!(
+                "relift.toml: game.bios {} is larger than the 8 KiB BIOS",
+                path.display()
+            )
+            .into());
+        }
+        Ok(_) => {
+            let bytes = std::fs::read(path)
+                .map_err(|e| format!("relift.toml: game.bios {}: {e}", path.display()))?;
+            if pin.is_some_and(|p| !p.eq_ignore_ascii_case(&sha_hex(&bytes))) {
+                return Err(format!(
+                    "relift.toml: game.bios {} does not match game.bios_sha256",
+                    path.display()
+                )
+                .into());
+            }
+            std::fs::create_dir_all(dir)?;
+            relift_cache::write_if_changed(&staged, &bytes)?;
+            bytes
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && staged.is_file() => {
+            let bytes = std::fs::read(&staged).map_err(|e| format!("{}: {e}", staged.display()))?;
+            if pin.is_some_and(|p| !p.eq_ignore_ascii_case(&sha_hex(&bytes))) {
+                return Err(format!("{} does not match game.bios_sha256", staged.display()).into());
+            }
+            bytes
+        }
+        Err(e) => {
+            return Err(format!("relift.toml: game.bios {}: {e}", path.display()).into());
+        }
+    };
+    let record = pin.is_none().then(|| sha_hex(&bytes));
     Ok(Bios {
         bytes,
         origin: BiosOrigin::Project(path.to_path_buf()),
+        record,
     })
+}
+
+/// Writes `bios_sha256` under the `bios` line of `relift.toml`, so that the
+/// project pins the image it was built with. A project file that does not
+/// have the line itself (the key is in a local override) is left alone.
+fn record_bios_sha(manifest: &Path, sha: &str) -> Result<(), BoxError> {
+    let text = std::fs::read_to_string(manifest)?;
+    let mut out = String::with_capacity(text.len() + 80);
+    let mut done = false;
+    for line in text.split_inclusive('\n') {
+        out.push_str(line);
+        if !done && line.trim_start().starts_with("bios =") {
+            if !line.ends_with('\n') {
+                out.push('\n');
+            }
+            out.push_str(&format!("bios_sha256 = \"{sha}\"\n"));
+            done = true;
+        }
+    }
+    if done {
+        relift_cache::write_if_changed(manifest, out.as_bytes())?;
+    }
+    Ok(())
+}
+
+/// At import: a ColecoVision project whose `relift.toml` already names a
+/// `game.bios` has the image copied into the import directory and its
+/// SHA-256 pinned, as the build would.
+fn stage_named_bios(manifest: &Path, dir: &Path) -> Result<(), BoxError> {
+    let Ok(table) = crate::projectfile::merged(manifest) else {
+        return Ok(());
+    };
+    let Some(g) = table.get("game") else {
+        return Ok(());
+    };
+    if g.get("console").and_then(|v| v.as_str()) != Some("cv") || g.get("bios").is_none() {
+        return Ok(());
+    }
+    let bios = read_bios(g, dir)?;
+    if let Some(sha) = &bios.record {
+        record_bios_sha(manifest, sha)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn check_original() -> Result<(), BoxError> {
@@ -295,7 +395,7 @@ fn project() -> Result<Project, BoxError> {
         _ => program::Mapper::Sega,
     };
     let bios = matches!(console, Console::Cv)
-        .then(|| read_bios(g))
+        .then(|| read_bios(g, &game_import_dir(g)?))
         .transpose()?;
     Ok(Project {
         rom,
@@ -391,6 +491,9 @@ pub fn build(
     ui: &mut Ui,
 ) -> Result<Built, BoxError> {
     let p = project()?;
+    if let Some(sha) = p.bios.as_ref().and_then(|b| b.record.as_deref()) {
+        record_bios_sha(Path::new(crate::projectfile::FILE), sha)?;
+    }
     let (name, host_out) = crate::build::project_out(settings)?;
     let cross = target
         .map(|t| cross::Build::prepare(settings, t, &name, 0))
@@ -503,7 +606,8 @@ pub fn build(
     }
     let platform = match p.console {
         Console::Gg => "gg",
-        Console::Sg | Console::Cv => "sg1000",
+        Console::Sg => "sg1000",
+        Console::Cv => "cv",
         Console::Ms | Console::GgMs => "sms",
     };
     let ports = relift_input::native_ports(platform)?;
@@ -582,10 +686,86 @@ pub fn run(settings: &Settings, ui: &mut Ui) -> Result<i32, BoxError> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use relift_sms_formats::bios::{CBIOS_MSX1, COLECOJAM};
 
     fn hex(bytes: &[u8]) -> String {
         relift_nds_formats::checksum::hex(&relift_switch_formats::sha256(bytes))
+    }
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("relift-sms-bios-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        dir
+    }
+
+    #[test]
+    fn a_named_bios_is_copied_beside_the_game_and_survives_its_original() {
+        let dir = scratch("copy");
+        let image = dir.join("mine.bin");
+        relift_cache::write_if_changed(&image, &[0xC3u8, 0x00, 0x00]).expect("image");
+        let game: toml::Value =
+            toml::from_str(&format!("bios = {:?}", image.display().to_string())).expect("TOML");
+        let import = dir.join("import");
+        let bios = super::read_bios(&game, &import).expect("named BIOS");
+        assert_eq!(bios.bytes, [0xC3, 0x00, 0x00]);
+        assert_eq!(
+            bios.record.as_deref(),
+            Some(hex(&[0xC3, 0x00, 0x00]).as_str())
+        );
+        assert_eq!(
+            std::fs::read(import.join("bios.bin")).expect("copy"),
+            bios.bytes
+        );
+        std::fs::remove_file(&image).expect("remove");
+        let again = super::read_bios(&game, &import).expect("the copy");
+        assert_eq!(again.bytes, bios.bytes);
+        let pinned: toml::Value = toml::from_str(&format!(
+            "bios = {:?}\nbios_sha256 = {:?}",
+            image.display().to_string(),
+            hex(&[0xC3, 0x00, 0x00])
+        ))
+        .expect("TOML");
+        assert!(
+            super::read_bios(&pinned, &import)
+                .expect("pinned")
+                .record
+                .is_none()
+        );
+        let wrong: toml::Value = toml::from_str(&format!(
+            "bios = {:?}\nbios_sha256 = {:?}",
+            image.display().to_string(),
+            "0".repeat(64)
+        ))
+        .expect("TOML");
+        assert!(super::read_bios(&wrong, &import).is_err());
+        relift_cache::write_if_changed(&image, &[0u8; 0x2001]).expect("image");
+        assert!(super::read_bios(&game, &import).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_bios_pin_is_written_under_the_bios_line() {
+        let dir = scratch("pin");
+        let manifest = dir.join("relift.toml");
+        relift_cache::write_if_changed(
+            &manifest,
+            "[game]\nbios = \"a.bin\"\ntitle = \"t\"\n".as_bytes(),
+        )
+        .expect("file");
+        super::record_bios_sha(&manifest, &"ab".repeat(32)).expect("record");
+        let text = std::fs::read_to_string(&manifest).expect("read");
+        assert_eq!(
+            text,
+            format!(
+                "[game]\nbios = \"a.bin\"\nbios_sha256 = \"{}\"\ntitle = \"t\"\n",
+                "ab".repeat(32)
+            )
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -608,12 +788,12 @@ mod tests {
     #[test]
     fn a_cv_project_without_game_bios_takes_the_shipped_colecojam_bios() {
         let game: toml::Value = toml::from_str("rom = \"x\"").expect("TOML");
-        let bios = super::read_bios(&game).expect("the default BIOS");
+        let bios = super::read_bios(&game, Path::new("unused")).expect("the default BIOS");
         assert_eq!(bios.bytes, COLECOJAM.bytes);
         assert_eq!(bios.info()["origin"], "default");
         assert_eq!(bios.info()["sha256"], COLECOJAM.sha256);
         assert_eq!(bios.describe(), "ColecoJam BIOS 8a47fdc (MIT, default)");
         let empty: toml::Value = toml::from_str("bios = \"\"").expect("TOML");
-        assert!(super::read_bios(&empty).is_err());
+        assert!(super::read_bios(&empty, Path::new("unused")).is_err());
     }
 }

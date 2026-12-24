@@ -311,6 +311,7 @@ pub fn desktop_file(slug: &str, name: &str, platform: &str, game: bool) -> Strin
         "sms" => "Master System game",
         "gg" => "Game Gear game",
         "sg1000" => "SG-1000 game",
+        "cv" => "ColecoVision game",
         "linux" => "Program",
         _ => "Game",
     };

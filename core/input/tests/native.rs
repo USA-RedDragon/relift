@@ -108,6 +108,21 @@ fn handhelds_have_one_pad() {
         assert_eq!(s.ports()[0].controls.len(), controls, "{platform}");
         assert!(touchpad_port(platform).is_none(), "{platform}");
     }
+    let cv = native_ports("cv").unwrap();
+    assert_eq!(cv.ports().len(), 1);
+    let ids: Vec<&str> = cv.ports()[0]
+        .controls
+        .iter()
+        .map(|c| c.id.as_str())
+        .collect();
+    for want in [
+        "fire", "fire2", "up", "down", "left", "right", "k0", "k1", "k2", "k3", "k4", "k5", "k6",
+        "k7", "k8", "k9", "kstar", "kpound",
+    ] {
+        assert!(ids.contains(&want), "{want}");
+    }
+    assert_eq!(ids.len(), 18);
+    assert!(touchpad_port("cv").is_none());
     assert!(native_ports("ps1").is_err());
 }
 
@@ -160,6 +175,7 @@ fn generated_c_files_are_current() {
         ("sms", "rl_sms_ports"),
         ("gg", "rl_gg_ports"),
         ("sg1000", "rl_sg1000_ports"),
+        ("cv", "rl_cv_ports"),
     ] {
         let f = native_c_file(platform, symbol).unwrap();
         if sms.is_empty() {

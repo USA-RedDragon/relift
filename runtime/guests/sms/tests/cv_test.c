@@ -6,6 +6,15 @@
  */
 #include "runner.h"
 #include "sms.h"
+#include "smsmain.h"
+
+#include <relift/ports.h>
+#include <string.h>
+
+extern const rl_port_decl rl_cv_ports[];
+extern const uint32_t rl_cv_ports_count;
+extern const rl_port_decl rl_sms_ports[];
+extern const rl_port_decl rl_sg1000_ports[];
 
 static sms m;
 static uint8_t rom[0x20000];
@@ -105,6 +114,78 @@ TEST(cv_controllers_read_the_keypad_or_the_stick)
     sms_out(&m, 0x80, 0, 0);
     CHECK_EQ(sms_in(&m, 0xFC, 0), 0x7F);
     CHECK_EQ(sms_in(&m, 0x40, 0), 0xFF);
+}
+
+TEST(cv_controller_2_reads_its_own_stick_and_fire_buttons)
+{
+    cv_boot(SMS_MAPPER_SEGA, 0x8000);
+    sms_out(&m, 0xC0, 0, 0);
+    CHECK_EQ(sms_in(&m, 0xFF, 0), 0x7F);
+    m.buttons = SMS_CV_P2_UP | SMS_CV_P2_FIRE_LEFT;
+    CHECK_EQ(sms_in(&m, 0xFF, 0), 0x3E);
+    CHECK_EQ(sms_in(&m, 0xFC, 0), 0x7F);
+    m.buttons = SMS_CV_P2_DOWN | SMS_CV_P2_RIGHT | SMS_BUTTON_LEFT;
+    CHECK_EQ(sms_in(&m, 0xFF, 0), 0x79);
+    CHECK_EQ(sms_in(&m, 0xFC, 0), 0x77);
+    sms_out(&m, 0x80, 0, 0);
+    m.buttons = SMS_CV_P2_FIRE_RIGHT | SMS_CV_KEY_5;
+    CHECK_EQ(sms_in(&m, 0xFF, 0), 0x3F);
+    CHECK_EQ(sms_in(&m, 0xFC, 0), 0x73);
+}
+
+static bool declares(const rl_port_decl *port, const char *name)
+{
+    for (uint32_t i = 0; i < port->count; i++)
+        if (!strcmp(port->controls[i].id, name))
+            return true;
+    return false;
+}
+
+TEST(cv_window_controls_map_every_bit_of_the_mask_to_a_declared_control)
+{
+    CHECK_EQ(rl_cv_ports_count, 1);
+    CHECK_EQ(rl_cv_ports[0].count, 18);
+    unsigned named = 0;
+    for (unsigned bit = 0; bit < SMS_PAD_CONTROLS; bit++) {
+        const char *name = sms_pad_control(SMS_SYSTEM_CV, "pause", bit);
+        if (!name)
+            continue;
+        named++;
+        CHECK(declares(&rl_cv_ports[0], name));
+    }
+    CHECK_EQ(named, 18);
+    CHECK(!strcmp(sms_pad_control(SMS_SYSTEM_CV, "pause", 4), "fire"));
+    CHECK(!strcmp(sms_pad_control(SMS_SYSTEM_CV, "pause", 5), "fire2"));
+    CHECK(!strcmp(sms_pad_control(SMS_SYSTEM_CV, "pause", 8), "k0"));
+    CHECK(!strcmp(sms_pad_control(SMS_SYSTEM_CV, "pause", 17), "k9"));
+    CHECK(!strcmp(sms_pad_control(SMS_SYSTEM_CV, "pause", 18), "kstar"));
+    CHECK(!strcmp(sms_pad_control(SMS_SYSTEM_CV, "pause", 19), "kpound"));
+    CHECK(sms_pad_control(SMS_SYSTEM_CV, "pause", 6) == NULL);
+    CHECK(sms_pad_control(SMS_SYSTEM_CV, "pause", 20) == NULL);
+}
+
+TEST(cv_window_keypad_bits_match_the_buttons_the_machine_reads)
+{
+    CHECK_EQ(SMS_CV_KEY_0, 1u << 8);
+    CHECK_EQ(SMS_CV_KEY_9, 1u << 17);
+    CHECK_EQ(SMS_CV_KEY_STAR, 1u << 18);
+    CHECK_EQ(SMS_CV_KEY_POUND, 1u << 19);
+    CHECK_EQ(SMS_CV_FIRE_LEFT, 1u << 4);
+    CHECK_EQ(SMS_CV_FIRE_RIGHT, 1u << 5);
+}
+
+TEST(sms_and_sg_window_controls_keep_their_eight_bits)
+{
+    static const char *const sms[8] = {"up", "down", "left", "right", "1", "2", "pause", "reset"};
+    for (unsigned bit = 0; bit < 8; bit++) {
+        CHECK(!strcmp(sms_pad_control(SMS_SYSTEM_MS, "pause", bit), sms[bit]));
+        CHECK(declares(&rl_sms_ports[0], sms[bit]));
+    }
+    for (unsigned bit = 8; bit < SMS_PAD_CONTROLS; bit++)
+        CHECK(sms_pad_control(SMS_SYSTEM_MS, "pause", bit) == NULL);
+    CHECK(!strcmp(sms_pad_control(SMS_SYSTEM_GG, "start", 6), "start"));
+    CHECK(sms_pad_control(SMS_SYSTEM_SG, "pause", 7) != NULL);
+    CHECK(declares(&rl_sg1000_ports[0], "pause"));
 }
 
 static uint64_t frame_irq_cycle(void) { return sms_cycle_of(&m, 192u * SMS_TMS_LINE); }

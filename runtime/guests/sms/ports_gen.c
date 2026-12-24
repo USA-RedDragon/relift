@@ -51,3 +51,29 @@ const rl_port_decl rl_sg1000_ports[] = {
     { "p1", "SG-1000 pad", 7, rl_sg1000_ports_0 },
 };
 const uint32_t rl_sg1000_ports_count = 1;
+
+static const rl_control_decl rl_cv_ports_0[] = {
+    { "fire", 0, "gamepad:south,key:z" },
+    { "fire2", 0, "gamepad:east,key:x" },
+    { "up", 0, "gamepad:dpad_up,gamepad:left_y+,key:up" },
+    { "down", 0, "gamepad:dpad_down,gamepad:left_y-,key:down" },
+    { "left", 0, "gamepad:dpad_left,gamepad:left_x-,key:left" },
+    { "right", 0, "gamepad:dpad_right,gamepad:left_x+,key:right" },
+    { "k1", 0, "gamepad:start,key:1" },
+    { "k2", 0, "gamepad:back,key:2" },
+    { "k3", 0, "gamepad:west,key:3" },
+    { "k4", 0, "gamepad:north,key:4" },
+    { "k5", 0, "key:5" },
+    { "k6", 0, "key:6" },
+    { "k7", 0, "key:7" },
+    { "k8", 0, "key:8" },
+    { "k9", 0, "key:9" },
+    { "kstar", 0, "gamepad:left_shoulder,key:minus" },
+    { "k0", 0, "key:0" },
+    { "kpound", 0, "gamepad:right_shoulder,key:equals" },
+};
+
+const rl_port_decl rl_cv_ports[] = {
+    { "p1", "ColecoVision controller", 18, rl_cv_ports_0 },
+};
+const uint32_t rl_cv_ports_count = 1;
