@@ -10,21 +10,30 @@
 //! any other access faults.
 //!
 //! Output lines: `ok NEXT SLOT... SCRATCH` (hex, the condition-failed exit
-//! included as an instruction with no effect), or `err WHY`. The argument
-//! `--v5te` lifts with the ARMv5TE tables instead of the ARMv4T ones.
+//! included as an instruction with no effect), or `err WHY`. An optional
+//! last field `excl=ADDR,SIZE` (hex) starts with the exclusive monitor
+//! marking that access (ARMv6K LDREX and STREX); without it the monitor is
+//! clear. The argument
+//! `--v5te` lifts with the ARMv5TE tables instead of the ARMv4T ones, and
+//! `--v6k` with the ARMv6K ones.
 
+use std::cell::RefCell;
 use std::io::{BufRead, Write};
 
 use relift_cpu_arm32::decode::Profile;
 use relift_cpu_arm32::lift::{self, COND_FAIL};
 use relift_cpu_arm32::regs;
-use relift_ir::interp::{self, Fault, GuestMemory, NoIntrinsics, State};
+use relift_ir::interp::{self, Error, Fault, GuestMemory, Intrinsics, State};
 use relift_ir::{Flow, simplify};
 
 struct Mem {
     scratch: (u64, Vec<u8>),
     pool: (u64, Vec<u8>),
+    excl: Option<(u64, u128)>,
 }
+
+/// The memory as the bus and the exclusive-monitor intrinsics see it.
+struct Shared<'a>(&'a RefCell<Mem>);
 
 impl Mem {
     fn find(&mut self, addr: u64, n: usize, write: bool) -> Result<&mut [u8], Fault> {
@@ -51,17 +60,56 @@ impl Mem {
     }
 }
 
-impl GuestMemory for Mem {
+impl GuestMemory for Shared<'_> {
     fn read(&mut self, addr: u64, buf: &mut [u8]) -> Result<(), Fault> {
-        let s = self.find(addr, buf.len(), false)?;
+        let mut m = self.0.borrow_mut();
+        let s = m.find(addr, buf.len(), false)?;
         buf.copy_from_slice(s);
         Ok(())
     }
 
     fn write(&mut self, addr: u64, data: &[u8]) -> Result<(), Fault> {
-        let s = self.find(addr, data.len(), true)?;
+        let mut m = self.0.borrow_mut();
+        let s = m.find(addr, data.len(), true)?;
         s.copy_from_slice(data);
         Ok(())
+    }
+}
+
+impl Intrinsics for Shared<'_> {
+    fn call(&mut self, name: &'static str, args: &[u128]) -> Result<u128, Error> {
+        let fault = |e: Fault| Error::Fault(e);
+        let mut m = self.0.borrow_mut();
+        match name {
+            "arm.excl_load" => {
+                let (addr, size) = (args[0] as u64, args[1] as usize);
+                let mut buf = [0u8; 8];
+                buf[..size].copy_from_slice(m.find(addr, size, false).map_err(fault)?);
+                m.excl = Some((addr, args[1]));
+                Ok(u128::from(u64::from_le_bytes(buf)))
+            }
+            "arm.excl_store" => {
+                let (addr, size) = (args[0] as u64, args[1] as usize);
+                let pass = m.excl == Some((addr, args[1]));
+                m.excl = None;
+                if !pass {
+                    return Ok(1);
+                }
+                let bytes = (args[2] as u64).to_le_bytes();
+                m.find(addr, size, true)
+                    .map_err(fault)?
+                    .copy_from_slice(&bytes[..size]);
+                Ok(0)
+            }
+            "arm.clrex" => {
+                if args[0] != 0 {
+                    m.excl = None;
+                }
+                Ok(0)
+            }
+            "arm.yield" | "arm.wfe" | "arm.wfi" | "arm.sev" => Ok(0),
+            _ => Err(Error::UnknownIntrinsic(name)),
+        }
     }
 }
 
@@ -82,11 +130,11 @@ fn step(
     pc: u32,
     thumb: bool,
     st: &mut State,
-    mem: &mut Mem,
+    mem: &RefCell<Mem>,
 ) -> Result<u32, String> {
     let l = lift::lift_for(word, pc, thumb, p).map_err(|e| e.to_string())?;
     let block = simplify(&l.block);
-    let out = interp::run(&block, st, mem, &mut NoIntrinsics)
+    let out = interp::run(&block, st, &mut Shared(mem), &mut Shared(mem))
         .map_err(|e| format!("{}: {e}", l.enc.name()))?;
     Ok(match out.flow {
         Flow::Trap(COND_FAIL) => pc.wrapping_add(if thumb { 2 } else { 4 }),
@@ -98,40 +146,51 @@ fn step(
 fn line(p: Profile, l: &str) -> Result<String, String> {
     let t: Vec<&str> = l.split_whitespace().collect();
     let slots = regs::regs().len();
-    if t.len() != 6 + slots + 2 {
+    let excl = match t.get(8 + slots).map(|f| f.strip_prefix("excl=")) {
+        None => None,
+        Some(Some(f)) => {
+            let (a, s) = f.split_once(',').ok_or("excl=ADDR,SIZE")?;
+            Some((u64::from(word(a)?), u128::from(word(s)?)))
+        }
+        Some(None) => return Err(format!("unknown field {}", t[8 + slots])),
+    };
+    if t.len() != 6 + slots + 2 + usize::from(excl.is_some()) {
         return Err(format!("{} fields, expected {}", t.len(), 8 + slots));
     }
     let thumb = word(t[0])? != 0;
     let insn = word(t[1])?;
     let pair = word(t[2])? != 0;
     let pc = word(t[3])?;
-    let mut mem = Mem {
+    let mem = RefCell::new(Mem {
         scratch: (u64::from(word(t[4])?), bytes(t[6 + slots])?),
         pool: (u64::from(word(t[5])?), bytes(t[7 + slots])?),
-    };
+        excl,
+    });
     let mut st = State::new(slots);
     for (i, v) in t[6..6 + slots].iter().enumerate() {
         st.regs[i] = u128::from(word(v)?);
     }
     let next = if pair {
-        step(p, insn & 0xffff, pc, true, &mut st, &mut mem)?;
-        step(p, insn >> 16, pc.wrapping_add(2), true, &mut st, &mut mem)?
+        step(p, insn & 0xffff, pc, true, &mut st, &mem)?;
+        step(p, insn >> 16, pc.wrapping_add(2), true, &mut st, &mem)?
     } else {
-        step(p, insn, pc, thumb, &mut st, &mut mem)?
+        step(p, insn, pc, thumb, &mut st, &mem)?
     };
     let mut out = format!("ok {next:x}");
     for v in &st.regs {
         out.push_str(&format!(" {v:x}"));
     }
     out.push(' ');
-    for b in &mem.scratch.1 {
+    for b in &mem.borrow().scratch.1 {
         out.push_str(&format!("{b:02x}"));
     }
     Ok(out)
 }
 
 fn main() {
-    let p = if std::env::args().any(|a| a == "--v5te") {
+    let p = if std::env::args().any(|a| a == "--v6k") {
+        Profile::V6k
+    } else if std::env::args().any(|a| a == "--v5te") {
         Profile::V5te
     } else {
         Profile::V4t
