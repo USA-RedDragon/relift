@@ -28,6 +28,8 @@
 /** @brief The user partition. */
 #define USER_LO 0x08800000u
 #define USER_HI 0x0A000000u
+/** @brief The uid a deleted lightweight mutex's workarea holds. */
+#define LW_DELETED 0xFFFFFFFFu
 /** @brief The size of the first thread's stack. */
 #define MAIN_STACK 0x40000u
 
@@ -254,8 +256,18 @@ static int run_callbacks(rl_psp *m, rl_ctx *c, rl_psp_thread *t);
 
 /** @brief The shortest time a wait that blocks takes to time out, as the console measures it from the call. */
 #define WAIT_TIMEOUT_MIN 205u
-/** @brief What a timed-out wait costs past its timeout, from the call to its return. */
-#define WAIT_TIMEOUT_COST 35u
+/**
+ * @brief What a timed-out wait costs past its timeout besides the HLE_COST of
+ * its own call and the next one: the three come to the 35 microseconds the
+ * console takes from the call to the return.
+ */
+#define WAIT_TIMEOUT_COST 21u
+/** @brief The shortest delay. */
+#define DELAY_MIN 200u
+/** @brief What a delay costs past its length, from the call to its return. */
+#define DELAY_COST 5u
+/** @brief What each kernel call costs on the clock, so a thread that keeps calling the kernel lets time pass. */
+#define HLE_COST 7u
 /** @brief A timeout this short times out at once when no other thread can run. */
 #define WAIT_TIMEOUT_AT_ONCE 1u
 
@@ -810,6 +822,9 @@ static void left_queue(rl_psp *m, uint32_t type, uint32_t id)
     rl_psp_obj *o = type == PSP_WAIT_SEMA ? obj(m, id, PSP_OBJ_SEMA) : NULL;
     if (o)
         sema_serve(m, o);
+    o = type == PSP_WAIT_LWMUTEX ? obj(m, id, PSP_OBJ_LWMUTEX) : NULL;
+    if (o)
+        rl_psp_wr32(m, o->workarea + 12, waiters(m, type, id));
 }
 
 static int32_t sema_wait(rl_psp *m, rl_ctx *c, bool cb)
@@ -930,7 +945,7 @@ static int32_t mutex_create(rl_psp *m, rl_ctx *c, bool lw)
     int32_t init = (int32_t)rl_psp_arg(c, lw ? 3 : 2);
     if (!name)
         return (int32_t)PSP_ERROR;
-    if (attr & ~0xBFFu)
+    if (attr & (lw ? ~0x3FFu : ~0xBFFu))
         return (int32_t)PSP_ILLEGAL_ATTR;
     if (init < 0 || (init > 1 && !(attr & 0x200u)))
         return (int32_t)(lw ? PSP_ILLEGAL_COUNT : PSP_ILLEGAL_COUNT);
@@ -972,6 +987,25 @@ static rl_psp_obj *lw_of(rl_psp *m, uint32_t wa)
     return obj(m, rl_psp_rd32(m, wa + 16), PSP_OBJ_LWMUTEX);
 }
 
+/**
+ * @brief A lightweight mutex as its workarea holds it: the count, owner and
+ * attributes live in the guest's workarea (the firmware locks and unlocks it
+ * there without the kernel), and its uid names the kernel object a thread
+ * blocks on.
+ */
+static rl_psp_obj lw_view(rl_psp *m, uint32_t wa)
+{
+    rl_psp_obj v;
+    memset(&v, 0, sizeof v);
+    v.kind = PSP_OBJ_LWMUTEX;
+    v.workarea = wa;
+    v.count = (int32_t)rl_psp_rd32(m, wa);
+    v.owner = rl_psp_rd32(m, wa + 4);
+    v.attr = rl_psp_rd32(m, wa + 8);
+    v.uid = rl_psp_rd32(m, wa + 16);
+    return v;
+}
+
 static void mutex_hand(rl_psp *m, rl_psp_obj *o, uint32_t type)
 {
     rl_psp_thread *t = next_waiter(m, type, o->uid, o->attr & 0x100u, NULL);
@@ -1008,12 +1042,25 @@ static int32_t mutex_lock(rl_psp *m, rl_ctx *c, rl_psp_obj *o, int32_t n, bool l
     }
     if (mode == 0)
         return (int32_t)(lw ? PSP_LWMUTEX_LOCKED : PSP_MUTEX_LOCKED);
+    if (lw && !obj(m, o->uid, PSP_OBJ_LWMUTEX))
+        return (int32_t)PSP_LWMUTEX_NOT_FOUND;
     if (m->dispatch_off)
         return (int32_t)PSP_CAN_NOT_WAIT;
     m->cur->wa = (uint32_t)n;
+    if (lw)
+        rl_psp_wr32(m, o->workarea + 12, waiters(m, type, o->uid) + 1);
     int32_t r = wait_on(m, c, type, o->uid, timeout, mode == 2);
-    lw_sync(m, o);
+    if (lw)
+        rl_psp_wr32(m, o->workarea + 12, waiters(m, type, o->uid));
     return r;
+}
+
+static int32_t lw_lock(rl_psp *m, rl_ctx *c, uint32_t wa, int32_t n, int mode, uint32_t timeout)
+{
+    if (!rl_psp_ptr(m, wa, 32) || rl_psp_rd32(m, wa + 16) == LW_DELETED)
+        return (int32_t)PSP_LWMUTEX_NOT_FOUND;
+    rl_psp_obj v = lw_view(m, wa);
+    return mutex_lock(m, c, &v, n, true, mode, timeout);
 }
 
 static int32_t mutex_unlock(rl_psp *m, rl_psp_obj *o, int32_t n, bool lw)
@@ -1033,6 +1080,14 @@ static int32_t mutex_unlock(rl_psp *m, rl_psp_obj *o, int32_t n, bool lw)
     }
     lw_sync(m, o);
     return 0;
+}
+
+static int32_t lw_unlock(rl_psp *m, uint32_t wa, int32_t n)
+{
+    if (!rl_psp_ptr(m, wa, 32) || rl_psp_rd32(m, wa + 16) == LW_DELETED)
+        return (int32_t)PSP_LWMUTEX_NOT_FOUND;
+    rl_psp_obj v = lw_view(m, wa);
+    return mutex_unlock(m, &v, n, true);
 }
 
 static uint64_t rd64(rl_psp *m, uint32_t va)
@@ -1112,6 +1167,7 @@ static size_t guest_format(rl_psp *m, rl_ctx *c, char *out, size_t cap)
 bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
 {
     *rc = 0;
+    rl_psp_tick(m, HLE_COST);
     uint32_t a0 = rl_psp_arg(c, 0), a1 = rl_psp_arg(c, 1), a2 = rl_psp_arg(c, 2);
     rl_psp_thread *me = m->cur;
     switch (id) {
@@ -1205,7 +1261,7 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
         me->wait_type = PSP_WAIT_DELAY;
         me->wait_id = 0;
         me->cb_wait = cb;
-        me->deadline = m->now + (us < 200 ? 200 : us);
+        me->deadline = m->now + (us > DELAY_MIN ? us : DELAY_MIN) + DELAY_COST;
         for (;;) {
             if (cb && !me->in_callback)
                 run_callbacks(m, c, me);
@@ -1472,8 +1528,10 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
             RET(lw ? PSP_LWMUTEX_NOT_FOUND : PSP_UNKNOWN_MUTEXID);
         uint32_t uid = o->uid;
         o->kind = PSP_OBJ_FREE;
-        if (lw)
+        if (lw) {
             memset(rl_psp_ptr(m, a0, 32), 0, 32);
+            rl_psp_wr32(m, a0 + 16, LW_DELETED);
+        }
         wake_all(m, lw ? PSP_WAIT_LWMUTEX : PSP_WAIT_MUTEX, uid, (int32_t)PSP_WAIT_DELETE);
         rl_psp_ret(c, 0);
         preempt(m);
@@ -1484,11 +1542,14 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
     case RL_PSP_HLE_TRY_LOCK_MUTEX:
         RET(mutex_lock(m, c, obj(m, a0, PSP_OBJ_MUTEX), (int32_t)a1, false,
                        id == RL_PSP_HLE_TRY_LOCK_MUTEX ? 0 : id == RL_PSP_HLE_LOCK_MUTEX_CB ? 2 : 1, a2));
+    case RL_PSP_HLE_TRY_LOCK_LW_MUTEX: {
+        int32_t r = lw_lock(m, c, a0, (int32_t)a1, 0, 0);
+        RET(r ? PSP_MUTEX_LOCKED : 0);
+    }
     case RL_PSP_HLE_LOCK_LW_MUTEX:
     case RL_PSP_HLE_LOCK_LW_MUTEX_CB:
-    case RL_PSP_HLE_TRY_LOCK_LW_MUTEX:
     case RL_PSP_HLE_TRY_LOCK_LW_MUTEX_600:
-        RET(mutex_lock(m, c, lw_of(m, a0), (int32_t)a1, true,
+        RET(lw_lock(m, c, a0, (int32_t)a1,
                        id == RL_PSP_HLE_LOCK_LW_MUTEX ? 1 : id == RL_PSP_HLE_LOCK_LW_MUTEX_CB ? 2 : 0, a2));
     case RL_PSP_HLE_UNLOCK_MUTEX: {
         int32_t r = mutex_unlock(m, obj(m, a0, PSP_OBJ_MUTEX), (int32_t)a1, false);
@@ -1497,7 +1558,7 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
         return true;
     }
     case RL_PSP_HLE_UNLOCK_LW_MUTEX: {
-        int32_t r = mutex_unlock(m, lw_of(m, a0), (int32_t)a1, true);
+        int32_t r = lw_unlock(m, a0, (int32_t)a1);
         rl_psp_ret(c, (uint32_t)r);
         preempt(m);
         return true;
@@ -1532,8 +1593,9 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
         rl_psp_obj *o = id == RL_PSP_HLE_REFER_LW_MUTEX_STATUS ? lw_of(m, a0) : obj(m, a0, PSP_OBJ_LWMUTEX);
         if (!o)
             RET(PSP_LWMUTEX_NOT_FOUND);
-        uint32_t w[] = {o->attr,         o->uid, o->workarea, (uint32_t)o->init, (uint32_t)o->count,
-                        o->count ? o->owner : 0xFFFFFFFFu, waiters(m, PSP_WAIT_LWMUTEX, o->uid)};
+        rl_psp_obj v = lw_view(m, o->workarea);
+        uint32_t w[] = {o->attr,         o->uid, o->workarea, (uint32_t)o->init, (uint32_t)v.count,
+                        v.count ? v.owner : 0xFFFFFFFFu, waiters(m, PSP_WAIT_LWMUTEX, o->uid)};
         put_info(m, a1, o, w, 7, 64);
         RET(0);
     }
