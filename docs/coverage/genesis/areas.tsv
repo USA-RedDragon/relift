@@ -1,0 +1,14 @@
+# title: which area of the meter each group of each table of genesis feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+area	kind	table	groups
+Graphics: VDP	gpu	modes	VDP|Sprite table|Shadow and highlight|Layer priority|Screen resolution|DMA|Interrupts
+Audio: YM2612 and PSG	audio	modes	PSG
+Cartridge and mappers	formats	modes	ROM header|Cartridge|SRAM
+Input	input	modes	Controllers|Sega multitap|EA multitap|Mouse|Saturn keyboard|Ten Key Pad|Printer|Peripheral ID|I/O
+Hardware: CPU, memory, system	hardware	modes	*
+Graphics: VDP	gpu	registers	VDP
+Cartridge and mappers	formats	registers	cartridge registers
+Input	input	registers	I/O
+Registers: memory map	registers	registers	*
+Audio: YM2612 and PSG	audio	sound	*

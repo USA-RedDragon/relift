@@ -62,7 +62,7 @@ guests/gb/guest	gb	Hardware: CPU, timers, DMA, serial, SGB
 guests/gb/guest	gb	SM83 opcodes	
 guests/gb/tools	-		command line tool over the formats and analysis crates
 guests/genesis/analyze	-		function discovery tool for lifting, no platform part
-guests/genesis/formats	genesis	modes table	
+guests/genesis/formats	genesis	Cartridge and mappers	
 guests/genesis/tools	-		command line tool over the formats crate
 guests/gba/analyze	-		function discovery tool for lifting, no platform part
 guests/gba/formats	gba	Cartridge and backup	
@@ -174,9 +174,12 @@ runtime/guests/gba	gba	Graphics: LCD
 runtime/guests/gba	gba	Hardware: DMA, timers, serial, system	
 runtime/guests/gba	gba	Input	
 runtime/guests/gba	gba	Registers	
-runtime/guests/genesis	genesis	modes table	
-runtime/guests/genesis	genesis	registers table	
-runtime/guests/genesis	genesis	sound table	
+runtime/guests/genesis	genesis	Audio: YM2612 and PSG	
+runtime/guests/genesis	genesis	Cartridge and mappers	
+runtime/guests/genesis	genesis	Graphics: VDP	
+runtime/guests/genesis	genesis	Hardware: CPU, memory, system	
+runtime/guests/genesis	genesis	Input	
+runtime/guests/genesis	genesis	Registers: memory map	
 runtime/guests/gc	gc	Audio: DSP and AI	
 runtime/guests/gc	gc	CPU: paired singles and extras	
 runtime/guests/gc	gc	Graphics: GX, BP, XF, TEV, texture	
