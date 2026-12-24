@@ -33,7 +33,12 @@ fn utf16le(s: &str) -> Vec<u8> {
 /// `len` deterministic bytes from `seed`.
 pub fn pattern(len: usize, seed: u8) -> Vec<u8> {
     (0..len)
-        .map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed).rotate_left(i as u32 % 7))
+        .map(|i| {
+            (i as u8)
+                .wrapping_mul(31)
+                .wrapping_add(seed)
+                .rotate_left(i as u32 % 7)
+        })
         .collect()
 }
 
@@ -128,7 +133,11 @@ pub fn romfs_level3(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
         let parts: Vec<&str> = path.split('/').collect();
         let mut cur = 0;
         for part in &parts[..parts.len() - 1] {
-            let existing = dirs[cur].dirs.iter().copied().find(|d| dirs[*d].name == *part);
+            let existing = dirs[cur]
+                .dirs
+                .iter()
+                .copied()
+                .find(|d| dirs[*d].name == *part);
             cur = match existing {
                 Some(d) => d,
                 None => {
@@ -193,8 +202,16 @@ pub fn romfs_level3(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
         let slot = (path_hash(&name, parent_off) % dir_buckets) as usize;
         put32(&mut dir_meta, o, parent_off);
         put32(&mut dir_meta, o + 4, sibling);
-        put32(&mut dir_meta, o + 8, n.dirs.first().map_or(0xFFFF_FFFF, |x| dir_off[*x]));
-        put32(&mut dir_meta, o + 12, n.files.first().map_or(0xFFFF_FFFF, |x| file_off[*x]));
+        put32(
+            &mut dir_meta,
+            o + 8,
+            n.dirs.first().map_or(0xFFFF_FFFF, |x| dir_off[*x]),
+        );
+        put32(
+            &mut dir_meta,
+            o + 12,
+            n.files.first().map_or(0xFFFF_FFFF, |x| file_off[*x]),
+        );
         put32(&mut dir_meta, o + 16, dir_table[slot]);
         put32(&mut dir_meta, o + 20, name.len() as u32);
         dir_meta[o + 24..o + 24 + name.len()].copy_from_slice(&name);
@@ -255,7 +272,11 @@ pub fn romfs_ivfc(level3: &[u8]) -> Vec<u8> {
     put32(&mut out, 4, 0x10000);
     put32(&mut out, 8, 0x20);
     let l3 = align_up(level3.len() as u64, 0x1000);
-    let levels = [(0u64, 0x1000u64), (0x1000, 0x1000), (0x2000, level3.len() as u64)];
+    let levels = [
+        (0u64, 0x1000u64),
+        (0x1000, 0x1000),
+        (0x2000, level3.len() as u64),
+    ];
     for (i, (off, size)) in levels.iter().enumerate() {
         put64(&mut out, 0xC + 0x18 * i, *off);
         put64(&mut out, 0x14 + 0x18 * i, *size);
@@ -265,7 +286,10 @@ pub fn romfs_ivfc(level3: &[u8]) -> Vec<u8> {
     pad_to(&mut out, 0x1000);
     out.extend(level3);
     pad_to(&mut out, 0x1000);
-    out.resize(out.len() + 0x2000 + l3 as usize - align_up(level3.len() as u64, 0x1000) as usize, 0);
+    out.resize(
+        out.len() + 0x2000 + l3 as usize - align_up(level3.len() as u64, 0x1000) as usize,
+        0,
+    );
     out
 }
 
@@ -329,16 +353,20 @@ impl Default for ExHeaderSpec {
             bss: 0x80,
             stack: 0x4000,
             program_id: 0x0004_0000_0012_3400,
-            services: vec!["fs:USER".to_owned(), "gsp::Gpu".to_owned(), "hid:USER".to_owned()],
+            services: vec![
+                "fs:USER".to_owned(),
+                "gsp::Gpu".to_owned(),
+                "hid:USER".to_owned(),
+            ],
             kernel: vec![
                 0xE200_0000 | 0x1A | (0x2B << 7) | (0x7F << 14) | (0x7F << 21),
                 0xF000_0000 | 0x00FF_FFFE,
-                0xF200_0000 | 0x0001_0007,
+                0xF100_0000 | 0x0001_0007,
                 0xFC00_0000 | 0x0000_0222,
                 0xFE00_0000 | 0x0000_0200,
                 0xFF00_0000 | 0x0000_0101,
                 0xFF80_0000 | 0x0001_F000,
-                0xFFA0_0000 | 0x0001_F800,
+                0xFF90_0000 | 0x0001_F800,
                 0xFFE0_0000 | 0x0001_FF00,
                 0xFFF0_0000 | 0x0001_FF01,
             ],
@@ -357,7 +385,11 @@ pub fn exheader(spec: &ExHeaderSpec) -> Vec<u8> {
     v[0xE] = 3;
     for (at, (addr, size)) in [(0x10, spec.text), (0x20, spec.rodata), (0x30, spec.data)] {
         put32(&mut v, at, addr);
-        put32(&mut v, at + 4, align_up(u64::from(size), 0x1000) as u32 / 0x1000);
+        put32(
+            &mut v,
+            at + 4,
+            align_up(u64::from(size), 0x1000) as u32 / 0x1000,
+        );
         put32(&mut v, at + 8, size);
     }
     put32(&mut v, 0x1C, spec.stack);
@@ -381,7 +413,11 @@ pub fn exheader(spec: &ExHeaderSpec) -> Vec<u8> {
         v[a + 0x50 + 8 * i..a + 0x50 + 8 * i + s.len()].copy_from_slice(s.as_bytes());
     }
     for i in 0..28 {
-        put32(&mut v, a + 0x170 + 4 * i, spec.kernel.get(i).copied().unwrap_or(0xFFFF_FFFF));
+        put32(
+            &mut v,
+            a + 0x170 + 4 * i,
+            spec.kernel.get(i).copied().unwrap_or(0xFFFF_FFFF),
+        );
     }
     v[a + 0x1F0] = 0x03;
     v[a + 0x1FF] = 2;
@@ -459,7 +495,8 @@ pub fn ncch(spec: &NcchSpec) -> Vec<u8> {
     }
     files.extend(spec.extra.iter().cloned());
     if !files.is_empty() {
-        let refs: Vec<(&str, Vec<u8>)> = files.iter().map(|(n, d)| (n.as_str(), d.clone())).collect();
+        let refs: Vec<(&str, Vec<u8>)> =
+            files.iter().map(|(n, d)| (n.as_str(), d.clone())).collect();
         let fs = exefs(&refs);
         let at = out.len();
         put32(&mut out, 0x1A0, (at / 0x200) as u32);
@@ -471,7 +508,11 @@ pub fn ncch(spec: &NcchSpec) -> Vec<u8> {
     }
     if !spec.romfs.is_empty() {
         pad_to(&mut out, 0x1000);
-        let refs: Vec<(&str, Vec<u8>)> = spec.romfs.iter().map(|(n, d)| (n.as_str(), d.clone())).collect();
+        let refs: Vec<(&str, Vec<u8>)> = spec
+            .romfs
+            .iter()
+            .map(|(n, d)| (n.as_str(), d.clone()))
+            .collect();
         let rf = romfs_ivfc(&romfs_level3(&refs));
         let at = out.len();
         put32(&mut out, 0x1B0, (at / 0x200) as u32);
@@ -525,7 +566,10 @@ pub fn smdh(spec: &SmdhSpec) -> Vec<u8> {
     let mut v = vec![0u8; crate::smdh::SIZE];
     v[..4].copy_from_slice(b"SMDH");
     v[4] = 0;
-    let titles = [(0usize, &spec.japanese, "", ""), (1, &spec.short, &spec.long, &spec.publisher)];
+    let titles = [
+        (0usize, &spec.japanese, "", ""),
+        (1, &spec.short, &spec.long, &spec.publisher),
+    ];
     for (i, short, long, publisher) in titles {
         let at = 8 + 0x200 * i;
         let put = |v: &mut [u8], off: usize, s: &str| {
@@ -533,8 +577,16 @@ pub fn smdh(spec: &SmdhSpec) -> Vec<u8> {
             v[off..off + b.len()].copy_from_slice(&b);
         };
         put(&mut v, at, short);
-        put(&mut v, at + 0x80, if long.is_empty() { short } else { long });
-        put(&mut v, at + 0x180, if publisher.is_empty() { "-" } else { publisher });
+        put(
+            &mut v,
+            at + 0x80,
+            if long.is_empty() { short } else { long },
+        );
+        put(
+            &mut v,
+            at + 0x180,
+            if publisher.is_empty() { "-" } else { publisher },
+        );
     }
     v[0x2008] = 0x12;
     put32(&mut v, 0x2008 + 0x10, spec.regions);
@@ -628,7 +680,9 @@ pub fn cro(spec: &CroSpec) -> Vec<u8> {
     w(&mut v, h + 0x3C, spec.data.len() as u32);
     w(&mut v, h + 0x40, (strings_at + mod_name) as u32);
     w(&mut v, h + 0x44, spec.name.len() as u32 + 1);
-    let table_fields = [0x48, 0x50, 0x58, 0x68, 0x70, 0x78, 0x80, 0x88, 0x90, 0xA0, 0xA8, 0xB0];
+    let table_fields = [
+        0x48, 0x50, 0x58, 0x68, 0x70, 0x78, 0x80, 0x88, 0x90, 0xA0, 0xA8, 0xB0,
+    ];
     for i in 0..12 {
         w(&mut v, h + table_fields[i], offs[i] as u32);
         w(&mut v, h + table_fields[i] + 4, counts[i] as u32);
@@ -678,10 +732,7 @@ pub fn cro(spec: &CroSpec) -> Vec<u8> {
     v[i + 4] = 2;
     v[i + 5] = 1;
     put32(&mut v, i + 8, 0x10);
-    let b = [
-        (code_at, name_at),
-        (name_at, data_at),
-    ];
+    let b = [(code_at, name_at), (name_at, data_at)];
     let first = sha(&v[HASHES..code_at]);
     v[0..32].copy_from_slice(&first);
     for (k, (a, z)) in b.iter().enumerate() {

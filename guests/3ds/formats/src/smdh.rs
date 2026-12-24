@@ -185,9 +185,7 @@ fn morton_xy(i: usize) -> (usize, usize) {
 pub fn tiled_index(x: usize, y: usize, width: usize) -> usize {
     let (tx, ty) = (x / 8, y / 8);
     let (ix, iy) = (x % 8, y % 8);
-    let m = (0..64)
-        .find(|i| morton_xy(*i) == (ix, iy))
-        .unwrap_or(0);
+    let m = (0..64).find(|i| morton_xy(*i) == (ix, iy)).unwrap_or(0);
     (ty * (width / 8) + tx) * 64 + m
 }
 

@@ -153,7 +153,9 @@ impl<'a> X3dsx<'a> {
             return Err(Error::Malformed("3DSX header is smaller than 32 bytes"));
         }
         if reloc_header_size < 8 {
-            return Err(Error::Malformed("3DSX relocation header is smaller than 8 bytes"));
+            return Err(Error::Malformed(
+                "3DSX relocation header is smaller than 8 bytes",
+            ));
         }
         let ext = if header_size >= EXT_HEADER {
             Some(Extended {
@@ -192,7 +194,12 @@ impl<'a> X3dsx<'a> {
             .iter()
             .map(|c| (u64::from(c.absolute) + u64::from(c.relative)) * 4)
             .sum();
-        slice(bytes, "3DSX segments and relocation tables", segments_at, file_data + table_bytes)?;
+        slice(
+            bytes,
+            "3DSX segments and relocation tables",
+            segments_at,
+            file_data + table_bytes,
+        )?;
         let image = align_up(u64::from(header.code_size), u64::from(PAGE))
             + align_up(u64::from(header.rodata_size), u64::from(PAGE))
             + align_up(u64::from(header.data_size), u64::from(PAGE));

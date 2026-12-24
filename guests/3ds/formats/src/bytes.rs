@@ -73,8 +73,10 @@ pub(crate) fn ascii(bytes: &[u8]) -> String {
 /// The UTF-16LE text up to the first NUL; unpaired surrogates become U+FFFD.
 pub(crate) fn utf16(bytes: &[u8]) -> String {
     let units = bytes
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes(*c))
         .take_while(|u| *u != 0);
     char::decode_utf16(units)
         .map(|c| c.unwrap_or('\u{fffd}'))

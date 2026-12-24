@@ -196,7 +196,9 @@ impl<'a> Ncch<'a> {
         }
         if let Some(r) = h.romfs {
             let magic = slice(self.bytes, "RomFS header", r.offset, 4)?;
-            if magic != b"IVFC" && u32::from_le_bytes([magic[0], magic[1], magic[2], magic[3]]) != 0x28 {
+            if magic != b"IVFC"
+                && u32::from_le_bytes([magic[0], magic[1], magic[2], magic[3]]) != 0x28
+            {
                 return Err(Error::LooksEncrypted("RomFS"));
             }
         }
@@ -223,7 +225,12 @@ impl<'a> Ncch<'a> {
         }
         let len = u64::from(self.header.exheader_size) * 2;
         let len = len.min(exheader::FULL_SIZE as u64);
-        Ok(Some(slice(self.bytes, "extended header", HEADER_SIZE as u64, len)?))
+        Ok(Some(slice(
+            self.bytes,
+            "extended header",
+            HEADER_SIZE as u64,
+            len,
+        )?))
     }
 
     /// The parsed extended header, when there is one.
@@ -241,7 +248,10 @@ impl<'a> Ncch<'a> {
     ///
     /// The region lies outside the image.
     pub fn plain_region(&self) -> Result<Option<&'a [u8]>> {
-        self.header.plain.map(|r| self.slice_of("plain region", r)).transpose()
+        self.header
+            .plain
+            .map(|r| self.slice_of("plain region", r))
+            .transpose()
     }
 
     /// The logo region.
@@ -250,7 +260,10 @@ impl<'a> Ncch<'a> {
     ///
     /// The region lies outside the image.
     pub fn logo(&self) -> Result<Option<&'a [u8]>> {
-        self.header.logo.map(|r| self.slice_of("logo region", r)).transpose()
+        self.header
+            .logo
+            .map(|r| self.slice_of("logo region", r))
+            .transpose()
     }
 
     /// The ExeFS.
@@ -288,9 +301,7 @@ impl<'a> Ncch<'a> {
             .exheader()?
             .map(|e| e.system.compress_code)
             .unwrap_or(false);
-        let fs = self
-            .exefs()?
-            .ok_or(Error::Malformed("NCCH has no ExeFS"))?;
+        let fs = self.exefs()?.ok_or(Error::Malformed("NCCH has no ExeFS"))?;
         fs.code(compressed)
     }
 

@@ -93,7 +93,9 @@ pub fn compress(data: &[u8]) -> Result<Vec<u8>> {
     let mut head = vec![u32::MAX; 1 << 16];
     let mut prev = vec![u32::MAX; n + 1];
     let key = |p: usize| -> usize {
-        (usize::from(data[p - 3]) * 0x9E5 ^ usize::from(data[p - 2]) * 0x3B1 ^ usize::from(data[p - 1]))
+        ((usize::from(data[p - 3]) * 0x9E5)
+            ^ (usize::from(data[p - 2]) * 0x3B1)
+            ^ usize::from(data[p - 1]))
             & 0xFFFF
     };
     let insert = |p: usize, head: &mut [u32], prev: &mut [u32]| {
@@ -121,7 +123,9 @@ pub fn compress(data: &[u8]) -> Result<Vec<u8>> {
                 }
                 if dist >= MIN_MATCH {
                     let mut len = 0;
-                    while len < MAX_MATCH && len < pos && data[pos - 1 - len] == data[pos - 1 - len + dist]
+                    while len < MAX_MATCH
+                        && len < pos
+                        && data[pos - 1 - len] == data[pos - 1 - len + dist]
                     {
                         len += 1;
                     }

@@ -360,7 +360,7 @@ impl KernelCaps {
                         }),
                     }
                 }
-                11 => caps.push(KernelCap::MapPage {
+                11 | 12 => caps.push(KernelCap::MapPage {
                     page: w & 0xF_FFFF,
                     read_only: w & 0x10_0000 != 0,
                 }),

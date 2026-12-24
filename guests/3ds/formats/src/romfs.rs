@@ -75,7 +75,7 @@ pub struct RomFs<'a> {
 /// The hash of a name under a parent offset.
 pub fn path_hash(name_utf16: &[u8], parent: u32) -> u32 {
     let mut hash = parent ^ 123_456_789;
-    for c in name_utf16.chunks_exact(2) {
+    for c in name_utf16.as_chunks::<2>().0 {
         hash = hash.rotate_right(5);
         hash ^= u32::from(u16::from_le_bytes([c[0], c[1]]));
     }
@@ -90,7 +90,10 @@ pub fn bucket_count(entries: u32) -> u32 {
     } else if entries < 19 {
         count |= 1;
     } else {
-        while [2, 3, 5, 7, 11, 13, 17].iter().any(|p| count % p == 0) {
+        while [2, 3, 5, 7, 11, 13, 17]
+            .iter()
+            .any(|p| count.is_multiple_of(*p))
+        {
             count += 1;
         }
     }
@@ -138,7 +141,10 @@ impl<'a> RomFs<'a> {
         if !(9..=24).contains(&block_log2) {
             return Err(Error::Malformed("IVFC level 3 block size is out of range"));
         }
-        let start = align_up(MASTER_HASH_AT + u64::from(master_hash_size), 1 << block_log2);
+        let start = align_up(
+            MASTER_HASH_AT + u64::from(master_hash_size),
+            1 << block_log2,
+        );
         let level3 = slice(bytes, "RomFS level 3", start, levels[2].1)?;
         let mut me = Self::parse_level3(level3)?;
         me.ivfc = Some(Ivfc {
@@ -170,7 +176,9 @@ impl<'a> RomFs<'a> {
             data_offset: u32_at(level3, "RomFS level 3 header", 0x24)?,
         };
         if header.header_len < 0x28 {
-            return Err(Error::Malformed("RomFS level 3 header is shorter than 0x28"));
+            return Err(Error::Malformed(
+                "RomFS level 3 header is shorter than 0x28",
+            ));
         }
         for (what, (off, len)) in [
             ("RomFS directory hash table", header.dir_hash),

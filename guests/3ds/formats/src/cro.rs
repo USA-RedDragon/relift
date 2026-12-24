@@ -330,7 +330,12 @@ impl<'a> Cro<'a> {
             ("CRO unknown relocations", h.unknown_relocs, 12),
         ];
         for (what, t, size) in tables {
-            slice(self.bytes, what, u64::from(t.offset), u64::from(t.count) * size)?;
+            slice(
+                self.bytes,
+                what,
+                u64::from(t.offset),
+                u64::from(t.count) * size,
+            )?;
         }
         for (what, (o, l)) in [
             ("CRO export strings", h.export_strings),
@@ -349,15 +354,12 @@ impl<'a> Cro<'a> {
     }
 
     fn cstr(&self, what: &'static str, at: u32) -> Result<String> {
-        let rest = self
-            .bytes
-            .get(at as usize..)
-            .ok_or(Error::Range {
-                what,
-                offset: u64::from(at),
-                len: 1,
-                file_len: self.bytes.len(),
-            })?;
+        let rest = self.bytes.get(at as usize..).ok_or(Error::Range {
+            what,
+            offset: u64::from(at),
+            len: 1,
+            file_len: self.bytes.len(),
+        })?;
         Ok(ascii(rest))
     }
 
@@ -408,7 +410,12 @@ impl<'a> Cro<'a> {
         if s.kind == SegmentKind::Bss {
             return Ok(&[]);
         }
-        slice(self.bytes, "CRO segment data", u64::from(s.offset), u64::from(s.size))
+        slice(
+            self.bytes,
+            "CRO segment data",
+            u64::from(s.offset),
+            u64::from(s.size),
+        )
     }
 
     /// Every export: named, then indexed.
@@ -450,7 +457,9 @@ impl<'a> Cro<'a> {
         let mut out = Vec::new();
         loop {
             if at < u64::from(t.offset) || at + 12 > end || (at - u64::from(t.offset)) % 12 != 0 {
-                return Err(Error::Malformed("CRO patch list leaves the relocation table"));
+                return Err(Error::Malformed(
+                    "CRO patch list leaves the relocation table",
+                ));
             }
             let (p, last) = self.patch_at(at)?;
             out.push(p);
@@ -503,7 +512,10 @@ impl<'a> Cro<'a> {
         for i in 0..t.count {
             let at = u64::from(t.offset) + 20 * u64::from(i);
             let b = self.bytes;
-            let name = self.cstr("CRO import module name", u32_at(b, "CRO import module", at)?)?;
+            let name = self.cstr(
+                "CRO import module name",
+                u32_at(b, "CRO import module", at)?,
+            )?;
             let idx_at = u32_at(b, "CRO import module", at + 4)?;
             let idx_n = u32_at(b, "CRO import module", at + 8)?;
             let anon_at = u32_at(b, "CRO import module", at + 12)?;
@@ -552,7 +564,10 @@ impl<'a> Cro<'a> {
         (0..t.count)
             .map(|i| {
                 let at = u64::from(t.offset) + 8 * u64::from(i);
-                let name = self.cstr("CRO import name", u32_at(self.bytes, "CRO named import", at)?)?;
+                let name = self.cstr(
+                    "CRO import name",
+                    u32_at(self.bytes, "CRO named import", at)?,
+                )?;
                 let head = u32_at(self.bytes, "CRO named import", at + 4)?;
                 Ok(Import {
                     target: ImportTarget::Named(name),

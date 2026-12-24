@@ -1753,6 +1753,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-3ds-formats"
+version = "0.0.0"
+dependencies = [
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "relift-analyze"
 version = "0.0.0"
 dependencies = [
