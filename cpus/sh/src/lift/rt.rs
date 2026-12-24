@@ -1,0 +1,306 @@
+//! What the generated templates call: the guest state as the instruction
+//! sees it while it runs, its data accesses in the variant's byte order,
+//! its clock, its delay slot and its exit. The hand-written side of the
+//! cut line (`cpus/sh/gen/src/cut.rs`); it holds no instruction semantics.
+
+use relift_ir::{Builder, Endian, Flow, IoKind, Next, Reg, Value, Width};
+
+use super::{LiftError, SLEEP, generated};
+use crate::{Variant, decode, regs};
+
+/// Where a branch goes.
+#[derive(Clone, Copy, Debug)]
+pub enum Target {
+    /// A known address.
+    Const(u32),
+    /// A computed address.
+    Dynamic(Value),
+}
+
+/// The kind of a branch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A jump.
+    Jump,
+    /// A call returning after the instruction (and its delay slot).
+    Call,
+    /// A return.
+    Return,
+}
+
+enum Active {
+    Always,
+    If(Value),
+}
+
+/// The guest state of one instruction (with its delay slot) while its
+/// template runs.
+pub struct St {
+    variant: Variant,
+    endian: Endian,
+    words: [u16; 2],
+    start: u32,
+    pc: u32,
+    ret: Option<u32>,
+    in_slot: bool,
+    cur: Vec<Option<Value>>,
+    cycles: u32,
+    guarded: Vec<(u32, Value)>,
+    exit: Option<(Target, Option<Value>, Kind)>,
+    bad: Option<&'static str>,
+    /// Whether the template ran a delay slot.
+    pub slot: bool,
+    /// Whether the template called [`SLEEP`].
+    pub slept: bool,
+}
+
+/// How an instruction left off.
+pub struct Finished {
+    /// Where execution goes.
+    pub next: Next,
+    /// The transfer kind.
+    pub flow: Flow,
+    /// The length in bytes: 2, or 4 with a delay slot.
+    pub len: u32,
+}
+
+impl St {
+    /// The state for the instruction `words[0]` at `pc`, `words[1]` the
+    /// word after it (its delay slot, if it has one).
+    pub fn new(variant: Variant, endian: Endian, words: [u16; 2], pc: u32) -> St {
+        St {
+            variant,
+            endian,
+            words,
+            start: pc,
+            pc,
+            ret: None,
+            in_slot: false,
+            cur: Vec::new(),
+            cycles: 0,
+            guarded: Vec::new(),
+            exit: None,
+            bad: None,
+            slot: false,
+            slept: false,
+        }
+    }
+
+    /// Makes an entry template's return address the constant `ret` (an
+    /// illegal instruction's) instead of [`regs::RET`].
+    pub fn set_ret(&mut self, ret: u32) {
+        self.ret = Some(ret);
+    }
+
+    /// The address of the instruction running: the slot's in a delay slot.
+    pub fn pc(&self) -> u128 {
+        u128::from(self.pc)
+    }
+
+    /// The address an entry block returns to.
+    pub fn ret(&mut self, b: &mut Builder) -> Value {
+        match self.ret {
+            Some(r) => b.konst(Width::W32, u128::from(r)),
+            None => self.get(b, regs::RET),
+        }
+    }
+
+    /// The level of the interrupt an entry block takes.
+    pub fn level(&mut self, b: &mut Builder) -> Value {
+        self.get(b, regs::LEVEL)
+    }
+
+    fn active(&mut self, g: Option<Value>) -> Active {
+        match g {
+            None => Active::Always,
+            Some(g) => Active::If(g),
+        }
+    }
+
+    /// The current value of `r`.
+    pub fn get(&mut self, b: &mut Builder, r: Reg) -> Value {
+        if let Some(Some(v)) = self.cur.get(r.index()) {
+            return *v;
+        }
+        b.get(r)
+    }
+
+    /// Writes `v` to `r`, under the condition `g` when given.
+    pub fn set(&mut self, b: &mut Builder, r: Reg, v: Value, g: Option<Value>) {
+        let v = match self.active(g) {
+            Active::Always => v,
+            Active::If(g) => {
+                let old = self.get(b, r);
+                b.select(g, v, old)
+            }
+        };
+        b.set(r, v);
+        if self.cur.len() <= r.index() {
+            self.cur.resize(r.index() + 1, None);
+        }
+        self.cur[r.index()] = Some(v);
+    }
+
+    /// General register `n`.
+    pub fn r(&mut self, b: &mut Builder, n: u32) -> Value {
+        self.get(b, regs::r(n as u16))
+    }
+
+    /// Writes general register `n`.
+    pub fn set_r(&mut self, b: &mut Builder, n: u32, v: Value, g: Option<Value>) {
+        self.set(b, regs::r(n as u16), v, g);
+    }
+
+    /// Reads `size` bytes at `addr` in the variant's byte order.
+    pub fn read(&mut self, b: &mut Builder, addr: Value, size: u32, g: Option<Value>) -> Value {
+        if g.is_some() {
+            self.bad = Some("a read under a run-time condition");
+            return b.konst(Width::new(size * 8), 0);
+        }
+        b.io_load(addr, Width::new(size * 8), self.endian, IoKind::Any)
+    }
+
+    /// Writes the `size` bytes of `v` to `addr` in the variant's byte order.
+    pub fn write(&mut self, b: &mut Builder, addr: Value, size: u32, v: Value, g: Option<Value>) {
+        if g.is_some() {
+            self.bad = Some("a write under a run-time condition");
+            return;
+        }
+        debug_assert_eq!(b.width(v).bits(), size * 8);
+        b.io_store(addr, v, self.endian, IoKind::Any);
+    }
+
+    /// The instruction takes `n` issue cycles, when `g` holds.
+    pub fn cycles(&mut self, _b: &mut Builder, n: u32, g: Option<Value>) {
+        match g {
+            None => self.cycles += n,
+            Some(g) => self.guarded.push((n, g)),
+        }
+    }
+
+    /// Records a branch to `t`, taken when `g` is 1 (always without `g`).
+    pub fn branch(&mut self, _b: &mut Builder, t: Target, k: Kind, g: Option<Value>) {
+        if self.in_slot {
+            self.bad = Some("a branch in a delay slot");
+        }
+        self.exit = Some((t, g, k));
+    }
+
+    /// `SLEEP`: the per-CPU layer waits for an interrupt or a reset.
+    pub fn sleep(&mut self, b: &mut Builder, g: Option<Value>) {
+        if g.is_some() {
+            self.bad = Some("SLEEP under a run-time condition");
+            return;
+        }
+        self.slept = true;
+        b.intrinsic(SLEEP, &[], None);
+    }
+
+    /// Runs the delay slot: the template of the word after the instruction,
+    /// at its address, in the same block.
+    ///
+    /// # Errors
+    ///
+    /// [`LiftError::SlotIllegal`] when the slot holds an illegal word or an
+    /// instruction that may not be in a slot (one that branches); the
+    /// lifter then lifts the slot illegal instruction exception instead.
+    pub fn delay_slot(&mut self, b: &mut Builder, g: Option<Value>) -> Result<(), LiftError> {
+        if g.is_some() || self.in_slot || self.slot {
+            return Err(LiftError::SlotIllegal(u64::from(self.start)));
+        }
+        let word = self.words[1];
+        let at = self.start.wrapping_add(2);
+        let f = slot_template(self.variant, self.endian, word, at)
+            .ok_or(LiftError::SlotIllegal(u64::from(self.start)))?;
+        self.slot = true;
+        self.in_slot = true;
+        self.pc = at;
+        let r = f(u32::from(word), b, self);
+        self.in_slot = false;
+        self.pc = self.start;
+        r
+    }
+
+    /// Charges the guarded part of the clock and gives the exit.
+    ///
+    /// # Errors
+    ///
+    /// The template did something `St` cannot express.
+    pub fn finish(mut self, b: &mut Builder) -> Result<Finished, &'static str> {
+        if let Some(e) = self.bad {
+            return Err(e);
+        }
+        let mut n = self.cycles;
+        if !self.guarded.is_empty() {
+            let base = self.guarded.iter().map(|(n, _)| *n).min().unwrap_or(0);
+            n += base;
+            for (k, g) in std::mem::take(&mut self.guarded) {
+                if k > base {
+                    b.tick_if(g, k - base);
+                }
+            }
+        }
+        if n > 0 {
+            b.tick(n);
+        }
+        let len = if self.slot { 4 } else { 2 };
+        let after = u64::from(self.start.wrapping_add(len));
+        let (next, kind) = match self.exit {
+            None => (Next::Const(after), Kind::Jump),
+            Some((Target::Const(c), None, k)) => (Next::Const(u64::from(c)), k),
+            Some((Target::Dynamic(v), None, k)) => (Next::Dynamic(v), k),
+            Some((Target::Const(c), Some(g), Kind::Jump)) => (
+                Next::Select {
+                    cond: g,
+                    taken: u64::from(c),
+                    not_taken: after,
+                },
+                Kind::Jump,
+            ),
+            Some((Target::Dynamic(v), Some(g), Kind::Jump)) => {
+                let k = b.konst(Width::W32, u128::from(after));
+                (Next::Dynamic(b.select(g, v, k)), Kind::Jump)
+            }
+            Some((_, Some(_), _)) => return Err("a conditional call or return"),
+        };
+        let flow = match kind {
+            Kind::Jump => Flow::Jump,
+            Kind::Call => Flow::Call { ret: after },
+            Kind::Return => Flow::Return,
+        };
+        Ok(Finished { next, flow, len })
+    }
+}
+
+/// The template of the slot word `word` at `at`, when it may be in a delay
+/// slot: a legal word whose template neither branches nor has a slot of its
+/// own (found by lifting it alone).
+fn slot_template(variant: Variant, endian: Endian, word: u16, at: u32) -> Option<super::GenFn> {
+    let f = generated::template(variant, decode(word, variant)?)?;
+    let mut probe = Builder::new(regs::regs(), Width::W32, u64::from(at));
+    let mut st = St::new(variant, endian, [word, 0], at);
+    st.in_slot = true;
+    f(u32::from(word), &mut probe, &mut st).ok()?;
+    (st.exit.is_none() && !st.slot && st.bad.is_none()).then_some(f)
+}
+
+/// The low `w` bits of `x` sign-extended to `n` bits.
+pub fn sext(x: u128, w: u32, n: u32) -> u128 {
+    let s = 128 - w;
+    let v = (((x << s) as i128) >> s) as u128;
+    v & mask(n)
+}
+
+/// The all-ones value of `w` bits.
+pub fn mask(w: u32) -> u128 {
+    if w >= 128 {
+        u128::MAX
+    } else {
+        (1u128 << w) - 1
+    }
+}
+
+/// `x << n` within `w` bits.
+pub fn shl(x: u128, n: i128, w: u32) -> u128 {
+    x.checked_shl(n.clamp(0, 255) as u32).unwrap_or(0) & mask(w)
+}

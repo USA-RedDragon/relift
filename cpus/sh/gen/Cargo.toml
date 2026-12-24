@@ -1,0 +1,18 @@
+[package]
+name = "relift-cpu-sh-gen"
+description = "Generates the SuperH decode table (`cpus/sh/src/decode/generated.rs`) and lifting templates from our Sail models (`cpus/sh/sail/sh2.sail` and the per-variant overlays) over `relift-sail`; run by hand, linked by nothing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "3"
+
+[dependencies]
+relift-cpu-sh = { workspace = true }
+relift-sail = { workspace = true }
+
+[lints]
+workspace = true

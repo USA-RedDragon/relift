@@ -60,3 +60,5 @@ guests/sms/formats/bios/*/*.bin binary
 guests/sms/formats/bios/*/*.rom binary
 guests/sms/formats/bios/*/LICENSE -text
 guests/sms/formats/bios/*/cbios.txt -text
+cpus/sh/src/decode/generated.rs linguist-generated=true
+cpus/sh/src/lift/generated.rs linguist-generated=true

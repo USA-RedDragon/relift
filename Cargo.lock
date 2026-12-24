@@ -2105,6 +2105,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-sh"
+version = "0.0.0"
+dependencies = [
+ "relift-guest",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-sh-gen"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-sh",
+ "relift-sail",
+]
+
+[[package]]
 name = "relift-cpu-sm83"
 version = "0.0.0"
 dependencies = [

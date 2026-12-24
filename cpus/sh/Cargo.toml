@@ -1,0 +1,21 @@
+[package]
+name = "relift-cpu-sh"
+description = "Hitachi SuperH decoder and lifter to `relift-ir` over the decode table and templates generated from our own Sail model (`cpus/sh/sail/sh2.sail`, the SH-2 of the SH7604; an SH-4 overlay adds its encodings) and the `Frontend` for the C emitter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
