@@ -7,8 +7,10 @@
  * VBlank0 and VBlank1, then both screens go to the window through the
  * two-screen layout the DS guest uses (the top one above the bottom one by
  * default, a second display when there is one), or headless to PNG dumps
- * of the stacked screens (400 x 480, the bottom one centred); --png is the
- * screens as they show when the run ends.
+ * of the stacked screens (400 x 480, the bottom one centred). --png is the
+ * screens as they show when the run ends or, when both are dark then (a
+ * program blanks them and frees its framebuffers on the way out), as they
+ * last showed a picture.
  */
 #include "display.h"
 #include "gsp.h"
@@ -40,6 +42,10 @@ typedef struct run {
     rl_window *win;
     uint8_t top[CTR_TOP_W * CTR_SCREEN_H * 3];
     uint8_t bottom[CTR_BOTTOM_W * CTR_SCREEN_H * 3];
+    /** @brief The screens at the last refresh that showed a picture, for --png. */
+    uint8_t lit_top[CTR_TOP_W * CTR_SCREEN_H * 3];
+    uint8_t lit_bottom[CTR_BOTTOM_W * CTR_SCREEN_H * 3];
+    bool lit;
     rl_screens_picture plan;
     uint8_t *picture;
     bool quit;
@@ -94,9 +100,14 @@ static void frame(run *r, uint64_t n)
     ctr_lock();
     ctr_shared_page_update();
     ctr_gsp_vblank();
-    ctr_lcd_frame(0, CTR_EYE_LEFT, r->top);
-    ctr_lcd_frame(1, CTR_EYE_LEFT, r->bottom);
+    bool lit = ctr_lcd_frame(0, CTR_EYE_LEFT, r->top);
+    lit = ctr_lcd_frame(1, CTR_EYE_LEFT, r->bottom) || lit;
     ctr_unlock();
+    if (lit) {
+        memcpy(r->lit_top, r->top, sizeof r->top);
+        memcpy(r->lit_bottom, r->bottom, sizeof r->bottom);
+        r->lit = true;
+    }
     rl_frame_presented();
     rl_ports_script_frame(n);
     if (r->win) {
@@ -146,9 +157,13 @@ static int body(void *arg)
     }
     if (r->o->png) {
         ctr_lock();
-        ctr_lcd_frame(0, CTR_EYE_LEFT, r->top);
-        ctr_lcd_frame(1, CTR_EYE_LEFT, r->bottom);
+        bool lit = ctr_lcd_frame(0, CTR_EYE_LEFT, r->top);
+        lit = ctr_lcd_frame(1, CTR_EYE_LEFT, r->bottom) || lit;
         ctr_unlock();
+        if (!lit && r->lit) {
+            memcpy(r->top, r->lit_top, sizeof r->top);
+            memcpy(r->bottom, r->lit_bottom, sizeof r->bottom);
+        }
         dump(r, r->o->png);
     }
     ctr_lock();
@@ -173,6 +188,7 @@ int ctr_display_run(const ctr_display_opts *o, uint32_t entry, int32_t prio, uin
     if (!r.picture)
         return -1;
     g_run = &r;
+    rl_settings_declare_runtime();
     if (o->headless)
         rl_settings_set("video", "headless");
     rl_window_set_events(on_window, NULL);
