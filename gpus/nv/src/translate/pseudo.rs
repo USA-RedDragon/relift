@@ -109,6 +109,9 @@ pub(crate) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
     if i.mnemonic == VSETP {
         return Some(vsetp(c, i));
     }
+    if i.mnemonic == "ISETP" && i.has(ISETP_CC) {
+        return Some(isetp_cc(c, i));
+    }
     if i.mnemonic == "IADD3" && i.mods.iter().any(|m| IADD3_MODS.contains(m)) {
         return Some(iadd3(c, i));
     }
@@ -617,7 +620,7 @@ fn iadd_flags(c: &mut Ctx, i: &Inst) -> Res<()> {
     let [_, a, b, _, rest @ ..] = i.ops.as_slice() else {
         return bad("IADD3.CCF form");
     };
-    let a = c.usrc(a)?;
+    let a = c.isrc_neg(a)?;
     let a = match (i.mods.as_slice(), rest) {
         ([IADD_FLAGS, "ISCADD"], [Operand::Hex(shift)]) if *shift < 32 => {
             c.sh(op::SHIFT_LEFT_LOGICAL, a, *shift as u32)
@@ -625,7 +628,7 @@ fn iadd_flags(c: &mut Ctx, i: &Inst) -> Res<()> {
         ([IADD_FLAGS] | [IADD_FLAGS, "X"], []) => a,
         _ => return bad("IADD3.CCF form"),
     };
-    let b = c.usrc(b)?;
+    let b = c.isrc_neg(b)?;
     let mut d = c.ib(op::I_ADD, a, b);
     let cin = c.load_pred(CC_C, false);
     if x {
@@ -815,6 +818,73 @@ fn vsetp(c: &mut Ctx, i: &Inst) -> Res<()> {
     let a = video_ext(c, a0, asel)?;
     let b = video_ext(c, b0, bsel)?;
     let r = super::int::icmp(c, cmp, sa || sb, a, b)?;
+    let pc = c.pred_operand(&i.ops[4])?;
+    let nr = c.not_if(r, true);
+    let p = c.bool_op(bop, r, pc)?;
+    let q = c.bool_op(bop, nr, pc)?;
+    c.store_pdst(&i.ops[0], p)?;
+    c.store_pdst(&i.ops[1], q)
+}
+
+/// Maxwell's `ISETP.X` (`ISETP.cmp[.U32].bop.CCX Pd, Pq, A, B, Pc`): Ryujinx's `GetIntComparisonExtended`, the
+/// comparison of the high words A and B continued from the low words' subtraction through the condition code:
+/// `EQ` is `A == B` and the zero flag, `NE` `A != B` or not the zero flag, `LT` `A < B` or equal and no carry, `LE`
+/// `A < B` or equal and the zero flag or no carry, `GT` `A > B` or equal, not the zero flag and the carry, `GE`
+/// `A > B` or equal and the carry; `Pd` is the result and `Pq` its negation, each combined with `Pc` by `bop`.
+pub const ISETP_CC: &str = "CCX";
+
+fn isetp_cc(c: &mut Ctx, i: &Inst) -> Res<()> {
+    use crate::spirv::op;
+    let (mut cmp, mut bop, mut signed) = (None, None, true);
+    for m in &i.mods {
+        match *m {
+            "U32" => signed = false,
+            "AND" | "OR" | "XOR" => bop = Some(*m),
+            ISETP_CC => {}
+            m => cmp = Some(m),
+        }
+    }
+    let (Some(cmp), Some(bop)) = (cmp, bop) else {
+        return bad("ISETP.CCX form");
+    };
+    if i.ops.len() != 5 {
+        return bad("ISETP.CCX operands");
+    }
+    let a = c.usrc(&i.ops[2])?;
+    let b = c.usrc(&i.ops[3])?;
+    let t = c.boolt();
+    let z = c.load_pred(CC_Z, false);
+    let cy = c.load_pred(CC_C, false);
+    let nz = c.m.emit(op::LOGICAL_NOT, t, &[z]);
+    let ncy = c.m.emit(op::LOGICAL_NOT, t, &[cy]);
+    let eq = c.icmp_op(op::I_EQUAL, a, b);
+    let tie = |c: &mut Ctx, w: u32| c.m.emit(op::LOGICAL_AND, t, &[eq, w]);
+    let r = match cmp {
+        "F" => c.m.c_bool(false),
+        "T" => c.m.c_bool(true),
+        "EQ" => tie(c, z),
+        "NE" => {
+            let ne = c.icmp_op(op::I_NOT_EQUAL, a, b);
+            c.m.emit(op::LOGICAL_OR, t, &[ne, nz])
+        }
+        "LT" | "LE" | "GT" | "GE" => {
+            let w = match cmp {
+                "LT" => ncy,
+                "LE" => c.m.emit(op::LOGICAL_OR, t, &[z, ncy]),
+                "GT" => c.m.emit(op::LOGICAL_AND, t, &[nz, cy]),
+                _ => cy,
+            };
+            let prev = tie(c, w);
+            let strict = if matches!(cmp, "LT" | "LE") {
+                "LT"
+            } else {
+                "GT"
+            };
+            let s = super::int::icmp(c, strict, signed, a, b)?;
+            c.m.emit(op::LOGICAL_OR, t, &[s, prev])
+        }
+        _ => return bad("ISETP.CCX comparison"),
+    };
     let pc = c.pred_operand(&i.ops[4])?;
     let nr = c.not_if(r, true);
     let p = c.bool_op(bop, r, pc)?;

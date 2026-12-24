@@ -178,7 +178,10 @@ pub fn row(op: Op, src: Src) -> Row {
                        carry flag is the predicate pseudo::CC_C: .CC writes it as IADD3's \
                        carry out, .X reads it as IADD3.X's carry in. A negated operand (AvgMode \
                        NegA, NegB) is IADD3's negated operand (Ryujinx negates it before the \
-                       add); with a carry it stops (the carries differ at -0), as do .PO \
+                       add); with a carry it stops (the carries differ at -0), unless the \
+                       write is .CC alone and every reader of the condition code reads only \
+                       its zero and sign flags (ISETP.X EQ or NE, the zero and sign tests), \
+                       where it is IADD3.CCF of the negated operand; .PO stops \
                        (Ryujinx does not add the one) and .SAT. In a program that reads the \
                        zero, sign or overflow flag, .CC is the pseudo-instruction IADD3.CCF, \
                        which sets all four flags as Ryujinx's SetIaddFlags does (carry d < a, \
@@ -542,14 +545,18 @@ pub fn row(op: Op, src: Src) -> Row {
                        SEL; the second source is a register, an immediate or a constant. \
                        Operands equal envydis on every census word",
         },
-        (Op::Isetp, _) => Row::Exact {
+        (Op::Isetp, _) => Row::Split {
             to: "ISETP",
+            pseudo: "ISETP.CCX",
             evidence: "Ryujinx's Isetp compares the operands (signed when bit 48 is set, \
                        unsigned otherwise) with the same eight tests, combines the result \
                        and its negation with the source predicate by AND, OR or XOR and \
                        writes both destinations, as the SM86 translator's ISETP. The \
-                       extended compare (.X, a carry from the condition code) and an invalid \
-                       boolean operation stop. Operands equal envydis on every census word",
+                       extended compare (.X) is the pseudo-instruction ISETP.CCX, Ryujinx's \
+                       GetIntComparisonExtended: the high words' comparison with ties broken \
+                       by the condition code's zero and carry flags of the low words' \
+                       subtraction (sm86 maxwell known answers). An invalid boolean operation \
+                       stops. Operands equal envydis on every census word",
         },
         (Op::Ldc, _) => Row::Exact {
             to: "LDC",

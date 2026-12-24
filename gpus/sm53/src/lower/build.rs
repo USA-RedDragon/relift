@@ -10,7 +10,7 @@ use relift_gpu_nv::fields::{Cbuf, CbufIndex, Fields, Handle, Tex};
 use relift_gpu_nv::translate::pseudo::{
     CC_ZERO, FCMP as FCMP_OP, FRND_SAT, HADD2_MRG_H0, HADD2_MRG_H1, HALF_CBUF_F32, HALF_FMZ,
     HALF_IN_FTZ, I2F_IABS, I2F_INEG, I2I_MAXWELL, IADD_FLAGS, ICMP as ICMP_OP, IPA_MUL, IPA_SAT,
-    MUFU_SAT, MXF2F, RRO_EX2, RRO_SINCOS, VIDEO_SEL, VMNMX, VSETP, XMAD, cc_test_pred,
+    ISETP_CC, MUFU_SAT, MXF2F, RRO_EX2, RRO_SINCOS, VIDEO_SEL, VMNMX, VSETP, XMAD, cc_test_pred,
 };
 use relift_gpu_nv::{CBank, Inst as Inst86, Operand, RegMods};
 
@@ -247,7 +247,12 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::Pset | Op::Psetp, _) => {
             return Some(pset(i, f).map_or_else(Lowered::Stop, Lowered::Pseudo));
         }
-        (Op::Isetp, _) => isetp(i),
+        (Op::Isetp, _) => {
+            return Some(match isetp(i) {
+                Ok(p) if p.has(ISETP_CC) => Lowered::Pseudo(p),
+                r => r.map_or_else(Lowered::Stop, Lowered::Exact),
+            });
+        }
         (Op::Ldc, _) => ldc(i),
         (Op::Shl, _) => shl(i),
         (Op::Shr, _) => shr(i),
@@ -491,9 +496,13 @@ fn carry_out(mut p: Inst86, pd: u8) -> Inst86 {
 /// with `.X` `IADD3.X Rd, Pcc, Ra, B, RZ, Pcc, !PT` (the carry in from it).
 /// Ryujinx's EmitIadd adds the carry flag for `.X` and sets it from the
 /// unsigned wrap of the sum, which is IADD3's carry out of a two-term sum.
-/// A negated operand (AvgMode NegA, NegB) is IADD3's negated operand;
-/// with a carry it stops (Maxwell's carry of a + -0 is 0, IADD3's of
-/// a + ~0 + 1 is 1), as do `.PO` and `.SAT`.
+/// A negated operand (AvgMode NegA, NegB) is IADD3's negated operand.
+/// With a carry it stops (Ryujinx's carry of a + -0 is 0, IADD3's of
+/// a + ~0 + 1 is 1, and Ryujinx's overflow of a - 0x80000000 differs from
+/// a subtraction's), unless the write is `.CC` alone and every reader of
+/// the condition code reads only its zero and sign flags
+/// (`Flow::cc_zn_only`), which all agree on: then `IADD3.CCF` of the
+/// negated operand. `.PO` and `.SAT` stop.
 fn iadd(i: &Inst, fl: Option<&Flow>) -> Res {
     let avg = f(i, "AvgMode");
     if avg == 3 {
@@ -503,7 +512,8 @@ fn iadd(i: &Inst, fl: Option<&Flow>) -> Res {
         return Err("IADD.SAT");
     }
     let (cc_out, x) = (f(i, "WriteCC") != 0, f(i, "X") != 0);
-    if avg != 0 && (cc_out || x) {
+    let zn_only = fl.is_some_and(|w| w.cc_znv && w.cc_zn_only.contains(&flow::index(i.at)));
+    if avg != 0 && (x || (cc_out && !zn_only)) {
         return Err("IADD with a negated operand and a condition code carry");
     }
     let cc = if cc_out || x {
@@ -515,8 +525,8 @@ fn iadd(i: &Inst, fl: Option<&Flow>) -> Res {
         // Every flag: the pseudo-instruction `IADD3.CCF` (see `relift_gpu_nv::translate::pseudo::IADD_FLAGS`).
         let mut p = with(inst(i, "IADD3"), &[IADD_FLAGS, if x { "X" } else { "" }]);
         p.ops.push(reg(f(i, "Dest")));
-        p.ops.push(reg(f(i, "SrcA")));
-        p.ops.push(int_b(i)?);
+        p.ops.push(reg_m(f(i, "SrcA"), avg == 2, false));
+        p.ops.push(negated(int_b(i)?, avg == 1));
         p.ops
             .push(Operand::Hex(u64::from(fl.map_or(0, |w| w.cc_tests))));
         return Ok(p);
@@ -3467,18 +3477,17 @@ const ICMP: [&str; 8] = ["F", "LT", "EQ", "LE", "GT", "NE", "GE", "T"];
 
 /// `ISETP`: SM86 `ISETP` with the same comparison, signedness (`.U32`
 /// when the signed bit is clear), boolean operation and both destinations.
-/// The extended compare (`.X`) stops.
+/// The extended compare (`.X`) is the pseudo-instruction `ISETP.cmp.CCX` (see
+/// `relift_gpu_nv::translate::pseudo::ISETP_CC`), which reads the condition code's flags.
 fn isetp(i: &Inst) -> Res {
-    if f(i, "X") != 0 {
-        return Err("ISETP.X");
-    }
     let Some(bop) = BOOL.get(f(i, "Bop") as usize) else {
         return Err("ISETP with an invalid boolean operation");
     };
     let unsigned = if f(i, "Signed") != 0 { "" } else { "U32" };
+    let x = if f(i, "X") != 0 { ISETP_CC } else { "" };
     let mut p = with(
         inst(i, "ISETP"),
-        &[ICMP[f(i, "IComp") as usize & 7], unsigned, bop],
+        &[ICMP[f(i, "IComp") as usize & 7], unsigned, bop, x],
     );
     p.ops.push(pred(f(i, "DestPred"), false));
     p.ops.push(pred(f(i, "DestPredInv"), false));

@@ -532,6 +532,63 @@ fn a_negated_iadd_operand_lowers_without_a_carry() {
         stops[0].reason,
         "IADD with a negated operand and a condition code carry"
     );
+    let compare = |cmp: u64| {
+        word(
+            Op::Isetp,
+            Src::Reg,
+            &[
+                ("SrcA", 9),
+                ("SrcB", 11),
+                ("IComp", cmp),
+                ("X", 1),
+                ("SrcPred", 7),
+                ("DestPred", 0),
+                ("DestPredInv", 7),
+            ],
+        )
+    };
+    for cmp in [2, 5] {
+        let p = program(5, &[carried, compare(cmp)]);
+        let l = relift_gpu_sm53::lower::program(&p).expect("only the zero flag is read");
+        assert!(
+            l.code[0]
+                .as_ref()
+                .unwrap()
+                .to_string()
+                .starts_with("IADD3.CCF"),
+            "{:?}",
+            l.code[0]
+        );
+        translated(&p);
+    }
+    let add = |x: u64| {
+        word(
+            Op::Iadd,
+            Src::Reg,
+            &[
+                ("Dest", 4),
+                ("SrcA", 4),
+                ("SrcB", 6),
+                ("WriteCC", 1 - x),
+                ("X", x),
+            ],
+        )
+    };
+    let later = program(5, &[carried, compare(2), add(0), add(1)]);
+    assert!(relift_gpu_sm53::lower::stops(&later).is_empty());
+    translated(&later);
+    let read = relift_gpu_sm53::lower::stops(&program(5, &[carried, compare(2), add(1)]));
+    assert_eq!(
+        read[0].reason,
+        "IADD with a negated operand and a condition code carry"
+    );
+    for cmp in [1, 3, 4, 6] {
+        let stops = relift_gpu_sm53::lower::stops(&program(5, &[carried, compare(cmp)]));
+        assert_eq!(
+            stops[0].reason, "IADD with a negated operand and a condition code carry",
+            "ISETP.X {cmp} reads the carry"
+        );
+    }
 }
 
 /// XMAD lowers to the translator's pseudo-instruction with its halves,

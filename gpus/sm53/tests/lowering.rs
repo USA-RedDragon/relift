@@ -1227,9 +1227,17 @@ fn compare_and_conversion_forms_lower_by_their_fields() {
             maxwell(
                 Op::Isetp,
                 Src::Reg,
-                &[("X", 1), ("DestPred", 1), ("DestPredInv", 7)],
+                &[
+                    ("X", 1),
+                    ("IComp", 2),
+                    ("SrcA", 3),
+                    ("SrcB", 8),
+                    ("SrcPred", 7),
+                    ("DestPred", 0),
+                    ("DestPredInv", 7),
+                ],
             ),
-            "stop: ISETP.X",
+            "pseudo ISETP.EQ.U32.AND.CCX P0, PT, R3, R8, PT",
         ),
         (
             maxwell(

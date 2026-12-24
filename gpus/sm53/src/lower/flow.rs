@@ -83,6 +83,8 @@ pub struct Flow {
     /// Whether some reached instruction reads the zero, sign or overflow flag, which a carry write
     /// (`IADD.CC`, `ISCADD.CC`) would also change and the lowering does not model.
     pub cc_znv: bool,
+    /// The negated `IADD.CC`s whose carry and overflow flags no instruction reads (see [`zn_only_writes`]).
+    pub cc_zn_only: BTreeSet<usize>,
     /// The index past the code of an `EXIT` the lowering adds, when a guarded `EXIT` on a condition code test
     /// becomes a branch there (guard and test both hold).
     pub tail_exit: Option<usize>,
@@ -230,6 +232,10 @@ pub fn cc_reads(code: &[u8], reached: &[bool]) -> (u32, bool) {
         let Some(i) = Inst::decode(s.word, s.at) else {
             continue;
         };
+        if i.guard() != Some((7, true)) && i.op() == Op::Isetp && i.get("X") == Some(1) {
+            znv = true;
+            continue;
+        }
         if i.guard() == Some((7, true))
             || !matches!(
                 i.op(),
@@ -266,6 +272,120 @@ pub fn cc_reads(code: &[u8], reached: &[bool]) -> (u32, bool) {
         }
     }
     (mask, znv)
+}
+
+/// Whether `i` may read the condition code's carry or overflow flag: a test read through its own predicate or of
+/// either flag (see [`cc_read`]), an extended form (`X`, `XMode`, a shift's `X` modes) other than `ISETP.X`
+/// testing equality, inequality or a constant (which reads the zero flag only, Ryujinx's
+/// `GetIntComparisonExtended`). An instruction that never runs reads nothing.
+fn reads_carry(i: &Inst) -> bool {
+    use relift_gpu_nv::translate::pseudo::{CC_C, CC_V};
+    if i.guard() == Some((7, true)) {
+        return false;
+    }
+    if i.op() == Op::Isetp && i.get("X") == Some(1) {
+        return !matches!(i.get("IComp"), Some(0 | 2 | 5 | 7));
+    }
+    if i.get("X").is_some_and(|x| x != 0)
+        || i.get("XMode").is_some_and(|x| x != 0)
+        || i.get("XModeShf").is_some_and(|x| x & 2 != 0)
+    {
+        return true;
+    }
+    if i.op() == Op::Nop || (i.op() == Op::Exit && i.get("Ccc") == Some(CC_FCSM_TR)) {
+        return false;
+    }
+    match i.get("Ccc").map(cc_read) {
+        Some(Some(CcRead::Test(_)) | None) => true,
+        Some(Some(CcRead::Pred(p, _))) => p == CC_C || p == CC_V,
+        _ => false,
+    }
+}
+
+/// The unguarded `IADD.CC` and `ISCADD.CC`, which write every flag (see `pseudo::IADD_FLAGS`).
+fn writes_every_flag(i: &Inst) -> bool {
+    matches!(i.op(), Op::Iadd | Op::Iscadd)
+        && i.get("WriteCC") == Some(1)
+        && i.guard() == Some((7, false))
+}
+
+/// The instructions control may go to after instruction `k` of `f`'s program, `None` where the pass does not
+/// follow it (returns, calls, indexed and absolute jumps, a pop without a known target).
+fn successors(insts: &[Option<Inst>], f: &Flow, k: usize) -> Option<Vec<usize>> {
+    let i = insts[k].as_ref()?;
+    let always = i.guard() == Some((7, false)) && i.get("Ccc").is_none_or(|t| t == 15);
+    let mut out = Vec::new();
+    match i.op() {
+        Op::Bra => out.push(branch_target(i.at, i.word)?),
+        Op::Exit | Op::Kil if always => return Some(out),
+        Op::Exit | Op::Kil => {}
+        Op::Sync | Op::Brk | Op::Cont => {
+            if let Some(&t) = f.pops.get(&k) {
+                out.push(t);
+            } else {
+                out.extend(f.pop_sources.get(&k)?.iter().map(|&(_, t)| t));
+            }
+        }
+        Op::Ret | Op::Brx | Op::Jmx | Op::Jmp | Op::Cal | Op::Jcal | Op::Longjmp => return None,
+        _ => return Some(vec![k + 1]),
+    }
+    if !always {
+        out.push(k + 1);
+    }
+    Some(out)
+}
+
+/// The negated `IADD.CC`s (AvgMode NegA or NegB, no `.X`) of `code` whose carry and overflow flags no reader
+/// sees: every path from each reaches an instruction that writes every flag again ([`writes_every_flag`]) or
+/// ends before an instruction that reads either ([`reads_carry`]).
+pub fn zn_only_writes(code: &[u8], f: &Flow) -> BTreeSet<usize> {
+    let insts: Vec<Option<Inst>> = crate::bundle::slots(code)
+        .map(|s| Inst::decode(s.word, s.at))
+        .collect();
+    let mut out = BTreeSet::new();
+    for (k, i) in insts.iter().enumerate() {
+        let Some(i) = i else {
+            continue;
+        };
+        if !f.reached.get(k).copied().unwrap_or(false)
+            || i.op() != Op::Iadd
+            || i.get("WriteCC") != Some(1)
+            || i.get("X") != Some(0)
+            || matches!(i.get("AvgMode"), Some(0) | None)
+        {
+            continue;
+        }
+        let Some(mut todo) = successors(&insts, f, k) else {
+            continue;
+        };
+        let mut seen = BTreeSet::new();
+        let mut ok = true;
+        while let Some(j) = todo.pop() {
+            if j >= insts.len() || !seen.insert(j) {
+                continue;
+            }
+            let Some(x) = insts[j].as_ref() else {
+                ok = false;
+                break;
+            };
+            if reads_carry(x) {
+                ok = false;
+                break;
+            }
+            if writes_every_flag(x) {
+                continue;
+            }
+            let Some(next) = successors(&insts, f, j) else {
+                ok = false;
+                break;
+            };
+            todo.extend(next);
+        }
+        if ok {
+            out.insert(k);
+        }
+    }
+    out
 }
 
 /// The bytes of a program's constant bank 1 the key of a program with a `BRX` covers: its first [`BANK_WINDOW`]

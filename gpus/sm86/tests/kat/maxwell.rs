@@ -5019,3 +5019,111 @@ fn maxwell_vsetp_compares_selected_parts() {
         }
     }
 }
+
+/// Ryujinx's `GetIntComparisonExtended`: the high words compared, ties broken by the low words' flags.
+fn isetp_x_ref(a: u32, b: u32, cmp: u64, signed: bool, z: bool, c: bool) -> bool {
+    let (lt, gt) = if signed {
+        ((a as i32) < (b as i32), (a as i32) > (b as i32))
+    } else {
+        (a < b, a > b)
+    };
+    let eq = a == b;
+    match cmp {
+        0 => false,
+        1 => lt || (eq && !c),
+        2 => eq && z,
+        3 => lt || (eq && (z || !c)),
+        4 => gt || (eq && !z && c),
+        5 => !eq || !z,
+        6 => gt || (eq && c),
+        _ => true,
+    }
+}
+
+#[test]
+fn maxwell_isetp_x_continues_the_low_words_flags() {
+    let rows = int_rows();
+    let fl = |zn_only: bool| Flow {
+        cc: Some(CC_C),
+        cc_znv: true,
+        cc_zn_only: if zn_only {
+            [relift_gpu_sm53::lower::flow::index(8)].into()
+        } else {
+            Default::default()
+        },
+        ..Flow::default()
+    };
+    let seq = |avg: u64, cmp: u64, signed: u64, zn_only: bool| {
+        let f = fl(zn_only);
+        vec![
+            ok(lower_with(
+                &maxwell(
+                    Op::Iadd,
+                    Src::Reg,
+                    &[
+                        ("Dest", 13),
+                        ("SrcA", 4),
+                        ("SrcB", 5),
+                        ("WriteCC", 1),
+                        ("AvgMode", avg),
+                    ],
+                ),
+                &f,
+            )),
+            ok(lower_with(
+                &maxwell(
+                    Op::Isetp,
+                    Src::Reg,
+                    &[
+                        ("SrcA", 6),
+                        ("SrcB", 7),
+                        ("IComp", cmp),
+                        ("Signed", signed),
+                        ("X", 1),
+                        ("SrcPred", 7),
+                        ("DestPred", 0),
+                        ("DestPredInv", 7),
+                    ],
+                ),
+                &f,
+            )),
+            ok(lower(&maxwell(
+                Op::Sel,
+                Src::Imm,
+                &[("Dest", 12), ("SrcA", 255), ("Imm20", 1), ("SrcPred", 0)],
+            ))),
+        ]
+    };
+    for cmp in 0..8u64 {
+        for signed in 0..2u64 {
+            let m = module(&seq(0, cmp, signed, false));
+            for r in &rows {
+                let (_, [z, _, c, _]) = iadd_flags(r[0], r[1], false, false, false);
+                let want = !isetp_x_ref(r[2], r[3], cmp, signed == 1, z, c);
+                assert_eq!(
+                    run(&m, *r),
+                    u32::from(want),
+                    "ISETP.X {cmp} signed {signed} on {r:08x?}"
+                );
+            }
+        }
+    }
+    for avg in [1u64, 2] {
+        for cmp in [2u64, 5] {
+            let m = module(&seq(avg, cmp, 0, true));
+            for r in &rows {
+                let d = if avg == 1 {
+                    r[0].wrapping_sub(r[1])
+                } else {
+                    r[1].wrapping_sub(r[0])
+                };
+                let want = !isetp_x_ref(r[2], r[3], cmp, false, d == 0, false);
+                assert_eq!(
+                    run(&m, *r),
+                    u32::from(want),
+                    "IADD.CC neg {avg} then ISETP.X {cmp} on {r:08x?}"
+                );
+            }
+        }
+    }
+}

@@ -15,6 +15,8 @@ use relift_gpu_table::{ARCH_FILE, Arch, One, Programs, Translator, hex, sha256};
 mod attr;
 #[path = "census/cache.rs"]
 mod cache;
+#[path = "census/compare.rs"]
+mod compare;
 #[path = "census/half.rs"]
 mod half;
 #[path = "census/sreg.rs"]
@@ -107,6 +109,7 @@ fn every_corpus_word_translates() {
         attr::cases(),
         sreg::cases(),
         video::cases(),
+        compare::cases(),
     ]
     .into_iter()
     .flatten()
