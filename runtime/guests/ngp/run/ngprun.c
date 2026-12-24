@@ -146,6 +146,8 @@ static void drain_audio(rl_ngp *h)
     size_t n;
     while ((n = ngp_t6w28_drain(&h->m.psg, s, AUDIO_CHUNK)) > 0) {
         h->audio_frames += n;
+        if (h->on_audio)
+            h->on_audio(h, s, n);
         if (!h->audio)
             continue;
         for (size_t i = 0; i < n; i++) {

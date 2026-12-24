@@ -106,6 +106,8 @@ typedef struct rl_ngp_options {
 struct rl_ngp;
 /** @brief Called at each frame edge after the picture is converted (h->picture). Return true to end the run. */
 typedef bool rl_ngp_frame_fn(struct rl_ngp *h, uint64_t frame);
+/** @brief Called with each run of output samples as the frame edge drains them, before the audio output gets them. */
+typedef void rl_ngp_audio_fn(struct rl_ngp *h, const ngp_t6w28_sample *s, size_t n);
 
 /** @brief The running console. */
 typedef struct rl_ngp {
@@ -127,6 +129,7 @@ typedef struct rl_ngp {
     uint32_t picture[NGP_KGE_WIDTH * NGP_KGE_HEIGHT];
     rl_ngp_frame_fn *on_frame;
     void *user;
+    rl_ngp_audio_fn *on_audio;
 } rl_ngp;
 
 /** @brief The guest descriptor for rl_core_init with rl_tlcs900h_cpu(). */

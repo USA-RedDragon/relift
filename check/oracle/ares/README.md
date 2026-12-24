@@ -6,6 +6,9 @@ steppers for the Z80, MC68000 and TLCS-900H templates and the SN76489 and
 YM2413 devices, and `sega/build.sh` builds the Master System, Game Gear,
 SG-1000, ColecoVision, MSX1, Mega Drive and 32X oracle the Sega guests'
 frame-by-frame runs compare against (see `sega/README.md`).
+`ngp/build.sh` builds the Neo Geo Pocket frame and audio oracle that
+`ngp/parity.py` compares relift's builds of local cartridges against (see
+`ngp/README.md`).
 
 ## VR4300 oracle (n64-oracle)
 

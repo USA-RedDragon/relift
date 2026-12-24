@@ -23,6 +23,8 @@
 
 static const rl_ngp_program *g_prog;
 static rl_ngp_stats g_stats;
+static FILE *g_trace;
+static uint64_t g_trace_left;
 
 const rl_ngp_stats *rl_ngp_stats_get(void) { return &g_stats; }
 
@@ -131,9 +133,21 @@ static int redirect(rl_ctx *c, uint32_t pc)
     return RL_PENDING;
 }
 
+static void trace_sync(rl_ctx *c, uint64_t next)
+{
+    uint32_t pc = (uint32_t)next & 0x3FFFFFFu;
+    rl_ngp *h = rl_ngp_of(c);
+    g_trace_left--;
+    fprintf(g_trace, "%llu\t%llu\t%07x\t%08x\t%08x\t%08x\t%08x\t%08x\n", (unsigned long long)(h ? h->m.frames : 0),
+            (unsigned long long)(h ? rl_sched_now(h->cpu) : 0), pc, rl_tlcs900h_bank(c, c->rfp, 0),
+            rl_tlcs900h_bank(c, c->rfp, 1), rl_tlcs900h_bank(c, c->rfp, 2), rl_tlcs900h_bank(c, c->rfp, 3), c->xsp);
+}
+
 int rl_ngp_sync(rl_ctx *c, uint8_t *mem, uint64_t next, uint32_t info, uint32_t ret)
 {
     uint32_t pc = (uint32_t)next & 0xFFFFFFu;
+    if (g_trace_left)
+        trace_sync(c, next);
     if ((info & RL_NGP_SYNC_RAM) && in_ram(pc) && g_prog) {
         uint32_t group = info >> RL_NGP_SYNC_GROUP_SHIFT;
         const rl_ngp_ram_insn *i = group < g_prog->ram_count ? group_insn(&g_prog->rams[group], pc) : NULL;
@@ -188,6 +202,8 @@ typedef struct host {
     uint64_t hash;
     bool quit;
     int code;
+    FILE *frame_log, *audio_log, *picture_log;
+    uint64_t audio_hash, audio_count;
 } host;
 
 static uint64_t picture_hash(const rl_ngp *h)
@@ -200,10 +216,55 @@ static uint64_t picture_hash(const rl_ngp *h)
     return hash;
 }
 
+static void fnv(uint64_t *h, uint64_t v)
+{
+    *h ^= v;
+    *h *= 1099511628211ull;
+}
+
+static void on_audio(rl_ngp *h, const ngp_t6w28_sample *s, size_t n)
+{
+    host *H = h->user;
+    for (size_t i = 0; i < n; i++) {
+        int16_t pcm[2] = {(int16_t)(s[i].left * 32767.0), (int16_t)(s[i].right * 32767.0)};
+        fnv(&H->audio_hash, (uint16_t)pcm[0]);
+        fnv(&H->audio_hash, (uint16_t)pcm[1]);
+        if (H->audio_log)
+            fwrite(pcm, sizeof pcm, 1, H->audio_log);
+    }
+    H->audio_count += n;
+}
+
+static void log_frame(host *H, const rl_ngp *h, uint64_t frame)
+{
+    uint64_t ram = 1469598103934665603ull;
+    for (uint32_t a = NGP_RAM_BASE; a < NGP_KGE_BASE; a++)
+        fnv(&ram, h->mem[a]);
+    fprintf(H->frame_log, "%llu\t%016llx\t%016llx\t%llu\t%016llx\n", (unsigned long long)frame,
+            (unsigned long long)picture_hash(h), (unsigned long long)ram, (unsigned long long)H->audio_count,
+            (unsigned long long)H->audio_hash);
+    H->audio_hash = 1469598103934665603ull;
+    H->audio_count = 0;
+}
+
 static bool on_frame(rl_ngp *h, uint64_t frame)
 {
     host *H = h->user;
     g_stats.frames = frame + 1;
+    if (H->frame_log)
+        log_frame(H, h, frame);
+    if (H->picture_log) {
+        uint8_t rgb[NGP_KGE_WIDTH * 3];
+        for (size_t y = 0; y < NGP_KGE_HEIGHT; y++) {
+            for (size_t x = 0; x < NGP_KGE_WIDTH; x++) {
+                uint32_t p = h->picture[y * NGP_KGE_WIDTH + x];
+                rgb[3 * x] = (uint8_t)(p >> 16);
+                rgb[3 * x + 1] = (uint8_t)(p >> 8);
+                rgb[3 * x + 2] = (uint8_t)p;
+            }
+            fwrite(rgb, sizeof rgb, 1, H->picture_log);
+        }
+    }
     if (H->win) {
         for (size_t i = 0; i < NGP_KGE_WIDTH * NGP_KGE_HEIGHT; i++) {
             H->rgb[3 * i] = (uint8_t)(h->picture[i] >> 16);
@@ -254,6 +315,11 @@ static int run_body(void *arg)
     }
     h.user = H;
     h.on_frame = on_frame;
+    H->audio_hash = 1469598103934665603ull;
+    if (H->frame_log || H->audio_log)
+        h.on_audio = on_audio;
+    if (H->frame_log)
+        fputs("frame\tpicture\tram\tsamples\taudio_cpu\n", H->frame_log);
     if (h.audio)
         rl_audio_pause(h.audio, false);
     (void)rl_ngp_run(&h);
@@ -268,6 +334,17 @@ static int run_body(void *arg)
                 (unsigned long long)g_stats.frames, (unsigned long long)g_stats.ram_dispatches,
                 (unsigned long long)g_stats.ram_redirects, (unsigned long long)g_stats.return_redirects);
     rl_ngp_free(&h);
+    if (H->frame_log)
+        fclose(H->frame_log);
+    if (H->audio_log)
+        fclose(H->audio_log);
+    if (H->picture_log)
+        fclose(H->picture_log);
+    if (g_trace) {
+        fclose(g_trace);
+        g_trace = NULL;
+        g_trace_left = 0;
+    }
     if (H->win)
         b->close(H->win);
     return H->code;
@@ -295,6 +372,24 @@ int rl_ngp_main(const rl_ngp_program *p, int argc, char **argv)
             H.audio = false;
         else if (!strcmp(a, "--stats"))
             H.stats = true;
+        else if (!strcmp(a, "--sync-trace") && i + 2 < argc) {
+            g_trace = fopen(argv[++i], "w");
+            g_trace_left = strtoull(argv[++i], NULL, 10);
+            if (!g_trace) {
+                fprintf(stderr, "relift-ngp: cannot write %s\n", argv[i - 1]);
+                return 2;
+            }
+        }
+        else if ((!strcmp(a, "--frame-log") || !strcmp(a, "--audio-log") || !strcmp(a, "--picture-log")) && i + 1 < argc) {
+            FILE **f = a[2] == 'f' ? &H.frame_log : a[2] == 'a' ? &H.audio_log : &H.picture_log;
+            if (*f)
+                fclose(*f);
+            *f = fopen(argv[++i], a[2] == 'f' ? "w" : "wb");
+            if (!*f) {
+                fprintf(stderr, "relift-ngp: cannot write %s\n", argv[i]);
+                return 2;
+            }
+        }
         else if (!strncmp(a, "--relift-", 9))
             i += strchr(a, '=') ? 0 : 1;
         else {

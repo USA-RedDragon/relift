@@ -1,0 +1,105 @@
+Oracle hooks for the Neo Geo Pocket core: a hook struct (every hook null
+unless the harness sets it) called before each TLCS-900/H instruction, at
+each PSG output sample, at each CPU I/O write and at each Z80 write to the
+T6W28, at each pixel the K2GE outputs (ares hands the screen to its own
+thread, so reading the screen buffer after a frame races), and a bus speed
+override for timing measurements.
+
+ares (https://github.com/ares-emulator/ares) is ISC licensed:
+
+Copyright (c) 2004-2025 ares team, Near et al
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+--- a/ares/ares/ares.hpp
++++ b/ares/ares/ares.hpp
+@@ -94,3 +94,16 @@
+ #include <ares/memory/fixed-allocator.hpp>
+ #include <ares/memory/readable.hpp>
+ #include <ares/memory/writable.hpp>
++
++//relift ngp oracle hooks (all null in a normal ares build)
++namespace ares {
++  struct NgpOracleHooks {
++    bool (*insn)() = nullptr;
++    void (*sample)(double left, double right) = nullptr;
++    void (*ioWrite)(unsigned address, unsigned data) = nullptr;
++    void (*z80Psg)(unsigned address, unsigned data) = nullptr;
++    unsigned speed = 0;
++    void (*pixel)(unsigned x, unsigned y, unsigned color) = nullptr;
++  };
++  inline NgpOracleHooks ngpOracle;
++}
+--- a/ares/ngp/apu/memory.cpp
++++ b/ares/ngp/apu/memory.cpp
+@@ -18,8 +18,10 @@
+   }
+   switch(address) {
+   case 0x4000:
++    if(ngpOracle.z80Psg) ngpOracle.z80Psg(address, data);
+     return psg.writeRight(data);
+   case 0x4001:
++    if(ngpOracle.z80Psg) ngpOracle.z80Psg(address, data);
+     return psg.writeLeft(data);
+   case 0x8000:
+     port.data = data;
+--- a/ares/ngp/cpu/cpu.cpp
++++ b/ares/ngp/cpu/cpu.cpp
+@@ -53,6 +53,7 @@
+     }
+     return step(16);
+   }
++  if(ngpOracle.insn && ngpOracle.insn()) return;
+   debugger.instruction();
+   instruction();
+ }
+--- a/ares/ngp/cpu/io.cpp
++++ b/ares/ngp/cpu/io.cpp
+@@ -686,6 +686,7 @@
+ }
+ 
+ auto CPU::writeIO(n8 address, n8 data) -> void {
++  if(ngpOracle.ioWrite) ngpOracle.ioWrite(address, data);
+   switch(address) {
+ 
+   //P1
+--- a/ares/ngp/cpu/memory.cpp
++++ b/ares/ngp/cpu/memory.cpp
+@@ -297,6 +297,7 @@
+ }
+ 
+ auto CPU::speed(u32 size, n24 address) -> n32 {
++  if(ngpOracle.speed) return ngpOracle.speed;
+   if(  io.select(address)) return   io.speed(size, address);
+   if( rom.select(address)) return  rom.speed(size, address);
+   if(cram.select(address)) return cram.speed(size, address);
+--- a/ares/ngp/kge/dac.cpp
++++ b/ares/ngp/kge/dac.cpp
+@@ -82,6 +82,7 @@
+   if(Model::NeoGeoPocket() && negate) color ^= 7;
+ 
+   output[x] = color;
++  if(ngpOracle.pixel) ngpOracle.pixel(x, y, color);
+ }
+ 
+ auto KGE::DAC::power() -> void {
+--- a/ares/ngp/psg/psg.cpp
++++ b/ares/ngp/psg/psg.cpp
+@@ -46,6 +46,7 @@
+     right += dac.right / 255.0;
+   }
+ 
++  if(ngpOracle.sample) ngpOracle.sample(left, right);
+   stream->frame(left, right);
+   step(1);
+ }

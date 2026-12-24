@@ -4,7 +4,8 @@
  * 0xFFFF00 and their dispatch slots, the boot state, each system call's
  * effect through the call table and through SWI 1, the interrupt vectors
  * forwarding to the user vectors, and the frame loop on the scheduler with
- * a C function standing in for lifted code.
+ * a C function standing in for lifted code, and the audio hook the parity
+ * logs read.
  */
 #include "runner.h"
 #include "ngprun.h"
@@ -441,5 +442,34 @@ TEST(frame_loop_runs_vblank_through_the_bios_and_stops_at_the_frame_edge)
     CHECK(t >= 2ull * 199 * 515 + 152 * 515);
     CHECK(t < 3ull * 199 * 515);
     CHECK(h.audio_frames > 0);
+    rl_ngp_free(&h);
+}
+
+static uint64_t audio_seen;
+static bool audio_in_range = true;
+
+static void count_audio(rl_ngp *hh, const ngp_t6w28_sample *s, size_t n)
+{
+    (void)hh;
+    audio_seen += n;
+    for (size_t i = 0; i < n; i++)
+        audio_in_range &= s[i].left >= 0.0 && s[i].left <= 1.0 && s[i].right >= 0.0 && s[i].right <= 1.0;
+}
+
+TEST(audio_hook_sees_every_sample_the_frame_edge_drains)
+{
+    CHECK(boot(true));
+    CHECK_EQ(rl_dispatch_set(USER_VBLANK, user_vblank), 0);
+    CHECK_EQ(rl_dispatch_set(ENTRY, entry_ei), 0);
+    CHECK_EQ(rl_dispatch_set(RL_TLCS900H_ENTRY + 0x2C / 4, vblank_entry), 0);
+    h.on_frame = stop_after_three;
+    h.on_audio = count_audio;
+    audio_seen = 0;
+    audio_in_range = true;
+    (void)rl_ngp_run(&h);
+    CHECK(audio_seen > 0);
+    CHECK_EQ(audio_seen, h.audio_frames);
+    CHECK(audio_in_range);
+    CHECK(audio_seen >= rl_sched_now(h.cpu) / NGP_T6W28_DIV - 1u);
     rl_ngp_free(&h);
 }
