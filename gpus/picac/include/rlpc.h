@@ -1,0 +1,145 @@
+/**
+ * @file rlpc.h
+ * @brief The Nintendo 3DS GPU's command processor (gpus/pica's cmd module) behind a C ABI: the runtime hands it each
+ * command list gsp::Gpu's ProcessCommandList submits; it walks the list, keeps the register state and the vertex
+ * shader unit's memories, and for each draw hands the sink what a Vulkan host needs: the vertex shader and the
+ * fragment stage as SPIR-V (keyed, so a pipeline is built once per key), the vertices fetched and expanded to a
+ * triangle list, the uniforms, the fragment data, the textures decoded to RGBA8, the output merger as Vulkan state
+ * and the render targets. Nothing of the guest's GPU programs runs on the CPU: the vertex program is translated.
+ *
+ * All events reach the sink on the thread that called rlpc_run, in list order. Every pointer in a call to the sink is
+ * valid only during that call.
+ */
+#ifndef RELIFT_RLPC_H
+#define RELIFT_RLPC_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** @brief The ABI version this header describes; rlpc_abi() must equal it. */
+#define RLPC_ABI 1
+
+/** @brief Floats a set-up vertex takes: the shader inputs v0..v15, four components each, at vertex locations 0..15. */
+#define RLPC_VERTEX_FLOATS 64
+
+/** @brief Descriptor bindings of set 0: the fragment data (uniform block), textures 0-2 (combined image samplers),
+ * the lighting tables (storage block) and the vertex uniforms (uniform block). */
+#define RLPC_BIND_FRAG 0
+#define RLPC_BIND_TEX 1
+#define RLPC_BIND_LUT 5
+#define RLPC_BIND_VERT 6
+
+/** @brief The command processor; opaque. */
+typedef struct rlpc rlpc;
+
+/** @brief A texture unit's image and sampler. */
+typedef struct rlpc_texture {
+    /** @brief 1 when the draw samples the unit; the rest of the struct is then valid. */
+    uint32_t used;
+    /** @brief Identifies the decoded texels (hash of address, format, size, levels and bytes). */
+    uint64_t id;
+    uint32_t width, height, levels;
+    /** @brief The levels' RGBA8 texels back to back, each level row by row, row 0 the one t = 0 samples. */
+    const uint8_t *rgba;
+    /** @brief Wrap per axis: 0 clamp to edge, 1 clamp to border, 2 repeat, 3 mirrored repeat. */
+    uint8_t wrap_s, wrap_t, mag_linear, min_linear, mip_linear;
+    uint8_t border[4];
+} rlpc_texture;
+
+/** @brief The output merger as Vulkan state (VkBlendFactor, VkBlendOp, VkCompareOp, VkStencilOp and VkLogicOp
+ * numbers). Front and back stencil faces alike. */
+typedef struct rlpc_vk {
+    uint32_t blend_enable, src_color, dst_color, color_op, src_alpha, dst_alpha, alpha_op;
+    /** @brief VkColorComponentFlags. */
+    uint32_t write_mask;
+    uint32_t logic_op_enable, logic_op;
+    float blend_constants[4];
+    uint32_t depth_test, depth_write, depth_compare;
+    uint32_t stencil_test, stencil_fail, stencil_pass, stencil_depth_fail, stencil_compare;
+    uint32_t stencil_compare_mask, stencil_write_mask, stencil_reference;
+} rlpc_vk;
+
+/** @brief Colour formats (GPUREG_COLORBUFFER_FORMAT bits 16-18) and depth formats (GPUREG_DEPTHBUFFER_FORMAT). */
+enum { RLPC_RGBA8 = 0, RLPC_RGB8 = 1, RLPC_RGBA5551 = 2, RLPC_RGB565 = 3, RLPC_RGBA4 = 4 };
+enum { RLPC_D16 = 0, RLPC_D24 = 2, RLPC_D24S8 = 3 };
+
+/** @brief Where a draw renders: physical addresses (0: none), size in pixels, formats. */
+typedef struct rlpc_target {
+    uint32_t color, depth, width, height, color_format, depth_format;
+} rlpc_target;
+
+/** @brief One draw. */
+typedef struct rlpc_draw {
+    /** @brief Keys of the programs: equal keys, byte-equal SPIR-V. Entry points are named "main". */
+    uint64_t vs_key, fs_key;
+    const uint32_t *vs;
+    size_t vs_words;
+    const uint32_t *fs;
+    size_t fs_words;
+    /** @brief A triangle list, RLPC_VERTEX_FLOATS floats a vertex. */
+    const float *vertices;
+    uint32_t vertex_count;
+    /** @brief The vertex uniforms (binding RLPC_BIND_VERT), the fragment data (RLPC_BIND_FRAG) and the lighting
+     * tables (RLPC_BIND_LUT), in words. */
+    const uint32_t *vert_uniforms;
+    uint32_t vert_uniform_words;
+    const uint32_t *frag_data;
+    uint32_t frag_data_words;
+    const uint32_t *luts;
+    uint32_t lut_words;
+    rlpc_texture tex[3];
+    rlpc_vk vk;
+    /** @brief The viewport in render-target pixels (x, y, width, height); depth range 0..1. */
+    float viewport[4];
+    /** @brief Scissor box, inclusive-exclusive x0 y0 x1 y1. */
+    uint32_t scissor[4];
+    /** @brief 0 no culling, 1 cull counter-clockwise, 2 cull clockwise (GPUREG_FACECULLING_CONFIG). */
+    uint32_t cull;
+    rlpc_target target;
+} rlpc_draw;
+
+/** @brief Guest memory: a pointer to len bytes at physical address addr, or NULL when not all are mapped. */
+typedef const uint8_t *(*rlpc_read_fn)(void *user, uint32_t addr, uint32_t len);
+
+/** @brief The sink. Any member may be NULL. */
+typedef struct rlpc_sink {
+    void *user;
+    void (*draw)(void *user, const rlpc_draw *d);
+    /** @brief GPUREG_FRAMEBUFFER_FLUSH. */
+    void (*flush)(void *user);
+    /** @brief A draw that was not made, and why (the processor goes on with the list). */
+    void (*stop)(void *user, const char *why);
+} rlpc_sink;
+
+/** @brief The library's ABI version (RLPC_ABI). */
+uint32_t rlpc_abi(void);
+/** @brief A new processor at the GPU's power-on state. NULL on failure. */
+rlpc *rlpc_new(rlpc_read_fn read, void *read_user, const rlpc_sink *sink);
+void rlpc_free(rlpc *g);
+/** @brief Runs a command list of n words. */
+void rlpc_run(rlpc *g, const uint32_t *words, size_t n);
+/** @brief Draws made so far. */
+uint64_t rlpc_draws(const rlpc *g);
+
+/** @brief An 8x8-tiled colour buffer of format fmt, w by h pixels, to RGBA8 rows (row 0 the buffer's first row).
+ * Returns 0, or -1 for an unknown format or a size that is not a multiple of 8. */
+int rlpc_color_to_rgba(uint32_t fmt, uint32_t w, uint32_t h, const uint8_t *src, uint8_t *rgba);
+/** @brief The reverse of rlpc_color_to_rgba. */
+int rlpc_rgba_to_color(uint32_t fmt, uint32_t w, uint32_t h, const uint8_t *rgba, uint8_t *dst);
+/** @brief An 8x8-tiled depth buffer to depth in 0..1 and stencil per pixel (stencil may be NULL). */
+int rlpc_depth_to_float(uint32_t fmt, uint32_t w, uint32_t h, const uint8_t *src, float *depth, uint8_t *stencil);
+/** @brief The reverse of rlpc_depth_to_float (stencil NULL writes zero stencil). */
+int rlpc_float_to_depth(uint32_t fmt, uint32_t w, uint32_t h, const float *depth, const uint8_t *stencil,
+                        uint8_t *dst);
+/** @brief Bytes a pixel of colour format fmt (depth format with is_depth) takes, 0 for an unknown one. */
+uint32_t rlpc_format_bytes(uint32_t fmt, uint32_t is_depth);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
