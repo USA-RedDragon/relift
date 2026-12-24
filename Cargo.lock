@@ -1725,6 +1725,9 @@ dependencies = [
  "relift-nds",
  "relift-nds-analyze",
  "relift-nds-formats",
+ "relift-ngp",
+ "relift-ngp-analyze",
+ "relift-ngp-formats",
  "relift-objfile",
  "relift-patch",
  "relift-proc",
@@ -2846,6 +2849,26 @@ dependencies = [
  "relift-neogeo-formats",
  "relift-proc",
  "serde_json",
+]
+
+[[package]]
+name = "relift-ngp"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-tlcs900h",
+ "relift-emit",
+ "relift-guest",
+ "relift-ir",
+ "relift-ngp-analyze",
+ "relift-ngp-formats",
+]
+
+[[package]]
+name = "relift-ngp-analyze"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-tlcs900h",
+ "relift-ir",
 ]
 
 [[package]]

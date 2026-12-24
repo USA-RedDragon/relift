@@ -1,0 +1,27 @@
+[package]
+name = "relift-ngp"
+description = "Neo Geo Pocket guest: the lifted units of a cartridge (one per flash chip, the interrupt entries and each form of the code in work RAM), their dispatch entries and the program file that runs them on the machine with the BIOS in C"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-cpu-tlcs900h = { workspace = true }
+relift-emit = { workspace = true }
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+relift-ngp-analyze = { workspace = true }
+
+[dev-dependencies]
+relift-ngp-formats = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

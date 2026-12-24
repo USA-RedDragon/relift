@@ -85,6 +85,7 @@ pub fn preflight(settings: &crate::settings::Settings) -> Result<(), BoxError> {
         Some("nds") => crate::nds::check_original(),
         Some("3ds") => crate::ctr::check_original(),
         Some("sms") => crate::sms::check_original(),
+        Some("ngp") => crate::ngp::check_original(),
         Some("n64") => crate::n64::check_original(),
         _ => Ok(()),
     }

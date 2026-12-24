@@ -309,6 +309,8 @@ pub fn desktop_file(slug: &str, name: &str, platform: &str, game: bool) -> Strin
         "gba" => "Game Boy Advance game",
         "nds" => "Nintendo DS game",
         "sms" => "Master System game",
+        "ngp" => "Neo Geo Pocket game",
+        "ngpc" => "Neo Geo Pocket Color game",
         "gg" => "Game Gear game",
         "sg1000" => "SG-1000 game",
         "cv" => "ColecoVision game",

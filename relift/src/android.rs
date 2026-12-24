@@ -576,6 +576,8 @@ pub fn platform_name(platform: &str) -> &str {
         "gba" => "Game Boy Advance",
         "nds" => "Nintendo DS",
         "sms" => "Master System",
+        "ngp" => "Neo Geo Pocket",
+        "ngpc" => "Neo Geo Pocket Color",
         "gg" => "Game Gear",
         "sg1000" => "SG-1000",
         "cv" => "ColecoVision",
