@@ -1210,6 +1210,9 @@ typedef struct nvn_warm_plan {
  * extras; "recorded" is that without the extras; a launch without a record has only the table to go by and counts it.
  */
 nvn_warm_plan nvn_warm_plan_for(const char *mode, uint32_t nrecorded, uint32_t nshader, uint32_t prefix);
+/** @brief Drops the calling thread's priority below the game's threads (on Linux ten nice levels below its own, at most
+ * 19, so a process started niced keeps it below its guest threads), so a draw's own compile goes first. */
+void nvn_warm_yield_to_draws(void);
 /** @brief Launch items claimed in order, or completed out of order by the game's registration queue. */
 typedef struct nvn_warm_cursor {
     uint32_t next, total, recorded;

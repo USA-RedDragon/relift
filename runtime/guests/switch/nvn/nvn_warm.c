@@ -65,6 +65,7 @@
 #include <unistd.h>
 #endif
 #if defined(__linux__)
+#include <errno.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
 #endif
@@ -805,15 +806,19 @@ nvn_warm_plan nvn_warm_plan_for(const char *mode, uint32_t nrecorded, uint32_t n
     return p;
 }
 
-/** @brief Drops the calling thread's priority below the game's threads, so a draw's own compile goes first. */
-static void yield_to_draws(void)
+void nvn_warm_yield_to_draws(void)
 {
 #if defined(_WIN32)
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
 #elif defined(__APPLE__)
     pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
 #elif defined(__linux__)
-    (void)setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 10);
+    id_t tid = (id_t)syscall(SYS_gettid);
+    errno = 0;
+    int cur = getpriority(PRIO_PROCESS, tid);
+    if (cur == -1 && errno)
+        cur = 0;
+    (void)setpriority(PRIO_PROCESS, tid, cur + 10 > 19 ? 19 : cur + 10);
 #endif
 }
 
@@ -1018,7 +1023,7 @@ static void *launch_worker(void *arg)
     if (arg) {
         rl_thread_number("rl-warm", (unsigned)(uintptr_t)arg);
         rl_place_compile_thread();
-        yield_to_draws();
+        nvn_warm_yield_to_draws();
     }
     nvn_pipe_screen_quiet();
     for (;;) {
@@ -1163,7 +1168,7 @@ static void *pool_worker(void *arg)
 {
     if (arg)
         rl_thread_number("rl-cc", (unsigned)(uintptr_t)arg);
-    yield_to_draws();
+    nvn_warm_yield_to_draws();
     nvn_pipe_screen_quiet();
     for (;;) {
         pthread_mutex_lock(&W.lock);
