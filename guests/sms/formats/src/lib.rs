@@ -11,6 +11,7 @@
 //! input with [`synth`]; no game data is involved.
 
 pub mod banks;
+pub mod bios;
 pub mod cartridge;
 pub mod codemasters;
 pub mod coleco;

@@ -8,10 +8,12 @@
 //! runtime's core, Z80 and SMS layers. Discovery starts from reset and
 //! follows interrupt edges. A project may supplement it with an ares trace.
 //!
-//! A ColecoVision cartridge (`console = "cv"`) also needs the console's
-//! BIOS image, named by `bios = "FILE"` in `[game]` of `relift.toml` (a path
-//! relative to the project directory). Discovery starts at the BIOS's reset
-//! and the BIOS is lifted with the cartridge; the program carries the image.
+//! A ColecoVision cartridge (`console = "cv"`) also runs a BIOS: the free
+//! ColecoJam BIOS relift ships ([`relift_sms_formats::bios`]), or the image
+//! `bios = "FILE"` in `[game]` of `relift.toml` names (a path relative to
+//! the project directory). Discovery starts at the BIOS's reset and the BIOS
+//! is lifted with the cartridge; the program carries the image, and the
+//! build output and `--relift-info` say which BIOS it is.
 
 use std::path::{Path, PathBuf};
 
@@ -173,17 +175,66 @@ struct Project {
     mapper: program::Mapper,
     copier_header: u32,
     exec_trace: Option<PathBuf>,
-    bios: Option<Vec<u8>>,
+    bios: Option<Bios>,
 }
 
-/// The ColecoVision BIOS image `game.bios` names, read from the project
-/// directory.
-fn read_bios(g: &toml::Value) -> Result<Vec<u8>, BoxError> {
-    let path = g
-        .get("bios")
-        .and_then(toml::Value::as_str)
+/// The BIOS a build lifts and carries.
+struct Bios {
+    bytes: Vec<u8>,
+    origin: BiosOrigin,
+}
+
+/// Where a build's BIOS came from.
+enum BiosOrigin {
+    /// The free image relift ships for the console.
+    Default(&'static relift_sms_formats::bios::Image),
+    /// The image `game.bios` names.
+    Project(PathBuf),
+}
+
+impl Bios {
+    /// The BIOS for people: its name, its license and where it came from.
+    fn describe(&self) -> String {
+        match &self.origin {
+            BiosOrigin::Default(image) => format!("{} ({}, default)", image.name, image.license),
+            BiosOrigin::Project(path) => format!("{} (game.bios)", path.display()),
+        }
+    }
+
+    /// The `bios` section of the program's `--relift-info` document.
+    fn info(&self) -> serde_json::Value {
+        let sha256 = relift_nds_formats::checksum::hex(&relift_switch_formats::sha256(&self.bytes));
+        match &self.origin {
+            BiosOrigin::Default(image) => serde_json::json!({
+                "origin": "default",
+                "name": image.name,
+                "license": image.license,
+                "source": image.source,
+                "sha256": sha256,
+            }),
+            BiosOrigin::Project(_) => serde_json::json!({
+                "origin": "game.bios",
+                "sha256": sha256,
+            }),
+        }
+    }
+}
+
+/// The ColecoVision BIOS: the image `game.bios` names, read from the
+/// project directory, or else the one relift ships.
+fn read_bios(g: &toml::Value) -> Result<Bios, BoxError> {
+    let Some(path) = g.get("bios") else {
+        let image = relift_sms_formats::bios::default_image(System::Coleco)
+            .ok_or("no default ColecoVision BIOS")?;
+        return Ok(Bios {
+            bytes: image.bytes.to_vec(),
+            origin: BiosOrigin::Default(image),
+        });
+    };
+    let path = path
+        .as_str()
         .filter(|p| !p.is_empty())
-        .ok_or("relift.toml: a ColecoVision game needs game.bios, the path of the console's BIOS image")?;
+        .ok_or("relift.toml: game.bios must be the nonempty path of a BIOS image")?;
     let path = Path::new(path);
     if std::fs::metadata(path).is_ok_and(|m| m.len() > BIOS_MAX) {
         return Err(format!(
@@ -192,8 +243,12 @@ fn read_bios(g: &toml::Value) -> Result<Vec<u8>, BoxError> {
         )
         .into());
     }
-    std::fs::read(path)
-        .map_err(|e| format!("relift.toml: game.bios {}: {e}", path.display()).into())
+    let bytes = std::fs::read(path)
+        .map_err(|e| format!("relift.toml: game.bios {}: {e}", path.display()))?;
+    Ok(Bios {
+        bytes,
+        origin: BiosOrigin::Project(path.to_path_buf()),
+    })
 }
 
 pub(crate) fn check_original() -> Result<(), BoxError> {
@@ -296,7 +351,7 @@ fn code(p: &Project) -> Result<relift_sms::code::Code, BoxError> {
     let report = match (&p.bios, p.console) {
         (Some(bios), Console::Cv) => relift_sms_analyze::analyze_with_bios(
             &p.rom,
-            bios,
+            &bios.bytes,
             relift_sms_analyze::Config::colecovision(mapper),
         ),
         _ => relift_sms_analyze::analyze(
@@ -371,7 +426,7 @@ pub fn build(
     let lifted = program::lift_machine(
         &program::Machine {
             rom: &p.rom,
-            bios: p.bios.as_deref(),
+            bios: p.bios.as_ref().map(|b| b.bytes.as_slice()),
             layout: p.console.layout(),
         },
         &code,
@@ -430,9 +485,9 @@ pub fn build(
         .as_ref()
         .filter(|_| lifted.units.iter().any(|u| u.tag == UnitTag::Bios))
     {
-        relift_cache::write_if_changed(&cdir.join("bios.bin"), bios)?;
+        relift_cache::write_if_changed(&cdir.join("bios.bin"), &bios.bytes)?;
         let path = cdir.join("bios.c");
-        relift_cache::write_if_changed(&path, program::bios_c(bios).as_bytes())?;
+        relift_cache::write_if_changed(&path, program::bios_c(&bios.bytes).as_bytes())?;
         prog.push(path);
     }
     for (n, text) in [
@@ -458,6 +513,9 @@ pub fn build(
     prog.extend(mods.write_program_units(&cdir, &[("rom".into(), 0)], false)?);
     let mut doc = crate::info::sms_document(&p.title, platform, game_settings.clone(), &ports);
     doc.mods.bundled = mods.bundled_keys();
+    if let Some(bios) = &p.bios {
+        doc.other.insert("bios".into(), bios.info());
+    }
     let defaults =
         crate::game_settings::take_defaults(Path::new("relift.toml"), &mut doc.settings.runtime)?;
     crate::kind::stamp(&mut doc)?;
@@ -498,6 +556,9 @@ pub fn build(
         lifted.unlifted.len(),
         duration(ui.elapsed())
     )));
+    if let Some(bios) = &p.bios {
+        ui.summary(&Line::new().text(format!("  bios: {}", bios.describe())));
+    }
     ui.summary(&Line::new().text(format!("  output: {}", exe.display())));
     Ok(Built {
         exe,
@@ -517,4 +578,42 @@ pub fn run(settings: &Settings, ui: &mut Ui) -> Result<i32, BoxError> {
     let built = build(settings, false, None, ui)?;
     let status = relift_proc::command(&built.exe).status()?;
     Ok(status.code().unwrap_or(128))
+}
+
+#[cfg(test)]
+mod tests {
+    use relift_sms_formats::bios::{CBIOS_MSX1, COLECOJAM};
+
+    fn hex(bytes: &[u8]) -> String {
+        relift_nds_formats::checksum::hex(&relift_switch_formats::sha256(bytes))
+    }
+
+    #[test]
+    fn the_vendored_bioses_and_license_texts_match_their_pins() {
+        for (image, license) in [
+            (
+                &COLECOJAM,
+                "2e7a1034f6ec0cb5652c09cfd796a3727b91ea22a083c1932e89a1513a467bb7",
+            ),
+            (
+                &CBIOS_MSX1,
+                "b7c5b9fde2fd3b7bab292b8995581bc4f0f0315efe65ee49d934a1afd53099d8",
+            ),
+        ] {
+            assert_eq!(hex(image.bytes), image.sha256, "{}", image.name);
+            assert_eq!(hex(image.license_text), license, "{}", image.name);
+        }
+    }
+
+    #[test]
+    fn a_cv_project_without_game_bios_takes_the_shipped_colecojam_bios() {
+        let game: toml::Value = toml::from_str("rom = \"x\"").expect("TOML");
+        let bios = super::read_bios(&game).expect("the default BIOS");
+        assert_eq!(bios.bytes, COLECOJAM.bytes);
+        assert_eq!(bios.info()["origin"], "default");
+        assert_eq!(bios.info()["sha256"], COLECOJAM.sha256);
+        assert_eq!(bios.describe(), "ColecoJam BIOS 8a47fdc (MIT, default)");
+        let empty: toml::Value = toml::from_str("bios = \"\"").expect("TOML");
+        assert!(super::read_bios(&empty).is_err());
+    }
 }

@@ -132,6 +132,14 @@
     },
     "AMD FidelityFX Frame Interpolation and Optical Flow": {
       "runtime/third_party/ffxfi/NOTICE": "5761bcd49ac8f8e09d2ba9dcece5add0e0cd957d4db70099167af289e93be36e"
+    },
+    "ColecoJam BIOS": {
+      "guests/sms/formats/bios/colecojam/NOTICE": "1279736367da90b1965cfad2aa3e128ac6be8c756d4dd0be3b75b8725e878f05",
+      "guests/sms/formats/bios/colecojam/LICENSE": "2e7a1034f6ec0cb5652c09cfd796a3727b91ea22a083c1932e89a1513a467bb7"
+    },
+    "C-BIOS": {
+      "guests/sms/formats/bios/cbios/NOTICE": "017c1ac3519631ce6304c999d40d8676a26adc365b742deac58a2726b4cef0ad",
+      "guests/sms/formats/bios/cbios/cbios.txt": "b7c5b9fde2fd3b7bab292b8995581bc4f0f0315efe65ee49d934a1afd53099d8"
     }
   }
 }

@@ -13,7 +13,11 @@
 //! those the ares ColecoVision core gives for the same images (the lane's
 //! `sega-oracle --system cv`). A second cartridge, a 64 KiB MegaCart,
 //! selects banks by reads of 0xFFC0 to 0xFFFF and runs code in two of them.
-//! Skipped with a note when clang is not on `PATH`.
+//! The same cartridge also runs with no `game.bios`, on the ColecoJam BIOS
+//! relift ships, lifted by discovery alone: with its `55 AA` header the
+//! BIOS starts it at once, with `AA 55` after the BIOS's title screen,
+//! which the fire button held at frame 150 ends. The frame CRCs and RAM
+//! hashes are again those of ares with the same BIOS image and input. Skipped with a note when clang is not on `PATH`.
 
 mod tiny;
 
@@ -119,16 +123,33 @@ fn mega() -> Vec<u8> {
     image(0x10000, 0, &[MEGA])
 }
 
-/// Imports and builds `rom` as `name.col` with the test BIOS, checks that
-/// every discovered instruction lifted, and runs it headless for `frames`;
-/// returns the frame log and the RAM log.
-fn run(name: &str, rom: &[u8], frames: u32, input: Option<&str>) -> (String, String) {
+/// The BIOS a test build uses.
+enum Bios {
+    /// The test BIOS, named by `game.bios`.
+    Test,
+    /// No `game.bios`: the build's default.
+    Default,
+}
+
+/// Imports and builds `rom` as `name.col` with `bios`, checks that every
+/// discovered instruction lifted and that the build names its BIOS, and
+/// runs it headless for `frames`; returns the frame log, the RAM log and
+/// the program's `--relift-info` document.
+fn run(
+    name: &str,
+    rom: &[u8],
+    frames: u32,
+    input: Option<&str>,
+    bios: &Bios,
+) -> (String, String, serde_json::Value) {
     let root = tiny::scratch(&format!("e2e-cv-{name}"));
     let project = root.join("sample");
     std::fs::create_dir_all(&project).expect("the project dir is creatable");
     let image = root.join(format!("{name}.col"));
     relift_cache::write_if_changed(&image, rom).expect("the ROM is writable");
-    relift_cache::write_if_changed(&project.join("bios.bin"), &bios()).expect("the BIOS");
+    if matches!(bios, Bios::Test) {
+        relift_cache::write_if_changed(&project.join("bios.bin"), &self::bios()).expect("the BIOS");
+    }
     let cache = root.join("cache").display().to_string();
     let out = tiny::relift(
         &project,
@@ -147,7 +168,10 @@ fn run(name: &str, rom: &[u8], frames: u32, input: Option<&str>) -> (String, Str
     let manifest = project.join("relift.toml");
     let toml = std::fs::read_to_string(&manifest).expect("relift.toml");
     assert!(toml.contains("console = \"cv\""), "{toml}");
-    let toml = toml.replace("[game]\n", "[game]\nbios = \"bios.bin\"\n");
+    let toml = match bios {
+        Bios::Test => toml.replace("[game]\n", "[game]\nbios = \"bios.bin\"\n"),
+        Bios::Default => toml,
+    };
     relift_cache::write_if_changed(&manifest, toml.as_bytes()).expect("relift.toml is writable");
     let out = tiny::relift_env(
         &project,
@@ -157,9 +181,25 @@ fn run(name: &str, rom: &[u8], frames: u32, input: Option<&str>) -> (String, Str
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{stderr}");
     assert!(stderr.contains("0 instructions not lifted"), "{stderr}");
+    let named = match bios {
+        Bios::Test => "bios: bios.bin (game.bios)".to_string(),
+        Bios::Default => format!(
+            "bios: {} ({}, default)",
+            relift_sms_formats::bios::COLECOJAM.name,
+            relift_sms_formats::bios::COLECOJAM.license
+        ),
+    };
+    assert!(stderr.contains(&named), "{stderr}");
+    let exe = root.join("cache/projects/sample/build/host/sample");
+    let out = relift_proc::command(&exe)
+        .arg("--relift-info")
+        .output()
+        .expect("the program prints its document");
+    assert!(out.status.success());
+    let info: serde_json::Value = serde_json::from_slice(&out.stdout).expect("a JSON document");
     let log = root.join("frames.tsv");
     let ram_log = root.join("ram.tsv");
-    let mut cmd = relift_proc::command(root.join("cache/projects/sample/build/host/sample"));
+    let mut cmd = relift_proc::command(&exe);
     cmd.args(["--headless", "--no-audio", "--frames"])
         .arg(frames.to_string())
         .arg("--frame-log")
@@ -182,6 +222,7 @@ fn run(name: &str, rom: &[u8], frames: u32, input: Option<&str>) -> (String, Str
     let logs = (
         std::fs::read_to_string(&log).expect("the frame log"),
         std::fs::read_to_string(&ram_log).expect("the RAM log"),
+        info,
     );
     remove(&root);
     logs
@@ -206,7 +247,8 @@ fn the_colecovision_test_cartridge_matches_ares_in_every_mode() {
     }
     let rom = cart();
     assert_eq!(rom[0x0168], 0xBD);
-    let (log, ram_log) = run("modes", &rom, 300, Some(INPUT));
+    let (log, ram_log, info) = run("modes", &rom, 300, Some(INPUT), &Bios::Test);
+    assert_eq!(info["bios"]["origin"], "game.bios");
     for (frame, want) in [
         ("59", "00b5bdc0"),
         ("119", "7d7915e6"),
@@ -236,7 +278,7 @@ fn a_megacart_runs_code_in_the_banks_its_reads_select() {
         relift_build::skip_test("no clang on PATH");
         return;
     }
-    let (log, ram_log) = run("mega", &mega(), 120, None);
+    let (log, ram_log, _) = run("mega", &mega(), 120, None, &Bios::Test);
     assert_eq!(field(&log, "119").as_deref(), Some("9b32eafb"));
     for (frame, want) in [("30", "45861509"), ("100", "83176ea3"), ("118", "047b20d3")] {
         assert_eq!(
@@ -245,4 +287,70 @@ fn a_megacart_runs_code_in_the_banks_its_reads_select() {
             "RAM at frame {frame}"
         );
     }
+}
+
+/// Checks a run on the default BIOS against the ares numbers.
+fn check_default(
+    log: &str,
+    ram_log: &str,
+    info: &serde_json::Value,
+    frames: &[(&str, &str, &str)],
+) {
+    let image = &relift_sms_formats::bios::COLECOJAM;
+    assert_eq!(info["bios"]["origin"], "default");
+    assert_eq!(info["bios"]["name"], image.name);
+    assert_eq!(info["bios"]["license"], image.license);
+    assert_eq!(info["bios"]["sha256"], image.sha256);
+    for (frame, crc, ram) in frames {
+        assert_eq!(field(log, frame).as_deref(), Some(*crc), "frame {frame}");
+        assert_eq!(
+            field(ram_log, frame).as_deref(),
+            Some(*ram),
+            "RAM at frame {frame}"
+        );
+    }
+}
+
+#[test]
+fn with_no_bios_named_the_shipped_colecojam_bios_starts_a_55aa_cartridge() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let (log, ram_log, info) = run("default", &cart(), 300, Some(INPUT), &Bios::Default);
+    check_default(
+        &log,
+        &ram_log,
+        &info,
+        &[
+            ("59", "00b5bdc0", "eec715b2"),
+            ("119", "7d7915e6", "71ee0dc1"),
+            ("179", "a31e0196", "3b0da51c"),
+            ("239", "b21cc470", "26eea36b"),
+            ("299", "0c58f970", "6b5990a2"),
+        ],
+    );
+}
+
+#[test]
+fn the_shipped_colecojam_bios_shows_its_title_before_an_aa55_cartridge() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let mut rom = cart();
+    rom[..2].copy_from_slice(&[0xAA, 0x55]);
+    let (log, ram_log, info) = run("title", &rom, 610, Some(INPUT), &Bios::Default);
+    check_default(
+        &log,
+        &ram_log,
+        &info,
+        &[
+            ("59", "044eaabe", "51463aae"),
+            ("155", "044eaabe", "5348d7cb"),
+            ("179", "09993aa0", "af965bdc"),
+            ("239", "1bbf920e", "82d4284f"),
+            ("599", "a31e0196", "adb00083"),
+        ],
+    );
 }

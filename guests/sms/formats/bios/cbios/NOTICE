@@ -1,0 +1,17 @@
+C-BIOS, relift's default MSX1 BIOS (guests/sms/formats/bios/cbios)
+
+A free replacement MSX BIOS written from scratch by its authors; it holds
+no byte of any MSX maker's firmware. relift lifts it ahead of time like
+game code when an MSX1 project names no BIOS of its own.
+
+  Source:  https://cbios.sourceforge.net/
+  Release: 0.29a, https://downloads.sourceforge.net/project/cbios/cbios/0.29/cbios-0.29a.zip
+           (SHA-256 c585a2f4a10b397e460a95043d59ac79cf4442fbb45a6e14a1e27ef9febaed73)
+  License: BSD 2-Clause (cbios.txt, beside this file: doc/cbios.txt of the
+           release, verbatim, with the copyright and license)
+
+cbios_main_msx1.rom is roms/cbios_main_msx1.rom of the release, unmodified:
+32768 bytes, SHA-256
+921d35edf143f1fde8e53570f92f85e05854610d6a5ea76cce881f2f9040cd9c.
+The release's optional logo ROM is not used: without it the main ROM shows
+its text start screen.

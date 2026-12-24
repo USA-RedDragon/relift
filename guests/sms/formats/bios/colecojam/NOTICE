@@ -1,0 +1,15 @@
+ColecoJam BIOS, relift's default ColecoVision BIOS (guests/sms/formats/bios/colecojam)
+
+A free replacement BIOS written from scratch by its contributors; it holds
+no byte of the console maker's firmware. relift lifts it ahead of time like
+game code when a ColecoVision project names no BIOS of its own.
+
+  Source:  https://github.com/cogliano/ColecoJam_BIOS
+  Commit:  8a47fdc502d5afdae9276422c1f159ecff5ba887 (2026-12-21)
+  License: MIT (LICENSE, beside this file, verbatim from that commit)
+
+colecojam.bin is build/colecojam.bin of that commit, unmodified:
+8192 bytes, SHA-256
+0124841d4b50e7b2262dd2c077a79dfbf77dd1212ae3b49a587bffa1d83d9df4.
+Running the commit's build.py (its own assembler, tools/zasm.py, from
+src/bios.asm) reproduces these bytes exactly.

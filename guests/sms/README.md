@@ -42,9 +42,15 @@ cartridge. Code the Z80 fetches from the open bus, after the memory control
 port unmaps the memory there, is the 0xFF the Master System II and Game
 Gear read (an `RST 38H`), lifted as a unit of its own.
 
-A ColecoVision game also needs the console's BIOS image (8 KiB at 0x0000):
-add `bios = "FILE"` to `[game]` in `relift.toml`, a path relative to the
-project directory. The build refuses a `cv` project without it. Discovery
+A ColecoVision game also runs a BIOS (8 KiB at 0x0000). By default it is
+the free ColecoJam BIOS (MIT) that relift ships; `bios = "FILE"` in
+`[game]` of `relift.toml` (a path relative to the project directory) names
+another image instead. The build prints which (`bios: ...`) and the
+program's `--relift-info` has it in its `bios` section. The vendored images
+are in `formats/bios/` with their notices, which ship in the runtime
+notices: ColecoJam BIOS at commit 8a47fdc and, for MSX1, C-BIOS 0.29a
+(BSD 2-Clause); `relift_sms_formats::bios::default_image` gives them by
+console. Discovery
 starts at the BIOS's reset and follows the frame interrupt as an NMI; the
 BIOS is lifted as a unit of its own (`rl_unit_sms_bios`) and the program
 carries the image it was lifted from (`c/bios.bin`). A cartridge over
