@@ -200,9 +200,38 @@ does a step limit (`Options::max_steps`).
 ## Texture formats
 
 All formats are 8x8 tiles in rows, texels in Z order inside a tile (x in
-bits 0, 2, 4 of the index, y in 1, 3, 5); the decoded image keeps memory
-row order (row 0 is what the sampler reads at t = 0). Multi-byte texels
-are little-endian words.
+bits 0, 2, 4 of the index, y in 1, 3, 5). Multi-byte texels are
+little-endian words. `texture::decode` keeps memory row order;
+`texture::decode_sampled`, what a draw hands the runtime, reverses it.
+
+Row order. The first row in memory is the one the sampler reads at t = 1
+and the last at t = 0 (texel 0 is the top-left corner, s = 0, t = 1).
+Not on 3dbrew in those words; it is what devkitPro's tex3ds writes: the
+image's top-left pixel is texel 0 and the subtexture it records has
+top = 1.0, bottom = 0.0, and citro2d and the citro3d samples draw with
+those coordinates. Until patch 17 the decoded image went to Vulkan in
+memory order, so every texture sampled upside down (textured_cube,
+gpusprites, stereoscopic_2d); the render-target and display-transfer
+paths were already right and are unchanged.
+
+Cube textures (unit 0 type 1). The six faces are at ADDR1..6 in +X, -X,
++Y, -Y, +Z, -Z order, ADDR2..6 holding the low 22 bits of the address >>
+3 and taking the upper six from ADDR1 (documented, 3dbrew). Faces share
+size, format and levels (documented by citro3d's layout) and must be
+square (relift's check; Vulkan cube images are). The direction is
+texture coordinate 0's u and v with texcoord0w as the third component
+(documented output semantic; the w is assumed to be the direction's z).
+Face selection is by the major axis and the in-face (s, t) is
+`(sc / |ma| + 1) / 2`, `(tc / |ma| + 1) / 2` with Vulkan's (and
+OpenGL's) table: +X (-z, -y), -X (z, -y), +Y (x, z), -Y (x, -z), +Z
+(x, -y), -Z (-x, -y) (assumed; consistent with tex3ds, which stores each
+face upside down for the PICA's "inverted" vertical axis, which the row
+reversal above undoes). Ties go to x, then y (assumed). Each face uses the
+same row reversal as a 2D texture; the runtime uploads them as the
+layers of a Vulkan cube image and samples it with the direction
+(`texture::cube_face` is the reference the known-answer tests use).
+Shadow 2D, projection, shadow cube and disabled (types 2-5) stop the
+draw.
 
 | Format | Texel | Status |
 |---|---|---|
@@ -422,8 +451,8 @@ What fixed function cannot do exactly, and how it is handled:
   colour images stand for every colour format (narrow formats are
   quantized on write-back); the attribute loaders' fixed per-buffer
   layout follows libctru's `GPUREG_ATTRIBBUFFERi_CONFIG` reading; texture
-  units 1 and 2 use their own coordinates; shadow and cube textures and
-  the geometry shader stop the draw.
+  units 1 and 2 use their own coordinates; shadow, projection and
+  disabled unit-0 types and the geometry shader stop the draw.
 
 - Geometry shaders: EMIT and SETEMIT decode and list; translation stops
   with `Error::Unsupported` (census: 37 of 39 operations).
@@ -442,8 +471,10 @@ What fixed function cannot do exactly, and how it is handled:
 - The procedural texture's arithmetic is assumed beyond the register
   layout (see "Procedural texture"): its noise is not the hardware's, and
   its mipmap levels and LOD are not modeled.
-- Gas (fog mode 7), shadow textures and cube maps (unit 0 types 1-4) are
-  refused by the fragment form; texture
+- Gas (fog mode 7), shadow and projection textures (unit 0 types 2-4)
+  are refused by the fragment form; cube maps filter across face edges
+  as the host's seamless cube sampling does (the PICA's edge behaviour is
+  unknown); texture
   filtering, wrap, border colour and LOD are the sampler the runtime binds.
 - The combiner and fog rounding marked assumed above needs hardware or an
   unmodified-binary oracle run.

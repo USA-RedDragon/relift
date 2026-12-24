@@ -11,7 +11,11 @@
 //! red. A second program colours the triangle with the procedural texture
 //! (texture unit 3) from a texture coordinate equal to the position: U
 //! clamped to the edge, a two-entry colour table, green below u = 0.5 and
-//! blue above, so a sixteenth of the triangle is blue. Skipped with a note
+//! blue above, so a sixteenth of the triangle is blue. A third fills the
+//! target with two triangles sampling a cube texture of six solid faces
+//! by the direction (x + 0.2, 0.8 y + 0.1, w), w 0.5 on one triangle and
+//! -0.4 on the other, so every face shows with its own pixel count; each
+//! count must match `texture::cube_face` over the same directions. Skipped with a note
 //! without clang, picasso or a Vulkan device.
 
 mod tiny;
@@ -44,6 +48,42 @@ const SHADER_PT: &str = "\
     end
 .end
 ";
+
+const SHADER_CUBE: &str = "\
+.out outpos position
+.out outclr color
+.out outtc0 texcoord0
+.out outw texcoord0w
+.alias inpos v0
+.alias inclr v1
+.proc main
+    mov outpos, inpos
+    mov outclr, inclr
+    mov outtc0, inclr
+    mov outw, inclr.zzzz
+    end
+.end
+";
+
+/// The cube variant's face colours, in +X, -X, +Y, -Y, +Z, -Z order.
+const FACE_RGB: [[u8; 3]; 6] = [
+    [255, 0, 0],
+    [0, 255, 0],
+    [0, 0, 255],
+    [255, 255, 0],
+    [0, 255, 255],
+    [255, 0, 255],
+];
+const TEX_AT: u32 = 0x1000;
+const CUBE_W: [f32; 2] = [0.5, -0.4];
+
+/// What a draw shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Plain,
+    Procedural,
+    Cube,
+}
 
 const DATA: u32 = 0x0010_1000;
 const VRAM: u32 = 0x1F00_0000;
@@ -125,7 +165,43 @@ fn proctex(l: &mut List) {
     }
 }
 
-fn command_list(shbin: &[u8], procedural: bool) -> Vec<u32> {
+/// Texture unit 0 as an 8x8 RGBA8 nearest cube at [`TEX_AT`] in the blob,
+/// combiner 0 replacing with texture 0 and combiners 1-5 passing it on.
+fn cube(l: &mut List) {
+    let face = |k: u32| phys(BLOB + TEX_AT + 256 * k) >> 3;
+    l.one(0x080, 1);
+    l.put(
+        0x081,
+        &[
+            0,
+            8 << 16 | 8,
+            1 << 28,
+            0,
+            face(0),
+            face(1) & 0x3F_FFFF,
+            face(2) & 0x3F_FFFF,
+            face(3) & 0x3F_FFFF,
+            face(4) & 0x3F_FFFF,
+            face(5) & 0x3F_FFFF,
+        ],
+        true,
+    );
+    l.one(0x08E, 0);
+    l.put(0x0C0, &[3 | 3 << 16, 0, 0, 0, 0], true);
+    for base in [0x0C8, 0x0D0, 0x0D8, 0x0F0, 0x0F8] {
+        l.put(base, &[0xF | 0xF << 16, 0, 0, 0, 0], true);
+    }
+}
+
+/// The six faces as RGBA8 words in PICA200 byte order.
+fn cube_texels() -> Vec<u32> {
+    FACE_RGB
+        .iter()
+        .flat_map(|&[r, g, b]| std::iter::repeat_n(u32::from_be_bytes([r, g, b, 255]), 64))
+        .collect()
+}
+
+fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
     let s = relift_gpu_pica::parse(shbin).expect("picasso's SHBIN parses");
     let d = &s.dvles[0];
     let (total, outmap) = d.outmap();
@@ -164,11 +240,13 @@ fn command_list(shbin: &[u8], procedural: bool) -> Vec<u32> {
     l.one(0x040, 0);
     l.one(0x065, 0);
     l.put(0x0C0, &[0, 0, 0, 0, 0], true);
-    if procedural {
-        proctex(&mut l);
+    match kind {
+        Kind::Plain => {}
+        Kind::Procedural => proctex(&mut l),
+        Kind::Cube => cube(&mut l),
     }
     l.one(0x25E, 0);
-    l.one(0x228, 3);
+    l.one(0x228, vertices(kind).len() as u32 / 8);
     l.one(0x22A, 0);
     l.one(0x22E, 1);
     l.one(0x110, 1);
@@ -176,8 +254,29 @@ fn command_list(shbin: &[u8], procedural: bool) -> Vec<u32> {
     l.0
 }
 
-fn vertices() -> Vec<u32> {
+/// The cube variant's direction at (x, y) of the triangle with w `w`.
+fn cube_dir(x: f32, y: f32, w: f32) -> [f32; 3] {
+    [x + 0.2, 0.8 * y + 0.1, w]
+}
+
+fn vertices(kind: Kind) -> Vec<u32> {
     let red = [1.0f32, 0.0, 0.0, 1.0];
+    if kind == Kind::Cube {
+        let tris = [
+            ([[-1.0f32, -1.0], [1.0, -1.0], [-1.0, 1.0]], CUBE_W[0]),
+            ([[1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]], CUBE_W[1]),
+        ];
+        return tris
+            .iter()
+            .flat_map(|&(t, w)| {
+                t.into_iter().flat_map(move |[x, y]| {
+                    let [dx, dy, dz] = cube_dir(x, y, w);
+                    [x, y, -0.5, 1.0, dx, dy, dz, 1.0]
+                })
+            })
+            .map(f32::to_bits)
+            .collect();
+    }
     [[-1.0f32, -1.0], [1.0, -1.0], [-1.0, 1.0]]
         .iter()
         .flat_map(|&[x, y]| [x, y, -0.5, 1.0].into_iter().chain(red))
@@ -215,7 +314,7 @@ impl Arm {
     }
 }
 
-fn program(list: &[u32]) -> Vec<u8> {
+fn program(list: &[u32], kind: Kind) -> Vec<u8> {
     let list_bytes = 4 * list.len() as u32;
     assert!(list_bytes <= VERTS_AT, "the list fits before the vertices");
     let mut data = vec![u32::from_le_bytes(*b"srv:"), 0];
@@ -235,7 +334,15 @@ fn program(list: &[u32]) -> Vec<u8> {
     let blob_at = DATA + 4 * data.len() as u32;
     let mut blob = list.to_vec();
     blob.resize(VERTS_AT as usize / 4, 0);
-    blob.extend(vertices());
+    blob.extend(vertices(kind));
+    if kind == Kind::Cube {
+        assert!(
+            blob.len() <= TEX_AT as usize / 4,
+            "the vertices fit before the texture"
+        );
+        blob.resize(TEX_AT as usize / 4, 0);
+        blob.extend(cube_texels());
+    }
     let blob_words = blob.len() as u32;
     data.extend(blob);
     let mut a = Arm::default();
@@ -274,9 +381,9 @@ fn program(list: &[u32]) -> Vec<u8> {
     })
 }
 
-/// Builds and runs the program of `shader` (procedural or not) and returns
-/// the top screen's RGB pixels, or `None` when a tool or device is missing.
-fn draw(name: &str, shader: &str, procedural: bool) -> Option<Vec<u8>> {
+/// Builds and runs the program of `shader` and returns the top screen's
+/// RGB pixels, or `None` when a tool or device is missing.
+fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
     if relift_build::find_tool("clang").is_none() {
         relift_build::skip_test("no clang on PATH");
         return None;
@@ -304,10 +411,10 @@ fn draw(name: &str, shader: &str, procedural: bool) -> Option<Vec<u8>> {
     );
     let list = command_list(
         &std::fs::read(&shbin).expect("picasso wrote the SHBIN"),
-        procedural,
+        kind,
     );
     let image = root.join("draw.3dsx");
-    relift_cache::write_if_changed(&image, &program(&list)).expect("the 3DSX is writable");
+    relift_cache::write_if_changed(&image, &program(&list, kind)).expect("the 3DSX is writable");
     let cache = root.join("cache").display().to_string();
     let image = image.display().to_string();
     let out = tiny::relift(&project, &["--cache-dir", &cache, "import", &image]);
@@ -335,7 +442,11 @@ fn draw(name: &str, shader: &str, procedural: bool) -> Option<Vec<u8>> {
         return None;
     }
     assert_eq!(out.status.code(), Some(0), "{err}");
-    assert!(err.contains("1 draws, 1 triangles, 0 not drawn"), "{err}");
+    let tris = vertices(kind).len() / 24;
+    assert!(
+        err.contains(&format!("1 draws, {tris} triangles, 0 not drawn")),
+        "{err}"
+    );
     let left = std::fs::read_dir(&reports).map_or(0, Iterator::count);
     assert_eq!(left, 0, "{err}");
     let file = std::fs::File::open(&png).expect("the capture was written");
@@ -351,7 +462,7 @@ fn draw(name: &str, shader: &str, procedural: bool) -> Option<Vec<u8>> {
 
 #[test]
 fn a_synthetic_3dsx_draws_a_triangle_through_the_pica200() {
-    let Some(top) = draw("draw", SHADER, false) else {
+    let Some(top) = draw("draw", SHADER, Kind::Plain) else {
         return;
     };
     let mut red = 0usize;
@@ -371,7 +482,7 @@ fn a_synthetic_3dsx_draws_a_triangle_through_the_pica200() {
 
 #[test]
 fn the_procedural_texture_colours_a_triangle() {
-    let Some(top) = draw("proctex", SHADER_PT, true) else {
+    let Some(top) = draw("proctex", SHADER_PT, Kind::Procedural) else {
         return;
     };
     let (mut green, mut blue) = (0usize, 0usize);
@@ -393,4 +504,36 @@ fn the_procedural_texture_colours_a_triangle() {
         blue.abs_diff(want) < want / 10,
         "{blue} blue pixels, about {want} expected"
     );
+}
+#[test]
+fn a_cube_texture_shows_each_face_where_its_direction_points() {
+    use relift_gpu_pica::texture::cube_face;
+    let Some(top) = draw("cube", SHADER_CUBE, Kind::Cube) else {
+        return;
+    };
+    let mut got = [0usize; 6];
+    for (i, p) in top.chunks(3).enumerate() {
+        match FACE_RGB.iter().position(|c| c == p) {
+            Some(k) => got[k] += 1,
+            None => panic!("pixel ({}, {}) is {p:?}", i % 400, i / 400),
+        }
+    }
+    let mut want = [0usize; 6];
+    for py in 0..H {
+        for px in 0..W {
+            let x = (px as f32 + 0.5) / W as f32 * 2.0 - 1.0;
+            let y = (py as f32 + 0.5) / H as f32 * 2.0 - 1.0;
+            let w = CUBE_W[usize::from(x + y >= 0.0)];
+            want[cube_face(cube_dir(x, y, w)).0 as usize] += 1;
+        }
+    }
+    let total = (W * H) as usize;
+    for k in 0..6 {
+        assert!(
+            got[k].abs_diff(want[k]) < total / 200,
+            "face {k}: {} pixels, about {} expected ({got:?} vs {want:?})",
+            got[k],
+            want[k]
+        );
+    }
 }
