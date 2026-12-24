@@ -256,6 +256,10 @@ static int run_callbacks(rl_psp *m, rl_ctx *c, rl_psp_thread *t);
 #define WAIT_TIMEOUT_MIN 205u
 /** @brief What a timed-out wait costs past its timeout, from the call to its return. */
 #define WAIT_TIMEOUT_COST 35u
+/** @brief The shortest delay, as the console measures it from the call. */
+#define DELAY_MIN 205u
+/** @brief What a delay costs past its length, from the call to its return. */
+#define DELAY_COST 25u
 /** @brief A timeout this short times out at once when no other thread can run. */
 #define WAIT_TIMEOUT_AT_ONCE 1u
 
@@ -542,9 +546,25 @@ int rl_psp_kernel_start(rl_psp *m, rl_ctx *c)
     return 0;
 }
 
+static void mutex_hand(rl_psp *m, rl_psp_obj *o, uint32_t type);
+
+/** @brief A thread that ends lets go of the mutexes it holds: each passes to its next waiter. */
+static void release_mutexes(rl_psp *m, rl_psp_thread *t)
+{
+    for (unsigned i = 0; i < RL_PSP_OBJECTS; i++) {
+        rl_psp_obj *o = &m->objs[i];
+        if (o->kind == PSP_OBJ_MUTEX && o->count && o->owner == t->uid) {
+            o->count = 0;
+            o->owner = 0;
+            mutex_hand(m, o, PSP_WAIT_MUTEX);
+        }
+    }
+}
+
 static void exit_current(rl_psp *m, uint32_t status, bool del)
 {
     rl_psp_thread *t = m->cur;
+    release_mutexes(m, t);
     t->status = PSP_DORMANT_STATE;
     t->exit_status = status;
     t->zombie = true;
@@ -720,6 +740,7 @@ static int32_t terminate(rl_psp *m, uint32_t uid, bool del)
     t->wait_id = 0;
     if (was_waiting)
         left_queue(m, type, wid);
+    release_mutexes(m, t);
     t->zombie = true;
     t->delete_after = del;
     wake_all(m, PSP_WAIT_THREADEND, t->uid, (int32_t)PSP_THREAD_TERMINATED);
@@ -985,7 +1006,7 @@ static int32_t mutex_lock(rl_psp *m, rl_ctx *c, rl_psp_obj *o, int32_t n, bool l
     if (o->owner == me) {
         if (!(o->attr & 0x200u))
             return (int32_t)(lw ? PSP_LWMUTEX_RECURSIVE : PSP_MUTEX_RECURSIVE);
-        if (o->count + n < o->count)
+        if ((int64_t)o->count + n > INT32_MAX)
             return (int32_t)(lw ? PSP_LWMUTEX_LOCK_OVERFLOW : PSP_MUTEX_LOCK_OVERFLOW);
         o->count += n;
         lw_sync(m, o);
@@ -1005,7 +1026,7 @@ static int32_t mutex_unlock(rl_psp *m, rl_psp_obj *o, int32_t n, bool lw)
 {
     if (!o)
         return (int32_t)(lw ? PSP_LWMUTEX_NOT_FOUND : PSP_UNKNOWN_MUTEXID);
-    if (n <= 0)
+    if (n <= 0 || (n > 1 && !(o->attr & 0x200u)))
         return (int32_t)PSP_ILLEGAL_COUNT;
     if (o->count == 0 || o->owner != m->cur->uid)
         return (int32_t)(lw ? PSP_LWMUTEX_UNLOCKED : PSP_MUTEX_UNLOCKED);
@@ -1191,7 +1212,7 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
         me->wait_type = PSP_WAIT_DELAY;
         me->wait_id = 0;
         me->cb_wait = cb;
-        me->deadline = m->now + (us < 200 ? 200 : us);
+        me->deadline = m->now + (us > DELAY_MIN ? us : DELAY_MIN) + DELAY_COST;
         for (;;) {
             if (cb && !me->in_callback)
                 run_callbacks(m, c, me);
@@ -1490,10 +1511,12 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
         rl_psp_obj *o = obj(m, a0, PSP_OBJ_MUTEX);
         if (!o)
             RET(PSP_UNKNOWN_MUTEXID);
+        int32_t n = (int32_t)a1;
+        if (n > 1 && !(o->attr & 0x200u))
+            RET(PSP_ILLEGAL_COUNT);
         if (a2)
             rl_psp_wr32(m, a2, waiters(m, PSP_WAIT_MUTEX, a0));
-        int32_t n = (int32_t)a1;
-        o->count = n < 0 ? o->init : n;
+        o->count = n < 0 ? 0 : n;
         o->owner = o->count ? me->uid : 0;
         wake_all(m, PSP_WAIT_MUTEX, a0, (int32_t)PSP_WAIT_CANCEL);
         rl_psp_ret(c, 0);
@@ -1504,7 +1527,8 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
         rl_psp_obj *o = obj(m, a0, PSP_OBJ_MUTEX);
         if (!o)
             RET(PSP_UNKNOWN_MUTEXID);
-        uint32_t w[] = {o->attr, (uint32_t)o->init, (uint32_t)o->count, o->owner, waiters(m, PSP_WAIT_MUTEX, a0)};
+        uint32_t w[] = {o->attr, (uint32_t)o->init, (uint32_t)o->count, o->count ? o->owner : 0xFFFFFFFFu,
+                        waiters(m, PSP_WAIT_MUTEX, a0)};
         put_info(m, a1, o, w, 5, 56);
         RET(0);
     }
