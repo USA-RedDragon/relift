@@ -226,16 +226,23 @@ static inline rl_fn rl_jump_find(rl_ctx *c, uint64_t target)
 RL_RUNTIME_API uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem);
 
 /**
+ * @brief Runs the block that takes an exception (its address in c->pc, set by rl_m68k_retake) as a nested call, as
+ * rl_sync runs an interrupt entry: the block stacks the frame and goes to the handler, whose RTE returns here; then
+ * goes on at the PC the RTE popped (the long below the supervisor stack pointer). A block the program does not
+ * contain stops the guest with a report (rl_dispatch_miss). Has the lifted signature.
+ */
+RL_RUNTIME_API uint64_t rl_m68k_take(rl_ctx *c, uint8_t *mem);
+
+/**
  * @brief The guard of exception site code (RL_M68K_GUARD_SITE + k or RL_M68K_GUARD_XSITE + x) in the block at pc
- * left the block with the context stored: returns the block that takes the exception (RL_M68K_SITE or
- * RL_M68K_XSITE), which the lifted function tail-calls; a block the program does not contain stops the guest with a
- * report (rl_dispatch_miss).
+ * left the block with the context stored: records the block that takes the exception (RL_M68K_SITE or
+ * RL_M68K_XSITE) in c->pc and returns rl_m68k_take, which the lifted function tail-calls.
  */
 static inline rl_fn rl_m68k_retake(rl_ctx *c, uint64_t pc, uint32_t code)
 {
-    uint64_t to = code >= RL_M68K_GUARD_XSITE ? RL_M68K_XSITE(pc, code - RL_M68K_GUARD_XSITE)
-                                              : RL_M68K_SITE(pc, code - RL_M68K_GUARD_SITE);
-    return rl_indirect(c, to);
+    c->pc = code >= RL_M68K_GUARD_XSITE ? RL_M68K_XSITE(pc, code - RL_M68K_GUARD_XSITE)
+                                        : RL_M68K_SITE(pc, code - RL_M68K_GUARD_SITE);
+    return rl_m68k_take;
 }
 
 /** @brief The guest executes an instruction the lifter cannot lift: reports it with the registers and stops the guest. Returns RL_PENDING. */
@@ -249,6 +256,10 @@ RL_RUNTIME_API int rl_trap(rl_ctx *c, uint8_t *mem, uint32_t code);
  * ends the block takes it. A STOP that nothing can end stops the guest with a report.
  */
 RL_RUNTIME_API void rl_m68k_stop(rl_ctx *c, uint8_t *mem, uint8_t mask);
+/** @brief The address a block goes to when it leaves the CPU halted (a double bus fault); no code is there. */
+#define RL_M68K_HALT (RL_M68K_ENTRY + 0x100u)
+/** @brief The CPU halts (a fault while it stacked an address or bus error frame; a jump to RL_M68K_HALT): stops the guest with a report, since only a reset moves a halted 68000. Returns RL_PENDING. */
+RL_RUNTIME_API int rl_m68k_halt(rl_ctx *c, uint8_t *mem);
 /** @brief RESET's reset line: the machine's reset callback. */
 RL_RUNTIME_API void rl_m68k_reset(rl_ctx *c, uint8_t *mem);
 /** @brief TAS's locked read-modify-write of the byte at addr: the byte read. */

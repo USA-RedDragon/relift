@@ -563,8 +563,8 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-cpu-m68k",
-        why: "the 68000 decoder and template tables generated from m68k-sail and our overlay; no guest uses it yet",
-        normal: &["relift-ir", "relift-rtables"],
+        why: "the 68000 decoder, lifter and frontend over the template tables generated from m68k-sail and our overlay; no guest uses it yet",
+        normal: &["relift-guest", "relift-ir", "relift-rtables"],
         dev: &["flate2", "relift-cache"],
         build: NONE,
     },
@@ -1372,6 +1372,7 @@ const CHARTERS: &[Charter] = &[
             "lzma-rust2",
             "nod",
             "relift-cpu-arm32-analyze",
+            "relift-cpu-m68k",
             "relift-cpu-ppc",
             "relift-cpu-tlcs900h",
             "relift-cpu-x86",

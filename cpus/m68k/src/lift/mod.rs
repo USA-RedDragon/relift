@@ -24,6 +24,11 @@
 //!   stores first, sets the mask to [`regs::LEVEL`](crate::regs::LEVEL)
 //!   and reads the vector through the bus.
 //!
+//! An exception taken without a site (`TRAP`, an illegal word) ends its
+//! block in a call to the handler that returns to the PC it stacks; a site
+//! block ends in a jump to the handler, which the runtime runs as a nested
+//! call (`rl_m68k_take`) and goes on where its `RTE` returns.
+//!
 //! Every data access, the vector reads included, is an `IoLoad` or
 //! `IoStore` of kind `Any` placed at its clock: the block ticks the
 //! clocks before the access's bus cycle starts, and the rest at the end.
@@ -232,12 +237,14 @@ fn exc_form(word: u16) -> Option<GenFn> {
 /// The instruction-stream words of `bytes` at `pc`, big endian.
 fn words(bytes: &[u8], pc: u32) -> HashMap<u32, u16> {
     bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .enumerate()
         .map(|(i, w)| {
             (
                 pc.wrapping_add(2 * i as u32) & 0xFF_FFFF,
-                u16::from_be_bytes([w[0], w[1]]),
+                u16::from_be_bytes(*w),
             )
         })
         .collect()
@@ -268,16 +275,24 @@ fn exit(b: &mut Builder, next: Option<Value>, flow: Flow, pc: u64) -> Exit {
 /// Turns a computed exit that simplification left constant, or a select of
 /// two constants, into a known one.
 fn known_exit(mut block: Block) -> Block {
-    if let Next::Dynamic(v) = block.exit.next {
+    if let Next::Dynamic(mut v) = block.exit.next {
+        let mut mask = u64::MAX;
+        if let Some(Op::Bin(relift_ir::BinOp::And, x, m)) =
+            block.insts.get(v.index()).map(|i| i.op.clone())
+            && let Some(k) = konst(&block, m)
+        {
+            v = x;
+            mask = k;
+        }
         if let Some(a) = konst(&block, v) {
-            block.exit.next = Next::Const(a);
+            block.exit.next = Next::Const(a & mask);
         } else if let Some(Op::Select(c, t, f)) = block.insts.get(v.index()).map(|i| i.op.clone())
             && let (Some(t), Some(f)) = (konst(&block, t), konst(&block, f))
         {
             block.exit.next = Next::Select {
                 cond: c,
-                taken: t,
-                not_taken: f,
+                taken: t & mask,
+                not_taken: f & mask,
             };
         }
     }
@@ -286,16 +301,17 @@ fn known_exit(mut block: Block) -> Block {
 
 /// Runs one template in the bus form: the probe pass for the guards of
 /// its exception sites when it has any, then the pass with the effects.
+/// The builder's address is the instruction's, which the templates read;
+/// the caller gives the block its own address after.
 fn run(
     f: GenFn,
     word: u32,
-    at: u64,
     pc: u32,
     code: HashMap<u32, u16>,
     take: Option<u32>,
     xtake: Option<u32>,
 ) -> Result<(Builder, St), LiftError> {
-    let mut b = Builder::new(regs::file(), Width::W32, at);
+    let mut b = Builder::new(regs::file(), Width::W32, u64::from(pc));
     let mut probe = St::new(pc, code.clone(), take);
     probe.mode = Bus::Io;
     probe.probe = true;
@@ -317,11 +333,83 @@ fn writes_mask(block: &Block) -> bool {
         .any(|i| matches!(i.op, Op::Set(r, _) if r == regs::IPL))
 }
 
+/// The address a block goes to when it leaves the CPU halted (a fault while
+/// it stacked an address or bus error frame, the double bus fault): no
+/// code is there, and the runtime stops the guest with a report, as the
+/// 68000 stops until a reset.
+pub const HALT: u64 = ENTRY + 0x100;
+
+/// Sends the exit of `block` to [`HALT`] when the block leaves PROC_STATE
+/// halted: always when it writes the constant, else when the value it
+/// writes is the halted state.
+fn halt_exit(mut block: Block) -> Block {
+    let Some(v) = block.insts.iter().rev().find_map(|i| match i.op {
+        Op::Set(r, v) if r == regs::PSTATE => Some(v),
+        _ => None,
+    }) else {
+        return block;
+    };
+    match konst(&block, v) {
+        Some(2) => {
+            block.exit.next = Next::Const(HALT);
+            block.exit.flow = Flow::Jump;
+            return block;
+        }
+        Some(_) => return block,
+        None => {}
+    }
+    let push = |b: &mut Block, op: Op, w: Width| {
+        b.insts.push(relift_ir::Inst { op, width: Some(w) });
+        Value(b.insts.len() as u32 - 1)
+    };
+    let two = push(
+        &mut block,
+        Op::Const(relift_ir::Konst::new(2)),
+        Width::new(2),
+    );
+    let halted = push(&mut block, Op::Cmp(relift_ir::CmpOp::Eq, v, two), Width::W1);
+    let halt = push(
+        &mut block,
+        Op::Const(relift_ir::Konst::new(u128::from(HALT))),
+        Width::W32,
+    );
+    block.exit.next = match block.exit.next {
+        Next::Const(n) => Next::Select {
+            cond: halted,
+            taken: HALT,
+            not_taken: n,
+        },
+        Next::Select {
+            cond,
+            taken,
+            not_taken,
+        } => {
+            let t = push(
+                &mut block,
+                Op::Const(relift_ir::Konst::new(u128::from(taken))),
+                Width::W32,
+            );
+            let f = push(
+                &mut block,
+                Op::Const(relift_ir::Konst::new(u128::from(not_taken))),
+                Width::W32,
+            );
+            let n = push(&mut block, Op::Select(cond, t, f), Width::W32);
+            Next::Dynamic(push(&mut block, Op::Select(halted, halt, n), Width::W32))
+        }
+        Next::Dynamic(n) => {
+            Next::Dynamic(push(&mut block, Op::Select(halted, halt, n), Width::W32))
+        }
+    };
+    block.exit.flow = Flow::Jump;
+    block
+}
+
 /// Places the sync point of `block` and classifies its accesses.
 fn finish(block: Block, opts: &Options, control: bool) -> Block {
     let mut block =
         relift_ir::opt::dce_unused_loads(&relift_ir::simplify(&classify_io(&block, &opts.map)));
-    block = known_exit(block);
+    block = halt_exit(known_exit(block));
     let calls = block
         .insts
         .iter()
@@ -372,9 +460,10 @@ pub fn lift_bytes(bytes: &[u8], pc: u64, opts: &Options) -> Result<Lifted, LiftE
     if hi == 1 {
         let v = u8::try_from(low).map_err(|_| LiftError::Address(pc))?;
         let f = entry_template(v).ok_or(LiftError::Address(pc))?;
-        let (mut b, st) = run(f, 0x100 | u32::from(v), pc, 0, HashMap::new(), None, xtake)?;
+        let (mut b, st) = run(f, 0x100 | u32::from(v), 0, HashMap::new(), None, xtake)?;
         let e = exit(&mut b, st.next, Flow::Jump, pc);
-        let block = b.finish(0, e);
+        let mut block = b.finish(0, e);
+        block.pc = pc;
         let block = finish(block, opts, true);
         return Ok(Lifted {
             block,
@@ -384,8 +473,7 @@ pub fn lift_bytes(bytes: &[u8], pc: u64, opts: &Options) -> Result<Lifted, LiftE
         });
     }
     let take = match hi {
-        0 if xtake.is_none() => None,
-        0 => return Err(LiftError::Address(pc)),
+        0 => None,
         k => Some(k - 2),
     };
     if low & 1 != 0 {
@@ -400,14 +488,24 @@ pub fn lift_bytes(bytes: &[u8], pc: u64, opts: &Options) -> Result<Lifted, LiftE
         return Err(LiftError::Address(pc));
     }
     let code = words(bytes, low);
-    let (mut b, st) = run(g.template(), u32::from(word), pc, low, code, take, xtake)?;
+    let (mut b, st) = run(g.template(), u32::from(word), low, code, take, xtake)?;
     let len = 2 + st.ext_bytes();
     if usize::from(len) > bytes.len() & !1 {
         return Err(LiftError::Truncated(pc));
     }
     let after = u64::from(low.wrapping_add(u32::from(len)) & 0xFF_FFFF);
-    let flow = if st.took_vec.is_some() {
-        Flow::Jump
+    let flow = if let Some(v) = st.took_vec {
+        if take.is_some() || xtake.is_some() {
+            Flow::Jump
+        } else {
+            Flow::Call {
+                ret: if (32..48).contains(&v) {
+                    after
+                } else {
+                    u64::from(low)
+                },
+            }
+        }
     } else {
         match g.ast() {
             "JSR" | "BSR" => Flow::Call { ret: after },
@@ -416,7 +514,8 @@ pub fn lift_bytes(bytes: &[u8], pc: u64, opts: &Options) -> Result<Lifted, LiftE
         }
     };
     let e = exit(&mut b, st.next, flow, pc);
-    let block = b.finish(u32::from(len), e);
+    let mut block = b.finish(u32::from(len), e);
+    block.pc = pc;
     let control = st.took_vec.is_some() || !matches!(flow, Flow::Jump);
     let mut block = finish(block, opts, control);
     if !matches!(block.exit.next, Next::Const(n) if n == after)

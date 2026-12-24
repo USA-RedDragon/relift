@@ -100,6 +100,7 @@ static uint64_t site1(rl_ctx *c, uint8_t *mem)
     (void)mem;
     hs.sites++;
     c->d2 = 0x51;
+    put32(c->isp - 4u, 0x3000);
     return RL_OK;
 }
 
@@ -365,12 +366,14 @@ TEST(m68k_a_site_guard_retakes_its_block_and_a_missing_one_stops)
     rl_sched_cpu *k;
     CHECK_EQ(boot(&t, &s, &k), 0);
     rl_ctx *c = t->ctx;
-    CHECK(rl_m68k_retake(c, 0x3000, RL_M68K_GUARD_SITE + 1) == site1);
+    CHECK(rl_m68k_retake(c, 0x3000, RL_M68K_GUARD_SITE + 1) == rl_m68k_take);
     CHECK_EQ(c->pc, RL_M68K_SITE(0x3000, 1));
     CHECK_EQ(RL_M68K_SITE(0x3000, 1), 0x3003000u);
     CHECK_EQ(RL_M68K_XSITE(RL_M68K_SITE(0x3000, 1), 0), 0x103003000ull);
     CHECK_EQ(rl_m68k_retake(c, 0x3000, RL_M68K_GUARD_SITE + 1)(c, ram), RL_OK);
     CHECK_EQ(hs.sites, 1);
+    CHECK_EQ(hs.landed, 1);
+    CHECK_EQ(c->d1, 77);
     int fds[2];
     char out[2048];
     int saved = capture_begin(fds);
@@ -481,6 +484,13 @@ TEST(m68k_undefined_report_names_the_registers)
     capture_end(fds, saved, out, sizeof out);
     CHECK_EQ(rc, RL_PENDING);
     CHECK(strstr(out, "trap 0x10") != NULL);
+    c->pend.kind = RL_PEND_NONE;
+    saved = capture_begin(fds);
+    rc = (int)rl_indirect(c, RL_M68K_HALT)(c, ram);
+    capture_end(fds, saved, out, sizeof out);
+    CHECK_EQ(rc, RL_PENDING);
+    CHECK(strstr(out, "the CPU halted") != NULL);
+    CHECK(strstr(out, ", halted") != NULL);
     c->pend.kind = RL_PEND_NONE;
     rl_sched_destroy(s);
     rl_thread_free(t);

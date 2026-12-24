@@ -711,11 +711,34 @@ register FAULT_IN : bool = false
 function push_frame_group0_000(old_sr, pc_val, fault_addr) = {
   let ssw : bits(16) =
     IR[15 .. 5] @ bool_to_bits(FAULT_IS_READ) @ bool_to_bits(FAULT_IN) @ FAULT_FC;
-  push32(pc_val - 0x00000002);
-  push16(old_sr);
-  push16(IR);
-  push32(fault_addr);
-  push16(ssw)
+  let pc = pc_val - 0x00000002;
+  /** section 6: the words in the order the 68000 writes them, as
+     SingleStepTests records the bus (the stack pointer as the model's
+     pushes leave it at each write) */
+  let sp = sp_read();
+  sp_write(sp - 0x00000004);
+  mem_write(sp - 0x00000002, 2, pc[15 .. 0]);
+  sp_write(sp - 0x00000006);
+  mem_write(sp - 0x00000006, 2, old_sr);
+  mem_write(sp - 0x00000004, 2, pc[31 .. 16]);
+  sp_write(sp - 0x00000008);
+  mem_write(sp - 0x00000008, 2, IR);
+  sp_write(sp - 0x0000000C);
+  mem_write(sp - 0x0000000A, 2, fault_addr[15 .. 0]);
+  sp_write(sp - 0x0000000E);
+  mem_write(sp - 0x0000000E, 2, ssw);
+  mem_write(sp - 0x0000000C, 2, fault_addr[31 .. 16])
+}
+
+/** the 68000's three-word frame [UM000 6.3.9] in the order the 68000
+   writes it: PC low, SR, PC high (SingleStepTests, ares) */
+function push_frame_general(vn, old_sr, pc_val) = {
+  let sp = sp_read();
+  sp_write(sp - 0x00000004);
+  mem_write(sp - 0x00000002, 2, pc_val[15 .. 0]);
+  sp_write(sp - 0x00000006);
+  mem_write(sp - 0x00000006, 2, old_sr);
+  mem_write(sp - 0x00000004, 2, pc_val[31 .. 16])
 }
 
 val m68k_exc : bits(8) -> unit
@@ -731,11 +754,12 @@ function m68k_exc(v) = {
   IN_EXCEPTION = false;
   FAULT_POS = sail_zeros(32);
   DEC_END = sail_zeros(32);
+  /** section 6: exception processing starts with its own idle clocks
+     (m68k_exc_idle) and ends with the refill at the handler, two reads
+     with 2 idle clocks between them */
+  __m68k_cycles(m68k_exc_idle(unsigned(v)));
   let _ = take_exception(unsigned(v), __m68k_xin(7));
-  /** section 6: exception processing ends with the refill at the handler,
-     two reads with 2 idle clocks between them, after its own idle
-     clocks (m68k_exc_idle) */
-  __m68k_cycles(10 + m68k_exc_idle(unsigned(v)));
+  __m68k_cycles(10);
   __m68k_end(PC)
 }
 

@@ -187,6 +187,24 @@ impl St {
         }
     }
 
+    /// Ticks up to the start of an access of `size` bytes under `g`. An
+    /// unguarded access keeps its own bus cycle pending; a guarded one's
+    /// cycle is the run-time clock the template charged under the same
+    /// guard just before it, which stays pending past the ticks.
+    fn flush_access(&mut self, b: &mut Builder, size: u32, g: Option<Value>) {
+        let own = match (g, self.tick_d.last()) {
+            (Some(c), Some((_, Some(d)))) if *d == c => self.tick_d.pop(),
+            _ => None,
+        };
+        match own {
+            Some(x) => {
+                self.flush(b, 0);
+                self.tick_d.push(x);
+            }
+            None => self.flush(b, if size == 4 { 8 } else { 4 }),
+        }
+    }
+
     fn record(&mut self, write: bool, size: u32, g: Option<Value>) {
         if self.probe {
             return;
@@ -281,7 +299,7 @@ impl St {
             return b.load(addr, Width::new(size * 8), Endian::Big, Order::Plain);
         }
         if self.mode == Bus::Io {
-            self.flush(b, if size == 4 { 8 } else { 4 });
+            self.flush_access(b, size, g);
             return b.io_load(addr, Width::new(size * 8), Endian::Big, IoKind::Any);
         }
         b.load(addr, Width::new(size * 8), Endian::Big, Order::Plain)
@@ -305,7 +323,7 @@ impl St {
             if self.probe {
                 return;
             }
-            self.flush(b, if size == 4 { 8 } else { 4 });
+            self.flush_access(b, size, g);
             let v = match g {
                 Some(c) => {
                     let w = b.width(v);

@@ -6,7 +6,9 @@
  * 13), STOP, RESET and TAS, exceptions the machine raises, the thread entry
  * and register summaries for crash reports. It has no interpreter: every
  * instruction, exception and interrupt entry runs as lifted code, and a
- * block the program lacks stops the guest with a report.
+ * block the program lacks stops the guest with a report. The entries the core
+ * calls by their shared names (rl_dispatch_miss, rl_dispatch_jump_miss,
+ * rl_undefined, rl_trap) are the file's last block.
  */
 #include "m68k.h"
 
@@ -138,6 +140,21 @@ static uint64_t irq_return(rl_ctx *c, uint8_t *mem, uint64_t expected)
     return be32(mem, c->isp - 4u) & 0xFFFFFFu;
 }
 
+uint64_t rl_m68k_take(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t at = c->pc;
+    rl_fn fn = rl_dispatch_find_ctx(c, at);
+    int r = fn ? (int)fn(c, mem) : rl_core_miss(c, mem, at, 0);
+    if (r != RL_OK)
+        return RL_PENDING;
+    uint64_t to = be32(mem, c->isp - 4u) & 0xFFFFFFu;
+    c->pc = to;
+    fn = rl_dispatch_find_ctx(c, to);
+    if (!fn)
+        return (uint64_t)rl_core_miss(c, mem, to, 0);
+    RL_MUSTTAIL return fn(c, mem);
+}
+
 int rl_m68k_attach(rl_sched_cpu *k, struct rl_thread *t, const rl_m68k_ints *ints)
 {
     if (rl_sched_attach(k, t) != 0)
@@ -203,10 +220,26 @@ static const rl_cpu_desc g_m68k = {
 
 const rl_cpu_desc *rl_m68k_cpu(void) { return &g_m68k; }
 
-uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem) { return rl_core_miss(c, mem, c->pc, RL_HOST_RETURN_ADDRESS()); }
+int rl_m68k_halt(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    c->pstate = 2;
+    return rl_guest_fatal(c, "m68k", "the CPU halted: a fault while it stacked an address or bus error frame");
+}
+
+uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem)
+{
+    if (c->pc == RL_M68K_HALT)
+        return (uint64_t)rl_m68k_halt(c, mem);
+    return rl_core_miss(c, mem, c->pc, RL_HOST_RETURN_ADDRESS());
+}
 
 uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem)
 {
+    if (c->pc == RL_M68K_HALT) {
+        c->pend.pc = 0;
+        return (uint64_t)rl_m68k_halt(c, mem);
+    }
     rl_miss_info m = {c->pc, c->pend.pc, RL_MISS_JUMP, 0};
     c->pend.pc = 0;
     return rl_core_miss_at(c, mem, &m);

@@ -24,6 +24,6 @@ pub mod regs;
 pub use decode::{Group, decode};
 pub use frontend::M68k;
 pub use lift::{
-    ENTRY, Encoding, GenFn, LiftError, Lifted, Options, RESET, STOP, SyncPolicy, TAS, Variant,
-    autovector, entry, lift_bytes, site_addr, xsite_addr,
+    ENTRY, Encoding, GenFn, HALT, LiftError, Lifted, Options, RESET, STOP, SyncPolicy, TAS,
+    Variant, autovector, entry, lift_bytes, site_addr, xsite_addr,
 };

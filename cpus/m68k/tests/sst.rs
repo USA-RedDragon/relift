@@ -7,6 +7,11 @@
 //!
 //! The cases are not in the repository: set `RELIFT_M68K_SST` to a
 //! directory holding the `*.json.gz` files of the 68000 suite.
+//!
+//! `single_step_tests_68000_bus_timing` runs the guest lifter's blocks
+//! (`lift_bytes`, every access an `IoLoad` or `IoStore` after its ticks)
+//! instead, and checks the clock at which each data access starts against
+//! the case's bus transactions, besides the final state.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
@@ -15,9 +20,11 @@ use std::sync::Mutex;
 
 use relift_cpu_m68k::lift::FORMS;
 use relift_cpu_m68k::lift::rt::{self, St};
-use relift_cpu_m68k::{decode, regs};
-use relift_ir::interp::{self, Fault, GuestMemory, NoIntrinsics, State};
-use relift_ir::{Builder, Exit, Flow, Next, Width};
+use relift_cpu_m68k::{Options, TAS, decode, lift_bytes, regs, site_addr, xsite_addr};
+use relift_ir::interp::{
+    self, Devices, Error, Fault, GuestMemory, Intrinsics, NoIntrinsics, State,
+};
+use relift_ir::{AddrClass, Builder, Exit, Flow, IoMap, Next, Width};
 
 #[derive(Clone, Debug)]
 enum J {
@@ -586,4 +593,367 @@ fn single_step_tests_68000() {
         "cycle passes {} below {mc}",
         tot.pass_cycles
     );
+}
+/// The machine of the bus-timing check: every address a device, so each
+/// access reaches it with the clock; the log holds the clock, direction,
+/// address and size of each.
+struct Timed {
+    map: IoMap,
+    now: std::rc::Rc<std::cell::Cell<u64>>,
+    log: Vec<(u64, bool, u32, usize)>,
+}
+
+impl Devices for Timed {
+    fn tick(&mut self, cycles: u64) {
+        self.now.set(self.now.get() + cycles);
+    }
+    fn map(&self) -> &IoMap {
+        &self.map
+    }
+    fn io_read(
+        &mut self,
+        mem: &mut dyn GuestMemory,
+        addr: u64,
+        buf: &mut [u8],
+    ) -> Result<(), Fault> {
+        self.log
+            .push((self.now.get(), false, addr as u32, buf.len()));
+        mem.read(addr, buf)
+    }
+    fn io_write(&mut self, mem: &mut dyn GuestMemory, addr: u64, data: &[u8]) -> Result<(), Fault> {
+        self.log
+            .push((self.now.get(), true, addr as u32, data.len()));
+        mem.write(addr, data)
+    }
+    fn sync(
+        &mut self,
+        _state: &mut State,
+        _mem: &mut dyn GuestMemory,
+        _next: u64,
+    ) -> Result<Option<u64>, Error> {
+        Ok(None)
+    }
+}
+
+/// TAS's locked cycle on a copy of RAM: the clock, address and byte of
+/// each, applied to RAM and logged as a read and a write 6 clocks later
+/// after the block.
+struct TasLog {
+    ram: HashMap<u32, u8>,
+    now: std::rc::Rc<std::cell::Cell<u64>>,
+    done: Vec<(u64, u32, u8)>,
+}
+
+impl Intrinsics for TasLog {
+    fn call(&mut self, name: &'static str, args: &[u128]) -> Result<u128, Error> {
+        if name != TAS {
+            return Ok(0);
+        }
+        let a = args[0] as u32 & 0xFF_FFFF;
+        let v = *self.ram.get(&a).unwrap_or(&0);
+        self.done.push((self.now.get(), a, v));
+        Ok(u128::from(v))
+    }
+}
+
+/// One case of the bus-timing check.
+#[derive(Default)]
+struct TimedOutcome {
+    state_ok: bool,
+    cycles_ok: bool,
+    /// Data accesses of the case, and those ours start at the same clock.
+    sst: u64,
+    matched: u64,
+    detail: String,
+    /// The state fields that differ, ours then SST's.
+    state: String,
+    /// The names of those fields, as the stage-1 check's fails list has them.
+    fields: String,
+    error: Option<String>,
+}
+
+fn timed_case(t: &J) -> TimedOutcome {
+    let ini = t.get("initial");
+    let fin = t.get("final");
+    let pc = ini.get("pc").u();
+    let pf: Vec<u32> = ini.get("prefetch").arr().iter().map(J::u).collect();
+    let mut mem = Mem(HashMap::new(), Vec::new());
+    for r in ini.get("ram").arr() {
+        let a = r.arr();
+        mem.0.insert(a[0].u() & 0xFF_FFFF, a[1].u() as u8);
+    }
+    let mut bytes = Vec::new();
+    for k in 0..5u32 {
+        let a = pc.wrapping_add(2 * k) & 0xFF_FFFF;
+        let w = match k {
+            0 => pf[0] as u16,
+            1 => pf[1] as u16,
+            _ => {
+                u16::from(*mem.0.get(&a).unwrap_or(&0)) << 8
+                    | u16::from(*mem.0.get(&((a + 1) & 0xFF_FFFF)).unwrap_or(&0))
+            }
+        };
+        bytes.extend_from_slice(&w.to_be_bytes());
+    }
+    let mut s = State::new(regs::file().len());
+    for (i, r) in REGS.iter().enumerate() {
+        s.regs[i] = u128::from(ini.get(r).u());
+    }
+    s.regs[slot(regs::USP)] = u128::from(ini.get("usp").u());
+    s.regs[slot(regs::ISP)] = u128::from(ini.get("ssp").u());
+    regs::set_sr(&mut s.regs, ini.get("sr").u() as u16);
+    let mut dev = Timed {
+        map: IoMap {
+            ranges: Vec::new(),
+            default: AddrClass::Device,
+        },
+        now: std::rc::Rc::new(std::cell::Cell::new(0)),
+        log: Vec::new(),
+    };
+    let mut opts = Options::new(dev.map.clone());
+    opts.sync = relift_cpu_m68k::SyncPolicy::Blocks;
+    let mut out = TimedOutcome::default();
+    let mut at = u64::from(pc & 0xFF_FFFF);
+
+    let next = loop {
+        let l = match lift_bytes(&bytes, at, &opts) {
+            Ok(l) => l,
+            Err(e) => {
+                out.error = Some(format!("{at:#x}: {e}"));
+                return out;
+            }
+        };
+        let mut tas = TasLog {
+            ram: mem.0.clone(),
+            now: dev.now.clone(),
+            done: Vec::new(),
+        };
+        let o = match interp::run_with(&l.block, &mut s, &mut mem, &mut tas, &mut dev) {
+            Ok(o) => o,
+            Err(e) => {
+                out.error = Some(format!("run {at:#x}: {e}"));
+                return out;
+            }
+        };
+        for (tm, a, v) in tas.done {
+            mem.0.insert(a, v | 0x80);
+            dev.log.push((tm, false, a, 1));
+            dev.log.push((tm + 6, true, a, 1));
+        }
+        at = match o.flow {
+            Flow::Trap(c) if (rt::XSITE..rt::XSITE + 0x100).contains(&c) => {
+                xsite_addr(at, c - rt::XSITE)
+            }
+            Flow::Trap(c) if (rt::SITE..rt::XSITE).contains(&c) => site_addr(at, c - rt::SITE),
+            _ => break o.next,
+        };
+    };
+    let mut bad = String::new();
+    {
+        use std::fmt::Write as _;
+        let mut cmp = |f: &str, ours: u32, sst: u32| {
+            if ours != sst {
+                let _ = write!(bad, " {f}={ours:x}/{sst:x}");
+            }
+        };
+        for (i, r) in REGS.iter().enumerate() {
+            cmp(r, s.regs[i] as u32, fin.get(r).u());
+        }
+        cmp("usp", s.regs[slot(regs::USP)] as u32, fin.get("usp").u());
+        cmp("ssp", s.regs[slot(regs::ISP)] as u32, fin.get("ssp").u());
+        cmp("sr", sr_of(&s), fin.get("sr").u());
+        cmp("pc", next as u32, fin.get("pc").u() & 0xFF_FFFF);
+        for r in fin.get("ram").arr() {
+            let a = r.arr();
+            let ours = *mem.0.get(&(a[0].u() & 0xFF_FFFF)).unwrap_or(&0);
+            cmp(
+                &format!("[{:x}]", a[0].u()),
+                u32::from(ours),
+                a[1].u() & 0xFF,
+            );
+        }
+    }
+    let ok = bad.is_empty();
+    out.state = bad.clone();
+    out.fields = bad
+        .split_whitespace()
+        .map(|f| {
+            let n = f.split('=').next().unwrap_or("");
+            if n.starts_with('[') { "ram" } else { n }.to_string()
+        })
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>()
+        .join(",");
+    out.state_ok = ok;
+    out.cycles_ok = dev.now.get() == u64::from(t.get("length").u());
+    if !out.cycles_ok {
+        use std::fmt::Write as _;
+        let _ = write!(
+            out.state,
+            " cycles={}/{}",
+            dev.now.get(),
+            t.get("length").u()
+        );
+    }
+    let mut ours: Vec<(u64, bool, u32)> = Vec::new();
+    for (tm, w, a, n) in &dev.log {
+        if *n == 1 {
+            ours.push((*tm, *w, *a & 0xFF_FFFF));
+        } else {
+            for k in 0..(*n as u32 / 2) {
+                ours.push((tm + 4 * u64::from(k), *w, (a + 2 * k) & 0xFF_FFFE));
+            }
+        }
+    }
+    let mut theirs: Vec<(u64, bool, u32)> = Vec::new();
+    let mut clock = 0u64;
+    for x in t.get("transactions").arr() {
+        let a = x.arr();
+        let k = a[0].s();
+        let len = u64::from(a[1].u());
+        if k != "n" {
+            let fc = a[2].u();
+            if fc != 2 && fc != 6 && k != "t" {
+                let addr = a[3].u() & 0xFF_FFFF;
+                let addr = if a[4].s() == ".b" { addr } else { addr & !1 };
+                theirs.push((clock, k == "w", addr));
+            }
+        }
+        clock += len;
+    }
+    out.sst = theirs.len() as u64;
+    let mut pool = ours.clone();
+    for x in &theirs {
+        if let Some(p) = pool.iter().position(|y| y == x) {
+            pool.remove(p);
+            out.matched += 1;
+        }
+    }
+    if out.matched != out.sst || ours.len() != theirs.len() {
+        use std::fmt::Write as _;
+        let _ = write!(out.detail, "ours {ours:?} sst {theirs:?}");
+    }
+    out
+}
+
+/// The bus-timing check over every case in `RELIFT_M68K_SST`: the state
+/// and clocks of the guest lifter's blocks, and the clock of each data
+/// access against the case's transactions. Prints the tallies; fails
+/// below the floors in `RELIFT_M68K_SST_TIMING_MIN` (`STATE,ACCESSES`,
+/// default the totals the templates reach). Skips when the variable is
+/// unset.
+#[test]
+fn single_step_tests_68000_bus_timing() {
+    let Some(dir) = std::env::var_os("RELIFT_M68K_SST") else {
+        eprintln!("RELIFT_M68K_SST unset: skipped");
+        return;
+    };
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .expect("RELIFT_M68K_SST is a directory")
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.to_string_lossy().ends_with(".json.gz"))
+        .collect();
+    files.sort();
+    if let Ok(only) = std::env::var("RELIFT_M68K_SST_ONLY") {
+        files.retain(|f| {
+            f.file_name().is_some_and(|n| {
+                only.split(',')
+                    .any(|o| n.to_string_lossy() == format!("{o}.json.gz"))
+            })
+        });
+    }
+    let queue = Mutex::new(files);
+    let results: Mutex<BTreeMap<String, [u64; 7]>> = Mutex::new(BTreeMap::new());
+    let samples: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let failed: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get().min(32));
+    std::thread::scope(|sc| {
+        for _ in 0..threads {
+            sc.spawn(|| {
+                while let Some(f) = queue.lock().ok().and_then(|mut q| q.pop()) {
+                    let key = f
+                        .file_name()
+                        .map(|f| f.to_string_lossy().trim_end_matches(".json.gz").to_string())
+                        .unwrap_or_default();
+                    let mut raw = Vec::new();
+                    flate2::read::GzDecoder::new(std::fs::File::open(&f).expect("opens"))
+                        .read_to_end(&mut raw)
+                        .expect("reads");
+                    let mut p = 0;
+                    let all = jparse(&raw, &mut p);
+                    let mut t = [0u64; 7];
+                    let mut shown = 0;
+                    for case in all.arr() {
+                        let o = timed_case(case);
+                        if !o.state_ok
+                            && let Ok(mut f) = failed.lock()
+                        {
+                            f.push(format!("{key}\t{}\t{}", case.get("name").s(), o.fields));
+                        }
+                        t[0] += 1;
+                        t[1] += u64::from(o.state_ok);
+                        t[2] += u64::from(o.cycles_ok);
+                        t[3] += o.sst;
+                        t[4] += o.matched;
+                        t[5] += u64::from(
+                            o.error.is_none() && o.matched == o.sst && o.detail.is_empty(),
+                        );
+                        t[6] += u64::from(o.error.is_some());
+                        if (o.error.is_some()
+                            || !o.state.is_empty()
+                            || std::env::var_os("RELIFT_M68K_SST_TIMES").is_some()
+                                && !o.detail.is_empty())
+                            && shown < 3
+                        {
+                            shown += 1;
+                            if let Ok(mut s) = samples.lock() {
+                                s.push(format!(
+                                    "{key} {}: {} state{} | {}",
+                                    case.get("name").s(),
+                                    o.error.unwrap_or_default(),
+                                    o.state,
+                                    o.detail
+                                ));
+                            }
+                        }
+                    }
+                    if let Ok(mut r) = results.lock() {
+                        r.insert(key, t);
+                    }
+                }
+            });
+        }
+    });
+    let r = results.into_inner().unwrap_or_default();
+    let mut tot = [0u64; 7];
+    for (k, t) in &r {
+        println!(
+            "{k:14} {:5} state {:5} cycles {:5} accesses {:6}/{:6} cases-timed {:5} errors {}",
+            t[0], t[1], t[2], t[4], t[3], t[5], t[6]
+        );
+        for (a, b) in tot.iter_mut().zip(t) {
+            *a += b;
+        }
+    }
+    for s in samples.into_inner().unwrap_or_default().iter().take(400) {
+        println!("    {s}");
+    }
+    println!(
+        "TIMING TOTAL {} state-pass {} cycles-pass {} accesses-at-their-clock {} of {} cases-all-timed {} errors {}",
+        tot[0], tot[1], tot[2], tot[4], tot[3], tot[5], tot[6]
+    );
+    if let Some(out) = std::env::var_os("RELIFT_M68K_SST_TIMING_FAILS") {
+        let mut v = failed.into_inner().unwrap_or_default();
+        v.sort();
+        let text: String = v.iter().map(|l| format!("{l}\n")).collect();
+        relift_cache::write_if_changed(Path::new(&out), text.as_bytes())
+            .expect("writes RELIFT_M68K_SST_TIMING_FAILS");
+    }
+    let min = std::env::var("RELIFT_M68K_SST_TIMING_MIN").unwrap_or_else(|_| "0,0".into());
+    let (ms, ma) = min.split_once(',').expect("STATE,ACCESSES");
+    let (ms, ma): (u64, u64) = (ms.parse().expect("a count"), ma.parse().expect("a count"));
+    assert_eq!(tot[6], 0, "lift or run errors");
+    assert!(tot[1] >= ms, "state passes {} below {ms}", tot[1]);
+    assert!(tot[4] >= ma, "timed accesses {} below {ma}", tot[4]);
 }

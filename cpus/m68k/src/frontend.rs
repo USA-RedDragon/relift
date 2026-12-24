@@ -5,7 +5,8 @@
 //! SR slots are the bits of the 16-bit field `sr` as the CPU has them
 //! (T bit 15, S bit 13, the mask in bits 10-8, X N Z V C in bits 4-0), and
 //! the guards of exception sites leave the function through
-//! `rl_m68k_retake`, which runs the block that takes the exception.
+//! `rl_m68k_retake`: the runtime runs the block that takes the exception as
+//! a nested call and goes on where the handler's `RTE` returns.
 
 use relift_guest::{Frontend, Home, LiftFailure, WasmIntrinsic};
 use relift_ir::{Block, CryptoOp, FpOp, IoMap, Reg, RegFile, Width};

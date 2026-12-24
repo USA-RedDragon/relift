@@ -166,8 +166,10 @@ impl Cpu {
                 .expect("runs");
             self.bus.calls.extend(calls.0);
             match o.flow {
-                Flow::Trap(c) if c >= XSITE => at = xsite_addr(at, c - XSITE),
-                Flow::Trap(c) if c >= SITE => at = site_addr(at, c - SITE),
+                Flow::Trap(c) if (XSITE..XSITE + 0x100).contains(&c) => {
+                    at = xsite_addr(at, c - XSITE)
+                }
+                Flow::Trap(c) if (SITE..XSITE).contains(&c) => at = site_addr(at, c - SITE),
                 _ => return o.next,
             }
         }
