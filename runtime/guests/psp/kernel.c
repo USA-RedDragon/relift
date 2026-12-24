@@ -857,9 +857,9 @@ static void evf_take(rl_psp *m, rl_psp_obj *o, uint32_t bits, uint32_t mode, uin
 {
     if (out)
         rl_psp_wr32(m, out, (uint32_t)o->count);
-    if (mode & 0x20)
+    if (mode & 0x10)
         o->count = 0;
-    else if (mode & 0x10)
+    else if (mode & 0x20)
         o->count = (int32_t)((uint32_t)o->count & ~bits);
 }
 
@@ -881,12 +881,12 @@ static int32_t evf_wait(rl_psp *m, rl_ctx *c, bool cb, bool poll)
 {
     rl_psp_obj *o = obj(m, rl_psp_arg(c, 0), PSP_OBJ_EVF);
     uint32_t bits = rl_psp_arg(c, 1), mode = rl_psp_arg(c, 2), out = rl_psp_arg(c, 3);
-    if (!o)
-        return (int32_t)PSP_UNKNOWN_EVFID;
     if ((mode & ~0x31u) || (mode & 0x30u) == 0x30u)
         return (int32_t)PSP_ILLEGAL_MODE;
     if (bits == 0)
         return (int32_t)PSP_EVF_ILPAT;
+    if (!o)
+        return (int32_t)PSP_UNKNOWN_EVFID;
     if (!poll && m->dispatch_off)
         return (int32_t)PSP_CAN_NOT_WAIT;
     if (!(o->attr & 0x200u) && waiters(m, PSP_WAIT_EVF, o->uid))
