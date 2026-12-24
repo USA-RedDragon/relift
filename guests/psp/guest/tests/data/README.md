@@ -21,7 +21,8 @@ inside a callback runs the ones notified meanwhile and the outer wait goes on,
 sceKernelCheckCallback in a callback is an illegal context, sceKernelLockMutexCB
 on a free mutex runs them, and a kernel address is no callback function;
 `dispatch` pins that with dispatch suspended a better thread a signal readies
-waits for the resume while one sceKernelStartThread starts runs at once.
+waits for the resume while one sceKernelStartThread starts runs at once, and
+a better thread a terminate wakes runs only when the caller blocks.
 
 Toolchain: pspdev psp-gcc 15.2.0 with binutils 2.44 (Allegrex branch) and
 PSPSDK 6958d673dc3f (2026-12-03). With `PSPDEV` pointing at it and
@@ -50,4 +51,4 @@ SHA-256:
 - `timeouts.prx`: `2585397bc50c02356d016a9f330385c13a25a7c5e25441fe1b94f529b6e2aec0`
 - `alarms.prx`: `0f17110d5d878cc74dd9d2387e59fc0bc1d050a3eb8d53f65df0841bfa0b6b45`
 - `callbacks.prx`: `0e2d65633fd1176bad8e0162d551c3ebdb9266f56794d330ddb8646bb1db83f2`
-- `dispatch.prx`: `8081e7a3c989c055bae392a4e7bb648f07796656ce1d1e6e4916eddb95f6d55c`
+- `dispatch.prx`: `5d985851f0f3e01e91025994e075a49abe7abba8810b6d476047a5bec1d8422a`

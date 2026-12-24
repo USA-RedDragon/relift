@@ -870,7 +870,11 @@ static int32_t create_thread(rl_psp *m, rl_ctx *c)
     return (int32_t)t->uid;
 }
 
-/** @brief Starts a dormant thread: a better one runs at once, even while dispatch is suspended, as the console does. */
+/**
+ * @brief Starts a dormant thread: when it is better than the caller it runs
+ * at once, even while dispatch is suspended, as the console does; no other
+ * ready thread runs (one a terminate woke waits for the caller to block).
+ */
 static int32_t start_thread(rl_psp *m, rl_ctx *c)
 {
     rl_psp_thread *t = thread(m, rl_psp_arg(c, 0));
@@ -912,8 +916,10 @@ static int32_t start_thread(rl_psp *m, rl_ctx *c)
     t->exit_status = PSP_NOT_DORMANT;
     make_ready(m, t, false);
     rl_psp_ret(c, 0);
-    if (!m->intr_off && !m->in_intr)
-        reschedule(m);
+    if (!m->intr_off && !m->in_intr && t->prio < m->cur->prio) {
+        make_ready(m, m->cur, true);
+        switch_to(m, t);
+    }
     return 0;
 }
 
