@@ -78,6 +78,13 @@ VSGN, VFAD, VAVG, VCST and VCMOVT/VCMOVF. The lane arithmetic is
 denormals as zero and the VFPU's NaN; the rest is integer Sail. The rules
 are pinned by `tests/allegrex_vfpu.rs` (known answers).
 
+`vfpu-b.sail` is part B, loaded after `vfpu.sail` and using its lanes,
+addressing and prefixes: the transcendental unit (computed in double
+precision through the cut's double operations and cut to the console's
+22 mantissa bits), the conversions and packing, the sorts and
+butterflies, the matrix operations and VROT. Known answers:
+`tests/allegrex_vfpu_b.rs`.
+
 `r3000a.sail` is loaded the same way. It keeps the MIPS I clauses (no
 MIPS II or III, no likely branches, no LL and SC, no TLB instructions) and
 gives the `int` class the R3000A rules: 32-bit registers and the

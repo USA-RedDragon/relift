@@ -7,6 +7,240 @@
 /// A Allegrex encoding: a decode clause of sail-cheri-mips or the overlay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Encoding {
+    /// `VRCP.S`.
+    VrcpS,
+    /// `VRCP.P`.
+    VrcpP,
+    /// `VRCP.T`.
+    VrcpT,
+    /// `VRCP.Q`.
+    VrcpQ,
+    /// `VRSQ.S`.
+    VrsqS,
+    /// `VRSQ.P`.
+    VrsqP,
+    /// `VRSQ.T`.
+    VrsqT,
+    /// `VRSQ.Q`.
+    VrsqQ,
+    /// `VSIN.S`.
+    VsinS,
+    /// `VSIN.P`.
+    VsinP,
+    /// `VSIN.T`.
+    VsinT,
+    /// `VSIN.Q`.
+    VsinQ,
+    /// `VCOS.S`.
+    VcosS,
+    /// `VCOS.P`.
+    VcosP,
+    /// `VCOS.T`.
+    VcosT,
+    /// `VCOS.Q`.
+    VcosQ,
+    /// `VEXP2.S`.
+    Vexp2S,
+    /// `VEXP2.P`.
+    Vexp2P,
+    /// `VEXP2.T`.
+    Vexp2T,
+    /// `VEXP2.Q`.
+    Vexp2Q,
+    /// `VLOG2.S`.
+    Vlog2S,
+    /// `VLOG2.P`.
+    Vlog2P,
+    /// `VLOG2.T`.
+    Vlog2T,
+    /// `VLOG2.Q`.
+    Vlog2Q,
+    /// `VSQRT.S`.
+    VsqrtS,
+    /// `VSQRT.P`.
+    VsqrtP,
+    /// `VSQRT.T`.
+    VsqrtT,
+    /// `VSQRT.Q`.
+    VsqrtQ,
+    /// `VASIN.S`.
+    VasinS,
+    /// `VASIN.P`.
+    VasinP,
+    /// `VASIN.T`.
+    VasinT,
+    /// `VASIN.Q`.
+    VasinQ,
+    /// `VNRCP.S`.
+    VnrcpS,
+    /// `VNRCP.P`.
+    VnrcpP,
+    /// `VNRCP.T`.
+    VnrcpT,
+    /// `VNRCP.Q`.
+    VnrcpQ,
+    /// `VNSIN.S`.
+    VnsinS,
+    /// `VNSIN.P`.
+    VnsinP,
+    /// `VNSIN.T`.
+    VnsinT,
+    /// `VNSIN.Q`.
+    VnsinQ,
+    /// `VREXP2.S`.
+    Vrexp2S,
+    /// `VREXP2.P`.
+    Vrexp2P,
+    /// `VREXP2.T`.
+    Vrexp2T,
+    /// `VREXP2.Q`.
+    Vrexp2Q,
+    /// `VF2H.P`.
+    Vf2hP,
+    /// `VF2H.Q`.
+    Vf2hQ,
+    /// `VH2F.S`.
+    Vh2fS,
+    /// `VH2F.P`.
+    Vh2fP,
+    /// `VSBZ.S`.
+    VsbzS,
+    /// `VLGB.S`.
+    VlgbS,
+    /// `VUC2I.S`.
+    Vuc2iS,
+    /// `VUC2I.P`.
+    Vuc2iP,
+    /// `VUC2I.T`.
+    Vuc2iT,
+    /// `VUC2I.Q`.
+    Vuc2iQ,
+    /// `VC2I.S`.
+    Vc2iS,
+    /// `VC2I.P`.
+    Vc2iP,
+    /// `VC2I.T`.
+    Vc2iT,
+    /// `VC2I.Q`.
+    Vc2iQ,
+    /// `VUS2I.S`.
+    Vus2iS,
+    /// `VUS2I.P`.
+    Vus2iP,
+    /// `VS2I.S`.
+    Vs2iS,
+    /// `VS2I.P`.
+    Vs2iP,
+    /// `VI2UC.Q`.
+    Vi2ucQ,
+    /// `VI2C.Q`.
+    Vi2cQ,
+    /// `VI2US.P`.
+    Vi2usP,
+    /// `VI2US.Q`.
+    Vi2usQ,
+    /// `VI2S.P`.
+    Vi2sP,
+    /// `VI2S.Q`.
+    Vi2sQ,
+    /// `VSRT1.Q`.
+    Vsrt1Q,
+    /// `VSRT2.Q`.
+    Vsrt2Q,
+    /// `VBFY1.P`.
+    Vbfy1P,
+    /// `VBFY1.Q`.
+    Vbfy1Q,
+    /// `VBFY2.Q`.
+    Vbfy2Q,
+    /// `VOCP.S`.
+    VocpS,
+    /// `VOCP.P`.
+    VocpP,
+    /// `VOCP.T`.
+    VocpT,
+    /// `VOCP.Q`.
+    VocpQ,
+    /// `VSOCP.S`.
+    VsocpS,
+    /// `VSOCP.P`.
+    VsocpP,
+    /// `VSRT3.Q`.
+    Vsrt3Q,
+    /// `VSRT4.Q`.
+    Vsrt4Q,
+    /// `VT4444.Q`.
+    Vt4444Q,
+    /// `VT5551.Q`.
+    Vt5551Q,
+    /// `VT5650.Q`.
+    Vt5650Q,
+    /// `VF2IN`.
+    Vf2in,
+    /// `VF2IZ`.
+    Vf2iz,
+    /// `VF2IU`.
+    Vf2iu,
+    /// `VF2ID`.
+    Vf2id,
+    /// `VI2F`.
+    Vi2f,
+    /// `VMMUL.P`.
+    VmmulP,
+    /// `VMMUL.T`.
+    VmmulT,
+    /// `VMMUL.Q`.
+    VmmulQ,
+    /// `VTFM2.P`.
+    Vtfm2P,
+    /// `VHTFM2.S`.
+    Vhtfm2S,
+    /// `VTFM3.T`.
+    Vtfm3T,
+    /// `VHTFM3.P`.
+    Vhtfm3P,
+    /// `VTFM4.Q`.
+    Vtfm4Q,
+    /// `VHTFM4.T`.
+    Vhtfm4T,
+    /// `VMSCL.P`.
+    VmsclP,
+    /// `VMSCL.T`.
+    VmsclT,
+    /// `VMSCL.Q`.
+    VmsclQ,
+    /// `VQMUL.Q`.
+    VqmulQ,
+    /// `VMMOV.P`.
+    VmmovP,
+    /// `VMMOV.T`.
+    VmmovT,
+    /// `VMMOV.Q`.
+    VmmovQ,
+    /// `VMIDT.P`.
+    VmidtP,
+    /// `VMIDT.T`.
+    VmidtT,
+    /// `VMIDT.Q`.
+    VmidtQ,
+    /// `VMZERO.P`.
+    VmzeroP,
+    /// `VMZERO.T`.
+    VmzeroT,
+    /// `VMZERO.Q`.
+    VmzeroQ,
+    /// `VMONE.P`.
+    VmoneP,
+    /// `VMONE.T`.
+    VmoneT,
+    /// `VMONE.Q`.
+    VmoneQ,
+    /// `VROT.P`.
+    VrotP,
+    /// `VROT.T`.
+    VrotT,
+    /// `VROT.Q`.
+    VrotQ,
     /// `LV.S`.
     LvS,
     /// `SV.S`.
@@ -387,6 +621,123 @@ pub enum Encoding {
 
 /// The mnemonic of every encoding, in `Encoding` order.
 pub(crate) const NAMES: &[&str] = &[
+    "VRCP.S",
+    "VRCP.P",
+    "VRCP.T",
+    "VRCP.Q",
+    "VRSQ.S",
+    "VRSQ.P",
+    "VRSQ.T",
+    "VRSQ.Q",
+    "VSIN.S",
+    "VSIN.P",
+    "VSIN.T",
+    "VSIN.Q",
+    "VCOS.S",
+    "VCOS.P",
+    "VCOS.T",
+    "VCOS.Q",
+    "VEXP2.S",
+    "VEXP2.P",
+    "VEXP2.T",
+    "VEXP2.Q",
+    "VLOG2.S",
+    "VLOG2.P",
+    "VLOG2.T",
+    "VLOG2.Q",
+    "VSQRT.S",
+    "VSQRT.P",
+    "VSQRT.T",
+    "VSQRT.Q",
+    "VASIN.S",
+    "VASIN.P",
+    "VASIN.T",
+    "VASIN.Q",
+    "VNRCP.S",
+    "VNRCP.P",
+    "VNRCP.T",
+    "VNRCP.Q",
+    "VNSIN.S",
+    "VNSIN.P",
+    "VNSIN.T",
+    "VNSIN.Q",
+    "VREXP2.S",
+    "VREXP2.P",
+    "VREXP2.T",
+    "VREXP2.Q",
+    "VF2H.P",
+    "VF2H.Q",
+    "VH2F.S",
+    "VH2F.P",
+    "VSBZ.S",
+    "VLGB.S",
+    "VUC2I.S",
+    "VUC2I.P",
+    "VUC2I.T",
+    "VUC2I.Q",
+    "VC2I.S",
+    "VC2I.P",
+    "VC2I.T",
+    "VC2I.Q",
+    "VUS2I.S",
+    "VUS2I.P",
+    "VS2I.S",
+    "VS2I.P",
+    "VI2UC.Q",
+    "VI2C.Q",
+    "VI2US.P",
+    "VI2US.Q",
+    "VI2S.P",
+    "VI2S.Q",
+    "VSRT1.Q",
+    "VSRT2.Q",
+    "VBFY1.P",
+    "VBFY1.Q",
+    "VBFY2.Q",
+    "VOCP.S",
+    "VOCP.P",
+    "VOCP.T",
+    "VOCP.Q",
+    "VSOCP.S",
+    "VSOCP.P",
+    "VSRT3.Q",
+    "VSRT4.Q",
+    "VT4444.Q",
+    "VT5551.Q",
+    "VT5650.Q",
+    "VF2IN",
+    "VF2IZ",
+    "VF2IU",
+    "VF2ID",
+    "VI2F",
+    "VMMUL.P",
+    "VMMUL.T",
+    "VMMUL.Q",
+    "VTFM2.P",
+    "VHTFM2.S",
+    "VTFM3.T",
+    "VHTFM3.P",
+    "VTFM4.Q",
+    "VHTFM4.T",
+    "VMSCL.P",
+    "VMSCL.T",
+    "VMSCL.Q",
+    "VQMUL.Q",
+    "VMMOV.P",
+    "VMMOV.T",
+    "VMMOV.Q",
+    "VMIDT.P",
+    "VMIDT.T",
+    "VMIDT.Q",
+    "VMZERO.P",
+    "VMZERO.T",
+    "VMZERO.Q",
+    "VMONE.P",
+    "VMONE.T",
+    "VMONE.Q",
+    "VROT.P",
+    "VROT.T",
+    "VROT.Q",
     "LV.S",
     "SV.S",
     "LV.Q",
@@ -580,6 +931,123 @@ pub(crate) const NAMES: &[&str] = &[
 /// Every encoding with its fixed bits and template class, in the
 /// model's decode order.
 pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
+    (Encoding::VrcpS, 0xffff8080, 0xd0100000, "cop2"),
+    (Encoding::VrcpP, 0xffff8080, 0xd0100080, "cop2"),
+    (Encoding::VrcpT, 0xffff8080, 0xd0108000, "cop2"),
+    (Encoding::VrcpQ, 0xffff8080, 0xd0108080, "cop2"),
+    (Encoding::VrsqS, 0xffff8080, 0xd0110000, "cop2"),
+    (Encoding::VrsqP, 0xffff8080, 0xd0110080, "cop2"),
+    (Encoding::VrsqT, 0xffff8080, 0xd0118000, "cop2"),
+    (Encoding::VrsqQ, 0xffff8080, 0xd0118080, "cop2"),
+    (Encoding::VsinS, 0xffff8080, 0xd0120000, "cop2"),
+    (Encoding::VsinP, 0xffff8080, 0xd0120080, "cop2"),
+    (Encoding::VsinT, 0xffff8080, 0xd0128000, "cop2"),
+    (Encoding::VsinQ, 0xffff8080, 0xd0128080, "cop2"),
+    (Encoding::VcosS, 0xffff8080, 0xd0130000, "cop2"),
+    (Encoding::VcosP, 0xffff8080, 0xd0130080, "cop2"),
+    (Encoding::VcosT, 0xffff8080, 0xd0138000, "cop2"),
+    (Encoding::VcosQ, 0xffff8080, 0xd0138080, "cop2"),
+    (Encoding::Vexp2S, 0xffff8080, 0xd0140000, "cop2"),
+    (Encoding::Vexp2P, 0xffff8080, 0xd0140080, "cop2"),
+    (Encoding::Vexp2T, 0xffff8080, 0xd0148000, "cop2"),
+    (Encoding::Vexp2Q, 0xffff8080, 0xd0148080, "cop2"),
+    (Encoding::Vlog2S, 0xffff8080, 0xd0150000, "cop2"),
+    (Encoding::Vlog2P, 0xffff8080, 0xd0150080, "cop2"),
+    (Encoding::Vlog2T, 0xffff8080, 0xd0158000, "cop2"),
+    (Encoding::Vlog2Q, 0xffff8080, 0xd0158080, "cop2"),
+    (Encoding::VsqrtS, 0xffff8080, 0xd0160000, "cop2"),
+    (Encoding::VsqrtP, 0xffff8080, 0xd0160080, "cop2"),
+    (Encoding::VsqrtT, 0xffff8080, 0xd0168000, "cop2"),
+    (Encoding::VsqrtQ, 0xffff8080, 0xd0168080, "cop2"),
+    (Encoding::VasinS, 0xffff8080, 0xd0170000, "cop2"),
+    (Encoding::VasinP, 0xffff8080, 0xd0170080, "cop2"),
+    (Encoding::VasinT, 0xffff8080, 0xd0178000, "cop2"),
+    (Encoding::VasinQ, 0xffff8080, 0xd0178080, "cop2"),
+    (Encoding::VnrcpS, 0xffff8080, 0xd0180000, "cop2"),
+    (Encoding::VnrcpP, 0xffff8080, 0xd0180080, "cop2"),
+    (Encoding::VnrcpT, 0xffff8080, 0xd0188000, "cop2"),
+    (Encoding::VnrcpQ, 0xffff8080, 0xd0188080, "cop2"),
+    (Encoding::VnsinS, 0xffff8080, 0xd01a0000, "cop2"),
+    (Encoding::VnsinP, 0xffff8080, 0xd01a0080, "cop2"),
+    (Encoding::VnsinT, 0xffff8080, 0xd01a8000, "cop2"),
+    (Encoding::VnsinQ, 0xffff8080, 0xd01a8080, "cop2"),
+    (Encoding::Vrexp2S, 0xffff8080, 0xd01c0000, "cop2"),
+    (Encoding::Vrexp2P, 0xffff8080, 0xd01c0080, "cop2"),
+    (Encoding::Vrexp2T, 0xffff8080, 0xd01c8000, "cop2"),
+    (Encoding::Vrexp2Q, 0xffff8080, 0xd01c8080, "cop2"),
+    (Encoding::Vf2hP, 0xffff8080, 0xd0320080, "cop2"),
+    (Encoding::Vf2hQ, 0xffff8080, 0xd0328080, "cop2"),
+    (Encoding::Vh2fS, 0xffff8080, 0xd0330000, "cop2"),
+    (Encoding::Vh2fP, 0xffff8080, 0xd0330080, "cop2"),
+    (Encoding::VsbzS, 0xffff8080, 0xd0360000, "cop2"),
+    (Encoding::VlgbS, 0xffff8080, 0xd0370000, "cop2"),
+    (Encoding::Vuc2iS, 0xffff8080, 0xd0380000, "cop2"),
+    (Encoding::Vuc2iP, 0xffff8080, 0xd0380080, "cop2"),
+    (Encoding::Vuc2iT, 0xffff8080, 0xd0388000, "cop2"),
+    (Encoding::Vuc2iQ, 0xffff8080, 0xd0388080, "cop2"),
+    (Encoding::Vc2iS, 0xffff8080, 0xd0390000, "cop2"),
+    (Encoding::Vc2iP, 0xffff8080, 0xd0390080, "cop2"),
+    (Encoding::Vc2iT, 0xffff8080, 0xd0398000, "cop2"),
+    (Encoding::Vc2iQ, 0xffff8080, 0xd0398080, "cop2"),
+    (Encoding::Vus2iS, 0xffff8080, 0xd03a0000, "cop2"),
+    (Encoding::Vus2iP, 0xffff8080, 0xd03a0080, "cop2"),
+    (Encoding::Vs2iS, 0xffff8080, 0xd03b0000, "cop2"),
+    (Encoding::Vs2iP, 0xffff8080, 0xd03b0080, "cop2"),
+    (Encoding::Vi2ucQ, 0xffff8080, 0xd03c8080, "cop2"),
+    (Encoding::Vi2cQ, 0xffff8080, 0xd03d8080, "cop2"),
+    (Encoding::Vi2usP, 0xffff8080, 0xd03e0080, "cop2"),
+    (Encoding::Vi2usQ, 0xffff8080, 0xd03e8080, "cop2"),
+    (Encoding::Vi2sP, 0xffff8080, 0xd03f0080, "cop2"),
+    (Encoding::Vi2sQ, 0xffff8080, 0xd03f8080, "cop2"),
+    (Encoding::Vsrt1Q, 0xffff8080, 0xd0408080, "cop2"),
+    (Encoding::Vsrt2Q, 0xffff8080, 0xd0418080, "cop2"),
+    (Encoding::Vbfy1P, 0xffff8080, 0xd0420080, "cop2"),
+    (Encoding::Vbfy1Q, 0xffff8080, 0xd0428080, "cop2"),
+    (Encoding::Vbfy2Q, 0xffff8080, 0xd0438080, "cop2"),
+    (Encoding::VocpS, 0xffff8080, 0xd0440000, "cop2"),
+    (Encoding::VocpP, 0xffff8080, 0xd0440080, "cop2"),
+    (Encoding::VocpT, 0xffff8080, 0xd0448000, "cop2"),
+    (Encoding::VocpQ, 0xffff8080, 0xd0448080, "cop2"),
+    (Encoding::VsocpS, 0xffff8080, 0xd0450000, "cop2"),
+    (Encoding::VsocpP, 0xffff8080, 0xd0450080, "cop2"),
+    (Encoding::Vsrt3Q, 0xffff8080, 0xd0488080, "cop2"),
+    (Encoding::Vsrt4Q, 0xffff8080, 0xd0498080, "cop2"),
+    (Encoding::Vt4444Q, 0xffff8080, 0xd0598080, "cop2"),
+    (Encoding::Vt5551Q, 0xffff8080, 0xd05a8080, "cop2"),
+    (Encoding::Vt5650Q, 0xffff8080, 0xd05b8080, "cop2"),
+    (Encoding::Vf2in, 0xffe00000, 0xd2000000, "cop2"),
+    (Encoding::Vf2iz, 0xffe00000, 0xd2200000, "cop2"),
+    (Encoding::Vf2iu, 0xffe00000, 0xd2400000, "cop2"),
+    (Encoding::Vf2id, 0xffe00000, 0xd2600000, "cop2"),
+    (Encoding::Vi2f, 0xffe00000, 0xd2800000, "cop2"),
+    (Encoding::VmmulP, 0xff808080, 0xf0000080, "cop2"),
+    (Encoding::VmmulT, 0xff808080, 0xf0008000, "cop2"),
+    (Encoding::VmmulQ, 0xff808080, 0xf0008080, "cop2"),
+    (Encoding::Vtfm2P, 0xff808080, 0xf0800080, "cop2"),
+    (Encoding::Vhtfm2S, 0xff808080, 0xf0800000, "cop2"),
+    (Encoding::Vtfm3T, 0xff808080, 0xf1008000, "cop2"),
+    (Encoding::Vhtfm3P, 0xff808080, 0xf1000080, "cop2"),
+    (Encoding::Vtfm4Q, 0xff808080, 0xf1808080, "cop2"),
+    (Encoding::Vhtfm4T, 0xff808080, 0xf1808000, "cop2"),
+    (Encoding::VmsclP, 0xff808080, 0xf2000080, "cop2"),
+    (Encoding::VmsclT, 0xff808080, 0xf2008000, "cop2"),
+    (Encoding::VmsclQ, 0xff808080, 0xf2008080, "cop2"),
+    (Encoding::VqmulQ, 0xff808080, 0xf2808080, "cop2"),
+    (Encoding::VmmovP, 0xffff8080, 0xf3800080, "cop2"),
+    (Encoding::VmmovT, 0xffff8080, 0xf3808000, "cop2"),
+    (Encoding::VmmovQ, 0xffff8080, 0xf3808080, "cop2"),
+    (Encoding::VmidtP, 0xffffff80, 0xf3830080, "cop2"),
+    (Encoding::VmidtT, 0xffffff80, 0xf3838000, "cop2"),
+    (Encoding::VmidtQ, 0xffffff80, 0xf3838080, "cop2"),
+    (Encoding::VmzeroP, 0xffffff80, 0xf3860080, "cop2"),
+    (Encoding::VmzeroT, 0xffffff80, 0xf3868000, "cop2"),
+    (Encoding::VmzeroQ, 0xffffff80, 0xf3868080, "cop2"),
+    (Encoding::VmoneP, 0xffffff80, 0xf3870080, "cop2"),
+    (Encoding::VmoneT, 0xffffff80, 0xf3878000, "cop2"),
+    (Encoding::VmoneQ, 0xffffff80, 0xf3878080, "cop2"),
+    (Encoding::VrotP, 0xffe08080, 0xf3a00080, "cop2"),
+    (Encoding::VrotT, 0xffe08080, 0xf3a08000, "cop2"),
+    (Encoding::VrotQ, 0xffe08080, 0xf3a08080, "cop2"),
     (Encoding::LvS, 0xfc000000, 0xc8000000, "ldst"),
     (Encoding::SvS, 0xfc000000, 0xe8000000, "ldst"),
     (Encoding::LvQ, 0xfc000002, 0xd8000000, "ldst"),

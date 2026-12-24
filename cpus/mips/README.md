@@ -10,7 +10,7 @@ generated files are committed and never edited by hand.
 |---|---|---|---|
 | `vr4300` | Nintendo 64 CPU: MIPS III, 64-bit registers, FPU, TLB | `gen/vr4300.sail` | complete |
 | `r5900` | PlayStation 2 CPU (Emotion Engine core): MIPS III with 128-bit registers, two multiply pipelines, SA and the MMI | `gen/r5900.sail`, `gen/r5900-mmi.sail`, `gen/r5900-fpu.sail`, `gen/vu.sail` | lifts the integer, MMI, FPU and VU0 macro-mode instructions (checked against a console's results, `tests/r5900_fpu.rs`, `tests/r5900_vu0.rs`); loads, stores, branches, COP0 and VU micro mode next (`.work/design/ps2-ee.md`) |
-| `allegrex` | PlayStation Portable CPU: MIPS32, 32-bit registers, no load delay, likely branches, LL/SC, CLZ/CLO, MIN/MAX, MADD family, ROTR, SEB/SEH/WSBH/WSBW/BITREV, EXT/INS, HALT, MFIC/MTIC; single-precision FPU (COP1), no double and no 64-bit moves; VFPU (COP2) part A | `gen/allegrex.sail`, `gen/allegrex-fpu.sail`, `gen/vfpu.sail` | lifts the integer, load and store, branch, system and cop1 classes; SYSCALL, CACHE, COP0 and the interrupt controller leave through intrinsics (`tests/allegrex.rs`); the FPU is IEEE single precision with the console's rounding, flush-to-zero, NaN and FCR31 rules (`tests/allegrex_fpu.rs`); the VFPU's registers, prefixes, loads and stores, moves, VCMP and its branches and plain arithmetic lift (`tests/allegrex_vfpu.rs`); its transcendentals, conversions, matrix operations and VRND are reserved until part B |
+| `allegrex` | PlayStation Portable CPU: MIPS32, 32-bit registers, no load delay, likely branches, LL/SC, CLZ/CLO, MIN/MAX, MADD family, ROTR, SEB/SEH/WSBH/WSBW/BITREV, EXT/INS, HALT, MFIC/MTIC; single-precision FPU (COP1), no double and no 64-bit moves; VFPU (COP2) | `gen/allegrex.sail`, `gen/allegrex-fpu.sail`, `gen/vfpu.sail`, `gen/vfpu-b.sail` | lifts the integer, load and store, branch, system and cop1 classes; SYSCALL, CACHE, COP0 and the interrupt controller leave through intrinsics (`tests/allegrex.rs`); the FPU is IEEE single precision with the console's rounding, flush-to-zero, NaN and FCR31 rules (`tests/allegrex_fpu.rs`); the VFPU's registers, prefixes, loads and stores, moves, VCMP and its branches and plain arithmetic lift (`tests/allegrex_vfpu.rs`), and so do the transcendentals, conversions and packing, sorts, matrix operations and VROT (`tests/allegrex_vfpu_b.rs`); VRND, VSBN and VWBN are reserved |
 | `r3000a` | PlayStation CPU: MIPS I, 32-bit registers, load delay slots, no FPU, no TLB, GTE as COP2 | `gen/r3000a.sail`, `gen/gte.sail` | lifts every MIPS I instruction and the GTE; the 1150 ps1-tests GTE answers pass; no runtime layer yet |
 
 ```sh
@@ -45,6 +45,7 @@ tests/
   allegrex.rs               the Allegrex integer known answers
   allegrex_fpu.rs           the Allegrex FPU known answers
   allegrex_vfpu.rs          the Allegrex VFPU (part A) known answers
+  allegrex_vfpu_b.rs        the Allegrex VFPU (part B) known answers
   r3000a.rs                 the R3000A stub
   r5900.rs                  the R5900 integer and MMI known answers
   r5900_fpu.rs              the R5900 FPU against ps2autotests' console
@@ -99,9 +100,13 @@ Open:
 - COP0 beyond Status, Cause, EPC and BadVAddr goes to the runtime
   through `allegrex_sys_read` and `allegrex_sys_write` and is not modeled
   here.
-- VFPU part B: VSIN, VCOS, VEXP2, VLOG2, VRCP, VRSQ, VSQRT, VASIN,
-  VNRCP, VNSIN, VREXP2, VSBZ, VLGB, the conversions and packing, the
-  matrix operations, VROT, VQMUL and VRND decode as reserved.
+- VRNDS, VRNDI, VRNDF1 and VRNDF2 (the VFPU's random generator, whose
+  state has no slot yet), VSBN and VWBN decode as reserved.
+- The transcendental unit is not bit-exact: the console's results are
+  the exact value cut to 22 mantissa bits for VRCP, VNRCP and VSQRT
+  (all but a few recorded lines), but VRSQ, VEXP2, VREXP2, VLOG2, VSIN,
+  VCOS and VASIN differ from that in the last kept bit for one input in
+  four to ten (see the counts below).
 - VCRSP writes every lane as if the D prefix had no write mask; the
   hardware's masked write is not modeled.
 - Three `prefix_consume` lines still differ from the hardware: VDIV.Q
@@ -134,6 +139,33 @@ writes z = 0, and VFAD.Q under the S prefix of that test gives 0;
 `overlap_vcrsp` (a destination overlapping VCRSP's sources, which the
 assembler refuses) reads x after writing y and z on hardware and is not
 modeled.
+
+Part B (`gen/vfpu-b.sail`), checked the same way: `convert_scaled` 112
+of 112, `convert` 90 of 91, `colors` 3 of 3, `vrot` 768 of 768,
+`matrix` 8 of 8 (the vmmul cases), `specials` 333 of 334 (sorts,
+butterflies, VSGN, VOCP, VSOCP, VF2H, VH2F, VROT), `exact` 3490 of 4048
+(the transcendentals, 368 inputs each: VRCP and VNRCP 361, VSQRT 366,
+VCOS 333, VRSQ 309, VEXP2 302, VSIN and VNSIN 299, VREXP2 298, VASIN
+282, VLOG2 280), `overlap` 61 of 61 and `prefix_consume` 61
+of 82. The rules this pinned: the transcendental unit reads its source
+without the S prefix and writes without the D prefix, takes a denormal
+as zero, and gives the exact result cut toward zero to 22 mantissa
+bits, VSIN, VCOS and VASIN also to a multiple of 2^-28 (a smaller result
+is zero of its sign); VSIN and VCOS reduce x to the nearest integer k
+and r = x - k, r cut to a multiple of 2^-23, and from 2^23 up x is an
+integer and r zero; their NaN is negative for a negative operand
+(positive for VCOS, the other sign for VNSIN and VNRCP); VF2Ix give
+0x7FFFFFFF for a NaN and saturate; VF2H cuts toward zero and keeps a
+NaN's low 10 mantissa bits; VSRTn on a tie keeps the pair's first value
+ascending and its second descending; VMMUL takes vs's vectors as the
+word names them (the assembler writes `M000` as `E000`), VTFMn and
+VHTFMn the rows of vs; VROT writes its sines and zeros to every lane and
+then reads the angle again for the cosine. Open: `prefix_consume` shows
+that VQMUL, VTFMn, VHTFMn and the transcendental quads write their last
+lane 0 under pending prefixes, VBFY1 and VBFY2 take a swizzled source
+differently, VS2I and VUS2I saturate their wider results, and VDIV,
+VCRSP and VFAD as in part A; in `convert` VF2H of -NaN gives 0x7FFF; in
+`specials` VROT of 1e30 is not 1 and 0 on hardware.
 
 ## Load delay slots (R3000A)
 

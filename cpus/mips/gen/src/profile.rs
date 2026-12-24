@@ -524,7 +524,7 @@ const R5900_MNEMONICS: Mnemonics = &[
 /// The Allegrex table: MIPS II without the traps, the TLB and the 64-bit
 /// operations, plus MOVN and MOVZ, LL and SC, and the Allegrex's own
 /// encodings (`allegrex.sail`) and its single-precision FPU
-/// (`allegrex-fpu.sail`) and part A of the VFPU (`vfpu.sail`).
+/// (`allegrex-fpu.sail`) and the VFPU (`vfpu.sail`, `vfpu-b.sail`).
 const ALLEGREX_MNEMONICS: Mnemonics = &[
     ("ADD", &["ADD"], "int"),
     ("ADDI", &["ADDI"], "int"),
@@ -658,4 +658,37 @@ const ALLEGREX_MNEMONICS: Mnemonics = &[
         ],
         "cop2",
     ),
+    (
+        "AL_VUn",
+        &[
+            "VRCP.S", "VRCP.P", "VRCP.T", "VRCP.Q", "VRSQ.S", "VRSQ.P", "VRSQ.T", "VRSQ.Q",
+            "VSIN.S", "VSIN.P", "VSIN.T", "VSIN.Q", "VCOS.S", "VCOS.P", "VCOS.T", "VCOS.Q",
+            "VEXP2.S", "VEXP2.P", "VEXP2.T", "VEXP2.Q", "VLOG2.S", "VLOG2.P", "VLOG2.T", "VLOG2.Q",
+            "VSQRT.S", "VSQRT.P", "VSQRT.T", "VSQRT.Q", "VASIN.S", "VASIN.P", "VASIN.T", "VASIN.Q",
+            "VNRCP.S", "VNRCP.P", "VNRCP.T", "VNRCP.Q", "VNSIN.S", "VNSIN.P", "VNSIN.T", "VNSIN.Q",
+            "VREXP2.S", "VREXP2.P", "VREXP2.T", "VREXP2.Q", "VF2H.P", "VF2H.Q", "VH2F.S", "VH2F.P",
+            "VSBZ.S", "VLGB.S", "VUC2I.S", "VUC2I.P", "VUC2I.T", "VUC2I.Q", "VC2I.S", "VC2I.P",
+            "VC2I.T", "VC2I.Q", "VUS2I.S", "VUS2I.P", "VS2I.S", "VS2I.P", "VI2UC.Q", "VI2C.Q",
+            "VI2US.P", "VI2US.Q", "VI2S.P", "VI2S.Q", "VSRT1.Q", "VSRT2.Q", "VBFY1.P", "VBFY1.Q",
+            "VBFY2.Q", "VOCP.S", "VOCP.P", "VOCP.T", "VOCP.Q", "VSOCP.S", "VSOCP.P", "VSRT3.Q",
+            "VSRT4.Q", "VT4444.Q", "VT5551.Q", "VT5650.Q",
+        ],
+        "cop2",
+    ),
+    (
+        "AL_VCvt",
+        &["VF2IN", "VF2IZ", "VF2IU", "VF2ID", "VI2F"],
+        "cop2",
+    ),
+    (
+        "AL_VMat",
+        &[
+            "VMMUL.P", "VMMUL.T", "VMMUL.Q", "VTFM2.P", "VHTFM2.S", "VTFM3.T", "VHTFM3.P",
+            "VTFM4.Q", "VHTFM4.T", "VMSCL.P", "VMSCL.T", "VMSCL.Q", "VQMUL.Q", "VMMOV.P",
+            "VMMOV.T", "VMMOV.Q", "VMIDT.P", "VMIDT.T", "VMIDT.Q", "VMZERO.P", "VMZERO.T",
+            "VMZERO.Q", "VMONE.P", "VMONE.T", "VMONE.Q",
+        ],
+        "cop2",
+    ),
+    ("AL_VRot", &["VROT.P", "VROT.T", "VROT.Q"], "cop2"),
 ];

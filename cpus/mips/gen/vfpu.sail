@@ -36,8 +36,8 @@
  * 0. Loads, stores, moves, MFVC, MTVC and the VSYNC group leave them.
  *
  * The transcendentals, the conversions and packing, the matrix
- * operations and VRND are a later stage: their words have no clause and
- * decode as reserved.
+ * operations and VROT are part B, gen/vfpu-b.sail; VRND has no clause and
+ * decodes as reserved.
  */
 
 val rVR : bits(7) -> bits(32)

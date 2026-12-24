@@ -182,8 +182,6 @@ fn coprocessor_two_and_double_words_are_rejected_cleanly() {
         0x44A0_0000 | (1 << 16),
         0x4800_0000,
         0x4840_0000,
-        0xD012_8080,
-        0xF000_8080,
     ] {
         match lift::lift(PC, w, 0) {
             Err(LiftError::Reserved(x)) => assert_eq!(x, w),

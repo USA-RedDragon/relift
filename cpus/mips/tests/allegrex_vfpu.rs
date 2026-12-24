@@ -193,18 +193,8 @@ fn every_part_a_word_decodes_and_lifts() {
 }
 
 #[test]
-fn part_b_words_are_reserved() {
-    let part_b = [
-        0xd012_8080u32,
-        0xd010_0000,
-        0xd220_8080,
-        0xf000_8080,
-        0xf380_8080,
-        0xf3a0_8080,
-        0xd021_8080,
-        0xd032_8080,
-        0xd036_0000,
-    ];
+fn the_vrnd_words_are_reserved() {
+    let part_b = [0xd020_0000u32, 0xd021_8080, 0xd022_8080, 0xd023_8080];
     for w in part_b {
         assert_eq!(lift::lift(PC, w, NOP).err(), Some(LiftError::Reserved(w)));
     }
