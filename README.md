@@ -74,7 +74,7 @@ What's still missing for each platform is listed in [GAPS.md](GAPS.md).
 
 <details><summary>Conformance suites and status</summary>
 
-**Nintendo 3DS (`3ds`)**<br>Suites: not wired<br>State: relift reads decrypted 3DSX, NCCH/CXI (extended header, ExeFS, RomFS), SMDH and CRO files, finds the ARM11 code of a 3DSX or CXI ahead of time and lifts it to C (VFPv2 included); the kernel, services and GPU are not written yet, so the build stops after C and nothing runs.
+**Nintendo 3DS (`3ds`)**<br>Suites: not wired<br>State: relift reads decrypted 3DSX, NCCH/CXI (extended header, ExeFS, RomFS), SMDH and CRO files, finds the ARM11 code of a 3DSX or CXI ahead of time, lifts it to C (VFPv2 included) and links it with the runtime's kernel: threads, memory, synchronization objects, IPC and the srv port run a program headless, with its debug output; no service behind srv is written yet, so a libctru program stops at its first GetServiceHandle, and the GPU is not written yet.
 
 **Game Boy and Game Boy Color (`gb`)**<br>Suites: Blargg halt_bug; dmg-acid2; cgb-acid2; cgb-acid-hell; Bully; Strikethrough; mbc3-tester; rustyboi lockstep (CPU) (and 14 run in part or by hand)<br>State: Test ROMs from public suites pass in CI. Retail games run in test runs: 92 of a 100-game sample match the reference frame for frame; code that discovery misses stops the program with a report.
 

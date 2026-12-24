@@ -1,21 +1,23 @@
 //! The Nintendo 3DS stage: `relift import` of a decrypted 3DSX or CXI,
-//! and `relift build` of its code as far as C.
+//! and `relift build` and `relift run` of it on this host.
 //!
 //! The import copies the file into the project's import directory and
 //! writes `relift.toml` with `guest = "3ds"`. The build reads the program's
 //! units (`relift-3ds-analyze`), finds their code and lifts each unit into
 //! a C unit of its own (`relift-3ds`), written under the build directory's
-//! `c/`. The runtime's 3DS layer (kernel, services, GPU) is not written
-//! yet, so the build stops there: it compiles and links nothing and says
-//! so.
+//! `c/` with the code set's segments and the program's entry, and compiles
+//! and links them with the runtime's 3DS layer (`runtime/guests/3ds`: the
+//! kernel, IPC and `srv:`; the system services come later). The program
+//! runs headless.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use relift_progress::{Line, Paint, duration, noun};
 
 use crate::cross;
 use crate::gb::Built;
 use crate::import::BoxError;
+use crate::layers::{Layers, compile_layers};
 use crate::settings::Settings;
 use crate::ui::Ui;
 
@@ -23,6 +25,22 @@ use crate::ui::Ui;
 const X3DSX_FILE: &str = "program.3dsx";
 /// The CXI file name in the import directory.
 const CXI_FILE: &str = "program.cxi";
+
+/// What the program compiles: the core, the ARM32 layer and the 3DS kernel.
+pub(crate) const CTR_LAYERS: Layers = Layers {
+    dirs: &["core", "cpus/arm32", "guests/3ds"],
+    lifted_inc: &["core/include", "cpus/arm32/include", "guests/3ds/include"],
+    rt_inc: &[
+        "core/include",
+        "core",
+        "cpus/arm32/include",
+        "cpus/arm32",
+        "guests/3ds",
+        "guests/3ds/include",
+    ],
+    cache: "3ds-runtime",
+    ..Layers::BASE
+};
 
 /// What a 3DS input is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,7 +87,21 @@ pub fn is_input(path: &Path) -> bool {
             .iter()
             .any(|x| e.eq_ignore_ascii_case(x))
     });
-    named && crate::guests::header::<0x104>(path).is_some_and(|(h, _)| kind_of(&h).is_some())
+    named && head(path).is_some_and(|h| kind_of(&h).is_some())
+}
+
+fn head(path: &Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    if !path.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(0x104);
+    std::fs::File::open(path)
+        .ok()?
+        .take(0x104)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    Some(bytes)
 }
 
 fn quote(s: &str) -> String {
@@ -162,18 +194,54 @@ fn project() -> Result<Project, BoxError> {
     })
 }
 
-/// `relift build` of the 3DS project in the working directory: discovery
-/// and C emission. The 3DS runtime does not exist yet, so the build stops
-/// after writing the C with an error that says where it is.
+/// The main thread's entry, stack size and priority and the service access
+/// list of the program: a 3DSX gets the Homebrew Launcher's (any service),
+/// a CXI its extended header's.
+fn process(p: &Project, units: &relift_3ds_analyze::Program) -> Result<Process, BoxError> {
+    let entry = units
+        .units
+        .first()
+        .map_or(relift_3ds::program::CODE_BASE, |u| u.text.base);
+    Ok(match p.input {
+        Input::X3dsx => Process {
+            entry,
+            stack: relift_3ds::program::STACK_3DSX,
+            priority: relift_3ds::program::MAIN_PRIORITY,
+            services: None,
+        },
+        Input::Cxi => {
+            let ncch = relift_3ds_formats::Ncch::parse(&p.bytes)?;
+            let h = ncch.exheader()?.ok_or("the NCCH has no extended header")?;
+            let local = &h.access.local;
+            Process {
+                entry,
+                stack: h.system.stack_size,
+                priority: i32::from(local.priority),
+                services: Some(local.services.clone()),
+            }
+        }
+    })
+}
+
+struct Process {
+    entry: u32,
+    stack: u32,
+    priority: i32,
+    services: Option<Vec<String>>,
+}
+
+/// `relift build` of the 3DS project in the working directory: discovery,
+/// C emission, and the program compiled and linked with the runtime's 3DS
+/// layer for this host.
 ///
 /// # Errors
 ///
 /// Mods or a cross target (not supported yet), no import, units that do
-/// not read; and, once the C is written, the missing runtime.
+/// not read, or a compile or link that fails.
 pub fn build(
     settings: &Settings,
     mods: &[std::path::PathBuf],
-    _release: bool,
+    release: bool,
     target: Option<cross::Target>,
     ui: &mut Ui,
 ) -> Result<Built, BoxError> {
@@ -194,6 +262,7 @@ pub fn build(
         p.bytes.len() / 1024
     ));
     let units = units(p.input, &p.bytes)?;
+    let proc_info = process(&p, &units)?;
     let row = ui.row("analyze");
     let reports = units.analyze();
     let found: usize = reports.iter().map(|r| r.report.functions.len()).sum();
@@ -221,18 +290,29 @@ pub fn build(
     relift_cache::write_if_changed(&out.join("unresolved.txt"), notes.as_bytes())?;
     ui.begin(row, "lift");
     let lifted = relift_3ds::program::lift(&units, &reports, p.image_id);
-    let mut files = 0usize;
+    let mut files: Vec<PathBuf> = Vec::new();
+    let mut dirs = Vec::new();
     for u in &lifted.units {
         let udir = cdir.join(&u.dir);
         std::fs::create_dir_all(&udir)?;
         for f in &u.output.files {
-            relift_cache::write_if_changed(&udir.join(&f.name), f.text.as_bytes())?;
-            files += usize::from(f.name.ends_with(".c"));
+            let path = udir.join(&f.name);
+            relift_cache::write_if_changed(&path, f.text.as_bytes())?;
+            if f.name.ends_with(".c") {
+                files.push(path);
+            }
         }
         relift_cache::write_if_changed(
             &udir.join(relift_emit::PRELUDE_NAME),
             relift_emit::PRELUDE.as_bytes(),
         )?;
+        dirs.push(u.dir.clone());
+    }
+    for e in std::fs::read_dir(&cdir)?.flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if e.path().is_dir() && !dirs.contains(&n) {
+            std::fs::remove_dir_all(e.path())?;
+        }
     }
     let mut list = String::new();
     for u in &lifted.unlifted {
@@ -255,21 +335,81 @@ pub fn build(
             lifted.unlifted.len()
         )),
     );
-    Err(format!(
-        "stopped after C emission: {files} C files in {}; the Nintendo 3DS runtime (kernel, services, GPU) is not written yet, so nothing is compiled or linked",
-        cdir.display()
-    )
-    .into())
+    let segs = relift_3ds::program::segments(&units);
+    for (k, g) in segs.iter().enumerate() {
+        relift_cache::write_if_changed(&cdir.join(relift_3ds::program::segment_file(k)), &g.bytes)?;
+    }
+    let title = if p.title.is_empty() {
+        name.clone()
+    } else {
+        p.title.clone()
+    };
+    let mut prog = Vec::new();
+    for (n, text) in [
+        ("data.c", relift_3ds::program::data_c(&segs)),
+        (
+            "program.c",
+            relift_3ds::program::program_c(
+                &title,
+                &lifted,
+                &segs,
+                proc_info.entry,
+                proc_info.stack,
+                proc_info.priority,
+                proc_info.services.as_deref(),
+            ),
+        ),
+    ] {
+        let path = cdir.join(n);
+        relift_cache::write_if_changed(&path, text.as_bytes())?;
+        prog.push(path);
+    }
+    let mut doc = crate::info::linux_document(&title);
+    doc.identity.platform = "3ds".into();
+    crate::kind::stamp(&mut doc)?;
+    crate::cpu::stamp(&mut doc, settings, true)?;
+    let info_c = cdir.join(crate::info::C_FILE);
+    relift_cache::write_if_changed(&info_c, crate::info::c_file(&doc).as_bytes())?;
+    prog.push(info_c);
+    let screenfx_llvm = compile_layers(
+        settings,
+        &out,
+        &cdir,
+        (&files, &prog),
+        (&CTR_LAYERS, &[]),
+        (release, None),
+        ui,
+    )?;
+    let exe = out.join(crate::progname::program());
+    ui.summary(&Line::new().paint(Paint::Green, "built").text(format!(
+        " {} in {}, {} instructions not lifted, {} in all",
+        noun(lifted.functions() as u64, "function"),
+        noun(lifted.units.len() as u64, "unit"),
+        lifted.unlifted.len(),
+        duration(ui.elapsed())
+    )));
+    ui.summary(&Line::new().text(format!("  output: {}", exe.display())));
+    Ok(Built {
+        exe,
+        source: PathBuf::new(),
+        title,
+        cross: None,
+        screenfx_llvm,
+    })
 }
 
-/// `relift run` of the 3DS project: as [`build`], which stops before a
-/// program exists.
+/// `relift run` of the 3DS project: builds, then runs the program headless
+/// with its debug output on stdout. Returns the exit code.
 ///
 /// # Errors
 ///
-/// As [`build`].
+/// As [`build`], or the program cannot start.
 pub fn run(settings: &Settings, ui: &mut Ui) -> Result<i32, BoxError> {
-    build(settings, &[], false, None, ui).map(|_| 0)
+    let built = build(settings, &[], false, None, ui)?;
+    let status = relift_proc::command(&built.exe)
+        .args(["--headless", "--debug-out", "-"])
+        .status()?;
+    Ok(status.code().unwrap_or(128))
 }
 
 #[cfg(test)]

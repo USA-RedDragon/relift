@@ -18,6 +18,8 @@
 //! - YIELD, WFE, WFI and SEV reach the scheduler;
 //! - the second half of a Thumb `BL` or `BLX` pair calls the constant its
 //!   first half puts in LR;
+//! - a call opens a host frame for its return address (`rl_arm32_call`),
+//!   so the callee's return (a computed jump to LR) returns from it;
 //! - the lifter's cycle counts and sync points are dropped: there is no
 //!   cycle-accurate clock;
 //! - VFPv2 (the VFP11, coprocessors 10 and 11) lifts like the rest: its
@@ -82,6 +84,9 @@ pub const FPEXC_READ: &str = "arm.fpexc_read";
 pub const FPEXC_WRITE: &str = "arm.fpexc_write";
 /// The intrinsic a TLS read becomes: the running thread's TLS pointer.
 pub const TLS: &str = "ctr.tls";
+/// The intrinsic a call ends with: its return address, for the runtime's
+/// stack of open host frames.
+pub const CALL: &str = "arm32.call";
 
 /// Every intrinsic a 3DS block may call.
 static INTRINSICS: &[IntrinsicSig] = &[
@@ -99,6 +104,7 @@ static INTRINSICS: &[IntrinsicSig] = &[
     sig(FPEXC_READ, 0, true),
     sig(FPEXC_WRITE, 2, false),
     sig(TLS, 0, true),
+    sig(CALL, 1, false),
 ];
 
 const fn sig(name: &'static str, args: usize, result: bool) -> IntrinsicSig {
@@ -228,6 +234,17 @@ impl Ctr {
         }
         tls(&mut b);
         untimed(&mut b);
+        if let Flow::Call { ret } = b.exit.flow {
+            let r = Value(b.insts.len() as u32);
+            b.insts.push(Inst {
+                op: Op::Const(relift_ir::Konst::new(u128::from(ret))),
+                width: Some(Width::W32),
+            });
+            b.insts.push(Inst {
+                op: Op::intrinsic(CALL, vec![r]),
+                width: None,
+            });
+        }
         Ok(b)
     }
 }
@@ -383,6 +400,7 @@ impl Frontend for Ctr {
                 format!("rl_3ds_fpexc_write(c, (uint32_t)({v}), (unsigned)({g}))")
             }
             (TLS, []) => "rl_3ds_tls(c)".to_owned(),
+            (CALL, [r]) => format!("rl_arm32_call(c, (uint32_t)({r}))"),
             _ => return None,
         })
     }
@@ -635,6 +653,23 @@ mod tests {
             pair_target(0xF000, 0xE802, BASE + 2),
             Some((BASE + 8, false))
         );
+    }
+
+    #[test]
+    fn a_call_opens_a_host_frame_for_its_return_address() {
+        let b = lift_arm(0xEB00_0010);
+        assert_eq!(
+            b.exit.flow,
+            Flow::Call {
+                ret: u64::from(BASE) + 4
+            }
+        );
+        assert_eq!(intrinsics(&b), [CALL]);
+        assert_eq!(
+            Ctr::new().intrinsic(CALL, &["x".into()]).as_deref(),
+            Some("rl_arm32_call(c, (uint32_t)(x))")
+        );
+        assert!(intrinsics(&lift_arm(0xEF00_0001)).is_empty());
     }
 
     #[test]
