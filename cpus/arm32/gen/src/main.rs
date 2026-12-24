@@ -1,6 +1,6 @@
 //! `relift-cpu-arm32-gen`: generates the decode tables and lifting
-//! templates of the ARMv4T and ARMv5TE profiles from sail-arm's AArch32
-//! model plus one overlay per profile, with the shared Sail frontend
+//! templates of the ARMv4T, ARMv5TE and ARMv6K profiles from sail-arm's
+//! AArch32 model plus one overlay per profile, with the shared Sail frontend
 //! (`relift-sail`).
 //!
 //! Usage: `relift-cpu-arm32-gen gen SAIL_LIB MODEL_SRC OVERLAY a32|t16`,
@@ -148,9 +148,8 @@ fn clause_name(raw: &str) -> Option<String> {
 
 fn load(lib: &str, src: &str, overlay: &str) -> Result<(Model, Vec<Enc>), String> {
     let mut m = Model::load(lib.as_ref(), src.as_ref(), SRC_FILES).map_err(|e| e.to_string())?;
-    let replaced = m
-        .load_overlay(overlay.as_ref())
-        .map_err(|e| e.to_string())?;
+    let text = overlay_text(overlay)?;
+    let replaced = m.overlay_text(&text);
     if replaced.is_empty() {
         return Err("the overlay replaces no function".into());
     }
@@ -163,7 +162,6 @@ fn load(lib: &str, src: &str, overlay: &str) -> Result<(Model, Vec<Enc>), String
     if !stale.is_empty() {
         return Err(format!("overlay lines that change nothing: {stale:?}"));
     }
-    let text = std::fs::read_to_string(overlay).map_err(|e| e.to_string())?;
     let mut allow = HashSet::new();
     let mut profile = "v4t".to_string();
     for l in text.lines() {
@@ -233,6 +231,51 @@ fn load(lib: &str, src: &str, overlay: &str) -> Result<(Model, Vec<Enc>), String
     Ok((m, encs))
 }
 
+/// The text of an overlay. A delta overlay names the overlay it extends
+/// with `$relift base FILE` (next to it) and removes lines of that text with
+/// `$relift strike LINE`; its own lines follow the base's.
+fn overlay_text(overlay: &str) -> Result<String, String> {
+    let text = std::fs::read_to_string(overlay)
+        .map_err(|e| format!("{overlay}: {e}"))?
+        .replace("\r\n", "\n");
+    let Some(base) = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("$relift base "))
+    else {
+        return Ok(text);
+    };
+    let dir = std::path::Path::new(overlay)
+        .parent()
+        .unwrap_or(std::path::Path::new("."));
+    let base_text = overlay_text(&dir.join(base.trim()).to_string_lossy())?;
+    let strikes: Vec<&str> = text
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("$relift strike "))
+        .collect();
+    let mut hits = vec![0usize; strikes.len()];
+    let mut out = String::new();
+    for l in base_text.lines() {
+        match strikes.iter().position(|s| l.trim() == s.trim()) {
+            Some(i) => hits[i] += 1,
+            None => {
+                out.push_str(l);
+                out.push('\n');
+            }
+        }
+    }
+    let stale: Vec<&&str> = strikes
+        .iter()
+        .zip(&hits)
+        .filter(|(_, n)| **n == 0)
+        .map(|(s, _)| s)
+        .collect();
+    if !stale.is_empty() {
+        return Err(format!("strike lines that match nothing: {stale:?}"));
+    }
+    out.push_str(&text);
+    Ok(out)
+}
+
 fn configure(e: &Enc) {
     let cond = if e.group == UNCONDITIONAL || (!e.thumb && e.value >> 28 == 0xf) {
         None
@@ -248,6 +291,7 @@ fn configure(e: &Enc) {
             thumb: e.thumb,
             cond,
             reg_shift: !e.thumb && e.name.contains("_rr_"),
+            v6: PROFILE.with(|p| p.borrow().as_str() == "v6k"),
         }
     });
 }

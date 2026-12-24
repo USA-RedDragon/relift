@@ -61,6 +61,8 @@ pub struct St {
     sync: bool,
     /// The CPU has the ARMv5 rules (the Q flag).
     v5: bool,
+    /// The CPU has the ARMv6 rules (the GE and E bits).
+    v6: bool,
 }
 
 impl St {
@@ -78,7 +80,8 @@ impl St {
             bus: Vec::new(),
             force_n: false,
             sync: false,
-            v5: profile == Profile::V5te,
+            v5: matches!(profile, Profile::V5te | Profile::V6k),
+            v6: profile == Profile::V6k,
         }
     }
 
@@ -281,6 +284,29 @@ impl St {
                 self.set_q(b, q, g);
             }
         }
+        if self.v6 {
+            self.write_cpsr_v6(b, v, mask, g);
+        }
+    }
+
+    /// ARMv6: the s field writes GE (any mode); the x field writes E (any
+    /// mode) and A (outside user mode).
+    fn write_cpsr_v6(&mut self, b: &mut Builder, v: Value, mask: u32, g: Option<Value>) {
+        if mask & 4 != 0 {
+            let ge = b.extract(v, 16, Width::new(4));
+            self.set_ge(b, ge, g);
+        }
+        if mask & 2 != 0 {
+            let e = b.extract(v, 9, Width::W1);
+            self.set_e(b, e, g);
+            let m = self.get(b, regs::M);
+            let usr = self.mode_is(b, m, Mode::Usr);
+            let one = b.konst(Width::W1, 1);
+            let priv_ = b.xor(usr, one);
+            let gg = Self::and_guard(b, priv_, g);
+            let a = b.extract(v, 8, Width::W1);
+            self.set_rsvd_bits(b, a, 8, 1, Some(gg));
+        }
     }
 
     /// MSR to the SPSR of the current mode with field mask `mask`; the
@@ -293,6 +319,14 @@ impl St {
         }
         if mask & 8 != 0 {
             keep |= if self.v5 { 0xf800_0000 } else { 0xf000_0000 };
+        }
+        if self.v6 {
+            if mask & 2 != 0 {
+                keep |= 0xff00;
+            }
+            if mask & 4 != 0 {
+                keep |= 0x00ff_0000;
+            }
         }
         let force = if mask & 1 != 0 { 0x10 } else { 0 };
         let m = self.get(b, regs::M);
@@ -414,6 +448,172 @@ impl St {
         let x = b.bin(BinOp::Shl, x, s27);
         let new = b.or(kept, x);
         self.set(b, regs::PSR_RSVD, new, g);
+    }
+
+    fn set_rsvd_bits(&mut self, b: &mut Builder, v: Value, lo: u32, n: u32, g: Option<Value>) {
+        let r = self.get(b, regs::PSR_RSVD);
+        let field = ((1u128 << n) - 1) << lo;
+        let k = b.konst(Width::W32, !field & 0xffff_ffff);
+        let kept = b.and(r, k);
+        let x = b.zext(v, Width::W32);
+        let s = b.konst(Width::W32, u128::from(lo));
+        let x = b.bin(BinOp::Shl, x, s);
+        let new = b.or(kept, x);
+        self.set(b, regs::PSR_RSVD, new, g);
+    }
+
+    /// ARMv6: the SIMD flags GE, CPSR bits 19 to 16 (kept in `psr_rsvd`).
+    pub fn ge(&mut self, b: &mut Builder) -> Value {
+        let r = self.get(b, regs::PSR_RSVD);
+        b.extract(r, 16, Width::new(4))
+    }
+
+    /// Writes GE.
+    pub fn set_ge(&mut self, b: &mut Builder, v: Value, g: Option<Value>) {
+        self.set_rsvd_bits(b, v, 16, 4, g);
+    }
+
+    /// ARMv6: the data endianness bit E, CPSR bit 9 (kept in `psr_rsvd`).
+    pub fn e(&mut self, b: &mut Builder) -> Value {
+        let r = self.get(b, regs::PSR_RSVD);
+        b.extract(r, 9, Width::W1)
+    }
+
+    /// Writes E.
+    pub fn set_e(&mut self, b: &mut Builder, v: Value, g: Option<Value>) {
+        self.set_rsvd_bits(b, v, 9, 1, g);
+    }
+
+    /// `r[n]` as mode `mode` (the mode bits) sees it: the current `r[n]`
+    /// when the current mode shares the bank, else the banked copy. An
+    /// invalid mode reads the current register.
+    pub fn mode_read(&mut self, b: &mut Builder, n: u32, mode: u128) -> Value {
+        let cur = self.r_read(b, n);
+        let Some(target) = Mode::ALL.into_iter().find(|x| u128::from(x.bits()) == mode) else {
+            return cur;
+        };
+        let Some(slot) = target.bank(n).slot(n) else {
+            return cur;
+        };
+        let m = self.get(b, regs::M);
+        let view = self.in_bank(b, m, n, target.bank(n));
+        let kept = self.get(b, slot);
+        b.select(view, cur, kept)
+    }
+
+    /// Writes `r[n]` of mode `mode`.
+    pub fn mode_set(&mut self, b: &mut Builder, n: u32, mode: u128, v: Value, g: Option<Value>) {
+        let Some(target) = Mode::ALL.into_iter().find(|x| u128::from(x.bits()) == mode) else {
+            self.r_set(b, n, v, g);
+            return;
+        };
+        let Some(slot) = target.bank(n).slot(n) else {
+            self.r_set(b, n, v, g);
+            return;
+        };
+        let m = self.get(b, regs::M);
+        let view = self.in_bank(b, m, n, target.bank(n));
+        let one = b.konst(Width::W1, 1);
+        let away = b.xor(view, one);
+        let g1 = Self::and_guard(b, view, g);
+        let g2 = Self::and_guard(b, away, g);
+        self.set(b, regs::r(n), v, Some(g1));
+        self.set(b, slot, v, Some(g2));
+    }
+
+    /// LDREX: loads `size` bytes at `addr` and marks the exclusive monitor,
+    /// by the runtime's `arm.excl_load` hook (the value zero-extended).
+    pub fn excl_load(&mut self, b: &mut Builder, addr: Value, size: u32) -> Value {
+        self.data(false, size);
+        let k = b.konst(Width::W32, u128::from(size));
+        b.intrinsic("arm.excl_load", &[addr, k], Some(Width::W64))
+    }
+
+    /// STREX: stores the low `size` bytes of `v` at `addr` if the monitor
+    /// passes, by the runtime's `arm.excl_store` hook; gives 0 when it
+    /// stored and 1 when not.
+    pub fn excl_store(&mut self, b: &mut Builder, addr: Value, size: u32, v: Value) -> Value {
+        self.data(true, size);
+        let k = b.konst(Width::W32, u128::from(size));
+        let v = b.zext(v, Width::W64);
+        b.intrinsic("arm.excl_store", &[addr, k, v], Some(Width::W32))
+    }
+
+    /// A hint or CLREX: the runtime's `name` hook, called with 1 when the
+    /// instruction runs (`g`).
+    pub fn hint(&mut self, b: &mut Builder, name: &'static str, g: Option<Value>) {
+        let one = b.konst(Width::W1, 1);
+        let g = g.unwrap_or(one);
+        b.intrinsic(name, &[g], None);
+    }
+
+    /// Ends the block at a sync point after the instruction.
+    pub fn sync(&mut self) {
+        self.sync = true;
+    }
+
+    /// MCRR: the 64-bit coprocessor register `key` (coproc bit 0, opc1,
+    /// CRm from bit 8 down) := `v`, by the runtime's hook; syncs.
+    pub fn cp_write64(&mut self, b: &mut Builder, key: u32, v: Value, g: Option<Value>) {
+        let k = b.konst(Width::W32, u128::from(key));
+        let one = b.konst(Width::W1, 1);
+        let g = g.unwrap_or(one);
+        b.intrinsic("arm.cp_write64", &[k, v, g], None);
+        self.sync = true;
+    }
+
+    /// MRRC: the 64-bit coprocessor register `key`, by the runtime's hook.
+    pub fn cp_read64(&mut self, b: &mut Builder, key: u32) -> Value {
+        let k = b.konst(Width::W32, u128::from(key));
+        b.intrinsic("arm.cp_read64", &[k], Some(Width::W64))
+    }
+
+    /// CPS outside user mode (nothing in user mode): sets the A, I and F
+    /// bits in `set` (bits 2 to 0), clears those in `clear`, and with bit 5
+    /// of `mode` changes the mode to its low five bits. Syncs: unmasking may
+    /// let an interrupt in.
+    pub fn cps(&mut self, b: &mut Builder, set: u32, clear: u32, mode: u32, g: Option<Value>) {
+        let m = self.get(b, regs::M);
+        let usr = self.mode_is(b, m, Mode::Usr);
+        let one = b.konst(Width::W1, 1);
+        let priv_ = b.xor(usr, one);
+        let gg = Self::and_guard(b, priv_, g);
+        for (bit, r) in [(2, None), (1, Some(regs::I)), (0, Some(regs::F))] {
+            let v = if set >> bit & 1 != 0 {
+                1
+            } else if clear >> bit & 1 != 0 {
+                0
+            } else {
+                continue;
+            };
+            let k = b.konst(Width::W1, v);
+            match r {
+                Some(r) => self.set(b, r, k, Some(gg)),
+                None => self.set_rsvd_bits(b, k, 8, 1, Some(gg)),
+            }
+        }
+        if mode & 0x20 != 0 {
+            let nm = b.konst(Width::W8, u128::from(mode & 0x1f));
+            self.switch_mode(b, nm, Some(gg));
+        }
+        self.sync = true;
+    }
+
+    /// RFE: CPSR := `psr` (every field) and a branch to `pc` aligned by the
+    /// new Thumb bit.
+    pub fn return_from(&mut self, b: &mut Builder, pc: Value, psr: Value, g: Option<Value>) {
+        self.set_flags_from(b, psr, g);
+        self.set_psr_bit(b, regs::I, psr, 7, g);
+        self.set_psr_bit(b, regs::F, psr, 6, g);
+        self.set_psr_bit(b, regs::T, psr, 5, g);
+        let k = b.konst(Width::W32, 0x0fff_ff00);
+        let rsvd = b.and(psr, k);
+        self.set(b, regs::PSR_RSVD, rsvd, g);
+        let k = b.konst(Width::W32, 0x1f);
+        let nm = b.and(psr, k);
+        let nm = b.trunc(nm, Width::W8);
+        self.switch_mode(b, nm, g);
+        self.branch_aligned(b, pc, g);
     }
 
     /// MCR: the coprocessor register `key` (coproc bit 0, opc1, CRn, CRm,

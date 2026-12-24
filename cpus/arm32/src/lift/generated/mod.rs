@@ -3,8 +3,10 @@
 
 mod a32;
 mod a32_v5te;
+mod a32_v6k;
 mod t16;
 mod t16_v5te;
+mod t16_v6k;
 
 use super::GenFn;
 use crate::decode::{Encoding, Profile};
@@ -14,5 +16,6 @@ pub(crate) fn template(enc: Encoding, profile: Profile) -> Option<GenFn> {
     match profile {
         Profile::V4t => a32::template(enc).or_else(|| t16::template(enc)),
         Profile::V5te => a32_v5te::template(enc).or_else(|| t16_v5te::template(enc)),
+        Profile::V6k => a32_v6k::template(enc).or_else(|| t16_v6k::template(enc)),
     }
 }

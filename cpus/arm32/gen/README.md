@@ -1,11 +1,12 @@
-# ARMv4T and ARMv5TE lifting templates from Sail
+# ARMv4T, ARMv5TE and ARMv6K lifting templates from Sail
 
-`src/decode/generated.rs` (the decode tables of both profiles, one
-`Encoding` for both) and `src/lift/generated/a32.rs` and `t16.rs` (ARMv4T)
-and `a32_v5te.rs` and `t16_v5te.rs` (ARMv5TE), one Rust function per
+`src/decode/generated.rs` (the decode tables of every profile, one
+`Encoding` for all) and `src/lift/generated/a32.rs` and `t16.rs` (ARMv4T),
+`a32_v5te.rs` and `t16_v5te.rs` (ARMv5TE) and `a32_v6k.rs` and `t16_v6k.rs`
+(ARMv6K), one Rust function per
 encoding, are generated from the AArch32 part of the Sail model of the Arm
 architecture (sail-arm, BSD-3-Clause-Clear, see `NOTICE-sail-arm`) plus the
-profile's overlay, `armv4t.sail` or `armv5te.sail`, by the
+profile's overlay, `armv4t.sail`, `armv5te.sail` or `armv6k.sail`, by the
 `relift-cpu-arm32-gen` crate in this folder. Neither the generator nor the
 Sail sources are needed to build; `generated/mod.rs` and `decode/mod.rs` are
 hand-written.
@@ -46,6 +47,22 @@ cycles. Rules from GBATEK's ARM9 notes are marked [GBATEK] and are not yet
 measured on a console. MCR and MRC become `arm.cp_write` and `arm.cp_read`
 intrinsics with the register key (coprocessor bit, opc1, CRn, CRm, opc2)
 known at lift time; an MCR ends its block at a sync point.
+
+`armv6k.sail` is a delta overlay: `$relift base armv5te.sail` makes the
+generator read the ARMv5TE overlay first, each `$relift strike LINE` drops
+that line of the base (a stale strike is an error), and the rest of the file
+follows. `$relift profile v6k` turns on the v6 cuts: GE (CPSR bits 19 to 16)
+and E (bit 9) are kept in `psr_rsvd` like Q, MSR writes them through the x
+and s fields, and `Rmode_read` and `Rmode_set` take any mode (SRS). The v6
+encodings are the v5TE ones plus the exclusives, REV, the extends, PKH, the
+saturations, the parallel add and subtract family with GE, SEL, USAD8, the
+dual and most-significant-word multiplies, UMAAL, CPS, SRS, RFE, SETEND,
+MCRR and MRRC, BXJ (as BX), and the Thumb CPS, SETEND, REV and extends.
+Single word and halfword accesses take any address unrotated (CP15 U set,
+as the 3DS runs); LDM, STM, LDRD, STRD and SWP keep the low address bits
+ignored. The hints (NOP, YIELD, WFE, WFI, SEV) stay in the MSR immediate
+encoding, which tests the hint field at lift time: separate hint clauses
+ahead of it would make its template split on too many bits.
 
 The functions in `src/cut.rs` are written by hand: register access in the
 current mode and the user bank, the PSRs (the mode is a run-time value; a

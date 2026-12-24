@@ -38,6 +38,9 @@ pub struct Arm32 {
     pub cond: Option<&'static str>,
     /// The encoding is a register-shifted-register form.
     pub reg_shift: bool,
+    /// The overlay is of the ARMv6K profile (the GE and E bits and the v6
+    /// cut functions).
+    pub v6: bool,
 }
 
 const ENV_NOOPS: &[&str] = &["Hint_PreloadData", "Hint_PreloadDataForWrite"];
@@ -60,6 +63,18 @@ fn is_flag(b: &Expr, f: &str) -> bool {
 /// The ARMv5TE sticky overflow flag, kept as bit 27 of `psr_rsvd`.
 fn is_q(b: &Expr, f: &str) -> bool {
     is_pstate(b) && f == "Q"
+}
+
+/// The ARMv6 fields kept in `psr_rsvd`: GE (bits 19 to 16) and E (bit 9).
+fn v6_field(g: &Gen<'_, Arm32>, b: &Expr, f: &str) -> Option<(u32, &'static str)> {
+    if !g.cpu.v6 || !is_pstate(b) {
+        return None;
+    }
+    match f {
+        "GE" => Some((4, "ge")),
+        "E" => Some((1, "e")),
+        _ => None,
+    }
 }
 
 impl Cpu for Arm32 {
@@ -97,6 +112,10 @@ impl Cpu for Arm32 {
             g.used_cut.insert("PSTATE.Q");
             return Some(Ok(g.dy(K::Bits(1), "st.q(b)".to_string())));
         }
+        if let Some((w, name)) = v6_field(g, b, f) {
+            g.used_cut.insert("PSTATE.v6");
+            return Some(Ok(g.dy(K::Bits(w), format!("st.{name}(b)"))));
+        }
         if !is_flag(b, f) {
             return None;
         }
@@ -115,6 +134,17 @@ impl Cpu for Arm32 {
                 let x = g.dx(&v)?;
                 let gd = g.gd();
                 g.effect(format!("st.set_q(b, {x}, {gd});"));
+                Ok(())
+            })();
+            return Some(r);
+        }
+        if let Some((_, name)) = v6_field(g, b, f) {
+            g.used_cut.insert("PSTATE.v6");
+            let r = (|| {
+                let v = g.bitify(v)?;
+                let x = g.dx(&v)?;
+                let gd = g.gd();
+                g.effect(format!("st.set_{name}(b, {x}, {gd});"));
                 Ok(())
             })();
             return Some(r);
@@ -140,6 +170,13 @@ impl Cpu for Arm32 {
     }
 
     fn field_width(b: &Expr, f: &str) -> Option<u32> {
+        if CONFIG.with(|c| c.borrow().v6) && is_pstate(b) {
+            match f {
+                "GE" => return Some(4),
+                "E" => return Some(1),
+                _ => {}
+            }
+        }
         (is_flag(b, f) || is_q(b, f)).then_some(1)
     }
 
@@ -187,6 +224,7 @@ impl Stage for Arm32 {
                 thumb: c.thumb,
                 cond: c.cond,
                 reg_shift: c.reg_shift,
+                v6: c.v6,
             };
         });
     }
@@ -213,6 +251,17 @@ fn static_u32(g: &mut Gen<'_, Arm32>, v: &V) -> R<String> {
                 _ => fail(format!("lift-time value expected, got {v:?}")),
             }
         }
+    }
+}
+
+/// A banked access's static mode bits: the user mode's, or on ARMv6K
+/// (SRS) any mode's.
+fn banked_mode(g: &Gen<'_, Arm32>, v: &V) -> R<Option<String>> {
+    match v {
+        V::Bits(5, M32_USER) => Ok(None),
+        V::Bits(5, m) if g.cpu.v6 => Ok(Some(format!("{m}u128"))),
+        V::S(K::Bits(5), e, _) if g.cpu.v6 => Ok(Some(format!("({e})"))),
+        _ => user_mode(v).map(|_| None),
     }
 }
 
@@ -244,6 +293,9 @@ fn cut(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<Option<V>> {
         "__v4t_RegShiftForm" => "FORM",
         "__v5_CPWrite" | "__v5_CPRead" => "CP",
         "__v5_Exception" => "BRANCH",
+        "__v6_ExclLoad" | "__v6_ExclStore" | "__v6_Clrex" if g.cpu.v6 => "EXCL",
+        "__v6_Hint" | "__v6_CPWrite64" | "__v6_CPRead64" if g.cpu.v6 => "CP",
+        "__v6_CPS" | "__v6_ReturnFrom" if g.cpu.v6 => "PSR",
         _ => return Ok(None),
     };
     g.used_cut.insert(key);
@@ -261,17 +313,23 @@ fn cut(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<Option<V>> {
             V::Unit
         }
         "Rmode_read" => {
-            user_mode(&a[1])?;
+            let mode = banked_mode(g, &a[1])?;
             let n = reg_no(&a[0])?;
-            g.dy(K::Bits(32), format!("st.user_read(b, {n})"))
+            match mode {
+                None => g.dy(K::Bits(32), format!("st.user_read(b, {n})")),
+                Some(m) => g.dy(K::Bits(32), format!("st.mode_read(b, {n}, {m})")),
+            }
         }
         "Rmode_set" => {
-            user_mode(&a[1])?;
+            let mode = banked_mode(g, &a[1])?;
             let n = reg_no(&a[0])?;
             let v = g.bitify(&a[2])?;
             let x = g.dx(&v)?;
             let gd = g.gd();
-            g.effect(format!("st.user_set(b, {n}, {x}, {gd});"));
+            match mode {
+                None => g.effect(format!("st.user_set(b, {n}, {x}, {gd});")),
+                Some(m) => g.effect(format!("st.mode_set(b, {n}, {m}, {x}, {gd});")),
+            }
             V::Unit
         }
         "__v4t_SetT" => {
@@ -435,6 +493,75 @@ fn cut(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<Option<V>> {
             let off = g.cint(&a[2])?;
             let gd = g.gd();
             g.effect(format!("st.exception(b, {mode}, {vector}, {off}, {gd});"));
+            V::Unit
+        }
+        "__v6_ExclLoad" => {
+            let size = g.cint(&a[1])? as u32;
+            let addr = g.bitify(&a[0])?;
+            let x = g.dx(&addr)?;
+            if g.guard.d.is_some() {
+                return fail("exclusive load under a dynamic condition");
+            }
+            g.dy(K::Bits(64), format!("st.excl_load(b, {x}, {size})"))
+        }
+        "__v6_ExclStore" => {
+            let size = g.cint(&a[1])? as u32;
+            let addr = g.bitify(&a[0])?;
+            let data = g.bitify(&a[2])?;
+            let x = g.dx(&addr)?;
+            let y = g.dx(&data)?;
+            if g.guard.d.is_some() {
+                return fail("exclusive store under a dynamic condition");
+            }
+            g.dy(K::Bits(32), format!("st.excl_store(b, {x}, {size}, {y})"))
+        }
+        "__v6_Clrex" => {
+            let gd = g.gd();
+            g.effect(format!("st.hint(b, \"arm.clrex\", {gd});"));
+            V::Unit
+        }
+        "__v6_Hint" => {
+            let k = match g.cint(&a[0])? {
+                0 => "arm.yield",
+                1 => "arm.wfe",
+                2 => "arm.wfi",
+                3 => "arm.sev",
+                k => return fail(format!("hint {k}")),
+            };
+            let gd = g.gd();
+            g.effect(format!("st.hint(b, \"{k}\", {gd}); st.sync();"));
+            V::Unit
+        }
+        "__v6_CPWrite64" => {
+            let key = static_u32(g, &a[0])?;
+            let v = g.bitify(&a[1])?;
+            let x = g.dx(&v)?;
+            let gd = g.gd();
+            g.effect(format!("st.cp_write64(b, {key}, {x}, {gd});"));
+            V::Unit
+        }
+        "__v6_CPRead64" => {
+            let key = static_u32(g, &a[0])?;
+            if g.guard.d.is_some() {
+                return fail("coprocessor read under a dynamic condition");
+            }
+            g.dy(K::Bits(64), format!("st.cp_read64(b, {key})"))
+        }
+        "__v6_CPS" => {
+            let set = static_u32(g, &a[0])?;
+            let clear = static_u32(g, &a[1])?;
+            let mode = static_u32(g, &a[2])?;
+            let gd = g.gd();
+            g.effect(format!("st.cps(b, {set}, {clear}, {mode}, {gd});"));
+            V::Unit
+        }
+        "__v6_ReturnFrom" => {
+            let pc = g.bitify(&a[0])?;
+            let psr = g.bitify(&a[1])?;
+            let x = g.dx(&pc)?;
+            let y = g.dx(&psr)?;
+            let gd = g.gd();
+            g.effect(format!("st.return_from(b, {x}, {y}, {gd});"));
             V::Unit
         }
         _ => unreachable!(),

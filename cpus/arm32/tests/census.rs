@@ -6,7 +6,11 @@ use relift_cpu_arm32::lift::has_template_for;
 #[test]
 fn the_census_is_current() {
     let mut rows = Vec::new();
-    for (name, p) in [("armv4t", Profile::V4t), ("armv5te", Profile::V5te)] {
+    for (name, p) in [
+        ("armv4t", Profile::V4t),
+        ("armv5te", Profile::V5te),
+        ("armv6k", Profile::V6k),
+    ] {
         let set: Vec<_> = forms_for(p).iter().map(|f| f.0).collect();
         let have = set.iter().filter(|e| has_template_for(**e, p)).count();
         rows.push((name.to_string(), have, set.len()));
