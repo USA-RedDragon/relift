@@ -1,6 +1,7 @@
 Makefile
 assets/settings/GAME-FONT-NOTICES
 assets/settings/NotoCJK-LICENSE
+cpus/tlcs900h/NOTICE
 gpuapi/vk/NOTICE
 guests/gba/NOTICE
 guests/gba/bios/NOTICE

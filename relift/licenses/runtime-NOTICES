@@ -1028,6 +1028,44 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
+===== ares · TLCS-900/H interrupts and micro-DMA =====
+License: ISC
+Link: ares source | https://github.com/ares-emulator/ares
+Source in relift: runtime/cpus/tlcs900h/NOTICE
+
+Provenance of the TLCS-900/H CPU layer (runtime/cpus/tlcs900h)
+
+tlcs900h.c  the interrupt controller's acceptance (request resolution by
+            level, the micro-DMA start vectors at priority 6, NMI, the IFF
+            mask and its new level after an entry, INTNEST), and one
+            micro-DMA transfer (the modes, sizes, clocks and count)
+                                   ngp/cpu/interrupts.cpp,
+                                   component/processor/tlcs900h/dma.cpp,
+                                   component/processor/tlcs900h/tlcs900h.cpp
+            ported from ares, https://github.com/ares-emulator/ares, as the
+            copy the relift oracle builds (check/oracle/ares); the upstream
+            revision of that copy is not recorded and remains unresolved.
+            The code is new C11 over relift's scheduler; tlcs900h.c keeps the
+            ISC notice in its header. The rest of the layer (the context,
+            HALT, the bus, the banks, dispatch and reports) is relift's own
+            code.
+
+ares license:
+
+Copyright (c) 2004-2025 ares team, Near et al
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
 ===== ymfm · YM2610 =====
 License: BSD 3-Clause
 Link: ymfm source | https://github.com/aaronsgiles/ymfm

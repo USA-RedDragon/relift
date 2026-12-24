@@ -38,6 +38,9 @@
     "ares · Master System and Game Gear": {
       "runtime/guests/sms/NOTICE": "1764c1b5313ba0c71f4f50e57f35f7c88ff38529e96c164d685d7acdd9d0a558"
     },
+    "ares · TLCS-900/H interrupts and micro-DMA": {
+      "runtime/cpus/tlcs900h/NOTICE": "131a76380709c95803ea3cb404e3f6f3b006b6e8483a71e63f513c0a8476cdce"
+    },
     "Ryujinx and envytools": {
       "gpus/sm53/NOTICE": "a408e021d16005fcad23d6c6233624b751386817c6e87cee3283055500bee269"
     },
