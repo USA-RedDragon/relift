@@ -121,6 +121,14 @@ pub struct Options {
     /// operands change. Opcode and prefix bytes are always the lifted ones,
     /// and transfers to an operand address are computed.
     pub live_operands: bool,
+    /// Wait T-states the machine adds to every M1 cycle (0 on most
+    /// machines, 1 on the MSX). Each instruction is charged `m1_extra` per
+    /// M1 cycle: one for an unprefixed opcode, two for a CB, ED, DD or FD
+    /// prefixed one (DD CB and FD CB included, whose last two bytes are
+    /// plain reads), one for an interrupt acknowledge; a repeating block
+    /// instruction pays again on each repeat, which fetches it anew. Every
+    /// bus access moves later by the waits of the M1 cycles before it.
+    pub m1_extra: u8,
 }
 
 impl Options {
@@ -130,6 +138,7 @@ impl Options {
             map,
             sync: SyncPolicy::default(),
             live_operands: false,
+            m1_extra: 0,
         }
     }
 }
@@ -189,6 +198,7 @@ fn run(
     pc: u16,
     taken: bool,
     live: bool,
+    m1_extra: u8,
 ) -> Result<Lifted, LiftError> {
     let template = live
         .then(|| generated::template_live(group as u8, code))
@@ -206,6 +216,7 @@ fn run(
         let mut probe = Builder::new(regs::regs(), Width::W16, u64::from(pc));
         let mut st = St::new(bytes, pc, false, 0);
         st.set_opcodes(opcodes);
+        st.set_m1_extra(u32::from(m1_extra), group == Group::Accept);
         tab::run(template, &mut probe, &mut st);
         st.finish(&mut probe)
             .map_err(LiftError::Unsupported)?
@@ -215,6 +226,7 @@ fn run(
     };
     let mut st = St::new(bytes, pc, taken, elapsed);
     st.set_opcodes(opcodes);
+    st.set_m1_extra(u32::from(m1_extra), group == Group::Accept);
     tab::run(template, &mut b, &mut st);
     let fetches = st.fetches.clone();
     let fin = st.finish(&mut b).map_err(LiftError::Unsupported)?;
@@ -298,7 +310,7 @@ pub fn lift_bytes(bytes: &[u8], pc: u64, opts: &Options) -> Result<Lifted, LiftE
             .ok()
             .filter(|c| *c < 4)
             .ok_or(LiftError::Address(pc))?;
-        let l = run(Group::Accept, code, [0; 4], 0, false, false)?;
+        let l = run(Group::Accept, code, [0; 4], 0, false, false, opts.m1_extra)?;
         let mut l = finish(l, opts, false, true);
         l.block.pc = pc;
         return Ok(l);
@@ -315,13 +327,13 @@ pub fn lift_bytes(bytes: &[u8], pc: u64, opts: &Options) -> Result<Lifted, LiftE
         *w = *b;
     }
     let live = opts.live_operands;
-    let plain = run(group, code, window, real, false, live)?;
+    let plain = run(group, code, window, real, false, live, opts.m1_extra)?;
     let is_half = matches!(plain.block.exit.next, relift_ir::Next::Select { taken, .. } if taken == HALF | u64::from(real));
     if taken && !is_half {
         return Err(LiftError::Address(pc));
     }
     let l = if taken {
-        run(group, code, window, real, true, live)?
+        run(group, code, window, real, true, live, opts.m1_extra)?
     } else {
         plain
     };

@@ -24,8 +24,15 @@ pub enum CodeSrc {
     },
     /// The open bus, which reads 0xFF.
     OpenBus,
-    /// The ColecoVision BIOS image at 0x0000 to 0x1FFF.
+    /// The BIOS image at 0x0000 (ColecoVision, MSX1).
     Bios,
+    /// An 8 KiB unit of an MSX cartridge.
+    Cart {
+        /// The cartridge: 0 in slot 1, 1 in slot 2.
+        cart: u8,
+        /// The unit of the image padded to a power of two.
+        unit: u32,
+    },
 }
 
 /// A code location: a CPU address and the bytes there.

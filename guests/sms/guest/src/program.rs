@@ -62,6 +62,8 @@ pub struct Lifted {
     pub ram_groups: Vec<Vec<(u16, Vec<u8>)>>,
     /// Instructions that did not lift.
     pub unlifted: Vec<Unlifted>,
+    /// The wait T-states per M1 cycle the code was lifted with.
+    pub entries_m1_extra: u8,
 }
 
 pub use relift_guest::Entry;
@@ -79,6 +81,8 @@ pub enum Console {
     Sg,
     /// A ColecoVision.
     Cv,
+    /// An MSX1.
+    Msx1,
 }
 
 impl Console {
@@ -87,6 +91,7 @@ impl Console {
     pub fn layout(self) -> Layout {
         match self {
             Console::Cv => Layout::CV,
+            Console::Msx1 => Layout::MSX,
             Console::Ms | Console::Gg | Console::GgMs | Console::Sg => Layout::SEGA,
         }
     }
@@ -117,6 +122,14 @@ pub enum Mapper {
     /// The ColecoVision MegaCart: the last bank at 0x8000 and the bank a
     /// read of 0xFFC0 to 0xFFFF selects at 0xC000.
     Megacart,
+    /// MSX ASCII8: four 8 KiB banks at 0x4000 to 0xBFFF.
+    Ascii8,
+    /// MSX ASCII16: two 16 KiB banks at 0x4000 and 0x8000.
+    Ascii16,
+    /// MSX Konami: 8 KiB banks, the first fixed.
+    Konami,
+    /// MSX Konami SCC: four 8 KiB banks (the SCC sound is not modelled).
+    KonamiScc,
 }
 
 impl TryFrom<relift_sms_formats::MapperKind> for Mapper {
@@ -129,10 +142,10 @@ impl TryFrom<relift_sms_formats::MapperKind> for Mapper {
             K::Codemasters => Ok(Mapper::Codemasters),
             K::Korea => Ok(Mapper::Korea),
             K::MegaCart => Ok(Mapper::Megacart),
-            K::Ascii8 | K::Ascii16 | K::Konami | K::KonamiScc => Err(format!(
-                "unsupported: the {} mapper is not supported yet",
-                k.name()
-            )),
+            K::Ascii8 => Ok(Mapper::Ascii8),
+            K::Ascii16 => Ok(Mapper::Ascii16),
+            K::Konami => Ok(Mapper::Konami),
+            K::KonamiScc => Ok(Mapper::KonamiScc),
         }
     }
 }
@@ -161,6 +174,7 @@ pub fn host_name(tag: UnitTag, addr: u64) -> String {
         UnitTag::Ram { group } => format!("sms_r{group}_{addr:04x}"),
         UnitTag::OpenBus => format!("sms_open_{addr:04x}"),
         UnitTag::Bios => format!("sms_bios_{addr:04x}"),
+        UnitTag::Cart { cart, unit, half } => format!("sms_c{cart}_{unit:03x}_{half}_{addr:04x}"),
     }
 }
 
@@ -173,6 +187,7 @@ pub fn unit_symbol(tag: UnitTag) -> String {
         UnitTag::Ram { group } => format!("rl_unit_sms_r{group}"),
         UnitTag::OpenBus => "rl_unit_sms_open".into(),
         UnitTag::Bios => BIOS_SYMBOL.into(),
+        UnitTag::Cart { cart, unit, half } => format!("rl_unit_sms_c{cart}_{unit:03x}_{half}"),
     }
 }
 
@@ -183,7 +198,21 @@ fn unit_dir(tag: UnitTag) -> String {
         UnitTag::Ram { group } => format!("r{group}"),
         UnitTag::OpenBus => "open".into(),
         UnitTag::Bios => "bios".into(),
+        UnitTag::Cart { cart, unit, half } => format!("c{cart}_{unit:03x}_{half}"),
     }
+}
+
+/// Four bytes of an MSX cartridge at `off` of the image padded to a power
+/// of two by repeating it, as the machine pads it.
+fn msx_bytes(rom: &[u8], off: usize) -> [u8; 4] {
+    std::array::from_fn(|i| {
+        if rom.is_empty() {
+            0xFF
+        } else {
+            let size = rom.len().next_power_of_two();
+            rom[((off + i) & (size - 1)) % rom.len()]
+        }
+    })
 }
 
 /// Four bytes from the cartridge bus, including mirrored ROM.
@@ -372,6 +401,7 @@ pub fn lift_with_hooks(
         &Machine {
             rom,
             bios: None,
+            cart2: None,
             layout: Layout::SEGA,
         },
         code,
@@ -387,6 +417,8 @@ pub struct Machine<'a> {
     pub rom: &'a [u8],
     /// The BIOS image the console maps at 0x0000, if it maps one.
     pub bios: Option<&'a [u8]>,
+    /// The MSX1's second cartridge (slot 2), if any.
+    pub cart2: Option<&'a [u8]>,
     /// Where code can sit.
     pub layout: Layout,
 }
@@ -424,6 +456,16 @@ pub fn lift_machine(
                     forms.push(bytes.clone());
                 }
             }
+            CodeSrc::Cart { cart, unit } if layout.slots && *cart < 2 => {
+                rom_units
+                    .entry(UnitTag::Cart {
+                        cart: *cart,
+                        unit: *unit,
+                        half: (l.addr >> 13) as u8,
+                    })
+                    .or_default()
+                    .insert(l.addr, n);
+            }
             CodeSrc::OpenBus => {
                 open.insert(l.addr);
             }
@@ -442,16 +484,37 @@ pub fn lift_machine(
     let mut unlifted = Vec::new();
     let mut units = Vec::new();
     for (tag, lens) in &rom_units {
-        let UnitTag::Rom { bank, .. } = *tag else {
-            continue;
-        };
         let fe = Sms::new(*tag, layout);
         let mut blocks = Blocks::new();
-        for &a in lens.keys() {
-            let off = bank as usize * 0x4000 + usize::from(a & 0x3FFF);
-            lift_one(&fe, &rom_bytes(rom, off), u64::from(a), &mut blocks);
+        match *tag {
+            UnitTag::Rom { bank, .. } => {
+                for &a in lens.keys() {
+                    let off = bank as usize * 0x4000 + usize::from(a & 0x3FFF);
+                    lift_one(&fe, &rom_bytes(rom, off), u64::from(a), &mut blocks);
+                }
+                collect_failures(&blocks, |pc| Loc::rom(pc, bank), &mut unlifted);
+            }
+            UnitTag::Cart { cart, unit, .. } => {
+                let image = if cart == 0 {
+                    rom
+                } else {
+                    m.cart2.unwrap_or(&[])
+                };
+                for &a in lens.keys() {
+                    let off = unit as usize * 0x2000 + usize::from(a & 0x1FFF);
+                    lift_one(&fe, &msx_bytes(image, off), u64::from(a), &mut blocks);
+                }
+                collect_failures(
+                    &blocks,
+                    |pc| Loc {
+                        addr: pc,
+                        src: CodeSrc::Cart { cart, unit },
+                    },
+                    &mut unlifted,
+                );
+            }
+            _ => continue,
         }
-        collect_failures(&blocks, |pc| Loc::rom(pc, bank), &mut unlifted);
         units.push(emit_unit(
             (*tag, layout),
             &functions(*tag, &blocks, lens),
@@ -542,6 +605,7 @@ pub fn lift_machine(
         units,
         ram_groups,
         unlifted,
+        entries_m1_extra: layout.m1_extra,
     }
 }
 
@@ -611,6 +675,20 @@ pub fn program_c_with_mods(p: &Program<'_>, l: &Lifted, bundled: bool) -> String
         s.push_str("    { 0u, 0u, NULL },\n");
     }
     s.push_str("};\n");
+    let mut carts = 0;
+    if p.console == Console::Msx1 {
+        s.push_str("static const rl_sms_cart_unit carts[] = {\n");
+        for u in &l.units {
+            if let UnitTag::Cart { cart, unit, half } = u.tag {
+                let _ = writeln!(s, "    {{ {unit}u, {cart}u, {half}u, &{} }},", u.symbol);
+                carts += 1;
+            }
+        }
+        if carts == 0 {
+            s.push_str("    { 0u, 0u, 0u, NULL },\n");
+        }
+        s.push_str("};\n");
+    }
     for (g, insns) in l.ram_groups.iter().enumerate() {
         let _ = writeln!(s, "static const rl_sms_ram_insn ram{g}[] = {{");
         for (a, b) in insns {
@@ -645,6 +723,7 @@ pub fn program_c_with_mods(p: &Program<'_>, l: &Lifted, bundled: bool) -> String
         Console::GgMs => "SMS_SYSTEM_GG_MS",
         Console::Sg => "SMS_SYSTEM_SG",
         Console::Cv => "SMS_SYSTEM_CV",
+        Console::Msx1 => "SMS_SYSTEM_MSX1",
     };
     let region = match p.region {
         Region::NtscU => "SMS_REGION_NTSC_U",
@@ -657,6 +736,10 @@ pub fn program_c_with_mods(p: &Program<'_>, l: &Lifted, bundled: bool) -> String
         Mapper::Korea => "SMS_MAPPER_KOREA",
         Mapper::Bios => "SMS_MAPPER_BIOS",
         Mapper::Megacart => "SMS_MAPPER_MEGACART",
+        Mapper::Ascii8 => "SMS_MAPPER_ASCII8",
+        Mapper::Ascii16 => "SMS_MAPPER_ASCII16",
+        Mapper::Konami => "SMS_MAPPER_KONAMI",
+        Mapper::KonamiScc => "SMS_MAPPER_KONAMI_SCC",
     };
     s.push_str("};\nRL_TEXT_BOUNDS_DEFINE()\nextern int relift_info_main(void);\n");
     let mobile = |s: &mut String, header: &str, sig: &str, init: &str| {
@@ -688,11 +771,18 @@ pub fn program_c_with_mods(p: &Program<'_>, l: &Lifted, bundled: bool) -> String
         "NULL".into()
     };
     let mods = if bundled { "&RL_MODS_BUNDLED" } else { "NULL" };
-    let bios = if l.units.iter().any(|u| u.tag == UnitTag::Bios) {
+    let has_bios = l.units.iter().any(|u| u.tag == UnitTag::Bios);
+    let mut bios = if has_bios {
         format!(", rl_sms_bios, rl_sms_bios_len, &{BIOS_SYMBOL}")
     } else {
         String::new()
     };
+    if p.console == Console::Msx1 {
+        if !has_bios {
+            bios = ", NULL, 0u, NULL".into();
+        }
+        let _ = write!(bios, ", carts, {carts}u, {}u", l.entries_m1_extra);
+    }
     let _ = write!(
         s,
         "    rl_sms_program prog = {{ rl_sms_rom, rl_sms_rom_len, {}, {console}, {region}, {mapper}, &{ENTRIES_SYMBOL}, roms, {roms}u, rams, {}u, {open}, {mods}{bios} }};\n    return rl_finish_main(rl_sms_main(&prog, argc, argv));\n}}\n",
@@ -740,6 +830,7 @@ mod cv_tests {
         let m = Machine {
             rom: &rom,
             bios: Some(&bios),
+            cart2: None,
             layout: Console::Cv.layout(),
         };
         let l = lift_machine(&m, &code, [0; 32], None);

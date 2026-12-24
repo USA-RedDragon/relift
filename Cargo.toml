@@ -164,6 +164,9 @@ opt-level = 2
 [profile.dev.package.relift-gb-analyze]
 opt-level = 3
 
+[profile.dev.package.relift-sms-analyze]
+opt-level = 3
+
 [profile.dev.package.relift-gb]
 opt-level = 3
 

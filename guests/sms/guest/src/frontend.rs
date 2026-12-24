@@ -33,8 +33,10 @@ pub const SYNC_UNIT_SHIFT: u32 = 5;
 pub const SYNC_RET_SHIFT: u32 = 16;
 /// The slot code of a unit of code in work RAM.
 pub const SLOT_RAM: u8 = 3;
-/// The slot code of the ColecoVision BIOS unit.
+/// The slot code of the BIOS unit (ColecoVision and MSX1).
 pub const SLOT_BIOS: u8 = 2;
+/// The size of an MSX cartridge unit: the 8 KiB its bank registers switch.
+pub const MSX_UNIT: u16 = 0x2000;
 /// The first address of work RAM.
 pub const RAM: u16 = 0xC000;
 /// The first address cartridge RAM can be mapped at.
@@ -50,6 +52,13 @@ pub struct Layout {
     /// The end of the BIOS image at 0x0000, when the console maps one that
     /// is not the cartridge.
     pub bios: Option<u16>,
+    /// Whether cartridge code is in 8 KiB units ([`UnitTag::Cart`]) that
+    /// any page can show through the slots, as on the MSX1, rather than
+    /// 16 KiB banks in fixed slots.
+    pub slots: bool,
+    /// Wait T-states the console adds to every M1 cycle
+    /// (`relift_cpu_z80::Options::m1_extra`).
+    pub m1_extra: u8,
 }
 
 impl Layout {
@@ -59,6 +68,8 @@ impl Layout {
         rom_slots: (0, 2),
         ram: (CART_RAM, 0xFFFF),
         bios: None,
+        slots: false,
+        m1_extra: 0,
     };
     /// The ColecoVision: the BIOS at 0x0000 to 0x1FFF, 1 KiB of RAM at
     /// 0x6000 mirrored to 0x7FFF, and the cartridge at 0x8000 and 0xC000.
@@ -66,7 +77,25 @@ impl Layout {
         rom_slots: (2, 3),
         ram: (0x6000, 0x7FFF),
         bios: Some(0x2000),
+        slots: false,
+        m1_extra: 0,
     };
+    /// The MSX1: the 32 KiB BIOS at 0x0000 in slot 0, cartridges in 8 KiB
+    /// units through slots 1 and 2, RAM (slot 3) in any page, and one wait
+    /// state in every M1 cycle.
+    pub const MSX: Layout = Layout {
+        rom_slots: (1, 0),
+        ram: (0x0000, 0xFFFF),
+        bios: Some(0x8000),
+        slots: true,
+        m1_extra: 1,
+    };
+
+    /// The layout with `m1_extra` wait T-states per M1 cycle.
+    #[must_use]
+    pub fn with_m1_extra(self, m1_extra: u8) -> Layout {
+        Layout { m1_extra, ..self }
+    }
 
     /// Whether slot `slot` shows cartridge ROM.
     #[must_use]
@@ -104,8 +133,19 @@ pub enum UnitTag {
         /// The group's index.
         group: u32,
     },
-    /// The ColecoVision BIOS image at 0x0000 to 0x1FFF.
+    /// The BIOS image at 0x0000: the ColecoVision's 8 KiB, the MSX1's
+    /// 32 KiB in slot 0.
     Bios,
+    /// An 8 KiB unit of an MSX cartridge as the 8 KiB half `half` (0 to 7,
+    /// the CPU address over 0x2000) shows it.
+    Cart {
+        /// The cartridge: 0 in slot 1, 1 in slot 2.
+        cart: u8,
+        /// The 8 KiB unit of the image padded to a power of two.
+        unit: u32,
+        /// The half of the address space it is lifted at.
+        half: u8,
+    },
     /// Code fetched from the open bus: the memory control port has unmapped
     /// the memory at its address, and the Master System II and Game Gear
     /// pull the bus up to 0xFF (`RST 38H`).
@@ -124,6 +164,9 @@ impl UnitTag {
                     | ((bank + 1) & 0x7FF) << SYNC_UNIT_SHIFT
             }
             UnitTag::Bios => u32::from(SLOT_BIOS) << SYNC_SLOT_SHIFT | 1 << SYNC_UNIT_SHIFT,
+            UnitTag::Cart { cart, unit, .. } => {
+                u32::from(cart & 1) << SYNC_SLOT_SHIFT | ((unit + 1) & 0x7FF) << SYNC_UNIT_SHIFT
+            }
             UnitTag::Ram { group } => {
                 u32::from(SLOT_RAM) << SYNC_SLOT_SHIFT | ((group + 1) & 0x7FF) << SYNC_UNIT_SHIFT
             }
@@ -143,6 +186,7 @@ impl UnitTag {
             }
             UnitTag::Ram { .. } => layout.in_ram(a),
             UnitTag::Bios => layout.in_bios(a),
+            UnitTag::Cart { half, .. } => a <= 0xFFFF && a / u64::from(MSX_UNIT) == u64::from(half),
         }
     }
 }
@@ -198,6 +242,7 @@ impl Sms {
                 map: device_map(),
                 sync: SyncPolicy::Every,
                 live_operands: matches!(unit, UnitTag::Ram { .. }),
+                m1_extra: layout.m1_extra,
             },
             unit,
             layout,
@@ -400,5 +445,47 @@ mod tests {
         let ram = UnitTag::Ram { group: 0 };
         assert!(ram.holds(0x7FFF, &cv) && !ram.holds(0x8000, &cv) && !ram.holds(0xC000, &cv));
         assert!(!UnitTag::Bios.holds(0x2000, &cv) && !UnitTag::Bios.holds(0, &Layout::SEGA));
+    }
+
+    #[test]
+    fn msx_cartridge_units_code_the_cartridge_as_the_slot_and_check_their_half() {
+        let msx = Layout::MSX;
+        let u = UnitTag::Cart {
+            cart: 0,
+            unit: 9,
+            half: 3,
+        };
+        let fe = Sms::new(u, msx);
+        let jp = fe.lift(&[0xC3, 0x10, 0x60], 0x6100).expect("lifts");
+        assert_eq!(
+            sync_info(&jp, u, &msx),
+            SYNC_JUMP | SYNC_CHECK | (10 << SYNC_UNIT_SHIFT)
+        );
+        let out = fe.lift(&[0xC3, 0x00, 0x80], 0x6100).expect("lifts");
+        assert_eq!(
+            sync_info(&out, u, &msx),
+            SYNC_JUMP | (10 << SYNC_UNIT_SHIFT)
+        );
+        let two = UnitTag::Cart {
+            cart: 1,
+            unit: 0,
+            half: 2,
+        };
+        assert_eq!(
+            two.bits(&msx),
+            (1 << SYNC_SLOT_SHIFT) | (1 << SYNC_UNIT_SHIFT)
+        );
+        assert!(UnitTag::Bios.holds(0x7FFF, &msx) && !UnitTag::Bios.holds(0x8000, &msx));
+        assert!(UnitTag::Ram { group: 0 }.holds(0x0100, &msx));
+        let nop = fe.lift(&[0x00], 0x6000).expect("lifts");
+        let ticks: u32 = nop
+            .insts
+            .iter()
+            .filter_map(|i| match i.op {
+                Op::Tick(n) => Some(n),
+                _ => None,
+            })
+            .sum();
+        assert_eq!(ticks, 5, "the M1 wait");
     }
 }

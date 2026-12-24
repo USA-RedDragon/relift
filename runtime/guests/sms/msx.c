@@ -232,14 +232,17 @@ void sms_msx_write(struct sms *m, uint16_t a, uint8_t data)
     sms_msx *x = &m->msx;
     if (is_subslot_reg(x, a)) {
         x->secondary[primary_of(x, 3)] = data;
+        x->view_gen++;
         return;
     }
     switch (device_at(x, a)) {
     case SMS_MSX_CART1:
         cart_write(&x->cart[0], a, data);
+        x->view_gen++;
         return;
     case SMS_MSX_CART2:
         cart_write(&x->cart[1], a, data);
+        x->view_gen++;
         return;
     case SMS_MSX_RAM:
         x->ram[a] = data;
@@ -407,6 +410,7 @@ void sms_msx_out(struct sms *m, uint8_t p, uint8_t data, uint64_t now)
         return;
     case 0xA8:
         x->primary = data;
+        x->view_gen++;
         sms_ppi_write(&x->ppi, 0, data);
         return;
     case 0xA9:

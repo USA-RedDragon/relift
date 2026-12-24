@@ -145,6 +145,17 @@ static uint32_t fnv32(const uint8_t *b, size_t n)
     return h;
 }
 
+/** @brief The console's work RAM and its size: the MSX1's 64 KiB, the TMS consoles' 1 KiB, else 8 KiB. */
+static const uint8_t *work_ram(const sms *m, size_t *n)
+{
+    if (m->system == SMS_SYSTEM_MSX1) {
+        *n = sizeof m->msx.ram;
+        return m->msx.ram;
+    }
+    *n = sms_system_tms(m->system) ? 0x400u : sizeof m->ram;
+    return m->ram;
+}
+
 /** @brief Writes w by h RGB pixels as an RGB PNG. */
 static bool write_png(const char *path, const uint8_t *rgb, uint32_t w, uint32_t h)
 {
@@ -228,8 +239,10 @@ static int on_frame(void *user, sms *m, uint64_t frame)
             cram[2 * i + 1] = (uint8_t)(m->vdp.cram[i] >> 8);
         }
         bool sg = sms_system_tms(m->system);
+        size_t ram_n;
+        const uint8_t *ram = work_ram(m, &ram_n);
         fprintf(H->state_log, "%llu\t%08x\t%08x\t%08x\t%u\t%u\n", (unsigned long long)frame,
-                fnv32(m->ram, sg ? 0x400u : sizeof m->ram), fnv32(sg ? m->tms.vram : m->vdp.vram, sizeof m->vdp.vram),
+                fnv32(ram, ram_n), fnv32(sg ? m->tms.vram : m->vdp.vram, sizeof m->vdp.vram),
                 fnv32(cram, sg ? 0 : sizeof cram), sg ? m->tms.vcounter : m->vdp.vcounter, sg ? 0u : m->vdp.hcounter);
     }
     if (H->raw_dir && frame >= H->raw_from && frame <= H->raw_to) {
@@ -264,15 +277,19 @@ static int on_frame(void *user, sms *m, uint64_t frame)
     }
     if (H->stop_frames && H->frames >= H->stop_frames) {
         to_rgb(H, m);
+        size_t ram_n;
+        const uint8_t *ram = work_ram(m, &ram_n);
         printf("frames %llu crc %08x ram %08x vram %08x\n", (unsigned long long)H->frames, H->last_crc,
-               fnv32(m->ram, sms_system_tms(m->system) ? 0x400u : sizeof m->ram),
+               fnv32(ram, ram_n),
                fnv32(sms_system_tms(m->system) ? m->tms.vram : m->vdp.vram, sizeof m->vdp.vram));
         fflush(stdout);
         if (H->png && !write_png(H->png, H->rgb, H->w, H->h))
             fprintf(stderr, "relift-sms: could not write %s\n", H->png);
         if (H->dump_ram) {
             FILE *f = fopen(H->dump_ram, "wb");
-            if (!f || fwrite(m->ram, 1, sizeof m->ram, f) != sizeof m->ram)
+            bool msx = m->system == SMS_SYSTEM_MSX1;
+            size_t dump_n = msx ? ram_n : sizeof m->ram;
+            if (!f || fwrite(msx ? ram : m->ram, 1, dump_n, f) != dump_n)
                 fprintf(stderr, "relift-sms: could not write %s\n", H->dump_ram);
             if (f)
                 fclose(f);
@@ -654,7 +671,11 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
         for (size_t i = 0; i < p->rom_len; i++)
             hash = (hash ^ p->rom[i]) * 0x100000001b3ull;
         snprintf(id, sizeof id, "%s-%016llx",
-                 p->system == SMS_SYSTEM_GG ? "gg" : p->system == SMS_SYSTEM_CV ? "cv" : "sms", (unsigned long long)hash);
+                 p->system == SMS_SYSTEM_GG    ? "gg" :
+                 p->system == SMS_SYSTEM_CV    ? "cv" :
+                 p->system == SMS_SYSTEM_MSX1 ? "msx" :
+                                                 "sms",
+                 (unsigned long long)hash);
     }
     rl_settings_args(argc, argv);
     for (int i = 1; i < argc; i++) {

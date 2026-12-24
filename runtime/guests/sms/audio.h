@@ -3,7 +3,9 @@
  * @brief The sound the console outputs, as 16-bit stereo at a host rate:
  * the PSG (one sample per 16 CPU clocks) and, on a Japanese Master System,
  * the FM unit (one per 72), each muted as the audio control port says,
- * mixed and resampled.
+ * mixed and resampled. On an MSX1 the AY-3-8910 (one sample per 16 CPU
+ * clocks) takes the PSG's place: the sum of its three channels, centred on
+ * both sides.
  *
  * Output frame k covers the CPU clocks from k * clock / rate up to
  * (k + 1) * clock / rate; it is the mean of the chip samples completed in
@@ -39,6 +41,7 @@ typedef struct sms_audio {
     int32_t psg_l, psg_r, fm;
     /** @brief Samples taken from the chips' buffers, the next one to use first. */
     sms_psg_sample psg_held[SMS_AUDIO_HELD];
+    sms_ay_sample ay_held[SMS_AUDIO_HELD];
     int32_t fm_held[SMS_AUDIO_HELD];
     size_t psg_at, psg_len, fm_at, fm_len;
     /** @brief The DC blocker's state, per side. */

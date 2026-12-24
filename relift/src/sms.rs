@@ -14,6 +14,13 @@
 //! the project directory). Discovery starts at the BIOS's reset and the BIOS
 //! is lifted with the cartridge; the program carries the image, and the
 //! build output and `--relift-info` say which BIOS it is.
+//!
+//! An MSX1 cartridge (`console = "msx1"`: a `.rom`, `.mx1` or `.mx2` image
+//! with an `AB` header) runs the same way on the C-BIOS MSX1 main ROM relift
+//! ships, or on the 32 KiB image `game.bios` names. Discovery starts at the
+//! BIOS's reset and follows it into the cartridge's INIT; the cartridge's
+//! code is lifted per 8 KiB unit as the mapper shows it. `game.m1_wait =
+//! false` leaves out the MSX1's M1 wait state, as the ares oracle does.
 
 use std::path::{Path, PathBuf};
 
@@ -64,10 +71,12 @@ const SMS_LAYERS: Layers = Layers {
 };
 
 /// The extensions of the cartridge images the import takes.
-const EXTENSIONS: [&str; 6] = ["sms", "gg", "sg", "sc", "col", "cv"];
+const EXTENSIONS: [&str; 9] = ["sms", "gg", "sg", "sc", "col", "cv", "rom", "mx1", "mx2"];
 
 /// The largest ColecoVision BIOS image: the 8 KiB at 0x0000.
 const BIOS_MAX: u64 = 0x2000;
+/// The largest MSX1 BIOS image: the 32 KiB in slot 0.
+const MSX_BIOS_MAX: u64 = 0x8000;
 
 /// The name of a user's BIOS image in the import directory, beside the ROM.
 const BIOS_FILE: &str = "bios.bin";
@@ -106,6 +115,7 @@ fn console_of(c: &Cartridge) -> &'static str {
         Some((System::Gg, _)) => "gg",
         Some((System::Sg1000, _)) => "sg",
         Some((System::Coleco, _)) => "cv",
+        Some((System::Msx1, _)) => "msx1",
         _ => "sms",
     }
 }
@@ -165,6 +175,7 @@ fn console_name(console: &str) -> &'static str {
         "gg" => "Game Gear",
         "sg" => "SG-1000",
         "cv" => "ColecoVision",
+        "msx1" => "MSX1",
         _ => "Master System",
     }
 }
@@ -180,6 +191,7 @@ struct Project {
     copier_header: u32,
     exec_trace: Option<PathBuf>,
     bios: Option<Bios>,
+    m1_wait: bool,
 }
 
 /// The BIOS a build lifts and carries.
@@ -239,14 +251,20 @@ fn game_import_dir(g: &toml::Value) -> Result<PathBuf, BoxError> {
         .ok_or("relift.toml has no game.import_dir")?)
 }
 
-/// The ColecoVision BIOS: the image `game.bios` names, copied into the import
-/// directory (`dir`) as `bios.bin` like the game file and checked against
-/// `game.bios_sha256` when the project has one, or else the one relift ships.
-/// A project whose named file is gone builds from the copy.
-fn read_bios(g: &toml::Value, dir: &Path) -> Result<Bios, BoxError> {
+/// The BIOS of `system` (ColecoVision or MSX1): the image `game.bios` names,
+/// copied into the import directory (`dir`) as `bios.bin` like the game file
+/// and checked against `game.bios_sha256` when the project has one, or else
+/// the one relift ships. A project whose named file is gone builds from the
+/// copy.
+fn read_bios(g: &toml::Value, dir: &Path, system: System) -> Result<Bios, BoxError> {
+    let (max, size) = if system == System::Msx1 {
+        (MSX_BIOS_MAX, "32 KiB")
+    } else {
+        (BIOS_MAX, "8 KiB")
+    };
     let Some(path) = g.get("bios") else {
-        let image = relift_sms_formats::bios::default_image(System::Coleco)
-            .ok_or("no default ColecoVision BIOS")?;
+        let image = relift_sms_formats::bios::default_image(system)
+            .ok_or("no default BIOS for this console")?;
         return Ok(Bios {
             bytes: image.bytes.to_vec(),
             origin: BiosOrigin::Default(image),
@@ -268,9 +286,9 @@ fn read_bios(g: &toml::Value, dir: &Path) -> Result<Bios, BoxError> {
         .transpose()?;
     let staged = dir.join(BIOS_FILE);
     let bytes = match std::fs::metadata(path) {
-        Ok(m) if m.len() > BIOS_MAX => {
+        Ok(m) if m.len() > max => {
             return Err(format!(
-                "relift.toml: game.bios {} is larger than the 8 KiB BIOS",
+                "relift.toml: game.bios {} is larger than the {size} BIOS",
                 path.display()
             )
             .into());
@@ -341,10 +359,15 @@ fn stage_named_bios(manifest: &Path, dir: &Path) -> Result<(), BoxError> {
     let Some(g) = table.get("game") else {
         return Ok(());
     };
-    if g.get("console").and_then(|v| v.as_str()) != Some("cv") || g.get("bios").is_none() {
+    let system = match g.get("console").and_then(|v| v.as_str()) {
+        Some("cv") => System::Coleco,
+        Some("msx1") => System::Msx1,
+        _ => return Ok(()),
+    };
+    if g.get("bios").is_none() {
         return Ok(());
     }
-    let bios = read_bios(g, dir)?;
+    let bios = read_bios(g, dir, system)?;
     if let Some(sha) = &bios.record {
         record_bios_sha(manifest, sha)?;
     }
@@ -372,11 +395,13 @@ fn project() -> Result<Project, BoxError> {
         Some("gg-ms") => Console::GgMs,
         Some("sg") => Console::Sg,
         Some("cv") => Console::Cv,
+        Some("msx1") => Console::Msx1,
         Some("sms") | None => Console::Ms,
         Some(o) => {
-            return Err(
-                format!("relift.toml: console {o:?} is not sms, gg, gg-ms, sg or cv").into(),
-            );
+            return Err(format!(
+                "relift.toml: console {o:?} is not sms, gg, gg-ms, sg, cv or msx1"
+            )
+            .into());
         }
     };
     let region = match s("region").as_deref() {
@@ -392,14 +417,27 @@ fn project() -> Result<Project, BoxError> {
         Some("korea") => program::Mapper::Korea,
         Some("bios") => program::Mapper::Bios,
         Some("megacart") => program::Mapper::Megacart,
+        Some("ascii8") => program::Mapper::Ascii8,
+        Some("ascii16") => program::Mapper::Ascii16,
+        Some("konami") => program::Mapper::Konami,
+        Some("konami-scc") => program::Mapper::KonamiScc,
         _ => program::Mapper::Sega,
     };
-    let bios = matches!(console, Console::Cv)
-        .then(|| read_bios(g, &game_import_dir(g)?))
-        .transpose()?;
+    let bios = match console {
+        Console::Cv => Some(read_bios(g, &game_import_dir(g)?, System::Coleco)?),
+        Console::Msx1 => Some(read_bios(g, &game_import_dir(g)?, System::Msx1)?),
+        _ => None,
+    };
+    let m1_wait = match g.get("m1_wait") {
+        None => true,
+        Some(v) => v
+            .as_bool()
+            .ok_or("relift.toml: game.m1_wait must be true or false")?,
+    };
     Ok(Project {
         rom,
         bios,
+        m1_wait,
         title: s("title").unwrap_or_default(),
         console,
         region,
@@ -447,12 +485,21 @@ fn code(p: &Project) -> Result<relift_sms::code::Code, BoxError> {
         program::Mapper::Codemasters => MapperKind::Codemasters,
         program::Mapper::Korea => MapperKind::Korea,
         program::Mapper::Megacart => MapperKind::MegaCart,
+        program::Mapper::Ascii8 => MapperKind::Ascii8,
+        program::Mapper::Ascii16 => MapperKind::Ascii16,
+        program::Mapper::Konami => MapperKind::Konami,
+        program::Mapper::KonamiScc => MapperKind::KonamiScc,
     };
     let report = match (&p.bios, p.console) {
         (Some(bios), Console::Cv) => relift_sms_analyze::analyze_with_bios(
             &p.rom,
             &bios.bytes,
             relift_sms_analyze::Config::colecovision(mapper),
+        ),
+        (Some(bios), Console::Msx1) => relift_sms_analyze::analyze_with_bios(
+            &p.rom,
+            &bios.bytes,
+            relift_sms_analyze::Config::msx1(mapper),
         ),
         _ => relift_sms_analyze::analyze(
             &p.rom,
@@ -465,6 +512,7 @@ fn code(p: &Project) -> Result<relift_sms::code::Code, BoxError> {
             relift_sms_analyze::CodeSrc::Ram { bytes } => CodeSrc::Ram { bytes },
             relift_sms_analyze::CodeSrc::Bios => CodeSrc::Bios,
             relift_sms_analyze::CodeSrc::Open => CodeSrc::OpenBus,
+            relift_sms_analyze::CodeSrc::Cart { unit } => CodeSrc::Cart { cart: 0, unit },
         };
         code.instructions
             .entry(Loc {
@@ -530,7 +578,11 @@ pub fn build(
         &program::Machine {
             rom: &p.rom,
             bios: p.bios.as_ref().map(|b| b.bytes.as_slice()),
-            layout: p.console.layout(),
+            cart2: None,
+            layout: match p.console {
+                Console::Msx1 => p.console.layout().with_m1_extra(u8::from(p.m1_wait)),
+                _ => p.console.layout(),
+            },
         },
         &code,
         relift_switch_formats::sha256(&p.rom),
@@ -606,7 +658,7 @@ pub fn build(
     }
     let platform = match p.console {
         Console::Gg => "gg",
-        Console::Sg => "sg1000",
+        Console::Sg | Console::Msx1 => "sg1000",
         Console::Cv => "cv",
         Console::Ms | Console::GgMs => "sms",
     };
@@ -710,7 +762,7 @@ mod tests {
         let game: toml::Value =
             toml::from_str(&format!("bios = {:?}", image.display().to_string())).expect("TOML");
         let import = dir.join("import");
-        let bios = super::read_bios(&game, &import).expect("named BIOS");
+        let bios = super::read_bios(&game, &import, super::System::Coleco).expect("named BIOS");
         assert_eq!(bios.bytes, [0xC3, 0x00, 0x00]);
         assert_eq!(
             bios.record.as_deref(),
@@ -721,7 +773,7 @@ mod tests {
             bios.bytes
         );
         std::fs::remove_file(&image).expect("remove");
-        let again = super::read_bios(&game, &import).expect("the copy");
+        let again = super::read_bios(&game, &import, super::System::Coleco).expect("the copy");
         assert_eq!(again.bytes, bios.bytes);
         let pinned: toml::Value = toml::from_str(&format!(
             "bios = {:?}\nbios_sha256 = {:?}",
@@ -730,7 +782,7 @@ mod tests {
         ))
         .expect("TOML");
         assert!(
-            super::read_bios(&pinned, &import)
+            super::read_bios(&pinned, &import, super::System::Coleco)
                 .expect("pinned")
                 .record
                 .is_none()
@@ -741,9 +793,9 @@ mod tests {
             "0".repeat(64)
         ))
         .expect("TOML");
-        assert!(super::read_bios(&wrong, &import).is_err());
+        assert!(super::read_bios(&wrong, &import, super::System::Coleco).is_err());
         relift_cache::write_if_changed(&image, &[0u8; 0x2001]).expect("image");
-        assert!(super::read_bios(&game, &import).is_err());
+        assert!(super::read_bios(&game, &import, super::System::Coleco).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -788,12 +840,17 @@ mod tests {
     #[test]
     fn a_cv_project_without_game_bios_takes_the_shipped_colecojam_bios() {
         let game: toml::Value = toml::from_str("rom = \"x\"").expect("TOML");
-        let bios = super::read_bios(&game, Path::new("unused")).expect("the default BIOS");
+        let bios = super::read_bios(&game, Path::new("unused"), super::System::Coleco)
+            .expect("the default BIOS");
         assert_eq!(bios.bytes, COLECOJAM.bytes);
         assert_eq!(bios.info()["origin"], "default");
         assert_eq!(bios.info()["sha256"], COLECOJAM.sha256);
         assert_eq!(bios.describe(), "ColecoJam BIOS 8a47fdc (MIT, default)");
         let empty: toml::Value = toml::from_str("bios = \"\"").expect("TOML");
-        assert!(super::read_bios(&empty, Path::new("unused")).is_err());
+        assert!(super::read_bios(&empty, Path::new("unused"), super::System::Coleco).is_err());
+        let msx = super::read_bios(&game, Path::new("unused"), super::System::Msx1)
+            .expect("the default MSX BIOS");
+        assert_eq!(msx.bytes, CBIOS_MSX1.bytes);
+        assert_eq!(msx.info()["sha256"], CBIOS_MSX1.sha256);
     }
 }

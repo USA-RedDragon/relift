@@ -7,7 +7,6 @@ use relift_sms_formats::MapperKind;
 
 use crate::eval::{self, Done, Exit, Facts, Need, Src, force, read_cell};
 use crate::image::{Byte, Image};
-use crate::ram::Ram;
 use crate::report::{CodeSrc, Loc, Report, UnresolvedKind};
 use crate::state::{Frame, Key, State, TAG_LIFE};
 
@@ -20,12 +19,20 @@ pub enum Console {
     /// The ColecoVision: the BIOS at 0x0000, 1 KiB of RAM at 0x6000, the
     /// cartridge at 0x8000 and 0xC000, and the frame interrupt on NMI only.
     Cv,
+    /// The MSX1: the C-BIOS or another 32 KiB BIOS in slot 0, the cartridge
+    /// in slot 1, RAM in slot 3, the frame interrupt on INT (IM 1).
+    Msx1,
 }
 use crate::val::Abs;
 
 const KEY_STATES: usize = 24;
 
 const RUN_VISITS: u16 = 256;
+
+/// [`RUN_VISITS`] on the MSX: the C-BIOS clears and copies RAM and VRAM in
+/// loops that a path would otherwise walk 256 times per run, and the
+/// widening at [`KEY_STATES`] ends such a loop either way.
+const MSX_RUN_VISITS: u16 = 32;
 
 const RUN_STEPS: u32 = 1 << 16;
 
@@ -54,6 +61,16 @@ impl Config {
         }
     }
 
+    /// An MSX1 cartridge in slot 1 with `mapper`.
+    #[must_use]
+    pub fn msx1(mapper: MapperKind) -> Config {
+        Config {
+            nmi: false,
+            console: Console::Msx1,
+            ..Config::new(mapper, false)
+        }
+    }
+
     /// A ColecoVision cartridge with `mapper` (`None` or `MegaCart`).
     #[must_use]
     pub fn colecovision(mapper: MapperKind) -> Config {
@@ -76,11 +93,12 @@ pub fn analyze(rom: &[u8], config: Config) -> Report {
 pub fn analyze_with_bios(rom: &[u8], bios: &[u8], config: Config) -> Report {
     let img = match config.console {
         Console::Cv => Image::colecovision(rom, config.mapper, bios),
+        Console::Msx1 => Image::msx1(rom, config.mapper, bios),
         Console::Sega => Image::new(rom, config.mapper),
     };
     let mut d = Driver::with_image(img, config);
     match config.console {
-        Console::Cv => d.insert(d.reset()),
+        Console::Cv | Console::Msx1 => d.insert(d.reset()),
         Console::Sega => d.work.push_back(Work::Path(d.reset())),
     }
     d.run();
@@ -88,11 +106,22 @@ pub fn analyze_with_bios(rom: &[u8], bios: &[u8], config: Config) -> Report {
     d.report
 }
 
-type Mapping = ([u32; 3], u32, u16);
+type Mapping = ([u32; 4], u32, u16);
 
 const ENTRY_SPS: usize = 16;
 
 type LiftedInsn = (Rc<Block>, u8);
+
+/// The most values of a code byte in RAM a path forks over.
+const FETCH_FORKS: usize = 4;
+
+/// Why an instruction's bytes could not be read.
+enum Fetch {
+    /// Nothing known: an open transfer of this kind.
+    Open(UnresolvedKind),
+    /// The RAM cell holds one of these few values: go on with each.
+    Fork(u16, Vec<u32>),
+}
 
 enum Work {
     Path(State),
@@ -123,6 +152,7 @@ struct Driver<'a> {
     growth: HashMap<u16, u16>,
     irq_in: HashMap<Mapping, State>,
     nmi_in: HashMap<Mapping, State>,
+    code_forks: HashSet<(u16, u32)>,
     report: Report,
 }
 
@@ -132,8 +162,16 @@ impl<'a> Driver<'a> {
         Driver::with_image(Image::new(rom, config.mapper), config)
     }
 
+    fn run_visits(&self) -> u16 {
+        if self.img.is_msx() {
+            MSX_RUN_VISITS
+        } else {
+            RUN_VISITS
+        }
+    }
+
     fn reset(&self) -> State {
-        State::reset_in(self.img.power_on(), self.img.mem())
+        State::reset_in(self.img.power_on(), self.img.power_ctl(), self.img.mem())
     }
 
     fn with_image(img: Image<'a>, config: Config) -> Driver<'a> {
@@ -144,6 +182,7 @@ impl<'a> Driver<'a> {
                 map: IoMap::memory(),
                 sync: SyncPolicy::Blocks,
                 live_operands: false,
+                m1_extra: 0,
             },
             lifted: HashMap::new(),
             keys: HashMap::new(),
@@ -153,6 +192,7 @@ impl<'a> Driver<'a> {
             growth: HashMap::new(),
             irq_in: HashMap::new(),
             nmi_in: HashMap::new(),
+            code_forks: HashSet::new(),
             report: Report::default(),
         }
     }
@@ -209,17 +249,22 @@ impl<'a> Driver<'a> {
                 addr: pc,
                 src: CodeSrc::Rom { bank: off / 0x4000 },
             }),
+            Byte::Cart(off) => Some(Loc {
+                addr: pc,
+                src: CodeSrc::Cart { unit: off / 0x2000 },
+            }),
             _ => None,
         }
     }
 
-    fn fetch(&self, st: &State) -> Result<(Byte, Vec<u8>), Option<UnresolvedKind>> {
+    fn fetch(&self, st: &State) -> Result<(Byte, Vec<u8>), Option<Fetch>> {
         let first = self.img.locate(st, st.pc);
         let mut bytes = Vec::with_capacity(4);
         for i in 0..4u16 {
             let at = st.pc.wrapping_add(i);
             let b = match self.img.locate(st, at) {
                 Byte::Rom(off) => Some(self.img.rom_byte(off)),
+                Byte::Cart(off) => Some(self.img.cart_byte(off)),
                 Byte::Bios(off) => Some(self.img.bios_byte(off)),
                 Byte::Value(v) => Some(v),
                 Byte::Ram(c) => {
@@ -227,6 +272,13 @@ impl<'a> Driver<'a> {
                     let v = read_cell(st, &self.facts, c, &mut scratch);
                     if i == 0 && v == Abs::B {
                         return Err(None);
+                    }
+                    if self.img.is_msx()
+                        && i == 0
+                        && v.k().is_none()
+                        && let Some(e) = v.elems().filter(|e| e.len() <= FETCH_FORKS)
+                    {
+                        return Err(Some(Fetch::Fork(c, e)));
                     }
                     v.k().map(|v| v as u8)
                 }
@@ -238,13 +290,13 @@ impl<'a> Driver<'a> {
             }
         }
         if bytes.is_empty() {
-            return Err(Some(match first {
+            return Err(Some(Fetch::Open(match first {
                 Byte::Ram(_) => UnresolvedKind::RamUnknown,
                 Byte::Unknown if st.pc >= 0x8000 && st.banks[2].k().is_some() => {
                     UnresolvedKind::CartRam
                 }
                 _ => UnresolvedKind::BankUnknown,
-            }));
+            })));
         }
         Ok((first, bytes))
     }
@@ -365,7 +417,12 @@ impl<'a> Driver<'a> {
 
     fn mapping(st: &State) -> Option<Mapping> {
         Some((
-            [st.banks[0].k()?, st.banks[1].k()?, st.banks[2].k()?],
+            [
+                st.banks[0].k()?,
+                st.banks[1].k()?,
+                st.banks[2].k()?,
+                st.banks[3].k()?,
+            ],
             st.ctl.k()?,
             st.sp()?,
         ))
@@ -378,7 +435,7 @@ impl<'a> Driver<'a> {
         let Some(m) = Self::mapping(st) else {
             return;
         };
-        if st.interruptible() && self.config.console == Console::Sega {
+        if st.interruptible() && self.config.console != Console::Cv {
             let ims: Vec<Entry> = match st.reg(regs::IM).elems() {
                 Some(e) => e
                     .into_iter()
@@ -405,7 +462,7 @@ impl<'a> Driver<'a> {
             }
             None => {
                 let mut r = st.clone();
-                r.ram = Ram::default();
+                r.ram = st.ram.empty_like();
                 r.calls.clear();
                 r.tag = None;
                 r.tag_age = 0;
@@ -535,7 +592,18 @@ impl<'a> Driver<'a> {
             let (byte, bytes) = match self.fetch(&s) {
                 Ok(x) => x,
                 Err(None) => return,
-                Err(Some(kind)) => {
+                Err(Some(Fetch::Fork(c, elems))) => {
+                    for v in elems {
+                        if self.code_forks.insert((pc, v)) {
+                            let mut f = s.clone();
+                            f.ram.insert(c, Abs::K(v));
+                            f.tag = None;
+                            self.insert(f);
+                        }
+                    }
+                    return;
+                }
+                Err(Some(Fetch::Open(kind))) => {
                     let loc = Loc {
                         addr: pc,
                         src: CodeSrc::Ram { bytes: Vec::new() },
@@ -567,6 +635,10 @@ impl<'a> Driver<'a> {
                     addr: pc,
                     src: CodeSrc::Bios,
                 },
+                Byte::Cart(off) => Loc {
+                    addr: pc,
+                    src: CodeSrc::Cart { unit: off / 0x2000 },
+                },
                 Byte::Value(0xFF) => Loc {
                     addr: pc,
                     src: CodeSrc::Open,
@@ -588,7 +660,7 @@ impl<'a> Driver<'a> {
             };
             self.report.instructions.insert(loc.clone(), len);
             if let Some(m) = Self::mapping(&s) {
-                self.report.mappings.insert(m.0);
+                self.report.mappings.insert([m.0[0], m.0[1], m.0[2]]);
             }
             self.contribute(&s);
             let pre = s.clone();
@@ -628,7 +700,7 @@ impl<'a> Driver<'a> {
             let next = self.successors(&at, d, trail.as_ref());
             let count = visits.entry(pc).or_insert(0);
             *count += 1;
-            if next.len() == 1 && *count < RUN_VISITS && n < RUN_STEPS {
+            if next.len() == 1 && *count < self.run_visits() && n < RUN_STEPS {
                 let mut it = next.into_iter();
                 let Some(x) = it.next() else {
                     return;

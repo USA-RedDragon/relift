@@ -8,6 +8,7 @@ pub(crate) enum Byte {
     Rom(u32),
     Ram(u16),
     Bios(u16),
+    Cart(u32),
     Value(u8),
     Unknown,
 }
@@ -17,6 +18,15 @@ pub(crate) struct Image<'a> {
     pub mapper: MapperKind,
     banks: u32,
     cv: Option<&'a [u8]>,
+    msx: Option<Msx>,
+}
+
+/// The MSX1 cartridge in slot 1: its board and, for the plain board, the
+/// page it starts at.
+#[derive(Clone, Copy, Debug)]
+struct Msx {
+    base_page: u16,
+    size: u32,
 }
 
 impl<'a> Image<'a> {
@@ -27,6 +37,120 @@ impl<'a> Image<'a> {
             mapper,
             banks: banks.next_power_of_two(),
             cv: None,
+            msx: None,
+        }
+    }
+
+    /// An MSX1 cartridge in slot 1 with the 32 KiB BIOS image `bios` in
+    /// slot 0, RAM in slot 3 and slot 2 empty, no slot expanded.
+    pub(crate) fn msx1(rom: &'a [u8], mapper: MapperKind, bios: &'a [u8]) -> Image<'a> {
+        Image {
+            cv: Some(bios),
+            msx: Some(Msx {
+                base_page: msx_base_page(rom),
+                size: rom.len().next_power_of_two().max(1) as u32,
+            }),
+            ..Image::new(rom, mapper)
+        }
+    }
+
+    pub(crate) fn is_msx(&self) -> bool {
+        self.msx.is_some()
+    }
+
+    /// Port 0xA8 at power on: page n in slot n.
+    pub(crate) fn power_ctl(&self) -> u32 {
+        if self.msx.is_some() { 0xE4 } else { 0 }
+    }
+
+    /// The MSX bank registers at power on.
+    fn msx_power(&self) -> [u32; 4] {
+        match self.mapper {
+            MapperKind::Konami => [0, 1, 0, 0],
+            MapperKind::KonamiScc => [0, 1, 2, 3],
+            _ => [0; 4],
+        }
+    }
+
+    /// The 8 KiB unit of the cartridge at `a`, None for open bus, None
+    /// with `known` false when a bank register is not known.
+    fn msx_unit(&self, st: &State, x: Msx, a: u16) -> Result<Option<u32>, ()> {
+        let half = u32::from(a >> 13);
+        let bank = |i: usize| st.banks[i].k().ok_or(());
+        Ok(match self.mapper {
+            MapperKind::Ascii8 | MapperKind::KonamiScc => {
+                Some(bank((((half + 6) & 7) & 3) as usize)?)
+            }
+            MapperKind::Ascii16 => Some(bank((((a >> 14) + 1) & 1) as usize)? * 2 + (half & 1)),
+            MapperKind::Konami => {
+                if (2..=5).contains(&half) {
+                    Some(bank((half - 2) as usize)?)
+                } else {
+                    None
+                }
+            }
+            _ => {
+                let off = u32::from(a.wrapping_sub(x.base_page * 0x4000));
+                if self.rom.len() <= 0x2000 {
+                    ((a >> 14) == x.base_page).then_some(0)
+                } else {
+                    (off < self.rom.len() as u32).then_some(off >> 13)
+                }
+            }
+        })
+    }
+
+    fn locate_msx(&self, st: &State, x: Msx, addr: u16) -> Byte {
+        match st.msx_slot(addr) {
+            None => Byte::Unknown,
+            Some(0) => {
+                if addr < 0x8000 {
+                    Byte::Bios(addr)
+                } else {
+                    Byte::Value(0xFF)
+                }
+            }
+            Some(1) => match self.msx_unit(st, x, addr) {
+                Err(()) => Byte::Unknown,
+                Ok(None) => Byte::Value(0xFF),
+                Ok(Some(u)) => Byte::Cart(((u << 13) | u32::from(addr & 0x1FFF)) & (x.size - 1)),
+            },
+            Some(2) => Byte::Value(0xFF),
+            _ => Byte::Ram(st.ram_cell(addr)),
+        }
+    }
+
+    /// The byte at `off` of the MSX cartridge padded to a power of two by
+    /// repeating it.
+    pub(crate) fn cart_byte(&self, off: u32) -> u8 {
+        if self.rom.is_empty() {
+            0xFF
+        } else {
+            self.rom[off as usize % self.rom.len()]
+        }
+    }
+
+    fn msx_mapper_write(&self, st: &State, addr: u16) -> Option<MapperReg> {
+        if st.msx_slot(addr) != Some(1) {
+            return None;
+        }
+        let half = addr >> 13;
+        match self.mapper {
+            MapperKind::Ascii8 => (0x6000..=0x7FFF)
+                .contains(&addr)
+                .then(|| MapperReg::Bank(usize::from((addr >> 11) & 3))),
+            MapperKind::Ascii16 => match addr {
+                0x6000..=0x6FFF => Some(MapperReg::Bank(0)),
+                0x7000..=0xBFFF => Some(MapperReg::Bank(1)),
+                _ => None,
+            },
+            MapperKind::Konami => (3..=5)
+                .contains(&half)
+                .then(|| MapperReg::Bank(usize::from(half - 2))),
+            MapperKind::KonamiScc => ((0x4000..=0xBFFF).contains(&addr)
+                && (0x1000..=0x17FF).contains(&(addr & 0x1FFF)))
+            .then(|| MapperReg::Bank(usize::from(half - 2))),
+            _ => None,
         }
     }
 
@@ -39,7 +163,9 @@ impl<'a> Image<'a> {
     }
 
     pub(crate) fn mem(&self) -> Mem {
-        if self.cv.is_some() {
+        if self.msx.is_some() {
+            Mem::MSX
+        } else if self.cv.is_some() {
             Mem::CV
         } else {
             Mem::SEGA
@@ -48,18 +174,25 @@ impl<'a> Image<'a> {
 
     /// The power-on banks. On the ColecoVision `banks[1]` is the bank at
     /// 0x8000 and `banks[2]` the bank at 0xC000.
-    pub(crate) fn power_on(&self) -> [u32; 3] {
-        match self.mapper {
+    pub(crate) fn power_on(&self) -> [u32; 4] {
+        if self.msx.is_some() {
+            return self.msx_power();
+        }
+        let b = match self.mapper {
             MapperKind::MegaCart if self.cv.is_some() => [0, self.banks - 1, 0],
             _ if self.cv.is_some() => [0, 0, 1],
             MapperKind::Codemasters => [0, 1, 0],
             _ => [0, 1, 2],
-        }
+        };
+        [b[0], b[1], b[2], 0]
     }
 
     /// The MegaCart bank a read of `addr` selects at 0xC000.
     pub(crate) fn read_select(&self, addr: u16) -> Option<u32> {
-        (self.cv.is_some() && self.mapper == MapperKind::MegaCart && addr >= 0xFFC0)
+        (self.cv.is_some()
+            && self.msx.is_none()
+            && self.mapper == MapperKind::MegaCart
+            && addr >= 0xFFC0)
             .then(|| u32::from(addr) & (self.banks - 1))
     }
 
@@ -97,6 +230,9 @@ impl<'a> Image<'a> {
     }
 
     pub(crate) fn locate(&self, st: &State, addr: u16) -> Byte {
+        if let Some(x) = self.msx {
+            return self.locate_msx(st, x, addr);
+        }
         if self.cv.is_some() {
             return self.locate_cv(st, addr);
         }
@@ -129,7 +265,10 @@ impl<'a> Image<'a> {
         mirrored_offset(self.rom.len(), off as usize).map_or(0xFF, |at| self.rom[at])
     }
 
-    pub(crate) fn mapper_write(&self, addr: u16) -> Option<MapperReg> {
+    pub(crate) fn mapper_write(&self, st: &State, addr: u16) -> Option<MapperReg> {
+        if self.msx.is_some() {
+            return self.msx_mapper_write(st, addr);
+        }
         match self.mapper {
             MapperKind::Codemasters => match addr {
                 0x0000..=0x3FFF => Some(MapperReg::Bank(0)),
@@ -155,6 +294,28 @@ impl<'a> Image<'a> {
     }
 }
 
+/// The plain MSX board's first page, by the AB header rule the machine
+/// uses (`auto_page` of runtime/guests/sms/msx.c).
+fn msx_base_page(rom: &[u8]) -> u16 {
+    let len = rom.len();
+    if len >= 0x10000 {
+        return 0;
+    }
+    let ab = |o: usize| rom.get(o..o + 2) == Some(b"AB");
+    if len < 16 || !ab(0) {
+        return if len == 0xC000 && ab(0x4000) { 0 } else { 1 };
+    }
+    let (mut n, mut high) = (0, 0);
+    for i in (2..10).step_by(2) {
+        let p = u16::from_le_bytes([rom[i], rom[i + 1]]);
+        if p != 0 {
+            n += 1;
+            high += u32::from((0x8000..0xC000).contains(&p));
+        }
+    }
+    if n > 0 && n == high { 2 } else { 1 }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MapperReg {
     Bank(usize),
@@ -169,7 +330,8 @@ mod tests {
     fn sega_layout() {
         let rom = vec![0u8; 0x20000];
         let img = Image::new(&rom, MapperKind::Sega);
-        let mut st = State::reset(img.power_on());
+        let b = img.power_on();
+        let mut st = State::reset([b[0], b[1], b[2]]);
         assert_eq!(img.locate(&st, 0x0100), Byte::Rom(0x100));
         assert_eq!(img.locate(&st, 0x4123), Byte::Rom(0x4123));
         st.banks[0] = Abs::K(5);
@@ -178,7 +340,7 @@ mod tests {
         assert_eq!(img.locate(&st, 0xE001), Byte::Ram(0xC001));
         st.ctl = Abs::K(8);
         assert_eq!(img.locate(&st, 0x8000), Byte::Unknown);
-        assert_eq!(img.mapper_write(0xFFFF), Some(MapperReg::Bank(2)));
+        assert_eq!(img.mapper_write(&st, 0xFFFF), Some(MapperReg::Bank(2)));
         assert_eq!(img.offset(9, 0x8000), 0x4000, "bank numbers wrap");
     }
 }

@@ -52,6 +52,9 @@ pub struct St {
     /// Bit `k` set when the byte at offset `k` is an opcode or prefix byte,
     /// which a live template takes from the bytes lifted.
     opcodes: u8,
+    m1_extra: u32,
+    m1_seen: u8,
+    m1_starts: Vec<u32>,
 }
 
 /// How an instruction left off.
@@ -85,7 +88,28 @@ impl St {
             fetches: Vec::new(),
             len: 1,
             opcodes: 0b1,
+            m1_extra: 0,
+            m1_seen: 0,
+            m1_starts: Vec::new(),
         }
+    }
+
+    /// Charges `extra` T-states of wait in every M1 cycle: the opcode
+    /// fetch of the first byte and of the byte after a prefix (offsets 0
+    /// and 1 of the opcode bytes), and the acknowledge of an interrupt
+    /// entry when `accept` is set. Each bus access and the instruction's
+    /// end move later by `extra` for every M1 cycle that starts before
+    /// them in the template.
+    pub fn set_m1_extra(&mut self, extra: u32, accept: bool) {
+        self.m1_extra = extra;
+        if accept && extra > 0 {
+            self.m1_starts.push(0);
+        }
+    }
+
+    fn actual(&self, t: u32) -> u32 {
+        let before = self.m1_starts.iter().filter(|&&s| s < t).count() as u32;
+        t + self.m1_extra * before
     }
 
     /// Marks the bytes whose offsets have their bit set in `mask` as opcode
@@ -139,6 +163,13 @@ impl St {
         }
         let off = (addr as u16).wrapping_sub(self.pc);
         self.len = self.len.max(off + 1);
+        if self.m1_extra > 0 && off < 2 && self.opcodes & 0b11 & (1 << off) != 0 {
+            let bit = 1u8 << off;
+            if self.m1_seen & bit == 0 {
+                self.m1_seen |= bit;
+                self.m1_starts.push(t);
+            }
+        }
         if self.live {
             self.fetches.push((off, t));
         }
@@ -186,6 +217,7 @@ impl St {
     }
 
     fn charge_to(&mut self, b: &mut Builder, t: u32) {
+        let t = self.actual(t);
         if t > self.elapsed {
             b.tick(t - self.elapsed);
             self.elapsed = t;
@@ -290,9 +322,11 @@ impl St {
         if !self.guarded.is_empty() {
             let base = self.guarded.iter().map(|(n, _)| *n).min().unwrap_or(0);
             self.charge_to(b, base);
+            let at = self.actual(base);
             for (n, g) in std::mem::take(&mut self.guarded) {
-                if n > base {
-                    b.tick_if(g, n - base);
+                let n = self.actual(n);
+                if n > at {
+                    b.tick_if(g, n - at);
                 }
             }
         }

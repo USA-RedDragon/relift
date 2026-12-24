@@ -125,6 +125,8 @@ typedef struct sms_msx {
     uint8_t pad_state[2][6];
     /** @brief Extra T-states per M1 cycle the run loop charges: 1 like the hardware, 0 like ares. */
     uint8_t m1_wait;
+    /** @brief Bumped whenever what a page shows may change: port 0xA8, a subslot register, a bank register. */
+    uint32_t view_gen;
 } sms_msx;
 
 /** @brief Settings of the MSX machine in sms_config. */

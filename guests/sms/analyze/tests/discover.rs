@@ -136,7 +136,7 @@ fn bank_number_from_a_ram_table() {
         .filter(|l| l.addr >= 0x8000)
         .filter_map(|l| match l.src {
             CodeSrc::Rom { bank } => Some(bank),
-            CodeSrc::Ram { .. } | CodeSrc::Bios | CodeSrc::Open => None,
+            CodeSrc::Ram { .. } | CodeSrc::Bios | CodeSrc::Open | CodeSrc::Cart { .. } => None,
         })
         .collect();
     assert!(banks.contains(&5) && banks.contains(&6), "{banks:?}");

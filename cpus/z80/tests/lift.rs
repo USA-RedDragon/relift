@@ -288,6 +288,58 @@ fn ports_at_their_t_state() {
     assert_eq!(cpu.clock(), 22);
 }
 
+/// With an MSX's M1 wait every opcode fetch takes one T-state more, a
+/// prefixed opcode two, an interrupt acknowledge one, and each bus access
+/// moves later by the waits of the M1 cycles before it.
+#[test]
+fn the_m1_wait_charges_each_m1_cycle_and_delays_later_accesses() {
+    let msx = Options {
+        m1_extra: 1,
+        ..opts()
+    };
+    let cases: [(&[u8], u64); 6] = [
+        (&[0x00], 5),
+        (&[0x3E, 0x12], 8),
+        (&[0xDD, 0x7E, 0x01], 21),
+        (&[0xDD, 0xCB, 0x01, 0x46], 22),
+        (&[0xED, 0x44], 10),
+        (&[0xCB, 0x00], 10),
+    ];
+    for (bytes, want) in cases {
+        let mut cpu = Cpu::new(bytes);
+        cpu.set(regs::IX, 0x8000);
+        let l = lift_bytes(bytes, 0, &msx).expect("lifts");
+        cpu.run(&l);
+        assert_eq!(cpu.clock(), want, "{bytes:02x?}");
+    }
+    let mut cpu = Cpu::new(&[0xD3, 0x98]);
+    let l = lift_bytes(&[0xD3, 0x98], 0, &msx).expect("lifts");
+    cpu.run(&l);
+    assert_eq!(
+        cpu.m.ports.borrow()[0].0,
+        8,
+        "the write cycle starts one later"
+    );
+    assert_eq!(cpu.clock(), 12);
+    let mut cpu = Cpu::new(&[0xED, 0xB0]);
+    cpu.set(regs::H, 0x80);
+    cpu.set(regs::D, 0x90);
+    cpu.set(regs::C, 2);
+    let l = lift_bytes(&[0xED, 0xB0], 0, &msx).expect("lifts");
+    assert_eq!(cpu.run(&l), 0);
+    assert_eq!(
+        cpu.clock(),
+        23,
+        "each repeat fetches the two opcode bytes again"
+    );
+    let mut cpu = Cpu::new(&[]);
+    cpu.set(regs::SP, 0xD000);
+    cpu.set(regs::PC, 0x1234);
+    let l = lift_bytes(&[], Entry::Im1.addr(), &msx).expect("lifts the entry");
+    assert_eq!(cpu.run(&l), 0x38);
+    assert_eq!(cpu.clock(), 14);
+}
+
 #[test]
 fn interrupt_entries() {
     let mut cpu = Cpu::new(&[]);
@@ -349,6 +401,7 @@ fn sync_policy() {
             map: IoMap::memory(),
             sync,
             live_operands: false,
+            m1_extra: 0,
         };
         lift_bytes(bytes, 0, &o)
             .expect("lifts")

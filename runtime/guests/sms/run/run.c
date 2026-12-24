@@ -49,6 +49,12 @@
 #define CV_BIOS 0x2000u
 /** @brief code_bank's value for the ColecoVision BIOS. */
 #define BANK_BIOS (-2)
+/** @brief The MSX1 BIOS image's size in slot 0. */
+#define MSX_BIOS 0x8000u
+/** @brief An MSX cartridge unit: the 8 KiB a bank register switches. */
+#define MSX_UNIT 0x2000u
+/** @brief The most 8 KiB units of one MSX cartridge with lifted code (16 MiB, the sync info's 11 bits). */
+#define MSX_UNITS 2047u
 
 typedef struct ram_index {
     const rl_sms_ram_group *g;
@@ -60,6 +66,12 @@ typedef struct smsrun {
     rl_ctx *c;
     rl_fn *rom[BANKS][4];
     rl_fn *bios;
+    rl_fn **cart[2];
+    uint32_t cart_units[2];
+    sms_msx_page view[4];
+    uint32_t view_gen;
+    bool view_ok;
+    uint8_t m1;
     ram_index *ram;
     uint32_t ram_count;
     rl_fn *open;
@@ -120,11 +132,36 @@ static uint64_t now_in(const rl_ctx *c) { return G.m.cycles + (uint64_t)-c->time
 
 static bool is_cv(void) { return G.m.system == SMS_SYSTEM_CV; }
 
-/** @brief The lowest address code in RAM can have on this console. */
-static uint32_t ram_lo(void) { return is_cv() ? CV_RAM_LO : RAM_LO; }
+static bool is_msx(void) { return G.m.system == SMS_SYSTEM_MSX1; }
 
-/** @brief Whether code in RAM can sit at pc on this console. */
-static bool in_ram(uint16_t pc) { return pc >= ram_lo() && (!is_cv() || pc <= CV_RAM_HI); }
+/** @brief What page pc's page of the MSX1 shows now, resolved again after the machine bumps its view generation. */
+static const sms_msx_page *msx_view(uint16_t pc)
+{
+    if (!G.view_ok || G.view_gen != G.m.msx.view_gen) {
+        for (unsigned p = 0; p < 4; p++)
+            sms_msx_page_view(&G.m, p, &G.view[p]);
+        G.view_gen = G.m.msx.view_gen;
+        G.view_ok = true;
+    }
+    return &G.view[pc >> 14];
+}
+
+/** @brief The 8 KiB unit the MSX1 shows at pc, -1 for open bus. */
+static int32_t msx_unit(uint16_t pc) { return msx_view(pc)->unit[(pc >> 13) & 1u]; }
+
+/** @brief The lowest address code in RAM can have on this console: any page can show RAM on the MSX1. */
+static uint32_t ram_lo(void) { return is_msx() ? 0u : is_cv() ? CV_RAM_LO : RAM_LO; }
+
+/** @brief Whether code in RAM can sit at a on this console, whatever the slots show. */
+static bool ram_addr(uint32_t a) { return a >= ram_lo() && a <= 0xFFFFu && (!is_cv() || a <= CV_RAM_HI); }
+
+/** @brief Whether RAM shows at pc now. */
+static bool in_ram(uint16_t pc)
+{
+    if (is_msx())
+        return msx_view(pc)->device == SMS_MSX_RAM;
+    return ram_addr(pc);
+}
 
 /**
  * @brief Whether a fetch at pc reads the open bus, which the Master System II
@@ -135,6 +172,8 @@ static bool in_ram(uint16_t pc) { return pc >= ram_lo() && (!is_cv() || pc <= CV
 static bool open_bus(uint16_t pc)
 {
     const sms *m = &G.m;
+    if (m->system == SMS_SYSTEM_MSX1)
+        return msx_view(pc)->device == SMS_MSX_EMPTY || msx_unit(pc) < 0;
     if (m->system == SMS_SYSTEM_CV)
         return pc >= CV_BIOS && pc < CV_RAM_LO;
     if (m->system == SMS_SYSTEM_SG)
@@ -149,6 +188,8 @@ static bool open_bus(uint16_t pc)
 /** @brief The ROM bank the bytes at pc come from, BANK_BIOS for the ColecoVision BIOS, or -1 (RAM, cartridge RAM, the open bus or nothing). */
 static int32_t code_bank(uint16_t pc)
 {
+    if (is_msx())
+        return -1;
     if (is_cv()) {
         if (pc < CV_BIOS)
             return BANK_BIOS;
@@ -183,10 +224,28 @@ static bool ram_matches(const rl_sms_ram_group *g, uint16_t pc, uint32_t *at)
     return true;
 }
 
+/** @brief The lifted function at pc of the MSX1 BIOS or cartridge shown there, NULL for none or RAM. */
+static rl_fn msx_find(uint16_t pc)
+{
+    const sms_msx_page *v = msx_view(pc);
+    int32_t u = v->unit[(pc >> 13) & 1u];
+    if (v->device == SMS_MSX_BIOS)
+        return G.bios && pc < MSX_BIOS ? G.bios[pc] : NULL;
+    if (v->device != SMS_MSX_CART1 && v->device != SMS_MSX_CART2)
+        return NULL;
+    unsigned c = v->device - SMS_MSX_CART1;
+    if (u < 0 || (uint32_t)u >= G.cart_units[c])
+        return NULL;
+    rl_fn *t = G.cart[c][(uint32_t)u * 8u + (pc >> 13)];
+    return t ? t[pc & (MSX_UNIT - 1u)] : NULL;
+}
+
 static rl_fn find(uint16_t pc)
 {
     if (open_bus(pc))
         return G.open ? G.open[pc] : NULL;
+    if (is_msx() && !in_ram(pc))
+        return msx_find(pc);
     int32_t b = code_bank(pc);
     if (b == BANK_BIOS)
         return G.bios ? G.bios[pc] : NULL;
@@ -220,7 +279,15 @@ static bool tag_ok(uint32_t tag, uint16_t pc)
         return false;
     if (slot == RL_SMS_SLOT_RAM) {
         uint32_t at;
+        if (is_msx())
+            return in_ram(pc) && unit - 1u < G.ram_count && ram_matches(G.ram[unit - 1u].g, pc, &at);
         return !in_ram(pc) || unit - 1u >= G.ram_count || ram_matches(G.ram[unit - 1u].g, pc, &at);
+    }
+    if (is_msx()) {
+        const sms_msx_page *v = msx_view(pc);
+        if (slot == RL_SMS_SLOT_CV_BIOS)
+            return v->device == SMS_MSX_BIOS;
+        return v->device == (sms_msx_device)(SMS_MSX_CART1 + slot) && msx_unit(pc) == (int32_t)(unit - 1u);
     }
     if (is_cv()) {
         if (slot == RL_SMS_SLOT_CV_BIOS)
@@ -253,6 +320,15 @@ static bool report_peek(uint64_t a, void *out, size_t n)
 
 static void report_where(uint64_t a, char *buf, size_t n)
 {
+    if (is_msx() && a <= 0xFFFF) {
+        const sms_msx_page *v = msx_view((uint16_t)a);
+        int32_t u = v->unit[(a >> 13) & 1u];
+        static const char *const dev[] = {"nothing", "the BIOS", "cartridge 1", "cartridge 2", "RAM"};
+        snprintf(buf, n, "slot %u-%u (%s), 8 KiB unit %d, offset 0x%llx", v->primary, v->secondary,
+                 dev[v->device <= SMS_MSX_RAM ? v->device : 0], u,
+                 (unsigned long long)((uint64_t)(u < 0 ? 0 : u) * MSX_UNIT + (a & (MSX_UNIT - 1u))));
+        return;
+    }
     if (is_cv() && a <= 0xFFFF) {
         int32_t b = code_bank((uint16_t)a);
         if (a < CV_BIOS)
@@ -342,10 +418,11 @@ static uint64_t edge_cycle(uint64_t k)
 static uint32_t ram_hash(void)
 {
     const sms *m = &G.m;
-    size_t n = sms_system_tms(m->system) ? 0x400u : sizeof m->ram;
+    const uint8_t *ram = m->system == SMS_SYSTEM_MSX1 ? m->msx.ram : m->ram;
+    size_t n = m->system == SMS_SYSTEM_MSX1 ? sizeof m->msx.ram : sms_system_tms(m->system) ? 0x400u : sizeof m->ram;
     uint32_t h = 2166136261u;
     for (size_t i = 0; i < n; i++)
-        h = (h ^ m->ram[i]) * 16777619u;
+        h = (h ^ ram[i]) * 16777619u;
     return h;
 }
 
@@ -491,18 +568,18 @@ uint8_t rl_sms_halt(rl_ctx *c, uint8_t *mem, uint8_t iff1, uint8_t r)
     (void)mem;
     G.st.halts++;
     sms *m = &G.m;
-    uint64_t now = now_in(c), k = 0;
+    uint64_t now = now_in(c), k = 0, nop = 4u + G.m1;
     for (;;) {
-        uint64_t t = now + 4u * k;
+        uint64_t t = now + nop * k;
         if (t >= m->event_cycle)
             sms_catch_up(m, t);
-        bool irq = m->system == SMS_SYSTEM_CV ? false : m->system == SMS_SYSTEM_SG ? m->tms.irq_level : m->vdp.irq_level;
+        bool irq = m->system == SMS_SYSTEM_CV ? false : sms_system_tms(m->system) ? m->tms.irq_level : m->vdp.irq_level;
         if (G.stop || m->nmi || (iff1 && irq))
             break;
         uint64_t e = m->event_cycle;
-        k = e <= t ? k + 1 : (e - now + 3u) / 4u;
+        k = e <= t ? k + 1 : (e - now + nop - 1u) / nop;
     }
-    c->time.budget -= (int64_t)(4u * k);
+    c->time.budget -= (int64_t)(nop * k);
     return (uint8_t)((r & 0x80u) | ((r + k) & 0x7Fu));
 }
 
@@ -613,15 +690,43 @@ static int add_rom(const rl_sms_rom_unit *u)
     return 0;
 }
 
+static int add_cart(const rl_sms_cart_unit *u)
+{
+    unsigned c = u->cart;
+    if (!is_msx() || c > 1 || u->half > 7 || u->bank >= MSX_UNITS)
+        return -1;
+    if (!G.cart[c]) {
+        G.cart[c] = calloc((size_t)MSX_UNITS * 8u, sizeof(rl_fn *));
+        if (!G.cart[c])
+            return -1;
+        G.cart_units[c] = MSX_UNITS;
+    }
+    rl_fn **t = &G.cart[c][u->bank * 8u + u->half];
+    if (!*t && !(*t = calloc(MSX_UNIT, sizeof(rl_fn))))
+        return -1;
+    uint32_t base = u->half * MSX_UNIT;
+    for (uint32_t i = 0; i < u->unit->fn_count; i++) {
+        const rl_fn_entry *e = &u->unit->fns[i];
+        uint64_t n = (e->flags & RL_FN_RANGE) ? e->guest_size : 1;
+        for (uint64_t j = 0; j < n; j++) {
+            uint64_t a = e->guest_addr + j;
+            if (a >= base && a < base + MSX_UNIT && !(*t)[a - base])
+                (*t)[a - base] = e->fn;
+        }
+    }
+    return 0;
+}
+
 static int add_bios(const rl_unit *u)
 {
-    G.bios = calloc(CV_BIOS, sizeof(rl_fn));
+    const uint32_t size = is_msx() ? MSX_BIOS : CV_BIOS;
+    G.bios = calloc(size, sizeof(rl_fn));
     if (!G.bios)
         return -1;
     for (uint32_t i = 0; i < u->fn_count; i++) {
         const rl_fn_entry *e = &u->fns[i];
         uint64_t n = (e->flags & RL_FN_RANGE) ? e->guest_size : 1;
-        for (uint64_t j = 0; j < n && e->guest_addr + j < CV_BIOS; j++)
+        for (uint64_t j = 0; j < n && e->guest_addr + j < size; j++)
             if (!G.bios[e->guest_addr + j])
                 G.bios[e->guest_addr + j] = e->fn;
     }
@@ -640,7 +745,7 @@ static int add_ram(ram_index *x, const rl_sms_ram_group *g)
         uint64_t n = (e->flags & RL_FN_RANGE) ? e->guest_size : 1;
         for (uint64_t j = 0; j < n; j++) {
             uint64_t a = e->guest_addr + j;
-            if (a >= lo && a <= 0xFFFF && in_ram((uint16_t)a) && !x->fns[a - lo])
+            if (a >= lo && ram_addr((uint32_t)a) && !x->fns[a - lo])
                 x->fns[a - lo] = e->fn;
         }
     }
@@ -668,6 +773,11 @@ static void release(void)
         for (uint32_t s = 0; s < 4; s++)
             free(G.rom[b][s]);
     free(G.bios);
+    for (unsigned c = 0; c < 2; c++) {
+        for (uint32_t k = 0; G.cart[c] && k < G.cart_units[c] * 8u; k++)
+            free(G.cart[c][k]);
+        free(G.cart[c]);
+    }
     for (uint32_t k = 0; k < G.ram_count; k++)
         free(G.ram[k].fns);
     free(G.ram);
@@ -721,6 +831,8 @@ int sms_run_saved(const rl_sms_program *p, const uint32_t *inputs, size_t input_
     G.ram_log = g_ram_log;
     sms_config cfg = {
         .system = p->system, .region = p->region, .mapper = p->mapper, .bios = p->bios, .bios_len = p->bios_len};
+    cfg.msx.no_m1_wait = p->system == SMS_SYSTEM_MSX1 && !p->m1_extra;
+    G.m1 = p->system == SMS_SYSTEM_MSX1 ? p->m1_extra : 0;
     if (sms_init(&G.m, &cfg, p->rom, p->rom_len) != 0)
         return 1;
     G.m.inputs = inputs;
@@ -765,6 +877,9 @@ int sms_run_saved(const rl_sms_program *p, const uint32_t *inputs, size_t input_
         goto fail;
     if (p->bios_unit && add_bios(p->bios_unit) != 0)
         goto fail;
+    for (uint32_t k = 0; p->system == SMS_SYSTEM_MSX1 && k < p->cart_count; k++)
+        if (p->carts[k].unit && add_cart(&p->carts[k]) != 0)
+            goto fail;
     struct rl_thread *t = rl_thread_alloc();
     if (!t)
         goto fail;

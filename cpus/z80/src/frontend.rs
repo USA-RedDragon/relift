@@ -23,6 +23,8 @@ pub struct Z80 {
     /// Whether operand bytes are read when the instruction runs
     /// ([`Options::live_operands`]).
     pub live_operands: bool,
+    /// Wait T-states in every M1 cycle ([`Options::m1_extra`]).
+    pub m1_extra: u8,
 }
 
 impl Z80 {
@@ -32,6 +34,7 @@ impl Z80 {
             map,
             sync: SyncPolicy::default(),
             live_operands: false,
+            m1_extra: 0,
         }
     }
 }
@@ -58,6 +61,7 @@ impl Frontend for Z80 {
             map: self.map.clone(),
             sync: self.sync,
             live_operands: self.live_operands,
+            m1_extra: self.m1_extra,
         };
         lift_bytes(bytes, pc, &opts)
             .map(|l| l.block)

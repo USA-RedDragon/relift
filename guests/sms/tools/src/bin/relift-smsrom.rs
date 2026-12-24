@@ -106,6 +106,7 @@ fn src_json(src: &CodeSrc) -> Value {
         CodeSrc::Ram { bytes } => json!({ "ram": hex(bytes) }),
         CodeSrc::Bios => json!({ "bios": true }),
         CodeSrc::Open => json!({ "open": true }),
+        CodeSrc::Cart { unit } => json!({ "cart_unit": unit }),
     }
 }
 
@@ -181,6 +182,7 @@ fn print_report(r: &Report) -> Result<(), BoxError> {
             CodeSrc::Ram { bytes } => format!("ram {}", hex(bytes)),
             CodeSrc::Bios => "bios".into(),
             CodeSrc::Open => "open bus".into(),
+            CodeSrc::Cart { unit } => format!("cart unit {unit}"),
         };
         let kinds: Vec<&str> = k.iter().map(|k| k.name()).collect();
         writeln!(out, "  ${:04X} {src}: {}", l.addr, kinds.join(", "))?;
@@ -225,6 +227,7 @@ fn lift(
                 CodeSrc::Ram { bytes } => LiftSrc::Ram { bytes },
                 CodeSrc::Bios => LiftSrc::Bios,
                 CodeSrc::Open => LiftSrc::OpenBus,
+                CodeSrc::Cart { unit } => LiftSrc::Cart { cart: 0, unit },
             };
             code.instructions.insert(Loc { addr: at.addr, src }, len);
         }

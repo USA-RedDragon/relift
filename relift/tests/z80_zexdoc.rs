@@ -250,6 +250,7 @@ fn zexdoc_passes_as_emitted_c() {
         map: IoMap::memory(),
         sync: SyncPolicy::default(),
         live_operands: false,
+        m1_extra: 0,
     };
     let external = |a: u64| matches!(a, BDOS | IUT | MASK_AND);
     let started = std::time::Instant::now();

@@ -11,6 +11,7 @@ pub(crate) struct Mem {
     pub lo: u16,
     pub hi: u16,
     pub mask: u16,
+    pub msx: bool,
 }
 
 impl Mem {
@@ -18,11 +19,19 @@ impl Mem {
         lo: RAM,
         hi: 0xFFFF,
         mask: 0x1FFF,
+        msx: false,
     };
     pub(crate) const CV: Mem = Mem {
         lo: 0x6000,
         hi: 0x7FFF,
         mask: 0x3FF,
+        msx: false,
+    };
+    pub(crate) const MSX: Mem = Mem {
+        lo: 0x0000,
+        hi: 0xFFFF,
+        mask: 0xFFFF,
+        msx: true,
     };
 
     pub(crate) fn holds(self, a: u16) -> bool {
@@ -30,7 +39,7 @@ impl Mem {
     }
 
     pub(crate) fn cell(self, a: u16) -> u16 {
-        RAM | (a & self.mask)
+        if self.msx { a } else { RAM | (a & self.mask) }
     }
 }
 
@@ -45,7 +54,7 @@ pub(crate) struct State {
     pub pc: u16,
     pub regs: Vec<Abs>,
     pub ram: Ram,
-    pub banks: [Abs; 3],
+    pub banks: [Abs; 4],
     pub ctl: Abs,
     pub calls: Vec<Frame>,
     pub irq: bool,
@@ -62,10 +71,10 @@ pub(crate) const TAG_LIFE: u16 = 12;
 impl State {
     #[cfg(test)]
     pub(crate) fn reset(banks: [u32; 3]) -> State {
-        State::reset_in(banks, Mem::SEGA)
+        State::reset_in([banks[0], banks[1], banks[2], 0], 0, Mem::SEGA)
     }
 
-    pub(crate) fn reset_in(banks: [u32; 3], mem: Mem) -> State {
+    pub(crate) fn reset_in(banks: [u32; 4], ctl: u32, mem: Mem) -> State {
         let mut regs = vec![Abs::T; regs::DECLS.len()];
         for r in [regs::IFF1, regs::IFF2, regs::IM, regs::EIDELAY] {
             regs[r.index()] = Abs::K(0);
@@ -73,9 +82,9 @@ impl State {
         State {
             pc: 0,
             regs,
-            ram: Ram::default(),
+            ram: if mem.msx { Ram::full() } else { Ram::default() },
             banks: banks.map(Abs::K),
-            ctl: Abs::K(0),
+            ctl: Abs::K(ctl),
             calls: Vec::new(),
             irq: false,
             irq_sp: None,
@@ -87,6 +96,21 @@ impl State {
 
     pub(crate) fn ram_cell(&self, a: u16) -> u16 {
         self.mem.cell(a)
+    }
+
+    /// The MSX1 primary slot page `a` is in, when port 0xA8 is known.
+    pub(crate) fn msx_slot(&self, a: u16) -> Option<u32> {
+        self.ctl.k().map(|c| (c >> (2 * u32::from(a >> 14))) & 3)
+    }
+
+    /// Whether a byte at `a` is work RAM now: on the MSX1, when page `a`
+    /// shows slot 3.
+    pub(crate) fn in_ram(&self, a: u16) -> bool {
+        if self.mem.msx {
+            self.msx_slot(a) == Some(3)
+        } else {
+            self.mem.holds(a)
+        }
     }
 
     pub(crate) fn reg(&self, r: relift_ir::Reg) -> &Abs {
@@ -123,6 +147,7 @@ impl State {
                 rep(&self.banks[0]),
                 rep(&self.banks[1]),
                 rep(&self.banks[2]),
+                rep(&self.banks[3]),
             ],
             ctl: rep(&self.ctl),
             sp: rep(self.reg(regs::SP)),
@@ -145,7 +170,7 @@ impl State {
             pc: self.pc,
             regs,
             ram,
-            banks: [0, 1, 2].map(|i| self.banks[i].widen(&o.banks[i])),
+            banks: [0, 1, 2, 3].map(|i| self.banks[i].widen(&o.banks[i])),
             ctl: self.ctl.widen(&o.ctl),
             calls: self.calls.clone(),
             irq: self.irq,
@@ -169,7 +194,7 @@ impl State {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Key {
     pub pc: u16,
-    pub banks: [u32; 3],
+    pub banks: [u32; 4],
     pub ctl: u32,
     pub sp: u32,
     pub calls: Vec<u16>,

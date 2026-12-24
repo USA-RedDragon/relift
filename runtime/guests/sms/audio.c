@@ -10,6 +10,8 @@
 
 #define PSG_SCALE 16384.0
 #define DC_KEEP 32604
+/** @brief The middle of the AY's scaled channel sum (3 * 0xFF0 * 4 / 3, halved). */
+#define AY_MID 8160
 
 void sms_audio_init(sms_audio *a, const sms *m, uint32_t rate)
 {
@@ -17,7 +19,7 @@ void sms_audio_init(sms_audio *a, const sms *m, uint32_t rate)
     a->rate = rate ? rate : SMS_AUDIO_RATE;
     a->clock_hz_numerator = sms_cpu_hz_numerator(m->region);
     a->clock_hz_denominator = sms_hz_denominator(m->region);
-    a->psg_n = m->psg.s.samples - m->psg.count;
+    a->psg_n = m->system == SMS_SYSTEM_MSX1 ? m->msx.ay.s.samples - m->msx.ay.count : m->psg.s.samples - m->psg.count;
     a->fm_n = m->fm_chip.s.samples - m->fm_chip.count;
 }
 
@@ -58,13 +60,18 @@ static void emit(sms_audio *a, const sms *m, int16_t *out)
 
 size_t sms_audio_take(sms_audio *a, sms *m, uint64_t now, int16_t *out, size_t max)
 {
-    sms_psg_catch_up(&m->psg, now);
+    bool ay = m->system == SMS_SYSTEM_MSX1;
+    if (ay)
+        sms_ay_catch_up(&m->msx.ay, now);
+    else
+        sms_psg_catch_up(&m->psg, now);
     if (m->fm)
         sms_ym2413_catch_up(&m->fm_chip, now);
     size_t made = 0;
     for (;;) {
         if (a->psg_at == a->psg_len) {
-            a->psg_len = sms_psg_drain(&m->psg, a->psg_held, SMS_AUDIO_HELD);
+            a->psg_len = ay ? sms_ay_drain(&m->msx.ay, a->ay_held, SMS_AUDIO_HELD) :
+                              sms_psg_drain(&m->psg, a->psg_held, SMS_AUDIO_HELD);
             a->psg_at = 0;
         }
         if (m->fm && a->fm_at == a->fm_len) {
@@ -84,7 +91,14 @@ size_t sms_audio_take(sms_audio *a, sms *m, uint64_t now, int16_t *out, size_t m
         }
         if (t == UINT64_MAX)
             break;
-        if (tp <= tf) {
+        if (tp <= tf && ay) {
+            int32_t v = (int32_t)a->ay_held[a->psg_at++].mix * 4 / 3 - AY_MID;
+            a->psg_l = a->psg_r = v;
+            a->psg_sum_l += v;
+            a->psg_sum_r += v;
+            a->psg_count++;
+            a->psg_n++;
+        } else if (tp <= tf) {
             const sms_psg_sample *p = &a->psg_held[a->psg_at++];
             a->psg_l = (int32_t)(p->left * PSG_SCALE);
             a->psg_r = (int32_t)(p->right * PSG_SCALE);

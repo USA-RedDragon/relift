@@ -42,6 +42,14 @@ typedef struct rl_sms_rom_unit {
     const rl_unit *unit;
 } rl_sms_rom_unit;
 
+/** @brief Code lifted from one 8 KiB unit of an MSX cartridge as the 8 KiB half (0 to 7) of the address space shows it. */
+typedef struct rl_sms_cart_unit {
+    uint32_t bank;
+    uint8_t cart;
+    uint8_t half;
+    const rl_unit *unit;
+} rl_sms_cart_unit;
+
 /** @brief What program.c gives rl_sms_main. */
 typedef struct rl_sms_program {
     const uint8_t *rom;
@@ -61,10 +69,15 @@ typedef struct rl_sms_program {
     const rl_unit *open;
     /** @brief Optional hook-only bundled mod table. */
     const rl_mods *mods;
-    /** @brief The ColecoVision BIOS image the code was lifted from, its length and its unit; NULL, 0, NULL elsewhere. */
+    /** @brief The BIOS image the code was lifted from (ColecoVision, MSX1), its length and its unit; NULL, 0, NULL elsewhere. */
     const uint8_t *bios;
     size_t bios_len;
     const rl_unit *bios_unit;
+    /** @brief The MSX1's cartridge units; NULL and 0 elsewhere. */
+    const rl_sms_cart_unit *carts;
+    uint32_t cart_count;
+    /** @brief The wait T-states per M1 cycle the code was lifted with (MSX1: 1 like the hardware, 0 like ares). */
+    uint8_t m1_extra;
 } rl_sms_program;
 
 /** @brief Counters of a run. */

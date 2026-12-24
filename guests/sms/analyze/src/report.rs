@@ -6,6 +6,7 @@ pub enum CodeSrc {
     Ram { bytes: Vec<u8> },
     Bios,
     Open,
+    Cart { unit: u32 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -19,7 +20,7 @@ impl Loc {
     pub fn rom_offset(&self) -> Option<u32> {
         match self.src {
             CodeSrc::Rom { bank } => Some(bank * 0x4000 + u32::from(self.addr & 0x3FFF)),
-            CodeSrc::Ram { .. } | CodeSrc::Bios | CodeSrc::Open => None,
+            CodeSrc::Ram { .. } | CodeSrc::Bios | CodeSrc::Open | CodeSrc::Cart { .. } => None,
         }
     }
 
@@ -86,7 +87,7 @@ impl Report {
             .keys()
             .filter_map(|l| match l.src {
                 CodeSrc::Rom { bank } => Some((bank, l.slot())),
-                CodeSrc::Ram { .. } | CodeSrc::Bios | CodeSrc::Open => None,
+                CodeSrc::Ram { .. } | CodeSrc::Bios | CodeSrc::Open | CodeSrc::Cart { .. } => None,
             })
             .collect()
     }

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use relift_cpu_z80::regs;
+use relift_cpu_z80::{PORT_IN, PORT_OUT, regs};
 use relift_ir::{BinOp, Block, Endian, Flow, Next, Op, Reg, Width};
 
 use crate::image::{Byte, Image, MapperReg};
@@ -113,7 +113,7 @@ fn is_flag(r: Reg) -> bool {
 pub(crate) fn read_cell(st: &State, facts: &Facts, c: u16, reads: &mut Vec<u16>) -> Abs {
     let live = st
         .sp()
-        .is_some_and(|sp| st.mem.holds(sp) && c >= st.ram_cell(sp));
+        .is_some_and(|sp| st.in_ram(sp) && c >= st.ram_cell(sp));
     let exposed = !st.irq && !(live && st.ram.contains_key(c));
     let irq = exposed.then(|| facts.irq_cells.get(&c)).flatten();
     match st.ram.get(c) {
@@ -468,10 +468,10 @@ fn run_once(img: &Image<'_>, facts: &Facts, block: &Block, st: &State) -> Result
                                 leaves: x.leaves,
                                 direct: false,
                             };
-                            if bv.a == Abs::B && img.mapper_write(at).is_some() {
+                            if bv.a == Abs::B && img.mapper_write(&out, at).is_some() {
                                 dead = true;
                             }
-                            let bv = if bv.a.is_set() && img.mapper_write(at).is_some() {
+                            let bv = if bv.a.is_set() && img.mapper_write(&out, at).is_some() {
                                 match fork_on(&bv, &out) {
                                     Some(need) => return Err(need),
                                     None => V { a: Abs::T, ..bv },
@@ -480,7 +480,7 @@ fn run_once(img: &Image<'_>, facts: &Facts, block: &Block, st: &State) -> Result
                                 bv
                             };
                             store_byte(img, &mut out, at, &bv, &mut stores);
-                            if out.mem.holds(at) {
+                            if out.in_ram(at) {
                                 let c = out.ram_cell(at);
                                 if let Some((pc, pa)) = &last_store
                                     && c == pc.wrapping_add(1)
@@ -505,6 +505,27 @@ fn run_once(img: &Image<'_>, facts: &Facts, block: &Block, st: &State) -> Result
                     Abs::B => dead = true,
                 }
                 k(Abs::T)
+            }
+            Op::Intrinsic(call) if img.is_msx() && matches!(call.name, PORT_IN | PORT_OUT) => {
+                let port = call
+                    .args
+                    .first()
+                    .map(|x| val::extract(&get(x).a, 0, Width::W8));
+                let slots = port.as_ref().and_then(Abs::k) == Some(0xA8);
+                match (call.name, slots, call.args.get(1)) {
+                    (PORT_OUT, true, Some(x)) => {
+                        let x = get(x).clone();
+                        if x.a.is_set()
+                            && let Some(need) = fork_on(&x, &out)
+                        {
+                            return Err(need);
+                        }
+                        out.ctl = if x.a.k().is_some() { x.a } else { Abs::T };
+                        k(Abs::T)
+                    }
+                    (PORT_IN, true, _) => k(out.ctl.clone()),
+                    _ => k(Abs::T),
+                }
             }
             _ => k(Abs::T),
         };
@@ -608,6 +629,7 @@ fn load(
         let at = a.wrapping_add(i as u16);
         let b = match img.locate(st, at) {
             Byte::Rom(off) => Abs::K(u32::from(img.rom_byte(off))),
+            Byte::Cart(off) => Abs::K(u32::from(img.cart_byte(off))),
             Byte::Bios(off) => Abs::K(u32::from(img.bios_byte(off))),
             Byte::Value(v) => Abs::K(u32::from(v)),
             Byte::Ram(c) => {
@@ -680,13 +702,13 @@ fn word_values(facts: &Facts, lo: u16, st: &State) -> Option<Vec<u32>> {
 }
 
 fn store_byte(img: &Image<'_>, st: &mut State, at: u16, v: &V, stores: &mut Vec<(u16, Abs, bool)>) {
-    if let Some(reg) = img.mapper_write(at) {
+    if let Some(reg) = img.mapper_write(st, at) {
         match reg {
             MapperReg::Bank(s) => st.banks[s] = v.a.clone(),
             MapperReg::Control => st.ctl = v.a.clone(),
         }
     }
-    if st.mem.holds(at) {
+    if st.in_ram(at) {
         let c = st.ram_cell(at);
         st.ram.insert(c, v.a.clone());
         if v.a != Abs::B {
