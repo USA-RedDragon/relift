@@ -25,6 +25,8 @@
 
 /** @brief The return address a thread entry gets: its return ends the thread. */
 #define THREAD_RET 0u
+/** @brief How deep callbacks nest: a CB wait inside a callback runs callbacks, one inside that does not. */
+#define CB_DEPTH 2u
 /** @brief The return address a callback gets. */
 #define CB_RET 0x08000010u
 /** @brief The user partition. */
@@ -181,6 +183,7 @@ static void expire(rl_psp *m)
         rl_psp_thread *t = first_timeout(m);
         if (!t || t->deadline > m->now)
             return;
+        m->timer_woke = true;
         end_wait(m, t, t->wait_type == PSP_WAIT_DELAY ? 0 : (int32_t)PSP_WAIT_TIMEOUT);
         left_queue(m, t->wait_type, t->wait_id);
     }
@@ -246,6 +249,7 @@ static void run_alarms(rl_psp *m)
         memcpy(c, keep, sizeof keep);
         c->ll_bit = 0;
         m->in_intr = false;
+        m->timer_woke = true;
         m->now += ALARM_EXIT;
         rl_psp_obj *o = obj(m, uid, PSP_OBJ_ALARM);
         if (o && again) {
@@ -361,7 +365,10 @@ void rl_psp_enter(rl_psp *m)
 {
     rl_psp_account(m);
     run_alarms(m);
-    preempt(m);
+    if (m->timer_woke && !m->dispatch_off && !m->intr_off && !m->in_intr) {
+        m->timer_woke = false;
+        reschedule(m);
+    }
 }
 
 int rl_psp_sync(rl_ctx *c, uint8_t *mem, uint64_t next)
@@ -399,6 +406,40 @@ static int run_callbacks(rl_psp *m, rl_ctx *c, rl_psp_thread *t);
 /** @brief A timeout this short times out at once when no other thread can run. */
 #define WAIT_TIMEOUT_AT_ONCE 1u
 
+/** @brief The state of a thread's wait, kept while a callback the wait runs waits itself. */
+typedef struct outer_wait {
+    uint32_t type, id, wa, wb, wc;
+    bool waiting, woken, cb_wait, cb_due, nested;
+    int32_t result;
+    uint64_t seq, deadline;
+} outer_wait;
+
+static outer_wait save_wait(rl_psp_thread *t)
+{
+    outer_wait w = {t->wait_type, t->wait_id, t->wa,         t->wb,      t->wc,      t->waiting, t->woken,
+                    t->cb_wait,   t->cb_due,  t->in_callback && (t->waiting || t->woken), t->wait_result,
+                    t->wait_seq,  t->deadline};
+    return w;
+}
+
+static void restore_wait(rl_psp_thread *t, const outer_wait *w)
+{
+    if (!w->nested)
+        return;
+    t->wait_type = w->type;
+    t->wait_id = w->id;
+    t->wa = w->wa;
+    t->wb = w->wb;
+    t->wc = w->wc;
+    t->waiting = w->waiting;
+    t->woken = w->woken;
+    t->cb_wait = w->cb_wait;
+    t->cb_due = w->cb_due;
+    t->wait_result = w->result;
+    t->wait_seq = w->seq;
+    t->deadline = w->deadline;
+}
+
 /**
  * @brief The current thread waits until end_wait ends the wait or its
  * timeout passes; a CB wait runs the thread's notified callbacks meanwhile.
@@ -414,11 +455,12 @@ static int32_t wait_on(rl_psp *m, rl_ctx *c, uint32_t type, uint32_t id, uint32_
 {
     rl_psp_thread *t = m->cur;
     if (timeout_va && rl_psp_rd32(m, timeout_va) <= WAIT_TIMEOUT_AT_ONCE && !best_ready(m)) {
-        if (cb && !t->in_callback)
+        if (cb && t->in_callback < CB_DEPTH)
             run_callbacks(m, c, t);
         rl_psp_tick(m, 1);
         return (int32_t)PSP_WAIT_TIMEOUT;
     }
+    outer_wait outer = save_wait(t);
     t->wait_type = type;
     t->wait_id = id;
     t->waiting = true;
@@ -431,9 +473,12 @@ static int32_t wait_on(rl_psp *m, rl_ctx *c, uint32_t type, uint32_t id, uint32_
         uint32_t us = rl_psp_rd32(m, timeout_va);
         t->deadline = deadline = m->now + (us > WAIT_TIMEOUT_MIN ? us : WAIT_TIMEOUT_MIN) + WAIT_TIMEOUT_COST;
     }
+    t->cb_due = true;
     for (;;) {
-        if (cb && !t->in_callback)
+        if (cb && t->in_callback < CB_DEPTH && t->cb_due) {
+            t->cb_due = false;
             run_callbacks(m, c, t);
+        }
         if (t->woken)
             break;
         t->status = (t->status & PSP_SUSPENDED) ? (PSP_WAITING | PSP_SUSPENDED) : PSP_WAITING;
@@ -444,11 +489,13 @@ static int32_t wait_on(rl_psp *m, rl_ctx *c, uint32_t type, uint32_t id, uint32_
         uint64_t left = deadline > m->now ? deadline - m->now : 0;
         rl_psp_wr32(m, timeout_va, t->wait_result == (int32_t)PSP_WAIT_TIMEOUT ? 0 : left < us ? (uint32_t)left : us);
     }
+    int32_t result = t->wait_result;
     t->wait_type = PSP_WAIT_NONE;
     t->wait_id = 0;
     t->cb_wait = false;
     t->woken = false;
-    return t->wait_result;
+    restore_wait(t, &outer);
+    return result;
 }
 
 static uint32_t waiters(rl_psp *m, uint32_t type, uint32_t id)
@@ -501,13 +548,19 @@ static _Noreturn void stopped(rl_ctx *c)
     rl_stop("psp", "a thread stopped (pending kind %u at 0x%08llx)", p->kind, (unsigned long long)p->pc);
 }
 
+/** @brief Runs t's notified callbacks, the oldest first, as a CB wait does. Returns how many ran. */
 static int run_callbacks(rl_psp *m, rl_ctx *c, rl_psp_thread *t)
 {
     int ran = 0;
-    for (unsigned i = 0; i < RL_PSP_OBJECTS; i++) {
-        rl_psp_obj *o = &m->objs[i];
-        if (o->kind != PSP_OBJ_CALLBACK || o->owner != t->uid || o->notify_count <= 0)
-            continue;
+    for (;;) {
+        rl_psp_obj *o = NULL;
+        for (unsigned i = 0; i < RL_PSP_OBJECTS; i++) {
+            rl_psp_obj *x = &m->objs[i];
+            if (x->kind == PSP_OBJ_CALLBACK && x->owner == t->uid && x->notify_count > 0 && (!o || x->uid < o->uid))
+                o = x;
+        }
+        if (!o)
+            break;
         uint32_t keep[offsetof(rl_ctx, pc) / 4];
         memcpy(keep, c, sizeof keep);
         uint32_t count = (uint32_t)o->notify_count, arg = o->arg, uid = o->uid;
@@ -519,9 +572,9 @@ static int run_callbacks(rl_psp *m, rl_ctx *c, rl_psp_thread *t)
         c->r[29] = ((keep[29] - 0x200u) & ~15u);
         c->r[31] = CB_RET;
         c->ll_bit = 0;
-        t->in_callback = true;
+        t->in_callback++;
         uint64_t r = rl_allegrex_call_guest(c, m->mem, o->fn, CB_RET);
-        t->in_callback = false;
+        t->in_callback--;
         if (r != RL_OK)
             stopped(c);
         uint32_t v0 = c->r[2];
@@ -1398,23 +1451,29 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
                 run_callbacks(m, c, me);
             RET(0);
         }
+        outer_wait outer = save_wait(me);
         me->waiting = true;
         me->woken = false;
         me->wait_type = PSP_WAIT_DELAY;
         me->wait_id = 0;
         me->cb_wait = cb;
         me->deadline = m->now + (us > DELAY_MIN ? us : DELAY_MIN) + DELAY_COST;
+        me->cb_due = true;
         for (;;) {
-            if (cb && !me->in_callback)
+            if (cb && me->in_callback < CB_DEPTH && me->cb_due) {
+                me->cb_due = false;
                 run_callbacks(m, c, me);
+            }
             if (me->woken)
                 break;
             me->status = PSP_WAITING;
             reschedule(m);
         }
+        int32_t result = me->wait_result;
         me->wait_type = PSP_WAIT_NONE;
         me->woken = false;
-        RET(me->wait_result);
+        restore_wait(me, &outer);
+        RET(result);
     }
     case RL_PSP_HLE_SLEEP_THREAD:
     case RL_PSP_HLE_SLEEP_THREAD_CB: {
@@ -1685,9 +1744,14 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
     }
     case RL_PSP_HLE_LOCK_MUTEX:
     case RL_PSP_HLE_LOCK_MUTEX_CB:
-    case RL_PSP_HLE_TRY_LOCK_MUTEX:
-        RET(mutex_lock(m, c, obj(m, a0, PSP_OBJ_MUTEX), (int32_t)a1, false,
-                       id == RL_PSP_HLE_TRY_LOCK_MUTEX ? 0 : id == RL_PSP_HLE_LOCK_MUTEX_CB ? 2 : 1, a2));
+    case RL_PSP_HLE_TRY_LOCK_MUTEX: {
+        uint64_t waits = m->wait_seq;
+        int32_t r = mutex_lock(m, c, obj(m, a0, PSP_OBJ_MUTEX), (int32_t)a1, false,
+                               id == RL_PSP_HLE_TRY_LOCK_MUTEX ? 0 : id == RL_PSP_HLE_LOCK_MUTEX_CB ? 2 : 1, a2);
+        if (id == RL_PSP_HLE_LOCK_MUTEX_CB && waits == m->wait_seq && me->in_callback < CB_DEPTH)
+            run_callbacks(m, c, me);
+        RET(r);
+    }
     case RL_PSP_HLE_TRY_LOCK_LW_MUTEX: {
         int32_t r = lw_lock(m, c, a0, (int32_t)a1, 0, 0);
         RET(r ? PSP_MUTEX_LOCKED : 0);
@@ -1766,6 +1830,8 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
     case RL_PSP_HLE_CREATE_CALLBACK: {
         if (!a0)
             RET(PSP_ERROR);
+        if (a1 & 0x80000000u)
+            RET(PSP_ILLEGAL_ADDR);
         rl_psp_obj *o = new_obj(m, PSP_OBJ_CALLBACK);
         if (!o)
             RET(PSP_NO_MEMORY);
@@ -1790,7 +1856,9 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
         o->arg = a1;
         rl_psp_ret(c, 0);
         rl_psp_thread *t = thread(m, o->owner);
-        if (t && t != me && t->waiting && t->cb_wait && !t->in_callback && t->status == PSP_WAITING) {
+        if (t && t->waiting && t->cb_wait)
+            t->cb_due = true;
+        if (t && t != me && t->waiting && t->cb_wait && t->in_callback < CB_DEPTH && t->status == PSP_WAITING) {
             make_ready(m, t, false);
             preempt(m);
         }
@@ -1812,7 +1880,7 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
     }
     case RL_PSP_HLE_CHECK_CALLBACK:
         if (me->in_callback)
-            RET(0);
+            RET(PSP_ILLEGAL_CONTEXT);
         RET(run_callbacks(m, c, me) ? 1 : 0);
     case RL_PSP_HLE_REFER_CALLBACK_STATUS: {
         rl_psp_obj *o = obj(m, a0, PSP_OBJ_CALLBACK);
@@ -1833,7 +1901,7 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
         snprintf(o->name, sizeof o->name, "SceThreadmanAlarm");
         o->fn = a1;
         o->common = a2;
-        o->len = us;
+        o->len = m->now + us;
         o->at = m->now + (us > ALARM_MIN ? us : ALARM_MIN) + ALARM_LATE;
         if (o->at < m->now)
             o->at = UINT64_MAX;

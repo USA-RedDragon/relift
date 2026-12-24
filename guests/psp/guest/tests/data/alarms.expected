@@ -11,7 +11,7 @@ alarm 0x000003e8: handler on time, main on time after it, uid ok
 handler returning 500, hits 0x00000003
 refer pending 0x00000000
   size 0x00000014
-  schedule 0x000001f4
+  schedule from the call, in 100 us 0x00000005
   handler is again 0x00000001
 cancel pending 0x00000000
 cancelled, hits 0x00000000

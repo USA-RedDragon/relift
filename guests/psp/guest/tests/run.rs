@@ -243,6 +243,11 @@ fn alarms_go_off_on_time_even_while_a_thread_spins_without_kernel_calls() {
 }
 
 #[test]
+fn callbacks_run_in_creation_order_and_nest_one_level() {
+    check("callbacks", None, 6);
+}
+
+#[test]
 fn files_read_list_and_write_on_the_mounted_tree() {
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("psprun-files-tree");
     let _ = std::fs::remove_dir_all(&root);

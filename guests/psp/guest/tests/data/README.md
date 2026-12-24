@@ -1,6 +1,6 @@
 # PSP test data
 
-`hello.c`, `kernel.c`, `files.c`, `timeouts.c` and `alarms.c` are relift's own fixtures (MIT, like the
+`hello.c`, `kernel.c`, `files.c`, `timeouts.c`, `alarms.c` and `callbacks.c` are relift's own fixtures (MIT, like the
 rest of relift). Each `.prx` is the build of its `.c`, a plain (unencrypted)
 relocatable module; each `.expected` is what it prints. `kernel` covers threads
 (priorities, start arguments, sleep and wakeup, delays, waiting for a thread's
@@ -15,7 +15,11 @@ microseconds, or at once for 0 or 1; `alarms` pins alarms (a handler on no
 thread that wakes the sleeping main thread about 41 microseconds past its
 time, never sooner than 215 after the call; a handler that returns a time
 going off again; cancel and refer) and the instruction clock: an alarm goes
-off on time while the main thread spins in a loop without kernel calls.
+off on time while the main thread spins in a loop without kernel calls;
+`callbacks` pins callbacks: a CB wait runs them in creation order, a CB wait
+inside a callback runs the ones notified meanwhile and the outer wait goes on,
+sceKernelCheckCallback in a callback is an illegal context, sceKernelLockMutexCB
+on a free mutex runs them, and a kernel address is no callback function.
 
 Toolchain: pspdev psp-gcc 15.2.0 with binutils 2.44 (Allegrex branch) and
 PSPSDK 6958d673dc3f (2026-12-03). With `PSPDEV` pointing at it and
@@ -29,10 +33,12 @@ psp-fixup-imports hello.elf
 psp-prxgen hello.elf hello.prx
 ```
 
-`kernel.prx`, `files.prx`, `timeouts.prx` and `alarms.prx` are built the same way with
+`kernel.prx`, `files.prx`, `timeouts.prx`, `alarms.prx` and `callbacks.prx` are built the same way with
 `-fno-builtin -fno-tree-loop-distribute-patterns` added (so the compiler emits
 no calls to the firmware's `strlen` or `memset`), with `kernel.c`, `files.c`,
-`timeouts.c` or `alarms.c` for `hello.c`.
+`timeouts.c`, `alarms.c` or `callbacks.c` for `hello.c`; `callbacks.prx` also
+links `threadman-imports.S` (the SDK's stub libraries have no mutex calls)
+after `callbacks.c`.
 
 SHA-256:
 
@@ -40,4 +46,5 @@ SHA-256:
 - `kernel.prx`: `aeab7ec65d006ee03af2817b0eb690502a519f7fb9275def92deada0a105d6d5`
 - `files.prx`: `d285ee0b11b10e906452e6d2eb1770a8fe96ae525b598030a2dbf12b6b1a499f`
 - `timeouts.prx`: `2585397bc50c02356d016a9f330385c13a25a7c5e25441fe1b94f529b6e2aec0`
-- `alarms.prx`: `b866177c98639d4459b77c29f16c1854310f559f38527b0002d7119a7cd76fe6`
+- `alarms.prx`: `0f17110d5d878cc74dd9d2387e59fc0bc1d050a3eb8d53f65df0841bfa0b6b45`
+- `callbacks.prx`: `0e2d65633fd1176bad8e0162d551c3ebdb9266f56794d330ddb8646bb1db83f2`

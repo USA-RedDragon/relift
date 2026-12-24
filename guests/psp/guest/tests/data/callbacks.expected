@@ -1,0 +1,14 @@
+callbacks fixture
+in creation order:
+  callback b
+  callback a
+nested:
+  check callback inside a callback 0x80020064
+  inner callback at depth 0x00000002
+  delay CB inside a callback 0x00000000
+  outer delay CB 0x00000000
+lock CB of a free mutex:
+  callback c
+  lock 0x00000000
+kernel address function 0x800200d3
+bye

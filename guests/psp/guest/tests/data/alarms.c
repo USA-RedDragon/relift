@@ -112,12 +112,13 @@ int module_start(SceSize args, void *argp)
     line("handler returning 500, hits", (unsigned)hits);
 
     hits = 0;
+    unsigned before = sceKernelGetSystemTimeLow();
     SceUID a = sceKernelSetAlarm(500, again, 0);
     SceKernelAlarmInfo info;
     info.size = sizeof info;
     line("refer pending", (unsigned)sceKernelReferAlarmStatus(a, &info));
     line("  size", (unsigned)info.size);
-    line("  schedule", (unsigned)info.schedule.low);
+    line("  schedule from the call, in 100 us", (info.schedule.low - before + 10) / 100);
     line("  handler is again", info.handler == again);
     line("cancel pending", (unsigned)sceKernelCancelAlarm(a));
     sceKernelDelayThread(2000);

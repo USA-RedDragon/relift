@@ -140,8 +140,10 @@ typedef struct rl_psp_thread {
     bool woken;
     /** @brief The wait runs callbacks. */
     bool cb_wait;
-    /** @brief Running a callback now. */
-    bool in_callback;
+    /** @brief How many callbacks of the thread run now, one inside another. */
+    uint32_t in_callback;
+    /** @brief A callback of the thread was notified while its CB wait had not ended: the wait runs it. */
+    bool cb_due;
     int32_t wait_result;
     /** @brief The virtual time the wait times out, 0 for none. */
     uint64_t deadline;
@@ -169,7 +171,7 @@ typedef struct rl_psp_obj {
     int32_t init, count, max;
     uint32_t owner, fn, common, arg, workarea;
     int32_t notify_count;
-    /** @brief An alarm's virtual time to go off, and the time it was set for (its schedule). */
+    /** @brief An alarm's virtual time to go off, and its schedule: the time it was set for, without the delays. */
     uint64_t at, len;
 } rl_psp_obj;
 
@@ -217,6 +219,8 @@ struct rl_psp {
     uint32_t intr_off;
     /** @brief An alarm handler runs: the kernel calls it makes switch no threads. */
     bool in_intr;
+    /** @brief A timeout or an alarm made a thread ready since the last dispatch the clock allowed. */
+    bool timer_woke;
     uint32_t sdk_version, compiler_version;
     rl_psp_file files[RL_PSP_FILES];
     /** @brief Device prefix ("ms0:") and host directory of each mount. */
@@ -264,7 +268,13 @@ _Noreturn void rl_psp_thread_end(rl_psp *m, int r);
 void rl_psp_account(rl_psp *m);
 /** @brief Gives the current thread's context the budget of instructions until the first timeout. */
 void rl_psp_arm(rl_psp *m);
-/** @brief At a kernel call: accounts the caller's instructions and lets a thread whose wait timed out preempt it. */
+/**
+ * @brief At a kernel call or a sync point: accounts the caller's
+ * instructions, runs the alarms that are due and, when a timeout or an alarm
+ * made a thread ready, lets it preempt the caller, as the timer interrupt's
+ * return does. A thread another call made ready waits for a call that
+ * dispatches.
+ */
 void rl_psp_enter(rl_psp *m);
 /** @brief Advances virtual time by us microseconds and wakes the waits that time out. */
 void rl_psp_tick(rl_psp *m, uint64_t us);
