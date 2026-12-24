@@ -403,18 +403,75 @@ fn traceback_tables(
     out
 }
 
+/// The entries that are data, not code: an address-taken or pointed-at
+/// entry whose words do not all lift (a word that happened to point at
+/// data, such as a jump table the TOC holds the address of, or the start of
+/// `.eh_frame` the startup code registers), and, until nothing changes, an
+/// entry whose words do not all lift that only such data entries branch or
+/// call to (a data word that decoded as a `bl`).
+fn data_entries(a: &Analysis) -> BTreeSet<u64> {
+    use relift_ir::Next;
+    let fails =
+        |f: &relift_analyze::Function| f.insts.values().any(|i| matches!(i, Insn::Failed(_)));
+    let mut out: BTreeSet<u64> = a
+        .functions
+        .values()
+        .filter(|f| {
+            matches!(
+                f.kind,
+                EntryKind::AddressTaken | EntryKind::Root(RootKind::Pointer)
+            ) && fails(f)
+        })
+        .map(|f| f.entry)
+        .collect();
+    let mut referrers: BTreeMap<u64, BTreeSet<u64>> = BTreeMap::new();
+    for f in a.functions.values() {
+        for i in f.insts.values() {
+            let Insn::Lifted(b) = i else { continue };
+            let targets = match b.exit.next {
+                Next::Const(t) => vec![t],
+                Next::Select {
+                    taken, not_taken, ..
+                } => vec![taken, not_taken],
+                Next::Dynamic(_) => Vec::new(),
+            };
+            for t in targets {
+                if t != f.entry && a.functions.contains_key(&t) {
+                    referrers.entry(t).or_default().insert(f.entry);
+                }
+            }
+        }
+    }
+    loop {
+        let more: Vec<u64> = a
+            .functions
+            .values()
+            .filter(|f| {
+                !out.contains(&f.entry)
+                    && !matches!(f.kind, EntryKind::Root(_))
+                    && fails(f)
+                    && referrers
+                        .get(&f.entry)
+                        .is_some_and(|r| r.iter().all(|e| out.contains(e)))
+            })
+            .map(|f| f.entry)
+            .collect();
+        if more.is_empty() {
+            return out;
+        }
+        out.extend(more);
+    }
+}
+
 fn emit(fe: &relift_cpu_ppc::Ppc, p: &Program, a: &Analysis) -> Lifted {
     let preserved = fe.preserved();
     let mut fns = Vec::new();
     let (mut lifted, mut data, mut tracebacks) = (0, 0, 0);
     let mut failed = Vec::new();
     let mut unresolved = Vec::new();
+    let not_code = data_entries(a);
     for f in a.functions.values() {
-        let not_code = matches!(
-            f.kind,
-            EntryKind::AddressTaken | EntryKind::Root(RootKind::Pointer)
-        ) && f.insts.values().any(|i| matches!(i, Insn::Failed(_)));
-        if not_code {
+        if not_code.contains(&f.entry) {
             data += 1;
             continue;
         }
