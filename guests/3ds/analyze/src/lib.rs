@@ -26,8 +26,6 @@
 //! main executable as overlays are on the DS: [`UnitId::Cro`] names them,
 //! and [`Platform::external`] is where their ranges will go.
 
-pub mod vfp;
-
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
@@ -530,10 +528,6 @@ impl Platform for Ctr<'_> {
 
     fn swi_number(&self, word: u32, _thumb: bool) -> u8 {
         (word & 0xFF) as u8
-    }
-
-    fn stand_in(&self, word: u32, thumb: bool) -> Option<u32> {
-        vfp::stand_in(word, thumb)
     }
 
     fn dma(&self, _d: &Dma) -> Option<(u32, u32, u32)> {

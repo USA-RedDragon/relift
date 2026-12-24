@@ -76,7 +76,7 @@ fn a_3dsx_lifts_to_c_with_svc_tls_and_exclusives() {
 }
 
 #[test]
-fn a_vfp_word_is_reported_and_stops_where_it_runs() {
+fn a_vfp_word_lifts_to_the_vfp_registers() {
     let mut c = code();
     c[3] = 0xEE10_3A10;
     c.push(0xEF00_0003);
@@ -88,15 +88,9 @@ fn a_vfp_word_is_reported_and_stops_where_it_runs() {
     });
     let units = import_3dsx(&x).expect("reads");
     let (text, lifted) = c_text(&units);
-    assert_eq!(lifted.unlifted.len(), 1, "{:?}", lifted.unlifted);
-    let u = &lifted.unlifted[0];
-    assert_eq!(u.at.addr, BASE + 0x0C);
-    assert!(
-        u.failure.message.starts_with("VFP"),
-        "{}",
-        u.failure.message
-    );
-    assert!(text.contains("rl_undefined(c, mem, UINT64_C(0x10000c), 0xee103a10u)"));
+    assert!(lifted.unlifted.is_empty(), "{:?}", lifted.unlifted);
+    assert!(text.contains("c->d[0]"), "VMOV r3, s0 reads d0");
+    assert!(!text.contains("rl_undefined("));
 }
 
 #[test]

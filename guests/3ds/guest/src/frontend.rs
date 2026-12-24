@@ -20,13 +20,20 @@
 //!   first half puts in LR;
 //! - the lifter's cycle counts and sync points are dropped: there is no
 //!   cycle-accurate clock;
-//! - VFPv2 instructions (coprocessors 10 and 11) do not lift yet: they are
-//!   reported as such and stop the program where they run.
+//! - VFPv2 (the VFP11, coprocessors 10 and 11) lifts like the rest: its
+//!   registers are `c->d[0..32]` (S2k and S2k+1 the halves of Dk) and FPSCR
+//!   is `c->fpscr_ctrl` (LEN, STRIDE, RMode, FZ, DN) and `c->fpscr_stat`
+//!   (NZCV and the cumulative bits); FPEXC goes to the runtime
+//!   (`rl_3ds_fpexc_read`, `rl_3ds_fpexc_write`), the square root to
+//!   `rl_3ds_fsqrt32` and `rl_3ds_fsqrt64` (round to nearest even on the bit
+//!   patterns). Blocks are lifted for scalar operation: a short-vector
+//!   operation run with FPSCR.LEN or STRIDE set stops the program with a
+//!   report (`rl_3ds_vfp_vector`).
 
 use std::collections::BTreeSet;
 
 use relift_cpu_arm32::decode::Profile;
-use relift_cpu_arm32::lift::{self, COND_FAIL, LiftError};
+use relift_cpu_arm32::lift::{self, COND_FAIL, LiftError, VFP_VECTOR};
 use relift_cpu_arm32::regs;
 use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure};
 use relift_ir::{
@@ -69,6 +76,10 @@ pub const CP_WRITE: &str = "arm.cp_write";
 pub const CP_READ64: &str = "arm.cp_read64";
 /// The lifter's intrinsic of MCRR: register key, value, condition.
 pub const CP_WRITE64: &str = "arm.cp_write64";
+/// The lifter's intrinsic of VMRS from FPEXC.
+pub const FPEXC_READ: &str = "arm.fpexc_read";
+/// The lifter's intrinsic of VMSR to FPEXC: value, condition.
+pub const FPEXC_WRITE: &str = "arm.fpexc_write";
 /// The intrinsic a TLS read becomes: the running thread's TLS pointer.
 pub const TLS: &str = "ctr.tls";
 
@@ -85,6 +96,8 @@ static INTRINSICS: &[IntrinsicSig] = &[
     sig(CP_WRITE, 3, false),
     sig(CP_READ64, 1, true),
     sig(CP_WRITE64, 3, false),
+    sig(FPEXC_READ, 0, true),
+    sig(FPEXC_WRITE, 2, false),
     sig(TLS, 0, true),
 ];
 
@@ -98,16 +111,11 @@ pub fn memory_map() -> IoMap {
     IoMap::memory()
 }
 
-/// Why the ARM word `word` does not lift: VFP words are named as such.
-fn failure(word: u32, thumb: bool, e: &LiftError) -> LiftFailure {
-    let message = if relift_3ds_analyze::vfp::is_vfp(word, thumb) {
-        format!("VFP (coprocessor 10/11) is not lifted yet: {e}")
-    } else {
-        e.to_string()
-    };
+/// Why the word `word` does not lift.
+fn failure(word: u32, e: &LiftError) -> LiftFailure {
     LiftFailure {
         insn: u64::from(word),
-        message,
+        message: e.to_string(),
     }
 }
 
@@ -177,7 +185,7 @@ impl Ctr {
     /// # Errors
     ///
     /// The address is outside the image, or the instruction does not lift
-    /// on ARMv6K (VFP among them, for now).
+    /// on ARMv6K.
     pub fn lift_at(
         &self,
         image: &[u8],
@@ -189,8 +197,7 @@ impl Ctr {
             insn: 0,
             message: format!("{pc:#010x} is outside the image"),
         })?;
-        let l =
-            lift::lift_for(word, pc, thumb, Profile::V6k).map_err(|e| failure(word, thumb, &e))?;
+        let l = lift::lift_for(word, pc, thumb, Profile::V6k).map_err(|e| failure(word, &e))?;
         let mut b = l.block;
         let len = if thumb { 2u64 } else { 4 };
         let fall = u64::from(pc) + len;
@@ -310,7 +317,10 @@ fn field(r: Reg) -> String {
         43 | 44 => format!("c->bank_irq[{}]", i - 43),
         45 | 46 => format!("c->bank_svc[{}]", i - 45),
         47 | 48 => format!("c->bank_abt[{}]", i - 47),
-        _ => format!("c->bank_und[{}]", i - 49),
+        49 | 50 => format!("c->bank_und[{}]", i - 49),
+        51..=82 => format!("c->d[{}]", i - 51),
+        83 => "c->fpscr_ctrl".into(),
+        _ => "c->fpscr_stat".into(),
     }
 }
 
@@ -320,7 +330,7 @@ impl Frontend for Ctr {
     }
 
     fn regs(&self) -> RegFile {
-        regs::regs()
+        regs::regs_v6k()
     }
 
     fn stack_pointer(&self) -> Option<Reg> {
@@ -368,6 +378,10 @@ impl Frontend for Ctr {
             (CP_WRITE64, [k, v, g]) => {
                 format!("rl_3ds_cp_write64(c, (uint32_t)({k}), (uint64_t)({v}), (unsigned)({g}))")
             }
+            (FPEXC_READ, []) => "rl_3ds_fpexc_read(c)".to_owned(),
+            (FPEXC_WRITE, [v, g]) => {
+                format!("rl_3ds_fpexc_write(c, (uint32_t)({v}), (unsigned)({g}))")
+            }
             (TLS, []) => "rl_3ds_tls(c)".to_owned(),
             _ => return None,
         })
@@ -396,15 +410,20 @@ impl Frontend for Ctr {
         Some("c->time")
     }
 
+    /// The VFP templates compute in integer IR but for the square root,
+    /// whose nearest-even host result they check and correct.
     fn fp(
         &self,
-        _op: FpOp,
+        op: FpOp,
         _from: Width,
-        _to: Width,
-        _args: &[String],
+        to: Width,
+        args: &[String],
         _reg: &dyn Fn(Reg) -> String,
     ) -> Option<String> {
-        None
+        match (op, to.bits(), args) {
+            (FpOp::Sqrt, w @ (32 | 64), [x]) => Some(format!("rl_3ds_fsqrt{w}({x})")),
+            _ => None,
+        }
     }
 
     fn crypto(&self, _op: CryptoOp, _arg: &str) -> Option<String> {
@@ -420,12 +439,17 @@ impl Frontend for Ctr {
     }
 
     fn guard_slow(&self, code: u32, pc: u64, insn: u64) -> Option<String> {
-        (code == COND_FAIL).then(|| {
-            format!(
+        match code {
+            COND_FAIL => Some(format!(
                 "rl_3ds_cond_fail(c, mem, UINT64_C({:#x}))",
                 pc + if insn & RAW_THUMB != 0 { 2 } else { 4 }
-            )
-        })
+            )),
+            VFP_VECTOR => Some(format!(
+                "rl_3ds_vfp_vector(c, mem, UINT64_C({pc:#x}), {:#x}u)",
+                insn as u32
+            )),
+            _ => None,
+        }
     }
 }
 
@@ -547,12 +571,51 @@ mod tests {
     }
 
     #[test]
-    fn vfp_words_are_reported_as_vfp() {
-        let e = Ctr::new()
-            .lift_at(&arm(&[0xEEE1_1A10]), BASE, BASE, false)
-            .expect_err("VFP does not lift yet");
-        assert!(e.message.starts_with("VFP"), "{}", e.message);
-        assert_eq!(e.insn, 0xEEE1_1A10);
+    fn vfp_lifts_with_its_registers_and_hooks() {
+        let fe = Ctr::new();
+        for w in [
+            0xEEE1_1A10u32,
+            0xEE30_0A01,
+            0xED2D_8B10,
+            0xEEB1_0AC1,
+            0xEEF1_FA10,
+        ] {
+            assert!(
+                fe.lift_at(&arm(&[w]), BASE, BASE, false).is_ok(),
+                "{w:#010x}"
+            );
+        }
+        assert_eq!(intrinsics(&lift_arm(0xEEF8_3A10)), [FPEXC_READ]);
+        assert_eq!(intrinsics(&lift_arm(0xEEE8_3A10)), [FPEXC_WRITE]);
+        assert_eq!(fe.home(regs::d(5)), Home::Field("c->d[5]".into()));
+        assert_eq!(
+            fe.home(regs::FPSCR_CTRL),
+            Home::Field("c->fpscr_ctrl".into())
+        );
+        assert_eq!(
+            fe.home(regs::FPSCR_STAT),
+            Home::Field("c->fpscr_stat".into())
+        );
+        let sqrt = fe.fp(FpOp::Sqrt, Width::W64, Width::W64, &["x".into()], &|_| {
+            String::new()
+        });
+        assert_eq!(sqrt.as_deref(), Some("rl_3ds_fsqrt64(x)"));
+    }
+
+    #[test]
+    fn a_vector_operation_stops_on_another_vector_mode() {
+        let b = lift_arm(0xEE34_4A06);
+        assert!(
+            b.insts
+                .iter()
+                .any(|i| matches!(i.op, Op::Guard(_, VFP_VECTOR)))
+        );
+        assert_eq!(
+            Ctr::new()
+                .guard_slow(VFP_VECTOR, 0x100, 0xEE34_4A06)
+                .as_deref(),
+            Some("rl_3ds_vfp_vector(c, mem, UINT64_C(0x100), 0xee344a06u)")
+        );
     }
 
     #[test]
@@ -595,7 +658,8 @@ mod tests {
             })
             .collect();
         assert_eq!(names[13], "c->r[13]");
-        assert_eq!(names.len(), 51);
+        assert_eq!(names.len(), 85);
+        assert_eq!(names[84], "c->fpscr_stat");
         assert!(names.iter().all(|n| !n.is_empty()));
     }
 }

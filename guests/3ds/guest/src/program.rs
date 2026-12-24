@@ -5,8 +5,7 @@
 //! of its text. The code set is mapped read-only and executable by the
 //! kernel, so a lifted function needs no entry check: the bytes it was
 //! lifted from are the bytes the CPU runs. An instruction that does not
-//! lift (a VFP word, for now) is emitted as a call that stops the program
-//! with a report; code discovery did not find is never interpreted.
+//! lift is emitted as a call that stops the program with a report; code discovery did not find is never interpreted.
 
 use std::collections::{BTreeMap, BTreeSet};
 
