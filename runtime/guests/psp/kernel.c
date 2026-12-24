@@ -1227,9 +1227,9 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
         if (t->status == PSP_READY)
             t->seq = ++m->tail_seq;
         rl_psp_ret(c, 0);
-        if (t == me && best_ready(m) && best_ready(m)->prio <= p && best_ready(m)->prio < 0x78) {
-            if (best_ready(m)->prio < p)
-                preempt(m);
+        if (t == me && !m->dispatch_off && !m->intr_off) {
+            make_ready(m, me, false);
+            reschedule(m);
         } else
             preempt(m);
         return true;
