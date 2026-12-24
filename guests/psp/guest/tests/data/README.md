@@ -1,6 +1,6 @@
 # PSP test data
 
-`hello.c`, `kernel.c`, `files.c`, `timeouts.c`, `alarms.c` and `callbacks.c` are relift's own fixtures (MIT, like the
+`hello.c`, `kernel.c`, `files.c`, `timeouts.c`, `alarms.c`, `callbacks.c` and `dispatch.c` are relift's own fixtures (MIT, like the
 rest of relift). Each `.prx` is the build of its `.c`, a plain (unencrypted)
 relocatable module; each `.expected` is what it prints. `kernel` covers threads
 (priorities, start arguments, sleep and wakeup, delays, waiting for a thread's
@@ -19,7 +19,9 @@ off on time while the main thread spins in a loop without kernel calls;
 `callbacks` pins callbacks: a CB wait runs them in creation order, a CB wait
 inside a callback runs the ones notified meanwhile and the outer wait goes on,
 sceKernelCheckCallback in a callback is an illegal context, sceKernelLockMutexCB
-on a free mutex runs them, and a kernel address is no callback function.
+on a free mutex runs them, and a kernel address is no callback function;
+`dispatch` pins that with dispatch suspended a better thread a signal readies
+waits for the resume while one sceKernelStartThread starts runs at once.
 
 Toolchain: pspdev psp-gcc 15.2.0 with binutils 2.44 (Allegrex branch) and
 PSPSDK 6958d673dc3f (2026-12-03). With `PSPDEV` pointing at it and
@@ -33,10 +35,10 @@ psp-fixup-imports hello.elf
 psp-prxgen hello.elf hello.prx
 ```
 
-`kernel.prx`, `files.prx`, `timeouts.prx`, `alarms.prx` and `callbacks.prx` are built the same way with
+`kernel.prx`, `files.prx`, `timeouts.prx`, `alarms.prx`, `callbacks.prx` and `dispatch.prx` are built the same way with
 `-fno-builtin -fno-tree-loop-distribute-patterns` added (so the compiler emits
 no calls to the firmware's `strlen` or `memset`), with `kernel.c`, `files.c`,
-`timeouts.c`, `alarms.c` or `callbacks.c` for `hello.c`; `callbacks.prx` also
+`timeouts.c`, `alarms.c`, `callbacks.c` or `dispatch.c` for `hello.c`; `callbacks.prx` also
 links `threadman-imports.S` (the SDK's stub libraries have no mutex calls)
 after `callbacks.c`.
 
@@ -48,3 +50,4 @@ SHA-256:
 - `timeouts.prx`: `2585397bc50c02356d016a9f330385c13a25a7c5e25441fe1b94f529b6e2aec0`
 - `alarms.prx`: `0f17110d5d878cc74dd9d2387e59fc0bc1d050a3eb8d53f65df0841bfa0b6b45`
 - `callbacks.prx`: `0e2d65633fd1176bad8e0162d551c3ebdb9266f56794d330ddb8646bb1db83f2`
+- `dispatch.prx`: `8081e7a3c989c055bae392a4e7bb648f07796656ce1d1e6e4916eddb95f6d55c`
