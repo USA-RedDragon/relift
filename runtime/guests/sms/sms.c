@@ -5,7 +5,10 @@
  *
  * Ported from ares (ms/cpu/memory.cpp, ms/cartridge/board/sega.cpp,
  * codemasters.cpp, korea.cpp, ms/controller/gamepad/gamepad.cpp,
- * ms/system/controls.cpp and the scheduler's clock steps). It carries this
+ * ms/system/controls.cpp and the scheduler's clock steps) and, for the
+ * ColecoVision, from ares cv/cpu/memory.cpp, cv/cpu/cpu.cpp,
+ * cv/cartridge/board/coleco.cpp, megacart.cpp and
+ * cv/controller/gamepad/gamepad.cpp. It carries this
  * notice:
  *
  * Copyright (c) 2004-2025 ares team, Near et al
@@ -34,6 +37,11 @@
 static bool is_gg(const sms *m) { return m->system == SMS_SYSTEM_GG || m->system == SMS_SYSTEM_GG_MS; }
 
 static bool is_sg(const sms *m) { return m->system == SMS_SYSTEM_SG; }
+
+static bool is_cv(const sms *m) { return m->system == SMS_SYSTEM_CV; }
+
+/** @brief Whether the video chip is the TMS9918A. */
+static bool is_tms(const sms *m) { return is_sg(m) || is_cv(m); }
 
 static bool gg_mode(const sms *m) { return m->system == SMS_SYSTEM_GG; }
 
@@ -147,7 +155,7 @@ static void frame_edge(void *user)
 {
     sms *m = user;
     uint32_t lines;
-    if (is_sg(m)) {
+    if (is_tms(m)) {
         lines = SMS_TMS_H;
         for (size_t i = 0; i < (size_t)SMS_TMS_W * SMS_TMS_H; i++)
             m->picture[i] = m->tms.pixels[i];
@@ -159,7 +167,7 @@ static void frame_edge(void *user)
     uint32_t done = m->input_count ? input_of(m, m->frames) : m->buttons;
     if (is_gg(m)) {
         gg_poll(m, done);
-    } else if (!is_sg(m)) {
+    } else if (!is_tms(m)) {
         bool was = m->start_value;
         /* coverage: sms/registers reset */
         m->reset_value = done & SMS_BUTTON_RESET;
@@ -175,19 +183,30 @@ static void frame_edge(void *user)
 
 static void plan(sms *m)
 {
-    uint64_t p = is_sg(m) ? sms_tms_next_irq(&m->tms) : sms_vdp_next_irq(&m->vdp);
-    m->frame_pos = is_sg(m) ? sms_tms_frame_edge(&m->tms) : sms_vdp_frame_edge(&m->vdp);
+    uint64_t p = is_tms(m) ? sms_tms_next_irq(&m->tms) : sms_vdp_next_irq(&m->vdp);
+    m->frame_pos = is_tms(m) ? sms_tms_frame_edge(&m->tms) : sms_vdp_frame_edge(&m->vdp);
     if (m->frame_pos < p)
         p = m->frame_pos;
     m->event_cycle = sms_cycle_of(m, p);
 }
 
+/** @brief The ColecoVision's NMI input follows the VDP's interrupt output; a rising edge latches an NMI. */
+static void cv_nmi_line(sms *m)
+{
+    if (!is_cv(m))
+        return;
+    if (m->tms.irq_level && !m->nmi_line)
+        m->nmi = true;
+    m->nmi_line = m->tms.irq_level;
+}
+
 void sms_catch_up(sms *m, uint64_t now)
 {
     uint64_t last = sms_vdp_count(m, now);
-    if (is_sg(m)) {
+    if (is_tms(m)) {
         if (last >= m->tms.pos) {
             sms_tms_run(&m->tms, last);
+            cv_nmi_line(m);
             plan(m);
         }
     } else if (last >= m->vdp.pos) {
@@ -201,6 +220,8 @@ bool sms_int_line(sms *m, uint64_t now)
     if (now >= m->event_cycle)
         /* coverage: sms/modes cpu.waits */
         sms_catch_up(m, now);
+    if (is_cv(m))
+        return false;
     return is_sg(m) ? m->tms.irq_level : m->vdp.irq_level;
 }
 
@@ -231,6 +252,10 @@ int sms_init(sms *m, const sms_config *cfg, const uint8_t *rom, size_t rom_len)
     m->bank[2] = m->mapper == SMS_MAPPER_CODEMASTERS ? 0 : 2;
     if (cfg->system == SMS_SYSTEM_SG) {
         memset(m->ram, 0xFF, sizeof m->ram);
+    } else if (cfg->system == SMS_SYSTEM_CV) {
+        memset(m->bios, 0xFF, sizeof m->bios);
+        if (cfg->bios && cfg->bios_len)
+            memcpy(m->bios, cfg->bios, cfg->bios_len < sizeof m->bios ? cfg->bios_len : sizeof m->bios);
     } else {
         m->ram[0] = 0xAB;
         m->ram[0x0700] = 0x9B;
@@ -335,6 +360,7 @@ static uint8_t cart_read(const sms *m, uint16_t a, uint8_t data)
     /* coverage: sms/registers bios */
     /* coverage: sms/modes sys.bios */
     case SMS_MAPPER_BIOS:
+    case SMS_MAPPER_MEGACART:
         return data;
     }
     return data;
@@ -404,12 +430,39 @@ static void cart_write(sms *m, uint16_t a, uint8_t data)
             m->bank[2] = data;
         return;
     case SMS_MAPPER_BIOS:
+    case SMS_MAPPER_MEGACART:
         return;
     }
 }
 
+/** @brief The MegaCart's bank count: the padded ROM in 16 KiB banks, at least one. */
+static uint32_t cv_banks(const sms *m)
+{
+    uint32_t n = (m->rom_mask + 1u) >> 14;
+    return n ? n : 1u;
+}
+
+static uint8_t cv_peek(const sms *m, uint16_t a)
+{
+    if (a <= 0x1FFF)
+        return m->bios[a];
+    if (a <= 0x5FFF)
+        return 0xFF;
+    if (a <= 0x7FFF)
+        return m->ram[a & 0x3FFu];
+    if (m->mapper != SMS_MAPPER_MEGACART)
+        return rom_at(m, a - 0x8000u);
+    if (a >= 0xFFC0)
+        return (uint8_t)(a & (cv_banks(m) - 1u));
+    if (a >= 0xC000)
+        return rom_at(m, m->cv_bank << 14 | (a & 0x3FFFu));
+    return rom_at(m, (cv_banks(m) - 1u) << 14 | (a & 0x3FFFu));
+}
+
 uint8_t sms_peek(const sms *m, uint16_t a)
 {
+    if (is_cv(m))
+        return cv_peek(m, a);
     if (is_sg(m)) {
         if (a <= 0x7FFF || a < m->rom_size)
             return m->rom[a & m->rom_mask];
@@ -431,12 +484,19 @@ uint8_t sms_peek(const sms *m, uint16_t a)
 uint8_t sms_read(sms *m, uint16_t a, uint64_t now)
 {
     (void)now;
+    if (is_cv(m) && m->mapper == SMS_MAPPER_MEGACART && a >= 0xFFC0)
+        m->cv_bank = a & (cv_banks(m) - 1u);
     return sms_peek(m, a);
 }
 
 void sms_write(sms *m, uint16_t a, uint8_t data, uint64_t now)
 {
     (void)now;
+    if (is_cv(m)) {
+        if (a >= 0x6000 && a <= 0x7FFF)
+            m->ram[a & 0x3FFu] = data;
+        return;
+    }
     if (is_sg(m)) {
         if (a >= 0xC000 && !(a <= 0x7FFF || a < m->rom_size))
             /* coverage: sms/registers sg:ram */
@@ -456,6 +516,13 @@ void sms_write(sms *m, uint16_t a, uint8_t data, uint64_t now)
 
 static int32_t padded_slot_bank(const sms *m, unsigned s)
 {
+    if (is_cv(m)) {
+        if (s < 2 || s > 3)
+            return -1;
+        if (m->mapper == SMS_MAPPER_MEGACART)
+            return (int32_t)(s == 2 ? cv_banks(m) - 1u : m->cv_bank);
+        return (int32_t)((((s - 2u) * 0x4000u) & m->rom_mask) >> 14);
+    }
     if (is_sg(m))
         return s < 2 || s * 0x4000u < m->rom_size ? (int32_t)(((s * 0x4000u) & m->rom_mask) >> 14) : -1;
     switch (m->mapper) {
@@ -468,7 +535,8 @@ static int32_t padded_slot_bank(const sms *m, unsigned s)
     case SMS_MAPPER_KOREA:
         return s < 2 ? (int32_t)s : (int32_t)((((uint32_t)m->bank[2] << 14) & m->rom_mask) >> 14);
     case SMS_MAPPER_BIOS:
-        return m->bios_enable ? (int32_t)((((uint32_t)m->bank[s] << 14) & m->rom_mask) >> 14) : -1;
+        return m->bios_enable ? (int32_t)((((uint32_t)m->bank[s] << 14) & m->rom_mask) >> 14) : -1;    case SMS_MAPPER_MEGACART:
+        return -1;
     }
     return -1;
 }
@@ -499,6 +567,72 @@ static uint8_t pad_port1(sms *m)
 static uint8_t gg_line(const sms *m, unsigned bit)
 {
     return (m->gg_direction >> bit) & 1u ? 1u : (m->gg_parallel >> bit) & 1u;
+}
+
+/** @brief A ColecoVision controller: the keypad (and the right fire button) or the stick (and the left one). */
+static uint8_t cv_pad(sms *m, uint32_t b, bool latch)
+{
+    static const struct {
+        uint32_t key;
+        uint8_t code;
+    } keys[12] = {{SMS_CV_KEY_1, 0xD}, {SMS_CV_KEY_2, 0x7}, {SMS_CV_KEY_3, 0xC}, {SMS_CV_KEY_4, 0x2},
+                  {SMS_CV_KEY_5, 0x3}, {SMS_CV_KEY_6, 0xE}, {SMS_CV_KEY_7, 0x5}, {SMS_CV_KEY_8, 0x1},
+                  {SMS_CV_KEY_9, 0xB}, {SMS_CV_KEY_STAR, 0x9}, {SMS_CV_KEY_0, 0xA}, {SMS_CV_KEY_POUND, 0x6}};
+    sms_pad idle = {0};
+    sms_pad *pad = latch ? &m->pad : &idle;
+    pad_latch(pad, b);
+    uint8_t data = 0x7F;
+    if (!m->cv_joystick) {
+        for (unsigned i = 0; i < 12; i++) {
+            if (b & keys[i].key) {
+                data = (uint8_t)((data & 0xF0u) | keys[i].code);
+                break;
+            }
+        }
+        if (b & SMS_CV_FIRE_RIGHT)
+            data &= (uint8_t)~0x40u;
+    } else {
+        data = (uint8_t)((data & 0xF0u) | (!pad->up ? 0x01u : 0) | (!pad->right ? 0x02u : 0) |
+                         (!pad->down ? 0x04u : 0) | (!pad->left ? 0x08u : 0));
+        if (b & SMS_CV_FIRE_LEFT)
+            data &= (uint8_t)~0x40u;
+    }
+    return data;
+}
+
+static uint8_t cv_in(sms *m, uint8_t p, uint64_t now)
+{
+    if (p >= 0xA0 && p <= 0xBF) {
+        sms_catch_up(m, now);
+        uint8_t data = p & 1u ? sms_tms_status(&m->tms) : sms_tms_data_read(&m->tms);
+        cv_nmi_line(m);
+        plan(m);
+        return data;
+    }
+    if (p >= 0xE0) {
+        sms_catch_up(m, now);
+        return (p >> 1) & 1u ? cv_pad(m, 0, false) : cv_pad(m, m->buttons, true);
+    }
+    return 0xFF;
+}
+
+static void cv_out(sms *m, uint8_t p, uint8_t data, uint64_t now)
+{
+    if (p >= 0x80 && p <= 0x9F) {
+        m->cv_joystick = false;
+    } else if (p >= 0xA0 && p <= 0xBF) {
+        sms_catch_up(m, now);
+        if (p & 1u)
+            sms_tms_control(&m->tms, data);
+        else
+            sms_tms_data_write(&m->tms, data);
+        cv_nmi_line(m);
+        plan(m);
+    } else if (p >= 0xC0 && p <= 0xDF) {
+        m->cv_joystick = true;
+    } else if (p >= 0xE0) {
+        sms_psg_write(&m->psg, now, data);
+    }
 }
 
 static uint8_t sg_in(sms *m, uint8_t p, uint64_t now)
@@ -545,6 +679,8 @@ static void sg_out(sms *m, uint8_t p, uint8_t data, uint64_t now)
 uint8_t sms_in(sms *m, uint16_t port, uint64_t now)
 {
     uint8_t p = (uint8_t)port;
+    if (is_cv(m))
+        return cv_in(m, p, now);
     if (is_sg(m))
         return sg_in(m, p, now);
     uint8_t data = m->pullup;
@@ -654,6 +790,10 @@ uint8_t sms_in(sms *m, uint16_t port, uint64_t now)
 void sms_out(sms *m, uint16_t port, uint8_t data, uint64_t now)
 {
     uint8_t p = (uint8_t)port;
+    if (is_cv(m)) {
+        cv_out(m, p, data, now);
+        return;
+    }
     if (is_sg(m)) {
         sg_out(m, p, data, now);
         return;
@@ -776,7 +916,7 @@ void sms_picture(const sms *m, uint16_t *out)
 
 void sms_rgb(const sms *m, uint16_t color, uint8_t rgb[3])
 {
-    if (is_sg(m)) {
+    if (is_tms(m)) {
         sms_tms_rgb((uint8_t)color, rgb);
         return;
     }

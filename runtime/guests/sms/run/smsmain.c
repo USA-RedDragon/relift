@@ -208,7 +208,7 @@ static int on_frame(void *user, sms *m, uint64_t frame)
             cram[2 * i] = (uint8_t)m->vdp.cram[i];
             cram[2 * i + 1] = (uint8_t)(m->vdp.cram[i] >> 8);
         }
-        bool sg = m->system == SMS_SYSTEM_SG;
+        bool sg = sms_system_tms(m->system);
         fprintf(H->state_log, "%llu\t%08x\t%08x\t%08x\t%u\t%u\n", (unsigned long long)frame,
                 fnv32(m->ram, sg ? 0x400u : sizeof m->ram), fnv32(sg ? m->tms.vram : m->vdp.vram, sizeof m->vdp.vram),
                 fnv32(cram, sg ? 0 : sizeof cram), sg ? m->tms.vcounter : m->vdp.vcounter, sg ? 0u : m->vdp.hcounter);
@@ -246,8 +246,8 @@ static int on_frame(void *user, sms *m, uint64_t frame)
     if (H->stop_frames && H->frames >= H->stop_frames) {
         to_rgb(H, m);
         printf("frames %llu crc %08x ram %08x vram %08x\n", (unsigned long long)H->frames, H->last_crc,
-               fnv32(m->ram, m->system == SMS_SYSTEM_SG ? 0x400u : sizeof m->ram),
-               fnv32(m->system == SMS_SYSTEM_SG ? m->tms.vram : m->vdp.vram, sizeof m->vdp.vram));
+               fnv32(m->ram, sms_system_tms(m->system) ? 0x400u : sizeof m->ram),
+               fnv32(sms_system_tms(m->system) ? m->tms.vram : m->vdp.vram, sizeof m->vdp.vram));
         fflush(stdout);
         if (H->png && !write_png(H->png, H->rgb, H->w, H->h))
             fprintf(stderr, "relift-sms: could not write %s\n", H->png);

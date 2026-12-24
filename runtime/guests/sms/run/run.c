@@ -287,7 +287,7 @@ static int enter_frame(uint16_t ret, uint32_t tag)
 static uint64_t edge_cycle(uint64_t k)
 {
     sms *m = &G.m;
-    bool sg = m->system == SMS_SYSTEM_SG;
+    bool sg = sms_system_tms(m->system);
     uint64_t lines = sg ? sms_tms_lines(&m->tms) : sms_vdp_lines(&m->vdp);
     uint64_t line = sg ? 192u : 240u;
     return sms_cycle_of(m, (k * lines + line) * SMS_VDP_LINE);
@@ -296,7 +296,7 @@ static uint64_t edge_cycle(uint64_t k)
 static uint32_t ram_hash(void)
 {
     const sms *m = &G.m;
-    size_t n = m->system == SMS_SYSTEM_SG ? 0x400u : sizeof m->ram;
+    size_t n = sms_system_tms(m->system) ? 0x400u : sizeof m->ram;
     uint32_t h = 2166136261u;
     for (size_t i = 0; i < n; i++)
         h = (h ^ m->ram[i]) * 16777619u;
@@ -450,7 +450,8 @@ uint8_t rl_sms_halt(rl_ctx *c, uint8_t *mem, uint8_t iff1, uint8_t r)
         uint64_t t = now + 4u * k;
         if (t >= m->event_cycle)
             sms_catch_up(m, t);
-        if (G.stop || m->nmi || (iff1 && (m->system == SMS_SYSTEM_SG ? m->tms.irq_level : m->vdp.irq_level)))
+        bool irq = m->system == SMS_SYSTEM_CV ? false : m->system == SMS_SYSTEM_SG ? m->tms.irq_level : m->vdp.irq_level;
+        if (G.stop || m->nmi || (iff1 && irq))
             break;
         uint64_t e = m->event_cycle;
         k = e <= t ? k + 1 : (e - now + 3u) / 4u;

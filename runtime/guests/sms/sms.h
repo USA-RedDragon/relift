@@ -39,7 +39,15 @@ typedef enum sms_system {
     SMS_SYSTEM_GG_MS = 2,
     /** @brief An SG-1000: the TMS9918A, 1 KiB of RAM, a linear cartridge. */
     SMS_SYSTEM_SG = 3,
+    /**
+     * @brief A ColecoVision: the TMS9918A with its interrupt on the Z80's NMI, the SN76489AN, an 8 KiB BIOS at
+     * 0x0000, 1 KiB of RAM at 0x6000 mirrored to 0x7FFF and the cartridge at 0x8000.
+     */
+    SMS_SYSTEM_CV = 4,
 } sms_system;
+
+/** @brief Whether the console's video chip is the TMS9918A (sms.tms) rather than the Sega VDP (sms.vdp). */
+static inline bool sms_system_tms(sms_system system) { return system == SMS_SYSTEM_SG || system == SMS_SYSTEM_CV; }
 
 /** @brief The video standard and region of the console. */
 typedef enum sms_region {
@@ -70,6 +78,11 @@ typedef enum sms_mapper {
     SMS_MAPPER_KOREA = 2,
     /** @brief No cartridge: the image is the console's BIOS, banked at 0xFFFD to 0xFFFF and enabled by the memory control port. */
     SMS_MAPPER_BIOS = 3,
+    /**
+     * @brief The ColecoVision MegaCart: the last 16 KiB bank fixed at 0x8000, and a read of 0xFFC0-0xFFFF selects
+     * the bank at 0xC000 (and returns its number). On a ColecoVision every other mapper is the plain 32 KiB board.
+     */
+    SMS_MAPPER_MEGACART = 4,
 } sms_mapper;
 
 /** @brief Bits of an input mask: one per button, set while it is held. */
@@ -84,6 +97,29 @@ enum {
     SMS_BUTTON_START = 1u << 6,
     /** @brief The Reset button of a Master System. */
     SMS_BUTTON_RESET = 1u << 7,
+};
+
+/**
+ * @brief Bits of a ColecoVision input mask, for controller 1. The stick uses the SMS_BUTTON_UP, DOWN, LEFT and RIGHT
+ * bits; the keypad bits sit above the 8 bits an input script carries.
+ */
+enum {
+    /** @brief The left fire button, read in joystick mode. */
+    SMS_CV_FIRE_LEFT = SMS_BUTTON_1,
+    /** @brief The right fire button, read in keypad mode. */
+    SMS_CV_FIRE_RIGHT = SMS_BUTTON_2,
+    SMS_CV_KEY_0 = 1u << 8,
+    SMS_CV_KEY_1 = 1u << 9,
+    SMS_CV_KEY_2 = 1u << 10,
+    SMS_CV_KEY_3 = 1u << 11,
+    SMS_CV_KEY_4 = 1u << 12,
+    SMS_CV_KEY_5 = 1u << 13,
+    SMS_CV_KEY_6 = 1u << 14,
+    SMS_CV_KEY_7 = 1u << 15,
+    SMS_CV_KEY_8 = 1u << 16,
+    SMS_CV_KEY_9 = 1u << 17,
+    SMS_CV_KEY_STAR = 1u << 18,
+    SMS_CV_KEY_POUND = 1u << 19,
 };
 
 /** @brief The CPU's T-states before the VDP work of a count is visible: the clock steps of ares. */
@@ -137,6 +173,15 @@ typedef struct sms {
     bool ram_bank3;
     /** @brief Codemasters: cartridge RAM at 0xA000. */
     bool cm_ram;
+
+    /** @brief The ColecoVision's BIOS image (0xFF past the image given). */
+    uint8_t bios[0x2000];
+    /** @brief The MegaCart's bank at 0xC000. */
+    uint32_t cv_bank;
+    /** @brief The ColecoVision controllers' mode: the keypad (port 0x80) or the joystick (port 0xC0). */
+    bool cv_joystick;
+    /** @brief The level of the ColecoVision's NMI input (the VDP's interrupt output) at the last catch-up. */
+    bool nmi_line;
 
     /** @brief The memory control port (0x3E). */
     bool io_enable, bios_enable, ram_enable, card_enable, cart_enable, exp_enable;
@@ -195,6 +240,9 @@ typedef struct sms_config {
     sms_system system;
     sms_region region;
     sms_mapper mapper;
+    /** @brief The ColecoVision's BIOS image (at most 8 KiB, copied), supplied by the user; unused on other systems. */
+    const uint8_t *bios;
+    size_t bios_len;
 } sms_config;
 
 /** @brief Powers the machine on with the ROM rom (copied, mirrored to a power of two). Returns 0, or -1 when out of memory. */
@@ -215,9 +263,12 @@ void sms_out(sms *m, uint16_t port, uint8_t data, uint64_t now);
 
 /** @brief Brings the VDP and the frame edges up to T-state now. */
 void sms_catch_up(sms *m, uint64_t now);
-/** @brief Whether the maskable interrupt input is asserted at T-state now (the machine is caught up first). */
+/** @brief Whether the maskable interrupt input is asserted at T-state now (the machine is caught up first); never on a ColecoVision. */
 bool sms_int_line(sms *m, uint64_t now);
-/** @brief The 16 KiB ROM bank the CPU sees in slot s (0 to 2) for code, or -1 when the slot shows RAM or nothing. */
+/**
+ * @brief The 16 KiB ROM bank the CPU sees in slot s (0 to 2, and 3 on a ColecoVision) for code, or -1 when the slot
+ * shows RAM, the ColecoVision's BIOS or nothing.
+ */
 int32_t sms_slot_bank(const sms *m, unsigned s);
 /** @brief The VDP count whose work is visible at T-state now. */
 uint64_t sms_vdp_count(sms *m, uint64_t now);
