@@ -205,7 +205,7 @@ typedef struct host {
     uint64_t hash;
     bool quit;
     int code;
-    FILE *frame_log, *audio_log, *picture_log;
+    FILE *frame_log, *audio_log, *picture_log, *ram_log;
     uint64_t audio_hash, audio_count;
 } host;
 
@@ -266,6 +266,8 @@ static bool on_frame(rl_ngp *h, uint64_t frame)
         write_save(h, H);
     if (H->frame_log)
         log_frame(H, h, frame);
+    if (H->ram_log)
+        fwrite(h->mem + NGP_RAM_BASE, NGP_KGE_BASE - NGP_RAM_BASE, 1, H->ram_log);
     if (H->picture_log) {
         uint8_t rgb[NGP_KGE_WIDTH * 3];
         for (size_t y = 0; y < NGP_KGE_HEIGHT; y++) {
@@ -356,6 +358,8 @@ static int run_body(void *arg)
         fclose(H->audio_log);
     if (H->picture_log)
         fclose(H->picture_log);
+    if (H->ram_log)
+        fclose(H->ram_log);
     if (g_trace) {
         fclose(g_trace);
         g_trace = NULL;
@@ -411,8 +415,13 @@ int rl_ngp_main(const rl_ngp_program *p, int argc, char **argv)
                 return 2;
             }
         }
-        else if ((!strcmp(a, "--frame-log") || !strcmp(a, "--audio-log") || !strcmp(a, "--picture-log")) && i + 1 < argc) {
-            FILE **f = a[2] == 'f' ? &H.frame_log : a[2] == 'a' ? &H.audio_log : &H.picture_log;
+        else if ((!strcmp(a, "--frame-log") || !strcmp(a, "--audio-log") || !strcmp(a, "--picture-log") ||
+                  !strcmp(a, "--ram-log")) &&
+                 i + 1 < argc) {
+            FILE **f = a[2] == 'f'   ? &H.frame_log
+                       : a[2] == 'a' ? &H.audio_log
+                       : a[2] == 'r' ? &H.ram_log
+                                     : &H.picture_log;
             if (*f)
                 fclose(*f);
             *f = fopen(argv[++i], a[2] == 'f' ? "w" : "wb");

@@ -86,9 +86,11 @@ forwarded interrupts, T6W28 writes from each CPU) and, with
 `ORACLE_TRACE=N`, `trace.tsv` (the first N instructions: frame, clock, PC,
 XWA, XBC, XDE, XHL, XSP, F, IFF).
 
-The relift side writes the same columns with `--frame-log FILE`,
-`--audio-log FILE`, `--picture-log FILE` and `--sync-trace FILE N` (the
-first N sync points of the lifted code).
+`--dump FROM:TO` also writes, for each of those frames, `fNNNNNN.png` and
+`ramNNNNNN.bin` (work RAM 0x4000-0x7FFF). The relift side writes the same
+columns with `--frame-log FILE`, `--audio-log FILE`, `--picture-log FILE`,
+`--ram-log FILE` (the work RAM of every frame, 16 KiB each) and
+`--sync-trace FILE N` (the first N sync points of the lifted code).
 
     python3 -I check/oracle/ares/ngp/parity.py --relift relift --work DIR \
         [--frames 300] [--input FILE | --no-input] [--no-bus-wait] CART...

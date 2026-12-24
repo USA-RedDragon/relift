@@ -579,6 +579,11 @@ int main(int argc, char** argv) {
       char name[64];
       snprintf(name, sizeof name, "/f%06llu.png", (unsigned long long)g_frame);
       writePng(opt.out + name, rgb, 160, 152);
+      snprintf(name, sizeof name, "/ram%06llu.bin", (unsigned long long)g_frame);
+      if(FILE* fr = fopen((opt.out + name).c_str(), "wb")) {
+        for(uint32_t a = 0x4000; a < 0x8000; a++) fputc(peek(a), fr);
+        fclose(fr);
+      }
     }
     framesRun = g_frame + 1;
   }
