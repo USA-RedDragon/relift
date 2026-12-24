@@ -1,0 +1,18 @@
+[package]
+name = "relift-genesis-formats"
+description = "Genesis and Mega Drive cartridge format: raw and interleaved .smd images, the $100-$1FF header with its checksum, system detection (Genesis or 32X), the SRAM and EEPROM descriptor, region field, a static mapper guess; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

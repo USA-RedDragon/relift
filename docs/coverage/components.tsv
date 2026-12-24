@@ -49,6 +49,8 @@ guests/gb/formats	gb	Cartridge: mappers and header
 guests/gb/guest	gb	Hardware: CPU, timers, DMA, serial, SGB	
 guests/gb/guest	gb	SM83 opcodes	
 guests/gb/tools	-		command line tool over the formats and analysis crates
+guests/genesis/formats	genesis	modes table	
+guests/genesis/tools	-		command line tool over the formats crate
 guests/gba/analyze	-		function discovery tool for lifting, no platform part
 guests/gba/formats	gba	Cartridge and backup	
 guests/gba/formats	gba	Cartridge and backup	

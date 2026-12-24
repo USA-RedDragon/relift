@@ -152,3 +152,6 @@ guests/sms/formats/src/header.rs	coverage	sms/header	hdr.signature hdr.reserved 
 guests/sms/formats/src/codemasters.rs	coverage	sms/header	cm.banks cm.date cm.checksum
 guests/sms/formats/src/system.rs	coverage	sms/header	sys.detect
 runtime/guests/ps2/kernel.c	coverage	ps2/modes	iop.sifrpc iop.sifdma
+guests/genesis/formats/src/header.rs	coverage	genesis/modes	rom-header.system-type rom-header.copyright-and-release-date rom-header.game-title rom-header.serial-number rom-header.rom-checksum rom-header.device-support rom-header.rom-address-range rom-header.ram-address-range rom-header.extra-memory rom-header.extra-memory.if-there-s-no-extra-memory rom-header.extra-memory.if-it-has-sram-or-fram rom-header.extra-memory.if-it-has-eeprom rom-header.modem-support saving-sram.rom-header-changes
+guests/genesis/formats/src/mapper.rs	coverage	genesis/modes	beyond-4mb.rom-header
+guests/genesis/formats/src/region.rs	coverage	genesis/modes	rom-header.region-support rom-header.region-support.old-style rom-header.region-support.new-style
