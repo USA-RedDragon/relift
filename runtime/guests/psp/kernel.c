@@ -1607,6 +1607,24 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
         put_info(m, a1, o, w, 7, 64);
         RET(0);
     }
+    case RL_PSP_HLE_GET_THREADMAN_ID_TYPE: {
+        if (a0 > 1 && thread(m, a0))
+            RET(1);
+        static const uint32_t types[] = {[PSP_OBJ_SEMA] = 2, [PSP_OBJ_EVF] = 3, [PSP_OBJ_CALLBACK] = 8,
+                                         [PSP_OBJ_MUTEX] = 12, [PSP_OBJ_LWMUTEX] = 13};
+        for (uint32_t k = PSP_OBJ_SEMA; k <= PSP_OBJ_CALLBACK; k++)
+            if (obj(m, a0, k))
+                RET(types[k]);
+        RET(PSP_UNKNOWN_UID);
+    }
+    case RL_PSP_HLE_UTILITY_GET_SYSTEM_PARAM_INT: {
+        static const uint32_t defaults[] = {[2] = 1, [5] = 1, [8] = 1, [9] = 1};
+        if (a0 < 2 || a0 > 9)
+            RET(PSP_SYSTEMPARAM_FAIL);
+        if (a1)
+            rl_psp_wr32(m, a1, defaults[a0]);
+        RET(0);
+    }
     case RL_PSP_HLE_CREATE_CALLBACK: {
         if (!a0)
             RET(PSP_ERROR);

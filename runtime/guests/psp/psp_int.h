@@ -31,6 +31,8 @@
 /** @brief The firmware's error codes (pspsdk's pspkerror.h, and the newer ones the pspautotests expected outputs show). */
 enum {
     PSP_ERROR = 0x80020001u,
+    PSP_UNKNOWN_UID = 0x800200D2u,
+    PSP_SYSTEMPARAM_FAIL = 0x80110103u,
     PSP_ILLEGAL_ADDR = 0x800200D3u,
     PSP_ILLEGAL_PARTITION = 0x800200D6u,
     PSP_MEMBLOCK_ALLOC_FAILED = 0x800200D9u,

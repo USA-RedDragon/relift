@@ -590,6 +590,18 @@ pub const KNOWN: &[Known] = &[
         "RL_PSP_HLE_REFER_LW_MUTEX_STATUS_BY_ID",
     ),
     k(
+        "ThreadManForUser",
+        0x57CF_62DD,
+        "sceKernelGetThreadmanIdType",
+        "RL_PSP_HLE_GET_THREADMAN_ID_TYPE",
+    ),
+    k(
+        "sceUtility",
+        0xA5DA_2406,
+        "sceUtilityGetSystemParamInt",
+        "RL_PSP_HLE_UTILITY_GET_SYSTEM_PARAM_INT",
+    ),
+    k(
         "Kernel_Library",
         0x293B_45B8,
         "sceKernelGetThreadId",
