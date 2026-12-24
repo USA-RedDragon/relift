@@ -85,7 +85,10 @@ typedef struct ngp_t6w28 {
 
 /** @brief Power on: DAC mode, silent, clock 0, empty buffer. */
 void ngp_t6w28_reset(ngp_t6w28 *d);
-/** @brief Makes every sample completed by clock until. */
+/**
+ * @brief Makes every sample taken before clock until. Sample n is taken at clock 32n, after the writes at that
+ * clock, as ares's PSG thread does (it runs while its clock is behind the CPU's, which it reaches before a write).
+ */
 void ngp_t6w28_catch_up(ngp_t6w28 *d, uint64_t until);
 /** @brief Catches up to clock time, then writes the left port (I/O 0xA1, APU 0x4001). */
 void ngp_t6w28_write_left(ngp_t6w28 *d, uint64_t time, uint8_t data);
@@ -101,7 +104,7 @@ void ngp_t6w28_enable_psg(ngp_t6w28 *d, uint64_t time);
 void ngp_t6w28_enable_dac(ngp_t6w28 *d, uint64_t time);
 /** @brief Catches up to clock time, then writes I/O 0xB8: 0x55 selects the PSG, 0xAA the DACs, anything else nothing. */
 void ngp_t6w28_select(ngp_t6w28 *d, uint64_t time, uint8_t data);
-/** @brief The clock at which the next sample completes. */
+/** @brief The clock at which the next sample is taken: catching up past it makes the sample. */
 uint64_t ngp_t6w28_next(const ngp_t6w28 *d);
 /** @brief Moves up to max samples, oldest first, out of the buffer; returns how many. */
 size_t ngp_t6w28_drain(ngp_t6w28 *d, ngp_t6w28_sample *out, size_t max);

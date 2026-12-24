@@ -57,7 +57,7 @@ struct Chip : T6W28 {
     samples++;
   }
 
-  void until(uint64_t t) { while((samples + 1) * 32 <= t) sample(); }
+  void until(uint64_t t) { while(samples * 32 < t) sample(); }
 };
 
 int main() {

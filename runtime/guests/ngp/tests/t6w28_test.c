@@ -26,9 +26,12 @@ TEST(reset_is_in_dac_mode_with_silent_channels)
     ngp_t6w28_reset(&dev);
     CHECK(!dev.s.psg);
     CHECK_EQ(dev.s.noise.lfsr, 0x4000);
-    CHECK_EQ(ngp_t6w28_next(&dev), 32);
-    ngp_t6w28_catch_up(&dev, 31);
+    CHECK_EQ(ngp_t6w28_next(&dev), 0);
+    ngp_t6w28_catch_up(&dev, 0);
     CHECK_EQ(dev.count, 0);
+    ngp_t6w28_catch_up(&dev, 1);
+    CHECK_EQ(dev.count, 1);
+    CHECK_EQ(ngp_t6w28_next(&dev), 32);
     ngp_t6w28_catch_up(&dev, 32);
     CHECK_EQ(dev.count, 1);
     ngp_t6w28_sample s = take();
@@ -89,17 +92,17 @@ TEST(a_tone_with_period_zero_flips_every_sample)
     CHECK_EQ(on, 4);
 }
 
-TEST(a_write_is_heard_only_by_samples_completed_after_it)
+TEST(a_write_is_heard_from_the_sample_taken_at_its_clock)
 {
-    psg_on();
-    ngp_t6w28_write_left(&dev, 0, 0x90);
-    ngp_t6w28_write_left(&dev, 64, 0x9F);
+    ngp_t6w28_reset(&dev);
+    ngp_t6w28_write_dac_left(&dev, 0, 0xFF);
+    ngp_t6w28_write_dac_left(&dev, 64, 0x00);
     ngp_t6w28_catch_up(&dev, 128);
     CHECK_EQ(dev.count, 4);
-    CHECK_EQ(take().att[0], 0);
-    CHECK_EQ(take().att[0], 15);
-    CHECK_EQ(take().att[0], 15);
-    CHECK_EQ(take().att[0], 15);
+    CHECK(take().left == 1.0);
+    CHECK(take().left == 1.0);
+    CHECK(take().left == 0.0);
+    CHECK(take().left == 0.0);
 }
 
 TEST(the_dacs_are_the_output_until_the_psg_is_selected)

@@ -122,7 +122,7 @@ void ngp_t6w28_reset(ngp_t6w28 *d)
 
 void ngp_t6w28_catch_up(ngp_t6w28 *d, uint64_t until)
 {
-    while ((d->s.samples + 1) * NGP_T6W28_DIV <= until)
+    while (d->s.samples * NGP_T6W28_DIV < until)
         make_sample(d);
 }
 
@@ -206,7 +206,7 @@ void ngp_t6w28_select(ngp_t6w28 *d, uint64_t time, uint8_t data)
 
 uint64_t ngp_t6w28_next(const ngp_t6w28 *d)
 {
-    return (d->s.samples + 1) * NGP_T6W28_DIV;
+    return d->s.samples * NGP_T6W28_DIV;
 }
 
 size_t ngp_t6w28_drain(ngp_t6w28 *d, ngp_t6w28_sample *out, size_t max)
