@@ -1,0 +1,83 @@
+//! `relift-a2600rom` as a subprocess over synthetic images.
+
+use std::path::{Path, PathBuf};
+use std::process::{Output, Stdio};
+
+use relift_a2600_formats::synth::{blank, lda};
+
+fn dir(name: &str) -> PathBuf {
+    let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).expect("the scratch dir is creatable");
+    d
+}
+
+fn put(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
+    let p = dir.join(name);
+    relift_cache::write_if_changed(&p, bytes).expect("the fixture is writable");
+    p
+}
+
+fn tool(dir: &Path, args: &[&str]) -> Output {
+    relift_proc::command(env!("CARGO_BIN_EXE_relift-a2600rom"))
+        .args(args)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("the tool runs")
+}
+
+fn path(p: &Path) -> &str {
+    p.to_str().expect("utf-8 path")
+}
+
+fn f6() -> Vec<u8> {
+    let mut c = lda(0x1FF6).to_vec();
+    c.extend(lda(0x1FF7));
+    blank(16384, &[(0, &c)])
+}
+
+#[test]
+fn json_reports_the_decision() {
+    let d = dir("a2600-json");
+    let f = put(&d, "g.bin", &f6());
+    let out = tool(&d, &["info", path(&f), "--json"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON output");
+    assert_eq!(v["scheme"], "f6");
+    assert_eq!(v["banks"], 4);
+    assert_eq!(v["source"], "detected");
+    assert_eq!(v["ambiguous"], false);
+}
+
+#[test]
+fn text_reports_ambiguity_and_override() {
+    let d = dir("a2600-text");
+    let f = put(&d, "g.bin", &blank(8192, &[]));
+    let t = String::from_utf8_lossy(&tool(&d, &["info", path(&f)]).stdout).into_owned();
+    assert!(t.contains("scheme: f8 (detected)"), "{t}");
+    assert!(t.contains("ambiguous: yes"), "{t}");
+    let t = String::from_utf8_lossy(&tool(&d, &["info", path(&f), "--scheme", "e0"]).stdout)
+        .into_owned();
+    assert!(t.contains("scheme: e0 (override)"), "{t}");
+    assert!(t.contains("banks: 8 x 1024"), "{t}");
+}
+
+#[test]
+fn bad_input_is_one_line_on_stderr() {
+    let d = dir("a2600-bad");
+    let f = put(&d, "e.bin", &[]);
+    let out = tool(&d, &["info", path(&f)]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("malformed"));
+    let f = put(&d, "g.bin", &blank(8192, &[]));
+    let out = tool(&d, &["info", path(&f), "--scheme", "f6"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("does not take"));
+}

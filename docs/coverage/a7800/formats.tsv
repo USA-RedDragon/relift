@@ -1,0 +1,14 @@
+# title: Atari 7800 cartridge image: the .a78 header and mappers
+# source: Atari 7800 .a78 header specification (public document, facts only), retrieved 2026-12-24
+# scope: The header versions and the mappers the reader names. Individual hardware flag bits are not rows.
+id	name	group
+header.v1	.a78 header version 1	Formats
+header.v2	.a78 header version 2	Formats
+header.v3	.a78 header version 3	Formats
+header.v4	.a78 header version 4	Formats
+headerless	Headerless image	Formats
+mapper.linear	Linear	Formats
+mapper.supergame	SuperGame	Formats
+mapper.activision	Activision	Formats
+mapper.absolute	Absolute	Formats
+mapper.souper	Souper	Formats

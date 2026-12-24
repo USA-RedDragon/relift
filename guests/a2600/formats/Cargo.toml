@@ -1,0 +1,18 @@
+[package]
+name = "relift-a2600-formats"
+description = "Atari 2600 cartridge format: no header, bankswitch scheme detected from the image size and the hotspot accesses in its code bytes, Superchip RAM, an explicit override and an ambiguity report; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

@@ -1,0 +1,24 @@
+# title: Atari 2600 cartridge image: the bankswitch schemes this crate names
+# source: AtariAge bankswitching documentation (public notes, facts only), retrieved 2026-12-24
+# scope: The scheme names the reader detects or accepts; no header exists. Hotspot address lists and RAM ports are not rows.
+id	name	group
+scheme.2k	2K, no bankswitching	Formats
+scheme.4k	4K, no bankswitching	Formats
+scheme.f8	F8, 8K, 2 banks	Formats
+scheme.f6	F6, 16K, 4 banks	Formats
+scheme.f4	F4, 32K, 8 banks	Formats
+scheme.fa	FA, 12K, 3 banks with RAM	Formats
+scheme.fe	FE, 8K, 2 banks	Formats
+scheme.e0	E0, 8K, 8 slices	Formats
+scheme.e7	E7, 16K with RAM	Formats
+scheme.f0	F0, 64K	Formats
+scheme.ef	EF, 64K	Formats
+scheme.3f	3F, up to 512K	Formats
+scheme.3e	3E, 3F with RAM	Formats
+scheme.ua	UA	Formats
+scheme.cv	CV, Commavid RAM	Formats
+scheme.dpc	DPC, detect only	Formats
+scheme.0840	0840	Formats
+scheme.x07	X07	Formats
+scheme.sb	SB	Formats
+scheme.ar	AR, detect only	Formats

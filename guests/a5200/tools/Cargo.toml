@@ -1,0 +1,34 @@
+[package]
+name = "relift-a5200-tools"
+description = "`relift-a5200rom`: `info` prints a cartridge's size, layout and mirroring, or a BIOS size check as text or JSON"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+clap = { workspace = true }
+relift-a5200-formats = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+relift-proc = { workspace = true }
+relift-a5200-formats = { workspace = true }
+serde_json = { workspace = true }
+
+[lib]
+doctest = false
+test = false
+
+[[bin]]
+name = "relift-a5200rom"
+path = "src/bin/relift-a5200rom.rs"
+test = false

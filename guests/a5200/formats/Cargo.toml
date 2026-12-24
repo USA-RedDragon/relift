@@ -1,0 +1,18 @@
+[package]
+name = "relift-a5200-formats"
+description = "Atari 5200 cartridge format: no header, layout from the image size, one- or two-chip 16 KiB images, the 40 KiB bank-switched board, the reset vector and a BIOS size check; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

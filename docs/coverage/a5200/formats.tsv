@@ -1,0 +1,10 @@
+# title: Atari 5200 cartridge image: the size layouts
+# source: AtariAge 5200 documentation (public notes, facts only), retrieved 2026-12-24
+# scope: Each image size the reader takes and the one/two-chip judgement of the 16 KiB image. The BIOS is a size check only.
+id	name	group
+layout.4k	4 KiB at $B000	Formats
+layout.8k	8 KiB at $A000	Formats
+layout.16k.one	16 KiB, one chip	Formats
+layout.16k.two	16 KiB, two 8 KiB chips	Formats
+layout.32k	32 KiB at $4000	Formats
+layout.40k	40 KiB, bank-switched	Formats

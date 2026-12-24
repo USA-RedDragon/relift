@@ -55,6 +55,12 @@ gpus/xlate	switch	Maxwell shader forms and operand variants
 guests/3ds/analyze	-		function discovery tool for lifting, no platform part
 guests/3ds/formats	-		3DSX, NCCH, SMDH and CRO readers: the 3DS reference lists GPU registers, IPC services and SVCs only
 guests/3ds/guest	3ds	ARMv6K instructions	
+guests/a2600/formats	-		Atari 2600 cartridge format reader: the guest has no spec tables or runtime yet, so no area measures it
+guests/a2600/tools	-		command line tool over the formats crate
+guests/a5200/formats	-		Atari 5200 cartridge format reader: the guest has no spec tables or runtime yet, so no area measures it
+guests/a5200/tools	-		command line tool over the formats crate
+guests/a7800/formats	-		Atari 7800 cartridge format reader: the guest has no spec tables or runtime yet, so no area measures it
+guests/a7800/tools	-		command line tool over the formats crate
 guests/gb/analyze	-		function discovery tool for lifting, no platform part
 guests/gb/devices	-		rustyboi device library behind the gb runtime
 guests/gb/formats	gb	Cartridge: mappers and header	

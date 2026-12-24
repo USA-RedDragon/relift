@@ -1843,6 +1843,51 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-a2600-formats"
+version = "0.0.0"
+
+[[package]]
+name = "relift-a2600-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-a2600-formats",
+ "relift-cache",
+ "relift-proc",
+ "serde_json",
+]
+
+[[package]]
+name = "relift-a5200-formats"
+version = "0.0.0"
+
+[[package]]
+name = "relift-a5200-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-a5200-formats",
+ "relift-cache",
+ "relift-proc",
+ "serde_json",
+]
+
+[[package]]
+name = "relift-a7800-formats"
+version = "0.0.0"
+
+[[package]]
+name = "relift-a7800-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-a7800-formats",
+ "relift-cache",
+ "relift-proc",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-analyze"
 version = "0.0.0"
 dependencies = [
