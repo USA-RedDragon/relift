@@ -14,8 +14,12 @@ bus.c     the 68000 and Z80 memory maps, the cartridge ROM, SRAM and bank
                                    md/cartridge/board/standard.cpp,
                                    md/cartridge/board/banked.cpp
 
-The SN76489 is runtime/guests/sms/psg.c, used as it is (see that folder's
-NOTICE).
+mdio.c    the version register, the controller and extension ports and
+          the 3-button and 6-button pads
+                                   md/cpu/io.cpp, md/controller/port.cpp,
+                                   md/controller/port.hpp,
+                                   md/controller/control-pad/control-pad.cpp,
+                                   md/controller/fighting-pad/fighting-pad.cpp
 
 ISC License
 

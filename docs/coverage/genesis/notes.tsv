@@ -3,3 +3,4 @@
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
 registers	n/a	vdp:r6 vdp:r14	unused on retail consoles: they only address the 128 KiB VRAM mode, which is not fitted
+registers	partial	0xa1000e 0xa10010 0xa10012 0xa10014 0xa10016 0xa10018 0xa1001a 0xa1001c 0xa1001e	the serial registers hold what is written; no serial transfer and no receive interrupt

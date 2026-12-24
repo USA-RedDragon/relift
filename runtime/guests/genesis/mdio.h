@@ -1,0 +1,87 @@
+/**
+ * @file mdio.h
+ * @brief The Mega Drive's I/O chip: the version register, the two
+ * controller ports and the extension port (data, control and serial
+ * registers), and the pads on them: the 3-button pad and the 6-button pad
+ * with its TH count and timeout.
+ *
+ * Registers are numbered as the bus gives them, reg r at $A10001 + 2r:
+ * 0 the version, 1 to 3 the port data, 4 to 6 the port control, 7 to 15
+ * the serial registers (transmit, receive, control per port). Time is the
+ * master clock. The pads read the buttons the machine last set with
+ * md_io_set_buttons.
+ */
+#ifndef RELIFT_GENESIS_MDIO_H
+#define RELIFT_GENESIS_MDIO_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/** @brief Button bits of md_io_set_buttons, set while held. */
+enum {
+    MD_PAD_UP = 1u << 0,
+    MD_PAD_DOWN = 1u << 1,
+    MD_PAD_LEFT = 1u << 2,
+    MD_PAD_RIGHT = 1u << 3,
+    MD_PAD_A = 1u << 4,
+    MD_PAD_B = 1u << 5,
+    MD_PAD_C = 1u << 6,
+    MD_PAD_START = 1u << 7,
+    MD_PAD_X = 1u << 8,
+    MD_PAD_Y = 1u << 9,
+    MD_PAD_Z = 1u << 10,
+    MD_PAD_MODE = 1u << 11,
+};
+
+/** @brief What a port has plugged in. */
+typedef enum md_io_device {
+    MD_IO_NONE = 0,
+    MD_IO_PAD3 = 1,
+    MD_IO_PAD6 = 2,
+} md_io_device;
+
+/** @brief The 6-button pad's count resets this many microseconds after the last TH rise. */
+#define MD_IO_PAD6_TIMEOUT_US 1600u
+
+/** @brief One port and its device. */
+typedef struct md_io_port {
+    uint8_t device;
+    uint8_t control;
+    uint8_t data_latch;
+    uint8_t data_lines;
+    uint8_t serial_control;
+    uint8_t serial_tx;
+    uint8_t serial_rx;
+    /** @brief The device's TH input, the 6-button count (0 to 4) and the master clock its count resets at. */
+    bool select;
+    uint8_t counter;
+    uint64_t timeout_at;
+    uint16_t buttons;
+    bool y_hold, x_hold;
+    bool up, down, left, right;
+} md_io_port;
+
+/** @brief The chip. */
+typedef struct md_io {
+    md_io_port port[3];
+    /** @brief The version register's inputs: overseas (not Japan), PAL, no expansion unit, and the model bit (1 with TMSS). */
+    bool overseas;
+    bool pal;
+    bool no_expansion;
+    bool model;
+    /** @brief The master clock rate, for the pad's timeout. */
+    uint32_t mclk;
+} md_io;
+
+/** @brief Power on with the version register's inputs; nothing plugged in. */
+void md_io_reset(md_io *io, uint32_t mclk, bool overseas, bool pal, bool no_expansion, bool model);
+/** @brief Plugs device into port (0, 1, or 2 for the extension port). */
+void md_io_connect(md_io *io, unsigned port, md_io_device device);
+/** @brief The buttons held on port's pad. */
+void md_io_set_buttons(md_io *io, unsigned port, uint16_t buttons);
+/** @brief A read of register reg at master clock now. */
+uint8_t md_io_read(md_io *io, uint64_t now, unsigned reg);
+/** @brief A write of register reg at master clock now. */
+void md_io_write(md_io *io, uint64_t now, unsigned reg, uint8_t data);
+
+#endif
