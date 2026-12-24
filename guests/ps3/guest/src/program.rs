@@ -294,6 +294,12 @@ pub struct Lifted {
     pub lifted: usize,
     /// The instructions that did not lift, with the address and the reason.
     pub failed: Vec<(u64, String)>,
+    /// The traceback tables found at the return point of a call that never
+    /// returns: the zero word the 64-bit PowerPC ELF ABI starts a table
+    /// with, after the last instruction of a function whose last act is
+    /// such a call (`exit`, `abort`). Their emitted code is the named stop
+    /// of a word that is not an instruction; no path reaches it.
+    pub tracebacks: usize,
     /// Entries dropped because their code does not lift: data a word
     /// happened to point at, such as a jump table the TOC holds the
     /// address of.
@@ -340,10 +346,67 @@ fn spu_images(p: &Program) -> Vec<crate::spu::Image> {
     out
 }
 
+/// Whether the words at `at` are the fixed part of a traceback table (the
+/// 64-bit PowerPC ELF ABI, section 3.5, the AIX `tbtable`): a zero word,
+/// then version 0, a language code of the table (0 C to 14 Objective-C),
+/// two flag bytes, at most 18 saved FPRs and 32 saved GPRs, at most 8
+/// fixed-point parameters and 13 floating-point parameters.
+fn is_traceback(word: &dyn Fn(u64) -> Option<u32>, at: u64) -> bool {
+    let (Some(0), Some(w1), Some(w2)) = (word(at), word(at + 4), word(at + 8)) else {
+        return false;
+    };
+    let [version, lang, _, _] = w1.to_be_bytes();
+    let [fpr, gpr, fixed, float] = w2.to_be_bytes();
+    version == 0
+        && lang <= 14
+        && fpr & 0x3F <= 18
+        && gpr & 0x3F <= 32
+        && fixed <= 8
+        && float >> 1 <= 13
+}
+
+/// The instructions of `f` that are a traceback table, not code: the word
+/// right after the function's last instruction, reached only by falling
+/// off that instruction, when it is a table's fixed part
+/// ([`is_traceback`]). The compiler puts the table after a function's last
+/// instruction; flow falls into it only past a call that never returns
+/// (`exit`, `abort`, the call's TOC restore `nop` between them) or a trap.
+fn traceback_tables(
+    f: &relift_analyze::Function,
+    word: &dyn Fn(u64) -> Option<u32>,
+) -> BTreeSet<u64> {
+    use relift_ir::{Flow, Next};
+    let reaches = |b: &relift_ir::Block, pc: u64| {
+        matches!(b.exit.flow, Flow::Call { ret } if ret == pc)
+            || match b.exit.next {
+                Next::Const(t) => t == pc && !matches!(b.exit.flow, Flow::Call { .. }),
+                Next::Select {
+                    taken, not_taken, ..
+                } => taken == pc || not_taken == pc,
+                Next::Dynamic(_) => false,
+            }
+    };
+    let mut out = BTreeSet::new();
+    let mut back = f.insts.iter().rev();
+    if let (Some((&pc, Insn::Failed(_))), Some((&prev, Insn::Lifted(p)))) =
+        (back.next(), back.next())
+        && prev + 4 == pc
+        && reaches(p, pc)
+        && !matches!(p.exit.next, Next::Select { .. })
+        && f.insts
+            .iter()
+            .all(|(&a, i)| a == prev || !matches!(i, Insn::Lifted(b) if reaches(b, pc)))
+        && is_traceback(word, pc)
+    {
+        out.insert(pc);
+    }
+    out
+}
+
 fn emit(fe: &relift_cpu_ppc::Ppc, p: &Program, a: &Analysis) -> Lifted {
     let preserved = fe.preserved();
     let mut fns = Vec::new();
-    let (mut lifted, mut data) = (0, 0);
+    let (mut lifted, mut data, mut tracebacks) = (0, 0, 0);
     let mut failed = Vec::new();
     let mut unresolved = Vec::new();
     for f in a.functions.values() {
@@ -355,9 +418,11 @@ fn emit(fe: &relift_cpu_ppc::Ppc, p: &Program, a: &Analysis) -> Lifted {
             data += 1;
             continue;
         }
+        let tables = traceback_tables(f, &|a| p.code_word(a));
         for (&pc, i) in &f.insts {
             match i {
                 Insn::Lifted(_) => lifted += 1,
+                Insn::Failed(_) if tables.contains(&pc) => tracebacks += 1,
                 Insn::Failed(e) => failed.push((pc, format!("in {:#x}: {}", f.entry, e.message))),
             }
         }
@@ -404,9 +469,95 @@ fn emit(fe: &relift_cpu_ppc::Ppc, p: &Program, a: &Analysis) -> Lifted {
         functions: fns.len(),
         lifted,
         failed,
+        tracebacks,
         data_entries: data,
         imports: p.imports.clone(),
         unresolved,
         spu: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BASE: u64 = 0x10000;
+
+    fn module(words: &[u32]) -> Module {
+        let image: Vec<u8> = words.iter().flat_map(|w| w.to_be_bytes()).collect();
+        Module {
+            name: "synth".into(),
+            base: BASE,
+            sections: vec![Section {
+                addr: BASE,
+                size: image.len() as u64,
+                kind: SectionKind::Code,
+            }],
+            image,
+            roots: vec![Root {
+                addr: BASE,
+                kind: RootKind::Entry,
+                name: None,
+            }],
+            pads: Vec::new(),
+            entry_regs: EntryRegs::default(),
+        }
+    }
+
+    fn tables_and_failures(words: &[u32]) -> (usize, usize) {
+        let m = module(words);
+        let a = discover(&frontend(), &m);
+        let word = |at: u64| {
+            let off = at.checked_sub(BASE)? as usize;
+            m.image
+                .get(off..off + 4)
+                .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+        };
+        let f = &a.functions[&BASE];
+        let tables = traceback_tables(f, &word).len();
+        let failed = f
+            .insts
+            .values()
+            .filter(|i| matches!(i, Insn::Failed(_)))
+            .count();
+        (tables, failed)
+    }
+
+    #[test]
+    fn a_traceback_table_after_a_call_that_ends_the_function_is_data() {
+        let words = [
+            0x4800_0015,
+            0x6000_0000,
+            0,
+            0x0000_0001,
+            0x8002_0000,
+            0x4E80_0020,
+        ];
+        assert_eq!(tables_and_failures(&words), (1, 1));
+    }
+
+    #[test]
+    fn a_traceback_table_after_a_trap_that_ends_the_function_is_data() {
+        let words = [0x7FE0_0008, 0, 0x0000_0001, 0x8002_0000];
+        assert_eq!(tables_and_failures(&words), (1, 1));
+    }
+
+    #[test]
+    fn a_zero_word_that_is_not_a_traceback_table_still_fails() {
+        let words = [
+            0x4800_0015,
+            0x6000_0000,
+            0,
+            0x7F00_0001,
+            0x8002_0000,
+            0x4E80_0020,
+        ];
+        assert_eq!(tables_and_failures(&words), (0, 1));
+    }
+
+    #[test]
+    fn a_zero_word_a_branch_reaches_before_the_end_still_fails() {
+        let words = [0x4182_0008, 0x4E80_0020, 0, 0x0000_0001, 0x8002_0000];
+        assert_eq!(tables_and_failures(&words), (0, 1));
     }
 }
