@@ -13,14 +13,14 @@ band = "2"
 [dependencies]
 relift-analyze = { workspace = true }
 relift-cpu-ppc = { workspace = true }
+relift-cpu-spu = { workspace = true }
 relift-emit = { workspace = true }
 relift-guest = { workspace = true }
+relift-ir = { workspace = true }
 relift-ps3-formats = { workspace = true }
 
 [dev-dependencies]
 relift-cache = { workspace = true }
-relift-cpu-spu = { workspace = true }
-relift-ir = { workspace = true }
 relift-proc = { workspace = true }
 
 [lints]

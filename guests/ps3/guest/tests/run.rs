@@ -1,0 +1,234 @@
+//! The SDK sample `hello-spu-simd` lifted to C ahead of time (the PPU
+//! program and its embedded SPU image), built with the runtime's PS3 layer
+//! and run headless: the file it writes under `/dev_hdd0` must equal
+//! `tests/ps3/expected.txt`. Nothing is interpreted: code discovery missed
+//! stops the run with a named report, which fails the test.
+
+use std::path::{Path, PathBuf};
+
+use relift_ps3::program::{Program, lift};
+
+const PPU_ELF: &[u8] = include_bytes!("ps3/hello_spu_simd.elf");
+const IMPORTS: &str = include_str!("ps3/imports.txt");
+
+fn manifest() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn tmp(name: &str) -> PathBuf {
+    let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::create_dir_all(&d).expect("makes the dir");
+    d
+}
+
+/// The runtime libraries the harness links, built once per test process.
+fn runtime_libs() -> &'static [PathBuf] {
+    static LIBS: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
+    LIBS.get_or_init(|| {
+        let rt = manifest().join("../../../runtime");
+        let build = tmp("ps3run-rtb");
+        let libs: Vec<PathBuf> = [
+            "librelift_ps3.a",
+            "librelift_ppc.a",
+            "librelift_spu.a",
+            "librelift_core.a",
+        ]
+        .iter()
+        .map(|n| build.join(n))
+        .collect();
+        let mk = relift_proc::command("make")
+            .arg("-C")
+            .arg(&rt)
+            .arg("-j8")
+            .arg(format!("BUILD={}", build.display()))
+            .args(&libs)
+            .output()
+            .expect("runs make");
+        assert!(
+            mk.status.success(),
+            "{}",
+            String::from_utf8_lossy(&mk.stderr)
+        );
+        libs
+    })
+}
+
+fn host_ldlibs() -> Vec<String> {
+    let out = relift_proc::command("make")
+        .arg("-s")
+        .arg("-C")
+        .arg(manifest().join("../../../runtime"))
+        .arg("print-ldlibs")
+        .output()
+        .expect("runs make");
+    String::from_utf8_lossy(&out.stdout)
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Compiles the C files of `files` in `dir` to objects with the include
+/// directories `incs` of the runtime; gives the objects.
+fn compile(dir: &Path, files: &[relift_emit::File], incs: &[&str]) -> Vec<PathBuf> {
+    let rt = manifest().join("../../../runtime");
+    std::fs::create_dir_all(dir).expect("makes the dir");
+    for f in files {
+        relift_cache::write_if_changed(&dir.join(&f.name), f.text.as_bytes()).expect("writes");
+    }
+    let mut objs = Vec::new();
+    for f in files.iter().filter(|f| f.name.ends_with(".c")) {
+        let src = dir.join(&f.name);
+        let obj = src.with_extension("o");
+        let mut cc = relift_proc::command("clang");
+        cc.args([
+            "-std=c11",
+            "-O1",
+            "-D_GNU_SOURCE",
+            "-Wall",
+            "-Wno-unused-label",
+            "-c",
+        ]);
+        for d in incs {
+            cc.arg(format!("-I{}", rt.join(d).display()));
+        }
+        cc.arg(format!("-I{}", dir.display()))
+            .arg(&src)
+            .arg("-o")
+            .arg(&obj);
+        let out = cc.output().expect("runs clang");
+        assert!(
+            out.status.success(),
+            "{}: {}",
+            src.display(),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        objs.push(obj);
+    }
+    objs
+}
+
+/// What one run gave.
+struct Run {
+    /// The harness's exit status.
+    status: Option<i32>,
+    /// What it printed to stderr: the tty and any stop report.
+    stderr: String,
+    /// The run directory, whose `dev_hdd0` is the program's.
+    dir: PathBuf,
+}
+
+fn run() -> Run {
+    let mut p = Program::load(PPU_ELF).expect("a PPU ELF");
+    p.name_imports(IMPORTS.lines());
+    let l = lift(&p);
+    assert_eq!(l.failed, [], "every PPU instruction lifts");
+    let dir = tmp("ps3run");
+    let ppu = compile(
+        &dir.join("ppu"),
+        &l.output.files,
+        &["core/include", "core", "cpus/ppc/include", "cpus/ppc"],
+    );
+    let mut spu_objs = Vec::new();
+    for s in &l.spu {
+        assert_eq!(s.failed, [], "every SPU instruction lifts");
+        let d = dir.join(format!("spu_{:016x}", s.hash));
+        std::fs::create_dir_all(&d).expect("makes the dir");
+        spu_objs.extend(compile(
+            &d,
+            &s.output.files,
+            &["core/include", "core", "cpus/spu/include", "cpus/spu"],
+        ));
+    }
+    let rt = manifest().join("../../../runtime");
+    let bin = dir.join("ps3run");
+    let mut cc = relift_proc::command("clang");
+    cc.args(["-std=c11", "-O1", "-D_GNU_SOURCE", "-Wall"]);
+    for d in ["core/include", "core", "guests/ps3"] {
+        cc.arg(format!("-I{}", rt.join(d).display()));
+    }
+    let spu_units: Vec<String> = l.spu.iter().map(|s| s.unit_symbol.clone()).collect();
+    cc.arg(format!("-DRL_PS3_SPU_UNITS={}", spu_units.join(",")))
+        .arg(manifest().join("tests/harness.c"))
+        .args(&ppu)
+        .args(&spu_objs);
+    let libs = runtime_libs();
+    cc.args(libs)
+        .args(libs)
+        .args(host_ldlibs())
+        .args(["-lpthread", "-lm", "-ldl", "-o"])
+        .arg(&bin);
+    let out = cc.output().expect("runs clang");
+    assert!(
+        out.status.success(),
+        "link: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let elf = dir.join("hello_spu_simd.elf");
+    relift_cache::write_if_changed(&elf, PPU_ELF).expect("writes the ELF");
+    let root = dir.join("root");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("dev_hdd0/tmp")).expect("makes the run dir");
+    let mut child = relift_proc::command(&bin)
+        .arg(&elf)
+        .arg(&root)
+        .env("RELIFT_AUDIO", "null")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("runs");
+    let start = std::time::Instant::now();
+    while child.try_wait().expect("waits").is_none() {
+        if start.elapsed() > std::time::Duration::from_secs(60) {
+            child.kill().expect("stops the harness after 60 s");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let out = child.wait_with_output().expect("reads its output");
+    Run {
+        status: out.status.code(),
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        dir: root,
+    }
+}
+
+/// The value of a `#define NAME 0x...u` in the runtime's ps3.h.
+fn ps3_h_define(name: &str) -> u32 {
+    let h = std::fs::read_to_string(manifest().join("../../../runtime/guests/ps3/ps3.h"))
+        .expect("reads ps3.h");
+    let line = h
+        .lines()
+        .find_map(|l| l.strip_prefix(&format!("#define {name} ")))
+        .unwrap_or_else(|| panic!("ps3.h defines {name}"));
+    let hex = line.trim().trim_end_matches('u');
+    u32::from_str_radix(hex.trim_start_matches("0x"), 16).expect("a hex value")
+}
+
+#[test]
+fn the_import_window_is_the_runtimes_and_outside_user_memory() {
+    assert_eq!(
+        ps3_h_define("RL_PS3_IMPORT_BASE"),
+        relift_ps3::program::IMPORT_BASE
+    );
+    let user = u64::from(ps3_h_define("RL_PS3_USER_BASE"));
+    let end = user + u64::from(ps3_h_define("RL_PS3_USER_MEMORY"));
+    assert!(end <= u64::from(relift_ps3::program::IMPORT_BASE));
+}
+
+#[test]
+fn hello_spu_simd_runs_natively_and_writes_what_its_spu_computed() {
+    let r = run();
+    let got = std::fs::read_to_string(r.dir.join("dev_hdd0/tmp/hello_spu_simd.txt"))
+        .unwrap_or_else(|e| {
+            panic!(
+                "no output file ({e}); status {:?}; stderr:\n{}",
+                r.status, r.stderr
+            )
+        });
+    assert!(
+        got == include_str!("ps3/expected.txt"),
+        "the file differs; stderr:\n{}\n{got}",
+        r.stderr
+    );
+    assert_eq!(r.status, Some(0), "stderr:\n{}", r.stderr);
+    assert!(!r.stderr.contains("stop"), "stderr:\n{}", r.stderr);
+}

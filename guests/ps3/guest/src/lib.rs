@@ -7,6 +7,7 @@
 use relift_cpu_ppc::{Ppc, Profile};
 
 pub mod program;
+pub mod spu;
 
 /// The profile of the PPE.
 pub const PROFILE: Profile = Profile::CellPpe;

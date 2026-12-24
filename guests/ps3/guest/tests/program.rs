@@ -79,6 +79,67 @@ fn the_imports_are_the_samples_in_table_order() {
 }
 
 #[test]
+fn the_embedded_spu_image_lifts_to_a_unit_of_its_own() {
+    let l = lift(&program());
+    assert_eq!(l.spu.len(), 1, "one SPU image");
+    let s = &l.spu[0];
+    eprintln!(
+        "spu {:016x}: entry {:#x}, {} functions, {} instructions, {} unresolved",
+        s.hash,
+        s.entry,
+        s.functions,
+        s.lifted,
+        s.unresolved.len()
+    );
+    for (f, t) in &s.unresolved {
+        eprintln!("  unresolved in {f:#x}: {t:?}");
+    }
+    assert_eq!(s.failed, []);
+    assert!(s.functions > 0 && s.lifted > 100);
+    assert_eq!(s.unit_symbol, format!("rl_unit_spu_{:016x}", s.hash));
+    let tmp = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("ps3-spu-c");
+    compile_all(
+        &tmp,
+        &s.output.files,
+        &["core/include", "core", "cpus/spu/include", "cpus/spu"],
+    );
+}
+
+fn compile_all(tmp: &std::path::Path, files: &[relift_emit::File], incs: &[&str]) {
+    let rt = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../runtime");
+    std::fs::create_dir_all(tmp).expect("makes the dir");
+    for f in files {
+        relift_cache::write_if_changed(&tmp.join(&f.name), f.text.as_bytes()).expect("writes");
+    }
+    for f in files.iter().filter(|f| f.name.ends_with(".c")) {
+        let src = tmp.join(&f.name);
+        let mut cc = relift_proc::command("clang");
+        cc.args([
+            "-std=c11",
+            "-O0",
+            "-D_GNU_SOURCE",
+            "-Wall",
+            "-Wno-unused-label",
+            "-c",
+        ]);
+        for d in incs {
+            cc.arg(format!("-I{}", rt.join(d).display()));
+        }
+        cc.arg(format!("-I{}", tmp.display()))
+            .arg(&src)
+            .arg("-o")
+            .arg(src.with_extension("o"));
+        let out = cc.output().expect("runs clang");
+        assert!(
+            out.status.success(),
+            "{}: {}",
+            src.display(),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
+
+#[test]
 fn the_emitted_c_compiles() {
     let l = lift(&program());
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));

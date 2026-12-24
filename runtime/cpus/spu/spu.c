@@ -557,6 +557,48 @@ void rl_spu_set_reg_words(rl_ctx *c, unsigned n, const uint32_t w[4])
     c->r[n & 127] = v;
 }
 
+static int deliver(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc, uint32_t insn)
+{
+    if (c->ch.ops && c->ch.ops->trap)
+        return c->ch.ops->trap(c, mem, code, pc, insn);
+    rl_stop("spu", "trap 0x%x (word 0x%08x) at local store 0x%05llx with no guest layer to take it", code, insn,
+            (unsigned long long)pc);
+}
+
+int rl_spu_trap(rl_ctx *c, uint8_t *mem, uint32_t code) { return deliver(c, mem, code, c->pc, 0); }
+
+int rl_spu_guard_trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc, uint64_t insn)
+{
+    c->pc = pc;
+    return deliver(c, mem, code, pc, (uint32_t)insn);
+}
+
+int rl_spu_undefined(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t insn)
+{
+    (void)mem;
+    c->pc = pc;
+    rl_stop("undefined instruction", "unliftable SPU instruction 0x%08x at local store 0x%05llx", (uint32_t)insn,
+            (unsigned long long)pc);
+}
+
+uint64_t rl_spu_dispatch_miss(rl_ctx *c, uint8_t *mem)
+{
+    if (deliver(c, mem, 0, c->pc, 0) != RL_OK)
+        return RL_PENDING;
+    rl_stop("missed code", "SPU transfer to local store 0x%05llx: no lifted code", (unsigned long long)c->pc);
+}
+
+uint64_t rl_spu_dispatch_jump_miss(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t site = c->pend.pc;
+    c->pend.pc = 0;
+    c->pend.code = 0;
+    if (deliver(c, mem, 0, c->pc, 0) != RL_OK)
+        return RL_PENDING;
+    rl_stop("missed code", "SPU transfer from local store 0x%05llx to 0x%05llx: no lifted code", (unsigned long long)site,
+            (unsigned long long)c->pc);
+}
+
 static void ctx_init(rl_ctx *c) { c->time.budget = INT64_MAX; }
 
 static void describe(const rl_ctx *c, char *buf, size_t n)

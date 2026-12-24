@@ -1,0 +1,267 @@
+/**
+ * @file lv2.c
+ * @brief The LV2 system calls (ps3-guest.md section 3): `sc` with the
+ * number in r11, the arguments in r3 to r10 and the result in r3, through
+ * the PowerPC layer's trap hook. The calls here are the ones
+ * guests/ps3/guest/tests/ps3/lv2-syscalls.md marks modelled; any other
+ * stops the program with its number. SPU thread groups run each thread to
+ * its stop at sys_spu_thread_group_start, on this host thread.
+ */
+#include "ps3.h"
+#include "ppc.h"
+
+#include <inttypes.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+#define GROUPS 4u
+#define ID_BASE 0x01000000u
+
+typedef struct spu_thread {
+    uint32_t id;
+    uint32_t image;
+    uint64_t args[4];
+} spu_thread;
+
+typedef struct spu_group {
+    uint32_t id;
+    uint32_t count;
+    spu_thread t[RL_PS3_SPU_MAX];
+    uint32_t cause;
+    uint32_t status;
+    bool joinable;
+} spu_group;
+
+static spu_group g_groups[GROUPS];
+static uint32_t g_next_id;
+static uint32_t g_heap = RL_PS3_USER_BASE;
+static bool g_exited;
+static int g_status;
+
+void rl_ps3_exit(int status)
+{
+    g_exited = true;
+    g_status = status;
+}
+
+bool rl_ps3_exited(int *status)
+{
+    if (status)
+        *status = g_status;
+    return g_exited;
+}
+
+static uint32_t next_id(void) { return ID_BASE + ++g_next_id; }
+
+uint32_t rl_ps3_memory_allocate(uint64_t size, uint64_t flags, uint32_t *addr)
+{
+    uint64_t align = (flags & 0x400u) ? 0x100000u : 0x10000u;
+    uint64_t at = ((uint64_t)g_heap + align - 1) & ~(align - 1);
+    uint64_t n = (size + align - 1) & ~(align - 1);
+    if (!size || n < size)
+        return RL_PS3_EINVAL;
+    uint64_t end = at + n;
+    if (end > (uint64_t)RL_PS3_USER_BASE + RL_PS3_USER_MEMORY || rl_ps3_reserved(at, n) || rl_ps3_loaded(at, n))
+        return RL_PS3_ENOMEM;
+    if (!rl_ps3_map(at, n))
+        return RL_PS3_ENOMEM;
+    g_heap = (uint32_t)end;
+    *addr = (uint32_t)at;
+    return RL_PS3_OK;
+}
+
+void rl_ps3_user_memory(uint32_t *total, uint32_t *available)
+{
+    *total = RL_PS3_USER_MEMORY;
+    *available = RL_PS3_USER_MEMORY - (g_heap - RL_PS3_USER_BASE);
+}
+
+void rl_ps3_memory_reset(void) { g_heap = RL_PS3_USER_BASE; }
+
+static spu_group *group(uint32_t id)
+{
+    for (unsigned i = 0; i < GROUPS; i++)
+        if (g_groups[i].id && g_groups[i].id == id)
+            return &g_groups[i];
+    return NULL;
+}
+
+/** @brief A guest string of at most n - 1 bytes into out; false when it does not end in time. */
+static bool cstr(uint32_t a, char *out, size_t n)
+{
+    const uint8_t *mem = rl_ps3_mem();
+    for (size_t i = 0; i < n; i++) {
+        out[i] = (char)mem[(uint32_t)(a + i)];
+        if (!out[i])
+            return true;
+    }
+    return false;
+}
+
+static uint64_t group_start(rl_ctx *c, spu_group *g)
+{
+    uint32_t status = 0;
+    for (uint32_t i = 0; i < g->count; i++) {
+        uint32_t stop = 0;
+        char why[256];
+        if (!rl_ps3_spu_run(g->t[i].image, g->t[i].args, i, &stop, &status, why, sizeof why))
+            return (uint64_t)rl_guest_fatal(c, "ps3", "SPU thread 0x%x of group 0x%x: %s", g->t[i].id, g->id, why);
+        if (stop != 0x102)
+            return (uint64_t)rl_guest_fatal(c, "ps3", "SPU thread 0x%x stopped with signal 0x%x, not its exit (0x102)",
+                                            g->t[i].id, stop);
+    }
+    g->cause = 2;
+    g->status = status;
+    g->joinable = true;
+    return RL_PS3_OK;
+}
+
+/** @brief The system call in r11; gives the value for r3, or sets *stop when the program stops or exits. */
+static uint64_t lv2_call(rl_ctx *c, bool *stop)
+{
+    uint64_t n = c->r[11];
+    uint32_t a0 = (uint32_t)c->r[3], a1 = (uint32_t)c->r[4], a2 = (uint32_t)c->r[5], a3 = (uint32_t)c->r[6];
+    uint32_t a5 = (uint32_t)c->r[8];
+    uint8_t *mem = rl_ps3_mem();
+    switch (n) {
+    case 3:
+    case 22:
+        rl_ps3_exit((int)(uint32_t)c->r[3]);
+        *stop = true;
+        return RL_PS3_OK;
+    case 141:
+        rl_sleep_ns(c->r[3] * 1000u);
+        return RL_PS3_OK;
+    case 145: {
+        struct timespec ts;
+        if (!timespec_get(&ts, TIME_UTC))
+            return RL_PS3_EINVAL;
+        rl_ps3_st64(a0, (uint64_t)ts.tv_sec);
+        rl_ps3_st64(a1, (uint64_t)ts.tv_nsec);
+        return RL_PS3_OK;
+    }
+    case 169:
+        return RL_PS3_OK;
+    case 170: {
+        for (unsigned i = 0; i < GROUPS; i++)
+            if (!g_groups[i].id) {
+                memset(&g_groups[i], 0, sizeof g_groups[i]);
+                g_groups[i].id = next_id();
+                rl_ps3_st32(a0, g_groups[i].id);
+                return RL_PS3_OK;
+            }
+        return RL_PS3_EINVAL;
+    }
+    case 172: {
+        spu_group *g = group(a1);
+        if (!g)
+            return RL_PS3_ESRCH;
+        if (g->count == RL_PS3_SPU_MAX)
+            return RL_PS3_EINVAL;
+        spu_thread *t = &g->t[g->count++];
+        t->id = next_id();
+        t->image = rl_ps3_ld32(a3 + 8);
+        for (unsigned i = 0; i < 4; i++)
+            t->args[i] = rl_ps3_ld64(a5 + 8 * i);
+        rl_ps3_st32(a0, t->id);
+        return RL_PS3_OK;
+    }
+    case 173: {
+        spu_group *g = group(a0);
+        if (!g)
+            return RL_PS3_ESRCH;
+        uint64_t r = group_start(c, g);
+        if (r == RL_PENDING && !g->joinable)
+            *stop = true;
+        return r;
+    }
+    case 178: {
+        spu_group *g = group(a0);
+        if (!g || !g->joinable)
+            return RL_PS3_ESRCH;
+        rl_ps3_st32(a1, g->cause);
+        rl_ps3_st32(a2, g->status);
+        return RL_PS3_OK;
+    }
+    case 348: {
+        uint32_t at = 0;
+        uint32_t r = rl_ps3_memory_allocate(a0, a1, &at);
+        if (r == RL_PS3_OK)
+            rl_ps3_st32(a2, at);
+        return r;
+    }
+    case 352: {
+        uint32_t total = 0, available = 0;
+        rl_ps3_user_memory(&total, &available);
+        rl_ps3_st32(a0, total);
+        rl_ps3_st32(a0 + 4, available);
+        return RL_PS3_OK;
+    }
+    case 403:
+        fwrite(mem + a1, 1, a2, stderr);
+        rl_ps3_st32(a3, a2);
+        return RL_PS3_OK;
+    case 801: {
+        char path[1024];
+        uint32_t fd = 0;
+        if (!cstr(a0, path, sizeof path))
+            return RL_PS3_EINVAL;
+        uint32_t r = rl_ps3_fs_open(path, a1, &fd);
+        if (r == RL_PS3_OK)
+            rl_ps3_st32(a2, fd);
+        return r;
+    }
+    case 803: {
+        uint64_t w = 0;
+        uint32_t r = rl_ps3_fs_write(a0, mem + a1, c->r[5], &w);
+        if (r == RL_PS3_OK)
+            rl_ps3_st64(a3, w);
+        return r;
+    }
+    case 804:
+        return rl_ps3_fs_close(a0);
+    case 809: {
+        uint64_t size = 0;
+        uint32_t r = rl_ps3_fs_size(a0, &size);
+        if (r != RL_PS3_OK)
+            return r;
+        memset(mem + a1, 0, 52);
+        rl_ps3_st32(a1, 0x81B6u);
+        rl_ps3_st64(a1 + 36, size);
+        rl_ps3_st64(a1 + 44, 4096);
+        return RL_PS3_OK;
+    }
+    case 818: {
+        uint64_t pos = 0;
+        uint32_t r = rl_ps3_fs_lseek(a0, (int64_t)c->r[4], a2, &pos);
+        if (r == RL_PS3_OK)
+            rl_ps3_st64(a3, pos);
+        return r;
+    }
+    case 834:
+        return RL_PS3_OK;
+    default:
+        *stop = true;
+        return (uint64_t)rl_guest_fatal(c, "ps3", "LV2 system call %" PRIu64 " is not implemented (lr 0x%08x)", n,
+                                        (uint32_t)c->lr);
+    }
+}
+
+int rl_ps3_trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint32_t insn)
+{
+    (void)mem;
+    if (code != RL_PPC_TRAP_SC)
+        return rl_guest_fatal(c, "ps3", "trap 0x%x (word 0x%08x) at 0x%08x", code, insn, (uint32_t)c->pc);
+    bool stop = false;
+    uint64_t r = lv2_call(c, &stop);
+    if (!stop) {
+        c->r[3] = r;
+        return RL_OK;
+    }
+    if (g_exited) {
+        c->pend.kind = RL_PEND_UNWIND;
+        c->pend.sp = RL_SP_NONE;
+    }
+    return RL_PENDING;
+}

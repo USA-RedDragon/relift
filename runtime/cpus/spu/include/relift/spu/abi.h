@@ -27,6 +27,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 #include <stdatomic.h>
 
 /** @brief Local store size of a PS3 SPU. */
@@ -275,5 +276,76 @@ RL_RUNTIME_API void rl_spu_set_interrupts(rl_ctx *c, unsigned taken, unsigned en
 RL_RUNTIME_API rl_u128 rl_spu_fext(unsigned op, uint32_t a, uint32_t b, uint32_t c, unsigned i8);
 /** @brief spu.pure_fdbl (fpcore.rs eval_double): the result doubleword in bits 63 to 0, DENORM, NAN, INV, INX, UNF, OVF in bits 64 to 69. */
 RL_RUNTIME_API rl_u128 rl_spu_fdbl(unsigned op, uint64_t a, uint64_t b, uint64_t c, unsigned rn);
+
+/** @brief Local store accessors: host order (the emitter swaps), addresses already masked by the lifted code. */
+static inline uint8_t rl_ld8(const uint8_t *mem, uint64_t a) { return mem[a]; }
+/** @brief A 16-bit load. */
+static inline uint16_t rl_ld16(const uint8_t *mem, uint64_t a) { uint16_t v; memcpy(&v, mem + a, 2); return v; }
+/** @brief A 32-bit load. */
+static inline uint32_t rl_ld32(const uint8_t *mem, uint64_t a) { uint32_t v; memcpy(&v, mem + a, 4); return v; }
+/** @brief A 64-bit load. */
+static inline uint64_t rl_ld64(const uint8_t *mem, uint64_t a) { uint64_t v; memcpy(&v, mem + a, 8); return v; }
+/** @brief A 128-bit load. */
+static inline rl_u128 rl_ld128(const uint8_t *mem, uint64_t a) { rl_u128 v; memcpy(&v, mem + a, 16); return v; }
+/** @brief An 8-bit store. */
+static inline void rl_st8(uint8_t *mem, uint64_t a, uint8_t v) { mem[a] = v; }
+/** @brief A 16-bit store. */
+static inline void rl_st16(uint8_t *mem, uint64_t a, uint16_t v) { memcpy(mem + a, &v, 2); }
+/** @brief A 32-bit store. */
+static inline void rl_st32(uint8_t *mem, uint64_t a, uint32_t v) { memcpy(mem + a, &v, 4); }
+/** @brief A 64-bit store. */
+static inline void rl_st64(uint8_t *mem, uint64_t a, uint64_t v) { memcpy(mem + a, &v, 8); }
+/** @brief A 128-bit store. */
+static inline void rl_st128(uint8_t *mem, uint64_t a, rl_u128 v) { memcpy(mem + a, &v, 16); }
+/** @brief sync and dsync: a sequentially consistent fence. */
+static inline void rl_dmb_full(void) { __atomic_thread_fence(__ATOMIC_SEQ_CST); }
+
+/**
+ * @brief The SPU layer's dispatch misses. The names lifted code uses are
+ * mapped to these so an SPU layer links into one program with another CPU
+ * layer (the PPE's), each with its own miss paths.
+ */
+RL_RUNTIME_API uint64_t rl_spu_dispatch_miss(rl_ctx *c, uint8_t *mem);
+/** @brief The miss of RL_JUMP and RL_CALL: the site in c->pend.pc, the target in c->pc. */
+RL_RUNTIME_API uint64_t rl_spu_dispatch_jump_miss(rl_ctx *c, uint8_t *mem);
+#define rl_dispatch_miss rl_spu_dispatch_miss
+#define rl_dispatch_jump_miss rl_spu_dispatch_jump_miss
+
+/** @brief The host function for local store address target, NULL on a miss. */
+static inline rl_fn rl_find(const rl_ctx *c, uint64_t target)
+{
+    uint64_t i = (target - c->disp_lo) >> RL_SPU_CODE_SHIFT;
+    if (RL_UNLIKELY(i >= c->disp_count || (target & 3u)))
+        return 0;
+    return c->disp_table[i];
+}
+
+/** @brief The host function for target; rl_spu_dispatch_miss on a miss. */
+static inline rl_fn rl_lookup(const rl_ctx *c, uint64_t target)
+{
+    rl_fn f = rl_find(c, target);
+    return RL_UNLIKELY(!f) ? rl_spu_dispatch_miss : f;
+}
+
+/** @brief Indirect call: records the target for the miss path and gives the function to call. */
+static inline rl_fn rl_indirect(rl_ctx *c, uint64_t target)
+{
+    c->pc = target;
+    return rl_lookup(c, target);
+}
+
+/** @brief The lookup of RL_JUMP: records the target and gives its function, or NULL on a miss. */
+static inline rl_fn rl_jump_find(rl_ctx *c, uint64_t target)
+{
+    c->pc = target;
+    return rl_find(c, target);
+}
+
+/** @brief stop and stopd (code RL_SPU_TRAP_STOP | signal), the SPU stopped after the instruction: through the trap hook of rl_spu_ops. */
+RL_RUNTIME_API int rl_spu_trap(rl_ctx *c, uint8_t *mem, uint32_t code);
+/** @brief A guard whose condition holds (RL_SPU_TRAP_HALT, _FP_UNKNOWN, _INVALID) at pc with instruction word insn. */
+RL_RUNTIME_API int rl_spu_guard_trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc, uint64_t insn);
+/** @brief An instruction that did not lift, reached: stops with a report. */
+RL_RUNTIME_API int rl_spu_undefined(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t insn);
 
 #endif

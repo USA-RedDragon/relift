@@ -1122,11 +1122,13 @@ const CHARTERS: &[Charter] = &[
         normal: &[
             "relift-analyze",
             "relift-cpu-ppc",
+            "relift-cpu-spu",
             "relift-emit",
             "relift-guest",
+            "relift-ir",
             "relift-ps3-formats",
         ],
-        dev: &["relift-cache", "relift-cpu-spu", "relift-ir", "relift-proc"],
+        dev: &["relift-cache", "relift-proc"],
         build: NONE,
     },
     Charter {

@@ -9,8 +9,8 @@
 //! resolve is listed by [`Lifted::unresolved`] and stops the program by
 //! name if it is reached.
 //!
-//! Every imported function gets a descriptor in a window above the image
-//! ([`IMPORT_BASE`], 8 bytes each: code address, TOC 0) and a code address
+//! Every imported function gets a descriptor in a window outside every
+//! region the console gives a process ([`IMPORT_BASE`], 8 bytes each: code address, TOC 0) and a code address
 //! in the window after the descriptors (4 bytes each). The loader writes
 //! each descriptor's address into the import's stub slot; the runtime binds
 //! its own implementation to the code address by library and FNID, so a
@@ -25,8 +25,10 @@ use relift_ps3_formats::Ppu;
 
 use crate::frontend;
 
-/// The address of the first import descriptor.
-pub const IMPORT_BASE: u32 = 0x3000_0000;
+/// The address of the first import descriptor: above the mmapper and
+/// shared memory regions and below RSX local memory (ps3-guest.md section
+/// 9), so no user memory allocation can cover it.
+pub const IMPORT_BASE: u32 = 0x7000_0000;
 
 /// Why a file is not a program.
 pub type Error = relift_ps3_formats::Error;
@@ -303,13 +305,39 @@ pub struct Lifted {
     /// the import stubs are among them; the runtime answers those through
     /// the descriptors it bound.
     pub unresolved: Vec<(u64, Transfer)>,
+    /// The SPU images the program embeds, each lifted to a unit of its
+    /// own ([`crate::spu`]), one per distinct content hash.
+    pub spu: Vec<crate::spu::Image>,
 }
 
-/// Lifts every function discovery finds in the program's code.
+/// Lifts every function discovery finds in the program's code, and every
+/// SPU image it embeds.
 pub fn lift(p: &Program) -> Lifted {
     let fe = frontend();
     let analysis: Analysis = discover(&fe, &p.module());
-    emit(&fe, p, &analysis)
+    let mut l = emit(&fe, p, &analysis);
+    l.spu = spu_images(p);
+    l
+}
+
+/// The embedded SPU images lifted, one per distinct content hash.
+fn spu_images(p: &Program) -> Vec<crate::spu::Image> {
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for e in &p.ppu.spu_images {
+        let Some(bytes) = p.ppu.segments.iter().find_map(|s| {
+            let off = e.addr.checked_sub(s.vaddr)? as usize;
+            s.data.get(off..off + e.len)
+        }) else {
+            continue;
+        };
+        if let Ok(img) = crate::spu::lift(bytes)
+            && seen.insert(img.hash)
+        {
+            out.push(img);
+        }
+    }
+    out
 }
 
 fn emit(fe: &relift_cpu_ppc::Ppc, p: &Program, a: &Analysis) -> Lifted {
@@ -379,5 +407,6 @@ fn emit(fe: &relift_cpu_ppc::Ppc, p: &Program, a: &Analysis) -> Lifted {
         data_entries: data,
         imports: p.imports.clone(),
         unresolved,
+        spu: Vec::new(),
     }
 }

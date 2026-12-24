@@ -64,6 +64,12 @@ typedef struct rl_spu_ops {
     const rl_spu_resv_ops *resv;
     /** @brief Passed to the reservation hooks. */
     void *resv_user;
+    /**
+     * @brief A stop, a guard or a missed transfer (code: a trap code of abi.h, or 0 for a miss to c->pc), at pc with
+     * instruction word insn. RL_OK goes on after the instruction; nonzero unwinds the lifted frames. Default: stop
+     * the process with a report.
+     */
+    int (*trap)(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc, uint32_t insn);
 } rl_spu_ops;
 
 /** @brief The default reservation service: a table of versions hashed by line address. */
