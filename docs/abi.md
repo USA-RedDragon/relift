@@ -9,7 +9,7 @@ memory access, exclusives, barriers, dispatch lookup, system instructions,
 floating point), which includes the first. Lifted A64 code includes only the
 A64 header and builds with `-Iruntime/core/include
 -Iruntime/cpus/arm64/include`. This file gives the reason for each choice.
-Contract version: `RL_ABI_VERSION` <!-- docgen:const file=runtime/core/include/relift/abi_core.h name=RL_ABI_VERSION print=value -->`23`<!-- /docgen:const -->.
+Contract version: `RL_ABI_VERSION` <!-- docgen:const file=runtime/core/include/relift/abi_core.h name=RL_ABI_VERSION print=value -->`24`<!-- /docgen:const -->.
 
 ## 0. Runtime layers
 
@@ -2462,6 +2462,9 @@ is not in.
   of a cold unit, section 5.2) and added `rl_dispatch_pad_entry` and
   `rl_unwind_entry` (section 7, unwinds no frame takes). A unit written with
   designated initializers still compiles unchanged.
+- Version 24 appended the ARMv6K VFP state to the ARM32 context, after
+  `hot_cost`: `fpscr_ctrl`, `d[32]` and `fpscr_stat` (the 3DS's ARM11).
+  ARMv4T and ARMv5TE guests leave them unused; earlier offsets are unchanged.
 - Version 20 added host calls in trampoline mode (section 5.5): `host_floor`
   in the x86 and x86-64 contexts, `rl_host_floor` and `RL_HOST_SP`; the
   x86-64 field the Windows reverse stub uses as scratch is `rev_target`.

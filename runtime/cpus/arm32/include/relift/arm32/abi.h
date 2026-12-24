@@ -3,7 +3,9 @@
  * @brief Runtime ABI contract between relift-emitted C for ARMv4T guest code
  * (the ARM7TDMI of the Game Boy Advance) and the relift C runtime: the
  * register context with the mode banks, dispatch with its return check, the
- * code fetch costs and the entries lifted code calls.
+ * code fetch costs and the entries lifted code calls. ARMv5TE (the Nintendo
+ * DS) and ARMv6K (the 3DS's ARM11, with its VFP registers at the end of the
+ * context) share it.
  *
  * Every lifted translation unit for an ARMv4T guest includes this header and
  * the guest layer's bus header. The register slots follow relift-cpu-arm32's
@@ -135,6 +137,14 @@ struct rl_ctx {
     uint32_t hot[RL_ARM32_HOT_LINES];
     /** @brief The cycles of a fetch in a line of hot. */
     uint32_t hot_cost;
+    /** @brief FPSCR's mode bits (ARMv6K VFP): DN, FZ, RMode, STRIDE and LEN; the other bits are 0. */
+    uint32_t fpscr_ctrl;
+    /** @brief The VFP registers d0 to d31 (ARMv6K); s(2k) is the low half of dk. Unused by ARMv4T guests. */
+    uint64_t d[32];
+    /** @brief FPSCR's status bits (ARMv6K VFP): N, Z, C, V and the cumulative exception bits; the other bits are 0. */
+    uint32_t fpscr_stat;
+    /** @brief Reserved, zero. */
+    uint32_t reserved1;
 };
 
 _Static_assert(offsetof(rl_ctx, r) == 0, "r");
@@ -159,6 +169,9 @@ _Static_assert(offsetof(rl_ctx, fast_fetch) == 280, "fast_fetch");
 _Static_assert(offsetof(rl_ctx, depth) == 284, "depth");
 _Static_assert(offsetof(rl_ctx, shadow) == 288, "shadow");
 _Static_assert(offsetof(rl_ctx, hot) == 288 + 4 * RL_ARM32_SHADOW, "hot");
+_Static_assert(offsetof(rl_ctx, hot_cost) == 288 + 4 * RL_ARM32_SHADOW + 4 * RL_ARM32_HOT_LINES, "hot_cost");
+_Static_assert(offsetof(rl_ctx, d) == offsetof(rl_ctx, hot_cost) + 8, "d");
+_Static_assert(offsetof(rl_ctx, fpscr_stat) == offsetof(rl_ctx, d) + 8 * 32, "fpscr_stat");
 _Static_assert(_Alignof(rl_ctx) == 8, "rl_ctx alignment");
 
 /** @brief Offset of the core's block (rl_ctx_common) in rl_ctx: pend to disp_count. */
