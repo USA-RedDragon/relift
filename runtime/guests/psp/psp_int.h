@@ -20,7 +20,7 @@
 /** @brief Most kernel threads alive at once. */
 #define RL_PSP_THREADS 128u
 /** @brief Most kernel objects other than threads alive at once. */
-#define RL_PSP_OBJECTS 512u
+#define RL_PSP_OBJECTS 2048u
 /** @brief Most memory blocks allocated at once. */
 #define RL_PSP_BLOCKS 256u
 /** @brief Most open files and directories. */

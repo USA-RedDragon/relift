@@ -154,6 +154,8 @@ static rl_psp_thread *first_timeout(rl_psp *m)
     return b;
 }
 
+static void left_queue(rl_psp *m, uint32_t type, uint32_t id);
+
 static void expire(rl_psp *m)
 {
     for (;;) {
@@ -161,6 +163,7 @@ static void expire(rl_psp *m)
         if (!t || t->deadline > m->now)
             return;
         end_wait(m, t, t->wait_type == PSP_WAIT_DELAY ? 0 : (int32_t)PSP_WAIT_TIMEOUT);
+        left_queue(m, t->wait_type, t->wait_id);
     }
 }
 
@@ -670,7 +673,7 @@ static int32_t start_thread(rl_psp *m, rl_ctx *c)
             memmove(dst, src, len);
         a1 = sp;
     }
-    x->r[4] = len;
+    x->r[4] = a1 ? len : 0;
     x->r[5] = a1;
     x->r[28] = t->gp;
     x->r[29] = sp - 0x40u;
@@ -693,12 +696,16 @@ static int32_t terminate(rl_psp *m, uint32_t uid, bool del)
         return (int32_t)PSP_UNKNOWN_THID;
     if (t->status == PSP_DORMANT_STATE && !del)
         return (int32_t)PSP_DORMANT;
+    bool was_waiting = t->waiting;
+    uint32_t type = t->wait_type, wid = t->wait_id;
     t->waiting = false;
     t->woken = false;
     t->status = PSP_DORMANT_STATE;
     t->exit_status = PSP_THREAD_TERMINATED;
     t->wait_type = PSP_WAIT_NONE;
     t->wait_id = 0;
+    if (was_waiting)
+        left_queue(m, type, wid);
     t->zombie = true;
     t->delete_after = del;
     wake_all(m, PSP_WAIT_THREADEND, t->uid, (int32_t)PSP_THREAD_TERMINATED);
@@ -733,8 +740,6 @@ static int32_t sema_create(rl_psp *m, rl_ctx *c)
         return (int32_t)PSP_ERROR;
     if (attr & ~0x1FFu)
         return (int32_t)PSP_ILLEGAL_ATTR;
-    if (max <= 0 || init > max)
-        return (int32_t)PSP_ILLEGAL_COUNT;
     rl_psp_obj *o = new_obj(m, PSP_OBJ_SEMA);
     if (!o)
         return (int32_t)PSP_NO_MEMORY;
@@ -768,6 +773,14 @@ static bool sema_serve(rl_psp *m, rl_psp_obj *o)
         end_wait(m, t, 0);
         any = true;
     }
+}
+
+/** @brief A waiter left the queue of (type, id) without being served: the ones behind it may be served now. */
+static void left_queue(rl_psp *m, uint32_t type, uint32_t id)
+{
+    rl_psp_obj *o = type == PSP_WAIT_SEMA ? obj(m, id, PSP_OBJ_SEMA) : NULL;
+    if (o)
+        sema_serve(m, o);
 }
 
 static int32_t sema_wait(rl_psp *m, rl_ctx *c, bool cb)
@@ -1267,6 +1280,7 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
             RET(PSP_NOT_WAIT);
         t->release_count++;
         end_wait(m, t, (int32_t)PSP_RELEASE_WAIT);
+        left_queue(m, t->wait_type, t->wait_id);
         rl_psp_ret(c, 0);
         preempt(m);
         return true;
@@ -1329,10 +1343,10 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
     case RL_PSP_HLE_POLL_SEMA: {
         rl_psp_obj *o = obj(m, a0, PSP_OBJ_SEMA);
         int32_t n = (int32_t)a1;
-        if (!o)
-            RET(PSP_UNKNOWN_SEMID);
         if (n <= 0)
             RET(PSP_ILLEGAL_COUNT);
+        if (!o)
+            RET(PSP_UNKNOWN_SEMID);
         if (o->count < n || waiters(m, PSP_WAIT_SEMA, a0))
             RET(PSP_SEMA_ZERO);
         o->count -= n;
