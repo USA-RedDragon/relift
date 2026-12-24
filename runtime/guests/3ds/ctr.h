@@ -448,4 +448,10 @@ const ctr_service *ctr_service_find(const char *name);
 const char *ctr_svc_name(uint32_t n);
 /** @} */
 
+/** @name Services (services.c). */
+/** @{ */
+/** @brief Gives the process the runtime's service list. */
+void ctr_services_install(void);
+/** @} */
+
 #endif

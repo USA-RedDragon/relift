@@ -77,8 +77,7 @@ int rl_3ds_main(const rl_3ds_program *p, int argc, char **argv)
     if (rl_core_init(&guest, rl_arm32_cpu()) != 0)
         return fail("cannot start the runtime core");
     ctr_process_init();
-    ctr_p.services = NULL;
-    ctr_p.service_count = 0;
+    ctr_services_install();
     ctr_p.allowed = p->services;
     ctr_p.allowed_count = p->service_count;
     ctr_p.debug_out = g_debug_file ? debug_out : NULL;
