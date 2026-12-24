@@ -43,6 +43,9 @@ $cxx $flags "$here/psg-step.cpp" "$src/ares/component/audio/sn76489/sn76489.cpp"
 # shellcheck disable=SC2086
 $cxx $flags "$here/ym2413-step.cpp" "$src/ares/component/audio/ym2413/ym2413.cpp" "$here/ares.gen.cpp" \
     "$cache/build/nall.o" -o "$cache/bin/ym2413-step" -lpthread
+$cxx $flags "$here/tlcs900h-step.cpp" "$src/ares/component/processor/tlcs900h/tlcs900h.cpp" "$here/ares.gen.cpp" \
+    "$cache/build/nall.o" -o "$cache/bin/tlcs900h-step" -lpthread
 echo "$cache/bin/z80-step"
 echo "$cache/bin/psg-step"
 echo "$cache/bin/ym2413-step"
+echo "$cache/bin/tlcs900h-step"

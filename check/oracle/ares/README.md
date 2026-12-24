@@ -2,7 +2,8 @@
 
 Separate builds from the same pinned ares commit: `build.sh` builds the
 Nintendo 64 oracle for the VR4300 lifter, `build-step.sh` builds the
-steppers for the Z80 templates and the SN76489 and YM2413 devices, and
+steppers for the Z80 and TLCS-900H templates and the SN76489 and YM2413
+devices, and
 `sega/build.sh` builds the Master System, Game Gear and SG-1000 oracle the
 Sega 8-bit guest's frame-by-frame runs compare against (see
 `sega/README.md`).
@@ -154,3 +155,43 @@ Random scripts write the custom tone, the rhythm register, the frequency,
 key and tone registers of every voice, and some unused addresses; the
 samples must be identical. 60 scripts of 400 writes, 1,062,001 samples, gave
 0 mismatches.
+
+## TLCS-900H oracle (tlcs900h-step)
+
+`tlcs900h-step` runs one instruction of the TLCS-900H core of ares per input
+line over a flat 24-bit memory that logs every access, so the templates of
+the TLCS-900H lifter can be compared with an independent implementation on
+random states. `build-step.sh` builds it next to `z80-step` into
+`<cache>/bin/tlcs900h-step`; `tlcs900h-step.cpp` and `tlcs900h-gen.py` are MIT.
+ares' own diagnostics go to stderr; stdout holds only the JSON lines.
+
+    python3 -I check/oracle/ares/tlcs900h-gen.py [-n N] [--seed S] \
+        [--forms PFX[,PFX...]] [--limit M] [--list] > in.jsonl
+    tlcs900h-step < in.jsonl > out.jsonl
+
+`tlcs900h-gen.py` writes N random states per opcode form (a single-byte
+opcode, or a prefix byte with its second opcode byte; the operand bytes after
+it are random).
+
+### Input
+
+One JSON object per line:
+
+- `name`: copied to the output.
+- `regs`: `XWA0`..`XHL3` (the four banks of `XWA`, `XBC`, `XDE`, `XHL`), `XIX`,
+  `XIY`, `XIZ`, `XSP`, `PC`, `SR`, `FP`, `DMAS0`..`DMAS3`, `DMAD0`..`DMAD3`,
+  `DMAC0`..`DMAC3`, `DMAM0`..`DMAM3`, `INTNEST`, `HALT`; missing ones are 0.
+- `mem`: `[[address, byte], ...]`; other bytes read as `fill`, or as random
+  bytes from `fill_seed` when it is given.
+- `bus_width` (8 or 16, default 16) and `wait` (states per access, default 1).
+
+### Output
+
+One JSON object per input line: `name`, `pc0` (PC before), `final` (the
+registers as in `regs`), `cycles` (states the instruction took), `pic` and
+`piq` (the prefetch counter and queue length), `bus` (every access in order as
+`[address, size, value, kind]`, kind `f` fetch, `r` read, `w` write) and `mem`
+(`[[address, byte], ...]` for every byte written).
+
+1,000 states (`tlcs900h-gen.py -n 1 --seed 7`, every 11th line) run in about
+0.3 s.
