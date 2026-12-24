@@ -4740,11 +4740,28 @@ pub static FORMS: &[(u16, u16, &str, u32, GenFn)] = &[
     (0xf000, 0xf000, "FLINE", 0, lf::FF000_F000),
 ];
 
-/// The shared exception templates: mask and value of the vector
-/// number, and the template, whose word is the vector number.
-pub static EXC_FORMS: &[(u8, u8, GenFn)] = &[
-    (0xf0, 0x00, exc::X00_F0),
-    (0xf0, 0x10, exc::X00_F0),
-    (0xf0, 0x20, exc::X00_F0),
-    (0xf0, 0x30, exc::X00_F0),
+/// The shared exception templates (the vector number) and the
+/// entry blocks (0x100 plus the vector): mask, value and the
+/// template, whose word is that number.
+pub static EXC_FORMS: &[(u16, u16, GenFn)] = &[
+    (0x1f0, 0x000, exc::X000_1F0),
+    (0x1f0, 0x010, exc::X000_1F0),
+    (0x1f0, 0x020, exc::X000_1F0),
+    (0x1f0, 0x030, exc::X000_1F0),
+    (0x1f0, 0x100, exc::X100_1F0),
+    (0x1f0, 0x110, exc::X110_1F0),
+    (0x1f0, 0x120, exc::X110_1F0),
+    (0x1f0, 0x130, exc::X110_1F0),
+    (0x1f0, 0x140, exc::X110_1F0),
+    (0x1f0, 0x150, exc::X110_1F0),
+    (0x1f0, 0x160, exc::X110_1F0),
+    (0x1f0, 0x170, exc::X110_1F0),
+    (0x1f0, 0x180, exc::X110_1F0),
+    (0x1f0, 0x190, exc::X110_1F0),
+    (0x1f0, 0x1a0, exc::X110_1F0),
+    (0x1f0, 0x1b0, exc::X110_1F0),
+    (0x1f0, 0x1c0, exc::X110_1F0),
+    (0x1f0, 0x1d0, exc::X110_1F0),
+    (0x1f0, 0x1e0, exc::X110_1F0),
+    (0x1f0, 0x1f0, exc::X110_1F0),
 ];

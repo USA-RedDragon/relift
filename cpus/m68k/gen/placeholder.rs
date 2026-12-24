@@ -11,4 +11,4 @@ pub struct Encoding(pub u16);
 pub static FORMS: &[(u16, u16, &str, u32, GenFn)] = &[];
 
 /// No exception template.
-pub static EXC_FORMS: &[(u8, u8, GenFn)] = &[];
+pub static EXC_FORMS: &[(u16, u16, GenFn)] = &[];

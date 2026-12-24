@@ -25,7 +25,8 @@
 //! mode field, a size that must be concrete) is split on exactly those
 //! bits, recursively, so every form is one mask/value pair and the forms
 //! partition all 65536 operation words. The exception templates take the
-//! vector number as their word (group `__ExcM68K`).
+//! vector number as their word, and the entry blocks 0x100 plus the vector
+//! (group `__ExcM68K`).
 //!
 //! `WORD` is a hex operation word (`4e75`), optionally with a mask
 //! (`4e40/fff0`); an `x` prefix names an exception template by vector
@@ -93,7 +94,7 @@ struct Fm {
 impl Form for Fm {
     fn name(&self) -> String {
         if self.exc {
-            format!("X{:02X}_{:02X}", self.value, self.mask)
+            format!("X{:03X}_{:03X}", self.value, self.mask)
         } else {
             format!("F{:04X}_{:04X}", self.value, self.mask)
         }
@@ -108,7 +109,7 @@ impl Form for Fm {
     }
 
     fn word_bits(&self) -> u32 {
-        if self.exc { 8 } else { 16 }
+        if self.exc { 9 } else { 16 }
     }
 
     fn group(&self) -> Option<&'static str> {
@@ -207,9 +208,9 @@ fn all(m: &Model) -> Vec<Done> {
         };
         run(m, f, &mut done);
     }
-    for q in 0..4u32 {
+    for q in (0..4u32).chain(16..32) {
         let f = Fm {
-            mask: 0xF0,
+            mask: 0x1F0,
             value: q << 4,
             exc: true,
         };
@@ -330,7 +331,7 @@ fn write(done: &[Done], dir: &Path, tables: bool) -> Result<(), String> {
             if d.f.exc {
                 let _ = writeln!(
                     excs,
-                    "    ({:#04x}, {:#04x}, {file}::{n}),",
+                    "    ({:#05x}, {:#05x}, {file}::{n}),",
                     d.f.mask, d.f.value
                 );
             } else {
@@ -360,9 +361,10 @@ fn write(done: &[Done], dir: &Path, tables: bool) -> Result<(), String> {
     );
     m.push_str(&forms);
     m.push_str(
-        "];\n\n/// The shared exception templates: mask and value of the vector\n\
-         /// number, and the template, whose word is the vector number.\n\
-         pub static EXC_FORMS: &[(u8, u8, GenFn)] = &[\n",
+        "];\n\n/// The shared exception templates (the vector number) and the\n\
+         /// entry blocks (0x100 plus the vector): mask, value and the\n\
+         /// template, whose word is that number.\n\
+         pub static EXC_FORMS: &[(u16, u16, GenFn)] = &[\n",
     );
     m.push_str(&excs);
     m.push_str("];\n");
@@ -380,7 +382,7 @@ fn parse_word(h: &str) -> Option<Fm> {
         ),
         None => (
             u32::from_str_radix(h, 16).ok()?,
-            if exc { 0xFF } else { 0xFFFF },
+            if exc { 0x1FF } else { 0xFFFF },
         ),
     };
     Some(Fm {

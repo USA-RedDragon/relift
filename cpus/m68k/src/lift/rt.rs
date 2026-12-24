@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 
-use relift_ir::{BinOp, Builder, Endian, Order, Reg, Value, Width};
+use relift_ir::{BinOp, Builder, Endian, IoKind, Order, Reg, Value, Width};
 
 use super::LiftError;
 use crate::regs::{self, CYC, PSTATE};
@@ -18,6 +18,12 @@ pub const SITE: u32 = 0x100;
 /// Sites inside a shared exception template are `XSITE + k`.
 pub const XSITE: u32 = 0x200;
 
+/// The bits of a run-time clock count the bus mode ticks one by one: a
+/// count from the overlay's timing (a shift, a multiply, a divide, CHK) is
+/// below 2^12.
+const DYN_BITS: u32 = 12;
+
+/// One bus access the template made.
 #[derive(Clone, Debug)]
 pub struct Access {
     /// A write.
@@ -26,6 +32,29 @@ pub struct Access {
     pub size: u32,
     /// Under a run-time guard.
     pub guarded: bool,
+    /// The constant clocks of the instruction before the access starts.
+    pub at: u32,
+    /// Whether run-time clocks were charged before it.
+    pub dynamic: bool,
+}
+
+/// How a lift emits the bus and the clock.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Bus {
+    /// The IR-interpreter checker's form: plain loads in order, stores
+    /// deferred to the block end, the clocks summed into
+    /// [`regs::CYC`](crate::regs::CYC).
+    #[default]
+    Check,
+    /// The guest form: every access an `IoLoad` or `IoStore` of kind `Any`
+    /// in order, the clock advanced by `Tick` and `TickIf` up to the start
+    /// of each access, and the rest at the end. The IR puts every guard
+    /// before the first effect, so a template with exception sites runs
+    /// twice into one block: a probe pass ([`St::probe`]) that emits only
+    /// the sites' guards, its reads plain loads of memory, then the pass
+    /// with the effects, in which a site is taken only where the lift
+    /// takes it.
+    Io,
 }
 
 /// The template state of one lift.
@@ -50,6 +79,19 @@ pub struct St {
     pub xtake: Option<u32>,
     /// The vector of the exception the lift took, if any.
     pub took_vec: Option<u32>,
+    /// How the bus and the clock are emitted.
+    pub mode: Bus,
+    tick_k: i64,
+    tick_d: Vec<(Value, Option<Value>)>,
+    ticked: i64,
+    dyn_seen: bool,
+    /// The intrinsics the template called, by name.
+    pub calls: Vec<&'static str>,
+    stop: bool,
+    ext: std::cell::Cell<u32>,
+    /// The first of the bus form's two passes: only the exception
+    /// sites' guards, over plain loads (see [`Bus::Io`]).
+    pub probe: bool,
 }
 
 impl St {
@@ -72,7 +114,111 @@ impl St {
             xin: Vec::new(),
             xtake: None,
             took_vec: None,
+            mode: Bus::Check,
+            tick_k: 0,
+            tick_d: Vec::new(),
+            ticked: 0,
+            dyn_seen: false,
+            calls: Vec::new(),
+            stop: false,
+            ext: std::cell::Cell::new(0),
+            probe: false,
         }
+    }
+
+    /// The bytes of extension words the template read after the
+    /// operation word.
+    #[must_use]
+    pub fn ext_bytes(&self) -> u16 {
+        self.ext.get() as u16
+    }
+
+    /// The constant clocks charged so far.
+    fn clock_k(&self) -> i64 {
+        match self.mode {
+            Bus::Check => i64::from(self.cyc_k as i32),
+            Bus::Io => self.ticked + self.tick_k,
+        }
+    }
+
+    /// Ticks the pending clocks but `keep` (the bus mode). The run-time clocks
+    /// pending are ticked one bit at a time, with the constant part, and a
+    /// negative total (a fault's take-back) ticks nothing.
+    fn flush(&mut self, b: &mut Builder, keep: i64) {
+        let n = self.tick_k - keep;
+        let d = std::mem::take(&mut self.tick_d);
+        if d.is_empty() {
+            if n > 0 {
+                if !self.probe {
+                    b.tick(n as u32);
+                }
+                self.ticked += n;
+                self.tick_k = keep;
+            }
+            return;
+        }
+        self.ticked += n;
+        self.tick_k = keep;
+        if self.probe {
+            return;
+        }
+        let mut sum = b.konst(Width::W32, u128::from(n as i32 as u32));
+        for (v, g) in d {
+            let v = if b.width(v) == Width::W32 {
+                v
+            } else {
+                b.zext(v, Width::W32)
+            };
+            let v = match g {
+                Some(c) => {
+                    let z = b.konst(Width::W32, 0);
+                    b.select(c, v, z)
+                }
+                None => v,
+            };
+            sum = b.bin(BinOp::Add, sum, v);
+        }
+        let neg = b.bit(sum, 31);
+        let z = b.konst(Width::W32, 0);
+        let sum = b.select(neg, z, sum);
+        for k in 0..DYN_BITS {
+            let bit = b.bit(sum, k);
+            b.tick_if(bit, 1 << k);
+        }
+    }
+
+    fn record(&mut self, write: bool, size: u32, g: Option<Value>) {
+        if self.probe {
+            return;
+        }
+        let cost = if size == 4 { 8 } else { 4 };
+        self.bus.push(Access {
+            write,
+            size,
+            guarded: g.is_some(),
+            at: (self.clock_k() - cost).max(0) as u32,
+            dynamic: self.dyn_seen,
+        });
+    }
+
+    /// An intrinsic call: `STOP`, `RESET` or `TAS`'s locked cycle.
+    pub fn call(
+        &mut self,
+        b: &mut Builder,
+        name: &'static str,
+        args: &[Value],
+        width: Option<Width>,
+    ) -> Option<Value> {
+        if self.dead {
+            return width.map(|w| b.konst(w, 0));
+        }
+        self.calls.push(name);
+        if self.mode == Bus::Check || self.probe {
+            return width.map(|w| b.konst(w, 0));
+        }
+        self.flush(b, 0);
+        let v = b.intrinsic(name, args, width);
+        width.map(|_| v)
     }
 
     /// The current value of `r`.
@@ -130,11 +276,14 @@ impl St {
         if self.dead {
             return b.konst(Width::new(size * 8), 0);
         }
-        self.bus.push(Access {
-            write: false,
-            size,
-            guarded: g.is_some(),
-        });
+        self.record(false, size, g);
+        if self.probe {
+            return b.load(addr, Width::new(size * 8), Endian::Big, Order::Plain);
+        }
+        if self.mode == Bus::Io {
+            self.flush(b, if size == 4 { 8 } else { 4 });
+            return b.io_load(addr, Width::new(size * 8), Endian::Big, IoKind::Any);
+        }
         b.load(addr, Width::new(size * 8), Endian::Big, Order::Plain)
     }
 
@@ -151,18 +300,33 @@ impl St {
         if self.dead {
             return;
         }
-        let _ = b;
-        self.bus.push(Access {
-            write: true,
-            size,
-            guarded: g.is_some(),
-        });
+        self.record(true, size, g);
+        if self.mode == Bus::Io {
+            if self.probe {
+                return;
+            }
+            self.flush(b, if size == 4 { 8 } else { 4 });
+            let v = match g {
+                Some(c) => {
+                    let w = b.width(v);
+                    let old = b.io_load(addr, w, Endian::Big, IoKind::Any);
+                    b.select(c, v, old)
+                }
+                None => v,
+            };
+            b.io_store(addr, v, Endian::Big, IoKind::Any);
+            return;
+        }
         self.stores.push((addr, v, g));
     }
 
     /// The instruction-stream word at `addr`.
     #[must_use]
     pub fn iword(&self, addr: u128) -> u128 {
+        let off = (addr as u32).wrapping_sub(self.pc) & 0xFF_FFFF;
+        if (2..0x20).contains(&off) {
+            self.ext.set(self.ext.get().max(off));
+        }
         u128::from(*self.code.get(&(addr as u32 & 0xFF_FFFF)).unwrap_or(&0))
     }
 
@@ -174,6 +338,9 @@ impl St {
         }
         if self.take == Some(k) {
             return true;
+        }
+        if self.mode == Bus::Io && !self.probe {
+            return false;
         }
         let c = match g {
             Some(c) => c,
@@ -205,6 +372,50 @@ impl St {
         f(vn, b, self)
     }
 
+    /// STOP's wait for an interrupt, after the instruction's clocks: the
+    /// [`STOP`](super::STOP) intrinsic with the new mask, at the block end.
+    pub fn stop(&mut self, b: &mut Builder, _g: Option<Value>) {
+        if !self.dead {
+            self.stop = true;
+            let _ = b;
+        }
+    }
+
+    /// RESET's reset line: the [`RESET`](super::RESET) intrinsic.
+    pub fn reset(&mut self, b: &mut Builder, _g: Option<Value>) {
+        self.call(b, super::RESET, &[], None);
+    }
+
+    /// TAS's locked read-modify-write of the byte at `addr`: gives the byte
+    /// read. The checker form reads it and writes it back with bit 7 set
+    /// (the write recorded 6 clocks after the read); the bus form is the
+    /// [`TAS`](super::TAS) intrinsic, at the read's cycle.
+    pub fn tas(&mut self, b: &mut Builder, addr: Value, g: Option<Value>) -> Value {
+        if self.dead {
+            return b.konst(Width::W8, 0);
+        }
+        if self.probe {
+            return b.load(addr, Width::W8, Endian::Big, Order::Plain);
+        }
+        if self.mode == Bus::Io {
+            self.record(false, 1, g);
+            self.cycles(6);
+            self.record(true, 1, g);
+            self.cycles(-6);
+            self.calls.push(super::TAS);
+            self.flush(b, 4);
+            return b.intrinsic(super::TAS, &[addr], Some(Width::W8));
+        }
+        let fc = b.konst(Width::new(3), 5);
+        let v = self.read(b, addr, 1, fc, g);
+        let k = b.konst(Width::W8, 0x80);
+        let w = b.or(v, k);
+        self.cycles(6);
+        self.write(b, addr, 1, fc, w, g);
+        self.cycles(-6);
+        v
+    }
+
     /// Input `k` of the exception site being taken.
     pub fn xin(&mut self, _b: &mut Builder, k: u32) -> Value {
         self.xin[k as usize]
@@ -218,6 +429,9 @@ impl St {
         }
         if self.xtake == Some(k) {
             return true;
+        }
+        if self.mode == Bus::Io && !self.probe {
+            return false;
         }
         let c = match g {
             Some(c) => c,
@@ -253,6 +467,7 @@ impl St {
     pub fn cycles(&mut self, n: i128) {
         if !self.dead {
             self.cyc_k = self.cyc_k.wrapping_add(n as i32 as u32);
+            self.tick_k += n as i64;
         }
     }
 
@@ -262,11 +477,26 @@ impl St {
             return;
         }
         let _ = b;
+        self.dyn_seen = true;
         self.cyc_d.push((v, g));
+        self.tick_d.push((v, g));
     }
 
     /// Emits the deferred stores, the clocks and the register writes.
     pub fn finish(&mut self, b: &mut Builder) {
+        if self.mode == Bus::Io {
+            self.flush(b, 0);
+            if self.stop {
+                let ipl = self.get(b, regs::IPL);
+                self.call(b, super::STOP, &[ipl], None);
+            }
+            let mut ks: Vec<(Reg, Value)> = self.cur.iter().map(|(k, v)| (*k, *v)).collect();
+            ks.sort_by_key(|(k, _)| k.0);
+            for (k, v) in ks {
+                b.set(k, v);
+            }
+            return;
+        }
         for (a, v, g) in std::mem::take(&mut self.stores) {
             let v = match g {
                 Some(c) => {

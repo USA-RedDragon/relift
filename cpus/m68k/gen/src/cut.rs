@@ -9,9 +9,12 @@
 //!   CCR_N, CCR_Z, CCR_V, CCR_C, read and written as St slots.
 //! - BUS: `__m68k_read`, `__m68k_write` (one access of 1, 2 or 4 bytes on
 //!   the 24-bit bus, after the model's alignment check), `__m68k_iword`
-//!   (an instruction-stream word, known when lifting).
+//!   (an instruction-stream word, known when lifting), `__m68k_tas` (TAS's
+//!   locked read-modify-write).
 //! - CTRL: `__m68k_end` (the next PC), the PROC_STATE writes of STOP and
-//!   of the double bus fault, and every `throw(E_exc(..))`: the model's
+//!   of the double bus fault, the machine's side of STOP and RESET
+//!   (`__m68k_stop`, `__m68k_reset`), the inputs of an entry block (the
+//!   return address and the new mask, `__m68k_ret`, `__m68k_level`), and every `throw(E_exc(..))`: the model's
 //!   exception processing (`take_exception`) is evaluated at the throw
 //!   site, under a lift-time flag the St sets when it lifts the block a
 //!   second time after the site's guard left the first one.
@@ -280,7 +283,9 @@ fn cut(g: &mut Gen<'_, M68k>, name: &str, a: &[V]) -> R<Option<V>> {
     let key: &'static str = match name {
         "__m68k_D" | "__m68k_Dset" | "__m68k_A" | "__m68k_Aset" => "REG",
         "__m68k_read" | "__m68k_write" | "__m68k_iword" => "BUS",
-        "__m68k_end" | "__m68k_ast" => "CTRL",
+        "__m68k_end" | "__m68k_ast" | "__m68k_stop" | "__m68k_reset" | "__m68k_ret"
+        | "__m68k_level" => "CTRL",
+        "__m68k_tas" => "BUS",
         "__m68k_xin" => "EXC",
         "__m68k_cycles" | "__m68k_cycles_dyn" => "TIME",
         _ => return Ok(None),
@@ -352,6 +357,20 @@ fn cut(g: &mut Gen<'_, M68k>, name: &str, a: &[V]) -> R<Option<V>> {
             g.effect(format!("st.end(b, {x}, {gd});"));
             V::Unit
         }
+        "__m68k_stop" | "__m68k_reset" => {
+            let f = &name[7..];
+            let gd = g.gd();
+            g.effect(format!("st.{f}(b, {gd});"));
+            V::Unit
+        }
+        "__m68k_tas" => {
+            let addr = g.bitify(&a[0])?;
+            let x = g.dx(&addr)?;
+            let gd = g.gd();
+            g.dy(K::Bits(8), format!("st.tas(b, {x}, {gd})"))
+        }
+        "__m68k_ret" => g.dy(K::Bits(32), "st.get(b, regs::RET)".to_string()),
+        "__m68k_level" => g.dy(K::Bits(3), "st.get(b, regs::LEVEL)".to_string()),
         "__m68k_xin" => {
             let k = g.cint(&a[0])?;
             g.dy(K::Bits(32), format!("st.xin(b, {k})"))

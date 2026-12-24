@@ -9,10 +9,21 @@
 //! 68000's address-error rules and stacked frames, and the clocks of every
 //! instruction including the operand-dependent ones (shifts, multiply,
 //! divide, CHK).
+//!
+//! [`M68k`] is the [`relift_guest::Frontend`] over them: one instruction
+//! per block, every data access an `IoLoad` or `IoStore` at its clock,
+//! exception sites as guards whose slow path is the block that takes the
+//! exception, and entry blocks for the interrupts and the exceptions the
+//! runtime raises ([`lift`]).
 
 mod decode;
+mod frontend;
 pub mod lift;
 pub mod regs;
 
 pub use decode::{Group, decode};
-pub use lift::{Encoding, GenFn, LiftError};
+pub use frontend::M68k;
+pub use lift::{
+    ENTRY, Encoding, GenFn, LiftError, Lifted, Options, RESET, STOP, SyncPolicy, TAS, Variant,
+    autovector, entry, lift_bytes, site_addr, xsite_addr,
+};

@@ -1,7 +1,8 @@
 //! The 68000 register file the lifter declares to `relift-ir`: D0-D7,
 //! A0-A6, the two stack pointers (A7 is USP or ISP by SR.S, as in the
 //! model), the SR bits the 68000 has, the block's clocks and the
-//! processor state of STOP and a double bus fault.
+//! processor state of STOP and a double bus fault, and the two inputs of
+//! an entry block.
 
 use relift_ir::{Reg, RegDecl, RegFile, Width};
 
@@ -10,7 +11,7 @@ const fn d(name: &'static str, width: Width) -> RegDecl {
 }
 
 /// The slots: name and width.
-pub static DECLS: [RegDecl; 27] = [
+pub static DECLS: [RegDecl; 29] = [
     d("d0", Width::W32),
     d("d1", Width::W32),
     d("d2", Width::W32),
@@ -38,6 +39,8 @@ pub static DECLS: [RegDecl; 27] = [
     d("c", Width::W1),
     d("cyc", Width::W32),
     d("pstate", Width::new(2)),
+    d("ret", Width::W32),
+    d("level", Width::new(3)),
 ];
 
 /// Data register `n` (0-7).
@@ -76,6 +79,12 @@ pub const C: Reg = Reg(24);
 pub const CYC: Reg = Reg(25);
 /// The model's PROC_STATE: 0 normal, 1 stopped, 2 halted.
 pub const PSTATE: Reg = Reg(26);
+/// The return address of an entry block, which the runtime stores before
+/// it runs one.
+pub const RET: Reg = Reg(27);
+/// The interrupt mask an entry block sets: the level of the interrupt, or
+/// the current mask for an exception the runtime raises.
+pub const LEVEL: Reg = Reg(28);
 
 /// The register file.
 #[must_use]

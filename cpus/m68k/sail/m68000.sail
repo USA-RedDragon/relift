@@ -395,7 +395,6 @@ function m68k_idle(i) = {
     MOVE_FROM_SR(e) => if ea_is_dn(e) then 2 else 0,
     MOVEM(true, _, _, _) => 4,
     SCC(_, e) => 0,
-    TAS(e) => if ea_is_dn(e) then 0 else 2,
     CHK(_, _, _) => 6,
     RESET() => 128,
     _ => 0
@@ -740,12 +739,115 @@ function m68k_exc(v) = {
   __m68k_end(PC)
 }
 
-val __ExcM68K : bits(8) -> unit
+/** ---- 7. the machine's side of STOP, RESET and TAS, and the entry
+   blocks the runtime runs: an interrupt, or an exception it raises, at
+   ENTRY + vector, and reset at ENTRY + 0 (cpus/m68k/src/lift/mod.rs). */
+val __m68k_stop : unit -> unit
+val __m68k_reset : unit -> unit
+val __m68k_tas : bits(32) -> bits(8)
+val __m68k_ret : unit -> bits(32)
+val __m68k_level : unit -> bits(3)
+
+/** STOP: the SR write, then the machine waits for an interrupt the new
+   mask lets through (the intrinsic, after the instruction's clocks) */
+function clause execute(STOP(imm)) = {
+  require_supervisor();
+  sr_set(imm);
+  PROC_STATE = PS_STOPPED;
+  __m68k_stop()
+}
+
+/** RESET: the reset line is asserted for the 124 clocks after the
+   instruction's first 4 [UM000 8, RESET 132(1/0)] */
+function clause execute(RESET()) = {
+  require_supervisor();
+  __m68k_reset()
+}
+
+/** TAS to memory: one locked read-modify-write cycle (read, 2 idle
+   clocks, write [UM000 Table 8-10, TAS 14(2/1)]) that the machine performs,
+   since a bus may refuse the write half (the Mega Drive's does) */
+function clause execute(TAS(e)) = match e {
+  EA_Dn(r) => {
+    let v = dreg_read(r, SizeB);
+    cc_logic(SizeB, v);
+    dreg_write(r, SizeB, v | 0x00000080)
+  },
+  _ => {
+    let l = locate_ea(e, SizeB);
+    match l {
+      L_Mem(a) => {
+        __m68k_cycles(4);
+        let v = __m68k_tas(bus_addr(a));
+        cc_logic(SizeB, sail_zero_extend(v, 32));
+        __m68k_cycles(6)
+      },
+      _ => {
+        let v = loc_read(l, SizeB);
+        cc_logic(SizeB, v);
+        loc_write(l, SizeB, v | 0x00000080)
+      }
+    }
+  }
+}
+
+/** whether vector v is taken for an interrupt: the autovectors, the
+   uninitialized and spurious ones and the user vectors [UM000 6.3] */
+val entry_is_irq : bits(8) -> bool
+function entry_is_irq(v) = {
+  let n = unsigned(v);
+  n == 15 | (n >= 24 & n <= 31) | n >= 64
+}
+
+/** an entry block.  Reset (vector 0): S set, T clear, the mask 7, then
+   SSP and PC from vectors 0 and 1, 40 clocks with the two prefetch reads
+   [UM000 Table 8-14].  Any other: the interrupt or exception sequence of
+   the 68000 microcode as ares orders it (ISC, m68000.cpp exception):
+   6 idle clocks, PC low pushed, for an interrupt the acknowledge cycle
+   (18 clocks, autovectored as the Mega Drive answers), SR and PC high
+   pushed, the vector read, and the refill with 2 idle clocks between its
+   reads.  The mask becomes the level the runtime stored (an exception
+   it raises stores the current mask), and the stacked PC is the return
+   address it stored. */
+val m68k_entry : bits(8) -> unit
+function m68k_entry(v) = {
+  IN_EXCEPTION = false;
+  FAULT_IN = false;
+  FAULT_POS = sail_zeros(32);
+  DEC_END = sail_zeros(32);
+  PROC_STATE = PS_NORMAL;
+  if v == 0x00 then {
+    SR_T1 = false;
+    SR_S = true;
+    SR_IPL = 0b111;
+    __m68k_cycles(16);
+    ISP = mem_read(0x00000000, 4, ACC_DATA);
+    PC = mem_read(0x00000004, 4, ACC_DATA);
+    __m68k_cycles(8)
+  } else {
+    let ret = __m68k_ret();
+    let old_sr = exception_enter_supervisor();
+    SR_IPL = __m68k_level();
+    __m68k_cycles(6);
+    let sp = sp_read();
+    mem_write(sp - 0x00000002, 2, ret[15 .. 0]);
+    if entry_is_irq(v) then __m68k_cycles(18);
+    mem_write(sp - 0x00000006, 2, old_sr);
+    mem_write(sp - 0x00000004, 2, ret[31 .. 16]);
+    sp_write(sp - 0x00000006);
+    PC = mem_read(vector_addr(unsigned(v)), 4, ACC_DATA);
+    __m68k_cycles(10)
+  };
+  __m68k_end(PC)
+}
+
+val __ExcM68K : bits(9) -> unit
 scattered function __ExcM68K
-function clause __ExcM68K (0b0000 @ r : bits(4)) = m68k_exc(0b0000 @ r)
-function clause __ExcM68K (0b0001 @ r : bits(4)) = m68k_exc(0b0001 @ r)
-function clause __ExcM68K (0b0010 @ r : bits(4)) = m68k_exc(0b0010 @ r)
-function clause __ExcM68K (0b0011 @ r : bits(4)) = m68k_exc(0b0011 @ r)
+function clause __ExcM68K (0b00000 @ r : bits(4)) = m68k_exc(0b0000 @ r)
+function clause __ExcM68K (0b00001 @ r : bits(4)) = m68k_exc(0b0001 @ r)
+function clause __ExcM68K (0b00010 @ r : bits(4)) = m68k_exc(0b0010 @ r)
+function clause __ExcM68K (0b00011 @ r : bits(4)) = m68k_exc(0b0011 @ r)
+function clause __ExcM68K (0b1 @ v : bits(8)) = m68k_entry(v)
 
 val __DecodeM68K : bits(16) -> unit
 scattered function __DecodeM68K
