@@ -90,7 +90,9 @@ guests/nds/guest	nds	ARMv5TE instructions
 guests/nds/tools	-		command line tool over the formats and analysis crates
 guests/neogeo/formats	neogeo	Disc formats	
 guests/neogeo/tools	-		command line tool over the formats crate
+guests/ngp/analyze	-		function discovery tool for lifting, no platform part
 guests/ngp/formats	ngp	Cartridge image	
+guests/ngp/guest	ngp	TLCS-900/H opcodes	
 guests/ngp/tools	-		command line tool over the formats crate
 guests/ps1/guest	ps1	BIOS calls	
 guests/ps1/guest	ps1	R3000A and GTE instructions	
