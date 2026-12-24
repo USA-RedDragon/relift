@@ -27,10 +27,10 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | gc | modes | 325 | 255 | 0 | 70 | 0 | 78% |
 | gc | registers | 467 | 230 | 0 | 237 | 0 | 49% |
 | **gc** | all | **792** | **485** | **0** | **307** | **0** | **61%** |
-| genesis | modes | 256 | 18 | 0 | 238 | 0 | 7% |
-| genesis | registers | 85 | 0 | 0 | 83 | 2 | 0% |
-| genesis | sound | 216 | 0 | 0 | 216 | 0 | 0% |
-| **genesis** | all | **557** | **18** | **0** | **537** | **2** | **3%** |
+| genesis | modes | 256 | 130 | 3 | 123 | 0 | 50% |
+| genesis | registers | 85 | 68 | 9 | 6 | 2 | 81% |
+| genesis | sound | 216 | 214 | 1 | 1 | 0 | 99% |
+| **genesis** | all | **557** | **412** | **13** | **130** | **2** | **74%** |
 | linux | syscalls-arm64 | 324 | 138 | 4 | 180 | 2 | 42% |
 | linux | syscalls-i386 | 459 | 142 | 2 | 294 | 21 | 32% |
 | linux | syscalls-x86_64 | 382 | 128 | 2 | 234 | 18 | 35% |
@@ -114,7 +114,7 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | **xboxone** | all | **1006** | **0** | **0** | **1006** | **0** | **0%** |
 | xboxseries | isa | 1492 | 0 | 0 | 1492 | 0 | 0% |
 | **xboxseries** | all | **1492** | **0** | **0** | **1492** | **0** | **0%** |
-| **all** | all | **33910** | **5837** | **649** | **26370** | **1054** | **17%** |
+| **all** | all | **33910** | **6231** | **662** | **25963** | **1054** | **18%** |
 <!-- /docgen:output -->
 
 "Implemented of applicable" leaves the `n/a` rows out. A `partial` row has a handler that stubs, ignores arguments or covers only some modes; its note in the table says what is missing.
@@ -354,7 +354,7 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 | gb | 490 | 164 | 38 | 288 | 8 / 14 / 8 | modes ppu: 70, modes sgb: 34, modes serial: 29 |
 | gba | 253 | 199 | 18 | 36 | 1 / 5 / 3 | modes BIOS: 13, registers Cartridge: 9, modes Cartridge: 7 |
 | gc | 792 | 485 | 0 | 307 | 0 / 0 / 6 | registers Hollywood (Wii only): 123, registers IOS resources (Wii only): 28, registers MI memory interface: 23 |
-| genesis | 555 | 18 | 0 | 537 | 0 / 0 / 6 | sound YM2612 bank 0 operator: 84, sound YM2612 bank 1 operator: 84, modes VDP register fields: 51 |
+| genesis | 555 | 412 | 13 | 130 | 0 / 0 / 6 | modes Kabuto hardware notes: 28, modes Hardware issues: 21, modes Cartridge slot: 10 |
 | linux | 1124 | 408 | 8 | 708 | 1 / 0 / 4 | syscalls-i386 file system: 130, syscalls-x86_64 file system: 107, syscalls-i386 process: 87 |
 | macos | 811 | 68 | 42 | 701 | 0 / 1 / 3 | bsd-syscalls AUE_NULL: 98, mig task: 61, mig mach_port: 43 |
 | n64 | 401 | 297 | 58 | 46 | 1 / 5 / 6 | registers Joybus command: 7, modes Controller: 4, modes Controller accessory: 4 |
@@ -2743,77 +2743,77 @@ Status read from: none.
 
 Mega Drive / Genesis modes and behaviors: VDP register fields, and the sections of the hardware reference pages (display, sprites, DMA, debug port, Z80, sound, I/O ports, peripherals, ROM header, cartridge). Source: plutiedev, https://plutiedev.com/vdp-registers (Last-Modified 21 Aug 2021), https://plutiedev.com/mirror/kabuto-hardware-notes (Last-Modified 23 May 2021), https://plutiedev.com/hardware-issues (Last-Modified 21 Aug 2021), https://plutiedev.com/screen-resolution (Last-Modified 21 Aug 2021), https://plutiedev.com/shadow-highlight (Last-Modified 21 Aug 2021), https://plutiedev.com/layer-priority (Last-Modified 21 Aug 2021), https://plutiedev.com/sprite-table (Last-Modified 21 Aug 2021), https://plutiedev.com/dma-transfer (Last-Modified 21 Aug 2021), https://plutiedev.com/vdp-debug (Last-Modified 21 Aug 2021), https://plutiedev.com/io-ports (Last-Modified 21 Aug 2021), https://plutiedev.com/controllers (Last-Modified 21 Aug 2021), https://plutiedev.com/mouse (Last-Modified 21 Aug 2021), https://plutiedev.com/sega-multitap (Last-Modified 21 Aug 2021), https://plutiedev.com/ea-multitap (Last-Modified 21 Aug 2021), https://plutiedev.com/saturn-keyboard (Last-Modified 21 Aug 2021), https://plutiedev.com/ten-key-pad (Last-Modified 21 Aug 2021), https://plutiedev.com/printer (Last-Modified 21 Aug 2021), https://plutiedev.com/peripheral-id (Last-Modified 21 Aug 2021), https://plutiedev.com/using-the-z80 (Last-Modified 18 Jun 2022), https://plutiedev.com/psg (Last-Modified 21 Aug 2021), https://plutiedev.com/rom-header (Last-Modified 21 Aug 2021), https://plutiedev.com/cartridge-slot (Last-Modified 21 Aug 2021), https://plutiedev.com/saving-sram (Last-Modified 21 Aug 2021), https://plutiedev.com/beyond-4mb (Last-Modified 21 Aug 2021), https://plutiedev.com/a130xx-usage (Last-Modified 21 Aug 2021), https://plutiedev.com/io-pinout (Last-Modified 16 Oct 2026); Sega Retro, https://segaretro.org/Sega_Mega_Drive/Interrupts (Wayback snapshot 20230918081113); pages fetched 2026-12-07. Scope: one row per bit field of each VDP register (plutiedev's register reference) and one per section heading of the listed reference pages (id = page slug and heading; tutorial sections, 'Iwis says' remarks and footnotes are left out; each peripheral page is one row). The 68000 and Z80 instruction sets and exception vectors are not tabled: no fetched page lists them. The Mega-CD (Sega CD) and 32X add-ons are out of scope: their address ranges ($400000-$9FFFFF, $A12000-$A120FF, $A130EC 'MARS', $A15100+) and chips are not listed. No genesis guest in relift yet: every entry is missing.
 
-Status read from: 3 `coverage:` marks.
+Status read from: 9 `coverage:` marks.
 
-256 entries: 18 implemented, 0 partial, 238 missing, 0 n/a.
+256 entries: 130 implemented, 3 partial, 123 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
-| Cartridge banking | 4 | 1 | 0 | 3 | 0 |
+| Cartridge banking | 4 | 2 | 0 | 2 | 0 |
 | Cartridge slot | 10 | 0 | 0 | 10 | 0 |
-| Controllers | 12 | 0 | 0 | 12 | 0 |
-| DMA | 5 | 0 | 0 | 5 | 0 |
+| Controllers | 12 | 6 | 0 | 6 | 0 |
+| DMA | 5 | 4 | 0 | 1 | 0 |
 | EA multitap | 3 | 0 | 0 | 3 | 0 |
-| Hardware issues | 30 | 0 | 0 | 30 | 0 |
+| Hardware issues | 30 | 9 | 0 | 21 | 0 |
 | I/O pinout | 3 | 0 | 0 | 3 | 0 |
-| I/O ports | 6 | 0 | 0 | 6 | 0 |
-| Interrupts | 3 | 0 | 0 | 3 | 0 |
-| Kabuto hardware notes | 43 | 0 | 0 | 43 | 0 |
-| Layer priority | 2 | 0 | 0 | 2 | 0 |
+| I/O ports | 6 | 2 | 0 | 4 | 0 |
+| Interrupts | 3 | 2 | 0 | 1 | 0 |
+| Kabuto hardware notes | 43 | 14 | 1 | 28 | 0 |
+| Layer priority | 2 | 2 | 0 | 0 | 0 |
 | Mouse | 6 | 0 | 0 | 6 | 0 |
-| PSG | 5 | 0 | 0 | 5 | 0 |
+| PSG | 5 | 4 | 0 | 1 | 0 |
 | Peripheral ID | 3 | 0 | 0 | 3 | 0 |
 | Printer | 8 | 0 | 0 | 8 | 0 |
 | ROM header | 16 | 16 | 0 | 0 | 0 |
-| SRAM | 5 | 1 | 0 | 4 | 0 |
+| SRAM | 5 | 4 | 0 | 1 | 0 |
 | Saturn keyboard | 6 | 0 | 0 | 6 | 0 |
-| Screen resolution | 4 | 0 | 0 | 4 | 0 |
+| Screen resolution | 4 | 4 | 0 | 0 | 0 |
 | Sega multitap | 7 | 0 | 0 | 7 | 0 |
-| Shadow and highlight | 3 | 0 | 0 | 3 | 0 |
-| Sprite table | 6 | 0 | 0 | 6 | 0 |
+| Shadow and highlight | 3 | 2 | 0 | 1 | 0 |
+| Sprite table | 6 | 5 | 0 | 1 | 0 |
 | Ten Key Pad | 3 | 0 | 0 | 3 | 0 |
-| VDP debug port | 8 | 0 | 0 | 8 | 0 |
-| VDP register fields | 51 | 0 | 0 | 51 | 0 |
-| Z80 | 4 | 0 | 0 | 4 | 0 |
+| VDP debug port | 8 | 1 | 2 | 5 | 0 |
+| VDP register fields | 51 | 51 | 0 | 0 | 0 |
+| Z80 | 4 | 2 | 0 | 2 | 0 |
 
 #### genesis `registers`
 
 Mega Drive / Genesis registers: VDP registers, status and control commands, the 68000 memory map with the I/O, Z80, TMSS and cartridge registers, VDP memories. Source: Sega Retro, https://segaretro.org/Sega_Mega_Drive/VDP_registers (Wayback snapshot 20240205224224), https://segaretro.org/Sega_Mega_Drive/Memory_map (Wayback snapshot 20231223160247), https://segaretro.org/Sega_Mega_Drive/Technical_specifications (Wayback snapshot 20240103135930); plutiedev, https://plutiedev.com/vdp-registers (Last-Modified 21 Aug 2021), https://plutiedev.com/vdp-commands (Last-Modified 21 Aug 2021), https://plutiedev.com/using-the-z80 (Last-Modified 18 Jun 2022), https://plutiedev.com/psg (Last-Modified 21 Aug 2021); pages fetched 2026-12-07. Scope: every VDP register 0x00-0x17 (Sega Retro's table, names from plutiedev where it has them), the status register, the ten control commands, every non-reserved row of the Sega Retro memory map (id = start address), the VDP memories, and the Z80 RAM, bank window and PSG port; reserved ranges are not rows. The Z80 side address map and the unused VDP registers' bit layouts are only as detailed as these pages. Sound chips are in sound.tsv and behaviors in modes.tsv. The Mega-CD (Sega CD) and 32X add-ons are out of scope: their address ranges ($400000-$9FFFFF, $A12000-$A120FF, $A130EC 'MARS', $A15100+) and chips are not listed. No genesis guest in relift yet: every entry is missing.
 
-Status read from: none.
+Status read from: 3 `coverage:` marks.
 
-85 entries: 0 implemented, 0 partial, 83 missing, 2 n/a.
+85 entries: 68 implemented, 9 partial, 6 missing, 2 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
-| 68000 memory map | 3 | 0 | 0 | 3 | 0 |
-| I/O | 16 | 0 | 0 | 16 | 0 |
-| VDP control commands | 10 | 0 | 0 | 10 | 0 |
-| VDP memory | 4 | 0 | 0 | 4 | 0 |
-| VDP ports | 11 | 0 | 0 | 11 | 0 |
-| VDP register | 24 | 0 | 0 | 22 | 2 |
-| Z80 memory map | 3 | 0 | 0 | 3 | 0 |
-| cartridge registers | 11 | 0 | 0 | 11 | 0 |
-| system | 3 | 0 | 0 | 3 | 0 |
+| 68000 memory map | 3 | 3 | 0 | 0 | 0 |
+| I/O | 16 | 7 | 9 | 0 | 0 |
+| VDP control commands | 10 | 10 | 0 | 0 | 0 |
+| VDP memory | 4 | 4 | 0 | 0 | 0 |
+| VDP ports | 11 | 9 | 0 | 2 | 0 |
+| VDP register | 24 | 20 | 0 | 2 | 2 |
+| Z80 memory map | 3 | 3 | 0 | 0 | 0 |
+| cartridge registers | 11 | 10 | 0 | 1 | 0 |
+| system | 3 | 2 | 0 | 1 | 0 |
 
 #### genesis `sound`
 
 Mega Drive / Genesis sound registers: YM2612 ports and registers by bank, PSG. Source: plutiedev, https://plutiedev.com/ym2612-registers (Last-Modified 05 Jan 2023), https://plutiedev.com/psg (Last-Modified 21 Aug 2021), https://plutiedev.com/hardware-issues (Last-Modified 21 Aug 2021); pages fetched 2026-12-07. Scope: every YM2612 register of plutiedev's register reference, expanded per channel and operator exactly as its tables list them (bank 0 holds channels 1-3 and the global registers, bank 1 channels 4-6), the four ports, the status register, the PSG port and the PSG sections of its page; the undocumented test registers ($21, $2C) are not on that page and are not listed. Chip behaviors are in modes.tsv. The Mega-CD (Sega CD) and 32X add-ons are out of scope: their address ranges ($400000-$9FFFFF, $A12000-$A120FF, $A130EC 'MARS', $A15100+) and chips are not listed. No genesis guest in relift yet: every entry is missing.
 
-Status read from: none.
+Status read from: 2 `coverage:` marks.
 
-216 entries: 0 implemented, 0 partial, 216 missing, 0 n/a.
+216 entries: 214 implemented, 1 partial, 1 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
-| PSG | 5 | 0 | 0 | 5 | 0 |
-| YM2612 bank 0 channel | 12 | 0 | 0 | 12 | 0 |
-| YM2612 bank 0 channel 3 special mode | 6 | 0 | 0 | 6 | 0 |
-| YM2612 bank 0 operator | 84 | 0 | 0 | 84 | 0 |
-| YM2612 bank 1 channel | 12 | 0 | 0 | 12 | 0 |
-| YM2612 bank 1 operator | 84 | 0 | 0 | 84 | 0 |
-| YM2612 global | 8 | 0 | 0 | 8 | 0 |
-| YM2612 ports | 5 | 0 | 0 | 5 | 0 |
+| PSG | 5 | 4 | 0 | 1 | 0 |
+| YM2612 bank 0 channel | 12 | 12 | 0 | 0 | 0 |
+| YM2612 bank 0 channel 3 special mode | 6 | 6 | 0 | 0 | 0 |
+| YM2612 bank 0 operator | 84 | 84 | 0 | 0 | 0 |
+| YM2612 bank 1 channel | 12 | 12 | 0 | 0 | 0 |
+| YM2612 bank 1 operator | 84 | 84 | 0 | 0 | 0 |
+| YM2612 global | 8 | 7 | 1 | 0 | 0 |
+| YM2612 ports | 5 | 5 | 0 | 0 | 0 |
 <!-- /docgen:output -->
 
 ### Saturn
