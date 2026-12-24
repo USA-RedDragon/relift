@@ -192,6 +192,7 @@ What differs:
 | `irq.tsv` | accepted interrupts: `m68k` `vblank`, `hblank`, `external`; `z80` `irq`, `nmi`; SH-2 interrupts; with the VDP line, the vector and the pc |
 | `z80load.tsv` | every byte the 68000 wrote into Z80 RAM: frame, 68000 pc, Z80 address, value |
 | `z80rel.tsv`, `z80ram_at_release/` | at each bus release and reset release, the hash of the Z80's 8 KiB of RAM and a dump for every distinct content (the first 2000 events and every change are listed) |
+| `vdp.tsv` | with `--vdp-log`: every VDP port access, one row each: `r` or `w`, the VDP's master clock, the port (address bits 0-4), the value; `d` for a 68000-to-VDP DMA source read (clock, 68000 address, word), `a` for an interrupt acknowledge (clock, level); and per frame `f`, the clock, the CRC-32 of the active picture as little-endian words (backdrop << 11, mode << 9, CRAM colour; 0 for interlaced frames), width, height. `runtime/guests/genesis/tests/tool/vdp_replay.c` replays it into relift's VDP |
 | `dma.tsv` | every VDP DMA: frame, line, type (`load`, `fill`, `copy`), source, ROM offset of the source (`-1` if none), destination kind (`vram`, `cram`, `vsram`), destination address, length in words, increment |
 | `meta.json` | adds the counts of these files |
 
@@ -207,3 +208,22 @@ With four MIT-licensed homebrew ROMs (none in the repository): two runs of
 file, apart from the timings in `meta.json`. About 70 frames a second on
 one core. The 32X path ran 600 frames twice, byte-identical, with synthetic
 firmware; both SH-2s fetched from their boot ROMs.
+
+## VDP replay
+
+`--vdp-log` (Mega Drive) writes `vdp.tsv`: every VDP port access at the VDP's
+master clock, the 68000-to-VDP DMA source reads, the interrupt acknowledges
+and the CRC of each frame's active picture (patch 0005).
+`runtime/guests/genesis/tests/tool/vdp_replay.c` (`make -C runtime
+BUILD=... <BUILD>/genesis_vdp_replay`) replays the log into relift's VDP and
+compares every port read, every DMA source address and every frame CRC.
+`md-vdp-roms.py OUTDIR` writes four small test programs of relift's own that
+drive the VDP (DMA, fill, copy, H32/H40, V30 PAL, shadow/highlight, window,
+per-line and column scroll, H interrupts, display blanking). The ROMs and logs
+are not committed:
+
+```sh
+python3 -I check/oracle/ares/sega/md-vdp-roms.py "$W/roms"
+sega-oracle --rom "$W/roms/vdp-a.md" --id a --out "$W/runs" --system md --frames 600 --vdp-log --quiet
+"$BUILD/genesis_vdp_replay" "$W/runs/a/vdp.tsv"     # add --pal for vdp-d.md
+```

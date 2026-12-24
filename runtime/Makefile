@@ -311,6 +311,7 @@ Z80_TEST_SRCS := $(wildcard cpus/z80/tests/*.c)
 TLCS900H_TEST_SRCS := $(wildcard cpus/tlcs900h/tests/*.c)
 M68K_TEST_SRCS := $(wildcard cpus/m68k/tests/*.c)
 GENESIS_TEST_SRCS := $(wildcard guests/genesis/tests/*.c)
+GENESIS_TOOL_SRCS := $(wildcard guests/genesis/tests/tool/*.c)
 X86_TEST_SRCS := $(wildcard cpus/x86/tests/*.c)
 X64_TEST_SRCS := $(wildcard cpus/x64/tests/*.c)
 ARM32_TEST_SRCS := $(wildcard cpus/arm32/tests/*.c)
@@ -455,6 +456,7 @@ Z80_TEST_OBJS := $(call obj,$(Z80_TEST_SRCS))
 TLCS900H_TEST_OBJS := $(call obj,$(TLCS900H_TEST_SRCS))
 M68K_TEST_OBJS := $(call obj,$(M68K_TEST_SRCS))
 GENESIS_TEST_OBJS := $(call obj,$(GENESIS_TEST_SRCS))
+GENESIS_TOOL_OBJS := $(call obj,$(GENESIS_TOOL_SRCS))
 X86_TEST_OBJS := $(call obj,$(X86_TEST_SRCS))
 X64_TEST_OBJS := $(call obj,$(X64_TEST_SRCS))
 ARM32_TEST_OBJS := $(call obj,$(ARM32_TEST_SRCS))
@@ -518,6 +520,7 @@ Z80_TESTS := $(BUILD)/z80_tests
 TLCS900H_TESTS := $(BUILD)/tlcs900h_tests
 M68K_TESTS := $(BUILD)/m68k_tests
 GENESIS_TESTS := $(BUILD)/genesis_tests
+GENESIS_VDP_REPLAY := $(BUILD)/genesis_vdp_replay
 X86_TESTS := $(BUILD)/x86_tests
 X64_TESTS := $(BUILD)/x64_tests
 ARM32_TESTS := $(BUILD)/arm32_tests
@@ -565,7 +568,7 @@ TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(
 TESTS += $(TLCS900H_TESTS)
 TESTS += $(NGPR_TESTS)
 TESTS += $(M68K_TESTS)
-TESTS += $(GENESIS_TESTS)
+TESTS += $(GENESIS_TESTS) $(GENESIS_VDP_REPLAY)
 CRASH_OBJS := $(call obj,core/crash.c core/crash_posix.c core/crash_win.c) $(FIBER_OBJS)
 CRASH_TEST_OBJS := $(call obj,core/tests/crash/crash_test.c)
 CRASH_TEST := $(BUILD)/crash_test$(EXE)
@@ -652,7 +655,7 @@ $(TLCS900H_OBJS): $(BUILD)/obj/%.o: %.c $(TLCS900H_HDRS)
 $(M68K_OBJS): $(BUILD)/obj/%.o: %.c $(M68K_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(M68K_INC) $(CFLAGS) -c $< -o $@
-$(GENESIS_OBJS): $(BUILD)/obj/%.o: %.c $(GENESIS_HDRS)
+$(GENESIS_OBJS) $(GENESIS_TOOL_OBJS): $(BUILD)/obj/%.o: %.c $(GENESIS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(GENESIS_INC) $(CFLAGS) -c $< -o $@
 
@@ -1095,6 +1098,7 @@ $(Z80_TESTS): $(Z80_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(Z80_OBJS)
 $(TLCS900H_TESTS): $(TLCS900H_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(TLCS900H_OBJS)
 $(M68K_TESTS): $(M68K_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(M68K_OBJS)
 $(GENESIS_TESTS): $(GENESIS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GENESIS_OBJS) $(call obj,guests/sms/psg.c)
+$(GENESIS_VDP_REPLAY): $(GENESIS_TOOL_OBJS) $(call obj,guests/genesis/vdp.c core/crc32.c)
 $(X86_TESTS): $(X86_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X86_OBJS)
 $(X64_TESTS): $(X64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X64_OBJS)
 $(ARM32_TESTS): $(ARM32_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS)

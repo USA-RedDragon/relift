@@ -21,6 +21,8 @@ struct Opt {
   std::string biosFile;
   /** The directory of the 32X firmware: vector.rom, sh2.boot.mrom, sh2.boot.srom. */
   std::string fwDir;
+  /** Mega Drive: write vdp.tsv, every VDP port access and the picture CRC of each frame (--vdp-log). */
+  bool vdpLog = false;
 };
 extern Opt opt;
 /** The index of the frame being run. */

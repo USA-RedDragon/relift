@@ -1,0 +1,131 @@
+Oracle hooks for the Mega Drive VDP: every port read and write, every
+68000-to-VDP DMA source read and every interrupt acknowledge, each with the
+VDP's own master clock (the end of the slot it is about to do), and the
+active picture of each progressive frame as one word per pixel, read at the
+screen rows the frame was drawn at.
+
+ares (https://github.com/ares-emulator/ares) is ISC licensed:
+
+Copyright (c) 2004-2025 ares team, Near et al
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+--- a/ares/ares/ares.hpp
++++ b/ares/ares/ares.hpp
+@@ -114,6 +114,8 @@
+     void (*sh2Insn)(int which, unsigned pc) = nullptr;
+     void (*sh2Write)(unsigned address, unsigned data, bool upper, bool lower) = nullptr;
+     void (*vdpDma)(unsigned mode, unsigned source, unsigned length, unsigned target, unsigned address, unsigned increment, unsigned vline) = nullptr;
++    void (*vdpPort)(char kind, unsigned long long clock, unsigned address, unsigned data) = nullptr;  //relift oracle: r/w port access, d DMA source read, a acknowledge
++    void (*vdpFrame)(unsigned long long clock, const unsigned short* words, unsigned width, unsigned height) = nullptr;
+   };
+   inline OracleHooks oracleHooks;
+ }
+--- a/ares/md/vdp/vdp.hpp
++++ b/ares/md/vdp/vdp.hpp
+@@ -3,6 +3,8 @@
+ #include "../vdp-performance/vdp.hpp"
+ #else
+ struct VDP : Thread {
++  u64 oracleClock = 0;  //relift oracle: master clocks stepped since power on
++  u32 oracleTop = 11;  //relift oracle: the screen row of line 0 as pixels() last placed it
+   Node::Object node;
+   Node::Video::Screen screen;
+ 
+@@ -83,6 +85,7 @@
+ 
+   //io.cpp
+   auto read(n1 upper, n1 lower, n24 address, n16 data) -> n16;
++  auto oracleRead(n1 upper, n1 lower, n24 address, n16 data) -> n16;
+   auto write(n1 upper, n1 lower, n24 address, n16 data) -> void;
+ 
+   auto readDataPort() -> n16;
+--- a/ares/md/vdp/main.cpp
++++ b/ares/md/vdp/main.cpp
+@@ -1,4 +1,5 @@
+ auto VDP::step(u32 clocks) -> void {
++  oracleClock += clocks;
+   Thread::step(clocks);
+   Thread::synchronize(cpu);
+ }
+--- a/ares/md/vdp/io.cpp
++++ b/ares/md/vdp/io.cpp
+@@ -1,4 +1,10 @@
+ auto VDP::read(n1 upper, n1 lower, n24 address, n16 data) -> n16 {
++  n16 result = oracleRead(upper, lower, address, data);
++  if(oracleHooks.vdpPort) oracleHooks.vdpPort('r', oracleClock, address & 0x1f, result);
++  return result;
++}
++
++auto VDP::oracleRead(n1 upper, n1 lower, n24 address, n16 data) -> n16 {
+   switch(address) {
+ 
+   //data port
+@@ -52,6 +58,7 @@
+ }
+ 
+ auto VDP::write(n1 upper, n1 lower, n24 address, n16 data) -> void {
++  if(oracleHooks.vdpPort) oracleHooks.vdpPort('w', oracleClock, address & 0x1f, data);
+   switch(address) {
+ 
+   //data port
+--- a/ares/md/vdp/dma.cpp
++++ b/ares/md/vdp/dma.cpp
+@@ -13,6 +13,7 @@
+   if(active && !read) {
+     auto address = mode.bit(0) << 23 | source << 1;
+     data = bus.read(1, 1, address);
++    if(oracleHooks.vdpPort) oracleHooks.vdpPort('d', vdp.oracleClock, address, data);
+     read = 1;
+   }
+ }
+--- a/ares/md/vdp/irq.cpp
++++ b/ares/md/vdp/irq.cpp
+@@ -21,6 +21,7 @@
+ }
+ 
+ auto VDP::IRQ::acknowledge(u8 level) -> void {
++  if(oracleHooks.vdpPort) oracleHooks.vdpPort('a', vdp.oracleClock, level, 0);
+   if(level == 2) external.pending = 0;
+   if(level == 4) {
+     // H-INT ack can errantly cancel V-INT if they coincide.
+--- a/ares/md/vdp/vdp.cpp
++++ b/ares/md/vdp/vdp.cpp
+@@ -77,6 +77,7 @@
+   // adjust for top border
+   if(Region::NTSC()) y += 11;
+   if(Region::PAL() ) y += 38 - 8 * latch.overscan;
++  oracleTop = Region::NTSC() ? 11 : 38 - 8 * latch.overscan;
+   y = y % visibleHeight();
+ 
+   auto yScale = latch.interlace ? 2 : 1;
+@@ -98,6 +99,19 @@
+ }
+ 
+ auto VDP::frame() -> void {
++  if(oracleHooks.vdpFrame) {
++    //relift oracle: the active picture as one word per pixel (backdrop << 11 | mode << 9 | colour), progressive frames only
++    static u16 words[320 * 240];
++    u32 step = h40() ? 4 : 5, width = h40() ? 320 : 256, height = Region::NTSC() ? 224 : screenHeight();
++    if(!latch.interlace) {
++      for(u32 v : range(height)) {
++        u32 y = v + oracleTop;
++        u32* row = screen->pixels().data() + y * 1495 + 40 + (h40() ? 13 : 0) + 13 * step;
++        for(u32 x : range(width)) words[v * width + x] = row[x * step];
++      }
++    }
++    oracleHooks.vdpFrame(oracleClock, latch.interlace ? nullptr : words, width, height);
++  }
+   if(latch.interlace == 0) screen->setProgressive(0);
+   if(latch.interlace == 1) screen->setInterlace(field());
+   auto yScale = latch.interlace ? 2 : 1;

@@ -3,6 +3,7 @@
 #include <md/md.hpp>
 #include "platform.hpp"
 #include <cstring>
+#include <zlib.h>
 
 namespace G = ares::MegaDrive;
 using namespace orc;
@@ -156,6 +157,22 @@ void irqHook(int cpu, const char* kind, unsigned level, unsigned pc) {
   else recIrq(Z80, kind, G::vdp.vcounter(), kind[0] == 'n' ? 0x66 : 0x38, pc);
 }
 
+FILE* g_vdpLog = nullptr;
+/** One vdp.tsv row: kind (r read, w write, d DMA source read, a acknowledge), the VDP master clock, address or level, value. */
+void vdpPort(char kind, unsigned long long clock, unsigned address, unsigned data) {
+  fprintf(g_vdpLog, "%c\t%llu\t%x\t%x\n", kind, clock, address, data);
+}
+/** A frame row: the VDP master clock, the CRC-32 of the active words (little endian), width and height; CRC 0 for an interlaced frame. */
+void vdpFrame(unsigned long long clock, const unsigned short* words, unsigned width, unsigned height) {
+  uint32_t crc = 0;
+  if(words) {
+    std::vector<uint8_t> b((size_t)width * height * 2);
+    for(size_t i = 0; i < (size_t)width * height; i++) b[2 * i] = words[i] & 0xff, b[2 * i + 1] = words[i] >> 8;
+    crc = crc32(0, b.data(), b.size());
+  }
+  fprintf(g_vdpLog, "f\t%llu\t%08x\t%u\t%u\n", clock, crc, width, height);
+}
+
 struct MD : Sys {
   bool x32;
   MD(bool x) : x32(x) {}
@@ -208,6 +225,12 @@ struct MD : Sys {
     ares::oracleHooks.mdRomRead = romRead;
     ares::oracleHooks.mdBus = busHook;
     ares::oracleHooks.vdpDma = dmaHook;
+    if(opt.vdpLog) {
+      g_vdpLog = fopen((traceDir() + "/vdp.tsv").c_str(), "w");
+      if(!g_vdpLog) { fprintf(stderr, "cannot write vdp.tsv\n"); return false; }
+      ares::oracleHooks.vdpPort = vdpPort;
+      ares::oracleHooks.vdpFrame = vdpFrame;
+    }
     if(x32) { ares::oracleHooks.sh2Insn = sh2Insn; ares::oracleHooks.sh2Write = sh2Write; }
     g_root->power();
     setRandomButtons({"Up", "Down", "Left", "Right", "A", "B", "C", "Start"});

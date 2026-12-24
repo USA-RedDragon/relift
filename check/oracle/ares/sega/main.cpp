@@ -293,7 +293,7 @@ static void usage() {
           "usage: sega-oracle [--rom FILE] --id NAME --out DIR [--system auto|ms|gg|sg|cv|msx|md|32x]\n"
           "       [--mapper auto|sega|codemasters|korea|coleco|megacart|xin1|linear|ascii8|ascii16|konami|konami-scc] [--bios [FILE]] [--no-cart-ram] [--frames N]\n"
           "       [--input SCRIPT] [--rand-from FRAME] [--seed N] [--rand-block N] [--shot N]\n"
-          "       [--raw-dump FROM:TO] [--fw DIR] [--quiet]\n"
+          "       [--raw-dump FROM:TO] [--fw DIR] [--vdp-log] [--quiet]\n"
           "input script lines: FRAME BUTTON [HOLD_FRAMES] (default hold 4); buttons Up Down Left Right 1 2 A B C Start Pause\n"
           "ORACLE_ILOG=N writes the first N instructions to insn.tsv\n");
   exit(1);
@@ -322,6 +322,7 @@ int main(int argc, char** argv) {
     }
     else if(a == "--no-cart-ram") opt.cartRam = false;
     else if(a == "--fw") opt.fwDir = next();
+    else if(a == "--vdp-log") opt.vdpLog = true;
     else if(a == "--bios") {
       opt.bios = true;
       if(i + 1 < argc && strncmp(argv[i + 1], "--", 2) != 0) opt.biosFile = argv[++i];
