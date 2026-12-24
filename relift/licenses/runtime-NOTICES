@@ -1118,6 +1118,47 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
+===== ares · Neo Geo Pocket machine =====
+License: ISC
+Link: ares source | https://github.com/ares-emulator/ares
+Source in relift: runtime/guests/ngp/NOTICE-machine
+
+Provenance of the Neo Geo Pocket machine layer (runtime/guests/ngp)
+
+Hardware behavior is ported from ares, https://github.com/ares-emulator/ares,
+commit 0b928930af4cc59ed99e942996f0d3c815379388, ISC license (text below).
+The code here is new C11 in relift's catch-up shape; each ported file keeps
+the ISC notice in its header. ares runs a real BIOS; relift's BIOS is new C
+(run/bios.c) written from SNK's public developer notes and is not ported.
+
+ngp.c     the memory map, the internal I/O registers, the 8-bit timers with
+          the prescaler and the TO1 and TO3 flip-flops, the interrupt
+          sources with their levels, triggers and acknowledgement, the ADC,
+          the RTC, the watchdog, the joypad and the sound CPU's bus and
+          control
+                                   ngp/cpu/cpu.cpp, io.cpp, interrupts.cpp,
+                                   timers.cpp, adc.cpp, rtc.cpp, watchdog.cpp,
+                                   memory.cpp, ngp/apu/apu.cpp, memory.cpp,
+                                   ngp/system/controls.cpp
+flash.c   the cartridge flash chip's command set, block map and IDs
+                                   ngp/cartridge/flash.cpp
+
+ares license:
+
+Copyright (c) 2004-2025 ares team, Near et al
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
 ===== ymfm · YM2610 =====
 License: BSD 3-Clause
 Link: ymfm source | https://github.com/aaronsgiles/ymfm

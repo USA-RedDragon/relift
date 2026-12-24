@@ -14,6 +14,7 @@
     {"name": "ares · Master System and Game Gear", "notice": "runtime/guests/sms/NOTICE", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},
     {"name": "ares · TLCS-900/H interrupts and micro-DMA", "notice": "runtime/cpus/tlcs900h/NOTICE", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},
     {"name": "ares · Neo Geo Pocket video and sound", "notice": "runtime/guests/ngp/NOTICE", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},
+    {"name": "ares · Neo Geo Pocket machine", "notice": "runtime/guests/ngp/NOTICE-machine", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},
     {"name": "ymfm · YM2610", "notice": "runtime/guests/neogeo/NOTICE", "license": "BSD 3-Clause", "links": [["ymfm source", "https://github.com/aaronsgiles/ymfm"]]},
     {"name": "ColecoJam BIOS", "notice": "guests/sms/formats/bios/colecojam/NOTICE", "license": "MIT", "links": [["ColecoJam BIOS source", "https://github.com/cogliano/ColecoJam_BIOS/tree/8a47fdc502d5afdae9276422c1f159ecff5ba887"]], "also": ["guests/sms/formats/bios/colecojam/LICENSE"]},
     {"name": "C-BIOS", "notice": "guests/sms/formats/bios/cbios/NOTICE", "license": "BSD 2-Clause", "links": [["C-BIOS 0.29a source", "https://downloads.sourceforge.net/project/cbios/cbios/0.29/cbios-0.29a.zip"]], "also": ["guests/sms/formats/bios/cbios/cbios.txt"]},

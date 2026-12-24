@@ -44,6 +44,13 @@ RL_RUNTIME_API const rl_cpu_desc *rl_tlcs900h_cpu(void);
  */
 RL_RUNTIME_API int rl_tlcs900h_attach(rl_sched_cpu *k, struct rl_thread *t, const rl_tlcs900h_ints *ints);
 
+/**
+ * @brief The interrupt entry hook rl_tlcs900h_attach installs, for a guest
+ * layer that wraps it (to end the run at a sync point first) with
+ * rl_sched_set_irq.
+ */
+RL_RUNTIME_API rl_irq_hook *rl_tlcs900h_irq_hook(void);
+
 /** @brief The machine changed a source (a request, its enable or level): looks again at what can be taken. */
 RL_RUNTIME_API void rl_tlcs900h_update(rl_ctx *c);
 

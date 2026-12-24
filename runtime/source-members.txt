@@ -11,6 +11,7 @@ guests/n64/rdp/NOTICE
 guests/nds/NOTICE
 guests/neogeo/NOTICE
 guests/ngp/NOTICE
+guests/ngp/NOTICE-machine
 guests/sms/NOTICE
 guests/switch/nvn/tools/check_spec.review
 guests/wiiu/LICENSE-addrlib

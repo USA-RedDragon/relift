@@ -38,6 +38,9 @@
     "ares · Neo Geo Pocket video and sound": {
       "runtime/guests/ngp/NOTICE": "fc3a21a68e5e90b71fa564f315bb9f863a021c70e021000ad077fa8e9d1cfc1f"
     },
+    "ares · Neo Geo Pocket machine": {
+      "runtime/guests/ngp/NOTICE-machine": "6c0679664e30b123bdde693d87ec27a0e6c9f35370dc71782f319758a5f57403"
+    },
     "ares · Master System and Game Gear": {
       "runtime/guests/sms/NOTICE": "144ded0c050ce652d725c9df217485f965d8216220976e8cf069a18edad450db"
     },

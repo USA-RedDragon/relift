@@ -73,6 +73,7 @@ def compiler(unit):
         "n64": "mips",
         "gc": "ppc",
         "sms": "z80",
+        "ngp": "tlcs900h",
         "gb": "sm83",
         "linux": "x64",
         "switch": "arm64",

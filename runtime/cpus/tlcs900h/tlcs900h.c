@@ -298,6 +298,8 @@ void rl_tlcs900h_wait(rl_ctx *c, uint8_t *mem)
     rl_sched_break(k);
 }
 
+rl_irq_hook *rl_tlcs900h_irq_hook(void) { return irq_enter; }
+
 int rl_tlcs900h_attach(rl_sched_cpu *k, struct rl_thread *t, const rl_tlcs900h_ints *ints)
 {
     if (rl_sched_attach(k, t) != 0)
