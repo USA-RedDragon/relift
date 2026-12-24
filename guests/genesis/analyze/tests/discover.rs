@@ -1,0 +1,465 @@
+//! Each discovery pattern on a synthetic cartridge built here.
+
+use relift_genesis_analyze::synth::{Cart, STUB, hl};
+use relift_genesis_analyze::{Config, Moment, Open, Report, Stop, analyze};
+
+const RESET: u32 = 0x300;
+const STOP_MASKED: [u16; 2] = [0x4E72, 0x2700];
+
+fn run(c: &Cart) -> Report {
+    analyze(&c.bytes, Config::default())
+}
+
+fn found(r: &Report, a: u32) -> bool {
+    r.m68k.instructions.contains_key(&a)
+}
+
+fn cart() -> Cart {
+    let mut c = Cart::new();
+    c.vector(1, RESET);
+    c
+}
+
+fn open_sites(r: &Report) -> Vec<u32> {
+    r.m68k.unresolved.keys().copied().collect()
+}
+
+#[test]
+fn every_vector_is_a_root_and_a_trap_comes_back() {
+    let mut c = cart();
+    c.words(RESET, &[0x4E40]).words(RESET + 2, &STOP_MASKED);
+    c.words(RESET + 6, &[0; 8]);
+    c.vector(30, 0x400).words(0x400, &[0x4E73]);
+    c.vector(28, 0x500).words(0x500, &[0x4E73]);
+    c.vector(32, 0x600).words(0x600, &[0x7001, 0x4E73]);
+    let r = run(&c);
+    for a in [RESET, RESET + 2, 0x400, 0x500, 0x600, 0x602, STUB] {
+        assert!(found(&r, a), "{a:#x}");
+    }
+    assert_eq!(r.m68k.functions[&0x400], "vector:vblank");
+    assert_eq!(r.m68k.functions[&0x500], "vector:hblank");
+    assert_eq!(r.m68k.functions[&0x600], "vector:trap0");
+    assert_eq!(r.m68k.stops.get(&(RESET + 2)), Some(&Stop::Stopped));
+    assert!(!found(&r, RESET + 6), "walked past STOP #$2700 into zeros");
+    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+}
+
+#[test]
+fn paths_end_at_halt_loops_and_exceptions_that_do_not_return() {
+    let mut c = cart();
+    c.words(
+        RESET,
+        &[
+            0x4A79, 0x00FF, 0x0000, 0x6704, 0x4AFC, 0x0000, 0xA000, 0x0000,
+        ],
+    );
+    let r = run(&c);
+    assert!(found(&r, RESET + 8) && found(&r, RESET + 12));
+    assert!(!found(&r, RESET + 10), "past ILLEGAL");
+    assert!(!found(&r, RESET + 14), "past line A");
+    assert_eq!(r.m68k.stops.get(&(RESET + 8)), Some(&Stop::Exception));
+    assert_eq!(r.m68k.stops.get(&(RESET + 12)), Some(&Stop::Exception));
+    assert_eq!(r.m68k.stops.get(&STUB), Some(&Stop::Loop));
+    assert!(!found(&r, STUB + 2), "past bra.s *");
+}
+
+#[test]
+fn direct_calls_return_to_the_caller() {
+    let mut c = cart();
+    c.words(RESET, &[0x4EB9, 0x0000, 0x1000, 0x6100, 0x0CF8])
+        .words(RESET + 10, &STOP_MASKED);
+    c.words(0x1000, &[0x7001, 0x4E75]);
+    let r = run(&c);
+    for a in [0x1000, 0x1002, RESET + 6, RESET + 10] {
+        assert!(found(&r, a), "{a:#x}");
+    }
+    assert_eq!(r.m68k.functions[&0x1000], "call");
+}
+
+#[test]
+fn pc_relative_word_offset_table() {
+    let mut c = cart();
+    c.words(
+        RESET,
+        &[
+            0x3039, 0x00FF, 0x0000, 0xD040, 0x303B, 0x0006, 0x4EFB, 0x0002,
+        ],
+    );
+    c.words(0x310, &[0x10, 0x20, 0x30, 0, 0, 0, 0, 0]);
+    for t in [0x320, 0x330, 0x340] {
+        c.words(t, &STOP_MASKED);
+    }
+    let r = run(&c);
+    for t in [0x320, 0x330, 0x340] {
+        assert!(found(&r, t), "{t:#x}");
+    }
+    let site = &r.m68k.indirect[&(RESET + 12)];
+    assert_eq!(site.targets.len(), 3, "{site:?}");
+    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+}
+
+#[test]
+fn absolute_long_pointer_table() {
+    let mut c = cart();
+    c.words(RESET, &[0x41F9, 0x0000, 0x2000, 0x2070, 0x0000, 0x4ED0]);
+    c.long(0x2000, 0x2100)
+        .long(0x2004, 0x2200)
+        .long(0x2008, 0xFFFF_FFFF);
+    c.words(0x2100, &STOP_MASKED).words(0x2200, &STOP_MASKED);
+    let r = run(&c);
+    assert!(found(&r, 0x2100) && found(&r, 0x2200));
+    assert!(r.m68k.indirect[&(RESET + 10)].how.contains("table4"));
+}
+
+#[test]
+fn branch_table_of_bra_instructions() {
+    let mut c = cart();
+    c.words(RESET, &[0xD040, 0xD040, 0x4EFB, 0x0002]);
+    c.words(RESET + 8, &[0x6000, 0x00F6, 0x6000, 0x01F2, 0x6000, 0x02EE]);
+    for t in [0x400, 0x500, 0x600] {
+        c.words(t, &STOP_MASKED);
+    }
+    let r = run(&c);
+    for t in [0x400, 0x500, 0x600] {
+        assert!(found(&r, t), "{t:#x}");
+    }
+    assert!(!found(&r, RESET + 20));
+}
+
+#[test]
+fn pushed_address_and_rts_is_a_jump() {
+    let mut c = cart();
+    c.words(RESET, &[0x4879, 0x0000, 0x3000, 0x4E75]);
+    c.words(0x3000, &[0x41F9, 0x0000, 0x2400, 0x2F30, 0x0000, 0x4E75]);
+    c.long(0x2400, 0x3100).long(0x2404, 0x3200).long(0x2408, 0);
+    c.words(0x3100, &STOP_MASKED).words(0x3200, &STOP_MASKED);
+    let r = run(&c);
+    for t in [0x3000, 0x3100, 0x3200] {
+        assert!(found(&r, t), "{t:#x}");
+    }
+    assert!(r.m68k.indirect[&(RESET + 6)].how.contains("push-return"));
+    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+}
+
+#[test]
+fn code_pointers_stored_to_ram_reach_the_calls_through_them() {
+    let mut c = cart();
+    c.words(RESET, &[0x23FC]).words(RESET + 2, &hl(0x4000));
+    c.words(RESET + 6, &hl(0xFF_0010));
+    c.words(
+        RESET + 10,
+        &[0x2279, 0x00FF, 0x0020, 0x237C, 0x0000, 0x4100, 0x0008],
+    );
+    c.words(RESET + 24, &[0x4E72, 0x2300, 0x60FA]);
+    c.vector(30, 0x600).words(
+        0x600,
+        &[
+            0x2079, 0x00FF, 0x0010, 0x4E90, 0x2479, 0x00FF, 0x0024, 0x206A, 0x0008, 0x4E90, 0x4E73,
+        ],
+    );
+    c.words(0x4000, &[0x4E75]).words(0x4100, &[0x4E75]);
+    let r = run(&c);
+    assert!(found(&r, 0x4000), "through the RAM cell");
+    assert!(found(&r, 0x4100), "through the object field");
+    assert!(r.m68k.indirect[&0x606].how.contains("via-ram"));
+    assert!(r.m68k.indirect[&0x612].how.contains("via-field"));
+    assert!(found(&r, 0x614));
+    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+}
+
+#[test]
+fn a_callback_passed_in_a_register() {
+    let mut c = cart();
+    c.words(RESET, &[0x41F9, 0x0000, 0x4200, 0x4EB9, 0x0000, 0x1100])
+        .words(RESET + 12, &STOP_MASKED);
+    c.words(0x1100, &[0x4E90, 0x4E75]).words(0x4200, &[0x4E75]);
+    let r = run(&c);
+    assert!(found(&r, 0x4200) && found(&r, RESET + 12));
+}
+
+#[test]
+fn returns_through_a_moved_stack() {
+    let mut c = cart();
+    c.words(RESET, &[0x4EB9, 0x0000, 0x1200, 0x1234])
+        .words(RESET + 8, &[0x4EB9, 0x0000, 0x1300])
+        .words(RESET + 14, &STOP_MASKED);
+    c.words(0x1200, &[0x205F, 0x3018, 0x4ED0]);
+    c.words(0x1300, &[0x4EB9, 0x0000, 0x1400, 0x4AFC]);
+    c.words(0x1400, &[0x588F, 0x4E75]);
+    let r = run(&c);
+    assert!(found(&r, RESET + 8), "after the inline word");
+    assert!(!found(&r, RESET + 6), "the inline word is data");
+    assert!(
+        found(&r, RESET + 14),
+        "the grandchild returned for its caller"
+    );
+    assert!(!found(&r, 0x1306), "nothing returns to 0x1306");
+    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+}
+
+#[test]
+fn an_unknown_jump_is_reported_not_guessed() {
+    let mut c = cart();
+    c.words(RESET, &[0x2079, 0x00FF, 0x0040, 0x4ED0]);
+    let r = run(&c);
+    assert_eq!(open_sites(&r), vec![RESET + 6]);
+    let opens = &r.m68k.unresolved[&(RESET + 6)];
+    assert!(
+        opens
+            .iter()
+            .any(|o| matches!(o, Open::Indirect(h) if h.contains("ram"))),
+        "{opens:?}"
+    );
+}
+
+const Z80: [u8; 15] = [
+    0, 0, 0, 0, 0xF3, 0x31, 0xF0, 0x1F, 0x3A, 0x00, 0x1F, 0xB7, 0x28, 0xFA, 0x76,
+];
+
+fn z80_checks(r: &Report, want: &[u8]) {
+    let img = r
+        .images
+        .iter()
+        .find(|i| i.bytes[..want.len()] == *want)
+        .unwrap_or_else(|| panic!("no image: {:?} {:?}", r.runs, r.upload_sites));
+    assert_eq!(img.written, want.len());
+    assert_eq!(img.sha256.len(), 64);
+    for a in [0x0000, 0x0004, 0x0008, 0x000C, 0x000E] {
+        assert!(img.code.instructions.contains_key(&a), "z80 {a:#x}");
+    }
+    assert_eq!(img.code.stops.get(&0x000E), Some(&Stop::Stopped));
+    assert!(!img.code.instructions.contains_key(&0x000F));
+}
+
+#[test]
+fn plain_z80_upload_is_recovered_and_walked() {
+    let mut c = cart();
+    c.words(
+        RESET,
+        &[
+            0x33FC, 0x0100, 0x00A1, 0x1100, 0x33FC, 0x0100, 0x00A1, 0x1200, 0x41F9, 0x0000, 0x5000,
+            0x43F9, 0x00A0, 0x0000, 0x303C, 0x000E, 0x12D8, 0x51C8, 0xFFFC, 0x33FC, 0x0000, 0x00A1,
+            0x1200, 0x33FC, 0x0100, 0x00A1, 0x1200, 0x33FC, 0x0000, 0x00A1, 0x1100, 0x4E72, 0x2700,
+        ],
+    );
+    c.raw(0x5000, &Z80);
+    let r = run(&c);
+    assert!(
+        r.upload_sites.contains(&(RESET + 32)),
+        "{:?}",
+        r.upload_sites
+    );
+    z80_checks(&r, &Z80);
+    assert_eq!(r.images[0].moment, Moment::ResetRelease);
+}
+
+#[test]
+fn compressed_z80_upload_is_recovered_by_running_the_decoder() {
+    let mut c = cart();
+    c.words(
+        RESET,
+        &[
+            0x41F9, 0x0000, 0x5000, 0x43F9, 0x00A0, 0x0000, 0x4EB9, 0x0000, 0x1000,
+        ],
+    )
+    .words(RESET + 18, &STOP_MASKED);
+    c.words(
+        0x1000,
+        &[
+            0x7000, 0x1018, 0x670C, 0x1218, 0x5340, 0x12C1, 0x51C8, 0xFFFC, 0x60EE, 0x4E75,
+        ],
+    );
+    let mut rle = vec![4u8, 0];
+    for b in &Z80[4..] {
+        rle.extend([1, *b]);
+    }
+    rle.push(0);
+    c.raw(0x5000, &rle);
+    let r = run(&c);
+    let run0 = &r.runs[0];
+    assert_eq!(run0.entry, 0x1000);
+    assert_eq!(run0.result, "returned");
+    z80_checks(&r, &Z80);
+}
+
+#[test]
+fn saved_registers_on_the_stack_keep_the_return_address() {
+    let mut c = cart();
+    c.words(RESET, &[0x4EB9, 0x0000, 0x1500])
+        .words(RESET + 6, &STOP_MASKED);
+    c.words(0x1500, &[0x48E7, 0x3F20, 0x7001, 0x4CDF, 0x04FC, 0x4E75]);
+    let r = run(&c);
+    assert!(found(&r, RESET + 6), "{:?}", r.m68k.unresolved);
+    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+}
+
+#[test]
+fn a_handler_passed_on_the_stack_and_stored_to_ram() {
+    let mut c = cart();
+    c.words(
+        RESET,
+        &[0x4879, 0x0000, 0x4300, 0x4EB9, 0x0000, 0x1600, 0x588F],
+    )
+    .words(RESET + 14, &[0x4E72, 0x2300, 0x60FA]);
+    c.words(0x1600, &[0x23EF, 0x0004, 0x00FF, 0x0030, 0x4E75]);
+    c.vector(30, 0x700)
+        .words(0x700, &[0x2079, 0x00FF, 0x0030, 0x4E90, 0x4E73]);
+    c.words(0x4300, &[0x4E75]);
+    let r = run(&c);
+    assert!(found(&r, 0x4300), "{:?}", r.m68k.unresolved);
+    assert!(r.m68k.indirect[&0x706].how.contains("via-ram"));
+    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+}
+
+#[test]
+fn a_handler_passed_in_a_register_and_stored_to_ram() {
+    let mut c = cart();
+    c.words(RESET, &[0x203C, 0x0000, 0x4400, 0x4EB9, 0x0000, 0x1700])
+        .words(RESET + 12, &[0x4E72, 0x2300, 0x60FA]);
+    c.vector(30, 0x700)
+        .words(0x700, &[0x2079, 0x00FF, 0x0034, 0x4E90, 0x4E73]);
+    c.words(0x1700, &[0x23C0, 0x00FF, 0x0034, 0x4E75]);
+    c.words(0x4400, &[0x4E75]);
+    let r = run(&c);
+    assert!(found(&r, 0x4400), "{:?}", r.m68k.unresolved);
+    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+}
+
+#[test]
+fn a_counted_loop_on_itself_falls_through() {
+    let mut c = cart();
+    c.words(RESET, &[0x4EB9, 0x0000, 0x1800])
+        .words(RESET + 6, &STOP_MASKED);
+    c.words(0x1800, &[0x7207, 0x51C9, 0xFFFE, 0x4E75]);
+    let r = run(&c);
+    assert!(found(&r, 0x1806) && found(&r, RESET + 6));
+    assert!(!r.m68k.stops.contains_key(&0x1802));
+}
+
+#[test]
+fn a_wait_on_ram_loops_and_goes_on() {
+    let mut c = cart();
+    c.words(RESET, &[0x4A79, 0x00FF, 0x0000, 0x67F8])
+        .words(RESET + 8, &STOP_MASKED);
+    let r = run(&c);
+    assert!(found(&r, RESET + 8));
+}
+
+#[test]
+fn word_offset_table_with_a_doubled_long_index() {
+    let mut c = cart();
+    c.words(
+        RESET,
+        &[
+            0x7400, 0x1439, 0x00FF, 0x0000, 0x3002, 0xD080, 0x303B, 0x0806, 0x4EFB, 0x0002,
+        ],
+    );
+    c.words(RESET + 20, &[0x0010, 0x0020, 0x0030]);
+    for t in [RESET + 0x24, RESET + 0x34, RESET + 0x44] {
+        c.words(t, &STOP_MASKED);
+    }
+    let r = run(&c);
+    for t in [RESET + 0x24, RESET + 0x34, RESET + 0x44] {
+        assert!(
+            found(&r, t),
+            "{t:#x} {:?} {:?}",
+            r.m68k.indirect,
+            r.m68k.instructions
+        );
+    }
+    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+}
+
+#[test]
+fn callbacks_in_a_rom_record_a_ram_cell_points_at() {
+    let mut c = cart();
+    c.words(RESET, &[0x23FC]).words(RESET + 2, &hl(0x2800));
+    c.words(RESET + 6, &hl(0xFF_015A));
+    c.words(RESET + 10, &[0x4E72, 0x2300, 0x60FA]);
+    c.vector(30, 0x700).words(
+        0x700,
+        &[0x2079, 0x00FF, 0x015A, 0x2068, 0x002A, 0x4E90, 0x4E73],
+    );
+    c.long(0x2800 + 0x2A, 0x4500).words(0x4500, &[0x4E75]);
+    let r = run(&c);
+    assert!(found(&r, 0x4500), "{:?}", r.m68k.unresolved);
+    assert!(r.m68k.indirect[&0x70A].how.contains("via-ram-record"));
+    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+}
+
+#[test]
+fn word_offset_table_with_a_shared_default_before_the_table() {
+    let mut c = cart();
+    c.words(
+        RESET,
+        &[
+            0x7400, 0x1439, 0x00FF, 0x0000, 0xD442, 0x303B, 0x2006, 0x4EFB, 0x0002,
+        ],
+    );
+    c.words(RESET + 18, &[0xFF00, 0x0010, 0xFF00, 0x0020, 0x0003]);
+    c.words(0x212, &STOP_MASKED);
+    c.words(RESET + 0x22, &[0x7001, 0x60FE])
+        .words(RESET + 0x32, &[0x7002, 0x60FE]);
+    let r = run(&c);
+    for t in [RESET + 0x22, RESET + 0x32] {
+        assert!(found(&r, t), "{t:#x} {:?}", r.m68k.indirect);
+    }
+    assert!(found(&r, 0x212));
+    assert_eq!(r.m68k.indirect[&(RESET + 14)].targets.len(), 3);
+}
+
+#[test]
+fn a_callee_writing_a_local_through_a_pointer_kills_the_known_value() {
+    let mut c = cart();
+    c.words(
+        RESET,
+        &[
+            0x4E56, 0xFFFC, 0x426E, 0xFFFE, 0x486E, 0xFFFE, 0x4EB9, 0x0000, 0x1900, 0x588F, 0x302E,
+            0xFFFE, 0x6704, 0x4E71, 0x4E71,
+        ],
+    )
+    .words(RESET + 30, &STOP_MASKED);
+    c.words(0x1900, &[0x206F, 0x0004, 0x30BC, 0x0001, 0x4E75]);
+    let r = run(&c);
+    assert!(found(&r, RESET + 26), "the not-taken side");
+}
+
+#[test]
+fn an_unknown_call_is_reported_and_the_walk_goes_on_after_it() {
+    let mut c = cart();
+    c.words(RESET, &[0x2079, 0x00FF, 0x0040, 0x4E90])
+        .words(RESET + 8, &STOP_MASKED);
+    let r = run(&c);
+    assert!(found(&r, RESET + 8));
+    assert_eq!(open_sites(&r), vec![RESET + 6]);
+    assert!(r.m68k.assumed_returns.contains(&(RESET + 6)));
+}
+
+#[test]
+fn a_z80_driver_that_patches_its_own_jump_is_walked_with_the_patch() {
+    let driver: [u8; 16] = [
+        0xF3, 0x21, 0x0D, 0x01, 0x22, 0x08, 0x00, 0xC3, 0x07, 0x00, 0x21, 0x0E, 0x02, 0x22, 0x08,
+        0x00,
+    ];
+    let mut c = cart();
+    c.words(
+        RESET,
+        &[
+            0x41F9, 0x0000, 0x5000, 0x43F9, 0x00A0, 0x0000, 0x303C, 0x01FF, 0x12D8, 0x51C8, 0xFFFC,
+            0x33FC, 0x0100, 0x00A1, 0x1200, 0x4E72, 0x2700,
+        ],
+    );
+    c.raw(0x5000, &driver).raw(0x510D, &[0x76]);
+    let r = run(&c);
+    let img = r
+        .images
+        .iter()
+        .find(|i| i.bytes[..16] == driver[..])
+        .expect("the image");
+    assert!(
+        img.code.instructions.contains_key(&0x010D),
+        "{:?}",
+        img.code
+    );
+    assert!(img.self_modified.contains(&0x08));
+}

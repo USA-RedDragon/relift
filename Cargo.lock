@@ -2494,6 +2494,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-genesis-analyze"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-m68k",
+ "relift-cpu-z80",
+ "relift-genesis-formats",
+ "relift-ir",
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "relift-genesis-formats"
 version = "0.0.0"
 
@@ -2503,6 +2514,7 @@ version = "0.0.0"
 dependencies = [
  "clap",
  "relift-cache",
+ "relift-genesis-analyze",
  "relift-genesis-formats",
  "relift-proc",
  "serde_json",

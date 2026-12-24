@@ -1,0 +1,369 @@
+//! One lifted block run on abstract values: the slots, the frame's stack
+//! bytes and the RAM bytes the path wrote, with every other memory access
+//! answered by the discovery through [`Mem`].
+
+use std::collections::BTreeMap;
+
+use relift_ir::{Block, Endian, ExtKind, Flow, Next, Op, Value};
+
+use crate::arch::Arch;
+use crate::val::{self, Val};
+
+/// A byte the path knows: on the frame's stack or at a RAM address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) enum Loc {
+    Sp(u32),
+    Abs(u32),
+}
+
+/// The most RAM bytes a path keeps; past it they are forgotten.
+const ABS_MAX: usize = 64;
+
+/// The abstract state at an address of a frame.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct State {
+    pub regs: Vec<Val>,
+    pub mem: BTreeMap<Loc, Val>,
+}
+
+impl State {
+    /// The least state both may be; `widen` drops sets that differ.
+    pub(crate) fn meet(&self, o: &State, widen: bool) -> State {
+        let regs = self
+            .regs
+            .iter()
+            .zip(&o.regs)
+            .map(|(a, b)| {
+                if a == b {
+                    a.clone()
+                } else if widen {
+                    Val::Top
+                } else {
+                    a.join(b)
+                }
+            })
+            .collect();
+        let mem = self
+            .mem
+            .iter()
+            .filter(|(k, v)| o.mem.get(k) == Some(v))
+            .map(|(k, v)| (*k, v.clone()))
+            .collect();
+        State { regs, mem }
+    }
+}
+
+/// Where a block goes.
+#[derive(Clone, Debug)]
+pub(crate) enum Exit {
+    To(u64),
+    Select { taken: u64, not_taken: u64 },
+    Dyn(Val),
+}
+
+/// Why a path ends inside a block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Stop {
+    /// An exception site whose condition holds: the instruction faults.
+    Fault(u32),
+    /// The CPU stops with every interrupt masked.
+    Stopped,
+    /// The CPU halts (a double bus fault).
+    Halted,
+    /// A branch to itself with nothing else to do.
+    Loop,
+    /// An exception that does not come back to the instruction after.
+    Exception,
+}
+
+impl Stop {
+    /// The stop's name in the report.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Stop::Fault(_) => "fault",
+            Stop::Stopped => "stop-masked",
+            Stop::Halted => "halted",
+            Stop::Loop => "halt-loop",
+            Stop::Exception => "exception",
+        }
+    }
+}
+
+/// The run of one block.
+pub(crate) struct Done {
+    pub state: State,
+    pub exit: Exit,
+    pub flow: Flow,
+    pub stop: Option<Stop>,
+}
+
+/// Memory the path does not know itself.
+pub(crate) trait Mem {
+    fn load(&mut self, addr: &Val, size: u8) -> Val;
+    fn store(&mut self, addr: &Val, size: u8, v: &Val);
+}
+
+fn width_of(block: &Block, v: Value) -> u32 {
+    block.width_of(v).map_or(8, relift_ir::Width::bits)
+}
+
+fn bytes_of(v: &Val, n: u32, big: bool, aw: u32) -> Vec<Val> {
+    (0..n)
+        .map(|i| {
+            let sh = if big { 8 * (n - 1 - i) } else { 8 * i };
+            val::extract(v, sh as u8, 8, aw)
+        })
+        .collect()
+}
+
+fn join_bytes(b: &[Val], big: bool, aw: u32) -> Val {
+    let n = b.len() as u32;
+    let mut acc: Option<Val> = None;
+    let order: Vec<&Val> = if big {
+        b.iter().collect()
+    } else {
+        b.iter().rev().collect()
+    };
+    for (i, x) in order.into_iter().enumerate() {
+        acc = Some(match acc {
+            None => x.clone(),
+            Some(h) => val::concat(&h, x, 8, 8 * (i as u32 + 1), aw),
+        });
+    }
+    let v = acc.unwrap_or(Val::Top);
+    if n * 8 >= aw {
+        match v {
+            Val::Part(ref x, 0, bits) if u32::from(bits) >= aw => (**x).clone(),
+            v => v,
+        }
+    } else {
+        v
+    }
+}
+
+/// Runs `block` from `st`.
+pub(crate) fn run(arch: &dyn Arch, block: &Block, st: &State, mem: &mut dyn Mem) -> Done {
+    let aw = arch.aw();
+    let big = arch.big();
+    let aligned = |r: u8| arch.aligned(r);
+    let mut vals: Vec<Val> = Vec::with_capacity(block.insts.len());
+    let mut idx: Vec<bool> = Vec::with_capacity(block.insts.len());
+    let mut origin: Vec<Option<(u16, u8, u32)>> = Vec::with_capacity(block.insts.len());
+    let mut out = st.clone();
+    let mut writes: Vec<(usize, Val)> = Vec::new();
+    let mut stop = None;
+    for inst in &block.insts {
+        let w = inst.width.map_or(8, relift_ir::Width::bits);
+        let g = |x: &Value| -> &Val { &vals[x.index()] };
+        let mut is_idx = false;
+        let v = match &inst.op {
+            Op::Const(c) => Val::K(c.get() as u32),
+            Op::Get(r) => st.regs[r.index()].clone(),
+            Op::Set(r, x) => {
+                writes.push((r.index(), g(x).clone()));
+                Val::Top
+            }
+            Op::Un(op, x) => val::un(*op, g(x), w),
+            Op::Bin(op, x, y) => {
+                let same = origin[x.index()].is_some() && origin[x.index()] == origin[y.index()];
+                if x == y || same {
+                    val::bin_same(*op, g(x), w, aw)
+                } else {
+                    val::bin(*op, g(x), g(y), w, [idx[x.index()], idx[y.index()]], aw)
+                }
+            }
+            Op::Cmp(op, x, y) => val::cmp(*op, g(x), g(y), width_of(block, *x)),
+            Op::Select(c, x, y) => val::select(g(c), g(x), g(y)),
+            Op::Ext(kind, x) => {
+                let from = width_of(block, *x);
+                is_idx = from < aw && w >= aw;
+                val::ext(*kind, g(x), from, w, aw)
+            }
+            Op::Extract(x, lo) => val::extract_with(g(x), *lo, w, aw, &aligned),
+            Op::Concat(h, l) => val::concat(g(h), g(l), width_of(block, *l), w, aw),
+            Op::Load { addr, .. } | Op::IoLoad { addr, .. } => {
+                let a = g(addr).clone();
+                load_at(arch, &out, &a, (w / 8) as u8, mem)
+            }
+            Op::Store {
+                addr,
+                value,
+                endian,
+                ..
+            }
+            | Op::IoStore {
+                addr,
+                value,
+                endian,
+                ..
+            } => {
+                let a = g(addr).clone();
+                let x = g(value).clone();
+                let n = width_of(block, *value) / 8;
+                store(arch, &mut out, &a, n as u8, &x, *endian == Endian::Big, mem);
+                Val::Top
+            }
+            Op::Guard(c, code) => {
+                if g(c) == &Val::K(1) && stop.is_none() {
+                    stop = Some(Stop::Fault(*code));
+                }
+                Val::Top
+            }
+            Op::Intrinsic(call) => {
+                let args: Vec<Val> = call.args.iter().map(|x| g(x).clone()).collect();
+                if arch.halts(call.name, &args) && stop.is_none() {
+                    stop = Some(Stop::Stopped);
+                }
+                Val::Top
+            }
+            _ => Val::Top,
+        };
+        origin.push(match &inst.op {
+            Op::Get(r) => Some((r.0, 0, w)),
+            Op::Extract(x, lo) => origin[x.index()].map(|(r, l, _)| (r, l + lo, w)),
+            _ => None,
+        });
+        vals.push(v);
+        idx.push(is_idx || matches!(&inst.op, Op::Ext(ExtKind::Sign | ExtKind::Zero, _)));
+    }
+    for (r, v) in writes {
+        out.regs[r] = v;
+    }
+    let exit = match block.exit.next {
+        Next::Const(n) => Exit::To(n),
+        Next::Select {
+            cond,
+            taken,
+            not_taken,
+        } => match &vals[cond.index()] {
+            Val::K(1) => Exit::To(taken),
+            Val::K(_) => Exit::To(not_taken),
+            _ => Exit::Select { taken, not_taken },
+        },
+        Next::Dynamic(x) => match &vals[x.index()] {
+            Val::K(n) => Exit::To(u64::from(*n)),
+            v => Exit::Dyn(v.clone()),
+        },
+    };
+    let _ = big;
+    Done {
+        state: out,
+        exit,
+        flow: block.exit.flow,
+        stop,
+    }
+}
+
+fn stack_off(a: &Val) -> Option<u32> {
+    match a {
+        Val::Sp(o) => Some(*o),
+        _ => None,
+    }
+}
+
+/// The byte the caller left at entry stack plus `o`: a part of the return
+/// address or of a stack argument, or unknown below the entry stack.
+fn entry_byte(arch: &dyn Arch, o: u32) -> Val {
+    let aw = arch.aw();
+    let pw = aw / 8;
+    if o >= 0x8000 {
+        return Val::Top;
+    }
+    let base = o - o % pw;
+    let k = o - base;
+    let sh = if arch.big() { 8 * (pw - 1 - k) } else { 8 * k };
+    let whole = if base == 0 {
+        Val::Ret(0)
+    } else {
+        Val::Arg(base, pw as u8)
+    };
+    val::part(&whole, sh as u8, 8, aw)
+}
+
+/// The value of `n` bytes at `a` on the path of `st`.
+pub(crate) fn load_at(arch: &dyn Arch, st: &State, a: &Val, n: u8, mem: &mut dyn Mem) -> Val {
+    let aw = arch.aw();
+    let big = arch.big();
+    let m = val::mask(aw);
+    if let Some(o) = stack_off(a) {
+        let locs: Vec<Option<&Val>> = (0..u32::from(n))
+            .map(|k| st.mem.get(&Loc::Sp(o.wrapping_add(k) & m)))
+            .collect();
+        if locs.iter().all(Option::is_some) {
+            let b: Vec<Val> = locs.into_iter().flatten().cloned().collect();
+            return join_bytes(&b, big, aw);
+        }
+        let straddles = ((o as i32) < 0 && (o.wrapping_add(u32::from(n)) as i32) > 0)
+            || (u32::from(n) * 8 < aw && o < 0x8000);
+        if locs.iter().any(Option::is_some) || straddles {
+            let b: Vec<Val> = locs
+                .iter()
+                .enumerate()
+                .map(|(k, l)| match l {
+                    Some(v) => (*v).clone(),
+                    None => entry_byte(arch, o.wrapping_add(k as u32) & m),
+                })
+                .collect();
+            return join_bytes(&b, big, aw);
+        }
+        if o == 0 && u32::from(n) * 8 == aw {
+            return Val::Ret(0);
+        }
+        if (o as i32) >= 0 || (aw == 16 && o < 0x8000) {
+            return Val::Arg(o, n);
+        }
+        return Val::Top;
+    }
+    if let Val::K(k) = a
+        && let Some(c) = arch.ram(*k)
+    {
+        let locs: Vec<Option<&Val>> = (0..u32::from(n))
+            .map(|i| {
+                arch.ram(k.wrapping_add(i))
+                    .and_then(|x| st.mem.get(&Loc::Abs(x)))
+            })
+            .collect();
+        if locs.iter().all(Option::is_some) {
+            let b: Vec<Val> = locs.into_iter().flatten().cloned().collect();
+            return join_bytes(&b, big, aw);
+        }
+        let _ = c;
+    }
+    mem.load(a, n)
+}
+
+fn store(arch: &dyn Arch, st: &mut State, a: &Val, n: u8, v: &Val, big: bool, mem: &mut dyn Mem) {
+    let aw = arch.aw();
+    let m = val::mask(aw);
+    let b = bytes_of(v, u32::from(n), big, aw);
+    if let Some(o) = stack_off(a) {
+        for (k, x) in b.into_iter().enumerate() {
+            st.mem.insert(Loc::Sp(o.wrapping_add(k as u32) & m), x);
+        }
+        return;
+    }
+    match a {
+        Val::K(k) if arch.ram(*k).is_some() => {
+            for (i, x) in b.into_iter().enumerate() {
+                if let Some(c) = arch.ram(k.wrapping_add(i as u32)) {
+                    st.mem.insert(Loc::Abs(c), x);
+                }
+            }
+            let abs = st.mem.keys().filter(|l| matches!(l, Loc::Abs(_))).count();
+            if abs > ABS_MAX {
+                st.mem.retain(|l, _| matches!(l, Loc::Sp(_)));
+            }
+        }
+        Val::K(_) => {}
+        _ => {
+            if !matches!(
+                a,
+                Val::Idx(..) | Val::Unk(_) | Val::In(..) | Val::S(_) | Val::RamOff(..)
+            ) {
+                st.mem.retain(|l, _| matches!(l, Loc::Sp(_)));
+            }
+        }
+    }
+    mem.store(a, n, v);
+}

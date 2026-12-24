@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use relift_genesis_analyze::{Code, Config, Report, analyze};
 use relift_genesis_formats::header::device_name;
 use relift_genesis_formats::{Cartridge, ExtraMemory, Header};
 use relift_genesis_tools::{BoxError, input, print_json, run};
@@ -29,6 +30,22 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Discover the 68000 code from the vectors and the Z80 driver images
+    /// the 68000 uploads, with no trace; print the functions, blocks,
+    /// images, unresolved transfers and stops.
+    Functions {
+        /// The ROM image (.bin, .md, .gen or .smd), or - for stdin.
+        file: PathBuf,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+        /// Skip the Z80 upload recovery.
+        #[arg(long)]
+        no_z80: bool,
+        /// Write each Z80 image as `<sha256>.bin` into this directory.
+        #[arg(long)]
+        images: Option<PathBuf>,
+    },
 }
 
 fn main() -> ExitCode {
@@ -44,7 +61,173 @@ fn main() -> ExitCode {
                 print_text(&cart)
             }
         }
+        Command::Functions {
+            file,
+            json,
+            no_z80,
+            images,
+        } => {
+            let image = input(&file)?;
+            let ext = file.extension().and_then(|e| e.to_str());
+            let cart =
+                Cartridge::parse(&image, ext).map_err(|e| format!("{}: {e}", file.display()))?;
+            let config = Config {
+                z80: !no_z80,
+                ..Config::default()
+            };
+            let rep = analyze(&cart.rom, config);
+            if let Some(dir) = images {
+                std::fs::create_dir_all(&dir)?;
+                for i in &rep.images {
+                    relift_cache::write_if_changed(
+                        &dir.join(format!("{}.bin", i.sha256)),
+                        &i.bytes,
+                    )?;
+                }
+            }
+            if json {
+                print_json(&report_json(&rep))
+            } else {
+                print_report(&rep)
+            }
+        }
     })
+}
+
+fn code_json(c: &Code) -> Value {
+    let sites: Vec<Value> = c
+        .indirect
+        .iter()
+        .map(|(pc, s)| {
+            json!({
+                "site": pc,
+                "kind": s.kind,
+                "how": s.how,
+                "targets": s.targets,
+            })
+        })
+        .collect();
+    let unresolved: Vec<Value> = c
+        .unresolved
+        .iter()
+        .map(|(pc, o)| {
+            json!({
+                "site": pc,
+                "why": o.iter().map(relift_genesis_analyze::Open::name).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let stops: Vec<Value> = c
+        .stops
+        .iter()
+        .map(|(pc, s)| json!({ "site": pc, "stop": s.name() }))
+        .collect();
+    json!({
+        "instructions": c.instructions.len(),
+        "instruction_bytes": c.instruction_bytes(),
+        "instruction_starts": c.instructions.keys().collect::<Vec<_>>(),
+        "functions": c
+            .functions
+            .iter()
+            .map(|(a, k)| json!({ "entry": a, "kind": k }))
+            .collect::<Vec<_>>(),
+        "blocks": c.blocks.iter().map(|(s, e)| json!([s, e])).collect::<Vec<_>>(),
+        "indirect": sites,
+        "unresolved": unresolved,
+        "stops": stops,
+        "assumed_returns": c.assumed_returns,
+        "steps": c.steps,
+        "truncated": c.truncated,
+    })
+}
+
+fn report_json(r: &Report) -> Value {
+    json!({
+        "m68k": code_json(&r.m68k),
+        "rounds": r.rounds,
+        "upload_sites": r.upload_sites,
+        "runs": r
+            .runs
+            .iter()
+            .map(|x| {
+                json!({
+                    "entry": x.entry,
+                    "args": x.args.iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>(),
+                    "callers": x.callers,
+                    "ram_zero": x.ram_zero,
+                    "result": x.result,
+                    "steps": x.steps,
+                    "written": x.written,
+                    "reads_back": x.reads_back,
+                    "rom_reads": x.rom_reads.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>(),
+                })
+            })
+            .collect::<Vec<_>>(),
+        "z80_images": r
+            .images
+            .iter()
+            .map(|i| {
+                json!({
+                    "sha256": i.sha256,
+                    "written": i.written,
+                    "extent": i.extent.map(|(a, b)| json!([a, b])),
+                    "moment": i.moment.name(),
+                    "run": i.run,
+                    "self_modified": i.self_modified,
+                    "code": code_json(&i.code),
+                })
+            })
+            .collect::<Vec<_>>(),
+    })
+}
+
+fn print_code(out: &mut dyn Write, name: &str, c: &Code) -> Result<(), BoxError> {
+    writeln!(
+        out,
+        "{name}: {} instructions ({} bytes), {} functions, {} blocks, {} indirect sites, {} unresolved, {} stops{}",
+        c.instructions.len(),
+        c.instruction_bytes(),
+        c.functions.len(),
+        c.blocks.len(),
+        c.indirect.len(),
+        c.unresolved.len(),
+        c.stops.len(),
+        if c.truncated { ", TRUNCATED" } else { "" }
+    )?;
+    for (pc, o) in &c.unresolved {
+        let why: Vec<String> = o.iter().map(relift_genesis_analyze::Open::name).collect();
+        writeln!(out, "  unresolved {}: {}", hex(*pc), why.join("; "))?;
+    }
+    Ok(())
+}
+
+fn print_report(r: &Report) -> Result<(), BoxError> {
+    let mut out = std::io::stdout().lock();
+    print_code(&mut out, "68000", &r.m68k)?;
+    let sites: Vec<String> = r.upload_sites.iter().map(|a| hex(*a)).collect();
+    writeln!(out, "z80 upload sites: {}", sites.join(" "))?;
+    for x in &r.runs {
+        writeln!(
+            out,
+            "  run {}: {} after {} steps, {} bytes written, {} read back",
+            hex(x.entry),
+            x.result,
+            x.steps,
+            x.written,
+            x.reads_back
+        )?;
+    }
+    for i in &r.images {
+        writeln!(
+            out,
+            "z80 image {} ({}, {} bytes written)",
+            i.sha256,
+            i.moment.name(),
+            i.written
+        )?;
+        print_code(&mut out, "  z80", &i.code)?;
+    }
+    Ok(())
 }
 
 fn hex(v: u32) -> String {

@@ -101,6 +101,7 @@ const STANDALONE: &[&str] = &[
     "relift-neogeo-tools",
     "relift-ngp-formats",
     "relift-ngp-tools",
+    "relift-genesis-analyze",
     "relift-genesis-formats",
     "relift-genesis-tools",
     "relift-sms-analyze",
@@ -770,9 +771,28 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-genesis-analyze",
+        why: "build-time Mega Drive and Genesis code discovery: 68000 code from the vectors over abstract values of the lifted IR, the Z80 driver images the 68000 uploads and Z80 discovery over them",
+        normal: &[
+            "relift-cpu-m68k",
+            "relift-cpu-z80",
+            "relift-genesis-formats",
+            "relift-ir",
+            "sha2",
+        ],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-genesis-tools",
-        why: "`relift-mdrom`: `info` prints a Genesis or Mega Drive ROM's container, header, checksum, system, region and mapper guess as text or JSON",
-        normal: &["clap", "relift-genesis-formats", "serde_json"],
+        why: "`relift-mdrom`: `info` prints a Genesis or Mega Drive ROM's container, header, checksum, system, region and mapper guess as text or JSON; `functions` runs the code discovery",
+        normal: &[
+            "clap",
+            "relift-cache",
+            "relift-genesis-analyze",
+            "relift-genesis-formats",
+            "serde_json",
+        ],
         dev: &[
             "relift-cache",
             "relift-genesis-formats",

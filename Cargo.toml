@@ -49,6 +49,7 @@ relift-gba = { path = "guests/gba/guest" }
 relift-gc = { path = "guests/gc/guest" }
 relift-gc-formats = { path = "guests/gc/formats" }
 relift-genesis-formats = { path = "guests/genesis/formats" }
+relift-genesis-analyze = { path = "guests/genesis/analyze" }
 relift-gba-analyze = { path = "guests/gba/analyze" }
 relift-gba-formats = { path = "guests/gba/formats" }
 relift-wasm = { path = "guests/wasm/guest" }

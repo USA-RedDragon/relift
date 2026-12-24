@@ -1,0 +1,24 @@
+[package]
+name = "relift-genesis-analyze"
+description = "Build-time Mega Drive and Genesis code discovery: 68000 code from the vectors over abstract values of the lifted IR (tables, pushed returns, RAM code pointers, halt stops), the Z80 driver images the 68000 uploads, recovered by running the writers, and Z80 discovery over them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lib]
+doctest = false
+
+[dependencies]
+relift-cpu-m68k = { workspace = true }
+relift-cpu-z80 = { workspace = true }
+relift-genesis-formats = { workspace = true }
+relift-ir = { workspace = true }
+sha2 = { workspace = true }
+
+[lints]
+workspace = true
