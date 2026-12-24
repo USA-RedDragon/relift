@@ -1,0 +1,19 @@
+[package]
+name = "relift-cpu-m68k-gen"
+description = "Generates the 68000 lifting templates (`cpus/m68k/src/lift/generated/`) from the m68k-sail model and our overlay `cpus/m68k/sail/m68000.sail`: the 68000 cut and `Form` over `relift-sail`; run by hand, linked by nothing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "3"
+
+[dependencies]
+relift-cache = { workspace = true }
+relift-cpu-m68k = { workspace = true }
+relift-sail = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,25 @@
+[package]
+name = "relift-cpu-m68k"
+description = "Motorola 68000 decoder and lifter to `relift-ir` over the templates generated from the m68k-sail model and our 68000 overlay (exception processing, address errors, prefetch and the clocks of every instruction); no guest uses it yet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-ir = { workspace = true }
+relift-rtables = { workspace = true }
+
+[dev-dependencies]
+flate2 = { workspace = true }
+relift-cache = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

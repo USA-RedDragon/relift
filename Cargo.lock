@@ -1839,6 +1839,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-m68k"
+version = "0.0.0"
+dependencies = [
+ "flate2",
+ "relift-cache",
+ "relift-ir",
+ "relift-rtables",
+]
+
+[[package]]
+name = "relift-cpu-m68k-gen"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-cpu-m68k",
+ "relift-sail",
+]
+
+[[package]]
 name = "relift-cpu-mips"
 version = "0.0.0"
 dependencies = [

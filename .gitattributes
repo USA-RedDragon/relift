@@ -52,3 +52,5 @@ vendor/** linguist-vendored
 Cargo.lock text eol=lf
 scripts/ci/rust-notice-overrides/texts/** -text
 vendor/nod/LICENSE* -text
+cpus/m68k/src/lift/generated/*.rs linguist-generated=true
+cpus/m68k/src/lift/generated/mod.rs -linguist-generated
