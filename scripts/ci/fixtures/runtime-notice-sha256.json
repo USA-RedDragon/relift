@@ -32,6 +32,9 @@
     "ares · Nintendo DS timers": {
       "runtime/guests/nds/NOTICE": "8bd0484736d17d91fc0aa06b1f6eae3a931e027836e14fafb92bc235f23b7ef8"
     },
+    "ymfm · YM2610": {
+      "runtime/guests/neogeo/NOTICE": "46a180bf8750fffe2aa85c560f07c2b71aa34d1bb7c8b5c7f942ffdda02343a2"
+    },
     "ares · Master System and Game Gear": {
       "runtime/guests/sms/NOTICE": "1c7a5ea04b9561c2c0a4aa39241b7325014c9bdc8c90bf086ea6fdb154ce9d32"
     },

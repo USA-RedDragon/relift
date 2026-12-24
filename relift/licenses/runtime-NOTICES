@@ -959,7 +959,7 @@ License: ISC
 Link: ares source | https://github.com/ares-emulator/ares
 Source in relift: runtime/guests/sms/NOTICE
 
-Provenance of the Master System and Game Gear machine layer (runtime/guests/sms)
+Provenance of the Master System, Game Gear, SG-1000 and ColecoVision machine layer (runtime/guests/sms)
 
 Device behavior is ported from ares, https://github.com/ares-emulator/ares,
 commit 0b928930af4cc59ed99e942996f0d3c815379388, ISC license (text below).
@@ -985,6 +985,14 @@ sms.c     the machine: memory map, the Sega, Codemasters and Korean
                                    ms/controller/gamepad/gamepad.cpp,
                                    ms/system/controls.cpp,
                                    ares/scheduler/thread.cpp
+          and the ColecoVision: its memory map and ports, the plain and
+          MegaCart boards, the keypad and joystick controller, the VDP
+          interrupt on the NMI edge
+                                   cv/cpu/memory.cpp, cv/cpu/cpu.cpp,
+                                   cv/cartridge/board/coleco.cpp,
+                                   megacart.cpp,
+                                   cv/controller/gamepad/gamepad.cpp,
+                                   cv/vdp/vdp.cpp
 tms9918.c the TMS9918A of the SG-1000: ports, registers, the frame
           interrupt, graphics 1 and 2, text and multicolor modes, sprites,
           the palette
@@ -1012,6 +1020,53 @@ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+===== ymfm · YM2610 =====
+License: BSD 3-Clause
+Link: ymfm source | https://github.com/aaronsgiles/ymfm
+Source in relift: runtime/guests/neogeo/NOTICE
+
+Provenance of the Neo Geo machine layer (runtime/guests/neogeo)
+
+ym2610.c, ym2610_tables.c  The YM2610 (OPNB): FM, SSG, ADPCM-A, ADPCM-B, timers.
+                           A C port of the YM2610 logic of ymfm,
+                           https://github.com/aaronsgiles/ymfm (the copy that
+                           ships in the ares tree, commit
+                           0b928930af4cc59ed99e942996f0d3c815379388), from
+                           ymfm_fm.ipp, ymfm_opn.cpp, ymfm_ssg.cpp and
+                           ymfm_adpcm.cpp. The lookup tables are generated from
+                           those files by gen/ym2610_tables.py.
+                           BSD-3-Clause, text below.
+
+BSD 3-Clause License
+
+Copyright (c) 2021, Aaron Giles
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ===== Ryujinx and envytools =====
 License: MIT

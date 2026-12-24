@@ -12,6 +12,7 @@
     {"name": "parallel-rdp and volk", "notice": "runtime/guests/n64/rdp/NOTICE", "license": "MIT", "links": [["parallel-rdp source", "https://github.com/Themaister/parallel-rdp/tree/1cecd042b2619bc505c12bfdc713808386f2b54d"]]},
     {"name": "ares · Nintendo DS timers", "notice": "runtime/guests/nds/NOTICE", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},
     {"name": "ares · Master System and Game Gear", "notice": "runtime/guests/sms/NOTICE", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},
+    {"name": "ymfm · YM2610", "notice": "runtime/guests/neogeo/NOTICE", "license": "BSD 3-Clause", "links": [["ymfm source", "https://github.com/aaronsgiles/ymfm"]]},
     {"name": "Ryujinx and envytools", "notice": "gpus/sm53/NOTICE", "license": "MIT"},
     {"name": "Berkeley SoftFloat 3e", "notice": "runtime/third_party/softfloat3e/COPYING.txt", "license": "BSD 3-Clause"},
     {"name": "ares · Nintendo 64 signal processor", "notice": "cpus/rsp/NOTICE-ares", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},

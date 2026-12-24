@@ -153,6 +153,7 @@ SWITCH_INC := $(ARM64_INC) -Iguests/switch -Igpuapi/vk
 GB_INC := $(CORE_INC) -Iguests/gb
 GBA_INC := $(CORE_INC) -Iguests/gba
 SMS_INC := $(CORE_INC) -Iguests/sms
+NEOGEO_INC := $(CORE_INC) -Iguests/neogeo
 GC_INC := $(CORE_INC) -Iguests/gc -I../gpus/flipperc/include
 GCR_INC = $(PPC_INC) -Iguests/gc -I../gpus/flipperc/include -Iguests/gc/run -Iguests/gc/run/include
 LINUX_INC := $(ARM64_INC) -Iguests/linux
@@ -232,6 +233,8 @@ LINUX_PPC_INC := $(PPC_INC) -Iguests/linux
 LINUX_PPC_TEST_SRCS := $(wildcard guests/linux/tests/ppc/*.c)
 LINUX_I386_TEST_SRCS := $(wildcard guests/linux/tests/i386/*.c) guests/linux/thunks/tg.c guests/linux/thunks/gen/z/tg_z.c
 SMS_SRCS := $(wildcard guests/sms/*.c)
+NEOGEO_SRCS := $(wildcard guests/neogeo/*.c)
+NEOGEO_HDRS := $(CORE_HDRS) $(wildcard guests/neogeo/*.h)
 GC_SRCS := $(wildcard guests/gc/*.c)
 GC_HDRS := $(CORE_HDRS) $(wildcard guests/gc/*.h ../gpus/flipperc/include/*.h)
 GCR_SRCS := $(wildcard guests/gc/run/*.c)
@@ -302,6 +305,8 @@ MACOS_X64_INC := $(CORE_INC) -Icpus/x64/include -Icpus/x64 -Iguests/macos
 MACOS_X64_DEFS := -DRL_MAC_X64 -DRL_ADDR_TABLE -DRL_CODE_WINDOWS
 MACOS_X64_TEST_SRCS := $(wildcard guests/macos/tests/x64/*.c)
 SMS_TEST_SRCS := $(wildcard guests/sms/tests/*.c)
+NEOGEO_TEST_SRCS := $(wildcard guests/neogeo/tests/*.c)
+NEOGEO_TOOL_SRCS := $(wildcard guests/neogeo/tests/tool/*.c)
 # The token harness includes gxvk.c, supplies its own main and stubs, and links FlipperC separately.
 GC_TEST_SRCS := $(filter-out guests/gc/tests/test_gxvk_token.c,$(wildcard guests/gc/tests/*.c))
 GCR_TEST_SRCS := $(wildcard guests/gc/run/tests/*.c)
@@ -361,6 +366,9 @@ macx64obj = $(patsubst %.c,$(BUILD)/obj-macx64/%.o,$(1))
 MACOS_X64_OBJS := $(call macx64obj,$(MACOS_X64_SRCS))
 MACOS_X64_TEST_OBJS := $(call macx64obj,$(MACOS_X64_TEST_SRCS))
 SMS_OBJS := $(call obj,$(SMS_SRCS))
+NEOGEO_OBJS := $(call obj,$(NEOGEO_SRCS))
+NEOGEO_TEST_OBJS := $(call obj,$(NEOGEO_TEST_SRCS))
+NEOGEO_TOOL_OBJS := $(call obj,$(NEOGEO_TOOL_SRCS))
 GC_OBJS := $(call obj,$(GC_SRCS))
 GC_TEST_OBJS := $(call obj,$(GC_TEST_SRCS))
 GCR_OBJS := $(call obj,$(GCR_SRCS))
@@ -468,6 +476,8 @@ GC_TESTS := $(BUILD)/gc_tests
 GCR_TESTS := $(BUILD)/gc_run_tests
 SMS_PSG_SCRIPT := $(BUILD)/sms_psg_script
 SMS_YM2413_SCRIPT := $(BUILD)/sms_ym2413_script
+NEOGEO_TESTS := $(BUILD)/neogeo_tests
+NEOGEO_YM2610_SCRIPT := $(BUILD)/neogeo_ym2610_script
 N64_TESTS := $(BUILD)/n64_tests
 WIIU_TESTS := $(BUILD)/wiiu_tests
 PS1_TESTS := $(BUILD)/ps1_tests
@@ -477,7 +487,7 @@ NDSR_TESTS := $(BUILD)/nds_run_tests
 NDS_TESTS := $(BUILD)/nds_tests
 VK_PRESENT := $(BUILD)/vk_present
 VK_CHECK := $(BUILD)/relift_compile_check
-TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(SPU_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(BUILD)/warm_tests $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(VK_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(WIIU_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(GC_TESTS) $(GCR_TESTS) $(SMS_PSG_SCRIPT) $(SMS_YM2413_SCRIPT) $(NDS_TESTS) $(NDSR_TESTS) $(VK_PRESENT)
+TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(SPU_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(BUILD)/warm_tests $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(VK_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(WIIU_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(GC_TESTS) $(GCR_TESTS) $(SMS_PSG_SCRIPT) $(SMS_YM2413_SCRIPT) $(NEOGEO_TESTS) $(NEOGEO_YM2610_SCRIPT) $(NDS_TESTS) $(NDSR_TESTS) $(VK_PRESENT)
 CRASH_OBJS := $(call obj,core/crash.c core/crash_posix.c core/crash_win.c) $(FIBER_OBJS)
 CRASH_TEST_OBJS := $(call obj,core/tests/crash/crash_test.c)
 CRASH_TEST := $(BUILD)/crash_test$(EXE)
@@ -679,6 +689,14 @@ $(MACOS_X64_OBJS) $(MACOS_X64_TEST_OBJS): $(BUILD)/obj-macx64/%.o: %.c $(wildcar
 $(SMS_OBJS): $(BUILD)/obj/%.o: %.c $(SMS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(SMS_INC) $(CFLAGS) -c $< -o $@
+
+$(NEOGEO_OBJS) $(NEOGEO_TOOL_OBJS): $(BUILD)/obj/%.o: %.c $(NEOGEO_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(NEOGEO_INC) $(CFLAGS) -c $< -o $@
+
+$(NEOGEO_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(NEOGEO_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(NEOGEO_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 
 $(SMS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(SMSR_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
@@ -993,6 +1011,8 @@ $(MACOS_X64_TESTS): $(MACOS_X64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MACOS_X
 $(SMS_TESTS): $(SMS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(Z80_OBJS) $(SMS_OBJS) $(SMSR_OBJS)
 $(SMS_PSG_SCRIPT): $(BUILD)/obj/guests/sms/tests/tool/psg_script.o $(SMS_OBJS)
 $(SMS_YM2413_SCRIPT): $(BUILD)/obj/guests/sms/tests/tool/ym2413_script.o $(SMS_OBJS)
+$(NEOGEO_TESTS): $(NEOGEO_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(NEOGEO_OBJS)
+$(NEOGEO_YM2610_SCRIPT): $(BUILD)/obj/guests/neogeo/tests/tool/ym2610_script.o $(NEOGEO_OBJS)
 $(GBAR_TESTS): $(GBAR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(GBA_OBJS) $(GBAR_OBJS)
 $(N64_TESTS): $(N64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(N64_OBJS)
 $(WIIU_TESTS): $(WIIU_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PPC_OBJS) $(WIIU_OBJS)
@@ -1133,7 +1153,7 @@ ifeq ($(and $(findstring linux,$(MACHINE)),$(if $(ANDROID),,1)),1)
 test: test-media
 endif
 
-TEST_RUN := $(CRASH_TEST) $(FIBER_TESTS) $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(SPU_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(BUILD)/warm_tests $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(WIIU_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(NDS_TESTS) $(NDSR_TESTS) $(GC_TESTS) $(GCR_TESTS)
+TEST_RUN := $(CRASH_TEST) $(FIBER_TESTS) $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(SPU_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(BUILD)/warm_tests $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(NEOGEO_TESTS) $(N64_TESTS) $(N64R_TESTS) $(WIIU_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(NDS_TESTS) $(NDSR_TESTS) $(GC_TESTS) $(GCR_TESTS)
 
 TEST_READ_ONLY_CWD := sh core/tests/read-only-cwd.sh
 
