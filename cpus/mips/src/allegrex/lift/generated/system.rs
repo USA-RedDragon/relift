@@ -14,14 +14,16 @@ use crate::allegrex::lift::{GenFn, LiftError};
 
 /// `Syscall`.
 ///
-/// Cut: MIPS_Syscall.
+/// Cut: MIPS_Syscall, SYS.
 pub(super) fn Syscall(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Syscall;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 6) & 0xfffff;
-    let v2 = b.konst(Width::new(20), s1);
-    st.syscall(b, v2, None);
+    let v2 = b.konst(Width::new(1), 0x0);
+    st.set_reg(b, "CP0LLBit", v2, None);
+    let v3 = b.konst(Width::new(20), s1);
+    st.syscall(b, v3, None);
     Ok(())
 }
 

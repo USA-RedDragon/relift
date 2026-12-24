@@ -79,6 +79,26 @@ N64 section).
 The VR4300 modules stay at the crate root (`relift_cpu_mips::lift`,
 `decode`, `regs`), so code written before the split keeps working.
 
+## Allegrex: checked against hardware, and open
+
+Checked against the hardware results that pspautotests recorded (run
+locally, never committed): the DIV and DIVU results for a zero divisor
+(`cpu/cpu_alu/cpu_div`: HI keeps the dividend; DIV leaves 1 in LO for a
+negative dividend and 0xFFFFFFFF otherwise, DIVU leaves 0xFFFF for a
+dividend up to 0xFFFF and 0xFFFFFFFF above it), and LL/SC
+(`cpu/lsu/llsc`: SC compares no address, SC leaves the link bit set,
+only LL sets it and SYSCALL clears it). `tests/allegrex.rs` holds the
+same answers.
+
+Open:
+
+- An interrupt between LL and SC clears the link bit on hardware; the
+  runtime must clear `CP0LLBit` when it delivers one.
+- COP0 beyond Status, Cause, EPC and BadVAddr goes to the runtime
+  through `allegrex_sys_read` and `allegrex_sys_write` and is not modeled
+  here.
+- The FPU and the VFPU (COP1, COP2) are their own stages.
+
 ## Load delay slots (R3000A)
 
 The tests (`tests/r3000a_delay.rs`) check the MIPS I rules, not hardware: no console-recorded load-delay result is wired in yet (amidog psxtest_cpu has one, see `.work/design/ps-guests.md`).

@@ -86,7 +86,10 @@ $relift drop_clause decode Some(SYSCALL(
 $relift drop_clause decode Some(MFC0(
 $relift drop_clause decode Some(MTC0(
 
-/** ---- SC stores whenever LLbit is set (no LLAddr compare) */
+/** ---- SC stores whenever LLbit is set: the address is not compared, and
+   SC leaves LLbit as it is; only LL sets it and an exception (SYSCALL or
+   an interrupt) clears it.
+   fact: hardware results recorded by pspautotests cpu/lsu/llsc */
 $relift patch execute CP0LLBit[0] & (CP0LLAddr == pAddr) ==> CP0LLBit[0]
 
 val mips_run : option(ast) -> unit
@@ -122,8 +125,10 @@ enum Exception = {
    XTLBRefillL, XTLBRefillS, XTLBInvL, XTLBInvS, MCheck, FPE
 }
 
-/** ---- DIV family: the results of a zero divisor are the MIPS divider's
-   (the R3000A's, psx-spx); not checked against an Allegrex */
+/** ---- DIV family. A zero divisor leaves the dividend in HI. DIV puts 1
+   in LO for a negative dividend and 0xFFFFFFFF otherwise; DIVU puts
+   0xFFFF in LO for a dividend up to 0xFFFF and 0xFFFFFFFF above it.
+   fact: hardware results recorded by pspautotests cpu/cpu_alu/cpu_div */
 function clause execute (DIV(rs, rt)) = {
   let a = rGPR(rs);
   let n = signed(a[31 .. 0]);
@@ -141,7 +146,7 @@ function clause execute (DIVU(rs, rt)) = {
   let n = unsigned(a[31 .. 0]);
   let d = unsigned(rGPR(rt)[31 .. 0]);
   if d == 0 then {
-    LO = 0xFFFFFFFFFFFFFFFF;
+    LO = if n <= 65535 then 0x000000000000FFFF else 0xFFFFFFFFFFFFFFFF;
     HI = sign_extend(a[31 .. 0])
   } else {
     LO = sign_extend(get_slice_int(32, quot_round_zero(n, d), 0));
@@ -214,7 +219,10 @@ function clause execute (CACHE(base, op, imm)) = {
    the next instruction */
 union clause ast = AL_SYSCALL : bits(20)
 function clause decode (0b000000 @ code : bits(20) @ 0b001100) = Some(AL_SYSCALL(code))
-function clause execute (AL_SYSCALL(code)) = MIPS_Syscall(code)
+function clause execute (AL_SYSCALL(code)) = {
+  CP0LLBit = 0b0;
+  MIPS_Syscall(code)
+}
 
 /** ---- COP0: Status, Cause, EPC and BadVAddr are slots; every other
    register is the runtime's (the PSP has no TLB, so those are the

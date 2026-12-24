@@ -395,6 +395,64 @@ fn ll_and_sc() {
 }
 
 #[test]
+fn sc_ignores_the_address_and_keeps_the_link() {
+    let mut e = Psp::new();
+    e.set(1, 0x8000_1000);
+    e.set(5, 0x8000_100C);
+    e.run(i(0x30, 1, 2, 0), NOP);
+    e.set(3, 0xAAAA_AAAA);
+    e.run(i(0x38, 5, 3, 0), NOP);
+    assert_eq!(e.gpr(3), 1, "sc to another word after ll succeeds");
+    assert_eq!(&e.mem.bytes[0x100C..0x1010], &0xAAAA_AAAAu32.to_le_bytes());
+    e.set(4, 0xBBBB_BBBB);
+    e.run(i(0x38, 1, 4, 4), NOP);
+    assert_eq!(e.gpr(4), 1, "a second sc after one ll also succeeds");
+    assert_eq!(&e.mem.bytes[0x1004..0x1008], &0xBBBB_BBBBu32.to_le_bytes());
+}
+
+#[test]
+fn syscall_clears_the_link() {
+    let mut e = Psp::new();
+    e.set(1, 0x8000_1000);
+    e.run(i(0x30, 1, 2, 0), NOP);
+    e.run(0x0000_000C, NOP);
+    e.set(3, 0xAAAA_AAAA);
+    e.run(i(0x38, 1, 3, 0), NOP);
+    assert_eq!(e.gpr(3), 0, "sc after a syscall fails");
+    assert_eq!(&e.mem.bytes[0x1000..0x1004], &[0, 0, 0, 0]);
+}
+
+#[test]
+fn divide_by_zero_results() {
+    let div = r(1, 2, 0, 0, 0x1A);
+    let divu = r(1, 2, 0, 0, 0x1B);
+    for (n, lo) in [
+        (0, 0xFFFF_FFFF),
+        (1, 0xFFFF_FFFF),
+        (0x7FFF_FFFF, 0xFFFF_FFFF),
+        (0xFFFF_FFFF, 1),
+        (0x8000_0000, 1),
+    ] {
+        assert_eq!(two(div, n, 0).hi_lo(), (n, lo), "div {n:#x} / 0");
+    }
+    for (n, lo) in [
+        (0, 0xFFFF),
+        (1, 0xFFFF),
+        (0xFFFF, 0xFFFF),
+        (0x1_0000, 0xFFFF_FFFF),
+        (0x7FFF_FFFF, 0xFFFF_FFFF),
+        (0xFFFF_FFFF, 0xFFFF_FFFF),
+    ] {
+        assert_eq!(two(divu, n, 0).hi_lo(), (n, lo), "divu {n:#x} / 0");
+    }
+    assert_eq!(two(div, 0x8000_0000, 0xFFFF_FFFF).hi_lo(), (0, 0x8000_0000));
+    assert_eq!(
+        two(divu, 0x8000_0000, 0xFFFF_FFFF).hi_lo(),
+        (0x8000_0000, 0)
+    );
+}
+
+#[test]
 fn loads_and_stores_are_little_endian_and_aligned() {
     let mut e = Psp::new();
     e.set(1, 0x8000_2000);

@@ -1269,20 +1269,24 @@ pub(super) fn Divu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v8 = b.zext(v7, Width::W128);
     let v9 = b.konst(Width::new(128), 0u128);
     let v10 = b.cmp(CmpOp::Eq, v8, v9);
-    let v11 = b.konst(Width::new(64), 0xffffffffffffffff);
-    st.set_reg(b, "LO", v11, Some(v10));
-    let v12 = b.extract(v3, 0, Width::new(32));
-    let v13 = b.sext(v12, Width::new(64));
-    st.set_reg(b, "HI", v13, Some(v10));
-    let v14 = b.not(v10);
-    let v15 = b.bin(BinOp::SDiv, v5, v8);
-    let v16 = b.extract(v15, 0, Width::new(32));
-    let v17 = b.sext(v16, Width::new(64));
-    st.set_reg(b, "LO", v17, Some(v14));
-    let v18 = b.bin(BinOp::SRem, v5, v8);
-    let v19 = b.extract(v18, 0, Width::new(32));
+    let v11 = b.konst(Width::new(128), 65535u128);
+    let v12 = b.cmp(CmpOp::Sle, v5, v11);
+    let v16 = b.konst(Width::new(64), 0xffff);
+    let v17 = b.konst(Width::new(64), 0xffffffffffffffff);
+    let v18 = b.select(v12, v16, v17);
+    st.set_reg(b, "LO", v18, Some(v10));
+    let v19 = b.extract(v3, 0, Width::new(32));
     let v20 = b.sext(v19, Width::new(64));
-    st.set_reg(b, "HI", v20, Some(v14));
+    st.set_reg(b, "HI", v20, Some(v10));
+    let v21 = b.not(v10);
+    let v22 = b.bin(BinOp::SDiv, v5, v8);
+    let v23 = b.extract(v22, 0, Width::new(32));
+    let v24 = b.sext(v23, Width::new(64));
+    st.set_reg(b, "LO", v24, Some(v21));
+    let v25 = b.bin(BinOp::SRem, v5, v8);
+    let v26 = b.extract(v25, 0, Width::new(32));
+    let v27 = b.sext(v26, Width::new(64));
+    st.set_reg(b, "HI", v27, Some(v21));
     Ok(())
 }
 
