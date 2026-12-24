@@ -1,0 +1,63 @@
+; Every flow instruction outside the geometry ones.
+.constf k(1.0, 2.0, 0.0, -1.0)
+.consti loops(3, 0, 1, 0)
+.bool flag
+.bool other
+.in a v0
+.out o position
+.proc helper
+	add r1, k.x, r1
+.end
+.proc other_helper
+	mul r1, k.y, r1
+	nop
+.end
+.proc main
+	mov r0, a
+	mov r1, k.z
+	cmp -k, eq, lt, r0
+	cmp k, ne, le, r0
+	cmp k.yx, gt, ge, r0
+	ifc cmp.x
+		add r1, k, r1
+	.end
+	ifc cmp.x && cmp.y
+		add r1, k, r1
+	.else
+		add r1, -k, r1
+	.end
+	ifc !cmp.x || !cmp.y
+		mov r2, k
+	.end
+	ifc cmp.y
+		mov r2.x, k.y
+	.end
+	ifu flag
+		mov r3, k
+	.else
+		mov r3, -k
+	.end
+	for loops
+		add r1, k.x, r1
+		breakc !cmp.y
+	.end
+	for loops
+		break
+	.end
+	call helper
+	callc cmp.x, helper
+	callc !cmp.y, other_helper
+	callu flag, other_helper
+	jmpc cmp.x && !cmp.y, skip
+	mov r4, k
+skip:
+	jmpu flag, skip2
+	mov r5, k
+skip2:
+	jmpu !other, skip3
+	mov r6, k
+skip3:
+	nop
+	mov o, r1
+	end
+.end

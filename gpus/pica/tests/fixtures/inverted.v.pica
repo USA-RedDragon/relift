@@ -1,0 +1,18 @@
+; The inverted (format 1i and 5i) forms picasso picks when the wide
+; operand is second.
+.constf k(1.0, 2.0, 3.0, 4.0)
+.fvec u[4]
+.in a v0
+.out o position
+.proc main
+	mov r0, a
+	dph r1, r0, k
+	dst r2, r0.yyzw, k
+	sge r3, r0, u[1]
+	slt r4.xy, -r0, k.wzyx
+	mad r5, r0, r1, k
+	mova a0.y, k.x
+	mad r6, r1, r0, u[a0.y]
+	mov o, r6
+	end
+.end

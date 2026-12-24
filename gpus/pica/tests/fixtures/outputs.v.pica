@@ -1,0 +1,19 @@
+; Output map: partial masks, several outputs in one register and dummies.
+.in a v0
+.out p position
+.out q normalquat
+.out c color o2.xyz
+.out - color o2.w
+.out t1 texcoord1.xy
+.out - texcoord2 o4.zw
+.out d dummy o7
+.proc main
+	mov p, a
+	mov q, a.wzyx
+	mov c.xyz, a
+	mov o2.w, a.x
+	mov t1.xy, a
+	mov o4.zw, a.xy
+	mov d, a
+	end
+.end

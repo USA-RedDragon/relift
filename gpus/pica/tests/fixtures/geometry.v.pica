@@ -1,0 +1,21 @@
+; Geometry shader emission: decodes and lists; translation refuses.
+.gsh point c0
+.in a v0
+.in b v1
+.out o position
+.out c color
+.proc main
+	setemit 0
+	mov o, a
+	mov c, b
+	emit
+	setemit 1
+	mov o, b
+	emit
+	setemit 2, prim
+	mov o, a
+	emit
+	setemit 2, prim inv
+	emit
+	end
+.end

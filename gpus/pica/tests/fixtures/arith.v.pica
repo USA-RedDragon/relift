@@ -1,0 +1,43 @@
+; Every format 1, 1u and 5 arithmetic instruction with swizzles,
+; negation, masks and relative addressing.
+.fvec mats[8]
+.constf k(1.0, 2.0, 0.5, -1.0)
+.in pos v0
+.in nrm v1
+.out opos position
+.out oclr color
+.out otex texcoord0.xy
+.out - texcoord0w o3.x
+.out - view o4.xyz
+.proc main
+	mov r0, pos
+	mov r1.xy, -nrm.yx
+	add r2, k, -r0.wzyx
+	dp3 r3.x, mats[1], r0
+	dp4 r3.y, mats[2].wzyx, r1
+	dph r3.z, mats[3], r0
+	dst r4, k, r0
+	mul r5, -k.xxyy, r1
+	sge r6, k, r0
+	slt r6.zw, k, r0
+	max r7, k, r2
+	min r7.y, k.w, r2
+	ex2 r8, k.x
+	lg2 r8.y, k.y
+	litp r9, r0
+	flr r9.xz, k
+	rcp r10, k.z
+	rsq r10.w, -k.w
+	mova a0.x, k
+	mov r11, mats[a0.x+2]
+	mova a0.xy, k.yx
+	mov r12, -mats[a0.y]
+	mad r13, r0, k, r1
+	mad r13.xw, -r1, r0, mats[a0.x+1]
+	mov opos, r13
+	mov oclr, r12
+	mov otex, r11
+	mov o3.x, r10
+	mov o4.xyz, r9
+	end
+.end
