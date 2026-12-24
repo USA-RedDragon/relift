@@ -9,9 +9,11 @@
  * mutexes and lightweight mutexes, callbacks run by the CB waits, memory
  * blocks of the user partition, and the system clock.
  *
- * Virtual time advances one microsecond per read of the system clock, and
- * when every thread waits it jumps to the first timeout, so a run is
- * deterministic.
+ * Virtual time advances with the guest instructions a thread runs (counted
+ * on its context's clock budget at each kernel call and at the sync points
+ * of jumps back), by a fixed cost per kernel call and per read of the system
+ * clock, and when every thread waits it jumps to the first timeout, so a run
+ * is deterministic.
  * The behaviour and the error codes are the firmware's as pspsdk's headers
  * (BSD) and the pspautotests expected outputs show them.
  */
@@ -111,6 +113,7 @@ static void reap(rl_psp *m)
 }
 
 static void fiber_main(void *arg);
+static _Noreturn void stopped(rl_ctx *c);
 
 static rl_psp_thread *best_ready(rl_psp *m)
 {
@@ -198,6 +201,62 @@ static _Noreturn void deadlock(rl_psp *m)
     rl_stop("deadlock", "no thread can run and no wait times out%s", buf);
 }
 
+static rl_psp_obj *first_alarm(rl_psp *m)
+{
+    rl_psp_obj *b = NULL;
+    for (unsigned i = 0; i < RL_PSP_OBJECTS; i++)
+        if (m->objs[i].kind == PSP_OBJ_ALARM && (!b || m->objs[i].at < b->at))
+            b = &m->objs[i];
+    return b;
+}
+
+/** @brief What going into an alarm handler costs, from its time to its first instruction. */
+#define ALARM_ENTRY 20u
+/** @brief What leaving an alarm handler costs, from its return to the interrupted code. */
+#define ALARM_EXIT 30u
+
+/**
+ * @brief Runs the handlers of the alarms that are due, as the timer
+ * interrupt does: on the current thread's context with its registers kept,
+ * no thread switch while one runs; a handler that returns a nonzero time
+ * goes off again that many microseconds later.
+ */
+static void run_alarms(rl_psp *m)
+{
+    if (m->in_intr || m->intr_off || !m->cur || !m->cur->rt)
+        return;
+    rl_ctx *c = m->cur->rt->ctx;
+    for (;;) {
+        rl_psp_obj *a = first_alarm(m);
+        if (!a || a->at > m->now)
+            return;
+        uint32_t uid = a->uid, fn = a->fn, common = a->common;
+        uint32_t keep[offsetof(rl_ctx, pc) / 4];
+        memcpy(keep, c, sizeof keep);
+        m->in_intr = true;
+        m->now += ALARM_ENTRY;
+        c->r[4] = common;
+        c->r[29] = ((keep[29] - 0x200u) & ~15u);
+        c->r[31] = CB_RET;
+        c->ll_bit = 0;
+        uint64_t r = rl_allegrex_call_guest(c, m->mem, fn, CB_RET);
+        if (r != RL_OK)
+            stopped(c);
+        uint32_t again = c->r[2];
+        memcpy(c, keep, sizeof keep);
+        c->ll_bit = 0;
+        m->in_intr = false;
+        m->now += ALARM_EXIT;
+        rl_psp_obj *o = obj(m, uid, PSP_OBJ_ALARM);
+        if (o && again) {
+            o->at = m->now + again;
+            o->len += again;
+        } else if (o)
+            o->kind = PSP_OBJ_FREE;
+        expire(m);
+    }
+}
+
 static void switch_to(rl_psp *m, rl_psp_thread *next)
 {
     rl_psp_thread *prev = m->cur;
@@ -231,6 +290,14 @@ static void reschedule(rl_psp *m)
             return;
         }
         rl_psp_thread *t = first_timeout(m);
+        rl_psp_obj *a = m->intr_off ? NULL : first_alarm(m);
+        if (a && (!t || a->at <= t->deadline)) {
+            if (a->at > m->now)
+                m->now = a->at;
+            run_alarms(m);
+            expire(m);
+            continue;
+        }
         if (!t)
             deadlock(m);
         if (t->deadline > m->now)
@@ -242,7 +309,7 @@ static void reschedule(rl_psp *m)
 /** @brief Lets a thread made ready with a higher priority run now. */
 static void preempt(rl_psp *m)
 {
-    if (!m->dispatch_off && !m->intr_off)
+    if (!m->dispatch_off && !m->intr_off && !m->in_intr)
         reschedule(m);
 }
 
@@ -250,6 +317,61 @@ void rl_psp_tick(rl_psp *m, uint64_t us)
 {
     m->now += us;
     expire(m);
+}
+
+/** @brief Guest instructions the CPU runs in a microsecond of virtual time (one a cycle at 222 MHz). */
+#define INSNS_PER_US 222u
+/** @brief The longest budget, in microseconds, a thread gets when no wait times out sooner. */
+#define ARM_MAX_US 1000u
+
+void rl_psp_account(rl_psp *m)
+{
+    rl_psp_thread *t = m->cur;
+    if (!t || !t->rt)
+        return;
+    rl_ctx *c = t->rt->ctx;
+    int64_t spent = t->budget_set - c->time.budget;
+    t->budget_set = c->time.budget;
+    if (spent <= 0)
+        return;
+    t->insn_frac += (uint64_t)spent;
+    m->now += t->insn_frac / INSNS_PER_US;
+    t->insn_frac %= INSNS_PER_US;
+    expire(m);
+}
+
+void rl_psp_arm(rl_psp *m)
+{
+    rl_psp_thread *t = m->cur;
+    if (!t || !t->rt)
+        return;
+    rl_psp_account(m);
+    uint64_t us = ARM_MAX_US;
+    rl_psp_thread *w = first_timeout(m);
+    if (w && w->deadline > m->now && w->deadline - m->now < us)
+        us = w->deadline - m->now;
+    rl_psp_obj *a = first_alarm(m);
+    if (a && a->at > m->now && a->at - m->now < us)
+        us = a->at - m->now;
+    int64_t b = (int64_t)(us * INSNS_PER_US) - (int64_t)t->insn_frac;
+    t->budget_set = t->rt->ctx->time.budget = b > 0 ? b : 1;
+}
+
+void rl_psp_enter(rl_psp *m)
+{
+    rl_psp_account(m);
+    run_alarms(m);
+    preempt(m);
+}
+
+int rl_psp_sync(rl_ctx *c, uint8_t *mem, uint64_t next)
+{
+    (void)mem;
+    (void)next;
+    rl_psp *m = c->machine;
+    rl_psp_enter(m);
+    rl_psp_arm(m);
+    return RL_OK;
 }
 
 static int run_callbacks(rl_psp *m, rl_ctx *c, rl_psp_thread *t);
@@ -268,6 +390,12 @@ static int run_callbacks(rl_psp *m, rl_ctx *c, rl_psp_thread *t);
 #define DELAY_COST 5u
 /** @brief What each kernel call costs on the clock, so a thread that keeps calling the kernel lets time pass. */
 #define HLE_COST 7u
+/** @brief The shortest time an alarm takes to go off. */
+#define ALARM_MIN 215u
+/** @brief When an alarm goes off past its time from the call: with ALARM_ENTRY, its handler runs about 41 us late. */
+#define ALARM_LATE 6u
+/** @brief What sceKernelSetAlarm costs besides HLE_COST: the call takes about 42 us. */
+#define SET_ALARM_COST 27u
 /** @brief A timeout this short times out at once when no other thread can run. */
 #define WAIT_TIMEOUT_AT_ONCE 1u
 
@@ -612,6 +740,7 @@ static void fiber_main(void *arg)
     rl_psp_thread *t = arg;
     rl_psp *m = t->rt->ctx->machine;
     reap(m);
+    rl_psp_arm(m);
     int r = rl_allegrex_run(t->rt->ctx, m->mem, t->entry);
     rl_psp_thread_end(m, r);
 }
@@ -1192,6 +1321,8 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
         RET(delete_thread(m, a0));
     case RL_PSP_HLE_GET_THREAD_ID:
     case RL_PSP_HLE_KL_GET_THREAD_ID:
+        if (m->in_intr)
+            RET(PSP_ILLEGAL_CONTEXT);
         RET(me->uid);
     case RL_PSP_HLE_GET_THREAD_CURRENT_PRIORITY:
         RET(me->prio);
@@ -1300,7 +1431,7 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
     }
     case RL_PSP_HLE_WAKEUP_THREAD: {
         rl_psp_thread *t = thread(m, a0);
-        if (a0 == 0 || t == me)
+        if (a0 == 0 || (t == me && !m->in_intr))
             RET(PSP_ILLEGAL_THID);
         if (!t)
             RET(PSP_UNKNOWN_THID);
@@ -1689,6 +1820,43 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
             RET(PSP_UNKNOWN_CBID);
         uint32_t w[] = {o->owner, o->fn, o->common, (uint32_t)o->notify_count, o->arg};
         put_info(m, a1, o, w, 5, 56);
+        RET(0);
+    }
+    case RL_PSP_HLE_SET_ALARM:
+    case RL_PSP_HLE_SET_SYS_CLOCK_ALARM: {
+        uint64_t us = id == RL_PSP_HLE_SET_ALARM ? a0 : rd64(m, a0);
+        if (!a1)
+            RET(PSP_ILLEGAL_ADDR);
+        rl_psp_obj *o = new_obj(m, PSP_OBJ_ALARM);
+        if (!o)
+            RET(PSP_NO_MEMORY);
+        snprintf(o->name, sizeof o->name, "SceThreadmanAlarm");
+        o->fn = a1;
+        o->common = a2;
+        o->len = us;
+        o->at = m->now + (us > ALARM_MIN ? us : ALARM_MIN) + ALARM_LATE;
+        if (o->at < m->now)
+            o->at = UINT64_MAX;
+        rl_psp_tick(m, SET_ALARM_COST);
+        RET(o->uid);
+    }
+    case RL_PSP_HLE_CANCEL_ALARM: {
+        rl_psp_obj *o = obj(m, a0, PSP_OBJ_ALARM);
+        if (!o)
+            RET(PSP_UNKNOWN_ALMID);
+        o->kind = PSP_OBJ_FREE;
+        RET(0);
+    }
+    case RL_PSP_HLE_REFER_ALARM_STATUS: {
+        rl_psp_obj *o = obj(m, a0, PSP_OBJ_ALARM);
+        if (!o)
+            RET(PSP_UNKNOWN_ALMID);
+        uint32_t size = rl_psp_rd32(m, a1);
+        uint32_t w[5] = {20u, (uint32_t)o->len, (uint32_t)(o->len >> 32), o->fn, o->common};
+        uint32_t n = size < 20u ? size : 20u;
+        uint8_t *p = rl_psp_ptr(m, a1, n);
+        if (p)
+            memcpy(p, w, n);
         RET(0);
     }
     case RL_PSP_HLE_GET_SYSTEM_TIME:

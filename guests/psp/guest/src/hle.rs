@@ -602,6 +602,30 @@ pub const KNOWN: &[Known] = &[
         "RL_PSP_HLE_UTILITY_GET_SYSTEM_PARAM_INT",
     ),
     k(
+        "ThreadManForUser",
+        0x6652_B8CA,
+        "sceKernelSetAlarm",
+        "RL_PSP_HLE_SET_ALARM",
+    ),
+    k(
+        "ThreadManForUser",
+        0xB2C2_5152,
+        "sceKernelSetSysClockAlarm",
+        "RL_PSP_HLE_SET_SYS_CLOCK_ALARM",
+    ),
+    k(
+        "ThreadManForUser",
+        0x7E65_B999,
+        "sceKernelCancelAlarm",
+        "RL_PSP_HLE_CANCEL_ALARM",
+    ),
+    k(
+        "ThreadManForUser",
+        0xDAA3_F564,
+        "sceKernelReferAlarmStatus",
+        "RL_PSP_HLE_REFER_ALARM_STATUS",
+    ),
+    k(
         "Kernel_Library",
         0x293B_45B8,
         "sceKernelGetThreadId",

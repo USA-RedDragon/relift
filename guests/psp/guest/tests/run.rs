@@ -238,6 +238,11 @@ fn a_one_microsecond_timeout_waits_past_the_next_calls_of_other_threads() {
 }
 
 #[test]
+fn alarms_go_off_on_time_even_while_a_thread_spins_without_kernel_calls() {
+    check("alarms", None, 5);
+}
+
+#[test]
 fn files_read_list_and_write_on_the_mounted_tree() {
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("psprun-files-tree");
     let _ = std::fs::remove_dir_all(&root);

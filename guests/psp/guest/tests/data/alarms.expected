@@ -1,0 +1,21 @@
+alarms fixture
+alarm 0x00000000: handler on time, main on time after it, uid ok
+  thread id in the handler 0x80020064
+  cancel after it ran 0x8002019f
+alarm 0x000000c8: handler on time, main on time after it, uid ok
+  thread id in the handler 0x80020064
+  cancel after it ran 0x8002019f
+alarm 0x000003e8: handler on time, main on time after it, uid ok
+  thread id in the handler 0x80020064
+  cancel after it ran 0x8002019f
+handler returning 500, hits 0x00000003
+refer pending 0x00000000
+  size 0x00000014
+  schedule 0x000001f4
+  handler is again 0x00000001
+cancel pending 0x00000000
+cancelled, hits 0x00000000
+refer cancelled 0x8002019f
+null handler 0x800200d3
+spinning main: alarm ran, on time
+bye

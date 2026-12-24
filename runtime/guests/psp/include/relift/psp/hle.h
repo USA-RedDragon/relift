@@ -154,7 +154,11 @@ enum rl_psp_hle_id {
     RL_PSP_HLE_REFER_LW_MUTEX_STATUS_BY_ID = 135,
     RL_PSP_HLE_GET_THREADMAN_ID_TYPE = 136,
     RL_PSP_HLE_UTILITY_GET_SYSTEM_PARAM_INT = 137,
-    RL_PSP_HLE_COUNT = 138,
+    RL_PSP_HLE_SET_ALARM = 138,
+    RL_PSP_HLE_SET_SYS_CLOCK_ALARM = 139,
+    RL_PSP_HLE_CANCEL_ALARM = 140,
+    RL_PSP_HLE_REFER_ALARM_STATUS = 141,
+    RL_PSP_HLE_COUNT = 142,
 };
 
 /** @brief One entry of a lifted module's import table (rl_psp_imports, emitted with the module). */

@@ -15,7 +15,10 @@
 //!   dispatcher (`rl_psp_hle`) serves by the stable identifier resolved
 //!   when the module was lifted, and its second word is the stub's return;
 //! - SYSCALL, CACHE, the COP0 synchronization and the system registers are
-//!   the runtime's intrinsics.
+//!   the runtime's intrinsics;
+//! - every instruction charges the clock (`c->time`) and a jump back ends in
+//!   a sync point (`rl_psp_sync`), where the kernel turns the instructions a
+//!   thread ran into virtual time and lets a thread whose wait timed out run.
 //!
 //! The Allegrex has no load delay, so no instruction is lifted twice.
 
@@ -225,6 +228,12 @@ impl Allegrex {
         } else if matches!(l.encs[0], Encoding::Jr) && (word >> 21) & 31 == 31 {
             b.exit.flow = Flow::Return;
         }
+        if loops_back(&b, pc) {
+            b.insts.push(Inst {
+                op: Op::Sync,
+                width: None,
+            });
+        }
         Ok(b)
     }
 }
@@ -243,6 +252,20 @@ fn c_string(s: &str) -> String {
     }
     out.push('"');
     out
+}
+
+/// Whether `b`, the block at `pc`, is a jump that may go back to `pc` or
+/// before it: the jump back of a loop, which ends in a sync point so a
+/// loop that never calls the kernel still lets virtual time pass.
+fn loops_back(b: &Block, pc: u64) -> bool {
+    matches!(b.exit.flow, Flow::Jump)
+        && match b.exit.next {
+            Next::Const(t) => t <= pc,
+            Next::Select {
+                taken, not_taken, ..
+            } => taken <= pc || not_taken <= pc,
+            Next::Dynamic(_) => false,
+        }
 }
 
 impl Frontend for Allegrex {
@@ -344,6 +367,10 @@ impl Frontend for Allegrex {
         Some("c->time")
     }
 
+    fn sync_call(&self, _b: &Block, next: &str) -> Option<String> {
+        Some(format!("rl_psp_sync(c, mem, {next})"))
+    }
+
     fn io_calls(&self) -> (&'static str, &'static str) {
         ("rl_psp_io_read", "rl_psp_io_write")
     }
@@ -400,6 +427,19 @@ mod tests {
         assert_eq!(
             fe.trap(0),
             "rl_psp_hle(c, mem, RL_PSP_HLE_IO_WRITE, 0x42ec03acu, \"IoFileMgrForUser\")"
+        );
+    }
+
+    #[test]
+    fn a_branch_back_ends_in_a_sync_point_and_one_forward_does_not() {
+        let fe = Allegrex::default();
+        let back = fe.lift_at(0x0880_4010, 0x1000_FFFC, 0).expect("lifts");
+        assert!(matches!(back.insts.last().map(|i| &i.op), Some(Op::Sync)));
+        let fwd = fe.lift_at(0x0880_4010, 0x1000_0004, 0).expect("lifts");
+        assert!(!matches!(fwd.insts.last().map(|i| &i.op), Some(Op::Sync)));
+        assert_eq!(
+            fe.sync_call(&back, "UINT64_C(0x8804000)").as_deref(),
+            Some("rl_psp_sync(c, mem, UINT64_C(0x8804000))")
         );
     }
 

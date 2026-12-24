@@ -25,6 +25,13 @@ RL_RUNTIME_API void rl_psp_io_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint
  * import the runtime does not serve stops the program with a report).
  */
 RL_RUNTIME_API int rl_psp_hle(rl_ctx *c, uint8_t *mem, uint32_t id, uint32_t nid, const char *library);
+/**
+ * @brief The sync point at a jump back of lifted code, reached when the
+ * thread's clock budget is spent: the kernel turns the instructions the
+ * thread ran into virtual time and lets a thread that is now better run
+ * first. next is the jump's target. Returns 0.
+ */
+RL_RUNTIME_API int rl_psp_sync(rl_ctx *c, uint8_t *mem, uint64_t next);
 /** @brief The trap of code with no import (none are emitted). Returns RL_PENDING. */
 RL_RUNTIME_API int rl_psp_trap(rl_ctx *c, uint8_t *mem, uint32_t code);
 /**

@@ -31,6 +31,7 @@
 /** @brief The firmware's error codes (pspsdk's pspkerror.h, and the newer ones the pspautotests expected outputs show). */
 enum {
     PSP_ERROR = 0x80020001u,
+    PSP_ILLEGAL_CONTEXT = 0x80020064u,
     PSP_UNKNOWN_UID = 0x800200D2u,
     PSP_SYSTEMPARAM_FAIL = 0x80110103u,
     PSP_ILLEGAL_ADDR = 0x800200D3u,
@@ -46,6 +47,7 @@ enum {
     PSP_UNKNOWN_THID = 0x80020198u,
     PSP_UNKNOWN_SEMID = 0x80020199u,
     PSP_UNKNOWN_EVFID = 0x8002019Au,
+    PSP_UNKNOWN_ALMID = 0x8002019Fu,
     PSP_UNKNOWN_CBID = 0x800201A1u,
     PSP_DORMANT = 0x800201A2u,
     PSP_SUSPEND = 0x800201A3u,
@@ -116,6 +118,7 @@ enum {
     PSP_OBJ_MUTEX,
     PSP_OBJ_LWMUTEX,
     PSP_OBJ_CALLBACK,
+    PSP_OBJ_ALARM,
 };
 
 /** @brief A kernel thread: a guest context on a host fiber. */
@@ -152,6 +155,10 @@ typedef struct rl_psp_thread {
     bool zombie;
     /** @brief Delete the thread once its fiber is freed. */
     bool delete_after;
+    /** @brief The clock budget the thread's context was last given: what it spent since is its guest instructions. */
+    int64_t budget_set;
+    /** @brief Guest instructions run that make less than a microsecond. */
+    uint64_t insn_frac;
 } rl_psp_thread;
 
 /** @brief A kernel object other than a thread. */
@@ -162,6 +169,8 @@ typedef struct rl_psp_obj {
     int32_t init, count, max;
     uint32_t owner, fn, common, arg, workarea;
     int32_t notify_count;
+    /** @brief An alarm's virtual time to go off, and the time it was set for (its schedule). */
+    uint64_t at, len;
 } rl_psp_obj;
 
 /** @brief An allocated memory block of the user partition. */
@@ -206,6 +215,8 @@ struct rl_psp {
     uint64_t now;
     bool dispatch_off;
     uint32_t intr_off;
+    /** @brief An alarm handler runs: the kernel calls it makes switch no threads. */
+    bool in_intr;
     uint32_t sdk_version, compiler_version;
     rl_psp_file files[RL_PSP_FILES];
     /** @brief Device prefix ("ms0:") and host directory of each mount. */
@@ -249,6 +260,12 @@ bool rl_psp_io_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc);
 int rl_psp_kernel_start(rl_psp *m, rl_ctx *c);
 /** @brief Ends the current thread after its entry returned (or the program stopped) and runs the others; never returns. */
 _Noreturn void rl_psp_thread_end(rl_psp *m, int r);
+/** @brief Turns the guest instructions the current thread ran since it was last given a budget into virtual time. */
+void rl_psp_account(rl_psp *m);
+/** @brief Gives the current thread's context the budget of instructions until the first timeout. */
+void rl_psp_arm(rl_psp *m);
+/** @brief At a kernel call: accounts the caller's instructions and lets a thread whose wait timed out preempt it. */
+void rl_psp_enter(rl_psp *m);
 /** @brief Advances virtual time by us microseconds and wakes the waits that time out. */
 void rl_psp_tick(rl_psp *m, uint64_t us);
 

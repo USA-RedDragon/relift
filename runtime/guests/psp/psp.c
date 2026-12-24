@@ -216,6 +216,7 @@ int rl_psp_run_unit(rl_psp *m, uint32_t entry, uint32_t gp, const rl_unit *unit)
     if (rl_psp_kernel_start(m, c) != 0)
         return rl_guest_fatal(c, "psp", "no memory for the first thread's stack");
     m->threads[0]->entry = entry;
+    rl_psp_arm(m);
     int r = rl_allegrex_run(c, m->mem, entry);
     rl_psp_thread_end(m, r);
 }
