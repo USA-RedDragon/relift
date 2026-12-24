@@ -1713,7 +1713,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
                     // bit by bit, so the bits known while generating fold.
                     // Kept only when the compare folds to a constant; the
                     // lines of a partial fold are dropped again.
-                    let (mark, n) = (self.out.len(), self.n);
+                    let (mark, n, slices) = (self.out.len(), self.n, self.slices.clone());
                     let mut c = V::Bool(true);
                     for i in 0..*w {
                         let bit = self.extract(v, &V::Int(i128::from(i)), 1)?;
@@ -1725,6 +1725,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
                     }
                     self.out.truncate(mark);
                     self.n = n;
+                    self.slices = slices;
                     if let V::Bool(_) = c {
                         return Ok(c);
                     }
@@ -2069,6 +2070,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
             self.used_cut.clone(),
             self.frames.clone(),
             self.guard.clone(),
+            self.slices.clone(),
         );
         type Snap = (
             usize,
@@ -2079,6 +2081,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
             BTreeSet<&'static str>,
             Vec<Vec<(Guard, V)>>,
             Guard,
+            HashMap<Rc<str>, u32>,
         );
         let restore = |g: &mut Self, s: &Snap| {
             g.out.truncate(s.0);
@@ -2089,6 +2092,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
             g.used_cut = s.5.clone();
             g.frames = s.6.clone();
             g.guard = s.7.clone();
+            g.slices = s.8.clone();
         };
         // A trial iteration names the locals the body changes.
         let ix: Rc<str> = format!("s{}", self.fresh()).into();
