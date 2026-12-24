@@ -253,7 +253,7 @@ static void run_alarms(rl_psp *m)
         m->now += ALARM_EXIT;
         rl_psp_obj *o = obj(m, uid, PSP_OBJ_ALARM);
         if (o && again) {
-            o->at = m->now + again;
+            o->at = o->at + again > m->now ? o->at + again : m->now + again;
             o->len += again;
         } else if (o)
             o->kind = PSP_OBJ_FREE;
@@ -1903,7 +1903,7 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
         o->common = a2;
         o->len = m->now + us;
         o->at = m->now + (us > ALARM_MIN ? us : ALARM_MIN) + ALARM_LATE;
-        if (o->at < m->now)
+        if (us > UINT64_MAX - m->now - ALARM_LATE)
             o->at = UINT64_MAX;
         rl_psp_tick(m, SET_ALARM_COST);
         RET(o->uid);
