@@ -1,6 +1,6 @@
 [package]
 name = "relift-gpu-pica"
-description = "DMP PICA200 (Nintendo 3DS) vertex and geometry shaders: opcode tables from 3dbrew, decoder, picasso-style listing, SHBIN (DVLB/DVLP/DVLE) parser and translation to SPIR-V with exact 24-bit float arithmetic"
+description = "DMP PICA200 (Nintendo 3DS) GPU: shader opcode tables from 3dbrew, decoder, picasso-style listing, SHBIN (DVLB/DVLP/DVLE) parser and vertex shaders to SPIR-V with exact 24-bit float arithmetic; the internal registers of texturing and the fragment stage, the texture combiners, fog and alpha test as SPIR-V, and the texture formats (Morton tiles, ETC1/ETC1A4)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,6 +12,7 @@ band = "2"
 
 [dependencies]
 relift-gpu-nv = { workspace = true, features = ["std"] }
+texture2ddecoder = { workspace = true }
 
 [dev-dependencies]
 relift-cache = { workspace = true }
