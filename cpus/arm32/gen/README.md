@@ -57,7 +57,16 @@ and s fields, and `Rmode_read` and `Rmode_set` take any mode (SRS). The v6
 encodings are the v5TE ones plus the exclusives, REV, the extends, PKH, the
 saturations, the parallel add and subtract family with GE, SEL, USAD8, the
 dual and most-significant-word multiplies, UMAAL, CPS, SRS, RFE, SETEND,
-MCRR and MRRC, BXJ (as BX), and the Thumb CPS, SETEND, REV and extends.
+MCRR and MRRC, BXJ (as BX), the Thumb CPS, SETEND, REV and extends, and the
+VFP11's VFPv2 (the cp10 and cp11 forms: VLDM, VSTM, VLDR, VSTR, the core and
+VFP register transfers, VMRS, VMSR, VCVT, VCMP, VCMPE, VABS, VNEG, VSQRT,
+VMOV, VADD, VSUB, VMUL, VNMUL, VDIV, VMLA, VMLS, VNMLA and VNMLS). The VFP
+registers, FPSCR and FPEXC are cut functions, and so are the model's
+floating-point functions (`FPAdd` and the rest, computed by `lift::vfp` for
+the FPSCR value at run time); the overlay drops the Armv8 rule that makes a
+short vector UNDEFINED and runs the model's operation once per element, with
+the vector registers of the lift-time vector mode (`st.vec_len`,
+`st.vec_reg`).
 Single word and halfword accesses take any address unrotated (CP15 U set,
 as the 3DS runs); LDM, STM, LDRD, STRD and SWP keep the low address bits
 ignored. The hints (NOP, YIELD, WFE, WFI, SEV) stay in the MSR immediate

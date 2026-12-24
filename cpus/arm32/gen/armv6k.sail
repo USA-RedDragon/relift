@@ -32,6 +32,387 @@ $relift allow CPS_T1 SETEND_T1 REV_T1 REV16_T1 REVSH_T1 SXTB_T1 SXTH_T1 UXTB_T1 
 $relift strike $relift patch decode_aarch32_instrs_MSR_i_A1enc_AS_txt throw(Error_See("Related encodings")) ==> ()
 $relift patch decode_aarch32_instrs_MSR_i_A1enc_AS_txt throw(Error_See("Related encodings")) ==> __v6_HintSpace(imm12[7 .. 0])
 
+/** ---- VFPv2 (the ARM11 MPCore's VFP11) ----
+ * v6: single and double precision from the model's AArch32 VFP clauses:
+ * VLDM, VSTM, VLDR, VSTR, the core and VFP register transfers, VMRS and
+ * VMSR, VCVT between integers and floats and between single and double,
+ * VCMP and VCMPE, VABS, VNEG, VSQRT, VMOV, VADD, VSUB, VMUL, VNMUL, VDIV,
+ * VMLA, VMLS, VNMLA and VNMLS. These are the cp10 and cp11 CDP, LDC, STC,
+ * MCR, MRC, MCRR and MRRC forms. The half-precision, fixed-point and
+ * immediate forms (VFPv3) and Advanced SIMD are not on the VFP11. */
+$relift allow VLDM_A1 VLDM_A2 VSTM_A1 VSTM_A2 VLDR_A1 VSTR_A1 VMRS_A1 VMSR_A1
+$relift allow VMOV_s_A1 VMOV_rs_A1 VMOV_sr_A1 VMOV_r_A2
+$relift allow VCVT_iv_A1 VCVT_ds_A1 VCMP_A1 VCMP_A2 VABS_A2 VNEG_A2 VSQRT_A1
+$relift allow VADD_f_A2 VSUB_f_A2 VMUL_f_A2 VNMLA_A1 VNMLA_A2 VMLA_f_A2 VDIV_A1
+
+/** The register file: D0 to D31 as `d0` to `d31` (the VFP11 has D0 to
+ * D15), S(2k) and S(2k+1) the low and high halves of Dk. FPSCR is kept
+ * as a mode part and a status part (`fpscr_ctrl`, `fpscr_stat`). */
+val __v6_SRead : int -> bits(32)
+val __v6_SSet : (int, bits(32)) -> unit
+val __v6_DRead : int -> bits(64)
+val __v6_DSet : (int, bits(64)) -> unit
+val __v6_FPSCR : unit -> bits(32)
+val __v6_SetFPSCR : bits(32) -> unit
+val __v6_FPEXC : unit -> bits(32)
+val __v6_SetFPEXC : bits(32) -> unit
+
+function S_read n = __v6_SRead(n)
+
+function S_set (n, value_name) = __v6_SSet(n, value_name)
+
+function D_read n = __v6_DRead(n)
+
+function D_set (n, value_name) = __v6_DSet(n, value_name)
+
+function FPSCR_read__1 () = Mk_FPSCR_Type(__v6_FPSCR())
+
+function FPSCR_read () = Mk_FPCRType(Zeros(32) @ __v6_FPSCR())
+
+function FPSCR_write value_name = __v6_SetFPSCR(value_name.bits)
+
+/** The runtime enables the VFP (CPACR cp10 and cp11 full access, FPEXC.EN
+ * set); an Advanced SIMD form is UNDEFINED on the VFP11. */
+function CheckVFPEnabled include_fpexc_check_name = ()
+
+function CheckAdvSIMDOrVFPEnabled (include_fpexc_check_name, advsimd) = {
+    if advsimd then {
+        throw(Error_Undefined())
+    };
+    ()
+}
+
+/** The VFP11 has no half-precision instructions. */
+function HaveFP16Ext () = false
+
+/** Data accesses are little-endian (E is not modelled for them). */
+function BigEndian acctype = false
+
+/** VLDR, VSTR, VLDM and VSTM: word accesses with the low address bits
+ * ignored (they fault on a console when not aligned; the fault is the
+ * runtime's). */
+function MemA_read (address, size) = {
+    let data : bits(8 * 'size) = __v4t_read(address[31 .. 2] @ 0b00, size);
+    return(data)
+}
+
+function MemA_set (address, size, value_name) = {
+    __v4t_write(address[31 .. 2] @ 0b00, size, value_name)
+}
+
+/** VLDM and VSTM: the register list is a lift-time count, so the loop
+ * runs over every register a list can hold with the ones past the count
+ * skipped. A list past D31 or S31 is UNPREDICTABLE (refused). */
+function execute_aarch32_instrs_VLDM_Op_A_txt (add, d, imm32, n, regs, single_regs, wback) = {
+    if d + regs > 32 then {
+        throw(Error_Unpredictable())
+    };
+    address : bits(32) = if add then R_read(n) else R_read(n) - imm32;
+    foreach (r from 0 to 31 by 1 in inc) {
+        if r < regs then {
+            if single_regs then {
+                S_set(d + r) = MemA_read(address, 4);
+                address = address + 4
+            } else {
+                let word1 : bits(32) = MemA_read(address, 4);
+                let word2 : bits(32) = MemA_read(address + 4, 4);
+                address = address + 8;
+                D_set(d + r) = word2 @ word1
+            }
+        }
+    };
+    if wback then {
+        R_set(n) = if add then R_read(n) + imm32 else R_read(n) - imm32
+    };
+    ()
+}
+
+function execute_aarch32_instrs_VSTM_Op_A_txt (add, d, imm32, n, regs, single_regs, wback) = {
+    if d + regs > 32 then {
+        throw(Error_Unpredictable())
+    };
+    address : bits(32) = if add then R_read(n) else R_read(n) - imm32;
+    foreach (r from 0 to 31 by 1 in inc) {
+        if r < regs then {
+            if single_regs then {
+                MemA_set(address, 4) = S_read(d + r);
+                address = address + 4
+            } else {
+                MemA_set(address, 4) = D_read(d + r)[31 .. 0];
+                MemA_set(address + 4, 4) = D_read(d + r)[63 .. 32];
+                address = address + 8
+            }
+        }
+    };
+    if wback then {
+        R_set(n) = if add then R_read(n) + imm32 else R_read(n) - imm32
+    };
+    ()
+}
+
+/** VMRS and VMSR: FPSCR (with APSR_nzcv as the destination, its flags to
+ * the CPSR), FPSID (the ARM11 MPCore's, 0x410120B4; writes ignored),
+ * MVFR0 and MVFR1 (the VFP11's) and FPEXC (the runtime's: `arm.fpexc_read`
+ * and `arm.fpexc_write`). Other registers are UNDEFINED. */
+function execute_aarch32_instrs_VMRS_Op_AS_txt (reg, t) = {
+    if reg == 0b0001 then {
+        let f : bits(32) = __v6_FPSCR();
+        if t == 15 then {
+            PSTATE.N = f[31 .. 31];
+            PSTATE.Z = f[30 .. 30];
+            PSTATE.C = f[29 .. 29];
+            PSTATE.V = f[28 .. 28]
+        } else {
+            R_set(t) = f
+        }
+    } else if reg == 0b0000 then {
+        R_set(t) = 0x410120B4
+    } else if reg == 0b0111 then {
+        R_set(t) = 0x11111111
+    } else if reg == 0b0110 then {
+        R_set(t) = 0x00000000
+    } else if reg == 0b1000 then {
+        R_set(t) = __v6_FPEXC()
+    } else {
+        throw(Error_Undefined())
+    }
+}
+
+function decode_aarch32_instrs_VMSR_A1enc_AS_txt (cond, reg, Rt) = {
+    if ConditionPassed() then {
+        execute_aarch32_instrs_VMSR_Op_AS_txt(reg, UInt(Rt))
+    };
+    ()
+}
+
+function execute_aarch32_instrs_VMSR_Op_AS_txt (reg, t) = {
+    if reg == 0b0001 then {
+        __v6_SetFPSCR(R_read(t))
+    } else if reg == 0b1000 then {
+        __v6_SetFPEXC(R_read(t))
+    } else if reg == 0b0000 then {
+        ()
+    } else {
+        throw(Error_Undefined())
+    }
+}
+
+/** VLDR with the PC as the base reads it as the other loads do (the
+ * address of the instruction plus 8, word-aligned). */
+$relift patch execute_aarch32_instrs_VLDR_Op_A_txt Align(PC_read__1(), 4) ==> Align(R_read(15), 4)
+
+/** VCVT between integers and floats: the opc2 values the VFP11 lacks
+ * (fixed point and half precision) are UNDEFINED. */
+$relift patch decode_aarch32_instrs_VCVT_iv_A1enc_A_txt throw(Error_See("Related encodings")) ==> throw(Error_Undefined())
+
+/** VLDR and VSTR decode ahead of VLDM and VSTM (whose clauses also take
+ * their words), so a VLDM template splits only on P and W. The 64-bit
+ * transfers VMOV (two core registers and a double or two singles) share
+ * VLDM's and VSTM's words with P, U and W zero: the VLDM and VSTM
+ * templates run them (D set and the transfer's fixed low bits), the other
+ * words are UNDEFINED. The register count is a lift-time value. */
+$relift drop_clause __DecodeA32_SysASIMDFP decode_aarch32_instrs_VLDR_A1enc_A_txt(
+$relift drop_clause __DecodeA32_SysASIMDFP decode_aarch32_instrs_VSTR_A1enc_A_txt(
+$relift drop_clause __DecodeA32_SysASIMDFP decode_aarch32_instrs_VMOV_d_A1enc_A_txt(
+$relift drop_clause __DecodeA32_SysASIMDFP decode_aarch32_instrs_VMOV_ss_A1enc_A_txt(
+$relift patch decode_aarch32_instrs_VLDM_A1enc_A_txt throw(Error_See("Related encodings")) ==> if D == 0b1 & imm8[7 .. 6] == 0b00 & [imm8[4]] == 0b1 then decode_aarch32_instrs_VMOV_d_A1enc_A_txt(cond, 0b1, Rn, Vd, [imm8[5]], imm8[3 .. 0]) else throw(Error_Undefined())
+$relift patch decode_aarch32_instrs_VLDM_A2enc_A_txt throw(Error_See("Related encodings")) ==> if D == 0b1 & imm8[7 .. 6] == 0b00 & [imm8[4]] == 0b1 then decode_aarch32_instrs_VMOV_ss_A1enc_A_txt(cond, 0b1, Rn, Vd, [imm8[5]], imm8[3 .. 0]) else throw(Error_Undefined())
+$relift patch decode_aarch32_instrs_VSTM_A1enc_A_txt throw(Error_See("Related encodings")) ==> if D == 0b1 & imm8[7 .. 6] == 0b00 & [imm8[4]] == 0b1 then decode_aarch32_instrs_VMOV_d_A1enc_A_txt(cond, 0b0, Rn, Vd, [imm8[5]], imm8[3 .. 0]) else throw(Error_Undefined())
+$relift patch decode_aarch32_instrs_VSTM_A2enc_A_txt throw(Error_See("Related encodings")) ==> if D == 0b1 & imm8[7 .. 6] == 0b00 & [imm8[4]] == 0b1 then decode_aarch32_instrs_VMOV_ss_A1enc_A_txt(cond, 0b0, Rn, Vd, [imm8[5]], imm8[3 .. 0]) else throw(Error_Undefined())
+$relift patch decode_aarch32_instrs_VLDM_A1enc_A_txt execute_aarch32_instrs_VLDM_Op_A_txt(add, d, imm32, n, regs, single_regs, wback) ==> if not_bool((P == 0b0 & U == 0b0) & W == 0b0) then execute_aarch32_instrs_VLDM_Op_A_txt(add, d, imm32, n, regs, single_regs, wback)
+$relift patch decode_aarch32_instrs_VLDM_A2enc_A_txt execute_aarch32_instrs_VLDM_Op_A_txt(add, d, imm32, n, regs, single_regs, wback) ==> if not_bool((P == 0b0 & U == 0b0) & W == 0b0) then execute_aarch32_instrs_VLDM_Op_A_txt(add, d, imm32, n, regs, single_regs, wback)
+$relift patch decode_aarch32_instrs_VSTM_A1enc_A_txt execute_aarch32_instrs_VSTM_Op_A_txt(add, d, imm32, n, regs, single_regs, wback) ==> if not_bool((P == 0b0 & U == 0b0) & W == 0b0) then execute_aarch32_instrs_VSTM_Op_A_txt(add, d, imm32, n, regs, single_regs, wback)
+$relift patch decode_aarch32_instrs_VSTM_A2enc_A_txt execute_aarch32_instrs_VSTM_Op_A_txt(add, d, imm32, n, regs, single_regs, wback) ==> if not_bool((P == 0b0 & U == 0b0) & W == 0b0) then execute_aarch32_instrs_VSTM_Op_A_txt(add, d, imm32, n, regs, single_regs, wback)
+$relift patch decode_aarch32_instrs_V*M_A1enc_A_txt let 'regs = DIV(UInt(imm8), 2); ==> let regs : int = DIV(UInt(imm8), 2);
+$relift patch decode_aarch32_instrs_V*M_A2enc_A_txt let 'regs = UInt(imm8); ==> let regs : int = UInt(imm8);
+
+function clause __DecodeA32_SysASIMDFP ((pc, ([_, _, _, _, bitone, bitone, bitzero, bitone, _, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitone, bitzero, _, _, _, _, _, _, _, _, _, _] as __opcode)) if Slice(__opcode, 28, 4) != 0b1111 & SEE < 3502) = {
+    SEE = 3502;
+    let cond = Slice(__opcode, 28, 4);
+    let U = Slice(__opcode, 23, 1);
+    let D = Slice(__opcode, 22, 1);
+    let Rn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let size = Slice(__opcode, 8, 2);
+    let imm8 = Slice(__opcode, 0, 8);
+    decode_aarch32_instrs_VLDR_A1enc_A_txt(cond, U, D, Rn, Vd, size, imm8)
+}
+
+function clause __DecodeA32_SysASIMDFP ((pc, ([_, _, _, _, bitone, bitone, bitzero, bitone, _, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, _, _, _, _, _, _, _, _, _, _] as __opcode)) if Slice(__opcode, 28, 4) != 0b1111 & SEE < 3736) = {
+    SEE = 3736;
+    let cond = Slice(__opcode, 28, 4);
+    let U = Slice(__opcode, 23, 1);
+    let D = Slice(__opcode, 22, 1);
+    let Rn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let size = Slice(__opcode, 8, 2);
+    let imm8 = Slice(__opcode, 0, 8);
+    decode_aarch32_instrs_VSTR_A1enc_A_txt(cond, U, D, Rn, Vd, size, imm8)
+}
+
+/** FPSCR.RMode at run time: the FP cut takes FPRounding_TIEAWAY, which no
+ * VFP11 instruction selects, as "the FPSCR's rounding mode". */
+function FPRoundingMode fpcr = FPRounding_TIEAWAY
+
+/** ---- Short vectors ----
+ * v6: with FPSCR.LEN and STRIDE not zero, an arithmetic instruction whose
+ * destination is not in bank 0 (S0 to S7, D0 to D3) runs once per element:
+ * the destination and first operand step by the stride within their bank,
+ * the second operand too unless it is in bank 0 (a scalar). The vector
+ * mode is the lift-time one of the cut (`st.vec_len`, `st.vec_reg`): a
+ * block lifted for it leaves through a guard when FPSCR has another one.
+ * The model's decoders make any vector mode UNDEFINED (Armv8); the patch
+ * below removes that check. */
+$relift patch decode_aarch32_instrs_V*_txt if FPSCR_read__1()[length] != 0b000 | FPSCR_read__1()[Stride] != 0b00 then {\n            throw(Error_Undefined())\n        }; ==> ();
+
+val __v6_VecLen : (int, int) -> int
+val __v6_VecReg : (int, int, int) -> int
+val __v6_VecRegM : (int, int, int) -> int
+
+$relift patch decode_aarch32_instrs_VADD_f_A2enc_A_txt execute_aarch32_instrs_VADD_f_Op_A_txt( ==> __v6_VecVADD(
+val __v6_VecVADD : (bool, int, int, int, int, int, int) -> unit
+function __v6_VecVADD (advsimd, d, elements, esize, m, n, regs) = {
+    let len : int = __v6_VecLen(d, esize);
+    execute_aarch32_instrs_VADD_f_Op_A_txt(advsimd, d, elements, esize, m, n, regs);
+    foreach (i from 1 to 7 by 1 in inc) {
+        if i < len then {
+            execute_aarch32_instrs_VADD_f_Op_A_txt(advsimd, __v6_VecReg(d, i, esize), elements, esize, __v6_VecRegM(m, i, esize), __v6_VecReg(n, i, esize), regs)
+        }
+    };
+    ()
+}
+
+$relift patch decode_aarch32_instrs_VSUB_f_A2enc_A_txt execute_aarch32_instrs_VSUB_f_Op_A_txt( ==> __v6_VecVSUB(
+val __v6_VecVSUB : (bool, int, int, int, int, int, int) -> unit
+function __v6_VecVSUB (advsimd, d, elements, esize, m, n, regs) = {
+    let len : int = __v6_VecLen(d, esize);
+    execute_aarch32_instrs_VSUB_f_Op_A_txt(advsimd, d, elements, esize, m, n, regs);
+    foreach (i from 1 to 7 by 1 in inc) {
+        if i < len then {
+            execute_aarch32_instrs_VSUB_f_Op_A_txt(advsimd, __v6_VecReg(d, i, esize), elements, esize, __v6_VecRegM(m, i, esize), __v6_VecReg(n, i, esize), regs)
+        }
+    };
+    ()
+}
+
+$relift patch decode_aarch32_instrs_VMUL_f_A2enc_A_txt execute_aarch32_instrs_VMUL_f_Op_A_txt( ==> __v6_VecVMUL(
+val __v6_VecVMUL : (bool, int, int, int, int, int, int) -> unit
+function __v6_VecVMUL (advsimd, d, elements, esize, m, n, regs) = {
+    let len : int = __v6_VecLen(d, esize);
+    execute_aarch32_instrs_VMUL_f_Op_A_txt(advsimd, d, elements, esize, m, n, regs);
+    foreach (i from 1 to 7 by 1 in inc) {
+        if i < len then {
+            execute_aarch32_instrs_VMUL_f_Op_A_txt(advsimd, __v6_VecReg(d, i, esize), elements, esize, __v6_VecRegM(m, i, esize), __v6_VecReg(n, i, esize), regs)
+        }
+    };
+    ()
+}
+
+$relift patch decode_aarch32_instrs_VMLA_f_A2enc_A_txt execute_aarch32_instrs_VMLA_f_Op_A_txt( ==> __v6_VecVMLA(
+val __v6_VecVMLA : (bool, bool, int, int, int, int, int, int) -> unit
+function __v6_VecVMLA (add, advsimd, d, elements, esize, m, n, regs) = {
+    let len : int = __v6_VecLen(d, esize);
+    execute_aarch32_instrs_VMLA_f_Op_A_txt(add, advsimd, d, elements, esize, m, n, regs);
+    foreach (i from 1 to 7 by 1 in inc) {
+        if i < len then {
+            execute_aarch32_instrs_VMLA_f_Op_A_txt(add, advsimd, __v6_VecReg(d, i, esize), elements, esize, __v6_VecRegM(m, i, esize), __v6_VecReg(n, i, esize), regs)
+        }
+    };
+    ()
+}
+
+$relift patch decode_aarch32_instrs_VDIV_A1enc_A_txt execute_aarch32_instrs_VDIV_Op_A_txt( ==> __v6_VecVDIV(
+val __v6_VecVDIV : (int, int, int, int) -> unit
+function __v6_VecVDIV (d, esize, m, n) = {
+    let len : int = __v6_VecLen(d, esize);
+    execute_aarch32_instrs_VDIV_Op_A_txt(d, esize, m, n);
+    foreach (i from 1 to 7 by 1 in inc) {
+        if i < len then {
+            execute_aarch32_instrs_VDIV_Op_A_txt(__v6_VecReg(d, i, esize), esize, __v6_VecRegM(m, i, esize), __v6_VecReg(n, i, esize))
+        }
+    };
+    ()
+}
+
+$relift patch decode_aarch32_instrs_VNMLA_A1enc_A_txt execute_aarch32_instrs_VNMLA_Op_A_txt( ==> __v6_VecVNMLA(
+val __v6_VecVNMLA : (int, int, int, int, VFPNegMul) -> unit
+function __v6_VecVNMLA (d, esize, m, n, vtype) = {
+    let len : int = __v6_VecLen(d, esize);
+    execute_aarch32_instrs_VNMLA_Op_A_txt(d, esize, m, n, vtype);
+    foreach (i from 1 to 7 by 1 in inc) {
+        if i < len then {
+            execute_aarch32_instrs_VNMLA_Op_A_txt(__v6_VecReg(d, i, esize), esize, __v6_VecRegM(m, i, esize), __v6_VecReg(n, i, esize), vtype)
+        }
+    };
+    ()
+}
+
+$relift patch decode_aarch32_instrs_VNMLA_A2enc_A_txt execute_aarch32_instrs_VNMLA_Op_A_txt( ==> __v6_VecVNMUL(
+val __v6_VecVNMUL : (int, int, int, int, VFPNegMul) -> unit
+function __v6_VecVNMUL (d, esize, m, n, vtype) = {
+    let len : int = __v6_VecLen(d, esize);
+    execute_aarch32_instrs_VNMLA_Op_A_txt(d, esize, m, n, vtype);
+    foreach (i from 1 to 7 by 1 in inc) {
+        if i < len then {
+            execute_aarch32_instrs_VNMLA_Op_A_txt(__v6_VecReg(d, i, esize), esize, __v6_VecRegM(m, i, esize), __v6_VecReg(n, i, esize), vtype)
+        }
+    };
+    ()
+}
+
+$relift patch decode_aarch32_instrs_VABS_A2enc_A_txt execute_aarch32_instrs_VABS_Op_A_txt( ==> __v6_VecVABS(
+val __v6_VecVABS : (bool, int, int, int, bool, int, int) -> unit
+function __v6_VecVABS (advsimd, d, elements, esize, floating_point, m, regs) = {
+    let len : int = __v6_VecLen(d, esize);
+    execute_aarch32_instrs_VABS_Op_A_txt(advsimd, d, elements, esize, floating_point, m, regs);
+    foreach (i from 1 to 7 by 1 in inc) {
+        if i < len then {
+            execute_aarch32_instrs_VABS_Op_A_txt(advsimd, __v6_VecReg(d, i, esize), elements, esize, floating_point, __v6_VecRegM(m, i, esize), regs)
+        }
+    };
+    ()
+}
+
+$relift patch decode_aarch32_instrs_VNEG_A2enc_A_txt execute_aarch32_instrs_VNEG_Op_A_txt( ==> __v6_VecVNEG(
+val __v6_VecVNEG : (bool, int, int, int, bool, int, int) -> unit
+function __v6_VecVNEG (advsimd, d, elements, esize, floating_point, m, regs) = {
+    let len : int = __v6_VecLen(d, esize);
+    execute_aarch32_instrs_VNEG_Op_A_txt(advsimd, d, elements, esize, floating_point, m, regs);
+    foreach (i from 1 to 7 by 1 in inc) {
+        if i < len then {
+            execute_aarch32_instrs_VNEG_Op_A_txt(advsimd, __v6_VecReg(d, i, esize), elements, esize, floating_point, __v6_VecRegM(m, i, esize), regs)
+        }
+    };
+    ()
+}
+
+$relift patch decode_aarch32_instrs_VSQRT_A1enc_A_txt execute_aarch32_instrs_VSQRT_Op_A_txt( ==> __v6_VecVSQRT(
+val __v6_VecVSQRT : (int, int, int) -> unit
+function __v6_VecVSQRT (d, esize, m) = {
+    let len : int = __v6_VecLen(d, esize);
+    execute_aarch32_instrs_VSQRT_Op_A_txt(d, esize, m);
+    foreach (i from 1 to 7 by 1 in inc) {
+        if i < len then {
+            execute_aarch32_instrs_VSQRT_Op_A_txt(__v6_VecReg(d, i, esize), esize, __v6_VecRegM(m, i, esize))
+        }
+    };
+    ()
+}
+
+$relift patch decode_aarch32_instrs_VMOV_r_A2enc_A_txt execute_aarch32_instrs_VMOV_r_Op_A_txt( ==> __v6_VecVMOV(
+val __v6_VecVMOV : (bool, int, int, int, bool) -> unit
+function __v6_VecVMOV (advsimd, d, m, regs, single_register) = {
+    let esize : int = if single_register then 32 else 64;
+    let len : int = __v6_VecLen(d, esize);
+    execute_aarch32_instrs_VMOV_r_Op_A_txt(advsimd, d, m, regs, single_register);
+    foreach (i from 1 to 7 by 1 in inc) {
+        if i < len then {
+            execute_aarch32_instrs_VMOV_r_Op_A_txt(advsimd, __v6_VecReg(d, i, esize), __v6_VecRegM(m, i, esize), regs, single_register)
+        }
+    };
+    ()
+}
+
 /** ---- Cut functions (cpus/arm32/gen/src/cut.rs) ---- */
 
 val __v6_ExclLoad : forall 'size, 'size in {1, 2, 4, 8}. (bits(32), int('size)) -> bits(64)

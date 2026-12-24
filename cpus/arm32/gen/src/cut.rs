@@ -20,6 +20,13 @@
 //!   `__v4t_internal_if`, `__v4t_force_n`.
 //! - FORM: `__v4t_RegShiftForm`, true in the templates of the A32
 //!   register-shifted-register forms, where ARM7TDMI reads R15 as PC+12.
+//! - VFP (ARMv6K): the VFP registers (`__v6_SRead`, `__v6_SSet`,
+//!   `__v6_DRead`, `__v6_DSet`), FPSCR (`__v6_FPSCR`, `__v6_SetFPSCR`),
+//!   FPEXC, the short-vector registers of the lift-time vector mode
+//!   (`__v6_VecLen`, `__v6_VecReg`, `__v6_VecRegM`, static values), and
+//!   the floating-point functions `FPAdd`, `FPSub`, `FPMul`, `FPDiv`,
+//!   `FPSqrt`, `FPCompare`, `FPConvert__1`, `FPToFixed` and `FixedToFP`,
+//!   built by `rt::St::vfp` for the FPSCR value the instruction reads.
 
 use std::rc::Rc;
 
@@ -214,8 +221,15 @@ thread_local! {
 }
 
 impl Stage for Arm32 {
-    const PURE_READS: &'static [&'static str] =
-        &["st.r_read(", "st.user_read(", "st.cpsr(", "st.spsr("];
+    const PURE_READS: &'static [&'static str] = &[
+        "st.r_read(",
+        "st.user_read(",
+        "st.cpsr(",
+        "st.spsr(",
+        "st.s_read(",
+        "st.d_read(",
+        "st.fpscr(",
+    ];
 
     fn setup(g: &mut Gen<'_, Arm32>) {
         CONFIG.with(|c| {
@@ -296,6 +310,20 @@ fn cut(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<Option<V>> {
         "__v6_ExclLoad" | "__v6_ExclStore" | "__v6_Clrex" if g.cpu.v6 => "EXCL",
         "__v6_Hint" | "__v6_CPWrite64" | "__v6_CPRead64" if g.cpu.v6 => "CP",
         "__v6_CPS" | "__v6_ReturnFrom" if g.cpu.v6 => "PSR",
+        "__v6_SRead" | "__v6_SSet" | "__v6_DRead" | "__v6_DSet" | "__v6_FPSCR"
+        | "__v6_SetFPSCR" | "__v6_FPEXC" | "__v6_SetFPEXC" | "__v6_VecLen" | "__v6_VecReg"
+        | "__v6_VecRegM"
+            if g.cpu.v6 =>
+        {
+            "VFP"
+        }
+        "FPAdd" | "FPSub" | "FPMul" | "FPDiv" | "FPSqrt" | "FPCompare" | "FPConvert__1"
+        | "FPToFixed" | "FixedToFP"
+            if g.cpu.v6 =>
+        {
+            g.used_cut.insert("FP");
+            return vfp_op(g, name, a).map(Some);
+        }
         _ => return Ok(None),
     };
     g.used_cut.insert(key);
@@ -564,9 +592,232 @@ fn cut(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<Option<V>> {
             g.effect(format!("st.return_from(b, {x}, {y}, {gd});"));
             V::Unit
         }
+        "__v6_SRead" | "__v6_DRead" => {
+            let n = reg_no(&a[0])?;
+            let (w, f) = if name == "__v6_SRead" {
+                (32, "s_read")
+            } else {
+                (64, "d_read")
+            };
+            g.dy(K::Bits(w), format!("st.{f}(b, {n})"))
+        }
+        "__v6_SSet" | "__v6_DSet" => {
+            let n = reg_no(&a[0])?;
+            let v = g.bitify(&a[1])?;
+            let x = g.dx(&v)?;
+            let gd = g.gd();
+            let f = if name == "__v6_SSet" {
+                "s_set"
+            } else {
+                "d_set"
+            };
+            g.effect(format!("st.{f}(b, {n}, {x}, {gd});"));
+            V::Unit
+        }
+        "__v6_FPSCR" => g.dy(K::Bits(32), "st.fpscr(b)".to_string()),
+        "__v6_SetFPSCR" | "__v6_SetFPEXC" => {
+            let v = g.bitify(&a[0])?;
+            let x = g.dx(&v)?;
+            let gd = g.gd();
+            let f = if name == "__v6_SetFPSCR" {
+                "set_fpscr"
+            } else {
+                "set_fpexc"
+            };
+            g.effect(format!("st.{f}(b, {x}, {gd});"));
+            V::Unit
+        }
+        "__v6_FPEXC" => {
+            if g.guard.d.is_some() {
+                return fail("FPEXC read under a dynamic condition");
+            }
+            match g.guard.s.clone() {
+                None => g.dy(K::Bits(32), "st.fpexc(b)".to_string()),
+                Some((s, _)) => g.dy(
+                    K::Bits(32),
+                    format!("if {s} {{ st.fpexc(b) }} else {{ b.konst(Width::W32, 0) }}"),
+                ),
+            }
+        }
+        "__v6_VecLen" => {
+            let d = static_int(g, &a[0])?;
+            let e = static_int(g, &a[1])?;
+            g.used_cut.insert("VEC");
+            g.st(K::Int, format!("st.vec_len({d}, {e})"), deps(&a[..2]))
+        }
+        "__v6_VecReg" | "__v6_VecRegM" => {
+            let r = static_int(g, &a[0])?;
+            let i = static_int(g, &a[1])?;
+            let e = static_int(g, &a[2])?;
+            let scalar_bank0 = name == "__v6_VecRegM";
+            g.st(
+                K::Int,
+                format!("st.vec_reg({r}, {i}, {e}, {scalar_bank0})"),
+                deps(&a[..3]),
+            )
+        }
         _ => unreachable!(),
     };
     Ok(Some(v))
+}
+
+/// The lift-time `u32` expression of a concrete or static integer.
+fn static_int(g: &Gen<'_, Arm32>, v: &V) -> R<String> {
+    match v {
+        V::Int(i) => Ok(format!("{i}u32")),
+        V::S(K::Int, e, _) => Ok(format!("(({e}) as u32)")),
+        _ => {
+            let _ = g;
+            fail(format!("lift-time integer expected, got {v:?}"))
+        }
+    }
+}
+
+/// The instruction bits the static values `a` depend on.
+fn deps(a: &[V]) -> u64 {
+    a.iter()
+        .map(|v| match v {
+            V::S(_, _, d) => *d,
+            _ => 0,
+        })
+        .fold(0, |x, y| x | y)
+}
+
+/// The FPSCR argument of a floating-point function (an `FPCRType`) as an
+/// IR value.
+fn fpscr_arg(g: &mut Gen<'_, Arm32>, v: &V) -> R<String> {
+    let bits = match v {
+        V::Bf(_, b) => (**b).clone(),
+        v => v.clone(),
+    };
+    let bits = g.bitify(&bits)?;
+    Ok(g.dx(&bits)?.to_string())
+}
+
+/// A concrete boolean argument, or a split on the bits it depends on.
+fn flag(v: &V, what: &str) -> R<bool> {
+    match v {
+        V::Bool(b) => Ok(*b),
+        V::S(_, _, d) if *d != 0 => Err(relift_sail::eval::E::Split(*d)),
+        v => fail(format!("{what} {v:?}")),
+    }
+}
+
+/// The floating-point cut: `rt::St::vfp` computes the function for the
+/// FPSCR value the instruction passes and ORs the cumulative bits it
+/// raises into FPSCR (under the instruction's condition). Half precision
+/// (the model's size 01 forms) is UNDEFINED on the VFP11.
+fn vfp_op(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<V> {
+    if a.first().and_then(|v| v.width()) == Some(16) {
+        g.throw("Undefined")?;
+        let out = if name == "FPCompare" { 4 } else { 16 };
+        return Ok(V::Bits(out, 0));
+    }
+    let width = |v: &V| -> R<u32> {
+        match v.width() {
+            Some(w @ (32 | 64)) => Ok(w),
+            w => fail(format!("{name} on {w:?} bits")),
+        }
+    };
+    let mut xs = Vec::new();
+    let (op, w, out, nops, fpscr) = match name {
+        "FPAdd" | "FPSub" | "FPMul" | "FPDiv" => {
+            let op = match name {
+                "FPAdd" => "Add",
+                "FPSub" => "Sub",
+                "FPMul" => "Mul",
+                _ => "Div",
+            };
+            let w = width(&g.bitify(&a[0])?)?;
+            (op.to_string(), w, w, 2, &a[2])
+        }
+        "FPSqrt" => {
+            let w = width(&g.bitify(&a[0])?)?;
+            ("Sqrt".into(), w, w, 1, &a[1])
+        }
+        "FPCompare" => {
+            let w = width(&g.bitify(&a[0])?)?;
+            let signal = flag(&a[2], "FPCompare signal")?;
+            (format!("Compare({signal})"), w, 4, 2, &a[3])
+        }
+        "FPConvert__1" => {
+            let w = width(&g.bitify(&a[0])?)?;
+            let to = g.cint(&a[2])? as u32;
+            if to == 16 {
+                g.throw("Undefined")?;
+                return Ok(V::Bits(16, 0));
+            }
+            (format!("Convert({to})"), w, to, 1, &a[1])
+        }
+        "FPToFixed" | "FixedToFP" => {
+            if g.cint(&a[1])? != 0 {
+                return fail(format!("{name} with fraction bits"));
+            }
+            let unsigned = flag(&a[2], "signedness")?;
+            let r = match &a[4] {
+                V::Enum(_, i) => g.m.enums["FPRounding"][*i].as_str(),
+                V::S(_, _, d) if *d != 0 => return Err(relift_sail::eval::E::Split(*d)),
+                v => return fail(format!("rounding {v:?}")),
+            };
+            let zero = match r {
+                "FPRounding_ZERO" => true,
+                "FPRounding_TIEAWAY" => false,
+                r => return fail(format!("{name} rounding {r}")),
+            };
+            let to = g.cint(&a[5])? as u32;
+            if to == 16 {
+                g.throw("Undefined")?;
+                return Ok(V::Bits(16, 0));
+            }
+            let x = g.bitify(&a[0])?;
+            let xw = x.width().unwrap_or(0);
+            if name == "FPToFixed" {
+                if to != 32 {
+                    return fail(format!("{name} to {to} bits"));
+                }
+                let w = width(&x)?;
+                (
+                    format!("ToInt {{ signed: {}, zero: {zero} }}", !unsigned),
+                    w,
+                    32,
+                    1,
+                    &a[3],
+                )
+            } else {
+                if xw != 32 || zero {
+                    return fail(format!("{name} from {xw} bits"));
+                }
+                (
+                    format!("FromInt {{ signed: {} }}", !unsigned),
+                    to,
+                    to,
+                    1,
+                    &a[3],
+                )
+            }
+        }
+        _ => unreachable!(),
+    };
+    for v in &a[..nops] {
+        let v = g.bitify(v)?;
+        xs.push(g.dx(&v)?.to_string());
+    }
+    let f = fpscr_arg(g, fpscr)?;
+    let gd = g.gd();
+    let call = format!(
+        "st.vfp(b, rt::VfpOp::{op}, {w}, &[{}], {f}, {gd})",
+        xs.join(", ")
+    );
+    if g.guard.dead {
+        return Ok(V::Bits(out, 0));
+    }
+    Ok(match g.guard.s.clone() {
+        None => g.dy(K::Bits(out), call),
+        Some((s, _)) => g.dy(
+            K::Bits(out),
+            format!("if {s} {{ {call} }} else {{ b.konst(Width::new({out}), 0) }}"),
+        ),
+    })
 }
 
 #[cfg(test)]

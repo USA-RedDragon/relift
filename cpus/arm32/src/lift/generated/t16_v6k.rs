@@ -75,7 +75,7 @@ pub(super) fn BLXSUF_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0x7ff;
-    let s2: u128 = (s1 >> 0) & 0x1;
+    let s2: u128 = (w >> 0) & 0x1;
     let s3: bool = s2 == 0x1u128;
     if s3 {
         return Err(LiftError::Undefined(ENC));
@@ -3886,34 +3886,35 @@ pub(super) fn ASR_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v34 = b.konst(Width::new(1), 0x0);
     let v35 = if s20 { v34 } else { v33 };
     let v36 = b.konst(Width::new(128), (s9) as u128);
-    let v37 = b.bin(BinOp::AShr, v16, v36);
-    let v38 = if s18 { v17 } else { v35 };
-    let v39 = if s18 { v16 } else { v37 };
-    let s40: bool = s4 == (15i128);
-    let v41 = b.extract(v39, 1, Width::new(31));
-    let v42 = b.konst(Width::new(1), 0x0);
-    let v43 = b.concat(v41, v42);
-    if s40 {
-        st.branch(b, Target::Dynamic(v43), Kind::Jump, None);
+    let v37 = b.extract(v36, 0, Width::new(32));
+    let v38 = b.bin(BinOp::AShr, v16, v37);
+    let v39 = if s18 { v17 } else { v35 };
+    let v40 = if s18 { v16 } else { v38 };
+    let s41: bool = s4 == (15i128);
+    let v42 = b.extract(v40, 1, Width::new(31));
+    let v43 = b.konst(Width::new(1), 0x0);
+    let v44 = b.concat(v42, v43);
+    if s41 {
+        st.branch(b, Target::Dynamic(v44), Kind::Jump, None);
     }
-    let s44: bool = !s40;
-    if s44 {
-        st.r_set(b, s4 as u32, v39, None);
+    let s45: bool = !s41;
+    if s45 {
+        st.r_set(b, s4 as u32, v40, None);
     }
-    let v45 = b.extract(v39, 31, Width::new(1));
-    if s44 {
-        st.set(b, regs::N, v45, None);
+    let v46 = b.extract(v40, 31, Width::new(1));
+    if s45 {
+        st.set(b, regs::N, v46, None);
     }
-    let v46 = b.konst(Width::new(32), 0x0);
-    let v47 = b.cmp(CmpOp::Eq, v39, v46);
-    let v49 = b.konst(Width::new(1), 0x1);
-    let v50 = b.konst(Width::new(1), 0x0);
-    let v51 = b.select(v47, v49, v50);
-    if s44 {
-        st.set(b, regs::Z, v51, None);
+    let v47 = b.konst(Width::new(32), 0x0);
+    let v48 = b.cmp(CmpOp::Eq, v40, v47);
+    let v50 = b.konst(Width::new(1), 0x1);
+    let v51 = b.konst(Width::new(1), 0x0);
+    let v52 = b.select(v48, v50, v51);
+    if s45 {
+        st.set(b, regs::Z, v52, None);
     }
-    if s44 {
-        st.set(b, regs::C, v38, None);
+    if s45 {
+        st.set(b, regs::C, v39, None);
     }
     Ok(())
 }
@@ -3960,19 +3961,20 @@ pub(super) fn ASR_r_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v41 = b.select(v32, v34, v40);
     let v42 = b.konst(Width::new(1), 0x0);
     let v43 = b.select(v27, v42, v41);
-    let v44 = b.bin(BinOp::AShr, v21, v14);
-    let v45 = b.select(v24, v22, v43);
-    let v46 = b.select(v24, v21, v44);
-    st.r_set(b, s3 as u32, v46, None);
-    let v47 = b.extract(v46, 31, Width::new(1));
-    st.set(b, regs::N, v47, None);
-    let v48 = b.konst(Width::new(32), 0x0);
-    let v49 = b.cmp(CmpOp::Eq, v46, v48);
-    let v51 = b.konst(Width::new(1), 0x1);
-    let v52 = b.konst(Width::new(1), 0x0);
-    let v53 = b.select(v49, v51, v52);
-    st.set(b, regs::Z, v53, None);
-    st.set(b, regs::C, v45, None);
+    let v44 = b.extract(v14, 0, Width::new(32));
+    let v45 = b.bin(BinOp::AShr, v21, v44);
+    let v46 = b.select(v24, v22, v43);
+    let v47 = b.select(v24, v21, v45);
+    st.r_set(b, s3 as u32, v47, None);
+    let v48 = b.extract(v47, 31, Width::new(1));
+    st.set(b, regs::N, v48, None);
+    let v49 = b.konst(Width::new(32), 0x0);
+    let v50 = b.cmp(CmpOp::Eq, v47, v49);
+    let v52 = b.konst(Width::new(1), 0x1);
+    let v53 = b.konst(Width::new(1), 0x0);
+    let v54 = b.select(v50, v52, v53);
+    st.set(b, regs::Z, v54, None);
+    st.set(b, regs::C, v46, None);
     Ok(())
 }
 
@@ -5753,31 +5755,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 31, Width::new(1));
             let v14 = b.konst(Width::new(128), 1u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -5795,31 +5798,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 30, Width::new(1));
             let v14 = b.konst(Width::new(128), 2u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -5837,31 +5841,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 29, Width::new(1));
             let v14 = b.konst(Width::new(128), 3u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -5879,31 +5884,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 28, Width::new(1));
             let v14 = b.konst(Width::new(128), 4u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -5921,31 +5927,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 27, Width::new(1));
             let v14 = b.konst(Width::new(128), 5u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -5963,31 +5970,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 26, Width::new(1));
             let v14 = b.konst(Width::new(128), 6u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6005,31 +6013,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 25, Width::new(1));
             let v14 = b.konst(Width::new(128), 7u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6047,31 +6056,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 24, Width::new(1));
             let v14 = b.konst(Width::new(128), 8u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6089,31 +6099,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 23, Width::new(1));
             let v14 = b.konst(Width::new(128), 9u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6131,31 +6142,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 22, Width::new(1));
             let v14 = b.konst(Width::new(128), 10u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6173,31 +6185,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 21, Width::new(1));
             let v14 = b.konst(Width::new(128), 11u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6215,31 +6228,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 20, Width::new(1));
             let v14 = b.konst(Width::new(128), 12u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6257,31 +6271,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 19, Width::new(1));
             let v14 = b.konst(Width::new(128), 13u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6299,31 +6314,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 18, Width::new(1));
             let v14 = b.konst(Width::new(128), 14u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6341,31 +6357,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 17, Width::new(1));
             let v14 = b.konst(Width::new(128), 15u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6383,31 +6400,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 16, Width::new(1));
             let v14 = b.konst(Width::new(128), 16u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6425,31 +6443,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 15, Width::new(1));
             let v14 = b.konst(Width::new(128), 17u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6467,31 +6486,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 14, Width::new(1));
             let v14 = b.konst(Width::new(128), 18u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6509,31 +6529,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 13, Width::new(1));
             let v14 = b.konst(Width::new(128), 19u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6551,31 +6572,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 12, Width::new(1));
             let v14 = b.konst(Width::new(128), 20u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6593,31 +6615,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 11, Width::new(1));
             let v14 = b.konst(Width::new(128), 21u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6635,31 +6658,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 10, Width::new(1));
             let v14 = b.konst(Width::new(128), 22u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6677,31 +6701,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 9, Width::new(1));
             let v14 = b.konst(Width::new(128), 23u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6719,31 +6744,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 8, Width::new(1));
             let v14 = b.konst(Width::new(128), 24u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6761,31 +6787,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 7, Width::new(1));
             let v14 = b.konst(Width::new(128), 25u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6803,31 +6830,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 6, Width::new(1));
             let v14 = b.konst(Width::new(128), 26u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6845,31 +6873,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 5, Width::new(1));
             let v14 = b.konst(Width::new(128), 27u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6887,31 +6916,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 4, Width::new(1));
             let v14 = b.konst(Width::new(128), 28u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6929,31 +6959,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 3, Width::new(1));
             let v14 = b.konst(Width::new(128), 29u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -6971,31 +7002,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 2, Width::new(1));
             let v14 = b.konst(Width::new(128), 30u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -7013,31 +7045,32 @@ pub(super) fn LSL_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v11 = if s5 { v10 } else { v9 };
             let v13 = b.extract(v11, 1, Width::new(1));
             let v14 = b.konst(Width::new(128), 31u128);
-            let v15 = b.bin(BinOp::Shl, v11, v14);
-            let s16: bool = s3 == (15i128);
-            let v17 = b.extract(v15, 1, Width::new(31));
-            let v18 = b.konst(Width::new(1), 0x0);
-            let v19 = b.concat(v17, v18);
-            if s16 {
-                st.branch(b, Target::Dynamic(v19), Kind::Jump, None);
+            let v15 = b.extract(v14, 0, Width::new(32));
+            let v16 = b.bin(BinOp::Shl, v11, v15);
+            let s17: bool = s3 == (15i128);
+            let v18 = b.extract(v16, 1, Width::new(31));
+            let v19 = b.konst(Width::new(1), 0x0);
+            let v20 = b.concat(v18, v19);
+            if s17 {
+                st.branch(b, Target::Dynamic(v20), Kind::Jump, None);
             }
-            let s20: bool = !s16;
-            if s20 {
-                st.r_set(b, s3 as u32, v15, None);
+            let s21: bool = !s17;
+            if s21 {
+                st.r_set(b, s3 as u32, v16, None);
             }
-            let v21 = b.extract(v15, 31, Width::new(1));
-            if s20 {
-                st.set(b, regs::N, v21, None);
+            let v22 = b.extract(v16, 31, Width::new(1));
+            if s21 {
+                st.set(b, regs::N, v22, None);
             }
-            let v22 = b.konst(Width::new(32), 0x0);
-            let v23 = b.cmp(CmpOp::Eq, v15, v22);
-            let v25 = b.konst(Width::new(1), 0x1);
-            let v26 = b.konst(Width::new(1), 0x0);
-            let v27 = b.select(v23, v25, v26);
-            if s20 {
-                st.set(b, regs::Z, v27, None);
+            let v23 = b.konst(Width::new(32), 0x0);
+            let v24 = b.cmp(CmpOp::Eq, v16, v23);
+            let v26 = b.konst(Width::new(1), 0x1);
+            let v27 = b.konst(Width::new(1), 0x0);
+            let v28 = b.select(v24, v26, v27);
+            if s21 {
+                st.set(b, regs::Z, v28, None);
             }
-            if s20 {
+            if s21 {
                 st.set(b, regs::C, v13, None);
             }
             Ok(())
@@ -7087,19 +7120,20 @@ pub(super) fn LSL_r_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v35 = b.extract(v34, 0, Width::new(1));
     let v38 = b.konst(Width::new(1), 0x0);
     let v39 = b.select(v30, v35, v38);
-    let v40 = b.bin(BinOp::Shl, v21, v14);
-    let v41 = b.select(v24, v22, v39);
-    let v42 = b.select(v24, v21, v40);
-    st.r_set(b, s3 as u32, v42, None);
-    let v43 = b.extract(v42, 31, Width::new(1));
-    st.set(b, regs::N, v43, None);
-    let v44 = b.konst(Width::new(32), 0x0);
-    let v45 = b.cmp(CmpOp::Eq, v42, v44);
-    let v47 = b.konst(Width::new(1), 0x1);
-    let v48 = b.konst(Width::new(1), 0x0);
-    let v49 = b.select(v45, v47, v48);
-    st.set(b, regs::Z, v49, None);
-    st.set(b, regs::C, v41, None);
+    let v40 = b.extract(v14, 0, Width::new(32));
+    let v41 = b.bin(BinOp::Shl, v21, v40);
+    let v42 = b.select(v24, v22, v39);
+    let v43 = b.select(v24, v21, v41);
+    st.r_set(b, s3 as u32, v43, None);
+    let v44 = b.extract(v43, 31, Width::new(1));
+    st.set(b, regs::N, v44, None);
+    let v45 = b.konst(Width::new(32), 0x0);
+    let v46 = b.cmp(CmpOp::Eq, v43, v45);
+    let v48 = b.konst(Width::new(1), 0x1);
+    let v49 = b.konst(Width::new(1), 0x0);
+    let v50 = b.select(v46, v48, v49);
+    st.set(b, regs::Z, v50, None);
+    st.set(b, regs::C, v42, None);
     Ok(())
 }
 
@@ -7136,34 +7170,35 @@ pub(super) fn LSR_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v30 = b.konst(Width::new(1), 0x0);
     let v31 = if s22 { v27 } else { v30 };
     let v32 = b.konst(Width::new(128), (s9) as u128);
-    let v33 = b.bin(BinOp::LShr, v16, v32);
-    let v34 = if s18 { v17 } else { v31 };
-    let v35 = if s18 { v16 } else { v33 };
-    let s36: bool = s4 == (15i128);
-    let v37 = b.extract(v35, 1, Width::new(31));
-    let v38 = b.konst(Width::new(1), 0x0);
-    let v39 = b.concat(v37, v38);
-    if s36 {
-        st.branch(b, Target::Dynamic(v39), Kind::Jump, None);
+    let v33 = b.extract(v32, 0, Width::new(32));
+    let v34 = b.bin(BinOp::LShr, v16, v33);
+    let v35 = if s18 { v17 } else { v31 };
+    let v36 = if s18 { v16 } else { v34 };
+    let s37: bool = s4 == (15i128);
+    let v38 = b.extract(v36, 1, Width::new(31));
+    let v39 = b.konst(Width::new(1), 0x0);
+    let v40 = b.concat(v38, v39);
+    if s37 {
+        st.branch(b, Target::Dynamic(v40), Kind::Jump, None);
     }
-    let s40: bool = !s36;
-    if s40 {
-        st.r_set(b, s4 as u32, v35, None);
+    let s41: bool = !s37;
+    if s41 {
+        st.r_set(b, s4 as u32, v36, None);
     }
-    let v41 = b.extract(v35, 31, Width::new(1));
-    if s40 {
-        st.set(b, regs::N, v41, None);
+    let v42 = b.extract(v36, 31, Width::new(1));
+    if s41 {
+        st.set(b, regs::N, v42, None);
     }
-    let v42 = b.konst(Width::new(32), 0x0);
-    let v43 = b.cmp(CmpOp::Eq, v35, v42);
-    let v45 = b.konst(Width::new(1), 0x1);
-    let v46 = b.konst(Width::new(1), 0x0);
-    let v47 = b.select(v43, v45, v46);
-    if s40 {
-        st.set(b, regs::Z, v47, None);
+    let v43 = b.konst(Width::new(32), 0x0);
+    let v44 = b.cmp(CmpOp::Eq, v36, v43);
+    let v46 = b.konst(Width::new(1), 0x1);
+    let v47 = b.konst(Width::new(1), 0x0);
+    let v48 = b.select(v44, v46, v47);
+    if s41 {
+        st.set(b, regs::Z, v48, None);
     }
-    if s40 {
-        st.set(b, regs::C, v34, None);
+    if s41 {
+        st.set(b, regs::C, v35, None);
     }
     Ok(())
 }
@@ -7209,19 +7244,20 @@ pub(super) fn LSR_r_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v35 = b.extract(v34, 0, Width::new(1));
     let v38 = b.konst(Width::new(1), 0x0);
     let v39 = b.select(v30, v35, v38);
-    let v40 = b.bin(BinOp::LShr, v21, v14);
-    let v41 = b.select(v24, v22, v39);
-    let v42 = b.select(v24, v21, v40);
-    st.r_set(b, s3 as u32, v42, None);
-    let v43 = b.extract(v42, 31, Width::new(1));
-    st.set(b, regs::N, v43, None);
-    let v44 = b.konst(Width::new(32), 0x0);
-    let v45 = b.cmp(CmpOp::Eq, v42, v44);
-    let v47 = b.konst(Width::new(1), 0x1);
-    let v48 = b.konst(Width::new(1), 0x0);
-    let v49 = b.select(v45, v47, v48);
-    st.set(b, regs::Z, v49, None);
-    st.set(b, regs::C, v41, None);
+    let v40 = b.extract(v14, 0, Width::new(32));
+    let v41 = b.bin(BinOp::LShr, v21, v40);
+    let v42 = b.select(v24, v22, v39);
+    let v43 = b.select(v24, v21, v41);
+    st.r_set(b, s3 as u32, v43, None);
+    let v44 = b.extract(v43, 31, Width::new(1));
+    st.set(b, regs::N, v44, None);
+    let v45 = b.konst(Width::new(32), 0x0);
+    let v46 = b.cmp(CmpOp::Eq, v43, v45);
+    let v48 = b.konst(Width::new(1), 0x1);
+    let v49 = b.konst(Width::new(1), 0x0);
+    let v50 = b.select(v46, v48, v49);
+    st.set(b, regs::Z, v50, None);
+    st.set(b, regs::C, v42, None);
     Ok(())
 }
 
@@ -7249,7 +7285,7 @@ pub(super) fn MOV_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     if s7 {
         st.r_set(b, s3 as u32, v8, None);
     }
-    let s9: u128 = (s2 >> 31) & 0x1;
+    let s9: u128 = (w >> 31) & 0x1;
     let v10 = b.konst(Width::new(1), s9);
     if s7 {
         st.set(b, regs::N, v10, None);
@@ -7492,24 +7528,26 @@ pub(super) fn MOV_rr_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
             let v32 = b.cmp(CmpOp::Eq, v22, v31);
             let v35 = b.konst(Width::new(128), 31u128);
             let v36 = b.bin(BinOp::And, v22, v35);
-            let v37 = b.bin(BinOp::LShr, v29, v36);
-            let v38 = b.konst(Width::new(128), 32u128);
-            let v39 = b.bin(BinOp::Sub, v38, v36);
-            let v40 = b.bin(BinOp::Shl, v29, v39);
-            let v41 = b.bin(BinOp::Or, v37, v40);
-            let v42 = b.extract(v41, 31, Width::new(1));
-            let v43 = b.select(v32, v30, v42);
-            let v44 = b.select(v32, v29, v41);
-            st.r_set(b, s3 as u32, v44, None);
-            let v45 = b.extract(v44, 31, Width::new(1));
-            st.set(b, regs::N, v45, None);
-            let v46 = b.konst(Width::new(32), 0x0);
-            let v47 = b.cmp(CmpOp::Eq, v44, v46);
-            let v49 = b.konst(Width::new(1), 0x1);
-            let v50 = b.konst(Width::new(1), 0x0);
-            let v51 = b.select(v47, v49, v50);
-            st.set(b, regs::Z, v51, None);
-            st.set(b, regs::C, v43, None);
+            let v37 = b.extract(v36, 0, Width::new(32));
+            let v38 = b.bin(BinOp::LShr, v29, v37);
+            let v39 = b.konst(Width::new(128), 32u128);
+            let v40 = b.bin(BinOp::Sub, v39, v36);
+            let v41 = b.extract(v40, 0, Width::new(32));
+            let v42 = b.bin(BinOp::Shl, v29, v41);
+            let v43 = b.bin(BinOp::Or, v38, v42);
+            let v44 = b.extract(v43, 31, Width::new(1));
+            let v45 = b.select(v32, v30, v44);
+            let v46 = b.select(v32, v29, v43);
+            st.r_set(b, s3 as u32, v46, None);
+            let v47 = b.extract(v46, 31, Width::new(1));
+            st.set(b, regs::N, v47, None);
+            let v48 = b.konst(Width::new(32), 0x0);
+            let v49 = b.cmp(CmpOp::Eq, v46, v48);
+            let v51 = b.konst(Width::new(1), 0x1);
+            let v52 = b.konst(Width::new(1), 0x0);
+            let v53 = b.select(v49, v51, v52);
+            st.set(b, regs::Z, v53, None);
+            st.set(b, regs::C, v45, None);
             Ok(())
         }
         0x00000200 => {
@@ -8411,9 +8449,8 @@ pub(super) fn PUSH_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     const ENC: Encoding = Encoding::PUSH_T1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    let s1: u128 = (w >> 8) & 0x1;
     let s2: u128 = (w >> 0) & 0xff;
-    let s3: u128 = (0x0u128 << 1) | s1;
+    let s3: u128 = (w >> 8) & 0x3;
     let s4: u128 = (s3 << 6) | 0x0u128;
     let s5: u128 = (s4 << 8) | s2;
     let s87: bool = s5 == 0x0u128;
@@ -8917,24 +8954,26 @@ pub(super) fn ROR_r_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v32 = b.cmp(CmpOp::Eq, v22, v31);
     let v35 = b.konst(Width::new(128), 31u128);
     let v36 = b.bin(BinOp::And, v22, v35);
-    let v37 = b.bin(BinOp::LShr, v29, v36);
-    let v38 = b.konst(Width::new(128), 32u128);
-    let v39 = b.bin(BinOp::Sub, v38, v36);
-    let v40 = b.bin(BinOp::Shl, v29, v39);
-    let v41 = b.bin(BinOp::Or, v37, v40);
-    let v42 = b.extract(v41, 31, Width::new(1));
-    let v43 = b.select(v32, v30, v42);
-    let v44 = b.select(v32, v29, v41);
-    st.r_set(b, s3 as u32, v44, None);
-    let v45 = b.extract(v44, 31, Width::new(1));
-    st.set(b, regs::N, v45, None);
-    let v46 = b.konst(Width::new(32), 0x0);
-    let v47 = b.cmp(CmpOp::Eq, v44, v46);
-    let v49 = b.konst(Width::new(1), 0x1);
-    let v50 = b.konst(Width::new(1), 0x0);
-    let v51 = b.select(v47, v49, v50);
-    st.set(b, regs::Z, v51, None);
-    st.set(b, regs::C, v43, None);
+    let v37 = b.extract(v36, 0, Width::new(32));
+    let v38 = b.bin(BinOp::LShr, v29, v37);
+    let v39 = b.konst(Width::new(128), 32u128);
+    let v40 = b.bin(BinOp::Sub, v39, v36);
+    let v41 = b.extract(v40, 0, Width::new(32));
+    let v42 = b.bin(BinOp::Shl, v29, v41);
+    let v43 = b.bin(BinOp::Or, v38, v42);
+    let v44 = b.extract(v43, 31, Width::new(1));
+    let v45 = b.select(v32, v30, v44);
+    let v46 = b.select(v32, v29, v43);
+    st.r_set(b, s3 as u32, v46, None);
+    let v47 = b.extract(v46, 31, Width::new(1));
+    st.set(b, regs::N, v47, None);
+    let v48 = b.konst(Width::new(32), 0x0);
+    let v49 = b.cmp(CmpOp::Eq, v46, v48);
+    let v51 = b.konst(Width::new(1), 0x1);
+    let v52 = b.konst(Width::new(1), 0x0);
+    let v53 = b.select(v49, v51, v52);
+    st.set(b, regs::Z, v53, None);
+    st.set(b, regs::C, v45, None);
     Ok(())
 }
 

@@ -11,6 +11,76 @@ use crate::regs::{self, Bank, Mode};
 /// condition fails: the instruction does nothing and costs 1S.
 pub const COND_FAIL: u32 = 0x434f_4e44;
 
+/// The slow-path code of a guard that leaves when FPSCR's vector mode
+/// (LEN and STRIDE) is not the one the block was lifted for: the runtime
+/// lifts the block again for the mode it finds, or stops with a report.
+pub const VFP_VECTOR: u32 = 0x5646_5056;
+
+/// The FPSCR short-vector mode a block is lifted for: `len` elements
+/// (FPSCR.LEN + 1) `stride` registers apart (1, or 2 for STRIDE 11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VecMode {
+    /// The vector length, 1 to 8.
+    pub len: u32,
+    /// The stride, 1 or 2.
+    pub stride: u32,
+}
+
+impl VecMode {
+    /// Scalar operation (LEN and STRIDE zero).
+    pub const SCALAR: VecMode = VecMode { len: 1, stride: 1 };
+
+    /// The mode of FPSCR value `fpscr`; `None` for the reserved STRIDE
+    /// values 01 and 10.
+    pub fn of(fpscr: u32) -> Option<VecMode> {
+        let stride = match fpscr >> 20 & 3 {
+            0 => 1,
+            3 => 2,
+            _ => return None,
+        };
+        Some(VecMode {
+            len: (fpscr >> 16 & 7) + 1,
+            stride,
+        })
+    }
+
+    /// FPSCR's LEN and STRIDE bits for this mode.
+    pub fn bits(self) -> u32 {
+        (self.len - 1) << 16 | if self.stride == 2 { 3 << 20 } else { 0 }
+    }
+}
+
+/// A floating-point function of the VFP cut (see [`super::vfp`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VfpOp {
+    /// `FPAdd`.
+    Add,
+    /// `FPSub`.
+    Sub,
+    /// `FPMul`.
+    Mul,
+    /// `FPDiv`.
+    Div,
+    /// `FPSqrt`.
+    Sqrt,
+    /// `FPCompare`, signaling (VCMPE) or quiet: NZCV as four bits.
+    Compare(bool),
+    /// `FPConvert` to a format of this many bits.
+    Convert(u32),
+    /// `FPToFixed` to a 32-bit integer, rounding toward zero or by FPSCR.
+    ToInt {
+        /// The integer is signed.
+        signed: bool,
+        /// Round toward zero (else by FPSCR.RMode).
+        zero: bool,
+    },
+    /// `FixedToFP` from a 32-bit integer, rounding by FPSCR.RMode.
+    FromInt {
+        /// The integer is signed.
+        signed: bool,
+    },
+}
+
 /// Where a branch goes.
 #[derive(Clone, Copy, Debug)]
 pub enum Target {
@@ -63,6 +133,12 @@ pub struct St {
     v5: bool,
     /// The CPU has the ARMv6 rules (the GE and E bits).
     v6: bool,
+    /// The FPSCR vector mode the instruction is lifted for.
+    vec: VecMode,
+    /// The instruction depends on the vector mode.
+    vec_used: bool,
+    /// The vector mode makes the instruction UNPREDICTABLE.
+    vec_bad: bool,
 }
 
 impl St {
@@ -82,7 +158,22 @@ impl St {
             sync: false,
             v5: matches!(profile, Profile::V5te | Profile::V6k),
             v6: profile == Profile::V6k,
+            vec: VecMode::SCALAR,
+            vec_used: false,
+            vec_bad: false,
         }
+    }
+
+    /// The same state, lifting for the FPSCR vector mode `vec`.
+    pub fn with_vec(mut self, vec: VecMode) -> St {
+        self.vec = vec;
+        self
+    }
+
+    /// Whether the instruction depends on FPSCR's vector mode, and whether
+    /// that mode makes it UNPREDICTABLE.
+    pub fn vec_dependence(&self) -> (bool, bool) {
+        (self.vec_used, self.vec_bad)
     }
 
     fn len(&self) -> u64 {
@@ -545,6 +636,138 @@ impl St {
         let one = b.konst(Width::W1, 1);
         let g = g.unwrap_or(one);
         b.intrinsic(name, &[g], None);
+    }
+
+    /// VFP single register `n` (0 to 31), half of double register `n / 2`.
+    /// A template may compute a read past S31 (D31) on a path a static
+    /// condition then discards; it reads as 0.
+    pub fn s_read(&mut self, b: &mut Builder, n: u32) -> Value {
+        if n >= 32 {
+            return b.konst(Width::W32, 0);
+        }
+        let d = self.d_read(b, n / 2);
+        b.extract(d, 32 * (n % 2), Width::W32)
+    }
+
+    /// Writes VFP single register `n`.
+    pub fn s_set(&mut self, b: &mut Builder, n: u32, v: Value, g: Option<Value>) {
+        let d = self.get(b, regs::d(n / 2));
+        let other = b.extract(d, 32 * (1 - n % 2), Width::W32);
+        let new = if n.is_multiple_of(2) {
+            b.concat(other, v)
+        } else {
+            b.concat(v, other)
+        };
+        self.set(b, regs::d(n / 2), new, g);
+    }
+
+    /// VFP double register `n` (0 to 31; past D31 as [`St::s_read`]).
+    pub fn d_read(&mut self, b: &mut Builder, n: u32) -> Value {
+        if n >= 32 {
+            return b.konst(Width::W64, 0);
+        }
+        self.get(b, regs::d(n))
+    }
+
+    /// Writes VFP double register `n`.
+    pub fn d_set(&mut self, b: &mut Builder, n: u32, v: Value, g: Option<Value>) {
+        self.set(b, regs::d(n), v, g);
+    }
+
+    /// FPSCR.
+    pub fn fpscr(&mut self, b: &mut Builder) -> Value {
+        let c = self.get(b, regs::FPSCR_CTRL);
+        let s = self.get(b, regs::FPSCR_STAT);
+        b.or(c, s)
+    }
+
+    /// VMSR FPSCR: the mode and status bits of `v`; the others read as
+    /// zero.
+    pub fn set_fpscr(&mut self, b: &mut Builder, v: Value, g: Option<Value>) {
+        let k = b.konst(Width::W32, u128::from(regs::FPSCR_CTRL_MASK));
+        let c = b.and(v, k);
+        self.set(b, regs::FPSCR_CTRL, c, g);
+        let k = b.konst(Width::W32, u128::from(regs::FPSCR_STAT_MASK));
+        let s = b.and(v, k);
+        self.set(b, regs::FPSCR_STAT, s, g);
+    }
+
+    /// FPEXC, by the runtime's `arm.fpexc_read` hook.
+    pub fn fpexc(&mut self, b: &mut Builder) -> Value {
+        b.intrinsic("arm.fpexc_read", &[], Some(Width::W32))
+    }
+
+    /// VMSR FPEXC, by the runtime's `arm.fpexc_write` hook (called with 1
+    /// when the instruction runs); the block ends at a sync point.
+    pub fn set_fpexc(&mut self, b: &mut Builder, v: Value, g: Option<Value>) {
+        let one = b.konst(Width::W1, 1);
+        let g = g.unwrap_or(one);
+        b.intrinsic("arm.fpexc_write", &[v, g], None);
+        self.sync = true;
+    }
+
+    /// The number of elements of a short-vector operation whose destination
+    /// is register `d` of `esize` bits: 1 in bank 0 (S0 to S7, D0 to D3),
+    /// else the lift-time vector mode's length, which the instruction then
+    /// depends on.
+    pub fn vec_len(&mut self, d: u32, esize: u32) -> i128 {
+        let bank = if esize == 64 { 4 } else { 8 };
+        if d < bank {
+            return 1;
+        }
+        self.vec_used = true;
+        if self.vec.len * self.vec.stride > bank {
+            self.vec_bad = true;
+        }
+        i128::from(self.vec.len)
+    }
+
+    /// The register of element `i` of a short-vector operand whose first
+    /// register is `r`: `r` stepped by the stride within its bank, or `r`
+    /// itself when `scalar_bank0` and `r` is in bank 0 (the second operand
+    /// of a mixed operation).
+    pub fn vec_reg(&mut self, r: u32, i: u32, esize: u32, scalar_bank0: bool) -> i128 {
+        let bank = if esize == 64 { 4 } else { 8 };
+        if scalar_bank0 && r < bank {
+            return i128::from(r);
+        }
+        let base = r & !(bank - 1);
+        i128::from(base + (r - base + i * self.vec.stride) % bank)
+    }
+
+    /// Runs the floating-point function `op` on `args` (values of `w` bits)
+    /// for the FPSCR value `fpscr`, raising its cumulative bits into FPSCR
+    /// when `g` is 1 (always without `g`).
+    pub fn vfp(
+        &mut self,
+        b: &mut Builder,
+        op: VfpOp,
+        w: u32,
+        args: &[Value],
+        fpscr: Value,
+        g: Option<Value>,
+    ) -> Value {
+        use super::vfp::{Mode, Vfp};
+        let m = Mode::of(b, fpscr);
+        let f = Vfp::new(w);
+        let (r, flags) = match op {
+            VfpOp::Add => f.add(b, args[0], args[1], false, m),
+            VfpOp::Sub => f.add(b, args[0], args[1], true, m),
+            VfpOp::Mul => f.mul(b, args[0], args[1], m),
+            VfpOp::Div => f.div(b, args[0], args[1], m),
+            VfpOp::Sqrt => f.sqrt(b, args[0], m),
+            VfpOp::Compare(signal) => f.compare(b, args[0], args[1], signal, m),
+            VfpOp::Convert(to) => f.convert(b, args[0], &Vfp::new(to), m),
+            VfpOp::ToInt { signed, zero } => {
+                let m = if zero { m.toward_zero(b) } else { m };
+                f.to_int(b, args[0], signed, m)
+            }
+            VfpOp::FromInt { signed } => f.from_int(b, args[0], signed, m),
+        };
+        let old = self.get(b, regs::FPSCR_STAT);
+        let new = b.or(old, flags);
+        self.set(b, regs::FPSCR_STAT, new, g);
+        r
     }
 
     /// Ends the block at a sync point after the instruction.

@@ -73,6 +73,65 @@ pub fn regs() -> RegFile {
     RegFile::new("armv4t", &DECLS)
 }
 
+/// The ARMv6K register file: [`regs`] (the same slots at the same
+/// indices), then the VFP registers `d0` to `d31` (the ARM11 VFP11 has
+/// `d0` to `d15`; `s0` to `s31` are their halves, `s(2k)` the low half of
+/// `dk`) and FPSCR in two parts, like the A64 FPCR and FPSR:
+/// `fpscr_ctrl` (the mode: LEN, STRIDE, RMode, FZ and DN) and
+/// `fpscr_stat` (NZCV and the cumulative exception bits). FPEXC is the
+/// runtime's (`arm.fpexc_read`, `arm.fpexc_write`).
+pub fn regs_v6k() -> RegFile {
+    RegFile::new("armv6k", &V6K_DECLS)
+}
+
+/// The register file of a profile's lifted code.
+pub fn regs_for(profile: crate::decode::Profile) -> RegFile {
+    match profile {
+        crate::decode::Profile::V6k => regs_v6k(),
+        _ => regs(),
+    }
+}
+
+const fn v6k_decls() -> [RegDecl; 85] {
+    const D: [&str; 32] = [
+        "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9", "d10", "d11", "d12", "d13",
+        "d14", "d15", "d16", "d17", "d18", "d19", "d20", "d21", "d22", "d23", "d24", "d25", "d26",
+        "d27", "d28", "d29", "d30", "d31",
+    ];
+    let mut out = [decl("fpscr_ctrl", Width::W32); 85];
+    let mut i = 0;
+    while i < 51 {
+        out[i] = DECLS[i];
+        i += 1;
+    }
+    while i < 83 {
+        out[i] = decl(D[i - 51], Width::W64);
+        i += 1;
+    }
+    out[84] = decl("fpscr_stat", Width::W32);
+    out
+}
+
+static V6K_DECLS: [RegDecl; 85] = v6k_decls();
+
+/// VFP double register `n` (0 to 31) of the ARMv6K file.
+pub fn d(n: u32) -> Reg {
+    assert!(n < 32, "d{n} is not a slot");
+    Reg(51 + n as u16)
+}
+
+/// FPSCR's mode part (ARMv6K file): the bits of [`FPSCR_CTRL_MASK`].
+pub const FPSCR_CTRL: Reg = Reg(83);
+/// FPSCR's status part (ARMv6K file): the bits of [`FPSCR_STAT_MASK`].
+pub const FPSCR_STAT: Reg = Reg(84);
+/// The FPSCR bits kept in [`FPSCR_CTRL`]: DN, FZ, RMode, STRIDE and LEN.
+/// The trap enables read as zero and ignore writes, as on qemu's
+/// arm11mpcore: no exception traps (see `lift::vfp`).
+pub const FPSCR_CTRL_MASK: u32 = 0x03f7_0000;
+/// The FPSCR bits kept in [`FPSCR_STAT`]: N, Z, C, V and the cumulative
+/// IDC, IXC, UFC, OFC, DZC, IOC.
+pub const FPSCR_STAT_MASK: u32 = 0xf000_009f;
+
 /// General register `n` (0 to 14) of the current mode.
 pub fn r(n: u32) -> Reg {
     assert!(n < 15, "r15 is not a slot");

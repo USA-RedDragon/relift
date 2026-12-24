@@ -4,8 +4,9 @@
 //! Input lines are hex words separated by spaces: the Thumb bit, the
 //! instruction (a Thumb BL pair as the first halfword in the low half and
 //! the second in the high half), 1 for a BL pair, the instruction address,
-//! the scratch base, the pool base, the 51 register-file slots in
-//! `regs::regs()` order, then the 64 scratch bytes and the 192 pool bytes
+//! the scratch base, the pool base, the register-file slots in
+//! `regs::regs_for(profile)` order (51, or 85 on ARMv6K with the VFP
+//! registers and FPSCR), then the 64 scratch bytes and the 192 pool bytes
 //! as one hex string each. Scratch is read-write, the pool read-only, and
 //! any other access faults.
 //!
@@ -15,13 +16,14 @@
 //! marking that access (ARMv6K LDREX and STREX); without it the monitor is
 //! clear. The argument
 //! `--v5te` lifts with the ARMv5TE tables instead of the ARMv4T ones, and
-//! `--v6k` with the ARMv6K ones.
+//! `--v6k` with the ARMv6K ones, for the FPSCR vector mode of the input
+//! state (FPEXC reads as 0x40000000, enabled).
 
 use std::cell::RefCell;
 use std::io::{BufRead, Write};
 
 use relift_cpu_arm32::decode::Profile;
-use relift_cpu_arm32::lift::{self, COND_FAIL};
+use relift_cpu_arm32::lift::{self, COND_FAIL, VecMode};
 use relift_cpu_arm32::regs;
 use relift_ir::interp::{self, Error, Fault, GuestMemory, Intrinsics, State};
 use relift_ir::{Flow, simplify};
@@ -107,7 +109,8 @@ impl Intrinsics for Shared<'_> {
                 }
                 Ok(0)
             }
-            "arm.yield" | "arm.wfe" | "arm.wfi" | "arm.sev" => Ok(0),
+            "arm.yield" | "arm.wfe" | "arm.wfi" | "arm.sev" | "arm.fpexc_write" => Ok(0),
+            "arm.fpexc_read" => Ok(0x4000_0000),
             _ => Err(Error::UnknownIntrinsic(name)),
         }
     }
@@ -132,7 +135,13 @@ fn step(
     st: &mut State,
     mem: &RefCell<Mem>,
 ) -> Result<u32, String> {
-    let l = lift::lift_for(word, pc, thumb, p).map_err(|e| e.to_string())?;
+    let vec = if p == Profile::V6k {
+        let ctrl = st.regs[regs::FPSCR_CTRL.index()] as u32;
+        VecMode::of(ctrl).ok_or("reserved FPSCR.STRIDE")?
+    } else {
+        VecMode::SCALAR
+    };
+    let l = lift::lift_vec(word, pc, thumb, p, vec).map_err(|e| e.to_string())?;
     let block = simplify(&l.block);
     let out = interp::run(&block, st, &mut Shared(mem), &mut Shared(mem))
         .map_err(|e| format!("{}: {e}", l.enc.name()))?;
@@ -145,7 +154,7 @@ fn step(
 
 fn line(p: Profile, l: &str) -> Result<String, String> {
     let t: Vec<&str> = l.split_whitespace().collect();
-    let slots = regs::regs().len();
+    let slots = regs::regs_for(p).len();
     let excl = match t.get(8 + slots).map(|f| f.strip_prefix("excl=")) {
         None => None,
         Some(Some(f)) => {
@@ -168,7 +177,7 @@ fn line(p: Profile, l: &str) -> Result<String, String> {
     });
     let mut st = State::new(slots);
     for (i, v) in t[6..6 + slots].iter().enumerate() {
-        st.regs[i] = u128::from(word(v)?);
+        st.regs[i] = u128::from(u64::from_str_radix(v, 16).map_err(|e| format!("{v}: {e}"))?);
     }
     let next = if pair {
         step(p, insn & 0xffff, pc, true, &mut st, &mem)?;

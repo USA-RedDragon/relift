@@ -2,6 +2,7 @@
 
 mod generated;
 pub mod rt;
+pub mod vfp;
 
 use std::fmt;
 
@@ -9,7 +10,7 @@ use relift_ir::{Block, Builder, Width};
 
 use crate::decode::{self, Encoding, Profile};
 use crate::regs;
-pub use rt::{Bus, COND_FAIL, St};
+pub use rt::{Bus, COND_FAIL, St, VFP_VECTOR, VecMode};
 
 /// Why an instruction did not lift.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,8 +65,23 @@ pub fn lift(word: u32, pc: u32, thumb: bool) -> Result<Lifted, LiftError> {
     lift_for(word, pc, thumb, Profile::V4t)
 }
 
-/// Lifts the A32 word or Thumb halfword `word` at `pc` on `profile`.
+/// Lifts the A32 word or Thumb halfword `word` at `pc` on `profile`, for
+/// scalar VFP operation (FPSCR.LEN and STRIDE zero).
 pub fn lift_for(word: u32, pc: u32, thumb: bool, profile: Profile) -> Result<Lifted, LiftError> {
+    lift_vec(word, pc, thumb, profile, VecMode::SCALAR)
+}
+
+/// [`lift_for`] for the FPSCR vector mode `vec`. A VFP instruction whose
+/// operation depends on the mode (a short-vector operation, ARMv6K) starts
+/// with a guard that leaves for [`VFP_VECTOR`] when FPSCR has another
+/// mode; a mode that makes it UNPREDICTABLE is refused.
+pub fn lift_vec(
+    word: u32,
+    pc: u32,
+    thumb: bool,
+    profile: Profile,
+    vec: VecMode,
+) -> Result<Lifted, LiftError> {
     let enc = if thumb {
         decode::decode_t16_for(word as u16, profile)
     } else {
@@ -73,9 +89,28 @@ pub fn lift_for(word: u32, pc: u32, thumb: bool, profile: Profile) -> Result<Lif
     }
     .ok_or(LiftError::Unallocated(word))?;
     let f = generated::template(enc, profile).ok_or(LiftError::Unsupported(enc))?;
-    let mut b = Builder::new(regs::regs(), Width::W32, u64::from(pc));
-    let mut st = St::for_profile(thumb, profile);
-    f(word, &mut b, &mut st)?;
+    let run = |guard: bool| -> Result<(Builder, St), LiftError> {
+        let mut b = Builder::new(regs::regs_for(profile), Width::W32, u64::from(pc));
+        if guard {
+            let c = b.get(regs::FPSCR_CTRL);
+            let k = b.konst(Width::W32, 0x0037_0000);
+            let mode = b.and(c, k);
+            let want = b.konst(Width::W32, u128::from(vec.bits()));
+            let other = b.cmp(relift_ir::CmpOp::Ne, mode, want);
+            b.guard(other, VFP_VECTOR);
+        }
+        let mut st = St::for_profile(thumb, profile).with_vec(vec);
+        f(word, &mut b, &mut st)?;
+        Ok((b, st))
+    };
+    let (mut b, mut st) = run(false)?;
+    let (used, bad) = st.vec_dependence();
+    if bad {
+        return Err(LiftError::Unpredictable(enc));
+    }
+    if used {
+        (b, st) = run(true)?;
+    }
     let (exit, bus) = st.finish(&mut b);
     Ok(Lifted {
         enc,

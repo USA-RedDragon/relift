@@ -42,7 +42,7 @@ struct Cpu {
 
 impl Cpu {
     fn new(mode: Mode) -> Cpu {
-        let mut st = State::new(regs::regs().len());
+        let mut st = State::new(regs::regs_v6k().len());
         st.regs[regs::M.index()] = u128::from(mode.bits());
         Cpu {
             st,
@@ -128,7 +128,7 @@ fn every_v6k_class_lifts_and_runs() {
             Err(e) => panic!("{}: {e}", enc.name()),
         }
     }
-    assert_eq!(new, 94);
+    assert_eq!(new, 120);
 }
 
 #[test]
