@@ -1,0 +1,10 @@
+# title: Atari Jaguar image: cartridge and executable formats
+# source: Jaguar Technical Reference Manual and the public ABS/COFF layouts (facts only), retrieved 2026-12-24
+# scope: The container formats. The boot ROM is not read.
+id	name	group
+rom.j64	Cartridge ROM at $800000	Formats
+rom.header	Header area marker at $400	Formats
+abs.601a	DRI ABS $601A	Formats
+abs.601b	DRI ABS $601B	Formats
+coff	COFF $0150	Formats
+raw	Raw binary with a load address	Formats

@@ -79,11 +79,15 @@ guests/gc/formats	gc	Hardware: EXI, DI, VI
 guests/gc/formats	gc	Program formats	
 guests/gc/formats	gc	Program formats	
 guests/gc/guest	gc	Gekko/Broadway instructions	
+guests/jaguar/formats	-		Atari Jaguar cartridge format reader: the guest has no spec tables or runtime yet, so no area measures it
+guests/jaguar/tools	-		command line tool over the formats crate
 guests/linux/guest	linux	A64 encodings (Cortex-A57)	
 guests/linux/guest	linux	PowerPC 750 instructions	
 guests/linux/guest	linux	x86 opcodes	
 guests/linux/guest	linux	x86-64 opcodes	
 guests/linux/thunkgen	-		generator of library thunks, a tool
+guests/lynx/formats	-		Atari Lynx cartridge format reader: the guest has no spec tables or runtime yet, so no area measures it
+guests/lynx/tools	-		command line tool over the formats crate
 guests/macos/formats	-		dyld shared cache reader: the macOS reference lists syscalls, traps and services only
 guests/macos/guest	macos	A64 encodings (Apple M2)	
 guests/macos/guest	macos	x86-64 opcodes	
@@ -104,6 +108,8 @@ guests/ngp/analyze	-		function discovery tool for lifting, no platform part
 guests/ngp/formats	ngp	Cartridge image	
 guests/ngp/guest	ngp	TLCS-900/H opcodes	
 guests/ngp/tools	-		command line tool over the formats crate
+guests/pce/formats	-		PC Engine cartridge format reader: the guest has no spec tables or runtime yet, so no area measures it
+guests/pce/tools	-		command line tool over the formats crate
 guests/ps1/guest	ps1	BIOS calls	
 guests/ps1/guest	ps1	R3000A and GTE instructions	
 guests/ps2/guest	ps2	R5900 instructions	

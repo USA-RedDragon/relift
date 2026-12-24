@@ -1,0 +1,8 @@
+# title: Atari Lynx image: the cartridge and program formats
+# source: Atari Lynx developer documentation and the public .lnx header notes (facts only), retrieved 2026-12-24
+# scope: The container formats and the loader block location. The loader block is never decrypted.
+id	name	group
+lnx.header	.lnx 64-byte header	Formats
+lyx.headerless	Headerless image	Formats
+bll.program	BLL program	Formats
+loader.block	Encrypted loader block, located only	Formats

@@ -1,0 +1,18 @@
+[package]
+name = "relift-jaguar-formats"
+description = "Atari Jaguar image format: cartridge ROM at $800000 with entry and header area, DRI ABS and COFF homebrew executables, raw binaries with a load address; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

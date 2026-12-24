@@ -1,0 +1,18 @@
+[package]
+name = "relift-pce-formats"
+description = "PC Engine / TurboGrafx-16 HuCard format: copier header, bit-reversed dumps, size and mirroring layout, the Street Fighter II mapper, SuperGrafx flag, system card size check; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

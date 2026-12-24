@@ -1,0 +1,9 @@
+# title: PC Engine HuCard image: the card formats
+# source: PC Engine development wiki and Hudson documentation (public, facts only), retrieved 2026-12-24
+# scope: The container formats and mappers. System cards are a size check only.
+id	name	group
+card.copier	512-byte copier header	Formats
+card.reversed	Bit-reversed dump	Formats
+card.banks	8 KiB bank map and mirroring	Formats
+mapper.sf2	2.5 MiB SF2 mapper	Formats
+system.supergrafx	SuperGrafx card	Formats
