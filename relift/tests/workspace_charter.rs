@@ -92,6 +92,7 @@ const STANDALONE: &[&str] = &[
     "relift-nds-tools",
     "relift-ps1",
     "relift-ps3",
+    "relift-ps3-formats",
     "relift-sms-analyze",
     "relift-sms-tools",
     "relift-switch-shaders",
@@ -632,6 +633,13 @@ const CHARTERS: &[Charter] = &[
         why: "the WebAssembly module format: binary parsing and validation over wasmparser, and the module relift lifts; reads bytes only",
         normal: &["wasmparser"],
         dev: &["serde_json"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-ps3-formats",
+        why: "the PlayStation 3 executable format: decrypted PPU ELF64 files, process and PRX parameters, import and export tables, FNIDs and embedded SPU ELFs; reads bytes only",
+        normal: &["sha1"],
+        dev: NONE,
         build: NONE,
     },
     Charter {
