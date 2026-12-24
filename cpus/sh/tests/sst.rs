@@ -245,8 +245,8 @@ fn run(c: &Case) -> Result<bool, String> {
     }
     let mut st = State::new(regs::DECLS.len());
     let i = &c.initial;
-    for n in 0..16 {
-        st.regs[n] = u128::from(i.r[n]);
+    for (slot, v) in st.regs.iter_mut().zip(i.r) {
+        *slot = u128::from(v);
     }
     let set = |st: &mut State, r: relift_ir::Reg, v: u32| st.regs[r.index()] = u128::from(v);
     set(&mut st, regs::T, i.sr & 1);
@@ -276,13 +276,10 @@ fn run(c: &Case) -> Result<bool, String> {
     }
     let f = &c.last;
     let get = |r: relift_ir::Reg| st.regs[r.index()] as u32;
-    for n in 0..16 {
-        if get(regs::r(n as u16)) != f.r[n] {
-            return Err(format!(
-                "R{n} {:#x}, want {:#x}",
-                get(regs::r(n as u16)),
-                f.r[n]
-            ));
+    for (n, want) in f.r.iter().enumerate() {
+        let got = get(regs::r(n as u16));
+        if got != *want {
+            return Err(format!("R{n} {got:#x}, want {want:#x}"));
         }
     }
     let sr = get(regs::T)
