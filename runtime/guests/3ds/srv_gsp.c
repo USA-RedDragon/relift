@@ -125,7 +125,15 @@ uint32_t ctr_gsp_reg_read(uint32_t off)
     return *reg(off - CTR_GX_REGS);
 }
 
-static uint8_t *shm(void) { return G.shm ? ctr_memblock_host(G.shm) : NULL; }
+/** @brief The shared memory's bytes, NULL when there is none or the process mapped its private copy without write access. */
+static uint8_t *shm(void)
+{
+    if (!G.shm)
+        return NULL;
+    if (G.shm->private_map && !ctr_mem_ok(G.shm->mapped, G.shm->size, true))
+        return NULL;
+    return ctr_memblock_host(G.shm);
+}
 
 static uint32_t load32(const uint8_t *p) { return rl_guest_order32(__atomic_load_n((const uint32_t *)(const void *)p, __ATOMIC_ACQUIRE)); }
 

@@ -96,7 +96,8 @@ impl Arm {
         for k in 1..4u32 {
             let b = (v >> (8 * k)) & 0xFF;
             if b != 0 {
-                self.0.push(0xE380_0000 | rd << 16 | rd << 12 | (16 - 4 * k) << 8 | b);
+                self.0
+                    .push(0xE380_0000 | rd << 16 | rd << 12 | (16 - 4 * k) << 8 | b);
             }
         }
     }
@@ -127,9 +128,24 @@ fn phys(va: u32) -> u32 {
 /// them with SetBufferSwap and exits.
 fn gsp_program() -> Vec<u8> {
     let fills: [[u32; 4]; 3] = [
-        [phys(FB_TOP) >> 3, (phys(FB_TOP) + TOP_BYTES) >> 3, 0x0000_00FF, 0x101],
-        [(phys(FB_TOP) + 100 * 720) >> 3, (phys(FB_TOP) + 200 * 720) >> 3, 0x0000_FF00, 0x101],
-        [phys(FB_BOTTOM) >> 3, (phys(FB_BOTTOM) + BOTTOM_BYTES) >> 3, 0x00FF_0000, 0x101],
+        [
+            phys(FB_TOP) >> 3,
+            (phys(FB_TOP) + TOP_BYTES) >> 3,
+            0x0000_00FF,
+            0x101,
+        ],
+        [
+            (phys(FB_TOP) + 100 * 720) >> 3,
+            (phys(FB_TOP) + 200 * 720) >> 3,
+            0x0000_FF00,
+            0x101,
+        ],
+        [
+            phys(FB_BOTTOM) >> 3,
+            (phys(FB_BOTTOM) + BOTTOM_BYTES) >> 3,
+            0x00FF_0000,
+            0x101,
+        ],
     ];
     let mut data = vec![u32::from_le_bytes(*b"srv:"), 0];
     for f in &fills {
@@ -141,13 +157,25 @@ fn gsp_program() -> Vec<u8> {
     a.mov32(1, DATA);
     a.0.push(0xEF00_002D);
     a.0.push(0xE1A0_5001);
-    a.request(5, &[0x0005_0100, u32::from_le_bytes(*b"gsp:"), u32::from_le_bytes(*b":Gpu"), 8, 0]);
+    a.request(
+        5,
+        &[
+            0x0005_0100,
+            u32::from_le_bytes(*b"gsp:"),
+            u32::from_le_bytes(*b":Gpu"),
+            8,
+            0,
+        ],
+    );
     a.0.push(0xE597_600C);
     for (k, at) in [(0u32, 0x40_0010u32), (1, 0x40_0020), (2, 0x40_0010)] {
         a.request(6, &[0x0001_0082, at, 16, 16 << 14 | 2, DATA + 8 + 16 * k]);
     }
     a.request(6, &[0x0005_0200, 0, 0, FB_TOP, FB_TOP, 720, 0x41, 0, 0]);
-    a.request(6, &[0x0005_0200, 1, 0, FB_BOTTOM, FB_BOTTOM, 720, 0x01, 0, 0]);
+    a.request(
+        6,
+        &[0x0005_0200, 1, 0, FB_BOTTOM, FB_BOTTOM, 720, 0x01, 0, 0],
+    );
     a.0.push(0xE3A0_0000);
     a.0.push(0xEF00_0003);
     a.0.push(0xEAFF_FFFE);
@@ -166,7 +194,11 @@ fn gsp_expected() -> Vec<u8> {
     for y in 0..480usize {
         for x in 0..400usize {
             let c: [u8; 3] = if y < 240 {
-                if (100..200).contains(&x) { [0, 0xFF, 0] } else { [0, 0, 0xFF] }
+                if (100..200).contains(&x) {
+                    [0, 0xFF, 0]
+                } else {
+                    [0, 0, 0xFF]
+                }
             } else if (40..360).contains(&x) {
                 [0xFF, 0, 0]
             } else {
@@ -192,7 +224,11 @@ fn a_synthetic_3dsx_fills_both_screens_through_gsp() {
     let cache = root.join("cache").display().to_string();
     let image = image.display().to_string();
     let out = tiny::relift(&project, &["--cache-dir", &cache, "import", &image]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{err}");
@@ -223,5 +259,9 @@ fn a_synthetic_3dsx_fills_both_screens_through_gsp() {
         .chunks(3)
         .zip(want.chunks(3))
         .position(|(a, b)| a != b);
-    assert_eq!(first.map(|i| (i % 400, i / 400)), None, "the first pixel that differs (x, y)");
+    assert_eq!(
+        first.map(|i| (i % 400, i / 400)),
+        None,
+        "the first pixel that differs (x, y)"
+    );
 }
