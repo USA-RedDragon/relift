@@ -236,6 +236,17 @@ fn image(size: usize, parts: &[(usize, &str)]) -> Vec<u8> {
 /// discovered instruction lifted on the default C-BIOS, runs it headless for
 /// `frames` and returns the frame log and the RAM log.
 fn run(name: &str, rom: &[u8], mapper: &str, frames: u32) -> (String, String) {
+    run_saved(name, rom, mapper, frames, None)
+}
+
+/// [`run`] with the battery image at `save` when given.
+fn run_saved(
+    name: &str,
+    rom: &[u8],
+    mapper: &str,
+    frames: u32,
+    save: Option<&std::path::Path>,
+) -> (String, String) {
     let root = tiny::scratch(&format!("e2e-msx-{name}"));
     let project = root.join("sample");
     std::fs::create_dir_all(&project).expect("the project dir is creatable");
@@ -286,9 +297,13 @@ fn run(name: &str, rom: &[u8], mapper: &str, frames: u32) -> (String, String) {
     assert!(exe.is_file(), "{stderr}");
     let log = root.join("frames.tsv");
     let ram_log = root.join("ram.tsv");
-    let out = relift_proc::command(&exe)
-        .args(["--headless", "--no-audio", "--frames"])
-        .arg(frames.to_string())
+    let mut cmd = relift_proc::command(&exe);
+    cmd.args(["--headless", "--no-audio", "--frames"])
+        .arg(frames.to_string());
+    if let Some(save) = save {
+        cmd.arg("--save").arg(save);
+    }
+    let out = cmd
         .arg("--frame-log")
         .arg(&log)
         .arg("--ram-log")
@@ -374,4 +389,89 @@ fn an_ascii8_cartridge_on_the_shipped_c_bios_matches_ares() {
     }
     let (log, ram_log) = run("ascii8", &image(0x8000, ASCII8), "ascii8", 300);
     check(&log, &ram_log, &ASCII8_ARES);
+}
+
+/// The ASCII8 SRAM cartridge (256 KiB, so the SRAM bit is 0x20; INIT 0x6100):
+/// selects the slot, maps the SRAM at 0x4000 and 0x8000, counts at 0x8000,
+/// writes through the read-only window at 0x4001, counts frames in SRAM at
+/// 0x8001 with a table at 0x8100, then stops after 16 frames. The files in
+/// `ASCII8_SRAM_SAVES` are what an unmodified openMSX 22.0 (`C-BIOS_MSX1`,
+/// `-romtype ASCII8SRAM8`) leaves after the first and the second run.
+const ASCII8_SRAM: &[(usize, &str)] = &[
+    (0x0000, "4142 0061 0000 0000 0000 0000 0000 0000"),
+    (
+        0x0100,
+        "3e012680cd2400af3210c03e003200683e203200703e203200603a00803c3200803a00403200c03e553201403a01403201c03e203200783e773205a03a05803202c03a01803c3201805f160021008119773e003200703e993210803a00803203c03a01803204c03e203200703a01803205c0fb763a10c03c3210c0fe1020c3f318fe",
+    ),
+];
+
+/// The same for ASCII16 SRAM (bit 0x10, 2 KiB mirrored, INIT 0x4100).
+const ASCII16_SRAM: &[(usize, &str)] = &[
+    (0x0000, "4142 0041 0000 0000 0000 0000 0000 0000"),
+    (
+        0x0100,
+        "3e012680cd2400af3210c03e103200703a00803c3200803e553201883a01803201c03a01883202c03a02803c3202803a02803203c0fb763a10c03c3210c0fe1020e6f318fe",
+    ),
+];
+
+/// The SHA-256 of the 8 KiB (ASCII8) and 2 KiB (ASCII16) SRAM file after
+/// the first and the second run, as unmodified openMSX 22.0 writes them.
+const ASCII8_SRAM_SAVES: [&str; 2] = [
+    "cce9a79c1c4f78b451b0d62635c3ac9b73d74178cb040f98b8fc120b079d3919",
+    "ea350dd632b44e22a9ebd16afa638ad3b9f1d31d21e0290b5cbc57071f73f3c0",
+];
+const ASCII16_SRAM_SAVES: [&str; 2] = [
+    "00333bae92f72824a18a148e906d38a205e75fd33dffa194c4faee4cb2e08f32",
+    "3dbd0beaa1cbdff518ce526c6b237963becc30d64136a5bed9101ea305a45420",
+];
+
+fn sha256(data: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Runs `rom` twice on one save path and checks the file after each run
+/// against openMSX's, and that no file exists before the first run.
+fn sram_round_trip(name: &str, rom: &[u8], mapper: &str, want: &[&str; 2], len: usize) {
+    let dir = tiny::scratch(&format!("e2e-msx-{name}-save"));
+    let save = dir.join("cart.sav");
+    assert!(!save.exists());
+    for want in want {
+        run_saved(name, rom, mapper, 300, Some(&save));
+        let got = std::fs::read(&save).expect("the run writes the save");
+        assert_eq!(got.len(), len);
+        assert_eq!(&sha256(&got), want);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_ascii8_sram_cartridge_saves_what_openmsx_saves_and_loads_it_back() {
+    if skip() {
+        return;
+    }
+    sram_round_trip(
+        "ascii8sram",
+        &image(0x40000, ASCII8_SRAM),
+        "ascii8-sram",
+        &ASCII8_SRAM_SAVES,
+        0x2000,
+    );
+}
+
+#[test]
+fn an_ascii16_sram_cartridge_saves_what_openmsx_saves_and_loads_it_back() {
+    if skip() {
+        return;
+    }
+    sram_round_trip(
+        "ascii16sram",
+        &image(0x40000, ASCII16_SRAM),
+        "ascii16-sram",
+        &ASCII16_SRAM_SAVES,
+        0x800,
+    );
 }

@@ -31,6 +31,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+static uint8_t cart_ram_read(const sms *m, uint32_t addr);
+static void cart_ram_write(sms *m, uint32_t addr, uint8_t data);
+
 #define SECOND 0x7FFFFFFFFFFFFFFFull
 #define REBASE (1ull << 20)
 
@@ -291,6 +294,8 @@ int sms_init(sms *m, const sms_config *cfg, const uint8_t *rom, size_t rom_len)
     sms_ym2413_reset(&m->fm_chip);
     clock_init(&m->clock, pal);
     plan(m);
+    m->msx.sram_read = cart_ram_read;
+    m->msx.sram_write = cart_ram_write;
     if (is_msx(m) && sms_msx_init(m, cfg->bios, cfg->bios_len, &cfg->msx) < 0)
         return -1;
     return 0;

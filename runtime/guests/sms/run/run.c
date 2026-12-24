@@ -789,7 +789,9 @@ static void release(void)
  * battery RAM; only a write to mapped cart RAM makes an image necessary. */
 static size_t battery_size(const sms *m)
 {
-    if (sms_system_tms(m->system) || (m->mapper != SMS_MAPPER_SEGA && m->mapper != SMS_MAPPER_CODEMASTERS))
+    bool msx_sram = m->system == SMS_SYSTEM_MSX1 &&
+                    (m->mapper == SMS_MAPPER_ASCII8_SRAM || m->mapper == SMS_MAPPER_ASCII16_SRAM);
+    if (sms_system_tms(m->system) ? !msx_sram : (m->mapper != SMS_MAPPER_SEGA && m->mapper != SMS_MAPPER_CODEMASTERS))
         return 0;
     return m->cart_ram_mask + 1u;
 }

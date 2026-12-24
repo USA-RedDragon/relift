@@ -81,7 +81,21 @@ impl<'a> Image<'a> {
             MapperKind::Ascii8 | MapperKind::KonamiScc => {
                 Some(bank((((half + 6) & 7) & 3) as usize)?)
             }
+            MapperKind::Ascii8Sram => {
+                let b = bank((((half + 6) & 7) & 3) as usize)?;
+                if b & ((x.size >> 13).max(1)) != 0 {
+                    return Err(());
+                }
+                Some(b)
+            }
             MapperKind::Ascii16 => Some(bank((((a >> 14) + 1) & 1) as usize)? * 2 + (half & 1)),
+            MapperKind::Ascii16Sram => {
+                let b = bank((((a >> 14) + 1) & 1) as usize)?;
+                if b & 0x10 != 0 {
+                    return Err(());
+                }
+                Some(b * 2 + (half & 1))
+            }
             MapperKind::Konami => {
                 if (2..=5).contains(&half) {
                     Some(bank((half - 2) as usize)?)
@@ -136,12 +150,17 @@ impl<'a> Image<'a> {
         }
         let half = addr >> 13;
         match self.mapper {
-            MapperKind::Ascii8 => (0x6000..=0x7FFF)
+            MapperKind::Ascii8 | MapperKind::Ascii8Sram => (0x6000..=0x7FFF)
                 .contains(&addr)
                 .then(|| MapperReg::Bank(usize::from((addr >> 11) & 3))),
             MapperKind::Ascii16 => match addr {
                 0x6000..=0x6FFF => Some(MapperReg::Bank(0)),
                 0x7000..=0xBFFF => Some(MapperReg::Bank(1)),
+                _ => None,
+            },
+            MapperKind::Ascii16Sram => match addr {
+                0x6000..=0x67FF => Some(MapperReg::Bank(0)),
+                0x7000..=0x77FF => Some(MapperReg::Bank(1)),
                 _ => None,
             },
             MapperKind::Konami => (3..=5)
@@ -281,6 +300,8 @@ impl<'a> Image<'a> {
             | MapperKind::MegaCart
             | MapperKind::Ascii8
             | MapperKind::Ascii16
+            | MapperKind::Ascii8Sram
+            | MapperKind::Ascii16Sram
             | MapperKind::Konami
             | MapperKind::KonamiScc => None,
             MapperKind::Sega => match addr {

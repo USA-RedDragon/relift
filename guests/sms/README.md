@@ -24,6 +24,22 @@ header checksum; otherwise the Sega mapper (or the Korean one when stores
 to its register are found). Tests build their input with
 `synth`; no game data is used.
 
+## MSX1 cartridges with battery SRAM
+
+`mapper = "ascii8-sram"` and `mapper = "ascii16-sram"` in `relift.toml` pick
+the ASCII8 board with 8 KiB of SRAM and the ASCII16 board with 2 KiB. No
+static check tells them from the plain ASCII boards, so `relift import`
+never guesses them. A bank register value with the SRAM bit (ASCII8: the
+bit just above the ROM's bank count, 0x20 for a 256 KiB cartridge; ASCII16:
+0x10) maps the SRAM over that window; it reads in every window and takes
+writes at 0x8000-0xBFFF only. The ASCII16 SRAM is mirrored through the 16 KiB
+window, and its registers cover 0x6000-0x67FF and 0x7000-0x77FF. The SRAM
+starts as 0xFF, is the cartridge's battery image (`<id>.sav`, or `--save
+FILE`, `--no-save`) as on the Sega mapper, loaded at start and written on
+exit when it changed. The behaviour follows the MSX.org wiki's "MegaROM
+Mappers" page and was checked against an unmodified openMSX 22.0 binary
+(`e2e_msx`).
+
 ## Building a game
 
 ```sh

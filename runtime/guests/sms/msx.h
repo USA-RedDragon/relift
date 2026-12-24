@@ -78,12 +78,17 @@ typedef struct sms_msx_cart {
     const uint8_t *rom;
     uint32_t rom_mask;
     uint32_t rom_size;
-    /** @brief SMS_MAPPER_ASCII8 to SMS_MAPPER_KONAMI_SCC, or any other mapper for the plain board. */
+    /** @brief SMS_MAPPER_ASCII8 to SMS_MAPPER_ASCII16_SRAM, or any other mapper for the plain board. */
     int mapper;
     /** @brief The plain board's first page (0 to 3). */
     uint8_t base_page;
     /** @brief Bank registers: four 8 KiB banks, or two 16 KiB banks in 0 and 1 (ASCII16). */
     uint8_t bank[4];
+    /** @brief The machine whose cart RAM is the SRAM of an SRAM board, or NULL. */
+    struct sms *sram;
+    uint32_t sram_mask;
+    /** @brief The bank register bit that maps the SRAM. */
+    uint32_t sram_bit;
 } sms_msx_cart;
 
 /** @brief What the CPU sees in one 16 KiB page. */
@@ -127,6 +132,9 @@ typedef struct sms_msx {
     uint8_t m1_wait;
     /** @brief Bumped whenever what a page shows may change: port 0xA8, a subslot register, a bank register. */
     uint32_t view_gen;
+    /** @brief The machine's bounded cart RAM accessors for the SRAM boards, set by sms_init before sms_msx_init. */
+    uint8_t (*sram_read)(const struct sms *m, uint32_t addr);
+    void (*sram_write)(struct sms *m, uint32_t addr, uint8_t data);
 } sms_msx;
 
 /** @brief Settings of the MSX machine in sms_config. */

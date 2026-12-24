@@ -3,10 +3,11 @@
  * @brief The MSX1 machine with a synthetic BIOS: primary slots and an
  * expanded slot's subslot register, the plain board's load pages, the ASCII8,
  * ASCII16, Konami and Konami SCC bank registers, the VDP interrupt on INT,
- * keyboard reads through the PPI, joystick reads through the AY and the M1
+ * the ASCII8 and ASCII16 boards with battery SRAM, keyboard reads through the PPI, joystick reads through the AY and the M1
  * wait setting.
  */
 #include "runner.h"
+
 #include "sms.h"
 
 static sms m;
@@ -259,6 +260,96 @@ TEST(msx_ascii16_bank_registers)
     CHECK_EQ(sms_slot_bank(&m, 1), 1);
     sms_write(&m, 0x5000, 7, 0);
     CHECK_EQ(sms_slot_bank(&m, 1), 1);
+}
+
+TEST(msx_ascii8_sram_maps_at_the_bit_above_the_bank_count)
+{
+    boot(SMS_MAPPER_ASCII8_SRAM, 0x20000);
+    slots(0x55);
+    CHECK_EQ(m.cart_ram_mask, 0x1FFFu);
+    CHECK_EQ(m.msx.sram_read(&m, 0), 0xFF);
+    sms_write(&m, 0x7000, 0x10, 0);
+    CHECK_EQ(sms_read(&m, 0x8000, 0), 0xFF);
+    sms_write(&m, 0x8001, 0x5A, 0);
+    sms_write(&m, 0x9FFF, 0xA5, 0);
+    CHECK_EQ(sms_read(&m, 0x8001, 0), 0x5A);
+    CHECK_EQ(m.msx.sram_read(&m, 1), 0x5A);
+    CHECK_EQ(m.msx.sram_read(&m, 0x1FFF), 0xA5);
+    CHECK(m.cart_ram_dirty);
+    CHECK_EQ(sms_read(&m, 0x0001, 0), 0x5A);
+    sms_msx_page v;
+    sms_msx_page_view(&m, 2, &v);
+    CHECK_EQ(v.unit[0], -1);
+    CHECK_EQ(v.unit[1], 0);
+    sms_write(&m, 0x7000, 0x0F, 0);
+    CHECK_EQ(sms_read(&m, 0x8001, 0), at(15, 1));
+    sms_write(&m, 0x8001, 0x11, 0);
+    CHECK_EQ(m.msx.sram_read(&m, 1), 0x5A);
+    sms_write(&m, 0x7000, 0x20, 0);
+    CHECK_EQ(sms_read(&m, 0x8001, 0), at(0x20, 1));
+}
+
+TEST(msx_ascii8_sram_is_read_only_below_0x8000_and_shared_by_all_windows)
+{
+    boot(SMS_MAPPER_ASCII8_SRAM, 0x20000);
+    slots(0x55);
+    sms_write(&m, 0x6800, 0x10, 0);
+    sms_write(&m, 0x4001, 0x77, 0);
+    sms_write(&m, 0x6001, 0x77, 0);
+    CHECK_EQ(m.msx.sram_read(&m, 1), 0xFF);
+    CHECK(!m.cart_ram_dirty);
+    CHECK_EQ(sms_read(&m, 0x6001, 0), 0xFF);
+    sms_write(&m, 0x7000, 0x10, 0);
+    sms_write(&m, 0x8002, 0x33, 0);
+    CHECK_EQ(sms_read(&m, 0x6002, 0), 0x33);
+    sms_write(&m, 0x7800, 0x10, 0);
+    sms_write(&m, 0xA003, 0x44, 0);
+    CHECK_EQ(sms_read(&m, 0x8003, 0), 0x44);
+    sms_write(&m, 0x7000, 0x00, 0);
+    sms_write(&m, 0xA004, 0x55, 0);
+    CHECK_EQ(m.msx.sram_read(&m, 4), 0x55);
+    sms_write(&m, 0x7800, 0x00, 0);
+    sms_write(&m, 0xA004, 0x66, 0);
+    CHECK_EQ(m.msx.sram_read(&m, 4), 0x55);
+}
+
+TEST(msx_ascii8_sram_bit_follows_the_rom_size)
+{
+    boot(SMS_MAPPER_ASCII8_SRAM, 0x8000);
+    CHECK_EQ(m.msx.cart[0].sram_bit, 4u);
+    boot(SMS_MAPPER_ASCII8_SRAM, 0x20000);
+    CHECK_EQ(m.msx.cart[0].sram_bit, 0x10u);
+    sms_write(&m, 0x6000, 0x20, 0);
+    slots(0x55);
+    CHECK_EQ(sms_read(&m, 0x4000, 0), at(0x20, 0));
+}
+
+TEST(msx_ascii16_sram_mirrors_2_kib_and_maps_with_bit_4)
+{
+    boot(SMS_MAPPER_ASCII16_SRAM, 0x20000);
+    slots(0x55);
+    CHECK_EQ(m.cart_ram_mask, 0x7FFu);
+    sms_write(&m, 0x7000, 0x10, 0);
+    sms_write(&m, 0x8001, 0x5A, 0);
+    sms_write(&m, 0x8802, 0xA5, 0);
+    CHECK_EQ(sms_read(&m, 0x8801, 0), 0x5A);
+    CHECK_EQ(sms_read(&m, 0xA002, 0), 0xA5);
+    CHECK_EQ(sms_read(&m, 0xBFFF, 0), 0xFF);
+    CHECK(m.cart_ram_dirty);
+    sms_write(&m, 0x6000, 0x10, 0);
+    CHECK_EQ(sms_read(&m, 0x4001, 0), 0x5A);
+    CHECK_EQ(sms_read(&m, 0x7002, 0), 0xA5);
+    sms_write(&m, 0x4003, 0x99, 0);
+    sms_write(&m, 0x7003, 0x99, 0);
+    CHECK_EQ(m.msx.sram_read(&m, 3), 0xFF);
+    sms_write(&m, 0x7000, 0x03, 0);
+    CHECK_EQ(sms_read(&m, 0x8000, 0), at(6, 0));
+    sms_write(&m, 0x8001, 0x10, 0);
+    CHECK_EQ(sms_read(&m, 0x8000, 0), at(6, 0));
+    sms_write(&m, 0x6800, 0x01, 0);
+    sms_write(&m, 0x7800, 0x01, 0);
+    sms_write(&m, 0x7000, 0x12, 0);
+    CHECK_EQ(sms_read(&m, 0x8001, 0), 0x5A);
 }
 
 TEST(msx_konami_bank_registers)

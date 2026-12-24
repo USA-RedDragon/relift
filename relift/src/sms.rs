@@ -419,6 +419,8 @@ fn project() -> Result<Project, BoxError> {
         Some("megacart") => program::Mapper::Megacart,
         Some("ascii8") => program::Mapper::Ascii8,
         Some("ascii16") => program::Mapper::Ascii16,
+        Some("ascii8-sram") => program::Mapper::Ascii8Sram,
+        Some("ascii16-sram") => program::Mapper::Ascii16Sram,
         Some("konami") => program::Mapper::Konami,
         Some("konami-scc") => program::Mapper::KonamiScc,
         _ => program::Mapper::Sega,
@@ -487,6 +489,8 @@ fn code(p: &Project) -> Result<relift_sms::code::Code, BoxError> {
         program::Mapper::Megacart => MapperKind::MegaCart,
         program::Mapper::Ascii8 => MapperKind::Ascii8,
         program::Mapper::Ascii16 => MapperKind::Ascii16,
+        program::Mapper::Ascii8Sram => MapperKind::Ascii8Sram,
+        program::Mapper::Ascii16Sram => MapperKind::Ascii16Sram,
         program::Mapper::Konami => MapperKind::Konami,
         program::Mapper::KonamiScc => MapperKind::KonamiScc,
     };

@@ -22,6 +22,12 @@ pub enum MapperKind {
     Ascii8,
     /// MSX ASCII16: two 16 KiB banks, registers at `$6000` and `$7000`.
     Ascii16,
+    /// MSX ASCII8 with 8 KiB of battery SRAM: a bank register value with the
+    /// bit above the ROM's bank count maps the SRAM.
+    Ascii8Sram,
+    /// MSX ASCII16 with 2 KiB of battery SRAM: bit 4 of a bank register
+    /// value maps the SRAM.
+    Ascii16Sram,
     /// MSX Konami without SCC: 8 KiB banks, registers at `$6000`, `$8000`
     /// and `$A000`.
     Konami,
@@ -42,6 +48,8 @@ impl MapperKind {
             MapperKind::MegaCart => "megacart",
             MapperKind::Ascii8 => "ascii8",
             MapperKind::Ascii16 => "ascii16",
+            MapperKind::Ascii8Sram => "ascii8-sram",
+            MapperKind::Ascii16Sram => "ascii16-sram",
             MapperKind::Konami => "konami",
             MapperKind::KonamiScc => "konami-scc",
         }

@@ -126,6 +126,10 @@ pub enum Mapper {
     Ascii8,
     /// MSX ASCII16: two 16 KiB banks at 0x4000 and 0x8000.
     Ascii16,
+    /// MSX ASCII8 with 8 KiB of battery SRAM.
+    Ascii8Sram,
+    /// MSX ASCII16 with 2 KiB of battery SRAM.
+    Ascii16Sram,
     /// MSX Konami: 8 KiB banks, the first fixed.
     Konami,
     /// MSX Konami SCC: four 8 KiB banks (the SCC sound is not modelled).
@@ -144,6 +148,8 @@ impl TryFrom<relift_sms_formats::MapperKind> for Mapper {
             K::MegaCart => Ok(Mapper::Megacart),
             K::Ascii8 => Ok(Mapper::Ascii8),
             K::Ascii16 => Ok(Mapper::Ascii16),
+            K::Ascii8Sram => Ok(Mapper::Ascii8Sram),
+            K::Ascii16Sram => Ok(Mapper::Ascii16Sram),
             K::Konami => Ok(Mapper::Konami),
             K::KonamiScc => Ok(Mapper::KonamiScc),
         }
@@ -738,6 +744,8 @@ pub fn program_c_with_mods(p: &Program<'_>, l: &Lifted, bundled: bool) -> String
         Mapper::Megacart => "SMS_MAPPER_MEGACART",
         Mapper::Ascii8 => "SMS_MAPPER_ASCII8",
         Mapper::Ascii16 => "SMS_MAPPER_ASCII16",
+        Mapper::Ascii8Sram => "SMS_MAPPER_ASCII8_SRAM",
+        Mapper::Ascii16Sram => "SMS_MAPPER_ASCII16_SRAM",
         Mapper::Konami => "SMS_MAPPER_KONAMI",
         Mapper::KonamiScc => "SMS_MAPPER_KONAMI_SCC",
     };

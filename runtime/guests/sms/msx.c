@@ -54,6 +54,38 @@ static uint8_t load_page(sms_msx_load load, const uint8_t *rom, size_t len)
     return load == SMS_MSX_LOAD_AUTO ? auto_page(rom, len) : (uint8_t)(load - 1);
 }
 
+static uint8_t m_sram_read(const sms_msx_cart *c, uint32_t a) { return c->sram->msx.sram_read(c->sram, a); }
+
+static void m_sram_write(sms_msx_cart *c, uint32_t a, uint8_t d) { c->sram->msx.sram_write(c->sram, a, d); }
+
+static bool sram_board(const sms_msx_cart *c)
+{
+    return c->mapper == SMS_MAPPER_ASCII8_SRAM || c->mapper == SMS_MAPPER_ASCII16_SRAM;
+}
+
+/** @brief Whether bank register r of an SRAM board maps the SRAM. */
+static bool sram_mapped(const sms_msx_cart *c, unsigned r)
+{
+    return c->sram && (c->bank[r] & c->sram_bit);
+}
+
+static void cart_sram_setup(struct sms *m)
+{
+    sms_msx_cart *c = &m->msx.cart[0];
+    if (!sram_board(c))
+        return;
+    bool a8 = c->mapper == SMS_MAPPER_ASCII8_SRAM;
+    c->sram = m;
+    c->sram_mask = a8 ? 0x1FFFu : 0x7FFu;
+    c->sram_bit = a8 ? (c->rom_mask + 1u) >> 13 : 0x10u;
+    if (!c->sram_bit)
+        c->sram_bit = 1;
+    m->cart_ram_mask = c->sram_mask;
+    for (uint32_t i = 0; i <= c->sram_mask; i++)
+        m->msx.sram_write(m, i, 0xFF);
+    m->cart_ram_dirty = false;
+}
+
 static void cart_power(sms_msx_cart *c)
 {
     static const uint8_t konami[4] = {0, 1, 0, 0}, scc[4] = {0, 1, 2, 3};
@@ -101,6 +133,7 @@ int sms_msx_init(struct sms *m, const uint8_t *bios, size_t bios_len, const sms_
         x->cart[0] = (sms_msx_cart){.rom = m->rom, .rom_mask = m->rom_mask, .rom_size = m->rom_size, .mapper = m->mapper};
         x->cart[0].base_page = load_page(cfg->load, m->rom, m->rom_size);
         cart_power(&x->cart[0]);
+        cart_sram_setup(m);
     }
     if (cfg->cart2 && cfg->cart2_len) {
         uint32_t mask;
@@ -133,6 +166,14 @@ static int32_t cart_unit(const sms_msx_cart *c, uint16_t a)
         return -1;
     unsigned half = a >> 13;
     switch (c->mapper) {
+    case SMS_MAPPER_ASCII8_SRAM:
+        if (sram_mapped(c, ((half + 6u) & 7u) & 3u))
+            return -1;
+        return c->bank[((half + 6u) & 7u) & 3u];
+    case SMS_MAPPER_ASCII16_SRAM:
+        if (sram_mapped(c, ((a >> 14) + 1u) & 1u))
+            return -1;
+        return c->bank[((a >> 14) + 1u) & 1u] * 2 + (half & 1u);
     case SMS_MAPPER_ASCII8:
     case SMS_MAPPER_KONAMI_SCC:
         return c->bank[((half + 6u) & 7u) & 3u];
@@ -151,10 +192,20 @@ static int32_t cart_unit(const sms_msx_cart *c, uint16_t a)
 
 static uint8_t cart_peek(const sms_msx_cart *c, uint16_t a)
 {
+    if (c->sram && c->rom) {
+        bool a8 = c->mapper == SMS_MAPPER_ASCII8_SRAM;
+        if (sram_mapped(c, a8 ? (((a >> 13) + 6u) & 7u) & 3u : ((a >> 14) + 1u) & 1u))
+            return m_sram_read(c, a & c->sram_mask);
+    }
     int32_t u = cart_unit(c, a);
     if (u < 0)
         return 0xFF;
     return c->rom[((uint32_t)u << 13 | (a & 0x1FFFu)) & c->rom_mask];
+}
+
+static void cart_sram_store(sms_msx_cart *c, uint16_t a, uint8_t data)
+{
+    m_sram_write(c, a & c->sram_mask, data);
 }
 
 static void cart_write(sms_msx_cart *c, uint16_t a, uint8_t data)
@@ -162,6 +213,24 @@ static void cart_write(sms_msx_cart *c, uint16_t a, uint8_t data)
     if (!c->rom)
         return;
     switch (c->mapper) {
+    case SMS_MAPPER_ASCII8_SRAM:
+        if (a >= 0x8000 && a <= 0xBFFF && sram_mapped(c, (a >> 13) - 2u)) {
+            cart_sram_store(c, a, data);
+            return;
+        }
+        if (a >= 0x6000 && a <= 0x7FFF)
+            c->bank[(a >> 11) & 3u] = data;
+        return;
+    case SMS_MAPPER_ASCII16_SRAM:
+        if (a >= 0x8000 && a <= 0xBFFF && sram_mapped(c, 1)) {
+            cart_sram_store(c, a, data);
+            return;
+        }
+        if (a >= 0x6000 && a <= 0x67FF)
+            c->bank[0] = data;
+        else if (a >= 0x7000 && a <= 0x77FF)
+            c->bank[1] = data;
+        return;
     case SMS_MAPPER_ASCII8:
         if (a >= 0x6000 && a <= 0x7FFF)
             c->bank[(a >> 11) & 3u] = data;

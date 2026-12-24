@@ -110,6 +110,18 @@ typedef enum sms_mapper {
      * not there yet: its window (0x9800-0x98FF with bank 0x3F at 0x8000) reads the ROM and ignores writes.
      */
     SMS_MAPPER_KONAMI_SCC = 8,
+    /**
+     * @brief MSX ASCII8 with 8 KiB of battery SRAM: the ASCII8 board, and a bank register value with the bit just
+     * above the ROM's bank count (0x10 for 128 KiB, 0x20 for 256 KiB) maps the SRAM at that 8 KiB window; it reads
+     * everywhere and takes writes at 0x8000-0xBFFF only.
+     */
+    SMS_MAPPER_ASCII8_SRAM = 9,
+    /**
+     * @brief MSX ASCII16 with 2 KiB of battery SRAM: the ASCII16 board with registers at 0x6000-0x67FF and
+     * 0x7000-0x77FF, and a value with bit 4 maps the SRAM (mirrored through the 16 KiB window); it reads in both
+     * windows and takes writes at 0x8000-0xBFFF only.
+     */
+    SMS_MAPPER_ASCII16_SRAM = 10,
 } sms_mapper;
 
 /** @brief Bits of an input mask: one per button, set while it is held. */
