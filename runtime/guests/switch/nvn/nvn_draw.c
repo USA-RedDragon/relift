@@ -4675,7 +4675,18 @@ static void note_last(const char *kind, module *const *mods, uint32_t n);
 static const char *last_text(void);
 static bool trace_buffer(void);
 static void trace_report(const replay *r, const char *key, uint32_t stage, uint32_t words);
-static int shader_report(replay *r, const module *m, uint32_t stage);
+static int shader_report(replay *r, const module *m, uint32_t stage, const char *what);
+/** @brief Bytes of a command's name in a fault report (command_name). */
+#define COMMAND_NAME 64u
+static void command_name(char out[COMMAND_NAME], const char *kind, bool counted);
+/**
+ * @brief How a draw or dispatch uses the GPU trace buffer: not at all, only fault headers (read when their batch has
+ * finished, see faults_note), or trace records (cleared before and reported after it, waiting for the device each time).
+ */
+typedef enum { TRACE_NONE, TRACE_FAULTS, TRACE_SYNC } trace_use;
+static trace_use trace_use_of(module *const *mods, uint32_t first, uint32_t n);
+static int faults_note(replay *r, module *const *mods, uint32_t first, uint32_t n, const char *what);
+static int faults_check_present(replay *r);
 /** @brief Bytes of the GPU trace buffer: room for a program of 16383 instructions. */
 /** @brief Words of each stage's region of the GPU trace buffer (the translator's TRACE_STAGE_WORDS). */
 #define TRACE_STAGE_WORDS (16u + 16u * 16384u)
@@ -5174,6 +5185,9 @@ static int draw_record_one(replay *r, uint32_t mode, bool indexed, uint32_t ityp
             nvn_stat_add(&nvn_trace_wide_draws, 1);
         nvn_scene_draw(r);
         count_command();
+        int faults = faults_check_present(r);
+        if (faults != RL_OK)
+            return faults;
     }
     if (!nvn_vk_range_worker() && nvn_trace_active)
         nvn_trace_begin(r, "draw");
@@ -5433,9 +5447,10 @@ static int draw_record_one(replay *r, uint32_t mode, bool indexed, uint32_t ityp
         }
     if (traced && NVN_OWNER("a GPU trace buffer"))
         return RL_PENDING;
-    if (traced && (!trace_buffer() || !nvn_vk_flush(r)))
+    trace_use use = traced ? trace_use_of(mods, 0, 5) : TRACE_NONE;
+    if (traced && (!trace_buffer() || (use == TRACE_SYNC && !nvn_vk_flush(r))))
         return nvn_vk_stop(r, "cannot make or clear the GPU trace buffer");
-    if (traced)
+    if (use == TRACE_SYNC)
         memset(d.tbuf.map, 0, 4u * trace_words);
     if (mask && !nvn_depth_snapshot(r, mask, k.depth))
         return nvn_vk_stop(r, "cannot snapshot stored depth for the depth bounds test");
@@ -5750,12 +5765,18 @@ static int draw_record_one(replay *r, uint32_t mode, bool indexed, uint32_t ityp
             nvn_gpuprof_draw("objcap", NULL, 0, 0, count, false);
         }
     }
-    if (traced) {
+    char what[COMMAND_NAME] = "";
+    if (use != TRACE_NONE)
+        command_name(what, ind ? (indexed ? "indirect indexed draw" : "indirect draw") : indexed ? "indexed draw" : "draw",
+                     !ind);
+    if (use == TRACE_SYNC) {
         if (!nvn_vk_flush(r))
             return nvn_vk_stop(r, "the host device failed the traced draw (%s)", last_text());
         for (uint32_t s = 0; s < 5; s++)
-            if (mods[s] && mods[s]->trace_words && (rc = shader_report(r, mods[s], s)) != RL_OK)
+            if (mods[s] && mods[s]->trace_words && (rc = shader_report(r, mods[s], s, what)) != RL_OK)
                 return rc;
+    } else if (use == TRACE_FAULTS && (rc = faults_note(r, mods, 0, 5, what)) != RL_OK) {
+        return rc;
     }
     if (xd.mem && (rc = nvn_xfb_draw_finish(r, &xd)) != RL_OK)
         return rc;
@@ -7180,20 +7201,166 @@ static const char *shader_fault_name(uint32_t lo, uint32_t hi)
     return "illegal instruction";
 }
 
-/** @brief Check the mandatory shader fault header before any optional trace reporting. */
-static int shader_report(replay *r, const module *m, uint32_t stage)
+/**
+ * @brief Names the draw or dispatch being recorded, for a fault report: its kind, then the present and command index
+ * that count_command gave it when it was counted (an indirect draw is not).
+ */
+static void command_name(char out[COMMAND_NAME], const char *kind, bool counted)
+{
+    if (counted)
+        snprintf(out, COMMAND_NAME, "%s, present %llu command %llu", kind, (unsigned long long)d.cmd_present,
+                 (unsigned long long)d.cmd_index);
+    else
+        snprintf(out, COMMAND_NAME, "%s", kind);
+}
+
+/**
+ * @brief Check the mandatory shader fault header before any optional trace reporting; a fault's stop names what, the
+ * draw or dispatch (command_name).
+ */
+static int shader_report(replay *r, const module *m, uint32_t stage, const char *what)
 {
     uint32_t base = stage * TRACE_STAGE_WORDS, fault[4];
     if (m->trace_words >= base + 5u) {
         if (!nvn_vk_read_bytes(fault, d.tbuf.map + 4ull * (base + 1u), sizeof fault))
             return nvn_vk_stop(r, "cannot read shader fault status for program %s", m->key);
         if (fault[0])
-            return nvn_vk_stop(r, "Maxwell %s at pc 0x%x (word 0x%08x%08x) in program %s stage %u",
-                               shader_fault_name(fault[2], fault[3]), fault[1], fault[3], fault[2], m->key, stage);
+            return nvn_vk_stop(r, "Maxwell %s at pc 0x%x (word 0x%08x%08x) in program %s stage %u (%s)",
+                               shader_fault_name(fault[2], fault[3]), fault[1], fault[3], fault[2], m->key, stage,
+                               what);
     }
     if (d.trace_on && m->trace_words > FAULT_WORDS(stage))
         trace_report(r, m->key, stage, m->trace_words);
     return RL_OK;
+}
+
+/**
+ * @brief Whether the stages first to first + n - 1 (mods[i] has stage first + i) use the GPU trace buffer, and how.
+ * Without RELIFT_NVN_GPU_TRACE every translation there records only its fault header (a trace-mode one stops the draw
+ * first), which a program writes only when an invocation faults: such work needs neither a clear before it nor a wait
+ * after it. In trace mode every traced draw and dispatch is cleared before and reported after, as before.
+ */
+static trace_use trace_use_of(module *const *mods, uint32_t first, uint32_t n)
+{
+    bool traced = false;
+    for (uint32_t i = 0; i < n; i++)
+        traced |= mods[i] && mods[i]->trace_words;
+    if (!traced)
+        return TRACE_NONE;
+    if (d.trace_on)
+        return TRACE_SYNC;
+    for (uint32_t i = 0; i < n; i++)
+        if (mods[i] && mods[i]->trace_words && mods[i]->trace_words != FAULT_WORDS(first + i))
+            return TRACE_SYNC;
+    return TRACE_FAULTS;
+}
+
+/** @brief Programs a stage's pending fault headers name at most; one more waits for the device first. */
+#define FAULT_KEYS 16u
+
+/**
+ * @brief Fault-checked work not yet known clean: for each stage, the programs whose draws or dispatches may have
+ * written its fault header (in the order first drawn), the first such command of each (command_name) and the newest
+ * batch each was recorded in (nvn_vk_fence_seq); and the present the last check was made in. The header is cleared only when the trace buffer is made, so a set flag
+ * stays set until it is read, and an entry is dropped once its batch finished with the flag still clear.
+ */
+static struct {
+    struct {
+        const char *key;
+        uint64_t seq;
+        char what[COMMAND_NAME];
+    } at[NVN_STAGES][FAULT_KEYS];
+    uint32_t n[NVN_STAGES];
+    uint64_t present;
+} pending_faults;
+
+/**
+ * @brief A stage's fault flag is set: waits for every batch (so each writer finished and the first one's pc and word
+ * are visible), then stops with the fault as shader_report does, naming every program that may have made it and, in
+ * the same order, the first command of each since it was last known clean.
+ */
+static int faults_report(replay *r, uint32_t stage)
+{
+    if (!nvn_vk_flush(r))
+        return nvn_vk_stop(r, "the host device failed fault-checked work (%s)", last_text());
+    uint32_t fault[4];
+    if (!nvn_vk_read_bytes(fault, d.tbuf.map + 4ull * (stage * TRACE_STAGE_WORDS + 1u), sizeof fault))
+        return nvn_vk_stop(r, "cannot read shader fault status for program %s", pending_faults.at[stage][0].key);
+    char keys[FAULT_KEYS * 72], whats[FAULT_KEYS * (COMMAND_NAME + 12u)];
+    size_t at = 0, wat = 0;
+    for (uint32_t i = 0; i < pending_faults.n[stage] && at < sizeof keys; i++)
+        at += (size_t)snprintf(keys + at, sizeof keys - at, "%s%s", i ? " or " : "", pending_faults.at[stage][i].key);
+    for (uint32_t i = 0; i < pending_faults.n[stage] && wat < sizeof whats; i++)
+        wat += (size_t)snprintf(whats + wat, sizeof whats - wat, "%s%s or later", i ? "; " : "",
+                                pending_faults.at[stage][i].what);
+    return nvn_vk_stop(r, "Maxwell %s at pc 0x%x (word 0x%08x%08x) in program %s stage %u (%s)",
+                       shader_fault_name(fault[2], fault[3]), fault[1], fault[3], fault[2], keys, stage, whats);
+}
+
+/**
+ * @brief Reads the fault flag of each stage with pending work (one word, no wait): a set one stops (faults_report);
+ * otherwise the entries whose batch had finished before the read are clean and dropped.
+ */
+static int faults_check(replay *r)
+{
+    uint64_t finished = nvn_vk_finished();
+    for (uint32_t s = 0; s < NVN_STAGES; s++) {
+        if (!pending_faults.n[s])
+            continue;
+        uint32_t flag;
+        if (!nvn_vk_read_bytes(&flag, d.tbuf.map + 4ull * (s * TRACE_STAGE_WORDS + 1u), sizeof flag))
+            return nvn_vk_stop(r, "cannot read shader fault status for program %s", pending_faults.at[s][0].key);
+        if (flag)
+            return faults_report(r, s);
+        uint32_t kept = 0;
+        for (uint32_t i = 0; i < pending_faults.n[s]; i++)
+            if (pending_faults.at[s][i].seq > finished)
+                pending_faults.at[s][kept++] = pending_faults.at[s][i];
+        pending_faults.n[s] = kept;
+    }
+    return RL_OK;
+}
+
+/**
+ * @brief After recording a fault-checked draw or dispatch (stages as for trace_use_of): notes its programs against the
+ * batch it is in, and what (command_name) as the first command of a program not pending yet; then checks the pending
+ * flags. A stage with FAULT_KEYS programs pending waits for the device once.
+ */
+static int faults_note(replay *r, module *const *mods, uint32_t first, uint32_t n, const char *what)
+{
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t s = first + i;
+        if (!mods[i] || !mods[i]->trace_words)
+            continue;
+        uint32_t k = 0;
+        while (k < pending_faults.n[s] && strcmp(pending_faults.at[s][k].key, mods[i]->key))
+            k++;
+        if (k == FAULT_KEYS) {
+            int rc;
+            if (!nvn_vk_flush(r))
+                return nvn_vk_stop(r, "the host device failed fault-checked work (%s)", last_text());
+            if ((rc = faults_check(r)) != RL_OK)
+                return rc;
+            if ((k = pending_faults.n[s]) == FAULT_KEYS)
+                return nvn_vk_stop(r, "fault-checked work of stage %u did not finish after a wait", s);
+        }
+        if (k == pending_faults.n[s]) {
+            pending_faults.at[s][k].key = mods[i]->key;
+            snprintf(pending_faults.at[s][k].what, sizeof pending_faults.at[s][k].what, "%s", what);
+            pending_faults.n[s]++;
+        }
+        pending_faults.at[s][k].seq = nvn_vk_fence_seq();
+    }
+    return faults_check(r);
+}
+
+/** @brief At the first draw or dispatch of a present: checks the fault-checked work still pending (faults_check). */
+static int faults_check_present(replay *r)
+{
+    if (nvn_vk_range_worker() || pending_faults.present == g.presents)
+        return RL_OK;
+    pending_faults.present = g.presents;
+    return faults_check(r);
 }
 
 /**
@@ -7676,6 +7843,9 @@ static int dispatch_from_inner(replay *r, uint32_t x, uint32_t y, uint32_t z, Vk
     nvn_scene_capturing = false;
     memset(st->ubo_patched, 0, sizeof st->ubo_patched);
     count_command();
+    int faults = faults_check_present(r);
+    if (faults != RL_OK)
+        return faults;
     if (!compute_layouts())
         return nvn_vk_stop(r, "cannot make the compute pipeline layout");
     if (!nvn_vk_range_worker() && nvn_trace_active)
@@ -7701,16 +7871,18 @@ static int dispatch_from_inner(replay *r, uint32_t x, uint32_t y, uint32_t z, Vk
         cm[NVN_STAGE_COMPUTE] = m;
         check_slots(st, cm, NVN_STAGE_COMPUTE, NVN_STAGE_COMPUTE);
     }
-    if (m->trace_words && NVN_OWNER("a GPU trace buffer"))
+    bool traced = m->trace_words != 0;
+    if (traced && NVN_OWNER("a GPU trace buffer"))
         return RL_PENDING;
-    if (m->trace_words && ((!d.trace_on && m->trace_words != FAULT_WORDS(NVN_STAGE_COMPUTE)) ||
+    if (traced && ((!d.trace_on && m->trace_words != FAULT_WORDS(NVN_STAGE_COMPUTE)) ||
                            m->trace_words > TRACE_BUF_BYTES / 4u))
         return nvn_vk_stop(r, "compute program %s is a trace-mode translation of %u trace words: run with "
                            "RELIFT_NVN_GPU_TRACE=1 (programs up to %u words)", m->key, m->trace_words,
                            TRACE_BUF_BYTES / 4u);
-    if (m->trace_words && (!trace_buffer() || !nvn_vk_flush(r)))
+    trace_use use = traced ? trace_use_of(&m, NVN_STAGE_COMPUTE, 1) : TRACE_NONE;
+    if (traced && (!trace_buffer() || (use == TRACE_SYNC && !nvn_vk_flush(r))))
         return nvn_vk_stop(r, "cannot make or clear the GPU trace buffer");
-    if (m->trace_words)
+    if (use == TRACE_SYNC)
         memset(d.tbuf.map, 0, 4u * m->trace_words);
     const nvn_control_layout cl = nvn_control_layout_of(nvn_rd("compute control header", r->mem, ctl, 8));
     const uint8_t *ctlw = nvn_rd("compute control", r->mem, ctl, cl.bytes);
@@ -7954,10 +8126,17 @@ dispatch_begin:
     nvn_vk_dispatched();
     nvn_texset_uses_recorded();
     nvn_diff_dispatch_end(r);
-    if (m->trace_words) {
+    char what[COMMAND_NAME] = "";
+    if (use != TRACE_NONE)
+        command_name(what, ibuf ? "indirect dispatch" : "dispatch", true);
+    if (use == TRACE_SYNC) {
         if (!nvn_vk_flush(r))
             return nvn_vk_stop(r, "the host device failed the traced dispatch of %s", m->key);
-        int report = shader_report(r, m, NVN_STAGE_COMPUTE);
+        int report = shader_report(r, m, NVN_STAGE_COMPUTE, what);
+        if (report != RL_OK)
+            return report;
+    } else if (use == TRACE_FAULTS) {
+        int report = faults_note(r, &m, NVN_STAGE_COMPUTE, 1, what);
         if (report != RL_OK)
             return report;
     }

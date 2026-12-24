@@ -717,6 +717,8 @@ static void maxwell_fault_report(uint64_t word, const char *expected)
     }
     CHECK(add_trace_program(dir, key, spv, sizeof spv, &rec, 1));
     const nvn_cmd cmd = { .op = NVN_CMD_DISPATCH_COMPUTE, .x = { 0, 32, 1, 1 } };
+    CHECK_EQ(nvn_draw_cmd(&r, &cmd), RL_OK);
+    CHECK(nvn_vk_flush(&r));
     CHECK_EQ(nvn_draw_cmd(&r, &cmd), RL_PENDING);
     CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
 #if defined(RL_DEBUG_STUB)
@@ -746,6 +748,271 @@ TEST(nvn_maxwell_fault_interrupt)
 TEST(nvn_maxwell_fault_stop)
 {
     maxwell_fault_report(0xeea0000080000000ull, "privileged STP.WAIT at pc 0x28 (word 0xeea0000080000000)");
+}
+
+/** @brief The fault test programs: the trap above, the same fault check never taken, and no trace buffer at all. */
+enum { FAULTING, FAULT_FREE, UNCHECKED };
+
+/** @brief One guest process and compute state for the fault tests, and how many programs they made. */
+static struct {
+    rl_ctx *c;
+    uint64_t heap;
+    nvn_gfx st;
+    replay r;
+    uint32_t programs;
+} ft;
+
+/** @brief Boots a guest in a new present with a compute control section (after T_NEED_NVN_READY). */
+static void fault_boot(void)
+{
+    ft.c = t_boot(NULL);
+    g.presents++;
+    ft.heap = t_heap(ft.c, 0x200000);
+    uint8_t *mem = t_mem();
+    nvn_gfx_init(&ft.st);
+    ft.r = (replay){ .c = ft.c, .mem = mem, .st = &ft.st };
+    uint64_t ctl = ft.heap + 0x2000;
+    ft.st.control[NVN_STAGE_COMPUTE] = ctl;
+    put_le(mem + ctl + 4, NVN_CONTROL_V1_FORMAT, 4);
+    for (uint32_t i = 0; i < 3; ++i)
+        put_le(mem + ctl + 0x748 + i * 4, 1, 4);
+}
+
+/**
+ * @brief Adds a compute program of kind and returns its code address (0 on failure); key gets its key. The
+ * fault-free one is the trap with its OpAtomicOr of 1 made an OR of 0 and its branch test inverted, so it never sets
+ * the flag and never stores a pc or word.
+ */
+static uint64_t fault_program(int kind, char key[65])
+{
+    uint8_t *mem = t_mem();
+    uint64_t code = ft.heap + 0x1000 + 0x40 * ft.programs;
+    char dir[PATH_MAX], why[256] = "";
+    if (!make_scratch(dir) || !trace_test_key(mem, code, (uint8_t)(0x60u + ft.programs++), key))
+        return 0;
+    nvn_iface_rec rec = { NVN_IFACE_TRACE, NVN_STAGE_COMPUTE * (16u + 16u * 16384u) + 16u, 0, 0 };
+    uint32_t spv[sizeof fault_spv / sizeof(uint32_t)];
+    memcpy(spv, fault_spv, sizeof spv);
+    for (size_t i = 0; kind == FAULT_FREE && i < sizeof spv / sizeof *spv; ++i) {
+        if (spv[i] == 0x700f1u)
+            spv[i + 6] = 0xeu;
+        else if (spv[i] == 0x500aau)
+            spv[i] = 0x500abu;
+    }
+    bool ok = kind == UNCHECKED ? add_trace_program(dir, key, empty_compute, sizeof empty_compute, NULL, 0)
+                                : add_trace_program(dir, key, spv, sizeof spv, &rec, 1);
+    ok = ok && nvn_module_get(key, NVN_STAGE_COMPUTE, why, sizeof why) != NULL;
+    ok = nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS) == 0 && ok;
+    return ok ? code : 0;
+}
+
+/** @brief Replays one 32-workgroup dispatch of the program at code. */
+static int fault_dispatch(uint64_t code)
+{
+    ft.st.code[NVN_STAGE_COMPUTE] = code;
+    const nvn_cmd cmd = { .op = NVN_CMD_DISPATCH_COMPUTE, .x = { 0, 32, 1, 1 } };
+    return nvn_draw_cmd(&ft.r, &cmd);
+}
+
+/** @brief Whether the log's tail holds text (always true without the debug stub's log ring). */
+static bool fault_logged(const char *text)
+{
+#if defined(RL_DEBUG_STUB)
+    char tail[16384];
+    rl_log_tail(tail, sizeof tail, 64);
+    return strstr(tail, text) != NULL;
+#else
+    (void)text;
+    return true;
+#endif
+}
+
+/** @brief Writes how a fault report names command index of the current present, a kind ("dispatch" or "draw"). */
+static void fault_command(char *out, size_t size, const char *kind, unsigned index, const char *suffix)
+{
+    snprintf(out, size, "%s, present %llu command %u%s", kind, (unsigned long long)g.presents, index, suffix);
+}
+
+TEST(nvn_fault_checked_dispatches_submit_nothing_of_their_own)
+{
+    CHECK_EQ(setenv("RELIFT_NVN_GPU_TRACE", "0", 1), 0);
+    if (!T_NEED_NVN_READY())
+        return;
+    fault_boot();
+    char key[65];
+    uint64_t code = fault_program(FAULT_FREE, key);
+    CHECK(code != 0);
+    CHECK_EQ(fault_dispatch(code), RL_OK);
+    uint64_t submitted = nvn_vk_submitted();
+    for (int i = 0; i < 8; i++)
+        CHECK_EQ(fault_dispatch(code), RL_OK);
+    CHECK_EQ(nvn_vk_submitted(), submitted);
+    CHECK(nvn_vk_flush(&ft.r));
+    CHECK_EQ(fault_dispatch(code), RL_OK);
+    CHECK(ft.c->pend.kind != RL_PEND_EXIT_PROCESS);
+}
+
+TEST(nvn_fault_checked_dispatch_reports_when_its_batch_finished)
+{
+    CHECK_EQ(setenv("RELIFT_NVN_GPU_TRACE", "0", 1), 0);
+    if (!T_NEED_NVN_READY())
+        return;
+    fault_boot();
+    char key[65], text[240], first[64];
+    uint64_t code = fault_program(FAULTING, key);
+    CHECK(code != 0);
+    CHECK_EQ(fault_dispatch(code), RL_OK);
+    CHECK(nvn_vk_flush(&ft.r));
+    CHECK_EQ(fault_dispatch(code), RL_PENDING);
+    CHECK_EQ(ft.c->pend.kind, RL_PEND_EXIT_PROCESS);
+    fault_command(first, sizeof first, "dispatch", 0, " or later");
+    snprintf(text, sizeof text, "Maxwell BPT.TRAP at pc 0x28 (word 0xe3a000abcde000c0) in program %s stage 5 (%s)", key,
+             first);
+    CHECK(fault_logged(text));
+}
+
+TEST(nvn_fault_check_at_a_new_present_names_each_unchecked_program)
+{
+    CHECK_EQ(setenv("RELIFT_NVN_GPU_TRACE", "0", 1), 0);
+    if (!T_NEED_NVN_READY())
+        return;
+    fault_boot();
+    char clean[65], faulting[65], plain[65], text[400], at_b[64], at_a[64];
+    uint64_t a = fault_program(FAULT_FREE, clean), b = fault_program(FAULTING, faulting),
+             u = fault_program(UNCHECKED, plain);
+    CHECK(a && b && u);
+    CHECK_EQ(fault_dispatch(a), RL_OK);
+    CHECK(nvn_vk_flush(&ft.r));
+    g.presents++;
+    CHECK_EQ(fault_dispatch(u), RL_OK);
+    CHECK_EQ(fault_dispatch(b), RL_OK);
+    CHECK_EQ(fault_dispatch(a), RL_OK);
+    CHECK_EQ(fault_dispatch(b), RL_OK);
+    fault_command(at_b, sizeof at_b, "dispatch", 1, " or later");
+    fault_command(at_a, sizeof at_a, "dispatch", 2, " or later");
+    CHECK(nvn_vk_flush(&ft.r));
+    CHECK_EQ(fault_dispatch(u), RL_OK);
+    g.presents++;
+    CHECK_EQ(fault_dispatch(u), RL_PENDING);
+    CHECK_EQ(ft.c->pend.kind, RL_PEND_EXIT_PROCESS);
+    snprintf(text, sizeof text,
+             "Maxwell BPT.TRAP at pc 0x28 (word 0xe3a000abcde000c0) in program %s or %s stage 5 (%s; %s)", faulting,
+             clean, at_b, at_a);
+    CHECK(fault_logged(text));
+}
+
+/** @brief A vertex program that writes gl_Position = (0, 0, 0, 1) and nothing else (SPIR-V 1.5). */
+static const uint32_t point_vert[] = {
+    0x7230203, 0x10500, 0x70000, 0x11, 0x0, 0x20011, 0x1, 0x3000e, 0x0, 0x1, 0x6000f, 0x0, 0x1, 0x6e69616d, 0x0, 0x2,
+    0x50048, 0x3, 0x0, 0xb, 0x0, 0x30047, 0x3, 0x2, 0x20013, 0x4, 0x30021, 0x5, 0x4, 0x30016, 0x6, 0x20, 0x40017, 0x7,
+    0x6, 0x4, 0x3001e, 0x3, 0x7, 0x40020, 0x8, 0x3, 0x3, 0x4003b, 0x8, 0x2, 0x3, 0x40015, 0x9, 0x20, 0x1, 0x4002b, 0x9,
+    0xa, 0x0, 0x4002b, 0x6, 0xb, 0x0, 0x4002b, 0x6, 0xc, 0x3f800000, 0x7002c, 0x7, 0xd, 0xb, 0xb, 0xb, 0xc, 0x40020,
+    0xe, 0x3, 0x7, 0x50036, 0x4, 0x1, 0x0, 0x5, 0x200f8, 0xf, 0x50041, 0xe, 0x10, 0x2, 0xa, 0x3003e, 0x10, 0xd, 0x100fd,
+    0x10038,
+};
+
+/**
+ * @brief Sets up a 3-vertex triangle draw of point_vert (a fault-only vertex translation: its trace record covers the
+ * stage-0 fault header) into an 8x8 target; false on failure.
+ */
+static bool fault_draw_setup(void)
+{
+    char dir[PATH_MAX], key[65], why[256] = "";
+    uint64_t code = ft.heap + 0x1800;
+    nvn_iface_rec rec = { NVN_IFACE_TRACE, 16u, 0, 0 };
+    if (!make_scratch(dir) || !trace_test_key(t_mem(), code, 0x5a, key))
+        return false;
+    bool added = add_trace_program(dir, key, point_vert, sizeof point_vert, &rec, 1);
+    if (nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS) != 0 || !added)
+        return false;
+    nvn_module *m = nvn_module_get(key, 0, why, sizeof why);
+    if (!m || m->trace_words != 16u)
+        return false;
+    uint64_t pool = ft.heap + 0x100, tex = ft.heap + 0x200;
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 8, .height = 8, .depth = 1, .levels = 1, .pool = pool };
+    if (!nvn_pool_make(pool, ft.heap + 0x20000, 0x20000, 0) || !nvn_tex_layout(&d) || !nvn_texture_record(tex, &d, NULL))
+        return false;
+    vimg *v = nvn_vk_image(&ft.r, tex);
+    if (!v || !v->view)
+        return false;
+    ft.st.ncolor = 1;
+    ft.st.color[0] = (rt){ .v = v, .view = v->view, .format = v->format, .layers = 1 };
+    ft.st.code[0] = code;
+    return true;
+}
+
+static const nvn_cmd fault_draw = { .op = NVN_CMD_DRAW_ARRAYS, .x = { 0, NVN_DRAW_TRIANGLES, 0, 3 } };
+
+TEST(nvn_fault_checked_draws_submit_nothing_of_their_own)
+{
+    CHECK_EQ(setenv("RELIFT_NVN_GPU_TRACE", "0", 1), 0);
+    if (!T_NEED_NVN_READY())
+        return;
+    fault_boot();
+    CHECK(fault_draw_setup());
+    CHECK_EQ(nvn_draw_cmd(&ft.r, &fault_draw), RL_OK);
+    uint64_t submitted = nvn_vk_submitted();
+    for (int i = 0; i < 8; i++)
+        CHECK_EQ(nvn_draw_cmd(&ft.r, &fault_draw), RL_OK);
+    CHECK_EQ(nvn_vk_submitted(), submitted);
+    CHECK(nvn_vk_flush(&ft.r));
+    CHECK_EQ(nvn_draw_cmd(&ft.r, &fault_draw), RL_OK);
+}
+
+TEST(nvn_fault_checked_draws_and_dispatches_together_submit_nothing_of_their_own)
+{
+    CHECK_EQ(setenv("RELIFT_NVN_GPU_TRACE", "0", 1), 0);
+    if (!T_NEED_NVN_READY())
+        return;
+    fault_boot();
+    CHECK(fault_draw_setup());
+    char key[65];
+    uint64_t code = fault_program(FAULT_FREE, key);
+    CHECK(code != 0);
+    CHECK_EQ(nvn_draw_cmd(&ft.r, &fault_draw), RL_OK);
+    CHECK_EQ(fault_dispatch(code), RL_OK);
+    uint64_t submitted = nvn_vk_submitted();
+    for (int i = 0; i < 6; i++) {
+        CHECK_EQ(nvn_draw_cmd(&ft.r, &fault_draw), RL_OK);
+        CHECK_EQ(fault_dispatch(code), RL_OK);
+    }
+    CHECK_EQ(nvn_vk_submitted(), submitted);
+}
+
+TEST(nvn_trace_mode_draw_waits_for_each_draw)
+{
+    CHECK_EQ(setenv("RELIFT_NVN_GPU_TRACE", "1", 1), 0);
+    if (!T_NEED_NVN_READY())
+        return;
+    fault_boot();
+    CHECK(fault_draw_setup());
+    CHECK_EQ(nvn_draw_cmd(&ft.r, &fault_draw), RL_OK);
+    uint64_t submitted = nvn_vk_submitted();
+    for (int i = 0; i < 4; i++)
+        CHECK_EQ(nvn_draw_cmd(&ft.r, &fault_draw), RL_OK);
+    CHECK(nvn_vk_submitted() >= submitted + 4);
+}
+
+TEST(nvn_trace_mode_dispatch_waits_and_reports_at_once)
+{
+    CHECK_EQ(setenv("RELIFT_NVN_GPU_TRACE", "1", 1), 0);
+    if (!T_NEED_NVN_READY())
+        return;
+    fault_boot();
+    char clean[65], faulting[65], text[240], at[64];
+    uint64_t a = fault_program(FAULT_FREE, clean), b = fault_program(FAULTING, faulting);
+    CHECK(a && b);
+    CHECK_EQ(fault_dispatch(a), RL_OK);
+    uint64_t submitted = nvn_vk_submitted();
+    for (int i = 0; i < 4; i++)
+        CHECK_EQ(fault_dispatch(a), RL_OK);
+    CHECK(nvn_vk_submitted() >= submitted + 4);
+    CHECK_EQ(fault_dispatch(b), RL_PENDING);
+    CHECK_EQ(ft.c->pend.kind, RL_PEND_EXIT_PROCESS);
+    fault_command(at, sizeof at, "dispatch", 5, "");
+    snprintf(text, sizeof text, "Maxwell BPT.TRAP at pc 0x28 (word 0xe3a000abcde000c0) in program %s stage 5 (%s)",
+             faulting, at);
+    CHECK(fault_logged(text));
 }
 
 static void native_trace_draw(bool traced)
