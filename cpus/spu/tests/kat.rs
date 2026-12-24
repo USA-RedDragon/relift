@@ -666,6 +666,11 @@ fn relative_and_absolute_branches() {
         (0x240, Flow::Call { ret: 0x204 })
     );
     assert_eq!(s.r(0), pref(0x204));
+    assert_eq!(
+        s.exit(ri16(0b001100110, 0x1, 126), 0x3c4, &mut NoIntrinsics),
+        (0x3c8, Flow::Jump)
+    );
+    assert_eq!(s.r(126), pref(0x3c8));
     // brasl from the last word: the link wraps to 0.
     assert_eq!(
         s.exit(ri16(0b001100010, 0x40, 9), 0x3_FFFC, &mut NoIntrinsics),

@@ -110,7 +110,10 @@ pub struct Lifted {
     pub encoding: Encoding,
 }
 
-/// Lifts the word `word` at local store address `pc`.
+/// Lifts the word `word` at local store address `pc`. A branch that sets
+/// the link register to its own next instruction (`brsl $r, .+4`, the
+/// position-independent code's read of its address) is a jump, not a
+/// call: nothing returns to it.
 ///
 /// # Errors
 ///
@@ -151,7 +154,9 @@ pub fn lift_word(word: u32, pc: u32) -> Result<Lifted, LiftError> {
                         Next::Dynamic(b.select(g, v, n))
                     }
                 };
-                let call = matches!(enc, Encoding::Brsl | Encoding::Brasl | Encoding::Bisl);
+                let reads_pc = matches!(t, Target::Const(c) if u64::from(c) == after);
+                let call =
+                    matches!(enc, Encoding::Brsl | Encoding::Brasl | Encoding::Bisl) && !reads_pc;
                 let ret = enc == Encoding::Bi && (word >> 7) & 0x7F == 0;
                 let flow = match g {
                     None if call => Flow::Call { ret: after },
