@@ -4,6 +4,7 @@
  */
 #include "services.h"
 
+/// coverage: 3ds/ipc srv::* gsp::Gpu:* gsp::Lcd:* APT:U:* APT:A:* cfg:u:* ptm:u:* ndm:u:* ac:u:* hid:USER:* fs:USER:* fs:USER:File:* fs:USER:Directory:*
 static const ctr_service *const ctr_services_list[] = {
     &ctr_srv_port,
     &ctr_srv_gsp_gpu,

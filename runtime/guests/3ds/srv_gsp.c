@@ -234,6 +234,7 @@ static void dma(uint32_t src, uint32_t dst, uint32_t size)
         rl_log(RL_LOG_WARN, "3ds", "gsp: DMA 0x%08x -> 0x%08x of %u bytes skipped: not mapped", src, dst, size);
 }
 
+/// coverage: 3ds/gpu gpuext:0x10400010 gpuext:0x10400014 gpuext:0x10400018 gpuext:0x1040001C gpuext:0x10400020 gpuext:0x10400024 gpuext:0x10400028 gpuext:0x1040002C gpuext:0x10400C00 gpuext:0x10400C04 gpuext:0x10400C08 gpuext:0x10400C0C gpuext:0x10400C10 gpuext:0x10400C18 gpuext:0x10400C20 gpuext:0x10400C24 gpuext:0x10400C28 gpuext:0x104018E0 gpuext:0x104018E8 gpuext:0x104018F0
 /** @brief A register write started the engine it controls. */
 static void started(uint32_t gx_off, uint32_t v)
 {
@@ -277,6 +278,7 @@ static void buffer_swap(uint32_t screen, const uint32_t info[7])
     *reg(base + 0x78u) = info[5];
 }
 
+/// coverage: 3ds/gpu gpuext:0x10400468 gpuext:0x1040046C gpuext:0x10400470 gpuext:0x10400478 gpuext:0x10400490 gpuext:0x10400494 gpuext:0x10400498 gpuext:0x10400568 gpuext:0x1040056C gpuext:0x10400570 gpuext:0x10400578 gpuext:0x10400590 gpuext:0x10400594 gpuext:0x10400598
 void ctr_gsp_screen_get(uint32_t screen, ctr_gsp_screen *out)
 {
     uint32_t base = screen ? 0x500u : 0x400u, b = *reg(base + 0x78u) & 1u, fmt = *reg(base + 0x70u);
@@ -527,6 +529,7 @@ static void capture_info(uint32_t *cmd)
     ctr_ipc_reply(cmd, GPU_IMPORT_CAPTURE_INFO, 9, NULL, 0);
 }
 
+/// coverage:region 3ds/ipc kind=cases prefix=gsp::Gpu:
 static int gpu_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
 {
     ctr_thread *t = ctr_self(c);
@@ -631,4 +634,5 @@ static int gpu_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
     }
 }
 
+/// coverage:end
 const ctr_service ctr_srv_gsp_gpu = { "gsp::Gpu", gpu_handle, gpu_command };

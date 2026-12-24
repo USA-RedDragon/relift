@@ -94,6 +94,7 @@ static const char *lcd_command(uint32_t id)
     }
 }
 
+/// coverage:region 3ds/ipc kind=cases prefix=gsp::Lcd:
 static int lcd_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
 {
     ctr_thread *t = ctr_self(c);
@@ -137,4 +138,5 @@ static int lcd_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
     return 0;
 }
 
+/// coverage:end
 const ctr_service ctr_srv_gsp_lcd = { "gsp::Lcd", lcd_handle, lcd_command };

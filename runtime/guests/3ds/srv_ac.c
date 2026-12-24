@@ -40,6 +40,7 @@ static int get_last_error_code(ctr_call *k) { return word(k, 0); }
 static int get_status(ctr_call *k) { return word(k, 0); }
 static int get_wifi_status(ctr_call *k) { return word(k, 0); }
 
+/// coverage: 3ds/ipc ac:u:0x0001 ac:u:0x000A ac:u:0x000B ac:u:0x000C ac:u:0x000D ac:u:0x0022 ac:u:0x0025 ac:u:0x002D
 static const ctr_cmd ac_cmds[] = {
     { 0x0001, "CreateDefaultConfig", create_default_config },
     { 0x0004, "ConnectAsync", NULL },

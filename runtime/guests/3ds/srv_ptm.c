@@ -40,6 +40,7 @@ static int get_step_history(ctr_call *k)
     return 0;
 }
 
+/// coverage:region 3ds/ipc kind=entries prefix=ptm:u:
 static const ctr_cmd ptmu_cmds[] = {
     { 0x0005, "GetAdapterState", get_adapter_state },
     { 0x0006, "GetShellState", get_shell_state },
@@ -49,6 +50,7 @@ static const ctr_cmd ptmu_cmds[] = {
     { 0x000B, "GetStepHistory", get_step_history },
     { 0x000C, "GetTotalStepCount", get_total_step_count },
 };
+/// coverage:end
 
 static const ctr_cmd sysm_cmds[] = {
     { 0x0005, "GetAdapterState", get_adapter_state },

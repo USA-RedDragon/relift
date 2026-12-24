@@ -21,6 +21,7 @@ static int get_current_state(ctr_call *k) { return word(k, 0); }
 static int query_status(ctr_call *k) { return word(k, 0); }
 static int get_default_daemons(ctr_call *k) { return word(k, 0); }
 
+/// coverage:region 3ds/ipc kind=entries prefix=ndm:u:
 static const ctr_cmd ndm_cmds[] = {
     { 0x0001, "EnterExclusiveState", ok },
     { 0x0002, "LeaveExclusiveState", ok },
@@ -38,6 +39,7 @@ static const ctr_cmd ndm_cmds[] = {
     { 0x0013, "GetDefaultDaemons", get_default_daemons },
     { 0x0015, "ClearMacFilter", ok },
 };
+/// coverage:end
 
 CTR_SERVICE_TABLE(ndm, ndm_cmds)
 

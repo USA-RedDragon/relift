@@ -101,6 +101,7 @@ static int gen_hash_console_unique(ctr_call *k)
     return ctr_reply(k, CTR_OK, 3);
 }
 
+/// coverage: 3ds/ipc cfg:u:0x0001 cfg:u:0x0002 cfg:u:0x0003 cfg:u:0x0004 cfg:u:0x0005 cfg:u:0x0006 cfg:u:0x000B
 static const ctr_cmd cfg_cmds[] = {
     { 0x0001, "GetConfigInfoBlk2", get_block },
     { 0x0002, "SecureInfoGetRegion", secure_info_get_region },

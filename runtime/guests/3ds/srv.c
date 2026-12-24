@@ -73,6 +73,7 @@ static int missing(rl_ctx *c, const char *name, const char *what)
     return 1;
 }
 
+/// coverage:region 3ds/ipc kind=cases prefix=srv::
 static int srv_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
 {
     ctr_thread *t = ctr_self(c);
@@ -148,4 +149,5 @@ static int srv_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
     }
 }
 
+/// coverage:end
 const ctr_service ctr_srv_port = { "srv:", srv_handle, srv_command };

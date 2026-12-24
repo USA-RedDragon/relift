@@ -9,11 +9,11 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 <!-- docgen:output crate=relift-coverage bin=relift-coverage args="summary" code=false -->
 | Guest | Table | Entries | Implemented | Partial | Missing | n/a | Implemented of applicable |
 |---|---|---:|---:|---:|---:|---:|---:|
-| 3ds | gpu | 871 | 0 | 0 | 871 | 0 | 0% |
-| 3ds | ipc | 1227 | 0 | 0 | 1227 | 0 | 0% |
+| 3ds | gpu | 871 | 34 | 0 | 837 | 0 | 3% |
+| 3ds | ipc | 1227 | 145 | 8 | 1074 | 0 | 11% |
 | 3ds | registers | 63 | 0 | 0 | 63 | 0 | 0% |
-| 3ds | svc | 111 | 0 | 0 | 111 | 0 | 0% |
-| **3ds** | all | **2272** | **0** | **0** | **2272** | **0** | **0%** |
+| 3ds | svc | 111 | 42 | 5 | 64 | 0 | 37% |
+| **3ds** | all | **2272** | **221** | **13** | **2038** | **0** | **9%** |
 | dreamcast | modes | 298 | 0 | 0 | 291 | 7 | 0% |
 | dreamcast | registers | 1545 | 0 | 0 | 1545 | 0 | 0% |
 | **dreamcast** | all | **1843** | **0** | **0** | **1836** | **7** | **0%** |
@@ -349,7 +349,7 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 <!-- docgen:output crate=relift-coverage bin=relift-coverage args="plan" code=false -->
 | Guest | Applicable | Implemented | Partial | Missing | Suites used / partial / not wired | Most missing (group: entries) |
 |---|---:|---:|---:|---:|---|---|
-| 3ds | 2272 | 0 | 0 | 2272 | 0 / 0 / 9 | gpu pica fragment lighting registers: 192, ipc fs:USER: 137, gpu pica geometry pipeline registers: 128 |
+| 3ds | 2272 | 221 | 13 | 2038 | 0 / 0 / 9 | gpu pica fragment lighting registers: 192, gpu pica geometry pipeline registers: 128, gpu pica texturing registers: 128 |
 | dreamcast | 1836 | 0 | 0 | 1836 | 0 / 0 / 4 | registers aica.channel: 1152, registers holly.sb.g2: 50, registers aica.common: 25 |
 | gb | 490 | 164 | 38 | 288 | 8 / 14 / 8 | modes ppu: 70, modes sgb: 34, modes serial: 29 |
 | gba | 253 | 199 | 18 | 36 | 1 / 5 / 3 | modes BIOS: 13, registers Cartridge: 9, modes Cartridge: 7 |
@@ -2252,18 +2252,18 @@ Status read from: none.
 
 Nintendo 3DS PICA200 GPU: internal registers (command-list ids) and external (ARM11-mapped) registers. Source: 3dbrew GPU/Internal Registers, https://www.3dbrew.org/wiki/GPU/Internal_Registers, and GPU/External Registers, https://www.3dbrew.org/wiki/GPU/External_Registers, raw wikitext retrieved 2026-12-07. Scope: Internal: every register id 0x000-0x2FF of the register list (pica:0xNNNN, as written in GPU command headers), named as the page names it, with the official name in parentheses when the page gives one; ids the page names GPUREG_NNNN are unknown or unused on the page and are kept, since a command list can still write them. External: every address of the Map table by physical address (gpuext:0x104xxxxx; user VA is PA + 0x0EB00000), with the memory fill (PSC0, PSC1), hotspot profiling, LCD framebuffer setup (PDC0, PDC1), transfer engine and command list blocks split into their documented registers; the GPU internal registers mirrored at 0x10401000-0x10401C00 are the pica rows, not repeated. The bit fields of each register are not rows. No 3ds guest in relift yet: every entry is missing.
 
-Status read from: none.
+Status read from: 2 `coverage:` marks.
 
-871 entries: 0 implemented, 0 partial, 871 missing, 0 n/a.
+871 entries: 34 implemented, 0 partial, 837 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
-| gpu command list (P3D) | 3 | 0 | 0 | 3 | 0 |
+| gpu command list (P3D) | 3 | 3 | 0 | 0 | 0 |
 | gpu hotspot profiling | 3 | 0 | 0 | 3 | 0 |
-| gpu lcd framebuffer setup | 66 | 0 | 0 | 66 | 0 |
+| gpu lcd framebuffer setup | 66 | 14 | 0 | 52 | 0 |
 | gpu map | 12 | 0 | 0 | 12 | 0 |
-| gpu memory fill | 8 | 0 | 0 | 8 | 0 |
-| gpu transfer engine | 11 | 0 | 0 | 11 | 0 |
+| gpu memory fill | 8 | 8 | 0 | 0 | 0 |
+| gpu transfer engine | 11 | 9 | 0 | 2 | 0 |
 | pica fragment lighting registers | 192 | 0 | 0 | 192 | 0 |
 | pica framebuffer registers | 64 | 0 | 0 | 64 | 0 |
 | pica geometry pipeline registers | 128 | 0 | 0 | 128 | 0 |
@@ -2277,20 +2277,20 @@ Status read from: none.
 
 Nintendo 3DS IPC services and commands an application can reach. Source: 3dbrew service pages (Services API, Services, ErrDisp, Filesystem services, GSP, HID, NS and APT, Config, PTM, DSP, CSND, NDM, AC, Application Manager, Camera, MIC, IR, RO, NWM, DLP, Friend, BOSS, News, HTTP, Socket, SSL, ACT, CECD, NFC, MVD, QTM, MP Services), https://www.3dbrew.org/wiki/Services_API, raw wikitext retrieved 2026-12-07. Scope: Every command of the services a retail application (or homebrew with a normal exheader) can open through srv:, with the fs:USER file and directory session interfaces: srv:, err:f, fs:USER, gsp::Gpu, gsp::Lcd, hid:USER, APT:U, cfg:u, ptm:u, dsp::DSP, csnd:SND, ndm:u, ac:u, am:app, cam:u, y2r:u, mic:u, ir:u, ir:USER, ir:rst, ldr:ro, nwm::UDS, dlp:CLNT, dlp:SRVR, dlp:FKCL, frd:u, boss:U, news:u, http:C, soc:U, ssl:C, act:u, cecd:u, nfc:u, mvd:STD, qtm:u, mp:u. id is service:0xCCCC, the command id (upper 16 bits of the command header; the parameter counts are left out because a handler keys on the command id), or service:Interface:0xCCCC for a session interface; one service:* row per service name (implemented when relift registers the name). A command id the page lists twice (header changed between firmwares) is one row with both names. hid:USER, ptm:u and APT list the commands of the shared handler, including the ones only a privileged sibling may call; APT:A and hid:SPVR get a service:* row only. nfc:u lists the 9.3.0-X command set, not the older numbering. Left out: system-only services (fs:LDR, fs:REG, cfg:s, cfg:i, cfg:nor, ns:*, APT:S commands beyond the shared table, am:sys, am:u, am:net, pm:*, ps:ps, nim:*, boss:P, boss:M, frd:a, frd:n, news:s, act:a, ac:i, cecd:s, cecd:ndm, cam:s, cam:c, cam:q, ptm:sysm, ptm:play, ptm:gets, ptm:sets, hid:QTM, hid:NFC, nfc:m, nfc:p, nfc:s, nfc:dev, soc:P, nwm:: other than UDS, mcu::*, i2c::*, gpio:*, cdc:*, pdn:*, SPI::*, pxi:*, Loader, srv:pm, qtm:s, qtm:sp, qtm:c, l2b:u, mvd's y2r2:u and l2b2:u, mp's internal ports). No 3ds guest in relift yet: every entry is missing.
 
-Status read from: none.
+Status read from: the dispatch table in `runtime/guests/3ds/lcd.c`, the dispatch table in `runtime/guests/3ds/srv.c`, the dispatch table in `runtime/guests/3ds/srv_fs.c`, the dispatch table in `runtime/guests/3ds/srv_gsp.c`, the dispatch table in `runtime/guests/3ds/srv_hid.c`, the dispatch table in `runtime/guests/3ds/srv_ndm.c`, the dispatch table in `runtime/guests/3ds/srv_ptm.c`; 6 `coverage:` marks.
 
-1227 entries: 0 implemented, 0 partial, 1227 missing, 0 n/a.
+1227 entries: 145 implemented, 8 partial, 1074 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
-| APT (APT:U, APT:A and APT:S share this table) | 95 | 0 | 0 | 95 | 0 |
-| ac:u | 65 | 0 | 0 | 65 | 0 |
+| APT (APT:U, APT:A and APT:S share this table) | 95 | 21 | 4 | 70 | 0 |
+| ac:u | 65 | 9 | 0 | 56 | 0 |
 | act:u | 35 | 0 | 0 | 35 | 0 |
 | am:app | 14 | 0 | 0 | 14 | 0 |
 | boss:U | 56 | 0 | 0 | 56 | 0 |
 | cam:u | 69 | 0 | 0 | 69 | 0 |
 | cecd:u | 23 | 0 | 0 | 23 | 0 |
-| cfg:u | 12 | 0 | 0 | 12 | 0 |
+| cfg:u | 12 | 7 | 1 | 4 | 0 |
 | csnd:SND | 13 | 0 | 0 | 13 | 0 |
 | dlp:CLNT | 21 | 0 | 0 | 21 | 0 |
 | dlp:FKCL | 18 | 0 | 0 | 18 | 0 |
@@ -2298,12 +2298,12 @@ Status read from: none.
 | dsp::DSP | 34 | 0 | 0 | 34 | 0 |
 | err:f (ErrDisp port) | 3 | 0 | 0 | 3 | 0 |
 | frd:u | 55 | 0 | 0 | 55 | 0 |
-| fs:USER | 137 | 0 | 0 | 137 | 0 |
-| fs:USER directory session | 7 | 0 | 0 | 7 | 0 |
-| fs:USER file session | 16 | 0 | 0 | 16 | 0 |
-| gsp::Gpu | 32 | 0 | 0 | 32 | 0 |
-| gsp::Lcd | 22 | 0 | 0 | 22 | 0 |
-| hid:USER (one handler for every hid service) | 25 | 0 | 0 | 25 | 0 |
+| fs:USER | 137 | 21 | 3 | 113 | 0 |
+| fs:USER directory session | 7 | 5 | 0 | 2 | 0 |
+| fs:USER file session | 16 | 10 | 0 | 6 | 0 |
+| gsp::Gpu | 32 | 24 | 0 | 8 | 0 |
+| gsp::Lcd | 22 | 10 | 0 | 12 | 0 |
+| hid:USER (one handler for every hid service) | 25 | 9 | 0 | 16 | 0 |
 | http:C | 67 | 0 | 0 | 67 | 0 |
 | ir:USER | 27 | 0 | 0 | 27 | 0 |
 | ir:rst | 10 | 0 | 0 | 10 | 0 |
@@ -2312,14 +2312,14 @@ Status read from: none.
 | mic:u | 17 | 0 | 0 | 17 | 0 |
 | mp:u | 21 | 0 | 0 | 21 | 0 |
 | mvd:STD (New 3DS) | 34 | 0 | 0 | 34 | 0 |
-| ndm:u | 24 | 0 | 0 | 24 | 0 |
+| ndm:u | 24 | 16 | 0 | 8 | 0 |
 | news:u | 2 | 0 | 0 | 2 | 0 |
 | nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later) | 34 | 0 | 0 | 34 | 0 |
 | nwm::UDS | 36 | 0 | 0 | 36 | 0 |
-| ptm:u (shared by every ptm service) | 16 | 0 | 0 | 16 | 0 |
+| ptm:u (shared by every ptm service) | 16 | 8 | 0 | 8 | 0 |
 | qtm:u (New 3DS) | 7 | 0 | 0 | 7 | 0 |
 | soc:U | 40 | 0 | 0 | 40 | 0 |
-| srv: (service manager port) | 15 | 0 | 0 | 15 | 0 |
+| srv: (service manager port) | 15 | 5 | 0 | 10 | 0 |
 | ssl:C | 33 | 0 | 0 | 33 | 0 |
 | y2r:u | 46 | 0 | 0 | 46 | 0 |
 
@@ -2343,36 +2343,36 @@ Status read from: none.
 
 Nintendo 3DS ARM11 kernel supervisor calls (SVCs). Source: 3dbrew SVC page, https://www.3dbrew.org/wiki/SVC, raw wikitext retrieved 2026-12-07. Scope: Every SVC number the page's table lists, 0x01 to 0x7D and 0xFF; numbers the table does not list (0x3F-0x46, 0x5B-0x5F, 0x6E-0x6F, 0x7E-0xFE) have no row. name is the function name of the official wrapper; group is a functional area assigned by relift from the name, followed by the firmwares the page says have the SVC (NF = NATIVE_FIRM, TF = TWL_FIRM). Debugger, process-creation and kernel-state SVCs are listed: an application's exheader SVC mask normally denies them, but homebrew can be granted them. No 3ds guest in relift yet: every entry is missing.
 
-Status read from: none.
+Status read from: 1 `coverage:` marks.
 
-111 entries: 0 implemented, 0 partial, 111 missing, 0 n/a.
+111 entries: 42 implemented, 5 partial, 64 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
-| cache (NF ARM11, NF ARM9, TF ARM11) | 3 | 0 | 0 | 3 | 0 |
+| cache (NF ARM11, NF ARM9, TF ARM11) | 3 | 3 | 0 | 0 | 0 |
 | debug output (NF ARM11) | 1 | 0 | 0 | 1 | 0 |
-| debug output (NF ARM11, NF ARM9, TF ARM11) | 3 | 0 | 0 | 3 | 0 |
+| debug output (NF ARM11, NF ARM9, TF ARM11) | 3 | 2 | 0 | 1 | 0 |
 | debugger (NF ARM11) | 14 | 0 | 0 | 14 | 0 |
 | dma (NF ARM11, NF ARM9, TF ARM11) | 4 | 0 | 0 | 4 | 0 |
 | handle and wait (NF ARM11) | 1 | 0 | 0 | 1 | 0 |
-| handle and wait (NF ARM11, NF ARM9, TF ARM11) | 4 | 0 | 0 | 4 | 0 |
-| information (NF ARM11) | 1 | 0 | 0 | 1 | 0 |
-| information (NF ARM11, NF ARM9, TF ARM11) | 4 | 0 | 0 | 4 | 0 |
+| handle and wait (NF ARM11, NF ARM9, TF ARM11) | 4 | 4 | 0 | 0 | 0 |
+| information (NF ARM11) | 1 | 0 | 1 | 0 | 0 |
+| information (NF ARM11, NF ARM9, TF ARM11) | 4 | 1 | 3 | 0 | 0 |
 | interrupt (NF ARM11, NF ARM9, TF ARM11) | 2 | 0 | 0 | 2 | 0 |
-| ipc (NF ARM11) | 15 | 0 | 0 | 15 | 0 |
+| ipc (NF ARM11) | 15 | 1 | 1 | 13 | 0 |
 | kernel state (NF ARM11) | 2 | 0 | 0 | 2 | 0 |
 | kernel state (NF ARM11, NF ARM9) | 1 | 0 | 0 | 1 | 0 |
 | kernel state (NF ARM11, NF ARM9, TF ARM11) | 1 | 0 | 0 | 1 | 0 |
 | kernel state (NF ARM11, TF ARM11) | 1 | 0 | 0 | 1 | 0 |
-| memory (NF ARM11) | 9 | 0 | 0 | 9 | 0 |
-| process (NF ARM11) | 8 | 0 | 0 | 8 | 0 |
-| process (NF ARM11, NF ARM9, TF ARM11) | 1 | 0 | 0 | 1 | 0 |
-| process (NF ARM11, TF ARM11) | 1 | 0 | 0 | 1 | 0 |
+| memory (NF ARM11) | 9 | 5 | 0 | 4 | 0 |
+| process (NF ARM11) | 8 | 2 | 0 | 6 | 0 |
+| process (NF ARM11, NF ARM9, TF ARM11) | 1 | 1 | 0 | 0 | 0 |
+| process (NF ARM11, TF ARM11) | 1 | 1 | 0 | 0 | 0 |
 | process creation (NF ARM11) | 7 | 0 | 0 | 7 | 0 |
-| resource limit (NF ARM11) | 3 | 0 | 0 | 3 | 0 |
-| synchronization (NF ARM11, NF ARM9, TF ARM11) | 13 | 0 | 0 | 13 | 0 |
-| thread (NF ARM11) | 7 | 0 | 0 | 7 | 0 |
-| thread (NF ARM11, NF ARM9, TF ARM11) | 5 | 0 | 0 | 5 | 0 |
+| resource limit (NF ARM11) | 3 | 3 | 0 | 0 | 0 |
+| synchronization (NF ARM11, NF ARM9, TF ARM11) | 13 | 13 | 0 | 0 | 0 |
+| thread (NF ARM11) | 7 | 1 | 0 | 6 | 0 |
+| thread (NF ARM11, NF ARM9, TF ARM11) | 5 | 5 | 0 | 0 | 0 |
 <!-- /docgen:output -->
 
 ### Dreamcast

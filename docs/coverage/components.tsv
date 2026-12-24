@@ -148,6 +148,11 @@ runtime/cpus/x64	macos	x86-64 opcodes
 runtime/cpus/x64	windows	x86-64 opcodes	
 runtime/cpus/x86	linux	x86 opcodes	
 runtime/cpus/z80	sms	Z80 opcodes	
+runtime/guests/3ds	3ds	Graphics: GPU registers	
+runtime/guests/3ds	3ds	Kernel: SVCs	
+runtime/guests/3ds	3ds	Services: graphics	
+runtime/guests/3ds	3ds	Services: input	
+runtime/guests/3ds	3ds	Services: system, files and network	
 runtime/guests/gb	gb	Audio: APU	
 runtime/guests/gb	gb	Cartridge: mappers and header	
 runtime/guests/gb	gb	Graphics: PPU and CGB	

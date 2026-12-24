@@ -1,0 +1,11 @@
+# title: which area of the meter each group of each table of 3ds feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+area	kind	table	groups
+Kernel: SVCs	os	svc	*
+Services: input	input	ipc	hid:|ir:
+Services: graphics	gpu	ipc	gsp::|y2r:|mvd:
+Services: audio	audio	ipc	dsp::|csnd:|mic:
+Services: system, files and network	os	ipc	*
+Graphics: GPU registers	gpu	gpu	*
+Registers: I/O blocks	registers	registers	*

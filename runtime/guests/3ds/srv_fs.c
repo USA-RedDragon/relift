@@ -455,6 +455,7 @@ static int file_get_priority(ctr_call *k)
     return ctr_reply(k, CTR_OK, 2);
 }
 
+/// coverage: 3ds/ipc fs:USER:File:0x0802 fs:USER:File:0x0803 fs:USER:File:0x0804 fs:USER:File:0x0805 fs:USER:File:0x0806 fs:USER:File:0x0808 fs:USER:File:0x0809 fs:USER:File:0x080A fs:USER:File:0x080B
 static const ctr_cmd file_cmds[] = {
     { 0x0801, "OpenSubFile", NULL },        { 0x0802, "Read", file_read },
     { 0x0803, "Write", file_write },        { 0x0804, "GetSize", file_get_size },
@@ -606,12 +607,14 @@ static int dir_get_priority(ctr_call *k)
     return ctr_reply(k, CTR_OK, 2);
 }
 
+/// coverage:region 3ds/ipc kind=entries prefix=fs:USER:Directory:
 static const ctr_cmd dir_cmds[] = {
     { 0x0801, "Read", dir_read },
     { 0x0802, "Close", dir_close },
     { 0x0803, "SetPriority", dir_set_priority },
     { 0x0804, "GetPriority", dir_get_priority },
 };
+/// coverage:end
 
 CTR_SERVICE_TABLE(dir, dir_cmds)
 
@@ -1241,6 +1244,7 @@ static int fs_set_priority(ctr_call *k)
 
 static int fs_get_priority(ctr_call *k) { return word(k, F.priority); }
 
+/// coverage: 3ds/ipc fs:USER:0x0801 fs:USER:0x0802 fs:USER:0x0803 fs:USER:0x0804 fs:USER:0x0805 fs:USER:0x0806 fs:USER:0x0807 fs:USER:0x0808 fs:USER:0x0809 fs:USER:0x080A fs:USER:0x080B fs:USER:0x080C fs:USER:0x080D fs:USER:0x080E fs:USER:0x0812 fs:USER:0x0814 fs:USER:0x0817 fs:USER:0x0818 fs:USER:0x0851 fs:USER:0x0852 fs:USER:0x0861 fs:USER:0x0862 fs:USER:0x0863
 static const ctr_cmd fs_cmds[] = {
     { 0x0801, "Initialize", ok },
     { 0x0802, "OpenFile", fs_open_file },

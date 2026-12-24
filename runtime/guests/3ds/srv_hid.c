@@ -373,6 +373,7 @@ static int get_sound_volume(ctr_call *k)
     return ctr_reply(k, CTR_OK, 2);
 }
 
+/// coverage:region 3ds/ipc kind=entries prefix=hid:USER:
 static const ctr_cmd hid_cmds[] = {
     { 0x000A, "GetIPCHandles", get_ipc_handles },
     { 0x0011, "EnableAccelerometer", enable_accelerometer },
@@ -383,6 +384,7 @@ static const ctr_cmd hid_cmds[] = {
     { 0x0016, "GetGyroscopeLowCalibrateParam", gyro_calibrate_param },
     { 0x0017, "GetSoundVolume", get_sound_volume },
 };
+/// coverage:end
 
 static int hid_dispatch(rl_ctx *c, ctr_session *s, uint32_t *cmd)
 {

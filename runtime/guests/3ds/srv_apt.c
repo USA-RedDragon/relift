@@ -216,6 +216,7 @@ static int yes(ctr_call *k)
     return ctr_reply(k, CTR_OK, 2);
 }
 
+/// coverage: 3ds/ipc APT:U:0x0001 APT:U:0x0002 APT:U:0x0003 APT:U:0x0004 APT:U:0x0005 APT:U:0x0009 APT:U:0x000B APT:U:0x000D APT:U:0x000E APT:U:0x000F APT:U:0x0022 APT:U:0x0027 APT:U:0x0035 APT:U:0x003E APT:U:0x003F APT:U:0x0042 APT:U:0x0043 APT:U:0x004B APT:U:0x004F APT:U:0x0050 APT:U:0x0058 APT:U:0x0102 APT:U:0x0104
 static const ctr_cmd apt_cmds[] = {
     { 0x0001, "GetLockHandle", get_lock_handle },
     { 0x0002, "Initialize", initialize },
