@@ -102,11 +102,6 @@ Open:
   here.
 - VRNDS, VRNDI, VRNDF1 and VRNDF2 (the VFPU's random generator, whose
   state has no slot yet), VSBN and VWBN decode as reserved.
-- The transcendental unit is not bit-exact: the console's results are
-  the exact value cut to 22 mantissa bits for VRCP, VNRCP and VSQRT
-  (all but a few recorded lines), but VRSQ, VEXP2, VREXP2, VLOG2, VSIN,
-  VCOS and VASIN differ from that in the last kept bit for one input in
-  four to ten (see the counts below).
 - VCRSP writes every lane as if the D prefix had no write mask; the
   hardware's masked write is not modeled.
 - Three `prefix_consume` lines still differ from the hardware: VDIV.Q
@@ -142,18 +137,23 @@ modeled.
 
 Part B (`gen/vfpu-b.sail`), checked the same way: `convert_scaled` 112
 of 112, `convert` 90 of 91, `colors` 3 of 3, `vrot` 768 of 768,
-`matrix` 8 of 8 (the vmmul cases), `specials` 333 of 334 (sorts,
-butterflies, VSGN, VOCP, VSOCP, VF2H, VH2F, VROT), `exact` 3490 of 4048
-(the transcendentals, 368 inputs each: VRCP and VNRCP 361, VSQRT 366,
-VCOS 333, VRSQ 309, VEXP2 302, VSIN and VNSIN 299, VREXP2 298, VASIN
-282, VLOG2 280), `overlap` 61 of 61 and `prefix_consume` 61
+`matrix` 8 of 8 (the vmmul cases), `specials` 334 of 334 (sorts,
+butterflies, VSGN, VOCP, VSOCP, VF2H, VH2F, VROT), `exact` 4048 of 4048
+(the transcendentals, 368 inputs each, every one bit-exact),
+`overlap` 61 of 61 and `prefix_consume` 61
 of 82. The rules this pinned: the transcendental unit reads its source
-without the S prefix and writes without the D prefix, takes a denormal
-as zero, and gives the exact result cut toward zero to 22 mantissa
-bits, VSIN, VCOS and VASIN also to a multiple of 2^-28 (a smaller result
-is zero of its sign); VSIN and VCOS reduce x to the nearest integer k
-and r = x - k, r cut to a multiple of 2^-23, and from 2^23 up x is an
-integer and r zero; their NaN is negative for a negative operand
+without the S prefix and writes without the D prefix and takes a
+denormal as zero. VRCP, VRSQ, VSQRT, VEXP2, VLOG2, VSIN, VCOS and VASIN
+are one function unit, a quadratic over 128 segments of a 23-bit
+argument with 7-bit-index coefficient tables (`gen/vfpu-b.sail` gives
+the evaluation; the coefficients are those RetroMul records on a
+PSP-E1000, github.com/HemulGM/RetroMul, MIT): VRSQ and VSQRT take the
+exponent's last bit and 22 mantissa bits, VEXP2 and VASIN the operand
+in fixed point with 23 fraction bits (VEXP2's negative operand in ones'
+complement), VSIN and VCOS the angle's magnitude in fixed point modulo
+four turns (from 2^32 on the exponent modulo 32) through the cosine's
+table, VLOG2 a low table below 1 and from 2 on coefficients cut by the
+exponent's width; their NaN is negative for a negative operand
 (positive for VCOS, the other sign for VNSIN and VNRCP); VF2Ix give
 0x7FFFFFFF for a NaN and saturate; VF2H cuts toward zero and keeps a
 NaN's low 10 mantissa bits; VSRTn on a tie keeps the pair's first value
@@ -164,8 +164,7 @@ then reads the angle again for the cosine. Open: `prefix_consume` shows
 that VQMUL, VTFMn, VHTFMn and the transcendental quads write their last
 lane 0 under pending prefixes, VBFY1 and VBFY2 take a swizzled source
 differently, VS2I and VUS2I saturate their wider results, and VDIV,
-VCRSP and VFAD as in part A; in `convert` VF2H of -NaN gives 0x7FFF; in
-`specials` VROT of 1e30 is not 1 and 0 on hardware.
+VCRSP and VFAD as in part A; in `convert` VF2H of -NaN gives 0x7FFF.
 
 ## Load delay slots (R3000A)
 

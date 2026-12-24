@@ -172,6 +172,13 @@ const OUTLINED: &[&str] = &[
     "fp_min",
 ];
 
+/// The `vfpu-b.sail` functions of the Allegrex's function unit written once
+/// as shared helpers: each lane of VRCP, VRSQ, VSQRT, VSIN, VCOS, VEXP2,
+/// VLOG2, VASIN and VROT calls one, with its coefficient tables.
+const OUTLINED_ALLEGREX: &[&str] = &[
+    "vt_rcp", "vt_root", "vt_sin", "vt_exp2", "vt_log2", "vt_asin",
+];
+
 /// The bitfield type of model register `name`, if it has one.
 fn bitfield_of(g: &Gen<'_, Mips>, name: &str) -> Option<String> {
     let (ty, _) = g.m.registers.get(name)?;
@@ -185,9 +192,14 @@ impl Cpu for Mips {
     }
 
     /// The R5900's FPU circuits (`r5900-fpu.sail`), which the FPU and every
-    /// VU lane call, are shared helpers instead of inline code.
+    /// VU lane call, and the Allegrex's function unit are shared helpers
+    /// instead of inline code.
     fn outline(name: &str) -> bool {
-        profile().name == "r5900" && OUTLINED.contains(&name)
+        match profile().name {
+            "r5900" => OUTLINED.contains(&name),
+            "allegrex" => OUTLINED_ALLEGREX.contains(&name),
+            _ => false,
+        }
     }
 
     fn init_reg(g: &mut Gen<'_, Mips>, name: &str) -> Option<R<V>> {

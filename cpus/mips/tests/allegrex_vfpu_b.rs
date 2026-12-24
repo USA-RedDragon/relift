@@ -151,7 +151,7 @@ fn transcendentals_of_exact_values() {
         (VCOS, f(0.0), ONE),
         (VCOS, f(2.0), f(-1.0)),
         (VEXP2, f(3.0), f(8.0)),
-        (VEXP2, f(-2.0), f(0.25)),
+        (VEXP2, f(-2.0), 0x3e7f_fffc),
         (VLOG2, f(8.0), f(3.0)),
         (VLOG2, f(0.5), f(-1.0)),
         (VASIN, ONE, ONE),
@@ -167,6 +167,42 @@ fn transcendentals_cut_their_results_to_22_bits() {
     assert_eq!(one(VRCP, f(3.0)), 0x3eaa_aaa8);
     assert_eq!(one(VSQRT, f(2.0)), 0x3fb5_04f0);
     assert_eq!(one(VSIN, f(0.5)), 0x3f35_04f0);
+}
+
+#[test]
+fn the_function_unit_gives_the_consoles_last_bits() {
+    let cases = [
+        (VRCP, 0x44cf_ea35, 0x3a1d_9a5c),
+        (VRCP, 0xc11f_ce39, 0xbdcd_0c98),
+        (VNRCP, 0x44cf_ea35, 0xba1d_9a5c),
+        (VNRCP, 0xc11f_ce39, 0x3dcd_0c98),
+        (VRSQ, 0x3abd_2fe1, 0x41d2_9244),
+        (VRSQ, 0x3d64_17b8, 0x4087_9ac0),
+        (VRSQ, 0x3f80_0001, ONE),
+        (VSQRT, 0x4049_0fdb, 0x3fe2_dfc0),
+        (VSQRT, 0x44f1_1a1f, 0x422f_ac50),
+        (VEXP2, 0x41cd_6968, 0x4c4c_928c),
+        (VEXP2, 0xbc7b_f610, 0x3f7d_491c),
+        (VEXP2, 0x8000_0000, ONE),
+        (VREXP2, 0x42cc_da46, 0x0c3e_8140),
+        (VREXP2, 0xbee3_c8d3, 0x3fae_3c2c),
+        (VLOG2, 0x3b03_907d, 0xc10f_5dc0),
+        (VLOG2, 0x3d64_17b8, 0xc085_5400),
+        (VLOG2, 0x7f7f_ffff, 0x42ff_fffe),
+        (VSIN, 0xbee3_c8d3, 0xbf24_b0f4),
+        (VSIN, 0x3b03_907d, 0x3b4e_a880),
+        (VSIN, 0x7149_f2ca, 0x3f54_2204),
+        (VCOS, 0xc3b9_6fcb, 0xbe4a_52d0),
+        (VCOS, 0x3d64_17b8, 0x3f7f_056c),
+        (VCOS, 0x7149_f2ca, 0x3f0f_4d70),
+        (VNSIN, 0xbee3_c8d3, 0x3f24_b0f4),
+        (VNSIN, 0x3b03_907d, 0xbb4e_a880),
+        (VASIN, 0x3b03_907d, 0x3aa7_8320),
+        (VASIN, 0x3d64_17b8, 0x3d11_4880),
+    ];
+    for (sub, x, want) in cases {
+        assert_eq!(one(sub, x), want, "{sub:#x} of {x:#010x}");
+    }
 }
 
 #[test]
