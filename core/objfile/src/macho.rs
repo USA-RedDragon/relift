@@ -64,6 +64,9 @@ const LC_DYLD_INFO_ONLY: u32 = 0x22 | LC_REQ_DYLD;
 const LC_FUNCTION_STARTS: u32 = 0x26;
 const LC_MAIN: u32 = 0x28 | LC_REQ_DYLD;
 const LC_BUILD_VERSION: u32 = 0x32;
+const LC_VERSION_MIN_MACOSX: u32 = 0x24;
+const LC_VERSION_MIN_IPHONEOS: u32 = 0x25;
+const LC_ENCRYPTION_INFO_64: u32 = 0x2c;
 const LC_DYLD_EXPORTS_TRIE: u32 = 0x33 | LC_REQ_DYLD;
 const LC_DYLD_CHAINED_FIXUPS: u32 = 0x34 | LC_REQ_DYLD;
 
@@ -430,6 +433,11 @@ pub struct MachO {
     pub uuid: Option<[u8; 16]>,
     /// `LC_BUILD_VERSION`: platform, minimum OS, SDK.
     pub build_version: Option<(u32, u32, u32)>,
+    /// `LC_VERSION_MIN_MACOSX` or `LC_VERSION_MIN_IPHONEOS` of an older
+    /// file: platform (1 macOS, 2 iOS), minimum OS, SDK.
+    pub version_min: Option<(u32, u32, u32)>,
+    /// `LC_ENCRYPTION_INFO_64`: `cryptoff`, `cryptsize`, `cryptid`.
+    pub encryption: Option<(u32, u32, u32)>,
     /// The function starts table, as addresses.
     pub function_starts: Vec<u64>,
     /// Whether the entry is `LC_UNIXTHREAD`'s program counter.
@@ -628,6 +636,8 @@ pub fn parse_from(header: &[u8], src: &(impl Source + ?Sized)) -> Result<MachO, 
         rpaths: Vec::new(),
         uuid: None,
         build_version: None,
+        version_min: None,
+        encryption: None,
         function_starts: Vec::new(),
         unix_thread: false,
         imports: Vec::new(),
@@ -715,6 +725,9 @@ pub fn parse_from(header: &[u8], src: &(impl Source + ?Sized)) -> Result<MachO, 
                 m.object.stack_size = f64(16);
             }
             LC_BUILD_VERSION => m.build_version = Some((f32(8), f32(12), f32(16))),
+            LC_VERSION_MIN_MACOSX => m.version_min = Some((1, f32(8), f32(12))),
+            LC_VERSION_MIN_IPHONEOS => m.version_min = Some((2, f32(8), f32(12))),
+            LC_ENCRYPTION_INFO_64 => m.encryption = Some((f32(8), f32(12), f32(16))),
             LC_FUNCTION_STARTS => starts = Some((f32(8), f32(12))),
             LC_DYLD_CHAINED_FIXUPS => chained = Some((f32(8), f32(12))),
             LC_DYLD_EXPORTS_TRIE => m.exports_trie = Some((u64::from(f32(8)), u64::from(f32(12)))),

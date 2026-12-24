@@ -1,0 +1,5 @@
+# title: ios: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
+# source: relift's code, read by hand; every other status is derived from the code by relift-coverage
+# scope: one row per table, status and reason, with the ids it applies to (space-separated)
+table	status	ids	note
+platforms	n/a	1 3 4 5 7 8 9 10 11 12	not an iOS or iPadOS device binary: the app reader refuses it with a named error

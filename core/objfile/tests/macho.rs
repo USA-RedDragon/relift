@@ -206,3 +206,46 @@ fn a_chained_pointer_of_each_format_decodes() {
         }
     );
 }
+
+fn header_with(cmds: &[Vec<u8>]) -> Vec<u8> {
+    let size: usize = cmds.iter().map(Vec::len).sum();
+    let mut h = Vec::new();
+    for w in [
+        0xfeed_facfu32,
+        macho::CPU_TYPE_ARM64,
+        0,
+        macho::MH_EXECUTE,
+        cmds.len() as u32,
+        size as u32,
+        0,
+        0,
+    ] {
+        h.extend(w.to_le_bytes());
+    }
+    for c in cmds {
+        h.extend(c);
+    }
+    h
+}
+
+fn command(cmd: u32, words: &[u32]) -> Vec<u8> {
+    let mut c = Vec::new();
+    c.extend(cmd.to_le_bytes());
+    c.extend(((words.len() as u32 + 2) * 4).to_le_bytes());
+    for w in words {
+        c.extend(w.to_le_bytes());
+    }
+    c
+}
+
+#[test]
+fn encryption_info_and_version_min_are_read() {
+    let m = macho::parse_macho(&header_with(&[
+        command(0x2c, &[16384, 4096, 1, 0]),
+        command(0x25, &[0x000d_0000, 0x000e_0000]),
+    ]))
+    .expect("parses");
+    assert_eq!(m.encryption, Some((16384, 4096, 1)));
+    assert_eq!(m.version_min, Some((2, 0x000d_0000, 0x000e_0000)));
+    assert_eq!(m.build_version, None);
+}

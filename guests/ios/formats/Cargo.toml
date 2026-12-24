@@ -1,0 +1,25 @@
+[package]
+name = "relift-ios-formats"
+description = "iOS and iPadOS app files for the iOS guest: an IPA or extracted .app, its Info.plist, embedded frameworks and the Mach-O platform and encryption checks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+plist = { workspace = true }
+relift-objfile = { workspace = true }
+zip = { workspace = true }
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

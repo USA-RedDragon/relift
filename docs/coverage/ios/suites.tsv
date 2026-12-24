@@ -1,0 +1,4 @@
+# title: Public conformance suites for the iOS guest
+# source: relift, 2026-12-24
+# scope: No suite is wired: only the app file reader exists, tested with synthetic fixtures
+suite	source	license	status	runs	results	note

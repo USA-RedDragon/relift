@@ -101,6 +101,7 @@ const STANDALONE: &[&str] = &[
     "relift-xbox",
     "relift-xbox-formats",
     "relift-neogeo-formats",
+    "relift-ios-formats",
     "relift-neogeo-tools",
     "relift-ngp-formats",
     "relift-ngp-tools",
@@ -1229,6 +1230,13 @@ const CHARTERS: &[Charter] = &[
             "relift-proc",
         ],
         dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-ios-formats",
+        why: "an iOS or iPadOS app: the IPA or extracted .app, its Info.plist, embedded frameworks and the Mach-O platform and encryption checks, over the Mach-O reader",
+        normal: &["plist", "relift-objfile", "zip"],
+        dev: &["relift-cache"],
         build: NONE,
     },
     Charter {

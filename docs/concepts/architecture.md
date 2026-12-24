@@ -351,6 +351,7 @@ each choice.
 | `relift-http` | `core/http` | lib |  | Native HTTP client for relift downloads | 0 |
 | `relift-info` | `core/info` | lib |  | The self-description of a built binary: the `--relift-info` JSON document in sections (identity, needs, settings, input, mods, save), its embedding in the binary and its reader; read by `relift info` and by launchers | 0 |
 | `relift-input` | `core/input` | lib | `relift-info` | The input model: ports, controls, `bind.<port>.<control>` bindings, extra ports from `relift.toml` or a mod, the self-description `input` section and the C port declarations | 2 |
+| `relift-ios-formats` | `guests/ios/formats` | lib | `relift-objfile` | An iOS or iPadOS app: the IPA or extracted .app, its Info.plist, embedded frameworks and the Mach-O platform and encryption checks, over the Mach-O reader | 2 |
 | `relift-ir` | `core/ir` | lib |  | Guest-neutral IR: values, ops, explicit flags, memory ops with width, endianness and ordering; cycle ticks, I/O accesses, sync points and code banks for hardware-register guests | 0 |
 | `relift-keyguard` | `relift/keyguard` | bin | `relift-proc` | Checks distribution files for forbidden Wii common-key fingerprints | 3 |
 | `relift-liftcache` | `core/liftcache` | lib | `relift-analyze`, `relift-cache`, `relift-emit`, `relift-guest`, `relift-ir`, `relift-proc` | What the analyzer and the emitter made, kept between builds for every guest: per-module outlines and the emit store | 2 |

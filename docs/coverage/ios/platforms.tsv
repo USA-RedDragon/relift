@@ -1,0 +1,16 @@
+# title: Mach-O LC_BUILD_VERSION platform numbers an iOS app file can carry
+# source: Apple mach-o/loader.h (XNU), https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/EXTERNAL_HEADERS/mach-o/loader.h, tag xnu-12377.121.6
+# scope: Every PLATFORM_ constant of the tag up to visionOS simulator; the iOS guest reads the platform of each binary of an app and accepts only the device platforms
+id	name	group
+1	PLATFORM_MACOS	macOS
+2	PLATFORM_IOS	iOS
+3	PLATFORM_TVOS	tvOS
+4	PLATFORM_WATCHOS	watchOS
+5	PLATFORM_BRIDGEOS	bridgeOS
+6	PLATFORM_MACCATALYST	macOS
+7	PLATFORM_IOSSIMULATOR	iOS
+8	PLATFORM_TVOSSIMULATOR	tvOS
+9	PLATFORM_WATCHOSSIMULATOR	watchOS
+10	PLATFORM_DRIVERKIT	DriverKit
+11	PLATFORM_VISIONOS	visionOS
+12	PLATFORM_VISIONOSSIMULATOR	visionOS
