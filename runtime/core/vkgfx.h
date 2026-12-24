@@ -1,11 +1,11 @@
 /**
- * @file gxvk_vk.h
- * @brief The Vulkan 1.0 graphics types and entry points the GameCube renderer (gxvk.c) needs beyond the core's
- * compute-only vkmin.h: render passes, framebuffers, graphics pipelines and draw commands. Values and layouts are
- * the Vulkan specification's; names carry gxv_/GXV_ so they never meet a real vulkan.h.
+ * @file vkgfx.h
+ * @brief The Vulkan 1.0 graphics types and entry points the guests' renderers need beyond the core's compute-only
+ * vkmin.h: render passes, framebuffers, graphics pipelines and draw commands. Values and layouts are the Vulkan
+ * specification's; names carry gxv_/GXV_ so they never meet a real vulkan.h.
  */
-#ifndef RELIFT_GC_GXVK_VK_H
-#define RELIFT_GC_GXVK_VK_H
+#ifndef RELIFT_CORE_VKGFX_H
+#define RELIFT_CORE_VKGFX_H
 
 #include "vkmin.h"
 
@@ -341,7 +341,7 @@ typedef struct gxv_clear_rect {
     uint32_t baseArrayLayer, layerCount;
 } gxv_clear_rect;
 
-/** @brief The entry points gxvk loads from the device, as X(name, return type, parameters). */
+/** @brief The entry points a renderer loads from the device, as X(name, return type, parameters). */
 #define GXV_FNS(X)                                                                                                    \
     X(vkCmdUpdateBuffer, void, (rlvk_handle, rlvk_handle, rlvk_size, rlvk_size, const void *))                        \
     X(vkCreateGraphicsPipelines, rlvk_result,                                                                       \

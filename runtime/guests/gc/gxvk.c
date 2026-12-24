@@ -23,7 +23,7 @@
 #include <relift/finish.h>
 #include "gxcopy.h"
 #include "gxvk_data.h"
-#include "gxvk_vk.h"
+#include "vkgfx.h"
 
 #include "core.h"
 #include "png.h"
