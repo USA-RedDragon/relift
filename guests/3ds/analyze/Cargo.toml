@@ -1,0 +1,21 @@
+[package]
+name = "relift-3ds-analyze"
+description = "Nintendo 3DS function discovery: `relift-cpu-arm32-analyze` on the ARMv6K profile with the ARM11 user memory map (code set at 0x00100000, heap, linear heap, shared page, config memory, TLS, stack), Horizon SVC numbers from the low byte, and the main executable's entry and relocation targets as seeds"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-cpu-arm32-analyze = { workspace = true }
+relift-3ds-formats = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
