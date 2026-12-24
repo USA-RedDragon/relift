@@ -8,7 +8,11 @@
 //! and output map go into the list as a program would upload them. The
 //! triangle covers half the render target in red; the test checks the
 //! capture: every top-screen pixel is red or black, and half of them are
-//! red. Skipped with a note without clang, picasso or a Vulkan device.
+//! red. A second program colours the triangle with the procedural texture
+//! (texture unit 3) from a texture coordinate equal to the position: U
+//! clamped to the edge, a two-entry colour table, green below u = 0.5 and
+//! blue above, so a sixteenth of the triangle is blue. Skipped with a note
+//! without clang, picasso or a Vulkan device.
 
 mod tiny;
 
@@ -23,6 +27,20 @@ const SHADER: &str = "\
 .proc main
     mov outpos, inpos
     mov outclr, inclr
+    end
+.end
+";
+
+const SHADER_PT: &str = "\
+.out outpos position
+.out outclr color
+.out outtc0 texcoord0
+.alias inpos v0
+.alias inclr v1
+.proc main
+    mov outpos, inpos
+    mov outclr, inclr
+    mov outtc0, inpos
     end
 .end
 ";
@@ -87,7 +105,27 @@ impl List {
     }
 }
 
-fn command_list(shbin: &[u8]) -> Vec<u32> {
+/// The procedural texture state: clamp to edge, function U, nearest, a
+/// two-entry colour table (green, blue), the identity RGB map, combiner
+/// 0 replacing with texture 3 and combiners 1-5 passing the previous
+/// stage on.
+fn proctex(l: &mut List) {
+    l.one(0x080, 1 << 10 | 1 << 12);
+    l.put(0x0A8, &[1 | 1 << 3, 0, 0, 0, 2 << 11, 0], true);
+    l.one(0x0AF, 2 << 8);
+    let map: Vec<u32> = (0..128).map(|i| (32 * i) | (32 << 12)).collect();
+    l.put(0x0B0, &map, false);
+    l.one(0x0AF, 4 << 8);
+    l.put(0x0B0, &[0xFF00_FF00, 0xFFFF_0000], false);
+    l.one(0x0AF, 5 << 8);
+    l.put(0x0B0, &[0, 0], false);
+    l.put(0x0C0, &[6 | 6 << 16, 0, 0, 0, 0], true);
+    for base in [0x0C8, 0x0D0, 0x0D8, 0x0F0, 0x0F8] {
+        l.put(base, &[0xF | 0xF << 16, 0, 0, 0, 0], true);
+    }
+}
+
+fn command_list(shbin: &[u8], procedural: bool) -> Vec<u32> {
     let s = relift_gpu_pica::parse(shbin).expect("picasso's SHBIN parses");
     let d = &s.dvles[0];
     let (total, outmap) = d.outmap();
@@ -126,6 +164,9 @@ fn command_list(shbin: &[u8]) -> Vec<u32> {
     l.one(0x040, 0);
     l.one(0x065, 0);
     l.put(0x0C0, &[0, 0, 0, 0, 0], true);
+    if procedural {
+        proctex(&mut l);
+    }
     l.one(0x25E, 0);
     l.one(0x228, 3);
     l.one(0x22A, 0);
@@ -233,22 +274,23 @@ fn program(list: &[u32]) -> Vec<u8> {
     })
 }
 
-#[test]
-fn a_synthetic_3dsx_draws_a_triangle_through_the_pica200() {
+/// Builds and runs the program of `shader` (procedural or not) and returns
+/// the top screen's RGB pixels, or `None` when a tool or device is missing.
+fn draw(name: &str, shader: &str, procedural: bool) -> Option<Vec<u8>> {
     if relift_build::find_tool("clang").is_none() {
         relift_build::skip_test("no clang on PATH");
-        return;
+        return None;
     }
     let Some(picasso) = picasso() else {
         relift_build::skip_test("no picasso (devkitPro)");
-        return;
+        return None;
     };
-    let root = tiny::scratch("e2e-3ds-draw");
+    let root = tiny::scratch(&format!("e2e-3ds-{name}"));
     let project = root.join("draw");
     std::fs::create_dir_all(&project).expect("the project dir is creatable");
     let src = root.join("tri.v.pica");
     let shbin = root.join("tri.shbin");
-    relift_cache::write_if_changed(&src, SHADER.as_bytes()).expect("the shader is writable");
+    relift_cache::write_if_changed(&src, shader.as_bytes()).expect("the shader is writable");
     let out = relift_proc::command(&picasso)
         .arg("-o")
         .arg(&shbin)
@@ -260,7 +302,10 @@ fn a_synthetic_3dsx_draws_a_triangle_through_the_pica200() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let list = command_list(&std::fs::read(&shbin).expect("picasso wrote the SHBIN"));
+    let list = command_list(
+        &std::fs::read(&shbin).expect("picasso wrote the SHBIN"),
+        procedural,
+    );
     let image = root.join("draw.3dsx");
     relift_cache::write_if_changed(&image, &program(&list)).expect("the 3DSX is writable");
     let cache = root.join("cache").display().to_string();
@@ -287,7 +332,7 @@ fn a_synthetic_3dsx_draws_a_triangle_through_the_pica200() {
     let err = String::from_utf8_lossy(&out.stderr);
     if err.contains("no Vulkan device") {
         relift_build::skip_test("no Vulkan device");
-        return;
+        return None;
     }
     assert_eq!(out.status.code(), Some(0), "{err}");
     assert!(err.contains("1 draws, 1 triangles, 0 not drawn"), "{err}");
@@ -300,7 +345,15 @@ fn a_synthetic_3dsx_draws_a_triangle_through_the_pica200() {
     let mut px = vec![0u8; reader.output_buffer_size().expect("a size")];
     let info = reader.next_frame(&mut px).expect("the capture decodes");
     assert_eq!((info.width, info.height), (400, 480));
-    let top = &px[..400 * 240 * 3];
+    px.truncate(400 * 240 * 3);
+    Some(px)
+}
+
+#[test]
+fn a_synthetic_3dsx_draws_a_triangle_through_the_pica200() {
+    let Some(top) = draw("draw", SHADER, false) else {
+        return;
+    };
     let mut red = 0usize;
     for (i, p) in top.chunks(3).enumerate() {
         match p {
@@ -313,5 +366,31 @@ fn a_synthetic_3dsx_draws_a_triangle_through_the_pica200() {
     assert!(
         red.abs_diff(half) < half / 100,
         "{red} red pixels, about {half} expected"
+    );
+}
+
+#[test]
+fn the_procedural_texture_colours_a_triangle() {
+    let Some(top) = draw("proctex", SHADER_PT, true) else {
+        return;
+    };
+    let (mut green, mut blue) = (0usize, 0usize);
+    for (i, p) in top.chunks(3).enumerate() {
+        match p {
+            [0, 255, 0] => green += 1,
+            [0, 0, 255] => blue += 1,
+            [0, 0, 0] => {}
+            _ => panic!("pixel ({}, {}) is {p:?}", i % 400, i / 400),
+        }
+    }
+    let tri = 400 * 240 / 2;
+    assert!(
+        (green + blue).abs_diff(tri) < tri / 100,
+        "{green} green and {blue} blue pixels, about {tri} expected"
+    );
+    let want = tri / 16;
+    assert!(
+        blue.abs_diff(want) < want / 10,
+        "{blue} blue pixels, about {want} expected"
     );
 }
