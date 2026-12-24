@@ -37,6 +37,9 @@
 # Fault-only shader checks: draw_record_one returns pending through NVN_OWNER before trace_use_of, so a worker
 # never names, notes or checks fault-checked commands. Other digests in that change moved only with string literal
 # numbering.
+# nvn_slot_name: rl_unit gained pad_count/pads (9c9902627), so the registry lock, used and names offsets each moved
+# up by 8 (3296->3304, 3336->3344, 6224->6232). Reviewed against the old IR: same blocks, loads and lock/unlock of
+# the same field; no stores, no calls but registry and the permitted mutex pair.
 core/datacheck.c __get_cpuid 873f42a16ecea82b0d97a56e6afb631f36e5419dcdd3b70e2c50c87184c0385a
 core/datacheck.c __get_cpuid_count 73b6aa5709646b8749e507292e8396b55aace042aeb30a271b69844b2d8f0ccc
 core/datacheck.c __get_cpuid_max 82ba70ebf7fd9028391492ba755331674e87248214077bcc050424526f2dceba
@@ -67,7 +70,7 @@ nvn_async.c nvn_span_wide 9d55c93f52ef2dd895afe5968933c61f5cc425a62deb3c978bf2b8
 nvn_capture.c nvn_rd_note 8165b63342f596135e5605ccf05fa2987f64dcd98816feae84675e2bb3565533
 nvn_cmd.c nvn_cmd_bytes c2e8e03231e97c5a80127aaa03b73379923641494961de2cba91f22c48977e86
 nvn_cmd.c nvn_cmd_name a4b4e16719628cbab2816f5d5d1a698bebc0b3ea0b0b13c09f6f5ab97e4783c2
-nvn_core.c nvn_slot_name 16f59625d2678ab8b912e6687e945534382452262a609ad1853800375a66566d
+nvn_core.c nvn_slot_name baee50f5a4f85b6930160b6e9f56d15b057d91663a31fa004e29af0a0a357060
 nvn_core.c registry 8da8cc6bd5bfc8e629482a9dc6b88f284971a863cf7c8f16c6b50fb2d15d1430
 nvn_counters.c cc_begin_draw 1513e5918acbe229094f342c3e5ff041d7cc6ed5bbe1a5ed6d9b0faec028c7a3
 nvn_counters.c cc_fail 8924d3c66a7c47e039567e5b8d906c09cc0d6726e686b67e0560dd54aba72bdc
