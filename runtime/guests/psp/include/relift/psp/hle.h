@@ -151,7 +151,8 @@ enum rl_psp_hle_id {
     RL_PSP_HLE_IO_MKDIR = 132,
     RL_PSP_HLE_IO_RMDIR = 133,
     RL_PSP_HLE_IO_IOCTL = 134,
-    RL_PSP_HLE_COUNT = 135,
+    RL_PSP_HLE_REFER_LW_MUTEX_STATUS_BY_ID = 135,
+    RL_PSP_HLE_COUNT = 136,
 };
 
 /** @brief One entry of a lifted module's import table (rl_psp_imports, emitted with the module). */

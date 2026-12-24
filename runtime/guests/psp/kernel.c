@@ -256,10 +256,6 @@ static int run_callbacks(rl_psp *m, rl_ctx *c, rl_psp_thread *t);
 #define WAIT_TIMEOUT_MIN 205u
 /** @brief What a timed-out wait costs past its timeout, from the call to its return. */
 #define WAIT_TIMEOUT_COST 35u
-/** @brief The shortest delay, as the console measures it from the call. */
-#define DELAY_MIN 205u
-/** @brief What a delay costs past its length, from the call to its return. */
-#define DELAY_COST 25u
 /** @brief A timeout this short times out at once when no other thread can run. */
 #define WAIT_TIMEOUT_AT_ONCE 1u
 
@@ -561,7 +557,7 @@ static void release_mutexes(rl_psp *m, rl_psp_thread *t)
     }
 }
 
-static void exit_current(rl_psp *m, uint32_t status, bool del)
+static _Noreturn void exit_current(rl_psp *m, uint32_t status, bool del)
 {
     rl_psp_thread *t = m->cur;
     release_mutexes(m, t);
@@ -576,8 +572,7 @@ static void exit_current(rl_psp *m, uint32_t status, bool del)
     if (del && t->stack)
         mem_free_addr(m, t->stack);
     reschedule(m);
-    fprintf(stderr, "psp: an ended thread ran again\n");
-    abort();
+    rl_stop("psp", "thread %08x ran again after it ended", t->uid);
 }
 
 _Noreturn void rl_psp_thread_end(rl_psp *m, int r)
@@ -598,7 +593,6 @@ _Noreturn void rl_psp_thread_end(rl_psp *m, int r)
         rl_finish_exit(0);
     }
     exit_current(m, c->r[2], false);
-    abort();
 }
 
 static void fiber_main(void *arg)
@@ -1130,7 +1124,6 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
     case RL_PSP_HLE_EXIT_THREAD:
     case RL_PSP_HLE_EXIT_DELETE_THREAD:
         exit_current(m, a0, id == RL_PSP_HLE_EXIT_DELETE_THREAD);
-        return true;
     case RL_PSP_HLE_TERMINATE_THREAD:
         RET(terminate(m, a0, false));
     case RL_PSP_HLE_TERMINATE_DELETE_THREAD:
@@ -1212,7 +1205,7 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
         me->wait_type = PSP_WAIT_DELAY;
         me->wait_id = 0;
         me->cb_wait = cb;
-        me->deadline = m->now + (us > DELAY_MIN ? us : DELAY_MIN) + DELAY_COST;
+        me->deadline = m->now + (us < 200 ? 200 : us);
         for (;;) {
             if (cb && !me->in_callback)
                 run_callbacks(m, c, me);
@@ -1472,6 +1465,8 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
     case RL_PSP_HLE_DELETE_MUTEX:
     case RL_PSP_HLE_DELETE_LW_MUTEX: {
         bool lw = id == RL_PSP_HLE_DELETE_LW_MUTEX;
+        if (lw && !rl_psp_ptr(m, a0, 32))
+            RET(PSP_ILLEGAL_ADDR);
         rl_psp_obj *o = lw ? lw_of(m, a0) : obj(m, a0, PSP_OBJ_MUTEX);
         if (!o)
             RET(lw ? PSP_LWMUTEX_NOT_FOUND : PSP_UNKNOWN_MUTEXID);
@@ -1532,12 +1527,13 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
         put_info(m, a1, o, w, 5, 56);
         RET(0);
     }
-    case RL_PSP_HLE_REFER_LW_MUTEX_STATUS: {
-        rl_psp_obj *o = lw_of(m, a0);
+    case RL_PSP_HLE_REFER_LW_MUTEX_STATUS:
+    case RL_PSP_HLE_REFER_LW_MUTEX_STATUS_BY_ID: {
+        rl_psp_obj *o = id == RL_PSP_HLE_REFER_LW_MUTEX_STATUS ? lw_of(m, a0) : obj(m, a0, PSP_OBJ_LWMUTEX);
         if (!o)
             RET(PSP_LWMUTEX_NOT_FOUND);
-        uint32_t w[] = {o->attr, o->uid, o->workarea, (uint32_t)o->init, (uint32_t)o->count, o->owner,
-                        waiters(m, PSP_WAIT_LWMUTEX, o->uid)};
+        uint32_t w[] = {o->attr,         o->uid, o->workarea, (uint32_t)o->init, (uint32_t)o->count,
+                        o->count ? o->owner : 0xFFFFFFFFu, waiters(m, PSP_WAIT_LWMUTEX, o->uid)};
         put_info(m, a1, o, w, 7, 64);
         RET(0);
     }
