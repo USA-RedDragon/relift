@@ -1,0 +1,71 @@
+Oracle hooks for the Mega Drive YM2612: every write of its four ports with
+the number of samples the chip had made, every restart (the Z80's reset
+released), and every output sample.
+
+ares (https://github.com/ares-emulator/ares) is ISC licensed:
+
+Copyright (c) 2004-2025 ares team, Near et al
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+diff --git a/ares/ares/ares.hpp b/ares/ares/ares.hpp
+--- a/ares/ares/ares.hpp
++++ b/ares/ares/ares.hpp
+@@ -116,6 +116,8 @@
+     void (*vdpDma)(unsigned mode, unsigned source, unsigned length, unsigned target, unsigned address, unsigned increment, unsigned vline) = nullptr;
+     void (*vdpPort)(char kind, unsigned long long clock, unsigned address, unsigned data) = nullptr;  //relift oracle: r/w port access, d DMA source read, a acknowledge
+     void (*vdpFrame)(unsigned long long clock, const unsigned short* words, unsigned width, unsigned height) = nullptr;
++    void (*ymEvent)(char kind, unsigned long long samples, unsigned port, unsigned data) = nullptr;  //relift oracle: w port write, r restart
++    void (*ymSample)(int left, int right) = nullptr;
+   };
+   inline OracleHooks oracleHooks;
+ }
+--- a/ares/md/apu/bus.cpp
++++ b/ares/md/apu/bus.cpp
+@@ -20,6 +20,7 @@
+     return ram.write(address, data);
+   }
+   if(address >= 0x4000 && address <= 0x5fff) {
++    if(oracleHooks.ymEvent) oracleHooks.ymEvent('w', opn2.oracleSamples, address & 3, data);
+     switch(0x4000 | address & 3) {
+     case 0x4000: return opn2.writeAddress(0 << 8 | data);
+     case 0x4001: return opn2.writeData(data);
+--- a/ares/md/opn2/opn2.cpp
++++ b/ares/md/opn2/opn2.cpp
+@@ -24,6 +24,8 @@
+ auto OPN2::main() -> void {
+   step(144);
+   auto samples = YM2612::clock();
++  oracleSamples++;
++  if(oracleHooks.ymSample) oracleHooks.ymSample(samples[0], samples[1]);
+   stream->frame(samples[0] / 32768.0, samples[1] / 32768.0);
+ }
+ 
+@@ -38,6 +40,7 @@
+ }
+ 
+ auto OPN2::restart() -> void {
++  if(oracleHooks.ymEvent) oracleHooks.ymEvent('r', oracleSamples, 0, 0);
+   YM2612::power();
+   Thread::restart(std::bind_front(&OPN2::main, this));
+ }
+--- a/ares/md/opn2/opn2.hpp
++++ b/ares/md/opn2/opn2.hpp
+@@ -1,6 +1,7 @@
+ //Yamaha YM2612
+ 
+ struct OPN2 : YM2612, Thread {
++  u64 oracleSamples = 0;  //relift oracle: samples made since power on
+   Node::Object node;
+   Node::Audio::Stream stream;
+ 

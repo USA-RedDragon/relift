@@ -178,6 +178,17 @@ void vdpFrame(unsigned long long clock, const unsigned short* words, unsigned wi
   }
 }
 
+FILE* g_ymLog = nullptr;
+FILE* g_ymPcm = nullptr;
+void ymEvent(char kind, unsigned long long samples, unsigned port, unsigned data) {
+  if(kind == 'w') fprintf(g_ymLog, "%llu\t%u\t%u\n", samples, port, data);
+  else fprintf(g_ymLog, "%llu\tr\n", samples);
+}
+void ymSample(int left, int right) {
+  int16_t s[2] = {(int16_t)left, (int16_t)right};
+  fwrite(s, 2, 2, g_ymPcm);
+}
+
 struct MD : Sys {
   bool x32;
   MD(bool x) : x32(x) {}
@@ -235,6 +246,13 @@ struct MD : Sys {
       if(!g_vdpLog) { fprintf(stderr, "cannot write vdp.tsv\n"); return false; }
       ares::oracleHooks.vdpPort = vdpPort;
       ares::oracleHooks.vdpFrame = vdpFrame;
+    }
+    if(opt.ymLog) {
+      g_ymLog = fopen((traceDir() + "/ym.tsv").c_str(), "w");
+      g_ymPcm = fopen((traceDir() + "/ym.pcm").c_str(), "wb");
+      if(!g_ymLog || !g_ymPcm) { fprintf(stderr, "cannot write ym.tsv\n"); return false; }
+      ares::oracleHooks.ymEvent = ymEvent;
+      ares::oracleHooks.ymSample = ymSample;
     }
     if(x32) { ares::oracleHooks.sh2Insn = sh2Insn; ares::oracleHooks.sh2Write = sh2Write; }
     g_root->power();

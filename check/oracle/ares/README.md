@@ -254,3 +254,12 @@ equal.
 
 1,000 states (`tlcs900h-gen.py -n 1 --seed 7`, every 11th line) run in about
 0.3 s.
+
+## YM2612
+
+`ym2612-step` (built by `build-step.sh`) runs ares' YM2612 from a script of
+port writes; `ym2612-compare.py --ares ym2612-step --relift
+<BUILD>/genesis_ym2612_script` compares relift's `runtime/guests/genesis/ym2612.c`
+with it sample by sample on random scripts. `--log DIR` instead replays the
+YM2612 writes a whole-machine run of sega-oracle logged (`--ym-log`) and
+compares with the samples ares made there.

@@ -53,6 +53,8 @@ $cxx $flags "$here/m68k-step.cpp" "$src/ares/component/processor/m68000/m68000.c
     "$cache/build/nall.o" -o "$cache/bin/m68k-step" -lpthread
 $cxx $flags "$here/ay-step.cpp" "$src/ares/component/audio/ay38910/ay38910.cpp" "$here/ares.gen.cpp" \
     "$cache/build/nall.o" -o "$cache/bin/ay-step" -lpthread
+$cxx $flags "$here/ym2612-step.cpp" "$src/ares/component/audio/ym2612/ym2612.cpp" "$here/ares.gen.cpp" \
+    "$cache/build/nall.o" -o "$cache/bin/ym2612-step" -lpthread
 echo "$cache/bin/z80-step"
 echo "$cache/bin/psg-step"
 echo "$cache/bin/ym2413-step"
@@ -61,3 +63,4 @@ echo "$cache/bin/m68k-step"
 echo "$cache/bin/t6w28-step"
 echo "$cache/bin/kge-step"
 echo "$cache/bin/ay-step"
+echo "$cache/bin/ym2612-step"

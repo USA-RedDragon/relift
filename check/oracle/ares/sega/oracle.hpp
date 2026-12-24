@@ -23,6 +23,8 @@ struct Opt {
   std::string fwDir;
   /** Mega Drive: write vdp.tsv, every VDP port access and the picture CRC of each frame (--vdp-log). */
   bool vdpLog = false;
+  /** Mega Drive: write ym.tsv (YM2612 port writes and restarts by sample index) and ym.pcm (every sample, int16 left and right) (--ym-log). */
+  bool ymLog = false;
 };
 extern Opt opt;
 /** The index of the frame being run. */

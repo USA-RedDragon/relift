@@ -193,6 +193,7 @@ What differs:
 | `z80load.tsv` | every byte the 68000 wrote into Z80 RAM: frame, 68000 pc, Z80 address, value |
 | `z80rel.tsv`, `z80ram_at_release/` | at each bus release and reset release, the hash of the Z80's 8 KiB of RAM and a dump for every distinct content (the first 2000 events and every change are listed) |
 | `vdp.tsv` | with `--vdp-log`: every VDP port access, one row each: `r` or `w`, the VDP's master clock, the port (address bits 0-4), the value; `d` for a 68000-to-VDP DMA source read (clock, 68000 address, word), `a` for an interrupt acknowledge (clock, level); and per frame `f`, the clock, the CRC-32 of the active picture as little-endian words (backdrop << 11, mode << 9, CRAM colour; 0 for interlaced frames), width, height. With `--raw-dump FROM:TO` the active words of those frames go to `raw/vdpNNNNNN.bin`. `runtime/guests/genesis/tests/tool/vdp_replay.c` replays it into relift's VDP (`--dump N FILE` writes relift's words of frame N) |
+| `ym.tsv`, `ym.pcm` | with `--ym-log` (patch 0006): every YM2612 port write as `samples port value` (the samples the chip had made), `samples r` for a restart, and every sample the chip made as little-endian int16 left, right. `check/oracle/ares/ym2612-compare.py --log DIR` replays them into relift's YM2612 |
 | `dma.tsv` | every VDP DMA: frame, line, type (`load`, `fill`, `copy`), source, ROM offset of the source (`-1` if none), destination kind (`vram`, `cram`, `vsram`), destination address, length in words, increment |
 | `meta.json` | adds the counts of these files |
 
