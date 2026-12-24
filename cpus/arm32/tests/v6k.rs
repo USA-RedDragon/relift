@@ -391,3 +391,19 @@ fn bxj_is_bx() {
     let next = c.arm(0xe12f_ff21, "BXJ r1");
     assert_eq!((next, c.get(regs::T)), (0x0010_3000, 1));
 }
+
+#[test]
+fn thumb_movs_imm8_clears_n_whatever_follows_the_halfword() {
+    for next in [0x0000_u32, 0x8000, 0xffff] {
+        for imm in [0x01_u32, 0x80, 0xff, 0x00] {
+            let mut c = Cpu::new(Mode::Usr);
+            c.put(regs::N, 1);
+            c.put(regs::Z, u32::from(imm != 0));
+            let word = next << 16 | 0x2000 | imm;
+            c.asm(word, true, "MOVS r0, #imm8");
+            assert_eq!(c.r(0), imm, "r0 for {word:#010x}");
+            assert_eq!(c.get(regs::N), 0, "N for {word:#010x}");
+            assert_eq!(c.get(regs::Z), u32::from(imm == 0), "Z for {word:#010x}");
+        }
+    }
+}

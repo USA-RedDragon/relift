@@ -7285,16 +7285,15 @@ pub(super) fn MOV_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     if s7 {
         st.r_set(b, s3 as u32, v8, None);
     }
-    let s9: u128 = (w >> 31) & 0x1;
-    let v10 = b.konst(Width::new(1), s9);
+    let v9 = b.konst(Width::new(1), 0x0);
     if s7 {
-        st.set(b, regs::N, v10, None);
+        st.set(b, regs::N, v9, None);
     }
-    let s11: bool = s2 == 0x0u128;
-    let s15: u128 = if s11 { 0x1u128 } else { 0x0u128 };
-    let v16 = b.konst(Width::new(1), s15);
+    let s10: bool = s2 == 0x0u128;
+    let s14: u128 = if s10 { 0x1u128 } else { 0x0u128 };
+    let v15 = b.konst(Width::new(1), s14);
     if s7 {
-        st.set(b, regs::Z, v16, None);
+        st.set(b, regs::Z, v15, None);
     }
     if s7 {
         st.set(b, regs::C, v4, None);
