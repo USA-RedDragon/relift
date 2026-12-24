@@ -1,0 +1,640 @@
+/**
+ * @file vdp_test.c
+ * @brief The VDP: line and frame lengths in H32, H40 and PAL, the
+ * registers and command words, VRAM, CRAM and VSRAM through the ports,
+ * the status flags, the H/V counter, the V, H and external interrupts and
+ * their positions, the Z80 interrupt line, DMA fill, copy and 68000 load
+ * with the 68000 held off the bus, the FIFO wait, and the picture: a
+ * plane, scrolling, the window, sprites with priority, the line limit and
+ * masking, and shadow/highlight. Expected values follow ares md/vdp.
+ */
+#include "runner.h"
+#include "vdp.h"
+
+#include <string.h>
+
+static md_vdp v;
+static uint64_t now;
+static int frames;
+static uint64_t frame_prev, frame_cur;
+static uint32_t irq_level_seen;
+static uint16_t irq_hv;
+static int z80_rises, z80_falls;
+static uint16_t src_words[0x8000];
+static uint32_t dma_first_addr;
+static int dma_reads;
+
+static void on_frame(void *u)
+{
+    (void)u;
+    frame_prev = frame_cur;
+    frame_cur = v.clock;
+    frames++;
+}
+
+static void on_irq(void *u, uint32_t level)
+{
+    (void)u;
+    if (level && !irq_level_seen) {
+        irq_hv = md_vdp_hv(&v);
+    }
+    irq_level_seen = level ? level : irq_level_seen;
+}
+
+static void on_z80(void *u, bool line)
+{
+    (void)u;
+    if (line)
+        z80_rises++;
+    else
+        z80_falls++;
+}
+
+static uint16_t dma_read(void *u, uint64_t at, uint32_t addr)
+{
+    (void)u;
+    (void)at;
+    if (!dma_reads)
+        dma_first_addr = addr;
+    dma_reads++;
+    return src_words[(addr >> 1) & 0x7FFFu];
+}
+
+static void boot(bool pal)
+{
+    memset(&v, 0, sizeof v);
+    v.on_frame = on_frame;
+    v.on_irq = on_irq;
+    v.on_z80_int = on_z80;
+    v.dma_read = dma_read;
+    md_vdp_reset(&v, pal);
+    now = 0;
+    frames = 0;
+    irq_level_seen = 0;
+    z80_rises = z80_falls = 0;
+    dma_reads = 0;
+}
+
+static void reg(unsigned r, uint8_t value) { md_vdp_write(&v, &now, 4, (uint16_t)(0x8000u | r << 8 | value)); }
+
+static void cmd(uint32_t code)
+{
+    md_vdp_write(&v, &now, 4, (uint16_t)(code >> 16));
+    md_vdp_write(&v, &now, 4, (uint16_t)code);
+}
+
+static uint32_t vram_w(uint32_t a) { return 0x40000000u | (a & 0x3FFFu) << 16 | (a >> 14); }
+static uint32_t vram_r(uint32_t a) { return (a & 0x3FFFu) << 16 | (a >> 14); }
+static uint32_t cram_w(uint32_t a) { return 0xC0000000u | (a & 0x7Fu) << 16; }
+static uint32_t vsram_w(uint32_t a) { return 0x40000010u | (a & 0x7Fu) << 16; }
+
+static void data(uint16_t d) { md_vdp_write(&v, &now, 0, d); }
+static uint16_t rd(void) { return md_vdp_read(&v, &now, 0, 0); }
+static uint16_t stat(void) { return md_vdp_read(&v, &now, 4, 0); }
+
+static void run_to(uint64_t t)
+{
+    if (t > now)
+        now = t;
+    md_vdp_run(&v, now);
+}
+
+static void run_frames(int n)
+{
+    int want = frames + n;
+    while (frames < want)
+        run_to(now + MD_VDP_LINE_MCLK);
+}
+
+static void mode5(bool wide, bool display)
+{
+    reg(0, 0x04);
+    reg(1, (uint8_t)(0x04 | (display ? 0x40 : 0)));
+    reg(12, wide ? 0x81 : 0x00);
+    reg(15, 2);
+}
+
+static void settle(void)
+{
+    run_frames(2);
+}
+
+TEST(md_vdp_lines_are_3420_master_clocks_and_frames_262_or_313_lines)
+{
+    boot(false);
+    mode5(true, false);
+    settle();
+    run_frames(2);
+    CHECK_EQ(frame_cur - frame_prev, 262u * MD_VDP_LINE_MCLK);
+    boot(false);
+    mode5(false, false);
+    settle();
+    run_frames(2);
+    CHECK_EQ(frame_cur - frame_prev, 262u * MD_VDP_LINE_MCLK);
+    boot(true);
+    mode5(true, false);
+    settle();
+    run_frames(2);
+    CHECK_EQ(frame_cur - frame_prev, 313u * MD_VDP_LINE_MCLK);
+    reg(1, 0x0C);
+    run_frames(3);
+    CHECK_EQ(frame_cur - frame_prev, 313u * MD_VDP_LINE_MCLK);
+    boot(false);
+    reg(1, 0x0C);
+    reg(12, 0x81);
+    run_frames(3);
+    CHECK_EQ(frame_cur - frame_prev, 512u * MD_VDP_LINE_MCLK);
+}
+
+TEST(md_vdp_vram_cram_vsram_go_through_the_command_words)
+{
+    boot(false);
+    mode5(true, false);
+    cmd(vram_w(0x1234));
+    data(0xABCD);
+    data(0x1357);
+    run_to(now + 2000);
+    CHECK_EQ(v.vram[0x1234 >> 1], 0xABCD);
+    CHECK_EQ(v.vram[0x1236 >> 1], 0x1357);
+    cmd(vram_r(0x1234));
+    CHECK_EQ(rd(), 0xABCD);
+    CHECK_EQ(rd(), 0x1357);
+    cmd(vram_w(0x1235));
+    data(0x1122);
+    run_to(now + 2000);
+    CHECK_EQ(v.vram[0x1234 >> 1], 0x2211);
+    CHECK_EQ(v.vram[0x1236 >> 1], 0x1357);
+    cmd(cram_w(0x02));
+    data(0x0E4A);
+    run_to(now + 2000);
+    CHECK_EQ(v.cram[1], 0x1D5);
+    cmd(0x00000020u | 0x02u << 16);
+    CHECK_EQ(rd() & 0x0EEE, 0x0E4A & 0x0EEE);
+    cmd(vsram_w(0x04));
+    data(0xFFFF);
+    data(0x0123);
+    run_to(now + 2000);
+    CHECK_EQ(v.vsram[2], 0x7FF);
+    CHECK_EQ(v.vsram[3], 0x123);
+    cmd(0x00000010u | 0x06u << 16);
+    CHECK_EQ(rd() & 0x7FF, 0x123);
+}
+
+TEST(md_vdp_registers_decode_and_mode4_hides_the_upper_registers)
+{
+    boot(false);
+    reg(1, 0x00);
+    reg(0x0F, 0x02);
+    CHECK_EQ(v.cmd.increment, 0);
+    reg(1, 0x04);
+    reg(0x0F, 0x02);
+    CHECK_EQ(v.cmd.increment, 2);
+    reg(2, 0x38);
+    CHECK_EQ(v.a.nametable, 0xE000 >> 1);
+    reg(4, 0x07);
+    CHECK_EQ(v.b.nametable, 0xE000 >> 1);
+    reg(3, 0x3E);
+    CHECK_EQ(v.window.nametable, 0xF800 >> 1);
+    reg(5, 0x7F);
+    CHECK_EQ(v.spr.nametable, 0xFE00 >> 1);
+    reg(0x0D, 0x3F);
+    CHECK_EQ(v.layers.hscroll_address, 0xFC00 >> 1);
+    reg(0x10, 0x31);
+    CHECK_EQ(v.layers.width, 1);
+    CHECK_EQ(v.layers.height, 3);
+    reg(0x11, 0x85);
+    CHECK_EQ(v.window.hoffset, 80);
+    CHECK(v.window.hdir);
+    reg(0x12, 0x0A);
+    CHECK_EQ(v.window.voffset, 80);
+    reg(0x13, 0x34);
+    reg(0x14, 0x12);
+    reg(0x15, 0x56);
+    reg(0x16, 0x34);
+    reg(0x17, 0x92);
+    CHECK_EQ(v.dma.length, 0x1234);
+    CHECK_EQ(v.dma.source, 0x123456u);
+    CHECK_EQ(v.dma.mode, 2);
+    reg(7, 0x2B);
+    CHECK_EQ(v.io.background, 0x2B);
+    reg(0x0B, 0x0F);
+    CHECK_EQ(v.layers.hscroll_mode, 3);
+    CHECK(v.layers.vscroll_mode);
+    CHECK(v.irq.ext_enable);
+}
+
+TEST(md_vdp_status_reports_vblank_fifo_and_pal)
+{
+    boot(true);
+    mode5(true, true);
+    settle();
+    CHECK_EQ(stat() & 1, 1);
+    while (v.st.vcounter != 100)
+        run_to(now + 16);
+    uint16_t s = stat();
+    CHECK_EQ(s & 0x8, 0);
+    CHECK_EQ(s & 0x200, 0x200);
+    cmd(vram_w(0));
+    for (int i = 0; i < 4; i++)
+        data((uint16_t)i);
+    CHECK_EQ(stat() & 0x100, 0x100);
+    CHECK_EQ(stat() & 0x200, 0);
+    uint64_t before = now;
+    data(4);
+    CHECK(now > before);
+    while (v.st.vcounter != 0xE5)
+        run_to(now + 16);
+    run_to(now + MD_VDP_LINE_MCLK);
+    CHECK_EQ(stat() & 0x8, 0x8);
+    reg(1, 0x04);
+    while (v.st.vcounter != 100)
+        run_to(now + 16);
+    run_to(now + MD_VDP_LINE_MCLK);
+    CHECK_EQ(stat() & 0x8, 0x8);
+}
+
+TEST(md_vdp_hv_counter_runs_with_the_slots_and_jumps)
+{
+    boot(false);
+    mode5(true, false);
+    settle();
+    while (v.st.vcounter != 10 || v.tick != 0)
+        run_to(v.next_end);
+    uint64_t l = v.clock;
+    run_to(l + 16 * 5);
+    CHECK_EQ(md_vdp_hv(&v), 0x0A05);
+    run_to(l + 16 * 0xB6);
+    CHECK_EQ(md_vdp_hv(&v) & 0xFF, 0xE4);
+    boot(false);
+    mode5(false, false);
+    settle();
+    while (v.st.vcounter != 0xEA || v.tick != 0)
+        run_to(v.next_end);
+    l = v.clock;
+    run_to(l + 20 * 0x94);
+    CHECK_EQ(md_vdp_hv(&v), 0xE5E9);
+    reg(0, 0x06);
+    uint16_t held = md_vdp_hv(&v);
+    run_to(now + 5000);
+    CHECK_EQ(md_vdp_hv(&v), held);
+    reg(0, 0x04);
+    CHECK(md_vdp_hv(&v) != held);
+}
+
+TEST(md_vdp_vint_rises_at_hcounter_3_of_line_224_and_acks)
+{
+    boot(false);
+    mode5(true, true);
+    settle();
+    reg(1, 0x64);
+    md_vdp_ack(&v, 6);
+    irq_level_seen = 0;
+    int guard = 0;
+    while (!irq_level_seen && guard++ < 100000)
+        run_to(md_vdp_next_event(&v));
+    CHECK_EQ(irq_level_seen, 6u);
+    CHECK_EQ(irq_hv, 0xE003);
+    CHECK_EQ(md_vdp_irq_level(&v), 6u);
+    CHECK_EQ(stat() & 0x80, 0x80);
+    md_vdp_ack(&v, 6);
+    CHECK_EQ(md_vdp_irq_level(&v), 0u);
+    CHECK_EQ(stat() & 0x80, 0);
+}
+
+TEST(md_vdp_hint_counts_lines_and_rises_after_the_vtick)
+{
+    boot(false);
+    mode5(true, true);
+    reg(0x0A, 3);
+    settle();
+    reg(0, 0x14);
+    md_vdp_ack(&v, 4);
+    irq_level_seen = 0;
+    while (!irq_level_seen)
+        run_to(md_vdp_next_event(&v));
+    CHECK_EQ(irq_level_seen, 4u);
+    CHECK_EQ(irq_hv & 0xFF, 0xA8);
+    CHECK_EQ((irq_hv >> 8) % 4, 3);
+    uint16_t first = irq_hv;
+    md_vdp_ack(&v, 4);
+    irq_level_seen = 0;
+    while (!irq_level_seen)
+        run_to(md_vdp_next_event(&v));
+    CHECK_EQ(irq_hv, (uint16_t)(first + 0x0400));
+}
+
+TEST(md_vdp_external_interrupt_is_level_2_and_z80_int_lasts_one_line)
+{
+    boot(false);
+    mode5(true, true);
+    reg(0x0B, 0x08);
+    settle();
+    md_vdp_external(&v, true);
+    run_to(now + 400);
+    CHECK_EQ(md_vdp_irq_level(&v), 2u);
+    md_vdp_ack(&v, 2);
+    CHECK_EQ(md_vdp_irq_level(&v), 0u);
+    int r = z80_rises;
+    run_frames(1);
+    CHECK_EQ(z80_rises, r + 1);
+}
+
+TEST(md_vdp_dma_fill_writes_the_high_byte_after_the_first_word)
+{
+    boot(false);
+    mode5(true, false);
+    reg(1, 0x14);
+    reg(15, 1);
+    reg(0x13, 8);
+    reg(0x14, 0);
+    reg(0x17, 0x80);
+    cmd(vram_w(0x1000) | 0x80u);
+    CHECK_EQ(stat() & 2, 2);
+    data(0xAB12);
+    run_to(now + 5000);
+    CHECK_EQ(stat() & 2, 0);
+    CHECK_EQ(v.vram[0x800], 0xAB12);
+    for (unsigned a = 0x1002; a <= 0x1007; a++) {
+        uint16_t w = v.vram[a >> 1];
+        CHECK_EQ((a & 1) ? (w & 0xFF) : (w >> 8), 0xAB);
+    }
+    CHECK_EQ(v.vram[0x1008 >> 1], 0x00AB);
+}
+
+TEST(md_vdp_dma_copy_moves_vram_bytes)
+{
+    boot(false);
+    mode5(true, false);
+    for (unsigned i = 0; i < 8; i++)
+        v.vram[0x100 + i] = (uint16_t)(0x1100 * (i + 1) + i);
+    reg(1, 0x14);
+    reg(15, 1);
+    reg(0x13, 16);
+    reg(0x14, 0);
+    reg(0x15, 0x00);
+    reg(0x16, 0x02);
+    reg(0x17, 0xC0);
+    cmd(vram_w(0x0400) | 0xC0u);
+    run_to(now + 20000);
+    CHECK_EQ(stat() & 2, 0);
+    for (unsigned i = 0; i < 8; i++)
+        CHECK_EQ(v.vram[0x200 + i], v.vram[0x100 + i]);
+}
+
+TEST(md_vdp_68k_dma_loads_vram_and_holds_the_68000)
+{
+    boot(false);
+    mode5(true, false);
+    settle();
+    for (unsigned i = 0; i < 0x100; i++)
+        src_words[(0x2000u >> 1) + i] = (uint16_t)(0xC000 + i);
+    reg(1, 0x14);
+    reg(15, 2);
+    reg(0x13, 0x80);
+    reg(0x14, 0);
+    reg(0x15, 0x00);
+    reg(0x16, 0x10);
+    reg(0x17, 0x00);
+    uint64_t before = now;
+    cmd(vram_w(0x3000) | 0x80u);
+    CHECK(!md_vdp_dma_busy(&v));
+    CHECK_EQ(dma_first_addr, 0x2000u);
+    CHECK_EQ(dma_reads, 0x80);
+    CHECK(now - before >= 0x80u * 16u);
+    CHECK(now - before < 0x80u * 16u * 3u);
+    run_to(now + 2000);
+    for (unsigned i = 0; i < 0x80; i++)
+        CHECK_EQ(v.vram[(0x3000u >> 1) + i], 0xC000 + i);
+    reg(1, 0x54);
+    while (v.st.vcounter != 50)
+        run_to(now + 16);
+    reg(0x13, 0x40);
+    reg(0x16, 0x10);
+    before = now;
+    cmd(vram_w(0x3000) | 0x80u);
+    CHECK(now - before > 0x40u * MD_VDP_LINE_MCLK / 20u);
+}
+
+static void tile(unsigned index, uint8_t color)
+{
+    for (unsigned r = 0; r < 16; r++)
+        v.vram[index * 16 + r] = (uint16_t)(color * 0x1111u);
+}
+
+static void tile_row(unsigned index, unsigned row, uint32_t pixels)
+{
+    v.vram[index * 16 + row * 2] = (uint16_t)(pixels >> 16);
+    v.vram[index * 16 + row * 2 + 1] = (uint16_t)pixels;
+}
+
+static uint16_t px(unsigned x, unsigned y) { return v.pixels[y * MD_VDP_W + x]; }
+
+static void picture_setup(bool wide)
+{
+    boot(false);
+    reg(0, 0x04);
+    reg(1, 0x04);
+    reg(12, wide ? 0x81 : 0x00);
+    reg(15, 2);
+    reg(2, 0x30);
+    reg(4, 0x07);
+    reg(3, 0x34);
+    reg(5, 0x7C);
+    reg(0x0D, 0x3F);
+    reg(0x10, 0x01);
+    reg(7, 0x00);
+    v.cram[0] = 0x000;
+    v.cram[1] = 0x007;
+    v.cram[2] = 0x038;
+    v.cram[17] = 0x1C0;
+    v.cram[18] = 0x1FF;
+    tile(1, 1);
+    tile(2, 2);
+}
+
+static void show(void)
+{
+    reg(1, 0x44);
+    run_frames(3);
+}
+
+static void map_a(unsigned x, unsigned y, uint16_t entry) { v.vram[(0xC000u >> 1) + y * 64 + x] = entry; }
+static void map_b(unsigned x, unsigned y, uint16_t entry) { v.vram[(0xE000u >> 1) + y * 64 + x] = entry; }
+
+static void sprite(unsigned i, unsigned x, unsigned y, unsigned size, uint16_t entry, unsigned link)
+{
+    uint16_t *s = &v.vram[0x7C00u + i * 4];
+    s[0] = (uint16_t)y;
+    s[1] = (uint16_t)(size << 8 | link);
+    s[2] = entry;
+    s[3] = (uint16_t)x;
+    v.spr.cache[i].y = (uint16_t)y;
+    v.spr.cache[i].link = (uint8_t)link;
+    v.spr.cache[i].height = size & 3u;
+    v.spr.cache[i].width = (size >> 2) & 3u;
+}
+
+TEST(md_vdp_plane_a_tile_draws_and_backdrop_elsewhere)
+{
+    picture_setup(true);
+    map_a(0, 0, 1);
+    map_a(39, 27, 1);
+    show();
+    CHECK_EQ(v.row_width[0], 320);
+    CHECK_EQ(px(0, 0), 1u << 9 | 0x007);
+    CHECK_EQ(px(7, 7), 1u << 9 | 0x007);
+    CHECK_EQ(px(8, 0), 1u << 11 | 1u << 9 | 0x000);
+    CHECK_EQ(px(319, 223), 1u << 9 | 0x007);
+    CHECK_EQ(md_vdp_rgb(px(0, 0)), 0xFF0000u);
+    CHECK_EQ(v.height, 224u);
+}
+
+TEST(md_vdp_h32_plane_and_hscroll_and_vscroll)
+{
+    picture_setup(false);
+    map_a(0, 0, 1);
+    show();
+    CHECK_EQ(v.row_width[5], 256);
+    CHECK_EQ(px(7, 5), 1u << 9 | 0x007);
+    CHECK_EQ(px(8, 5) >> 11, 1);
+    v.vram[0x7E00u] = 3;
+    run_frames(1);
+    CHECK_EQ(px(2, 5) >> 11, 1);
+    CHECK_EQ(px(3, 5), 1u << 9 | 0x007);
+    CHECK_EQ(px(10, 5), 1u << 9 | 0x007);
+    CHECK_EQ(px(11, 5) >> 11, 1);
+    v.vsram[0] = 2;
+    run_frames(1);
+    CHECK_EQ(px(3, 5), 1u << 9 | 0x007);
+    CHECK_EQ(px(3, 6) >> 11, 1);
+}
+
+TEST(md_vdp_plane_priority_and_flip_bits)
+{
+    picture_setup(true);
+    map_a(0, 0, 1);
+    map_b(0, 0, 0x8000 | 2);
+    map_b(1, 0, 2);
+    tile(3, 0);
+    tile_row(3, 0, 0x10000000u);
+    map_a(2, 0, 0x0800 | 3);
+    map_a(3, 0, 0x1000 | 3);
+    show();
+    CHECK_EQ(px(0, 0), 1u << 9 | 0x038);
+    CHECK_EQ(px(8, 0), 1u << 9 | 0x038);
+    CHECK_EQ(px(23, 0), 1u << 9 | 0x007);
+    CHECK_EQ(px(16, 0) >> 11, 1);
+    CHECK_EQ(px(24, 7), 1u << 9 | 0x007);
+    CHECK_EQ(px(24, 0) >> 11, 1);
+}
+
+TEST(md_vdp_window_replaces_plane_a_left_of_the_division)
+{
+    picture_setup(true);
+    reg(0x11, 0x02);
+    for (unsigned x = 0; x < 40; x++)
+        map_a(x, 1, 1);
+    v.vram[0x6800u + 64 * 1 + 0] = 2;
+    v.vram[0x6800u + 64 * 1 + 4] = 2;
+    show();
+    CHECK_EQ(px(0, 8), 1u << 9 | 0x038);
+    CHECK_EQ(px(8, 8) >> 11, 1);
+    CHECK_EQ(px(31, 8) >> 11, 1);
+    CHECK_EQ(px(32, 8), 1u << 9 | 0x007);
+}
+
+TEST(md_vdp_left_column_blank_shows_the_backdrop)
+{
+    picture_setup(true);
+    reg(7, 0x01);
+    map_a(0, 0, 2);
+    reg(0, 0x24);
+    show();
+    CHECK_EQ(px(0, 0), 1u << 11 | 1u << 9 | 0x007);
+    CHECK_EQ(px(7, 3), 1u << 11 | 1u << 9 | 0x007);
+    reg(0, 0x04);
+    run_frames(1);
+    CHECK_EQ(px(0, 0), 1u << 9 | 0x038);
+}
+
+TEST(md_vdp_sprites_draw_over_low_planes_and_under_high_ones)
+{
+    picture_setup(true);
+    map_a(2, 2, 0x8000 | 2);
+    sprite(0, 128 + 10, 128 + 12, 0, 0x2000 | 1, 1);
+    sprite(1, 128 + 100, 128 + 20, 0x5, 0x2000 | 2, 0);
+    tile(3, 2);
+    tile(4, 2);
+    tile(5, 2);
+    show();
+    CHECK_EQ(px(10, 12), 1u << 9 | 0x1C0);
+    CHECK_EQ(px(17, 17), 1u << 9 | 0x038);
+    CHECK_EQ(px(15, 15), 1u << 9 | 0x1C0);
+    CHECK_EQ(px(100, 20), 1u << 9 | 0x1FF);
+    CHECK_EQ(px(115, 35), 1u << 9 | 0x1FF);
+    CHECK_EQ(px(116, 20) >> 11, 1);
+    CHECK_EQ(px(100, 36) >> 11, 1);
+}
+
+TEST(md_vdp_sprite_line_limit_drops_the_21st_and_sets_overflow)
+{
+    picture_setup(true);
+    for (unsigned i = 0; i < 21; i++)
+        sprite(i, 128 + i * 8, 128 + 40, 0, 0x2000 | 1, i < 20 ? i + 1 : 0);
+    show();
+    CHECK_EQ(px(19 * 8, 40), 1u << 9 | 0x1C0);
+    CHECK_EQ(px(20 * 8, 40) >> 11, 1);
+    CHECK_EQ(stat() & 0x40, 0x40);
+    CHECK_EQ(stat() & 0x40, 0);
+}
+
+TEST(md_vdp_sprite_at_x0_masks_the_lower_sprites_on_its_lines)
+{
+    picture_setup(true);
+    sprite(0, 128 + 5, 128 + 60, 0, 0x2000 | 1, 1);
+    sprite(1, 0, 128 + 64, 0, 0x2000 | 1, 2);
+    sprite(2, 128 + 50, 128 + 60, 0, 0x2000 | 2, 0);
+    show();
+    CHECK_EQ(px(50, 62), 1u << 9 | 0x1FF);
+    CHECK_EQ(px(50, 64) >> 11, 1);
+    CHECK_EQ(px(5, 64), 1u << 9 | 0x1C0);
+}
+
+TEST(md_vdp_shadow_highlight_modes)
+{
+    picture_setup(true);
+    reg(12, 0x89);
+    map_a(0, 0, 1);
+    map_a(1, 0, 0x8000 | 1);
+    v.cram[0x3E] = 0x1FF;
+    tile(4, 14);
+    tile(5, 15);
+    sprite(0, 128 + 16, 128, 0, 0x6000 | 4, 1);
+    sprite(1, 128 + 24, 128, 0, 0x6000 | 5, 0);
+    show();
+    CHECK_EQ(px(16, 1), 1u << 11 | 1u << 9 | 0x000);
+    CHECK_EQ(px(0, 0), 0u << 9 | 0x007);
+    CHECK_EQ(px(8, 0), 1u << 9 | 0x007);
+    CHECK_EQ(px(16, 0), 1u << 11 | 1u << 9 | 0x000);
+    CHECK_EQ(px(24, 0), 1u << 11 | 0u << 9 | 0x000);
+    CHECK_EQ(px(40, 0), 1u << 11 | 0u << 9 | 0x000);
+    CHECK_EQ(md_vdp_rgb(px(0, 0)), 0x820000u);
+    CHECK_EQ(md_vdp_rgb((uint16_t)(2u << 9 | 0x007)), 0xFF8282u);
+}
+
+TEST(md_vdp_interlace_double_resolution_uses_both_fields)
+{
+    picture_setup(true);
+    reg(12, 0x87);
+    for (unsigned r = 0; r < 32; r++)
+        v.vram[32 * 1 + r] = r < 16 ? 0x1111 : 0x2222;
+    map_a(0, 0, 1);
+    show();
+    run_frames(1);
+    CHECK_EQ(v.height, 448u);
+    CHECK_EQ(px(0, 0), 1u << 9 | 0x007);
+    CHECK_EQ(px(0, 1), 1u << 9 | 0x007);
+    CHECK_EQ(px(0, 8), 1u << 9 | 0x038);
+    CHECK_EQ(px(0, 15), 1u << 9 | 0x038);
+    CHECK_EQ(stat() & 0x10, v.st.field ? 0x10 : 0);
+}

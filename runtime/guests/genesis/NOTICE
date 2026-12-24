@@ -20,6 +20,15 @@ mdio.c    the version register, the controller and extension ports and
                                    md/controller/port.hpp,
                                    md/controller/control-pad/control-pad.cpp,
                                    md/controller/fighting-pad/fighting-pad.cpp
+vdp.c     the 315-5313 VDP: ports, command words, VRAM, CRAM, VSRAM, the
+          registers, the FIFO and prefetch, DMA, the slot timing, the
+          counters, the interrupts, the planes, window, sprites and the
+          colour output
+                                   md/vdp/vdp.cpp, vdp.hpp, main.cpp,
+                                   io.cpp, irq.cpp, dma.cpp, fifo.cpp,
+                                   prefetch.cpp, memory.cpp, layers.cpp,
+                                   layer.cpp, window.cpp, sprite.cpp,
+                                   dac.cpp, color.cpp
 
 The SN76489 is runtime/guests/sms/psg.c, used as it is (see that folder's
 NOTICE); mdpsg.c puts it on the master clock with the console's gain from
