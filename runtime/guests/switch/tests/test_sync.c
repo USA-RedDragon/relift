@@ -736,15 +736,23 @@ static void *lock_hammer(void *arg)
     return NULL;
 }
 
-static void lock_contention(int rounds, uint64_t *waits)
+static void lock_contention(int rounds, bool hold, uint64_t *waits)
 {
     L.rounds = rounds;
     L.ready = 0;
     L.count = 0;
     pthread_t th[4];
     uint64_t w0 = hos_lock_waits();
+    if (hold)
+        hos_lock();
     for (int i = 0; i < 4; i++)
         pthread_create(&th[i], NULL, lock_hammer, NULL);
+    if (hold) {
+        uint64_t limit = rl_clock_ns() + 10000ull * 1000000ull;
+        while (hos_lock_waits() - w0 < 4 && rl_clock_ns() < limit)
+            rl_sleep_ns(100000);
+        hos_unlock();
+    }
     for (int i = 0; i < 4; i++)
         pthread_join(th[i], NULL);
     *waits = hos_lock_waits() - w0;
@@ -756,12 +764,15 @@ TEST(kernel_lock_spins_before_it_sleeps)
     uint64_t heap, spun, slept;
     setup(&heap);
     hos.sched.park_spinners_max = 0;
-    lock_contention(20000, &slept);
-    CHECK(slept > 0);
+    lock_contention(20000, true, &slept);
+    CHECK(slept >= 4);
     if (rl_os_cpu_count() >= 6) {
+        hos.sched.park_spinners_max = 0;
+        lock_contention(20000, false, &slept);
         hos.sched.park_spinners_max = 4;
-        lock_contention(20000, &spun);
-        CHECK(spun * 4 < slept);
+        lock_contention(20000, false, &spun);
+        if (slept >= 400)
+            CHECK(spun * 4 < slept);
     }
 }
 

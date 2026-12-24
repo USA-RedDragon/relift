@@ -2686,8 +2686,10 @@ static void replay_pixels(rl_ctx *c, uint64_t heap, const nvn_cmdset *s, unsigne
         mode = 0;
     nvn_vk_par_force(mode, 1);
     nvn_rec_test_mode(2, true);
+    nvn_vk_chunk_force_due(-1);
     int rc = nvn_vk_run(c, t_mem(), heap + 0x800, s);
     bool done = nvn_vk_settle();
+    nvn_vk_chunk_force_due(0);
     nvn_rec_test_mode(-1, true);
     nvn_vk_par_force(-1, 1);
     CHECK_EQ(rc, RL_OK);

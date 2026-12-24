@@ -1746,7 +1746,7 @@ void nvn_vk_assume_recording(bool on);
  * replay does this inside a pass); counted as a mid-pass hand-off. True when nothing was recorded.
  */
 bool nvn_vk_chunk_split(replay *r);
-/** @brief Test hook: a chunk comes due after every recording command (1), or as the clock says (0). */
+/** @brief Test hook: a chunk comes due after every recording command (1), never (-1), or as the clock says (0). */
 void nvn_vk_chunk_force_due(int on);
 /** @brief Chunk splits made, and those asked inside a replay range and owed to its end, and made there, since the start. */
 void nvn_vk_chunk_split_counts(uint64_t *splits, uint64_t *deferred, uint64_t *made);

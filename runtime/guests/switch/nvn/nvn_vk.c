@@ -17825,7 +17825,7 @@ static bool op_is_work(uint32_t op)
 }
 
 /** @brief Whether a chunk is due after the command just replayed (nvn_vk_chunk_due on the live state). */
-/** @brief Test hook: a chunk comes due after every recording command (1), or as the clock says (0). */
+/** @brief Test hook: a chunk comes due after every recording command (1), never (-1), or as the clock says (0). */
 static int chunk_force_due;
 
 void nvn_vk_chunk_force_due(int on) { chunk_force_due = on; }
@@ -17840,7 +17840,7 @@ void nvn_vk_chunk_split_counts(uint64_t *splits, uint64_t *deferred, uint64_t *m
 static bool chunk_due_now(int rc)
 {
     if (chunk_force_due)
-        return rc == RL_OK && g_recording;
+        return chunk_force_due > 0 && rc == RL_OK && g_recording;
     if (rc != RL_OK || !g_recording || chunk_ns() <= 0)
         return false;
     if (chunk_work_on() && RC()->batch_work < chunk_work_min())
