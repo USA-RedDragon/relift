@@ -1,0 +1,21 @@
+# title: Neo Geo Pocket and Pocket Color cartridge image: header fields, system codes, flash sizes and address map
+# source: user-none/ecolr, NGPC cartridge format, https://github.com/user-none/ecolr/blob/main/docs/ngpc_cartridge_format.md (retrieved 2026-12-24; facts only, the document is GPL-3.0)
+# scope: Every field of the 64-byte header, both system codes, both license strings, the four flash sizes and the two chip-select windows of the address map. The flash command protocol, the save format and the BIOS loading procedure are not tabled: no code reads them yet.
+id	name	group
+header.license	License string at 0x00 (28 bytes)	Header
+header.license.copyright	COPYRIGHT BY SNK CORPORATION	Header
+header.license.licensed	 LICENSED BY SNK CORPORATION (leading space)	Header
+header.start_pc	Start PC at 0x1C (32-bit little-endian)	Header
+header.software_id	Software ID at 0x20 (BCD, little-endian)	Header
+header.sub_code	Sub-code at 0x22 (version)	Header
+header.system_code	System code at 0x23	Header
+header.title	Title at 0x24 (12 bytes, spaces or zeros)	Header
+header.reserved	Reserved 0x30 to 0x3F, all zero	Header
+system.mono	System code 0x00: monochrome (K1GE mode)	System code
+system.color	System code 0x10: color (K2GE mode)	System code
+size.512k	512 KB image: 4 Mbit flash, one chip	Flash size
+size.1m	1 MB image: 8 Mbit flash, one chip	Flash size
+size.2m	2 MB image: 16 Mbit flash, one chip	Flash size
+size.4m	4 MB image: 32 Mbit flash, two chips	Flash size
+map.cs0	CS0: CPU 0x200000 to 0x3FFFFF, file offsets 0x000000 to 0x1FFFFF	Address map
+map.cs1	CS1: CPU 0x800000 to 0x9FFFFF, file offsets 0x200000 to 0x3FFFFF	Address map

@@ -1,0 +1,41 @@
+# title: Neo Geo Pocket Color K2GE video chip (with the K1GE compatibility mode): control registers, LED registers and video memory
+# source: user-none/ecolr, K2GE video display controller reference, https://github.com/user-none/ecolr/blob/main/docs/k2ge_reference.md and NGPC system reference, https://github.com/user-none/ecolr/blob/main/docs/ngpc_system_reference.md, commit 013bc4355eaecf624fa6d416ac6990b631a62039 (retrieved 2026-12-24; facts only, GPL-3.0 documents)
+# scope: Every register that has its own section in the K2GE reference (id = reg:<address>), the two LED registers of its LED section, and each region of the video memory map and the palette tables. Bit fields are not rows. Timing, compositing and interrupt behavior are read from the same document by the chip tests, not tabled.
+id	name	group
+reg:0x8000	Interrupt Control	K2GE control registers
+reg:0x8002	Window Horizontal Origin (WBA.H)	K2GE control registers
+reg:0x8003	Window Vertical Origin (WBA.V)	K2GE control registers
+reg:0x8004	Window Horizontal Size (WSI.H)	K2GE control registers
+reg:0x8005	Window Vertical Size (WSI.V)	K2GE control registers
+reg:0x8006	Frame Rate (REF)	K2GE control registers
+reg:0x8008	Raster Position Horizontal (RAS.H)	K2GE control registers
+reg:0x8009	Raster Position Vertical (RAS.V)	K2GE control registers
+reg:0x8010	2D Status	K2GE control registers
+reg:0x8012	2D Control	K2GE control registers
+reg:0x8020	Sprite Position Offset Horizontal (PO.H)	K2GE control registers
+reg:0x8021	Sprite Position Offset Vertical (PO.V)	K2GE control registers
+reg:0x8030	Scroll Priority	K2GE control registers
+reg:0x8032	Scroll Plane 1 X Offset (S1SO.H)	K2GE control registers
+reg:0x8033	Scroll Plane 1 Y Offset (S1SO.V)	K2GE control registers
+reg:0x8034	Scroll Plane 2 X Offset (S2SO.H)	K2GE control registers
+reg:0x8035	Scroll Plane 2 Y Offset (S2SO.V)	K2GE control registers
+reg:0x8118	Background Selection	K2GE control registers
+reg:0x87E0	2D Software Reset	K2GE control registers
+reg:0x87E2	Mode Selection	K2GE control registers
+reg:0x87F0	Mode Register Access Control	K2GE control registers
+reg:0x8400	LED Control (LED_CTL)	LED
+reg:0x8402	LED Flash Cycle (LED_FLC)	LED
+mem:k1ge.palette	K1GE palette LUT $8100-$8117	K2GE memory
+mem:k2ge.sprite.palette	Sprite palettes $8200-$827F (16 x 4 colors)	K2GE memory
+mem:k2ge.plane1.palette	Scroll Plane 1 palettes $8280-$82FF	K2GE memory
+mem:k2ge.plane2.palette	Scroll Plane 2 palettes $8300-$837F	K2GE memory
+mem:k1ge.compat.sprite.palette	K1GE compatibility sprite palettes $8380-$839F	K2GE memory
+mem:k1ge.compat.plane1.palette	K1GE compatibility Scroll Plane 1 palettes $83A0-$83BF	K2GE memory
+mem:k1ge.compat.plane2.palette	K1GE compatibility Scroll Plane 2 palettes $83C0-$83DF	K2GE memory
+mem:background.color	Background color $83E0-$83EF	K2GE memory
+mem:window.color	Window and outside-window color $83F0-$83FF	K2GE memory
+mem:sprite.table	Sprite attribute table $8800-$88FF (64 sprites x 4 bytes)	K2GE memory
+mem:sprite.palette.assign	Sprite color palette assignments $8C00-$8C3F (K2GE only)	K2GE memory
+mem:plane1.map	Scroll Plane 1 tile map $9000-$97FF	K2GE memory
+mem:plane2.map	Scroll Plane 2 tile map $9800-$9FFF	K2GE memory
+mem:character.ram	Character RAM $A000-$BFFF (512 tiles x 16 bytes)	K2GE memory

@@ -1,0 +1,24 @@
+# title: Neo Geo Pocket Color sound: the T6W28 PSG and DACs, their TLCS-900H ports, and the Z80 side that drives them
+# source: user-none/ecolr, NGPC sound system integration, https://github.com/user-none/ecolr/blob/main/docs/ngpc_sound_integration.md, commit 013bc4355eaecf624fa6d416ac6990b631a62039 (retrieved 2026-12-24; facts only, GPL-3.0 document)
+# scope: Every sound-related address of its TLCS-900H and Z80 address maps (sections 3.1 and 3.2), the three tone channels, the noise channel, the latch protocol and the two outputs of sections 3.3, 3.4 and 5. Clock derivation and resampling are not rows.
+id	name	group
+io:0x00A0	T6W28 right channel write port (needs $B8 = $55 and $B9 = $AA)	TLCS-900H I/O
+io:0x00A1	T6W28 left channel write port (same gate)	TLCS-900H I/O
+io:0x00A2	DACL: DAC left output (unsigned 8-bit, 0x80 = center)	TLCS-900H I/O
+io:0x00A3	DACR: DAC right output (unsigned 8-bit, 0x80 = center)	TLCS-900H I/O
+io:0x00B8	Sound chip activation ($55 = on, $AA = off)	TLCS-900H I/O
+io:0x00B9	Z80 activation ($55 = on, $AA = off)	TLCS-900H I/O
+io:0x00BA	Z80 NMI trigger (any write)	TLCS-900H I/O
+io:0x00BC	Z80 and TLCS-900H communication register	TLCS-900H I/O
+z80:0x0000	Shared sound RAM $0000-$0FFF (maps to $7000-$7FFF of the TLCS-900H)	Z80 map
+z80:0x4000	T6W28 right channel write port	Z80 map
+z80:0x4001	T6W28 left channel write port	Z80 map
+z80:0x8000	Communication register	Z80 map
+z80:0xC000	Write triggers the TLCS-900H interrupt	Z80 map
+psg.tone1	Tone channel 1: 10-bit pitch, left and right attenuation	T6W28 PSG
+psg.tone2	Tone channel 2	T6W28 PSG
+psg.tone3	Tone channel 3	T6W28 PSG
+psg.noise	Noise channel: rate, white or periodic, 15-bit shift register, left and right attenuation	T6W28 PSG
+psg.latch	Latch and data byte protocol of each write port	T6W28 PSG
+psg.mix	PSG output: the four channels averaged per side	T6W28 PSG
+dac.mix	DAC output: the two DAC values over 255	DAC

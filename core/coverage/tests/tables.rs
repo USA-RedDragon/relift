@@ -74,7 +74,7 @@ fn each_section_fills_by_its_own_measured_share() {
             let text = std::fs::read_to_string(&f).unwrap();
             for line in text.lines().filter(|l| !l.starts_with('#')) {
                 let c: Vec<&str> = line.split('\t').collect();
-                if c[0] == "cortex-a78c" {
+                if c[0] == "cortex-a78c" || c[0].starts_with(char::is_uppercase) {
                     continue;
                 }
                 let (have, total): (f64, f64) = (c[1].parse().unwrap(), c[2].parse().unwrap());
@@ -82,7 +82,7 @@ fn each_section_fills_by_its_own_measured_share() {
             }
         }
     }
-    assert_eq!(census.len(), 17, "control: census rows were not all read");
+    assert_eq!(census.len(), 21, "control: census rows were not all read");
     let mut seen = std::collections::BTreeSet::new();
     for (id, list) in &areas {
         let svg = std::fs::read_to_string(root.join(format!("assets/coverage/{id}.svg"))).unwrap();

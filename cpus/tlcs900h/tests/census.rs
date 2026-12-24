@@ -16,6 +16,12 @@ fn the_census_is_current() {
         }
         rows.push((format!("{g:?}"), have, total));
     }
+    let all = (
+        "tlcs900h".to_string(),
+        rows.iter().map(|r| r.1).sum(),
+        rows.iter().map(|r| r.2).sum(),
+    );
+    rows.insert(0, all);
     check(
         rows,
         "TLCS-900/H opcode bytes per page (prefix bytes are not opcodes), and how many are defined and lift",

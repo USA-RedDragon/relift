@@ -47,10 +47,17 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | nds | modes | 269 | 226 | 2 | 20 | 21 | 91% |
 | nds | registers | 365 | 285 | 12 | 66 | 2 | 78% |
 | **nds** | all | **669** | **537** | **14** | **95** | **23** | **83%** |
+| neogeo | formats | 22 | 7 | 1 | 14 | 0 | 31% |
+| neogeo | sound | 288 | 288 | 0 | 0 | 0 | 100% |
+| **neogeo** | all | **310** | **295** | **1** | **14** | **0** | **95%** |
 | nes | mappers | 521 | 0 | 0 | 517 | 4 | 0% |
 | nes | modes | 149 | 0 | 0 | 149 | 0 | 0% |
 | nes | registers | 69 | 0 | 0 | 67 | 2 | 0% |
 | **nes** | all | **739** | **0** | **0** | **733** | **6** | **0%** |
+| ngp | formats | 17 | 16 | 0 | 1 | 0 | 94% |
+| ngp | sound | 20 | 12 | 0 | 8 | 0 | 60% |
+| ngp | video | 37 | 36 | 0 | 1 | 0 | 97% |
+| **ngp** | all | **74** | **64** | **0** | **10** | **0** | **86%** |
 | ps1 | modes | 434 | 276 | 71 | 78 | 9 | 64% |
 | ps1 | registers | 406 | 354 | 31 | 5 | 16 | 90% |
 | **ps1** | all | **840** | **630** | **102** | **83** | **25** | **77%** |
@@ -58,14 +65,16 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | ps2 | registers | 266 | 20 | 20 | 226 | 0 | 7% |
 | **ps2** | all | **640** | **99** | **60** | **479** | **2** | **15%** |
 | ps3 | modules | 236 | 14 | 21 | 201 | 0 | 5% |
-| ps3 | syscalls | 1023 | 0 | 18 | 616 | 389 | 0% |
-| **ps3** | all | **1259** | **14** | **39** | **817** | **389** | **1%** |
+| ps3 | syscalls | 1023 | 15 | 3 | 616 | 389 | 2% |
+| **ps3** | all | **1259** | **29** | **24** | **817** | **389** | **3%** |
 | ps4 | gpu-isa | 987 | 0 | 0 | 987 | 0 | 0% |
 | ps4 | syscalls | 536 | 0 | 0 | 534 | 2 | 0% |
 | **ps4** | all | **1523** | **0** | **0** | **1521** | **2** | **0%** |
 | ps5 | libraries | 245 | 0 | 0 | 245 | 0 | 0% |
 | ps5 | syscalls | 725 | 0 | 0 | 485 | 240 | 0% |
 | **ps5** | all | **970** | **0** | **0** | **730** | **240** | **0%** |
+| psp | imports | 266 | 5 | 4 | 257 | 0 | 1% |
+| **psp** | all | **266** | **5** | **4** | **257** | **0** | **1%** |
 | saturn | modes | 489 | 0 | 0 | 489 | 0 | 0% |
 | saturn | registers | 727 | 0 | 0 | 727 | 0 | 0% |
 | **saturn** | all | **1216** | **0** | **0** | **1216** | **0** | **0%** |
@@ -105,7 +114,7 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | **xboxone** | all | **1006** | **0** | **0** | **1006** | **0** | **0%** |
 | xboxseries | isa | 1492 | 0 | 0 | 1492 | 0 | 0% |
 | **xboxseries** | all | **1492** | **0** | **0** | **1492** | **0** | **0%** |
-| **all** | all | **33260** | **4870** | **641** | **26695** | **1054** | **15%** |
+| **all** | all | **33910** | **5249** | **631** | **26976** | **1054** | **15%** |
 <!-- /docgen:output -->
 
 "Implemented of applicable" leaves the `n/a` rows out. A `partial` row has a handler that stubs, ignores arguments or covers only some modes; its note in the table says what is missing.
@@ -217,6 +226,8 @@ How to read the numbers per guest:
 | nds | AGS-style aging cartridge for the DS | missing | n/a | No public suite; the nearest are the test ROMs above and check/nds-timing's own cases | Listed to say there is no public equivalent of the GBA aging cartridge for DS |
 | nds | libnds examples | missing | unclear | Reference: the ROMs' own output through the no$gba debug port (supported by io.c) or frame hashes against the oracle emulator | Graphics 2D and 3D, sound, input, card and FIFO examples built with devkitPro; a wide smoke corpus, not a conformance suite |
 | nds | Public DS homebrew with oracle comparison (relift-check) | partial | own | Run by hand: frame and audio hashes of relift against the oracle emulator for chosen ROMs (the unit tests quote the oracle); no CI job | Used to settle values in vram.c, gpu3d_render.c, spi.c and others; not a standing check |
+| neogeo | SingleStepTests m68000 | missing | MIT | per-instruction JSON cases (MAME microcoded core) on the lifted instruction bodies | 68000 registers, flags, memory and bus cycles; relift runs the 680x0 set below instead |
+| neogeo | SingleStepTests 680x0 | partial | unclear | cpus/m68k/tests/sst.rs on the IR interpreter, by hand with RELIFT_M68K_SST pointing at the cases; not in CI | 1,000,060 cases: state 996,320 and clocks all pass; the rest are listed in cpus/m68k/README.md |
 | nes | blargg CPU tests (instr_test-v5, instr_timing, instr_misc, cpu_interrupts_v2, cpu_dummy_reads, branch_timing_tests, cpu_reset, cpu_timing_test6) | missing | unclear | headless; blargg's ROMs write a status byte at $6000 and text from $6004 (signature DE B0 61 at $6001); pass when $6000 is 0; per-ROM result lines | official and unofficial instructions, timing, dummy reads, interrupts, reset state |
 | nes | blargg PPU tests (ppu_vbl_nmi, ppu_sprite_hit, ppu_sprite_overflow, ppu_open_bus, oam_read, oam_stress, blargg_ppu_tests_2005.09.15b, vbl_nmi_timing) | missing | unclear | headless; blargg's ROMs write a status byte at $6000 and text from $6004 (signature DE B0 61 at $6001); pass when $6000 is 0; the older 2005 ROMs only show the result on screen, so they need a frame hash recorded from a reference emulator | vblank and NMI timing, sprite 0 hit, sprite overflow, OAM, open bus, palette RAM |
 | nes | blargg APU tests (apu_test, apu_reset, blargg_apu_2005.07.30, pal_apu_tests, dmc_dma_during_read4, sprdma_and_dmc_dma, apu_mixer) | missing | unclear | headless; blargg's ROMs write a status byte at $6000 and text from $6004 (signature DE B0 61 at $6001); pass when $6000 is 0; apu_mixer needs audio compared with the hardware recordings it ships | length counters, frame counter and IRQ, DMC, DMA cycle stealing, mixer |
@@ -230,6 +241,7 @@ How to read the numbers per guest:
 | nes | nes-audio-tests | missing | unclear | headless audio capture compared with the hardware recordings in the repository | APU and expansion audio (VRC6, VRC7, FDS, MMC5, N163, 5B), NSF behavior |
 | nes | 240p Test Suite (240pee) | missing | GPL-2.0-or-later | headless with scripted input; frame hashes against a reference emulator | video timing, overscan, palette, MDFourier tones |
 | nes | allpads | missing | Zlib | headless with scripted controller input; screen hash against a reference emulator | standard controller, Four Score, Zapper, Arkanoid, SNES mouse and other input devices |
+| ngp | SingleStepTests tlcs900h | missing | unclear | per-instruction cases on the lifted bodies, not wired; the expected state is ares-generated, so it checks the lifter against ares only | the CPU instruction set; no bus wiring |
 | ps1 | ps1-tests (JaCzekanski) | used | MIT | scripts/ci/ps1-suites.sh lifts and runs the programs headlessly in eight CI shards; check/ps1-tests/compare.py grades TTY and mode-matched VRAM against the captured results | No BIOS or archive is shipped; the table separates passing, known failing, captureless and explicitly skipped programs. |
 | ps1 | Amidog psxtest_cpu and psxtest_gte | missing | unclear | Would run as PS-EXEs on the lifted program with the TTY text compared against the recorded console output; no harness exists | cpus/mips/README.md names psxtest_cpu as the source of a console-recorded load-delay result that is not wired; covers every MIPS I instruction, delay slots and exceptions (cpu) and every GTE command with checksums (gte) |
 | ps1 | PeterLemon PSX tests | missing | unclear | Would run as PS-EXEs headless: the GPU tests compare VRAM against the repository's reference images, the CPU and GTE tests print or draw results | covers CPU instructions, GTE, GPU primitives, SPU and MDEC demos; none is wired |
@@ -251,6 +263,7 @@ How to read the numbers per guest:
 | ps4 | PS4 homebrew test programs (OpenOrbis toolchain samples) | missing | GPL-3.0 | build the samples with the OpenOrbis toolchain, lift the resulting ELF and compare its output with a run on a console; the samples print or draw, they carry no expected-output files | homebrew demos of libkernel, video out, pad and audio; not a conformance suite: no known-answer files, so a console run gives the answers |
 | ps4 | AMD GCN ISA conformance | missing |  | no public suite | no public known-answer test set for GCN shader instructions is known |
 | ps5 | none known | missing |  | no public suite | no public known-answer tests for the PS5 kernel, libraries or AGC; RDNA 2 shader instructions have none either |
+| psp | pspautotests | missing | unclear | each test PRX lifted, built and run headless, its stdout diffed against the repository's .expected file (recorded from a PSP) | kernel, io, threads, CPU, FPU and VFPU; most tests need services the runtime does not serve yet |
 | saturn | libyaul-examples | missing | unclear | would be built with the libyaul toolchain and run headless with frame and audio hashes compared against Mednafen or Ymir | example programs per subsystem: SH-2 DIVU, DMAC, FRT, WDT, dual CPU, SCU DSP and timers, SMPC RTC, SCSP, CD block, VDP1 and VDP2 features; demonstrations, not self-checking |
 | saturn | libyaul | missing | MIT | the SDK whose drivers the examples use; its programs would be lifted and compared against an emulator trace | the register-level drivers of every chip; no test ROM of its own |
 | saturn | YabauseUT | missing | GPL-2.0-only | built to a disc image and run headless; the ROM prints pass or fail per test on screen, read from VDP2 text or RAM | self-checking unit tests for SH-2, slave SH-2, SCU and SCU DSP, SMPC, CD block, MPEG, SCSP, 68000, VDP1, VDP2 and cartridges |
@@ -278,7 +291,7 @@ How to read the numbers per guest:
 | snes | gilyon snes-tests | missing | MIT | cputest and spctest ROMs run every case and show the failures on screen; run headless by lifting the ROM and reading the pass/fail result from WRAM after it finishes; the release zip's tests.txt lists each case's inputs and expected outputs | 65C816: all opcodes but STP and WAI in every addressing mode, flags and wrapping in emulation and native mode (cputest-full, cputest-basic); SPC700 instruction results (spctest); no cycle counts, interrupts or MMIO |
 | snes | TASVideos SNES accuracy tests | missing | unclear | a catalogue of test ROMs and known-difficult games with the expected console behaviour; each entry needs its own capture-based check | timing-sensitive titles and tests (open bus, DMA, HDMA, IRQ timing, mid-frame PPU writes); used as a checklist, not a runnable suite |
 | switch | relift Switch runtime C tests | used | MIT | Native: each test calls rl_svc, the IPC path or a service handler directly on the host and checks against values written from the spec; make -C runtime test, CI job c-tests in .github/workflows/runtime.yaml (linux and macos) | Covers sync SVCs (test_sync.c), scheduling (test_sched.c), memory (test_mem.c), IPC encoding (test_ipc.c) and one test_srv_*.c per service; no lifted guest code runs, so it checks the runtime half only |
-| switch | relift tiny A64 programs | used | MIT | Lifted: hand-assembled A64 programs (eh, ret, spin, pac, cpuexact) packed as NSOs, lifted, built and run natively on the host, compared with the output the program is written to produce; relift/tests/e2e*.rs in CI jobs tests-relift-e2e-* | Covers CPU semantics, exceptions, return handling, the scheduler under a spin wait and PAC; touches only a handful of SVCs (exit, sleep, thread, break) |
+| switch | relift tiny A64 programs | used | MIT | Lifted: hand-assembled A64 programs (eh, fiber, ret, spin, pac, cpuexact) packed as NSOs, lifted, built and run natively on the host, compared with the output the program is written to produce; relift/tests/e2e*.rs in CI jobs tests-relift-e2e-* | Covers CPU semantics, exceptions (also thrown in a fiber resumed by a guest stack switch), return handling, the scheduler under a spin wait and PAC; touches only a handful of SVCs (exit, sleep, thread, break) |
 | switch | relift own libnx test programs | partial | unclear | Lifted: built with libnx on a developer machine, lifted and run natively, output compared with the program source expectations; run by hand, not in CI. spin_flag and llsc_stress are recorded as passing recompiled | Needs the test sources committed under a tests folder and a CI job that builds them with a pinned libnx and zig or aarch64 clang; covers SVCs of the libnx runtime (heap, threads, mutex, condvar, tick, sleep, exit) |
 | switch | libnx | partial | ISC | Lifted: libnx is linked into every test program above, and relift also reads its message layout for the IPC tests (runtime/guests/switch/tests/test_ipc.c); no libnx-owned test suite is run | libnx ships no unit-test suite for SVCs; its value is the real startup, heap, thread, TLS and IPC code paths a program uses |
 | switch | switch-examples (libnx examples) | missing | unclear | Would run lifted and headless: each example built as NRO or NSO, run with a scripted input and no display, compared with a stored log or frame hash from a native run on a reference build; harness not written | Covers threads, mutex, IPC to services, memory mapping, graphics and audio samples; most need services relift handles (hid, vi, nvdrv, audout); license varies per example so check each before copying anything |
@@ -346,12 +359,15 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 | macos | 811 | 68 | 42 | 701 | 0 / 1 / 3 | bsd-syscalls AUE_NULL: 98, mig task: 61, mig mach_port: 43 |
 | n64 | 401 | 297 | 58 | 46 | 1 / 5 / 6 | registers Joybus command: 7, modes Controller: 4, modes Controller accessory: 4 |
 | nds | 646 | 537 | 14 | 95 | 3 / 1 / 7 | registers dsi: 62, modes dsi features: 19, formats header: 6 |
+| neogeo | 310 | 295 | 1 | 14 | 0 / 1 / 1 | formats File types: 11, formats Disc structure: 2, formats IPL file: 1 |
 | nes | 733 | 0 | 0 | 733 | 0 / 0 / 13 | mappers plane 1: bootleg boards (not MMC3): 70, mappers plane 0: bootleg boards (not MMC3): 41, modes Input and I/O devices: 39 |
+| ngp | 74 | 64 | 0 | 10 | 0 / 0 / 1 | sound Z80 map: 5, sound TLCS-900H I/O: 3, formats Header: 1 |
 | ps1 | 815 | 630 | 102 | 83 | 3 / 3 / 2 | modes BIOS A0 functions: 24, modes BIOS C0 functions: 19, modes BIOS B0 functions: 15 |
 | ps2 | 638 | 99 | 60 | 479 | 1 / 0 / 3 | modes gs.general: 54, modes ee.kernel.syscalls: 38, modes iop.modules.boot: 28 |
-| ps3 | 870 | 14 | 39 | 817 | 3 / 0 / 3 | modules ppu.libraries: 131, syscalls dbg: 64, syscalls fs: 42 |
+| ps3 | 870 | 29 | 24 | 817 | 3 / 0 / 3 | modules ppu.libraries: 131, syscalls dbg: 64, syscalls fs: 42 |
 | ps4 | 1521 | 0 | 0 | 1521 | 0 / 0 / 2 | syscalls freebsd: 380, gpu-isa vopc: 196, gpu-isa vop3: 163 |
 | ps5 | 730 | 0 | 0 | 730 | 0 / 0 / 1 | syscalls freebsd: 321, libraries libSce: 241, syscalls sony: 164 |
+| psp | 266 | 5 | 4 | 257 | 0 / 0 / 1 | imports ThreadManForUser: 125, imports IoFileMgrForUser: 35, imports UtilsForUser: 26 |
 | saturn | 1216 | 0 | 0 | 1216 | 0 / 0 / 5 | registers VDP2: 142, modes CD block commands: 48, registers SMPC: 48 |
 | sms | 269 | 122 | 11 | 136 | 4 / 5 / 5 | modes VDP: 22, modes cartridge: 21, registers SG-1000 ports: 13 |
 | snes | 740 | 0 | 0 | 740 | 0 / 0 / 7 | coprocessors sa1.write: 69, registers ppu.write: 52, coprocessors spc7110.io: 44 |
@@ -1365,9 +1381,9 @@ Status read from: 15 `coverage:` marks.
 
 PlayStation 3 LV2 syscalls, numbers 1 to 1023. Source: LV2 Functions and Syscalls, https://www.psdevwiki.com/ps3/LV2_Functions_and_Syscalls, oldid 78585, retrieved 2026-12-07 (the page text could only be read to syscall 177); names for the full number range from the syscall table in rpcs3/Emu/Cell/lv2/lv2.cpp at master, retrieved 2026-12-07. Scope: Every number 1 to 1023 has a row. Numbers the table marks unused are n/a, slots with no known name are n/a. Names come from the table; argument lists and the firmware-type flags (debug, DEX, root) are not recorded. No syscall is implemented because relift has no PS3 guest
 
-Status read from: 1 `coverage:` marks.
+Status read from: the dispatch table in `runtime/guests/ps3/lv2.c`; 1 `coverage:` marks.
 
-1023 entries: 0 implemented, 18 partial, 616 missing, 389 n/a.
+1023 entries: 15 implemented, 3 partial, 616 missing, 389 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -1383,7 +1399,7 @@ Status read from: 1 `coverage:` marks.
 | dbg | 64 | 0 | 0 | 64 | 0 |
 | deci3 | 15 | 0 | 0 | 15 | 0 |
 | event | 19 | 0 | 0 | 19 | 0 |
-| fs | 48 | 0 | 6 | 42 | 0 |
+| fs | 48 | 4 | 2 | 42 | 0 |
 | fsw | 2 | 0 | 0 | 2 | 0 |
 | game | 9 | 0 | 0 | 9 | 0 |
 | gamepad | 1 | 0 | 0 | 1 | 0 |
@@ -1395,7 +1411,7 @@ Status read from: 1 `coverage:` marks.
 | lv1 | 5 | 0 | 0 | 5 | 0 |
 | lwcond | 5 | 0 | 0 | 5 | 0 |
 | lwmutex | 6 | 0 | 0 | 6 | 0 |
-| memory | 15 | 0 | 2 | 13 | 0 |
+| memory | 15 | 2 | 0 | 13 | 0 |
 | mmapper | 15 | 0 | 0 | 15 | 0 |
 | mutex | 5 | 0 | 0 | 5 | 0 |
 | net | 27 | 0 | 0 | 27 | 0 |
@@ -1404,7 +1420,7 @@ Status read from: 1 `coverage:` marks.
 | pad | 6 | 0 | 0 | 6 | 0 |
 | performance | 2 | 0 | 0 | 2 | 0 |
 | ppu | 15 | 0 | 0 | 15 | 0 |
-| process | 20 | 0 | 2 | 18 | 0 |
+| process | 20 | 2 | 0 | 18 | 0 |
 | prx | 26 | 0 | 0 | 26 | 0 |
 | raw | 11 | 0 | 0 | 11 | 0 |
 | rsx | 13 | 0 | 0 | 13 | 0 |
@@ -1412,13 +1428,13 @@ Status read from: 1 `coverage:` marks.
 | rwlock | 9 | 0 | 0 | 9 | 0 |
 | semaphore | 6 | 0 | 0 | 6 | 0 |
 | sm | 22 | 0 | 0 | 22 | 0 |
-| spu | 43 | 0 | 5 | 38 | 0 |
+| spu | 43 | 4 | 1 | 38 | 0 |
 | ss | 19 | 0 | 0 | 19 | 0 |
 | storage | 22 | 0 | 0 | 22 | 0 |
-| time | 7 | 0 | 1 | 6 | 0 |
-| timer | 9 | 0 | 1 | 8 | 0 |
+| time | 7 | 1 | 0 | 6 | 0 |
+| timer | 9 | 1 | 0 | 8 | 0 |
 | trace | 11 | 0 | 0 | 11 | 0 |
-| tty | 2 | 0 | 1 | 1 | 0 |
+| tty | 2 | 1 | 0 | 1 | 0 |
 | uart | 4 | 0 | 0 | 4 | 0 |
 | unnamed | 115 | 0 | 0 | 0 | 115 |
 | unused | 274 | 0 | 0 | 0 | 274 |

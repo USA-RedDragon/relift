@@ -1,0 +1,26 @@
+# title: Neo Geo CD disc structure: the IPL file and the file types of the game CD
+# source: NeoGeo Development Wiki, IPL file, https://wiki.neogeodev.org/index.php?title=IPL_file and Game CD structure, https://wiki.neogeodev.org/index.php?title=Game_CD_structure (rendered 2026-12-24)
+# scope: Every rule of the IPL file page and every file type its sibling page lists. The cartridge ROM set (the P, S, M1, V and C ROMs and the TerraOnion .neo container) is not tabled: no fetched page lists its fields.
+id	name	group
+ipl.root	IPL.TXT in the root of the game CD	IPL file
+ipl.line	One line per file: file name, bank, offset	IPL file
+ipl.crlf	Each line ends with CR LF	IPL file
+ipl.name83	File names in 8.3 form, converted to upper case	IPL file
+ipl.bank	The bank number is a single digit	IPL file
+ipl.offset	The offset is 1 to 8 hex digits	IPL file
+ipl.end1a	The file ends with character 0x1A	IPL file
+ipl.max32	No more than 32 files to load	IPL file
+ipl.missing	A file the IPL names that is missing from the disc fails with DISC I/O ERROR 0000	IPL file
+cd.max512	No more than 512 files on the whole disc	Disc structure
+cd.required	The IPL loads at least a PRG, FIX, SPR, Z80 and PCM file	Disc structure
+type.ipl	IPL file (no type)	File types
+type.prg	PRG files (type 0)	File types
+type.fix	FIX files (type 1)	File types
+type.spr	SPR files (type 2)	File types
+type.z80	Z80 files (type 3)	File types
+type.pcm	PCM files (type 4)	File types
+type.pat	PAT files (type 5)	File types
+type.txt	TXT files (no type)	File types
+type.obj	OBJ files (type 7)	File types
+type.a	A** files (type 8)	File types
+type.sys	SYS files (type unknown)	File types

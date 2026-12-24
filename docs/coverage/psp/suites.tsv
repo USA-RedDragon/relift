@@ -1,0 +1,5 @@
+# title: PlayStation Portable conformance suites
+# source: GitHub, hrydgard/pspautotests (commit 49ed32cd5890d3817d18d253fa7ea95b7faa8279), retrieved 2026-12-24
+# scope: The public autotest set; the PSP guest runs one decrypted PRX of relift's own (guests/psp/guest/tests/run.rs) and no suite is wired yet.
+suite	source	license	status	runs	results	note
+pspautotests	https://github.com/hrydgard/pspautotests (commit 49ed32cd5890d3817d18d253fa7ea95b7faa8279)	unclear	missing	each test PRX lifted, built and run headless, its stdout diffed against the repository's .expected file (recorded from a PSP)		kernel, io, threads, CPU, FPU and VFPU; most tests need services the runtime does not serve yet

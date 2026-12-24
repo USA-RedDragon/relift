@@ -1,0 +1,6 @@
+# title: Neo Geo conformance suites
+# source: GitHub repositories at the commits named per row (git ls-remote, retrieved 2026-12-24)
+# scope: The public test sets for the 68000, the one CPU of the platform with a crate on main. The YM2610 core is compared by hand against ymfm; no Neo Geo test ROM suite has been fetched and checked, so none is listed.
+suite	source	license	status	runs	results	note
+SingleStepTests m68000	https://github.com/SingleStepTests/m68000 (commit 64b253116a3de04aaac4346c43680960dc9b67e5)	MIT	missing	per-instruction JSON cases (MAME microcoded core) on the lifted instruction bodies		68000 registers, flags, memory and bus cycles; relift runs the 680x0 set below instead
+SingleStepTests 680x0	https://github.com/SingleStepTests/680x0 (commit e0d5ece9670205cc84a0101081837deb446f86a3, folder 68000/v1)	unclear	partial	cpus/m68k/tests/sst.rs on the IR interpreter, by hand with RELIFT_M68K_SST pointing at the cases; not in CI		1,000,060 cases: state 996,320 and clocks all pass; the rest are listed in cpus/m68k/README.md

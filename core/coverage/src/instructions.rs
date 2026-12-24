@@ -263,6 +263,15 @@ fn refusals(root: &Path) -> Result<usize, String> {
 pub(super) fn guest(root: &Path, guest: &str) -> Result<Vec<Area>, String> {
     let c = |cpu: &str, profile: &str, name: &str| census(root, cpu, profile, name);
     Ok(match guest {
+        "3ds" => vec![
+            c("arm32", "armv6k", "ARMv6K instructions")?,
+            census_at(
+                root,
+                "gpus/pica/census.tsv",
+                "pica",
+                "PICA200 shader operations",
+            )?,
+        ],
         "gb" => vec![c("sm83", "sm83", "SM83 opcodes")?],
         "gba" => vec![c("arm32", "armv4t", "ARMv4T instructions")?],
         "gc" => vec![c("ppc", "gekko", "Gekko/Broadway instructions")?],
@@ -290,6 +299,9 @@ pub(super) fn guest(root: &Path, guest: &str) -> Result<Vec<Area>, String> {
             c("ppc", "cell-ppe", "Cell PPE instructions")?,
             c("spu", "spu", "Cell SPU instructions")?,
         ],
+        "neogeo" => vec![c("m68k", "m68000", "M68000 instructions")?],
+        "ngp" => vec![c("tlcs900h", "tlcs900h", "TLCS-900/H opcodes")?],
+        "psp" => vec![c("mips", "allegrex", "Allegrex instructions")?],
         "sms" => vec![c("z80", "z80", "Z80 opcodes")?],
         "switch" => vec![
             c("arm64", "cortex-a57", "A64 encodings (Cortex-A57)")?,

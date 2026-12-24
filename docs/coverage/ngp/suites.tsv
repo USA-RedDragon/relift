@@ -1,0 +1,5 @@
+# title: Neo Geo Pocket conformance suites
+# source: GitHub, SingleStepTests/tlcs900h (commit 44b3c3cb8a3e92e36fde4a21a338a0bc66fd2927), retrieved 2026-12-24
+# scope: The one public per-instruction set found for the TLCS-900/H; no Neo Geo Pocket test ROM suite has been fetched and checked, so none is listed. No ngp guest in relift yet.
+suite	source	license	status	runs	results	note
+SingleStepTests tlcs900h	https://github.com/SingleStepTests/tlcs900h (commit 44b3c3cb8a3e92e36fde4a21a338a0bc66fd2927; described as experimental, ares-based)	unclear	missing	per-instruction cases on the lifted bodies, not wired; the expected state is ares-generated, so it checks the lifter against ares only		the CPU instruction set; no bus wiring

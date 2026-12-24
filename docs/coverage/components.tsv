@@ -4,15 +4,18 @@
 path	guest	area	why
 cpus/arm32	gba	ARMv4T instructions	
 cpus/arm32	nds	ARMv5TE instructions	
+cpus/arm32	3ds	ARMv6K instructions	
 cpus/arm64	linux	A64 encodings (Cortex-A57)	
 cpus/arm64	macos	A64 encodings (Apple M2)	
 cpus/arm64	switch	A64 encodings (Cortex-A57)	
+cpus/m68k	neogeo	M68000 instructions	
 cpus/mips	n64	CPU: exceptions, COP0, TLB and RSP	
 cpus/mips	n64	VR4300 instructions	
 cpus/mips	ps1	CPU: COP0, exceptions, GTE	
 cpus/mips	ps1	R3000A and GTE instructions	
 cpus/mips	ps2	CPU: COP0, COP1, COP2, MMI, VU	
 cpus/mips	ps2	R5900 instructions	
+cpus/mips	psp	Allegrex instructions	
 cpus/ppc	gc	CPU: paired singles and extras	
 cpus/ppc	gc	Gekko/Broadway instructions	
 cpus/ppc	linux	PowerPC 750 instructions	
@@ -25,6 +28,7 @@ cpus/sm83	gb	Hardware: CPU, timers, DMA, serial, SGB
 cpus/sm83	gb	SM83 opcodes	
 cpus/spu	ps3	CPU: SPU and PPU	
 cpus/spu	ps3	Cell SPU instructions	
+cpus/tlcs900h	ngp	TLCS-900/H opcodes	
 cpus/x86	linux	x86 opcodes	
 cpus/x86	macos	x86-64 opcodes	
 cpus/x86	windows	x86-64 opcodes	
@@ -35,6 +39,7 @@ gpus/flipper	gc	Graphics: GX, BP, XF, TEV, texture
 gpus/flipperc	gc	Graphics: GX, BP, XF, TEV, texture	wraps gpus/flipper
 gpus/latte	wiiu	R700 shader instructions	
 gpus/nv	switch	Maxwell shader forms and operand variants	
+gpus/pica	3ds	PICA200 shader operations	
 gpus/r700	wiiu	R700 shader instructions	
 gpus/r700c	wiiu	R700 shader instructions	
 gpus/screenfx	-		post-processing effects shared by every guest, not a platform part
@@ -43,6 +48,9 @@ gpus/sm86	switch	Maxwell shader forms and operand variants
 gpus/spvi	switch	Maxwell shader forms and operand variants	
 gpus/table	switch	Maxwell shader forms and operand variants	
 gpus/xlate	switch	Maxwell shader forms and operand variants	
+guests/3ds/analyze	-		function discovery tool for lifting, no platform part
+guests/3ds/formats	-		3DSX, NCCH, SMDH and CRO readers: the 3DS reference lists GPU registers, IPC services and SVCs only
+guests/3ds/guest	3ds	ARMv6K instructions	
 guests/gb/analyze	-		function discovery tool for lifting, no platform part
 guests/gb/devices	-		rustyboi device library behind the gb runtime
 guests/gb/formats	gb	Cartridge: mappers and header	
@@ -79,11 +87,18 @@ guests/nds/formats	nds	Cartridge formats
 guests/nds/guest	nds	ARMv4T instructions	
 guests/nds/guest	nds	ARMv5TE instructions	
 guests/nds/tools	-		command line tool over the formats and analysis crates
+guests/neogeo/formats	neogeo	Disc formats	
+guests/neogeo/tools	-		command line tool over the formats crate
+guests/ngp/formats	ngp	Cartridge image	
+guests/ngp/tools	-		command line tool over the formats crate
 guests/ps1/guest	ps1	BIOS calls	
 guests/ps1/guest	ps1	R3000A and GTE instructions	
 guests/ps2/guest	ps2	R5900 instructions	
+guests/ps3/formats	-		PPU ELF and PS3_GAME tree readers: the PS3 reference lists modules, syscalls and ISA only
 guests/ps3/guest	ps3	Cell PPE instructions	
 guests/ps3/guest	ps3	Cell SPU instructions	
+guests/psp/formats	-		PBP, SFO, ELF, PRX and UMD readers: the PSP reference tables list firmware imports only
+guests/psp/guest	psp	Allegrex instructions	
 guests/sms/analyze	-		function discovery tool for lifting, no platform part
 guests/sms/formats	sms	Cartridge and mappers	
 guests/sms/guest	sms	Z80 opcodes	
@@ -102,8 +117,10 @@ guests/wiiu/guest	wiiu	Broadway instructions
 guests/windows/guest	windows	Runtime	
 guests/windows/guest	windows	x86-64 opcodes	
 guests/windows/thunkgen	-		generator of the callback table, a tool
+runtime/cpus/allegrex	psp	Allegrex instructions	
 runtime/cpus/arm32	gba	ARMv4T instructions	
 runtime/cpus/arm32	nds	ARMv5TE instructions	
+runtime/cpus/arm32	3ds	ARMv6K instructions	
 runtime/cpus/arm64	linux	A64 encodings (Cortex-A57)	
 runtime/cpus/arm64	macos	A64 encodings (Apple M2)	
 runtime/cpus/arm64	switch	A64 encodings (Cortex-A57)	
@@ -121,6 +138,8 @@ runtime/cpus/r5900	ps2	R5900 instructions
 runtime/cpus/rsp	n64	CPU: exceptions, COP0, TLB and RSP	
 runtime/cpus/rsp	n64	RSP instructions	
 runtime/cpus/sm83	gb	SM83 opcodes	
+runtime/cpus/spu	ps3	Cell SPU instructions	
+runtime/cpus/tlcs900h	ngp	TLCS-900/H opcodes	
 runtime/cpus/wasm	wasm	WASI calls	
 runtime/cpus/wasm	wasm	WebAssembly operators	
 runtime/cpus/x64	macos	x86-64 opcodes	
@@ -165,6 +184,10 @@ runtime/guests/nds	nds	BIOS calls
 runtime/guests/nds	nds	Graphics: 2D and 3D engines	
 runtime/guests/nds	nds	Input	
 runtime/guests/nds	nds	Registers: DMA, timers, card, IPC	
+runtime/guests/neogeo	neogeo	Audio: YM2610	
+runtime/guests/ngp	ngp	Graphics: K1GE and K2GE	
+runtime/guests/ngp	ngp	Audio: T6W28 and DACs	
+runtime/guests/ngp	ngp	Hardware: sound ports and Z80	
 runtime/guests/ps1	ps1	Audio: SPU	
 runtime/guests/ps1	ps1	BIOS calls	
 runtime/guests/ps1	ps1	CPU: COP0, exceptions, GTE	
@@ -173,6 +196,8 @@ runtime/guests/ps1	ps1	Hardware: CD-ROM, DMA, timers
 runtime/guests/ps1	ps1	Input: pads and memory cards	
 runtime/guests/ps1	ps1	Registers: CD-ROM, DMA, timers	
 runtime/guests/ps2	ps2	Kernel and IOP modules	
+runtime/guests/ps3	ps3	LV2 syscalls	
+runtime/guests/psp	psp	Firmware imports (HLE)	
 runtime/guests/sms	sms	Audio: PSG and FM	
 runtime/guests/sms	sms	Cartridge and mappers	
 runtime/guests/sms	sms	Graphics: VDP	

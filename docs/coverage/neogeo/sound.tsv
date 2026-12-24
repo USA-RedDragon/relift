@@ -1,0 +1,292 @@
+# title: Neo Geo YM2610 sound chip: Z80 ports and registers of banks 0 and 1 (SSG, FM, timers, ADPCM-A, ADPCM-B)
+# source: NeoGeo Development Wiki, YM2610 registers, https://wiki.neogeodev.org/index.php?title=YM2610_registers (rendered 2026-12-24; its register map)
+# scope: The four Z80 ports and the four read ports, and every register of the page's map that has a named bit field, once for bank 0 (Z80 ports 4/5) and once for bank 1 (ports 6/7); a register the page shows as '?' or leaves blank is not a row, and a field that spans both banks is a row in each. The Z80 side, the 68000 side and the sound communication ports are not tabled.
+id	name	group
+port:write:addr0	Port 0 write (Z80 port 4): address of the bank 0 register	Z80 ports
+port:write:data0	Port 1 write (Z80 port 5): data of the bank 0 register	Z80 ports
+port:write:addr1	Port 2 write (Z80 port 6): address of the bank 1 register	Z80 ports
+port:write:data1	Port 3 write (Z80 port 7): data of the bank 1 register	Z80 ports
+port:read:status	Z80 port 4 read: busy, timer B and timer A flags	Z80 ports
+port:read:ssg	Z80 port 5 read: SSG register data (other registers read 0)	Z80 ports
+port:read:adpcm	Z80 port 6 read: ADPCM-B end and ADPCM-A channel end flags	Z80 ports
+port:read:unused	Z80 port 7 read: not implemented, always 0	Z80 ports
+ym:0:0x00	CHA Fine tune	SSG
+ym:1:0x00	Dump, CH6 ON, CH5 ON, CH4 ON, CH3 ON, CH2 ON, CH1 ON	ADPCM-A
+ym:0:0x01	CHA Coarse tune	SSG
+ym:1:0x01	Master volume	ADPCM-A
+ym:0:0x02	CHB Fine tune	SSG
+ym:0:0x03	CHB Coarse tune	SSG
+ym:0:0x04	CHC Fine tune	SSG
+ym:0:0x05	CHC Coarse tune	SSG
+ym:0:0x06	Noise Noise tune	SSG
+ym:0:0x07	/EN noise C, /EN noise B, /EN noise A, /EN tone C, /EN tone B, /EN tone A	SSG
+ym:0:0x08	CHA Mode, Volume	SSG
+ym:1:0x08	CH1 L, R, Channel volume	ADPCM-A
+ym:0:0x09	CHB Mode, Volume	SSG
+ym:1:0x09	CH2 L, R, Channel volume	ADPCM-A
+ym:0:0x0a	CHC Mode, Volume	SSG
+ym:1:0x0a	CH3 L, R, Channel volume	ADPCM-A
+ym:0:0x0b	Volume envelope period fine tune	SSG
+ym:1:0x0b	CH4 L, R, Channel volume	ADPCM-A
+ym:0:0x0c	Volume envelope period coarse tune	SSG
+ym:1:0x0c	CH5 L, R, Channel volume	ADPCM-A
+ym:0:0x0d	Volume envelope shape	SSG
+ym:1:0x0d	CH6 L, R, Channel volume	ADPCM-A
+ym:0:0x10	Start, Repeat, Reset	ADPCM-B
+ym:1:0x10	CH1 Sample's start address/256 LSB	ADPCM-A
+ym:0:0x11	L, R	ADPCM-B
+ym:1:0x11	CH2 Sample's start address/256 LSB	ADPCM-A
+ym:0:0x12	Sample's start address/256 LSB	ADPCM-B
+ym:1:0x12	CH3 Sample's start address/256 LSB	ADPCM-A
+ym:0:0x13	Sample's start address/256 MSB	ADPCM-B
+ym:1:0x13	CH4 Sample's start address/256 LSB	ADPCM-A
+ym:0:0x14	Sample's stop address/256 LSB	ADPCM-B
+ym:1:0x14	CH5 Sample's start address/256 LSB	ADPCM-A
+ym:0:0x15	Sample's stop address/256 MSB	ADPCM-B
+ym:1:0x15	CH6 Sample's start address/256 LSB	ADPCM-A
+ym:1:0x18	CH1 Sample's start address/256 MSB	ADPCM-A
+ym:0:0x19	Delta-N (L)	ADPCM-B
+ym:1:0x19	CH2 Sample's start address/256 MSB	ADPCM-A
+ym:0:0x1a	Delta-N (H)	ADPCM-B
+ym:1:0x1a	CH3 Sample's start address/256 MSB	ADPCM-A
+ym:0:0x1b	ADPCM-B channel volume	ADPCM-B
+ym:1:0x1b	CH4 Sample's start address/256 MSB	ADPCM-A
+ym:0:0x1c	B, A6, A5, A4, A3, A2, A1	ADPCM-B
+ym:1:0x1c	CH5 Sample's start address/256 MSB	ADPCM-A
+ym:1:0x1d	CH6 Sample's start address/256 MSB	ADPCM-A
+ym:1:0x20	CH1 Sample's stop address/256 LSB	ADPCM-A
+ym:1:0x21	CH2 Sample's stop address/256 LSB	ADPCM-A
+ym:0:0x22	On, Control	FM global
+ym:1:0x22	CH3 Sample's stop address/256 LSB	ADPCM-A
+ym:1:0x23	CH4 Sample's stop address/256 LSB	ADPCM-A
+ym:0:0x24	TA counter load bits MSBs	Timers
+ym:1:0x24	CH5 Sample's stop address/256 LSB	ADPCM-A
+ym:0:0x25	TA counter load bits LSBs	Timers
+ym:1:0x25	CH6 Sample's stop address/256 LSB	ADPCM-A
+ym:0:0x26	TB counter load	Timers
+ym:0:0x27	CSM mode, 2CH mode, Flag reset TB, Flag reset TA, Enable TB IRQ, Enable TA IRQ, Load TB, Load TA	Timers
+ym:0:0x28	Slot, Channel	FM global
+ym:1:0x28	CH1 Sample's stop address/256 MSB	ADPCM-A
+ym:1:0x29	CH2 Sample's stop address/256 MSB	ADPCM-A
+ym:1:0x2a	CH3 Sample's stop address/256 MSB	ADPCM-A
+ym:1:0x2b	CH4 Sample's stop address/256 MSB	ADPCM-A
+ym:1:0x2c	CH5 Sample's stop address/256 MSB	ADPCM-A
+ym:1:0x2d	CH6 Sample's stop address/256 MSB	ADPCM-A
+ym:0:0x31	CH1/OP1 DT, MUL	FM channels
+ym:1:0x31	CH3/OP1 DT, MUL	FM channels
+ym:0:0x32	CH2/OP1 DT, MUL	FM channels
+ym:1:0x32	CH4/OP1 DT, MUL	FM channels
+ym:0:0x33	DT, MUL	FM channels
+ym:1:0x33	DT, MUL	FM channels
+ym:0:0x34	DT, MUL	FM channels
+ym:1:0x34	DT, MUL	FM channels
+ym:0:0x35	CH1/OP3 DT, MUL	FM channels
+ym:1:0x35	CH3/OP3 DT, MUL	FM channels
+ym:0:0x36	CH2/OP3 DT, MUL	FM channels
+ym:1:0x36	CH4/OP3 DT, MUL	FM channels
+ym:0:0x37	DT, MUL	FM channels
+ym:1:0x37	DT, MUL	FM channels
+ym:0:0x38	DT, MUL	FM channels
+ym:1:0x38	DT, MUL	FM channels
+ym:0:0x39	CH1/OP2 DT, MUL	FM channels
+ym:1:0x39	CH3/OP2 DT, MUL	FM channels
+ym:0:0x3a	CH2/OP2 DT, MUL	FM channels
+ym:1:0x3a	CH4/OP2 DT, MUL	FM channels
+ym:0:0x3b	DT, MUL	FM channels
+ym:1:0x3b	DT, MUL	FM channels
+ym:0:0x3c	DT, MUL	FM channels
+ym:1:0x3c	DT, MUL	FM channels
+ym:0:0x3d	CH1/OP4 DT, MUL	FM channels
+ym:1:0x3d	CH3/OP4 DT, MUL	FM channels
+ym:0:0x3e	CH2/OP4 DT, MUL	FM channels
+ym:1:0x3e	CH4/OP4 DT, MUL	FM channels
+ym:0:0x41	CH1/OP1 Total Level	FM channels
+ym:1:0x41	CH3/OP1 Total Level	FM channels
+ym:0:0x42	CH2/OP1 Total Level	FM channels
+ym:1:0x42	CH4/OP1 Total Level	FM channels
+ym:0:0x43	Total Level	FM channels
+ym:1:0x43	Total Level	FM channels
+ym:0:0x44	Total Level	FM channels
+ym:1:0x44	Total Level	FM channels
+ym:0:0x45	CH1/OP3 Total Level	FM channels
+ym:1:0x45	CH3/OP3 Total Level	FM channels
+ym:0:0x46	CH2/OP3 Total Level	FM channels
+ym:1:0x46	CH4/OP3 Total Level	FM channels
+ym:0:0x47	Total Level	FM channels
+ym:1:0x47	Total Level	FM channels
+ym:0:0x48	Total Level	FM channels
+ym:1:0x48	Total Level	FM channels
+ym:0:0x49	CH1/OP2 Total Level	FM channels
+ym:1:0x49	CH3/OP2 Total Level	FM channels
+ym:0:0x4a	CH2/OP2 Total Level	FM channels
+ym:1:0x4a	CH4/OP2 Total Level	FM channels
+ym:0:0x4b	Total Level	FM channels
+ym:1:0x4b	Total Level	FM channels
+ym:0:0x4c	Total Level	FM channels
+ym:1:0x4c	Total Level	FM channels
+ym:0:0x4d	CH1/OP4 Total Level	FM channels
+ym:1:0x4d	CH3/OP4 Total Level	FM channels
+ym:0:0x4e	CH2/OP4 Total Level	FM channels
+ym:1:0x4e	CH4/OP4 Total Level	FM channels
+ym:0:0x51	CH1/OP1 KS, AR	FM channels
+ym:1:0x51	CH3/OP1 KS, AR	FM channels
+ym:0:0x52	CH2/OP1 KS, AR	FM channels
+ym:1:0x52	CH4/OP1 KS, AR	FM channels
+ym:0:0x53	KS, AR	FM channels
+ym:1:0x53	KS, AR	FM channels
+ym:0:0x54	KS, AR	FM channels
+ym:1:0x54	KS, AR	FM channels
+ym:0:0x55	CH1/OP3 KS, AR	FM channels
+ym:1:0x55	CH3/OP3 KS, AR	FM channels
+ym:0:0x56	CH2/OP3 KS, AR	FM channels
+ym:1:0x56	CH4/OP3 KS, AR	FM channels
+ym:0:0x57	KS, AR	FM channels
+ym:1:0x57	KS, AR	FM channels
+ym:0:0x58	KS, AR	FM channels
+ym:1:0x58	KS, AR	FM channels
+ym:0:0x59	CH1/OP2 KS, AR	FM channels
+ym:1:0x59	CH3/OP2 KS, AR	FM channels
+ym:0:0x5a	CH2/OP2 KS, AR	FM channels
+ym:1:0x5a	CH4/OP2 KS, AR	FM channels
+ym:0:0x5b	KS, AR	FM channels
+ym:1:0x5b	KS, AR	FM channels
+ym:0:0x5c	KS, AR	FM channels
+ym:1:0x5c	KS, AR	FM channels
+ym:0:0x5d	CH1/OP4 KS, AR	FM channels
+ym:1:0x5d	CH3/OP4 KS, AR	FM channels
+ym:0:0x5e	CH2/OP4 KS, AR	FM channels
+ym:1:0x5e	CH4/OP4 KS, AR	FM channels
+ym:0:0x61	CH1/OP1 AM, DR	FM channels
+ym:1:0x61	CH3/OP1 AM, DR	FM channels
+ym:0:0x62	CH2/OP1 AM, DR	FM channels
+ym:1:0x62	CH4/OP1 AM, DR	FM channels
+ym:0:0x63	AM, DR	FM channels
+ym:1:0x63	AM, DR	FM channels
+ym:0:0x64	AM, DR	FM channels
+ym:1:0x64	AM, DR	FM channels
+ym:0:0x65	CH1/OP3 AM, DR	FM channels
+ym:1:0x65	CH3/OP3 AM, DR	FM channels
+ym:0:0x66	CH2/OP3 AM, DR	FM channels
+ym:1:0x66	CH4/OP3 AM, DR	FM channels
+ym:0:0x67	AM, DR	FM channels
+ym:1:0x67	AM, DR	FM channels
+ym:0:0x68	AM, DR	FM channels
+ym:1:0x68	AM, DR	FM channels
+ym:0:0x69	CH1/OP2 AM, DR	FM channels
+ym:1:0x69	CH3/OP2 AM, DR	FM channels
+ym:0:0x6a	CH2/OP2 AM, DR	FM channels
+ym:1:0x6a	CH4/OP2 AM, DR	FM channels
+ym:0:0x6b	AM, DR	FM channels
+ym:1:0x6b	AM, DR	FM channels
+ym:0:0x6c	AM, DR	FM channels
+ym:1:0x6c	AM, DR	FM channels
+ym:0:0x6d	CH1/OP4 AM, DR	FM channels
+ym:1:0x6d	CH3/OP4 AM, DR	FM channels
+ym:0:0x6e	CH2/OP4 AM, DR	FM channels
+ym:1:0x6e	CH4/OP4 AM, DR	FM channels
+ym:0:0x71	CH1/OP1 SR	FM channels
+ym:1:0x71	CH3/OP1 SR	FM channels
+ym:0:0x72	CH2/OP1 SR	FM channels
+ym:1:0x72	CH4/OP1 SR	FM channels
+ym:0:0x73	SR	FM channels
+ym:1:0x73	SR	FM channels
+ym:0:0x74	SR	FM channels
+ym:1:0x74	SR	FM channels
+ym:0:0x75	CH1/OP3 SR	FM channels
+ym:1:0x75	CH3/OP3 SR	FM channels
+ym:0:0x76	CH2/OP3 SR	FM channels
+ym:1:0x76	CH4/OP3 SR	FM channels
+ym:0:0x77	SR	FM channels
+ym:1:0x77	SR	FM channels
+ym:0:0x78	SR	FM channels
+ym:1:0x78	SR	FM channels
+ym:0:0x79	CH1/OP2 SR	FM channels
+ym:1:0x79	CH3/OP2 SR	FM channels
+ym:0:0x7a	CH2/OP2 SR	FM channels
+ym:1:0x7a	CH4/OP2 SR	FM channels
+ym:0:0x7b	SR	FM channels
+ym:1:0x7b	SR	FM channels
+ym:0:0x7c	SR	FM channels
+ym:1:0x7c	SR	FM channels
+ym:0:0x7d	CH1/OP4 SR	FM channels
+ym:1:0x7d	CH3/OP4 SR	FM channels
+ym:0:0x7e	CH2/OP4 SR	FM channels
+ym:1:0x7e	CH4/OP4 SR	FM channels
+ym:0:0x81	CH1/OP1 SL, RR	FM channels
+ym:1:0x81	CH3/OP1 SL, RR	FM channels
+ym:0:0x82	CH2/OP1 SL, RR	FM channels
+ym:1:0x82	CH4/OP1 SL, RR	FM channels
+ym:0:0x83	SL, RR	FM channels
+ym:1:0x83	SL, RR	FM channels
+ym:0:0x84	SL, RR	FM channels
+ym:1:0x84	SL, RR	FM channels
+ym:0:0x85	CH1/OP3 SL, RR	FM channels
+ym:1:0x85	CH3/OP3 SL, RR	FM channels
+ym:0:0x86	CH2/OP3 SL, RR	FM channels
+ym:1:0x86	CH4/OP3 SL, RR	FM channels
+ym:0:0x87	SL, RR	FM channels
+ym:1:0x87	SL, RR	FM channels
+ym:0:0x88	SL, RR	FM channels
+ym:1:0x88	SL, RR	FM channels
+ym:0:0x89	CH1/OP2 SL, RR	FM channels
+ym:1:0x89	CH3/OP2 SL, RR	FM channels
+ym:0:0x8a	CH2/OP2 SL, RR	FM channels
+ym:1:0x8a	CH4/OP2 SL, RR	FM channels
+ym:0:0x8b	SL, RR	FM channels
+ym:1:0x8b	SL, RR	FM channels
+ym:0:0x8c	SL, RR	FM channels
+ym:1:0x8c	SL, RR	FM channels
+ym:0:0x8d	CH1/OP4 SL, RR	FM channels
+ym:1:0x8d	CH3/OP4 SL, RR	FM channels
+ym:0:0x8e	CH2/OP4 SL, RR	FM channels
+ym:1:0x8e	CH4/OP4 SL, RR	FM channels
+ym:0:0x91	CH1/OP1 SSG-EG	FM channels
+ym:1:0x91	CH3/OP1 SSG-EG	FM channels
+ym:0:0x92	CH2/OP1 SSG-EG	FM channels
+ym:1:0x92	CH4/OP1 SSG-EG	FM channels
+ym:0:0x93	SSG-EG	FM channels
+ym:1:0x93	SSG-EG	FM channels
+ym:0:0x94	SSG-EG	FM channels
+ym:1:0x94	SSG-EG	FM channels
+ym:0:0x95	CH1/OP3 SSG-EG	FM channels
+ym:1:0x95	CH3/OP3 SSG-EG	FM channels
+ym:0:0x96	CH2/OP3 SSG-EG	FM channels
+ym:1:0x96	CH4/OP3 SSG-EG	FM channels
+ym:0:0x97	SSG-EG	FM channels
+ym:1:0x97	SSG-EG	FM channels
+ym:0:0x98	SSG-EG	FM channels
+ym:1:0x98	SSG-EG	FM channels
+ym:0:0x99	CH1/OP2 SSG-EG	FM channels
+ym:1:0x99	CH3/OP2 SSG-EG	FM channels
+ym:0:0x9a	CH2/OP2 SSG-EG	FM channels
+ym:1:0x9a	CH4/OP2 SSG-EG	FM channels
+ym:0:0x9b	SSG-EG	FM channels
+ym:1:0x9b	SSG-EG	FM channels
+ym:0:0x9c	SSG-EG	FM channels
+ym:1:0x9c	SSG-EG	FM channels
+ym:0:0x9d	CH1/OP4 SSG-EG	FM channels
+ym:1:0x9d	CH3/OP4 SSG-EG	FM channels
+ym:0:0x9e	CH2/OP4 SSG-EG	FM channels
+ym:1:0x9e	CH4/OP4 SSG-EG	FM channels
+ym:0:0xa1	CH1 F-Num 1	FM channels
+ym:1:0xa1	CH3 F-Num 1	FM channels
+ym:0:0xa2	CH2 /OP4 F-Num 1	FM channels
+ym:1:0xa2	CH4 F-Num 1	FM channels
+ym:0:0xa5	CH1 Block, F-Num 2	FM channels
+ym:1:0xa5	CH3 Block, F-Num 2	FM channels
+ym:0:0xa6	CH2 / OP4 Block, F-Num 2	FM channels
+ym:1:0xa6	CH4 Block, F-Num 2	FM channels
+ym:0:0xa8	OP3 2CH * F-Num 1	FM channels
+ym:0:0xa9	OP1 2CH * F-Num 1	FM channels
+ym:0:0xaa	OP2 2CH * F-Num 1	FM channels
+ym:0:0xac	OP3 2CH * Block, 2CH * F-Num 2	FM channels
+ym:0:0xad	OP1 2CH * Block, 2CH * F-Num 2	FM channels
+ym:0:0xae	OP2 2CH * Block, 2CH * F-Num 2	FM channels
+ym:0:0xb1	CH1 FB, ALGO	FM channels
+ym:1:0xb1	CH3 FB, ALGO	FM channels
+ym:0:0xb2	CH2 FB, ALGO	FM channels
+ym:1:0xb2	CH4 FB, ALGO	FM channels
+ym:0:0xb5	CH1 L, R, AMS, PMS	FM channels
+ym:1:0xb5	CH3 L, R, AMS, PMS	FM channels
+ym:0:0xb6	CH2 L, R, AMS, PMS	FM channels
+ym:1:0xb6	CH4 L, R, AMS, PMS	FM channels

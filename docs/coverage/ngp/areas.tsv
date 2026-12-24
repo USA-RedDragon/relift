@@ -1,0 +1,9 @@
+# title: which area of the meter each group of each table of ngp feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+area	kind	table	groups
+Cartridge image	formats	formats	*
+Graphics: K1GE and K2GE	gpu	video	K2GE control registers|K2GE memory
+Graphics: K1GE and K2GE	gpu	video	LED
+Audio: T6W28 and DACs	audio	sound	T6W28 PSG|DAC
+Hardware: sound ports and Z80	hardware	sound	TLCS-900H I/O|Z80 map

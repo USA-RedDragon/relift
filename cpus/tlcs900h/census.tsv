@@ -1,5 +1,6 @@
 # title: TLCS-900/H opcode bytes per page (prefix bytes are not opcodes), and how many are defined and lift
 # profile	lifting	defined
+tlcs900h	1469	1929
 Base	126	137
 SrcB	220	256
 SrcW	218	256

@@ -1,0 +1,3 @@
+# title: 68000 instruction forms of the Sail model (the illegal, line-A and line-F words are not instructions), and how many have a template
+# profile	lifting	defined
+m68000	4067	4067

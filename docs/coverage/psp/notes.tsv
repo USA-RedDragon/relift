@@ -1,0 +1,7 @@
+# title: psp: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
+# source: relift's code, read by hand; every other status is derived from the code by relift-coverage
+# scope: one row per table, status and reason, with the ids it applies to (space-separated)
+table	status	ids	note
+imports	partial	ThreadManForUser:0x82826F70 ThreadManForUser:0x9ACE131E	the program stops with a report: the only thread sleeps and nothing can wake it
+imports	partial	LoadExecForUser:0x4AC57943	the exit callback's address is kept and the callback is never run
+imports	partial	ThreadManForUser:0xE81CAF8F	a callback uid is returned and the callback is never run
