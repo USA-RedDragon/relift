@@ -2726,6 +2726,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-neogeo-formats"
+version = "0.0.0"
+
+[[package]]
+name = "relift-neogeo-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-cache",
+ "relift-neogeo-formats",
+ "relift-proc",
+ "serde_json",
+]
+
+[[package]]
+name = "relift-ngp-formats"
+version = "0.0.0"
+
+[[package]]
+name = "relift-ngp-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-cache",
+ "relift-ngp-formats",
+ "relift-proc",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-objfile"
 version = "0.0.0"
 

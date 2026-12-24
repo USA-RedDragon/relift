@@ -1,0 +1,18 @@
+[package]
+name = "relift-neogeo-formats"
+description = "Neo Geo cartridge sets (TerraOnion .neo container and loose P/S/M1/V/C files, P byte order, refusal of encrypted sets) and Neo Geo CD (cue sheet, ISO 9660, IPL.TXT); decrypted data only, reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false
