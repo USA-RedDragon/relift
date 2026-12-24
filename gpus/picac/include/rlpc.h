@@ -21,7 +21,7 @@ extern "C" {
 #endif
 
 /** @brief The ABI version this header describes; rlpc_abi() must equal it. */
-#define RLPC_ABI 1
+#define RLPC_ABI 2
 
 /** @brief Floats a set-up vertex takes: the shader inputs v0..v15, four components each, at vertex locations 0..15. */
 #define RLPC_VERTEX_FLOATS 64
@@ -43,7 +43,10 @@ typedef struct rlpc_texture {
     /** @brief Identifies the decoded texels (hash of address, format, size, levels and bytes). */
     uint64_t id;
     uint32_t width, height, levels;
-    /** @brief The levels' RGBA8 texels back to back, each level row by row, row 0 the one t = 0 samples. */
+    /** @brief 1 for a 2D texture, 6 for a cube (faces +X, -X, +Y, -Y, +Z, -Z: Vulkan's layer order). */
+    uint32_t faces;
+    /** @brief The faces back to back, each face's levels back to back, each level's RGBA8 texels row by row, row 0
+     * the one t = 0 samples. */
     const uint8_t *rgba;
     /** @brief Wrap per axis: 0 clamp to edge, 1 clamp to border, 2 repeat, 3 mirrored repeat. */
     uint8_t wrap_s, wrap_t, mag_linear, min_linear, mip_linear;

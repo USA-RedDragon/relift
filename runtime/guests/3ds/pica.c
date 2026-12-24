@@ -43,6 +43,8 @@
 #define ADDRESS_CLAMP_TO_BORDER 3
 #define BORDER_TRANSPARENT_BLACK 0
 #define FRONT_FACE_CLOCKWISE 1
+#define IMAGE_CREATE_CUBE_COMPATIBLE 0x10u
+#define VIEW_TYPE_CUBE 3
 
 typedef struct target {
     rlpc_target key;
@@ -57,7 +59,7 @@ typedef struct pipe {
 
 typedef struct tex {
     uint64_t id;
-    uint32_t w, h, levels;
+    uint32_t w, h, levels, faces;
     rlvk_handle img, mem, view;
 } tex;
 
@@ -127,8 +129,8 @@ static uint8_t *guest_write(uint32_t pa, uint32_t len)
     return (uint8_t *)ctr_p.vm.base + va;
 }
 
-static void barrier(rlvk_handle img, uint32_t aspect, uint32_t src_stage, uint32_t src_access, uint32_t dst_stage,
-                    uint32_t dst_access, int32_t from, int32_t to, uint32_t levels)
+static void barrier_layers(rlvk_handle img, uint32_t aspect, uint32_t src_stage, uint32_t src_access, uint32_t dst_stage,
+                           uint32_t dst_access, int32_t from, int32_t to, uint32_t levels, uint32_t layers)
 {
     rlvk_image_memory_barrier b = { .sType = RLVK_ST_IMAGE_MEMORY_BARRIER,
                                     .srcAccessMask = src_access,
@@ -138,20 +140,28 @@ static void barrier(rlvk_handle img, uint32_t aspect, uint32_t src_stage, uint32
                                     .srcQueueFamilyIndex = ~0u,
                                     .dstQueueFamilyIndex = ~0u,
                                     .image = img,
-                                    .subresourceRange = { aspect, 0, levels, 0, 1 } };
+                                    .subresourceRange = { aspect, 0, levels, 0, layers } };
     g->d->vkCmdPipelineBarrier(g->cmd, src_stage, dst_stage, 0, 0, NULL, 0, NULL, 1, &b);
 }
 
-static bool image_make(uint32_t w, uint32_t h, uint32_t levels, int32_t format, uint32_t usage, uint32_t aspect,
-                       rlvk_handle *img, rlvk_handle *mem, rlvk_handle *view)
+static void barrier(rlvk_handle img, uint32_t aspect, uint32_t src_stage, uint32_t src_access, uint32_t dst_stage,
+                    uint32_t dst_access, int32_t from, int32_t to, uint32_t levels)
+{
+    barrier_layers(img, aspect, src_stage, src_access, dst_stage, dst_access, from, to, levels, 1);
+}
+
+/** @brief Makes an image and its view: 2D, or a cube when @p layers is 6. */
+static bool image_make_layers(uint32_t w, uint32_t h, uint32_t levels, uint32_t layers, int32_t format, uint32_t usage,
+                              uint32_t aspect, rlvk_handle *img, rlvk_handle *mem, rlvk_handle *view)
 {
     const rlvk_dev *d = g->d;
     rlvk_image_create_info ii = { .sType = RLVK_ST_IMAGE_CREATE_INFO,
+                                  .flags = layers == 6 ? IMAGE_CREATE_CUBE_COMPATIBLE : 0,
                                   .imageType = RLVK_IMAGE_TYPE_2D,
                                   .format = format,
                                   .extent = { w, h, 1 },
                                   .mipLevels = levels,
-                                  .arrayLayers = 1,
+                                  .arrayLayers = layers,
                                   .samples = 1,
                                   .tiling = RLVK_IMAGE_TILING_OPTIMAL,
                                   .usage = usage,
@@ -171,10 +181,16 @@ static bool image_make(uint32_t w, uint32_t h, uint32_t levels, int32_t format, 
         return false;
     rlvk_image_view_create_info vi = { .sType = RLVK_ST_IMAGE_VIEW_CREATE_INFO,
                                        .image = *img,
-                                       .viewType = RLVK_IMAGE_VIEW_TYPE_2D,
+                                       .viewType = layers == 6 ? VIEW_TYPE_CUBE : RLVK_IMAGE_VIEW_TYPE_2D,
                                        .format = format,
-                                       .subresourceRange = { aspect, 0, levels, 0, 1 } };
+                                       .subresourceRange = { aspect, 0, levels, 0, layers } };
     return ok(g->f.vkCreateImageView(d->device, &vi, NULL, view), "vkCreateImageView");
+}
+
+static bool image_make(uint32_t w, uint32_t h, uint32_t levels, int32_t format, uint32_t usage, uint32_t aspect,
+                       rlvk_handle *img, rlvk_handle *mem, rlvk_handle *view)
+{
+    return image_make_layers(w, h, levels, 1, format, usage, aspect, img, mem, view);
 }
 
 static void image_free(rlvk_handle *img, rlvk_handle *mem, rlvk_handle *view)
@@ -614,29 +630,33 @@ static bool tex_upload(tex *t, const uint8_t *rgba)
     size_t n = 0;
     for (uint32_t l = 0; l < t->levels; l++)
         n += (size_t)(t->w >> l) * (t->h >> l) * 4u;
+    n *= t->faces;
     size_t at = stage_alloc(n);
     if (at == SIZE_MAX)
         return false;
     memcpy((uint8_t *)g->stage.map + at, rgba, n);
-    barrier(t->img, RLVK_IMAGE_ASPECT_COLOR_BIT, GXV_STAGE_TOP_OF_PIPE, 0, GXV_STAGE_TRANSFER, GXV_ACCESS_TRANSFER_WRITE,
-            RLVK_IMAGE_LAYOUT_UNDEFINED, GXV_LAYOUT_TRANSFER_DST, t->levels);
-    for (uint32_t l = 0; l < t->levels; l++) {
-        uint32_t lw = t->w >> l, lh = t->h >> l;
-        rlvk_buffer_image_copy c = { .bufferOffset = at,
-                                     .imageSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1 },
-                                     .imageExtent = { lw, lh, 1 } };
-        g->d->vkCmdCopyBufferToImage(g->cmd, g->stage.buffer, t->img, GXV_LAYOUT_TRANSFER_DST, 1, &c);
-        at += (size_t)lw * lh * 4u;
-    }
-    barrier(t->img, RLVK_IMAGE_ASPECT_COLOR_BIT, GXV_STAGE_TRANSFER, GXV_ACCESS_TRANSFER_WRITE, GXV_STAGE_FRAGMENT_SHADER,
-            GXV_ACCESS_SHADER_READ, GXV_LAYOUT_TRANSFER_DST, GXV_LAYOUT_SHADER_READ_ONLY, t->levels);
+    barrier_layers(t->img, RLVK_IMAGE_ASPECT_COLOR_BIT, GXV_STAGE_TOP_OF_PIPE, 0, GXV_STAGE_TRANSFER,
+                   GXV_ACCESS_TRANSFER_WRITE, RLVK_IMAGE_LAYOUT_UNDEFINED, GXV_LAYOUT_TRANSFER_DST, t->levels, t->faces);
+    for (uint32_t f = 0; f < t->faces; f++)
+        for (uint32_t l = 0; l < t->levels; l++) {
+            uint32_t lw = t->w >> l, lh = t->h >> l;
+            rlvk_buffer_image_copy c = { .bufferOffset = at,
+                                         .imageSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, l, f, 1 },
+                                         .imageExtent = { lw, lh, 1 } };
+            g->d->vkCmdCopyBufferToImage(g->cmd, g->stage.buffer, t->img, GXV_LAYOUT_TRANSFER_DST, 1, &c);
+            at += (size_t)lw * lh * 4u;
+        }
+    barrier_layers(t->img, RLVK_IMAGE_ASPECT_COLOR_BIT, GXV_STAGE_TRANSFER, GXV_ACCESS_TRANSFER_WRITE,
+                   GXV_STAGE_FRAGMENT_SHADER, GXV_ACCESS_SHADER_READ, GXV_LAYOUT_TRANSFER_DST, GXV_LAYOUT_SHADER_READ_ONLY,
+                   t->levels, t->faces);
     return true;
 }
 
 static tex *tex_get(const rlpc_texture *m)
 {
     for (uint32_t i = 0; i < g->ntex; i++)
-        if (g->texs[i].id == m->id && g->texs[i].w == m->width && g->texs[i].h == m->height)
+        if (g->texs[i].id == m->id && g->texs[i].w == m->width && g->texs[i].h == m->height &&
+            g->texs[i].faces == (m->faces == 6 ? 6u : 1u))
             return &g->texs[i];
     if (g->ntex == MAX_TEX) {
         submit();
@@ -647,10 +667,14 @@ static tex *tex_get(const rlpc_texture *m)
             return NULL;
     }
     tex *t = &g->texs[g->ntex];
-    *t = (tex){ .id = m->id, .w = m->width, .h = m->height, .levels = m->levels ? m->levels : 1 };
-    if (!image_make(t->w, t->h, t->levels, RLVK_FORMAT_R8G8B8A8_UNORM,
-                    RLVK_IMAGE_USAGE_TRANSFER_DST_BIT | RLVK_IMAGE_USAGE_SAMPLED_BIT, RLVK_IMAGE_ASPECT_COLOR_BIT,
-                    &t->img, &t->mem, &t->view)) {
+    *t = (tex){ .id = m->id,
+                .w = m->width,
+                .h = m->height,
+                .levels = m->levels ? m->levels : 1,
+                .faces = m->faces == 6 ? 6u : 1u };
+    if (!image_make_layers(t->w, t->h, t->levels, t->faces, RLVK_FORMAT_R8G8B8A8_UNORM,
+                           RLVK_IMAGE_USAGE_TRANSFER_DST_BIT | RLVK_IMAGE_USAGE_SAMPLED_BIT, RLVK_IMAGE_ASPECT_COLOR_BIT,
+                           &t->img, &t->mem, &t->view)) {
         image_free(&t->img, &t->mem, &t->view);
         return NULL;
     }
@@ -917,7 +941,7 @@ static bool setup(void)
         !rl_vkdev_buf_make(d, &g->stage, STAGE, RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, false) ||
         !rl_vkdev_buf_make(d, &g->rb, STAGE, RLVK_BUFFER_USAGE_TRANSFER_DST_BIT, true, true))
         return false;
-    g->dummy = (tex){ .w = 8, .h = 8, .levels = 1 };
+    g->dummy = (tex){ .w = 8, .h = 8, .levels = 1, .faces = 1 };
     if (!image_make(8, 8, 1, RLVK_FORMAT_R8G8B8A8_UNORM, RLVK_IMAGE_USAGE_TRANSFER_DST_BIT | RLVK_IMAGE_USAGE_SAMPLED_BIT,
                     RLVK_IMAGE_ASPECT_COLOR_BIT, &g->dummy.img, &g->dummy.mem, &g->dummy.view))
         return false;

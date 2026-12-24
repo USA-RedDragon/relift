@@ -538,5 +538,9 @@ fn fragment_forms() {
     cube.tex_enabled[0] = true;
     cube.tex0_kind = 1;
     cube.stages[4] = stage([T0, P, P], func::REPLACE);
-    assert!(refused(&cube));
+    spirv_val(&frag::shader(&cube).expect("cube fragment form"));
+    for kind in [2, 3, 4, 5] {
+        cube.tex0_kind = kind;
+        assert!(refused(&cube), "type {kind}");
+    }
 }

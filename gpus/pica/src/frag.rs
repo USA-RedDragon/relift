@@ -103,7 +103,7 @@ pub struct Config {
     pub alpha_test: Option<u8>,
     /// Texture units 0-2 enabled, and texture 3 (procedural).
     pub tex_enabled: [bool; 4],
-    /// Texture unit 0's type (0 2D).
+    /// Texture unit 0's type (0 2D, 1 cube; the others are refused).
     pub tex0_kind: u8,
     pub tex2_uses_coord1: bool,
     pub lighting: bool,
@@ -295,6 +295,8 @@ pub const LUT_BINDING: u32 = 5;
 pub const LOC_QUAT: u32 = 1;
 pub const LOC_COLOR: u32 = 2;
 pub const LOC_TEXCOORD: [u32; 3] = [3, 5, 6];
+/// Texture coordinate 0's w (a cube texture's third coordinate).
+pub const LOC_TEXCOORD0_W: u32 = 4;
 pub const LOC_VIEW: u32 = 8;
 
 const STORAGE_INPUT: u32 = 1;
@@ -312,6 +314,8 @@ const DECO_DESCRIPTOR_SET: u32 = 34;
 const DECO_OFFSET: u32 = 35;
 const DECO_NO_CONTRACTION: u32 = 42;
 const BUILTIN_FRAG_COORD: u32 = 15;
+const DIM_2D: u32 = 1;
+const DIM_CUBE: u32 = 3;
 const GLSL_FABS: u32 = 4;
 const GLSL_FLOOR: u32 = 8;
 const GLSL_SQRT: u32 = 31;
@@ -509,7 +513,8 @@ impl<'a> Gen<'a> {
     }
 
     fn sample(&mut self, unit: u32) -> Result<Rgba, Unsupported> {
-        if unit == 0 && self.c.tex0_kind != 0 {
+        let cube = unit == 0 && self.c.tex0_kind == 1;
+        if unit == 0 && !matches!(self.c.tex0_kind, 0 | 1) {
             return Err(Unsupported(format!(
                 "texture unit 0 type {}",
                 self.c.tex0_kind
@@ -528,7 +533,8 @@ impl<'a> Gen<'a> {
                 v
             }
         };
-        let img = self.m.t_image([self.f32t, 1, 0, 0, 0, 1, 0]);
+        let dim = if cube { DIM_CUBE } else { DIM_2D };
+        let img = self.m.t_image([self.f32t, dim, 0, 0, 0, 1, 0]);
         let si = self.m.t_sampled_image(img);
         let pt = self.m.t_ptr(STORAGE_UNIFORM_CONSTANT, si);
         let var = self.m.global(pt, STORAGE_UNIFORM_CONSTANT);
@@ -539,7 +545,14 @@ impl<'a> Gen<'a> {
         let v4 = self.m.t_vec(self.f32t, 4);
         let v2 = self.m.t_vec(self.f32t, 2);
         let t = self.m.emit(op::LOAD, v4, &[tc]);
-        let st = self.m.emit(op::VECTOR_SHUFFLE, v2, &[t, t, 0, 1]);
+        let st = if cube {
+            let wv = self.input(LOC_TEXCOORD0_W);
+            let w = self.m.emit(op::LOAD, v4, &[wv]);
+            let v3 = self.m.t_vec(self.f32t, 3);
+            self.m.emit(op::VECTOR_SHUFFLE, v3, &[t, w, 0, 1, 4])
+        } else {
+            self.m.emit(op::VECTOR_SHUFFLE, v2, &[t, t, 0, 1])
+        };
         let texel = self.m.emit(op::IMAGE_SAMPLE_IMPLICIT_LOD, v4, &[s, st]);
         let comps =
             [0, 1, 2, 3].map(|c| self.m.emit(op::COMPOSITE_EXTRACT, self.f32t, &[texel, c]));
