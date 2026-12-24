@@ -1,5 +1,6 @@
 //! The command processor: f24 uniform packing, the attribute loaders with
-//! the permutation, strips, and the stop report for geometry shaders.
+//! the permutation, strips, the stop report for geometry shaders, and the
+//! textures a draw carries (row order, cube faces).
 
 use relift_gpu_pica::cmd::{Event, Gpu, Memory, VERTEX_FLOATS, id, unpack_f24x4};
 
@@ -150,4 +151,102 @@ fn a_draw_carries_the_procedural_texture() {
     assert_eq!(seen[0].0, c.key());
     let at = (4 * DATA_PT_LUT + T_COLOR) as usize;
     assert_eq!(seen[0].1[at..at + 2], [0xff00_ff00, 0xffff_0000]);
+}
+const TEX_AT: u32 = 0x1800_0400;
+const TEXUNIT0: u16 = 0x081;
+const TEXUNIT0_TYPE: u16 = 0x08E;
+
+/// An 8x8 RGBA8 texture whose texel 0 (the first in memory) is `first`
+/// and the others `rest`, as the PICA200 stores it.
+fn rgba8_tex(first: [u8; 4], rest: [u8; 4]) -> Vec<u8> {
+    let word = |[r, g, b, a]: [u8; 4]| [a, b, g, r];
+    let mut t = word(rest).repeat(64);
+    t[..4].copy_from_slice(&word(first));
+    t
+}
+
+/// Runs `list(3, 0)` after `pre` with `tex` at [`TEX_AT`]; the draw's
+/// texture unit 0, or the stop report.
+fn textured(pre: &[u32], tex: &[u8]) -> Result<relift_gpu_pica::cmd::Texture, String> {
+    let mut r = ram();
+    r.0.resize(0x4000, 0);
+    r.0[0x400..0x400 + tex.len()].copy_from_slice(tex);
+    let mut l = pre.to_vec();
+    cmd(&mut l, relift_gpu_pica::regs::id::TEXUNIT_CONFIG, &[1]);
+    cmd(&mut l, TEXUNIT0_TYPE, &[0]);
+    l.extend(list(3, 0));
+    let mut g = Gpu::new();
+    let mut seen = Vec::new();
+    g.run(&l, &r, &mut |e| match e {
+        Event::Draw(d) => seen.push(d.textures[0].clone().ok_or("no texture 0".into())),
+        Event::Stop(s) => seen.push(Err(s)),
+        Event::Flush => {}
+    });
+    assert_eq!(seen.len(), 1);
+    seen.pop().expect("one draw")
+}
+
+/// The first texel in memory is the one the sampler reads at the top-left
+/// corner (s = 0, t = 1): the draw's image has it in its last row.
+#[test]
+fn the_first_texel_in_memory_is_sampled_at_t_one() {
+    use relift_gpu_pica::texture::nearest;
+    let (red, black) = ([255, 0, 0, 255], [0, 0, 0, 255]);
+    let mut pre = Vec::new();
+    cmd(&mut pre, TEXUNIT0, &[0, 8 << 16 | 8, 0, 0, TEX_AT >> 3]);
+    let t = textured(&pre, &rgba8_tex(red, black)).expect("a 2D texture");
+    assert_eq!((t.width, t.height, t.levels, t.faces), (8, 8, 1, 1));
+    assert_eq!(nearest(&t.rgba, 8, 8, 0.0, 1.0), red);
+    assert_eq!(nearest(&t.rgba, 8, 8, 0.0, 0.0), black);
+    assert_eq!(nearest(&t.rgba, 8, 8, 1.0, 1.0), black);
+    assert_eq!(&t.rgba[4 * 56..4 * 57], &red);
+}
+
+/// A cube texture's six faces come from ADDR1..6 in +X, -X, +Y, -Y, +Z,
+/// -Z order, the five later addresses taking their upper six bits from
+/// ADDR1; types 2-5 stay a stop report.
+#[test]
+fn a_cube_texture_carries_six_faces() {
+    let colors: [[u8; 4]; 6] = core::array::from_fn(|k| [40 * k as u8 + 10, 0, 200, 255]);
+    let mut tex = Vec::new();
+    for c in colors {
+        tex.extend(rgba8_tex([255, 255, 255, 255], c));
+    }
+    let face = |k: u32| (TEX_AT + 256 * k) >> 3;
+    let low = |k: u32| face(k) & 0x003f_ffff;
+    let mut pre = Vec::new();
+    cmd(
+        &mut pre,
+        TEXUNIT0,
+        &[
+            0,
+            8 << 16 | 8,
+            1 << 28,
+            0,
+            face(0),
+            low(1),
+            low(2),
+            low(3),
+            low(4),
+            low(5),
+        ],
+    );
+    let t = textured(&pre, &tex).expect("a cube texture");
+    assert_eq!(t.faces, 6);
+    assert_eq!(t.rgba.len(), 6 * 8 * 8 * 4);
+    for (k, c) in colors.iter().enumerate() {
+        let f = &t.rgba[k * 256..(k + 1) * 256];
+        assert_eq!(&f[4 * 56..4 * 57], &[255; 4], "face {k} texel 0");
+        assert_eq!(&f[..4], c, "face {k}");
+    }
+    for kind in [2u32, 3, 4, 5] {
+        let mut pre = Vec::new();
+        cmd(
+            &mut pre,
+            TEXUNIT0,
+            &[0, 8 << 16 | 8, kind << 28, 0, face(0)],
+        );
+        let e = textured(&pre, &tex).expect_err("refused");
+        assert!(e.contains(&format!("type {kind}")), "{e}");
+    }
 }

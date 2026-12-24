@@ -3,7 +3,8 @@
 //! Specification ("ETC1 Compressed Texture Image Formats").
 
 use relift_gpu_pica::texture::{
-    Error, FORMATS, Format, decode, encode, etc1_block, etc1a4_alpha, morton, tile_etc1,
+    Error, FACES, FORMATS, Face, Format, cube_face, decode, decode_sampled, encode, etc1_block,
+    etc1a4_alpha, morton, nearest, tile_etc1,
 };
 
 struct Rng(u64);
@@ -276,4 +277,89 @@ fn etc1a4_alpha_layout() {
     assert_eq!(px(&img, 8, 0, 2)[3], 0xaa);
     assert_eq!(px(&img, 8, 1, 0)[3], 0xff);
     assert_eq!(px(&img, 8, 1, 1)[3], 0);
+}
+/// An asymmetric texture: texel 0 in memory (the image's top-left as
+/// tex3ds stores it) red, everything else black. In sampling order it is
+/// the last row, read at t = 1, for every format.
+#[test]
+fn the_first_texel_is_sampled_at_the_top_left() {
+    let (w, h) = (16, 8);
+    let mut img = vec![0u8; 4 * (w * h) as usize];
+    for p in img.chunks_mut(4) {
+        p[3] = 255;
+    }
+    img[..4].copy_from_slice(&[255, 0, 0, 255]);
+    let d = encode(Format::Rgba8, w, h, &img).unwrap();
+    assert_eq!(&d[..4], &[255, 0, 0, 255], "texel 0 is the first word");
+    let s = decode_sampled(Format::Rgba8, w, h, &d).unwrap();
+    assert_eq!(nearest(&s, w, h, 0.0, 1.0), [255, 0, 0, 255]);
+    assert_eq!(nearest(&s, w, h, 0.99 / 16.0, 0.99), [255, 0, 0, 255]);
+    for (u, v) in [(0.0, 0.0), (1.0, 1.0), (1.0, 0.0), (0.5, 0.5), (0.0, 0.8)] {
+        assert_eq!(nearest(&s, w, h, u, v), [0, 0, 0, 255], "({u}, {v})");
+    }
+    assert_eq!(
+        decode(Format::Rgba8, w, h, &d).unwrap()[..4],
+        [255, 0, 0, 255]
+    );
+    for t in [Format::Rgb565, Format::I8, Format::Rgba4] {
+        let s = decode_sampled(t, w, h, &encode(t, w, h, &img).unwrap()).unwrap();
+        assert_eq!(nearest(&s, w, h, 0.0, 1.0)[0], 255, "{t:?}");
+        assert_eq!(nearest(&s, w, h, 0.0, 0.0)[0], 0, "{t:?}");
+    }
+}
+
+/// The face and coordinates of each axis direction and of a point off
+/// centre on each face, worked by hand from the major-axis table.
+#[test]
+fn cube_faces_by_major_axis() {
+    let c = |d| cube_face(d);
+    assert_eq!(c([1.0, 0.0, 0.0]), (Face::PosX, 0.5, 0.5));
+    assert_eq!(c([-1.0, 0.0, 0.0]), (Face::NegX, 0.5, 0.5));
+    assert_eq!(c([0.0, 1.0, 0.0]), (Face::PosY, 0.5, 0.5));
+    assert_eq!(c([0.0, -1.0, 0.0]), (Face::NegY, 0.5, 0.5));
+    assert_eq!(c([0.0, 0.0, 1.0]), (Face::PosZ, 0.5, 0.5));
+    assert_eq!(c([0.0, 0.0, -1.0]), (Face::NegZ, 0.5, 0.5));
+    assert_eq!(c([2.0, 1.0, 1.0]), (Face::PosX, 0.25, 0.25));
+    assert_eq!(c([-2.0, 1.0, 1.0]), (Face::NegX, 0.75, 0.25));
+    assert_eq!(c([1.0, 2.0, 1.0]), (Face::PosY, 0.75, 0.75));
+    assert_eq!(c([1.0, -2.0, 1.0]), (Face::NegY, 0.75, 0.25));
+    assert_eq!(c([1.0, 1.0, 2.0]), (Face::PosZ, 0.75, 0.25));
+    assert_eq!(c([1.0, 1.0, -2.0]), (Face::NegZ, 0.25, 0.25));
+    assert_eq!(c([1.0, 1.0, 1.0]).0, Face::PosX);
+    assert_eq!(c([0.5, 1.0, 1.0]).0, Face::PosY);
+    assert_eq!(FACES.map(|f| f as u32), [0, 1, 2, 3, 4, 5]);
+}
+
+/// A cube of six solid faces: each axis direction reads its own face.
+#[test]
+fn each_cube_face_answers_its_direction() {
+    let dirs = [
+        [1.0, 0.1, -0.2],
+        [-1.0, 0.3, 0.2],
+        [0.2, 1.0, 0.1],
+        [-0.1, -1.0, 0.3],
+        [0.3, -0.2, 1.0],
+        [0.1, 0.2, -1.0],
+    ];
+    let faces: Vec<Vec<u8>> = (0..6u8)
+        .map(|k| {
+            let img: Vec<u8> = [40 * k, 255 - 40 * k, k, 255].repeat(64);
+            decode_sampled(
+                Format::Rgba8,
+                8,
+                8,
+                &encode(Format::Rgba8, 8, 8, &img).unwrap(),
+            )
+            .unwrap()
+        })
+        .collect();
+    for (k, d) in dirs.into_iter().enumerate() {
+        let (f, s, t) = cube_face(d);
+        assert_eq!(f, FACES[k]);
+        let k = k as u8;
+        assert_eq!(
+            nearest(&faces[f as usize], 8, 8, s, t),
+            [40 * k, 255 - 40 * k, k, 255]
+        );
+    }
 }

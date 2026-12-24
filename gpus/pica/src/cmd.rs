@@ -89,7 +89,11 @@ pub struct Texture {
     pub height: u32,
     /// Levels in `rgba`, level 0 first, level n `(width >> n, height >> n)`.
     pub levels: u32,
-    /// RGBA8 texels, each level row by row, row 0 what t = 0 samples.
+    /// 1 for a 2D texture, 6 for a cube (faces in [`texture::FACES`] order).
+    pub faces: u32,
+    /// RGBA8 texels, face by face, each face's levels back to back, each
+    /// level row by row, row 0 what t = 0 samples
+    /// ([`texture::decode_sampled`]).
     pub rgba: Vec<u8>,
     /// 0 clamp to edge, 1 clamp to border, 2 repeat, 3 mirrored repeat.
     pub wrap_s: u8,
@@ -159,7 +163,7 @@ enum Topology {
 }
 
 /// A texture's address, format, width, height and levels.
-type TexKey = (u32, u32, u32, u32, u32);
+type TexKey = ([u32; 6], u32, u32, u32, u32);
 
 /// The GPU's command processor and the vertex shader unit's memories.
 pub struct Gpu {
@@ -585,7 +589,7 @@ impl Gpu {
                 mask: 1 << c,
             })
             .collect();
-        for sem in [1u16, 2, 3, 5, 6, 8] {
+        for sem in [1u16, 2, 3, 4, 5, 6, 8] {
             if !comps.iter().any(|c| c.0 == sem) {
                 out.push(Output {
                     semantic: Semantic::from_raw(sem),
@@ -635,48 +639,69 @@ impl Gpu {
         unit: &crate::regs::TexUnit,
         mem: &dyn Memory,
     ) -> Result<Texture, String> {
-        if unit.kind != 0 {
-            return Err(format!(
-                "texture unit 0 type {} (only 2D is drawn)",
-                unit.kind
-            ));
-        }
+        let faces: u32 = match unit.kind {
+            0 => 1,
+            1 => 6,
+            k => {
+                return Err(format!(
+                    "texture unit 0 type {k} (only 2D and cube are drawn)"
+                ));
+            }
+        };
         let fmt = texture::Format::from_raw(u32::from(unit.format))
             .ok_or_else(|| format!("texture format {}", unit.format))?;
         let (w, h) = (u32::from(unit.width), u32::from(unit.height));
         if w < 8 || h < 8 || w % 8 != 0 || h % 8 != 0 {
             return Err(format!("texture size {w}x{h}"));
         }
-        let addr = unit.addr[0] << 3;
+        if faces == 6 && w != h {
+            return Err(format!("cube texture size {w}x{h} is not square"));
+        }
+        let mut addrs = [0u32; 6];
+        for (k, a) in addrs.iter_mut().enumerate().take(faces as usize) {
+            *a = if k == 0 {
+                unit.addr[0] << 3
+            } else {
+                (unit.addr[0] & 0x0fc0_0000 | unit.addr[k] & 0x003f_ffff) << 3
+            };
+        }
         let mut levels = 1 + u32::from(unit.max_level);
         while levels > 1 && ((w >> (levels - 1)) < 8 || (h >> (levels - 1)) < 8) {
             levels -= 1;
         }
         let total: usize = (0..levels).map(|l| fmt.size(w >> l, h >> l)).sum();
-        let bytes = mem
-            .read(addr, total as u32)
-            .ok_or_else(|| format!("texture at 0x{addr:08x} ({total} bytes) is not mapped"))?;
-        let hash = fnv_bytes(bytes, FNV_START);
-        let key = (addr, fmt.raw(), w, h, levels);
+        let mut all = Vec::with_capacity(faces as usize);
+        let mut hash = FNV_START;
+        for &addr in &addrs[..faces as usize] {
+            let bytes = mem
+                .read(addr, total as u32)
+                .ok_or_else(|| format!("texture at 0x{addr:08x} ({total} bytes) is not mapped"))?;
+            hash = fnv_bytes(bytes, hash);
+            all.push(bytes);
+        }
+        let key = (addrs, fmt.raw(), w, h, levels);
         let mut t = match self.tex_cache.get(&key) {
             Some((hsh, t)) if *hsh == hash => t.clone(),
             _ => {
                 let mut rgba = Vec::new();
-                let mut at = 0;
-                for l in 0..levels {
-                    let (lw, lh) = (w >> l, h >> l);
-                    let n = fmt.size(lw, lh);
-                    let img = texture::decode(fmt, lw, lh, &bytes[at..at + n])
-                        .map_err(|e| format!("texture: {e}"))?;
-                    rgba.extend(img);
-                    at += n;
+                for bytes in &all {
+                    let mut at = 0;
+                    for l in 0..levels {
+                        let (lw, lh) = (w >> l, h >> l);
+                        let n = fmt.size(lw, lh);
+                        let img = texture::decode_sampled(fmt, lw, lh, &bytes[at..at + n])
+                            .map_err(|e| format!("texture: {e}"))?;
+                        rgba.extend(img);
+                        at += n;
+                    }
                 }
-                let id = fnv([addr, fmt.raw(), w, h, levels], hash);
+                let id = fnv(addrs.into_iter().chain([fmt.raw(), w, h, levels]), hash);
                 let t = Texture {
                     id,
                     width: w,
                     height: h,
                     levels,
+                    faces,
                     rgba,
                     wrap_s: 0,
                     wrap_t: 0,

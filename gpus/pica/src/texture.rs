@@ -3,9 +3,15 @@
 //! Every format is stored in 8x8 tiles, tiles in rows, texels inside a tile
 //! in Z (Morton) order: the texel at tile position (x, y) is number
 //! [`morton`]`(x, y)`, x in the low bit of each pair (3dbrew
-//! "GPU/Internal Registers", `GPUREG_TEXUNITi_ADDRi`, and "CGFX"). The
-//! decoded image keeps the memory's row order: row 0 is the first row of
-//! the first tile row, the row the sampler reads at t = 0.
+//! "GPU/Internal Registers", `GPUREG_TEXUNITi_ADDRi`, and "CGFX").
+//! [`decode`] keeps the memory's row order: row 0 is the first row of the
+//! first tile row. The sampler reads that row at t = 1 and the last one
+//! at t = 0, so [`decode_sampled`] reverses the rows for a host whose row
+//! 0 is t = 0 (Vulkan). That is how devkitPro's tex3ds lays images out: the
+//! image's top-left pixel is texel 0 and its subtexture's top is v = 1.0.
+//!
+//! A cube texture is six such images, one per face, chosen by
+//! [`cube_face`].
 //!
 //! Multi-byte texels are little-endian words; the byte orders below are
 //! those of the words in libctru's `GPU_TEXCOLOR` names. ETC1 blocks are
@@ -268,6 +274,76 @@ pub fn decode(t: Format, w: u32, h: u32, d: &[u8]) -> Result<Vec<u8>, Error> {
         out[o..o + 4].copy_from_slice(&texel(t, d, n as usize));
     }
     Ok(out)
+}
+
+/// Decodes like [`decode`], rows in sampling order: row 0 is the row the
+/// sampler reads at t = 0, the last row in memory.
+pub fn decode_sampled(t: Format, w: u32, h: u32, d: &[u8]) -> Result<Vec<u8>, Error> {
+    let img = decode(t, w, h, d)?;
+    Ok(img
+        .chunks_exact(4 * w as usize)
+        .rev()
+        .flatten()
+        .copied()
+        .collect())
+}
+
+/// The RGBA8 texel a nearest sampler reads at (s, t) from an image whose
+/// row 0 is t = 0 (clamped to the edge).
+pub fn nearest(img: &[u8], w: u32, h: u32, s: f32, t: f32) -> [u8; 4] {
+    let at = |c: f32, n: u32| ((c * n as f32).floor().max(0.0) as u32).min(n - 1);
+    let o = 4 * (at(t, h) * w + at(s, w)) as usize;
+    img[o..o + 4].try_into().expect("4 bytes")
+}
+
+/// A cube face, in `GPUREG_TEXUNIT0_ADDR1..6` order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Face {
+    PosX,
+    NegX,
+    PosY,
+    NegY,
+    PosZ,
+    NegZ,
+}
+
+/// Every face, in register (and Vulkan layer) order.
+pub const FACES: [Face; 6] = [
+    Face::PosX,
+    Face::NegX,
+    Face::PosY,
+    Face::NegY,
+    Face::PosZ,
+    Face::NegZ,
+];
+
+/// The face and the (s, t) in it that direction `d` (texture coordinate
+/// 0's u, v and w) samples: the major axis picks the face (x before y
+/// before z on ties), and s and t are `(sc / |ma| + 1) / 2` and
+/// `(tc / |ma| + 1) / 2` with sc and tc as Vulkan's and OpenGL's cube
+/// map table gives them. The texel at (s, t) is read as in a 2D texture
+/// ([`decode_sampled`]'s rows).
+pub fn cube_face(d: [f32; 3]) -> (Face, f32, f32) {
+    let [x, y, z] = d;
+    let (ax, ay, az) = (x.abs(), y.abs(), z.abs());
+    let (face, sc, tc, ma) = if ax >= ay && ax >= az {
+        if x >= 0.0 {
+            (Face::PosX, -z, -y, ax)
+        } else {
+            (Face::NegX, z, -y, ax)
+        }
+    } else if ay >= az {
+        if y >= 0.0 {
+            (Face::PosY, x, z, ay)
+        } else {
+            (Face::NegY, x, -z, ay)
+        }
+    } else if z >= 0.0 {
+        (Face::PosZ, x, -y, az)
+    } else {
+        (Face::NegZ, -x, -y, az)
+    };
+    (face, (sc / ma + 1.0) / 2.0, (tc / ma + 1.0) / 2.0)
 }
 
 fn narrow(v: u8, bits: u32) -> u32 {
