@@ -212,7 +212,7 @@ typedef struct md_vdp {
     uint16_t pixels[MD_VDP_W * MD_VDP_H];
     uint16_t row_width[MD_VDP_H];
     uint32_t height;
-    /** @brief Picture rows drawn in the frame in progress, and in the last complete frame. A frame with none (a short frame after a V28/V30 switch) leaves the previous picture in place. */
+    /** @brief Picture rows drawn in the frame in progress, and in the last complete frame. A frame with none (a short frame after a V28/V30 switch) is blank: outside the active rows the VDP outputs only border, blanking and sync (the V28/V30 switch moves only the lines where those start; kabuto's hardware notes, plutiedev.com/mirror/kabuto-hardware-notes, "V28/V30 tricks"). */
     uint32_t rows_drawn, last_rows_drawn;
 
     md_vdp_frame_fn *on_frame;

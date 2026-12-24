@@ -625,7 +625,7 @@ TEST(md_vdp_shadow_highlight_modes)
     CHECK_EQ(md_vdp_rgb((uint16_t)(2u << 9 | 0x007)), 0xFF8282u);
 }
 
-TEST(md_vdp_short_frame_after_a_v30_switch_holds_the_last_picture)
+TEST(md_vdp_short_frame_after_a_v30_switch_is_blank)
 {
     setup_pal = true;
     picture_setup(true);
@@ -645,7 +645,10 @@ TEST(md_vdp_short_frame_after_a_v30_switch_holds_the_last_picture)
     run_frames(1);
     CHECK(v.clock - start < 20u * MD_VDP_LINE_MCLK);
     CHECK_EQ(v.last_rows_drawn, 0u);
-    CHECK_EQ(px(0, 0), before);
+    CHECK(before != 0u);
+    for (unsigned y = 0; y < 240; y++)
+        for (unsigned x = 0; x < 320; x++)
+            CHECK_EQ(px(x, y), 0u);
     run_frames(1);
     CHECK_EQ(v.last_rows_drawn, 240u);
 }

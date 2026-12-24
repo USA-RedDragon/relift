@@ -1078,6 +1078,8 @@ static void line_end(md_vdp *v)
     v->frames++;
     v->last_rows_drawn = v->rows_drawn;
     v->rows_drawn = 0;
+    if (v->last_rows_drawn == 0)
+        memset(v->pixels, 0, sizeof v->pixels);
     if (v->on_frame)
         v->on_frame(v->user);
     v->st.field ^= 1u;
