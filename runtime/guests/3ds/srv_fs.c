@@ -1,0 +1,1131 @@
+/**
+ * @file srv_fs.c
+ * @brief fs:USER (3dbrew, Filesystem services, FS:USER, FS file and directory
+ * sessions): archives on host files and directories.
+ *
+ * - RomFS (0x3): the program's level 3 RomFS image, read only, opened with
+ *   the 12-byte binary path of zeros libctru's romfsInit sends.
+ * - SD card (0x9, and 0xA write only): a host directory per program.
+ * - Save data (0x4): a host directory mounted through the save journal; a
+ *   program's changes become the committed state at ControlArchive's commit
+ *   action, as on the console, and are dropped when it closes the archive
+ *   without one.
+ * - Extra data (0x6): a host directory per extra data id, which
+ *   CreateExtSaveData makes and OpenArchive then finds.
+ *
+ * Paths are ASCII or UTF-16 (binary for the RomFS file), absolute inside the
+ * archive; a component that is empty, "." or "..", or holds a backslash or
+ * a colon, is an invalid path. Names match the host's case rules (the
+ * console's FAT is case-insensitive). Each file and directory a program
+ * opens is a session of its own with the FS file or directory commands.
+ */
+#include "srv_fs.h"
+
+#include "ctrsvc.h"
+#include "services.h"
+
+#include <relift/filesave.h>
+#include "save_journal.h"
+
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+#if !defined(_WIN32)
+#include <sys/statvfs.h>
+#endif
+#include "hostio_win.h"
+
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
+
+#ifndef O_BINARY
+#define O_BINARY 0
+#endif
+
+enum {
+    AR_ROMFS = 0x3,
+    AR_SAVEDATA = 0x4,
+    AR_EXTDATA = 0x6,
+    AR_SDMC = 0x9,
+    AR_SDMC_WRITE_ONLY = 0xA,
+    PATH_EMPTY = 1,
+    PATH_BINARY = 2,
+    PATH_ASCII = 3,
+    PATH_UTF16 = 4,
+    OPEN_READ = 1,
+    OPEN_WRITE = 2,
+    OPEN_CREATE = 4,
+    ATTR_DIRECTORY = 1,
+    ARCHIVES = 32,
+    ENTRY_SIZE = 0x228
+};
+
+#define FS_NOT_FOUND 0xC8804478u
+#define FS_EXISTS 0xC82044BEu
+#define FS_NOT_EMPTY 0xC82044F0u
+#define FS_NO_SPACE 0xC86044D2u
+#define FS_INVALID_PATH 0xE0E046BEu
+#define FS_PATH_TOO_LONG 0xE0E046BFu
+#define FS_DENIED 0xC8A04554u
+#define FS_IO 0xC8804464u
+#define FS_BAD_ARCHIVE 0xC8804470u
+
+typedef struct fs_archive {
+    bool used;
+    uint32_t id;
+    uint64_t handle;
+    char root[PATH_MAX];
+    rl_save_mount *mount;
+    bool read_only;
+} fs_archive;
+
+static struct {
+    uint64_t boot;
+    fs_archive ar[ARCHIVES];
+    uint64_t next;
+    uint32_t priority;
+} F;
+
+static char g_romfs[PATH_MAX];
+static char g_name[128] = "program";
+
+void ctr_fs_configure(const char *romfs, const char *name)
+{
+    const char *env = getenv("RELIFT_ROMFS");
+    snprintf(g_romfs, sizeof g_romfs, "%s", env && *env ? env : romfs ? romfs : "");
+    size_t n = 0;
+    for (const char *p = name && *name ? name : "program"; *p && n + 1 < sizeof g_name; p++) {
+        char ch = *p;
+        bool keep = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' ||
+                    ch == '_' || ch == '.';
+        g_name[n++] = keep ? ch : '_';
+    }
+    g_name[n] = 0;
+}
+
+static void fresh(void)
+{
+    if (F.boot == ctr_p.boot_ns && F.boot)
+        return;
+    for (unsigned i = 0; i < ARCHIVES; i++)
+        if (F.ar[i].used && F.ar[i].mount)
+            rl_save_close(F.ar[i].mount);
+    memset(&F, 0, sizeof F);
+    F.boot = ctr_p.boot_ns;
+    F.next = 0x100000001ull;
+}
+
+static uint32_t host_error(int e)
+{
+    switch (e) {
+    case ENOENT:
+    case ENOTDIR:
+        return FS_NOT_FOUND;
+    case EEXIST:
+        return FS_EXISTS;
+    case ENOTEMPTY:
+        return FS_NOT_EMPTY;
+    case ENOSPC:
+        return FS_NO_SPACE;
+    case ENAMETOOLONG:
+        return FS_PATH_TOO_LONG;
+    case EACCES:
+    case EPERM:
+    case EROFS:
+        return FS_DENIED;
+    default:
+        return FS_IO;
+    }
+}
+
+/** @brief Makes dir and its parents. */
+static bool make_dirs(const char *dir)
+{
+    char probe[PATH_MAX];
+    if (snprintf(probe, sizeof probe, "%s/x", dir) >= (int)sizeof probe)
+        return false;
+    if (!rl_file_save_make_parents(probe))
+        return false;
+    struct stat st;
+    return stat(dir, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+static bool named_dir(const char *suffix, char *out, size_t size)
+{
+    char name[sizeof g_name + 64];
+    snprintf(name, sizeof name, "%s-%s", g_name, suffix);
+    return rl_file_save_path(out, size, name, "");
+}
+
+bool ctr_fs_host_dir(uint32_t archive, char *out, size_t size)
+{
+    switch (archive) {
+    case AR_SDMC:
+    case AR_SDMC_WRITE_ONLY:
+        return named_dir("sdmc", out, size);
+    case AR_SAVEDATA:
+        return named_dir("save", out, size);
+    default:
+        return false;
+    }
+}
+
+/** @brief Reads the path the request sent in static buffer index as type and size: UTF-8 text in out, or the bytes of a binary path. */
+static uint32_t read_path(const ctr_call *k, uint32_t index, uint32_t type, uint32_t size, char *out, size_t cap,
+                          uint32_t *len)
+{
+    uint32_t addr = 0, have = 0;
+    *len = 0;
+    out[0] = 0;
+    if (type == PATH_EMPTY)
+        return CTR_OK;
+    if (!ctr_in_static(k, index, &addr, &have) || have < size)
+        return FS_INVALID_PATH;
+    if (size > 0x400)
+        return FS_PATH_TOO_LONG;
+    uint8_t raw[0x400];
+    if (size && !ctr_read(addr, raw, size))
+        return FS_INVALID_PATH;
+    if (type == PATH_BINARY) {
+        if (size > cap)
+            return FS_PATH_TOO_LONG;
+        memcpy(out, raw, size);
+        *len = size;
+        return CTR_OK;
+    }
+    size_t n = 0;
+    if (type == PATH_ASCII) {
+        for (uint32_t i = 0; i < size && raw[i]; i++) {
+            if (n + 1 >= cap)
+                return FS_PATH_TOO_LONG;
+            out[n++] = (char)raw[i];
+        }
+    } else if (type == PATH_UTF16) {
+        for (uint32_t i = 0; i + 1 < size; i += 2) {
+            uint32_t u = raw[i] | (uint32_t)raw[i + 1] << 8;
+            if (!u)
+                break;
+            if (u >= 0xD800 && u < 0xDC00 && i + 3 < size) {
+                uint32_t lo = raw[i + 2] | (uint32_t)raw[i + 3] << 8;
+                if (lo >= 0xDC00 && lo < 0xE000) {
+                    u = 0x10000u + ((u - 0xD800u) << 10) + (lo - 0xDC00u);
+                    i += 2;
+                }
+            }
+            char b[4];
+            size_t m = 0;
+            if (u < 0x80) {
+                b[m++] = (char)u;
+            } else if (u < 0x800) {
+                b[m++] = (char)(0xC0 | u >> 6);
+                b[m++] = (char)(0x80 | (u & 0x3F));
+            } else if (u < 0x10000) {
+                b[m++] = (char)(0xE0 | u >> 12);
+                b[m++] = (char)(0x80 | ((u >> 6) & 0x3F));
+                b[m++] = (char)(0x80 | (u & 0x3F));
+            } else {
+                b[m++] = (char)(0xF0 | u >> 18);
+                b[m++] = (char)(0x80 | ((u >> 12) & 0x3F));
+                b[m++] = (char)(0x80 | ((u >> 6) & 0x3F));
+                b[m++] = (char)(0x80 | (u & 0x3F));
+            }
+            if (n + m + 1 >= cap)
+                return FS_PATH_TOO_LONG;
+            memcpy(out + n, b, m);
+            n += m;
+        }
+    } else {
+        return FS_INVALID_PATH;
+    }
+    out[n] = 0;
+    *len = (uint32_t)n;
+    return CTR_OK;
+}
+
+/** @brief The host path of the archive path p under root, after the checks of the file header. */
+static uint32_t host_path(const char *root, const char *p, char *out, size_t cap)
+{
+    if (p[0] != '/')
+        return FS_INVALID_PATH;
+    size_t n = (size_t)snprintf(out, cap, "%s", root);
+    if (n >= cap)
+        return FS_PATH_TOO_LONG;
+    const char *s = p;
+    while (*s) {
+        while (*s == '/')
+            s++;
+        if (!*s)
+            break;
+        const char *e = strchr(s, '/');
+        size_t m = e ? (size_t)(e - s) : strlen(s);
+        if ((m == 1 && s[0] == '.') || (m == 2 && s[0] == '.' && s[1] == '.') || memchr(s, '\\', m) || memchr(s, ':', m))
+            return FS_INVALID_PATH;
+        if (n + 1 + m + 1 > cap)
+            return FS_PATH_TOO_LONG;
+        out[n++] = '/';
+        memcpy(out + n, s, m);
+        n += m;
+        out[n] = 0;
+        s += m;
+    }
+    return CTR_OK;
+}
+
+static fs_archive *archive_of(uint32_t lo, uint32_t hi)
+{
+    uint64_t h = (uint64_t)hi << 32 | lo;
+    for (unsigned i = 0; i < ARCHIVES; i++)
+        if (F.ar[i].used && F.ar[i].handle == h)
+            return &F.ar[i];
+    return NULL;
+}
+
+static bool exists(const char *p, bool *dir)
+{
+    struct stat st;
+    if (stat(p, &st) != 0)
+        return false;
+    if (dir)
+        *dir = S_ISDIR(st.st_mode);
+    return true;
+}
+
+/** @name File sessions. */
+/** @{ */
+typedef struct fs_file {
+    int fd;
+    uint64_t base;
+    bool romfs, write;
+    uint32_t priority;
+} fs_file;
+
+static void file_drop(ctr_obj *o)
+{
+    ctr_session *s = (ctr_session *)o;
+    fs_file *f = s->state;
+    if (f) {
+        if (f->fd >= 0)
+            close(f->fd);
+        free(f);
+        s->state = NULL;
+    }
+}
+
+static uint64_t u64_of(const uint32_t *w) { return w[0] | (uint64_t)w[1] << 32; }
+
+static uint64_t file_size(fs_file *f)
+{
+    struct stat st;
+    if (f->fd < 0 || fstat(f->fd, &st) != 0)
+        return 0;
+    return (uint64_t)st.st_size > f->base ? (uint64_t)st.st_size - f->base : 0;
+}
+
+static int file_read(ctr_call *k)
+{
+    fs_file *f = k->s->state;
+    uint64_t at = u64_of(&k->cmd[1]);
+    uint32_t size = k->cmd[3], addr = 0, len = 0;
+    if (!f || f->fd < 0)
+        return ctr_reply(k, CTR_INVALID_HANDLE, 1);
+    if (!ctr_in_mapped(k, 0, &addr, &len) || len < size)
+        return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
+    uint32_t done = 0;
+    uint8_t buf[0x4000];
+    while (done < size) {
+        uint32_t want = size - done < sizeof buf ? size - done : (uint32_t)sizeof buf;
+        ssize_t got = pread(f->fd, buf, want, (off_t)(f->base + at + done));
+        if (got < 0)
+            return ctr_reply(k, host_error(errno), 1);
+        if (got == 0)
+            break;
+        ctr_write(addr + done, buf, (uint32_t)got);
+        done += (uint32_t)got;
+    }
+    k->cmd[2] = done;
+    ctr_reply(k, CTR_OK, 2);
+    ctr_reply_mapped(k, 0);
+    return 0;
+}
+
+static int file_write(ctr_call *k)
+{
+    fs_file *f = k->s->state;
+    uint64_t at = u64_of(&k->cmd[1]);
+    uint32_t size = k->cmd[3], addr = 0, len = 0;
+    if (!f || f->fd < 0)
+        return ctr_reply(k, CTR_INVALID_HANDLE, 1);
+    if (!f->write)
+        return ctr_reply(k, FS_DENIED, 1);
+    if (!ctr_in_mapped(k, 0, &addr, &len) || len < size)
+        return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
+    uint32_t done = 0;
+    uint8_t buf[0x4000];
+    while (done < size) {
+        uint32_t n = size - done < sizeof buf ? size - done : (uint32_t)sizeof buf;
+        ctr_read(addr + done, buf, n);
+        ssize_t put = pwrite(f->fd, buf, n, (off_t)(at + done));
+        if (put <= 0)
+            return ctr_reply(k, host_error(put < 0 ? errno : ENOSPC), 1);
+        done += (uint32_t)put;
+    }
+    k->cmd[2] = done;
+    ctr_reply(k, CTR_OK, 2);
+    ctr_reply_mapped(k, 0);
+    return 0;
+}
+
+static int file_get_size(ctr_call *k)
+{
+    fs_file *f = k->s->state;
+    if (!f || f->fd < 0)
+        return ctr_reply(k, CTR_INVALID_HANDLE, 1);
+    uint64_t n = file_size(f);
+    k->cmd[2] = (uint32_t)n;
+    k->cmd[3] = (uint32_t)(n >> 32);
+    return ctr_reply(k, CTR_OK, 3);
+}
+
+static int file_set_size(ctr_call *k)
+{
+    fs_file *f = k->s->state;
+    uint64_t n = u64_of(&k->cmd[1]);
+    if (!f || f->fd < 0)
+        return ctr_reply(k, CTR_INVALID_HANDLE, 1);
+    if (!f->write)
+        return ctr_reply(k, FS_DENIED, 1);
+    if (ftruncate(f->fd, (off_t)n) != 0)
+        return ctr_reply(k, host_error(errno), 1);
+    return ctr_reply(k, CTR_OK, 1);
+}
+
+static int file_get_attributes(ctr_call *k)
+{
+    k->cmd[2] = 0;
+    return ctr_reply(k, CTR_OK, 2);
+}
+
+static int file_close(ctr_call *k)
+{
+    fs_file *f = k->s->state;
+    if (f && f->fd >= 0) {
+        close(f->fd);
+        f->fd = -1;
+    }
+    return ctr_reply(k, CTR_OK, 1);
+}
+
+static int file_flush(ctr_call *k)
+{
+    fs_file *f = k->s->state;
+    if (f && f->fd >= 0 && f->write && fsync(f->fd) != 0)
+        return ctr_reply(k, host_error(errno), 1);
+    return ctr_reply(k, CTR_OK, 1);
+}
+
+static int file_set_priority(ctr_call *k)
+{
+    fs_file *f = k->s->state;
+    if (f)
+        f->priority = k->cmd[1];
+    return ctr_reply(k, CTR_OK, 1);
+}
+
+static int file_get_priority(ctr_call *k)
+{
+    fs_file *f = k->s->state;
+    k->cmd[2] = f ? f->priority : 0;
+    return ctr_reply(k, CTR_OK, 2);
+}
+
+static const ctr_cmd file_cmds[] = {
+    { 0x0801, "OpenSubFile", NULL },        { 0x0802, "Read", file_read },
+    { 0x0803, "Write", file_write },        { 0x0804, "GetSize", file_get_size },
+    { 0x0805, "SetSize", file_set_size },   { 0x0806, "GetAttributes", file_get_attributes },
+    { 0x0807, "SetAttributes", NULL },      { 0x0808, "Close", file_close },
+    { 0x0809, "Flush", file_flush },        { 0x080A, "SetPriority", file_set_priority },
+    { 0x080B, "GetPriority", file_get_priority }, { 0x080C, "OpenLinkFile", NULL },
+};
+
+CTR_SERVICE_TABLE(file, file_cmds)
+
+static const ctr_service g_file_service = { "fs:USER file", file_handle, file_name };
+
+static int reply_session(ctr_call *k, ctr_session *s)
+{
+    ctr_obj *o = &s->o;
+    ctr_reply_handles(k, CTR_OK, 1, &o, 1);
+    ctr_obj_unref(o);
+    return 0;
+}
+
+static int new_file(ctr_call *k, int fd, uint64_t base, bool romfs, bool write)
+{
+    fs_file *f = calloc(1, sizeof *f);
+    ctr_session *s = f ? ctr_session_new(&g_file_service) : NULL;
+    if (!s) {
+        free(f);
+        close(fd);
+        return ctr_reply(k, CTR_OUT_OF_MEMORY, 1);
+    }
+    f->fd = fd;
+    f->base = base;
+    f->romfs = romfs;
+    f->write = write;
+    s->state = f;
+    s->o.drop = file_drop;
+    return reply_session(k, s);
+}
+/** @} */
+
+/** @name Directory sessions. */
+/** @{ */
+typedef struct fs_dirent {
+    char name[256];
+    bool dir;
+    uint64_t size;
+} fs_dirent;
+
+typedef struct fs_dir {
+    fs_dirent *e;
+    uint32_t n, at;
+    uint32_t priority;
+} fs_dir;
+
+static void dir_drop(ctr_obj *o)
+{
+    ctr_session *s = (ctr_session *)o;
+    fs_dir *d = s->state;
+    if (d) {
+        free(d->e);
+        free(d);
+        s->state = NULL;
+    }
+}
+
+static void put_entry(uint8_t *out, const fs_dirent *e)
+{
+    memset(out, 0, ENTRY_SIZE);
+    size_t u = 0;
+    const unsigned char *p = (const unsigned char *)e->name;
+    while (*p && u < 0x105) {
+        uint32_t c = *p++;
+        if (c >= 0xF0 && p[0] && p[1] && p[2]) {
+            c = (c & 7u) << 18 | (p[0] & 0x3Fu) << 12 | (p[1] & 0x3Fu) << 6 | (p[2] & 0x3Fu);
+            p += 3;
+        } else if (c >= 0xE0 && p[0] && p[1]) {
+            c = (c & 0xFu) << 12 | (p[0] & 0x3Fu) << 6 | (p[1] & 0x3Fu);
+            p += 2;
+        } else if (c >= 0xC0 && p[0]) {
+            c = (c & 0x1Fu) << 6 | (p[0] & 0x3Fu);
+            p += 1;
+        }
+        if (c >= 0x10000 && u + 2 < 0x106) {
+            c -= 0x10000;
+            out[2 * u] = (uint8_t)(0xD800 + (c >> 10));
+            out[2 * u + 1] = (uint8_t)((0xD800 + (c >> 10)) >> 8);
+            u++;
+            c = 0xDC00 + (c & 0x3FF);
+        }
+        out[2 * u] = (uint8_t)c;
+        out[2 * u + 1] = (uint8_t)(c >> 8);
+        u++;
+    }
+    const char *dot = e->dir ? NULL : strrchr(e->name, '.');
+    size_t stem = dot ? (size_t)(dot - e->name) : strlen(e->name);
+    for (size_t i = 0; i < 8 && i < stem; i++) {
+        char ch = e->name[i];
+        out[0x20C + i] = (uint8_t)(ch >= 'a' && ch <= 'z' ? ch - 32 : ch);
+    }
+    for (size_t i = 0; dot && i < 3 && dot[1 + i]; i++) {
+        char ch = dot[1 + i];
+        out[0x216 + i] = (uint8_t)(ch >= 'a' && ch <= 'z' ? ch - 32 : ch);
+    }
+    out[0x21A] = 1;
+    uint32_t attr = e->dir ? ATTR_DIRECTORY : 0;
+    for (unsigned i = 0; i < 4; i++)
+        out[0x21C + i] = (uint8_t)(attr >> (8 * i));
+    for (unsigned i = 0; i < 8; i++)
+        out[0x220 + i] = (uint8_t)(e->size >> (8 * i));
+}
+
+static int dir_read(ctr_call *k)
+{
+    fs_dir *d = k->s->state;
+    uint32_t want = k->cmd[1], addr = 0, len = 0;
+    if (!d)
+        return ctr_reply(k, CTR_INVALID_HANDLE, 1);
+    if (!ctr_in_mapped(k, 0, &addr, &len))
+        return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
+    if (want > len / ENTRY_SIZE)
+        want = len / ENTRY_SIZE;
+    uint32_t n = 0;
+    uint8_t e[ENTRY_SIZE];
+    while (n < want && d->at < d->n) {
+        put_entry(e, &d->e[d->at++]);
+        ctr_write(addr + n * ENTRY_SIZE, e, ENTRY_SIZE);
+        n++;
+    }
+    k->cmd[2] = n;
+    ctr_reply(k, CTR_OK, 2);
+    ctr_reply_mapped(k, 0);
+    return 0;
+}
+
+static int dir_close(ctr_call *k) { return ctr_reply(k, CTR_OK, 1); }
+
+static int dir_set_priority(ctr_call *k)
+{
+    fs_dir *d = k->s->state;
+    if (d)
+        d->priority = k->cmd[1];
+    return ctr_reply(k, CTR_OK, 1);
+}
+
+static int dir_get_priority(ctr_call *k)
+{
+    fs_dir *d = k->s->state;
+    k->cmd[2] = d ? d->priority : 0;
+    return ctr_reply(k, CTR_OK, 2);
+}
+
+static const ctr_cmd dir_cmds[] = {
+    { 0x0801, "Read", dir_read },
+    { 0x0802, "Close", dir_close },
+    { 0x0803, "SetPriority", dir_set_priority },
+    { 0x0804, "GetPriority", dir_get_priority },
+};
+
+CTR_SERVICE_TABLE(dir, dir_cmds)
+
+static const ctr_service g_dir_service = { "fs:USER directory", dir_handle, dir_name };
+
+static int entry_cmp(const void *a, const void *b) { return strcmp(((const fs_dirent *)a)->name, ((const fs_dirent *)b)->name); }
+
+/** @brief The entries of the host directory path, sorted by name. */
+static uint32_t list_dir(const char *path, fs_dir *d)
+{
+    DIR *h = opendir(path);
+    if (!h)
+        return host_error(errno);
+    uint32_t cap = 0;
+    struct dirent *de;
+    while ((de = readdir(h))) {
+        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
+            continue;
+        char full[PATH_MAX];
+        if (snprintf(full, sizeof full, "%s/%s", path, de->d_name) >= (int)sizeof full)
+            continue;
+        struct stat st;
+        if (stat(full, &st) != 0 || (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode)))
+            continue;
+        if (d->n == cap) {
+            uint32_t grown = cap ? cap * 2u : 16u;
+            fs_dirent *e = realloc(d->e, grown * sizeof *e);
+            if (!e)
+                break;
+            d->e = e;
+            cap = grown;
+        }
+        fs_dirent *e = &d->e[d->n++];
+        snprintf(e->name, sizeof e->name, "%s", de->d_name);
+        e->dir = S_ISDIR(st.st_mode);
+        e->size = e->dir ? 0 : (uint64_t)st.st_size;
+    }
+    closedir(h);
+    if (d->n)
+        qsort(d->e, d->n, sizeof *d->e, entry_cmp);
+    return CTR_OK;
+}
+/** @} */
+
+/** @name The fs:USER commands. */
+/** @{ */
+static int ok(ctr_call *k) { return ctr_reply(k, CTR_OK, 1); }
+
+static int word(ctr_call *k, uint32_t v)
+{
+    k->cmd[2] = v;
+    return ctr_reply(k, CTR_OK, 2);
+}
+
+/** @brief Opens archive id with the path in static buffer index: its slot in *out. */
+static uint32_t open_archive(ctr_call *k, uint32_t id, uint32_t type, uint32_t size, uint32_t index, fs_archive **out,
+                             int *stop)
+{
+    char path[0x400];
+    uint32_t len = 0;
+    uint32_t r = read_path(k, index, type, size, path, sizeof path, &len);
+    *stop = 0;
+    if (r != CTR_OK)
+        return r;
+    fs_archive *a = NULL;
+    for (unsigned i = 0; i < ARCHIVES && !a; i++)
+        if (!F.ar[i].used)
+            a = &F.ar[i];
+    if (!a)
+        return CTR_OUT_OF_HANDLES;
+    memset(a, 0, sizeof *a);
+    a->id = id;
+    switch (id) {
+    case AR_ROMFS:
+        if (!g_romfs[0])
+            return FS_NOT_FOUND;
+        a->read_only = true;
+        break;
+    case AR_SDMC:
+    case AR_SDMC_WRITE_ONLY:
+        if (!ctr_fs_host_dir(id, a->root, sizeof a->root) || !make_dirs(a->root))
+            return FS_IO;
+        break;
+    case AR_SAVEDATA: {
+        char dir[PATH_MAX];
+        char probe[PATH_MAX + 2];
+        if (!ctr_fs_host_dir(id, dir, sizeof dir))
+            return FS_IO;
+        snprintf(probe, sizeof probe, "%s", dir);
+        if (!rl_file_save_make_parents(probe))
+            return FS_IO;
+        int e = rl_save_open(dir, RL_SAVE_JOURNALED, &a->mount);
+        if (e)
+            return host_error(e);
+        snprintf(a->root, sizeof a->root, "%s", rl_save_root(a->mount));
+        break;
+    }
+    case AR_EXTDATA: {
+        uint8_t b[12] = { 0 };
+        if (type != PATH_BINARY || len < 12)
+            return FS_INVALID_PATH;
+        memcpy(b, path, 12);
+        uint32_t lo = b[4] | (uint32_t)b[5] << 8 | (uint32_t)b[6] << 16 | (uint32_t)b[7] << 24;
+        uint32_t hi = b[8] | (uint32_t)b[9] << 8 | (uint32_t)b[10] << 16 | (uint32_t)b[11] << 24;
+        char suffix[48];
+        snprintf(suffix, sizeof suffix, "extdata-%08x%08x", hi, lo);
+        bool dir = false;
+        if (!named_dir(suffix, a->root, sizeof a->root))
+            return FS_IO;
+        if (!exists(a->root, &dir) || !dir)
+            return FS_NOT_FOUND;
+        break;
+    }
+    default:
+        *stop = ctr_unsupported(k, "archive 0x%08x", id);
+        return CTR_OK;
+    }
+    a->used = true;
+    a->handle = F.next++;
+    *out = a;
+    return CTR_OK;
+}
+
+static int fs_open_archive(ctr_call *k)
+{
+    uint32_t id = k->cmd[1], type = k->cmd[2], size = k->cmd[3];
+    fs_archive *a = NULL;
+    int stop = 0;
+    uint32_t r = open_archive(k, id, type, size, 0, &a, &stop);
+    if (stop)
+        return stop;
+    if (r != CTR_OK)
+        return ctr_reply(k, r, 1);
+    k->cmd[2] = (uint32_t)a->handle;
+    k->cmd[3] = (uint32_t)(a->handle >> 32);
+    return ctr_reply(k, CTR_OK, 3);
+}
+
+static void archive_close(fs_archive *a)
+{
+    if (a->mount)
+        rl_save_close(a->mount);
+    memset(a, 0, sizeof *a);
+}
+
+static int fs_close_archive(ctr_call *k)
+{
+    fs_archive *a = archive_of(k->cmd[1], k->cmd[2]);
+    if (!a)
+        return ctr_reply(k, FS_BAD_ARCHIVE, 1);
+    archive_close(a);
+    return ctr_reply(k, CTR_OK, 1);
+}
+
+/** @brief Opens the file path (of type and size, static buffer index) of archive a with flags into a file session reply. */
+static int open_in(ctr_call *k, fs_archive *a, uint32_t type, uint32_t size, uint32_t index, uint32_t flags)
+{
+    char path[0x400];
+    uint32_t len = 0;
+    uint32_t r = read_path(k, index, type, size, path, sizeof path, &len);
+    if (r != CTR_OK)
+        return ctr_reply(k, r, 1);
+    if (a->id == AR_ROMFS) {
+        if (type != PATH_BINARY || len != 12)
+            return ctr_unsupported(k, "a RomFS file path of type %u and %u bytes", type, len);
+        if (flags & (OPEN_WRITE | OPEN_CREATE))
+            return ctr_reply(k, FS_DENIED, 1);
+        int fd = open(g_romfs, O_RDONLY | O_BINARY);
+        if (fd < 0)
+            return ctr_reply(k, host_error(errno), 1);
+        return new_file(k, fd, 0, true, false);
+    }
+    char host[PATH_MAX];
+    if ((r = host_path(a->root, path, host, sizeof host)) != CTR_OK)
+        return ctr_reply(k, r, 1);
+    bool dir = false;
+    bool there = exists(host, &dir);
+    if (there && dir)
+        return ctr_reply(k, FS_NOT_FOUND, 1);
+    if (!there && !(flags & OPEN_CREATE))
+        return ctr_reply(k, FS_NOT_FOUND, 1);
+    bool write = (flags & OPEN_WRITE) != 0;
+    int mode = write ? O_RDWR : O_RDONLY;
+    if (flags & OPEN_CREATE)
+        mode |= O_CREAT;
+    int fd = open(host, mode | O_BINARY, 0666);
+    if (fd < 0)
+        return ctr_reply(k, host_error(errno), 1);
+    return new_file(k, fd, 0, false, write);
+}
+
+static int fs_open_file(ctr_call *k)
+{
+    fs_archive *a = archive_of(k->cmd[2], k->cmd[3]);
+    uint32_t type = k->cmd[4], size = k->cmd[5], flags = k->cmd[6];
+    if (!a)
+        return ctr_reply(k, FS_BAD_ARCHIVE, 1);
+    return open_in(k, a, type, size, 0, flags);
+}
+
+static int fs_open_file_directly(ctr_call *k)
+{
+    uint32_t id = k->cmd[2], atype = k->cmd[3], asize = k->cmd[4];
+    uint32_t ftype = k->cmd[5], fsize = k->cmd[6], flags = k->cmd[7];
+    fs_archive *a = NULL;
+    int stop = 0;
+    uint32_t r = open_archive(k, id, atype, asize, 2, &a, &stop);
+    if (stop)
+        return stop;
+    if (r != CTR_OK)
+        return ctr_reply(k, r, 1);
+    int out = open_in(k, a, ftype, fsize, 0, flags);
+    archive_close(a);
+    return out;
+}
+
+/** @brief The host path of the path an archive command sent (archive in words lo, hi; path type, size at t, s). */
+static uint32_t command_path(ctr_call *k, uint32_t lo, uint32_t hi, uint32_t type, uint32_t size, uint32_t index,
+                             char *host, size_t cap, fs_archive **out)
+{
+    fs_archive *a = archive_of(lo, hi);
+    if (!a)
+        return FS_BAD_ARCHIVE;
+    if (a->id == AR_ROMFS)
+        return FS_DENIED;
+    char path[0x400];
+    uint32_t len = 0;
+    uint32_t r = read_path(k, index, type, size, path, sizeof path, &len);
+    if (r != CTR_OK)
+        return r;
+    if (out)
+        *out = a;
+    return host_path(a->root, path, host, cap);
+}
+
+static int fs_delete_file(ctr_call *k)
+{
+    char host[PATH_MAX];
+    uint32_t r = command_path(k, k->cmd[2], k->cmd[3], k->cmd[4], k->cmd[5], 0, host, sizeof host, NULL);
+    bool dir = false;
+    if (r == CTR_OK && (!exists(host, &dir) || dir))
+        r = FS_NOT_FOUND;
+    if (r == CTR_OK && unlink(host) != 0)
+        r = host_error(errno);
+    return ctr_reply(k, r, 1);
+}
+
+static int rename_entry(ctr_call *k, bool want_dir)
+{
+    char from[PATH_MAX], to[PATH_MAX];
+    uint32_t r = command_path(k, k->cmd[2], k->cmd[3], k->cmd[4], k->cmd[5], 1, from, sizeof from, NULL);
+    if (r == CTR_OK)
+        r = command_path(k, k->cmd[6], k->cmd[7], k->cmd[8], k->cmd[9], 2, to, sizeof to, NULL);
+    bool dir = false;
+    if (r == CTR_OK && (!exists(from, &dir) || dir != want_dir))
+        r = FS_NOT_FOUND;
+    if (r == CTR_OK && exists(to, NULL))
+        r = FS_EXISTS;
+    if (r == CTR_OK && rename(from, to) != 0)
+        r = host_error(errno);
+    return ctr_reply(k, r, 1);
+}
+
+static int fs_rename_file(ctr_call *k) { return rename_entry(k, false); }
+static int fs_rename_directory(ctr_call *k) { return rename_entry(k, true); }
+
+static uint32_t remove_tree(const char *path)
+{
+    fs_dir d = { 0 };
+    uint32_t r = list_dir(path, &d);
+    for (uint32_t i = 0; r == CTR_OK && i < d.n; i++) {
+        char full[PATH_MAX];
+        snprintf(full, sizeof full, "%s/%s", path, d.e[i].name);
+        if (d.e[i].dir)
+            r = remove_tree(full);
+        else if (unlink(full) != 0)
+            r = host_error(errno);
+    }
+    free(d.e);
+    if (r == CTR_OK && rmdir(path) != 0)
+        r = host_error(errno);
+    return r;
+}
+
+static int delete_directory(ctr_call *k, bool recursive)
+{
+    char host[PATH_MAX];
+    fs_archive *a = NULL;
+    uint32_t r = command_path(k, k->cmd[2], k->cmd[3], k->cmd[4], k->cmd[5], 0, host, sizeof host, &a);
+    bool dir = false;
+    if (r == CTR_OK && (!exists(host, &dir) || !dir))
+        r = FS_NOT_FOUND;
+    if (r == CTR_OK && a && !strcmp(host, a->root))
+        r = FS_DENIED;
+    if (r == CTR_OK)
+        r = recursive ? remove_tree(host) : rmdir(host) != 0 ? host_error(errno) : CTR_OK;
+    return ctr_reply(k, r, 1);
+}
+
+static int fs_delete_directory(ctr_call *k) { return delete_directory(k, false); }
+static int fs_delete_directory_recursively(ctr_call *k) { return delete_directory(k, true); }
+
+static int fs_create_file(ctr_call *k)
+{
+    char host[PATH_MAX];
+    uint64_t size = u64_of(&k->cmd[7]);
+    uint32_t r = command_path(k, k->cmd[2], k->cmd[3], k->cmd[4], k->cmd[5], 0, host, sizeof host, NULL);
+    if (r == CTR_OK && exists(host, NULL))
+        r = FS_EXISTS;
+    if (r == CTR_OK) {
+        int fd = open(host, O_RDWR | O_CREAT | O_EXCL | O_BINARY, 0666);
+        if (fd < 0) {
+            r = host_error(errno);
+        } else {
+            if (size && ftruncate(fd, (off_t)size) != 0)
+                r = host_error(errno);
+            close(fd);
+        }
+    }
+    return ctr_reply(k, r, 1);
+}
+
+static int fs_create_directory(ctr_call *k)
+{
+    char host[PATH_MAX];
+    uint32_t r = command_path(k, k->cmd[2], k->cmd[3], k->cmd[4], k->cmd[5], 0, host, sizeof host, NULL);
+    if (r == CTR_OK && exists(host, NULL))
+        r = FS_EXISTS;
+    if (r == CTR_OK && mkdir(host, 0777) != 0)
+        r = host_error(errno);
+    return ctr_reply(k, r, 1);
+}
+
+static int fs_open_directory(ctr_call *k)
+{
+    fs_archive *a = archive_of(k->cmd[1], k->cmd[2]);
+    uint32_t type = k->cmd[3], size = k->cmd[4];
+    if (!a)
+        return ctr_reply(k, FS_BAD_ARCHIVE, 1);
+    if (a->id == AR_ROMFS)
+        return ctr_unsupported(k, "a directory of the RomFS archive (libctru reads the RomFS image itself)");
+    char path[0x400], host[PATH_MAX];
+    uint32_t len = 0;
+    uint32_t r = read_path(k, 0, type, size, path, sizeof path, &len);
+    if (r == CTR_OK)
+        r = host_path(a->root, path, host, sizeof host);
+    bool dir = false;
+    if (r == CTR_OK && (!exists(host, &dir) || !dir))
+        r = FS_NOT_FOUND;
+    fs_dir *d = r == CTR_OK ? calloc(1, sizeof *d) : NULL;
+    if (r == CTR_OK && !d)
+        r = CTR_OUT_OF_MEMORY;
+    if (r == CTR_OK)
+        r = list_dir(host, d);
+    ctr_session *s = r == CTR_OK ? ctr_session_new(&g_dir_service) : NULL;
+    if (r == CTR_OK && !s)
+        r = CTR_OUT_OF_MEMORY;
+    if (r != CTR_OK) {
+        if (d)
+            free(d->e);
+        free(d);
+        return ctr_reply(k, r, 1);
+    }
+    s->state = d;
+    s->o.drop = dir_drop;
+    return reply_session(k, s);
+}
+
+static int fs_control_archive(ctr_call *k)
+{
+    fs_archive *a = archive_of(k->cmd[1], k->cmd[2]);
+    uint32_t action = k->cmd[3];
+    if (!a)
+        return ctr_reply(k, FS_BAD_ARCHIVE, 1);
+    if (action == 0) {
+        if (a->mount) {
+            int e = rl_save_commit(a->mount);
+            if (e)
+                return ctr_reply(k, host_error(e), 1);
+        }
+        ctr_reply(k, CTR_OK, 1);
+        ctr_reply_mapped(k, 0);
+        ctr_reply_mapped(k, 1);
+        return 0;
+    }
+    if (action == 1) {
+        uint32_t in = 0, in_len = 0, out = 0, out_len = 0;
+        if (!ctr_in_mapped(k, 0, &in, &in_len) || !ctr_in_mapped(k, 1, &out, &out_len) || out_len < 8 || in_len > 0x400)
+            return ctr_reply(k, CTR_INVALID_ADDRESS, 1);
+        uint8_t raw[0x400];
+        ctr_read(in, raw, in_len);
+        char path[0x400], host[PATH_MAX];
+        size_t n = 0;
+        for (uint32_t i = 0; i + 1 < in_len && n + 1 < sizeof path; i += 2) {
+            uint32_t u = raw[i] | (uint32_t)raw[i + 1] << 8;
+            if (!u)
+                break;
+            path[n++] = u < 0x80 ? (char)u : '_';
+        }
+        path[n] = 0;
+        uint32_t r = host_path(a->root, path, host, sizeof host);
+        struct stat st;
+        if (r == CTR_OK && stat(host, &st) != 0)
+            r = host_error(errno);
+        if (r != CTR_OK)
+            return ctr_reply(k, r, 1);
+        int64_t secs = (int64_t)st.st_mtime - 946684800;
+        uint64_t ms = secs > 0 ? (uint64_t)secs * 1000u : 0;
+        uint8_t b[8];
+        for (unsigned i = 0; i < 8; i++)
+            b[i] = (uint8_t)(ms >> (8 * i));
+        ctr_write(out, b, 8);
+        ctr_reply(k, CTR_OK, 1);
+        ctr_reply_mapped(k, 0);
+        ctr_reply_mapped(k, 1);
+        return 0;
+    }
+    return ctr_unsupported(k, "archive action 0x%x", action);
+}
+
+static int fs_get_free_bytes(ctr_call *k)
+{
+    fs_archive *a = archive_of(k->cmd[1], k->cmd[2]);
+    if (!a)
+        return ctr_reply(k, FS_BAD_ARCHIVE, 1);
+    uint64_t n = 0;
+    struct statvfs sv;
+    if (a->root[0] && rl_statvfs_fn(a->root, &sv) == 0)
+        n = (uint64_t)sv.f_bavail * sv.f_frsize;
+    k->cmd[2] = (uint32_t)n;
+    k->cmd[3] = (uint32_t)(n >> 32);
+    return ctr_reply(k, CTR_OK, 3);
+}
+
+static int fs_sdmc_resource(ctr_call *k)
+{
+    char dir[PATH_MAX];
+    uint64_t total = 0x80000000ull, avail = 0x40000000ull;
+    struct statvfs sv;
+    if (ctr_fs_host_dir(AR_SDMC, dir, sizeof dir) && make_dirs(dir) && rl_statvfs_fn(dir, &sv) == 0) {
+        total = (uint64_t)sv.f_blocks * sv.f_frsize;
+        avail = (uint64_t)sv.f_bavail * sv.f_frsize;
+    }
+    uint64_t cluster = 0x8000;
+    uint64_t t = total / cluster, f = avail / cluster;
+    k->cmd[2] = 0x200;
+    k->cmd[3] = (uint32_t)cluster;
+    k->cmd[4] = t > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)t;
+    k->cmd[5] = f > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)f;
+    return ctr_reply(k, CTR_OK, 5);
+}
+
+static int fs_is_sdmc_detected(ctr_call *k) { return word(k, 1); }
+static int fs_is_sdmc_writable(ctr_call *k) { return word(k, 1); }
+
+static int fs_create_ext_save_data(ctr_call *k)
+{
+    uint32_t lo = k->cmd[2], hi = k->cmd[3];
+    char suffix[48], dir[PATH_MAX];
+    snprintf(suffix, sizeof suffix, "extdata-%08x%08x", hi, lo);
+    if (!named_dir(suffix, dir, sizeof dir) || !make_dirs(dir))
+        return ctr_reply(k, FS_IO, 1);
+    ctr_reply(k, CTR_OK, 1);
+    ctr_reply_mapped(k, 0);
+    return 0;
+}
+
+static int fs_delete_ext_save_data(ctr_call *k)
+{
+    uint32_t lo = k->cmd[2], hi = k->cmd[3];
+    char suffix[48], dir[PATH_MAX];
+    snprintf(suffix, sizeof suffix, "extdata-%08x%08x", hi, lo);
+    bool is_dir = false;
+    if (!named_dir(suffix, dir, sizeof dir) || !exists(dir, &is_dir) || !is_dir)
+        return ctr_reply(k, FS_NOT_FOUND, 1);
+    return ctr_reply(k, remove_tree(dir), 1);
+}
+
+static int fs_set_priority(ctr_call *k)
+{
+    F.priority = k->cmd[1];
+    return ctr_reply(k, CTR_OK, 1);
+}
+
+static int fs_get_priority(ctr_call *k) { return word(k, F.priority); }
+
+static const ctr_cmd fs_cmds[] = {
+    { 0x0801, "Initialize", ok },
+    { 0x0802, "OpenFile", fs_open_file },
+    { 0x0803, "OpenFileDirectly", fs_open_file_directly },
+    { 0x0804, "DeleteFile", fs_delete_file },
+    { 0x0805, "RenameFile", fs_rename_file },
+    { 0x0806, "DeleteDirectory", fs_delete_directory },
+    { 0x0807, "DeleteDirectoryRecursively", fs_delete_directory_recursively },
+    { 0x0808, "CreateFile", fs_create_file },
+    { 0x0809, "CreateDirectory", fs_create_directory },
+    { 0x080A, "RenameDirectory", fs_rename_directory },
+    { 0x080B, "OpenDirectory", fs_open_directory },
+    { 0x080C, "OpenArchive", fs_open_archive },
+    { 0x080D, "ControlArchive", fs_control_archive },
+    { 0x080E, "CloseArchive", fs_close_archive },
+    { 0x0812, "GetFreeBytes", fs_get_free_bytes },
+    { 0x0813, "GetCardType", NULL },
+    { 0x0814, "GetSdmcArchiveResource", fs_sdmc_resource },
+    { 0x0817, "IsSdmcDetected", fs_is_sdmc_detected },
+    { 0x0818, "IsSdmcWritable", fs_is_sdmc_writable },
+    { 0x0821, "CardSlotIsInserted", NULL },
+    { 0x082E, "GetProductInfo", NULL },
+    { 0x082F, "GetProgramLaunchInfo", NULL },
+    { 0x0851, "CreateExtSaveData", fs_create_ext_save_data },
+    { 0x0852, "DeleteExtSaveData", fs_delete_ext_save_data },
+    { 0x0861, "InitializeWithSdkVersion", ok },
+    { 0x0862, "SetPriority", fs_set_priority },
+    { 0x0863, "GetPriority", fs_get_priority },
+};
+
+static int fs_dispatch(rl_ctx *c, ctr_session *s, uint32_t *cmd)
+{
+    fresh();
+    return ctr_dispatch(c, s, cmd, fs_cmds, sizeof fs_cmds / sizeof fs_cmds[0]);
+}
+
+static const char *fs_name(uint32_t id) { return ctr_cmd_name(fs_cmds, sizeof fs_cmds / sizeof fs_cmds[0], id); }
+
+const ctr_service ctr_srv_fs_user = { "fs:USER", fs_dispatch, fs_name };
+/** @} */

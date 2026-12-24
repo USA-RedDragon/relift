@@ -344,6 +344,19 @@ pub fn build(
     } else {
         p.title.clone()
     };
+    let romfs_file = out.join("romfs.bin");
+    let romfs = match relift_3ds::program::romfs_level3(&p.bytes)? {
+        Some(level3) => {
+            relift_cache::write_if_changed(&romfs_file, level3)?;
+            Some(std::path::absolute(&romfs_file)?.display().to_string())
+        }
+        None => {
+            if romfs_file.exists() {
+                std::fs::remove_file(&romfs_file)?;
+            }
+            None
+        }
+    };
     let mut prog = Vec::new();
     for (n, text) in [
         ("data.c", relift_3ds::program::data_c(&segs)),
@@ -357,6 +370,7 @@ pub fn build(
                 proc_info.stack,
                 proc_info.priority,
                 proc_info.services.as_deref(),
+                romfs.as_deref(),
             ),
         ),
     ] {

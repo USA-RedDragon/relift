@@ -203,6 +203,11 @@ impl<'a> RomFs<'a> {
         })
     }
 
+    /// The level 3 image: what the console's RomFS archive serves.
+    pub fn level3(&self) -> &'a [u8] {
+        self.level3
+    }
+
     /// The IVFC header, when the image had one.
     pub fn ivfc(&self) -> Option<&Ivfc> {
         self.ivfc.as_ref()

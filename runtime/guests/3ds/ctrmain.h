@@ -36,6 +36,8 @@ typedef struct rl_3ds_program {
     /** @brief The services the program may ask srv: for (the exheader's list), or NULL for any (a 3DSX). */
     const char *const *services;
     uint32_t service_count;
+    /** @brief The host file holding the program's level 3 RomFS image, or NULL for none. */
+    const char *romfs;
 } rl_3ds_program;
 
 /**

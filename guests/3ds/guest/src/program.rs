@@ -106,6 +106,21 @@ pub fn import_cxi(file: &[u8]) -> Result<Units, relift_3ds_analyze::Error> {
     Units::from_code(&exheader, &code)
 }
 
+/// The level 3 RomFS image of a 3DSX (its embedded RomFS) or a CXI, or
+/// `None` when the program has none.
+///
+/// # Errors
+///
+/// The file does not parse, or its RomFS does not.
+pub fn romfs_level3(file: &[u8]) -> Result<Option<&[u8]>, relift_3ds_formats::Error> {
+    if file.starts_with(b"3DSX") {
+        return relift_3ds_formats::X3dsx::parse(file)?.romfs();
+    }
+    Ok(relift_3ds_formats::Ncch::parse(file)?
+        .romfs()?
+        .map(|r| r.level3()))
+}
+
 /// The units of an extracted ExeFS `.code` (decompressed or not, as the
 /// extended header says) and the extended header's bytes.
 ///
@@ -365,8 +380,10 @@ fn c_string(s: &str) -> String {
 
 /// `program.c`: the program's description for `rl_3ds_main` and `main`.
 /// `entry` is the main thread's entry, `services` the service access list
-/// (`None` for any name, as the Homebrew Launcher gives a 3DSX).
+/// (`None` for any name, as the Homebrew Launcher gives a 3DSX), `romfs`
+/// the host file holding the level 3 RomFS image (`None` for none).
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn program_c(
     title: &str,
     lifted: &Lifted,
@@ -375,6 +392,7 @@ pub fn program_c(
     stack: u32,
     priority: i32,
     services: Option<&[String]>,
+    romfs: Option<&str>,
 ) -> String {
     let mut s = String::from(
         "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include <relift/finish.h>\n#include \"ctrmain.h\"\n",
@@ -421,12 +439,13 @@ pub fn program_c(
     };
     let _ = write!(
         s,
-        "static const rl_3ds_program prog = {{ {}, units, {}u, segs, {}u, {entry:#x}u, {priority}, {stack:#x}u, {list} }};\n\
+        "static const rl_3ds_program prog = {{ {}, units, {}u, segs, {}u, {entry:#x}u, {priority}, {stack:#x}u, {list}, {} }};\n\
          extern int relift_info_main(void);\n\
          int main(int argc, char **argv)\n{{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    return rl_finish_main(rl_3ds_main(&prog, argc, argv));\n}}\n",
         c_string(title),
         lifted.units.len(),
         segs.len(),
+        romfs.map_or_else(|| "NULL".to_string(), c_string),
     );
     s
 }

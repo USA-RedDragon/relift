@@ -7,6 +7,9 @@
 #include "display.h"
 #include "gsp.h"
 #include "ctr.h"
+#include "srv_fs.h"
+
+#include <relift/settings.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -92,6 +95,7 @@ int rl_3ds_main(const rl_3ds_program *p, int argc, char **argv)
         return fail("cannot open the --debug-out file");
     if (!rl_cfg()->loaded)
         rl_config_load();
+    rl_settings_args(argc, argv);
     static const rl_guest_desc guest = { .name = "3ds", .page_size = CTR_PAGE, .address_bits = 32, .tick_hz = CTR_TICK_HZ };
     if (rl_core_init(&guest, rl_arm32_cpu()) != 0)
         return fail("cannot start the runtime core");
@@ -108,6 +112,7 @@ int rl_3ds_main(const rl_3ds_program *p, int argc, char **argv)
     rl_report_info("guest", "3ds");
     if (p->title)
         rl_report_info("title", p->title);
+    ctr_fs_configure(p->romfs, p->title);
     for (uint32_t i = 0; i < p->segment_count; i++) {
         static const char *const names[] = { "text", "rodata", "data" };
         rl_report_module(i < 3 ? names[i] : "segment", p->segments[i].addr, p->segments[i].size, NULL);
