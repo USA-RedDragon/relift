@@ -1262,6 +1262,11 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
         uint64_t us = id == RL_PSP_HLE_DELAY_THREAD || id == RL_PSP_HLE_DELAY_THREAD_CB ? a0 : rd64(m, a0);
         if (m->dispatch_off)
             RET(PSP_CAN_NOT_WAIT);
+        if (us == 0 && !best_ready(m)) {
+            if (cb)
+                run_callbacks(m, c, me);
+            RET(0);
+        }
         me->waiting = true;
         me->woken = false;
         me->wait_type = PSP_WAIT_DELAY;
