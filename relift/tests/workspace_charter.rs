@@ -399,7 +399,7 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-gpu-pica",
-        why: "DMP PICA200 (Nintendo 3DS) GPU: shader decoder, picasso-style listing, SHBIN parser, vertex shaders and the fixed-function fragment stage to SPIR-V with relift-gpu-nv's module builder, and texture decoding with texture2ddecoder's ETC1 blocks; its tests run the programs on relift-gpu-spvi and assemble fixtures with picasso",
+        why: "DMP PICA200 (Nintendo 3DS) GPU: shader decoder, picasso-style listing, SHBIN parser, vertex shaders and the fixed-function fragment stage with lighting to SPIR-V, the output merger as Vulkan state with relift-gpu-nv's module builder, and texture decoding with texture2ddecoder's ETC1 blocks; its tests run the programs on relift-gpu-spvi and assemble fixtures with picasso",
         normal: &["relift-gpu-nv", "texture2ddecoder"],
         dev: &["relift-cache", "relift-gpu-spvi", "relift-proc"],
         build: NONE,

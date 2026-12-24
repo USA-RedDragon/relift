@@ -2,7 +2,8 @@
 
 The Nintendo 3DS GPU (DMP PICA200) as relift translates it ahead of time
 (`relift-gpu-pica`): the shader units, the fixed-function fragment stage
-and the texture formats.
+with fragment lighting, the output merger, and the texture and
+framebuffer formats.
 
 - `isa`: the opcode table (formats 1, 1i, 1u, 1c, 2, 3, 4, 5, 5i and the
   operand-free ones), register spaces, operand descriptors, comparison
@@ -31,7 +32,17 @@ and the texture formats.
   change the code; `Config::key` is its 64-bit FNV-1a) with the values as
   data (`frag::data`, as `gpus/flipper` keeps its TEV registers): a Vulkan
   fragment shader and a known-answer compute form, plus `frag::eval`, the
-  same arithmetic in Rust.
+  same arithmetic in Rust. With lighting on, the fragment primary and
+  secondary colours come from `light`.
+- `light`: fragment lighting: `LightConfig` (the code-shaping part of the
+  lighting registers, part of `frag::Config`), its data and tables, and the
+  equations written once over an arithmetic trait that `frag` implements
+  as SPIR-V and `frag::eval` as f32.
+- `merger`: the output merger (`GPUREG_COLOR_OPERATION` to
+  `GPUREG_FRAMEBUFFER_DIM`) decoded into `Merger`, mapped to Vulkan pipeline
+  state (`merger::vulkan`), and `merger::merge`, a reference in Rust.
+- `framebuffer`: the colour (RGBA8, RGB8, RGBA5551, RGB565, RGBA4) and
+  depth (D16, D24, D24S8) formats, their pixels and the 8x8 tiling.
 - `texture`: the 14 texture formats decoded to RGBA8 and (all but ETC1 and
   ETC1A4) encoded from it, and `tile_etc1`, which lays out standard ETC1
   blocks as the PICA200 stores them.
@@ -218,6 +229,99 @@ binding 0, and takes the fog depth from `FragCoord.z` (the runtime sets the
 depth map in its viewport). The fragment primary and secondary colours are
 zero without lighting. The KAT layout is in `frag::KAT_BINDING`.
 
+## Fragment lighting
+
+Sources: 3dbrew "GPU/Internal Registers" (fragment lighting registers,
+CONFIG0/1, the table format) and "GPU/Fragment Lighting" (the overview,
+the quaternion semantics, Fresnel to the alphas, the table inputs), and
+citro3d's `light.c`, `lightenv.c` and `lightlut.c` (zlib; read for the
+register layouts and how tables are built). The page's full equations
+point at an external paste that was offline; the equations below follow
+the page's description and the public papers it cites (Kazakov and
+Ohbuchi), so most of the arithmetic is assumed.
+
+Per light (slot n of the permutation, n < NUM_LIGHTS + 1), with N and T
+the quaternion's rotation of (0, 0, 1) and (1, 0, 0), V the normalized
+view, L the normalized light vector (position + view for a positional
+light, the stored vector for a directional one), H = normalize(L + V):
+
+    primary   += (ambient + diffuse · max(N·L, 0) · shadow) · spot · DA
+    secondary += (spec0 · D0 · G0 + spec1 · R · D1 · G1) · clamp · shadow · spot · DA
+
+then primary starts from `GPUREG_LIGHTING_AMBIENT`; both colours become
+`round(clamp(x, 0, 1) 255)` and feed combiner sources 1 and 2.
+
+| Rule | Status |
+|---|---|
+| Register fields, light colours (B 0-7, G 10-17, R 20-27), float1.5.10 positions, fixed1.1.11 negated spot direction, float1.7.12 attenuation bias/scale | documented |
+| Table entry: bits 0-11 value / 4096, bits 12-23 the difference to the next entry (sign bit 23, magnitude / 2048) | documented (sign as bit 23: citro3d `LightLut_FromArray`) |
+| Signed input: index `floor(128 x)` in -128..127, its low byte the entry, `value + difference · (128 x - index)` | assumed: 3dbrew's "(int)(x/127.0f) & 0xFF" reads as a typo; citro3d builds entry i from f(i/128) and the forward difference, which fixes the interpolation direction |
+| Absolute input (ABS bit clear): index `floor(256 |x|)` in 0..255 | assumed (the domain [0, 1] in 256 entries, as citro3d's unsigned tables) |
+| DA: `DA(clamp(bias + scale · distance, 0, 1))`, unsigned index, positional lights only | documented formula; directional lights skip it (assumed) |
+| Scale selector 0..3 = 1x, 2x, 4x, 8x, 6 = 0.25x, 7 = 0.5x applied to the table's output | documented |
+| Inputs: N·H, V·H, N·V, L·N, -L·P (L against the stored negated direction), cos φ | documented names; cos φ as the cosine between T and H projected onto the tangent plane (0 when that projection is zero) is assumed; selectors 6, 7 act as N·H (assumed) |
+| A table not in the light environment reads 1.0; with RR on and RG/RB off, RR is used for R, G and B | documented (environments 0-6 and 8; 7 and 9-15 are refused) |
+| SP per light (CONFIG1 bit 8 + id clear) and only where the environment has SP; D0, D1, FR, RB, RG, RR by CONFIG1 bits 16-22 | documented |
+| Fresnel selector 1/2/3 puts FR into the primary/secondary/both alphas, else alpha 1.0 | documented |
+| FR uses the last light's inputs | assumed |
+| Geometric factor `N·L / (L·H)²` (0 when L·H = 0) for G0/G1 | assumed (the Cook-Torrance form the page's table implies) |
+| Two-sided diffuse uses |N·L| | assumed |
+| Clamp highlights: specular is 0 when N·L <= 0 | assumed |
+| Shadow: the texel of the shadow-map unit (CONFIG0 24-25), inverted by bit 18, multiplies diffuse (bit 16), specular (bit 17), both alphas (bit 19), lights whose CONFIG1 shadow bit is clear | documented bits; where the factor applies is assumed; the shadow texel is the bound texture's colour (shadow-map depth comparison is the sampler's job and is not modeled) |
+| Bump mode 1/2: texel of unit CONFIG0 22-23 as `2 t - 1` replaces the surface-local normal (1) or tangent (2); bit 30 clear recomputes z = `sqrt(max(0, 1 - x² - y²))` | documented modes; the vector mapping is assumed; bump mode 3 is refused |
+| The quaternion is normalized per fragment; interpolation is the host's (perspective-correct linear) | assumed (3dbrew: interpolation unknown) |
+| All lighting arithmetic in f32; colours over 255 as f32 | relift's choice |
+
+The fragment form reads the quaternion at location 1 and the view at
+location 8 (the `shbin::Semantic` numbers) and the 24 tables from a storage
+block at binding 5 (`frag::LUT_BINDING`; `frag::data` puts them after the
+data). The SPIR-V and `frag::eval` run the same f32 operations in the same
+order (one generic implementation), and the tests require equal outputs.
+
+## Output merger
+
+Sources: 3dbrew framebuffer registers (0x100-0x11E) and early depth
+registers (0x61, 0x62, 0x6A, 0x118), libctru `gpu/enums.h` (zlib) for the
+format and logic-op names. Its shape follows `gpus/r700/src/blend.rs`: the
+PICA200's blend factors and equations are numbered like `VkBlendFactor` and
+`VkBlendOp`, and its stencil operations like `VkStencilOp`, so the host's
+fixed-function blend unit is the merger (`merger::vulkan`). Compare
+functions and logic ops are renumbered. `merger::merge` is the reference
+the known-answer tests pin.
+
+| Rule | Status |
+|---|---|
+| Fields of COLOR_OPERATION, BLEND_FUNC, LOGIC_OP, BLEND_COLOR, STENCIL_TEST, STENCIL_OP, DEPTH_COLOR_MASK, the buffer access, format, location and dimension registers | documented |
+| Blend equations 5-7 act as add | documented ("appear to behave") |
+| Blend arithmetic `(s fs ± d fd + 127) / 255`, clamped; min/max ignore the factors; SRC_ALPHA_SATURATE is 1 for alpha | assumed (OpenGL semantics; 8-bit rounding unknown) |
+| Depth test bit off acts as always but the write bit still writes | documented |
+| Stencil: `(ref & mask) func (stored & mask)`; ops by fail/zfail/zpass; the "buffer mask" limits the bits written | documented fields; OpenGL semantics assumed |
+| Order: stencil test, depth test, stencil update, then colour (blend or logic op) and write masks; the alpha test (in `frag`) comes first | assumed (OpenGL order) |
+| COLORBUFFER_READ/DEPTHBUFFER_READ off read zero; the WRITE registers gate writes | assumed |
+| Early depth (EARLYDEPTH_TEST1/2, FUNC 0 >=, 1 >, 2 <=, 3 <) decoded; its separate buffer is not modeled | documented fields |
+| Colour pixels: little-endian words, red in the high bits (RGBA8 bytes A, B, G, R; RGB8 B, G, R) | documented ("reverse byte order") |
+| 8-bit to n-bit truncation on write, bit replication on read | assumed |
+| D16 two bytes, D24 three, D24S8 depth in bits 0-23 and stencil in 24-31; depth quantized as `round(z (2^n - 1))` | layout documented (libctru); quantization assumed |
+| 8x8 tiles in rows, Z order inside (as textures) | documented (8x8 block mode) |
+| 32x32 block mode | refused: the layout is not documented |
+
+What fixed function cannot do exactly, and how it is handled:
+
+- Blending: the host's UNORM8 blending is not bit-exact to the assumed
+  `(x + 127) / 255` rounding (Vulkan allows any error within the format's
+  precision). This is a documented approximation; `merge` is the exact
+  reference should a shader-side blend (framebuffer fetch, as
+  `gpus/flipper` does for the EFB) ever be needed.
+- Logic ops need the device's `logicOp` feature (absent on MoltenVK and
+  many Android drivers). Without it COPY, NOOP and CLEAR are expressed with
+  blend state and the other 13 are refused with `Unsupported`; a
+  framebuffer-fetch path is the way to cover them.
+- RGBA5551, RGB565 and RGBA4 targets blend at the host's precision for
+  that format (`VK_FORMAT_R5G5B5A1_UNORM_PACK16` and friends); RGB8 has no
+  common Vulkan render format and is rendered as RGBA8 with alpha writes
+  masked (the runtime's job).
+- Gas and shadow fragment operation modes are refused.
+
 ## Gaps
 
 - Geometry shaders: EMIT and SETEMIT decode and list; translation stops
@@ -229,17 +333,20 @@ zero without lighting. The KAT layout is in `frag::KAT_BINDING`.
 - Writing the same output component twice (reported to hang the GPU) is
   not detected.
 - DVOJ (unlinked object) files are not parsed.
-- Fragment lighting: its registers and tables are decoded (`regs::Lighting`),
-  but no SPIR-V is made: a fragment form whose combiners read the fragment
-  primary or secondary colour with lighting on is refused. The lighting
-  equations are a later chunk.
+- Fragment lighting: most of the equations are assumed (see "Fragment
+  lighting"); light environments 7 and 9-15 and bump mode 3 are refused;
+  shadow maps are taken as the bound texture's colour (no depth compare,
+  no penumbra from `GPUREG_FRAGOP_SHADOW`); the hardware's fixed-point
+  precision for the vector math is unknown (f32 here).
 - Gas (fog mode 7), the procedural texture (texture 3), shadow textures and
   cube maps (unit 0 types 1-4) are refused by the fragment form; texture
   filtering, wrap, border colour and LOD are the sampler the runtime binds.
 - The combiner and fog rounding marked assumed above needs hardware or an
   unmodified-binary oracle run.
-- Blending, logic ops, stencil and depth tests (GPUREG_COLOR_OPERATION and
-  on) and framebuffer formats are not modeled.
+- The output merger's 8-bit rounding is assumed and the host's blend is
+  an approximation of it; logic ops without the `logicOp` feature, gas and
+  shadow modes, 32x32 block buffers and the early depth buffer are not
+  translated.
 - Uniform and attribute layout in the vertex form is a plain convention;
   linking to the fragment stage, attribute formats and the fixed-function
   output map registers are the runtime's job.
