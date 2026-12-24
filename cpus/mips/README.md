@@ -145,9 +145,10 @@ of 82. The rules this pinned: the transcendental unit reads its source
 without the S prefix and writes without the D prefix and takes a
 denormal as zero. VRCP, VRSQ, VSQRT, VEXP2, VLOG2, VSIN, VCOS and VASIN
 are one function unit, a quadratic over 128 segments of a 23-bit
-argument with 7-bit-index coefficient tables (`gen/vfpu-b.sail` gives
-the evaluation; the coefficients are those RetroMul records on a
-PSP-E1000, github.com/HemulGM/RetroMul, MIT): VRSQ and VSQRT take the
+argument with per-segment coefficient tables. The tables (base, slope,
+curvature and fraction width of each segment) are taken from RetroMul,
+which records them as measured on a PSP-E1000 (MIT, `NOTICE-retromul`);
+the evaluation in `gen/vfpu-b.sail` is relift's own: VRSQ and VSQRT take the
 exponent's last bit and 22 mantissa bits, VEXP2 and VASIN the operand
 in fixed point with 23 fraction bits (VEXP2's negative operand in ones'
 complement), VSIN and VCOS the angle's magnitude in fixed point modulo

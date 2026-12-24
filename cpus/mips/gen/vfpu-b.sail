@@ -6,7 +6,8 @@
  * Copyright (c) relift contributors, MIT. Facts only: the encodings are
  * those pspdev's binutils assembles for -march=allegrex, and the results
  * at the edges are those the console records in pspautotests' cpu/vfpu
- * expected files (numbers only; nothing of that suite is copied). Known
+ * expected files (numbers only; nothing of that suite is copied). The
+ * function unit's coefficient tables are RetroMul's (MIT, below). Known
  * answers: cpus/mips/tests/allegrex_vfpu_b.rs.
  *
  * The transcendentals are not IEEE operations on the console: its
@@ -26,9 +27,12 @@
    base + (curve * ceil(w^2 / 256)) >> 9 + (slope * u) >> 16, the shifts
    arithmetic. A coefficient word holds the base in bits 31..0, the slope
    in 63..32, the curvature in 79..64 and, for the sine and VASIN, the
-   segment's fraction bits in 87..80. The coefficients are the ones
-   RetroMul records on a PSP-E1000 (github.com/HemulGM/RetroMul,
-   source/cores/psp/PSP.VFPU.Math.pas; MIT, copyright (c) 2026 HemulGM) */
+   segment's fraction bits in 87..80. Taken from RetroMul: the segment
+   coefficient tables vt_c_* only, which it records as measured on a
+   PSP-E1000 (github.com/HemulGM/RetroMul at 78c486ae5019,
+   source/cores/psp/PSP.VFPU.Math.pas; MIT, copyright (c) 2026 HemulGM;
+   notice in cpus/mips/NOTICE-retromul). The evaluation, argument
+   reduction and result scaling here are relift's own */
 val vt_m : (bit, bits(128), bits(128)) -> bits(128)
 function vt_m (b, x, y) = if b == bitone then y else x
 

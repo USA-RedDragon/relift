@@ -65,6 +65,9 @@
     "ares · TLCS-900/H": {
       "cpus/tlcs900h/NOTICE-ares": "0bb6d3a9fecd5d7b8fa214f0c23ae76b28635b3f10774609070de3f1b4dbd878"
     },
+    "RetroMul · Allegrex VFPU function-unit coefficients": {
+      "cpus/mips/NOTICE-retromul": "33d5b89ee4684682e2c11fd62c5a9d279e0e3bbec6f91cadd775746bfb4ce134"
+    },
     "relift runtime": {
       "LICENSE": "7d021527f15700486403180024f959d313177613a7759db5f5c757fc31557b24"
     },

@@ -24,6 +24,7 @@
     {"name": "ares · Nintendo 64 signal processor", "notice": "cpus/rsp/NOTICE-ares", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},
     {"name": "ares · Z80", "notice": "cpus/z80/NOTICE-ares", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},
     {"name": "ares · TLCS-900/H", "notice": "cpus/tlcs900h/NOTICE-ares", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},
+    {"name": "RetroMul · Allegrex VFPU function-unit coefficients", "notice": "cpus/mips/NOTICE-retromul", "license": "MIT", "links": [["RetroMul source", "https://github.com/HemulGM/RetroMul/tree/78c486ae50199291d2df7fd4b4749828791996c0"]]},
     {"name": "relift runtime", "notice": "LICENSE", "license": "MIT and third-party terms", "links": [["relift runtime source", "https://github.com/USA-RedDragon/relift/tree/main/runtime"]]},
     {"name": "NVIDIA FXAA", "notice": "runtime/third_party/fxaa/LICENSE", "group": "Other game notices", "license": "BSD 3-Clause"},
     {"name": "Intel CMAA2", "notice": "runtime/third_party/cmaa2/LICENSE", "group": "Other game notices", "license": "Apache 2.0; Microsoft MiniEngine pixel packing: MIT", "also": ["runtime/third_party/cmaa2/Microsoft-PixelPacking-NOTICE"]},

@@ -1,0 +1,37 @@
+RetroMul-derived Allegrex VFPU function-unit coefficients
+
+The segment coefficient tables of the VFPU function unit in gen/vfpu-b.sail
+(vt_c_rcp, vt_c_rsq, vt_c_sqrt, vt_c_log2, vt_c_log2low, vt_c_exp2,
+vt_c_cos and vt_c_asin: base, slope, curvature and fraction width for each
+of 128 segments) are taken from RetroMul, which records them as measured on
+a PSP-E1000. They reach src/allegrex/lift/generated/cop2.rs and the code
+lifted from it. The evaluation (the quadratic, argument reduction and
+result scaling) is relift's own Sail.
+Upstream project: https://github.com/HemulGM/RetroMul
+Commit: 78c486ae50199291d2df7fd4b4749828791996c0
+File: source/cores/psp/PSP.VFPU.Math.pas (no header of its own; the
+repository's LICENSE applies)
+
+The repository's LICENSE at that commit is reproduced below byte for byte:
+
+MIT License
+
+Copyright (c) 2026 HemulGM
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
