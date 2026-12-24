@@ -1,6 +1,8 @@
 #include <ares/ares.hpp>
 #include <component/processor/tlcs900h/tlcs900h.hpp>
 #include <algorithm>
+#include <csetjmp>
+#include <csignal>
 #include <map>
 #include <iostream>
 #include <unistd.h>
@@ -15,7 +17,7 @@ static uint64_t mix(uint64_t x) {
   return x ^ (x >> 31);
 }
 
-struct Access { uint32_t addr, size, value; bool write, code; };
+struct Access { uint32_t addr, size, value; bool write, code; uint64_t t; };
 
 struct Sim : TLCS900H {
   std::map<uint32_t, uint8_t> mem;
@@ -26,12 +28,14 @@ struct Sim : TLCS900H {
   uint64_t seed = 0;
   uint32_t busWidth = 16;
   uint32_t wait = 1;
-  uint32_t fetchNext = 0;
-  bool fetching = true;
+  uint64_t hidden = 0;
+  bool queued = false;
 
   auto step(u32 clocks) -> void override { cycles += clocks; }
   auto width(n24) -> u32 override { return busWidth == 8 ? Byte : Word; }
-  auto speed(u32, n24) -> n32 override { return wait; }
+  auto speed(u32, n24) -> n32 override { queued = wait <= PIC; return wait; }
+
+  uint64_t now() const { return cycles + (uint64_t)PIC + hidden; }
 
   uint8_t peek(uint32_t a) const {
     a &= 0xffffff;
@@ -44,17 +48,17 @@ struct Sim : TLCS900H {
   auto read(u32 size, n24 address) -> n32 override {
     uint32_t a = (uint32_t)address & 0xffffff;
     uint32_t v = 0;
+    if(queued) hidden += wait, queued = false;
     for(uint32_t i = 0; i < size; i++) v |= (uint32_t)peek(a + i) << (8 * i);
-    bool code = fetching && a == fetchNext && size <= 2;
-    if(code) fetchNext += size; else fetching = fetching && a == fetchNext;
-    log.push_back({a, size, v, false, code});
+    bool code = size <= 2 && a == ((r.pc.l.l0 + PIQ.size()) & 0xffffff);
+    log.push_back({a, size, v, false, code, now()});
     return v;
   }
 
   auto write(u32 size, n24 address, n32 data) -> void override {
     uint32_t a = (uint32_t)address & 0xffffff;
     for(uint32_t i = 0; i < size; i++) mem[(a + i) & 0xffffff] = (uint8_t)(data >> (8 * i));
-    log.push_back({a, size, (uint32_t)data, true, false});
+    log.push_back({a, size, (uint32_t)data, true, false, now()});
   }
 };
 
@@ -122,10 +126,16 @@ static Str getState(Sim& z) {
   return o;
 }
 
+static sigjmp_buf trapped;
+
+static void onTrap(int) { siglongjmp(trapped, 1); }
+
 static void runCase(Sim& z, const JV& t, FILE* out) {
   z.mem.clear();
   z.log.clear();
   z.cycles = 0;
+  z.hidden = 0;
+  z.queued = false;
   z.fill = (uint32_t)U(t, "fill");
   z.seeded = t.get("fill_seed") != nullptr;
   z.seed = U(t, "fill_seed");
@@ -135,10 +145,16 @@ static void runCase(Sim& z, const JV& t, FILE* out) {
   static const JV empty;
   const JV* regs = t.get("regs");
   setState(z, regs ? *regs : empty);
-  z.fetchNext = z.r.pc.l.l0 & 0xffffff;
-  z.fetching = true;
   uint32_t pc0 = z.r.pc.l.l0;
-  z.instruction();
+  if(sigsetjmp(trapped, 1)) {
+    Str o = "{";
+    if(auto n = t.get("name")) o += "\"name\":\"" + n->s + "\",";
+    o += "\"error\":\"host trap\"}\n";
+    fputs(o.c_str(), out);
+    return;
+  }
+  if(t.get("irq")) z.interrupt((uint8_t)(U(t, "irq") << 2));
+  else z.instruction();
 
   std::vector<uint32_t> written;
   for(auto& a : z.log)
@@ -149,13 +165,14 @@ static void runCase(Sim& z, const JV& t, FILE* out) {
   Str o = "{";
   if(auto n = t.get("name")) o += "\"name\":\"" + n->s + "\",";
   o += "\"pc0\":" + std::to_string(pc0) + ",\"final\":" + getState(z) + ",\"cycles\":" + std::to_string(z.cycles);
+  o += ",\"clocks\":" + std::to_string(z.now());
   o += ",\"pic\":" + std::to_string((unsigned)z.PIC);
   o += ",\"piq\":" + std::to_string((unsigned)z.PIQ.size());
   o += ",\"bus\":[";
   for(size_t i = 0; i < z.log.size(); i++) {
     auto& a = z.log[i];
     if(i) o += ",";
-    o += "[" + std::to_string(a.addr) + "," + std::to_string(a.size) + "," + std::to_string(a.value) + ",\"" + (a.write ? "w" : a.code ? "f" : "r") + "\"]";
+    o += "[" + std::to_string(a.addr) + "," + std::to_string(a.size) + "," + std::to_string(a.value) + ",\"" + (a.write ? "w" : a.code ? "f" : "r") + "\"," + std::to_string(a.t) + "]";
   }
   o += "],\"mem\":[";
   for(size_t i = 0; i < written.size(); i++) {
@@ -171,6 +188,8 @@ int main(int argc, char** argv) {
   FILE* out = fdopen(dup(1), "w");
   dup2(2, 1);
   static Sim z;
+  signal(SIGFPE, onTrap);
+
   std::string line;
   while(std::getline(std::cin, line)) {
     if(line.find_first_not_of(" \t\r\n") == std::string::npos) continue;

@@ -184,13 +184,73 @@ One JSON object per line:
   bytes from `fill_seed` when it is given.
 - `bus_width` (8 or 16, default 16) and `wait` (states per access, default 1).
 
+A line with `"irq": N` takes the interrupt of vector `4N` instead of running
+an instruction.
+
 ### Output
 
 One JSON object per input line: `name`, `pc0` (PC before), `final` (the
-registers as in `regs`), `cycles` (states the instruction took), `pic` and
-`piq` (the prefetch counter and queue length), `bus` (every access in order as
-`[address, size, value, kind]`, kind `f` fetch, `r` read, `w` write) and `mem`
-(`[[address, byte], ...]` for every byte written).
+registers as in `regs`), `cycles` (states ares' `step` was given), `clocks`
+(every state the instruction's `prefetch` calls counted, whether ares spent
+it on a prefetch, still owes it in its prefetch counter or charged it to a
+data access), `pic` and `piq` (the prefetch counter and queue length), `bus`
+(every access in order as `[address, size, value, kind, clock]`, kind `f` a
+read at PC plus the queue length, `r` read, `w` write, and the `clocks` count
+when it happened) and `mem` (`[[address, byte], ...]` for every byte written).
+A case on which ares traps on the host (a signed divide of the most negative
+dividend by -1) gives `{"name": ..., "error": "host trap"}`.
+
+### Comparing with the lifter
+
+    relift-check --oracle ares-tlcs900h run [N [SEED]] [--bin FILE] [--all] [--mutate [flip-const|drop-set]]
+    relift-check --oracle ares-tlcs900h rand N SEED [--irq] > in.jsonl
+    tlcs900h-step < in.jsonl > out.jsonl
+    relift-check --oracle ares-tlcs900h compare in.jsonl out.jsonl
+
+`run` writes N random states (default 20, seed 31) for every form, a first
+byte with an opcode byte the templates define: every base opcode, and every
+opcode under every prefix byte, which covers every addressing mode (the
+register-code forms of the `x3` prefixes, pre-decrement and post-increment of
+each size are drawn per state). Register codes in the mode bytes name real
+registers; LDIR, LDDR, CPIR and CPDR start with BC from 1 to 8; CPIR and CPDR
+with XBC as the pointer are left out (the pointer and BC then step together,
+so only a match ends the repeat, and ares runs it in one step until its log
+fills memory). Then 10 N states per interrupt entry. The binary is `--bin`,
+`RELIFT_ARES_TLCS900H` or `~/.cache/relift/ares-oracle/bin/tlcs900h-step`.
+
+Each state is lifted with the templates of `relift-cpu-tlcs900h` and run on
+the IR interpreter, a repeat until it ends as ares does. The comparison takes
+every register of every bank, XIX to XSP, SR, F', PC, the micro-DMA
+registers, INTNEST and HALT; the data reads and writes in order with address,
+width, value and the clock count when each happens; the bytes written; and
+the clock total. Instruction fetches are left out: ares fetches through its
+prefetch queue, word-aligned and up to three bytes ahead, so which code bytes
+it reads depends on the queue, not on the instruction. An undefined opcode is
+equal when the lifter refuses it and ares takes its trap for it (SWI 2).
+`--mutate` breaks every lifted block and succeeds when at least 95% of the
+forms catch it.
+
+### Where ares and relift differ
+
+The model follows the TLCS-900/H data book where ares departs from it; the
+comparison counts these as known and fails on any other difference. With
+`run 20 31`, 439,800 instruction states: 381,149 equal (628 of them undefined
+on both sides), 58,651 known departures and 0 others; the clock totals agree
+in all 433,675 states both sides ran. All 12,800 interrupt-entry states are
+equal.
+
+| Opcodes | States | Difference |
+|---|---|---|
+| Flags ares marks `Undefined`: H of 32-bit ADD/ADC/SUB/SBC/CP, V of 32-bit AND/OR/XOR and of 32-bit shifts and rotates, S and V of BIT and TSET, H of CCF and ZCF | 39,271 | ares writes 0; the model keeps the flag, as decided for every undefined flag |
+| TSET (Z), DIV and DIVS (V) | 11,807 | the data book's Z is the complement of the tested bit and DIV/DIVS set V when the quotient does not fit or the divisor is 0; ares sets Z to the bit, and V when the divisor is 0 or the remainder does not fit |
+| LDI..CPDR (`8x/9x 10`-`17`) with a prefix other than `(XDE)`/`(XIX)` for LDI..LDDR or `(r32)` for CPI..CPDR | 5,280 | the data book does not encode them and the model calls them undefined; ares runs them on the registers of its own operand decode |
+| ANDCF..STCF A,(mem) with bit 3 of A set | 1,102 | not a data book case: the lifter cannot make a bus access under a run-time condition, so the template always reads the byte (and STCF writes it back unchanged); ares makes no access. Registers, flags and clocks agree |
+| LDIR..CPDR (`8x/9x 11`, `13`, `15`, `17`) | 720 | same total; ares charges its final 2 (4 for CPDR) states before the first round, the model after the last, so the access clocks differ by that much |
+| LDC with a control-register code not aligned to the operand size | 216 | the model calls it undefined; ares clears the low bit of the code and uses what that names |
+| STCF A,r and STCF A,(mem) with A at least the operand width (byte: bit 3 of A clear) | 156 | ares sets bit A, outside the operand, so nothing changes; the model takes the bit number from the low 3 (byte) or 4 (word) bits of A, as for the other carry ops |
+| MDEC1/2/4 | 92 | the data book's modulus test (`(r & n) == 0`); ares tests `(r & n) == n` |
+| LDC byte code `0x2E` | 6 | ares maps it to byte 3 of DMAM3, as it does `0x2F`; the model to byte 2 |
+| DIVS of 0x80000000 by -1 (word page) | 1 | ares divides on the host and traps; no result to compare |
 
 1,000 states (`tlcs900h-gen.py -n 1 --seed 7`, every 11th line) run in about
 0.3 s.

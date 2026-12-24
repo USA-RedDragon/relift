@@ -13,11 +13,11 @@
 //! outside the templates; memory is a flat 64 KiB behind the device
 //! interface, which lets the checker log each access with its T-state.
 
-mod ares;
+pub mod ares;
 pub mod cli;
 mod cpu;
-mod json;
-mod mutate;
+pub mod json;
+pub mod mutate;
 mod sst;
 #[cfg(test)]
 mod tests;
