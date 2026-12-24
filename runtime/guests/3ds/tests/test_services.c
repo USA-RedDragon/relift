@@ -1,0 +1,465 @@
+/**
+ * @file test_services.c
+ * @brief The host services through srv: and svcSendSyncRequest as a
+ * libctru program calls them: APT's start and close sequence, cfg, ptm, ndm,
+ * ac, hid's shared memory and events, and fs:USER's archives and sessions.
+ */
+#include "ctr.h"
+#include "services.h"
+#include "srv_fs.h"
+#include "srv_hid.h"
+
+#include <relift/settings.h>
+
+#include <stdio.h>
+#include "runner.h"
+
+#include <string.h>
+
+#define TEXT 0x00100000u
+#define BUF 0x00200000u
+
+static uint8_t g_text[0x1000];
+
+static const ctr_segment g_segs[] = {
+    { TEXT, 0x1000, g_text, sizeof g_text, CTR_PERM_R | CTR_PERM_X },
+    { BUF, 0x10000, NULL, 0, CTR_PERM_R | CTR_PERM_W },
+};
+
+static int svc(rl_ctx *c, uint32_t n) { return rl_3ds_svc(c, rl_mem_base(), n); }
+
+static uint64_t entry(rl_ctx *c, uint8_t *mem)
+{
+    (void)c;
+    (void)mem;
+    return RL_OK;
+}
+
+static const rl_fn_entry g_fns[] = {
+    { TEXT, 4, RL_FN_MAY_UNWIND, entry },
+};
+
+static bool boot(void)
+{
+    static const rl_guest_desc guest = { .name = "3ds-test", .page_size = CTR_PAGE, .address_bits = 32, .tick_hz = CTR_TICK_HZ };
+    if (rl_core_init(&guest, rl_arm32_cpu()) != 0)
+        return false;
+    rl_units_reset();
+    static rl_unit u;
+    memset(&u, 0, sizeof u);
+    u.abi_version = RL_ABI_VERSION;
+    u.ctx_size = sizeof(rl_ctx);
+    u.fn_count = 1;
+    u.fns = g_fns;
+    u.name = "3ds-test";
+    const rl_unit *list[] = { &u };
+    if (rl_units_register(list, 1) != 0)
+        return false;
+    ctr_process_init();
+    ctr_services_install();
+    if (ctr_mem_init(g_segs, 2, 0x10000) != 0)
+        return false;
+    rl_set_mem_base(ctr_p.vm.base);
+    return true;
+}
+
+static rl_ctx *caller(void)
+{
+    ctr_thread *t = NULL;
+    ctr_lock();
+    uint32_t r = ctr_thread_create(TEXT, 0, CTR_STACK_TOP, 0x30, 0, &t);
+    ctr_unlock();
+    if (r != CTR_OK)
+        return NULL;
+    rl_thread_bind(t->rt);
+    ctr_p.cores[0].holder = t;
+    t->state = CTR_TS_RUNNING;
+    return t->c;
+}
+
+/** @brief Sends n words on session h; the first 16 reply words in out. */
+static int request(rl_ctx *c, uint32_t h, const uint32_t *words, uint32_t n, uint32_t *out)
+{
+    ctr_thread *t = ctr_self(c);
+    for (uint32_t i = 0; i < n; i++)
+        ctr_write32(ctr_cmdbuf(t) + 4u * i, words[i]);
+    c->r[0] = h;
+    int r = svc(c, 0x32);
+    for (uint32_t i = 0; i < 16; i++)
+        out[i] = ctr_read32(ctr_cmdbuf(t) + 4u * i);
+    return r;
+}
+
+/** @brief A session to the service called name, through srv:. */
+static uint32_t service(rl_ctx *c, const char *name)
+{
+    static const char port[] = "srv:";
+    ctr_write(BUF + 0xFF00u, port, sizeof port);
+    c->r[1] = BUF + 0xFF00u;
+    if (svc(c, 0x2D) != RL_OK || c->r[0] != CTR_OK)
+        return 0;
+    uint32_t srv = c->r[1];
+    uint32_t w[2] = { 0, 0 };
+    size_t n = strlen(name);
+    memcpy(w, name, n);
+    uint32_t get[] = { 0x00050100u, w[0], w[1], (uint32_t)n, 0 };
+    uint32_t out[16];
+    if (request(c, srv, get, 5, out) != RL_OK || out[1] != CTR_OK)
+        return 0;
+    return out[3];
+}
+
+/** @brief Sets t's receive static buffer index to size bytes at addr. */
+static void receive_buffer(rl_ctx *c, uint32_t index, uint32_t addr, uint32_t size)
+{
+    ctr_thread *t = ctr_self(c);
+    ctr_write32(t->tls + 0x180u + 8u * index, 0x2u | index << 10 | size << 14);
+    ctr_write32(t->tls + 0x184u + 8u * index, addr);
+}
+
+TEST(apt_starts_wakes_and_closes_the_application)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    uint32_t apt = service(c, "APT:S");
+    CHECK(apt != 0);
+    uint32_t out[16];
+    uint32_t lock[] = { 0x00010040u, 0 };
+    CHECK_EQ(request(c, apt, lock, 2, out), RL_OK);
+    CHECK_EQ(out[0], 0x000100C2u);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK(ctr_handle_kind(ctr_self(c), out[5], CTR_K_MUTEX) != NULL);
+    uint32_t init[] = { 0x00020080u, 0x300, 0 };
+    CHECK_EQ(request(c, apt, init, 3, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    ctr_event *notify = ctr_handle_kind(ctr_self(c), out[3], CTR_K_EVENT);
+    ctr_event *resume = ctr_handle_kind(ctr_self(c), out[4], CTR_K_EVENT);
+    CHECK(notify && resume);
+    CHECK(resume && !resume->signaled);
+    uint32_t en[] = { 0x00030040u, 0 };
+    CHECK_EQ(request(c, apt, en, 2, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK(resume && resume->signaled);
+    receive_buffer(c, 0, BUF, 0x1000);
+    uint32_t glance[] = { 0x000E0080u, 0x300, 0x1000 };
+    CHECK_EQ(request(c, apt, glance, 3, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 0x101u);
+    CHECK_EQ(out[3], 1u);
+    CHECK_EQ(out[6], 0u);
+    CHECK_EQ(out[7] & 0xFu, 0x2u);
+    uint32_t recv[] = { 0x000D0080u, 0x300, 0x1000 };
+    CHECK_EQ(request(c, apt, recv, 3, out), RL_OK);
+    CHECK_EQ(out[0], 0x000D0104u);
+    CHECK_EQ(out[3], 1u);
+    CHECK_EQ(request(c, apt, recv, 3, out), RL_OK);
+    CHECK(out[1] != CTR_OK);
+    uint32_t util[] = { 0x004B00C2u, 7, 4, 1, 0x2u | 1u << 10 | 4u << 14, BUF + 0x100u };
+    receive_buffer(c, 0, BUF + 0x200u, 1);
+    CHECK_EQ(request(c, apt, util, 6, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 0u);
+    uint32_t n3ds[] = { 0x01020000u };
+    CHECK_EQ(request(c, apt, n3ds, 1, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 0u);
+    uint32_t setlim[] = { 0x004F0080u, 1, 30 };
+    CHECK_EQ(request(c, apt, setlim, 3, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    uint32_t getlim[] = { 0x00500040u, 1 };
+    CHECK_EQ(request(c, apt, getlim, 2, out), RL_OK);
+    CHECK_EQ(out[2], 30u);
+    uint32_t prep[] = { 0x00220040u, 1 };
+    CHECK_EQ(request(c, apt, prep, 2, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    uint32_t close[] = { 0x00270044u, 0, 0x0u, 0, 0x2u, 0 };
+    CHECK_EQ(request(c, apt, close, 6, out), RL_PENDING);
+    CHECK(ctr_p.exiting);
+    CHECK_EQ(ctr_p.exit_code, 0u);
+}
+
+TEST(apt_stops_at_a_home_menu_jump)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t apt = service(c, "APT:U");
+    CHECK(apt != 0);
+    uint32_t out[16];
+    uint32_t jump[] = { 0x002B0000u };
+    CHECK_EQ(request(c, apt, jump, 1, out), RL_PENDING);
+    CHECK_EQ(ctr_p.exit_code, RL_EXIT_SOFTWARE);
+}
+
+TEST(cfg_answers_the_blocks_libctru_reads)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t cfg = service(c, "cfg:i");
+    CHECK(cfg != 0);
+    uint32_t out[16];
+    uint32_t lang[] = { 0x00010082u, 1, 0x000A0002u, 0xCu | 1u << 4, BUF };
+    ctr_write32(BUF, 0xFFFFFFFFu);
+    CHECK_EQ(request(c, cfg, lang, 5, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(ctr_read32(BUF) & 0xFFu, 1u);
+    uint32_t name[] = { 0x00010082u, 0x1C, 0x000A0000u, 0xCu | 0x1Cu << 4, BUF };
+    CHECK_EQ(request(c, cfg, name, 5, out), RL_OK);
+    CHECK_EQ(ctr_read32(BUF) & 0xFFFFu, 'r');
+    uint32_t region[] = { 0x00020000u };
+    CHECK_EQ(request(c, cfg, region, 1, out), RL_OK);
+    CHECK_EQ(out[2], 1u);
+    uint32_t model[] = { 0x00050000u };
+    CHECK_EQ(request(c, cfg, model, 1, out), RL_OK);
+    CHECK_EQ(out[2], 0u);
+    uint32_t odd[] = { 0x00010082u, 4, 0x00990000u, 0xCu | 4u << 4, BUF };
+    CHECK_EQ(request(c, cfg, odd, 5, out), RL_PENDING);
+    CHECK_EQ(ctr_p.exit_code, RL_EXIT_SOFTWARE);
+}
+
+TEST(ptm_ndm_and_ac_describe_a_charged_offline_console)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t out[16];
+    uint32_t ptm = service(c, "ptm:u");
+    CHECK(ptm != 0);
+    uint32_t level[] = { 0x00070000u };
+    CHECK_EQ(request(c, ptm, level, 1, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 5u);
+    uint32_t adapter[] = { 0x00050000u };
+    CHECK_EQ(request(c, ptm, adapter, 1, out), RL_OK);
+    CHECK_EQ(out[2], 1u);
+    uint32_t sysm = service(c, "ptm:sysm");
+    uint32_t cpu[] = { 0x08180040u, 3 };
+    CHECK_EQ(request(c, sysm, cpu, 2, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    uint32_t ndm = service(c, "ndm:u");
+    uint32_t enter[] = { 0x00010042u, 2, 0x20u, 0 };
+    CHECK_EQ(request(c, ndm, enter, 4, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    uint32_t ac = service(c, "ac:i");
+    CHECK(ac != 0);
+    uint32_t wifi[] = { 0x000D0000u };
+    CHECK_EQ(request(c, ac, wifi, 1, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 0u);
+}
+
+TEST(hid_shared_memory_carries_the_pad_touch_and_events)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    ctr_hid_set_clock(false);
+    rl_ctx *c = caller();
+    uint32_t hid = service(c, "hid:USER");
+    CHECK(hid != 0);
+    uint32_t out[16];
+    uint32_t get[] = { 0x000A0000u };
+    CHECK_EQ(request(c, hid, get, 1, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[0], 0x000A0047u);
+    uint32_t mem = out[3], pad0 = out[4];
+    c->r[0] = mem;
+    c->r[1] = 0x10000000u;
+    c->r[2] = CTR_PERM_R;
+    c->r[3] = CTR_PERM_DONTCARE;
+    CHECK_EQ(svc(c, 0x1F), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    ctr_event *ev = ctr_handle_kind(ctr_self(c), pad0, CTR_K_EVENT);
+    CHECK(ev != NULL);
+    if (ev)
+        ev->signaled = false;
+    ctr_hid_input in = { .keys = CTR_KEY_A | CTR_KEY_CPAD_RIGHT, .circle_x = 100, .circle_y = -3, .touch = true, .touch_x = 160, .touch_y = 120 };
+    ctr_lock();
+    ctr_hid_sample(&in);
+    ctr_unlock();
+    CHECK(ev && ev->signaled);
+    uint32_t i = ctr_read32(0x10000000u + 0x10u);
+    CHECK(i < 8);
+    CHECK_EQ(ctr_read32(0x10000000u + 0x28u + 0x10u * i), CTR_KEY_A | CTR_KEY_CPAD_RIGHT);
+    CHECK_EQ(ctr_read32(0x10000000u + 0x28u + 0x10u * i + 4u), CTR_KEY_A | CTR_KEY_CPAD_RIGHT);
+    CHECK_EQ(ctr_read32(0x10000000u + 0x28u + 0x10u * i + 0xCu), 0xFFFD0064u);
+    uint64_t t0 = ctr_read32(0x10000000u) | (uint64_t)ctr_read32(0x10000004u) << 32;
+    uint64_t t1 = ctr_read32(0x10000008u) | (uint64_t)ctr_read32(0x1000000Cu) << 32;
+    CHECK(t0 != t1);
+    uint32_t ti = ctr_read32(0x10000000u + 0xA8u + 0x10u);
+    CHECK_EQ(ctr_read32(0x10000000u + 0xC8u + 8u * ti), 120u << 16 | 160u);
+    CHECK_EQ(ctr_read32(0x10000000u + 0xC8u + 8u * ti + 4u), 1u);
+    ctr_hid_input none = { 0 };
+    ctr_lock();
+    ctr_hid_sample(&none);
+    ctr_unlock();
+    i = ctr_read32(0x10000000u + 0x10u);
+    CHECK_EQ(ctr_read32(0x10000000u + 0x28u + 0x10u * i + 8u), CTR_KEY_A | CTR_KEY_CPAD_RIGHT);
+    uint32_t vol[] = { 0x00170000u };
+    CHECK_EQ(request(c, hid, vol, 1, out), RL_OK);
+    CHECK_EQ(out[2], 0x3Fu);
+}
+
+TEST(hid_reads_the_scripted_pad)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    CHECK(rl_ports_set_script("2+4:p1.start,2+4:p1.circle_y=1,3:touch.press"));
+    rl_ports_script_frame(1);
+    ctr_hid_input a = ctr_hid_poll();
+    CHECK_EQ(a.keys, 0u);
+    rl_ports_script_frame(3);
+    ctr_hid_input b = ctr_hid_poll();
+    CHECK_EQ(b.keys, CTR_KEY_START | CTR_KEY_CPAD_UP);
+    CHECK_EQ(b.circle_y, 156);
+    CHECK(b.touch);
+    rl_ports_set_script("");
+}
+
+/** @brief Puts text at addr and returns the static buffer descriptor of index for its bytes and the terminator. */
+static uint32_t text_at(uint32_t addr, const char *text, uint32_t index)
+{
+    uint32_t n = (uint32_t)strlen(text) + 1u;
+    ctr_write(addr, text, n);
+    return 0x2u | index << 10 | n << 14;
+}
+
+static uint32_t sdmc_archive(rl_ctx *c, uint32_t fs, uint32_t id, uint32_t *hi)
+{
+    uint32_t out[16];
+    uint32_t open[] = { 0x080C00C2u, id, 1, 1, 0x2u | 1u << 14, BUF + 0x800u };
+    ctr_write32(BUF + 0x800u, 0);
+    if (request(c, fs, open, 6, out) != RL_OK || out[1] != CTR_OK)
+        return 0;
+    *hi = out[3];
+    return out[2];
+}
+
+static uint32_t open_file(rl_ctx *c, uint32_t fs, uint32_t lo, uint32_t hi, const char *path, uint32_t flags, uint32_t *res)
+{
+    uint32_t out[16];
+    uint32_t d = text_at(BUF + 0x900u, path, 0);
+    uint32_t open[] = { 0x080201C2u, 0, lo, hi, 3, (uint32_t)strlen(path) + 1u, flags, 0, d, BUF + 0x900u };
+    request(c, fs, open, 10, out);
+    *res = out[1];
+    return out[1] == CTR_OK ? out[3] : 0;
+}
+
+static uint32_t write_text(rl_ctx *c, uint32_t file, const char *text)
+{
+    uint32_t out[16], n = (uint32_t)strlen(text);
+    ctr_write(BUF + 0x1000u, text, n);
+    uint32_t w[] = { 0x08030102u, 0, 0, n, 0, 0xAu | n << 4, BUF + 0x1000u };
+    request(c, file, w, 7, out);
+    uint32_t close[] = { 0x08080000u };
+    request(c, file, close, 1, out);
+    return out[1];
+}
+
+static bool host_text(const char *path, char *out, size_t size)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return false;
+    size_t n = fread(out, 1, size - 1, f);
+    out[n] = 0;
+    fclose(f);
+    return true;
+}
+
+TEST(fs_reads_the_romfs_and_writes_the_sd_card_and_save_data)
+{
+    char dir[512], romfs[600], host[700], text[64];
+    if (!T_FIXTURE(t_fixture_mkdtemp(dir, sizeof dir, "rl_3dsfs_XXXXXX")) || !T_FIXTURE(boot()))
+        return;
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", dir), RL_SETTING_OK);
+    snprintf(romfs, sizeof romfs, "%s/romfs.bin", dir);
+    FILE *f = fopen(romfs, "wb");
+    CHECK(f != NULL);
+    if (!f)
+        return;
+    fputs("ROMFS level three", f);
+    fclose(f);
+    ctr_fs_configure(romfs, "fs test");
+    rl_ctx *c = caller();
+    uint32_t fs = service(c, "fs:USER");
+    CHECK(fs != 0);
+    uint32_t out[16];
+    uint32_t init[] = { 0x08010002u, 0x20u, 0 };
+    CHECK_EQ(request(c, fs, init, 3, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    uint8_t zero[12] = { 0 };
+    ctr_write32(BUF + 0x800u, 0);
+    ctr_write(BUF + 0xA00u, zero, sizeof zero);
+    uint32_t direct[] = { 0x08030204u, 0, 3, 1, 1, 2, 12, 1, 0, 0x2u | 2u << 10 | 1u << 14, BUF + 0x800u,
+                          0x2u | 12u << 14, BUF + 0xA00u };
+    CHECK_EQ(request(c, fs, direct, 13, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    uint32_t rom = out[3];
+    uint32_t rd[] = { 0x080200C2u, 6, 0, 5, 0xCu | 5u << 4, BUF + 0x1100u };
+    CHECK_EQ(request(c, rom, rd, 6, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 5u);
+    ctr_read(BUF + 0x1100u, text, 5);
+    text[5] = 0;
+    CHECK(!strcmp(text, "level"));
+    uint32_t hi = 0, lo = sdmc_archive(c, fs, 9, &hi);
+    CHECK(lo != 0);
+    uint32_t d = text_at(BUF + 0x900u, "/notes", 0);
+    uint32_t mk[] = { 0x08090182u, 0, lo, hi, 3, 7, 0, d, BUF + 0x900u };
+    CHECK_EQ(request(c, fs, mk, 9, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(request(c, fs, mk, 9, out), RL_OK);
+    CHECK_EQ(out[1], 0xC82044BEu);
+    uint32_t res = 0;
+    CHECK_EQ(open_file(c, fs, lo, hi, "/notes/missing.txt", 1, &res), 0u);
+    CHECK_EQ(res, 0xC8804478u);
+    uint32_t file = open_file(c, fs, lo, hi, "/notes/a.txt", 6, &res);
+    CHECK(file != 0);
+    CHECK_EQ(write_text(c, file, "hello sd"), CTR_OK);
+    char sd[600];
+    CHECK(ctr_fs_host_dir(9, sd, sizeof sd));
+    snprintf(host, sizeof host, "%s/notes/a.txt", sd);
+    CHECK(host_text(host, text, sizeof text));
+    CHECK(!strcmp(text, "hello sd"));
+    CHECK_EQ(open_file(c, fs, lo, hi, "/../escape", 6, &res), 0u);
+    CHECK_EQ(res, 0xE0E046BEu);
+    d = text_at(BUF + 0x900u, "/notes", 0);
+    uint32_t od[] = { 0x080B0102u, lo, hi, 3, 7, d, BUF + 0x900u };
+    CHECK_EQ(request(c, fs, od, 7, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    uint32_t dh = out[3];
+    uint32_t rdd[] = { 0x08010042u, 4, 0xCu | (4u * 0x228u) << 4, BUF + 0x2000u };
+    CHECK_EQ(request(c, dh, rdd, 4, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK_EQ(out[2], 1u);
+    CHECK_EQ(ctr_read32(BUF + 0x2000u), 'a' | '.' << 16);
+    CHECK_EQ(ctr_read32(BUF + 0x2000u + 0x220u), 8u);
+    CHECK_EQ(request(c, dh, rdd, 4, out), RL_OK);
+    CHECK_EQ(out[2], 0u);
+    uint32_t shi = 0, slo = sdmc_archive(c, fs, 4, &shi);
+    CHECK(slo != 0);
+    file = open_file(c, fs, slo, shi, "/save.bin", 6, &res);
+    CHECK(file != 0);
+    CHECK_EQ(write_text(c, file, "dropped"), CTR_OK);
+    uint32_t close[] = { 0x080E0080u, slo, shi };
+    CHECK_EQ(request(c, fs, close, 3, out), RL_OK);
+    char save[600];
+    CHECK(ctr_fs_host_dir(4, save, sizeof save));
+    snprintf(host, sizeof host, "%s/save.bin", save);
+    CHECK(!host_text(host, text, sizeof text));
+    slo = sdmc_archive(c, fs, 4, &shi);
+    file = open_file(c, fs, slo, shi, "/save.bin", 6, &res);
+    CHECK_EQ(write_text(c, file, "kept"), CTR_OK);
+    uint32_t commit[] = { 0x080D0144u, slo, shi, 0, 0, 0, 0xAu, 0, 0xCu, 0 };
+    CHECK_EQ(request(c, fs, commit, 10, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK(host_text(host, text, sizeof text));
+    CHECK(!strcmp(text, "kept"));
+    uint32_t close2[] = { 0x080E0080u, slo, shi };
+    CHECK_EQ(request(c, fs, close2, 3, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+}

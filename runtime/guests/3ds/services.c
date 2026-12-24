@@ -8,6 +8,19 @@ static const ctr_service *const ctr_services_list[] = {
     &ctr_srv_port,
     &ctr_srv_gsp_gpu,
     &ctr_srv_gsp_lcd,
+    &ctr_srv_apt_u,
+    &ctr_srv_apt_a,
+    &ctr_srv_apt_s,
+    &ctr_srv_cfg_u,
+    &ctr_srv_cfg_s,
+    &ctr_srv_cfg_i,
+    &ctr_srv_ptm_u,
+    &ctr_srv_ptm_sysm,
+    &ctr_srv_ndm_u,
+    &ctr_srv_ac_u,
+    &ctr_srv_ac_i,
+    &ctr_srv_hid_user,
+    &ctr_srv_fs_user,
 };
 
 void ctr_services_install(void)
