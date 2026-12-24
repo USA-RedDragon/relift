@@ -837,10 +837,10 @@ static int32_t sema_wait(rl_psp *m, rl_ctx *c, bool cb)
     int32_t n = (int32_t)rl_psp_arg(c, 1);
     if (!o)
         return (int32_t)PSP_UNKNOWN_SEMID;
-    if (n <= 0 || n > o->max)
-        return (int32_t)PSP_ILLEGAL_COUNT;
     if (m->dispatch_off)
         return (int32_t)PSP_CAN_NOT_WAIT;
+    if (n <= 0 || n > o->max)
+        return (int32_t)PSP_ILLEGAL_COUNT;
     if (o->count >= n && !waiters(m, PSP_WAIT_SEMA, o->uid)) {
         o->count -= n;
         if (cb)
