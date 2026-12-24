@@ -8,21 +8,23 @@ use crate::z80::ares::binary;
 use crate::z80::mutate::Mutation;
 
 pub const USAGE: &str = "\
-usage: relift-check --oracle ares-tlcs900h rand N SEED [--irq] > IN.jsonl
+usage: relift-check --oracle ares-tlcs900h rand N SEED [--irq] [--ngp-bus] > IN.jsonl
        relift-check --oracle ares-tlcs900h compare IN.jsonl OUT.jsonl
-       relift-check --oracle ares-tlcs900h run [N [SEED]] [--bin FILE] [--all] [--mutate [flip-const|drop-set]]
+       relift-check --oracle ares-tlcs900h run [N [SEED]] [--bin FILE] [--all] [--ngp-bus] [--mutate [flip-const|drop-set]]
 run feeds random states to the ares oracle (--bin, RELIFT_ARES_TLCS900H or
 ~/.cache/relift/ares-oracle/bin/tlcs900h-step, built by check/oracle/ares/build-step.sh):
 N states per form (every defined opcode under every prefix byte, so every addressing
 mode), then 10 N per interrupt entry; default 20 and seed 31. --all lists every form
 that differs. --mutate breaks every lifted block and succeeds when at least 95% of the
-forms catch it.";
+forms catch it. --ngp-bus runs every state on a two-speed 8/16-bit bus with wait states
+from a random prefetch queue, lifted with the prefetch queue model.";
 
 fn ares_run(args: &[String]) -> Result<bool, String> {
     let mut nums = Vec::new();
     let mut bin = binary("RELIFT_ARES_TLCS900H", "tlcs900h-step");
     let mut mutation = None;
     let mut all = false;
+    let mut ngp = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -31,6 +33,7 @@ fn ares_run(args: &[String]) -> Result<bool, String> {
                 i += 1;
             }
             "--all" => all = true,
+            "--ngp-bus" => ngp = true,
             "--mutate" => {
                 mutation = Some(match args.get(i + 1).and_then(|v| Mutation::parse(v)) {
                     Some(m) => {
@@ -51,7 +54,14 @@ fn ares_run(args: &[String]) -> Result<bool, String> {
         ));
     }
     let n = nums.first().copied().unwrap_or(20) as usize;
-    ares::check(n, nums.get(1).copied().unwrap_or(31), &bin, mutation, all)
+    ares::check(
+        n,
+        nums.get(1).copied().unwrap_or(31),
+        &bin,
+        mutation,
+        all,
+        ngp,
+    )
 }
 
 fn run(args: &[String]) -> Result<bool, String> {
@@ -62,10 +72,15 @@ fn run(args: &[String]) -> Result<bool, String> {
         ("rand", [n, seed, rest @ ..]) => {
             let n = n.parse().map_err(|_| "N is not a number")?;
             let seed = seed.parse().map_err(|_| "SEED is not a number")?;
-            let lines = match rest {
-                [] => ares::states(n, seed),
-                [f] if f == "--irq" => ares::irq_states(n, seed),
-                _ => return Err("rand takes N SEED [--irq]".into()),
+            let ngp = rest.iter().any(|f| f == "--ngp-bus");
+            let irq = rest.iter().any(|f| f == "--irq");
+            if rest.iter().any(|f| f != "--ngp-bus" && f != "--irq") {
+                return Err("rand takes N SEED [--irq] [--ngp-bus]".into());
+            }
+            let lines = if irq {
+                ares::irq_states(n, seed, ngp)
+            } else {
+                ares::states(n, seed, ngp)
             };
             println!("{}", lines.join("\n"));
             Ok(true)

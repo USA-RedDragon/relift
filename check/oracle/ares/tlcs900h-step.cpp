@@ -30,12 +30,36 @@ struct Sim : TLCS900H {
   uint32_t wait = 1;
   uint64_t hidden = 0;
   bool queued = false;
+  bool ngpBus = false;
+  uint8_t codeSpeed = 0, dataSpeed = 0;
+  uint32_t codePage = 0;
+
+  auto entry(uint32_t a) const -> uint32_t {
+    uint32_t p = (a & 0xffffff) >> 8;
+    return p == codePage || p == ((codePage + 1) & 0xffff) ? codeSpeed : dataSpeed;
+  }
+  auto busCycles(uint32_t e, uint32_t a, uint32_t size) const -> uint32_t {
+    if(!(e & 0x80)) return size;
+    if(size == 1) return 1;
+    return (size == 2 ? 1 : 2) + (a & 1);
+  }
 
   auto step(u32 clocks) -> void override { cycles += clocks; }
-  auto width(n24) -> u32 override { return busWidth == 8 ? Byte : Word; }
-  auto speed(u32, n24) -> n32 override { queued = wait <= PIC; return wait; }
+  auto width(n24 a) -> u32 override {
+    if(ngpBus) return entry(a) & 0x80 ? Word : Byte;
+    return busWidth == 8 ? Byte : Word;
+  }
+  auto speed(u32 size, n24 a) -> n32 override {
+    if(ngpBus) {
+      uint32_t e = entry(a), k = e & 0x7f;
+      if(!(e & 0x80)) return k * (size == Byte ? 1 : size == Word ? 2 : 4);
+      return k * busCycles(e, a, size == Byte ? 1 : size == Word ? 2 : 4);
+    }
+    queued = wait <= PIC;
+    return wait;
+  }
 
-  uint64_t now() const { return cycles + (uint64_t)PIC + hidden; }
+  uint64_t now() const { return ngpBus ? cycles : cycles + (uint64_t)PIC + hidden; }
 
   uint8_t peek(uint32_t a) const {
     a &= 0xffffff;
@@ -49,16 +73,22 @@ struct Sim : TLCS900H {
     uint32_t a = (uint32_t)address & 0xffffff;
     uint32_t v = 0;
     if(queued) hidden += wait, queued = false;
+    uint32_t e = entry(a), extra = 0;
+    if(ngpBus) cycles += e & 0x7f, extra = (busCycles(e, a, size) - 1) * (e & 0x7f);
     for(uint32_t i = 0; i < size; i++) v |= (uint32_t)peek(a + i) << (8 * i);
     bool code = size <= 2 && a == ((r.pc.l.l0 + PIQ.size()) & 0xffffff);
     log.push_back({a, size, v, false, code, now()});
+    cycles += extra;
     return v;
   }
 
   auto write(u32 size, n24 address, n32 data) -> void override {
     uint32_t a = (uint32_t)address & 0xffffff;
+    uint32_t e = entry(a), extra = 0;
+    if(ngpBus) cycles += e & 0x7f, extra = (busCycles(e, a, size) - 1) * (e & 0x7f);
     for(uint32_t i = 0; i < size; i++) mem[(a + i) & 0xffffff] = (uint8_t)(data >> (8 * i));
     log.push_back({a, size, (uint32_t)data, true, false, now()});
+    cycles += extra;
   }
 };
 
@@ -141,11 +171,19 @@ static void runCase(Sim& z, const JV& t, FILE* out) {
   z.seed = U(t, "fill_seed");
   z.busWidth = t.get("bus_width") ? (uint32_t)U(t, "bus_width") : 16;
   z.wait = t.get("wait") ? (uint32_t)U(t, "wait") : 1;
+  z.ngpBus = t.get("speed_data") != nullptr;
+  z.codeSpeed = (uint8_t)U(t, "speed_code");
+  z.dataSpeed = (uint8_t)U(t, "speed_data");
   if(auto m = t.get("mem")) for(auto& e : m->a) z.mem[(uint32_t)e.a[0].asU64() & 0xffffff] = (uint8_t)e.a[1].asU64();
   static const JV empty;
   const JV* regs = t.get("regs");
   setState(z, regs ? *regs : empty);
   uint32_t pc0 = z.r.pc.l.l0;
+  z.codePage = (pc0 & 0xffffff) >> 8;
+  if(z.ngpBus) {
+    z.PIC = (uint8_t)U(t, "pic");
+    for(uint32_t i = 0, q = (uint32_t)U(t, "piq"); i < q && i < 4; i++) z.PIQ.write(z.peek(pc0 + i));
+  }
   if(sigsetjmp(trapped, 1)) {
     Str o = "{";
     if(auto n = t.get("name")) o += "\"name\":\"" + n->s + "\",";

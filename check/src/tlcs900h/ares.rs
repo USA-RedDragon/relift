@@ -16,6 +16,12 @@
 //! compared in order with address, width, value and the clock count when
 //! they happen, and so are every register of every bank, SR, F', PC, the
 //! bytes written and the instruction's clock total.
+//!
+//! `--ngp-bus` gives every state a two-speed bus as the Neo Geo Pocket has
+//! (the instruction's pages at one speed, the rest at another, 8- or 16-bit)
+//! and a prefetch queue and counter to start from, and lifts with the
+//! prefetch queue model: the clock counts then include the fetches and the
+//! wait states, and the queue and counter left are compared too.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -23,7 +29,7 @@ use std::path::PathBuf;
 
 use relift_cpu_tlcs900h::{Group, LiftError, has_template, page};
 
-use super::cpu::{Cpu, StepError};
+use super::cpu::{Cpu, Speed, StepError};
 use crate::z80::ares::run_oracle;
 use crate::z80::json::{self, J};
 use crate::z80::mutate::Mutation;
@@ -212,7 +218,21 @@ fn regs_json(rng: &mut Rng, pc: u64, short_bc: bool) -> String {
     o
 }
 
-fn one_state(rng: &mut Rng, b0: u8, code: u8, k: usize) -> String {
+const CODE_SPEEDS: [u8; 3] = [0x82, 0x84, 0x86];
+const DATA_SPEEDS: [u8; 6] = [0x02, 0x82, 0x84, 0x86, 0x04, 0x80];
+
+/// The bus fields of a state on the two-speed bus.
+fn ngp_bus(rng: &mut Rng) -> String {
+    format!(
+        ",\"speed_code\":{},\"speed_data\":{},\"pic\":{},\"piq\":{}",
+        CODE_SPEEDS[rng.below(3) as usize],
+        DATA_SPEEDS[rng.below(6) as usize],
+        rng.below(13),
+        rng.below(4)
+    )
+}
+
+fn one_state(rng: &mut Rng, b0: u8, code: u8, k: usize, ngp: bool) -> String {
     let mut pc = 0x100 + rng.below(0xFF_0000 - 0x100);
     if rng.next() & 1 == 0 {
         pc &= !1;
@@ -250,34 +270,41 @@ fn one_state(rng: &mut Rng, b0: u8, code: u8, k: usize) -> String {
     let short_bc = matches!(group_of(b0), Group::SrcB | Group::SrcW)
         && matches!(code, 0x11 | 0x13 | 0x15 | 0x17);
     let regs = regs_json(rng, pc, short_bc);
+    let bus = if ngp { ngp_bus(rng) } else { String::new() };
     format!(
-        "{{\"name\":\"{b0:02x}/{code:02x} {k}\",\"regs\":{regs},\"mem\":{mem},\"fill_seed\":{}}}",
+        "{{\"name\":\"{b0:02x}/{code:02x} {k}\",\"regs\":{regs},\"mem\":{mem},\"fill_seed\":{}{bus}}}",
         rng.next() & 0xFFFF_FFFF
     )
 }
 
-/// `n` random states per form, one JSON line each.
-pub fn states(n: usize, seed: u64) -> Vec<String> {
+/// `n` random states per form, one JSON line each; `ngp` on the
+/// two-speed bus.
+pub fn states(n: usize, seed: u64, ngp: bool) -> Vec<String> {
     let mut rng = Rng(seed | 1);
     let mut lines = Vec::new();
     for (b0, code) in forms() {
         for k in 0..n {
-            lines.push(one_state(&mut rng, b0, code, k));
+            lines.push(one_state(&mut rng, b0, code, k, ngp));
         }
     }
     lines
 }
 
 /// `n` random states per interrupt entry (vector `4e`, entry `e`).
-pub fn irq_states(n: usize, seed: u64) -> Vec<String> {
+pub fn irq_states(n: usize, seed: u64, ngp: bool) -> Vec<String> {
     let mut rng = Rng(seed | 1);
     let mut lines = Vec::new();
     for e in 0..64u8 {
         for k in 0..n {
             let pc = rng.next() & 0xFF_FFFF;
             let regs = regs_json(&mut rng, pc, false);
+            let bus = if ngp {
+                ngp_bus(&mut rng)
+            } else {
+                String::new()
+            };
             lines.push(format!(
-                "{{\"name\":\"irq/{e:02x} {k}\",\"irq\":{e},\"regs\":{regs},\"mem\":[],\"fill_seed\":{}}}",
+                "{{\"name\":\"irq/{e:02x} {k}\",\"irq\":{e},\"regs\":{regs},\"mem\":[],\"fill_seed\":{}{bus}}}",
                 rng.next() & 0xFFFF_FFFF
             ));
         }
@@ -404,7 +431,7 @@ fn known_departure(
     if g == Group::Dst
         && (0x28..=0x2C).contains(&code)
         && a_after & 8 != 0
-        && only(&["access", "mem"])
+        && only(&["access", "mem", "cycles", "pic"])
     {
         return Some("ANDCF..STCF A,(mem) with bit 3 of A set: the byte is still read");
     }
@@ -440,6 +467,13 @@ fn compare_one(cpu: &mut Cpu, t: &J, r: &J, detail: &mut String) -> (Vec<String>
     };
     let mem = t.get("mem").cloned().unwrap_or(J::Null);
     cpu.load(ini, &mem, t.get("fill_seed").map_or(0, J::num));
+    let num = |k: &str| t.get(k).map_or(0, J::num);
+    let speed = t.get("speed_data").map(|_| Speed {
+        code: num("speed_code") as u8,
+        data: num("speed_data") as u8,
+        page: (reg_of(t, "PC") as u32 & 0xFF_FFFF) >> 8,
+    });
+    cpu.set_bus(speed, num("pic") as u32, num("piq") as u32);
     let run = match t.get("irq") {
         Some(e) => cpu.accept(e.num() as u8),
         None => cpu.step(),
@@ -473,6 +507,15 @@ fn compare_one(cpu: &mut Cpu, t: &J, r: &J, detail: &mut String) -> (Vec<String>
         }
     }
     let b = cpu.bus.borrow();
+    if b.speed.is_some() {
+        for (k, got) in [("pic", b.pic), ("piq", b.piq)] {
+            let want = r.get(k).map_or(0, J::num);
+            if u64::from(got) != want {
+                bad.push(k.into());
+                let _ = write!(detail, " {k}={got}/{want}");
+            }
+        }
+    }
     let want_c = r.get("clocks").map_or(0, J::num);
     let cycles_ok = want_c == b.clock;
     if !cycles_ok {
@@ -685,29 +728,32 @@ impl Report {
 }
 
 /// Generates the states, runs them on the oracle binary `bin` in batches
-/// and compares: the instructions, then the interrupt entries.
+/// and compares: the instructions, then the interrupt entries; `ngp` on
+/// the two-speed bus with the prefetch queue model.
 pub fn check(
     n: usize,
     seed: u64,
     bin: &PathBuf,
     mutation: Option<Mutation>,
     all: bool,
+    ngp: bool,
 ) -> Result<bool, String> {
     let mut ok = true;
+    let bus = if ngp { ", NGP bus" } else { "" };
     for (what, lines) in [
         (
             format!(
-                "instructions: {n} states per form, {} forms, seed {seed}",
+                "instructions: {n} states per form, {} forms, seed {seed}{bus}",
                 forms().len()
             ),
-            states(n, seed),
+            states(n, seed, ngp),
         ),
         (
             format!(
-                "interrupt entries: {} states per entry, seed {seed}",
+                "interrupt entries: {} states per entry, seed {seed}{bus}",
                 n * 10
             ),
-            irq_states(n * 10, seed),
+            irq_states(n * 10, seed, ngp),
         ),
     ] {
         let mut rep = Report::default();
