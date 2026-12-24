@@ -11,7 +11,7 @@ classes() {
     vr4300) echo "int ldst branch system cop1" ;;
     r3000a) echo "int ldst branch system cop2" ;;
     r5900) echo "int mmi cop1 cop2 ldst branch system" ;;
-    allegrex) echo "int ldst branch system" ;;
+    allegrex) echo "int ldst branch system cop1" ;;
     esac
 }
 for p in $profiles; do
@@ -28,6 +28,7 @@ overlays() {
     case $1 in
     r3000a) echo "cpus/mips/gen/r3000a.sail,cpus/mips/gen/gte.sail" ;;
     r5900) echo "cpus/mips/gen/r5900.sail,cpus/mips/gen/r5900-mmi.sail,cpus/mips/gen/r5900-fpu.sail,cpus/mips/gen/vu.sail,cpus/mips/gen/r5900-cop0.sail" ;;
+    allegrex) echo "cpus/mips/gen/allegrex.sail,cpus/mips/gen/allegrex-fpu.sail" ;;
     *) echo "cpus/mips/gen/$1.sail" ;;
     esac
 }

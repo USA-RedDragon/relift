@@ -174,14 +174,14 @@ fn every_encoding_has_a_template() {
 }
 
 #[test]
-fn coprocessor_one_and_two_words_are_rejected_cleanly() {
+fn coprocessor_two_and_double_words_are_rejected_cleanly() {
     for w in [
-        0x4600_0000,
-        0x4600_0842,
-        0x4480_0000 | (1 << 16),
-        0x4400_0000 | (1 << 16),
-        0xC422_0000,
-        0xE422_0000,
+        0x4620_0000,
+        0x4620_0842,
+        0x4420_0000 | (1 << 16),
+        0x44A0_0000 | (1 << 16),
+        0xD422_0000,
+        0xF422_0000,
         0x4900_0000,
         0xD820_0000,
         0xF820_0000,

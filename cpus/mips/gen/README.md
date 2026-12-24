@@ -11,7 +11,7 @@ folder. Neither the generator nor the Sail sources are needed to build;
 | Profile | Overlay | Classes |
 |---|---|---|
 | `vr4300` | `vr4300.sail` | `int`, `ldst`, `branch`, `system`, `cop1` |
-| `allegrex` | `allegrex.sail` | `int`, `ldst`, `branch`, `system` |
+| `allegrex` | `allegrex.sail`, `allegrex-fpu.sail` | `int`, `ldst`, `branch`, `system`, `cop1` |
 | `r3000a` | `r3000a.sail`, `gte.sail` | `int`, `ldst`, `branch`, `system`, `cop2` |
 | `r5900` | `r5900.sail`, `r5900-mmi.sail`, `r5900-fpu.sail`, `vu.sail`, `r5900-cop0.sail` | `int`, `mmi`, `cop1`, `cop2`, `ldst`, `branch`, `system` |
 
@@ -49,6 +49,18 @@ encodings (CLZ, CLO, MIN, MAX, MADD, MADDU, MSUB, MSUBU, ROTR, ROTRV, SEB,
 SEH, WSBH, WSBW, BITREV, EXT, INS, HALT, MFIC, MTIC) as binutils' table
 gives them. SYSCALL, SYSREAD and SYSWRITE are cuts (`MIPS_Syscall`,
 `MIPS_SysRead`, `MIPS_SysWrite`).
+
+`allegrex-fpu.sail` is the Allegrex's COP1, an overlay of our own: single
+precision only (MFC1, CFC1, MTC1, CTC1 with FCR0 and FCR31, LWC1, SWC1,
+BC1F, BC1T and the likely forms, ADD, SUB, MUL, DIV, SQRT, ABS, MOV, NEG,
+ROUND, TRUNC, CEIL, FLOOR, CVT.W.S, CVT.S.W and the sixteen compares), the
+encodings pspdev's assembler accepts for `-march=allegrex`. The operations
+are the IR's IEEE ones through the `MIPS_Fp` cut (the VR4300's cut, nearest
+even); the overlay widens to double precision where it needs the exact
+rounding residual and builds the other three rounding modes of FCR31 from
+it, flushes tiny results under FCR31.FS, and gives the NaN rules, the
+saturating conversions and the cause and flag bits in integer Sail. The
+rules are pinned by `tests/allegrex_fpu.rs` (known answers).
 
 `r3000a.sail` is loaded the same way. It keeps the MIPS I clauses (no
 MIPS II or III, no likely branches, no LL and SC, no TLB instructions) and

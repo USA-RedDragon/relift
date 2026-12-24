@@ -10,7 +10,7 @@ generated files are committed and never edited by hand.
 |---|---|---|---|
 | `vr4300` | Nintendo 64 CPU: MIPS III, 64-bit registers, FPU, TLB | `gen/vr4300.sail` | complete |
 | `r5900` | PlayStation 2 CPU (Emotion Engine core): MIPS III with 128-bit registers, two multiply pipelines, SA and the MMI | `gen/r5900.sail`, `gen/r5900-mmi.sail`, `gen/r5900-fpu.sail`, `gen/vu.sail` | lifts the integer, MMI, FPU and VU0 macro-mode instructions (checked against a console's results, `tests/r5900_fpu.rs`, `tests/r5900_vu0.rs`); loads, stores, branches, COP0 and VU micro mode next (`.work/design/ps2-ee.md`) |
-| `allegrex` | PlayStation Portable CPU: MIPS32, 32-bit registers, no load delay, likely branches, LL/SC, CLZ/CLO, MIN/MAX, MADD family, ROTR, SEB/SEH/WSBH/WSBW/BITREV, EXT/INS, HALT, MFIC/MTIC; no FPU or VFPU yet | `gen/allegrex.sail` | lifts the integer, load and store, branch and system classes; SYSCALL, CACHE, COP0 and the interrupt controller leave through intrinsics (`tests/allegrex.rs`); COP1 and COP2 words are reserved until their stages |
+| `allegrex` | PlayStation Portable CPU: MIPS32, 32-bit registers, no load delay, likely branches, LL/SC, CLZ/CLO, MIN/MAX, MADD family, ROTR, SEB/SEH/WSBH/WSBW/BITREV, EXT/INS, HALT, MFIC/MTIC; single-precision FPU (COP1), no double and no 64-bit moves; no VFPU yet | `gen/allegrex.sail`, `gen/allegrex-fpu.sail` | lifts the integer, load and store, branch, system and cop1 classes; SYSCALL, CACHE, COP0 and the interrupt controller leave through intrinsics (`tests/allegrex.rs`); the FPU is IEEE single precision with the console's rounding, flush-to-zero, NaN and FCR31 rules (`tests/allegrex_fpu.rs`); COP2 (VFPU) words are reserved until its stage |
 | `r3000a` | PlayStation CPU: MIPS I, 32-bit registers, load delay slots, no FPU, no TLB, GTE as COP2 | `gen/r3000a.sail`, `gen/gte.sail` | lifts every MIPS I instruction and the GTE; the 1150 ps1-tests GTE answers pass; no runtime layer yet |
 
 ```sh
@@ -43,6 +43,7 @@ src/
 tests/
   lift.rs, ctx_layout.rs    VR4300
   allegrex.rs               the Allegrex integer known answers
+  allegrex_fpu.rs           the Allegrex FPU known answers
   r3000a.rs                 the R3000A stub
   r5900.rs                  the R5900 integer and MMI known answers
   r5900_fpu.rs              the R5900 FPU against ps2autotests' console

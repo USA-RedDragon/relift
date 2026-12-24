@@ -24,7 +24,7 @@
 //!   1 an interrupt controller register (MFIC and MTIC), and a write of
 //!   space 2 is HALT.
 
-use relift_ir::{BinOp, Builder, CmpOp, Endian, Reg, Value, Width};
+use relift_ir::{BinOp, Builder, CmpOp, Endian, FpOp, FpRound, Reg, Value, Width};
 
 use crate::allegrex::regs;
 use crate::common::rt::Core;
@@ -89,6 +89,66 @@ impl St {
         if n != 0 {
             let v = b.trunc(v, Width::W32);
             self.core.set(b, regs::gpr(n), v, g);
+        }
+    }
+
+    /// FPU register `n` (32 bits) as the 64-bit value of the model's
+    /// `rFPR`, zero-extended.
+    pub fn fpr(&mut self, b: &mut Builder, n: u8) -> Value {
+        let v = self.core.get(b, regs::fpr(n));
+        b.zext(v, Width::W64)
+    }
+
+    /// Writes the low 32 bits of `v` (the model's `wFPR`) to FPU register
+    /// `n`.
+    pub fn set_fpr(&mut self, b: &mut Builder, n: u8, v: Value, g: Option<Value>) {
+        let v = b.trunc(v, Width::W32);
+        self.core.set(b, regs::fpr(n), v, g);
+    }
+
+    /// The IR operation of the model's `MIPS_Fp(op, fmt, p, q)`: `op` is
+    /// the COP1 funct field and `fmt` 0x10 (single), 0x11 (double, the
+    /// overlay's exact intermediate), or 0x14 (a word, for CVT.S.W). The
+    /// operation rounds to nearest even; the overlay adjusts the result
+    /// for the other rounding modes, flushing and the flags.
+    pub fn fp(
+        &mut self,
+        b: &mut Builder,
+        op: u32,
+        fmt: u32,
+        p: Value,
+        q: Value,
+        _g: Option<Value>,
+    ) -> Value {
+        let w = if fmt == 0x11 { Width::W64 } else { Width::W32 };
+        let x = b.extract(p, 0, w);
+        let y = b.extract(q, 0, w);
+        let to_int = |r: FpRound| (FpOp::ToSInt(r), Width::W32);
+        let (fop, ow) = match (op, fmt) {
+            (0, _) => (FpOp::Add, w),
+            (1, _) => (FpOp::Sub, w),
+            (2, _) => (FpOp::Mul, w),
+            (3, _) => (FpOp::Div, w),
+            (4, _) => (FpOp::Sqrt, w),
+            (12, 0x10) => to_int(FpRound::TiesEven),
+            (13, 0x10) => to_int(FpRound::Zero),
+            (14, 0x10) => to_int(FpRound::Ceil),
+            (15, 0x10) => to_int(FpRound::Floor),
+            (32, 0x14) => (FpOp::FromSInt, Width::W32),
+            (32, 0x11) => (FpOp::Convert, Width::W32),
+            (33, 0x10) => (FpOp::Convert, Width::W64),
+            _ => panic!("the Allegrex overlay has no FPU operation {op:#x} of format {fmt:#x}"),
+        };
+        let args = if fop.arity() == 2 {
+            vec![x, y]
+        } else {
+            vec![x]
+        };
+        let r = b.fp(fop, &args, ow);
+        if ow == Width::W64 {
+            r
+        } else {
+            b.zext(r, Width::W64)
         }
     }
 

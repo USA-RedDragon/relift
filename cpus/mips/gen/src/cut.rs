@@ -36,6 +36,9 @@
 //!   usable bits.
 //! - FPU: `MIPS_Fp` and `MIPS_FpCmp` with the operation and format known in
 //!   each template, and `MIPS_FpUnimpl`, the unimplemented-operation FPE.
+//!   The Allegrex calls `MIPS_Fp` for single (0x10), double (0x11, an exact
+//!   intermediate) and word (0x14) operands at nearest even, and does its
+//!   flags and the other rounding modes in Sail.
 //! - CP0: `MIPS_Random`, `MIPS_Tlb`, `MIPS_Cache` and `MIPS_Cp0Sync`, state
 //!   and effects the runtime owns.
 //! - ALLEGREX: `MIPS_Syscall` (the 20-bit code of SYSCALL), `MIPS_SysRead`

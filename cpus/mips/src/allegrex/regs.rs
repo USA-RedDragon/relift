@@ -1,7 +1,7 @@
 //! The Allegrex register file, with the model's register names: slots 0 to
 //! 31 are the general registers `r0` to `r31` (`r0` reads 0 and is never
-//! written), then `HI` and `LO`, the COP0 registers the overlay keeps and
-//! the LL/SC link (`CP0LLBit`, `CP0LLAddr`). The model's registers are 64
+//! written), then `HI` and `LO`, the COP0 registers the overlay keeps, the LL/SC link
+//! (`CP0LLBit`, `CP0LLAddr`), the FPU registers `f0` to `f31` and `FCR31`. The model's registers are 64
 //! bits; `St` sign-extends a read of a general register, HI or LO and keeps
 //! the low word of a write. The PC is not a slot: a block's exit gives it.
 
@@ -11,7 +11,7 @@ const fn decl(name: &'static str, width: Width) -> RegDecl {
     RegDecl { name, width }
 }
 
-static DECLS: [RegDecl; 40] = [
+static DECLS: [RegDecl; 73] = [
     decl("r0", Width::W32),
     decl("r1", Width::W32),
     decl("r2", Width::W32),
@@ -52,6 +52,39 @@ static DECLS: [RegDecl; 40] = [
     decl("CP0EPC", Width::W32),
     decl("CP0LLBit", Width::W1),
     decl("CP0LLAddr", Width::W64),
+    decl("f0", Width::W32),
+    decl("f1", Width::W32),
+    decl("f2", Width::W32),
+    decl("f3", Width::W32),
+    decl("f4", Width::W32),
+    decl("f5", Width::W32),
+    decl("f6", Width::W32),
+    decl("f7", Width::W32),
+    decl("f8", Width::W32),
+    decl("f9", Width::W32),
+    decl("f10", Width::W32),
+    decl("f11", Width::W32),
+    decl("f12", Width::W32),
+    decl("f13", Width::W32),
+    decl("f14", Width::W32),
+    decl("f15", Width::W32),
+    decl("f16", Width::W32),
+    decl("f17", Width::W32),
+    decl("f18", Width::W32),
+    decl("f19", Width::W32),
+    decl("f20", Width::W32),
+    decl("f21", Width::W32),
+    decl("f22", Width::W32),
+    decl("f23", Width::W32),
+    decl("f24", Width::W32),
+    decl("f25", Width::W32),
+    decl("f26", Width::W32),
+    decl("f27", Width::W32),
+    decl("f28", Width::W32),
+    decl("f29", Width::W32),
+    decl("f30", Width::W32),
+    decl("f31", Width::W32),
+    decl("FCR31", Width::W32),
 ];
 
 /// The register file.
@@ -89,3 +122,13 @@ pub const EPC: Reg = Reg(37);
 pub const LL_BIT: Reg = Reg(38);
 /// The physical address of the last LL.
 pub const LL_ADDR: Reg = Reg(39);
+
+/// FPU register `n` (0 to 31), the single-precision view: one 32-bit slot
+/// each.
+pub fn fpr(n: u8) -> Reg {
+    assert!(n < 32, "no FPU register {n}");
+    Reg(40 + u16::from(n))
+}
+
+/// `FCR31`, the FPU control and status register.
+pub const FCR31: Reg = Reg(72);

@@ -12,6 +12,140 @@ use crate::allegrex::decode::Encoding;
 use crate::allegrex::lift::rt::{self, Access, Exc, St, Target};
 use crate::allegrex::lift::{GenFn, LiftError};
 
+/// `Bc1f`.
+///
+/// Cut: DELAY, MIPS_Branch, MIPS_Cop1Usable, SYS, SignalException.
+pub(super) fn Bc1f(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Bc1f;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 0) & 0xffff;
+    st.check_cop(b, 1, None);
+    let s2: u128 = u128::from(st.in_delay());
+    let s3: bool = s2 == 1;
+    if s3 {
+        st.exception(b, Exc::ResI, None, None);
+    }
+    let s4: bool = !s3;
+    let v5 = st.reg(b, "FCR31");
+    let v6 = b.extract(v5, 23, Width::new(1));
+    let v7 = b.konst(Width::new(1), 0x0);
+    let v8 = b.cmp(CmpOp::Eq, v6, v7);
+    let s9: u128 = (s1 << 2) | 0x0u128;
+    let s10: u128 = rt::sext(s9, 18, 64);
+    let s11: u128 = s10.wrapping_add(0x4u128) & 0xffffffffffffffff;
+    let s12: u128 = st.pc().wrapping_add(s11) & 0xffffffffffffffff;
+    if s4 {
+        st.branch(b, Target::Const((s12) as u64), Some(v8));
+    }
+    let v13 = b.not(v8);
+    if s4 {
+        st.delay_slot(b, Some(v13));
+    }
+    Ok(())
+}
+
+/// `Bc1t`.
+///
+/// Cut: DELAY, MIPS_Branch, MIPS_Cop1Usable, SYS, SignalException.
+pub(super) fn Bc1t(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Bc1t;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 0) & 0xffff;
+    st.check_cop(b, 1, None);
+    let s2: u128 = u128::from(st.in_delay());
+    let s3: bool = s2 == 1;
+    if s3 {
+        st.exception(b, Exc::ResI, None, None);
+    }
+    let s4: bool = !s3;
+    let v5 = st.reg(b, "FCR31");
+    let v6 = b.extract(v5, 23, Width::new(1));
+    let v7 = b.konst(Width::new(1), 0x1);
+    let v8 = b.cmp(CmpOp::Eq, v6, v7);
+    let s9: u128 = (s1 << 2) | 0x0u128;
+    let s10: u128 = rt::sext(s9, 18, 64);
+    let s11: u128 = s10.wrapping_add(0x4u128) & 0xffffffffffffffff;
+    let s12: u128 = st.pc().wrapping_add(s11) & 0xffffffffffffffff;
+    if s4 {
+        st.branch(b, Target::Const((s12) as u64), Some(v8));
+    }
+    let v13 = b.not(v8);
+    if s4 {
+        st.delay_slot(b, Some(v13));
+    }
+    Ok(())
+}
+
+/// `Bc1fl`.
+///
+/// Cut: DELAY, MIPS_Branch, MIPS_Cop1Usable, SYS, SignalException.
+pub(super) fn Bc1fl(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Bc1fl;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 0) & 0xffff;
+    st.check_cop(b, 1, None);
+    let s2: u128 = u128::from(st.in_delay());
+    let s3: bool = s2 == 1;
+    if s3 {
+        st.exception(b, Exc::ResI, None, None);
+    }
+    let s4: bool = !s3;
+    let v5 = st.reg(b, "FCR31");
+    let v6 = b.extract(v5, 23, Width::new(1));
+    let v7 = b.konst(Width::new(1), 0x0);
+    let v8 = b.cmp(CmpOp::Eq, v6, v7);
+    let s9: u128 = (s1 << 2) | 0x0u128;
+    let s10: u128 = rt::sext(s9, 18, 64);
+    let s11: u128 = s10.wrapping_add(0x4u128) & 0xffffffffffffffff;
+    let s12: u128 = st.pc().wrapping_add(s11) & 0xffffffffffffffff;
+    if s4 {
+        st.branch(b, Target::Const((s12) as u64), Some(v8));
+    }
+    let v13 = b.not(v8);
+    let s14: u128 = st.pc().wrapping_add(0x8u128) & 0xffffffffffffffff;
+    if s4 {
+        st.annul(b, (s14) as u64, Some(v13));
+    }
+    Ok(())
+}
+
+/// `Bc1tl`.
+///
+/// Cut: DELAY, MIPS_Branch, MIPS_Cop1Usable, SYS, SignalException.
+pub(super) fn Bc1tl(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Bc1tl;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 0) & 0xffff;
+    st.check_cop(b, 1, None);
+    let s2: u128 = u128::from(st.in_delay());
+    let s3: bool = s2 == 1;
+    if s3 {
+        st.exception(b, Exc::ResI, None, None);
+    }
+    let s4: bool = !s3;
+    let v5 = st.reg(b, "FCR31");
+    let v6 = b.extract(v5, 23, Width::new(1));
+    let v7 = b.konst(Width::new(1), 0x1);
+    let v8 = b.cmp(CmpOp::Eq, v6, v7);
+    let s9: u128 = (s1 << 2) | 0x0u128;
+    let s10: u128 = rt::sext(s9, 18, 64);
+    let s11: u128 = s10.wrapping_add(0x4u128) & 0xffffffffffffffff;
+    let s12: u128 = st.pc().wrapping_add(s11) & 0xffffffffffffffff;
+    if s4 {
+        st.branch(b, Target::Const((s12) as u64), Some(v8));
+    }
+    let v13 = b.not(v8);
+    let s14: u128 = st.pc().wrapping_add(0x8u128) & 0xffffffffffffffff;
+    if s4 {
+        st.annul(b, (s14) as u64, Some(v13));
+    }
+    Ok(())
+}
+
 /// `J`.
 ///
 /// Cut: MIPS_Branch, SignalException.
@@ -680,6 +814,10 @@ pub(super) fn Blezl(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
 /// The generated template of `enc`, if there is one.
 pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
     Some(match enc {
+        Encoding::Bc1f => Bc1f,
+        Encoding::Bc1t => Bc1t,
+        Encoding::Bc1fl => Bc1fl,
+        Encoding::Bc1tl => Bc1tl,
         Encoding::J => J,
         Encoding::Jal => Jal,
         Encoding::Jr => Jr,

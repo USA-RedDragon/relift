@@ -12,6 +12,60 @@ use crate::allegrex::decode::Encoding;
 use crate::allegrex::lift::rt::{self, Access, Exc, St, Target};
 use crate::allegrex::lift::{GenFn, LiftError};
 
+/// `Lwc1`.
+///
+/// Cut: MEMr_wrapper, MIPS_Cop1Usable, SignalExceptionBadAddr, TLBTranslate, rGPR, wFPR.
+pub(super) fn Lwc1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Lwc1;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = (w >> 0) & 0xffff;
+    st.check_cop(b, 1, None);
+    let v4 = st.gpr(b, (s1) as u8);
+    let s5: u128 = rt::sext(s3, 16, 64);
+    let v6 = b.konst(Width::new(64), s5);
+    let v7 = b.bin(BinOp::Add, v4, v6);
+    let v8 = b.extract(v7, 0, Width::new(2));
+    let v9 = b.konst(Width::new(2), 0x0);
+    let v10 = b.cmp(CmpOp::Ne, v8, v9);
+    st.exception(b, Exc::AdEL, Some(v7), Some(v10));
+    let v11 = b.not(v10);
+    let v12 = st.translate(b, v7, Access::LoadData, Some(v11));
+    let v13 = st.load(b, v12, 4, false, Some(v11));
+    let v14 = b.zext(v13, Width::new(64));
+    st.set_fpr(b, (s2) as u8, v14, Some(v11));
+    Ok(())
+}
+
+/// `Swc1`.
+///
+/// Cut: MEMw_wrapper, MIPS_Cop1Usable, SignalExceptionBadAddr, TLBTranslate, rFPR, rGPR.
+pub(super) fn Swc1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Swc1;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 21) & 0x1f;
+    let s2: u128 = (w >> 16) & 0x1f;
+    let s3: u128 = (w >> 0) & 0xffff;
+    st.check_cop(b, 1, None);
+    let v4 = st.gpr(b, (s1) as u8);
+    let s5: u128 = rt::sext(s3, 16, 64);
+    let v6 = b.konst(Width::new(64), s5);
+    let v7 = b.bin(BinOp::Add, v4, v6);
+    let v8 = b.extract(v7, 0, Width::new(2));
+    let v9 = b.konst(Width::new(2), 0x0);
+    let v10 = b.cmp(CmpOp::Ne, v8, v9);
+    st.exception(b, Exc::AdES, Some(v7), Some(v10));
+    let v11 = b.not(v10);
+    let v12 = st.translate(b, v7, Access::StoreData, Some(v11));
+    let v13 = st.fpr(b, (s2) as u8);
+    let v14 = b.extract(v13, 0, Width::new(32));
+    st.store(b, v12, 4, v14, Some(v11));
+    Ok(())
+}
+
 /// `Lb`.
 ///
 /// Cut: MEMr_wrapper, TLBTranslate, rGPR, wGPR.
@@ -476,6 +530,8 @@ pub(super) fn Swr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErr
 /// The generated template of `enc`, if there is one.
 pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
     Some(match enc {
+        Encoding::Lwc1 => Lwc1,
+        Encoding::Swc1 => Swc1,
         Encoding::Lb => Lb,
         Encoding::Lbu => Lbu,
         Encoding::Lh => Lh,

@@ -62,7 +62,7 @@ pub static ALLEGREX: Profile = Profile {
     name: "allegrex",
     title: "Allegrex",
     module: "crate::allegrex",
-    classes: &["int", "ldst", "branch", "system"],
+    classes: &["int", "ldst", "branch", "system", "cop1"],
     mnemonics: ALLEGREX_MNEMONICS,
     has_slot: |n| allegrex::regs::slot(n).is_some(),
 };
@@ -523,7 +523,8 @@ const R5900_MNEMONICS: Mnemonics = &[
 
 /// The Allegrex table: MIPS II without the traps, the TLB and the 64-bit
 /// operations, plus MOVN and MOVZ, LL and SC, and the Allegrex's own
-/// encodings (`allegrex.sail`). The FPU and the VFPU are later stages.
+/// encodings (`allegrex.sail`) and its single-precision FPU
+/// (`allegrex-fpu.sail`). The VFPU is a later stage.
 const ALLEGREX_MNEMONICS: Mnemonics = &[
     ("ADD", &["ADD"], "int"),
     ("ADDI", &["ADDI"], "int"),
@@ -604,4 +605,35 @@ const ALLEGREX_MNEMONICS: Mnemonics = &[
     ("AL_HALT", &["HALT"], "system"),
     ("AL_MFIC", &["MFIC"], "system"),
     ("AL_MTIC", &["MTIC"], "system"),
+    ("AL_COP1_Move", &["MFC1", "CFC1", "MTC1", "CTC1"], "cop1"),
+    ("AL_COP1_BC", &["BC1F", "BC1T", "BC1FL", "BC1TL"], "branch"),
+    ("AL_COP1_Mem", &["LWC1", "SWC1"], "ldst"),
+    (
+        "AL_COP1_S",
+        &[
+            "ADD.S",
+            "SUB.S",
+            "MUL.S",
+            "DIV.S",
+            "SQRT.S",
+            "ABS.S",
+            "MOV.S",
+            "NEG.S",
+            "ROUND.W.S",
+            "TRUNC.W.S",
+            "CEIL.W.S",
+            "FLOOR.W.S",
+            "CVT.W.S",
+        ],
+        "cop1",
+    ),
+    ("AL_COP1_W", &["CVT.S.W"], "cop1"),
+    (
+        "AL_COP1_C",
+        &[
+            "C.F.S", "C.UN.S", "C.EQ.S", "C.UEQ.S", "C.OLT.S", "C.ULT.S", "C.OLE.S", "C.ULE.S",
+            "C.SF.S", "C.NGLE.S", "C.SEQ.S", "C.NGL.S", "C.LT.S", "C.NGE.S", "C.LE.S", "C.NGT.S",
+        ],
+        "cop1",
+    ),
 ];

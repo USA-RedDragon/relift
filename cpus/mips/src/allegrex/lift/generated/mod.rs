@@ -1,6 +1,7 @@
 //! The generator's output (`cpus/mips/gen`), one file per template class.
 
 mod branch;
+mod cop1;
 mod int;
 mod ldst;
 mod system;
@@ -14,4 +15,5 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
         .or_else(|| ldst::template(enc))
         .or_else(|| branch::template(enc))
         .or_else(|| system::template(enc))
+        .or_else(|| cop1::template(enc))
 }
