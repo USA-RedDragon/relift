@@ -9,11 +9,11 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 <!-- docgen:output crate=relift-coverage bin=relift-coverage args="summary" code=false -->
 | Guest | Table | Entries | Implemented | Partial | Missing | n/a | Implemented of applicable |
 |---|---|---:|---:|---:|---:|---:|---:|
-| 3ds | gpu | 871 | 34 | 0 | 837 | 0 | 3% |
+| 3ds | gpu | 871 | 328 | 0 | 543 | 0 | 37% |
 | 3ds | ipc | 1227 | 145 | 8 | 1074 | 0 | 11% |
 | 3ds | registers | 63 | 0 | 0 | 63 | 0 | 0% |
 | 3ds | svc | 111 | 42 | 5 | 64 | 0 | 37% |
-| **3ds** | all | **2272** | **221** | **13** | **2038** | **0** | **9%** |
+| **3ds** | all | **2272** | **515** | **13** | **1744** | **0** | **22%** |
 | dreamcast | modes | 298 | 0 | 0 | 291 | 7 | 0% |
 | dreamcast | registers | 1545 | 0 | 0 | 1545 | 0 | 0% |
 | **dreamcast** | all | **1843** | **0** | **0** | **1836** | **7** | **0%** |
@@ -114,7 +114,7 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | **xboxone** | all | **1006** | **0** | **0** | **1006** | **0** | **0%** |
 | xboxseries | isa | 1492 | 0 | 0 | 1492 | 0 | 0% |
 | **xboxseries** | all | **1492** | **0** | **0** | **1492** | **0** | **0%** |
-| **all** | all | **33910** | **5322** | **636** | **26898** | **1054** | **16%** |
+| **all** | all | **33910** | **5837** | **649** | **26370** | **1054** | **17%** |
 <!-- /docgen:output -->
 
 "Implemented of applicable" leaves the `n/a` rows out. A `partial` row has a handler that stubs, ignores arguments or covers only some modes; its note in the table says what is missing.
@@ -349,7 +349,7 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 <!-- docgen:output crate=relift-coverage bin=relift-coverage args="plan" code=false -->
 | Guest | Applicable | Implemented | Partial | Missing | Suites used / partial / not wired | Most missing (group: entries) |
 |---|---:|---:|---:|---:|---|---|
-| 3ds | 2272 | 221 | 13 | 2038 | 0 / 0 / 9 | gpu pica fragment lighting registers: 192, gpu pica geometry pipeline registers: 128, gpu pica texturing registers: 128 |
+| 3ds | 2272 | 515 | 13 | 1744 | 0 / 0 / 9 | ipc fs:USER: 113, gpu pica fragment lighting registers: 86, gpu pica geometry pipeline registers: 78 |
 | dreamcast | 1836 | 0 | 0 | 1836 | 0 / 0 / 4 | registers aica.channel: 1152, registers holly.sb.g2: 50, registers aica.common: 25 |
 | gb | 490 | 164 | 38 | 288 | 8 / 14 / 8 | modes ppu: 70, modes sgb: 34, modes serial: 29 |
 | gba | 253 | 199 | 18 | 36 | 1 / 5 / 3 | modes BIOS: 13, registers Cartridge: 9, modes Cartridge: 7 |
@@ -2252,9 +2252,9 @@ Status read from: none.
 
 Nintendo 3DS PICA200 GPU: internal registers (command-list ids) and external (ARM11-mapped) registers. Source: 3dbrew GPU/Internal Registers, https://www.3dbrew.org/wiki/GPU/Internal_Registers, and GPU/External Registers, https://www.3dbrew.org/wiki/GPU/External_Registers, raw wikitext retrieved 2026-12-07. Scope: Internal: every register id 0x000-0x2FF of the register list (pica:0xNNNN, as written in GPU command headers), named as the page names it, with the official name in parentheses when the page gives one; ids the page names GPUREG_NNNN are unknown or unused on the page and are kept, since a command list can still write them. External: every address of the Map table by physical address (gpuext:0x104xxxxx; user VA is PA + 0x0EB00000), with the memory fill (PSC0, PSC1), hotspot profiling, LCD framebuffer setup (PDC0, PDC1), transfer engine and command list blocks split into their documented registers; the GPU internal registers mirrored at 0x10401000-0x10401C00 are the pica rows, not repeated. The bit fields of each register are not rows. No 3ds guest in relift yet: every entry is missing.
 
-Status read from: 2 `coverage:` marks.
+Status read from: 41 `coverage:` marks.
 
-871 entries: 34 implemented, 0 partial, 837 missing, 0 n/a.
+871 entries: 328 implemented, 0 partial, 543 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -2264,13 +2264,13 @@ Status read from: 2 `coverage:` marks.
 | gpu map | 12 | 0 | 0 | 12 | 0 |
 | gpu memory fill | 8 | 8 | 0 | 0 | 0 |
 | gpu transfer engine | 11 | 9 | 0 | 2 | 0 |
-| pica fragment lighting registers | 192 | 0 | 0 | 192 | 0 |
-| pica framebuffer registers | 64 | 0 | 0 | 64 | 0 |
-| pica geometry pipeline registers | 128 | 0 | 0 | 128 | 0 |
-| pica miscellaneous registers | 64 | 0 | 0 | 64 | 0 |
-| pica rasterizer registers | 64 | 0 | 0 | 64 | 0 |
-| pica shader registers | 96 | 0 | 0 | 96 | 0 |
-| pica texturing registers | 128 | 0 | 0 | 128 | 0 |
+| pica fragment lighting registers | 192 | 106 | 0 | 86 | 0 |
+| pica framebuffer registers | 64 | 19 | 0 | 45 | 0 |
+| pica geometry pipeline registers | 128 | 50 | 0 | 78 | 0 |
+| pica miscellaneous registers | 64 | 1 | 0 | 63 | 0 |
+| pica rasterizer registers | 64 | 18 | 0 | 46 | 0 |
+| pica shader registers | 96 | 36 | 0 | 60 | 0 |
+| pica texturing registers | 128 | 64 | 0 | 64 | 0 |
 | pica unknown registers | 32 | 0 | 0 | 32 | 0 |
 
 #### 3ds `ipc`

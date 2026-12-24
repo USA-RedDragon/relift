@@ -41,7 +41,9 @@ gpus/latte	wiiu	R700 shader instructions
 gpus/nv	switch	Maxwell shader forms and operand variants	
 gpus/nv40	-		RSX vertex and fragment program translator, not yet called by the runtime; it moves to ps3 Graphics: RSX when draws use it
 gpus/pica	3ds	PICA200 shader operations	
+gpus/pica	3ds	Graphics: GPU registers	
 gpus/picac	3ds	PICA200 shader operations	wraps gpus/pica
+gpus/picac	3ds	Graphics: GPU registers	wraps gpus/pica
 gpus/r700	wiiu	R700 shader instructions	
 gpus/r700c	wiiu	R700 shader instructions	
 gpus/screenfx	-		post-processing effects shared by every guest, not a platform part

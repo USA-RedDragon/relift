@@ -183,7 +183,7 @@ PS3_INC := $(PPC_INC) -Iguests/ps3
 PS3_SPU_INC := $(SPU_INC) -Iguests/ps3
 RSP_INC := $(CORE_INC) -Icpus/rsp/include -Icpus/rsp
 NDS_INC := $(ARM32_INC) -Iguests/nds
-CTR_INC := $(ARM32_INC) -Iguests/3ds -Iguests/3ds/include
+CTR_INC := $(ARM32_INC) -Iguests/3ds -Iguests/3ds/include -I../gpus/picac/include
 ZSTD_DEFS := -DZSTDLIB_VISIBLE= -DZSTDLIB_HIDDEN=
 VK_INC := $(SWITCH_INC) -Iguests/switch/vk -Igpuapi/vk -Igpuapi/vk/gen -Iguests/switch/nvn -Ithird_party/zstd $(ZSTD_DEFS)
 RUNNER_INC := -Icore/tests
@@ -227,7 +227,7 @@ GBA_SRCS := $(wildcard guests/gba/*.c guests/gba/bios/*.c guests/gba/ppu/*.c)
 GBA_HDRS := $(CORE_HDRS) $(wildcard guests/gba/*.h guests/gba/bios/*.h guests/gba/ppu/*.h)
 NDS_SRCS := $(wildcard guests/nds/*.c)
 CTR_SRCS := $(wildcard guests/3ds/*.c)
-CTR_HDRS := $(ARM32_HDRS) $(wildcard guests/3ds/*.h guests/3ds/include/relift/3ds/*.h)
+CTR_HDRS := $(ARM32_HDRS) $(wildcard guests/3ds/*.h guests/3ds/include/relift/3ds/*.h ../gpus/picac/include/*.h)
 NDS_HDRS := $(ARM32_HDRS) $(wildcard guests/nds/*.h)
 GBX_INC := $(SM83_INC) -Iguests/gb -Iguests/gb/exact -Iguests/gb/exact/include
 GBX_SRCS := $(wildcard guests/gb/exact/*.c)

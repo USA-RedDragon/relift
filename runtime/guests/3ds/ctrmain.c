@@ -6,6 +6,7 @@
  */
 #include "display.h"
 #include "gsp.h"
+#include "pica.h"
 #include "ctr.h"
 #include "srv_fs.h"
 
@@ -96,6 +97,7 @@ int rl_3ds_main(const rl_3ds_program *p, int argc, char **argv)
     if (!rl_cfg()->loaded)
         rl_config_load();
     rl_settings_args(argc, argv);
+    ctr_pica_require();
     static const rl_guest_desc guest = { .name = "3ds", .page_size = CTR_PAGE, .address_bits = 32, .tick_hz = CTR_TICK_HZ };
     if (rl_core_init(&guest, rl_arm32_cpu()) != 0)
         return fail("cannot start the runtime core");
@@ -122,11 +124,13 @@ int rl_3ds_main(const rl_3ds_program *p, int argc, char **argv)
         rl_startup_abort(tx);
         return fail("cannot register the lifted units");
     }
+    ctr_pica_start();
     uint32_t code = 0;
     if (screens.png_dir && !screens.png_every)
         screens.png_every = 1;
     if (ctr_display_run(&screens, p->entry, p->priority, &code) != 0)
         return fail("cannot start the main thread");
+    ctr_pica_stop();
     rl_log(RL_LOG_INFO, "3ds", "process exited with code %u", code);
     if (g_debug_file && g_debug_file != stdout)
         fclose(g_debug_file);

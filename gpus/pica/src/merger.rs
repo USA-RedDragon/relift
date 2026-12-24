@@ -81,6 +81,9 @@ fn f(v: u32, at: u32, bits: u32) -> u8 {
 }
 
 impl Merger {
+    /// coverage: 3ds/gpu pica:0x0100 pica:0x0101 pica:0x0102 pica:0x0103 pica:0x0105 pica:0x0106 pica:0x0107 pica:0x0112
+    /// coverage: 3ds/gpu pica:0x0113 pica:0x0114 pica:0x0115 pica:0x0116 pica:0x0117 pica:0x011B pica:0x011C pica:0x011D
+    /// coverage: 3ds/gpu pica:0x011E
     pub fn of(r: &Regs) -> Merger {
         let co = r.get(id::COLOR_OPERATION);
         let bf = r.get(id::BLEND_FUNC);

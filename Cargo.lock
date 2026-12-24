@@ -1705,6 +1705,7 @@ dependencies = [
  "relift-gc",
  "relift-gc-formats",
  "relift-gpu-nv",
+ "relift-gpu-pica",
  "relift-gpu-sm86",
  "relift-gpu-table",
  "relift-guest",

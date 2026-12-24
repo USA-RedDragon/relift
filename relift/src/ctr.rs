@@ -42,6 +42,46 @@ pub(crate) const CTR_LAYERS: Layers = Layers {
     ..Layers::BASE
 };
 
+/// The PICA200 command processor's static library (`gpus/picac`), built
+/// from the runtime's source tree into the cache, and its include folder.
+fn picac(settings: &Settings, rt: &Path) -> Result<(PathBuf, PathBuf), BoxError> {
+    const NAME: &str = "librelift_gpu_picac.a";
+    let cache = crate::paths::canonical(crate::import::cache_root(settings)?)?;
+    let dir = rt.join("../gpus/picac");
+    let target = cache.join("3ds-picac");
+    let out = relift_proc::command("cargo")
+        .args(["build", "--locked", "--release", "--quiet", "--target-dir"])
+        .arg(&target)
+        .current_dir(&dir)
+        .output()
+        .map_err(|e| {
+            format!(
+                "building the PICA200 command processor in {}: {e}",
+                dir.display()
+            )
+        })?;
+    if !out.status.success() {
+        return Err(format!(
+            "building the PICA200 command processor: {}",
+            String::from_utf8_lossy(&out.stderr)
+        )
+        .into());
+    }
+    Ok((target.join("release").join(NAME), dir.join("include")))
+}
+
+/// What hands the runtime the command processor (`pica.h`'s table).
+const PICA_BIND: &str = r#"#include "pica.h"
+#include "rlpc.h"
+
+static const ctr_pica_api api = {
+    rlpc_abi, rlpc_new, rlpc_free, rlpc_run, rlpc_color_to_rgba, rlpc_rgba_to_color, rlpc_depth_to_float,
+    rlpc_float_to_depth, rlpc_format_bytes,
+};
+
+__attribute__((constructor)) static void bind(void) { ctr_pica_bind(&api); }
+"#;
+
 /// What a 3DS input is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Input {
@@ -385,12 +425,20 @@ pub fn build(
     let info_c = cdir.join(crate::info::C_FILE);
     relift_cache::write_if_changed(&info_c, crate::info::c_file(&doc).as_bytes())?;
     prog.push(info_c);
+    let (lib, include) = picac(settings, &crate::build::runtime_dir(settings)?)?;
+    let bind_c = cdir.join("pica_bind.c");
+    relift_cache::write_if_changed(&bind_c, PICA_BIND.as_bytes())?;
+    prog.push(bind_c);
+    let layers = Layers {
+        extra_inc: Some(include),
+        ..CTR_LAYERS
+    };
     let screenfx_llvm = compile_layers(
         settings,
         &out,
         &cdir,
         (&files, &prog),
-        (&CTR_LAYERS, &[]),
+        (&layers, &[lib]),
         (release, None),
         ui,
     )?;
