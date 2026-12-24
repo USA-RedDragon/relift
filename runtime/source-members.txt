@@ -10,6 +10,7 @@ guests/n64/NOTICE
 guests/n64/rdp/NOTICE
 guests/nds/NOTICE
 guests/neogeo/NOTICE
+guests/ngp/NOTICE
 guests/sms/NOTICE
 guests/switch/nvn/tools/check_spec.review
 guests/wiiu/LICENSE-addrlib

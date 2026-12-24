@@ -1,0 +1,34 @@
+Provenance of the Neo Geo Pocket video and sound devices (runtime/guests/ngp)
+
+Device behavior is ported from ares, https://github.com/ares-emulator/ares,
+commit 0b928930af4cc59ed99e942996f0d3c815379388, ISC license (text below).
+The code here is new C11 in relift's catch-up shape; each ported file keeps
+the ISC notice in its header.
+
+kge.c     the K1GE and K2GE video chip: registers, the VRAM, character, color
+          and object memories, sprite caching and chaining, the two scroll
+          planes, the window, the priority stack and colour output, the raster
+          timing and the HBlank and VBlank lines
+                                   ngp/kge/kge.cpp, memory.cpp, window.cpp,
+                                   plane.cpp, sprite.cpp, dac.cpp, color.cpp
+t6w28.c   the T6W28 sound chip (tone and noise channels with separate left
+          and right attenuation and write ports), the console's mix and the
+          two 8-bit DACs
+                                   component/audio/t6w28/t6w28.cpp,
+                                   ngp/psg/psg.cpp
+
+ares license:
+
+Copyright (c) 2004-2025 ares team, Near et al
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.

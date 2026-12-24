@@ -35,6 +35,9 @@
     "ymfm · YM2610": {
       "runtime/guests/neogeo/NOTICE": "46a180bf8750fffe2aa85c560f07c2b71aa34d1bb7c8b5c7f942ffdda02343a2"
     },
+    "ares · Neo Geo Pocket video and sound": {
+      "runtime/guests/ngp/NOTICE": "fc3a21a68e5e90b71fa564f315bb9f863a021c70e021000ad077fa8e9d1cfc1f"
+    },
     "ares · Master System and Game Gear": {
       "runtime/guests/sms/NOTICE": "1764c1b5313ba0c71f4f50e57f35f7c88ff38529e96c164d685d7acdd9d0a558"
     },
