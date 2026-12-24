@@ -1,0 +1,600 @@
+/**
+ * @file test_kernel.c
+ * @brief The 3DS kernel layer over the core and the ARM32 layer: the address
+ * map, svcControlMemory and svcQueryMemory, config memory and the shared
+ * page, handles, the sync objects, the IPC descriptors and srv:, the
+ * exclusive monitor and CP15, and threads on the run token, driven by
+ * hand-written lifted functions that make SVCs as lifted code does.
+ */
+#include "ctr.h"
+#include "runner.h"
+
+#include <string.h>
+
+#define TEXT 0x00100000u
+#define LOG 0x00200000u
+
+static uint8_t g_text[0x1000];
+
+static const ctr_segment g_segs[] = {
+    { TEXT, 0x1000, g_text, sizeof g_text, CTR_PERM_R | CTR_PERM_X },
+    { LOG, 0x1000, NULL, 0, CTR_PERM_R | CTR_PERM_W },
+};
+
+static int svc(rl_ctx *c, uint32_t n) { return rl_3ds_svc(c, rl_mem_base(), n); }
+
+/** @brief Appends ch to the log string at LOG (its length in the first word). */
+static void log_ch(char ch)
+{
+    uint32_t n = ctr_read32(LOG);
+    uint8_t b = (uint8_t)ch;
+    ctr_write(LOG + 4u + n, &b, 1);
+    ctr_write32(LOG, n + 1u);
+}
+
+static void log_text(char *out, size_t size)
+{
+    uint32_t n = ctr_read32(LOG);
+    if (n >= size)
+        n = (uint32_t)size - 1u;
+    ctr_read(LOG + 4u, out, n);
+    out[n] = 0;
+}
+
+/** @brief The second thread: logs 'B', signals the arbiter at LOG + 0x800, ends. */
+static uint64_t thread_b(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    log_ch('B');
+    ctr_write32(LOG + 0x800u, 1);
+    uint32_t arb = ctr_read32(LOG + 0x808u);
+    if (arb) {
+        c->r[0] = arb;
+        c->r[1] = LOG + 0x800u;
+        c->r[2] = 0;
+        c->r[3] = 1;
+        if (svc(c, 0x22))
+            return RL_PENDING;
+    }
+    if (svc(c, 0x09))
+        return RL_PENDING;
+    return RL_OK;
+}
+
+/** @brief The main thread: makes thread_b with the priority at LOG + 0x804, logs 'M', waits for it, exits. */
+static uint64_t main_wait(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    c->r[0] = ctr_read32(LOG + 0x804u);
+    c->r[1] = TEXT + 0x100u;
+    c->r[2] = 0;
+    c->r[3] = 0x0FF00000u;
+    c->r[4] = (uint32_t)-2;
+    if (svc(c, 0x08))
+        return RL_PENDING;
+    if (c->r[0] != CTR_OK)
+        return RL_OK;
+    uint32_t h = c->r[1];
+    log_ch('M');
+    c->r[0] = h;
+    c->r[2] = 0xFFFFFFFFu;
+    c->r[3] = 0x7FFFFFFFu;
+    if (svc(c, 0x24))
+        return RL_PENDING;
+    log_ch(c->r[0] == CTR_OK ? 'W' : '!');
+    if (svc(c, 0x03))
+        return RL_PENDING;
+    return RL_OK;
+}
+
+/** @brief The main thread of the arbiter test: makes an arbiter and thread_b, waits while the word at LOG + 0x800 is below 1. */
+static uint64_t main_arbiter(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    if (svc(c, 0x21))
+        return RL_PENDING;
+    uint32_t arb = c->r[1];
+    ctr_write32(LOG + 0x808u, arb);
+    c->r[0] = 0x38;
+    c->r[1] = TEXT + 0x100u;
+    c->r[2] = 0;
+    c->r[3] = 0x0FF00000u;
+    c->r[4] = 0;
+    if (svc(c, 0x08))
+        return RL_PENDING;
+    log_ch('M');
+    c->r[0] = arb;
+    c->r[1] = LOG + 0x800u;
+    c->r[2] = 1;
+    c->r[3] = 1;
+    if (svc(c, 0x22))
+        return RL_PENDING;
+    log_ch(c->r[0] == CTR_OK ? 'A' : '!');
+    if (svc(c, 0x03))
+        return RL_PENDING;
+    return RL_OK;
+}
+
+/** @brief A main thread that returns from its entry without svcExitThread. */
+static uint64_t main_returns(rl_ctx *c, uint8_t *mem)
+{
+    (void)c;
+    (void)mem;
+    return RL_OK;
+}
+
+static const rl_fn_entry g_fns[] = {
+    { TEXT + 0x000u, 4, RL_FN_MAY_UNWIND, main_wait },
+    { TEXT + 0x100u, 4, RL_FN_MAY_UNWIND, thread_b },
+    { TEXT + 0x200u, 4, RL_FN_MAY_UNWIND, main_arbiter },
+    { TEXT + 0x300u, 4, RL_FN_MAY_UNWIND, main_returns },
+};
+
+/** @brief A fresh process with the code set above and its lifted functions in the dispatch table. */
+static bool boot(void)
+{
+    static const rl_guest_desc guest = { .name = "3ds-test", .page_size = CTR_PAGE, .address_bits = 32, .tick_hz = CTR_TICK_HZ };
+    if (rl_core_init(&guest, rl_arm32_cpu()) != 0)
+        return false;
+    rl_units_reset();
+    static rl_unit u;
+    memset(&u, 0, sizeof u);
+    u.abi_version = RL_ABI_VERSION;
+    u.ctx_size = sizeof(rl_ctx);
+    u.fn_count = (uint32_t)(sizeof g_fns / sizeof g_fns[0]);
+    u.fns = g_fns;
+    u.name = "3ds-test";
+    const rl_unit *list[] = { &u };
+    if (rl_units_register(list, 1) != 0)
+        return false;
+    ctr_process_init();
+    if (ctr_mem_init(g_segs, 2, 0x10000) != 0)
+        return false;
+    rl_set_mem_base(ctr_p.vm.base);
+    return true;
+}
+
+/** @brief A thread that never runs, whose context makes SVCs from the test's own host thread. */
+static rl_ctx *caller(void)
+{
+    ctr_thread *t = NULL;
+    ctr_lock();
+    uint32_t r = ctr_thread_create(TEXT, 0, CTR_STACK_TOP, 0x30, 0, &t);
+    ctr_unlock();
+    if (r != CTR_OK)
+        return NULL;
+    rl_thread_bind(t->rt);
+    ctr_p.cores[0].holder = t;
+    t->state = CTR_TS_RUNNING;
+    return t->c;
+}
+
+TEST(config_memory_and_shared_page_describe_the_console)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    CHECK_EQ(ctr_read32(CTR_CONFIG_MEM), 0x02390000u);
+    CHECK_EQ(ctr_read32(CTR_CONFIG_MEM + 0x40u), 0x04000000u);
+    CHECK_EQ(ctr_read32(CTR_CONFIG_MEM + 0x60u), 0x02390000u);
+    uint8_t hw = 0;
+    CHECK(ctr_read(CTR_SHARED_PAGE + 4u, &hw, 1));
+    CHECK_EQ(hw, 1);
+    CHECK_EQ(ctr_read32(CTR_SHARED_PAGE + 0x30u), (uint32_t)CTR_TICK_HZ);
+    uint64_t ms = ctr_read32(CTR_SHARED_PAGE + 0x20u) | (uint64_t)ctr_read32(CTR_SHARED_PAGE + 0x24u) << 32;
+    CHECK(ms > 3900000000000ull);
+    CHECK(!ctr_mem_ok(CTR_CONFIG_MEM, 4, true));
+}
+
+TEST(query_memory_names_code_stack_and_free_space)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    uint32_t m[4];
+    CHECK_EQ(ctr_query_memory(TEXT + 0x10u, m), CTR_OK);
+    CHECK_EQ(m[0], TEXT);
+    CHECK_EQ(m[1], 0x1000u);
+    CHECK_EQ(m[2], CTR_PERM_R | CTR_PERM_X);
+    CHECK_EQ(m[3], CTR_MS_CODE);
+    CHECK_EQ(ctr_query_memory(CTR_STACK_TOP - 4u, m), CTR_OK);
+    CHECK_EQ(m[0], CTR_STACK_TOP - 0x10000u);
+    CHECK_EQ(m[2], CTR_PERM_R | CTR_PERM_W);
+    CHECK_EQ(m[3], CTR_MS_PRIVATE);
+    CHECK_EQ(ctr_query_memory(CTR_HEAP_BASE, m), CTR_OK);
+    CHECK_EQ(m[3], CTR_MS_FREE);
+    CHECK(!ctr_mem_ok(TEXT, 4, true));
+}
+
+TEST(control_memory_allocates_the_heap_and_the_linear_heap)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    uint32_t a = 0, m[4];
+    CHECK_EQ(ctr_control_memory(3, CTR_HEAP_BASE, 0, 0x10000, 3, &a), CTR_OK);
+    CHECK_EQ(a, CTR_HEAP_BASE);
+    CHECK_EQ(ctr_control_memory(3, CTR_HEAP_BASE, 0, 0x1000, 3, &a), CTR_INVALID_ADDRESS);
+    CHECK_EQ(ctr_control_memory(3, CTR_HEAP_BASE + 1u, 0, 0x1000, 3, &a), CTR_INVALID_ADDRESS);
+    CHECK_EQ(ctr_control_memory(3, CTR_HEAP_BASE + 0x10000u, 0, 0x800, 3, &a), CTR_INVALID_SIZE);
+    CHECK_EQ(ctr_control_memory(0x10003, 0, 0, 0x2000, 3, &a), CTR_OK);
+    CHECK_EQ(a, CTR_LINEAR_BASE);
+    CHECK_EQ(ctr_control_memory(0x10003, 0, 0, 0x1000, 3, &a), CTR_OK);
+    CHECK_EQ(a, CTR_LINEAR_BASE + 0x2000u);
+    CHECK_EQ(ctr_query_memory(CTR_LINEAR_BASE, m), CTR_OK);
+    CHECK_EQ(m[3], CTR_MS_CONTINUOUS);
+    ctr_write32(CTR_HEAP_BASE + 0x100u, 0x12345678u);
+    CHECK_EQ(ctr_read32(CTR_HEAP_BASE + 0x100u), 0x12345678u);
+    CHECK_EQ(ctr_control_memory(6, CTR_HEAP_BASE, 0, 0x1000, 1, &a), CTR_OK);
+    CHECK(!ctr_mem_ok(CTR_HEAP_BASE, 4, true));
+    CHECK(ctr_mem_ok(CTR_HEAP_BASE + 0x1000u, 4, true));
+    CHECK_EQ(ctr_control_memory(1, CTR_HEAP_BASE, 0, 0x10000, 0, &a), CTR_OK);
+    CHECK_EQ(ctr_query_memory(CTR_HEAP_BASE, m), CTR_OK);
+    CHECK_EQ(m[3], CTR_MS_FREE);
+    CHECK_EQ(ctr_control_memory(3, CTR_HEAP_BASE, 0, 0x07000000u, 3, &a), CTR_OUT_OF_MEMORY);
+    CHECK_EQ(ctr_control_memory(9, CTR_HEAP_BASE, 0, 0x1000, 3, &a), CTR_INVALID_COMBINATION);
+}
+
+TEST(a_closed_handle_names_nothing)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    ctr_event *e = ctr_obj_new(CTR_K_EVENT, sizeof *e);
+    uint32_t h1 = 0, h2 = 0;
+    CHECK_EQ(ctr_handle_add(&e->o, &h1), CTR_OK);
+    CHECK_EQ(ctr_handle_add(&e->o, &h2), CTR_OK);
+    CHECK(h1 != h2);
+    CHECK(ctr_handle_kind(NULL, h1, CTR_K_EVENT) == e);
+    CHECK(ctr_handle_kind(NULL, h1, CTR_K_MUTEX) == NULL);
+    CHECK_EQ(ctr_handle_close(h1), CTR_OK);
+    CHECK(ctr_handle_get(NULL, h1) == NULL);
+    CHECK_EQ(ctr_handle_close(h1), CTR_INVALID_HANDLE);
+    uint32_t h3 = 0;
+    CHECK_EQ(ctr_handle_add(&e->o, &h3), CTR_OK);
+    CHECK((h3 & 0x7FFFu) == (h1 & 0x7FFFu));
+    CHECK(h3 != h1);
+    CHECK(ctr_handle_get(NULL, CTR_CUR_PROCESS) == &ctr_p.o);
+    ctr_obj_unref(&e->o);
+}
+
+TEST(sync_objects_svcs_follow_horizon)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    c->r[1] = 1;
+    CHECK_EQ(svc(c, 0x13), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t mutex = c->r[1];
+    c->r[0] = mutex;
+    c->r[2] = 0;
+    c->r[3] = 0;
+    CHECK_EQ(svc(c, 0x24), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    c->r[0] = mutex;
+    CHECK_EQ(svc(c, 0x14), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    c->r[0] = mutex;
+    CHECK_EQ(svc(c, 0x14), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    c->r[0] = mutex;
+    CHECK_EQ(svc(c, 0x14), RL_OK);
+    CHECK_EQ(c->r[0], CTR_NOT_OWNER);
+    c->r[1] = 1;
+    c->r[2] = 2;
+    CHECK_EQ(svc(c, 0x15), RL_OK);
+    uint32_t sem = c->r[1];
+    c->r[1] = sem;
+    c->r[2] = 2;
+    CHECK_EQ(svc(c, 0x16), RL_OK);
+    CHECK_EQ(c->r[0], CTR_LIMIT);
+    c->r[1] = sem;
+    c->r[2] = 1;
+    CHECK_EQ(svc(c, 0x16), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(c->r[1], 1);
+    c->r[1] = CTR_RESET_ONESHOT;
+    CHECK_EQ(svc(c, 0x17), RL_OK);
+    uint32_t ev = c->r[1];
+    c->r[0] = ev;
+    c->r[2] = 0;
+    c->r[3] = 0;
+    CHECK_EQ(svc(c, 0x24), RL_OK);
+    CHECK_EQ(c->r[0], CTR_TIMEOUT);
+    c->r[0] = ev;
+    CHECK_EQ(svc(c, 0x18), RL_OK);
+    uint32_t hs[2] = { rl_guest_order32(sem), rl_guest_order32(ev) };
+    ctr_write(LOG + 0x100u, hs, sizeof hs);
+    c->r[0] = 0;
+    c->r[1] = LOG + 0x100u;
+    c->r[2] = 2;
+    c->r[3] = 1;
+    c->r[4] = 0;
+    CHECK_EQ(svc(c, 0x25), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    c->r[0] = ev;
+    c->r[2] = 0;
+    c->r[3] = 0;
+    CHECK_EQ(svc(c, 0x24), RL_OK);
+    CHECK_EQ(c->r[0], CTR_TIMEOUT);
+    c->r[0] = 0x7777u;
+    CHECK_EQ(svc(c, 0x23), RL_OK);
+    CHECK_EQ(c->r[0], CTR_INVALID_HANDLE);
+}
+
+TEST(a_timer_fires_for_a_waiting_thread)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    c->r[1] = CTR_RESET_ONESHOT;
+    CHECK_EQ(svc(c, 0x1A), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t tm = c->r[1];
+    c->r[0] = tm;
+    c->r[1] = 0;
+    c->r[2] = 2000000u;
+    c->r[3] = 0;
+    c->r[4] = 0;
+    CHECK_EQ(svc(c, 0x1B), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint64_t t0 = rl_clock_ns();
+    c->r[0] = tm;
+    c->r[2] = 0xFFFFFFFFu;
+    c->r[3] = 0x7FFFFFFFu;
+    CHECK_EQ(svc(c, 0x24), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK(rl_clock_ns() - t0 >= 1500000u);
+    c->r[0] = tm;
+    c->r[2] = 1000000u;
+    c->r[3] = 0;
+    CHECK_EQ(svc(c, 0x24), RL_OK);
+    CHECK_EQ(c->r[0], CTR_TIMEOUT);
+}
+
+TEST(resource_limits_and_ids_answer)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    c->r[1] = CTR_CUR_PROCESS;
+    CHECK_EQ(svc(c, 0x38), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t rl = c->r[1];
+    ctr_write32(LOG + 0x10u, 1);
+    c->r[0] = LOG + 0x20u;
+    c->r[1] = rl;
+    c->r[2] = LOG + 0x10u;
+    c->r[3] = 1;
+    CHECK_EQ(svc(c, 0x39), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(ctr_read32(LOG + 0x20u), 0x04000000u);
+    c->r[0] = LOG + 0x20u;
+    c->r[1] = rl;
+    c->r[2] = LOG + 0x10u;
+    c->r[3] = 1;
+    CHECK_EQ(svc(c, 0x3A), RL_OK);
+    CHECK_EQ(ctr_read32(LOG + 0x20u), 0x12000u);
+    c->r[1] = CTR_CUR_THREAD;
+    CHECK_EQ(svc(c, 0x37), RL_OK);
+    CHECK_EQ(c->r[1], 0x20u);
+    c->r[1] = CTR_CUR_PROCESS;
+    CHECK_EQ(svc(c, 0x35), RL_OK);
+    CHECK_EQ(c->r[1], ctr_p.pid);
+    c->r[1] = 0x10000;
+    c->r[2] = 0;
+    CHECK_EQ(svc(c, 0x2A), RL_OK);
+    CHECK_EQ(c->r[0], CTR_INVALID_ENUM);
+}
+
+TEST(an_unimplemented_svc_stops_the_program)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    CHECK_EQ(svc(c, 0x12), RL_PENDING);
+    CHECK(ctr_p.exiting);
+    CHECK_EQ(ctr_p.exit_code, RL_EXIT_SOFTWARE);
+    CHECK_EQ(rl_common(c)->pend.kind, RL_PEND_EXIT_PROCESS);
+}
+
+TEST(ipc_descriptors_take_handles_pid_and_buffers)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    ctr_thread *t = ctr_self(c);
+    ctr_event *e = ctr_obj_new(CTR_K_EVENT, sizeof *e);
+    uint32_t h1 = 0, h2 = 0;
+    CHECK_EQ(ctr_handle_add(&e->o, &h1), CTR_OK);
+    CHECK_EQ(ctr_handle_add(&e->o, &h2), CTR_OK);
+    uint32_t cmd[64] = { 0 };
+    cmd[0] = ctr_ipc_header(0x12, 1, 10);
+    cmd[1] = 7;
+    cmd[2] = 0x20;
+    cmd[3] = 0;
+    cmd[4] = 0x0;
+    cmd[5] = h1;
+    cmd[6] = 0x10;
+    cmd[7] = h2;
+    cmd[8] = 0x2u | 3u << 10 | 0x40u << 14;
+    cmd[9] = LOG;
+    cmd[10] = 0x8u | 2u << 1 | 0x100u << 4;
+    cmd[11] = LOG + 0x100u;
+    ctr_ipc_req r;
+    const char *why = NULL;
+    CHECK_EQ(ctr_ipc_parse(t, cmd, &r, &why), CTR_OK);
+    CHECK_EQ(r.id, 0x12);
+    CHECK(r.has_pid);
+    CHECK_EQ(cmd[3], ctr_p.pid);
+    CHECK_EQ(r.handle_count, 2);
+    CHECK(r.handles[0] == &e->o && r.handles[1] == &e->o);
+    CHECK(ctr_handle_get(t, h1) != NULL);
+    CHECK(ctr_handle_get(t, h2) == NULL);
+    CHECK_EQ(r.static_count, 1);
+    CHECK_EQ(r.statics[0].index, 3);
+    CHECK_EQ(r.statics[0].size, 0x40);
+    CHECK_EQ(r.mapped_count, 1);
+    CHECK_EQ(r.mapped[0].perm, CTR_PERM_W);
+    ctr_ipc_req_free(&r);
+    cmd[0] = ctr_ipc_header(0x12, 0, 2);
+    cmd[1] = 0x8u | 2u << 1 | 0x100u << 4;
+    cmd[2] = TEXT;
+    CHECK_EQ(ctr_ipc_parse(t, cmd, &r, &why), CTR_INVALID_ADDRESS);
+    CHECK(why != NULL);
+    cmd[0] = ctr_ipc_header(0x12, 60, 10);
+    CHECK_EQ(ctr_ipc_parse(t, cmd, &r, &why), CTR_WRONG_ARG);
+    ctr_obj_unref(&e->o);
+}
+
+/** @brief Puts words in t's command buffer and sends them on session h; the reply words in out. */
+static int request(rl_ctx *c, uint32_t h, const uint32_t *words, uint32_t n, uint32_t *out)
+{
+    ctr_thread *t = ctr_self(c);
+    for (uint32_t i = 0; i < n; i++)
+        ctr_write32(ctr_cmdbuf(t) + 4u * i, words[i]);
+    c->r[0] = h;
+    int r = svc(c, 0x32);
+    for (uint32_t i = 0; i < 8; i++)
+        out[i] = ctr_read32(ctr_cmdbuf(t) + 4u * i);
+    return r;
+}
+
+TEST(srv_registers_the_client_and_stops_at_a_missing_service)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    static const char port[] = "srv:";
+    ctr_write(LOG + 0x40u, port, sizeof port);
+    c->r[1] = LOG + 0x40u;
+    CHECK_EQ(svc(c, 0x2D), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    uint32_t srv = c->r[1];
+    uint32_t out[8];
+    uint32_t reg[] = { 0x00010002u, 0x20u, 0 };
+    CHECK_EQ(request(c, srv, reg, 3, out), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    CHECK_EQ(out[0], 0x00010040u);
+    CHECK_EQ(out[1], CTR_OK);
+    uint32_t note[] = { 0x00020000u };
+    CHECK_EQ(request(c, srv, note, 1, out), RL_OK);
+    CHECK_EQ(out[0], 0x00020042u);
+    CHECK_EQ(out[1], CTR_OK);
+    CHECK(ctr_handle_kind(ctr_self(c), out[3], CTR_K_SEMAPHORE) != NULL);
+    uint32_t get[] = { 0x00050100u, 0x3A545041u, 0x00000055u, 5, 0 };
+    CHECK_EQ(request(c, srv, get, 5, out), RL_PENDING);
+    CHECK(ctr_p.exiting);
+    CHECK_EQ(ctr_p.exit_code, RL_EXIT_SOFTWARE);
+}
+
+TEST(srv_stops_at_an_unknown_command)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    static const char port[] = "srv:";
+    ctr_write(LOG + 0x40u, port, sizeof port);
+    c->r[1] = LOG + 0x40u;
+    CHECK_EQ(svc(c, 0x2D), RL_OK);
+    uint32_t srv = c->r[1], out[8];
+    uint32_t sub[] = { 0x00090040u, 0x100u };
+    CHECK_EQ(request(c, srv, sub, 2, out), RL_PENDING);
+    CHECK_EQ(ctr_p.exit_code, RL_EXIT_SOFTWARE);
+    static const char other[] = "err:f";
+    ctr_write(LOG + 0x40u, other, sizeof other);
+}
+
+TEST(connect_to_an_unknown_port_stops_the_program)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    static const char other[] = "err:f";
+    ctr_write(LOG + 0x40u, other, sizeof other);
+    c->r[1] = LOG + 0x40u;
+    CHECK_EQ(svc(c, 0x2D), RL_PENDING);
+    CHECK(ctr_p.exiting);
+}
+
+TEST(the_exclusive_monitor_fails_after_another_store)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint8_t *mem = rl_mem_base();
+    ctr_write32(LOG + 0x10u, 5);
+    CHECK_EQ(rl_3ds_excl_load(c, mem, LOG + 0x10u, 4), 5);
+    CHECK_EQ(rl_3ds_excl_store(c, mem, LOG + 0x10u, 4, 6), 0);
+    CHECK_EQ(ctr_read32(LOG + 0x10u), 6);
+    CHECK_EQ(rl_3ds_excl_store(c, mem, LOG + 0x10u, 4, 7), 1);
+    CHECK_EQ(rl_3ds_excl_load(c, mem, LOG + 0x10u, 4), 6);
+    ctr_write32(LOG + 0x10u, 9);
+    CHECK_EQ(rl_3ds_excl_store(c, mem, LOG + 0x10u, 4, 7), 1);
+    CHECK_EQ(ctr_read32(LOG + 0x10u), 9);
+    CHECK_EQ(rl_3ds_excl_load(c, mem, LOG + 0x10u, 1), 9);
+    rl_3ds_clrex(c, 1);
+    CHECK_EQ(rl_3ds_excl_store(c, mem, LOG + 0x10u, 1, 1), 1);
+}
+
+TEST(cp15_gives_the_thread_registers_and_barriers)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    ctr_thread *t = ctr_self(c);
+    CHECK_EQ(rl_3ds_tls(c), CTR_TLS_BASE);
+    CHECK_EQ(t->tls, CTR_TLS_BASE);
+    CHECK(ctr_mem_ok(CTR_TLS_BASE + CTR_CMDBUF, 0x100, true));
+    rl_3ds_cp_write(c, 1u << 14 | 13u << 7 | 2u, 0xABCDu, 1);
+    CHECK_EQ(rl_3ds_cp_read(c, 1u << 14 | 13u << 7 | 2u), 0xABCDu);
+    CHECK_EQ(rl_3ds_cp_read(c, 1u << 14 | 13u << 7 | 3u), CTR_TLS_BASE);
+    rl_3ds_cp_write(c, 1u << 14 | 7u << 7 | 10u << 3 | 5u, 0, 1);
+    rl_3ds_cp_write(c, 1u << 14 | 1u << 7, 0, 0);
+}
+
+static void run_wait(int32_t prio, const char *want)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    ctr_write32(LOG + 0x804u, (uint32_t)prio);
+    uint32_t code = 99;
+    CHECK_EQ(ctr_run_main(TEXT, 0x30, &code), 0);
+    CHECK_EQ(code, 0);
+    char got[16];
+    log_text(got, sizeof got);
+    CHECK(!strcmp(got, want));
+}
+
+TEST(a_higher_priority_thread_runs_at_once)
+{
+    run_wait(0x20, "BMW");
+}
+
+TEST(a_lower_priority_thread_runs_when_main_blocks)
+{
+    run_wait(0x38, "MBW");
+}
+
+TEST(an_arbiter_wait_ends_at_the_signal)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    uint32_t code = 99;
+    CHECK_EQ(ctr_run_main(TEXT + 0x200u, 0x30, &code), 0);
+    CHECK_EQ(code, 0);
+    char got[16];
+    log_text(got, sizeof got);
+    CHECK(!strcmp(got, "MBA"));
+}
+
+TEST(a_thread_returning_from_its_entry_stops_the_program)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    uint32_t code = 0;
+    CHECK_EQ(ctr_run_main(TEXT + 0x300u, 0x30, &code), 0);
+    CHECK_EQ(code, RL_EXIT_SOFTWARE);
+}

@@ -1,0 +1,846 @@
+/**
+ * @file svc.c
+ * @brief The supervisor calls (3dbrew, SVC): rl_3ds_svc runs SVC n with the
+ * thread's registers in its context, under the kernel lock, and gives the
+ * core to a better ready thread at the end, as Horizon reschedules on the
+ * way back to user mode. Arguments and results are in r0 to r5 the way
+ * libctru's wrappers (svc.s) pass them; r0 returns the result code. An SVC
+ * this layer does not implement stops the program with a report naming
+ * it.
+ */
+#include "ctr.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static const char *const g_names[256] = {
+    [0x01] = "ControlMemory", [0x02] = "QueryMemory", [0x03] = "ExitProcess", [0x04] = "GetProcessAffinityMask",
+    [0x05] = "SetProcessAffinityMask", [0x06] = "GetProcessIdealProcessor", [0x07] = "SetProcessIdealProcessor",
+    [0x08] = "CreateThread", [0x09] = "ExitThread", [0x0a] = "SleepThread", [0x0b] = "GetThreadPriority",
+    [0x0c] = "SetThreadPriority", [0x0d] = "GetThreadAffinityMask", [0x0e] = "SetThreadAffinityMask",
+    [0x0f] = "GetThreadIdealProcessor", [0x10] = "SetThreadIdealProcessor", [0x11] = "GetCurrentProcessorNumber",
+    [0x12] = "Run", [0x13] = "CreateMutex", [0x14] = "ReleaseMutex", [0x15] = "CreateSemaphore",
+    [0x16] = "ReleaseSemaphore", [0x17] = "CreateEvent", [0x18] = "SignalEvent", [0x19] = "ClearEvent",
+    [0x1a] = "CreateTimer", [0x1b] = "SetTimer", [0x1c] = "CancelTimer", [0x1d] = "ClearTimer",
+    [0x1e] = "CreateMemoryBlock", [0x1f] = "MapMemoryBlock", [0x20] = "UnmapMemoryBlock",
+    [0x21] = "CreateAddressArbiter", [0x22] = "ArbitrateAddress", [0x23] = "CloseHandle",
+    [0x24] = "WaitSynchronization1", [0x25] = "WaitSynchronizationN", [0x26] = "SignalAndWait",
+    [0x27] = "DuplicateHandle", [0x28] = "GetSystemTick", [0x29] = "GetHandleInfo", [0x2a] = "GetSystemInfo",
+    [0x2b] = "GetProcessInfo", [0x2c] = "GetThreadInfo", [0x2d] = "ConnectToPort", [0x2e] = "SendSyncRequest1",
+    [0x2f] = "SendSyncRequest2", [0x30] = "SendSyncRequest3", [0x31] = "SendSyncRequest4", [0x32] = "SendSyncRequest",
+    [0x33] = "OpenProcess", [0x34] = "OpenThread", [0x35] = "GetProcessId", [0x36] = "GetProcessIdOfThread",
+    [0x37] = "GetThreadId", [0x38] = "GetResourceLimit", [0x39] = "GetResourceLimitLimitValues",
+    [0x3a] = "GetResourceLimitCurrentValues", [0x3b] = "GetThreadContext", [0x3c] = "Break",
+    [0x3d] = "OutputDebugString", [0x3e] = "ControlPerformanceCounter", [0x47] = "CreatePort",
+    [0x48] = "CreateSessionToPort", [0x49] = "CreateSession", [0x4a] = "AcceptSession", [0x4b] = "ReplyAndReceive1",
+    [0x4c] = "ReplyAndReceive2", [0x4d] = "ReplyAndReceive3", [0x4e] = "ReplyAndReceive4", [0x4f] = "ReplyAndReceive",
+    [0x50] = "BindInterrupt", [0x51] = "UnbindInterrupt", [0x52] = "InvalidateProcessDataCache",
+    [0x53] = "StoreProcessDataCache", [0x54] = "FlushProcessDataCache", [0x55] = "StartInterProcessDma",
+    [0x56] = "StopDma", [0x57] = "GetDmaState", [0x58] = "RestartDma", [0x59] = "SetGpuProt",
+    [0x5a] = "SetWifiEnabled", [0x60] = "DebugActiveProcess", [0x61] = "BreakDebugProcess",
+    [0x62] = "TerminateDebugProcess", [0x63] = "GetProcessDebugEvent", [0x64] = "ContinueDebugEvent",
+    [0x65] = "GetProcessList", [0x66] = "GetThreadList", [0x67] = "GetDebugThreadContext",
+    [0x68] = "SetDebugThreadContext", [0x69] = "QueryDebugProcessMemory", [0x6a] = "ReadProcessMemory",
+    [0x6b] = "WriteProcessMemory", [0x6c] = "SetHardwareBreakPoint", [0x6d] = "GetDebugThreadParam",
+    [0x70] = "ControlProcessMemory", [0x71] = "MapProcessMemory", [0x72] = "UnmapProcessMemory",
+    [0x73] = "CreateCodeSet", [0x74] = "RandomStub", [0x75] = "CreateProcess", [0x76] = "TerminateProcess",
+    [0x77] = "SetProcessResourceLimits", [0x78] = "CreateResourceLimit", [0x79] = "SetResourceLimitLimitValues",
+    [0x7a] = "AddCodeSegment", [0x7b] = "Backdoor", [0x7c] = "KernelSetState", [0x7d] = "QueryProcessMemory",
+    [0xff] = "Stop point",
+};
+
+const char *ctr_svc_name(uint32_t n) { return n < 256 ? g_names[n] : NULL; }
+
+typedef int svc_fn(rl_ctx *c, ctr_thread *t);
+
+static int64_t s64(uint32_t lo, uint32_t hi) { return (int64_t)((uint64_t)hi << 32 | lo); }
+
+static void out64(rl_ctx *c, uint64_t v)
+{
+    c->r[1] = (uint32_t)v;
+    c->r[2] = (uint32_t)(v >> 32);
+}
+
+/** @brief Stops the program: the report and the process's end. */
+static int stop(rl_ctx *c, const char *what)
+{
+    uint32_t code = rl_stop_code(c, "3ds", "%s", what);
+    ctr_process_exit(code);
+    return rl_pend_exit_process(c, code);
+}
+
+static int svc_control_memory(rl_ctx *c, ctr_thread *t)
+{
+    (void)t;
+    uint32_t out = 0;
+    c->r[0] = ctr_control_memory(c->r[0], c->r[1], c->r[2], c->r[3], c->r[4], &out);
+    c->r[1] = out;
+    return RL_OK;
+}
+
+static int svc_query_memory(rl_ctx *c, ctr_thread *t)
+{
+    (void)t;
+    uint32_t m[4];
+    c->r[0] = ctr_query_memory(c->r[2], m);
+    c->r[1] = m[0];
+    c->r[2] = m[1];
+    c->r[3] = m[2];
+    c->r[4] = m[3];
+    c->r[5] = 0;
+    return RL_OK;
+}
+
+static int svc_exit_process(rl_ctx *c, ctr_thread *t)
+{
+    (void)t;
+    rl_log(RL_LOG_INFO, "3ds", "svcExitProcess");
+    ctr_process_exit(0);
+    return rl_pend_exit_process(c, 0);
+}
+
+static int svc_create_thread(rl_ctx *c, ctr_thread *t)
+{
+    (void)t;
+    ctr_thread *n = NULL;
+    uint32_t r = ctr_thread_create(c->r[1], c->r[2], c->r[3] & ~7u, (int32_t)c->r[0], (int32_t)c->r[4], &n);
+    uint32_t h = 0;
+    if (r == CTR_OK)
+        r = ctr_handle_add(&n->o, &h);
+    if (r == CTR_OK && ctr_thread_start(n) != 0)
+        r = CTR_OUT_OF_MEMORY;
+    if (n)
+        ctr_obj_unref(&n->o);
+    c->r[0] = r;
+    c->r[1] = h;
+    return RL_OK;
+}
+
+static int svc_exit_thread(rl_ctx *c, ctr_thread *t)
+{
+    (void)t;
+    return rl_pend_exit_thread(c);
+}
+
+static int svc_sleep_thread(rl_ctx *c, ctr_thread *t)
+{
+    ctr_sleep(t, s64(c->r[0], c->r[1]));
+    return RL_OK;
+}
+
+static int svc_get_thread_priority(rl_ctx *c, ctr_thread *t)
+{
+    ctr_thread *x = ctr_handle_kind(t, c->r[1], CTR_K_THREAD);
+    c->r[0] = x ? CTR_OK : CTR_INVALID_HANDLE;
+    c->r[1] = x ? (uint32_t)x->prio : 0;
+    return RL_OK;
+}
+
+static int svc_set_thread_priority(rl_ctx *c, ctr_thread *t)
+{
+    ctr_thread *x = ctr_handle_kind(t, c->r[0], CTR_K_THREAD);
+    int32_t p = (int32_t)c->r[1];
+    if (!x)
+        c->r[0] = CTR_INVALID_HANDLE;
+    else if (p < 0 || p > 0x3F)
+        c->r[0] = CTR_OUT_OF_RANGE;
+    else {
+        x->prio = p;
+        ctr_thread *h = ctr_p.cores[x->core].holder;
+        if (x->state == CTR_TS_READY && h && h != t && p < h->prio)
+            rl_preempt_request(h->c);
+        c->r[0] = CTR_OK;
+    }
+    return RL_OK;
+}
+
+static int svc_processor(rl_ctx *c, ctr_thread *t)
+{
+    c->r[0] = (uint32_t)t->core;
+    return RL_OK;
+}
+
+static void limit_drop(ctr_obj *o)
+{
+    int i = o->kind == CTR_K_EVENT ? 3 : o->kind == CTR_K_MUTEX ? 4 : o->kind == CTR_K_SEMAPHORE ? 5
+            : o->kind == CTR_K_TIMER ? 6 : o->kind == CTR_K_ARBITER ? 8 : -1;
+    if (i >= 0 && ctr_p.current[i])
+        ctr_p.current[i]--;
+    if (o->kind == CTR_K_TIMER) {
+        for (uint32_t k = 0; k < ctr_p.timer_count; k++) {
+            if (ctr_p.timers[k] == (ctr_event *)o) {
+                ctr_p.timers[k] = ctr_p.timers[--ctr_p.timer_count];
+                break;
+            }
+        }
+    }
+}
+
+/** @brief A new object of kind counted against resource limit index i, in a handle; the handle in r1, the result in r0. */
+static void *new_counted(rl_ctx *c, ctr_kind kind, size_t size, int i)
+{
+    c->r[1] = 0;
+    if (ctr_p.current[i] >= ctr_p.limit[i]) {
+        c->r[0] = CTR_LIMIT;
+        return NULL;
+    }
+    ctr_obj *o = ctr_obj_new(kind, size);
+    if (!o) {
+        c->r[0] = CTR_OUT_OF_MEMORY;
+        return NULL;
+    }
+    ctr_p.current[i]++;
+    o->drop = limit_drop;
+    c->r[0] = ctr_handle_add(o, &c->r[1]);
+    ctr_obj_unref(o);
+    return c->r[0] == CTR_OK ? o : NULL;
+}
+
+static int svc_create_mutex(rl_ctx *c, ctr_thread *t)
+{
+    bool locked = c->r[1] != 0;
+    ctr_mutex *m = new_counted(c, CTR_K_MUTEX, sizeof *m, 4);
+    if (m && locked) {
+        m->owner = t;
+        m->count = 1;
+    }
+    return RL_OK;
+}
+
+static int svc_release_mutex(rl_ctx *c, ctr_thread *t)
+{
+    ctr_mutex *m = ctr_handle_kind(t, c->r[0], CTR_K_MUTEX);
+    if (!m)
+        c->r[0] = CTR_INVALID_HANDLE;
+    else if (m->owner != t)
+        c->r[0] = CTR_NOT_OWNER;
+    else {
+        if (--m->count == 0) {
+            m->owner = NULL;
+            ctr_obj_signaled(&m->o);
+        }
+        c->r[0] = CTR_OK;
+    }
+    return RL_OK;
+}
+
+static int svc_create_semaphore(rl_ctx *c, ctr_thread *t)
+{
+    (void)t;
+    int32_t initial = (int32_t)c->r[1], max = (int32_t)c->r[2];
+    if (initial < 0 || max < initial) {
+        c->r[0] = CTR_OUT_OF_RANGE;
+        c->r[1] = 0;
+        return RL_OK;
+    }
+    ctr_semaphore *s = new_counted(c, CTR_K_SEMAPHORE, sizeof *s, 5);
+    if (s) {
+        s->count = initial;
+        s->max = max;
+    }
+    return RL_OK;
+}
+
+static int svc_release_semaphore(rl_ctx *c, ctr_thread *t)
+{
+    ctr_semaphore *s = ctr_handle_kind(t, c->r[1], CTR_K_SEMAPHORE);
+    int32_t n = (int32_t)c->r[2];
+    if (!s) {
+        c->r[0] = CTR_INVALID_HANDLE;
+        return RL_OK;
+    }
+    if (n < 0 || (int64_t)s->count + n > s->max) {
+        c->r[0] = CTR_LIMIT;
+        return RL_OK;
+    }
+    c->r[1] = (uint32_t)s->count;
+    s->count += n;
+    ctr_obj_signaled(&s->o);
+    c->r[0] = CTR_OK;
+    return RL_OK;
+}
+
+static int create_event(rl_ctx *c, ctr_kind kind, int i)
+{
+    uint32_t reset = c->r[1];
+    if (reset > CTR_RESET_PULSE) {
+        c->r[0] = CTR_INVALID_ENUM;
+        c->r[1] = 0;
+        return RL_OK;
+    }
+    if (kind == CTR_K_TIMER && ctr_p.timer_count >= sizeof ctr_p.timers / sizeof ctr_p.timers[0]) {
+        c->r[0] = CTR_LIMIT;
+        c->r[1] = 0;
+        return RL_OK;
+    }
+    ctr_event *e = new_counted(c, kind, sizeof *e, i);
+    if (e) {
+        e->reset = reset;
+        if (kind == CTR_K_TIMER) {
+            ctr_p.timers[ctr_p.timer_count++] = e;
+            if (ctr_timers_start() != 0)
+                c->r[0] = CTR_OUT_OF_MEMORY;
+        }
+    }
+    return RL_OK;
+}
+
+static int svc_create_event(rl_ctx *c, ctr_thread *t)
+{
+    (void)t;
+    return create_event(c, CTR_K_EVENT, 3);
+}
+
+static int svc_signal_event(rl_ctx *c, ctr_thread *t)
+{
+    ctr_event *e = ctr_handle_kind(t, c->r[0], CTR_K_EVENT);
+    if (!e) {
+        c->r[0] = CTR_INVALID_HANDLE;
+        return RL_OK;
+    }
+    e->signaled = true;
+    ctr_obj_signaled(&e->o);
+    c->r[0] = CTR_OK;
+    return RL_OK;
+}
+
+static int svc_clear_event(rl_ctx *c, ctr_thread *t)
+{
+    ctr_event *e = ctr_handle_kind(t, c->r[0], CTR_K_EVENT);
+    if (e)
+        e->signaled = false;
+    c->r[0] = e ? CTR_OK : CTR_INVALID_HANDLE;
+    return RL_OK;
+}
+
+static int svc_create_timer(rl_ctx *c, ctr_thread *t)
+{
+    (void)t;
+    return create_event(c, CTR_K_TIMER, 6);
+}
+
+static int svc_set_timer(rl_ctx *c, ctr_thread *t)
+{
+    ctr_event *e = ctr_handle_kind(t, c->r[0], CTR_K_TIMER);
+    int64_t initial = s64(c->r[2], c->r[3]), interval = s64(c->r[1], c->r[4]);
+    if (!e) {
+        c->r[0] = CTR_INVALID_HANDLE;
+        return RL_OK;
+    }
+    if (initial < 0 || interval < 0) {
+        c->r[0] = CTR_OUT_OF_RANGE;
+        return RL_OK;
+    }
+    e->due = rl_clock_ns() + (uint64_t)initial;
+    if (!e->due)
+        e->due = 1;
+    e->period = (uint64_t)interval;
+    ctr_timers_kick();
+    c->r[0] = CTR_OK;
+    return RL_OK;
+}
+
+static int svc_cancel_timer(rl_ctx *c, ctr_thread *t)
+{
+    ctr_event *e = ctr_handle_kind(t, c->r[0], CTR_K_TIMER);
+    if (e)
+        e->due = 0;
+    c->r[0] = e ? CTR_OK : CTR_INVALID_HANDLE;
+    return RL_OK;
+}
+
+static int svc_clear_timer(rl_ctx *c, ctr_thread *t)
+{
+    ctr_event *e = ctr_handle_kind(t, c->r[0], CTR_K_TIMER);
+    if (e)
+        e->signaled = false;
+    c->r[0] = e ? CTR_OK : CTR_INVALID_HANDLE;
+    return RL_OK;
+}
+
+static int svc_create_memory_block(rl_ctx *c, ctr_thread *t)
+{
+    (void)t;
+    uint32_t h = 0;
+    c->r[0] = ctr_memblock_create(c->r[1], c->r[2], c->r[3], c->r[0], &h);
+    c->r[1] = h;
+    return RL_OK;
+}
+
+static int svc_map_memory_block(rl_ctx *c, ctr_thread *t)
+{
+    ctr_memblock *b = ctr_handle_kind(t, c->r[0], CTR_K_MEMBLOCK);
+    c->r[0] = b ? ctr_memblock_map(b, c->r[1], c->r[2]) : CTR_INVALID_HANDLE;
+    return RL_OK;
+}
+
+static int svc_unmap_memory_block(rl_ctx *c, ctr_thread *t)
+{
+    ctr_memblock *b = ctr_handle_kind(t, c->r[0], CTR_K_MEMBLOCK);
+    c->r[0] = b ? ctr_memblock_unmap(b, c->r[1]) : CTR_INVALID_HANDLE;
+    return RL_OK;
+}
+
+static int svc_create_arbiter(rl_ctx *c, ctr_thread *t)
+{
+    (void)t;
+    new_counted(c, CTR_K_ARBITER, sizeof(ctr_obj), 8);
+    return RL_OK;
+}
+
+enum { ARB_SIGNAL, ARB_WAIT_LT, ARB_DEC_WAIT_LT, ARB_WAIT_LT_TIMEOUT, ARB_DEC_WAIT_LT_TIMEOUT };
+
+static int svc_arbitrate(rl_ctx *c, ctr_thread *t)
+{
+    ctr_obj *a = ctr_handle_kind(t, c->r[0], CTR_K_ARBITER);
+    uint32_t addr = c->r[1], type = c->r[2];
+    int32_t value = (int32_t)c->r[3];
+    if (!a) {
+        c->r[0] = CTR_INVALID_HANDLE;
+        return RL_OK;
+    }
+    if (type > ARB_DEC_WAIT_LT_TIMEOUT) {
+        c->r[0] = CTR_INVALID_ENUM;
+        return RL_OK;
+    }
+    if (addr & 3u || !ctr_mem_ok(addr, 4, type == ARB_DEC_WAIT_LT || type == ARB_DEC_WAIT_LT_TIMEOUT)) {
+        c->r[0] = CTR_INVALID_ADDRESS;
+        return RL_OK;
+    }
+    if (type == ARB_SIGNAL) {
+        for (int32_t n = 0; value < 0 || n < value; n++) {
+            ctr_thread *best = NULL;
+            for (ctr_thread *x = ctr_p.threads; x; x = x->next)
+                if (x->state == CTR_TS_WAITING && !x->wdone && x->warb == a && x->waddr == addr &&
+                    (!best || x->prio < best->prio || (x->prio == best->prio && x->seq < best->seq)))
+                    best = x;
+            if (!best)
+                break;
+            ctr_wake(best, CTR_OK, 0);
+        }
+        c->r[0] = CTR_OK;
+        return RL_OK;
+    }
+    int32_t v = (int32_t)ctr_read32(addr);
+    if (v >= value) {
+        c->r[0] = CTR_OK;
+        return RL_OK;
+    }
+    if (type == ARB_DEC_WAIT_LT || type == ARB_DEC_WAIT_LT_TIMEOUT)
+        ctr_write32(addr, (uint32_t)(v - 1));
+    bool timed = type == ARB_WAIT_LT_TIMEOUT || type == ARB_DEC_WAIT_LT_TIMEOUT;
+    int64_t ns = timed ? s64(c->r[4], c->r[5]) : -1;
+    if (timed && ns == 0) {
+        c->r[0] = CTR_TIMEOUT;
+        return RL_OK;
+    }
+    t->wn = 0;
+    t->warb = a;
+    t->waddr = addr;
+    t->wdone = false;
+    ctr_obj_ref(a);
+    ctr_block(t, ctr_deadline(ns));
+    ctr_obj_unref(a);
+    c->r[0] = t->wresult;
+    return RL_OK;
+}
+
+static int svc_close_handle(rl_ctx *c, ctr_thread *t)
+{
+    (void)t;
+    c->r[0] = ctr_handle_close(c->r[0]);
+    return RL_OK;
+}
+
+/** @brief Waits on the objects of handles hs; the result in *res and the index of the ready one in *index. */
+static void wait_on(ctr_thread *t, const uint32_t *hs, int32_t n, bool all, int64_t ns, uint32_t *res, int32_t *index)
+{
+    *index = -1;
+    if (n < 0 || n > CTR_WAIT_MAX) {
+        *res = CTR_OUT_OF_RANGE;
+        return;
+    }
+    for (int32_t i = 0; i < n; i++) {
+        ctr_obj *o = ctr_handle_get(t, hs[i]);
+        if (!o) {
+            *res = CTR_INVALID_HANDLE;
+            return;
+        }
+        t->wobj[i] = o;
+    }
+    t->wn = n;
+    t->wall = all;
+    bool any = false, every = true;
+    int32_t first = -1;
+    for (int32_t i = 0; i < n; i++) {
+        bool r = ctr_obj_ready(t->wobj[i], t);
+        every = every && r;
+        if (r && first < 0)
+            first = i;
+        any = any || r;
+    }
+    if (n && all && every) {
+        for (int32_t i = 0; i < n; i++)
+            ctr_obj_acquire(t->wobj[i], t);
+        t->wn = 0;
+        *res = CTR_OK;
+        *index = 0;
+        return;
+    }
+    if (n && !all && any) {
+        ctr_obj_acquire(t->wobj[first], t);
+        t->wn = 0;
+        *res = CTR_OK;
+        *index = first;
+        return;
+    }
+    if (ns == 0) {
+        t->wn = 0;
+        *res = CTR_TIMEOUT;
+        return;
+    }
+    for (int32_t i = 0; i < n; i++)
+        ctr_obj_ref(t->wobj[i]);
+    ctr_obj *held[CTR_WAIT_MAX];
+    memcpy(held, t->wobj, (size_t)n * sizeof held[0]);
+    t->wdone = false;
+    t->warb = NULL;
+    ctr_block(t, ctr_deadline(ns));
+    for (int32_t i = 0; i < n; i++)
+        ctr_obj_unref(held[i]);
+    *res = t->wresult;
+    *index = t->windex;
+}
+
+static int svc_wait1(rl_ctx *c, ctr_thread *t)
+{
+    uint32_t h = c->r[0], res;
+    int32_t index;
+    wait_on(t, &h, 1, false, s64(c->r[2], c->r[3]), &res, &index);
+    c->r[0] = res;
+    return RL_OK;
+}
+
+static int svc_wait_n(rl_ctx *c, ctr_thread *t)
+{
+    int32_t n = (int32_t)c->r[2];
+    uint32_t hs[CTR_WAIT_MAX];
+    if (n < 0 || n > CTR_WAIT_MAX) {
+        c->r[0] = CTR_OUT_OF_RANGE;
+        return RL_OK;
+    }
+    if (!ctr_read(c->r[1], hs, (uint32_t)n * 4u)) {
+        c->r[0] = CTR_INVALID_ADDRESS;
+        return RL_OK;
+    }
+    for (int32_t i = 0; i < n; i++)
+        hs[i] = rl_guest_order32(hs[i]);
+    uint32_t res;
+    int32_t index;
+    wait_on(t, hs, n, c->r[3] != 0, s64(c->r[0], c->r[4]), &res, &index);
+    c->r[0] = res;
+    c->r[1] = (uint32_t)index;
+    return RL_OK;
+}
+
+static int svc_duplicate(rl_ctx *c, ctr_thread *t)
+{
+    ctr_obj *o = ctr_handle_get(t, c->r[1]);
+    uint32_t h = 0;
+    c->r[0] = o ? ctr_handle_add(o, &h) : CTR_INVALID_HANDLE;
+    c->r[1] = h;
+    return RL_OK;
+}
+
+static int svc_tick(rl_ctx *c, ctr_thread *t)
+{
+    (void)t;
+    uint64_t v = ctr_ticks();
+    c->r[0] = (uint32_t)v;
+    c->r[1] = (uint32_t)(v >> 32);
+    return RL_OK;
+}
+
+static int svc_handle_info(rl_ctx *c, ctr_thread *t)
+{
+    ctr_obj *o = ctr_handle_get(t, c->r[1]);
+    uint32_t type = c->r[2];
+    if (!o) {
+        c->r[0] = CTR_INVALID_HANDLE;
+        return RL_OK;
+    }
+    if (type == 1) {
+        c->r[0] = CTR_OK;
+        out64(c, o->refs);
+        return RL_OK;
+    }
+    char what[96];
+    snprintf(what, sizeof what, "svcGetHandleInfo type %u on a %s is not implemented", type, ctr_kind_name(o->kind));
+    return stop(c, what);
+}
+
+static int svc_system_info(rl_ctx *c, ctr_thread *t)
+{
+    (void)t;
+    uint32_t type = c->r[1], param = c->r[2];
+    if (type >= 0x10000) {
+        c->r[0] = CTR_INVALID_ENUM;
+        return RL_OK;
+    }
+    if (type == 0) {
+        c->r[0] = CTR_OK;
+        out64(c, param == 0 || param == 1 ? ctr_p.committed : 0);
+        return RL_OK;
+    }
+    if (type == 26) {
+        c->r[0] = CTR_OK;
+        out64(c, 5);
+        return RL_OK;
+    }
+    char what[80];
+    snprintf(what, sizeof what, "svcGetSystemInfo type %u (param %u) is not implemented", type, param);
+    return stop(c, what);
+}
+
+static int svc_process_info(rl_ctx *c, ctr_thread *t)
+{
+    uint32_t type = c->r[2];
+    if (!ctr_handle_kind(t, c->r[1], CTR_K_PROCESS)) {
+        c->r[0] = CTR_INVALID_HANDLE;
+        return RL_OK;
+    }
+    if (type >= 0x10000) {
+        c->r[0] = CTR_INVALID_ENUM;
+        return RL_OK;
+    }
+    if (type == 0 || type == 2) {
+        c->r[0] = CTR_OK;
+        out64(c, ctr_p.committed);
+        return RL_OK;
+    }
+    if (type == 20) {
+        c->r[0] = CTR_OK;
+        out64(c, 0x20000000u - CTR_LINEAR_BASE);
+        return RL_OK;
+    }
+    char what[64];
+    snprintf(what, sizeof what, "svcGetProcessInfo type %u is not implemented", type);
+    return stop(c, what);
+}
+
+static int svc_thread_info(rl_ctx *c, ctr_thread *t)
+{
+    (void)t;
+    char what[64];
+    snprintf(what, sizeof what, "svcGetThreadInfo type %u is not implemented", c->r[2]);
+    return stop(c, what);
+}
+
+static int svc_connect(rl_ctx *c, ctr_thread *t)
+{
+    (void)t;
+    char name[13] = { 0 };
+    for (uint32_t i = 0; i < 12; i++) {
+        uint8_t b = 0;
+        if (!ctr_read(c->r[1] + i, &b, 1)) {
+            c->r[0] = CTR_INVALID_ADDRESS;
+            return RL_OK;
+        }
+        name[i] = (char)b;
+        if (!b)
+            break;
+    }
+    if (strcmp(name, "srv:") != 0) {
+        char what[64];
+        snprintf(what, sizeof what, "svcConnectToPort \"%s\": the port is not implemented", name);
+        return stop(c, what);
+    }
+    ctr_session *s = ctr_session_new(&ctr_srv_port);
+    uint32_t h = 0;
+    c->r[0] = s ? ctr_handle_add(&s->o, &h) : CTR_OUT_OF_MEMORY;
+    c->r[1] = h;
+    if (s)
+        ctr_obj_unref(&s->o);
+    return RL_OK;
+}
+
+static int svc_send_sync(rl_ctx *c, ctr_thread *t)
+{
+    ctr_session *s = ctr_handle_kind(t, c->r[0], CTR_K_SESSION);
+    if (!s) {
+        c->r[0] = CTR_INVALID_HANDLE;
+        return RL_OK;
+    }
+    uint32_t res = CTR_OK;
+    int r = ctr_ipc_request(c, t, s, &res);
+    if (r == RL_OK)
+        c->r[0] = res;
+    return r;
+}
+
+static int svc_process_id(rl_ctx *c, ctr_thread *t)
+{
+    bool ok = ctr_handle_kind(t, c->r[1], CTR_K_PROCESS) != NULL;
+    c->r[0] = ok ? CTR_OK : CTR_INVALID_HANDLE;
+    c->r[1] = ok ? ctr_p.pid : 0;
+    return RL_OK;
+}
+
+static int svc_process_id_of_thread(rl_ctx *c, ctr_thread *t)
+{
+    bool ok = ctr_handle_kind(t, c->r[1], CTR_K_THREAD) != NULL;
+    c->r[0] = ok ? CTR_OK : CTR_INVALID_HANDLE;
+    c->r[1] = ok ? ctr_p.pid : 0;
+    return RL_OK;
+}
+
+static int svc_thread_id(rl_ctx *c, ctr_thread *t)
+{
+    ctr_thread *x = ctr_handle_kind(t, c->r[1], CTR_K_THREAD);
+    c->r[0] = x ? CTR_OK : CTR_INVALID_HANDLE;
+    c->r[1] = x ? x->id : 0;
+    return RL_OK;
+}
+
+static int svc_resource_limit(rl_ctx *c, ctr_thread *t)
+{
+    uint32_t h = 0;
+    c->r[0] = ctr_handle_kind(t, c->r[1], CTR_K_PROCESS) ? ctr_handle_add(&ctr_p.reslimit, &h) : CTR_INVALID_HANDLE;
+    c->r[1] = h;
+    return RL_OK;
+}
+
+static int limit_values(rl_ctx *c, ctr_thread *t, bool current)
+{
+    if (!ctr_handle_kind(t, c->r[1], CTR_K_RESLIMIT)) {
+        c->r[0] = CTR_INVALID_HANDLE;
+        return RL_OK;
+    }
+    uint32_t values = c->r[0], names = c->r[2];
+    int32_t n = (int32_t)c->r[3];
+    for (int32_t i = 0; i < n; i++) {
+        uint32_t k = ctr_read32(names + 4u * (uint32_t)i);
+        if (k >= CTR_RL_COUNT) {
+            c->r[0] = CTR_INVALID_ENUM;
+            return RL_OK;
+        }
+        uint64_t v = current ? (k == 1 ? ctr_p.committed : ctr_p.current[k]) : ctr_p.limit[k];
+        ctr_write32(values + 8u * (uint32_t)i, (uint32_t)v);
+        ctr_write32(values + 8u * (uint32_t)i + 4u, (uint32_t)(v >> 32));
+    }
+    c->r[0] = CTR_OK;
+    return RL_OK;
+}
+
+static int svc_limit_values(rl_ctx *c, ctr_thread *t) { return limit_values(c, t, false); }
+static int svc_current_values(rl_ctx *c, ctr_thread *t) { return limit_values(c, t, true); }
+
+static int svc_break(rl_ctx *c, ctr_thread *t)
+{
+    static const char *const reasons[] = { "panic", "assert", "user" };
+    uint32_t r = c->r[0];
+    char what[96];
+    snprintf(what, sizeof what, "svcBreak (%s, reason %u) in thread %u", r < 3 ? reasons[r] : "unknown", r, t->id);
+    return stop(c, what);
+}
+
+static int svc_debug_string(rl_ctx *c, ctr_thread *t)
+{
+    (void)t;
+    uint32_t len = c->r[1];
+    char buf[4097];
+    if (len > 4096)
+        len = 4096;
+    if (!ctr_read(c->r[0], buf, len)) {
+        c->r[0] = CTR_INVALID_ADDRESS;
+        return RL_OK;
+    }
+    buf[len] = 0;
+    if (ctr_p.debug_out)
+        ctr_p.debug_out(buf, len);
+    while (len && (buf[len - 1] == '\n' || buf[len - 1] == '\r'))
+        buf[--len] = 0;
+    rl_log(RL_LOG_INFO, "3ds debug", "%s", buf);
+    c->r[0] = CTR_OK;
+    return RL_OK;
+}
+
+static int svc_cache(rl_ctx *c, ctr_thread *t)
+{
+    c->r[0] = ctr_handle_kind(t, c->r[0], CTR_K_PROCESS) ? CTR_OK : CTR_INVALID_HANDLE;
+    return RL_OK;
+}
+
+static svc_fn *const g_svcs[256] = {
+    [0x01] = svc_control_memory,
+    [0x02] = svc_query_memory,
+    [0x03] = svc_exit_process,
+    [0x08] = svc_create_thread,
+    [0x09] = svc_exit_thread,
+    [0x0a] = svc_sleep_thread,
+    [0x0b] = svc_get_thread_priority,
+    [0x0c] = svc_set_thread_priority,
+    [0x11] = svc_processor,
+    [0x13] = svc_create_mutex,
+    [0x14] = svc_release_mutex,
+    [0x15] = svc_create_semaphore,
+    [0x16] = svc_release_semaphore,
+    [0x17] = svc_create_event,
+    [0x18] = svc_signal_event,
+    [0x19] = svc_clear_event,
+    [0x1a] = svc_create_timer,
+    [0x1b] = svc_set_timer,
+    [0x1c] = svc_cancel_timer,
+    [0x1d] = svc_clear_timer,
+    [0x1e] = svc_create_memory_block,
+    [0x1f] = svc_map_memory_block,
+    [0x20] = svc_unmap_memory_block,
+    [0x21] = svc_create_arbiter,
+    [0x22] = svc_arbitrate,
+    [0x23] = svc_close_handle,
+    [0x24] = svc_wait1,
+    [0x25] = svc_wait_n,
+    [0x27] = svc_duplicate,
+    [0x28] = svc_tick,
+    [0x29] = svc_handle_info,
+    [0x2a] = svc_system_info,
+    [0x2b] = svc_process_info,
+    [0x2c] = svc_thread_info,
+    [0x2d] = svc_connect,
+    [0x32] = svc_send_sync,
+    [0x35] = svc_process_id,
+    [0x36] = svc_process_id_of_thread,
+    [0x37] = svc_thread_id,
+    [0x38] = svc_resource_limit,
+    [0x39] = svc_limit_values,
+    [0x3a] = svc_current_values,
+    [0x3c] = svc_break,
+    [0x3d] = svc_debug_string,
+    [0x52] = svc_cache,
+    [0x53] = svc_cache,
+    [0x54] = svc_cache,
+};
+
+int rl_3ds_svc(rl_ctx *c, uint8_t *mem, uint32_t code)
+{
+    (void)mem;
+    uint32_t n = code & 0xFFu;
+    ctr_lock();
+    ctr_thread *t = ctr_self(c);
+    if (ctr_p.exiting || !t)
+        ctr_park();
+    svc_fn *fn = g_svcs[n];
+    int r;
+    if (!fn) {
+        const char *name = g_names[n];
+        char what[96];
+        snprintf(what, sizeof what, "svc 0x%02X (%s) is not implemented", n, name ? name : "no such SVC");
+        r = stop(c, what);
+    } else {
+        r = fn(c, t);
+        if (r == RL_OK)
+            ctr_resched_point(t);
+    }
+    ctr_unlock();
+    return r;
+}

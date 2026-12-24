@@ -1,0 +1,367 @@
+/**
+ * @file mem.c
+ * @brief The process's address space as host mappings: the loaded code set,
+ * the main thread's stack, the heap and the linear heap svcControlMemory
+ * allocates, config memory and the shared page, the TLS pages, and memory
+ * blocks. Every page is host data: the code set's text is readable (literal
+ * pools) but never host-executable, since code is lifted.
+ *
+ * The map follows 3dbrew's Memory layout for an application on kernel 11.x:
+ * code at 0x00100000, heap from 0x08000000, the main stack ending at
+ * 0x10000000, shared memory blocks from 0x10000000, the linear heap from
+ * 0x14000000, config memory at 0x1FF80000, the shared page at 0x1FF81000 and
+ * thread-local storage from 0x1FF82000 in 0x200-byte slots.
+ */
+#include "ctr.h"
+
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+/** @brief Kernel and firmware version reported in config memory: 2.57.0 (system 11.17). */
+#define KERNEL_VERSION 0x02390000u
+/** @brief Memory region sizes of application memory type 0 (Old 3DS, 64 MiB for the application). */
+#define APP_MEMORY 0x04000000u
+#define SYS_MEMORY 0x02C00000u
+#define BASE_MEMORY 0x01400000u
+/** @brief Milliseconds from 1900-01-01 to 1970-01-01. */
+#define MS_1900_TO_1970 2208988800000ull
+
+static uint32_t vm_perm(uint32_t p)
+{
+    uint32_t r = 0;
+    if (p & CTR_PERM_R)
+        r |= RL_VM_R;
+    if (p & CTR_PERM_W)
+        r |= RL_VM_RW;
+    if (p & CTR_PERM_X)
+        r |= RL_VM_X | RL_VM_R;
+    return r;
+}
+
+static uint32_t page_up(uint32_t v) { return (v + CTR_PAGE - 1u) & ~(CTR_PAGE - 1u); }
+
+static int map(uint32_t addr, uint32_t size, uint32_t state, uint32_t perm)
+{
+    return rl_vm_set(&ctr_p.vm, addr, size, vm_perm(perm), ctr_tag(state, perm), RL_VM_FRESH);
+}
+
+static void kput32(uint32_t addr, uint32_t v)
+{
+    uint32_t le = rl_guest_order32(v);
+    rl_vm_kernel_write(&ctr_p.vm, addr, &le, 4);
+}
+
+static void kput64(uint32_t addr, uint64_t v)
+{
+    kput32(addr, (uint32_t)v);
+    kput32(addr + 4u, (uint32_t)(v >> 32));
+}
+
+static void config_memory(void)
+{
+    uint32_t a = CTR_CONFIG_MEM;
+    kput32(a + 0x00, KERNEL_VERSION);
+    kput32(a + 0x10, 2u);
+    uint8_t env[2] = { 1u, 0u };
+    rl_vm_kernel_write(&ctr_p.vm, a + 0x14, env, sizeof env);
+    kput32(a + 0x18, 0x0000F297u);
+    kput32(a + 0x30, 0u);
+    kput32(a + 0x40, APP_MEMORY);
+    kput32(a + 0x44, SYS_MEMORY);
+    kput32(a + 0x48, BASE_MEMORY);
+    kput32(a + 0x60, KERNEL_VERSION);
+    kput32(a + 0x64, 2u);
+    kput32(a + 0x68, 0x0000F297u);
+}
+
+void ctr_shared_page_update(void)
+{
+    struct timespec ts;
+    timespec_get(&ts, TIME_UTC);
+    uint64_t ms = (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u + MS_1900_TO_1970;
+    uint64_t tick = ctr_ticks();
+    for (uint32_t i = 0; i < 2; i++) {
+        uint32_t r = CTR_SHARED_PAGE + 0x20u + 0x20u * i;
+        kput64(r + 0x00, ms);
+        kput64(r + 0x08, tick);
+        kput64(r + 0x10, CTR_TICK_HZ);
+        kput64(r + 0x18, 0);
+    }
+}
+
+static void shared_page(void)
+{
+    uint32_t a = CTR_SHARED_PAGE;
+    kput32(a + 0x00, 0u);
+    uint8_t hw[2] = { 1u, 0u };
+    rl_vm_kernel_write(&ctr_p.vm, a + 0x04, hw, sizeof hw);
+    ctr_shared_page_update();
+    uint8_t mac[6] = { 0x40, 0xD2, 0x8A, 0x00, 0x00, 0x01 };
+    rl_vm_kernel_write(&ctr_p.vm, a + 0x60, mac, sizeof mac);
+    uint8_t battery[3] = { 0u, 1u, 0u };
+    rl_vm_kernel_write(&ctr_p.vm, a + 0x84, battery, sizeof battery);
+}
+
+int ctr_mem_init(const ctr_segment *segs, uint32_t count, uint32_t stack_size)
+{
+    if (rl_vm_init(&ctr_p.vm, 32, 0) != 0)
+        return -1;
+    ctr_p.vm_ready = true;
+    for (uint32_t i = 0; i < count; i++) {
+        const ctr_segment *s = &segs[i];
+        uint32_t size = page_up(s->size);
+        if (!size)
+            continue;
+        uint32_t state = s->perm & CTR_PERM_X ? CTR_MS_CODE : CTR_MS_PRIVATE;
+        if (map(s->addr, size, state, s->perm | CTR_PERM_W) != 0)
+            return -1;
+        if (s->len)
+            rl_vm_kernel_write(&ctr_p.vm, s->addr, s->bytes, s->len);
+        if (!(s->perm & CTR_PERM_W) &&
+            rl_vm_set(&ctr_p.vm, s->addr, size, vm_perm(s->perm), ctr_tag(state, s->perm), RL_VM_KEEP) != 0)
+            return -1;
+        ctr_p.committed += size;
+    }
+    stack_size = page_up(stack_size ? stack_size : 0x4000u);
+    if (map(CTR_STACK_TOP - stack_size, stack_size, CTR_MS_PRIVATE, CTR_PERM_R | CTR_PERM_W) != 0)
+        return -1;
+    ctr_p.committed += stack_size;
+    if (map(CTR_CONFIG_MEM, CTR_PAGE, CTR_MS_SHARED, CTR_PERM_R) != 0 ||
+        map(CTR_SHARED_PAGE, CTR_PAGE, CTR_MS_SHARED, CTR_PERM_R | CTR_PERM_W) != 0)
+        return -1;
+    config_memory();
+    shared_page();
+    ctr_p.linear_next = CTR_LINEAR_BASE;
+    return 0;
+}
+
+void ctr_mem_fini(void)
+{
+    if (ctr_p.vm_ready)
+        rl_vm_destroy(&ctr_p.vm);
+    ctr_p.vm_ready = false;
+}
+
+int ctr_tls_map(uint32_t tls)
+{
+    uint32_t page = tls & ~(CTR_PAGE - 1u);
+    rl_vm_block b = rl_vm_query(&ctr_p.vm, page);
+    if (b.perm & RL_VM_W)
+        return 0;
+    return map(page, CTR_PAGE, CTR_MS_LOCKED, CTR_PERM_R | CTR_PERM_W);
+}
+
+bool ctr_mem_ok(uint32_t addr, uint32_t size, bool write)
+{
+    uint64_t end = (uint64_t)addr + size;
+    uint64_t a = addr & ~(uint64_t)(CTR_PAGE - 1u);
+    if (!size)
+        return true;
+    while (a < end) {
+        rl_vm_block b = rl_vm_query(&ctr_p.vm, a);
+        if (!(b.perm & RL_VM_R) || (write && !(b.perm & RL_VM_W)))
+            return false;
+        a = b.addr + b.size;
+    }
+    return true;
+}
+
+bool ctr_read(uint32_t addr, void *dst, uint32_t size)
+{
+    if (!ctr_mem_ok(addr, size, false))
+        return false;
+    rl_vm_kernel_read(&ctr_p.vm, dst, addr, size);
+    return true;
+}
+
+bool ctr_write(uint32_t addr, const void *src, uint32_t size)
+{
+    if (!ctr_mem_ok(addr, size, true))
+        return false;
+    rl_vm_kernel_write(&ctr_p.vm, addr, src, size);
+    return true;
+}
+
+uint32_t ctr_read32(uint32_t addr)
+{
+    uint32_t v = 0;
+    ctr_read(addr, &v, 4);
+    return rl_guest_order32(v);
+}
+
+void ctr_write32(uint32_t addr, uint32_t v)
+{
+    uint32_t le = rl_guest_order32(v);
+    ctr_write(addr, &le, 4);
+}
+
+/** @brief Whether every page of [addr, addr + size) has state. */
+static bool all_state(uint32_t addr, uint32_t size, uint32_t state)
+{
+    uint64_t end = (uint64_t)addr + size;
+    uint64_t a = addr;
+    while (a < end) {
+        rl_vm_block b = rl_vm_query(&ctr_p.vm, a);
+        if ((b.tag & 0xFFu) != state)
+            return false;
+        a = b.addr + b.size;
+    }
+    return true;
+}
+
+enum { OP_FREE = 1, OP_RESERVE = 2, OP_COMMIT = 3, OP_MAP = 4, OP_UNMAP = 5, OP_PROTECT = 6, OP_LINEAR = 0x10000 };
+
+static uint32_t alloc_linear(uint32_t size, uint32_t perm, uint32_t *out)
+{
+    if (ctr_p.linear_next + (uint64_t)size > CTR_LINEAR_END)
+        return CTR_OUT_OF_MEMORY;
+    uint32_t a = ctr_p.linear_next;
+    if (map(a, size, CTR_MS_CONTINUOUS, perm) != 0)
+        return CTR_OUT_OF_MEMORY;
+    ctr_p.linear_next += size;
+    ctr_p.committed += size;
+    *out = a;
+    return CTR_OK;
+}
+
+uint32_t ctr_control_memory(uint32_t op, uint32_t addr0, uint32_t addr1, uint32_t size, uint32_t perm, uint32_t *out)
+{
+    (void)addr1;
+    *out = 0;
+    if ((addr0 | size) & (CTR_PAGE - 1u))
+        return (addr0 & (CTR_PAGE - 1u)) ? CTR_INVALID_ADDRESS : CTR_INVALID_SIZE;
+    perm &= CTR_PERM_R | CTR_PERM_W;
+    uint32_t kind = op & 0xFFu;
+    bool linear = (op & OP_LINEAR) != 0;
+    if (kind == OP_COMMIT && linear) {
+        if (ctr_p.committed + size > ctr_p.limit[1])
+            return CTR_OUT_OF_MEMORY;
+        if (addr0 == 0)
+            return alloc_linear(size, perm, out);
+        if (addr0 < CTR_LINEAR_BASE || addr0 + (uint64_t)size > CTR_LINEAR_END ||
+            !all_state(addr0, size, CTR_MS_FREE))
+            return CTR_INVALID_ADDRESS;
+        if (map(addr0, size, CTR_MS_CONTINUOUS, perm) != 0)
+            return CTR_OUT_OF_MEMORY;
+        ctr_p.committed += size;
+        if (addr0 + size > ctr_p.linear_next)
+            ctr_p.linear_next = addr0 + size;
+        *out = addr0;
+        return CTR_OK;
+    }
+    if (kind == OP_COMMIT) {
+        if (addr0 < CTR_HEAP_BASE || addr0 + (uint64_t)size > CTR_HEAP_END)
+            return CTR_INVALID_ADDRESS;
+        if (!all_state(addr0, size, CTR_MS_FREE))
+            return CTR_INVALID_ADDRESS;
+        if (ctr_p.committed + size > ctr_p.limit[1])
+            return CTR_OUT_OF_MEMORY;
+        if (map(addr0, size, CTR_MS_PRIVATE, perm) != 0)
+            return CTR_OUT_OF_MEMORY;
+        ctr_p.committed += size;
+        *out = addr0;
+        return CTR_OK;
+    }
+    if (kind == OP_FREE) {
+        bool heap = addr0 >= CTR_HEAP_BASE && addr0 + (uint64_t)size <= CTR_HEAP_END && all_state(addr0, size, CTR_MS_PRIVATE);
+        bool lin = addr0 >= CTR_LINEAR_BASE && addr0 + (uint64_t)size <= CTR_LINEAR_END &&
+                   all_state(addr0, size, CTR_MS_CONTINUOUS);
+        if (!heap && !lin)
+            return CTR_INVALID_ADDRESS;
+        if (rl_vm_set(&ctr_p.vm, addr0, size, RL_VM_NONE, ctr_tag(CTR_MS_FREE, 0), RL_VM_DISCARD) != 0)
+            return CTR_INVALID_ADDRESS;
+        ctr_p.committed -= size;
+        *out = addr0;
+        return CTR_OK;
+    }
+    if (kind == OP_PROTECT) {
+        rl_vm_block b = rl_vm_query(&ctr_p.vm, addr0);
+        uint32_t state = (uint32_t)(b.tag & 0xFFu);
+        if (state != CTR_MS_PRIVATE && state != CTR_MS_CONTINUOUS && state != CTR_MS_ALIAS)
+            return CTR_INVALID_ADDRESS;
+        if (!all_state(addr0, size, state) ||
+            rl_vm_set(&ctr_p.vm, addr0, size, vm_perm(perm), ctr_tag(state, perm), RL_VM_KEEP) != 0)
+            return CTR_INVALID_ADDRESS;
+        *out = addr0;
+        return CTR_OK;
+    }
+    return CTR_INVALID_COMBINATION;
+}
+
+uint32_t ctr_query_memory(uint32_t addr, uint32_t out[4])
+{
+    rl_vm_block b = rl_vm_query(&ctr_p.vm, addr);
+    out[0] = (uint32_t)b.addr;
+    out[1] = (uint32_t)b.size;
+    out[2] = (uint32_t)(b.tag >> 8) & 7u;
+    out[3] = (uint32_t)(b.tag & 0xFFu);
+    return CTR_OK;
+}
+
+static void memblock_drop(ctr_obj *o)
+{
+    ctr_memblock *b = (ctr_memblock *)o;
+    if (b->has_shm)
+        rl_shm_destroy(&b->shm);
+}
+
+uint32_t ctr_memblock_create(uint32_t addr, uint32_t size, uint32_t my_perm, uint32_t other_perm, uint32_t *out)
+{
+    if ((addr | size) & (CTR_PAGE - 1u) || !size)
+        return addr & (CTR_PAGE - 1u) ? CTR_INVALID_ADDRESS : CTR_INVALID_SIZE;
+    if (addr && !ctr_mem_ok(addr, size, false))
+        return CTR_INVALID_ADDRESS;
+    ctr_memblock *b = ctr_obj_new(CTR_K_MEMBLOCK, sizeof *b);
+    if (!b)
+        return CTR_OUT_OF_MEMORY;
+    b->o.drop = memblock_drop;
+    b->addr = addr;
+    b->size = size;
+    b->my_perm = my_perm;
+    b->other_perm = other_perm;
+    if (!addr) {
+        if (rl_shm_create(&b->shm, size) != 0) {
+            ctr_obj_unref(&b->o);
+            return CTR_OUT_OF_MEMORY;
+        }
+        b->has_shm = true;
+    }
+    uint32_t r = ctr_handle_add(&b->o, out);
+    ctr_obj_unref(&b->o);
+    return r;
+}
+
+uint32_t ctr_memblock_map(ctr_memblock *b, uint32_t addr, uint32_t perm)
+{
+    if (addr & (CTR_PAGE - 1u))
+        return CTR_INVALID_ADDRESS;
+    if (!b->has_shm) {
+        if (addr == b->addr)
+            return CTR_OK;
+        return CTR_INVALID_COMBINATION;
+    }
+    if (b->mapped)
+        return CTR_INVALID_COMBINATION;
+    if (addr < CTR_SHARED_BASE || addr + (uint64_t)b->size > CTR_SHARED_END || !all_state(addr, b->size, CTR_MS_FREE))
+        return CTR_INVALID_ADDRESS;
+    if (perm == CTR_PERM_DONTCARE)
+        perm = b->other_perm;
+    if (rl_vm_map_shm(&ctr_p.vm, addr, b->size, &b->shm) != 0)
+        return CTR_OUT_OF_MEMORY;
+    perm &= CTR_PERM_R | CTR_PERM_W;
+    rl_vm_set(&ctr_p.vm, addr, b->size, vm_perm(perm), ctr_tag(CTR_MS_SHARED, perm), RL_VM_KEEP);
+    b->mapped = addr;
+    return CTR_OK;
+}
+
+uint32_t ctr_memblock_unmap(ctr_memblock *b, uint32_t addr)
+{
+    if (!b->has_shm)
+        return addr == b->addr ? CTR_OK : CTR_INVALID_ADDRESS;
+    if (!b->mapped || addr != b->mapped)
+        return CTR_INVALID_ADDRESS;
+    rl_vm_set(&ctr_p.vm, addr, b->size, RL_VM_NONE, ctr_tag(CTR_MS_FREE, 0), RL_VM_DISCARD);
+    b->mapped = 0;
+    return CTR_OK;
+}

@@ -1,0 +1,51 @@
+/**
+ * @file ctrmain.h
+ * @brief The program entry of a lifted Nintendo 3DS program (program.c,
+ * written by guests/3ds/guest program.rs).
+ */
+#ifndef RELIFT_3DS_CTRMAIN_H
+#define RELIFT_3DS_CTRMAIN_H
+
+#include <relift/abi_core.h>
+
+#include <stddef.h>
+#include <stdint.h>
+
+/** @brief A segment of the code set: guest address, size in memory, the bytes it starts with and its MemPerm bits. */
+typedef struct rl_3ds_segment {
+    uint32_t addr;
+    uint32_t size;
+    const uint8_t *bytes;
+    uint32_t len;
+    uint32_t perm;
+} rl_3ds_segment;
+
+/** @brief What program.c gives rl_3ds_main. */
+typedef struct rl_3ds_program {
+    /** @brief The title, for reports. */
+    const char *title;
+    const rl_unit *const *units;
+    uint32_t unit_count;
+    /** @brief The code set: text, rodata, data with bss. */
+    const rl_3ds_segment *segments;
+    uint32_t segment_count;
+    /** @brief The main thread's entry (bit 0 set in Thumb state), priority and stack size. */
+    uint32_t entry;
+    int32_t priority;
+    uint32_t stack_size;
+    /** @brief The services the program may ask srv: for (the exheader's list), or NULL for any (a 3DSX). */
+    const char *const *services;
+    uint32_t service_count;
+} rl_3ds_program;
+
+/**
+ * @brief Runs the program headless until it exits: maps its code set, starts
+ * its main thread and returns the process's exit code (0 after
+ * svcExitProcess, RL_EXIT_SOFTWARE after a stop report). Options:
+ * --debug-out FILE (also write svcOutputDebugString text to FILE, '-' for
+ * stdout), --headless (the default, accepted for the other guests' callers),
+ * and the runtime's --relift-set and --relift-settings.
+ */
+RL_RUNTIME_API int rl_3ds_main(const rl_3ds_program *p, int argc, char **argv);
+
+#endif

@@ -1,0 +1,110 @@
+/**
+ * @file ctrmain.c
+ * @brief rl_3ds_main: the process's start (address space, lifted units in
+ * the dispatch table, stop-report context, the main thread) and its run to
+ * the end, headless.
+ */
+#include "ctr.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static FILE *g_debug_file;
+
+static void debug_out(const char *s, size_t n)
+{
+    if (g_debug_file) {
+        fwrite(s, 1, n, g_debug_file);
+        fflush(g_debug_file);
+    }
+}
+
+static bool report_peek(uint64_t a, void *out, size_t n)
+{
+    if (!ctr_p.vm_ready || a > 0xFFFFFFFFull || n > 0x100000000ull - a)
+        return false;
+    if (!ctr_mem_ok((uint32_t)a, (uint32_t)n, false))
+        return false;
+    rl_vm_kernel_read(&ctr_p.vm, out, a, n);
+    return true;
+}
+
+static void report_where(uint64_t a, char *buf, size_t n)
+{
+    static const char *const states[] = { "free",     "reserved", "I/O",     "static", "code",       "private",
+                                          "shared",   "linear",   "aliased", "alias",  "alias code", "locked" };
+    if (!ctr_p.vm_ready || a > 0xFFFFFFFFull) {
+        snprintf(buf, n, "outside the address space");
+        return;
+    }
+    rl_vm_block b = rl_vm_query(&ctr_p.vm, a);
+    uint32_t s = (uint32_t)(b.tag & 0xFFu);
+    snprintf(buf, n, "%s memory", s < 12 ? states[s] : "unknown");
+}
+
+static const rl_report_guest g_report_guest = { report_peek, report_where, 0, NULL };
+
+static int fail(const char *what)
+{
+    fprintf(stderr, "relift-3ds: %s\n", what);
+    return 1;
+}
+
+int rl_3ds_main(const rl_3ds_program *p, int argc, char **argv)
+{
+    const char *debug_path = NULL;
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i];
+        if (!strcmp(a, "--headless") || !strcmp(a, "--stats"))
+            continue;
+        if (!strcmp(a, "--debug-out") && i + 1 < argc)
+            debug_path = argv[++i];
+        else if (!strncmp(a, "--relift-", 9))
+            i += strchr(a, '=') ? 0 : 1;
+        else {
+            fprintf(stderr, "relift-3ds: unknown option %s\n", a);
+            return 2;
+        }
+    }
+    if (debug_path)
+        g_debug_file = strcmp(debug_path, "-") ? fopen(debug_path, "wb") : stdout;
+    if (debug_path && !g_debug_file)
+        return fail("cannot open the --debug-out file");
+    if (!rl_cfg()->loaded)
+        rl_config_load();
+    static const rl_guest_desc guest = { .name = "3ds", .page_size = CTR_PAGE, .address_bits = 32, .tick_hz = CTR_TICK_HZ };
+    if (rl_core_init(&guest, rl_arm32_cpu()) != 0)
+        return fail("cannot start the runtime core");
+    ctr_process_init();
+    ctr_p.services = NULL;
+    ctr_p.service_count = 0;
+    ctr_p.allowed = p->services;
+    ctr_p.allowed_count = p->service_count;
+    ctr_p.debug_out = g_debug_file ? debug_out : NULL;
+    if (ctr_mem_init(p->segments, p->segment_count, p->stack_size) != 0)
+        return fail("cannot map the code set");
+    rl_set_mem_base(ctr_p.vm.base);
+    rl_fault_install(&ctr_p.vm);
+    rl_report_set_guest(&g_report_guest);
+    rl_report_info("guest", "3ds");
+    if (p->title)
+        rl_report_info("title", p->title);
+    for (uint32_t i = 0; i < p->segment_count; i++) {
+        static const char *const names[] = { "text", "rodata", "data" };
+        rl_report_module(i < 3 ? names[i] : "segment", p->segments[i].addr, p->segments[i].size, NULL);
+    }
+    rl_startup *tx = rl_startup_begin();
+    if (rl_startup_units(tx, p->units, p->unit_count) != 0 || rl_startup_commit(tx) != 0) {
+        rl_startup_abort(tx);
+        return fail("cannot register the lifted units");
+    }
+    uint32_t code = 0;
+    if (ctr_run_main(p->entry, p->priority, &code) != 0)
+        return fail("cannot start the main thread");
+    rl_log(RL_LOG_INFO, "3ds", "process exited with code %u", code);
+    if (g_debug_file && g_debug_file != stdout)
+        fclose(g_debug_file);
+    g_debug_file = NULL;
+    return (int)code;
+}
