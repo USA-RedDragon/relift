@@ -1,0 +1,15 @@
+timeouts fixture
+delete the waited semaphore: A1B1C2E1D1F2
+  waiter result 0x800201b5
+  main result 0x00000000
+  waits 0x00000001
+signal the waited semaphore: A1B1C2E1D1F2
+  waiter result 0x00000000
+  main result 0x00000000
+  waits 0x00000001
+alone 0x00000000: result 0x800201a8 at once left 0x00000000
+alone 0x00000001: result 0x800201a8 at once left 0x00000001
+alone 0x00000064: result 0x800201a8 240us left 0x00000000
+alone 0x000000cd: result 0x800201a8 240us left 0x00000000
+alone 0x000003e8: result 0x800201a8 timeout+35us left 0x00000000
+bye

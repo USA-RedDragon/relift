@@ -235,14 +235,33 @@ void rl_psp_tick(rl_psp *m, uint64_t us)
 
 static int run_callbacks(rl_psp *m, rl_ctx *c, rl_psp_thread *t);
 
+/** @brief The shortest time a wait that blocks takes to time out, as the console measures it from the call. */
+#define WAIT_TIMEOUT_MIN 205u
+/** @brief What a timed-out wait costs past its timeout, from the call to its return. */
+#define WAIT_TIMEOUT_COST 35u
+/** @brief A timeout this short times out at once when no other thread can run. */
+#define WAIT_TIMEOUT_AT_ONCE 1u
+
 /**
  * @brief The current thread waits until end_wait ends the wait or its
  * timeout passes; a CB wait runs the thread's notified callbacks meanwhile.
  * Returns the wait's result.
+ *
+ * As the console does, a wait that blocks times out max(timeout, 205) + 35
+ * microseconds after the call, never sooner, so a thread that waits with a
+ * timeout of 1 stays waiting while the threads it let run make their next
+ * calls; a timeout of 0 or 1 when no other thread is ready times out at once
+ * and leaves the timeout as it was.
  */
 static int32_t wait_on(rl_psp *m, rl_ctx *c, uint32_t type, uint32_t id, uint32_t timeout_va, bool cb)
 {
     rl_psp_thread *t = m->cur;
+    if (timeout_va && rl_psp_rd32(m, timeout_va) <= WAIT_TIMEOUT_AT_ONCE && !best_ready(m)) {
+        if (cb && !t->in_callback)
+            run_callbacks(m, c, t);
+        rl_psp_tick(m, 1);
+        return (int32_t)PSP_WAIT_TIMEOUT;
+    }
     t->wait_type = type;
     t->wait_id = id;
     t->waiting = true;
@@ -253,7 +272,7 @@ static int32_t wait_on(rl_psp *m, rl_ctx *c, uint32_t type, uint32_t id, uint32_
     uint64_t start = m->now;
     if (timeout_va) {
         uint32_t us = rl_psp_rd32(m, timeout_va);
-        t->deadline = m->now + (us ? us : 1);
+        t->deadline = m->now + (us > WAIT_TIMEOUT_MIN ? us : WAIT_TIMEOUT_MIN) + WAIT_TIMEOUT_COST;
     }
     for (;;) {
         if (cb && !t->in_callback)

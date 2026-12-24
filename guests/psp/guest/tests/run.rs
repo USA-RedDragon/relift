@@ -233,6 +233,11 @@ fn kernel_threads_semaphores_event_flags_callbacks_and_memory() {
 }
 
 #[test]
+fn a_one_microsecond_timeout_waits_past_the_next_calls_of_other_threads() {
+    check("timeouts", None, 4);
+}
+
+#[test]
 fn files_read_list_and_write_on_the_mounted_tree() {
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("psprun-files-tree");
     let _ = std::fs::remove_dir_all(&root);
