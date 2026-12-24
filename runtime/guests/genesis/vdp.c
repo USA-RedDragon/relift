@@ -1061,8 +1061,10 @@ static void line_begin(md_vdp *v)
     v->tick = 0;
     sprite_begin(v);
     v->row = picture_row(v);
-    if (v->row >= 0)
+    if (v->row >= 0) {
         v->row_width[v->row] = v->line_h40 ? 320 : 256;
+        v->rows_drawn++;
+    }
     v->line_top = v->st.vcounter == v->st.topline;
 }
 
@@ -1074,6 +1076,8 @@ static void line_end(md_vdp *v)
     v->latch.overscan = v->io.overscan;
     v->height = (v->io.overscan ? 240u : 224u) * (v->io.interlace == 3 ? 2u : 1u);
     v->frames++;
+    v->last_rows_drawn = v->rows_drawn;
+    v->rows_drawn = 0;
     if (v->on_frame)
         v->on_frame(v->user);
     v->st.field ^= 1u;
@@ -1172,6 +1176,11 @@ static void post(md_vdp *v, unsigned i, uint8_t op)
         bool draw = v->block_den && !v->line_top;
         for (unsigned p = 0; p < 16; p++)
             dac_pixel(v, b * 16u + p, draw);
+        if (!v->line_h40 && b == nb - 1u) {
+            uint16_t border = (uint16_t)(0x5u << 9 | v->cram[v->io.background & 63u]);
+            for (unsigned x = 256; x < MD_VDP_W; x++)
+                v->pixels[(uint32_t)v->row * MD_VDP_W + x] = border;
+        }
     }
 }
 

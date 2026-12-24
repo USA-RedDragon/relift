@@ -24,7 +24,9 @@
  * The picture is the active area only, one word per pixel: bit 11 the
  * backdrop, bits 9-10 the shadow/highlight mode (0 shadow, 1 normal, 2
  * highlight), bits 0-8 the CRAM colour (3 bits each of red, green, blue
- * from bit 0); md_vdp_rgb turns one into RGB.
+ * from bit 0); md_vdp_rgb turns one into RGB. An H32 row holds 256 pixels
+ * and the backdrop border to column 320, so a frame that switches width
+ * part way down is a full 320-wide picture.
  */
 #ifndef RELIFT_GENESIS_VDP_H
 #define RELIFT_GENESIS_VDP_H
@@ -210,6 +212,8 @@ typedef struct md_vdp {
     uint16_t pixels[MD_VDP_W * MD_VDP_H];
     uint16_t row_width[MD_VDP_H];
     uint32_t height;
+    /** @brief Picture rows drawn in the frame in progress, and in the last complete frame. A frame with none (a short frame after a V28/V30 switch) leaves the previous picture in place. */
+    uint32_t rows_drawn, last_rows_drawn;
 
     md_vdp_frame_fn *on_frame;
     md_vdp_irq_fn *on_irq;

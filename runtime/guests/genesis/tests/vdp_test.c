@@ -429,9 +429,11 @@ static void tile_row(unsigned index, unsigned row, uint32_t pixels)
 
 static uint16_t px(unsigned x, unsigned y) { return v.pixels[y * MD_VDP_W + x]; }
 
+static bool setup_pal;
+
 static void picture_setup(bool wide)
 {
-    boot(false);
+    boot(setup_pal);
     reg(0, 0x04);
     reg(1, 0x04);
     reg(12, wide ? 0x81 : 0x00);
@@ -495,6 +497,7 @@ TEST(md_vdp_h32_plane_and_hscroll_and_vscroll)
     map_a(0, 0, 1);
     show();
     CHECK_EQ(v.row_width[5], 256);
+    CHECK_EQ(px(300, 5), 1u << 11 | 1u << 9 | 0x000);
     CHECK_EQ(px(7, 5), 1u << 9 | 0x007);
     CHECK_EQ(px(8, 5) >> 11, 1);
     v.vram[0x7E00u] = 3;
@@ -620,6 +623,31 @@ TEST(md_vdp_shadow_highlight_modes)
     CHECK_EQ(px(40, 0), 1u << 11 | 0u << 9 | 0x000);
     CHECK_EQ(md_vdp_rgb(px(0, 0)), 0x820000u);
     CHECK_EQ(md_vdp_rgb((uint16_t)(2u << 9 | 0x007)), 0xFF8282u);
+}
+
+TEST(md_vdp_short_frame_after_a_v30_switch_holds_the_last_picture)
+{
+    setup_pal = true;
+    picture_setup(true);
+    setup_pal = false;
+    map_a(0, 0, 1);
+    show();
+    uint16_t before = px(0, 0);
+    CHECK_EQ(v.last_rows_drawn, 224u);
+    while (v.st.vcounter != 0x100)
+        run_to(now + 16);
+    reg(1, 0x4C);
+    int f = frames;
+    while (frames == f)
+        run_to(now + 16);
+    CHECK_EQ(v.last_rows_drawn, 224u);
+    uint64_t start = v.clock;
+    run_frames(1);
+    CHECK(v.clock - start < 20u * MD_VDP_LINE_MCLK);
+    CHECK_EQ(v.last_rows_drawn, 0u);
+    CHECK_EQ(px(0, 0), before);
+    run_frames(1);
+    CHECK_EQ(v.last_rows_drawn, 240u);
 }
 
 TEST(md_vdp_interlace_double_resolution_uses_both_fields)

@@ -10,10 +10,14 @@
  * the log. Reads compare all bits but the 68000 open-bus bits 10-15 and the
  * sprite overflow bit 6 of the status (ares never sets it). A frame row
  * runs the VDP to its clock and compares the CRC of the active picture;
- * interlaced frames (CRC 0) are skipped. Rows after the last frame are
+ * interlaced frames (CRC 0) are skipped. A frame with no active lines
+ * (a short frame after a V28/V30 switch) has no picture on hardware: ares
+ * presents a blank buffer, relift holds the previous picture, so such a
+ * frame is checked to be unchanged instead of compared. Rows after the last frame are
  * left out, as the oracle stops part way through them.
  *
- * Usage: genesis_vdp_replay [--pal] [--max-report N] vdp.tsv
+ * Usage: genesis_vdp_replay [--pal] [--max-report N] [--dump N FILE] vdp.tsv
+ * (--dump writes the words of frame N, little endian, row by row)
  * Prints one summary line: frames compared, matched, the first mismatching
  * frame, reads compared and mismatched, DMA source reads and mismatches.
  * Exits 0 when every compared frame matched.
@@ -38,10 +42,13 @@ static ev *evs;
 static size_t nev;
 static size_t dma_at;
 static uint64_t dma_reads, dma_bad;
-static uint32_t my_crc;
+static uint32_t my_crc, my_prev_crc;
+static bool my_held;
 static uint64_t my_frames;
 static unsigned max_report = 10;
 static unsigned reported;
+static uint64_t dump_frame = UINT64_MAX;
+static const char *dump_path;
 
 static void on_frame(void *user)
 {
@@ -50,6 +57,15 @@ static void on_frame(void *user)
     uint32_t w = v.latch.width ? 320u : 256u;
     uint32_t h = v.pal ? (v.io.overscan ? 240u : 224u) : 224u;
     my_frames++;
+    my_prev_crc = my_crc;
+    my_held = v.last_rows_drawn == 0;
+    if (my_frames - 1 == dump_frame && dump_path) {
+        FILE *d = fopen(dump_path, "wb");
+        for (uint32_t y = 0; d && y < h; y++)
+            fwrite(&v.pixels[y * MD_VDP_W], 2, w, d);
+        if (d)
+            fclose(d);
+    }
     if (v.latch.interlace) {
         my_crc = 0;
         return;
@@ -143,13 +159,16 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--pal"))
             pal = true;
-        else if (!strcmp(argv[i], "--max-report") && i + 1 < argc)
+        else if (!strcmp(argv[i], "--dump") && i + 2 < argc) {
+            dump_frame = strtoull(argv[++i], NULL, 0);
+            dump_path = argv[++i];
+        } else if (!strcmp(argv[i], "--max-report") && i + 1 < argc)
             max_report = (unsigned)strtoul(argv[++i], NULL, 0);
         else
             path = argv[i];
     }
     if (!path) {
-        fprintf(stderr, "usage: genesis_vdp_replay [--pal] [--max-report N] vdp.tsv\n");
+        fprintf(stderr, "usage: genesis_vdp_replay [--pal] [--max-report N] [--dump N FILE] vdp.tsv\n");
         return 2;
     }
     if (load(path))
@@ -158,7 +177,7 @@ int main(int argc, char **argv)
     v.dma_read = dma_read;
     md_vdp_reset(&v, pal);
     uint64_t now = 0;
-    uint64_t frames = 0, matched = 0, skipped = 0, first_bad = UINT64_MAX;
+    uint64_t frames = 0, matched = 0, skipped = 0, held = 0, held_bad = 0, first_bad = UINT64_MAX;
     uint64_t reads = 0, reads_bad = 0, late = 0;
     size_t end = nev;
     while (end && evs[end - 1].kind != 'f')
@@ -176,12 +195,21 @@ int main(int argc, char **argv)
                 skipped++;
                 continue;
             }
+            if (my_held) {
+                held++;
+                if (my_crc != my_prev_crc) {
+                    held_bad++;
+                    if (reported++ < max_report)
+                        fprintf(stderr, "frame %" PRIu64 ": no rows drawn but the picture changed\n", frames + skipped + held - 1);
+                }
+                continue;
+            }
             frames++;
             if (my_crc == e->a) {
                 matched++;
             } else {
                 if (first_bad == UINT64_MAX)
-                    first_bad = frames - 1 + skipped;
+                    first_bad = frames - 1 + skipped + held;
                 if (reported++ < max_report)
                     fprintf(stderr, "frame %" PRIu64 ": crc %08" PRIx32 " where ares has %08" PRIx32 "\n", frames - 1 + skipped, my_crc, e->a);
             }
@@ -207,10 +235,10 @@ int main(int argc, char **argv)
             }
         }
     }
-    printf("frames %" PRIu64 " matched %" PRIu64 " skipped %" PRIu64 " first_bad %" PRId64 " reads %" PRIu64 " bad %" PRIu64
+    printf("frames %" PRIu64 " matched %" PRIu64 " skipped %" PRIu64 " held %" PRIu64 " held_bad %" PRIu64 " first_bad %" PRId64 " reads %" PRIu64 " bad %" PRIu64
            " dma %" PRIu64 " bad %" PRIu64 " late %" PRIu64 " my_frames %" PRIu64 "\n",
-           frames, matched, skipped, first_bad == UINT64_MAX ? (int64_t)-1 : (int64_t)first_bad, reads, reads_bad, dma_reads,
+           frames, matched, skipped, held, held_bad, first_bad == UINT64_MAX ? (int64_t)-1 : (int64_t)first_bad, reads, reads_bad, dma_reads,
            dma_bad, late, my_frames);
     free(evs);
-    return frames && matched == frames ? 0 : 1;
+    return frames && matched == frames && !held_bad ? 0 : 1;
 }

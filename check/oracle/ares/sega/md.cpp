@@ -171,6 +171,11 @@ void vdpFrame(unsigned long long clock, const unsigned short* words, unsigned wi
     crc = crc32(0, b.data(), b.size());
   }
   fprintf(g_vdpLog, "f\t%llu\t%08x\t%u\t%u\n", clock, crc, width, height);
+  if(words && g_frame >= opt.rawFrom && g_frame <= opt.rawTo) {
+    char name[64];
+    snprintf(name, sizeof name, "/raw/vdp%06llu.bin", (unsigned long long)g_frame);
+    if(FILE* f = fopen((traceDir() + name).c_str(), "wb")) { fwrite(words, 2, (size_t)width * height, f); fclose(f); }
+  }
 }
 
 struct MD : Sys {
