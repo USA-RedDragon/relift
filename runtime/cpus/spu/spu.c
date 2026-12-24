@@ -493,6 +493,8 @@ rl_u128 rl_spu_rdch(rl_ctx *c, unsigned ca)
             return 0;
         }
     }
+    if (ca == RL_SPU_RD_IN_MBOX && c->ch.ops && c->ch.ops->wrote)
+        c->ch.ops->wrote(c, ca);
     return (rl_u128)v << 96;
 }
 

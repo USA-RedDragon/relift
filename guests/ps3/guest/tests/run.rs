@@ -1,14 +1,18 @@
-//! The SDK sample `hello-spu-simd` lifted to C ahead of time (the PPU
-//! program and its embedded SPU image), built with the runtime's PS3 layer
-//! and run headless: the file it writes under `/dev_hdd0` must equal
-//! `tests/ps3/expected.txt`. Nothing is interpreted: code discovery missed
-//! stops the run with a named report, which fails the test.
+//! PS3 programs lifted to C ahead of time (the PPU program and its embedded
+//! SPU images), built with the runtime's PS3 layer and run headless: the SDK
+//! sample `hello-spu-simd` and our own `spu_sync` (four SPU threads on host
+//! threads at once, mailboxes, DMA and a counter line shared by getllar and
+//! putllc on the SPUs and lwarx and stwcx. on the PPU). The file each writes
+//! under `/dev_hdd0` must equal its expected text. Nothing is interpreted:
+//! code discovery missed stops the run with a named report, which fails the
+//! test.
 
 use std::path::{Path, PathBuf};
 
 use relift_ps3::program::{Program, lift};
 
 const PPU_ELF: &[u8] = include_bytes!("ps3/hello_spu_simd.elf");
+const SYNC_ELF: &[u8] = include_bytes!("ps3/spu_sync/spu_sync.elf");
 const IMPORTS: &str = include_str!("ps3/imports.txt");
 
 fn manifest() -> PathBuf {
@@ -117,12 +121,14 @@ struct Run {
     dir: PathBuf,
 }
 
-fn run() -> Run {
-    let mut p = Program::load(PPU_ELF).expect("a PPU ELF");
+/// Lifts the PPU ELF elf and its SPU images and links them with the runtime in a dir of its own named name; gives the
+/// harness binary and the ELF's path.
+fn build(name: &str, elf_bytes: &[u8]) -> (PathBuf, PathBuf) {
+    let mut p = Program::load(elf_bytes).expect("a PPU ELF");
     p.name_imports(IMPORTS.lines());
     let l = lift(&p);
     assert_eq!(l.failed, [], "every PPU instruction lifts");
-    let dir = tmp("ps3run");
+    let dir = tmp(&format!("ps3run-{name}"));
     let ppu = compile(
         &dir.join("ppu"),
         &l.output.files,
@@ -163,13 +169,17 @@ fn run() -> Run {
         "link: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let elf = dir.join("hello_spu_simd.elf");
-    relift_cache::write_if_changed(&elf, PPU_ELF).expect("writes the ELF");
-    let root = dir.join("root");
+    let elf = dir.join(format!("{name}.elf"));
+    relift_cache::write_if_changed(&elf, elf_bytes).expect("writes the ELF");
+    (bin, elf)
+}
+
+/// Runs the harness bin on elf in the fresh run directory root.
+fn run_in(bin: &Path, elf: &Path, root: PathBuf) -> Run {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("dev_hdd0/tmp")).expect("makes the run dir");
-    let mut child = relift_proc::command(&bin)
-        .arg(&elf)
+    let mut child = relift_proc::command(bin)
+        .arg(elf)
         .arg(&root)
         .env("RELIFT_AUDIO", "null")
         .stdout(std::process::Stdio::piped())
@@ -231,4 +241,34 @@ fn hello_spu_simd_runs_natively_and_writes_what_its_spu_computed() {
     );
     assert_eq!(r.status, Some(0), "stderr:\n{}", r.stderr);
     assert!(!r.stderr.contains("stop"), "stderr:\n{}", r.stderr);
+}
+
+fn run() -> Run {
+    let (bin, elf) = build("hello_spu_simd", PPU_ELF);
+    run_in(&bin, &elf, elf.with_file_name("root"))
+}
+
+/// Runs spu_sync 20 times: each run's file must equal its expected text, the counter exact whatever the
+/// interleaving of the five host threads.
+#[test]
+fn spu_sync_runs_four_spu_threads_at_once_and_shares_the_counter_line_with_the_ppu() {
+    let (bin, elf) = build("spu_sync", SYNC_ELF);
+    let want = include_str!("ps3/spu_sync/expected.txt");
+    for i in 0..20 {
+        let r = run_in(&bin, &elf, elf.with_file_name(format!("root{i}")));
+        let got =
+            std::fs::read_to_string(r.dir.join("dev_hdd0/tmp/spu_sync.txt")).unwrap_or_else(|e| {
+                panic!(
+                    "run {i}: no output file ({e}); status {:?}; stderr:\n{}",
+                    r.status, r.stderr
+                )
+            });
+        assert!(
+            got == want,
+            "run {i}: the file differs; stderr:\n{}\n{got}",
+            r.stderr
+        );
+        assert_eq!(r.status, Some(0), "run {i}: stderr:\n{}", r.stderr);
+        let _ = std::fs::remove_dir_all(&r.dir);
+    }
 }

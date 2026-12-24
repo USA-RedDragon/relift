@@ -421,6 +421,8 @@ PS3_OBJS := $(call obj,$(PS3_SRCS))
 PS3_SPU_OBJS := $(call obj,guests/ps3/spu_thread.c)
 PS3_PPU_OBJS := $(filter-out $(PS3_SPU_OBJS),$(PS3_OBJS))
 PS3_TEST_OBJS := $(call obj,$(PS3_TEST_SRCS))
+PS3_SPU_TEST_OBJS := $(call obj,guests/ps3/tests/test_spu_thread.c)
+PS3_PPU_TEST_OBJS := $(filter-out $(PS3_SPU_TEST_OBJS),$(PS3_TEST_OBJS))
 R3000A_TEST_OBJS := $(call obj,$(R3000A_TEST_SRCS))
 PS1R_OBJS := $(call obj,$(PS1R_SRCS))
 N64R_OBJS := $(call obj,$(N64R_SRCS))
@@ -848,9 +850,13 @@ $(PS3_SPU_OBJS): $(BUILD)/obj/%.o: %.c $(PS3_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(PS3_SPU_INC) $(CFLAGS) -c $< -o $@
 
-$(PS3_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(PS3_HDRS) $(RUNNER_HDRS)
+$(PS3_PPU_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(PS3_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(PS3_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+
+$(PS3_SPU_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(PS3_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(PS3_SPU_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 
 $(PS2_OBJS): $(BUILD)/obj/%.o: %.c $(PS2_HDRS)
 	@mkdir -p $(dir $@)

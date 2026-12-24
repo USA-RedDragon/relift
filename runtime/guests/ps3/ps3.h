@@ -61,6 +61,10 @@
 #define RL_PS3_ESRCH 0x80010005u
 /** @brief CELL_EBADF. */
 #define RL_PS3_EBADF 0x8001002Bu
+/** @brief CELL_EBUSY (PSL1GHT ppu/librt/lv2errno.c). */
+#define RL_PS3_EBUSY 0x8001000Au
+/** @brief CELL_ESTAT, the target thread is in the wrong state (psdevwiki, LV2 error codes). */
+#define RL_PS3_ESTAT 0x8001000Fu
 
 /** @brief Reserves the 4 GiB guest window once (nothing mapped); false when it cannot. */
 bool rl_ps3_mem_init(void);
@@ -109,14 +113,44 @@ uint64_t rl_ps3_spu_hash(const uint8_t *bytes, size_t n);
 bool rl_ps3_spu_add_unit(const rl_unit *unit);
 /** @brief The bytes an SPU ELF at guest address image occupies, 0 when it is not an SPU ELF. */
 size_t rl_ps3_spu_elf_size(uint32_t image);
+/** @brief The stop signal of sys_spu_thread_exit (PSL1GHT spu/include/sys/spu_thread.h). */
+#define RL_PS3_SPU_STOP_THREAD_EXIT 0x102u
+/** @brief The stop signal of sys_spu_thread_group_exit (PSL1GHT spu/include/sys/spu_thread.h). */
+#define RL_PS3_SPU_STOP_GROUP_EXIT 0x101u
 /**
- * @brief Runs an SPU thread to its stop on this host thread: the ELF at guest address image loaded into SPU thread
- * index's local store mirror, args in r3 to r6, the unit of the image's hash. Gives the stop signal and the outbound
- * mailbox word (its exit status). False with why set when it cannot run or a missed transfer, halt or guard stopped
- * it.
+ * @brief Starts an SPU thread on a host thread of its own: the ELF at guest address image loaded into SPU thread
+ * index's local store mirror, args in r3 to r6, the unit of the image's hash. False with why set when it cannot start.
  */
+bool rl_ps3_spu_start(unsigned index, uint32_t image, const uint64_t args[4], char *why, size_t n);
+/**
+ * @brief Waits for SPU thread index to stop. Gives the stop signal and the outbound mailbox word (its exit status).
+ * False with why set when a missed transfer, guard or a stop not modelled stopped it.
+ */
+bool rl_ps3_spu_join(unsigned index, uint32_t *stop, uint32_t *status, char *why, size_t n);
+/** @brief rl_ps3_spu_start then rl_ps3_spu_join. */
 bool rl_ps3_spu_run(uint32_t image, const uint64_t args[4], unsigned index, uint32_t *stop, uint32_t *status, char *why,
                     size_t n);
+/** @brief Writes SPU thread index's inbound mailbox, waiting while it is full; false when the thread is not running. */
+bool rl_ps3_spu_write_mb(unsigned index, uint32_t v);
+/** @brief Writes signal notification register which (0 or 1) of SPU thread index; false when it is not running. */
+bool rl_ps3_spu_write_signal(unsigned index, unsigned which, uint32_t v);
+/** @brief Reads size (1, 2, 4, 8, aligned) big-endian bytes at addr of SPU thread index's local store. */
+bool rl_ps3_spu_ls_read(unsigned index, uint32_t addr, unsigned size, uint64_t *v);
+/** @brief Writes size (1, 2, 4, 8, aligned) big-endian bytes at addr of SPU thread index's local store. */
+bool rl_ps3_spu_ls_write(unsigned index, uint32_t addr, unsigned size, uint64_t v);
+
+/** @brief The Cell reservation granule in bytes (an SPU line, a PPU reservation). */
+#define RL_PS3_LINE 128u
+/** @brief Records the reservation generations of the line at guest address line (resv.c), waiting out a store in progress. */
+void rl_ps3_resv_snapshot(uint64_t line, uint32_t gens[RL_PS3_LINE / 16u]);
+/**
+ * @brief Atomically with every PPU conditional store and SPU line store: when the line's generations are still gens
+ * and its bytes at dst are still seen, copies the 128 bytes at src to dst and moves the generations on.
+ */
+bool rl_ps3_resv_commit(uint64_t line, const uint32_t gens[RL_PS3_LINE / 16u], const uint8_t *seen, uint8_t *dst,
+                        const uint8_t *src);
+/** @brief Moves the generations of every 16-byte granule [ea, ea + size) touches on (a plain store by an SPU). */
+void rl_ps3_resv_touch(uint64_t ea, uint64_t size);
 
 /** @brief Sets the host folder that holds dev_hdd0 (copied). */
 bool rl_ps3_fs_init(const char *root);

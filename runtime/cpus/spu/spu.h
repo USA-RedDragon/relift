@@ -58,7 +58,7 @@ typedef struct rl_spu_ops {
      * and the access should be retried, nonzero when the thread has to give up (would block). Default: nonzero.
      */
     int (*wait)(rl_ctx *c, unsigned ca);
-    /** @brief Called after a channel write the host side may be waiting on (the outbound mailboxes, a stall) with the channel. */
+    /** @brief Called after a channel access the host side may be waiting on (an outbound mailbox or a stall written, the inbound mailbox read) with the channel. */
     void (*wrote)(rl_ctx *c, unsigned ca);
     /** @brief The reservation service (NULL: rl_spu_default_resv). */
     const rl_spu_resv_ops *resv;

@@ -4,8 +4,9 @@
  * number in r11, the arguments in r3 to r10 and the result in r3, through
  * the PowerPC layer's trap hook. The calls here are the ones
  * guests/ps3/guest/tests/ps3/lv2-syscalls.md marks modelled; any other
- * stops the program with its number. SPU thread groups run each thread to
- * its stop at sys_spu_thread_group_start, on this host thread.
+ * stops the program with its number. sys_spu_thread_group_start starts each
+ * SPU thread on a host thread of its own (spu_thread.c), and
+ * sys_spu_thread_group_join waits for them.
  */
 #include "ps3.h"
 #include "ppc.h"
@@ -22,6 +23,8 @@ typedef struct spu_thread {
     uint32_t id;
     uint32_t image;
     uint64_t args[4];
+    uint32_t status;
+    bool exited;
 } spu_thread;
 
 typedef struct spu_group {
@@ -30,6 +33,7 @@ typedef struct spu_group {
     spu_thread t[RL_PS3_SPU_MAX];
     uint32_t cause;
     uint32_t status;
+    bool running;
     bool joinable;
 } spu_group;
 
@@ -99,19 +103,54 @@ static bool cstr(uint32_t a, char *out, size_t n)
     return false;
 }
 
+/** @brief The SPU thread of id: its group and index; NULL when there is none. */
+static spu_group *spu_thread_of(uint32_t id, unsigned *index)
+{
+    for (unsigned i = 0; i < GROUPS; i++)
+        for (unsigned j = 0; g_groups[i].id && j < g_groups[i].count; j++)
+            if (g_groups[i].t[j].id == id) {
+                *index = j;
+                return &g_groups[i];
+            }
+    return NULL;
+}
+
 static uint64_t group_start(rl_ctx *c, spu_group *g)
 {
-    uint32_t status = 0;
+    if (g->running)
+        return RL_PS3_EBUSY;
     for (uint32_t i = 0; i < g->count; i++) {
-        uint32_t stop = 0;
         char why[256];
-        if (!rl_ps3_spu_run(g->t[i].image, g->t[i].args, i, &stop, &status, why, sizeof why))
+        g->t[i].exited = false;
+        if (!rl_ps3_spu_start(i, g->t[i].image, g->t[i].args, why, sizeof why))
             return (uint64_t)rl_guest_fatal(c, "ps3", "SPU thread 0x%x of group 0x%x: %s", g->t[i].id, g->id, why);
-        if (stop != 0x102)
-            return (uint64_t)rl_guest_fatal(c, "ps3", "SPU thread 0x%x stopped with signal 0x%x, not its exit (0x102)",
-                                            g->t[i].id, stop);
     }
-    g->cause = 2;
+    g->running = true;
+    g->joinable = false;
+    return RL_PS3_OK;
+}
+
+/** @brief Waits for every thread of the running group g; the join cause and status per LV2 (PSL1GHT sys/spu.h). */
+static uint64_t group_join(rl_ctx *c, spu_group *g)
+{
+    uint32_t cause = 2, status = 0;
+    for (uint32_t i = 0; i < g->count; i++) {
+        uint32_t stop = 0, st = 0;
+        char why[256];
+        if (!rl_ps3_spu_join(i, &stop, &st, why, sizeof why))
+            return (uint64_t)rl_guest_fatal(c, "ps3", "SPU thread 0x%x of group 0x%x: %s", g->t[i].id, g->id, why);
+        if (stop == RL_PS3_SPU_STOP_GROUP_EXIT) {
+            cause = 1;
+            status = st;
+        } else {
+            g->t[i].status = st;
+            g->t[i].exited = true;
+            if (cause == 2)
+                status = st;
+        }
+    }
+    g->running = false;
+    g->cause = cause;
     g->status = status;
     g->joinable = true;
     return RL_PS3_OK;
@@ -167,6 +206,15 @@ static uint64_t lv2_call(rl_ctx *c, bool *stop)
         rl_ps3_st32(a0, t->id);
         return RL_PS3_OK;
     }
+    case 171: {
+        spu_group *g = group(a0);
+        if (!g)
+            return RL_PS3_ESRCH;
+        if (g->running)
+            return RL_PS3_EBUSY;
+        memset(g, 0, sizeof *g);
+        return RL_PS3_OK;
+    }
     case 173: {
         spu_group *g = group(a0);
         if (!g)
@@ -176,10 +224,51 @@ static uint64_t lv2_call(rl_ctx *c, bool *stop)
             *stop = true;
         return r;
     }
+    case 165: {
+        unsigned i = 0;
+        spu_group *g = spu_thread_of(a0, &i);
+        if (!g)
+            return RL_PS3_ESRCH;
+        if (!g->t[i].exited)
+            return RL_PS3_ESTAT;
+        rl_ps3_st32(a1, g->t[i].status);
+        return RL_PS3_OK;
+    }
+    case 181:
+    case 182: {
+        unsigned i = 0;
+        uint32_t type = a3;
+        spu_group *g = spu_thread_of(a0, &i);
+        if (!g || !g->running)
+            return RL_PS3_ESRCH;
+        if (n == 181)
+            return rl_ps3_spu_ls_write(i, a1, type, c->r[5]) ? RL_PS3_OK : RL_PS3_EINVAL;
+        uint64_t v = 0;
+        if (!rl_ps3_spu_ls_read(i, a1, type, &v))
+            return RL_PS3_EINVAL;
+        rl_ps3_st64(a2, v);
+        return RL_PS3_OK;
+    }
+    case 184:
+    case 190: {
+        unsigned i = 0;
+        spu_group *g = spu_thread_of(a0, &i);
+        if (!g || !g->running)
+            return RL_PS3_ESRCH;
+        bool ok = n == 190 ? rl_ps3_spu_write_mb(i, a1) : rl_ps3_spu_write_signal(i, a1, a2);
+        return ok ? RL_PS3_OK : RL_PS3_EINVAL;
+    }
     case 178: {
         spu_group *g = group(a0);
-        if (!g || !g->joinable)
+        if (!g || (!g->joinable && !g->running))
             return RL_PS3_ESRCH;
+        if (g->running) {
+            uint64_t r = group_join(c, g);
+            if (r != RL_PS3_OK) {
+                *stop = true;
+                return r;
+            }
+        }
         rl_ps3_st32(a1, g->cause);
         rl_ps3_st32(a2, g->status);
         return RL_PS3_OK;

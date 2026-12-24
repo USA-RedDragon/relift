@@ -3,7 +3,8 @@
  * @brief The PS3 layer's pieces that need no lifted program: the SPU image
  * hash against relift-ps3's spu::content_hash, the sysPrxForUser FNIDs
  * against their names, and the dev_hdd0 folder's open, write, seek, size,
- * read and close.
+ * read and close, and the reservation granule shared by lwarx and stwcx.
+ * with the SPUs' getllar and putllc.
  */
 #include "ps3.h"
 #include "ppc.h"
@@ -194,4 +195,96 @@ TEST(ps3_the_hdd_folder_reads_back_what_was_written)
     snprintf(path, sizeof path, "%s/ps3_test.txt", dir);
     remove(path);
     CHECK(rl_ps3_fs_shutdown());
+}
+
+#define LINE_EA 0x20000u
+
+static uint8_t g_resv_mem[0x40000] __attribute__((aligned(128)));
+
+TEST(ps3_a_ppu_store_loses_an_spu_line_reservation_and_back)
+{
+    uint32_t gens[RL_PS3_LINE / 16u];
+    uint8_t seen[RL_PS3_LINE], next[RL_PS3_LINE];
+    uint8_t *line = g_resv_mem + LINE_EA;
+    rl_excl m = {0};
+
+    memset(line, 0, RL_PS3_LINE);
+    rl_ps3_resv_snapshot(LINE_EA, gens);
+    memcpy(seen, line, RL_PS3_LINE);
+    memset(next, 0x11, sizeof next);
+    rl_ldx(&m, g_resv_mem, LINE_EA + 0x70, 4, 1);
+    CHECK_EQ(rl_stx(&m, g_resv_mem, LINE_EA + 0x70, 4, 0, 1), 0u);
+    CHECK(!rl_ps3_resv_commit(LINE_EA, gens, seen, line, next));
+    CHECK_EQ(line[0], 0);
+
+    rl_ps3_resv_snapshot(LINE_EA, gens);
+    memcpy(seen, line, RL_PS3_LINE);
+    rl_ldx(&m, g_resv_mem, LINE_EA + 0x40, 8, 1);
+    CHECK(rl_ps3_resv_commit(LINE_EA, gens, seen, line, next));
+    CHECK_EQ(line[0x7F], 0x11);
+    CHECK_EQ(rl_stx(&m, g_resv_mem, LINE_EA + 0x40, 8, 5, 1), 1u);
+
+    rl_ps3_resv_snapshot(LINE_EA, gens);
+    memcpy(seen, line, RL_PS3_LINE);
+    rl_ps3_resv_touch(LINE_EA + 0x7F, 1);
+    CHECK(!rl_ps3_resv_commit(LINE_EA, gens, seen, line, next));
+
+    rl_ps3_resv_snapshot(LINE_EA, gens);
+    memcpy(seen, line, RL_PS3_LINE);
+    rl_ps3_resv_touch(LINE_EA + RL_PS3_LINE, 16);
+    CHECK(rl_ps3_resv_commit(LINE_EA, gens, seen, line, next));
+}
+
+#define CONTEND_ITERS 20000u
+#define CONTEND_THREADS 6u
+
+static void contend_body(struct rl_thread *t)
+{
+    uintptr_t who = (uintptr_t)t->guest;
+    uint8_t *line = g_resv_mem + LINE_EA;
+    for (unsigned n = 0; n < CONTEND_ITERS; n++) {
+        if (who & 1u) {
+            rl_excl m = {0};
+            uint32_t v;
+            do
+                v = (uint32_t)rl_ldx(&m, g_resv_mem, LINE_EA + 4, 4, 1);
+            while (rl_stx(&m, g_resv_mem, LINE_EA + 4, 4, v + 1u, 1));
+        } else {
+            uint32_t gens[RL_PS3_LINE / 16u];
+            uint8_t seen[RL_PS3_LINE], next[RL_PS3_LINE];
+            do {
+                rl_ps3_resv_snapshot(LINE_EA, gens);
+                for (unsigned i = 0; i < RL_PS3_LINE; i += 8) {
+                    uint64_t x = __atomic_load_n((uint64_t *)(void *)(line + i), __ATOMIC_RELAXED);
+                    memcpy(seen + i, &x, 8);
+                }
+                memcpy(next, seen, sizeof next);
+                uint32_t v;
+                memcpy(&v, next + 4, 4);
+                v++;
+                memcpy(next + 4, &v, 4);
+            } while (!rl_ps3_resv_commit(LINE_EA, gens, seen, line, next));
+        }
+    }
+}
+
+TEST(ps3_ppu_and_spu_increments_of_one_line_lose_nothing_under_contention)
+{
+    static const rl_guest_desc guest = {.name = "ps3", .page_size = 0x1000, .address_bits = 32, .tick_hz = 79800000};
+    CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
+    struct rl_thread *th[CONTEND_THREADS];
+    memset(g_resv_mem + LINE_EA, 0, RL_PS3_LINE);
+    for (uintptr_t i = 0; i < CONTEND_THREADS; i++) {
+        th[i] = rl_thread_alloc();
+        CHECK(th[i] != NULL);
+        th[i]->guest = (void *)i;
+        CHECK_EQ(rl_thread_spawn(th[i], contend_body), 0);
+    }
+    for (unsigned i = 0; i < CONTEND_THREADS; i++) {
+        rl_thread_join(th[i]);
+        rl_thread_free(th[i]);
+    }
+    uint32_t v;
+    memcpy(&v, g_resv_mem + LINE_EA + 4, 4);
+    CHECK_EQ(v, CONTEND_ITERS * CONTEND_THREADS);
 }

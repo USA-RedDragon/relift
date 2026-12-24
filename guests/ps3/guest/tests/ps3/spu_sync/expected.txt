@@ -1,0 +1,11 @@
+spu_sync: 4 SPU threads, 1000 getllar/putllc adds each, 3000 lwarx/stwcx adds
+thread 0: seed 0x40 done 1 in-sum ok
+thread 1: seed 0x41 done 1 in-sum ok
+thread 2: seed 0x42 done 1 in-sum ok
+thread 3: seed 0x43 done 1 in-sum ok
+join: cause 2
+thread 0: in 0xf58f8000 out 0x869f8000 ok status 0xf58f3cc0 ok
+thread 1: in 0x633b8000 out 0xe67b8000 ok status 0x633b0cc1 ok
+thread 2: in 0xfdd58000 out 0x85458000 ok status 0xfdd51cc2 ok
+thread 3: in 0xe6618000 out 0x90b18000 ok status 0xe6616cc3 ok
+counter 7000, expected 7000: ok
