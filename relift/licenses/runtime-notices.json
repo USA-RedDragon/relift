@@ -12,6 +12,7 @@
     {"name": "parallel-rdp and volk", "notice": "runtime/guests/n64/rdp/NOTICE", "license": "MIT", "links": [["parallel-rdp source", "https://github.com/Themaister/parallel-rdp/tree/1cecd042b2619bc505c12bfdc713808386f2b54d"]]},
     {"name": "ares · Nintendo DS timers", "notice": "runtime/guests/nds/NOTICE", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},
     {"name": "ares · Master System and Game Gear", "notice": "runtime/guests/sms/NOTICE", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},
+    {"name": "ares · Mega Drive", "notice": "runtime/guests/genesis/NOTICE", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},
     {"name": "ares · TLCS-900/H interrupts and micro-DMA", "notice": "runtime/cpus/tlcs900h/NOTICE", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},
     {"name": "ares · Neo Geo Pocket video and sound", "notice": "runtime/guests/ngp/NOTICE", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},
     {"name": "ares · Neo Geo Pocket machine", "notice": "runtime/guests/ngp/NOTICE-machine", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},

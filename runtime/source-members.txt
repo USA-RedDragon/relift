@@ -5,6 +5,7 @@ cpus/tlcs900h/NOTICE
 gpuapi/vk/NOTICE
 guests/gba/NOTICE
 guests/gba/bios/NOTICE
+guests/genesis/NOTICE
 guests/linux/vdso_x64/vdso_x64.so
 guests/n64/NOTICE
 guests/n64/rdp/NOTICE
