@@ -2387,6 +2387,153 @@ fn compute_forms_lower_to_these_instructions() {
             ),
             "stop: VMNMX of a signed and an unsigned operand",
         ),
+        (
+            maxwell(
+                Op::Vmad,
+                Src::None,
+                &[
+                    ("Dest", 7),
+                    ("SrcA", 1),
+                    ("SrcB", 1),
+                    ("SrcC", 255),
+                    ("ASelect", 0),
+                    ("BSelect", 2),
+                    ("BVideo", 1),
+                ],
+            ),
+            "pseudo VMAD.SEL R7, R1, R1, RZ, 0x0, 0x2, 0x0",
+        ),
+        (
+            maxwell(
+                Op::Vmad,
+                Src::None,
+                &[
+                    ("Dest", 7),
+                    ("SrcA", 1),
+                    ("SrcB", 2),
+                    ("SrcC", 3),
+                    ("ASelect", 14),
+                    ("BSelect", 9),
+                    ("AvgMode", 2),
+                    ("VideoScale", 2),
+                    ("Sat", 1),
+                    ("BVideo", 1),
+                ],
+            ),
+            "pseudo VMAD.SEL R7, R1, R2, R3, 0xe, 0x9, 0x1a",
+        ),
+        (
+            maxwell(
+                Op::Vmad,
+                Src::None,
+                &[
+                    ("Dest", 7),
+                    ("SrcA", 1),
+                    ("Imm16", 0x8001),
+                    ("SrcC", 3),
+                    ("ASelect", 4),
+                    ("BSelect", 8),
+                ],
+            ),
+            "pseudo VMAD.SEL R7, R1, 0xffff8001, R3, 0x4, 0xe, 0x0",
+        ),
+        (
+            maxwell(
+                Op::Vmad,
+                Src::None,
+                &[
+                    ("Dest", 7),
+                    ("SrcA", 1),
+                    ("Imm16", 2),
+                    ("SrcC", 3),
+                    ("Sat", 1),
+                ],
+            ),
+            "stop: VMAD of an immediate with .SAT or a scale",
+        ),
+        (
+            maxwell(
+                Op::Vmad,
+                Src::None,
+                &[
+                    ("Dest", 7),
+                    ("SrcA", 1),
+                    ("SrcB", 2),
+                    ("SrcC", 3),
+                    ("WriteCC", 1),
+                    ("BVideo", 1),
+                ],
+            ),
+            "stop: VMAD with the condition code",
+        ),
+        (
+            maxwell(
+                Op::Vmad,
+                Src::None,
+                &[
+                    ("Dest", 7),
+                    ("SrcA", 1),
+                    ("SrcB", 2),
+                    ("SrcC", 3),
+                    ("VideoScale", 3),
+                    ("BVideo", 1),
+                ],
+            ),
+            "stop: VMAD with the reserved scale",
+        ),
+        (
+            maxwell(
+                Op::Vsetp,
+                Src::None,
+                &[
+                    ("SrcA", 1),
+                    ("Imm16", 0x2),
+                    ("ASelect", 2),
+                    ("BSelect", 0),
+                    ("VComp", 3),
+                    ("SrcPred", 7),
+                    ("DestPred", 0),
+                    ("DestPredInv", 7),
+                ],
+            ),
+            "pseudo VSETP.LE.AND P0, PT, R1, 0x2, PT, 0x2, 0x6",
+        ),
+        (
+            maxwell(
+                Op::Vsetp,
+                Src::None,
+                &[
+                    ("SrcA", 1),
+                    ("SrcB", 1),
+                    ("ASelect", 2),
+                    ("BSelect", 6),
+                    ("VComp", 3),
+                    ("SrcPred", 7),
+                    ("DestPred", 0),
+                    ("DestPredInv", 7),
+                    ("BVideo", 1),
+                ],
+            ),
+            "pseudo VSETP.LE.AND P0, PT, R1, R1, PT, 0x2, 0x6",
+        ),
+        (
+            maxwell(
+                Op::Vsetp,
+                Src::None,
+                &[
+                    ("SrcA", 1),
+                    ("SrcB", 2),
+                    ("ASelect", 10),
+                    ("BSelect", 6),
+                    ("VComp", 1),
+                    ("SrcPred", 7),
+                    ("DestPred", 0),
+                    ("DestPredInv", 7),
+                    ("BVideo", 1),
+                ],
+            ),
+            "stop: VSETP of a signed and an unsigned operand with a word",
+        ),
     ];
     for (i, want) in cases {
         assert_eq!(sm86_text(&lower(i)), *want, "{:016x}", i.word);

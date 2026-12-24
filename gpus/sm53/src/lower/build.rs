@@ -10,7 +10,7 @@ use relift_gpu_nv::fields::{Cbuf, CbufIndex, Fields, Handle, Tex};
 use relift_gpu_nv::translate::pseudo::{
     CC_ZERO, FCMP as FCMP_OP, FRND_SAT, HADD2_MRG_H0, HADD2_MRG_H1, HALF_CBUF_F32, HALF_FMZ,
     HALF_IN_FTZ, I2F_IABS, I2F_INEG, I2I_MAXWELL, IADD_FLAGS, ICMP as ICMP_OP, IPA_MUL, IPA_SAT,
-    MUFU_SAT, MXF2F, RRO_EX2, RRO_SINCOS, VMNMX, XMAD, cc_test_pred,
+    MUFU_SAT, MXF2F, RRO_EX2, RRO_SINCOS, VIDEO_SEL, VMNMX, VSETP, XMAD, cc_test_pred,
 };
 use relift_gpu_nv::{CBank, Inst as Inst86, Operand, RegMods};
 
@@ -216,7 +216,12 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::Vabsdiff4, _) => {
             return Some(video_sad(i).map_or_else(Lowered::Stop, Lowered::Pseudo));
         }
-        (Op::Vsetp, _) => video_predicate(i),
+        (Op::Vsetp, _) => {
+            return Some(match video_predicate(i) {
+                Ok(p) if p.mnemonic == VSETP => Lowered::Pseudo(p),
+                r => r.map_or_else(Lowered::Stop, Lowered::Exact),
+            });
+        }
         (Op::Txd | Op::TxdB, _) => txd(i),
         (Op::Mov, Src::Imm) => mov(i, "MOV with a lane mask other than 0xf", || int_b(i)),
         (Op::Mov, Src::Imm32) => mov32i(i),
@@ -1731,6 +1736,16 @@ fn imadsp(i: &Inst) -> Res {
 }
 
 fn video_word(i: &Inst) -> Res {
+    if i.op() == Op::Vmad
+        && (f(i, "BVideo") == 0
+            || f(i, "ASelect") != 6
+            || f(i, "BSelect") != 6
+            || f(i, "Sat") != 0
+            || f(i, "AvgMode") != 0
+            || f(i, "VideoScale") != 0)
+    {
+        return vmad(i);
+    }
     if f(i, "BVideo") == 0
         || f(i, "ASelect") != 6
         || f(i, "BSelect") != 6
@@ -1778,10 +1793,89 @@ fn video_sad(i: &Inst) -> Res {
     Ok(p)
 }
 
+/// The B operand of a video instruction and its select: the register `SrcB` with `BSelect` (BVideo), else
+/// `Imm16` as the word select, sign-extended and signed where `BSelect` is signed (Ryujinx's Vmad, Vmnmx and
+/// Vsetp; envydis's `U16_20` and `S16_20` by bit 49).
+fn video_b(i: &Inst) -> (Operand, u64) {
+    let bsel = f(i, "BSelect");
+    if f(i, "BVideo") != 0 {
+        return (reg(f(i, "SrcB")), bsel);
+    }
+    let v = f(i, "Imm16");
+    let b = if bsel & 8 != 0 {
+        (sext(v, 16) as u64) & 0xffff_ffff
+    } else {
+        v
+    };
+    (Operand::Hex(b), 6 | (bsel & 8))
+}
+
+/// `VMAD Rd, A, B, C` other than the plain word accumulation: the pseudo-instruction `VMAD.SEL Rd, A, B, C, asel,
+/// bsel, mode` (see `relift_gpu_nv::translate::pseudo::VIDEO_SEL`), Ryujinx's Vmad: the selected and extended
+/// parts of A and B (B the register or Imm16, see [`video_b`]) multiplied to 64 bits by their signs, negated by
+/// AvgMode, C added (negated by AvgMode), one added for `.PO`, shifted right by 7 or 15 and saturated. `mode` is
+/// AvgMode, VideoScale at bit 2 and Sat at bit 4. Envydis reads the same selects, signs, shifts, `.SAT` and
+/// `.CC`. `.CC` (Ryujinx leaves its flags unset), the reserved fourth scale and an immediate B with `.SAT` or a
+/// scale (Ryujinx then takes the result's sign from B's select bits, which are bits of the immediate) stop.
+fn vmad(i: &Inst) -> Res {
+    if f(i, "WriteCC") != 0 {
+        return Err("VMAD with the condition code");
+    }
+    if f(i, "VideoScale") == 3 {
+        return Err("VMAD with the reserved scale");
+    }
+    if f(i, "BVideo") == 0 && (f(i, "Sat") != 0 || f(i, "VideoScale") != 0) {
+        return Err("VMAD of an immediate with .SAT or a scale");
+    }
+    let (asel, (b, bsel)) = (f(i, "ASelect"), video_b(i));
+    if asel & 7 == 7 || bsel & 7 == 7 {
+        return Err("VMAD with an invalid select");
+    }
+    let mode = f(i, "AvgMode") | (f(i, "VideoScale") << 2) | (u64::from(f(i, "Sat") != 0) << 4);
+    let mut p = with(inst(i, "VMAD"), &[VIDEO_SEL]);
+    p.ops.extend([
+        reg(f(i, "Dest")),
+        reg(f(i, "SrcA")),
+        b,
+        reg(f(i, "SrcC")),
+        Operand::Hex(asel),
+        Operand::Hex(bsel),
+        Operand::Hex(mode),
+    ]);
+    Ok(p)
+}
+
+/// `VSETP` of selected parts: the pseudo-instruction `VSETP.cmp.bop Pd, Pq, A, B, Pc, asel, bsel` (see
+/// `relift_gpu_nv::translate::pseudo::VSETP`), Ryujinx's Vsetp (B the register or Imm16, see [`video_b`]). A signed
+/// and an unsigned operand where one is a word stop: Ryujinx gives false there (its own TODO).
+fn vsetp(i: &Inst) -> Res {
+    let (asel, (b, bsel)) = (f(i, "ASelect"), video_b(i));
+    if asel & 7 == 7 || bsel & 7 == 7 {
+        return Err("VSETP with an invalid select");
+    }
+    if asel & 8 != bsel & 8 && (asel & 7 == 6 || bsel & 7 == 6) {
+        return Err("VSETP of a signed and an unsigned operand with a word");
+    }
+    let bop = BOOL
+        .get(f(i, "BoolOp") as usize)
+        .ok_or("VSETP boolean operation")?;
+    let mut p = with(inst(i, VSETP), &[ICMP[f(i, "VComp") as usize], bop]);
+    p.ops.extend([
+        pred(f(i, "DestPred"), false),
+        pred(f(i, "DestPredInv"), false),
+        reg(f(i, "SrcA")),
+        b,
+        src_pred(i),
+        Operand::Hex(asel),
+        Operand::Hex(bsel),
+    ]);
+    Ok(p)
+}
+
 fn video_predicate(i: &Inst) -> Res {
     let a = f(i, "ASelect");
     if f(i, "BVideo") == 0 || a != f(i, "BSelect") || a & 7 != 6 {
-        return Err("VSETP without matching word operands");
+        return vsetp(i);
     }
     let bop = BOOL
         .get(f(i, "BoolOp") as usize)

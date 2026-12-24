@@ -21,6 +21,8 @@ mod half;
 mod sreg;
 #[path = "census/tex.rs"]
 mod tex;
+#[path = "census/video.rs"]
+mod video;
 
 /// The stage a corpus program is carved for (its program header).
 #[derive(Clone, Copy, Debug)]
@@ -104,6 +106,7 @@ fn every_corpus_word_translates() {
         half::cases(),
         attr::cases(),
         sreg::cases(),
+        video::cases(),
     ]
     .into_iter()
     .flatten()

@@ -4754,3 +4754,268 @@ fn maxwell_indexed_ipa_reads_each_input_with_its_own_mode() {
         ]
     );
 }
+
+/// A video operand extended from its select (Ryujinx's `Extend`) as a 64-bit value.
+fn video_ext(v: u32, sel: u64) -> i64 {
+    let (at, w) = match sel & 7 {
+        s @ 0..=3 => (8 * s as u32, 8),
+        s @ 4..=5 => (16 * (s as u32 - 4), 16),
+        _ => (0, 32),
+    };
+    let x = if w == 32 {
+        v
+    } else {
+        (v >> at) & ((1 << w) - 1)
+    };
+    if sel & 8 != 0 {
+        i64::from(sx(x, w) as i32)
+    } else {
+        i64::from(x)
+    }
+}
+
+/// Ryujinx's `Vmad`: the extended parts multiplied to 64 bits, the product (AvgMode 2) or C (1) negated, C added
+/// as an unsigned word, one added (3), shifted right by 7 or 15 and saturated, signed where a select is the signed
+/// word or a negation applies.
+fn vmad_ref([a, b, c]: [u32; 3], asel: u64, bsel: u64, avg: u64, scale: u64, sat: bool) -> u32 {
+    let mut p = (i128::from(video_ext(a, asel)) * i128::from(video_ext(b, bsel))) as u64;
+    if avg == 2 {
+        p = p.wrapping_neg();
+    }
+    let c = if avg == 1 { c.wrapping_neg() } else { c };
+    let mut sum = p.wrapping_add(u64::from(c));
+    if avg == 3 {
+        sum = sum.wrapping_add(1);
+    }
+    let signed = asel == 14 || bsel == 14 || avg == 1 || avg == 2;
+    let s = [0, 7, 15][scale as usize];
+    let lo = (sum >> s) as u32;
+    let hi = if signed {
+        ((sum >> 32) as u32 as i32 >> s) as u32
+    } else {
+        (sum >> 32) as u32 >> s
+    };
+    if !sat {
+        return lo;
+    }
+    let negative = (hi as i32) < 0;
+    if signed {
+        if hi != ((lo as i32) >> 31) as u32 {
+            return if negative { 0x8000_0000 } else { 0x7fff_ffff };
+        }
+    } else if hi != 0 {
+        return if negative { 0 } else { u32::MAX };
+    }
+    lo
+}
+
+#[test]
+fn maxwell_vmad_selects_signs_negates_scales_and_saturates() {
+    let rows = int_rows();
+    let check = |asel: u64, bsel: u64, avg: u64, scale: u64, sat: u64| {
+        let i = maxwell(
+            Op::Vmad,
+            Src::None,
+            &[
+                ("Dest", 12),
+                ("SrcA", 4),
+                ("SrcB", 5),
+                ("SrcC", 6),
+                ("ASelect", asel),
+                ("BSelect", bsel),
+                ("AvgMode", avg),
+                ("VideoScale", scale),
+                ("Sat", sat),
+                ("BVideo", 1),
+            ],
+        );
+        let m = module(&[ok(lower(&i))]);
+        for r in &rows {
+            let want = vmad_ref([r[0], r[1], r[2]], asel, bsel, avg, scale, sat == 1);
+            assert_eq!(
+                run(&m, *r),
+                want,
+                "VMAD {asel} {bsel} avg {avg} scale {scale} sat {sat} on {r:08x?}"
+            );
+        }
+    };
+    let sels = [0u64, 3, 5, 6, 8, 12, 14];
+    for &asel in &sels {
+        for &bsel in &sels {
+            check(asel, bsel, 0, 0, 0);
+        }
+    }
+    for (asel, bsel) in [(0, 2), (14, 14), (8, 12), (6, 13)] {
+        for avg in 0..4 {
+            for scale in 0..3 {
+                for sat in 0..2 {
+                    check(asel, bsel, avg, scale, sat);
+                }
+            }
+        }
+    }
+    for (bsign, imm) in [(0u64, 0x8001u64), (8, 0x8001), (8, 0x7fff), (0, 0x201)] {
+        for avg in 0..4 {
+            let i = maxwell(
+                Op::Vmad,
+                Src::None,
+                &[
+                    ("Dest", 12),
+                    ("SrcA", 4),
+                    ("BSelect", bsign),
+                    ("Imm16", imm),
+                    ("SrcC", 6),
+                    ("ASelect", 1),
+                    ("AvgMode", avg),
+                ],
+            );
+            let m = module(&[ok(lower(&i))]);
+            let b = if bsign != 0 {
+                sx(imm as u32, 16)
+            } else {
+                imm as u32
+            };
+            for r in &rows {
+                let want = vmad_ref([r[0], b, r[2]], 1, 6 | bsign, avg, 0, false);
+                assert_eq!(
+                    run(&m, *r),
+                    want,
+                    "VMAD imm {imm:#x} sign {bsign} avg {avg} on {r:08x?}"
+                );
+            }
+        }
+    }
+}
+
+/// Ryujinx's `Vsetp`: the extended parts compared (signed where either is), each of the result and its negation
+/// combined with the source predicate.
+fn vsetp_ref(a: u32, b: u32, (asel, bsel): (u64, u64), cmp: u64) -> bool {
+    let (x, y) = (video_ext(a, asel), video_ext(b, bsel));
+    let (x, y) = if (asel | bsel) & 8 != 0 {
+        (x, y)
+    } else {
+        (i64::from(x as u32), i64::from(y as u32))
+    };
+    match cmp {
+        0 => false,
+        1 => x < y,
+        2 => x == y,
+        3 => x <= y,
+        4 => x > y,
+        5 => x != y,
+        6 => x >= y,
+        _ => true,
+    }
+}
+
+#[test]
+fn maxwell_vsetp_compares_selected_parts() {
+    let rows = int_rows();
+    let read = || {
+        vec![
+            ok(lower(&maxwell(
+                Op::Sel,
+                Src::Imm,
+                &[("Dest", 13), ("SrcA", 255), ("Imm20", 2), ("SrcPred", 1)],
+            ))),
+            ok(lower(&maxwell(
+                Op::Sel,
+                Src::Imm,
+                &[("Dest", 14), ("SrcA", 255), ("Imm20", 1), ("SrcPred", 0)],
+            ))),
+            ok(lower(&maxwell(
+                Op::Iadd,
+                Src::Reg,
+                &[("Dest", 12), ("SrcA", 13), ("SrcB", 14)],
+            ))),
+        ]
+    };
+    let combine = |r: bool, bop: u64, pc: bool| match bop {
+        0 => r && pc,
+        1 => r || pc,
+        _ => r ^ pc,
+    };
+    let pairs = [
+        (2u64, 6u64),
+        (2, 0),
+        (0, 3),
+        (9, 2),
+        (12, 5),
+        (13, 14),
+        (10, 10),
+        (4, 8),
+    ];
+    for (n, &(asel, bsel)) in pairs.iter().enumerate() {
+        for cmp in 0..8u64 {
+            let bops: &[(u64, u64)] = if n == 0 {
+                &[(0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (2, 1)]
+            } else {
+                &[(0, 0)]
+            };
+            for &(bop, pinv) in bops {
+                let mut seq = vec![ok(lower(&maxwell(
+                    Op::Vsetp,
+                    Src::None,
+                    &[
+                        ("SrcA", 4),
+                        ("SrcB", 5),
+                        ("ASelect", asel),
+                        ("BSelect", bsel),
+                        ("VComp", cmp),
+                        ("BoolOp", bop),
+                        ("SrcPred", 7),
+                        ("SrcPredInv", pinv),
+                        ("DestPred", 0),
+                        ("DestPredInv", 1),
+                        ("BVideo", 1),
+                    ],
+                )))];
+                seq.extend(read());
+                let m = module(&seq);
+                for r in &rows {
+                    let t = vsetp_ref(r[0], r[1], (asel, bsel), cmp);
+                    let pc = pinv == 0;
+                    let want =
+                        u32::from(!combine(t, bop, pc)) | (u32::from(!combine(!t, bop, pc)) << 1);
+                    assert_eq!(
+                        run(&m, *r),
+                        want,
+                        "VSETP {asel} {bsel} cmp {cmp} bop {bop} inv {pinv} on {r:08x?}"
+                    );
+                }
+            }
+        }
+    }
+    for (bsign, imm) in [(0u64, 0x6ffu64), (0, 0x1), (8, 0xfffe), (0, 0xfffe)] {
+        let mut seq = vec![ok(lower(&maxwell(
+            Op::Vsetp,
+            Src::None,
+            &[
+                ("SrcA", 4),
+                ("BSelect", bsign),
+                ("Imm16", imm),
+                ("ASelect", 2 | bsign),
+                ("VComp", 3),
+                ("SrcPred", 7),
+                ("DestPred", 0),
+                ("DestPredInv", 1),
+            ],
+        )))];
+        seq.extend(read());
+        let m = module(&seq);
+        let b = if bsign != 0 {
+            sx(imm as u32, 16)
+        } else {
+            imm as u32
+        };
+        for r in &rows {
+            let t = vsetp_ref(r[0], b, (2 | bsign, 6 | bsign), 3);
+            let want = u32::from(!t) | (u32::from(t) << 1);
+            assert_eq!(
+                run(&m, *r),
+                want,
+                "VSETP imm {imm:#x} sign {bsign} on {r:08x?}"
+            );
+        }
+    }
+}

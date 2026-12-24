@@ -73,6 +73,9 @@ pub(crate) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
     if i.mnemonic == "I2F" && (i.has(I2F_IABS) || i.has(I2F_INEG)) {
         return Some(i2f(c, i));
     }
+    if i.mnemonic == "VMAD" && i.has(VIDEO_SEL) {
+        return Some(vmad(c, i));
+    }
     if matches!(
         i.mnemonic,
         "VABSDIFF4" | "VADD" | "VMAD" | "VSET" | "VABSDIFF" | "VSHL" | "VSHR"
@@ -102,6 +105,9 @@ pub(crate) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
     }
     if i.mnemonic == VMNMX {
         return Some(vmnmx(c, i));
+    }
+    if i.mnemonic == VSETP {
+        return Some(vsetp(c, i));
     }
     if i.mnemonic == "IADD3" && i.mods.iter().any(|m| IADD3_MODS.contains(m)) {
         return Some(iadd3(c, i));
@@ -672,6 +678,151 @@ fn iadd_flags(c: &mut Ctx, i: &Inst) -> Res<()> {
     c.store_dst(&i.ops[0], d)
 }
 
+/// A video operand: `v` extended from its select (`VectorSelect`: bytes 0 to 3, halves 4 and 5, the word 6; plus 8
+/// signed), as Ryujinx's `InstEmitAluHelper.Extend`.
+fn video_ext(c: &mut Ctx, v: u32, sel: u32) -> Res<u32> {
+    use crate::spirv::op;
+    let (at, w) = match sel & 7 {
+        s @ 0..=3 => (8 * s, 8),
+        s @ 4..=5 => (16 * (s - 4), 16),
+        6 => return Ok(v),
+        _ => return bad("video select"),
+    };
+    let (o, n) = (c.kc(at), c.kc(w));
+    let u = c.u32t();
+    let opc = if sel & 8 != 0 {
+        op::BIT_FIELD_S_EXTRACT
+    } else {
+        op::BIT_FIELD_U_EXTRACT
+    };
+    Ok(c.m.emit(opc, u, &[v, o, n]))
+}
+
+/// Maxwell's `VMAD.SEL Rd, A, B, C, asel, bsel, mode` (no SM86 form): Ryujinx's `Vmad`. A and B are extended from
+/// their selects (see [`video_ext`]) and multiplied to 64 bits, each operand signed by its select; `mode` bits 0
+/// and 1 are the AvgMode (1 negates C, 2 the product, 3 adds one), bits 2 and 3 the right shift (1 by 7, 2 by
+/// 15) of the 64-bit sum and bit 4 the saturation of it to 32 bits, signed where either select is the signed
+/// word or a negation is applied. C is added to the product as an unsigned word, as Ryujinx adds it.
+pub const VIDEO_SEL: &str = "SEL";
+
+fn vmad(c: &mut Ctx, i: &Inst) -> Res<()> {
+    use crate::spirv::op;
+    if i.ops.len() != 7 || i.mods.len() != 1 {
+        return bad("VMAD.SEL form");
+    }
+    let k = |o: &Operand| match *o {
+        Operand::Hex(v) => Ok(v as u32),
+        _ => bad("VMAD.SEL field"),
+    };
+    let (asel, bsel, mode) = (k(&i.ops[4])?, k(&i.ops[5])?, k(&i.ops[6])?);
+    let (avg, scale, sat) = (mode & 3, (mode >> 2) & 3, mode & 16 != 0);
+    let a0 = c.usrc(&i.ops[1])?;
+    let b0 = c.usrc(&i.ops[2])?;
+    let cv = c.usrc(&i.ops[3])?;
+    let a = video_ext(c, a0, asel)?;
+    let b = video_ext(c, b0, bsel)?;
+    let (sa, sb) = (asel & 8 != 0, bsel & 8 != 0);
+    let (mut lo, mut hi) = if sa == sb {
+        c.mul_wide(a, b, sa)
+    } else {
+        let (lo, hi) = c.mul_wide(a, b, false);
+        let (s, other) = if sa { (a, b) } else { (b, a) };
+        let mask = c.sh(op::SHIFT_RIGHT_ARITHMETIC, s, 31);
+        let t = c.ib(op::I_MUL, other, mask);
+        (lo, c.ib(op::I_ADD, t, hi))
+    };
+    if avg == 2 {
+        let (nl, nh) = (c.inot(lo), c.inot(hi));
+        let (one, zero) = (c.kc(1), c.kc(0));
+        let (l, h, _) = c.add64((nl, nh), (one, zero), None);
+        (lo, hi) = (l, h);
+    }
+    let cv = if avg == 1 {
+        let zero = c.kc(0);
+        c.ib(op::I_SUB, zero, cv)
+    } else {
+        cv
+    };
+    let (l, cy) = c.addc(lo, cv);
+    (lo, hi) = (l, c.ib(op::I_ADD, hi, cy));
+    if avg == 3 {
+        let (one, zero) = (c.kc(1), c.kc(0));
+        let (l, h, _) = c.add64((lo, hi), (one, zero), None);
+        (lo, hi) = (l, h);
+    }
+    let signed = asel == 14 || bsel == 14 || avg == 1 || avg == 2;
+    let shift = match scale {
+        0 => 0,
+        1 => 7,
+        2 => 15,
+        _ => return bad("VMAD.SEL scale"),
+    };
+    if shift != 0 {
+        let l = c.sh(op::SHIFT_RIGHT_LOGICAL, lo, shift);
+        let h = c.sh(op::SHIFT_LEFT_LOGICAL, hi, 32 - shift);
+        lo = c.ib(op::BITWISE_OR, l, h);
+        let opc = if signed {
+            op::SHIFT_RIGHT_ARITHMETIC
+        } else {
+            op::SHIFT_RIGHT_LOGICAL
+        };
+        hi = c.sh(opc, hi, shift);
+    }
+    let mut r = lo;
+    if sat {
+        let zero = c.kc(0);
+        let negative = c.icmp_op(op::S_LESS_THAN, hi, zero);
+        if signed {
+            let top = c.sh(op::SHIFT_RIGHT_ARITHMETIC, lo, 31);
+            let over = c.icmp_op(op::I_NOT_EQUAL, hi, top);
+            let (mn, mx) = (c.kc(0x8000_0000), c.kc(0x7fff_ffff));
+            let clamp = c.bpick(negative, mn, mx);
+            r = c.bpick(over, clamp, lo);
+        } else {
+            let over = c.icmp_op(op::I_NOT_EQUAL, hi, zero);
+            let ones = c.kc(u32::MAX);
+            let clamp = c.bpick(negative, zero, ones);
+            r = c.bpick(over, clamp, lo);
+        }
+    }
+    c.store_dst(&i.ops[0], r)
+}
+
+/// Maxwell's `VSETP.cmp.bop Pd, Pq, A, B, Pc, asel, bsel` (no SM86 form): Ryujinx's `Vsetp`. A and B are extended
+/// from their selects (see [`video_ext`]) and compared, signed where both are signed or where their signs differ
+/// and neither is a word (both then fit a signed word); `Pd` is the comparison and `Pq` its negation, each
+/// combined with `Pc` by `bop`. Different signs with a word operand stop in the lowering.
+pub const VSETP: &str = "VSETP";
+
+fn vsetp(c: &mut Ctx, i: &Inst) -> Res<()> {
+    let [cmp, bop] = i.mods.as_slice() else {
+        return bad("VSETP form");
+    };
+    if i.ops.len() != 7 {
+        return bad("VSETP form");
+    }
+    let k = |o: &Operand| match *o {
+        Operand::Hex(v) => Ok(v as u32),
+        _ => bad("VSETP field"),
+    };
+    let (asel, bsel) = (k(&i.ops[5])?, k(&i.ops[6])?);
+    let (sa, sb) = (asel & 8 != 0, bsel & 8 != 0);
+    if sa != sb && (asel & 7 == 6 || bsel & 7 == 6) {
+        return bad("VSETP of a signed and an unsigned operand with a word");
+    }
+    let a0 = c.usrc(&i.ops[2])?;
+    let b0 = c.usrc(&i.ops[3])?;
+    let a = video_ext(c, a0, asel)?;
+    let b = video_ext(c, b0, bsel)?;
+    let r = super::int::icmp(c, cmp, sa || sb, a, b)?;
+    let pc = c.pred_operand(&i.ops[4])?;
+    let nr = c.not_if(r, true);
+    let p = c.bool_op(bop, r, pc)?;
+    let q = c.bool_op(bop, nr, pc)?;
+    c.store_pdst(&i.ops[0], p)?;
+    c.store_pdst(&i.ops[1], q)
+}
+
 /// Maxwell's `VMNMX Rd, A, B, C, asel, bsel, op, flags` (no SM86 form): Ryujinx's `Vmnmx`. A and B are each
 /// extended from their select (`VectorSelect`: bytes 0 to 3, halves 4 and 5, the word 6; plus 8 signed), the
 /// maximum (`flags` bit 0) or minimum taken by that signedness (the lowering stops mixed signs), then the
@@ -765,28 +916,11 @@ fn vmnmx(c: &mut Ctx, i: &Inst) -> Res<()> {
         _ => bad("VMNMX field"),
     };
     let (asel, bsel, vop, flags) = (k(&i.ops[4])?, k(&i.ops[5])?, k(&i.ops[6])?, k(&i.ops[7])?);
-    let ext = |c: &mut Ctx, v: u32, sel: u32| -> Res<u32> {
-        let signed = sel & 8 != 0;
-        let (at, w) = match sel & 7 {
-            s @ 0..=3 => (8 * s, 8),
-            s @ 4..=5 => (16 * (s - 4), 16),
-            6 => return Ok(v),
-            _ => return bad("VMNMX select"),
-        };
-        let (o, n) = (c.kc(at), c.kc(w));
-        let u = c.u32t();
-        let opc = if signed {
-            op::BIT_FIELD_S_EXTRACT
-        } else {
-            op::BIT_FIELD_U_EXTRACT
-        };
-        Ok(c.m.emit(opc, u, &[v, o, n]))
-    };
     let a0 = c.usrc(&i.ops[1])?;
     let b0 = c.usrc(&i.ops[2])?;
     let cv = c.usrc(&i.ops[3])?;
-    let a = ext(c, a0, asel)?;
-    let b = ext(c, b0, bsel)?;
+    let a = video_ext(c, a0, asel)?;
+    let b = video_ext(c, b0, bsel)?;
     let u = c.u32t();
     let signed = asel & 8 != 0;
     let f = match (flags & 1 != 0, signed) {

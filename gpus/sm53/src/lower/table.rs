@@ -81,7 +81,11 @@ pub fn row(op: Op, src: Src) -> Row {
             name: "IMADSP",
             evidence: "SM53 nvdisasm gives U32.U24.U32 or U32.U16H0.U32: mask the multiplier to its low 24 or 16 bits before the wrapping multiply and add. RC places the constant last. Other selects stop.",
         },
-        (Op::Vadd | Op::Vmad | Op::Vset | Op::Vabsdiff | Op::Vshl | Op::Vshr, _) => Row::Pseudo {
+        (Op::Vmad, _) => Row::Pseudo {
+            name: "VMAD, VMAD.SEL",
+            evidence: "PTX scalar video operations: U32 whole-register accumulation adds C to the low word of the product. Every other form is Ryujinx's Vmad: the selected byte, half or word of A and B (B the register or Imm16, sign-extended where its select is signed; envydis reads the same selects, signs, shr7/shr15, .SAT and .CC) multiplied to 64 bits by their signs, the product negated (NegA) or C negated (NegB), C added as an unsigned word, one added (.PO), shifted right by 7 or 15 and saturated, signed where a select is the signed word or a negation applies. .CC, the reserved scale and an immediate B with .SAT or a scale stop (sm86 maxwell known answers)",
+        },
+        (Op::Vadd | Op::Vset | Op::Vabsdiff | Op::Vshl | Op::Vshr, _) => Row::Pseudo {
             name: "VADD, VMAD, VSET, VABSDIFF, VSHL, VSHR",
             evidence: "PTX scalar video operations, U32 whole-register accumulation as decoded by SM53 nvdisasm. Add C to the low word of the sum, product, zero-or-one comparison, absolute difference or logical shift. Shift counts wrap modulo 32 with .W and otherwise clamp at 32. Other selects, scaling, signedness, saturation, flags and secondary operations stop.",
         },
@@ -89,9 +93,10 @@ pub fn row(op: Op, src: Src) -> Row {
             name: "VABSDIFF4",
             evidence: "SM53 nvdisasm identifies selectors 4 and 4 and lane mask 15 with reduction 1 as VABSDIFF4.U8.U8.ACC. PTX vabsdiff4 adds all four unsigned byte differences and C. Other permutations, masks, reductions and flags stop.",
         },
-        (Op::Vsetp, _) => Row::Exact {
+        (Op::Vsetp, _) => Row::Split {
             to: "ISETP",
-            evidence: "Maxwell Vsetp with matching whole-word register inputs compares as ISETP and combines both the result and its inverse with the source predicate. Subwords, mixed signs and immediate forms stop.",
+            pseudo: "VSETP",
+            evidence: "Maxwell Vsetp with matching whole-word register inputs compares as ISETP and combines both the result and its inverse with the source predicate. Other forms are Ryujinx's Vsetp: the selected byte, half or word of A and B (B the register or Imm16, sign-extended where its select is signed; envydis's U16_20 and S16_20 by bit 49) compared, signed where either is signed (operands of different signs both fit a signed word), combined with the source predicate. Different signs with a word operand stop: Ryujinx gives false there (sm86 maxwell known answers).",
         },
         (Op::Txd | Op::TxdB, _) => Row::Exact {
             to: "TXD",
