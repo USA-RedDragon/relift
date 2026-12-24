@@ -167,6 +167,7 @@ Z80_INC := $(CORE_INC) -Icpus/z80/include -Icpus/z80
 TLCS900H_INC := $(CORE_INC) -Icpus/tlcs900h/include -Icpus/tlcs900h
 M68K_INC := $(CORE_INC) -Icpus/m68k/include -Icpus/m68k
 GENESIS_INC := $(CORE_INC) -Iguests/genesis -Iguests/sms
+A2600_INC := $(CORE_INC) -Iguests/a2600
 X86_INC := $(CORE_INC) -Icpus/x86/include -Icpus/x86
 X64_INC := $(CORE_INC) -Icpus/x64/include -Icpus/x64
 ARM32_INC := $(CORE_INC) -Icpus/arm32/include -Icpus/arm32
@@ -199,6 +200,7 @@ Z80_SRCS := $(wildcard cpus/z80/*.c)
 TLCS900H_SRCS := $(wildcard cpus/tlcs900h/*.c)
 M68K_SRCS := $(wildcard cpus/m68k/*.c)
 GENESIS_SRCS := $(wildcard guests/genesis/*.c)
+A2600_SRCS := $(wildcard guests/a2600/*.c)
 X86_SRCS := $(wildcard cpus/x86/*.c)
 X64_SRCS := $(wildcard cpus/x64/*.c)
 SM83_HDRS := $(CORE_HDRS) $(wildcard cpus/sm83/include/relift/sm83/*.h cpus/sm83/*.h)
@@ -206,6 +208,7 @@ Z80_HDRS := $(CORE_HDRS) $(wildcard cpus/z80/include/relift/z80/*.h cpus/z80/*.h
 TLCS900H_HDRS := $(CORE_HDRS) $(wildcard cpus/tlcs900h/include/relift/tlcs900h/*.h cpus/tlcs900h/*.h)
 M68K_HDRS := $(CORE_HDRS) $(wildcard cpus/m68k/include/relift/m68k/*.h cpus/m68k/*.h)
 GENESIS_HDRS := $(CORE_HDRS) $(wildcard guests/genesis/*.h) guests/sms/psg.h
+A2600_HDRS := $(CORE_HDRS) $(wildcard guests/a2600/*.h)
 X86_HDRS := $(CORE_HDRS) $(wildcard cpus/x86/include/relift/x86/*.h cpus/x86/*.h)
 X64_HDRS := $(CORE_HDRS) $(wildcard cpus/x64/include/relift/x64/*.h cpus/x64/*.h)
 ARM32_SRCS := $(wildcard cpus/arm32/*.c)
@@ -312,6 +315,7 @@ TLCS900H_TEST_SRCS := $(wildcard cpus/tlcs900h/tests/*.c)
 M68K_TEST_SRCS := $(wildcard cpus/m68k/tests/*.c)
 GENESIS_TEST_SRCS := $(wildcard guests/genesis/tests/*.c)
 GENESIS_TOOL_SRCS := $(wildcard guests/genesis/tests/tool/*.c)
+A2600_TEST_SRCS := $(wildcard guests/a2600/tests/*.c)
 X86_TEST_SRCS := $(wildcard cpus/x86/tests/*.c)
 X64_TEST_SRCS := $(wildcard cpus/x64/tests/*.c)
 ARM32_TEST_SRCS := $(wildcard cpus/arm32/tests/*.c)
@@ -372,6 +376,7 @@ Z80_OBJS := $(call obj,$(Z80_SRCS))
 TLCS900H_OBJS := $(call obj,$(TLCS900H_SRCS))
 M68K_OBJS := $(call obj,$(M68K_SRCS))
 GENESIS_OBJS := $(call obj,$(GENESIS_SRCS))
+A2600_OBJS := $(call obj,$(A2600_SRCS))
 X86_OBJS := $(call obj,$(X86_SRCS))
 X64_OBJS := $(call obj,$(X64_SRCS))
 ARM32_OBJS := $(call obj,$(ARM32_SRCS))
@@ -457,6 +462,7 @@ TLCS900H_TEST_OBJS := $(call obj,$(TLCS900H_TEST_SRCS))
 M68K_TEST_OBJS := $(call obj,$(M68K_TEST_SRCS))
 GENESIS_TEST_OBJS := $(call obj,$(GENESIS_TEST_SRCS))
 GENESIS_TOOL_OBJS := $(call obj,$(GENESIS_TOOL_SRCS))
+A2600_TEST_OBJS := $(call obj,$(A2600_TEST_SRCS))
 X86_TEST_OBJS := $(call obj,$(X86_TEST_SRCS))
 X64_TEST_OBJS := $(call obj,$(X64_TEST_SRCS))
 ARM32_TEST_OBJS := $(call obj,$(ARM32_TEST_SRCS))
@@ -479,6 +485,7 @@ Z80_LIB := $(BUILD)/librelift_z80.a
 TLCS900H_LIB := $(BUILD)/librelift_tlcs900h.a
 M68K_LIB := $(BUILD)/librelift_m68k.a
 GENESIS_LIB := $(BUILD)/librelift_genesis.a
+A2600_LIB := $(BUILD)/librelift_a2600.a
 X86_LIB := $(BUILD)/librelift_x86.a
 X64_LIB := $(BUILD)/librelift_x64.a
 ARM32_LIB := $(BUILD)/librelift_arm32.a
@@ -522,6 +529,7 @@ M68K_TESTS := $(BUILD)/m68k_tests
 GENESIS_TESTS := $(BUILD)/genesis_tests
 GENESIS_VDP_REPLAY := $(BUILD)/genesis_vdp_replay
 GENESIS_YM2612_SCRIPT := $(BUILD)/genesis_ym2612_script
+A2600_TESTS := $(BUILD)/a2600_tests
 X86_TESTS := $(BUILD)/x86_tests
 X64_TESTS := $(BUILD)/x64_tests
 ARM32_TESTS := $(BUILD)/arm32_tests
@@ -570,6 +578,7 @@ TESTS += $(TLCS900H_TESTS)
 TESTS += $(NGPR_TESTS)
 TESTS += $(M68K_TESTS)
 TESTS += $(GENESIS_TESTS) $(GENESIS_VDP_REPLAY) $(GENESIS_YM2612_SCRIPT)
+TESTS += $(A2600_TESTS)
 CRASH_OBJS := $(call obj,core/crash.c core/crash_posix.c core/crash_win.c) $(FIBER_OBJS)
 CRASH_TEST_OBJS := $(call obj,core/tests/crash/crash_test.c)
 CRASH_TEST := $(BUILD)/crash_test$(EXE)
@@ -604,10 +613,12 @@ all: $(MIPS_FPU_CASES) $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB
 all: $(TLCS900H_LIB)
 all: $(M68K_LIB)
 all: $(GENESIS_LIB)
+all: $(A2600_LIB)
 libs: $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(PS3_LIB) $(ALLEGREX_LIB) $(PSP_LIB) $(NDS_LIB) $(NDSR_LIB) $(CTR_LIB) $(STATIC) $(SHARED) $(GC_LIB) $(GCR_LIB)
 libs: $(TLCS900H_LIB)
 libs: $(M68K_LIB)
 libs: $(GENESIS_LIB)
+libs: $(A2600_LIB)
 portable: $(PORTABLE)
 
 .PHONY: cross-gb cross-gba cross-sms cross-n64 cross-nds cross-3ds cross-tests-gb cross-tests-gba cross-tests-sms cross-tests-n64 cross-tests-nds cross-tests-3ds
@@ -659,6 +670,9 @@ $(M68K_OBJS): $(BUILD)/obj/%.o: %.c $(M68K_HDRS)
 $(GENESIS_OBJS) $(GENESIS_TOOL_OBJS): $(BUILD)/obj/%.o: %.c $(GENESIS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(GENESIS_INC) $(CFLAGS) -c $< -o $@
+$(A2600_OBJS): $(BUILD)/obj/%.o: %.c $(A2600_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(A2600_INC) $(CFLAGS) -c $< -o $@
 
 $(SM83_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(SM83_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
@@ -675,6 +689,9 @@ $(M68K_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(M68K_HDRS) $(RUNNER_HDRS)
 $(GENESIS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(GENESIS_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(GENESIS_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(A2600_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(A2600_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(A2600_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 
 $(X86_OBJS): $(BUILD)/obj/%.o: %.c $(X86_HDRS)
 	@mkdir -p $(dir $@)
@@ -1015,6 +1032,9 @@ $(M68K_LIB): $(M68K_OBJS)
 $(GENESIS_LIB): $(GENESIS_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
+$(A2600_LIB): $(A2600_OBJS)
+	@rm -f $@
+	$(AR) rcs $@ $^
 $(X86_LIB): $(X86_OBJS)
 $(X64_LIB): $(X64_OBJS)
 $(ARM32_LIB): $(ARM32_OBJS)
@@ -1101,6 +1121,7 @@ $(M68K_TESTS): $(M68K_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(M68K_OBJS)
 $(GENESIS_TESTS): $(GENESIS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GENESIS_OBJS) $(call obj,guests/sms/psg.c)
 $(GENESIS_VDP_REPLAY): $(BUILD)/obj/guests/genesis/tests/tool/vdp_replay.o $(call obj,guests/genesis/vdp.c core/crc32.c)
 $(GENESIS_YM2612_SCRIPT): $(BUILD)/obj/guests/genesis/tests/tool/ym2612_script.o $(call obj,guests/genesis/ym2612.c)
+$(A2600_TESTS): $(A2600_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(A2600_OBJS)
 $(X86_TESTS): $(X86_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X86_OBJS)
 $(X64_TESTS): $(X64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X64_OBJS)
 $(ARM32_TESTS): $(ARM32_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS)
@@ -1340,6 +1361,7 @@ TEST_RUN += $(TLCS900H_TESTS)
 TEST_RUN += $(NGPR_TESTS)
 TEST_RUN += $(M68K_TESTS)
 TEST_RUN += $(GENESIS_TESTS)
+TEST_RUN += $(A2600_TESTS)
 
 TEST_READ_ONLY_CWD := sh core/tests/read-only-cwd.sh
 
@@ -1356,6 +1378,10 @@ test-3ds: $(CTR_TESTS)
 .PHONY: test-genesis
 test-genesis: $(GENESIS_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(GENESIS_TESTS))"
+
+.PHONY: test-a2600
+test-a2600: $(A2600_TESTS)
+	$(TEST_READ_ONLY_CWD) "$(abspath $(A2600_TESTS))"
 
 .PHONY: test-core-runner-results
 test-core-runner-results: $(CORE_TESTS)

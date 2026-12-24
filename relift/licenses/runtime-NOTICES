@@ -1103,6 +1103,53 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
+===== ares · Atari 2600 =====
+License: ISC
+Link: ares source | https://github.com/ares-emulator/ares
+Source in relift: runtime/guests/a2600/NOTICE
+
+Provenance of the Atari 2600 machine layer (runtime/guests/a2600)
+
+Device behavior is ported from ares, https://github.com/ares-emulator/ares,
+commit 0b928930af4cc59ed99e942996f0d3c815379388, ISC license (text below).
+The code here is new C11 in relift's catch-up shape; each ported file keeps
+the ISC notice in its header.
+
+tia.c     the TIA: the beam counters, the write queue and its delays, the
+          playfield, players, missiles and ball, their position counters,
+          HMOVE and the extended blank, priority and score mode, the
+          collision latches, the trigger inputs, the two sound channels
+          and their mix, the NTSC, PAL and SECAM palettes
+                                   a26/tia/tia.cpp, io.cpp, write-queue.cpp,
+                                   timing.cpp, objects.cpp, player.cpp,
+                                   missile.cpp, ball.cpp, playfield.cpp,
+                                   priority.cpp, collision.cpp,
+                                   trigger.cpp, audio.cpp,
+                                   a26/video/color.cpp
+riot.c    the 6532 RIOT: RAM, the interval timer with its underflow and
+          flag behavior, the ports and direction registers, the PA7 edge
+          detector
+                                   a26/riot/riot.cpp, io.cpp
+audio.c   the resampler to the host rate (relift's own code)
+
+The paddle inputs in tia.c are relift's own digital charge model.
+
+ares license:
+
+Copyright (c) 2004-2025 ares team, Near et al
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
 ===== ares · TLCS-900/H interrupts and micro-DMA =====
 License: ISC
 Link: ares source | https://github.com/ares-emulator/ares
