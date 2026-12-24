@@ -408,6 +408,8 @@ each choice.
 | `relift-wiiu-formats` | `guests/wiiu/formats` | lib |  | Wii U executable format: RPX and RPL files (ELF with deflated sections, import and export sections, CRC table, file info), their relocations and imports; decrypted inputs only, reads bytes only | 2 |
 | `relift-windows` | `guests/windows/guest` | lib | `relift-analyze`, `relift-cpu-x86`, `relift-emit`, `relift-guest`, `relift-ir`, `relift-objfile`, `relift-proc` | The Windows guest: x86-64 PE programs lifted over `relift-objfile` and `relift-cpu-x86`, written back as host PE images of the same layout that run against the real system DLLs | 2 |
 | `relift-windows-thunkgen` | `guests/windows/thunkgen` | lib, bin | `relift-cache` | `relift-win-thunkgen`: reads the Win32 metadata (windows-rs's Windows.Win32.winmd, pinned by sha256) and writes the Windows guest's callback table; standalone (nothing depends on it) | 2 |
+| `relift-xbox` | `guests/xbox/guest` | lib | `relift-analyze`, `relift-cpu-x86`, `relift-emit`, `relift-guest`, `relift-ir`, `relift-xbox-formats` | The original Xbox guest: an XBE as a program image (sections, entry, TLS callbacks, code pointers, kernel import slots by ordinal) lifted over the 32-bit x86 frontend into C | 2 |
+| `relift-xbox-formats` | `guests/xbox/formats` | lib |  | Original Xbox file formats: the XBE executable (image header, sections, certificate, TLS, kernel thunks, the mapped image) and the XDVDFS disc file system; reads bytes only | 2 |
 <!-- /docgen:crates -->
 
 ## 2. Structural rules and the tests that enforce them

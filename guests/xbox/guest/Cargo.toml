@@ -1,0 +1,26 @@
+[package]
+name = "relift-xbox"
+description = "The original Xbox guest: an XBE as a program image (sections, entry, TLS callbacks, code pointers, kernel import slots by ordinal) lifted over the 32-bit x86 frontend into C"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-analyze = { workspace = true }
+relift-cpu-x86 = { workspace = true }
+relift-emit = { workspace = true }
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+relift-xbox-formats = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false
