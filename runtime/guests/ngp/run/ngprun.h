@@ -126,6 +126,8 @@ typedef struct rl_ngp {
     bool ports;
     bool stop;
     uint64_t audio_frames;
+    /** @brief The change count of the modified flash blocks at the last save or load (ngpsave.c). */
+    uint64_t saved_changes;
     uint32_t picture[NGP_KGE_WIDTH * NGP_KGE_HEIGHT];
     rl_ngp_frame_fn *on_frame;
     void *user;

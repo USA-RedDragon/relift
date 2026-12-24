@@ -14,6 +14,7 @@
  * the chip offset in XDE3.
  */
 #include "ngprun.h"
+#include "sysfont.h"
 
 #include <string.h>
 
@@ -118,6 +119,21 @@ static void call_flashwrite(rl_ngp *h, rl_ctx *c)
     set_ra3(c, RL_NGP_SYS_SUCCESS);
 }
 
+static void call_sysfontset(rl_ngp *h, rl_ctx *c)
+{
+    uint8_t arg = reg8(c, R_XWA, 0);
+    unsigned bg = (arg >> 4) & 3u, fg = arg & 3u;
+    for (unsigned ch = 0; ch < 256; ch++)
+        for (unsigned y = 0; y < 8; y++) {
+            unsigned bits = rl_ngp_sysfont[ch][y], word = 0;
+            for (unsigned x = 0; x < 8; x++)
+                word |= ((bits >> (7 - x)) & 1u ? fg : bg) << (14 - 2 * x);
+            uint32_t at = 0xA000u + 16u * ch + 2u * y;
+            kge_write(h, at, (uint8_t)word);
+            kge_write(h, at + 1u, (uint8_t)(word >> 8));
+        }
+}
+
 static void call_flashers(rl_ngp *h, rl_ctx *c, bool all)
 {
     ngp_flash *f;
@@ -184,6 +200,7 @@ void rl_ngp_syscall(rl_ngp *h, rl_ctx *c, unsigned n)
             set_level(h, intlv_sources[reg8(c, R_XBC, 0)], reg8(c, R_XBC, 1));
         break;
     case RL_NGP_VECT_SYSFONTSET:
+        call_sysfontset(h, c);
         break;
     case RL_NGP_VECT_FLASHWRITE:
         call_flashwrite(h, c);

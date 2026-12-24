@@ -171,18 +171,10 @@ static void on_frame(void *user, uint64_t frame)
         rl_sched_break(h->cpu);
 }
 
-static const rl_control_decl pad_controls[] = {
-    {"up", RL_CONTROL_BUTTON, "gamepad:dpad_up,gamepad:left_y+,key:up"},
-    {"down", RL_CONTROL_BUTTON, "gamepad:dpad_down,gamepad:left_y-,key:down"},
-    {"left", RL_CONTROL_BUTTON, "gamepad:dpad_left,gamepad:left_x-,key:left"},
-    {"right", RL_CONTROL_BUTTON, "gamepad:dpad_right,gamepad:left_x+,key:right"},
-    {"a", RL_CONTROL_BUTTON, "gamepad:south,key:z"},
-    {"b", RL_CONTROL_BUTTON, "gamepad:east,key:x"},
-    {"option", RL_CONTROL_BUTTON, "gamepad:start,key:enter"},
-    {"power", RL_CONTROL_BUTTON, NULL},
-};
+extern const rl_port_decl rl_ngp_ports[];
+extern const uint32_t rl_ngp_ports_count;
 
-static const rl_port_decl pad_port = {"p1", "Neo Geo Pocket", 8, pad_controls};
+static const char *const pad_ids[8] = {"up", "down", "left", "right", "a", "b", "option", "power"};
 
 static uint32_t read_ports(void *user)
 {
@@ -254,10 +246,10 @@ int rl_ngp_init(rl_ngp *h, const ngp_config *cfg, const rl_ngp_options *opt)
     if (rl_dispatch_reserve(NGP_RAM_BASE, RL_TLCS900H_ENTRY + RL_TLCS900H_ENTRIES) != 0 || rl_ngp_bios_install(h) != 0)
         goto fail;
     if (opt->ports) {
-        if (!rl_ports_declare(&pad_port, 1))
+        if (!rl_ports_declare(rl_ngp_ports, rl_ngp_ports_count))
             goto fail;
         for (unsigned i = 0; i < 8; i++)
-            h->controls[i] = rl_ports_find("p1", pad_controls[i].id);
+            h->controls[i] = rl_ports_find("p1", pad_ids[i]);
         h->ports = true;
         h->m.input = read_ports;
         h->m.input_user = h;

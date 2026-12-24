@@ -188,6 +188,28 @@ fn handheld_pad(
 /// The pad of a Sega 8-bit console: the directions, buttons 1 and 2, and
 /// `console` (the console's own buttons, such as Pause and Reset, or the
 /// Game Gear's Start).
+fn ngp_pad() -> Port {
+    let rows: &[(&str, &str, &str)] = &[
+        ("up", "Up", "gamepad:dpad_up,gamepad:left_y+,key:up"),
+        ("down", "Down", "gamepad:dpad_down,gamepad:left_y-,key:down"),
+        ("left", "Left", "gamepad:dpad_left,gamepad:left_x-,key:left"),
+        (
+            "right",
+            "Right",
+            "gamepad:dpad_right,gamepad:left_x+,key:right",
+        ),
+        ("a", "A", "gamepad:south,key:z"),
+        ("b", "B", "gamepad:east,key:x"),
+        ("option", "Option", "gamepad:start,key:enter"),
+    ];
+    let mut controls: Vec<Control> = rows
+        .iter()
+        .map(|(id, label, d)| Control::new(id, B).labeled(label).bound(d))
+        .collect();
+    controls.push(Control::new("power", B).labeled("Power"));
+    Port::new("p1", "Neo Geo Pocket pad", controls).labeled("Player 1")
+}
+
 fn sega_pad(kind: &str, console: &[(&str, &str, &str)]) -> Port {
     let mut rows: Vec<(&str, &str, &str)> = vec![
         ("1", "Button 1", "gamepad:south,key:z"),
@@ -335,7 +357,8 @@ const CTR_PAD: &[Row] = &[
 /// and ZR of the New 3DS, plus touch), `n64` (one controller), and `sms`, `gg`, `sg1000` and `cv`
 /// (one pad with the console's own buttons: Pause and Reset on a Master
 /// System, Start on a Game Gear, Pause on an SG-1000; the ColecoVision
-/// controller has a stick, two fire buttons and a twelve-key keypad).
+/// controller has a stick, two fire buttons and a twelve-key keypad), and
+/// `ngp` (one pad: the D-pad, A, B, Option and an unbound Power).
 pub fn native_ports(platform: &str) -> Result<PortSet, Error> {
     let ports = match platform {
         "switch" => {
@@ -372,6 +395,7 @@ pub fn native_ports(platform: &str) -> Result<PortSet, Error> {
             &[("pause", "Pause", "gamepad:start,key:enter")],
         )],
         "cv" => vec![cv_pad()],
+        "ngp" => vec![ngp_pad()],
         "n64" => vec![
             Port::new("p1", "Nintendo 64 controller", controls(&[N64_PAD], true))
                 .labeled("Player 1"),

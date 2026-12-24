@@ -112,6 +112,10 @@ fn handhelds_have_one_pad() {
         assert_eq!(s.ports()[0].controls.len(), controls, "{platform}");
         assert!(touchpad_port(platform).is_none(), "{platform}");
     }
+    let ngp = native_ports("ngp").unwrap();
+    assert_eq!(ngp.ports().len(), 1);
+    assert_eq!(ngp.ports()[0].controls.len(), 8);
+    assert!(touchpad_port("ngp").is_none());
     let cv = native_ports("cv").unwrap();
     assert_eq!(cv.ports().len(), 1);
     let ids: Vec<&str> = cv.ports()[0]
@@ -194,4 +198,8 @@ fn generated_c_files_are_current() {
         }
     }
     check_file("sms/ports_gen.c", sms);
+    check_file(
+        "ngp/run/ports_gen.c",
+        native_c_file("ngp", "rl_ngp_ports").unwrap(),
+    );
 }

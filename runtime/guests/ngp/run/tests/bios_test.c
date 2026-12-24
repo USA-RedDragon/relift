@@ -9,8 +9,10 @@
  */
 #include "runner.h"
 #include "ngprun.h"
+#include "ngpsave.h"
 #include "tlcs900h.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -33,6 +35,8 @@ static void make_rom(bool color)
     memcpy(rom + 0x24, "BIOS TEST   ", 12);
 }
 
+static bool boot_ports;
+
 static bool boot(bool color_cart)
 {
     if (!core_ready) {
@@ -43,7 +47,7 @@ static bool boot(bool color_cart)
     }
     make_rom(color_cart);
     ngp_config cfg = {.color = true, .rom = rom, .rom_len = sizeof rom, .clock = {0x26, 0x12, 0x24, 0x10, 0x20, 0x30, 4}};
-    rl_ngp_options opt = {.language = 1};
+    rl_ngp_options opt = {.language = 1, .ports = boot_ports};
     if (rl_ngp_init(&h, &cfg, &opt) != 0)
         return false;
     rl_thread_bind(h.thread);
@@ -193,12 +197,35 @@ TEST(intlvset_sets_a_source_level)
     rl_ngp_free(&h);
 }
 
-TEST(sysfontset_is_counted)
+static uint8_t chr_byte(unsigned ch, unsigned row, unsigned half)
+{
+    return ngp_bus_read(&h.m, 0xA000u + 16u * ch + 2u * row + half, rl_sched_now(h.cpu));
+}
+
+TEST(sysfontset_writes_the_glyphs_to_the_character_ram)
+{
+    CHECK(boot(true));
+    set3(0, 0x0013);
+    CHECK_EQ(call_table(RL_NGP_VECT_SYSFONTSET), RL_OK);
+    CHECK_EQ(h.bios.calls[RL_NGP_VECT_SYSFONTSET], 1);
+    CHECK_EQ(chr_byte(0x41, 0, 1), 0x5F);
+    CHECK_EQ(chr_byte(0x41, 0, 0), 0xD5);
+    CHECK_EQ(chr_byte(0x41, 3, 1), 0x7F);
+    CHECK_EQ(chr_byte(0x41, 3, 0), 0xF5);
+    CHECK_EQ(chr_byte(0x20, 5, 1), 0x55);
+    CHECK_EQ(chr_byte(0x20, 5, 0), 0x55);
+    CHECK_EQ(chr_byte(0xFF, 7, 0), 0x55);
+    CHECK_EQ(chr_byte(0x5F, 7, 0), 0xF5);
+    rl_ngp_free(&h);
+}
+
+TEST(sysfontset_uses_the_palette_codes_of_ra3)
 {
     CHECK(boot(true));
     set3(0, 0x0003);
     CHECK_EQ(call_table(RL_NGP_VECT_SYSFONTSET), RL_OK);
-    CHECK_EQ(h.bios.calls[RL_NGP_VECT_SYSFONTSET], 1);
+    CHECK_EQ(chr_byte(0x20, 0, 0), 0x00);
+    CHECK_EQ(chr_byte(0x41, 0, 1), 0x0F);
     rl_ngp_free(&h);
 }
 
@@ -471,5 +498,123 @@ TEST(audio_hook_sees_every_sample_the_frame_edge_drains)
     CHECK_EQ(audio_seen, h.audio_frames);
     CHECK(audio_in_range);
     CHECK(audio_seen >= rl_sched_now(h.cpu) / NGP_T6W28_DIV - 1u);
+    rl_ngp_free(&h);
+}
+
+static uint8_t pad_by_frame[8];
+
+static uint64_t pad_spin(rl_ctx *c, uint8_t *mem)
+{
+    rl_tlcs900h_iff(c, 0);
+    for (;;) {
+        c->time.budget -= 20;
+        if (frames_seen >= 0 && frames_seen < 8)
+            pad_by_frame[frames_seen] = ngp_bus_read(&h.m, 0xB0, rl_sched_now(h.cpu));
+        if (c->time.budget <= 0) {
+            int r = rl_sync(c, mem, ENTRY);
+            if (r != RL_OK)
+                return (uint64_t)r;
+        }
+    }
+}
+
+static bool stop_after_six(rl_ngp *hh, uint64_t frame)
+{
+    (void)hh;
+    frames_seen = (int)frame + 1;
+    return frame >= 5;
+}
+
+TEST(an_input_script_drives_the_joypad_byte_the_cart_reads)
+{
+    boot_ports = true;
+    rl_ports_script_reset();
+    CHECK(rl_ports_set_script("2+2:p1.a,2+2:p1.up,3+1:p1.option"));
+    CHECK(boot(true));
+    CHECK_EQ(rl_dispatch_set(USER_VBLANK, user_vblank), 0);
+    CHECK_EQ(rl_dispatch_set(ENTRY, pad_spin), 0);
+    CHECK_EQ(rl_dispatch_set(RL_TLCS900H_ENTRY + 0x2C / 4, vblank_entry), 0);
+    for (unsigned i = 0; i < 4; i++)
+        h.mem[0x6FCC + i] = (uint8_t)(USER_VBLANK >> (8 * i));
+    memset(pad_by_frame, 0xEE, sizeof pad_by_frame);
+    h.on_frame = stop_after_six;
+    frames_seen = 0;
+    (void)rl_ngp_run(&h);
+    CHECK_EQ(pad_by_frame[0], 0);
+    CHECK_EQ(pad_by_frame[1], 0);
+    CHECK_EQ(pad_by_frame[2], 0);
+    CHECK_EQ(pad_by_frame[3], 0x11);
+    CHECK_EQ(pad_by_frame[4], 0x51);
+    CHECK_EQ(pad_by_frame[5], 0);
+    rl_ngp_free(&h);
+    rl_ports_script_reset();
+    boot_ports = false;
+}
+
+static uint8_t save_buf[0x20000];
+
+TEST(modified_flash_blocks_survive_a_restart_through_the_save_file)
+{
+    CHECK(boot(true));
+    ngp_flash *f = &h.m.flash[0];
+    unsigned b = 0;
+    while (b < f->count && (!f->blocks[b].writable || f->blocks[b].offset < 0x10000u))
+        b++;
+    CHECK(b < f->count);
+    uint32_t at = f->blocks[b].offset;
+    CHECK(rl_ngp_save_size(&h) == 0);
+    CHECK(ngp_flash_erase(f, b));
+    CHECK(ngp_flash_program(f, at + 5u, 0xA5));
+    CHECK(ngp_flash_program(f, at + 6u, 0x3C));
+    size_t n = rl_ngp_save_encode(&h, save_buf, sizeof save_buf);
+    CHECK_EQ(n, RL_NGP_SAVE_HEADER + 2u + f->blocks[b].length);
+    const char *dir = getenv("TMPDIR");
+    char path[512];
+    snprintf(path, sizeof path, "%s/ngp-save-test.sav", dir ? dir : ".");
+    remove(path);
+    CHECK_EQ(rl_ngp_save_store(&h, path), 0);
+    CHECK_EQ(rl_ngp_save_store(&h, path), 1);
+    rl_ngp_free(&h);
+
+    CHECK(boot(true));
+    f = &h.m.flash[0];
+    CHECK_EQ(f->rom[at + 5u], 0xFF);
+    CHECK_EQ(rl_ngp_save_load(&h, path), 0);
+    CHECK_EQ(f->rom[at + 5u], 0xA5);
+    CHECK_EQ(f->rom[at + 6u], 0x3C);
+    CHECK_EQ(f->rom[at + 7u], 0xFF);
+    CHECK_EQ(ngp_flash_read(f, at + 5u), 0xA5);
+    CHECK(rl_ngp_save_store(&h, path) == 1);
+    CHECK(ngp_flash_program(f, at + 7u, 0x0F));
+    CHECK_EQ(rl_ngp_save_store(&h, path), 0);
+    rl_ngp_free(&h);
+
+    CHECK(boot(true));
+    CHECK_EQ(rl_ngp_save_load(&h, path), 0);
+    CHECK_EQ(h.m.flash[0].rom[at + 5u], 0xA5);
+    CHECK_EQ(h.m.flash[0].rom[at + 7u], 0x0F);
+    rl_ngp_free(&h);
+    remove(path);
+    CHECK_EQ(rl_ngp_save_load(&h, path), 1);
+}
+
+TEST(a_save_of_another_cartridge_or_a_damaged_save_is_refused)
+{
+    CHECK(boot(true));
+    ngp_flash *f = &h.m.flash[0];
+    unsigned b = 0;
+    while (!f->blocks[b].writable)
+        b++;
+    CHECK(ngp_flash_erase(f, b));
+    size_t n = rl_ngp_save_encode(&h, save_buf, sizeof save_buf);
+    CHECK(n > 0);
+    uint8_t before = f->rom[f->blocks[b].offset];
+    CHECK_EQ(rl_ngp_save_apply(&h, save_buf, n - 1u), -1);
+    save_buf[8] ^= 1;
+    CHECK_EQ(rl_ngp_save_apply(&h, save_buf, n), -1);
+    save_buf[8] ^= 1;
+    save_buf[0] = 'X';
+    CHECK_EQ(rl_ngp_save_apply(&h, save_buf, n), -1);
+    CHECK_EQ(f->rom[f->blocks[b].offset], before);
     rl_ngp_free(&h);
 }

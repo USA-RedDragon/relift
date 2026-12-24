@@ -8,6 +8,7 @@
  */
 #include "ngpmain.h"
 
+#include <relift/filesave.h>
 #include <relift/finish.h>
 #include <relift/post.h>
 #include <relift/settings.h>
@@ -19,6 +20,7 @@
 
 #include "core.h"
 #include "ngprun.h"
+#include "ngpsave.h"
 #include "tlcs900h.h"
 
 static const rl_ngp_program *g_prog;
@@ -197,6 +199,7 @@ typedef struct host {
     const rl_ngp_program *p;
     uint64_t stop_frames;
     bool headless, audio, stats;
+    char save[RL_FILE_SAVE_PATH_CAP];
     rl_window *win;
     uint8_t rgb[NGP_KGE_WIDTH * NGP_KGE_HEIGHT * 3];
     uint64_t hash;
@@ -247,10 +250,20 @@ static void log_frame(host *H, const rl_ngp *h, uint64_t frame)
     H->audio_count = 0;
 }
 
+static void write_save(rl_ngp *h, host *H)
+{
+    if (H->save[0] && rl_ngp_save_store(h, H->save) < 0)
+        fprintf(stderr, "relift-ngp: could not write the save %s\n", H->save);
+}
+
+#define SAVE_FRAMES 300u
+
 static bool on_frame(rl_ngp *h, uint64_t frame)
 {
     host *H = h->user;
     g_stats.frames = frame + 1;
+    if ((frame + 1u) % SAVE_FRAMES == 0)
+        write_save(h, H);
     if (H->frame_log)
         log_frame(H, h, frame);
     if (H->picture_log) {
@@ -313,6 +326,8 @@ static int run_body(void *arg)
         fprintf(stderr, "relift-ngp: the machine did not start\n");
         return 1;
     }
+    if (H->save[0] && rl_ngp_save_load(&h, H->save) < 0)
+        fprintf(stderr, "relift-ngp: could not load the save %s; leaving it untouched\n", H->save);
     h.user = H;
     h.on_frame = on_frame;
     H->audio_hash = 1469598103934665603ull;
@@ -323,6 +338,7 @@ static int run_body(void *arg)
     if (h.audio)
         rl_audio_pause(h.audio, false);
     (void)rl_ngp_run(&h);
+    write_save(&h, H);
     rl_pending *pend = &rl_common(h.ctx)->pend;
     H->code = pend->kind == RL_PEND_EXIT_PROCESS ? (int)pend->code : 0;
     if (H->stop_frames && g_stats.frames >= H->stop_frames) {
@@ -356,6 +372,11 @@ int rl_ngp_main(const rl_ngp_program *p, int argc, char **argv)
     memset(&H, 0, sizeof H);
     H.p = p;
     H.audio = true;
+    bool no_save = false;
+    const char *save = NULL;
+#if defined(_WIN32)
+    char save_arg[RL_FILE_SAVE_PATH_CAP];
+#endif
     rl_settings_args(argc, argv);
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -372,6 +393,16 @@ int rl_ngp_main(const rl_ngp_program *p, int argc, char **argv)
             H.audio = false;
         else if (!strcmp(a, "--stats"))
             H.stats = true;
+        else if (!strcmp(a, "--no-save"))
+            no_save = true;
+        else if (!strcmp(a, "--save") && i + 1 < argc) {
+            save = argv[++i];
+#if defined(_WIN32)
+            if (!rl_file_save_cli_path(save_arg, sizeof save_arg, save))
+                return 2;
+            save = save_arg;
+#endif
+        }
         else if (!strcmp(a, "--sync-trace") && i + 2 < argc) {
             g_trace = fopen(argv[++i], "w");
             g_trace_left = strtoull(argv[++i], NULL, 10);
@@ -396,6 +427,21 @@ int rl_ngp_main(const rl_ngp_program *p, int argc, char **argv)
             fprintf(stderr, "relift-ngp: unknown option %s\n", a);
             return 2;
         }
+    }
+    if (!no_save) {
+        char id[40];
+        uint64_t hash = 0xcbf29ce484222325ull;
+        for (size_t i = 0; i < p->rom_len; i++)
+            hash = (hash ^ p->rom[i]) * 0x100000001b3ull;
+        snprintf(id, sizeof id, "ngp-%016llx", (unsigned long long)hash);
+        if (save) {
+            if (strlen(save) >= sizeof H.save) {
+                fprintf(stderr, "relift-ngp: save path is too long\n");
+                return 2;
+            }
+            strcpy(H.save, save);
+        } else if (!rl_file_save_path(H.save, sizeof H.save, id, ".sav"))
+            H.save[0] = 0;
     }
     if (H.headless)
         rl_settings_set("video", "headless");
