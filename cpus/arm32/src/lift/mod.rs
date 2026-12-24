@@ -71,7 +71,9 @@ pub fn lift_for(word: u32, pc: u32, thumb: bool, profile: Profile) -> Result<Lif
     lift_vec(word, pc, thumb, profile, VecMode::SCALAR)
 }
 
-/// [`lift_for`] for the FPSCR vector mode `vec`. A VFP instruction whose
+/// [`lift_for`] for the FPSCR vector mode `vec`. In Thumb state only the low
+/// halfword of `word` is the instruction; the upper 16 bits are dropped
+/// before decoding, so no template can read past it. A VFP instruction whose
 /// operation depends on the mode (a short-vector operation, ARMv6K) starts
 /// with a guard that leaves for [`VFP_VECTOR`] when FPSCR has another
 /// mode; a mode that makes it UNPREDICTABLE is refused.
@@ -82,6 +84,7 @@ pub fn lift_vec(
     profile: Profile,
     vec: VecMode,
 ) -> Result<Lifted, LiftError> {
+    let word = if thumb { word & 0xffff } else { word };
     let enc = if thumb {
         decode::decode_t16_for(word as u16, profile)
     } else {
