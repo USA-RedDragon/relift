@@ -34,12 +34,22 @@ relift run
 
 `relift import` copies the ROM (less a copier header) into the project and
 writes `relift.toml` with `guest = "sms"`, the console (`sms`, `gg`, `gg-ms`
-for a Master System cartridge on a Game Gear, or `sg`), the region (`ntsc-u`,
+for a Master System cartridge on a Game Gear, `sg`, or `cv` for a
+ColecoVision cartridge), the region (`ntsc-u`,
 `ntsc-j` with the FM unit, `pal`) and the mapper guess; edit them there.
 `mapper = "bios"` builds a Master System BIOS image as the BIOS, with no
 cartridge. Code the Z80 fetches from the open bus, after the memory control
 port unmaps the memory there, is the 0xFF the Master System II and Game
 Gear read (an `RST 38H`), lifted as a unit of its own.
+
+A ColecoVision game also needs the console's BIOS image (8 KiB at 0x0000):
+add `bios = "FILE"` to `[game]` in `relift.toml`, a path relative to the
+project directory. The build refuses a `cv` project without it. Discovery
+starts at the BIOS's reset and follows the frame interrupt as an NMI; the
+BIOS is lifted as a unit of its own (`rl_unit_sms_bios`) and the program
+carries the image it was lifted from (`c/bios.bin`). A cartridge over
+32 KiB is a MegaCart (`mapper = "megacart"`): the last bank at 0x8000, and
+the bank a read of 0xFFC0 to 0xFFFF selects at 0xC000.
 For standalone discovery without an execution trace, run
 `relift-smsrom functions IMAGE --json`. Use `--budget STEPS` to limit
 abstract execution. The report includes unresolved transfers and whether
@@ -57,7 +67,8 @@ cartridge. `relift/tests/e2e_sg.rs` builds our own SG-1000 test ROM (the
 TMS9918A's four modes with pseudo-random VRAM, sprites, the frame
 interrupt, the pad and the PSG) and checks five frames against the CRCs
 the ares SG-1000 core gives; its 600-frame run and instruction log matched
-ares.
+ares. `relift/tests/e2e_cv.rs` does the same for the ColecoVision with a
+test BIOS of our own and code found by discovery alone, plus a MegaCart.
 
 Bundled C hooks in `[[mods.bundled]]` use the `rom` module and a ROM file offset
 after any copier header has been removed. The static analysis or optional

@@ -104,6 +104,8 @@ fn src_json(src: &CodeSrc) -> Value {
     match src {
         CodeSrc::Rom { bank } => json!({ "bank": bank }),
         CodeSrc::Ram { bytes } => json!({ "ram": hex(bytes) }),
+        CodeSrc::Bios => json!({ "bios": true }),
+        CodeSrc::Open => json!({ "open": true }),
     }
 }
 
@@ -177,6 +179,8 @@ fn print_report(r: &Report) -> Result<(), BoxError> {
         let src = match &l.src {
             CodeSrc::Rom { bank } => format!("bank {bank}"),
             CodeSrc::Ram { bytes } => format!("ram {}", hex(bytes)),
+            CodeSrc::Bios => "bios".into(),
+            CodeSrc::Open => "open bus".into(),
         };
         let kinds: Vec<&str> = k.iter().map(|k| k.name()).collect();
         writeln!(out, "  ${:04X} {src}: {}", l.addr, kinds.join(", "))?;
@@ -219,6 +223,8 @@ fn lift(
             let src = match at.src {
                 CodeSrc::Rom { bank } => LiftSrc::Rom { bank },
                 CodeSrc::Ram { bytes } => LiftSrc::Ram { bytes },
+                CodeSrc::Bios => LiftSrc::Bios,
+                CodeSrc::Open => LiftSrc::OpenBus,
             };
             code.instructions.insert(Loc { addr: at.addr, src }, len);
         }

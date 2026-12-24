@@ -5,8 +5,33 @@ use crate::val::Abs;
 
 pub(crate) const RAM: u16 = 0xC000;
 
-pub(crate) fn ram_cell(a: u16) -> u16 {
-    RAM | (a & 0x1FFF)
+/// Where a console's work RAM sits and how its cells mirror.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Mem {
+    pub lo: u16,
+    pub hi: u16,
+    pub mask: u16,
+}
+
+impl Mem {
+    pub(crate) const SEGA: Mem = Mem {
+        lo: RAM,
+        hi: 0xFFFF,
+        mask: 0x1FFF,
+    };
+    pub(crate) const CV: Mem = Mem {
+        lo: 0x6000,
+        hi: 0x7FFF,
+        mask: 0x3FF,
+    };
+
+    pub(crate) fn holds(self, a: u16) -> bool {
+        (self.lo..=self.hi).contains(&a)
+    }
+
+    pub(crate) fn cell(self, a: u16) -> u16 {
+        RAM | (a & self.mask)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -27,6 +52,7 @@ pub(crate) struct State {
     pub irq_sp: Option<u16>,
     pub tag: Option<(u16, u32)>,
     pub tag_age: u16,
+    pub mem: Mem,
 }
 
 const CALLS_MAX: usize = 24;
@@ -34,7 +60,12 @@ const CALLS_MAX: usize = 24;
 pub(crate) const TAG_LIFE: u16 = 12;
 
 impl State {
+    #[cfg(test)]
     pub(crate) fn reset(banks: [u32; 3]) -> State {
+        State::reset_in(banks, Mem::SEGA)
+    }
+
+    pub(crate) fn reset_in(banks: [u32; 3], mem: Mem) -> State {
         let mut regs = vec![Abs::T; regs::DECLS.len()];
         for r in [regs::IFF1, regs::IFF2, regs::IM, regs::EIDELAY] {
             regs[r.index()] = Abs::K(0);
@@ -50,7 +81,12 @@ impl State {
             irq_sp: None,
             tag: None,
             tag_age: 0,
+            mem,
         }
+    }
+
+    pub(crate) fn ram_cell(&self, a: u16) -> u16 {
+        self.mem.cell(a)
     }
 
     pub(crate) fn reg(&self, r: relift_ir::Reg) -> &Abs {
@@ -116,6 +152,7 @@ impl State {
             irq_sp: self.irq_sp,
             tag: self.tag,
             tag_age: self.tag_age.min(o.tag_age),
+            mem: self.mem,
         }
     }
 

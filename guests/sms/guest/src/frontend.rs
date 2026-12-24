@@ -24,18 +24,68 @@ pub const SYNC_CALL: u32 = 1;
 pub const SYNC_RETURN: u32 = 2;
 /// Set when the exit may go on in lifted code of the block's unit directly.
 pub const SYNC_CHECK: u32 = 4;
-/// The shift of the unit's slot (0 to 2, or [`SLOT_RAM`]).
+/// The shift of the unit's slot code (a ROM slot less the layout's first
+/// ROM slot, [`SLOT_BIOS`] or [`SLOT_RAM`]).
 pub const SYNC_SLOT_SHIFT: u32 = 3;
 /// The shift of the unit's bank or RAM group plus one.
 pub const SYNC_UNIT_SHIFT: u32 = 5;
 /// The shift of a call's return address.
 pub const SYNC_RET_SHIFT: u32 = 16;
-/// The slot number of a unit of code in work RAM.
+/// The slot code of a unit of code in work RAM.
 pub const SLOT_RAM: u8 = 3;
+/// The slot code of the ColecoVision BIOS unit.
+pub const SLOT_BIOS: u8 = 2;
 /// The first address of work RAM.
 pub const RAM: u16 = 0xC000;
 /// The first address cartridge RAM can be mapped at.
 pub const CART_RAM: u16 = 0x8000;
+
+/// Where a console's code can sit in the CPU's address space.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Layout {
+    /// The first and last 16 KiB slot that shows cartridge ROM.
+    pub rom_slots: (u8, u8),
+    /// The first and last address code in RAM can have.
+    pub ram: (u16, u16),
+    /// The end of the BIOS image at 0x0000, when the console maps one that
+    /// is not the cartridge.
+    pub bios: Option<u16>,
+}
+
+impl Layout {
+    /// The Master System, Game Gear and SG-1000: ROM in slots 0 to 2,
+    /// cartridge RAM from 0x8000 and work RAM from 0xC000.
+    pub const SEGA: Layout = Layout {
+        rom_slots: (0, 2),
+        ram: (CART_RAM, 0xFFFF),
+        bios: None,
+    };
+    /// The ColecoVision: the BIOS at 0x0000 to 0x1FFF, 1 KiB of RAM at
+    /// 0x6000 mirrored to 0x7FFF, and the cartridge at 0x8000 and 0xC000.
+    pub const CV: Layout = Layout {
+        rom_slots: (2, 3),
+        ram: (0x6000, 0x7FFF),
+        bios: Some(0x2000),
+    };
+
+    /// Whether slot `slot` shows cartridge ROM.
+    #[must_use]
+    pub fn rom_slot(&self, slot: u8) -> bool {
+        (self.rom_slots.0..=self.rom_slots.1).contains(&slot)
+    }
+
+    /// Whether code in RAM can sit at `a`.
+    #[must_use]
+    pub fn in_ram(&self, a: u64) -> bool {
+        (u64::from(self.ram.0)..=u64::from(self.ram.1)).contains(&a)
+    }
+
+    /// Whether the BIOS image shows at `a`.
+    #[must_use]
+    pub fn in_bios(&self, a: u64) -> bool {
+        self.bios.is_some_and(|end| a < u64::from(end))
+    }
+}
 
 /// The code a unit holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -54,6 +104,8 @@ pub enum UnitTag {
         /// The group's index.
         group: u32,
     },
+    /// The ColecoVision BIOS image at 0x0000 to 0x1FFF.
+    Bios,
     /// Code fetched from the open bus: the memory control port has unmapped
     /// the memory at its address, and the Master System II and Game Gear
     /// pull the bus up to 0xFF (`RST 38H`).
@@ -64,12 +116,14 @@ pub enum UnitTag {
 pub const UNIT_OPEN: u32 = 0x7FF;
 
 impl UnitTag {
-    fn bits(self) -> u32 {
+    fn bits(self, layout: &Layout) -> u32 {
         match self {
             UnitTag::Entries => 0,
             UnitTag::Rom { bank, slot } => {
-                u32::from(slot) << SYNC_SLOT_SHIFT | ((bank + 1) & 0x7FF) << SYNC_UNIT_SHIFT
+                u32::from(slot - layout.rom_slots.0) << SYNC_SLOT_SHIFT
+                    | ((bank + 1) & 0x7FF) << SYNC_UNIT_SHIFT
             }
+            UnitTag::Bios => u32::from(SLOT_BIOS) << SYNC_SLOT_SHIFT | 1 << SYNC_UNIT_SHIFT,
             UnitTag::Ram { group } => {
                 u32::from(SLOT_RAM) << SYNC_SLOT_SHIFT | ((group + 1) & 0x7FF) << SYNC_UNIT_SHIFT
             }
@@ -79,13 +133,16 @@ impl UnitTag {
         }
     }
 
-    /// Whether code of this unit sits at the CPU address `a`.
+    /// Whether code of this unit sits at the CPU address `a` in `layout`.
     #[must_use]
-    pub fn holds(self, a: u64) -> bool {
+    pub fn holds(self, a: u64, layout: &Layout) -> bool {
         match self {
             UnitTag::Entries | UnitTag::OpenBus => false,
-            UnitTag::Rom { slot, .. } => a < u64::from(RAM) && (a >> 14) as u8 == slot,
-            UnitTag::Ram { .. } => (u64::from(CART_RAM)..0x1_0000).contains(&a),
+            UnitTag::Rom { slot, .. } => {
+                a <= 0xFFFF && layout.rom_slot((a >> 14) as u8) && (a >> 14) as u8 == slot
+            }
+            UnitTag::Ram { .. } => layout.in_ram(a),
+            UnitTag::Bios => layout.in_bios(a),
         }
     }
 }
@@ -99,9 +156,10 @@ pub fn device_map() -> IoMap {
     }
 }
 
-/// The sync info word of `b`, lifted for `unit` (the `SYNC_*` constants).
+/// The sync info word of `b`, lifted for `unit` in `layout` (the `SYNC_*`
+/// constants).
 #[must_use]
-pub fn sync_info(b: &Block, unit: UnitTag) -> u32 {
+pub fn sync_info(b: &Block, unit: UnitTag, layout: &Layout) -> u32 {
     let kind = match b.exit.flow {
         Flow::Call { ret } => SYNC_CALL | (((ret & 0xFFFF) as u32) << SYNC_RET_SHIFT),
         Flow::Return => SYNC_RETURN,
@@ -114,9 +172,11 @@ pub fn sync_info(b: &Block, unit: UnitTag) -> u32 {
         } => vec![taken, not_taken],
         Next::Dynamic(_) => Vec::new(),
     };
-    let direct = targets.iter().any(|&t| t <= 0xFFFF && unit.holds(t))
-        || matches!(b.exit.flow, Flow::Call { ret } if unit.holds(ret & 0xFFFF));
-    kind | if direct { SYNC_CHECK } else { 0 } | unit.bits()
+    let direct = targets
+        .iter()
+        .any(|&t| t <= 0xFFFF && unit.holds(t, layout))
+        || matches!(b.exit.flow, Flow::Call { ret } if unit.holds(ret & 0xFFFF, layout));
+    kind | if direct { SYNC_CHECK } else { 0 } | unit.bits(layout)
 }
 
 /// The frontend for the code of one unit. Code in work RAM is lifted with
@@ -126,12 +186,13 @@ pub fn sync_info(b: &Block, unit: UnitTag) -> u32 {
 pub struct Sms {
     inner: Z80,
     unit: UnitTag,
+    layout: Layout,
 }
 
 impl Sms {
-    /// The frontend that lifts code of `unit`.
+    /// The frontend that lifts code of `unit` in `layout`.
     #[must_use]
-    pub fn new(unit: UnitTag) -> Sms {
+    pub fn new(unit: UnitTag, layout: Layout) -> Sms {
         Sms {
             inner: Z80 {
                 map: device_map(),
@@ -139,6 +200,7 @@ impl Sms {
                 live_operands: matches!(unit, UnitTag::Ram { .. }),
             },
             unit,
+            layout,
         }
     }
 }
@@ -214,7 +276,7 @@ impl Frontend for Sms {
     fn sync_call(&self, b: &Block, next: &str) -> Option<String> {
         Some(format!(
             "rl_sms_sync(c, mem, {next}, UINT32_C({:#x}))",
-            sync_info(b, self.unit)
+            sync_info(b, self.unit, &self.layout)
         ))
     }
 
@@ -266,7 +328,7 @@ mod tests {
 
     #[test]
     fn every_block_ends_in_a_sync_point_and_every_access_reaches_the_machine() {
-        let fe = Sms::new(BANK3);
+        let fe = Sms::new(BANK3, Layout::SEGA);
         for bytes in [
             &[0x00][..],
             &[0x3A, 0x00, 0xC0][..],
@@ -289,10 +351,10 @@ mod tests {
 
     #[test]
     fn the_sync_info_names_the_unit_and_checks_direct_exits_into_it() {
-        let fe = Sms::new(BANK3);
+        let fe = Sms::new(BANK3, Layout::SEGA);
         let call = fe.lift(&[0xCD, 0x00, 0x90], 0x8100).expect("lifts");
         assert_eq!(
-            sync_info(&call, BANK3),
+            sync_info(&call, BANK3, &Layout::SEGA),
             SYNC_CALL
                 | SYNC_CHECK
                 | (0x8103 << SYNC_RET_SHIFT)
@@ -301,16 +363,42 @@ mod tests {
         );
         let jp = fe.lift(&[0xC3, 0x00, 0x00], 0x8100).expect("lifts");
         assert_eq!(
-            sync_info(&jp, BANK3),
+            sync_info(&jp, BANK3, &Layout::SEGA),
             SYNC_JUMP | (2 << SYNC_SLOT_SHIFT) | (4 << SYNC_UNIT_SHIFT)
         );
         let ret = fe.lift(&[0xC9], 0x8100).expect("lifts");
-        assert_eq!(sync_info(&ret, BANK3) & 3, SYNC_RETURN);
+        assert_eq!(sync_info(&ret, BANK3, &Layout::SEGA) & 3, SYNC_RETURN);
         let ram = UnitTag::Ram { group: 0 };
         let jr = fe.lift(&[0x18, 0xFE], 0xC100).expect("lifts");
         assert_eq!(
-            sync_info(&jr, ram),
+            sync_info(&jr, ram, &Layout::SEGA),
             SYNC_JUMP | SYNC_CHECK | (3 << SYNC_SLOT_SHIFT) | (1 << SYNC_UNIT_SHIFT)
         );
+    }
+
+    #[test]
+    fn colecovision_slots_code_as_zero_and_one_and_the_bios_as_two() {
+        let cv = Layout::CV;
+        let hi = UnitTag::Rom { bank: 5, slot: 3 };
+        let fe = Sms::new(hi, cv);
+        let jp = fe.lift(&[0xC3, 0x10, 0xC0], 0xC100).expect("lifts");
+        assert_eq!(
+            sync_info(&jp, hi, &cv),
+            SYNC_JUMP | SYNC_CHECK | (1 << SYNC_SLOT_SHIFT) | (6 << SYNC_UNIT_SHIFT)
+        );
+        let lo = UnitTag::Rom { bank: 0, slot: 2 };
+        let jp = fe.lift(&[0xC3, 0x10, 0x80], 0x8100).expect("lifts");
+        assert_eq!(
+            sync_info(&jp, lo, &cv),
+            SYNC_JUMP | SYNC_CHECK | (1 << SYNC_UNIT_SHIFT)
+        );
+        let jp = fe.lift(&[0xC3, 0x00, 0x01], 0x0100).expect("lifts");
+        assert_eq!(
+            sync_info(&jp, UnitTag::Bios, &cv),
+            SYNC_JUMP | SYNC_CHECK | (2 << SYNC_SLOT_SHIFT) | (1 << SYNC_UNIT_SHIFT)
+        );
+        let ram = UnitTag::Ram { group: 0 };
+        assert!(ram.holds(0x7FFF, &cv) && !ram.holds(0x8000, &cv) && !ram.holds(0xC000, &cv));
+        assert!(!UnitTag::Bios.holds(0x2000, &cv) && !UnitTag::Bios.holds(0, &Layout::SEGA));
     }
 }

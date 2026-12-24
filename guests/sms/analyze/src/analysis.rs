@@ -10,6 +10,17 @@ use crate::image::{Byte, Image};
 use crate::ram::Ram;
 use crate::report::{CodeSrc, Loc, Report, UnresolvedKind};
 use crate::state::{Frame, Key, State, TAG_LIFE};
+
+/// What sits at 0x0000 to 0x7FFF besides the cartridge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Console {
+    /// The Master System, Game Gear or SG-1000: cartridge ROM in slots 0 to
+    /// 2 and work RAM at 0xC000.
+    Sega,
+    /// The ColecoVision: the BIOS at 0x0000, 1 KiB of RAM at 0x6000, the
+    /// cartridge at 0x8000 and 0xC000, and the frame interrupt on NMI only.
+    Cv,
+}
 use crate::val::Abs;
 
 const KEY_STATES: usize = 24;
@@ -29,6 +40,7 @@ pub struct Config {
     pub mapper: MapperKind,
     pub nmi: bool,
     pub budget: u64,
+    pub console: Console,
 }
 
 impl Config {
@@ -38,14 +50,39 @@ impl Config {
             mapper,
             nmi,
             budget: 200_000_000,
+            console: Console::Sega,
+        }
+    }
+
+    /// A ColecoVision cartridge with `mapper` (`None` or `MegaCart`).
+    #[must_use]
+    pub fn colecovision(mapper: MapperKind) -> Config {
+        Config {
+            nmi: true,
+            console: Console::Cv,
+            ..Config::new(mapper, true)
         }
     }
 }
 
 #[must_use]
 pub fn analyze(rom: &[u8], config: Config) -> Report {
-    let mut d = Driver::new(rom, config);
-    d.work.push_back(Work::Path(State::reset(d.img.power_on())));
+    analyze_with_bios(rom, &[], config)
+}
+
+/// [`analyze`] with the BIOS image a ColecoVision maps at 0x0000; the
+/// discovery starts at its reset vector.
+#[must_use]
+pub fn analyze_with_bios(rom: &[u8], bios: &[u8], config: Config) -> Report {
+    let img = match config.console {
+        Console::Cv => Image::colecovision(rom, config.mapper, bios),
+        Console::Sega => Image::new(rom, config.mapper),
+    };
+    let mut d = Driver::with_image(img, config);
+    match config.console {
+        Console::Cv => d.insert(d.reset()),
+        Console::Sega => d.work.push_back(Work::Path(d.reset())),
+    }
     d.run();
     d.report.stats.keys = d.keys.len();
     d.report
@@ -90,9 +127,18 @@ struct Driver<'a> {
 }
 
 impl<'a> Driver<'a> {
+    #[cfg(test)]
     fn new(rom: &'a [u8], config: Config) -> Driver<'a> {
+        Driver::with_image(Image::new(rom, config.mapper), config)
+    }
+
+    fn reset(&self) -> State {
+        State::reset_in(self.img.power_on(), self.img.mem())
+    }
+
+    fn with_image(img: Image<'a>, config: Config) -> Driver<'a> {
         Driver {
-            img: Image::new(rom, config.mapper),
+            img,
             config,
             opts: Options {
                 map: IoMap::memory(),
@@ -112,7 +158,7 @@ impl<'a> Driver<'a> {
     }
 
     fn run(&mut self) {
-        if let Some(l) = self.loc_at(&State::reset(self.img.power_on()), 0) {
+        if let Some(l) = self.loc_at(&self.reset(), 0) {
             self.report.entries.insert(l);
         }
         loop {
@@ -154,10 +200,17 @@ impl<'a> Driver<'a> {
     }
 
     fn loc_at(&self, st: &State, pc: u16) -> Option<Loc> {
-        self.img.code_bank(st, pc).map(|bank| Loc {
-            addr: pc,
-            src: CodeSrc::Rom { bank },
-        })
+        match self.img.locate(st, pc) {
+            Byte::Bios(_) => Some(Loc {
+                addr: pc,
+                src: CodeSrc::Bios,
+            }),
+            Byte::Rom(off) => Some(Loc {
+                addr: pc,
+                src: CodeSrc::Rom { bank: off / 0x4000 },
+            }),
+            _ => None,
+        }
     }
 
     fn fetch(&self, st: &State) -> Result<(Byte, Vec<u8>), Option<UnresolvedKind>> {
@@ -167,6 +220,8 @@ impl<'a> Driver<'a> {
             let at = st.pc.wrapping_add(i);
             let b = match self.img.locate(st, at) {
                 Byte::Rom(off) => Some(self.img.rom_byte(off)),
+                Byte::Bios(off) => Some(self.img.bios_byte(off)),
+                Byte::Value(v) => Some(v),
                 Byte::Ram(c) => {
                     let mut scratch = Vec::new();
                     let v = read_cell(st, &self.facts, c, &mut scratch);
@@ -323,7 +378,7 @@ impl<'a> Driver<'a> {
         let Some(m) = Self::mapping(st) else {
             return;
         };
-        if st.interruptible() {
+        if st.interruptible() && self.config.console == Console::Sega {
             let ims: Vec<Entry> = match st.reg(regs::IM).elems() {
                 Some(e) => e
                     .into_iter()
@@ -457,7 +512,7 @@ impl<'a> Driver<'a> {
                     let mut s = st.clone();
                     s.ram.insert(lo, Abs::K(w & 0xFF));
                     s.ram
-                        .insert(crate::state::ram_cell(lo.wrapping_add(1)), Abs::K(w >> 8));
+                        .insert(st.ram_cell(lo.wrapping_add(1)), Abs::K(w >> 8));
                     s.tag = Some((st.pc, w));
                     s.tag_age = 0;
                     out.push(s);
@@ -508,6 +563,22 @@ impl<'a> Driver<'a> {
                     addr: pc,
                     src: CodeSrc::Rom { bank: off / 0x4000 },
                 },
+                Byte::Bios(_) => Loc {
+                    addr: pc,
+                    src: CodeSrc::Bios,
+                },
+                Byte::Value(0xFF) => Loc {
+                    addr: pc,
+                    src: CodeSrc::Open,
+                },
+                Byte::Value(_) => {
+                    let loc = Loc {
+                        addr: pc,
+                        src: CodeSrc::Ram { bytes },
+                    };
+                    self.unresolved(loc, UnresolvedKind::BankUnknown);
+                    return;
+                }
                 _ => Loc {
                     addr: pc,
                     src: CodeSrc::Ram {

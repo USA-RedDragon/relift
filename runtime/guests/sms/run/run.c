@@ -42,6 +42,13 @@
 #define SLOT 0x4000u
 /** @brief The lowest address code in RAM can have: cartridge RAM at 0x8000, work RAM at 0xC000. */
 #define RAM_LO 0x8000u
+/** @brief The ColecoVision's RAM: 1 KiB at 0x6000, mirrored to 0x7FFF. */
+#define CV_RAM_LO 0x6000u
+#define CV_RAM_HI 0x7FFFu
+/** @brief The ColecoVision BIOS image's size at 0x0000. */
+#define CV_BIOS 0x2000u
+/** @brief code_bank's value for the ColecoVision BIOS. */
+#define BANK_BIOS (-2)
 
 typedef struct ram_index {
     const rl_sms_ram_group *g;
@@ -51,7 +58,8 @@ typedef struct ram_index {
 typedef struct smsrun {
     sms m;
     rl_ctx *c;
-    rl_fn *rom[BANKS][3];
+    rl_fn *rom[BANKS][4];
+    rl_fn *bios;
     ram_index *ram;
     uint32_t ram_count;
     rl_fn *open;
@@ -110,6 +118,14 @@ static uint64_t now_in(const rl_ctx *c) { return G.m.cycles + (uint64_t)-c->time
 
 /* Code lookup. */
 
+static bool is_cv(void) { return G.m.system == SMS_SYSTEM_CV; }
+
+/** @brief The lowest address code in RAM can have on this console. */
+static uint32_t ram_lo(void) { return is_cv() ? CV_RAM_LO : RAM_LO; }
+
+/** @brief Whether code in RAM can sit at pc on this console. */
+static bool in_ram(uint16_t pc) { return pc >= ram_lo() && (!is_cv() || pc <= CV_RAM_HI); }
+
 /**
  * @brief Whether a fetch at pc reads the open bus, which the Master System II
  * and Game Gear pull up to 0xFF: the memory control port has unmapped the
@@ -119,6 +135,8 @@ static uint64_t now_in(const rl_ctx *c) { return G.m.cycles + (uint64_t)-c->time
 static bool open_bus(uint16_t pc)
 {
     const sms *m = &G.m;
+    if (m->system == SMS_SYSTEM_CV)
+        return pc >= CV_BIOS && pc < CV_RAM_LO;
     if (m->system == SMS_SYSTEM_SG)
         return false;
     if (pc >= 0xC000)
@@ -128,14 +146,19 @@ static bool open_bus(uint16_t pc)
     return m->mapper == SMS_MAPPER_BIOS ? !m->bios_enable : !m->cart_enable;
 }
 
-/** @brief The ROM bank the bytes at pc come from, or -1 (RAM, cartridge RAM, the open bus or nothing). */
+/** @brief The ROM bank the bytes at pc come from, BANK_BIOS for the ColecoVision BIOS, or -1 (RAM, cartridge RAM, the open bus or nothing). */
 static int32_t code_bank(uint16_t pc)
 {
+    if (is_cv()) {
+        if (pc < CV_BIOS)
+            return BANK_BIOS;
+        return pc < 0x8000 ? -1 : sms_slot_bank(&G.m, pc >> 14);
+    }
     if (pc >= 0xC000 || open_bus(pc))
         return -1;
     if (G.m.mapper == SMS_MAPPER_CODEMASTERS && G.m.cm_ram && pc >= 0xA000)
         return -1;
-    if (pc < 0x0400 && G.m.mapper == SMS_MAPPER_SEGA && G.m.system != SMS_SYSTEM_SG)
+    if (pc < 0x0400 && G.m.mapper == SMS_MAPPER_SEGA && !sms_system_tms(G.m.system))
         return 0;
     return sms_slot_bank(&G.m, pc >> 14);
 }
@@ -165,6 +188,8 @@ static rl_fn find(uint16_t pc)
     if (open_bus(pc))
         return G.open ? G.open[pc] : NULL;
     int32_t b = code_bank(pc);
+    if (b == BANK_BIOS)
+        return G.bios ? G.bios[pc] : NULL;
     if (b >= 0) {
         if ((uint32_t)b >= BANKS)
             return NULL;
@@ -172,12 +197,13 @@ static rl_fn find(uint16_t pc)
         rl_fn *t = G.rom[b][slot];
         return t ? t[pc & (SLOT - 1u)] : NULL;
     }
-    if (pc < RAM_LO)
+    if (!in_ram(pc))
         return NULL;
+    uint32_t lo = ram_lo();
     for (uint32_t k = 0; k < G.ram_count; k++) {
         uint32_t at;
-        if (G.ram[k].fns[pc - RAM_LO] && ram_matches(G.ram[k].g, pc, &at))
-            return G.ram[k].fns[pc - RAM_LO];
+        if (G.ram[k].fns[pc - lo] && ram_matches(G.ram[k].g, pc, &at))
+            return G.ram[k].fns[pc - lo];
     }
     return NULL;
 }
@@ -194,7 +220,14 @@ static bool tag_ok(uint32_t tag, uint16_t pc)
         return false;
     if (slot == RL_SMS_SLOT_RAM) {
         uint32_t at;
-        return pc < RAM_LO || unit - 1u >= G.ram_count || ram_matches(G.ram[unit - 1u].g, pc, &at);
+        return !in_ram(pc) || unit - 1u >= G.ram_count || ram_matches(G.ram[unit - 1u].g, pc, &at);
+    }
+    if (is_cv()) {
+        if (slot == RL_SMS_SLOT_CV_BIOS)
+            return true;
+        if (pc < 0x8000 || (pc >> 14) - 2u != slot)
+            return true;
+        return code_bank(pc) == (int32_t)(unit - 1u);
     }
     if (pc >= 0xC000)
         return true;
@@ -220,6 +253,19 @@ static bool report_peek(uint64_t a, void *out, size_t n)
 
 static void report_where(uint64_t a, char *buf, size_t n)
 {
+    if (is_cv() && a <= 0xFFFF) {
+        int32_t b = code_bank((uint16_t)a);
+        if (a < CV_BIOS)
+            snprintf(buf, n, "BIOS");
+        else if (a < CV_RAM_LO)
+            snprintf(buf, n, "open bus");
+        else if (a < 0x8000)
+            snprintf(buf, n, "RAM (1 KiB at 0x6000, mirrored)");
+        else
+            snprintf(buf, n, "cartridge bank %d (mapped now), file offset 0x%llx", b,
+                     (unsigned long long)((uint64_t)b * SLOT + (a & (SLOT - 1u))));
+        return;
+    }
     if (a <= 0xFFFF && open_bus((uint16_t)a)) {
         snprintf(buf, n, "the open bus: the memory control port unmapped it");
         return;
@@ -549,7 +595,7 @@ static void on_frame(void *user, uint64_t frame)
 
 static int add_rom(const rl_sms_rom_unit *u)
 {
-    if (u->bank >= BANKS || u->slot > 2)
+    if (u->bank >= BANKS || u->slot > (is_cv() ? 3 : 2) || (is_cv() && u->slot < 2))
         return -1;
     rl_fn **t = &G.rom[u->bank][u->slot];
     if (!*t && !(*t = calloc(SLOT, sizeof(rl_fn))))
@@ -567,10 +613,26 @@ static int add_rom(const rl_sms_rom_unit *u)
     return 0;
 }
 
+static int add_bios(const rl_unit *u)
+{
+    G.bios = calloc(CV_BIOS, sizeof(rl_fn));
+    if (!G.bios)
+        return -1;
+    for (uint32_t i = 0; i < u->fn_count; i++) {
+        const rl_fn_entry *e = &u->fns[i];
+        uint64_t n = (e->flags & RL_FN_RANGE) ? e->guest_size : 1;
+        for (uint64_t j = 0; j < n && e->guest_addr + j < CV_BIOS; j++)
+            if (!G.bios[e->guest_addr + j])
+                G.bios[e->guest_addr + j] = e->fn;
+    }
+    return 0;
+}
+
 static int add_ram(ram_index *x, const rl_sms_ram_group *g)
 {
+    const uint32_t lo = ram_lo();
     x->g = g;
-    x->fns = calloc(0x10000u - RAM_LO, sizeof(rl_fn));
+    x->fns = calloc(0x10000u - lo, sizeof(rl_fn));
     if (!x->fns)
         return -1;
     for (uint32_t i = 0; i < g->unit->fn_count; i++) {
@@ -578,8 +640,8 @@ static int add_ram(ram_index *x, const rl_sms_ram_group *g)
         uint64_t n = (e->flags & RL_FN_RANGE) ? e->guest_size : 1;
         for (uint64_t j = 0; j < n; j++) {
             uint64_t a = e->guest_addr + j;
-            if (a >= RAM_LO && a <= 0xFFFF && !x->fns[a - RAM_LO])
-                x->fns[a - RAM_LO] = e->fn;
+            if (a >= lo && a <= 0xFFFF && in_ram((uint16_t)a) && !x->fns[a - lo])
+                x->fns[a - lo] = e->fn;
         }
     }
     return 0;
@@ -603,8 +665,9 @@ static int add_open(const rl_unit *u)
 static void release(void)
 {
     for (uint32_t b = 0; b < BANKS; b++)
-        for (uint32_t s = 0; s < 3; s++)
+        for (uint32_t s = 0; s < 4; s++)
             free(G.rom[b][s]);
+    free(G.bios);
     for (uint32_t k = 0; k < G.ram_count; k++)
         free(G.ram[k].fns);
     free(G.ram);
@@ -616,7 +679,7 @@ static void release(void)
  * battery RAM; only a write to mapped cart RAM makes an image necessary. */
 static size_t battery_size(const sms *m)
 {
-    if (m->system == SMS_SYSTEM_SG || (m->mapper != SMS_MAPPER_SEGA && m->mapper != SMS_MAPPER_CODEMASTERS))
+    if (sms_system_tms(m->system) || (m->mapper != SMS_MAPPER_SEGA && m->mapper != SMS_MAPPER_CODEMASTERS))
         return 0;
     return m->cart_ram_mask + 1u;
 }
@@ -656,7 +719,8 @@ int sms_run_saved(const rl_sms_program *p, const uint8_t *inputs, size_t input_c
     G.trace = g_trace;
     G.trace_left = g_trace_count;
     G.ram_log = g_ram_log;
-    sms_config cfg = {.system = p->system, .region = p->region, .mapper = p->mapper};
+    sms_config cfg = {
+        .system = p->system, .region = p->region, .mapper = p->mapper, .bios = p->bios, .bios_len = p->bios_len};
     if (sms_init(&G.m, &cfg, p->rom, p->rom_len) != 0)
         return 1;
     G.m.inputs = inputs;
@@ -699,6 +763,8 @@ int sms_run_saved(const rl_sms_program *p, const uint8_t *inputs, size_t input_c
             goto fail;
     if (p->open && add_open(p->open) != 0)
         goto fail;
+    if (p->bios_unit && add_bios(p->bios_unit) != 0)
+        goto fail;
     struct rl_thread *t = rl_thread_alloc();
     if (!t)
         goto fail;
@@ -721,7 +787,7 @@ int sms_run_saved(const rl_sms_program *p, const uint8_t *inputs, size_t input_c
     rl_thread_bind(t);
     rl_ctx *c = t->ctx;
     G.c = c;
-    c->sp = p->system == SMS_SYSTEM_SG ? 0xFFFFu : 0xFFFDu;
+    c->sp = sms_system_tms(p->system) ? 0xFFFFu : 0xFFFDu;
     c->time.budget = 0;
     const size_t save_len = battery_size(&G.m);
     bool gg_save_was_missing = false;

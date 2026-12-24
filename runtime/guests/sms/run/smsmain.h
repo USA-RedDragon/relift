@@ -35,7 +35,7 @@ typedef struct rl_sms_ram_group {
     const rl_unit *unit;
 } rl_sms_ram_group;
 
-/** @brief Code lifted from one ROM bank as the CPU sees it in one slot (0: 0x0000, 1: 0x4000, 2: 0x8000). */
+/** @brief Code lifted from one ROM bank as the CPU sees it in one slot (0: 0x0000, 1: 0x4000, 2: 0x8000, 3: 0xC000 on the ColecoVision). */
 typedef struct rl_sms_rom_unit {
     uint16_t bank;
     uint8_t slot;
@@ -61,6 +61,10 @@ typedef struct rl_sms_program {
     const rl_unit *open;
     /** @brief Optional hook-only bundled mod table. */
     const rl_mods *mods;
+    /** @brief The ColecoVision BIOS image the code was lifted from, its length and its unit; NULL, 0, NULL elsewhere. */
+    const uint8_t *bios;
+    size_t bios_len;
+    const rl_unit *bios_unit;
 } rl_sms_program;
 
 /** @brief Counters of a run. */

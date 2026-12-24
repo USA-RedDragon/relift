@@ -7,10 +7,16 @@
 //! and one per group of code in RAM (`relift-sms`) and links it with the
 //! runtime's core, Z80 and SMS layers. Discovery starts from reset and
 //! follows interrupt edges. A project may supplement it with an ares trace.
+//!
+//! A ColecoVision cartridge (`console = "cv"`) also needs the console's
+//! BIOS image, named by `bios = "FILE"` in `[game]` of `relift.toml` (a path
+//! relative to the project directory). Discovery starts at the BIOS's reset
+//! and the BIOS is lifted with the cartridge; the program carries the image.
 
 use std::path::{Path, PathBuf};
 
 use relift_progress::{Line, Paint, duration, noun};
+use relift_sms::frontend::UnitTag;
 use relift_sms::program::{self, Console, Region};
 use relift_sms_formats::{Cartridge, System, banks};
 
@@ -56,7 +62,10 @@ const SMS_LAYERS: Layers = Layers {
 };
 
 /// The extensions of the cartridge images the import takes.
-const EXTENSIONS: [&str; 4] = ["sms", "gg", "sg", "sc"];
+const EXTENSIONS: [&str; 6] = ["sms", "gg", "sg", "sc", "col", "cv"];
+
+/// The largest ColecoVision BIOS image: the 8 KiB at 0x0000.
+const BIOS_MAX: u64 = 0x2000;
 
 /// The largest image a cartridge parses from (the ROM and a copier header):
 /// a larger file is not read to check, so a many-GB game dump is not loaded
@@ -91,6 +100,7 @@ fn console_of(c: &Cartridge) -> &'static str {
     match c.system {
         Some((System::Gg, _)) => "gg",
         Some((System::Sg1000, _)) => "sg",
+        Some((System::Coleco, _)) => "cv",
         _ => "sms",
     }
 }
@@ -148,6 +158,7 @@ fn console_name(console: &str) -> &'static str {
     match console {
         "gg" => "Game Gear",
         "sg" => "SG-1000",
+        "cv" => "ColecoVision",
         _ => "Master System",
     }
 }
@@ -162,6 +173,27 @@ struct Project {
     mapper: program::Mapper,
     copier_header: u32,
     exec_trace: Option<PathBuf>,
+    bios: Option<Vec<u8>>,
+}
+
+/// The ColecoVision BIOS image `game.bios` names, read from the project
+/// directory.
+fn read_bios(g: &toml::Value) -> Result<Vec<u8>, BoxError> {
+    let path = g
+        .get("bios")
+        .and_then(toml::Value::as_str)
+        .filter(|p| !p.is_empty())
+        .ok_or("relift.toml: a ColecoVision game needs game.bios, the path of the console's BIOS image")?;
+    let path = Path::new(path);
+    if std::fs::metadata(path).is_ok_and(|m| m.len() > BIOS_MAX) {
+        return Err(format!(
+            "relift.toml: game.bios {} is larger than the 8 KiB BIOS",
+            path.display()
+        )
+        .into());
+    }
+    std::fs::read(path)
+        .map_err(|e| format!("relift.toml: game.bios {}: {e}", path.display()).into())
 }
 
 pub(crate) fn check_original() -> Result<(), BoxError> {
@@ -184,9 +216,12 @@ fn project() -> Result<Project, BoxError> {
         Some("gg") => Console::Gg,
         Some("gg-ms") => Console::GgMs,
         Some("sg") => Console::Sg,
+        Some("cv") => Console::Cv,
         Some("sms") | None => Console::Ms,
         Some(o) => {
-            return Err(format!("relift.toml: console {o:?} is not sms, gg, gg-ms or sg").into());
+            return Err(
+                format!("relift.toml: console {o:?} is not sms, gg, gg-ms, sg or cv").into(),
+            );
         }
     };
     let region = match s("region").as_deref() {
@@ -201,10 +236,15 @@ fn project() -> Result<Project, BoxError> {
         Some("codemasters") => program::Mapper::Codemasters,
         Some("korea") => program::Mapper::Korea,
         Some("bios") => program::Mapper::Bios,
+        Some("megacart") => program::Mapper::Megacart,
         _ => program::Mapper::Sega,
     };
+    let bios = matches!(console, Console::Cv)
+        .then(|| read_bios(g))
+        .transpose()?;
     Ok(Project {
         rom,
+        bios,
         title: s("title").unwrap_or_default(),
         console,
         region,
@@ -251,15 +291,25 @@ fn code(p: &Project) -> Result<relift_sms::code::Code, BoxError> {
         program::Mapper::Sega => MapperKind::Sega,
         program::Mapper::Codemasters => MapperKind::Codemasters,
         program::Mapper::Korea => MapperKind::Korea,
+        program::Mapper::Megacart => MapperKind::MegaCart,
     };
-    let report = relift_sms_analyze::analyze(
-        &p.rom,
-        relift_sms_analyze::Config::new(mapper, !matches!(p.console, Console::Sg)),
-    );
+    let report = match (&p.bios, p.console) {
+        (Some(bios), Console::Cv) => relift_sms_analyze::analyze_with_bios(
+            &p.rom,
+            bios,
+            relift_sms_analyze::Config::colecovision(mapper),
+        ),
+        _ => relift_sms_analyze::analyze(
+            &p.rom,
+            relift_sms_analyze::Config::new(mapper, !matches!(p.console, Console::Sg)),
+        ),
+    };
     for (loc, len) in report.instructions {
         let src = match loc.src {
             relift_sms_analyze::CodeSrc::Rom { bank } => CodeSrc::Rom { bank },
             relift_sms_analyze::CodeSrc::Ram { bytes } => CodeSrc::Ram { bytes },
+            relift_sms_analyze::CodeSrc::Bios => CodeSrc::Bios,
+            relift_sms_analyze::CodeSrc::Open => CodeSrc::OpenBus,
         };
         code.instructions
             .entry(Loc {
@@ -318,8 +368,12 @@ pub fn build(
                 .then_some(u64::from(slot) * 0x4000 + off % 0x4000)
         })
     };
-    let lifted = program::lift_with_hooks(
-        &p.rom,
+    let lifted = program::lift_machine(
+        &program::Machine {
+            rom: &p.rom,
+            bios: p.bios.as_deref(),
+            layout: p.console.layout(),
+        },
         &code,
         relift_switch_formats::sha256(&p.rom),
         (!mods.is_empty()).then_some(&hook_src as program::Hooks<'_>),
@@ -371,6 +425,16 @@ pub fn build(
     };
     relift_cache::write_if_changed(&cdir.join("rom.bin"), &p.rom)?;
     let mut prog = Vec::new();
+    if let Some(bios) = p
+        .bios
+        .as_ref()
+        .filter(|_| lifted.units.iter().any(|u| u.tag == UnitTag::Bios))
+    {
+        relift_cache::write_if_changed(&cdir.join("bios.bin"), bios)?;
+        let path = cdir.join("bios.c");
+        relift_cache::write_if_changed(&path, program::bios_c(bios).as_bytes())?;
+        prog.push(path);
+    }
     for (n, text) in [
         ("rom.c", program::rom_c(&p.rom)),
         (
@@ -384,7 +448,7 @@ pub fn build(
     }
     let platform = match p.console {
         Console::Gg => "gg",
-        Console::Sg => "sg1000",
+        Console::Sg | Console::Cv => "sg1000",
         Console::Ms | Console::GgMs => "sms",
     };
     let ports = relift_input::native_ports(platform)?;

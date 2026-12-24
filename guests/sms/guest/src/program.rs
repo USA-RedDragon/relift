@@ -20,10 +20,12 @@ use relift_guest::{Frontend, LiftFailure};
 use relift_ir::{Block, Next};
 
 use crate::code::{Code, CodeSrc, Loc};
-use crate::frontend::{CART_RAM, RAM, Sms, UnitTag, device_map};
+use crate::frontend::{Layout, Sms, UnitTag, device_map};
 
 /// The C symbol of the interrupt entries' unit.
 pub const ENTRIES_SYMBOL: &str = "rl_unit_sms_entries";
+/// The C symbol of the BIOS unit.
+pub const BIOS_SYMBOL: &str = "rl_unit_sms_bios";
 
 /// One lifted unit.
 #[derive(Clone, Debug)]
@@ -75,6 +77,19 @@ pub enum Console {
     GgMs,
     /// An SG-1000.
     Sg,
+    /// A ColecoVision.
+    Cv,
+}
+
+impl Console {
+    /// Where the console's code can sit.
+    #[must_use]
+    pub fn layout(self) -> Layout {
+        match self {
+            Console::Cv => Layout::CV,
+            Console::Ms | Console::Gg | Console::GgMs | Console::Sg => Layout::SEGA,
+        }
+    }
 }
 
 /// The video standard and region.
@@ -99,6 +114,9 @@ pub enum Mapper {
     Korea,
     /// No cartridge: the image is the console's BIOS.
     Bios,
+    /// The ColecoVision MegaCart: the last bank at 0x8000 and the bank a
+    /// read of 0xFFC0 to 0xFFFF selects at 0xC000.
+    Megacart,
 }
 
 impl TryFrom<relift_sms_formats::MapperKind> for Mapper {
@@ -110,7 +128,8 @@ impl TryFrom<relift_sms_formats::MapperKind> for Mapper {
             K::None | K::Sega => Ok(Mapper::Sega),
             K::Codemasters => Ok(Mapper::Codemasters),
             K::Korea => Ok(Mapper::Korea),
-            K::MegaCart | K::Ascii8 | K::Ascii16 | K::Konami | K::KonamiScc => Err(format!(
+            K::MegaCart => Ok(Mapper::Megacart),
+            K::Ascii8 | K::Ascii16 | K::Konami | K::KonamiScc => Err(format!(
                 "unsupported: the {} mapper is not supported yet",
                 k.name()
             )),
@@ -141,6 +160,7 @@ pub fn host_name(tag: UnitTag, addr: u64) -> String {
         UnitTag::Rom { bank, slot } => format!("sms_b{bank:03x}_{slot}_{addr:04x}"),
         UnitTag::Ram { group } => format!("sms_r{group}_{addr:04x}"),
         UnitTag::OpenBus => format!("sms_open_{addr:04x}"),
+        UnitTag::Bios => format!("sms_bios_{addr:04x}"),
     }
 }
 
@@ -152,6 +172,7 @@ pub fn unit_symbol(tag: UnitTag) -> String {
         UnitTag::Rom { bank, slot } => format!("rl_unit_sms_b{bank:03x}_{slot}"),
         UnitTag::Ram { group } => format!("rl_unit_sms_r{group}"),
         UnitTag::OpenBus => "rl_unit_sms_open".into(),
+        UnitTag::Bios => BIOS_SYMBOL.into(),
     }
 }
 
@@ -161,6 +182,7 @@ fn unit_dir(tag: UnitTag) -> String {
         UnitTag::Rom { bank, slot } => format!("b{bank:03x}_{slot}"),
         UnitTag::Ram { group } => format!("r{group}"),
         UnitTag::OpenBus => "open".into(),
+        UnitTag::Bios => "bios".into(),
     }
 }
 
@@ -248,7 +270,7 @@ pub type Hooks<'a> =
     &'a (dyn Fn(UnitTag, u64, &[(u64, bool)]) -> BTreeMap<u64, Vec<relift_emit::Hook>> + Sync);
 
 fn emit_unit(
-    tag: UnitTag,
+    (tag, layout): (UnitTag, Layout),
     fns: &[Function<'_>],
     (image_id, anywhere): ([u8; 32], bool),
     hooks: Option<Hooks<'_>>,
@@ -266,7 +288,7 @@ fn emit_unit(
             .unwrap_or_default(),
         ..Options::default()
     };
-    let output = relift_emit::emit(&Sms::new(tag), fns, &[], &opts);
+    let output = relift_emit::emit(&Sms::new(tag, layout), fns, &[], &opts);
     Unit {
         tag,
         symbol,
@@ -276,8 +298,8 @@ fn emit_unit(
     }
 }
 
-fn entries(image_id: [u8; 32]) -> Unit {
-    let fe = Sms::new(UnitTag::Entries);
+fn entries(image_id: [u8; 32], layout: Layout) -> Unit {
+    let fe = Sms::new(UnitTag::Entries, layout);
     let mut blocks = Blocks::new();
     for e in [
         Interrupt::Nmi,
@@ -308,7 +330,7 @@ fn entries(image_id: [u8; 32]) -> Unit {
             entries: BTreeMap::new(),
         })
         .collect();
-    emit_unit(UnitTag::Entries, &fns, (image_id, false), None)
+    emit_unit((UnitTag::Entries, layout), &fns, (image_id, false), None)
 }
 
 /// The bytes of `b` that select its template (`opcode_mask`), others zero.
@@ -346,12 +368,48 @@ pub fn lift_with_hooks(
     image_id: [u8; 32],
     hooks: Option<Hooks<'_>>,
 ) -> Lifted {
+    lift_machine(
+        &Machine {
+            rom,
+            bios: None,
+            layout: Layout::SEGA,
+        },
+        code,
+        image_id,
+        hooks,
+    )
+}
+
+/// The images and the memory layout a lift reads code from.
+#[derive(Clone, Copy, Debug)]
+pub struct Machine<'a> {
+    /// The cartridge ROM, without a copier header.
+    pub rom: &'a [u8],
+    /// The BIOS image the console maps at 0x0000, if it maps one.
+    pub bios: Option<&'a [u8]>,
+    /// Where code can sit.
+    pub layout: Layout,
+}
+
+/// [`lift_with_hooks`] for any console: the cartridge and BIOS of `m`.
+#[must_use]
+pub fn lift_machine(
+    m: &Machine<'_>,
+    code: &Code,
+    image_id: [u8; 32],
+    hooks: Option<Hooks<'_>>,
+) -> Lifted {
+    let (rom, layout) = (m.rom, m.layout);
     let mut rom_units: BTreeMap<UnitTag, BTreeMap<u16, u8>> = BTreeMap::new();
     let mut ram_at: BTreeMap<u16, Vec<Vec<u8>>> = BTreeMap::new();
     let mut open = BTreeSet::new();
+    let mut bios = BTreeMap::new();
     for (l, &n) in &code.instructions {
         match &l.src {
-            CodeSrc::Rom { bank } if l.addr < RAM => {
+            CodeSrc::Bios if layout.in_bios(u64::from(l.addr)) && m.bios.is_some() => {
+                bios.insert(l.addr, n);
+            }
+            CodeSrc::Rom { bank } if layout.rom_slot(l.slot()) => {
                 rom_units
                     .entry(UnitTag::Rom {
                         bank: *bank,
@@ -360,7 +418,7 @@ pub fn lift_with_hooks(
                     .or_default()
                     .insert(l.addr, n);
             }
-            CodeSrc::Ram { bytes } if l.addr >= CART_RAM => {
+            CodeSrc::Ram { bytes } if layout.in_ram(u64::from(l.addr)) => {
                 let forms = ram_at.entry(l.addr).or_default();
                 if !forms.iter().any(|f| same_opcodes(f, bytes)) {
                     forms.push(bytes.clone());
@@ -387,7 +445,7 @@ pub fn lift_with_hooks(
         let UnitTag::Rom { bank, .. } = *tag else {
             continue;
         };
-        let fe = Sms::new(*tag);
+        let fe = Sms::new(*tag, layout);
         let mut blocks = Blocks::new();
         for &a in lens.keys() {
             let off = bank as usize * 0x4000 + usize::from(a & 0x3FFF);
@@ -395,7 +453,7 @@ pub fn lift_with_hooks(
         }
         collect_failures(&blocks, |pc| Loc::rom(pc, bank), &mut unlifted);
         units.push(emit_unit(
-            *tag,
+            (*tag, layout),
             &functions(*tag, &blocks, lens),
             (image_id, true),
             hooks,
@@ -404,7 +462,7 @@ pub fn lift_with_hooks(
     let mut ram_groups = Vec::new();
     for (g, insns) in groups.iter().enumerate() {
         let tag = UnitTag::Ram { group: g as u32 };
-        let fe = Sms::new(tag);
+        let fe = Sms::new(tag, layout);
         let mut blocks = Blocks::new();
         let mut lens = BTreeMap::new();
         for (&a, b) in insns {
@@ -424,7 +482,7 @@ pub fn lift_with_hooks(
             &mut unlifted,
         );
         units.push(emit_unit(
-            tag,
+            (tag, layout),
             &functions(tag, &blocks, &lens),
             (image_id, true),
             None,
@@ -433,7 +491,7 @@ pub fn lift_with_hooks(
     }
     if !open.is_empty() {
         let tag = UnitTag::OpenBus;
-        let fe = Sms::new(tag);
+        let fe = Sms::new(tag, layout);
         let mut blocks = Blocks::new();
         let mut lens = BTreeMap::new();
         for &a in &open {
@@ -449,14 +507,38 @@ pub fn lift_with_hooks(
             &mut unlifted,
         );
         units.push(emit_unit(
-            tag,
+            (tag, layout),
             &functions(tag, &blocks, &lens),
             (image_id, true),
             None,
         ));
     }
+    if let (Some(image), false) = (m.bios, bios.is_empty()) {
+        let tag = UnitTag::Bios;
+        let fe = Sms::new(tag, layout);
+        let mut blocks = Blocks::new();
+        for &a in bios.keys() {
+            let b: [u8; 4] =
+                std::array::from_fn(|i| image.get(usize::from(a) + i).copied().unwrap_or(0xFF));
+            lift_one(&fe, &b, u64::from(a), &mut blocks);
+        }
+        collect_failures(
+            &blocks,
+            |pc| Loc {
+                addr: pc,
+                src: CodeSrc::Bios,
+            },
+            &mut unlifted,
+        );
+        units.push(emit_unit(
+            (tag, layout),
+            &functions(tag, &blocks, &bios),
+            (image_id, true),
+            None,
+        ));
+    }
     Lifted {
-        entries: entries(image_id),
+        entries: entries(image_id, layout),
         units,
         ram_groups,
         unlifted,
@@ -472,6 +554,16 @@ fn collect_failures(blocks: &Blocks, loc: impl Fn(u16) -> Loc, out: &mut Vec<Unl
             });
         }
     }
+}
+
+/// `bios.c`: the BIOS image as the blob `rl_sms_bios` (its bytes in
+/// `c/bios.bin`).
+#[must_use]
+pub fn bios_c(bios: &[u8]) -> String {
+    let mut t = relift_guest::blob::blob_c("rl_sms_bios", "c/bios.bin", bios);
+    t.push_str("#include <stddef.h>\nextern const size_t rl_sms_bios_len;\n");
+    let _ = writeln!(t, "const size_t rl_sms_bios_len = {}u;", bios.len());
+    t
 }
 
 /// `rom.c`: the ROM as the blob `rl_sms_rom` (its bytes in `c/rom.bin`).
@@ -504,6 +596,9 @@ pub fn program_c_with_mods(p: &Program<'_>, l: &Lifted, bundled: bool) -> String
         let _ = writeln!(s, "extern const rl_unit {};", u.symbol);
     }
     s.push_str("extern const uint8_t rl_sms_rom[];\nextern const size_t rl_sms_rom_len;\n");
+    if l.units.iter().any(|u| u.tag == UnitTag::Bios) {
+        s.push_str("extern const uint8_t rl_sms_bios[];\nextern const size_t rl_sms_bios_len;\n");
+    }
     s.push_str("static const rl_sms_rom_unit roms[] = {\n");
     let mut roms = 0;
     for u in &l.units {
@@ -549,6 +644,7 @@ pub fn program_c_with_mods(p: &Program<'_>, l: &Lifted, bundled: bool) -> String
         Console::Gg => "SMS_SYSTEM_GG",
         Console::GgMs => "SMS_SYSTEM_GG_MS",
         Console::Sg => "SMS_SYSTEM_SG",
+        Console::Cv => "SMS_SYSTEM_CV",
     };
     let region = match p.region {
         Region::NtscU => "SMS_REGION_NTSC_U",
@@ -560,6 +656,7 @@ pub fn program_c_with_mods(p: &Program<'_>, l: &Lifted, bundled: bool) -> String
         Mapper::Codemasters => "SMS_MAPPER_CODEMASTERS",
         Mapper::Korea => "SMS_MAPPER_KOREA",
         Mapper::Bios => "SMS_MAPPER_BIOS",
+        Mapper::Megacart => "SMS_MAPPER_MEGACART",
     };
     s.push_str("};\nRL_TEXT_BOUNDS_DEFINE()\nextern int relift_info_main(void);\n");
     let mobile = |s: &mut String, header: &str, sig: &str, init: &str| {
@@ -591,11 +688,96 @@ pub fn program_c_with_mods(p: &Program<'_>, l: &Lifted, bundled: bool) -> String
         "NULL".into()
     };
     let mods = if bundled { "&RL_MODS_BUNDLED" } else { "NULL" };
+    let bios = if l.units.iter().any(|u| u.tag == UnitTag::Bios) {
+        format!(", rl_sms_bios, rl_sms_bios_len, &{BIOS_SYMBOL}")
+    } else {
+        String::new()
+    };
     let _ = write!(
         s,
-        "    rl_sms_program prog = {{ rl_sms_rom, rl_sms_rom_len, {}, {console}, {region}, {mapper}, &{ENTRIES_SYMBOL}, roms, {roms}u, rams, {}u, {open}, {mods} }};\n    return rl_finish_main(rl_sms_main(&prog, argc, argv));\n}}\n",
+        "    rl_sms_program prog = {{ rl_sms_rom, rl_sms_rom_len, {}, {console}, {region}, {mapper}, &{ENTRIES_SYMBOL}, roms, {roms}u, rams, {}u, {open}, {mods}{bios} }};\n    return rl_finish_main(rl_sms_main(&prog, argc, argv));\n}}\n",
         c_string(p.title),
         l.ram_groups.len(),
     );
     s
+}
+
+#[cfg(test)]
+mod cv_tests {
+    use super::*;
+
+    #[test]
+    fn a_colecovision_program_has_cartridge_units_in_slots_2_and_3_the_bios_and_ram_at_0x6000() {
+        let mut rom = vec![0u8; 0x8000];
+        rom[0x0100..0x0103].copy_from_slice(&[0xC3, 0x00, 0xC0]);
+        rom[0x4000] = 0xC9;
+        let mut bios = vec![0xFF; 0x2000];
+        bios[..3].copy_from_slice(&[0xC3, 0x00, 0x81]);
+        let mut code = Code::default();
+        code.instructions.insert(Loc::rom(0x8100, 0), 3);
+        code.instructions.insert(Loc::rom(0xC000, 1), 1);
+        code.instructions.insert(
+            Loc {
+                addr: 0x0000,
+                src: CodeSrc::Bios,
+            },
+            3,
+        );
+        code.instructions.insert(
+            Loc {
+                addr: 0x6010,
+                src: CodeSrc::Ram { bytes: vec![0xC9] },
+            },
+            1,
+        );
+        code.instructions.insert(
+            Loc {
+                addr: 0xC010,
+                src: CodeSrc::Ram { bytes: vec![0xC9] },
+            },
+            1,
+        );
+        let m = Machine {
+            rom: &rom,
+            bios: Some(&bios),
+            layout: Console::Cv.layout(),
+        };
+        let l = lift_machine(&m, &code, [0; 32], None);
+        assert!(l.unlifted.is_empty(), "{:?}", l.unlifted);
+        let dirs: Vec<&str> = l.units.iter().map(|u| u.dir.as_str()).collect();
+        assert_eq!(dirs, ["b000_2", "b001_3", "r0", "bios"]);
+        assert_eq!(l.ram_groups, vec![vec![(0x6010, vec![0xC9])]]);
+        let p = Program {
+            title: "t",
+            console: Console::Cv,
+            region: Region::NtscU,
+            mapper: Mapper::Megacart,
+            entry: Entry::Main,
+        };
+        let c = program_c(&p, &l);
+        assert!(c.contains("{ 0u, 2u, &rl_unit_sms_b000_2 },"), "{c}");
+        assert!(c.contains("{ 1u, 3u, &rl_unit_sms_b001_3 },"), "{c}");
+        assert!(
+            c.contains("SMS_SYSTEM_CV, SMS_REGION_NTSC_U, SMS_MAPPER_MEGACART"),
+            "{c}"
+        );
+        assert!(
+            c.contains("NULL, rl_sms_bios, rl_sms_bios_len, &rl_unit_sms_bios };"),
+            "{c}"
+        );
+        assert!(c.contains("extern const uint8_t rl_sms_bios[];"), "{c}");
+        let sega = lift(&rom, &code, [0; 32]);
+        assert!(sega.units.iter().all(|u| u.tag != UnitTag::Bios));
+        assert!(
+            !program_c(
+                &Program {
+                    console: Console::Ms,
+                    mapper: Mapper::Sega,
+                    ..p
+                },
+                &sega
+            )
+            .contains("bios")
+        );
+    }
 }

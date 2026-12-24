@@ -24,6 +24,8 @@ pub enum CodeSrc {
     },
     /// The open bus, which reads 0xFF.
     OpenBus,
+    /// The ColecoVision BIOS image at 0x0000 to 0x1FFF.
+    Bios,
 }
 
 /// A code location: a CPU address and the bytes there.

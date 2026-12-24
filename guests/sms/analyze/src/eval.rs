@@ -4,7 +4,7 @@ use relift_cpu_z80::regs;
 use relift_ir::{BinOp, Block, Endian, Flow, Next, Op, Reg, Width};
 
 use crate::image::{Byte, Image, MapperReg};
-use crate::state::{RAM, State, ram_cell};
+use crate::state::State;
 use crate::val::{self, Abs};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -111,7 +111,9 @@ fn is_flag(r: Reg) -> bool {
 }
 
 pub(crate) fn read_cell(st: &State, facts: &Facts, c: u16, reads: &mut Vec<u16>) -> Abs {
-    let live = st.sp().is_some_and(|sp| sp >= RAM && c >= ram_cell(sp));
+    let live = st
+        .sp()
+        .is_some_and(|sp| st.mem.holds(sp) && c >= st.ram_cell(sp));
     let exposed = !st.irq && !(live && st.ram.contains_key(c));
     let irq = exposed.then(|| facts.irq_cells.get(&c)).flatten();
     match st.ram.get(c) {
@@ -417,7 +419,15 @@ fn run_once(img: &Image<'_>, facts: &Facts, block: &Block, st: &State) -> Result
                 let av = get(addr).clone();
                 let n = w.bytes().unwrap_or(1);
                 match av.a {
-                    Abs::K(a) => load(img, facts, &out, a as u16, n, *endian, &mut reads)?,
+                    Abs::K(a) => {
+                        let v = load(img, facts, &out, a as u16, n, *endian, &mut reads)?;
+                        for i in 0..n {
+                            if let Some(b) = img.read_select((a as u16).wrapping_add(i as u16)) {
+                                out.banks[2] = Abs::K(b);
+                            }
+                        }
+                        v
+                    }
                     Abs::S(_) => match fork_on(&av, &out) {
                         Some(need) => return Err(need),
                         None => k(Abs::T),
@@ -470,8 +480,8 @@ fn run_once(img: &Image<'_>, facts: &Facts, block: &Block, st: &State) -> Result
                                 bv
                             };
                             store_byte(img, &mut out, at, &bv, &mut stores);
-                            if at >= RAM {
-                                let c = ram_cell(at);
+                            if out.mem.holds(at) {
+                                let c = out.ram_cell(at);
                                 if let Some((pc, pa)) = &last_store
                                     && c == pc.wrapping_add(1)
                                     && let (Some(lo), Some(hi)) = (pa.k(), bv.a.k())
@@ -598,6 +608,8 @@ fn load(
         let at = a.wrapping_add(i as u16);
         let b = match img.locate(st, at) {
             Byte::Rom(off) => Abs::K(u32::from(img.rom_byte(off))),
+            Byte::Bios(off) => Abs::K(u32::from(img.bios_byte(off))),
+            Byte::Value(v) => Abs::K(u32::from(v)),
             Byte::Ram(c) => {
                 if !st.ram.contains_key(c) {
                     for lo in [c, c.wrapping_sub(1)] {
@@ -605,7 +617,7 @@ fn load(
                             && !st.ram.contains_key(lo)
                             && !st.ram.contains_key(lo.wrapping_add(1))
                             && facts.cells.get(&c).is_some_and(Abs::is_set)
-                            && let Some(ws) = word_values(facts, lo)
+                            && let Some(ws) = word_values(facts, lo, st)
                         {
                             return Err(Need::Word(lo, ws));
                         }
@@ -640,9 +652,9 @@ fn load(
     })
 }
 
-fn word_values(facts: &Facts, lo: u16) -> Option<Vec<u32>> {
+fn word_values(facts: &Facts, lo: u16, st: &State) -> Option<Vec<u32>> {
     let mut out = facts.words.get(&lo)?.elems()?;
-    let hi = ram_cell(lo.wrapping_add(1));
+    let hi = st.ram_cell(lo.wrapping_add(1));
     let all = |c: u16| facts.cells.get(&c).and_then(Abs::elems);
     let only = |c: u16| facts.bytes.get(&c).map(Abs::elems);
     let mut pairs = |l: Vec<u32>, h: Vec<u32>| -> Option<()> {
@@ -674,8 +686,8 @@ fn store_byte(img: &Image<'_>, st: &mut State, at: u16, v: &V, stores: &mut Vec<
             MapperReg::Control => st.ctl = v.a.clone(),
         }
     }
-    if at >= RAM {
-        let c = ram_cell(at);
+    if st.mem.holds(at) {
+        let c = st.ram_cell(at);
         st.ram.insert(c, v.a.clone());
         if v.a != Abs::B {
             stores.push((c, v.a.clone(), false));

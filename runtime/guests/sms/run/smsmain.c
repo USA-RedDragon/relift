@@ -499,7 +499,8 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
         uint64_t hash = 0xcbf29ce484222325ull;
         for (size_t i = 0; i < p->rom_len; i++)
             hash = (hash ^ p->rom[i]) * 0x100000001b3ull;
-        snprintf(id, sizeof id, "%s-%016llx", p->system == SMS_SYSTEM_GG ? "gg" : "sms", (unsigned long long)hash);
+        snprintf(id, sizeof id, "%s-%016llx",
+                 p->system == SMS_SYSTEM_GG ? "gg" : p->system == SMS_SYSTEM_CV ? "cv" : "sms", (unsigned long long)hash);
     }
     rl_settings_args(argc, argv);
     for (int i = 1; i < argc; i++) {
@@ -598,7 +599,7 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
     static pad P;
     bool gg = p->system == SMS_SYSTEM_GG;
     P.start = gg ? "start" : "pause";
-    if (p->system == SMS_SYSTEM_SG)
+    if (sms_system_tms(p->system))
         rl_ports_declare(rl_sg1000_ports, rl_sg1000_ports_count);
     else
         rl_ports_declare(gg ? rl_gg_ports : rl_sms_ports, gg ? rl_gg_ports_count : rl_sms_ports_count);
