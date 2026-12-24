@@ -4,7 +4,8 @@
  * memory block and the five events GetIPCHandles gives, and the samples
  * written into it. The HID clock, a host thread started at the first
  * GetIPCHandles, samples relift's input layer (ports p1 and touch, so the
- * input script drives it) once per console frame, writes the pad ring
+ * input script drives it, and the pen the window's bottom screen maps
+ * through the screens' layout) once per console frame, writes the pad ring
  * (buttons, the Circle Pad and its direction bits), the touch ring and, once
  * a program enables them, the accelerometer and gyroscope rings with their
  * tick stamps, and signals the events. The console lies flat and still: the
@@ -12,7 +13,9 @@
  *
  * Each ring is a section: the tick of the newest entry, the tick of the one
  * before it, the index of the newest entry, then the entries (8 for the pad,
- * touch and accelerometer, 32 for the gyroscope).
+ * touch and accelerometer, 32 for the gyroscope). The touch section also
+ * holds the newest raw sample, the touch panel's 12-bit reading before the
+ * calibration maps it to pixels (4096 by 4096 over the 320 by 240 screen).
  */
 #include "srv_hid.h"
 
@@ -43,6 +46,9 @@ enum {
 #define CIRCLE_MAX 156
 #define CIRCLE_DIRECTION 40
 #define FRAME_NS 16713680ull
+#define TOUCH_RAW 4096u
+#define TOUCH_W 320u
+#define TOUCH_H 240u
 
 static struct {
     uint64_t boot;
@@ -139,8 +145,8 @@ void ctr_hid_sample(const ctr_hid_input *in)
     put16(e + 0, in->touch ? in->touch_x : 0);
     put16(e + 2, in->touch ? in->touch_y : 0);
     put32(e + 4, in->touch);
-    put16(m + TOUCH + 0x18, in->touch ? in->touch_x : 0);
-    put16(m + TOUCH + 0x1A, in->touch ? in->touch_y : 0);
+    put16(m + TOUCH + 0x18, in->touch ? (uint16_t)(in->touch_x * TOUCH_RAW / TOUCH_W) : 0);
+    put16(m + TOUCH + 0x1A, in->touch ? (uint16_t)(in->touch_y * TOUCH_RAW / TOUCH_H) : 0);
     put32(m + TOUCH + 0x1C, in->touch);
     if (H.accel) {
         i = advance(m + ACCEL, &H.accel_i, &H.accel_tick, 8, now);
@@ -164,6 +170,15 @@ void ctr_hid_sample(const ctr_hid_input *in)
 }
 
 static rl_control_ref g_refs[21] = { [14] = RL_PORT_NONE };
+static rl_screens_pen g_pen;
+static pthread_mutex_t g_pen_lock = PTHREAD_MUTEX_INITIALIZER;
+
+void ctr_hid_pen(rl_screens_pen pen)
+{
+    pthread_mutex_lock(&g_pen_lock);
+    g_pen = pen;
+    pthread_mutex_unlock(&g_pen_lock);
+}
 
 static void declare(void)
 {
@@ -229,9 +244,18 @@ ctr_hid_input ctr_hid_poll(void)
         in.keys |= CTR_KEY_CSTICK_UP;
     if (cy < -CIRCLE_DIRECTION)
         in.keys |= CTR_KEY_CSTICK_DOWN;
-    in.touch = rl_ports_eval(g_refs[18], &s) > 0.5f;
-    in.touch_x = span(rl_ports_eval(g_refs[19], &s), 320);
-    in.touch_y = span(rl_ports_eval(g_refs[20], &s), 240);
+    pthread_mutex_lock(&g_pen_lock);
+    rl_screens_pen pen = g_pen;
+    pthread_mutex_unlock(&g_pen_lock);
+    if (pen.down) {
+        in.touch = true;
+        in.touch_x = (uint16_t)(pen.x < TOUCH_W ? pen.x : TOUCH_W - 1u);
+        in.touch_y = (uint16_t)(pen.y < TOUCH_H ? pen.y : TOUCH_H - 1u);
+    } else if (!pen.active && rl_ports_eval(g_refs[18], &s) > 0.5f) {
+        in.touch = true;
+        in.touch_x = span(rl_ports_eval(g_refs[19], &s), TOUCH_W);
+        in.touch_y = span(rl_ports_eval(g_refs[20], &s), TOUCH_H);
+    }
     return in;
 }
 

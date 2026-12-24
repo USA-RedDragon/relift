@@ -15,6 +15,7 @@
 #include "display.h"
 #include "gsp.h"
 #include "png.h"
+#include "srv_hid.h"
 
 #include <relift/frame.h>
 #include <relift/pacing.h>
@@ -113,6 +114,9 @@ static void frame(run *r, uint64_t n)
         frames_of(r, frames);
         rl_screens_config cfg = { .layout = RL_SCREENS_AUTO, .displays = RL_SCREENS_DISPLAYS_AUTO };
         rl_screens_present(r->win, &cfg, frames);
+        rl_input_snapshot s;
+        rl_input_sample(&s);
+        ctr_hid_pen(rl_screens_touch(r->win, &s));
     }
     const ctr_display_opts *o = r->o;
     if (o->png_dir && o->png_every && n % o->png_every == 0) {
@@ -167,6 +171,7 @@ static int body(void *arg)
     ctr_lock();
     r->code = ctr_p.exit_code;
     ctr_unlock();
+    ctr_hid_pen((rl_screens_pen){ 0 });
     rl_screens_reset();
     if (r->win)
         b->close(r->win);

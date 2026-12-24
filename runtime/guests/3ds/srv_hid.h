@@ -8,6 +8,7 @@
 #include "ctr.h"
 
 #include <relift/ports.h>
+#include <relift/screens.h>
 
 /** @brief The native ports of the 3DS (ports_gen.c, generated from relift-input): p1 and touch. */
 extern const rl_port_decl rl_3ds_ports[];
@@ -53,7 +54,13 @@ typedef struct ctr_hid_input {
     uint16_t touch_x, touch_y;
 } ctr_hid_input;
 
-/** @brief The HID sample of the input layer now (relift's ports p1 and touch). */
+/**
+ * @brief The pen the screens mapped from the window (rl_screens_touch): down on the bottom screen it is the touch of
+ * the next polls, active elsewhere it holds the touch port off, idle it leaves the touch port to the input layer.
+ */
+void ctr_hid_pen(rl_screens_pen pen);
+
+/** @brief The HID sample of the input layer now (relift's ports p1 and touch, and the pen ctr_hid_pen gave). */
 ctr_hid_input ctr_hid_poll(void);
 
 /**

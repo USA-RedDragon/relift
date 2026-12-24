@@ -318,6 +318,82 @@ TEST(hid_reads_the_scripted_pad)
     rl_ports_set_script("");
 }
 
+#define HID_AT 0x10000000u
+
+/** @brief hid:USER's shared memory mapped at HID_AT, with the HID clock off. */
+static bool hid_mapped(rl_ctx *c)
+{
+    ctr_hid_set_clock(false);
+    uint32_t hid = service(c, "hid:USER");
+    uint32_t out[16];
+    uint32_t get[] = { 0x000A0000u };
+    if (!hid || request(c, hid, get, 1, out) != RL_OK || out[1] != CTR_OK)
+        return false;
+    c->r[0] = out[3];
+    c->r[1] = HID_AT;
+    c->r[2] = CTR_PERM_R;
+    c->r[3] = CTR_PERM_DONTCARE;
+    return svc(c, 0x1F) == RL_OK && c->r[0] == CTR_OK;
+}
+
+static void hid_step(void)
+{
+    ctr_hid_input in = ctr_hid_poll();
+    ctr_lock();
+    ctr_hid_sample(&in);
+    ctr_unlock();
+}
+
+TEST(hid_touch_ring_carries_the_pen_on_the_bottom_screen)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(hid_mapped(c));
+    ctr_hid_pen((rl_screens_pen){ .active = true, .down = true, .x = 100, .y = 50 });
+    hid_step();
+    uint32_t ti = ctr_read32(HID_AT + 0xA8u + 0x10u);
+    CHECK(ti < 8);
+    CHECK_EQ(ctr_read32(HID_AT + 0xC8u + 8u * ti), 50u << 16 | 100u);
+    CHECK_EQ(ctr_read32(HID_AT + 0xC8u + 8u * ti + 4u), 1u);
+    CHECK_EQ(ctr_read32(HID_AT + 0xA8u + 0x18u), 853u << 16 | 1280u);
+    CHECK_EQ(ctr_read32(HID_AT + 0xA8u + 0x1Cu), 1u);
+    ctr_hid_pen((rl_screens_pen){ .active = true, .down = true, .x = 319, .y = 239 });
+    hid_step();
+    ti = ctr_read32(HID_AT + 0xA8u + 0x10u);
+    CHECK_EQ(ctr_read32(HID_AT + 0xC8u + 8u * ti), 239u << 16 | 319u);
+    CHECK_EQ(ctr_read32(HID_AT + 0xA8u + 0x18u), 4078u << 16 | 4083u);
+    ctr_hid_pen((rl_screens_pen){ 0 });
+    hid_step();
+    ti = ctr_read32(HID_AT + 0xA8u + 0x10u);
+    CHECK_EQ(ctr_read32(HID_AT + 0xC8u + 8u * ti), 0u);
+    CHECK_EQ(ctr_read32(HID_AT + 0xC8u + 8u * ti + 4u), 0u);
+    CHECK_EQ(ctr_read32(HID_AT + 0xA8u + 0x18u), 0u);
+    CHECK_EQ(ctr_read32(HID_AT + 0xA8u + 0x1Cu), 0u);
+}
+
+TEST(hid_pen_on_the_top_screen_holds_the_touch_port_off)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    CHECK(rl_ports_set_script("1+4:touch.press,1+4:touch.x=0.5,1+4:touch.y=0.25"));
+    rl_ports_script_frame(2);
+    ctr_hid_pen((rl_screens_pen){ .active = true });
+    CHECK(!ctr_hid_poll().touch);
+    ctr_hid_pen((rl_screens_pen){ 0 });
+    ctr_hid_input in = ctr_hid_poll();
+    CHECK(in.touch);
+    CHECK_EQ(in.touch_x, 160u);
+    CHECK_EQ(in.touch_y, 60u);
+    ctr_hid_pen((rl_screens_pen){ .active = true, .down = true, .x = 7, .y = 9 });
+    in = ctr_hid_poll();
+    CHECK(in.touch);
+    CHECK_EQ(in.touch_x, 7u);
+    CHECK_EQ(in.touch_y, 9u);
+    ctr_hid_pen((rl_screens_pen){ 0 });
+    rl_ports_set_script("");
+}
+
 /** @brief Puts text at addr and returns the static buffer descriptor of index for its bytes and the terminator. */
 static uint32_t text_at(uint32_t addr, const char *text, uint32_t index)
 {
