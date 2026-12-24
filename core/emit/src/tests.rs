@@ -617,7 +617,10 @@ fn calls_check_pending_and_tail_calls_use_musttail() {
     assert!(unit.contains("{ UINT64_C(0x10c), 8u, RL_FN_MAY_UNWIND, F_10c },"));
     assert!(unit.contains("const rl_unit rl_unit_module = {"));
     assert!(unit.contains("{ 0x00, 0x00, "), "{unit}");
-    assert!(unit.contains("    maps,\n    0,\n};"), "{unit}");
+    assert!(
+        unit.contains("    maps,\n    0,\n    0u,\n    0,\n};"),
+        "{unit}"
+    );
     let marked = emit(
         &Toy,
         &fns,
@@ -629,7 +632,7 @@ fn calls_check_pending_and_tail_calls_use_musttail() {
     );
     let unit = &marked.files.last().expect("unit").text;
     assert!(
-        unit.contains("    maps,\n    RL_UNIT_WRITE_MARKS,\n};"),
+        unit.contains("    maps,\n    RL_UNIT_WRITE_MARKS,\n    0u,\n    0,\n};"),
         "{unit}"
     );
 }
@@ -1522,7 +1525,10 @@ fn shards_carry_a_function_map_and_the_unit_lists_them() {
         unit.contains("static const rl_fn_map *const maps[] = { &rl_unit_module_map0, };"),
         "{unit}"
     );
-    assert!(unit.contains("    1u,\n    maps,\n    0,\n};"), "{unit}");
+    assert!(
+        unit.contains("    1u,\n    maps,\n    0,\n    0u,\n    0,\n};"),
+        "{unit}"
+    );
 }
 
 #[test]
@@ -2621,14 +2627,52 @@ fn a_landing_pad_entered_anywhere_keeps_its_resume_entry() {
         ),
         "{unit}"
     );
+    let table = unit.split("rl_fn_entry pads[]").next().unwrap_or_default();
     assert!(
-        !unit.contains("UINT64_C(0x108), 0u, RL_FN_MAY_UNWIND | RL_FN_FRAGMENT, F_100"),
+        !table.contains("UINT64_C(0x108), 0u, RL_FN_MAY_UNWIND | RL_FN_FRAGMENT, F_100"),
         "{unit}"
     );
     assert!(
         unit.contains("{ UINT64_C(0x104), 0u, RL_FN_MAY_UNWIND | RL_FN_FRAGMENT, F_100_part1 },"),
         "{unit}"
     );
+    assert!(
+        unit.contains(
+            "static const rl_fn_entry pads[] = {\n    { UINT64_C(0x108), 0u, RL_FN_MAY_UNWIND | RL_FN_FRAGMENT, F_100_part1 },\n};\n"
+        ),
+        "{unit}"
+    );
+    assert!(unit.contains("    1u,\n    pads,\n};\n"), "{unit}");
+}
+
+#[test]
+fn a_pad_entry_names_only_pads_of_pieces_entered_anywhere() {
+    let code = [
+        branch(0x02, 0, 3),
+        word(0x03, 0, 0),
+        word(0x03, 0, 0),
+        word(0x03, 0, 0),
+    ];
+    let blocks = lift_all(&code, 0x100);
+    let mut f = function(0x100, &blocks[0..3]);
+    f.pads = BTreeSet::from([0x108]);
+    let g = function(0x10c, &blocks[3..4]);
+    let hot = emit(&Toy, &[f.clone(), g.clone()], &[], &Options::default());
+    let unit = &hot.files.last().expect("unit").text;
+    assert!(!unit.contains("rl_fn_entry pads[]"), "{unit}");
+    assert!(unit.contains("    0u,\n    0,\n};\n"), "{unit}");
+    let trampoline = emit(
+        &Toy,
+        &[f, g],
+        &[],
+        &Options {
+            enter_anywhere: Some(u64::MAX),
+            trampoline: true,
+            ..Options::default()
+        },
+    );
+    let unit = &trampoline.files.last().expect("unit").text;
+    assert!(!unit.contains("rl_fn_entry pads[]"), "{unit}");
 }
 
 #[test]

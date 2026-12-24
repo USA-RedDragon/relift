@@ -1331,6 +1331,44 @@ TEST(core_code_maps_fill_every_slot_of_their_pages)
     CHECK(rl_dispatch_find(0x1004) == fn_first);
 }
 
+TEST(core_pad_entries_are_a_table_of_their_own)
+{
+    CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
+    static const rl_fn_entry hot[] = { { 0x1000, 8, 0, fn_a }, { 0x1004, 0, RL_FN_FRAGMENT, fn_first } };
+    static const rl_fn_entry cold[] = { { 0x1002, 6, RL_FN_FRAGMENT | RL_FN_RANGE, fn_b } };
+    static const rl_fn_entry pads[] = { { 0x1004, 0, RL_FN_FRAGMENT, fn_b } };
+    rl_unit h = unit_of(hot, 2, sizeof(struct rl_ctx));
+    rl_unit cu = unit_of(cold, 1, sizeof(struct rl_ctx));
+    cu.pad_count = 1;
+    cu.pads = pads;
+    const rl_unit *list[] = { &h, &cu };
+    CHECK_EQ(rl_units_register(list, 2), 0);
+    CHECK(rl_dispatch_find(0x1004) == fn_first);
+    CHECK(rl_dispatch_pad_entry(0x1004) == fn_b);
+    CHECK(rl_dispatch_pad_entry(0x1002) == NULL);
+    CHECK(rl_dispatch_pad_entry(0x1006) == NULL);
+    static const rl_fn_entry later[] = { { 0x1004, 0, RL_FN_FRAGMENT, fn_a }, { 0x1006, 0, RL_FN_FRAGMENT, fn_first } };
+    rl_unit l = unit_of(NULL, 0, sizeof(struct rl_ctx));
+    l.pad_count = 2;
+    l.pads = later;
+    const rl_unit *more[] = { &l };
+    CHECK_EQ(rl_units_register(more, 1), 0);
+    CHECK(rl_dispatch_pad_entry(0x1004) == fn_a);
+    CHECK(rl_dispatch_pad_entry(0x1006) == fn_first);
+    static const rl_fn_entry unsorted[] = { { 0x1008, 0, 0, fn_a }, { 0x1008, 0, 0, fn_b } };
+    l.pads = unsorted;
+    CHECK_EQ(rl_units_register(more, 1), -1);
+    static const rl_fn_entry odd[] = { { 0x1009, 0, 0, fn_a } };
+    l.pad_count = 1;
+    l.pads = odd;
+    CHECK_EQ(rl_units_register(more, 1), -1);
+    l.pads = NULL;
+    CHECK_EQ(rl_units_register(more, 1), -1);
+    CHECK(rl_dispatch_pad_entry(0x1004) == fn_a);
+    rl_units_reset();
+    CHECK(rl_dispatch_pad_entry(0x1004) == NULL);
+}
+
 TEST(core_dev_miss_without_a_server_says_why)
 {
     CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);

@@ -300,9 +300,11 @@ int rl_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry)
     c->entry_set = 1;
     uint32_t mode = rl_arm64_guest_enter(c->fpcr);
     int result = RL_OK;
+    rl_fn enter = NULL;
     for (;;) {
         c->pc = pc;
-        uint64_t to = rl_lookup(c, pc)(c, mem);
+        uint64_t to = (enter ? enter : rl_lookup(c, pc))(c, mem);
+        enter = NULL;
         int call = 0;
         if (to == RL_PENDING && c->pend.kind != RL_PEND_NONE) {
             if (c->pend.kind == RL_PEND_RETURN) {
@@ -310,6 +312,11 @@ int rl_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry)
                 break;
             }
             if (c->pend.kind != RL_PEND_REDIRECT) {
+                if (!outer_set && (enter = rl_unwind_entry(c, c->sp, rl_pad_resume)) != NULL) {
+                    pc = c->pend.pc;
+                    c->pend.kind = RL_PEND_NONE;
+                    continue;
+                }
                 result = RL_PENDING;
                 break;
             }

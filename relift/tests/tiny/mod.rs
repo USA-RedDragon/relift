@@ -472,6 +472,34 @@ pub fn eh_matches_source() -> Option<bool> {
     matches_source("eh", EH)
 }
 
+const FIBER: &[u8] = include_bytes!("fiber.bin");
+
+/// As [`dump_eh`], with the program of `fiber.s`: a fiber on a guest stack
+/// of its own yields to main and is resumed by stack switches in lifted
+/// code, then throws to a landing pad in its start function, whose host
+/// frame the switches dropped.
+pub fn dump_fiber(root: &Path, llvm: bool) -> PathBuf {
+    let mut data = vec![0u8; 0x1000];
+    data[0x10] = u8::from(llvm);
+    dump_nso(
+        root,
+        &NsoSpec {
+            text: FIBER[..0x1000].to_vec(),
+            rodata: FIBER[0x1000..].to_vec(),
+            data,
+            bss: 0x1000,
+            compress: true,
+            ..NsoSpec::default()
+        },
+    )
+}
+
+/// Whether `fiber.bin` is what `fiber.s` assembles to; `None` without
+/// llvm-mc or llvm-objcopy.
+pub fn fiber_matches_source() -> Option<bool> {
+    matches_source("fiber", FIBER)
+}
+
 const SPIN: &[u8] = include_bytes!("spin.bin");
 
 /// As [`dump`], with the program of `spin.s`: the main thread spins on a

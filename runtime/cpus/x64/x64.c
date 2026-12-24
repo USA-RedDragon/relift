@@ -120,15 +120,22 @@ static int run_guest(rl_ctx *c, uint8_t *mem, uint64_t entry, bool has_ra)
     c->entry_set = has_ra;
     c->host_floor = rl_host_floor(outer_floor, RL_HOST_SP());
     int result = RL_OK;
+    rl_fn enter = NULL;
     for (;;) {
         c->pc = pc;
-        uint64_t to = rl_lookup(c, pc)(c, mem);
+        uint64_t to = (enter ? enter : rl_lookup(c, pc))(c, mem);
+        enter = NULL;
         if (to == RL_PENDING && c->pend.kind != RL_PEND_NONE) {
             if (c->pend.kind == RL_PEND_RETURN) {
                 c->pend.kind = RL_PEND_NONE;
                 break;
             }
             if (c->pend.kind != RL_PEND_REDIRECT) {
+                if (!outer_set && (enter = rl_unwind_entry(c, c->r[RL_X64_RSP], rl_x64_pad_resume)) != NULL) {
+                    pc = c->pend.pc;
+                    c->pend.kind = RL_PEND_NONE;
+                    continue;
+                }
                 result = RL_PENDING;
                 break;
             }

@@ -9,7 +9,7 @@ memory access, exclusives, barriers, dispatch lookup, system instructions,
 floating point), which includes the first. Lifted A64 code includes only the
 A64 header and builds with `-Iruntime/core/include
 -Iruntime/cpus/arm64/include`. This file gives the reason for each choice.
-Contract version: `RL_ABI_VERSION` <!-- docgen:const file=runtime/core/include/relift/abi_core.h name=RL_ABI_VERSION print=value -->`22`<!-- /docgen:const -->.
+Contract version: `RL_ABI_VERSION` <!-- docgen:const file=runtime/core/include/relift/abi_core.h name=RL_ABI_VERSION print=value -->`23`<!-- /docgen:const -->.
 
 ## 0. Runtime layers
 
@@ -569,8 +569,13 @@ has a dispatch slot that is not empty, so no guest jump can miss.
   tail calls go to the hot functions by name (`Options::calls`); hot code
   never calls cold code, and reaches it only through dispatch at an
   address that is not a hot entry. A landing pad keeps its `rl_pad_resume`
-  entry. Hot shards, their flags and their code do not change. The setting
-  `emit.cold` turns the copy off.
+  entry, and the cold unit lists the piece whose entry switch holds the pad
+  in a table of its own, `rl_unit.pads` (`pad_count` entries, sorted, not
+  dispatch slots): the pad entry, which runs the guest code from the pad
+  with the registers in the context when no host frame owns the pad any
+  more (section 7, unwinds no frame takes). Hot shards, their flags and
+  their code do not change. The setting `emit.cold` turns the copy off, and
+  with it the pad entries.
 - **Code map.** `rl_code_map` (`RL_CODE_MAP_VERSION` <!-- docgen:const file=runtime/core/include/relift/abi_core.h name=RL_CODE_MAP_VERSION print=value -->`1`<!-- /docgen:const -->) gives each slot of
   the executable pages its class: `RL_CODE_HOT` (an entry of the hot unit:
   function entries, landing pads, overrides), `RL_CODE_COLD` (an
@@ -1052,7 +1057,8 @@ Windows). [verified: hot-load prototype]
 image id, sorted `rl_fn_entry` array (guest address, guest size, flags,
 host function), a line map field no build fills yet (section 11, still to
 come), code base, name, the function maps of its shards
-(section 11), and flags (`enum rl_unit_flags`): lifted code emitted with
+(section 11), flags (`enum rl_unit_flags`) and the pad entries of a cold
+unit (section 5.2). Flags: lifted code emitted with
 write marks says `RL_UNIT_WRITE_MARKS`, and units of host code the runtime
 registers itself say `RL_UNIT_HOST`. A guest that declares write marks
 (section 2.1) refuses a static or hot unit with neither, with a message that
@@ -1290,6 +1296,28 @@ Mac unless marked]:
   unwinder then sees the override's caller as the throwing frame, with no
   host frame between, and the caller's call site has the full check
   because the override is flagged `RL_FN_MAY_UNWIND`. [inferred]
+- **Unwinds no frame takes.** A guest that switches stacks in lifted code
+  (SDK fibers, coroutines: set sp, then branch or return into another
+  context) reaches the other context through `RL_PEND_REDIRECT`, so every
+  host frame of the switched-out context returns. When that context is
+  resumed and throws (or `longjmp`s) to a pad of a function whose frame was
+  switched out, no host frame matches, and `RL_PEND_UNWIND` reaches the
+  outermost host entry of the context (`rl_call_guest`, the x86 and x86-64
+  `run_guest`; a nested entry still returns it to the frames outside it).
+  Since no lifted frame is left above it, it resumes the guest there:
+  `rl_unwind_entry(c, sp, pad_resume)` checks `pend.sp` against the context's
+  sp (the registers the unwinder installed) and returns the dispatch slot of
+  `pend.pc`, or, when that slot is the CPU layer's `pad_resume`, the pad
+  entry of a cold unit there (section 5.2, `rl_unit.pads`, a piece that
+  enters at the pad: `case` of the pad in its entry switch, which reloads
+  every register from the context). The entry clears the record, sets the pc
+  to the pad and runs that function, and dispatches what it returns as for a
+  redirect. This is trampoline mode's semantics for a pad (section 5.5),
+  only for the unwinds no frame takes. Without a pad entry (`emit.cold` off)
+  the thread entry stops with `guest unwind to pc ... left the thread entry`
+  and says so. [verified: `relift/tests/e2e_eh.rs` fiber cases, hot, cold
+  first and both install shapes; `arm64_tests pad`; `core_tests
+  core_pad_entries`]
 - **Exceptions do not cross host frames.** When the runtime or an override
   calls guest code and continues afterwards, it sets x30 to a runtime-owned
   guest address whose synthetic FDE marks the end of the stack, so the guest
@@ -1344,7 +1372,9 @@ host stack unwinds by `RL_PENDING` returns, never by a host `longjmp`.
   `jmp_control_a_dropped_check_runs_code_longjmp_skipped`).
 - **A `longjmp` to a frame that already returned** is undefined in C; here
   no frame matches and `RL_PENDING` with `RL_PEND_UNWIND` reaches the thread
-  entry, which reports it as an escaped unwind.
+  entry, which enters the pad entry at the target as section 7 describes for
+  unwinds no frame takes (what the guest CPU does), or, without one,
+  reports it as an escaped unwind.
 
 ### Non-local transfers without overrides
 
@@ -2428,6 +2458,10 @@ is not in.
 - Version 13 added `rl_arm64_preempt_resume` (the trampoline-mode preemption check), 14 added `rl_count_insn` and `rl_counted_insns`, and 15 added `RL_CALL` (a missed indirect call in trampoline mode is reported as a call).
 - Version 22 appended ASR, USDA and SDA to the PowerPC context’s supervisor
   slots. Existing SPR indices are unchanged.
+- Version 23 appended `pad_count` and `pads` to `rl_unit` (the pad entries
+  of a cold unit, section 5.2) and added `rl_dispatch_pad_entry` and
+  `rl_unwind_entry` (section 7, unwinds no frame takes). A unit written with
+  designated initializers still compiles unchanged.
 - Version 20 added host calls in trampoline mode (section 5.5): `host_floor`
   in the x86 and x86-64 contexts, `rl_host_floor` and `RL_HOST_SP`; the
   x86-64 field the Windows reverse stub uses as scratch is `rev_target`.

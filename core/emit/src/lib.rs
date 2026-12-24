@@ -1506,6 +1506,17 @@ fn unit_table(
         }
     }
     close(run.take(), &mut entries);
+    let pad_entries: Vec<String> = pads_of
+        .iter()
+        .filter(|p| !entry_of.contains(p) && !overrides.iter().any(|o| o.entry == **p))
+        .filter_map(|p| {
+            inner.get(p).map(|piece| {
+                format!(
+                    "    {{ UINT64_C({p:#x}), 0u, RL_FN_MAY_UNWIND | RL_FN_FRAGMENT, {piece} }},"
+                )
+            })
+        })
+        .collect();
     if let Some(resume) = fe.pad_resume().filter(|_| !opts.trampoline) {
         let taken: BTreeSet<u64> = entries.iter().map(|(a, _)| *a).collect();
         let mut pads: BTreeSet<u64> = fns.iter().flat_map(|f| f.pads.iter().copied()).collect();
@@ -1546,7 +1557,16 @@ fn unit_table(
     if entries.is_empty() {
         t.push_str("    { 0, 0, 0, 0 },\n");
     }
-    t.push_str("};\nstatic const rl_fn_map *const maps[] = {");
+    t.push_str("};\n");
+    if !pad_entries.is_empty() {
+        t.push_str("static const rl_fn_entry pads[] = {\n");
+        for e in &pad_entries {
+            t.push_str(e);
+            t.push('\n');
+        }
+        t.push_str("};\n");
+    }
+    t.push_str("static const rl_fn_map *const maps[] = {");
     for (m, shard) in maps {
         let _ = write!(t, " &{m},");
         if opts.parts {
@@ -1562,7 +1582,7 @@ fn unit_table(
     }
     let _ = write!(
         t,
-        " }};\nconst rl_unit {sym};\nconst rl_unit {sym} = {{\n    RL_ABI_VERSION,\n    sizeof(rl_ctx),\n    {{ {} }},\n    {}u,\n    0,\n    fns,\n    0,\n    0,\n    {},\n    {},\n    maps,\n    {},\n}};\n",
+        " }};\nconst rl_unit {sym};\nconst rl_unit {sym} = {{\n    RL_ABI_VERSION,\n    sizeof(rl_ctx),\n    {{ {} }},\n    {}u,\n    0,\n    fns,\n    0,\n    0,\n    {},\n    {},\n    maps,\n    {},\n    {},\n}};\n",
         opts.image_id
             .iter()
             .map(|b| format!("{b:#04x}"))
@@ -1579,6 +1599,11 @@ fn unit_table(
             "RL_UNIT_WRITE_MARKS"
         } else {
             "0"
+        },
+        if pad_entries.is_empty() {
+            "0u,\n    0".to_string()
+        } else {
+            format!("{}u,\n    pads", pad_entries.len())
         },
         sym = opts.unit_symbol
     );

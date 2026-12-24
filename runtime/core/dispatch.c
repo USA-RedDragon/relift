@@ -20,6 +20,7 @@ uint64_t rl_counted_insns;
 uint32_t *rl_code_win;
 
 typedef struct host_set host_set;
+typedef struct pad_set pad_set;
 typedef struct {
     rl_fn *table, *kept, *cold;
     uint64_t lo, count, kept_lo, kept_count;
@@ -31,6 +32,7 @@ typedef struct {
     const rl_code_map *const *maps;
     uint32_t map_count;
     host_set *hosts;
+    pad_set *pads;
 } dispatch;
 
 typedef struct action {
@@ -207,6 +209,8 @@ static void finish(rl_startup *tx, bool aborting)
         free(tx->state.windows);
     if (tx->state.hosts != live.hosts)
         free(tx->state.hosts);
+    if (tx->state.pads != live.pads)
+        free(tx->state.pads);
     owner = NULL;
     rl_fn_writer_end();
     rl_fn_index_release(tx->index);
@@ -356,6 +360,104 @@ static int hosts_prepare(const dispatch *d, const rl_unit *const *units, uint32_
     s->n = at;
     *out = s;
     return 0;
+}
+
+/** @brief One pad entry: guest address a enters fn. */
+typedef struct pad_ent {
+    uint64_t a;
+    uint64_t seq;
+    rl_fn fn;
+} pad_ent;
+
+/** @brief The registered pad entries, sorted by a; replaced whole on a change. */
+struct pad_set {
+    uint32_t n;
+    pad_ent e[];
+};
+
+static int pad_ent_cmp(const void *x, const void *y)
+{
+    const pad_ent *a = x, *b = y;
+    if (a->a != b->a)
+        return a->a < b->a ? -1 : 1;
+    return a->seq < b->seq ? -1 : a->seq > b->seq;
+}
+
+static int pads_prepare(const dispatch *d, const rl_unit *const *units, uint32_t count, pad_set **out)
+{
+    *out = NULL;
+    uint64_t add = 0;
+    for (uint32_t k = 0; k < count; k++)
+        add += units[k]->pad_count;
+    if (!add)
+        return 0;
+    const pad_set *old = d->pads;
+    uint64_t n = old ? old->n : 0;
+    if (n + add > UINT32_MAX)
+        return -1;
+    pad_set *s = malloc(sizeof *s + (size_t)(n + add) * sizeof s->e[0]);
+    if (!s) {
+        rl_log(RL_LOG_ERROR, "dispatch", "no memory for %llu pad entries", (unsigned long long)add);
+        return -1;
+    }
+    uint64_t m = 0;
+    for (; m < n; m++)
+        s->e[m] = (pad_ent){ old->e[m].a, m, old->e[m].fn };
+    for (uint32_t k = 0; k < count; k++)
+        for (uint32_t i = 0; i < units[k]->pad_count; i++, m++)
+            s->e[m] = (pad_ent){ units[k]->pads[i].guest_addr, m, units[k]->pads[i].fn };
+    qsort(s->e, (size_t)m, sizeof s->e[0], pad_ent_cmp);
+    uint32_t at = 0;
+    for (uint64_t i = 0; i < m; i++) {
+        if (at && s->e[at - 1].a == s->e[i].a)
+            s->e[at - 1] = s->e[i];
+        else
+            s->e[at++] = s->e[i];
+    }
+    s->n = at;
+    *out = s;
+    return 0;
+}
+
+static void pads_take(dispatch *d, pad_set *pads)
+{
+    if (!pads)
+        return;
+    if (d->pads != live.pads)
+        free(d->pads);
+    d->pads = pads;
+}
+
+rl_fn rl_dispatch_pad_entry(uint64_t a)
+{
+    lock_registry();
+    const pad_set *s = live.pads;
+    rl_fn fn = NULL;
+    if (s) {
+        uint32_t lo = 0, hi = s->n;
+        while (lo < hi) {
+            uint32_t mid = lo + (hi - lo) / 2;
+            if (s->e[mid].a < a)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        if (lo < s->n && s->e[lo].a == a)
+            fn = s->e[lo].fn;
+    }
+    unlock_registry();
+    return fn;
+}
+
+rl_fn rl_unwind_entry(rl_ctx *c, uint64_t sp, rl_fn pad_resume)
+{
+    rl_pending *p = &rl_common(c)->pend;
+    if (p->kind != RL_PEND_UNWIND || p->sp != sp)
+        return NULL;
+    rl_fn f = rl_dispatch_find_ctx(c, p->pc);
+    if (f && f == pad_resume)
+        f = rl_dispatch_pad_entry(p->pc);
+    return f == pad_resume ? NULL : f;
 }
 
 /** @brief The function the slots of entry e get: the wrapper for an override while one is set, else its own. */
@@ -535,6 +637,7 @@ void rl_units_reset(void)
     free(live.cold);
     free(live.windows);
     free(live.hosts);
+    free(live.pads);
     live = (dispatch){0};
     rl_code_win = NULL;
 }
@@ -544,6 +647,31 @@ static bool unit_unmarked(const rl_unit *u)
 {
     const rl_guest_desc *g = rl_core_guest();
     return g && g->write_marks && !(u->flags & (RL_UNIT_WRITE_MARKS | RL_UNIT_HOST));
+}
+
+static bool pads_ok(const rl_cpu_desc *cpu, const rl_unit *u, char *why, size_t n)
+{
+    const char *name = u->name ? u->name : "?";
+    if (u->pad_count && !u->pads) {
+        if (why)
+            snprintf(why, n, "unit %s: %u pad entries and no table", name, u->pad_count);
+        else
+            rl_log(RL_LOG_ERROR, "dispatch", "unit %s: %u pad entries and no table", name, u->pad_count);
+        return false;
+    }
+    for (uint32_t i = 0; i < u->pad_count; i++) {
+        const rl_fn_entry *e = &u->pads[i];
+        if (!e->fn || (e->guest_addr & ((1ull << cpu->code_shift) - 1)) || (i && u->pads[i - 1].guest_addr >= e->guest_addr)) {
+            if (why)
+                snprintf(why, n, "unit %s: pad entry 0x%llx is misaligned, unsorted or has no function", name,
+                         (unsigned long long)e->guest_addr);
+            else
+                rl_log(RL_LOG_ERROR, "dispatch", "unit %s: pad entry 0x%llx is misaligned, unsorted or has no function",
+                       name, (unsigned long long)e->guest_addr);
+            return false;
+        }
+    }
+    return true;
 }
 
 static bool unit_ok(const rl_cpu_desc *cpu, const rl_unit *u)
@@ -566,7 +694,7 @@ static bool unit_ok(const rl_cpu_desc *cpu, const rl_unit *u)
                    (unsigned long long)u->fns[i].guest_addr);
             return false;
         }
-    return true;
+    return pads_ok(cpu, u, NULL, 0);
 }
 
 typedef struct {
@@ -883,9 +1011,15 @@ static int units_register(rl_startup *tx, const rl_unit *const *units, uint32_t 
     }
     table_growth next;
     host_set *hosts;
+    pad_set *pads;
     if (prepare_growth(d, lo, hi, &next) != 0)
         return rl_startup_reject(tx);
     if (hosts_prepare(d, units, count, &hosts) != 0) {
+        free(next.table);
+        return rl_startup_reject(tx);
+    }
+    if (pads_prepare(d, units, count, &pads) != 0) {
+        free(hosts);
         free(next.table);
         return rl_startup_reject(tx);
     }
@@ -893,6 +1027,7 @@ static int units_register(rl_startup *tx, const rl_unit *const *units, uint32_t 
         for (uint32_t k = 0; k < count; k++)
             if (units[k]->map_count && rl_fn_maps_check(units[k]->maps, units[k]->map_count) != 0)
                 rl_log(RL_LOG_ERROR, "dispatch", "unit %s: a function map is malformed", units[k]->name ? units[k]->name : "?");
+        free(pads);
         free(hosts);
         free(next.table);
         return rl_startup_reject(tx);
@@ -908,6 +1043,7 @@ static int units_register(rl_startup *tx, const rl_unit *const *units, uint32_t 
             free(d->hosts);
         d->hosts = hosts;
     }
+    pads_take(d, pads);
     for (uint32_t k = 0; k < count; k++) {
         if (!d->have_image && !image_zero(units[k]->image_id)) {
             memcpy(d->image, units[k]->image_id, RL_IMAGE_ID_BYTES);
@@ -1021,6 +1157,8 @@ static int stage_hot(rl_startup *tx, const rl_unit *u, char *why, size_t n)
             return -1;
         }
     }
+    if (!pads_ok(cpu, u, why, n))
+        return -1;
     host_set *hosts;
     if (hosts_prepare(&tx->state, &u, 1, &hosts) != 0) {
         snprintf(why, n, "unit %s: no memory to wrap its host functions", name);
@@ -1028,6 +1166,12 @@ static int stage_hot(rl_startup *tx, const rl_unit *u, char *why, size_t n)
     }
     if (hosts)
         tx->state.hosts = hosts;
+    pad_set *pads;
+    if (pads_prepare(&tx->state, &u, 1, &pads) != 0) {
+        snprintf(why, n, "unit %s: no memory for its pad entries", name);
+        return -1;
+    }
+    pads_take(&tx->state, pads);
     if (rl_startup_maps(tx, &u, 1) != 0) {
         snprintf(why, n, "unit %s: cannot register function maps", name);
         return -1;

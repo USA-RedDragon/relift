@@ -347,7 +347,8 @@ static int finish_guest(rl_ctx *c, int rc)
         rl_process_exit(c->pend.code);
         break;
     case RL_PEND_UNWIND:
-        rl_process_exit(rl_stop_code(c, "thread", "guest unwind to pc 0x%llx sp 0x%llx left the thread entry",
+        rl_process_exit(rl_stop_code(c, "thread", "guest unwind to pc 0x%llx sp 0x%llx left the thread entry: no host frame "
+                                     "holds the pad and the build has no pad entry there (emit.cold off)",
                                      (unsigned long long)c->pend.pc, (unsigned long long)c->pend.sp));
         break;
     default:

@@ -1348,6 +1348,16 @@ RL_RUNTIME_API rl_fn rl_dispatch_find_ctx(rl_ctx *c, uint64_t a);
 RL_RUNTIME_API void rl_dispatch_set_host_wrap(rl_fn wrap);
 /** @brief The host function of the wrapped override entry that covers guest address a, or NULL. Lock-free. */
 RL_RUNTIME_API rl_fn rl_dispatch_host_fn(uint64_t a);
+/** @brief The function of the registered pad entry (rl_unit.pads) at guest address a, or NULL. */
+RL_RUNTIME_API rl_fn rl_dispatch_pad_entry(uint64_t a);
+/**
+ * @brief The function that resumes the guest at the target of c's pending unwind when no host frame owns the target
+ * any more (docs/abi.md section 7, unwinds no frame takes): the outermost host entry of a context calls it with the
+ * guest stack pointer sp when an RL_PEND_UNWIND record reaches it. It is the dispatch slot of pend.pc, or the pad
+ * entry there when the slot is the CPU layer's pad_resume; NULL when pend is not an unwind, pend.sp is not sp, or
+ * nothing but pad_resume or a miss is there. The caller clears pend, sets the pc to pend.pc and runs the function.
+ */
+RL_RUNTIME_API rl_fn rl_unwind_entry(rl_ctx *c, uint64_t sp, rl_fn pad_resume);
 
 /** @brief The value in the layer rl_settings_save writes, including a pending frame value. False if unset. */
 bool rl_settings_save_layer_text(const char *key, char *out, size_t size);

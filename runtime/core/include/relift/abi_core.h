@@ -71,7 +71,7 @@ _Static_assert(_Alignof(uint64_t) == 8, "host ABI needs 8-byte aligned uint64_t"
 #endif
 
 /** @brief Contract version. A hot-loaded unit with a different value is refused. */
-#define RL_ABI_VERSION 22u
+#define RL_ABI_VERSION 23u
 
 /** @brief Lifted function return on a CPU without a link register: normal return to the caller. A CPU with one returns where its return went instead (docs/abi.md section 5.4). */
 #define RL_OK 0
@@ -701,6 +701,15 @@ typedef struct rl_unit {
     const rl_fn_map *const *maps;
     /** @brief enum rl_unit_flags. */
     uint32_t flags;
+    /** @brief Number of entries in pads. */
+    uint32_t pad_count;
+    /**
+     * @brief Pad entries, sorted by guest_addr: at a landing pad whose dispatch slot is the CPU layer's pad entry
+     * (rl_pad_resume), the lifted function that runs the guest code from the pad with the registers in the context
+     * (a cold piece whose entry switch has the pad). Not dispatch slots: rl_unwind_entry enters them for an unwind
+     * that no host frame takes (docs/abi.md section 7), or NULL.
+     */
+    const rl_fn_entry *pads;
 } rl_unit;
 
 /**

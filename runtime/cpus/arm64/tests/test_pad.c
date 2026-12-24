@@ -36,6 +36,20 @@ static int g_outer_ran_after;
 static int g_outer_caught;
 static uint64_t g_outer_x0;
 static int g_by_return;
+static int g_pad_entered;
+static uint64_t g_pad_entry_x0;
+static uint64_t g_pad_entry_sp;
+static int g_with_pad_entry;
+
+static RL_LIFTED(g_outer_pad_entry)
+{
+    (void)mem;
+    g_pad_entered++;
+    g_pad_entry_x0 = c->x[0];
+    g_pad_entry_sp = c->sp;
+    c->x[0] = 0x55;
+    return 0;
+}
 
 static RL_LIFTED(g_install)
 {
@@ -118,6 +132,9 @@ static rl_ctx *boot(uint64_t pad, uint64_t sp)
         { MIDDLE_PAD, 0, RL_FN_MAY_UNWIND | RL_FN_FRAGMENT, rl_pad_resume },
         { INSTALL, 0x20, RL_FN_MAY_UNWIND, g_install },
     };
+    static const rl_fn_entry pads[] = {
+        { OUTER_PAD, 0, RL_FN_MAY_UNWIND | RL_FN_FRAGMENT, g_outer_pad_entry },
+    };
     rl_unit u;
     memset(&u, 0, sizeof u);
     u.abi_version = RL_ABI_VERSION;
@@ -125,6 +142,10 @@ static rl_ctx *boot(uint64_t pad, uint64_t sp)
     u.fn_count = sizeof fns / sizeof fns[0];
     u.fns = fns;
     u.name = "pad-test";
+    if (g_with_pad_entry) {
+        u.pad_count = 1;
+        u.pads = pads;
+    }
     const rl_unit *list[] = { &u };
     if (rl_core_init(&pad_guest, rl_arm64_cpu()) != 0 || rl_units_register(list, 1) != 0)
         return NULL;
@@ -139,6 +160,9 @@ static rl_ctx *boot(uint64_t pad, uint64_t sp)
     g_outer_ran_after = 0;
     g_outer_caught = 0;
     g_outer_x0 = 0;
+    g_pad_entered = 0;
+    g_pad_entry_x0 = 0;
+    g_pad_entry_sp = 0;
     t->ctx->sp = STACK_TOP;
     return t->ctx;
 }
@@ -191,4 +215,68 @@ TEST(pad_jump_with_no_frame_reaches_the_thread_entry)
     CHECK_EQ(c->pend.pc, OUTER_PAD);
     CHECK_EQ(c->pend.sp, 0x1230);
     CHECK_EQ(g_outer_caught, 0);
+}
+
+TEST(the_host_entry_enters_the_pad_entry_of_a_pad_whose_frame_is_gone)
+{
+    g_with_pad_entry = 1;
+    rl_ctx *c = boot(OUTER_PAD, 0x1230);
+    g_with_pad_entry = 0;
+    CHECK(c != NULL);
+    CHECK(rl_dispatch_pad_entry(OUTER_PAD) == g_outer_pad_entry);
+    CHECK(rl_dispatch_pad_entry(MIDDLE_PAD) == NULL);
+    CHECK(rl_dispatch_find(OUTER_PAD) == rl_pad_resume);
+    c->x[30] = 0;
+    CHECK_EQ(rl_call_guest(c, g_mem, MIDDLE), RL_OK);
+    CHECK_EQ(g_pad_entered, 1);
+    CHECK_EQ(g_pad_entry_x0, 0x77);
+    CHECK_EQ(g_pad_entry_sp, 0x1230);
+    CHECK_EQ(g_middle_ran_after, 0);
+    CHECK_EQ(c->x[0], 0x55);
+    CHECK_EQ(c->pend.kind, RL_PEND_NONE);
+}
+
+TEST(without_a_pad_entry_an_unwind_no_frame_takes_still_reaches_the_thread_entry)
+{
+    rl_ctx *c = boot(OUTER_PAD, 0x1230);
+    CHECK(c != NULL);
+    CHECK(rl_dispatch_pad_entry(OUTER_PAD) == NULL);
+    c->x[30] = 0;
+    CHECK_EQ(rl_call_guest(c, g_mem, MIDDLE), RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_UNWIND);
+    CHECK_EQ(c->pend.pc, OUTER_PAD);
+    CHECK_EQ(g_pad_entered, 0);
+}
+
+TEST(a_nested_host_entry_leaves_the_unwind_to_the_frames_outside_it)
+{
+    g_with_pad_entry = 1;
+    rl_ctx *c = boot(OUTER_PAD, 0x1230);
+    g_with_pad_entry = 0;
+    CHECK(c != NULL);
+    c->entry_set = 1;
+    c->entry_ra = 0x9990;
+    c->x[30] = 0;
+    CHECK_EQ(rl_call_guest(c, g_mem, MIDDLE), RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_UNWIND);
+    CHECK_EQ(g_pad_entered, 0);
+    c->entry_set = 0;
+}
+
+TEST(a_pad_entry_needs_the_unwind_sp_in_the_context)
+{
+    g_with_pad_entry = 1;
+    rl_ctx *c = boot(OUTER_PAD, 0x1230);
+    g_with_pad_entry = 0;
+    CHECK(c != NULL);
+    c->pend = (rl_pending){ OUTER_PAD, 0x1230, RL_PEND_UNWIND, 0 };
+    c->sp = 0x1240;
+    CHECK(rl_unwind_entry(c, c->sp, rl_pad_resume) == NULL);
+    c->sp = 0x1230;
+    CHECK(rl_unwind_entry(c, c->sp, rl_pad_resume) == g_outer_pad_entry);
+    c->pend.kind = RL_PEND_REDIRECT;
+    CHECK(rl_unwind_entry(c, c->sp, rl_pad_resume) == NULL);
+    c->pend = (rl_pending){ MIDDLE, 0x1230, RL_PEND_UNWIND, 0 };
+    CHECK(rl_unwind_entry(c, c->sp, rl_pad_resume) == g_middle);
+    c->pend.kind = RL_PEND_NONE;
 }

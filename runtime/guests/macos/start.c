@@ -510,7 +510,8 @@ static int finish(rl_ctx *c, int rc)
     case RL_PEND_EXIT_PROCESS:
         return (int)rl_common(c)->pend.code;
     case RL_PEND_UNWIND:
-        return (int)rl_stop_code(c, "macos", "guest unwind to pc 0x%llx left the thread entry",
+        return (int)rl_stop_code(c, "macos", "guest unwind to pc 0x%llx left the thread entry: no host frame holds the pad "
+                                 "and the build has no pad entry there (emit.cold off)",
                                  (unsigned long long)rl_common(c)->pend.pc);
     default:
         return 0;

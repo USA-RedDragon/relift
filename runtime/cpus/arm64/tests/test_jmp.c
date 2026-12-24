@@ -3,7 +3,9 @@
  * @brief Guest setjmp and longjmp through hand-written functions that follow
  * the lifted-code ABI: registers in locals, the call boundary rule, a
  * pending check after every call, and a resume-point dispatch at the
- * setjmp call site (docs/abi.md sections 4, 7 and 7.1).
+ * setjmp call site (docs/abi.md sections 4, 7 and 7.1). A longjmp whose
+ * setjmp frame is gone from the host stack (its guest stack was switched
+ * away) enters the pad entry at the setjmp return address.
  */
 #include "arm64.h"
 #include "runner.h"
@@ -266,6 +268,59 @@ TEST(jmp_to_a_returned_frame_reaches_the_thread_entry)
     CHECK_EQ(c->pend.sp, saved_sp);
     CHECK_EQ(c->pend.pc, OUTER_AFTER_SETJMP);
     CHECK_EQ(g_middle_ran_after, 0);
+}
+
+static uint64_t g_entry_x0, g_entry_x19, g_entry_sp;
+static int g_entered;
+
+static RL_LIFTED(g_after_setjmp_entry)
+{
+    (void)mem;
+    g_entered++;
+    g_entry_x0 = c->x[0];
+    g_entry_x19 = c->x[19];
+    g_entry_sp = c->sp;
+    return 0;
+}
+
+TEST(jmp_across_a_stack_switch_enters_the_pad_entry_at_the_setjmp_return)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    static const rl_fn_entry fns[] = {
+        { OUTER_AFTER_SETJMP, 0, RL_FN_MAY_UNWIND | RL_FN_FRAGMENT, rl_pad_resume },
+        { MIDDLE, 0x20, RL_FN_MAY_UNWIND, g_middle },
+    };
+    static const rl_fn_entry pads[] = {
+        { OUTER_AFTER_SETJMP, 0, RL_FN_MAY_UNWIND | RL_FN_FRAGMENT, g_after_setjmp_entry },
+    };
+    rl_unit u;
+    memset(&u, 0, sizeof u);
+    u.abi_version = RL_ABI_VERSION;
+    u.ctx_size = sizeof(rl_ctx);
+    u.fn_count = sizeof fns / sizeof fns[0];
+    u.fns = fns;
+    u.pad_count = 1;
+    u.pads = pads;
+    u.name = "jmp-switch";
+    const rl_unit *list[] = { &u };
+    CHECK_EQ(rl_units_register(list, 1), 0);
+    rl_dispatch_view(c);
+    g_entered = 0;
+    c->x[19] = 0x1919;
+    c->sp = STACK_TOP - 0x40;
+    CHECK_EQ(g_setjmp_and_return(c, g_mem), OUTER_AFTER_SETJMP);
+    c->x[19] = 0xBAD;
+    c->sp = STACK_TOP - 0x800;
+    c->x[30] = 0;
+    CHECK_EQ(rl_call_guest(c, g_mem, MIDDLE), RL_OK);
+    CHECK_EQ(g_entered, 1);
+    CHECK_EQ(g_entry_x0, 42);
+    CHECK_EQ(g_entry_x19, 0x1919);
+    CHECK_EQ(g_entry_sp, STACK_TOP - 0x40);
+    CHECK_EQ(g_middle_ran_after, 0);
+    CHECK_EQ(g_inner_ran_after, 0);
+    CHECK_EQ(c->pend.kind, RL_PEND_NONE);
 }
 
 TEST(jmp_exit_passes_every_resume_point)
