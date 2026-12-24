@@ -288,6 +288,7 @@ fn module(p: &Program, roots: Vec<Root>) -> Module {
             .collect(),
         roots,
         pads: Vec::new(),
+        entry_regs: Default::default(),
     }
 }
 
