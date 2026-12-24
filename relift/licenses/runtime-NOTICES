@@ -1068,6 +1068,10 @@ mdio.c    the version register, the controller and extension ports and
                                    md/controller/control-pad/control-pad.cpp,
                                    md/controller/fighting-pad/fighting-pad.cpp
 
+The SN76489 is runtime/guests/sms/psg.c, used as it is (see that folder's
+NOTICE); mdpsg.c puts it on the master clock with the console's gain from
+md/vdp/psg.cpp.
+
 ISC License
 
 Copyright (c) 2004-2025 ares team, Near et al

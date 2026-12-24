@@ -170,6 +170,7 @@ runtime/guests/gba	gba	Input
 runtime/guests/gba	gba	Registers	
 runtime/guests/genesis	genesis	modes table	
 runtime/guests/genesis	genesis	registers table	
+runtime/guests/genesis	genesis	sound table	
 runtime/guests/gc	gc	Audio: DSP and AI	
 runtime/guests/gc	gc	CPU: paired singles and extras	
 runtime/guests/gc	gc	Graphics: GX, BP, XF, TEV, texture	
