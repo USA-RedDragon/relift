@@ -263,6 +263,8 @@ static void reti(rl_ngp *h, rl_ctx *c)
     rl_tlcs900h_iff(c, (uint8_t)((sr >> 12) & 7u));
 }
 
+static void leave(rl_ctx *c) { rl_tlcs900h_invalidate(c, &c->time.budget, 1u); }
+
 #define SYSCALL_FN(n)                                                                                                   \
     static uint64_t syscall_##n(rl_ctx *c, uint8_t *mem)                                                               \
     {                                                                                                                  \
@@ -270,6 +272,7 @@ static void reti(rl_ngp *h, rl_ctx *c)
         rl_ngp *h = rl_ngp_of(c);                                                                                      \
         rl_ngp_syscall(h, c, n);                                                                                       \
         (void)pop(h, c, 4);                                                                                            \
+        leave(c);                                                                                                      \
         return RL_OK;                                                                                                  \
     }
 
@@ -337,6 +340,7 @@ static uint64_t forward(rl_ctx *c, uint8_t *mem, unsigned k)
     (void)mem;
     rl_ngp *h = rl_ngp_of(c);
     c->time.budget -= CALL_CLOCKS;
+    leave(c);
     if (k == 0x01) {
         rl_ngp_syscall(h, c, reg8(c, R_XWA, 1));
         reti(h, c);
@@ -395,6 +399,7 @@ static uint64_t vector_dummy(rl_ctx *c, uint8_t *mem)
     rl_ngp *h = rl_ngp_of(c);
     h->bios.unset++;
     reti(h, c);
+    leave(c);
     return RL_OK;
 }
 

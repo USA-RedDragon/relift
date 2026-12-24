@@ -68,6 +68,7 @@ pub fn options() -> Options {
     Options {
         map: io_map(),
         sync: SyncPolicy::Every,
+        prefetch: false,
     }
 }
 

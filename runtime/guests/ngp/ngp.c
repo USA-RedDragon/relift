@@ -541,6 +541,48 @@ static void kge_line(void *user, ngp_kge_line_id line, bool level, uint64_t time
     }
 }
 
+static uint8_t chip_speed(const ngp *m, unsigned i)
+{
+    static const uint8_t waits[4] = {2, 4, 2, 0};
+    return (uint8_t)((2u + waits[m->cs[i].timing & 3u]) | (m->cs[i].word ? NGP_BUS_WORD : 0u));
+}
+
+static bool chip_at(uint32_t a, uint32_t base, uint32_t mask) { return !(((a ^ base) & ~mask) & 0xFFFFFFu); }
+
+static uint8_t page_speed(const ngp *m, uint32_t a)
+{
+    if (a < 0x100u)
+        return 2u;
+    if (a >= 0xFF0000u || (a >= 0x4000u && a < 0xC000u))
+        return 2u | NGP_BUS_WORD;
+    if (m->cs[0].enable && chip_at(a, NGP_CART0_BASE, 0x1FFFFFu))
+        return chip_speed(m, 0);
+    if (m->cs[1].enable && chip_at(a, NGP_CART1_BASE, 0x3FFFFFu))
+        return chip_speed(m, 1);
+    if (m->cs[2].enable && (m->cs[2].mode ? chip_at(a, 0xFF0000u, 0x7FFFFFu) : true))
+        return chip_speed(m, 2);
+    if (m->cs[3].enable && chip_at(a, 0xFF0000u, 0x7FFFFFu))
+        return chip_speed(m, 3);
+    return chip_speed(m, 4);
+}
+
+static void bus_speed(ngp *m)
+{
+    for (uint32_t p = 0; p < NGP_SPEED_PAGES; p++)
+        m->speed[p] = page_speed(m, p << 8);
+}
+
+static void chip_select(ngp *m, unsigned i, uint8_t data)
+{
+    m->cs[i].timing = data & 3u;
+    m->cs[i].word = !(data & 4u);
+    if (i == 2)
+        m->cs[i].mode = (data >> 3) & 1u;
+    if (i < 4)
+        m->cs[i].enable = (data >> 4) & 1u;
+    bus_speed(m);
+}
+
 int ngp_init(ngp *m, uint8_t *mem, const ngp_config *cfg)
 {
     if (cfg->rom_len > 2u * CHIP_MAX)
@@ -562,6 +604,10 @@ int ngp_init(ngp *m, uint8_t *mem, const ngp_config *cfg)
     ngp_kge_reset(&m->kge, cfg->color ? NGP_KGE_K2 : NGP_KGE_K1, kge_line, m);
     ngp_t6w28_reset(&m->psg);
     ints_power(m);
+    for (unsigned i = 0; i < NGP_CHIP_SELECTS; i++)
+        m->cs[i].word = true;
+    m->cs[0].enable = m->cs[1].enable = true;
+    bus_speed(m);
     m->ints[NGP_INT4].line = true;
     m->ti0 = true;
     m->gear = 4;
@@ -932,6 +978,14 @@ void ngp_io_write(ngp *m, uint8_t a, uint8_t data, uint64_t now)
             m->z80.nmi(m->z80.user, now);
         return;
     case 0xBC: m->comm = data; return;
+    case 0x68:
+    case 0x69:
+    case 0x6A:
+    case 0x6B:
+    case 0x6C:
+        m->io[a] = data;
+        chip_select(m, a - 0x68u, data);
+        return;
     default:
         if (a >= 0x70 && a <= 0x7A) {
             inte_write(m, inte_pairs[a - 0x70][0], inte_pairs[a - 0x70][1], data);

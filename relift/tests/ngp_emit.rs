@@ -397,6 +397,7 @@ fn synthetic_cartridge_runs_lifted_on_the_machine_and_bios() {
     let opts = Options {
         map: map.clone(),
         sync: SyncPolicy::Every,
+        prefetch: true,
     };
     let roots = vec![START as u64, u64::from(handler), ENTRY + 0x2C / 4];
     let found = discover(&mem, &roots, &opts);
@@ -412,6 +413,7 @@ fn synthetic_cartridge_runs_lifted_on_the_machine_and_bios() {
 
     let mut fe = Tlcs900h::new(map.clone());
     fe.sync = SyncPolicy::Every;
+    fe.prefetch = true;
     let fns = functions(&found);
     let out = emit(
         &fe,

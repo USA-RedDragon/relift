@@ -42,6 +42,12 @@
 #define NGP_Z80_HZ 3072000u
 /** @brief The size of the memory window the machine works in: the 24-bit bus and room for a 4-byte read at its end. */
 #define NGP_MEM_SIZE (0x1000000u + 16u)
+/** @brief The pages of ngp.speed: one per 256 bytes of the 24-bit bus. */
+#define NGP_SPEED_PAGES 0x10000u
+/** @brief ngp.speed: the page has a 16-bit bus (RL_TLCS900H_BUS_WORD). */
+#define NGP_BUS_WORD 0x80u
+/** @brief The chip selects CS0 to CS3 and CSX (BEXCS). */
+#define NGP_CHIP_SELECTS 5u
 
 #define NGP_RAM_BASE 0x4000u
 #define NGP_RAM_SIZE 0x3000u
@@ -211,6 +217,19 @@ typedef struct ngp {
 
     /** @brief The clock gear (I/O 0x80 bits 0-2): the CPU runs at NGP_HZ >> gear. */
     uint8_t gear;
+    /**
+     * @brief The chip selects from B0CS to BEXCS (I/O 0x68 to 0x6C): wait states (0 to 3), a 16-bit bus, enabled and
+     * (CS2) the fixed address mode. The BIOS leaves CS0 and CS1 on at the cartridge chips.
+     */
+    struct {
+        uint8_t timing;
+        bool word, enable, mode;
+    } cs[NGP_CHIP_SELECTS];
+    /**
+     * @brief The bus speed of each 256-byte page as ares has it (ngp/cpu/memory.cpp): the clocks of one bus cycle,
+     * 2 plus 2, 4, 2 or 0 by the wait states, with NGP_BUS_WORD; the TLCS-900/H layer's speed table.
+     */
+    uint8_t speed[NGP_SPEED_PAGES];
     /** @brief The registers kept as written with no behavior of their own (ports, chip selects, serial, DRAM). */
     uint8_t io[256];
     uint8_t unknown[4];

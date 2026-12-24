@@ -375,6 +375,7 @@ fn halt_interrupt_and_micro_dma_in_emitted_c() {
     let opts = Options {
         map: IoMap::memory(),
         sync: SyncPolicy::Every,
+        prefetch: false,
     };
     let mut roots = vec![MAIN as u64, ENTRY + 0x28 / 4, ENTRY + 0x74 / 4];
     for v in [0xFF_FF28usize, 0xFF_FF74] {

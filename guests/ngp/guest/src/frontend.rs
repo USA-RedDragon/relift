@@ -33,6 +33,7 @@ impl Ngp {
     fn with(ram: Option<u32>) -> Ngp {
         let mut inner = Tlcs900h::new(relift_ngp_analyze::io_map());
         inner.sync = SyncPolicy::Every;
+        inner.prefetch = true;
         Ngp { inner, ram }
     }
 }
@@ -92,6 +93,10 @@ impl Frontend for Ngp {
 
     fn wasm_intrinsic(&self, name: &str) -> Option<WasmIntrinsic> {
         self.inner.wasm_intrinsic(name)
+    }
+
+    fn clocked_intrinsic(&self, name: &str) -> bool {
+        self.inner.clocked_intrinsic(name)
     }
 
     fn clock(&self) -> Option<&'static str> {
@@ -178,5 +183,28 @@ mod tests {
         let ret = Ngp::cart().lift(&[0x0E; 12], 0x20_0100).expect("RET lifts");
         assert_eq!(sync_info(&ret, None), SYNC_RETURN);
         assert!(Ngp::cart().sync_always());
+    }
+
+    #[test]
+    fn the_clock_goes_through_the_prefetch_queue_and_keeps_the_budget_local() {
+        use relift_cpu_tlcs900h::{ACCESS, FETCH, FLUSH, INVALIDATE, SPEND};
+        let nop = Ngp::cart().lift(&[0x00; 12], 0x20_0000).expect("NOP lifts");
+        let names: Vec<&str> = nop
+            .insts
+            .iter()
+            .filter_map(|i| match &i.op {
+                relift_ir::Op::Intrinsic(c) => Some(c.name),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(names, [FETCH, SPEND]);
+        assert!(
+            !nop.insts
+                .iter()
+                .any(|i| matches!(i.op, relift_ir::Op::Tick(_)))
+        );
+        for name in [SPEND, FETCH, FLUSH, ACCESS, INVALIDATE] {
+            assert!(Ngp::cart().clocked_intrinsic(name), "{name}");
+        }
     }
 }

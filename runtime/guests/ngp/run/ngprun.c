@@ -233,7 +233,13 @@ int rl_ngp_init(rl_ngp *h, const ngp_config *cfg, const rl_ngp_options *opt)
     h->thread->guest = h;
     h->cpu = rl_sched_add_cpu(h->sched, 1u << (h->m.gear > 4 ? 4 : h->m.gear));
     h->ints = (rl_tlcs900h_ints){
-        .opaque = h, .pending = pending, .ack = ack, .dma_end = dma_end, .read = bus_read, .write = bus_write};
+        .opaque = h,
+        .pending = pending,
+        .ack = ack,
+        .dma_end = dma_end,
+        .read = bus_read,
+        .write = bus_write,
+        .speed = h->m.speed};
     if (!h->cpu || rl_tlcs900h_attach(h->cpu, h->thread, &h->ints) != 0)
         goto fail;
     rl_sched_set_irq(h->cpu, irq_hook);
