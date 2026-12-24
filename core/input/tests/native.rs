@@ -102,6 +102,10 @@ fn handhelds_have_one_pad() {
         assert_eq!(s.ports()[0].controls.len(), controls, "{platform}");
     }
     assert_eq!(native_ports("nds").unwrap().ports()[1].id, "touch");
+    let ctr = native_ports("3ds").unwrap();
+    assert_eq!(ctr.ports().len(), 2);
+    assert_eq!(ctr.ports()[0].controls.len(), 18);
+    assert_eq!(ctr.ports()[1].id, "touch");
     for (platform, controls) in [("sms", 8), ("gg", 7), ("sg1000", 7)] {
         let s = native_ports(platform).unwrap();
         assert_eq!(s.ports().len(), 1, "{platform}");
@@ -169,6 +173,10 @@ fn generated_c_files_are_current() {
     check_file(
         "nds/run/ports_gen.c",
         native_c_file("nds", "rl_nds_ports").unwrap(),
+    );
+    check_file(
+        "3ds/ports_gen.c",
+        native_c_file("3ds", "rl_3ds_ports").unwrap(),
     );
     let mut sms = String::new();
     for (platform, symbol) in [

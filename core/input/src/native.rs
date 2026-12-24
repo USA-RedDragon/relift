@@ -298,9 +298,41 @@ const N64_PAD: &[Row] = &[
     ),
 ];
 
+const CTR_PAD: &[Row] = &[
+    ("a", B, "A", "gamepad:east,key:x"),
+    ("b", B, "B", "gamepad:south,key:z"),
+    ("x", B, "X", "gamepad:north,key:s"),
+    ("y", B, "Y", "gamepad:west,key:a"),
+    ("l", B, "L", "gamepad:left_shoulder,key:q"),
+    ("r", B, "R", "gamepad:right_shoulder,key:w"),
+    ("zl", B, "ZL", "gamepad:left_trigger,key:1"),
+    ("zr", B, "ZR", "gamepad:right_trigger,key:2"),
+    ("start", B, "Start", "gamepad:start,key:enter"),
+    ("select", B, "Select", "gamepad:back,key:backspace"),
+    ("up", B, "D-pad up", "gamepad:dpad_up,key:up"),
+    ("down", B, "D-pad down", "gamepad:dpad_down,key:down"),
+    ("left", B, "D-pad left", "gamepad:dpad_left,key:left"),
+    ("right", B, "D-pad right", "gamepad:dpad_right,key:right"),
+    (
+        "circle_x",
+        X,
+        "Circle Pad horizontal",
+        "gamepad:left_x,key:l+,key:j-",
+    ),
+    (
+        "circle_y",
+        X,
+        "Circle Pad vertical",
+        "gamepad:left_y,key:i+,key:k-",
+    ),
+    ("cstick_x", X, "C-stick horizontal", "gamepad:right_x"),
+    ("cstick_y", X, "C-stick vertical", "gamepad:right_y"),
+];
+
 /// The platform's native ports. Platforms: `switch` (eight players, each a
 /// Pro Controller, plus touch), `gb`, `gbc`, `gba` (one pad), `nds` (one
-/// pad plus touch), `n64` (one controller), and `sms`, `gg`, `sg1000` and `cv`
+/// pad plus touch), `3ds` (one pad with the Circle Pad, the C-stick and ZL
+/// and ZR of the New 3DS, plus touch), `n64` (one controller), and `sms`, `gg`, `sg1000` and `cv`
 /// (one pad with the console's own buttons: Pause and Reset on a Master
 /// System, Start on a Game Gear, Pause on an SG-1000; the ColecoVision
 /// controller has a stick, two fire buttons and a twelve-key keypad).
@@ -318,6 +350,10 @@ pub fn native_ports(platform: &str) -> Result<PortSet, Error> {
         "gba" => vec![handheld_pad("Game Boy Advance pad", AB, true, &[])],
         "nds" => vec![
             handheld_pad("Nintendo DS pad", AB, true, &[XY, SWAP].concat()),
+            touch(),
+        ],
+        "3ds" => vec![
+            Port::new("p1", "Nintendo 3DS pad", controls(&[CTR_PAD], true)).labeled("Player 1"),
             touch(),
         ],
         "sms" => vec![sega_pad(
