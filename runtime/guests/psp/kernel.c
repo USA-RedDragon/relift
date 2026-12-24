@@ -298,10 +298,10 @@ static int32_t wait_on(rl_psp *m, rl_ctx *c, uint32_t type, uint32_t id, uint32_
     t->cb_wait = cb;
     t->wait_seq = ++m->wait_seq;
     t->deadline = 0;
-    uint64_t start = m->now;
+    uint64_t deadline = 0;
     if (timeout_va) {
         uint32_t us = rl_psp_rd32(m, timeout_va);
-        t->deadline = m->now + (us > WAIT_TIMEOUT_MIN ? us : WAIT_TIMEOUT_MIN) + WAIT_TIMEOUT_COST;
+        t->deadline = deadline = m->now + (us > WAIT_TIMEOUT_MIN ? us : WAIT_TIMEOUT_MIN) + WAIT_TIMEOUT_COST;
     }
     for (;;) {
         if (cb && !t->in_callback)
@@ -313,8 +313,8 @@ static int32_t wait_on(rl_psp *m, rl_ctx *c, uint32_t type, uint32_t id, uint32_
     }
     if (timeout_va) {
         uint32_t us = rl_psp_rd32(m, timeout_va);
-        uint64_t spent = m->now - start;
-        rl_psp_wr32(m, timeout_va, t->wait_result == (int32_t)PSP_WAIT_TIMEOUT || spent >= us ? 0 : us - (uint32_t)spent);
+        uint64_t left = deadline > m->now ? deadline - m->now : 0;
+        rl_psp_wr32(m, timeout_va, t->wait_result == (int32_t)PSP_WAIT_TIMEOUT ? 0 : left < us ? (uint32_t)left : us);
     }
     t->wait_type = PSP_WAIT_NONE;
     t->wait_id = 0;
