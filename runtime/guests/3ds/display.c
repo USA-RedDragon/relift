@@ -18,7 +18,6 @@
 
 #include <relift/frame.h>
 #include <relift/pacing.h>
-#include <relift/ports.h>
 #include <relift/screens.h>
 #include <relift/settings.h>
 #include <relift/window.h>
@@ -109,7 +108,6 @@ static void frame(run *r, uint64_t n)
         r->lit = true;
     }
     rl_frame_presented();
-    rl_ports_script_frame(n);
     if (r->win) {
         rl_screens_frame frames[RL_SCREENS];
         frames_of(r, frames);

@@ -4,9 +4,9 @@
  * the dispatch table, stop-report context, the main thread) and its run to
  * the end, headless.
  */
-#include "ctr.h"
 #include "display.h"
 #include "gsp.h"
+#include "ctr.h"
 
 #include <stdio.h>
 #include <stdlib.h>
