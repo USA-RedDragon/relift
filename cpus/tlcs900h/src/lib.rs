@@ -15,6 +15,6 @@ pub mod regs;
 pub use decode::{DecodeError, Group, decode, page};
 pub use frontend::Tlcs900h;
 pub use lift::{
-    ENTRIES, ENTRY, HALF, HALT, IFF, LiftError, Lifted, Options, SyncPolicy, has_template,
-    lift_bytes,
+    ACCESS, ENTRIES, ENTRY, FETCH, FLUSH, HALF, HALT, IFF, INVALIDATE, LiftError, Lifted, Options,
+    SPEND, SyncPolicy, has_template, lift_bytes,
 };

@@ -17,9 +17,13 @@ undefined keeps its value.
 State: the live register bank XWA XBC XDE XHL (the bank RFP selects), the
 four stored banks B0XWA to B3XHL, XIX XIY XIZ XSP, RFP, IFF, the flags S Z
 H V N C and their alternate set (F'), the micro-DMA control registers DMAS,
-DMAD and DMAM 0 to 3, and INTNEST. A bank holds the current values of its
-registers while it is not the current one; SetRFP stores the live bank and
-loads the new one. PC holds the address of the instruction (24 bits).
+DMAD and DMAM 0 to 3, INTNEST, and REP, 1 while a repeat (LDIR, LDDR, CPIR,
+CPDR) goes on, which ares runs as one instruction: its next round neither
+fetches the bytes again nor charges the clocks before the first round. A
+bank holds the current values of its registers while it is not the current
+one; SetRFP stores the live bank and loads the new one. PC holds the address
+of the instruction (24 bits).
+
 
 An instruction is Begin() and then one clause of its page's decode function;
 the generator runs both, as Step does. Page says which page the template is
@@ -32,9 +36,13 @@ values of the model, not guest state.
 
 Every data access is a cut call with the clock count at which it happens:
 the count of the clocks ares charges before it. MemFetch is an instruction
-byte; MemRead and MemWrite move 1, 2 or 4 bytes, little-endian. Cycles gives
-the instruction's total. BranchTo is a control transfer; an instruction
-without one goes on to the next. Decide marks the condition of a
+byte; MemRead and MemWrite move 1, 2 or 4 bytes, little-endian, and
+StackRead and StackWrite are the stack's, which ares makes without first
+spending the clocks its prefetch counter holds. SpendIf charges clocks when
+a run-time condition holds, outside Clk. Resume says the instruction goes
+on with a repeat. Cycles gives the instruction's total. BranchAt is a
+control transfer at the clock so far (BranchTo); an instruction without one
+goes on to the next. Decide marks the condition of a
 conditional CALL or RET, whose taken path has bus accesses. TLCS_Halt is
 HALT, for the per-CPU layer.
 */
@@ -98,6 +106,7 @@ register DMAM1 : bits(32)
 register DMAM2 : bits(32)
 register DMAM3 : bits(32)
 register INTNEST : bits(16)
+register REP : bits(1)
 register PC : bits(24)
 
 /** Lift-time values of the model. */
@@ -117,9 +126,21 @@ val MemRead : (bits(24), int, int) -> bits(32)
 
 val MemWrite : (bits(24), bits(32), int, int) -> unit
 
+val StackRead : (bits(24), int, int) -> bits(32)
+
+val StackWrite : (bits(24), bits(32), int, int) -> unit
+
+val SpendIf : (bool, int, int) -> unit
+
+val Resume : bool -> unit
+
 val Cycles : int -> unit
 
+val BranchAt : (bits(24), BranchType, int) -> unit
+
 val BranchTo : (bits(24), BranchType) -> unit
+
+function BranchTo (t, k) = BranchAt(t, k, unsigned(Clk))
 
 val Decide : bool -> bool
 
@@ -660,13 +681,13 @@ val Push : (bits(32), int) -> unit
 
 function Push (v, sz) = {
     XSP = XSP - sz;
-    Wr(XSP, v, sz)
+    StackWrite(XSP[23 .. 0], Trunc(v, sz), sz, unsigned(Clk))
 }
 
 val Pop : int -> bits(32)
 
 function Pop (sz) = {
-    let v = Rd(XSP, sz);
+    let v = StackRead(XSP[23 .. 0], sz, unsigned(Clk));
     XSP = XSP + sz;
     v
 }
@@ -966,6 +987,7 @@ function Jump (t, k) = BranchTo(t[23 .. 0], k)
 val Interrupt : (bits(8), bits(24)) -> unit
 
 function Interrupt (vector, ret) = {
+    REP = 0b0;
     Spend(34);
     Push(ZeroExtend(ret, 32), 4);
     Push(SR_read(), 2);
@@ -1027,8 +1049,7 @@ function MemMode (p) = {
                 } else if c == 0x13 & p == 0xF3 then {
                     let d = Imm16();
                     EA = ZeroExtend(FetchAddr, 32) + SignExtend(d, 32);
-                    Ldar = 0b1;
-                    Spend(6)
+                    Ldar = 0b1
                 } else Undefined()
             },
             0b100 => {
@@ -1311,7 +1332,7 @@ function execute_LD_R_n (r : bits(3)) -> unit = {
 function execute_PUSH_RR (r : bits(3), sz : int) -> unit = {
     Spend(if sz == 2 then 4 else 6);
     XSP = XSP - sz;
-    Wr(XSP, R3(r, sz), sz);
+    StackWrite(XSP[23 .. 0], Trunc(R3(r, sz), sz), sz, unsigned(Clk));
     Done()
 }
 
@@ -1324,7 +1345,7 @@ function execute_LD_RR_nn (r : bits(3), sz : int) -> unit = {
 
 function execute_POP_RR (r : bits(3), sz : int) -> unit = {
     Spend(if sz == 2 then 6 else 8);
-    R3_write(r, sz, Rd(XSP, sz));
+    R3_write(r, sz, StackRead(XSP[23 .. 0], sz, unsigned(Clk)));
     XSP = XSP + sz;
     Done()
 }
@@ -1393,7 +1414,11 @@ function execute_S_LDI (dn : bits(1), rep : bits(1)) -> unit = {
     let ix : bool = Pre[2 .. 0] == 0b101;
     let dst : bits(3) = if ix then 0b100 else 0b010;
     let src : bits(3) = if ix then 0b101 else 0b011;
-    Spend(if rep == 0b1 then 14 else 12);
+    if rep == 0b1 then {
+        Resume(REP == 0b1);
+        SpendIf(REP == 0b0, 2, unsigned(Clk));
+        Spend(14)
+    } else Spend(12);
     let s = R32(src);
     let d = R32(dst);
     Wr(d, Rd(s, sz), sz);
@@ -1404,13 +1429,11 @@ function execute_S_LDI (dn : bits(1), rep : bits(1)) -> unit = {
     NF = 0b0;
     HF = 0b0;
     VF = Bit(bc != 0x0000);
+    if rep == 0b1 then REP = Bit(bc != 0x0000);
     if rep == 0b1 & bc != 0x0000 then {
         BranchTo(PC, BranchType_JMP);
         Done()
-    } else {
-        if rep == 0b1 then Spend(2);
-        Done()
-    }
+    } else Done()
 }
 
 /** CPI CPIR CPD CPDR: A (WA) against the bytes (words) at the register
@@ -1423,7 +1446,11 @@ function execute_S_CPI (dn : bits(1), rep : bits(1)) -> unit = {
     if Pre[7 .. 5] != 0b100 | [Pre[3]] != 0b0 then Undefined();
 
     let r = Pre[2 .. 0];
-    Spend(if rep == 0b1 then 14 else 10);
+    if rep == 0b1 then {
+        Resume(REP == 0b1);
+        SpendIf(REP == 0b0, if dn == 0b1 then 4 else 2, unsigned(Clk));
+        Spend(14)
+    } else Spend(10);
     let a = R32(r);
     let v = Rd(a, sz);
     let c = CF;
@@ -1433,13 +1460,12 @@ function execute_S_CPI (dn : bits(1), rep : bits(1)) -> unit = {
     BC_write(bc);
     CF = c;
     VF = Bit(bc != 0x0000);
+    if rep == 0b1 then REP = Bit(bc != 0x0000 & ZF == 0b0);
     if rep == 0b1 & bc != 0x0000 & ZF == 0b0 then {
         BranchTo(PC, BranchType_JMP);
         Done()
-    } else {
-        if rep == 0b1 then Spend(if dn == 0b1 then 4 else 2);
-        Done()
-    }
+    } else Done()
+
 }
 
 function execute_S_LD_nn_m () -> unit = {
@@ -1561,14 +1587,14 @@ function execute_R_PUSH () -> unit = {
     let sz = SizeOf();
     Spend(if sz == 4 then 8 else 6);
     XSP = XSP - sz;
-    Wr(XSP, Rr(), sz);
+    StackWrite(XSP[23 .. 0], Trunc(Rr(), sz), sz, unsigned(Clk));
     Done()
 }
 
 function execute_R_POP () -> unit = {
     let sz = SizeOf();
     Spend(if sz == 4 then 12 else 8);
-    Rr_write(Rd(XSP, sz));
+    Rr_write(StackRead(XSP[23 .. 0], sz, unsigned(Clk)));
     XSP = XSP + sz;
     Done()
 }
@@ -1617,7 +1643,7 @@ function execute_R_LINK () -> unit = {
     let d = Imm16();
     Spend(12);
     XSP = XSP - 0x00000004;
-    Wr(XSP, Rr(), 4);
+    StackWrite(XSP[23 .. 0], Rr(), 4, unsigned(Clk));
     Rr_write(XSP);
     XSP = XSP + SignExtend(d, 32);
     Done()
@@ -1627,7 +1653,7 @@ function execute_R_UNLK () -> unit = {
     if SizeOf() != 4 then Undefined();
     Spend(10);
     XSP = Rr();
-    Rr_write(Rd(XSP, 4));
+    Rr_write(StackRead(XSP[23 .. 0], 4, unsigned(Clk)));
     XSP = XSP + 0x00000004;
     Done()
 }
@@ -1983,7 +2009,7 @@ function execute_D_LD_nn (sz : int) -> unit = {
 }
 
 function execute_D_LDA (r : bits(3), sz : int) -> unit = {
-    Spend(8);
+    Spend(if Ldar == 0b1 then 14 else 8);
     R3_write(r, sz, Trunc(EA, sz));
     Done()
 }

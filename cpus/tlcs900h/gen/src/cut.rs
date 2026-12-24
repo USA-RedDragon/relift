@@ -9,10 +9,13 @@
 //! - PAGE: the model's `Page`, fixed per template.
 //! - FETCH: `MemFetch`, the instruction's own bytes, known at lift time.
 //! - BUS: `MemRead` and `MemWrite` of 1, 2 or 4 bytes at the clock the
-//!   model gives, which may depend on the addressing mode the bytes name.
-//! - CLOCK: `Cycles`, the instruction's total.
-//! - CTRL: `BranchTo` and `Decide` (a conditional `CALL` or `RET` lifts as
-//!   two blocks, which `St` handles from the condition).
+//!   model gives, which may depend on the addressing mode the bytes name,
+//!   and the stack's `StackRead` and `StackWrite`.
+//! - CLOCK: `Cycles`, the instruction's total; `SpendIf`, clocks under a
+//!   run-time condition; `Resume`, the condition that the instruction goes
+//!   on with a repeat.
+//! - CTRL: `BranchAt` (at a clock count) and `Decide` (a conditional `CALL`
+//!   or `RET` lifts as two blocks, which `St` handles from the condition).
 //! - HALT: `TLCS_Halt`, the per-CPU layer.
 //! - REGFILE: `GetR32`, `SetR32` (the live registers by 3-bit number) and
 //!   `GetBank`, `SetBank` (the stored banks), whose numbers are known at
@@ -95,6 +98,7 @@ const REGS: &[(&str, u32)] = &[
     ("DMAM2", 32),
     ("DMAM3", 32),
     ("INTNEST", 16),
+    ("REP", 1),
 ];
 
 /// Every cut function.
@@ -102,8 +106,12 @@ pub const CUT: &[&str] = &[
     "MemFetch",
     "MemRead",
     "MemWrite",
+    "StackRead",
+    "StackWrite",
+    "SpendIf",
+    "Resume",
     "Cycles",
-    "BranchTo",
+    "BranchAt",
     "Decide",
     "TLCS_Halt",
     "GetR32",
@@ -215,20 +223,45 @@ fn cut(g: &mut Gen<'_, Tlcs>, name: &str, a: &[V]) -> R<Option<V>> {
             g.effect(format!("st.fetched({at}, {t}, {gd});"));
             g.st(K::Bits(8), format!("st.fetch({at})"), 0)
         }
-        "MemRead" => {
+        "MemRead" | "StackRead" => {
             let at = g.dx(&a[0])?;
             let size = count(g, &a[1])?;
             let t = count(g, &a[2])?;
             let gd = g.gd();
-            g.dy(K::Bits(32), format!("st.read(b, {at}, {size}, {t}, {gd})"))
+            let f = if name == "StackRead" {
+                "read_stack"
+            } else {
+                "read"
+            };
+            g.dy(K::Bits(32), format!("st.{f}(b, {at}, {size}, {t}, {gd})"))
         }
-        "MemWrite" => {
+        "MemWrite" | "StackWrite" => {
             let at = g.dx(&a[0])?;
             let x = g.dx(&a[1])?;
             let size = count(g, &a[2])?;
             let t = count(g, &a[3])?;
             let gd = g.gd();
-            g.effect(format!("st.write(b, {at}, {x}, {size}, {t}, {gd});"));
+            let f = if name == "StackWrite" {
+                "write_stack"
+            } else {
+                "write"
+            };
+            g.effect(format!("st.{f}(b, {at}, {x}, {size}, {t}, {gd});"));
+            V::Unit
+        }
+        "SpendIf" => {
+            let c = g.bitify(&a[0])?;
+            let c = g.dx(&c)?;
+            let n = count(g, &a[1])?;
+            let t = count(g, &a[2])?;
+            let gd = g.gd();
+            g.effect(format!("st.spend_if(b, {c}, {n}, {t}, {gd});"));
+            V::Unit
+        }
+        "Resume" => {
+            let c = g.bitify(&a[0])?;
+            let c = g.dx(&c)?;
+            g.effect(format!("st.resume({c});"));
             V::Unit
         }
         "Cycles" => {
@@ -242,7 +275,7 @@ fn cut(g: &mut Gen<'_, Tlcs>, name: &str, a: &[V]) -> R<Option<V>> {
             let c = g.dx(&c)?;
             g.dy(K::Bool, format!("st.decide(b, {c})"))
         }
-        "BranchTo" => {
+        "BranchAt" => {
             let kind = match &a[1] {
                 V::Enum(_, i) => match g.m.enums["BranchType"][*i].as_str() {
                     "BranchType_CALL" => "Call",
@@ -257,7 +290,11 @@ fn cut(g: &mut Gen<'_, Tlcs>, name: &str, a: &[V]) -> R<Option<V>> {
             } else {
                 format!("Target::Const(({}) as u32)", g.sx(&a[0])?)
             };
-            g.effect(format!("st.branch(b, {target}, Kind::{kind}, {gd});"));
+            let clk = count(g, &a[2])?;
+            g.effect(format!(
+                "st.branch(b, {target}, Kind::{kind}, {clk}, {gd});"
+            ));
+
             V::Unit
         }
         "GetR32" => {

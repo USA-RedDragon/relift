@@ -20,7 +20,12 @@
 //!
 //! Control transfers end in a sync point, and so do `HALT` and the
 //! instructions that set IFF, which call [`IFF`] with the new level just
-//! before it; other instructions follow the [`SyncPolicy`].
+//! before it; other instructions follow the [`SyncPolicy`]. A repeat's
+//! branch back to itself has none: ares takes no interrupt inside one.
+//!
+//! With [`Options::prefetch`] the clock goes through the per-CPU layer's
+//! model of the prefetch queue and the bus ([`SPEND`], [`FETCH`],
+//! [`FLUSH`], [`ACCESS`], [`INVALIDATE`]) instead of ticks.
 
 mod generated;
 mod rt;
@@ -57,6 +62,28 @@ pub const HALT: &str = "tlcs900h_halt";
 /// It comes just before the sync point that ends such a block.
 pub const IFF: &str = "tlcs900h_iff";
 
+/// The clocks the model counts: `(cond, n, at)`, `n` clocks when `cond` is
+/// 1, which the prefetch queue may spend reading at `at` (the address of
+/// the next instruction byte) plus its length.
+pub const SPEND: &str = "tlcs900h_spend";
+
+/// The instruction takes its byte at `at` from the prefetch queue, reading
+/// it when the queue is empty: `(skip, at)`, nothing when `skip` is 1 (a
+/// repeat's next round).
+pub const FETCH: &str = "tlcs900h_fetch";
+
+/// Before a data access that is not the stack's: the counted clocks are
+/// spent. `()`.
+pub const FLUSH: &str = "tlcs900h_flush";
+
+/// The bus cycles of a data access: `(addr, size, phase)`, phase 0 the
+/// first, before the access, and 1 the rest, after it.
+pub const ACCESS: &str = "tlcs900h_access";
+
+/// A control transfer when `cond` is 1: the counted clocks are spent and
+/// the queue is emptied. `(cond)`.
+pub const INVALIDATE: &str = "tlcs900h_invalidate";
+
 /// Where a block's sync point goes, besides control transfers, `HALT` and
 /// the instructions that set IFF.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -78,6 +105,9 @@ pub struct Options {
     pub map: IoMap,
     /// Where sync points go.
     pub sync: SyncPolicy,
+    /// The clock goes through the prefetch queue and bus model of the
+    /// per-CPU layer; otherwise each count is a tick where the model has it.
+    pub prefetch: bool,
 }
 
 impl Options {
@@ -86,6 +116,7 @@ impl Options {
         Options {
             map,
             sync: SyncPolicy::default(),
+            prefetch: false,
         }
     }
 }
@@ -162,6 +193,24 @@ fn exec(
 /// Runs the template of `code` in `group` for the instruction `bytes` at
 /// `pc`; `taken` lifts the taken continuation of a conditional `CALL` or
 /// `RET`, and `split` says the instruction is such a pair of blocks.
+fn state(
+    bytes: [u8; MAX_LEN],
+    pc: u32,
+    taken: bool,
+    elapsed: u32,
+    group: Group,
+    prefetch: bool,
+) -> St {
+    let mut st = St::new(bytes, pc, taken, elapsed);
+    if prefetch {
+        st.queue();
+    }
+    if group == Group::Accept {
+        st.entry();
+    }
+    st
+}
+
 fn run(
     group: Group,
     code: u8,
@@ -169,11 +218,12 @@ fn run(
     pc: u32,
     taken: bool,
     split: bool,
+    prefetch: bool,
 ) -> Result<Lifted, LiftError> {
     let mut b = Builder::new(regs::regs(), Width::W32, u64::from(pc));
     let elapsed = if taken {
         let mut probe = Builder::new(regs::regs(), Width::W32, u64::from(pc));
-        let mut st = St::new(bytes, pc, false, 0);
+        let mut st = state(bytes, pc, false, 0, group, prefetch);
         exec(group, code, &bytes, &mut probe, &mut st)?;
         st.finish(&mut probe)
             .map_err(LiftError::Unsupported)?
@@ -181,7 +231,7 @@ fn run(
     } else {
         0
     };
-    let mut st = St::new(bytes, pc, taken, elapsed);
+    let mut st = state(bytes, pc, taken, elapsed, group, prefetch);
     if split {
         st.defer_mode();
     }
@@ -222,7 +272,13 @@ fn finish(mut l: Lifted, opts: &Options, half: bool, control: bool) -> Lifted {
             .iter()
             .any(|i| matches!(&i.op, Op::IoStore { .. }))
     };
+    let repeat = block
+        .insts
+        .iter()
+        .any(|i| matches!(i.op, Op::Set(r, _) if r == regs::REP))
+        && matches!(block.exit.next, relift_ir::Next::Select { taken, .. } if taken == block.pc);
     let sync = !half
+        && !repeat
         && (control
             || iff.is_some()
             || match opts.sync {
@@ -262,7 +318,15 @@ pub fn lift_bytes(bytes: &[u8], pc: u64, opts: &Options) -> Result<Lifted, LiftE
             .ok()
             .filter(|c| *c < ENTRIES)
             .ok_or(LiftError::Address(pc))?;
-        let l = run(Group::Accept, code, [0; MAX_LEN], 0, false, false)?;
+        let l = run(
+            Group::Accept,
+            code,
+            [0; MAX_LEN],
+            0,
+            false,
+            false,
+            opts.prefetch,
+        )?;
         let mut l = finish(l, opts, false, true);
         l.block.pc = pc;
         return Ok(l);
@@ -278,13 +342,13 @@ pub fn lift_bytes(bytes: &[u8], pc: u64, opts: &Options) -> Result<Lifted, LiftE
     for (w, b) in window.iter_mut().zip(bytes) {
         *w = *b;
     }
-    let plain = run(group, code, window, real, false, false)?;
+    let plain = run(group, code, window, real, false, false, opts.prefetch)?;
     let is_half = matches!(plain.block.exit.next, relift_ir::Next::Select { taken, .. } if taken == HALF | u64::from(real));
     if taken && !is_half {
         return Err(LiftError::Address(pc));
     }
     let l = if is_half {
-        run(group, code, window, real, taken, true)?
+        run(group, code, window, real, taken, true, opts.prefetch)?
     } else {
         plain
     };

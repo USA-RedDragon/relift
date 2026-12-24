@@ -16,7 +16,7 @@ const fn d(name: &'static str, width: Width) -> RegDecl {
 }
 
 /// The slots: name and width.
-pub static DECLS: [RegDecl; 52] = [
+pub static DECLS: [RegDecl; 53] = [
     d("xwa", Width::W32),
     d("xbc", Width::W32),
     d("xde", Width::W32),
@@ -69,6 +69,7 @@ pub static DECLS: [RegDecl; 52] = [
     d("dmam3", Width::W32),
     d("intnest", Width::W16),
     d("ret", Width::W32),
+    d("rep", Width::W1),
 ];
 
 /// Live bank register XWA (bank RFP).
@@ -175,6 +176,8 @@ pub const DMAM3: Reg = Reg(49);
 pub const INTNEST: Reg = Reg(50);
 /// The address an interrupt entry returns to (slot `ret`).
 pub const PC: Reg = Reg(51);
+/// 1 while a repeat goes on (slot `rep`): its next round makes no fetch.
+pub const REP: Reg = Reg(52);
 
 /// The live registers by their 3-bit number.
 pub const R32: [Reg; 8] = [XWA, XBC, XDE, XHL, XIX, XIY, XIZ, XSP];

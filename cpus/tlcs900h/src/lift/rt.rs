@@ -2,10 +2,20 @@
 //! sees it while it runs, its bus accesses at their clock counts, its clock
 //! and its exit. The hand-written side of the cut line
 //! (`cpus/tlcs900h/gen/src/cut.rs`); it holds no instruction semantics.
+//!
+//! With [`Options::prefetch`](super::Options::prefetch) the clock is not
+//! charged as ticks: the model's events go to the per-CPU layer in their
+//! order, as the intrinsics [`SPEND`](super::SPEND) (the clocks the model
+//! counts, at the address the prefetch queue reads next),
+//! [`FETCH`](super::FETCH) (an instruction byte taken from the queue),
+//! [`FLUSH`](super::FLUSH) (an operand access, before which the counted
+//! clocks are spent), [`ACCESS`](super::ACCESS) (the bus cycles of a data
+//! access, before and after it) and [`INVALIDATE`](super::INVALIDATE) (a
+//! control transfer empties the queue).
 
 use relift_ir::{Builder, Endian, Flow, IoKind, Next, Reg, Value, Width};
 
-use super::{HALF, HALT};
+use super::{ACCESS, FETCH, FLUSH, HALF, HALT, INVALIDATE, SPEND};
 use crate::regs;
 
 /// The most bytes one instruction has.
@@ -37,6 +47,19 @@ enum Active {
     If(Value),
 }
 
+#[derive(Clone, Copy)]
+enum Fill {
+    Const(u32),
+    Dyn(Value),
+    Ret,
+}
+
+struct Pending {
+    guard: Value,
+    clk: u32,
+    target: Fill,
+}
+
 /// The guest state of one instruction while its template runs.
 pub struct St {
     bytes: [u8; MAX_LEN],
@@ -57,6 +80,13 @@ pub struct St {
     in_mode: bool,
     defer: bool,
     pending: Vec<(Reg, Value)>,
+    queued: bool,
+    fetched: u32,
+    fill: Fill,
+    resume: Option<Value>,
+    repeat: bool,
+    branch_at: Option<Pending>,
+    fetches: Vec<(u32, u32)>,
 }
 
 /// How an instruction left off.
@@ -104,6 +134,86 @@ impl St {
             in_mode: false,
             defer: false,
             pending: Vec::new(),
+            queued: false,
+            fetched: 0,
+            fill: Fill::Const(pc),
+            resume: None,
+            repeat: false,
+            branch_at: None,
+            fetches: Vec::new(),
+        }
+    }
+
+    /// Sends the clock to the per-CPU layer's prefetch model.
+    pub fn queue(&mut self) {
+        self.queued = true;
+    }
+
+    /// The template is an interrupt entry: the queue reads at the address
+    /// it returns to.
+    pub fn entry(&mut self) {
+        self.fill = Fill::Ret;
+    }
+
+    fn fill_at(&mut self, b: &mut Builder, f: Fill) -> Value {
+        match f {
+            Fill::Const(a) => b.konst(Width::W32, u128::from(a & 0xFF_FFFF)),
+            Fill::Dyn(v) => v,
+            Fill::Ret => {
+                let v = self.ret(b);
+                b.zext(v, Width::W32)
+            }
+        }
+    }
+
+    fn spend(&mut self, b: &mut Builder, cond: Option<Value>, n: u32) {
+        if n == 0 {
+            return;
+        }
+        let c = cond.unwrap_or_else(|| b.konst(Width::W1, 1));
+        let k = b.konst(Width::W32, u128::from(n));
+        let at = self.fill_at(b, self.fill);
+        b.intrinsic(SPEND, &[c, k, at], None);
+    }
+
+    fn invalidate(&mut self, b: &mut Builder, g: Option<Value>, target: Fill) {
+        let c = g.unwrap_or_else(|| b.konst(Width::W1, 1));
+        b.intrinsic(INVALIDATE, &[c], None);
+        self.fill = match g {
+            None => target,
+            Some(g) => {
+                let t = self.fill_at(b, target);
+                let old = self.fill_at(b, self.fill);
+                Fill::Dyn(b.select(g, t, old))
+            }
+        };
+    }
+
+    fn access(&mut self, b: &mut Builder, addr: Value, size: u32, phase: u32) {
+        let s = b.konst(Width::W32, u128::from(size));
+        let p = b.konst(Width::W32, u128::from(phase));
+        b.intrinsic(ACCESS, &[addr, s, p], None);
+    }
+
+    /// The instruction goes on with a repeat when `c` is 1: its bytes are
+    /// not fetched again.
+    pub fn resume(&mut self, c: Value) {
+        if self.resume.is_none() {
+            self.resume = Some(c);
+        }
+    }
+
+    /// Charges `n` clocks when `c` is 1, outside the model's clock, after
+    /// the `t` clocks counted so far.
+    pub fn spend_if(&mut self, b: &mut Builder, c: Value, n: u32, t: u32, g: Option<Value>) {
+        if !matches!(self.active(g), Active::Always) || n == 0 {
+            return;
+        }
+        if self.queued {
+            self.charge_to(b, t);
+            self.spend(b, Some(c), n);
+        } else {
+            b.tick_if(c, n);
         }
     }
 
@@ -200,7 +310,7 @@ impl St {
     }
 
     /// Records the fetch of the instruction byte at `addr`.
-    pub fn fetched(&mut self, addr: u128, _t: u32, g: Option<Value>) {
+    pub fn fetched(&mut self, addr: u128, t: u32, g: Option<Value>) {
         if g.is_some() {
             self.bad = Some("an instruction fetch under a run-time condition");
         }
@@ -209,6 +319,25 @@ impl St {
             self.bad = Some("an instruction longer than the window");
         }
         self.len = self.len.max(off + 1);
+        if !self.queued || off < self.fetched {
+            return;
+        }
+        self.fetched = off + 1;
+        if self.live {
+            self.fetches.push((addr as u32 & 0xFF_FFFF, t));
+        } else {
+            self.fill = Fill::Const((addr as u32).wrapping_add(1) & 0xFF_FFFF);
+        }
+    }
+
+    fn drain(&mut self, b: &mut Builder) {
+        for (addr, t) in std::mem::take(&mut self.fetches) {
+            self.charge(b, t);
+            let skip = self.resume.unwrap_or_else(|| b.konst(Width::W1, 0));
+            let at = b.konst(Width::W32, u128::from(addr));
+            b.intrinsic(FETCH, &[skip, at], None);
+            self.fill = Fill::Const(addr.wrapping_add(1) & 0xFF_FFFF);
+        }
     }
 
     fn active(&mut self, g: Option<Value>) -> Active {
@@ -237,6 +366,9 @@ impl St {
 
     /// Writes `v` to `r`, under the condition `g` when given.
     pub fn set(&mut self, b: &mut Builder, r: Reg, v: Value, g: Option<Value>) {
+        if r == regs::REP {
+            self.repeat = true;
+        }
         if self.in_mode && self.defer {
             let v = match g {
                 None => v,
@@ -263,8 +395,29 @@ impl St {
     }
 
     fn charge_to(&mut self, b: &mut Builder, t: u32) {
+        if !self.queued {
+            if t > self.elapsed {
+                b.tick(t - self.elapsed);
+                self.elapsed = t;
+            }
+            return;
+        }
+        self.drain(b);
+        self.charge(b, t);
+    }
+
+    fn charge(&mut self, b: &mut Builder, t: u32) {
+        if let Some(p) = self.branch_at.take() {
+            if p.clk <= t {
+                self.spend(b, None, p.clk.saturating_sub(self.elapsed));
+                self.elapsed = self.elapsed.max(p.clk);
+                self.invalidate(b, Some(p.guard), p.target);
+            } else {
+                self.branch_at = Some(p);
+            }
+        }
         if t > self.elapsed {
-            b.tick(t - self.elapsed);
+            self.spend(b, None, t - self.elapsed);
             self.elapsed = t;
         }
     }
@@ -283,6 +436,21 @@ impl St {
         }
     }
 
+    fn before_access(&mut self, b: &mut Builder, addr: Value, size: u32, stack: bool) {
+        if self.queued {
+            if !stack {
+                b.intrinsic(FLUSH, &[], None);
+            }
+            self.access(b, addr, size, 0);
+        }
+    }
+
+    fn after_access(&mut self, b: &mut Builder, addr: Value, size: u32) {
+        if self.queued {
+            self.access(b, addr, size, 1);
+        }
+    }
+
     /// Reads `size` bytes at `addr` (24 bits) at clock `t`, zero-extended to
     /// 32 bits.
     pub fn read(
@@ -293,11 +461,37 @@ impl St {
         t: u32,
         g: Option<Value>,
     ) -> Value {
+        self.load(b, addr, size, t, false, g)
+    }
+
+    /// A stack read, which spends no counted clocks first.
+    pub fn read_stack(
+        &mut self,
+        b: &mut Builder,
+        addr: Value,
+        size: u32,
+        t: u32,
+        g: Option<Value>,
+    ) -> Value {
+        self.load(b, addr, size, t, true, g)
+    }
+
+    fn load(
+        &mut self,
+        b: &mut Builder,
+        addr: Value,
+        size: u32,
+        t: u32,
+        stack: bool,
+        g: Option<Value>,
+    ) -> Value {
         if !self.bus(b, t, g) {
             return b.konst(Width::W32, 0);
         }
         let addr = b.zext(addr, Width::W32);
+        self.before_access(b, addr, size, stack);
         let v = b.io_load(addr, width(size), Endian::Little, IoKind::Any);
+        self.after_access(b, addr, size);
         if size == 4 { v } else { b.zext(v, Width::W32) }
     }
 
@@ -311,6 +505,33 @@ impl St {
         t: u32,
         g: Option<Value>,
     ) {
+        self.store(b, addr, v, size, t, false, g);
+    }
+
+    /// A stack write, which spends no counted clocks first.
+    pub fn write_stack(
+        &mut self,
+        b: &mut Builder,
+        addr: Value,
+        v: Value,
+        size: u32,
+        t: u32,
+        g: Option<Value>,
+    ) {
+        self.store(b, addr, v, size, t, true, g);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn store(
+        &mut self,
+        b: &mut Builder,
+        addr: Value,
+        v: Value,
+        size: u32,
+        t: u32,
+        stack: bool,
+        g: Option<Value>,
+    ) {
         if self.bus(b, t, g) {
             let addr = b.zext(addr, Width::W32);
             let v = if size == 4 {
@@ -318,7 +539,9 @@ impl St {
             } else {
                 b.trunc(v, width(size))
             };
+            self.before_access(b, addr, size, stack);
             b.io_store(addr, v, Endian::Little, IoKind::Any);
+            self.after_access(b, addr, size);
         }
     }
 
@@ -354,12 +577,34 @@ impl St {
         }
     }
 
-    /// Records a branch to `t`, taken when `g` is 1 (always without `g`).
-    pub fn branch(&mut self, _b: &mut Builder, t: Target, k: Kind, g: Option<Value>) {
+    /// Records a branch to `t` at clock `clk`, taken when `g` is 1 (always
+    /// without `g`). A repeat's branch back to itself leaves the queue.
+    pub fn branch(&mut self, b: &mut Builder, t: Target, k: Kind, clk: u32, g: Option<Value>) {
+        let target = match t {
+            Target::Const(c) => Fill::Const(c & 0xFF_FFFF),
+            Target::Dynamic(v) => Fill::Dyn(b.zext(v, Width::W32)),
+        };
+        let back = matches!(t, Target::Const(c) if c & 0xFF_FFFF == self.pc);
+        let queue = self.queued && !(self.repeat && back);
         match self.active(g) {
             Active::Never => {}
-            Active::Always => self.exit = Some((t, None, k)),
-            Active::If(g) => self.exit = Some((t, Some(g), k)),
+            Active::Always => {
+                if queue {
+                    self.charge_to(b, clk);
+                    self.invalidate(b, None, target);
+                }
+                self.exit = Some((t, None, k));
+            }
+            Active::If(g) => {
+                if queue {
+                    self.branch_at = Some(Pending {
+                        guard: g,
+                        clk,
+                        target,
+                    });
+                }
+                self.exit = Some((t, Some(g), k));
+            }
         }
     }
 
@@ -382,14 +627,35 @@ impl St {
         if let Some(e) = self.bad {
             return Err(e);
         }
+        if self.queued {
+            self.drain(b);
+        }
         if !self.guarded.is_empty() {
             let base = self.guarded.iter().map(|(n, _)| *n).min().unwrap_or(0);
             self.charge_to(b, base);
             for (n, g) in std::mem::take(&mut self.guarded) {
-                if n > base {
-                    b.tick_if(g, n - base);
+                if !self.queued {
+                    if n > base {
+                        b.tick_if(g, n - base);
+                    }
+                    continue;
+                }
+                match self.branch_at.take() {
+                    Some(p) if p.guard == g => {
+                        let at = p.clk.clamp(base, n.max(base));
+                        self.spend(b, Some(g), at - base);
+                        self.invalidate(b, Some(g), p.target);
+                        self.spend(b, Some(g), n.saturating_sub(at));
+                    }
+                    other => {
+                        self.branch_at = other;
+                        self.spend(b, Some(g), n.saturating_sub(base));
+                    }
                 }
             }
+        }
+        if let Some(p) = self.branch_at.take() {
+            self.invalidate(b, Some(p.guard), p.target);
         }
         let after = self.after();
         if !self.taken

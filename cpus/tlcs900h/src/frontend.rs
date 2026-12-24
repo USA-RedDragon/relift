@@ -6,10 +6,12 @@
 //! to bit 0) and the slot of the interrupt entries' return address is the
 //! field `ret`.
 
-use relift_guest::{Frontend, Home, LiftFailure, WasmIntrinsic};
+use relift_guest::{BUDGET, Frontend, Home, LiftFailure, WasmIntrinsic};
 use relift_ir::{Block, CryptoOp, FpOp, IoMap, Reg, RegFile, Width};
 
-use crate::{HALT, IFF, Options, SyncPolicy, lift_bytes, regs};
+use crate::{
+    ACCESS, FETCH, FLUSH, HALT, IFF, INVALIDATE, Options, SPEND, SyncPolicy, lift_bytes, regs,
+};
 
 /// The TLCS-900/H frontend for a machine whose address space is classified
 /// by `map` (the guest's [`IoMap`]).
@@ -19,6 +21,9 @@ pub struct Tlcs900h {
     pub map: IoMap,
     /// Where sync points go besides control transfers.
     pub sync: SyncPolicy,
+    /// The clock goes through the per-CPU layer's prefetch queue and bus
+    /// model ([`Options::prefetch`]).
+    pub prefetch: bool,
 }
 
 impl Tlcs900h {
@@ -27,6 +32,7 @@ impl Tlcs900h {
         Tlcs900h {
             map,
             sync: SyncPolicy::default(),
+            prefetch: false,
         }
     }
 }
@@ -52,6 +58,7 @@ impl Frontend for Tlcs900h {
         let opts = Options {
             map: self.map.clone(),
             sync: self.sync,
+            prefetch: self.prefetch,
         };
         lift_bytes(bytes, pc, &opts)
             .map(|l| l.block)
@@ -82,12 +89,31 @@ impl Frontend for Tlcs900h {
         Some(match (name, args) {
             (IFF, [v]) => format!("rl_tlcs900h_iff(c, (uint8_t)({v}))"),
             (HALT, []) => "rl_tlcs900h_wait(c, mem)".to_string(),
+            (SPEND, [k, n, at]) => format!(
+                "rl_tlcs900h_spend(c, &{BUDGET}, (unsigned)({k}), (unsigned)({n}), (uint32_t)({at}))"
+            ),
+            (FETCH, [skip, at]) => {
+                format!("rl_tlcs900h_fetch(c, &{BUDGET}, (unsigned)({skip}), (uint32_t)({at}))")
+            }
+            (FLUSH, []) => format!("rl_tlcs900h_flush(c, &{BUDGET})"),
+            (ACCESS, [a, n, p]) => format!(
+                "rl_tlcs900h_access(c, &{BUDGET}, (uint32_t)({a}), (unsigned)({n}), (unsigned)({p}))"
+            ),
+            (INVALIDATE, [k]) => format!("rl_tlcs900h_invalidate(c, &{BUDGET}, (unsigned)({k}))"),
             _ => return None,
         })
     }
 
+    fn clocked_intrinsic(&self, name: &str) -> bool {
+        matches!(name, SPEND | FETCH | FLUSH | ACCESS | INVALIDATE)
+    }
+
     fn wasm_intrinsic(&self, name: &str) -> Option<WasmIntrinsic> {
-        matches!(name, HALT | IFF).then_some(WasmIntrinsic::Import)
+        matches!(
+            name,
+            HALT | IFF | SPEND | FETCH | FLUSH | ACCESS | INVALIDATE
+        )
+        .then_some(WasmIntrinsic::Import)
     }
 
     fn clock(&self) -> Option<&'static str> {
