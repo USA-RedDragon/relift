@@ -47,6 +47,40 @@ framebuffer formats.
   ETC1A4) encoded from it, and `tile_etc1`, which lays out standard ETC1
   blocks as the PICA200 stores them.
 
+- `cmd`: the command processor. It walks a command list (headers,
+  consecutive writes, byte masks), keeps the registers and the vertex
+  shader unit's memories (program words, operand descriptors, float
+  uniforms in f24 and f32 upload modes, integer and bool uniforms, fixed
+  attributes), and at `GPUREG_DRAWARRAYS`, `GPUREG_DRAWELEMENTS` or the
+  vertices of immediate mode (`GPUREG_FIXEDATTRIB_INDEX` 0xF) builds a
+  `Draw`: the vertex shader translated from the uploaded program with the
+  output map registers as its output table (cached by a hash of program,
+  descriptors, entry point and map), the fragment stage (cached by
+  `frag::Config::key`), the vertices read through the twelve attribute
+  loaders and the permutation and expanded to a triangle list (strips keep
+  their winding), the uniforms, `frag::data`, textures 0-2 decoded to RGBA8
+  (cached by address, format, size and the bytes' hash), the merger's
+  Vulkan state, viewport, scissor, culling and the render targets.
+  Geometry shaders are reported as stops; the geometry primitive mode
+  without one draws a triangle list (citro3d's indexed draws use it).
+
+`gpus/picac` puts `cmd` behind a C ABI (`include/rlpc.h`), the static
+library the runtime's 3DS layer links (`runtime/guests/3ds/pica.c` draws
+with Vulkan). It follows `gpus/flipperc`: the GameCube's GX stream is
+also decoded in-process by a Rust library that hands draws with their
+SPIR-V to the runtime's renderer. The ahead-of-time table path
+(`gpus/table`, `gpus/xlate`) fits programs a game binary carries as
+blobs that can be found before it runs; a PICA200 program reaches the GPU
+only as words a command list uploads, often assembled at run time from
+several SHBIN entry points, so it is translated when it is first drawn
+and kept by its hash (translation is the CPU's only work; the program
+runs on the host GPU). A table can be added later from recorded hashes.
+
+The vertex form adds the depth map: `UNIFORM_DEPTH` holds
+`GPUREG_DEPTHMAP_SCALE`, `GPUREG_DEPTHMAP_OFFSET` and W buffering, and
+the translation writes `Position.z = scale z + offset w` (times w with W
+buffering) so that Vulkan's `z / w` is the PICA200's depth.
+
 ```sh
 cargo run -p relift-gpu-pica --example picadis -- file.shbin [--source]
 cargo test -p relift-gpu-pica
@@ -99,7 +133,7 @@ controls. `f24.rs` holds the same rules for the tests.
 
 Inputs (`v0..v15`) are rounded to the nearest f24 as they are loaded. The
 vertex form reads attribute `n` from location `n`, the uniforms from set 0
-binding 0 (`c0..c95`, then `i0..i3` as bytes, then the `b` bits), and
+binding 6 (`c0..c95`, `i0..i3` as bytes, the `b` bits, the depth map), and
 writes each DVLE output entry's components, in mask order, to a `vec4` at
 location = the output type (position to `Position`; dummy outputs at
 16 + register). The KAT buffer layout is in `translate::KAT_BINDING`.
@@ -323,6 +357,15 @@ What fixed function cannot do exactly, and how it is handled:
 - Gas and shadow fragment operation modes are refused.
 
 ## Gaps
+
+- Drawing (`cmd`, `runtime/guests/3ds/pica.c`): the render targets are
+  loaded from guest memory when a list starts drawing to them and written
+  back when it ends, so CPU writes during a list are not seen; RGBA8 host
+  colour images stand for every colour format (narrow formats are
+  quantized on write-back); the attribute loaders' fixed per-buffer
+  layout follows libctru's `GPUREG_ATTRIBBUFFERi_CONFIG` reading; texture
+  units 1 and 2 use their own coordinates; shadow, cube and procedural
+  textures and the geometry shader stop the draw.
 
 - Geometry shaders: EMIT and SETEMIT decode and list; translation stops
   with `Error::Unsupported` (census: 37 of 39 operations).

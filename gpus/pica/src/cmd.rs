@@ -1,0 +1,890 @@
+//! The command processor: walks a command list (headers, consecutive
+//! writes, byte masks), keeps the register state ([`Regs`]) and the vertex
+//! shader unit's memories (program words, operand descriptors, float, int
+//! and bool uniforms, fixed attributes), and at each draw trigger
+//! (`GPUREG_DRAWARRAYS`, `GPUREG_DRAWELEMENTS`, or the vertices of
+//! immediate mode) builds a [`Draw`]: the vertex shader translated to
+//! SPIR-V (cached by a hash of its program), the fragment stage as SPIR-V
+//! (cached by `frag::Config::key`), the vertices fetched from guest memory
+//! through the twelve attribute loaders and expanded to a triangle list,
+//! the uniforms, the fragment data, the textures decoded to RGBA8, the
+//! output merger's Vulkan state and the render targets.
+//!
+//! Register ids and fields are 3dbrew's "GPU/Internal Registers" and
+//! libctru's `gpu/registers.h` (zlib, names only). Nothing is interpreted
+//! on the CPU at draw time: the vertex program runs on the host GPU.
+
+use crate::decode::Program;
+use crate::frag;
+use crate::merger::{self, Merger, VkState};
+use crate::regs::Regs;
+use crate::shbin::{Output, Semantic, Stage};
+use crate::texture;
+use crate::translate::{self, Options, UNIFORM_DEPTH, UNIFORM_LEN};
+use std::collections::HashMap;
+
+/// Register ids the processor acts on.
+pub mod id {
+    pub const FINALIZE: u16 = 0x010;
+    pub const FACECULLING_CONFIG: u16 = 0x040;
+    pub const VIEWPORT_WIDTH: u16 = 0x041;
+    pub const VIEWPORT_HEIGHT: u16 = 0x043;
+    pub const DEPTHMAP_SCALE: u16 = 0x04D;
+    pub const DEPTHMAP_OFFSET: u16 = 0x04E;
+    pub const SH_OUTMAP_TOTAL: u16 = 0x04F;
+    pub const SH_OUTMAP_O0: u16 = 0x050;
+    pub const SCISSORTEST_MODE: u16 = 0x065;
+    pub const SCISSORTEST_POS: u16 = 0x066;
+    pub const SCISSORTEST_DIM: u16 = 0x067;
+    pub const VIEWPORT_XY: u16 = 0x068;
+    pub const DEPTHMAP_ENABLE: u16 = 0x06D;
+    pub const FRAMEBUFFER_FLUSH: u16 = 0x110;
+    pub const ATTRIBBUFFERS_LOC: u16 = 0x200;
+    pub const ATTRIBBUFFERS_FORMAT_LOW: u16 = 0x201;
+    pub const ATTRIBBUFFERS_FORMAT_HIGH: u16 = 0x202;
+    /// Loader n: OFFSET at `0x203 + 3 n`, CONFIG1 and CONFIG2 after it.
+    pub const ATTRIBBUFFER0_OFFSET: u16 = 0x203;
+    pub const INDEXBUFFER_CONFIG: u16 = 0x227;
+    pub const NUMVERTICES: u16 = 0x228;
+    pub const GEOSTAGE_CONFIG: u16 = 0x229;
+    pub const VERTEX_OFFSET: u16 = 0x22A;
+    pub const DRAWARRAYS: u16 = 0x22E;
+    pub const DRAWELEMENTS: u16 = 0x22F;
+    pub const FIXEDATTRIB_INDEX: u16 = 0x232;
+    pub const FIXEDATTRIB_DATA0: u16 = 0x233;
+    pub const PRIMITIVE_CONFIG: u16 = 0x25E;
+    pub const RESTART_PRIMITIVE: u16 = 0x25F;
+    pub const VSH_BOOLUNIFORM: u16 = 0x2B0;
+    pub const VSH_INTUNIFORM_I0: u16 = 0x2B1;
+    pub const VSH_INPUTBUFFER_CONFIG: u16 = 0x2B9;
+    pub const VSH_ENTRYPOINT: u16 = 0x2BA;
+    pub const VSH_ATTRIBUTES_PERMUTATION_LOW: u16 = 0x2BB;
+    pub const VSH_ATTRIBUTES_PERMUTATION_HIGH: u16 = 0x2BC;
+    pub const VSH_OUTMAP_MASK: u16 = 0x2BD;
+    pub const VSH_FLOATUNIFORM_INDEX: u16 = 0x2C0;
+    pub const VSH_FLOATUNIFORM_DATA: u16 = 0x2C1;
+    pub const VSH_CODETRANSFER_INDEX: u16 = 0x2CB;
+    pub const VSH_CODETRANSFER_DATA: u16 = 0x2CC;
+    pub const VSH_OPDESCS_INDEX: u16 = 0x2D5;
+    pub const VSH_OPDESCS_DATA: u16 = 0x2D6;
+}
+
+/// Floats a set-up vertex takes: `v0..v15`, four components each.
+pub const VERTEX_FLOATS: usize = 64;
+
+/// Guest memory by physical address.
+pub trait Memory {
+    /// `len` bytes at physical address `addr`, or `None` when they are not
+    /// all mapped.
+    fn read(&self, addr: u32, len: u32) -> Option<&[u8]>;
+}
+
+/// A texture unit's image and sampler for a draw.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Texture {
+    /// Equal ids, equal texels (a hash of address, format, size, levels
+    /// and bytes).
+    pub id: u64,
+    pub width: u32,
+    pub height: u32,
+    /// Levels in `rgba`, level 0 first, level n `(width >> n, height >> n)`.
+    pub levels: u32,
+    /// RGBA8 texels, each level row by row, row 0 what t = 0 samples.
+    pub rgba: Vec<u8>,
+    /// 0 clamp to edge, 1 clamp to border, 2 repeat, 3 mirrored repeat.
+    pub wrap_s: u8,
+    pub wrap_t: u8,
+    pub mag_linear: bool,
+    pub min_linear: bool,
+    pub mip_linear: bool,
+    pub border: [u8; 4],
+}
+
+/// Where a draw renders: physical addresses, size and the raw formats.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Target {
+    pub color: u32,
+    pub depth: u32,
+    pub width: u32,
+    pub height: u32,
+    /// `framebuffer::ColorFormat` raw value (`GPUREG_COLORBUFFER_FORMAT` bits 16-18).
+    pub color_format: u32,
+    /// `framebuffer::DepthFormat` raw value.
+    pub depth_format: u32,
+}
+
+/// One draw, ready for a Vulkan host.
+#[derive(Clone, Debug)]
+pub struct Draw {
+    /// Key of the vertex program (hash of its words, descriptors, entry
+    /// point and output map); equal keys, equal SPIR-V.
+    pub vs_key: u64,
+    pub vs: std::rc::Rc<Vec<u32>>,
+    pub fs_key: u64,
+    pub fs: std::rc::Rc<Vec<u32>>,
+    /// Triangle list, [`VERTEX_FLOATS`] floats a vertex (`v0..v15`).
+    pub vertices: Vec<f32>,
+    /// The vertex form's uniform block ([`UNIFORM_LEN`] `uvec4`).
+    pub uniforms: Vec<u32>,
+    /// `frag::data`: [`frag::DATA_LEN`] `uvec4` for the uniform block, the
+    /// tables after it for the storage block.
+    pub frag_data: Vec<u32>,
+    pub textures: [Option<Texture>; 3],
+    pub vk: VkState,
+    /// x, y, width, height of the viewport in render-target pixels.
+    pub viewport: [f32; 4],
+    /// Inclusive-exclusive x0, y0, x1, y1, or the whole target.
+    pub scissor: [u32; 4],
+    /// 0 none, 1 cull counter-clockwise, 2 cull clockwise (in the
+    /// PICA200's window space, y up).
+    pub cull: u8,
+    pub target: Target,
+}
+
+/// What the processor hands its sink.
+#[derive(Debug)]
+pub enum Event<'a> {
+    Draw(&'a Draw),
+    /// `GPUREG_FRAMEBUFFER_FLUSH`: the render targets must reach memory.
+    Flush,
+    /// A draw that was dropped, and why.
+    Stop(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Topology {
+    Triangles,
+    Strip,
+    Fan,
+}
+
+/// A texture's address, format, width, height and levels.
+type TexKey = (u32, u32, u32, u32, u32);
+
+/// The GPU's command processor and the vertex shader unit's memories.
+pub struct Gpu {
+    pub regs: Regs,
+    code: Vec<u32>,
+    descs: Vec<u32>,
+    code_hash: Option<u64>,
+    /// c0..c95 as f32 bits of f24 values, x y z w.
+    floats: [[u32; 4]; 96],
+    float_words: Vec<u32>,
+    /// Fixed attributes 0..11 as f32 bits.
+    fixed: [[u32; 4]; 12],
+    fixed_words: Vec<u32>,
+    immediate: Vec<[[u32; 4]; 16]>,
+    immediate_attrs: Vec<[u32; 4]>,
+    vs_cache: HashMap<u64, Result<std::rc::Rc<Vec<u32>>, String>>,
+    fs_cache: HashMap<u64, Result<std::rc::Rc<Vec<u32>>, String>>,
+    tex_cache: HashMap<TexKey, (u64, Texture)>,
+    /// Draws built so far.
+    pub draws: u64,
+}
+
+impl Default for Gpu {
+    fn default() -> Gpu {
+        Gpu {
+            regs: Regs::default(),
+            code: vec![0; 512],
+            descs: vec![0; 128],
+            code_hash: None,
+            floats: [[0; 4]; 96],
+            float_words: Vec::new(),
+            fixed: [[0; 4]; 12],
+            fixed_words: Vec::new(),
+            immediate: Vec::new(),
+            immediate_attrs: Vec::new(),
+            vs_cache: HashMap::new(),
+            fs_cache: HashMap::new(),
+            tex_cache: HashMap::new(),
+            draws: 0,
+        }
+    }
+}
+
+/// 64-bit FNV-1a.
+pub fn fnv(words: impl IntoIterator<Item = u32>, mut h: u64) -> u64 {
+    for w in words {
+        for b in w.to_le_bytes() {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    h
+}
+
+const FNV_START: u64 = 0xcbf2_9ce4_8422_2325;
+
+fn fnv_bytes(bytes: &[u8], mut h: u64) -> u64 {
+    for &b in bytes {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+/// Four f24 values packed in three words (w highest, x lowest), as the
+/// float uniform and fixed attribute registers take them, as f32 bits
+/// x, y, z, w.
+pub fn unpack_f24x4(w: [u32; 3]) -> [u32; 4] {
+    let x = w[2] & 0xff_ffff;
+    let y = (w[2] >> 24) | (w[1] & 0xffff) << 8;
+    let z = (w[1] >> 16) | (w[0] & 0xff) << 16;
+    let ww = w[0] >> 8;
+    [x, y, z, ww].map(crate::f24::to_f32)
+}
+
+/// An f32 rounded to the nearest f24, as f32 bits.
+fn f32_to_f24(bits: u32) -> u32 {
+    crate::f24::round(f64::from(f32::from_bits(bits)))
+}
+
+fn f24_value(r: u32) -> f32 {
+    f32::from_bits(crate::f24::to_f32(r & 0xff_ffff))
+}
+
+impl Gpu {
+    pub fn new() -> Gpu {
+        Gpu::default()
+    }
+
+    /// Runs a command list (3dbrew "Command Header": parameter, header
+    /// with id in bits 0-15, mask 16-19, extra parameters 20-27 and
+    /// consecutive writing in bit 31; each command padded to 8 bytes).
+    pub fn run(&mut self, words: &[u32], mem: &dyn Memory, sink: &mut dyn FnMut(Event<'_>)) {
+        let mut i = 0;
+        while i + 1 < words.len() {
+            let (p, h) = (words[i], words[i + 1]);
+            let r = (h & 0xffff) as u16;
+            let mask = h >> 16 & 15;
+            let extra = (h >> 20 & 255) as usize;
+            let seq = h >> 31 != 0;
+            self.write(r, p, mask, mem, sink);
+            for k in 0..extra {
+                let Some(&v) = words.get(i + 2 + k) else {
+                    break;
+                };
+                let rr = if seq { r.wrapping_add(1 + k as u16) } else { r };
+                self.write(rr, v, mask, mem, sink);
+            }
+            i += 2 + extra + (extra & 1);
+        }
+        self.flush_immediate(mem, sink);
+    }
+
+    /// One register write with its byte mask, and what it starts.
+    pub fn write(
+        &mut self,
+        r: u16,
+        value: u32,
+        mask: u32,
+        mem: &dyn Memory,
+        sink: &mut dyn FnMut(Event<'_>),
+    ) {
+        if usize::from(r) >= self.regs.words.len() {
+            return;
+        }
+        let in_immediate = (id::FIXEDATTRIB_DATA0..id::FIXEDATTRIB_DATA0 + 3).contains(&r);
+        if !in_immediate && !self.immediate.is_empty() {
+            self.flush_immediate(mem, sink);
+        }
+        self.regs.write(r, value, mask);
+        let v = self.regs.get(r);
+        match r {
+            id::DRAWARRAYS => self.draw(false, mem, sink),
+            id::DRAWELEMENTS => self.draw(true, mem, sink),
+            id::FRAMEBUFFER_FLUSH => sink(Event::Flush),
+            id::FIXEDATTRIB_INDEX => {
+                self.fixed_words.clear();
+                self.immediate_attrs.clear();
+            }
+            _ if in_immediate => self.fixed_word(v, mem, sink),
+            id::VSH_FLOATUNIFORM_INDEX => self.float_words.clear(),
+            _ if (id::VSH_FLOATUNIFORM_DATA..id::VSH_FLOATUNIFORM_DATA + 8).contains(&r) => {
+                self.float_word(v)
+            }
+            _ if (id::VSH_CODETRANSFER_DATA..id::VSH_CODETRANSFER_DATA + 8).contains(&r) => {
+                let i = self.regs.get(id::VSH_CODETRANSFER_INDEX);
+                if let Some(slot) = self.code.get_mut((i & 0xfff) as usize) {
+                    *slot = v;
+                }
+                self.regs.words[usize::from(id::VSH_CODETRANSFER_INDEX)] = i.wrapping_add(1);
+                self.code_hash = None;
+            }
+            _ if (id::VSH_OPDESCS_DATA..id::VSH_OPDESCS_DATA + 8).contains(&r) => {
+                let i = self.regs.get(id::VSH_OPDESCS_INDEX);
+                if let Some(slot) = self.descs.get_mut((i & 0xfff) as usize) {
+                    *slot = v;
+                }
+                self.regs.words[usize::from(id::VSH_OPDESCS_INDEX)] = i.wrapping_add(1);
+                self.code_hash = None;
+            }
+            _ => {}
+        }
+    }
+
+    fn float_word(&mut self, v: u32) {
+        self.float_words.push(v);
+        let ix = self.regs.get(id::VSH_FLOATUNIFORM_INDEX);
+        let f32_mode = ix >> 31 != 0;
+        let need = if f32_mode { 4 } else { 3 };
+        if self.float_words.len() < need {
+            return;
+        }
+        let w = std::mem::take(&mut self.float_words);
+        let value = if f32_mode {
+            [w[3], w[2], w[1], w[0]].map(f32_to_f24)
+        } else {
+            unpack_f24x4([w[0], w[1], w[2]])
+        };
+        let n = (ix & 0xff) as usize;
+        if let Some(slot) = self.floats.get_mut(n) {
+            *slot = value;
+        }
+        self.regs.words[usize::from(id::VSH_FLOATUNIFORM_INDEX)] = ix & !0xff | (ix + 1) & 0xff;
+    }
+
+    fn attribute_count(&self) -> usize {
+        (self.regs.get(id::ATTRIBBUFFERS_FORMAT_HIGH) >> 28) as usize + 1
+    }
+
+    fn fixed_word(&mut self, v: u32, _mem: &dyn Memory, _sink: &mut dyn FnMut(Event<'_>)) {
+        self.fixed_words.push(v);
+        if self.fixed_words.len() < 3 {
+            return;
+        }
+        let w = std::mem::take(&mut self.fixed_words);
+        let value = unpack_f24x4([w[0], w[1], w[2]]);
+        let ix = self.regs.get(id::FIXEDATTRIB_INDEX) & 0xf;
+        if ix < 12 {
+            self.fixed[ix as usize] = value;
+            return;
+        }
+        self.immediate_attrs.push(value);
+        if self.immediate_attrs.len() >= self.attribute_count() {
+            let mut vtx = [[0, 0, 0, crate::f24::ONE]; 16];
+            let perm = self.permutation();
+            for (k, a) in std::mem::take(&mut self.immediate_attrs)
+                .into_iter()
+                .enumerate()
+            {
+                vtx[perm[k] as usize] = a;
+            }
+            self.immediate.push(vtx);
+        }
+    }
+
+    fn permutation(&self) -> [u8; 16] {
+        let lo = self.regs.get(id::VSH_ATTRIBUTES_PERMUTATION_LOW);
+        let hi = self.regs.get(id::VSH_ATTRIBUTES_PERMUTATION_HIGH);
+        let w = u64::from(lo) | u64::from(hi) << 32;
+        std::array::from_fn(|k| (w >> (4 * k) & 15) as u8)
+    }
+
+    fn flush_immediate(&mut self, mem: &dyn Memory, sink: &mut dyn FnMut(Event<'_>)) {
+        if self.immediate.is_empty() {
+            return;
+        }
+        let vtx = std::mem::take(&mut self.immediate);
+        let verts: Vec<[[u32; 4]; 16]> = vtx;
+        let order: Vec<u32> = (0..verts.len() as u32).collect();
+        self.build(&order, &|i| verts[i as usize], mem, sink);
+    }
+
+    /// `GPUREG_PRIMITIVE_CONFIG` bits 8-9. Mode 3 (the geometry shader's
+    /// primitive) without a geometry shader assembles a triangle list:
+    /// citro3d's `C3D_DrawElements` draws indexed triangle lists in it
+    /// (assumed from that use; 3dbrew names the mode only).
+    fn topology(&self) -> Topology {
+        match self.regs.get(id::PRIMITIVE_CONFIG) >> 8 & 3 {
+            0 => Topology::Triangles,
+            1 => Topology::Strip,
+            2 => Topology::Fan,
+            _ => Topology::Triangles,
+        }
+    }
+
+    fn draw(&mut self, indexed: bool, mem: &dyn Memory, sink: &mut dyn FnMut(Event<'_>)) {
+        let count = self.regs.get(id::NUMVERTICES);
+        let base = self.regs.get(id::ATTRIBBUFFERS_LOC) << 3;
+        let order: Vec<u32> = if indexed {
+            let cfg = self.regs.get(id::INDEXBUFFER_CONFIG);
+            let wide = cfg >> 31 != 0;
+            let at = base.wrapping_add(cfg & 0x0fff_ffff);
+            let len = count * if wide { 2 } else { 1 };
+            let Some(b) = mem.read(at, len) else {
+                sink(Event::Stop(format!(
+                    "the index buffer at 0x{at:08x} ({len} bytes) is not mapped"
+                )));
+                return;
+            };
+            if wide {
+                b.as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|&c| u32::from(u16::from_le_bytes(c)))
+                    .collect()
+            } else {
+                b.iter().map(|&x| u32::from(x)).collect()
+            }
+        } else {
+            let first = self.regs.get(id::VERTEX_OFFSET);
+            (0..count).map(|k| first.wrapping_add(k)).collect()
+        };
+        let loaders = match self.loaders(base, mem) {
+            Ok(l) => l,
+            Err(e) => {
+                sink(Event::Stop(e));
+                return;
+            }
+        };
+        let fetch = |i: u32| loaders.vertex(i);
+        self.build(&order, &fetch, mem, sink);
+    }
+
+    fn loaders<'m>(&self, base: u32, mem: &'m dyn Memory) -> Result<Loaders<'m>, String> {
+        let lo = self.regs.get(id::ATTRIBBUFFERS_FORMAT_LOW);
+        let hi = self.regs.get(id::ATTRIBBUFFERS_FORMAT_HIGH);
+        let fmt = u64::from(lo) | u64::from(hi & 0xffff) << 32;
+        let fixed_mask = hi >> 16 & 0xfff;
+        let n = self.attribute_count().min(12);
+        let mut attrs = [AttrSrc::Fixed([0, 0, 0, crate::f24::ONE]); 12];
+        for (k, a) in attrs.iter_mut().enumerate().take(n) {
+            if fixed_mask >> k & 1 != 0 {
+                *a = AttrSrc::Fixed(self.fixed[k]);
+            }
+        }
+        let mut buffers = Vec::new();
+        for j in 0..12u16 {
+            let r = id::ATTRIBBUFFER0_OFFSET + 3 * j;
+            let off = self.regs.get(r) & 0x0fff_ffff;
+            let c1 = self.regs.get(r + 1);
+            let c2 = self.regs.get(r + 2);
+            let comps = (c2 >> 28) as usize;
+            if comps == 0 {
+                continue;
+            }
+            let stride = c2 >> 16 & 0xff;
+            let list = u64::from(c1) | u64::from(c2 & 0xffff) << 32;
+            let mut at = 0u32;
+            for e in 0..comps.min(12) {
+                let a = (list >> (4 * e) & 15) as usize;
+                if a >= 12 {
+                    at += 4 * (a as u32 - 11);
+                    continue;
+                }
+                let f = (fmt >> (4 * a) & 15) as u32;
+                let size = [1, 1, 2, 4][(f & 3) as usize];
+                at = at.next_multiple_of(size);
+                let count = (f >> 2) + 1;
+                if a < n && fixed_mask >> a & 1 == 0 {
+                    attrs[a] = AttrSrc::Buffer {
+                        buffer: buffers.len(),
+                        offset: at,
+                        kind: f & 3,
+                        count,
+                    };
+                }
+                at += size * count;
+            }
+            buffers.push((base.wrapping_add(off), stride));
+        }
+        Ok(Loaders {
+            mem,
+            attrs,
+            n,
+            buffers,
+            perm: self.permutation(),
+        })
+    }
+
+    fn vs(&mut self) -> (u64, Result<std::rc::Rc<Vec<u32>>, String>) {
+        let entry = self.regs.get(id::VSH_ENTRYPOINT) & 0xffff;
+        let outputs = self.outputs();
+        let code_hash = *self
+            .code_hash
+            .get_or_insert_with(|| fnv(self.code.iter().chain(&self.descs).copied(), FNV_START));
+        let mut words = vec![entry];
+        for o in &outputs {
+            words.extend([
+                u32::from(o.semantic.raw()),
+                u32::from(o.reg),
+                u32::from(o.mask),
+            ]);
+        }
+        let key = fnv(words, code_hash);
+        let r = self
+            .vs_cache
+            .entry(key)
+            .or_insert_with(|| {
+                let p = Program::new(self.code.clone(), self.descs.clone());
+                let o = Options {
+                    kat: false,
+                    stage: Stage::Vertex,
+                    main: entry,
+                    outputs,
+                    input_mask: 0,
+                    max_steps: 1 << 16,
+                };
+                translate::translate(&p, &o)
+                    .map(std::rc::Rc::new)
+                    .map_err(|e| format!("vertex shader: {e}"))
+            })
+            .clone();
+        (key, r)
+    }
+
+    /// The output map registers as the translator's output table: one
+    /// entry per component, ordered by semantic and component, with an
+    /// empty entry for each fragment input no register feeds.
+    fn outputs(&self) -> Vec<Output> {
+        let mask = self.regs.get(id::VSH_OUTMAP_MASK) & 0xffff;
+        let total = (self.regs.get(id::SH_OUTMAP_TOTAL) & 7) as usize;
+        let mut regs = (0..16u16).filter(|r| mask >> r & 1 != 0);
+        let mut comps: Vec<(u16, u8, u16, u8)> = Vec::new();
+        for n in 0..total.min(7) {
+            let Some(reg) = regs.next() else { break };
+            let w = self.regs.get(id::SH_OUTMAP_O0 + n as u16);
+            for c in 0..4u8 {
+                let s = (w >> (8 * c) & 0x1f) as u16;
+                let (sem, k) = match s {
+                    0..=3 => (0, s),
+                    4..=7 => (1, s - 4),
+                    8..=11 => (2, s - 8),
+                    12 | 13 => (3, s - 12),
+                    14 | 15 => (5, s - 14),
+                    16 => (4, 0),
+                    18..=20 => (8, s - 18),
+                    22 | 23 => (6, s - 22),
+                    _ => continue,
+                };
+                comps.push((sem, c, reg, k as u8));
+            }
+        }
+        comps.sort_by_key(|&(sem, _, _, k)| (sem, k));
+        let mut out: Vec<Output> = comps
+            .iter()
+            .map(|&(sem, c, reg, _)| Output {
+                semantic: Semantic::from_raw(sem),
+                reg,
+                mask: 1 << c,
+            })
+            .collect();
+        for sem in [1u16, 2, 3, 5, 6, 8] {
+            if !comps.iter().any(|c| c.0 == sem) {
+                out.push(Output {
+                    semantic: Semantic::from_raw(sem),
+                    reg: 0,
+                    mask: 0,
+                });
+            }
+        }
+        out
+    }
+
+    fn uniforms(&self) -> Vec<u32> {
+        let mut u = vec![0u32; 4 * UNIFORM_LEN as usize];
+        for (n, c) in self.floats.iter().enumerate() {
+            u[4 * n..4 * n + 4].copy_from_slice(c);
+        }
+        for k in 0..4 {
+            let v = self.regs.get(id::VSH_INTUNIFORM_I0 + k as u16);
+            for c in 0..4 {
+                u[4 * (96 + k) + c] = v >> (8 * c) & 0xff;
+            }
+        }
+        u[4 * 100] = self.regs.get(id::VSH_BOOLUNIFORM) & 0xffff;
+        let d = 4 * UNIFORM_DEPTH as usize;
+        u[d] = f24_value(self.regs.get(id::DEPTHMAP_SCALE)).to_bits();
+        u[d + 1] = f24_value(self.regs.get(id::DEPTHMAP_OFFSET)).to_bits();
+        u[d + 2] = u32::from(self.regs.get(id::DEPTHMAP_ENABLE) & 1 == 0);
+        u
+    }
+
+    fn fs(&mut self, cfg: &frag::Config) -> (u64, Result<std::rc::Rc<Vec<u32>>, String>) {
+        let key = cfg.key();
+        let r = self
+            .fs_cache
+            .entry(key)
+            .or_insert_with(|| {
+                frag::shader(cfg)
+                    .map(std::rc::Rc::new)
+                    .map_err(|e| format!("fragment stage: {}", e.0))
+            })
+            .clone();
+        (key, r)
+    }
+
+    fn texture(
+        &mut self,
+        unit: &crate::regs::TexUnit,
+        mem: &dyn Memory,
+    ) -> Result<Texture, String> {
+        if unit.kind != 0 {
+            return Err(format!(
+                "texture unit 0 type {} (only 2D is drawn)",
+                unit.kind
+            ));
+        }
+        let fmt = texture::Format::from_raw(u32::from(unit.format))
+            .ok_or_else(|| format!("texture format {}", unit.format))?;
+        let (w, h) = (u32::from(unit.width), u32::from(unit.height));
+        if w < 8 || h < 8 || w % 8 != 0 || h % 8 != 0 {
+            return Err(format!("texture size {w}x{h}"));
+        }
+        let addr = unit.addr[0] << 3;
+        let mut levels = 1 + u32::from(unit.max_level);
+        while levels > 1 && ((w >> (levels - 1)) < 8 || (h >> (levels - 1)) < 8) {
+            levels -= 1;
+        }
+        let total: usize = (0..levels).map(|l| fmt.size(w >> l, h >> l)).sum();
+        let bytes = mem
+            .read(addr, total as u32)
+            .ok_or_else(|| format!("texture at 0x{addr:08x} ({total} bytes) is not mapped"))?;
+        let hash = fnv_bytes(bytes, FNV_START);
+        let key = (addr, fmt.raw(), w, h, levels);
+        let mut t = match self.tex_cache.get(&key) {
+            Some((hsh, t)) if *hsh == hash => t.clone(),
+            _ => {
+                let mut rgba = Vec::new();
+                let mut at = 0;
+                for l in 0..levels {
+                    let (lw, lh) = (w >> l, h >> l);
+                    let n = fmt.size(lw, lh);
+                    let img = texture::decode(fmt, lw, lh, &bytes[at..at + n])
+                        .map_err(|e| format!("texture: {e}"))?;
+                    rgba.extend(img);
+                    at += n;
+                }
+                let id = fnv([addr, fmt.raw(), w, h, levels], hash);
+                let t = Texture {
+                    id,
+                    width: w,
+                    height: h,
+                    levels,
+                    rgba,
+                    wrap_s: 0,
+                    wrap_t: 0,
+                    mag_linear: false,
+                    min_linear: false,
+                    mip_linear: false,
+                    border: [0; 4],
+                };
+                if self.tex_cache.len() > 256 {
+                    self.tex_cache.clear();
+                }
+                self.tex_cache.insert(key, (hash, t.clone()));
+                t
+            }
+        };
+        t.wrap_s = unit.wrap_s & 3;
+        t.wrap_t = unit.wrap_t & 3;
+        t.mag_linear = unit.mag_linear;
+        t.min_linear = unit.min_linear;
+        t.mip_linear = unit.mip_linear;
+        t.border = unit.border;
+        Ok(t)
+    }
+
+    fn target(&self) -> Target {
+        let r = &self.regs;
+        let dim = r.get(crate::regs::id::FRAMEBUFFER_DIM);
+        Target {
+            color: (r.get(crate::regs::id::COLORBUFFER_LOC) & 0x0fff_ffff) << 3,
+            depth: (r.get(crate::regs::id::DEPTHBUFFER_LOC) & 0x0fff_ffff) << 3,
+            width: dim & 0x7ff,
+            height: (dim >> 12 & 0x3ff) + 1,
+            color_format: r.get(crate::regs::id::COLORBUFFER_FORMAT) >> 16 & 7,
+            depth_format: r.get(crate::regs::id::DEPTHBUFFER_FORMAT) & 3,
+        }
+    }
+
+    fn build(
+        &mut self,
+        order: &[u32],
+        fetch: &dyn Fn(u32) -> [[u32; 4]; 16],
+        mem: &dyn Memory,
+        sink: &mut dyn FnMut(Event<'_>),
+    ) {
+        if self.regs.get(id::GEOSTAGE_CONFIG) & 3 == 2 {
+            sink(Event::Stop("geometry shaders are not drawn yet".into()));
+            return;
+        }
+        let tris = expand(self.topology(), order);
+        if tris.is_empty() {
+            return;
+        }
+        let (vs_key, vs) = match self.vs() {
+            (k, Ok(v)) => (k, v),
+            (_, Err(e)) => {
+                sink(Event::Stop(e));
+                return;
+            }
+        };
+        let fstate = self.regs.frag();
+        let cfg = frag::Config::of(&fstate);
+        let (fs_key, fs) = match self.fs(&cfg) {
+            (k, Ok(v)) => (k, v),
+            (_, Err(e)) => {
+                sink(Event::Stop(e));
+                return;
+            }
+        };
+        let vk = match merger::vulkan(&Merger::of(&self.regs), false) {
+            Ok(v) => v,
+            Err(e) => {
+                sink(Event::Stop(format!("output merger: {}", e.0)));
+                return;
+            }
+        };
+        let mut textures: [Option<Texture>; 3] = [None, None, None];
+        for (n, slot) in textures.iter_mut().enumerate() {
+            if !cfg.tex_enabled[n] {
+                continue;
+            }
+            match self.texture(&fstate.tex[n], mem) {
+                Ok(t) => *slot = Some(t),
+                Err(e) => {
+                    sink(Event::Stop(format!("texture unit {n}: {e}")));
+                    return;
+                }
+            }
+        }
+        let mut cache: HashMap<u32, [[u32; 4]; 16]> = HashMap::new();
+        let mut vertices = Vec::with_capacity(tris.len() * VERTEX_FLOATS);
+        for &i in &tris {
+            let v = *cache.entry(i).or_insert_with(|| fetch(i));
+            for c in v.iter().flatten() {
+                vertices.push(f32::from_bits(*c));
+            }
+        }
+        let target = self.target();
+        let vx = self.regs.get(id::VIEWPORT_XY);
+        let viewport = [
+            f32::from((vx & 0x3ff) as i16 - if vx & 0x200 != 0 { 0x400 } else { 0 }),
+            f32::from((vx >> 16 & 0x3ff) as i16 - if vx & 0x200_0000 != 0 { 0x400 } else { 0 }),
+            2.0 * f24_value(self.regs.get(id::VIEWPORT_WIDTH)),
+            2.0 * f24_value(self.regs.get(id::VIEWPORT_HEIGHT)),
+        ];
+        let scissor = match self.regs.get(id::SCISSORTEST_MODE) & 3 {
+            3 => {
+                let p = self.regs.get(id::SCISSORTEST_POS);
+                let d = self.regs.get(id::SCISSORTEST_DIM);
+                [
+                    p & 0x3ff,
+                    p >> 16 & 0x3ff,
+                    (d & 0x3ff) + 1,
+                    (d >> 16 & 0x3ff) + 1,
+                ]
+            }
+            _ => [0, 0, target.width, target.height],
+        };
+        let draw = Draw {
+            vs_key,
+            vs,
+            fs_key,
+            fs,
+            vertices,
+            uniforms: self.uniforms(),
+            frag_data: frag::data(&fstate),
+            textures,
+            vk,
+            viewport,
+            scissor,
+            cull: (self.regs.get(id::FACECULLING_CONFIG) & 3) as u8,
+            target,
+        };
+        self.draws += 1;
+        sink(Event::Draw(&draw));
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum AttrSrc {
+    Fixed([u32; 4]),
+    Buffer {
+        buffer: usize,
+        offset: u32,
+        kind: u32,
+        count: u32,
+    },
+}
+
+struct Loaders<'m> {
+    mem: &'m dyn Memory,
+    attrs: [AttrSrc; 12],
+    n: usize,
+    buffers: Vec<(u32, u32)>,
+    perm: [u8; 16],
+}
+
+impl Loaders<'_> {
+    /// Vertex `i` as `v0..v15` (f32 bits); missing components read
+    /// (0, 0, 0, 1), unmapped memory reads zero.
+    fn vertex(&self, i: u32) -> [[u32; 4]; 16] {
+        let mut out = [[0, 0, 0, crate::f24::ONE]; 16];
+        for (a, src) in self.attrs.iter().enumerate().take(self.n) {
+            let v = match *src {
+                AttrSrc::Fixed(v) => v,
+                AttrSrc::Buffer {
+                    buffer,
+                    offset,
+                    kind,
+                    count,
+                } => {
+                    let (base, stride) = self.buffers[buffer];
+                    let size = [1u32, 1, 2, 4][kind as usize];
+                    let at = base
+                        .wrapping_add(i.wrapping_mul(stride))
+                        .wrapping_add(offset);
+                    let mut v = [0, 0, 0, 1.0f32.to_bits()];
+                    if let Some(b) = self.mem.read(at, size * count) {
+                        for (c, slot) in v.iter_mut().enumerate().take(count as usize) {
+                            let e = &b[c * size as usize..];
+                            let f = match kind {
+                                0 => f32::from(e[0] as i8),
+                                1 => f32::from(e[0]),
+                                2 => f32::from(i16::from_le_bytes([e[0], e[1]])),
+                                _ => f32::from_le_bytes([e[0], e[1], e[2], e[3]]),
+                            };
+                            *slot = f.to_bits();
+                        }
+                    } else {
+                        v = [0; 4];
+                    }
+                    v
+                }
+            };
+            out[usize::from(self.perm[a])] = v;
+        }
+        out
+    }
+}
+
+/// The vertex order of a triangle list drawing `order` as `topo`.
+fn expand(topo: Topology, order: &[u32]) -> Vec<u32> {
+    let mut out = Vec::new();
+    match topo {
+        Topology::Triangles => {
+            for t in order.as_chunks::<3>().0 {
+                out.extend_from_slice(t);
+            }
+        }
+        Topology::Strip => {
+            for k in 2..order.len() {
+                if k % 2 == 0 {
+                    out.extend([order[k - 2], order[k - 1], order[k]]);
+                } else {
+                    out.extend([order[k - 1], order[k - 2], order[k]]);
+                }
+            }
+        }
+        Topology::Fan => {
+            for k in 2..order.len() {
+                out.extend([order[0], order[k - 1], order[k]]);
+            }
+        }
+    }
+    out
+}

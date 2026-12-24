@@ -11,6 +11,7 @@
 //! pages, picasso's sources and manual (MIT) and libctru's `shbin.h`
 //! (zlib). See README.md for the arithmetic rules and the gaps.
 
+pub mod cmd;
 pub mod decode;
 pub mod disasm;
 pub mod f24;

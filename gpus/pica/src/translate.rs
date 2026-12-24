@@ -95,13 +95,23 @@ pub const KAT_UNIFORMS: u32 = 16;
 pub const KAT_OUTPUTS: u32 = 128;
 pub const KAT_TEMPS: u32 = 144;
 pub const KAT_STATE: u32 = 160;
-/// The vertex form's uniforms: set 0, this binding, a block of 101
-/// `uvec4`: c0..c95, i0..i3, then the b bits in `.x`.
-pub const UNIFORM_BINDING: u32 = 0;
+/// The vertex form's uniforms: set 0, this binding, a block of
+/// [`UNIFORM_LEN`] `uvec4`: c0..c95, i0..i3, the b bits in `.x`, then
+/// [`UNIFORM_DEPTH`]. The binding is not the fragment form's data
+/// (`frag::DATA_BINDING`), so both stages share one descriptor set.
+pub const UNIFORM_BINDING: u32 = 6;
 /// Uniform element offsets inside the uniform array.
 const U_INT: u32 = 96;
 const U_BOOL: u32 = 100;
-const U_LEN: u32 = 101;
+/// The depth map: (`GPUREG_DEPTHMAP_SCALE`, `GPUREG_DEPTHMAP_OFFSET` as f32
+/// bits, 1 for W buffering (`GPUREG_DEPTHMAP_ENABLE` clear), 0). The
+/// vertex form writes `Position.z` so that Vulkan's `z / w` is the
+/// PICA200's window depth: `scale z + offset w`, or with W buffering
+/// `(scale z + offset) w`; clipping to `0 <= z <= w` is then the
+/// PICA200's `0 <= depth <= 1`.
+pub const UNIFORM_DEPTH: u32 = 101;
+pub const UNIFORM_LEN: u32 = 102;
+const U_LEN: u32 = UNIFORM_LEN;
 /// The vertex form's output locations: a semantic's raw type (1..8),
 /// dummy outputs `DUMMY_LOCATION + register`.
 pub const DUMMY_LOCATION: u32 = 16;
@@ -1416,7 +1426,33 @@ fn outputs(t: &mut Tx<'_>) -> Result<(), Error> {
         }
         vars.insert(key, (v, next));
     }
+    if let Some(&(pos, _)) = vars.get(&(true, 0)) {
+        depth_map(t, pos);
+    }
     Ok(())
+}
+
+/// Rewrites `Position.z` by the depth map in [`UNIFORM_DEPTH`].
+fn depth_map(t: &mut Tx<'_>, pos: u32) {
+    let pf = t.m.t_ptr(STORAGE_OUTPUT, t.f32t);
+    let c2 = t.cu(2);
+    let c3 = t.cu(3);
+    let pz = t.m.emit(op::ACCESS_CHAIN, pf, &[pos, c2]);
+    let pw = t.m.emit(op::ACCESS_CHAIN, pf, &[pos, c3]);
+    let z = t.m.emit(op::LOAD, t.f32t, &[pz]);
+    let w = t.m.emit(op::LOAD, t.f32t, &[pw]);
+    let sb = t.uniform_k(UNIFORM_DEPTH, 0);
+    let ob = t.uniform_k(UNIFORM_DEPTH, 1);
+    let wb = t.uniform_k(UNIFORM_DEPTH, 2);
+    let (s, o) = (t.f(sb), t.f(ob));
+    let wbuf = t.bk(op::I_NOT_EQUAL, wb, 0);
+    let one = t.m.c_f32(1.0f32.to_bits());
+    let k = t.m.emit(op::SELECT, t.f32t, &[wbuf, w, one]);
+    let zs = t.fop(op::F_MUL, z, s);
+    let a = t.fop(op::F_MUL, zs, k);
+    let ow = t.fop(op::F_MUL, o, w);
+    let r = t.fop(op::F_ADD, a, ow);
+    t.m.emit_void(op::STORE, &[pz, r]);
 }
 
 fn finish(mut t: Tx<'_>, splice_at: usize) -> Vec<u32> {
