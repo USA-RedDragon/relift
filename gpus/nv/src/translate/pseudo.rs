@@ -704,8 +704,8 @@ fn video_ext(c: &mut Ctx, v: u32, sel: u32) -> Res<u32> {
 /// Maxwell's `VMAD.SEL Rd, A, B, C, asel, bsel, mode` (no SM86 form): Ryujinx's `Vmad`. A and B are extended from
 /// their selects (see [`video_ext`]) and multiplied to 64 bits, each operand signed by its select; `mode` bits 0
 /// and 1 are the AvgMode (1 negates C, 2 the product, 3 adds one), bits 2 and 3 the right shift (1 by 7, 2 by
-/// 15) of the 64-bit sum and bit 4 the saturation of it to 32 bits, signed where either select is the signed
-/// word or a negation is applied. C is added to the product as an unsigned word, as Ryujinx adds it.
+/// 15) of the 64-bit sum, bit 4 the saturation of it to 32 bits and bit 5 whether the shift and saturation are
+/// signed (Ryujinx's `resSigned`). C is added to the product as an unsigned word, as Ryujinx adds it.
 pub const VIDEO_SEL: &str = "SEL";
 
 fn vmad(c: &mut Ctx, i: &Inst) -> Res<()> {
@@ -718,7 +718,7 @@ fn vmad(c: &mut Ctx, i: &Inst) -> Res<()> {
         _ => bad("VMAD.SEL field"),
     };
     let (asel, bsel, mode) = (k(&i.ops[4])?, k(&i.ops[5])?, k(&i.ops[6])?);
-    let (avg, scale, sat) = (mode & 3, (mode >> 2) & 3, mode & 16 != 0);
+    let (avg, scale, sat, signed) = (mode & 3, (mode >> 2) & 3, mode & 16 != 0, mode & 32 != 0);
     let a0 = c.usrc(&i.ops[1])?;
     let b0 = c.usrc(&i.ops[2])?;
     let cv = c.usrc(&i.ops[3])?;
@@ -753,7 +753,6 @@ fn vmad(c: &mut Ctx, i: &Inst) -> Res<()> {
         let (l, h, _) = c.add64((lo, hi), (one, zero), None);
         (lo, hi) = (l, h);
     }
-    let signed = asel == 14 || bsel == 14 || avg == 1 || avg == 2;
     let shift = match scale {
         0 => 0,
         1 => 7,
@@ -793,11 +792,14 @@ fn vmad(c: &mut Ctx, i: &Inst) -> Res<()> {
 
 /// Maxwell's `VSETP.cmp.bop Pd, Pq, A, B, Pc, asel, bsel` (no SM86 form): Ryujinx's `Vsetp`. A and B are extended
 /// from their selects (see [`video_ext`]) and compared, signed where both are signed or where their signs differ
-/// and neither is a word (both then fit a signed word); `Pd` is the comparison and `Pq` its negation, each
-/// combined with `Pc` by `bop`. Different signs with a word operand stop in the lowering.
+/// and neither is a word (both then fit a signed word); with a word of the other sign the operands compare at 33
+/// bits, as PTX's scalar video instructions extend them: a negative signed operand is below every unsigned one,
+/// otherwise the unsigned comparison holds. `Pd` is the comparison and `Pq` its negation, each combined with `Pc`
+/// by `bop`.
 pub const VSETP: &str = "VSETP";
 
 fn vsetp(c: &mut Ctx, i: &Inst) -> Res<()> {
+    use crate::spirv::op;
     let [cmp, bop] = i.mods.as_slice() else {
         return bad("VSETP form");
     };
@@ -810,14 +812,30 @@ fn vsetp(c: &mut Ctx, i: &Inst) -> Res<()> {
     };
     let (asel, bsel) = (k(&i.ops[5])?, k(&i.ops[6])?);
     let (sa, sb) = (asel & 8 != 0, bsel & 8 != 0);
-    if sa != sb && (asel & 7 == 6 || bsel & 7 == 6) {
-        return bad("VSETP of a signed and an unsigned operand with a word");
-    }
     let a0 = c.usrc(&i.ops[2])?;
     let b0 = c.usrc(&i.ops[3])?;
     let a = video_ext(c, a0, asel)?;
     let b = video_ext(c, b0, bsel)?;
-    let r = super::int::icmp(c, cmp, sa || sb, a, b)?;
+    let u = super::int::icmp(c, cmp, sa || sb, a, b)?;
+    let r = if sa != sb && (asel & 7 == 6 || bsel & 7 == 6) && !matches!(*cmp, "F" | "T") {
+        let u = super::int::icmp(c, cmp, false, a, b)?;
+        let s = if sa { a } else { b };
+        let zero = c.kc(0);
+        let negative = c.icmp_op(op::S_LESS_THAN, s, zero);
+        let below = matches!(
+            (*cmp, sa),
+            ("LT" | "LE" | "NE", true) | ("GT" | "GE" | "NE", false)
+        );
+        let k = c.m.c_bool(below);
+        let t = c.boolt();
+        c.m.emit(op::SELECT, t, &[negative, k, u])
+    } else {
+        u
+    };
+    vsetp_combine(c, i, bop, r)
+}
+
+fn vsetp_combine(c: &mut Ctx, i: &Inst, bop: &str, r: u32) -> Res<()> {
     let pc = c.pred_operand(&i.ops[4])?;
     let nr = c.not_if(r, true);
     let p = c.bool_op(bop, r, pc)?;

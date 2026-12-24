@@ -83,7 +83,7 @@ pub fn row(op: Op, src: Src) -> Row {
         },
         (Op::Vmad, _) => Row::Pseudo {
             name: "VMAD, VMAD.SEL",
-            evidence: "PTX scalar video operations: U32 whole-register accumulation adds C to the low word of the product. Every other form is Ryujinx's Vmad: the selected byte, half or word of A and B (B the register or Imm16, sign-extended where its select is signed; envydis reads the same selects, signs, shr7/shr15, .SAT and .CC) multiplied to 64 bits by their signs, the product negated (NegA) or C negated (NegB), C added as an unsigned word, one added (.PO), shifted right by 7 or 15 and saturated, signed where a select is the signed word or a negation applies. .CC, the reserved scale and an immediate B with .SAT or a scale stop (sm86 maxwell known answers)",
+            evidence: "PTX scalar video operations: U32 whole-register accumulation adds C to the low word of the product. Every other form is Ryujinx's Vmad: the selected byte, half or word of A and B (B the register or Imm16, sign-extended where its select is signed; envydis reads the same selects, signs, shr7/shr15, .SAT and .CC) multiplied to 64 bits by their signs, the product negated (NegA) or C negated (NegB), C added as an unsigned word, one added (.PO), shifted right by 7 or 15 and saturated, signed (Ryujinx's resSigned) where A's or B's encoded select field is the signed word or a negation applies. .CC (no source defines its flags; Ryujinx leaves them unset) and the fourth scale (envydis decodes none) stop (sm86 maxwell known answers)",
         },
         (Op::Vadd | Op::Vset | Op::Vabsdiff | Op::Vshl | Op::Vshr, _) => Row::Pseudo {
             name: "VADD, VMAD, VSET, VABSDIFF, VSHL, VSHR",
@@ -96,7 +96,7 @@ pub fn row(op: Op, src: Src) -> Row {
         (Op::Vsetp, _) => Row::Split {
             to: "ISETP",
             pseudo: "VSETP",
-            evidence: "Maxwell Vsetp with matching whole-word register inputs compares as ISETP and combines both the result and its inverse with the source predicate. Other forms are Ryujinx's Vsetp: the selected byte, half or word of A and B (B the register or Imm16, sign-extended where its select is signed; envydis's U16_20 and S16_20 by bit 49) compared, signed where either is signed (operands of different signs both fit a signed word), combined with the source predicate. Different signs with a word operand stop: Ryujinx gives false there (sm86 maxwell known answers).",
+            evidence: "Maxwell Vsetp with matching whole-word register inputs compares as ISETP and combines both the result and its inverse with the source predicate. Other forms are Ryujinx's Vsetp: the selected byte, half or word of A and B (B the register or Imm16, sign-extended where its select is signed; envydis's U16_20 and S16_20 by bit 49) compared, signed where either is signed (operands of different signs both fit a signed word), combined with the source predicate. With different signs and a word operand both compare at 33 bits as PTX's scalar video instructions extend them, where Ryujinx gives false (its TODO) (sm86 maxwell known answers).",
         },
         (Op::Txd | Op::TxdB, _) => Row::Exact {
             to: "TXD",
@@ -178,10 +178,9 @@ pub fn row(op: Op, src: Src) -> Row {
                        carry flag is the predicate pseudo::CC_C: .CC writes it as IADD3's \
                        carry out, .X reads it as IADD3.X's carry in. A negated operand (AvgMode \
                        NegA, NegB) is IADD3's negated operand (Ryujinx negates it before the \
-                       add); with a carry it stops (the carries differ at -0), unless the \
-                       write is .CC alone and every reader of the condition code reads only \
-                       its zero and sign flags (ISETP.X EQ or NE, the zero and sign tests), \
-                       where it is IADD3.CCF of the negated operand; .PO stops \
+                       add); with .CC it is IADD3.CCF of the negated operand, whose flags are \
+                       Ryujinx's from the negated value (the carry of a + -0 is 0, \
+                       IADD3's of a + ~0 + 1 would be 1); .PO stops \
                        (Ryujinx does not add the one) and .SAT. In a program that reads the \
                        zero, sign or overflow flag, .CC is the pseudo-instruction IADD3.CCF, \
                        which sets all four flags as Ryujinx's SetIaddFlags does (carry d < a, \

@@ -4777,7 +4777,13 @@ fn video_ext(v: u32, sel: u64) -> i64 {
 /// Ryujinx's `Vmad`: the extended parts multiplied to 64 bits, the product (AvgMode 2) or C (1) negated, C added
 /// as an unsigned word, one added (3), shifted right by 7 or 15 and saturated, signed where a select is the signed
 /// word or a negation applies.
-fn vmad_ref([a, b, c]: [u32; 3], asel: u64, bsel: u64, avg: u64, scale: u64, sat: bool) -> u32 {
+fn vmad_ref(
+    [a, b, c]: [u32; 3],
+    (asel, bsel, raw_bsel): (u64, u64, u64),
+    avg: u64,
+    scale: u64,
+    sat: bool,
+) -> u32 {
     let mut p = (i128::from(video_ext(a, asel)) * i128::from(video_ext(b, bsel))) as u64;
     if avg == 2 {
         p = p.wrapping_neg();
@@ -4787,7 +4793,7 @@ fn vmad_ref([a, b, c]: [u32; 3], asel: u64, bsel: u64, avg: u64, scale: u64, sat
     if avg == 3 {
         sum = sum.wrapping_add(1);
     }
-    let signed = asel == 14 || bsel == 14 || avg == 1 || avg == 2;
+    let signed = asel == 14 || raw_bsel == 14 || avg == 1 || avg == 2;
     let s = [0, 7, 15][scale as usize];
     let lo = (sum >> s) as u32;
     let hi = if signed {
@@ -4831,7 +4837,7 @@ fn maxwell_vmad_selects_signs_negates_scales_and_saturates() {
         );
         let m = module(&[ok(lower(&i))]);
         for r in &rows {
-            let want = vmad_ref([r[0], r[1], r[2]], asel, bsel, avg, scale, sat == 1);
+            let want = vmad_ref([r[0], r[1], r[2]], (asel, bsel, bsel), avg, scale, sat == 1);
             assert_eq!(
                 run(&m, *r),
                 want,
@@ -4854,8 +4860,25 @@ fn maxwell_vmad_selects_signs_negates_scales_and_saturates() {
             }
         }
     }
-    for (bsign, imm) in [(0u64, 0x8001u64), (8, 0x8001), (8, 0x7fff), (0, 0x201)] {
-        for avg in 0..4 {
+    for (bsign, imm) in [
+        (0u64, 0x8001u64),
+        (8, 0x8001),
+        (8, 0x7fff),
+        (0, 0x201),
+        (8, 0x0601),
+        (0, 0x0601),
+    ] {
+        let raw_bsel = bsign | ((imm >> 8) & 7);
+        for (avg, scale, sat) in [
+            (0u64, 0u64, 0u64),
+            (1, 0, 0),
+            (2, 0, 0),
+            (3, 0, 0),
+            (0, 1, 1),
+            (2, 2, 1),
+            (0, 2, 0),
+            (3, 1, 1),
+        ] {
             let i = maxwell(
                 Op::Vmad,
                 Src::None,
@@ -4867,6 +4890,8 @@ fn maxwell_vmad_selects_signs_negates_scales_and_saturates() {
                     ("SrcC", 6),
                     ("ASelect", 1),
                     ("AvgMode", avg),
+                    ("VideoScale", scale),
+                    ("Sat", sat),
                 ],
             );
             let m = module(&[ok(lower(&i))]);
@@ -4876,11 +4901,17 @@ fn maxwell_vmad_selects_signs_negates_scales_and_saturates() {
                 imm as u32
             };
             for r in &rows {
-                let want = vmad_ref([r[0], b, r[2]], 1, 6 | bsign, avg, 0, false);
+                let want = vmad_ref(
+                    [r[0], b, r[2]],
+                    (1, 6 | bsign, raw_bsel),
+                    avg,
+                    scale,
+                    sat == 1,
+                );
                 assert_eq!(
                     run(&m, *r),
                     want,
-                    "VMAD imm {imm:#x} sign {bsign} avg {avg} on {r:08x?}"
+                    "VMAD imm {imm:#x} sign {bsign} avg {avg} scale {scale} sat {sat} on {r:08x?}"
                 );
             }
         }
@@ -4888,7 +4919,8 @@ fn maxwell_vmad_selects_signs_negates_scales_and_saturates() {
 }
 
 /// Ryujinx's `Vsetp`: the extended parts compared (signed where either is), each of the result and its negation
-/// combined with the source predicate.
+/// combined with the source predicate. A signed and an unsigned operand where one is a word compare as PTX's video
+/// instructions extend them, to 33 bits (here 64), which Ryujinx leaves as a TODO.
 fn vsetp_ref(a: u32, b: u32, (asel, bsel): (u64, u64), cmp: u64) -> bool {
     let (x, y) = (video_ext(a, asel), video_ext(b, bsel));
     let (x, y) = if (asel | bsel) & 8 != 0 {
@@ -5043,33 +5075,31 @@ fn isetp_x_ref(a: u32, b: u32, cmp: u64, signed: bool, z: bool, c: bool) -> bool
 #[test]
 fn maxwell_isetp_x_continues_the_low_words_flags() {
     let rows = int_rows();
-    let fl = |zn_only: bool| Flow {
+    let fl = |znv: bool| Flow {
         cc: Some(CC_C),
-        cc_znv: true,
-        cc_zn_only: if zn_only {
-            [relift_gpu_sm53::lower::flow::index(8)].into()
-        } else {
-            Default::default()
-        },
+        cc_znv: znv,
         ..Flow::default()
     };
-    let seq = |avg: u64, cmp: u64, signed: u64, zn_only: bool| {
-        let f = fl(zn_only);
+    let iadd = |avg: u64, f: &Flow| {
+        ok(lower_with(
+            &maxwell(
+                Op::Iadd,
+                Src::Reg,
+                &[
+                    ("Dest", 13),
+                    ("SrcA", 4),
+                    ("SrcB", 5),
+                    ("WriteCC", 1),
+                    ("AvgMode", avg),
+                ],
+            ),
+            f,
+        ))
+    };
+    let seq = |avg: u64, cmp: u64, signed: u64| {
+        let f = fl(true);
         vec![
-            ok(lower_with(
-                &maxwell(
-                    Op::Iadd,
-                    Src::Reg,
-                    &[
-                        ("Dest", 13),
-                        ("SrcA", 4),
-                        ("SrcB", 5),
-                        ("WriteCC", 1),
-                        ("AvgMode", avg),
-                    ],
-                ),
-                &f,
-            )),
+            iadd(avg, &f),
             ok(lower_with(
                 &maxwell(
                     Op::Isetp,
@@ -5094,36 +5124,50 @@ fn maxwell_isetp_x_continues_the_low_words_flags() {
             ))),
         ]
     };
-    for cmp in 0..8u64 {
-        for signed in 0..2u64 {
-            let m = module(&seq(0, cmp, signed, false));
-            for r in &rows {
-                let (_, [z, _, c, _]) = iadd_flags(r[0], r[1], false, false, false);
-                let want = !isetp_x_ref(r[2], r[3], cmp, signed == 1, z, c);
-                assert_eq!(
-                    run(&m, *r),
-                    u32::from(want),
-                    "ISETP.X {cmp} signed {signed} on {r:08x?}"
-                );
+    let terms = |r: &[u32; 4], avg: u64| match avg {
+        1 => (r[0], r[1].wrapping_neg()),
+        2 => (r[0].wrapping_neg(), r[1]),
+        _ => (r[0], r[1]),
+    };
+    for avg in 0..3u64 {
+        for cmp in 0..8u64 {
+            for signed in 0..2u64 {
+                let m = module(&seq(avg, cmp, signed));
+                for r in &rows {
+                    let (a, b) = terms(r, avg);
+                    let (_, [z, _, c, _]) = iadd_flags(a, b, false, false, false);
+                    let want = !isetp_x_ref(r[2], r[3], cmp, signed == 1, z, c);
+                    assert_eq!(
+                        run(&m, *r),
+                        u32::from(want),
+                        "IADD.CC neg {avg} then ISETP.X {cmp} signed {signed} on {r:08x?}"
+                    );
+                }
             }
         }
     }
     for avg in [1u64, 2] {
-        for cmp in [2u64, 5] {
-            let m = module(&seq(avg, cmp, 0, true));
-            for r in &rows {
-                let d = if avg == 1 {
-                    r[0].wrapping_sub(r[1])
-                } else {
-                    r[1].wrapping_sub(r[0])
-                };
-                let want = !isetp_x_ref(r[2], r[3], cmp, false, d == 0, false);
-                assert_eq!(
-                    run(&m, *r),
-                    u32::from(want),
-                    "IADD.CC neg {avg} then ISETP.X {cmp} on {r:08x?}"
-                );
-            }
+        let f = fl(false);
+        let m = module(&[
+            iadd(avg, &f),
+            ok(lower_with(
+                &maxwell(
+                    Op::Iadd,
+                    Src::Reg,
+                    &[("Dest", 12), ("SrcA", 6), ("SrcB", 7), ("X", 1)],
+                ),
+                &f,
+            )),
+        ]);
+        for r in &rows {
+            let (a, b) = terms(r, avg);
+            let (_, [_, _, c, _]) = iadd_flags(a, b, false, false, false);
+            let want = r[2].wrapping_add(r[3]).wrapping_add(u32::from(c));
+            assert_eq!(
+                run(&m, *r),
+                want,
+                "IADD.CC neg {avg} then IADD.X on {r:08x?}"
+            );
         }
     }
 }

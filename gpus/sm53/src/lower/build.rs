@@ -497,12 +497,11 @@ fn carry_out(mut p: Inst86, pd: u8) -> Inst86 {
 /// Ryujinx's EmitIadd adds the carry flag for `.X` and sets it from the
 /// unsigned wrap of the sum, which is IADD3's carry out of a two-term sum.
 /// A negated operand (AvgMode NegA, NegB) is IADD3's negated operand.
-/// With a carry it stops (Ryujinx's carry of a + -0 is 0, IADD3's of
-/// a + ~0 + 1 is 1, and Ryujinx's overflow of a - 0x80000000 differs from
-/// a subtraction's), unless the write is `.CC` alone and every reader of
-/// the condition code reads only its zero and sign flags
-/// (`Flow::cc_zn_only`), which all agree on: then `IADD3.CCF` of the
-/// negated operand. `.PO` and `.SAT` stop.
+/// With `.CC` it is the pseudo-instruction `IADD3.CCF` of the negated
+/// operand, which computes Ryujinx's flags from the negated value (carry
+/// `d < a'` with `a'` the negated or plain first term: the carry of
+/// `a + -0` is 0, IADD3's of `a + ~0 + 1` would be 1). With `.X` alone the
+/// sum `a' + b' + C` is IADD3.X's. `.PO` and `.SAT` stop.
 fn iadd(i: &Inst, fl: Option<&Flow>) -> Res {
     let avg = f(i, "AvgMode");
     if avg == 3 {
@@ -512,16 +511,12 @@ fn iadd(i: &Inst, fl: Option<&Flow>) -> Res {
         return Err("IADD.SAT");
     }
     let (cc_out, x) = (f(i, "WriteCC") != 0, f(i, "X") != 0);
-    let zn_only = fl.is_some_and(|w| w.cc_znv && w.cc_zn_only.contains(&flow::index(i.at)));
-    if avg != 0 && (x || (cc_out && !zn_only)) {
-        return Err("IADD with a negated operand and a condition code carry");
-    }
     let cc = if cc_out || x {
         Some(cc_pred(fl)?)
     } else {
         None
     };
-    if cc_out && fl.is_some_and(|w| w.cc_znv) {
+    if cc_out && (avg != 0 || fl.is_some_and(|w| w.cc_znv)) {
         // Every flag: the pseudo-instruction `IADD3.CCF` (see `relift_gpu_nv::translate::pseudo::IADD_FLAGS`).
         let mut p = with(inst(i, "IADD3"), &[IADD_FLAGS, if x { "X" } else { "" }]);
         p.ops.push(reg(f(i, "Dest")));
@@ -1824,9 +1819,10 @@ fn video_b(i: &Inst) -> (Operand, u64) {
 /// bsel, mode` (see `relift_gpu_nv::translate::pseudo::VIDEO_SEL`), Ryujinx's Vmad: the selected and extended
 /// parts of A and B (B the register or Imm16, see [`video_b`]) multiplied to 64 bits by their signs, negated by
 /// AvgMode, C added (negated by AvgMode), one added for `.PO`, shifted right by 7 or 15 and saturated. `mode` is
-/// AvgMode, VideoScale at bit 2 and Sat at bit 4. Envydis reads the same selects, signs, shifts, `.SAT` and
-/// `.CC`. `.CC` (Ryujinx leaves its flags unset), the reserved fourth scale and an immediate B with `.SAT` or a
-/// scale (Ryujinx then takes the result's sign from B's select bits, which are bits of the immediate) stop.
+/// AvgMode, VideoScale at bit 2, Sat at bit 4 and at bit 5 whether the shift and saturation are signed: Ryujinx's
+/// `resSigned`, a select of the signed word (B's select field as encoded, which with an immediate B is bit 46 and
+/// immediate bits 8 to 10) or a negation. Envydis reads the same selects, signs, shifts, `.SAT` and `.CC`. `.CC`
+/// (no source defines its flags: Ryujinx leaves them unset) and the fourth scale (envydis decodes none) stop.
 fn vmad(i: &Inst) -> Res {
     if f(i, "WriteCC") != 0 {
         return Err("VMAD with the condition code");
@@ -1834,14 +1830,16 @@ fn vmad(i: &Inst) -> Res {
     if f(i, "VideoScale") == 3 {
         return Err("VMAD with the reserved scale");
     }
-    if f(i, "BVideo") == 0 && (f(i, "Sat") != 0 || f(i, "VideoScale") != 0) {
-        return Err("VMAD of an immediate with .SAT or a scale");
-    }
     let (asel, (b, bsel)) = (f(i, "ASelect"), video_b(i));
     if asel & 7 == 7 || bsel & 7 == 7 {
         return Err("VMAD with an invalid select");
     }
-    let mode = f(i, "AvgMode") | (f(i, "VideoScale") << 2) | (u64::from(f(i, "Sat") != 0) << 4);
+    let avg = f(i, "AvgMode");
+    let signed = asel == 14 || f(i, "BSelect") == 14 || avg == 1 || avg == 2;
+    let mode = avg
+        | (f(i, "VideoScale") << 2)
+        | (u64::from(f(i, "Sat") != 0) << 4)
+        | (u64::from(signed) << 5);
     let mut p = with(inst(i, "VMAD"), &[VIDEO_SEL]);
     p.ops.extend([
         reg(f(i, "Dest")),
@@ -1857,14 +1855,12 @@ fn vmad(i: &Inst) -> Res {
 
 /// `VSETP` of selected parts: the pseudo-instruction `VSETP.cmp.bop Pd, Pq, A, B, Pc, asel, bsel` (see
 /// `relift_gpu_nv::translate::pseudo::VSETP`), Ryujinx's Vsetp (B the register or Imm16, see [`video_b`]). A signed
-/// and an unsigned operand where one is a word stop: Ryujinx gives false there (its own TODO).
+/// and an unsigned operand where one is a word compare at 33 bits as PTX's scalar video instructions extend their
+/// operands (Ryujinx gives false there, its own TODO).
 fn vsetp(i: &Inst) -> Res {
     let (asel, (b, bsel)) = (f(i, "ASelect"), video_b(i));
     if asel & 7 == 7 || bsel & 7 == 7 {
         return Err("VSETP with an invalid select");
-    }
-    if asel & 8 != bsel & 8 && (asel & 7 == 6 || bsel & 7 == 6) {
-        return Err("VSETP of a signed and an unsigned operand with a word");
     }
     let bop = BOOL
         .get(f(i, "BoolOp") as usize)

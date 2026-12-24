@@ -494,7 +494,10 @@ fn maxwell_video_predicate() {
     let read = |w| sm86_text(&lower(&Inst::decode(w, 8).unwrap()));
     assert_eq!(read(word), "ISETP.LT.U32.AND P1, PT, R4, R5, PT");
     assert_eq!(read(word | (3 << 48)), "ISETP.LT.AND P1, PT, R4, R5, PT");
-    assert!(read(word | (1 << 48)).starts_with("stop:"));
+    assert_eq!(
+        read(word | (1 << 48)),
+        "pseudo VSETP.LT.AND P1, PT, R4, R5, PT, 0xe, 0x6"
+    );
 }
 
 #[test]
@@ -2428,7 +2431,7 @@ fn compute_forms_lower_to_these_instructions() {
                     ("BVideo", 1),
                 ],
             ),
-            "pseudo VMAD.SEL R7, R1, R2, R3, 0xe, 0x9, 0x1a",
+            "pseudo VMAD.SEL R7, R1, R2, R3, 0xe, 0x9, 0x3a",
         ),
         (
             maxwell(
@@ -2457,7 +2460,7 @@ fn compute_forms_lower_to_these_instructions() {
                     ("Sat", 1),
                 ],
             ),
-            "stop: VMAD of an immediate with .SAT or a scale",
+            "pseudo VMAD.SEL R7, R1, 0x2, R3, 0x0, 0x6, 0x10",
         ),
         (
             maxwell(
@@ -2540,7 +2543,7 @@ fn compute_forms_lower_to_these_instructions() {
                     ("BVideo", 1),
                 ],
             ),
-            "stop: VSETP of a signed and an unsigned operand with a word",
+            "pseudo VSETP.LT.AND P0, PT, R1, R2, PT, 0xa, 0x6",
         ),
     ];
     for (i, want) in cases {
