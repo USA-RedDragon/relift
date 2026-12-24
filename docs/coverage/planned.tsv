@@ -4,7 +4,6 @@
 guest	name	cpu	state	branch
 xbox	Xbox	Pentium III (x86), NV2A	Planned; not on main.	
 xbox360	Xbox 360	Xenon (PowerPC, 3 cores), Xenos	Planned; not on main.	
-3ds	Nintendo 3DS	ARM11 MPCore, ARM9, PICA200	Planned; not on main.	
 dreamcast	Dreamcast	SH-4, ARM7 (AICA), PowerVR2	Planned; not on main.	
 nes	NES and Famicom	6502 (2A03)	Planned; not on main.	
 snes	SNES and Super Famicom	65C816, SPC700	Planned; not on main.	
