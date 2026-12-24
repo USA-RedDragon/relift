@@ -65,8 +65,8 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | ps2 | registers | 266 | 20 | 20 | 226 | 0 | 7% |
 | **ps2** | all | **640** | **99** | **60** | **479** | **2** | **15%** |
 | ps3 | modules | 236 | 14 | 21 | 201 | 0 | 5% |
-| ps3 | syscalls | 1023 | 15 | 3 | 616 | 389 | 2% |
-| **ps3** | all | **1259** | **29** | **24** | **817** | **389** | **3%** |
+| ps3 | syscalls | 1023 | 71 | 3 | 560 | 389 | 11% |
+| **ps3** | all | **1259** | **85** | **24** | **761** | **389** | **9%** |
 | ps4 | gpu-isa | 987 | 0 | 0 | 987 | 0 | 0% |
 | ps4 | syscalls | 536 | 0 | 0 | 534 | 2 | 0% |
 | **ps4** | all | **1523** | **0** | **0** | **1521** | **2** | **0%** |
@@ -114,7 +114,7 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | **xboxone** | all | **1006** | **0** | **0** | **1006** | **0** | **0%** |
 | xboxseries | isa | 1492 | 0 | 0 | 1492 | 0 | 0% |
 | **xboxseries** | all | **1492** | **0** | **0** | **1492** | **0** | **0%** |
-| **all** | all | **33910** | **5249** | **631** | **26976** | **1054** | **15%** |
+| **all** | all | **33910** | **5305** | **631** | **26920** | **1054** | **16%** |
 <!-- /docgen:output -->
 
 "Implemented of applicable" leaves the `n/a` rows out. A `partial` row has a handler that stubs, ignores arguments or covers only some modes; its note in the table says what is missing.
@@ -364,7 +364,7 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 | ngp | 74 | 64 | 0 | 10 | 0 / 0 / 1 | sound Z80 map: 5, sound TLCS-900H I/O: 3, formats Header: 1 |
 | ps1 | 815 | 630 | 102 | 83 | 3 / 3 / 2 | modes BIOS A0 functions: 24, modes BIOS C0 functions: 19, modes BIOS B0 functions: 15 |
 | ps2 | 638 | 99 | 60 | 479 | 1 / 0 / 3 | modes gs.general: 54, modes ee.kernel.syscalls: 38, modes iop.modules.boot: 28 |
-| ps3 | 870 | 29 | 24 | 817 | 3 / 0 / 3 | modules ppu.libraries: 131, syscalls dbg: 64, syscalls fs: 42 |
+| ps3 | 870 | 85 | 24 | 761 | 3 / 0 / 3 | modules ppu.libraries: 131, syscalls dbg: 64, syscalls fs: 42 |
 | ps4 | 1521 | 0 | 0 | 1521 | 0 / 0 / 2 | syscalls freebsd: 380, gpu-isa vopc: 196, gpu-isa vop3: 163 |
 | ps5 | 730 | 0 | 0 | 730 | 0 / 0 / 1 | syscalls freebsd: 321, libraries libSce: 241, syscalls sony: 164 |
 | psp | 266 | 5 | 4 | 257 | 0 / 0 / 1 | imports ThreadManForUser: 125, imports IoFileMgrForUser: 35, imports UtilsForUser: 26 |
@@ -1381,9 +1381,9 @@ Status read from: 15 `coverage:` marks.
 
 PlayStation 3 LV2 syscalls, numbers 1 to 1023. Source: LV2 Functions and Syscalls, https://www.psdevwiki.com/ps3/LV2_Functions_and_Syscalls, oldid 78585, retrieved 2026-12-07 (the page text could only be read to syscall 177); names for the full number range from the syscall table in rpcs3/Emu/Cell/lv2/lv2.cpp at master, retrieved 2026-12-07. Scope: Every number 1 to 1023 has a row. Numbers the table marks unused are n/a, slots with no known name are n/a. Names come from the table; argument lists and the firmware-type flags (debug, DEX, root) are not recorded. No syscall is implemented because relift has no PS3 guest
 
-Status read from: the dispatch table in `runtime/guests/ps3/lv2.c`; 1 `coverage:` marks.
+Status read from: the dispatch table in `runtime/guests/ps3/lv2.c`, the dispatch table in `runtime/guests/ps3/mmapper.c`, 2 dispatch tables in `runtime/guests/ps3/ppu_sync.c`; 1 `coverage:` marks.
 
-1023 entries: 15 implemented, 3 partial, 616 missing, 389 n/a.
+1023 entries: 71 implemented, 3 partial, 560 missing, 389 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -1391,14 +1391,14 @@ Status read from: the dispatch table in `runtime/guests/ps3/lv2.c`; 1 `coverage:
 | bluetooth | 1 | 0 | 0 | 1 | 0 |
 | bt | 15 | 0 | 0 | 15 | 0 |
 | btsetting | 1 | 0 | 0 | 1 | 0 |
-| cond | 6 | 0 | 0 | 6 | 0 |
+| cond | 6 | 6 | 0 | 0 | 0 |
 | config | 10 | 0 | 0 | 10 | 0 |
 | console | 2 | 0 | 0 | 2 | 0 |
 | control | 1 | 0 | 0 | 1 | 0 |
 | crypto | 9 | 0 | 0 | 9 | 0 |
 | dbg | 64 | 0 | 0 | 64 | 0 |
 | deci3 | 15 | 0 | 0 | 15 | 0 |
-| event | 19 | 0 | 0 | 19 | 0 |
+| event | 19 | 10 | 0 | 9 | 0 |
 | fs | 48 | 4 | 2 | 42 | 0 |
 | fsw | 2 | 0 | 0 | 2 | 0 |
 | game | 9 | 0 | 0 | 9 | 0 |
@@ -1409,26 +1409,26 @@ Status read from: the dispatch table in `runtime/guests/ps3/lv2.c`; 1 `coverage:
 | io | 4 | 0 | 0 | 4 | 0 |
 | isolated | 11 | 0 | 0 | 11 | 0 |
 | lv1 | 5 | 0 | 0 | 5 | 0 |
-| lwcond | 5 | 0 | 0 | 5 | 0 |
-| lwmutex | 6 | 0 | 0 | 6 | 0 |
+| lwcond | 5 | 5 | 0 | 0 | 0 |
+| lwmutex | 6 | 5 | 0 | 1 | 0 |
 | memory | 15 | 2 | 0 | 13 | 0 |
-| mmapper | 15 | 0 | 0 | 15 | 0 |
-| mutex | 5 | 0 | 0 | 5 | 0 |
+| mmapper | 15 | 3 | 0 | 12 | 0 |
+| mutex | 5 | 5 | 0 | 0 | 0 |
 | net | 27 | 0 | 0 | 27 | 0 |
 | npdrm | 2 | 0 | 0 | 2 | 0 |
 | overlay | 9 | 0 | 0 | 9 | 0 |
 | pad | 6 | 0 | 0 | 6 | 0 |
 | performance | 2 | 0 | 0 | 2 | 0 |
-| ppu | 15 | 0 | 0 | 15 | 0 |
+| ppu | 15 | 10 | 0 | 5 | 0 |
 | process | 20 | 2 | 0 | 18 | 0 |
 | prx | 26 | 0 | 0 | 26 | 0 |
 | raw | 11 | 0 | 0 | 11 | 0 |
 | rsx | 13 | 0 | 0 | 13 | 0 |
 | rsxaudio | 10 | 0 | 0 | 10 | 0 |
 | rwlock | 9 | 0 | 0 | 9 | 0 |
-| semaphore | 6 | 0 | 0 | 6 | 0 |
+| semaphore | 6 | 6 | 0 | 0 | 0 |
 | sm | 22 | 0 | 0 | 22 | 0 |
-| spu | 43 | 4 | 1 | 38 | 0 |
+| spu | 43 | 10 | 1 | 32 | 0 |
 | ss | 19 | 0 | 0 | 19 | 0 |
 | storage | 22 | 0 | 0 | 22 | 0 |
 | time | 7 | 1 | 0 | 6 | 0 |
