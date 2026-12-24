@@ -1,0 +1,266 @@
+/**
+ * @file srv_apt.c
+ * @brief APT:U, APT:A and APT:S (3dbrew, NS and APT Services): the applet
+ * manager as an application sees it while it runs alone in the foreground.
+ * The lock mutex, the notification and parameter events, the wakeup
+ * parameter the home menu would send when the application starts, the
+ * notification queue (empty: no home or power button, no sleep), the
+ * transition and shell utilities, the CPU time limit and the close sequence
+ * (CloseApplication ends the process with code 0). The home menu, applets
+ * and application jumps are not here: their commands stop the program.
+ */
+#include "ctrsvc.h"
+#include "services.h"
+
+#include <string.h>
+
+enum {
+    APPID_HOMEMENU = 0x101,
+    APPID_APPLICATION = 0x300,
+    APTCMD_WAKEUP = 1,
+    PARAM_MAX = 0x1000
+};
+
+#define APT_NO_PARAMETER 0xC8A0CFEFu
+
+static struct {
+    uint64_t boot;
+    ctr_mutex *lock;
+    ctr_event *notify, *resume;
+    bool has_param;
+    uint32_t sender, dest, command, size;
+    uint8_t data[PARAM_MAX];
+    uint32_t cpu_limit;
+} A;
+
+static void fresh(void)
+{
+    if (A.boot == ctr_p.boot_ns && A.boot)
+        return;
+    memset(&A, 0, sizeof A);
+    A.boot = ctr_p.boot_ns;
+}
+
+static int get_lock_handle(ctr_call *k)
+{
+    if (!A.lock) {
+        A.lock = ctr_obj_new(CTR_K_MUTEX, sizeof *A.lock);
+        if (!A.lock)
+            return ctr_reply(k, CTR_OUT_OF_MEMORY, 1);
+    }
+    k->cmd[2] = 0;
+    k->cmd[3] = 0;
+    ctr_obj *o = &A.lock->o;
+    return ctr_reply_handles(k, CTR_OK, 3, &o, 1);
+}
+
+static int initialize(ctr_call *k)
+{
+    if (!A.notify)
+        A.notify = ctr_event_new(CTR_RESET_ONESHOT);
+    if (!A.resume)
+        A.resume = ctr_event_new(CTR_RESET_ONESHOT);
+    if (!A.notify || !A.resume)
+        return ctr_reply(k, CTR_OUT_OF_MEMORY, 1);
+    ctr_obj *o[2] = { &A.notify->o, &A.resume->o };
+    return ctr_reply_handles(k, CTR_OK, 1, o, 2);
+}
+
+static int enable(ctr_call *k)
+{
+    A.has_param = true;
+    A.sender = APPID_HOMEMENU;
+    A.dest = APPID_APPLICATION;
+    A.command = APTCMD_WAKEUP;
+    A.size = 0;
+    if (A.resume)
+        ctr_event_signal(A.resume);
+    return ctr_reply(k, CTR_OK, 1);
+}
+
+static int ok(ctr_call *k) { return ctr_reply(k, CTR_OK, 1); }
+
+static int get_applet_man_info(ctr_call *k)
+{
+    uint32_t pos = k->cmd[1];
+    k->cmd[2] = pos;
+    k->cmd[3] = APPID_APPLICATION;
+    k->cmd[4] = APPID_HOMEMENU;
+    k->cmd[5] = APPID_APPLICATION;
+    return ctr_reply(k, CTR_OK, 5);
+}
+
+static bool registered(uint32_t app) { return app == APPID_HOMEMENU || app == APPID_APPLICATION; }
+
+static int is_registered(ctr_call *k)
+{
+    k->cmd[2] = registered(k->cmd[1]);
+    return ctr_reply(k, CTR_OK, 2);
+}
+
+static int inquire_notification(ctr_call *k)
+{
+    k->cmd[2] = 0;
+    return ctr_reply(k, CTR_OK, 2);
+}
+
+static int parameter(ctr_call *k, bool take)
+{
+    uint32_t want = k->cmd[2];
+    if (!A.has_param)
+        return ctr_reply(k, APT_NO_PARAMETER, 1);
+    uint32_t n = A.size < want ? A.size : want;
+    k->cmd[2] = A.sender;
+    k->cmd[3] = A.command;
+    k->cmd[4] = n;
+    ctr_obj *none = NULL;
+    ctr_reply_handles(k, CTR_OK, 4, &none, 1);
+    if (!ctr_reply_static_out(k, 0, A.data, n))
+        return ctr_unsupported(k, "a parameter of %u bytes with no receive buffer for it", n);
+    if (take)
+        A.has_param = false;
+    return 0;
+}
+
+static int receive_parameter(ctr_call *k) { return parameter(k, true); }
+static int glance_parameter(ctr_call *k) { return parameter(k, false); }
+
+static int cancel_parameter(ctr_call *k)
+{
+    bool had = A.has_param;
+    A.has_param = false;
+    k->cmd[2] = had;
+    return ctr_reply(k, CTR_OK, 2);
+}
+
+static int close_application(ctr_call *k)
+{
+    (void)k;
+    rl_log(RL_LOG_INFO, "3ds", "APT: the application closed itself");
+    ctr_process_exit(0);
+    return 1;
+}
+
+static int receive_deliver_arg(ctr_call *k)
+{
+    uint32_t size = k->cmd[1], hmac = k->cmd[2];
+    static const uint8_t zero[0x400];
+    k->cmd[2] = 0;
+    k->cmd[3] = 0;
+    k->cmd[4] = 0;
+    ctr_reply(k, CTR_OK, 4);
+    if (size > sizeof zero || hmac > sizeof zero)
+        return ctr_unsupported(k, "a deliver argument buffer of %u bytes", size);
+    ctr_reply_static_out(k, 0, zero, size);
+    ctr_reply_static_out(k, 2, zero, hmac);
+    return 0;
+}
+
+static int applet_utility(ctr_call *k)
+{
+    uint32_t id = k->cmd[1], out_size = k->cmd[3];
+    uint8_t out[0x40] = { 0 };
+    switch (id) {
+    case 4:
+    case 5:
+    case 7:
+        break;
+    case 6:
+        out[0] = 1;
+        break;
+    default:
+        return ctr_unsupported(k, "applet utility %u", id);
+    }
+    if (out_size > sizeof out)
+        return ctr_unsupported(k, "applet utility %u with %u output bytes", id, out_size);
+    k->cmd[2] = 0;
+    ctr_reply(k, CTR_OK, 2);
+    ctr_reply_static_out(k, 0, out, out_size);
+    return 0;
+}
+
+static int set_cpu_time_limit(ctr_call *k)
+{
+    if (k->cmd[1] != 1)
+        return ctr_reply(k, CTR_INVALID_COMBINATION, 1);
+    if (k->cmd[2] > 80)
+        return ctr_reply(k, CTR_OUT_OF_RANGE, 1);
+    A.cpu_limit = k->cmd[2];
+    return ctr_reply(k, CTR_OK, 1);
+}
+
+static int get_cpu_time_limit(ctr_call *k)
+{
+    if (k->cmd[1] != 1)
+        return ctr_reply(k, CTR_INVALID_COMBINATION, 1);
+    k->cmd[2] = A.cpu_limit;
+    return ctr_reply(k, CTR_OK, 2);
+}
+
+static int get_program_id(ctr_call *k)
+{
+    k->cmd[2] = 0;
+    k->cmd[3] = 0;
+    return ctr_reply(k, CTR_OK, 3);
+}
+
+static int no(ctr_call *k)
+{
+    k->cmd[2] = 0;
+    return ctr_reply(k, CTR_OK, 2);
+}
+
+static int yes(ctr_call *k)
+{
+    k->cmd[2] = 1;
+    return ctr_reply(k, CTR_OK, 2);
+}
+
+static const ctr_cmd apt_cmds[] = {
+    { 0x0001, "GetLockHandle", get_lock_handle },
+    { 0x0002, "Initialize", initialize },
+    { 0x0003, "Enable", enable },
+    { 0x0004, "Finalize", ok },
+    { 0x0005, "GetAppletManInfo", get_applet_man_info },
+    { 0x0009, "IsRegistered", is_registered },
+    { 0x000B, "InquireNotification", inquire_notification },
+    { 0x000C, "SendParameter", NULL },
+    { 0x000D, "ReceiveParameter", receive_parameter },
+    { 0x000E, "GlanceParameter", glance_parameter },
+    { 0x000F, "CancelParameter", cancel_parameter },
+    { 0x0018, "PrepareToStartLibraryApplet", NULL },
+    { 0x0019, "PrepareToStartSystemApplet", NULL },
+    { 0x001E, "StartLibraryApplet", NULL },
+    { 0x001F, "StartSystemApplet", NULL },
+    { 0x0022, "PrepareToCloseApplication", ok },
+    { 0x0027, "CloseApplication", close_application },
+    { 0x002B, "PrepareToJumpToHomeMenu", NULL },
+    { 0x002C, "JumpToHomeMenu", NULL },
+    { 0x0031, "PrepareToDoApplicationJump", NULL },
+    { 0x0032, "DoApplicationJump", NULL },
+    { 0x0035, "ReceiveDeliverArg", receive_deliver_arg },
+    { 0x003E, "ReplySleepQuery", ok },
+    { 0x003F, "ReplySleepNotificationComplete", ok },
+    { 0x0040, "SendCaptureBufferInfo", NULL },
+    { 0x0042, "SleepSystem", ok },
+    { 0x0043, "NotifyToWait", ok },
+    { 0x0044, "GetSharedFont", NULL },
+    { 0x004B, "AppletUtility", applet_utility },
+    { 0x004F, "SetApplicationCpuTimeLimit", set_cpu_time_limit },
+    { 0x0050, "GetApplicationCpuTimeLimit", get_cpu_time_limit },
+    { 0x0058, "GetProgramID", get_program_id },
+    { 0x0102, "CheckNew3DS", no },
+    { 0x0104, "IsStandardMemoryLayout", yes },
+};
+
+static int apt_dispatch(rl_ctx *c, ctr_session *s, uint32_t *cmd)
+{
+    fresh();
+    return ctr_dispatch(c, s, cmd, apt_cmds, sizeof apt_cmds / sizeof apt_cmds[0]);
+}
+
+static const char *apt_name(uint32_t id) { return ctr_cmd_name(apt_cmds, sizeof apt_cmds / sizeof apt_cmds[0], id); }
+
+const ctr_service ctr_srv_apt_u = { "APT:U", apt_dispatch, apt_name };
+const ctr_service ctr_srv_apt_a = { "APT:A", apt_dispatch, apt_name };
+const ctr_service ctr_srv_apt_s = { "APT:S", apt_dispatch, apt_name };
