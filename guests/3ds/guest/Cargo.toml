@@ -1,0 +1,26 @@
+[package]
+name = "relift-3ds"
+description = "The Nintendo 3DS guest: the ARM11 (ARMv6K) frontend for the runtime's 3DS layer, with Horizon SVCs as traps, CP15 TLS reads as the thread's TLS pointer and exclusives through the runtime's monitor, and a 3DSX or CXI program's code lifted and emitted"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-3ds-analyze = { workspace = true }
+relift-3ds-formats = { workspace = true }
+relift-cpu-arm32 = { workspace = true }
+relift-emit = { workspace = true }
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+sha2 = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
