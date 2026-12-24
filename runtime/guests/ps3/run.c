@@ -15,6 +15,8 @@
 #define TIMEBASE_HZ 79800000u
 #define STACK_BASE 0xD0000000u
 #define STACK_SIZE 0x00100000u
+/** @brief The main thread's TLS block, above its stack. */
+#define TLS_SIZE 0x00100000u
 
 static const rl_guest_desc g_guest = {.name = "ps3", .page_size = 0x1000, .address_bits = 32, .tick_hz = TIMEBASE_HZ};
 
@@ -25,6 +27,15 @@ static struct {
     uint64_t lo, hi;
 } g_loaded[16];
 static unsigned g_nloaded;
+/** @brief The PT_TLS segment of the loaded program: its image's address, bytes in the file and in memory. */
+static uint32_t g_tls_va, g_tls_file, g_tls_mem;
+
+void rl_ps3_tls(uint32_t *va, uint32_t *file, uint32_t *mem)
+{
+    *va = g_tls_va;
+    *file = g_tls_file;
+    *mem = g_tls_mem;
+}
 
 bool rl_ps3_mem_init(void) { return g_vm.base || rl_vm_init_size(&g_vm, 1ull << 32, 0) == 0; }
 
@@ -79,6 +90,7 @@ static uint64_t be64(const uint8_t *p) { return (uint64_t)be32(p) << 32 | be32(p
 bool rl_ps3_load(const uint8_t *b, size_t len, uint64_t *lo, uint64_t *hi, uint32_t *desc)
 {
     g_nloaded = 0;
+    g_tls_va = g_tls_file = g_tls_mem = 0;
     if (len < 64 || memcmp(b, "\x7f" "ELF\x02\x02", 6) != 0 || (b[18] << 8 | b[19]) != 21)
         return false;
     uint64_t phoff = be64(b + 32);
@@ -90,6 +102,11 @@ bool rl_ps3_load(const uint8_t *b, size_t len, uint64_t *lo, uint64_t *hi, uint3
         uint64_t p = phoff + (uint64_t)i * phsz;
         if (p + 56 > len)
             return false;
+        if (be32(b + p) == 7 && be64(b + p + 32) <= be64(b + p + 40) && be64(b + p + 40) < 0x100000u) {
+            g_tls_va = (uint32_t)be64(b + p + 16);
+            g_tls_file = (uint32_t)be64(b + p + 32);
+            g_tls_mem = (uint32_t)be64(b + p + 40);
+        }
         if (be32(b + p) != 1)
             continue;
         uint32_t flags = be32(b + p + 4);
@@ -122,7 +139,7 @@ static int start(const rl_unit *ppu, const rl_unit *const *spu, const uint8_t *e
     uint64_t lo = 0, hi = 0;
     uint32_t desc = 0;
     rl_ps3_memory_reset();
-    if (!rl_ps3_load(elf, len, &lo, &hi, &desc) || !rl_ps3_map(STACK_BASE, STACK_SIZE) ||
+    if (!rl_ps3_load(elf, len, &lo, &hi, &desc) || !rl_ps3_map(STACK_BASE, STACK_SIZE + TLS_SIZE) ||
         !rl_ps3_map(RL_PS3_SPU_LS_BASE, (uint64_t)RL_PS3_SPU_MAX * RL_PS3_SPU_LS_STRIDE))
         return 64 + 3;
     if (!rl_ps3_bind_imports(elf, len))
@@ -146,10 +163,12 @@ static int start(const rl_unit *ppu, const rl_unit *const *spu, const uint8_t *e
     if (rl_startup_commit(tx) != 0)
         return 64 + 8;
     rl_thread_bind(t);
+    rl_ps3_threads_reset(t, STACK_BASE, STACK_SIZE);
     rl_ppc_set_trap_hook(rl_ps3_trap);
     rl_ppc_set_miss_hook(rl_ps3_miss);
     rl_ctx *c = t->ctx;
     c->r[1] = STACK_BASE + STACK_SIZE - 0x100u;
+    c->r[13] = rl_ps3_tls_init(STACK_BASE + STACK_SIZE, TLS_SIZE);
     c->r[2] = rl_ps3_ld32(desc + 4);
     c->lr = 0;
     int rc = rl_call_guest(c, mem, rl_ps3_ld32(desc));

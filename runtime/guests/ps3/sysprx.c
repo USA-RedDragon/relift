@@ -35,11 +35,48 @@ static uint64_t process_exit(rl_ctx *c)
     return RL_PS3_OK;
 }
 
-static uint64_t ppu_thread_get_id(rl_ctx *c)
+/** @brief sys_spinlock_initialize(lock*): the 32-bit word 0 is free. */
+static uint64_t spinlock_init(rl_ctx *c)
 {
-    rl_ps3_st64((uint32_t)c->r[3], 0x01000000u);
+    __atomic_store_n((uint32_t *)(rl_ps3_mem() + (uint32_t)c->r[3]), 0u, __ATOMIC_RELEASE);
     return RL_PS3_OK;
 }
+
+static bool spin_try(uint32_t a)
+{
+    uint32_t free = 0;
+    return __atomic_compare_exchange_n((uint32_t *)(rl_ps3_mem() + a), &free, 0x01000000u, false, __ATOMIC_ACQUIRE,
+                                       __ATOMIC_RELAXED);
+}
+
+/** @brief sys_spinlock_lock(lock*): spins, yielding the host thread, until the word is free. */
+static uint64_t spinlock_lock(rl_ctx *c)
+{
+    while (!spin_try((uint32_t)c->r[3]))
+        rl_host_yield();
+    return RL_PS3_OK;
+}
+
+/** @brief sys_spinlock_trylock(lock*): CELL_EBUSY when taken. */
+static uint64_t spinlock_trylock(rl_ctx *c) { return spin_try((uint32_t)c->r[3]) ? RL_PS3_OK : RL_PS3_EBUSY; }
+
+static uint64_t spinlock_unlock(rl_ctx *c) { return spinlock_init(c); }
+
+static uint64_t mmapper_allocate(rl_ctx *c) { return rl_ps3_hle_mmapper(c, 0); }
+static uint64_t mmapper_free(rl_ctx *c) { return rl_ps3_hle_mmapper(c, 1); }
+static uint64_t mmapper_map(rl_ctx *c) { return rl_ps3_hle_mmapper(c, 2); }
+static uint64_t mmapper_unmap(rl_ctx *c) { return rl_ps3_hle_mmapper(c, 3); }
+
+static uint64_t lwmutex_create(rl_ctx *c) { return rl_ps3_hle_lwmutex(c, 0); }
+static uint64_t lwmutex_destroy(rl_ctx *c) { return rl_ps3_hle_lwmutex(c, 1); }
+static uint64_t lwmutex_lock(rl_ctx *c) { return rl_ps3_hle_lwmutex(c, 2); }
+static uint64_t lwmutex_trylock(rl_ctx *c) { return rl_ps3_hle_lwmutex(c, 3); }
+static uint64_t lwmutex_unlock(rl_ctx *c) { return rl_ps3_hle_lwmutex(c, 4); }
+static uint64_t lwcond_create(rl_ctx *c) { return rl_ps3_hle_lwcond(c, 0); }
+static uint64_t lwcond_destroy(rl_ctx *c) { return rl_ps3_hle_lwcond(c, 1); }
+static uint64_t lwcond_wait(rl_ctx *c) { return rl_ps3_hle_lwcond(c, 2); }
+static uint64_t lwcond_signal(rl_ctx *c) { return rl_ps3_hle_lwcond(c, 3); }
+static uint64_t lwcond_signal_all(rl_ctx *c) { return rl_ps3_hle_lwcond(c, 4); }
 
 /** @brief sys_spu_image_import(image*, source, type): the image block (type, entry, the source as its segments, 0). */
 static uint64_t spu_image_import(rl_ctx *c)
@@ -56,21 +93,38 @@ static uint64_t spu_image_import(rl_ctx *c)
 
 /**
  * @brief The sysPrxForUser functions implemented, by FNID (the first four bytes, little-endian, of the SHA-1 of the
- * name and relift-ps3-formats' fnid::SUFFIX). The lightweight mutexes are free: one PPU thread runs, and SPU groups
- * run to their stop inside sys_spu_thread_group_start.
+ * name and relift-ps3-formats' fnid::SUFFIX; PSL1GHT's sprx/liblv2/exports.h lists them). The threads, lightweight
+ * mutexes and condition variables are ppu_sync.c's; sys_lwcond_signal_to signals one waiter, whichever it is.
  */
 static const struct {
     uint32_t nid;
     const char *name;
     import_fn *fn;
 } g_table[] = {
-    {0x2f85c0efu, "sys_lwmutex_create", ok},
-    {0xc3476d0cu, "sys_lwmutex_destroy", ok},
-    {0x1573dc3fu, "sys_lwmutex_lock", ok},
-    {0x1bc200f4u, "sys_lwmutex_unlock", ok},
-    {0xaeb78725u, "sys_lwmutex_trylock", ok},
+    {0x2f85c0efu, "sys_lwmutex_create", lwmutex_create},
+    {0xc3476d0cu, "sys_lwmutex_destroy", lwmutex_destroy},
+    {0x1573dc3fu, "sys_lwmutex_lock", lwmutex_lock},
+    {0x1bc200f4u, "sys_lwmutex_unlock", lwmutex_unlock},
+    {0xaeb78725u, "sys_lwmutex_trylock", lwmutex_trylock},
+    {0xda0eb71au, "sys_lwcond_create", lwcond_create},
+    {0x1c9a942cu, "sys_lwcond_destroy", lwcond_destroy},
+    {0x2a6d9d51u, "sys_lwcond_wait", lwcond_wait},
+    {0xef87a695u, "sys_lwcond_signal", lwcond_signal},
+    {0x52aadadfu, "sys_lwcond_signal_to", lwcond_signal},
+    {0xe9a1bd84u, "sys_lwcond_signal_all", lwcond_signal_all},
+    {0xb257540bu, "sys_mmapper_allocate_memory", mmapper_allocate},
+    {0x409ad939u, "sys_mmapper_free_memory", mmapper_free},
+    {0xdc578057u, "sys_mmapper_map_memory", mmapper_map},
+    {0x4643ba6eu, "sys_mmapper_unmap_memory", mmapper_unmap},
+    {0x8c2bb498u, "sys_spinlock_initialize", spinlock_init},
+    {0xa285139du, "sys_spinlock_lock", spinlock_lock},
+    {0x722a0254u, "sys_spinlock_trylock", spinlock_trylock},
+    {0x5267cb35u, "sys_spinlock_unlock", spinlock_unlock},
     {0xe6f2c1e7u, "sys_process_exit", process_exit},
-    {0x350d454eu, "sys_ppu_thread_get_id", ppu_thread_get_id},
+    {0x24a1ea07u, "sys_ppu_thread_create", rl_ps3_hle_thread_create},
+    {0xaff080a4u, "sys_ppu_thread_exit", rl_ps3_hle_thread_exit},
+    {0x350d454eu, "sys_ppu_thread_get_id", rl_ps3_hle_thread_get_id},
+    {0x8461e528u, "sys_time_get_system_time", rl_ps3_hle_system_time},
     {0xebe5f72fu, "sys_spu_image_import", spu_image_import},
     {0xe0da8efdu, "sys_spu_image_close", ok},
 };
@@ -157,7 +211,7 @@ static uint64_t call_import(rl_ctx *c, uint8_t *mem)
         return (uint64_t)rl_guest_fatal(c, "ps3", "import %s FNID 0x%08x is not implemented (called from lr 0x%08x)",
                                         im ? im->library : "?", im ? im->nid : 0, (uint32_t)c->lr);
     c->r[3] = fn(c);
-    if (rl_ps3_exited(NULL)) {
+    if (rl_ps3_exited(NULL) || rl_ps3_thread_exiting()) {
         c->pend.kind = RL_PEND_UNWIND;
         c->pend.sp = RL_SP_NONE;
         return RL_PENDING;

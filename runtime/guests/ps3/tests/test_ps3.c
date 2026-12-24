@@ -2,14 +2,16 @@
  * @file test_ps3.c
  * @brief The PS3 layer's pieces that need no lifted program: the SPU image
  * hash against relift-ps3's spu::content_hash, the sysPrxForUser FNIDs
- * against their names, and the dev_hdd0 folder's open, write, seek, size,
- * read and close, and the reservation granule shared by lwarx and stwcx.
- * with the SPUs' getllar and putllc.
+ * against their names, the dev_hdd0 folder's open, write, seek, size,
+ * read and close, the LV2 wait objects across host threads, and the
+ * reservation granule shared by lwarx and stwcx. with the SPUs' getllar
+ * and putllc.
  */
 #include "ps3.h"
 #include "ppc.h"
 #include "runner.h"
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -155,6 +157,144 @@ TEST(ps3_user_memory_comes_from_its_own_region)
     CHECK(!rl_ps3_reserved(RL_PS3_IMPORT_BASE - 1, 1));
     CHECK(RL_PS3_USER_BASE + RL_PS3_USER_MEMORY <= RL_PS3_IMPORT_BASE);
     rl_ps3_memory_reset();
+}
+
+/** @brief One LV2 system call through ppu_sync.c and mmapper.c with up to four arguments; gives r3. */
+static uint64_t sync4(rl_ctx *c, uint64_t n, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3)
+{
+    c->r[3] = a0;
+    c->r[4] = a1;
+    c->r[5] = a2;
+    c->r[6] = a3;
+    uint64_t r = 0;
+    bool stop = false;
+    if (!rl_ps3_sync_call(c, n, &r, &stop) && !rl_ps3_mmapper_call(c, n, &r))
+        return 0xFFFFFFFFu;
+    return stop ? 0xFFFFFFFEu : r;
+}
+
+#define WAIT_ITEMS 2000u
+
+typedef struct waiter_arg {
+    uint32_t items, slots, port;
+    uint64_t sum;
+} waiter_arg;
+
+static void *waiter_body(void *p)
+{
+    waiter_arg *a = p;
+    rl_ctx c;
+    memset(&c, 0, sizeof c);
+    for (uint32_t i = 1; i <= WAIT_ITEMS; i++) {
+        if (sync4(&c, 92, a->items, 0, 0, 0) != RL_PS3_OK)
+            return NULL;
+        a->sum += i;
+        if (sync4(&c, 94, a->slots, 1, 0, 0) != RL_PS3_OK)
+            return NULL;
+    }
+    for (uint64_t i = 0; i < 8; i++)
+        while (sync4(&c, 138, a->port, i, i * 3, 7) != RL_PS3_OK)
+            rl_host_yield();
+    return a;
+}
+
+TEST(ps3_lv2_wait_objects_hand_off_across_host_threads)
+{
+    static const rl_guest_desc guest = {.name = "ps3", .page_size = 0x1000, .address_bits = 32, .tick_hz = 79800000};
+    CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
+    CHECK(rl_ps3_mem_init());
+    struct rl_thread *t = rl_thread_alloc();
+    CHECK(t != NULL);
+    rl_ps3_threads_reset(t, 0xD0000000u, 0x100000u);
+    rl_ps3_memory_reset();
+    CHECK(rl_ps3_map(0x20000, 0x1000));
+    rl_ctx c;
+    memset(&c, 0, sizeof c);
+    uint32_t out = 0x20000;
+
+    CHECK_EQ(sync4(&c, 100, out, out + 0x100, 0, 0), RL_PS3_OK);
+    uint32_t m = rl_ps3_ld32(out);
+    CHECK_EQ(sync4(&c, 102, m, 0, 0, 0), RL_PS3_OK);
+    CHECK_EQ(sync4(&c, 102, m, 0, 0, 0), 0x80010008u);
+    CHECK_EQ(sync4(&c, 104, m, 0, 0, 0), RL_PS3_OK);
+    CHECK_EQ(sync4(&c, 104, m, 0, 0, 0), 0x80010009u);
+    CHECK_EQ(sync4(&c, 105, out + 4, m, 0, 0), RL_PS3_OK);
+    uint32_t cv = rl_ps3_ld32(out + 4);
+    CHECK_EQ(sync4(&c, 107, cv, 1000, 0, 0), 0x80010009u);
+    CHECK_EQ(sync4(&c, 102, m, 0, 0, 0), RL_PS3_OK);
+    uint64_t t0 = rl_clock_ns();
+    CHECK_EQ(sync4(&c, 107, cv, 2000, 0, 0), 0x8001000Bu);
+    CHECK(rl_clock_ns() - t0 >= 2000000u);
+    CHECK_EQ(sync4(&c, 101, m, 0, 0, 0), 0x8001000Au);
+    CHECK_EQ(sync4(&c, 104, m, 0, 0, 0), RL_PS3_OK);
+    CHECK_EQ(sync4(&c, 106, cv, 0, 0, 0), RL_PS3_OK);
+    CHECK_EQ(sync4(&c, 101, m, 0, 0, 0), RL_PS3_OK);
+    CHECK_EQ(sync4(&c, 102, m, 0, 0, 0), RL_PS3_ESRCH);
+
+    waiter_arg a = {0};
+    CHECK_EQ(sync4(&c, 90, out, 0, 0, 4), RL_PS3_OK);
+    a.items = rl_ps3_ld32(out);
+    CHECK_EQ(sync4(&c, 90, out, 0, 4, 4), RL_PS3_OK);
+    a.slots = rl_ps3_ld32(out);
+    CHECK_EQ(sync4(&c, 94, a.slots, 1, 0, 0), 0x8001000Au);
+    CHECK_EQ(sync4(&c, 93, a.items, 0, 0, 0), 0x8001000Au);
+    CHECK_EQ(sync4(&c, 128, out, 0, 0, 4), RL_PS3_OK);
+    uint32_t q = rl_ps3_ld32(out);
+    CHECK_EQ(sync4(&c, 134, out, 1, 0x77, 0), RL_PS3_OK);
+    a.port = rl_ps3_ld32(out);
+    CHECK_EQ(sync4(&c, 138, a.port, 1, 2, 3), 0x80010016u);
+    CHECK_EQ(sync4(&c, 136, a.port, q, 0, 0), RL_PS3_OK);
+    CHECK_EQ(sync4(&c, 136, a.port, q, 0, 0), 0x80010015u);
+    t0 = rl_clock_ns();
+    CHECK_EQ(sync4(&c, 130, q, 0, 1000, 0), 0x8001000Bu);
+    CHECK(rl_clock_ns() - t0 >= 1000000u);
+
+    pthread_t h;
+    CHECK_EQ(pthread_create(&h, NULL, waiter_body, &a), 0);
+    for (uint32_t i = 1; i <= WAIT_ITEMS; i++) {
+        CHECK_EQ(sync4(&c, 92, a.slots, 0, 0, 0), RL_PS3_OK);
+        CHECK_EQ(sync4(&c, 94, a.items, 1, 0, 0), RL_PS3_OK);
+    }
+    uint64_t d1 = 0, d2 = 0;
+    for (uint64_t i = 0; i < 8; i++) {
+        CHECK_EQ(sync4(&c, 130, q, 0, 0, 0), RL_PS3_OK);
+        CHECK_EQ(c.r[4], 0x77u);
+        CHECK_EQ(c.r[5], i);
+        CHECK_EQ(c.r[7], 7u);
+        d1 += c.r[5];
+        d2 += c.r[6];
+    }
+    void *ret = NULL;
+    CHECK_EQ(pthread_join(h, &ret), 0);
+    CHECK(ret == &a);
+    CHECK_EQ(a.sum, (uint64_t)WAIT_ITEMS * (WAIT_ITEMS + 1) / 2);
+    CHECK_EQ(d1, 28u);
+    CHECK_EQ(d2, 84u);
+    CHECK_EQ(sync4(&c, 114, a.slots, out, 0, 0), RL_PS3_OK);
+    CHECK_EQ(rl_ps3_ld32(out), 4u);
+    CHECK_EQ(sync4(&c, 131, q, 0, 0, 0), 0x8001000Au);
+    CHECK_EQ(sync4(&c, 137, a.port, 0, 0, 0), RL_PS3_OK);
+    CHECK_EQ(sync4(&c, 135, a.port, 0, 0, 0), RL_PS3_OK);
+    CHECK_EQ(sync4(&c, 129, q, 0, 0, 0), RL_PS3_OK);
+    CHECK_EQ(sync4(&c, 91, a.items, 0, 0, 0), RL_PS3_OK);
+    CHECK_EQ(sync4(&c, 91, a.slots, 0, 0, 0), RL_PS3_OK);
+
+    uint32_t areas[8], nareas = 0;
+    while (nareas < 8 && sync4(&c, 330, 0x10000000u, 0x40f, 0, out) == RL_PS3_OK) {
+        uint32_t area = rl_ps3_ld32(out);
+        CHECK(area >= RL_PS3_USER_BASE + RL_PS3_USER_MEMORY);
+        CHECK(!rl_ps3_reserved(area, 0x10000000u));
+        CHECK(!rl_ps3_loaded(area, 0x10000000u));
+        CHECK((uint64_t)area + 0x10000000u <= 0xC0000000u);
+        areas[nareas++] = area;
+    }
+    CHECK_EQ(nareas, 7u);
+    CHECK_EQ(sync4(&c, 330, 0x10000000u, 0x40f, 0, out), RL_PS3_ENOMEM);
+    for (uint32_t i = 0; i < nareas; i++)
+        CHECK_EQ(sync4(&c, 331, areas[i], 0, 0, 0), RL_PS3_OK);
+    CHECK_EQ(sync4(&c, 331, areas[0], 0, 0, 0), RL_PS3_EINVAL);
+    rl_ps3_memory_reset();
+    rl_thread_free(t);
 }
 
 TEST(ps3_the_hdd_folder_reads_back_what_was_written)

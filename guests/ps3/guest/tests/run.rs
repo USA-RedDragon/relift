@@ -1,8 +1,9 @@
 //! PS3 programs lifted to C ahead of time (the PPU program and its embedded
 //! SPU images), built with the runtime's PS3 layer and run headless: the SDK
-//! sample `hello-spu-simd` and our own `spu_sync` (four SPU threads on host
+//! sample `hello-spu-simd`, our own `spu_sync` (four SPU threads on host
 //! threads at once, mailboxes, DMA and a counter line shared by getllar and
-//! putllc on the SPUs and lwarx and stwcx. on the PPU). The file each writes
+//! putllc on the SPUs and lwarx and stwcx. on the PPU) and our own threads
+//! program (PPU threads and the LV2 wait objects). The file each writes
 //! under `/dev_hdd0` must equal its expected text. Nothing is interpreted:
 //! code discovery missed stops the run with a named report, which fails the
 //! test.
@@ -13,6 +14,7 @@ use relift_ps3::program::{Program, lift};
 
 const PPU_ELF: &[u8] = include_bytes!("ps3/hello_spu_simd.elf");
 const SYNC_ELF: &[u8] = include_bytes!("ps3/spu_sync/spu_sync.elf");
+const THREADS_ELF: &[u8] = include_bytes!("ps3/threads/threads.elf");
 const IMPORTS: &str = include_str!("ps3/imports.txt");
 
 fn manifest() -> PathBuf {
@@ -153,8 +155,10 @@ fn build(name: &str, elf_bytes: &[u8]) -> (PathBuf, PathBuf) {
         cc.arg(format!("-I{}", rt.join(d).display()));
     }
     let spu_units: Vec<String> = l.spu.iter().map(|s| s.unit_symbol.clone()).collect();
-    cc.arg(format!("-DRL_PS3_SPU_UNITS={}", spu_units.join(",")))
-        .arg(manifest().join("tests/harness.c"))
+    if !spu_units.is_empty() {
+        cc.arg(format!("-DRL_PS3_SPU_UNITS={}", spu_units.join(",")));
+    }
+    cc.arg(manifest().join("tests/harness.c"))
         .args(&ppu)
         .args(&spu_objs);
     let libs = runtime_libs();
@@ -258,6 +262,33 @@ fn spu_sync_runs_four_spu_threads_at_once_and_shares_the_counter_line_with_the_p
         let r = run_in(&bin, &elf, elf.with_file_name(format!("root{i}")));
         let got =
             std::fs::read_to_string(r.dir.join("dev_hdd0/tmp/spu_sync.txt")).unwrap_or_else(|e| {
+                panic!(
+                    "run {i}: no output file ({e}); status {:?}; stderr:\n{}",
+                    r.status, r.stderr
+                )
+            });
+        assert!(
+            got == want,
+            "run {i}: the file differs; stderr:\n{}\n{got}",
+            r.stderr
+        );
+        assert_eq!(r.status, Some(0), "run {i}: stderr:\n{}", r.stderr);
+        let _ = std::fs::remove_dir_all(&r.dir);
+    }
+}
+
+/// Runs of the threads program: its threads race on the host, so one run
+/// passing proves little; every run must give the same bytes.
+const THREAD_RUNS: usize = 20;
+
+#[test]
+fn ppu_threads_and_lv2_sync_give_the_same_totals_on_every_run() {
+    let (bin, elf) = build("threads", THREADS_ELF);
+    let want = include_str!("ps3/threads/expected.txt");
+    for i in 0..THREAD_RUNS {
+        let r = run_in(&bin, &elf, elf.with_file_name(format!("root{i}")));
+        let got =
+            std::fs::read_to_string(r.dir.join("dev_hdd0/tmp/threads.txt")).unwrap_or_else(|e| {
                 panic!(
                     "run {i}: no output file ({e}); status {:?}; stderr:\n{}",
                     r.status, r.stderr

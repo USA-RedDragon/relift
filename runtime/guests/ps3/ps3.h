@@ -61,10 +61,24 @@
 #define RL_PS3_ESRCH 0x80010005u
 /** @brief CELL_EBADF. */
 #define RL_PS3_EBADF 0x8001002Bu
+/** @brief CELL_EAGAIN. */
+#define RL_PS3_EAGAIN 0x80010001u
+/** @brief CELL_EDEADLK. */
+#define RL_PS3_EDEADLK 0x80010008u
+/** @brief CELL_EPERM. */
+#define RL_PS3_EPERM 0x80010009u
 /** @brief CELL_EBUSY (PSL1GHT ppu/librt/lv2errno.c). */
 #define RL_PS3_EBUSY 0x8001000Au
+/** @brief CELL_ETIMEDOUT. */
+#define RL_PS3_ETIMEDOUT 0x8001000Bu
 /** @brief CELL_ESTAT, the target thread is in the wrong state (psdevwiki, LV2 error codes). */
 #define RL_PS3_ESTAT 0x8001000Fu
+/** @brief CELL_ECANCELED. */
+#define RL_PS3_ECANCELED 0x80010013u
+/** @brief CELL_EISCONN. */
+#define RL_PS3_EISCONN 0x80010015u
+/** @brief CELL_ENOTCONN. */
+#define RL_PS3_ENOTCONN 0x80010016u
 
 /** @brief Reserves the 4 GiB guest window once (nothing mapped); false when it cannot. */
 bool rl_ps3_mem_init(void);
@@ -184,8 +198,51 @@ rl_fn rl_ps3_miss(rl_ctx *c, uint64_t target);
 uint32_t rl_ps3_memory_allocate(uint64_t size, uint64_t flags, uint32_t *addr);
 /** @brief sys_memory_get_user_memory_size: the budget and what is left of it. */
 void rl_ps3_user_memory(uint32_t *total, uint32_t *available);
-/** @brief Forgets every user memory allocation (a new process). */
+/** @brief Forgets every user memory allocation and mapper area and block (a new process). */
 void rl_ps3_memory_reset(void);
+/** @brief Takes size bytes from the user memory budget (a mapper block); false when too few are left. */
+bool rl_ps3_memory_take(uint64_t size);
+/** @brief Gives size bytes back to the user memory budget. */
+void rl_ps3_memory_give(uint64_t size);
+/** @brief Forgets the mapper's areas and blocks (mmapper.c). */
+void rl_ps3_mmapper_reset(void);
+/** @brief The mapper system calls 330 (allocate_address), 331 (free_address) and 337 (search_and_map): false for another n. */
+bool rl_ps3_mmapper_call(rl_ctx *c, uint64_t n, uint64_t *ret);
+/** @brief sysPrxForUser sys_mmapper_ op 0 allocate_memory(size, flags, id*), 1 free_memory(id), 2 map_memory(addr, id, flags), 3 unmap_memory(addr, id*). */
+uint64_t rl_ps3_hle_mmapper(rl_ctx *c, unsigned op);
+
+/** @brief The PT_TLS segment of the loaded program (zeros when it has none): the image's address and its bytes in the file and in memory. */
+void rl_ps3_tls(uint32_t *va, uint32_t *file, uint32_t *mem);
+/**
+ * @brief Fills a thread's TLS block at guest address block (size bytes at most) with the program's TLS image and gives
+ * the thread pointer for r13: the block plus 0x7000, the PowerPC64 ELF TLS bias, inferred from the PSL1GHT newlib's
+ * __getreent, which reads its first .tbss variable at r13 - 0x7000.
+ */
+uint32_t rl_ps3_tls_init(uint32_t block, uint32_t size);
+/** @brief A new kernel object id (0x01000001 upward), safe from any host thread. */
+uint32_t rl_ps3_new_id(void);
+/** @brief Forgets every PPU thread and kernel object of ppu_sync.c and makes main_thread the main PPU thread, its stack [stack, stack + size). */
+void rl_ps3_threads_reset(struct rl_thread *main_thread, uint32_t stack, uint32_t size);
+/** @brief Whether the calling PPU thread is ending (sys_ppu_thread_exit): the caller unwinds it. */
+bool rl_ps3_thread_exiting(void);
+/**
+ * @brief The PPU thread (41 to 53), semaphore (90 to 94, 114), mutex (100 to 104), lightweight mutex (95 to 99),
+ * condition variable (105 to 110), lightweight condition variable (111 to 116) and event queue and port (128 to 138)
+ * system calls: false when n is none of them, else the value for r3 in *ret; *stop when the thread ends.
+ */
+bool rl_ps3_sync_call(rl_ctx *c, uint64_t n, uint64_t *ret, bool *stop);
+/** @brief sysPrxForUser sys_ppu_thread_create(id*, entry descriptor, arg, priority, stack size, flags, name): created and started. */
+uint64_t rl_ps3_hle_thread_create(rl_ctx *c);
+/** @brief sysPrxForUser sys_ppu_thread_exit(value). */
+uint64_t rl_ps3_hle_thread_exit(rl_ctx *c);
+/** @brief sysPrxForUser sys_ppu_thread_get_id(id*). */
+uint64_t rl_ps3_hle_thread_get_id(rl_ctx *c);
+/** @brief sysPrxForUser sys_time_get_system_time: microseconds of the host's monotonic clock. */
+uint64_t rl_ps3_hle_system_time(rl_ctx *c);
+/** @brief sysPrxForUser sys_lwmutex_ op 0 create(mutex*, attr*), 1 destroy, 2 lock(mutex*, timeout), 3 trylock, 4 unlock. */
+uint64_t rl_ps3_hle_lwmutex(rl_ctx *c, unsigned op);
+/** @brief sysPrxForUser sys_lwcond_ op 0 create(cond*, lwmutex*, attr*), 1 destroy, 2 wait(cond*, timeout), 3 signal, 4 signal_all. */
+uint64_t rl_ps3_hle_lwcond(rl_ctx *c, unsigned op);
 
 /** @brief The exit of the process (sys_process_exit): records the status. */
 void rl_ps3_exit(int status);

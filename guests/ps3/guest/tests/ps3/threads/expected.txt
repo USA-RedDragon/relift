@@ -1,0 +1,24 @@
+main id nonzero 1 priority known 1
+worker 0 exit 100
+worker 1 exit 101
+worker 2 exit 102
+worker 3 exit 103
+mutex counter 8000 weighted 20000
+lwmutex counter 16000 expected 16000
+thread ids distinct 1 match create 1
+worker 0 stack ok 1
+worker 1 stack ok 1
+worker 2 stack ok 1
+worker 3 stack ok 1
+worker 1 priority 1001
+worker 2 priority 1002
+worker 3 priority 1003
+producer exit 1000
+consumer exit 41748 sum 500500
+consumer in order 1
+free slots 8 trywait empty 1
+events data1 sum 120 data2 sum 1240
+events in order 1 tagged 1
+sender exit 16
+detached ran 1
+time advanced 1

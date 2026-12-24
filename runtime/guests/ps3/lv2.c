@@ -12,12 +12,13 @@
 #include "ppc.h"
 
 #include <inttypes.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 
 #define GROUPS 4u
-#define ID_BASE 0x01000000u
 
 typedef struct spu_thread {
     uint32_t id;
@@ -38,15 +39,16 @@ typedef struct spu_group {
 } spu_group;
 
 static spu_group g_groups[GROUPS];
-static uint32_t g_next_id;
+static pthread_mutex_t g_heap_lock = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t g_heap = RL_PS3_USER_BASE;
-static bool g_exited;
-static int g_status;
+static uint64_t g_taken;
+static _Atomic bool g_exited;
+static _Atomic int g_status;
 
 void rl_ps3_exit(int status)
 {
-    g_exited = true;
     g_status = status;
+    g_exited = true;
 }
 
 bool rl_ps3_exited(int *status)
@@ -56,32 +58,62 @@ bool rl_ps3_exited(int *status)
     return g_exited;
 }
 
-static uint32_t next_id(void) { return ID_BASE + ++g_next_id; }
+static uint32_t next_id(void) { return rl_ps3_new_id(); }
 
 uint32_t rl_ps3_memory_allocate(uint64_t size, uint64_t flags, uint32_t *addr)
 {
     uint64_t align = (flags & 0x400u) ? 0x100000u : 0x10000u;
-    uint64_t at = ((uint64_t)g_heap + align - 1) & ~(align - 1);
     uint64_t n = (size + align - 1) & ~(align - 1);
     if (!size || n < size)
         return RL_PS3_EINVAL;
+    pthread_mutex_lock(&g_heap_lock);
+    uint64_t at = ((uint64_t)g_heap + align - 1) & ~(align - 1);
     uint64_t end = at + n;
-    if (end > (uint64_t)RL_PS3_USER_BASE + RL_PS3_USER_MEMORY || rl_ps3_reserved(at, n) || rl_ps3_loaded(at, n))
-        return RL_PS3_ENOMEM;
-    if (!rl_ps3_map(at, n))
-        return RL_PS3_ENOMEM;
-    g_heap = (uint32_t)end;
-    *addr = (uint32_t)at;
-    return RL_PS3_OK;
+    uint32_t r = RL_PS3_OK;
+    if (end + g_taken > (uint64_t)RL_PS3_USER_BASE + RL_PS3_USER_MEMORY || rl_ps3_reserved(at, n) || rl_ps3_loaded(at, n) ||
+        !rl_ps3_map(at, n))
+        r = RL_PS3_ENOMEM;
+    else
+        g_heap = (uint32_t)end;
+    pthread_mutex_unlock(&g_heap_lock);
+    if (r == RL_PS3_OK)
+        *addr = (uint32_t)at;
+    return r;
 }
 
 void rl_ps3_user_memory(uint32_t *total, uint32_t *available)
 {
+    pthread_mutex_lock(&g_heap_lock);
     *total = RL_PS3_USER_MEMORY;
-    *available = RL_PS3_USER_MEMORY - (g_heap - RL_PS3_USER_BASE);
+    *available = (uint32_t)(RL_PS3_USER_MEMORY - (g_heap - RL_PS3_USER_BASE) - g_taken);
+    pthread_mutex_unlock(&g_heap_lock);
 }
 
-void rl_ps3_memory_reset(void) { g_heap = RL_PS3_USER_BASE; }
+bool rl_ps3_memory_take(uint64_t size)
+{
+    pthread_mutex_lock(&g_heap_lock);
+    bool ok = (g_heap - RL_PS3_USER_BASE) + g_taken + size <= RL_PS3_USER_MEMORY;
+    if (ok)
+        g_taken += size;
+    pthread_mutex_unlock(&g_heap_lock);
+    return ok;
+}
+
+void rl_ps3_memory_give(uint64_t size)
+{
+    pthread_mutex_lock(&g_heap_lock);
+    g_taken -= size < g_taken ? size : g_taken;
+    pthread_mutex_unlock(&g_heap_lock);
+}
+
+void rl_ps3_memory_reset(void)
+{
+    pthread_mutex_lock(&g_heap_lock);
+    g_heap = RL_PS3_USER_BASE;
+    g_taken = 0;
+    pthread_mutex_unlock(&g_heap_lock);
+    rl_ps3_mmapper_reset();
+}
 
 static spu_group *group(uint32_t id)
 {
@@ -163,6 +195,7 @@ static uint64_t lv2_call(rl_ctx *c, bool *stop)
     uint32_t a0 = (uint32_t)c->r[3], a1 = (uint32_t)c->r[4], a2 = (uint32_t)c->r[5], a3 = (uint32_t)c->r[6];
     uint32_t a5 = (uint32_t)c->r[8];
     uint8_t *mem = rl_ps3_mem();
+    uint64_t sync = 0;
     switch (n) {
     case 3:
     case 22:
@@ -331,6 +364,8 @@ static uint64_t lv2_call(rl_ctx *c, bool *stop)
     case 834:
         return RL_PS3_OK;
     default:
+        if (rl_ps3_sync_call(c, n, &sync, stop) || rl_ps3_mmapper_call(c, n, &sync))
+            return sync;
         *stop = true;
         return (uint64_t)rl_guest_fatal(c, "ps3", "LV2 system call %" PRIu64 " is not implemented (lr 0x%08x)", n,
                                         (uint32_t)c->lr);
@@ -348,7 +383,7 @@ int rl_ps3_trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint32_t insn)
         c->r[3] = r;
         return RL_OK;
     }
-    if (g_exited) {
+    if (g_exited || rl_ps3_thread_exiting()) {
         c->pend.kind = RL_PEND_UNWIND;
         c->pend.sp = RL_SP_NONE;
     }

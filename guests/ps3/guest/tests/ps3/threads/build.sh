@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+: "${PS3DEV:?}" "${PS3DK:?}" "${OUT:?}"
+PS3DEV=$(cd "$PS3DEV" && pwd)
+PS3DK=$(cd "$PS3DK" && pwd)
+name=threads
+mkdir -p "$OUT"
+out=$(cd "$OUT" && pwd)
+PSL1GHT=$PS3DK
+export PS3DK PSL1GHT
+PATH="$PS3DEV/bin:$PS3DEV/ppu/bin:$PATH"
+
+cflags="-O2 -mcpu=cell -mhard-float -ffunction-sections -fdata-sections"
+ppu-gcc $cflags -ffile-prefix-map="$here"=. -I"$PS3DK/ppu/include" -c "$here/$name.c" -o "$out/$name.o"
+ppu-gcc -mcpu=cell -B"$PS3DK/ppu/lib/" -B"$PS3DEV/ppu/powerpc64-ps3-elf/lib/" -L"$PS3DK/ppu/lib" \
+    "$out/$name.o" -lrt -llv2 -lm -o "$out/$name.full.elf"
+ppu-strip "$out/$name.full.elf" -o "$out/$name.elf"
+sprxlinker "$out/$name.elf"
+[ "${ELF_ONLY:-0}" != 1 ] || { sha256sum "$out/$name.elf"; exit 0; }
+make_self "$out/$name.elf" "$out/$name.self"
+sha256sum "$out/$name.elf" "$out/$name.self"
