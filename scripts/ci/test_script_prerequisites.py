@@ -171,7 +171,12 @@ class ScriptPrerequisites(unittest.TestCase):
             suite.parent.mkdir(parents=True)
             suite.write_text("#!/bin/sh\nexit 0\n")
             suite.chmod(0o755)
-            env = dict(os.environ, CI_WORK=work)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            cargo = bin_dir / "cargo"
+            cargo.write_text("#!/bin/sh\nexit 0\n")
+            cargo.chmod(0o755)
+            env = dict(os.environ, CI_WORK=work, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
             for name in ("CI", "RELIFT_VK_REQUIRE"):
                 env.pop(name, None)
             shell = (
