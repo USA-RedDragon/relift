@@ -2428,28 +2428,53 @@ impl Run<'_> {
     }
 
     /// A jump into the code after it by an index with no bound: every
-    /// branch of a table of them there, or else the code there from its
-    /// first instruction (an unrolled loop entered part way).
+    /// branch of a table of them there, or else every instruction of the
+    /// code there up to the first that does not go on to the next (an
+    /// unrolled loop entered part way). Either is the jump's table.
     fn unbounded_index(&mut self, site: Loc, st: &State) -> bool {
         let Some((base, _)) = self.index_jump(site) else {
             return false;
         };
-        let mut n = 0;
-        while n < MAX_TABLE {
-            let l = Loc {
-                addr: base.wrapping_add(n * site.size()),
-                ..site
-            };
-            if !self.is_branch(l) {
-                break;
+        let at = |n: u32| Loc {
+            addr: base.wrapping_add(n * site.size()),
+            ..site
+        };
+        let mut targets: Vec<Loc> = (0..MAX_TABLE)
+            .map(at)
+            .take_while(|&l| self.is_branch(l))
+            .collect();
+        if targets.is_empty() {
+            for n in 0..MAX_TABLE {
+                let l = at(n);
+                targets.push(l);
+                if !self.falls_through(l) {
+                    break;
+                }
             }
+        }
+        for &l in &targets {
             self.succ(site, l, st.clone());
-            n += 1;
         }
-        if n == 0 {
-            self.succ(site, Loc { addr: base, ..site }, st.clone());
-        }
+        self.out.tables.push(Table {
+            site,
+            check: site,
+            max: targets.len() as u32 - 1,
+            targets,
+        });
         true
+    }
+
+    /// Whether the instruction at `l` lifts and always goes on to the next
+    /// one (conditional or not), so unrolled code may be entered after it.
+    fn falls_through(&self, l: Loc) -> bool {
+        let Some(w) = self.env.image.fetch(l) else {
+            return false;
+        };
+        let Ok(lifted) = self.lift(l, w) else {
+            return false;
+        };
+        let b = &lifted.1;
+        b.exit.flow == Flow::Jump && b.exit.next == Next::Const(u64::from(Self::fall_loc(l).addr))
     }
 
     /// The condition field of a conditional instruction at `l`.

@@ -1813,3 +1813,37 @@ fn code_after_a_short_vector_vfp_operation_is_discovered() {
     );
     assert!(found(&r, arm(BASE + 8)));
 }
+
+#[test]
+fn an_unbounded_add_pc_may_enter_unrolled_code_at_any_instruction() {
+    let opts = Options {
+        switches: true,
+        ..Options::default()
+    };
+    let mut u = Machine::new(Profile::V5te);
+    u.arm(
+        BASE,
+        &[
+            A_ADD_PC_R0_LSL2,
+            A_MOV_R0_1,
+            A_MOV_R0_1,
+            A_MOV_R0_1,
+            A_MOV_R0_1,
+            A_BX_LR,
+            A_MOV_R0_1,
+        ],
+    );
+    let r = u.run(opts, arm(BASE));
+    let f = &r.functions[&arm(BASE)];
+    let targets: Vec<u32> = f
+        .tables
+        .iter()
+        .filter(|t| t.site == arm(BASE))
+        .flat_map(|t| t.targets.iter().map(|l| l.addr - BASE))
+        .collect();
+    assert_eq!(
+        targets,
+        [8, 0xC, 0x10, 0x14],
+        "every instruction up to the return"
+    );
+}
