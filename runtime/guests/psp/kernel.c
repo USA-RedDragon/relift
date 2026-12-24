@@ -9,8 +9,9 @@
  * mutexes and lightweight mutexes, callbacks run by the CB waits, memory
  * blocks of the user partition, and the system clock.
  *
- * Virtual time advances one microsecond per firmware call, and when every
- * thread waits it jumps to the first timeout, so a run is deterministic.
+ * Virtual time advances one microsecond per read of the system clock, and
+ * when every thread waits it jumps to the first timeout, so a run is
+ * deterministic.
  * The behaviour and the error codes are the firmware's as pspsdk's headers
  * (BSD) and the pspautotests expected outputs show them.
  */
@@ -558,13 +559,14 @@ static void info_thread(rl_psp *m, rl_psp_thread *t, uint32_t va)
     uint32_t size = rl_psp_rd32(m, va);
     uint8_t buf[104];
     memset(buf, 0, sizeof buf);
+    uint32_t full = sizeof buf;
     uint32_t w[] = {t->attr,       t->status == PSP_RUNNING ? 1u : t->status,
                     t->entry,      t->stack,
                     t->stack_size, t->gp,
                     t->init_prio,  t->prio,
                     t->wait_type,  t->wait_id,
                     (uint32_t)t->wakeups, t->exit_status};
-    memcpy(buf, &size, 4);
+    memcpy(buf, &full, 4);
     memcpy(buf + 4, t->name, 32);
     memcpy(buf + 36, w, sizeof w);
     memcpy(buf + 100, &t->release_count, 4);
@@ -762,7 +764,7 @@ static void put_info(rl_psp *m, uint32_t va, const rl_psp_obj *o, const uint32_t
     uint32_t size = rl_psp_rd32(m, va);
     uint8_t buf[96];
     memset(buf, 0, sizeof buf);
-    memcpy(buf, &size, 4);
+    memcpy(buf, &full, 4);
     memcpy(buf + 4, o->name, 32);
     memcpy(buf + 36, w, 4u * nw);
     uint32_t n = size < full ? size : full;
@@ -776,7 +778,7 @@ static int32_t evf_create(rl_psp *m, rl_ctx *c)
     uint32_t name = rl_psp_arg(c, 0), attr = rl_psp_arg(c, 1);
     if (!name)
         return (int32_t)PSP_ERROR;
-    if (attr & ~0x3FFu)
+    if (attr & ~0x2FFu)
         return (int32_t)PSP_ILLEGAL_ATTR;
     rl_psp_obj *o = new_obj(m, PSP_OBJ_EVF);
     if (!o)
@@ -1037,7 +1039,6 @@ static size_t guest_format(rl_psp *m, rl_ctx *c, char *out, size_t cap)
 bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
 {
     *rc = 0;
-    rl_psp_tick(m, 1);
     uint32_t a0 = rl_psp_arg(c, 0), a1 = rl_psp_arg(c, 1), a2 = rl_psp_arg(c, 2);
     rl_psp_thread *me = m->cur;
     switch (id) {
@@ -1517,13 +1518,16 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
         RET(0);
     }
     case RL_PSP_HLE_GET_SYSTEM_TIME:
+        rl_psp_tick(m, 1);
         wr64(m, a0, m->now);
         RET(0);
     case RL_PSP_HLE_GET_SYSTEM_TIME_WIDE:
+        rl_psp_tick(m, 1);
         rl_psp_ret(c, (uint32_t)m->now);
         c->r[3] = (uint32_t)(m->now >> 32);
         return true;
     case RL_PSP_HLE_GET_SYSTEM_TIME_LOW:
+        rl_psp_tick(m, 1);
         RET(m->now);
     case RL_PSP_HLE_USEC2_SYS_CLOCK:
         wr64(m, a1, a0);
