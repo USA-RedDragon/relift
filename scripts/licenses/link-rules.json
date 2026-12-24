@@ -9,6 +9,7 @@
     "runtime/hosts/ps4/": "@relift",
     "runtime/guests/gb/": "@relift",
     "runtime/guests/gba/": "ares · Game Boy Advance",
+    "runtime/guests/genesis/": "ares · Mega Drive",
     "runtime/guests/gba/bios/": "Cult-of-GBA BIOS",
     "runtime/guests/nds/": "ares · Nintendo DS timers",
     "runtime/guests/n64/": "ares · Nintendo 64",

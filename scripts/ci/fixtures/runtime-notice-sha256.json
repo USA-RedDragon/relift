@@ -44,6 +44,9 @@
     "ares · Master System and Game Gear": {
       "runtime/guests/sms/NOTICE": "144ded0c050ce652d725c9df217485f965d8216220976e8cf069a18edad450db"
     },
+    "ares · Mega Drive": {
+      "runtime/guests/genesis/NOTICE": "eafa79a5d7e5d2007da5c56e3f192d4bee020a3e2a7beef94ead2054dd96c3fa"
+    },
     "ares · TLCS-900/H interrupts and micro-DMA": {
       "runtime/cpus/tlcs900h/NOTICE": "131a76380709c95803ea3cb404e3f6f3b006b6e8483a71e63f513c0a8476cdce"
     },
