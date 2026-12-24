@@ -6,3 +6,4 @@ registers	n/a	vdp:r6 vdp:r14	unused on retail consoles: they only address the 12
 registers	partial	0xa1000e 0xa10010 0xa10012 0xa10014 0xa10016 0xa10018 0xa1001a 0xa1001c 0xa1001e	the serial registers hold what is written; no serial transfer and no receive interrupt
 modes	partial	vdp-debug.debug-register-0 vdp-debug.debug-register-0.bits-8-6-layer-mixing	the layer mixing bits are decoded; the PSG override bits and debug registers 1 and 2 are ignored
 modes	partial	kabuto-hardware-notes.precise-details-of-sprite-rendering.phase-1	the overflow flag is set when a line drops an object; the per-line pixel budget is the slot count, without the exact phase 3 dot limit
+sound	partial	ym:0:0x27	the timer controls, reset bits and the channel 3 mode are handled; CSM key-on (bit 7) is not, as in ares

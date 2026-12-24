@@ -521,6 +521,7 @@ TLCS900H_TESTS := $(BUILD)/tlcs900h_tests
 M68K_TESTS := $(BUILD)/m68k_tests
 GENESIS_TESTS := $(BUILD)/genesis_tests
 GENESIS_VDP_REPLAY := $(BUILD)/genesis_vdp_replay
+GENESIS_YM2612_SCRIPT := $(BUILD)/genesis_ym2612_script
 X86_TESTS := $(BUILD)/x86_tests
 X64_TESTS := $(BUILD)/x64_tests
 ARM32_TESTS := $(BUILD)/arm32_tests
@@ -568,7 +569,7 @@ TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(
 TESTS += $(TLCS900H_TESTS)
 TESTS += $(NGPR_TESTS)
 TESTS += $(M68K_TESTS)
-TESTS += $(GENESIS_TESTS) $(GENESIS_VDP_REPLAY)
+TESTS += $(GENESIS_TESTS) $(GENESIS_VDP_REPLAY) $(GENESIS_YM2612_SCRIPT)
 CRASH_OBJS := $(call obj,core/crash.c core/crash_posix.c core/crash_win.c) $(FIBER_OBJS)
 CRASH_TEST_OBJS := $(call obj,core/tests/crash/crash_test.c)
 CRASH_TEST := $(BUILD)/crash_test$(EXE)
@@ -1098,7 +1099,8 @@ $(Z80_TESTS): $(Z80_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(Z80_OBJS)
 $(TLCS900H_TESTS): $(TLCS900H_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(TLCS900H_OBJS)
 $(M68K_TESTS): $(M68K_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(M68K_OBJS)
 $(GENESIS_TESTS): $(GENESIS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GENESIS_OBJS) $(call obj,guests/sms/psg.c)
-$(GENESIS_VDP_REPLAY): $(GENESIS_TOOL_OBJS) $(call obj,guests/genesis/vdp.c core/crc32.c)
+$(GENESIS_VDP_REPLAY): $(BUILD)/obj/guests/genesis/tests/tool/vdp_replay.o $(call obj,guests/genesis/vdp.c core/crc32.c)
+$(GENESIS_YM2612_SCRIPT): $(BUILD)/obj/guests/genesis/tests/tool/ym2612_script.o $(call obj,guests/genesis/ym2612.c)
 $(X86_TESTS): $(X86_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X86_OBJS)
 $(X64_TESTS): $(X64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X64_OBJS)
 $(ARM32_TESTS): $(ARM32_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS)

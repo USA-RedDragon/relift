@@ -1076,6 +1076,12 @@ vdp.c     the 315-5313 VDP: ports, command words, VRAM, CRAM, VSRAM, the
                                    prefetch.cpp, memory.cpp, layers.cpp,
                                    layer.cpp, window.cpp, sprite.cpp,
                                    dac.cpp, color.cpp
+ym2612.c  the YM2612: operators, envelopes, LFO, SSG-EG, the channel 3 mode,
+          the DAC, timers A and B and the output mix
+                                   component/audio/ym2612/ym2612.cpp,
+                                   ym2612.hpp, io.cpp, channel.cpp,
+                                   timer.cpp, constants.cpp,
+                                   md/opn2/opn2.cpp
 
 The SN76489 is runtime/guests/sms/psg.c, used as it is (see that folder's
 NOTICE); mdpsg.c puts it on the master clock with the console's gain from
