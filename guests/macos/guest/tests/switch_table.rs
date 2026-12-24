@@ -62,6 +62,7 @@ fn an_arm64e_switch_resolves_through_its_word_table() {
             name: None,
         }],
         pads: Vec::new(),
+        entry_regs: Default::default(),
     };
     let fe = Arm64 {
         cpu: relift_macos::cpu::apple_m2(),

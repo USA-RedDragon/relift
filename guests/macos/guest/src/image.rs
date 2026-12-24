@@ -147,6 +147,7 @@ fn linked(name: &str, m: &MachO, exports: &[u64]) -> Result<Module, String> {
         sections,
         roots,
         pads: Vec::new(),
+        entry_regs: Default::default(),
     })
 }
 

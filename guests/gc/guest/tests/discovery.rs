@@ -168,6 +168,7 @@ fn a_page_aligned_callback_argument_is_lifted() {
             name: None,
         }],
         pads: Vec::new(),
+        entry_regs: Default::default(),
     };
     let fe = relift_gc::frontend::Gekko::broadway();
     let m = relift_gc::program::with_physical_roots(&fe, m);
@@ -207,6 +208,7 @@ fn page_aligned_probe(words: &[u32], target_kind: relift_guest::SectionKind) -> 
             name: None,
         }],
         pads: Vec::new(),
+        entry_regs: Default::default(),
     };
     let fe = relift_gc::frontend::Gekko::broadway();
     let m = relift_gc::program::with_physical_roots(&fe, m);
@@ -893,6 +895,7 @@ fn a_physical_entry_built_by_lis_and_ori_is_lifted() {
             name: None,
         }],
         pads: Vec::new(),
+        entry_regs: Default::default(),
     };
     let fe = relift_gc::frontend::Gekko::default();
     assert!(

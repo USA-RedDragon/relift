@@ -527,7 +527,9 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
         let kept: HashMap<u64, Option<Vec<Reg>>> =
             calls.into_iter().map(|t| (t, lifter.kept_by(t))).collect();
         let kept_by = |t: u64| kept.get(&t).cloned().flatten();
-        let states = consts::in_states(&insts, &tables, entry, &preserved, &dead, &kept_by);
+        let start = lifter.module.entry_regs.at(entry);
+        let states =
+            consts::in_states(&insts, &tables, (entry, start), &preserved, &dead, &kept_by);
         let bounds = ranges::in_states(&insts, &tables, entry, &preserved, &dead, &kept_by);
         let bounded = |a: u64| bounds.get(&a).cloned().unwrap_or_default();
         let sp = lifter.fe.stack_pointer();
@@ -730,7 +732,7 @@ pub fn address_taken(
     let seeds = consts::in_states_ignoring(
         &f.insts,
         &f.tables,
-        f.entry,
+        (f.entry, module.entry_regs.at(f.entry)),
         preserved,
         &BTreeSet::new(),
         &|_| None,
@@ -1218,7 +1220,7 @@ fn explore<T: Send>(
                         let seeds = consts::in_states_ignoring(
                             &ext.0,
                             &ext.1,
-                            e,
+                            (e, module.entry_regs.at(e)),
                             &preserved,
                             &dead,
                             &|t| kept.get(&t).cloned().flatten(),

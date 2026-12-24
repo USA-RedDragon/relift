@@ -52,6 +52,7 @@ fn module() -> Module {
             name: None,
         }],
         pads: Vec::new(),
+        entry_regs: Default::default(),
     }
 }
 

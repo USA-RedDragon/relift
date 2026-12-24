@@ -236,6 +236,7 @@ mod tests {
                 name: None,
             }],
             pads: Vec::new(),
+            entry_regs: Default::default(),
         }
     }
 
@@ -388,6 +389,7 @@ mod tests {
                 name: None,
             }],
             pads: Vec::new(),
+            entry_regs: Default::default(),
         };
         let hot = relift_analyze::outline_with(&fe, &m, &mut |_| {});
         let entries: Vec<u64> = hot.functions.keys().map(|e| e - BASE).collect();
@@ -421,6 +423,7 @@ mod tests {
                 name: None,
             }],
             pads: Vec::new(),
+            entry_regs: Default::default(),
         };
         let hot = relift_analyze::outline_with(&fe, &m, &mut |_| {});
         assert_eq!(hot.functions.len(), 1);

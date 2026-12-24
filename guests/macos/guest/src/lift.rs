@@ -231,6 +231,7 @@ mod tests {
                 name: None,
             }],
             pads: vec![],
+            entry_regs: Default::default(),
         });
         let seen = Mutex::new([0; 2]);
         let observe = |index: usize, event| {

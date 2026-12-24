@@ -923,6 +923,7 @@ fn empty_module() -> relift_guest::Module {
         image: Vec::new(),
         roots: Vec::new(),
         pads: Vec::new(),
+        entry_regs: Default::default(),
     }
 }
 
@@ -1123,6 +1124,7 @@ mod tests {
                 })
                 .collect(),
             pads: Vec::new(),
+            entry_regs: Default::default(),
         }
     }
 
@@ -1339,6 +1341,7 @@ mod tests {
             sections: Vec::new(),
             roots: Vec::new(),
             pads: Vec::new(),
+            entry_regs: Default::default(),
         };
         assert_eq!(
             frontend(cpu::GuestCpu::CortexA57).raw(&module, 0x1000),

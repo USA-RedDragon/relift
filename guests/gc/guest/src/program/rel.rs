@@ -231,6 +231,7 @@ pub(crate) fn lift_profile(
             })
             .collect(),
         pads: Vec::new(),
+        entry_regs: Default::default(),
     };
     fe.relocatable = true;
     let mut analysis = super::discover(&fe, &m, on);

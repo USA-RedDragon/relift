@@ -483,6 +483,7 @@ pub fn module_with(p: &Placed, image: Vec<u8>) -> Module {
         sections,
         roots,
         pads,
+        entry_regs: Default::default(),
     }
 }
 

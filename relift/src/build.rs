@@ -331,6 +331,7 @@ mod guard_tests {
             image,
             roots: Vec::new(),
             pads: Vec::new(),
+            entry_regs: Default::default(),
         }
     }
 

@@ -38,6 +38,7 @@ fn the_word_after_bl_over_it_is_no_function() {
             name: None,
         }],
         pads: Vec::new(),
+        entry_regs: Default::default(),
     };
     let fe = relift_cpu_arm64::frontend::Arm64 {
         cpu: relift_switch::cpu::cpu(None, None).expect("the default cpu"),

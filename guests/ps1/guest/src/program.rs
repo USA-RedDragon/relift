@@ -164,6 +164,7 @@ fn module(exe: &Exe, twins: &Twins, roots: Vec<Root>) -> Module {
         }],
         roots,
         pads: Vec::new(),
+        entry_regs: Default::default(),
     }
 }
 

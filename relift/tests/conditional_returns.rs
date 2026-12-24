@@ -23,6 +23,7 @@ fn module(base: u64, size: u64) -> Module {
         }],
         roots: Vec::new(),
         pads: Vec::new(),
+        entry_regs: Default::default(),
     }
 }
 

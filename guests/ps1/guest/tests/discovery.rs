@@ -127,6 +127,7 @@ fn timing_intrinsics_preserve_every_jump_table_target() {
             name: None,
         }],
         pads: Vec::new(),
+        entry_regs: Default::default(),
     };
     let ps1 = Ps1 {
         twins: Twins {

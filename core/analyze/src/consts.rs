@@ -227,7 +227,9 @@ fn meet(into: &mut HashMap<Reg, u128>, from: &HashMap<Reg, u128>) -> bool {
 
 /// The registers known to hold one constant when each instruction of the
 /// function at `entry` starts, by forward propagation over its control flow.
-/// Nothing is known at the entry; a call or trap keeps only the `preserved`
+/// At the entry only the registers of `start` are known (the guest's
+/// [`relift_guest::EntryRegs`]), and they hold the same values again after
+/// every call or trap; otherwise a call or trap keeps only the `preserved`
 /// registers, and a call whose return point is in `dead` (it never returns,
 /// [`crate::dead_returns`]) carries nothing there. A computed jump continues at the targets `tables` holds for it.
 /// A direct call to code `kept_by` can read keeps only the preserved
@@ -235,25 +237,34 @@ fn meet(into: &mut HashMap<Reg, u128>, from: &HashMap<Reg, u128>) -> bool {
 pub(crate) fn in_states(
     insts: &BTreeMap<u64, Insn>,
     tables: &BTreeMap<u64, Vec<u64>>,
-    entry: u64,
+    (entry, start): (u64, &[(Reg, u64)]),
     preserved: &[Reg],
     dead: &BTreeSet<u64>,
     kept_by: &dyn Fn(u64) -> Option<Vec<Reg>>,
 ) -> HashMap<u64, HashMap<Reg, u128>> {
-    in_states_ignoring(insts, tables, entry, preserved, dead, kept_by, &[])
+    in_states_ignoring(insts, tables, (entry, start), preserved, dead, kept_by, &[])
 }
 
+/// As [`in_states`], never following the registers of `ignored`: their
+/// writes and their values at the entry leave them unknown.
 pub(crate) fn in_states_ignoring(
     insts: &BTreeMap<u64, Insn>,
     tables: &BTreeMap<u64, Vec<u64>>,
-    entry: u64,
+    (entry, start): (u64, &[(Reg, u64)]),
     preserved: &[Reg],
     dead: &BTreeSet<u64>,
     kept_by: &dyn Fn(u64) -> Option<Vec<Reg>>,
     ignored: &[Reg],
 ) -> HashMap<u64, HashMap<Reg, u128>> {
     let mut ins: HashMap<u64, HashMap<Reg, u128>> = HashMap::new();
-    ins.insert(entry, HashMap::new());
+    ins.insert(
+        entry,
+        start
+            .iter()
+            .filter(|(r, _)| !ignored.contains(r))
+            .map(|&(r, v)| (r, u128::from(v)))
+            .collect(),
+    );
     let mut work = vec![entry];
     let mut steps = 0usize;
     let mut vals = Vec::new();
@@ -296,6 +307,11 @@ pub(crate) fn in_states_ignoring(
             && let Some(kept) = kept_by(t)
         {
             out.retain(|r, _| kept.contains(r));
+        }
+        if matches!(b.exit.flow, Flow::Call { .. } | Flow::Trap(_)) {
+            for &(r, v) in start.iter().filter(|(r, _)| !ignored.contains(r)) {
+                out.insert(r, u128::from(v));
+            }
         }
         match (b.exit.flow, b.exit.next) {
             (Flow::Return, _) => succ.extend(b.select_targets()),

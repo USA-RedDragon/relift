@@ -44,6 +44,7 @@ fn targets(kind: SectionKind) -> Option<Vec<u64>> {
             name: None,
         }],
         pads: Vec::new(),
+        entry_regs: Default::default(),
     };
     discover(&X64::WIN64, &module).functions[&(BASE + 0x1000)]
         .tables

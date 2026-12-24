@@ -131,6 +131,7 @@ mod tests {
                 name: None,
             }],
             pads: Vec::new(),
+            entry_regs: Default::default(),
         };
         relift_analyze::discover(&Toy, &m)
     }

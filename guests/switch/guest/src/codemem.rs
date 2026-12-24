@@ -129,6 +129,7 @@ mod tests {
             ],
             roots: Vec::new(),
             pads: Vec::new(),
+            entry_regs: Default::default(),
         }
     }
 

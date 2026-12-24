@@ -34,6 +34,7 @@ fn module(code: &[[u8; 4]], data: &[u8], roots: &[u64]) -> Module {
             })
             .collect(),
         pads: Vec::new(),
+        entry_regs: Default::default(),
     }
 }
 
@@ -346,6 +347,103 @@ fn jump_tables_are_resolved_into_the_function() {
     assert_eq!(unresolved_transfers(f, &Toy.preserved()), []);
 }
 
+/// A table of four code addresses whose base the function loads from the
+/// second word of the data that `r1` points to at its entry; `first` is
+/// its first instruction. After it: `andi r0, 3`, three `add r0, r0`
+/// (`r0 *= 8`), `addi r1, 8`, `ld r1, [r1]` (the table base), `add r1,
+/// r0`, `ld r1, [r1]`, `br r1` at 0x24, four `ret` from 0x28, the
+/// table's targets, and two `ret` at 0x38 and 0x3c that nothing but
+/// `first` reaches.
+fn table_through_entry_reg(first: [u8; 4]) -> (Module, u64) {
+    let data = BASE + 0x40;
+    let table = data + 16;
+    let mut words = vec![0u64, table];
+    words.extend([0x28u64, 0x2c, 0x30, 0x34].iter().map(|v| BASE + v));
+    let m = module(
+        &[
+            first,
+            word(0x0f, 0, 3),
+            word(0x05, 0, 0),
+            word(0x05, 0, 0),
+            word(0x05, 0, 0),
+            word(0x09, 1, 8),
+            word(0x0a, 1, 1),
+            word(0x05, 1, 0),
+            word(0x0a, 1, 1),
+            word(0x06, 1, 0),
+            word(0x03, 0, 0),
+            word(0x03, 0, 0),
+            word(0x03, 0, 0),
+            word(0x03, 0, 0),
+            word(0x03, 0, 0),
+            word(0x03, 0, 0),
+        ],
+        &words
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect::<Vec<u8>>(),
+        &[BASE],
+    );
+    (m, data)
+}
+
+#[test]
+fn a_jump_table_addressed_through_a_register_known_at_entry_is_resolved() {
+    let (mut m, data) = table_through_entry_reg(word(0x00, 0, 0));
+    let a = discover(&Toy, &m);
+    let f = &a.functions[&BASE];
+    assert!(f.tables.is_empty());
+    assert_eq!(unresolved_transfers(f, &Toy.preserved()).len(), 1);
+    m.entry_regs.all = vec![(Reg(1), data)];
+    let a = discover(&Toy, &m);
+    let f = &a.functions[&BASE];
+    assert_eq!(
+        f.tables[&(BASE + 0x24)],
+        [BASE + 0x28, BASE + 0x2c, BASE + 0x30, BASE + 0x34]
+    );
+    assert_eq!(unresolved_transfers(f, &Toy.preserved()), []);
+}
+
+#[test]
+fn a_per_entry_value_replaces_the_value_for_every_function() {
+    let (mut m, data) = table_through_entry_reg(word(0x00, 0, 0));
+    m.entry_regs.all = vec![(Reg(1), data)];
+    m.entry_regs
+        .by_entry
+        .insert(BASE, vec![(Reg(1), data + 0x100)]);
+    let a = discover(&Toy, &m);
+    assert!(a.functions[&BASE].tables.is_empty());
+    m.entry_regs.all.clear();
+    m.entry_regs.by_entry.insert(BASE, vec![(Reg(1), data)]);
+    let a = discover(&Toy, &m);
+    assert_eq!(a.functions[&BASE].tables[&(BASE + 0x24)].len(), 4);
+}
+
+#[test]
+fn an_entry_value_holds_again_after_a_call() {
+    let (mut m, data) = table_through_entry_reg(branch(0x02, 0, 14));
+    let a = discover(&Toy, &m);
+    assert!(a.functions[&BASE].tables.is_empty());
+    m.entry_regs.all = vec![(Reg(1), data)];
+    let a = discover(&Toy, &m);
+    let f = &a.functions[&BASE];
+    assert_eq!(
+        f.tables[&(BASE + 0x24)],
+        [BASE + 0x28, BASE + 0x2c, BASE + 0x30, BASE + 0x34]
+    );
+    assert_eq!(unresolved_transfers(f, &Toy.preserved()), []);
+}
+
+#[test]
+fn an_entry_value_is_not_used_after_the_function_writes_the_register() {
+    let (mut m, data) = table_through_entry_reg(word(0x0a, 1, 3));
+    m.entry_regs.all = vec![(Reg(1), data)];
+    let a = discover(&Toy, &m);
+    let f = &a.functions[&BASE];
+    assert!(f.tables.is_empty());
+    assert_eq!(unresolved_transfers(f, &Toy.preserved()).len(), 1);
+}
+
 fn unchecked_table(mask: Option<u16>) -> Module {
     let table = BASE + 0x30;
     let first = match mask {
@@ -492,7 +590,7 @@ fn xor_self_states(
     consts::in_states(
         &insts,
         &Default::default(),
-        0x1000,
+        (0x1000, &[]),
         &[],
         &BTreeSet::new(),
         &|_| None,

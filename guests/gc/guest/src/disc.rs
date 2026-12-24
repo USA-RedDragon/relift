@@ -144,6 +144,7 @@ fn copied_module(copied: &Copied) -> Option<Module> {
         sections,
         roots,
         pads: Vec::new(),
+        entry_regs: Default::default(),
     })
 }
 
@@ -185,6 +186,7 @@ fn app_module(bytes: &[u8], header: &[u8; 32]) -> Result<(Module, Copied), BoxEr
                 size: app.body_size as u64,
                 kind: SectionKind::Code,
             }],
+            entry_regs: Default::default(),
         },
         copied,
     ))

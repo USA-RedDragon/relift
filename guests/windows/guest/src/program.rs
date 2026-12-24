@@ -580,6 +580,7 @@ pub fn module(img: &Image) -> Module {
         sections,
         roots,
         pads,
+        entry_regs: Default::default(),
     }
 }
 

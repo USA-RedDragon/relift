@@ -701,6 +701,30 @@ pub struct Module {
     pub roots: Vec<Root>,
     /// The landing pads of the unwind tables, by call-site address.
     pub pads: Vec<Pad>,
+    /// The register values the guest sets at function entries.
+    pub entry_regs: EntryRegs,
+}
+
+/// Register values a guest's loader or calling convention guarantees when a
+/// function of the module starts, such as a base register every function
+/// reads its constants through. The convention dedicates the register to
+/// the value: it holds it again after every call or trap returns (a
+/// PowerPC TOC pointer, which local calls keep and calls through a stub
+/// restore). Analysis takes them as constants at the entry and after each
+/// call; code that writes the register before reading it is unaffected.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EntryRegs {
+    /// The values at the entry of every function, as `(register, value)`.
+    pub all: Vec<(Reg, u64)>,
+    /// The values at the entries named here, in place of `all`.
+    pub by_entry: std::collections::BTreeMap<u64, Vec<(Reg, u64)>>,
+}
+
+impl EntryRegs {
+    /// The values at the entry of the function at `entry`.
+    pub fn at(&self, entry: u64) -> &[(Reg, u64)] {
+        self.by_entry.get(&entry).unwrap_or(&self.all)
+    }
 }
 
 impl Module {
@@ -751,6 +775,7 @@ mod tests {
             }],
             roots: Vec::new(),
             pads: Vec::new(),
+            entry_regs: EntryRegs::default(),
         };
         assert_eq!(m.bytes_at(0x1006), Some(&[7u8, 8][..]));
         assert_eq!(m.bytes_at(0xfff), None);

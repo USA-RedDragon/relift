@@ -22,6 +22,7 @@ fn discover_near_bl(words: &[u32]) -> relift_analyze::Analysis {
             name: None,
         }],
         pads: Vec::new(),
+        entry_regs: Default::default(),
     };
     relift_analyze::discover(
         &Arm64 {

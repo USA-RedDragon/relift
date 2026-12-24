@@ -91,6 +91,7 @@ fn function_at(base: u64, code: &[u8], at: u64, table: &[u8], table_at: u64) -> 
             name: None,
         }],
         pads: Vec::new(),
+        entry_regs: Default::default(),
     };
     discover(&X86, &module)
         .functions

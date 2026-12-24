@@ -10,7 +10,8 @@ use relift_guest::{Frontend, Module};
 use crate::{BoxError, sha256};
 
 /// The key of a cached layout: the lifting code's hash `tool` and
-/// everything of the module that discovery reads.
+/// everything of the module that discovery reads. A module without entry
+/// registers keys as it did before they existed.
 pub fn key(tool: &[u8; 32], m: &Module) -> String {
     let mut all = tool.to_vec();
     all.extend_from_slice(m.name.as_bytes());
@@ -18,6 +19,9 @@ pub fn key(tool: &[u8; 32], m: &Module) -> String {
     all.extend_from_slice(&sha256(&m.image));
     all.extend_from_slice(&m.base.to_le_bytes());
     all.extend_from_slice(format!("{:?}", (&m.sections, &m.roots, &m.pads)).as_bytes());
+    if m.entry_regs != relift_guest::EntryRegs::default() {
+        all.extend_from_slice(format!("{:?}", m.entry_regs).as_bytes());
+    }
     sha256(&all).iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -115,6 +119,7 @@ mod tests {
             sections: Vec::new(),
             roots: Vec::new(),
             pads: Vec::new(),
+            entry_regs: Default::default(),
         };
         let hot = Layout {
             functions: BTreeMap::new(),
@@ -142,5 +147,24 @@ mod tests {
         .unwrap();
         assert_eq!(frames[0], frames[1]);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn entry_registers_change_the_key() {
+        let mut m = Module {
+            name: "m".into(),
+            base: 0x1000,
+            image: vec![1, 2, 3, 4],
+            sections: Vec::new(),
+            roots: Vec::new(),
+            pads: Vec::new(),
+            entry_regs: relift_guest::EntryRegs::default(),
+        };
+        let plain = key(&[5; 32], &m);
+        m.entry_regs.all.push((relift_ir::Reg(2), 0x8000));
+        let with = key(&[5; 32], &m);
+        assert_ne!(plain, with);
+        m.entry_regs.all[0].1 = 0x8008;
+        assert_ne!(key(&[5; 32], &m), with);
     }
 }

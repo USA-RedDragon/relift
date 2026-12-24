@@ -232,6 +232,7 @@ impl Program {
             sections,
             roots,
             pads: Vec::new(),
+            entry_regs: Default::default(),
         }
     }
 

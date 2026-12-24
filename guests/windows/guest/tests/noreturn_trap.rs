@@ -65,6 +65,7 @@ fn module(code: &[u8]) -> Module {
             name: None,
         }],
         pads: Vec::new(),
+        entry_regs: Default::default(),
     }
 }
 

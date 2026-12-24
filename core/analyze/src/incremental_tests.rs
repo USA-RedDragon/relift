@@ -22,6 +22,7 @@ fn module(code: &[[u8; 4]]) -> Module {
             name: Some("main".into()),
         }],
         pads: Vec::new(),
+        entry_regs: Default::default(),
     }
 }
 

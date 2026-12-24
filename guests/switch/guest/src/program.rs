@@ -201,6 +201,7 @@ pub fn module(p: &Placed) -> Module {
         sections,
         roots,
         pads,
+        entry_regs: Default::default(),
     }
 }
 

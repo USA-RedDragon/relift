@@ -85,6 +85,7 @@ pub fn module(file: &[u8]) -> Result<Module, dol::Error> {
         sections,
         roots,
         pads: Vec::new(),
+        entry_regs: Default::default(),
     };
     module.sections = split_inline_tables(&module, u64::from(d.entry));
     let pointers = data_pointers(&module);
@@ -127,6 +128,7 @@ pub fn traced_module(code: &BTreeMap<u32, Vec<u8>>) -> Option<Module> {
         sections,
         roots,
         pads: Vec::new(),
+        entry_regs: Default::default(),
     })
 }
 
