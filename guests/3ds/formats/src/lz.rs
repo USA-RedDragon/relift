@@ -96,7 +96,7 @@ pub fn compress(data: &[u8]) -> Result<Vec<u8>> {
         (usize::from(data[p - 3]) * 0x9E5 ^ usize::from(data[p - 2]) * 0x3B1 ^ usize::from(data[p - 1]))
             & 0xFFFF
     };
-    let mut insert = |p: usize, head: &mut Vec<u32>| {
+    let insert = |p: usize, head: &mut [u32], prev: &mut [u32]| {
         if p >= MIN_MATCH {
             let k = key(p);
             prev[p] = head[k];
@@ -139,12 +139,12 @@ pub fn compress(data: &[u8]) -> Result<Vec<u8>> {
             group.push((((len - MIN_MATCH) << 4) | ((dist - MIN_MATCH) >> 8)) as u8);
             group.push(((dist - MIN_MATCH) & 0xFF) as u8);
             for _ in 0..len {
-                insert(pos, &mut head);
+                insert(pos, &mut head, &mut prev);
                 pos -= 1;
             }
         } else {
             group.push(data[pos - 1]);
-            insert(pos, &mut head);
+            insert(pos, &mut head, &mut prev);
             pos -= 1;
         }
         count += 1;
