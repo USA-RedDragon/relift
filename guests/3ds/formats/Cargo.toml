@@ -1,0 +1,21 @@
+[package]
+name = "relift-3ds-formats"
+description = "Nintendo 3DS formats: 3DSX homebrew executables with their loader and relocations, decrypted NCCH/CXI containers with the extended header, ExeFS (reverse-LZ .code) and RomFS (IVFC level 3 tree), SMDH icons and titles, and CRO/CRS module headers; decrypted inputs only, reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+sha2 = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false
