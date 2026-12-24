@@ -17,6 +17,8 @@
 #define RL_TLCS900H_DMA_CLOCKS 12u
 /** @brief The micro-DMA clocks of a step in the counter mode (5) and the undefined modes 6 and 7. */
 #define RL_TLCS900H_DMA_COUNT_CLOCKS 10u
+/** @brief Of those, the clocks counted through the prefetch queue (the rest are spent at once). */
+#define RL_TLCS900H_DMA_PREFETCH 6u
 /** @brief The clocks of one HALT step: a HALT ends on a multiple of this from its start. */
 #define RL_TLCS900H_HALT_STEP 16u
 
@@ -67,10 +69,12 @@ RL_RUNTIME_API unsigned rl_tlcs900h_request(const rl_ctx *c, uint8_t *vector);
  * @brief One micro-DMA transfer of channel ch, as the data book and ares
  * give it: mode (DMAM bits 4 to 2) 0 destination up, 1 destination down, 2
  * source up, 3 source down, 4 both fixed, 5 counter (source up, no transfer);
- * size (bits 1 and 0) 1, 2 or 4 bytes. Charges the clocks to c's clock and
- * counts DMAC down (0 is 65536). Returns 1 when the count reached 0.
+ * size (bits 1 and 0) 1, 2 or 4 bytes. Charges the clocks to c's clock, the
+ * first 6 through the prefetch queue reading at at (the next instruction's
+ * address) and the bus waits of the machine's speed table, and counts DMAC
+ * down (0 is 65536). Returns 1 when the count reached 0.
  */
-RL_RUNTIME_API int rl_tlcs900h_dma(rl_ctx *c, uint8_t *mem, unsigned ch);
+RL_RUNTIME_API int rl_tlcs900h_dma(rl_ctx *c, uint8_t *mem, unsigned ch, uint32_t at);
 
 /** @brief A bus read of size bytes (1, 2 or 4) at the 24-bit addr: the machine's read, else the memory window. */
 RL_RUNTIME_API uint32_t rl_tlcs900h_read(rl_ctx *c, uint8_t *mem, uint32_t addr, unsigned size);

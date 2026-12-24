@@ -74,7 +74,16 @@ typedef struct rl_tlcs900h_ints {
     uint32_t (*read)(void *opaque, uint32_t addr, unsigned size);
     /** @brief A micro-DMA write. NULL writes the memory window. */
     void (*write)(void *opaque, uint32_t addr, unsigned size, uint32_t value);
+    /**
+     * @brief The bus speed by 256-byte page of the 24-bit space (65536 entries): the clocks of one bus cycle in the
+     * low 7 bits, RL_TLCS900H_BUS_WORD for a 16-bit bus. With it the clock follows ares's prefetch queue and wait
+     * states (rl_tlcs900h_spend and the others); NULL is a bus whose accesses and fetches take no clocks of their own.
+     */
+    const uint8_t *speed;
 } rl_tlcs900h_ints;
+
+/** @brief rl_tlcs900h_ints.speed: the page has a 16-bit bus (an aligned word is one bus cycle). */
+#define RL_TLCS900H_BUS_WORD 0x80u
 
 /**
  * @brief Guest thread context. One per guest thread, allocated by the runtime.
@@ -194,8 +203,14 @@ struct rl_ctx {
     uint8_t iff_next;
     /** @brief 1 while iff_next waits for that sync point. */
     uint8_t iff_due;
+    /** @brief 1 while a repeat (LDIR, LDDR, CPIR, CPDR) goes on: its next round makes no fetch. */
+    uint8_t rep;
+    /** @brief The bytes in the prefetch queue, 0 to 4. */
+    uint8_t piq;
+    /** @brief The prefetch counter: clocks counted and not yet spent (8 bits, as ares keeps it). */
+    uint8_t pic;
     /** @brief Reserved, zero. */
-    uint8_t reserved0[6];
+    uint8_t reserved0[3];
     /** @brief Pending record, valid while lifted frames return RL_PENDING. First field of the core's block (rl_ctx_common). */
     rl_pending pend;
     /** @brief Runtime thread object. */
@@ -229,6 +244,8 @@ _Static_assert(offsetof(rl_ctx, ca) == 162, "ca");
 _Static_assert(offsetof(rl_ctx, halted) == 163, "halted");
 _Static_assert(offsetof(rl_ctx, dmav) == 164, "dmav");
 _Static_assert(offsetof(rl_ctx, iff_next) == 168, "iff_next");
+_Static_assert(offsetof(rl_ctx, rep) == 170, "rep");
+_Static_assert(offsetof(rl_ctx, pic) == 172, "pic");
 _Static_assert(offsetof(rl_ctx, pend) == 176, "pend");
 _Static_assert(offsetof(rl_ctx, thread) == 200, "thread");
 _Static_assert(offsetof(rl_ctx, disp_table) == 208, "disp_table");
@@ -328,5 +345,94 @@ RL_RUNTIME_API void rl_tlcs900h_iff(rl_ctx *c, uint8_t iff);
  * HALT too. A HALT that nothing can end stops the guest with a report.
  */
 RL_RUNTIME_API void rl_tlcs900h_wait(rl_ctx *c, uint8_t *mem);
+
+/** @brief The machine's bus speed table, or NULL. */
+static inline const uint8_t *rl_tlcs900h_speed(const rl_ctx *c) { return c->ints ? c->ints->speed : 0; }
+
+/** @brief The bus cycles of a data access of size bytes at addr on a page of speed e. */
+static inline unsigned rl_tlcs900h_cycles(unsigned e, uint32_t addr, unsigned size)
+{
+    if (!(e & RL_TLCS900H_BUS_WORD))
+        return size;
+    if (size == 1u)
+        return 1u;
+    return (size == 2u ? 1u : 2u) + (addr & 1u);
+}
+
+/** @brief The queue reads ahead from at plus its length while the counter covers a read and it holds under 3 bytes. */
+static inline void rl_tlcs900h_fill(rl_ctx *c, int64_t *budget, const uint8_t *s, uint32_t at)
+{
+    while (c->pic && c->piq < 3u) {
+        uint32_t a = (at + c->piq) & RL_TLCS900H_ADDR_MASK;
+        unsigned e = s[a >> 8];
+        unsigned k = e & 0x7Fu;
+        unsigned word = (e & RL_TLCS900H_BUS_WORD) != 0;
+        unsigned need = word && (a & 1u) ? 2u * k : k;
+        if (need > c->pic)
+            break;
+        c->pic = (uint8_t)(c->pic - need);
+        *budget -= (int64_t)k;
+        c->piq = (uint8_t)(c->piq + (word && !(a & 1u) ? 2u : 1u));
+    }
+}
+
+/** @brief n clocks counted when cond is 1, at the next instruction byte at. */
+static inline void rl_tlcs900h_spend(rl_ctx *c, int64_t *budget, unsigned cond, unsigned n, uint32_t at)
+{
+    const uint8_t *s = rl_tlcs900h_speed(c);
+    if (!cond)
+        return;
+    if (!s) {
+        *budget -= (int64_t)n;
+        return;
+    }
+    c->pic = (uint8_t)(c->pic + n);
+    rl_tlcs900h_fill(c, budget, s, at);
+}
+
+/** @brief The instruction takes its byte at at from the queue, reading it when the queue is empty; nothing when skip is 1. */
+static inline void rl_tlcs900h_fetch(rl_ctx *c, int64_t *budget, unsigned skip, uint32_t at)
+{
+    const uint8_t *s = rl_tlcs900h_speed(c);
+    if (skip || !s)
+        return;
+    rl_tlcs900h_fill(c, budget, s, at);
+    if (!c->piq) {
+        at &= RL_TLCS900H_ADDR_MASK;
+        unsigned e = s[at >> 8];
+        *budget -= (int64_t)(e & 0x7Fu);
+        c->piq = (uint8_t)((e & RL_TLCS900H_BUS_WORD) && !(at & 1u) ? 2u : 1u);
+    }
+    c->piq--;
+}
+
+/** @brief Before an operand access: the counted clocks are spent. */
+static inline void rl_tlcs900h_flush(rl_ctx *c, int64_t *budget)
+{
+    *budget -= (int64_t)c->pic;
+    c->pic = 0;
+}
+
+/** @brief The wait of a data access of size bytes at addr: its first bus cycle (phase 0, before it) or the rest (phase 1). */
+static inline void rl_tlcs900h_access(rl_ctx *c, int64_t *budget, uint32_t addr, unsigned size, unsigned phase)
+{
+    const uint8_t *s = rl_tlcs900h_speed(c);
+    if (!s)
+        return;
+    addr &= RL_TLCS900H_ADDR_MASK;
+    unsigned e = s[addr >> 8];
+    unsigned n = phase ? rl_tlcs900h_cycles(e, addr, size) - 1u : 1u;
+    *budget -= (int64_t)(n * (e & 0x7Fu));
+}
+
+/** @brief A control transfer when cond is 1: the counted clocks are spent and the queue emptied. */
+static inline void rl_tlcs900h_invalidate(rl_ctx *c, int64_t *budget, unsigned cond)
+{
+    if (!cond)
+        return;
+    *budget -= (int64_t)c->pic;
+    c->pic = 0;
+    c->piq = 0;
+}
 
 #endif

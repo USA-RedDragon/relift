@@ -9,7 +9,7 @@ memory access, exclusives, barriers, dispatch lookup, system instructions,
 floating point), which includes the first. Lifted A64 code includes only the
 A64 header and builds with `-Iruntime/core/include
 -Iruntime/cpus/arm64/include`. This file gives the reason for each choice.
-Contract version: `RL_ABI_VERSION` <!-- docgen:const file=runtime/core/include/relift/abi_core.h name=RL_ABI_VERSION print=value -->`24`<!-- /docgen:const -->.
+Contract version: `RL_ABI_VERSION` <!-- docgen:const file=runtime/core/include/relift/abi_core.h name=RL_ABI_VERSION print=value -->`25`<!-- /docgen:const -->.
 
 ## 0. Runtime layers
 
@@ -2465,6 +2465,12 @@ is not in.
 - Version 24 appended the ARMv6K VFP state to the ARM32 context, after
   `hot_cost`: `fpscr_ctrl`, `d[32]` and `fpscr_stat` (the 3DS's ARM11).
   ARMv4T and ARMv5TE guests leave them unused; earlier offsets are unchanged.
+- Version 25 gave the TLCS-900/H context `rep`, `piq` and `pic` (from its
+  reserved bytes) and `rl_tlcs900h_ints` the bus speed table `speed` at its
+  end, read by the inline prefetch queue and bus wait entries lifted code
+  calls (`rl_tlcs900h_spend`, `rl_tlcs900h_fetch`, `rl_tlcs900h_flush`,
+  `rl_tlcs900h_access`, `rl_tlcs900h_invalidate`). Earlier offsets are
+  unchanged.
 - Version 20 added host calls in trampoline mode (section 5.5): `host_floor`
   in the x86 and x86-64 contexts, `rl_host_floor` and `RL_HOST_SP`; the
   x86-64 field the Windows reverse stub uses as scratch is `rev_target`.

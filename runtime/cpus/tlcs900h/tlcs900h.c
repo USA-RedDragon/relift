@@ -7,7 +7,9 @@
  *
  * The request resolution, the acceptance and the micro-DMA transfer are
  * ported from ares (ngp/cpu/interrupts.cpp, component/processor/tlcs900h/dma.cpp
- * and tlcs900h.cpp). It carries this notice:
+ * and tlcs900h.cpp), and so is the prefetch queue and bus wait model of
+ * relift/tlcs900h/abi.h (prefetch.cpp, ngp/cpu/memory.cpp). It carries this
+ * notice:
  *
  * Copyright (c) 2004-2025 ares team, Near et al
  *
@@ -187,7 +189,7 @@ void rl_tlcs900h_write(rl_ctx *c, uint8_t *mem, uint32_t addr, unsigned size, ui
 
 static void charge(rl_ctx *c, unsigned clocks) { c->time.budget -= (int64_t)clocks; }
 
-int rl_tlcs900h_dma(rl_ctx *c, uint8_t *mem, unsigned ch)
+int rl_tlcs900h_dma(rl_ctx *c, uint8_t *mem, unsigned ch, uint32_t at)
 {
     uint32_t *source = dmas(c, ch);
     uint32_t *target = dmad(c, ch);
@@ -197,13 +199,18 @@ int rl_tlcs900h_dma(rl_ctx *c, uint8_t *mem, unsigned ch)
     unsigned mode = (config >> 2) & 7u;
     static const unsigned sizes[4] = {1, 2, 4, 4};
     unsigned size = sizes[config & 3u];
+    rl_tlcs900h_spend(c, &c->time.budget, 1u, RL_TLCS900H_DMA_PREFETCH, at);
     if (mode <= 4) {
-        charge(c, RL_TLCS900H_DMA_CLOCKS - 4u);
+        charge(c, RL_TLCS900H_DMA_CLOCKS - 4u - RL_TLCS900H_DMA_PREFETCH);
+        rl_tlcs900h_access(c, &c->time.budget, *source, size, 0);
         uint32_t data = rl_tlcs900h_read(c, mem, *source, size);
+        rl_tlcs900h_access(c, &c->time.budget, *source, size, 1);
         charge(c, 4u);
+        rl_tlcs900h_access(c, &c->time.budget, *target, size, 0);
         rl_tlcs900h_write(c, mem, *target, size, data);
+        rl_tlcs900h_access(c, &c->time.budget, *target, size, 1);
     } else {
-        charge(c, RL_TLCS900H_DMA_COUNT_CLOCKS);
+        charge(c, RL_TLCS900H_DMA_COUNT_CLOCKS - RL_TLCS900H_DMA_PREFETCH);
     }
     switch (mode) {
     case 0: *target += size; break;
@@ -218,9 +225,9 @@ int rl_tlcs900h_dma(rl_ctx *c, uint8_t *mem, unsigned ch)
     return length == 0;
 }
 
-static void run_dma(rl_ctx *c, uint8_t *mem, unsigned ch)
+static void run_dma(rl_ctx *c, uint8_t *mem, unsigned ch, uint32_t at)
 {
-    if (rl_tlcs900h_dma(c, mem, ch)) {
+    if (rl_tlcs900h_dma(c, mem, ch, at)) {
         c->dmav[ch] = 0;
         const rl_tlcs900h_ints *m = c->ints;
         if (m && m->dma_end)
@@ -246,7 +253,7 @@ static uint64_t irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
             m->ack(m->opaque, vector);
         int ch = dma_channel(c, vector);
         if (ch >= 0) {
-            run_dma(c, mem, (unsigned)ch);
+            run_dma(c, mem, (unsigned)ch, (uint32_t)(next & RL_TLCS900H_ADDR_MASK));
             if (c->time.budget <= 0)
                 rl_sched_run(k);
             continue;
