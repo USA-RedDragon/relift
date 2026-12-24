@@ -347,12 +347,24 @@ uint32_t ctr_memblock_map(ctr_memblock *b, uint32_t addr, uint32_t perm)
         return CTR_INVALID_ADDRESS;
     if (perm == CTR_PERM_DONTCARE)
         perm = b->other_perm;
-    if (rl_vm_map_shm(&ctr_p.vm, addr, b->size, &b->shm) != 0)
-        return CTR_OUT_OF_MEMORY;
     perm &= CTR_PERM_R | CTR_PERM_W;
-    rl_vm_set(&ctr_p.vm, addr, b->size, vm_perm(perm), ctr_tag(CTR_MS_SHARED, perm), RL_VM_KEEP);
+    b->private_map = rl_vm_map_shm(&ctr_p.vm, addr, b->size, &b->shm) != 0;
+    if (b->private_map) {
+        if (rl_vm_set(&ctr_p.vm, addr, b->size, vm_perm(perm), ctr_tag(CTR_MS_SHARED, perm), RL_VM_FRESH) != 0)
+            return CTR_OUT_OF_MEMORY;
+        rl_vm_kernel_write(&ctr_p.vm, addr, b->shm.host, b->size);
+    } else {
+        rl_vm_set(&ctr_p.vm, addr, b->size, vm_perm(perm), ctr_tag(CTR_MS_SHARED, perm), RL_VM_KEEP);
+    }
     b->mapped = addr;
     return CTR_OK;
+}
+
+uint8_t *ctr_memblock_host(ctr_memblock *b)
+{
+    if (!b->has_shm)
+        return NULL;
+    return b->private_map ? (uint8_t *)ctr_p.vm.base + b->mapped : b->shm.host;
 }
 
 uint32_t ctr_memblock_unmap(ctr_memblock *b, uint32_t addr)
@@ -361,6 +373,9 @@ uint32_t ctr_memblock_unmap(ctr_memblock *b, uint32_t addr)
         return addr == b->addr ? CTR_OK : CTR_INVALID_ADDRESS;
     if (!b->mapped || addr != b->mapped)
         return CTR_INVALID_ADDRESS;
+    if (b->private_map)
+        rl_vm_kernel_read(&ctr_p.vm, b->shm.host, addr, b->size);
+    b->private_map = false;
     rl_vm_set(&ctr_p.vm, addr, b->size, RL_VM_NONE, ctr_tag(CTR_MS_FREE, 0), RL_VM_DISCARD);
     b->mapped = 0;
     return CTR_OK;

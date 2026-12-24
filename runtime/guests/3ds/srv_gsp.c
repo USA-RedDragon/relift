@@ -125,7 +125,7 @@ uint32_t ctr_gsp_reg_read(uint32_t off)
     return *reg(off - CTR_GX_REGS);
 }
 
-static uint8_t *shm(void) { return G.shm && G.shm->has_shm ? G.shm->shm.host : NULL; }
+static uint8_t *shm(void) { return G.shm ? ctr_memblock_host(G.shm) : NULL; }
 
 static uint32_t load32(const uint8_t *p) { return rl_guest_order32(__atomic_load_n((const uint32_t *)(const void *)p, __ATOMIC_ACQUIRE)); }
 

@@ -165,6 +165,11 @@ typedef struct ctr_memblock {
     bool has_shm;
     /** @brief Where the process mapped it, 0 for nowhere. */
     uint32_t mapped;
+    /**
+     * @brief The mapping is private guest pages holding the block's bytes, not the shared object (a host page larger
+     * than the block's, so the object cannot be mapped there); shm.host is out of date until the unmap copies back.
+     */
+    bool private_map;
 } ctr_memblock;
 
 /**
@@ -327,6 +332,8 @@ int ctr_tls_map(uint32_t tls);
 uint32_t ctr_memblock_create(uint32_t addr, uint32_t size, uint32_t my_perm, uint32_t other_perm, uint32_t *out);
 uint32_t ctr_memblock_map(ctr_memblock *b, uint32_t addr, uint32_t perm);
 uint32_t ctr_memblock_unmap(ctr_memblock *b, uint32_t addr);
+/** @brief The host bytes of a kernel-allocated block as the process sees them now (NULL for a block on guest memory). */
+uint8_t *ctr_memblock_host(ctr_memblock *b);
 /** @} */
 
 /** @name Objects and handles (kobj.c). */
