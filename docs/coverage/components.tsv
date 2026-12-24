@@ -94,7 +94,7 @@ guests/ngp/tools	-		command line tool over the formats crate
 guests/ps1/guest	ps1	BIOS calls	
 guests/ps1/guest	ps1	R3000A and GTE instructions	
 guests/ps2/guest	ps2	R5900 instructions	
-guests/ps3/formats	-		PPU ELF and PS3_GAME tree readers: the PS3 reference lists modules, syscalls and ISA only
+guests/ps3/formats	ps3	Libraries and loader	
 guests/ps3/guest	ps3	Cell PPE instructions	
 guests/ps3/guest	ps3	Cell SPU instructions	
 guests/psp/formats	-		PBP, SFO, ELF, PRX and UMD readers: the PSP reference tables list firmware imports only

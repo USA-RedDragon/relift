@@ -159,9 +159,13 @@ runtime/guests/neogeo/ym2610.c	coverage	neogeo/sound	port:write:addr0 port:write
 guests/neogeo/formats/src/cd.rs	coverage	neogeo/formats	ipl.root ipl.line ipl.name83 ipl.bank ipl.offset ipl.end1a ipl.max32 ipl.crlf
 guests/ngp/formats/src/header.rs	coverage	ngp/formats	header.license header.license.copyright header.license.licensed header.start_pc header.software_id header.sub_code header.system_code header.title system.mono system.color size.512k size.1m size.2m size.4m map.cs0 map.cs1
 runtime/guests/psp/hle.c	coverage	psp/imports	LoadExecForUser:0x05572A5F LoadExecForUser:0x2AC9954B LoadExecForUser:0x4AC57943 ThreadManForUser:0xE81CAF8F ThreadManForUser:0x82826F70 ThreadManForUser:0x9ACE131E IoFileMgrForUser:0x42EC03AC StdioForUser:0xA6BAB2E9 StdioForUser:0xF78BA90A
+guests/ps3/formats/src/elf.rs	coverage	ps3/modules	ppu.loader ppu.tls
 runtime/guests/ps3/lv2.c	region	ps3/syscalls	anchor=c->r[8];
 runtime/guests/ps3/ppu_sync.c	region	ps3/syscalls	anchor=rl_ps3_sync_call(
 runtime/guests/ps3/ppu_sync.c	region	ps3/syscalls	anchor=53)
 runtime/guests/ps3/mmapper.c	region	ps3/syscalls	anchor=rl_ps3_mmapper_call(
 runtime/guests/ngp/kge.c	coverage	ngp/video	reg:0x8000 reg:0x8002 reg:0x8003 reg:0x8004 reg:0x8005 reg:0x8006 reg:0x8008 reg:0x8009 reg:0x8010 reg:0x8012 reg:0x8020 reg:0x8021 reg:0x8030 reg:0x8032 reg:0x8033 reg:0x8034 reg:0x8035 reg:0x8118 reg:0x87E0 reg:0x87E2 reg:0x8400 reg:0x8402 mem:k1ge.palette mem:k2ge.sprite.palette mem:k2ge.plane1.palette mem:k2ge.plane2.palette mem:k1ge.compat.sprite.palette mem:k1ge.compat.plane1.palette mem:k1ge.compat.plane2.palette mem:background.color mem:window.color mem:sprite.table mem:sprite.palette.assign mem:plane1.map mem:plane2.map mem:character.ram
 runtime/guests/ngp/t6w28.c	coverage	ngp/sound	io:0x00A0 io:0x00A1 io:0x00A2 io:0x00A3 io:0x00B8 psg.tone1 psg.tone2 psg.tone3 psg.noise psg.latch psg.mix dac.mix
+runtime/guests/ps3/sysprx.c	coverage	ps3/modules	lib.sysPrxForUser
+runtime/guests/ps3/run.c	coverage	ps3/modules	ppu.loader ppu.tls
+runtime/guests/ps3/spu_thread.c	coverage	ps3/modules	spu.loader spu.threads
