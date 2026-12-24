@@ -3010,6 +3010,7 @@ name = "relift-psp-formats"
 version = "0.0.0"
 dependencies = [
  "object",
+ "relift-cache",
 ]
 
 [[package]]

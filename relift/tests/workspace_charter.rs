@@ -722,7 +722,7 @@ const CHARTERS: &[Charter] = &[
         member: "relift-psp-formats",
         why: "the PlayStation Portable formats: EBOOT.PBP, PARAM.SFO, ELF and PRX modules with NID tables and relocations, UMD trees; decrypted bytes only",
         normal: &["object"],
-        dev: NONE,
+        dev: &["relift-cache"],
         build: NONE,
     },
     Charter {

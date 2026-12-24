@@ -627,16 +627,16 @@ fn iso_without_eboot_falls_back_to_boot_bin() {
 }
 
 #[test]
-#[allow(clippy::disallowed_methods)]
 fn extracted_directory_tree_reads_like_an_iso() {
-    let root = std::env::temp_dir().join(format!("relift-psp-tree-{}", std::process::id()));
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("relift-psp-tree-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let (_, files) = iso();
     for (path, data) in &files {
         let lower = path.to_ascii_lowercase();
         let p = root.join(lower);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-        std::fs::write(&p, data).unwrap();
+        relift_cache::write_if_changed(&p, data).unwrap();
     }
     let mut tree = DirTree::new(&root);
     assert_eq!(tree.files().unwrap().len(), 4);

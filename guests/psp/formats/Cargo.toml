@@ -19,3 +19,6 @@ test = false
 
 [dependencies]
 object = { version = "=0.40.0", default-features = false, features = ["elf", "read_core", "std"] }
+
+[dev-dependencies]
+relift-cache.workspace = true
