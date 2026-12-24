@@ -7,7 +7,8 @@
  * VBlank0 and VBlank1, then both screens go to the window through the
  * two-screen layout the DS guest uses (the top one above the bottom one by
  * default, a second display when there is one), or headless to PNG dumps
- * of the stacked screens (400 x 480, the bottom one centred).
+ * of the stacked screens (400 x 480, the bottom one centred); --png is the
+ * screens as they show when the run ends.
  */
 #include "display.h"
 #include "gsp.h"
@@ -143,8 +144,13 @@ static int body(void *arg)
             ctr_unlock();
         }
     }
-    if (r->o->png)
+    if (r->o->png) {
+        ctr_lock();
+        ctr_lcd_frame(0, CTR_EYE_LEFT, r->top);
+        ctr_lcd_frame(1, CTR_EYE_LEFT, r->bottom);
+        ctr_unlock();
         dump(r, r->o->png);
+    }
     ctr_lock();
     r->code = ctr_p.exit_code;
     ctr_unlock();

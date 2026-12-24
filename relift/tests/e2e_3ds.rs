@@ -84,3 +84,144 @@ fn a_synthetic_3dsx_prints_through_the_kernel_and_exits() {
     let left = std::fs::read_dir(&reports).map_or(0, Iterator::count);
     assert_eq!(left, 0, "{err}");
 }
+
+/// ARM words for the GSP program: each request goes into the command
+/// buffer (TLS + 0x80, in r7) word by word and to the session in r6.
+#[derive(Default)]
+struct Arm(Vec<u32>);
+
+impl Arm {
+    fn mov32(&mut self, rd: u32, v: u32) {
+        self.0.push(0xE3A0_0000 | rd << 12 | (v & 0xFF));
+        for k in 1..4u32 {
+            let b = (v >> (8 * k)) & 0xFF;
+            if b != 0 {
+                self.0.push(0xE380_0000 | rd << 16 | rd << 12 | (16 - 4 * k) << 8 | b);
+            }
+        }
+    }
+
+    fn request(&mut self, session: u32, words: &[u32]) {
+        for (i, &w) in words.iter().enumerate() {
+            self.mov32(0, w);
+            self.0.push(0xE587_0000 | (4 * i as u32));
+        }
+        self.0.push(0xE1A0_0000 | session);
+        self.0.push(0xEF00_0032);
+    }
+}
+
+const DATA: u32 = 0x0010_1000;
+const FB_TOP: u32 = 0x1F00_0000;
+const FB_BOTTOM: u32 = 0x1F04_8000;
+const TOP_BYTES: u32 = 400 * 240 * 3;
+const BOTTOM_BYTES: u32 = 320 * 240 * 3;
+
+fn phys(va: u32) -> u32 {
+    va - 0x1F00_0000 + 0x1800_0000
+}
+
+/// The program: connects to srv:, gets gsp::Gpu, fills the top framebuffer
+/// blue with PSC0 and screen columns 100 to 199 green with PSC1 (24-bit
+/// fills through WriteHWRegs), the bottom one red, points both screens at
+/// them with SetBufferSwap and exits.
+fn gsp_program() -> Vec<u8> {
+    let fills: [[u32; 4]; 3] = [
+        [phys(FB_TOP) >> 3, (phys(FB_TOP) + TOP_BYTES) >> 3, 0x0000_00FF, 0x101],
+        [(phys(FB_TOP) + 100 * 720) >> 3, (phys(FB_TOP) + 200 * 720) >> 3, 0x0000_FF00, 0x101],
+        [phys(FB_BOTTOM) >> 3, (phys(FB_BOTTOM) + BOTTOM_BYTES) >> 3, 0x00FF_0000, 0x101],
+    ];
+    let mut data = vec![u32::from_le_bytes(*b"srv:"), 0];
+    for f in &fills {
+        data.extend_from_slice(f);
+    }
+    let mut a = Arm::default();
+    a.0.push(0xEE1D_4F70);
+    a.0.push(0xE284_7080);
+    a.mov32(1, DATA);
+    a.0.push(0xEF00_002D);
+    a.0.push(0xE1A0_5001);
+    a.request(5, &[0x0005_0100, u32::from_le_bytes(*b"gsp:"), u32::from_le_bytes(*b":Gpu"), 8, 0]);
+    a.0.push(0xE597_600C);
+    for (k, at) in [(0u32, 0x40_0010u32), (1, 0x40_0020), (2, 0x40_0010)] {
+        a.request(6, &[0x0001_0082, at, 16, 16 << 14 | 2, DATA + 8 + 16 * k]);
+    }
+    a.request(6, &[0x0005_0200, 0, 0, FB_TOP, FB_TOP, 720, 0x41, 0, 0]);
+    a.request(6, &[0x0005_0200, 1, 0, FB_BOTTOM, FB_BOTTOM, 720, 0x01, 0, 0]);
+    a.0.push(0xE3A0_0000);
+    a.0.push(0xEF00_0003);
+    a.0.push(0xEAFF_FFFE);
+    assert!(a.0.len() * 4 <= 0x1000, "the code fits its page");
+    x3dsx(&X3dsxSpec {
+        code: a.0,
+        data,
+        ..Default::default()
+    })
+}
+
+/// The capture the program should leave: the top screen above the bottom
+/// one, which is centred, on black.
+fn gsp_expected() -> Vec<u8> {
+    let mut want = vec![0u8; 400 * 480 * 3];
+    for y in 0..480usize {
+        for x in 0..400usize {
+            let c: [u8; 3] = if y < 240 {
+                if (100..200).contains(&x) { [0, 0xFF, 0] } else { [0, 0, 0xFF] }
+            } else if (40..360).contains(&x) {
+                [0xFF, 0, 0]
+            } else {
+                [0, 0, 0]
+            };
+            want[3 * (y * 400 + x)..][..3].copy_from_slice(&c);
+        }
+    }
+    want
+}
+
+#[test]
+fn a_synthetic_3dsx_fills_both_screens_through_gsp() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-3ds-gsp");
+    let project = root.join("gsp");
+    std::fs::create_dir_all(&project).expect("the project dir is creatable");
+    let image = root.join("gsp.3dsx");
+    relift_cache::write_if_changed(&image, &gsp_program()).expect("the 3DSX is writable");
+    let cache = root.join("cache").display().to_string();
+    let image = image.display().to_string();
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "import", &image]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    assert!(err.contains(", 0 not lifted"), "{err}");
+    let host = root.join("cache/projects/gsp/build/host");
+    let png = root.join("screens.png");
+    let reports = root.join("reports");
+    let out = relift_proc::command(host.join(format!("gsp{}", std::env::consts::EXE_SUFFIX)))
+        .args(["--headless", "--png"])
+        .arg(&png)
+        .env("RELIFT_REPORT_DIR", &reports)
+        .output()
+        .expect("the program runs");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    let left = std::fs::read_dir(&reports).map_or(0, Iterator::count);
+    assert_eq!(left, 0, "{err}");
+    let file = std::fs::File::open(&png).expect("the capture was written");
+    let mut reader = png::Decoder::new(std::io::BufReader::new(file))
+        .read_info()
+        .expect("the capture is a PNG");
+    let mut px = vec![0u8; reader.output_buffer_size().expect("a size")];
+    let info = reader.next_frame(&mut px).expect("the capture decodes");
+    assert_eq!((info.width, info.height), (400, 480));
+    assert_eq!(info.color_type, png::ColorType::Rgb);
+    let want = gsp_expected();
+    let first = px[..info.buffer_size()]
+        .chunks(3)
+        .zip(want.chunks(3))
+        .position(|(a, b)| a != b);
+    assert_eq!(first.map(|i| (i % 400, i / 400)), None, "the first pixel that differs (x, y)");
+}
