@@ -5,6 +5,8 @@
  * the end, headless.
  */
 #include "ctr.h"
+#include "display.h"
+#include "gsp.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,13 +56,30 @@ static int fail(const char *what)
 int rl_3ds_main(const rl_3ds_program *p, int argc, char **argv)
 {
     const char *debug_path = NULL;
+    ctr_display_opts screens = { .title = p->title };
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
-        if (!strcmp(a, "--headless") || !strcmp(a, "--stats"))
+        if (!strcmp(a, "--headless")) {
+            screens.headless = true;
+            continue;
+        }
+        if (!strcmp(a, "--stats"))
             continue;
         if (!strcmp(a, "--debug-out") && i + 1 < argc)
             debug_path = argv[++i];
-        else if (!strncmp(a, "--relift-", 9))
+        else if (!strcmp(a, "--png") && i + 1 < argc)
+            screens.png = argv[++i];
+        else if (!strcmp(a, "--png-dir") && i + 1 < argc)
+            screens.png_dir = argv[++i];
+        else if ((!strcmp(a, "--png-every") || !strcmp(a, "--frames")) && i + 1 < argc) {
+            char *end;
+            unsigned long n = strtoul(argv[++i], &end, 10);
+            if (*end || n > UINT32_MAX) {
+                fprintf(stderr, "relift-3ds: %s needs a number\n", a);
+                return 2;
+            }
+            *(a[2] == 'p' ? &screens.png_every : &screens.frames) = (uint32_t)n;
+        } else if (!strncmp(a, "--relift-", 9))
             i += strchr(a, '=') ? 0 : 1;
         else {
             fprintf(stderr, "relift-3ds: unknown option %s\n", a);
@@ -81,7 +100,7 @@ int rl_3ds_main(const rl_3ds_program *p, int argc, char **argv)
     ctr_p.allowed = p->services;
     ctr_p.allowed_count = p->service_count;
     ctr_p.debug_out = g_debug_file ? debug_out : NULL;
-    if (ctr_mem_init(p->segments, p->segment_count, p->stack_size) != 0)
+    if (ctr_mem_init(p->segments, p->segment_count, p->stack_size) != 0 || ctr_gsp_init() != 0)
         return fail("cannot map the code set");
     rl_set_mem_base(ctr_p.vm.base);
     rl_fault_install(&ctr_p.vm);
@@ -99,7 +118,9 @@ int rl_3ds_main(const rl_3ds_program *p, int argc, char **argv)
         return fail("cannot register the lifted units");
     }
     uint32_t code = 0;
-    if (ctr_run_main(p->entry, p->priority, &code) != 0)
+    if (screens.png_dir && !screens.png_every)
+        screens.png_every = 1;
+    if (ctr_display_run(&screens, p->entry, p->priority, &code) != 0)
         return fail("cannot start the main thread");
     rl_log(RL_LOG_INFO, "3ds", "process exited with code %u", code);
     if (g_debug_file && g_debug_file != stdout)
