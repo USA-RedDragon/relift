@@ -1,7 +1,7 @@
 //! Runs one lifted instruction over the abstract state.
 
 use relift_cpu_arm32::decode::Encoding;
-use relift_cpu_arm32::lift::COND_FAIL;
+use relift_cpu_arm32::lift::{COND_FAIL, VFP_VECTOR};
 use relift_ir::interp::{eval_bin, eval_cmp, eval_un};
 use relift_ir::{BinOp, Block, CmpOp, ExtKind, Flow, Next, Op, Value, Width};
 
@@ -577,6 +577,7 @@ pub(crate) fn eval(
                         return out;
                     }
                     (_, COND_FAIL) => out.may_skip = true,
+                    (_, VFP_VECTOR) => {}
                     _ => {
                         out.may_run = false;
                         return out;

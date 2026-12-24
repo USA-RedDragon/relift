@@ -1801,3 +1801,15 @@ fn a_guessed_function_over_the_bounds_of_called_code_is_not_listed() {
     assert!(found(&r, arm(BASE + 0x100)), "control: the called code");
     assert!(!found(&r, thumb(BASE + 0x106)));
 }
+
+#[test]
+fn code_after_a_short_vector_vfp_operation_is_discovered() {
+    let mut m = Machine::new(Profile::V6k);
+    m.arm(BASE, &[0xEEB0_8A60, A_MOV_R0_1, A_BX_LR]);
+    let r = m.run(Options::default(), arm(BASE));
+    assert!(
+        found(&r, arm(BASE + 4)),
+        "the scalar path of VMOV.F32 goes on"
+    );
+    assert!(found(&r, arm(BASE + 8)));
+}
