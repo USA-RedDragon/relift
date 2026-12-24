@@ -83,4 +83,79 @@ void ctr_memory_fill(uint8_t *p, uint32_t size, uint32_t value, uint32_t width);
  */
 void ctr_fb_to_rgb(uint32_t fmt, const uint8_t *fb, uint32_t stride, uint32_t w, uint32_t h, uint8_t *rgb);
 
+/** @name VRAM and the physical addresses the GPU's registers take. */
+/** @{ */
+#define CTR_VRAM 0x1F000000u
+#define CTR_VRAM_SIZE 0x00600000u
+#define CTR_VRAM_PHYS 0x18000000u
+#define CTR_FCRAM_PHYS 0x20000000u
+/** @} */
+/** @brief The physical address of virtual address va (VRAM or the linear heap), 0 when it has none. */
+uint32_t ctr_gsp_to_phys(uint32_t va);
+/** @brief The virtual address of physical address pa, 0 when the process has none for it. */
+uint32_t ctr_gsp_to_virt(uint32_t pa);
+
+/** @brief The GSP's interrupts (GSPGPU_Event). */
+enum { CTR_IRQ_PSC0 = 0, CTR_IRQ_PSC1, CTR_IRQ_VBLANK0, CTR_IRQ_VBLANK1, CTR_IRQ_PPF, CTR_IRQ_P3D, CTR_IRQ_DMA, CTR_IRQ_COUNT };
+
+/** @brief The offset of the GPU's external registers (0x1EF00000) in the space WriteHWRegs takes (from 0x1EB00000). */
+#define CTR_GX_REGS 0x400000u
+/** @brief Bytes of external registers the GSP keeps. */
+#define CTR_GX_REGS_SIZE 0x2000u
+
+/** @brief A command list ProcessCommandList handed to the GPU: its guest address, size in bytes and flags word. */
+typedef struct ctr_gsp_cmdlist {
+    uint32_t addr, size, flags;
+} ctr_gsp_cmdlist;
+/** @brief Where command lists go (the PICA200's command processor); called with the kernel lock held. */
+typedef void ctr_gsp_cmdlist_fn(const ctr_gsp_cmdlist *l, void *user);
+
+/** @brief Maps VRAM for the process and resets the GSP and the LCDs (one per run). Returns 0 or -1. */
+int ctr_gsp_init(void);
+/** @brief Sets the hook command lists go to (NULL: recorded only). */
+void ctr_gsp_set_cmdlist_hook(ctr_gsp_cmdlist_fn *fn, void *user);
+/** @brief Command lists processed so far and the last one. */
+uint64_t ctr_gsp_cmdlists(ctr_gsp_cmdlist *last);
+/** @brief The register at offset off of the WriteHWRegs space (0 outside the GPU's external registers). */
+uint32_t ctr_gsp_reg_read(uint32_t off);
+/** @brief Writes a register as WriteHWRegs does, starting the engine whose start bit it sets. Lock held. */
+void ctr_gsp_reg_write(uint32_t off, uint32_t v);
+/** @brief Pushes interrupt irq to every registered relay queue and signals its event. Lock held. */
+void ctr_gsp_irq(uint32_t irq);
+/**
+ * @brief The vertical blank of both screens: takes the framebuffer each registered thread asked for in shared memory,
+ * then pushes VBlank0 and VBlank1. Lock held.
+ */
+void ctr_gsp_vblank(void);
+
+/** @brief What a screen's framebuffer setup registers (PDC0, PDC1) say it shows. */
+typedef struct ctr_gsp_screen {
+    /** @brief The format (low 3 bits of the format register), the row stride, the select bit. */
+    uint32_t format, stride, select;
+    /** @brief Physical addresses of the shown left (or only) and right framebuffers. */
+    uint32_t left, right;
+    /** @brief The top screen is in stereoscopic mode (format bit 5). */
+    bool stereo;
+} ctr_gsp_screen;
+/** @brief Screen 0 (top) or 1 (bottom) as the registers set it up. */
+void ctr_gsp_screen_get(uint32_t screen, ctr_gsp_screen *out);
+
+/** @name The screens (lcd.c). */
+/** @{ */
+#define CTR_TOP_W 400u
+#define CTR_BOTTOM_W 320u
+#define CTR_SCREEN_H 240u
+/** @brief Which framebuffer of the top screen's stereo pair the viewer sees. */
+enum { CTR_EYE_LEFT = 0, CTR_EYE_RIGHT = 1 };
+/** @brief SetLcdForceBlack's state: both screens black. */
+void ctr_lcd_force_black(bool on);
+/** @brief The LCDs as at power on: backlights on, the default brightness, not forced black. */
+void ctr_lcd_reset(void);
+/**
+ * @brief Screen 0 (CTR_TOP_W wide) or 1 (CTR_BOTTOM_W) as RGB888 rows in rgb, eye picking the top screen's
+ * framebuffer in stereo. False, with rgb black, when the screen is off, forced black or shows unmapped memory.
+ */
+bool ctr_lcd_frame(uint32_t screen, uint32_t eye, uint8_t *rgb);
+/** @} */
+
 #endif

@@ -7,4 +7,7 @@
 
 #include "ctr.h"
 
+extern const ctr_service ctr_srv_gsp_gpu;
+extern const ctr_service ctr_srv_gsp_lcd;
+
 #endif

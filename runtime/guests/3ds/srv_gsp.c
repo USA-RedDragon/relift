@@ -1,0 +1,626 @@
+/**
+ * @file srv_gsp.c
+ * @brief gsp::Gpu (3dbrew, GSP Services and GSP Shared Memory): the GPU's
+ * external registers as WriteHWRegs and ReadHWRegs see them, the memory
+ * fill, display transfer, texture copy and command list engines they start,
+ * the shared memory block of RegisterInterruptRelayQueue (an interrupt queue
+ * per registered thread at 0x40 bytes each, framebuffer info at 0x200, the
+ * GX command queue at 0x800), SetBufferSwap and the LCDs' framebuffer setup.
+ *
+ * Every engine finishes at once on the host, so its interrupt is queued
+ * before the request that started it returns. Interrupts go to every
+ * registered queue; a queue that holds 0x34 entries drops the new one and
+ * sets its error byte. Command lists go to the hook the PICA200 layer sets.
+ */
+#include "gsp.h"
+#include "services.h"
+
+#include <string.h>
+
+#define SHM_SIZE 0x1000u
+#define QUEUES 4u
+#define IRQ_SLOTS 0x34u
+#define CMD_SLOTS 15u
+#define FIRST_REGISTER 0x2A07u
+
+enum {
+    GPU_WRITE_HW_REGS = 0x01,
+    GPU_WRITE_HW_REGS_MASK = 0x02,
+    GPU_WRITE_HW_REG_REPEAT = 0x03,
+    GPU_READ_HW_REGS = 0x04,
+    GPU_SET_BUFFER_SWAP = 0x05,
+    GPU_FLUSH_DATA_CACHE = 0x08,
+    GPU_INVALIDATE_DATA_CACHE = 0x09,
+    GPU_SET_LCD_FORCE_BLACK = 0x0B,
+    GPU_TRIGGER_CMD_REQ_QUEUE = 0x0C,
+    GPU_SET_AXI_CONFIG_QOS_MODE = 0x10,
+    GPU_SET_PERF_LOG_MODE = 0x11,
+    GPU_GET_PERF_LOG = 0x12,
+    GPU_REGISTER_IRQ_QUEUE = 0x13,
+    GPU_UNREGISTER_IRQ_QUEUE = 0x14,
+    GPU_TRY_ACQUIRE_RIGHT = 0x15,
+    GPU_ACQUIRE_RIGHT = 0x16,
+    GPU_RELEASE_RIGHT = 0x17,
+    GPU_IMPORT_CAPTURE_INFO = 0x18,
+    GPU_SAVE_VRAM_SYS_AREA = 0x19,
+    GPU_RESTORE_VRAM_SYS_AREA = 0x1A,
+    GPU_RESET_GPU_CORE = 0x1B,
+    GPU_SET_LED_FORCE_OFF = 0x1C,
+    GPU_SET_INTERNAL_PRIORITIES = 0x1E,
+};
+
+typedef struct gsp_queue {
+    bool used;
+    ctr_event *ev;
+    ctr_session *owner;
+} gsp_queue;
+
+static struct {
+    uint32_t gx[CTR_GX_REGS_SIZE / 4u];
+    ctr_memblock *shm;
+    gsp_queue q[QUEUES];
+    bool registered_once;
+    ctr_session *right;
+    ctr_gsp_cmdlist_fn *hook;
+    void *hook_user;
+    ctr_gsp_cmdlist last;
+    uint64_t lists;
+} G;
+
+uint32_t ctr_gsp_to_phys(uint32_t va)
+{
+    if (va >= CTR_VRAM && va - CTR_VRAM < CTR_VRAM_SIZE)
+        return va - CTR_VRAM + CTR_VRAM_PHYS;
+    if (va >= CTR_LINEAR_BASE && va < CTR_LINEAR_END)
+        return va - CTR_LINEAR_BASE + CTR_FCRAM_PHYS;
+    return 0;
+}
+
+uint32_t ctr_gsp_to_virt(uint32_t pa)
+{
+    if (pa >= CTR_VRAM_PHYS && pa - CTR_VRAM_PHYS < CTR_VRAM_SIZE)
+        return pa - CTR_VRAM_PHYS + CTR_VRAM;
+    if (pa >= CTR_FCRAM_PHYS && pa - CTR_FCRAM_PHYS < CTR_LINEAR_END - CTR_LINEAR_BASE)
+        return pa - CTR_FCRAM_PHYS + CTR_LINEAR_BASE;
+    return 0;
+}
+
+int ctr_gsp_init(void)
+{
+    if (G.shm)
+        ctr_obj_unref(&G.shm->o);
+    memset(&G, 0, sizeof G);
+    ctr_lcd_reset();
+    return rl_vm_set(&ctr_p.vm, CTR_VRAM, CTR_VRAM_SIZE, RL_VM_RW, ctr_tag(CTR_MS_IO, CTR_PERM_R | CTR_PERM_W),
+                     RL_VM_FRESH);
+}
+
+void ctr_gsp_set_cmdlist_hook(ctr_gsp_cmdlist_fn *fn, void *user)
+{
+    G.hook = fn;
+    G.hook_user = user;
+}
+
+uint64_t ctr_gsp_cmdlists(ctr_gsp_cmdlist *last)
+{
+    if (last)
+        *last = G.last;
+    return G.lists;
+}
+
+/** @brief The host bytes of guest [va, va + size) when the process may access them so, else NULL. */
+static uint8_t *span(uint32_t va, uint64_t size, bool write)
+{
+    if (!va || size > 0xFFFFFFFFull - va || !ctr_mem_ok(va, (uint32_t)size, write))
+        return NULL;
+    return (uint8_t *)ctr_p.vm.base + va;
+}
+
+static uint32_t *reg(uint32_t gx_off) { return &G.gx[(gx_off & (CTR_GX_REGS_SIZE - 1u)) >> 2]; }
+
+uint32_t ctr_gsp_reg_read(uint32_t off)
+{
+    if (off < CTR_GX_REGS || off - CTR_GX_REGS >= CTR_GX_REGS_SIZE)
+        return 0;
+    return *reg(off - CTR_GX_REGS);
+}
+
+static uint8_t *shm(void) { return G.shm && G.shm->has_shm ? G.shm->shm.host : NULL; }
+
+static uint32_t load32(const uint8_t *p) { return rl_guest_order32(__atomic_load_n((const uint32_t *)(const void *)p, __ATOMIC_ACQUIRE)); }
+
+static bool cas32(uint8_t *p, uint32_t old, uint32_t v)
+{
+    uint32_t e = rl_guest_order32(old);
+    return __atomic_compare_exchange_n((uint32_t *)(void *)p, &e, rl_guest_order32(v), false, __ATOMIC_SEQ_CST,
+                                       __ATOMIC_SEQ_CST);
+}
+
+void ctr_gsp_irq(uint32_t irq)
+{
+    uint8_t *m = shm();
+    if (!m)
+        return;
+    for (uint32_t i = 0; i < QUEUES; i++) {
+        if (!G.q[i].used)
+            continue;
+        uint8_t *h = m + 0x40u * i;
+        for (;;) {
+            uint32_t old = load32(h), cur = old & 0xFFu, count = old >> 8 & 0xFFu, v;
+            if (count >= IRQ_SLOTS) {
+                v = old | 1u << 16;
+            } else {
+                h[0xC + (cur + count) % IRQ_SLOTS] = (uint8_t)irq;
+                v = (old & ~0xFF00u) | (count + 1u) << 8;
+            }
+            if (cas32(h, old, v))
+                break;
+        }
+        ctr_event *e = G.q[i].ev;
+        if (e) {
+            e->signaled = true;
+            ctr_obj_signaled(&e->o);
+        }
+    }
+}
+
+static uint64_t dim_bytes(uint32_t dim, uint32_t fmt) { return (uint64_t)(dim & 0xFFFFu) * (dim >> 16) * ctr_px_bytes(fmt); }
+
+static void display_transfer(uint32_t in_va, uint32_t out_va, uint32_t in_dim, uint32_t out_dim, uint32_t flags)
+{
+    ctr_xfer x = { in_dim & 0xFFFFu, in_dim >> 16, out_dim & 0xFFFFu, out_dim >> 16, flags };
+    uint64_t in_size = dim_bytes(in_dim, flags >> 8), out_size = dim_bytes(out_dim, flags >> 12);
+    const uint8_t *in = span(in_va, in_size, false);
+    uint8_t *out = span(out_va, out_size, true);
+    if (!in || !out || !ctr_display_transfer(in, (size_t)in_size, out, (size_t)out_size, &x))
+        rl_log(RL_LOG_WARN, "3ds", "gsp: display transfer 0x%08x -> 0x%08x (%ux%u -> %ux%u, flags 0x%08x) skipped: "
+               "a buffer is not mapped", in_va, out_va, x.in_w, x.in_h, x.out_w, x.out_h, flags);
+}
+
+/** @brief The bytes a texture copy side of size bytes in lines of line spans. */
+static uint64_t copy_extent(uint32_t size, uint32_t line)
+{
+    uint64_t w = (line & 0xFFFFu) * 16ull, g = (line >> 16) * 16ull;
+    if (!w)
+        return size;
+    uint64_t full = size / w, rest = size % w;
+    return full * (w + g) + rest - (rest || !full ? 0 : g);
+}
+
+static void texture_copy(uint32_t in_va, uint32_t out_va, uint32_t size, uint32_t in_line, uint32_t out_line)
+{
+    uint64_t in_size = copy_extent(size, in_line), out_size = copy_extent(size, out_line);
+    const uint8_t *in = span(in_va, in_size, false);
+    uint8_t *out = span(out_va, out_size, true);
+    if (!in || !out || !ctr_texture_copy(in, (size_t)in_size, out, (size_t)out_size, size, in_line, out_line))
+        rl_log(RL_LOG_WARN, "3ds", "gsp: texture copy 0x%08x -> 0x%08x of %u bytes skipped: a buffer is not mapped",
+               in_va, out_va, size);
+}
+
+static void memory_fill(uint32_t start, uint32_t end, uint32_t value, uint32_t control)
+{
+    if (!start || end <= start)
+        return;
+    uint8_t *p = span(start, end - start, true);
+    if (p)
+        ctr_memory_fill(p, end - start, value, control >> 8 & 3u);
+    else
+        rl_log(RL_LOG_WARN, "3ds", "gsp: memory fill 0x%08x..0x%08x skipped: not mapped", start, end);
+}
+
+static void command_list(uint32_t addr, uint32_t size, uint32_t flags)
+{
+    G.last = (ctr_gsp_cmdlist){ addr, size, flags };
+    G.lists++;
+    if (G.hook)
+        G.hook(&G.last, G.hook_user);
+}
+
+static void dma(uint32_t src, uint32_t dst, uint32_t size)
+{
+    const uint8_t *in = span(src, size, false);
+    uint8_t *out = span(dst, size, true);
+    if (in && out)
+        memmove(out, in, size);
+    else
+        rl_log(RL_LOG_WARN, "3ds", "gsp: DMA 0x%08x -> 0x%08x of %u bytes skipped: not mapped", src, dst, size);
+}
+
+/** @brief A register write started the engine it controls. */
+static void started(uint32_t gx_off, uint32_t v)
+{
+    if ((gx_off == 0x1Cu || gx_off == 0x2Cu) && (v & 1u)) {
+        uint32_t base = gx_off - 0xCu;
+        memory_fill(ctr_gsp_to_virt(*reg(base) << 3), ctr_gsp_to_virt(*reg(base + 4u) << 3), *reg(base + 8u), v);
+        *reg(gx_off) = (v & ~1u) | 2u;
+        ctr_gsp_irq(gx_off == 0x1Cu ? CTR_IRQ_PSC0 : CTR_IRQ_PSC1);
+    } else if (gx_off == 0xC18u && (v & 1u)) {
+        uint32_t in = ctr_gsp_to_virt(*reg(0xC00u) << 3), out = ctr_gsp_to_virt(*reg(0xC04u) << 3), flags = *reg(0xC10u);
+        if (flags & CTR_XF_RAW_COPY)
+            texture_copy(in, out, *reg(0xC20u), *reg(0xC24u), *reg(0xC28u));
+        else
+            display_transfer(in, out, *reg(0xC0Cu), *reg(0xC08u), flags);
+        *reg(gx_off) = (v & ~1u) | 1u << 8;
+        ctr_gsp_irq(CTR_IRQ_PPF);
+    } else if (gx_off == 0x18F0u && (v & 1u)) {
+        command_list(ctr_gsp_to_virt(*reg(0x18E8u) << 3), *reg(0x18E0u) << 3, 0);
+        *reg(gx_off) = 0;
+        ctr_gsp_irq(CTR_IRQ_P3D);
+    }
+}
+
+void ctr_gsp_reg_write(uint32_t off, uint32_t v)
+{
+    if (off < CTR_GX_REGS || off - CTR_GX_REGS >= CTR_GX_REGS_SIZE)
+        return;
+    uint32_t gx_off = (off - CTR_GX_REGS) & ~3u;
+    *reg(gx_off) = v;
+    started(gx_off, v);
+}
+
+/** @brief A framebuffer info (GSPGPU_FramebufferInfo's seven words) for screen takes effect. */
+static void buffer_swap(uint32_t screen, const uint32_t info[7])
+{
+    uint32_t base = screen ? 0x500u : 0x400u, b = info[0] & 1u;
+    *reg(base + (b ? 0x6Cu : 0x68u)) = ctr_gsp_to_phys(info[1]);
+    *reg(base + (b ? 0x98u : 0x94u)) = ctr_gsp_to_phys(info[2]);
+    *reg(base + 0x70u) = (*reg(base + 0x70u) & 0xFFFF0000u) | (info[4] & 0xFFFFu);
+    *reg(base + 0x90u) = info[3];
+    *reg(base + 0x78u) = info[5];
+}
+
+void ctr_gsp_screen_get(uint32_t screen, ctr_gsp_screen *out)
+{
+    uint32_t base = screen ? 0x500u : 0x400u, b = *reg(base + 0x78u) & 1u, fmt = *reg(base + 0x70u);
+    out->format = fmt & 7u;
+    out->stride = *reg(base + 0x90u);
+    out->select = b;
+    out->left = *reg(base + (b ? 0x6Cu : 0x68u));
+    out->right = *reg(base + (b ? 0x98u : 0x94u));
+    out->stereo = !screen && (fmt & 1u << 5);
+}
+
+void ctr_gsp_vblank(void)
+{
+    uint8_t *m = shm();
+    if (m)
+        for (uint32_t i = 0; i < QUEUES; i++) {
+            if (!G.q[i].used)
+                continue;
+            for (uint32_t s = 0; s < 2; s++) {
+                uint8_t *h = m + 0x200u + 0x80u * i + 0x40u * s;
+                uint32_t old = load32(h);
+                if (!(old >> 8 & 0xFFu))
+                    continue;
+                uint32_t info[7];
+                for (uint32_t k = 0; k < 7; k++)
+                    info[k] = load32(h + 4u + 0x1Cu * (old & 1u) + 4u * k);
+                buffer_swap(s, info);
+                while (!cas32(h, old, old & ~0xFF00u))
+                    old = load32(h);
+            }
+        }
+    ctr_gsp_irq(CTR_IRQ_VBLANK0);
+    ctr_gsp_irq(CTR_IRQ_VBLANK1);
+}
+
+/** @brief Runs one GX command (gx.c's eight words). */
+static void gx_command(const uint32_t *c)
+{
+    switch (c[0] & 0xFFu) {
+    case 0:
+        dma(c[1], c[2], c[3]);
+        ctr_gsp_irq(CTR_IRQ_DMA);
+        break;
+    case 1:
+        command_list(c[1], c[2], c[3]);
+        ctr_gsp_irq(CTR_IRQ_P3D);
+        break;
+    case 2:
+        if (c[1]) {
+            memory_fill(c[1], c[3], c[2], c[7] & 0xFFFFu);
+            ctr_gsp_irq(CTR_IRQ_PSC0);
+        }
+        if (c[4]) {
+            memory_fill(c[4], c[6], c[5], c[7] >> 16);
+            ctr_gsp_irq(CTR_IRQ_PSC1);
+        }
+        break;
+    case 3:
+        display_transfer(c[1], c[2], c[3], c[4], c[5]);
+        ctr_gsp_irq(CTR_IRQ_PPF);
+        break;
+    case 4:
+        texture_copy(c[1], c[2], c[3], c[4], c[5]);
+        ctr_gsp_irq(CTR_IRQ_PPF);
+        break;
+    case 5:
+        break;
+    default:
+        rl_log(RL_LOG_WARN, "3ds", "gsp: GX command 0x%02x skipped (unknown)", c[0] & 0xFFu);
+        break;
+    }
+}
+
+/** @brief Runs every command in thread i's GX command queue. */
+static void run_queue(uint8_t *m, uint32_t i)
+{
+    uint8_t *q = m + 0x800u + 0x200u * i;
+    for (;;) {
+        uint32_t old = load32(q), idx = old & 0xFFu, total = old >> 8 & 0xFFu;
+        if (!total || idx >= CMD_SLOTS)
+            return;
+        uint32_t c[8];
+        for (uint32_t k = 0; k < 8; k++)
+            c[k] = load32(q + 0x20u * (1u + idx) + 4u * k);
+        gx_command(c);
+        for (;;) {
+            total = old >> 8 & 0xFFu;
+            uint32_t v = (old & 0xFFFF0000u) | (idx + 1u) % CMD_SLOTS | (total - 1u) << 8;
+            if (cas32(q, old, v))
+                break;
+            old = load32(q);
+        }
+    }
+}
+
+static const char *gpu_command(uint32_t id)
+{
+    static const char *const names[] = { NULL,
+                                         "WriteHWRegs",
+                                         "WriteHWRegsWithMask",
+                                         "WriteHWRegRepeat",
+                                         "ReadHWRegs",
+                                         "SetBufferSwap",
+                                         "SetCommandList",
+                                         "RequestDma",
+                                         "FlushDataCache",
+                                         "InvalidateDataCache",
+                                         "RegisterInterruptEvents",
+                                         "SetLcdForceBlack",
+                                         "TriggerCmdReqQueue",
+                                         "SetDisplayTransfer",
+                                         "SetTextureCopy",
+                                         "SetMemoryFill",
+                                         "SetAxiConfigQoSMode",
+                                         "SetPerfLogMode",
+                                         "GetPerfLog",
+                                         "RegisterInterruptRelayQueue",
+                                         "UnregisterInterruptRelayQueue",
+                                         "TryAcquireRight",
+                                         "AcquireRight",
+                                         "ReleaseRight",
+                                         "ImportDisplayCaptureInfo",
+                                         "SaveVramSysArea",
+                                         "RestoreVramSysArea",
+                                         "ResetGpuCore",
+                                         "SetLedForceOff",
+                                         "SetTestCommand",
+                                         "SetInternalPriorities",
+                                         "StoreDataCache" };
+    return id < sizeof names / sizeof names[0] ? names[id] : NULL;
+}
+
+static void reply(uint32_t *cmd, uint32_t id, uint32_t res)
+{
+    cmd[1] = res;
+    ctr_ipc_reply(cmd, id, 1, NULL, 0);
+}
+
+/** @brief The static buffer of index in the request, NULL when it has none. */
+static const uint32_t *static_of(const ctr_ipc_req *r, uint32_t index, uint32_t *addr, uint32_t *size)
+{
+    for (uint32_t i = 0; i < r->static_count; i++)
+        if (r->statics[i].index == index) {
+            *addr = r->statics[i].addr;
+            *size = r->statics[i].size;
+            return addr;
+        }
+    return NULL;
+}
+
+static uint32_t write_regs(const ctr_ipc_req *r, uint32_t base, uint32_t size, uint32_t mode)
+{
+    uint32_t da, ds, ma = 0, ms = 0;
+    if ((base | size) & 3u || size > 0x80u || !static_of(r, 0, &da, &ds) || ds < size)
+        return CTR_WRONG_ARG;
+    if (mode == 1 && (!static_of(r, 1, &ma, &ms) || ms < size))
+        return CTR_WRONG_ARG;
+    for (uint32_t i = 0; i < size; i += 4u) {
+        uint32_t off = mode == 2 ? base : base + i, v = ctr_read32(da + i);
+        if (mode == 1) {
+            uint32_t mask = ctr_read32(ma + i);
+            v = (ctr_gsp_reg_read(off) & ~mask) | (v & mask);
+        }
+        ctr_gsp_reg_write(off, v);
+    }
+    return CTR_OK;
+}
+
+static uint32_t read_regs(ctr_thread *t, uint32_t *cmd, uint32_t base, uint32_t size)
+{
+    if ((base | size) & 3u || size > 0x80u)
+        return CTR_WRONG_ARG;
+    uint32_t words[0x20], addr = 0;
+    for (uint32_t i = 0; i < size; i += 4u)
+        words[i / 4u] = rl_guest_order32(ctr_gsp_reg_read(base + i));
+    if (!ctr_ipc_static_out(t, 0, words, size, &addr))
+        return CTR_WRONG_ARG;
+    cmd[2] = size << 14 | 2u;
+    cmd[3] = addr;
+    return CTR_OK;
+}
+
+static int32_t queue_of(const ctr_session *s)
+{
+    for (uint32_t i = 0; i < QUEUES; i++)
+        if (G.q[i].used && G.q[i].owner == s)
+            return (int32_t)i;
+    return -1;
+}
+
+static void drop_queue(uint32_t i)
+{
+    if (G.q[i].ev)
+        ctr_obj_unref(&G.q[i].ev->o);
+    G.q[i] = (gsp_queue){ 0 };
+}
+
+static int register_queue(ctr_thread *t, ctr_session *s, uint32_t *cmd, ctr_ipc_req *r)
+{
+    ctr_event *ev = r->handle_count && r->handles[0]->kind == CTR_K_EVENT ? (ctr_event *)r->handles[0] : NULL;
+    int32_t slot = -1;
+    for (uint32_t i = 0; i < QUEUES && slot < 0; i++)
+        if (!G.q[i].used)
+            slot = (int32_t)i;
+    if (!ev || slot < 0) {
+        ctr_ipc_req_free(r);
+        reply(cmd, GPU_REGISTER_IRQ_QUEUE, ev ? CTR_OUT_OF_RANGE : CTR_INVALID_HANDLE);
+        return 0;
+    }
+    if (!G.shm) {
+        uint32_t h;
+        if (ctr_memblock_create(0, SHM_SIZE, CTR_PERM_R | CTR_PERM_W, CTR_PERM_R | CTR_PERM_W, &h) != CTR_OK) {
+            ctr_ipc_req_free(r);
+            reply(cmd, GPU_REGISTER_IRQ_QUEUE, CTR_OUT_OF_MEMORY);
+            return 0;
+        }
+        G.shm = ctr_handle_kind(t, h, CTR_K_MEMBLOCK);
+        ctr_obj_ref(&G.shm->o);
+        ctr_handle_close(h);
+    }
+    ctr_obj_ref(&ev->o);
+    G.q[slot] = (gsp_queue){ true, ev, s };
+    ctr_ipc_req_free(r);
+    uint8_t *m = shm();
+    memset(m + 0x40u * (uint32_t)slot, 0, 0x40u);
+    memset(m + 0x200u + 0x80u * (uint32_t)slot, 0, 0x80u);
+    memset(m + 0x800u + 0x200u * (uint32_t)slot, 0, 0x200u);
+    cmd[1] = G.registered_once ? CTR_OK : FIRST_REGISTER;
+    cmd[2] = (uint32_t)slot;
+    G.registered_once = true;
+    ctr_obj *o = &G.shm->o;
+    ctr_ipc_reply(cmd, GPU_REGISTER_IRQ_QUEUE, 2, &o, 1);
+    return 0;
+}
+
+static void capture_info(uint32_t *cmd)
+{
+    for (uint32_t s = 0; s < 2; s++) {
+        ctr_gsp_screen sc;
+        ctr_gsp_screen_get(s, &sc);
+        uint32_t base = s ? 0x500u : 0x400u;
+        cmd[2 + 4 * s] = ctr_gsp_to_virt(sc.left);
+        cmd[3 + 4 * s] = ctr_gsp_to_virt(sc.right);
+        cmd[4 + 4 * s] = *reg(base + 0x70u) & 0xFFFFu;
+        cmd[5 + 4 * s] = sc.stride;
+    }
+    cmd[1] = CTR_OK;
+    ctr_ipc_reply(cmd, GPU_IMPORT_CAPTURE_INFO, 9, NULL, 0);
+}
+
+static int gpu_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
+{
+    ctr_thread *t = ctr_self(c);
+    uint32_t id = ctr_ipc_id(cmd[0]);
+    ctr_ipc_req r;
+    const char *why;
+    uint32_t res = ctr_ipc_parse(t, cmd, &r, &why);
+    if (res != CTR_OK) {
+        reply(cmd, id, res);
+        return 0;
+    }
+    switch (id) {
+    case GPU_WRITE_HW_REGS:
+    case GPU_WRITE_HW_REGS_MASK:
+    case GPU_WRITE_HW_REG_REPEAT: {
+        uint32_t base = cmd[1], size = cmd[2];
+        res = write_regs(&r, base, size, id == GPU_WRITE_HW_REGS ? 0 : id == GPU_WRITE_HW_REGS_MASK ? 1 : 2);
+        ctr_ipc_req_free(&r);
+        reply(cmd, id, res);
+        return 0;
+    }
+    case GPU_READ_HW_REGS:
+        ctr_ipc_req_free(&r);
+        res = read_regs(t, cmd, cmd[1], cmd[2]);
+        cmd[1] = res;
+        cmd[0] = ctr_ipc_header(id, 1, res == CTR_OK ? 2 : 0);
+        return 0;
+    case GPU_SET_BUFFER_SWAP: {
+        ctr_ipc_req_free(&r);
+        uint32_t screen = cmd[1];
+        if (screen > 1) {
+            reply(cmd, id, CTR_OUT_OF_RANGE);
+            return 0;
+        }
+        buffer_swap(screen, cmd + 2);
+        reply(cmd, id, CTR_OK);
+        return 0;
+    }
+    case GPU_SET_LCD_FORCE_BLACK:
+        ctr_ipc_req_free(&r);
+        ctr_lcd_force_black((cmd[1] & 0xFFu) != 0);
+        reply(cmd, id, CTR_OK);
+        return 0;
+    case GPU_TRIGGER_CMD_REQ_QUEUE: {
+        ctr_ipc_req_free(&r);
+        uint8_t *m = shm();
+        if (m)
+            for (uint32_t i = 0; i < QUEUES; i++)
+                if (G.q[i].used)
+                    run_queue(m, i);
+        reply(cmd, id, CTR_OK);
+        return 0;
+    }
+    case GPU_REGISTER_IRQ_QUEUE:
+        return register_queue(t, s, cmd, &r);
+    case GPU_UNREGISTER_IRQ_QUEUE: {
+        ctr_ipc_req_free(&r);
+        int32_t q = queue_of(s);
+        if (q >= 0)
+            drop_queue((uint32_t)q);
+        reply(cmd, id, CTR_OK);
+        return 0;
+    }
+    case GPU_TRY_ACQUIRE_RIGHT:
+    case GPU_ACQUIRE_RIGHT:
+        ctr_ipc_req_free(&r);
+        if (!G.right)
+            G.right = s;
+        reply(cmd, id, G.right == s ? CTR_OK : CTR_NOT_OWNER);
+        return 0;
+    case GPU_RELEASE_RIGHT:
+        ctr_ipc_req_free(&r);
+        if (G.right == s)
+            G.right = NULL;
+        reply(cmd, id, CTR_OK);
+        return 0;
+    case GPU_IMPORT_CAPTURE_INFO:
+        ctr_ipc_req_free(&r);
+        capture_info(cmd);
+        return 0;
+    case GPU_GET_PERF_LOG:
+        ctr_ipc_req_free(&r);
+        memset(cmd + 2, 0, 0x38u);
+        cmd[1] = CTR_OK;
+        ctr_ipc_reply(cmd, id, 15, NULL, 0);
+        return 0;
+    case GPU_FLUSH_DATA_CACHE:
+    case GPU_INVALIDATE_DATA_CACHE:
+    case GPU_SET_AXI_CONFIG_QOS_MODE:
+    case GPU_SET_PERF_LOG_MODE:
+    case GPU_SAVE_VRAM_SYS_AREA:
+    case GPU_RESTORE_VRAM_SYS_AREA:
+    case GPU_RESET_GPU_CORE:
+    case GPU_SET_LED_FORCE_OFF:
+    case GPU_SET_INTERNAL_PRIORITIES:
+        ctr_ipc_req_free(&r);
+        reply(cmd, id, CTR_OK);
+        return 0;
+    default:
+        ctr_ipc_req_free(&r);
+        return ctr_ipc_unknown(c, s, cmd[0]);
+    }
+}
+
+const ctr_service ctr_srv_gsp_gpu = { "gsp::Gpu", gpu_handle, gpu_command };

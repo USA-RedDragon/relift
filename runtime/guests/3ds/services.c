@@ -6,6 +6,8 @@
 
 static const ctr_service *const ctr_services_list[] = {
     &ctr_srv_port,
+    &ctr_srv_gsp_gpu,
+    &ctr_srv_gsp_lcd,
 };
 
 void ctr_services_install(void)
