@@ -32,7 +32,9 @@ rl_psp *rl_psp_create(void)
         return NULL;
     }
     m->sink = host_sink;
-    m->next_uid = 1;
+    m->next_uid = 0x00010001u;
+    m->sdk_version = 0x06060010u;
+    snprintf(m->cwd, sizeof m->cwd, "host0:");
     return m;
 }
 
@@ -46,6 +48,19 @@ void rl_psp_destroy(rl_psp *m)
     }
     if (m->t && rl_thread_current() == m->t)
         rl_thread_bind(NULL);
+    for (unsigned i = 0; i < RL_PSP_THREADS; i++) {
+        rl_psp_thread *t = m->threads[i];
+        if (!t)
+            continue;
+        if (t->own_fiber && t != m->cur)
+            rl_fiber_free(&t->fiber);
+        if (t->rt && t->rt != m->t)
+            rl_thread_free(t->rt);
+        free(t);
+    }
+    for (unsigned i = 0; i < RL_PSP_FILES; i++)
+        if (m->files[i].f)
+            fclose(m->files[i].f);
     rl_thread_free(m->t);
     free(m->mem);
     free(m);
@@ -76,6 +91,8 @@ bool rl_psp_load_image(rl_psp *m, uint32_t base, const uint8_t *bytes, size_t le
     if (len > RL_PSP_RAM_SIZE || !rl_psp_plain(base, (uint32_t)len))
         return false;
     memcpy(m->mem + (base & RL_PSP_PHYS_MASK), bytes, len);
+    m->image_lo = base & ~0xFFu;
+    m->image_hi = (uint32_t)((base + len + 0xFFu) & ~0xFFu);
     return true;
 }
 
@@ -154,6 +171,8 @@ int rl_psp_exception(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc, uint32
 uint64_t rl_psp_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc)
 {
     (void)pc;
+    if (to == RL_PENDING && c->pend.kind != RL_PEND_NONE)
+        return RL_PENDING;
     return (uint64_t)rl_allegrex_redirect(c, to);
 }
 
@@ -193,7 +212,11 @@ int rl_psp_run_unit(rl_psp *m, uint32_t entry, uint32_t gp, const rl_unit *unit)
     c->time.budget = INT64_MAX / 2;
     c->cp0_status = 0x20000000u;
     c->r[28] = gp;
-    c->r[29] = RL_PSP_RAM + RL_PSP_RAM_SIZE - 0x100u;
     c->r[31] = 0;
-    return rl_allegrex_run(c, m->mem, entry);
+    m->gp = gp;
+    if (rl_psp_kernel_start(m, c) != 0)
+        return rl_guest_fatal(c, "psp", "no memory for the first thread's stack");
+    m->threads[0]->entry = entry;
+    int r = rl_allegrex_run(c, m->mem, entry);
+    rl_psp_thread_end(m, r);
 }

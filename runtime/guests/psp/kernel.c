@@ -1,0 +1,1659 @@
+/**
+ * @file kernel.c
+ * @brief The PSP kernel's thread manager, sysmem and clock as high-level
+ * code: threads with the firmware's priority rules (a lower number runs
+ * first, FIFO within a priority, a thread made ready with a higher priority
+ * than the running one preempts it at once), one guest CPU (one thread runs
+ * at a time), each thread a guest context on a host fiber of the calling
+ * host thread; waits with timeouts on virtual time, semaphores, event flags,
+ * mutexes and lightweight mutexes, callbacks run by the CB waits, memory
+ * blocks of the user partition, and the system clock.
+ *
+ * Virtual time advances one microsecond per firmware call, and when every
+ * thread waits it jumps to the first timeout, so a run is deterministic.
+ * The behaviour and the error codes are the firmware's as pspsdk's headers
+ * (BSD) and the pspautotests expected outputs show them.
+ */
+#include "psp_int.h"
+
+#include <relift/finish.h>
+
+#include <stdlib.h>
+
+/** @brief The return address a thread entry gets: its return ends the thread. */
+#define THREAD_RET 0u
+/** @brief The return address a callback gets. */
+#define CB_RET 0x08000010u
+/** @brief The user partition. */
+#define USER_LO 0x08800000u
+#define USER_HI 0x0A000000u
+/** @brief The size of the first thread's stack. */
+#define MAIN_STACK 0x40000u
+
+static uint32_t new_uid(rl_psp *m)
+{
+    uint32_t u = m->next_uid;
+    m->next_uid += 2;
+    return u;
+}
+
+bool rl_psp_str(rl_psp *m, uint32_t va, char *out, size_t n)
+{
+    size_t i = 0;
+    for (; i + 1 < n; i++) {
+        uint8_t *p = rl_psp_ptr(m, va + (uint32_t)i, 1);
+        if (!p) {
+            out[i] = 0;
+            return false;
+        }
+        if (!*p)
+            break;
+        out[i] = (char)*p;
+    }
+    out[i] = 0;
+    return true;
+}
+
+static void copy_name(rl_psp *m, uint32_t va, char out[32]) { rl_psp_str(m, va, out, 32); }
+
+static rl_psp_thread *thread(rl_psp *m, uint32_t uid)
+{
+    if (uid == 0)
+        return m->cur;
+    for (unsigned i = 0; i < RL_PSP_THREADS; i++)
+        if (m->threads[i] && m->threads[i]->uid == uid && !m->threads[i]->delete_after)
+            return m->threads[i];
+    return NULL;
+}
+
+static rl_psp_obj *obj(rl_psp *m, uint32_t uid, uint32_t kind)
+{
+    if (!uid)
+        return NULL;
+    for (unsigned i = 0; i < RL_PSP_OBJECTS; i++)
+        if (m->objs[i].kind == kind && m->objs[i].uid == uid)
+            return &m->objs[i];
+    return NULL;
+}
+
+static rl_psp_obj *new_obj(rl_psp *m, uint32_t kind)
+{
+    for (unsigned i = 0; i < RL_PSP_OBJECTS; i++)
+        if (m->objs[i].kind == PSP_OBJ_FREE) {
+            memset(&m->objs[i], 0, sizeof m->objs[i]);
+            m->objs[i].kind = kind;
+            m->objs[i].uid = new_uid(m);
+            return &m->objs[i];
+        }
+    return NULL;
+}
+
+static void reap(rl_psp *m)
+{
+    for (unsigned i = 0; i < RL_PSP_THREADS; i++) {
+        rl_psp_thread *t = m->threads[i];
+        if (!t || t == m->cur || !t->zombie)
+            continue;
+        if (t->own_fiber)
+            rl_fiber_free(&t->fiber);
+        t->own_fiber = false;
+        t->zombie = false;
+        if (t->delete_after) {
+            if (t->rt && t->rt != m->t)
+                rl_thread_free(t->rt);
+            free(t);
+            m->threads[i] = NULL;
+        }
+    }
+}
+
+static void fiber_main(void *arg);
+
+static rl_psp_thread *best_ready(rl_psp *m)
+{
+    rl_psp_thread *b = NULL;
+    for (unsigned i = 0; i < RL_PSP_THREADS; i++) {
+        rl_psp_thread *t = m->threads[i];
+        if (!t || t->status != PSP_READY)
+            continue;
+        if (!b || t->prio < b->prio || (t->prio == b->prio && t->seq < b->seq))
+            b = t;
+    }
+    return b;
+}
+
+static void make_ready(rl_psp *m, rl_psp_thread *t, bool head)
+{
+    t->status = PSP_READY;
+    t->seq = head ? --m->head_seq : ++m->tail_seq;
+}
+
+static void end_wait(rl_psp *m, rl_psp_thread *t, int32_t result)
+{
+    if (!t->waiting)
+        return;
+    t->waiting = false;
+    t->woken = true;
+    t->wait_result = result;
+    t->deadline = 0;
+    if (t->status & PSP_SUSPENDED)
+        t->status = PSP_SUSPENDED;
+    else if (t->status == PSP_WAITING)
+        make_ready(m, t, false);
+}
+
+static rl_psp_thread *first_timeout(rl_psp *m)
+{
+    rl_psp_thread *b = NULL;
+    for (unsigned i = 0; i < RL_PSP_THREADS; i++) {
+        rl_psp_thread *t = m->threads[i];
+        if (t && t->waiting && t->deadline && (!b || t->deadline < b->deadline))
+            b = t;
+    }
+    return b;
+}
+
+static void expire(rl_psp *m)
+{
+    for (;;) {
+        rl_psp_thread *t = first_timeout(m);
+        if (!t || t->deadline > m->now)
+            return;
+        end_wait(m, t, t->wait_type == PSP_WAIT_DELAY ? 0 : (int32_t)PSP_WAIT_TIMEOUT);
+    }
+}
+
+static _Noreturn void deadlock(rl_psp *m)
+{
+    fflush(stdout);
+    char buf[2048];
+    size_t k = 0;
+    for (unsigned i = 0; i < RL_PSP_THREADS && k < sizeof buf - 128; i++) {
+        rl_psp_thread *t = m->threads[i];
+        if (t)
+            k += (size_t)snprintf(buf + k, sizeof buf - k, "; thread %08x '%s' status %u wait type %u id %08x", t->uid,
+                                  t->name, t->status, t->wait_type, t->wait_id);
+    }
+    buf[k] = 0;
+    rl_stop("deadlock", "no thread can run and no wait times out%s", buf);
+}
+
+static void switch_to(rl_psp *m, rl_psp_thread *next)
+{
+    rl_psp_thread *prev = m->cur;
+    m->cur = next;
+    next->status = PSP_RUNNING;
+    next->rt->ctx->ll_bit = 0;
+    if (next == prev)
+        return;
+    if (!next->own_fiber && next->rt != m->t) {
+        if (rl_fiber_init(&next->fiber, 0, fiber_main, next) != 0)
+            rl_stop("host memory", "no host memory for the stack of thread '%s'", next->name);
+        snprintf(next->fiber.label, sizeof next->fiber.label, "psp thread %08x", next->uid);
+        next->own_fiber = true;
+    }
+    rl_thread_bind(next->rt);
+    rl_fiber_switch(&prev->fiber, &next->fiber);
+    reap(m);
+}
+
+/** @brief Runs the best ready thread (the current one when it is still the best). */
+static void reschedule(rl_psp *m)
+{
+    for (;;) {
+        rl_psp_thread *n = best_ready(m);
+        if (m->cur && m->cur->status == PSP_RUNNING && (!n || n->prio >= m->cur->prio))
+            return;
+        if (n) {
+            if (m->cur && m->cur->status == PSP_RUNNING)
+                make_ready(m, m->cur, true);
+            switch_to(m, n);
+            return;
+        }
+        rl_psp_thread *t = first_timeout(m);
+        if (!t)
+            deadlock(m);
+        if (t->deadline > m->now)
+            m->now = t->deadline;
+        expire(m);
+    }
+}
+
+/** @brief Lets a thread made ready with a higher priority run now. */
+static void preempt(rl_psp *m)
+{
+    if (!m->dispatch_off && !m->intr_off)
+        reschedule(m);
+}
+
+void rl_psp_tick(rl_psp *m, uint64_t us)
+{
+    m->now += us;
+    expire(m);
+}
+
+static int run_callbacks(rl_psp *m, rl_ctx *c, rl_psp_thread *t);
+
+/**
+ * @brief The current thread waits until end_wait ends the wait or its
+ * timeout passes; a CB wait runs the thread's notified callbacks meanwhile.
+ * Returns the wait's result.
+ */
+static int32_t wait_on(rl_psp *m, rl_ctx *c, uint32_t type, uint32_t id, uint32_t timeout_va, bool cb)
+{
+    rl_psp_thread *t = m->cur;
+    t->wait_type = type;
+    t->wait_id = id;
+    t->waiting = true;
+    t->woken = false;
+    t->cb_wait = cb;
+    t->wait_seq = ++m->wait_seq;
+    t->deadline = 0;
+    uint64_t start = m->now;
+    if (timeout_va) {
+        uint32_t us = rl_psp_rd32(m, timeout_va);
+        t->deadline = m->now + (us ? us : 1);
+    }
+    for (;;) {
+        if (cb && !t->in_callback)
+            run_callbacks(m, c, t);
+        if (t->woken)
+            break;
+        t->status = (t->status & PSP_SUSPENDED) ? (PSP_WAITING | PSP_SUSPENDED) : PSP_WAITING;
+        reschedule(m);
+    }
+    if (timeout_va) {
+        uint32_t us = rl_psp_rd32(m, timeout_va);
+        uint64_t spent = m->now - start;
+        rl_psp_wr32(m, timeout_va, t->wait_result == (int32_t)PSP_WAIT_TIMEOUT || spent >= us ? 0 : us - (uint32_t)spent);
+    }
+    t->wait_type = PSP_WAIT_NONE;
+    t->wait_id = 0;
+    t->cb_wait = false;
+    t->woken = false;
+    return t->wait_result;
+}
+
+static uint32_t waiters(rl_psp *m, uint32_t type, uint32_t id)
+{
+    uint32_t n = 0;
+    for (unsigned i = 0; i < RL_PSP_THREADS; i++) {
+        rl_psp_thread *t = m->threads[i];
+        if (t && t->waiting && t->wait_type == type && t->wait_id == id)
+            n++;
+    }
+    return n;
+}
+
+/** @brief The waiter on (type, id) to serve next: by priority when prio_order, else first come. */
+static rl_psp_thread *next_waiter(rl_psp *m, uint32_t type, uint32_t id, bool prio_order, rl_psp_thread *after)
+{
+    rl_psp_thread *b = NULL;
+    for (unsigned i = 0; i < RL_PSP_THREADS; i++) {
+        rl_psp_thread *t = m->threads[i];
+        if (!t || !t->waiting || t->wait_type != type || t->wait_id != id)
+            continue;
+        if (after && (prio_order ? (t->prio < after->prio || (t->prio == after->prio && t->wait_seq <= after->wait_seq))
+                                 : t->wait_seq <= after->wait_seq))
+            continue;
+        if (!b || (prio_order ? (t->prio < b->prio || (t->prio == b->prio && t->wait_seq < b->wait_seq))
+                              : t->wait_seq < b->wait_seq))
+            b = t;
+    }
+    return b;
+}
+
+static void wake_all(rl_psp *m, uint32_t type, uint32_t id, int32_t result)
+{
+    for (unsigned i = 0; i < RL_PSP_THREADS; i++) {
+        rl_psp_thread *t = m->threads[i];
+        if (t && t->waiting && t->wait_type == type && t->wait_id == id)
+            end_wait(m, t, result);
+    }
+}
+
+/** @brief Ends the process after lifted code returned RL_PENDING: with the exit status it set, or as a stop. */
+static _Noreturn void stopped(rl_ctx *c)
+{
+    rl_pending *p = &rl_common(c)->pend;
+    fflush(stdout);
+    if (p->kind == RL_PEND_EXIT_PROCESS) {
+        rl_process_exit(p->code);
+        rl_finish_exit(p->code);
+    }
+    rl_stop("psp", "a thread stopped (pending kind %u at 0x%08llx)", p->kind, (unsigned long long)p->pc);
+}
+
+static int run_callbacks(rl_psp *m, rl_ctx *c, rl_psp_thread *t)
+{
+    int ran = 0;
+    for (unsigned i = 0; i < RL_PSP_OBJECTS; i++) {
+        rl_psp_obj *o = &m->objs[i];
+        if (o->kind != PSP_OBJ_CALLBACK || o->owner != t->uid || o->notify_count <= 0)
+            continue;
+        uint32_t keep[offsetof(rl_ctx, pc) / 4];
+        memcpy(keep, c, sizeof keep);
+        uint32_t count = (uint32_t)o->notify_count, arg = o->arg, uid = o->uid;
+        o->notify_count = 0;
+        o->arg = 0;
+        c->r[4] = count;
+        c->r[5] = arg;
+        c->r[6] = o->common;
+        c->r[29] = ((keep[29] - 0x200u) & ~15u);
+        c->r[31] = CB_RET;
+        c->ll_bit = 0;
+        t->in_callback = true;
+        uint64_t r = rl_allegrex_call_guest(c, m->mem, o->fn, CB_RET);
+        t->in_callback = false;
+        if (r != RL_OK)
+            stopped(c);
+        uint32_t v0 = c->r[2];
+        memcpy(c, keep, sizeof keep);
+        c->ll_bit = 0;
+        ran++;
+        rl_psp_obj *again = obj(m, uid, PSP_OBJ_CALLBACK);
+        if (again && v0 != 0)
+            again->kind = PSP_OBJ_FREE;
+    }
+    return ran;
+}
+
+static rl_psp_thread *alloc_thread(rl_psp *m)
+{
+    for (unsigned i = 0; i < RL_PSP_THREADS; i++)
+        if (!m->threads[i]) {
+            rl_psp_thread *t = calloc(1, sizeof *t);
+            if (!t)
+                return NULL;
+            m->threads[i] = t;
+            return t;
+        }
+    return NULL;
+}
+
+static int block_index(rl_psp *m, uint32_t uid)
+{
+    for (uint32_t i = 0; i < m->nblocks; i++)
+        if (m->blocks[i].uid == uid)
+            return (int)i;
+    return -1;
+}
+
+static bool overlaps(rl_psp *m, uint32_t a, uint32_t n)
+{
+    if (a < m->image_hi && m->image_lo < a + n)
+        return true;
+    for (uint32_t i = 0; i < m->nblocks; i++)
+        if (a < m->blocks[i].addr + m->blocks[i].size && m->blocks[i].addr < a + n)
+            return true;
+    return false;
+}
+
+/** @brief The first used range of the user partition that ends after from: its start (from at the latest) and *end. */
+static uint32_t next_used(rl_psp *m, uint32_t from, uint32_t *end)
+{
+    uint32_t lo = USER_HI, hi = USER_HI;
+    if (m->image_hi > from && m->image_lo < lo) {
+        lo = m->image_lo < from ? from : m->image_lo;
+        hi = m->image_hi;
+    }
+    for (uint32_t i = 0; i < m->nblocks; i++) {
+        uint32_t a = m->blocks[i].addr, e = a + m->blocks[i].size;
+        if (e > from && a < lo) {
+            lo = a < from ? from : a;
+            hi = e;
+        }
+    }
+    *end = hi;
+    return lo;
+}
+
+static uint32_t free_sizes(rl_psp *m, uint32_t *total)
+{
+    uint32_t best = 0, sum = 0, at = USER_LO;
+    while (at < USER_HI) {
+        uint32_t end, lo = next_used(m, at, &end);
+        uint32_t gap = lo - at;
+        sum += gap;
+        if (gap > best)
+            best = gap;
+        at = end > lo ? end : lo + 1;
+        if (lo >= USER_HI)
+            break;
+    }
+    *total = sum;
+    return best;
+}
+
+/** @brief Allocates size bytes (rounded to 256): type 0 lowest, 1 highest, 2 at addr. Returns the address or 0. */
+static uint32_t mem_alloc(rl_psp *m, const char *name, uint32_t type, uint32_t size, uint32_t addr, uint32_t *uid)
+{
+    if (m->nblocks == RL_PSP_BLOCKS || size == 0)
+        return 0;
+    size = (size + 255u) & ~255u;
+    uint32_t found = 0;
+    if (type == 2) {
+        addr = (addr + 255u) & ~255u;
+        if (addr >= USER_LO && addr + size <= USER_HI && addr + size > addr && !overlaps(m, addr, size))
+            found = addr;
+    } else {
+        uint32_t at = USER_LO;
+        while (at < USER_HI) {
+            uint32_t end, lo = next_used(m, at, &end);
+            uint32_t a0 = (at + 255u) & ~255u;
+            if (lo > a0 && lo - a0 >= size) {
+                if (type == 1)
+                    found = (lo - size) & ~255u;
+                else if (!found)
+                    found = a0;
+                if (type == 0)
+                    break;
+            }
+            if (lo >= USER_HI)
+                break;
+            at = end > lo ? end : lo + 1;
+        }
+    }
+    if (!found)
+        return 0;
+    rl_psp_block *b = &m->blocks[m->nblocks++];
+    memset(b, 0, sizeof *b);
+    b->uid = new_uid(m);
+    b->addr = found;
+    b->size = size;
+    snprintf(b->name, sizeof b->name, "%s", name);
+    if (uid)
+        *uid = b->uid;
+    return found;
+}
+
+static void mem_free(rl_psp *m, int i)
+{
+    m->blocks[i] = m->blocks[--m->nblocks];
+}
+
+static void mem_free_addr(rl_psp *m, uint32_t addr)
+{
+    for (uint32_t i = 0; i < m->nblocks; i++)
+        if (m->blocks[i].addr == addr) {
+            mem_free(m, (int)i);
+            return;
+        }
+}
+
+int rl_psp_kernel_start(rl_psp *m, rl_ctx *c)
+{
+    rl_fiber_thread_init();
+    rl_psp_thread *t = alloc_thread(m);
+    if (!t)
+        return -1;
+    t->uid = new_uid(m);
+    snprintf(t->name, sizeof t->name, "user_main");
+    t->attr = 0x80000000u;
+    t->init_prio = t->prio = 0x20;
+    t->stack_size = MAIN_STACK;
+    t->stack = mem_alloc(m, "stack", 1, MAIN_STACK, 0, NULL);
+    t->entry = 0;
+    t->gp = m->gp;
+    t->rt = m->t;
+    t->status = PSP_RUNNING;
+    t->exit_status = PSP_DORMANT;
+    m->cur = t;
+    if (!t->stack)
+        return -1;
+    c->r[29] = t->stack + MAIN_STACK - 0x40u;
+    return 0;
+}
+
+static void exit_current(rl_psp *m, uint32_t status, bool del)
+{
+    rl_psp_thread *t = m->cur;
+    t->status = PSP_DORMANT_STATE;
+    t->exit_status = status;
+    t->zombie = true;
+    t->delete_after = del;
+    wake_all(m, PSP_WAIT_THREADEND, t->uid, (int32_t)status);
+    for (unsigned i = 0; i < RL_PSP_OBJECTS; i++)
+        if (m->objs[i].kind == PSP_OBJ_CALLBACK && m->objs[i].owner == t->uid)
+            m->objs[i].kind = PSP_OBJ_FREE;
+    if (del && t->stack)
+        mem_free_addr(m, t->stack);
+    reschedule(m);
+    fprintf(stderr, "psp: an ended thread ran again\n");
+    abort();
+}
+
+_Noreturn void rl_psp_thread_end(rl_psp *m, int r)
+{
+    rl_ctx *c = m->cur->rt->ctx;
+    if (r != RL_OK)
+        stopped(c);
+    bool alive = false;
+    for (unsigned i = 0; i < RL_PSP_THREADS; i++) {
+        rl_psp_thread *t = m->threads[i];
+        if (t && t != m->cur && t->status != PSP_DORMANT_STATE)
+            alive = true;
+    }
+    if (!alive) {
+        fflush(stdout);
+        fprintf(stderr, "psp: every thread has ended without sceKernelExitGame\n");
+        rl_process_exit(0);
+        rl_finish_exit(0);
+    }
+    exit_current(m, c->r[2], false);
+    abort();
+}
+
+static void fiber_main(void *arg)
+{
+    rl_psp_thread *t = arg;
+    rl_psp *m = t->rt->ctx->machine;
+    reap(m);
+    int r = rl_allegrex_run(t->rt->ctx, m->mem, t->entry);
+    rl_psp_thread_end(m, r);
+}
+
+static void info_thread(rl_psp *m, rl_psp_thread *t, uint32_t va)
+{
+    uint32_t size = rl_psp_rd32(m, va);
+    uint8_t buf[104];
+    memset(buf, 0, sizeof buf);
+    uint32_t w[] = {t->attr,       t->status == PSP_RUNNING ? 1u : t->status,
+                    t->entry,      t->stack,
+                    t->stack_size, t->gp,
+                    t->init_prio,  t->prio,
+                    t->wait_type,  t->wait_id,
+                    (uint32_t)t->wakeups, t->exit_status};
+    memcpy(buf, &size, 4);
+    memcpy(buf + 4, t->name, 32);
+    memcpy(buf + 36, w, sizeof w);
+    memcpy(buf + 100, &t->release_count, 4);
+    uint8_t *p = rl_psp_ptr(m, va, size < sizeof buf ? size : sizeof buf);
+    if (p)
+        memcpy(p, buf, size < sizeof buf ? size : sizeof buf);
+}
+
+static int32_t create_thread(rl_psp *m, rl_ctx *c)
+{
+    uint32_t name = rl_psp_arg(c, 0), entry = rl_psp_arg(c, 1), prio = rl_psp_arg(c, 2), stack = rl_psp_arg(c, 3),
+             attr = rl_psp_arg(c, 4);
+    if (!name)
+        return (int32_t)PSP_ERROR;
+    if (attr & ~0xF8F060FFu)
+        return (int32_t)PSP_ILLEGAL_ATTR;
+    attr &= 0x00706000u;
+    if (stack < 0x200u)
+        return (int32_t)PSP_ILLEGAL_STACK_SIZE;
+    if (prio < 0x08 || prio > 0x77)
+        return (int32_t)PSP_ILLEGAL_PRIORITY;
+    if (!entry || (entry & 3) || !rl_psp_plain(entry, 4))
+        return (int32_t)PSP_ILLEGAL_ENTRY;
+    stack = (stack + 0xFFu) & ~0xFFu;
+    rl_psp_thread *t = alloc_thread(m);
+    if (!t)
+        return (int32_t)PSP_NO_MEMORY;
+    t->stack = mem_alloc(m, "stack", 1, stack, 0, NULL);
+    t->rt = rl_thread_alloc();
+    if (!t->stack || !t->rt) {
+        if (t->stack)
+            mem_free_addr(m, t->stack);
+        for (unsigned i = 0; i < RL_PSP_THREADS; i++)
+            if (m->threads[i] == t)
+                m->threads[i] = NULL;
+        free(t);
+        return (int32_t)PSP_NO_MEMORY;
+    }
+    t->rt->ctx->machine = m;
+    t->rt->ctx->time.budget = INT64_MAX / 2;
+    t->uid = new_uid(m);
+    copy_name(m, name, t->name);
+    t->attr = attr | 0x800000FFu;
+    t->entry = entry;
+    t->stack_size = stack;
+    t->gp = m->gp;
+    t->init_prio = t->prio = prio;
+    t->status = PSP_DORMANT_STATE;
+    t->exit_status = PSP_DORMANT;
+    if (!(attr & 0x00100000u)) {
+        uint8_t *p = rl_psp_ptr(m, t->stack, stack);
+        if (p)
+            memset(p, 0xFF, stack);
+    }
+    rl_psp_wr32(m, t->stack, t->uid);
+    return (int32_t)t->uid;
+}
+
+static int32_t start_thread(rl_psp *m, rl_ctx *c)
+{
+    rl_psp_thread *t = thread(m, rl_psp_arg(c, 0));
+    if (!t || rl_psp_arg(c, 0) == 0)
+        return (int32_t)(rl_psp_arg(c, 0) == 0 ? PSP_ILLEGAL_THID : PSP_UNKNOWN_THID);
+    if (t->status != PSP_DORMANT_STATE)
+        return (int32_t)PSP_NOT_DORMANT;
+    if (t->own_fiber) {
+        rl_fiber_free(&t->fiber);
+        t->own_fiber = false;
+        t->zombie = false;
+    }
+    uint32_t len = rl_psp_arg(c, 1), argp = rl_psp_arg(c, 2);
+    rl_ctx *x = t->rt->ctx;
+    memset(x->r, 0, sizeof x->r);
+    x->hi = x->lo = 0;
+    x->cp0_status = 0x20000000u;
+    uint32_t sp = t->stack + t->stack_size - 0x100u;
+    uint32_t a1 = 0;
+    if (argp && len) {
+        sp = (sp - len) & ~15u;
+        uint8_t *src = rl_psp_ptr(m, argp, len), *dst = rl_psp_ptr(m, sp, len);
+        if (src && dst)
+            memmove(dst, src, len);
+        a1 = sp;
+    }
+    x->r[4] = len;
+    x->r[5] = a1;
+    x->r[28] = t->gp;
+    x->r[29] = sp - 0x40u;
+    x->r[31] = THREAD_RET;
+    t->prio = t->init_prio;
+    t->wakeups = 0;
+    t->exit_status = PSP_NOT_DORMANT;
+    make_ready(m, t, false);
+    rl_psp_ret(c, 0);
+    preempt(m);
+    return 0;
+}
+
+static int32_t terminate(rl_psp *m, uint32_t uid, bool del)
+{
+    rl_psp_thread *t = thread(m, uid);
+    if (uid == 0 || (t && t == m->cur))
+        return (int32_t)PSP_ILLEGAL_THID;
+    if (!t)
+        return (int32_t)PSP_UNKNOWN_THID;
+    if (t->status == PSP_DORMANT_STATE && !del)
+        return (int32_t)PSP_DORMANT;
+    t->waiting = false;
+    t->woken = false;
+    t->status = PSP_DORMANT_STATE;
+    t->exit_status = PSP_THREAD_TERMINATED;
+    t->wait_type = PSP_WAIT_NONE;
+    t->wait_id = 0;
+    t->zombie = true;
+    t->delete_after = del;
+    wake_all(m, PSP_WAIT_THREADEND, t->uid, (int32_t)PSP_THREAD_TERMINATED);
+    if (del && t->stack)
+        mem_free_addr(m, t->stack);
+    reap(m);
+    return 0;
+}
+
+static int32_t delete_thread(rl_psp *m, uint32_t uid)
+{
+    rl_psp_thread *t = thread(m, uid);
+    if (uid == 0 || (t && t == m->cur))
+        return (int32_t)PSP_ILLEGAL_THID;
+    if (!t)
+        return (int32_t)PSP_UNKNOWN_THID;
+    if (t->status != PSP_DORMANT_STATE)
+        return (int32_t)PSP_NOT_DORMANT;
+    t->zombie = true;
+    t->delete_after = true;
+    if (t->stack)
+        mem_free_addr(m, t->stack);
+    reap(m);
+    return 0;
+}
+
+static int32_t sema_create(rl_psp *m, rl_ctx *c)
+{
+    uint32_t name = rl_psp_arg(c, 0), attr = rl_psp_arg(c, 1);
+    int32_t init = (int32_t)rl_psp_arg(c, 2), max = (int32_t)rl_psp_arg(c, 3);
+    if (!name)
+        return (int32_t)PSP_ERROR;
+    if (attr & ~0x1FFu)
+        return (int32_t)PSP_ILLEGAL_ATTR;
+    if (max <= 0 || init > max)
+        return (int32_t)PSP_ILLEGAL_COUNT;
+    rl_psp_obj *o = new_obj(m, PSP_OBJ_SEMA);
+    if (!o)
+        return (int32_t)PSP_NO_MEMORY;
+    copy_name(m, name, o->name);
+    o->attr = attr;
+    o->init = o->count = init;
+    o->max = max;
+    return (int32_t)o->uid;
+}
+
+static bool sema_serve(rl_psp *m, rl_psp_obj *o)
+{
+    bool any = false;
+    for (;;) {
+        rl_psp_thread *t = next_waiter(m, PSP_WAIT_SEMA, o->uid, o->attr & 0x100u, NULL);
+        if (!t || (int32_t)t->wa > o->count)
+            return any;
+        o->count -= (int32_t)t->wa;
+        end_wait(m, t, 0);
+        any = true;
+    }
+}
+
+static int32_t sema_wait(rl_psp *m, rl_ctx *c, bool cb)
+{
+    rl_psp_obj *o = obj(m, rl_psp_arg(c, 0), PSP_OBJ_SEMA);
+    int32_t n = (int32_t)rl_psp_arg(c, 1);
+    if (!o)
+        return (int32_t)PSP_UNKNOWN_SEMID;
+    if (n <= 0 || n > o->max)
+        return (int32_t)PSP_ILLEGAL_COUNT;
+    if (m->dispatch_off)
+        return (int32_t)PSP_CAN_NOT_WAIT;
+    if (o->count >= n && !waiters(m, PSP_WAIT_SEMA, o->uid)) {
+        o->count -= n;
+        if (cb)
+            run_callbacks(m, c, m->cur);
+        return 0;
+    }
+    m->cur->wa = (uint32_t)n;
+    return wait_on(m, c, PSP_WAIT_SEMA, o->uid, rl_psp_arg(c, 2), cb);
+}
+
+static void put_info(rl_psp *m, uint32_t va, const rl_psp_obj *o, const uint32_t *w, unsigned nw, uint32_t full)
+{
+    uint32_t size = rl_psp_rd32(m, va);
+    uint8_t buf[96];
+    memset(buf, 0, sizeof buf);
+    memcpy(buf, &size, 4);
+    memcpy(buf + 4, o->name, 32);
+    memcpy(buf + 36, w, 4u * nw);
+    uint32_t n = size < full ? size : full;
+    uint8_t *p = rl_psp_ptr(m, va, n);
+    if (p)
+        memcpy(p, buf, n);
+}
+
+static int32_t evf_create(rl_psp *m, rl_ctx *c)
+{
+    uint32_t name = rl_psp_arg(c, 0), attr = rl_psp_arg(c, 1);
+    if (!name)
+        return (int32_t)PSP_ERROR;
+    if (attr & ~0x3FFu)
+        return (int32_t)PSP_ILLEGAL_ATTR;
+    rl_psp_obj *o = new_obj(m, PSP_OBJ_EVF);
+    if (!o)
+        return (int32_t)PSP_NO_MEMORY;
+    copy_name(m, name, o->name);
+    o->attr = attr;
+    o->init = o->count = (int32_t)rl_psp_arg(c, 2);
+    return (int32_t)o->uid;
+}
+
+static bool evf_match(rl_psp_obj *o, uint32_t bits, uint32_t mode)
+{
+    uint32_t cur = (uint32_t)o->count;
+    return (mode & 1) ? (cur & bits) != 0 : (cur & bits) == bits;
+}
+
+static void evf_take(rl_psp *m, rl_psp_obj *o, uint32_t bits, uint32_t mode, uint32_t out)
+{
+    if (out)
+        rl_psp_wr32(m, out, (uint32_t)o->count);
+    if (mode & 0x20)
+        o->count = 0;
+    else if (mode & 0x10)
+        o->count = (int32_t)((uint32_t)o->count & ~bits);
+}
+
+static void evf_serve(rl_psp *m, rl_psp_obj *o)
+{
+    rl_psp_thread *t = NULL;
+    for (;;) {
+        t = next_waiter(m, PSP_WAIT_EVF, o->uid, o->attr & 0x100u, t);
+        if (!t)
+            return;
+        if (evf_match(o, t->wa, t->wb)) {
+            evf_take(m, o, t->wa, t->wb, t->wc);
+            end_wait(m, t, 0);
+        }
+    }
+}
+
+static int32_t evf_wait(rl_psp *m, rl_ctx *c, bool cb, bool poll)
+{
+    rl_psp_obj *o = obj(m, rl_psp_arg(c, 0), PSP_OBJ_EVF);
+    uint32_t bits = rl_psp_arg(c, 1), mode = rl_psp_arg(c, 2), out = rl_psp_arg(c, 3);
+    if (!o)
+        return (int32_t)PSP_UNKNOWN_EVFID;
+    if ((mode & ~0x31u) || (mode & 0x30u) == 0x30u)
+        return (int32_t)PSP_ILLEGAL_MODE;
+    if (bits == 0)
+        return (int32_t)PSP_EVF_ILPAT;
+    if (!poll && m->dispatch_off)
+        return (int32_t)PSP_CAN_NOT_WAIT;
+    if (!(o->attr & 0x200u) && waiters(m, PSP_WAIT_EVF, o->uid))
+        return (int32_t)PSP_EVF_MULTI;
+    if (evf_match(o, bits, mode)) {
+        evf_take(m, o, bits, mode, out);
+        if (cb)
+            run_callbacks(m, c, m->cur);
+        return 0;
+    }
+    if (poll) {
+        if (out)
+            rl_psp_wr32(m, out, (uint32_t)o->count);
+        return (int32_t)PSP_EVF_COND;
+    }
+    m->cur->wa = bits;
+    m->cur->wb = mode;
+    m->cur->wc = out;
+    return wait_on(m, c, PSP_WAIT_EVF, o->uid, rl_psp_arg(c, 4), cb);
+}
+
+static int32_t mutex_create(rl_psp *m, rl_ctx *c, bool lw)
+{
+    uint32_t wa = lw ? rl_psp_arg(c, 0) : 0;
+    uint32_t name = rl_psp_arg(c, lw ? 1 : 0), attr = rl_psp_arg(c, lw ? 2 : 1);
+    int32_t init = (int32_t)rl_psp_arg(c, lw ? 3 : 2);
+    if (!name)
+        return (int32_t)PSP_ERROR;
+    if (attr & ~0xBFFu)
+        return (int32_t)PSP_ILLEGAL_ATTR;
+    if (init < 0 || (init > 1 && !(attr & 0x200u)))
+        return (int32_t)(lw ? PSP_ILLEGAL_COUNT : PSP_ILLEGAL_COUNT);
+    rl_psp_obj *o = new_obj(m, lw ? PSP_OBJ_LWMUTEX : PSP_OBJ_MUTEX);
+    if (!o)
+        return (int32_t)PSP_NO_MEMORY;
+    copy_name(m, name, o->name);
+    o->attr = attr;
+    o->init = o->count = init;
+    o->owner = init ? m->cur->uid : 0;
+    o->workarea = wa;
+    if (lw) {
+        rl_psp_wr32(m, wa, (uint32_t)init);
+        rl_psp_wr32(m, wa + 4, o->owner);
+        rl_psp_wr32(m, wa + 8, attr);
+        rl_psp_wr32(m, wa + 12, 0);
+        rl_psp_wr32(m, wa + 16, o->uid);
+        rl_psp_wr32(m, wa + 20, 0);
+        rl_psp_wr32(m, wa + 24, 0);
+        rl_psp_wr32(m, wa + 28, 0);
+        return 0;
+    }
+    return (int32_t)o->uid;
+}
+
+static void lw_sync(rl_psp *m, rl_psp_obj *o)
+{
+    if (o->kind != PSP_OBJ_LWMUTEX)
+        return;
+    rl_psp_wr32(m, o->workarea, (uint32_t)o->count);
+    rl_psp_wr32(m, o->workarea + 4, o->owner);
+    rl_psp_wr32(m, o->workarea + 12, waiters(m, PSP_WAIT_LWMUTEX, o->uid));
+}
+
+static rl_psp_obj *lw_of(rl_psp *m, uint32_t wa)
+{
+    if (!rl_psp_ptr(m, wa, 32))
+        return NULL;
+    return obj(m, rl_psp_rd32(m, wa + 16), PSP_OBJ_LWMUTEX);
+}
+
+static void mutex_hand(rl_psp *m, rl_psp_obj *o, uint32_t type)
+{
+    rl_psp_thread *t = next_waiter(m, type, o->uid, o->attr & 0x100u, NULL);
+    for (; t; t = next_waiter(m, type, o->uid, o->attr & 0x100u, t)) {
+        o->count = (int32_t)t->wa;
+        o->owner = t->uid;
+        end_wait(m, t, 0);
+        break;
+    }
+}
+
+static int32_t mutex_lock(rl_psp *m, rl_ctx *c, rl_psp_obj *o, int32_t n, bool lw, int mode, uint32_t timeout)
+{
+    uint32_t type = lw ? PSP_WAIT_LWMUTEX : PSP_WAIT_MUTEX;
+    if (!o)
+        return (int32_t)(lw ? PSP_LWMUTEX_NOT_FOUND : PSP_UNKNOWN_MUTEXID);
+    if (n <= 0 || (n > 1 && !(o->attr & 0x200u)))
+        return (int32_t)PSP_ILLEGAL_COUNT;
+    uint32_t me = m->cur->uid;
+    if (o->count == 0) {
+        o->count = n;
+        o->owner = me;
+        lw_sync(m, o);
+        return 0;
+    }
+    if (o->owner == me) {
+        if (!(o->attr & 0x200u))
+            return (int32_t)(lw ? PSP_LWMUTEX_RECURSIVE : PSP_MUTEX_RECURSIVE);
+        if (o->count + n < o->count)
+            return (int32_t)(lw ? PSP_LWMUTEX_LOCK_OVERFLOW : PSP_MUTEX_LOCK_OVERFLOW);
+        o->count += n;
+        lw_sync(m, o);
+        return 0;
+    }
+    if (mode == 0)
+        return (int32_t)(lw ? PSP_LWMUTEX_LOCKED : PSP_MUTEX_LOCKED);
+    if (m->dispatch_off)
+        return (int32_t)PSP_CAN_NOT_WAIT;
+    m->cur->wa = (uint32_t)n;
+    int32_t r = wait_on(m, c, type, o->uid, timeout, mode == 2);
+    lw_sync(m, o);
+    return r;
+}
+
+static int32_t mutex_unlock(rl_psp *m, rl_psp_obj *o, int32_t n, bool lw)
+{
+    if (!o)
+        return (int32_t)(lw ? PSP_LWMUTEX_NOT_FOUND : PSP_UNKNOWN_MUTEXID);
+    if (n <= 0)
+        return (int32_t)PSP_ILLEGAL_COUNT;
+    if (o->count == 0 || o->owner != m->cur->uid)
+        return (int32_t)(lw ? PSP_LWMUTEX_UNLOCKED : PSP_MUTEX_UNLOCKED);
+    if (o->count < n)
+        return (int32_t)(lw ? PSP_LWMUTEX_UNLOCK_UNDERFLOW : PSP_MUTEX_UNLOCK_UNDERFLOW);
+    o->count -= n;
+    if (o->count == 0) {
+        o->owner = 0;
+        mutex_hand(m, o, lw ? PSP_WAIT_LWMUTEX : PSP_WAIT_MUTEX);
+    }
+    lw_sync(m, o);
+    return 0;
+}
+
+static uint64_t rd64(rl_psp *m, uint32_t va)
+{
+    return rl_psp_rd32(m, va) | (uint64_t)rl_psp_rd32(m, va + 4) << 32;
+}
+
+static void wr64(rl_psp *m, uint32_t va, uint64_t v)
+{
+    rl_psp_wr32(m, va, (uint32_t)v);
+    rl_psp_wr32(m, va + 4, (uint32_t)(v >> 32));
+}
+
+/** @brief Formats the guest printf string at fmt with the arguments from register a1 on (Kprintf and sceKernelPrintf). */
+static size_t guest_format(rl_psp *m, rl_ctx *c, char *out, size_t cap)
+{
+    char f[512];
+    rl_psp_str(m, rl_psp_arg(c, 0), f, sizeof f);
+    unsigned ai = 1;
+    size_t k = 0;
+    for (const char *p = f; *p && k + 1 < cap; p++) {
+        if (*p != '%') {
+            out[k++] = *p;
+            continue;
+        }
+        char spec[16] = "%";
+        unsigned s = 1;
+        p++;
+        while (*p && strchr("-+ #0123456789.l", *p) && s < 12)
+            spec[s++] = *p++;
+        if (!*p)
+            break;
+        if (*p == '%') {
+            out[k++] = '%';
+            continue;
+        }
+        uint32_t v = ai < 8 ? rl_psp_arg(c, ai) : 0;
+        ai++;
+        char tmp[256];
+        int n;
+        spec[s] = 0;
+        if (*p == 's') {
+            char str[200];
+            if (!rl_psp_str(m, v, str, sizeof str))
+                snprintf(str, sizeof str, "(null)");
+            spec[s++] = 's';
+            spec[s] = 0;
+            n = snprintf(tmp, sizeof tmp, spec, str);
+        } else {
+            char conv = *p == 'p' ? 'x' : *p;
+            size_t j = 1;
+            for (size_t i = 1; i < s; i++)
+                if (spec[i] != 'l')
+                    spec[j++] = spec[i];
+            spec[j++] = conv;
+            spec[j] = 0;
+            if (conv == 'd' || conv == 'i')
+                n = snprintf(tmp, sizeof tmp, spec, (int32_t)v);
+            else if (conv == 'c')
+                n = snprintf(tmp, sizeof tmp, spec, (int)v);
+            else
+                n = snprintf(tmp, sizeof tmp, spec, v);
+        }
+        for (int i = 0; i < n && k + 1 < cap && i < (int)sizeof tmp - 1; i++)
+            out[k++] = tmp[i];
+    }
+    out[k] = 0;
+    return k;
+}
+
+#define RET(v)                                                                                                         \
+    do {                                                                                                               \
+        rl_psp_ret(c, (uint32_t)(v));                                                                                  \
+        return true;                                                                                                   \
+    } while (0)
+
+bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
+{
+    *rc = 0;
+    rl_psp_tick(m, 1);
+    uint32_t a0 = rl_psp_arg(c, 0), a1 = rl_psp_arg(c, 1), a2 = rl_psp_arg(c, 2);
+    rl_psp_thread *me = m->cur;
+    switch (id) {
+    case RL_PSP_HLE_CREATE_THREAD:
+        RET(create_thread(m, c));
+    case RL_PSP_HLE_START_THREAD: {
+        int32_t r = start_thread(m, c);
+        RET(r);
+    }
+    case RL_PSP_HLE_EXIT_THREAD:
+    case RL_PSP_HLE_EXIT_DELETE_THREAD:
+        exit_current(m, a0, id == RL_PSP_HLE_EXIT_DELETE_THREAD);
+        return true;
+    case RL_PSP_HLE_TERMINATE_THREAD:
+        RET(terminate(m, a0, false));
+    case RL_PSP_HLE_TERMINATE_DELETE_THREAD:
+        RET(terminate(m, a0, true));
+    case RL_PSP_HLE_DELETE_THREAD:
+        RET(delete_thread(m, a0));
+    case RL_PSP_HLE_GET_THREAD_ID:
+    case RL_PSP_HLE_KL_GET_THREAD_ID:
+        RET(me->uid);
+    case RL_PSP_HLE_GET_THREAD_CURRENT_PRIORITY:
+        RET(me->prio);
+    case RL_PSP_HLE_GET_THREAD_EXIT_STATUS: {
+        rl_psp_thread *t = thread(m, a0);
+        if (!t)
+            RET(PSP_UNKNOWN_THID);
+        if (t->status != PSP_DORMANT_STATE)
+            RET(PSP_NOT_DORMANT);
+        RET(t->exit_status);
+    }
+    case RL_PSP_HLE_REFER_THREAD_STATUS: {
+        rl_psp_thread *t = thread(m, a0);
+        if (!t)
+            RET(PSP_UNKNOWN_THID);
+        if (!rl_psp_ptr(m, a1, 4))
+            RET(PSP_ILLEGAL_ADDR);
+        info_thread(m, t, a1);
+        RET(0);
+    }
+    case RL_PSP_HLE_CHANGE_THREAD_PRIORITY: {
+        rl_psp_thread *t = thread(m, a0);
+        if (!t)
+            RET(PSP_UNKNOWN_THID);
+        if (t->status == PSP_DORMANT_STATE)
+            RET(PSP_DORMANT);
+        uint32_t p = a1 ? a1 : me->prio;
+        if (p < 0x08 || p > 0x77)
+            RET(PSP_ILLEGAL_PRIORITY);
+        t->prio = p;
+        if (t->status == PSP_READY)
+            t->seq = ++m->tail_seq;
+        rl_psp_ret(c, 0);
+        if (t == me && best_ready(m) && best_ready(m)->prio <= p && best_ready(m)->prio < 0x78) {
+            if (best_ready(m)->prio < p)
+                preempt(m);
+        } else
+            preempt(m);
+        return true;
+    }
+    case RL_PSP_HLE_ROTATE_THREAD_READY_QUEUE: {
+        uint32_t p = a0 ? a0 : me->prio;
+        if (p < 0x08 || p > 0x77)
+            RET(PSP_ILLEGAL_PRIORITY);
+        rl_psp_ret(c, 0);
+        if (p == me->prio) {
+            make_ready(m, me, false);
+            reschedule(m);
+        } else {
+            rl_psp_thread *first = NULL;
+            for (unsigned i = 0; i < RL_PSP_THREADS; i++) {
+                rl_psp_thread *t = m->threads[i];
+                if (t && t->status == PSP_READY && t->prio == p && (!first || t->seq < first->seq))
+                    first = t;
+            }
+            if (first)
+                first->seq = ++m->tail_seq;
+        }
+        return true;
+    }
+    case RL_PSP_HLE_DELAY_THREAD:
+    case RL_PSP_HLE_DELAY_THREAD_CB:
+    case RL_PSP_HLE_DELAY_SYS_CLOCK_THREAD:
+    case RL_PSP_HLE_DELAY_SYS_CLOCK_THREAD_CB: {
+        bool cb = id == RL_PSP_HLE_DELAY_THREAD_CB || id == RL_PSP_HLE_DELAY_SYS_CLOCK_THREAD_CB;
+        uint64_t us = id == RL_PSP_HLE_DELAY_THREAD || id == RL_PSP_HLE_DELAY_THREAD_CB ? a0 : rd64(m, a0);
+        if (m->dispatch_off)
+            RET(PSP_CAN_NOT_WAIT);
+        me->waiting = true;
+        me->woken = false;
+        me->wait_type = PSP_WAIT_DELAY;
+        me->wait_id = 0;
+        me->cb_wait = cb;
+        me->deadline = m->now + (us < 200 ? 200 : us);
+        for (;;) {
+            if (cb && !me->in_callback)
+                run_callbacks(m, c, me);
+            if (me->woken)
+                break;
+            me->status = PSP_WAITING;
+            reschedule(m);
+        }
+        me->wait_type = PSP_WAIT_NONE;
+        me->woken = false;
+        RET(me->wait_result);
+    }
+    case RL_PSP_HLE_SLEEP_THREAD:
+    case RL_PSP_HLE_SLEEP_THREAD_CB: {
+        bool cb = id == RL_PSP_HLE_SLEEP_THREAD_CB;
+        if (cb)
+            run_callbacks(m, c, me);
+        if (me->wakeups > 0) {
+            me->wakeups--;
+            RET(0);
+        }
+        if (m->dispatch_off)
+            RET(PSP_CAN_NOT_WAIT);
+        RET(wait_on(m, c, PSP_WAIT_SLEEP, 0, 0, cb));
+    }
+    case RL_PSP_HLE_WAKEUP_THREAD: {
+        rl_psp_thread *t = thread(m, a0);
+        if (a0 == 0 || t == me)
+            RET(PSP_ILLEGAL_THID);
+        if (!t)
+            RET(PSP_UNKNOWN_THID);
+        if (t->status == PSP_DORMANT_STATE)
+            RET(PSP_DORMANT);
+        rl_psp_ret(c, 0);
+        if (t->waiting && t->wait_type == PSP_WAIT_SLEEP) {
+            end_wait(m, t, 0);
+            preempt(m);
+        } else
+            t->wakeups++;
+        return true;
+    }
+    case RL_PSP_HLE_CANCEL_WAKEUP_THREAD: {
+        rl_psp_thread *t = thread(m, a0);
+        if (!t)
+            RET(PSP_UNKNOWN_THID);
+        int32_t n = t->wakeups;
+        t->wakeups = 0;
+        RET(n);
+    }
+    case RL_PSP_HLE_WAIT_THREAD_END:
+    case RL_PSP_HLE_WAIT_THREAD_END_CB: {
+        bool cb = id == RL_PSP_HLE_WAIT_THREAD_END_CB;
+        rl_psp_thread *t = thread(m, a0);
+        if (a0 == 0 || t == me)
+            RET(PSP_ILLEGAL_THID);
+        if (!t)
+            RET(PSP_UNKNOWN_THID);
+        if (t->status == PSP_DORMANT_STATE) {
+            if (cb)
+                run_callbacks(m, c, me);
+            RET(t->exit_status);
+        }
+        if (m->dispatch_off)
+            RET(PSP_CAN_NOT_WAIT);
+        RET(wait_on(m, c, PSP_WAIT_THREADEND, t->uid, a1, cb));
+    }
+    case RL_PSP_HLE_SUSPEND_THREAD: {
+        rl_psp_thread *t = thread(m, a0);
+        if (a0 == 0 || t == me)
+            RET(PSP_ILLEGAL_THID);
+        if (!t)
+            RET(PSP_UNKNOWN_THID);
+        if (t->status == PSP_DORMANT_STATE)
+            RET(PSP_DORMANT);
+        if (t->status & PSP_SUSPENDED)
+            RET(PSP_SUSPEND);
+        t->status = t->status == PSP_READY ? PSP_SUSPENDED : (t->status | PSP_SUSPENDED);
+        RET(0);
+    }
+    case RL_PSP_HLE_RESUME_THREAD: {
+        rl_psp_thread *t = thread(m, a0);
+        if (!t)
+            RET(PSP_UNKNOWN_THID);
+        if (!(t->status & PSP_SUSPENDED))
+            RET(PSP_NOT_SUSPEND);
+        t->status &= ~(uint32_t)PSP_SUSPENDED;
+        if (t->status == 0)
+            make_ready(m, t, false);
+        rl_psp_ret(c, 0);
+        preempt(m);
+        return true;
+    }
+    case RL_PSP_HLE_RELEASE_WAIT_THREAD: {
+        rl_psp_thread *t = thread(m, a0);
+        if (a0 == 0 || t == me)
+            RET(PSP_ILLEGAL_THID);
+        if (!t)
+            RET(PSP_UNKNOWN_THID);
+        if (!t->waiting)
+            RET(PSP_NOT_WAIT);
+        t->release_count++;
+        end_wait(m, t, (int32_t)PSP_RELEASE_WAIT);
+        rl_psp_ret(c, 0);
+        preempt(m);
+        return true;
+    }
+    case RL_PSP_HLE_CHECK_THREAD_STACK:
+    case RL_PSP_HLE_KL_CHECK_THREAD_STACK:
+        RET(c->r[29] - me->stack);
+    case RL_PSP_HLE_GET_THREAD_STACK_FREE_SIZE: {
+        rl_psp_thread *t = thread(m, a0);
+        if (!t)
+            RET(PSP_UNKNOWN_THID);
+        uint32_t n = 0;
+        uint8_t *p = rl_psp_ptr(m, t->stack, t->stack_size);
+        while (p && n < t->stack_size && p[4 + n] == 0xFF)
+            n++;
+        RET(n);
+    }
+    case RL_PSP_HLE_CHANGE_CURRENT_THREAD_ATTR:
+        me->attr = (me->attr & ~a0) | a1;
+        RET(0);
+    case RL_PSP_HLE_SUSPEND_DISPATCH_THREAD: {
+        uint32_t was = !m->dispatch_off;
+        m->dispatch_off = true;
+        RET(was);
+    }
+    case RL_PSP_HLE_RESUME_DISPATCH_THREAD:
+        m->dispatch_off = a0 == 0;
+        rl_psp_ret(c, 0);
+        preempt(m);
+        return true;
+    case RL_PSP_HLE_CREATE_SEMA:
+        RET(sema_create(m, c));
+    case RL_PSP_HLE_DELETE_SEMA: {
+        rl_psp_obj *o = obj(m, a0, PSP_OBJ_SEMA);
+        if (!o)
+            RET(PSP_UNKNOWN_SEMID);
+        o->kind = PSP_OBJ_FREE;
+        wake_all(m, PSP_WAIT_SEMA, a0, (int32_t)PSP_WAIT_DELETE);
+        rl_psp_ret(c, 0);
+        preempt(m);
+        return true;
+    }
+    case RL_PSP_HLE_SIGNAL_SEMA: {
+        rl_psp_obj *o = obj(m, a0, PSP_OBJ_SEMA);
+        if (!o)
+            RET(PSP_UNKNOWN_SEMID);
+        int32_t n = (int32_t)a1;
+        int64_t after = (int64_t)o->count + n;
+        if (after > o->max)
+            RET(PSP_SEMA_OVF);
+        o->count = (int32_t)after;
+        rl_psp_ret(c, 0);
+        if (sema_serve(m, o))
+            preempt(m);
+        return true;
+    }
+    case RL_PSP_HLE_WAIT_SEMA:
+    case RL_PSP_HLE_WAIT_SEMA_CB:
+        RET(sema_wait(m, c, id == RL_PSP_HLE_WAIT_SEMA_CB));
+    case RL_PSP_HLE_POLL_SEMA: {
+        rl_psp_obj *o = obj(m, a0, PSP_OBJ_SEMA);
+        int32_t n = (int32_t)a1;
+        if (!o)
+            RET(PSP_UNKNOWN_SEMID);
+        if (n <= 0)
+            RET(PSP_ILLEGAL_COUNT);
+        if (o->count < n || waiters(m, PSP_WAIT_SEMA, a0))
+            RET(PSP_SEMA_ZERO);
+        o->count -= n;
+        RET(0);
+    }
+    case RL_PSP_HLE_CANCEL_SEMA: {
+        rl_psp_obj *o = obj(m, a0, PSP_OBJ_SEMA);
+        if (!o)
+            RET(PSP_UNKNOWN_SEMID);
+        int32_t n = (int32_t)a1;
+        if (n > o->max)
+            RET(PSP_ILLEGAL_COUNT);
+        if (a2)
+            rl_psp_wr32(m, a2, waiters(m, PSP_WAIT_SEMA, a0));
+        o->count = n < 0 ? o->init : n;
+        wake_all(m, PSP_WAIT_SEMA, a0, (int32_t)PSP_WAIT_CANCEL);
+        rl_psp_ret(c, 0);
+        preempt(m);
+        return true;
+    }
+    case RL_PSP_HLE_REFER_SEMA_STATUS: {
+        rl_psp_obj *o = obj(m, a0, PSP_OBJ_SEMA);
+        if (!o)
+            RET(PSP_UNKNOWN_SEMID);
+        uint32_t w[] = {o->attr, (uint32_t)o->init, (uint32_t)o->count, (uint32_t)o->max,
+                        waiters(m, PSP_WAIT_SEMA, a0)};
+        put_info(m, a1, o, w, 5, 56);
+        RET(0);
+    }
+    case RL_PSP_HLE_CREATE_EVENT_FLAG:
+        RET(evf_create(m, c));
+    case RL_PSP_HLE_DELETE_EVENT_FLAG: {
+        rl_psp_obj *o = obj(m, a0, PSP_OBJ_EVF);
+        if (!o)
+            RET(PSP_UNKNOWN_EVFID);
+        o->kind = PSP_OBJ_FREE;
+        wake_all(m, PSP_WAIT_EVF, a0, (int32_t)PSP_WAIT_DELETE);
+        rl_psp_ret(c, 0);
+        preempt(m);
+        return true;
+    }
+    case RL_PSP_HLE_SET_EVENT_FLAG: {
+        rl_psp_obj *o = obj(m, a0, PSP_OBJ_EVF);
+        if (!o)
+            RET(PSP_UNKNOWN_EVFID);
+        o->count = (int32_t)((uint32_t)o->count | a1);
+        rl_psp_ret(c, 0);
+        evf_serve(m, o);
+        preempt(m);
+        return true;
+    }
+    case RL_PSP_HLE_CLEAR_EVENT_FLAG: {
+        rl_psp_obj *o = obj(m, a0, PSP_OBJ_EVF);
+        if (!o)
+            RET(PSP_UNKNOWN_EVFID);
+        o->count = (int32_t)((uint32_t)o->count & a1);
+        RET(0);
+    }
+    case RL_PSP_HLE_WAIT_EVENT_FLAG:
+    case RL_PSP_HLE_WAIT_EVENT_FLAG_CB:
+        RET(evf_wait(m, c, id == RL_PSP_HLE_WAIT_EVENT_FLAG_CB, false));
+    case RL_PSP_HLE_POLL_EVENT_FLAG:
+        RET(evf_wait(m, c, false, true));
+    case RL_PSP_HLE_CANCEL_EVENT_FLAG: {
+        rl_psp_obj *o = obj(m, a0, PSP_OBJ_EVF);
+        if (!o)
+            RET(PSP_UNKNOWN_EVFID);
+        if (a2)
+            rl_psp_wr32(m, a2, waiters(m, PSP_WAIT_EVF, a0));
+        o->count = (int32_t)a1;
+        wake_all(m, PSP_WAIT_EVF, a0, (int32_t)PSP_WAIT_CANCEL);
+        rl_psp_ret(c, 0);
+        preempt(m);
+        return true;
+    }
+    case RL_PSP_HLE_REFER_EVENT_FLAG_STATUS: {
+        rl_psp_obj *o = obj(m, a0, PSP_OBJ_EVF);
+        if (!o)
+            RET(PSP_UNKNOWN_EVFID);
+        uint32_t w[] = {o->attr, (uint32_t)o->init, (uint32_t)o->count, waiters(m, PSP_WAIT_EVF, a0)};
+        put_info(m, a1, o, w, 4, 52);
+        RET(0);
+    }
+    case RL_PSP_HLE_CREATE_MUTEX:
+        RET(mutex_create(m, c, false));
+    case RL_PSP_HLE_CREATE_LW_MUTEX:
+        RET(mutex_create(m, c, true));
+    case RL_PSP_HLE_DELETE_MUTEX:
+    case RL_PSP_HLE_DELETE_LW_MUTEX: {
+        bool lw = id == RL_PSP_HLE_DELETE_LW_MUTEX;
+        rl_psp_obj *o = lw ? lw_of(m, a0) : obj(m, a0, PSP_OBJ_MUTEX);
+        if (!o)
+            RET(lw ? PSP_LWMUTEX_NOT_FOUND : PSP_UNKNOWN_MUTEXID);
+        uint32_t uid = o->uid;
+        o->kind = PSP_OBJ_FREE;
+        if (lw)
+            memset(rl_psp_ptr(m, a0, 32), 0, 32);
+        wake_all(m, lw ? PSP_WAIT_LWMUTEX : PSP_WAIT_MUTEX, uid, (int32_t)PSP_WAIT_DELETE);
+        rl_psp_ret(c, 0);
+        preempt(m);
+        return true;
+    }
+    case RL_PSP_HLE_LOCK_MUTEX:
+    case RL_PSP_HLE_LOCK_MUTEX_CB:
+    case RL_PSP_HLE_TRY_LOCK_MUTEX:
+        RET(mutex_lock(m, c, obj(m, a0, PSP_OBJ_MUTEX), (int32_t)a1, false,
+                       id == RL_PSP_HLE_TRY_LOCK_MUTEX ? 0 : id == RL_PSP_HLE_LOCK_MUTEX_CB ? 2 : 1, a2));
+    case RL_PSP_HLE_LOCK_LW_MUTEX:
+    case RL_PSP_HLE_LOCK_LW_MUTEX_CB:
+    case RL_PSP_HLE_TRY_LOCK_LW_MUTEX:
+    case RL_PSP_HLE_TRY_LOCK_LW_MUTEX_600:
+        RET(mutex_lock(m, c, lw_of(m, a0), (int32_t)a1, true,
+                       id == RL_PSP_HLE_LOCK_LW_MUTEX ? 1 : id == RL_PSP_HLE_LOCK_LW_MUTEX_CB ? 2 : 0, a2));
+    case RL_PSP_HLE_UNLOCK_MUTEX: {
+        int32_t r = mutex_unlock(m, obj(m, a0, PSP_OBJ_MUTEX), (int32_t)a1, false);
+        rl_psp_ret(c, (uint32_t)r);
+        preempt(m);
+        return true;
+    }
+    case RL_PSP_HLE_UNLOCK_LW_MUTEX: {
+        int32_t r = mutex_unlock(m, lw_of(m, a0), (int32_t)a1, true);
+        rl_psp_ret(c, (uint32_t)r);
+        preempt(m);
+        return true;
+    }
+    case RL_PSP_HLE_CANCEL_MUTEX: {
+        rl_psp_obj *o = obj(m, a0, PSP_OBJ_MUTEX);
+        if (!o)
+            RET(PSP_UNKNOWN_MUTEXID);
+        if (a2)
+            rl_psp_wr32(m, a2, waiters(m, PSP_WAIT_MUTEX, a0));
+        int32_t n = (int32_t)a1;
+        o->count = n < 0 ? o->init : n;
+        o->owner = o->count ? me->uid : 0;
+        wake_all(m, PSP_WAIT_MUTEX, a0, (int32_t)PSP_WAIT_CANCEL);
+        rl_psp_ret(c, 0);
+        preempt(m);
+        return true;
+    }
+    case RL_PSP_HLE_REFER_MUTEX_STATUS: {
+        rl_psp_obj *o = obj(m, a0, PSP_OBJ_MUTEX);
+        if (!o)
+            RET(PSP_UNKNOWN_MUTEXID);
+        uint32_t w[] = {o->attr, (uint32_t)o->init, (uint32_t)o->count, o->owner, waiters(m, PSP_WAIT_MUTEX, a0)};
+        put_info(m, a1, o, w, 5, 56);
+        RET(0);
+    }
+    case RL_PSP_HLE_REFER_LW_MUTEX_STATUS: {
+        rl_psp_obj *o = lw_of(m, a0);
+        if (!o)
+            RET(PSP_LWMUTEX_NOT_FOUND);
+        uint32_t w[] = {o->attr, o->uid, o->workarea, (uint32_t)o->init, (uint32_t)o->count, o->owner,
+                        waiters(m, PSP_WAIT_LWMUTEX, o->uid)};
+        put_info(m, a1, o, w, 7, 64);
+        RET(0);
+    }
+    case RL_PSP_HLE_CREATE_CALLBACK: {
+        if (!a0)
+            RET(PSP_ERROR);
+        rl_psp_obj *o = new_obj(m, PSP_OBJ_CALLBACK);
+        if (!o)
+            RET(PSP_NO_MEMORY);
+        copy_name(m, a0, o->name);
+        o->fn = a1;
+        o->common = a2;
+        o->owner = me->uid;
+        RET(o->uid);
+    }
+    case RL_PSP_HLE_DELETE_CALLBACK: {
+        rl_psp_obj *o = obj(m, a0, PSP_OBJ_CALLBACK);
+        if (!o)
+            RET(PSP_UNKNOWN_CBID);
+        o->kind = PSP_OBJ_FREE;
+        RET(0);
+    }
+    case RL_PSP_HLE_NOTIFY_CALLBACK: {
+        rl_psp_obj *o = obj(m, a0, PSP_OBJ_CALLBACK);
+        if (!o)
+            RET(PSP_UNKNOWN_CBID);
+        o->notify_count++;
+        o->arg = a1;
+        rl_psp_ret(c, 0);
+        rl_psp_thread *t = thread(m, o->owner);
+        if (t && t != me && t->waiting && t->cb_wait && !t->in_callback && t->status == PSP_WAITING) {
+            make_ready(m, t, false);
+            preempt(m);
+        }
+        return true;
+    }
+    case RL_PSP_HLE_CANCEL_CALLBACK: {
+        rl_psp_obj *o = obj(m, a0, PSP_OBJ_CALLBACK);
+        if (!o)
+            RET(PSP_UNKNOWN_CBID);
+        o->notify_count = 0;
+        o->arg = 0;
+        RET(0);
+    }
+    case RL_PSP_HLE_GET_CALLBACK_COUNT: {
+        rl_psp_obj *o = obj(m, a0, PSP_OBJ_CALLBACK);
+        if (!o)
+            RET(PSP_UNKNOWN_CBID);
+        RET(o->notify_count);
+    }
+    case RL_PSP_HLE_CHECK_CALLBACK:
+        if (me->in_callback)
+            RET(0);
+        RET(run_callbacks(m, c, me) ? 1 : 0);
+    case RL_PSP_HLE_REFER_CALLBACK_STATUS: {
+        rl_psp_obj *o = obj(m, a0, PSP_OBJ_CALLBACK);
+        if (!o)
+            RET(PSP_UNKNOWN_CBID);
+        uint32_t w[] = {o->owner, o->fn, o->common, (uint32_t)o->notify_count, o->arg};
+        put_info(m, a1, o, w, 5, 56);
+        RET(0);
+    }
+    case RL_PSP_HLE_GET_SYSTEM_TIME:
+        wr64(m, a0, m->now);
+        RET(0);
+    case RL_PSP_HLE_GET_SYSTEM_TIME_WIDE:
+        rl_psp_ret(c, (uint32_t)m->now);
+        c->r[3] = (uint32_t)(m->now >> 32);
+        return true;
+    case RL_PSP_HLE_GET_SYSTEM_TIME_LOW:
+        RET(m->now);
+    case RL_PSP_HLE_USEC2_SYS_CLOCK:
+        wr64(m, a1, a0);
+        RET(0);
+    case RL_PSP_HLE_USEC2_SYS_CLOCK_WIDE:
+        rl_psp_ret(c, a0);
+        c->r[3] = 0;
+        return true;
+    case RL_PSP_HLE_SYS_CLOCK2_USEC: {
+        uint64_t v = rd64(m, a0);
+        if (a1)
+            rl_psp_wr32(m, a1, (uint32_t)(v / 1000000u));
+        if (a2)
+            rl_psp_wr32(m, a2, (uint32_t)(v % 1000000u));
+        RET(0);
+    }
+    case RL_PSP_HLE_SYS_CLOCK2_USEC_WIDE: {
+        uint64_t v = a0 | (uint64_t)a1 << 32;
+        if (a2)
+            rl_psp_wr32(m, a2, (uint32_t)(v / 1000000u));
+        if (rl_psp_arg(c, 3))
+            rl_psp_wr32(m, rl_psp_arg(c, 3), (uint32_t)(v % 1000000u));
+        RET(0);
+    }
+    case RL_PSP_HLE_LIBC_TIME: {
+        uint32_t t = (uint32_t)(1293840000u + m->now / 1000000u);
+        if (a0)
+            rl_psp_wr32(m, a0, t);
+        RET(t);
+    }
+    case RL_PSP_HLE_LIBC_CLOCK:
+        RET(m->now);
+    case RL_PSP_HLE_LIBC_GETTIMEOFDAY:
+        if (a0) {
+            rl_psp_wr32(m, a0, (uint32_t)(1293840000u + m->now / 1000000u));
+            rl_psp_wr32(m, a0 + 4, (uint32_t)(m->now % 1000000u));
+        }
+        RET(0);
+    case RL_PSP_HLE_CPU_SUSPEND_INTR: {
+        uint32_t was = m->intr_off ? 0u : 1u;
+        m->intr_off = 1;
+        RET(was);
+    }
+    case RL_PSP_HLE_CPU_RESUME_INTR:
+    case RL_PSP_HLE_CPU_RESUME_INTR_WITH_SYNC:
+        m->intr_off = a0 ? 0 : 1;
+        RET(0);
+    case RL_PSP_HLE_IS_CPU_INTR_SUSPENDED:
+        RET(a0 == 0);
+    case RL_PSP_HLE_IS_CPU_INTR_ENABLE:
+        RET(!m->intr_off);
+    case RL_PSP_HLE_MEMSET: {
+        uint8_t *p = rl_psp_ptr(m, a0, a2);
+        if (p)
+            memset(p, (int)a1, a2);
+        RET(a0);
+    }
+    case RL_PSP_HLE_MEMCPY: {
+        uint8_t *d = rl_psp_ptr(m, a0, a2), *s = rl_psp_ptr(m, a1, a2);
+        if (d && s)
+            memmove(d, s, a2);
+        RET(a0);
+    }
+    case RL_PSP_HLE_ALLOC_PARTITION_MEMORY: {
+        char name[32];
+        uint32_t type = a2, size = rl_psp_arg(c, 3), addr = rl_psp_arg(c, 4);
+        if (a0 != 2 && a0 != 6)
+            RET(PSP_ILLEGAL_PARTITION);
+        if (!a1)
+            RET(PSP_ERROR);
+        if (type > 4)
+            RET(PSP_ILLEGAL_MEMBLOCK);
+        if (size == 0)
+            RET(PSP_ILLEGAL_MEMSIZE);
+        copy_name(m, a1, name);
+        uint32_t uid = 0;
+        if (!mem_alloc(m, name, type == 4 ? 1 : type == 3 ? 0 : type, size, addr, &uid))
+            RET(PSP_NO_MEMORY);
+        RET(uid);
+    }
+    case RL_PSP_HLE_FREE_PARTITION_MEMORY: {
+        int i = block_index(m, a0);
+        if (i < 0)
+            RET(PSP_ILLEGAL_MEMBLOCK);
+        mem_free(m, i);
+        RET(0);
+    }
+    case RL_PSP_HLE_GET_BLOCK_HEAD_ADDR: {
+        int i = block_index(m, a0);
+        if (i < 0)
+            RET(PSP_ILLEGAL_MEMBLOCK);
+        RET(m->blocks[i].addr);
+    }
+    case RL_PSP_HLE_MAX_FREE_MEM_SIZE: {
+        uint32_t total;
+        RET(free_sizes(m, &total) & ~255u);
+    }
+    case RL_PSP_HLE_TOTAL_FREE_MEM_SIZE: {
+        uint32_t total;
+        free_sizes(m, &total);
+        RET(total);
+    }
+    case RL_PSP_HLE_TOTAL_MEM_SIZE:
+        RET(USER_HI - USER_LO);
+    case RL_PSP_HLE_PRINTF: {
+        char buf[2048];
+        size_t n = guest_format(m, c, buf, sizeof buf);
+        m->sink(m->sink_user, 2, (const uint8_t *)buf, n);
+        RET(0);
+    }
+    case RL_PSP_HLE_SET_COMPILED_SDK_VERSION:
+    case RL_PSP_HLE_SET_COMPILED_SDK_VERSION370:
+    case RL_PSP_HLE_SET_COMPILED_SDK_VERSION380_390:
+    case RL_PSP_HLE_SET_COMPILED_SDK_VERSION395:
+    case RL_PSP_HLE_SET_COMPILED_SDK_VERSION401_402:
+    case RL_PSP_HLE_SET_COMPILED_SDK_VERSION500_505:
+    case RL_PSP_HLE_SET_COMPILED_SDK_VERSION507:
+    case RL_PSP_HLE_SET_COMPILED_SDK_VERSION600_602:
+    case RL_PSP_HLE_SET_COMPILED_SDK_VERSION603_605:
+    case RL_PSP_HLE_SET_COMPILED_SDK_VERSION606:
+        m->sdk_version = a0;
+        RET(0);
+    case RL_PSP_HLE_GET_COMPILED_SDK_VERSION:
+        RET(m->sdk_version);
+    case RL_PSP_HLE_SET_COMPILER_VERSION:
+        m->compiler_version = a0;
+        RET(0);
+    case RL_PSP_HLE_DEVKIT_VERSION:
+        RET(0x06060010u);
+    default:
+        return false;
+    }
+}

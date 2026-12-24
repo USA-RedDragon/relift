@@ -74,6 +74,12 @@ struct Run {
 /// Lifts the module at `file`, builds it with the harness under `name`
 /// using `zig cc` and runs it.
 fn run(name: &str, file: &Path) -> Run {
+    run_in(name, file, None)
+}
+
+/// [`run`] with the directory `root` mounted as `host0:`, `ms0:`, `umd0:`
+/// and `disc0:`.
+fn run_in(name: &str, file: &Path, root: Option<&Path>) -> Run {
     let bytes = std::fs::read(file).expect("reads the module");
     let p = Program::load(&file.display().to_string(), &bytes).expect("a PSP module");
     let l = lift(&p);
@@ -128,6 +134,7 @@ fn run(name: &str, file: &Path) -> Run {
         .arg(format!("{:#x}", p.base))
         .arg(format!("{:#x}", p.entry))
         .arg(format!("{:#x}", p.gp))
+        .args(root)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
@@ -198,4 +205,61 @@ fn hello_prints_and_exits_with_its_status() {
         String::from_utf8_lossy(&r.stdout)
     );
     assert_eq!(r.status, Some(7), "stderr: {}", r.stderr);
+}
+
+fn check(name: &str, root: Option<&Path>, status: i32) {
+    let r = run_in(
+        name,
+        &manifest().join(format!("tests/data/{name}.prx")),
+        root,
+    );
+    let want =
+        std::fs::read(manifest().join(format!("tests/data/{name}.expected"))).expect("reads");
+    assert_eq!(r.failed, 0);
+    assert!(
+        r.stdout == want,
+        "stdout differs ({} vs {} bytes); stderr: {}\n{}",
+        r.stdout.len(),
+        want.len(),
+        r.stderr,
+        String::from_utf8_lossy(&r.stdout)
+    );
+    assert_eq!(r.status, Some(status), "stderr: {}", r.stderr);
+}
+
+#[test]
+fn kernel_threads_semaphores_event_flags_callbacks_and_memory() {
+    check("kernel", None, 3);
+}
+
+#[test]
+fn files_read_list_and_write_on_the_mounted_tree() {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("psprun-files-tree");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("data/sub")).expect("makes the tree");
+    for (f, text) in [
+        ("data/hello.txt", "hello, tree\nsecond line\n"),
+        ("data/b.txt", "b\n"),
+        ("data/sub/keep", "x"),
+    ] {
+        relift_cache::write_if_changed(&root.join(f), text.as_bytes()).expect("writes the tree");
+    }
+    check("files", Some(&root), 5);
+    assert!(!root.join("out.txt").exists());
+}
+
+#[test]
+fn an_eboot_pbp_loads_its_data_psp() {
+    let prx = std::fs::read(manifest().join("tests/data/hello.prx")).expect("reads");
+    let mut pbp = b"\0PBP".to_vec();
+    pbp.extend_from_slice(&0x0001_0000u32.to_le_bytes());
+    for i in 0..8u32 {
+        let off = 0x28 + if i < 7 { 0 } else { prx.len() as u32 };
+        pbp.extend_from_slice(&off.to_le_bytes());
+    }
+    let mut pbp6 = pbp.clone();
+    pbp6.extend_from_slice(&prx);
+    let a = Program::load("EBOOT.PBP", &pbp6).expect("a PBP");
+    let b = Program::load("hello.prx", &prx).expect("a PRX");
+    assert_eq!(a, b);
 }

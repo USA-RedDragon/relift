@@ -1,0 +1,38 @@
+kernel fixture
+main priority 0x00000020
+worker 1 starts
+worker 2 starts
+worker 3 starts
+main signals 3
+worker 1 got the semaphore
+worker 2 got the semaphore
+worker 3 got the semaphore
+event flag wait 0x00000000
+bits 0x0000000e
+shared 0x00000006
+worker exit 0x0000000a
+worker exit 0x00000014
+worker exit 0x0000001e
+signal past max 0x800201ae
+poll empty 0x800201ad
+unknown sema 0x80020199
+sleeper sleeps
+main wakes the sleeper
+sleeper woke 0x00000000
+sleeper wait with timeout 0x800201a8
+sleeper exit 0x00000000
+cb thread sleeps with callbacks
+main notifies
+callback count 1 arg 7
+callback count 1 arg 9
+notify a deleted callback 0x800201a1
+cb thread done
+callbacks run 0x00000002
+block ok 0x00000001
+block in user ram 0x00000001
+free shrank by 0x00010000
+free block 0x00000000
+free again 0x800201b6
+bad partition 0x800200d6
+delay advanced the clock 0x00000001
+bye

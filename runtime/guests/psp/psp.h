@@ -61,11 +61,19 @@ RL_RUNTIME_API bool rl_psp_plain(uint32_t va, uint32_t len);
  */
 RL_RUNTIME_API bool rl_psp_load_image(rl_psp *m, uint32_t base, const uint8_t *bytes, size_t len);
 /**
- * @brief Runs the module's entry (module_start or e_entry) on a new guest
- * thread of the calling host thread with gp, no arguments and a stack at the
- * top of user RAM. Returns RL_OK when the entry returned, or RL_PENDING when
- * the guest stopped; sceKernelExitGame ends the process through
- * rl_process_exit.
+ * @brief Mounts the host directory dir as the PSP device dev ("ms0:",
+ * "umd0:", "disc0:", "host0:"), lowercase with its colon. Returns false when
+ * every mount slot is taken.
+ */
+RL_RUNTIME_API bool rl_psp_mount(rl_psp *m, const char *dev, const char *dir);
+/**
+ * @brief Runs the module's entry (module_start or e_entry) as the kernel's
+ * first thread (priority 0x20, its stack allocated at the top of the user
+ * partition) on the calling host thread, with gp and no arguments; the
+ * threads it starts run on fibers of the same host thread. Does not return
+ * once the kernel runs: sceKernelExitGame ends the process through
+ * rl_process_exit, as does a stop, or the end of the last thread. Returns
+ * RL_PENDING when the run could not start.
  */
 RL_RUNTIME_API int rl_psp_run_unit(rl_psp *m, uint32_t entry, uint32_t gp, const rl_unit *unit);
 
